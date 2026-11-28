@@ -221,7 +221,9 @@ describe('fetchSupplementMaterialSync · 带硬预算同步采集（2026-11-23�
       const outcome = await fetchSupplementMaterialSync('user_sync2', '话题', '查询', deps as never);
       expect(outcome.ok).toBe(false);
       expect(outcome.error).toBe('sync-budget-exceeded');
-      expect(outcome.durationMs).toBeGreaterThanOrEqual(2000);
+      /* 下限 1500 而非 2000：预算计时器到点后 durationMs 与预算可差 1ms（CI 实拍 1999），
+         取整抖动不该把守卫语义测试变成时钟竞速；1500 仍足以证明不是瞬时返回 */
+      expect(outcome.durationMs).toBeGreaterThanOrEqual(1500);
       expect(outcome.durationMs).toBeLessThan(4000);
     } finally {
       delete process.env.MATERIAL_SUPPLEMENT_SYNC_BUDGET_MS;
