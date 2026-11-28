@@ -33,6 +33,11 @@ vi.mock('@/api/adminApi', () => ({
   adminSkillsApi: {
     getReconciliation: getReconciliationMock,
   },
+  // 2026-11-11 事件投递处置并入本页：内嵌面板自取死信清单
+  adminDevtoolsApi: {
+    getOutboxDead: vi.fn(async () => ({ data: { data: { deadCount: 0, items: [] } } })),
+    requeueOutboxDead: vi.fn(async () => ({ data: { data: { requeued: 0 } } })),
+  },
 }));
 
 function makeReconReport() {
@@ -59,7 +64,7 @@ function makeItem(
   return {
     id, label: `检查项 ${id}`, base: 'bidirectional', semantics: 'consistency',
     severity, status: severity === 'ok' ? 'clean' : severity === 'warn' ? 'drifted' : 'drifted',
-    count, detail, cause: `cause ${id}`, action: 'none', fixHint: '', source: 'test',
+    count, detail, cause: `cause ${id}`, okNote: `ok ${id}`, action: 'none', fixHint: '', source: 'test',
   };
 }
 
@@ -82,7 +87,7 @@ function makeReport(overrides: Partial<HealthCenterSummaryReport> = {}): HealthC
         makeItem('w3-wiring', 'ok'),
         makeItem('override-record', 'info'),
         makeItem('runtime-prompt', 'warn', 50, Array.from({ length: 25 }, (_, i) => i === 0
-          ? 'skill:teaching-opening-generator ×12 @ 2026-09-06T02:14:04.671Z'
+          ? 'skill:teaching-opening ×12 @ 2026-09-06T02:14:04.671Z'
           : `drift ${i + 1}`)),
       ],
       abnormal: 4,
@@ -107,6 +112,9 @@ function makeReport(overrides: Partial<HealthCenterSummaryReport> = {}): HealthC
   base.health.items[2].base = 'file:core.yaml';
   base.health.items[2].fixHint = '需开发处理：定位差异后执行契约同步';
   base.health.items[12].base = 'runtime';
+  // 覆盖行的 semantics 与后端一致（buildItem('override-record')）：它是「记录数」不是检查项，
+  // 组头状态计数与行内语义词都按这个字段分流（2026-11-02 评审）
+  base.health.items[11].semantics = 'override-record';
   return { ...base, ...overrides };
 }
 
@@ -131,6 +139,36 @@ describe('健康中心（G1）', () => {
     getReconciliationMock.mockReset();
     getReconciliationMock.mockResolvedValue({ data: { data: makeReconReport() } });
     dataSource.value = 'live';
+  });
+
+  /* 2026-11-08 审计：读不到（status=unavailable）被判成 info 不进异常组，会掉进「正常」分支
+     把 okNote 原样印出来——同一条明细里却写着「读取失败…不能据此判定」，上下自相矛盾。 */
+  it('读取失败的观测项不印正常话术：行内写「未判定」，okNote 一个字都不出现', async () => {
+    const report = makeReport();
+    report.health.items.push({
+      ...makeItem('runtime-degradation', 'info', 0, ['degradation_events 读取失败或表尚未创建；不能据此判定「没有降级」']),
+      status: 'unavailable',
+      okNote: '近 7 天没有降级事件',
+    });
+    getSummaryMock.mockResolvedValue({ data: { success: true, data: report } });
+    const wrapper = await mountWorkbench();
+    const text = wrapper.text();
+    expect(text).toContain('本次读取失败，未判定');
+    expect(text).not.toContain('近 7 天没有降级事件');
+    wrapper.unmount();
+  });
+
+  it('正常项的 okNote 照常渲染（这条新分支不能吃掉正常态说明）', async () => {
+    const report = makeReport();
+    report.health.items.push({
+      ...makeItem('runtime-degradation', 'info', 0, []),
+      status: 'recorded',
+      okNote: '近 7 天没有降级事件',
+    });
+    getSummaryMock.mockResolvedValue({ data: { success: true, data: report } });
+    const wrapper = await mountWorkbench();
+    expect(wrapper.text()).toContain('近 7 天没有降级事件');
+    wrapper.unmount();
   });
 
   it('live + summary mock：概要卡四张 + 计数口径 + 健康检查分组', async () => {
@@ -192,10 +230,12 @@ describe('健康中心（G1）', () => {
     // 异常域默认展开，组头给域内分布
     expect(groups[0].attributes('open')).toBeDefined();
     expect(groups[0].text()).toContain('异常 2');
-    // 全正常域折叠；含 info 观测项时披露观测条数，不冒名「正常」
+    // 全正常域折叠；覆盖行是记录数不是检查项，既不冒名「正常」也不计进「观测」，
+    // 行内自报「无覆盖」（2026-11-02 评审：原先组头「观测 1」+ 行内「0 无异常」两种说法）
     expect(groups[3].attributes('open')).toBeUndefined();
     expect(groups[3].text()).toContain('正常 8');
-    expect(groups[3].text()).toContain('观测 1');
+    expect(groups[3].text()).toContain('无覆盖');
+    expect(groups[3].text()).not.toContain('观测');
 
     // 两域页签（2026-10-14 收敛：原四页签与 KPI 四卡一一对应，实测漂移/完成度两页只有
     // 一卡孤行 + 半屏死区；漂移并入健康检查、完成度并入对账，深链旧键走别名）
@@ -276,6 +316,29 @@ describe('健康中心（G1）', () => {
     }
   });
 
+  it('事件投递处置卡只在健康检查页签里（2026-11-11 从系统设置运维工具并回）', async () => {
+    getSummaryMock.mockResolvedValue({ data: { success: true, data: makeReport() } });
+    dataSource.value = 'live';
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/admin/:page?', component: { template: '<div />' } }],
+    });
+    await router.push('/admin/health-center');
+    await router.isReady();
+    const wrapper = mount(HealthCenter, { global: { plugins: [router] } });
+    await flushPromises();
+    await nextTick();
+    expect(wrapper.find('#hc-outbox').exists()).toBe(true);
+    // 健康态是摘要，不是一张空表
+    expect(wrapper.find('#hc-outbox').text()).toContain('事件投递');
+    expect(wrapper.find('#hc-outbox').text()).toContain('没有投递失败的事件');
+
+    await router.push('/admin/health-center?tab=recon');
+    await flushPromises();
+    expect(wrapper.find('#hc-outbox').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it('分域组按 tone 排序（error→warn→ok）；运行时告警行给出跳转，不再常驻修复说明', async () => {
     const report = makeReport();
     report.health.items.push(
@@ -297,7 +360,7 @@ describe('健康中心（G1）', () => {
     // 运行时降级 / 死信两行各给一个可点的去处
     const labels = wrapper.findAll('.hc-check__actions .mk-link').map((b) => b.text());
     expect(labels.filter((l) => l === '执行日志 →').length).toBe(2);
-    expect(labels).toContain('运维工具 →');
+    expect(labels).toContain('事件投递 →');
   });
 
   it('概要卡点击落到具体项：异常行定位 / 核查异常与未达标落到对应筛选', async () => {
@@ -363,7 +426,7 @@ describe('健康中心（G1）', () => {
     expect(more.text()).toContain('共 25 条明细，仅显示前 20 条');
 
     // 运行时遥测本地化：后端 `agent ×N @ ISO` → 前端 `agent ×N｜最近 本地时间`
-    expect(details[1].text()).toContain('skill:teaching-opening-generator ×12｜最近');
+    expect(details[1].text()).toContain('skill:teaching-opening ×12｜最近');
     expect(details[1].text()).not.toContain('@ 2026-');
 
     // 点击行收起明细

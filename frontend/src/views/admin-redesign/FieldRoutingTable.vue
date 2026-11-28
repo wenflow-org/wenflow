@@ -13,14 +13,35 @@
         :options="SORT_OPTIONS"
         aria-label="组内排序字段"
       />
-      <button
-        type="button"
-        class="mk-btn mk-btn--sm"
-        :disabled="!sortKey"
-        title="切换排序方向"
-        @click="toggleDir"
-      >{{ sortDir === 'asc' ? '升序' : '降序' }}</button>
+      <!-- 2026-11-11（困惑测试 #61）：默认顺序下方向无意义（useTableSort 无 key 不翻转），
+           但按钮仍显示「升序」且 disabled 吞掉 title——读作坏按钮。未选字段时标签写「默认顺序」，
+           并在包裹层给可感知的禁用原因（disabled 按钮本身不弹 tooltip）。 -->
+      <span
+        class="frt__dirwrap"
+        :title="sortKey ? '切换排序方向（升序 / 降序）' : '默认顺序按编排文件列出行。先在排序下拉选一个字段，才能切升 / 降序'"
+      >
+        <button
+          type="button"
+          class="mk-btn mk-btn--sm"
+          :disabled="!sortKey"
+          @click="toggleDir"
+        >{{ sortKey ? (sortDir === 'asc' ? '升序' : '降序') : '默认顺序' }}</button>
+      </span>
       <span v-if="filterActive" class="frt__filter-count">命中 {{ filteredTotal }} / {{ routings.length }} 行</span>
+    </div>
+
+    <!-- 2026-11-11（困惑测试 #60）：同一字段会在两张卡出现（产出 Skill → 桥接 agent → 下一阶段），
+         页面此前没有任何视角说明，读起来像重复表。 -->
+    <p class="frt__scope">
+      卡片按 agent / Skill 分组：行 = 该名下这个字段的移交声明。同一字段会先后出现在产出 Skill 卡（→ 桥接 agent）
+      与桥接 agent 卡（→ 下一阶段），这是同一段旅程的两条腿，不是重复记录。
+    </p>
+    <!-- 角色图例（2026-11-11 困惑测试 #63）：中文徽章与英文口径原先只能在筛选下拉里对上 -->
+    <div v-if="roleMeta.length" class="frt__legend" aria-label="字段角色图例">
+      <span v-for="m in roleMeta" :key="m.id" class="frt__legend-item" :title="m.hint">
+        <span class="mk-badge" :class="`mk-badge--role-${m.id}`">{{ m.label }}</span>
+        <span class="mono frt__legend-id">{{ m.id }}</span>
+      </span>
     </div>
 
     <MkLoading v-if="loading" />
@@ -34,7 +55,18 @@
         @action="loadStage"
       />
       <template v-else>
-        <div v-for="agent in agents" :key="agent.agentId" class="mk-card frt__agent">
+        <!-- 整表无命中（2026-11-02 评审）：此前每个 Agent 分组各渲染一份「无匹配行 + 清除筛选」，
+             五个分组 = 五份同样的空态 + 五颗同款按钮，一屏被空卡拉到 1600px。筛选是整表的事，
+             空态也只该有一份（筛选态下没有命中的分组本身也不再渲染） -->
+        <MkEmptyState
+          v-if="filterActive && !filteredTotal"
+          title="无匹配行"
+          description="当前筛选在全部 Agent 分组里都没有命中。"
+          action-text="清除筛选"
+          compact
+          @action="clearFilter"
+        />
+        <div v-for="agent in visibleAgents" :key="agent.agentId" class="mk-card frt__agent">
           <!-- 原型 .card__head：title（agent）+ sub（描述）+ 右侧行数（mk-badge--muted） -->
           <div class="mk-card__head frt__agenthead">
             <h4 class="mk-card__title frt__agentname mono">{{ agent.agentId }}</h4>
@@ -52,7 +84,7 @@
                     v-if="roleMetaOf(row.fieldId)"
                     class="mk-badge"
                     :class="`mk-badge--role-${roleMetaOf(row.fieldId)!.id}`"
-                    :title="roleMetaOf(row.fieldId)!.hint"
+                    :title="`${roleMetaOf(row.fieldId)!.label}（${roleMetaOf(row.fieldId)!.id}） · ${roleMetaOf(row.fieldId)!.hint}`"
                   >{{ roleMetaOf(row.fieldId)!.label }}</span>
                   <span v-else class="mk-na">—</span>
                 </span>
@@ -65,10 +97,13 @@
                       :class="`mk-badge--render-${row.render}`"
                       :title="renderHint(row)"
                     >{{ renderText(row.render) }}</span>
-                    <span v-if="row.internal" class="mk-badge mk-badge--muted">内部</span>
-                    <span v-if="row.accumulate" class="mk-badge mk-badge--muted">累积</span>
+                    <!-- 属性旗标与可见性徽章不同色（2026-11-02 评审）：原先三枚都是同一款灰胶囊，
+                         同一列里分不清哪枚是可见性（状态）、哪枚是「内部 / 累积」（属性）。
+                         配色沿用画布与抽屉的既有语言：内=紫、累=琥珀（main.css 的 flag-purple / amber 族） -->
+                    <span v-if="row.internal" class="mk-badge frt__flag frt__flag--internal" title="内部字段：仅供平台内部使用，不对外交付">内部</span>
+                    <span v-if="row.accumulate" class="mk-badge frt__flag frt__flag--accum" title="累积进学习者状态">累积</span>
                   </div>
-                  <p class="frt__meaning" :title="meaningTitle(row)">{{ descOf(row.fieldId) || '—' }}</p>
+                  <p class="frt__meaning" :title="meaningTitle(row)">{{ displayDesc(row.fieldId) || '—' }}</p>
                   <div class="frt__metaline">
                     <span class="mono frt__type">{{ typeOf(row.fieldId) }}</span>
                     <span
@@ -92,13 +127,11 @@
               </li>
             </ul>
           </div>
-          <!-- 空态带 CTA：筛选无命中 → 清除筛选；否则仅说明 -->
+          <!-- 空态：分组本身没有任何路由行时只说明；「筛选无命中」的清除入口已上移到整表空态 -->
           <MkEmptyState
             v-else
             compact
-            :title="filterActive ? '无匹配行' : '该 Agent 没有字段的路由记录'"
-            :action-text="filterActive ? '清除筛选' : ''"
-            @action="clearFilter"
+            title="该 Agent 没有字段的路由记录"
           />
           <!-- 每 agent 组分页（统一 mk-pagination 页码器：固定 15 行/页，隐藏每页条数）。
                审核 #112：0 命中时原无条件渲染「共 0 条 · 第 1 / 1 页」+禁用翻页，五张卡叠五份
@@ -137,7 +170,9 @@
             <span class="frt__orch-quick-item"><b>流转去向</b>阶段名（goal/path/teaching/profile/simulation）或 agent / skill:</span>
             <span class="frt__orch-quick-item"><b>存储字段名</b>仅存储字段名与字段名不一致时标注</span>
           </div>
+          <p class="frt__orch-label">文件内容（可编辑）</p>
           <textarea
+            ref="orchTextareaRef"
             v-model="orchContent"
             class="frt__orch-textarea mono"
             rows="26"
@@ -156,7 +191,7 @@
               :aria-expanded="orchMoreOpen"
               :disabled="orchSaving || orchSyncing || orchPruning"
               @click="orchMoreOpen = !orchMoreOpen"
-            >更多</button>
+            >维护操作…</button>
             <div v-if="orchMoreOpen" class="mk-menu__pop" @click.stop>
               <button type="button" class="mk-menu__item" @click="menuSync">{{ TERMS.syncToDb }}</button>
               <button type="button" class="mk-menu__item mk-menu__item--danger" @click="menuPrune">
@@ -182,7 +217,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, computed, watch } from 'vue';
+import { onMounted, ref, computed, watch, nextTick } from 'vue';
 import { adminFieldRoutingsApi } from '@/api/adminApi';
 import { useEscape } from './useEscape';
 import { useOverlay, useMaskClose } from './useOverlay';
@@ -194,6 +229,7 @@ import Pagination from './Pagination.vue';
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue';
 import MkSelect from '@/components/mk/MkSelect.vue';
 import { useTableSort } from './useTableSort';
+import { STAGE_LABELS, STAGE_ORDER } from './dataFlow';
 import MkLoading from '@/components/mk/MkLoading.vue';
 import MkEmptyState from '@/components/mk/MkEmptyState.vue';
 
@@ -297,6 +333,9 @@ const fieldMap = computed(() => new Map(fields.value.map((f) => [f.fieldId, f]))
 
 function typeOf(fieldId: string) { return fieldMap.value.get(fieldId)?.valueType || '—'; }
 function descOf(fieldId: string) { return fieldMap.value.get(fieldId)?.description || ''; }
+/** 含义列展示层归一（2026-11-11 困惑测试 #62）：声明层 description 里带 markdown 强调
+ *  （`**不选档位**`）与开发备注，原样直出像源码。这里只去标记，原文仍在 meaningTitle 悬停里。 */
+function displayDesc(fieldId: string) { return descOf(fieldId).replace(/\*\*|__|`/g, '').trim(); }
 function roleOf(fieldId: string) { return fieldMap.value.get(fieldId)?.promptRole || ''; }
 function roleMetaOf(fieldId: string) {
   const role = roleOf(fieldId);
@@ -332,6 +371,9 @@ function matches(r: RoutingItem) {
     r.render,
     r.visibilityPreset || '',
     formatHandoff(r.handoff),
+    /* 移交原值（英文阶段 id / skill: 前缀）也进检索：展示层已换算成中文，
+       但拿着编排文件对的人仍会按 teaching 这种原值搜 */
+    handoffList(r.handoff).join(' '),
     lockLabel(r.locks?.level),
     r.notes || '',
     pathOf(r.fieldId),
@@ -344,15 +386,33 @@ function filteredOf(agentId: string) {
   return sortRows(routingsOf(agentId).filter(matches));
 }
 
-function formatHandoff(raw: string | string[] | null) {
-  if (!raw) return '';
-  if (Array.isArray(raw)) return raw.join(', ');
+/** 筛选态下只渲染有命中的分组（2026-11-02 评审）：没命中的分组留着就是一排「无匹配行」空卡。
+ *  未筛选时保持全部分组，空分组「该 Agent 没有字段的路由记录」本身是要看的信息。 */
+const visibleAgents = computed(() =>
+  filterActive.value ? agents.value.filter((a) => filteredOf(a.agentId).length) : agents.value
+);
+
+/** 移交去向的展示标识（2026-11-02 评审）：原先直出编排文件里的原值——阶段写英文 id（teaching），
+ *  和同一句里的 skill:xxx / <stage>-agent 混在一起，读不出「交给谁」。
+ *  这里只做展示层归一，不动编排文件：阶段 → 中文阶段名（与页签、画布列头同名）；
+ *  skill / agent 标识原样保留（编排文件里本就是带前缀的统一形态，不另造写法）。 */
+function handoffTargetLabel(target: string) {
+  if ((STAGE_ORDER as readonly string[]).includes(target)) return `${STAGE_LABELS[target] || target}阶段`;
+  return target;
+}
+/** 移交去向的原始列表（编排文件里可能是数组 / JSON 串 / 单值三种形态）：展示换算与检索共用一份解析 */
+function handoffList(raw: string | string[] | null) {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw.map(String);
   try {
     const arr = JSON.parse(raw);
-    return Array.isArray(arr) ? arr.join(', ') : raw;
+    return Array.isArray(arr) ? arr.map(String) : [String(raw)];
   } catch {
-    return raw;
+    return [String(raw)];
   }
+}
+function formatHandoff(raw: string | string[] | null) {
+  return handoffList(raw).map((t) => handoffTargetLabel(t)).join(', ');
 }
 function handoffTitle(row: RoutingItem) {
   const parts: string[] = [];
@@ -446,6 +506,7 @@ const pruneConfirming = ref(false);
 const orchMsg = ref('');
 const orchPanelRef = ref<HTMLElement | null>(null);
 const orchMaskRef = ref<HTMLElement | null>(null);
+const orchTextareaRef = ref<HTMLTextAreaElement | null>(null);
 const orchMoreOpen = ref(false);
 
 function menuSync() {
@@ -462,7 +523,7 @@ async function closeOrchestration() {
   if (orchOpen.value && orchDirty.value) {
     // 脏检查兜底：此前四个关闭路径都直连 orchOpen=false，编辑中的 YAML 改动会被静默丢弃
     const ok = await askConfirm({
-      title: '放弃未保存的修改？',
+      title: '放弃未保存的修改',
       message: '编排文件内容已被修改且尚未保存到文件，关闭将丢弃这些改动。',
       confirmText: '丢弃并关闭',
       /* danger:false = 「放弃未保存修改」统一档（2026-10-06 审核 §主题 7）：
@@ -494,6 +555,15 @@ async function openOrchestration() {
     orchBaseline.value = orchContent.value; // 记录打开时快照，供脏检查比对
     orchSummary.value = data.parsed || { contractCount: 0, fieldCount: 0, routingCount: 0 };
     orchOpen.value = true;
+    /* 打开后把编辑区推回开头（2026-11-02 评审「第一行被裁掉上半截」）：useOverlay 会把焦点
+       落到本框，而 v-model 落值后光标本就停在文末 → 浏览器滚到文件末尾（实测 scrollTop=11983），
+       截到的那一屏既不是开头、行盒还错位。光标一并复位，之后再滚动只由用户自己定。 */
+    await nextTick();
+    const area = orchTextareaRef.value;
+    if (area) {
+      area.scrollTop = 0;
+      area.setSelectionRange(0, 0);
+    }
   } catch (e: any) {
     toast.error(errOf(e));
   }
@@ -635,7 +705,7 @@ defineExpose({ openOrchestration });
   font-size: var(--mk-fs-micro);
   line-height: 1.55;
 }
-.note--info { background: var(--mk-blue-bg); color: var(--mk-blue); }
+.note--info { background: var(--mk-blue-bg); color: var(--mk-blue-text); }
 /* 暗色对比度（2026-10-06 复核）：--mk-blue(#5b8def) 压在 --mk-blue-bg(16% 蓝 tint，合成 #293244)
    上仅 3.98:1 < 4.5。暗色覆写文字色为同族提亮档 --mk-badge-info-fg(#9db8f5，实测 6.49:1)，底色不动。 */
 html[data-theme='dark'] .note--info { color: var(--mk-badge-info-fg); }
@@ -643,6 +713,15 @@ html[data-theme='dark'] .note--info { color: var(--mk-badge-info-fg); }
 /* ========== 搜索 / 过滤 ========== */
 .frt__filter { margin-bottom: 12px; }
 .frt__filter-count { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 600; font-variant-numeric: tabular-nums; }
+/* 禁用方向按钮的包裹层只负责挂 title（disabled 按钮不弹 tooltip） */
+.frt__dirwrap { display: inline-flex; }
+/* 两张卡视角说明（2026-11-11 困惑测试 #60） */
+.frt__scope { margin: 0 2px 10px; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-muted); }
+/* 角色图例（2026-11-11 困惑测试 #63）：中文徽章 + 英文口径一行对照 */
+.frt__legend { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 2px 12px; }
+.frt__legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.frt__legend-id { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.frt__orch-label { margin: 10px 2px 4px; font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-muted); }
 /* 弹窗底部的整文件级动作收在「更多」里：菜单在底栏内向上展开（弹窗 overflow:hidden，
    向下展开会被裁掉） */
 .frt__orch-more { position: relative; }
@@ -661,7 +740,7 @@ html[data-theme='dark'] .note--info { color: var(--mk-badge-info-fg); }
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);
 }
-.frt__orch-summary .mono { color: var(--mk-blue); font-weight: 600; }
+.frt__orch-summary .mono { color: var(--mk-blue-text); font-weight: 600; }
 .frt__orch-textarea {
   width: 100%;
   min-height: 420px;
@@ -753,7 +832,17 @@ html[data-theme='dark'] .note--info { color: var(--mk-badge-info-fg); }
 .frt__type { color: var(--mk-muted); }
 .frt__alias { color: var(--mk-amber); background: var(--mk-amber-bg); border-radius: var(--mk-radius-sm); padding: 0 5px; }
 .frt__handoff { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 搜索框宽度（2026-11-02 评审）：占位文案「搜索字段 / 含义 / 角色 / 移交」实测 196px，
+   而 .mk-filter 语境只给 180px 下限、输入框自然宽 197px（内容盒 173px）→ 占位被裁成
+   「…角色 / 角」。本工具条按占位全文给下限（196 + 左右内衬 24 = 220，取 230 留余量）。 */
+.frt__filter :deep(.mk-filter__input) { min-width: 230px; }
+
 .frt__lockchip { font-size: var(--mk-fs-micro); padding: 0 5px; line-height: 1.5; }
+/* 属性旗标（内部 / 累积）：与可见性徽章同一列并排，靠色相区分——紫=内部信令、琥珀=累积，
+   与画布字段卡的「内 / 累」、抽屉的「内部字段 / 累积进学习者状态」同一套色彩语言 */
+.frt__flag { font-size: var(--mk-fs-micro); padding: 0 5px; line-height: 1.5; }
+.frt__flag--internal { background: var(--mk-graph-flag-purple-bg); color: var(--mk-graph-flag-purple-ink); }
+.frt__flag--accum { background: var(--mk-amber-bg); color: var(--mk-amber); }
 
 /* 编排弹窗值域速查条：视觉走 .note--info，本类只留排版 */
 .frt__orch-quick {
@@ -764,7 +853,7 @@ html[data-theme='dark'] .note--info { color: var(--mk-badge-info-fg); }
   margin-top: 8px;
   color: var(--mk-muted);
 }
-.frt__orch-quick-title { font-weight: 800; color: var(--mk-blue); }
+.frt__orch-quick-title { font-weight: 800; color: var(--mk-blue-text); }
 .frt__orch-quick-item b { margin-right: 4px; color: var(--mk-ink); }
 
 @media (min-width: 2000px) {

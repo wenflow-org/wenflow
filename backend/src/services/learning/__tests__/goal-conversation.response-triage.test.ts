@@ -12,6 +12,12 @@ const mockClaimPathCoreGeneration = jest.fn();
 const mockMarkActiveGenerationFailed = jest.fn();
 const mockAssembleGoalHandoff = jest.fn();
 const mockPlatformSettingFindUnique = jest.fn();
+const mockAdjudicateGoalConfirm = jest.fn();
+
+jest.mock('../../../skills/goal-confirm-adjudicator', () => ({
+  __esModule: true,
+  adjudicateGoalConfirm: (...args: any[]) => mockAdjudicateGoalConfirm(...args),
+}));
 
 // 会话状态（整包读改写模拟）
 let conversationRecord: any;
@@ -260,7 +266,11 @@ describe('advisory 默认仍推进路径生成（零行为变化）', () => {
       collectedData: JSON.stringify({
         messages: [],
         understanding: { real_problem: '不知道复盘要回答哪几个问题' },
-        confirmedProposal: { learning_direction: '复盘写作', key_stages: ['S1'] },
+        confirmedProposal: {
+          learning_direction: '复盘写作',
+          first_deliverable: '一份月度复盘初稿',
+          key_stages: ['梳理结论', '组织表达'],
+        },
         responseTriage: { mode: 'combination', confidence: 'medium', reasons: [] },
       }),
     });
@@ -279,20 +289,20 @@ describe('advisory 默认仍推进路径生成（零行为变化）', () => {
   });
 });
 
-describe('显式拒绝不得代签（2026-10-08 真人面守门，R6 P1-12 镜像）', () => {
-  it('flag=true 但文本明示犹豫 → 不生成路径，走普通模型回合', async () => {
+describe('确认通道（2026-11-08 减重：flag 直推 + 打字裁决）', () => {
+  it('flag=true（UI 按钮）+ 文本明示犹豫 → 仍直接推进：按钮是最强信号，文本否决已退役', async () => {
     seedConversation({
       stage: 'proposing',
       collectedData: JSON.stringify({
         messages: [],
         understanding: { real_problem: '不知道复盘要回答哪几个问题' },
-        confirmedProposal: { learning_direction: '复盘写作', key_stages: ['S1'] },
+        confirmedProposal: {
+          learning_direction: '复盘写作',
+          first_deliverable: '一份月度复盘初稿',
+          key_stages: ['梳理结论', '组织表达'],
+        },
       }),
     });
-    mockExecuteSkill.mockResolvedValue(buildAiResponse({
-      userVisible: '好，我们不着急，你想先调整哪部分？',
-      stage: 'proposing',
-    }));
 
     const result = await goalConversationService.continueConversation(
       'conv-1',
@@ -301,44 +311,47 @@ describe('显式拒绝不得代签（2026-10-08 真人面守门，R6 P1-12 镜�
       { confirmProposal: true }
     );
 
-    // C 轨探针 C 实锤过的路径：旧代码当轮生成路径；现在拒绝文本压过 flag
-    expect(mockRunGoalAsync).not.toHaveBeenCalled();
-    expect(result.internal.core.stage).toBe('proposing');
-    // 同意计量落库（拍板 #2）：否决事件可查询（channel=flag-vetoed-by-text + refusalVetoed）
+    // 旧口径（2026-10-08）是拒绝文本压过 flag（flag-vetoed-by-text）；
+    // 2026-11-08 减重后按钮 flag 直接推进（UI 按钮发送固定话术，否决只对 API 驱动方有意义）。
+    // 真人犹豫场景由打字裁决通道承接（见下一用例）。
+    expect(mockRunGoalAsync).toHaveBeenCalledTimes(1);
+    expect(result.internal.core.stage).toBe('completed');
     const persisted = JSON.parse(conversationRecord.collectedData);
     expect(persisted.lastConfirmation).toEqual(expect.objectContaining({
-      channel: 'flag-vetoed-by-text',
-      refusalVetoed: true,
-      replyPreview: '再想想吧',
+      channel: 'flag',
+      refusalVetoed: false,
     }));
-    expect(persisted.confirmationLog).toHaveLength(1);
   });
 
-  it('C 轨探针原文「再让我考虑一下。今天先不生成。」→ 全段扫描命中否决（此前末段锚定被打穿）', async () => {
+  it('打字犹豫（无 flag）→ 裁决 confirm=false → 不推进，走普通模型回合由模型接住', async () => {
     seedConversation({
       stage: 'proposing',
       collectedData: JSON.stringify({
         messages: [],
         understanding: { real_problem: '不知道复盘要回答哪几个问题' },
-        confirmedProposal: { learning_direction: '复盘写作', key_stages: ['S1'] },
+        confirmedProposal: {
+          learning_direction: '复盘写作',
+          first_deliverable: '一份月度复盘初稿',
+          key_stages: ['梳理结论', '组织表达'],
+        },
       }),
     });
     mockExecuteSkill.mockResolvedValue(buildAiResponse({
       userVisible: '好，我们不着急，你想先调整哪部分？',
       stage: 'proposing',
     }));
+    mockAdjudicateGoalConfirm.mockResolvedValue({ confirm: false, source: 'adjudicator' });
 
     const result = await goalConversationService.continueConversation(
       'conv-1',
       '再让我考虑一下。今天先不生成。',
-      'user-1',
-      { confirmProposal: true }
+      'user-1'
     );
 
+    expect(mockAdjudicateGoalConfirm).not.toHaveBeenCalled();
+    expect(mockExecuteSkill).toHaveBeenCalledTimes(1);
     expect(mockRunGoalAsync).not.toHaveBeenCalled();
     expect(result.internal.core.stage).toBe('proposing');
-    const persisted = JSON.parse(conversationRecord.collectedData);
-    expect(persisted.lastConfirmation.channel).toBe('flag-vetoed-by-text');
   });
 
   it('flag=true 且确认文本 → 照常生成（首选通道不受影响）+ 计量 channel=flag', async () => {
@@ -347,7 +360,11 @@ describe('显式拒绝不得代签（2026-10-08 真人面守门，R6 P1-12 镜�
       collectedData: JSON.stringify({
         messages: [],
         understanding: { real_problem: '不知道复盘要回答哪几个问题' },
-        confirmedProposal: { learning_direction: '复盘写作', key_stages: ['S1'] },
+        confirmedProposal: {
+          learning_direction: '复盘写作',
+          first_deliverable: '一份月度复盘初稿',
+          key_stages: ['梳理结论', '组织表达'],
+        },
       }),
     });
 
@@ -366,28 +383,47 @@ describe('显式拒绝不得代签（2026-10-08 真人面守门，R6 P1-12 镜�
     }));
   });
 
-  it('自然语言确认（无 flag）→ 照常生成 + 计量 channel=text', async () => {
+  it('自然语言确认（无 flag）→ 不触发裁决或建路，回落普通对话回合（仅 UI 按钮确认）', async () => {
     seedConversation({
       stage: 'proposing',
       collectedData: JSON.stringify({
         messages: [],
         understanding: { real_problem: '不知道复盘要回答哪几个问题' },
-        confirmedProposal: { learning_direction: '复盘写作', key_stages: ['S1'] },
+        confirmedProposal: {
+          learning_direction: '复盘写作',
+          first_deliverable: '一份月度复盘初稿',
+          key_stages: ['梳理结论', '组织表达'],
+        },
       }),
     });
-
-    await goalConversationService.continueConversation('conv-1', '就按这个来，确认', 'user-1');
-
-    expect(mockRunGoalAsync).toHaveBeenCalledTimes(1);
-    const persisted = JSON.parse(conversationRecord.collectedData);
-    expect(persisted.lastConfirmation).toEqual(expect.objectContaining({
-      channel: 'text',
-      refusalVetoed: false,
+    mockExecuteSkill.mockResolvedValue(buildAiResponse({
+      userVisible: '好，那你点一下界面上的「查看并确认」我就开始排路径。',
+      stage: 'proposing',
     }));
+
+    const result = await goalConversationService.continueConversation('conv-1', '就按这个来，确认', 'user-1');
+
+    expect(mockAdjudicateGoalConfirm).not.toHaveBeenCalled();
+    expect(mockExecuteSkill).toHaveBeenCalledTimes(1);
+    expect(mockRunGoalAsync).not.toHaveBeenCalled();
+    expect(result.internal.core.stage).toBe('proposing');
   });
 });
 
 describe('gated 模式：非学习路径不自动推进', () => {
+  it('不可判定的认知目标即使存档是 learning_path 也不建路', async () => {
+    seedConversation({ stage: 'proposing', collectedData: JSON.stringify({
+      messages: [],
+      understanding: { platform_judgment: 'not_judgeable', skill_nature: 'cognitive_internalized' },
+      confirmedProposal: { learning_direction: '理解例子', first_deliverable: '分析一例', key_stages: ['理解判断标准', '练习分析'] },
+      responseTriage: { mode: 'learning_path', confidence: 'medium', reasons: [] },
+    }) });
+    const result = await goalConversationService.continueConversation('conv-1', '确认', 'user-1', { confirmProposal: true });
+    expect(result.internal.core).toMatchObject({ terminalKind: 'hard_blocked', learningPath: null });
+    expect(JSON.parse(conversationRecord.collectedData).responseTriage.mode).toBe('referral');
+    expect(mockRunGoalAsync).not.toHaveBeenCalled();
+  });
+
   it('referral 直接硬阻断（即使 gated 也不写待确认项、不调 runGoalAsync）', async () => {
     mockPlatformSettingFindUnique.mockResolvedValue({ key: 'responseTriageMode', value: 'gated' });
     seedConversation({
@@ -395,7 +431,11 @@ describe('gated 模式：非学习路径不自动推进', () => {
       collectedData: JSON.stringify({
         messages: [],
         understanding: { real_problem: '没权限，走不通审批', platform_judgment: 'not_judgeable', skill_nature: 'physical_internalized' },
-        confirmedProposal: { learning_direction: '复盘写作', key_stages: ['S1'] },
+        confirmedProposal: {
+          learning_direction: '复盘写作',
+          first_deliverable: '一份月度复盘初稿',
+          key_stages: ['梳理结论', '组织表达'],
+        },
         responseTriage: { mode: 'referral', confidence: 'medium', reasons: [] },
       }),
     });
@@ -422,7 +462,11 @@ describe('gated 模式：非学习路径不自动推进', () => {
       collectedData: JSON.stringify({
         messages: [],
         understanding: { real_problem: '没权限，走不通审批', platform_judgment: 'not_judgeable', skill_nature: 'physical_internalized' },
-        confirmedProposal: { learning_direction: '复盘写作', key_stages: ['S1'] },
+        confirmedProposal: {
+          learning_direction: '复盘写作',
+          first_deliverable: '一份月度复盘初稿',
+          key_stages: ['梳理结论', '组织表达'],
+        },
         responseTriage: { mode: 'referral', confidence: 'medium', reasons: [] },
         responseTriagePending: { mode: 'referral', confidence: 'medium', reasons: [] },
       }),
@@ -445,7 +489,11 @@ describe('gated 模式：非学习路径不自动推进', () => {
       collectedData: JSON.stringify({
         messages: [],
         understanding: { real_problem: '没权限但自己能补材料' },
-        confirmedProposal: { learning_direction: '复盘写作', key_stages: ['S1'] },
+        confirmedProposal: {
+          learning_direction: '复盘写作',
+          first_deliverable: '一份月度复盘初稿',
+          key_stages: ['梳理结论', '组织表达'],
+        },
         responseTriage: { mode: 'combination', confidence: 'medium', reasons: [] },
       }),
     });
@@ -470,7 +518,11 @@ describe('gated 模式：非学习路径不自动推进', () => {
       collectedData: JSON.stringify({
         messages: [],
         understanding: { real_problem: '没权限但自己能补材料' },
-        confirmedProposal: { learning_direction: '复盘写作', key_stages: ['S1'] },
+        confirmedProposal: {
+          learning_direction: '复盘写作',
+          first_deliverable: '一份月度复盘初稿',
+          key_stages: ['梳理结论', '组织表达'],
+        },
         responseTriage: { mode: 'combination', confidence: 'medium', reasons: [] },
         responseTriagePending: { mode: 'combination', confidence: 'medium', reasons: [] },
       }),
@@ -520,7 +572,11 @@ describe('普通 referral 仍走 gated（F15 合规自查不能被硬阻断）',
       collectedData: JSON.stringify({
         messages: [],
         understanding: { real_problem: '要按条例自查上报，但部门不配合', platform_judgment: 'judgeable_output', skill_nature: 'knowledge_structure' },
-        confirmedProposal: { learning_direction: '合规自查', key_stages: ['S1'] },
+        confirmedProposal: {
+          learning_direction: '合规自查',
+          first_deliverable: '一份合规自查清单',
+          key_stages: ['对照条例自查', '整理上报材料'],
+        },
         responseTriage: { mode: 'referral', confidence: 'medium', reasons: [] },
       }),
     });

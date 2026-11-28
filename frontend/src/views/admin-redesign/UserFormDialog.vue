@@ -1,15 +1,24 @@
 <template>
   <Teleport to="body">
     <div v-if="open" ref="maskRef" class="mk-modal">
-      <div ref="panelRef" class="mk-modal__panel" role="dialog" :aria-label="user ? '编辑用户' : '新建用户'">
+      <div ref="panelRef" class="mk-modal__panel" role="dialog" :aria-label="user ? '编辑用户' : '新建用户'" @keydown.enter="onEnterSubmit">
         <div class="mk-modal__head">
           <h3 class="mk-modal__title">{{ user ? `编辑用户 · ${user.name}` : '新建用户' }}</h3>
           <button type="button" class="mk-modal__close" aria-label="关闭" @click="close">✕</button>
         </div>
         <div class="mk-modal__body">
+          <!-- 提交失败错误条（P32：POST /api/admin/users 403 时此前只发 4s toast，
+               截图取证时已消失，管理员只看到弹窗原样不动＝静默失败。
+               改为弹窗内常驻错误条直出后端 message，与 ModelEditor/ProviderEditor 弹窗同款。 -->
+          <div v-if="submitError" class="mk-alert mk-alert--row" role="alert">
+            <span class="mk-alert__msg">{{ submitError }}</span>
+          </div>
           <label class="mk-field" :class="{ 'mk-field--error': errors.name }">
             <span class="mk-field__label">昵称 <em class="mk-field__req">*</em></span>
             <input v-model="form.name" class="mk-field__input" placeholder="例如：陈晓" />
+            <!-- 编辑态改昵称会使该用户现有登录态失效（JWT 内含 name），本人需重新登录——
+                 2026-11-28 走查实测：管理员改名后学习者端直接被踢到登录页，先说清再保存。 -->
+            <span v-if="user && form.name !== user.name" class="mk-field__hint">修改昵称后该用户需重新登录（现有登录会失效）</span>
             <span v-if="errors.name" class="mk-field__err">{{ errors.name }}</span>
           </label>
           <label class="mk-field" :class="{ 'mk-field--error': errors.email }">
@@ -18,8 +27,17 @@
             <span v-if="errors.email" class="mk-field__err">{{ errors.email }}</span>
           </label>
           <label v-if="isLive" class="mk-field" :class="{ 'mk-field--error': errors.password }">
-            <span class="mk-field__label">{{ user ? '重置密码' : '初始密码' }} <em class="mk-field__req">*</em></span>
-            <input v-model="form.password" type="password" class="mk-field__input" :placeholder="user ? '留空表示不修改' : '至少 8 位，含字母和数字'" />
+            <span class="mk-field__label">{{ user ? '重置密码' : '初始密码' }} <em v-if="!user" class="mk-field__req">*</em></span>
+            <input
+              v-model="form.password"
+              type="password"
+              class="mk-field__input"
+              :aria-describedby="user ? 'ufd-password-hint' : undefined"
+              :placeholder="user ? '留空表示不修改' : '至少 8 位，含字母和数字'"
+            />
+            <!-- 编辑态只有一句占位文字，读者不知道点保存会发生什么（2026-11-02 评审 R40）：
+                 规则、留空语义、生效时机写在同一行，不必先踩一次校验错误才知道。 -->
+            <span v-if="user" id="ufd-password-hint" class="mk-field__hint">留空则保持原密码不变。填写则至少 8 位，且同时包含字母和数字，保存后立即生效</span>
             <span v-if="errors.password" class="mk-field__err">{{ errors.password }}</span>
           </label>
           <label v-if="isLive && !user" class="mk-field" :class="{ 'mk-field--error': errors.confirmPassword }">
@@ -35,6 +53,9 @@
               aria-label="角色"
               block
             />
+            <!-- 昵称/邮箱带必填星号而角色没有，读者无从判断它是不是必填（2026-11-02 评审 R40）。
+                 角色恒有初值、不会留空，故不加星号，改用一行说明讲清它决定什么。 -->
+            <span class="mk-field__hint">必选，决定该账号能否进入管理台</span>
           </label>
         </div>
         <div class="mk-modal__foot">
@@ -49,12 +70,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { isLive } from './store'
 import { liveCreateUser, errMsg } from './live'
 import { adminUsersApi } from '@/api/adminApi'
 import { useOverlay, useMaskClose } from './useOverlay'
 import { useEscape } from './useEscape'
+import { askConfirm } from './useConfirm'
 import { toast } from '@/utils/toast'
 import MkSelect from '@/components/mk/MkSelect.vue'
 
@@ -83,7 +105,13 @@ const ROLE_OPTIONS: Array<{ value: boolean; label: string }> = [
 
 const saving = ref(false)
 const form = ref({ name: '', email: '', password: '', confirmPassword: '', admin: false })
+/** 打开时的表单快照：关闭前据此判断有没有未保存改动（2026-11-11 可用性） */
+const initialForm = ref({ ...form.value })
+/** 有未保存改动（密码只在填写后才算改动：编辑态空密码 = 不修改） */
+const formDirty = computed(() => JSON.stringify(form.value) !== JSON.stringify(initialForm.value))
 const errors = ref<{ name?: string; email?: string; password?: string; confirmPassword?: string }>({})
+/** 提交失败（请求层）错误：区别于 errors（字段校验），直出后端 message，常驻弹窗内（P32） */
+const submitError = ref('')
 
 const panelRef = ref<HTMLElement | null>(null)
 const maskRef = ref<HTMLElement | null>(null)
@@ -93,7 +121,33 @@ useEscape(() => props.open, close)
 
 function close() {
   if (saving.value) return
-  emit('update:open', false)
+  if (!formDirty.value) {
+    emit('update:open', false)
+    return
+  }
+  /* 有未保存改动：Esc / 遮罩 / 取消 / ✕ 走同一条确认（与公告、通知表单同判例）。
+     保存成功后由 save() 直接关窗，不经过这里，所以不会在成功时反问。 */
+  void (async () => {
+    const ok = await askConfirm({
+      title: '放弃未保存的用户修改',
+      message: props.user
+        ? `用户「${props.user.name}」的昵称 / 邮箱 / 角色 / 密码改动尚未保存。`
+        : '新建用户的昵称 / 邮箱 / 密码尚未保存。',
+      confirmText: '放弃修改',
+      danger: true
+    })
+    if (ok) emit('update:open', false)
+  })()
+}
+
+/** Enter 提交：输入框里回车即可保存；按钮 / 下拉 / 文本域保持原生行为 */
+function onEnterSubmit(e: KeyboardEvent) {
+  if (e.isComposing) return
+  const el = e.target as HTMLElement | null
+  if (!el || el.closest('button, textarea, select, [role="combobox"], [role="listbox"], .mk-select')) return
+  if (saving.value) return
+  e.preventDefault()
+  void save()
 }
 
 function resetForm() {
@@ -101,7 +155,9 @@ function resetForm() {
   form.value = u
     ? { name: u.name, email: u.email, password: '', confirmPassword: '', admin: u.admin }
     : { name: '', email: '', password: '', confirmPassword: '', admin: false }
+  initialForm.value = { ...form.value }
   errors.value = {}
+  submitError.value = ''
 }
 
 watch(() => [props.open, props.user?.id], () => {
@@ -109,7 +165,9 @@ watch(() => [props.open, props.user?.id], () => {
 }, { immediate: true })
 
 async function save() {
+  if (saving.value) return
   errors.value = {}
+  submitError.value = ''
   if (!form.value.name.trim()) errors.value.name = '请输入昵称'
   if (!form.value.email.trim()) errors.value.email = '请输入邮箱'
   else if (!/^\S+@\S+\.\S+$/.test(form.value.email.trim())) errors.value.email = '邮箱格式不正确'
@@ -120,7 +178,17 @@ async function save() {
   if (isLive.value && !target && form.value.confirmPassword !== form.value.password) {
     errors.value.confirmPassword = '两次输入的密码不一致'
   }
-  if (Object.keys(errors.value).length) return
+  if (Object.keys(errors.value).length) {
+    // 错误定位（2026-11-11 表单审计）：校验失败不只标红字段，把焦点送到第一个错误处，
+    // 长弹窗里不用自己找哪一项没填。
+    void nextTick(() => {
+      const el = panelRef.value?.querySelector<HTMLElement>('.mk-field--error input, .mk-field--error textarea')
+      if (!el) return
+      el.focus()
+      try { el.scrollIntoView({ block: 'center' }) } catch { /* jsdom / 无滚动容器时忽略 */ }
+    })
+    return
+  }
 
   saving.value = true
   try {
@@ -151,7 +219,8 @@ async function save() {
     }
     emit('update:open', false)
   } catch (e) {
-    toast.error(`保存失败：${errMsg(e)}`)
+    // P32：不再只发 4s toast（实测取证时已消失＝静默失败）；错误条常驻弹窗内，弹窗保持打开
+    submitError.value = errMsg(e)
   } finally {
     saving.value = false
   }

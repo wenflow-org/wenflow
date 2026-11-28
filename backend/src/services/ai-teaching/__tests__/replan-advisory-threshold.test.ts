@@ -153,7 +153,7 @@ describe('ReplanAdvisoryService.build 的阈值行为', () => {
   it('同一条信号换成 low/mid → 正常发出（阈值只认双低）', () => {
     const advisory = service.build({
       wrapup: wrapupWith({ metricTiers: { sessionLss: 'low', sessionLf: 'mid' } }),
-      learnerReplanProjection: projectionWith({ signal: reinforceSignal, milestoneComplete: false }),
+      learnerReplanProjection: projectionWith({ signal: reinforceSignal, milestoneComplete: true }),
       nextMilestone,
     });
     expect(advisory.shouldSuggest).toBe(true);
@@ -163,20 +163,64 @@ describe('ReplanAdvisoryService.build 的阈值行为', () => {
   it('建议携带目标阶段号（#58：确认时按此传 stageNumber/fromStageNumber）', () => {
     const advisory = service.build({
       wrapup: wrapupWith({ metricTiers: { sessionLss: 'low', sessionLf: 'mid' } }),
-      learnerReplanProjection: projectionWith({ signal: reinforceSignal, milestoneComplete: false }),
+      learnerReplanProjection: projectionWith({ signal: reinforceSignal, milestoneComplete: true }),
       nextMilestone: { ...nextMilestone, stageNumber: 3 },
     });
     expect(advisory.shouldSuggest).toBe(true);
     expect(advisory.targetStageNumber).toBe(3);
   });
 
-  it('双低但本课真的浮出卡点知识点（struggling）→ 仍发（硬证据盖过自评档位）', () => {
+  it('双低但本课真的浮出 ≥2 个卡点知识点（struggling）→ 仍发（硬证据盖过自评档位）', () => {
     const advisory = service.build({
       wrapup: wrapupWith({ metricTiers: { sessionLss: 'low', sessionLf: 'low' } }),
       learnerReplanProjection: projectionWith({
         signal: reinforceSignal,
-        milestoneComplete: false,
+        milestoneComplete: true,
+        strugglingConcepts: ['向量组的秩', '矩阵的零空间'],
+      }),
+      nextMilestone,
+    });
+    expect(advisory.shouldSuggest).toBe(true);
+  });
+
+  it('只有 1 个卡点 → 不再触发（单处卡点留给课堂内补强）', () => {
+    const advisory = service.build({
+      wrapup: wrapupWith({ metricTiers: { sessionLss: 'mid', sessionLf: 'mid' } }),
+      learnerReplanProjection: projectionWith({
+        signal: { shouldSuggest: false, priority: 'none', recommendation: 'keep', scope: 'none', rationale: '', reasonCodes: [] },
+        milestoneComplete: true,
         strugglingConcepts: ['向量组的秩'],
+      }),
+      nextMilestone,
+    });
+    expect(advisory.shouldSuggest).toBe(false);
+  });
+
+  it('只有 stillLearning / movedToReview（阶段收尾常态）→ 不再触发建议', () => {
+    const advisory = service.build({
+      wrapup: wrapupWith({
+        metricTiers: { sessionLss: 'mid', sessionLf: 'mid' },
+        stillLearning: ['识别构造主义与机能主义主张'],
+        movedToReview: ['一元二次方程求根'],
+      }),
+      learnerReplanProjection: projectionWith({
+        signal: { shouldSuggest: false, priority: 'none', recommendation: 'keep', scope: 'none', rationale: '', reasonCodes: [] },
+        milestoneComplete: true,
+      }),
+      nextMilestone,
+    });
+    expect(advisory.shouldSuggest).toBe(false);
+  });
+
+  it('重复困惑 ≥2 个点 → 触发（不是常态副产品）', () => {
+    const advisory = service.build({
+      wrapup: wrapupWith({
+        metricTiers: { sessionLss: 'mid', sessionLf: 'mid' },
+        topConfusionPoints: ['向量组的秩', '矩阵的零空间'],
+      }),
+      learnerReplanProjection: projectionWith({
+        signal: { shouldSuggest: false, priority: 'none', recommendation: 'keep', scope: 'none', rationale: '', reasonCodes: [] },
+        milestoneComplete: true,
       }),
       nextMilestone,
     });
@@ -211,7 +255,7 @@ describe('ReplanAdvisoryService.build 的阈值行为', () => {
           rationale: '掌握较稳定，可以考虑压缩下一阶段。',
           reasonCodes: ['stable_mastery', 'ready_to_accelerate'],
         },
-        milestoneComplete: false,
+        milestoneComplete: true,
       }),
       nextMilestone,
     });
@@ -233,5 +277,79 @@ describe('ReplanAdvisoryService.build 的阈值行为', () => {
     });
     expect(advisory.shouldSuggest).toBe(false);
     expect(advisory.reasonCodes).toContain('advisory_suppressed_lesson_not_hard');
+  });
+});
+
+/**
+ * 课堂契约 -> 重排建议（2026-11-19）：未达成 KC / 终检未过必须能改变建议方向，
+ * 与路径层 progressive-design 消费的是同一份 lessonReport（课后结论 -> 后续课表）。
+ */
+describe('ReplanAdvisoryService.build 消费 lessonReport', () => {
+  const lessonReportWith = (input: {
+    met?: boolean;
+    missingKcs?: string[];
+    exitTicket?: { asked?: boolean; passed?: boolean; conceptName?: string };
+  }) => ({
+    met: input.met ?? false,
+    missingKcs: input.missingKcs || [],
+    ...(input.exitTicket ? { exitTicket: { asked: true, passed: false, attempts: 2, conceptName: '判断抗辩依据', question: 'q', judgedBy: 'deterministic', ...input.exitTicket } } : {}),
+  } as never);
+
+  const accelerateSignal = {
+    shouldSuggest: true,
+    priority: 'medium',
+    recommendation: 'accelerate',
+    scope: 'next_milestone',
+    rationale: '当前阶段掌握稳定，可以压缩。',
+    reasonCodes: ['ready_to_accelerate'],
+  };
+
+  it('契约未达成时不允许加速：accelerate 降级为 reinforce，并带上 contract_unmet 与缺口点名', () => {
+    const advisory = service.build({
+      wrapup: wrapupWith({}),
+      learnerReplanProjection: projectionWith({ signal: accelerateSignal, milestoneComplete: true }),
+      nextMilestone,
+      lessonReport: lessonReportWith({ met: false, missingKcs: ['识别违约金触发条件'] }),
+    });
+    expect(advisory.shouldSuggest).toBe(true);
+    expect(advisory.recommendation).toBe('reinforce');
+    expect(advisory.reasonCodes).toContain('contract_unmet');
+    expect(advisory.ui.body).toContain('识别违约金触发条件');
+  });
+
+  it('终检未过单独构成补强证据：双低无卡点也会发建议，原因码 exit_ticket_failed', () => {
+    const advisory = service.build({
+      wrapup: wrapupWith({ metricTiers: { sessionLss: 'low', sessionLf: 'low' } }),
+      learnerReplanProjection: projectionWith({
+        signal: { shouldSuggest: false, priority: 'none', recommendation: 'keep', scope: 'none', rationale: '', reasonCodes: [] },
+        milestoneComplete: true,
+      }),
+      nextMilestone,
+      lessonReport: lessonReportWith({
+        met: true,
+        exitTicket: { asked: true, passed: false, conceptName: '定位期限起算点' },
+      }),
+    });
+    expect(advisory.shouldSuggest).toBe(true);
+    expect(advisory.recommendation).toBe('reinforce');
+    expect(advisory.reasonCodes).toContain('exit_ticket_failed');
+    expect(advisory.reasonCodes).not.toContain('advisory_suppressed_lesson_not_hard');
+    expect(advisory.ui.body).toContain('定位期限起算点');
+  });
+
+  it('契约已达成且无缺口：不因 lessonReport 诱发建议（双低无卡点仍压制）', () => {
+    const advisory = service.build({
+      wrapup: wrapupWith({ metricTiers: { sessionLss: 'low', sessionLf: 'low' } }),
+      learnerReplanProjection: projectionWith({
+        signal: { shouldSuggest: false, priority: 'none', recommendation: 'keep', scope: 'none', rationale: '', reasonCodes: [] },
+        milestoneComplete: true,
+      }),
+      nextMilestone,
+      lessonReport: lessonReportWith({
+        met: true,
+        exitTicket: { asked: true, passed: true, conceptName: '定位期限起算点' },
+      }),
+    });
+    expect(advisory.shouldSuggest).toBe(false);
   });
 });

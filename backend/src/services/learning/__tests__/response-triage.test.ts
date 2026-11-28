@@ -62,6 +62,28 @@ describe('triageGoalResponse 规则表', () => {
     expect(result.mode).toBe('combination');
   });
 
+  it('emotion_relationship × cognitive_internalized × judgeable_output → combination（2026-11-11 真机：结构化字段优先于词面）', () => {
+    const result = triageGoalResponse({
+      primary_block_type: 'emotion_relationship',
+      recurrence: 'recurring',
+      skill_nature: 'cognitive_internalized',
+      platform_judgment: 'judgeable_output',
+      block_type_evidence: '一被否定就控制不住情绪，要么顶回去要么整晚睡不着；深呼吸坚持两天就断',
+    });
+    expect(result.mode).toBe('combination');
+    expect(result.reasons.join('')).toContain('cognitive_internalized');
+  });
+
+  it('emotion_relationship × physical_internalized × not_judgeable → 仍 referral（不在情绪分支放宽）', () => {
+    const result = triageGoalResponse({
+      primary_block_type: 'emotion_relationship',
+      skill_nature: 'physical_internalized',
+      platform_judgment: 'not_judgeable',
+      block_type_evidence: '一上台就手抖',
+    });
+    expect(result.mode).toBe('referral');
+  });
+
   it('environment_tooling 无可学习成分 → referral', () => {
     const result = triageGoalResponse({
       primaryBlockType: 'environment_tooling',
@@ -97,8 +119,14 @@ describe('triageGoalResponse 规则表', () => {
     expect(result.mode).toBe('referral');
   });
 
-  it('oneoff_operation → combination', () => {
+  it('oneoff_operation → answer_then_hook（2026-11-11 方案二：一次性排障先直答+钩子，不排课）', () => {
     const result = triageGoalResponse({ primaryBlockType: 'oneoff_operation' });
+    expect(result.mode).toBe('answer_then_hook');
+    expect(result.reasons.join('')).toContain('现成解法');
+  });
+
+  it('oneoff_operation + 情绪支持需求 → combination（钩子让位给组合响应）', () => {
+    const result = triageGoalResponse({ primaryBlockType: 'oneoff_operation', supportNeed: 'emotional' });
     expect(result.mode).toBe('combination');
   });
 
@@ -196,6 +224,12 @@ describe('buildTriageAdvisoryLine 负向出口文案', () => {
     const line = buildTriageAdvisoryLine({ mode: 'combination', confidence: 'low', reasons: [] });
     expect(line).toContain('置信度低');
   });
+
+  it('answer_then_hook 文案给出止痛药口径 + 「生成排障课」钩子（2026-11-11 方案二）', () => {
+    const line = buildTriageAdvisoryLine({ mode: 'answer_then_hook', confidence: 'high', reasons: [] });
+    expect(line).toContain('现成解法');
+    expect(line).toContain('生成排障课');
+  });
 });
 
 describe('collectedData 承载读取与模式归一化', () => {
@@ -272,7 +306,7 @@ describe('问题结构轴：coupling/stakes 静默推断 + 三条件测试', () 
       surface_goal: '今天把两张表头不一样的月度表拼成一张能交差的总表',
       time_dimensions: { objectiveScopeHours: 0.8 },
     });
-    expect(r.mode).toBe('combination');
+    expect(r.mode).toBe('answer_then_hook');
     expect(r.reasons[0]).toContain('一次性微操作');
   });
 
@@ -353,14 +387,25 @@ describe('感官技能分类漂移兜底（R5 F96）', () => {
     expect(t.mode).toBe('referral');
   });
 
-  it('not_judgeable + cognitive_internalized 但文本无感官词 → 仍按原规则', () => {
+  it('not_judgeable + cognitive_internalized 无感官词时也不排课', () => {
     const t = triageGoalResponse({
       surface_goal: '理解一个抽象数学定理的证明结构',
       primary_block_type: 'capability',
       platform_judgment: 'not_judgeable',
       skill_nature: 'cognitive_internalized',
     });
-    expect(t.mode).toBe('learning_path');
+    expect(t.mode).toBe('referral');
+    expect(isHardBlockResponseTriage(t, { platform_judgment: 'not_judgeable' })).toBe(true);
+  });
+
+  it('单字通道词不再命中：「能听懂英语播客」不触发 referral（2026-11-08 真机误拦实证）', () => {
+    const t = triageGoalResponse({
+      surface_goal: '能听懂英语播客，听懂日常语速的讨论',
+      primary_block_type: 'capability',
+      platform_judgment: 'judgeable_output',
+      skill_nature: 'cognitive_internalized',
+    });
+    expect(t.mode).not.toBe('referral');
   });
 });
 
@@ -372,5 +417,135 @@ describe('情绪场景不被当日一次性操作覆盖（R5 F100）', () => {
       time_dimensions: { objectiveScopeHours: 1 },
     });
     expect(t.mode).toBe('emotional_support');
+  });
+});
+
+describe('answer_only 出口（2026-11-10 外评：一句话能讲透的理解型诉求不排路径）', () => {
+  it('均线判读（看懂簇×无表现要求×三条件 0/3）→ answer_only', () => {
+    const t = triageGoalResponse({
+      surface_goal: '搞懂均线怎么反映趋势，能看懂自己买的基金走势图',
+      real_problem: '行情软件红红绿绿的线完全看不懂，特别是均线',
+      primary_block_type: 'capability',
+      block_type_evidence: '刚开始定投，没有系统学过看图',
+      pain_points: ['打开走势图看不懂均线在说什么'],
+    });
+    expect(t.mode).toBe('answer_only');
+    expect(t.reasons.join('')).toContain('理解型诉求');
+  });
+
+  it('有表现要求词汇（条件反射/秒判）→ 不触发 answer_only，留在 learning_path', () => {
+    const t = triageGoalResponse({
+      surface_goal: '搞懂共轭类型判据，练到条件反射',
+      real_problem: '看到分子不能快速反应出共轭类型',
+      primary_block_type: 'capability',
+      pain_points: ['拿到混合题不能秒判每个位点的共轭类型'],
+    });
+    expect(t.mode).toBe('learning_path');
+  });
+
+  it('recurrence=recurring（三条件命中 ≥1）→ 不触发 answer_only', () => {
+    const t = triageGoalResponse({
+      surface_goal: '搞懂财经新闻背后的经济学逻辑',
+      real_problem: '看财经新闻总被降准降息、通胀这些词绕晕',
+      primary_block_type: 'capability',
+      recurrence: 'recurring',
+    });
+    expect(t.mode).toBe('learning_path');
+  });
+
+  it('非理解型诉求（学做完整工具）→ 不触发 answer_only', () => {
+    const t = triageGoalResponse({
+      surface_goal: '学会独立写出能跑的 Python 小工具',
+      real_problem: '照教程能抄，关掉教程写不出来',
+      primary_block_type: 'capability',
+      block_type_evidence: '试过独立写但写不下去',
+      pain_points: ['面对空文件不知道从哪开头'],
+    });
+    expect(t.mode).toBe('learning_path');
+  });
+
+  it('answer_only 不是硬阻断（buildTriageAdvisoryLine 有文案；isHardBlock=false）', () => {
+    const t = triageGoalResponse({
+      surface_goal: '搞懂均线怎么反映趋势，能看懂走势图',
+      primary_block_type: 'capability',
+      pain_points: ['看不懂均线'],
+    });
+    expect(t.mode).toBe('answer_only');
+    expect(buildTriageAdvisoryLine(t)).toContain('不需要排成学习路径');
+    expect(isHardBlockResponseTriage(t, { surface_goal: '搞懂均线' })).toBe(false);
+  });
+});
+
+describe('answer_only 否定式剥离（均线案真机漏判实证）', () => {
+  it('「不需要考试或者给谁验收」的否定式不触发阻断 → answer_only 照常判出', () => {
+    const t = triageGoalResponse({
+      surface_goal: '搞懂均线怎么反映趋势，能看懂自己买的基金走势图',
+      real_problem: '打开行情软件看不懂均线',
+      primary_block_type: 'capability',
+      constraints_and_boundaries: ['不需要考试或者给谁验收，纯粹自己看着不糊涂'],
+    });
+    expect(t.mode).toBe('answer_only');
+  });
+
+  it('肯定式的真实表现要求仍阻断 → learning_path', () => {
+    const t = triageGoalResponse({
+      surface_goal: '搞懂合同条款，能自己判断条款合法还是存疑',
+      real_problem: '签合同前看不懂试用期违约金竞业限制',
+      primary_block_type: 'capability',
+      constraints_and_boundaries: ['两周内要签合同'],
+    });
+    expect(t.mode).toBe('learning_path');
+  });
+});
+
+describe('triageGoalResponse · 澄清契约优先（Phase 4）', () => {
+  const base = {
+    core: { question: '学习科学和 CLT 的关系', evidence: ['和 clt 关系'] },
+    baseline: { known: ['知道 CLT'], unknown: [], misconceptions: [], evidence: ['用户说出 CLT'] },
+    stopping: { kind: 'explain', scope: 'class', evidence: 'platform', statement: '能解释两者关系' },
+    constraints: {},
+    assumptions: [],
+    blockingNeed: 'none',
+    unknowns: [],
+  };
+
+  it('澄清契约不能绕过已明确的不可判定性', () => {
+    const input = { clarification: base, platform_judgment: 'not_judgeable', skill_nature: 'cognitive_internalized' };
+    const result = triageGoalResponse(input as never);
+    expect(result.mode).toBe('referral');
+    expect(isHardBlockResponseTriage({ mode: 'learning_path', confidence: 'high', reasons: [] }, input)).toBe(true);
+    expect(isHardBlockResponseTriage(null, input)).toBe(true);
+    expect(triageGoalResponse({ ...input, platform_judgment: 'judgeable_output' } as never).mode).toBe('learning_path');
+  });
+
+  it('契约 blockingNeed=emotional → emotional_support', () => {
+    const result = triageGoalResponse({
+      ...base,
+      clarification: { ...base, blockingNeed: 'emotional' },
+      primary_block_type: 'capability',
+    } as never);
+    expect(result.mode).toBe('emotional_support');
+  });
+
+  it('scope=instance 但有基线/学习诉求 → 仍 learning_path（审自己那份合同）', () => {
+    const result = triageGoalResponse({
+      ...base,
+      clarification: { ...base, stopping: { ...base.stopping, scope: 'instance', kind: 'decide' } },
+      primary_block_type: 'capability',
+    } as never);
+    expect(result.mode).toBe('learning_path');
+  });
+
+  it('scope=instance × kind=do × 无基线 → answer_then_hook（真一次性操作）', () => {
+    const result = triageGoalResponse({
+      ...base,
+      clarification: {
+        ...base,
+        baseline: { known: [], unknown: [], misconceptions: [], evidence: [] },
+        stopping: { ...base.stopping, scope: 'instance', kind: 'do' },
+      },
+      primary_block_type: 'capability',
+    } as never);
+    expect(result.mode).toBe('answer_then_hook');
   });
 });

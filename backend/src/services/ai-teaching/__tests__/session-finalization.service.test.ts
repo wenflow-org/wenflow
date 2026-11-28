@@ -6,12 +6,15 @@ const mockRepository = {
   renewFinalizationLease: jest.fn(),
   recoverExpiredFinalizations: jest.fn(),
   markReviewCompleted: jest.fn(),
+  abandonSessionFinalization: jest.fn(),
+  countCompletedLessonSessions: jest.fn(),
 }
 const mockEndSession = jest.fn()
 const mockCompleteTask = jest.fn()
 // F2 入队侧收紧（2026-10-06）：温故回写的入队必须可观测——不 mock 就只能看真实入队副作用
 const mockApplyWarmupExtractionForSession = jest.fn()
 const mockEnqueueReviewCompletedEvent = jest.fn()
+const mockRecordDistressAbandonEvidence = jest.fn()
 
 jest.mock('../TeachingSessionRepository', () => ({
   FinalizationOperationError: class FinalizationOperationError extends Error {},
@@ -25,6 +28,9 @@ jest.mock('../AITeachingCoordinator', () => ({
 jest.mock('../../learning/learning.service', () => ({
   __esModule: true,
   default: { completeTask: mockCompleteTask }
+}))
+jest.mock('../../learner/distress-signal', () => ({
+  recordDistressAbandonEvidence: (...args: unknown[]) => mockRecordDistressAbandonEvidence(...args),
 }))
 jest.mock('../warmup-writeback', () => ({
   applyWarmupExtractionForSession: mockApplyWarmupExtractionForSession,
@@ -72,6 +78,7 @@ describe('SessionFinalizationService', () => {
     mockRepository.markReviewCompleted.mockResolvedValue(undefined)
     mockApplyWarmupExtractionForSession.mockResolvedValue(undefined)
     mockEnqueueReviewCompletedEvent.mockResolvedValue(undefined)
+    mockRecordDistressAbandonEvidence.mockResolvedValue(undefined)
   })
 
   it('任务完成失败时只标记 taskCompletion 失败，不调用 Wrapup', async () => {
@@ -480,13 +487,14 @@ describe('SessionFinalizationService', () => {
     expect(mockApplyWarmupExtractionForSession).toHaveBeenCalledTimes(1)
   })
 
-  it('end_only：弃跑（learner-abandoned）→ 温故额度不回写（幽灵课不写正式轨）', async () => {
+  it('end_only：弃跑（learner-abandoned）→ 落 status=abandoned 不走 complete_task 结算（批 20-① F_001）', async () => {
     mockRepository.assertOwnership
       .mockResolvedValueOnce(completedSession({ status: 'active', wrapup: null, revision: 4 }))
-      .mockResolvedValueOnce(completedSession({ revision: 5 }))
-    mockEndSession.mockResolvedValue({ status: 'completed', operationId: 'end-op', revision: 5 })
+      .mockResolvedValueOnce(completedSession({ status: 'abandoned', wrapup: null, revision: 5 }))
+    mockRepository.abandonSessionFinalization.mockResolvedValue(
+      completedSession({ status: 'abandoned', wrapup: null, revision: 5 }))
 
-    await service.finalize({
+    const result = await service.finalize({
       sessionId: 'session-1',
       userId: 'user-1',
       action: 'end_only',
@@ -495,8 +503,39 @@ describe('SessionFinalizationService', () => {
       endReason: 'learner-abandoned'
     })
 
-    expect(mockEndSession).toHaveBeenCalled()
+    // 不再走 coordinator 结算链（completeTask/任务完成指标不再被污染）
+    expect(mockEndSession).not.toHaveBeenCalled()
+    expect(mockRepository.abandonSessionFinalization).toHaveBeenCalledWith('session-1', 'learner-abandoned')
+    // 操作响应保持 completed（runner endTeaching 以操作状态为准），session 载荷是真实终态
+    expect(result.status).toBe('completed')
+    const payload = result as Extract<typeof result, { status: 'completed' }>;
+    expect(payload.session.status).toBe('abandoned')
+    // 批 21：taskCompletion='skipped'——abandon 课结算确实跳过，不再对 trace 声称 completed
+    expect(payload.taskCompletion.status).toBe('skipped')
     expect(mockApplyWarmupExtractionForSession).not.toHaveBeenCalled()
+    // P0-2：主动弃课落控制面信号（不进学习指标）
+    expect(mockRecordDistressAbandonEvidence).toHaveBeenCalledTimes(1)
+    expect(mockRecordDistressAbandonEvidence.mock.calls[0][0]).toMatchObject({
+      userId: 'user-1',
+      sessionId: 'session-1',
+      endReason: 'learner-abandoned',
+    })
+  })
+
+  it('路径调整的一键清场（operationId=abandon:）不落弃课控制信号', async () => {
+    mockRepository.assertOwnership.mockResolvedValue(
+      completedSession({ status: 'active', wrapup: null, revision: 4 }))
+    mockRepository.abandonSessionFinalization.mockResolvedValue(
+      completedSession({ status: 'abandoned', wrapup: null, revision: 5 }))
+    await service.finalize({
+      sessionId: 'session-1',
+      userId: 'user-1',
+      action: 'end_only',
+      operationId: 'abandon:session-1',
+      revision: 4,
+      endReason: 'learner-abandoned',
+    })
+    expect(mockRecordDistressAbandonEvidence).not.toHaveBeenCalled()
   })
 
   it('complete_review：正常收束 → 复习结果入队 review:completed（路径逐字不变）', async () => {
@@ -631,5 +670,191 @@ describe('SessionFinalizationService', () => {
     })).rejects.toMatchObject({ code: 'FINALIZATION_PENDING_CHECKPOINT', status: 409 })
 
     expect(mockEndSession).not.toHaveBeenCalled()
+  })
+
+  // #239 回归：幽灵课（<2 条学生回合且 <60s）按设计把 wrapup 留 NULL，但状态机已闭合到
+  // completed。旧的 auto-end 后置校验要求「completed + wrapup」，于是自动关课成功后自己
+  // 409 FINALIZATION_SESSION_NOT_CLOSED，而此刻 /end、/messages、/continue 全已不可用。
+  it('#239：auto-end 落到 completed 但 wrapup 为 null（幽灵课）时仍继续结算，不死锁', async () => {
+    const ghostAfterAutoEnd = {
+      ...completedSession(),
+      status: 'completed',
+      wrapup: null,
+      revision: 5,
+    }
+    mockRepository.assertOwnership
+      .mockResolvedValueOnce(completedSession({ status: 'active', wrapup: null, revision: 4 }))
+      .mockResolvedValueOnce(ghostAfterAutoEnd)
+    mockEndSession.mockResolvedValue({ status: 'completed', operationId: 'auto-end-op', revision: 5 })
+    mockRepository.claimFinalization.mockResolvedValue({
+      status: 'claimed',
+      operationId: 'task-op',
+      leaseOwner: 'lease-1',
+      session: ghostAfterAutoEnd
+    })
+    mockCompleteTask.mockResolvedValue({ alreadyCompleted: false, task: { id: 'task-1', status: 'completed' } })
+    mockRepository.completeFinalizationStep.mockResolvedValue({
+      ...ghostAfterAutoEnd,
+      revision: 6,
+      teachingState: { finalization: { taskCompletion: 'completed' } }
+    })
+
+    const result = await service.finalize({
+      sessionId: 'session-1',
+      userId: 'user-1',
+      action: 'complete_task',
+      operationId: 'task-op',
+      revision: 4
+    })
+
+    expect(mockCompleteTask).toHaveBeenCalledTimes(1)
+    expect(result.status).toBe('completed')
+    expect((result as any).taskCompletion).toEqual({ status: 'completed', alreadyCompleted: false })
+    // 本次 auto-end 关的课：sessionClosedBeforeCompletion 仍按顶部快照取 false（既有语义不变）
+    expect(mockCompleteTask).toHaveBeenCalledWith(expect.objectContaining({
+      sessionClosedBeforeCompletion: false
+    }))
+  })
+
+  // #239 另一条无路：completed + wrapup=null 的终态再点一次「完成」。
+  // 旧实现在 auto-end 前置判断里把「completed 但无 wrapup」当成未结束，于是再调一次
+  // endSession → claimFinalization(end_only) 的 allowedStatuses 不含 completed → 409 STATE_CHANGED。
+  it('#239：completed + wrapup=null 再结算时不重复 auto-end，直接走任务结算', async () => {
+    const ghost = { ...completedSession(), status: 'completed', wrapup: null, revision: 5 }
+    mockRepository.assertOwnership.mockResolvedValue(ghost)
+    mockRepository.claimFinalization.mockResolvedValue({
+      status: 'claimed',
+      operationId: 'task-op',
+      leaseOwner: 'lease-1',
+      session: ghost
+    })
+    mockCompleteTask.mockResolvedValue({ alreadyCompleted: false, task: { id: 'task-1', status: 'completed' } })
+    mockRepository.completeFinalizationStep.mockResolvedValue({
+      ...ghost,
+      revision: 6,
+      teachingState: { finalization: { taskCompletion: 'completed' } }
+    })
+
+    await service.finalize({
+      sessionId: 'session-1',
+      userId: 'user-1',
+      action: 'complete_task',
+      operationId: 'task-op',
+      revision: 5
+    })
+
+    expect(mockEndSession).not.toHaveBeenCalled()
+    expect(mockCompleteTask).toHaveBeenCalledTimes(1)
+    // 本次结算前会话已闭合（completed，wrapup 可为 NULL）→ 必须补做 eager 投影刷新（#204/#239）
+    expect(mockCompleteTask).toHaveBeenCalledWith(expect.objectContaining({
+      sessionClosedBeforeCompletion: true
+    }))
+  })
+
+  // 反向约束（不能修过头）：auto-end 回来**没**到 completed（仍在 finalizing / failed）时，
+  // 必须仍然拒绝结算，且文案不能引导用户去做一个必然 409 的动作。
+  it('#239：auto-end 回来仍未闭合时仍拒绝结算，文案不给不可执行的指引', async () => {
+    mockRepository.assertOwnership
+      .mockResolvedValueOnce(completedSession({ status: 'active', wrapup: null, revision: 4 }))
+      .mockResolvedValueOnce(completedSession({ status: 'finalization_failed', wrapup: null, revision: 5 }))
+    mockEndSession.mockResolvedValue({ status: 'completed', operationId: 'auto-end-op', revision: 5 })
+
+    await expect(service.finalize({
+      sessionId: 'session-1',
+      userId: 'user-1',
+      action: 'complete_task',
+      operationId: 'task-op',
+      revision: 4
+    })).rejects.toMatchObject({ code: 'FINALIZATION_SESSION_NOT_CLOSED', status: 409 })
+
+    expect(mockCompleteTask).not.toHaveBeenCalled()
+  })
+
+  // ── 有效时长单一口径（2026-11-21）────────────────────────────────────────────
+  // 结算台账 / 任务完成指标 / 学习报告此前吃前端 actualMinutes，而课后概要/反馈页读
+  // 服务端 duration——同一次收束会出现两个时长。现在统一以服务端有效时长写入。
+  it('complete_task 用服务端有效时长写结算台账，忽略客户端 actualMinutes', async () => {
+    const timed = completedSession({
+      duration: 42,
+      startTime: new Date('2026-07-19T00:00:00.000Z'),
+      endTime: new Date('2026-07-19T01:30:00.000Z'),
+      messages: [],
+    })
+    mockRepository.assertOwnership.mockResolvedValue(timed)
+    mockRepository.claimFinalization.mockResolvedValue({
+      status: 'claimed',
+      operationId: 'task-op-duration',
+      leaseOwner: 'lease-duration',
+      session: timed,
+    })
+    mockCompleteTask.mockResolvedValue({ alreadyCompleted: false, task: { id: 'task-1', status: 'completed' } })
+    mockRepository.completeFinalizationStep.mockResolvedValue(timed)
+
+    await service.finalize({
+      sessionId: 'session-1',
+      userId: 'user-1',
+      action: 'complete_task',
+      operationId: 'task-op-duration',
+      revision: 4,
+      actualMinutes: 5,
+    })
+
+    expect(mockCompleteTask).toHaveBeenCalledWith(expect.objectContaining({ actualMinutes: 42 }))
+  })
+
+  it('duration 缺失的历史会话：由服务端有效时长补齐（按 endTime 计算，不越读越高）', async () => {
+    const legacy = completedSession({
+      duration: null,
+      startTime: new Date('2026-07-19T00:00:00.000Z'),
+      endTime: new Date('2026-07-19T00:50:00.000Z'),
+      messages: [
+        { role: 'user', content: '开始', timestamp: '2026-07-19T00:05:00.000Z' },
+        { role: 'assistant', content: '继续', timestamp: '2026-07-19T00:45:00.000Z' },
+      ],
+    })
+    mockRepository.assertOwnership.mockResolvedValue(legacy)
+    mockRepository.claimFinalization.mockResolvedValue({
+      status: 'claimed',
+      operationId: 'task-op-legacy-duration',
+      leaseOwner: 'lease-duration',
+      session: legacy,
+    })
+    mockCompleteTask.mockResolvedValue({ alreadyCompleted: false, task: { id: 'task-1', status: 'completed' } })
+    mockRepository.completeFinalizationStep.mockResolvedValue(legacy)
+
+    await service.finalize({
+      sessionId: 'session-1',
+      userId: 'user-1',
+      action: 'complete_task',
+      operationId: 'task-op-legacy-duration',
+      revision: 4,
+      actualMinutes: 5,
+    })
+
+    expect(mockCompleteTask).toHaveBeenCalledWith(expect.objectContaining({ actualMinutes: 50 }))
+  })
+
+  it('两条服务端路径都不可用时才回落客户端 actualMinutes（历史兼容）', async () => {
+    const bare = completedSession() // 无 startTime、无 duration
+    mockRepository.assertOwnership.mockResolvedValue(bare)
+    mockRepository.claimFinalization.mockResolvedValue({
+      status: 'claimed',
+      operationId: 'task-op-bare',
+      leaseOwner: 'lease-bare',
+      session: bare,
+    })
+    mockCompleteTask.mockResolvedValue({ alreadyCompleted: false, task: { id: 'task-1', status: 'completed' } })
+    mockRepository.completeFinalizationStep.mockResolvedValue(bare)
+
+    await service.finalize({
+      sessionId: 'session-1',
+      userId: 'user-1',
+      action: 'complete_task',
+      operationId: 'task-op-bare',
+      revision: 4,
+      actualMinutes: 7,
+    })
+
+    expect(mockCompleteTask).toHaveBeenCalledWith(expect.objectContaining({ actualMinutes: 7 }))
   })
 })

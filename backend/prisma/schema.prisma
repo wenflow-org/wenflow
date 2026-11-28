@@ -124,8 +124,6 @@ model prompt_call_logs {
   /// 教学/学习会话归因（真列；此前只能经 conversationId 间接反推）
   sessionId           String?
   conversationId      String?
-  pipelineRunId       String?
-  pipelineStepIndex   Int?
   traceId             String?
   parentExecutionId   String?
   promptAttemptCount  Int      @default(1)
@@ -143,7 +141,6 @@ model prompt_call_logs {
   // Skill 统计覆盖索引（2026-10-04 性能批）：列序 agentId+createdAt 承载窗口范围，
   // success/durationMs 尾列让 AVG/COUNT 索引内完成（避免宽行根页随机读，实测 35s→毫秒）
   @@index([agentId, createdAt, success, durationMs])
-  @@index([pipelineRunId])
   @@index([pathId])
   @@index([userId])
   @@index([sessionId, createdAt])
@@ -273,6 +270,9 @@ model goal_conversations {
   description    String?
   messages       String
   collectedData  String?
+  // 显式挂载的资料 id 列表（JSON 数组文本）。null=存量会话（沿用资料库自动扫库语义）；
+  // []=用户显式不挂载（路径生成零注入）；非空=只注入这些资料（资料跟路径生成走）。
+  materialIds    String?
   completedAt    DateTime?
   learningPathId String?
   // 乐观锁：messages/collectedData 为整包 JSON 读改写，并发提交（双击/重试）时
@@ -793,6 +793,11 @@ model prediction_records {
   suggestedDepth String // shallow | standard | deep
   focusConcepts String // JSON string[]
   rationale     String
+  // P1-13 / #181：预测器自由描述原文（枚举 predictedTone/suggestedDepth 仅作机器判定，
+  // 原文供教学层各回合读语义）。此前只透传到首回合内存、未落库 ⇒ 第 2 回合起/重试/续课
+  // 从本表重建时原文丢失，只剩枚举。
+  toneDetail    String?
+  depthDetail   String?
   // 实证对照（任务完成后回写）
   outcome       String? // not_evaluated | smooth | struggled | failed
   outcomeAt     DateTime?
@@ -1070,11 +1075,21 @@ model password_reset_tokens {
 
 model virtual_learner_profiles {
   id                    String             @id @default(uuid())
-  userId                String             @unique
+  // 卡库档案归属（2026-10-29 拍板：卡库不是账号，只是档案）：
+  // - 模板卡（导入/自建）= 纯档案，userId 为空，随卡资料存 card-<profileId> 目录；
+  // - 只有派生实例 / 预置实例才建账号（isVirtualLearner）。
+  userId                String?            @unique
   profile               String
   learningGoal          String
   knowledgeLevel        String
+  // 虚拟学习者专用（2026-11-07 契约表态 #151）：真实学习者**没有本表行**（本表随虚拟学习者
+  // 档案创建，受 isVirtualLearner 门约束），故真实侧的 knownConcepts 恒为 N/A，不是「写了但为空」。
+  // 真实侧概念台账的权威来源是 memory_traces / misconception_ledger / learner_evidence 的聚合
+  // （见 LearnerSnapshot.knowledgeMemory 与 lesson-knowledge-enricher 的 conceptLedger）。
+  // 不要为真实用户在本表建行来补写概念：会造成双写双源，并污染卡库导出 / 故事 / 投影。
   knownConcepts         String?
+  // 同 knownConcepts：虚拟学习者专用；真实学习者无本表行、恒为 N/A。真实侧「仍在学 / 易混淆」
+  // 的权威口径见 memory_traces（到期复习点）与 misconception_ledger / learner_evidence 聚合。
   struggleConcepts      String?
   simulationPrompt      String?
   simulationModel       String?
@@ -1090,7 +1105,7 @@ model virtual_learner_profiles {
   presetVersion         Int?
   createdAt             DateTime           @default(now())
   updatedAt             DateTime           @updatedAt
-  users                 users              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  users                 users?             @relation(fields: [userId], references: [id], onDelete: Cascade)
   sessions              virtual_sessions[]
 
   @@index([userId])
@@ -1213,6 +1228,9 @@ model announcements {
   body        String
   severity    String    @default("info")
   status      String    @default("draft")
+  // 受众（2026-11-26 全站走查）：all=全部 / learner=只给学习者 / admin=只给管理员。
+  // 与 status 正交；运维巡检类公告必须落 admin，否则会出现在学习者顶部横幅。
+  audience    String    @default("all")
   publishedAt DateTime?
   expiresAt   DateTime?
   createdBy   String?
@@ -1360,9 +1378,19 @@ model batch_experiment_runs {
   profileId       String?
   sessionId       String?
   learnerName     String
+  /// 实验配置里声明的学习目标（此前只写 learnersConfig JSON，建号时被丢弃）
+  learningGoal    String?
+  /// 样本类型 student|general（分层采样显式坐标；此前只靠 [student] 名称前缀推断）
+  sampleType      String?
+  /// 案例声明的预期终态：true = 预期平台不排课（no-path）
+  expectedNoPath  Boolean  @default(false)
   frictionBudget  String   @default("normal")
   phase           String   @default("setup") // setup|goal|path|learn|learn-done|decay|done|failed
   status          String   @default("active") // active|stalled|done|failed
+  /// 初始化进度：created|persona|story|session（持久化，重启后从断点继续，不重复生成）
+  setupStage      String?
+  /// 初始化尝试次数（每个 setup tick 未推进即 +1；达到预算直接 failed，避免无限空转）
+  setupAttempts   Int      @default(0)
   completedTasks  Int      @default(0)
   totalTasks      Int?
   currentTask     String?
@@ -1370,14 +1398,53 @@ model batch_experiment_runs {
   lastError       String?
   advanceCalled   Boolean  @default(false)
   learningStarted Boolean  @default(false)
+  /// 终态分类：completed|no-path|learner-ended|max-observed|failed
+  outcome         String?
+  /// 实际终态是否命中实验声明的预期（expectedNoPath）
+  outcomeMatched  Boolean?
   checkpoints     String? // JSON: [{at, task, milestone, totalMilestones, traceCount, mastered, evidence}]
-  decaySims       String? // JSON: [{days, at, traceCount, retained, snapshot}]
+  /// 最后一个任务结算后的最终快照（衰减基线之前的确定性产物）
+  finalSnapshot   String?
+  /// 衰减基线：learn-done 时冻结的时刻与记忆摘要；3/7/14 天均从这一份基线推导
+  decayBaselineAt DateTime?
+  decayBaseline   String? // JSON: frozen baseline summary
+  decaySims       String? // JSON: [{days, at, asOf, baselineAt, traceCount, avgRetention, retained}]
+  /// 跨进程推进入口锁（durable busy；stale 后允许接管）
+  advanceLockOwner String?
+  advanceLockAt    DateTime?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
   experiment      batch_experiments @relation(fields: [experimentId], references: [id], onDelete: Cascade)
 
   @@index([experimentId])
   @@index([status])
+}
+
+/// 虚拟运行面的持久化幂等回执（批量推进 / assisted advance-day）。
+/// 与 virtual_experiment_commands（黑盒）同语义：同 key 同请求 → 回放；不同请求 → 409；
+/// processing 超过 stale TTL → 调用方先按阶段产物对账，再决定接管重跑。
+model virtual_operation_receipts {
+  id          String   @id @default(uuid())
+  /// 运行面：batch-run | assisted-session
+  scope       String
+  /// runId / sessionId
+  scopeId     String
+  /// 操作：advance | advance-day
+  kind        String
+  requestKey  String
+  requestHash String
+  status      String   @default("processing") // processing|completed|failed
+  resultJson  String?
+  errorJson   String?
+  /// 请求发生前的阶段产物摘要（对账用；不参与 requestHash）
+  contextJson String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now())
+  completedAt DateTime?
+
+  @@unique([scope, scopeId, kind, requestKey])
+  @@index([scope, scopeId, kind, status])
+  @@index([status, updatedAt])
 }
 
 // 批量新建虚拟学习者后台任务（服务端队列：创建人 + 后台逐个生成身份/故事；

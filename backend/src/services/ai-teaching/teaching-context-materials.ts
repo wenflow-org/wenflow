@@ -83,6 +83,52 @@ export function resolveSchoolAnchorForTeaching(
 }
 
 /**
+ * 起步路径标记：goal 的 `learnerProfile.entryState` 随 normalizedInput 落库，
+ * 但教学层此前只投影 pathProgress/taskIntent，课堂拿不到「这条路径是探索起步段」。
+ * 这里按与学校锚相同的持久化形态回退读取；无值 → null（课堂行为不变）。
+ *
+ * 2026-11-22 Phase 4 缝隙：澄清契约存在时定帧层把 entryState 置空（身份标签退场），
+ * 落库模板里该键缺席（实测隔离库 6/6 条 2026-11-22 契约路径全部 absent）→ 本函数对
+ * 新契约路径恒返回 null，teaching-turn 的起步段例外（Meno 闸豁免/起步段末课）静默失效。
+ * 调用方（TeachingContextBuilder）需用 resolvePathTopologyForTeaching 派生兜底：
+ * `pathTopology === 'exploratory'` 是契约下课堂唯一的起步段信号。
+ */
+export function resolveEntryStateForTeaching(
+  aiPromptTemplate: string | null | undefined,
+): 'focused' | 'exploratory' | null {
+  const parsed = parsePathPromptTemplate(aiPromptTemplate || null);
+  if (!parsed) return null;
+  const snapshot = resolveNormalizedInputSnapshot(parsed);
+  const candidates: unknown[] = [
+    getSceneFramingNormalizedInput(parsed.sceneFraming),
+    resolvePersistedNormalizedInput(parsed),
+    snapshot,
+    (snapshot as any)?.normalizedInput,
+  ];
+  for (const candidate of candidates) {
+    const value = (candidate as any)?.learnerProfile?.entryState;
+    if (value === 'focused' || value === 'exploratory') return value;
+  }
+  return null;
+}
+
+/**
+ * 路径拓扑读取（与 entryState 同一持久化形态）：path-planning 把 topology 写进模板顶层
+ * （promptTemplatePayload.pathTopology，2026-11-22 契约下仍持久化——隔离库实测 6/6 非空）。
+ * 契约起步段的 entryState 已退场，拓扑是教学层判定「探索起步段」的权威信号。
+ */
+export function resolvePathTopologyForTeaching(
+  aiPromptTemplate: string | null | undefined,
+): 'exploratory' | 'builder' | 'exam' | 'diagnostic' | 'subject' | null {
+  const parsed = parsePathPromptTemplate(aiPromptTemplate || null);
+  if (!parsed) return null;
+  const value = (parsed as { pathTopology?: unknown }).pathTopology;
+  return value === 'exploratory' || value === 'builder' || value === 'exam' || value === 'diagnostic' || value === 'subject'
+    ? value
+    : null;
+}
+
+/**
  * 从路径模板（`learning_paths.aiPromptTemplate`）里取回该路径关联的资料，并投影成课堂用的最小集合。
  *
  * 数据位置：`sceneFraming.normalizedInput.resources.materials`（优先），回退持久化快照。
@@ -116,7 +162,7 @@ export function resolvePathMaterialsForTeaching(aiPromptTemplate: string | null 
  */
 /**
  * 任务级迷思预判读侧（课前注入半条链，2026-09-26）：从 aiPromptTemplate.misconceptionHints.byTask[taskId]
- * 读回 stage-designer 的课前预判。与 resolveActiveTaskMaterialExcerpts 同款 sidecar 模式；失败 fail-open 返回 null。
+ * 读回 path-task-design 的课前预判。与 resolveActiveTaskMaterialExcerpts 同款 sidecar 模式；失败 fail-open 返回 null。
  */
 export function resolveTaskMisconceptionHints(params: {
   aiPromptTemplate: string | null | undefined;
@@ -323,3 +369,16 @@ async function resolveSemanticExcerpts(params: {
  * 收束终评用 refresh 强制按收束时刻的事实重算，避免复用判完成时的旧快照。
  */
 
+/**
+ * 本课课堂材料本体（2026-11-18）：path-task-design 的 materialPayload → aiPromptTemplate.taskMaterials.byTask[subtaskId]。
+ * 与列表页 description 分离；缺失时返回 null，课堂退回按 description 组织（与旧行为一致）。
+ */
+export function resolveTaskMaterialPayloadForTeaching(
+  aiPromptTemplate: string | null | undefined,
+  taskId: string | null | undefined,
+): string | null {
+  if (!taskId) return null;
+  const parsed = parsePathPromptTemplate(aiPromptTemplate || null) as any;
+  const payload = parsed?.taskMaterials?.byTask?.[taskId];
+  return typeof payload === 'string' && payload.trim() ? payload.trim().slice(0, 6000) : null;
+}

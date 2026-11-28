@@ -22,12 +22,14 @@
               <div class="profile-name-row">
                 <template v-if="editingName">
                   <input
+                    ref="nameInputEl"
                     v-model="nameDraft"
                     class="uc-field__input profile-name-input"
                     maxlength="64"
                     placeholder="输入新用户名"
                     aria-label="用户名"
                     @keyup.enter="handleSaveName"
+                    @keyup.esc="cancelEditName"
                   />
                   <button type="button" class="uc-btn uc-btn--primary uc-btn--sm" :disabled="nameSubmitting" @click="handleSaveName">
                     {{ nameSubmitting ? '保存中…' : '保存' }}
@@ -36,11 +38,23 @@
                 </template>
                 <template v-else>
                   <h2>{{ user.name || '未命名用户' }}</h2>
-                  <button type="button" class="uc-btn uc-btn--link" @click="startEditName">编辑</button>
+                  <button
+                    type="button"
+                    class="uc-btn uc-btn--link"
+                    aria-label="编辑用户名"
+                    title="修改显示名称"
+                    @click="startEditName"
+                  >编辑</button>
                 </template>
               </div>
               <span class="profile-identity__role">学习者 · Lv.{{ user.level || 1 }} · {{ user.xp || 0 }} XP</span>
-              <p class="profile-meta">{{ user.email || '未绑定邮箱' }} · 注册于 <span class="profile-meta__date">{{ formatDateShort(user.createdAt) }}</span> · 最近登录 <span class="profile-meta__date">{{ formatDateShort(user.lastLoginAt) }}</span></p>
+              <!-- 2026-11-24 走查：邮箱 / 注册 / 最近登录三段各占一行——原来用「·」连成一句，
+                   窄屏会在日期中间断行，读起来像一句话被切碎。 -->
+              <p class="profile-meta">
+                <span class="profile-meta__line">{{ user.email || '未绑定邮箱' }}</span>
+                <span class="profile-meta__line">注册于 <span class="profile-meta__date">{{ formatDateShort(user.createdAt) }}</span></span>
+                <span class="profile-meta__line">最近登录 <span class="profile-meta__date">{{ formatLastLogin(user.lastLoginAt) }}</span></span>
+              </p>
             </div>
           </div>
         </article>
@@ -72,35 +86,28 @@
         <!-- 口径说明：连续天数为 0 时，今天新开始、尚未产生学习时长的任务会让用户误读成
              「今天白学了」（2026-10-15 走查 #42）。给 0 值补一行可见口径，不用悬停提示。 -->
         <p v-if="!kpiLoading && kpi.streak === 0" class="profile-kpis__note">
-          当天新开始的任务在产生有效学习时长后，才计入连续天数与掌握进度。
+          产生有效学习时长后计入连续天数。
         </p>
         <!-- 「—」不能既表示 0 又表示没加载出来：失败时给明确说明与重试入口 -->
         <p v-if="!kpiLoading && kpiFailed" class="profile-kpis__note profile-kpis__note--warn" role="status">
           部分统计暂时不可用。
-          <button type="button" class="profile-kpis__retry" @click="loadKpis">重试</button>
+          <button type="button" class="profile-kpis__retry" :disabled="kpiLoading" @click="loadKpis">重试</button>
         </p>
 
         <!-- 快捷入口列表卡（原型 wf-list 同构） -->
         <section class="uc-card">
           <ul class="profile-menu">
             <li>
-              <router-link to="/user/achievements" class="profile-menu__item">
-                <Trophy :size="18" :stroke-width="1.75" aria-hidden="true" />
-                <span>我的成就</span>
+              <router-link to="/library" class="profile-menu__item">
+                <BookOpen :size="18" :stroke-width="1.75" aria-hidden="true" />
+                <span>资料库</span>
                 <span class="profile-menu__chev" aria-hidden="true">›</span>
               </router-link>
             </li>
             <li>
-              <router-link to="/user/learning-history" class="profile-menu__item">
-                <History :size="18" :stroke-width="1.75" aria-hidden="true" />
-                <span>学习历史</span>
-                <span class="profile-menu__chev" aria-hidden="true">›</span>
-              </router-link>
-            </li>
-            <li>
-              <router-link to="/user/settings" class="profile-menu__item">
-                <Settings :size="18" :stroke-width="1.75" aria-hidden="true" />
-                <span>设置</span>
+              <router-link to="/user/agent-logs" class="profile-menu__item">
+                <ScrollText :size="18" :stroke-width="1.75" aria-hidden="true" />
+                <span>调用日志</span>
                 <span class="profile-menu__chev" aria-hidden="true">›</span>
               </router-link>
             </li>
@@ -115,14 +122,15 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { History, Settings, Trophy } from 'lucide-vue-next'
+import { nextTick, onMounted, ref } from 'vue'
+import { BookOpen, ScrollText } from 'lucide-vue-next'
 import CapabilityShell from '@/components/user/CapabilityShell.vue'
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue'
 import { toast } from '@/utils/toast'
 import request from '@/utils/api'
 import { learningAPI } from '@/api/learning'
 import { unwrapArray } from '@/views/v2/unwrap'
+import { conceptBandOf } from '@/utils/graphSemantics'
 import { computeStreakDays } from '@/views/v2/streak'
 import { localDateKeyFromIso } from '@/utils/date'
 import { useUserStore } from '../stores/user'
@@ -142,11 +150,17 @@ const kpiLoading = ref(true)
 const kpiFailed = ref(false)
 
 async function loadKpis() {
+  kpiLoading.value = true
   kpiFailed.value = false
   try {
-    try {
-      const res = await request.get('/users/me/sessions', { params: { limit: 500 } })
-      const list = unwrapArray<{ startTime?: string; durationMinutes?: number }>(res)
+    const [sessionsRes, achievementsRes, graphRes] = await Promise.allSettled([
+      request.get('/users/me/sessions', { params: { limit: 500 } }),
+      request.get('/achievements/all'),
+      learningAPI.getConceptGraph(),
+    ])
+
+    if (sessionsRes.status === 'fulfilled') {
+      const list = unwrapArray<{ startTime?: string; durationMinutes?: number }>(sessionsRes.value)
       const minutesByDate = new Map<string, number>()
       for (const s of list) {
         const key = localDateKeyFromIso(typeof s.startTime === 'string' ? s.startTime : null)
@@ -154,17 +168,28 @@ async function loadKpis() {
         minutesByDate.set(key, (minutesByDate.get(key) ?? 0) + (typeof s.durationMinutes === 'number' ? s.durationMinutes : 0))
       }
       kpi.value.streak = computeStreakDays(minutesByDate)
-    } catch { kpiFailed.value = true }
-    try {
-      const res = await request.get('/achievements/all')
-      const items = unwrapArray<{ unlocked?: boolean }>(res)
+    } else {
+      kpiFailed.value = true
+    }
+
+    if (achievementsRes.status === 'fulfilled') {
+      const items = unwrapArray<{ unlocked?: boolean }>(achievementsRes.value)
       kpi.value.achievements = items.filter((a) => a.unlocked).length
-    } catch { kpiFailed.value = true }
-    try {
-      const graph = (await learningAPI.getConceptGraph()) as { nodes?: Array<{ stability?: string | null }> } | null
+    } else {
+      kpiFailed.value = true
+    }
+
+    if (graphRes.status === 'fulfilled') {
+      const graph = graphRes.value as {
+        nodes?: Array<{ stability?: string | null; masteryScore?: number | null; extractionCount?: number }>
+      } | null
       const nodes = Array.isArray(graph?.nodes) ? graph!.nodes! : []
-      kpi.value.mastery = nodes.filter((n) => n.stability === 'stable').length
-    } catch { kpiFailed.value = true }
+      /* 与学习状态页/知识图谱同一判据（conceptBandOf）：只认 stability 会让
+         「developing + 0.9」这类概念在这里不计数、在图谱里算已掌握 */
+      kpi.value.mastery = nodes.filter((n) => conceptBandOf(n) === 'stable').length
+    } else {
+      kpiFailed.value = true
+    }
   } finally {
     kpiLoading.value = false
   }
@@ -195,10 +220,16 @@ onMounted(async () => {
 })
 
 function formatDateShort(value?: string | null) {
-  if (!value) return '—'
+  if (!value) return '-'
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '—'
+  if (Number.isNaN(date.getTime())) return '-'
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+/** 最近登录的空值不是「0」也不是「未知」：没有记录时直接说明，别把 — 留在句尾当标点 */
+function formatLastLogin(value?: string | null) {
+  const formatted = formatDateShort(value)
+  return formatted === '-' ? '暂无记录' : formatted
 }
 
 function getErrorMessage(error: any, fallback: string) {
@@ -228,9 +259,14 @@ async function loadUserProfile() {
 }
 
 // ---- 用户名编辑 ----
+const nameInputEl = ref<HTMLInputElement | null>(null)
 function startEditName() {
   nameDraft.value = user.value.name || ''
   editingName.value = true
+  void nextTick(() => {
+    nameInputEl.value?.focus()
+    nameInputEl.value?.select()
+  })
 }
 
 function cancelEditName() {
@@ -284,7 +320,7 @@ async function handleSaveName() {
   width: 54px;
   height: 54px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--blue, #2f6ae0) 12%, transparent);
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
   color: var(--blue-deep);
   font-size: 21px;
   font-weight: 800;
@@ -328,19 +364,21 @@ async function handleSaveName() {
 }
 
 /* 邮箱/注册时间/最近登录：原型账户段没有这一行（2044 只有身份行），
-   属本仓多出的信息——降级为 12px faint 弱化小字，压在身份行下方不抢层级。 */
+   属本仓多出的信息——降级为 12px faint 弱化小字，压在身份行下方不抢层级。
+   2026-11-24：三段各占一行（原来用「·」串成一句，窄屏会在日期中间折断）。 */
 .profile-meta {
   margin: 0;
+  display: grid;
+  gap: 1px;
   color: var(--faint);
   font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.55;
 }
+.profile-meta__line { min-width: 0; overflow-wrap: anywhere; }
 
 /* 日期片段（2026-10-08）整体不可断：窄屏 .profile-meta 放成 normal 后，浏览器会在
    连字符处把日期切成「2026-10-」/「08」两截（2026-10-08 走查 #50）。只锁日期片段，
-   行整体仍可在「 · 注册于 / · 最近登录」这些分隔处换行，不会退回省略号截断。 */
+   行整体仍可正常换行，不会退回省略号截断。 */
 .profile-meta__date {
   white-space: nowrap;
 }
@@ -357,7 +395,6 @@ async function handleSaveName() {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--mk-radius-modal, 16px);
-  box-shadow: var(--shadow-sm);
   padding: 13px 8px;
   display: grid;
   justify-items: center;
@@ -387,15 +424,24 @@ async function handleSaveName() {
 }
 .profile-kpis__note--warn { color: var(--amber-ink, var(--ink)); }
 .profile-kpis__retry {
-  margin-left: 6px;
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  margin-left: 4px;
+  padding: 0 6px;
   border: 0;
+  border-radius: var(--mk-radius-sm);
   background: none;
   color: var(--blue-deep);
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+  transition: color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
+.profile-kpis__retry:hover:not(:disabled) { color: var(--blue); }
+.profile-kpis__retry:active:not(:disabled) { transform: scale(0.98); }
+.profile-kpis__retry:disabled { opacity: 0.55; cursor: default; }
+.profile-kpis__retry:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
 /* 骨架态：保高与出数态一致（避免出数时卡片跳动），骨架撑满卡宽 */
 .profile-kpi--loading {
@@ -418,11 +464,12 @@ async function handleSaveName() {
   min-height: 52px;
   padding: 4px 2px;
   border-top: 1px solid var(--line);
+  border-radius: 10px;
   font-size: 14px;
   font-weight: 600;
   color: var(--ink);
   text-decoration: none;
-  transition: color 0.14s ease;
+  transition: color 0.14s ease, background-color 0.14s ease;
 }
 
 .profile-menu li:first-child .profile-menu__item {
@@ -436,12 +483,25 @@ async function handleSaveName() {
 
 .profile-menu__item:hover {
   color: var(--blue-deep);
+  background: color-mix(in srgb, var(--blue) 6%, transparent);
+}
+
+.profile-menu__item:hover svg,
+.profile-menu__item:hover .profile-menu__chev {
+  color: var(--blue-deep);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .profile-menu__item:hover .profile-menu__chev {
+    transform: translateX(2px);
+  }
 }
 
 .profile-menu__chev {
   margin-left: auto;
   font-size: 18px;
   color: var(--faint);
+  transition: color 0.14s ease, transform 0.14s ease;
 }
 
 @media (max-width: 1100px) {
@@ -488,8 +548,9 @@ async function handleSaveName() {
     font-size: 16px;
   }
 
+  /* 2026-11-24：三段已各占一行，窄屏不再需要改 white-space；行内自然折行。 */
   .profile-meta {
-    white-space: normal;
+    line-height: 1.6;
   }
 
   .profile-kpis {

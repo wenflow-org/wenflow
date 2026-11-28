@@ -16,17 +16,22 @@ import learningService from '../services/learning/learning.service';
 import { assertPathMutationSafe } from '../services/learning/path-mutation-safety';
 import aiTeachingOrchestrator from '../services/ai-teaching/AITeachingCoordinator';
 import { teachingSessionRepository } from '../services/ai-teaching/TeachingSessionRepository';
+import { evaluateLessonContractGate, type LessonContractGate } from '../services/ai-teaching/lesson-contract';
 import { sessionFinalizationService } from '../services/ai-teaching/SessionFinalizationService';
 import { executeSkill, virtualLearnerLearnTurnSimulatorDefinition, virtualLearnerEpistemicGroundingDefinition } from '../skills';
-import { sessionWrapupAgent, type SessionWrapupInput } from '../skills/session-wrapup';
+import type { HeldMisconception } from '../skills/simulation-learn-turn';
+import { sessionWrapupAgent, type SessionWrapupInput } from '../skills/teaching-wrapup';
 import simulatedDayService from '../services/virtual-lab/simulated-day.service';
 import { safeJsonParse } from '../utils/safe-json';
 import { asErrorLike } from '../virtual-lab/vlab-types';
+import { writeProfileConceptsAfterLesson } from '../virtual-lab/learner-memory';
+import { detectTeacherOverload } from '../virtual-lab/cognitive-load';
 import type { SimulationMilestone, StageResults, TeachingState } from '../virtual-lab/vlab-types';
 import type { SimulationContext, SimulationLogEntry, ConversationHistoryItem } from './simulation.types';
 import { LEARN_AUTO_TURN_CAP } from './simulation.constants';
 import {
   buildLearningProgressSnapshot,
+  buildLessonOpeningHistory,
   buildProgressAfterTaskCompletion,
   countTaskProgress,
   findTaskInPath,
@@ -60,10 +65,11 @@ import {
   appendClosureTrace,
   evaluateStuckClosure,
   buildNextLearningState,
+  buildTeacherWhiteboardText,
+  buildTeacherVisibleContent,
   auditGroundingCompliance,
   clampLearnerStateToJudgment,
   reconcileKnowledgeBoardWithJudgment,
-  demoteProfileKnownConcepts,
   type LearningClosureDecision,
 } from './simulation.learn.steps';
 import { VirtualSessionLeaseBusyError } from './simulation.errors';
@@ -71,8 +77,16 @@ import { acquireSessionLease, releaseSessionLease } from './simulation.lease';
 import {
   buildAssistedMemoryRecall,
   persistKnowledgeState,
-  persistProfileConcepts,
+  recordAssistedMemoryRecallOutcomes,
 } from './simulation.memory';
+import { simulatedNowOr } from '../services/virtual-lab/simulation-clock-context';
+
+/**
+ * 学习者视角的单节软时间预算（回合数）：只用于模拟器判断「今天是不是该下课了」，
+ * 不是教学硬闸门（硬闸门仍是 LEARN_AUTO_TURN_CAP / turnBudget）。18 轮约等于
+ * 一次 20 分钟微课的真实话轮量；有未解卡点时允许再留 1-2 轮。
+ */
+const LEARN_LEARNER_SOFT_TURN_BUDGET = 18;
 import type { PendingTeachingCheckpoint } from './simulation.coordinator';
 import type { SimulationOrchestrator } from './simulation.coordinator';
 
@@ -166,7 +180,7 @@ export async function startLearningPhase(ctx: SimulationOrchestrator, sessionId:
       // 此处**不得删库重建**：restartPathPhase 会重启同一竞态，并在 learning_paths.delete 后留下
       // 孤儿里程碑（实测：3 条路径共 11 个零子任务里程碑）。应按生成状态处置——
       //   仍在生成 → 如实上报"未就绪"，让调用方稍后重试；
-      //   确实失败/超时 → 触发官方阶段设计重试（同一个 Path 重跑 stage-designer，不删库）。
+      //   确实失败/超时 → 触发官方阶段设计重试（同一个 Path 重跑 path-task-design，不删库）。
       let retryAccepted: { accepted?: boolean; retryCount?: number; mode?: string } | null = null;
       let notReadyReason: string | undefined;
       try {
@@ -285,6 +299,17 @@ export async function startLearningPhase(ctx: SimulationOrchestrator, sessionId:
       teachingSessionId: teachingSession.sessionId,
       teachingRevision: teachingSession.revision,
       classroomMode: options.mode === 'review' ? 'review' : 'tutor',
+      // 开场白必须进入学习者可见历史：旧实现只写日志，学习者第一轮看不到老师开场，
+      // 续跑/重开时还会继承上一课 conversationHistory（外部审计 P0-1）。
+      conversationHistory: buildLessonOpeningHistory(teachingSession.welcomeMessage),
+      // 新课堂不继承上一课的主观状态/收束判决/延迟计数
+      learnerState: undefined,
+      latestLearnerFeedback: null,
+      closureDecision: null,
+      closureTrace: null,
+      completionDeferrals: 0,
+      lessonKnowledgePoints: undefined,
+      lessonDowngradedConcepts: undefined,
       ...buildLearningProgressSnapshot(learningPath.milestones, firstMilestoneIdx, firstTaskIdx)
     });
 
@@ -365,41 +390,8 @@ export async function finalizePathCompletion(ctx: SimulationOrchestrator, sessio
 }
 
 /**
- * P1-6 实际看板闭环：把判决对账的降级项从画像 knownConcepts 中移除（并保留到 struggleConcepts）。
- * 背景：persistProfileConcepts 只做 `knownConcepts ∪ mastered`，永不移除；而下一轮
- * knowledgeSnapshot 的 mastered 正是由 buildLearnerMemorySnapshot 从 profile.knownConcepts 读出
- * （learner-memory.ts:388/394-397）。不执行本步，降级只改 memory_traces 与 struggle，看板仍显示
- * mastered。best-effort——失败只告警不阻断教学回合。
+ * 执行一个学习回合：模拟学习者 → （可选）认知判决 → 教师回合 → 收束/任务结算。
  */
-async function demoteProfileConceptsForJudgment(
-  userId: string,
-  downgraded: Array<{ name: string; from: string; to: string }>
-): Promise<void> {
-  if (!userId || !Array.isArray(downgraded) || !downgraded.length) return;
-  try {
-    const profile = await prisma.virtual_learner_profiles.findUnique({ where: { userId } });
-    if (!profile) return;
-    const profileData = safeJsonParse<Record<string, unknown>>(profile.profile, {});
-    const next = demoteProfileKnownConcepts(profileData, downgraded);
-    const knownConcepts = Array.isArray(next.knownConcepts) ? next.knownConcepts : [];
-    const struggleConcepts = Array.isArray(next.struggleConcepts) ? next.struggleConcepts : [];
-    await prisma.virtual_learner_profiles.update({
-      where: { userId },
-      data: {
-        profile: JSON.stringify(next),
-        knownConcepts: JSON.stringify(knownConcepts),
-        struggleConcepts: JSON.stringify(struggleConcepts),
-        updatedAt: new Date(),
-      },
-    });
-  } catch (error) {
-    logger.warn('[simulation-coordinator] 判决对账降级画像概念失败（不阻断教学回合）', {
-      userId,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
-}
-
 export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId: string, options: { turnBudget?: number } = {}): Promise<{
   success: boolean;
   userMessage?: string;
@@ -413,7 +405,163 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
 }> {
   const startTime = Date.now();
   const logs: SimulationLogEntry[] = [];
-  
+
+  /**
+   * 课堂契约未达成时的 VL 停课（2026-11-19）——「学员想结束/课时用尽」不等于「学会了」：
+   * 关闭课堂（end_only，wrapup 与契约报告照常产出），但**不结算任务**，并解除 task 与课堂绑定，
+   * 下一次进入同一 task 时重新开课（新契约/新回合预算）。这样契约门在 VL 链路上不会被
+   * 收束循环熔断或 timebox-skip 旁路，也不会把任务永久卡在 pending。
+   */
+  const stopTaskForUnmetLessonContract = async (input: {
+    teachingSessionId: string;
+    gateSession: { revision?: number | null; teachingState?: Record<string, any> | null } | null;
+    gate: LessonContractGate;
+    trigger: 'learner-loop-break' | 'timebox' | 'stuck';
+    taskRuntime: Record<string, unknown>;
+    currentTask: { id: string; title?: string };
+    learningState: TeachingState;
+    teachingRevision?: number;
+  }) => {
+    const stoppedAt = new Date().toISOString();
+    const triggerText = input.trigger === 'timebox'
+      ? '课时用尽'
+      : input.trigger === 'stuck' ? '连续无进展' : '学员要求结束';
+    const reason = `课堂契约未达成：${input.gate.reasons.join('；') || '缺少独立证据'}（${triggerText}，停课不结算）`;
+    const revision = typeof input.gateSession?.revision === 'number'
+      ? input.gateSession.revision
+      : input.teachingRevision;
+    try {
+      await aiTeachingOrchestrator.endSession(input.teachingSessionId, 'contract-not-met', revision);
+    } catch (error: unknown) {
+      logger.warn('[simulation-coordinator] 契约未达成停课：课堂收束失败（留待对账）', {
+        sessionId,
+        teachingSessionId: input.teachingSessionId,
+        error: asErrorLike(error).message || String(error),
+      });
+    }
+    const stoppedState: Record<string, unknown> = {
+      ...input.learningState,
+      teachingSessionId: null,
+      ...(typeof revision === 'number' ? { teachingRevision: revision } : {}),
+      taskRuntime: {
+        ...input.taskRuntime,
+        status: 'contract-blocked',
+        reason,
+        taskId: input.currentTask.id,
+        taskTitle: input.currentTask.title,
+        teachingSessionId: null,
+        // 下一课重新开课时给足新的课时预算与收束计数，否则第二天一进来就再撞 timebox/熔断。
+        turns: 0,
+        learnerDoneStreak: 0,
+        closureDecision: null,
+        finalizedAt: stoppedAt,
+        completionSource: 'contract-not-met',
+        error: null,
+        updatedAt: stoppedAt,
+      },
+    };
+    await ctx.updateTeachingStatePreservingControlFlags(sessionId, stoppedState);
+    logs.push({
+      timestamp: stoppedAt,
+      phase: 'stage-transition',
+      details: {
+        output: {
+          action: 'contract-not-met-stop',
+          trigger: input.trigger,
+          reason,
+          contractReasons: input.gate.reasons,
+          currentTask: input.currentTask.title,
+        },
+      },
+    });
+    await ctx.addSessionLogs(sessionId, logs).catch((logError: unknown) => {
+      logger.warn('[simulation-coordinator] 记录契约未达成停课日志失败', {
+        sessionId,
+        error: asErrorLike(logError).message || String(logError),
+      });
+    });
+    return {
+      // 停课是「今天这节课上过了，只是没达标」，不是链路失败：success=true + currentTaskStopped
+      // 让当天模拟日正常消耗（否则会被判 reverted、同日反复重开课堂）。
+      success: true,
+      taskCompleted: false,
+      currentTaskStopped: true,
+      logs,
+      error: `LESSON_CONTRACT_NOT_MET: ${reason}`,
+    };
+  };
+
+  /**
+   * 学习者主动离场（2026-11-19，D1）：关课但不结算任务，任务保持可续跑暂停态。
+   * 与「契约未达成」区分：这不是缺证据，而是人走了——不能记失败，也不能标完成。
+   */
+  const stopTaskForLearnerExit = async (input: {
+    teachingSessionId: string;
+    reason: string;
+    taskRuntime: Record<string, unknown>;
+    currentTask: { id: string; title?: string };
+    learningState: TeachingState;
+    teachingRevision?: number;
+  }) => {
+    const stoppedAt = new Date().toISOString();
+    const reasonText = `学习者主动离场（${input.reason}），停课不结算`;
+    try {
+      await aiTeachingOrchestrator.endSession(input.teachingSessionId, 'learner-exited', input.teachingRevision);
+    } catch (error: unknown) {
+      logger.warn('[simulation-coordinator] 学员离场停课：课堂收束失败（留待对账）', {
+        sessionId,
+        teachingSessionId: input.teachingSessionId,
+        error: asErrorLike(error).message || String(error),
+      });
+    }
+    const stoppedState: Record<string, unknown> = {
+      ...input.learningState,
+      teachingSessionId: null,
+      taskRuntime: {
+        ...input.taskRuntime,
+        status: 'learner-exited',
+        reason: reasonText,
+        taskId: input.currentTask.id,
+        taskTitle: input.currentTask.title,
+        teachingSessionId: null,
+        // 下一次进入同一 task 重新开课，给足新预算，避免第二天一进来就撞旧计数。
+        turns: 0,
+        learnerDoneStreak: 0,
+        closureDecision: null,
+        finalizedAt: stoppedAt,
+        completionSource: 'learner-exited',
+        error: null,
+        updatedAt: stoppedAt,
+      },
+    };
+    await ctx.updateTeachingStatePreservingControlFlags(sessionId, stoppedState);
+    logs.push({
+      timestamp: stoppedAt,
+      phase: 'stage-transition',
+      details: {
+        output: {
+          action: 'learner-exited-stop',
+          reason: reasonText,
+          currentTask: input.currentTask.title,
+        },
+      },
+    });
+    await ctx.addSessionLogs(sessionId, logs).catch((logError: unknown) => {
+      logger.warn('[simulation-coordinator] 记录学员离场日志失败', {
+        sessionId,
+        error: asErrorLike(logError).message || String(logError),
+      });
+    });
+    return {
+      // 当天这节课上过了，只是学员提前离开：success=true + currentTaskStopped 让模拟日正常消耗。
+      success: true,
+      taskCompleted: false,
+      currentTaskStopped: true,
+      logs,
+      error: `LEARNER_EXITED: ${reasonText}`,
+    };
+  };
+
   try {
     const session = await ctx.getVirtualSession(sessionId);
     const profile = parseProfileData(session.virtual_learner_profiles);
@@ -738,6 +886,29 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
     const learnTurnBudget = resolveLearnTurnBudget(stageResults, options.turnBudget);
     const runtimeTurns = taskRuntime.taskId === currentTask.id ? Number(taskRuntime.turns || 0) : 0;
     if (runtimeTurns >= learnTurnBudget) {
+      // 课堂契约完成门（2026-11-19 真课实证的旁路）：timebox-skip 原先无条件结算任务，
+      // 契约未达成也会把 task 标完成。契约未达成时改为「停课不结算」，下一次进入同一 task
+      // 重新开课；「讲不完/验不出」应作为真实问题暴露，而不是刷成完成率。
+      const timeboxTeachingSessionId = typeof taskRuntime.teachingSessionId === 'string'
+        ? taskRuntime.teachingSessionId
+        : null;
+      if (timeboxTeachingSessionId) {
+        const gateSession = await teachingSessionRepository
+          .getById(timeboxTeachingSessionId)
+          .catch(() => null);
+        const gate = evaluateLessonContractGate(gateSession?.teachingState);
+        if (gate.enforced && !gate.met) {
+          return await stopTaskForUnmetLessonContract({
+            teachingSessionId: timeboxTeachingSessionId,
+            gateSession,
+            gate,
+            trigger: 'timebox',
+            taskRuntime,
+            currentTask,
+            learningState,
+          });
+        }
+      }
       const skipReason = `当前 task 已达 ${learnTurnBudget} 回合课时上限仍未收束，自动跳过本课，进入下一课（timebox-skip）`;
       logs.push({
         timestamp: new Date().toISOString(),
@@ -774,6 +945,16 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
       const skipLearningState = {
         ...learningState,
         teachingRevision: taskRuntime.teachingRevision ?? learningState.teachingRevision,
+        // 延伸段属于被跳过的这一课：不在这里关掉，结算快照会带着 active=true 进入下一课，
+        // 新课第一回合就被当成延伸段收尾并挂到旧课堂结算（独立评审 P0）。
+        ...(learningState.extensionRuntime
+          ? {
+              extensionRuntime: {
+                ...(learningState.extensionRuntime as NonNullable<TeachingState['extensionRuntime']>),
+                active: false,
+              },
+            }
+          : {}),
         taskRuntime: skipTaskRuntime
       };
       await ctx.updateTeachingStatePreservingControlFlags(sessionId, skipLearningState);
@@ -864,8 +1045,29 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
     const { knowledgeSnapshot, learnerMemoryForSimulator } = await loadTeachTurnKnowledgeAssets(
       session.userId,
       currentTask,
-      currentMilestone
+      currentMilestone,
+      Array.isArray(learningState.lessonKnowledgePoints)
+        ? (learningState.lessonKnowledgePoints as Array<{ name: string; status: string; progress: number }>)
+        : []
     );
+    // 教学检查点消费（assisted 链路）：先取当前课堂（答案键已被 getSessionDetail 剥离）。
+    // 判决器与模拟器必须看到同一份题面；教师 reply 正文不再打印选项（2026-10-28），
+    // 因此这里必须在判决之前取到 pendingCheckpoint。
+    const teachingSessionId = learningState.teachingSessionId;
+    let pendingCheckpoint: PendingTeachingCheckpoint | null = null;
+    if (teachingSessionId) {
+      try {
+        const teachingDetail = await aiTeachingOrchestrator.getSessionDetail(teachingSessionId, session.userId);
+        pendingCheckpoint = (teachingDetail?.pendingCheckpoint as unknown as PendingTeachingCheckpoint | null) || null;
+      } catch (checkpointDetailError) {
+        logger.warn('[simulation-coordinator] 读取待答理解检查点失败（按无检查点继续）', {
+          sessionId,
+          teachingSessionId,
+          error: asErrorLike(checkpointDetailError).message || String(checkpointDetailError),
+        });
+      }
+    }
+
     // 阶段1：认知判决（BEAGLE 物理两阶段第一段；失败降级 null，不阻断叙事）
     // 受控错误（2026-10-02 小陈案例 P1-3）：概率在编排层采样（与 friction 同范式），
     // 命中时把硬指令传给判决器 + 判决器失败时直接合成判错判决——
@@ -873,12 +1075,51 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
     const controlledError = decideControlledError({
       frictionBudget: getSessionFrictionBudget(session),
       struggleConcepts: profile.struggleConcepts,
+      // 受控错误必须落在本轮正在教的概念上：旧实现只要 struggle 列表非空就按轮转取，
+      // 会把别的技能/上节课的卡点硬塞进本轮（外部审计 P1-5）。
+      currentTaskConcepts: [
+        currentTask.title,
+        currentTask.linkedConcept,
+        currentTask.coreConcept,
+        currentTask.acceptanceCriteria,
+        currentMilestone.title,
+        // 只用本课看板（learningState 传递），不要用 knowledgeSnapshot：
+        // 后者含画像 mastered/struggling/dueReview，会把旧课卡点重新算进"本轮概念域"，
+        // 使 P1-5 的域过滤在 assisted/blackbox 两条链路都失效（独立评审）。
+        ...(Array.isArray(learningState.lessonKnowledgePoints)
+          ? (learningState.lessonKnowledgePoints as Array<{ name?: unknown }>)
+              .map((point) => point?.name)
+              .filter((name): name is string => typeof name === 'string' && name.trim().length > 0)
+          : []),
+      ].filter((item): item is string => typeof item === 'string' && item.trim().length > 0),
       turnIndex: Number(taskRuntime.turns) || 0,
       // 真人误区语料库（2026-10-21）：命中就按有出处的具体误区演，没命中回退即兴卡点
       resolveMisconception: (concept) => {
         const hit = findMisconceptionFor(concept);
         return hit ? { statement: hit.statement, why: hit.why ?? null, source: hit.source ?? null } : null;
       },
+    });
+    // 稳定误区（2026-11-21）：受控错误命中真人误区时写入跨轮持有项；最多持有 3 轮，
+    // 防止模型把「一个错误直觉」拖成整节课都无法收束。老师在反例轮说服后，模型显式输出
+    // heldMisconception=null 即修正。
+    const lessonTurn = Number(taskRuntime.turns) || 0;
+    const previousHeld = mergedLearnerState?.heldMisconception || null;
+    const heldMisconception: HeldMisconception | null =
+      controlledError.forced && controlledError.targetMisconception && controlledError.targetConcept
+        ? {
+            concept: controlledError.targetConcept,
+            statement: controlledError.targetMisconception.statement,
+            why: controlledError.targetMisconception.why ?? null,
+            source: controlledError.targetMisconception.source ?? null,
+            createdTurn: lessonTurn,
+          }
+        : previousHeld && lessonTurn - Number(previousHeld.createdTurn ?? 0) < 3
+          ? previousHeld
+          : null;
+    // 工作记忆超载（2026-11-21）：判决与叙事共用同一份代码信号，避免判决说"会"、演员说"乱"。
+    const overloadSignal = detectTeacherOverload({
+      message: lastAssistantMessage,
+      tolerance: profile.profile?.cognitiveLoadTolerance ?? null,
     });
     let epistemicGrounding: any = null;
     try {
@@ -913,20 +1154,39 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
           description: currentTask.description || null,
         },
         knowledgeSnapshot,
+        overloadSignal,
+        ...(heldMisconception ? { heldMisconception } : {}),
         visibleContext: judgeVisibleContext,
+        ...(pendingCheckpoint ? { pendingCheckpoint } : {}),
         previousLearnerState: mergedLearnerState,
         ...(controlledError.forced ? { forcedCorrectness: controlledError } : {}),
       });
       epistemicGrounding = groundingRaw?.output?.epistemicGrounding || groundingRaw?.epistemicGrounding || null;
-      // 判决器忽略编排层指令（比如旧版本 prompt 未同步）时兜底覆写，保证采样语义可测量
+      // 判决器忽略编排层指令（比如旧版本 prompt 未同步）时兜底覆写，保证采样语义可测量。
+      // targetConcept 为空时保留判决器自己定位的卡点/错误模式，别把具体性抹掉。
       if (controlledError.forced && epistemicGrounding?.sampledCorrectness !== false) {
         epistemicGrounding = {
           ...(epistemicGrounding || {}),
           sampledCorrectness: false,
-          blockedConcept: controlledError.targetConcept,
+          blockedConcept: controlledError.targetConcept ?? epistemicGrounding?.blockedConcept ?? null,
           errorPattern: controlledError.targetMisconception?.statement
+            ?? epistemicGrounding?.errorPattern
             ?? (controlledError.targetConcept ? `卡在「${controlledError.targetConcept}」` : null),
           masteryProb: 0.15,
+        };
+      }
+      // 工作记忆超载：判决器若仍判对，按代码信号兜底覆写（与 blackbox 同口径）。
+      if (overloadSignal.overloaded && epistemicGrounding?.sampledCorrectness !== false) {
+        const overloadConcept = (currentTask as { linkedConcept?: string | null }).linkedConcept
+          || currentTask.title
+          || null;
+        const rawMastery = Number(epistemicGrounding?.masteryProb);
+        epistemicGrounding = {
+          ...(epistemicGrounding || {}),
+          sampledCorrectness: false,
+          blockedConcept: overloadConcept,
+          errorPattern: '单轮信息量过载，没接住',
+          masteryProb: Number.isFinite(rawMastery) ? Math.min(rawMastery, 0.3) : 0.3,
         };
       }
     } catch (groundingError) {
@@ -954,23 +1214,20 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
       session.id,
       Number(temporalContext?.dayIndex) || 0
     ).catch(() => []);
-
-    // 教学检查点消费（assisted 链路）：先取当前课堂（答案键已被 getSessionDetail 剥离）。
-    // 仅当存在待答检查点时注入模拟器输入；读取失败/无检查点一律按原路径继续，不阻断学习。
-    const teachingSessionId = learningState.teachingSessionId;
-    let pendingCheckpoint: PendingTeachingCheckpoint | null = null;
-    if (teachingSessionId) {
-      try {
-        const teachingDetail = await aiTeachingOrchestrator.getSessionDetail(teachingSessionId, session.userId);
-        pendingCheckpoint = (teachingDetail?.pendingCheckpoint as unknown as PendingTeachingCheckpoint | null) || null;
-      } catch (checkpointDetailError) {
-        logger.warn('[simulation-coordinator] 读取待答理解检查点失败（按无检查点继续）', {
-          sessionId,
-          teachingSessionId,
-          error: asErrorLike(checkpointDetailError).message || String(checkpointDetailError),
-        });
-      }
+    // 提取四态回写 FSRS（2026-11-19）：代码裁决的 CLEAR/VAGUE/CONFUSED/FAILED 不再只是
+    // 模拟器提示；按 review:completed canonical 口径更新掌握度/稳定性/到期，驱动后续复习。
+    if (memoryRecall.length > 0 && teachingSessionId) {
+      await recordAssistedMemoryRecallOutcomes({
+        userId: session.userId,
+        teachingSessionId,
+        pathId: session.learningPathId ?? null,
+        dayIndex: Number(temporalContext?.dayIndex) || 0,
+        hints: memoryRecall,
+        occurredAt: simulatedNowOr(),
+      });
     }
+
+    // 教学检查点消费（assisted 链路）：已在判决前取到 pendingCheckpoint，这里直接复用。
 
     const virtualReplyOutput = await ctx.retryLearnUpstream(sessionId, 'simulate-teaching-turn', () => executeSkill(virtualLearnerLearnTurnSimulatorDefinition, {
       // 同上：扮演身份 = VL 本人（接通 agnes 独立 RPM 桶）
@@ -1001,11 +1258,15 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
         description: currentTask.description || null,
       },
       knowledgeSnapshot,
+      overloadSignal,
+      ...(heldMisconception ? { heldMisconception } : {}),
       learnerMemory: learnerMemoryForSimulator,
       ...(memoryRecall.length ? { memoryRecall } : {}),
       ...(pendingCheckpoint ? { pendingCheckpoint } : {}),
       epistemicGrounding,
       ...(temporalContext ? { temporalContext } : {}),
+      turnIndex: runtimeTurns,
+      turnBudget: LEARN_LEARNER_SOFT_TURN_BUDGET,
       frictionBudget: getSessionFrictionBudget(session),
     }));
 
@@ -1077,8 +1338,26 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
     });
     
     let aiResponse = '';
+    // 本轮写入学习者可见历史的用户消息：检查点提交时与 payload 对齐（P0-4），
+    // 普通聊天就是模拟器原话。
+    let learnerVisibleMessage = '';
+    // 本课知识看板（随 learningState 传递，不写画像基线；课后统一回写）
+    let lessonKnowledgePoints: Array<{ name: string; status: string; progress: number }> =
+      Array.isArray(learningState.lessonKnowledgePoints)
+        ? (learningState.lessonKnowledgePoints as Array<{ name: string; status: string; progress: number }>)
+        : [];
+    // 本课被判错降级的看板概念（mastered → learning）。必须在任务结算的画像回写里
+    // 显式移除，否则 knownConcepts 的 union-only 语义会让降级在下一课被读回 mastered。
+    let lessonDowngradedConcepts: Array<{ name: string; from: string; to: string }> =
+      Array.isArray(learningState.lessonDowngradedConcepts)
+        ? (learningState.lessonDowngradedConcepts as Array<{ name: string; from: string; to: string }>)
+            .filter((item) => item && typeof item.name === 'string' && item.name.trim())
+            .map((item) => ({ name: String(item.name).trim(), from: String(item.from || 'mastered'), to: String(item.to || 'learning') }))
+        : [];
     // 本轮教师配图（#123）：教学回合产出后随教师消息进学习者可见上下文（模拟学习者"看得见图"）
     let teacherImages: ConversationHistoryItem['images'] | undefined;
+    // 本轮课堂白板/结构图的文本化（2026-11-11 外部评审隐患 3）：与配图同口径，让学习者"看得见图"
+    let teacherWhiteboard: string | undefined;
     const nextTaskIdx = currentTaskIdx;
     const nextMilestoneIdx = currentMilestoneIdx;
     let learningStepError: string | null = null;
@@ -1104,6 +1383,7 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
         await ctx.assertCurrentSessionLeaseOwned(sessionId);
         const aiResult = await ctx.runTeachingTurnWithStepRetry({
           sessionId,
+          userId: session.userId,
           teachingSessionId,
           learnerMessage: virtualReplyResult.userVisible,
           teachingRevision,
@@ -1114,9 +1394,11 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
         teachingRevision = aiResult.revision;
         
         aiResponse = aiResult.aiResponse || '';
+        learnerVisibleMessage = aiResult.learnerVisibleMessage || virtualReplyResult.userVisible;
         teacherImages = Array.isArray(aiResult.images) && aiResult.images.length > 0
           ? aiResult.images.map((image) => ({ url: image.url, caption: image.caption ?? null }))
           : undefined;
+        teacherWhiteboard = buildTeacherWhiteboardText(aiResult) || undefined;
         
         // P1-6：看板 × 判决对账——判错轮里被 blockedConcept 命中的教师侧看板项若仍标 mastered，
         // 落库前降级为 learning（progress ≤40），避免教师看板与判决器自相矛盾（audit n=12 中 6 条）。
@@ -1127,12 +1409,29 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
         );
         // 记忆引擎：教学回合后增量写 memory_traces（知识看板状态 → 内化强度）
         persistKnowledgeState(session.userId, boardReconciliation.points as Array<{ name: string; status: string; progress: number }>, sessionId);
-        // 画像回写：掌握 → knownConcepts，仍在学/需复习 → struggleConcepts
-        await persistProfileConcepts(sessionId, session.userId, boardReconciliation.points as Array<{ name: string; status: string; progress: number }>);
-        // P1-6 闭环：persistProfileConcepts 对 knownConcepts 是 union-only（不移除），单把当前点改成
-        // learning 仍会让 stale knownConcepts 在下一轮被 buildLearnerMemorySnapshot 读回 mastered。
-        // 这里在画像回写之后执行 demotion，使「看板降级」真正落到下一轮 knowledgeSnapshot。
-        await demoteProfileConceptsForJudgment(session.userId, boardReconciliation.downgraded);
+        // 画像基线隔离（外部审计 P2-9）：旧实现在每个教学回合把看板 union 进画像
+        // knownConcepts/struggleConcepts，人设的"先验掌握/易卡"被本课进度污染，
+        // 下一课甚至同一课后续轮次的判决器/受控错误都读到被改写过的先验。
+        // 本课看板改为随 learningState 传递（lessonKnowledgePoints），
+        // 画像只在课后由 persistAssistedLearnerMemory + curator 统一回写。
+        // 检查点提交回合的 knowledgePoints 恒为空（submit 结果不携带看板），
+        // 此时必须保留上一回合看板，否则下一回合的判决/受控错误退回画像先验。
+        if (Array.isArray(aiResult.knowledgePoints) && aiResult.knowledgePoints.length > 0) {
+          lessonKnowledgePoints = boardReconciliation.points
+            .filter((point) => point && typeof point.name === 'string' && point.name.trim())
+            .map((point) => ({
+              name: String(point.name),
+              status: String(point.status),
+              progress: Number.isFinite(Number(point.progress)) ? Number(point.progress) : 0,
+            }));
+        }
+        // 降级跨回合累积：同一概念最终被重新掌握时，画像回写里 mastered 会把它重新并回去，
+        // 因此这里只记录"本课发生过降级"，不在这里判定最终状态。
+        if (boardReconciliation.downgraded.length > 0) {
+          const merged = new Map(lessonDowngradedConcepts.map((item) => [item.name, item]));
+          for (const item of boardReconciliation.downgraded) merged.set(item.name, item);
+          lessonDowngradedConcepts = Array.from(merged.values());
+        }
         
         closureDecision = computeClosureDecision(
           aiResult.closureSignal,
@@ -1182,6 +1481,29 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
         );
         const closureLoopBreak = !extensionActive && shouldBreakClosureLoop(learnerDoneStreak);
         if (closureLoopBreak) {
+          // 课堂契约完成门（2026-11-19 真课实证）：熔断的语义是「尊重学员结束意愿」，
+          // 不是「认定这节课学会了」。契约未达成时降级为停课不结算（学员仍能下课，
+          // 但 task 不标完成），否则契约门会被「学员连说三次学完了」直接旁路。
+          const loopBreakTeachingSessionId = teachingSessionId
+            || (typeof taskRuntime.teachingSessionId === 'string' ? taskRuntime.teachingSessionId : null);
+          if (loopBreakTeachingSessionId) {
+            const gateSession = await teachingSessionRepository
+              .getById(loopBreakTeachingSessionId)
+              .catch(() => null);
+            const gate = evaluateLessonContractGate(gateSession?.teachingState);
+            if (gate.enforced && !gate.met) {
+              return await stopTaskForUnmetLessonContract({
+                teachingSessionId: loopBreakTeachingSessionId,
+                gateSession,
+                gate,
+                trigger: 'learner-loop-break',
+                taskRuntime,
+                currentTask,
+                learningState,
+                teachingRevision,
+              });
+            }
+          }
           closureDecision = {
             ...closureDecision,
             canCompleteTask: true,
@@ -1201,6 +1523,40 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
               }
             }
           });
+        }
+
+        // 学习者主动离场（D1，2026-11-19）：学员说「今天先到这/我跟不动了」时，
+        // 不能继续让教师追问到 40 回合上限。尊重离场，但任务不结算（下次可续）。
+        // 教师已经明确可结课时不走本分支，交给正常完成链路。
+        const learnerExitRequested = !extensionActive && virtualReplyOutput?.shouldEnd === true;
+        if (learnerExitRequested && !closureDecision.canCompleteTask) {
+          const exitTeachingSessionId = teachingSessionId
+            || (typeof taskRuntime.teachingSessionId === 'string' ? taskRuntime.teachingSessionId : null);
+          const exitReason = typeof virtualReplyOutput?.endReason === 'string'
+            ? virtualReplyOutput.endReason
+            : 'other';
+          logs.push({
+            timestamp: new Date().toISOString(),
+            phase: 'stage-transition',
+            details: {
+              output: {
+                action: 'learner-exit-requested',
+                reason: exitReason,
+                currentTask: currentTask.title,
+              },
+            },
+          });
+          if (exitTeachingSessionId) {
+            return await stopTaskForLearnerExit({
+              teachingSessionId: exitTeachingSessionId,
+              reason: exitReason,
+              taskRuntime,
+              currentTask,
+              learningState,
+              teachingRevision,
+            });
+          }
+          return { success: true, taskCompleted: false, currentTaskStopped: true, logs };
         }
 
         // 延伸学（#124 assisted 轨）：extension 模式下教学引擎不产生完成信号（延伸课不结算任务），
@@ -1277,6 +1633,46 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
 
         if (stuckVerdict.stuck && !closureDecision.canCompleteTask) {
           await ctx.assertCurrentSessionLeaseOwned(sessionId);
+          // 课堂契约完成门（2026-11-19 真课实证的旁路）：卡死收课原先只 endSession，
+          // 但 taskRuntime 仍带着已 closed 的 teachingSessionId；下一次调用命中
+          // 「会话已 completed → 补结算」恢复分支，契约未达成的任务被直接标完成
+          // （实测 u05 task2：lessonReport.met=false 仍结算）。契约未达成时改为停课不结算，
+          // 清掉课堂绑定，下一次进入同一 task 重新开课。
+          const stuckGateSession = await teachingSessionRepository
+            .getById(teachingSessionId)
+            .catch(() => null);
+          const stuckGate = evaluateLessonContractGate(stuckGateSession?.teachingState);
+          if (stuckGate.enforced && !stuckGate.met) {
+            const contractStuckLearningState: TeachingState = {
+              ...learningState,
+              teachingSessionId: null,
+              closureTrace,
+              lessonKnowledgePoints,
+              lessonDowngradedConcepts,
+              // 本轮也是本课最后一回合：对话与主观状态必须落库（同下方卡死分支）。
+              latestLearnerFeedback: virtualReplyResult.learnerFeedback || virtualReplyResult.internal?.learnerFeedback || null,
+              closureDecision,
+              conversationHistory: [
+                ...(learningState.conversationHistory || []),
+                { role: 'user', content: learnerVisibleMessage || virtualReplyResult.userVisible },
+                {
+                  role: 'assistant',
+                  content: buildTeacherVisibleContent(aiResponse, aiResult),
+                  ...(Array.isArray(teacherImages) && teacherImages.length > 0 ? { images: teacherImages } : {})
+                }
+              ],
+            };
+            return await stopTaskForUnmetLessonContract({
+              teachingSessionId,
+              gateSession: stuckGateSession,
+              gate: stuckGate,
+              trigger: 'stuck',
+              taskRuntime,
+              currentTask,
+              learningState: contractStuckLearningState,
+              teachingRevision,
+            });
+          }
           const attribution = {
             taskId: currentTask.id,
             taskTitle: currentTask.title,
@@ -1301,6 +1697,21 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
             ...learningState,
             teachingSessionId: null,
             closureTrace,
+            lessonKnowledgePoints,
+            lessonDowngradedConcepts,
+            // 卡死也是本课的最后一回合：对话与主观状态必须落库，否则离线评审/逐字稿
+            // 会看到少一轮的课堂（学员最后一问、老师最后一答都不在）。
+            latestLearnerFeedback: virtualReplyResult.learnerFeedback || virtualReplyResult.internal?.learnerFeedback || null,
+            closureDecision,
+            conversationHistory: [
+              ...(learningState.conversationHistory || []),
+              { role: 'user', content: learnerVisibleMessage || virtualReplyResult.userVisible },
+              {
+                role: 'assistant',
+                content: buildTeacherVisibleContent(aiResponse, aiResult),
+                ...(Array.isArray(teacherImages) && teacherImages.length > 0 ? { images: teacherImages } : {})
+              }
+            ],
             taskRuntime: {
               ...(taskRuntime as Record<string, unknown>),
               status: 'timeout',
@@ -1342,7 +1753,7 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
           await ctx.addSessionLogs(sessionId, logs);
           return {
             success: true,
-            userMessage: virtualReplyResult.userVisible,
+            userMessage: learnerVisibleMessage || virtualReplyResult.userVisible,
             aiResponse,
             milestoneProgress: {
               currentMilestone: nextMilestoneIdx + 1,
@@ -1384,15 +1795,16 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
             }
             const reviewConversationHistory = [
               ...(learningState.conversationHistory || []),
-              { role: 'user', content: virtualReplyResult.userVisible },
+              { role: 'user', content: learnerVisibleMessage || virtualReplyResult.userVisible },
               {
                 role: 'assistant',
-                content: aiResponse,
+                content: buildTeacherVisibleContent(aiResponse, aiResult),
                 ...(Array.isArray(teacherImages) && teacherImages.length > 0 ? { images: teacherImages } : {})
               }
             ];
             const reviewLearningState = {
               ...learningState,
+              ...learningState,lessonKnowledgePoints,lessonDowngradedConcepts,
               // 课堂已结束：清掉绑定，避免下一次误在已完结课堂里继续推回合
               teachingSessionId: null,
               teachingRevision: null,
@@ -1410,6 +1822,14 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
               conversationHistory: reviewConversationHistory
             };
             await ctx.updateTeachingStatePreservingControlFlags(sessionId, reviewLearningState);
+            // 复习课不结算任务，因此不会走 completeCheckpointedSimulationTask 的记忆回写；
+            // 判决降级必须在这里单独落画像，否则复习课里判错的概念永远停留在 mastered。
+            if (lessonDowngradedConcepts.length > 0) {
+              await writeProfileConceptsAfterLesson(session.userId, [], {
+                source: 'assisted-review',
+                downgraded: lessonDowngradedConcepts,
+              });
+            }
             logs.push({
               timestamp: reviewFinalizedAt,
               phase: 'stage-transition',
@@ -1427,7 +1847,7 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
             await ctx.addSessionLogs(sessionId, logs);
             return {
               success: true,
-              userMessage: virtualReplyResult.userVisible,
+              userMessage: learnerVisibleMessage || virtualReplyResult.userVisible,
               aiResponse,
               milestoneProgress: {
                 currentMilestone: nextMilestoneIdx + 1,
@@ -1540,6 +1960,7 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
               const extensionStartedAt = new Date().toISOString();
               const extensionLearningState = {
                 ...learningState,
+                ...learningState,lessonKnowledgePoints,lessonDowngradedConcepts,
                 teachingSessionId: extensionSession.sessionId,
                 teachingRevision: extensionSession.revision,
                 latestLearnerFeedback: currentLearnerFeedback,
@@ -1574,10 +1995,10 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
                 },
                 conversationHistory: [
                   ...(learningState.conversationHistory || []),
-                  { role: 'user', content: virtualReplyResult.userVisible },
+                  { role: 'user', content: learnerVisibleMessage || virtualReplyResult.userVisible },
                   {
                     role: 'assistant',
-                    content: aiResponse,
+                    content: buildTeacherVisibleContent(aiResponse, aiResult),
                     ...(Array.isArray(teacherImages) && teacherImages.length > 0 ? { images: teacherImages } : {})
                   }
                 ],
@@ -1603,7 +2024,7 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
               await ctx.addSessionLogs(sessionId, logs);
               return {
                 success: true,
-                userMessage: virtualReplyResult.userVisible,
+                userMessage: learnerVisibleMessage || virtualReplyResult.userVisible,
                 aiResponse,
                 milestoneProgress: {
                   currentMilestone: nextMilestoneIdx + 1,
@@ -1644,7 +2065,7 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
           );
           const checkpointConversationHistory = [
             ...(learningState.conversationHistory || []),
-            { role: 'user', content: virtualReplyResult.userVisible },
+            { role: 'user', content: learnerVisibleMessage || virtualReplyResult.userVisible },
             // 教师配图同上（#123）：结课检查点快照也保住配图
             {
               role: 'assistant',
@@ -1675,6 +2096,7 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
           };
           const checkpointLearningState = {
             ...learningState,
+            ...learningState,lessonKnowledgePoints,lessonDowngradedConcepts,
             teachingRevision,
             learnerState: checkpointLearnerState,
             latestLearnerFeedback: virtualReplyResult.learnerFeedback || virtualReplyResult.internal?.learnerFeedback || null,
@@ -1749,7 +2171,7 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
 
           return {
             ...taskCompletionResult,
-            userMessage: virtualReplyResult.userVisible,
+            userMessage: learnerVisibleMessage || virtualReplyResult.userVisible,
             aiResponse,
             logs
           };
@@ -1847,20 +2269,53 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
         }
       }
     } else {
-      learningStepError = '当前 Learn 没有绑定教学会话';
-      aiResponse = '当前 Learn 没有绑定教学会话，请先重新开始当前 task。';
+      // H-3（夜间审计）：本步没有可驱动的教学会话。典型场景：并行的上一步刚按 non-convergence
+      // 收课（endSession + teachingSessionId=null，设计内保留现场等 restart-learning），本步随后
+      // 进来。「无绑定教学会话」是收课后的正常中间态，不是上游失败——不能像下方 learningStepError
+      // 那样把整个虚拟会话终态化为 failed（F07 实锤：会话被并发步误判终态 → autopilot 同步
+      // 终态化、首轮 wrapup 缺失，只能人工 restart-learning）。处理：跳过本步干净返回
+      // （对齐本文件「恢复下一学习任务失败」同款 success:false + currentTaskStopped 信号形态），
+      // 零会话状态写入；error 保留「没有绑定教学会话」字样——batch 驱动
+      // （batch-experiment.service）靠它命中既有 regex 重置 learningStarted 走重启恢复。
+      const unboundSessionMessage = '当前 Learn 没有绑定教学会话';
+      // #154：卡死收课（`taskRuntime.status === 'timeout'`，见上方非收敛分支）与其它收课解绑都会把
+      // 顶层 teachingSessionId 置空，本步因此拿不到可驱动的课堂。旧实现三驱动（batch / autopilot /
+      // advance-day）里只有 batch 认识「没有绑定教学会话」会自动重启，autopilot 与 advance-day 不认识
+      // → 会话被终态化为 failed 或每天空转（无出口）。
+      // 这里不动协调层语义（仍按 H-3 干净跳过、零会话状态写入），只把返回的 error 前置一个稳定 code
+      // `LEARN_CLASSROOM_UNBOUND`：让 autopilot / advance-day 能像 batch 一样把它识别成「可恢复、
+      // 重启本课续跑」，三驱动口径统一。重启走各驱动既有的 restart-learning 入口与恢复上限，
+      // 确定性卡死不会变成无界重启打转（达到恢复上限即按各自策略收口）。
+      aiResponse = '当前 Learn 没有绑定教学会话：上一课堂已收束解绑（保留现场等待 restart-learning 续课），本步已跳过，不影响会话状态。';
+      logger.warn('[simulation-coordinator] Learn 无绑定教学会话，跳过本步（非终局，不写 failed）', {
+        sessionId,
+        currentTask: currentTask.title
+      });
       logs.push({
         timestamp: new Date().toISOString(),
-        phase: 'error',
+        // 复用「非终局中断」phase（类型白名单），以 action 区分跳过语义
+        phase: 'teaching-interrupted',
         details: {
-          error: '当前 Learn 没有绑定教学会话',
+          error: unboundSessionMessage,
           output: {
             currentTask: currentTask.title,
             currentMilestone: currentMilestone.title,
-            action: 'teaching-step-stopped'
+            action: 'teaching-step-skipped-unbound-classroom',
+            retryable: true
           }
         }
       });
+      await ctx.addSessionLogs(sessionId, logs);
+      return {
+        success: false,
+        userMessage: virtualReplyResult.userVisible,
+        aiResponse,
+        logs,
+        // error 前置 LEARN_CLASSROOM_UNBOUND 供 autopilot / advance-day 与 batch 统一识别为可恢复态；
+        // 保留「没有绑定教学会话」原文，batch 既有 regex 仍能命中。
+        error: `LEARN_CLASSROOM_UNBOUND: ${unboundSessionMessage}`,
+        currentTaskStopped: true
+      };
     }
 
     // 新发现问题 #3：教学回合模型抖动 → 非终局暂停。此处**提前返回**，不进入
@@ -1895,6 +2350,10 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
       teachingSessionId,
       aiResponse,
       teacherImages,
+      teacherWhiteboard,
+      learnerVisibleMessage,
+      lessonKnowledgePoints,
+      lessonDowngradedConcepts,
       // 延伸段回合计数：本步已完成一个延伸回合（未收尾时），下次进来按新计数判上限
       extensionRuntime: isExtensionActive(learningState.extensionRuntime)
         ? {
@@ -1926,7 +2385,10 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
           output: {
             from: 'teaching',
             to: 'failed',
-            message: 'Learn 上游调用重试耗尽，保留当前 task 供重启 Learn 恢复',
+            // 文案修正（H-3 审计）：能走到这里的只剩「教学回合抛错且不属于中止/模型抖动/
+            // 上游突发」的不可恢复类失败——旧文案「上游调用重试耗尽」与实际分诊不符
+            // （可重试的上游突发早已在上方走非终局暂停分支）。
+            message: 'Learn 教学回合失败（不可恢复类错误），会话终态化为 failed，保留当前 task 供重启 Learn 恢复',
             currentTaskId: currentTask.id
           }
         }
@@ -1941,7 +2403,7 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
     
     return {
       success: !learningStepError && !learningStepInterrupted,
-      userMessage: virtualReplyResult.userVisible,
+      userMessage: learnerVisibleMessage || virtualReplyResult.userVisible,
       aiResponse,
       milestoneProgress: {
         currentMilestone: isPathCompleted
@@ -1978,7 +2440,8 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
       await ctx.persistTeachingPauseMarker(
         sessionId,
         outerFailureMessage,
-        transientFailure ? { code: 'LEARN_UPSTREAM_TRANSIENT_PAUSED' } : {}
+        // 中止类与上游突发共用「非终局暂停」，但分诊码不同（#137：abort 单独可数）
+        { code: abortLikeFailure ? 'LEARN_REQUEST_ABORTED_PAUSED' : 'LEARN_UPSTREAM_TRANSIENT_PAUSED' }
       );
       logs.push({
         timestamp: new Date().toISOString(),
@@ -2606,7 +3069,7 @@ export async function findFirstRunnableTaskId(ctx: SimulationOrchestrator, sessi
 }
 
 /**
- * 学习完成后生成 wrapup 总结 (调用 skill:session-wrapup)
+ * 学习完成后生成 wrapup 总结 (调用 skill:teaching-wrapup)
  * 将结果写入 stageResults.teaching.wrapup
  */
 export async function generateWrapupForSession(ctx: SimulationOrchestrator, sessionId: string): Promise<{ success: boolean; error?: string }> {

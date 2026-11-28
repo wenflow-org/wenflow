@@ -27,21 +27,27 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   beginRunAttempt,
+  buildFunctionalEvidence,
   classifyAdvanceResponse,
   classifyPathGeneration,
+  classifyRunTerminal,
   classifySessionStatus,
   classifyTeachingTurnPause,
   createRunState,
   defaultLearnerName,
   isPathReady,
   nextBackoffMs,
+  normalizeStageScope,
   parseHarnessArgs,
   parseRunState,
   type HarnessArgs,
+  type RunStageScopeName,
   type RunState,
 } from '../services/virtual-lab/run-harness';
 
-const GOAL_MAX_STEPS = 14;
+// 拟真人设（--realistic-persona）会带真实摩擦（犹豫、追问、离场再回来），
+// 14 步在 2026-11-11 的合同/盘库案例已用到 13 步；留出余量避免把「慢但正常」误判为未收敛。
+const GOAL_MAX_STEPS = 20;
 /** 同一天"未就绪"时的重试间隔（不消耗模拟日，Fix D） */
 const NOT_READY_POLL_MS = 30_000;
 /**
@@ -151,7 +157,7 @@ async function login(baseUrl: string, name: string, password: string): Promise<v
 }
 
 /** 单次请求；网络异常收敛为 `status:0`，由分类函数决定是否重试（不在此处隐式重试）。 */
-async function api(method: string, urlPath: string, body?: unknown): Promise<ApiResult> {
+async function api(method: string, urlPath: string, body?: unknown, requestKey?: string): Promise<ApiResult> {
   try {
     const response = await fetch(urlPath, {
       method,
@@ -159,6 +165,7 @@ async function api(method: string, urlPath: string, body?: unknown): Promise<Api
         'Content-Type': 'application/json',
         Origin: ORIGIN,
         ...(cookie ? { Cookie: cookie } : {}),
+        ...(requestKey ? { 'Idempotency-Key': requestKey } : {}),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -177,8 +184,8 @@ async function api(method: string, urlPath: string, body?: unknown): Promise<Api
   }
 }
 
-function makeApi(baseUrl: string, method: string, urlPath: string, body?: unknown): Promise<ApiResult> {
-  return api(method, `${baseUrl}${urlPath}`, body);
+function makeApi(baseUrl: string, method: string, urlPath: string, body?: unknown, requestKey?: string): Promise<ApiResult> {
+  return api(method, `${baseUrl}${urlPath}`, body, requestKey);
 }
 
 function persist(statePath: string | null, state: RunState): void {
@@ -217,45 +224,99 @@ function sessionFields(body: Record<string, unknown> | null): { status: string; 
   };
 }
 
-/** goal 阶段推进：`step` 直到离开 goal（有界），记录失败 finding。 */
-async function driveGoalPhase(args: HarnessArgs, state: RunState, statePath: string | null): Promise<boolean> {
-  for (let step = 1; step <= GOAL_MAX_STEPS; step += 1) {
+type GoalDriveOutcome = 'advanced' | 'no-path' | 'learner-left' | 'failed';
+
+function goalTerminalSignal(body: Record<string, unknown> | null): {
+  learnerEnded: boolean;
+  noPath: boolean;
+  reason: string | null;
+} {
+  const data = asRecord(body?.data);
+  const stageResults = asRecord(data.stageResults);
+  const goal = asRecord(stageResults.goal);
+  const learnerEnded = goal.learnerEnded === true || data.learnerEnded === true;
+  const noPath = goal.noPath === true || data.noPath === true
+    || (data.status === 'completed' && data.currentStage === 'goal');
+  return {
+    learnerEnded,
+    noPath,
+    reason: typeof goal.learnerEndReason === 'string'
+      ? goal.learnerEndReason
+      : typeof data.learnerEndReason === 'string' ? data.learnerEndReason : null,
+  };
+}
+
+/** goal 阶段推进：`step` 直到离开 goal、明确不排课或学习者离场（有界）。 */
+async function driveGoalPhase(args: HarnessArgs, state: RunState, statePath: string | null): Promise<GoalDriveOutcome> {
+  let transportRetries = 0;
+  while ((state.goalStepsAcknowledged ?? 0) < GOAL_MAX_STEPS) {
+    const step = (state.goalStepsAcknowledged ?? 0) + 1;
     const detail = await makeApi(args.baseUrl, 'GET', `/api/admin/virtual-learners/sessions/${state.sessionId}`);
     const { status, currentStage } = sessionFields(detail.body);
+    const terminal = goalTerminalSignal(detail.body);
+    if (terminal.learnerEnded) {
+      log(`[goal] 虚拟学习者离场（${terminal.reason || 'learner-ended'}），停止追问`);
+      return 'learner-left';
+    }
+    if (terminal.noPath) {
+      log(`[goal] 正常终局且不排课（${currentStage}/${status}）`);
+      return 'no-path';
+    }
     if (currentStage !== 'goal') {
       log(`[goal] 离开 goal（第 ${step - 1} 步后）→ ${currentStage}/${status}`);
-      return true;
+      return 'advanced';
     }
     const started = Date.now();
-    const response = await makeApi(args.baseUrl, 'POST', `/api/admin/virtual-learners/sessions/${state.sessionId}/step`, {});
+    const response = await makeApi(
+      args.baseUrl,
+      'POST',
+      `/api/admin/virtual-learners/sessions/${state.sessionId}/step`,
+      {},
+      `${state.runId}:goal:${step}`,
+    );
     const after = await makeApi(args.baseUrl, 'GET', `/api/admin/virtual-learners/sessions/${state.sessionId}`);
     const afterFields = sessionFields(after.body);
+    const afterTerminal = goalTerminalSignal(after.body);
     log(`[goal] step#${step} ${((Date.now() - started) / 1000).toFixed(0)}s http=${response.status} → ${afterFields.currentStage}/${afterFields.status}`);
-    if (response.status === 0 || response.status >= 500) {
-      // 传输问题：退避后重试同一步（不改状态）
+    if (response.status === 0 || response.status >= 500 || response.status === 409 || response.status === 429) {
+      transportRetries += 1;
+      if (transportRetries >= GOAL_MAX_STEPS) {
+        addFinding(state, 'retry-exhausted', `goal step#${step} http=${response.status}`);
+        return 'failed';
+      }
       addFinding(state, 'goal-step-transport', `step#${step} http=${response.status}`);
-      await sleep(nextBackoffMs(step));
+      await sleep(nextBackoffMs(transportRetries));
       continue;
     }
-    if (response.status !== 200) {
+    transportRetries = 0;
+    if (response.status !== 200 || response.body?.success === false) {
       addFinding(state, 'goal-step-failed', `step#${step} http=${response.status} ${JSON.stringify(response.body?.error ?? '')}`.slice(0, 240));
-      return false;
+      return 'failed';
     }
-    if (afterFields.status === 'failed') {
+    if (afterFields.status === 'failed' || afterFields.status === 'abandoned') {
       addFinding(state, 'session-failed-at-goal', `${afterFields.currentStage}/${afterFields.status}`);
-      return false;
+      return 'failed';
+    }
+    if (afterTerminal.learnerEnded) {
+      log(`[goal] 虚拟学习者离场（${afterTerminal.reason || 'learner-ended'}），停止追问`);
+      return 'learner-left';
+    }
+    if (afterTerminal.noPath) {
+      log(`[goal] 正常终局且不排课（${afterFields.currentStage}/${afterFields.status}）`);
+      return 'no-path';
     }
     if (afterFields.currentStage !== 'goal') {
       log(`[goal] 已完成（${afterFields.currentStage}/${afterFields.status}）`);
-      return true;
+      return 'advanced';
     }
+    state.goalStepsAcknowledged = step;
     persist(statePath, state);
     if (step === GOAL_MAX_STEPS) {
       addFinding(state, 'goal-not-converged', `${GOAL_MAX_STEPS} 步仍未离开 goal`);
-      return false;
+      return 'failed';
     }
   }
-  return true;
+  return 'failed';
 }
 
 /** 逐日上课：未就绪重试同日（不烧日）、可重试退避、限流长等、终局返回。 */
@@ -270,7 +331,13 @@ async function runDailyLoop(args: HarnessArgs, state: RunState, statePath: strin
   while (state.round < args.maxDays) {
     const dayLabel = state.round + 1;
     const started = Date.now();
-    const response = await makeApi(args.baseUrl, 'POST', `/api/admin/virtual-learners/sessions/${state.sessionId}/advance-day`, { days: 1, runTasks: true });
+    const response = await makeApi(
+      args.baseUrl,
+      'POST',
+      `/api/admin/virtual-learners/sessions/${state.sessionId}/advance-day`,
+      { days: 1, runTasks: true },
+      `${state.runId}:day:${state.round + 1}`,
+    );
     const outcome = classifyAdvanceResponse({ httpStatus: response.status, body: response.body });
     const seconds = ((Date.now() - started) / 1000).toFixed(0);
 
@@ -376,6 +443,65 @@ async function runDailyLoop(args: HarnessArgs, state: RunState, statePath: strin
   return 'exhausted';
 }
 
+/**
+ * 可选的拟真人设（--realistic-persona）：
+ * 空壳 profile（role/scenario/storyPool）没有 emotionalTriggers / failurePatterns /
+ * availableTime，friction 预算即使触发也无处落地，学习者会退化成"每轮都配合的答题机"。
+ * 这里用平台既有 persona-designer 生成完整人设，再合并回 profile（storyPool 保留）。
+ */
+async function applyRealisticPersona(
+  args: HarnessArgs,
+  profileId: string,
+  story: ReturnType<typeof storyFor>
+): Promise<void> {
+  const generated = await makeApi(args.baseUrl, 'POST', '/api/admin/virtual-learners/generate-persona', {
+    preferredLevels: ['beginner'],
+    existingPersonaSeed: {
+      nameHint: args.learnerName,
+      learningGoal: args.learningGoal,
+      role: cliValue('profile-role', '可丢弃跑数学习者'),
+      scenario: cliValue('profile-scenario', '端到端验证日期模拟与多日上课'),
+      background: story.triggerEvent,
+    },
+  });
+  const seed = asRecord(asRecord(generated.body?.data)?.personaSeed);
+  if (generated.status !== 200 || Object.keys(seed).length === 0) {
+    log(`  ⚠ 拟真人设生成失败（http=${generated.status}），继续使用空壳人设`);
+    return;
+  }
+  // 身份锚定（2026-11-13 批量跑数实证）：persona-designer 在 temperature 0.8 + 「避免与最近样本
+  // 重复职业」的牵引下，经常无视 existingPersonaSeed，给「签劳动合同的产品经理」生成
+  // 「烘焙工作室主理人」这类无关身份。行为字段（情绪触发/失败模式/可用时间）仍有价值，
+  // 但 name/occupation/background 必须锚回本 case，否则模拟器会带着错误生活史进课堂。
+  // 平台侧的提示词/确定性锚定问题另记修复；跑数器先保证 case 身份不被污染。
+  const generatedIdentity = String(seed.nameHint || seed.name || '(unnamed)');
+  const caseRole = cliValue('profile-role', '可丢弃跑数学习者');
+  const caseBackground = [story.goalSeed.realProblem, story.triggerEvent].filter(Boolean).join('；');
+  const drift = generatedIdentity !== args.learnerName;
+  const anchoredSeed = {
+    ...seed,
+    nameHint: args.learnerName,
+    occupation: caseRole,
+    background: caseBackground || seed.background,
+    learningGoal: args.learningGoal,
+  };
+  if (drift) {
+    log(`  ⚠ 人设身份漂移：模型生成「${generatedIdentity}」，已按 case 锚回「${args.learnerName}」`
+      + `（保留行为字段：triggers/failures/time）`);
+  }
+  const applied = await makeApi(args.baseUrl, 'PUT', `/api/admin/virtual-learners/${profileId}`, {
+    profile: anchoredSeed,
+  });
+  if (applied.status !== 200) {
+    log(`  ⚠ 拟真人设写回失败（http=${applied.status}），继续使用空壳人设`);
+    return;
+  }
+  log(`[persona] 已应用拟真人设：${anchoredSeed.nameHint}｜`
+    + `triggers=${Array.isArray(seed.emotionalTriggers) ? seed.emotionalTriggers.length : 0}｜`
+    + `failures=${Array.isArray(seed.failurePatterns) ? seed.failurePatterns.length : 0}｜`
+    + `time=${seed.availableTime || '—'}`);
+}
+
 async function cleanupLearner(args: HarnessArgs, state: RunState): Promise<void> {
   if (!state.profileId) {
     log('[cleanup] 无 profileId，跳过删除（可用 --session 续跑或手工清理）');
@@ -394,6 +520,30 @@ async function cleanupLearner(args: HarnessArgs, state: RunState): Promise<void>
   }
 }
 
+/**
+ * 实际到达阶段（功能证据用）。
+ * 只用运行器已观测到的事实：goal 必然发生；path/teaching 以轮次或最终 stage 为准；
+ * completion 只在声明要求路径且会话 completed 时才算，避免把 no-path 终局冒充完成。
+ */
+function deriveStagesReached(input: {
+  goalOutcome: GoalDriveOutcome;
+  result: 'completed' | 'failed' | 'exhausted';
+  round: number;
+  finalStage: string;
+  expectNoPath: boolean;
+}): RunStageScopeName[] {
+  const stages = new Set<RunStageScopeName>(['goal']);
+  const advanced = input.goalOutcome === 'advanced';
+  if (advanced || input.round > 0 || ['path', 'teaching', 'completed'].includes(input.finalStage)) {
+    stages.add('path');
+  }
+  if (input.round > 0 || ['teaching', 'completed'].includes(input.finalStage)) {
+    stages.add('teaching');
+  }
+  if (!input.expectNoPath && input.result === 'completed') stages.add('completion');
+  return [...stages];
+}
+
 async function main(): Promise<void> {
   // 故事/人设覆盖参数由本脚本消费（cliValue），不进 run-harness 的参数契约
   const EXTRA_ARG = /^--(story-(title|opening|problem|trigger)|profile-(role|scenario))=/;
@@ -401,14 +551,24 @@ async function main(): Promise<void> {
     process.argv.slice(2).filter((a) => !EXTRA_ARG.test(a)),
     process.env,
   );
-  if (!args.adminPassword) {
+  const sharedCookie = (process.env.E2E_ADMIN_COOKIE || '').trim();
+  if (!args.adminPassword && !sharedCookie) {
     throw new Error('缺少管理员密码：请设置 E2E_ADMIN_PASSWORD（或让 .env 里有 INIT_ADMIN_PASSWORD）');
   }
   if (!args.learnerName) args.learnerName = defaultLearnerName(new Date());
   if (args.statePath) logFile = `${args.statePath}.log`;
 
-  await login(args.baseUrl, args.adminName, args.adminPassword);
-  log(`已登录 ${args.baseUrl}（admin=${args.adminName}）`);
+  // 批量跑数（campaign runner）会预登录一次并把 Cookie 传进来：
+  // 管理员登录会吊销「同 ip + 同 User-Agent」的兄弟会话，20 个并行 harness 各自登录
+  // 会互相踢下线（实测 3/4 个 case 在创建学习者时 403「会话已吊销或过期」）。
+  // 复用同一 Cookie 后，所有 case 共享一个有效会话，且不触发同设备清理。
+  if (sharedCookie) {
+    cookie = sharedCookie;
+    log(`已复用预登录管理员会话（E2E_ADMIN_COOKIE，${args.baseUrl}）`);
+  } else {
+    await login(args.baseUrl, args.adminName, args.adminPassword);
+    log(`已登录 ${args.baseUrl}（admin=${args.adminName}）`);
+  }
 
   let state = loadState(args.statePath);
   if (state) {
@@ -456,8 +616,16 @@ async function main(): Promise<void> {
     state = createRunState({ runId: `e2e${Date.now().toString(36)}`, learnerName: args.learnerName });
     state.profileId = profileId;
     state.userId = userId;
+    if (args.realisticPersona) {
+      await applyRealisticPersona(args, profileId, storyFor(args));
+    }
 
-    const started = await makeApi(args.baseUrl, 'POST', `/api/admin/virtual-learners/${profileId}/start-session`, {});
+    // 本 harness 自己逐步驱动 Goal/advance-day；start-session 默认会立刻拉起后台
+    // autopilot（2026-10-21 产品口径），两者并发会让同一会话被双驱动——真机表现为
+    // 同一回合被重复推进、告别后仍有几十次 step。这里显式关掉，保持单驱动。
+    const started = await makeApi(args.baseUrl, 'POST', `/api/admin/virtual-learners/${profileId}/start-session`, {
+      autopilot: 'off',
+    });
     const sessionId = String(pick(started.body, 'id') ?? '');
     if (started.status !== 200 || !sessionId) {
       throw new Error(`start-session 失败（http=${started.status}）：${JSON.stringify(started.body?.error ?? started.body).slice(0, 240)}`);
@@ -478,21 +646,95 @@ async function main(): Promise<void> {
 
   persist(args.statePath, state);
 
-  const goalOk = await driveGoalPhase(args, state, args.statePath);
-  let result: 'completed' | 'failed' | 'exhausted' = goalOk ? 'exhausted' : 'failed';
-  if (goalOk) {
+  // 显式阶段范围：显式参数优先；续跑沿用 state 里已声明的范围，避免中途改口径。
+  const declaredScope = normalizeStageScope({
+    expectNoPath: args.expectNoPath,
+    expectedTerminal: args.expectedTerminal,
+    stages: args.stages.length ? args.stages : null,
+    observationDays: args.maxDays,
+  });
+  state.stageScope = (args.stages.length || args.expectedTerminal)
+    ? declaredScope
+    : (state.stageScope || declaredScope);
+
+  const goalOutcome = await driveGoalPhase(args, state, args.statePath);
+  let result: 'completed' | 'failed' | 'exhausted' = 'failed';
+  if (goalOutcome === 'advanced') {
     result = await runDailyLoop(args, state, args.statePath);
     if (result === 'exhausted') {
+      // 观察天数用尽：是有效观测（不是平台失败），终态由 classifyRunTerminal 单列。
       addFinding(state, 'max-days-reached', `已达 ${args.maxDays} 天仍未 completed`);
+    }
+  } else if (goalOutcome === 'no-path' || goalOutcome === 'learner-left') {
+    if (args.expectNoPath) {
+      // answer-only / oneoff 直答 / referral 物理边界：不生成路径就是正确终局。
+      log(`===== 预期不排课（${goalOutcome}）：goal 正常收尾，不进入 path/teaching =====`);
+      result = 'completed';
+    } else {
+      addFinding(state, 'goal-ended-without-path',
+        `${goalOutcome}：本 case 预期生成路径，但 goal 在未生成路径的情况下结束`);
+      result = 'failed';
     }
   }
 
+  // 终态 / 功能证据：与效果分完全解耦；低分不会导致证据被丢弃。
+  let finalFields = { status: 'unknown', currentStage: 'unknown' };
+  let finalLearningPathId: string | null = null;
+  if (state.sessionId) {
+    const finalDetail = await makeApi(args.baseUrl, 'GET', `/api/admin/virtual-learners/sessions/${state.sessionId}`);
+    finalFields = sessionFields(finalDetail.body);
+    const data = asRecord(finalDetail.body?.data);
+    finalLearningPathId = typeof data.learningPathId === 'string' ? data.learningPathId : null;
+  }
+  const terminal = classifyRunTerminal({
+    result,
+    goalOutcome,
+    expectNoPath: args.expectNoPath,
+    findings: state.findings,
+    round: state.round,
+    maxDays: args.maxDays,
+  });
+  const stagesReached = deriveStagesReached({
+    goalOutcome,
+    result,
+    round: state.round,
+    finalStage: finalFields.currentStage,
+    expectNoPath: args.expectNoPath,
+  });
+  state.outcome = terminal;
+  state.stagesReached = [...new Set([...(state.stagesReached || []), ...stagesReached])] as RunStageScopeName[];
+  state.functional = buildFunctionalEvidence({
+    scope: state.stageScope || declaredScope,
+    terminal,
+    stagesReached: state.stagesReached,
+    rounds: state.round,
+    maxDays: args.maxDays,
+    sessionStatus: finalFields.status,
+    currentStage: finalFields.currentStage,
+    findings: state.findings,
+    stateVersion: state.version,
+    dataComplete: !!state.sessionId && !!state.runId,
+    stageData: {
+      goal: !!state.sessionId,
+      path: !!(finalLearningPathId || state.profileId) && (goalOutcome === 'advanced' || state.round > 0),
+      teaching: state.round > 0 && !!state.sessionId,
+      completion: result === 'completed' && !args.expectNoPath && finalFields.status === 'completed',
+      review: false,
+    },
+  });
+
   persist(args.statePath, state);
+  log(`===== 终态：${terminal}；尝试#${state.attempt}；阶段=${state.stagesReached.join(',') || '—'}`
+    + `；检查=${state.functional.checks.filter((item) => !item.ok).map((item) => item.code).join(',') || '全部通过'} =====`);
+
   if (result === 'completed') {
     log(`===== 成功：${args.learnerName} session=${state.sessionId} findings=${state.findings.length} =====`);
     await cleanupLearner(args, state);
+  } else if (terminal === 'observation-exhausted') {
+    // 观察窗口跑满：不是平台失败，保留现场（可续跑/可采样），退出码 0。
+    log(`===== 观察天数用尽（${state.round}/${args.maxDays}）：保留现场以采样或续跑 =====`);
   } else {
-    log(`===== 未完成（${result}）：保留现场以续跑 =====`);
+    log(`===== 未完成（${terminal}）：保留现场以续跑 =====`);
     log(`  续跑：E2E_ADMIN_PASSWORD=*** npx ts-node --transpile-only src/scripts/simulate-learner-e2e.ts `
       + `${args.statePath ? `--state=${args.statePath} ` : `--session=${state.sessionId} `}--keep`);
     log(`  清理：DELETE ${args.baseUrl}/api/admin/virtual-learners/${state.profileId ?? '<profileId>'}`);

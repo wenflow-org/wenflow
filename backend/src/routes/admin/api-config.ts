@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import apiConfigService from '../../services/apiConfig.service';
+import { resolvesToRegisteredModel } from '../../config/models.config';
 import { getAPIGateway } from '../../gateway/api-gateway';
 import { resolveChatCompletionsUrl } from '../../gateway/api-gateway/chat-protocol-adapter';
 import { safeHttpRequest } from '../../utils/safe-http';
+import { isPlaceholderApiKey } from '../../utils/api-key-placeholder';
 import { z } from 'zod';
 import { isIP } from 'net';
 import {
@@ -28,7 +30,6 @@ router.get('/', async (req, res) => {
         apiKeyConfigured: Boolean(config.apiKey),
         availableModels: config.availableModels,
         defaultModel: config.defaultModel,
-        defaultReasoningModel: config.defaultReasoningModel,
         defaultEvaluationModel: config.defaultEvaluationModel,
         defaultTemperature: config.defaultTemperature ?? 0.7,
         defaultMaxTokens: config.defaultMaxTokens ?? 2048,
@@ -111,7 +112,6 @@ router.put('/', async (req, res) => {
       apiKey, 
       availableModels, 
       defaultModel, 
-      defaultReasoningModel, 
       defaultEvaluationModel,
       defaultTemperature,
       defaultMaxTokens,
@@ -171,6 +171,30 @@ router.put('/', async (req, res) => {
       });
     }
 
+    /* #177 根因门禁：平台三档默认模型写入时必须能解析到 llm-providers.json 注册目录
+       （含别名展开）。目录外的值（如历史遗留的评测专用 id）在运行时无可用渠道、请求直接
+       transport 失败，且未单独配模型的 skill 会静默继承它——这里在写入点拒绝，而不是等
+       下次启动被 normalizePlatformModelDefaults 归一化。只校验本次请求确实提交的字段：
+       partial 保存（如只改连接）不该被库里的历史值卡住。 */
+    const aliasOverrides = {
+      chat: Array.isArray(chatModels) ? chatModels : (currentConfig.chatModels || []),
+      reasoning: Array.isArray(reasoningModels) ? reasoningModels : (currentConfig.reasoningModels || []),
+      light: Array.isArray(lightModels) ? lightModels : (currentConfig.lightModels || []),
+    };
+    const invalidDefaults = ([
+      ['默认模型', defaultModel],
+      ['评估默认模型', defaultEvaluationModel],
+    ] as const)
+      .filter(([, value]) => typeof value === 'string' && value.trim() !== ''
+        && !resolvesToRegisteredModel(value, aliasOverrides))
+      .map(([label, value]) => `${label}「${String(value).trim()}」`);
+    if (invalidDefaults.length) {
+      return res.status(400).json({
+        success: false,
+        error: `${invalidDefaults.join('、')}不在已注册模型目录（llm-providers.json）中：运行时会因无可用渠道 transport 失败，未配置模型的 skill 会继承它。请改到目录内模型或用已注册别名，清空表示不设置。`,
+      });
+    }
+
     const parsedModelsArray = Array.isArray(availableModels)
       ? availableModels
       : typeof availableModels === 'string'
@@ -199,7 +223,6 @@ router.put('/', async (req, res) => {
       apiKey: resolvedApiKey,
       availableModels: modelsArray,
       defaultModel,
-      defaultReasoningModel,
       defaultEvaluationModel,
       defaultTemperature: defaultTemperature ?? currentConfig.defaultTemperature,
       defaultMaxTokens: defaultMaxTokens ?? currentConfig.defaultMaxTokens,
@@ -231,7 +254,6 @@ router.put('/', async (req, res) => {
         apiKeyConfigured: Boolean(updatedConfig.apiKey),
         availableModels: updatedConfig.availableModels,
         defaultModel: updatedConfig.defaultModel,
-        defaultReasoningModel: updatedConfig.defaultReasoningModel,
         defaultEvaluationModel: updatedConfig.defaultEvaluationModel,
         defaultTemperature: updatedConfig.defaultTemperature,
         defaultMaxTokens: updatedConfig.defaultMaxTokens,
@@ -258,9 +280,11 @@ router.post('/test', async (req, res) => {
     const { apiUrl, apiKey } = req.body;
 
     /* 「测试连通性」不要求重敲密钥：地址没换且留空时沿用已保存的那把。
-       地址一变就不回退——不能把旧密钥发给一个还没验证过的新端点。 */
+       地址一变就不回退——不能把旧密钥发给一个还没验证过的新端点。
+       #142：文档占位值（sk-your-api-key 等）等同留空——按未配置给出明确报错，
+       而不是发给上游换回一句难排查的 401。 */
     const url = String(apiUrl || '').trim();
-    let key = String(apiKey || '').trim();
+    let key = isPlaceholderApiKey(apiKey) ? '' : String(apiKey || '').trim();
     if (!key && url) {
       const saved = await apiConfigService.getConfig();
       if (url === String(saved.apiUrl || '').trim()) key = saved.apiKey;
@@ -274,7 +298,9 @@ router.post('/test', async (req, res) => {
         data: {
           connected: true,
           modelsCount: result.modelsCount || 0,
-          models: result.models || []
+          models: result.models || [],
+          /* 软分类随清单一起下发：前端默认「推荐对话」，模型被误判时可切「全部」 */
+          modelOptions: result.modelOptions || []
         }
       });
     } else {
@@ -304,9 +330,11 @@ router.post('/test-model', async (req, res) => {
 
     const currentConfig = await apiConfigService.getConfig();
     const resolvedUrl = String(apiUrl || currentConfig.apiUrl || '').trim();
+    // #142：占位 key 等同未提供（走 resolveEndpointBoundSecret 的沿用/未配置路径）
+    const bodyApiKey = isPlaceholderApiKey(apiKey) ? '' : apiKey;
     const resolvedKey = resolveEndpointBoundSecret(
       resolvedUrl,
-      apiKey,
+      bodyApiKey,
       currentConfig.apiUrl,
       currentConfig.apiKey
     );

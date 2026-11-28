@@ -2,21 +2,34 @@
   <div class="library v2-page">
     <V2Nav />
 
-    <main class="library__main">
+    <main
+      class="library__main"
+      :class="{ 'library__main--drop': dragActive }"
+      @dragenter.prevent="onDragEnter"
+      @dragover.prevent
+      @dragleave="onDragLeave"
+      @drop.prevent="onDrop"
+    >
       <header class="library__head">
         <div class="library__head-main">
           <h1>资料库</h1>
           <p v-if="!loading && !loadError" class="library__sub">{{ summaryText }}</p>
         </div>
-        <button type="button" class="library__upload" :disabled="uploading" @click="openPicker">
+        <!-- 「上传资料」每屏只保留一个入口（2026-11-04：空资料库时页头 PRIMARY 与空态居中 CTA
+             同屏重复）——空态显示居中 CTA，有资料后本按钮是唯一入口。同 V2LearningPaths。 -->
+        <button v-if="items.length" type="button" class="library__upload" :disabled="uploading" @click="openPicker">
           <Upload :size="16" :stroke-width="2" aria-hidden="true" />
           {{ uploading ? '上传中…' : '上传资料' }}
         </button>
       </header>
 
+      <p v-if="dragActive" class="library__drop-hint" role="status">松开即可上传</p>
+
       <input ref="fileInput" type="file" class="library__input" multiple :accept="ACCEPT" @change="onPick" />
 
-      <p v-if="error" class="library__error">{{ error }}</p>
+      <div v-if="uploadErrors.length" class="library__error" role="alert">
+        <p v-for="(message, index) in uploadErrors" :key="index">{{ message }}</p>
+      </div>
 
       <div v-if="items.length" class="library__tools">
         <div class="library__tabs" role="tablist" aria-label="资料筛选" @keydown="onFilterKeydown">
@@ -65,14 +78,16 @@
         @action="load"
       />
 
-      <V2ResultState
-        v-else-if="!items.length"
-        tone="empty"
-        title="资料库还是空的"
-        description="上传 PDF / Word / PPT / Excel / TXT / Markdown；生成路径时会按目标相关性选用。"
-        action-text="上传资料"
-        @action="openPicker"
-      />
+      <template v-else-if="!items.length">
+        <V2ResultState
+          tone="empty"
+          title="资料库还是空的"
+          description="支持 PDF / Word / PPT / Excel / TXT / Markdown / CSV。"
+          action-text="上传资料"
+          :busy="uploading"
+          @action="openPicker"
+        />
+      </template>
 
       <p v-else-if="!visible.length" class="library__no-match">
         没有匹配的资料。
@@ -84,7 +99,7 @@
           <div class="lib-card__main">
             <span class="lib-card__ext" aria-hidden="true">{{ extOf(item) }}</span>
             <div class="lib-card__body">
-              <h2 class="lib-card__title">{{ item.name }}</h2>
+              <h2 class="lib-card__title" :title="item.name">{{ item.name }}</h2>
               <p class="lib-card__meta">{{ metaOf(item) }}</p>
               <p v-if="item.brief?.overview" class="lib-card__brief">{{ item.brief.overview }}</p>
               <p v-else-if="headingsOf(item).length" class="lib-card__brief lib-card__brief--muted">
@@ -136,14 +151,19 @@
         <div class="lib-modal__scroll">
           <div v-if="preview.item?.brief" class="lib-preview__brief">
             <p v-if="preview.item.brief.overview">{{ preview.item.brief.overview }}</p>
-            <p v-if="preview.item.brief.toc?.length" class="lib-preview__toc">
-              目录：{{ preview.item.brief.toc.slice(0, 8).map((entry) => entry.title).join(' · ') }}
+            <!-- 目录去掉英文条目（2026-11-06 走查 图5）：联网资料的第一条目录常是
+                 抓取页的英文标题（Regulations Regarding…），列出来像章节名错位 -->
+            <p v-if="previewTocTitles.length" class="lib-preview__toc">
+              目录：{{ previewTocTitles.join(' · ') }}
             </p>
           </div>
           <p v-if="preview.loading" class="lib-preview__loading">正在读取原文…</p>
           <p v-else-if="preview.error" class="library__error">{{ preview.error }}</p>
-          <pre v-else class="lib-preview__text">{{ preview.markdown }}</pre>
-          <p v-if="preview.truncated" class="lib-preview__note">仅预览前 60000 字，完整正文用于路径与课堂取回。</p>
+          <!-- 原文预览改渲染（2026-11-06 走查 图5/6/8）：此前是 <pre> 直出原始 markdown——
+               `## 第一章` 和 `*第一条*` 原样裸露、几千字挤成一坨。现在先清洗爬虫头、
+              再按 markdown 渲染，行高 1.75，条文各自成段。 -->
+          <div v-else class="lib-preview__text" v-html="previewHtml"></div>
+          <p v-if="preview.truncated" class="lib-preview__note">仅预览前 60000 字，学习时会读取完整正文。</p>
         </div>
       </section>
     </div>
@@ -151,7 +171,7 @@
     <div v-if="pendingDelete" class="lib-modal" @click.self="closeDelete">
       <section class="lib-modal__card lib-modal__card--confirm" role="alertdialog" aria-modal="true" aria-labelledby="lib-delete-title">
         <h2 id="lib-delete-title">删除这份资料？</h2>
-        <p>「{{ pendingDelete.name }}」删除后不可恢复。已生成的路径不会自动重建。</p>
+        <p>「{{ pendingDelete.name }}」删除后不可恢复。</p>
         <p v-if="deleteUsageWarn" class="lib-modal__usage-warn">{{ deleteUsageWarn }}</p>
         <div class="lib-modal__actions">
           <button type="button" class="lib-action" :disabled="deleting" @click="closeDelete">取消</button>
@@ -182,6 +202,8 @@ import {
   type UploadedMaterial,
 } from '@/api/materials';
 import { toast } from '@/utils/toast';
+import { looksLikeEnglishTitle, materialHeadingOf, normalizeMaterialMarkdown } from '@/utils/materialText';
+import { plainMessageHtml } from '@/utils/messageMarkdown';
 
 type FilterKey = 'all' | 'upload' | 'web';
 type SortKey = 'recent' | 'name';
@@ -199,6 +221,8 @@ const USAGE_OPTIONS: ReadonlyArray<{ value: UsageFilterKey; label: string }> = [
 ];
 
 const ACCEPT = '.pdf,.docx,.pptx,.xlsx,.txt,.md,.markdown,.csv';
+const SUPPORTED_EXTS = ['pdf', 'docx', 'pptx', 'xlsx', 'txt', 'md', 'markdown', 'csv'];
+const UPLOAD_FORMAT_HINT = 'PDF / Word / PPT / Excel / TXT / Markdown / CSV';
 const PREVIEW_LIMIT = 60_000;
 
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -207,17 +231,34 @@ const stats = ref<MaterialLibraryStats>({
   total: 0,
   uploadCount: 0,
   webCount: 0,
+  uploadBytes: 0,
   totalBytes: 0,
   quotaBytes: 0,
 });
 const loading = ref(true);
 const loadError = ref(false);
-const error = ref('');
+/** 上传失败/被客户端拒收的逐条原因：一条错误盖掉另一条会让人只看到最后一个文件的问题 */
+const uploadErrors = ref<string[]>([]);
 const uploading = ref(false);
+const dragActive = ref(false);
 const search = ref('');
 const filter = ref<FilterKey>('all');
 const sort = ref<SortKey>('recent');
 const usageFilter = ref<UsageFilterKey>('all');
+
+/* 原文预览渲染（2026-11-06 走查 图5/6/8）：清洗爬虫头 + markdown 渲染，
+   不再把原始源码铺在 <pre> 里。（纯展示层兜底；入库清洗归采集链路。） */
+const previewHtml = computed(() => {
+  const normalized = normalizeMaterialMarkdown(preview.markdown);
+  return normalized ? plainMessageHtml(normalized) : '';
+});
+/** 目录只列中文条目：联网资料的英文抓取标题不是章节 */
+const previewTocTitles = computed(() =>
+  (preview.item?.brief?.toc || [])
+    .map((entry) => materialHeadingOf(String(entry?.title || '')))
+    .filter((title) => !!title && !looksLikeEnglishTitle(title))
+    .slice(0, 8)
+);
 
 const preview = reactive<{
   open: boolean;
@@ -254,7 +295,8 @@ const tabs = computed<Array<{ key: FilterKey; label: string; count: number }>>((
 
 const summaryText = computed(() => {
   // 来源拆分已由页签承载（全部/我上传/联网采集），此处只留总量与配额，避免 390 宽重复占行。
-  const used = formatBytes(stats.value.totalBytes);
+  // 配额口径只算上传来源（2026-11-22）：web 采集是系统缓存，不占用户配额。
+  const used = formatBytes(stats.value.uploadBytes);
   const quota = stats.value.quotaBytes > 0 ? ` / ${formatBytes(stats.value.quotaBytes)}` : '';
   return `${stats.value.total} 份 · 已用 ${used}${quota}`;
 });
@@ -298,10 +340,32 @@ const deleteUsageWarn = computed<string>(() => {
 
 function formatBytes(bytes: number): string {
   const value = Number(bytes) || 0;
+  // 单位与数值之间统一留一个空格（此前只有 0 B 有空格，页头读成「0 B / 200MB」）
   if (value <= 0) return '0 B';
-  if (value >= 1024 * 1024) return `${Math.round((value / 1024 / 1024) * 10) / 10}MB`;
-  if (value >= 1024) return `${Math.round(value / 1024)}KB`;
-  return `${value}B`;
+  if (value >= 1024 * 1024) return `${Math.round((value / 1024 / 1024) * 10) / 10} MB`;
+  if (value >= 1024) return `${Math.round(value / 1024)} KB`;
+  return `${value} B`;
+}
+
+function extOfName(name: string): string {
+  return (/\.([a-z0-9]+)$/i.exec(name || '')?.[1] || '').toLowerCase();
+}
+
+/** 上传前先拦格式/空文件/超配额：拖拽不受 input accept 约束，后端的 400 也只会给一句概述 */
+function uploadProblem(file: File, usedBytes: number, quotaBytes: number): string | null {
+  if (!SUPPORTED_EXTS.includes(extOfName(file.name))) {
+    return `「${file.name}」格式不支持，可上传 ${UPLOAD_FORMAT_HINT} 文件`;
+  }
+  if (file.size <= 0) {
+    return `「${file.name}」是空文件，换一份试试`;
+  }
+  if (quotaBytes > 0) {
+    const remaining = quotaBytes - usedBytes;
+    if (file.size > remaining) {
+      return `「${file.name}」超出剩余容量（剩余 ${formatBytes(Math.max(0, remaining))}）`;
+    }
+  }
+  return null;
 }
 
 function extOf(item: UploadedMaterial): string {
@@ -314,22 +378,37 @@ function metaOf(item: UploadedMaterial): string {
   const pages = item.structure?.pageCount ?? item.structure?.slideCount ?? item.structure?.sheetCount ?? 0;
   const parts = [formatBytes(item.size), `${item.charCount} 字`];
   if (pages > 0) parts.push(`${pages} 页/节`);
-  if (item.structure?.headingCount > 0) parts.push(`${item.structure.headingCount} 章`);
+  /* 章节数按「清洗后的章节名」算（2026-11-06 走查）：联网资料的 headingCount 把英文 H1
+     也算进去（实测该文档 =2），卡片却只显示中文那一章，读起来自相矛盾 */
+  const headingCount = headingListOf(item).length || item.structure?.headingCount || 0;
+  if (headingCount > 0) parts.push(`${headingCount} 章`);
   if (item.origin === 'web') parts.push('联网采集');
   return parts.join(' · ');
 }
 
-function headingsOf(item: UploadedMaterial): string[] {
+/* 章节名清洗（2026-11-06 走查）：联网资料的锚点有两类脏数据——
+   ① #1 锚点是抓取页自带的英文 H1（Regulations Regarding…）；
+   ② 后续锚点标题是「第一章 总则 + 全部条文」的整行（实测 5752 字），
+      直接铺出来就是卡片上那条两行长文，还带裸露的 `*第一条*`。
+   两步处理后才是可读章节名：materialHeadingOf 切到章节名/首句并截断，
+   再滤掉英文。中文锚点一个都没有时保留原样——宁可显示英文，也不要显示空。 */
+function headingListOf(item: UploadedMaterial): string[] {
   const seen = new Set<string>();
   const headings: string[] = [];
   for (const anchor of item.anchors || []) {
-    const heading = String(anchor?.heading || '').trim();
-    if (!heading || heading === '（无标题）' || seen.has(heading)) continue;
+    const raw = String(anchor?.heading || '').trim();
+    if (!raw || raw === '（无标题）') continue;
+    const heading = materialHeadingOf(raw);
+    if (!heading || seen.has(heading)) continue;
     seen.add(heading);
     headings.push(heading);
-    if (headings.length >= 4) break;
   }
-  return headings;
+  const zh = headings.filter((heading) => !looksLikeEnglishTitle(heading));
+  return zh.length ? zh : headings;
+}
+
+function headingsOf(item: UploadedMaterial): string[] {
+  return headingListOf(item).slice(0, 4);
 }
 
 function usageHint(item: UploadedMaterial): string {
@@ -367,7 +446,7 @@ async function load() {
 }
 
 function openPicker() {
-  error.value = '';
+  uploadErrors.value = [];
   fileInput.value?.click();
 }
 
@@ -378,21 +457,54 @@ async function onPick(event: Event) {
   await uploadFiles(files);
 }
 
+function onDragEnter(event: DragEvent) {
+  if (uploading.value) return;
+  if (!event.dataTransfer?.types.includes('Files')) return;
+  dragActive.value = true;
+}
+
+function onDragLeave(event: DragEvent) {
+  // 指针从 main 移到内部子元素时也会冒泡 dragleave：落在本元素内就不算离开，
+  // 否则高亮会一闪一闪
+  const next = event.relatedTarget as Node | null;
+  if (next && (event.currentTarget as HTMLElement).contains(next)) return;
+  dragActive.value = false;
+}
+
+function onDrop(event: DragEvent) {
+  dragActive.value = false;
+  if (uploading.value) return;
+  const files = Array.from(event.dataTransfer?.files || []);
+  if (files.length) void uploadFiles(files);
+}
+
 async function uploadFiles(files: File[]) {
-  if (!files.length) return;
+  if (!files.length || uploading.value) return;
   uploading.value = true;
-  error.value = '';
+  uploadErrors.value = [];
+  const failed: string[] = [];
+  // 配额预检与后端同口径：只算上传来源字节（web 采集不占配额，2026-11-22）
+  let usedBytes = stats.value.uploadBytes;
+  let uploadedAny = false;
   for (const file of files) {
+    const problem = uploadProblem(file, usedBytes, stats.value.quotaBytes);
+    if (problem) {
+      failed.push(problem);
+      continue;
+    }
     try {
       const record = await uploadMaterial(file);
       items.value = [record, ...items.value.filter((item) => item.id !== record.id)];
+      usedBytes += Number(file.size) || 0;
+      uploadedAny = true;
       toast.success(`已上传 ${file.name}`);
     } catch (err) {
-      error.value = `${file.name}：${errMsg(err)}`;
+      failed.push(`${file.name}：${errMsg(err)}`);
     }
   }
+  uploadErrors.value = failed;
   uploading.value = false;
-  await load();
+  if (uploadedAny) await load();
 }
 
 async function openPreview(item: UploadedMaterial) {
@@ -478,7 +590,7 @@ onMounted(load);
 
 .library__head h1 {
   margin: 0;
-  font-size: 18px;
+  font-size: 22px;
   font-weight: 800;
   letter-spacing: -0.01em;
 }
@@ -630,9 +742,35 @@ onMounted(load);
 
 .library__error {
   margin: 0;
+  display: grid;
+  gap: 4px;
   color: var(--red);
   font-size: 12.5px;
   line-height: 1.5;
+}
+
+.library__error p {
+  margin: 0;
+}
+
+/* 拖拽进入时整页给一层浅蓝底 + 顶部提示条：可放置区域是整块内容区，
+   不额外画一个只在拖拽时才出现的虚线大框 */
+.library__main--drop {
+  background: color-mix(in srgb, var(--blue) 4%, transparent);
+  border-radius: var(--mk-radius-xl);
+  outline: 2px dashed color-mix(in srgb, var(--blue) 45%, transparent);
+  outline-offset: -4px;
+}
+
+.library__drop-hint {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--mk-radius-sm);
+  background: color-mix(in srgb, var(--blue) 10%, var(--surface));
+  color: var(--blue-deep);
+  font-size: 12.5px;
+  font-weight: 700;
+  text-align: center;
 }
 
 .lib-card {
@@ -648,20 +786,30 @@ onMounted(load);
 
 .lib-card__main {
   display: flex;
+  /* flex-start 不能省（2026-11-06 走查）：默认 stretch 会把左边那枚格式签拉成
+     与卡片等高的「长 pill」——一列 200px 高的窄条只顶上写着 MD，读作破版 */
+  align-items: flex-start;
   gap: 12px;
   flex: 1;
   min-width: 0;
 }
 
+/* 格式签：30×30 小方砖（不是拉长的色条），失败/上传/联网同一形态 */
 .lib-card__ext {
   flex: 0 0 auto;
-  padding: 3px 6px;
+  display: inline-grid;
+  place-items: center;
+  /* 方块起步、按内容放宽：DOCX/PPTX 这类 4 字格式在 34px 里会顶到边 */
+  min-width: 34px;
+  height: 34px;
+  padding: 0 7px;
   border-radius: var(--mk-radius-sm);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
   color: var(--blue-deep);
-  font-size: var(--mk-fs-micro);
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.02em;
+  line-height: 1;
 }
 
 .lib-card__body {
@@ -675,6 +823,12 @@ onMounted(load);
   font-weight: 800;
   line-height: 1.45;
   overflow-wrap: anywhere;
+  /* 长文件名（带日期/版本号的导出名常见 60+ 字）最多两行，超出省略；
+     完整名字留在 title 与预览弹层里，列表不被一份资料撑成三行高 */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .lib-card__meta {
@@ -706,12 +860,18 @@ onMounted(load);
   margin-top: 8px;
 }
 
+/* 徽章 = 非点击类状态标签，走 §1 的紧凑小方签（22px / 1px 6px / --mk-radius-sm / 12px），
+   与 v2.css 全局 .v2-page .badge 同一组；原 2px 7px + 999px 药丸已退役。
+   字号固定 12px，不用 --mk-fs-micro（宽屏会涨到 12.5px，顶破 §1 的 11~12px 上限）。 */
 .lib-badge {
-  padding: 2px 7px;
-  border-radius: var(--mk-radius-pill);
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 1px 6px;
+  border-radius: var(--mk-radius-sm);
   background: var(--mk-surface-2);
   color: var(--muted);
-  font-size: var(--mk-fs-micro);
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -795,17 +955,19 @@ onMounted(load);
   place-items: center;
   padding: 20px;
   background: color-mix(in srgb, var(--ink) 35%, transparent);
+  animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out);
 }
 
 .lib-modal__card {
   width: min(860px, 100%);
-  max-height: min(82vh, 760px);
+  max-height: min(calc(82vh / var(--vp-zoom, 1)), 760px);
   display: flex;
   flex-direction: column;
   border-radius: var(--mk-radius-modal);
   background: var(--surface);
   box-shadow: var(--mk-shadow-modal);
   overflow: hidden;
+  animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
 }
 
 .lib-modal__card--confirm {
@@ -867,8 +1029,8 @@ onMounted(load);
   display: grid;
   place-items: center;
   flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   border: 0;
   border-radius: var(--mk-radius-sm);
   background: transparent;
@@ -911,8 +1073,26 @@ onMounted(load);
   font-family: var(--mk-sans);
   font-size: 12.5px;
   line-height: 1.75;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+/* 渲染后的正文排版（2026-11-06 走查 图5/6/8）：markdown 已经把条文断成段，
+   这里只管段距与标题档。原先的 white-space: pre-wrap 已随 <pre> 一起撤除——
+   保留它会让每个 markdown 段落之间再叠一行空白。 */
+.lib-preview__text :deep(p) { margin: 0 0 10px; }
+.lib-preview__text :deep(h1),
+.lib-preview__text :deep(h2) { margin: 18px 0 9px; font-size: 14px; font-weight: 800; line-height: 1.45; }
+.lib-preview__text :deep(h3),
+.lib-preview__text :deep(h4) { margin: 14px 0 7px; font-size: 13px; font-weight: 800; line-height: 1.45; }
+.lib-preview__text :deep(h1:first-child),
+.lib-preview__text :deep(h2:first-child),
+.lib-preview__text :deep(h3:first-child) { margin-top: 0; }
+.lib-preview__text :deep(strong) { font-weight: 800; }
+.lib-preview__text :deep(ul),
+.lib-preview__text :deep(ol) { margin: 0 0 10px; padding-left: 20px; }
+.lib-preview__text :deep(blockquote) {
+  margin: 0 0 10px; padding: 4px 0 4px 10px;
+  border-left: 2px solid color-mix(in srgb, var(--blue) 45%, transparent);
+  color: var(--muted);
 }
 
 .lib-preview__loading,
@@ -933,6 +1113,20 @@ onMounted(load);
   margin-top: 8px;
 }
 
+/* 2026-11-25 全站对齐：901~1100 档其余页面（学习台/路径/状态/图谱）都把内衬收到 14px，
+   本页只在 ≤720 才收，1024 实测内容轨 69..955（邻页 55..969）——切换页面时卡边横跳 14px。
+   这里只补横向内衬，纵向留白仍由 ≤720 档接管。 */
+@media (max-width: 1100px) {
+  .library__main {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .library__tab,
+  .lib-action {
+    min-height: 36px;
+  }
+}
+
 @media (max-width: 720px) {
   .library__main {
     padding: 16px 14px 32px;
@@ -941,6 +1135,10 @@ onMounted(load);
 
   .library__head {
     align-items: center;
+  }
+
+  .library__head h1 {
+    font-size: 18px;
   }
 
   .library__upload {
@@ -963,7 +1161,7 @@ onMounted(load);
   }
 
   .lib-modal__card {
-    max-height: 88vh;
+    max-height: calc(88vh / var(--vp-zoom, 1));
   }
 }
 </style>

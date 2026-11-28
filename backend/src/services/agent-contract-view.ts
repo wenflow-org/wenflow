@@ -65,13 +65,16 @@ export const SANDBOX_EXTRA_KEYS: Record<string, string[]> = {
     'normalizedInput.problemSpace.realProblem',
     'normalizedInput.learnerProfile.surfaceGoal',
     'normalizedInput.confirmedProposal',
-    'normalizedInput.prerequisiteTree',
     'normalizedInput.understanding.adjustments',
-    // stage-designer 声明 ref: sandbox:path.materials（路径关联资料包，附件在前、联网在后）。
+    // #192 复核残留：path-kc-mapping / path-reviewer 的 prerequisiteTree ref 指向**顶层**通道
+    // （载荷是 kcMapperInput.prerequisiteTree / path-generation 评审入参）；normalizedInput
+    // 从不产出该键，此前登记的 `normalizedInput.prerequisiteTree` 是永不存在的路径。
+    'prerequisiteTree',
+    // path-task-design 声明 ref: sandbox:path.materials（路径关联资料包，附件在前、联网在后）。
     // 此前未登记 ⇒ prompts:check-handoff:strict 判失败（sandbox-path-unregistered）。
     'materials',
     'previousMilestone',
-    // stage-designer 的质检重试输入（上一次生成被判不合格时的修复提示）；
+    // path-task-design 的质检重试输入（上一次生成被判不合格时的修复提示）；
     // 主链路当前恒传 null，但 inputSchema 已声明、提示词规则 38 也引用它 —— 登记后声明三方一致。
     'repairHints',
     'milestones',
@@ -79,7 +82,7 @@ export const SANDBOX_EXTRA_KEYS: Record<string, string[]> = {
     'cognitiveCore',
     'planningHints',
     'replan',
-    // stage-designer 声明、编排层直接注入的三个沙盘键（无路由行）——此前未登记，
+    // path-task-design 声明、编排层直接注入的三个沙盘键（无路由行）——此前未登记，
     // prompts:check-handoff:strict 恒红（2026-10-04 与 epistemic-grounding 的 ref 缺口一并结清）：
     // schoolAnchor（校内锚：教材版本/考纲/进度）、supplementRequest（补课请求，提示词按规则消费）、
     // pathStageMap（渐进式设计的阶段映射）。
@@ -87,12 +90,17 @@ export const SANDBOX_EXTRA_KEYS: Record<string, string[]> = {
     'supplementRequest',
     'pathStageMap',
     // 动态规划（2026-10-17）：上一阶段真实学习信号（渐进式设计/阶段推进时由 stage 链注入）。
-    // stage-designer 提示词按它调整坡度与补强位置，必须登记，否则 strict 对账恒红。
+    // path-task-design 提示词按它调整坡度与补强位置，必须登记，否则 strict 对账恒红。
     'previousStageOutcome',
-    // 跨阶段去重事实源（2026-10-27 外部审查结清）：stage-designer 声明
+    // 跨阶段去重事实源（2026-10-27 外部审查结清）：path-task-design 声明
     // ref: sandbox:path.allPreviousStageTasks，但此前未登记 ⇒ 编译门 advisory 恒在。
     // 编排层直接注入（stage-enrichment），登记后声明三方一致。
     'allPreviousStageTasks',
+    // 路径拓扑（2026-11-18）：path-planning 从 normalizedInput.pathTopologyHint 读取定帧强信号，
+    // 输出 topology 后由编排层以 path.pathTopology 注入 path-task-design。两处都需登记，
+    // 否则 strict 对账判失败（sandbox-path-unregistered / sandbox-ref-unregistered）。
+    'pathTopology',
+    'normalizedInput.pathTopologyHint',
   ],
   'teaching-agent': [
     'session.messages',
@@ -103,7 +111,19 @@ export const SANDBOX_EXTRA_KEYS: Record<string, string[]> = {
     'session.evidence',
     'session.wrapup',
     'learningState',
+    // #193（实例 1）：scenario 是 teaching 回合的「编排层整块组装」输入通道——
+    // buildTeachingTurnInput（ai-teaching/teaching-turn-shared.ts）把 taskKcs/cognitiveFrame/materials/
+    // taskProfile/pathProgress 等组装成单个顶层对象注入，没有单点抽取路径，因此**不作 routings 通道行**
+    // （通道行不变式要求可按 pathInRawOutput 装配）；它在 prompts/orchestration/teaching.yaml 以 fields 行
+    // 声明，并在此沙盘键注册表 + core inputs（sandbox:teaching.scenario）登记。
     'scenario',
+    // 课堂材料本体（2026-11-18，2026-11-19 审计修正键位）：buildTeachingTurnInput 把它装配在
+    // scenario.taskMaterial（来自 aiPromptTemplate.taskMaterials.byTask），提示词规则按同键消费。
+    'scenario.taskMaterial',
+    // 2026-11-24：teaching-opening / teaching-exit-ticket 的 inputs 声明
+    // `sandbox:teaching.task.material`（与 teaching-turn 的 scenario.taskMaterial 同源，
+    // 由 generateOpening / generateExitTicketForLesson 直接注入扁平 taskMaterial 键）。
+    'task.material',
     'scenario.interactionProfile',
     'interactionProfile',
     'teachingState.classroomContext',
@@ -111,16 +131,39 @@ export const SANDBOX_EXTRA_KEYS: Record<string, string[]> = {
     'teachingState.classroomEventHistory',
     'learner.learnerProjection',
     'knowledge.state',
+    // profile-learning-predict 的硬证据 inputs（2026-11-21 硬证据注入）：lessonReport 是
+    // 上一节平台确定式契约产物（sessionArtifacts.lessonReport），knowledgeState 是课堂知识看板
+    // ——两个键由编排/事件链产出，prediction 载荷按声明键引用（ref 只标来源，非键名）。
+    'lessonReport',
+    'knowledgeState',
     'controls.teachingControlContext',
     'classroomContext',
     'classroomEventContext',
-    // 开场生成器（teaching-opening-generator）的三个「编排注入」输入（03e9c08e 开场自由化：
+    // 开场生成器（teaching-opening）的三个「编排注入」输入（03e9c08e 开场自由化：
     // 画像/学情锚/任务目标进输入）。值由编排层组装（ai-teaching/TeachingContextBuilder +
     // skills/v4-aux-skills 在调用前注入 learnerPersona/schoolAnchor/taskProfile），
     // 不是 routings 表可推导的通道 ⇒ 未登记会让 prompts:check-handoff --strict 判失败。
     'learner.persona',
     'school.anchor',
     'task.profile',
+    // #181：开场生成器新增 learnerPrediction 输入（编排层 TaskContextBuilder 组装、
+    // v4-aux-skills 在调用前注入），同「编排注入」性质，登记后 check-handoff --strict 通过。
+    'learnerPrediction',
+    // #197：teaching-wrapup 实收 7 键，其中 knowledgeContext / sessionStructure 由编排层
+    // 现场拼装（teaching-session-lifecycle / wrapup-regen），提示词规则依赖但 core inputs 未声明。
+    // 补声明后这两个「编排注入」键需登记，否则 prompts:check-handoff --strict 判 sandbox-path-unregistered。
+    'session.knowledgeContext',
+    'session.structure',
+    // #199：profile-learning-predict 的输入契约补齐后，其三个「编排注入」键需登记——
+    // knowledgeStateSummary/taskContext 由教学链现场组装（TeachingContextBuilder），
+    // fatigueSignal 由 learningState 分类派生；不登记会让 --strict 判 sandbox-path-unregistered。
+    'knowledgeStateSummary',
+    'taskContext',
+    // 2026-11-21 教学开场契约补齐：teaching-opening 编排层直接注入的上一课摘要 /
+    // 结构化前序 / 交付形式偏好，此前只在 rules 里消费、inputs 未声明，字段血缘断链。
+    'lastLessonRecap',
+    'priorLearningContext',
+    'learningSignal',
   ],
   'profile-agent': [
     'snapshot.dynamicState',
@@ -131,6 +174,12 @@ export const SANDBOX_EXTRA_KEYS: Record<string, string[]> = {
     'snapshot.knowledgeMemory.globalSignals',
     'profile.narrativeInsights',
     'profile.curriculumControls',
+    // 键名修正（2026-11-11 字段审计）：validateSandboxPath 会把 `sandbox:profile.X`
+    // 的 key 解析成 `X`（agent 段已剥离），上面两条带 `profile.` 前缀的键只在
+    // `sandbox:profile.profile.X` 这种双前缀下才命中。补无前缀别名，让
+    // `sandbox:profile.narrativeInsights` / `sandbox:profile.curriculumControls` 可注册。
+    'narrativeInsights',
+    'curriculumControls',
   ],
   'simulation-agent': [
     'learner',
@@ -145,10 +194,20 @@ export const SANDBOX_EXTRA_KEYS: Record<string, string[]> = {
     'learnerState',
     'currentTask',
     'knowledgeSnapshot',
+    // 2026-11-21：代码计算的单轮信息负荷（工作记忆超载信号，编排层直接注入）
+    'overloadSignal',
+    // 2026-11-21：编排层分层采样坐标（persona-designer 硬约束）
+    'samplingDirectives',
+    // 2026-11-21：跨轮持有的错误直觉（受控错误轮写入，最多 3 轮）
+    'heldMisconception',
     // epistemic-grounding 声明 ref: sandbox:simulation.forcedCorrectness（编排层受控错误采样指令，
     // simulation.learn-phase 直接注入、无路由行）。此前该 core 文件缺 ref 而 schema 不合法，
     // 全量扫描/编译工具链与 CI prompts:core:check 因此一直红（2026-10-04 修复）。
     'forcedCorrectness',
+    // 判决器在检查点回合需要看到题干/选项（教师 reply 不再打印选项）
+    'pendingCheckpoint',
+    'personaAnchorHint',
+    'friction',
     'publicTrace',
     'refereeTrace',
     'control',
@@ -168,11 +227,21 @@ export const SANDBOX_EXTRA_KEYS: Record<string, string[]> = {
     'avoidDomains',
     'candidateDomains',
     'recentScenarioHints',
+    'existingStoryPool',
     'learnerMemory',
+    // 判决器/模拟器的概念先验：原先只塞在 learner 对象里，提示词契约无法显式声明；
+    // payload 实际在顶层/尾部下发，必须登记，否则 prompts:check-handoff:strict 恒红。
+    'knownConcepts',
+    'struggleConcepts',
+    'conceptProgress',
     'temporalContext',
     'memoryRecall',
     'persona',
     'turnSequence',
+    // D1（2026-11-19）：学习者离场语义需要「本节已发生回合数 / 软预算」作为时间感输入，
+    // assisted（simulation.learn-phase）与 blackbox（blackbox-runner）直接注入。
+    'turnIndex',
+    'turnBudget',
     'existingKnown',
     'existingStruggle',
   ],

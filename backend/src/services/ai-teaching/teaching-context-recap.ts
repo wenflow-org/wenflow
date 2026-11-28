@@ -14,6 +14,57 @@ export function resolveTemporalLongGapThresholdDays(raw?: string | null): number
 }
 
 /**
+ * 「学过一次」的最低学生发言轮数（2026-11-26 口径）：0–1 轮的空开/浅试探
+ * （含点「重新开始」后留下的会话）不算学过，不进入 attemptCount / sameTaskHistory。
+ * 否则连点几次重开就把「第 N 次学」刷脏，开场模型会误以为学生在这节课死磕过。
+ */
+export const MIN_EFFECTIVE_USER_TURNS = 2;
+
+function countLegacyUserTurns(raw: unknown): number {
+  const list = parseJsonSafe(raw as any);
+  return Array.isArray(list)
+    ? list.filter((m: any) => m && typeof m === 'object' && m.role === 'user').length
+    : 0;
+}
+
+/** 批量数每个会话的学生发言轮数（侧表优先；旧会话无侧表行时回退 messages 列）。 */
+export async function countUserTurnsBySession(
+  sessions: Array<{ id: string; messages?: unknown }>,
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  // 旧会话先按 messages 列兜底，侧表有行时再覆盖。
+  for (const session of sessions) {
+    const legacy = countLegacyUserTurns(session.messages);
+    if (legacy > 0) counts.set(session.id, legacy);
+  }
+  const ids = sessions.map((s) => s.id);
+  if (!ids.length) return counts;
+  try {
+    const rows = await (prisma as any).teaching_session_messages.findMany({
+      where: { sessionId: { in: ids } },
+      select: { sessionId: true, payload: true },
+    });
+    if (!Array.isArray(rows) || rows.length === 0) return counts;
+    const side = new Map<string, number>();
+    for (const row of rows) {
+      const message = parseJsonSafe(row?.payload) as { role?: unknown } | null;
+      if (message && message.role === 'user') {
+        side.set(row.sessionId, (side.get(row.sessionId) ?? 0) + 1);
+      }
+    }
+    // 侧表是这个会话的权威来源：有行就以它为准，避免把旧列与侧表重复相加。
+    for (const id of ids) {
+      if (side.has(id)) counts.set(id, side.get(id)!);
+    }
+  } catch (error) {
+    logger.warn('[teaching-recap] 统计学生发言轮数失败，回退 messages 列', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+  return counts;
+}
+
+/**
  * 纯函数：由"上一节相关课程 endTime"计算时间间隔信号。
  * - 无可用 endTime（null/undefined/非法）→ null（调用方省略字段，行为不变）
  * - now 早于 endTime（时钟漂移）→ 归零，不产生负数
@@ -74,7 +125,7 @@ export async function fetchLatestPriorSessionEndTime(params: {
 /**
  * 复盘要点双形读取（P1-8 修复，2026-10-06 审计）：
  *
- * `session-wrapup` 产物把 topicSummary / knowledgeItems / actionPlan 嵌在 `wrapup.summary.*` 下
+ * `teaching-wrapup` 产物把 topicSummary / knowledgeItems / actionPlan 嵌在 `wrapup.summary.*` 下
  * （DB 实测顶层键无这三样：129/129 条 recap 全空），但历史产物/别处写入仍可能走顶层结构。
  * 因此「嵌套优先、顶层兜底」两态都读——与 `teaching-session-lifecycle.ts:243` 的双形读取同款。
  */
@@ -88,7 +139,13 @@ export function readWrapupSummaryFields(wrapup: any): {
     ? wrapup.summary
     : null;
   const rawTopicSummary = summary?.topicSummary ?? wrapup?.topicSummary;
-  const topicSummary = typeof rawTopicSummary === 'string' && rawTopicSummary.trim() ? rawTopicSummary.trim() : null;
+  // 模型失败时的 summary-only 兜底会写「本次学习记录生成遇到问题…」——它是故障说明，
+  // 不是上一节课的复盘。原样透传会让恢复卡一开屏就报警，也会把它当上下文喂给下一课。
+  const isDegradedTopicSummary = typeof rawTopicSummary === 'string'
+    && /^本次学习记录生成遇到问题/.test(rawTopicSummary.trim());
+  const topicSummary = typeof rawTopicSummary === 'string' && rawTopicSummary.trim() && !isDegradedTopicSummary
+    ? rawTopicSummary.trim()
+    : null;
   const rawActionPlan = summary?.actionPlan ?? wrapup?.actionPlan;
   const actionPlan = Array.isArray(rawActionPlan)
     ? rawActionPlan.filter((item: any) => typeof item === 'string' && item.trim())
@@ -170,6 +227,27 @@ export async function fetchPriorLearningRecap(params: {  userId: string;
     const sameTaskUnresolved = sameTaskFields?.unresolvedPoints ?? [];
     const sameTaskActionPlan = sameTaskFields ? sameTaskFields.actionPlan.slice(0, 3) : [];
 
+    // 同任务重学计数（2026-11-26 口径）：只数**有效学习**。
+    // - completed 且有 wrapup：结算证据齐 → 计次；
+    // - paused/timeout：学生至少说过 MIN_EFFECTIVE_USER_TURNS 轮 → 计次；
+    // - 0–1 轮的空开 / 浅试探 / 点了「重新开始」留下的会话 → 不计次（reset 本身也是 discarded，
+    //   这里再按发言轮数兜一层，防止空会话被 timeout 标成 paused 后混进计数）。
+    const sameTaskAttempts = await prisma.teaching_sessions.findMany({
+      where: {
+        userId,
+        taskId: currentTaskId,
+        status: { in: ['completed', 'paused', 'timeout', 'discarded'] },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, status: true, endTime: true, createdAt: true, wrapup: true, messages: true },
+    });
+    const userTurns = await countUserTurnsBySession(sameTaskAttempts as any[]);
+    const effectiveAttempts = (sameTaskAttempts as any[]).filter((attempt) => {
+      if (attempt.status === 'completed' && attempt.wrapup) return true;
+      return (userTurns.get(attempt.id) ?? countLegacyUserTurns(attempt.messages)) >= MIN_EFFECTIVE_USER_TURNS;
+    });
+    const attemptCount = effectiveAttempts.length;
+
     // 从教学会话里提取 recap 数据
     const toRecap = (session: any, relation: TeachingScenarioContext['lastLessonRecap']['relation']) => {
       const wrapup = session.wrapup ? parseJsonSafe(session.wrapup) : null;
@@ -183,7 +261,7 @@ export async function fetchPriorLearningRecap(params: {  userId: string;
         relation,
         sameTaskHistory: relation === 'same-task'
           ? {
-              attemptCount: sameTaskSessions.length,
+              attemptCount,
               lastStatus: sameTaskLatest?.status || '',
               lastEndTime: sameTaskLatest?.endTime?.toISOString?.() || null,
               lastSummary: topicSummary,
@@ -219,7 +297,7 @@ export async function fetchPriorLearningRecap(params: {  userId: string;
             sourceMilestoneTitle: milestoneTitle,
             sourceTaskTitle: prevTaskInMilestone?.title || null,
           },
-          sameTaskSessions: sameTaskSessions.length,
+          sameTaskSessions: attemptCount,
           lastSourceEndTime: prevTaskSessions.endTime ?? null,
         };
       }
@@ -254,7 +332,7 @@ export async function fetchPriorLearningRecap(params: {  userId: string;
               sourceMilestoneTitle: prevMilestone.title,
               sourceTaskTitle: null,
             },
-            sameTaskSessions: sameTaskSessions.length,
+            sameTaskSessions: attemptCount,
             lastSourceEndTime: prevMsSessions.endTime ?? null,
           };
         }
@@ -272,31 +350,46 @@ export async function fetchPriorLearningRecap(params: {  userId: string;
             sourceMilestoneTitle: milestoneTitle,
             sourceTaskTitle: null,
           },
-          sameTaskSessions: sameTaskSessions.length,
+          sameTaskSessions: attemptCount,
           lastSourceEndTime: sameTaskLatest?.endTime ?? null,
         };
       }
     }
+    // 上次没走完（paused/timeout/discarded，无 wrapup）：**不**生成 same-task 回顾。
+    // 2026-11-27 用户口径：半途点「重新开始」就是要一张白纸，界面与开场都不该提醒
+    // 「你之前开过、没走完」；只有真正完整学完（有 wrapup）才在开场半句带过。
 
-    // 回退：同路径最近完成课（排除当前任务，原行为）
-    const lastEnded = await prisma.teaching_sessions.findFirst({
+    // 回退：同路径最近完成课（限定在当前活跃任务内，排除重排后已废弃的旧任务历史）
+    const activePathTasks = await prisma.subtasks.findMany({
       where: {
+        milestoneId: { in: pathMilestones.map((m) => m.id) },
         userId,
-        learningPathId,
-        taskId: { not: currentTaskId },
-        status: 'completed',
-        wrapup: { not: null },
       },
-      orderBy: { endTime: 'desc' },
-      select: { topic: true, wrapup: true, endTime: true },
+      select: { id: true },
     });
+    const activeOtherTaskIds = activePathTasks
+      .map((t: { id: string }) => t.id)
+      .filter((id: string) => id !== currentTaskId);
+    const lastEnded = activeOtherTaskIds.length > 0
+      ? await prisma.teaching_sessions.findFirst({
+          where: {
+            userId,
+            learningPathId,
+            taskId: { in: activeOtherTaskIds },
+            status: 'completed',
+            wrapup: { not: null },
+          },
+          orderBy: { endTime: 'desc' },
+          select: { topic: true, wrapup: true, endTime: true },
+        })
+      : null;
     if (lastEnded) {
       const recap = toRecap(lastEnded, 'last-any');
       if (recap) {
-        return { recap, sameTaskSessions: sameTaskSessions.length, lastSourceEndTime: lastEnded.endTime ?? null };
+        return { recap, sameTaskSessions: attemptCount, lastSourceEndTime: lastEnded.endTime ?? null };
       }
     }
-    return { recap: null, sameTaskSessions: sameTaskSessions.length, lastSourceEndTime: null };
+    return { recap: null, sameTaskSessions: attemptCount, lastSourceEndTime: null };
   } catch (error) {
     logger.warn('[TeachingContext] 拉取前序课程摘要失败（静默降级）', {
       error: error instanceof Error ? error.message : String(error),
@@ -359,3 +452,34 @@ export function buildPriorMilestoneMastery(learnerSnapshot: any): TeachingScenar
     }));
 }
 
+
+/**
+ * 上一节课的平台确定式契约事实（lessonReport 投影，代码产出）。
+ * 缺上一节 / 无 sessionArtifacts / 产物不是对象 → undefined（预测器按无该证据处理）。
+ * missingKcs 截到前 5 条：预测输入不需要全量缺口清单，够定方向即可。
+ * 导出：profile golden timelines 回放（profile-golden-timelines.test.ts）用它把夹具
+ * 里的上一节 teachingState 折算成预测硬证据，钉住「契约缺口进预测载荷」的接线。
+ */
+export function readPreviousLessonReport(previousSession?: { teachingState?: Record<string, any> | null } | null): {
+  met?: boolean;
+  missingKcs?: string[];
+  exitTicketPassed?: boolean | null;
+} | undefined {
+  const artifacts = (previousSession?.teachingState as {
+    sessionArtifacts?: { lessonReport?: Record<string, unknown> } | null;
+  } | null | undefined)?.sessionArtifacts;
+  const report = artifacts?.lessonReport;
+  if (!report || typeof report !== 'object') return undefined;
+  const missingKcs = Array.isArray(report.missingKcs)
+    ? report.missingKcs.map((item) => String(item || '').trim()).filter(Boolean).slice(0, 5)
+    : undefined;
+  const exitTicket = (report as { exitTicket?: { passed?: unknown } }).exitTicket;
+  const exitTicketPassed = exitTicket && typeof exitTicket === 'object' && typeof exitTicket.passed === 'boolean'
+    ? exitTicket.passed
+    : null;
+  return {
+    met: typeof report.met === 'boolean' ? report.met : undefined,
+    ...(missingKcs !== undefined ? { missingKcs } : {}),
+    exitTicketPassed,
+  };
+}

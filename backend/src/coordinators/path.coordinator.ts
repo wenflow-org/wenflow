@@ -1,11 +1,13 @@
 ﻿import { logger } from '../utils/logger';
+import prisma from '../config/database';
 import {
   BackgroundTaskRejectedError,
   backgroundTaskTracker,
   runBackgroundTask
 } from '../services/background-task-tracker.service';
 import learningService from '../services/learning/learning.service';
-import { buildFramedNormalizedInput, type LearnerLoadProfile } from '../services/learning/path-planning-hints';
+import { resolvePathTopologyPolicy } from '../services/learning/path-topology-policy';
+import { buildFramedNormalizedInput, type LearnerLoadProfile, type TriageHint } from '../services/learning/path-planning-hints';
 import {
   buildUploadedMaterialPacks,
   buildUploadedMaterialPacksAsync,
@@ -13,14 +15,29 @@ import {
   buildPackFromMaterialAsync,
   MAX_UPLOAD_MATERIAL_PACKS,
 } from '../services/materials/material-pack.builder';
-import { readMaterial, type MaterialRecord } from '../services/materials/material-store';
+import { readMaterial, readRecord, type MaterialRecord } from '../services/materials/material-store';
 import { materialRecordHasPhraseHit, selectMaterialsRanked } from '../services/materials/material-selection.service';
 import { applyMaterialRerankGate } from '../services/materials/material-rerank.service';
 import { partitionMaterialNeeds } from '../services/materials/material-need-origin';
 import { findWebRecordByTitle, normalizeTitleForMatch } from '../services/materials/material-web-ingest.service';
 import { patchPathsWithAsyncMaterials, type AsyncMaterialPatch } from '../services/materials/material-async-collect.service';
-import { collectBriefsWithDeadline } from '../services/materials/material-brief.service';
+import { collectBriefsWithDeadline } from '../services/materials/path-material-brief.service';
+import {
+  assertPathGenerationAllowed,
+  evaluateGoalTriageEvidence,
+  PathGenerationBlockedError,
+  type GoalTriageEvidence,
+} from '../services/learning/path-generation-gate';
+import { resolveGoalTriageEvidenceForPathId } from '../services/learning/goal-triage-evidence';
+import { parsePathPromptTemplate } from '../services/learning/learning.helpers';
 import type { ResponseTriage } from '../services/learning/response-triage';
+import {
+  assertClarificationReadyForPath,
+  auditMilestoneRationales,
+  ClarificationRequiredError,
+  isClarificationEnforceEnabled,
+  type ClarificationContract,
+} from '../services/learning/goal-clarification-contract';
 import {
   getPathAgentInputConfig,
   type PathAgentInputConfig
@@ -29,10 +46,47 @@ import type { GoalPathTimeBudgetCadence, GoalPathVisibleSummary } from '../servi
 import { normalizeSchoolAnchorShape, normalizeSkillNature, normalizePlatformJudgment } from '../services/learning/goal-path-visible-summary';
 import { normalizeDeadlineDate } from '../services/learning/deadline-date';
 import { isDeadlineExplicitlyUnspecified, deriveRelativeDeadline, parseAbsoluteDeadline } from '../services/learning/deadline-text';
-import { resolveCapacity } from '../services/learning/capacity-authority';
-import type { MaterialNeed, MaterialPackResult } from '../skills/material-collector/types';
+import { resolveCapacity, clampSessionLength } from '../services/learning/capacity-authority';
+import type { MaterialNeed, MaterialPackResult } from '../skills/path-material-collect/types';
 
 const COORDINATOR_ID = 'path-agent';
+
+/**
+ * 上游瞬态失败判定（修复批 11-①，u04 批 J critical 实证）：中转网关（newapi）回 410
+ * "openai_error" 是上游渠道池路由抖动——同一分钟内同 skill 其他调用全部成功、数分钟后
+ * 同调用也成功。executor 分类已把 410 归瞬态（composer 在 maxAttempts 内重试）；这里是
+ * 后台任务层的最后兜底：normalize/generate 在写终态前失败时延迟重试一次，避免路径卡
+ * generating 后直接终态 failed、学习者整课缺失。
+ */
+const PATH_GENERATION_TRANSIENT_ERROR
+  = /status (408|410|425|429|5\d\d)|RATE_LIMITED|provider_timeout|PROVIDER_TIMEOUT|network|ECONN|ETIMEDOUT|socket hang up|aborted|content safety screening|PATH_PLANNING_META_ONLY_PATH/i;
+const PATH_GENERATION_TRANSIENT_RETRY_DELAY_MS = 4_000;
+
+export function isProviderTransientPathError(error: unknown): boolean {
+  if (!error) return false;
+  if ((error as { retryable?: unknown }).retryable === true) return true;
+  return PATH_GENERATION_TRANSIENT_ERROR.test(String((error as Error)?.message ?? ''));
+}
+
+/**
+ * Phase 2 MilestoneRationale 审计的取数口径。
+ *
+ * DB 的 `milestones` 表没有 rationale 列（`persistGeneratedPath` 只写白名单字段），
+ * 生成结果里带 rationale 的是 `aiPromptTemplate.suggestedMilestones` —— 它在
+ * normalizeMilestonesWithConcepts 之后原样落库，是**生成期真实产物**。
+ * 若只读 `result.milestones`，审计会 100% 报「缺少 rationale」，把门禁变成噪音。
+ */
+export function resolveMilestonesForRationaleAudit(result: unknown): unknown[] {
+  const payload = (result && typeof result === 'object' ? result : {}) as Record<string, unknown>;
+  const template = parsePathPromptTemplate(
+    typeof payload.aiPromptTemplate === 'string' ? payload.aiPromptTemplate : null
+  );
+  if (Array.isArray(template.suggestedMilestones) && template.suggestedMilestones.length > 0) {
+    return template.suggestedMilestones;
+  }
+  const direct = payload.milestones ?? (payload.path as Record<string, unknown> | undefined)?.milestones;
+  return Array.isArray(direct) ? direct : [];
+}
 
 /**
  * 资料采集开关：默认开启（goal 声明了 needsMaterial 才触发，缺省零调用）。
@@ -107,6 +161,19 @@ export interface PathGenerationInput {
   systemPromptOverrides?: {
     pathAgent?: string;
   };
+  /**
+   * goal 层判定凭证（#217）：`generate` 是生成路径的唯一动作入口。新建路径必须带
+   * goal 层产物（分诊结论 / understanding / visibleSummary），否则拒绝生成；
+   * 既有路径（重建/重试）除此之外还认**路径自身携带**的判定产物（#227，见 `generate`）。
+   * `generateFromGoal` → `normalizeGoalRequest` 会自动注入；直生成入口由调用方提供。
+   */
+  goalTriage?: GoalTriageEvidence | null;
+  /**
+   * 澄清契约（2026-11-20 Phase 2）：goal 层的「核心问题 / 基线证据 / 停机条件」
+   * 直接作为 Path 的第一性输入，替代 entryState/intentType/skillNature 身份标签。
+   * 缺失（旧会话/旧调用方）⇒ 不注入，Path 回退既有标签逻辑。
+   */
+  clarification?: ClarificationContract | null;
 }
 
 /** 前置知识探测结果（goal 层 prerequisiteCheckResults 透传，供 path-planning prerequisiteTree.knownConcepts 校准） */
@@ -130,12 +197,18 @@ interface GoalFinalPayload {
   adjustments?: string | null;
   /** 前置知识探测结果（goal 层 prerequisiteCheckResults 透传，供 prerequisiteTree.knownConcepts 校准） */
   prerequisiteCheckResults?: PrerequisiteCheckResult[] | null;
+  /** 澄清契约（2026-11-20 Phase 2）：goal→path 的第一性输入 */
+  clarification?: ClarificationContract | null;
 }
 
 interface NormalizedPathInputV1 {
   version: '1.0';
   learnerProfile: {
     surfaceGoal: string | null;
+    /** 进入态（2026-11-17）：exploratory=起步路径，下游按起步段设计；缺失/focused=现有行为。 */
+    entryState?: 'focused' | 'exploratory' | null;
+    /** 内容分型（intent_type）：供下游按考试/兴趣/掌握型分流。 */
+    intentType?: string | null;
     currentBaseline: {
       level: string | null;
       evidence: string | null;
@@ -147,6 +220,10 @@ interface NormalizedPathInputV1 {
     learningSignal: string | null;
     goalOrientation: string | null;
     constraintsAndBoundaries: string[];
+    /** 目标学科（2026-11-23 槽位拆分）：真正要学的学科/知识体系，下游学科锚与命名以此为准 */
+    targetDiscipline?: string | null;
+    /** 应用背景：只进例子/任务场景，不替代目标学科 */
+    applicationContext?: string | null;
   };
   problemSpace: {
     realProblem: string | null;
@@ -163,7 +240,7 @@ interface NormalizedPathInputV1 {
     /** 绝对日期（P0.1）：goal 模型解析出的外部截止锚（YYYY-MM-DD），可空 */
     deadlineDate: string | null;
     /**
-     * 外部资料采集结果（material-collector Material Pack）。goal 未声明 needsMaterial
+     * 外部资料采集结果（path-material-collect Material Pack）。goal 未声明 needsMaterial
      * 或采集失败/未开启时为缺失/not_found 条目，**不阻塞**路径生成。path-planning 读
      * pack.sections[].id/title 与 keyPoints 设计路径；learn 层按 sourceUrl+cite 引用选段。
      */
@@ -180,12 +257,16 @@ interface NormalizedPathInputV1 {
     outOfScope: string[];
     scopeSize: string | null;
   };
+  /** 澄清契约（2026-11-20 Phase 2）：Path 的第一性输入；存在时优先于身份标签 */
+  clarification?: ClarificationContract;
   /** 时间模型（R8）：三权威字段 + legacy 诊断字段 */
   timeDimensions?: {
     totalWeeks?: number | null;
     estimatedHours?: number | null;
     sessionsPerWeek?: number | null;
     sessionsLengthMin?: number | null;
+    /** 单次时长来源：explicit=用户硬约束；default=平台静默默认；estimated=模糊区间取中值 */
+    sessionsLengthSource?: 'explicit' | 'estimated' | 'default' | null;
     /** R8：兼容单数拼写 */
     sessionLengthMin?: number | null;
     totalSessions?: number | null;
@@ -214,6 +295,11 @@ interface NormalizedPathInputV1 {
    * 由 `derivePlanningHints` 消费以收紧紧预算/低耐受者的里程碑数、单任务分钟与周期。
    */
   learnerLoadProfile?: LearnerLoadProfile | null;
+  /**
+   * 体量分诊（`transferable × recurrence`）：由 Goal 层 understanding 确定性派生。
+   * `buildFramedNormalizedInput` 原样透传并交给 `derivePlanningHints` 收紧体量上界。
+   */
+  triage?: TriageHint | null;
 }
 
 export interface GoalPathRequest {
@@ -239,12 +325,25 @@ export interface GoalPathRequest {
   /** 学习者负荷画像（虚拟学习者链路注入 `availableTime`/`cognitiveLoadTolerance`；真实用户不传 ⇒ 行为不变） */
   learnerLoadProfile?: LearnerLoadProfile | null;
   /**
-   * 响应分诊结论（goal 层透传，advisory 默认）。仅承载/透传，**不参与 path 生成逻辑**；
-   * 缺失（真实用户/旧会话）⇒ undefined，生成行为与今天完全一致。
+   * 响应分诊结论（goal 层透传）。**参与判定**（#217）：`normalizeGoalRequest` 把它连同
+   * `visibleSummary` 一起注入 `PathGenerationInput.goalTriage`，由 `generate` 的闸门执行；
+   * 硬阻断结论不进入生成/落库，普通 referral 照常生成。
+   * 缺失（重建/旧会话）⇒ undefined，由 visibleSummary 兜底；两者都没有则拒绝生成。
    */
   responseTriage?: ResponseTriage | null;
-  /** goal 层置信度评分（goal-conversation skill 产出；仅透传，供 path-planning 参考） */
-  confidenceScores?: any;
+  /**
+   * 路径体量分诊（goal 层 understanding → `{ transferable, recurrence }`）：
+   * 写进 normalizedInput.triage，由 derivePlanningHints 消费。缺失时不注入、行为不变。
+   */
+  triageHint?: TriageHint | null;
+  /** 澄清契约（2026-11-20 Phase 2）：Goal 的第一性产物，Path 直接读它而不是身份标签 */
+  clarification?: ClarificationContract | null;
+  /**
+   * 显式挂载资料 id 列表（资料跟路径生成走）。数组（含 []）=显式口径：只按这些 id 直取
+   * 记录建 pack，跳过资料库排序与 rerank 闸，[] 表示零注入；undefined（存量/VL/直连
+   * POST /paths/generate）=沿用资料库自动扫库语义，行为与今天一致。
+   */
+  materialIds?: string[];
   systemPromptOverrides?: {
     pathAgent?: string;
   };
@@ -318,11 +417,14 @@ class PathCoordinator {
     }
     const num = (v: any): number | null =>
       Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null;
+    const sessionSource = (v: any): 'explicit' | 'estimated' | 'default' | null =>
+      v === 'explicit' || v === 'estimated' || v === 'default' ? v : null;
     const td = {
       totalWeeks: num(raw.totalWeeks),
       estimatedHours: num(raw.estimatedHours),
       sessionsPerWeek: num(raw.sessionsPerWeek),
-      sessionsLengthMin: num(raw.sessionsLengthMin) ?? num(raw.sessionLengthMin),
+      sessionsLengthMin: clampSessionLength(num(raw.sessionsLengthMin) ?? num(raw.sessionLengthMin)),
+      sessionsLengthSource: sessionSource(raw.sessionsLengthSource ?? raw.sessionLengthSource),
       totalSessions: num(raw.totalSessions),
       calendarCapacityHours: num(raw.calendarCapacityHours),
       scopeAnchorHours: num(raw.scopeAnchorHours),
@@ -343,7 +445,9 @@ class PathCoordinator {
     handoffFields: Record<string, any> | null,
     visibleSummary: GoalPathVisibleSummary | null | undefined,
     rawGoal: string | null | undefined,
-    learnerLoadProfile: LearnerLoadProfile | null = null
+    learnerLoadProfile: LearnerLoadProfile | null = null,
+    triageHint: TriageHint | null = null,
+    clarification: ClarificationContract | null = null
   ): NormalizedPathInputV1 {
     const pick = (handoffKey: string): any => {
       const value = handoffFields?.[handoffKey];
@@ -363,6 +467,8 @@ class PathCoordinator {
 
     return {
       version: '1.0',
+      // 澄清契约（2026-11-20 Phase 2）：存在时 Path 以它为准，标签字段仅作兼容回退。
+      ...(clarification ? { clarification } : {}),
       // 校内锚（2026-09-30 LLM 抽取）：goal-conversation 的 understanding.school_anchor 经
       // visibleSummary 带到此处；非校内学习者整键不出现（下游行为与原先完全一致）。
       ...(normalizeSchoolAnchorForV1(pick('understanding.school_anchor') ?? visibleSummary?.schoolAnchor)
@@ -371,14 +477,23 @@ class PathCoordinator {
       learnerProfile: {
         surfaceGoal: str('understanding.surface_goal', visibleSummary?.surfaceGoal)
           || this.normalizeString(rawGoal),
+        // 进入态/内容分型（2026-11-17）：从 visibleSummary 透传，供 path-planning /
+        // path-reviewer / path-task-design 区分「起步路径」与完整路径。
+        ...(visibleSummary?.entryState ? { entryState: visibleSummary.entryState } : {}),
+        ...(visibleSummary?.intentType ? { intentType: visibleSummary.intentType } : {}),
+        // 目标学科 / 应用背景（2026-11-23 槽位拆分）：学科锚与命名认 targetDiscipline，
+        // applicationContext 只做例子/场景——不再让应用背景抢学习目标的主语。
+        ...(this.normalizeString(visibleSummary?.targetDiscipline)
+          ? { targetDiscipline: this.normalizeString(visibleSummary?.targetDiscipline) }
+          : {}),
+        ...(this.normalizeString(visibleSummary?.applicationContext)
+          ? { applicationContext: this.normalizeString(visibleSummary?.applicationContext) }
+          : {}),
         // 技能性质（2026-10-26）：决定 AI 能否替学习者代跑核心动作。无值时整键不出现，
         // 下游按通用口径处理（不强制任何一档）。
         ...(normalizeSkillNature(pick('understanding.skill_nature') ?? visibleSummary?.skillNature)
           ? {
               skillNature: normalizeSkillNature(pick('understanding.skill_nature') ?? visibleSummary?.skillNature)!,
-              skillNatureEvidence: this.normalizeString(
-                str('understanding.skill_nature_evidence', visibleSummary?.skillNatureEvidence),
-              ) || null,
             }
           : {}),
         // 平台可判定性（2026-10-26 二拆）：与 skillNature 独立——决定「平台能不能判学习者做对了」。
@@ -388,17 +503,6 @@ class PathCoordinator {
               platformJudgment: normalizePlatformJudgment(
                 pick('understanding.platform_judgment') ?? visibleSummary?.platformJudgment,
               )!,
-              platformJudgmentEvidence: this.normalizeString(
-                str('understanding.platform_judgment_evidence', visibleSummary?.platformJudgmentEvidence),
-              ) || null,
-              ...(Array.isArray(pick('understanding.sensor_readouts') ?? visibleSummary?.sensorReadouts)
-                ? {
-                    sensorReadouts: (pick('understanding.sensor_readouts') ?? visibleSummary?.sensorReadouts as unknown[])
-                      .map((v: unknown) => this.normalizeString(v))
-                      .filter((v: string | null): v is string => !!v)
-                      .slice(0, 8),
-                  }
-                : {}),
             }
           : {}),
         currentBaseline: {
@@ -459,6 +563,10 @@ class PathCoordinator {
       learnerLoadProfile: learnerLoadProfile && (learnerLoadProfile.availableTime || learnerLoadProfile.loadTolerance)
         ? learnerLoadProfile
         : null,
+      // 体量分诊：只有真派生出 transferable/recurrence 时才注入；空对象会让下游误判“已声明”。
+      triage: triageHint && (triageHint.transferable !== undefined || triageHint.recurrence)
+        ? triageHint
+        : null,
     };
   }
   /**
@@ -503,6 +611,73 @@ class PathCoordinator {
   }
 
   /**
+   * 冷采宽化（2026-11-23 带宽审计）：采集链的 LLM pack 被提示词钳在 ≤5 章节 / ≤6 要点，
+   * 而同一份资料入库后走「库优先」是由 buildPackFromMaterial 从 Markdown 标题确定性重建
+   * 的 ≤24 / ≤24——同一份资料第一次生成薄、第二次厚。这里在采集返回后立刻用同一套重建
+   * 加宽 pack，保留采集链的 status / coverage / notes（缺口诚实不被覆盖），使两条路同口径。
+   */
+  private async widenCollectedWebPacks(userId: string, results: MaterialPackResult[]): Promise<MaterialPackResult[]> {
+    if (!userId || results.length === 0) return results;
+    const widened = await Promise.all(results.map((result) => this.widenCollectedWebPack(userId, result)));
+    return widened.map((result) => this.admitCollectedWebPack(result));
+  }
+
+  /**
+   * 采集准入（2026-11-23 契约收紧）：partial 且**缺口多于已覆盖**的联网包按未命中丢弃。
+   * 判据只看采集链自己的 coverage 台账（不猜主题、不做词面匹配）：Case 1 实证——2015 单年残卷
+   * covered=2 / missing=3，连采集器自己都标了「仅单一年份、部分题型」，却仍被当成主教材撑起
+   * 5 节排表课。零星局部的 partial 不进入路径；覆盖较完整的 partial 保留（缺口由 completeness 透传）。
+   */
+  private admitCollectedWebPack(result: MaterialPackResult): MaterialPackResult {
+    if (!result?.pack || result.status !== 'partial') return result;
+    const covered = Array.isArray(result.coverage?.covered) ? result.coverage.covered.length : 0;
+    const missing = Array.isArray(result.coverage?.missing) ? result.coverage.missing.length : 0;
+    if (covered > 0 && missing > covered) {
+      return {
+        status: 'not_found',
+        pack: null,
+        provenance: [],
+        coverage: result.coverage,
+        notes: [
+          ...(result.notes || []),
+          `采集仅覆盖零星局部（covered=${covered} / missing=${missing}），按未命中丢弃，不进入路径`,
+        ],
+      };
+    }
+    return result;
+  }
+
+  private async widenCollectedWebPack(userId: string, result: MaterialPackResult): Promise<MaterialPackResult> {
+    const materialId = typeof result?.pack?.materialId === 'string' ? result.pack.materialId : '';
+    if (!materialId) return result;
+    const rebuilt = await this.buildWebRecordPackQuietly({ id: materialId, userId });
+    if (!rebuilt?.pack) return result;
+    return {
+      ...result,
+      pack: {
+        // 以入库正文重建的宽包为主体（章节/要点都是可逐字核对的原文片段）
+        ...rebuilt.pack,
+        // 采集链判定过的书目字段优先：搜索结果的书名/来源分级/发布时间比入库记录更完整
+        title: result.pack?.title || rebuilt.pack.title,
+        publisher: result.pack?.publisher ?? rebuilt.pack.publisher,
+        sourceTier: result.pack?.sourceTier ?? rebuilt.pack.sourceTier,
+        sourceUrl: result.pack?.sourceUrl || rebuilt.pack.sourceUrl,
+        publishedAt: result.pack?.publishedAt ?? rebuilt.pack.publishedAt ?? null,
+        license: result.pack?.license ?? rebuilt.pack.license,
+        tldr: result.pack?.tldr || rebuilt.pack.tldr,
+      },
+      // 引文台账跟随宽化后的要点（一一对应，逐字引文）
+      provenance: rebuilt.provenance?.length ? rebuilt.provenance : result.provenance,
+      // 覆盖缺口以采集链的 coverage.missing 为准（重建包恒为空，不能拿它冒充覆盖完整）
+      coverage: result.coverage,
+      notes: [
+        ...(result.notes || []),
+        `资料包已按入库正文重建章节树（sections=${rebuilt.pack.sections.length}，keyPoints=${rebuilt.pack.keyPoints.length}；采集摘要保留为 tldr）`,
+      ],
+    };
+  }
+
+  /**
    * 资料采集（goal→path 接线缝，最小侵入 + fail-open）：
    *   - 开关：`MATERIAL_COLLECTION_DISABLED=1` 关闭；未声明 needsMaterial 时**零调用**（连模块都不 import）；
    *   - 库优先（活的 path 批次 A）：need 对应的联网资料已在用户库（标题归一匹配）→ 直接用库打包，
@@ -510,7 +685,7 @@ class PathCoordinator {
    *   - 模式（活的 path 批次 B）：sync=等待采集完成（preview 诊断口径）；async=生产链路
    *     **path 不等联网**——立即返回 pending 占位，真实采集进后台（预算放宽 90s），
    *     完成后等活跃 generation run 清空，再按 marker 回填 template（幂等）；
-   *   - 依赖：动态 import material-collector，避免把 search/fetch/prompt 依赖注入 path.coordinator 的静态图；
+   *   - 依赖：动态 import path-material-collect，避免把 search/fetch/prompt 依赖注入 path.coordinator 的静态图；
    *   - 超时/失败：fail-open，绝不阻塞路径生成。
    */
   private async resolveMaterialPacks(
@@ -523,11 +698,11 @@ class PathCoordinator {
 
     const collectorUserId = typeof userId === 'string' ? userId.trim() : '';
 
-    let collector: typeof import('../skills/material-collector');
+    let collector: typeof import('../skills/path-material-collect');
     try {
-      collector = await import('../skills/material-collector');
+      collector = await import('../skills/path-material-collect');
     } catch (error) {
-      logger.warn('[path-coordinator] material-collector 加载失败，跳过资料采集（fail-open）', {
+      logger.warn('[path-coordinator] path-material-collect 加载失败，跳过资料采集（fail-open）', {
         error: error instanceof Error ? error.message : String(error),
       });
       return null;
@@ -539,7 +714,7 @@ class PathCoordinator {
       .slice(0, MATERIAL_COLLECTION_MAX_NEEDS) as MaterialNeed[];
 
     // 来源域分流（2026-10-28 Frontier R1/R2：私有材料 26 次联网 0 成功）：
-    // private 不发起检索（公网注定搜不到），由 goal 请用户上传；public 才交给 material-collector。
+    // private 不发起检索（公网注定搜不到），由 goal 请用户上传；public 才交给 path-material-collect。
     const { publicNeeds, privateNeeds } = partitionMaterialNeeds(needs);
     if (privateNeeds.length > 0) {
       logger.info('[path-coordinator] 私有资料跳过联网采集（等待用户上传/按手上原文设计）', {
@@ -593,12 +768,18 @@ class PathCoordinator {
     const controller = new AbortController();
     const startedAt = Date.now();
     try {
-      const collected = await withTimeout(
+      const collectedRaw = await withTimeout(
         collector.collectMaterialForGoal(pendingNeeds, { signal: controller.signal, userId: collectorUserId || undefined }),
         timeoutMs,
         () => controller.abort()
       );
-      const merged = [...results, ...(Array.isArray(collected) ? collected : [])];
+      // 首采与库优复用同口径（见 widenCollectedWebPacks）：否则同一份资料第一次生成只有
+      // 5 章节/6 要点，第二次却能看到 24/24——路径质量取决于缓存状态而非资料本身。
+      const collected = await this.widenCollectedWebPacks(
+        collectorUserId,
+        Array.isArray(collectedRaw) ? collectedRaw : []
+      );
+      const merged = [...results, ...collected];
       return merged.length > 0 ? merged : null;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -626,7 +807,7 @@ class PathCoordinator {
    * pending 占位**原位替换**为真实 pack。重启丢任务=可接受（下次生成库优先命中，资料不丢）。
    */
   private dispatchAsyncMaterialCollection(
-    collector: typeof import('../skills/material-collector'),
+    collector: typeof import('../skills/path-material-collect'),
     userId: string,
     needs: MaterialNeed[],
     placeholders: MaterialPackResult[]
@@ -669,9 +850,11 @@ class PathCoordinator {
         return;
       }
       if (!Array.isArray(collected)) return;
+      // 后台回填同样宽化（与同步链路同口径）：否则异步路径回填进 template 的仍是 5 章节/6 要点。
+      const widened = await this.widenCollectedWebPacks(userId, collected);
       // not_found 也要回填：否则 pending 占位永远停在「资料采集中」，
       // 学习者与后续分析都无法区分「还在采」与「没采到」。
-      const patches = collected
+      const patches = widened
         .map((result, index) => ({ needTitle: String(needs[index]?.title || '').trim(), result }))
         .filter((patch) => patch.needTitle);
       if (patches.length === 0) {
@@ -718,6 +901,8 @@ class PathCoordinator {
       adjustments: typeof input.adjustments === 'string' && input.adjustments.trim() ? input.adjustments.trim() : null,
       // 前置知识探测结果（goal 层 prerequisiteCheckResults 透传）
       prerequisiteCheckResults: input.prerequisiteCheckResults || null,
+      // 澄清契约（2026-11-20 Phase 2）：goal 的第一性输入，直接进 normalizedInput
+      clarification: input.clarification || null,
       // goal→path 配置式值流转（routings 表抽取；装配时优先于 visibleSummary）
       goalHandoffFields: input.goalHandoffFields || undefined,
     };
@@ -766,7 +951,9 @@ class PathCoordinator {
       goalFinalPayload.goalHandoffFields || null,
       visibleSummary,
       goalFinalPayload.rawGoal,
-      input.learnerLoadProfile ?? null
+      input.learnerLoadProfile ?? null,
+      input.triageHint ?? null,
+      goalFinalPayload.clarification ?? null
     );
     if (goalFinalPayload.prerequisiteCheckResults?.length) {
       normalizedInputV1.prerequisiteCheckResults = goalFinalPayload.prerequisiteCheckResults;
@@ -783,11 +970,16 @@ class PathCoordinator {
 
     // goal→path 资料采集：goal 声明了 needsMaterial 才触发（缺省零调用）；采集失败 fail-open。
     // 来源优先配置式 handoff（若后续登记路由），否则 visibleSummary 白名单透传（understanding.needsMaterial）。
+    // 2026-11-23 契约收紧：**path 不再自行从目标文本派生采集需求**。此前
+    // deriveMaterialNeedsFromGoalText 会在 goal 明确判定「不需要资料」后，用正则+前 24 字切片
+    // 偷偷发起公网搜索（Case 2 实证：一句 learningDirection 被截成「这条路径先聚焦一件事：让模型从学」
+    // 当检索词，抓回一篇大模型训练技术文，整条教育心理学路径被绑架）。联网备课的唯一触发权威
+    // 是 goal 显式产出的 needsMaterial（或用户显式挂载的资料）；path 侧不再有第二判断。
     const needsMaterial = (goalFinalPayload.goalHandoffFields as any)?.['understanding.needsMaterial']
       ?? (goalFinalPayload.goalHandoffFields as any)?.needsMaterial
       ?? (visibleSummary as any)?.needsMaterial
       ?? null;
-    // 附件理解摘要（material-brief）惰性就绪：path 是长流程，值得等 brief（有预算上限）——
+    // 附件理解摘要（path-material-brief）惰性就绪：path 是长流程，值得等 brief（有预算上限）——
     // path-planning 拿到 brief 的 naturalDivisions/目录后才知道「这一堆怎么切分学习」。
     // fail-open：生成失败/超时的附件照常以 pack 进路径（brief=null），下次生成再补。
     const uploadUserId = typeof input.userId === 'string' ? input.userId.trim() : '';
@@ -800,53 +992,84 @@ class PathCoordinator {
     ]
       .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
       .join(' ');
-    // 资料库选择：词面排序 + 决策模型重排（jev-1.14.0，AUC 0.908；未配置/失败退词面序）。
-    const uploadSelection = uploadUserId
-      ? await selectMaterialsRanked({
-          userId: uploadUserId,
-          query: materialSelectionQuery,
-          limit: MAX_UPLOAD_MATERIAL_PACKS,
-          includeWeb: false,
-        })
-      : {
-          selected: [] as MaterialRecord[],
-          omitted: [] as MaterialRecord[],
-          total: 0,
-          strategy: 'recent' as const,
-          hasPhraseHit: false,
-        };
-    // 注入 rerank 闸门（2026-10-21 评测：bge-reranker-v2-m3 误杀≤2% 时拦 57.1%；
-    // 阈值 MATERIAL_RERANK_GATE_MIN_SCORE 缺省 0.29；未配置/失败 fail-open 全放行）。
-    const rerankGate = await applyMaterialRerankGate({
-      query: materialSelectionQuery,
-      records: uploadSelection.selected,
-    });
-    const gatedSelected = rerankGate.kept;
-    // 2026-10-21 离线对比裁决（doc/local/RESOURCE-LIBRARY-OPT-2026-10-20/INJECTION-GATE-COMPARISON.md）：
-    // 片段闸门拿去过滤注入会误杀"学科相关但措辞无 4 字重叠"的真引用资料（60 条真实路径里 9/15），
-    // 故这里只记录不过滤——无片段命中的名单进日志供观测。
-    const noPhraseHit = gatedSelected.filter(
-      (record) => !materialRecordHasPhraseHit(materialSelectionQuery, record)
-    );
-    if (uploadUserId && uploadSelection.total > 0) {
-      logger.info('[path-coordinator] 资料库选择', {
-        total: uploadSelection.total,
-        selected: gatedSelected.map((record) => record.name),
-        omitted: uploadSelection.omitted.map((record) => record.name),
-        gateDropped: rerankGate.dropped.map((record) => record.name),
-        gateApplied: rerankGate.applied,
-        noPhraseHit: noPhraseHit.map((record) => record.name),
-        strategy: uploadSelection.strategy,
-        query: materialSelectionQuery.slice(0, 120),
+    // 显式挂载分支（资料跟路径生成走）：请求携带 materialIds 数组（含 []）时只按给定 id
+    // 直取记录建 pack——顺序保留、所有权随 readRecord 校验、缺失/非上传来源忽略，
+    // **不做**资料库排序与 rerank 闸；[] 表示用户显式不挂载，零扫描零注入。
+    // undefined（存量会话 / VL / 直连 POST /paths/generate）=沿用资料库自动扫库语义。
+    const explicitMaterialIds = Array.isArray(input.materialIds)
+      ? input.materialIds.map((id) => String(id || '').trim()).filter(Boolean)
+      : null;
+    let gatedSelected: MaterialRecord[];
+    if (explicitMaterialIds !== null) {
+      const picked: MaterialRecord[] = [];
+      const missing: string[] = [];
+      for (const id of explicitMaterialIds) {
+        if (picked.some((record) => record.id === id)) continue;
+        const record = uploadUserId ? readRecord(uploadUserId, id) : null;
+        if (record && record.origin !== 'web') picked.push(record);
+        else missing.push(id);
+      }
+      gatedSelected = picked;
+      if (uploadUserId) {
+        logger.info('[path-coordinator] 资料挂载', {
+          mode: explicitMaterialIds.length === 0 ? 'explicit-empty' : 'explicit',
+          requested: explicitMaterialIds,
+          selected: picked.map((record) => record.name),
+          missing,
+          query: materialSelectionQuery.slice(0, 120),
+        });
+      }
+    } else {
+      // 资料库选择：词面排序 + 决策模型重排（jev-1.14.0，AUC 0.908；未配置/失败退词面序）。
+      const uploadSelection = uploadUserId
+        ? await selectMaterialsRanked({
+            userId: uploadUserId,
+            query: materialSelectionQuery,
+            limit: MAX_UPLOAD_MATERIAL_PACKS,
+            includeWeb: false,
+          })
+        : {
+            selected: [] as MaterialRecord[],
+            omitted: [] as MaterialRecord[],
+            total: 0,
+            strategy: 'recent' as const,
+            hasPhraseHit: false,
+          };
+      // 注入 rerank 闸门（2026-10-21 评测：bge-reranker-v2-m3 误杀≤2% 时拦 57.1%；
+      // 阈值 MATERIAL_RERANK_GATE_MIN_SCORE 缺省 0.29；未配置/失败 fail-open 全放行）。
+      const rerankGate = await applyMaterialRerankGate({
+        query: materialSelectionQuery,
+        records: uploadSelection.selected,
       });
-      if (gatedSelected.length > 0) {
-        try {
-          await collectBriefsWithDeadline(gatedSelected, 90_000);
-        } catch (error) {
-          logger.warn('[path-coordinator] 附件 brief 就绪失败（fail-open）', {
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
+      gatedSelected = rerankGate.kept;
+      // 2026-10-21 离线对比裁决（doc/local/RESOURCE-LIBRARY-OPT-2026-10-20/INJECTION-GATE-COMPARISON.md）：
+      // 片段闸门拿去过滤注入会误杀"学科相关但措辞无 4 字重叠"的真引用资料（60 条真实路径里 9/15），
+      // 故这里只记录不过滤——无片段命中的名单进日志供观测。
+      const noPhraseHit = gatedSelected.filter(
+        (record) => !materialRecordHasPhraseHit(materialSelectionQuery, record)
+      );
+      if (uploadUserId && uploadSelection.total > 0) {
+        logger.info('[path-coordinator] 资料库选择', {
+          total: uploadSelection.total,
+          selected: gatedSelected.map((record) => record.name),
+          omitted: uploadSelection.omitted.map((record) => record.name),
+          gateDropped: rerankGate.dropped.map((record) => record.name),
+          gateApplied: rerankGate.applied,
+          noPhraseHit: noPhraseHit.map((record) => record.name),
+          strategy: uploadSelection.strategy,
+          query: materialSelectionQuery.slice(0, 120),
+        });
+      }
+    }
+
+    // 附件 brief 惰性就绪（两条分支同需求）：到点未就绪的照常以 pack 进路径（brief=null）。
+    if (gatedSelected.length > 0) {
+      try {
+        await collectBriefsWithDeadline(gatedSelected, 90_000);
+      } catch (error) {
+        logger.warn('[path-coordinator] 附件 brief 就绪失败（fail-open）', {
+          error: error instanceof Error ? error.message : String(error),
+        });
       }
     }
 
@@ -856,9 +1079,11 @@ class PathCoordinator {
       uploadedPacks.map((pack) => pack.pack?.materialId).filter((id): id is string => !!id)
     );
     // 联网采集只用于补信息（goal 声明 needsMaterial 才触发）。
-    // 批次 A 起联网正文会入库：若采集到的记录已在库里（URL 去重命中既有记录），
-    // 附件列表里那份（带 brief、全文可取回）优先，丢弃本次采集的重复 pack。
-    const collectedPacks = (await this.resolveMaterialPacks(input.userId, needsMaterial, collectionMode) || []).filter(
+    // 显式挂载（materialIds 数组，含 []）时**不触发联网采集**：列表即本次路径的资料全集，
+    // 否则用户明确“只学这两章”仍会被外部检索结果顶掉/混入（2026-11-24 真数据回测实证）。
+    const collectedPacks = (explicitMaterialIds === null
+      ? (await this.resolveMaterialPacks(input.userId, needsMaterial, collectionMode) || [])
+      : []).filter(
       (pack) => !(pack.pack?.materialId && uploadedMaterialIds.has(pack.pack.materialId))
     );
     const materialPacks = [...uploadedPacks, ...collectedPacks];
@@ -904,7 +1129,9 @@ class PathCoordinator {
       || normalizedInputV1.problemSpace.realProblem
       || normalizedInputV1.learnerProfile.surfaceGoal
       || goalFinalPayload.rawGoal;
-    const subject = this.pickFirstDefined(source, config.normalizedInput.subjectSources);
+    // 目标学科优先（2026-11-23 槽位拆分）：subject 是路径的学科身份，不能被子目标/应用背景顶替
+    const subject = this.normalizeString(visibleSummary?.targetDiscipline)
+      || this.pickFirstDefined(source, config.normalizedInput.subjectSources);
     const skillLevel = this.pickFirstDefined(source, config.normalizedInput.skillLevelSources)
       || normalizedInputV1.learnerProfile.currentBaseline.level
       || 'beginner';
@@ -982,13 +1209,15 @@ class PathCoordinator {
       deadline,
       deadlineText,
       systemPromptOverrides: input.systemPromptOverrides,
+      clarification: input.clarification ?? null,
       userProfile: {
         skillLevel,
         currentSkillLevel: skillLevel,
         timePerDay: availableTime,
-        structuredData: input.structuredData || null,
+        // structuredData 的 routings 声明 handoff:[path]（goal-agent 行），
+        // 配置式交接取用优先、旧直连字段回退——与同函数内 needsMaterial 同款取用顺序。
+        structuredData: (goalFinalPayload.goalHandoffFields as any)?.['structuredData'] ?? input.structuredData ?? null,
         confirmedProposal: config.normalizedInput.includeConfirmedProposal ? input.visibleSummary?.confirmedProposal || null : null,
-        confidenceScores: input.confidenceScores ?? null,
         conversationHistory: config.normalizedInput.includeConversationHistory ? input.conversationHistory || [] : [],
         normalizedInput: framedNormalizedInput,
         goalFinalPayload: {
@@ -1001,6 +1230,8 @@ class PathCoordinator {
           visibleSummary: goalFinalPayload.visibleSummary || null,
           conversationHistory: goalFinalPayload.conversationHistory || [],
           prerequisiteCheckResults: goalFinalPayload.prerequisiteCheckResults || null,
+          // 澄清契约随 goalFinalPayload 持久化，异步生成/重试仍能读到
+          clarification: goalFinalPayload.clarification || null,
           // 持久化 handoff 字段，支持异步生成/重试/重生成时仍走配置式装配
           goalHandoffFields: goalFinalPayload.goalHandoffFields || null,
         },
@@ -1014,16 +1245,62 @@ class PathCoordinator {
   }
 
   private async normalizeGoalRequest(input: GoalPathRequest): Promise<PathGenerationInput> {
+    // Phase 3 clarification_required 回路：契约存在时（默认启用），缺第一站/停机条件
+    // 直接拒绝生成（422 CLARIFICATION_REQUIRED），把 gaps 带回 Goal；旧会话无契约不受影响。
+    if (input.clarification && isClarificationEnforceEnabled()) {
+      assertClarificationReadyForPath(input.clarification);
+    }
     const config = await getPathAgentInputConfig();
     // 2026-10-28 R4 外部评审：生产链路原先走 async，公开资料永远在路径生成后才回填，
-    // stage-designer 拿不到正文（公开路径 materialRefs 恒为 0）。用户已明确接受
+    // path-task-design 拿不到正文（公开路径 materialRefs 恒为 0）。用户已明确接受
     // 路径生成变慢，故默认改 sync：先采后生成，让 pack 真正进入 resources.materials。
     // 需要旧行为时设 MATERIAL_COLLECTION_MODE=async（保留回滚口）。
     const mode: 'sync' | 'async' = process.env.MATERIAL_COLLECTION_MODE === 'async' ? 'async' : 'sync';
-    return this.buildNormalizedGoalInput(input, config, mode);
+    const normalized = await this.buildNormalizedGoalInput(input, config, mode);
+    // 澄清契约（Phase 2）：既进 normalizedInput，也作为 PathGenerationInput 顶层字段，
+    // 供 learning.service / path-planning 直接消费；缺失时保持 undefined（旧行为）。
+    if (input.clarification) {
+      normalized.clarification = input.clarification;
+    }
+    // goal 层判定凭证随归一化结果一起下传，由 generate 统一守卫（#217）。
+    // responseTriage 优先；缺失时用 visibleSummary 的可判定性投影兜同一套判定。
+    normalized.goalTriage = {
+      responseTriage: input.responseTriage ?? null,
+      visibleSummary: input.visibleSummary ?? null,
+    };
+    return normalized;
   }
 
   async generate(input: PathGenerationInput) {
+    // 生成路径动作的唯一闸门（#217/#222/#227）：没有 goal 层判定凭证就拒绝，命中硬阻断也拒绝。
+    // 放在最前面，保证任何入口都不会先落库/先起后台生成。
+    //
+    // 既有路径（重新生成 / 整条重建 / 失败重试）的豁免前提**不是**「存在 existingPathId」，
+    // 而是「这条路径自身携带服务端产出的 goal 判定」：`POST /paths` 能用任意用户文本建出
+    // status=active、0 里程碑、无任何 goal 产物的空壳路径（#227），它同样是一条已存在的行，
+    // 豁免它等于给「建空壳 → regenerate?mode=rebuild-all」两步开后门。
+    // 因此既有路径只在两种情况放行：
+    //   1. 本次调用已携带判定凭证（goal 链重建自带 visibleSummary）；
+    //   2. 该路径自身能解析出判定产物（模板 visibleSummary / 关联目标会话），
+    //      或本次调用补了与目标绑定的服务端会话凭证（#222 那套）。
+    // 解析不出的旧数据/空壳路径在这里被拦下，不再先落库再失败。
+    if (input.existingPathId) {
+      const decision = evaluateGoalTriageEvidence(input.goalTriage);
+      if (decision.status === 'blocked') {
+        throw new PathGenerationBlockedError(decision.triage);
+      }
+      if (decision.status === 'unverified') {
+        const storedEvidence = await resolveGoalTriageEvidenceForPathId({
+          pathId: input.existingPathId,
+          userId: input.userId,
+          sourceConversationId: input.sourceConversationId,
+        });
+        assertPathGenerationAllowed(storedEvidence);
+      }
+    } else {
+      assertPathGenerationAllowed(input.goalTriage);
+    }
+
     logger.info('[path-coordinator] generate start', {
       agentId: this.id,
       source: input.source || 'api',
@@ -1034,6 +1311,60 @@ class PathCoordinator {
     });
 
     const result = await learningService.generateLearningPath(input);
+
+    // Phase 3 MilestoneRationale 审计：契约存在时检查每个 milestone 是否声明服务
+    // core/baseline/stopping/constraint，且终点服务 stopping。
+    // 主阻断在 persistGeneratedPath 落库前（缺 rationale 直接抛，路径标 failed）；
+    // 这里是**回读校验**：正常不会触发，触发即说明持久化边界回归，必须 fail closed，
+    // 不能把一条不可追溯的路径以 active 形态交出去。
+    if (input.clarification && isClarificationEnforceEnabled()) {
+      const milestones = resolveMilestonesForRationaleAudit(result);
+      // 拓扑策略：没有单一收口作品的拓扑（教材/多单元）豁免 stopping 硬要求。
+      const topology = (() => {
+        const raw = (result as { aiPromptTemplate?: unknown })?.aiPromptTemplate;
+        if (typeof raw !== 'string') return null;
+        try {
+          const parsed = JSON.parse(raw) as { pathTopology?: unknown; topology?: unknown };
+          const value = parsed.pathTopology ?? parsed.topology;
+          return typeof value === 'string' ? value : null;
+        } catch {
+          return null;
+        }
+      })();
+      const audit = auditMilestoneRationales(milestones, input.clarification, {
+        requireStopping: resolvePathTopologyPolicy(topology).requiresStoppingRationale,
+      });
+      if (!audit.ok) {
+        logger.error('[path-coordinator] MilestoneRationale 回读审计未通过，阻断路径', {
+          userId: input.userId,
+          sourceConversationId: input.sourceConversationId || null,
+          reasons: audit.reasons,
+          missingRationale: audit.missingRationale,
+          invalidServes: audit.invalidServes,
+          stoppingCovered: audit.stoppingCovered,
+        });
+        const pathId = (result as { id?: string })?.id
+          ?? (result as { path?: { id?: string } })?.path?.id;
+        if (pathId) {
+          try {
+            await prisma.learning_paths.updateMany({
+              where: { id: pathId },
+              data: { status: 'failed' },
+            });
+          } catch (error) {
+            logger.error('[path-coordinator] 阻断路径时标记 failed 失败', {
+              pathId,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
+        throw new ClarificationRequiredError([{
+          field: 'milestone.rationale',
+          severity: 'blocking',
+          reason: `里程碑 rationale 未通过审计：${audit.reasons.join('；')}`,
+        }]);
+      }
+    }
 
     logger.info('[path-coordinator] generate complete', {
       agentId: this.id,
@@ -1157,6 +1488,39 @@ class PathCoordinator {
     }, { userId: input.userId, existingPathId: input.existingPathId });
   }
 
+  /**
+   * 瞬态重试的围栏解除（修复批 35-①，u19 reeval29 快败实证）：首次瞬态失败已把
+   * path_generation_runs 行写成 failed 终态（errorCode/errorMessage/finishedAt 落库），
+   * 直接重跑 attempt() 会在 normalize 的 getActiveGenerationRun 处被自家围栏拦死
+   * （GENERATION_RUN_FENCED：要求 status='processing' + learning_paths.activeGenerationRunId
+   * 指回本 run）——批 11-① 的延迟重试对该失败族结构性失效（重试从未真正执行过）。
+   * 重试前把行复位为 processing（清错误字段、恢复 active 指针）。单飞语义不变：
+   * 首次尝试的后台任务已结束，复位者就是唯一在飞的重试。
+   */
+  private async resetFencedGenerationRun(input: { existingPathId?: string | null; generationRunId?: string | null; userId?: string }): Promise<void> {
+    const pathId = input.existingPathId;
+    const runId = input.generationRunId;
+    if (!pathId || !runId) return;
+    try {
+      await prisma.$transaction([
+        prisma.learning_paths.updateMany({
+          where: { id: pathId, activeGenerationRunId: null },
+          data: { activeGenerationRunId: runId },
+        }),
+        prisma.path_generation_runs.updateMany({
+          where: { id: runId, learningPathId: pathId, status: { not: 'processing' } },
+          data: { status: 'processing', finishedAt: null, errorCode: null, errorMessage: null, heartbeatAt: new Date() },
+        }),
+      ]);
+    } catch (error) {
+      logger.warn('[path-coordinator] 围栏复位失败（重试按原链路继续）', {
+        userId: input.userId,
+        existingPathId: pathId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
   runGoalAsync(
     input: GoalPathRequest,
     hooks?: {
@@ -1176,9 +1540,29 @@ class PathCoordinator {
       return;
     }
     runBackgroundTask('learning.path.goal-generation', async () => {
-      try {
+      const attempt = async (): Promise<void> => {
         const normalizedInput = await this.normalizeGoalRequest(input);
         await this.generate(normalizedInput);
+      };
+      try {
+        try {
+          await attempt();
+        } catch (firstError) {
+          // 瞬态兜底重试（修复批 11-①）：executor 已把 410 归瞬态触发 composer 重试，这里
+          // 覆盖 composer 重试耗尽/未生效的情况——失败点在 skill 调用、路径记录仍在
+          // generating（未写终态），延迟一次重试是安全的；非瞬态失败不重试直接走原错误链。
+          if (!isProviderTransientPathError(firstError)) throw firstError;
+          logger.warn('[path-coordinator] 路径生成遇上游瞬态失败，延迟后重试一次', {
+            agentId: this.id,
+            userId: input.userId,
+            existingPathId: input.existingPathId,
+            delayMs: PATH_GENERATION_TRANSIENT_RETRY_DELAY_MS,
+            firstError: firstError instanceof Error ? firstError.message : String(firstError),
+          });
+          await new Promise((resolve) => setTimeout(resolve, PATH_GENERATION_TRANSIENT_RETRY_DELAY_MS));
+          await this.resetFencedGenerationRun(input);
+          await attempt();
+        }
         await hooks?.onSuccess?.();
       } catch (error) {
         logger.error('[path-coordinator] normalize goal request failed', {

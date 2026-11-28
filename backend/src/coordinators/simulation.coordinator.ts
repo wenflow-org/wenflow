@@ -59,10 +59,15 @@ import {
 import {
   buildProgressAfterTaskCompletion,
   isRetryableLearnUpstreamError,
+  isAbortLikeLearnError,
   isRequestAborted,
+  isTeachingSessionStaleError,
+  isTerminalTeachingSessionConflictError,
+  attachStaleRetryContext,
   boundTaskCompletionError,
   parseStageResultsPayload,
-  buildGoalVisibleContext
+  buildGoalVisibleContext,
+  buildLessonOpeningHistory
 } from './simulation.helpers';
 import {
   detectStaleRunningSession,
@@ -229,8 +234,21 @@ export function resolveCheckpointSubmitAction(params: {
  */
 export interface NormalizedTeachingTurn {
   aiResponse: string;
+  /**
+   * 本轮写入学习者可见历史的用户消息。普通聊天 = 模拟器原话；检查点提交 = 与实际提交
+   * payload 对齐的作答（外部审计 P0-4：旧实现把模拟器 reply 写进历史，老师收到的却是
+   * checkpointAnswer，两条轨道的作答可能不一致）。
+   */
+  learnerVisibleMessage?: string;
   /** 本轮教师配图（#123）：随学习者可见上下文回流，模拟学习者"看得见"课堂配图 */
   images?: Array<{ url: string; caption?: string | null }>;
+  /**
+   * 本轮课堂结构图（Mermaid）与位置线/白板图（2026-11-11 外部评审隐患 3）：
+   * 虚拟学习者看不到前端渲染，必须随消息带回模拟会话，由 learn-phase 文本化后进
+   * visibleContext；否则教师按「图文互锁」说「看图」时学员会回「图在哪」。
+   */
+  diagrams?: Array<{ engine: string; code: string; caption: string | null }>;
+  figures?: unknown[];
   revision: number;
   knowledgePoints: any[];
   isCompletion: boolean;
@@ -253,6 +271,8 @@ export interface NormalizedTeachingTurn {
 /** runTeachingTurn 及其步骤级重试包装共用的入参。 */
 interface RunTeachingTurnParams {
   sessionId: string;
+  /** 会话归属用户（#153：revision 过期时按此现读课堂当前 revision） */
+  userId: string;
   teachingSessionId: string;
   learnerMessage: string;
   teachingRevision: number | undefined;
@@ -268,6 +288,13 @@ export function normalizeProcessTeachingTurn(result: ProcessTeachingTurnResult):
     aiResponse: result.aiResponse || '',
     ...(Array.isArray(result.images) && result.images.length > 0
       ? { images: result.images.map((image) => ({ url: image.url, caption: image.caption ?? null })) }
+      : {}),
+    // 课堂结构图/白板图随回合结果透传（此前只透传 images，学习者在模拟链路里"看不见图"）
+    ...(Array.isArray(result.diagrams) && result.diagrams.length > 0
+      ? { diagrams: result.diagrams.map((diagram) => ({ engine: diagram.engine, code: diagram.code, caption: diagram.caption ?? null })) }
+      : {}),
+    ...(Array.isArray(result.figures) && result.figures.length > 0
+      ? { figures: result.figures }
       : {}),
     revision: result.revision,
     knowledgePoints: result.knowledgePoints || [],
@@ -289,6 +316,36 @@ export function normalizeProcessTeachingTurn(result: ProcessTeachingTurnResult):
 }
 
 /**
+ * 把检查点提交 payload 反写成学习者可见的一句作答，作为写入 conversationHistory 的用户消息。
+ * 优先沿用模拟器原话（如果它已经提到所选选项/答案文本），否则用提交 payload 生成，
+ * 保证「历史里写的」= 「老师实际批改的」。
+ */
+export function buildCheckpointLearnerVisibleMessage(
+  checkpoint: PendingTeachingCheckpoint | null,
+  payload: CheckpointSubmitPayloadLike | null,
+  simulatorReply: string
+): string {
+  const selected = Array.isArray(payload?.selectedOptionIds) ? payload!.selectedOptionIds! : [];
+  const labels = selected.map((id) => {
+    const option = (checkpoint?.options || []).find((item) => item.id === id);
+    return option ? `${id}. ${option.text}` : id;
+  });
+  const answerText = typeof payload?.answerText === 'string' ? payload.answerText.trim() : '';
+  const canonical = labels.length
+    ? `我的答案：${labels.join('、')}`
+    : answerText
+      ? `我的答案：${answerText}`
+      : '';
+  if (!canonical) return simulatorReply;
+  const reply = String(simulatorReply || '').trim();
+  if (!reply) return canonical;
+  const mentionsSelection = labels.some((label) => reply.includes(label))
+    || selected.some((id) => new RegExp(`(^|[^A-Za-z0-9])${id}([^A-Za-z0-9]|$)`).test(reply))
+    || (answerText.length >= 2 && reply.includes(answerText));
+  return mentionsSelection ? reply : canonical;
+}
+
+/**
  * 检查点提交结果 → 归一化结果。
  *
  * `CheckpointSubmitResult` 只暴露 `{ passed, feedback, hint, revision }`，
@@ -296,9 +353,21 @@ export function normalizeProcessTeachingTurn(result: ProcessTeachingTurnResult):
  * 未透出）。这里如实降为「未收束」并只带代码裁决诊断，绝不伪造教师收束信号——
  * 宁可不在本回合结束 task，也不让检查点提交误触发收束。
  */
-export function normalizeCheckpointSubmitTurn(result: CheckpointSubmitOutcome): NormalizedTeachingTurn {
+export function normalizeCheckpointSubmitTurn(
+  result: CheckpointSubmitOutcome,
+  context?: {
+    checkpoint?: PendingTeachingCheckpoint | null;
+    payload?: CheckpointSubmitPayloadLike | null;
+    simulatorReply?: string | null;
+  }
+): NormalizedTeachingTurn {
   return {
     aiResponse: result.feedback || '',
+    learnerVisibleMessage: buildCheckpointLearnerVisibleMessage(
+      context?.checkpoint || null,
+      context?.payload || null,
+      context?.simulatorReply || ''
+    ),
     revision: result.revision,
     knowledgePoints: [],
     isCompletion: false,
@@ -631,6 +700,22 @@ class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
       ...nextProgress.progress,
       teachingSessionId: nextTeachingSession.sessionId,
       teachingRevision: nextTeachingSession.revision,
+      // 新 task = 新课堂：上一课的可见对话、学习者主观状态与收束判决不得跨课继承。
+      // 旧实现只做浅拷贝，conversationHistory 原样带入 → 学习者在新课开场就"记得"
+      // 上一课的操作细节与收束状态（外部审计 P0-1）。开场白此前只写日志、从不进入
+      // 可见历史，学习者第一轮看不到老师开场。
+      conversationHistory: buildLessonOpeningHistory(nextTeachingSession.welcomeMessage),
+      learnerState: undefined,
+      latestLearnerFeedback: null,
+      closureDecision: null,
+      closureTrace: null,
+      completionDeferrals: 0,
+      // 课内看板只属于上一课；新课从当前任务锚点重新建板
+      lessonKnowledgePoints: undefined,
+      // 降级名单同样按课隔离：跨课继承会在下一课结算时把已重新掌握的概念从画像里删掉
+      lessonDowngradedConcepts: undefined,
+      // 延伸段属于上一课（有界陪学）：不清掉会让新任务被误判成延伸段并挂到旧课堂结算
+      extensionRuntime: undefined,
       taskRuntime: {
         status: 'active',
         taskId: nextProgress.currentTask.id,
@@ -698,7 +783,11 @@ class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
             { ...(params.failedConceptFollowupGuard === false ? { failedConceptFollowupGuard: false } : {}) }
           )
         );
-        return normalizeCheckpointSubmitTurn(submitResult);
+        return normalizeCheckpointSubmitTurn(submitResult, {
+          checkpoint: params.pendingCheckpoint,
+          payload: action.payload,
+          simulatorReply: params.learnerMessage,
+        });
       } catch (checkpointError) {
         logger.warn('[simulation-coordinator] 提交理解检查点失败，回退到普通教学回合', {
           sessionId: params.sessionId,
@@ -733,8 +822,75 @@ class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
    * 边界（**禁止伪造教师回复**）：本方法只在失败之间重试，**不**生成、**不**合成任何教师
    * `reply`。若重试全部耗尽，调用方（`executeLearningStep`）把会话降级为可续跑暂停，
    * 绝不产出兜底教师话术冒充教学。
+   *
+   * #153：另加一层「revision 过期」兜底——上一回合可能**已提交、只是虚拟侧状态没写回**
+   * （进程在提交与 `updateTeachingStatePreservingControlFlags` 之间重启，或网关超时后的重试
+   * 落在提交之后），重入用旧 `teachingRevision` 必然撞 `TEACHING_SESSION_STALE`。这里现读课堂
+   * 当前 revision 后**原样重试该回合一次**（与 `simulation.execution.ts` 的 #46 收束兜底同口径），
+   * 而不是把整节课打成终态 `failed`。
+   *
+   * 已知残留（不在本方法内消除）：被中断的那一轮已经落在教师会话、但虚拟侧
+   * `conversationHistory` 没写回，两条轨道的轮次会长期差一轮。补齐它要读课堂消息增量、
+   * 并决定哪条轨为准（且检查点/续讲回合的 user 消息语义不同），属产品决策，故只在此留痕，
+   * 不在这里做自动对账。
    */
   async runTeachingTurnWithStepRetry(params: RunTeachingTurnParams): Promise<NormalizedTeachingTurn> {
+    try {
+      return await this.runTeachingTurnStepRetries(params);
+    } catch (error: unknown) {
+      if (!isTeachingSessionStaleError(error)) throw error;
+      let freshTeachingRevision: number;
+      try {
+        freshTeachingRevision = await this.resolveTeachingRevision(params.teachingSessionId, params.userId);
+      } catch (resolveError: unknown) {
+        logger.warn('[simulation-coordinator] 教学回合 revision 过期且现读 revision 失败，交上层按非终局暂停处理', {
+          sessionId: params.sessionId,
+          teachingSessionId: params.teachingSessionId,
+          error: asErrorLike(resolveError).message || String(resolveError),
+        });
+        // 保留原始 STALE：上层 isTransientUpstreamLearnError 会把它归类为可续跑暂停，而非终局 failed
+        throw error;
+      }
+      logger.warn('[simulation-coordinator] 教学回合 revision 过期（上一回合可能已提交但状态未写回；两轨轮次可能差一轮，需对账），现读 revision 后重试一次', {
+        sessionId: params.sessionId,
+        teachingSessionId: params.teachingSessionId,
+        staleTeachingRevision: params.teachingRevision ?? null,
+        freshTeachingRevision,
+        error: asErrorLike(error).message || String(error),
+      });
+      try {
+        return await this.runTeachingTurnStepRetries({ ...params, teachingRevision: freshTeachingRevision });
+      } catch (retryError: unknown) {
+        // #206：重试失败的真实原因不能被原始 STALE 覆盖。终局类课堂错误（课堂状态已变 /
+        // 收束被接管，见 isTerminalTeachingSessionConflictError）与「中断窗口」语义相反：
+        // 覆盖成 STALE 会让上层永远归类为可续跑暂停 → 反复空转、会话不升级，真实原因只剩一条
+        // warn。这里把「本次是 STALE 重试后的失败」作为附加信息挂上，主错误原样交给分类器。
+        if (isTerminalTeachingSessionConflictError(retryError)) {
+          attachStaleRetryContext(retryError, error);
+          logger.warn('[simulation-coordinator] 教学回合 revision 过期后重试撞终局类错误，交上层分类器', {
+            sessionId: params.sessionId,
+            teachingSessionId: params.teachingSessionId,
+            freshTeachingRevision,
+            retryError: asErrorLike(retryError).message || String(retryError),
+            retryErrorCode: (retryError as { code?: unknown } | null)?.code ?? null,
+            staleErrorCode: 'TEACHING_SESSION_STALE',
+          });
+          throw retryError;
+        }
+        // 其余（仍 STALE / BUSY / 上游突发）：保留原始 STALE，维持 #153 的可续跑语义。
+        logger.warn('[simulation-coordinator] 教学回合 revision 过期后重试仍失败，按中断窗口（可续跑）处理', {
+          sessionId: params.sessionId,
+          teachingSessionId: params.teachingSessionId,
+          freshTeachingRevision,
+          retryError: asErrorLike(retryError).message || String(retryError),
+          retryErrorCode: (retryError as { code?: unknown } | null)?.code ?? null,
+        });
+        throw error;
+      }
+    }
+  }
+
+  private async runTeachingTurnStepRetries(params: RunTeachingTurnParams): Promise<NormalizedTeachingTurn> {
     let lastError: unknown;
     for (let attempt = 0; attempt <= TEACHING_TURN_STEP_RETRY_ATTEMPTS; attempt += 1) {
       if (attempt > 0) {
@@ -962,6 +1118,19 @@ class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
 
   /** 上游 Learn 调用耗尽重试后的终态记录；checkpoint 恢复分支不会走这里。 */
   async persistLearningFailure(sessionId: string, error: unknown, _logs: SimulationLogEntry[]) {
+    // #137 最后防线：中止类错误（客户端断开 / 请求级取消 in-flight 上游）在任何调用点都不是
+    // 「这节课坏了」，而是「这一段被打断了」。内层教学回合 catch 与最外层步骤 catch 已各自
+    // 识别 abort-like，但「本课已结算、开下一课时中断」等路径由别的 catch 直接调本方法——
+    // 一旦某个调用点漏判就会重演 2026-10-25 夜批的终态 failed（整节课不可续）。
+    // 因此在**终态唯一写入口**统一兜底：abort-like 改写为可续跑暂停标记，不写 failed。
+    if (isAbortLikeLearnError(error)) {
+      logger.warn('[simulation-coordinator] Learn 失败被判定为中止类，改写为可续跑暂停标记（不终局化）', {
+        sessionId,
+        error: boundTaskCompletionError(error)
+      });
+      await this.persistTeachingPauseMarker(sessionId, error, { code: 'LEARN_REQUEST_ABORTED_PAUSED' });
+      return;
+    }
     const message = boundTaskCompletionError(error);
     try {
       const session = await this.getVirtualSession(sessionId);
@@ -1170,6 +1339,7 @@ class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
     pathGenerated: boolean;
     isPathCompleted: boolean;
     finalStage?: string;
+    terminalReason?: 'converged' | 'learner-ended' | 'no-path' | 'max-rounds' | 'failed';
     error?: string;
   }> {
     return execPhaseExecuteFullSession(this, sessionId, options);

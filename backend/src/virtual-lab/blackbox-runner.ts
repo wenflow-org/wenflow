@@ -1,6 +1,8 @@
 import { randomUUID as uuidv4 } from 'crypto'
 import { createHash } from 'crypto'
 import prisma from '../config/database'
+import { recordDegradation } from '../skills/degradation-telemetry';
+import { isExtensionSourceSettled } from './contracts';
 import { signProjectionToken, SYNTHETIC_CAPABILITIES } from '../utils/projection-token'
 import type { ResolvedRoute } from '../gateway/api-gateway'
 import type {
@@ -70,9 +72,15 @@ import { buildMemoryRecallHints, type MemoryRecallHint } from './memory-recall'
 
 import { safeJsonParse } from '../utils/safe-json'
 import { bumpFrictionBudget, normalizeFrictionBudget } from '../skills/virtual-learner-shared'
+import { decideControlledError } from '../skills/virtual-learner-shared/schemas'
+import { findMisconceptionFor } from '../config/misconception-corpus'
 import type { SkillDefinition } from '../skills/protocol'
 import { asErrorLike } from './vlab-types'
 import { buildCheckpointAction } from './blackbox-checkpoint'
+import { computeStageCoverage, normalizeObservedStage } from './run-outcome'
+import { buildProbeAnswers, type ProbePrompt } from './probe-answers'
+import { detectTeacherOverload } from './cognitive-load'
+import { shouldFreezeSimulatorRoute } from './simulator-route-policy'
 import type {
   ActorProfileSnapshot,
   BlackboxRunState,
@@ -117,6 +125,46 @@ const CRASH_STALE_COMMAND_MS = (() => {
 /** 模拟器 LLM 调用重试次数（3-strike：瞬态失败/空回复可重试） */
 const BLACKBOX_SIMULATOR_RETRY_ATTEMPTS = 3
 const BLACKBOX_SIMULATOR_RETRY_DELAY_MS = 750
+/**
+ * 黑盒 stageResults 单行字节护栏（#176-1）。
+ *
+ * stageResults 是追加式 JSON：每条命令都把整个 publicTrace/refereeTrace 重新 stringify 写回，
+ * 单行实测可达数十 MB（写放大 O(n²)，且 VACUUM 收不回仍存活的大字段）。
+ * 阈值口径对齐模拟日志写入期预算（2 MB），可用 BLACKBOX_STAGE_RESULTS_MAX_BYTES 覆盖。
+ */
+export const DEFAULT_BLACKBOX_STAGE_RESULTS_MAX_BYTES = 2 * 1024 * 1024
+
+export function resolveBlackboxStageResultsMaxBytes(
+  env: Record<string, string | undefined> = process.env
+): number {
+  const raw = env.BLACKBOX_STAGE_RESULTS_MAX_BYTES
+  if (!raw || raw.trim() === '') return DEFAULT_BLACKBOX_STAGE_RESULTS_MAX_BYTES
+  const parsed = Number(raw)
+  if (!Number.isFinite(parsed) || parsed < 64 * 1024) return DEFAULT_BLACKBOX_STAGE_RESULTS_MAX_BYTES
+  return Math.floor(parsed)
+}
+
+/**
+ * 轨迹首尾保留的默认配比：头部 20 条 + 尾部 180 条。
+ *
+ * 为什么不能只留尾部：Goal/Path 阶段的起步观测只在头部（goal→path 迁移证据），
+ * 审计输入（buildSharedAuditTrace）与当前课历史（visibleLessonHistory）都依赖这段头部；
+ * 纯 slice(-n) 会让"这段实验怎么开始的"从状态里消失。
+ */
+const BLACKBOX_TRACE_HEAD_KEEP = 20
+const BLACKBOX_TRACE_TAIL_KEEP = 180
+const BLACKBOX_TRACE_ENTRY_LIMIT = BLACKBOX_TRACE_HEAD_KEEP + BLACKBOX_TRACE_TAIL_KEEP
+/** 字节护栏逐级收紧的备选配比（head, tail 总数由 head+tail 决定） */
+const BLACKBOX_TRACE_SHRINK_PLANS: ReadonlyArray<readonly [number, number]> = [
+  [BLACKBOX_TRACE_HEAD_KEEP, BLACKBOX_TRACE_TAIL_KEEP],
+  [12, 80],
+  [8, 40],
+  [4, 16],
+  [2, 6]
+]
+// TODO(#176-1)：轨迹封顶后，乐观并发令牌 `expectedTraceCount`（前端 SessionCockpit 与
+// autopilot 都从 `publicTrace.length` 推导）在达到上限后退化为常量，不再能识别"中途被并发追加"。
+// 是否把该令牌改读 `publicTraceSequence`（需同步 routes/admin + frontend）属产品口径，未在本次拍板。
 /**
  * 延伸意愿（#124）每会话最多放行次数：达标后 VL 可表示「还想深入」，平台继续陪学；
  * 有上限才能防止把收束点拖成无限轮（#46 的 40 轮空转教训）。
@@ -224,6 +272,7 @@ export class BlackboxVirtualLearnerRunner {
   private readonly sessionLocks = new Map<string, Promise<void>>()
   private readonly commandContexts = new Map<string, CommandContext>()
   private readonly leaseContexts = new Map<string, LeaseContext>()
+  private readonly stageResultsMaxBytes = resolveBlackboxStageResultsMaxBytes()
 
   async runExclusive<T>(sessionId: string, work: () => Promise<T>): Promise<T> {
     const previous = this.sessionLocks.get(sessionId) || Promise.resolve()
@@ -508,6 +557,7 @@ export class BlackboxVirtualLearnerRunner {
     const next = {
       ...stageResults,
       experiment: {
+        ...stageResults.experiment,
         experimentId,
         runId,
         mode: 'blackbox-api',
@@ -656,13 +706,18 @@ export class BlackboxVirtualLearnerRunner {
     }
 
     const input = await this.buildRefereeInput(session, state)
-    const inputFingerprint = this.reportFingerprint(input, {
-      skillId: virtualLearnerRefereeDefinition.name,
-      version: virtualLearnerRefereeDefinition.version,
-      prompt: VIRTUAL_LEARNER_REFEREE_PROMPT,
-      temperature: VIRTUAL_LEARNER_REFEREE_TEMPERATURE,
-      maxTokens: VIRTUAL_LEARNER_REFEREE_MAX_TOKENS
-    })
+    // 指纹必须覆盖「实际生效」的模型与提示词版本（以及产生本实验的 Simulator 配置），
+    // 否则管理员改了 prompt/模型后仍会复用旧报告（2026-11-21 报告口径）。
+    const evaluator = await this.resolveEvaluatorFingerprintMeta(
+      session.userId,
+      'skill:simulation-referee',
+      virtualLearnerRefereeDefinition,
+      VIRTUAL_LEARNER_REFEREE_PROMPT,
+      VIRTUAL_LEARNER_REFEREE_TEMPERATURE,
+      VIRTUAL_LEARNER_REFEREE_MAX_TOKENS
+    )
+    const experimentConfig = this.experimentFingerprintMeta(state)
+    const inputFingerprint = this.reportFingerprint(input, { evaluator, experiment: experimentConfig })
     const existing = (state.blackbox?.refereeReports || []).find((item) =>
       item.runId === input.experimentSummary.runId && item.inputFingerprint === inputFingerprint && item.status === 'completed'
     )
@@ -686,6 +741,8 @@ export class BlackboxVirtualLearnerRunner {
       inputFingerprint,
       skillId: virtualLearnerRefereeDefinition.name,
       reportVersion: virtualLearnerRefereeDefinition.version,
+      evaluator,
+      experimentConfig,
       status: 'completed',
       triggeredBy: operatorId,
       evaluatedAt: new Date().toISOString(),
@@ -721,13 +778,16 @@ export class BlackboxVirtualLearnerRunner {
     }
 
     const input = await this.buildActorAuditInput(session, state)
-    const inputFingerprint = this.reportFingerprint(input, {
-      skillId: virtualLearnerActorAuditorDefinition.name,
-      version: virtualLearnerActorAuditorDefinition.version,
-      prompt: VIRTUAL_LEARNER_ACTOR_AUDITOR_PROMPT,
-      temperature: VIRTUAL_LEARNER_ACTOR_AUDITOR_TEMPERATURE,
-      maxTokens: VIRTUAL_LEARNER_ACTOR_AUDITOR_MAX_TOKENS
-    })
+    const evaluator = await this.resolveEvaluatorFingerprintMeta(
+      session.userId,
+      'skill:simulation-actor-audit',
+      virtualLearnerActorAuditorDefinition,
+      VIRTUAL_LEARNER_ACTOR_AUDITOR_PROMPT,
+      VIRTUAL_LEARNER_ACTOR_AUDITOR_TEMPERATURE,
+      VIRTUAL_LEARNER_ACTOR_AUDITOR_MAX_TOKENS
+    )
+    const experimentConfig = this.experimentFingerprintMeta(state)
+    const inputFingerprint = this.reportFingerprint(input, { evaluator, experiment: experimentConfig })
     const existing = (state.blackbox?.actorAuditReports || []).find((item) =>
       item.runId === input.experimentSummary.runId && item.inputFingerprint === inputFingerprint && item.status === 'completed'
     )
@@ -751,6 +811,8 @@ export class BlackboxVirtualLearnerRunner {
       inputFingerprint,
       skillId: virtualLearnerActorAuditorDefinition.name,
       reportVersion: virtualLearnerActorAuditorDefinition.version,
+      evaluator,
+      experimentConfig,
       status: 'completed',
       triggeredBy: operatorId,
       evaluatedAt: new Date().toISOString(),
@@ -787,7 +849,7 @@ export class BlackboxVirtualLearnerRunner {
       | { frictionCalibration?: unknown }
       | undefined;
     const frictionCalibration = Number(auditScores?.frictionCalibration);
-    if (Number.isFinite(frictionCalibration) && frictionCalibration < 60) {
+    if (reportRecord.verdict !== 'inconclusive' && Number.isFinite(frictionCalibration) && frictionCalibration < 60) {
       try {
         const stateRecord = nextState as unknown as Record<string, unknown>;
         const simulationConfig = (stateRecord.simulationConfig as Record<string, unknown> | undefined) ?? {};
@@ -828,6 +890,11 @@ export class BlackboxVirtualLearnerRunner {
         result = control.teachingSessionId
           ? await adapter.endTeaching(control.teachingSessionId, control.teachingRevision, 'abandoned', action.reason)
           : adapter.abandonExperiment(latestObservation?.stage || 'goal', action.reason)
+        // 离场原因透传（外部评审 P1.3）：abandonExperiment 的合成回执只有 abandoned 终态，
+        // satisfied/declining 的差异在这里补进 control（projectPlatformResult 落库前）。
+        if (action.exitReason) {
+          result = { ...result, control: { ...result.control, learnerExitReason: action.exitReason } }
+        }
       } else if (!control.conversationId) {
         if (action.type !== 'chat') {
           throw new BlackboxRunStateError('Blackbox Goal 首轮必须使用 chat 动作', 'BLACKBOX_FIRST_ACTION_INVALID')
@@ -905,12 +972,51 @@ export class BlackboxVirtualLearnerRunner {
       }
       // 延伸课（#124）：本课已结算且学习者表达过延伸意愿 → 基于源任务开一节 extension 课堂。
       // 路径观察面本身不提供 request_extension，所以这是 runner 的内部状态迁移，不走 act 的动作白名单。
-      if (control.extensionPhase === 'pending' && control.extensionTaskId && !control.extensionMode) {
+      // 结算守卫（修复批 24-①，CTRL_EXT_CONFLICT u17 reeval23 critical）：延伸意图常在课中记下
+      // （学习者在 active 课里说「还想深入」）——源课未结算（teachingSessionId 仍是源课且阶段还在
+      // teaching）时绝不开延伸：平台计数守卫会把「完成课=0」的延伸请求 400 拒掉（「该任务还没有
+      // 完成过课堂」），旧实现把这个 400 冒成未捕获异常整场跑死（reeval22/23 两批实证），
+      // 且失败终局化不收口平台会话，幽灵 active 由此而来。源课结算后 teachingSessionId 已让位
+      // （下一课/清空）或阶段离开 teaching，此时才开延伸。
+      const extensionSourceSettled = isExtensionSourceSettled(control)
+      if (control.extensionPhase === 'pending' && control.extensionTaskId && !control.extensionMode && extensionSourceSettled) {
         const action: LearnerAction = {
           type: 'request_extension',
           text: control.extensionText || '老师，我想就这节课再深入学一点。'
         }
-        const extensionResult = await this.startExtensionSession(session, state, adapter, control)
+        let extensionResult: PlatformInteractionResult
+        try {
+          extensionResult = await this.startExtensionSession(session, state, adapter, control)
+        } catch (error) {
+          // 永久性失败（平台守卫 400 等）：取消延伸意图继续实验——延伸是一期观测功能，
+          // 不值得用整场实验陪葬；瞬态失败照旧抛出，走可恢复重试通道。
+          if (this.isRecoverableExecutionFailure(error)) throw error
+          logger.warn('[Blackbox] 延伸课开启失败（永久性），取消延伸意图继续实验', {
+            sessionId: session.id,
+            extensionTaskId: control.extensionTaskId,
+            error: error instanceof Error ? error.message : String(error)
+          })
+          recordDegradation({
+            source: 'virtual-lab/blackbox-runner',
+            faultCategory: 'UPSTREAM_EMPTY',
+            severity: 'P3_NOTICE',
+            impactedDimensions: ['blackbox.extension', `session:${session.id}`],
+            mitigationApplied: 'extension-intent-cancelled',
+            rootCauseMessage: `extension start failed permanently: ${String(error instanceof Error ? error.message : error).slice(0, 300)}`
+          })
+          const fallbackObservation: LearnerObservation = latest ?? {
+            stage: 'teaching',
+            visibleMessages: [],
+            availableActions: ['chat', 'abandon']
+          }
+          return {
+            action,
+            result: await this.projectPlatformResult(session, state, {
+              observation: fallbackObservation,
+              control: { ...control, extensionPhase: 'cancelled', extensionTaskId: null }
+            }, action)
+          }
+        }
         return { action, result: await this.projectPlatformResult(session, state, extensionResult, action) }
       }
       const snapshot = await this.getExperimentSnapshot(session, state)
@@ -949,8 +1055,47 @@ export class BlackboxVirtualLearnerRunner {
           snapshot,
           'goal'
         )
+        // 离场优先于一切后续动作（外部评审 P1.3）：Goal 支线此前不消费模拟器的 shouldEnd，
+        // 学习者明确告别后仍被下一轮 step 继续驱动。教学支线已有同款处理（learner-exited:…）。
+        // 离场且 readyToAdvance 同真时也按离场走——真人说了再见就不会再确认方案。
+        if (output?.shouldEnd === true && latest.availableActions.includes('abandon')) {
+          const exitReason = typeof output.endReason === 'string' && output.endReason.trim()
+            ? output.endReason.trim().slice(0, 40)
+            : 'other'
+          await this.persistPrivateState(session, state, 'goal', output.learnerState, {
+            emotion: output.emotion,
+            degraded: output.degraded,
+            visibleSignal: output.debug?.visibleSignal,
+            stateChangeReason: output.debug?.stateChangeReason
+          })
+          action = {
+            type: 'abandon',
+            reason: `learner-exited:${exitReason}:${String(output.reply || '').slice(0, 80)}`,
+            exitReason
+          }
+          return { action, result: await this.act(sessionId, operatorId, action) }
+        }
         const shouldConfirm = latest.availableActions.includes('confirm_proposal') && output?.learnerState?.readyToAdvance === true
-        action = { type: shouldConfirm ? 'confirm_proposal' : 'chat', text: output.reply }
+        // C1（2026-11-21）：确认时把前置自测作答一起提交。题目在上一轮观测的旁路诊断里
+        // （platform-user-adapter 从 confirmedProposal 抽取，含判分键，不回流学习者）；
+        // 作答按画像 struggleConcepts 确定性生成：卡点命中→故意答错，否则答对。
+        const lastDiagnostic = state.blackbox?.refereeTrace?.slice(-1)[0]?.diagnostic as Record<string, unknown> | undefined
+        const probePrompts = Array.isArray(lastDiagnostic?.probePrompts)
+          ? lastDiagnostic.probePrompts as ProbePrompt[]
+          : []
+        const probeAnswers = shouldConfirm
+          ? buildProbeAnswers(
+              probePrompts,
+              Array.isArray(learner?.struggleConcepts)
+                ? learner.struggleConcepts.filter((item): item is string => typeof item === 'string' && !!item.trim())
+                : []
+            )
+          : []
+        action = {
+          type: shouldConfirm ? 'confirm_proposal' : 'chat',
+          text: output.reply,
+          ...(shouldConfirm && probeAnswers.length ? { probeAnswers } : {})
+        }
         await this.persistPrivateState(session, state, 'goal', output.learnerState, {
           emotion: output.emotion,
           degraded: output.degraded,
@@ -974,10 +1119,58 @@ export class BlackboxVirtualLearnerRunner {
           const ended = await this.endExtensionSession(session, state, adapter, control)
           return { result: await this.projectPlatformResult(session, state, ended) }
         }
-        const history = this.visibleHistory(state).map((item) => ({
+        const lessonHistory = this.visibleLessonHistory(state)
+        // 与 assisted 链路同口径：模型只看最近 6 条可见消息；turnIndex 仍按本课全量计。
+        const history = lessonHistory.slice(-6).map((item) => ({
           role: item.role === 'platform' ? 'teacher' : 'learner',
           content: item.content
         }))
+        const knowledgeSnapshot = this.buildLearnerKnowledgeSnapshot(latest.visibleTask)
+        const lastTeacherMessage = [...history].reverse().find((item) => item.role === 'teacher')?.content || ''
+        // 受控错误（与 assisted 链路同口径，外部审计 P1-5）：旧黑盒链路没有采样，
+        // 画像 struggle 与真人误区语料在 blackbox 实验里完全不生效，学习者永远零失手。
+        const controlledError = decideControlledError({
+          frictionBudget: snapshot.frictionBudget,
+          struggleConcepts: (learner as Record<string, unknown> | null)?.struggleConcepts,
+          currentTaskConcepts: [
+            latest.visibleTask?.title,
+            latest.visibleTask?.linkedConcept,
+            latest.visibleTask?.description,
+            // 不要用 knowledgeSnapshot：它含画像 struggling/dueReview，会把旧课卡点
+            // 重新算进本轮概念域，让受控错误的域过滤失效（独立评审 P1-5）。
+          ].filter((item): item is string => typeof item === 'string' && item.trim().length > 0),
+          turnIndex: lessonHistory.filter((item) => item.role === 'learner').length,
+          resolveMisconception: (concept) => {
+            const hit = findMisconceptionFor(concept)
+            return hit ? { statement: hit.statement, why: hit.why ?? null, source: hit.source ?? null } : null
+          },
+        })
+        // 稳定误区（2026-11-21）：与 assisted 同口径——受控错误命中真人误区后跨轮持有，
+        // 最多 3 轮；老师在反例轮说服后，模型输出 null 即修正。
+        const lessonTurn = lessonHistory.filter((item) => item.role === 'learner').length
+        const teachingPrivate = state.blackbox?.learnerPrivateState?.teaching as Record<string, unknown> | undefined
+        const previousHeld = teachingPrivate?.heldMisconception as
+          | { concept: string; statement: string; why?: string | null; source?: string | null; createdTurn?: number }
+          | null
+          | undefined
+        const heldMisconception = controlledError.forced && controlledError.targetMisconception && controlledError.targetConcept
+          ? {
+              concept: controlledError.targetConcept,
+              statement: controlledError.targetMisconception.statement,
+              why: controlledError.targetMisconception.why ?? null,
+              source: controlledError.targetMisconception.source ?? null,
+              createdTurn: lessonTurn,
+            }
+          : previousHeld && lessonTurn - Number(previousHeld.createdTurn ?? 0) < 3
+            ? previousHeld
+            : null
+        // 工作记忆超载（2026-11-21）：与 assisted 同口径，按教师本轮信息量 + 人设耐受度掷信号。
+        const overloadSignal = detectTeacherOverload({
+          message: lastTeacherMessage,
+          tolerance: (learner as Record<string, unknown> | null)?.profile
+            ? ((learner as Record<string, unknown>).profile as Record<string, unknown>).cognitiveLoadTolerance as string | null
+            : null,
+        })
         // 阶段1：认知判决（BEAGLE Strategist 段，物理两阶段第一段；失败降级 null，不阻断叙事）
         let epistemicGrounding: any = null
         try {
@@ -986,18 +1179,58 @@ export class BlackboxVirtualLearnerRunner {
             {
               learner,
               currentTask: latest.visibleTask || null,
-              knowledgeSnapshot: await this.buildLearnerKnowledgeSnapshot(session.userId, latest.visibleTask),
+              knowledgeSnapshot,
+              overloadSignal,
               previousLearnerState: state.blackbox?.learnerPrivateState?.teaching || null,
+              visibleContext: {
+                history,
+                lastTeacherMessage
+              },
+              ...(latest.visibleCheckpoint ? { pendingCheckpoint: latest.visibleCheckpoint } : {}),
+              ...(controlledError.forced ? { forcedCorrectness: controlledError } : {}),
+              ...(heldMisconception ? { heldMisconception } : {}),
             },
             snapshot,
             'teaching'
           )
           epistemicGrounding = (groundingOutput as any)?.epistemicGrounding || null
+          if (controlledError.forced && epistemicGrounding?.sampledCorrectness !== false) {
+            epistemicGrounding = {
+              ...(epistemicGrounding || {}),
+              sampledCorrectness: false,
+              blockedConcept: controlledError.targetConcept ?? epistemicGrounding?.blockedConcept ?? null,
+              errorPattern: controlledError.targetMisconception?.statement
+                ?? epistemicGrounding?.errorPattern
+                ?? (controlledError.targetConcept ? `卡在「${controlledError.targetConcept}」` : null),
+              masteryProb: 0.15,
+            }
+          }
+          // 工作记忆超载：判决器若仍判对，按代码信号兜底覆写（与 assisted 同口径）。
+          if (overloadSignal.overloaded && epistemicGrounding?.sampledCorrectness !== false) {
+            const overloadConcept = latest.visibleTask?.linkedConcept || latest.visibleTask?.title || null
+            const rawMastery = Number(epistemicGrounding?.masteryProb)
+            epistemicGrounding = {
+              ...(epistemicGrounding || {}),
+              sampledCorrectness: false,
+              blockedConcept: overloadConcept,
+              errorPattern: '单轮信息量过载，没接住',
+              masteryProb: Number.isFinite(rawMastery) ? Math.min(rawMastery, 0.3) : 0.3,
+            }
+          }
         } catch (groundingError) {
           logger.warn('[Blackbox] 认知判决失败（降级为无硬约束叙事）', {
             sessionId,
             error: groundingError instanceof Error ? groundingError.message : String(groundingError),
           })
+          if (controlledError.forced) {
+            epistemicGrounding = {
+              sampledCorrectness: false,
+              blockedConcept: controlledError.targetConcept,
+              errorPattern: controlledError.targetMisconception?.statement
+                ?? (controlledError.targetConcept ? `卡在「${controlledError.targetConcept}」` : null),
+              masteryProb: 0.15,
+            }
+          }
         }
         const output = await this.executeSimulatorSkillWithRetry(
           sessionId,
@@ -1007,12 +1240,16 @@ export class BlackboxVirtualLearnerRunner {
             story,
             visibleContext: {
               history,
-              lastTeacherMessage: [...history].reverse().find((item) => item.role === 'teacher')?.content || ''
+              lastTeacherMessage
             },
             currentPhase: (state.blackbox?.learnerPrivateState?.teaching as Record<string, unknown> | undefined)?.phaseFocus || 'trying',
             previousLearnerState: state.blackbox?.learnerPrivateState?.teaching || null,
             currentTask: latest.visibleTask || null,
-            knowledgeSnapshot: await this.buildLearnerKnowledgeSnapshot(session.userId, latest.visibleTask),
+            knowledgeSnapshot,
+            overloadSignal,
+            ...(heldMisconception ? { heldMisconception } : {}),
+            turnIndex: lessonHistory.filter((item) => item.role === 'learner').length,
+            turnBudget: 18,
             ...(await this.buildLearnerMemoryContextForSimulator(session.userId, sessionId, history.length)),
             epistemicGrounding,
             frictionBudget: snapshot.frictionBudget,
@@ -1045,6 +1282,11 @@ export class BlackboxVirtualLearnerRunner {
               && output.learnerFeedback?.selfReportedTaskDone === true
               && output.learnerFeedback?.stopAsking === true
               ? { type: 'confirm_complete' }
+              : output.shouldEnd === true && latest.availableActions.includes('abandon')
+                ? {
+                    type: 'abandon',
+                    reason: `learner-exited:${output.endReason || 'other'}:${String(output.reply || '').slice(0, 80)}`
+                  }
               : output.learnerState?.wantsHint
                 ? { type: 'request_hint', text: output.reply }
               : output.learnerState?.wantsWorkedExample
@@ -1054,6 +1296,9 @@ export class BlackboxVirtualLearnerRunner {
           ...output.learnerState,
           learnerFeedback: output.learnerFeedback,
           epistemicGrounding,
+          // 课后记忆提炼器从私有轨迹的 state.reply 取学习者原话（外部审计 P1-6）：
+          // 旧实现只存 learnerState，trace 里 reply 恒空，curator 只能对数值自评做断言。
+          reply: output.reply,
           extensionRequests: priorExtensionRequests + (action.type === 'request_extension' ? 1 : 0)
         }, {
           emotion: output.emotion,
@@ -1109,16 +1354,32 @@ export class BlackboxVirtualLearnerRunner {
       Object.entries({ ...previousControl, ...result.control }).filter(([, value]) => value !== undefined)
     ) as PlatformControlReceipt
     if (control.terminalReason === 'completed' && control.runCompleted !== true) delete control.terminalReason
-    const publicTrace = [...(latestState.blackbox?.publicTrace || []), {
-      timestamp: new Date().toISOString(),
-      observation: result.observation,
+    // 单调轨迹序号（#176-1）：publicTrace 做首尾保留压缩后长度会封顶，
+    // 不能再拿 publicTrace.length 当序号（会回绕/重复）。序号持久在 nextState 里，
+    // 老会话没有该字段时以当前长度为首个基线。
+    const previousTraceSequence = this.currentTraceSequence(latestState)
+    const publicTraceSequence = previousTraceSequence + 1
+    const retainedTrace = latestState.blackbox?.publicTrace || []
+    const stageObservationCounts = {
+      ...(latestState.blackbox?.stageObservationCounts ?? computeStageCoverage(retainedTrace).observedCounts)
+    }
+    const stageObservationSource = latestState.blackbox?.stageObservationSource
+      ?? (previousTraceSequence === 0 && retainedTrace.length === 0 ? 'full-trace' : 'retained-window')
+    const stage = normalizeObservedStage(result.observation.stage)
+    if (stage) stageObservationCounts[stage] += 1
+    const observedAt = new Date().toISOString()
+    // 写入侧归一化（#176-1）：存 sanitize 后的观测（读侧历史数据仍会在读时再 sanitize），
+    // 并把两条轨迹压到首尾保留上限，避免整行随命令数无界增长。
+    const publicTrace = this.compactTrace([...(latestState.blackbox?.publicTrace || []), {
+      timestamp: observedAt,
+      observation: this.sanitizeObservation(result.observation),
       control: result.control
-    }]
-    const refereeTrace = [...(latestState.blackbox?.refereeTrace || []), {
-      timestamp: new Date().toISOString(),
+    }], BLACKBOX_TRACE_ENTRY_LIMIT, BLACKBOX_TRACE_HEAD_KEEP)
+    const refereeTrace = this.compactTrace([...(latestState.blackbox?.refereeTrace || []), {
+      timestamp: observedAt,
       traceId: result.control.rawTraceId || null,
       diagnostic: result.diagnostic || null
-    }]
+    }], BLACKBOX_TRACE_ENTRY_LIMIT, BLACKBOX_TRACE_HEAD_KEEP)
     const nextState = {
       ...latestState,
       blackbox: {
@@ -1126,6 +1387,9 @@ export class BlackboxVirtualLearnerRunner {
         control,
         publicTrace,
         refereeTrace,
+        publicTraceSequence,
+        stageObservationCounts,
+        stageObservationSource,
         ...(projectionCommandId
           ? { projectedCommandIds: [...projectedCommandIds, projectionCommandId].slice(-200) }
           : {})
@@ -1152,7 +1416,7 @@ export class BlackboxVirtualLearnerRunner {
         entry?.stage === 'teaching' && entry?.taskId === completedTaskId && entry?.transition === 'task_completed'
       )
       nextState.blackbox.learnerPrivateStateTrace = (alreadyArchived ? privateStateTrace : [...privateStateTrace, {
-        sequence: publicTrace.length,
+        sequence: publicTraceSequence,
         stage: 'teaching',
         taskId: completedTaskId,
         state: completedTaskState,
@@ -1183,11 +1447,56 @@ export class BlackboxVirtualLearnerRunner {
         currentStage: abandoned || completed ? 'completed' : failed ? 'error' : result.observation.stage,
         status: abandoned ? 'abandoned' : completed ? 'completed' : failed ? 'failed' : 'running',
         completedAt: abandoned || completed || failed ? new Date() : null,
-        stageResults: JSON.stringify(nextState),
+        stageResults: this.serializeBoundedStageResults(nextState, session.id),
         updatedAt: new Date()
       }
     })
     return result
+  }
+
+  /**
+   * 当前轨迹序号（#176-1）：publicTrace 封顶后长度不再是序号，读持久在 nextState 里的
+   * 单调计数器；老会话没有该字段时以当时的 publicTrace.length 作为基线。
+   */
+  private currentTraceSequence(state: StageResults): number {
+    const persisted = state.blackbox?.publicTraceSequence
+    return Number.isFinite(persisted)
+      ? Math.floor(Number(persisted))
+      : (state.blackbox?.publicTrace?.length || 0)
+  }
+
+  /**
+   * stageResults 单行字节护栏（#176-1）。
+   *
+   * 常规路径（首尾保留已生效）直接序列化返回；只有当整行仍超过预算时才逐级收紧两条轨迹，
+   * 并 warn 一次留痕。收紧只作用于**落库内容**，调用方内存里的 nextState 不受影响。
+   */
+  private serializeBoundedStageResults(state: StageResults, sessionId: string): string {
+    const budget = this.stageResultsMaxBytes
+    const serialized = JSON.stringify(state)
+    if (Buffer.byteLength(serialized, 'utf8') <= budget) return serialized
+    let bounded = state
+    let boundedSerialized = serialized
+    for (const [head, tail] of BLACKBOX_TRACE_SHRINK_PLANS) {
+      bounded = {
+        ...state,
+        blackbox: {
+          ...(state.blackbox || {}),
+          publicTrace: this.compactTrace(state.blackbox?.publicTrace || [], head + tail, head),
+          refereeTrace: this.compactTrace(state.blackbox?.refereeTrace || [], head + tail, head)
+        }
+      }
+      boundedSerialized = JSON.stringify(bounded)
+      if (Buffer.byteLength(boundedSerialized, 'utf8') <= budget) break
+    }
+    logger.warn('[Blackbox] stageResults 超过单行字节护栏，已压缩轨迹后落库', {
+      sessionId,
+      bytes: Buffer.byteLength(boundedSerialized, 'utf8'),
+      budget,
+      publicTraceCount: bounded.blackbox?.publicTrace?.length || 0,
+      refereeTraceCount: bounded.blackbox?.refereeTrace?.length || 0
+    })
+    return boundedSerialized
   }
 
   private async projectPlatformResult(
@@ -1874,14 +2183,14 @@ export class BlackboxVirtualLearnerRunner {
         ? deriveCuratedSelfState(selfState, {
             mastered: curated.masteredConcepts,
             struggle: curated.struggleConcepts,
-            fallbackConcept: task?.title || null,
+            fallbackConcept: task?.linkedConcept || null,
           })
         : selfState;
       await writeProfileConceptsAfterLesson(session.userId, knowledgePoints, {
         source: 'blackbox',
         selfState: effectiveSelfState,
         curatedConcepts: curated
-          ? { mastered: curated.masteredConcepts.map((m) => m.name), struggling: curated.struggleConcepts.map((s) => s.name) }
+          ? { mastered: curated.masteredConcepts, struggling: curated.struggleConcepts.map((s) => s.name), transferEvidence: curated.transferEvidence }
           : null,
       });
       await recordCompletedArtifact({
@@ -1899,6 +2208,7 @@ export class BlackboxVirtualLearnerRunner {
           mastered: curated.masteredConcepts,
           struggling: curated.struggleConcepts,
           selfCalibration: curated.selfCalibration,
+          selfCalibrationBias: curated.selfCalibrationBias,
         } : undefined,
       });
     } catch (error) {
@@ -1924,7 +2234,9 @@ export class BlackboxVirtualLearnerRunner {
     masteredConcepts: Array<{ name: string; evidence: string; confidence: number }>;
     struggleConcepts: Array<{ name: string; blocker: string; severity: string }>;
     selfCalibration: string;
+    selfCalibrationBias: 'accurate' | 'overestimate' | 'underestimate' | 'unknown';
     memoryDelta: string;
+    transferEvidence: import('../skills/simulation-memory-curate').TransferEvidence[];
   } | null> {
     try {
       const profile = await prisma.virtual_learner_profiles.findUnique({ where: { id: session.virtualProfileId } });
@@ -1988,7 +2300,14 @@ export class BlackboxVirtualLearnerRunner {
       return {
         masteredConcepts: Array.isArray(output.masteredConcepts) ? output.masteredConcepts : [],
         struggleConcepts: Array.isArray(output.struggleConcepts) ? output.struggleConcepts : [],
+        transferEvidence: Array.isArray(output.transferEvidence) ? output.transferEvidence : [],
         selfCalibration: typeof output.selfCalibration === 'string' ? output.selfCalibration : '',
+        selfCalibrationBias: output.selfCalibrationBias === 'accurate'
+          || output.selfCalibrationBias === 'overestimate'
+          || output.selfCalibrationBias === 'underestimate'
+          || output.selfCalibrationBias === 'unknown'
+          ? output.selfCalibrationBias
+          : 'unknown',
         memoryDelta: typeof output.memoryDelta === 'string' ? output.memoryDelta : '',
       };
     } catch (error) {
@@ -2010,16 +2329,19 @@ export class BlackboxVirtualLearnerRunner {
         : Array.isArray(raw)
           ? raw
           : [];
-      // P2-32：与主路径同口径，turn 用 messages 里的绝对序号（不是 slice 窗口内序号）
-      const fallbackWindow = messages.slice(-24);
-      const fallbackOffset = Math.max(0, messages.length - fallbackWindow.length);
+      // P2-32：与主路径同口径，turn 用 messages 里的绝对序号（不是 slice 窗口内序号）。
+      // 只取学习者自己的发言：把 assistant/teacher 消息当 reply 送进提炼器，等于用老师的嘴
+      // 给学习者做自评，curator 会从教师讲解里"提炼"出虚假掌握证据（独立评审 P2）。
+      const learnerMessages = messages.filter((m: any) => m?.role === 'user' || m?.role === 'learner');
+      const fallbackWindow = learnerMessages.slice(-24);
+      const fallbackOffset = Math.max(0, learnerMessages.length - fallbackWindow.length);
       return fallbackWindow.map((m: any, index: number) => ({
         turn: fallbackOffset + index + 1,
         reply: typeof m.content === 'string' ? m.content : '',
         emotion: null,
         learnerState: undefined,
         learnerFeedback: undefined,
-        role: m.role || 'learner',
+        role: 'learner',
       }));
     } catch {
       return [];
@@ -2034,24 +2356,16 @@ export class BlackboxVirtualLearnerRunner {
    * - 最近完成事项（成果物标题）
    * 当前任务概念固定附加在首位（保持「当前在看什么」）。
    */
-  private async buildLearnerKnowledgeSnapshot(
-    userId: string,
+  /**
+   * 学习者页面可见的本节知识看板：只放当前任务锚点。
+   * 画像长期记忆（mastered/dueReview/struggling）走 learnerMemory；混进看板会让
+   * 模拟器自评过度贴合教师后台判定（2026-11-21 黑盒边界审计）。
+   */
+  private buildLearnerKnowledgeSnapshot(
     visibleTask: LearnerObservation['visibleTask'] | undefined
-  ): Promise<Array<{ name: string; status: string; progress: number }>> {
-    const memory = await buildLearnerMemorySnapshot(userId, { limit: 6 }).catch(() => null);
+  ): Array<{ name: string; status: string; progress: number }> {
     const currentName = visibleTask?.linkedConcept || visibleTask?.title || null;
-    const result: Array<{ name: string; status: string; progress: number }> = [];
-    if (currentName) result.push({ name: String(currentName), status: 'learning', progress: 40 });
-    for (const item of memory?.mastered || []) {
-      result.push({ name: item.name, status: 'mastered', progress: 100 });
-    }
-    for (const item of memory?.dueReview || []) {
-      result.push({ name: item.name, status: 'review', progress: item.progress });
-    }
-    for (const item of memory?.struggling || []) {
-      result.push({ name: item.name, status: 'learning', progress: 30 });
-    }
-    return result.slice(0, 8);
+    return currentName ? [{ name: String(currentName), status: 'learning', progress: 40 }] : [];
   }
 
   /**
@@ -2280,6 +2594,25 @@ export class BlackboxVirtualLearnerRunner {
     return (state.blackbox?.publicTrace || []).flatMap((entry) => entry?.observation?.visibleMessages || [])
   }
 
+  /**
+   * 当前这一课的学习者可见历史：从最近一次进入 teaching 的观测开始。
+   * publicTrace 是整个实验的累积轨迹（含 Goal/Path/上一课），直接喂给模拟器会让
+   * 学习者"记得"前几节课和 Goal 对话原文，且上下文无界增长（独立评审 P1）。
+   */
+  private visibleLessonHistory(state: StageResults): Array<{ role: string; content: string }> {
+    const trace = state.blackbox?.publicTrace || []
+    let startIdx = 0
+    for (let i = trace.length - 1; i >= 0; i -= 1) {
+      const stage = trace[i]?.observation?.stage
+      const prevStage = i > 0 ? trace[i - 1]?.observation?.stage : null
+      if (stage === 'teaching' && prevStage !== 'teaching') {
+        startIdx = i
+        break
+      }
+    }
+    return trace.slice(startIdx).flatMap((entry) => entry?.observation?.visibleMessages || [])
+  }
+
   private latestRefereeReport(state: StageResults) {
     const reports = Array.isArray(state.blackbox?.refereeReports) ? state.blackbox.refereeReports : []
     const latestId = state.blackbox?.latestRefereeReportId
@@ -2390,7 +2723,7 @@ export class BlackboxVirtualLearnerRunner {
   }
 
   private async buildRefereeInput(session: VirtualSessionRow, state: StageResults): Promise<VirtualLearnerRefereeInput> {
-    const { rawPublic, publicTrace, summary } = this.buildSharedAuditTrace(session, state)
+    const { publicTrace, summary } = this.buildSharedAuditTrace(session, state)
     const rawReferee = Array.isArray(state.blackbox?.refereeTrace) ? state.blackbox.refereeTrace : []
     const refereeTrace = this.compactTrace(rawReferee, 120).map((entry: BlackboxRefereeTraceEntry) => ({
       timestamp: String(entry?.timestamp || ''),
@@ -2487,14 +2820,15 @@ export class BlackboxVirtualLearnerRunner {
       control: entry?.control && typeof entry.control === 'object' ? entry.control : {}
     })) as BlackboxPublicTraceEntry[]
     const control = state.blackbox?.control && typeof state.blackbox.control === 'object' ? state.blackbox.control : {}
-    const stageCoverage = {
-      goal: false,
-      path: false,
-      teaching: false,
-      completed: false,
-      error: false
-    } as Record<LearnerObservation['stage'], boolean>
-    for (const entry of publicTrace) stageCoverage[entry.observation.stage] = true
+    const retainedCoverage = computeStageCoverage(rawPublic)
+    const observedCounts = state.blackbox?.stageObservationCounts ?? retainedCoverage.observedCounts
+    const coverageSource = state.blackbox?.stageObservationSource ?? 'retained-window'
+    const stageCoverage = { ...retainedCoverage.stageCoverage }
+    for (const stage of Object.keys(stageCoverage) as Array<keyof typeof stageCoverage>) {
+      stageCoverage[stage] = observedCounts[stage] > 0
+    }
+    const originalPublicTraceCount = Math.max(rawPublic.length, this.currentTraceSequence(state))
+    const declaredStageScope = state.experiment.declaredStageScope
     const startedAt = state.experiment?.createdAt || session.createdAt?.toISOString?.() || null
     const completedAt = session.completedAt?.toISOString?.() || null
     const summary: BlackboxExperimentSummary = {
@@ -2514,24 +2848,34 @@ export class BlackboxVirtualLearnerRunner {
       goalCompleted: control.goalCompleted === true,
       taskCompleted: control.taskCompleted === true,
       runCompleted: control.runCompleted === true,
-      publicTraceCount: rawPublic.length,
+      publicTraceCount: originalPublicTraceCount,
       refereeTraceCount: 0,
       stageCoverage,
+      stageCoverageSource: coverageSource,
+      observedStageCounts: observedCounts,
+      ...(Array.isArray(declaredStageScope) ? { declaredStageScope } : {}),
       inputCoverage: {
-        originalPublicTraceCount: rawPublic.length,
+        originalPublicTraceCount,
         includedPublicTraceCount: publicTrace.length,
         originalRefereeTraceCount: 0,
         includedRefereeTraceCount: 0,
-        truncated: rawPublic.length !== publicTrace.length
+        truncated: originalPublicTraceCount !== publicTrace.length,
+        coverageComputedBeforeTruncation: coverageSource === 'full-trace'
       }
     }
     return { rawPublic, publicTrace, control, summary }
   }
 
-  private compactTrace<T>(items: T[], limit: number): T[] {
+  /**
+   * 首尾保留压缩：头部保 `head` 条、尾部保 `limit - head` 条。
+   * 默认 head = limit/2（保持历史调用方「上下各半」的口径不变）。
+   */
+  private compactTrace<T>(items: T[], limit: number, head = Math.floor(limit / 2)): T[] {
+    if (!Array.isArray(items)) return []
     if (items.length <= limit) return items
-    const edge = Math.floor(limit / 2)
-    return [...items.slice(0, edge), ...items.slice(-edge)]
+    const headCount = Math.max(0, Math.min(head, limit))
+    const tailCount = Math.max(0, limit - headCount)
+    return [...items.slice(0, headCount), ...items.slice(-tailCount)]
   }
 
   // 私有状态轨迹（learnerPrivateStateTrace）的展示序列化：去掉 state 内部的大对象重影，
@@ -2581,14 +2925,86 @@ export class BlackboxVirtualLearnerRunner {
     })
   }
 
+  /**
+   * 实际生效的评审身份：ACTIVE prompt 版本/指纹 + 路由模型。
+   * 解析失败不阻断报告生成，但会显式把对应字段置 null（指纹仍稳定）。
+   */
+  private async resolveEvaluatorFingerprintMeta(
+    userId: string,
+    agentId: string,
+    definition: Pick<SkillDefinition, 'name' | 'version'>,
+    fallbackPrompt: string,
+    fallbackTemperature: number,
+    fallbackMaxTokens: number
+  ) {
+    const active = await agentConfigService.getActivePrompt(agentId).catch(() => null)
+    const route: ResolvedRoute | null = await (async () => {
+      try {
+        return await getAPIGateway().resolveRoute({ skillId: definition.name }, userId)
+      } catch {
+        return null
+      }
+    })()
+    const activePrompt = typeof active?.systemPrompt === 'string' && active.systemPrompt.trim()
+      ? active.systemPrompt.trim()
+      : null
+    const activeTemperature = Number(active?.temperature)
+    const activeMaxTokens = Number(active?.maxTokens)
+    return {
+      skillId: definition.name,
+      version: definition.version,
+      agentId,
+      promptVersion: active?.version ?? null,
+      promptFingerprint: this.valueFingerprint(activePrompt || fallbackPrompt),
+      temperature: Number.isFinite(activeTemperature) ? activeTemperature : fallbackTemperature,
+      maxTokens: activeMaxTokens > 0 ? activeMaxTokens : fallbackMaxTokens,
+      model: route?.model ?? null,
+      providerId: route?.providerId ?? null,
+      providerType: route?.providerType ?? null,
+      thinkingMode: route?.thinkingMode ?? null,
+      reasoningEffort: route?.reasoningEffort ?? null,
+    }
+  }
+
+  /** 产生本实验的 Simulator 配置（模型/prompt 版本）；配置变化必须使旧评审指纹失效。 */
+  private experimentFingerprintMeta(state: StageResults) {
+    const simulators = state.experimentSnapshot?.simulators || null
+    const pick = (stage: 'goal' | 'teaching') => {
+      const item = simulators?.[stage]
+      if (!item) return null
+      return {
+        version: item.version ?? null,
+        promptVersion: item.promptVersion ?? null,
+        promptFingerprint: item.promptFingerprint ?? null,
+        model: item.route?.model ?? null,
+        providerId: item.route?.providerId ?? null,
+        temperature: Number.isFinite(item.temperature) ? item.temperature : null,
+        maxTokens: Number.isFinite(item.maxTokens) ? item.maxTokens : null,
+      }
+    }
+    return {
+      capturedAt: state.experimentSnapshot?.capturedAt ?? null,
+      frictionBudget: state.simulationConfig?.frictionBudget ?? null,
+      goal: pick('goal'),
+      teaching: pick('teaching'),
+    }
+  }
+
   private reportFingerprint(input: unknown, evaluator: Record<string, unknown>) {
-    return createHash('sha256').update(JSON.stringify({ evaluator, input })).digest('hex')
+    return createHash('sha256').update(JSON.stringify({ evidenceContract: 2, evaluator, input })).digest('hex')
   }
 
   private valueFingerprint(value: unknown) {
     return createHash('sha256').update(JSON.stringify(value) ?? String(value)).digest('hex')
   }
 
+  /**
+   * 观测面归一化：既用于读侧展示，也用于**写入侧落库**（#176-1）。
+   *
+   * 写入侧复用的前提是「不许丢下游要用的字段」——`visibleCheckpoint` 是 autoStep
+   * 出题作答动作的唯一来源（buildCheckpointAction），这里必须原样保留（只是裁长度）。
+   * 其余字段按上限裁剪，保证单条观测字节有界。
+   */
   private sanitizeObservation(value: unknown): LearnerObservation {
     const v = (value ?? {}) as {
       stage?: string
@@ -2596,10 +3012,15 @@ export class BlackboxVirtualLearnerRunner {
       visibleChoices?: unknown[]
       visiblePath?: LearnerObservation['visiblePath']
       visibleTask?: LearnerObservation['visibleTask']
+      visibleCheckpoint?: LearnerObservation['visibleCheckpoint']
       availableActions?: string[]
       lastActionResult?: LearnerObservation['lastActionResult']
     }
     const stage = ['goal', 'path', 'teaching', 'completed', 'error'].includes(v?.stage || '') ? v.stage : 'error'
+    const path = v?.visiblePath
+    const task = v?.visibleTask
+    const checkpoint = v?.visibleCheckpoint
+    const lastAction = v?.lastActionResult
     return {
       stage: stage as LearnerObservation['stage'],
       visibleMessages: (Array.isArray(v?.visibleMessages) ? v.visibleMessages : []).slice(0, 30).map((item) => ({
@@ -2607,10 +3028,49 @@ export class BlackboxVirtualLearnerRunner {
         content: String(item?.content || '').slice(0, 1200)
       })),
       visibleChoices: Array.isArray(v?.visibleChoices) ? v.visibleChoices.map((item) => String(item).slice(0, 160)).slice(0, 12) : undefined,
-      visiblePath: v?.visiblePath || undefined,
-      visibleTask: v?.visibleTask || undefined,
-      availableActions: (Array.isArray(v?.availableActions) ? v.availableActions : []) as LearnerAction['type'][],
-      lastActionResult: v?.lastActionResult || undefined
+      visiblePath: path
+        ? {
+            id: String(path.id || '').slice(0, 120),
+            title: String(path.title || '').slice(0, 200),
+            description: path.description == null ? path.description : String(path.description).slice(0, 600),
+            status: path.status == null ? path.status : String(path.status).slice(0, 64),
+            milestones: (Array.isArray(path.milestones) ? path.milestones : []).slice(0, 20).map((item) => ({
+              title: String(item?.title || '').slice(0, 200),
+              description: item?.description == null ? item.description : String(item.description).slice(0, 600)
+            }))
+          }
+        : undefined,
+      visibleTask: task
+        ? {
+            id: String(task.id || '').slice(0, 120),
+            title: String(task.title || '').slice(0, 200),
+            description: task.description == null ? task.description : String(task.description).slice(0, 600),
+            linkedConcept: task.linkedConcept == null ? task.linkedConcept : String(task.linkedConcept).slice(0, 200)
+          }
+        : undefined,
+      visibleCheckpoint: checkpoint
+        ? {
+            id: String(checkpoint.id || '').slice(0, 120),
+            type: checkpoint.type,
+            question: String(checkpoint.question || '').slice(0, 1200),
+            options: Array.isArray(checkpoint.options)
+              ? checkpoint.options.slice(0, 12).map((item) => ({
+                  id: String(item?.id || '').slice(0, 120),
+                  text: String(item?.text || '').slice(0, 300)
+                }))
+              : undefined,
+            allowSkip: checkpoint.allowSkip === true
+          }
+        : undefined,
+      availableActions: (Array.isArray(v?.availableActions) ? v.availableActions : [])
+        .filter((item): item is LearnerAction['type'] => typeof item === 'string')
+        .slice(0, 20) as LearnerAction['type'][],
+      lastActionResult: lastAction
+        ? {
+            status: lastAction.status === 'error' ? 'error' : 'success',
+            visibleMessage: String(lastAction.visibleMessage || '').slice(0, 1200)
+          }
+        : undefined
     }
   }
 
@@ -2618,7 +3078,9 @@ export class BlackboxVirtualLearnerRunner {
     if (!value || typeof value !== 'object') return null
     const allowedKeys = [
       'schemaVersion', 'renderHints', 'generationStatus', 'canStartLearning', 'replan',
-      'analysis', 'state', 'strategies', 'completionCandidate', 'endResult', 'completedTask', 'task'
+      'analysis', 'state', 'strategies', 'completionCandidate', 'endResult', 'completedTask', 'task',
+      // C1：前置自测题（含判分键）只留在旁路诊断，供 runner 生成作答计划
+      'probePrompts'
     ]
     const sanitize = (item: unknown, depth = 0): unknown => {
       if (depth > 3) return '[truncated]'
@@ -2668,7 +3130,7 @@ export class BlackboxVirtualLearnerRunner {
         [stage]: privateState
       },
       learnerPrivateStateTrace: [...trace, {
-        sequence: (latestState.blackbox?.publicTrace || []).length,
+        sequence: this.currentTraceSequence(latestState),
         stage,
         taskId: stage === 'teaching' ? latestState.blackbox?.control?.taskId || fresh.currentTaskId || null : null,
         state: privateState,
@@ -2780,8 +3242,8 @@ export class BlackboxVirtualLearnerRunner {
 
   private async resolveSimulatorPrompts() {
     const [goal, teaching] = await Promise.all([
-      agentConfigService.getActivePrompt('skill:virtual-learner-goal-dialogue-simulator'),
-      agentConfigService.getActivePrompt('skill:virtual-learner-learn-turn-simulator')
+      agentConfigService.getActivePrompt('skill:simulation-goal-dialogue'),
+      agentConfigService.getActivePrompt('skill:simulation-learn-turn')
     ])
     const goalPrompt = goal?.systemPrompt?.trim()
     const teachingPrompt = teaching?.systemPrompt?.trim()
@@ -2900,9 +3362,14 @@ export class BlackboxVirtualLearnerRunner {
         // 对账失败不影响主流程
       }
     })();
+    // 只给本阶段的主模拟器套冻结路由；epistemic-grounding 等旁路 skill 走平台正常路由。
+    // 全部套用会让认知判决每次都被 provider 校验打回并静默降级（2026-11-13 7/7 实证）。
+    const promptRuntimeOverride = shouldFreezeSimulatorRoute(definition.name, stage)
+      ? this.simulatorRuntime(snapshot, stage)
+      : undefined
     return runWithContext({
       ...parentContext,
-      promptRuntimeOverride: this.simulatorRuntime(snapshot, stage)
+      promptRuntimeOverride
     }, () => executeSkill(definition, input))
   }
 

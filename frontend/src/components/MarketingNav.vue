@@ -45,6 +45,7 @@
         </button>
       </div>
     </div>
+    <div v-if="menuOpen" class="mknav__backdrop" aria-hidden="true" @click="closeMenu" />
     <Transition name="mknav-drawer">
       <div v-if="menuOpen" class="mknav__drawer mknav__shell">
         <router-link
@@ -60,15 +61,18 @@
           @click="closeMenu"
         >愿景</router-link>
         <a href="https://github.com/wenflow-org/wenflow" target="_blank" rel="noreferrer" class="mknav__link" @click="closeMenu">GitHub</a>
-        <router-link :to="secondaryPath" class="mknav__btn mknav__btn--ghost" @click="closeMenu">{{ secondaryLabel }}</router-link>
-        <router-link :to="primaryPath" class="mknav__btn mknav__btn--primary" @click="closeMenu">{{ primaryLabel }}</router-link>
+        <!-- 两颗 CTA 同排（2026-11-06 走查：移动端抽屉里上下两行太占高，页头本来也是同排） -->
+        <div class="mknav__cta-row">
+          <router-link :to="secondaryPath" class="mknav__btn mknav__btn--ghost" @click="closeMenu">{{ secondaryLabel }}</router-link>
+          <router-link :to="primaryPath" class="mknav__btn mknav__btn--primary" @click="closeMenu">{{ primaryLabel }}</router-link>
+        </div>
       </div>
     </Transition>
   </header>
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Moon, Sun } from 'lucide-vue-next'
 import { useIsDark } from '@/composables/useIsDark';
 import { applyDocumentTheme, writeTheme } from '@/utils/theme';
@@ -106,11 +110,20 @@ function onNavHome() {
   closeMenu()
 }
 
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && menuOpen.value) closeMenu()
+}
+
 watch(menuOpen, (open) => {
   document.body.style.overflow = open ? 'hidden' : ''
 })
 
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+})
+
 onUnmounted(() => {
+  window.removeEventListener('keydown', onKeydown)
   document.body.style.overflow = ''
 })
 </script>
@@ -146,6 +159,12 @@ onUnmounted(() => {
 .mknav__shell {
   width: min(1180px, calc(100% - 48px));
   margin: 0 auto;
+}
+@media (max-width: 1366px) {
+  /* 与首页/愿景同一档：720p/768p 桌面不要顶到只剩 50px 边距 */
+  .mknav__shell {
+    width: min(1120px, calc(100% - 48px));
+  }
 }
 .mknav__in {
   min-height: 72px;
@@ -233,8 +252,8 @@ onUnmounted(() => {
   font-weight: 800;
   text-decoration: none;
   border: 1px solid transparent;
-  /* 平面化后按钮已无彩色投影，transition 里一并去掉 box-shadow，只留 :active 用到的 transform */
-  transition: transform 0.18s var(--ease);
+  /* 平面化后按钮已无彩色投影，transition 里一并去掉 box-shadow，只留 :active 用到的 transform 与悬停色彩过渡 */
+  transition: transform 0.18s var(--ease), background 0.18s var(--ease), border-color 0.18s var(--ease), color 0.18s var(--ease);
   width: fit-content;
 }
 /* 「友好而平」：取消 hover 上浮。悬停只允许改背景/描边/文字，位移一律不做，
@@ -251,16 +270,37 @@ onUnmounted(() => {
 .mknav__btn--primary {
   color: var(--wf-text-on-primary);
   background: var(--blue);
-  transition: transform 0.18s var(--ease), background 0.18s var(--ease);
 }
 /* 悬停改用 darker 蓝档（--blue-deep 即 --wf-color-primary-dark），不给投影 */
 .mknav__btn--primary:hover {
   background: var(--blue-deep);
 }
+/* 桌面顶栏降一档：主 CTA 留给英雄区和尾屏，顶栏只做轻提示。
+   抽屉里的移动端 CTA 仍保持实心蓝。 */
+@media (min-width: 1024px) {
+  .mknav__acts .mknav__btn {
+    min-height: 38px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+  .mknav__acts .mknav__btn--primary {
+    color: var(--blue-deep);
+    background: color-mix(in srgb, var(--blue) 9%, transparent);
+    border-color: color-mix(in srgb, var(--blue) 16%, transparent);
+  }
+  .mknav__acts .mknav__btn--primary:hover {
+    background: color-mix(in srgb, var(--blue) 14%, transparent);
+  }
+}
 .mknav__btn--ghost {
   color: var(--ink);
   background: var(--btn-ghost-bg);
   border-color: var(--line);
+}
+.mknav__btn--ghost:hover {
+  background: color-mix(in srgb, var(--blue) 6%, var(--surface));
+  border-color: color-mix(in srgb, var(--blue) 28%, var(--line));
+  color: var(--blue-deep);
 }
 .mknav__burger {
   display: none;
@@ -270,6 +310,15 @@ onUnmounted(() => {
   border-radius: var(--mk-radius-md);
   background: var(--burger-bg);
   cursor: pointer;
+  transition: background 0.18s var(--ease), border-color 0.18s var(--ease);
+}
+.mknav__burger:hover {
+  background: color-mix(in srgb, var(--blue) 6%, var(--burger-bg));
+  border-color: color-mix(in srgb, var(--blue) 28%, var(--line));
+}
+.mknav__burger:focus-visible {
+  outline: none;
+  box-shadow: var(--mk-focus-ring);
 }
 .mknav__burger span {
   display: block;
@@ -289,34 +338,20 @@ onUnmounted(() => {
 .mknav__burger--open span:nth-child(3) {
   transform: translateY(-6px) rotate(-45deg);
 }
+.mknav__backdrop {
+  display: none;
+}
 .mknav__drawer {
   display: none;
 }
 .mknav-drawer-enter-active,
 .mknav-drawer-leave-active {
-  transition: opacity 0.24s var(--ease), transform 0.24s var(--ease);
+  transition: opacity 0.22s var(--ease), transform 0.22s var(--ease);
 }
 .mknav-drawer-enter-from,
 .mknav-drawer-leave-to {
   opacity: 0;
-  transform: translateY(-10px);
-}
-
-/* 原型 wf-rise 入场编排：顶栏 0.6s 上浮（reduced-motion 由 main.css 全局压到瞬时） */
-@media (prefers-reduced-motion: no-preference) {
-  .mknav {
-    animation: mknav-rise 0.6s var(--ease) both;
-  }
-}
-@keyframes mknav-rise {
-  from {
-    opacity: 0;
-    transform: translateY(26px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+  transform: translateY(-8px);
 }
 
 @media (max-width: 1023px) {
@@ -341,10 +376,22 @@ onUnmounted(() => {
   .mknav__burger {
     display: block;
   }
+  .mknav__backdrop {
+    display: block;
+    position: fixed;
+    inset: 65px 0 0;
+    z-index: 29;
+    background: var(--wf-overlay);
+  }
   .mknav__drawer {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    right: 0;
+    z-index: 31;
     display: grid;
     gap: 8px;
-    margin: 0 auto 14px;
+    margin: 0 auto;
     padding: 16px;
     border-radius: var(--mk-radius-xl);
     background: var(--drawer-bg);
@@ -364,12 +411,23 @@ onUnmounted(() => {
     color: var(--blue-deep);
     background: color-mix(in srgb, var(--blue) 10%, transparent);
   }
+  /* 两颗 CTA 并排各占半格：次级 ghost 在左、主 primary 在右（与页头同序） */
+  .mknav__cta-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .mknav__cta-row .mknav__btn {
+    width: 100%;
+    min-width: 0;
+    padding: 0 8px;
+  }
 }
 
 /* 原型 wf-pub ≤760：容器收窄 + 按钮降档（40/14/14） */
 @media (max-width: 760px) {
   .mknav__shell {
-    width: min(100% - 28px, 1180px);
+    width: min(100% - 48px, 1180px);
   }
   .mknav__acts {
     gap: 8px;
@@ -378,6 +436,13 @@ onUnmounted(() => {
     min-height: 40px;
     padding: 0 14px;
     font-size: 14px;
+  }
+}
+
+@media (max-width: 640px) {
+  /* 与首页/愿景 ≤640 的 28px 边距对齐；641–760 仍用 48px，避免导航比页身宽 20px */
+  .mknav__shell {
+    width: min(100% - 28px, 1180px);
   }
 }
 

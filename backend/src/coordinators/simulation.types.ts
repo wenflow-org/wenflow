@@ -31,6 +31,10 @@ export interface VirtualLearnerProfileData {
   learningPreferences?: string[];
   failurePatterns?: string[];
   behavioralProfileSummary?: string;
+  /** 兼容旧数据：部分链路把 traits 嵌在 profile JSON 里；列空时读取端回退到这里 */
+  personalityTraits?: PersonalityTraits;
+  /** 声纹样本（2 句本人原话）：锁年龄/职业用词与口语节奏 */
+  voiceSamples?: string[];
   /** 虚拟学习者的 LLM 重试预算（per learner 独立配置） */
   simulationBudget?: {
     maxRetriesPerStep: number;
@@ -118,6 +122,14 @@ export interface LearnerLatentState {
   wantsWorkedExample?: boolean;
   readyForNextTask?: boolean;
   remainingBlockers?: string[];
+  /** 跨轮持有的错误直觉（受控错误轮写入，最多 3 轮；模型显式输出 null 释放） */
+  heldMisconception?: {
+    concept: string;
+    statement: string;
+    why?: string | null;
+    source?: string | null;
+    createdTurn?: number;
+  } | null;
   phaseFocus?: 'opening' | 'understanding' | 'proposal_evaluation' | 'trying' | 'blocked' | 'verifying' | 'ready_to_close' | string;
   feltUnderstood?: number;
   problemClarity?: number;
@@ -188,7 +200,7 @@ export interface SimulationContext {
 
 export interface SimulationLogEntry {
   timestamp: string;
-  phase: 'virtual-reply' | 'goal-response' | 'stage-transition' | 'path-review' | 'path-replan' | 'path-replan-completed' | 'path-replan-guard' | 'path-regenerate' | 'path-enrichment-not-ready' | 'teaching-reply' | 'teaching-response' | 'teaching-start' | 'teaching-interrupted' | 'closure-attribution' | 'error';
+  phase: 'virtual-reply' | 'virtual-leave' | 'goal-response' | 'stage-transition' | 'path-review' | 'path-replan' | 'path-replan-completed' | 'path-replan-guard' | 'path-regenerate' | 'path-enrichment-not-ready' | 'teaching-reply' | 'teaching-response' | 'teaching-start' | 'teaching-interrupted' | 'closure-attribution' | 'error';
   durationMs?: number;
   details: {
     input?: any;
@@ -208,6 +220,11 @@ export interface SimulationStepResult {
   };
   currentStage: 'goal' | 'path' | 'teaching';
   goalReady: boolean;
+  /** 虚拟学习者本轮明确离场（去忙/已得到答案/拒绝），本轮之后不再生成学习者发言 */
+  learnerEnded?: boolean;
+  learnerEndReason?: string | null;
+  /** goal 会话已终局但平台不生成学习路径（answer-only / referral / oneoff 直答） */
+  noPath?: boolean;
   logs: SimulationLogEntry[];
   error?: string;
 }

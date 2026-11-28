@@ -31,6 +31,15 @@
             <span>{{ userFilterLabel }}</span>
             <button type="button" class="mk-link" @click="clearUserFilter">清除</button>
           </span>
+          <!-- 已读率（2026-11-02 改）：原先是表格上方一条独立聚合带，同一个数说了三遍
+               （占比条 / 百分数 / 已读-送达），其中分数与页头「共 / 未读」重复；0% 时占比条
+               只剩一条空槽，读起来像坏了。现收成筛选行尾的一枚读数——条与分数都去掉，
+               口径（只反映类型/未读筛选，关键词只过滤本页明细、不参与此比例）移进 title。 -->
+          <span
+            v-if="!failed && total > 0"
+            class="nt-rate-meta"
+            :title="`服务端在「类型 / 仅未读」筛选范围内的已读比例（关键词搜索只过滤本页明细，不参与此比例）`"
+          >已读率 {{ readRate }}%</span>
         </div>
         <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组。
              关键词：后端列表接口无关键词参数（adminApi list 无 search），按当前页客户端过滤；
@@ -47,33 +56,26 @@
         </div>
       </div>
 
-      <!-- 已读率聚合行（原型 1900-1904 表内「已读率」meter+mono% 列）。
-           粒度差：原型是「投放批次」级聚合（一行一批次），本页数据是逐用户通知
-           （粒度更细，行级已读点保留）；此处据服务端 total/unreadTotal 在同筛选域内
-           补一条聚合已读率，形态对齐原型 meterrow，不改变逐用户明细。 -->
-      <div v-if="!failed && total > 0" class="nt-rate">
-        <span class="nt-rate__label">已读率</span>
-        <span class="nt-rate__bar">
-          <span class="mk-minibar" role="img" :aria-label="`已读率 ${readRate}%`">
-            <i class="mk-minibar__fill" :style="{ width: readRate + '%' }"></i>
-          </span>
-        </span>
-        <b class="mono nt-rate__pct">{{ readRate }}%</b>
-        <!-- 口径：已读率来自服务端 total/unreadTotal，只反映类型/未读筛选；
-             关键词只过滤当前页明细，不参与此聚合，故此处不以「当前筛选」误标 -->
-        <span class="nt-rate__note">已读 {{ readCount }} / 送达 {{ total }}<template v-if="kindFilter || unreadOnly">（当前筛选）</template></span>
-      </div>
-
       <MockSkeletonTable v-if="loading && !items.length" :cols="5" />
+      <!-- 失败优先于旧数据：刷新失败时不能继续把上一页的行当成本次结果 -->
+      <MkEmptyState
+        v-else-if="failed"
+        min
+        title="通知加载失败"
+        tone="error"
+        description="无法加载通知列表，请稍后重试。"
+        action-text="重试"
+        @action="reload"
+      />
       <div v-else-if="visibleItems.length" class="mk-table-scroll nt-list">
         <!-- 原型 .tbl：width:100% 自动布局（无 colgroup/无 fixed），单元格 nowrap，
              列按内容自然分宽；通知/用户双行单元格由 mk-cell-main 全局 max-width 截断兜底 -->
         <table class="mk-table mk-table--nowrap">
           <thead>
             <tr>
-              <th>通知</th>
-              <th>接收用户</th>
-              <th>类型</th>
+              <th scope="col">通知</th>
+              <th scope="col">接收用户</th>
+              <th scope="col">类型</th>
               <th
                 scope="col"
                 class="mk-th--sortable"
@@ -86,7 +88,7 @@
                 :aria-sort="ntSortState('createdAt')"
                 @click="toggleNtSort('createdAt')"
               ><button type="button" class="mk-th__btn" @click.stop="toggleNtSort('createdAt')">发送时间<span class="mk-th__caret" aria-hidden="true"></span></button></th>
-              <th class="mk-th--right mk-c-act">操作</th>
+              <th class="mk-th--right mk-c-act" scope="col">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -99,7 +101,7 @@
               </td>
               <td>
                 <div class="mk-cell-main">
-                  <strong v-if="n.user?.name">{{ n.user.name }}</strong>
+                  <strong v-if="n.user?.name" :title="n.user.name">{{ n.user.name }}</strong>
                   <span v-else class="mk-na">—</span>
                   <span class="mk-cell-sub" :title="n.user?.email || n.userId">{{ n.user?.email || n.userId }}</span>
                 </div>
@@ -134,6 +136,16 @@
                       :style="popStyle"
                       @click.stop
                     >
+                      <!-- 2026-11-11（困惑测试 #10）：未读通知原先行菜单只有「删除」一项，
+                           管理员没有任何置已读的操作杆（repo 能力早就存在，只是没接线）。 -->
+                      <button
+                        v-if="!n.isRead"
+                        type="button"
+                        class="mk-menu__item"
+                        role="menuitem"
+                        :disabled="n.busy"
+                        @click="menuMarkRead(n)"
+                      >标记已读</button>
                       <button
                         type="button"
                         class="mk-menu__item mk-menu__item--danger"
@@ -150,33 +162,25 @@
         </table>
       </div>
       <MkEmptyState
-        v-else-if="failed"
-        min
-        icon="!"
-        title="通知加载失败"
-        tone="error"
-        description="无法加载通知列表，请稍后重试。"
-        action-text="重试"
-        @action="reload"
-      />
-      <MkEmptyState
         v-else-if="isFiltered"
-        icon="◌"
         min
         title="当前筛选无匹配"
+        description="当前类型 / 仅未读 / 关键词条件下没有通知，可清除筛选查看全部。"
         action-text="清除筛选"
         @action="clearFilter"
       />
       <MkEmptyState
         v-else
-        icon="◌"
         min
         title="还没有通知"
+        description="还没有发送过站内通知。通知会进入学员的消息中心；可用右上角「发送通知」发给全体或指定用户。"
         :action-text="embedded ? '' : '发送第一条通知'"
         @action="openSend"
       />
+      <!-- 分页器常驻（2026-11-02 评审）：单页时也给出「共 N 条 / 每页条数」，
+           与反馈、公告两表一致；此前个位数数据下整条编号器消失，表格直接贴住卡片底边 -->
       <Pagination
-        v-if="total > pageSize"
+        v-if="total > 0"
         v-model:page="page"
         v-model:pageSize="pageSize"
         :total="total"
@@ -196,14 +200,22 @@
             <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeSend">✕</button>
           </div>
           <div class="mk-modal__body">
+            <!-- 2026-11-01 外部评审（五轮 P2）：公告弹窗有字数计数、通知弹窗没有，
+                 同一后台两套表单规范；端侧气泡/浮窗有长度限制，这里同口径给上限与计数。
+                 计数与标签分属两行（公告弹窗同款）：塞进标签里会与必填星号同行挤在一起。 -->
             <label class="mk-field" :class="{ 'mk-field--error': errors.title }">
               <span class="mk-field__label">标题 <em class="mk-field__req">*</em></span>
-              <input v-model="form.title" class="mk-field__input" placeholder="通知标题" />
+              <input v-model="form.title" class="mk-field__input" :maxlength="TITLE_MAX" placeholder="通知标题" />
+              <span class="mk-field__hint">{{ form.title.length }} / {{ TITLE_MAX }} 字</span>
               <span v-if="errors.title" class="mk-field__err">{{ errors.title }}</span>
             </label>
             <label class="mk-field">
-              <span class="mk-field__label">正文（可选）</span>
-              <textarea v-model="form.body" class="mk-field__textarea" rows="3" placeholder="通知正文" />
+              <!-- 标题带 * 已是唯一必填标记，非必填不再追加「（可选）」。
+                   正文确实可以不填（发送时按空值处理）：把留空后果写出来，
+                   与公告弹窗「正文必填」的差异才讲得清（2026-11-02 评审） -->
+              <span class="mk-field__label">正文</span>
+              <textarea v-model="form.body" class="mk-field__textarea" :maxlength="BODY_MAX" rows="3" placeholder="通知正文" />
+              <span class="mk-field__hint">不填则只发送标题 · {{ form.body.length }} / {{ BODY_MAX }} 字</span>
             </label>
             <label class="mk-field">
               <span class="mk-field__label">类型</span>
@@ -223,7 +235,7 @@
                   :class="{ 'mk-pill--active': form.scope === 'all' }"
                   :aria-pressed="form.scope === 'all'"
                   @click="form.scope = 'all'"
-                >全员（真实用户）</button>
+                >全体学员（不含管理员）</button>
                 <button
                   type="button"
                   class="mk-pill"
@@ -256,7 +268,7 @@
           <div class="mk-modal__foot">
             <!-- 统一关闭路径：发送中禁关（与 Esc/遮罩/✕ 同守卫） -->
             <button type="button" class="mk-btn" @click="closeSend">取消</button>
-            <button type="button" class="mk-btn mk-btn--primary" :disabled="sending" @click="confirmSend">
+            <button type="button" class="mk-btn mk-btn--primary" :disabled="!canSend || sending" @click="confirmSend">
               {{ sending ? '发送中…' : '发送' }}
             </button>
           </div>
@@ -267,7 +279,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, getCurrentInstance, ref, watch } from 'vue'
+import { computed, getCurrentInstance, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useTableSort } from './useTableSort'
 import { timeAgo, errMsg } from './live'
@@ -451,7 +463,6 @@ async function reload() {
     emit('count', unreadTotal.value)
   } catch (e) {
     failed.value = true
-    toast.error(`加载失败：${errMsg(e)}`)
   } finally {
     loading.value = false
   }
@@ -466,6 +477,29 @@ watch([ntSortKey, ntSortDir], () => {
 })
 
 const { openMenu, toggleMenu, closeMenu, popStyle } = useRowMenu()
+
+/** ⋯ 菜单里的「标记已读」：非破坏动作，不走确认，直接提交并本地落状态 */
+function menuMarkRead(n: NotifRow) {
+  closeMenu()
+  void markRead(n)
+}
+
+async function markRead(n: NotifRow) {
+  if (n.busy) return
+  n.busy = true
+  try {
+    await adminNotificationsApi.markRead(n.id)
+    n.isRead = true
+    unreadTotal.value = Math.max(0, unreadTotal.value - 1)
+    toast.success('已标记为已读')
+    // 写后重取：徽标计数由 reload() 内的 emit('count') 上报
+    void reload()
+  } catch (e) {
+    toast.error(`标记已读失败：${errMsg(e)}`)
+  } finally {
+    n.busy = false
+  }
+}
 
 /** ⋯ 菜单里的删除：先收菜单再走确认（菜单盖在确认弹窗上会读成「点了个寂寞」） */
 function menuRemove(n: NotifRow) {
@@ -503,9 +537,20 @@ async function remove(n: NotifRow) {
 
 /* 发送 */
 const sendOpen = ref(false)
-/** 弹窗统一关闭路径：发送中（sending）禁止 Esc/遮罩/✕/取消 误关——请求仍在跑却失去上下文 */
+/** 弹窗统一关闭路径：发送中禁止 Esc/遮罩/✕/取消 误关；有未保存内容先确认。
+    发送成功后由 confirmSend() 直接关窗，不经过这里，因此成功时不会反问。 */
 function closeSend() {
-  if (!sending.value) sendOpen.value = false
+  if (sending.value) return
+  if (!sendDirty.value) { sendOpen.value = false; return }
+  void (async () => {
+    const ok = await askConfirm({
+      title: '放弃未发送的通知',
+      message: '标题 / 正文 / 类型 / 发送范围的改动尚未发送。',
+      confirmText: '放弃内容',
+      danger: true,
+    })
+    if (ok) sendOpen.value = false
+  })()
 }
 useEscape(() => sendOpen.value, closeSend)
 const panelRef = ref<HTMLElement | null>(null)
@@ -513,7 +558,12 @@ const maskRef = ref<HTMLElement | null>(null)
 useOverlay(computed(() => sendOpen.value), panelRef)
 useMaskClose(maskRef, closeSend)
 
+/** 通知长度上限（与端侧气泡/浮窗的可显示长度对齐；公告弹窗同款计数形态） */
+const TITLE_MAX = 50
+const BODY_MAX = 500
 const form = ref({ title: '', body: '', kind: 'system', scope: 'all' as 'all' | 'user' })
+/** 打开时的表单快照（含定向用户）：关闭前据此判断有没有未发送内容 */
+const initialSend = ref({ ...form.value, targetId: '' })
 /** 发送弹窗的类型下拉（文案与旧原生 select 逐字一致） */
 const NOTIFICATION_KIND_OPTIONS = [
   { value: 'system', label: '系统通知' },
@@ -527,6 +577,13 @@ const targetSearch = ref('')
 const targetResults = ref<Array<{ id: string; name: string; email: string }>>([])
 const targetSearched = ref(false)
 const targetId = ref('')
+const sendDirty = computed(() =>
+  JSON.stringify({ ...form.value, targetId: targetId.value }) !== JSON.stringify(initialSend.value)
+)
+
+/** 前置未满足即置灰（与成就发放弹窗同判例）：标题为空、或定向发送还没选用户时，
+    按钮就该是禁用的，不必等点下去才回一句「请输入标题」。提交时的校验保留作兜底。 */
+const canSend = computed(() => !!form.value.title.trim() && (form.value.scope !== 'user' || !!targetId.value))
 
 function openSend() {
   form.value = { title: '', body: '', kind: 'system', scope: 'all' }
@@ -536,6 +593,7 @@ function openSend() {
   targetResults.value = []
   targetSearched.value = false
   targetId.value = ''
+  initialSend.value = { ...form.value, targetId: '' }
   sendOpen.value = true
 }
 
@@ -567,9 +625,14 @@ function searchTarget() {
 }
 
 async function confirmSend() {
+  if (sending.value) return
   errors.value = {}
   sendError.value = ''
-  if (!form.value.title.trim()) { errors.value.title = '请输入标题'; return }
+  if (!form.value.title.trim()) {
+    errors.value.title = '请输入标题'
+    void nextTick(() => panelRef.value?.querySelector<HTMLElement>('.mk-field--error input')?.focus())
+    return
+  }
   if (form.value.scope === 'user' && !targetId.value) { sendError.value = '定向发送请选择用户'; return }
   sending.value = true
   try {
@@ -611,28 +674,16 @@ void reload()
   color: var(--mk-muted);
 }
 .nt-list { flex: 1; min-height: 0; overflow-y: auto; }
-/* 已读率聚合行（原型 meterrow：meter 条 + mono %）：条沿用共享 .mk-minibar 原语 */
-.nt-rate {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--mk-line);
-}
-.nt-rate__label { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-/* 2026-10-26 重新设计：条收窄、口径说明推到右缘——原先进度条 + 百分数挤在左侧，
-   右侧大片空白让这行读成「没排完的表格」。现在左侧「已读率 + 条 + %」，右侧「已读 N / 送达 M」。 */
-.nt-rate__bar { flex: 0 1 160px; min-width: 80px; display: block; }
-.nt-rate__pct { font-size: var(--mk-fs-micro); color: var(--mk-ink); font-variant-numeric: tabular-nums; }
-.nt-rate__note { margin-left: auto; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+/* 已读率读数（2026-11-02）：从表格上方的独立聚合带收成筛选行尾的一枚小灰字。
+   与页头状态条的 .mk-status__meta 同级，但不借用那个类（它按父级 .mk-status 排版）。 */
+.nt-rate-meta { font-size: var(--mk-fs-micro); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
 /* 未读信号（2026-10-26 重新设计）：整行蓝底撤除。
    原实现给每条未读行铺 --mk-blue-bg，而这批通知 90% 未读 → 整张表读成一块浅蓝、
    像全选态；规范里蓝只给交互与选中。未读现在只由「状态」列的蓝点 + 蓝字表达，
    行样式不再随已读态变化（批C 注释本就写着「行底色冗余信号降为一枚点」，此处补齐实现）。 */
 .nt-read { display: inline-flex; align-items: center; gap: 6px; font-size: var(--mk-fs-micro); color: var(--mk-faint); white-space: nowrap; }
 .nt-read__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--mk-surface-3); flex: none; }
-.nt-read--no { color: var(--mk-blue); font-weight: 700; }
+.nt-read--no { color: var(--mk-blue-text); font-weight: 700; }
 .nt-read--no .nt-read__dot { background: var(--mk-blue); }
 
 .nt-scope { display: flex; gap: 8px; }

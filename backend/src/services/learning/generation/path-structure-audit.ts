@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * 路径结构确定性审计（2026-10-24，离线评审基线：前置缺失 30%、重复任务 20%）
  *
@@ -66,7 +67,7 @@ interface TaskKcLinkLike {
 
 function linkedKcIds(link: TaskKcLinkLike | undefined): string[] {
   if (!link) return [];
-  const raw = link.linkedKCs ?? link.kcIds ?? link.linkedKcIds ?? link.kcs;
+  const raw = link.linkedKCs ?? (link as any).linkedKC ?? link.kcIds ?? link.linkedKcIds ?? link.kcs;
   if (!Array.isArray(raw)) return [];
   return raw.map((item) => String(item ?? '').trim()).filter(Boolean);
 }
@@ -167,7 +168,7 @@ export function auditPathStructure(input: {
       else lateCrossStage += 1;
       issues.push({
         kind: 'prerequisite-gap',
-        // 2026-10-26 降噪（外部评审悖论2）：前置边来自 kc-mapper 事后自画（temperature 0.3，
+        // 2026-10-26 降噪（外部评审悖论2）：前置边来自 path-kc-mapping 事后自画（temperature 0.3，
         // 重跑就变），「首次引入点」判定与任务顺序冲突是系统性现象——最近 40/40 条路径
         // 全报本类 issue（109 条），severity=high 已无信号价值。降为 low 留观测，
         // 待审计对齐 cognitiveCore 概念级前置（真正的修复）后再恢复。
@@ -243,7 +244,7 @@ export function reorderTasksForPrerequisites<T extends { title?: unknown; type?:
   // 无守卫时 R6 实测 14/14 条路径的收束档（refine/consolidate）被边重排又拉回建立档之前。
   // 只拦一个方向：收束档不得被前移到建立/应用档之前；反向（建立档前移）照常放行。
   const closingRank = (task: T): number =>
-    ['refine', 'consolidate'].includes(String((task as any)?.type || '').trim()) ? 1 : 0;
+    ['refine', 'consolidate'].includes(String(task?.type || '').trim()) ? 1 : 0;
 
   const taskIndexByTitle = new Map<string, number>();
   original.forEach((task, index) => {
@@ -283,8 +284,8 @@ export function reorderTasksForPrerequisites<T extends { title?: unknown; type?:
     // （model/execute/diagnose/refine/consolidate）前移到它们之前。
     // 实证：R6 B17 S4 execute→deconstruct→acquire；R8 B19 S3 写同比(T1) 在排名单(T2 deconstruct) 之前
     // ——阶段里没有 acquire 时，旧的 acquire 守卫护不住 deconstruct。
-    const fromType = String((original[fromIndex] as any)?.type || '').trim();
-    const toType = String((original[toIndex] as any)?.type || '').trim();
+    const fromType = String(original[fromIndex]?.type || '').trim();
+    const toType = String(original[toIndex]?.type || '').trim();
     const isFoundation = (t: string): boolean => t === 'acquire' || t === 'deconstruct';
     if (isFoundation(toType) && !isFoundation(fromType)) continue;
     constraints.push([fromKey, toKey]);

@@ -26,7 +26,7 @@
  *
  * 存量孤儿（warn，真实漂移保留报）：
  * - path-planning：estimatedHours / estimatedWeeks / cognitiveDesign（兼容镜像字段未路由）
- * - virtual-learner-scenario-designer：personaSeed / story（core 输出未路由，仅 consistencyNotes 进路由）
+ * - simulation-scenario-designer：personaSeed / story（core 输出未路由，仅 consistencyNotes 进路由）
  *
  * 2026-08-25 定稿：上述 5 条经逐项证据复核（见 ORPHAN_EXEMPT_FIELDS），均确认
  * "由路由子字段 / 后续阶段 / 退役语义承载"，移入豁免清单不再报孤儿——保留登记而非删除
@@ -94,6 +94,27 @@ export const EXEMPT_PLATFORM_ROOTS: ExemptRootSpec[] = [
     note: '控制信号字段（isCompletionCandidate/shouldTriggerPeer/checkpoint…）；teaching-turn core 已覆盖，兜底保留',
   },
   {
+    root: 'kcGraph',
+    kind: 'platform',
+    coreAliases: [],
+    evidence: 'src/skills/path-kc-mapping/index.ts deriveKcGraph',
+    note: 'KC 依赖图由后端从 conceptKcs.prerequisiteKCs 派生（2026-11-18），模型不再输出；core fields 不再声明，属于平台派生字段',
+  },
+  {
+    root: 'score',
+    kind: 'platform',
+    coreAliases: [],
+    evidence: 'src/skills/path-reviewer/contract.ts computePathReviewScore',
+    note: '评审加权参考分由平台按五维档位锚点确定性重算（2026-11-22 档位制），模型不再输出；core fields 只声明 issues/dimensions/replanInstructions',
+  },
+  {
+    root: 'passed',
+    kind: 'platform',
+    coreAliases: [],
+    evidence: 'src/skills/path-reviewer/contract.ts computePathReviewNeedsReplan',
+    note: '评审通过判定由平台合取闸判定（加权分 ∨ severity=high 红线 ∨ fail 档，2026-11-22），模型不再输出',
+  },
+  {
     root: 'path',
     kind: 'wrapper',
     coreAliases: ['name', 'summary', 'totalMilestones'],
@@ -131,33 +152,53 @@ export const ORPHAN_EXEMPT_FIELDS: ReadonlyArray<{ skillId: string; field: strin
   },
   {
     skillId: 'path-planning',
+    field: 'topology',
+    evidence: 'path-generation.core.ts analyzePath 读取 topology → aiPromptTemplate.pathTopology（编排层直接消费，无需独立路由行）',
+  },
+  {
+    skillId: 'path-planning',
+    field: 'pathDeliverable',
+    evidence: 'path-generation.core.ts:581 写入 aiPromptTemplate.pathDeliverable；path-views.queries.ts:705 直接读快照作 firstDeliverable（路径级展示字段，不进下游技能输入路由）',
+  },
+  {
+    skillId: 'path-planning',
     field: 'cognitiveDesign',
     evidence: 'prompts/core/path-planning.yaml:106 自注"兼容镜像 = cognitiveCore"；正式数据走 cognitiveCore.* 路由（path.yaml:341-351）',
   },
   {
-    skillId: 'virtual-learner-scenario-designer',
+    skillId: 'simulation-scenario-designer',
     field: 'personaSeed',
     evidence: 'simulation.yaml:102 personas:Seed 路由属 persona-designer；scenario-designer 输出经 handoff [simulation-agent] 承接',
   },
   {
-    skillId: 'virtual-learner-scenario-designer',
+    skillId: 'simulation-scenario-designer',
     field: 'story',
     evidence: 'simulation.yaml:35 stories 字段已退役（语义由 profileData.storyPool 承接），core 仍要求输出的故事切片不进数据面路由',
   },
   {
-    skillId: 'goal-conversation',
-    field: 'proposalQuality',
-    evidence: '顶层内部自评（confirmedProposal 的 SMART 分维度），仅驱动 reply 改善提示，不进数据面路由；goal.yaml:125 只路由 confirmedProposal.* 子字段',
-  },
-  {
-    skillId: 'virtual-learner-learn-turn-simulator',
+    skillId: 'simulation-learn-turn',
     field: 'checkpointAnswer',
     evidence: '2026-09-18 P1-3：平台出题时的作答草案，由 virtual-lab/blackbox-runner 直接读取用于提交检查点，不进编排数据面路由',
   },
   {
-    skillId: 'goal-conversation',
-    field: 'needsMaterial',
-    evidence: 'prompts/core/goal-conversation.yaml：goal→path 接线缝的 hidden 输出，只声明「要不要外部权威资料」、不进数据面路由；消费方 = backend/src/skills/material-collector（采集编排器）',
+    skillId: 'simulation-learn-turn',
+    field: 'shouldEnd',
+    evidence: '2026-11-19 D1 离场语义：assisted（simulation.learn-phase.ts:1489 stopTaskForLearnerExit）与 blackbox（blackbox-runner.ts:1183 abandon）直接读取，不进编排数据面路由',
+  },
+  {
+    skillId: 'simulation-learn-turn',
+    field: 'endReason',
+    evidence: '2026-11-19 D1 离场语义：与 shouldEnd 同轮输出，仅用于停课原因留痕（taskRuntime.reason / abandon reason），不进编排数据面路由',
+  },
+  {
+    skillId: 'simulation-goal-dialogue',
+    field: 'shouldEnd',
+    evidence: '2026-11-11 离场语义：协调器 executeSingleStep 直接读取以提前收尾 Goal 回合（learner-ended），不进入编排数据面路由',
+  },
+  {
+    skillId: 'simulation-goal-dialogue',
+    field: 'endReason',
+    evidence: '2026-11-11 离场语义：与 shouldEnd 同轮输出，仅用于日志与 stageResults.goal.learnerEndReason 留痕，不进编排数据面路由',
   },
   {
     skillId: 'teaching-turn',
@@ -175,6 +216,16 @@ export const ORPHAN_EXEMPT_FIELDS: ReadonlyArray<{ skillId: string; field: strin
     skillId: 'teaching-turn',
     field: 'figure',
     evidence: 'prompts/core/teaching-turn.yaml:198 位置线图结构化 spec（2026-09-27 Scope B）：handler 侧 normalizeFigure 直通前端渲染（skills/teaching-turn/index.ts:812，index.ts:759 随消息下发），不进编排数据面路由',
+  },
+  {
+    skillId: 'goal-conversation',
+    field: 'clarification',
+    evidence: '2026-11-20 Phase 1 澄清契约 shadow：goal-conversation.service.logClarificationShadow 直接读取并与 canProposeClarification 对账，仅记录「本应拦截的提案」，不进编排数据面路由',
+  },
+  {
+    skillId: 'goal-conversation',
+    field: 'nextAction',
+    evidence: '2026-11-20 Phase 1 澄清契约 shadow：与 clarification 同轮输出，仅用于 shadow 日志判断「模型是否认为本轮该提案」，不参与阶段推进与数据面路由',
   },
 ];
 

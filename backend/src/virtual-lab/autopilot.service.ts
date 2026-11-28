@@ -11,6 +11,7 @@
  */
 import prisma from '../config/database'
 import { logger } from '../utils/logger'
+import { withTransaction } from '../utils/with-transaction'
 import { runWithContext } from '../gateway/api-gateway/context'
 import { asErrorLike } from './vlab-types'
 import simulationCoordinator from '../coordinators/simulation.coordinator'
@@ -18,6 +19,8 @@ import blackboxVirtualLearnerRunner from './blackbox-runner'
 import { safeJsonParse } from '../utils/safe-json'
 import { resolveSessionBudget, computeLearnProgressSignature } from './session-budget'
 import { getRuntimeVirtualLabSettings, DEFAULT_AUTOPILOT_CONCURRENCY_LIMIT } from '../services/virtual-lab-settings.service'
+import { resolveSessionSimulatedNow } from '../services/virtual-lab/simulation-clock-resolver'
+import { runWithSimulatedClock } from '../services/virtual-lab/simulation-clock-context'
 import type { VirtualSessionWithProfile } from './vlab-types'
 
 const AUTOPILOT_GOAL_MAX_ROUNDS = 20
@@ -27,8 +30,22 @@ const AUTOPILOT_GOAL_RETRIES = 3
 const AUTOPILOT_LESSON_RECOVERY_LIMIT = 3
 /** 黑盒 step 可恢复失败的同 key 重试上限 */
 const AUTOPILOT_BLACKBOX_STEP_RETRIES = 3
-/** 黑盒 waitingForObservation（path 生成中等）连续空等上限：超过判定死等退出 */
-const AUTOPILOT_WAIT_OBSERVATION_LIMIT_MS = 10 * 60 * 1000
+/**
+ * Path 生成等待上限（2026-11-13 黑盒 mini-batch 实证）。
+ *
+ * 旧值 10 分钟是「观察无变化」口径，但 Path 生成期间平台观察本来就不变：
+ * core → 逐阶段 design（并发度 1，单阶段 70-170s）→ KC 映射 → 落库，
+ * 实测 4 阶段约 20-25 分钟。黑盒 autopilot 因此在 10 分钟处误判「无进展」自杀，
+ * 会话停在 path，既学不到课也出不了裁判报告。
+ *
+ * 这里把 Path 等待与普通观察等待拆开：默认 45 分钟（可用环境变量覆盖），
+ * 仍保留「主动刷新观察」，真死等最终会收口。assisted 链路有自己的 waitForPathReady，
+ * 不受此常量影响。
+ */
+const AUTOPILOT_PATH_WAIT_LIMIT_MS = (() => {
+  const configured = Number(process.env.AUTOPILOT_PATH_WAIT_LIMIT_MS)
+  return Number.isFinite(configured) && configured > 0 ? configured : 45 * 60 * 1000
+})()
 /** 等待态主动刷新观察的最小间隔（太密会产生大量 observe 命令与轨迹快照；15s 足够及时） */
 const AUTOPILOT_OBSERVE_REFRESH_INTERVAL_MS = 15 * 1000
 /** 迭代间最小间隔（防止热循环打满数据库） */
@@ -200,24 +217,46 @@ export class AutopilotService {
     return { status: 'idle', ...state }
   }
 
+  /**
+   * 写入 `stageResults.autopilot`（#171 实例 2）。
+   *
+   * 此前是**租约外的整列读改写**：`findUnique` 拿整份 stageResults → 只改 autopilot 子键 →
+   * 整列 `update` 写回。会话租约（`runLeasedExclusive`）只保证同一会话的 autopilot 循环互斥，
+   * **不阻挡其它写者**——`assisted-shared` 的 `mergeSessionStageResults` / `clearSessionStageResultsKey`、
+   * `simulation.coordinator` 的事务写、教学回合写 `teaching` 都可以在两步之间落地，
+   * 于是这里用**旧快照**把它们的写入整列回滚掉：可复现的受害者是 `hold` / `path_review` /
+   * `runtimeStats` 等其它子键被抹回旧快照，管理端表现为「刚保存的状态莫名消失」。
+   * （复核注记：教学 revision 存于 `teaching_sessions` 而非 `stageResults`，本函数也不触碰 revision，
+   * 故「revision 回滚触发 STALE 终局」是此前不实的描述，已在此更正。）
+   *
+   * 现改为与同族一致的**事务内读改写**（范式见 `routes/admin/virtual-learners.assisted-shared.ts`
+   * 的 `mergeSessionStageResults`）：读与写在同一事务里，别的写者要么在之前（本次读到新值）、
+   * 要么在之后（覆盖本键之外的内容不受影响）。注意只替换 `autopilot` 这一个顶层键，
+   * 其它键一律沿用事务内读到的最新值。
+   */
   private async writeState(
     sessionId: string,
     patch: Partial<AutopilotState>,
     base?: AutopilotState
   ): Promise<void> {
-    const session = await prisma.virtual_sessions.findUnique({ where: { id: sessionId } })
-    if (!session) return
-    const stageResults = parseStageResults(session.stageResults)
-    stageResults.autopilot = {
-      ...(base || (stageResults.autopilot as AutopilotState | undefined) || {}),
-      ...patch,
-      // 心跳（报告 #58）：每次状态写入都盖一次，跨进程对账据此判定持有循环存活
-      heartbeatAt: new Date().toISOString()
-    }
-    await prisma.virtual_sessions.update({
-      where: { id: sessionId },
-      data: { stageResults: JSON.stringify(stageResults), updatedAt: new Date() }
-    })
+    await withTransaction(async (tx) => {
+      const session = await tx.virtual_sessions.findUnique({
+        where: { id: sessionId },
+        select: { stageResults: true }
+      })
+      if (!session) return
+      const stageResults = parseStageResults(session.stageResults)
+      stageResults.autopilot = {
+        ...(base || (stageResults.autopilot as AutopilotState | undefined) || {}),
+        ...patch,
+        // 心跳（报告 #58）：每次状态写入都盖一次，跨进程对账据此判定持有循环存活
+        heartbeatAt: new Date().toISOString()
+      }
+      await tx.virtual_sessions.update({
+        where: { id: sessionId },
+        data: { stageResults: JSON.stringify(stageResults), updatedAt: new Date() }
+      })
+    }, { label: 'virtual-lab.autopilot.writeState' })
   }
 
   private resolveMode(session: VirtualSessionWithProfile): AutopilotMode {
@@ -332,7 +371,24 @@ export class AutopilotService {
           runId,
           error: error instanceof Error ? error.message : String(error)
         })
-        await this.writeState(sessionId, {
+                // 失败收口兜底（修复批 24-①，幽灵 active 会话）：未捕获异常终局化实验时，平台侧
+        // 教学会话还开着——永不入完成课计数、也不可再入（reeval23 u17 实证：延伸 400 崩溃
+        // 后会话永留 active）。趁虚拟会话仍可变先走 abandon 收口（批 20 语义：平台课落
+        // status=abandoned + endReason），失败只留日志不阻断终局化。
+        try {
+          const failureSession = await prisma.virtual_sessions.findUnique({ where: { id: sessionId } })
+          const failureState = parseStageResults(failureSession?.stageResults)
+          const controlSnapshot = (failureState.blackbox?.control || {}) as { teachingSessionId?: string | null }
+          if (controlSnapshot?.teachingSessionId) {
+            await blackboxVirtualLearnerRunner.act(sessionId, 'autopilot', { type: 'abandon', reason: '运行异常收口（失败兜底）' })
+          }
+        } catch (closeError) {
+          logger.warn('[autopilot] 失败收口兜底未完成（不阻断终局化）', {
+            sessionId,
+            error: closeError instanceof Error ? closeError.message : String(closeError)
+          })
+        }
+await this.writeState(sessionId, {
           status: 'failed',
           completedAt: new Date().toISOString(),
           lastError: String(error instanceof Error ? error.message : error).slice(0, 500)
@@ -527,15 +583,26 @@ export class AutopilotService {
           sessionId,
           runId
         },
-        () => {
-          if (target === 'stage') {
+        async () => {
+          const drive = () => {
+            if (target === 'stage') {
+              return mode === 'blackbox'
+                ? this.executeBlackboxStageLoop(sessionId, runId)
+                : this.executeAssistedStageLoop(sessionId, runId)
+            }
             return mode === 'blackbox'
-              ? this.executeBlackboxStageLoop(sessionId, runId)
-              : this.executeAssistedStageLoop(sessionId, runId)
+              ? this.executeBlackboxLoop(sessionId, runId)
+              : this.executeAssistedLoop(sessionId, runId)
           }
-          return mode === 'blackbox'
-            ? this.executeBlackboxLoop(sessionId, runId)
-            : this.executeAssistedLoop(sessionId, runId)
+          // M-15（夜间审计）：autopilot 后台链此前无模拟钟 ALS，链内学习步 finalize 的
+          // simulatedNowOr()（memory_traces 回写、review:completed 事件 occurredAt 入队）
+          // 全部落真实墙钟 → memory_traces 同表双钟。这里按当前会话/画像解析模拟时刻，
+          // 与 assisted-shared / advance-day runTasks 同式叠绑上下文；未启用日期模拟的
+          // 实例解析为 null → 不建上下文，行为零变化。
+          const asOf = await resolveSessionSimulatedNow(session, session.virtual_learner_profiles)
+          if (!asOf) return drive()
+          logger.info('[autopilot] 已绑定实例模拟钟', { sessionId, runId, asOf: asOf.toISOString() })
+          return runWithSimulatedClock(asOf, drive)
         }
       )
     } finally {
@@ -582,6 +649,24 @@ export class AutopilotService {
       await this.countStep(sessionId)
       if (step.goalReady) return { converged: true, stopped: false }
       if (!step.success) return { converged: false, stopped: false, lastError: step.error }
+      // 2026-11-11：学习者在 Goal 阶段离场（去忙/已得到答案）或平台按分诊不排课。
+      // 两种都是**正常收尾**，不能再让自动驾驶把同一个告别回合重跑几十轮。
+      if (step.noPath) {
+        await this.writeState(sessionId, {
+          status: 'completed',
+          completedAt: new Date().toISOString(),
+          lastError: null
+        })
+        logger.info('[autopilot] Goal 正常终局且不排课，自动驾驶收尾', { sessionId })
+        return { converged: false, stopped: true }
+      }
+      if (step.learnerEnded) {
+        await this.markStopped(
+          sessionId,
+          `学习者在 Goal 阶段离场（${step.learnerEndReason || 'learner-ended'}），自动驾驶停止追问`
+        )
+        return { converged: false, stopped: true }
+      }
       await this.pause()
     }
     return { converged: false, stopped: false }
@@ -787,7 +872,7 @@ export class AutopilotService {
           })
           return
         }
-        const recoverable = /provider|timeout|timed out|fetch failed|network|rate.?limit|503|502|budget|invalid json|does not contain valid json|retry/i.test(errMsg)
+        const recoverable = /provider|timeout|timed out|fetch failed|network|rate.?limit|503|502|budget|invalid json|does not contain valid json|retry|learn_classroom_unbound/i.test(errMsg)
         if (!recoverable) {
           await this.writeState(sessionId, {
             status: 'failed',
@@ -836,6 +921,20 @@ export class AutopilotService {
   // ---------------------------------------------------------------------------
 
   /** 黑盒推进一步（含可恢复失败同 key 续跑）；返回该步观察的 stage，失败时返回 null */
+  /** step 超时对账用的控制面指纹：任一变化即「平台副作用已生效」 */
+  private async readBlackboxControlSnapshot(sessionId: string) {
+    const session = await prisma.virtual_sessions.findUnique({ where: { id: sessionId } })
+    const state = parseStageResults(session?.stageResults)
+    const control = (state.blackbox?.control || {}) as Record<string, unknown>
+    const trace = Array.isArray(state.blackbox?.publicTrace) ? state.blackbox.publicTrace : []
+    return {
+      teachingRevision: control.teachingRevision ?? null,
+      taskId: control.taskId ?? null,
+      completedTasks: control.completedTasks ?? null,
+      traceCount: trace.length,
+    }
+  }
+
   private async blackboxAdvance(sessionId: string, stepIndex: number): Promise<{ stage?: string } | null> {
     const session = await prisma.virtual_sessions.findUnique({ where: { id: sessionId } })
     if (!session) return null
@@ -843,6 +942,11 @@ export class AutopilotService {
     const trace = Array.isArray(stageResults.blackbox?.publicTrace) ? stageResults.blackbox.publicTrace : []
     const commandId = `autopilot-${stepIndex}`
     const expectedTraceCount = trace.length
+    // 2026-11-13 u04 critical 实证：step 的 HTTP 300s 超时 ≠ 平台副作用未发生——平台侧课堂
+    // 可能已推进（teachingRevision 已变）。旧逻辑同 key 直接重试，把旧动作再打一遍，撞上
+    // 「课堂已在其他页面更新」直接把整场实验打成 failed。超时类失败必须先对账：控制面指纹
+    // 有变化 → 按已生效收口（不再重打）；无变化 → 副作用未发生，同 key 重试才安全。
+    const controlBefore = await this.readBlackboxControlSnapshot(sessionId)
     let attempt = 0
     let result: { stage?: string } | null = null
     while (attempt < AUTOPILOT_BLACKBOX_STEP_RETRIES) {
@@ -858,11 +962,30 @@ export class AutopilotService {
         result = command.result as { stage?: string }
         break
       } catch (error: unknown) {
-        const transient = /timeout|timed out|fetch failed|network|rate.?limit|5\d\d|canceled|missing reply|missing learnerstate|does not contain valid json|simulation failed|动作生成失败/i.test(
-          String(asErrorLike(error).message || '')
-        )
+        const message = String(asErrorLike(error).message || '')
+        // 修复批 5a：平台 5xx 错误的 message 会被路由掩码成「处理消息失败」等泛化文案，
+        // 瞬态信号只剩 PlatformAdapterError.retryable（按 error.code 判定）——正则之外必须认它。
+        const transient = asErrorLike(error).retryable === true
+          || /timeout|timed out|fetch failed|network|rate.?limit|5\d\d|canceled|missing reply|missing learnerstate|does not contain valid json|simulation failed|动作生成失败/i.test(message)
         if (!transient) throw error
         attempt += 1
+        if (/timeout|timed out/i.test(message)) {
+          await this.refreshBlackboxObservation(sessionId)
+          const controlAfter = await this.readBlackboxControlSnapshot(sessionId)
+          const applied = controlAfter.teachingRevision !== controlBefore.teachingRevision
+            || controlAfter.taskId !== controlBefore.taskId
+            || controlAfter.completedTasks !== controlBefore.completedTasks
+          if (applied) {
+            logger.warn('[autopilot] step 超时但对账发现副作用已生效，按已应用处理', {
+              sessionId,
+              commandId,
+              before: controlBefore,
+              after: controlAfter
+            })
+            result = {}
+            break
+          }
+        }
         logger.warn('[autopilot] 黑盒 step 可恢复失败，同 key 续跑', {
           sessionId,
           commandId,
@@ -940,7 +1063,9 @@ export class AutopilotService {
     const stageResults = parseStageResults(session.stageResults)
     const control = (stageResults.blackbox?.control || {}) as Record<string, unknown>
     const completed = session.status === 'completed' || control.runCompleted === true
-    if (completed) await this.notifyGoalReached(sessionId, 'blackbox')
+    if (completed && control.terminalCode !== 'GOAL_ENDED_WITHOUT_PATH') {
+      await this.notifyGoalReached(sessionId, 'blackbox')
+    }
     await this.writeState(sessionId, {
       status: completed ? 'completed' : 'failed',
       completedStage: completed ? completedStage ?? null : null,
@@ -978,11 +1103,11 @@ export class AutopilotService {
       const isWaiting = stage === 'path' && !obs.availableActions.includes('start_learning')
       if (isWaiting) {
         waitingSince = waitingSince ?? Date.now()
-        if (Date.now() - waitingSince > AUTOPILOT_WAIT_OBSERVATION_LIMIT_MS) {
+        if (Date.now() - waitingSince > AUTOPILOT_PATH_WAIT_LIMIT_MS) {
           await this.writeState(sessionId, {
             status: 'failed',
             completedAt: new Date().toISOString(),
-            lastError: 'Path 生成等待超时（10 分钟无进展）'
+            lastError: `Path 生成等待超时（${Math.round(AUTOPILOT_PATH_WAIT_LIMIT_MS / 60000)} 分钟无进展）`
           })
           return
         }
@@ -1125,7 +1250,7 @@ export class AutopilotService {
 
       if (!learnResult.success) {
         const errMsg = String(learnResult.error || '').toLowerCase()
-        const recoverable = /provider|timeout|timed out|fetch failed|network|rate.?limit|503|502|budget|invalid json|does not contain valid json|retry/i.test(errMsg)
+        const recoverable = /provider|timeout|timed out|fetch failed|network|rate.?limit|503|502|budget|invalid json|does not contain valid json|retry|learn_classroom_unbound/i.test(errMsg)
         if (!recoverable || lessonRecoveries >= AUTOPILOT_LESSON_RECOVERY_LIMIT) {
           await this.writeState(sessionId, {
             status: 'failed',
@@ -1220,11 +1345,11 @@ export class AutopilotService {
         const isWaiting = !obs.availableActions.includes('start_learning')
         if (isWaiting) {
           waitingSince = waitingSince ?? Date.now()
-          if (Date.now() - waitingSince > AUTOPILOT_WAIT_OBSERVATION_LIMIT_MS) {
+          if (Date.now() - waitingSince > AUTOPILOT_PATH_WAIT_LIMIT_MS) {
             await this.writeState(sessionId, {
               status: 'failed',
               completedAt: new Date().toISOString(),
-              lastError: 'Path 生成等待超时（10 分钟无进展）'
+              lastError: `Path 生成等待超时（${Math.round(AUTOPILOT_PATH_WAIT_LIMIT_MS / 60000)} 分钟无进展）`
             })
             return
           }

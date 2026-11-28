@@ -6,6 +6,7 @@
  * 场景摘要 / 实际投入分钟等视图组装件。行为与拆分前 learning.service 同名方法逐一等价。
  */
 import prisma from '../../../config/database';
+import { resolvePathTopologyPolicy } from '../path-topology-policy';
 import { loadTeachingMessagesForIds } from '../../ai-teaching/teaching-session-message-store';
 import { logger } from '../../../utils/logger';
 import stateTrackingService from '../learning-state.service';
@@ -279,6 +280,65 @@ export async function getPathStageTraces(pathId: string, sourceConversationId?: 
     .filter(Boolean) as PathStageTraceItem[];
 }
 
+export interface PathLearningProgress {
+  /** 已完成任务数（按 subtasks.status='completed'） */
+  completedTasks: number;
+  /** 已进入学习（completed + in_progress）的任务数 */
+  startedTasks: number;
+  inProgressTasks: number;
+  totalTasks: number;
+  /** 全部任务都已完成的阶段数（空阶段不计完成） */
+  completedStages: number;
+  /** 路径阶段总数（含尚未设计出的空阶段） */
+  totalStages: number;
+  /** 已完成任务 / 总任务，0-100 整数 */
+  percent: number;
+}
+
+/**
+ * 权威的学习进度（与生成/设计进度完全分离）。
+ *
+ * - 学习进度只数真实落库的 subtasks：空阶段（渐进式尚未设计的后续阶段）不计入分母；
+ * - 设计进度（run 的 completedItems/totalItems、designedStages）另由 lifecycle 的
+ *   `completedStages/totalStages` 与 `design` 块表达，前端不得再用设计进度冒充学习进度。
+ */
+export function buildPathLearningProgress(
+  milestones: Array<{ subtasks?: Array<{ status?: string | null }> | null }> | null | undefined
+): PathLearningProgress {
+  const list = Array.isArray(milestones) ? milestones : [];
+  let completedTasks = 0;
+  let inProgressTasks = 0;
+  let totalTasks = 0;
+  let completedStages = 0;
+  let stageProgress = 0;
+  for (const milestone of list) {
+    const tasks = Array.isArray(milestone?.subtasks) ? milestone.subtasks : [];
+    totalTasks += tasks.length;
+    let stageDoneCount = 0;
+    for (const task of tasks) {
+      if (task?.status === 'completed') {
+        completedTasks += 1;
+        stageDoneCount += 1;
+      } else if (task?.status === 'in_progress') {
+        inProgressTasks += 1;
+      }
+    }
+    if (tasks.length > 0) {
+      stageProgress += stageDoneCount / tasks.length;
+      if (stageDoneCount === tasks.length) completedStages += 1;
+    }
+  }
+  return {
+    completedTasks,
+    startedTasks: completedTasks + inProgressTasks,
+    inProgressTasks,
+    totalTasks,
+    completedStages,
+    totalStages: list.length,
+    percent: list.length > 0 ? Math.round((stageProgress / list.length) * 100) : 0,
+  };
+}
+
 /** 学习准入状态：融合 path 状态、legacy 生成状态与 run 状态，产出可否开课与阻塞原因 */
 export function getPathLearningAccessState(
   pathStatus: string | null | undefined,
@@ -317,10 +377,19 @@ export function getPathLearningAccessState(
     }
   })();
 
-  if (pathStatus !== 'active') {
+  // #238：status 列可能陈旧（被抢占的 core 必撞 fence 不再复位）；活动 run 已成功且有任务即视为完成。
+  // 渐进式路径的 core run 成功后不再有「全量 stageDesign run」，首次阶段设计完成后
+  // status 也可能仍停在 generating——只要有真实任务，就应按「已可学」处理。
+  const effectivePathStatus = pathStatus === 'generating' && activeRun?.status === 'succeeded'
+    && taskCount > 0
+    && (activeRun.phase === 'stageDesign' || (progressive && activeRun.phase === 'core'))
+    ? 'active'
+    : pathStatus;
+
+  if (effectivePathStatus !== 'active') {
     // 已下线是管理员的治理动作，必须在这里短路：此前 archived 会掉进下面的
     // 「generationStatus 齐全 + enrichment succeeded」分支，反而返回可学。
-    if (pathStatus === 'archived') {
+    if (effectivePathStatus === 'archived') {
       return {
         generationStatus,
         canStartLearning: false,
@@ -328,15 +397,15 @@ export function getPathLearningAccessState(
       };
     }
 
-    if (pathStatus === 'generating') {
+    if (effectivePathStatus === 'generating') {
       return {
         generationStatus,
         canStartLearning: false,
-        learningBlockedReason: '学习路径仍在生成中，请稍候再开始学习。'
+        learningBlockedReason: '学习路径仍在生成中（通常需要 5-20 分钟），可以先忙别的，稍后回来查看。'
       };
     }
 
-    if (pathStatus === 'failed') {
+    if (effectivePathStatus === 'failed') {
       return {
         generationStatus,
         canStartLearning: false,
@@ -346,11 +415,14 @@ export function getPathLearningAccessState(
   }
 
   if (!generationStatus || !enrichmentStatus) {
-    const missingGeneratedState = pathStatus === 'active' && aiGenerated && taskCount === 0;
+    // 渐进式：已有真实任务即代表首批阶段已就绪，后续设计状态缺失不阻塞已就绪部分。
+    const progressiveHasTasks = progressive && taskCount > 0;
+    const missingGeneratedState = effectivePathStatus === 'active' && aiGenerated && taskCount === 0;
+    const canStart = effectivePathStatus === 'active' && (!missingGeneratedState || progressiveHasTasks);
     return {
       generationStatus,
-      canStartLearning: pathStatus === 'active' && !missingGeneratedState,
-      learningBlockedReason: pathStatus === 'active' && !missingGeneratedState
+      canStartLearning: canStart,
+      learningBlockedReason: canStart
         ? null
         : missingGeneratedState
           ? '学习路径生成状态缺失，暂不能开始学习，请重试生成。'
@@ -366,8 +438,10 @@ export function getPathLearningAccessState(
     };
   }
 
-  // 渐进式：已有任一阶段设计完成 → 已就绪部分可学（后续 stage 的追加设计不阻塞全局）
-  if (progressive && hasDesignedStage && (enrichmentStatus === 'processing' || enrichmentStatus === 'pending')) {
+  // 渐进式：已有任一阶段设计完成 → 已就绪部分可学（后续 stage 的追加设计不阻塞全局）。
+  // 用真实 taskCount 作为权威信号（stageDesigns 可能因旧模板缺失而不准）。
+  if (progressive && (taskCount > 0 || hasDesignedStage)
+    && (enrichmentStatus === 'processing' || enrichmentStatus === 'pending')) {
     return {
       generationStatus,
       canStartLearning: true,
@@ -376,6 +450,15 @@ export function getPathLearningAccessState(
   }
 
   if (enrichmentStatus === 'failed') {
+    // 渐进式且已有可学阶段：后续阶段设计失败不应把整条路径判死——
+    // 学习进度与设计进度分离，失败只在生成条/通知里提示可重试。
+    if (progressive && (taskCount > 0 || hasDesignedStage)) {
+      return {
+        generationStatus,
+        canStartLearning: true,
+        learningBlockedReason: null
+      };
+    }
     return {
       generationStatus,
       canStartLearning: false,
@@ -386,7 +469,7 @@ export function getPathLearningAccessState(
   return {
     generationStatus,
     canStartLearning: false,
-    learningBlockedReason: '阶段任务还在生成中，请稍后再开始学习。'
+    learningBlockedReason: '阶段任务还在生成中（通常还需几分钟），可以先忙别的，稍后回来查看。'
   };
 }
 
@@ -526,11 +609,55 @@ export async function getLearningPath(pathId: string) {
       : null;
     const materialRefsByStage: Record<string, any[]> = materialRefsRaw?.byStage || {};
     const materialRefsByTask: Record<string, any[]> = materialRefsRaw?.byTask || {};
+    // 任务级 KC 胶囊（2026-11-18 方向五）：taskKcLinks 已按 taskId 绑到 subtasks.id；
+    // kcId → name/taxonomy 从 conceptKcs（优先）与 kcGraph.nodes 建索引。
+    const kcMetaById = new Map<string, { kcId: string; name: string; taxonomy: string }>();
+    const kcAnnotation = (pathTemplate as any)?.kcAnnotation;
+    for (const item of Array.isArray(kcAnnotation?.conceptKcs) ? kcAnnotation.conceptKcs : []) {
+      for (const kc of Array.isArray(item?.kcs) ? item.kcs : []) {
+        if (!kc || typeof kc.kcId !== 'string') continue;
+        kcMetaById.set(kc.kcId, {
+          kcId: kc.kcId,
+          name: typeof kc.name === 'string' ? kc.name : kc.kcId,
+          taxonomy: typeof kc.taxonomy === 'string' ? kc.taxonomy : 'conceptual',
+        });
+      }
+    }
+    for (const node of Array.isArray(kcAnnotation?.kcGraph?.nodes) ? kcAnnotation.kcGraph.nodes : []) {
+      if (!node || typeof node.kcId !== 'string' || kcMetaById.has(node.kcId)) continue;
+      kcMetaById.set(node.kcId, {
+        kcId: node.kcId,
+        name: typeof node.name === 'string' ? node.name : node.kcId,
+        taxonomy: typeof node.taxonomy === 'string' ? node.taxonomy : 'conceptual',
+      });
+    }
+    const kcIdsByTaskId = new Map<string, string[]>();
+    for (const link of Array.isArray(kcAnnotation?.taskKcLinks) ? kcAnnotation.taskKcLinks : []) {
+      const taskId = typeof link?.taskId === 'string' ? link.taskId : null;
+      const ids = Array.isArray(link?.linkedKCs) ? link.linkedKCs
+        : Array.isArray(link?.linkedKC) ? link.linkedKC
+        : Array.isArray(link?.kcIds) ? link.kcIds
+        : null;
+      if (!taskId || !ids) continue;
+      kcIdsByTaskId.set(taskId, ids.map((id: unknown) => String(id || '')).filter(Boolean));
+    }
+    const adjustabilityByTaskRaw = (pathTemplate as any)?.taskAdjustability?.byTask;
+    const adjustabilityByTask = adjustabilityByTaskRaw && typeof adjustabilityByTaskRaw === 'object'
+      ? adjustabilityByTaskRaw as Record<string, unknown>
+      : {};
     const attachMaterialRefs = (milestones: any[]) => (Array.isArray(milestones) ? milestones : []).map((milestone: any) => ({
       ...milestone,
       materialRefs: materialRefsByStage[String(milestone?.stageNumber ?? milestone?.stage ?? '')] || undefined,
       subtasks: Array.isArray(milestone?.subtasks)
-        ? milestone.subtasks.map((task: any) => ({ ...task, materialRefs: materialRefsByTask[String(task?.id)] || undefined }))
+        ? milestone.subtasks.map((task: any) => ({
+            ...task,
+            materialRefs: materialRefsByTask[String(task?.id)] || undefined,
+            // 知识组件胶囊：前端直接渲染，不再二次请求概念图
+            kcs: (kcIdsByTaskId.get(String(task?.id)) || [])
+              .map((kcId) => kcMetaById.get(kcId) || { kcId, name: kcId, taxonomy: 'conceptual' }),
+            // 可调整性：core=骨干课，flexible=时间紧时可跳过（前端「只看主干」过滤）
+            adjustability: adjustabilityByTask[String(task?.id)] === 'flexible' ? 'flexible' : 'core',
+          }))
         : milestone?.subtasks,
     }));
     const activeRun = await getActiveGenerationRun(path.id, path.activeGenerationRunId);
@@ -555,11 +682,29 @@ export async function getLearningPath(pathId: string) {
       ...pathWithActualMinutes,
       estimatedHours: normalized.estimatedHours,
       estimatedHoursRaw: normalized.estimatedHoursRaw,
+      // 权威学习进度（与 generationStatus/设计进度分离）：详情页可直接用，也能兜底旧前端。
+      learningProgress: buildPathLearningProgress(path.milestones),
       summary: parsePathSummary(path.aiPromptTemplate),
       generationStatus: accessState.generationStatus,
       generationRun: buildGenerationRunStatus(activeRun),
       sceneSummary: getPathSceneSummary(path.aiPromptTemplate, normalized.milestones),
       cognitiveDesign: parsePathCognitiveDesign(path.aiPromptTemplate),
+      // 路径拓扑（2026-11-18）：前端展示拓扑徽标；旧路径缺省时不显示。
+      // 交付物取法随策略下发（2026-11-25）：前端不再自己写 topology === 'builder'。
+      ...(() => {
+        const topology = (pathTemplate as any)?.pathTopology || (pathTemplate as any)?.cognitiveCore?.topology || null;
+        return {
+          pathTopology: topology,
+          deliverableFromLastStage: resolvePathTopologyPolicy(topology).deliverableFromLastStage,
+        };
+      })(),
+      // 终局交付物（方向五）：路径页常驻卡片的锚点。
+      // 2026-11-25：优先取规划层合成的 pathDeliverable（覆盖全部阶段的核心能力）；
+      // 它缺省时才回退到目标确认时的 firstDeliverable——后者是提案期的近端成果，
+      // 实测会只写第一阶段（经济）或漏掉中间阶段（高数），不能当整条路径的总成果。
+      firstDeliverable: (pathTemplate as any)?.pathDeliverable
+        || pathMaterialsNormalizedInput?.confirmedProposal?.firstDeliverable
+        || null,
       adjustmentPolicy: parsePathAdjustmentPolicy(path.aiPromptTemplate),
       adjustmentEvidence: parsePathAdjustmentEvidence(path.aiPromptTemplate),
       processDetail: {
@@ -603,7 +748,7 @@ export async function getPathGenerationLifecycle(pathId: string, userId: string)
       milestones: {
         select: {
           stageNumber: true,
-          subtasks: { select: { id: true } }
+          subtasks: { select: { id: true, status: true } }
         },
         orderBy: { stageNumber: 'asc' }
       }
@@ -626,14 +771,17 @@ export async function getPathGenerationLifecycle(pathId: string, userId: string)
   })();
   const designedStages = path.milestones.filter((milestone) => milestone.subtasks.length > 0).length;
   const totalPathStages = Math.max(path.totalMilestones || 0, path.milestones.length, 0);
+  // 学习进度（权威、只看真实任务）与设计进度（run / designedStages）分开计算：
+  // 后续 API 消费方（列表/详情/看板/通知/目标对话）必须用 learningProgress 报学习进度。
+  const learningProgress = buildPathLearningProgress(path.milestones);
   // 活动 stageDesign run 的工作量以 run.totalItems 为准（整路径生成 = 全部阶段；
   // 后续阶段重排 = 被重排的子集，仅展示该部分进度）；
-  // 无活动 run（core 完成等待/历史状态）时退回路径阶段数。
+  // 渐进式以「已设计阶段 / 路径总阶段」表达设计进度；无活动 run 时退回路径阶段数。
   const runTotal = (run?.phase === 'stageDesign' || !run) ? (run?.totalItems || 0) : 0;
-  const totalStages = runTotal > 0
-    ? runTotal
-    : Math.max(path.totalMilestones || 0, path.milestones.length, 0);
-  const taskCount = path.milestones.reduce((sum, milestone) => sum + milestone.subtasks.length, 0);
+  const designTotalStages = progressive
+    ? totalPathStages
+    : (runTotal > 0 ? runTotal : totalPathStages);
+  const taskCount = learningProgress.totalTasks;
   const accessState = getPathLearningAccessState(
     path.status,
     path.aiPromptTemplate,
@@ -642,33 +790,36 @@ export async function getPathGenerationLifecycle(pathId: string, userId: string)
     taskCount
   );
   const stale = isGenerationRunStale(run);
-  const retry = resolveGenerationRetry(path.status, legacy, run, path.updatedAt);
+  // #241：重试判定须与 PATCH /retry 同口径——run 成功但路径仍留零任务阶段时也算可重试。
+  // 渐进式路径的「后续阶段尚未设计」是预期状态（空里程碑不是缺陷），排除以防误报。
+  const hasEmptyMilestones = !progressive
+    && path.milestones.some((milestone) => milestone.subtasks.length === 0);
+  const retry = resolveGenerationRetry(path.status, legacy, run, path.updatedAt, Date.now(), hasEmptyMilestones);
 
   let phase: 'core' | 'stage_design' | 'ready' = 'ready';
   let status: 'queued' | 'processing' | 'stale' | 'failed' | 'ready' = 'ready';
 
   if (run && run.status !== 'cancelled') {
-    // 渐进式（批次 D）：stage N+1 的追加设计 run 活跃时**不回到生成态**——
-    // 已就绪阶段的可学性不受影响（accessState 渐进判定已放行）；进度见 designedStages。
-    const progressiveAppendDesign = progressive
-      && run.phase === 'stageDesign'
-      && (run.status === 'queued' || run.status === 'processing');
-    if (run.status === 'succeeded' && run.phase === 'stageDesign') {
-      phase = 'ready';
-      status = 'ready';
-    } else if (progressiveAppendDesign && accessState.canStartLearning) {
+    const runSucceeded = run.status === 'succeeded';
+    // 只有真正没有后续设计任务时才收口为 ready：
+    // - stageDesign run 成功 → 这一批设计完成；
+    // - 渐进式 core run 成功且已有可学阶段 → 首阶段已就绪（下一阶段设计由学习触发的
+    //   新 run 代表；不要因为 activeRun 还指着成功的 core run 就永远报 stage_design_queued）。
+    // 仍在 queued/processing 的追加设计 run **保持 stage_design 状态**：设计进度继续轮询，
+    // 但是否可学由 canStartLearning 单独表达（学习进度与设计进度分离）。
+    if (runSucceeded && (run.phase === 'stageDesign' || (progressive && accessState.canStartLearning))) {
       phase = 'ready';
       status = 'ready';
     } else {
       phase = run.phase === 'stageDesign' ? 'stage_design' : 'core';
-    }
-    if (stale) status = 'stale';
-    else if (run.status === 'failed') status = 'failed';
-    else if (run.status === 'queued') status = 'queued';
-    else if (run.status === 'processing') status = 'processing';
-    else if (run.status === 'succeeded' && run.phase === 'core') {
-      phase = 'stage_design';
-      status = 'queued';
+      if (stale) status = 'stale';
+      else if (run.status === 'failed') status = 'failed';
+      else if (run.status === 'queued') status = 'queued';
+      else if (run.status === 'processing') status = 'processing';
+      else if (runSucceeded && run.phase === 'core') {
+        phase = 'stage_design';
+        status = 'queued';
+      }
     }
   } else if (path.status === 'generating' || path.status === 'failed' || legacy?.core === 'failed') {
     phase = 'core';
@@ -687,16 +838,25 @@ export async function getPathGenerationLifecycle(pathId: string, userId: string)
   const lifecycle = phase === 'ready'
     ? 'ready'
     : `${phase}_${status}`;
-  const completedStages = phase === 'ready'
-    ? totalStages
-    : phase === 'stage_design'
-      ? Math.min(run?.completedItems || 0, totalStages)
-      : 0;
-  const currentStageNumber = phase === 'stage_design' && status !== 'ready' && completedStages < totalStages
-    ? path.milestones[completedStages]?.stageNumber || completedStages + 1
+  // completedStages/totalStages 是「设计进度」：渐进式按已设计阶段数，eager 按本 run 的
+  // item 数。学习进度不在这里（见 learningProgress），前端不得把两者混用。
+  const completedStages = progressive
+    ? designedStages
+    : phase === 'ready'
+      ? designTotalStages
+      : phase === 'stage_design'
+        ? Math.min(run?.completedItems || 0, designTotalStages)
+        : 0;
+  const firstEmptyStage = path.milestones.find((milestone) => milestone.subtasks.length === 0);
+  const currentStageNumber = phase === 'stage_design' && status !== 'ready'
+    ? (firstEmptyStage?.stageNumber
+      ?? (completedStages < designTotalStages
+        ? path.milestones[completedStages]?.stageNumber ?? completedStages + 1
+        : null))
     : null;
+  const designActive = !!run && (run.status === 'queued' || run.status === 'processing');
 
-  // 渐进式（批次 D）：进度口径=「已设计阶段 / 总阶段」——设计按学习节奏逐段发生，
+  // 渐进式（批次 D）：设计进度口径=「已设计阶段 / 总阶段」——设计按学习节奏逐段发生，
   // 与 eager 的「本 run 全量进度」不同；前端据此显示「第 N/M 阶段已就绪，后续随学习生成」。
   // （progressive/designedStages/totalPathStages 已在函数前部解析）
 
@@ -708,16 +868,30 @@ export async function getPathGenerationLifecycle(pathId: string, userId: string)
     heartbeatAt: run?.heartbeatAt?.toISOString?.() || legacy?.updatedAt || null,
     retryAllowed: retry.allowed,
     retryType: retry.retryType === 'stageDesign' ? 'stage_design' : retry.retryType,
+    // 设计进度（保留既有字段名，避免破坏旧消费方）
     completedStages,
-    totalStages,
+    totalStages: designTotalStages,
     currentStageNumber,
+    // 权威学习进度（与设计进度分离）
+    learningProgress,
+    // 设计阶段信号：active 仅在 run 真正 queued/processing 时为 true（前端据此决定轮询）
+    design: {
+      active: designActive,
+      status: designActive ? run?.status ?? null : null,
+      phase,
+      progressive,
+      completedStages,
+      totalStages: designTotalStages,
+      designedStages,
+      totalPathStages,
+    },
     ...(progressive ? { progressive: true, designedStages, totalPathStages } : {}),
     errorMessage: getSafeGenerationErrorMessage(
       run?.phase || (phase === 'stage_design' ? 'stageDesign' : phase),
       status,
       run?.errorCode
     ),
-    canStartLearning: phase === 'ready' && accessState.canStartLearning
+    canStartLearning: accessState.canStartLearning
   };
 }
 
@@ -744,6 +918,7 @@ export async function getUserLearningPaths(userId: string) {
       const allTasks = path.milestones.flatMap((m: any) => m.subtasks || []);
       const totalTaskCount = allTasks.length;
       const completedTaskCount = allTasks.filter((t: any) => t.status === 'completed').length;
+      const learningProgress = buildPathLearningProgress(path.milestones);
       const accessState = getPathLearningAccessState(
         path.status,
         path.aiPromptTemplate,
@@ -776,10 +951,12 @@ export async function getUserLearningPaths(userId: string) {
           reason: path.replanReason || null,
         },
         totalStages: path.totalMilestones,
+        // 权威学习进度：列表卡片的百分比必须用它，不能用生成 run 的设计进度。
+        learningProgress,
         taskSummary: {
           total: totalTaskCount,
           completed: completedTaskCount,
-          progress: totalTaskCount > 0 ? Math.round((completedTaskCount / totalTaskCount) * 100) : 0
+          progress: learningProgress.percent
         }
       };
     });

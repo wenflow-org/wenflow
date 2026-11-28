@@ -7,7 +7,7 @@
  *  2) 换题信号要同时读**老师上一句**（老师主动换的数据）与**学生这一句**；
  *  3) 「要学生说的那句结论」按意图从板上撤掉，但材料与步骤一个不少。
  */
-import { decideBoardIntent, applyBoardIntent, numbersOnBoard, describeIntentForTeacher, guardTitleAgainstContent } from '../board-intent';
+import { decideBoardIntent, applyBoardIntent, numbersOnBoard, describeIntentForTeacher, guardTitleAgainstContent, shouldSkipExampleRefresh, mergeCorrectionNotes, buildCorrectionDirective, collectTurnBoardFaceText, findUnmatchedBoardReferences, referencesBoardWithoutBoardAvailable } from '../board-intent';
 import { deriveBoardFigure, openBoard, describeBoardForTeacher } from '../board-state';
 
 const splitBoard = {
@@ -335,5 +335,290 @@ describe('board-intent：结论句按意图收口', () => {
       edges: [],
     };
     expect(guardTitleAgainstContent(good).title).toBe('浮力大小：密度与排开体积的条件对照');
+  });
+});
+
+/* ────────────── 换例重绘守门（2026-11-13 修复批 4b，BOARD_MISMATCH major×3） ────────────── */
+
+describe('board-intent：changeSignal 记录换例信号的来源档位', () => {
+  const base = { kind: 'split-compare', taskType: 'model', boardNumbers: ['400', '60'] };
+
+  it('显式换词 → variant-words；换液体 → scene；反事实 → hypothetical', () => {
+    expect(decideBoardIntent({ ...base, studentText: '好', lastTeacherText: '把 800 米换成 400 米试试' }).changeSignal).toBe('variant-words');
+    expect(decideBoardIntent({ ...base, studentText: '好', lastTeacherText: '把液体换成酒精再看一次' }).changeSignal).toBe('scene');
+    expect(decideBoardIntent({ ...base, studentText: '好', lastTeacherText: '假设把顺序倒过来，先发货后付钱' }).changeSignal).toBe('hypothetical');
+  });
+
+  it('只提到板上没有的数字（同例深挖的常见形态）→ variant-numbers；无信号 → none', () => {
+    expect(decideBoardIntent({ ...base, studentText: '好', lastTeacherText: '那我们再看 300 万这处怎么记' }).changeSignal).toBe('variant-numbers');
+    expect(decideBoardIntent({ ...base, studentText: '好', lastTeacherText: '先看左栏最后那行' }).changeSignal).toBe('none');
+  });
+});
+
+describe('shouldSkipExampleRefresh（换例重绘守门，修复批 4b）', () => {
+  // u04 实证板面：右栏「付出货款 0 元/成本是存货」被换数触发重绘成「付现 60 万」——与教师开场打架
+  const financeBoard = {
+    left: { head: '利润表（权责发生制）', rows: [{ label: '营业成本 60 万', sub: '1 月发货' }] },
+    right: { head: '现金流水（收付实现制）', rows: [{ label: '付出货款 0 元', sub: '成本是存货，非本期付现' }] },
+  };
+
+  it('换数触发 + 老师本句仍在引用旧板两处内容 → 抑制重绘（同例深挖，不是换例）', () => {
+    const result = shouldSkipExampleRefresh({
+      intent: { changeSignal: 'variant-numbers' },
+      boardSpec: financeBoard,
+      teacherReply: '注意成本是存货，非本期付现，所以这里付出货款 0 元，现金还没动。',
+    });
+    expect(result.skip).toBe(true);
+    expect(result.hits.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('换数触发 + 老师在讲全新例子（旧板内容几乎不出现）→ 放行重绘', () => {
+    const result = shouldSkipExampleRefresh({
+      intent: { changeSignal: 'variant-numbers' },
+      boardSpec: financeBoard,
+      teacherReply: '我们换到第二笔生意：3 月下单、4 月交付，看看这两张表又各记多少。',
+    });
+    expect(result.skip).toBe(false);
+  });
+
+  it('旧板内容只命中 1 处 → 放行（单一词面重叠不构成「仍在讲旧例」）', () => {
+    const result = shouldSkipExampleRefresh({
+      intent: { changeSignal: 'variant-numbers' },
+      boardSpec: financeBoard,
+      teacherReply: '成本是存货这一点记住就行，我们看下个月的新单子。',
+    });
+    expect(result.skip).toBe(false);
+  });
+
+  it('显式换词（variant-words/scene）一律放行：老师明说要换，重绘是他要的动作', () => {
+    for (const changeSignal of ['variant-words', 'scene', 'hypothetical', 'none'] as const) {
+      const result = shouldSkipExampleRefresh({
+        intent: { changeSignal },
+        boardSpec: financeBoard,
+        teacherReply: '成本是存货，非本期付现；付出货款 0 元。现在把它换成酒精。',
+      });
+      expect(result.skip).toBe(false);
+    }
+  });
+
+  it('老师本句为空 → 不判（放行，不因脏数据误抑制）', () => {
+    expect(shouldSkipExampleRefresh({
+      intent: { changeSignal: 'variant-numbers' },
+      boardSpec: financeBoard,
+      teacherReply: '',
+    }).skip).toBe(false);
+  });
+});
+
+/* ────────────── 纠正语境（修复批 7，板书固化学员已纠错误 critical×2） ────────────── */
+
+describe('mergeCorrectionNotes / buildCorrectionDirective（纠正语境，修复批 7）', () => {
+  const MIS = { conceptKey: '核对试用期限档位', hypothesis: '学生误以为一年整的合同试用期上限按一个月算' };
+
+  it('误解假设并入名单（cap 5、按假设去重）', () => {
+    const prior = Array.from({ length: 5 }, (_, i) => ({ conceptKey: `k${i}`, hypothesis: `旧${i}`, turn: i }));
+    const merged = mergeCorrectionNotes(prior, [MIS], 10);
+    expect(merged).toHaveLength(5);
+    // 最旧的被挤出，新的在尾部
+    expect(merged.some((note) => note.hypothesis === MIS.hypothesis)).toBe(true);
+    expect(merged.some((note) => note.hypothesis === '旧0')).toBe(false);
+  });
+
+  it('同假设重复上报不重复入名单；空误解返回原名单', () => {
+    const first = mergeCorrectionNotes([], [MIS], 4);
+    const second = mergeCorrectionNotes(first, [{ ...MIS, conceptKey: '改名' }], 6);
+    expect(second).toHaveLength(1);
+    expect(mergeCorrectionNotes(first, [], 8)).toBe(first);
+  });
+
+  it('清除禁令含假设原文与「不得保留错误版本」', () => {
+    const directive = buildCorrectionDirective([MIS].map((m) => ({ ...m, turn: 4 })));
+    expect(directive).toContain('一个月');
+    expect(directive).toContain('不得保留');
+  });
+
+  it('无纠正记录 → 空禁令（不加重无谓 token）', () => {
+    expect(buildCorrectionDirective([])).toBe('');
+    expect(buildCorrectionDirective(undefined)).toBe('');
+  });
+});
+
+/* ────────────── 修复批 10（交流体验专项）：复发升级 + 板面答案暴露 ────────────── */
+
+describe('mergeCorrectionNotes 复发升级 / buildCorrectionDirective（修复批 10-D4）', () => {
+  const MIS = { conceptKey: 'b与d的判别', hypothesis: '学生把「有人主动清除」和「没人管过期」混为一谈' };
+
+  it('同一错形再次命中 → hits +1（留痕，不再只是静默去重）', () => {
+    const first = mergeCorrectionNotes([], [MIS], 4);
+    expect(first[0].hits).toBe(1);
+    const second = mergeCorrectionNotes(first, [{ ...MIS }], 13);
+    expect(second).toHaveLength(1);
+    expect(second[0].hits).toBe(2);
+    expect(second[0].turn).toBe(4);
+  });
+
+  it('不同错形首次出现 → hits=1；空误解仍返回原数组（身份不变）', () => {
+    const first = mergeCorrectionNotes([], [MIS], 4);
+    const second = mergeCorrectionNotes(first, [{ conceptKey: 'x', hypothesis: '另一个新错形' }], 6);
+    expect(second).toHaveLength(2);
+    expect(second.every((note) => note.hits === 1)).toBe(true);
+    expect(mergeCorrectionNotes(first, [], 8)).toBe(first);
+  });
+
+  it('hits ≥2 → 指令含升级条款（不得直接给答案，先问思路让学员产出判别）', () => {
+    const recurred = mergeCorrectionNotes(mergeCorrectionNotes([], [MIS], 4), [{ ...MIS }], 13);
+    const directive = buildCorrectionDirective(recurred);
+    expect(directive).toContain('不得直接给出答案');
+    expect(directive).toContain('怎么想的');
+  });
+
+  it('首犯（hits=1）→ 无升级条款（普通清除禁令即可）', () => {
+    const directive = buildCorrectionDirective([{ ...MIS, turn: 4, hits: 1 }]);
+    expect(directive).not.toContain('不得直接给出答案');
+  });
+});
+
+describe('collectTurnBoardFaceText（修复批 10-D1：布题轮板面答案暴露扫描源）', () => {
+  it('抽取 figures 的 spec 文本；无 spec 时回退 maskedSpec/fullSpec', () => {
+    const text = collectTurnBoardFaceText([
+      { kind: 'board', spec: { title: '四支现金流', rows: [{ label: '净占用现金', sub: '830 万元' }] } },
+      { kind: 'board', maskedSpec: { rows: [{ label: '合同负债', sub: '占住' }] } },
+    ]);
+    expect(text).toContain('净占用现金');
+    expect(text).toContain('830');
+    expect(text).toContain('合同负债');
+  });
+
+  it('非数组/空数组/无文本 figure → 空串（不参与扫描）', () => {
+    expect(collectTurnBoardFaceText(null)).toBe('');
+    expect(collectTurnBoardFaceText(undefined)).toBe('');
+    expect(collectTurnBoardFaceText([])).toBe('');
+    expect(collectTurnBoardFaceText([{ kind: 'board' }])).toBe('');
+  });
+});
+
+/* ────────────── 修复批 13-①：指认-板面交叉核对 ────────────── */
+
+describe('findUnmatchedBoardReferences（指认落空判定）', () => {
+  it('病历单形态命中：看板上「X」/标着「X」的那条线，板面无该文本', () => {
+    expect(findUnmatchedBoardReferences({
+      reply: '你先看板上「离职后补偿 → 条款效力」那条线，标着「先行给付」的那条线就是它。',
+      boardText: '竞业限制范围 竞业限制条款效力 条件期限',
+    }).misses.length).toBeGreaterThan(0);
+    expect(findUnmatchedBoardReferences({
+      reply: '标着「先行给付」的那条线就是关键。',
+      boardText: '范围 效力 条件期限',
+    }).misses).toContain('先行给付');
+  });
+
+  it('豁免：引号文本在板面上存在 → 不命中', () => {
+    expect(findUnmatchedBoardReferences({
+      reply: '看板上「净占用现金」那一行，就是三支合起来的结果。',
+      boardText: '应收账款 存货 应付账款 净占用现金 830 万元',
+    }).misses).toEqual([]);
+  });
+
+  it('豁免：引号文本是引用此前教师说过的话（引对话） → 不命中', () => {
+    expect(findUnmatchedBoardReferences({
+      reply: '就像刚才说的「钱还没付出去，所以放出来」这条口径，再看板上。',
+      boardText: '应付账款 放出 330',
+      priorTeacherText: '钱还没付出去，所以放出来——这就是应付账款的判断。',
+    }).misses).toEqual([]);
+  });
+
+  it('短引号（<4 归一字）与无指认语境的引号 → 不判', () => {
+    expect(findUnmatchedBoardReferences({
+      reply: '这个「对」字用得好。我们把「期限」讲完。',
+      boardText: '期限格 补偿格',
+    }).misses).toEqual([]);
+    expect(findUnmatchedBoardReferences({ reply: '', boardText: '' }).misses).toEqual([]);
+  });
+});
+
+/* ────────────── 修复批 15-②：无板面时的板面指认检测 ────────────── */
+
+describe('referencesBoardWithoutBoardAvailable（无板面指认判定）', () => {
+  it('病历单形态命中：无板面课教师说「直接拿刚才那个词」「板上那份」', () => {
+    expect(referencesBoardWithoutBoardAvailable(
+      '你直接看板上那份合同原文，拿刚才那个词来对。',
+    )?.snippet).toContain('板上');
+    expect(referencesBoardWithoutBoardAvailable(
+      '屏幕上这份对照表里，第8条就是红线。',
+    )).not.toBeNull();
+  });
+
+  it('豁免：否定句（「不用写在板上」）不判', () => {
+    expect(referencesBoardWithoutBoardAvailable(
+      '这题不需要写在板上，你口头把判断说给我听就行。',
+    )).toBeNull();
+  });
+
+  it('无板面指认词的回复 → 不判', () => {
+    expect(referencesBoardWithoutBoardAvailable('你把第8条的原句读出来，我们逐字对。')).toBeNull();
+    expect(referencesBoardWithoutBoardAvailable('')).toBeNull();
+  });
+});
+
+/* ────────────── 修复批 38-③：滞后引用判定（引对话豁免不再豁免旧板面对象） ────────────── */
+
+describe('findUnmatchedBoardReferences（滞后引用判定，u17L1 reeval33 实证）', () => {
+  const currentBoard = '命中链路 · 未命中链路 · 回源读库';
+  const priorBoard = '向银行借款 · 存款利息 · 还款节点';
+
+  it('病历单形态：旧板对象当前已无 + 教师此前说过 → 命中（不再豁免）', () => {
+    expect(findUnmatchedBoardReferences({
+      reply: '看板上「向银行借款」那条，接在哪个节点下？',
+      boardText: currentBoard,
+      priorTeacherText: '第 2 轮我们把「向银行借款」画到了图上。',
+      priorBoardText: priorBoard,
+    }).misses.length).toBeGreaterThan(0);
+  });
+
+  it('纯对话引用：从未上过板、教师此前说过 → 保持豁免', () => {
+    expect(findUnmatchedBoardReferences({
+      reply: '你刚才说的「重新排计划」那句，再讲一遍。',
+      boardText: currentBoard,
+      priorTeacherText: '你提到「重新排计划」。',
+      priorBoardText: priorBoard,
+    }).misses).toEqual([]);
+  });
+
+  it('当前板面存在 → 不论历史如何都放行', () => {
+    expect(findUnmatchedBoardReferences({
+      reply: '看板上「回源读库」那一步。',
+      boardText: currentBoard,
+      priorTeacherText: '回源读库。',
+      priorBoardText: '回源读库',
+    }).misses).toEqual([]);
+  });
+
+  it('无历史板面输入 → 行为与旧版一致（引对话豁免）', () => {
+    expect(findUnmatchedBoardReferences({
+      reply: '回到「向银行借款」那条。',
+      boardText: currentBoard,
+      priorTeacherText: '「向银行借款」。',
+    }).misses).toEqual([]);
+  });
+});
+
+describe('applyBoardIntent：concept-map 首轮不剧透因果边判词', () => {
+  it('askAbout=condition 时撤掉「导致/造成/产生」等因果结论边标签，保留节点与结构连线', () => {
+    const intent = decideBoardIntent({ kind: 'concept-map', taskType: 'acquire' });
+    expect(intent.askAbout).toBe('condition');
+    const out = applyBoardIntent({
+      nodes: [
+        { id: 'n1', label: '种地谋生' },
+        { id: 'n2', label: '黏着在土地上' },
+        { id: 'n3', label: '不流动' },
+      ],
+      edges: [
+        { from: 'n1', to: 'n2', label: '导致' },
+        { from: 'n2', to: 'n3', label: '造成' },
+      ],
+      takeaway: '先有种地谋生，才长出不流动与土气',
+    }, intent);
+    expect(out.takeaway).toBeUndefined();
+    expect((out.nodes as any[]).map((n) => n.label)).toEqual(['种地谋生', '黏着在土地上', '不流动']);
+    expect((out.edges as any[]).every((e) => e.label === undefined)).toBe(true);
   });
 });

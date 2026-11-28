@@ -2,8 +2,8 @@
  * R8-1 收尾刷课（同题复读）提示词规则 + filler 观测契约。
  *
  * 2026-09-29 实证：某阶段 12 课中 6 节标题逐字相同（「串联并联电功率计算的综合自测与查漏」），
- * 根因是把 `targetSubtasksForStage` 当"必须凑满的课数"用。提示词侧的修复是 stage-designer
- * 新增「同题复读禁令」规则；代码侧已有 detectStageFiller 观测（只观测不阻断）。
+ * 根因是把 `targetSubtasksForStage` 当"必须凑满的课数"用。提示词侧的修复是 path-task-design
+ * 新增「同动作复读禁令」规则；代码侧已有 detectStageFiller 观测（只观测不阻断）。
  *
  * 两个不变量：
  * ① 提示词规则必须真的编译进 md 产物（否则改 yaml 是空改）——这是 core yaml → md 编译链的回归护栏；
@@ -16,17 +16,17 @@ import { detectStageFiller, titleSimilarity } from '../stage-filler';
 // 本文件位于 backend/src/services/learning/generation/__tests__/ → 仓库根上溯 6 层
 const REPO_ROOT = path.resolve(__dirname, '../../../../../..');
 const read = (p: string) => fs.readFileSync(path.join(REPO_ROOT, p), 'utf8');
-const CORE = read('prompts/core/stage-designer.yaml');
-const MD = read('prompts/skill.stage-designer.md');
+const CORE = read('prompts/core/path-task-design.yaml');
+const MD = read('prompts/skill.path-task-design.md');
 
-describe('R8-1 同题复读禁令：提示词规则已编译进产物', () => {
+describe('R8-1 同动作复读禁令：提示词规则已编译进产物', () => {
   it('core yaml 含新规则', () => {
-    expect(CORE).toContain('同题复读禁令');
+    expect(CORE).toContain('同动作复读禁令');
   });
 
   it('编译产物 md 含新规则且编号未被顶掉（新规则只追加在末位，既有编号不动）', () => {
-    expect(MD).toContain('同题复读禁令');
-    const line = MD.split('\n').find((l) => l.includes('同题复读禁令')) || '';
+    expect(MD).toContain('同动作复读禁令');
+    const line = MD.split('\n').find((l) => l.includes('同动作复读禁令')) || '';
     // 编号随「在前方插入新规则」顺延（2026-10-26 之前的「主轴提权/体力活禁令」已把本区段
     // 从 31 推到 34）。这里只守「规则确实带编号且全表连续」，不锁死具体数字——
     // 锁死会让每次合法的中间插入都误报，反而逼人绕开测试改规则。
@@ -37,24 +37,27 @@ describe('R8-1 同题复读禁令：提示词规则已编译进产物', () => {
     expect(Math.max(...nums)).toBe(nums.length);
   });
 
-  it('补课调用规则（2026-09-30 追加）编译进产物且带编号', () => {
+  it('补课调用规则编译进产物且带编号', () => {
     expect(CORE).toContain('补课调用');
-    const line = MD.split('\n').find((l) => l.includes('补课调用（supplementRequest')) || '';
+    const line = MD.split('\n').find((l) => /^\d+\./.test(l.trimStart()) && l.includes('补课调用')) || '';
     expect(/^\d+\./.test(line.trimStart())).toBe(true);
   });
 
-  it('最新追加的规则在末位（空壳准备课，2026-10-28；应试形态任务在其前）', () => {
+  it('规则全部带编号且全表连续（2026-11-18 按「能力增量」重组后不再要求任何单条规则恒在末位）', () => {
     expect(CORE).toContain('应试形态任务');
     expect(CORE).toContain('示范题/例题/真题引用必须自带题面');
-    expect(CORE).toContain('真实交付锚');
+    expect(CORE).toContain('真实场景与判断锚');
+    expect(CORE).toContain('材料自包含与承诺自检');
     const nums = [...MD.matchAll(/^(\d+)\.\s/gm)].map((m) => Number(m[1]));
     const last = Math.max(...nums);
-    const line = MD.split('\n').find((l) => l.includes('禁止「空壳准备课」')) || '';
-    expect(line.trimStart().startsWith(`${last}.`)).toBe(true);
-    // 既有的「应试形态任务」仍需带编号，只是不再要求它恒为末位
-    const examLine = MD.split('\n').find((l) => l.includes('应试形态任务')) || '';
-    expect(/^\d+\./.test(examLine.trimStart())).toBe(true);
-    // 编号连续：追加不跳号、不夹塞
+    for (const needle of ['禁止「空壳准备课」', '应试形态任务', '材料自包含与承诺自检']) {
+      // 只取带编号的规则行：inputs 的 desc 里也会引用规则名，不筛编号会误取到那句引用
+      const line = MD.split('\n').find((l) => /^(\d+)\.\s/.test(l.trimStart()) && l.includes(needle)) || '';
+      expect(/^(\d+)\.\s/.test(line.trimStart())).toBe(true);
+    }
+    // 编号连续、不跳号、不夹塞：有人把规则插到中间而不重排编号，这两条会失守
+    expect(nums.length).toBeGreaterThan(30);
+    expect(new Set(nums).size).toBe(nums.length);
     expect(nums[last - 1]).toBe(last);
   });
 
@@ -70,11 +73,11 @@ describe('R8-1 同题复读禁令：提示词规则已编译进产物', () => {
   });
 
   it('core yaml 与 md 的规则内容一致（防 md 被手工改回而 yaml 没跟上）', () => {
-    const yamlRule = CORE.split('\n').find((l) => l.includes('同题复读禁令')) || '';
-    const mdRule = MD.split('\n').find((l) => l.includes('同题复读禁令')) || '';
+    const yamlRule = CORE.split('\n').find((l) => l.includes('同动作复读禁令')) || '';
+    const mdRule = MD.split('\n').find((l) => l.includes('同动作复读禁令')) || '';
     // md 行首是「31. 」，剥掉编号后正文应与 yaml 的 `- ` 之后一致
-    expect(mdRule.replace(/^\d+\.\s*/, '')).toContain('同题复读禁令');
-    expect(yamlRule.replace(/^\s*-\s*/, '')).toContain('同题复读禁令');
+    expect(mdRule.replace(/^\d+\.\s*/, '')).toContain('同动作复读禁令');
+    expect(yamlRule.replace(/^\s*-\s*/, '')).toContain('同动作复读禁令');
   });
 });
 
@@ -115,7 +118,8 @@ describe('R8-1 与 detectStageFiller 的边界一致', () => {
     // 「回补→重推」相似度约 0.63 < 0.7 阈值 → 检测器不报；这正是提示词要管的区间
     const sim = titleSimilarity('回补三角函数的定义与基本性质', '合上书重推三角函数典型例题');
     expect(sim).toBeLessThan(0.7);
-    // 但规则 28/31 已要求收口课必须定义新认知增量或具体产出物
-    expect(CORE).toContain('新认知增量或具体产出物');
+    // 但收口课规则已要求综合实战（无提示条件下连续应用到带陷阱的新例）——2026-11-09 去「产出物」措辞后的新口径
+    expect(CORE).toContain('综合实战');
+    expect(CORE).toContain('无提示条件');
   });
 });

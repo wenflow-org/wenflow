@@ -1,9 +1,10 @@
 /**
  * 幽灵课 / 弃跑状态泄漏拦截 + F2 入队侧收紧（2026-10-06 修复轮）。
  *
- * A. 非正常终态（`endReason==='learner-abandoned'` 等）的会话**仍然收束**（状态机照常闭合、wrapup 照常落库、
- *    调用方轮询/清场逻辑不变），但**不写正式轨**：learner_evidence（lesson:completed 事件不带 userId）、
- *    learning_metrics（session-wrapup / session_load）、记忆回写（FSRS trace）、误解台账、休眠信号、
+ * A. 非正常终态（`endReason==='learner-abandoned'` 等）的会话**仍然收束**（状态机照常闭合到 completed，
+ *    wrapup 按设计留 NULL——调用方只能按 status 判定闭合、不得依赖 wrapup，见 #239），
+ *    但**不写正式轨**：learner_evidence（lesson:completed 事件不带 userId）、
+ *    learning_metrics（teaching-wrapup / session_load）、记忆回写（FSRS trace）、误解台账、休眠信号、
  *    检查点留痕、aux 课后刷新链一律跳过，只落一条审计日志。
  * B. `review:completed` 只在 endSession **真正成功**（completed + wrapup，且非弃跑）后入队；
  *    抛错 / processing 时入队为 0。
@@ -31,6 +32,7 @@ const mockRecordSessionOutcome = jest.fn();
 const mockMarkMisconceptionsAddressed = jest.fn();
 const mockRecordChurnRiskAtFinalize = jest.fn();
 const mockRecordCheckpointAttemptEvidence = jest.fn();
+const mockRecordDistressAbandonEvidence = jest.fn();
 
 jest.mock('../../../config/database', () => ({
   __esModule: true,
@@ -89,6 +91,9 @@ jest.mock('../ReplanAdvisoryService', () => ({
 jest.mock('../ReplanAttributionService', () => ({
   replanAttributionService: { attribute: jest.fn() },
   isCalibratableDirection: jest.fn().mockReturnValue(false),
+}));
+jest.mock('../../learner/distress-signal', () => ({
+  recordDistressAbandonEvidence: (...args: unknown[]) => mockRecordDistressAbandonEvidence(...args),
 }));
 jest.mock('../../learner/LearnerSnapshotService', () => ({
   learnerSnapshotService: {
@@ -222,8 +227,8 @@ beforeEach(() => {
   mockPrepareSessionScoreCommit.mockResolvedValue({
     userId: 'user-1',
     expectedRevision: 3,
-    sourceKey: 'session-wrapup:sess-abandon-1',
-    data: { sourceKey: 'session-wrapup:sess-abandon-1' },
+    sourceKey: 'teaching-wrapup:sess-abandon-1',
+    data: { sourceKey: 'teaching-wrapup:sess-abandon-1' },
     metrics: { lss: 6.1, ktl: 5.2, lf: 4.3, lsb: -1.2, timestamp: new Date().toISOString() },
   });
   mockCommitSessionLoadMetric.mockResolvedValue(undefined);
@@ -231,6 +236,7 @@ beforeEach(() => {
   mockMarkMisconceptionsAddressed.mockResolvedValue(undefined);
   mockRecordChurnRiskAtFinalize.mockResolvedValue(undefined);
   mockRecordCheckpointAttemptEvidence.mockResolvedValue(undefined);
+  mockRecordDistressAbandonEvidence.mockResolvedValue(undefined);
 });
 
 describe('isAbnormalSessionClosure 判定口径', () => {
@@ -310,7 +316,7 @@ describe('弃跑/非正常终态收束：只闭合状态机，不写正式轨', 
     expect(event.type).toBe('lesson:completed');
     expect(event.userId).toBeNull();
 
-    // ③ learning_metrics：session-wrapup 的 metricCommit 为 null（第 6 参），session_load 不写
+    // ③ learning_metrics：teaching-wrapup 的 metricCommit 为 null（第 6 参），session_load 不写
     expect(mockPrepareSessionScoreCommit).not.toHaveBeenCalled();
     expect(mockCompleteWithEvent.mock.calls[0][5]).toBeNull();
     expect(mockCommitSessionLoadMetric).not.toHaveBeenCalled();
@@ -324,12 +330,31 @@ describe('弃跑/非正常终态收束：只闭合状态机，不写正式轨', 
     expect(mockRecordChurnRiskAtFinalize).not.toHaveBeenCalled();
     expect(mockRecordCheckpointAttemptEvidence).not.toHaveBeenCalled();
 
+    // ④b 控制面安全阀（P0-2）：只落一条弃课控制事件，不写学习指标/分数
+    expect(mockRecordDistressAbandonEvidence).toHaveBeenCalledTimes(1);
+    expect(mockRecordDistressAbandonEvidence.mock.calls[0][0]).toMatchObject({
+      userId: 'user-1',
+      sessionId: 'sess-abandon-1',
+      endReason: 'learner-abandoned',
+    });
+
     // ⑤ aux 课后刷新链（快照/状态评审/概念归并/概念负担/备课）不触发
     expect(mockRefreshDashboardGuidance).not.toHaveBeenCalled();
     expect(mockRefreshLearnerStateReview).not.toHaveBeenCalled();
     expect(mockRefreshConceptConsolidator).not.toHaveBeenCalled();
     expect(mockWarmConceptLoad).not.toHaveBeenCalled();
     expect(mockPrepareNextLesson).not.toHaveBeenCalled();
+  });
+
+  it('路径调整的一键清场（operationId=abandon:）不落弃课控制信号', async () => {
+    mockClaimFinalization.mockResolvedValue({
+      status: 'claimed',
+      operationId: 'abandon:sess-abandon-1',
+      leaseOwner: 'lease-1',
+      session: session({ status: 'finalizing' }),
+    });
+    await endSession('sess-abandon-1', 'learner-abandoned', 7, 'abandon:sess-abandon-1');
+    expect(mockRecordDistressAbandonEvidence).not.toHaveBeenCalled();
   });
 
   it('正常收束（manual-end）：同一 fixture 下正式轨逐项仍然写（对照，防误伤）', async () => {
@@ -425,5 +450,41 @@ describe('弃跑/非正常终态收束：只闭合状态机，不写正式轨', 
       impactedDimensions: ['wrapup.summary', 'wrapup.evaluation'],
       mitigationApplied: 'summary-only-fallback',
     }));
+  });
+});
+/**
+ * #200：`lesson:completed` 事件载荷里的可见对话切片只带 role/content。
+ *
+ * 下游唯一消费者是 profile-lesson-enrich，其输入类型
+ * （skills/profile-lesson-enrich/index.ts:66）只有 `{ role, content }`；
+ * 曾经额外带 `analysis`（每回合的判读块），抽取后无人读取，只是把重复内容塞进持久化载荷。
+ * 这里直接读领域事件的 data，故能抓住"又有人把 analysis 加回去"。
+ */
+describe('#200 lesson:completed 载荷：可见对话切片只带 role/content', () => {
+  it('消息自带 analysis 判读块时不进入事件载荷', async () => {
+    mockClaimFinalization.mockResolvedValue({
+      status: 'claimed',
+      operationId: 'end-op-1',
+      leaseOwner: 'lease-1',
+      session: session({
+        status: 'finalizing',
+        messages: [
+          { role: 'user', content: '开始吧', analysis: { understanding: '浅层' } },
+          { role: 'assistant', content: '好', analysis: { loadIndex: 3 } },
+        ],
+      }),
+    });
+
+    await endSession('sess-abandon-1', 'manual-end', 7, 'end-op-dialogue');
+
+    // completeWithEvent(sessionId, operationId, leaseOwner, payload, event, metricCommit)
+    const event = mockCompleteWithEvent.mock.calls[0][4];
+    expect(event.type).toBe('lesson:completed');
+    const dialogue = event.data.visibleDialogueContext;
+    expect(dialogue).toHaveLength(2);
+    for (const item of dialogue) {
+      expect(Object.keys(item).sort()).toEqual(['content', 'role']);
+    }
+    expect(dialogue[0]).toEqual({ role: 'user', content: '开始吧' });
   });
 });

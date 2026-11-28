@@ -5,7 +5,7 @@
  * （实测 2037/2037），两者叠加使 `primaryConcepts` 恒为 `[]`；`prerequisiteConcepts` 又按
  * `primaryConcepts` 过滤 → **结构性永远为空**。整条"图 → 上游闭包 → 教学上下文"的链在这里断掉。
  *
- * 修复后：种子取自 `kcAnnotation.taskKcLinks`（kc-mapper 产出，含契约漂移归一），
+ * 修复后：种子取自 `kcAnnotation.taskKcLinks`（path-kc-mapping 产出，含契约漂移归一），
  * 取不到时回落任务自身的 canonical 概念；前置筛选改为按 `source` 区分真上游与回落口径。
  */
 import { buildTaskKnowledgeSeeds, pickPrerequisiteConcepts } from '../TeachingContextBuilder';
@@ -31,6 +31,67 @@ describe('buildTaskKnowledgeSeeds（本课知识组件种子）', () => {
     const seeds = buildTaskKnowledgeSeeds({ task: { title: '圈出内层函数' }, path: pathWithKcs, resolvedConcept: resolved });
     expect(seeds.map((s) => s.name)).toEqual(['识别复合结构', '验证导数配对']);
     expect(seeds.every((s) => s.status === 'pending' && s.progress === 0)).toBe(true);
+  });
+
+  it('标题收口不一致（issue #179）：annotation 存原始标题、DB 存 sanitize 后标题 → 仍能对上', () => {
+    // path-kc-mapping 拿到 path-task-design 的原始标题；subtasks 落库前 sanitizeUserFacingText 把「回捞」→「回顾」，
+    // teaching 侧拿 DB 标题回来查。两侧必须共用同一收口，否则这条链必断（KC 粒度静默丢空）。
+    const rawTitlePath = {
+      aiPromptTemplate: JSON.stringify({
+        kcAnnotation: {
+          taskKcLinks: [{ taskTitle: '回捞学科全景框架并校准理论映射', linkedKCs: ['kc-1a'] }],
+          kcGraph: { nodes: [{ kcId: 'kc-1a', name: '学科全景框架', taxonomy: 'conceptual' }] },
+        },
+      }),
+    };
+    const seeds = buildTaskKnowledgeSeeds({
+      task: { title: '回顾学科全景框架并校准理论映射' }, // subtasks 表里的落库值
+      path: rawTitlePath,
+      resolvedConcept: resolved,
+    });
+    expect(seeds.map((s) => s.name)).toEqual(['学科全景框架']);
+  });
+
+  it('同题不同任务（issue #179）：稳定键 taskId 各归其主，不共享第一条链接', () => {
+    // 同一标题的不同任务在 kcAnnotation 里各有一条链接（渐进设计逐阶段产出后并集）。
+    // 连接键必须用写侧绑定的 subtasks.id，否则读侧 find 取首条 → 后一条任务挂到前一条的 KC。
+    const sameTitlePath = {
+      aiPromptTemplate: JSON.stringify({
+        kcAnnotation: {
+          taskKcLinks: [
+            { taskTitle: '复述清单', linkedKCs: ['kc-a'], taskId: 'st_1' },
+            { taskTitle: '复述清单', linkedKCs: ['kc-b'], taskId: 'st_2' },
+          ],
+          kcGraph: { nodes: [
+            { kcId: 'kc-a', name: 'A 能力' },
+            { kcId: 'kc-b', name: 'B 能力' },
+          ] },
+        },
+      }),
+    };
+    const first = buildTaskKnowledgeSeeds({ task: { id: 'st_1', title: '复述清单' }, path: sameTitlePath, resolvedConcept: resolved });
+    const second = buildTaskKnowledgeSeeds({ task: { id: 'st_2', title: '复述清单' }, path: sameTitlePath, resolvedConcept: resolved });
+    expect(first.map((s) => s.name)).toEqual(['A 能力']);
+    expect(second.map((s) => s.name)).toEqual(['B 能力']);
+  });
+
+  it('旧标注无 taskId（issue #179）：同题多条取并集，不再静默只取首条', () => {
+    const legacyPath = {
+      aiPromptTemplate: JSON.stringify({
+        kcAnnotation: {
+          taskKcLinks: [
+            { taskTitle: '复述清单', linkedKCs: ['kc-a'] },
+            { taskTitle: '复述清单', linkedKCs: ['kc-b'] },
+          ],
+          kcGraph: { nodes: [
+            { kcId: 'kc-a', name: 'A 能力' },
+            { kcId: 'kc-b', name: 'B 能力' },
+          ] },
+        },
+      }),
+    };
+    const seeds = buildTaskKnowledgeSeeds({ task: { id: 'st_1', title: '复述清单' }, path: legacyPath, resolvedConcept: resolved });
+    expect(seeds.map((s) => s.name)).toEqual(['A 能力', 'B 能力']);
   });
 
   it('契约漂移：linkedKCs 缺失时认 kcIds / linkedKcIds / kcs', () => {

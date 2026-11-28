@@ -25,6 +25,12 @@ describe('live.timeAgo', () => {
     expect(timeAgo('2026-08-13T11:59:40')).toBe('刚刚');
   });
 
+  it('未来时间超过容忍窗口 → 如实给出 N 小时后 / N 天后（模拟日不再读成「刚刚」）', () => {
+    // 2026-11-09 跨日核查：虚拟学习者的模拟日业务时间落在未来，原先一律「刚刚」
+    expect(timeAgo('2026-08-13T15:00:00')).toBe('3 小时后');
+    expect(timeAgo('2026-08-16T12:00:00')).toBe('3 天后');
+  });
+
   it('分钟 / 小时 / 天分级', () => {
     expect(timeAgo('2026-08-13T11:55:00')).toBe('5 分钟前');
     expect(timeAgo('2026-08-13T10:00:00')).toBe('2 小时前');
@@ -32,8 +38,9 @@ describe('live.timeAgo', () => {
     expect(timeAgo('2026-08-08T12:00:00')).toBe('5 天前');
   });
 
-  it('超过 30 天 → 本地化日期', () => {
-    expect(timeAgo('2026-07-01T12:00:00')).toMatch(/\//);
+  it('超过 30 天 → 绝对日期 YYYY-MM-DD（不再出斜杠日期）', () => {
+    expect(timeAgo('2026-07-01T12:00:00')).toBe('2026-07-01');
+    expect(timeAgo('2026-07-01T12:00:00')).not.toMatch(/\//);
   });
 });
 
@@ -211,11 +218,11 @@ describe('live.mapLogsToSpans（P1 消息列语义 + 网关配对 + 状态映射
     // 实测场景：网关 11.4s / skill 25.6s，两条记录写出时间差 4.2s > 固定窗口 1500ms
     const spans1 = mapLogsToSpans([
       { id: 'g1', traceId: 'tr:long', createdAt: '2026-08-13T10:00:00.000', executionLayer: 'api-gateway', durationMs: 11400, status: 'success' },
-      { id: 's1', traceId: 'tr:long', createdAt: '2026-08-13T10:00:04.200', executionLayer: 'skill', durationMs: 25600, status: 'success', agentId: 'skill:virtual-learner-learn-turn-simulator' }
+      { id: 's1', traceId: 'tr:long', createdAt: '2026-08-13T10:00:04.200', executionLayer: 'skill', durationMs: 25600, status: 'success', agentId: 'skill:simulation-learn-turn' }
     ]);
     expect(spans1).toHaveLength(1);
     expect(spans1[0].gatewayDurMs).toBe(11400);
-    expect(spans1[0].agent).toBe('virtual-learner-learn-turn-simulator');
+    expect(spans1[0].agent).toBe('simulation-learn-turn');
   });
 
   it('W2 修窗：短调用仍受 1500ms 兜底窗口约束（长耗时网关行不误配短 skill 行）', () => {

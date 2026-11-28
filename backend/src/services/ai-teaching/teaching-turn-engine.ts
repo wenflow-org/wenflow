@@ -9,32 +9,51 @@
  */
 import { logger } from '../../utils/logger';
 import { runBackgroundTask } from '../background-task-tracker.service';
-import { executeSkill, executeSkillWithResult, auxSkillDefinitionMap, peerAgentDefinition } from '../../skills';
+import { executeSkill, peerAgentDefinition } from '../../skills';
 import { teachingTurnAgentDefinition } from '../../skills/teaching-turn';
-import type { SessionWrapupArtifact } from '../../skills/session-wrapup';
+import type { SessionWrapupArtifact } from '../../skills/teaching-wrapup';
 import { TeachingOperationLeaseGuard } from './TeachingOperationLeaseGuard';
-import { teachingSessionRepository, type TeachingSessionRecord, type TeachingImage, type TeachingDiagram } from './TeachingSessionRepository';import { knowledgeStateService, COMPLETION_TARGET_PROGRESS_FLOOR } from './KnowledgeStateService';
+import { teachingSessionRepository, type TeachingImage, type TeachingDiagram, type TeachingFigure } from './TeachingSessionRepository';import { } from './KnowledgeStateService';
 import { peerTriggerService } from './PeerTriggerService';
-import { buildTeachingScenarioContext, type TeachingScenarioContext } from './TeachingContextBuilder';
+import { buildTeachingScenarioContext, } from './TeachingContextBuilder';
+import {
+  buildBranchDirective,
+  buildLessonContract,
+  buildLessonReport,
+  normalizeBranchState,
+  type ExitTicket,
+  type LessonContract,
+  type LessonReport,
+} from './lesson-contract';
 import { fenceLearnerMessagesForModel } from './input-fence';
 import { memoryTraceService } from '../memory/memory-trace.service';
 import { recordMisconceptions, rerouteMisconceptionConceptKey } from '../learner/misconception-ledger.service';
 import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
-import { CHECKPOINT_MAX_ATTEMPTS, checkpointRhythmMinTurns, parseSessionArtifacts, resolveCheckpointConceptAttribution } from './checkpoint-shared';
-import { shouldDeferCompletionForClosure } from './teaching-closure';
+import { parseSessionArtifacts, resolveCheckpointConceptAttribution, resolveUnderstandingReading } from './checkpoint-shared';
+import { applyVoidPendingCheckpoint } from './checkpoint-void';
 import {
   promoteSupplementSlot,
   fetchSupplementMaterial,
+  fetchSupplementMaterialSync,
+  supplementStatusForScenario,
+  supplementSyncPlan,
+  planStudentLinkRead,
+  readStudentLink,
+  buildSupplementPayload,
   type SupplementSlot,
+  type SupplementSyncOutcome,
 } from './teaching-supplement.service';
-import { normalizeForKeywordMatch } from './checkpoint-shared';
+import { getRequestContext } from '../../gateway/api-gateway/context';
+import { CHECKPOINT_MAX_ATTEMPTS, normalizeForKeywordMatch } from './checkpoint-shared';
 import {
   TeachingCheckpoint,
-  buildCheckpointCodeArbitration,
   checkpointForMessageResult,
   getPendingCheckpoint,
   inheritTeachingState,
+  isCheckpointAnswerAlreadyGiven,
   isDuplicateCheckpointQuestion, normalizeCheckpointWithTelemetry,
+  isCheckpointRetryCoolingDown,
+  hasOnlyAlreadyFailedGaps,
   recordAnchorProbeResult,
   recordCheckpointAttemptEvidence,
   recordCheckpointResultEvidence,
@@ -44,12 +63,9 @@ import {
   } from './teaching-checkpoint';
 import { resolveCheckpointPrediction } from './checkpoint-prediction';
 import {
-  extractWarmupOutcomes,
   markWarmupAsked,
   mergeWarmupOutcomes,
-  pendingWarmupForModel,
   resolveTurnMemoryWarmup,
-  stripWarmupPoints,
 } from './teaching-warmup';
 import {
   LearnStage,
@@ -58,11 +74,9 @@ import {
   buildLearnerStateContext,
   buildPathBackgroundContext,
   buildTeachingControlContext,
-  deriveTeachingRuntimeSignals,
   detectEndIntent,
   determineNextStage,
   extractTeachingStateMetrics,
-  withTimeout,
   withTimeoutSignal,
 } from './teaching-classroom-flow';
 import {
@@ -71,183 +85,77 @@ import {
   hasPrematureNextStepLanguage,
   normalizeFrozenKnowledgeState,
   normalizeKnowledgePoints,
-  reconcileTeachingKnowledgeState,
 } from './teaching-knowledge-state';
-import { buildDeterministicOpening, pickPeerStrategy, collectPeerHistory, OPENING_GENERATION_TIMEOUT_MS, COMPLETION_TURNS_BACKSTOP } from './teaching-session-views';
-import { generateTeachingVisual, buildVisualOpportunity, detectExerciseLeakInReply, hasDanglingFigureReference, stripDanglingFigureReferences, paletteOfSubject, shouldEmitFigureAmong, figureKindCap, figureRestatesReply, stripInLessonAnnotations, maskFigureForQuestion, resolveFigureMaxPerSession, collectFigureNumbers, collectReplyNumbers, figureNumbersFightReply } from './teaching-visual.service';
-import type { TeachingOpening, ProcessStudentMessageOptions } from './AITeachingCoordinator';
+import { pickPeerStrategy, collectPeerHistory, ensureConfusionMaterialOnScreen } from './teaching-session-views';
+import { generateTeachingVisual, buildVisualOpportunity, detectExerciseLeakInReply, detectArgumentClassificationAsk, hasDanglingFigureReference, stripDanglingFigureReferences, paletteOfSubject, shouldEmitFigureAmong, figureRestatesReply, stripInLessonAnnotations, maskFigureForQuestion, resolveFigureMaxPerSession, collectFigureNumbers, collectReplyNumbers, figureNumbersFightReply } from './teaching-visual.service';
+import { isArgumentClassificationTask } from './teaching-argument-task';
+
+import type { ProcessStudentMessageOptions } from './AITeachingCoordinator';
 import { normalizeTaskTypeForMetrics } from './AITeachingCoordinator';
+import { emitEarlyReplyDelta } from './teaching-stream-emit';
 import { learningStateService, type LearningStateMetrics } from '../learning/learning-state.service';
 import type { TeachingSessionMessage } from './TeachingSessionRepository';
 import type { TeachingTurnOutput } from '../../skills/teaching-turn';
-import { findArithmeticMismatches, describeMismatchesForRepair } from './teaching-arithmetic-guard';
-import { repairContradictedPassedVerdict, shouldGuardReplyForFailedConcept, stripAffirmationsOnFailedVerdict } from './checkpoint-feedback-guard';
+import { evaluateTeachingTurn } from './teaching-turn-evaluation';
+import { resolveTurnPhaseView } from './teaching-turn-phase';
+import { runTeachingReplyGuards } from './teaching-turn-reply-guards';
+import {
+  describeCorrectAnswer,
+} from './checkpoint-feedback-guard';
 import { assessAdjacentRepetition, findPreviousAssistantReply } from './teaching-repetition-guard';
-import { decideBoardIntent, numbersOnBoard } from './board-intent';
+import { decideBoardIntent, numbersOnBoard, shouldSkipExampleRefresh, mergeCorrectionNotes, buildCorrectionDirective, collectTurnBoardFaceText, type BoardCorrectionNote } from './board-intent';
 import { applyBoardOp } from './board-controller';
-import { boardFigureForRender, describeBoardForTeacher, openBoard, type BoardState } from './board-state';
-import { designBoard } from './board-designer.service';
+import { BOARD_DESIGN_BASE_INSTRUCTION, boardPromptInputForTeacher, decideBoardAttachment, isDegenerateFirstBoard, openBoard, type BoardState } from './board-state';
+import { designBoard } from './teaching-board-design.service';
+import {
+  isLearnerConfusionSignal,
+  lessonPhaseSummary,
+  normalizeLessonPhaseState,
+  settleLessonPhase,
+  type LessonPhaseState,
+} from './lesson-phase';
+import {
+  BOARD_DESIGN_MAX_ATTEMPTS,
+  BOARD_LESSON_PLAN_INSTRUCTION,
+  boardSegmentCount,
+  isAxisCompatible,
+  resolveBoardMaterial,
+  revealBoardTo,
+} from './board-lesson';
+import { planVisualFigure, intentFromOpportunity, shouldDeferWholeStructureFigure } from './visual-planner';
+import { extractTeacherNumberBindings, maskMismatchedBoardNumberLabels } from './board-intent';
 import { recordDegradation } from '../../skills/degradation-telemetry';
 import type { ReplanAdvisory } from './ReplanAdvisoryService';
 import {
-  AI_TEACHING_AGENT_ID,
-  appendTimestamp,
   buildTeachingTurnInput,
   extractPeerDebug,
   extractTeachingOutput,
   extractTeachingPromptDebug,
   requireTeachingRevision,
 } from './teaching-turn-shared';
+import {
+  ensureCheckpointQuestionVisible,
+  assertLearnerTurnInput,
+  buildUpdatedMessages,
+  gradePendingExitTicket,
+  buildContractGapDirective,
+  stripLearnerNarrationOpening,
+  figureGateSnapshot,
+} from './teaching-turn-preparation';
 
 /**
- * 软收口知识地板（2026-09-25 训练局 P1）：老师语义明确收课且无 pending 点时，
- * 平均目标进度达到此值即允许完成。低于硬门禁（80）但高于"刚起步"（30 上下）——
- * 轻量任务（单知识点）常停在 70，硬门禁永远够不着，课就永远收不了。
+ * 补充材料同轮复调的进度事件（2026-11-23）：经请求级流式通道下发（路由翻译为 SSE
+ * `progress` 事件），前端在「正在查阅外部资料：…」状态行提示。非流式/测试上下文无
+ * streamRequest 时静默——进度提示永不影响主流程。
  */
-const SOFT_COMPLETION_PROGRESS_FLOOR = 60;
-/**
- * scope-out 最小轮数：开课种子注入的范围外点（后续章节概念）要在这个轮数之后
- * 仍「pending+零进度+从未申报」才允许摘出收束判定。太松会误摘教师计划后置教的点，
- * 太紧则单点轻量任务等不到排除。4 轮 = 教师有充足机会触碰范围内任一点。
- */
-export const COMPLETION_SCOPE_OUT_MIN_TURNS = 4;
-
-/**
- * 算式修复重调预算（2026-10-08 内容正确性专项）：主回合 300s 硬帽内，
- * 已耗时 <150s 才允许重调，重调自身 90s 超时——总耗时恒不破 300s 帽。
- */
-const ARITHMETIC_REPAIR_BUDGET_MS = 150_000;
-const ARITHMETIC_REPAIR_TIMEOUT_MS = 90_000;
-
-/**
- * 收束判定的「本课范围」视图（纯函数，供单测）。
- * 开课种子会把画像 struggleConcepts（往往是后续章节的概念）注入目标集，单任务课堂
- * 可能整节都教不到——这些点把 noPendingPoints/平均进度永久压死，三条收束路径全部失效
- * （实测：西瓜书绪论课被第 2-3 章种子点卡到 40 轮 timebox 硬跳，XIAOCHEN-REVIEW-20261002 P0-1）。
- * 排除判据：本轮教师申报里没有它（本轮在教=在范围内），且已过 COMPLETION_SCOPE_OUT_MIN_TURNS 轮。
- */
-export function resolveCompletionScope<T extends { name: string; status?: string; progress?: number }>(
-  mergedKnowledge: T[],
-  declaredThisTurnNames: Iterable<string>,
-  teachingTurns: number
-): { inScope: T[]; outOfScopeNames: Set<string> } {
-  const declared = new Set(
-    Array.from(declaredThisTurnNames).map((name) => String(name || '').trim().toLowerCase()).filter(Boolean)
-  );
-  const isOutOfScope = (point: { name: string; status?: string; progress?: number }): boolean => {
-    if (teachingTurns < COMPLETION_SCOPE_OUT_MIN_TURNS) return false;
-    if (declared.has(point.name.trim().toLowerCase())) return false;
-    return point.status === 'pending' && (Number(point.progress) || 0) === 0;
-  };
-  const inScope = mergedKnowledge.filter((point) => !isOutOfScope(point));
-  const outOfScopeNames = new Set(
-    mergedKnowledge.filter((point) => isOutOfScope(point)).map((point) => point.name.trim().toLowerCase())
-  );
-  return { inScope, outOfScopeNames };
-}
-/** 老师"今天就到这儿 / 这一节就齐了"式收课话术（reply 里出现即视为收课信号） */
-const CLOSING_REPLY_PATTERNS: RegExp[] = [
-  /今天(就)?(到这儿|到这里|收到这儿|就到这)/,
-  /这节课?(就)?(到这儿|到这里|结束了)/,
-  /这一?节(就)?齐了/,
-  /(我们)?(先|就)(到这|到这里)/,
-];
-
-export async function generateOpening(context: TeachingScenarioContext): Promise<TeachingOpening> {
-  const runtimeSignals = deriveTeachingRuntimeSignals(context);
-  const openingMode: TeachingOpening['mode'] = context.taskType === 'project'
-    || context.taskType === 'practice'
-    || runtimeSignals.confidenceLevel === 'anxious'
-    ? 'example-first'
-    : runtimeSignals.recentTrend === 'improving'
-      && runtimeSignals.recommendedPacing !== 'slow'
-      ? 'predict'
-      : 'self-assess';
-  let parsed: any = null;
+function emitSupplementProgress(stage: 'searching' | 'fusing' | 'reading-link', topic: string): void {
   try {
-    const result = await withTimeoutSignal(
-      (signal) => executeSkillWithResult(auxSkillDefinitionMap['teaching-opening-generator'], {
-        subject: context.subject,
-        topic: context.topic,
-        taskTitle: context.taskTitle,
-        taskDescription: context.taskDescription,
-        taskType: context.taskType,
-        pathSummary: context.pathProgress.pathSummary,
-        currentMilestoneTitle: context.pathProgress.currentMilestoneTitle,
-        learner: {
-          confidenceLevel: runtimeSignals.confidenceLevel,
-          recentTrend: runtimeSignals.recentTrend,
-          recommendedPacing: runtimeSignals.recommendedPacing,
-        },
-        openingMode,
-        ...(context.learningSignal ? { learningSignal: context.learningSignal } : {}),
-        ...(context.lastLessonRecap ? { lastLessonRecap: context.lastLessonRecap } : {}),
-        ...(context.priorLearningContext ? { priorLearningContext: context.priorLearningContext } : {}),
-        // 画像/学情锚/任务目标（2026-10-14）：开场此前只看到课程文本+三个运行信号，
-        // 两个不同人设的首课载荷逐字节相同。缺省字段不进载荷（与 recap 同一口径）。
-        ...(context.learnerPersona ? { learnerPersona: context.learnerPersona } : {}),
-        ...(context.schoolAnchor.background || context.schoolAnchor.baselineEvidence
-          ? { schoolAnchor: context.schoolAnchor }
-          : {}),
-        ...(context.taskProfile.learningObjectives.length || context.taskProfile.coreConcept
-          ? {
-            taskProfile: {
-              learningObjectives: context.taskProfile.learningObjectives,
-              coreConcept: context.taskProfile.coreConcept,
-            },
-          }
-          : {}),
-        __prompt: {
-          userId: context.userId,
-          taskId: context.taskId,
-          requestPath: '/services/ai-teaching/generate-opening',
-          callerAgentId: AI_TEACHING_AGENT_ID,
-        },
-      }, { abortSignal: signal }),
-      OPENING_GENERATION_TIMEOUT_MS,
-      'OPENING_GENERATION_TIMEOUT'
-    );
-    parsed = result.success && result.output ? result.output : null;
-  } catch (error) {
-    // 开场生成失败：降级为确定性开场兜底，保证开课链路在模型不可用时仍可用。
-    logger.warn('[AITeaching] 开场交互块生成失败，降级为确定性开场', {
-      error: error instanceof Error ? error.message : String(error),
-      userId: context.userId,
-      taskId: context.taskId,
-      topic: context.topic,
-    });
-    return buildDeterministicOpening(context);
+    getRequestContext()?.streamRequest?.onStream?.({ type: 'progress', stage, topic });
+  } catch {
+    // 进度事件失败不追责
   }
-
-  if (parsed) {
-    return parsed as TeachingOpening;
-  }
-
-  logger.warn('[AITeaching] 开场交互块缺少有效结构，降级为确定性开场', {
-    userId: context.userId,
-    taskId: context.taskId,
-    topic: context.topic,
-  });
-  return buildDeterministicOpening(context);
 }
-
-/**
- * 出图闸门的库侧快照：会话总数、该图型数、已落库的图。
- * 判据必须取自库（侧表），不用回合内存快照——2026-10-22 复核 744 张图，
- * 会话上限 4 与同骨架去重两道闸门在真课里一次都没触发（单课最多 12 张）。
- */
-async function figureGateSnapshot(sessionId: string, kind: unknown) {
-  const key = String(kind || 'position-line');
-  // 共享白板是任务级持久板书，不是「一次性配图」：不计入会话图配额，也不参与同骨架去重。
-  const figures = (await teachingSessionRepository.listFigures(sessionId))
-    .filter((figure) => (figure as { board?: boolean }).board !== true);
-  const kindCount = figures.reduce(
-    (n, figure) => n + (String((figure as { kind?: string })?.kind || 'position-line') === key ? 1 : 0),
-    0,
-  );
-  return { figures, total: figures.length, kindCount, kindCap: figureKindCap(key) };
-}
-
+export { generateOpening, appendExitTicketToReply, ensureCheckpointQuestionVisible, stripLearnerNarrationOpening, resolveCompletionScope, computeLearnerShortAckStreak, hasUnverifiablePriorClaim, COMPLETION_SCOPE_OUT_MIN_TURNS } from './teaching-turn-preparation';
 export async function processStudentMessage(
   sessionId: string,
   message: string,
@@ -259,6 +167,8 @@ export async function processStudentMessage(
   images?: TeachingImage[];
   /** 课堂结构图（2026-09-27 双通道重构）——mermaid 源码，前端确定性渲染，内联在回复里 */
   diagrams?: TeachingDiagram[];
+  /** 位置线/白板等确定性 SVG 图——2026-11-11：模拟链路需要把它交给虚拟学习者，否则学员"看不见图" */
+  figures?: TeachingFigure[];
   strategies: string[];
   knowledgePoint: string | null;
   knowledgePoints: KnowledgePointStatus[];
@@ -273,6 +183,18 @@ export async function processStudentMessage(
   autoEnded?: boolean;
   recovered?: boolean;
   checkpoint?: TeachingCheckpoint | null;
+  /** 课堂契约（最低必须完成集）+ 本回合支线判定 + 实时报告：前端契约卡/支线标签直接消费。 */
+  lessonContract?: LessonContract | null;
+  lessonReport?: LessonReport | null;
+  /** 课末独立终检题（待作答/通过/失败），前端「结课终检」卡直接消费 */
+  exitTicket?: ExitTicket | null;
+  branch?: {
+    kind: string;
+    need: string;
+    active: string | null;
+    remaining: number;
+    parkingLot: Array<{ at: string; topic: string }>;
+  } | null;
   wrapup?: SessionWrapupArtifact & {
     stateUpdate: LearningStateMetrics | null;
     duration: number;
@@ -286,6 +208,8 @@ export async function processStudentMessage(
     understanding: number;
   };
 }> {
+  const hasLearnerImages = assertLearnerTurnInput(options, message);
+
   const operationClaim = options.operationClaim || await teachingSessionRepository.claimOperation(
     sessionId,
     options.checkpointId ? `checkpoint:${options.checkpointId}` : 'message',
@@ -297,6 +221,16 @@ export async function processStudentMessage(
   const operationLeaseGuard = new TeachingOperationLeaseGuard(sessionId, operationClaim.operationId);
   operationLeaseGuard.start();
   let committed = false;
+  /**
+   * #173-1①：回合证据写入延后到 `commitTurnState` 成功之后执行。
+   *
+   * 此前三处证据写（checkpoint:result / anchor:result / checkpoint:attempt）都在提交**之前**，
+   * 而它们各自 best-effort 吞错 ⇒ 提交失败回滚后「证据在、状态不在」：证据表里记了一次作答，
+   * 教学状态却退回作答前（重试会再记一次，成功率分母与校准样本双双失真）。
+   * 口径对齐同文件 `recordMisconceptions`（提交成功后写、失败只 warn）：接受「提交后崩溃丢证据」，
+   * 比留下无法对账的孤儿证据更可控。
+   */
+  const deferredEvidence: Array<{ kind: string; write: () => Promise<unknown> }> = [];
 
   try {
     const session = operationClaim.session;
@@ -312,33 +246,60 @@ export async function processStudentMessage(
       throw new Error('理解检查不存在或已处理');
     }
 
-    const context = await buildTeachingScenarioContext(session.userId, session.taskId, session, options.interactionMeta);
+    const context = await buildTeachingScenarioContext(
+      session.userId,
+      session.taskId,
+      session,
+      options.interactionMeta,
+      // 学习表现预测并行化（2026-11-26）：它是语气的软提示，不该挡在回合关键路径上——首轮与板书设计
+      // 并行，其余轮在调老师之前等一下即可（复用命中时零成本）。
+      { deferPrediction: true },
+    );
+    const predictionReady: Promise<void> = (context as typeof context & { pendingLearnerPrediction?: Promise<void> })
+      .pendingLearnerPrediction ?? Promise.resolve();
     const endIntent = detectEndIntent(message);
+    // 课堂阶段协议（2026-11-26，lesson-phase.ts）：任务课启用——课的结构由代码定（点名→分段建构→整合→
+    // 迁移→审错→收束），出题只在整合/迁移/审错各 1 道，板书讲一段露一行。复习/延伸课与有效失败模式
+    // 各有自己的流程，不套这条线；LESSON_PHASE_PROTOCOL=0 是应急回退开关（整条线退回旧节奏）。
+    const lessonPhaseEnabled = process.env.LESSON_PHASE_PROTOCOL !== '0'
+      && session.mode !== 'review'
+      && session.mode !== 'extension'
+      && context.taskMode !== 'productiveFailure';
 
   // 恢复续讲回合（resume-continue）：无学生新输入——不落库伪 user 消息，
   // 对话历史/LLM 可见输入保持纯历史，仅靠下方注入的 session-resumed 课堂事件驱动自然接续
   const isResumeContinue = options.kind === 'resume-continue';
-  const updatedMessages = isResumeContinue
-    ? appendTimestamp([...session.messages])
-    : appendTimestamp([
-        ...session.messages,
-        {
-          role: 'user',
-          // 落库保持**学生原文**（原始证据，供人工复核/前端展示）。
-          // B2/Q14 的输入围栏只作用于"喂给模型的那一份"（见下方 buildTeachingTurnInput 前的映射）。
-          content: message,
-          timestamp: new Date().toISOString(),
-          // 检查点合成消息打标记：进入教学上下文供模型分析答案，但不参与学生行为证据统计
-          ...(options.checkpointId ? { checkpoint: true } : {}),
-          // 前端交互特征（认知负荷量测 · 前端情报层）：随消息落库，供后续轮次对比
-          ...(options.interactionMeta && Object.keys(options.interactionMeta).length > 0
-            ? { meta: options.interactionMeta as Record<string, number> }
-            : {}),
-        }
-      ]);
+  const updatedMessages = buildUpdatedMessages(session.messages, message, options, hasLearnerImages);
 
   const previousTeachingState = session.teachingState || {};
   const sessionArtifacts = parseSessionArtifacts(previousTeachingState);
+  // 课堂契约（2026-11-19）：旧会话没有契约时按当前上下文补建；契约只在建课时冻结，本回合只读。
+  const lessonContract: LessonContract = (sessionArtifacts.lessonContract as LessonContract | undefined)
+    || buildLessonContract(context);
+  const previousBranchState = normalizeBranchState(sessionArtifacts.branchState);
+  context.lessonContract = lessonContract;
+  context.branchState = previousBranchState;
+  const previousLessonReport = sessionArtifacts.lessonReport as LessonReport | undefined;
+  // 课末独立终检（2026-11-19）：与课内检查点分离的结课终检题。
+  // 上一轮发题、本轮学生作答 → 先确定性判分；结果计入证据账本（kind=exit-ticket）与结课报告。
+  const exitTicketTurn = gradePendingExitTicket({
+    exitTicketState: (sessionArtifacts.exitTicket as ExitTicket | undefined) || null,
+    exitTicketHistory: sessionArtifacts.exitTicketHistory,
+    kind: options.kind,
+    message,
+  });
+  let exitTicketState = exitTicketTurn.state;
+  let exitTicketHistory = exitTicketTurn.history;
+  const exitTicketAttempts = exitTicketTurn.attempts;
+  const exitTicketVerdict = exitTicketTurn.verdict;
+  const exitTicketGradedThisTurn = exitTicketTurn.graded;
+  const exitTicketFormatMiss = exitTicketTurn.formatMiss;
+  const contractGap = buildContractGapDirective(previousLessonReport, lessonContract);
+  const contractGapDirective = contractGap.directive;
+  const independentGapKcs = contractGap.independentGapKcs;
+  context.branchDirective = [buildBranchDirective(previousBranchState, lessonContract), contractGapDirective]
+    .filter(Boolean)
+    .join('\n') || null;
   // 课内温故：计划持久化在 sessionArtifacts（开课时建立、随回合合并结果），
   // 而 context 每回合重建 → 必须回填，否则模型永远拿不到温故计划、结果也摘不到。
   const turnMemoryWarmup = resolveTurnMemoryWarmup(sessionArtifacts);
@@ -362,19 +323,6 @@ export async function processStudentMessage(
     session.knowledgeState,
   );
 
-  // 独立锚题探针（Q13/B4）：只在"本轮会出检查点"时才可能投放（复用检查点槽位，纪律 3）。
-  // 目标由代码选定后注入本轮提示词（buildTeachingTurnInput → controls.anchorProbe），
-  // 并在落库 pendingCheckpoint 时打上 purpose='anchor'（见下方检查点产生分支）。
-  const anchorTarget = await resolveAnchorProbeTarget({
-    userId: session.userId,
-    teachingState: previousTeachingState,
-    emitCheckpoint: shouldEmitCheckpoint(session, previousTeachingState),
-    learnerProjection: context.learnerProjection,
-    // Q8 数据供给：全量已掌握 lastSeenAt（不被 recentConceptLedger 12 条截断）
-    masteredLastSeenAt: context.anchorMasteredLastSeenAt,
-    messageCount: updatedMessages.length,
-    now: simulatedNowOr(),
-  });
 
   // 共享白板（2026-10-28 接线）：任务级持久板书，不是一次性配图。
   // 首轮先建板、再把「板上真实有什么」送进老师输入；后续轮老师先说、同轮刷新板（方案 A）。
@@ -387,8 +335,38 @@ export async function processStudentMessage(
   const taskChanged = !!storedBoard && storedBoard.taskId !== String(session.taskId);
   let board: BoardState | null = storedBoard && !taskChanged ? storedBoard : null;
   const isFirstTurnOfTask = previousTeachingAssistantCount === 0 || taskChanged;
-  const visualOpportunity = buildVisualOpportunity(updatedMessages, session.topic);
-  if (!board && isFirstTurnOfTask) {
+  const visualOpportunity = buildVisualOpportunity(updatedMessages, session.topic, context.taskMaterialPayload ?? null);
+  const persistedPhaseState = normalizeLessonPhaseState(previousTeachingState.lessonPhase);
+  // 论证/分类课不建板书（2026-11-27 真课：白板把「A③→结论」直接连线，贴在考题底下）。
+  // 这类课的学生产出就是「句子归属」，板一摆就是答案；整节课以纸面材料 + 对话进行。
+  const answerBoardTask = isArgumentClassificationTask({
+    title: context.taskTitle,
+    description: context.taskDescription,
+    material: context.taskMaterialPayload,
+    acceptanceCriteria: context.currentTaskContext?.acceptanceCriteria,
+  });
+  if (answerBoardTask && board) {
+    logger.info('[AITeaching] 论证/分类课不挂已建板书（板面即答案），本轮起隐藏', {
+      sessionId,
+      taskId: session.taskId,
+      kind: board.figure?.kind,
+    });
+    board = null;
+  }
+  // 阶段协议下板书是整节课的参照物，首轮没画出来不能整节课都没有：点名/建构阶段每回合允许再试一次，
+  // 全课最多 BOARD_DESIGN_MAX_ATTEMPTS 次。绘图员明确「这课不该画板」或材料被概括成短语时不重试（是判断不是故障）。
+  const boardDesignAttempts = Number((sessionArtifacts as { boardDesignAttempts?: unknown }).boardDesignAttempts || 0);
+  const boardRetryDue = lessonPhaseEnabled
+    && !answerBoardTask
+    && !board
+    && !isFirstTurnOfTask
+    && boardDesignAttempts > 0
+    && boardDesignAttempts < BOARD_DESIGN_MAX_ATTEMPTS
+    && (persistedPhaseState?.phase === 'orient' || persistedPhaseState?.phase === 'build');
+  let boardDesignFailures = board ? 0 : boardDesignAttempts;
+  // 文字优先开关（2026-11-26）：显式关闭整课板书，用于纯文字课或对照实验；
+  // 关闭后课堂仍可经视觉节点按需插单图（visualIntent 路径不受影响）。
+  if (!board && !answerBoardTask && process.env.BOARD_DESIGN_DISABLED !== '1' && (isFirstTurnOfTask || boardRetryDue)) {
     const intent = decideBoardIntent({
       taskType: context.taskType,
       kind: visualOpportunity?.kindHint ?? null,
@@ -396,30 +374,172 @@ export async function processStudentMessage(
       lastTeacherText: null,
       boardNumbers: [],
     });
-    const designed = await designBoard({
-      task: { title: context.taskTitle, description: context.taskDescription, taskType: context.taskType },
-      scenario: { subject: session.subject, topic: session.topic, learnerLevel: 'beginner' },
+    // 绘图员的材料入口走回退链（材料本体 → 章节原文 → 资料投影）：此前只有第一条，而 path-task-design
+    // 不写 materialPayload 时它就是 null——实录里绘图员拿到的 task.material=null，只能画出一屏勾叉。
+    const designedPromise = designBoard({
+      task: {
+        title: context.taskTitle,
+        description: context.taskDescription,
+        taskType: context.taskType,
+        material: resolveBoardMaterial({
+          taskMaterialPayload: context.taskMaterialPayload,
+          excerpts: context.activeTaskMaterialExcerpts,
+          materials: context.materials,
+        }),
+      },
+      scenario: {
+        subject: session.subject,
+        topic: session.topic,
+        learnerLevel: lessonContract.anchor?.learnerBaseline || 'beginner',
+      },
       studentSays: message,
       kindHint: visualOpportunity?.kindHint ?? null,
       questionIntent: intent,
       lastTeacherReply: null,
+      lessonAnchor: lessonContract.anchor
+        ? { mainQuestion: lessonContract.anchor.mainQuestion, criteria: lessonContract.anchor.criteria.map((c) => c.text) }
+        : null,
       instruction:
-        '画出这张白板的完整形态：骨架、步骤、数值、单位、副标注都写全，一个 ? 都不要留。标题只点题，不写结论。'
-        + intent.instruction,
-    }, { userId: session.userId, sessionId: session.id, taskId: session.taskId });
+        BOARD_DESIGN_BASE_INSTRUCTION
+        + intent.instruction
+        // 阶段协议下：一块板管一节课——开课画完整并标好教学段，之后讲一段露一行、行列不再改
+        + (lessonPhaseEnabled ? BOARD_LESSON_PLAN_INSTRUCTION : ''),
+    }, { userId: session.userId, sessionId: session.id, taskId: session.taskId }, { lessonPlan: lessonPhaseEnabled });
+    // 首轮本就要花约 10s 画板：预测藏在这段时间里，不再额外占学生等待
+    const designed = await Promise.all([designedPromise, predictionReady]).then(([result]) => result);
+    if (boardRetryDue) {
+      logger.info('[AITeaching] 首轮板书未生成，阶段协议下重试设计', {
+        sessionId,
+        taskId: session.taskId,
+        attempt: boardDesignAttempts + 1,
+      });
+    }
     if (designed.figure) {
-      board = openBoard(String(session.taskId), designed.figure, { conceal: 'takeaway', intent });
+      const actualKind = String((designed.figure as { kind?: unknown }).kind ?? '');
+      const finalIntent = !visualOpportunity?.kindHint && actualKind
+        ? decideBoardIntent({
+            taskType: context.taskType,
+            kind: actualKind,
+            studentText: message,
+            lastTeacherText: null,
+            boardNumbers: [],
+          })
+        : intent;
+      board = openBoard(String(session.taskId), designed.figure, { conceal: 'takeaway', intent: finalIntent });
     } else {
+      boardDesignFailures = /^(?:teaching-board-design declined|material-paraphrase-board)/.test(String(designed.reason || ''))
+        ? BOARD_DESIGN_MAX_ATTEMPTS
+        : boardDesignAttempts + 1;
       logger.warn('[AITeaching] 首轮白板未生成（fail-open，纯文字继续）', {
         sessionId,
         taskId: session.taskId,
         reason: designed.reason,
+        attempts: boardDesignFailures,
       });
     }
   }
+  await predictionReady;
 
+  // 课堂阶段协议（2026-11-26）：本轮所处阶段、能否出题、板书露到哪一段。必须在调老师之前算好——
+  // 老师要看着「本轮屏幕上真实露出的板」说话，出题时机也要先在载荷里定下来。
+  // 教学段、段数夹取与阶段推进统一在 resolveTurnPhaseView 内收口。
+  const previousCheckpointRows = Array.isArray(previousTeachingState.checkpointHistory)
+    ? previousTeachingState.checkpointHistory
+    : [];
+  const { taughtSoFar, phaseView } = resolveTurnPhaseView({
+    session,
+    board,
+    persistedPhaseState,
+    lessonPhaseEnabled,
+    lessonContract,
+    context,
+    previousTeachingAssistantCount,
+    isResumeContinue,
+    submittedCheckpoint,
+    checkpointJudgement: options.checkpointJudgement,
+    previousTeachingState,
+    previousCheckpointRows,
+    endIntentIsEnd: endIntent.isEndIntent,
+    message,
+    exitTicketState,
+  });
+  /**
+   * 本轮学生屏幕上的板：按阶段露出。空壳矩阵不出。
+   * 能分段的板：点名阶段只露行列名骨架，建构阶段讲一段露一行，建构之后全图。
+   * 不能分段的板（位置线/循环/层级…）没有骨架态可拆，开课即全图——它就是点名阶段的「地图总览」，
+   * 比第二轮突然冒出来一块板更稳。段数按板自己的分段算（教学段可能来自知识点，数量未必对得上）。
+   */
+  const boardViewForTurn = (source: BoardState | null): BoardState | null => {
+    if (!source) return null;
+    if (!phaseView) return source;
+    if (isDegenerateFirstBoard(source)) return null;
+    const ownSegments = boardSegmentCount(source.figure?.maskedSpec);
+    if (ownSegments <= 0) return source;
+    const level = phaseView.state.phase === 'orient'
+      ? 0
+      : phaseView.state.phase === 'build'
+        ? Math.min(Math.max(1, phaseView.state.segment), ownSegments)
+        : ownSegments;
+    return revealBoardTo(source, level);
+  };
+  let boardForTurn: BoardState | null = null;
+  boardForTurn = boardViewForTurn(board);
+  // 阶段协议下不再逐轮注入「本轮必须出一次独立检查点」——出题时机由阶段机定，这句指令会和
+  // 「本轮 emitCheckpoint=false」正面打架；要补哪个 KC 改在检查阶段的指令里点名。
+  if (phaseView) {
+    context.branchDirective = [buildBranchDirective(previousBranchState, lessonContract)]
+      .filter(Boolean)
+      .join('\n') || null;
+  }
+
+  // 独立锚题探针（Q13/B4）：只在"本轮会出检查点"时才可能投放（复用检查点槽位，纪律 3）。
+  // 目标由代码选定后注入本轮提示词（buildTeachingTurnInput → controls.anchorProbe），
+  // 并在落库 pendingCheckpoint 时打上 purpose='anchor'（见下方检查点产生分支）。
+  const anchorTarget = await resolveAnchorProbeTarget({
+    userId: session.userId,
+    teachingState: previousTeachingState,
+    emitCheckpoint: phaseView ? phaseView.emitCheckpoint : shouldEmitCheckpoint(session, previousTeachingState),
+    learnerProjection: context.learnerProjection,
+    // Q8 数据供给：全量已掌握 lastSeenAt（不被 recentConceptLedger 12 条截断）
+    masteredLastSeenAt: context.anchorMasteredLastSeenAt,
+    messageCount: updatedMessages.length,
+    now: simulatedNowOr(),
+  });
+  // 断线续讲（resume-continue）本轮无学生新输入，session-resumed 是驱动"自然接续"的唯一信号。
+  // 该事件必须在 buildTeachingTurnInput **之前**并入本轮可见事件——否则模型只从上一轮持久化的
+  // classroomEventHistory 派生 recentEvents，本轮提示词里根本不存在（issue #165）；回合结束后再
+  // 以同一对象 push 落库，保证本轮所见与下一轮历史逐字节一致。
+  const resumedEvent = isResumeContinue
+    ? buildClassroomEvent('session-resumed', '学生刚刚恢复本课堂会话，无新输入', {
+        instruction: '自然地接续上一轮的教学推进：先一句话承接上次进度，再继续当前焦点知识点。不要询问"你想做什么/从哪继续"，不要重新自我介绍或重复开场。',
+      })
+    : null;
+
+  // 给老师的正确答案文本（2026-11-26）：只在不会泄题的时点给——答对时，或这道题的重答次数已用完时。
+  // 还能重答时不给：否则「先给一条线索、请他在卡片上再答一次」会变成照抄答案。
+  const submittedCheckpointAttempts = submittedCheckpoint
+    ? previousCheckpointRows.filter((row: any) => row?.checkpointId === submittedCheckpoint.id).length + 1
+    : 0;
+  const checkpointCorrectAnswer = describeCorrectAnswer(submittedCheckpoint);
+  const exitTicketCorrectAnswer = exitTicketTurn.graded
+    ? describeCorrectAnswer(exitTicketHistory[exitTicketHistory.length - 1])
+    : null;
   const turnInput = await buildTeachingTurnInput({
     ...session,
+    // 断线续讲：把 session-resumed 追加进本轮可见事件（非续讲回合不带该键，行为不变）。
+    ...(resumedEvent
+      ? {
+          teachingState: {
+            ...previousTeachingState,
+            classroomEventHistory: [
+              ...(Array.isArray(previousTeachingState.classroomEventHistory)
+                ? previousTeachingState.classroomEventHistory
+                : []),
+              resumedEvent,
+            ],
+          },
+        }
+      : {}),
     // B2/Q14：喂给模型前对学习者消息做输入围栏（正常文本原样；疑似注入被打标为不可信数据）。
     // 落库消息保持原文（见上方 updatedMessages），因此这里传的是围栏后的浅拷贝。
     messages: fenceLearnerMessagesForModel(updatedMessages),
@@ -434,30 +554,137 @@ export async function processStudentMessage(
     anchorTarget,
     // 检查点作答回合：把代码裁决显式送进本轮输入（报告 #14），让老师反馈口径与系统记录一致
     checkpointVerdict: options.checkpointJudgement?.judgedBy === 'code'
-      ? { passed: options.checkpointJudgement.passed, detail: options.checkpointJudgement.detail ?? null }
+      ? {
+          passed: options.checkpointJudgement.passed,
+          detail: options.checkpointJudgement.detail ?? null,
+          ...((options.checkpointJudgement.passed || submittedCheckpointAttempts >= CHECKPOINT_MAX_ATTEMPTS) && checkpointCorrectAnswer
+            ? { correctAnswer: checkpointCorrectAnswer }
+            : {}),
+        }
       : null,
+    exitTicketVerdict: exitTicketVerdict
+      ? { ...exitTicketVerdict, ...(exitTicketCorrectAnswer ? { correctAnswer: exitTicketCorrectAnswer } : {}) }
+      : null,
+    ...(phaseView
+      ? { emitCheckpoint: phaseView.emitCheckpoint, lessonPhase: phaseView }
+      : {}),
+    // 契约缺证据时必须给一次落证据的机会：常规节奏闸门按「当前焦点已考过/已收口」关闭，
+    // 真课里就出现「核心 KC 缺独立证据、老师只能在正文里口头提问、证据永不落账」的死结。
+    // 阶段协议下出题时机只有阶段机一个权威：forceCheckpoint 旁路不参与（它正是「小测跑步机」的发动机）。
+    forceCheckpoint: !phaseView
+      && previousLessonReport?.met === false
+      && !previousTeachingState.pendingCheckpoint
+      && ((Array.isArray(previousLessonReport.missingKcs) && previousLessonReport.missingKcs.length > 0)
+        || independentGapKcs.length > 0)
+      && previousTeachingAssistantCount >= 2
+      // 2026-11-24 真跑复盘：刚判错就换题重测同一 KC（intervention 里也一样）会让课堂变成审讯。
+      // 契约补证仍要落，但至少先让教师把「为什么错」讲两轮——冷却期由 checkpointHistory 的判错时刻计算。
+      && !isCheckpointRetryCoolingDown(session, previousTeachingState)
+      // 更强一层：唯一缺口就是刚判错的那个 KC 时，再测也拿不到「独立证据」（学生已被讲解/纠错），
+      // 只会无限追打。此时停手，让本节 met=false 诚实收口，独立验证留给下一节。
+      && !hasOnlyAlreadyFailedGaps([
+        ...(Array.isArray(previousLessonReport.missingKcs) ? previousLessonReport.missingKcs : []),
+        ...independentGapKcs,
+      ], previousTeachingState),
   });
   // 教师补充材料（批次 E）：上一轮请求已入库 → 本轮把就绪载荷送进 scenario（模型可引用出处讲）。
+  // 未就绪/刚过期 → 诚实回执 supplementStatus（supplementStatusForScenario）：此前零注入，
+  // 学生秒回时老师只能「装失忆」，过期则静默吞掉承诺、永不交代（2026-11-22 切口 C）。
   if (supplementPromotion.payload) {
     (turnInput.scenario as Record<string, unknown>).supplementaryMaterial = supplementPromotion.payload;
+  }
+  const supplementStatus = supplementStatusForScenario(
+    supplementPromotion,
+    sessionArtifacts.supplement as SupplementSlot | undefined
+  );
+  if (supplementStatus) {
+    (turnInput.scenario as Record<string, unknown>).supplementStatus = supplementStatus;
   }
   // 教学配图时机（代码裁决 → **显式**送进本轮输入）：上一轮画了字符结构 / 学生在描述位置 /
   // 当前任务本身就是结构化关系 → 本轮给模型一次出图机会。
   // 为什么必须显式送：实测埋在 2 万字 system prompt 里的规则会被忽略，写进本轮输入才生效。
-  if (visualOpportunity) {
-    (turnInput as { visualOpportunity?: typeof visualOpportunity }).visualOpportunity = visualOpportunity;
+  // 阶段协议下板书已在屏幕上时不再给「出图时机」：老师的一次性配图本来就会让位给常驻板（见下方 figure 分支），
+  // 再塞一个出图信号只会让它白写一张 figure、或在正文里依赖一张不会出现的图。
+  // 但「整课结构图」在点名/建构阶段不给机会：这一阶段正在一段一段建，预先画全图等于剧透后几段
+  // 的关系（分段/时间邻近都破了）。等整合/迁移/审错再给，才是一张总结图。
+  const deferWholeStructureFigure = shouldDeferWholeStructureFigure({
+    phase: phaseView?.state.phase ?? null,
+    hasBoard: Boolean(boardForTurn),
+    reason: visualOpportunity?.reason ?? null,
+  });
+  const opportunityForTurn = deferWholeStructureFigure ? null : visualOpportunity;
+  if (deferWholeStructureFigure) {
+    logger.info('[AITeaching] 点名/建构阶段不给整课结构图机会（防剧透，留到整合后）', {
+      sessionId: session.id,
+      taskId: session.taskId,
+      phase: phaseView?.state.phase ?? null,
+    });
   }
-  // 白板描述：只有板真实存在时才注入；提示词据此允许/禁止「看图」指代。
-  if (board) {
-    (turnInput as { boardContext?: string | null }).boardContext = describeBoardForTeacher(board);
+  if (opportunityForTurn && !(phaseView && boardForTurn)) {
+    (turnInput as { visualOpportunity?: typeof visualOpportunity }).visualOpportunity = opportunityForTurn;
+  }
+  // 白板上下文：**每轮都注入**——有板时是「板上写了什么」，没板时是一句正向的
+  // 「本任务暂无板书，不要提及或假设任何图」（2026-11-03 心理学走查 S3-3）。
+  // 为什么没板也要说话：提示词里「无 boardContext 则禁止看图指代」埋在 system prompt 里，
+  // 真人走查实测会被忽略——模型靠"字段缺席"自己推断不出限制，于是假设有一块板并描述它的
+  // 排布（一手「两栏」、一手「两个圈」）。正向告知写进本轮输入才生效。
+  // 语义不翻转：figure/diagram 丢弃闸看的是 `board` 真值；提示词侧已按内容判（2026-11-03，rule15）；
+  // #244 起文案与校验器信号同源（boardReachesStudent：degenerate 首版板永不下发，不得声称有板）。
+  Object.assign(turnInput, boardPromptInputForTeacher(boardForTurn));
+  // —— 学生贴链接·回合前预抓（2026-11-23，DeepSeek 调研 ③ 修正落法）——
+  // URL 在调用模型前就能用正则确定性抽出：预抓（SSE reading-link 状态行）→ 注入本轮输入 →
+  // **只调一次** teaching-turn（与 control.supplement 的二次调用不同路——那条路必须先答一轮
+  // 才知道要不要搜；这条不需要）。独立配额（学生自带学习材料 ≠ 老师补料的每课 1 次）；
+  // 闭卷/SSRF/配额不抓 → linkStatus 注入降级提示，老师明确说明而不是装没看见。
+  let studentLinkPayload: { url: string; title: string; excerpt: string } | null = null;
+  let studentLinkStatus: { status: string; url: string } | null = null;
+  let studentLinkReadAttempted = false;
+  {
+    const previousLinkReadCount = Number(sessionArtifacts.linkReadCount || 0);
+    const plan = planStudentLinkRead(message, sessionArtifacts, previousLinkReadCount);
+    if (plan.action === 'read') {
+      emitSupplementProgress('reading-link', plan.url);
+      studentLinkReadAttempted = true;
+      const outcome = await readStudentLink(session.userId, plan.url);
+      if (outcome.ok && outcome.excerpt) {
+        studentLinkPayload = { url: outcome.url, title: outcome.title || '学生发来的链接', excerpt: outcome.excerpt };
+        logger.info('[AITeaching] 学生链接已读取并注入本轮', {
+          sessionId,
+          url: outcome.url,
+          durationMs: outcome.durationMs,
+          chars: outcome.excerpt.length,
+        });
+      } else {
+        studentLinkStatus = { status: outcome.code || 'unreadable', url: plan.url };
+        logger.info('[AITeaching] 学生链接读取失败，注入降级提示', {
+          sessionId,
+          url: plan.url,
+          code: outcome.code,
+          durationMs: outcome.durationMs,
+        });
+      }
+    } else if (plan.action === 'skip' && (plan.reason === 'closed-book' || plan.reason === 'unsafe-url') && plan.url) {
+      // 不抓但必须「看见」：注入 linkStatus 让老师明确说明（闭卷 → 请学生贴正文；可疑地址 → 同样引导贴正文，不提内部词）
+      studentLinkStatus = { status: plan.reason === 'closed-book' ? 'closed-mode' : 'unsafe', url: plan.url };
+    }
+  }
+  if (studentLinkPayload) {
+    (turnInput.scenario as Record<string, unknown>).studentLinkMaterial = studentLinkPayload;
+  }
+  if (studentLinkStatus) {
+    (turnInput.scenario as Record<string, unknown>).linkStatus = studentLinkStatus;
   }
   // 教学回合 wall-clock 超时兜底：LLM 挂起时避免操作租约（30min）被占导致会话内所有操作 409 BUSY；
   // 超时走 releaseOperation + 客户端重试路径（revision 未递增，重试安全）。
   // 阈值对齐 platform_settings.aiReliability.defaultRequestTimeoutMs（300s）：
   // 旧值 90s 会误杀正常回合——教学回合含 2 次 LLM 调用（模拟器 + teaching-turn），上游慢时单次即可超 90s。
+  // 175-3：必须用 withTimeoutSignal 把超时信号透传进 executeSkill（→ callPrompt → gateway）——
+  // 旧写法 withTimeout 自建的 controller 无人消费，超时 reject 后底层模型调用仍在跑，而 finally 已经
+  // releaseOperation，于是「租约已释放但仍在烧 token」，并发新请求会与幽灵回合双花同一份预算。
   const turnStartedAt = Date.now();
-  const turnResult = await withTimeout(
-    executeSkill(teachingTurnAgentDefinition, turnInput, {
+  // let（非 const）：补充材料同轮复调（下方 sync 块）成功时会把整个回合结果换成本轮二次调用产出
+  let turnResult = await withTimeoutSignal(
+    (signal) => executeSkill(teachingTurnAgentDefinition, turnInput, {
       contextEnvelope: {
         schemaVersion: 'context-envelope/v1',
         principal: { userId: session.userId },
@@ -465,6 +692,7 @@ export async function processStudentMessage(
         // 供 resolveCacheSessionKey 做前缀缓存会话亲和，缺省会退化为 agentId（全体用户共享暖前缀）。
         session: { sessionId: session.id, conversationId: session.id, taskId: session.taskId },
       },
+      abortSignal: signal,
     }),
     300_000,
     'TEACHING_TURN_TIMEOUT: 教学回合执行超过 300 秒'
@@ -473,292 +701,147 @@ export async function processStudentMessage(
     throw new Error(typeof turnResult.error === 'string' ? turnResult.error : turnResult.error?.message || 'TEACHING_TURN_FAILED');
   }
 
-  const turnRuntimeEnvelope = turnResult?.runtimeEnvelope || null;
+  let turnRuntimeEnvelope = turnResult?.runtimeEnvelope || null;
   let rawTeachingOutput = extractTeachingOutput(turnResult);
-  const promptDebug = extractTeachingPromptDebug(turnResult);
-  // 内容正确性第一刀（2026-10-08，宽域 A 轨 3/10 课 P0 的可检出形态）：回复里的算式
-  // 确定性复算，命中即带修复指令重调一次（前缀 KV 缓存使重调远便宜于全新回合）；
-  // 复检仍错→只打遥测放行，绝不阻塞课堂。repairInstruction 的模型侧承接条款见
-  // teaching-turn.yaml「算式正确性」条。
+  let promptDebug = extractTeachingPromptDebug(turnResult);
+  // —— 教师补充材料·同轮同步复调（2026-11-23 设计定稿，外审「隔轮异步违约」正解）——
+  // 主路径：截获 control.supplement → 带硬预算同步采集（search→选源→fetch→入库，与备课采集
+  // 同源裁决 + 防注入纪律）→ 成功则同轮二次调用融合（与下方算式修复块同形态：scenario 注入 +
+  // 共享前缀 KV 缓存；restart 事件让前端清掉草稿改流式展示），第二段产出作为本轮正式回复，
+  // 槽位直写 delivered。失败/超时/闭卷 → 什么都不换：草稿过渡句照常落轮，既有异步链
+  //（后台采集 + 下轮晋升 + supplementStatus 诚实回执）原样兜底——昨天的诚实回执从主路径
+  // 降级为兜底层，一层不废。
+  let supplementSyncOutcome: SupplementSyncOutcome | null = null;
+  let supplementSyncSlot: SupplementSlot | null = null;
+  let supplementSyncPayload: ReturnType<typeof buildSupplementPayload> = null;
   {
-    const mismatches = findArithmeticMismatches(rawTeachingOutput?.reply);
-    if (mismatches.length > 0) {
-      logger.warn('[AITeaching] 回复算式复算不匹配，触发修复重调', {
-        userId: context.userId,
-        taskId: context.taskId,
-        mismatches: mismatches.map((m) => m.expr),
-      });
-      let repairedOutput: TeachingTurnOutput | null = null;
-      if (Date.now() - turnStartedAt < ARITHMETIC_REPAIR_BUDGET_MS) {
-        try {
-          // 照 supplementaryMaterial 的既有注入风格：scenario 上挂修复指令（模板条款「若输入
-          // scenario.repairInstruction 存在」承接），重调共享前缀 → KV 缓存命中率高。
-          (turnInput.scenario as Record<string, unknown>).repairInstruction = `你上一条回复中的算式被确定性复算判定有误：${describeMismatchesForRepair(mismatches)}。本轮必须输出修正后的完整回复：只修正上述算式及受其影响的数值与结论表述，其余内容（知识看板、检查点、control 字段、语气、篇幅）原样保留；不得缩短回复或趁机改写无关内容；绝不可向学生提及任何校验或系统检查。`;
-          const repairResult = await withTimeout(
-            executeSkill(teachingTurnAgentDefinition, turnInput, {
-              contextEnvelope: {
-                schemaVersion: 'context-envelope/v1',
-                principal: { userId: session.userId },
-                session: { sessionId: session.id, conversationId: session.id, taskId: session.taskId },
-              },
-            }),
-            ARITHMETIC_REPAIR_TIMEOUT_MS,
-            'ARITHMETIC_REPAIR_TIMEOUT: 算式修复重调超时'
-          );
-          if (repairResult.success) {
-            const candidate = extractTeachingOutput(repairResult);
-            if (candidate?.reply && findArithmeticMismatches(candidate.reply).length === 0) {
-              repairedOutput = candidate;
-            }
+    const firstRequest = rawTeachingOutput?.control?.supplement;
+    if (supplementSyncPlan(firstRequest, sessionArtifacts.supplement as SupplementSlot | undefined, sessionArtifacts)) {
+      const syncStartedAt = Date.now();
+      const topic = String(firstRequest.topic);
+      emitSupplementProgress('searching', topic);
+      const outcome = await fetchSupplementMaterialSync(session.userId, topic, String(firstRequest.query || topic));
+      if (outcome.ok && outcome.materialId) {
+        const payload = buildSupplementPayload(session.userId, outcome.materialId, topic);
+        if (payload) {
+          emitSupplementProgress('fusing', topic);
+          (turnInput.scenario as Record<string, unknown>).supplementaryMaterial = payload;
+          // recall 前重置 delta 消费位 + 发 restart：前端清掉草稿文本，改流式展示融合后的正式回复
+          const streamRequest = getRequestContext()?.streamRequest;
+          if (streamRequest) {
+            streamRequest.consumed = false;
+            streamRequest.onStream?.({ type: 'restart', attempt: 2 });
           }
-        } catch (error) {
-          logger.warn('[AITeaching] 算式修复重调失败，按原回复放行', {
-            error: error instanceof Error ? error.message : String(error),
-          });
+          try {
+            const recallResult = await withTimeoutSignal(
+              (signal) => executeSkill(teachingTurnAgentDefinition, turnInput, {
+                contextEnvelope: {
+                  schemaVersion: 'context-envelope/v1',
+                  principal: { userId: session.userId },
+                  session: { sessionId: session.id, conversationId: session.id, taskId: session.taskId },
+                },
+                abortSignal: signal,
+              }),
+              300_000,
+              'SUPPLEMENT_RECALL_TIMEOUT: 补充材料融合重调超时'
+            );
+            if (recallResult.success) {
+              const fused = extractTeachingOutput(recallResult);
+              if (fused?.reply) {
+                turnResult = recallResult;
+                turnRuntimeEnvelope = recallResult?.runtimeEnvelope || null;
+                rawTeachingOutput = fused;
+                promptDebug = extractTeachingPromptDebug(recallResult);
+                supplementSyncOutcome = { ...outcome, ok: true, durationMs: Date.now() - syncStartedAt };
+                supplementSyncPayload = payload;
+                supplementSyncSlot = {
+                  status: 'delivered',
+                  topic,
+                  query: String(firstRequest.query || topic),
+                  requestedAt: new Date().toISOString(),
+                  requestedTurn: updatedMessages.length,
+                  deliveredTurn: updatedMessages.length,
+                  materialId: payload.materialId,
+                  materialTitle: payload.title,
+                  sourceUrl: payload.sourceUrl,
+                };
+              }
+            }
+          } catch (error) {
+            logger.warn('[AITeaching] 补充材料融合重调失败，按草稿过渡句放行（异步链兜底）', {
+              sessionId,
+              topic,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
         }
       }
-      recordDegradation({
-        source: 'ai-teaching/teaching-turn-engine',
-        faultCategory: 'MODEL_ARITHMETIC_MISMATCH',
-        severity: 'P2_DEGRADED',
-        impactedDimensions: ['teachingReply.arithmetic', `task:${context.taskId}`],
-        mitigationApplied: repairedOutput ? 'retry-corrective-instruction' : 'flagged-only',
-        rootCauseMessage: mismatches.map((m) => m.expr).join('; '),
-      });
-      if (repairedOutput) rawTeachingOutput = repairedOutput;
-    }
-  }
-  // 检查点反馈硬门（拍板 #5 切口1，2026-10-08）：代码判错的作答回合，老师回复不得出现
-  // 肯定语——此前只有提示词软约束（b52576b4 裁决注入），话术与判分脱钩从未被度量与拦截。
-  // 命中即句子级剥离 + 遥测（MODEL_AFFIRMATION_MISMATCH）；切口2 的落库计数=本遥测为分子、
-  // learner_evidence 的 code 失败 checkpoint:result 行为分母。整句全中/剥后过短时
-  // flagged-only 放行原文（回复不能被剥空）。纯函数与样本库见 checkpoint-feedback-guard.ts。
-  if (rawTeachingOutput?.reply && submittedCheckpoint
-    && options.checkpointJudgement?.judgedBy === 'code'
-    && options.checkpointJudgement.passed === false) {
-    const screened = stripAffirmationsOnFailedVerdict(rawTeachingOutput.reply);
-    if (screened.stripped.length > 0) {
-      logger.warn('[AITeaching] 检查点判错但回复含肯定语（反馈硬门）', {
-        sessionId: session.id,
-        checkpointId: submittedCheckpoint.id,
-        strippedCount: screened.stripped.length,
-        applied: screened.applied,
-        samples: screened.stripped.slice(0, 3),
-      });
-      recordDegradation({
-        source: 'ai-teaching/teaching-turn-engine',
-        faultCategory: 'MODEL_AFFIRMATION_MISMATCH',
-        severity: 'P2_DEGRADED',
-        impactedDimensions: ['teachingReply.affirmation', `task:${context.taskId}`],
-        mitigationApplied: screened.applied ? 'strip-affirmation-sentences' : 'flagged-only',
-        rootCauseMessage: screened.stripped.slice(0, 3).join(' ｜ '),
-      });
-      if (screened.applied) {
-        rawTeachingOutput = { ...rawTeachingOutput, reply: screened.reply };
+      if (!supplementSyncOutcome) {
+        supplementSyncOutcome = { ...outcome, ok: false, durationMs: Date.now() - syncStartedAt };
       }
-    }
-  }
-  // 检查点反馈硬门（对称方向，2026-10-28 f3 实拍）：代码判对、模型却否定作答。
-  // 实测答案键 A / 学生选 A / checkpointHistory.passed=true，模型仍说「这道不对」并逼学生重写三行。
-  // 命中即换成确定性确认（保留原回复最后一个问句），并单列遥测；不阻断课堂。
-  if (rawTeachingOutput?.reply && submittedCheckpoint
-    && options.checkpointJudgement?.judgedBy === 'code'
-    && options.checkpointJudgement.passed === true) {
-    const repaired = repairContradictedPassedVerdict(rawTeachingOutput.reply);
-    if (repaired !== rawTeachingOutput.reply) {
-      logger.warn('[AITeaching] 检查点判对但回复否定作答（反馈硬门·对称）', {
-        sessionId: session.id,
-        checkpointId: submittedCheckpoint.id,
-        before: String(rawTeachingOutput.reply).slice(0, 120),
-        after: repaired.slice(0, 120),
+      logger.info('[AITeaching] 补充材料同轮复调收口', {
+        sessionId,
+        topic,
+        mode: supplementSyncOutcome.ok ? 'sync' : 'fallback',
+        outcomeError: outcome.error ?? null,
+        durationMs: supplementSyncOutcome.durationMs,
+        materialId: outcome.materialId ?? null,
       });
-      recordDegradation({
-        source: 'ai-teaching/teaching-turn-engine',
-        faultCategory: 'MODEL_NEGATION_ON_PASSED_CHECKPOINT',
-        severity: 'P2_DEGRADED',
-        impactedDimensions: ['teachingReply.verdict', `task:${context.taskId}`],
-        mitigationApplied: 'replace-with-deterministic-confirmation',
-        rootCauseMessage: String(rawTeachingOutput.reply).slice(0, 200),
-      });
-      rawTeachingOutput = { ...rawTeachingOutput, reply: repaired };
     }
   }
-  // 失败检查点概念的**后续回合**肯定语护栏（#84，2026-10-19 实证）：提交轮硬门只管当轮——
-  // zhongkao-streaming 批实测两次 code failed（缺要点）后，老师在随后自由回合仍称
-  // 「你答对了/这一关你走通了」。口径收紧（精度优先）：仅当本回合知识点命中会话内
-  // code 失败概念时剥离；遥测单列一类，不污染切口2 一致性口径（#85 双臂 A 臂可显式关闭）。
-  const judgingFailedThisTurn = !!(submittedCheckpoint
-    && options.checkpointJudgement?.judgedBy === 'code'
-    && options.checkpointJudgement.passed === false);
-  if (options.failedConceptFollowupGuard !== false && rawTeachingOutput?.reply && !judgingFailedThisTurn) {
-    const failedConceptNames = buildCheckpointCodeArbitration(previousTeachingState.checkpointHistory).codeFailedConceptNames;
-    if (shouldGuardReplyForFailedConcept({
-      currentPoint: rawTeachingOutput.knowledge?.currentPoint,
-      failedConceptNames,
-      judgingThisTurn: judgingFailedThisTurn,
-    })) {
-      const screened = stripAffirmationsOnFailedVerdict(rawTeachingOutput.reply);
-      if (screened.stripped.length > 0) {
-        logger.warn('[AITeaching] 失败检查点概念的后续回合仍含肯定语（#84 护栏）', {
-          sessionId: session.id,
-          currentPoint: rawTeachingOutput.knowledge?.currentPoint,
-          failedConceptNames: failedConceptNames.slice(0, 3),
-          strippedCount: screened.stripped.length,
-          applied: screened.applied,
-        });
-        recordDegradation({
-          source: 'ai-teaching/teaching-turn-engine',
-          faultCategory: 'MODEL_AFFIRMATION_AFTER_FAILED_CHECKPOINT',
-          severity: 'P2_DEGRADED',
-          impactedDimensions: ['teachingReply.affirmation', `task:${context.taskId}`],
-          mitigationApplied: screened.applied ? 'strip-affirmation-sentences' : 'flagged-only',
-          rootCauseMessage: screened.stripped.slice(0, 3).join(' ｜ '),
-        });
-        if (screened.applied) {
-          rawTeachingOutput = { ...rawTeachingOutput, reply: screened.reply };
-        }
-      }
-    }
-  }
-  // 课内温故结果回收：**首选**模型的结构化结果 control.warmupOutcomes（2026-09-17 起），
-  // 兼容它仍按「计划里的原名字」写进 knowledge.points 的老行为。
-  // 必须在 reconcileTeachingKnowledgeState 的 slice(0,5) 截断**之前**从原始输出里摘——
-  // 模型通常把温故点排在本节点之后，先截断会直接丢掉温故结果。
-  const rawPoints = Array.isArray(rawTeachingOutput?.knowledge?.points) ? rawTeachingOutput.knowledge.points : [];
-  const warmupOutcomes = extractWarmupOutcomes(
-    context.memoryWarmup,
-    rawPoints,
-    rawTeachingOutput?.control?.warmupOutcomes,
-  );
-  // 待回捞点数（模型看到的那份视图）：用于"该报却没报"的告警口径
-  const pendingItems = pendingWarmupForModel(context.memoryWarmup)?.items.length ?? 0;
-  const rawBoardOutput = rawPoints.length > 0
-    ? {
-        ...rawTeachingOutput,
-        knowledge: { ...rawTeachingOutput.knowledge, points: stripWarmupPoints(context.memoryWarmup, rawPoints) },
-      }
-    : rawTeachingOutput;
-  const { teachingOutput, existingPoints } = reconcileTeachingKnowledgeState(context, rawBoardOutput, frozenKnowledgeState);
-  // 到期旧知与本节看板物理分离（历史事故 2e3ca16：跨 path 到期点串进「本节知识点」被
-  // 误显示为「进行中 · x%」，导致课内复习整体下线）：温故点只进 sessionArtifacts.memoryWarmup，
-  // 收束时回写记忆引擎（FSRS 重排 dueAt + 落 learner_evidence 供动态预算回校准）。
-  // 掌握聚合仲裁（F1 修复轮 b，R1 finding A2）：本会话内有 code 裁决失败的（检查点归属）概念
-  // 不得晋升 mastered。负证据 = checkpointHistory 的 code 失败行 + **本回合**检查点裁决
-  // （merge 在判分落历史之前执行，当轮失败必须显式并入，否则「末轮答错→同轮判 mastered」漏网）。
-  const codeEvidenceArbitration = buildCheckpointCodeArbitration(
-    previousTeachingState.checkpointHistory,
-    options.checkpointJudgement,
+  rawTeachingOutput = await runTeachingReplyGuards({
+    rawTeachingOutput,
+    turnInput,
+    turnStartedAt,
+    session,
+    context,
+    board,
+    boardForTurn,
+    updatedMessages,
+    message,
     submittedCheckpoint,
-  );
-  const mergedKnowledge = normalizeFrozenKnowledgeState(
-    effectiveInitialKnowledgeState,
-    knowledgeStateService.merge(
-      existingPoints,
-      teachingOutput.knowledge.points,
-      session.mode === 'review', // 复习课允许 mastered 降级：复习失败在掌握度数据上真实可见
-      codeEvidenceArbitration
-    )
-  );
-  // #48 P-22：掌握下降事件计数——负证据降级分支是否真的可达，必须有可观测读数
-  // （只升不降若仍是常态，难度控制与完课判定的输入不可信）。累加进 teachingState，
-  // 由 `npm run mastery:degrade-audit` 汇总「每百课下降事件数」。
-  const masteryDegrade = knowledgeStateService.diffMastery(existingPoints, mergedKnowledge);
-  // 收束判定锚定「冻结目标集」而非每轮合并后的膨胀集合：
-  // 目标集在开课（有种子）或首个教学回合冻结，之后模型新增/改名的点不再抬高门槛；
-  // 目标点达到 mastered 或进度≥阈值即视为可收束。envelope phase 仍仅作观测 soft 信号。
-  const frozenTargetsBefore = parseSessionArtifacts(previousTeachingState).completionTargets;
-  const targetsFrozenBefore = Array.isArray(frozenTargetsBefore) && frozenTargetsBefore.length > 0;
-  const teachingTurns = session.messages.filter((message) => message.role === 'assistant').length;
-  // 范围外点排除（scope-out，实现与判据见 resolveCompletionScope 注释）
-  const declaredThisTurn = (teachingOutput.knowledge?.points || [])
-    .map((point) => String(point?.name || ''));
-  const { inScope: knowledgeInScope, outOfScopeNames } = resolveCompletionScope(
-    mergedKnowledge,
-    declaredThisTurn,
-    teachingTurns
-  );
-  const completionTargets = knowledgeStateService.resolveCompletionTargets(
-    frozenTargetsBefore,
-    effectiveInitialKnowledgeState,
-    mergedKnowledge,
-  ).filter((name) => !outOfScopeNames.has(name.trim().toLowerCase()));
-  // 首回合只冻结目标集、不判完成：避免开课注入的到期复习点（retention≥阈值）
-  // 在学员尚未参与任何交互时就把课判成「可收束」。
-  const targetsConsolidated = targetsFrozenBefore
-    && knowledgeStateService.areTargetsConsolidated(completionTargets, knowledgeInScope);
-  // 兜底：回合足够多、无 pending、目标集均分达标 → 放行，保证课堂不会「永不收敛」
-  const noPendingPoints = knowledgeInScope.every((point) => point.status !== 'pending');
-  const avgTargetProgress = knowledgeStateService.averageTargetProgress(completionTargets, knowledgeInScope);
-  const backstopReady = targetsFrozenBefore
-    && teachingTurns >= COMPLETION_TURNS_BACKSTOP
-    && noPendingPoints
-    && avgTargetProgress >= COMPLETION_TARGET_PROGRESS_FLOOR;
-  // 软收口（2026-09-25 训练局 P1）：老师**语义上明确收课**（"今天就到这儿/这一节就齐了"）且
-  // 知识进度已过软地板（≥60、无 pending）时，尊重老师的判断放行——
-  // 此前这里用 completionReady 无条件覆盖模型请求，轻量任务（单知识点、进度停在 70%）的课
-  // 永远弹不出完成面板，任务悬挂 active 只能手动收尾（真课实测：路径2 两节共 24 轮无一触发）。
-  const modelRequestedCompletion = teachingOutput.control?.isCompletionCandidate === true;
-  const replySignalsClosing = CLOSING_REPLY_PATTERNS.some((pattern) => pattern.test(teachingOutput.reply || ''));
-  const softCompletionReady = targetsFrozenBefore
-    && noPendingPoints
-    && avgTargetProgress >= SOFT_COMPLETION_PROGRESS_FLOOR
-    && (modelRequestedCompletion || replySignalsClosing);
-  // 收口闭合门禁（teaching-closure.ts，H3 回测立项）：完成信号与本回合新抛问题/未答检查点
-  // 同回合出现时，学员永远轮不到作答课就 completed（26.5% 完结课残留此形态且三窗稳定，
-  // 提示词与强制消费均不触及）。此处延迟一轮收束：先让学员答完末问，下一回合再走收口。
-  const closureGate = shouldDeferCompletionForClosure({
-    reply: teachingOutput.reply || '',
-    pendingCheckpoint: previousTeachingState.pendingCheckpoint,
-    checkpointEmittedThisTurn: !!teachingOutput.control?.checkpoint,
-    priorDeferrals: Number(previousTeachingState.completionDeferrals) || 0,
+    checkpointJudgement: options.checkpointJudgement,
+    exitTicketTurn,
+    exitTicketVerdict,
+    previousTeachingState,
+    failedConceptFollowupGuard: options.failedConceptFollowupGuard,
   });
-  // 延伸学（#124）：延伸课不产生「完成」终态——它不是任务结算课，教师可一直陪学到学员主动结束
-  // （finalize 仅允许 end_only）。任务完成判据仍照常计算并留痕，只是不把完成信号发出去。
-  const extensionMode = session.mode === 'extension';
-  const completionReady = !extensionMode
-    && (targetsConsolidated || backstopReady || softCompletionReady)
-    && !closureGate.defer;
-  if (closureGate.defer) {
-    logger.info('[AITeaching] 收口闭合门禁：完成信号延迟一轮（末问未答，先让学员作答）', {
-      sessionId: session.id,
-      reason: closureGate.reason,
-      deferrals: (Number(previousTeachingState.completionDeferrals) || 0) + 1,
-    });
-  }
-  const envelopeCompletionSignal =
-    turnRuntimeEnvelope?.businessState?.phase === 'completion-candidate'
-    || turnRuntimeEnvelope?.businessState?.isTerminal === true;
-  // soft-AND：双方都同意完成时记 alignment=agree；仅 envelope 喊完成时 disagree（不改变硬门禁）
-  const completionAlignment: 'agree' | 'envelope-only' | 'knowledge-only' | 'neither' | 'soft-model' =
-    completionReady && envelopeCompletionSignal
-      ? 'agree'
-      : !completionReady && envelopeCompletionSignal
-        ? 'envelope-only'
-        : completionReady && !envelopeCompletionSignal
-          ? 'knowledge-only'
-          : 'neither';
-  const completionPath: 'targets' | 'backstop' | 'soft-model' | 'none' =
-    extensionMode ? 'none'
-      : targetsConsolidated ? 'targets'
-        : backstopReady ? 'backstop'
-          : softCompletionReady ? 'soft-model'
-            : 'none';
-  if (completionAlignment === 'envelope-only' || completionAlignment === 'knowledge-only') {
-    logger.debug('[AITeaching] completion soft-AND 分歧', {
-      sessionId: session.id,
-      completionAlignment,
-      knowledgeComplete: completionReady,
-      envelopePhase: turnRuntimeEnvelope?.businessState?.phase || null,
-      envelopeTerminal: turnRuntimeEnvelope?.businessState?.isTerminal === true,
-    });
-  }
-  const effectiveTeachingOutput: TeachingTurnOutput = {
-    ...teachingOutput,
-    control: {
-      ...teachingOutput.control,
-      isCompletionCandidate: completionReady,
-    },
-  };
+  const evaluation = await evaluateTeachingTurn({
+    rawTeachingOutput,
+    context,
+    frozenKnowledgeState,
+    effectiveInitialKnowledgeState,
+    previousTeachingState,
+    session,
+    sessionArtifacts,
+    lessonContract,
+    previousBranchState,
+    message,
+    updatedMessages,
+    submittedCheckpoint,
+    checkpointId: options.checkpointId,
+    checkpointJudgement: options.checkpointJudgement,
+    exitTicketGradedThisTurn,
+    exitTicketAttempts,
+    exitTicketFormatMiss,
+    exitTicketState,
+    exitTicketHistory,
+    phaseView,
+    boardForTurn,
+    taughtSoFar,
+    turnRuntimeEnvelope,
+  });
+  const {
+    teachingOutput, effectiveTeachingOutput, warmupOutcomes, pendingItems, branchDecision,
+    studentNeed, masteryDegrade, mergedKnowledge, checkpointAttempt, completionReady,
+    forcedCompletionLoopBreak, closureRepeatStreak, closureGate, contractEvaluation,
+    lessonEvidence, completionPath, completionAlignment, avgTargetProgress,
+    teachingTurns, completionTargets, rawPoints, envelopeCompletionSignal,
+  } = evaluation;
+  exitTicketState = evaluation.exitTicketState;
+  exitTicketHistory = evaluation.exitTicketHistory;
+  // 正文已定稿（护栏与收束判定都过了）：先把这句话发给用户，别让他等后面的伴学与板书。
+  emitEarlyReplyDelta(effectiveTeachingOutput.reply);
   const previousClassroomStage = (previousTeachingState.classroomContext?.stage?.current as LearnStage) || 'opening';
   // 恢复续讲首回合不触发伴学（无学生新输入，伴学模拟"同学插话"无意义）
   const peerTriggered = !isResumeContinue && peerTriggerService.shouldTrigger(session, teachingOutput, message);
@@ -773,8 +856,9 @@ export async function processStudentMessage(
   if (peerTriggered) {
     // P2-11 修复（审计 §2.2）：伴学历史主路径此前从不转发——引擎 peerInput 无 peerHistory，
     // 伴学每次触发都看不到自己说过什么，规则 11「连续 3 问无进展即收手」的 3 问预算不可达
-    // （DB：4879 条中 userPayload 含【此前伴学对话】0 条）。与聊天路径（teaching-session-ops.ts:638-641）
-    // 对齐取法：从已落库消息恢复（peer 标记消息 + 内嵌在老师消息里的 peerMessage 插话，见 collectPeerHistory）。
+    // （DB：4879 条中 userPayload 含【此前伴学对话】0 条）。与聊天路径（teaching-session-ops 的
+    // processPeerMessage：从 peer 标记消息恢复 peerHistory）对齐取法：从已落库消息恢复
+    // （peer 标记消息 + 内嵌在老师消息里的 peerMessage 插话，见 collectPeerHistory）。
     const peerHistory = collectPeerHistory(session.messages);
     const peerInput = {
       topic: session.topic,
@@ -825,7 +909,7 @@ export async function processStudentMessage(
         || peerResult?.internal?.ext?.peer?.runtimeEnvelope
         || null;
     } catch (e: any) {
-      logger.warn('[AITeachingCoordinator] peer-reinforcement 失败', { error: e?.message || String(e) });
+      logger.warn('[AITeachingCoordinator] teaching-peer-reinforcement 失败', { error: e?.message || String(e) });
     }
   }
 
@@ -889,11 +973,9 @@ export async function processStudentMessage(
     }));
   }
 
-  // 恢复续讲信号：teaching-turn 看到该事件即知本轮无学生新输入，需自然接续上一轮推进
-  if (isResumeContinue) {
-    classroomEvents.push(buildClassroomEvent('session-resumed', '学生刚刚恢复本课堂会话，无新输入', {
-      instruction: '自然地接续上一轮的教学推进：先一句话承接上次进度，再继续当前焦点知识点。不要询问"你想做什么/从哪继续"，不要重新自我介绍或重复开场。',
-    }));
+  // 恢复续讲信号：与 buildTeachingTurnInput 前注入的是同一对象（本轮已可见），此处并入落库历史
+  if (resumedEvent) {
+    classroomEvents.push(resumedEvent);
   }
 
   const stageHistory = Array.isArray(previousTeachingState.stageHistory)
@@ -928,6 +1010,30 @@ export async function processStudentMessage(
   // 数据还债 B1（2026-10-08）：promptDebug/peerDebug 不再随消息落 tsm——
   // 实测它们占 tsm payload 99.75%（3.45GB/日增 465MB），且与 prompt_call_logs
   // 的 userPayload/attemptTrace 冗余。调试观测走 llm_execution_attempts（traceId 可关联）。
+  // 第三人称转述学生（2026-11-26 真课实录）：模型偶发把内部分析写进可见正文——
+  // 「学生只说了「继续」，那就顺着往下讲。」。只剪开头这一句，剪空则保留原文。
+  const narratedReply = stripLearnerNarrationOpening(teachingOutput.reply);
+  if (narratedReply !== teachingOutput.reply) {
+    teachingOutput.reply = narratedReply;
+    effectiveTeachingOutput.reply = narratedReply;
+  }
+  // 点名困惑兜底（2026-11-27 苏格拉底论证课）：学生说「不知道是什么事情/啥意思」而正文
+  // 仍没摆出可判断的材料时，代码把第一组材料插到最后一个问句之前——先有句子，再有判断。
+  // 指令层已让模型自己摆；这里只兜住「材料在上下文里、模型却没贴」的那一种。
+  if (phaseView?.state.phase === 'orient'
+    && isLearnerConfusionSignal(message)
+    && context.taskMaterialPayload) {
+    const grounded = ensureConfusionMaterialOnScreen(teachingOutput.reply, context.taskMaterialPayload);
+    if (grounded !== teachingOutput.reply) {
+      teachingOutput.reply = grounded;
+      effectiveTeachingOutput.reply = grounded;
+      logger.info('[AITeaching] 点名困惑：材料未上屏，代码补摆第一组', {
+        sessionId,
+        taskId: session.taskId,
+      });
+    }
+  }
+  const deliveredSupplement = supplementPromotion.payload || supplementSyncPayload || null;
   const assistantMessage: TeachingSessionMessage = {
     role: 'assistant',
     content: teachingOutput.reply,
@@ -940,6 +1046,7 @@ export async function processStudentMessage(
     peerMessage: peerMessage || null,
     peerStrategy,
     peerFollowUpQuestions,
+    ...(deliveredSupplement ? { supplementaryMaterial: deliveredSupplement } : {}),
   };
 
   // 教学配图（owner 口径 2026-09-23「图片是一种特殊的文字」）：老师临场请求 → 代码闸门 → 画一张，
@@ -957,6 +1064,88 @@ export async function processStudentMessage(
       messages: updatedMessages,
     });
     if (image) assistantMessage.images = [image];
+  }
+
+  // 无 boardContext ⇒ 本轮没有任何可指代的图（2026-10-29 契约）：
+  // prompt 已要求不输出 figure/diagram，但真 LLM 实测仍会输出（学生一句"画个图"就能触发）。
+  // 图闸在 reply 之后才拦，若这里不丢，reply 会留下「看这张图」而界面无图；直接删字段，
+  // 后续 D10 悬空引用剥离再兜住正文指代。
+  if (!board && (teachingOutput.figure || teachingOutput.diagram)) {
+    logger.info('[AITeaching] 本轮无 boardContext，丢弃模型输出的 figure/diagram', {
+      sessionId,
+      taskId: session.taskId,
+      figureKind: teachingOutput.figure?.kind ?? null,
+      hasDiagram: Boolean(teachingOutput.diagram),
+    });
+    delete teachingOutput.figure;
+    delete teachingOutput.diagram;
+  }
+
+  // 有板时视觉由板书承载：模型若仍交了视觉意图，平台不会出图（下方节点只在无板时跑），
+  // 留着这条意图等于给前端/日志一个不会兑现的承诺——直接丢。
+  if (board && teachingOutput.visualIntent) {
+    delete teachingOutput.visualIntent;
+  }
+
+  // 视觉节点（2026-11-26 契约层拆分）：模型只交 `visualIntent`（关系 + 焦点），
+  // 图由独立节点按 teaching-board-design 单图模式生成；失败 fail-open。
+  // 有板时不画一次性配图（板书是任务级现场）；旧提示词仍给 figure 时以模型为准。
+  // 模型漏交 intent 时，用编排层的机会判据还原（时机是代码定的，模型只补关系/焦点）——
+  // 实测 flash 会把这个可选字段整个省掉；漏字段不能等于「本轮不出图」。
+  const visualIntent = teachingOutput.visualIntent?.need
+    ? teachingOutput.visualIntent
+    : intentFromOpportunity(opportunityForTurn);
+  const synthesizedIntent = !teachingOutput.visualIntent?.need && Boolean(visualIntent);
+  if (!board && visualIntent && !teachingOutput.figure) {
+    if (detectArgumentClassificationAsk(teachingOutput.reply)) {
+      logger.info('[AITeaching] 本轮让学生判断句子归属（前提/结论），跳过视觉节点（图即答案）', {
+        sessionId,
+        taskId: session.taskId,
+      });
+    } else if (detectExerciseLeakInReply(teachingOutput.reply)) {
+      logger.info('[AITeaching] 本轮布置了学生自己画/排的练习，跳过视觉节点（防答案泄漏）', {
+        sessionId,
+        taskId: session.taskId,
+      });
+    } else {
+      logger.info('[AITeaching] 视觉节点开始出图', {
+        sessionId,
+        taskId: session.taskId,
+        relation: visualIntent.relation,
+        kindHint: visualIntent.kindHint ?? null,
+        focus: visualIntent.focus,
+        synthesizedIntent,
+      });
+      const planned = await planVisualFigure({
+        intent: visualIntent,
+        task: {
+          title: context.taskTitle,
+          description: context.taskDescription,
+          taskType: context.taskType,
+          material: resolveBoardMaterial({
+            taskMaterialPayload: context.taskMaterialPayload,
+            excerpts: context.activeTaskMaterialExcerpts,
+            materials: context.materials,
+          }),
+        },
+        scenario: { subject: session.subject, topic: session.topic, learnerLevel: 'beginner' },
+        studentSays: message,
+        lastTeacherReply: null,
+        opportunityInstruction: opportunityForTurn?.instruction ?? null,
+        context: { userId: session.userId, sessionId: session.id, taskId: session.taskId },
+      });
+      if (planned.figure) {
+        teachingOutput.figure = planned.figure;
+        teachingOutput.visualIntent = visualIntent;
+        logger.info('[AITeaching] 视觉节点产出图', {
+          sessionId,
+          taskId: session.taskId,
+          relation: visualIntent.relation,
+          kind: planned.figure.kind,
+          synthesizedIntent,
+        });
+      }
+    }
   }
 
   // 课堂结构图（2026-09-27 双通道重构，owner 终审：扩散生图停用、结构类走代码渲染）：
@@ -996,7 +1185,13 @@ export async function processStudentMessage(
     };
     // 库侧快照只在这条出图分支里取：会话上限、同图型配额、同骨架去重共用一次查询
     const figureGate = await figureGateSnapshot(sessionId, wanted.kind);
-    if (detectExerciseLeakInReply(teachingOutput.reply)) {
+    if (detectArgumentClassificationAsk(teachingOutput.reply)) {
+      logger.info('[AITeaching] 本轮让学生判断句子归属（前提/结论），跳过本轮图（图即答案）', {
+        sessionId,
+        taskId: session.taskId,
+        kind: wanted.kind,
+      });
+    } else if (detectExerciseLeakInReply(teachingOutput.reply)) {
       logger.info('[AITeaching] 本轮回复布置了由学生自己画的练习，跳过位置线图（防答案泄漏）', {
         sessionId,
         taskId: session.taskId,
@@ -1069,18 +1264,51 @@ export async function processStudentMessage(
       // 出图来源留痕（2026-10-21）：评审要能回答「这张图为什么出现」。
       // 模型自己给的理由在 figure.why；这里记的是编排层有没有给机会、因为什么给、建议了什么图型。
       assistantMessage.figureSource = {
-        trigger: visualOpportunity ? 'opportunity' : 'model',
-        reason: visualOpportunity?.reason ?? null,
-        kindHint: visualOpportunity?.kindHint ?? null,
-        ruleWhy: visualOpportunity?.ruleWhy ?? null,
-        matched: visualOpportunity?.matched ?? [],
+        trigger: opportunityForTurn ? 'opportunity' : 'model',
+        reason: opportunityForTurn?.reason ?? null,
+        kindHint: opportunityForTurn?.kindHint ?? null,
+        ruleWhy: opportunityForTurn?.ruleWhy ?? null,
+        matched: opportunityForTurn?.matched ?? [],
       };
     }
   }
 
+  // 纠正语境（修复批 7，BOARD_MISMATCH critical×2：板书固化学员已纠错误）：误解轮的假设
+  // 持久化进 teachingState.lastCorrectionNotes（cap 5、按假设去重），本课后续所有刷新轮
+  // 都带着「不得保留学员被纠正前错误版本」的清除禁令——设计器盲重建（不收当前板面）时
+  // 否则会把学员错版原样抄回（实证 badf3f77：turn4 纠正试用期档位后 rev4 仍挂错版到课终）。
+  // 注意：teachingState 本体在下方才构建，这里先算好语境，持久化在声明后统一落。
+  const turnMisconceptions = Array.isArray(teachingOutput.analysis?.misconceptions)
+    ? (teachingOutput.analysis.misconceptions as Array<{ conceptKey?: unknown; hypothesis?: unknown }>)
+      .filter((m) => m && typeof m === 'object')
+    : [];
+  const mergedCorrectionNotes = mergeCorrectionNotes(
+    (previousTeachingState as { lastCorrectionNotes?: BoardCorrectionNote[] }).lastCorrectionNotes,
+    turnMisconceptions,
+    updatedMessages.length,
+  );
+  const correctionDirective = buildCorrectionDirective(mergedCorrectionNotes);
+  const correctionNotesChanged = mergedCorrectionNotes
+    !== (previousTeachingState as { lastCorrectionNotes?: BoardCorrectionNote[] }).lastCorrectionNotes;
+
   // 共享白板（方案 A，2026-10-28 接线）：老师先说完 → 识别「换了例子/条件」→ 同轮刷新板 →
   // 随本轮消息下发。首轮的板已在调用老师前建好；这里只处理后续轮。
-  if (board && !isFirstTurnOfTask) {
+  /** 换板/纠错后把新 spec 落到板上。阶段协议下轴冻结：行列变了就不换；分段标记丢了按原板补回。 */
+  const applyBoardRefresh = (source: BoardState, nextSpec: unknown, reason: 'new-example' | 'correction'): BoardState => {
+    if (phaseView && !isAxisCompatible(source.figure?.maskedSpec, nextSpec)) {
+      logger.info('[AITeaching] 重画的板改了行列，轴冻结：保持原板', { sessionId, reason, kind: source.figure?.kind ?? null });
+      return source;
+    }
+    const previousSpec = (source.figure?.maskedSpec ?? {}) as Record<string, unknown>;
+    const merged = { ...(nextSpec as Record<string, unknown>) };
+    for (const key of ['rowSegments', 'frameSegments']) {
+      if (!(key in merged) && key in previousSpec) merged[key] = previousSpec[key];
+    }
+    return applyBoardOp(source, { type: 'update', reason }, merged) ?? source;
+  };
+  // 阶段协议下板书只设计一次（一块板管一节课）：逐轮重画——换例也好、纠正也好——都会把学生正在对照的
+  // 参照物换掉；而且矩阵板换例必然换行列名，画完也会被轴冻结退回，白等一次绘图。新例子、新数值写进正文。
+  if (board && !isFirstTurnOfTask && !phaseView) {
     const intent = decideBoardIntent({
       taskType: context.taskType,
       kind: board.figure?.kind ?? null,
@@ -1088,54 +1316,150 @@ export async function processStudentMessage(
       lastTeacherText: teachingOutput.reply,
       boardNumbers: numbersOnBoard(board.figure?.maskedSpec),
     });
-    if (intent.exampleChange !== 'none') {
-      const designed = await designBoard({
-        task: { title: context.taskTitle, description: context.taskDescription, taskType: context.taskType },
-        scenario: { subject: session.subject, topic: session.topic, learnerLevel: 'beginner' },
-        studentSays: message,
-        kindHint: board.figure?.kind ?? null,
-        questionIntent: intent,
-        lastTeacherReply: teachingOutput.reply,
-        instruction:
-          (intent.exampleChange === 'scene'
-            ? '老师这一轮换了对象/条件。把同一结构的板换成**当前这个情境**（对象、液体、条件标签全换）。'
-            : '老师这一轮换了例子/条件。把同一结构的板换成**老师这一轮给的例子**（该换的词、数值、单位全换，旧例子不要留）。')
-          + '结构、图型、副标注写法不变。' + intent.instruction,
-      }, { userId: session.userId, sessionId: session.id, taskId: session.taskId });
-      if (designed.figure) {
-        board = applyBoardOp(board, { type: 'update', reason: 'new-example' }, designed.figure) ?? board;
-      } else {
-        logger.warn('[AITeaching] 换板绘图被拒（保持旧板）', {
+    // 阶段协议下轴冻结：只有老师明确换了对象/条件（scene，强信号）才允许重画；「老师提到了板上还没有的
+    // 数字」这类弱信号不重画——实录里 8 个版本换了 6 次轴，学生每轮都要重新找参照物。
+    if (intent.exampleChange !== 'none' && (!phaseView || intent.exampleChange === 'scene')) {
+      // 换例重绘守门（2026-11-13 修复批 4b，BOARD_MISMATCH 聚类 major×3）：换例信号最弱一档
+      // （老师只是提到板上还没有的数字，没说换成/改成/假设）常是**同例深挖**——此时重绘会把
+      // 同一例子的板改成编造的变体，与教师开场口述/旧板自相矛盾（实证：财务课 rev2「付出货款
+      // 0 元」被重绘成「付现 60 万」，老师照新板讲，整课口径翻车）。老师本句仍在引用旧板
+      // 内容 → 判同例深挖，本轮保持旧板（可复算口径见 shouldSkipExampleRefresh）。
+      const refreshGuard = shouldSkipExampleRefresh({
+        intent,
+        boardSpec: board.figure?.maskedSpec ?? null,
+        teacherReply: teachingOutput.reply,
+      });
+      if (refreshGuard.skip) {
+        logger.info('[AITeaching] 换例重绘抑制：换数信号但老师本句仍在引用旧板内容（同例深挖误触发），保持旧板', {
           sessionId,
           taskId: session.taskId,
-          kind: board.figure?.kind ?? null,
-          intent: `${intent.askAbout}/${intent.exampleChange}`,
-          reason: designed.reason,
+          hits: refreshGuard.hits.slice(0, 6),
         });
+        recordDegradation({
+          source: 'ai-teaching/board-refresh',
+          faultCategory: 'SCHEMA_VIOLATION',
+          severity: 'P2_DEGRADED',
+          impactedDimensions: ['board.revision'],
+          mitigationApplied: 'skip-example-refresh-stale-overlap',
+          rootCauseMessage: `variant refresh triggered by fresh numbers only while teacher reply still references old board content: ${refreshGuard.hits.slice(0, 4).join(' / ')}`,
+        });
+      } else {
+        const designed = await designBoard({
+          task: { title: context.taskTitle, description: context.taskDescription, taskType: context.taskType, material: context.taskMaterialPayload || null },
+          scenario: {
+            subject: session.subject,
+            topic: session.topic,
+            learnerLevel: lessonContract.anchor?.learnerBaseline || 'beginner',
+          },
+          studentSays: message,
+          kindHint: board.figure?.kind ?? null,
+          questionIntent: intent,
+          lastTeacherReply: teachingOutput.reply,
+          lessonAnchor: lessonContract.anchor
+            ? { mainQuestion: lessonContract.anchor.mainQuestion, criteria: lessonContract.anchor.criteria.map((c) => c.text) }
+            : null,
+          instruction:
+            (intent.exampleChange === 'scene'
+              ? '老师这一轮换了对象/条件。把同一结构的板换成**当前这个情境**（对象、液体、条件标签全换）。'
+              : '老师这一轮换了例子/条件。把同一结构的板换成**老师这一轮给的例子**（该换的词、数值、单位全换，旧例子不要留）。')
+            + '结构、图型、副标注写法不变。' + intent.instruction
+            + correctionDirective,
+        }, { userId: session.userId, sessionId: session.id, taskId: session.taskId });
+        if (designed.figure) {
+          // 数字-指标绑定一致性守卫（修复批 36-②，BOARD-001 u04 reeval29 critical）：教师
+          // 近轮「(指标)是/为(数字)亿」绑定与板面同数字异指标的行冲突时，把板面数字挖成
+          // ?（答案不上板纪律：让学习者按教师口径填，不错着抄）。绑定取最近 6 条教师发言。
+          const numberBindings = extractTeacherNumberBindings([
+            teachingOutput.reply,
+            ...session.messages.filter((m) => m.role === 'assistant').slice(-6).map((m) => String(m.content || '')),
+          ]);
+          const numberGuard = maskMismatchedBoardNumberLabels(designed.figure as any, numberBindings);
+          if (numberGuard.masked.length > 0) {
+            logger.warn('[AITeaching] 板面数字与教师绑定冲突，已挖空待学习者按教师口径填写', {
+              sessionId,
+              taskId: session.taskId,
+              masked: numberGuard.masked.slice(0, 4),
+            });
+          }
+          board = applyBoardRefresh(board, numberGuard.spec, 'new-example');
+        } else {
+          logger.warn('[AITeaching] 换板绘图被拒（保持旧板）', {
+            sessionId,
+            taskId: session.taskId,
+            kind: board.figure?.kind ?? null,
+            intent: `${intent.askAbout}/${intent.exampleChange}`,
+            reason: designed.reason,
+          });
+        }
       }
-    }
+    } else if (turnMisconceptions.length > 0) {
+        // 纠正轮确定性刷新槽位（修复批 7）：误解轮常规意图不刷 → 板面错过纠正机会
+        //（实证 badf3f77 turn4：教师纠正试用期档位，rev 停在 2，错版后被后续盲重建沿袭到课终）。
+        // 带清除指令强制重绘一次；4b 换例守门不适用——纠正不是换数，信号更强更明确。
+        const designed = await designBoard({
+          task: { title: context.taskTitle, description: context.taskDescription, taskType: context.taskType, material: context.taskMaterialPayload || null },
+          scenario: {
+            subject: session.subject,
+            topic: session.topic,
+            learnerLevel: lessonContract.anchor?.learnerBaseline || 'beginner',
+          },
+          studentSays: message,
+          kindHint: board.figure?.kind ?? null,
+          questionIntent: intent,
+          lastTeacherReply: teachingOutput.reply,
+          lessonAnchor: lessonContract.anchor
+            ? { mainQuestion: lessonContract.anchor.mainQuestion, criteria: lessonContract.anchor.criteria.map((c) => c.text) }
+            : null,
+          instruction: '老师本轮纠正了学生的一个错误理解。把板面改成**老师本轮纠正后的正确口径**；'
+            + '不得保留学生被纠正前的错误版本。结构、图型、副标注写法不变。'
+            + intent.instruction + correctionDirective,
+        }, { userId: session.userId, sessionId: session.id, taskId: session.taskId });
+        if (designed.figure) {
+          // 数字-指标绑定一致性守卫（修复批 36-②，BOARD-001 u04 reeval29 critical）：教师
+          // 近轮「(指标)是/为(数字)亿」绑定与板面同数字异指标的行冲突时，把板面数字挖成
+          // ?（答案不上板纪律：让学习者按教师口径填，不错着抄）。绑定取最近 6 条教师发言。
+          const numberBindings = extractTeacherNumberBindings([
+            teachingOutput.reply,
+            ...session.messages.filter((m) => m.role === 'assistant').slice(-6).map((m) => String(m.content || '')),
+          ]);
+          const numberGuard = maskMismatchedBoardNumberLabels(designed.figure as any, numberBindings);
+          if (numberGuard.masked.length > 0) {
+            logger.warn('[AITeaching] 板面数字与教师绑定冲突，已挖空待学习者按教师口径填写', {
+              sessionId,
+              taskId: session.taskId,
+              masked: numberGuard.masked.slice(0, 4),
+            });
+          }
+          board = applyBoardRefresh(board, numberGuard.spec, 'correction');
+          logger.info('[AITeaching] 纠正轮板书刷新：误解轮强制重绘，清除被纠正的错误表述', {
+            sessionId,
+            taskId: session.taskId,
+            notes: mergedCorrectionNotes.map((note) => note.conceptKey).slice(0, 4),
+          });
+        } else {
+          logger.warn('[AITeaching] 纠正轮板书刷新被拒（保持旧板）', {
+            sessionId,
+            taskId: session.taskId,
+            reason: designed.reason,
+          });
+        }
+      }
   }
-  if (board && !assistantMessage.figures?.length && !detectExerciseLeakInReply(teachingOutput.reply)) {
-    const rendered = boardFigureForRender(board);
-    if (rendered) {
-      assistantMessage.figures = [{
-        engine: 'svg',
-        kind: rendered.kind,
-        // 与一次性配图同一套学科盖章：白板换学科时色相/材质跟着换，几何与语义不动
-        palette: paletteOfSubject(session.subject),
-        spec: rendered.spec,
-        caption: null,
-        // 标记为白板：不计入一次性配图的会话配额/同骨架去重
-        board: true,
-        boardRevision: board.revision,
-      }];
-      assistantMessage.figureSource = {
-        trigger: 'board',
-        reason: null,
-        kindHint: board.figure?.kind ?? null,
-        ruleWhy: '任务级共享白板（方案 A：首轮板先行，后续老师先说、同轮刷新）',
-        matched: [],
-      };
+  // 本轮最终下发的板：阶段协议下按露出程度取视图。练习泄漏闸只拦一次性配图，不再拦持久板——
+  // 实录里老师一句「用一句话说」就让整块板本轮不上屏，下一轮才原样下发，学生对着空屏听老师「指板」。
+  boardForTurn = boardViewForTurn(board);
+  if (boardForTurn && !assistantMessage.figures?.length
+    && (phaseView || !detectExerciseLeakInReply(teachingOutput.reply))) {
+    const boardDecision = decideBoardAttachment(boardForTurn, updatedMessages, paletteOfSubject(session.subject));
+    if (boardDecision.kind === 'degenerate') {
+      logger.warn('[AITeaching] 首版板书是空壳矩阵（全格已标出、无留白），本轮不摆板', {
+        sessionId,
+        taskId: session.taskId,
+        kind: board.figure?.kind ?? null,
+      });
+    } else if (boardDecision.kind === 'attached') {
+      assistantMessage.figures = boardDecision.figures;
+      assistantMessage.figureSource = boardDecision.figureSource;
     }
   }
 
@@ -1146,7 +1470,10 @@ export async function processStudentMessage(
     const hasAnyVisual = !!assistantMessage.images?.length
       || !!assistantMessage.diagrams?.length
       || !!assistantMessage.figures?.length;
-    if (!hasAnyVisual && hasDanglingFigureReference(assistantMessage.content)) {
+    // 阶段协议下板书是**常驻对象**（前面回合已下发、学员屏幕上一直在），本轮不重发 figure
+    // 不等于图上没有内容。2026-11-26 A4 实录：整合回合回复以「板上的图已经全露出来了」开头，
+    // 本轮 figures 为空 → 被当成悬空引用剥离，剥掉「板上」后剩下「的图…」，句子直接断裂。
+    if (!hasAnyVisual && !board && hasDanglingFigureReference(assistantMessage.content)) {
       const stripped = stripDanglingFigureReferences(assistantMessage.content);
       if (stripped && stripped !== assistantMessage.content) {
         logger.info('[AITeaching] 回复引用配图但本轮无图，剥离悬空图引用（D10）', {
@@ -1188,6 +1515,28 @@ export async function processStudentMessage(
     });
   }
 
+  // 白板指针随 assistant 消息落库（2026-11-13）：放在全部板面变更（换例重绘/figures 附加）
+  // 之后，保证指向的就是本轮学习者最终可见的那一版。
+  if (boardForTurn ?? board) {
+    assistantMessage.boardState = {
+      revision: (boardForTurn ?? board)!.revision,
+      kind: board.figure?.kind ?? null,
+      focusId: board.figure?.focusId ?? null,
+      conceal: board.figure?.conceal ?? null,
+    };
+  }
+
+  // 课堂报告（每回合都写）：前端契约卡实时显示「已覆盖/独立证据/停车区」，
+  // 结课时 wrapup/结算响应直接复用同一份，不另算一遍。
+  const lessonReport = buildLessonReport({
+    contract: lessonContract,
+    evaluation: contractEvaluation,
+    evidence: lessonEvidence,
+    branchState: branchDecision.state,
+    teachingTurns,
+    exitTicket: exitTicketState,
+  });
+
   const persistedMessages = [...updatedMessages, assistantMessage];
   const previousMetrics = extractTeachingStateMetrics(previousTeachingState)
     || learningStateService.coerceMetrics(context.learningState)
@@ -1224,9 +1573,43 @@ export async function processStudentMessage(
     lastPeerRuntimeEnvelope: peerRuntimeEnvelope,
     sessionArtifacts: {
       ...parseSessionArtifacts(session.teachingState),
+      // 学生链接独立配额计数（2026-11-23）：按**抓取尝试**记账（失败也占额，防重试风暴），
+      // 上限 STUDENT_LINK_MAX_PER_LESSON；不与 control.supplement 的每课 1 次混用
+      ...(studentLinkReadAttempted
+        ? { linkReadCount: Number(sessionArtifacts.linkReadCount || 0) + 1 }
+        : {}),
       // 共享白板：任务级持久板书（跨轮保留；换任务时由上方 load 逻辑丢弃）
       board: board ?? null,
+      // 阶段协议：板书没画出来时的已失败次数（画出来后恒为 0），用于点名/建构阶段的有限重试
+      ...(lessonPhaseEnabled ? { boardDesignAttempts: boardDesignFailures } : {}),
+      // 白板 revision 历史（2026-11-13 课堂评审 7/7 实证）：教师逐轮「板上左栏第 N 行」类指认
+      // 需要能回放学习者当时看到的板面。此前只存最终 revision，评审/裁判在证据面无法定位被指
+      // 对象（referee 误报 TEACHING_BOARD_UNVERIFIABLE、课堂评审误报 BOARD_DANGLING）。
+      // 按 revision 变更追加快照（学习者可见面 maskedSpec），上限 40 版，只增证据不改行为。
+      boardHistory: (() => {
+        const prev = parseSessionArtifacts(session.teachingState).boardHistory as
+          | Array<{ revision: number; at: string; kind: string; spec: Record<string, unknown> }>
+          | undefined;
+        const history = Array.isArray(prev) ? [...prev] : [];
+        if (!board?.figure) return history;
+        const last = history[history.length - 1];
+        if (last && last.revision === board.revision) return history;
+        history.push({
+          revision: board.revision,
+          at: new Date().toISOString(),
+          kind: board.figure.kind,
+          spec: board.figure.maskedSpec,
+        });
+        return history.slice(-40);
+      })(),
       initialKnowledgeState: effectiveInitialKnowledgeState,
+      // 课堂契约/支线/报告（2026-11-19）：契约稳定；支线预算与停车区逐回合更新；报告供前端实时展示。
+      lessonContract,
+      branchState: branchDecision.state,
+      lessonReport,
+      // 课末终检（2026-11-19）：当前题 + 历史（用于结课报告/复判追踪）
+      exitTicket: exitTicketState,
+      exitTicketHistory,
       // 课内温故：① 标记"模型真的问出来了"（含 review/pending——问过 ≠ 有结果）
       // ② 合并实测结果；计划其余部分原样保留（含负担预算与积压计数）
       ...(() => {
@@ -1270,11 +1653,16 @@ export async function processStudentMessage(
       })(),
       // 冻结的收束目标集：只增一次，后续回合沿用（防止目标集随模型新增/改名膨胀）
       completionTargets,
-      // 教师补充槽（批次 E）：① 晋升结果落槽（delivered/expired）；② 本轮新请求（闸门：
-      // 已有槽位则忽略——每 session 至多一次）写 requested + fire 后台采集入库。
+      // 教师补充槽（批次 E）：① 同轮同步复调成功 → 直写 delivered 槽（2026-11-23），不再走
+      // 后台采集；② 晋升结果落槽（delivered/expired）；③ 本轮新请求且同步未成（失败/超时/闭卷
+      // 之外的回落）→ 既有异步链：写 requested + fire 后台采集入库。
       // 采集产物进资料库（持久）；槽位流转全部随回合同事务写，无中途并发写。
       ...(() => {
         const existing = sessionArtifacts.supplement as SupplementSlot | undefined;
+        if (supplementSyncSlot) {
+          // 同步复调已在本轮交付：二段输出若再带 supplement 请求也在此被拦（每 session ≤1 次）
+          return { supplement: supplementSyncSlot };
+        }
         if (supplementPromotion.slot && supplementPromotion.slot !== existing) {
           return { supplement: supplementPromotion.slot };
         }
@@ -1339,11 +1727,29 @@ export async function processStudentMessage(
     // 继承上一回合顶层状态后再覆盖本回合字段：否则 pendingCheckpoint / lastCheckpointTurn /
     // checkpointHistory 会在每次重建时丢失（18 号报告 N2）。
     const teachingState: Record<string, any> = inheritTeachingState(previousTeachingState, turnState);
-
-    // 收口闭合门禁计数：延迟发生时 +1（跨回合继承），供 COMPLETION_DEFERRAL_CAP 活力兜底
-    if (closureGate.defer) {
-      teachingState.completionDeferrals = (Number(previousTeachingState.completionDeferrals) || 0) + 1;
+    // 纠正语境持久化（修复批 7）：teachingState 本体在此才构建，误解假设名单在此落
+    if (correctionNotesChanged) {
+      teachingState.lastCorrectionNotes = mergedCorrectionNotes;
     }
+
+    // 收口闭合门禁计数：延迟发生时 +1（跨回合继承）。
+    // 计数分两口：全会话累计（绝对上限）+ 同一题累计（同题重复上限）。换新题时重置同题计数，
+    // 避免早期旧题耗尽预算后，后面新抛出的末问被直接收掉（外部审计 P0-2）。
+    if (closureGate.defer) {
+      const sameQuestion = !!closureGate.questionKey
+        && closureGate.questionKey === String(previousTeachingState.completionDeferralQuestion || '');
+      teachingState.completionDeferrals = (Number(previousTeachingState.completionDeferrals) || 0) + 1;
+      teachingState.completionDeferralQuestion = closureGate.questionKey;
+      teachingState.completionDeferralQuestionCount = sameQuestion
+        ? (Number(previousTeachingState.completionDeferralQuestionCount) || 0) + 1
+        : 1;
+      if (closureGate.capGrace) teachingState.completionCapGraceUsed = true;
+    }
+
+    // 收尾循环打断：streak 跨回合继承；强制放行过的课，收束入口（evaluateSessionClosable）
+    // 依 closureLoopBreakReleased 同步放行，避免「引擎放完成、confirm_task 409」的僵局。
+    teachingState.closureRepeatStreak = closureRepeatStreak;
+    if (forcedCompletionLoopBreak) teachingState.closureLoopBreakReleased = true;
 
     // #48 P-22：掌握下降计数跨回合累加（本轮 0 次也保留上一轮计数，不清零）
     if (masteryDegrade.count > 0) {
@@ -1354,23 +1760,95 @@ export async function processStudentMessage(
 
     // 检查点产生：teaching-turn 可选输出 control.checkpoint，按规则落库为 pendingCheckpoint
     const checkpointCandidate = teachingOutput.control.checkpoint;
-    // 出题节奏分档（拍板 #10）：与提示词闸共用同一口径（理解度<0.6 → 2 条消息优先探测），
-    // 防两处数值漂移；理解度取上一轮分析（与 shouldEmitCheckpoint 的 gate 同基准），无读数按常规节奏。
-    const previousTurnAnalysis = [...session.messages].reverse().find((message) => message?.analysis)?.analysis;
+    // 题面可见性（外部审计 P0-4）：检查点题面只存在 pendingCheckpoint，不写进教师回复时，
+    // 学习者历史/逐字稿里会出现「学生回答了一道从未出现过的题」。所有会更新 pendingCheckpoint
+    // 的路径（新出题 / 答错重出题）都必须把题面补进本轮可见回复，已包含则不重复。
+    const applyCheckpointQuestionVisibility = (question: string | null | undefined) => {
+      if (!question) return;
+      const visibleWithQuestion = ensureCheckpointQuestionVisible(assistantMessage.content, question);
+      if (visibleWithQuestion === assistantMessage.content) return;
+      assistantMessage.content = visibleWithQuestion;
+      teachingOutput.reply = visibleWithQuestion;
+      effectiveTeachingOutput.reply = visibleWithQuestion;
+    };
+    // 出题时机与频次只有一个权威：shouldEmitCheckpoint（单焦点通关守门员，2026-11-11 第二刀）。
+    // 引擎侧不再维护「节奏票」——旧 checkpointRhythmMinTurns 会把理解度 <0.6 加速到 2 条消息，
+    // 与「学生懵时给支架不弹卡」直接冲突。下面只保留与编排层同向的结构兜底。
+    const pendingBeforeTurn = previousTeachingState.pendingCheckpoint;
+    // 复述问判定输入（2026-11-13 修复批 4，课堂 ASSESSMENT_REPEAT_RECALL 聚类重评 5/5）：
+    // 本题答案键是否已在教师已说过的内容（历史回复 + 本轮回复）里逐字出现——是则材料已被
+    // 教师贴过标签，本题是对已给口径的复述确认而非迁移检验（可复算口径见
+    // isCheckpointAnswerAlreadyGiven）。放在换题面路径之前算好：新发射、就地换题面、
+    // 连击抑制三处共用同一个读数。锚题豁免：延迟保持率复测本就是重测已教概念，
+    // 按设计是复述——不参与判定、也不留标记（无标记的历史行天然当不了「上一问复述」）。
+    const candidateRecallOnLabeled = checkpointCandidate && !anchorTarget
+      ? isCheckpointAnswerAlreadyGiven(checkpointCandidate, [
+        ...updatedMessages
+          .filter((m) => m?.role === 'assistant')
+          .map((m) => String((m as { content?: unknown }).content ?? '')),
+        teachingOutput.reply,
+        // 布题轮板书面（修复批 10-D1，交流体验评审 §19.2#1 答案提前暴露）：本轮随消息下发的
+        // 板面/配图也算「教师已贴标签的面」——u04 实证板书挂「净占用现金 830」而教师四轮追问
+        // 「报净额」，答案一直在学生视野内，题只能走过场。板面文本并入扫描源后，此类检查点
+        // 与答案已说破的检查点走同一条复述问链（标记 + 连击抑制 + wrapup 证据门）。
+        collectTurnBoardFaceText(assistantMessage?.figures),
+      ])
+      : { recall: false as const };
+    // 板面源单独命中时打遥测留痕（不做板面重绘——误伤教师合法中间数的风险大于单例收益，
+    // 修复批 10 只做「标记进复述链」；若后续批次水位不降再升级为布题轮板书遮蔽杠杆）。
+    const recallOnBoardFace = checkpointCandidate && !anchorTarget
+      ? isCheckpointAnswerAlreadyGiven(
+        checkpointCandidate,
+        collectTurnBoardFaceText(assistantMessage?.figures),
+      )
+      : { recall: false as const };
+    if (recallOnBoardFace.recall) {
+      logger.info('[AITeaching] 布题轮板面携带本题答案键（答案提前暴露），检查点按复述问标记', {
+        sessionId,
+        taskId: session.taskId,
+        matched: String(recallOnBoardFace.matched ?? '').slice(0, 80),
+      });
+      recordDegradation({
+        source: 'ai-teaching/teaching-turn-checkpoint',
+        faultCategory: 'SCHEMA_VIOLATION',
+        severity: 'P2_DEGRADED',
+        impactedDimensions: ['checkpoint.answerKey'],
+        mitigationApplied: 'flag-answer-on-board-face',
+        rootCauseMessage: `checkpoint answer key visible on board face this turn: ${String(recallOnBoardFace.matched ?? '').slice(0, 160)}`,
+      });
+    }
+    // 作废通道：语义边界与两条护栏见 ./checkpoint-void.ts；作废不授权本轮出题，出题时机只认 controls.emitCheckpoint。
+    const voidedPendingCheckpoint = teachingOutput.control?.voidCheckpoint === true && !submittedCheckpoint && !!pendingBeforeTurn;
+    if (voidedPendingCheckpoint && pendingBeforeTurn) {
+      applyVoidPendingCheckpoint(teachingState, pendingBeforeTurn, session.id);
+    }
     // #50：答错重答时若模型给出了新题面，替换 pendingCheckpoint 的内容（保留 cpId，
     // 因此重答上限仍按同一检查点累计），而不是把旧题原样再发一遍。
-    const pendingBeforeTurn = previousTeachingState.pendingCheckpoint;
-    if (pendingBeforeTurn && checkpointCandidate?.question) {
+    // 作废回合不做这种「就地换题面」：那道题已被撤销，绝不能让旧 cpId 带着新题面复活
+    //（否则 voided 留痕与一道复活的旧题同时存在）。模型若同时给了新题面，本轮也不落库——
+    // 出题闸的待答票（pending 仍在）会拦下它；新题留到后续满足出题时机的回合。
+    // 阶段协议下一题一 id：答错不再「就地换题面、保留 cpId」——那会让同一 id 先后挂着不同题面与不同答案键，
+    // 账本把新题的首答记成重答，独立证据永久丢失（实录 caseA）。补测由阶段机在下一个检查阶段安排。
+    if (!phaseView && !voidedPendingCheckpoint && pendingBeforeTurn && checkpointCandidate?.question) {
       const changedQuestion = normalizeForKeywordMatch(pendingBeforeTurn.question) !== normalizeForKeywordMatch(checkpointCandidate.question);
       if (changedQuestion && !isDuplicateCheckpointQuestion(previousTeachingState.checkpointHistory, checkpointCandidate)) {
-        teachingState.pendingCheckpoint = normalizeCheckpointWithTelemetry({
+        const replacementCheckpoint = normalizeCheckpointWithTelemetry({
           ...pendingBeforeTurn,
           question: checkpointCandidate.question,
           ...(checkpointCandidate.options ? { options: checkpointCandidate.options } : {}),
           ...(checkpointCandidate.correctOptionIds ? { correctOptionIds: checkpointCandidate.correctOptionIds } : {}),
           ...(checkpointCandidate.expectedKeywords ? { expectedKeywords: checkpointCandidate.expectedKeywords } : {}),
           ...(checkpointCandidate.hint ? { hint: checkpointCandidate.hint } : {}),
+          // 复述问标记随换题面重算（修复批 4）：就地换题面后旧标记可能失真——按新题面/新答案键
+          // 重算；新题已非复述时剥掉旧标记，保证历史行里「上一问复述」读数可复算。
+          ...(candidateRecallOnLabeled.recall ? { answerAlreadyGiven: true as const } : {}),
         }, pendingBeforeTurn.type);
+        if (!candidateRecallOnLabeled.recall) {
+          delete (replacementCheckpoint as { answerAlreadyGiven?: unknown }).answerAlreadyGiven;
+        }
+        teachingState.pendingCheckpoint = replacementCheckpoint;
+        // 重出题同样要保证新题面在可见回复里（否则学员下一轮答的是一道历史里没有的题）
+        applyCheckpointQuestionVisibility(checkpointCandidate.question);
       }
     }
     // 同题复问抑制（TONIGHT-BROAD-2026-10-07 宽域 C 轨缺陷②）：候选题面与本会话**已出过**的题面
@@ -1380,10 +1858,12 @@ export async function processStudentMessage(
       && !completionReady
       && !endIntent.isEndIntent
       && !!checkpointCandidate
-      && !previousTeachingState.pendingCheckpoint
-      && (previousTeachingState.lastCheckpointTurn === undefined
-        || updatedMessages.length - previousTeachingState.lastCheckpointTurn
-          >= checkpointRhythmMinTurns(previousTurnAnalysis?.understanding));
+      // 出题时机**只有一个权威**：编排层的 controls.emitCheckpoint（由 shouldEmitCheckpoint 按
+      // 单焦点收口条件算出，teaching-turn-shared.ts 注入本轮模型输入）。为 false 时本轮**任何**
+      // checkpoint 都不落库——引擎不再自带节奏旁路，作废回合也不例外。
+      && turnInput.controls?.emitCheckpoint === true
+      // 待答票：本轮若已有待答检查点（作废被撤销前它就在），不得再落新题。
+      && !previousTeachingState.pendingCheckpoint;
     const duplicateCheckpointQuestion = checkpointEmissionEligible
       && isDuplicateCheckpointQuestion(previousTeachingState.checkpointHistory, checkpointCandidate);
     if (duplicateCheckpointQuestion) {
@@ -1401,7 +1881,46 @@ export async function processStudentMessage(
         rootCauseMessage: `duplicate checkpoint question (normalized) vs session checkpointHistory: ${duplicatedQuestion.slice(0, 200)}`,
       });
     }
-    if (checkpointEmissionEligible && !duplicateCheckpointQuestion) {
+    // 复述问门槛（修复批 4）：「上一问是对已贴标签材料的复述确认」且「本问又复述已给答案」
+    // → 连续复述，本回合抑制出题。单次复述仍放行（提示词 rule 243 已定迁移为默认形态，
+    // 代码只断连击）。抑制只跳过落库，不写 lastCheckpointConcept、不改回复：焦点下回合
+    // 可重试换迁移新情形，自愈不阻塞。
+    const previousCheckpointWasRecall = (() => {
+      const historyRows = Array.isArray(previousTeachingState.checkpointHistory)
+        ? previousTeachingState.checkpointHistory
+        : [];
+      const lastAnsweredRow = [...historyRows].reverse().find((row: any) => row?.voided !== true);
+      return lastAnsweredRow?.answerAlreadyGiven === true;
+    })();
+    const recallRepeatSuppressed = checkpointEmissionEligible
+      && !duplicateCheckpointQuestion
+      && previousCheckpointWasRecall
+      && candidateRecallOnLabeled.recall;
+    if (recallRepeatSuppressed) {
+      logger.info('[AITeaching] 连续复述问拦截：上一问已是对已贴标签材料的复述确认，本问答案键又在教师内容里逐字出现，本回合抑制出题', {
+        sessionId: session.id,
+        matched: (candidateRecallOnLabeled.matched ?? '').slice(0, 80),
+      });
+      recordDegradation({
+        source: 'ai-teaching/teaching-turn-checkpoint',
+        faultCategory: 'SCHEMA_VIOLATION',
+        severity: 'P2_DEGRADED',
+        impactedDimensions: ['checkpoint.question'],
+        mitigationApplied: 'suppress-consecutive-recall-checkpoint',
+        rootCauseMessage: `consecutive recall checkpoint: answer key already stated verbatim by teacher (matched: ${(candidateRecallOnLabeled.matched ?? '').slice(0, 120)})`,
+      });
+    }
+    let checkpointEmittedThisTurn = false;
+    if (checkpointEmissionEligible && !duplicateCheckpointQuestion && !recallRepeatSuppressed) {
+      // 课堂阶段协议：题目考核的知识点由阶段机点名（契约缺口按顺序轮转）。模型声明的考点不在缺口
+      // 集合里（或没声明）时以阶段机为准——此前不校验，模型一直围绕当前焦点出题，缺口 KC 永远悬空。
+      if (phaseView?.targetKc) {
+        const declaredConcept = String(checkpointCandidate.conceptName ?? '').trim();
+        const declaredIsGap = phaseView.gapKcs
+          .some((name) => normalizeForKeywordMatch(name) === normalizeForKeywordMatch(declaredConcept));
+        if (!declaredIsGap) checkpointCandidate.conceptName = phaseView.targetKc;
+      }
+      checkpointEmittedThisTurn = true;
       const checkpointTitle = checkpointCandidate.question.length > 20
         ? `${checkpointCandidate.question.slice(0, 20)}…`
         : checkpointCandidate.question;
@@ -1410,10 +1929,35 @@ export async function processStudentMessage(
       // 其归属由 anchorConceptKey 承载，且纪律 2 禁止锚题结果改写掌握，不得经本通道进聚合。
       // 兜底（EPOCH2 发现 #2 收尾）：模型漏报 currentPoint 时用看板首个点名近似——
       // 此前直接 null，产生无归属检查点（证据无键、无法参与概念聚合）。
+      // 2026-11-11 第二刀补第三层兜底：本轮 output.knowledge 为空但会话最近一条教学消息带
+      // knowledgePoint/knowledgePoints 时，沿用该点名。课堂实证（合同案例）出现 pending 无归属
+      // → checkpointHistory 无 conceptName → 单焦点守门员匹配不到，同一焦点可反复出题。
+      const latestSessionPointName = (() => {
+        for (let i = updatedMessages.length - 1; i >= 0; i -= 1) {
+          const message = updatedMessages[i] as { knowledgePoint?: unknown; knowledgePoints?: unknown };
+          const direct = typeof message?.knowledgePoint === 'string' ? message.knowledgePoint.trim() : '';
+          if (direct) return direct;
+          const points = Array.isArray(message?.knowledgePoints) ? message.knowledgePoints as Array<{ name?: unknown }> : [];
+          const lastName = points.map((point) => (typeof point?.name === 'string' ? point.name.trim() : '')).filter(Boolean).pop();
+          if (lastName) return lastName;
+        }
+        return '';
+      })();
       const checkpointConcept = anchorTarget
         ? null
-        : resolveCheckpointConceptAttribution(effectiveTeachingOutput.knowledge.currentPoint)
-          ?? resolveCheckpointConceptAttribution(effectiveTeachingOutput.knowledge.points[0]?.name);
+        // 模型显式声明的考点优先（2026-11-19）：契约缺口轮会点名核心 KC，声明值让证据落对账，
+        // 不再一律按「当前教学点」近似（真课实证：契约外的点拿走检查点归属，核心 KC 永远缺证据）。
+        : resolveCheckpointConceptAttribution(effectiveTeachingOutput.control?.checkpoint?.conceptName)
+          ?? resolveCheckpointConceptAttribution(effectiveTeachingOutput.knowledge.currentPoint)
+          ?? resolveCheckpointConceptAttribution(effectiveTeachingOutput.knowledge.points[0]?.name)
+          // 2026-11-11 第二刀补第二层：本轮 output.knowledge 为空但合并后的看板有当前焦点时，
+          // 用看板最后一个点（追加顺序=当前焦点）。真机两例（盘库/心理）首题无归属即是此因。
+          ?? resolveCheckpointConceptAttribution(
+            Array.isArray(mergedKnowledge) && mergedKnowledge.length
+              ? mergedKnowledge[mergedKnowledge.length - 1]?.name
+              : ''
+          )
+          ?? resolveCheckpointConceptAttribution(latestSessionPointName);
       teachingState.pendingCheckpoint = normalizeCheckpointWithTelemetry({
         id: `cp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
         type: checkpointCandidate.type,
@@ -1446,41 +1990,66 @@ export async function processStudentMessage(
                 : {}),
             }
           : {}),
+        // 复述问标记（修复批 4）：本问答案键已在教师内容里逐字出现 → 留档 true，
+        // 提交后随 history 行成为下一题出题门槛的「上一问是否复述型」输入。锚题轮恒不打。
+        ...(candidateRecallOnLabeled.recall ? { answerAlreadyGiven: true as const } : {}),
       }, checkpointCandidate.type);
       teachingState.lastCheckpointTurn = updatedMessages.length;
+      // 单焦点守门员的发射层记忆：历史行可能无归属（旧 pending 或模型漏报 currentPoint），
+      // 记住本次发射的焦点名，下一轮即使 history 匹配不到也能拦住同焦点第二题。
+      if (checkpointConcept?.conceptName) teachingState.lastCheckpointConcept = checkpointConcept.conceptName;
+      // 题面可见性（外部审计 P0-4）：检查点题面只存在 pendingCheckpoint，不写进教师回复，
+      // 于是学习者历史/课程逐字稿里出现「学生回答了一道从未出现过的题」。这里把题面
+      // 补进本轮可见回复（已包含则不重复），保证学员、模拟器、导出逐字稿看到同一道题。
+      applyCheckpointQuestionVisibility(checkpointCandidate.question);
     }
 
-    let checkpointResolution: { passed: boolean; understanding: number; judgedBy: 'code' | 'model-reference' } | undefined;
+    let checkpointResolution: { passed: boolean; understanding: number | null; judgedBy: 'code' | 'model-rubric' | 'model-reference' } | undefined;
     if (submittedCheckpoint) {
       const rawUnderstanding = teachingOutput.analysis?.understanding;
-      const understanding = Number(rawUnderstanding ?? 0);
+      // 无读数记 null，不记 0（2026-11-01）：`Number(null ?? 0)` 会把「不可观测」写成「理解度 0」，
+      // 与 checkpoint-shared 的出题节奏/伴学触发是同一处语义混淆。
+      const understanding = resolveUnderstandingReading(rawUnderstanding);
       const currentPoint = effectiveTeachingOutput.knowledge.currentPoint?.trim().toLowerCase();
       const modelDerivedPassed = completionReady || !!currentPoint && mergedKnowledge.some(
         (point) => point.name.trim().toLowerCase() === currentPoint && point.status === 'mastered'
       );
-      // 独立传感器优先（2026-09-17）：有答案键就按**代码裁决**，否则退回模型派生并如实标注来源
+      // 独立传感器优先（2026-09-17；2026-11-08 分级判分）：有答案键就按裁决通道——code（答案键
+      // 确定性/词面全命中）或 model-rubric（简答词面未全命中后的模型语义复核）——否则退回模型
+      // 派生并如实标注来源
       const codeJudgement = options.checkpointJudgement ?? null;
-      const judgedBy: 'code' | 'model-reference' = codeJudgement?.judgedBy === 'code' ? 'code' : 'model-reference';
-      const passed = judgedBy === 'code' ? codeJudgement!.passed : modelDerivedPassed;
+      const judgedBy: 'code' | 'model-rubric' | 'model-reference' = codeJudgement
+        ? codeJudgement.judgedBy
+        : 'model-reference';
+      const passed = codeJudgement ? codeJudgement.passed : modelDerivedPassed;
       const checkpointHistory = Array.isArray(teachingState.checkpointHistory)
         ? [...teachingState.checkpointHistory]
         : [];
+      // 与当轮契约复用作答次数、归属和复述标记；次数同时驱动重答上限。
+      const sameCheckpointAttempts = checkpointAttempt!.attempts;
       checkpointHistory.push({
-        checkpointId: submittedCheckpoint.id,
+        ...checkpointAttempt!,
         // title/type 一并留档（2026-09-17）：此前只记 id/passed，读侧无法知道"没通过的是什么题"
         title: submittedCheckpoint.title,
         type: submittedCheckpoint.type,
         // 同题复问抑制所需（TONIGHT-BROAD-2026-10-07）：落完整题面供归一比对；
         // 历史旧行可能只有 ≤20 字 title，判重时 isDuplicateCheckpointQuestion 回退读 title。
         question: submittedCheckpoint.question,
-        submittedAt: new Date().toISOString(),
+        // 选项/答案键/学员选择一并留档（2026-10-29 导出补齐）：
+        // 此前历史行只留题干，课后报告无法还原 A/B/C/D 与学员选了哪一项。
+        // 答案键仍属服务端数据，读侧由 stripCheckpointAnswerKeys 统一剥离，不下发客户端。
+        ...(submittedCheckpoint.options?.length
+          ? { options: submittedCheckpoint.options.map((option) => ({ id: option.id, text: option.text })) }
+          : {}),
+        ...(submittedCheckpoint.correctOptionIds?.length
+          ? { correctOptionIds: submittedCheckpoint.correctOptionIds.map(String) }
+          : {}),
+        ...(options.checkpointSubmission?.selectedOptionIds?.length
+          ? { selectedOptionIds: options.checkpointSubmission.selectedOptionIds.map(String) }
+          : {}),
         passed,
         judgedBy,
         understanding,
-        // 概念归属（F1 修复轮 a/b）：掌握聚合仲裁按归属概念消费 code 负证据——
-        // 无归属的存量检查点（修复前发出的 pending）不带这两字段，聚合侧不误伤
-        ...(submittedCheckpoint.conceptName ? { conceptName: submittedCheckpoint.conceptName } : {}),
-        ...(submittedCheckpoint.conceptKey ? { conceptKey: submittedCheckpoint.conceptKey } : {}),
       });
 
       // #96 阈值拟合前置：在判分前解析系统对「该概念已掌握」的预测（ktEstimate 优先，
@@ -1493,19 +2062,26 @@ export async function processStudentMessage(
         understanding: Number.isFinite(Number(rawUnderstanding)) ? Number(rawUnderstanding) : null,
       });
 
-      // 检查点结果留痕（learner_evidence）：独立传感器的原始观测，供 §7 P1-1 的成功率带与控制律消费
-      void recordCheckpointResultEvidence(session, submittedCheckpoint, {
-        passed,
-        judgedBy,
-        detail: codeJudgement?.detail ?? null,
-        submission: { selectedOptionIds: options.checkpointSubmission?.selectedOptionIds },
-        prediction,
+      // 检查点结果留痕（learner_evidence）：独立传感器的原始观测，供 §7 P1-1 的成功率带与控制律消费。
+      // #173-1①：入队，提交成功后写（此前在提交前 void 写，回滚会留孤儿证据）。
+      deferredEvidence.push({
+        kind: `checkpoint:result:${submittedCheckpoint.id}`,
+        write: () => recordCheckpointResultEvidence(session, submittedCheckpoint, {
+          passed,
+          judgedBy,
+          detail: codeJudgement?.detail ?? null,
+          submission: { selectedOptionIds: options.checkpointSubmission?.selectedOptionIds },
+          prediction,
+        }),
       });
 
       // 独立锚题探针（Q13/B4）：仅对带 purpose='anchor' 的检查点、且**代码裁决**（纪律 1）时
       // 另写一行 anchor:result 作为"待复核"信号；只标记、不改写掌握/难度/BKT（纪律 2）。
       if (submittedCheckpoint.purpose === 'anchor' && judgedBy === 'code') {
-        void recordAnchorProbeResult(session, submittedCheckpoint, passed);
+        deferredEvidence.push({
+          kind: `anchor:result:${submittedCheckpoint.id}`,
+          write: () => recordAnchorProbeResult(session, submittedCheckpoint, passed),
+        });
       }
 
       // 仅答对时消费检查点；答错保留 pendingCheckpoint（同一 cpId 可重答，
@@ -1513,9 +2089,6 @@ export async function processStudentMessage(
       // 重答上限（2026-10-03 完结课堂裸审计 P1）：同一 cpId 累计答错达到 CHECKPOINT_MAX_ATTEMPTS
       // 即强制消费——否则同一道题被逐轮原样重发（实测最极端 36 次/节），课堂在同一个确认点上
       // 空转直到 LEARN_AUTO_TURN_CAP 才停。到顶后清掉 pendingCheckpoint，老师可换表征出新题/推进。
-      const sameCheckpointAttempts = checkpointHistory.filter(
-        (row) => row?.checkpointId === submittedCheckpoint.id
-      ).length;
       const { consume: consumeCheckpoint, exhausted: attemptsExhausted } =
         resolveCheckpointConsumption(passed, sameCheckpointAttempts);
       if (consumeCheckpoint) {
@@ -1546,13 +2119,36 @@ export async function processStudentMessage(
         });
         // H1 失败留痕：到顶强消是「未解决收场」的终局标记——每笔答错已有 checkpoint:result，
         // 此前终局只写日志、测量层不可见（实测重答上限可被绕过 27 次）。只留痕、不改写。
-        await recordCheckpointAttemptEvidence(session, submittedCheckpoint, {
-          outcome: 'attempts_exhausted',
-          attempts: sameCheckpointAttempts,
+        // #173-1①：同样延后到提交成功后写。
+        deferredEvidence.push({
+          kind: `checkpoint:attempt:${submittedCheckpoint.id}`,
+          write: () => recordCheckpointAttemptEvidence(session, submittedCheckpoint, {
+            outcome: 'attempts_exhausted',
+            attempts: sameCheckpointAttempts,
+          }),
         });
       }
       teachingState.checkpointHistory = checkpointHistory.slice(-20);
       checkpointResolution = { passed, understanding, judgedBy };
+    }
+
+    // 课堂阶段协议：记下本轮结果（本段讲完了吗 / 出题了吗 / 这次作答过了吗 / 题被质疑作废了吗），
+    // 下一回合开始时据此推进阶段。存量课堂（协议未激活）不写这个键，行为不变。
+    if (phaseView) {
+      // 轮转记账按**实际出的题**算（2026-11-26 工程外审）：此前记的是阶段机计划点名的 targetKc，
+      // 模型若围绕另一个缺口出题（A3 第 6 回合：计划「识别柠檬酸循环场所」，实际考「识别氧化磷酸化场所」），
+      // 计划点名的缺口会被误记为已考，整节课再也不考它。改成记落库题目的 conceptName。
+      const emittedConcept = checkpointEmittedThisTurn
+        ? String(teachingState.pendingCheckpoint?.conceptName ?? '').trim()
+        : '';
+      teachingState.lessonPhase = settleLessonPhase(phaseView.state, {
+        segmentDone: teachingOutput.control?.segmentDone === true && phaseView.state.phase === 'build',
+        checkpointEmitted: checkpointEmittedThisTurn && !!teachingState.pendingCheckpoint,
+        isSubmission: !!submittedCheckpoint,
+        verdictPassed: submittedCheckpoint ? options.checkpointJudgement?.passed === true : null,
+        checkpointVoided: voidedPendingCheckpoint === true,
+        targetKc: emittedConcept || phaseView.targetKc,
+      });
     }
 
     const baseResult = {
@@ -1563,14 +2159,48 @@ export async function processStudentMessage(
     ...(assistantMessage.diagrams?.length ? { diagrams: assistantMessage.diagrams } : {}),
     // 位置线图（Scope B）：结构化数值域下行，前端确定性渲染成 SVG
     ...(assistantMessage.figures?.length ? { figures: assistantMessage.figures } : {}),
-    // 教师补充材料卡片（批次 E）：本轮晋升成功时随消息下发（前端渲染卡片，点开看章节）
-    ...(supplementPromotion.payload ? { supplementaryMaterial: supplementPromotion.payload } : {}),
+    // 教师补充材料卡片（批次 E）：本轮晋升成功时随消息下发（前端渲染卡片，点开看章节）；
+    // 同轮同步复调成功时挂融合用的同一份 payload（2026-11-23——此前 sync 模式不发卡）
+    ...(supplementPromotion.payload
+      ? { supplementaryMaterial: supplementPromotion.payload }
+      : (supplementSyncPayload
+        ? { supplementaryMaterial: supplementSyncPayload }
+        : {})),
+    // 补充材料同步复调 telemetry（2026-11-23）：mode=sync 同轮交付 / fallback 回落异步链；
+    // 只在触发轮存在，实用性测试与线上观测靠它统计触发率与耗时分布
+    ...(supplementSyncOutcome
+      ? {
+          supplementSync: {
+            mode: supplementSyncOutcome.ok ? 'sync' as const : 'fallback' as const,
+            ok: supplementSyncOutcome.ok,
+            durationMs: supplementSyncOutcome.durationMs,
+            error: supplementSyncOutcome.error ?? null,
+            materialId: supplementSyncOutcome.materialId ?? null,
+            sourceUrl: supplementSyncOutcome.sourceUrl ?? null,
+          },
+        }
+      : {}),
     strategies: effectiveTeachingOutput.pedagogy.strategies,
     knowledgePoint: effectiveTeachingOutput.knowledge.currentPoint,
     ...(effectiveTeachingOutput.knowledge.confirmCheck
       ? { confirmCheck: effectiveTeachingOutput.knowledge.confirmCheck }
       : {}),
     knowledgePoints: normalizeKnowledgePoints(mergedKnowledge),
+    lessonContract,
+    lessonReport,
+    lessonPhase: phaseView
+      // 用 settle 之后的状态生成摘要（2026-11-26 工程外审）：此前发的是回合前快照，
+      // 作答通过的那一回合 passedPhases 还少一个，前端阶段条要等下一回合才跳。
+      ? lessonPhaseSummary({ ...phaseView, state: (teachingState.lessonPhase as LessonPhaseState | undefined) ?? phaseView.state })
+      : null,
+    exitTicket: exitTicketState,
+    branch: {
+      kind: branchDecision.branch,
+      need: studentNeed,
+      active: branchDecision.state.active,
+      remaining: Math.max(0, branchDecision.state.budget - branchDecision.state.turnsUsed),
+      parkingLot: branchDecision.state.parkingLot,
+    },
     isCompletion: completionReady,
     currentState,
     peerTriggered,
@@ -1620,6 +2250,21 @@ export async function processStudentMessage(
     });
     committed = true;
 
+    // #173-1①：状态已提交成功，现在才写回合证据（checkpoint:result / anchor:result / checkpoint:attempt）。
+    // 提交前写会留下「证据在、状态不在」的孤儿行；此处写与 `recordMisconceptions` 同口径：
+    // 提交后进程崩溃会丢证据，但绝不产生无法对账的孤立证据。证据写入 best-effort（各自内部已吞错），
+    // 这里再包一层 catch 确保任一证据写失败都不影响已提交的课堂状态与响应。
+    for (const evidence of deferredEvidence) {
+      try {
+        await evidence.write();
+      } catch (error) {
+        logger.warn('[AITeaching] 回合证据写入失败（已提交的课堂状态不受影响）', {
+          sessionId,
+          kind: evidence.kind,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
 
     // 误解台账（G-R-R Phase 2）：异步记录本轮结构化误解，best-effort 不阻断回合。
     // 失败路由占位键治理（F1 修复轮 c，R2 复现 concept-1/concept-2 占位入账）：模型给的

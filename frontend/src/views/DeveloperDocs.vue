@@ -8,12 +8,12 @@
           <span class="docs-brand__name">问流</span>
           <span class="docs-brand__tag">开发者</span>
         </router-link>
-        <nav class="docs-nav__links">
-          <a href="#quickstart">快速开始</a>
-          <a href="#architecture">架构</a>
-          <a href="#skill-dev">Skill 开发</a>
-          <a href="#console">控制台</a>
-          <a href="#api">API</a>
+        <nav class="docs-nav__links" aria-label="文档章节">
+          <a href="#quickstart" :class="{ on: active === 'quickstart' }" :aria-current="active === 'quickstart' ? 'location' : undefined">快速开始</a>
+          <a href="#architecture" :class="{ on: active === 'architecture' }" :aria-current="active === 'architecture' ? 'location' : undefined">架构</a>
+          <a href="#skill-dev" :class="{ on: active === 'skill-dev' }" :aria-current="active === 'skill-dev' ? 'location' : undefined">Skill 开发</a>
+          <a href="#console" :class="{ on: active === 'console' }" :aria-current="active === 'console' ? 'location' : undefined">控制台</a>
+          <a href="#api" :class="{ on: active === 'api' }" :aria-current="active === 'api' ? 'location' : undefined">API</a>
         </nav>
         <router-link to="/" class="docs-nav__back">返回首页</router-link>
       </div>
@@ -35,21 +35,21 @@
       <aside class="docs-side">
         <div class="docs-side__group">
           <span class="docs-side__title">入门</span>
-          <a href="#quickstart" :class="{ on: active === 'quickstart' }">快速开始</a>
-          <a href="#architecture" :class="{ on: active === 'architecture' }">架构总览</a>
-          <a href="#env" :class="{ on: active === 'env' }">环境变量</a>
+          <a href="#quickstart" :class="{ on: active === 'quickstart' }" :aria-current="active === 'quickstart' ? 'location' : undefined">快速开始</a>
+          <a href="#architecture" :class="{ on: active === 'architecture' }" :aria-current="active === 'architecture' ? 'location' : undefined">架构总览</a>
+          <a href="#env" :class="{ on: active === 'env' }" :aria-current="active === 'env' ? 'location' : undefined">环境变量</a>
         </div>
         <div class="docs-side__group">
           <span class="docs-side__title">核心</span>
-          <a href="#skills" :class="{ on: active === 'skills' }">Skill 体系</a>
-          <a href="#prompts" :class="{ on: active === 'prompts' }">Prompt 工程</a>
-          <a href="#skill-dev" :class="{ on: active === 'skill-dev' }">开发一个 Skill</a>
+          <a href="#skills" :class="{ on: active === 'skills' }" :aria-current="active === 'skills' ? 'location' : undefined">Skill 体系</a>
+          <a href="#prompts" :class="{ on: active === 'prompts' }" :aria-current="active === 'prompts' ? 'location' : undefined">Prompt 工程</a>
+          <a href="#skill-dev" :class="{ on: active === 'skill-dev' }" :aria-current="active === 'skill-dev' ? 'location' : undefined">开发一个 Skill</a>
         </div>
         <div class="docs-side__group">
           <span class="docs-side__title">工具</span>
-          <a href="#console" :class="{ on: active === 'console' }">控制台</a>
-          <a href="#api" :class="{ on: active === 'api' }">API 参考</a>
-          <a href="#testing" :class="{ on: active === 'testing' }">测试与质量</a>
+          <a href="#console" :class="{ on: active === 'console' }" :aria-current="active === 'console' ? 'location' : undefined">控制台</a>
+          <a href="#api" :class="{ on: active === 'api' }" :aria-current="active === 'api' ? 'location' : undefined">API 参考</a>
+          <a href="#testing" :class="{ on: active === 'testing' }" :aria-current="active === 'testing' ? 'location' : undefined">测试与质量</a>
         </div>
       </aside>
 
@@ -61,7 +61,7 @@
           <p class="docs-lead">Windows + PowerShell 是一等开发环境，Node ≥ 18。全部命令在项目根目录执行。</p>
 
           <div class="code">
-            <div class="code__head"><span>终端</span><button @click="copy($event)">复制</button></div>
+            <div class="code__head"><span>终端</span><button type="button" @click="copy($event)">复制</button></div>
             <pre><code>git clone https://github.com/wenflow-org/wenflow.git
 cd wenflow
 
@@ -117,7 +117,7 @@ npm run dev</code></pre>
             <div class="mini">
               <span class="mini__k">前端</span>
               <strong>Vue 3 + TS + Vite 5</strong>
-              <p>Element Plus + Pinia。学习者前台（v2）与 Admin 控制台（admin-redesign）两套界面。</p>
+              <p>TypeScript + Pinia。学习者前台（v2）与 Admin 控制台（admin-redesign）两套界面。</p>
             </div>
             <div class="mini">
               <span class="mini__k">后端</span>
@@ -132,12 +132,12 @@ npm run dev</code></pre>
             <div class="mini">
               <span class="mini__k">AI</span>
               <strong>OpenAI SDK</strong>
-              <p>指向 DeepSeek 兼容 API。模型与密钥走后台「连接与安全」，不入库源码。</p>
+              <p>指向 DeepSeek 兼容 API。模型与密钥走后台「系统设置」，不入库源码。</p>
             </div>
           </div>
 
           <div class="callout callout--warn">
-            <strong>「Agent」已是历史概念。</strong> 现在的 LLM 能力单元是 <strong>Skill</strong>，全部位于 <code>backend/src/skills/</code>；<code>agents/</code> 仅余事件驱动的 <code>learner-model-agent</code>、仿真编排与 plugins 等遗留目录。文档与旧代码中的 Agent 字样大多指 Skill。
+            <strong>「Agent」是旧称，当前能力单元叫 Skill。</strong> 现在的 LLM 能力单元是 <strong>Skill</strong>，全部位于 <code>backend/src/skills/</code>；<code>agents/</code> 仅余事件驱动的 <code>profile-learner-model-agent</code>、仿真编排与 plugins 等遗留目录。后台部分历史筛选器与归属标签仍沿用 Agent 作为分组名，后续会统一为 Skill；看到 Agent 时请按 Skill 理解。
           </div>
         </section>
 
@@ -152,7 +152,7 @@ npm run dev</code></pre>
             </div>
             <div class="table__row"><code class="mono">JWT_SECRET</code><span>≥ 32 字符，启动校验，缺失即崩</span></div>
             <div class="table__row"><code class="mono">DATABASE_URL</code><span>开发默认 <code>file:./dev.db</code></span></div>
-            <div class="table__row"><code class="mono">AI_API_URL / AI_API_KEY / AI_MODEL</code><span>DeepSeek 兼容服务，也可在控制台「连接与安全」页在线改</span></div>
+            <div class="table__row"><code class="mono">AI_API_URL / AI_API_KEY / AI_MODEL</code><span>DeepSeek 兼容服务，也可在控制台「系统设置」页在线改</span></div>
             <div class="table__row"><code class="mono">INIT_ADMIN_PASSWORD</code><span>首次启动播种管理员（≥12 位强密码）</span></div>
           </div>
         </section>
@@ -163,13 +163,13 @@ npm run dev</code></pre>
           <p class="docs-lead">Skill 是平台唯一的 LLM 能力单元：一个 TS handler + 一份 Prompt 资产。</p>
 
           <div class="code">
-            <div class="code__head"><span>backend/src/skills/ 结构（简化）</span><button @click="copy($event)">复制</button></div>
+            <div class="code__head"><span>backend/src/skills/ 结构（简化）</span><button type="button" @click="copy($event)">复制</button></div>
             <pre><code>backend/src/skills/
 ├── index.ts                 # skillHandlers 注册表（全部 handler 在此登记）
 ├── goal-conversation/       # 目标对话（conversational）
 ├── path-planning/           # 路径规划（generator）
 ├── teaching-turn/           # 教学回合（conversational）
-├── session-wrapup/          # 课后产出（distiller）
+├── teaching-wrapup/          # 课后产出（distiller）
 └── …                        # 共 30+ 个 Skill 目录（含检索、网页、图片等插件）
 
 prompts/                     # 仓库根，与 backend/ 同级
@@ -275,7 +275,7 @@ prompts/                     # 仓库根，与 backend/ 同级
               <span class="steps__no">6</span>
               <div>
                 <strong>控制台验证</strong>
-                <p><a href="/admin/console" target="_blank" rel="noopener noreferrer">/admin/console</a>：字段流转图看字段流转与调用用量 → Skill 抽屉试跑 → <code>/admin/skills?view=skill&amp;id=my-skill</code> Skill 详情页看生效 Prompt 与版本。</p>
+                <p><a href="/admin/orchestrator" target="_blank" rel="noopener noreferrer">/admin/orchestrator</a>：字段流转图看编排与调用用量 → Skill 抽屉试跑 → <code>/admin/skills?view=skill&amp;id=my-skill</code> Skill 详情页看生效 Prompt 与版本；平台总览在 <a href="/admin/overview" target="_blank" rel="noopener noreferrer">/admin/overview</a>。</p>
               </div>
             </li>
           </ol>
@@ -284,7 +284,7 @@ prompts/                     # 仓库根，与 backend/ 同级
         <!-- ================= 控制台 ================= -->
         <section id="console" class="docs-sec">
           <h2>控制台</h2>
-          <p class="docs-lead"><a href="/admin/console" target="_blank" rel="noopener noreferrer">/admin/console</a> 是运维与调试主入口（管理员登录）：</p>
+          <p class="docs-lead"><a href="/admin/overview" target="_blank" rel="noopener noreferrer">/admin/overview</a> 是运维与调试主入口（管理员登录）：</p>
 
           <div class="mini-grid">
             <div class="mini"><strong>平台总览</strong><p>健康简报、24h 调用脉搏、待办。</p></div>
@@ -292,9 +292,9 @@ prompts/                     # 仓库根，与 backend/ 同级
             <div class="mini"><strong>Skill 目录 / 抽屉</strong><p>统计排序、运行配置（路由/重试/超时）、试跑、协议规则、生效 Prompt。</p></div>
             <div class="mini"><strong>Skill 详情页</strong><p><code>/admin/skills?view=skill&amp;id=&lt;id&gt;</code>：只读概览（状态/版本/字段路由）+ 可编辑设计区块（协议发布、试跑、版本回滚、运行时、工程、字段路由）。</p></div>
             <div class="mini"><strong>Prompt Dry Run</strong><p>候选编译三视图（产物/候选/diff）+ 字段契约编辑。</p></div>
-            <div class="mini"><strong>日志三件套</strong><p>执行日志（重试时间线/导出）、Prompt 调用、事件中心 + Trace 瀑布。</p></div>
+            <div class="mini"><strong>执行日志</strong><p>执行日志（重试时间线/导出/Prompt 调用/事件中心）+ Trace 瀑布。</p></div>
             <div class="mini"><strong>虚拟学习者</strong><p>辅助模拟/仿真、一键快速代学、传播报告。</p></div>
-            <div class="mini"><strong>连接与安全</strong><p>模型接入、网络策略、可靠性预算与调用读数。</p></div>
+            <div class="mini"><strong>系统设置</strong><p>模型接入、网络策略、可靠性预算、数据导出与访问注册。</p></div>
           </div>
         </section>
 
@@ -330,7 +330,7 @@ prompts/                     # 仓库根，与 backend/ 同级
         <section id="testing" class="docs-sec">
           <h2>测试与质量</h2>
           <div class="code">
-            <div class="code__head"><span>常用命令</span><button @click="copy($event)">复制</button></div>
+            <div class="code__head"><span>常用命令</span><button type="button" @click="copy($event)">复制</button></div>
             <pre><code># 后端（backend/）
 npm test                 # Jest（__tests__/**/*.test.ts，超时 10s）
 npm run lint             # ESLint
@@ -362,11 +362,16 @@ import { useIsDark } from '@/composables/useIsDark';
 
 const isDark = useIsDark();
 import { toast } from '../utils/toast'
+import { resolveVisualScale } from '@/utils/zoom'
 
-const active = ref('quickstart')
+/* 深链 #api 直达时，目录当前项应与地址一致（此前固定落在「快速开始」，
+   滚动事件在首屏不一定触发） */
+const initialHash = typeof window !== 'undefined' ? window.location.hash.slice(1) : ''
+const active = ref(initialHash || 'quickstart')
 
 async function copy(e: MouseEvent) {
-  const block = (e.currentTarget as HTMLElement).closest('.code')
+  const btn = e.currentTarget as HTMLButtonElement | null
+  const block = btn?.closest('.code')
   const text = block?.querySelector('pre')?.textContent || ''
   if (!text) {
     toast.error('没有可复制的内容')
@@ -374,28 +379,54 @@ async function copy(e: MouseEvent) {
   }
   try {
     await navigator.clipboard.writeText(text)
+    if (btn) {
+      const prev = btn.dataset.label || btn.textContent || '复制'
+      btn.dataset.label = prev
+      btn.textContent = '已复制'
+      window.setTimeout(() => {
+        btn.textContent = btn.dataset.label || '复制'
+      }, 1800)
+    }
     toast.success('已复制')
   } catch {
     toast.error('复制失败，请手动选择')
   }
 }
 
+let scrollRaf = 0
+
 function onScroll() {
-  const secs = document.querySelectorAll('.docs-sec')
-  const y = window.scrollY + 120
-  let current = 'quickstart'
-  secs.forEach((s) => {
-    if (y >= (s as HTMLElement).offsetTop) current = s.id
+  if (scrollRaf) return
+  scrollRaf = window.requestAnimationFrame(() => {
+    scrollRaf = 0
+    const secs = document.querySelectorAll('.docs-sec')
+    /* scrollY 是视觉 px，offsetTop 是布局 px；.v2-page 在 ≥1600 视口有 zoom，
+       直接比较会让章节高亮越往下越提前。 */
+    const zoom = resolveVisualScale(document.querySelector('.v2-page') as HTMLElement | null) || 1
+    const y = window.scrollY / zoom + 120
+    let current = 'quickstart'
+    secs.forEach((s) => {
+      if (y >= (s as HTMLElement).offsetTop) current = s.id
+    })
+    active.value = current
   })
-  active.value = current
 }
 
-onMounted(() => window.addEventListener('scroll', onScroll, { passive: true }))
-onUnmounted(() => window.removeEventListener('scroll', onScroll))
+onMounted(() => {
+  window.addEventListener('scroll', onScroll, { passive: true })
+  onScroll()
+})
+onUnmounted(() => {
+  window.removeEventListener('scroll', onScroll)
+  if (scrollRaf) {
+    window.cancelAnimationFrame(scrollRaf)
+    scrollRaf = 0
+  }
+})
 </script>
 
 <style scoped>
-.docs { min-height: 100vh; }
+.docs { min-height: calc(100vh / var(--vp-zoom, 1)); }
 
 /* ---------- 顶栏 ---------- */
 .docs-nav {
@@ -435,21 +466,55 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll))
   text-decoration: none;
   font-size: 13px;
   font-weight: 600;
-  padding: 5px 6px;
+  /* 触控地板 36：与页脚/导航链接同一硬线；桌面只多 4px 高，不改变视觉节奏 */
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 6px;
+  border-radius: 6px;
+  transition: color 0.15s ease, background 0.15s ease;
 }
-.docs-nav__links a:hover { color: var(--blue); }
+.docs-nav__links a:hover { color: var(--blue); background: var(--mk-surface-2); }
+.docs-nav__links a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.docs-nav__links a.on { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 8%, var(--surface)); }
 .docs-nav__back {
-  padding: 7px 14px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px;
   border: 1px solid var(--line);
   border-radius: 8px; /* 圆角阶梯：控件 */
   color: var(--muted);
   font-size: 12.5px;
   font-weight: 700;
   text-decoration: none;
+  transition: color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
 }
 .docs-nav__back:hover { color: var(--blue); border-color: color-mix(in srgb, var(--blue) 40%, transparent); }
+.docs-nav__back:active { transform: scale(0.98); }
+.docs-nav__back:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+/* ≤860：章节导航不再整排隐藏（手机上原先没有任何目录入口），改为顶栏第二行横向滚动；
+   侧栏仍收起，避免长目录吃掉正文高度。 */
 @media (max-width: 860px) {
-  .docs-nav__links { display: none; }
+  .docs-nav__inner {
+    height: auto;
+    min-height: 58px;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding: 6px 16px;
+  }
+  .docs-nav__back { margin-left: auto; }
+  .docs-nav__links {
+    order: 10;
+    flex: 1 0 100%;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
+  }
+  .docs-nav__links::-webkit-scrollbar { display: none; }
+  .docs-nav__links a { flex: none; padding: 0 10px; }
 }
 
 /* ---------- 标题区 ---------- */
@@ -499,6 +564,8 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll))
 }
 @media (max-width: 860px) {
   .docs-side { display: none; }
+  /* 顶栏在窄屏变两行（品牌/返回 + 章节条），锚点落位要避开整条吸顶栏 */
+  .docs-sec { scroll-margin-top: 112px; }
 }
 .docs-side__group { display: grid; gap: 2px; }
 .docs-side__title {
@@ -517,8 +584,10 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll))
   font-size: 13px;
   font-weight: 600;
   border-left: 2px solid transparent;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
 }
 .docs-side__group a:hover { background: var(--mk-surface-2); color: var(--ink); }
+.docs-side__group a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .docs-side__group a.on {
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 8%, var(--surface));
@@ -549,9 +618,9 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll))
   border-radius: 4px; /* 圆角阶梯：内芯 */
   font-size: 12px;
   color: var(--blue-deep);
-  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-family: var(--mk-mono);
 }
-.mono { font-family: 'JetBrains Mono', Consolas, monospace; }
+.mono { font-family: var(--mk-mono); }
 .docs-main a { color: var(--blue); text-decoration: none; padding: 4px 0; }
 .docs-main a:hover { text-decoration: underline; }
 
@@ -643,18 +712,25 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll))
   border: 1px solid #2a3c58;
   background: transparent;
   color: #9db8dc;
-  padding: 4px 10px;
-  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* 24 → 36：仓库可点元素硬线；原 24px 在触屏上几乎点不中 */
+  min-height: 36px;
+  padding: 0 12px;
   border-radius: 6px;
   font-size: 12px;
   cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 .code__head button:hover { border-color: #3f5a82; color: #cfe1f7; }
+.code__head button:active { transform: scale(0.98); }
+.code__head button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .code pre {
   margin: 0;
   padding: 14px 16px;
   overflow-x: auto;
-  font: 12px/1.7 'JetBrains Mono', Consolas, monospace;
+  font: 12px/1.7 var(--mk-mono);
   color: #b8cbe4;
   white-space: pre;
 }
@@ -707,7 +783,7 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll))
   display: grid;
   place-content: center;
   flex-shrink: 0;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--mk-mono);
 }
 .steps strong { font-size: 13.5px; display: block; margin-bottom: 3px; }
 .steps p { margin: 0; font-size: 12.5px; }
@@ -749,8 +825,27 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll))
   color: var(--faint);
   font-size: 12px;
 }
-.docs-foot a { color: var(--muted); text-decoration: none; padding: 5px 0; }
+.docs-foot a { color: var(--muted); text-decoration: none; padding: 5px 0; transition: color 0.15s ease; }
 .docs-foot a:hover { color: var(--blue); }
+.docs-foot a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
+
+@media (max-width: 640px) {
+  .table__row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+    padding: 10px 12px;
+  }
+  .table__row--head {
+    display: none;
+  }
+  .api__row {
+    grid-template-columns: 46px minmax(0, 1fr);
+    gap: 6px 10px;
+  }
+  .api__row span:last-child {
+    grid-column: 1 / -1;
+  }
+}
 
 /* ===== 暗色模式 =====
    基础规则已全部令牌化（--surface/--line/--canvas/--ink/--muted/--faint 与 color-mix(--blue/--green/--amber) 派生），

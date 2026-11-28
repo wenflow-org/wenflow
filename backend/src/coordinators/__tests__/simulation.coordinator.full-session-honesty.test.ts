@@ -64,7 +64,7 @@ jest.mock('../../skills', () => ({
 jest.mock('../../skills/virtual-learner-shared', () => ({
   normalizeFrictionBudget: (value: string) => value || 'normal'
 }))
-jest.mock('../../skills/session-wrapup', () => ({
+jest.mock('../../skills/teaching-wrapup', () => ({
   sessionWrapupAgent: { generate: jest.fn() }
 }))
 jest.mock('../../services/learning/goal-path-visible-summary', () => ({
@@ -203,6 +203,24 @@ describe('SimulationOrchestrator.executeFullSession 诚实返回', () => {
     expect(learnStub).toHaveBeenCalledTimes(4)
   })
 
+  it('#154 解绑课堂（LEARN_CLASSROOM_UNBOUND）→ restart-learning 续课后继续推进，而非判失败', async () => {
+    sessionRecord = buildSession('teaching', 'running')
+    mockMilestonesFindMany.mockResolvedValue([{ subtasks: [{ id: 't1' }] }])
+    const learnStub = jest.fn()
+      .mockResolvedValueOnce({ success: false, error: 'LEARN_CLASSROOM_UNBOUND: 当前 Learn 没有绑定教学会话' })
+      .mockImplementationOnce(async () => (sessionRecord.status = 'completed', { success: true, totalSteps: 3 }))
+    ;(coordinator as any).executeAutoLearning = learnStub
+    const restartStub = jest.fn().mockResolvedValue({ success: true, teachingSessionId: 'ts-2' })
+    ;(coordinator as any).restartLearningPhase = restartStub
+
+    const result = await coordinator.executeFullSession('simulation-1', {})
+
+    expect(restartStub).toHaveBeenCalledTimes(1)
+    expect(learnStub).toHaveBeenCalledTimes(2)
+    expect(result.success).toBe(true)
+    expect(result.isPathCompleted).toBe(true)
+  })
+
   it('自动学习无进展（0 回合）→ 显式 error', async () => {
     sessionRecord = buildSession('teaching', 'running')
     mockMilestonesFindMany.mockResolvedValue([
@@ -247,5 +265,62 @@ describe('SimulationOrchestrator.executeFullSession 诚实返回', () => {
     } finally {
       immediateSetTimeout.mockRestore()
     }
+  })
+
+  it('学习者离场 → 正常收尾，不再报「未收敛」', async () => {
+    (coordinator as any).executeAutoLoop = jest.fn().mockResolvedValue([
+      { success: true, goalReady: false, learnerEnded: true, learnerEndReason: 'time-up' }
+    ])
+
+    const result = await coordinator.executeFullSession('simulation-1', { maxRounds: 10 })
+
+    expect(result.success).toBe(false)
+    expect(result.terminalReason).toBe('learner-ended')
+    expect(result.error).toContain('离场')
+    expect(result.error).not.toContain('未收敛')
+  })
+
+  it('分诊不排课 → 正常收尾，不再报「未收敛」', async () => {
+    (coordinator as any).executeAutoLoop = jest.fn().mockResolvedValue([
+      { success: true, goalReady: false, noPath: true }
+    ])
+
+    const result = await coordinator.executeFullSession('simulation-1', { maxRounds: 10 })
+
+    expect(result.success).toBe(false)
+    expect(result.terminalReason).toBe('no-path')
+    expect(result.error).toContain('不排课')
+    expect(result.error).not.toContain('未收敛')
+  })
+
+  it('executeAutoLoop：学习者离场后立即停止，不再重复 step', async () => {
+    const stepStub = jest.fn().mockResolvedValue({
+      success: true,
+      goalReady: false,
+      learnerEnded: true,
+      learnerEndReason: 'task-done'
+    })
+    ;(coordinator as any).executeSingleStep = stepStub
+
+    const results = await coordinator.executeAutoLoop(
+      { sessionId: 'simulation-1', userId: 'user-1', mode: 'auto-loop' },
+      { maxRounds: 10 }
+    )
+
+    expect(stepStub).toHaveBeenCalledTimes(1)
+    expect(results).toHaveLength(1)
+  })
+
+  it('executeAutoLoop：分诊不排课后立即停止', async () => {
+    const stepStub = jest.fn().mockResolvedValue({ success: true, goalReady: false, noPath: true })
+    ;(coordinator as any).executeSingleStep = stepStub
+
+    const results = await coordinator.executeAutoLoop(
+      { sessionId: 'simulation-1', userId: 'user-1', mode: 'auto-loop' },
+      { maxRounds: 10 }
+    )
+
+    expect(stepStub).toHaveBeenCalledTimes(1)
+    expect(results).toHaveLength(1)
   })
 })

@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import LearnerCenter from '../LearnerCenter.vue';
+import LearnerCenterSource from '../LearnerCenter.vue?raw';
 import { chooseFilter, filterOptions, filterValue } from './filter-controls';
 import UserAccountPane from '../UserAccountPane.vue';
 import { liveLearners } from '../live';
@@ -118,7 +119,7 @@ describe('LearnerCenter 告警拆档与口径（P1#16/17 + P2）', () => {
     expect(labels).not.toContain('详情');
     expect(labels).not.toContain('干预');
     expect(labels).toContain('发提醒');
-    expect(row.find('.mk-link').attributes('title')).toBe('发送站内提醒（站内信）');
+    expect(row.find('.mk-link').attributes('title')).toContain('填写提醒内容')
     w.unmount();
   });
 
@@ -258,10 +259,10 @@ describe('LearnerCenter 告警拆档与口径（P1#16/17 + P2）', () => {
     await settle();
     const dingRow = w.findAll('tbody tr').find((r) => r.text().includes('丁'));
     expect(dingRow!.text()).toContain('「X」等 2 个概念掌握薄弱');
-    /* 2026-10-26：KPI 卡的 title 口径自述整批撤除，卡面只留 label + 读数 */
+    /* 2026-11-01：KPI 卡内不放说明文字，口径改挂卡根 title（悬停可见、读屏可读） */
     const avg = w.findAll('.mk-kpi').find((c) => c.text().includes('平均置信度'));
     expect(avg!.find('.mk-kpi__hint').exists()).toBe(false);
-    expect(avg!.attributes('title')).toBeUndefined();
+    expect(avg!.attributes('title')).toContain('置信度')
     w.unmount();
     localStorage.removeItem('wf_learner_hidden_cols_v3');
     liveLearners.value = [];
@@ -301,9 +302,9 @@ describe('LearnerCenter 告警拆档与口径（P1#16/17 + P2）', () => {
       return card!;
     };
     expect(kpiCard('低置信用户').find('.mk-kpi__num').text()).toBe('2'); // 丙/丁；无任务的戊不计（旧口径=3）
-    // 2026-10-26：KPI 卡面只留 label + 读数，口径自述不再挂 title
+    // 2026-11-01：口径改挂卡根 title（悬停可见），卡内仍不放说明行
     expect(kpiCard('低置信用户').find('.mk-kpi__hint').exists()).toBe(false);
-    expect(kpiCard('低置信用户').attributes('title')).toBeUndefined();
+    expect(kpiCard('低置信用户').attributes('title')).toContain('证据不足')
 
     // 分布带已退役：无任务行不计的口径由「低置信用户」卡与列表过滤共同承载
     expect(w.find('.mk-distband').exists()).toBe(false);
@@ -515,5 +516,50 @@ describe('UserAccountPane 账户信息卡头（状态与账户操作归位）', 
     expect(head.findAll('button').some((b) => b.text() === '编辑')).toBe(false);
     expect(head.findAll('button').some((b) => b.text().includes('恢复用户'))).toBe(true);
     w.unmount();
+  });
+});
+
+/* 2026-11-02 P1-7：「当前进度」格原先 max-height:44px + overflow:hidden，只够两行主任务；
+   路径副行与「共 N 条路径」角标（第三行）被整段裁掉，多路径学员在列表里又只剩一条路径。
+   裁切是布局级的，jsdom 量不到像素高度，这里锁两件事：角标与路径同一副行、整格不再限高。 */
+describe('LearnerCenter 当前进度格：路径与路径数角标不被裁（P1-7）', () => {
+  beforeEach(() => {
+    liveLearners.value = [
+      learner({ userId: 'duo', name: '多路径', currentTask: '整理周报', pathTitle: '运营周报自动合并清洗出表', activePathCount: 2 }),
+      learner({ userId: 'one', name: '单路径', currentTask: '函数练习', pathTitle: 'Python 入门', activePathCount: 1 })
+    ];
+    subPage.value = null;
+  });
+
+  function progressCell(w: ReturnType<typeof mount>, name: string) {
+    const row = w.findAll('tbody tr').find((r) => r.text().includes(name))!;
+    return row.find('.lc-task');
+  }
+
+  it('路径与「共 N 条路径」角标同一副行，整格只有主任务 + 一行副文', async () => {
+    const w = mount(LearnerCenter);
+    await settle();
+    const cell = progressCell(w, '多路径');
+    const subline = cell.find('.mk-cell-subline');
+    expect(subline.exists(), '副行要包住路径与角标').toBe(true);
+    expect(subline.find('.mk-cell-sub').text()).toBe('运营周报自动合并清洗出表');
+    expect(subline.find('.mk-badge').text()).toBe('共 2 条路径');
+    // 副行只占一格：主任务 + 副行；第三行不存在，也就没有可裁掉的东西
+    expect(Array.from(cell.element.children).map((el) => el.tagName.toLowerCase())).toEqual(['strong', 'span']);
+    w.unmount();
+  });
+
+  it('单路径学员不标路径数（上一行路径名就是全部）', async () => {
+    const w = mount(LearnerCenter);
+    await settle();
+    const cell = progressCell(w, '单路径');
+    expect(cell.find('.mk-cell-sub').text()).toBe('Python 入门');
+    expect(cell.find('.mk-badge').exists()).toBe(false);
+    w.unmount();
+  });
+
+  it('源码不再给该格加 44px 限高（主行两行截断仍保留）', () => {
+    expect(LearnerCenterSource).not.toContain('max-height: 44px');
+    expect(LearnerCenterSource).toContain('-webkit-line-clamp: 2');
   });
 });

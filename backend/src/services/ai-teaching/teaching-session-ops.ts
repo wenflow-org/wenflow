@@ -21,13 +21,15 @@ import {
   CheckpointSubmitResult,
   getPendingCheckpoint,
   judgeCheckpointAnswer,
+  resolveCheckpointJudgement,
   normalizeCheckpointShape,
+  projectMessagesForClient,
   recordCheckpointAttemptEvidence,
   stripCheckpointAnswerKeys,
 } from './teaching-checkpoint';
 import { buildTeachingStateWithArtifacts } from './teaching-classroom-flow';
 import { cloneKnowledgePoints } from './teaching-knowledge-state';
-import { computeEffectiveDurationMinutes, pickPeerStrategy } from './teaching-session-views';
+import { computeEffectiveDurationMinutes, pickPeerStrategy, projectWrapupForStudent } from './teaching-session-views';
 import { requireTeachingRevision } from './teaching-turn-shared';
 import { processStudentMessage } from './teaching-turn-engine';
 import learningStateService from '../learning/learning-state.service';
@@ -37,13 +39,36 @@ import type { ProcessStudentMessageOptions } from './AITeachingCoordinator';
 
 /**
  * 检查点提交的对外结果（提交路由与幂等重放共用）：
- * 回合载荷 → `{passed, feedback, hint?, revision}`。
+ * 回合载荷 → `{passed, feedback, hint?, revision, checkpoint?, lessonContract?, lessonReport?, exitTicket?, branch?, lessonPhase?, figures?, diagrams?, images?, knowledgePoint?, knowledgePoints?, confirmCheck?, peerTriggered?, peerMessage?, peerStrategy?, peerFollowUpQuestions?, isCompletion?}`。
  */
 export function buildCheckpointSubmitResult(turn: {
   aiResponse: string;
   revision: number;
   analysis?: { confusionPoints?: string[] } | null;
   checkpointResolution?: { passed: boolean } | null;
+  /** 引擎已按 checkpointForMessageResult 剥答案键；答错换题面重答时非空（2026-11-22 走查实锤） */
+  checkpoint?: TeachingCheckpoint | null;
+  /** 契约四件套随提交回合下发：小测是拿证据的主通道，漏了它契约卡只能等下一条普通消息才刷新 */
+  lessonContract?: Record<string, any> | null;
+  lessonReport?: Record<string, any> | null;
+  exitTicket?: Record<string, any> | null;
+  branch?: Record<string, any> | null;
+  /**
+   * 课堂阶段摘要：提交回合也必须下发。实测（2026-11-26）作答后的响应缺这个键，
+   * 前端阶段条直接从「整合/迁移」跳回「协议未生效」——阶段机在跑，读数却断了。
+   */
+  lessonPhase?: Record<string, any> | null;
+  figures?: any[];
+  diagrams?: Array<{ engine: string; code: string; caption?: string | null }>;
+  images?: Array<{ url: string; caption?: string | null; prompt?: string; kind?: string | null }>;
+  knowledgePoint?: string | null;
+  knowledgePoints?: any[];
+  confirmCheck?: { prompt?: string; actions: Array<{ label: string; message: string }> } | null;
+  peerTriggered?: boolean;
+  peerMessage?: string | null;
+  peerStrategy?: string | null;
+  peerFollowUpQuestions?: string[];
+  isCompletion?: boolean;
 }): CheckpointSubmitResult {
   const passed = turn.checkpointResolution?.passed === true;
   const hint = !passed && turn.analysis?.confusionPoints?.length
@@ -54,6 +79,35 @@ export function buildCheckpointSubmitResult(turn: {
     feedback: turn.aiResponse,
     ...(hint ? { hint } : {}),
     revision: turn.revision,
+    // 答错就地换题面（#50）后：把最新待答检查点带回给前端挂新卡（已剥答案键）。
+    // 答对/跳过/到顶强消时引擎给 null，键缺席——前端保持收卡不动。
+    ...(turn.checkpoint ? { checkpoint: turn.checkpoint } : {}),
+    // 契约卡实时读数（2026-11-22 链路#1 走查实锤：首答即对后页面仍显 0/1，
+    // 库里报告已 1/1——契约四件套只随 /messages 下发，提交响应把它丢了）。
+    // 出站与 /detail、/messages 同一把深剥离，裁决键绝不随行。
+    ...(turn.lessonContract ? { lessonContract: stripCheckpointAnswerKeys(turn.lessonContract) } : {}),
+    ...(turn.lessonReport ? { lessonReport: stripCheckpointAnswerKeys(turn.lessonReport) } : {}),
+    ...(turn.exitTicket ? { exitTicket: stripCheckpointAnswerKeys(turn.exitTicket) } : {}),
+    ...(turn.branch ? { branch: stripCheckpointAnswerKeys(turn.branch) } : {}),
+    // 阶段摘要只含阶段名/段号/露出程度，无答案信息，不参与深剥离（同一把剥离也无副作用，但没必要）
+    ...(turn.lessonPhase ? { lessonPhase: turn.lessonPhase } : {}),
+    // 板书/结构图/配图、知识点进度、伴学触发与完课信号同步随提交响应下发，
+    // 避免服务端落库新版 boardRevision 后前端白板永久卡在旧版本（需手动刷新才见新版）。
+    ...(Array.isArray(turn.images) && turn.images.length ? { images: turn.images } : {}),
+    ...(Array.isArray(turn.diagrams) && turn.diagrams.length ? { diagrams: turn.diagrams } : {}),
+    ...(Array.isArray(turn.figures) && turn.figures.length ? { figures: turn.figures } : {}),
+    ...(turn.knowledgePoint ? { knowledgePoint: turn.knowledgePoint } : {}),
+    ...(Array.isArray(turn.knowledgePoints) && turn.knowledgePoints.length ? { knowledgePoints: turn.knowledgePoints } : {}),
+    ...(turn.confirmCheck ? { confirmCheck: turn.confirmCheck } : {}),
+    ...(turn.peerTriggered ? {
+      peerTriggered: true,
+      ...(turn.peerMessage ? { peerMessage: turn.peerMessage } : {}),
+      ...(turn.peerStrategy ? { peerStrategy: turn.peerStrategy } : {}),
+      ...(Array.isArray(turn.peerFollowUpQuestions) && turn.peerFollowUpQuestions.length
+        ? { peerFollowUpQuestions: turn.peerFollowUpQuestions }
+        : {}),
+    } : {}),
+    ...(turn.isCompletion === true ? { isCompletion: true } : {}),
   };
 }
 
@@ -97,6 +151,8 @@ export async function getSessionHistory(userId: string): Promise<Array<{
   duration: number | null;
   status: string;
   messageCount: number;
+  /** 最近一条消息的时间（无消息回退到 startTime）：通知面板据此区分「进行中 / 空闲中」 */
+  lastActiveAt: Date;
 }>> {
   const sessions = await teachingSessionRepository.listByUser(userId);
   return sessions.map((session) => ({
@@ -109,7 +165,21 @@ export async function getSessionHistory(userId: string): Promise<Array<{
     duration: session.duration,
     status: session.status,
     messageCount: session.messages.length,
+    lastActiveAt: lastMessageAt(session.messages) ?? session.startTime,
   }));
+}
+
+/**
+ * 会话的最近活跃时刻 = 消息里最大的 timestamp；一条消息都没有（刚开课还没说话）时返回 null，
+ * 由调用方回退到 startTime。坏时间戳一律跳过（不让一条脏数据把整条读数拖成 null）。
+ */
+function lastMessageAt(messages: TeachingSessionMessage[]): Date | null {
+  let latestMs = Number.NEGATIVE_INFINITY;
+  for (const m of messages) {
+    const ms = m?.timestamp ? Date.parse(String(m.timestamp)) : NaN;
+    if (Number.isFinite(ms) && ms > latestMs) latestMs = ms;
+  }
+  return Number.isFinite(latestMs) ? new Date(latestMs) : null;
 }
 
 /**
@@ -174,10 +244,11 @@ export async function getSessionDetail(sessionId: string, userId: string): Promi
     endTime: session.endTime,
     duration: session.duration,
     status: session.status,
-    messages: session.messages,
+    // 消息出口：剔除停写的调试信封并剥离答案键（#240，与 /users/me/sessions 共用同一投影）
+    messages: projectMessagesForClient(session.messages),
     state: stripCheckpointAnswerKeys(session.teachingState || {}),
     knowledgePoints: session.knowledgeState,
-    wrapup: await withPmcLongTermState(session.wrapup, userId, session.endTime),
+    wrapup: projectWrapupForStudent(await withPmcLongTermState(session.wrapup, userId, session.endTime)),
     advisory: (session.advisory as ReplanAdvisory | null) || null,
     // 答案键剔除后再给客户端：它只用于服务端代码裁决（审计 §7 P1-1）
     pendingCheckpoint: stripCheckpointAnswerKeys({ pendingCheckpoint: getPendingCheckpoint(session.teachingState) }).pendingCheckpoint ?? null,
@@ -231,9 +302,19 @@ export async function submitCheckpoint(
         // 完整题面留档（TONIGHT-BROAD-2026-10-07 同题复问抑制）：跳过也算"已出过这道题"，
         // 后续候选同文时被 teaching-turn-engine 的 isDuplicateCheckpointQuestion 抑制。
         question: checkpoint.question,
+        // 跳过的题也要能还原选项与答案键（答案键读侧统一剥离，不下发客户端）
+        ...(checkpoint.options?.length
+          ? { options: checkpoint.options.map((option) => ({ id: option.id, text: option.text })) }
+          : {}),
+        ...(checkpoint.correctOptionIds?.length
+          ? { correctOptionIds: checkpoint.correctOptionIds.map(String) }
+          : {}),
         submittedAt: new Date().toISOString(),
         passed: false,
         skipped: true,
+        // 复述问标记随行（2026-11-13 修复批 4）：跳过也发生过「复述确认」这件事，
+        // 标记不随行会让下一题的连击门槛漏读「上一问是否复述型」。
+        ...(checkpoint.answerAlreadyGiven === true ? { answerAlreadyGiven: true as const } : {}),
       });
       teachingState.checkpointHistory = history.slice(-20);
       const skippedResult: CheckpointSubmitResult = {
@@ -280,7 +361,7 @@ export async function submitCheckpoint(
         operationClaim,
         checkpointId,
         // 代码裁决（答案键存在时）：把"对错"从模型自评里剥离出来（审计 §7 P1-1）
-        checkpointJudgement: judgeCheckpointAnswer(checkpoint, payload),
+        checkpointJudgement: await resolveCheckpointJudgement(checkpoint, payload, judgeCheckpointAnswer(checkpoint, payload)),
         checkpointSubmission: {
           selectedOptionIds: payload.selectedOptionIds,
           // 简答不落原文（可能含学生隐私细节），只留长度特征
@@ -328,6 +409,9 @@ export async function judgeCheckpointSubmission(
   if (!checkpoint || checkpoint.id !== checkpointId) return null;
   const judgement = judgeCheckpointAnswer(checkpoint, payload);
   if (!judgement) return null;
+  // 简答词面未全命中时不提前下结论（2026-11-08 分级判分）：模型 rubric 语义复核在主流程
+  // 做一次即可，这里返回 null ⇒ 客户端照旧等 final，避免同一作答两次裁决调用。
+  if (judgement.passed === false && checkpoint.type === 'short_answer') return null;
   return {
     passed: judgement.passed === true,
     judgedBy: judgement.judgedBy,
@@ -585,7 +669,7 @@ export async function getLatestTaskEvaluation(taskId: string, userId: string): P
   // 长期学习状态必须读 PMC 权威口径（与 /state/current、/state/trends 同源）。
   // wrapup.stateUpdate 是结课时写入侧冻结的旧「按课 EWMA」快照：PMC 改造后它会与
   // 学习状态页并排矛盾（实测反馈页 KTL 8.6 / LSB 6.2 vs 状态页 KTL 1.2 / LSB -6）。
-  const wrapup = await withPmcLongTermState(target.wrapup, userId, target.endTime);
+  const wrapup = projectWrapupForStudent(await withPmcLongTermState(target.wrapup, userId, target.endTime));
 
   return {
     sessionId: target.id,
@@ -593,7 +677,10 @@ export async function getLatestTaskEvaluation(taskId: string, userId: string): P
     topic: target.topic,
     startTime: target.startTime,
     endTime: target.endTime,
-    duration: target.duration || 0,
+    // 反馈页/任务评估的有效时长：优先读收束写入的 duration 列；历史会话缺列时用同一
+    // 纯函数按 endTime 补算（computeEffectiveDurationMinutes 已对已收束会话封口，
+    // 不会因阅读时间变晚而膨胀）。这样报告、课后概要、结算台账是同一个数。
+    duration: target.duration || computeEffectiveDurationMinutes(target),
     messageCount: target.messages.filter((message) => message.role === 'user').length,
     knowledgePoints: target.knowledgeState,
     wrapup,

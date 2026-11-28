@@ -24,12 +24,18 @@ function userScopeSql(realUserIds: string[] | null): Prisma.Sql {
   return realUserIds ? Prisma.sql`AND userId IN (${Prisma.join(realUserIds)})` : Prisma.empty;
 }
 
+/* 2026-11-11 口径对齐（管理台困惑测试 #97）：平台「失败」已统一为「没成功，含超时」
+   （执行日志 status=err → success:false；2026-11-08 拍板）。成本页此前仍按
+   success=0 且非超时统计，同窗口两页出现 105 vs 119（差 14 条超时行）。
+   现改为 success=0，两页同判据。 */
+
 const toNum = (v: number | bigint | null | undefined): number => Number(v ?? 0);
 
 /**
  * 时间窗聚合：[fromMs, toMs) 一次扫出 调用数 / 失败数 / token 数。
  * toMs=null 表示至当前。calledAt 是 epoch 毫秒整数列。
- * 失败口径：success=0 显式失败（success 为 NULL 的行不计失败，与原 JS `=== false` 口径一致）。
+ * 失败口径：success=0（与 /admin/execution-logs status=err 同判据，含超时；
+ * success 为 NULL 的行不计失败，与原 JS `=== false` 口径一致）。
  */
 export async function aggregateWindow(
   fromMs: number,
@@ -102,10 +108,10 @@ export async function aggregateTokenGroups(
   }));
 }
 
-/** by-user 排行前 N 的用户名邮箱补全 */
+/** by-user 排行前 N 的用户名邮箱补全（2026-11-11：补 isVirtualLearner，成本页行内标虚拟账号） */
 export function listUsersBasicInfo(ids: string[]) {
   return prisma.users.findMany({
     where: { id: { in: ids } },
-    select: { id: true, name: true, email: true },
+    select: { id: true, name: true, email: true, isVirtualLearner: true },
   });
 }

@@ -12,6 +12,7 @@ import { logger } from '../../../utils/logger';
 import { withTransaction } from '../../../utils/with-transaction';
 import { dayKeyOf } from '../../time/day-boundary';
 import { advanceStreak } from './streak';
+import { cleanupPathLearningData } from '../path-learning-data-cleanup';
 import achievementService from '../../achievements/achievement.service';
 import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
 import { learnerStateReviewService } from '../../learner/LearnerStateReviewService';
@@ -173,6 +174,12 @@ export async function deleteLearningPath(pathId: string, userId: string) {
       await tx.goal_conversations.updateMany({ where: { learningPathId: pathId }, data: { learningPathId: null } });
       await tx.teaching_sessions.updateMany({ where: { learningPathId: pathId }, data: { learningPathId: null } });
       await tx.virtual_sessions.updateMany({ where: { learningPathId: pathId }, data: { learningPathId: null } });
+      // #176-3：证据/投影的 pathId 也是无 FK 普通列，读侧只按现存路径取数——不清理会留下
+      // 「永久读不到但仍占库」的孤儿行。path 级学习事实随路径删除，用户级记忆保留（traces 只置空）。
+      const cleaned = await cleanupPathLearningData(tx, pathId);
+      if (cleaned.evidenceDeleted || cleaned.projectionsDeleted || cleaned.tracesDetached || cleaned.pathEdgesDeleted) {
+        logger.info('删除学习路径：已清理该路径的学习事实', { pathId, ...cleaned });
+      }
       await tx.learning_paths.delete({
         where: { id: pathId }
       });
@@ -389,7 +396,13 @@ export async function completeTask(data: CompleteTaskData) {
             status: { not: 'completed' }
           }
         });
-        if (remainingTasks === 0) {
+        // 渐进式路径：后续阶段在解锁前没有 subtasks，单看 remainingTasks 会在
+        // 当前阶段收尾时误判「整条路径已完成」（剩余 locked 阶段随后才被设计出任务）。
+        // 必须同时没有未完成里程碑，才算整条路径走完。
+        const remainingMilestones = await tx.milestones.count({
+          where: { learningPathId: pathId, status: { not: 'completed' } }
+        });
+        if (remainingTasks === 0 && remainingMilestones === 0) {
           const completedMilestones = await tx.milestones.count({ where: { learningPathId: pathId, status: 'completed' } });
           const completedPath = await tx.learning_paths.updateMany({
             where: { id: pathId, status: { not: 'completed' } },
@@ -438,7 +451,25 @@ export async function completeTask(data: CompleteTaskData) {
     const subtask = completionResult.task;
     const updatedSubtask = completionResult.task;
 
+    // #204：教学快照的 eager 刷新叶子。教学链路（带 sessionId）默认把这一键的刷新留给同一节课的
+    // lesson:completed 消费者；会话在本次结算前已闭合（end_only 补结算 / complete_task 重试）时
+    // 不会再产出 lesson:completed，消费者又按 sessionId 跳过 task:completed —— 必须由这里补刷，
+    // 否则该次收尾对投影键 0 次刷新（快照静默陈旧至 getLatest 的 10 分钟兜底）。
+    // 注意 alreadyCompleted 早退（下面）也在其列：重进补结算时任务可能已由上一跳写完成。
+    const scheduleEagerSnapshotRefresh = () => {
+      runBackgroundTask('learner-snapshot.task-completed', () => learnerSnapshotRefreshService.refresh({
+        userId: data.userId,
+        pathId: subtask.milestones?.learningPathId || pathId || undefined,
+        taskId: data.taskId,
+        milestoneId: subtask.milestoneId,
+        scope: 'teaching',
+      }), { userId: data.userId, taskId: data.taskId });
+    };
+
     if (completionResult.alreadyCompleted) {
+      // #204：任务已由上一跳写完成 → 事务在入队前就早退（不产生 task:completed，其它副作用也不该重放），
+      // 但「已闭合会话」这一支的刷新兜底仍要补做，否则重进补结算永远是 0 次刷新。
+      if (data.sessionId && data.sessionClosedBeforeCompletion) scheduleEagerSnapshotRefresh();
       return {
         task: completionResult.task,
         learningReport: undefined,
@@ -533,9 +564,11 @@ export async function completeTask(data: CompleteTaskData) {
       logger.warn('更新学习连续天数失败（不影响任务完成）:', error);
     }
 
-    // 基于学习者状态中心生成学习报告
-    let learningReport: { reasoning?: string; suggestion?: string; recommendations?: string[] } | undefined;
-    
+    // 基于学习者状态中心生成学习报告。
+    // 2026-11-21 止血：其中 reasoning/suggestion 的 LLM 生成（profile-progress-report）已停调用
+    // ——前端零消费、每次任务完成白跑一次 LLM；服务层固定回传 null，仅保留免 LLM 的规则化 recommendations。
+    let learningReport: { reasoning?: string | null; suggestion?: string | null; recommendations?: string[] } | undefined;
+
     try {
       const progressResult = await learnerProgressService.evaluateTaskCompletion(data.userId, {
         taskTitle: subtask.title,
@@ -545,8 +578,8 @@ export async function completeTask(data: CompleteTaskData) {
       });
 
       learningReport = {
-        reasoning: progressResult.metrics?.reasoning,
-        suggestion: progressResult.metrics?.suggestion,
+        reasoning: progressResult.reasoning,
+        suggestion: progressResult.suggestion,
         recommendations: progressResult.recommendations
       };
     } catch (error) {
@@ -555,13 +588,16 @@ export async function completeTask(data: CompleteTaskData) {
 
     logger.info(`任务完成：${subtask.id}`, { userId: data.userId });
 
-    runBackgroundTask('learner-snapshot.task-completed', () => learnerSnapshotRefreshService.refresh({
-      userId: data.userId,
-      pathId: subtask.milestones?.learningPathId || undefined,
-      taskId: data.taskId,
-      milestoneId: subtask.milestoneId,
-      scope: 'teaching',
-    }), { userId: data.userId, taskId: data.taskId });
+    // #147：带 sessionId = 教学收尾中的任务结算。该画像快照键（teaching:path:milestone:task）与同一节课
+    // 的 lesson:completed 完全相同，刷新由 lesson:completed 的消费者的那一次承担（其在两条链路上都会
+    // 刷新同一键）；这里再 eager 刷一次是同一 projectionKey 的重复重算，故教学链路默认不刷。
+    // 例外（回归 #204）：本次结算前会话已闭合（end_only 补结算 / complete_task 重试）→ 不会再产出
+    // lesson:completed，没有别的刷新方，必须在此 eager 刷新，否则该次收尾对投影键 0 次刷新
+    // （alreadyCompleted 早退分支见上方同名兜底）。
+    // 纯路径任务（无 sessionId，无 lesson:completed 事件）保持原有的立即刷新不变。
+    if (!data.sessionId || data.sessionClosedBeforeCompletion) {
+      scheduleEagerSnapshotRefresh();
+    }
     dashboardGuidanceSnapshotService.refreshInBackground(data.userId, 'task-completed');
     learnerStateReviewService.refreshInBackground(data.userId);
     conceptConsolidatorService.refreshInBackground(data.userId);

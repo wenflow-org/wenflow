@@ -10,23 +10,42 @@
     <div ref="maskRef" class="mk-modal">
       <div ref="panelRef" class="mk-modal__panel mk-modal__panel--wide" role="dialog" aria-label="创建虚拟学习者">
         <div class="mk-modal__head">
-          <h3 class="mk-modal__title">创建虚拟学习者</h3>
+          <!-- 2026-11-11（困惑测试 #43）：入口叫「从卡库派生」，弹层原名「创建虚拟学习者」；
+               加上派生路径，三处入口仍共用同一弹层。 -->
+          <h3 class="mk-modal__title">{{ pickerCards.length ? '从卡库派生 · 创建虚拟学习者' : '创建虚拟学习者' }}</h3>
           <button type="button" class="mk-modal__close" aria-label="关闭" @click="close">✕</button>
         </div>
 
         <div class="mk-modal__body">
-          <!-- 选卡步：只有 openPicker 进来才有 -->
+          <!-- 选卡步：只有 openPicker 进来才有。
+               2026-10-31 二轮评审 P1：只列 2 字人名没法区分卡——人名右侧跟卡面目标摘要（浅灰小字）。 -->
           <template v-if="pickerCards.length">
             <p class="cdd-lead">已选 {{ pickerPicked.length }} 张身份卡</p>
-            <ul class="cdd-cards">
-              <li v-for="c in pickerCards" :key="c.profileId">
+            <!-- 选卡搜索（M-4，2026-10-29 夜审）：卡库一次给全（实测 286+ 张），找特定卡
+                 只能滚动长列表。按卡名 / 卡 id / 目标过滤，与卡库页同款搜索框与命中计数。 -->
+            <div class="cdd-picker-bar">
+              <MkFilterSearch v-model="pickerKeyword" placeholder="搜索名称 / 卡号 / 目标" />
+              <span class="cdd-picker__meta">
+                <template v-if="pickerKeyword.trim()">命中 {{ filteredPickerCards.length }} / 共 {{ pickerCards.length }} 张</template>
+                <template v-else>共 {{ pickerCards.length }} 张</template>
+              </span>
+            </div>
+            <MkEmptyState v-if="!filteredPickerCards.length" min title="没有命中的卡" />
+            <ul v-else class="cdd-cards">
+              <li v-for="c in filteredPickerCards" :key="c.profileId">
                 <label class="mk-field mk-field--switch cdd-card__pick">
                   <input
                     type="checkbox"
                     :checked="pickerPicked.includes(c.profileId)"
                     @change="togglePickCard(c.profileId)"
                   />
-                  <span class="cdd-task__title">{{ c.name }}</span>
+                  <!-- 2026-11-11（困惑测试 #43）：合成卡 name 恒为「想解决 + goal」，原样并排印两遍
+                       读作渲染错误；改走全站 cardDisplayTitle 去重，并把搜索承诺的卡号显示出来。 -->
+                  <span class="cdd-task__title" :title="pickerTitle(c)">
+                    {{ pickerTitle(c) }}
+                    <span v-if="pickerSummary(c)" class="cdd-card__summary">{{ pickerSummary(c) }}</span>
+                    <span v-if="c.cardKey" class="cdd-card__key mono">{{ shortCardKey(c.cardKey) }}</span>
+                  </span>
                 </label>
               </li>
             </ul>
@@ -118,10 +137,12 @@
 import { computed, ref } from 'vue'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
+import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import { adminVirtualLearnersApi } from '@/api/adminApi'
-import { errMsg } from './live'
+import { errMsg, markVirtualsMutated } from './live'
 import { useEscape } from './useEscape'
 import { useMaskClose, useOverlay } from './useOverlay'
+import { cardDisplayTitle, shortCardKey } from './cardDisplay'
 import { toast } from '@/utils/toast'
 
 interface Task { id: string; title: string; opening: string | null }
@@ -141,9 +162,30 @@ const failed = ref<Array<{ profileId: string; name: string; reason: string }>>([
 const note = ref('')
 /** profileId → 勾中的任务 id（默认全选：一张卡的任务通常都要跑，取消个别才是少数派操作） */
 const picked = ref<Record<string, string[]>>({})
-/** 选卡步（openPicker 才有）：候选卡 + 已勾的卡 id */
-const pickerCards = ref<Array<{ profileId: string; name: string }>>([])
+/** 选卡步（openPicker 才有）：候选卡 + 已勾的卡 id（goal 供搜索命中，2026-10-29 M-4；summary = 卡面目标，跟人名一起展示——2026-10-31 三轮评审，与上游字段兼容并存） */
+const pickerCards = ref<Array<{ profileId: string; name: string; goal?: string; summary?: string; cardKey?: string }>>([])
 const pickerPicked = ref<string[]>([])
+/** 选卡搜索：卡多时（实测 286+ 张）平铺长列表找不到特定卡，按名称 / 卡 id / 目标过滤 */
+const pickerKeyword = ref('')
+const filteredPickerCards = computed(() => {
+  const kw = pickerKeyword.value.trim().toLowerCase()
+  if (!kw) return pickerCards.value
+  return pickerCards.value.filter((c) =>
+    [c.name, c.profileId, c.goal, c.summary, c.cardKey]
+      .filter(Boolean)
+      .some((v) => String(v).toLowerCase().includes(kw))
+  )
+})
+/** 选卡行标题：把「想解决 X」与 X 合并成一句（全站 cardDisplayTitle 口径） */
+function pickerTitle(c: { name: string; goal?: string; summary?: string }) {
+  return cardDisplayTitle(c.name, c.goal || c.summary || '')
+}
+/** 灰字副行只在它与标题不是同一句时出现（否则就是同一句话印两遍） */
+function pickerSummary(c: { name: string; goal?: string; summary?: string }) {
+  const title = pickerTitle(c)
+  const s = String(c.summary || c.goal || '').trim()
+  return s && s !== title ? s : ''
+}
 
 /** 至少留了 1 个任务的卡才会被创建（0 任务的卡后端也会拒，挡在前面省一轮往返） */
 const derivable = computed(() => groups.value.filter((g) => pickedCount(g.profileId) > 0))
@@ -190,6 +232,7 @@ function openWith(profileIds: string[]) {
   if (!profileIds.length) return
   pickerCards.value = []
   pickerPicked.value = []
+  pickerKeyword.value = ''
   groups.value = profileIds.map((id) => ({ profileId: id, name: id, tasks: [] }))
   failed.value = []
   note.value = ''
@@ -198,10 +241,11 @@ function openWith(profileIds: string[]) {
 }
 
 /** 选卡 → 选任务：候选卡一次给全，勾中的卡进入下一步 */
-function openPicker(cards: Array<{ profileId: string; name: string }>) {
+function openPicker(cards: Array<{ profileId: string; name: string; goal?: string; summary?: string }>) {
   if (!cards.length) return
   pickerCards.value = cards
   pickerPicked.value = []
+  pickerKeyword.value = ''
   groups.value = []
   failed.value = []
   note.value = ''
@@ -234,6 +278,9 @@ async function submit() {
     const rawFailed = d?.failed ?? []
     const nameOf = (pid: string) => groups.value.find((g) => g.profileId === pid)?.name || pid
     if (created.length) {
+      // 虚拟学习者域多了一份 boot 快照之外的新实例：打变更时间戳，「虚拟学习者」列表
+      // 挂载时据此单域重拉（M-6，2026-10-29 夜审），不吃旧数据
+      markVirtualsMutated()
       emit('created', created)
     }
     if (rawFailed.length) {
@@ -261,6 +308,15 @@ defineExpose({ openWith, openPicker })
   color: var(--mk-muted);
   line-height: 1.6;
 }
+/* 选卡搜索行：搜索框吃满剩余宽度，命中计数随右（与卡墙卡头同构） */
+.cdd-picker-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.cdd-picker-bar > :first-child { flex: 1 1 auto; min-width: 0; }
+.cdd-picker__meta { flex: none; font-size: var(--mk-fs-micro); color: var(--mk-muted); white-space: nowrap; }
 .cdd-group {
   display: grid;
   gap: 6px;
@@ -284,4 +340,7 @@ defineExpose({ openWith, openPicker })
 .cdd-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 320px; overflow-y: auto; }
 .cdd-card__pick { align-items: flex-start; }
 .cdd-card__pick input[type='checkbox'] { accent-color: var(--mk-blue, #2f6ae0); cursor: pointer; margin-top: 2px; flex: none; }
+.cdd-card__summary { margin-left: 8px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+/* 卡号（2026-11-11 困惑测试 #43）：搜索承诺可按卡号命中，列表里必须看得到 */
+.cdd-card__key { margin-left: 8px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 </style>

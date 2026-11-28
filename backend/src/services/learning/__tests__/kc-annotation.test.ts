@@ -8,9 +8,9 @@
  * 本测试锁死三件事：
  * 1. 走 executeSkillWithResult 契约（不是 executeSkill）；
  * 2. 有 success+output 才落库，success:false / 抛错 / 空 output 都不落库且不抛；
- * 3. skill 输入带 cognitiveCore 与 prerequisiteTree（kc-mapper 的缺口覆盖校验输入）。
+ * 3. skill 输入带 cognitiveCore 与 prerequisiteTree（path-kc-mapping 的缺口覆盖校验输入）。
  */
-import { mapAndPersistKcAnnotation } from '../generation/kc-annotation';
+import { mapAndPersistKcAnnotation, bindKcLinksToSubtaskIds } from '../generation/kc-annotation';
 import * as skills from '../../../skills';
 
 jest.mock('../../../skills', () => ({
@@ -125,7 +125,7 @@ describe('mapAndPersistKcAnnotation（契约事故回归）', () => {
     await mapAndPersistKcAnnotation({ pathId: 'lp_1', template, milestones, subtasks, persist: jest.fn() });
 
     const [definition, input] = withResultMock().mock.calls[0];
-    expect(definition.name).toBe('kc-mapper');
+    expect(definition.name).toBe('path-kc-mapping');
     expect(input.cognitiveCore).toBe(template.cognitiveCore);
     expect(input.prerequisiteTree).toBe(template.cognitiveCore.prerequisiteTree);
     expect(input.milestones).toEqual([
@@ -134,6 +134,23 @@ describe('mapAndPersistKcAnnotation（契约事故回归）', () => {
     expect(input.subtasks).toEqual([{
       title: '识别半联动点', type: 'diagnose', linkedConcept: 'concept-1', knowledgeType: 'procedural', cognitiveLevel: 'apply',
     }]);
+  });
+
+  it('默认（非渐进）配置也把 taskKey 下发到模型（issue #179 断点①）', async () => {
+    // 断点①：mapAndPersistKcAnnotation 重建 subtasks 载荷时曾丢掉 taskKey，默认配置下模型收不到、
+    // 无法逐字回显，落库时便绑不到 subtasks.id。
+    withResultMock().mockResolvedValue({ success: true, output: goodOutput });
+
+    await mapAndPersistKcAnnotation({
+      pathId: 'lp_1',
+      template,
+      milestones,
+      subtasks: [{ ...subtasks[0], taskKey: 'task-1-0' }],
+      persist: jest.fn(),
+    });
+
+    const [, input] = withResultMock().mock.calls[0];
+    expect(input.subtasks[0].taskKey).toBe('task-1-0');
   });
 
   it('cognitiveCore 缺失时降级为 null（不编造概念）', async () => {
@@ -152,22 +169,17 @@ describe('mapAndPersistKcAnnotation（契约事故回归）', () => {
  * 模型稳定产出合法 JSON 却因字段名/形态偏离契约被判死或下游读空。
  * coerceKcMapperParsed 把实测变体收敛到契约形态，normalizeOutput 亦复用同一函数。
  */
-import { coerceKcMapperParsed } from '../../../skills/kc-mapper';
+import { coerceKcMapperParsed } from '../../../skills/path-kc-mapping';
 
 describe('coerceKcMapperParsed（契约等价变体归一）', () => {
-  it('空 gapCoverage（[]/{}）移除，非空归为 {covered,uncovered}', () => {
+  it('gapCoverage 已非契约字段（#193）：模型残留该键一律丢弃', () => {
     expect(coerceKcMapperParsed({ conceptKcs: [], gapCoverage: [] }).gapCoverage).toBeUndefined();
     expect(coerceKcMapperParsed({ conceptKcs: [], gapCoverage: {} }).gapCoverage).toBeUndefined();
     const r = coerceKcMapperParsed({
       conceptKcs: [],
       gapCoverage: [{ conceptId: 'c1', coveredKCs: ['kc-1'], gaps: [] }, { conceptId: 'c2', gaps: ['没覆盖'] }],
     });
-    expect(r.gapCoverage).toEqual({ covered: ['c1'], uncovered: [{ concept: 'c2', reason: '没覆盖' }] });
-  });
-
-  it('单条明细对象也归为契约形态', () => {
-    const r = coerceKcMapperParsed({ conceptKcs: [], gapCoverage: { conceptId: 'c1', gaps: [] } });
-    expect(r.gapCoverage).toEqual({ covered: ['c1'], uncovered: [] });
+    expect(r.gapCoverage).toBeUndefined();
   });
 
   it('taskKcLinks 的 kcIds 别名补出 linkedKCs（保留原字段）', () => {
@@ -175,37 +187,72 @@ describe('coerceKcMapperParsed（契约等价变体归一）', () => {
     expect(r.taskKcLinks[0].linkedKCs).toEqual(['kc-1']);
   });
 
-  it('edges 缺 relation 补 prerequisite，type 别名转正', () => {
+  it('kcGraph 由 conceptKcs 派生；旧载荷边归一为 relation=prerequisite', () => {
     const r = coerceKcMapperParsed({
-      conceptKcs: [],
+      conceptKcs: [{ conceptId: 'c1', kcs: [
+        { kcId: 'a', name: 'A', taxonomy: 'conceptual' },
+        { kcId: 'b', name: 'B', taxonomy: 'conceptual' },
+        { kcId: 'c', name: 'C', taxonomy: 'conceptual' },
+      ] }],
       kcGraph: { nodes: [], edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c', type: 'prerequisite' }] },
     });
     expect(r.kcGraph.edges).toEqual([
       { from: 'a', to: 'b', relation: 'prerequisite' },
-      { from: 'b', to: 'c', type: 'prerequisite', relation: 'prerequisite' },
+      { from: 'b', to: 'c', relation: 'prerequisite' },
     ]);
   });
 
-  it('节点为纯字符串或缺少 name/taxonomy 时从 conceptKcs 回填', () => {
+  it('节点为纯字符串或缺少 name/taxonomy 时从 conceptKcs 回填并按 kcId 去重', () => {
     const r = coerceKcMapperParsed({
       conceptKcs: [{ conceptId: 'c1', kcs: [{ kcId: 'kc-1', name: '识别半联动点', taxonomy: 'procedural' }] }],
       kcGraph: { nodes: ['kc-1', { kcId: 'kc-1' }], edges: [] },
     });
     expect(r.kcGraph.nodes).toEqual([
       { kcId: 'kc-1', name: '识别半联动点', taxonomy: 'procedural' },
-      { kcId: 'kc-1', name: '识别半联动点', taxonomy: 'procedural' },
     ]);
   });
 
-  it('已合规输入保持不变（幂等）', () => {
+  it('归一后幂等，且悬空端点（a→b 未定义）的旧边会被丢掉', () => {
     const input = {
       conceptKcs: [{ conceptId: 'c1', kcs: [{ kcId: 'kc-1', name: 'n', taxonomy: 'factual' }] }],
       taskKcLinks: [{ taskTitle: 't', linkedKCs: ['kc-1'] }],
       kcGraph: { nodes: [{ kcId: 'kc-1', name: 'n', taxonomy: 'factual' }], edges: [{ from: 'a', to: 'b', relation: 'prerequisite' }] },
-      gapCoverage: { covered: ['c1'], uncovered: [] },
     };
     const once = coerceKcMapperParsed(input);
-    expect(once).toEqual(input);
-    expect(coerceKcMapperParsed(once)).toEqual(input);
+    expect(once.kcGraph).toEqual({ nodes: [{ kcId: 'kc-1', name: 'n', taxonomy: 'factual' }], edges: [] });
+    expect(coerceKcMapperParsed(once)).toEqual(once);
+  });
+});
+
+describe('bindKcLinksToSubtaskIds（issue #179：稳定键 taskKey 绑真实任务 id）', () => {
+  it('同名任务各带独立 taskKey：各绑到自己的 subtasks.id，不共享', () => {
+    // path-kc-mapping 逐字回显输入 taskKey；同名任务靠 taskKey 区分（标题相同不再造成歧义）。
+    const annotation = {
+      taskKcLinks: [
+        { taskKey: 'task-1-2', taskTitle: '复述清单', linkedKCs: ['kc-a'] },
+        { taskKey: 'task-3-0', taskTitle: '复述清单', linkedKCs: ['kc-b'] },
+      ],
+    };
+    const ids = new Map([['task-1-2', 'st_first'], ['task-3-0', 'st_second']]);
+    const bound = bindKcLinksToSubtaskIds(annotation, ids)!;
+    expect(bound.taskKcLinks).toEqual([
+      { taskKey: 'task-1-2', taskTitle: '复述清单', linkedKCs: ['kc-a'], taskId: 'st_first' },
+      { taskKey: 'task-3-0', taskTitle: '复述清单', linkedKCs: ['kc-b'], taskId: 'st_second' },
+    ]);
+  });
+
+  it('模型漏回显 taskKey / 键不在本次运行内：链接原样保留（读侧回退标题并集）', () => {
+    const links = [
+      { taskTitle: '旧标注无键', linkedKCs: ['kc-x'] },
+      { taskKey: 'task-9-9', taskTitle: '键不在本次运行', linkedKCs: ['kc-y'] },
+    ];
+    const bound = bindKcLinksToSubtaskIds({ taskKcLinks: links }, new Map([['task-1-0', 'st_1']]))!;
+    expect(bound.taskKcLinks).toEqual(links);
+  });
+
+  it('无 taskKcLinks / 空标注：原样返回（不构造空数组）', () => {
+    const annotation = { conceptKcs: [] };
+    expect(bindKcLinksToSubtaskIds(annotation, new Map())).toBe(annotation);
+    expect(bindKcLinksToSubtaskIds(null, new Map())).toBeNull();
   });
 });

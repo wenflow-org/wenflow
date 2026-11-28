@@ -97,6 +97,30 @@ export function levelWordZh(level?: string | null): string {
   return LEVEL_WORDS[String(level).trim().toLowerCase()] || String(level)
 }
 
+/**
+ * 叙述洞察文本展示前的兜底清洗（2026-11-09 走查）：叙述句是**生成时**就落库的字符串，
+ * 生成侧修好只对新快照生效，存量快照仍是脏的，而这一处正是读者直接读到的正文。
+ * 两条清洗都只针对已知的生成瑕疵，不改写语义：
+ *  ① 段间拼接留下的句读连排「。；」→ 「。」（生成侧已改为拼前削句读）；
+ *  ② 裸露的等级英文枚举（beginner / intermediate / advanced）→ 中文等级词汇（levelWordZh 同一词表）。
+ *
+ * 2026-11-11 排版补丁（中文正文可读性）：生成文本里「第3阶段」「FSRS评分」这类中英文/数字
+ * 直接相贴，读起来挤；统一在汉字与半角字母数字之间补一个空格，并把紧跟汉字的半角 ,;.
+ * 换成全角。只做**插入空格/替换标点**，不删字、不改词；已是全角标点或已带空格的文本幂等。
+ */
+export function tidyNarrativeText(text?: string | null): string {
+  const s = String(text ?? '')
+  if (!s) return ''
+  return s
+    .replace(/[。．.]\s*；/g, '。')
+    .replace(/(?<![A-Za-z])(beginner|intermediate|advanced)(?![A-Za-z])/gi, (m) => levelWordZh(m))
+    .replace(/([\u4e00-\u9fff])([A-Za-z0-9])/g, '$1 $2')
+    .replace(/([A-Za-z0-9%])([\u4e00-\u9fff])/g, '$1 $2')
+    .replace(/([\u4e00-\u9fff]),/g, '$1，')
+    .replace(/([\u4e00-\u9fff]);/g, '$1；')
+    .replace(/([\u4e00-\u9fff])\.(?=\s|$)/g, '$1。')
+}
+
 /** XP 等级「L2」与词汇并存的统一格式单点：「L2 · 进阶」；词汇缺失或与 Ln 同名（历史脏值 'L2'）时只出 L2 */
 export function levelBadgeZh(xp: number, level?: string | null): string {
   const l = `L${levelFromXp(xp)}`
@@ -113,6 +137,8 @@ export interface ConceptLedgerItem {
   transferReadiness?: string
   misconceptionRisk?: string
   evidenceCount?: number
+  /** 数值掌握度 0–1（2026-11-09 补）：确定性通道的测量值；纯模型行/旧快照缺省（不按 0 计） */
+  masteryScore?: number
   [k: string]: unknown
 }
 
@@ -191,6 +217,8 @@ export interface ListQueryState {
   bin?: Ref<number | null>
   /** pill 词表白名单：URL 里的值不在此列（脏深链 / 旧参数名）时回落 'all'，不把列表筛空 */
   allowedPills?: readonly string[]
+  /** pill 历史值 → 现行值（读侧别名）：旧深链不断；回写 URL 只写现行值，自然完成迁移 */
+  pillAliases?: Readonly<Record<string, string>>
   /** 页码默认 1；页大小默认值（与调用方 Pagination 初值一致才不误写 URL） */
   defaultPageSize?: number
   /**
@@ -297,7 +325,10 @@ export function useListQueryState(state: ListQueryState, keys: ListQueryKeys = {
   /** URL → 状态（挂载落位 / 前进后退 / 手改地址） */
   function applyFromRoute(): void {
     const q = r.query
-    const rawPill = str(q[K.pill])
+    // pill 别名先行（2026-11-22）：URL 里的历史值先映射到现行值再过白名单——旧深链
+    // 不断，新值语义清晰；别名只影响读侧，回写 URL 时始终写现行值（自然完成迁移）。
+    const rawPillRaw = str(q[K.pill])
+    const rawPill = (rawPillRaw && state.pillAliases?.[rawPillRaw]) || rawPillRaw
     state.pill.value = rawPill && (!allowedPills || allowedPills.includes(rawPill)) ? rawPill : 'all'
     if (state.keyword) state.keyword.value = str(q[K.keyword])
     state.page.value = posInt(q[K.page], 1)

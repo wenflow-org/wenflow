@@ -18,6 +18,7 @@ import {
   describeBoardForTeacher,
   diffBoardStages,
   countBoardSlots,
+  isDegenerateFirstBoard,
 } from '../board-state';
 
 const splitCompare = {
@@ -67,7 +68,33 @@ const noBlank = {
   spec: { title: '优先级', colLabels: ['紧急', '不紧急'], rowLabels: [{ label: '重要' }, { label: '不重要' }], cells: [{ title: '马上做' }] },
 };
 
+/**
+ * position-line 的归一化契约与其余图型不同：axis/marks/spans 在顶层，不在 spec。
+ * 2026-11-25 账号 123 睡眠课实证：只读 spec 会把板面压成 {placeholder:'none'}，
+ * 老师照常指着「板上那条纵轴」讲，学生看到的是空板。
+ */
+const positionLine = {
+  engine: 'svg',
+  kind: 'position-line',
+  palette: 'indigo',
+  axis: { label: '时间', min: 0, max: 6, ticks: [0, 1, 2, 3, 4, 5, 6] },
+  marks: [
+    { at: 0, label: '23:00 W' },
+    { at: 3, label: '00:30 N3' },
+  ],
+  spans: [{ from: 3, to: 3.5, label: 'N3 连续两格' }],
+  caption: '23:00—06:00 分期曲线',
+};
+
 describe('board-state：两态构造', () => {
+  it('position-line：顶层 axis/marks/spans 必须进板面（不能只剩 placeholder）', () => {
+    const f = deriveBoardFigure(positionLine, { conceal: 'takeaway' });
+    expect((f.fullSpec.marks as any[]).map((m) => m.label)).toEqual(['23:00 W', '00:30 N3']);
+    expect((f.maskedSpec.marks as any[]).map((m) => m.label)).toEqual(['23:00 W', '00:30 N3']);
+    expect((f.maskedSpec.axis as any).label).toBe('时间');
+    expect((f.maskedSpec.spans as any[])[0].label).toBe('N3 连续两格');
+  });
+
   it('split-compare：右栏答案挖空、delta 藏起、左栏事实保留', () => {
     const f = deriveBoardFigure(splitCompare);
     const right = (f.maskedSpec.right as any).rows.map((r: any) => r.label);
@@ -283,5 +310,50 @@ describe('board-state：减负模式（conceal）', () => {
     expect(next.figure!.conceal).toBe('takeaway');
     expect((next.figure!.maskedSpec.left as any).rows[0].label).toBe('240 ÷ 800 = 0.3');
     expect((next.figure!.maskedSpec as any).delta).toBeUndefined();
+  });
+});
+
+/**
+ * 首版空壳矩阵守卫（2026-11-02 真实课堂实测）
+ *
+ * 现场：首课白板是 6 行 × 3 列矩阵，18 格全部 tone:'hit'（hit = 学生已标出），
+ * 图例「✓ 已标出」。学生一项都还没标，看到的是一屏勾，读不出任何内容。
+ */
+describe('isDegenerateFirstBoard：首版全 hit 矩阵不摆', () => {
+  const matrixSpec = (cells: Array<{ r: number; c: number; tone: string }>) => ({
+    kind: 'matrix',
+    spec: {
+      title: '6 个句子的时间标志词与动作性质',
+      rowLabels: ['already', 'since 2020', 'yesterday', 'last week', 'now', 'for three years'],
+      colLabels: ['时间标志词', '动作性质', '例句'],
+      cells,
+    },
+  });
+  const fullHit = () => {
+    const cells: Array<{ r: number; c: number; tone: string }> = [];
+    for (let r = 0; r < 6; r += 1) for (let c = 0; c < 3; c += 1) cells.push({ r, c, tone: 'hit' });
+    return cells;
+  };
+
+  it('首版 18 格全 hit → 判为空壳', () => {
+    const board = openBoard('t1', matrixSpec(fullHit()));
+    expect(board.revision).toBe(1);
+    expect(isDegenerateFirstBoard(board)).toBe(true);
+  });
+
+  it('首版有留白（部分 hit / 有 miss）→ 正常摆板', () => {
+    const cells = fullHit();
+    cells[0] = { r: 0, c: 0, tone: 'miss' };
+    expect(isDegenerateFirstBoard(openBoard('t1', matrixSpec(cells)))).toBe(false);
+  });
+
+  it('非首版（revision > 1）全 hit → 允许（全部识别完的复盘板合法）', () => {
+    const first = openBoard('t1', matrixSpec(fullHit()));
+    const second = { ...first, revision: 2 };
+    expect(isDegenerateFirstBoard(second)).toBe(false);
+  });
+
+  it('非矩阵板不受影响', () => {
+    expect(isDegenerateFirstBoard(openBoard('t1', splitCompare))).toBe(false);
   });
 });

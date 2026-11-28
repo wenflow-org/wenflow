@@ -12,11 +12,26 @@ export type LearnerAction =
     }
   | { type: 'submit_answer'; answer: string; checkpointId?: string; selectedOptionIds?: string[]; skip?: boolean }
   | { type: 'submit_code'; code: string }
-  | { type: 'confirm_proposal'; text: string }
+  | {
+      type: 'confirm_proposal'
+      text: string
+      /** 前置自测作答（随确认一次性提交；见 virtual-lab/probe-answers.ts） */
+      probeAnswers?: Array<{ probeId: string; userAnswer: string; targetConcept?: string }>
+    }
   | { type: 'start_learning'; taskId?: string }
   | { type: 'confirm_complete' }
   | { type: 'skip'; reason: string }
-  | { type: 'abandon'; reason: string }
+  | {
+      type: 'abandon'
+      reason: string
+      /**
+       * 独立离场原因（外部评审 P1.3，2026-11-22）：模拟学习者主动离开时的模拟器判定
+       * （leaving|satisfied|declining|no_more_questions）。透传进 control.learnerExitReason，
+       * 让裁判/运营能区分「目标已满足/无话可问的合法收口」与「中途流失」——
+       * 平台侧终态都只有 abandoned，差异只记录在 control。
+       */
+      exitReason?: string
+    }
 
 export type LearnerObservation = {
   stage: 'goal' | 'path' | 'teaching' | 'completed' | 'error'
@@ -77,7 +92,7 @@ export type PlatformControlReceipt = {
    * 延伸课（#124）：`pending`=学习者已表达延伸意愿、等本课结算后开课；
    * `active`=延伸课进行中（`extensionMode`）；`completed`=已 end_only 收束、回到路径。
    */
-  extensionPhase?: 'pending' | 'active' | 'completed'
+  extensionPhase?: 'pending' | 'active' | 'completed' | 'cancelled'
   extensionMode?: boolean
   extensionTaskId?: string | null
   extensionSourceSessionId?: string | null
@@ -86,6 +101,13 @@ export type PlatformControlReceipt = {
   extensionText?: string | null
   platformStage?: string
   goalCompleted?: boolean
+  /**
+   * 平台实际返回的 Goal 硬阻断。案例的预期由实验配置单独声明。
+   */
+  hardBlocked?: boolean
+  goalTerminalKind?: 'answer_only' | 'no_path' | 'hard_blocked' | 'path_bound'
+  /** 模拟学习者主动离场的原因（leaving|satisfied|declining|no_more_questions|other），见 LearnerAction.abandon.exitReason */
+  learnerExitReason?: string
   taskCompleted?: boolean
   completedTasks?: number
   totalTasks?: number
@@ -138,12 +160,25 @@ export type BlackboxExperimentSummary = {
   publicTraceCount: number
   refereeTraceCount: number
   stageCoverage: Record<LearnerObservation['stage'], boolean>
+  /**
+   * 优先使用写入时累计的完整统计；旧记录只能用保留窗口作为下界。
+   */
+  stageCoverageSource?: 'full-trace' | 'retained-window'
+  /** 完整轨迹里每种 stage 的出现次数（截断前；用于发现「覆盖了但只出现一次」的薄证据） */
+  observedStageCounts?: Record<LearnerObservation['stage'], number>
+  /**
+   * 案例声明的阶段范围（显式）；未覆盖阶段由 report 留空，不按失败排除。
+   * 只从实验预先声明的范围读取。
+   */
+  declaredStageScope?: LearnerObservation['stage'][]
   inputCoverage: {
     originalPublicTraceCount: number
     includedPublicTraceCount: number
     originalRefereeTraceCount: number
     includedRefereeTraceCount: number
     truncated: boolean
+    /** true = stageCoverage 在压缩前由完整轨迹算出 */
+    coverageComputedBeforeTruncation?: boolean
   }
 }
 
@@ -184,8 +219,27 @@ export type RefereeMetricCompleteness = {
   error: string | null
 }
 
+/**
+ * 评审/审计输出完整性。
+ * 模型缺分、给非法分或引用不存在的证据 → verdict 必须 inconclusive，不能按默认分兜底成结论。
+ */
+export type EvaluationIntegrity = {
+  valid: boolean
+  missingScores: string[]
+  danglingEvidenceRefs: string[]
+  danglingFindingCodes: string[]
+  missingEvidence?: boolean
+  /**
+   * 已计分的体验/理解主维度里，缺少对应阶段**实质证据**的维度清单（外部评审 P1.4）。
+   * 纯元数据路径（observation.stage 等）只证明"跑过该阶段"，不足以支撑该维度的分数。
+   */
+  missingDimensionEvidence?: string[]
+}
+
 export type VirtualLearnerRefereeOutput = {
   verdict: 'pass' | 'pass_with_concerns' | 'fail' | 'inconclusive'
+  /** 完整性诊断（供报告/管理台显式展示「证据不足」的原因） */
+  integrity?: EvaluationIntegrity
   scores: {
     overall: number
     goalExperience: number | null
@@ -199,7 +253,7 @@ export type VirtualLearnerRefereeOutput = {
   findings: Array<{
     code: string
     severity: 'critical' | 'major' | 'minor' | 'info'
-    category: 'goal' | 'path' | 'teaching' | 'control' | 'boundary' | 'completion' | 'trace'
+    category: 'goal' | 'path' | 'teaching' | 'control' | 'boundary' | 'completion' | 'trace' | 'data'
     title: string
     detail: string
     evidenceIds: string[]
@@ -249,6 +303,8 @@ export type VirtualLearnerActorAuditInput = {
 
 export type VirtualLearnerActorAuditOutput = {
   verdict: 'credible' | 'credible_with_concerns' | 'invalid' | 'inconclusive'
+  /** 完整性诊断（缺分/非法分/悬空引用） */
+  integrity?: EvaluationIntegrity
   scores: {
     overall: number
     personaConsistency: number
@@ -283,3 +339,19 @@ export type VirtualLearnerActorAuditOutput = {
     interpretation: string
   }>
 }
+
+/**
+ * 延伸触发结算守卫（修复批 24-①，CTRL_EXT_CONFLICT u17 reeval23 critical）：源课已结算才允许开延伸课堂。
+ * 源课未结算的形态：teachingSessionId 仍指向源课（课中意图）且阶段仍在 teaching；
+ * 任一「已让位/已离开」信号成立即视为结算。extensionSourceSessionId 缺失（旧回执）保持放行不收紧。
+ */
+export function isExtensionSourceSettled(control: {
+  teachingSessionId?: string | null
+  extensionSourceSessionId?: string | null
+  platformStage?: string | null
+}): boolean {
+  if (!control.extensionSourceSessionId) return true
+  if (control.teachingSessionId !== control.extensionSourceSessionId) return true
+  return control.platformStage !== 'teaching'
+}
+

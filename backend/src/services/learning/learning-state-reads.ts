@@ -139,13 +139,15 @@ export class LearningStateReadService {
       }
       lss = toInternalTenScale(lss);
       // sourceKey/taskId 透传给 replayDailyPmc 做跨家族去重：一节课可能同时有
-      // session-wrapup（真实 LSS）与 task-completion（合成占位 lss=4）两行，不去重会翻倍。
+      // teaching-wrapup（真实 LSS）与 task-completion（合成占位 lss=4）两行，不去重会翻倍。
       return { calculatedAt: r.calculatedAt, lss, ktl: r.ktl, lf: r.lf, sourceKey: r.sourceKey, taskId: r.taskId };
     });
     // until=asOf：把"最后一节课之后到今天"的空闲日补进序列，KTL/LF 才会按 λ^d 回落
+    // bootstrapFromFirstLoad：生产读侧用首日负荷做慢性基线（2026-11-23 可达性修复；
+    // 从 0 起步会让常规学习者永远跨不过 ktl≥3 的 ACWR 有效性门）。checkpoint 种子优先。
     const series = replayDailyPmc(
       normalizedRows,
-      { until: asOf, ...(checkpoint ? { seed: checkpoint.seed } : {}) },
+      { until: asOf, bootstrapFromFirstLoad: true, ...(checkpoint ? { seed: checkpoint.seed } : {}) },
     );
     if (!series.latest) return null;
     // 2b：重放完成后按 30 天节奏滚动写回 checkpoint（maybeWriteCheckpoint 内部 best-effort，
@@ -205,7 +207,9 @@ export class LearningStateReadService {
         sourceKey: r.sourceKey,
         taskId: r.taskId,
       })),
-      { until: asOf },
+      // 与 derivePmcState 同口径（2026-11-23）：首日负荷作慢性基线。否则同一屏上
+      // current 卡（bootstrap）与趋势末点（from-0）会给出两套 ktl/lf。
+      { until: asOf, bootstrapFromFirstLoad: true },
     );
 
     const byDay = new Map<string, { ktl: number; lf: number; lsb: number; mature: boolean }>();
@@ -382,10 +386,10 @@ export class LearningStateReadService {
     const committedRows = await prisma.learning_metrics.findMany({
       where: {
         ...committedMetricWhere(userId),
-        // 会话已提交指标的 sourceKey 恒为 `session-wrapup:<sessionId>`（prepareSessionScoreCommit
+        // 会话已提交指标的 sourceKey 恒为 `teaching-wrapup:<sessionId>`（prepareSessionScoreCommit
         // 是唯一写入点），走唯一索引精确命中。旧口径对每个会话拼一条 metadata LIKE（≤120 个），
         // SQLite 下对每行做全文子串匹配，索引完全用不上。
-        sourceKey: { in: requestedIds.map((sessionId) => `session-wrapup:${sessionId}`) },
+        sourceKey: { in: requestedIds.map((sessionId) => `teaching-wrapup:${sessionId}`) },
       },
       orderBy: { calculatedAt: 'asc' },
       select: {
@@ -701,7 +705,7 @@ export class LearningStateReadService {
           type: 'fatigue',
           level: 'critical',
           title: '学习疲劳预警',
-          message: '你最近连续 3 天的急性负荷明显高于适应基座（ACWR ≥ 1.5），疲劳正在累积。',
+          message: '你最近连续 3 天的急性负荷明显高于适应基座，疲劳正在累积。',
           suggestion: '建议暂停学习1-2天，做一些轻松的事情恢复精力，后续降低学习强度。'
         });
       }
@@ -712,7 +716,7 @@ export class LearningStateReadService {
           type: 'lsb_negative',
           level: 'warning',
           title: '学习状态预警',
-          message: '你的疲劳已连续超过知识积累（form = KTL − LF 为负），当前处于负荷失衡。',
+          message: '你的疲劳已连续超过知识积累，当前处于负荷失衡。',
           suggestion: '建议调整学习计划，减少每日学习量或选择更简单的任务。'
         });
       }

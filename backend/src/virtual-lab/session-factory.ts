@@ -8,6 +8,7 @@
 import { randomUUID as uuidv4 } from 'crypto';
 import prisma from '../config/database';
 import blackboxVirtualLearnerRunner from './blackbox-runner';
+import { withKeyedLock } from '../utils/keyed-lock';
 
 export const SIMULATION_FRICTION_BUDGETS = ['none', 'low', 'normal', 'high', 'stress_test'] as const;
 export type SimulationFrictionBudget = typeof SIMULATION_FRICTION_BUDGETS[number];
@@ -30,8 +31,15 @@ function normalizeText(value: any) {
  * 不进入模拟学习者的上下文：避免"观测影响被测对象"——扮演者若知道自己被标成
  * permission_process / emotion_relationship，可能改变表演。只影响 storyContext，
  * 不改存储里的 `virtual_learner_profiles.profile.storyPool`（源头标注仍在）。
+ *
+ * 2026-11-24 补：卡库旧版把评测标注（`expect` / `group` / `focus` / `webSource` /
+ * `privateMaterialBrief`）也放在 goalSeed 里。运行时不消费这些字段，若漏进 storyContext
+ * 等于把「该不该出路径 / 作者的诊断结论」直接喂给扮演者，故一并剥离。
  */
-const AUTHOR_ANNOTATION_KEYS = ['primaryBlockType', 'blockTypeEvidence', 'recurrence'] as const;
+const AUTHOR_ANNOTATION_KEYS = [
+  'primaryBlockType', 'blockTypeEvidence', 'recurrence',
+  'expect', 'group', 'focus', 'webSource', 'privateMaterialBrief',
+] as const;
 
 export function stripAuthorAnnotations(goalSeed: any): any {
   if (!goalSeed || typeof goalSeed !== 'object') return null;
@@ -82,18 +90,35 @@ export function normalizeStoryPoolData(profileData: any) {
 }
 
 export async function ensureProfileStoryPool(profile: any) {
-  const profileData = parseJson<any>(profile?.profile, {});
-  const normalized = normalizeStoryPoolData(profileData);
+  const profileId = profile?.id;
+  const fallbackNormalized = () => normalizeStoryPoolData(parseJson<any>(profile?.profile, {}));
+  if (!profileId) return fallbackNormalized();
 
-  if (normalized.changed && profile?.id) {
-    await prisma.virtual_learner_profiles.update({
-      where: { id: profile.id },
-      data: { profile: JSON.stringify(normalized.profileData) },
+  // #170：与课后记忆回写（`vlab-profile:<userId>` 锁）共用同一行画像 JSON。
+  // 锁内重新读取画像再归一化 storyPool，避免拿锁外的旧快照整包写回、回滚同期写入的记忆字段。
+  const userId = profile.userId || (await prisma.virtual_learner_profiles.findUnique({
+    where: { id: profileId },
+    select: { userId: true },
+  }))?.userId;
+  if (!userId) return fallbackNormalized();
+
+  return withKeyedLock(`vlab-profile:${userId}`, async () => {
+    const fresh = await prisma.virtual_learner_profiles.findUnique({
+      where: { id: profileId },
+      select: { profile: true },
     });
-    profile.profile = JSON.stringify(normalized.profileData);
-  }
+    const normalized = normalizeStoryPoolData(parseJson<any>(fresh?.profile ?? profile?.profile, {}));
 
-  return normalized;
+    if (normalized.changed) {
+      await prisma.virtual_learner_profiles.update({
+        where: { id: profileId },
+        data: { profile: JSON.stringify(normalized.profileData) },
+      });
+      profile.profile = JSON.stringify(normalized.profileData);
+    }
+
+    return normalized;
+  });
 }
 
 export function buildStorySignature(story: any) {

@@ -45,14 +45,12 @@
 | `understanding.support_need` | string | goal-agent |
 | `understanding.school_anchor` | object | goal-agent |
 | `understanding.skill_nature` | string | goal-agent, path |
-| `understanding.skill_nature_evidence` | string | path |
 | `understanding.platform_judgment` | string | goal-agent, path |
-| `understanding.platform_judgment_evidence` | string | path |
-| `understanding.sensor_readouts` | array<string> | path |
+| `understanding.intent_type` | string | goal-agent, path |
+| `understanding.entry_state` | string | goal-agent, path |
 | `understanding.needsMaterial` | object | path |
-| `understanding.prerequisiteDiagnostics` | array<object> | goal-agent |
+| `confirmedProposal.prerequisiteDiagnostics` | array<object> | goal-agent |
 | `understanding.prerequisiteCheckResults` | array<object> | goal-agent |
-| `proposalQuality` | object? | goal-agent |
 | `structuredData` | object? | goal-agent |
 | `confirmedProposal.learning_direction` | string | goal-agent |
 | `confirmedProposal.first_deliverable` | string | goal-agent |
@@ -66,7 +64,6 @@
 | `core.stage` | string | goal-agent |
 | `core.confidence` | number | — |
 | `core.isCompleted` | boolean | goal-agent |
-| `confidenceScores` | object | goal-agent |
 
 ### 合法沙盘键（sandbox: 对账注册表）
 
@@ -76,7 +73,6 @@ sandbox:goal-agent.collectedData.history
 sandbox:goal-agent.collectedData.latestMessage
 sandbox:goal-agent.collectedData.state
 sandbox:goal-agent.collectedData.understanding
-sandbox:goal-agent.confidenceScores
 sandbox:goal-agent.confirmedProposal.first_deliverable
 sandbox:goal-agent.confirmedProposal.key_stages
 sandbox:goal-agent.confirmedProposal.learning_direction
@@ -136,34 +132,34 @@ sandbox:goal-agent.understanding.urgency
 
 | 字段 | 类型 | handoff |
 |---|---|---|
-| `normalizedInput.learnerProfile.backgroundExperience` | string | skill:path-planning, skill:stage-designer |
-| `normalizedInput.learnerProfile.constraintsAndBoundaries` | string | skill:path-planning, skill:stage-designer |
-| `normalizedInput.problemSpace.realProblem` | string | skill:path-planning, skill:stage-designer |
-| `normalizedInput.problemSpace.scenario` | string | skill:path-planning, skill:stage-designer |
-| `normalizedInput.problemSpace.currentPainPoint` | string | skill:path-planning, skill:stage-designer |
-| `normalizedInput.resources.timeBudget` | string | skill:path-planning, skill:stage-designer |
-| `normalizedInput.resources.timeBudgetCadence` | string | skill:path-planning, skill:stage-designer |
-| `normalizedInput.successCriteria.observableResult` | string | skill:path-planning, skill:stage-designer |
-| `normalizedInput.confirmedProposal.firstDeliverable` | string | skill:path-planning, skill:stage-designer |
-| `normalizedInput.confirmedProposal.keyStages` | string | skill:path-planning, skill:stage-designer |
-| `normalizedInput.planningHints.paceSignal` | string | skill:path-planning, skill:stage-designer |
-| `normalizedInput.planningHints.milestoneRange` | string | skill:path-planning, skill:stage-designer |
-| `normalizedInput.planningHints.conceptRange` | string | skill:path-planning, skill:stage-designer |
-| `normalizedInput.planningHints.subtasksPerStageRange` | string | skill:path-planning, skill:stage-designer |
-| `normalizedInput.planningHints.subtaskMinutesRange` | string | skill:path-planning, skill:stage-designer |
-| `normalizedInput.planningHints.maxWeeks` | number | skill:path-planning, skill:stage-designer |
-| `previousMilestone` | object | skill:stage-designer |
+| `normalizedInput.learnerProfile.backgroundExperience` | string | skill:path-planning, skill:path-task-design |
+| `normalizedInput.learnerProfile.constraintsAndBoundaries` | string | skill:path-planning, skill:path-task-design |
+| `normalizedInput.problemSpace.realProblem` | string | skill:path-planning, skill:path-task-design |
+| `normalizedInput.problemSpace.scenario` | string | skill:path-planning, skill:path-task-design |
+| `normalizedInput.problemSpace.currentPainPoint` | string | skill:path-planning, skill:path-task-design |
+| `normalizedInput.resources.timeBudget` | string | skill:path-planning, skill:path-task-design |
+| `normalizedInput.resources.timeBudgetCadence` | string | skill:path-planning, skill:path-task-design |
+| `normalizedInput.successCriteria.observableResult` | string | skill:path-planning, skill:path-task-design |
+| `normalizedInput.confirmedProposal.firstDeliverable` | string | skill:path-planning, skill:path-task-design |
+| `normalizedInput.confirmedProposal.keyStages` | string | skill:path-planning, skill:path-task-design |
+| `normalizedInput.planningHints.paceSignal` | string | skill:path-planning, skill:path-task-design |
+| `normalizedInput.planningHints.milestoneRange` | string | skill:path-planning, skill:path-task-design |
+| `normalizedInput.planningHints.conceptRange` | string | skill:path-planning, skill:path-task-design |
+| `normalizedInput.planningHints.subtasksPerStageRange` | string | skill:path-planning, skill:path-task-design |
+| `normalizedInput.planningHints.subtaskMinutesRange` | string | skill:path-planning, skill:path-task-design |
+| `normalizedInput.planningHints.maxWeeks` | number | skill:path-planning, skill:path-task-design |
+| `previousMilestone` | object | skill:path-task-design |
 | `path.id` | string | path-agent |
 | `path.name` | string | path-agent |
 | `path.summary` | string | path-agent |
 | `path.totalMilestones` | number | path-agent |
-| `cognitiveCore.cognitiveDomain` | string | path-agent, skill:stage-designer, skill:kc-mapper |
-| `cognitiveCore.coreConcepts` | array<object> | path-agent, skill:stage-designer, skill:kc-mapper |
-| `milestones.stageNumber` | number | skill:stage-designer, path-agent, skill:kc-mapper, skill:path-reviewer |
-| `milestones.title` | string | skill:stage-designer, path-agent, skill:kc-mapper, skill:path-reviewer |
-| `milestones.coreConcept` | string | skill:stage-designer, path-agent, skill:kc-mapper, skill:path-reviewer |
-| `milestones.goal` | string | skill:stage-designer, path-agent, skill:kc-mapper, skill:path-reviewer |
-| `milestones.estimatedHours` | number | skill:stage-designer, path-agent, skill:kc-mapper, skill:path-reviewer |
+| `cognitiveCore.cognitiveDomain` | string | path-agent, skill:path-task-design, skill:path-kc-mapping |
+| `cognitiveCore.coreConcepts` | array<object> | path-agent, skill:path-task-design, skill:path-kc-mapping |
+| `milestones.stageNumber` | number | skill:path-task-design, path-agent, skill:path-kc-mapping, skill:path-reviewer |
+| `milestones.title` | string | skill:path-task-design, path-agent, skill:path-kc-mapping, skill:path-reviewer |
+| `milestones.coreConcept` | string | skill:path-task-design, path-agent, skill:path-kc-mapping, skill:path-reviewer |
+| `milestones.goal` | string | skill:path-task-design, path-agent, skill:path-kc-mapping, skill:path-reviewer |
+| `milestones.estimatedHours` | number | skill:path-task-design, path-agent, skill:path-kc-mapping, skill:path-reviewer |
 | `subtasks.title` | string | path-agent |
 | `subtasks.type` | string | path-agent |
 | `subtasks.estimatedMinutes` | number | path-agent |
@@ -179,11 +175,10 @@ sandbox:goal-agent.understanding.urgency
 | `dimensions` | object | path-agent |
 | `issues` | object[] | path-agent |
 | `passed` | boolean | path-agent |
-| `replanInstructions` | string? | path-agent, skill:path-planning |
+| `replanInstructions` | string? | path-agent |
 | `conceptKcs` | object[] | path-agent |
 | `taskKcLinks` | object[] | path-agent |
 | `kcGraph` | object | path-agent |
-| `gapCoverage` | object? | path-agent |
 
 ### 合法沙盘键（sandbox: 对账注册表）
 
@@ -201,13 +196,13 @@ sandbox:path-agent.normalizedInput.confirmedProposal.keyStages
 sandbox:path-agent.normalizedInput.learnerProfile.backgroundExperience
 sandbox:path-agent.normalizedInput.learnerProfile.constraintsAndBoundaries
 sandbox:path-agent.normalizedInput.learnerProfile.surfaceGoal
+sandbox:path-agent.normalizedInput.pathTopologyHint
 sandbox:path-agent.normalizedInput.planningHints.conceptRange
 sandbox:path-agent.normalizedInput.planningHints.maxWeeks
 sandbox:path-agent.normalizedInput.planningHints.milestoneRange
 sandbox:path-agent.normalizedInput.planningHints.paceSignal
 sandbox:path-agent.normalizedInput.planningHints.subtaskMinutesRange
 sandbox:path-agent.normalizedInput.planningHints.subtasksPerStageRange
-sandbox:path-agent.normalizedInput.prerequisiteTree
 sandbox:path-agent.normalizedInput.problemSpace.currentPainPoint
 sandbox:path-agent.normalizedInput.problemSpace.realProblem
 sandbox:path-agent.normalizedInput.problemSpace.scenario
@@ -218,7 +213,9 @@ sandbox:path-agent.normalizedInput.understanding.adjustments
 sandbox:path-agent.path.name
 sandbox:path-agent.path.summary
 sandbox:path-agent.pathStageMap
+sandbox:path-agent.pathTopology
 sandbox:path-agent.planningHints
+sandbox:path-agent.prerequisiteTree
 sandbox:path-agent.previousMilestone
 sandbox:path-agent.previousStageOutcome
 sandbox:path-agent.repairHints
@@ -240,13 +237,13 @@ sandbox:path-agent.supplementRequest
 | `sandbox:teaching-agent.knowledge.state` | `knowledge.state` | object | session.knowledgeState |
 | `sandbox:teaching-agent.controls.teachingControlContext` | `controls.teachingControlContext` | object | teachingState.teachingControlContext |
 | `sandbox:teaching-agent.classroomContext` | `classroomContext` | object | teachingState.classroomContext |
-| `sandbox:teaching-agent.visibleDialogueContext` | `visibleDialogueContext` | array<object> | session.messages |
+| `sandbox:teaching-agent.knowledgeStateSummary` | `knowledgeStateSummary` | string | — |
 
 ### 输出/交付字段
 
 | 字段 | 类型 | handoff |
 |---|---|---|
-| `reply` | string | teaching-agent, skill:peer-reinforcement |
+| `reply` | string | teaching-agent, skill:teaching-peer-reinforcement |
 | `analysis.levelScore` | number | teaching-agent |
 | `analysis.confusionPoints` | array<string> | teaching-agent |
 | `analysis.engagement` | number | teaching-agent |
@@ -261,22 +258,21 @@ sandbox:path-agent.supplementRequest
 | `knowledge.confirmCheck` | object | teaching-agent |
 | `control.warmupOutcomes` | array<object> | teaching-agent |
 | `control.supplement` | object | teaching-agent |
-| `diagram` | object? | teaching-agent |
-| `figure` | object? | teaching-agent |
-| `analysis.cognitiveLevel` | string | teaching-agent, skill:peer-reinforcement |
-| `analysis.understanding` | number | teaching-agent, skill:peer-reinforcement |
+| `visualIntent` | object? | — |
+| `analysis.cognitiveLevel` | string | teaching-agent, skill:teaching-peer-reinforcement |
+| `analysis.understanding` | number | teaching-agent, skill:teaching-peer-reinforcement |
 | `knowledge.currentPoint` | string | teaching-agent |
 | `knowledge.points` | array<object> | teaching-agent |
 | `pedagogy.strategies` | array<string> | teaching-agent |
 | `control.isCompletionCandidate` | boolean | teaching-agent |
-| `control.shouldTriggerPeer` | boolean | skill:peer-reinforcement, teaching-agent |
+| `control.shouldTriggerPeer` | boolean | teaching-agent |
 | `control.checkpoint` | object | teaching-agent |
 | `control.completionCandidateEvidence` | object | teaching-agent |
 | `learner.learnerProjection` | object | skill:teaching-turn |
 | `knowledge.state` | object | skill:teaching-turn |
 | `controls.teachingControlContext` | object | skill:teaching-turn |
 | `classroomContext` | object | skill:teaching-turn |
-| `visibleDialogueContext` | array<object> | skill:teaching-turn |
+| `knowledgeStateSummary` | string | skill:profile-learning-predict |
 | `message` | string | teaching-agent |
 | `followUpQuestions` | string[]? | teaching-agent |
 | `summary.topicSummary` | string | teaching-agent |
@@ -311,26 +307,37 @@ sandbox:teaching-agent.evaluation.sessionLss
 sandbox:teaching-agent.interactionProfile
 sandbox:teaching-agent.knowledge.points
 sandbox:teaching-agent.knowledge.state
+sandbox:teaching-agent.knowledgeState
+sandbox:teaching-agent.knowledgeStateSummary
+sandbox:teaching-agent.lastLessonRecap
 sandbox:teaching-agent.learner.learnerProjection
 sandbox:teaching-agent.learner.persona
+sandbox:teaching-agent.learnerPrediction
+sandbox:teaching-agent.learningSignal
 sandbox:teaching-agent.learningState
+sandbox:teaching-agent.lessonReport
 sandbox:teaching-agent.pedagogy.strategies
+sandbox:teaching-agent.priorLearningContext
 sandbox:teaching-agent.scenario
 sandbox:teaching-agent.scenario.interactionProfile
+sandbox:teaching-agent.scenario.taskMaterial
 sandbox:teaching-agent.school.anchor
 sandbox:teaching-agent.session.evidence
 sandbox:teaching-agent.session.info
+sandbox:teaching-agent.session.knowledgeContext
 sandbox:teaching-agent.session.knowledgeState
 sandbox:teaching-agent.session.messages
 sandbox:teaching-agent.session.mode
+sandbox:teaching-agent.session.structure
 sandbox:teaching-agent.session.topic
 sandbox:teaching-agent.session.wrapup
 sandbox:teaching-agent.summary.knowledgeItems
+sandbox:teaching-agent.task.material
 sandbox:teaching-agent.task.profile
+sandbox:teaching-agent.taskContext
 sandbox:teaching-agent.teachingState.classroomContext
 sandbox:teaching-agent.teachingState.classroomEventHistory
 sandbox:teaching-agent.teachingState.teachingControlContext
-sandbox:teaching-agent.visibleDialogueContext
 ```
 
 ## 学习者 Agent（Profile）（profile-agent）
@@ -339,33 +346,35 @@ sandbox:teaching-agent.visibleDialogueContext
 
 | 字段 | 类型 | handoff |
 |---|---|---|
-| `conceptLedger` | object[] | profile-agent |
-| `reusableFoundations` | string[] | profile-agent |
-| `blockedFoundations` | string[] | profile-agent |
-| `transferSignals` | object[] | profile-agent |
-| `recurringConfusions` | object[] | profile-agent |
-| `knowledgeStateSummary` | string | profile-agent |
-| `snapshot.dynamicState` | object | profile-agent |
-| `snapshot.learningControlState` | object | profile-agent |
-| `snapshot.replanSignal` | object | profile-agent |
-| `snapshot.teachingHints` | object | profile-agent |
-| `snapshot.knowledgeMemory.currentPath` | object | profile-agent |
-| `snapshot.knowledgeMemory.globalSignals` | object | profile-agent |
-| `profile.curriculumControls` | object | profile-agent |
-| `headline` | string | profile-agent |
-| `subtitle` | string | profile-agent |
-| `todayActions` | object[] | profile-agent |
-| `nextStep` | string | profile-agent |
-| `pathHint` | string | profile-agent |
-| `paceHint` | string | profile-agent |
-| `emptyStateCopy` | string | profile-agent |
-| `warningCopy` | string | profile-agent |
+| `conceptLedger` | object[] | — |
+| `reusableFoundations` | string[] | — |
+| `blockedFoundations` | string[] | — |
+| `transferSignals` | object[] | — |
+| `recurringConfusions` | object[] | — |
+| `knowledgeStateSummary` | string | — |
+| `snapshot.dynamicState` | object | — |
+| `snapshot.learningControlState` | object | — |
+| `snapshot.replanSignal` | object | — |
+| `snapshot.teachingHints` | object | — |
+| `snapshot.knowledgeMemory.currentPath` | object | — |
+| `snapshot.knowledgeMemory.globalSignals` | object | — |
+| `profile.curriculumControls` | object | — |
+| `headline` | string | — |
+| `subtitle` | string | — |
+| `todayActions` | object[] | — |
+| `nextStep` | string | — |
+| `pathHint` | string | — |
+| `paceHint` | string | — |
+| `emptyStateCopy` | string | — |
+| `warningCopy` | string | — |
 
 ### 合法沙盘键（sandbox: 对账注册表）
 
 ```
 sandbox:profile-agent.blockedFoundations
 sandbox:profile-agent.conceptLedger
+sandbox:profile-agent.curriculumControls
+sandbox:profile-agent.narrativeInsights
 sandbox:profile-agent.profile.curriculumControls
 sandbox:profile-agent.profile.narrativeInsights
 sandbox:profile-agent.recurringConfusions
@@ -388,25 +397,33 @@ sandbox:simulation-agent.actorProfile
 sandbox:simulation-agent.avoidDomains
 sandbox:simulation-agent.candidateDomains
 sandbox:simulation-agent.candidatePersonas
+sandbox:simulation-agent.conceptProgress
 sandbox:simulation-agent.control
 sandbox:simulation-agent.currentPhase
 sandbox:simulation-agent.currentTask
 sandbox:simulation-agent.existingKnown
 sandbox:simulation-agent.existingPersonaSeed
+sandbox:simulation-agent.existingStoryPool
 sandbox:simulation-agent.existingStruggle
 sandbox:simulation-agent.experimentSummary
 sandbox:simulation-agent.forcedCorrectness
+sandbox:simulation-agent.friction
 sandbox:simulation-agent.frictionBudget
 sandbox:simulation-agent.goalState
+sandbox:simulation-agent.heldMisconception
 sandbox:simulation-agent.knowledgeSnapshot
+sandbox:simulation-agent.knownConcepts
 sandbox:simulation-agent.learner
 sandbox:simulation-agent.learnerMemory
 sandbox:simulation-agent.learnerPrivateState
 sandbox:simulation-agent.learnerState
 sandbox:simulation-agent.memoryRecall
 sandbox:simulation-agent.metricCompleteness
+sandbox:simulation-agent.overloadSignal
 sandbox:simulation-agent.pathProposal
+sandbox:simulation-agent.pendingCheckpoint
 sandbox:simulation-agent.persona
+sandbox:simulation-agent.personaAnchorHint
 sandbox:simulation-agent.preferredDomains
 sandbox:simulation-agent.preferredGoalTypes
 sandbox:simulation-agent.preferredLevels
@@ -417,10 +434,14 @@ sandbox:simulation-agent.publicTrace
 sandbox:simulation-agent.recentPersonaHints
 sandbox:simulation-agent.recentScenarioHints
 sandbox:simulation-agent.refereeTrace
+sandbox:simulation-agent.samplingDirectives
 sandbox:simulation-agent.story
 sandbox:simulation-agent.storyMeta
+sandbox:simulation-agent.struggleConcepts
 sandbox:simulation-agent.task
 sandbox:simulation-agent.temporalContext
+sandbox:simulation-agent.turnBudget
+sandbox:simulation-agent.turnIndex
 sandbox:simulation-agent.turnSequence
 sandbox:simulation-agent.visibleContext
 ```

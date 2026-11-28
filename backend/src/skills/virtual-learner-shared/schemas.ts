@@ -47,6 +47,12 @@ export interface VirtualLearnerPersona {
   priorAttempts?: string;
 
   // 稳定人格
+  // WARNING：元认知/执行块与两个生成器存在命名分叉（2026-11-22 字段联动审查，历史「三套
+  // 不一致」收敛后又漂出的第四套）：canonical 源 scenario-designer（prompts/core/
+  // simulation-scenario-designer.yaml）产出 metacognitiveProfile / selfRegulationStyle /
+  // overloadReaction；persona-designer 则产出 selfAwarenessPattern / planningFollowThrough
+  //（其 fields 表按必填列），而本接口三者都没声明。读画像元认知字段时先确认数据来源用哪套
+  // 名字，不要只按本接口的键名取值；收敛两套生成器的命名前，新增消费方请同时容忍两套键。
   corePersonality?: string;
   personalityDrivers?: string[];
   communicationStyle?: string;
@@ -55,6 +61,8 @@ export interface VirtualLearnerPersona {
   emotionalTriggers?: string[];
   resiliencePattern?: string;
   metacognitiveProfile?: string;
+  /** 机器判定约定枚举 low|normal|high（persona/scenario-designer 同约束）；卡导入可带自由文本，
+   *  读点（detectTeacherOverload / isLowLoadToleranceSignal）对非法值一律收敛 normal，不枚举匹配。 */
   cognitiveLoadTolerance?: string;
   selfRegulationStyle?: string;
   digitalLiteracy?: string;
@@ -66,6 +74,14 @@ export interface VirtualLearnerPersona {
   failurePatterns?: string[];
   behavioralProfileSummary?: string;
   personalityTraits?: VirtualLearnerPersonalityTraits;
+  /** 声纹样本：2 句本人原话，锁年龄/职业用词与口语节奏 */
+  voiceSamples?: string[];
+  /** 信息过载时的典型可观察反应（persona/scenario-designer 均产出；等级判据见 cognitiveLoadTolerance） */
+  overloadReaction?: string;
+  /** 通常怎么意识到自己没懂（persona-designer 产出；canonical 对应 metacognitiveProfile） */
+  selfAwarenessPattern?: string;
+  /** 通常怎么做计划、掉队后怎么反应（persona-designer 产出；canonical 对应 selfRegulationStyle） */
+  planningFollowThrough?: string;
 }
 
 /* ============ Story ============ */
@@ -93,6 +109,13 @@ export interface VirtualLearnerStory {
   problemKnowledge?: VirtualLearnerStoryProblemKnowledge;
   goalSeed?: any;
   disclosurePlan?: any;
+  /**
+   * WARNING：本声明已失真（2026-11-22 字段联动审查）。运行时 story.sourceType 的实际词表是
+   * scenario-designer 产出的**问题来源**枚举 'work | life | study | self_management'（见
+   * prompts/core/simulation-scenario-designer.yaml fields.story），不是这里的 'generated |
+   * manual | import'（那是卡导入的 source.kind 渠道语义，落在 LearnerCard.source.kind，
+   * 不落 story.sourceType）。按本声明写 switch 会跑偏——以 scenario-designer 词表为准。
+   */
   sourceType?: 'generated' | 'manual' | 'imported' | string;
 }
 
@@ -310,6 +333,8 @@ export interface ControlledErrorDecision {
 export function decideControlledError(params: {
   frictionBudget?: FrictionBudget | string | null;
   struggleConcepts?: unknown;
+  /** 当前 task 的概念域（标题/验收标准/看板/里程碑）；提供时只在命中域内取卡点 */
+  currentTaskConcepts?: unknown;
   turnIndex?: number;
   enabled?: boolean;
   random?: () => number;
@@ -327,10 +352,35 @@ export function decideControlledError(params: {
   const struggleConcepts = Array.isArray(params.struggleConcepts)
     ? params.struggleConcepts.filter((item): item is string => typeof item === 'string' && !!item.trim())
     : [];
-  const targetConcept = struggleConcepts.length > 0
-    ? struggleConcepts[turnIndex % struggleConcepts.length].trim()
+  // 当前 task 概念域：只在这些概念里挑卡点，避免把「上周学的别的技能」硬塞进本轮
+  // （外部审计 P1-5：旧实现 struggleBoost 只要列表非空就生效，和本轮教什么无关）。
+  const taskConcepts = Array.isArray(params.currentTaskConcepts)
+    ? params.currentTaskConcepts.filter((item): item is string => typeof item === 'string' && !!item.trim())
+    : [];
+  const normalize = (value: string) => value.toLowerCase().replace(/\s+/g, '');
+  const inCurrentTask = (concept: string): boolean => {
+    if (!taskConcepts.length) return false;
+    const normalized = normalize(concept);
+    if (!normalized) return false;
+    return taskConcepts.some((taskConcept) => {
+      const normalizedTask = normalize(taskConcept);
+      return normalizedTask.includes(normalized) || normalized.includes(normalizedTask);
+    });
+  };
+  const matchedStruggle = taskConcepts.length
+    ? struggleConcepts.filter(inCurrentTask)
+    : struggleConcepts;
+  // 卡点优先取"画像 struggle ∩ 本轮概念"；没有交集时退到本轮概念本身
+  // （受控错误演的是"这一步做错"，不是"把别的课的旧卡点塞进来"）。
+  const fallbackTaskConcept = taskConcepts.length
+    ? taskConcepts[turnIndex % taskConcepts.length].trim()
     : null;
-  const probability = Math.min(0.6, table.wrongProbability * (targetConcept ? table.struggleBoost : 1));
+  const targetConcept = matchedStruggle.length > 0
+    ? matchedStruggle[turnIndex % matchedStruggle.length].trim()
+    : fallbackTaskConcept;
+  // 画像卡点命中本轮概念才加权；不命中则按基线概率（宁可不演，也不演错题）
+  const struggleBoostApplies = matchedStruggle.length > 0 || (taskConcepts.length === 0 && targetConcept !== null);
+  const probability = Math.min(0.6, table.wrongProbability * (struggleBoostApplies ? table.struggleBoost : 1));
   const random = params.random ?? Math.random;
   if (random() >= probability) return notForced;
   let targetMisconception: ControlledErrorMisconception | null = null;
@@ -364,6 +414,7 @@ export const PERSONA_FIELD_ANCHORS_HINT = `
   - learner.personalityTraits.confusionStyle → direct=直说卡在哪 / hinting=委婉给暗示让对方猜
   - learner.personalityTraits.questionStyle → none=不提问 / clarifying=问细节 / challenging=质疑
   - learner.personalityTraits.emotionalRange → flat=克制 / moderate=自然 / expressive=明显
+  - learner.profile.voiceSamples → 用这两句本人原话锁住年龄/职业用词与口语节奏；像同一个人说话，不要逐字复读
   - learner.helpSeekingPattern → 决定你提问的方式与门槛
   - learner.adversarialPattern → 决定你抗拒/反驳的常见说法
   - learner.emotionalTriggers → 出现这些情境时情绪化

@@ -1,5 +1,5 @@
 /**
- * KC 映射（kc-mapper）执行与持久化：stage-designer 全部完成后调用。
+ * KC 映射（path-kc-mapping）执行与持久化：path-task-design 全部完成后调用。
  *
  * 将认知核心与子任务分解为知识组件（KC）+ 前置依赖图，写回
  * learning_paths.aiPromptTemplate.kcAnnotation，供 teaching-turn 按 KC 粒度消费
@@ -18,7 +18,7 @@ import prisma from '../../../config/database';
 import { logger } from '../../../utils/logger';
 import { executeSkillWithResult } from '../../../skills';
 import type { SkillDefinition } from '../../../skills/protocol';
-import { kcMapperDefinition } from '../../../skills/kc-mapper';
+import { kcMapperDefinition } from '../../../skills/path-kc-mapping';
 import { parsePathPromptTemplate } from '../learning.helpers';
 import { conceptGraphService, type MaterializeResult } from '../../learner/concept-graph.service';
 
@@ -36,6 +36,8 @@ export interface KcAnnotationSubtask {
   linkedConcept?: string | null;
   knowledgeType?: string | null;
   cognitiveLevel?: string | null;
+  /** 稳定键（issue #179）：随输入下发、要求模型逐字回显，落库时据它绑 subtasks.id。 */
+  taskKey?: string;
 }
 
 /** cognitiveCore / cognitiveDesign 均可作映射输入（模块只取 prerequisiteTree 与整体透传） */
@@ -44,11 +46,10 @@ export interface KcCognitiveCoreLike {
   [key: string]: unknown;
 }
 
-/** kc-mapper 的 LLM 输出（契约字段 + 宽松索引签名，容忍 prompt 演进新增字段） */
+/** path-kc-mapping 的 LLM 输出（契约字段 + 宽松索引签名，容忍 prompt 演进新增字段） */
 export interface KcAnnotation {
   conceptKcs?: Array<Record<string, unknown>>;
   taskKcLinks?: Array<Record<string, unknown>>;
-  gapCoverage?: Record<string, unknown>;
   [key: string]: unknown;
 }
 
@@ -70,7 +71,45 @@ function stableKeyOf(item: unknown): string {
 }
 
 /**
- * 渐进式设计的 KC 增量合并（活的 path 批次 D3）：把**单阶段**的 kc-mapper 输出合并进
+ * conceptKcs 合并（2026-11-19 审计）：同一 coreConcept 在多个阶段被再次映射时，
+ * 不能整条覆盖——后一阶段只带来该阶段用到的 KC，覆盖会把前面阶段的 KC 定义清掉。
+ * 按 conceptId 归并，kcs 按 kcId 并集；同 kcId 以后出现的定义为准。
+ */
+function mergeConceptKcs(
+  previous: Array<Record<string, unknown>> | undefined,
+  incoming: Array<Record<string, unknown>> | undefined,
+): Array<Record<string, unknown>> {
+  const byConcept = new Map<string, Record<string, unknown>>();
+  // 兼容 v1 扁平形态 [{kcId,name,...}]（replan 存量与旧标注）：无 conceptId 时仍按 kcId 并集。
+  const flatByKc = new Map<string, Record<string, unknown>>();
+  for (const item of [...(Array.isArray(previous) ? previous : []), ...(Array.isArray(incoming) ? incoming : [])]) {
+    if (!item || typeof item !== 'object') continue;
+    const conceptId = String(item.conceptId ?? '');
+    if (!conceptId) {
+      const kcId = String(item.kcId ?? item.name ?? '');
+      if (kcId) flatByKc.set(kcId, item);
+      continue;
+    }
+    const existing = byConcept.get(conceptId);
+    if (!existing) {
+      byConcept.set(conceptId, { ...item, kcs: Array.isArray(item.kcs) ? [...item.kcs] : [] });
+      continue;
+    }
+    const kcMap = new Map<string, unknown>();
+    for (const kc of [
+      ...(Array.isArray(existing.kcs) ? existing.kcs as Array<Record<string, unknown>> : []),
+      ...(Array.isArray(item.kcs) ? item.kcs as Array<Record<string, unknown>> : []),
+    ]) {
+      const kcId = String(kc?.kcId ?? kc?.name ?? '');
+      if (kcId) kcMap.set(kcId, kc);
+    }
+    byConcept.set(conceptId, { ...existing, ...item, kcs: Array.from(kcMap.values()) });
+  }
+  return [...byConcept.values(), ...flatByKc.values()];
+}
+
+/**
+ * 渐进式设计的 KC 增量合并（活的 path 批次 D3）：把**单阶段**的 path-kc-mapping 输出合并进
  * 既有标注。顶层字段（conceptKcs/taskKcLinks/kcGraph）保持与 v1 相同形状的**并集**——
  * 读侧（TeachingContextBuilder.resolveTaskKcsFromPath 按 taskTitle 匹配）零改动兼容；
  * `byStage` 额外保留每阶段快照（渐进审计与未来按阶段读取）；v1 旧标注（无 version）
@@ -108,7 +147,7 @@ export function mergeKcStageAnnotation(
     ...previous,
     version: 2,
     byStage,
-    conceptKcs: unionByKey(previous.conceptKcs || [], stageOutput.conceptKcs || [], stableKeyOf),
+    conceptKcs: mergeConceptKcs(previous.conceptKcs, stageOutput.conceptKcs),
     taskKcLinks: unionByKey(previous.taskKcLinks || [], stageOutput.taskKcLinks || [], (item) =>
       `${stableKeyOf(item)}::${Array.isArray(item?.linkedKCs) ? (item.linkedKCs as unknown[]).map(String).sort().join(',') : ''}`),
     kcGraph: {
@@ -117,7 +156,33 @@ export function mergeKcStageAnnotation(
       edges: unionByKey(previousEdges, incomingEdges, (edge) =>
         `${edge.from ?? ''}->${edge.to ?? ''}:${edge.type ?? ''}`),
     },
-    ...(stageOutput.gapCoverage ? { gapCoverage: stageOutput.gapCoverage } : {}),
+  };
+}
+
+/**
+ * 把 path-kc-mapping 链接绑到真实任务 id 上（issue #179）。
+ *
+ * path-kc-mapping 的输入里每个子任务带一个稳定键 `taskKey`，prompt 要求模型逐字回显；落库时用它查
+ * 出该任务的 `subtasks.id` 并写进链接的 `taskId`。读侧（resolveTaskKcsFromPath）据此精确匹配，
+ * 不再依赖会被改写的标题、也能区分同名任务。
+ *
+ * 纯函数、幂等：查不到 id 的链接（旧标注 / 模型漏回显 / 键不在本次运行内）原样保留，
+ * 由读侧回退到标题并集；已带 taskId 的旧链接不受影响。
+ */
+export function bindKcLinksToSubtaskIds(
+  kcAnnotation: KcAnnotation | null | undefined,
+  subtaskIdByTaskKey: Map<string, string>
+): KcAnnotation | null | undefined {
+  const links = kcAnnotation && Array.isArray(kcAnnotation.taskKcLinks) ? kcAnnotation.taskKcLinks : null;
+  if (!kcAnnotation || !links || links.length === 0) return kcAnnotation;
+  return {
+    ...kcAnnotation,
+    taskKcLinks: links.map((link) => {
+      const rawKey = link?.taskKey;
+      const taskKey = typeof rawKey === 'string' ? rawKey.trim().replace(/：/g, ':') : '';
+      const taskId = taskKey ? subtaskIdByTaskKey.get(taskKey) : undefined;
+      return taskId ? { ...link, taskId } : link;
+    }),
   };
 }
 
@@ -157,7 +222,7 @@ export interface KcAnnotationParams {
  * 默认落库：读当前模板为基底、只覆盖 kcAnnotation，避免并发写互相覆盖。
  *
  * 导出供**身份迁移**复用（`src/scripts/kc-identity-migrate.ts`）：迁移必须先拿到模型输出、
- * 据此登记别名，再把**同一份**标注落库——kc-mapper 是 temperature 0.3，重跑一次名字就会变，
+ * 据此登记别名，再把**同一份**标注落库——path-kc-mapping 是 temperature 0.3，重跑一次名字就会变，
  * 别名与落库标注必须同源，否则登记的别名指向一批不存在的名字。
  */
 export async function persistKcAnnotationToPath(pathId: string, kcAnnotation: KcAnnotation): Promise<void> {
@@ -196,6 +261,8 @@ export async function mapAndPersistKcAnnotation(params: KcAnnotationParams): Pro
         goal: m.goal,
       })),
       subtasks: subtasks.map((t) => ({
+        // 稳定键（issue #179）：必须随输入下发到模型，否则模型无法回显、落库时绑不到 subtasks.id。
+        taskKey: t.taskKey,
         title: t.title,
         type: t.type,
         linkedConcept: t.linkedConcept,
@@ -207,19 +274,19 @@ export async function mapAndPersistKcAnnotation(params: KcAnnotationParams): Pro
 
     if (kcResult?.success && kcResult?.output) {
       kcAnnotation = kcResult.output;
-      logger.info('[kc-mapper] KC 映射完成', {
+      logger.info('[path-kc-mapping] KC 映射完成', {
         userId,
         pathId,
         kcCount: kcAnnotation?.conceptKcs?.length || 0,
       });
     } else {
-      logger.warn('[kc-mapper] 映射无有效输出（best-effort，跳过持久化）', {
+      logger.warn('[path-kc-mapping] 映射无有效输出（best-effort，跳过持久化）', {
         pathId,
         quality: kcResult?.quality ?? null,
       });
     }
   } catch (kcError) {
-    logger.warn('[kc-mapper] 映射失败（best-effort，不阻断路径生成）', {
+    logger.warn('[path-kc-mapping] 映射失败（best-effort，不阻断路径生成）', {
       userId,
       pathId,
       error: kcError instanceof Error ? kcError.message : String(kcError),
@@ -230,7 +297,7 @@ export async function mapAndPersistKcAnnotation(params: KcAnnotationParams): Pro
 
   try {
     await (persist || persistKcAnnotationToPath)(pathId, kcAnnotation);
-    logger.info('[kc-mapper] KC 映射已持久化到 aiPromptTemplate', {
+    logger.info('[path-kc-mapping] KC 映射已持久化到 aiPromptTemplate', {
       pathId,
       kcCount: kcAnnotation?.conceptKcs?.length || 0,
       taskKcLinkCount: kcAnnotation?.taskKcLinks?.length || 0,
@@ -242,18 +309,18 @@ export async function mapAndPersistKcAnnotation(params: KcAnnotationParams): Pro
       try {
         const runMaterialize = materialize ?? ((p) => conceptGraphService.materializePathGraph(p));
         const graph = await runMaterialize({ userId, pathId, kcAnnotation, cognitiveCore });
-        logger.info('[kc-mapper] 概念图已物化到 concept_edges', { pathId, ...graph });
+        logger.info('[path-kc-mapping] 概念图已物化到 concept_edges', { pathId, ...graph });
       } catch (graphError) {
-        logger.warn('[kc-mapper] 概念图物化失败（best-effort，不阻断路径生成）', {
+        logger.warn('[path-kc-mapping] 概念图物化失败（best-effort，不阻断路径生成）', {
           pathId,
           error: graphError instanceof Error ? graphError.message : String(graphError),
         });
       }
     } else {
-      logger.warn('[kc-mapper] 缺 userId，跳过概念图物化', { pathId });
+      logger.warn('[path-kc-mapping] 缺 userId，跳过概念图物化', { pathId });
     }
   } catch (persistError) {
-    logger.warn('[kc-mapper] KC 映射持久化失败（best-effort，不阻断路径生成）', {
+    logger.warn('[path-kc-mapping] KC 映射持久化失败（best-effort，不阻断路径生成）', {
       userId,
       pathId,
       error: persistError instanceof Error ? persistError.message : String(persistError),

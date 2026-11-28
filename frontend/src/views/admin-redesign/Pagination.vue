@@ -8,8 +8,9 @@
          P3-28（设计评审）：撤「每页 S 条」段——与右侧「S条/页」下拉同屏复读同事实，
          条数口径单源留在下拉（aria-label 已有「每页条数」）。 -->
     <span class="pagination-left">
-      <span class="mk-pagination__total">
-        共 {{ total }} {{ unit }} · 第 {{ page }} / {{ totalPages }} 页
+      <!-- aria-live：翻页/筛选后总数与页序变了，焦点停在按钮上读不出「现在是第几/共几页」 -->
+      <span class="mk-pagination__total" aria-live="polite">
+        共 {{ formattedTotal }} {{ unit }} · 第 {{ page }} / {{ totalPages }} 页
       </span>
       <!-- 口径说明（可选，如「在当前页内搜索」「全部活跃 93 条」）：与 total 同组，弱化补充，不占按钮区。
            2026-10-18 用户走查「这类文案」：只放「这个数是什么范围」，不放系统怎么把数据拼起来的自述 -->
@@ -25,7 +26,7 @@
         :disabled="loading"
         :options="sizeSelectOptions"
       />
-      <div class="mk-pagination__nav">
+      <div class="mk-pagination__nav" role="navigation" aria-label="分页">
         <button
           type="button"
           class="mk-pagination__btn"
@@ -66,6 +67,7 @@
 import { computed, ref, watch } from 'vue'
 import { totalPagesOf } from './live'
 import MkSelect from '@/components/mk/MkSelect.vue'
+import { resolveVisualScale } from '@/utils/zoom'
 
 const props = withDefaults(
   defineProps<{
@@ -81,7 +83,7 @@ const props = withDefaults(
     unit?: string
     /** 附加口径说明（如「在当前页内搜索」）：显示在总数右侧，弱化文本；装配自述（谁并入谁）不属于此列 */
     note?: string
-    /** 只有一页时整条自隐（默认 false：total=0 也常驻「共 0 条 · 第 1 / 1 页」） */
+    /** 只有一页时整条自隐（total=0 则无论本开关如何都自隐——空列表不配分页器） */
     hideWhenSinglePage?: boolean
   }>(),
   {
@@ -101,9 +103,39 @@ const emit = defineEmits<{
 }>()
 
 const totalPages = computed(() => totalPagesOf(props.total, props.pageSize))
+/* 计数千分位（全站数字口径：2,053 而不是 2053）。分页器是所有列表共用的总数出口，
+   放在这里一处生效；unit 文案不变，378 这类三位数渲染结果与旧版完全一致。 */
+const formattedTotal = computed(() => Number(props.total || 0).toLocaleString('en-US'))
 /* 单页自隐：仅当调用方显式要求（hideWhenSinglePage）且 totalPages===1 时整条不渲染。
-   total=0 时 totalPages 仍为 1，但调用方没传 hideWhenSinglePage 就常驻空计数行。 */
-const hidden = computed(() => props.hideWhenSinglePage && totalPages.value === 1)
+   total=0 时全站一律不渲染（2026-10-31 三轮评审）：0 条数据挂「共 0 条 · 第 1 / 1 页」
+   的分页器是纯噪音，空态本身已说明无数据；此前只有会话安全一处隐藏，现收敛进组件。 */
+const hidden = computed(() => props.total === 0 || (props.hideWhenSinglePage && totalPages.value === 1))
+
+/* —— 每页条数全局记忆（2026-11-11 二轮可用性）——
+   各列表把 pageSize 当本地 ref（多数默认 15），用户改成 50 后换页/换列表又回 15。
+   只在「用户主动选择」时写 localStorage；只在宿主沿用共享默认值 15 时作为初值回填，
+   宿主持有自己默认档（如公告 20 / 审计日志 30）时不动，避免破坏各页既有默认。
+   hideSize（固定行数页）既没有选择器，也不接受记忆值。 */
+const PAGE_SIZE_KEY = 'wf_page_size'
+const SHARED_DEFAULT_PAGE_SIZE = 15
+
+function readRememberedPageSize(): number | null {
+  try {
+    const raw = localStorage.getItem(PAGE_SIZE_KEY)
+    if (raw == null) return null
+    const n = Number(raw)
+    return Number.isInteger(n) && n > 0 ? n : null
+  } catch {
+    return null
+  }
+}
+function rememberPageSize(size: number) {
+  try {
+    localStorage.setItem(PAGE_SIZE_KEY, String(size))
+  } catch {
+    /* 隐私模式 / 配额满：记不住顶多回到默认值，不影响分页 */
+  }
+}
 
 /* 翻页后列表回到顶部（2026-10-22 走查）：fill 卡内的 .mk-table-scroll 自带纵向滚动，
    换页后仍停在上一次的 scrollTop（实测 400px 纹丝不动），用户落在新页中段。
@@ -119,7 +151,11 @@ watch(
     const shell = host.closest<HTMLElement>('.mshell__content')
     const card = host.closest<HTMLElement>('.mk-card')
     if (shell && card && shell.scrollTop > 0) {
-      const top = card.getBoundingClientRect().top + shell.scrollTop - 12
+      /* rect 是视觉 px、scrollTop 是逻辑 px；.ac 的 1.15/1.3 要除掉，且差值以滚动容器
+         自身为原点（之前直接用视口 top，在页面滚动后也会偏）。 */
+      const shellRect = shell.getBoundingClientRect()
+      const zoom = resolveVisualScale(shell) || 1
+      const top = (card.getBoundingClientRect().top - shellRect.top) / zoom + shell.scrollTop - 12
       shell.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
     }
   }
@@ -135,14 +171,41 @@ const sizeOptions = computed(() => {
   set.add(props.pageSize)
   return [...set].sort((a, b) => a - b)
 })
+/* 2026-11-04：每页条数档位的单位跟随 unit（与「共 N <unit>」同口径）——此前写死「条/页」，
+   在执行日志这类列表上把「每页记录数」读成了「每页行数」（同一调用的网关行与 Skill 行合并后
+   一页可见行数少于档位值），与总数字段「共 N 条记录」对不上。默认 unit='条' 时文案不变。 */
 const sizeSelectOptions = computed(() =>
-  sizeOptions.value.map((s) => ({ value: s, label: `${s} 条/页` }))
+  sizeOptions.value.map((s) => ({ value: s, label: `${s} ${props.unit}/页` }))
 )
-/** MkSelect 的 v-model：保留 number（原生 select 靠 change 里 Number()，这里不需要） */
+/** MkSelect 的 v-model：保留 number（原生 select 靠 change 里 Number()，这里不需要）。
+    用户显式选档时记进全局偏好；初始化回填见下方 watch（不写回，避免宿主默认值污染记忆）。 */
 const sizeModel = computed({
   get: () => props.pageSize,
-  set: (v) => emit('update:pageSize', Number(v))
+  set: (v) => {
+    const n = Number(v)
+    emit('update:pageSize', n)
+    if (Number.isInteger(n) && n > 0) rememberPageSize(n)
+  }
 })
+
+/* 初值回填只做一次：宿主可能随后按 URL / 自己的逻辑再改 pageSize，不重复覆盖。
+   props 契约：pageSize 必填，宿主自己持有 ref；这里只在「宿主用的就是共享默认 15」时
+   把记忆值 emit 回去（父级 v-model 更新后重查），宿主的 20/30 默认一律尊重。 */
+let pageSizeRestoreTried = false
+watch(
+  () => props.pageSize,
+  () => {
+    if (pageSizeRestoreTried) return
+    pageSizeRestoreTried = true
+    if (props.hideSize) return
+    if (props.pageSize !== SHARED_DEFAULT_PAGE_SIZE) return
+    const remembered = readRememberedPageSize()
+    if (remembered == null || remembered === props.pageSize) return
+    if (!props.sizes.includes(remembered)) return
+    emit('update:pageSize', remembered)
+  },
+  { immediate: true }
+)
 
 /* 页码按钮序列（AntD 风格折叠）：≤7 页全显；>7 页显示 1 … p-1 p p+1 … N */
 const pageItems = computed<(number | '…')[]>(() => {
@@ -209,11 +272,17 @@ watch(
   align-items: center;
   gap: 8px;
   min-width: 0;
+  /* 2026-11-04：窄屏（≤390）页码多时（如卡库 7 页 = 上一页+7 页码+下一页）整组 386px，
+     父级 .mk-pagination 只到 333px，flex-nowrap 下「下一页」被推出视口不可点。
+     允许右侧组与页码行换行，且可收缩到 min-content，溢出改由折行吸收，不删按钮。 */
+  flex-wrap: wrap;
 }
 .mk-pagination__nav {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
 }
 .mk-pagination__btn,
 .mk-pagination__num {
@@ -239,8 +308,17 @@ watch(
   .mk-pagination__btn:hover:not(:disabled),
   .mk-pagination__num:hover:not(:disabled):not(.mk-pagination__num--active) {
     border-color: color-mix(in srgb, var(--mk-blue) 40%, var(--mk-line));
-    color: var(--mk-blue);
+    color: var(--mk-blue-text);
   }
+}
+.mk-pagination__btn:focus-visible,
+.mk-pagination__num:focus-visible {
+  outline: none;
+  box-shadow: var(--mk-focus-ring);
+}
+.mk-pagination__btn:active:not(:disabled),
+.mk-pagination__num:active:not(:disabled) {
+  transform: scale(0.98);
 }
 .mk-pagination__btn:disabled,
 .mk-pagination__num:disabled {

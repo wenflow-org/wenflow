@@ -9,7 +9,7 @@ const mockCallPrompt = jest.fn();
 
 jest.mock('../../../composers/prompt-composer', () => ({ callPrompt: mockCallPrompt }));
 
-import { teachingTurnAgentHandler, type TeachingTurnInput } from '../index';
+import { teachingTurnAgentHandler, scrubAnswerBearingFigure, type TeachingTurnInput } from '../index';
 
 const input: TeachingTurnInput = {
   messages: [{ role: 'user', content: '甲在乙后面 20 米，两人都向东走' }],
@@ -194,6 +194,28 @@ describe('teaching-turn figure 归一化（2026-10-18 扩图型）', () => {
       (await runWithFigure({ kind: 'matrix', spec: { rowLabels: ['只有一行'], colLabels: ['a', 'b'], cells: [{ r: 0, c: 0, tone: 'hit' }] } }))
         .figure,
     ).toBeUndefined();
+  });
+
+  // 2026-11-26 工程外审：段号带洞（[1,1,3,3]）时，段数按最大值算 3、教学段只有 2 段，
+  // 第 3 段永远露不出来。归一化按出现顺序重映射成连续 1..N，保证两套坐标同数。
+  it('matrix：教学段号重映射为连续 1..N（带洞段号不再造成板段/教学段不等）', async () => {
+    const teaching = await runWithFigure({
+      kind: 'matrix',
+      spec: {
+        title: '带洞段号',
+        rowLabels: ['第一段', '第二段', '第三段', '第四段'],
+        colLabels: ['场所', '产物'],
+        cells: [
+          { r: 0, c: 0, t: 'A' },
+          { r: 1, c: 0, t: 'B' },
+          { r: 2, c: 0, t: 'C' },
+          { r: 3, c: 0, t: 'D' },
+        ],
+        rowSegments: [1, 1, 3, 3],
+      },
+    });
+    expect(teaching.figure.kind).toBe('matrix');
+    expect(teaching.figure.spec.rowSegments).toEqual([1, 1, 2, 2]);
   });
 
 
@@ -850,7 +872,7 @@ describe('split-compare：正误并排对比（2026-10-26 动作诊所）', () =
 });
 
 describe('state-strip：不回头的进程分帧（2026-10-26）', () => {
-  it('2~5 帧保留；items 截到 3 条、去重；单帧拒绝', async () => {
+  it('2~8 帧保留（2026-11-12 上限 5→8）；items 截到 3 条、去重；单帧拒绝', async () => {
     const ok = await runWithFigure({
       kind: 'state-strip',
       spec: {
@@ -870,6 +892,30 @@ describe('state-strip：不回头的进程分帧（2026-10-26）', () => {
 
     const one = await runWithFigure({ kind: 'state-strip', spec: { frames: [{ label: '只有一步', items: ['x'] }] } });
     expect(one.figure).toBeUndefined();
+  });
+
+  it('上限 5→8（2026-11-12）：8 轮对话的板书不再被截成 5 帧', async () => {
+    const labels = ['轮1', '轮2', '轮3', '轮4', '轮5', '轮6', '轮7', '轮8'];
+    const ok = await runWithFigure({
+      kind: 'state-strip',
+      spec: {
+        title: '八轮对话逐帧摆开',
+        frames: labels.map((label) => ({ label, items: [`${label} 的状态快照`] })),
+      },
+    });
+    expect(ok.figure.spec.frames).toHaveLength(8);
+    expect(ok.figure.spec.truncatedFrames).toBeUndefined();
+  });
+
+  it('超过 8 帧仍截断，但 spec 记 truncatedFrames（boardContext 据此向模型声明系统截断）', async () => {
+    const labels = ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
+    const over = await runWithFigure({
+      kind: 'state-strip',
+      spec: { title: '九帧', frames: labels.map((label) => ({ label, items: [`${label}态`] })) },
+    });
+    expect(over.figure.spec.frames).toHaveLength(8);
+    expect(over.figure.spec.frames[7].label).toBe('八');
+    expect(over.figure.spec.truncatedFrames).toBe(1);
   });
 });
 
@@ -925,5 +971,71 @@ describe('V8 内容核验：图内算式复算 / 概念图并列边合并 / 对�
       },
     });
     expect(tolerable.figure).toBeDefined();
+  });
+});
+
+describe('split-compare 逐句对账表拒绝（2026-11-12 st_1794451502004 实证）', () => {
+  it('右栏头「有没有依据」+ 判定行 → 整图拒绝（答案不能印在题干下再提问）', async () => {
+    const over = await runWithFigure({
+      kind: 'split-compare',
+      spec: {
+        title: '豆包订票回复：每一句接的是上文哪一段',
+        left: { head: '回复里的话', rows: [
+          { label: '好的，我来帮你安排。', sub: '接用户请求' },
+          { label: '请问你从哪个城市出发？', sub: '接「订票」缺出发地' },
+          { label: '以北京为例，明天有两趟……', sub: '上文没给出发地' },
+          { label: 'G1 次 08:00 出发，11:28 到', sub: '接「以北京为例」' },
+        ] },
+        right: { head: '上文里有没有这一句的依据', rows: [
+          { label: '有：用户说「帮我订票」', sub: '上文原话' },
+          { label: '有：上文没给出发城市', sub: '缺项，故发问' },
+          { label: '没有：上文未出现北京', sub: '自己接出来的' },
+          { label: '有：接上一句的举例', sub: '承上' },
+        ] },
+      },
+    });
+    expect(over.figure).toBeUndefined();
+  });
+
+  it('正误交锋（同一动作两种走法）不受影响', async () => {
+    const ok = await runWithFigure({
+      kind: 'split-compare',
+      spec: {
+        title: '单位换算',
+        left: { head: '常见错法', rows: [{ label: '60 ÷ 400', sub: '把秒当分钟除' }, { label: '= 0.15 米/秒' }] },
+        right: { head: '正确做法', rows: [{ label: '60 × 400 ÷ 1000', sub: '先把米换算成千米' }, { label: '= 24 米/秒' }] },
+        delta: { label: '分叉在第一步', at: 1 },
+      },
+    });
+    expect(ok.figure.kind).toBe('split-compare');
+  });
+});
+
+describe('scrubAnswerBearingFigure（出题轮摘掉图上答案标注）', () => {
+  const figure = {
+    engine: 'svg',
+    kind: 'cartesian-plot',
+    spec: {
+      series: [{ name: '客流', form: 'points', points: [[15, 23], [16, 27]] }],
+      marks: [
+        { at: [16, 27], label: '16:00 最高峰 27' },
+        { at: [15, 23], label: '15:00 起点 23' },
+      ],
+    },
+  };
+
+  it('有检查点 → 摘掉「峰/最高/落点」类 marks，曲线数据保留', () => {
+    const out: any = scrubAnswerBearingFigure(figure, true);
+    expect(out.spec.marks).toEqual([{ at: [15, 23], label: '15:00 起点 23' }]);
+    expect(out.spec.series[0].points).toEqual([[15, 23], [16, 27]]);
+  });
+
+  it('无检查点 → 原样保留（讲解轮需要指认）', () => {
+    expect(scrubAnswerBearingFigure(figure, false)).toBe(figure);
+  });
+
+  it('非 cartesian-plot / 无 marks → 原样', () => {
+    expect(scrubAnswerBearingFigure({ kind: 'matrix', spec: { cells: [] } }, true)).toEqual({ kind: 'matrix', spec: { cells: [] } });
+    expect(scrubAnswerBearingFigure(null, true)).toBeNull();
   });
 });

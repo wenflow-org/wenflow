@@ -12,22 +12,23 @@ import { AgentConfigService } from '../../services/agentConfig.service';
 import { getAgentManifest, getAgentOfSkill, getCanonicalAgentId } from '../../services/agent-manifest.service';
 import {
   getUnifiedSkillStats,
+  getSkillSampleInput,
   resolveEffectiveSkillRuntimeConfig,
   toLegacySkillRuntimeStats,
   type SkillStatsRange,
 } from '../../services/skill-runtime-contract.service';
-import { STAGE_DESIGNER_PROMPT } from '../../skills/stage-designer';
+import { STAGE_DESIGNER_PROMPT } from '../../skills/path-task-design';
 import { buildThinkingPolicy, type ReasoningEffort, type ThinkingMode } from '../../gateway/api-gateway/thinking-policy';
 import { validateExternalUrl } from '../../utils/safe-http';
 import { GLOBAL_DEFAULT_MAX_TOKENS } from '../../services/resolve-llm-call-params';
-import { ADAPTIVE_GUIDANCE_COPY_PROMPT } from '../../skills/adaptive-guidance-copy';
-import { VIRTUAL_LEARNER_PERSONA_DESIGNER_PROMPT } from '../../skills/virtual-learner-persona-designer';
-import { VIRTUAL_LEARNER_SCENARIO_DESIGNER_PROMPT } from '../../skills/virtual-learner-scenario-designer';
-import { VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_PROMPT } from '../../skills/virtual-learner-goal-dialogue-simulator';
-import { VIRTUAL_LEARNER_PATH_EVALUATOR_PROMPT } from '../../skills/virtual-learner-path-evaluator';
-import { VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_PROMPT } from '../../skills/virtual-learner-learn-turn-simulator';
-import { VIRTUAL_LEARNER_REFEREE_PROMPT } from '../../skills/virtual-learner-referee';
-import { VIRTUAL_LEARNER_ACTOR_AUDITOR_PROMPT } from '../../skills/virtual-learner-actor-auditor';
+import { ADAPTIVE_GUIDANCE_COPY_PROMPT } from '../../skills/profile-adaptive-copy';
+import { VIRTUAL_LEARNER_PERSONA_DESIGNER_PROMPT } from '../../skills/simulation-persona-designer';
+import { VIRTUAL_LEARNER_SCENARIO_DESIGNER_PROMPT } from '../../skills/simulation-scenario-designer';
+import { VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_PROMPT } from '../../skills/simulation-goal-dialogue';
+import { VIRTUAL_LEARNER_PATH_EVALUATOR_PROMPT } from '../../skills/simulation-path-evaluate';
+import { VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_PROMPT } from '../../skills/simulation-learn-turn';
+import { VIRTUAL_LEARNER_REFEREE_PROMPT } from '../../skills/simulation-referee';
+import { VIRTUAL_LEARNER_ACTOR_AUDITOR_PROMPT } from '../../skills/simulation-actor-audit';
 import { GOAL_UNDERSTANDING_COMPOSER_PROMPT } from '../../skills/goal-understanding-composer';
 import { ACCEPTANCE_EVIDENCE_EVALUATOR_PROMPT } from '../../skills/acceptance-evidence-evaluator';
 import { checkSkillsReadinessFromSystemDb } from '../../services/skills-readiness.service';
@@ -55,15 +56,15 @@ import { writeNodeConfigChangeToSystemDb } from '../../services/node-config-chan
 const router = Router();
 
 const SKILL_FALLBACK_PROMPTS: Record<string, string> = {
-  'stage-designer': STAGE_DESIGNER_PROMPT,
-  'adaptive-guidance-copy': ADAPTIVE_GUIDANCE_COPY_PROMPT,
-  'virtual-learner-persona-designer': VIRTUAL_LEARNER_PERSONA_DESIGNER_PROMPT,
-  'virtual-learner-scenario-designer': VIRTUAL_LEARNER_SCENARIO_DESIGNER_PROMPT,
-  'virtual-learner-goal-dialogue-simulator': VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_PROMPT,
-  'virtual-learner-path-evaluator': VIRTUAL_LEARNER_PATH_EVALUATOR_PROMPT,
-  'virtual-learner-learn-turn-simulator': VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_PROMPT,
-  'virtual-learner-referee': VIRTUAL_LEARNER_REFEREE_PROMPT,
-  'virtual-learner-actor-auditor': VIRTUAL_LEARNER_ACTOR_AUDITOR_PROMPT,
+  'path-task-design': STAGE_DESIGNER_PROMPT,
+  'profile-adaptive-copy': ADAPTIVE_GUIDANCE_COPY_PROMPT,
+  'simulation-persona-designer': VIRTUAL_LEARNER_PERSONA_DESIGNER_PROMPT,
+  'simulation-scenario-designer': VIRTUAL_LEARNER_SCENARIO_DESIGNER_PROMPT,
+  'simulation-goal-dialogue': VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_PROMPT,
+  'simulation-path-evaluate': VIRTUAL_LEARNER_PATH_EVALUATOR_PROMPT,
+  'simulation-learn-turn': VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_PROMPT,
+  'simulation-referee': VIRTUAL_LEARNER_REFEREE_PROMPT,
+  'simulation-actor-audit': VIRTUAL_LEARNER_ACTOR_AUDITOR_PROMPT,
   'goal-understanding-composer': GOAL_UNDERSTANDING_COMPOSER_PROMPT,
   'acceptance-evidence-evaluator': ACCEPTANCE_EVIDENCE_EVALUATOR_PROMPT,
 };
@@ -359,6 +360,22 @@ router.post('/scaffold', async (req: Request, res: Response) => {
 /**
  * 测试执行 Skill
  */
+/**
+ * GET /:name/sample-input — 试跑页「填入示例输入」的取数（2026-11-08）
+ *
+ * 取该 Skill 最近一次**成功真实调用**吃过的载荷（跳过遥测瘦身的 __slim 摘要），
+ * 让运营不必手写 JSON。找不到时返回 { json: null }，前端用输入契约骨架兜底。
+ */
+router.get('/:name/sample-input', async (req: Request, res: Response) => {
+  try {
+    const sample = await getSkillSampleInput(String(req.params.name || ''));
+    res.json({ success: true, data: sample });
+  } catch {
+    // 便利功能：任何失败都按「无示例」返回，不新增错误面
+    res.json({ success: true, data: null });
+  }
+});
+
 router.post('/:name/test', async (req: Request, res: Response) => {
   try {
     const { name } = req.params;
@@ -663,7 +680,7 @@ router.get('/:name/effective-prompt', async (req: Request, res: Response) => {
     const skill = gateway.getSkill(name);
 
     if (!skill) {
-      // 兜底：peer-reinforcement 等以 skill: 前缀注册到 agent 体系的节点
+      // 兜底：teaching-peer-reinforcement 等以 skill: 前缀注册到 agent 体系的节点
       // 不在 SkillRegistry 中，但仍然有 active prompt 可读
       const promptService = new AgentConfigService();
       const agentId = `skill:${name}`;
@@ -995,7 +1012,11 @@ router.get('/:skillId/workbench-meta', async (req: Request, res: Response) => {
         stats: {
           totalCalls: stats?.callCount || 0,
           successCalls: stats?.successCount || 0,
-          successRate: stats?.successRate ?? null,
+          /* 单位写进字段名（2026-11-08 审计）：这里是**百分数**（75.6 = 75.6%），
+             而技能列表 /admin/skills 的 stats.successRate 是**比值**（0..1，空窗 1）——
+             同名两单位曾让「按比值反推失败数」的消费方算出负数。新名 successRatePct
+             与比值断开关联；需要比值时用 successCalls / totalCalls 自己算。 */
+          successRatePct: stats?.successRate ?? null,
           avgDuration: stats?.avgDurationMs || 0,
           lastCalledAt: stats?.lastCalledAt || null,
           source: stats?.source || 'none',
@@ -1034,9 +1055,12 @@ router.get('/reconciliation', async (req: Request, res: Response) => {
     const activeIds = new Set(activeRows.map((row) => row.agentId));
     const registeredNames = new Set(registrations.map((row) => row.name));
 
-    // 注册豁免点（agents/platform-direct 不落 skill_registrations 是预期，W2 语义）
+    // 注册豁免点（agents/platform-direct/none 不落 skill_registrations 是预期，W2 语义）
+    // 2026-11-11 困惑测试 #108：none（teaching-board-design 这类不进派发表、平台守门直调）此前漏在集合外，
+    // 造成同一行「完成度=已上线」与「运行注册 ✗ 未注册」自相矛盾；与 skill-completion.service
+    // (:286) 及 check-skills-file.ts 的「无注册语义=豁免」口径对齐。
     const w2 = analyzeW2(book, registrations);
-    const exemptRegistrationPoints = new Set(['agents', 'platform-direct']);
+    const exemptRegistrationPoints = new Set(['agents', 'platform-direct', 'none']);
     const unregisteredSet = new Set(w2.missingRegistration);
     // 退役名单内的注册行按「不动历史数据」保留：与健康中心 zombieRegistration（readiness 侧
     // retiredExempt 拆分）同一口径，单列审计、不计异常——两数同屏曾互相矛盾（2026-10-09 F2）
@@ -1061,14 +1085,16 @@ router.get('/reconciliation', async (req: Request, res: Response) => {
       });
       const registered = registeredNames.has(entry.skillId);
       const registrationExempt = exemptRegistrationPoints.has(entry.registrationPoint || 'skillHandlers');
-      const active = entry.noPromptFile === true ? true : activeIds.has(`skill:${entry.skillId}`);
+      // #235：handler-only 不需要 DB ACTIVE prompt 即算「活跃」（逻辑在代码 handler）。
+      // 判据用 kind，不用 noPromptFile——后者现在只指「没有提示词文件」。
+      const active = entry.kind === 'handler-only' ? true : activeIds.has(`skill:${entry.skillId}`);
       if (registered) registeredCount += 1;
       if (active) activeCount += 1;
       byStatus[completion.status] = (byStatus[completion.status] || 0) + 1;
 
       let diff: 'unregistered' | 'active-missing' | null = null;
       if (!registered && !registrationExempt) diff = 'unregistered';
-      else if (!active && entry.noPromptFile !== true) diff = 'active-missing';
+      else if (!active && entry.kind !== 'handler-only') diff = 'active-missing';
 
       items.push({
         skillId: entry.skillId,
@@ -1082,6 +1108,8 @@ router.get('/reconciliation', async (req: Request, res: Response) => {
         active,
         noPromptFile: entry.noPromptFile === true,
         registrationExempt,
+        // 2026-11-11 #108：面页的「豁免」徽章要说清是哪个注册点（agents / platform-direct / none）
+        registrationPoint: entry.registrationPoint || null,
         diff,
         completion,
       });

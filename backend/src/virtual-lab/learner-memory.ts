@@ -54,8 +54,9 @@ export const STUCK_MASTERY_THRESHOLD = 0.4;
  * 单概念路径结构性只沉淀 1 项）。
  */
 export interface CuratedConceptLists {
-  mastered?: string[] | null;
+  mastered?: Array<string | { name: string; confidence: number }> | null;
   struggling?: string[] | null;
+  transferEvidence?: Array<{ concept: string; kind: string }> | null;
 }
 
 /**
@@ -178,6 +179,8 @@ export interface LearnerMemorySnapshot {
     memoryDelta?: string | null;
     /** 记忆提炼 skill 的自评校准说明 */
     selfCalibration?: string | null;
+    /** 记忆提炼 skill 的结构化校准判决 */
+    selfCalibrationBias?: 'accurate' | 'overestimate' | 'underestimate' | 'unknown' | null;
     /** 本课沉淀的卡点概念（与 known 名单跨表去重） */
     struggleConcepts?: string[];
     /** P2-32：curator 每项 mastered 的 evidence/confidence（记忆池「自己怎么想的」） */
@@ -285,6 +288,11 @@ export async function writeProfileConceptsAfterLesson(
     selfState?: SelfReportedLearnerState | null;
     /** curator 输出的全量概念名单（P1-2：全量遍历，不再只吃单 conceptName） */
     curatedConcepts?: CuratedConceptLists | null;
+    /**
+     * 本课判决对账降级的概念（mastered → learning）：写回前从画像 knownConcepts 移除，
+     * 否则 knownConcepts 的 union-only 语义会让降级在下一课被读回 mastered（独立评审 P1）。
+     */
+    downgraded?: Array<{ name: string; from?: string; to?: string }> | null;
   } = {},
 ): Promise<void> {
   if (!userId) return;
@@ -302,6 +310,7 @@ async function writeProfileConceptsAfterLessonLocked(
     source?: string;
     selfState?: SelfReportedLearnerState | null;
     curatedConcepts?: CuratedConceptLists | null;
+    downgraded?: Array<{ name: string; from?: string; to?: string }> | null;
   } = {},
 ): Promise<void> {
   try {
@@ -318,9 +327,24 @@ async function writeProfileConceptsAfterLessonLocked(
     const curatedStruggle = Array.isArray(options.curatedConcepts?.struggling)
       ? options.curatedConcepts!.struggling!
       : [];
-    for (const name of curatedMastered) {
-      const trimmed = typeof name === 'string' ? name.trim() : '';
-      if (trimmed) mastered.add(trimmed);
+    const conceptKey = (name: string) => name.trim().toLowerCase();
+    const withoutTransfer = new Set((options.curatedConcepts?.transferEvidence ?? [])
+      .filter((item) => item.kind === 'none')
+      .map((item) => conceptKey(item.concept)));
+    const pendingKeys = new Set<string>();
+    for (const entry of curatedMastered) {
+      const name = typeof entry === 'string' ? entry.trim() : entry.name.trim();
+      if (!name) continue;
+      if (withoutTransfer.has(conceptKey(name)) || (typeof entry !== 'string'
+        && (!Number.isFinite(entry.confidence) || entry.confidence < MASTERED_CONFIDENCE_THRESHOLD))) {
+        pendingKeys.add(conceptKey(name));
+        struggling.add(name);
+      } else {
+        mastered.add(name);
+      }
+    }
+    for (const name of mastered) {
+      if (pendingKeys.has(conceptKey(name))) mastered.delete(name);
     }
     for (const name of curatedStruggle) {
       const trimmed = typeof name === 'string' ? name.trim() : '';
@@ -332,6 +356,10 @@ async function writeProfileConceptsAfterLessonLocked(
     if (options.selfState) {
       const self = selfExtractLearnerMemory(options.selfState);
       for (const name of self.mastered) {
+        if (pendingKeys.has(conceptKey(name)) || withoutTransfer.has(conceptKey(name))) {
+          struggling.add(name);
+          continue;
+        }
         mastered.add(name);
         struggling.delete(name);
       }
@@ -345,20 +373,36 @@ async function writeProfileConceptsAfterLessonLocked(
       for (const kp of knowledgePoints) {
         const name = String(kp?.name || '').trim();
         if (!name) continue;
-        if (MASTERED_STATUSES.has(kp.status)) mastered.add(name);
+        if (MASTERED_STATUSES.has(kp.status) && !withoutTransfer.has(conceptKey(name))) mastered.add(name);
+        else if (withoutTransfer.has(conceptKey(name))) struggling.add(name);
         else if (STRUGGLE_STATUSES.has(kp.status) && !mastered.has(name)) struggling.add(name);
       }
+    }
+
+    // 判决降级：先从画像 knownConcepts 移除，再把同名概念落进 struggle——只删不加会让
+    // 概念同时从两张表消失（curator 未单独列它时），学员模型直接丢点（独立评审 P2）。
+    const downgradedNames = new Set(
+      (Array.isArray(options.downgraded) ? options.downgraded : [])
+        .map((item) => String(item?.name || '').trim())
+        .filter(Boolean)
+    );
+    for (const name of downgradedNames) {
+      if (!mastered.has(name)) struggling.add(name);
     }
 
     // 跨表去重（最终防线）：任何路径下同名概念都不得双表共存
     for (const name of mastered) struggling.delete(name);
 
-    if (mastered.size === 0 && struggling.size === 0) return;
+    // 纯降级（无新掌握/新卡点）也必须落库，否则 knownConcepts 的移除永远写不进去
+    if (mastered.size === 0 && struggling.size === 0 && downgradedNames.size === 0) return;
 
     const profileData = safeJsonParse<Record<string, any>>(profile.profile, {});
     const existingKnown = Array.isArray(profileData.knownConcepts) ? profileData.knownConcepts : [];
     const existingStruggle = Array.isArray(profileData.struggleConcepts) ? profileData.struggleConcepts : [];
-    const knownConcepts = Array.from(new Set([...existingKnown, ...mastered]));
+    const survivingKnown = downgradedNames.size > 0
+      ? existingKnown.filter((name: unknown) => !downgradedNames.has(String(name).trim()))
+      : existingKnown;
+    const knownConcepts = Array.from(new Set([...survivingKnown, ...mastered]));
     // 跨表去重（最终防线）：同名概念不得同时进 known 与 struggle（pcl_f9826524 同名双表实录）
     const knownSet = new Set<string>(knownConcepts.map((name) => String(name).trim()));
     const struggleConcepts = Array.from(
@@ -423,7 +467,7 @@ async function writeProfileConceptsAfterLessonLocked(
  */
 export async function buildLearnerMemorySnapshot(
   userId: string,
-  options: { limit?: number } = {},
+  options: { limit?: number; now?: Date } = {},
 ): Promise<LearnerMemorySnapshot> {
   const limit = Number.isFinite(options.limit) ? Math.max(1, Math.min(30, Math.round(Number(options.limit) || 8))) : 8;
   const empty: LearnerMemorySnapshot = {
@@ -448,7 +492,10 @@ export async function buildLearnerMemorySnapshot(
       }));
       return null;
     }),
-    memoryTraceService.getDueTraces(userId, { limit }).catch((error: unknown) => {
+    // now 显式下传（2026-10-29 审计 M-16）：管理端读侧不在模拟钟 AsyncLocalStorage 上下文内，
+    // getDueTraces 的 simulatedNowOr() 会回落真实墙钟——调用方解析出实例模拟钟时必须显式传入。
+    // 未传（undefined）时 getDueTraces 维持现行为（simulatedNowOr()）。
+    memoryTraceService.getDueTraces(userId, { limit, now: options.now }).catch((error: unknown) => {
       degraded.push(recordDegradation({
         source: 'virtual-lab/learner-memory',
         faultCategory: 'DB_READ_FAILED',
@@ -668,6 +715,7 @@ export async function recordCompletedArtifact(input: {
     mastered: MemoryCuratedMasteredItem[];
     struggling: MemoryCuratedStruggleItem[];
     selfCalibration: string;
+    selfCalibrationBias?: 'accurate' | 'overestimate' | 'underestimate' | 'unknown' | null;
   } | null;
 }): Promise<void> {
   if (!input.userId || !input.taskId) return;
@@ -690,6 +738,7 @@ async function recordCompletedArtifactLocked(input: {
     mastered: MemoryCuratedMasteredItem[];
     struggling: MemoryCuratedStruggleItem[];
     selfCalibration: string;
+    selfCalibrationBias?: 'accurate' | 'overestimate' | 'underestimate' | 'unknown' | null;
   } | null;
 }): Promise<void> {
   try {
@@ -743,6 +792,7 @@ async function recordCompletedArtifactLocked(input: {
         })),
       memoryDelta: input.memoryDelta || null,
       selfCalibration: input.memoryCurated?.selfCalibration || null,
+      selfCalibrationBias: input.memoryCurated?.selfCalibrationBias || null,
       completedAt: simulatedNowOr().toISOString(),
     };
     const next = [
@@ -756,7 +806,13 @@ async function recordCompletedArtifactLocked(input: {
     // ② 只写**单向判决**（overconfident / underconfident）——自由文本里的「较准/准确」不足以覆盖
     //    画像默认值 'accurate'，否则「无偏差句」会被批量写成 accurate（回声环的另一种形态）；
     // ③ 仅在判决与现值不同时写回，打破「curator 读该字段 → 产出该句 → 该句写回该字段」的回声闭环。
-    const verdict = parseSelfCalibrationVerdict(input.memoryCurated?.selfCalibration);
+    // 2026-11-21：结构化 bias 优先（100% 确定性）；旧数据没有该字段时才回退散文解析。
+    const structuredBias = input.memoryCurated?.selfCalibrationBias;
+    const verdict = structuredBias === 'overestimate'
+      ? 'overconfident'
+      : structuredBias === 'underestimate'
+        ? 'underconfident'
+        : parseSelfCalibrationVerdict(input.memoryCurated?.selfCalibration);
     const directionalVerdict = verdict === 'overconfident' || verdict === 'underconfident' ? verdict : null;
     if (directionalVerdict && directionalVerdict !== profileData.selfAssessmentAccuracy) {
       profileData.selfAssessmentAccuracy = directionalVerdict;

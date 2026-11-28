@@ -37,6 +37,10 @@ interface ConsoleMessage {
   role: 'user' | 'assistant';
   content: string;
   time: string | null;
+  /** 课堂视觉产物（2026-11-24）：此前控制台只回传文字，运营在座舱里看不到老师当时摆的图。
+   *  侧表消息原本就有 figures/diagrams；这里只在存在时透传，旧会话/纯文字消息形状不变。 */
+  figures?: unknown[];
+  diagrams?: unknown[];
 }
 
 function normalizeRole(role: string | null | undefined): 'user' | 'assistant' {
@@ -62,6 +66,8 @@ function teachingMessages(raw: unknown, limit = 60): ConsoleMessage[] {
       role: normalizeRole(m.role),
       content: String(m.content).trim(),
       time: typeof m.timestamp === 'string' ? m.timestamp : null,
+      ...(Array.isArray(m.figures) && m.figures.length ? { figures: m.figures } : {}),
+      ...(Array.isArray(m.diagrams) && m.diagrams.length ? { diagrams: m.diagrams } : {}),
     }));
 }
 
@@ -92,6 +98,73 @@ function goalConfidence(conversation: { collectedData: string | null }): number 
   return value !== null && Number.isFinite(value) ? value : null;
 }
 
+/**
+ * goal_conversations.collectedData.understanding → 运营可读摘要（2026-10-28 数据审计）。
+ * R8 时间模型（time_dimensions）、R5 材料需求（needsMaterial）、成功标准与约束此前
+ * 只存在于「查看原始数据」的整包 JSON 里，管理端没有结构化落点。此处只做视图裁剪
+ * （不猜测、不补默认值）；understanding 缺失或全部字段为空时返回 null，前端不渲染。
+ */
+function goalUnderstandingView(conversation: { collectedData: string | null }) {
+  const data = parseJsonSafe<any>(conversation.collectedData, {});
+  const u = data?.understanding;
+  if (!u || typeof u !== 'object') return null;
+
+  const td = u.time_dimensions && typeof u.time_dimensions === 'object' ? u.time_dimensions : null;
+  const timeDimensions = td
+    ? {
+        timeModelVersion: typeof td.timeModelVersion === 'number' ? td.timeModelVersion : null,
+        objectiveScopeHours: typeof td.objectiveScopeHours === 'number' ? td.objectiveScopeHours : null,
+        sessionsLengthMin: typeof td.sessionsLengthMin === 'number' ? td.sessionsLengthMin : null,
+        deadlineDate: typeof td.deadlineDate === 'string' ? td.deadlineDate : null,
+        scopeAnchor: typeof td.scopeAnchor === 'string' ? td.scopeAnchor : null,
+      }
+    : null;
+
+  const nm = u.needsMaterial && typeof u.needsMaterial === 'object' ? u.needsMaterial : null;
+  const needsMaterial = nm
+    ? {
+        kind: typeof nm.kind === 'string' ? nm.kind : null,
+        title: typeof nm.title === 'string' ? nm.title : null,
+        why: typeof nm.why === 'string' ? nm.why : null,
+        queries: Array.isArray(nm.queries) ? nm.queries.map(String).filter(Boolean) : [],
+        origin: typeof nm.origin === 'string' ? nm.origin : null,
+      }
+    : null;
+
+  const sc = u.success_criteria && typeof u.success_criteria === 'object' ? u.success_criteria : null;
+  const successCriteria = sc
+    ? {
+        observableResult:
+          typeof sc.observable_result === 'string' ? sc.observable_result
+            : (typeof sc.observableResult === 'string' ? sc.observableResult : null),
+        acceptanceCheck:
+          typeof sc.acceptance_check === 'string' ? sc.acceptance_check
+            : (typeof sc.acceptanceCheck === 'string' ? sc.acceptanceCheck : null),
+      }
+    : null;
+
+  const constraints = Array.isArray(u.constraints_and_boundaries)
+    ? u.constraints_and_boundaries.map(String).filter(Boolean)
+    : [];
+
+  const ar = u.available_resources && typeof u.available_resources === 'object' ? u.available_resources : null;
+  const availableResources = ar
+    ? {
+        timeBudget: typeof ar.time_budget === 'string' ? ar.time_budget : null,
+        timeHorizon: typeof ar.time_horizon === 'string' ? ar.time_horizon : null,
+      }
+    : null;
+
+  const hasAny = timeDimensions
+    || needsMaterial
+    || successCriteria
+    || constraints.length > 0
+    || availableResources?.timeBudget
+    || availableResources?.timeHorizon;
+  if (!hasAny) return null;
+  return { timeDimensions, needsMaterial, successCriteria, constraints, availableResources };
+}
+
 function knowledgePointStates(raw: string | null | undefined): Array<Record<string, unknown>> {
   const list = parseJsonSafe<any[]>(raw, []);
   return list.map((item: any) => ({
@@ -99,6 +172,68 @@ function knowledgePointStates(raw: string | null | undefined): Array<Record<stri
     status: item?.status || 'unknown',
     progress: typeof item?.progress === 'number' ? item.progress : null,
   }));
+}
+
+/** 会话评估 → 控制台视图（2026-11-24）：运营需要看到 LLM 档位、证据与置信度，而不只是最终负荷行。 */
+function evaluationView(raw: any) {
+  if (!raw || typeof raw !== 'object') return null;
+  const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+  return {
+    sessionLss: num(raw.sessionLss),
+    sessionKtl: num(raw.sessionKtl),
+    sessionLf: num(raw.sessionLf),
+    confidence: num(raw.confidence),
+    reasoning: typeof raw.reasoning === 'string' ? raw.reasoning : null,
+    tiers: raw.metricTiers && typeof raw.metricTiers === 'object' ? raw.metricTiers : null,
+    evidence: raw.metricEvidence && typeof raw.metricEvidence === 'object' ? raw.metricEvidence : null,
+    metricMetadata: raw.metricMetadata && typeof raw.metricMetadata === 'object' ? raw.metricMetadata : null,
+  };
+}
+
+/** 结课时生效的控制态快照（2026-11-24）：paceMode 等此前只在 learner 当前页可见，历史会话看不到。 */
+function controlStateView(raw: any) {
+  if (!raw || typeof raw !== 'object') return null;
+  return {
+    paceMode: raw.paceMode ?? null,
+    challengeLevelCap: raw.challengeLevelCap ?? null,
+    conceptLoad: raw.conceptLoad ?? null,
+    reviewPriority: raw.reviewPriority ?? null,
+    checkpointNeed: raw.checkpointNeed ?? null,
+    shouldAvoidNewConcepts: raw.shouldAvoidNewConcepts === true,
+    shouldPreferConsolidation: raw.shouldPreferConsolidation === true,
+    controlFlags: raw.controlFlags && typeof raw.controlFlags === 'object' ? raw.controlFlags : null,
+  };
+}
+
+/** 影子评估（LLM vs 确定性聚合）→ 控制台视图；含硬事件腿，便于运营观察 |Δ|。 */
+function shadowEvaluationView(raw: any) {
+  if (!raw || typeof raw !== 'object') return null;
+  const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+  const det = raw.deterministic && typeof raw.deterministic === 'object' ? raw.deterministic : null;
+  const llm = raw.llm && typeof raw.llm === 'object' ? raw.llm : null;
+  if (!det) return null;
+  return {
+    formulaVersion: raw.formulaVersion ?? null,
+    recordedAt: raw.recordedAt ?? null,
+    deterministic: {
+      lss: num(det.lss),
+      ktl: num(det.ktl),
+      lf: num(det.lf),
+      confidence: num(det.confidence),
+      basis: det.basis ?? null,
+      turnCount: num(det.turnCount),
+      coverage: det.coverage ?? null,
+      hardSignals: det.hardSignals ?? null,
+    },
+    llm: llm ? {
+      lss: num(llm.lss),
+      ktl: num(llm.ktl),
+      lf: num(llm.lf),
+      confidence: num(llm.confidence),
+      tiers: llm.tiers ?? null,
+    } : null,
+    delta: raw.delta && typeof raw.delta === 'object' ? raw.delta : null,
+  };
 }
 
 function wrapupView(raw: string | null | undefined) {
@@ -109,6 +244,21 @@ function wrapupView(raw: string | null | undefined) {
     summary: wrapup.summary || null,
     sources: wrapup.sources || null,
     generatedAt: wrapup.generatedAt || null,
+    /* 2026-11-24：分数管线与控制态对运营可见——此前 wrapupView 只留 summary/sources，
+       evaluation / stateUpdate / shadowDeterministic / controlStateSnapshot 全被裁掉，
+       运营只能看到负荷行，看不到"这节课判了什么档、池化后落了什么状态、控制面切到了哪"。 */
+    evaluation: evaluationView(wrapup.evaluation),
+    stateUpdate: wrapup.stateUpdate && typeof wrapup.stateUpdate === 'object'
+      ? {
+          lss: typeof wrapup.stateUpdate.lss === 'number' ? wrapup.stateUpdate.lss : null,
+          ktl: typeof wrapup.stateUpdate.ktl === 'number' ? wrapup.stateUpdate.ktl : null,
+          lf: typeof wrapup.stateUpdate.lf === 'number' ? wrapup.stateUpdate.lf : null,
+          lsb: typeof wrapup.stateUpdate.lsb === 'number' ? wrapup.stateUpdate.lsb : null,
+          timestamp: wrapup.stateUpdate.timestamp ?? null,
+        }
+      : null,
+    controlState: controlStateView(wrapup.controlStateSnapshot),
+    shadowDeterministic: shadowEvaluationView(wrapup.shadowDeterministic),
     /* 延伸课观测（#124）：延伸段轮数/负荷/学到的概念只存在 wrapup 里，
        此前被视图裁剪掉，座舱「延伸学观测」条对真实会话永远不可达。 */
     extensionObservability: wrapup.extensionObservability || null,
@@ -117,23 +267,42 @@ function wrapupView(raw: string | null | undefined) {
 
 /** teachingState.checkpointHistory → 控制台视图。检查点是结构化通道（pendingCheckpoint →
  *  checkpointAnswer），题目**不进聊天逐字稿**——不单独带出来，运营就只能看到老师喊「接下来出检查题」
- *  却永远看不到那道题（2026-10-13 走查 lesson 13）。同一题多次作答各留一条，按提交时间序。 */
+ *  却永远看不到那道题（2026-10-13 走查 lesson 13）。同一题多次作答各留一条，按提交时间序。
+ *  2026-11-11：题干之外补 options 与学员选择——复核时只看到「我的答案：A」却看不到 A/B/C/D
+ *  分别写什么，判分是否合理无从对照。答案键（correctOptionIds / expectedKeywords）仍不下发：
+ *  这里只透出选项文本与学员所选，与 stripCheckpointAnswerKeys 的既有口径一致。 */
 function checkpointHistoryView(raw: string | null | undefined) {
   const state = parseJsonSafe<any>(raw, null);
   const hist = state && Array.isArray(state.checkpointHistory) ? state.checkpointHistory : [];
   return hist
     .filter((cp: any) => cp && typeof cp === 'object')
-    .map((cp: any) => ({
-      checkpointId: cp.checkpointId ?? null,
-      title: cp.title ?? null,
-      type: cp.type ?? null,
-      question: cp.question ?? null,
-      passed: typeof cp.passed === 'boolean' ? cp.passed : null,
-      judgedBy: cp.judgedBy ?? null,
-      understanding: typeof cp.understanding === 'number' ? cp.understanding : null,
-      conceptName: cp.conceptName ?? null,
-      submittedAt: cp.submittedAt ?? null,
-    }));
+    .map((cp: any) => {
+      const options = (Array.isArray(cp.options) ? cp.options : [])
+        .filter((option: any) => option && typeof option === 'object')
+        .map((option: any) => ({
+          id: option.id != null ? String(option.id) : null,
+          text: option.text != null ? String(option.text) : null,
+        }));
+      // 新行写 selectedOptionIds；存量行可能只有 submittedOptionIds
+      const selectedRaw = Array.isArray(cp.selectedOptionIds)
+        ? cp.selectedOptionIds
+        : (Array.isArray(cp.submittedOptionIds) ? cp.submittedOptionIds : []);
+      const selectedOptionIds = selectedRaw.map(String);
+      return {
+        checkpointId: cp.checkpointId ?? null,
+        title: cp.title ?? null,
+        type: cp.type ?? null,
+        question: cp.question ?? null,
+        // 选项与学员选择：给运营复核用；没有选项的简答题不带空数组
+        ...(options.length ? { options } : {}),
+        ...(selectedOptionIds.length ? { selectedOptionIds } : {}),
+        passed: typeof cp.passed === 'boolean' ? cp.passed : null,
+        judgedBy: cp.judgedBy ?? null,
+        understanding: typeof cp.understanding === 'number' ? cp.understanding : null,
+        conceptName: cp.conceptName ?? null,
+        submittedAt: cp.submittedAt ?? null,
+      };
+    });
 }
 
 /** teachingState.extensionRuntime → 控制台视图（只在编排态 active 时给值）。
@@ -194,6 +363,10 @@ async function resolvePathView(path: any) {
     description: path.description || null,
     difficulty: path.difficulty || null,
     estimatedHours: path.estimatedHours ?? null,
+    /* 截止日（2026-10-28 数据审计）：库里 17 条路径带 deadline/deadlineText，
+       此前端视图不带 → 座舱路径头与「无截止」路径无法区分 */
+    deadline: path.deadline || null,
+    deadlineText: path.deadlineText || null,
     status: path.status || null,
     totalMilestones: path.totalMilestones || milestones.length || 0,
     completedMilestones: path.completedMilestones || 0,
@@ -498,6 +671,9 @@ async function buildTeachingConsole(session: any) {
         basisDist: (sessionLoadMeta.basisDist && typeof sessionLoadMeta.basisDist === 'object')
           ? sessionLoadMeta.basisDist as Record<string, number>
           : {},
+        bandDist: (sessionLoadMeta.bandDist && typeof sessionLoadMeta.bandDist === 'object')
+          ? sessionLoadMeta.bandDist as Record<string, number>
+          : {},
         perTurnCount: typeof sessionLoadMeta.perTurnCount === 'number' ? sessionLoadMeta.perTurnCount : null,
       }
     : null;
@@ -517,6 +693,7 @@ async function buildTeachingConsole(session: any) {
         status: goalConversation.status,
         ready,
         confidence: goalConfidence(goalConversation),
+        understanding: goalUnderstandingView(goalConversation),
         messageCount: goalMessages(goalConversation).length,
       }
     : null;
@@ -667,6 +844,7 @@ async function buildGoalConsole(conversation: any) {
     status: conversation.status,
     ready,
     confidence: goalConfidence(conversation),
+    understanding: goalUnderstandingView(conversation),
     messageCount: goalMessages(conversation).length,
   };
 

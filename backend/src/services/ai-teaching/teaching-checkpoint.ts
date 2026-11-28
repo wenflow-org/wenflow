@@ -1,5 +1,7 @@
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
+import { getAPIGateway } from '../../gateway/api-gateway';
+import type { ChatMessage } from '../../gateway/api-gateway';
 import type { TeachingSessionRecord } from './TeachingSessionRepository';
 import type { TeachingScenarioContext } from './TeachingContextBuilder';
 import type { AnchorProbePlan } from '../learner/anchor-probe';
@@ -19,9 +21,9 @@ import {
 import { simulatedNowOr } from '../../services/virtual-lab/simulation-clock-context';
 import {
   CHECKPOINT_MAX_ATTEMPTS,
-  checkpointRhythmMinTurns,
   normalizeForKeywordMatch,
   parseSessionArtifacts,
+  resolveUnderstandingReading,
   type CheckpointConceptAttribution,
 } from './checkpoint-shared';
 
@@ -73,6 +75,14 @@ export interface TeachingCheckpoint {
   conceptName?: string;
   conceptKey?: string;
   conceptSource?: CheckpointConceptAttribution['conceptSource'];
+  /**
+   * 复述问标记（2026-11-13 修复批 4，ASSESSMENT_REPEAT_RECALL 课堂聚类 5/5）：
+   * 发射时代码判定「答案键已在教师已说过的内容里逐字出现」——材料已被教师贴过标签，
+   * 该题是对已给口径的复述确认而非迁移检验。只标 `true`（缺省即 false，旧行天然兼容），
+   * 随 pending → checkpointHistory 留档，供下一题出题门槛读「上一问是否复述型」。
+   * 仅标记布尔、不含答案键，stripCheckpointAnswerKeys 原样保留。
+   */
+  answerAlreadyGiven?: true;
 }
 
 export interface CheckpointSubmitPayload {
@@ -87,26 +97,155 @@ export interface CheckpointSubmitResult {
   feedback: string;
   hint?: string;
   revision: number;
+  /**
+   * 答错重答时引擎就地换题面（#50，同 cpId）后的最新待答检查点（答案键已剥离）。
+   * 提交响应必须带回它：否则前端收掉旧卡后新题只有正文文本、渲染不出作答卡，
+   * 学员要么刷新页面（/detail 恢复路径）要么把答案当普通消息发（绕开代码裁决）。
+   * 答对/跳过/到顶强消时为 null（检查点已消费，无卡可挂）。
+   */
+  checkpoint?: TeachingCheckpoint | null;
+  /** 契约四件套随提交回合下发：小测是拿证据的主通道；出站已剥离答案键 */
+  lessonContract?: Record<string, any> | null;
+  lessonReport?: Record<string, any> | null;
+  exitTicket?: Record<string, any> | null;
+  branch?: Record<string, any> | null;
+  /** 课堂阶段摘要（提交回合下发；缺了前端阶段条会回落到「协议未生效」） */
+  lessonPhase?: Record<string, any> | null;
+  /** 本回合同步产出的板书/结构图/配图（缺席则白板卡在旧 revision，直到刷新） */
+  figures?: any[];
+  diagrams?: Array<{ engine: string; code: string; caption?: string | null }>;
+  images?: Array<{ url: string; caption?: string | null; prompt?: string; kind?: string | null }>;
+  /** 知识点与确认动作组 */
+  knowledgePoint?: string | null;
+  knowledgePoints?: any[];
+  confirmCheck?: { prompt?: string; actions: Array<{ label: string; message: string }> } | null;
+  /** 同伴伴学触发与完课信号 */
+  peerTriggered?: boolean;
+  peerMessage?: string | null;
+  peerStrategy?: string | null;
+  peerFollowUpQuestions?: string[];
+  isCompletion?: boolean;
 }
 
-export function shouldEmitCheckpoint(
-  session: { messages: Array<{ role: string; analysis?: any }> },
+export function shouldEmitCheckpoint(  session: {
+    messages: Array<{
+      role: string;
+      analysis?: any;
+      /** 兼容真实 TeachingSessionMessage：字符串标签（不是对象） */
+      knowledgePoint?: string | null;
+      knowledgePoints?: Array<{ name?: unknown; status?: unknown; progress?: unknown }> | null;
+    }>;
+  },
   teachingState: Record<string, any> | null | undefined,
 ): boolean {
   if (getPendingCheckpoint(teachingState)) return false;
   const stage = String(teachingState?.classroomContext?.stage?.current ?? '');
   if (stage === 'wrapup') return false;
+  // 首个教学回合不出题（2026-11-08 p-π案例外评实证：学生选了「先讲要点，再拿例子练」，
+  // 第一条教师回复就被编排层要求出题，学生什么都没学到先挨两道审讯题）。结构事实：
+  // 除开场欢迎语外教师还没有任何一条教学回复时，本节尚无可考的内容——出题节奏顺延。
+  const assistantCount = session.messages.filter((message) => message?.role === 'assistant').length;
+  if (assistantCount <= 1) return false;
   const lastAnalysis = [...session.messages].reverse().find((message) => message?.analysis)?.analysis;
-  const understanding = Number(lastAnalysis?.understanding);
-  // 无理解度读数不出题（没有可依据的观测；沿用旧行为）
-  if (!Number.isFinite(understanding)) return false;
-  // 出题时机与自评解耦（拍板 #10，2026-10-08）：理解度只调节奏、不再否决出题——
-  // <0.6 缩到 2 条消息优先探测（恰是此前 0.6 硬闸造成 0.71% vs 52.3% 候选率差的盲区），
-  // ≥0.6 维持 4 条消息常规节奏。
-  const lastTurn = Number(teachingState?.lastCheckpointTurn);
-  if (Number.isFinite(lastTurn)
-    && session.messages.length - lastTurn < checkpointRhythmMinTurns(understanding)) return false;
+  // 一条可依据的观测都没有（还没产生过 analysis）→ 不出题（沿用旧行为）。
+  if (!lastAnalysis) return false;
+  // ── 2026-11-11 第二刀：显性小测降频为「单焦点通关守门员」 ──
+  // 旧逻辑「understanding<0.6 → 2 条消息加速出题」已删除：学生懵的时候需要的是支架
+  // （scaffold/demonstrate），越懵越弹考题只会把挫败感拉满（CLT 反着用）。
+  // 新口径：每个当前焦点最多出 1 道「通关证明」，且只在上一轮已基本走通、准备收口时出；
+  // 过程验证交给隐性对话互动（co-create 判对即推进看板，见 teaching-turn 回合意图三分）。
+  const understanding = resolveUnderstandingReading(lastAnalysis.understanding);
+  const lastAssistant = [...session.messages].reverse().find((message) => message?.role === 'assistant');
+  const points = Array.isArray(lastAssistant?.knowledgePoints) ? lastAssistant.knowledgePoints : [];
+  const focusPoint = points.length > 0 ? points[points.length - 1] : null;
+  const focusName = typeof focusPoint?.name === 'string'
+    ? focusPoint.name
+    : (typeof lastAssistant?.knowledgePoint === 'string' ? lastAssistant.knowledgePoint : '');
+  const focusStatus = typeof focusPoint?.status === 'string' ? focusPoint.status : '';
+  const focusProgress = Number(focusPoint?.progress);
+  // ① 已收口（mastered）的焦点不再出题：答案已判，补一张卡只会多一次审讯。
+  if (focusStatus === 'mastered') return false;
+  // ② 单焦点一次：该焦点在本会话已经出过题（checkpointHistory 按概念归属匹配）→ 不再出。
+  //    teachingState.lastCheckpointConcept 是发射时的归属兜底：历史行可能因旧数据无归属
+  //    （2026-11-11 盘库真机：同一焦点出了 3 道唯一题），只看 history 会漏拦。
+  const history = Array.isArray(teachingState?.checkpointHistory) ? teachingState.checkpointHistory : [];
+  const focusKey = normalizeForKeywordMatch(focusName);
+  if (focusKey && history.some((row: any) => {
+    const rowName = String(row?.conceptName ?? row?.conceptKey ?? '');
+    return rowName.length > 0 && normalizeForKeywordMatch(rowName) === focusKey;
+  })) return false;
+  const lastCheckpointFocus = normalizeForKeywordMatch(teachingState?.lastCheckpointConcept);
+  if (focusKey && lastCheckpointFocus && lastCheckpointFocus === focusKey) return false;
+  // ③ 收口信号（以上一轮输出为准）：理解度 ≥ 0.7，或当前焦点 progress ≥ 60。
+  //    读数不可观测（null）时不用低值否决也不加速——无信号即不出题。
+  const nearClosure = (typeof understanding === 'number' && understanding >= 0.7)
+    || (Number.isFinite(focusProgress) && focusProgress >= 60);
+  if (!nearClosure) return false;
+  // ④ 待答票已在上方闸掉；「与 isCompletionCandidate 同轮」由引擎侧 `!completionReady`
+  //    兜底（teaching-turn-engine 的 checkpointEmissionEligible），此处不重复实现。
   return true;
+}
+
+/**
+ * 答错后的强制重测冷却（2026-11-24 真跑复盘）。
+ *
+ * 背景：契约缺证据时引擎会走 `forceCheckpoint` 旁路（teaching-turn-engine），
+ * 该旁路不受「单焦点一次 / 临界收口」闸门约束。真跑里学生同一 KC 连续答错 2 次、
+ * 已切进 intervention（allowCheckpoint=false），1 分钟后又被强制换题重测同一 KC：
+ * 2 道题 / 4 次作答全部落在同一个概念上，体感就是「每两轮挨一道审讯」。
+ *
+ * 口径：最近一次**代码判错**的检查点之后，至少要有 2 轮辅导（3 条教师回复：判错反馈 +
+ * 两轮教学）才允许再次强制出题；把「先辅导、再验证」写进代码，而不是只靠提示词。
+ * 正常出题闸门不受影响（understanding<0.7 时本来就不出题）。
+ */
+export const CHECKPOINT_RETRY_COOLDOWN_ASSISTANT_TURNS = 3;
+
+export function isCheckpointRetryCoolingDown(
+  session: { messages: Array<{ role?: string; timestamp?: string | Date | null }> },
+  teachingState: Record<string, any> | null | undefined,
+  cooldownTurns: number = CHECKPOINT_RETRY_COOLDOWN_ASSISTANT_TURNS,
+): boolean {
+  const history = Array.isArray(teachingState?.checkpointHistory) ? teachingState.checkpointHistory : [];
+  const lastFailed = [...history]
+    .reverse()
+    .find((row: any) => row && row.passed === false && row.voided !== true);
+  if (!lastFailed?.submittedAt) return false;
+  const failedAt = new Date(lastFailed.submittedAt).getTime();
+  if (!Number.isFinite(failedAt)) return false;
+  const assistantTurnsAfter = (session.messages || []).filter((message) => {
+    if (message?.role !== 'assistant' || !message.timestamp) return false;
+    const at = new Date(message.timestamp).getTime();
+    return Number.isFinite(at) && at > failedAt;
+  }).length;
+  return assistantTurnsAfter < cooldownTurns;
+}
+
+/**
+ * 契约缺口是否**只剩已判错的 KC**（2026-11-24 真跑复盘）。
+ *
+ * 真跑样本：本节唯一缺证据的 KC 就是「锁定钟点格读数」，而它已经在本会话被两个 cpId
+ * 判错 4 次。forceCheckpoint 每轮仍会为它出题——但学生刚被讲解/纠错后再答，拿到的
+ * 是「提示后通过」，本来就不满足「独立证据」；继续重测既补不上契约，也把课堂变成审讯。
+ *
+ * 口径：把 missingKcs + independentGapKcs 归一后，若每个目标 KC 都已有一次代码判错，
+ * 就不再用 forceCheckpoint 去追；本节以 met=false 诚实收口，把独立验证留给下一节。
+ * 只要还有一个「从未被判错」的缺口，就仍然允许强制出题（那才是真正缺证据的 KC）。
+ */
+export function hasOnlyAlreadyFailedGaps(
+  targets: unknown[],
+  teachingState: Record<string, any> | null | undefined,
+): boolean {
+  const normalize = (value: unknown) => normalizeForKeywordMatch(String(value ?? ''));
+  const normalizedTargets = [...new Set(targets.map(normalize).filter(Boolean))];
+  if (normalizedTargets.length === 0) return false;
+  const history = Array.isArray(teachingState?.checkpointHistory) ? teachingState.checkpointHistory : [];
+  const failed = new Set(
+    history
+      .filter((row: any) => row && row.passed === false && row.voided !== true)
+      .map((row: any) => normalize(row.conceptName ?? row.conceptKey))
+      .filter(Boolean),
+  );
+  return normalizedTargets.every((target) => failed.has(target));
 }
 
 /**
@@ -229,34 +368,98 @@ export function isDuplicateCheckpointQuestion(history: unknown, candidate: Check
   });
 }
 
+/* ──────────────── 复述问判定（2026-11-13 修复批 4，可复算门槛） ────────────────
+ * 课堂评审 ASSESSMENT_REPEAT_RECALL 聚类（重评 5/5 课全中）的病历单口径：教师先给出结论
+ * （贴标签），检查点再让学习者确认这个刚给出口径——答对只证明记住了口径，不证明会把口径
+ * 用到未被贴标签的新情形（迁移检验缺席）。提示词 rule 243 已把迁移定为出题默认形态，
+ * 这里给出它的**代码面可复算**判定，供编排层拦截「连续两问都复述已给答案」。
+ *
+ * 判定口径（纯函数，不碰 LLM）：检查点的答案键——选择题正确选项的文本、简答题要点词——
+ * 归一后在**教师已说过的内容**（此前各轮回复 + 本轮回复）里逐字出现 → 该题问的是已贴标签
+ * 材料。要点词/选项文本太短（<8 个归一字符）不参与：单个术语（如「显名否决权」）在教学
+ * 中必然出现过，按它判会把一切简答误判成复述；逐字结论（长语句）才是复述确认的可靠指纹。
+ * 无答案键（历史题只剩题面、选择题无 correctOptionIds）→ 判不了，返回 false（不误杀）。
+ */
+export interface CheckpointRecallCandidate {
+  options?: Array<{ id?: unknown; text?: unknown }>;
+  correctOptionIds?: string[];
+  expectedKeywords?: string[];
+}
+
+/** 归一后短于此的答案片段不参与复述比对（防「教学必然提过的术语」造成全量误判） */
+const RECALL_MIN_ANSWER_CHARS = 8;
+
+export function isCheckpointAnswerAlreadyGiven(
+  candidate: CheckpointRecallCandidate,
+  priorTeacherContent: string | Array<string | undefined | null>,
+): { recall: boolean; matched?: string } {
+  const correctIds = new Set(
+    (Array.isArray(candidate.correctOptionIds) ? candidate.correctOptionIds : []).map((id) => String(id)),
+  );
+  const fragments: string[] = [];
+  for (const option of Array.isArray(candidate.options) ? candidate.options : []) {
+    if (!correctIds.has(String(option?.id))) continue;
+    const normalized = normalizeForKeywordMatch(option?.text);
+    if (normalized.length >= RECALL_MIN_ANSWER_CHARS) fragments.push(normalized);
+  }
+  for (const keyword of Array.isArray(candidate.expectedKeywords) ? candidate.expectedKeywords : []) {
+    const normalized = normalizeForKeywordMatch(keyword);
+    if (normalized.length >= RECALL_MIN_ANSWER_CHARS) fragments.push(normalized);
+  }
+  if (fragments.length === 0) return { recall: false };
+  const scan = normalizeForKeywordMatch(
+    Array.isArray(priorTeacherContent) ? priorTeacherContent.filter(Boolean).join('\n') : priorTeacherContent,
+  );
+  if (!scan) return { recall: false };
+  const matched = fragments.find((fragment) => scan.includes(fragment));
+  return matched ? { recall: true, matched } : { recall: false };
+}
+
 export function summarizeCheckpointHistory(raw: unknown): {
   total: number;
   passed: number;
   failed: number;
   skipped: number;
+  voided: number;
   recent: Array<{ title: string; passed: boolean; skipped?: boolean; understanding?: number }>;
 } | null {
   const rows = Array.isArray(raw) ? raw : [];
   if (rows.length === 0) return null;
-  const passed = rows.filter((row) => row?.passed === true).length;
-  const skipped = rows.filter((row) => row?.skipped === true).length;
+  // 作废行（control.voidCheckpoint，2026-11-07）：教师侧撤销的题**既非通过也非失败**。
+  // 此前 voided 行无 skipped 标记 → 被算进 failed、并落进 recent 的 passed:false，而本摘要
+  // 是**唯一**会把检查点历史变成模型可见文本的出口（teaching-turn-shared.ts:145 注入
+  // scenario.checkpointHistory），提示词又要求「对 recent 里 passed=false 的点…改用另一种表征
+  // 再确认一次」（teaching-turn.yaml 的 checkpointHistory 条）——于是作废回合的下一轮，模型会把
+  // 刚作废的题换个说法再问一遍，正是作废通道要消除的形态。
+  // 口径：先按 voided 把行分成互斥两组（作废行只计入 voided，不再参与 passed/skipped/failed），
+  // 保证 total = passed + failed + skipped + voided 且 failed 永不为负；作废行也**不进 recent**
+  // （不构成“再确认”候选）。同题复问防护仍由 isDuplicateCheckpointQuestion 直读原始
+  // checkpointHistory 兜底，不依赖本摘要。skip（学生跳过）语义不变，仍留在 recent 里。
+  const voidedRows = rows.filter((row) => row?.voided === true);
+  const activeRows = rows.filter((row) => row?.voided !== true);
+  const passed = activeRows.filter((row) => row?.passed === true).length;
+  const skipped = activeRows.filter((row) => row?.skipped === true).length;
+  const voided = voidedRows.length;
   return {
     total: rows.length,
     passed,
-    failed: rows.length - passed - skipped,
+    failed: activeRows.length - passed - skipped,
     skipped,
-    recent: rows.slice(-5).map((row) => ({
-      title: String(row?.title ?? row?.checkpointId ?? ''),
-      passed: row?.passed === true,
-      ...(row?.skipped === true ? { skipped: true } : {}),
-      ...(typeof row?.understanding === 'number' ? { understanding: row.understanding } : {}),
-    })),
+    voided,
+    recent: activeRows
+      .slice(-5)
+      .map((row) => ({
+        title: String(row?.title ?? row?.checkpointId ?? ''),
+        passed: row?.passed === true,
+        ...(row?.skipped === true ? { skipped: true } : {}),
+        ...(typeof row?.understanding === 'number' ? { understanding: row.understanding } : {}),
+      })),
   };
 }
 
 export interface CheckpointCodeJudgement {
-  /** code = 代码按答案键裁决（独立传感器）；model-reference = 无答案键，退回模型/完成度派生（同步标记，不冒充独立） */
-  judgedBy: 'code' | 'model-reference';
+  /** code = 代码按答案键裁决（独立传感器）；model-rubric = 简答要点词面未全命中时的模型语义复核（2026-11-08 分级判分）；model-reference = 无答案键，退回模型/完成度派生（同步标记，不冒充独立） */
+  judgedBy: 'code' | 'model-rubric' | 'model-reference';
   passed: boolean;
   detail: string;
 }
@@ -280,7 +483,10 @@ export interface CheckpointCodeArbitration {
  * 从检查点历史（+ 本回合裁决）聚合 code 负证据（纯函数，供单测）。
  *
  * 口径：
- * - 只认 `judgedBy==='code'` 的行（独立传感器）；model-reference 派生判定与 skip 不构成负证据；
+ * - 只认 `judgedBy==='code'`（答案键裁决）与 `judgedBy==='model-rubric'`（2026-11-08 起简答
+ *   词面未全命中后的模型语义复核）的行——两者都是独立于教学回合模型自评的裁决；简答升级后
+ *   model-rubric 是该通道的**唯一**裁决来源，排除它会让简答负证据整体失明；
+ *   model-reference 派生判定与 skip 不构成负证据；
  * - 只认带 `conceptName` 归属的行（F1 修复轮 a 起落档；历史无归属行无法定位概念，不误伤）；
  * - **attempts_exhausted 不需单独通道**：它由同一检查点的失败作答行派生，失败行本身即负证据；
  * - 本回合裁决显式并入：merge 在判分落 checkpointHistory 之前执行（teaching-turn-engine 内
@@ -295,7 +501,7 @@ export function buildCheckpointCodeArbitration(
   const judged = new Set<string>();
   const rows = Array.isArray(history) ? history : [];
   for (const row of rows) {
-    if (!row || row.judgedBy !== 'code') continue;
+    if (!row || (row.judgedBy !== 'code' && row.judgedBy !== 'model-rubric')) continue;
     const name = typeof row.conceptName === 'string' ? row.conceptName.trim().toLowerCase() : '';
     if (!name) continue;
     judged.add(name);
@@ -304,7 +510,8 @@ export function buildCheckpointCodeArbitration(
   const currentName = typeof currentCheckpoint?.conceptName === 'string'
     ? currentCheckpoint.conceptName.trim().toLowerCase()
     : '';
-  if (currentVerdict?.judgedBy === 'code' && currentName) {
+  if (currentName && currentVerdict
+    && (currentVerdict.judgedBy === 'code' || currentVerdict.judgedBy === 'model-rubric')) {
     judged.add(currentName);
     if (currentVerdict.passed === false) failed.add(currentName);
   }
@@ -390,6 +597,103 @@ export function judgeCheckpointAnswer(
   };
 }
 
+/* ───────────── 简答分级判分（2026-11-08）───────────── */
+
+const SHORT_ANSWER_RUBRIC_JUDGE_SYSTEM_PROMPT = [
+  '你是检查点简答的语义判分器。给一道简答题、它的要点评分标准（rubric，每条要点可用「|」分隔同义写法）和学生的作答，判断学生作答是否**在语义上覆盖了全部要点**。',
+  '判定口径：',
+  '- 逐条要点判断：学生用自己的话、同义改写表达了该要点的意思即算覆盖，不要求逐字出现 rubric 写法；',
+  '- 全部要点都覆盖 → passed=true；任一要点没覆盖（答错、跑题、空泛套话、只复述题目）→ passed=false；',
+  '- 你只做语义覆盖判定，不评价文笔、不补充知识、不新增要点。',
+  '只输出一个 JSON 对象：{"passed": true或false, "reason": "一句话依据（≤60字，点出哪些要点已覆盖/缺失）"}',
+].join('\n');
+
+function defaultRubricJudgeCall(messages: ChatMessage[]): Promise<string> {
+  // 业务代码直连 APIGateway 的第二个登记点（scripts/check-llm-call-boundary.ts ALLOWED_DIRECT_CALLERS）。
+  // userId/traceId/sessionId 由 APIGateway.execute 从 getRequestContext() 继承，不丢追溯。
+  return getAPIGateway().execute(
+    { messages, temperature: 0, max_tokens: 400 },
+    { skillId: 'teaching-turn', agentId: 'skill:teaching-turn' },
+    { requestPath: 'ai-teaching/checkpoint-answer-judge' },
+  ).then((response) => response?.choices?.[0]?.message?.content || '');
+}
+
+/**
+ * 简答 rubric 语义复核：要点词面未全命中时的一次模型判定（temperature 0，要点键为出题时
+ * 预注册 + filterAnswerLeakingKeywords 过滤后的 rubric——不是判分现场现编，防自判）。
+ * 返回 null = 复核缺席（调用失败/输出非法/无作答），调用方保守保留 code 负裁决（现状行为）。
+ */
+export async function judgeShortAnswerByRubricModel(
+  checkpoint: Pick<TeachingCheckpoint, 'question' | 'expectedKeywords'>,
+  submission: { answerText?: string },
+  codeJudgement: CheckpointCodeJudgement,
+  judgeCall: (messages: ChatMessage[]) => Promise<string> = defaultRubricJudgeCall,
+): Promise<CheckpointCodeJudgement | null> {
+  const answerText = String(submission?.answerText || '').trim();
+  if (!answerText) return null;
+  const keywords = (checkpoint.expectedKeywords || []).map((raw) => String(raw ?? '')).filter(Boolean);
+  if (keywords.length === 0) return null;
+  const messages: ChatMessage[] = [
+    { role: 'system', content: SHORT_ANSWER_RUBRIC_JUDGE_SYSTEM_PROMPT },
+    {
+      role: 'user',
+      content: JSON.stringify({
+        question: String(checkpoint.question ?? ''),
+        rubric: keywords,
+        studentAnswer: answerText,
+        codeKeywordVerdict: { passed: codeJudgement.passed, detail: codeJudgement.detail },
+      }),
+    },
+  ];
+  try {
+    const raw = await judgeCall(messages);
+    const jsonText = String(raw || '').trim()
+      .replace(/^```(?:json)?/i, '')
+      .replace(/```\s*$/, '')
+      .trim();
+    const start = jsonText.indexOf('{');
+    const end = jsonText.lastIndexOf('}');
+    if (start < 0 || end <= start) throw new Error('RUBRIC_JUDGE_OUTPUT_NOT_JSON');
+    const parsed = JSON.parse(jsonText.slice(start, end + 1)) as { passed?: unknown; reason?: unknown };
+    if (typeof parsed.passed !== 'boolean') throw new Error('RUBRIC_JUDGE_OUTPUT_INVALID');
+    const reason = typeof parsed.reason === 'string' ? parsed.reason.slice(0, 120) : '';
+    return {
+      judgedBy: 'model-rubric',
+      passed: parsed.passed,
+      detail: `要点词面未全命中，模型语义复核：${parsed.passed ? '同义改写已覆盖要点' : '要点确有缺失'}${reason ? `（${reason}）` : ''}`,
+    };
+  } catch (error) {
+    recordDegradation({
+      source: 'ai-teaching/checkpoint-answer-judge',
+      faultCategory: /JSON|INVALID|OUTPUT/i.test(degradationCause(error)) ? 'PARSE_FAILED' : 'UNKNOWN',
+      severity: 'P3_NOTICE',
+      impactedDimensions: ['checkpoint-judgement'],
+      mitigationApplied: 'keep-code-keyword-verdict',
+      rootCauseMessage: degradationCause(error),
+    });
+    return null;
+  }
+}
+
+/**
+ * 分级判分入口（2026-11-08）：
+ * - 选择题：correctOption 确定性比对（不变，仍是独立传感器）；
+ * - 简答：要点词面**全命中** = 确定性正证据，直接采纳；**未全命中**不再当场判负
+ *   （同义改写 15/15 判负的根因），升级一次模型 rubric 语义复核；复核失败保守回退 code 负裁决。
+ */
+export async function resolveCheckpointJudgement(
+  checkpoint: Pick<TeachingCheckpoint, 'type' | 'question' | 'options' | 'correctOptionIds' | 'expectedKeywords'>,
+  submission: { selectedOptionIds?: string[]; answerText?: string },
+  base: CheckpointCodeJudgement | null,
+  judgeCall?: (messages: ChatMessage[]) => Promise<string>,
+): Promise<CheckpointCodeJudgement | null> {
+  if (!base || base.judgedBy !== 'code' || base.passed !== false) return base;
+  if (checkpoint.type !== 'short_answer') return base;
+  const modelVerdict = await judgeShortAnswerByRubricModel(checkpoint, submission, base, judgeCall);
+  // 复核缺席（失败/输出非法/无作答）→ 保守保留 code 负裁决（与升级前行为一致），不退回 model-reference
+  return modelVerdict ?? base;
+}
+
 /**
  * 证据 payload 的概念归属字段（F1 修复轮 a）：带归属才展开，无归属缺省（存量形状逐字节不变）。
  * 此前 checkpoint 证据 payload 不带 conceptKey（R1 H2：全库 0/5955）——失败证据无概念可挂，
@@ -405,19 +709,35 @@ function checkpointConceptPayloadFields(checkpoint: TeachingCheckpoint): Record<
 }
 
 /**
+ * `checkpoint:result` 证据的幂等键（确定性派生，不含时间戳）。
+ *
+ * 键空间与同域两条证据互不重叠：`checkpoint:result:<id>`（本键）、
+ * `checkpoint-attempt:<id>`、`anchor:<id>`——三者同属 @@unique([eventId, evidenceKey]) 命名空间，
+ * 必须逐字母不同，否则一次 upsert 会覆盖另一类证据。
+ */
+export function checkpointResultEventId(checkpointId: string): string {
+  return `checkpoint:${checkpointId}`;
+}
+
+/**
  * 检查点结果留痕（`learner_evidence` type=`checkpoint:result`）。
  *
  * 为什么单独留痕：这是**独立于 LLM 自评**的第一手观测（`judgedBy='code'` 时）——
  * 第 3 步的"目标成功率带"（§7 P1-1）与效度检验（§8 E5）都以它为输入。
  * 无答案键时也照记，但标 `judgedBy='model-reference'`，**不得**混进独立信号。
  * 置信度按来源给：code=0.95（可复算）、model-reference=0.6（模型派生，含自证风险）。
+ *
+ * 幂等（#173-1②）：`(eventId, evidenceKey)` 完全由 checkpointId 派生（**不含时间戳**），
+ * 重试/重放走 upsert 只更新同一行。此前 eventId 带 `at.getTime()`：网关超时后同一次提交重试
+ * 会新建一行，同一道题在证据表里叠加多条（成功率分母虚高、重放无法识别）。代价是同题的
+ * 多次作答收敛为「最新一次结果」这一行（历史逐次样本不再各自成行，见 #173-1 口径）。
  */
 export async function recordCheckpointResultEvidence(
   session: TeachingSessionRecord,
   checkpoint: TeachingCheckpoint,
   result: {
     passed: boolean;
-    judgedBy: 'code' | 'model-reference';
+    judgedBy: 'code' | 'model-rubric' | 'model-reference';
     detail: string | null;
     submission: { selectedOptionIds?: string[] };
     /**
@@ -432,42 +752,51 @@ export async function recordCheckpointResultEvidence(
   },
 ): Promise<void> {
   try {
-    const at = new Date();
-    await prisma.learner_evidence.create({
-      data: {
-        id: `lev_cp_${checkpoint.id}_${at.getTime()}`,
-        eventId: `checkpoint:${checkpoint.id}:${at.getTime()}`,
-        evidenceKey: `checkpoint:result:${checkpoint.id}`,
+    // 时间戳只进 `occurredAt`（观测时刻），**不进**幂等键：同 key 的重试必须命中同一行。
+    const at = simulatedNowOr();
+    const eventId = checkpointResultEventId(checkpoint.id);
+    const evidenceKey = `checkpoint:result:${checkpoint.id}`;
+    const payload = JSON.stringify({
+      checkpointId: checkpoint.id,
+      type: checkpoint.type,
+      passed: result.passed,
+      judgedBy: result.judgedBy,
+      detail: result.detail,
+      /** 判定通道置信度：code 可复算 0.95；model-rubric 为独立 rubric 复核 0.85（2026-11-08 分级判分）；model-reference 含自证风险 0.6（与行级 confidence 同源） */
+      judgeConfidence: result.judgedBy === 'code' ? 0.95 : result.judgedBy === 'model-rubric' ? 0.85 : 0.6,
+      // 概念归属（F1 修复轮 a）：失败证据知道自己是哪个概念的
+      ...checkpointConceptPayloadFields(checkpoint),
+      ...(result.submission.selectedOptionIds?.length
+        ? { selectedOptionIds: result.submission.selectedOptionIds }
+        : {}),
+      // #96：判分前的系统预测（用于校准表/阈值拟合）；source='none' 时 predictedMastery 为 null
+      ...(result.prediction
+        ? {
+            predictedMastery: result.prediction.predictedMastery,
+            predictionSource: result.prediction.source,
+            understanding: result.prediction.understanding,
+          }
+        : {}),
+    });
+    const confidence = result.judgedBy === 'code' ? 0.95 : result.judgedBy === 'model-rubric' ? 0.85 : 0.6;
+    await prisma.learner_evidence.upsert({
+      where: { eventId_evidenceKey: { eventId, evidenceKey } },
+      create: {
+        // 行 id 同键派生：重试不再产生第二个 `lev_cp_...` 副本
+        id: `lev_cp_${checkpoint.id}`,
+        eventId,
+        evidenceKey,
         userId: session.userId,
         pathId: session.learningPathId ?? null,
         taskId: session.taskId ?? null,
         sessionId: session.id,
         evidenceType: 'checkpoint:result',
-        payload: JSON.stringify({
-          checkpointId: checkpoint.id,
-          type: checkpoint.type,
-          passed: result.passed,
-          judgedBy: result.judgedBy,
-          detail: result.detail,
-          /** 判定通道置信度：code 可复算 0.95，model-reference 含自证风险 0.6（与行级 confidence 同源） */
-          judgeConfidence: result.judgedBy === 'code' ? 0.95 : 0.6,
-          // 概念归属（F1 修复轮 a）：失败证据知道自己是哪个概念的
-          ...checkpointConceptPayloadFields(checkpoint),
-          ...(result.submission.selectedOptionIds?.length
-            ? { selectedOptionIds: result.submission.selectedOptionIds }
-            : {}),
-          // #96：判分前的系统预测（用于校准表/阈值拟合）；source='none' 时 predictedMastery 为 null
-          ...(result.prediction
-            ? {
-                predictedMastery: result.prediction.predictedMastery,
-                predictionSource: result.prediction.source,
-                understanding: result.prediction.understanding,
-              }
-            : {}),
-        }),
-        confidence: result.judgedBy === 'code' ? 0.95 : 0.6,
+        payload,
+        confidence,
         occurredAt: at,
       },
+      // 答错重答 = 同一道题的下一次观测，按最新一次结果覆盖（唯一行，不叠加）
+      update: { payload, confidence, occurredAt: at },
     });
     logger.info('[AITeaching] 检查点结果留痕', {
       sessionId: session.id,
@@ -492,8 +821,50 @@ export async function recordCheckpointResultEvidence(
  *
  * 纪律：**只留痕、不改写**——不参与掌握/难度/信念判定，也不被现有信号消费（与锚题纪律一致）。
  * 幂等：同一 checkpointId 的终局唯一——(eventId, evidenceKey) 由 checkpointId 派生并命中唯一约束，
- * 收尾重试/重复触发只保留第一行（update 为空，终局不可变）。
+ * 收尾重试/重复触发只保留一行。
+ *
+ * 终局可升级（#173-1③）：此前 `update: {}` 让**第一行**永占——`unresolved`（收尾时仍挂起）
+ * 先落，则之后同一道题真答到顶的 `attempts_exhausted` 永远写不进去，「答不上来」被永久记成
+ * 「没等到作答」（测量口径失真：分母里这题的终局无法更正）。现在按终局强度单调升级：
+ * unresolved（最弱，仅表示没等到作答）< skipped / attempts_exhausted（学员侧终局）。
+ * 同级只保留第一行（不覆盖，重复触发仍幂等）。
  */
+const ATTEMPT_OUTCOME_RANK: Record<'skipped' | 'attempts_exhausted' | 'unresolved', number> = {
+  unresolved: 0,
+  skipped: 1,
+  attempts_exhausted: 1,
+};
+
+/** 读出口径的终局（payload 解析失败/形状异常 → null，按"无既有终局"处理）。 */
+export function parseAttemptOutcome(payload: unknown): 'skipped' | 'attempts_exhausted' | 'unresolved' | null {
+  if (typeof payload !== 'string' || !payload) return null;
+  try {
+    const parsed = JSON.parse(payload) as { outcome?: unknown };
+    const outcome = parsed?.outcome;
+    return outcome === 'skipped' || outcome === 'attempts_exhausted' || outcome === 'unresolved'
+      ? outcome
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 读已有 `checkpoint:attempt` 行的终局（读失败一律视为「无既有终局」）。
+ * best-effort 留痕域：读不到不该阻断写入——upsert 本身对同一 (eventId, evidenceKey) 幂等。
+ */
+async function readPriorAttemptOutcome(eventId: string, evidenceKey: string) {
+  try {
+    const existing = await prisma.learner_evidence.findUnique({
+      where: { eventId_evidenceKey: { eventId, evidenceKey } },
+      select: { payload: true },
+    });
+    return existing ? parseAttemptOutcome(existing.payload) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function recordCheckpointAttemptEvidence(
   session: TeachingSessionRecord,
   checkpoint: TeachingCheckpoint,
@@ -508,6 +879,27 @@ export async function recordCheckpointAttemptEvidence(
     const at = simulatedNowOr();
     const eventId = `checkpoint-attempt:${checkpoint.id}`;
     const evidenceKey = `checkpoint:attempt:${checkpoint.id}`;
+    const payload = JSON.stringify({
+      checkpointId: checkpoint.id,
+      type: checkpoint.type,
+      title: checkpoint.title,
+      outcome: result.outcome,
+      // 概念归属（F1 修复轮 a）：attempts_exhausted/skipped/unresolved 终局同样带归属
+      ...checkpointConceptPayloadFields(checkpoint),
+      ...(typeof result.attempts === 'number' ? { attempts: result.attempts } : {}),
+    });
+    // 终局强度单调：先看已有行的终局，弱于本次才允许升级（#173-1③）。
+    // 同级重复触发直接返回（幂等），更强的一行不被更弱的终局降级。
+    const priorOutcome = await readPriorAttemptOutcome(eventId, evidenceKey);
+    if (priorOutcome && ATTEMPT_OUTCOME_RANK[priorOutcome] >= ATTEMPT_OUTCOME_RANK[result.outcome]) {
+      logger.info('[AITeaching] 检查点尝试留痕已存在且终局不弱于本次，保留原行（幂等）', {
+        sessionId: session.id,
+        checkpointId: checkpoint.id,
+        priorOutcome,
+        outcome: result.outcome,
+      });
+      return;
+    }
     await prisma.learner_evidence.upsert({
       where: { eventId_evidenceKey: { eventId, evidenceKey } },
       create: {
@@ -519,21 +911,21 @@ export async function recordCheckpointAttemptEvidence(
         taskId: session.taskId ?? null,
         sessionId: session.id,
         evidenceType: 'checkpoint:attempt',
-        payload: JSON.stringify({
-          checkpointId: checkpoint.id,
-          type: checkpoint.type,
-          title: checkpoint.title,
-          outcome: result.outcome,
-          // 概念归属（F1 修复轮 a）：attempts_exhausted/skipped/unresolved 终局同样带归属
-          ...checkpointConceptPayloadFields(checkpoint),
-          ...(typeof result.attempts === 'number' ? { attempts: result.attempts } : {}),
-        }),
+        payload,
         confidence: 1,
         occurredAt: at,
       },
-      // 终局不可变：重复触发只保留第一行
-      update: {},
+      // 终局可升级（#173-1③）：unresolved → skipped/attempts_exhausted 就地更正同一行。
+      update: { payload, confidence: 1, occurredAt: at },
     });
+    if (priorOutcome) {
+      logger.info('[AITeaching] 检查点尝试留痕终局升级', {
+        sessionId: session.id,
+        checkpointId: checkpoint.id,
+        from: priorOutcome,
+        to: result.outcome,
+      });
+    }
     logger.info('[AITeaching] 检查点尝试留痕', {
       sessionId: session.id,
       checkpointId: checkpoint.id,
@@ -733,9 +1125,68 @@ export async function recordAnchorProbeResult(
 }
 
 /**
- * 剥离检查点答案键（客户端投影前调用）：答案键只用于服务端代码裁决，**绝不下发**。
- * 覆盖两处暴露面：`pendingCheckpoint` 本身，以及原样返回的 `teachingState`（其中也存了一份）。
+ * 检查点答案键的字段名：只用于服务端代码裁决，**任何客户端投影都不得携带**。
+ * 逐键剥离而**不是**按路径白名单下探——`teachingState` 里同一份答案键有多处副本
+ * （顶层 `pendingCheckpoint`、`checkpointHistory`、`sessionArtifacts`、
+ * `lastRuntimeEnvelope.artifact.control.checkpoint`，消息里还有历史 `promptDebug`），
+ * 白名单漏一处就是一次泄漏（240：`/detail` 的 `state.lastRuntimeEnvelope` 漏剥）。
  */
+const CHECKPOINT_ANSWER_KEY_NAMES = ['correctOptionIds', 'expectedKeywords'] as const;
+
+/**
+ * 递归剥离答案键（结构无关）。返回**新对象**，但只在真的删了键的分支上重建节点，
+ * 未命中的子树原样复用——既不修改入参（纯函数），也不为整棵树付出深拷贝代价。
+ */
+function stripAnswerKeysDeep(value: any): any {
+  if (!value || typeof value !== 'object') return value;
+  if (Array.isArray(value)) {
+    let changed = false;
+    const next = value.map((item) => {
+      const stripped = stripAnswerKeysDeep(item);
+      if (stripped !== item) changed = true;
+      return stripped;
+    });
+    return changed ? next : value;
+  }
+  let changed = false;
+  const next: Record<string, any> = {};
+  for (const key of Object.keys(value)) {
+    if ((CHECKPOINT_ANSWER_KEY_NAMES as readonly string[]).includes(key)) {
+      changed = true;
+      continue;
+    }
+    const item = value[key];
+    const stripped = stripAnswerKeysDeep(item);
+    if (stripped !== item) changed = true;
+    next[key] = stripped;
+  }
+  return changed ? next : value;
+}
+
+/**
+ * 消息行 → 客户端投影：剔除已停写的调试信封 + 剥离答案键。
+ *
+ * 为什么必须剔除而不是只剥键（#240）：存量行的 `promptDebug.rawModelOutput` /
+ * `extractedJson` / `attempts[].rawOutput` 是**模型原始输出的字符串**，里面同样嵌着
+ * `control.checkpoint.correctOptionIds`——按键名递归删只能删结构里的键，删不掉字符串里的副本。
+ * 该信封自 2026-10-08 起停写、前端只有类型声明无任何 UI 读取
+ * （见 routes/ai-teaching.routes.ts `promptDebugEnabled` 注释），故学习者侧出口直接不下发。
+ *
+ * 读侧出口不止一个：`/detail`（teaching-session-ops.getSessionDetail）与
+ * `/users/me/sessions`（routes/users.ts）都必须过这里——#240 的教训就是"只补一处"。
+ */
+export function projectMessagesForClient<T extends Record<string, any>>(messages: T[]): T[] {
+  if (!Array.isArray(messages)) return messages;
+  const withoutDebug = messages.map((message) => {
+    if (!message || typeof message !== 'object') return message;
+    const { promptDebug, peerDebug, ...rest } = message as Record<string, any>;
+    void promptDebug;
+    void peerDebug;
+    return rest as T;
+  });
+  return stripCheckpointAnswerKeys({ messages: withoutDebug }).messages;
+}
+
 /**
  * 消息响应里下发的 `checkpoint`：**必须先剥离答案键**。
  *
@@ -767,19 +1218,50 @@ export function inheritTeachingState<T extends Record<string, any>>(
   return { ...(previousTeachingState || {}), ...turnState };
 }
 
+/**
+ * 剥离检查点答案键（客户端投影前调用）：答案键只用于服务端代码裁决，**绝不下发**。
+ *
+ * 覆盖面是**结构无关**的：任意深度的 `correctOptionIds` / `expectedKeywords` 都会被删除——
+ * `pendingCheckpoint`、`checkpointHistory`、`sessionArtifacts`、
+ * `lastRuntimeEnvelope.artifact.control.checkpoint`（写侧保存的模型原始输出）等，白名单漏一处就是泄漏。
+ * 只删**结构里的键**：嵌在字符串（如存量 `promptDebug.rawModelOutput`）里的副本删不掉，
+ * 那种行必须在消息出口整份剔除调试信封（`projectMessagesForClient`）。
+ * 学员自己的作答（`submittedOptionIds` / `selectedOptionIds`）、`passed`、`options` 全部保留
+ * ——评估页回放小测要用这些。
+ */
 export function stripCheckpointAnswerKeys<T extends Record<string, any> | null | undefined>(teachingState: T): T {
   if (!teachingState || typeof teachingState !== 'object') return teachingState;
-  const clone: Record<string, any> = { ...(teachingState as Record<string, any>) };
-  const stripOne = (checkpoint: any) => {
-    if (!checkpoint || typeof checkpoint !== 'object') return checkpoint;
-    const { correctOptionIds, expectedKeywords, ...rest } = checkpoint;
-    void correctOptionIds;
-    void expectedKeywords;
-    return rest;
-  };
-  if (clone.pendingCheckpoint) clone.pendingCheckpoint = stripOne(clone.pendingCheckpoint);
-  if (clone.sessionArtifacts && typeof clone.sessionArtifacts === 'object' && clone.sessionArtifacts.pendingCheckpoint) {
-    clone.sessionArtifacts = { ...clone.sessionArtifacts, pendingCheckpoint: stripOne(clone.sessionArtifacts.pendingCheckpoint) };
-  }
-  return clone as T;
+  return stripAnswerKeysDeep(teachingState) as T;
+}
+
+/* ──────────── 出题附料确定性检测（修复批 11-②，交流体验评审 §20.4#2「盲答判对」） ────────────
+ * 病历单形态（u19 b211a517 轮 8-10）：教师在正文抛「下面哪个开头算先给落点？」——正文没贴
+ * 选项、本轮也没有 control.checkpoint（结构化选项由前端渲染），学员只能盲答，教师还先采认
+ * 「方向对」再补材料——盲答被计入正确，评估作废，学员学到「没材料也能答对」。
+ * 判定（可复算）：回复含选择题询问形态 + **三个豁免**（本轮有带 options 的 control.checkpoint /
+ * 正文有内联选项列表 A.B. 或 ①② / 非询问用法）→ 判「裸选择题」。引擎据此带修复指令重调一次，
+ * 复检仍缺→打遥测放行（提示词 rule 97/243 同域软约束兜底，绝不阻塞课堂）。
+ */
+
+const CHOICE_ASK_PATTERN
+  = /(?:下面|以下|如下|下列)[^。！？?]{0,24}(?:哪个|哪一[个项句条组帧行种])|(?:从中|在其中)?(?:选一[个下]|选出最|选出正确)/;
+
+const INLINE_OPTIONS_PATTERN = /A[.、:：][^?？。]{1,60}B[.、:：]/;
+const INLINE_CIRCLED_COUNT_THRESHOLD = 2;
+
+export function findUnfurnishedChoiceQuestion(
+  reply: string | null | undefined,
+  hasStructuredCheckpointWithOptions: boolean,
+): { bare: true; snippet: string } | null {
+  const text = String(reply ?? '');
+  if (!text || hasStructuredCheckpointWithOptions) return null;
+  const ask = text.match(CHOICE_ASK_PATTERN);
+  if (!ask) return null;
+  if (INLINE_OPTIONS_PATTERN.test(text)) return null;
+  const circled = text.match(/[①②③④⑤]/g);
+  if (circled && circled.length > INLINE_CIRCLED_COUNT_THRESHOLD) return null;
+  // 摘出含询问形态的那句话供修复指令/遥测引用
+  const sentence = text.split(/(?<=[。！？?!])/).find((part) => CHOICE_ASK_PATTERN.test(part))
+    ?? ask[0];
+  return { bare: true, snippet: sentence.trim().slice(0, 120) };
 }

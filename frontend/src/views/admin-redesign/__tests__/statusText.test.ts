@@ -147,8 +147,8 @@ describe('pathActionText（HTTP path → 中文动作，兜底老审计行）', 
   it('管理侧写入的老审计行不再印接口路径（2026-10-23 运营视角）', () => {
     expect(pathActionText('/api/admin/api-config', 'PUT')).toBe('修改模型接入配置');
     expect(pathActionText('/api/admin/field-routings/routings/skill%3Ateaching-turn/control.shouldTriggerPeer', 'PATCH')).toBe('修改字段路由');
-    expect(pathActionText('/api/admin/prompt-lab/core/session-wrapup/field/summary.topicSummary', 'PATCH')).toBe('修改 Prompt 字段');
-    expect(pathActionText('/api/admin/skills/stage-designer/test', 'POST')).toBe('测试 Skill');
+    expect(pathActionText('/api/admin/prompt-lab/core/teaching-wrapup/field/summary.topicSummary', 'PATCH')).toBe('修改 Prompt 字段');
+    expect(pathActionText('/api/admin/skills/path-task-design/test', 'POST')).toBe('测试 Skill');
     expect(pathActionText('/api/admin/api-config/test-model', 'POST')).toBe('测试模型连通性');
   });
 
@@ -173,13 +173,25 @@ describe('targetTypeText（审计目标类型）', () => {
     expect(targetTypeText('plugin')).toBe('插件');
   });
 
+  /* 2026-11-02 评审：后端这些路由也会写审计（prompt-lab / learning-content / api-config /
+     mcp / infra-models / notifications / skill-model-configs），漏映射就在「目标类型」列直出英文 */
+  it('后端会写进审计、但此前漏映射的取值', () => {
+    expect(targetTypeText('skill')).toBe('技能');
+    expect(targetTypeText('skill-model-config')).toBe('技能模型配置');
+    expect(targetTypeText('learning-path')).toBe('学习路径');
+    expect(targetTypeText('api-config')).toBe('接入配置');
+    expect(targetTypeText('infra-models')).toBe('基础模型');
+    expect(targetTypeText('mcp-tool')).toBe('MCP 工具');
+    expect(targetTypeText('notification')).toBe('站内通知');
+  });
+
   it('空值 → —', () => {
     expect(targetTypeText('')).toBe('—');
     expect(targetTypeText(null)).toBe('—');
   });
 
   it('未知类型回退原文', () => {
-    expect(targetTypeText('skill')).toBe('skill');
+    expect(targetTypeText('whatever-new-type')).toBe('whatever-new-type');
   });
 });
 
@@ -268,13 +280,14 @@ describe('sessionProgress（教学会话进度列单源：任务 x/y + 迷你条
     expect(sessionProgressPct(null)).toBe(null);
   });
 
-  it('文本 = 任务 x/y；中断「中断于 x/y」；完成「结束于 x/y」；无数据 → —', () => {
+  /* 2026-11-02 P2-4：三种状态都要带单位「任务」——裸 x/y 与同屏「里程碑 x/y」无法分辨 */
+  it('文本 = 任务 x/y；中断「中断于任务 x/y」；完成「结束于任务 x/y」；无数据 → —', () => {
     expect(sessionProgressText(p, 'active')).toBe('任务 3/5');
-    expect(sessionProgressText(p, 'completed')).toBe('结束于 3/5');
-    expect(sessionProgressText(p, 'succeeded')).toBe('结束于 3/5');
-    expect(sessionProgressText(p, 'failed')).toBe('中断于 3/5');
-    expect(sessionProgressText(p, 'timeout')).toBe('中断于 3/5');
-    expect(sessionProgressText(p, 'finalization_failed')).toBe('中断于 3/5');
+    expect(sessionProgressText(p, 'completed')).toBe('结束于任务 3/5');
+    expect(sessionProgressText(p, 'succeeded')).toBe('结束于任务 3/5');
+    expect(sessionProgressText(p, 'failed')).toBe('中断于任务 3/5');
+    expect(sessionProgressText(p, 'timeout')).toBe('中断于任务 3/5');
+    expect(sessionProgressText(p, 'finalization_failed')).toBe('中断于任务 3/5');
     expect(sessionProgressText(null, 'active')).toBe('—');
     expect(sessionProgressText({ taskIndex: 9, totalTasks: 5, milestoneIndex: 1, totalMilestones: 4 }, 'active')).toBe('任务 5/5');
   });
@@ -302,19 +315,19 @@ describe('sessionProgress（教学会话进度列单源：任务 x/y + 迷你条
   });
 
   it('进度 title：taskIndex 是 1-based，0 表示没进到任务——如实说，不 clamp 成「第 1 个」', () => {
-    expect(sessionTaskPositionText(p)).toBe('第 3 个任务（共 5 个）');
-    expect(sessionTaskPositionText({ taskIndex: 0, totalTasks: 4, milestoneIndex: 1, totalMilestones: 3 })).toBe('未进入具体任务（共 4 个）');
+    expect(sessionTaskPositionText(p)).toBe('第 3 个任务（本阶段共 5 个）');
+    expect(sessionTaskPositionText({ taskIndex: 0, totalTasks: 4, milestoneIndex: 1, totalMilestones: 3 })).toBe('未进入具体任务（本阶段共 4 个）');
     // 越界（数据脏）夹到总数，不显示「第 9 个（共 5 个）」
-    expect(sessionTaskPositionText({ taskIndex: 9, totalTasks: 5, milestoneIndex: 1, totalMilestones: 3 })).toBe('第 5 个任务（共 5 个）');
+    expect(sessionTaskPositionText({ taskIndex: 9, totalTasks: 5, milestoneIndex: 1, totalMilestones: 3 })).toBe('第 5 个任务（本阶段共 5 个）');
     expect(sessionTaskPositionText(null)).toBe('');
     expect(sessionTaskPositionText({ taskIndex: 1, totalTasks: 0, milestoneIndex: 0, totalMilestones: 0 })).toBe('');
   });
 
   it('进度 title 全文：可选带里程碑前缀；无任务维度给空串（调用方不挂空 title）', () => {
-    expect(sessionProgressTitle(p)).toBe('第 3 个任务（共 5 个）');
-    expect(sessionProgressTitle(p, { withMilestone: true })).toBe('阶段 2/4 · 第 3 个任务（共 5 个）');
+    expect(sessionProgressTitle(p)).toBe('第 3 个任务（本阶段共 5 个）');
+    expect(sessionProgressTitle(p, { withMilestone: true })).toBe('阶段 2/4 · 第 3 个任务（本阶段共 5 个）');
     // 里程碑读数缺失时不硬写「阶段 0/0」
-    expect(sessionProgressTitle({ taskIndex: 2, totalTasks: 5, milestoneIndex: 0, totalMilestones: 0 }, { withMilestone: true })).toBe('第 2 个任务（共 5 个）');
+    expect(sessionProgressTitle({ taskIndex: 2, totalTasks: 5, milestoneIndex: 0, totalMilestones: 0 }, { withMilestone: true })).toBe('第 2 个任务（本阶段共 5 个）');
     expect(sessionProgressTitle(null, { withMilestone: true })).toBe('');
   });
 });

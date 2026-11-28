@@ -14,10 +14,13 @@ import { learnerProjectionService } from '../learner/LearnerProjectionService';
 import { decideTaskDifficulty, resolveBaselineLevel } from '../learner/TaskDifficultyAdjustmentService';
 import { classifyLoad } from '../learning/learning-load-verdict';
 import { resolveSuccessBandVerdict } from '../learner/independent-success-band.service';
-import type { TeachingLearnerProjection } from '../../agents/learner-model-agent/types';
+import type { TeachingLearnerProjection } from '../../agents/profile-learner-model-agent/types';
 import { executeSkill } from '../../skills';
-import { learningPredictorDefinition, type LearningPredictorOutput } from '../../skills/learning-predictor';
+import { learningPredictorDefinition, type LearningPredictorOutput } from '../../skills/profile-learning-predict';
+import { getRequestContext, runInAgentScope } from '../../gateway/api-gateway/context';
+import { AI_TEACHING_AGENT_ID } from './teaching-turn-shared';
 import { predictionCalibrationService } from '../learner/PredictionCalibrationService';
+import { loadRetrievabilityHints } from './retention-hints';
 import { getActiveForConcepts } from '../learner/misconception-ledger.service';
 import type { ReviewPlan } from '../memory/review-plan.service';
 import { buildMasteredLastSeenAtMap } from './anchor-probe-emit';
@@ -33,7 +36,6 @@ import {
   determineTaskMode,
   fetchGraphNeighbors,
   normalizeConcept,
-  parseLearningObjectives,
   parsePathSummary,
   pickPrerequisiteConcepts,
   resolveTaskConceptFromPath,
@@ -44,6 +46,7 @@ import {
   computeTemporalGap,
   fetchLatestPriorSessionEndTime,
   fetchPriorLearningRecap,
+  readPreviousLessonReport,
   readRecentFrustrationStreak,
   resolveTemporalLongGapThresholdDays,
 } from './teaching-context-recap';
@@ -51,8 +54,11 @@ import {
   buildPlannedMisconceptionRows,
   buildTeachingStrategyGuidance,
   resolveActiveTaskMaterialExcerpts,
+  resolveEntryStateForTeaching,
   resolvePathMaterialsForTeaching,
+  resolvePathTopologyForTeaching,
   resolveSchoolAnchorForTeaching,
+  resolveTaskMaterialPayloadForTeaching,
   resolveTaskMisconceptionHints,
 } from './teaching-context-materials';
 import type {
@@ -68,11 +74,23 @@ export async function loadLearnerSnapshotForContext(
   input: LearnerSnapshotRefreshInput,
   options?: { forceLearnerSnapshotRefresh?: boolean },
 ) {
+  /* 2026-11-09 画像链路核查：教学开课默认走 getLatest，而它的持久化投影允许 10 分钟陈旧——
+     一次课只取一次快照，却可能看不到上节课刚写入的掌握度/证据。这里把可接受陈旧度收紧到 60s：
+     一节课的启动成本可以接受一次重算，但不能用旧画像做开场与难度决策。
+     收束终评仍走 forceLearnerSnapshotRefresh（无条件重算）。 */
   return options?.forceLearnerSnapshotRefresh
     ? learnerSnapshotRefreshService.refresh(input)
-    : learnerSnapshotRefreshService.getLatest(input);
+    : learnerSnapshotRefreshService.getLatest(input, { maxAgeMs: 60_000 });
 }
 
+/**
+ * 教学场景上下文装配 —— **teaching-agent 的编排边界**。
+ *
+ * #185：本函数内会调用静态归属别的 agent 的 skill（`skill:profile-learning-predict` 归属
+ * profile-agent），但真实调用方是教学链。这里显式进入 teaching-agent 作用域，
+ * skill span 的 callerAgent 因此记 teaching-agent，而不是静态 owner——否则会被写成
+ * 「profile-agent → skill:profile-learning-predict」这种归属扁平化的假边。
+ */
 export async function buildTeachingScenarioContext(
   userId: string,
   taskId: string,
@@ -81,10 +99,43 @@ export async function buildTeachingScenarioContext(
   options?: {
     /**
      * #52 P-26 ①：终评（wrapup/收束）必须用**收束时刻重算**的快照，
-     * 不能复用本轮判「是否可完成」时读到的缓存快照。终评先于判完成的旧口径
+     * 不能复用本轮判「是否可完成」时读到缓存的快照。终评先于判完成的旧口径
      * 会让「判完成看到的掌握度」与「终评写回的掌握度」错位。
      */
     forceLearnerSnapshotRefresh?: boolean;
+    /**
+     * 学习表现预测并行化（2026-11-26）：true 时不 await 预测，改挂在 `context.pendingLearnerPrediction`
+     * 上由调用方在合适的时点 await（教学回合与板书设计并行）。其余调用方缺省同步，行为不变。
+     */
+    deferPrediction?: boolean;
+  }
+): Promise<TeachingScenarioContext> {
+  return runInAgentScope(AI_TEACHING_AGENT_ID, () => buildTeachingScenarioContextImpl(
+    userId,
+    taskId,
+    previousSession,
+    interactionMeta,
+    options,
+  ));
+}
+
+async function buildTeachingScenarioContextImpl(
+  userId: string,
+  taskId: string,
+  previousSession?: TeachingSessionRecord | null,
+  interactionMeta?: InteractionMetaRecord | null,
+  options?: {
+    /**
+     * #52 P-26 ①：终评（wrapup/收束）必须用**收束时刻重算**的快照，
+     * 不能复用本轮判「是否可完成」时读到缓存的快照。终评先于判完成的旧口径
+     * 会让「判完成看到的掌握度」与「终评写回的掌握度」错位。
+     */
+    forceLearnerSnapshotRefresh?: boolean;
+    /**
+     * 学习表现预测并行化（2026-11-26）：true 时不 await 预测，改挂在 `context.pendingLearnerPrediction`
+     * 上由调用方在合适的时点 await（教学回合与板书设计并行）。其余调用方缺省同步，行为不变。
+     */
+    deferPrediction?: boolean;
   }
 ): Promise<TeachingScenarioContext> {
   const task = await prisma.subtasks.findUnique({
@@ -128,6 +179,10 @@ export async function buildTeachingScenarioContext(
     scope: 'teaching' as const,
   };
   const learnerSnapshot = await loadLearnerSnapshotForContext(learnerSnapshotInput, options);
+  // 独立成功率带（§7 P1-1）：只用**代码裁决**的检查点结果驱动档位；
+  // 无样本 → hold → 退回旧的 canIncrease 口径（行为与改造前一致）。
+  // 2026-11-21 提升为变量：同一次代码裁决结果还要作为预测器硬证据（checkpointEvidence）复用，不再重复查询。
+  const successBand = await resolveSuccessBandVerdict(userId, { pathId: path.id }).catch(() => null);
   const learnerProjection = learnerProjectionService.toTeachingProjection(learnerSnapshot, {
     // 任务级难度：由学习者状态（课内=本路径、全局=总负担）确定档位，代码判定、可审计（不用 LLM）
     taskDifficulty: decideTaskDifficulty({
@@ -150,15 +205,14 @@ export async function buildTeachingScenarioContext(
       // 情感（软传感器，§4.5）：取**上一节课**留下的连续受挫轮数——软传感器只允许降档/减速，
       // 服务内部把它归入 LOAD_BASED_DECREASE_REASONS（结构上不可能成为升档依据）。
       recentFrustrationStreak: readRecentFrustrationStreak(previousSession),
-      // 独立成功率带（§7 P1-1）：只用**代码裁决**的检查点结果驱动档位；
-      // 无样本 → hold → 退回旧的 canIncrease 口径（行为与改造前一致）
-      successBand: await resolveSuccessBandVerdict(userId, { pathId: path.id }).catch(() => null),
+      successBand,
     }),
   });
   // Q8 延迟锚题数据供给修复：从**未截断**的权威来源为所有已掌握概念派生 lastSeenAt。
-  // 优先 currentPath.conceptStates（全量、正是 masteredConcepts 的出处），再并入全局账本；
-  // 两条都不受 recentConceptLedger.slice(0,12)（乃至账本内部 40/60 条）截断——否则排在后面的
-  // 老概念永远拿不到时间戳，延迟锚题在真实长跑中永不触发。只在此处查表（probe 保持纯函数无 I/O）。
+  // 优先 currentPath.conceptStates（**本路径全量**，正是 masteredConcepts 的出处）；再并入全局账本
+  // ——但注意 globalBackground.conceptLedger 是**已按 lastSeenAt 排序并截断到 60 条**的产物
+  // （issue #156），跨路径的老概念可能不在其中，因此全量覆盖只能靠 conceptStates。
+  // 两条都不是 recentConceptLedger.slice(0,12) 的子集。只在此处查表（probe 保持纯函数无 I/O）。
   const anchorMasteredLastSeenAt = buildMasteredLastSeenAtMap(
     [
       ...(learnerSnapshot.knowledgeMemory.currentPath?.conceptStates ?? []),
@@ -167,11 +221,14 @@ export async function buildTeachingScenarioContext(
     learnerSnapshot.knowledgeMemory.globalSignals.masteredConcepts,
   );
   const resolvedConcept = resolveTaskConceptFromPath(task, path);
-  const persistedLearningObjectives = parseLearningObjectives((task as any).learningObjectives);
   const taskKnowledgeSeeds = buildTaskKnowledgeSeeds({ task, path, resolvedConcept });
-  const primaryConcepts = persistedLearningObjectives.length > 0
-    ? persistedLearningObjectives
-    : taskKnowledgeSeeds.map((point) => point.name).slice(0, 2);
+  // issue #193：subtasks.learningObjectives 在主链生成里结构性为空——core/path-task-design.yaml 明令
+  // 「不要输出 learningObjectives」，stage-enrichment 每个 subtask 写 null，实测 2037/2037 为空；
+  // 曾把它当 primaryConcepts 的「首选源」是一段永远走不到的次优分支。这里把 fallback 定为唯一路径：
+  // 本课概念一律取 KC 种子（取不到 KC 时 buildTaskKnowledgeSeeds 回落任务 canonical 概念）。
+  // 同一字段在 determineTaskMode 侧的消费点也已移除（#193 复核）：PF 判据不再挂在这条恒空分支上，
+  // 见 teaching-context-knowledge.ts determineTaskMode 头注。
+  const primaryConcepts = taskKnowledgeSeeds.map((point) => point.name).slice(0, 2);
   // 前置概念：`prerequisiteGaps` 本来就是按**本任务**的上游闭包算出来的，`source==='graph'` 可直接采用。
   // 回落口径（`source==='fallback'`）给的是"本任务自身薄弱概念"，不是前置 → 只保留能对上本课概念的（旧行为）。
   // 锚点不再只依赖 `primaryConcepts`：它曾恒为空，使这一格结构性永远为空（2026-09-23 修）。
@@ -237,7 +294,7 @@ export async function buildTeachingScenarioContext(
     taskProfile,
     graphNeighbors,
   });
-  // 本课知识组件（kc-mapper 拆出的最小单元）：既是注入字段，也参与误解台账检索——
+  // 本课知识组件（path-kc-mapping 拆出的最小单元）：既是注入字段，也参与误解台账检索——
   // 台账的 conceptKey 往往就是 KC 名（教学回合按 KC 粒度报误解），只按上面三个概念槽位去查
   // 会一条都拉不到；模型看不到既往标签就只能每轮重编一个 hypothesis（实测 22 行里 6 行标签为 null）。
   const taskKcs = resolveTaskKcsFromPath(task, path);
@@ -376,6 +433,10 @@ export async function buildTeachingScenarioContext(
       description: task.description || null,
       acceptanceCriteria: (task as any).acceptanceCriteria || null,
     },
+    // 2026-11-25 去时间化：任务分钟不再进课堂契约。它是生成期的估算，不是学习者给的
+    // 硬约束；带进课堂会让模型到点收束，把一场完整争论切成两半。
+    // 课堂材料本体（2026-11-18）：与 description 分离；缺失时退回旧行为（按 description 组织）
+    taskMaterialPayload: resolveTaskMaterialPayloadForTeaching(path.aiPromptTemplate, task.id),
     teachingStrategyGuidance: buildTeachingStrategyGuidance(taskProfile),
     cognitiveFrame,
     canStartLearning,
@@ -388,6 +449,10 @@ export async function buildTeachingScenarioContext(
       currentTaskOrder,
       totalTasksInMilestone: orderedTasks.length,
     },
+    // 起步段标记（2026-11-22 Phase 4 缝隙修复）：契约下落库模板的 entryState 已退场（恒缺席），
+    // 探索起步段改由持久化拓扑派生——pathTopology==='exploratory' 是课堂唯一的起步段信号。
+    entryState: resolveEntryStateForTeaching(path.aiPromptTemplate)
+      ?? (resolvePathTopologyForTeaching(path.aiPromptTemplate) === 'exploratory' ? 'exploratory' : null),
     schoolAnchor: resolveSchoolAnchorForTeaching(path.aiPromptTemplate) ?? { background: null, baselineEvidence: null },
     learnerPersona,
     learningState: learningState ? {
@@ -426,7 +491,7 @@ export async function buildTeachingScenarioContext(
     interactionProfile: buildInteractionProfile(interactionMeta, previousSession?.messages ?? []),
     learnerPrediction: null,
     priorMisconceptions,
-    taskMode: determineTaskMode(task, persistedLearningObjectives, cognitiveFrame),
+    taskMode: determineTaskMode(task, cognitiveFrame),
     behavioralProfile,
   };
 
@@ -434,25 +499,81 @@ export async function buildTeachingScenarioContext(
   // - 已有该任务未回写的预测记录 → 复用（重试/恢复不重复调 LLM）
   // - 无 → await LLM 预测（≤8s，超时降级 null）→ 记录校准行
   // - 失败/超时 → null，教学照常
-  context.learnerPrediction = await buildLearnerPrediction(userId, path.id, task.id, milestone?.id, previousSession?.id, {
+  // 2026-11-26：预测不再挡在回合关键路径上（options.deferPrediction）——它只是语气的软提示，实测模型
+  // p50 就压在 8s 天花板上（实录 7 次尝试 7 次全败，白等 56s），现在与板书设计并行，超时也抬到 15s。
+  const previousLessonReport = readPreviousLessonReport(previousSession);
+  const retentionHints = await loadRetrievabilityHints(userId);
+  const hardEvidence = {
+    contractGaps: previousLessonReport,
+    checkpointEvidence: successBand && successBand.sample > 0
+      ? { rate: successBand.rate, sample: successBand.sample }
+      : undefined,
+    retentionHints: retentionHints.length > 0 ? retentionHints : undefined,
+    paceMode: (learnerSnapshot.learningControlState as { paceMode?: 'recover' | 'push' | 'steady' } | null | undefined)?.paceMode,
+  };
+  const predictionCall = () => buildLearnerPrediction(userId, path.id, task.id, milestone?.id, previousSession?.id, {
     fatigueSignal: learningState ? classifyLoad({ ktl: learningState.ktl, lf: learningState.lf }).fatigueRisk : undefined,
+    // issue #194：摘要取自本次教学上下文已加载的画像快照，与 conceptLedger 等同一数据源；
+    // 预测器不再自己查 learner_evidence（旧行为见 fetchLatestKnowledgeSummary 已删除）。
+    knowledgeStateSummary: learnerSnapshot.knowledgeMemory.globalBackground.knowledgeStateSummary,
     taskContext: {
       title: task.title,
       knowledgeType: (task as any).knowledgeType,
       learningObjectives: primaryConcepts,
     },
+    hardEvidence,
   });
+  if (options?.deferPrediction) {
+    // 并行模式：先把上下文交回去，预测结果由调用方在合适的时点 await（引擎与板书设计并行）。
+    // buildLearnerPrediction 内部吞掉全部异常、只会 resolve，这里不会产生无人接住的 rejection。
+    (context as typeof context & { pendingLearnerPrediction?: Promise<void> }).pendingLearnerPrediction =
+      predictionCall().then((prediction) => {
+        context.learnerPrediction = prediction;
+      });
+  } else {
+    context.learnerPrediction = await predictionCall();
+  }
 
   return context;
 }
 
-/** 预测超时（LLM 调用 3-8s，8s 封顶保证会话创建不被拖死） */
-const PREDICTION_TIMEOUT_MS = 8000;
+/** 预测超时：实测模型 p50≈8–10s（7.5s 成功 1 次、8.05s 超时 7 次），8s 封顶等于 0% 成功率 */
+export const PREDICTION_TIMEOUT_MS = 15000;
 /** 实证可靠性的最低样本数：低于此值不给 reliability（防小样本误导） */
 export const PREDICTION_RELIABILITY_MIN_SAMPLE = 5;
+/**
+ * 预测复用的新鲜度上限（issue #182）：任务长期不完成时 outcome 恒为 null，无时间窗则
+ * 陈旧预测被无限期复用、且命中缓存后不再调预测器。超期视为陈旧，重新预测。
+ */
+const PREDICTION_REUSE_TTL_MS = 24 * 60 * 60 * 1000;
+/** 预测失败后的短时冷却（issue #182）：预测器持续故障时避免每个回合都白等一次超时 */
+const PREDICTION_FAILURE_COOLDOWN_MS = 60 * 1000;
+/**
+ * 超时专用冷却（2026-11-26）：预测器持续比超时线慢时，60s 的通用冷却刚好在一两个回合后就过期，
+ * 于是每回合都原样再等一次。超时按 10 分钟冷却——预测只是语气的软提示，不值得每回合再赌一次。
+ */
+const PREDICTION_TIMEOUT_COOLDOWN_MS = 10 * 60 * 1000;
+/** 失败冷却登记（进程内，`userId:taskId` → 冷却截止时刻；多实例各自维护，最坏只是多试几次） */
+const predictionFailureCooldown = new Map<string, number>();
 
-/** 幂等获取/生成学习表现预测：优先复用未回写记录，否则调 LLM 并记录（超时→null） */
-async function buildLearnerPrediction(
+/** 登记一次预测失败，短时内不再重试（清理过期项，避免 Map 无界增长）；`cooldownMs` 缺省用通用冷却 */
+function markPredictionFailure(cooldownKey: string, cooldownMs: number = PREDICTION_FAILURE_COOLDOWN_MS): void {
+  const now = Date.now();
+  predictionFailureCooldown.set(cooldownKey, now + cooldownMs);
+  if (predictionFailureCooldown.size > 1000) {
+    for (const [key, until] of predictionFailureCooldown) {
+      if (until <= now) predictionFailureCooldown.delete(key);
+    }
+  }
+}
+
+/**
+ * 幂等获取/生成学习表现预测：优先复用**新鲜且未回写**的记录，否则调 LLM 并记录。
+ * issue #182：①复用加时间窗（TTL）；②超时走 executor 硬超时（抛 SKILL_TIMEOUT → 计入
+ * profile-learning-predict 失败率）并在超时后中止底层请求（不再任其烧 token）；③失败由 debug
+ * 升级为 warn 并对该 task 短时冷却；④客户端断开信号并入，保留请求级取消的既有行为。
+ */
+export async function buildLearnerPrediction(
   userId: string,
   pathId: string,
   taskId: string,
@@ -461,42 +582,109 @@ async function buildLearnerPrediction(
   opts: {
     fatigueSignal?: 'low' | 'medium' | 'high';
     taskContext: { title: string; knowledgeType?: string; learningObjectives?: string[] };
+    /**
+     * 最近一次课后知识状态摘要（issue #194）：由调用方从**画像快照**
+     * （knowledgeMemory.globalBackground.knowledgeStateSummary）取，不再由本函数直查 learner_evidence。
+     */
+    knowledgeStateSummary?: string;
+    /**
+     * 2026-11-21 硬证据（全部可选、代码产出）：上一节契约缺口 / 代码裁决检查点正误 /
+     * FSRS 快忘旧知 / 负荷档位。只在真正调 LLM 的分支下发；复用分支不重调 LLM，
+     * 但 evidence 清单仍按当前上下文计算（描述"解读该预测可用的确定性证据面"）。
+     */
+    hardEvidence?: {
+      contractGaps?: {
+        met?: boolean;
+        missingKcs?: string[];
+        exitTicketPassed?: boolean | null;
+      };
+      checkpointEvidence?: { rate: number | null; sample: number };
+      retentionHints?: Array<{ concept: string; retrievability: number }>;
+      paceMode?: 'recover' | 'push' | 'steady';
+    };
   },
 ): Promise<LearnerPredictionContext | null> {
+  const cooldownKey = `${userId}:${taskId}`;
+  // 超时后用于真正中止底层请求（executor 硬超时本身只是「不再等待」，不取消 handler）
+  let llmController: AbortController | null = null;
+  let predictionStartedAt = 0;
   try {
-    // 1) 幂等复用：该任务已有未回写的预测 → 直接用（零 LLM 成本）
+    // 1) 幂等复用：该任务已有未回写、且未超过新鲜度上限的预测 → 直接用（零 LLM 成本）
     const existing = await prisma.prediction_records.findFirst({
-      where: { userId, taskId, outcome: null },
+      where: {
+        userId,
+        taskId,
+        outcome: null,
+        // issue #182：时间窗约束，避免任务长期不完成时无限期复用陈旧预测
+        createdAt: { gte: new Date(Date.now() - PREDICTION_REUSE_TTL_MS) },
+      },
       orderBy: { createdAt: 'desc' },
     });
     if (existing) {
+      predictionFailureCooldown.delete(cooldownKey);
       return await withReliability(userId, {
         stallRisk: existing.stallRisk,
         predictedTone: existing.predictedTone as LearnerPredictionContext['predictedTone'],
         suggestedDepth: existing.suggestedDepth as LearnerPredictionContext['suggestedDepth'],
         focusConcepts: safeParseStringArray(existing.focusConcepts),
         rationale: existing.rationale,
-      });
+        // P1-13 / #181：DB 复用路径同样保真原文（此前只回枚举，第 2 回合起丢失）
+        toneDetail: existing.toneDetail ?? null,
+        depthDetail: existing.depthDetail ?? null,
+      }, predictionEvidenceSources(opts.hardEvidence));
     }
 
-    // 2) 无记录 → LLM 预测（读取最近知识状态摘要）+ 超时保护
-    const summary = await fetchLatestKnowledgeSummary(userId);
-    const prediction = (await Promise.race([
-      executeSkill(learningPredictorDefinition, process.env.PAYLOAD_STABLE_PREFIX !== '0'
-        ? {
-            fatigueSignal: opts.fatigueSignal || 'low',
-            knowledgeStateSummary: summary || '无历史摘要',
-            taskContext: opts.taskContext,
-          }
-        : {
-            knowledgeStateSummary: summary || '无历史摘要',
-            fatigueSignal: opts.fatigueSignal || 'low',
-            taskContext: opts.taskContext,
-          }),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), PREDICTION_TIMEOUT_MS)),
-    ])) as LearningPredictorOutput | null;
+    // 1b) 预测器近期失败过：冷却期内直接跳过，避免每个回合重复等待超时（最坏 +8s/回合）
+    const coolingUntil = predictionFailureCooldown.get(cooldownKey) ?? 0;
+    if (coolingUntil > Date.now()) return null;
+    if (coolingUntil) predictionFailureCooldown.delete(cooldownKey);
 
-    if (!prediction) return null;
+    // 2) 无记录 → LLM 预测（读取画像快照里的最近知识状态摘要）+ 超时保护
+    // issue #194：摘要来自画像（快照 globalBackground），不再绕过画像直查 learner_evidence。
+    const summary = opts.knowledgeStateSummary?.trim() || undefined;
+    // 硬证据键序：与 skill buildUserPayload 的声明序一致（contractGaps > checkpointEvidence >
+    // retentionHints > paceMode），缺失键不占位（skill 侧同样会跳过 null/undefined）
+    const he = opts.hardEvidence ?? {};
+    const evidencePayload: Record<string, unknown> = {};
+    if (he.contractGaps !== undefined) evidencePayload.contractGaps = he.contractGaps;
+    if (he.checkpointEvidence !== undefined) evidencePayload.checkpointEvidence = he.checkpointEvidence;
+    if (he.retentionHints !== undefined) evidencePayload.retentionHints = he.retentionHints;
+    if (he.paceMode !== undefined) evidencePayload.paceMode = he.paceMode;
+    const controller = new AbortController();
+    llmController = controller;
+    // issue #182 ④：executor 以 options.abortSignal 覆盖请求级信号（skills/executor.ts:241-242），
+    // 故把客户端断开信号并入，否则「切页/断开即时取消」在本调用点会退化为仅守住本地超时。
+    const parentSignal = getRequestContext().abortSignal;
+    const abortSignal = parentSignal
+      ? AbortSignal.any([parentSignal, controller.signal])
+      : controller.signal;
+    predictionStartedAt = Date.now();
+    const prediction = (await executeSkill(learningPredictorDefinition, process.env.PAYLOAD_STABLE_PREFIX !== '0'
+      ? {
+          fatigueSignal: opts.fatigueSignal || 'low',
+          knowledgeStateSummary: summary || '无历史摘要',
+          taskContext: opts.taskContext,
+          ...evidencePayload,
+        }
+      : {
+          knowledgeStateSummary: summary || '无历史摘要',
+          fatigueSignal: opts.fatigueSignal || 'low',
+          taskContext: opts.taskContext,
+          ...evidencePayload,
+        }, {
+      // issue #182 ②：硬超时抛 SKILL_TIMEOUT（skills/executor.ts:363-381）→ 计入失败率，
+      // 原 Promise.race 版本超时记为成功、从失败率里消失，监控看不见预测器故障。
+      timeout: PREDICTION_TIMEOUT_MS,
+      abortSignal,
+    })) as LearningPredictorOutput | null;
+
+    if (!prediction) {
+      markPredictionFailure(cooldownKey);
+      logger.warn('[TeachingContext] 学习表现预测无输出（非阻塞，已短时冷却重试）', { userId, taskId });
+      return null;
+    }
+
+    predictionFailureCooldown.delete(cooldownKey);
 
     // 3) 记录校准行（await：保证 outcome 回写时能找到记录）
     await predictionCalibrationService.recordPrediction({
@@ -509,26 +697,77 @@ async function buildLearnerPrediction(
       summaryEcho: summary?.slice(0, 300),
     });
 
-    return await withReliability(userId, prediction);
+    return await withReliability(userId, prediction, predictionEvidenceSources(opts.hardEvidence));
   } catch (error) {
-    logger.debug('[TeachingContext] 学习表现预测失败（非阻塞）', {
+    const code = (error as { code?: string } | null | undefined)?.code;
+    // 2026-11-26：超时的归类不稳定——executor 的硬超时先 abort 底层请求，网关把被取消的请求归一成
+    // CALLER_ABORTED，于是「超时」被当成「调用方取消」：不计失败率、不进冷却，下一回合原样再等一次
+    //（实录 7 回合 7 次全败，白等 56s）。只要调用时长贴着超时线，就按超时处理并进入长冷却。
+    const timedOut = code === 'SKILL_TIMEOUT'
+      || (predictionStartedAt > 0 && Date.now() - predictionStartedAt >= PREDICTION_TIMEOUT_MS - 150);
+    if (timedOut) {
+      // issue #182 ①：超时已计入失败率，这里补一刀真正中止底层 LLM 请求（否则请求继续烧 token）
+      llmController?.abort();
+      markPredictionFailure(cooldownKey, PREDICTION_TIMEOUT_COOLDOWN_MS);
+      logger.warn('[TeachingContext] 学习表现预测超时（非阻塞，本任务 10 分钟内不再等待）', {
+        userId,
+        taskId,
+        code: typeof code === 'string' ? code : undefined,
+      });
+      return null;
+    }
+    // 客户端断开/切页导致的中止（category=caller_abort）：非预测器故障，不计失败率也不冷却
+    if (code === 'CALLER_ABORTED' || (error instanceof Error && error.name === 'AbortError')) {
+      logger.debug('[TeachingContext] 学习表现预测被调用方取消（非阻塞）', { userId, taskId });
+      return null;
+    }
+    // issue #182 ③：失败/超时不再静默（原 logger.debug 不可观测）。此处按告警记录并对该 task
+    // 短时冷却，避免预测器故障时回合级重复等待。
+    markPredictionFailure(cooldownKey);
+    logger.warn('[TeachingContext] 学习表现预测失败（非阻塞，已短时冷却重试）', {
       userId, taskId,
+      code: typeof code === 'string' ? code : undefined,
       error: error instanceof Error ? error.message : String(error),
     });
     return null;
   }
 }
 
-/** 附加实证可靠性（样本 ≥ MIN 才给，防小样本误导） */
-async function withReliability(userId: string, prediction: LearningPredictorOutput): Promise<LearnerPredictionContext> {
+/**
+ * 当前上下文可用的硬证据来源清单（代码产出，非 LLM 自报）。
+ * 复用分支同样计算：它描述的是"解读这条预测时可用的确定性证据面"，
+ * 供下游在 reliability 不足（新用户 outcome 样本 <5）时仍可采纳方向性判断。
+ */
+function predictionEvidenceSources(
+  hardEvidence: Parameters<typeof buildLearnerPrediction>[5]['hardEvidence'],
+): string[] {
+  if (!hardEvidence) return [];
+  return [
+    hardEvidence.contractGaps !== undefined ? 'contract_gaps' : null,
+    hardEvidence.checkpointEvidence !== undefined ? 'checkpoint_evidence' : null,
+    hardEvidence.retentionHints !== undefined ? 'retention_hints' : null,
+    hardEvidence.paceMode !== undefined ? 'pace_mode' : null,
+  ].filter((x): x is string => !!x);
+}
+
+/**
+ * 附加实证可靠性（样本 ≥ MIN 才给，防小样本误导）+ 硬证据来源清单。
+ * reliability 只回答「该预测器的历史校准置信」（outcome 样本数与命中率）；
+ * evidence 回答「这条预测是否建立在确定性证据上」——两者互补，后者不受冷启动限制。
+ */
+async function withReliability(
+  userId: string,
+  prediction: LearningPredictorOutput,
+  evidence: string[] = [],
+): Promise<LearnerPredictionContext> {
   try {
     const stats = await predictionCalibrationService.empiricalStats(userId);
     const reliable = stats.total >= PREDICTION_RELIABILITY_MIN_SAMPLE
       ? { total: stats.total, stallHitRate: stats.stallHitRate }
       : null;
-    return { ...prediction, reliability: reliable };
+    return { ...prediction, reliability: reliable, evidence };
   } catch {
-    return { ...prediction, reliability: null };
+    return { ...prediction, reliability: null, evidence };
   }
 }
 
@@ -542,21 +781,12 @@ function safeParseStringArray(raw: string | null | undefined): string[] {
   }
 }
 
-/** 从最近一次 session-knowledge-distilled 证据中读取知识状态摘要 */
-async function fetchLatestKnowledgeSummary(userId: string): Promise<string | undefined> {
-  try {
-    const row = await prisma.learner_evidence.findFirst({
-      where: { userId, evidenceType: 'session-knowledge-distilled' },
-      orderBy: { occurredAt: 'desc' },
-      select: { payload: true },
-    });
-    if (!row) return undefined;
-    const parsed = JSON.parse(row.payload);
-    return typeof parsed.knowledgeStateSummary === 'string' && parsed.knowledgeStateSummary.trim()
-      ? parsed.knowledgeStateSummary.trim()
-      : undefined;
-  } catch { return undefined; }
-}
+/**
+ * 上一节课的平台确定式契约事实（lessonReport 投影，代码产出）。
+ * 2026-11-21 迁至 teaching-context-recap（golden timelines 回放也要用，纯函数无需重模块导入）；
+ * TeachingContextBuilder 经 `export * from './teaching-context-recap'` 保持既有导入面。
+ */
+export { readPreviousLessonReport } from './teaching-context-recap';
 
 /** 行为投影器（LLM-KT Behavioral Dynamics Projector）：近期回合级行为动态压缩 */
 export async function fetchBehavioralProfile(

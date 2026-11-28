@@ -1,9 +1,10 @@
-﻿import type { LearnerReplanProjection } from '../../agents/learner-model-agent/types';
-import type { SessionWrapupArtifact } from '../../skills/session-wrapup';
+﻿import type { LearnerReplanProjection } from '../../agents/profile-learner-model-agent/types';
+import type { SessionWrapupArtifact } from '../../skills/teaching-wrapup';
 import type { ReplanAttribution } from './ReplanAttributionService';
+import type { LessonReport } from './lesson-contract';
 import { DISPLAY_LABEL_MAP } from '../learning/learning.constants';
 
-import type { LearnerReplanSignal } from '../../agents/learner-model-agent/types';
+import type { LearnerReplanSignal } from '../../agents/profile-learner-model-agent/types';
 
 /**
  * 兜底文案与占位 id 不是概念名（与 LearnerKnowledgeMemoryService 的 F2 同源口径）：
@@ -76,6 +77,53 @@ interface BuildInput {
     /** 阶段序号（#58：建议落点随建议一起落库，确认时不再靠缺省推断） */
     stageNumber?: number;
   } | null;
+  /**
+   * 本条路径涉及的概念名（2026-11-03 真人走查根因修复）。
+   *
+   * `learnerReplanProjection.mastery.strugglingConcepts` 是**全学习者**的投影，不按路径切；
+   * 账号同时有多条路径时，别的路径上的卡点会被点名到本节课的评估页上。实测原文：
+   * 「系统检测到 区分分数与能力推断、识别字段的变量角色 这些点仍会影响后续推进」——这两个短语
+   * 在本节课任何画面都没出现过，它们属于该账号另一条「用教育测量学核对 AI 测评建议」路径。
+   * 传入本条路径的概念名后，点名只允许落在这些概念上；为空时不做收窄（旧调用方行为不变）。
+   */
+  pathConceptNames?: readonly string[];
+  /**
+   * 课堂契约报告（2026-11-19）：未达成 KC / 终检未过会作为硬信号进入建议，
+   * 让结课页的建议与下一阶段设计消费同一份课后结论（不再只看学习者快照）。
+   */
+  lessonReport?: LessonReport | null;
+}
+
+/** 概念名比较用归一：去空白与常见标点，避免「区分 A 与 B」和「区分A与B」判成不同。 */
+function normalizeConceptName(name: unknown): string {
+  return String(name ?? '').replace(/[\s，。、；：·\-—_（）()【】[\]「」“”"']/g, '').toLowerCase();
+}
+
+/**
+ * 组装建议点名的概念（两处产出共用一份口径，避免过滤规则两处漂移）。
+ *
+ * 收窄只作用于 `strugglingConcepts`（投影 = 全学习者，必须收窄）；
+ * `movedToReview` 由教学层本节课写进复习队列、天然属于本条路径，不参与收窄——
+ * 否则本节课自己的复习项会被路径概念名不匹配误删，文案退化成通用句。
+ */
+function buildFocusPoints(
+  strugglingConcepts: readonly string[],
+  movedToReview: readonly unknown[],
+  pathConceptNames?: readonly string[],
+): string[] {
+  const allow = (pathConceptNames ?? [])
+    .map((name) => normalizeConceptName(name))
+    .filter((name) => name.length >= 2);
+  const isOnThisPath = (name: unknown): boolean => {
+    if (allow.length === 0) return true;
+    const normalized = normalizeConceptName(name);
+    if (!normalized) return false;
+    return allow.some((allowed) => normalized === allowed || normalized.includes(allowed) || allowed.includes(normalized));
+  };
+  return [
+    ...strugglingConcepts.filter(isOnThisPath).slice(0, 2),
+    ...movedToReview.filter(isRealConceptName).slice(0, 2),
+  ].filter(Boolean);
 }
 
 /** 「无建议」单例：延伸课一期只观测（#124），与其它不满足建议条件的场景共用。 */
@@ -93,6 +141,34 @@ export const NO_ADVISORY: ReplanAdvisory = {
     options: [],
   },
 };
+
+/**
+ * 建议卡下发的选项键（单一事实源，见 build 的三处 ui.options）。
+ *
+ * #251：前端直接渲染 `advisory.ui.options` 并把 `option.key` 原样回传
+ * `POST /advisory-response`。端点若只认一个更窄的子集，就是「自己下发的按钮自己拒收」——
+ * 实测 keep/preview 能用，confirm/accelerate/reinforce/resequence 一律 400。
+ * 因此可接受动作必须由这个常量派生，而不是两处各写一份枚举。
+ */
+export const ADVISORY_UI_OPTION_KEYS = [
+  'keep',
+  'later',
+  'preview',
+  'confirm',
+  'accelerate',
+  'reinforce',
+  'resequence',
+] as const;
+export type AdvisoryUiOptionKey = (typeof ADVISORY_UI_OPTION_KEYS)[number];
+
+/**
+ * `/advisory-response` 可接受的处置动作 = 全部选项键 + `adopt`。
+ *
+ * `adopt` 不由建议卡下发：它只在「真执行了路径重排」之后由前端/虚拟学习者记账
+ * （P1-7 漏斗执行档），所以不属于 ui.options，但仍必须可落库。
+ */
+export const ADVISORY_RESPONSE_ACTIONS = [...ADVISORY_UI_OPTION_KEYS, 'adopt'] as const;
+export type AdvisoryResponseAction = (typeof ADVISORY_RESPONSE_ACTIONS)[number];
 
 /** 补救型建议动作：它们的语义前提是「这节课让人吃力」，故只在有吃力证据时才允许发出。 */
 export const REMEDIAL_ADVISORY_ACTIONS = ['reinforce', 'slow_down'] as const;
@@ -147,13 +223,13 @@ export function applyAttribution(
   attribution: ReplanAttribution | null | undefined,
 ): ReplanAdvisory {
   if (!advisory.shouldSuggest || !attribution?.reason) return advisory;
-  const optionKeys = new Set(advisory.ui.options.map((option) => option.key));
-  const recommendation = optionKeys.has(attribution.recommendation)
-    ? (attribution.recommendation as ReplanAdvisory['recommendation'])
-    : advisory.recommendation;
+  // 2026-11-11 P0：归因只能补“为什么”，不能改阈值方向。
+  // 此前 accelerate 建议可被归因改成 keep，ui.title 仍写“可以考虑加速下一阶段”，
+  // 确认后 path-replan 的 keep 系数=1，等于“标题承诺压缩、执行等量重排”。
+  // 方向不一致时保留阈值版（不挂归因），避免标题/正文/执行三处互相打架。
+  if (attribution.recommendation !== advisory.recommendation) return advisory;
   return {
     ...advisory,
-    recommendation,
     attribution: {
       primaryReasonCode: attribution.primaryReasonCode,
       reason: attribution.reason,
@@ -199,6 +275,19 @@ export class ReplanAdvisoryService {
     }
 
     const reasonCodes: string[] = [];
+    // 课堂契约回流（2026-11-19）：契约未达成/终检未过是比快照更硬的「本节课事实」。
+    const lessonReport = input.lessonReport || null;
+    const reportMissing = (lessonReport?.missingKcs || []).filter(isRealConceptName).slice(0, 3);
+    const exitTicketFailed = lessonReport?.exitTicket?.asked === true && lessonReport.exitTicket.passed !== true;
+    const exitTicketGap = exitTicketFailed && isRealConceptName(lessonReport?.exitTicket?.conceptName)
+      ? String(lessonReport.exitTicket.conceptName).trim()
+      : null;
+    const contractGaps = Array.from(new Set([
+      ...reportMissing,
+      ...(exitTicketGap ? [exitTicketGap] : []),
+    ]));
+    const contractNeedsReinforcement = !!lessonReport
+      && (contractGaps.length > 0 || lessonReport.met === false);
     const lss = wrapup.evaluation?.sessionLss ?? null;
     const lf = wrapup.evaluation?.sessionLf ?? null;
     // ktl/confidence 不再在本层判「能否加速」（F4 2026-10-15 归一到快照 accelerateReady）：
@@ -245,15 +334,25 @@ export class ReplanAdvisoryService {
       recommendation: learnerSignal?.recommendation,
     });
 
-    if (learnerSignal?.shouldSuggest && !suppressSignalAdvisory) {
-      const recommendation = learnerSignal.recommendation === 'keep' ? 'reinforce' : learnerSignal.recommendation;
+    if (learnerSignal?.shouldSuggest && !suppressSignalAdvisory
+      && (currentMilestoneComplete || highRisk)) {
+      const rawRecommendation = learnerSignal.recommendation === 'keep' ? 'reinforce' : learnerSignal.recommendation;
+      // 契约未达成时不允许「加速」：再快的下一阶段也补不回本节没验过的核心能力。
+      const recommendation = contractNeedsReinforcement && rawRecommendation === 'accelerate'
+        ? 'reinforce'
+        : rawRecommendation;
       const scope = learnerSignal.scope === 'none' ? 'next_milestone' : learnerSignal.scope;
-      const priority = learnerSignal.priority === 'none' ? 'low' : learnerSignal.priority;
-      // 点名只列真卡点与真实复习项：fragile 是饱和通道（会挤掉真名字），movedToReview 过兜底词/占位 id。
-      const focusPoints = [
-        ...strugglingConcepts.slice(0, 2),
-        ...wrapup.progress.movedToReview.filter(isRealConceptName).slice(0, 2),
-      ].filter(Boolean);
+      const rawPriority = learnerSignal.priority === 'none' ? 'low' : learnerSignal.priority;
+      const priority = contractNeedsReinforcement && rawPriority === 'low' ? 'medium' : rawPriority;
+      // 点名只列真卡点与真实复习项：fragile 是饱和通道（会挤掉真名字），movedToReview 过兜底词/占位 id；
+      // 投影来源的卡点再按本条路径收窄（见 BuildInput.pathConceptNames 注释）。
+      // 契约缺口优先点名（本节课事实，比快照更近）。
+      const focusPoints = Array.from(new Set([
+        ...contractGaps,
+        ...buildFocusPoints(strugglingConcepts, wrapup.progress.movedToReview, input.pathConceptNames),
+      ])).slice(0, 4);
+      if (contractGaps.length > 0) reasonCodes.push('contract_unmet');
+      if (exitTicketFailed) reasonCodes.push('exit_ticket_failed');
       // accelerate（压缩）走专用文案：界面语义是「把下一阶段压得更聚焦」，不是通用的「确认调整」。
       const isAccelerate = recommendation === 'accelerate';
       return {
@@ -262,12 +361,17 @@ export class ReplanAdvisoryService {
         recommendation,
         scope,
         targetStageNumber: nextMilestone.stageNumber ?? null,
+        // 安抚句（「该调整只会调整后续阶段…不影响/不会覆盖已完成内容」）不在模板里写：
+        // CompletionCard 会在动作按钮上方统一展示同义提示，这里再写一遍就是用户看到的
+        // 同义重复 + 段落孤行（2026-11-03 真人反馈）。
         rationale: learnerSignal.rationale || '学习者状态中心判断当前路径后续安排需要重新确认。',
-        reasonCodes: learnerSignal.reasonCodes || [],
+        // 契约回流的原因码必须真的落进建议（信号分支原样返回会把上面 push 的
+        // contract_unmet/exit_ticket_failed 丢掉，前端就看不到「为什么改方向」）。
+        reasonCodes: Array.from(new Set([...(learnerSignal.reasonCodes || []), ...reasonCodes])),
         ui: isAccelerate
           ? {
               title: '可以考虑加速下一阶段',
-              body: `你在当前阶段的掌握比较稳定，而且本节课学习压力与疲劳都不高。建议把下一阶段“${nextMilestone.title}”调整成更聚焦的安排。该调整只会调整后续阶段的课程安排，不影响你已完成的内容。`,
+              body: `你在当前阶段的掌握比较稳定，而且本节课学习压力与疲劳都不高。建议把下一阶段“${nextMilestone.title}”调整成更聚焦的安排。`,
               options: [
                 { key: 'keep', label: '保持原计划', description: '继续按当前路径推进。' },
                 { key: 'accelerate', label: '压缩下一阶段', description: '减少重复内容，更快进入重点。' },
@@ -277,8 +381,8 @@ export class ReplanAdvisoryService {
           : {
               title: priority === 'high' ? '建议先确认路径调整' : '可以考虑调整后续路径',
               body: focusPoints.length > 0
-                ? `系统检测到 ${focusPoints.join('、')} 这些点仍会影响后续推进。建议先确认是否调整“${nextMilestone.title}”及后续阶段安排。该调整只会调整后续阶段的课程安排，不会覆盖你已完成的内容。`
-                : `系统判断当前学习者状态与知识背景提示“${nextMilestone.title}”之后的推进方式需要重新确认。该调整只会调整后续阶段的课程安排，不会覆盖你已完成的内容。`,
+                ? `系统检测到 ${focusPoints.join('、')} 这些点仍会影响后续推进。建议先确认是否调整“${nextMilestone.title}”及后续阶段安排。`
+                : `系统判断当前学习者状态与知识背景提示“${nextMilestone.title}”之后的推进方式需要重新确认。`,
               options: [
                 { key: 'keep', label: '保持原计划', description: '继续按当前路径推进。' },
                 { key: 'preview', label: '查看调整建议', description: '先查看系统建议，再决定是否调整。' },
@@ -296,12 +400,15 @@ export class ReplanAdvisoryService {
         : NO_ADVISORY;
     }
 
+    // 2026-11-11 频次收紧：阶段收尾几乎总有 1 个「还在学 / 移入复习」的点，把它们当触发条件
+    // 会让建议卡变成每阶段必发的噪音（用户实测「每节课结束都像要重排」）。现在只有硬信号才发：
+    //   · 卡点 ≥2（单处卡点留给课堂内补强，不值得动后续路径）
+    //   · 重复困惑 ≥2 个困惑点
+    // stillLearning / movedToReview 只用于文案点名，不再单独触发建议。
+    const HARD_STRUGGLING_THRESHOLD = 2;
     const needsReinforcement = (
-      wrapup.progress.stillLearning.length > 0 ||
-      strugglingConcepts.length > 0 ||
-      repeatedConfusion ||
-      // movedToReview 降档后归入补强语义：阶段收尾时还有点在复习队列 → 建议补强（而非风险）
-      wrapup.progress.movedToReview.length > 0
+      strugglingConcepts.length >= HARD_STRUGGLING_THRESHOLD ||
+      repeatedConfusion
     );
     // 压缩（accelerate）不再在这里二次判定（F4，2026-10-15）：此处的 canAccelerate 是
     // LearnerSnapshotService.accelerateReady 的更严孪生（fragile=0 && struggling=0 && movedToReview=0
@@ -310,22 +417,27 @@ export class ReplanAdvisoryService {
 
     // 同一阈值也管这条补强分支（该分支非 highRisk 时的唯一产出就是 reinforce）：
     // 本节课双低且没有显式知识证据时，不再凭 movedToReview/stillLearning 这类每课副产品发「补强」。
-    if (shouldSuppressRemedialAdvisory({ ...advisoryThreshold, recommendation: 'reinforce' })) {
+    // 契约未达成是显式证据，不受「双低压制」影响。
+    if (!contractNeedsReinforcement
+      && shouldSuppressRemedialAdvisory({ ...advisoryThreshold, recommendation: 'reinforce' })) {
       return { ...NO_ADVISORY, reasonCodes: ['advisory_suppressed_lesson_not_hard'] };
     }
 
-    if (highRisk || (currentMilestoneComplete && needsReinforcement)) {
+    if (highRisk || (currentMilestoneComplete && (needsReinforcement || contractNeedsReinforcement))) {
       if (highRisk) reasonCodes.push('high_risk');
       if (fragileConcepts.length > 0) reasonCodes.push('fragile_concepts');
       if (strugglingConcepts.length > 0) reasonCodes.push('struggling_concepts');
       if (wrapup.progress.movedToReview.length > 0) reasonCodes.push('moved_to_review');
       if (repeatedConfusion) reasonCodes.push('repeated_confusion');
+      if (contractGaps.length > 0) reasonCodes.push('contract_unmet');
+      if (exitTicketFailed) reasonCodes.push('exit_ticket_failed');
 
-      // 与信号分支同口径：点名只列真卡点与真实复习项（fragile 饱和会挤掉真名字）。
-      const focusPoints = [
-        ...strugglingConcepts.slice(0, 2),
-        ...wrapup.progress.movedToReview.filter(isRealConceptName).slice(0, 2),
-      ].filter(Boolean);
+      // 与信号分支同口径：点名只列真卡点与真实复习项（fragile 饱和会挤掉真名字），
+      // 投影来源的卡点同样按本条路径收窄；契约缺口优先。
+      const focusPoints = Array.from(new Set([
+        ...contractGaps,
+        ...buildFocusPoints(strugglingConcepts, wrapup.progress.movedToReview, input.pathConceptNames),
+      ])).slice(0, 4);
 
       return {
         shouldSuggest: true,
@@ -338,8 +450,8 @@ export class ReplanAdvisoryService {
         ui: {
           title: '建议先调整下一阶段安排',
           body: focusPoints.length > 0
-            ? `你刚完成当前阶段，但 ${focusPoints.join('、')} 这些点还不够稳定。建议在进入“${nextMilestone.title}”前，先补强相关安排。该调整只会调整后续阶段的课程安排，不影响你已完成的内容。`
-            : `你刚完成当前阶段，但当前学习信号显示直接进入“${nextMilestone.title}”的风险偏高。建议先调整下一阶段安排。该调整只会调整后续阶段的课程安排，不影响你已完成的内容。`,
+            ? `你刚完成当前阶段，但 ${focusPoints.join('、')} 这些点还不够稳定。建议在进入“${nextMilestone.title}”前，先补强相关安排。`
+            : `你刚完成当前阶段，但当前学习信号显示直接进入“${nextMilestone.title}”的风险偏高。建议先调整下一阶段安排。`,
           options: [
             { key: 'keep', label: '保持原计划', description: '继续按当前路径进入下一阶段。' },
             { key: 'reinforce', label: '补强后再进', description: '先补一个关键小节，再进入下一阶段。' },

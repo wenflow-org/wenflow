@@ -87,14 +87,38 @@ export interface TeachingSessionStartInput {
    * 一期仅观测——学到的东西照常进记忆/画像，但不产生路径调整建议）。
    */
   mode?: 'tutor' | 'review' | 'extension';
+  /**
+   * 闭卷模式开关（2026-11-23 补充材料同轮复调配套）：false = 本节课禁止联网补充
+   *（课堂 control.supplement 同闸）——服务传了自有红皮书/校内讲义、严禁公网杂音的
+   * 学习者。缺省/true = 允许（默认自动）。落 sessionArtifacts 随会话持久。
+   */
+  allowWebSupplement?: boolean;
+}
+
+/** 开场材料卡（2026-11-27）：材料不混进老师气泡，作为独立引用卡渲染。 */
+export interface TeachingOpeningMaterial {
+  title: string;
+  text: string;
 }
 
 export interface TeachingOpening {
   message: string;
-  /** 可选软引导：与 quickReplies 互斥（2026-10-10 起动作选项在场时不下发，见开场生成器 core 规则） */
+  /**
+   * 开场引导（渲染在开场气泡之后）。2026-11-26 口径：
+   * - predict：question 是待表态的预测题，可与 quickReplies 并存——选项就是本题的候选立场；
+   * - example-first / self-assess：有动作选项时 question 为空（一条行动线）；
+   * - predict 抽不到可枚举候选时，quickReplies 允许为空，由 question 单独成线；
+   *   其它模式由 ensureOpeningActionLine 按本课内容补齐动作。
+   */
   question?: string;
   quickReplies: Array<{ text: string }>;
   mode: 'self-assess' | 'predict' | 'example-first';
+  /**
+   * 本课材料卡（可选）：代码从 taskMaterial 抽第一组/表头+首行，前端渲染成独立卡片。
+   * 不再把材料块硬拼进 message——「老师说一段人话 + 系统贴一段文档」会被读成两张皮，
+   * 也容易和正文里的「课上摆到板上」打架。
+   */
+  material?: TeachingOpeningMaterial;
 }
 
 export type SessionResumeMode = 'new' | 'resumed';
@@ -137,6 +161,11 @@ export interface ProcessStudentMessageOptions {
   failedConceptFollowupGuard?: boolean;
   /** 前端交互特征（认知负荷量测 · 前端情报层）：随学生消息落库并注入教学上下文 */
   interactionMeta?: InteractionMetaRecord | null;
+  /**
+   * 学生随消息发来的图片（2026-11-12 视觉输入）：路由层已清洗（≤4 张、data:image/http URL、
+   * 尺寸封顶）。随 user 消息落库，并作为「学生本轮发来的图」进教学回合的视觉上下文。
+   */
+  images?: Array<{ url: string; caption?: string }>;
   /**
    * 回合类型：默认 message（学生真实输入）；'resume-continue' = 断线恢复后的纯续讲回合——
    * 无学生新输入，不落库伪 user 消息，teaching-turn 仅凭历史 + session-resumed 事件自然接续。

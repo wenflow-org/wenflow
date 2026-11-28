@@ -77,7 +77,7 @@ jest.mock('../../skills', () => ({
 jest.mock('../../skills/virtual-learner-shared', () => ({
   normalizeFrictionBudget: (value: string) => value || 'normal'
 }))
-jest.mock('../../skills/session-wrapup', () => ({ sessionWrapupAgent: { generate: jest.fn() } }))
+jest.mock('../../skills/teaching-wrapup', () => ({ sessionWrapupAgent: { generate: jest.fn() } }))
 jest.mock('../../services/learning/goal-path-visible-summary', () => ({ buildGoalPathVisibleSummary: jest.fn() }))
 jest.mock('../../virtual-lab/learner-memory', () => ({
   buildLearnerMemorySnapshot: jest.fn(async () => null),
@@ -89,7 +89,6 @@ jest.mock('../../utils/logger', () => ({
 }))
 
 import { SimulationOrchestrator, VirtualSessionLeaseLostError } from '../simulation.coordinator'
-import { virtualLearnerGoalDialogueSimulatorDefinition } from '../../skills'
 
 function deferred() {
   let resolve!: () => void
@@ -198,14 +197,8 @@ describe('SimulationOrchestrator.executeSingleStep Goal 阶段', () => {
       currentStage: 'goal',
       goalReady: false
     }))
-    // 模拟者拿到的只有可见上下文（开场时为空）
-    expect(mockExecuteSkill).toHaveBeenCalledWith(
-      virtualLearnerGoalDialogueSimulatorDefinition,
-      expect.objectContaining({
-        currentPhase: 'opening',
-        visibleContext: { history: [], lastGoalAgentMessage: '' }
-      })
-    )
+    // 开场不再额外调用模拟者（外部审计 P2-10：reply 被丢弃、只留一个与开场不自洽的状态）
+    expect(mockExecuteSkill).not.toHaveBeenCalled()
     expect(mockStartConversation).toHaveBeenCalledWith(
       'user-1',
       '我想学会数据分析',
@@ -234,8 +227,8 @@ describe('SimulationOrchestrator.executeSingleStep Goal 阶段', () => {
 
     await coordinator.executeSingleStep({ sessionId: 'simulation-1', userId: 'user-1', mode: 'single-step' })
 
-    // mockExecuteSkill 的第二次调用即回复分支：previousLearnerState 必须非 null
-    const replyCall = mockExecuteSkill.mock.calls[1][1]
+    // 开场不再调用模拟者，第一次 executeSkill 即回复分支：previousLearnerState 必须非 null
+    const replyCall = mockExecuteSkill.mock.calls[0][1]
     expect(replyCall.previousLearnerState).toBeTruthy()
     expect(replyCall.previousLearnerState).toEqual(expect.objectContaining({ goalReadiness: expect.any(Number) }))
   })
@@ -276,12 +269,12 @@ describe('SimulationOrchestrator.executeSingleStep Goal 阶段', () => {
     expect(skillCall.visibleContext.history[0].content).toContain('我的真实问题是什么')
     expect(skillCall.visibleContext.lastGoalAgentMessage).not.toContain('<reminder>')
 
-    // 未收敛：confirmProposal=false，goal 状态落库
+    // 未收敛：goal 状态落库；学习者未就绪时协调器不代发 confirmProposal
     expect(mockContinueConversation).toHaveBeenCalledWith(
       'conv-1',
       '我从零开始，想转行数据分析',
       'user-1',
-      { systemPromptOverrides: undefined, confirmProposal: false }
+      { systemPromptOverrides: undefined }
     )
     const goal = JSON.parse(sessionRecord.stageResults).goal
     expect(goal).toEqual(expect.objectContaining({
@@ -292,10 +285,11 @@ describe('SimulationOrchestrator.executeSingleStep Goal 阶段', () => {
     expect(sessionRecord.currentStage).toBe('goal')
   })
 
-  it('P1-12 回归：矛盾组合（readyToProceed=false + goalReadiness=0.8）不代发确认', async () => {
+  it('P1-12 回归：矛盾组合（readyToProceed=false + goalReadiness=0.8）协调器不代发确认', async () => {
     // DB 实证 pcl_1a58b16c：learner 明说「时间不好说…每周三四个小时」，
     // goalReadiness=0.8/readyToProceed=false/wantsClarification=false。
-    // 旧实现可在数值钳制/终态收敛后据改写值代发 confirmProposal（平台代签）。
+    // UI-only 确认下协调器默认按学习者诚实状态（shouldAutoConfirmGoalProposal）决定是否代发 confirmProposal：
+    // 存在顾虑或显式拒绝时不代发；可用 VIRTUAL_LEARNER_PROXY_CONFIRM=0 关闭代发。
     sessionRecord.goalConversationId = 'conv-1'
     mockGoalFindFirst.mockResolvedValue({
       id: 'conv-1',
@@ -332,7 +326,7 @@ describe('SimulationOrchestrator.executeSingleStep Goal 阶段', () => {
       'conv-1',
       '时间不好说，我还在上夜班，下班补觉、家里还有事，能稳定挤出来的也就每周三四个小时，还是零碎的。',
       'user-1',
-      { systemPromptOverrides: undefined, confirmProposal: false }
+      { systemPromptOverrides: undefined }
     )
     const goal = JSON.parse(sessionRecord.stageResults).goal
     expect(goal.learnerState.readyToAdvance).toBe(false)
@@ -340,7 +334,7 @@ describe('SimulationOrchestrator.executeSingleStep Goal 阶段', () => {
     expect(goal.learnerState.remainingUnknowns).toEqual(['每周三四个小时零碎时间够不够支撑考证和转岗准备'])
   })
 
-  it('P1-12 回归：goal 阶段已 ready 但学习者显式拒绝时，不强制收敛、不代发确认', async () => {
+  it('P1-12 回归：goal 阶段已 ready 但学习者显式犹豫时，不强制收敛、协调器不代发确认', async () => {
     sessionRecord.goalConversationId = 'conv-1'
     mockGoalFindFirst.mockResolvedValue({
       id: 'conv-1',
@@ -374,7 +368,7 @@ describe('SimulationOrchestrator.executeSingleStep Goal 阶段', () => {
       'conv-1',
       '我还是想再问问时间安排',
       'user-1',
-      { systemPromptOverrides: undefined, confirmProposal: false }
+      { systemPromptOverrides: undefined }
     )
     const goal = JSON.parse(sessionRecord.stageResults).goal
     expect(goal.learnerState.readyToAdvance).toBe(false)
@@ -382,7 +376,7 @@ describe('SimulationOrchestrator.executeSingleStep Goal 阶段', () => {
     expect(goal.learnerState.goalReadiness).toBeLessThan(0.86)
   })
 
-  it('回复分支收敛（stage=ready）：goalReady=true、同步 path 与 finalStage，confirmProposal=true', async () => {
+  it('回复分支收敛（stage=ready）：goalReady=true、同步 path 与 finalStage；诚实就绪时默认代发 confirmProposal', async () => {
     sessionRecord.goalConversationId = 'conv-1'
     mockGoalFindFirst.mockResolvedValue({
       id: 'conv-1',
@@ -429,6 +423,49 @@ describe('SimulationOrchestrator.executeSingleStep Goal 阶段', () => {
       finalStage: 'ready',
       learningPathId: 'path-1'
     }))
+  })
+
+  it('opt-out 开关：VIRTUAL_LEARNER_PROXY_CONFIRM=0 关闭协调器代发确认', async () => {
+    // 显式置 VIRTUAL_LEARNER_PROXY_CONFIRM=0 时，协调器不自动代发 confirmProposal flag。
+    sessionRecord.goalConversationId = 'conv-1'
+    mockGoalFindFirst.mockResolvedValue({
+      id: 'conv-1',
+      collectedData: JSON.stringify({
+        stage: 'ready',
+        messages: [
+          { role: 'user', content: '就按这个方案来' },
+          { role: 'assistant', content: '好，那我们来生成路径' }
+        ],
+        understanding: {
+          real_problem: '想转行',
+          background: { current_level: '零基础', expected_time: '三个月' },
+          motivation: '职业发展'
+        }
+      })
+    })
+    mockContinueConversation.mockResolvedValue({
+      userVisible: '路径生成中',
+      internal: {
+        core: { conversationId: 'conv-1', stage: 'ready', confidence: 0.9 },
+        ext: { goalConversation: { quickReplies: [] } }
+      }
+    })
+    mockGoalFindUnique.mockResolvedValue({ id: 'conv-1', learningPathId: 'path-1' })
+
+    const prev = process.env.VIRTUAL_LEARNER_PROXY_CONFIRM
+    process.env.VIRTUAL_LEARNER_PROXY_CONFIRM = '0'
+    try {
+      await coordinator.executeSingleStep({ sessionId: 'simulation-1', userId: 'user-1', mode: 'single-step' })
+      expect(mockContinueConversation).toHaveBeenCalledWith(
+        'conv-1',
+        '我从零开始，想转行数据分析',
+        'user-1',
+        { systemPromptOverrides: undefined }
+      )
+    } finally {
+      if (prev === undefined) delete process.env.VIRTUAL_LEARNER_PROXY_CONFIRM
+      else process.env.VIRTUAL_LEARNER_PROXY_CONFIRM = prev
+    }
   })
 
   it('收敛时最终 learnerState 采用 envelope.contextUpdate.nextState（envelope 回退一致）', async () => {
@@ -493,6 +530,12 @@ describe('SimulationOrchestrator.executeSingleStep Goal 阶段', () => {
 
   it('回合中途租约失效：runLeasedExclusive 以 VirtualSessionLeaseLostError 拒绝，且未发生会话写', async () => {
     jest.useFakeTimers({ now: new Date('2026-07-19T00:00:00.000Z') })
+    // 开场分支不再调用模拟者（P2-10），改用回复分支产生 in-flight 的 skill 调用
+    sessionRecord.goalConversationId = 'conv-1'
+    mockGoalFindFirst.mockResolvedValue({
+      id: 'conv-1',
+      collectedData: JSON.stringify({ stage: 'understanding', messages: [], understanding: {} })
+    })
     let leaseHealthy = true
     mockLeaseUpdateMany.mockImplementation(async ({ where }) => {
       if (!where.ownerId) return { count: 0 } // acquire：无可接管的过期租约 → 走 create

@@ -1,4 +1,5 @@
 import { fetchPriorLearningRecap } from '../TeachingContextBuilder';
+import { readWrapupSummaryFields } from '../teaching-context-recap';
 
 // TeachingContextBuilder 顶层 import 的模块不触发真实 DB（仅实例/函数定义），
 // 这里只 mock prisma 用到的模型方法，验证「按路径位置接续前序」的选源优先级。
@@ -11,6 +12,7 @@ jest.mock('../../../config/database', () => ({
       findMany: jest.fn(),
       findFirst: jest.fn(),
     },
+    teaching_session_messages: { findMany: jest.fn() },
   },
 }));
 
@@ -31,6 +33,8 @@ describe('fetchPriorLearningRecap（按路径位置接续前序）', () => {
     prisma.subtasks.findMany.mockReset();
     prisma.teaching_sessions.findMany.mockReset();
     prisma.teaching_sessions.findFirst.mockReset();
+    prisma.teaching_session_messages.findMany.mockReset();
+    prisma.teaching_session_messages.findMany.mockResolvedValue([]);
   });
 
   const base = {
@@ -146,11 +150,59 @@ describe('fetchPriorLearningRecap（按路径位置接续前序）', () => {
     expect(recap?.sameTaskHistory?.lastUnresolvedPoints).toEqual(['难点Z']);
   });
 
-  it('无任何前序时回退最近任意完成课（last-any）', async () => {
+  it('上次没走完（paused，无 wrapup）→ 不再生成 same-task 回顾（半途重开当新课）', async () => {
     mockMilestones();
     mockTasksInMilestone([{ id: 'task-b', title: '任务B' }]);
+    // 第一次 findMany（completed+wrapup）：0；第二次（attempts 计数）：1 条 paused
+    prisma.teaching_sessions.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([
+        { id: 's-paused', status: 'paused', endTime: null, createdAt: new Date('2026-11-11T15:48:28Z') },
+      ]);
+    prisma.subtasks.findMany.mockResolvedValue([{ id: 'task-b', title: '任务B' }]);
+    prisma.teaching_sessions.findFirst.mockResolvedValue(null);
+    // 学生在暂停前确实发过两轮言（侧表权威）——但没学完就不产出回顾
+    prisma.teaching_session_messages.findMany.mockResolvedValue([
+      { sessionId: 's-paused', payload: JSON.stringify({ role: 'user', content: '第一问' }) },
+      { sessionId: 's-paused', payload: JSON.stringify({ role: 'user', content: '第二问' }) },
+      { sessionId: 's-paused', payload: JSON.stringify({ role: 'assistant', content: '讲解' }) },
+    ]);
+
+    const { recap, sameTaskSessions } = await fetchPriorLearningRecap(base);
+    // 计数仍保留（有效学习次数），但不给开场提供「你之前开过、没走完」的回顾
+    expect(sameTaskSessions).toBe(1);
+    expect(recap).toBeNull();
+  });
+
+  it('0–1 轮的空开/浅试探（含点重新开始）不计次，也不产出 same-task 上下文', async () => {
+    mockMilestones();
+    mockTasksInMilestone([{ id: 'task-b', title: '任务B' }]);
+    prisma.teaching_sessions.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([
+        { id: 's-empty', status: 'timeout', endTime: null, createdAt: new Date('2026-11-11T15:00:00Z') },
+        { id: 's-shallow', status: 'paused', endTime: null, createdAt: new Date('2026-11-10T15:00:00Z') },
+      ]);
+    prisma.subtasks.findMany.mockResolvedValue([{ id: 'task-b', title: '任务B' }]);
+    prisma.teaching_sessions.findFirst.mockResolvedValue(null);
+    // s-empty 一句话没说；s-shallow 只有一轮试探
+    prisma.teaching_session_messages.findMany.mockResolvedValue([
+      { sessionId: 's-shallow', payload: JSON.stringify({ role: 'user', content: '开始吧' }) },
+      { sessionId: 's-shallow', payload: JSON.stringify({ role: 'assistant', content: '开场' }) },
+    ]);
+
+    const { recap, sameTaskSessions } = await fetchPriorLearningRecap(base);
+    expect(sameTaskSessions).toBe(0);
+    expect(recap).toBeNull();
+  });
+
+  it('无任何前序时回退最近任意完成课（last-any），且仅限当前活跃任务 ID', async () => {
+    mockMilestones();
     prisma.teaching_sessions.findMany.mockReset().mockResolvedValue([]);
-    prisma.subtasks.findMany.mockReset().mockResolvedValue([{ id: 'task-other', title: '其它阶段任务' }]);
+    prisma.subtasks.findMany.mockReset()
+      .mockResolvedValueOnce([{ id: 'task-b', title: '任务B' }]) // 1. tasksInMilestone（当前阶段首位任务）
+      .mockResolvedValueOnce([{ id: 'task-a1', title: '上一阶段任务' }]) // 2. prevMsRecentTaskIds
+      .mockResolvedValueOnce([{ id: 'task-other', title: '其它阶段任务' }]); // 3. activePathTasks（last-any 活跃任务）
     prisma.teaching_sessions.findFirst.mockReset()
       .mockResolvedValueOnce(null)  // 上一阶段无完成课
       .mockResolvedValueOnce({      // last-any 兜底
@@ -160,6 +212,26 @@ describe('fetchPriorLearningRecap（按路径位置接续前序）', () => {
 
     const { recap } = await fetchPriorLearningRecap(base);
     expect(recap?.relation).toBe('last-any');
+    expect(prisma.teaching_sessions.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        taskId: { in: ['task-other'] },
+      }),
+    }));
+  });
+
+  it('整条重排后当前路径只有当前任务时，last-any 不捞旧路径废弃任务的完成记录', async () => {
+    mockMilestones();
+    prisma.teaching_sessions.findMany.mockReset().mockResolvedValue([]);
+    prisma.subtasks.findMany.mockReset()
+      .mockResolvedValueOnce([{ id: 'task-b', title: '任务B' }]) // 1. tasksInMilestone
+      .mockResolvedValueOnce([{ id: 'task-a1', title: '上一阶段任务' }]) // 2. prevMsRecentTaskIds
+      .mockResolvedValueOnce([{ id: 'task-b', title: '任务B' }]); // 3. activePathTasks 仅含当前任务
+    prisma.teaching_sessions.findFirst.mockReset().mockResolvedValue(null);
+
+    const { recap } = await fetchPriorLearningRecap(base);
+    expect(recap).toBeNull();
+    // 只有 prev-milestone 查过一次 findFirst；last-any 因 activeOtherTaskIds 为空不再查询
+    expect(prisma.teaching_sessions.findFirst).toHaveBeenCalledTimes(1);
   });
 
   it('完全无历史时返回 null', async () => {
@@ -175,7 +247,7 @@ describe('fetchPriorLearningRecap（按路径位置接续前序）', () => {
   });
 });
 
-// P1-8（2026-10-06 审计）：session-wrapup 真实产物把三样嵌在 wrapup.summary.* 下，
+// P1-8（2026-10-06 审计）：teaching-wrapup 真实产物把三样嵌在 wrapup.summary.* 下，
 // 顶层恒无（129/129 recap 全空）。以下锁定「嵌套优先、顶层兜底」两态都读得到。
 describe('fetchPriorLearningRecap（复盘要点双形读取 · P1-8）', () => {
   beforeEach(() => {
@@ -184,6 +256,8 @@ describe('fetchPriorLearningRecap（复盘要点双形读取 · P1-8）', () => 
     prisma.subtasks.findMany.mockReset();
     prisma.teaching_sessions.findMany.mockReset();
     prisma.teaching_sessions.findFirst.mockReset();
+    prisma.teaching_session_messages.findMany.mockReset();
+    prisma.teaching_session_messages.findMany.mockResolvedValue([]);
   });
 
   const base = {
@@ -271,5 +345,17 @@ describe('fetchPriorLearningRecap（复盘要点双形读取 · P1-8）', () => 
     expect(recap?.sameTaskHistory?.lastSummary).toBe('上次学到这里');
     expect(recap?.sameTaskHistory?.lastUnresolvedPoints).toEqual(['难点Z']);
     expect(recap?.sameTaskHistory?.lastActionPlan).toEqual(['下次先复习难点Z']);
+  });
+
+  it('模型失败留下的兜底摘要不当作上一课复盘（恢复卡不再开屏报警）', () => {
+    // buildEndWrapupFallback 的固定文案：它是故障说明，不是「上次学了什么」
+    const fields = readWrapupSummaryFields({
+      topicSummary: '本次学习记录生成遇到问题，为你保留了基础总结。',
+      knowledgeItems: [{ name: '难点Z', status: 'learning' }],
+      actionPlan: ['重新完成一次完整的学习'],
+    });
+    expect(fields.topicSummary).toBeNull();
+    // 知识点状态仍可用于「上次待巩固」，不连坐
+    expect(fields.unresolvedPoints).toEqual(['难点Z']);
   });
 });

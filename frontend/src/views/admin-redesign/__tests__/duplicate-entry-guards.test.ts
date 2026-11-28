@@ -8,7 +8,7 @@
  * 只锁「已确认删除的入口」，不断言实现细节；每条都写明保留的是哪个入口。
  */
 import { describe, expect, it } from 'vitest'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const read = (file: string) => readFileSync(resolve(__dirname, '..', file), 'utf8')
@@ -26,9 +26,10 @@ describe('重复操作入口守卫', () => {
   it('虚拟画像：学习详情只在页头右缘留一处，⋯ 菜单不再重复', () => {
     const src = read('VirtualProfile.vue')
     const hits = src.match(/goRealLearner\(\)/g) || []
-    // 按钮一处 + 函数定义一处（2026-10-24 入口从页签行上移到页头右缘）
+    // 按钮一处 + 函数定义一处（2026-10-24 入口从页签行上移到页头右缘；
+    // 2026-11-12 页头改用共享 MkDetailHero，动作改挂 #actions 插槽）
     expect(hits.length).toBe(2)
-    expect(src).toContain('mk-entity__actions')
+    expect(src).toContain('<template #actions>')
     expect(src).not.toContain('学习模型 / 证据 / 图谱）" @click="closeMenu(); goRealLearner()')
   })
 
@@ -44,22 +45,38 @@ describe('重复操作入口守卫', () => {
 
   it('运行时配置只有配置弹层里一颗保存钮，卡头不再有分段保存', () => {
     const src = read('skill-design/runtime-tab.vue')
-    expect(src.match(/@click="saveRuntime"/g) ?? []).toHaveLength(1)
+    // 保存钮只有弹层里一颗
+    expect(src.match(/@click="saveRuntime(\(\))?/g) ?? []).toHaveLength(1)
     expect(src).not.toContain('sdp-card__save')
     expect(src).toContain('@click="openConfig"')
+    /* 2026-11-10：卡头的「覆盖平台默认」开关撤除——它曾是第二个落盘入口
+       （onOverrideToggle → saveRuntime）。现在卡面只陈述当前配置，改值一律进弹层。 */
+    expect(src).not.toContain('onOverrideToggle')
+    expect(src).not.toContain('MkSwitch')
   })
 
-  it('接入页：连接与策略只在连接设置弹层里有一颗保存钮，不再有整页保存条', () => {
+  /* 2026-11-07 用户「提回去」：连接卡回到页顶常驻，但它仍然只有**一颗**保存钮
+     （拉清单会自动落盘，这颗只服务「只改了重试 / RPM」那一路），页面上依然没有整页保存条。 */
+  it('接入页：连接与策略只有页顶卡里一颗保存钮，不再有整页保存条', () => {
     const src = read('ApiConfig.vue')
     expect(src).not.toContain('class="ac-save"')
     expect(src).not.toContain('showSaveBar')
-    expect(src.match(/@click="saveConnModal"/g) ?? []).toHaveLength(1)
+    expect(src.match(/@click="saveConn"/g) ?? []).toHaveLength(1)
+    /* 三处调用点：连接卡保存（conn + reliability）、「保存清单」只提交 conn。
+       注意 saveModelList 里那次是单域保存，不是第二颗按钮。 */
+    expect(src.match(/saveGroups\(\[/g) ?? []).toHaveLength(3)
   })
 
-  it('供应商设置弹窗不再重复行内的启用开关与密钥输入（仅创建时出现）', () => {
-    const src = read('ProviderEditorDialog.vue')
-    expect(src).toContain('<label v-if="isCreate" class="mk-field">')
-    expect(src).toContain('<label v-if="isCreate" class="mk-field mk-field--switch">')
+  /* 2026-11-11 用户「这页已经概念打架」：路径 A = 对话卡不再有供应商层。
+     连接只有页顶「服务连接」一处，卡面不重复地址 / 密钥 / 启用开关。 */
+  it('对话模型卡不再有供应商条与供应商设置（连接只由页顶服务连接承担）', () => {
+    const panel = read('ModelProvidersPanel.vue')
+    expect(panel).not.toContain('mpp-prov')
+    expect(panel).not.toContain('aria-label="供应商"')
+    expect(panel).not.toContain('type="checkbox"')
+    expect(panel).not.toContain('type="password"')
+    // 供应商设置弹层随概念一并下线，文件不再存在
+    expect(existsSync(resolve(__dirname, '..', 'ProviderEditorDialog.vue'))).toBe(false)
   })
 
   it('插件行不再给与成员按钮同落点的「详情 / 配置」', () => {
@@ -74,7 +91,7 @@ describe('重复操作入口守卫', () => {
     expect(src).not.toContain('按会话归组查看')
   })
 
-  it('审计日志：时间范围与动作都在主栏，卡头不再有「筛选」弹层', () => {
+  it('审计日志：时间范围进页头、动作与状态在卡头主栏，没有「筛选」弹层', () => {
     const src = read('AuditLogs.vue')
     /* 2026-10-27：动作维度从弹层上提到主栏后，这一页没有弹层了——
        同类别的多个筛选不得收进菜单/下拉（Carbon），只装一项的弹层更是纯隐藏。 */
@@ -83,7 +100,10 @@ describe('重复操作入口守卫', () => {
     // 2026-10-24 用户「时间范围和筛选重新设计一下」：胶囊里是真 select，不再是不可点的 <span>
     // 2026-10-26 卡头统一：形态收进共享 MkPillSelect（.mk-pill + 透明 select）
     expect(src).toContain('<MkPillSelect')
-    expect(src).toContain('v-model="timeRange"')
+    // 2026-11-07 用户「执行日志的时间范围在页头，审计日志却掉到表格工具栏」：改到页头 actions
+    expect(src).toContain(':model-value="timeRange"')
+    expect(src).toContain('aria-label="时间范围"')
+    expect(src).toContain('aria-label="按状态筛选"')
     expect(src).toContain('aria-label="按动作筛选"')
     // 页内不再自带 .al-range 私有类（三页逐字重复的同一段 CSS 已删）
     expect(src).not.toMatch(/^\.al-range/m)
@@ -115,14 +135,14 @@ describe('重复操作入口守卫', () => {
     expect(src).toContain("'orchestration-steps',")
   })
 
-  it('目标对话：行点击进座舱，路径页签入口只留在 ⋯ 菜单', () => {
-    // 2026-10-27 用户「这两个按钮也重复吧，本身点这个条目就可以跳进去了」：
-    // 行点击已落默认页签，操作列不再重复「详情」；路径页签入口收进 ⋯ 菜单，
-    // 操作列只留溢出菜单，不再出现整行可见的文本链接。
+  it('目标对话：行点击与一级「详情」同落座舱，路径页签入口只留在 ⋯ 菜单', () => {
+    // 2026-11-09 用户走查「只有孤零零一个 ⋯，最常用的详情被藏进二级菜单」：
+    // 操作列恢复「详情」一级按钮（与学习路径/复习积压同构），⋯ 只留次级动作；
+    // 路径页签入口继续只留在 ⋯ 菜单里，不新增第二个可见路径入口。
     const src = read('GoalConversations.vue')
     expect(src).toContain('@click="openDetail(r)"')
-    expect(src).not.toContain('>详情</button>')
-    expect(src).not.toContain('@click.stop="openDetail(r)"')
+    expect(src).toContain('@click.stop="openDetail(r)"')
+    expect(src).toContain('>详情</button>')
     expect(src).toContain('>查看路径</button>')
     expect(src).toContain('menuOpenPath(r)')
     expect(src).not.toContain('@click.stop="openPathStage(r)"')

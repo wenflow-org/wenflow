@@ -1,257 +1,157 @@
 <template>
   <div :class="embedded ? 'acl-host acl-host--embedded' : 'mk-page acl-host'">
-    <MkPageHead v-if="!embedded" title="访问与注册">
-      <template #actions>
-        <button
-          type="button"
-          class="mk-btn mk-btn--sm mk-btn--primary"
-          :disabled="!policyDirty || saving || saveBlocked"
-          @click="savePolicy"
-        >{{ saving ? '保存中…' : '保存策略' }}</button>
-      </template>
-    </MkPageHead>
+    <MkPageHead v-if="!embedded" title="网络与安全" />
 
     <div v-if="configFailed" class="mk-alert mk-alert--row" role="alert">
-      <span class="mk-alert__msg">访问策略读取失败：为空不代表未配置</span>
+      <span class="mk-alert__msg">网络策略读取失败：为空不代表未配置</span>
       <button type="button" class="mk-alert__btn" @click="retryLoad">重试</button>
     </div>
 
-    <!-- 左「谁能连进来」（入站来源 + 出站目标，一次保存），右「谁能注册进来」（两个开关）。
-         左右列按对象分组，不再限宽居中：限宽会把 1080P 下的半屏留给空白。 -->
-    <div class="acl-grid">
-      <section class="mk-card">
+    <!-- 出站网络策略（2026-11-11 用户「三套维度塞进一个抽屉」）。
+         原「管理后台访问控制」从本页撤除：那是入站防火墙，放在 Web 后台里极易误选「仅本机」
+         把远程管理员当场锁在门外；该限制仍由部署层（ADMIN_ACCESS_MODE / 反向代理 / 安全组）
+         生效，只是不再给界面上的开关。注册设置也已迁到「用户账号」。
+         本页现在只回答一件事：后端进程主动发请求时，能到达哪些内网地址。 -->
+    <section class="mk-card ac-card">
         <div class="mk-card__head">
-          <h3 class="mk-card__title">后台访问来源</h3>
-          <!-- 嵌入运营中心时页头由宿主承担，保存钮跟着它要保存的那张卡 -->
-          <button
-            v-if="embedded"
-            type="button"
-            class="mk-btn mk-btn--sm mk-btn--primary"
-            :disabled="!policyDirty || saving || saveBlocked"
-            @click="savePolicy"
-          >{{ saving ? '保存中…' : '保存策略' }}</button>
+          <div class="mk-card__head-right">
+            <span class="mk-badge">当前生效：{{ savedOutboundText }}</span>
+            <span v-if="policyDirty" class="mk-badge mk-badge--warn">未保存</span>
+          </div>
         </div>
         <div class="ac-body">
-          <!-- 入站：三张可选卡（图标 + 一句话后果），选中态蓝边 + 右上单选点。
-               2026-10-27 用户「重新设计一下」：原 ○/● 行内单选看不出选中面积，也读不出各档差异。 -->
           <section class="ac-section">
-            <div class="ac-section__head">
-              <h4 class="ac-section__title">谁能连接后台</h4>
-              <span class="ac-section__hint">按来源地址限制管理端入口</span>
-            </div>
-            <div class="ac-modes" role="radiogroup" aria-label="访问来源模式" @keydown="onAccessKeydown">
+            <h4 class="ac-section__title">本地与内网资源访问</h4>
+            <!-- 场景先于档位：运营要知道这一档影响的是 Ollama / 本地知识库这类内网服务，
+                 而不只是一个「网络策略」名词。公网始终放行，档位只决定内网范围。 -->
+            <p class="ac-note">允许系统连接局域网或本机上的模型（如 Ollama、LocalAI）与本地知识库。公网始终放行，这里选的是内网范围。</p>
+            <div class="ac-opts" role="radiogroup" aria-label="本地与内网资源访问范围" @keydown="onOutboundKeydown">
               <button
-                v-for="(opt, i) in accessOptions"
+                v-for="(opt, i) in OUTBOUND_OPTIONS"
                 :key="opt.id"
-                :ref="(el) => setAccessRef(el, i)"
+                :ref="(el) => setOutboundRef(el, i)"
                 type="button"
                 role="radio"
-                class="ac-mode"
-                :class="{ 'ac-mode--on': policy.adminAccessMode === opt.id, 'ac-mode--disabled': opt.disabled }"
-                :tabindex="policy.adminAccessMode === opt.id ? 0 : -1"
-                :aria-checked="policy.adminAccessMode === opt.id"
-                :aria-disabled="opt.disabled || undefined"
-                @click="setAccessMode(opt.id)"
+                class="ac-opt mk-choice"
+                :class="{ 'mk-choice--on': !configUnknown && outboundMode === opt.id }"
+                :tabindex="!configUnknown && outboundMode === opt.id ? 0 : -1"
+                :aria-checked="!configUnknown && outboundMode === opt.id"
+                @click="setOutbound(opt.id)"
               >
-                <span class="ac-mode__icon" aria-hidden="true">
-                  <component :is="opt.icon" :size="17" :stroke-width="1.8" />
+                <span class="ac-opt__head">
+                  <component :is="opt.icon" :size="15" :stroke-width="1.8" aria-hidden="true" />
+                  <b>{{ opt.label }}</b>
+                  <em v-if="opt.recommended" class="ac-opt__tag">推荐</em>
                 </span>
-                <span class="ac-mode__text">
-                  <span class="ac-mode__title">
-                    {{ opt.label }}
-                    <span v-if="opt.recommended" class="ac-mode__badge">推荐</span>
-                  </span>
-                  <span class="ac-mode__desc">{{ opt.desc }}</span>
+                <span class="ac-opt__desc">{{ opt.desc }}</span>
+                <span class="ac-opt__radio" aria-hidden="true"></span>
+                <!-- 警示行常驻占位（只有选中这一档时才亮起）：切档时卡片行高不变，页面不抽 -->
+                <span
+                  class="ac-opt__warn"
+                  :class="{ 'ac-opt__warn--idle': configUnknown || !(outboundMode === opt.id && opt.warn) }"
+                >
+                  <template v-if="outboundMode === opt.id && opt.warn">
+                    <TriangleAlert :size="13" :stroke-width="2" aria-hidden="true" />{{ opt.warn }}
+                  </template>
                 </span>
-                <span class="ac-mode__dot" aria-hidden="true"></span>
               </button>
             </div>
-            <p v-if="policy.adminAccessMode === 'any'" class="ac-risk" role="alert">
-              <TriangleAlert :size="15" :stroke-width="2" aria-hidden="true" />
-              公网开放：任何能访问到本服务的人都能进入后台，仅建议临时调试时使用。
-            </p>
-            <label v-if="policy.adminAccessMode === 'private'" class="mk-field">
-              <span class="mk-field__label">额外允许的客户端 IP</span>
-              <textarea
-                class="mk-field__textarea ac-textarea"
-                rows="2"
-                :value="policy.adminAllowedIps.join('\n')"
-                @input="policy.adminAllowedIps = splitLines(($event.target as HTMLTextAreaElement).value); markDirty()"
-                placeholder="203.0.113.10"
-              ></textarea>
-              <span class="ac-field-hint">每行一个，留空表示只按私有网段判断。</span>
-            </label>
-          </section>
-
-          <!-- 出站：两档改成并列卡，写清「允许 = 任意内网」这一容易读反的语义 -->
-          <section class="ac-section">
-            <div class="ac-section__head">
-              <h4 class="ac-section__title">服务端能访问哪些内网地址</h4>
-              <span class="ac-section__hint">模型上游、MCP 服务等出站请求的目标范围</span>
-            </div>
-            <div class="ac-outs" role="radiogroup" aria-label="服务端出站白名单" @keydown="onOutboundKeydown">
-              <button
-                :ref="(el) => setOutboundRef(el, 0)"
-                type="button"
-                role="radio"
-                class="ac-mode"
-                :class="{ 'ac-mode--on': policy.allowPrivateNetwork }"
-                :tabindex="policy.allowPrivateNetwork ? 0 : -1"
-                :aria-checked="policy.allowPrivateNetwork"
-                @click="setOutbound(true)"
-              >
-                <span class="ac-mode__icon" aria-hidden="true">
-                  <Network :size="17" :stroke-width="1.8" />
-                </span>
-                <span class="ac-mode__text">
-                  <span class="ac-mode__title">允许全部内网</span>
-                  <span class="ac-mode__desc">服务端可请求任意内网地址（默认）</span>
-                </span>
-                <span class="ac-mode__dot" aria-hidden="true"></span>
-              </button>
-              <button
-                :ref="(el) => setOutboundRef(el, 1)"
-                type="button"
-                role="radio"
-                class="ac-mode"
-                :class="{ 'ac-mode--on': !policy.allowPrivateNetwork }"
-                :tabindex="!policy.allowPrivateNetwork ? 0 : -1"
-                :aria-checked="!policy.allowPrivateNetwork"
-                @click="setOutbound(false)"
-              >
-                <span class="ac-mode__icon" aria-hidden="true">
-                  <ShieldCheck :size="17" :stroke-width="1.8" />
-                </span>
-                <span class="ac-mode__text">
-                  <span class="ac-mode__title">仅白名单</span>
-                  <span class="ac-mode__desc">只允许下面列出的 Host / IP</span>
-                </span>
-                <span class="ac-mode__dot" aria-hidden="true"></span>
-              </button>
-            </div>
-            <label v-if="!policy.allowPrivateNetwork" class="mk-field">
+            <label v-if="outboundMode === 'whitelist'" class="mk-field ac-subfield">
               <span class="mk-field__label">允许的 Host / IP</span>
               <textarea
                 class="mk-field__textarea ac-textarea"
                 rows="2"
                 :value="policy.privateNetworkHosts.join('\n')"
-                @input="policy.privateNetworkHosts = splitLines(($event.target as HTMLTextAreaElement).value); markDirty()"
-                placeholder="192.168.1.20"
+                @input="policy.privateNetworkHosts = splitLines(($event.target as HTMLTextAreaElement).value)"
+                placeholder="每行一个 Host 或 CIDR 网段，例如 192.168.1.20"
               ></textarea>
-              <span class="ac-field-hint">每行一个，支持域名、IP 或 host:port。</span>
             </label>
-            <p v-if="outboundEmptyWarn" class="ac-risk" role="alert">
+            <!-- 选「仅白名单」却把清单清空：多半是想禁内网却没换档，保存前挡住 -->
+            <p v-if="outboundEmptyWarn" class="mk-alert ac-risk" role="alert">
               <TriangleAlert :size="15" :stroke-width="2" aria-hidden="true" />
-              白名单为空：保存后服务端将无法请求任何内网地址。
+              白名单为空：要禁止内网访问，请直接选「仅限公共互联网」。
             </p>
           </section>
         </div>
-      </section>
-
-      <div class="acl-side">
-        <section v-if="isLive && registrationEnabled !== null && registerIpQuotaEnabled !== null" class="mk-card">
-          <div class="mk-card__head">
-            <h3 class="mk-card__title">注册</h3>
-          </div>
-          <div class="ac-body">
-            <div class="ac-reg-row">
-              <MkSwitch
-                :model-value="registrationEnabled === true"
-                :busy="registrationBusy"
-                label="新用户注册"
-                :state-text="registrationStateText"
-                @update:model-value="setRegistration"
-              />
-              <button v-if="!registrationEnabled" type="button" class="mk-link" @click="goCreateUser">新建用户 →</button>
-            </div>
-            <div class="ac-reg-row">
-              <MkSwitch
-                :model-value="registerIpQuotaEnabled === true"
-                :busy="quotaBusy"
-                :label="IP_QUOTA_TITLE"
-                :state-text="quotaEnabledText"
-                @update:model-value="setQuotaEnabled"
-              />
-              <label v-if="registerIpQuotaEnabled" class="ac-quota-field">
-                <span class="mk-field__label">每日上限</span>
-                <input
-                  type="number"
-                  class="mk-field__input"
-                  min="1"
-                  max="100"
-                  :value="quotaInput"
-                  :disabled="quotaBusy"
-                  @change="onQuotaInput"
-                />
-                <em>个 / IP</em>
-              </label>
-              <button
-                v-if="registerIpQuotaEnabled && quotaDirty"
-                type="button"
-                class="mk-btn mk-btn--sm mk-btn--primary"
-                :disabled="quotaBusy"
-                @click="saveQuota(registerIpQuotaEnabled === true, quotaInput)"
-              >保存上限</button>
-            </div>
-          </div>
-        </section>
-      </div>
-    </div>
+        <div class="ac-foot">
+          <button
+            type="button"
+            class="mk-btn mk-btn--primary"
+            :disabled="!policyDirty || saving || saveBlocked"
+            :title="!policyDirty && !saveBlocked && !configFailed ? '调整任一策略后可保存' : undefined"
+            @click="savePolicy"
+          >{{ saving ? '保存中…' : '保存策略' }}</button>
+        </div>
+    </section>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { onBeforeRouteLeave, useRouter } from 'vue-router'
+import { onBeforeRouteLeave } from 'vue-router'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
-import MkSwitch from '@/components/mk/MkSwitch.vue'
-import { Globe, Laptop, Network, ShieldCheck, TriangleAlert } from 'lucide-vue-next'
+import { Network, ShieldCheck, ShieldOff, TriangleAlert } from 'lucide-vue-next'
 import { toast } from '@/utils/toast'
-import { authAPI } from '@/api/auth'
-import {
-  liveApiConfig as cfg,
-  liveFailures,
-  liveSaveNetworkPolicy,
-  loadLiveData,
-  errMsg,
-  registrationEnabled,
-  registerIpQuotaEnabled,
-  registerIpDailyQuota,
-  updateRegistrationSetting,
-  updateRegisterIpQuotaSetting,
-} from './live'
-import { isLive } from './store'
+import { liveApiConfig as cfg, liveFailures, liveSaveNetworkPolicy, loadLiveData, errMsg } from './live'
 import { askConfirm } from './useConfirm'
 
-/* 嵌入运营中心时页头由宿主承担 */
+/* 嵌入系统设置时页头由宿主承担 */
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
-/* 文案单源（R6 复读单源化）：卡标题与开关标签共用一份 */
-const IP_QUOTA_TITLE = '单 IP 每日注册配额'
-const router = useRouter()
-
-/* ---------- 访问来源与出站白名单（策略组，一次保存） ---------- */
+/* ---------- 出站网络策略（策略组，一次保存） ---------- */
 const policy = reactive({
-  adminAccessMode: 'private' as 'loopback' | 'private' | 'any',
-  adminAllowedIps: [] as string[],
   allowPrivateNetwork: true,
   privateNetworkHosts: [] as string[],
 })
-const policyDirty = ref(false)
 const saving = ref(false)
+/** 出站档位（草稿）：由 allowPrivateNetwork + 白名单推导出「禁止内网」这一显式档 */
+type OutboundMode = 'all' | 'whitelist' | 'deny'
+const outboundMode = ref<OutboundMode>('all')
+/** 入表策略按档位归一：禁止内网 = 不放行内网且白名单清空（服务端就是这样判的） */
+const effectiveOutbound = computed(() => ({
+  allowPrivateNetwork: outboundMode.value === 'all',
+  privateNetworkHosts: outboundMode.value === 'deny' ? [] : policy.privateNetworkHosts
+}))
 /** 接入域读取失败：空表单不得伪装成「未配置」 */
 const configFailed = computed(() => !!liveFailures.value.apiConfig)
+/** 从未读到 networkPolicy 且当前失败：选项区不能渲染默认档冒充当前生效值 */
+const configUnknown = computed(() => configFailed.value && !cfg.value?.networkPolicy)
 
+/** 列表字段按元素比：改回原值（含只增删空行）不算改动 */
+function sameList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i])
+}
+/** 脏值 = 出站现值与已保存 networkPolicy 逐项不等（改回原值即不再算改动） */
+const policyDirty = computed(() => {
+  const saved = cfg.value?.networkPolicy
+  if (!saved) return false
+  return (
+    effectiveOutbound.value.allowPrivateNetwork !== saved.allowPrivateNetwork ||
+    !sameList(effectiveOutbound.value.privateNetworkHosts, saved.privateNetworkHosts)
+  )
+})
+
+/** 已保存的出站档：页面只展示它，编辑中的草稿另存在 policy 里 */
+const savedOutboundText = computed(() => {
+  const saved = cfg.value?.networkPolicy
+  if (!saved) return configFailed.value ? '读取失败' : '读取中'
+  if (saved.allowPrivateNetwork) return '允许内网与本地服务'
+  return saved.privateNetworkHosts.length ? '仅白名单' : '仅限公共互联网'
+})
+
+/** 表单按服务端值重置；数组另拷一份，草稿改动不会穿透到用于比较的快照 */
 function applyPolicy(): void {
-  if (!cfg.value) return
-  Object.assign(policy, cfg.value.networkPolicy)
-  policyDirty.value = false
+  const saved = cfg.value?.networkPolicy
+  if (!saved) return
+  policy.allowPrivateNetwork = saved.allowPrivateNetwork
+  policy.privateNetworkHosts = [...saved.privateNetworkHosts]
+  /* 已保存态回推档位：放行全部 → all；否则有白名单 → whitelist；空清单 → deny */
+  outboundMode.value = saved.allowPrivateNetwork
+    ? 'all'
+    : (saved.privateNetworkHosts.length ? 'whitelist' : 'deny')
 }
 watch(() => cfg.value, applyPolicy, { immediate: true })
 
-function markDirty(): void {
-  policyDirty.value = true
-}
 function splitLines(s: string): string[] {
   return s.split('\n').map((x) => x.trim()).filter(Boolean)
 }
@@ -259,120 +159,93 @@ function retryLoad(): void {
   void loadLiveData()
 }
 
-/* 宿主刷新（运营中心顶栏）：策略表单有未保存改动时不动它——重取 cfg 会 applyPolicy
-   覆盖草稿；此时只刷新与表单无关的注册状态。无改动时按原「重试」语义整域重取。 */
+/* 宿主刷新（顶栏）：策略表单有未保存改动时不动它——重取 cfg 会 applyPolicy 覆盖草稿 */
 function reload(): void {
-  if (policyDirty.value) {
-    if (isLive.value) void loadRegistrationStatus()
-    return
-  }
+  if (policyDirty.value) return
   retryLoad()
 }
 defineExpose({ reload })
 
-/** 仅白名单且名单为空：保存后服务端请求不到任何内网地址（含内网模型上游） */
+/** 选「仅白名单」却又把名单清空：多半是误操作（想禁内网请直接选「仅限公共互联网」），保存前挡住 */
 const outboundEmptyWarn = computed(
-  () => !policy.allowPrivateNetwork && policy.privateNetworkHosts.length === 0,
+  () => outboundMode.value === 'whitelist' && policy.privateNetworkHosts.length === 0,
 )
 const saveBlocked = computed(() => outboundEmptyWarn.value)
 
-/** 生产环境后端拒绝「不限制」来源，选项就地置灰并写原因 */
-const isProduction = import.meta.env.PROD
-const accessOptions = computed(() => [
+/** 出站三档：图标 + 场景化标签 + 一句影响 + 选中时的警示，键序固定供方向键用。
+ *  2026-11-11：标签从「全部放行 / 仅公网」改成场景说法——运营要判断的是
+ *  「能不能连局域网里的 Ollama / 本地知识库」，不是抽象的网络档位。 */
+const OUTBOUND_OPTIONS: ReadonlyArray<{
+  id: OutboundMode
+  label: string
+  icon: typeof Network
+  desc: string
+  warn: string
+  recommended?: boolean
+}> = [
   {
-    id: 'loopback' as const,
-    label: '仅本机',
-    desc: '只允许 127.0.0.1 访问',
-    icon: Laptop,
-    recommended: false,
-    disabled: false,
-  },
-  {
-    id: 'private' as const,
-    label: '私有网段',
-    desc: '允许内网地址，可补充客户端 IP',
+    id: 'all',
+    label: '允许内网与本地服务',
     icon: Network,
+    desc: '可连接局域网 / 本机的模型与知识库',
+    warn: '出站目标可信时才保持这一档',
     recommended: true,
-    disabled: false,
   },
   {
-    id: 'any' as const,
-    label: '不限制',
-    desc: isProduction ? '生产环境不可选，请改用私有网段 + IP 白名单' : '任何访问者都能进入后台',
-    icon: Globe,
-    recommended: false,
-    disabled: isProduction,
+    id: 'whitelist',
+    label: '仅白名单',
+    icon: ShieldCheck,
+    desc: '公网照常，内网只放行清单里的 Host / IP',
+    warn: '',
   },
-])
-function setAccessMode(mode: 'loopback' | 'private' | 'any'): void {
-  if (policy.adminAccessMode === mode) return
-  if (accessOptions.value.find((o) => o.id === mode)?.disabled) return
-  policy.adminAccessMode = mode
-  markDirty()
-}
-/* 键盘契约（审核 #160）：roving tabindex + 方向键循环切换并移动焦点 */
-const accessEls = ref<(HTMLElement | null)[]>([])
-function setAccessRef(el: unknown, i: number): void {
-  accessEls.value[i] = (el as HTMLElement) || null
-}
-function onAccessKeydown(e: KeyboardEvent): void {
-  const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End']
-  if (!keys.includes(e.key)) return
-  const opts = accessOptions.value
-  const n = opts.length
-  const cur = opts.findIndex((o) => o.id === policy.adminAccessMode)
-  const from = cur >= 0 ? cur : 0
-  const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1
-  let next = from
-  if (e.key === 'Home') next = 0
-  else if (e.key === 'End') next = n - 1
-  else {
-    // 跳过不可选档（生产环境的「不限制」）
-    for (let i = 1; i <= n; i++) {
-      const cand = (from + step * i + n * i) % n
-      if (!opts[cand].disabled) { next = cand; break }
-    }
-  }
-  e.preventDefault()
-  if (opts[next].disabled) return
-  setAccessMode(opts[next].id)
-  void nextTick(() => accessEls.value[next]?.focus())
-}
-
-/* 出站两档同样走 radio 语义：roving tabindex + 方向键切换 */
-function setOutbound(allow: boolean): void {
-  if (policy.allowPrivateNetwork === allow) return
-  policy.allowPrivateNetwork = allow
-  markDirty()
+  {
+    id: 'deny',
+    label: '仅限公共互联网',
+    icon: ShieldOff,
+    desc: '禁止向内网 / 本机发请求，公网照常',
+    warn: '保存后白名单会清空',
+  },
+]
+function setOutbound(mode: OutboundMode): void {
+  if (configUnknown.value) return
+  if (outboundMode.value === mode) return
+  outboundMode.value = mode
+  policy.allowPrivateNetwork = mode === 'all'
 }
 const outboundEls = ref<(HTMLElement | null)[]>([])
 function setOutboundRef(el: unknown, i: number): void {
   outboundEls.value[i] = (el as HTMLElement) || null
 }
+/** 键盘契约：roving tabindex + 方向键循环切换 */
 function onOutboundKeydown(e: KeyboardEvent): void {
   const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End']
   if (!keys.includes(e.key)) return
   e.preventDefault()
-  const next = e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'Home' ? 0 : 1
-  setOutbound(next === 0)
+  const n = OUTBOUND_OPTIONS.length
+  const cur = OUTBOUND_OPTIONS.findIndex((o) => o.id === outboundMode.value)
+  const from = cur >= 0 ? cur : 0
+  const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1
+  let next = from
+  if (e.key === 'Home') next = 0
+  else if (e.key === 'End') next = n - 1
+  else next = (from + step + n) % n
+  setOutbound(OUTBOUND_OPTIONS[next].id)
   void nextTick(() => outboundEls.value[next]?.focus())
 }
 
 async function savePolicy(): Promise<void> {
   if (saving.value || !policyDirty.value || saveBlocked.value) return
-  if (policy.adminAccessMode === 'any') {
-    const ok = await askConfirm({
-      title: '开放公网访问',
-      message: '你正在将 Admin 后台开放到公网/任意来源访问。\n任何能访问该服务地址的人都能看到管理入口，请确认已了解风险。',
-      confirmText: '确认开放',
-    })
-    if (!ok) return
-  }
+  const saved = cfg.value?.networkPolicy
   saving.value = true
   try {
-    await liveSaveNetworkPolicy({ ...policy })
-    policyDirty.value = false
-    toast.success('访问策略已保存并生效')
+    /* 入站字段回传服务端现值：本页不再编辑它们，但协议仍是整域提交，
+       漏传会被后端当成「恢复默认」，等于悄悄改掉部署层的访问限制。 */
+    await liveSaveNetworkPolicy({
+      adminAccessMode: saved?.adminAccessMode ?? 'private',
+      adminAllowedIps: saved ? [...saved.adminAllowedIps] : [],
+      ...effectiveOutbound.value,
+    })
+    toast.success('网络策略已保存并生效')
   } catch (e) {
     toast.error(`保存失败：${errMsg(e)}`)
   } finally {
@@ -384,8 +257,8 @@ async function savePolicy(): Promise<void> {
 onBeforeRouteLeave(async () => {
   if (!policyDirty.value) return true
   const ok = await askConfirm({
-    title: '有未保存的访问策略',
-    message: '离开将丢弃这些修改，确认离开？',
+    title: '有未保存的网络策略',
+    message: '离开将丢弃这些修改。',
     confirmText: '丢弃并离开',
   })
   return ok === true
@@ -398,116 +271,10 @@ function onBeforeUnloadHandler(e: BeforeUnloadEvent) {
 }
 onMounted(() => window.addEventListener('beforeunload', onBeforeUnloadHandler))
 onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnloadHandler))
-
-/* ---------- 注册开关（高风险，二次确认） ---------- */
-const registrationBusy = ref(false)
-/** 生效值：配置开但核心学习服务阻断时注册实际不可用（auth.ts registration-status） */
-const registrationTemporaryUnavailable = ref(false)
-async function loadRegistrationStatus(): Promise<void> {
-  try {
-    const s = await authAPI.getRegistrationStatus()
-    registrationTemporaryUnavailable.value = s.temporaryUnavailable === true
-  } catch {
-    registrationTemporaryUnavailable.value = false
-  }
-}
-const registrationStateText = computed(() => {
-  if (!registrationEnabled.value) return '仅管理员创建'
-  if (registrationTemporaryUnavailable.value) return '已开放 · 核心服务异常，暂时无法注册'
-  return '任何人均可注册'
-})
-function goCreateUser(): void {
-  void router.push('/admin/people')
-}
-async function setRegistration(target: boolean): Promise<void> {
-  if (registrationBusy.value || registrationEnabled.value === null) return
-  if (target === registrationEnabled.value) return
-  const ok = await askConfirm({
-    title: target ? '开放注册' : '关闭注册',
-    message: target
-      ? '确认开放新用户自助注册？\n任何人都能通过注册页创建账号。'
-      : '确认关闭新用户自助注册？\n关闭后新账号只能由管理员手动创建。',
-    confirmText: target ? '开放注册' : '关闭注册',
-    danger: target,
-  })
-  if (!ok) return
-  registrationBusy.value = true
-  try {
-    await updateRegistrationSetting(target)
-    await loadRegistrationStatus()
-    toast.success(target ? '注册已开放' : '注册已关闭，新账号只能由管理员创建')
-  } catch (e) {
-    registrationEnabled.value = !target
-    toast.error(`切换失败：${errMsg(e)}`)
-  } finally {
-    registrationBusy.value = false
-  }
-}
-
-/* ---------- 单 IP 每日注册配额（默认关，避免误伤同一出口的正常注册） ---------- */
-const quotaBusy = ref(false)
-const quotaInput = ref(5)
-/** 已落盘的限额：状态词只报它，改数字未保存时屏幕上不出现新值 */
-const quotaSaved = ref(5)
-watch(
-  () => registerIpDailyQuota.value,
-  (v) => {
-    if (typeof v === 'number' && v >= 1 && v <= 100) {
-      quotaInput.value = v
-      quotaSaved.value = v
-    }
-  },
-  { immediate: true },
-)
-const quotaDirty = computed(() => quotaInput.value !== quotaSaved.value)
-const quotaEnabledText = computed(() =>
-  registerIpQuotaEnabled.value ? `已启用 · 每 IP 每日 ${quotaSaved.value} 个` : '未启用（不限制注册数量）',
-)
-/** 配额输入只在 change 时校验：清空/非法值回退最近一次有效值（Number('')=0 会被钳到 1 静默改值） */
-function onQuotaInput(e: Event): void {
-  const input = e.target as HTMLInputElement
-  const raw = input.value.trim()
-  const v = Number(raw)
-  if (!raw || !Number.isInteger(v) || v < 1) {
-    input.value = String(quotaInput.value)
-    return
-  }
-  quotaInput.value = Math.min(100, Math.max(1, v))
-}
-async function setQuotaEnabled(enabled: boolean): Promise<void> {
-  if (quotaBusy.value) return
-  if (enabled && !registerIpQuotaEnabled.value) {
-    const ok = await askConfirm({
-      title: '启用单 IP 每日注册配额',
-      message: `开启后，同一 IP 24 小时内最多注册 ${quotaInput.value} 个账号。\n若您所在网络有多个真实用户共享出口 IP，可能误伤正常注册。`,
-      confirmText: '启用配额',
-      danger: false,
-    })
-    if (!ok) return
-  }
-  await saveQuota(enabled, quotaInput.value)
-}
-async function saveQuota(enabled: boolean, quota: number): Promise<void> {
-  if (quotaBusy.value) return
-  quotaBusy.value = true
-  try {
-    await updateRegisterIpQuotaSetting(enabled, quota)
-    quotaSaved.value = quota
-    toast.success(enabled ? `配额已启用：每 IP 每日 ${quota} 个` : '配额已关闭，注册不再限制数量')
-  } catch (e) {
-    quotaInput.value = quotaSaved.value
-    toast.error(`保存失败：${errMsg(e)}`)
-  } finally {
-    quotaBusy.value = false
-  }
-}
-
-onMounted(() => { if (isLive.value) void loadRegistrationStatus() })
 </script>
 
 <style scoped>
-/* 嵌入运营中心（2026-10-27）：宿主承担页头与页面内边距，本页只做页签面板——
-   占满剩余高度并自管纵向滚动，与 tools/export 面板同判例 */
+/* 嵌入系统设置：宿主承担页头与页面内边距，本页只做页签面板并自管纵向滚动 */
 .acl-host--embedded {
   flex: 1 1 auto;
   min-height: 0;
@@ -519,129 +286,89 @@ onMounted(() => { if (isLive.value) void loadRegistrationStatus() })
 @media (max-width: 900px) {
   .acl-host--embedded { flex: none; overflow: visible; }
 }
-/* 左「入站 + 出站」（一次保存）、右「注册」（两个独立开关）：按对象分列，窄屏回落单列 */
-.acl-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-.acl-side { display: grid; gap: 16px; }
-@media (max-width: 1100px) {
-  .acl-grid { grid-template-columns: minmax(0, 1fr); }
-}
-.ac-body { display: grid; gap: 18px; padding: 4px 16px 18px; }
+.ac-card { width: 100%; }
+.ac-body { display: grid; gap: 18px; padding: 4px 16px 16px; }
 .ac-body .mk-field { margin: 0; min-width: 0; }
-.ac-field-hint { font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.5; }
 
-/* 两段设置（入站 / 出站）：段标题 + 一句范围说明，段间用分隔线而不是猜间距 */
 .ac-section { display: grid; gap: 10px; min-width: 0; }
-.ac-section + .ac-section {
-  padding-top: 16px;
-  border-top: 1px solid var(--mk-line);
-}
-.ac-section__head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .ac-section__title { margin: 0; font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); }
-.ac-section__hint { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.ac-note { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.6; }
 
-/* 可选卡（三档入站 / 两档出站共用）：整卡可点，选中蓝边 + 右上单选点 */
-.ac-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.ac-outs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-@media (max-width: 760px) {
-  .ac-modes { grid-template-columns: minmax(0, 1fr); }
-  .ac-outs { grid-template-columns: minmax(0, 1fr); }
-}
-.ac-mode {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
+/* 互斥枚举 = 等宽选项卡片：每张卡自带「这一档意味着什么」与选中高风险档时的琥珀警示行 */
+.ac-opts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
-  padding: 12px;
+}
+.ac-opt {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 12px 14px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-md);
-  background: var(--mk-surface);
-  color: var(--mk-ink);
+  color: var(--mk-muted);
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+  position: relative;
+  transition: border-color 0.12s var(--mk-ease-out), background 0.12s var(--mk-ease-out);
 }
-.ac-mode:hover { border-color: var(--mk-blue); background: var(--mk-hover-surface); }
-.ac-mode:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
-.ac-mode--on {
-  border-color: var(--mk-blue);
-  background: color-mix(in srgb, var(--mk-blue) 7%, var(--mk-surface));
-  box-shadow: inset 0 0 0 1px var(--mk-blue);
-}
-.ac-mode--disabled { cursor: not-allowed; opacity: 0.55; }
-.ac-mode--disabled:hover { border-color: var(--mk-line); background: var(--mk-surface); }
-.ac-mode__icon {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: var(--mk-radius-sm);
-  background: var(--mk-surface-2);
-  color: var(--mk-muted);
-}
-.ac-mode--on .ac-mode__icon {
-  background: color-mix(in srgb, var(--mk-blue) 12%, transparent);
-  color: var(--mk-blue);
-}
-.ac-mode__text { display: grid; gap: 2px; min-width: 0; padding-right: 14px; }
-.ac-mode__title { display: flex; align-items: center; gap: 6px; font-size: var(--mk-fs-body); font-weight: 600; }
-.ac-mode__desc { font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.45; }
-.ac-mode--on .ac-mode__desc { color: var(--mk-ink); opacity: 0.82; }
-.ac-mode__badge {
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--mk-blue) 12%, transparent);
-  color: var(--mk-blue);
-  font-size: var(--mk-fs-micro);
-  font-weight: 700;
-  line-height: 1.4;
-}
-.ac-mode__dot {
+.ac-opt:not(.mk-choice--on) { border-color: var(--mk-line); background: var(--mk-surface); }
+.ac-opt:not(.mk-choice--on):hover { border-color: color-mix(in srgb, var(--mk-blue) 40%, var(--mk-line)); }
+.ac-opt:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
+.ac-opt.mk-choice--on { color: var(--mk-ink); }
+.ac-opt__head { display: flex; align-items: center; gap: 7px; }
+.ac-opt__head b { font-size: var(--mk-fs-body); font-weight: 700; color: inherit; }
+.ac-opt__desc { font-size: var(--mk-fs-micro); line-height: 1.5; }
+/* 右上角 ○/● 选中指示：卡片整体可点，这个点只负责说「这里能点、当前选的是它」 */
+.ac-opt__radio {
   position: absolute;
   top: 12px;
   right: 12px;
-  width: 14px;
-  height: 14px;
-  border: 1.5px solid var(--mk-faint);
+  width: 13px;
+  height: 13px;
+  border: 1px solid var(--mk-line);
   border-radius: 50%;
   background: var(--mk-surface);
 }
-.ac-mode--on .ac-mode__dot { border-color: var(--mk-blue); }
-.ac-mode--on .ac-mode__dot::after {
-  content: '';
-  position: absolute;
-  inset: 2.5px;
-  border-radius: 50%;
-  background: var(--mk-blue);
+.ac-opt.mk-choice--on .ac-opt__radio { border-color: var(--mk-blue); background: var(--mk-blue); box-shadow: inset 0 0 0 3px var(--mk-surface); }
+.ac-opt__tag {
+  padding: 1px 6px;
+  border-radius: var(--mk-radius-sm);
+  background: color-mix(in srgb, var(--mk-blue) 12%, transparent);
+  color: var(--mk-blue-text);
+  font-size: var(--mk-fs-micro);
+  font-style: normal;
+  font-weight: 600;
 }
-
-/* 风险提示（公网开放 / 白名单为空）：整条落在该段下方，不是一行小字 */
+/* 警示行常驻占位（idle 时不可见但保留高度）：切档时卡片不抽高 */
+.ac-opt__warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  font-size: var(--mk-fs-micro);
+  line-height: 1.5;
+  color: var(--mk-amber);
+}
+.ac-opt__warn--idle { visibility: hidden; }
+.ac-opt__warn svg { flex: none; margin-top: 1px; }
+.ac-opt:not(.mk-choice--on) .ac-opt__warn { visibility: hidden; }
+.ac-subfield { margin-top: 2px; }
+.ac-textarea { width: 100%; resize: vertical; }
 .ac-risk {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: 6px;
   margin: 0;
-  padding: 9px 12px;
-  border-radius: var(--mk-radius-md);
-  background: color-mix(in srgb, var(--mk-red) 8%, transparent);
   color: var(--mk-red);
   font-size: var(--mk-fs-micro);
-  font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.6;
 }
 .ac-risk svg { flex: none; margin-top: 1px; }
-
-/* 注册卡两行：开关 + 数字 + 保存 */
-.ac-reg-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.ac-quota-field { display: inline-flex; align-items: center; gap: 8px; }
-.ac-quota-field .mk-field__label { margin: 0; }
-.ac-quota-field .mk-field__input { width: 76px; text-align: center; font-variant-numeric: tabular-nums; }
-.ac-quota-field em { font-style: normal; color: var(--mk-faint); }
-
-.ac-textarea { resize: vertical; font-size: var(--mk-fs-micro); min-height: 0; }
+.ac-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 16px 16px;
+}
 </style>

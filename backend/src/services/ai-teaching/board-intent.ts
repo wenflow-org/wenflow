@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * 本轮板书意图（2026-10-27 改造）：在画板**之前**，先由代码决定「这一轮老师要让学生产出什么」。
  *
@@ -9,7 +10,7 @@
  * 下一轮画板时如果不读老师上一句，就永远拿学生这句话当唯一信号——老师主动换题时板不动。
  *
  * 本模块只做确定性判断：输入是任务类型、图型、学生这句话、老师上一句、当前板面；
- * 不调模型。产出用于两处：① 拼进 board-designer 的输入；② 对已归一化 spec 做收口。
+ * 不调模型。产出用于两处：① 拼进 teaching-board-design 的输入；② 对已归一化 spec 做收口。
  */
 
 export type BoardAskAbout =
@@ -30,6 +31,15 @@ export type ExampleChange = 'none' | 'variant' | 'scene';
 export interface BoardIntent {
   askAbout: BoardAskAbout;
   exampleChange: ExampleChange;
+  /**
+   * 换例信号的来源（2026-11-13 修复批 4b，BOARD_MISMATCH 聚类 major×3）：
+   * 同为 exampleChange='variant'，「老师明说了换成/改成/假设」（variant-words/hypothetical）
+   * 与「只是提到了板上还没有的数字」（variant-numbers）可信度完全不同——后者常是**同例深挖**
+   * 的正常信号（老师讲到例子里还没上板的数），拿它当换题信号会让绘图员把同一例子的板
+   * 重绘成自相矛盾的变体（实证：财务课 rev2「付出货款 0 元」被重绘成「付现 60 万」，
+   * 与教师开场口述打架）。shouldSkipExampleRefresh 据此只拦最弱的那档触发。
+   */
+  changeSignal: 'scene' | 'variant-words' | 'hypothetical' | 'variant-numbers' | 'none';
   /** 本轮是「把顺序/条件倒过来」的反事实推演（板面必须标假设，不能写成史实） */
   hypothetical?: boolean;
   /** 本轮新出现的数据（用于画板时直接摆上新现场） */
@@ -154,6 +164,18 @@ export function decideBoardIntent(signals: IntentSignals): BoardIntent {
     : fresh.length || variantChanged
       ? 'variant'
       : 'none';
+  // 换例信号的来源档位（修复批 4b）：显式换词 > 反事实 > 纯新数字 > 无。shouldSkipExampleRefresh
+  // 只对最弱的 variant-numbers 做二次确认——它最容易把「同例深挖」误判成换例。
+  // 反事实排在显式换词之前：「假设…倒过来」里的「假设」也命中换词表，但反事实是更具体的信号。
+  const changeSignal: BoardIntent['changeSignal'] = sceneChanged
+    ? 'scene'
+    : hypotheticalOrder
+      ? 'hypothetical'
+      : VARIANT_WORDS.test(teacher) && !NOT_EXAMPLE_CHANGE.test(source)
+        ? 'variant-words'
+        : fresh.length
+          ? 'variant-numbers'
+          : 'none';
 
   const askAbout = defaultAskAbout(kind, taskType);
   const reasonParts: string[] = [`图型 ${kind || '?'}/${taskType || '?'} → 问「${askAbout}」`];
@@ -182,11 +204,155 @@ export function decideBoardIntent(signals: IntentSignals): BoardIntent {
   return {
     askAbout,
     exampleChange,
+    changeSignal,
     ...(hypotheticalOrder ? { hypothetical: true } : {}),
     newNumbers: [...new Set(fresh)].slice(0, 8),
     instruction,
     reason: reasonParts.join('；'),
   };
+}
+
+/* ────────── 换例重绘守门（2026-11-13 修复批 4b，BOARD_MISMATCH 聚类 major×3） ──────────
+ * 课堂评审三个 major 的共同链路：换例信号最弱一档（老师只是提到板上还没有的数字）被当成
+ * 换题 → designBoard 把同一例子的板重绘成编造的变体 → 板面与教师开场口述/旧板自相矛盾，
+ * 老师再照着新板讲，整课口径翻车（财务课「付出货款 0 元 → 付现 60 万」）。
+ *
+ * 可复算口径（纯函数）：换数触发（changeSignal==='variant-numbers'，即老师没说换成/改成/
+ * 假设这类显式换词）且**老师本句仍在引用旧板内容**——旧板 ≥2 个不同字段的文本片段
+ * （归一后 ≥2 字）在本句逐字出现 → 老师在深挖同一例子，不是换例 → 本轮抑制重绘、保持旧板。
+ * 显式换词（variant-words/scene/hypothetical）一律放行：老师明说要换，重绘是他要的动作。
+ */
+const BOARD_TEXT_KEYS = new Set(['label', 'sub', 'head', 'title', 'name', 'text', 'note', 'item']);
+
+const normBoardText = (s: unknown): string =>
+  String(s ?? '').toLowerCase().replace(/[\s，。、；：！？,.;:!?（）()【】[\]"'“”‘’—-]/g, '');
+
+/** 收集板面 spec 里的文本片段（label/sub/head 等内容字段；id/kind/palette 等元数据不参与） */
+export function collectSpecTextFragments(spec: unknown, depth = 0): string[] {
+  if (depth > 6) return [];
+  if (Array.isArray(spec)) return spec.flatMap((v) => collectSpecTextFragments(v, depth + 1));
+  if (spec && typeof spec === 'object') {
+    return Object.entries(spec as Record<string, unknown>).flatMap(([k, v]) => {
+      if (!BOARD_TEXT_KEYS.has(k) && typeof v === 'string') return [];
+      return collectSpecTextFragments(v, depth + 1);
+    });
+  }
+  if (typeof spec === 'string') return spec.trim() ? [normBoardText(spec)] : [];
+  return [];
+}
+
+export interface ExampleRefreshGuardInput {
+  intent: Pick<BoardIntent, 'changeSignal'>;
+  /** 当前板的 spec（maskedSpec，即老师输入里看到的那份现场） */
+  boardSpec: unknown;
+  /** 老师本句回复 */
+  teacherReply: string | null | undefined;
+}
+
+export function shouldSkipExampleRefresh(
+  input: ExampleRefreshGuardInput,
+): { skip: boolean; reason: string; hits: string[] } {
+  if (input.intent?.changeSignal !== 'variant-numbers') {
+    return { skip: false, reason: `changeSignal=${input.intent?.changeSignal ?? 'none'}（非换数触发，不拦）`, hits: [] };
+  }
+  const reply = normBoardText(input.teacherReply);
+  if (!reply) return { skip: false, reason: '老师本句为空，不判', hits: [] };
+  // 去重后按**不同片段值**计数：两行不同 label 各被引用 = 2 处（仍在引用旧板的现场）；
+  // 同一行 label+sub 被引用通常也产生 ≥2 个不同片段——都指向「同例深挖」。
+  const hits = [...new Set(
+    collectSpecTextFragments(input.boardSpec)
+      .map((fragment) => fragment.trim())
+      .filter((fragment) => fragment.length >= 2 && reply.includes(fragment)),
+  )];
+  if (hits.length >= 2) {
+    return { skip: true, reason: `换数触发但老师本句仍在引用旧板 ${hits.length} 处内容（同例深挖，不是换例）`, hits };
+  }
+  return { skip: false, reason: `旧板内容命中 ${hits.length} 处（<2），放行重绘`, hits };
+}
+
+/* ────────── 纠正语境（2026-11-13 修复批 7，BOARD_MISMATCH critical×2：板书固化学员已纠错误） ──────────
+ * 实证（批 D u01 badf3f77）：教师 turn4 纠正试用期档位（analysis.misconceptions 带可复算信号：
+ * 「学生误以为一年整落在『三个月以上不满一年』档，试用期上限按一个月算」），但常规意图当轮不刷，
+ * rev 停在 2；后续 rev3/rev4 刷新时设计器**盲重建**（不收当前板面），把学员错版又抄回板上，
+ * 「上限一个月，正好到顶」一直挂到课终，正落在本课核心边界点上。
+ *
+ * 两个可复算件（纯函数）：
+ *   - mergeCorrectionNotes：误解假设持久化名单（teachingState.lastCorrectionNotes，cap 5、按假设去重）
+ *     ——纠正语境跨轮可用，后续任何刷新轮都带着它；
+ *   - buildCorrectionDirective：给绘图员的清除禁令（含假设原文——设计器据此知道**哪句话**不得再现）。
+ */
+export interface BoardCorrectionNote {
+  conceptKey: string;
+  hypothesis: string;
+  turn: number;
+  /** 同一错形在本课的累计出现次数（首次=1）；≥2 即「复发」，触发升级指令（修复批 10-D4） */
+  hits?: number;
+}
+
+const CORRECTION_NOTES_CAP = 5;
+
+export function mergeCorrectionNotes(
+  prior: BoardCorrectionNote[] | undefined | null,
+  turnMisconceptions: Array<{ conceptKey?: unknown; hypothesis?: unknown }>,
+  turnIndex: number,
+): BoardCorrectionNote[] {
+  const base = Array.isArray(prior) ? prior : [];
+  const fresh = (Array.isArray(turnMisconceptions) ? turnMisconceptions : [])
+    .map((m) => ({
+      conceptKey: String(m?.conceptKey ?? '').slice(0, 40),
+      hypothesis: String(m?.hypothesis ?? '').trim().slice(0, 120),
+      turn: turnIndex,
+    }))
+    .filter((note) => note.hypothesis);
+  if (fresh.length === 0) return base;
+  const seen = new Set(base.map((note) => note.hypothesis));
+  // 复发升级（修复批 10-D4，交流体验评审 §19.2#6 同一错误复发时干预降级）：本课已纠过的
+  // 错形再次命中时不再只是去重跳过——hits +1 留痕，buildCorrectionDirective 据此出升级指令
+  //（复发处禁止直接给答案，改问思路 + 让学员自己产出判别）。
+  const recurring = fresh.filter((note) => seen.has(note.hypothesis));
+  const novel = fresh.filter((note) => !seen.has(note.hypothesis));
+  if (recurring.length === 0) {
+    return [...base, ...novel.map((note) => ({ ...note, hits: 1 }))].slice(-CORRECTION_NOTES_CAP);
+  }
+  const bumped = base.map((note) => (
+    recurring.some((r) => r.hypothesis === note.hypothesis)
+      ? { ...note, hits: (Number(note.hits) || 1) + 1 }
+      : note
+  ));
+  return [...bumped, ...novel.map((note) => ({ ...note, hits: 1 }))].slice(-CORRECTION_NOTES_CAP);
+}
+
+export function buildCorrectionDirective(notes: BoardCorrectionNote[] | undefined | null): string {
+  const list = Array.isArray(notes) ? notes.filter((note) => note?.hypothesis) : [];
+  if (list.length === 0) return '';
+  const escalated = list.some((note) => (Number(note?.hits) || 1) >= 2);
+  return '老师此前已纠正过学生的错误理解：' + list.map((note) => `「${note.hypothesis}」`).join('；')
+    + '。板面凡与学生被纠正前说法一致的表述（数值、档位、结论、标签），必须按老师纠正后的口径写；'
+    + '**不得保留学生的错误版本**。'
+    + (escalated
+      ? '其中**同一错形已纠正过仍复发**：本轮不得直接给出答案——先让学生说说他是怎么想的，'
+        + '再让他自己产出判别办法（这个判断各盯哪个词/怎么验），老师只做确认与补缺口。'
+      : '');
+}
+
+/**
+ * 本轮随消息下发的板面/配图可见文本（修复批 10-D1，答案提前暴露）：布题轮若板面上挂着
+ * 本题答案键（u04 实证：板书挂「净占用现金 830」而教师四轮追问「报净额」），题就是走过场。
+ * 引擎把这段文本并入复述问扫描源（isCheckpointAnswerAlreadyGiven），board 源单独命中打遥测。
+ */
+export function collectTurnBoardFaceText(figures: unknown): string {
+  if (!Array.isArray(figures)) return '';
+  const parts: string[] = [];
+  for (const figure of figures) {
+    if (!figure || typeof figure !== 'object') continue;
+    const spec = (figure as { spec?: unknown }).spec
+      ?? (figure as { maskedSpec?: unknown }).maskedSpec
+      ?? (figure as { fullSpec?: unknown }).fullSpec
+      ?? null;
+    const fragments = collectSpecTextFragments(spec);
+    if (fragments.length > 0) parts.push(fragments.join(' '));
+  }
+  return parts.join('\n');
 }
 
 /**
@@ -234,11 +400,25 @@ export function guardTitleAgainstContent<T>(spec: T): T {
  * 错法栏保留原样——对照的语义还在；只把答案从板上拿掉，不把整张图变成卷子。
  * 只在 split-compare 上生效；正确栏按 tone 判断（ok / 非 warn）。
  */
+/** split-compare 单栏（left/right）的最小形状视图 */
+interface BoardSideSpec {
+  head?: unknown;
+  tone?: unknown;
+  rows?: unknown;
+}
+
+/** maskForkAnswer / neutraliseForkHeads 需要读写的最小形状视图 */
+interface BoardForkSpec {
+  left?: BoardSideSpec | null;
+  right?: BoardSideSpec | null;
+  [key: string]: unknown;
+}
+
 function maskForkAnswer<T extends Record<string, unknown>>(spec: T): T {
-  const s = spec as any;
+  const s = spec as BoardForkSpec;
   if (!s?.left?.rows || !s?.right?.rows) return spec;
-  const leftRows: any[] = Array.isArray(s.left.rows) ? s.left.rows : [];
-  const rightRows: any[] = Array.isArray(s.right.rows) ? s.right.rows : [];
+  const leftRows = Array.isArray(s.left.rows) ? (s.left.rows as Array<Record<string, unknown>>) : [];
+  const rightRows = Array.isArray(s.right.rows) ? (s.right.rows as Array<Record<string, unknown>>) : [];
   const correctKey = s.right.tone === 'warn' && s.left.tone !== 'warn' ? 'left' : 'right';
   const rows = correctKey === 'right' ? rightRows : leftRows;
   if (rows.length < 2) return spec;
@@ -259,7 +439,7 @@ function maskForkAnswer<T extends Record<string, unknown>>(spec: T): T {
   if (eqAt >= 0) {
     const label = String(rows[eqAt].label);
     const eq = label.lastIndexOf('=');
-    const next = { ...rows[eqAt], label: `${label.slice(0, eq + 1).trimEnd()} ?` };
+    const next: Record<string, unknown> = { ...rows[eqAt], label: `${label.slice(0, eq + 1).trimEnd()} ?` };
     delete next.sub;
     nextRows = rows.map((r, i) => (i === eqAt ? next : r));
     return { ...s, [correctKey]: { ...s[correctKey], rows: nextRows } } as T;
@@ -269,7 +449,7 @@ function maskForkAnswer<T extends Record<string, unknown>>(spec: T): T {
   if (!last || last.label === '?' || last.label === '？' || /=\s*\?$/.test(String(last.label))) {
     return { ...s, [correctKey]: { ...s[correctKey], rows: nextRows } } as T;
   }
-  const masked = { ...last, label: '?' };
+  const masked: Record<string, unknown> = { ...last, label: '?' };
   delete masked.sub;
   return {
     ...s,
@@ -285,9 +465,9 @@ function maskForkAnswer<T extends Record<string, unknown>>(spec: T): T {
  * 只在 fork 轮清理「填 X」这个片段；清理后太短就保留原栏头（避免把栏头清空）。
  */
 function neutraliseForkHeads<T extends Record<string, unknown>>(spec: T): T {
-  const s = spec as any;
+  const s = spec as BoardForkSpec;
   if (!s?.left || !s?.right) return spec;
-  const FILL = /(?:应该?|应|请)?填\s*[A-Za-z][A-Za-z'’\-]*(?:\s+[A-Za-z][A-Za-z'’\-]*)*/;
+  const FILL = /(?:应该?|应|请)?填\s*[A-Za-z][A-Za-z'’-]*(?:\s+[A-Za-z][A-Za-z'’-]*)*/;
   const strip = (head: unknown): unknown => {
     if (typeof head !== 'string' || !FILL.test(head)) return head;
     const next = head.replace(FILL, '').replace(/[：:]\s*$/, '').trim();
@@ -297,7 +477,7 @@ function neutraliseForkHeads<T extends Record<string, unknown>>(spec: T): T {
   const left = strip(s.left.head);
   const right = strip(s.right.head);
   if (left === s.left.head && right === s.right.head) return spec;
-  return { ...s, left: { ...s.left, head: left }, right: { ...s.right, head: right } } as T;
+  return { ...s, left: { ...s.left, head: left }, right: { ...s.right, head: right } } as unknown as T;
 }
 
 /**
@@ -313,6 +493,15 @@ export function applyBoardIntent<T extends Record<string, unknown>>(spec: T, int
   delete out.takeaway;
   delete out.delta;
   delete out.note;
+  if (intent.askAbout === 'condition' && Array.isArray(out.edges)) {
+    out.edges = (out.edges as Array<Record<string, unknown>>).map((edge) => {
+      if (!edge || typeof edge !== 'object') return edge;
+      if (!('label' in edge) || edge.label == null) return edge;
+      const next = { ...edge };
+      delete next.label;
+      return next;
+    });
+  }
   const stripped = stripJudgmentSubs(out) as Record<string, unknown>;
   const marked = intent.hypothetical ? markHypothetical(stripped) : stripped;
   if (intent.askAbout !== 'fork') return marked as T;
@@ -327,11 +516,11 @@ export function applyBoardIntent<T extends Record<string, unknown>>(spec: T, int
 const HYPOTHETICAL_CUE = /(未加|未受|只发|实发|仅发|假设|假如|倒过来|反过来|并非|没给|不认账)/;
 
 function markHypothetical<T extends Record<string, unknown>>(spec: T): T {
-  const s = spec as any;
+  const s = spec as Record<string, unknown>;
   if (!s || typeof s !== 'object') return spec;
   const out: Record<string, unknown> = { ...s };
   if (Array.isArray(out.frames)) {
-    out.frames = out.frames.map((frame: any) => {
+    out.frames = (out.frames as Array<Record<string, unknown>>).map((frame) => {
       if (!frame || typeof frame !== 'object') return frame;
       const label = String(frame.label ?? '');
       const text = `${label} ${Array.isArray(frame.items) ? frame.items.join(' ') : ''}`;
@@ -355,4 +544,234 @@ export function describeIntentForTeacher(intent: BoardIntent): string {
     none: '本轮不设问',
   };
   return `【本轮意图】${ask[intent.askAbout]}（${intent.reason}）。板面已按此裁剪：属于学生要说的结论不在板上。`;
+}
+
+/* ──────────── 指认-板面交叉核对（修复批 13-①，BOARD_MISMATCH 指认落空形态可复算杠杆） ────────────
+ * 病历单形态（批 L u01/批 M u01）：教师让学习者看板上「离职后补偿 → 条款效力」、标着
+ * 「先行给付」的那条线、「右栏第二行摆着两个比对对象」——但被指认的连线/行在当轮可见 rev
+ * 里不存在，学习者按指认看板对不上，关键判断口径无法定位。
+ * 判定（可复算）：reply 中带**板面指认语境**的引号片段（指认词在前：看板上「X」/板面「X」；
+ * 或指认词在后：标着「X」的那条线）→ 归一 ≥4 字后必须命中当轮板面文本；未命中且也不是
+ * 引用此前教师说过的话（引对话豁免）→ 记 miss。引擎据此带修复指令重调一次。
+ */
+const BOARD_REF_QUOTE_BEFORE
+  = /「([^「」]{1,40})」[^。！？?！]{0,10}的那?(?:条线|格|行|帧|支|栏|边|块|部分|节点|一处|一行)/g;
+
+const normRefText = (s: unknown): string =>
+  String(s ?? '').toLowerCase().replace(/[\s，。、；：！？,.;:!?（）()【】[\]"'"“”‘’—→⇒-]/g, '');
+
+export function findUnmatchedBoardReferences(input: {
+  reply: string | null | undefined;
+  boardText: string | null | undefined;
+  priorTeacherText?: string | null;
+  priorBoardText?: string | null;
+}): { misses: string[] } {
+  const reply = String(input?.reply ?? '');
+  if (!reply) return { misses: [] };
+  const boardNorm = normRefText(input?.boardText);
+  const priorNorm = normRefText(input?.priorTeacherText);
+  const priorBoardNorm = normRefText(input?.priorBoardText);
+  const misses: string[] = [];
+  const check = (raw: string) => {
+    const norm = normRefText(raw);
+    if (norm.length < 4 || misses.length >= 3) return;
+    if (boardNorm.includes(norm)) return;
+    // 滞后引用（修复批 38-③，u17L1 reeval33 实证）：被指对象在历史板面出现过、当前板面已无
+    // ——教师自己此前说过它不够成豁免（那正是「引旧板」形态），学习者按指认在当前板上落空。
+    if (priorBoardNorm && priorBoardNorm.includes(norm)) {
+      misses.push(raw.trim().slice(0, 40));
+      return;
+    }
+    if (priorNorm && priorNorm.includes(norm)) return; // 纯对话引用（从未上过板）：教师在引用此前说过的话
+    misses.push(raw.trim().slice(0, 40));
+  };
+  // 形态一：指认词在前——看板上「X」/右栏「X」
+  for (const match of reply.matchAll(/((?:(?:看)?板上|板面|白板|右栏|左栏|那格|那一格|那一行|那一帧|那一支|那条线|那一条线|节点)[^「」]{0,8})「([^「」]{1,40})」/g)) {
+    check(match[2]);
+  }
+  // 形态二：指认词在后——标着「X」的那条线
+  for (const match of reply.matchAll(BOARD_REF_QUOTE_BEFORE)) {
+    check(match[1]);
+  }
+  return { misses };
+}
+
+/**
+ * 无板面时的板面指认检测（修复批 15-②，BOARD_DANGLING_TRACE 批 14 critical：板面快照缺失
+ * 而教师话语隐含指代可视化材料——「直接拿刚才那个词」「第8条」）。本课当前没有板面（board
+ * 为空）而 reply 用板面指认词说话 → 学习者面对的是不存在的参照物。同一句含否定（「不用写在
+ * 板上」）时豁免。
+ */
+const BOARD_REF_MARKER = /(?:看)?板上|板面|白板|右栏|左栏|屏幕上这份|那一帧|那份图/;
+const BOARD_REF_NEGATION = /不(会|要|用|需|是)[^。！？?！]{0,6}(?:放|写|画|摆|呈现在?)?\s*(?:在)?\s*(?:看)?板上|板面|白板/;
+
+export function referencesBoardWithoutBoardAvailable(
+  reply: string | null | undefined,
+): { referenced: true; snippet: string } | null {
+  const text = String(reply ?? '');
+  if (!text) return null;
+  const match = text.match(BOARD_REF_MARKER);
+  if (!match) return null;
+  // 否定句豁免：命中标记所在的句子若含「不用写在板上」类表述，不算指认
+  const sentence = text.split(/(?<=[。！？?！])/).find((part) => BOARD_REF_MARKER.test(part)) ?? text;
+  if (BOARD_REF_NEGATION.test(sentence)) return null;
+  return { referenced: true, snippet: sentence.trim().slice(0, 120) };
+}
+
+/* ──────────── 板面数字-指标绑定一致性守卫（修复批 36-②，BOARD-001 u04 reeval29 critical 实证） ────────────
+ * 病历单：T6 教师明言「腾讯净利润是 2298 亿」，后续板面 frame 却把 2298 写进「营业收入」行
+ * （营收应远大于净利），学习者可见至课终——数字被绑到错误指标上。
+ * 两件纯函数：
+ *   - extractTeacherNumberBindings：从教师文本提取「(指标)是/为/达(数字)亿」绑定；
+ *   - maskMismatchedBoardNumberLabels：板面文本字段里「指标 + 同数字」组合若与教师绑定冲突
+ *     （同数字被绑到别的指标、且没有任何绑定支持本指标），把数字挖成 ?（答案不上板纪律：
+ *     让学习者按教师口径自己填，而不是错着抄）。
+ * 宁窄勿宽：只处理亿级 ≥3 位数字；指标词取自数字前紧邻的中文段；无绑定支持冲突时不动作。
+ */
+export interface TeacherNumberBinding {
+  metric: string;
+  number: string;
+}
+
+const METRIC_MIN_LENGTH = 2;
+
+export function extractTeacherNumberBindings(texts: ReadonlyArray<string | null | undefined>): TeacherNumberBinding[] {
+  const out: TeacherNumberBinding[] = [];
+  const seen = new Set<string>();
+  for (const text of texts) {
+    // 引号是指标段的定界符（「资产负债表"资产总计"是 28527 亿」），先剥掉让指标段连续
+    const source = String(text ?? '').replace(/[“”「」'""]/g, '');
+    if (!source) continue;
+    for (const match of source.matchAll(/([\u4e00-\u9fa5]{2,12})(?:是|为|达|达到|高达)\s*([\d,]+(?:\.\d+)?)\s*亿/g)) {
+      const metric = match[1].replace(/^(说|的|那|这|其)/, '');
+      const number = match[2].replace(/,/g, '');
+      if (metric.length < METRIC_MIN_LENGTH || number.replace(/\./g, '').length < 3) continue;
+      const key = `${metric}|${number}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ metric, number });
+    }
+  }
+  return out;
+}
+
+const BOARD_NUMBER_LABEL = /([\u4e00-\u9fa5A-Za-z]{2,10})\s*([\d,]+(?:\.\d+)?)\s*亿/;
+
+export function maskMismatchedBoardNumberLabels<T>(spec: T, bindings: ReadonlyArray<TeacherNumberBinding>): { spec: T; masked: string[] } {
+  const masked: string[] = [];
+  if (bindings.length === 0) return { spec, masked };
+  const byNumber = new Map<string, string[]>();
+  for (const binding of bindings) {
+    const list = byNumber.get(binding.number) ?? [];
+    list.push(binding.metric);
+    byNumber.set(binding.number, list);
+  }
+  const walk = (value: any, depth: number): any => {
+    if (depth > 6) return value;
+    if (Array.isArray(value)) return value.map((item) => walk(item, depth + 1));
+    if (value && typeof value === 'object') {
+      const out: Record<string, unknown> = {};
+      for (const [key, item] of Object.entries(value as Record<string, unknown>)) out[key] = walk(item, depth + 1);
+      return out;
+    }
+    if (typeof value !== 'string') return value;
+    return value.replace(BOARD_NUMBER_LABEL, (whole, metricRaw: string, number: string) => {
+      const normalized = number.replace(/,/g, '');
+      if (normalized.replace(/\./g, '').length < 3) return whole;
+      const supported = byNumber.get(normalized);
+      if (!supported) return whole; // 教师没绑定过这个数字：不动
+      const metric = metricRaw.replace(/^(说|的|那|这|其)/, '');
+      if (supported.some((bound) => metric.includes(bound) || bound.includes(metric))) return whole;
+      masked.push(whole.trim().slice(0, 40));
+      return `${metric} ? 亿`;
+    });
+  };
+  const next = walk(spec, 0);
+  return { spec: next as T, masked };
+}
+
+/* ──────────── 板面位置/槽位指认存在性守卫（修复批 38-①，u01L2 reeval31 实证） ────────────
+ * 病历单：T4 教师说「右栏第 3 行我留了空槽」，板上右栏只有 2 行（空槽实际在第 2 行，label "?"）
+ * ——位置指认越界，学习者按「第 3 行」找位置落空。批 13-① 的引号内容守卫抓不住这种形态：
+ * 位置/计数指认没有引号片段可与板面文本比对。
+ * 两形态确定性可判：
+ *   - F1 越界指认：「(左栏/右栏)第N行/格」「第N帧」的 N 超过当前板面对应容器的行数/帧数；
+ *   - F2 空槽承诺无空位：说出「空槽/空白格/留白」但板面没有任何待填位（label/sub 含 ?/＿/待填 等）。
+ * 宁窄勿宽：计数承诺（「三条依据」「四帧结构」）语义不可判，不在守卫面（判官侧持续观察）；
+ * 「第N条」多为法条/序号语义，排除；无板面结构（spec 空/无行无帧）时不动作。
+ */
+const POSITION_ROW_RE = /((?:左栏|右栏)的?)?第\s*([0-9一二两三四五六七八九十]+)\s*(?:行|格)/g;
+const POSITION_FRAME_RE = /第\s*([0-9一二两三四五六七八九十]+)\s*帧/g;
+const SLOT_PROMISE_RE = /空槽|空白格|留白|留了\s*(?:个|一)?\s*空|空着的?[一那]?[格行]?/;
+const BLANKISH_ITEM_RE = /\?|？|＿|__|待填|留白|空着|待你填|由你填|（空）|\(空\)|^—+$|^—\s|—$/;
+
+const CN_DIGIT: Record<string, number> = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+
+function cnPositionToNumber(raw: string): number {
+  if (/^\d+$/.test(raw)) return Number(raw);
+  return CN_DIGIT[raw] ?? 0;
+}
+
+interface BoardContainerCounts {
+  leftRows: number;
+  rightRows: number;
+  frames: number;
+  hasBlank: boolean;
+}
+
+function boardContainersOf(spec: unknown): BoardContainerCounts {
+  const out: BoardContainerCounts = { leftRows: 0, rightRows: 0, frames: 0, hasBlank: false };
+  const walk = (value: any, depth: number): void => {
+    if (value === null || value === undefined || depth > 4) return;
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item, depth + 1);
+      return;
+    }
+    if (typeof value === 'string') {
+      if (BLANKISH_ITEM_RE.test(value)) out.hasBlank = true;
+      return;
+    }
+    if (typeof value !== 'object') return;
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      if ((key === 'left' || key === 'right') && item && typeof item === 'object' && Array.isArray((item as any).rows)) {
+        if (key === 'left') out.leftRows = Math.max(out.leftRows, (item as any).rows.length);
+        else out.rightRows = Math.max(out.rightRows, (item as any).rows.length);
+      }
+      if (key === 'frames' && Array.isArray(item)) out.frames = Math.max(out.frames, item.length);
+      walk(item, depth + 1);
+    }
+  };
+  walk(spec, 0);
+  return out;
+}
+
+export function findDanglingBoardPositionReferences(input: {
+  reply: string | null | undefined;
+  spec: unknown;
+}): { misses: string[] } {
+  const reply = String(input?.reply ?? '');
+  const spec = input?.spec;
+  if (!reply || !spec || typeof spec !== 'object') return { misses: [] };
+  const containers = boardContainersOf(spec);
+  if (containers.leftRows + containers.rightRows + containers.frames === 0) return { misses: [] };
+  const misses: string[] = [];
+  const push = (raw: string) => {
+    const text = String(raw).replace(/\s+/g, '').slice(0, 24);
+    if (misses.length < 3 && !misses.includes(text)) misses.push(text);
+  };
+  for (const match of reply.matchAll(POSITION_ROW_RE)) {
+    const n = cnPositionToNumber(match[2]);
+    if (!n) continue;
+    const available = match[1]
+      ? (match[1].startsWith('左') ? containers.leftRows : containers.rightRows)
+      : Math.max(containers.leftRows, containers.rightRows);
+    if (available > 0 && n > available) push(match[0]);
+  }
+  for (const match of reply.matchAll(POSITION_FRAME_RE)) {
+    const n = cnPositionToNumber(match[1]);
+    if (!n) continue;
+    if (containers.frames > 0 && n > containers.frames) push(match[0]);
+  }
+  if (SLOT_PROMISE_RE.test(reply) && !containers.hasBlank) push(reply.match(SLOT_PROMISE_RE)![0]);
+  return { misses };
 }

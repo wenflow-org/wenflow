@@ -240,9 +240,10 @@ export const adminDashboardApi = {
   },
 
   /**
-   * 完课量按轨道/通道拆分（#105 读侧接入）：数据 = learner_evidence 已投影收束事件，
-   * task:completed 计入完课量；历史无 track 行归 legacy（未标记），不回填。
-   * 返回 { total, byTrack, bySource, pathCompletions }。
+   * 完课量按轨道/通道拆分（#105 读侧接入；2026-11-04 口径对齐 #186）：
+   * 数据 = learner_evidence 已投影收束事件。total/byTrack/bySource 同源同口径（非虚拟），
+   * 三项轨道相加即 total；虚拟学习者单列 virtualCount（不计入）；历史无 track 行归 legacy（未标记）。
+   * 返回 { total, byTrack, bySource, virtualCount, pathCompletions }。
    */
   getClosureSummary: async () => {
     return adminAxios.get('/admin/overview/closure');
@@ -383,7 +384,7 @@ export const adminLearnerModelsApi = {
     page?: number;
     limit?: number;
   }) => {
-    return adminAxios.get('/admin/learner-models', { params });
+    return adminAxios.get('/admin/profile-learner-models', { params });
   },
 
   getDetail: async (userId: string, params?: {
@@ -391,14 +392,14 @@ export const adminLearnerModelsApi = {
     mode?: 'global' | 'path' | 'teaching';
     includeTest?: boolean;
   }) => {
-    return adminAxios.get(`/admin/learner-models/${userId}`, { params });
+    return adminAxios.get(`/admin/profile-learner-models/${userId}`, { params });
   },
 
   recompute: async (userId: string, data?: {
     pathId?: string;
     scope?: 'global' | 'path' | 'teaching';
   }) => {
-    return adminAxios.post(`/admin/learner-models/${userId}/recompute`, data || {});
+    return adminAxios.post(`/admin/profile-learner-models/${userId}/recompute`, data || {});
   },
 
   getEvidence: async (userId: string, params?: {
@@ -406,13 +407,13 @@ export const adminLearnerModelsApi = {
     limit?: number;
     includeTest?: boolean;
   }) => {
-    return adminAxios.get(`/admin/learner-models/${userId}/evidence`, { params });
+    return adminAxios.get(`/admin/profile-learner-models/${userId}/evidence`, { params });
   },
 
   getPredictions: async (userId: string, params?: {
     includeTest?: boolean;
   }) => {
-    return adminAxios.get(`/admin/learner-models/${userId}/predictions`, { params });
+    return adminAxios.get(`/admin/profile-learner-models/${userId}/predictions`, { params });
   }
 };
 
@@ -549,7 +550,8 @@ export const adminAgentsApi = {
     agentId?: string;
     traceId?: string;
     sessionId?: string;
-    status?: 'success' | 'error' | 'timeout';
+    /** failed = 未成功（含超时，平台口径的「失败」）；error = 非超时的失败；timeout = 仅超时 */
+    status?: 'success' | 'failed' | 'error' | 'timeout';
     keyword?: string;
     timeRange?: 'today' | 'yesterday' | 'week' | 'month' | 'all';
     sourceEntry?: string;
@@ -583,7 +585,6 @@ export const adminRuntimeDefinitionsApi = {
     limit?: number;
     agentId?: string;
     pathId?: string;
-    pipelineRunId?: string;
     traceId?: string;
     parentExecutionId?: string;
     status?: 'success' | 'error' | 'drift';
@@ -745,7 +746,6 @@ export const adminApiConfigApi = {
     apiKey: string;
     availableModels: string | string[];
     defaultModel: string;
-    defaultReasoningModel: string;
     defaultEvaluationModel: string;
     defaultThinkingMode?: string;
     defaultReasoningEffort?: string;
@@ -786,8 +786,9 @@ export const adminApiConfigApi = {
   },
 
   /**
-   * 模型配置总览（只读）：能力注册表 / 别名映射 / 默认解析 / 降级链 / 部署冷却 / 配置漂移告警。
+   * 模型配置总览（只读）：能力注册表 / 别名映射 / 默认解析 / 配置漂移告警。
    * 模型目录的唯一写源 = File-as-Truth 配置文件 llm-providers.json（doc/MODEL_GATEWAY_DESIGN.md §4.2）。
+   * 2026-11-04 用户「去掉降级这个功能，不要」：降级链 / 部署冷却两项已随降级整条下线。
    */
   getModelRegistry: async () => {
     return adminAxios.get('/admin/model-registry');
@@ -867,7 +868,12 @@ export interface InfraModelEntryView {
   provider: 'bge';
   connectionMode: 'inherit' | 'own';
   endpoint: string;
+  /** 当前启用的模型（运行时只认这一个）；空串 = 尚未选择 */
   model: string;
+  /** 已配置的模型池（含启用项）：一条连接可配多个，⋯ 里切换启用 / 删除 */
+  models: string[];
+  /** 模型显示名称（id → 名称，2026-11-05）：与对话模型的「显示名称」同一件事，没起名就只显示 id */
+  labels: Record<string, string>;
   apiKeyEnv: string;
   timeoutMs: number;
   batchSize: number | null;
@@ -906,7 +912,13 @@ export interface InfraModelsUpdateInput {
 export const adminInfraModelsApi = {
   get: async () => adminAxios.get('/admin/infra-models'),
   update: async (data: InfraModelsUpdateInput) => adminAxios.put('/admin/infra-models', data),
-  test: async (kind: 'embedding' | 'rerank') => adminAxios.post('/admin/infra-models/test', { kind })
+  /** 测试连通性：传 model 就测那一行（模型池里逐行测），不传测当前启用项 */
+  test: async (kind: 'embedding' | 'rerank', model?: string) =>
+    adminAxios.post('/admin/infra-models/test', model ? { kind, model } : { kind }),
+  /** 用这条能力的连接向上游拉模型清单（P1 2026-11-04）：向量 / 重排不必手打模型 ID。
+   *  独立服务可带草稿连接：填地址与密钥后直接拉，不必先保存一次。 */
+  pull: async (data: { kind: 'embedding' | 'rerank'; endpoint?: string; apiKey?: string }) =>
+    adminAxios.post('/admin/infra-models/pull', data)
 };
 
 // ============================================================
@@ -958,6 +970,8 @@ export interface HealthCenterItem {
   count: number;
   detail: string[];
   cause: string;
+  /** 正常态的行内说明（异常态才读 cause）。后端逐项声明，前端不再拿 cause 当常驻副标题。 */
+  okNote: string;
   action: 'fixable' | 'manual' | 'none';
   fixHint: string;
   source: string;
@@ -1287,6 +1301,15 @@ export const adminPluginsApi = {
       providers,
       ...(orders ? { orders } : {})
     });
+  },
+  /**
+   * 单个 provider 的连通性测试（2026-11-07）：只探点名的这一家、不进降级链，
+   * 失败时后端把上游原文放在 error 里（网关 / 额度 / 鉴权各有各的说法，前端不再包装）。
+   */
+  testProvider: async (pluginId: string, providerId: string) => {
+    return adminAxios.post(
+      `/admin/plugins/config/${encodeURIComponent(pluginId)}/providers/${encodeURIComponent(providerId)}/test`
+    );
   }
 };
 
@@ -1331,7 +1354,6 @@ export const adminSkillsApi = {
     thinkingMode?: string;
     reasoningEffort?: string;
     paramOverrides?: Record<string, number> | null;
-    fallbackChain?: string[] | null;
     requestTimeoutMs?: number | null;
     maxLogicalRetries?: number | null;
     enabled?: boolean;
@@ -1344,7 +1366,7 @@ export const adminSkillsApi = {
     return adminAxios.get('/admin/skill-model-configs/coverage');
   },
 
-  /** 批量套用同一份通道/模型/参数/兜底配置到多个 skill */
+  /** 批量套用同一份通道/模型/参数配置到多个 skill（2026-11-04 起不再有备用链字段） */
   bulkApplySkillModelConfig: async (data: {
     skillIds: string[];
     endpoint?: string;
@@ -1352,16 +1374,10 @@ export const adminSkillsApi = {
     model?: string;
     tier?: string;
     paramOverrides?: Record<string, number> | null;
-    fallbackChain?: string[] | null;
     /** 只清空模型覆盖（改为跟随平台默认），其余字段保持不变；与套用字段互斥 */
     clearModel?: boolean;
   }) => {
     return adminAxios.post('/admin/skill-model-configs/bulk-apply', data);
-  },
-
-  /** 通道能力探测：返回该 endpoint+key 下可用的模型列表 */
-  probeSkillChannel: async (skillId: string) => {
-    return adminAxios.post(`/admin/skill-model-configs/${encodeURIComponent(skillId)}/probe`);
   },
 
   deleteSkillModelConfig: async (skillId: string) => {
@@ -1372,17 +1388,15 @@ export const adminSkillsApi = {
     return adminAxios.post(`/admin/skills/${encodeURIComponent(skillId)}/test`, input);
   },
 
-  /** 模型延迟探测：不对 handler 全量试跑，直发上游看指定思考档的真实延迟/JSON/token */
-  modelProbe: async (skillId: string, data: {
-    thinkingMode?: string;
-    reasoningEffort?: string;
-    testInput?: string;
-    timeoutMs?: number;
-  }) => {
-    // 后端探测默认超时 180s（可到数分钟）；不能吃 adminAxios 的 30s 默认值，
-    // 否则前端先报「请求超时」，UI 承诺的「最长 180s」永远等不到
-    return adminAxios.post(`/admin/skills/${encodeURIComponent(skillId)}/model-probe`, data, { timeout: AI_REQUEST_TIMEOUT });
+  /** 试跑页「填入示例输入」：取该 Skill 最近一次成功真实调用的载荷（无则 data=null，前端用契约骨架兜底） */
+  getSampleInput: async (skillId: string) => {
+    return adminAxios.get(`/admin/skills/${encodeURIComponent(skillId)}/sample-input`);
   },
+
+  /* 2026-11-04：`probeSkillChannel` 与 `modelProbe` 一并撤除——前者指向的
+     /skill-model-configs/:id/probe 路由本就不存在（兜底链校验删掉后更无出处），
+     后者是 Skill 运行时页「模型测试」的唯一调用方，而那块已从该页撑出去
+     （连通性测试在平台「模型与接入」页每个模型上都有）。 */
 
   getEffectiveSkillPrompt: async (skillId: string) => {
     return adminAxios.get(`/admin/skills/${encodeURIComponent(skillId)}/effective-prompt`);
@@ -1463,6 +1477,8 @@ export interface SkillReconciliationRow {
   active: boolean;
   noPromptFile: boolean;
   registrationExempt: boolean;
+  /** 注册点（豁免徽章的悬停说明用）：agents / platform-direct / none / skillHandlers… */
+  registrationPoint?: string | null;
   diff: 'unregistered' | 'active-missing' | null;
   completion: SkillCompletion;
 }
@@ -1598,6 +1614,9 @@ export const adminVirtualLearnersApi = {
       verbosity?: string;
       enthusiasm?: string;
       confusionStyle?: string;
+      patience?: string;
+      questionStyle?: string;
+      emotionalRange?: string;
     };
     notes?: string;
   }) => {
@@ -1616,6 +1635,7 @@ export const adminVirtualLearnersApi = {
     storyId?: string;
     storyIndex?: number;
     frictionBudget?: 'none' | 'low' | 'normal' | 'high' | 'stress_test';
+    autopilot?: 'off' | 'final';
   }) => {
     return adminAxios.post(`/admin/virtual-learners/${profileId}/start-session`, data || {});
   },
@@ -1624,6 +1644,7 @@ export const adminVirtualLearnersApi = {
     storyId?: string;
     storyIndex?: number;
     frictionBudget?: 'none' | 'low' | 'normal' | 'high' | 'stress_test';
+    autopilot?: 'off' | 'final';
   }) => {
     return adminAxios.post(`/admin/virtual-learners/${profileId}/start-blackbox-session`, data || {});
   },
@@ -1825,12 +1846,21 @@ export const adminVirtualLearnersApi = {
     return adminAxios.post('/admin/virtual-learners/batch-delete', { profileIds });
   },
 
+  /**
+   * 按创建时间清理的候选清单（2026-11-09 改服务端全量）：
+   * 年龄 > keepDays 且当前没有在推进的会话的实例全集；`exempt.running` / `exempt.withinKeepWindow`
+   * 由服务端按实例总数算出（此前前端只算当前载入页，超过一页的实例被静默漏删）。
+   */
+  getVirtualLearnerCleanupCandidates: async (params: { keepDays: number }) => {
+    return adminAxios.get('/admin/virtual-learners/cleanup/candidates', { params });
+  },
+
   /** 学习者卡库：校验卡文档（不落库，返回逐卡 errors/warnings） */
   cardsValidate: async (data: { content: string; format?: 'yaml' | 'json' }) => {
     return adminAxios.post('/admin/virtual-learners/cards/validate', data);
   },
 
-  /** 学习者卡库：导入卡文档（一张卡 = 账号 + 档案 + 故事池；enrich 走 persona-designer 富化） */
+  /** 学习者卡库：导入卡文档（一张卡 = 纯档案 + 故事池，不建账号；enrich 走 persona-designer 富化） */
   cardsImport: async (data: { content: string; format?: 'yaml' | 'json'; enrich?: boolean; update?: boolean }) => {
     // enrich=true 时逐卡调用 persona-designer skill，上游慢：放宽到 AI 请求超时
     return adminAxios.post('/admin/virtual-learners/cards/import', data, { timeout: AI_REQUEST_TIMEOUT });
@@ -1888,7 +1918,7 @@ export interface EvalCaseExpectations {
   expectedStage?: string;
   /** path-planning：期望里程碑数（同时作为 prompt 注入约束） */
   expectedMilestones?: number;
-  /** stage-designer：期望子任务数（同时作为 prompt 注入约束） */
+  /** path-task-design：期望子任务数（同时作为 prompt 注入约束） */
   expectedSubtaskCount?: number;
   /** ===== 虚拟学习者模拟输入（mode:simulated） ===== */
   /** 输入来源模式：manual（默认，手写对话）/ simulated（虚拟学习者扮演学生输入） */
@@ -2260,9 +2290,13 @@ export const restoreUser = async (userId: string) => {
  * VL 页面不再有评审入口/徽章；此命名空间供独立评审工具/脚本与将来的独立面板使用。
  */
 export const adminSessionAuditsApi = {
-  /** 双评估：referee 终局评审 + actor 角色保真审计（报告按 fingerprint 幂等复用） */
+  /** 双评估：referee 终局评审 + actor 角色保真审计（报告按 fingerprint 幂等复用）。
+   *  2026-11-22 审计：后端同步跑两次 LLM 评估，30s 默认超时会让首跑前端必断、后端却继续
+   *  落报告（用户重试才读得到「复用已有报告」）——与 generatePersona 同判例改 5min。
+   *  2026-11-22 隔离环境实测首跑 3m58s，贴着 300s 一线：给专属余量 480s，慢网首跑
+   *  不再吃超时丢整批报告；服务端幂等，超时重试不重复计费。 */
   generateEvaluations: async (sessionId: string) => {
-    return adminAxios.post(`/admin/session-audits/sessions/${sessionId}/evaluations`);
+    return adminAxios.post(`/admin/session-audits/sessions/${sessionId}/evaluations`, undefined, { timeout: 480000 });
   }
 };
 
@@ -2345,6 +2379,9 @@ export interface LearningPathRow {
   estimatedHours: number | null;
   totalMilestones: number;
   completedMilestones: number;
+  /** 子任务口径进度（2026-10-31 外部评审 P1-2）：与学员概览/座舱 Path 步点同源；旧部署缺省回退里程碑口径 */
+  totalTasks?: number;
+  completedTasks?: number;
   aiGenerated: boolean;
   createdAt: string;
   updatedAt: string;
@@ -2463,6 +2500,10 @@ export const adminNotificationsApi = {
   },
   remove: async (id: string) => {
     return adminAxios.delete(`/admin/notifications/${encodeURIComponent(id)}`);
+  },
+  /** 管理员把一条通知标记为已读（2026-11-11 管理台困惑测试 #10） */
+  markRead: async (id: string) => {
+    return adminAxios.patch(`/admin/notifications/${encodeURIComponent(id)}/read`);
   },
 };
 

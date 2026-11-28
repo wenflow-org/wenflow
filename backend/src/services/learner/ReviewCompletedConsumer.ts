@@ -4,7 +4,10 @@
  * 背景：复习课收束后，复习结果此前只通过 applyReviewExtraction 旁路直写
  * memory_traces（fire-and-forget，失败静默丢失，不进事件链，不可追溯）。
  * 本消费者把复习结果沉淀为可追溯、可重放、幂等的领域数据：
- *   - learner_evidence：复习观测（review:completed 类型），供画像聚合与未来 BKT 使用
+ *   - learner_evidence：复习观测（review:completed 类型）。实际消费方是复习调度
+ *     （review-plan.service：成功率/间隔）与管理端画像明细（profile-learner-models.repo）；**不**在
+ *     快照画像聚合（LearnerKnowledgeMemoryService）的白名单里——那里复习课掌握度由
+ *     session.knowledgeState 承担。未来 BKT 亦以此为数据源。
  *   - memory_traces：复习调度数据源（rating 语义：mastered→Good、推进→Hard、未推进→Again）
  *
  * 幂等：domain_event_inbox 记录（consumerId=review-completed-consumer-v1 + eventId 唯一）。
@@ -32,10 +35,12 @@ import type { DurableDomainEvent } from '../../events/contracts';
 import { logger } from '../../utils/logger';
 import { clamp01 } from '../memory/actr';
 import { fsrsSchedule, fsrsStateFromLegacy, FSRS_MIN_STABILITY, type FsrsGradeCode, type FsrsMemoryState } from '../memory/fsrs';
-import { resolveConceptIdSafe } from '../memory/memory-trace.service';
+import { resolveConceptIdSafe, mapKnowledgeStatusToMastery } from '../memory/memory-trace.service';
 import { isPlaceholderConceptKey, normalizeConceptKey } from '../memory/concept-key';
 import { getActiveForConcepts } from './misconception-ledger.service';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
+import { getSimulatedAsOf, runWithSimulatedClock } from '../virtual-lab/simulation-clock-context';
+import { resolveUserSimulatedNow } from '../virtual-lab/simulation-clock-resolver';
 
 const CONSUMER_ID = 'review-completed-consumer-v1';
 
@@ -81,7 +86,44 @@ export interface ReviewCompletedItem {
 export interface ReviewCompletedPayload {
   sessionId: string;
   mode: string;
+  /**
+   * 事件发生会话所属路径（#157）：消费侧据此刷新「路径」作用域的画像快照。
+   * 旧事件（引入前入队）无此字段 → 消费侧回落 global 作用域。
+   */
+  pathId?: string | null;
+  /**
+   * 独立作答身份（外部评审 P1.1，2026-11-22）：延迟保持探针的事件仍带原课堂 sessionId，
+   * 但 48–72h 后的真实新作答不能被「同一会话同一概念只记一次」的课堂稳定键吞掉。
+   * 带 reviewAttemptId 的事件只与**同一身份**的既有证据行去重（防重放）；
+   * 旧事件（无该字段）保持原口径。行身份（evidenceKey=`review:result:<conceptKey>`）不变，
+   * attemptId 写进 payload——概念归并/复习计划等按 evidenceKey 家族读取的下游不受影响。
+   */
+  reviewAttemptId?: string | null;
   reviewItems: ReviewCompletedItem[];
+}
+
+/** applyReview 的应用结果：让生产方（如延迟保持探针）能区分「真应用」与「被去重/为空」。 */
+export interface ReviewApplySummary {
+  totalItems: number;
+  appliedItems: number;
+  skippedDuplicateItems: number;
+  skippedNegativeInterval: number;
+}
+
+const EMPTY_APPLY_SUMMARY: ReviewApplySummary = {
+  totalItems: 0,
+  appliedItems: 0,
+  skippedDuplicateItems: 0,
+  skippedNegativeInterval: 0,
+};
+
+function parseEvidenceAttemptId(payload: string | null | undefined): string {
+  try {
+    const parsed = payload ? JSON.parse(payload) : null;
+    return typeof parsed?.reviewAttemptId === 'string' ? parsed.reviewAttemptId : '';
+  } catch {
+    return '';
+  }
 }
 
 /** knowledgeState status → rating（与 SessionFinalizationService.applyReviewExtraction 语义对齐） */
@@ -89,23 +131,46 @@ export function mapReviewStatusToRating(
   status: string,
   progress: number,
 ): { rating: ReviewRating; masteryScore: number } {
+  // 复习链路与课堂结算必须共用同一份 mastery 映射（2026-11-11 P0）：
+  // 此前 learning 在课堂写 0.35、在复习链路写 0.5，同一状态两套分数且不单调。
+  const mappedStatus = status === 'mastered'
+    ? 'mastered'
+    : status === 'learning'
+      ? 'learning'
+      : status === 'pending'
+        ? 'pending'
+        : 'review';
+  const { masteryScore } = mapKnowledgeStatusToMastery(mappedStatus, progress);
   switch (status) {
     case 'mastered':
-      return { rating: Number(progress) >= 100 ? 'easy' : 'good', masteryScore: Number(progress) >= 100 ? 0.9 : 0.85 };
+      return { rating: Number(progress) >= 100 ? 'easy' : 'good', masteryScore };
     case 'learning':
-      return { rating: 'hard', masteryScore: 0.5 };
+      return { rating: 'hard', masteryScore };
     default:
-      return { rating: 'again', masteryScore: 0.5 };
+      return { rating: 'again', masteryScore };
   }
 }
 
 export class ReviewCompletedConsumer {
-  async handle(event: DurableDomainEvent): Promise<void> {
-    if (!event.userId) return;
+  /**
+   * M-15（夜间审计）：消费者跑在 outbox worker 后台上文，无模拟钟 ALS。本消费者自身
+   * 全部按 event.occurredAt 落库（C4 纪律），但事件载荷不带模拟日/实例钟信息——这里按
+   * 实例（userId）当前模拟时刻叠绑 ALS 上下文，保证消费链内任何 now 类读取（含未来
+   * 新增写入点与链上 helper）与实例的模拟口径一致。未启用日期模拟的实例解析为 null
+   * → 原样直调，真实用户/未开启日期模拟行为零变化；已在模拟钟上下文内不覆盖。
+   */
+  async handle(event: DurableDomainEvent): Promise<ReviewApplySummary> {
+    if (!event.userId) return EMPTY_APPLY_SUMMARY;
+    if (getSimulatedAsOf()) return this.applyReview(event);
+    const asOf = await resolveUserSimulatedNow(event.userId);
+    if (!asOf) return this.applyReview(event);
+    return await runWithSimulatedClock(asOf, () => this.applyReview(event));
+  }
 
+  async applyReview(event: DurableDomainEvent): Promise<ReviewApplySummary> {
     const data = (event.data || {}) as ReviewCompletedPayload;
     const items = Array.isArray(data.reviewItems) ? data.reviewItems : [];
-    if (items.length === 0) return;
+    if (items.length === 0) return { ...EMPTY_APPLY_SUMMARY, totalItems: 0 };
 
     // #94 写入侧稳定键：概念锚定解析必须在**事务外**做（注册表用独立连接写 concepts/
     // concept_aliases；SQLite 写事务期间再写库会争锁）。best-effort：读不到路径/解析失败
@@ -115,11 +180,16 @@ export class ReviewCompletedConsumer {
       ? await this.resolveConceptAnchors(event.userId, items, anchorPath.pathId)
       : new Map<string, string | null>();
 
-    await withTransaction(async (tx) => {
+    /* 2026-11-22 E2E 实证修复：这里原来是 `await`（无 return）——withTransaction 的回调
+       返回值被整段丢弃，applyReview 恒为 undefined，retention-probe 的
+       downgraded = summary.appliedItems > 0 读 undefined 抛错、永远报「未降级」，
+       P1.1 的诚实口径在生产路径上是断的（单测两套桩都没覆盖真实返回路径，GUI 走查抓到）。
+       withTransaction<R> 本就透传回调结果（utils/with-transaction.ts:192），补 return 即可。 */
+    return await withTransaction(async (tx) => {
       const consumed = await tx.domain_event_inbox.findUnique({
         where: { consumerId_eventId: { consumerId: CONSUMER_ID, eventId: event.id } }
       });
-      if (consumed) return;
+      if (consumed) return { ...EMPTY_APPLY_SUMMARY, totalItems: items.length };
 
       // 本次复习发生的路径（会话 → 路径）：只在**首次创建**痕迹时写入，
       // 已有痕迹保留最早来源（originPathTitle = "最早出现的路径"）
@@ -135,6 +205,9 @@ export class ReviewCompletedConsumer {
       let skippedNegativeInterval = 0;
       // 稳定键幂等：同一会话同一概念只应用一次（重复收束/重投的第二个事件在这里被拦下）
       let skippedDuplicateItems = 0;
+      let appliedItems = 0;
+      // 独立作答身份（外部评审 P1.1）：探针事件带原课堂 sessionId 但必须独立于课堂温故应用。
+      const attemptId = typeof data.reviewAttemptId === 'string' ? data.reviewAttemptId.trim() : '';
       const seenInEvent = new Set<string>();
       for (const item of items) {
         const conceptKey = String(item.conceptKey || '').trim();
@@ -151,14 +224,24 @@ export class ReviewCompletedConsumer {
         }
         seenInEvent.add(evidenceKey);
 
-        // 跨事件重复（同会话被收束两次 → 两条 review:completed）：learner_evidence 里已有
-        // (sessionId, evidenceKey) 行则说明该点已应用过，跳过证据写入与 FSRS 重排。
-        // 仅在事件带 sessionId 时启用（无会话无法界定稳定身份，退回事件级幂等）。
+        // 跨事件重复：learner_evidence 里已有的 (sessionId, evidenceKey) 行决定是否跳过。
+        // 带 reviewAttemptId 的事件只与**同一作答身份**的行去重（防重放）——否则 48–72h 后
+        // 的真实探针作答会被课堂温故的稳定键吞掉；旧事件（无该字段）保持原口径：
+        // 该会话该概念已有任何复习证据行即跳过。行身份不变（见 ReviewCompletedPayload 注释）。
         if (data.sessionId) {
-          const alreadyApplied = await tx.learner_evidence.findFirst({
-            where: { userId: event.userId, sessionId: data.sessionId, evidenceKey },
-            select: { id: true },
+          const priorRows = await tx.learner_evidence.findMany({
+            where: {
+              userId: event.userId,
+              sessionId: data.sessionId,
+              evidenceKey,
+              evidenceType: 'review:completed',
+            },
+            select: { payload: true },
+            take: 20,
           });
+          const alreadyApplied = attemptId
+            ? priorRows.some((row) => parseEvidenceAttemptId(row.payload) === attemptId)
+            : priorRows.length > 0;
           if (alreadyApplied) {
             skippedDuplicateItems += 1;
             continue;
@@ -208,7 +291,8 @@ export class ReviewCompletedConsumer {
         // #94：本条的概念身份（事务外已解析；null = 未挂靠，写入侧照旧不写 conceptId）
         const anchoredConceptId = conceptAnchors.get(conceptKey) ?? null;
 
-        // 1) 复习观测 → learner_evidence（可追溯、可重放，供画像/BKT）
+        // 1) 复习观测 → learner_evidence（可追溯、可重放；消费方为复习调度与管理端
+        //    画像明细，未来 BKT 亦复用）
         await tx.learner_evidence.create({
           data: {
             id: `lev_${event.id}_${conceptKey.slice(0, 40)}`,
@@ -221,6 +305,8 @@ export class ReviewCompletedConsumer {
               conceptKey,
               // #94：稳定键随证据留痕（可回溯"这条复习是按哪个 KC 锚定的"）
               ...(typeof item.kcId === 'string' && item.kcId.trim() ? { kcId: item.kcId.trim() } : {}),
+              // 独立作答身份随行（外部评审 P1.1）：同一 evidenceKey 家族里区分课堂温故与探针作答
+              ...(attemptId ? { reviewAttemptId: attemptId } : {}),
               rating: item.rating,
               status: item.status,
               progress: item.progress,
@@ -257,6 +343,14 @@ export class ReviewCompletedConsumer {
         // 整条事件重试到死信，该概念的调度永久停摆（2026-10-21 实测 2 条事件 / 29 次重试）。
         const adjustedStability = Math.max(FSRS_MIN_STABILITY, result.state.stability * interferenceMultiplier);
         const dueAt = new Date(now.getTime() + Math.round(result.intervalDays * interferenceMultiplier) * DAY_MS);
+        // #158：复习落库的 stability 不能再「没到 mastered 一律 fragile」——那会让一次「复习了但只到
+        // hard」（status=learning）直接绕过 LearnerKnowledgeMemoryService 的脆弱证据门
+        // （extractionCount≥3 且已过 7 天），把「刚学一半」判成 fragile / misconceptionRisk:high。
+        // 与课内 canonical 映射（mapKnowledgeStatusToMastery）同口径：mastered→stable、
+        // learning→developing；只有本次真未答出（rating=again）才维持 fragile。
+        const traceStability = item.rating === 'again'
+          ? 'fragile'
+          : item.status === 'mastered' ? 'stable' : 'developing';
         await tx.memory_traces.upsert({
           where: {
             userId_conceptKey: { userId: event.userId, conceptKey }
@@ -269,7 +363,7 @@ export class ReviewCompletedConsumer {
             conceptId: anchoredConceptId,
             label: item.label ?? null,
             masteryScore: clamp01(item.masteryScore),
-            stability: item.status === 'mastered' ? 'stable' : 'fragile',
+            stability: traceStability,
             lastSeenAt: now,
             extractionCount: 1,
             source: 'review-event',
@@ -285,17 +379,18 @@ export class ReviewCompletedConsumer {
             // #94：只在解析成功时覆盖（未解析出不得把已锚定的行写回 null，同写入主链契约）
             ...(anchoredConceptId !== null ? { conceptId: anchoredConceptId } : {}),
             masteryScore: clamp01(item.masteryScore),
-            stability: item.status === 'mastered' ? 'stable' : 'fragile',
+            stability: traceStability,
             lastSeenAt: now,
             extractionCount: { increment: 1 },
             source: 'review-event',
             dueAt,
             fsrsStability: adjustedStability,
             fsrsDifficulty: result.state.difficulty,
-            fsrsLapses: result.state.lapses,
             fsrsReps: result.state.reps,
+            fsrsLapses: result.state.lapses,
           }
         });
+        appliedItems += 1;
       }
 
       // B2 memory scope 投影写入器（拍板 #14，2026-10-08）：learner_projections 的 memory scope
@@ -386,7 +481,14 @@ export class ReviewCompletedConsumer {
         ...(degradedItems > 0 ? { degradedItems } : {}),
         ...(skippedNegativeInterval > 0 ? { skippedNegativeInterval } : {}),
         ...(skippedDuplicateItems > 0 ? { skippedDuplicateItems } : {}),
+        ...(attemptId ? { reviewAttemptId: attemptId } : {}),
       });
+      return {
+        totalItems: items.length,
+        appliedItems,
+        skippedDuplicateItems,
+        skippedNegativeInterval,
+      };
     }, { label: 'learner.review-completed-consumer' });
   }
 

@@ -35,14 +35,14 @@
 
       <label class="field" :class="{ 'field--error': errors.name }">
         <span class="field__label">用户名</span>
-        <input v-model.trim="form.name" type="text" class="field__input" placeholder="2 - 20 个字符" autocomplete="username" autofocus @blur="touch('name')" />
-        <span v-if="errors.name" class="field__error">{{ errors.name }}</span>
+        <input id="register-name" ref="nameEl" v-model.trim="form.name" type="text" class="field__input" placeholder="2 - 64 个字符" autocomplete="username" autofocus :aria-invalid="errors.name ? 'true' : undefined" :aria-describedby="errors.name ? 'register-name-error' : undefined" @blur="touch('name')" @input="revalidateWhileTyping('name')" />
+        <span v-if="errors.name" id="register-name-error" class="field__error">{{ errors.name }}</span>
       </label>
 
       <label class="field" :class="{ 'field--error': errors.password }">
         <span class="field__label">密码</span>
         <span class="field__pwd">
-          <input v-model="form.password" :type="showPwd ? 'text' : 'password'" class="field__input" autocomplete="new-password" @blur="touch('password')" />
+          <input id="register-password" ref="passwordEl" v-model="form.password" :type="showPwd ? 'text' : 'password'" class="field__input" autocomplete="new-password" :aria-invalid="errors.password ? 'true' : undefined" :aria-describedby="errors.password ? 'register-password-error' : undefined" @blur="touch('password')" @input="revalidateWhileTyping('password')" />
           <button type="button" class="field__eye" :aria-label="showPwd ? '隐藏密码' : '显示密码'" @click="showPwd = !showPwd">
             <Eye v-if="showPwd" :size="17" :stroke-width="1.75" />
             <EyeOff v-else :size="17" :stroke-width="1.75" />
@@ -54,16 +54,17 @@
           <li :class="{ 'is-ok': checks.digit }"><i>{{ checks.digit ? '✓' : '○' }}</i>包含数字</li>
         </ul>
         <p v-else class="hint">密码至少 8 位，且需同时包含字母和数字。</p>
-        <span v-if="errors.password" class="field__error">{{ errors.password }}</span>
+        <span v-if="errors.password" id="register-password-error" class="field__error">{{ errors.password }}</span>
       </label>
 
       <label class="field" :class="{ 'field--error': errors.confirm }">
         <span class="field__label">确认密码</span>
-        <input v-model="form.confirm" :type="showPwd ? 'text' : 'password'" class="field__input" autocomplete="new-password" @blur="touch('confirm')" />
-        <span v-if="errors.confirm" class="field__error">{{ errors.confirm }}</span>
+        <input id="register-confirm" ref="confirmEl" v-model="form.confirm" :type="showPwd ? 'text' : 'password'" class="field__input" autocomplete="new-password" :aria-invalid="errors.confirm ? 'true' : undefined" :aria-describedby="errors.confirm ? 'register-confirm-error' : undefined" @blur="touch('confirm')" @input="revalidateWhileTyping('confirm')" />
+        <span v-if="errors.confirm" id="register-confirm-error" class="field__error">{{ errors.confirm }}</span>
       </label>
 
       <button type="submit" class="btn-primary btn-primary--block" :disabled="loading">
+        <span v-if="loading" class="spinner spinner--sm" aria-hidden="true"></span>
         {{ loading ? '正在创建账号…' : '创建账号' }}
       </button>
 
@@ -98,6 +99,10 @@ const form = reactive({ name: '', password: '', confirm: '' });
 const errors = reactive({ name: '', password: '', confirm: '' });
 const showPwd = ref(false);
 const formError = ref('');
+/* 错误定位：提交时把焦点送到第一个出错的输入框；aria-invalid/describedby 把字段与错误文案关联 */
+const nameEl = ref<HTMLInputElement | null>(null);
+const passwordEl = ref<HTMLInputElement | null>(null);
+const confirmEl = ref<HTMLInputElement | null>(null);
 
 const checks = computed(() => ({
   length: form.password.length >= 8,
@@ -108,7 +113,9 @@ const checks = computed(() => ({
 function touch(key: 'name' | 'password' | 'confirm') {
   if (key === 'name') {
     if (!form.name) errors.name = '请输入用户名';
-    else if (form.name.length < 2 || form.name.length > 20) errors.name = '用户名长度需为 2 到 20 个字符';
+    // 与后端契约一致：auth.ts registerSchema 为 .min(2).max(64)。界面自造的 20 位上限会把
+    // 21–64 位的合法用户名挡在门外（2026-10-31 走查 P1-4）。
+    else if (form.name.length < 2 || form.name.length > 64) errors.name = '用户名长度需为 2 到 64 个字符';
     else if (!/^[\p{L}\p{N}_-]+$/u.test(form.name)) errors.name = '用户名仅支持字母、数字、下划线和连字符';
     else errors.name = '';
   }
@@ -124,6 +131,17 @@ function touch(key: 'name' | 'password' | 'confirm') {
     else if (form.confirm !== form.password) errors.confirm = '两次输入密码不一致';
     else errors.confirm = '';
   }
+}
+
+/**
+ * 输入时只重算「已经有错」的字段：错误文案不该活到下一次失焦。
+ * 2026-10-31 走查 P1-5：确认密码已填满，红字「请再次输入密码」仍挂在下面，用户以为填错了去反复重填
+ * （该字段此前只有 @blur 会重算）。
+ */
+function revalidateWhileTyping(key: 'name' | 'password' | 'confirm') {
+  formError.value = '';
+  if (errors[key]) touch(key);
+  if (key === 'password' && errors.confirm) touch('confirm');
 }
 
 const safeRedirect = computed(() => {
@@ -154,7 +172,12 @@ async function handleRegister() {
   touch('name');
   touch('password');
   touch('confirm');
-  if (errors.name || errors.password || errors.confirm || loading.value) return;
+  if (errors.name || errors.password || errors.confirm || loading.value) {
+    if (errors.name) nameEl.value?.focus();
+    else if (errors.password) passwordEl.value?.focus();
+    else if (errors.confirm) confirmEl.value?.focus();
+    return;
+  }
 
   loading.value = true;
   try {
@@ -166,17 +189,11 @@ async function handleRegister() {
     const message = error && typeof error === 'object' && 'message' in error
       ? String(error.message)
       : '注册失败，请稍后重试';
-    // 行内 errorbar 为主，toast 只留给网络类错误（走查 2026-09-27 P3 三页统一）
+    // 网络与业务错误都只走可停留的 errorbar，不再叠同文案 toast
     formError.value = message;
-    if (isNetworkError(error)) toast.error(message);
   } finally {
     loading.value = false;
   }
-}
-
-/* http 层约定：断网/超时的 reject 不带 status 字段，业务错误一定带 */
-function isNetworkError(error: unknown): boolean {
-  return !(error && typeof error === 'object' && 'status' in error);
 }
 
 function goLogin() {
@@ -208,7 +225,7 @@ onMounted(loadStatus);
 .field__label { font-size: 12.5px; font-weight: 700; color: var(--muted); }
 .field__input {
   width: 100%;
-  border: 1px solid var(--line);
+  border: 1px solid var(--mk-input-line);
   border-radius: var(--mk-radius-xl);
   padding: 11px 14px;
   font: inherit; font-size: 14px;
@@ -224,13 +241,38 @@ onMounted(loadStatus);
 }
 .field--error .field__input { border-color: color-mix(in srgb, var(--red) 60%, transparent); }
 .field--error .field__input:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 12%, transparent); }
+/* 错误态只留一圈红色焦点环：v2.css 的 .v2-page :is(...):focus-visible 蓝描边特异性高于组件里的
+   outline:none，会叠成「蓝圈套红框」两层（2026-10-31 走查 P1-5）。这里用同级更高的选择器压掉它。 */
+.v2-page .field__input:focus-visible { outline: none; }
 .field__error { font-size: 12px; color: var(--red-ink); font-weight: 600; }
 
 .hint { margin: 0; font-size: 12px; color: var(--faint); }
 .rules { list-style: none; margin: 0; padding: 0; display: flex; gap: 12px; flex-wrap: wrap; }
-.rules li { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--faint); }
-.rules li.is-ok { color: var(--green); font-weight: 700; }
-.rules li i { font-style: normal; }
+.rules li {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 12px; font-weight: 600; color: var(--faint);
+  transition: color 0.18s ease;
+}
+.rules li.is-ok { color: var(--green-ink); }
+.rules li i { font-style: normal; display: inline-block; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .rules { animation: reg-rules-in 0.18s var(--mk-ease-out) both; }
+  .rules li.is-ok i { animation: reg-check-pop 0.22s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+  .errorbar, .field__error { animation: reg-alert-in 0.18s var(--mk-ease-out) both; }
+}
+@keyframes reg-rules-in {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes reg-check-pop {
+  from { transform: scale(0.75); }
+  to { transform: scale(1); }
+}
+@keyframes reg-alert-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
 
 .btn-primary--block { justify-content: center; width: 100%; padding: 12px; font-size: 14.5px; }
 .btn-primary--block:disabled { opacity: 0.6; cursor: default; box-shadow: none; }
@@ -244,6 +286,7 @@ onMounted(loadStatus);
   padding: 5px 8px;
   min-height: 36px;
   border-radius: var(--mk-radius-md);
+  transition: color 0.15s ease;
 }
 .switch button:hover { text-decoration: underline; }
 </style>
@@ -263,6 +306,9 @@ onMounted(loadStatus);
   color: var(--faint);
   cursor: pointer;
   display: grid; place-items: center;
+  transition: color 0.15s ease, background 0.15s ease, transform 0.12s ease;
 }
 .field__eye:hover { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 7%, transparent); }
+.field__eye:active { transform: translateY(-50%) scale(0.94); }
+.v2-page .field__eye:focus-visible { outline-offset: -2px; }
 </style>

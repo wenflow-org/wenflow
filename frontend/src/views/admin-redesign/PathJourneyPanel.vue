@@ -9,7 +9,6 @@
     <!-- 首载失败：错误态 + 重试（MkEmptyState tone=error，判例 UserDetail） -->
     <MkEmptyState
       v-if="loadError && !d"
-      icon="◌"
       tone="error"
       title="路径内容加载失败"
       :description="loadError"
@@ -21,6 +20,10 @@
       <MkSkeleton variant="cards" :count="4" :h="64" :cols="1" :radius="12" />
     </div>
     <template v-else>
+      <div v-if="loadError" class="mk-alert mk-alert--row" role="alert">
+        <span class="mk-alert__msg">{{ loadError }}</span>
+        <button type="button" class="mk-alert__btn" @click="load(true)">重试</button>
+      </div>
       <!-- 治理动作（2026-10-22 用户「下线路径属于比较危险操作？这个位置也不合适」）：
            下线/恢复、重试生成都是低频且带后果的动作，收进 ⋯ 菜单；刷新钮撤销——顶栏刷新
            已覆盖本面板（watch liveRefreshSeq），同屏不再出第二颗。
@@ -28,7 +31,10 @@
       <Teleport to="[data-path-acts]">
         <div class="pjp-acts">
         <span v-if="d.status !== 'active'" class="mk-badge" :class="statusBadge(d.status)">{{ statusText(d.status) }}</span>
-        <div class="mk-menu">
+        <!-- 2026-11-11（困惑测试 #20）：真实会话座舱声明只读（不可推进阶段 / 不可改会话状态），
+             却在本面板挂「下线路径」红色动作且真实生效。只读模式下整个治理菜单不渲染，
+             路径治理留在学习路径列表页（能力不丢）。 -->
+        <div v-if="!readonly" class="mk-menu">
           <button
             type="button"
             class="mk-menu__btn"
@@ -69,7 +75,6 @@
            总进度 % 与双分母口径注释是重复噪音；工程标识（路径 id / 生成运行 id）不进运营页面。 -->
       <MkEmptyState
         v-if="!stages.length"
-        icon="◌"
         title="该路径尚未拆解出阶段"
         description="目标对话生成路径后，阶段与任务会出现在这里。"
       />
@@ -84,33 +89,43 @@
             <span class="pd-stage__n" aria-hidden="true">{{ m.stageNumber || i + 1 }}</span>
             <strong class="pd-stage__title" :title="m.title">{{ m.title }}</strong>
             <span class="pd-stage__meta">{{ doneTasks(m) }} / {{ m.subtasks.length }} 任务</span>
-            <span class="mk-badge" :class="milestoneBadge(m.status)">{{ milestoneText(m.status) }}</span>
+            <span class="mk-badge" :class="stageStatusBadge(m.status)">{{ stageStatusText(m.status) }}</span>
           </div>
           <div class="pd-stage__body">
-            <!-- 阶段内容层（2026-10-06 审核 #54）：描述/目标/核心概念/预计学时，无值不渲染、不硬造 -->
+            <!-- 阶段内容层（2026-10-06 审核 #54）：描述/目标/核心概念/预计学时，无值不渲染、不硬造。
+                 2026-11-02 文案清理：核心概念徽章原挂 title「该阶段的核心概念」——与可见前缀
+                 「核心概念：」逐字同义（复述），撤；预计学时的「估算值」title 是预测口径，留。 -->
             <div v-if="m.description || m.goal || m.coreConceptName || m.estimatedHours" class="pd-stage__brief">
               <p v-if="m.description" class="pd-stage__desc">{{ m.description }}</p>
               <p v-if="m.goal" class="pd-stage__goal"><span class="pd-stage__brief-label">目标</span>{{ m.goal }}</p>
               <div class="pd-stage__brief-meta">
-                <span v-if="m.coreConceptName" class="mk-badge mk-badge--muted" title="该阶段的核心概念">核心概念：{{ m.coreConceptName }}</span>
+                <span v-if="m.coreConceptName" class="mk-badge mk-badge--muted">核心概念：{{ m.coreConceptName }}</span>
                 <span v-if="m.estimatedHours" class="pd-stage__hours" title="预计时长为估算值">预计 ~{{ m.estimatedHours }}h</span>
               </div>
             </div>
             <!-- 2026-10-22 用户「先去掉，我觉得没用」：任务详情弹层退役——
                  它展示的状态/类型/时长与行内重复，唯一新字段「认知负荷」不值得开一层弹窗；
-                 行不再是按钮，回归纯展示（与阶段分区标题同口径）。 -->
+                 行不再是按钮，回归纯展示（与阶段分区标题同口径）。
+                 2026-10-18 拍板「所有阶段的任务行始终渲染」，故未解锁阶段仍列出任务；
+                 但锁定态原先与「未开始」完全同形（同样的方框、同样的「未开始」徽章），
+                 读者分不出哪些任务现在能动手（2026-11-02 评审 R54/R63）。
+                 锁定行去掉复选框与状态徽章、整体压一档——信息不少，可操作性不再冒充。 -->
             <div
               v-for="t in m.subtasks"
               :key="t.id"
               class="pd-task"
-              :class="{ 'pd-task--done': t.status === 'completed', 'pd-task--active': t.status === 'in_progress' }"
+              :class="{
+                'pd-task--done': t.status === 'completed',
+                'pd-task--active': t.status === 'in_progress',
+                'pd-task--locked': m.status === 'locked'
+              }"
             >
-              <span class="pd-task__box" aria-hidden="true">✓</span>
+              <span v-if="m.status !== 'locked'" class="pd-task__box" aria-hidden="true">✓</span>
               <span class="pd-task__main">
-                <strong class="pd-task__title">{{ t.title }}</strong>
+                <strong class="pd-task__title" :title="t.title">{{ t.title }}</strong>
                 <span class="pd-task__sub" :title="taskSubTitle(t)">{{ taskSub(t) }}</span>
               </span>
-              <span class="mk-badge" :class="taskBadge(t.status)">{{ taskText(t.status) }}</span>
+              <span v-if="m.status !== 'locked'" class="mk-badge" :class="taskBadge(t.status)">{{ taskText(t.status) }}</span>
             </div>
             <!-- .pd-none 仅作既有单测钩子保留（样式由共享 .mk-empty--line 承担，审核 #76） -->
             <p v-if="!m.subtasks.length" class="mk-empty mk-empty--line pd-none">该阶段暂无任务</p>
@@ -144,7 +159,11 @@ import { askConfirm, doneConfirm, failConfirm } from './useConfirm'
 import { useEscape } from './useEscape'
 import { toast } from '@/utils/toast'
 
-const props = defineProps<{ pathId: string }>()
+const props = defineProps<{
+  pathId: string
+  /** 只读座舱（真实会话）：治理动作（下线/恢复、重试生成）不渲染 */
+  readonly?: boolean
+}>()
 const emit = defineEmits<{ (e: 'changed'): void }>()
 
 /* 契约与 PathDetail 时代一致（详情接口返回 prisma 原行） */
@@ -193,12 +212,15 @@ let loadSeq = 0
 
 /* 面包屑名（2026-10-12）：座舱的 subPage 不再由（已退役的）路径详情页回写可读名，
    深链/列表进来会露裸会话 id。面板持有详情接口的真标题，成功后回写——仅当本面板
-   所属座舱仍是当前二级页，且现有名为空或座舱 watch 写入的泛型兜底「学习路径」。 */
+   所属座舱仍是当前二级页，且现有名为空或座舱写入的泛型兜底（「学习路径」是
+   buildPathDetailTitle 的无数据兜底；「目标对话 / 真实课堂」是 refresh 的 kind 兜底，
+   2026-10-31 外部评审：真标题要能覆盖这两个泛型名，否则面包屑停在「学习路径 / 目标对话」）。 */
 const ownerSubPageId = subPage.value?.id || ''
+const GENERIC_CRUMB_LABELS = new Set(['学习路径', '目标对话', '真实课堂'])
 function writeBreadcrumbLabel(title: string) {
   const sp = subPage.value
   if (!title || !sp || sp.id !== ownerSubPageId) return
-  if (sp.label && sp.label !== '学习路径') return
+  if (sp.label && !GENERIC_CRUMB_LABELS.has(sp.label)) return
   setSubPageLabel(title)
 }
 
@@ -219,9 +241,10 @@ async function load(force = false) {
     if (body.title) writeBreadcrumbLabel(String(body.title))
   } catch (e) {
     if (seq !== loadSeq || props.pathId !== pid) return
-    /* 刷新失败保留旧数据（面板不白屏），首载失败走错误态 */
-    if (!d.value) loadError.value = `暂时无法获取该路径的完整信息：${errMsg(e)}`
-    else toast.error(`刷新失败：${errMsg(e)}`)
+    /* 刷新失败保留旧数据（面板不白屏）并常驻标旧；首载失败走整块错误态 */
+    loadError.value = d.value
+      ? `刷新失败，以下为上次结果：${errMsg(e)}`
+      : `暂时无法获取该路径的完整信息：${errMsg(e)}`
   } finally {
     if (seq === loadSeq) loading.value = false
   }
@@ -258,13 +281,27 @@ const doneTasks = (m: PathMilestone) => m.subtasks.filter((t) => t.status === 'c
    （statusText 字典明令禁止的漏译），且 .pd-stage--idle 的「非当前且未完成」判定对 active
    也为真 → 当前阶段与未解锁阶段视觉全同、.pd-stage__n 的蓝底高亮永不出现（31/117 条里程碑，
    2026-10-14 浏览器实测）。「进行中」与同列表的任务徽章同词，阶段与任务读到同一个状态词。 */
-const milestoneText = (s: string) => ({ completed: '已完成', active: '进行中', locked: '未解锁' }[s] || s)
+const milestoneText = (s: string) => ({ completed: '已完成', active: '进行中', locked: '未解锁' }[s] || '—')
 const milestoneBadge = (s: string) =>
   s === 'completed' ? 'mk-badge--ok' : s === 'active' ? 'mk-badge--info' : 'mk-badge--muted'
-const taskText = (s: string) => ({ completed: '已完成', in_progress: '进行中', todo: '未开始' }[s] || s)
+/** 路径已下线时，里程碑行冻结在 active/locked（数据有意保留，恢复路径要用）——
+ *  2026-11-11（困惑测试 #23）：展示层不能继续用「进行中 / 未解锁」这类活状态词，
+ *  否则与同一页的「已下线」徽章互相矛盾。d.status==='archived' 时非完成行标「下线时快照」。 */
+const pathArchived = computed(() => d.value?.status === 'archived')
+const stageStatusText = (s: string) =>
+  pathArchived.value && s !== 'completed' ? '下线时快照' : milestoneText(s)
+const stageStatusBadge = (s: string) =>
+  pathArchived.value && s !== 'completed' ? 'mk-badge--muted' : milestoneBadge(s)
+const taskText = (s: string) => ({ completed: '已完成', in_progress: '进行中', todo: '未开始' }[s] || '—')
 const taskBadge = (s: string) =>
   s === 'completed' ? 'mk-badge--ok' : s === 'in_progress' ? 'mk-badge--info' : 'mk-badge--muted'
-const taskSub = (t: PathSubtask) => `${taskTypeText(t.taskType)} · ${t.estimatedMinutes} 分钟`
+/** 任务副行：类型 + 预计时长；任一缺失只留另一半，两者都缺给「—」（不写「— · —」或「0 分钟」） */
+const taskSub = (t: PathSubtask) => {
+  const type = taskTypeText(t.taskType)
+  const minutes = Number(t.estimatedMinutes)
+  const dur = Number.isFinite(minutes) && minutes > 0 ? `${minutes} 分钟` : '—'
+  return [type !== '—' ? type : '', dur !== '—' ? dur : ''].filter(Boolean).join(' · ') || '—'
+}
 const taskSubTitle = (t: PathSubtask) => taskTypeTitle(t.taskType)
 
 /* ===== 治理动作（真实能力：下线 / 恢复 / 重试生成；成功后通知宿主刷新路径状态） ===== */
@@ -427,6 +464,9 @@ async function retryGeneration() {
 }
 .pd-task--done .pd-task__box { background: var(--mk-green); border-color: var(--mk-green); color: var(--mk-on-fill, #ffffff); }
 .pd-task--active .pd-task__box { border-color: var(--mk-blue); }
+/* 未解锁阶段的任务行：没有复选框与状态徽章，整行压到次级色，读作「还不能动手」 */
+.pd-task--locked { opacity: 0.55; }
+.pd-task--locked .pd-task__title { font-weight: 500; color: var(--mk-muted); }
 .pd-task__main { display: grid; gap: 2px; flex: 1; min-width: 0; }
 .pd-task__title { font-size: var(--mk-fs-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-task__sub { color: var(--mk-muted); font-size: var(--mk-fs-micro); }

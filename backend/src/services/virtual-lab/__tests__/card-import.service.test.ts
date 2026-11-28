@@ -1,4 +1,4 @@
-import { parseCardDocument, validateCard, resolveCardKey, ensureCardKey, buildCardWallEntries, buildCardTaskGroups, storyIdOf, cleanDisplayName, deriveCardNickname, stripWaveTags, mergeEnrichedPersonaSeed, type LearnerCard } from '../card-import.service';
+import { parseCardDocument, validateCard, resolveCardKey, ensureCardKey, buildCardWallEntries, buildCardTaskGroups, storyIdOf, cleanDisplayName, deriveCardNickname, stripWaveTags, mergeEnrichedPersonaSeed, cardOwnerKey, type LearnerCard } from '../card-import.service';
 
 function emptyIndex() {
   return { byKey: new Map<string, string>(), refs: new Map<string, string[]>(), seenInDoc: new Set<string>() };
@@ -262,6 +262,25 @@ describe('card-import：卡墙索引映射（buildCardWallEntries，2026-10-05 �
     expect(bad.firstTaskTitle).toBeNull();
   });
 
+  /* 2026-11-10 口径统一：实例判据 = derivedFrom ∪ origin（instance-scope.INSTANCE_MARKER_KEYS）。
+     此前卡墙只认 derivedFrom，批量实验建的实例（只写 origin）被当身份卡上墙。 */
+  it('isInstance：derivedFrom 与 origin 任一存在即实例，模板卡两者都没有', () => {
+    const template = buildCardWallEntries([row()])[0];
+    expect(template.isInstance).toBe(false);
+    expect(template.derivedFrom).toBeNull();
+    const cloned = buildCardWallEntries([row({
+      profile: JSON.stringify({ derivedFrom: { profileId: 'src-1', name: '源卡' } }),
+    })])[0];
+    expect(cloned.isInstance).toBe(true);
+    expect(cloned.derivedFrom).toBe('源卡');
+    const batch = buildCardWallEntries([row({
+      profile: JSON.stringify({ origin: { kind: 'batch-experiment', runId: 'run-1' } }),
+    })])[0];
+    expect(batch.isInstance).toBe(true);
+    // 批量实例没有来源卡名
+    expect(batch.derivedFrom).toBeNull();
+  });
+
   it('name 回退链：nameHint → displayName → cardKey → email；坏 JSON 降级占位不抛', () => {
     const noHint = buildCardWallEntries([row({ profile: JSON.stringify({ personaSeed: { scenarioCard: { cardKey: 'k-1' } } }) })])[0];
     expect(noHint.name).toBe('小陈');
@@ -299,6 +318,42 @@ describe('card-import：卡墙索引映射（buildCardWallEntries，2026-10-05 �
   it('预置卡 preset=true', () => {
     const [p] = buildCardWallEntries([row({ presetKey: 'retiree-photography' })]);
     expect(p.preset).toBe(true);
+  });
+
+  /* 2026-10-29 卡库不是账号：模板卡 userId=null、users 关联为 null，展示名不得依赖账号 */
+  it('users=null 的纯档案卡：展示链走 nickname → nameHint → cardKey，userId 原样为 null', () => {
+    const [byNickname] = buildCardWallEntries([row({
+      userId: null,
+      users: null,
+      profile: JSON.stringify({ personaSeed: { nickname: '想啃西瓜书的研究生', nameHint: '研究生' }, cardKey: 'k-nick' }),
+    })]);
+    expect(byNickname.userId).toBeNull();
+    expect(byNickname.name).toBe('想啃西瓜书的研究生');
+    expect(byNickname.email).toBeNull();
+
+    const [byHint] = buildCardWallEntries([row({
+      userId: null,
+      users: null,
+      profile: JSON.stringify({ personaSeed: { nameHint: '高一学生' }, cardKey: 'k-hint' }),
+    })]);
+    expect(byHint.name).toBe('高一学生');
+
+    // 无 nickname / nameHint：回退 cardKey；坏 JSON 也从 tags 兜底出 key
+    const [byKey] = buildCardWallEntries([row({
+      userId: null,
+      users: null,
+      profile: JSON.stringify({ cardKey: 'k-only-key' }),
+    })]);
+    expect(byKey.name).toBe('k-only-key');
+
+    const [badJson] = buildCardWallEntries([row({ userId: null, users: null, profile: '{oops' })]);
+    expect(badJson.cardKey).toBe('w6-math-01');
+    expect(badJson.name).toBe('w6-math-01');
+    expect(badJson.email).toBeNull();
+  });
+
+  it('cardOwnerKey：card-<profileId>（material-store 会清洗非法字符，uuid 安全）', () => {
+    expect(cardOwnerKey('ab12cd34-1111-2222-3333-444455556666')).toBe('card-ab12cd34-1111-2222-3333-444455556666');
   });
 });
 

@@ -1,8 +1,8 @@
 /**
  * 阶段任务设计（Anderson enrichment）执行体（架构审计 §5 行动 #2：learning.service.ts 拆分——生成域）
  *
- * 职责：认领 stageDesign run → 并发（限 2 路）逐阶段 stage-designer 生成任务 →
- * KC 映射（kc-mapper，best-effort）→ 事务落库子任务与估时回写 → 事件发出。
+ * 职责：认领 stageDesign run → 并发（限 2 路）逐阶段 path-task-design 生成任务 →
+ * KC 映射（path-kc-mapping，best-effort）→ 事务落库子任务与估时回写 → 事件发出。
  * 追加模式（appendOnly）只对空白阶段生成，不删除/覆盖既有任务。
  * 行为与拆分前 learning.service 同名私有方法逐一等价（P1-8 事务事故即发生在此链路，
  * 事务统一走 withTransaction 封装）。
@@ -11,9 +11,11 @@ import prisma from '../../../config/database';
 import { logger } from '../../../utils/logger';
 import { withTransaction } from '../../../utils/with-transaction';
 import { executeSkill } from '../../../skills';
-import { getRequestContext, runWithContext } from '../../../gateway/api-gateway/context';
-import { stageDesignerDefinition } from '../../../skills/stage-designer';
+import { runWithPathGenerationContext } from './generation-request-context';
+import { auditPathStageAgentsSandboxRefs } from './stage-sandbox-ref-audit';
+import { stageDesignerDefinition } from '../../../skills/path-task-design';
 import {
+  applyGranularityBoundsToHints,
   clampHintsToOneSitting,
   clampStageMinutesToBudget,
   clampStageTasksToHints,
@@ -24,6 +26,7 @@ import {
 } from '../path-planning-hints';
 import {
   appendDescriptionNote,
+  buildCapacityDeficitNote,
   buildPathFillNote,
   reconcileDeliveryConservation,
 } from './path-fill-note';
@@ -33,6 +36,8 @@ import { auditGeneratedPath, reorderStageTasks } from './path-structure-integrat
 import { sanitizeUserFacingText } from '../user-facing-text';
 import { detectStageFiller, isStageFiller, detectCrossStageFiller, isCrossStageFiller } from './stage-filler';
 import { buildSupplementRequest, mergeSupplementTasks, needsLessonSupplement } from './stage-task-supplement';
+import { applyCrossStageDedup, buildExistingStageTitles } from './stage-cross-stage-dedup';
+import { detectCrossStageActionRepeat } from './stage-cross-stage-action';
 import {
   supplementZeroRefStage,
   createZeroRefSupplementGate,
@@ -40,11 +45,12 @@ import {
 } from './stage-material-supplement';
 import { schoolAnchorCoverage, type PathSchoolAnchor } from './school-anchor';
 import { buildAnchorGoalNote } from './school-anchor-goal';
-import { mapAndPersistKcAnnotation, mergeKcStageAnnotation, type KcAnnotation } from './kc-annotation';
+import { mapAndPersistKcAnnotation, mergeKcStageAnnotation, bindKcLinksToSubtaskIds, type KcAnnotation } from './kc-annotation';
 import { assembleStageDesignerChannels } from '../../field-dispatcher';
 import { extractPromptMaterials, STAGE_MATERIAL_LIMITS, collectMaterialSectionRefs } from '../../materials/material-prompt-projection';
 import { buildSectionSemanticOrder } from '../../materials/material-semantic-order';
-import { summarizeSectionRefPositions, assessMaterialCoverage } from '../../materials/material-refs';
+import { summarizeSectionRefPositions } from '../../materials/material-refs';
+import { auditStageMaterialCoverage } from './stage-material-coverage-audit';
 import type { PreviousStageOutcome } from './progressive-design';
 import {
   assertGenerationRunFence,
@@ -62,6 +68,7 @@ import {
   normalizePathTaskType,
   parsePathCognitiveDesign,
   parsePathPromptTemplate,
+  resolveMilestoneConcept,
   resolvePersistedNormalizedInput,
   resolveTaskConcept,
 } from '../learning.helpers';
@@ -76,11 +83,46 @@ import {
   heartbeatGenerationRun,
   recordPathGenerationStageLog,
   restorePathAfterMutationConflict,
+  restorePathStatusAfterRunSettled,
   startGenerationHeartbeat,
   updatePathGenerationStatus,
   createGenerationId,
 } from './run-lifecycle';
 import { listEmptyMilestoneIds } from './retry-policy';
+
+/**
+ * 只保留**本阶段文本里真实出现**的前置概念（2026-11-24 KC 跨阶段偷跑第二刀）。
+ *
+ * 为什么需要：path-kc-mapping 的规则要求「prerequisiteTree.unknownConcepts 每个前置概念
+ * 都必须有完整 KC」。但渐进式只设计当前阶段，传全路径 prerequisiteTree 时，模型会为
+ * 后序阶段的概念（如阶段 2 的「编码/巩固/提取」）先造 KC；又受「不得留孤岛」约束，
+ * 只能硬挂到当前阶段任务上（l01 实证：阶段 1 第 3 课挂 kc-2h「区分巩固与提取线索」）。
+ *
+ * 口径：当前阶段 milestone 的 title/description/goal + 本阶段全部任务标题/描述/验收里
+ * 出现过的概念才保留；一个都没命中就整棵不发（prerequisiteTree 本就是可选输入）。
+ */
+export function scopePrerequisiteTreeToStage(tree: any, stageText: string): any | null {
+  if (!tree) return null;
+  const text = String(stageText || '');
+  const relevant = (value: unknown): boolean => {
+    const item = String(value || '').trim();
+    if (!item) return false;
+    if (text.includes(item)) return true;
+    return item
+      .split(/[、，,/／与和及]/)
+      .map((part) => part.trim())
+      .filter((part) => part.length >= 3)
+      .some((part) => text.includes(part));
+  };
+  const unknownConcepts = (Array.isArray(tree.unknownConcepts) ? tree.unknownConcepts : [])
+    .filter((item: any) => relevant(item?.concept) || relevant(item?.note));
+  const knownConcepts = (Array.isArray(tree.knownConcepts) ? tree.knownConcepts : [])
+    .filter((item: any) => relevant(item));
+  const gapChain = (Array.isArray(tree.gapChain) ? tree.gapChain : [])
+    .filter((item: any) => relevant(item));
+  if (!unknownConcepts.length && !knownConcepts.length && !gapChain.length) return null;
+  return { ...tree, unknownConcepts, knownConcepts, gapChain };
+}
 
 /** 只依赖 deleteMany 的最小客户端面（便于单测注入假实现） */
 export interface StageItemPruneClient {
@@ -119,6 +161,47 @@ export async function pruneSupersededStageItems(
 import { detectUnjudgeableAcceptance, type UnjudgeableAcceptanceViolation } from './stage-acceptance-guard';
 export { detectUnjudgeableAcceptance, type UnjudgeableAcceptanceViolation } from './stage-acceptance-guard';
 
+import { detectArtifactProductionTasks, looksLikeCraftSubject } from './stage-artifact-guard';
+
+/**
+ * 规划层实际引用的资料 id 集合（milestone.materialRefs 的并集）。
+ * 这是资料相关性的**代码证据**：只看规划是否真的引用了它，不做学科/关键词判断。
+ */
+export function collectPlanningMaterialIds(template: any): Set<string> {
+  const ids = new Set<string>();
+  const milestones = Array.isArray(template?.suggestedMilestones) ? template.suggestedMilestones : [];
+  for (const milestone of milestones) {
+    const refs = Array.isArray(milestone?.materialRefs) ? milestone.materialRefs : [];
+    for (const ref of refs) {
+      const id = typeof ref?.materialId === 'string' ? ref.materialId.trim() : '';
+      if (id) ids.add(id);
+    }
+  }
+  return ids;
+}
+
+/**
+ * 把落地输入里的资料包收口到「规划引用过的」范围（原地过滤）。
+ * 规划零引用 = 这份资料没有被路径使用（例如附件与目标学科无关）→ 下游不再注入。
+ * 物理教材路径的规划逐阶段引用了 s-4..s-10，因此不受影响；经济/英语路径规划零引用 → 清空。
+ */
+export function applyPlanningMaterialScope(normalizedInput: any, template: any): void {
+  const materials = normalizedInput?.resources?.materials;
+  if (!Array.isArray(materials) || materials.length === 0) return;
+  const referenced = collectPlanningMaterialIds(template);
+  const kept = materials.filter((item: any) => {
+    const id = typeof item?.pack?.materialId === 'string' ? item.pack.materialId.trim() : '';
+    return !!id && referenced.has(id);
+  });
+  if (kept.length === materials.length) return;
+  normalizedInput.resources.materials = kept;
+  logger.info('[stage-enrichment] 资料按规划引用收口', {
+    before: materials.length,
+    after: kept.length,
+    referenced: [...referenced],
+  });
+}
+
 export async function enrichLearningPathWithAnderson(
   pathId: string,
   runId: string,
@@ -132,14 +215,36 @@ export async function enrichLearningPathWithAnderson(
     progressive?: boolean;
     restrictMilestoneIds?: string[];
     previousStageOutcome?: PreviousStageOutcome | null;
+    /** #241：整条重建（rebuild-all）已获准覆盖已完成证据时，阶段设计必须沿用同一放行口径。 */
+    allowCompleted?: boolean;
   } = {}
 ): Promise<void> {
   // 【A/B 归因修复 2026-10-01】后台生成链路原本没有 userId 请求上下文 → callPrompt 的
-  // 变体分流键缺失（恒走基线，实测 44% stage-designer 调用如此）且 prompt_call_logs.userId
-  // 空缺。此处用路径属主补齐上下文（保留既有字段），stage-designer/kc-mapper/补课全部继承。
-  return runWithContext({ ...getRequestContext(), userId: data.userId }, () =>
-    enrichLearningPathWithAndersonInner(pathId, runId, data, analysis, options)
+  // 变体分流键缺失（恒走基线，实测 44% path-task-design 调用如此）且 prompt_call_logs.userId
+  // 空缺。此处用路径属主补齐上下文（保留既有字段），path-task-design/path-kc-mapping/补课全部继承。
+  // #248：这里也必须补 pathId（口径见 generation-request-context.runWithPathGenerationContext）。
+  return runWithPathGenerationContext(
+    { userId: data.userId, pathId, sourceConversationId: data.sourceConversationId },
+    () => enrichLearningPathWithAndersonInner(pathId, runId, data, analysis, options)
   );
+}
+
+/**
+ * #241：stageDesign 的路径变更闸门 scope。
+ *
+ * `rebuild-all` 在 core 阶段以 `allowCompleted` 删除并重建全部里程碑；同一事务随后创建的
+ * stageDesign run 若仍按 replace-tasks 的默认口径复核（不允许已完成课堂/证据），就会把刚重建
+ * 空出来的路径取消掉——真实事故：core succeeded 同秒 stageDesign cancelled
+ * `PATH_MUTATION_HAS_COMPLETED_TEACHING_EVIDENCE`，路径留下 active + 0 任务。
+ * append-tasks 自带「目标阶段必须为空」约束，不需要（也不应放宽）allowCompleted。
+ */
+export function buildStageMutationScope(
+  appendOnly: boolean,
+  appendMilestoneIds: string[],
+  allowCompleted?: boolean
+): { milestoneIds: string[] } | { allowCompleted: true } | Record<string, never> {
+  if (appendOnly) return { milestoneIds: appendMilestoneIds };
+  return allowCompleted === true ? { allowCompleted: true } : {};
 }
 
 async function enrichLearningPathWithAndersonInner(
@@ -156,6 +261,8 @@ async function enrichLearningPathWithAndersonInner(
     progressive?: boolean;
     restrictMilestoneIds?: string[];
     previousStageOutcome?: PreviousStageOutcome | null;
+    /** #241：见 enrichLearningPathWithAnderson 同名选项。 */
+    allowCompleted?: boolean;
   } = {}
 ): Promise<void> {
   const startTime = Date.now();
@@ -188,7 +295,7 @@ async function enrichLearningPathWithAndersonInner(
       prisma,
       pathId,
       appendOnly ? 'append-tasks' : 'replace-tasks',
-      appendOnly ? { milestoneIds: appendMilestoneIds } : {}
+      buildStageMutationScope(appendOnly, appendMilestoneIds, options.allowCompleted)
     );
     // 重试不留脏行：replace 语义下本轮 run 取代此前所有 stageDesign 尝试，
     // 但 stage items 的唯一约束是 [runId, stageNumber]，两轮 runId 不同故并存——
@@ -235,6 +342,11 @@ async function enrichLearningPathWithAndersonInner(
     if (!learningPath) {
       throw new Error('PATH_ENRICHMENT_TARGET_NOT_FOUND');
     }
+    // 全量阶段快照（2026-11-19 审计）：渐进/追加会下面把 milestones 过滤成「本次要写的阶段」，
+    // 但末阶段判定、全路径阶段地图、前序任务去重都必须看**整条路径**。过滤只决定写哪一段。
+    const allMilestones = learningPath.milestones;
+    // 跨阶段复读闸的存量侧输入（快照口径见 stage-cross-stage-dedup.buildExistingStageTitles）。
+    const existingStageTitles = buildExistingStageTitles(allMilestones);
     if (appendOnly || restrictMilestoneIds) {
       // 追加/渐进 restrict：只处理目标阶段，其余阶段一概不碰（不删除、不覆盖任何既有任务）。
       learningPath.milestones = learningPath.milestones.filter(
@@ -259,9 +371,39 @@ async function enrichLearningPathWithAndersonInner(
     const normalizedInput = getSceneFramingNormalizedInput(sceneFraming)
       || resolvePersistedNormalizedInput(parsedTemplate)
       || null;
+    // 资料按 path-planning 的实际引用收口（2026-11-25）：规划层对每个里程碑给出的
+    // materialRefs 是「这份资料确实被用到了」的唯一证据。规划零引用的资料不得进任务层——
+    // 否则上游文案写着「附件与目标无关」，下游仍会把它的章节硬绑到每节课（经济/英语实跑）。
+    applyPlanningMaterialScope(normalizedInput, parsedTemplate);
+    // 颗粒度硬上界防御性再钳（2026-11-09 装配缝隙修复）：normalizedInput.planningHints 产生于
+    // planning 阶段，旧会话续聊 / 缓存 analysis 的 hints 可能早于 scope_size 前缀链路落地，
+    // 1.2h/6h 帽从未生效过。这里按 confirmedProposal.scopeSizeRaw（落库原文，见
+    // buildFramedNormalizedInput）对既有 hints 再钳一次——只钳上界，与 planning 同一套规则。
+    if (normalizedInput && (normalizedInput as any).planningHints) {
+      const scopeSizeRaw = (normalizedInput as any).confirmedProposal?.scopeSizeRaw
+        ?? (normalizedInput as any).confirmedProposal?.scope_size
+        ?? null;
+      const beforeHints = (normalizedInput as any).planningHints;
+      const afterHints = applyGranularityBoundsToHints(
+        beforeHints,
+        scopeSizeRaw,
+        allMilestones.length,
+      );
+      if (afterHints !== beforeHints) {
+        (normalizedInput as any).planningHints = afterHints;
+        logger.info('[stage-enrichment] 颗粒度硬上界再钳生效', {
+          pathId: learningPath.id,
+          scopeSizeRaw: typeof scopeSizeRaw === 'string' ? scopeSizeRaw.slice(0, 60) : null,
+          targetTotalHours: afterHints.targetTotalHours,
+          milestoneRange: afterHints.milestoneRange,
+          subtasksPerStageRange: afterHints.subtasksPerStageRange,
+          subtaskMinutesRange: afterHints.subtaskMinutesRange,
+        });
+      }
+    }
     // 出口不变量 B 的**下游一半**（2026-09-21）：Path 层已自检为"一次性操作"时，
     // 它产出的路径总量 ≤ 1 小时（见 path-planning 的"一次性操作"规则）。若不在这里
-    // 把 hints 一起收紧，stage-designer 会按 standard 档默认 30–90 分钟/任务把学时撑回 7 小时
+    // 把 hints 一起收紧，path-task-design 会按 standard 档默认 30–90 分钟/任务把学时撑回 7 小时
     // ——「学时 = 阶段数 × 每段任务数 × 单任务分钟」这条链必须两端都收。
     const oneSittingPath = Number.isFinite(Number(learningPath.estimatedHours))
       && Number(learningPath.estimatedHours) > 0
@@ -286,7 +428,7 @@ async function enrichLearningPathWithAndersonInner(
       // 后续阶段做中间产出/验收演练时同样需要对着终点校准。
       firstDeliverable: (normalizedInput as any)?.confirmedProposal?.firstDeliverable || null,
       successCriteria: (normalizedInput as any)?.successCriteria || null,
-      // 资料 → 任务（下游 learn 的第一段）：把附件/联网资料**投影后**交给 stage-designer，
+      // 资料 → 任务（下游 learn 的第一段）：把附件/联网资料**投影后**交给 path-task-design，
       // 让任务长在资料的具体章节/条目上，而不是只长在里程碑标题上。
       ...(extractPromptMaterials(normalizedInput, STAGE_MATERIAL_LIMITS)
         ? { materials: extractPromptMaterials(normalizedInput, STAGE_MATERIAL_LIMITS) }
@@ -328,13 +470,13 @@ async function enrichLearningPathWithAndersonInner(
 
     // 校内锚（2026-09-30 维度 G 评审 → 用户拍板改 LLM 口径）：锚由 goal-conversation 的
     // understanding.school_anchor（模型自己判断学习者是否身处某套教材/考试体系）经定帧层
-    // 透传到这里；非校内学习者该键不出现，stage-designer 行为与原先完全一致。
+    // 透传到这里；非校内学习者该键不出现，path-task-design 行为与原先完全一致。
     const pathSchoolAnchor = (normalizedInput as any)?.schoolAnchor
       ? ((normalizedInput as any).schoolAnchor as PathSchoolAnchor)
       : null;
     let anchorGoalNotes = 0;
     if (pathSchoolAnchor) {
-      logger.info('[school-anchor] 校内锚已解析，注入 stage-designer', {
+      logger.info('[school-anchor] 校内锚已解析，注入 path-task-design', {
         runId,
         textbook: pathSchoolAnchor.textbook,
         hasExamScope: !!pathSchoolAnchor.examScope,
@@ -355,11 +497,14 @@ async function enrichLearningPathWithAndersonInner(
     // （旧 previousMilestone 只有 title/coreConcept 两个骨架字段，previousMilestoneContext
     // 这个键在代码里根本不存在）——跨阶段衔接与去重规则长期空转。串行下 Stage N 完成后
     // 存摘要，Stage N+1 注入 previousMilestone.tasks。
-    const stageTaskSummaries = new Map<number, Array<{ title: string; type: string | null; estimatedMinutes: number | null }>>();
+    const stageTaskSummaries = new Map<string, Array<{ title: string; type: string | null; estimatedMinutes: number | null }>>();
+    // #192：留一份 path-task-design 的真实载荷样本（任一阶段），供本轮沙盘 ref 对账
+    // ——core 声明的 sandbox:path.* 键必须能在池里解析（见 sandbox-resolver.buildPathSandboxPool）。
+    let stageSandboxSample: Record<string, unknown> | null = null;
 
     /**
      * 逐阶段任务锚（2026-09-28 去等分）：按**本阶段实际学时**反推该阶段该出几个任务，
-     * 注入 planningHints.targetSubtasksForStage（stage-designer 规则 8 优先采用）。
+     * 注入 planningHints.targetSubtasksForStage（path-task-design 规则 8 优先采用）。
      * 全局 targetSubtasksPerStage 按总学时均摊，配合「恰好 N 课」强规则会把路径切成
      * 5×10 式等分（真实案例：90h 预算 → 5×10，且单课分钟被扩容块顶穿会话档）。
      * 锚分钟取 targetMinutesPerTask（已被会话档钳过），缺省退分钟上界 / 60。
@@ -377,7 +522,7 @@ async function enrichLearningPathWithAndersonInner(
       // 阶段分钟上界（2026-10-25 方向改造：uqcit3l 实证承诺为顶把 target 压到 2h 后，
       // 阶段锚 0.6h/36 分钟仍被 max(2,...) 抬成 2 个任务 × 30 分钟 = 60 分钟（1.67×），
       // 四阶段累计 227 分钟 vs 计划 132 分钟，承诺在 stageDesign 层二次违约）。
-      // 传给 stage-designer 一个显式上限：本阶段任务分钟总和不得超过阶段锚的 1.25 倍
+      // 传给 path-task-design 一个显式上限：本阶段任务分钟总和不得超过阶段锚的 1.25 倍
       // （超出部分说明该阶段装不下，应减任务/缩分钟，而不是把承诺撑破）。
       const targetSubtasks = Math.max(2, Math.min(cap, Math.round(stageAnchorMinutes / anchorMinutes)));
       // 预算下限必须 ≥ 最小任务数 × 单任务下限，否则「预算比最小任务量还小」——
@@ -398,6 +543,8 @@ async function enrichLearningPathWithAndersonInner(
 
     const processStageDesign = async (stageIndex: number): Promise<void> => {
       const milestone = learningPath.milestones[stageIndex];
+      // 全局位次（渐进/追加下 stageIndex 恒从 0 起）：末阶段、前序阶段、阶段地图都按全量路径算。
+      const globalStageIndex = Math.max(0, allMilestones.findIndex((item) => item.id === milestone.id));
       const stageStartedAt = new Date();
       const stageItemId = createGenerationId('pgsi');
       inFlightStageItemIds.add(stageItemId);
@@ -412,7 +559,7 @@ async function enrichLearningPathWithAndersonInner(
           startedAt: stageStartedAt
         }
       });
-      const previousMilestone = stageIndex > 0 ? learningPath.milestones[stageIndex - 1] : null;
+      const previousMilestone = globalStageIndex > 0 ? allMilestones[globalStageIndex - 1] : null;
       // 配置式跨轮上下文（第三条链）：routings 表 path-agent 注入行抽值优先，回退手拼
       const { channels: designerChannels, skipped: designerSkipped } =
         await assembleStageDesignerChannels({
@@ -423,7 +570,7 @@ async function enrichLearningPathWithAndersonInner(
           } : null,
         }).catch(() => ({ channels: {}, skipped: [] }));
       if (designerSkipped.length > 0) {
-        logger.warn('[path-generation] stage-designer channels skipped (config-driven extraction)', {
+        logger.warn('[path-generation] path-task-design channels skipped (config-driven extraction)', {
           runId,
           milestoneId: milestone.id,
           skipped: designerSkipped,
@@ -433,15 +580,37 @@ async function enrichLearningPathWithAndersonInner(
       // 替换共享 baseInput 里的全局 planningHints（全局锚按总学时均摊 + 「恰好 N 课」规则
       // = 5×10 式等分的来源）。clamp 用同一份逐阶段 hints，保证锚与硬上界一致。
       const stageHints = buildStageHints(milestone);
-      const stageNormalizedInput = stageHints && (normalizedInput as any)
-        ? { ...(normalizedInput as any), planningHints: stageHints }
+      // 时间降维（2026-11-24）：stageHints 仍用于代码侧 clamps/补课护栏，但**不把小时/任务数配额
+      // 交给提示词**——模型只应看到内容体量档与单次坐姿上限，课数由结束节点决定。
+      const promptHints = stageHints ? { ...(stageHints as Record<string, any>) } : null;
+      if (promptHints) {
+        for (const key of [
+          'targetSubtasksForStage',
+          'stageMinutesBudget',
+          'targetTotalHours',
+          'targetHoursPerMilestone',
+          'targetMinutesPerTask',
+          'targetSubtasksPerStage',
+          'targetMilestones',
+          'subtasksPerStageRange',
+          'conceptRange',
+          'maxWeeks',
+          'maxWeeksSource',
+          'paceSignal',
+          'capacityDeficit',
+        ]) {
+          delete promptHints[key];
+        }
+      }
+      const stageNormalizedInput = promptHints && (normalizedInput as any)
+        ? { ...(normalizedInput as any), planningHints: promptHints }
         : normalizedInput;
       // 资料章节按阶段位次分配（2026-10-17）：任务层每阶段只带 8 段，此前恒取前 8 段 ⇒
       // 24 章节的包里后 2/3 永远不可见，路径引用恒落原文前部（20 goal A/B：后半引用 9%）。
       // 按阶段位次切连续窗口：首阶段看头、末阶段看尾，整条路径才有机会覆盖全文。
       const materialWindow = {
         stageNumber: milestone.stageNumber,
-        stageCount: learningPath.milestones.length,
+        stageCount: allMilestones.length,
       };
       // 窗口内语义排序（#119 优化项 2）：只重排同一窗口里的顺序（成员/数量不变），
       // 实证依据=现有引用语义分位 0.54–0.69、模型偏爱先出现的资料。
@@ -480,6 +649,16 @@ async function enrichLearningPathWithAndersonInner(
         // 自动退回窗口切片路径。kill switch：STAGE_MATERIAL_QUOTA_RERANK=0。
         process.env.STAGE_MATERIAL_QUOTA_RERANK !== '0'
       );
+      const previousStageTaskSummary = previousMilestone
+        ? (stageTaskSummaries.get(previousMilestone.id)
+          ?? (Array.isArray((previousMilestone as any).subtasks) && (previousMilestone as any).subtasks.length
+            ? (previousMilestone as any).subtasks.map((task: any) => ({
+                title: task.title,
+                type: task.taskType ?? null,
+                estimatedMinutes: task.estimatedMinutes ?? null,
+              }))
+            : null))
+        : null;
       const stageDesignerInput = {
         milestone: {
           stageNumber: milestone.stageNumber,
@@ -487,45 +666,84 @@ async function enrichLearningPathWithAndersonInner(
           coreConcept: milestone.coreConceptId || null,
           description: milestone.description || null,
           goal: milestone.goal || null,
-          estimatedHours: milestone.estimatedHours || null,
+          // 2026-11-24 时间降维：estimate-hours 不再是任务设计输入（避免用学时反推课数/分钟）。
+          // 保留在 paths/milestones 表供展示与汇总；任务设计只看独立认知闭环。
+          // 2026-11-20：loadTarget 存在 cognitiveCore.loadProfile 里，此前没进 milestone 输入，
+          // 导致 path-task-design 的「low 时每任务 ≤1 个新概念」规则永远不触发（语法阶段 1
+          // 第 1 课挂 3 个 KC 的实证）。这里按 stageNumber 取当前阶段的负荷档位注入。
+          loadTarget: (() => {
+            const distribution = (parsedTemplate as any)?.cognitiveCore?.loadProfile?.stageLoadDistribution;
+            const entry = Array.isArray(distribution)
+              ? distribution.find((item: any) => Number(item?.stageNumber) === Number(milestone.stageNumber))
+              : null;
+            return entry?.loadTarget ?? null;
+          })(),
+          zpdDistance: (() => {
+            const distribution = (parsedTemplate as any)?.cognitiveCore?.loadProfile?.stageLoadDistribution;
+            const entry = Array.isArray(distribution)
+              ? distribution.find((item: any) => Number(item?.stageNumber) === Number(milestone.stageNumber))
+              : null;
+            return entry?.zpdDistance ?? null;
+          })(),
         },
-        ...(designerChannels['previousMilestone'] || previousMilestone ? {
-          previousMilestone: designerChannels['previousMilestone'] || (previousMilestone ? {
-            stageNumber: previousMilestone.stageNumber,
-            title: previousMilestone.title,
-            coreConcept: previousMilestone.coreConceptId || null,
+        ...(previousMilestone ? {
+          previousMilestone: {
+            // #167：配置抽值（stageNumber/title/coreConcept）与手拼回退二选一后，
+            // 再与上一阶段任务摘要合并——原实现以配置抽值优先并直接短路，
+            // 使 tasks 分支永不执行，而提示词把 tasks 声明为跨阶段去重/衔接的唯一事实源。
+            ...(designerChannels['previousMilestone'] || {
+              stageNumber: previousMilestone.stageNumber,
+              title: previousMilestone.title,
+              coreConcept: previousMilestone.coreConceptId || null,
+            }),
             // 幽灵通道修复（2026-10-26）：上一阶段真实任务清单（串行生成后才存在）。
-            // 提示词规则 13 的「previousMilestoneContext」从来不存在，跨阶段衔接/去重
-            // 规则此前只能靠阶段标题猜；现在首操作任务能真正「用上一阶段刚产出的东西」。
-            ...(stageTaskSummaries.get(stageIndex - 1) ? { tasks: stageTaskSummaries.get(stageIndex - 1) } : {}),
-          } : null),
+            // 首操作任务借此真正「用上一阶段刚产出的东西」，而非只靠阶段标题猜。
+            // 渐进模式下上一阶段的任务在 DB 里（本轮不重新设计它），回退见 previousStageTaskSummary。
+            ...(previousStageTaskSummary ? { tasks: previousStageTaskSummary } : {}),
+          },
         } : {}),
         ...stageDesignerBaseInput,
         ...(stageMaterials ? { materials: stageMaterials } : {}),
         normalizedInput: stageNormalizedInput,
-        // 全路径阶段地图（2026-10-03 A/B 审计实证：stage-designer 逐阶段调用只见当前阶段，
+        // 拓扑（2026-11-18）：planning 已判定的路径类型，任务层据此选形态（builder 作品主线 / exam 真题 / 诊断翻车靶子）
+        ...((parsedTemplate as any)?.pathTopology ? { pathTopology: (parsedTemplate as any).pathTopology } : {}),
+        // 全路径阶段地图（2026-10-03 A/B 审计实证：path-task-design 逐阶段调用只见当前阶段，
         // 「真实动作前两个阶段」「跨阶段去重」类规则因看不见全局而无法执行——
         // 前置真实动作任务占比 A/B 实测 0.3%→1.4% 几乎未动）。注入全部阶段标题与当前位次，
         // 让单阶段调用具备全局视野；数据来自内存中的 milestones，无额外查询。
         pathStageMap: {
-          stageCount: learningPath.milestones.length,
+          stageCount: allMilestones.length,
           currentStageNumber: milestone.stageNumber,
-          stages: learningPath.milestones.map((m) => ({
+          stages: allMilestones.map((m) => ({
             stageNumber: m.stageNumber,
             title: m.title,
-            estimatedHours: m.estimatedHours || null,
+            // 2026-11-24：不向任务设计暴露每阶段学时；阶段位次/分工/概念边界足够。
+            // 阶段概念边界（2026-11-20）：task-design 需要知道后序阶段解锁了哪些概念，
+            // 才能把“不得把后序概念写进本阶段验收”落到概念名而不是只靠标题猜。
+            coreConceptName: (m as any).coreConceptName
+              || (Array.isArray((parsedTemplate as any)?.cognitiveCore?.coreConcepts)
+                ? (parsedTemplate as any).cognitiveCore.coreConcepts.find(
+                    (concept: any) => concept?.id && concept.id === (m as any).coreConceptId,
+                  )?.name ?? null
+                : null),
           })),
         },
         // 全部前序阶段任务标题（2026-10-27 R1 夜批实证：previousMilestone.tasks 只给上一阶段，
         // 阶段 N≥3 看不到更早阶段，跨阶段重复仍占 12/95（duplicateTask 第二大 flag；
         // D14 三个阶段各排一次「回放被岔开的对话」）。标题体积小（≤60 条），全量注入。
-        ...(stageIndex > 1 ? {
+        // 2026-11-19：按全局位次取前序；渐进模式下前序阶段的任务已在 DB，摘要缺失时从快照回退。
+        ...(globalStageIndex > 0 ? {
           allPreviousStageTasks: (() => {
-            const stages = learningPath.milestones
-              .slice(0, stageIndex)
-              .map((m, i) => ({
+            const stages = allMilestones
+              .slice(0, globalStageIndex)
+              .map((m) => ({
                 stageNumber: m.stageNumber,
-                tasks: (stageTaskSummaries.get(i) || []).map((t) => t.title),
+                tasks: (stageTaskSummaries.get(m.id)
+                  || (Array.isArray((m as any).subtasks)
+                    ? (m as any).subtasks.map((task: any) => ({ title: task.title }))
+                    : []))
+                  .map((t: any) => t.title)
+                  .filter(Boolean),
               }))
               .filter((s) => s.tasks.length > 0);
             // 注入留痕（2026-10-27）：agent_call_logs 输入截断无法验证，显式打日志供夜批核对
@@ -539,19 +757,20 @@ async function enrichLearningPathWithAndersonInner(
           })(),
         } : {}),
         // 渐进式（批次 D）：上一阶段的学习者账本信号——脆弱/挣扎概念、先修缺口、
-        // wrapup 里仍未掌握的点。stage-designer 据此调整下一阶段的坡度与回补任务。
+        // wrapup 里仍未掌握的点。path-task-design 据此调整下一阶段的坡度与回补任务。
         ...(progressive && options.previousStageOutcome
           ? { previousStageOutcome: options.previousStageOutcome }
           : {}),
         repairHints: null,
         ...(pathSchoolAnchor ? { schoolAnchor: pathSchoolAnchor } : {}),
       };
+      if (!stageSandboxSample) stageSandboxSample = stageDesignerInput;
       const stageResult = await executeSkill(stageDesignerDefinition, stageDesignerInput);
 
       const rawStageTasks = Array.isArray(stageResult?.subtasks) ? stageResult.subtasks : [];
       // hints 硬执行：模型把 subtasksPerStageRange 当软参考（实测 hints=[2,2] 仍给 5 任务/段），
       // 这里按上界兜底裁剪，否则体量锚在上端失效（输出不随锚变化 ⇒ 连校准都测不了）。
-      let stageTasks = clampStageTasksToHints(rawStageTasks, stageHints || (normalizedInput as any)?.planningHints);
+      let stageTasks = clampStageTasksToHints(rawStageTasks, stageHints || (normalizedInput as any)?.planningHints, { skipCountCap: true });
       if (stageTasks.length !== rawStageTasks.length) {
         logger.warn(`[stage-hints-clamp] 任务数按 hints 兜底裁剪：stage${milestone.stageNumber} ${rawStageTasks.length} → ${stageTasks.length}`);
       }
@@ -563,7 +782,23 @@ async function enrichLearningPathWithAndersonInner(
       // 2×30 分钟扎实装满 60 分钟预算而锚是 3 课时，强补只会压薄每课或产凑数任务。
       const wantedLessons = Number((stageHints as any)?.targetSubtasksForStage);
       let supplementAudit: Record<string, unknown> | null = null;
-      if (needsLessonSupplement(stageTasks, wantedLessons, (stageHints as any)?.stageMinutesBudget)) {
+      if (needsLessonSupplement(
+        stageTasks,
+        wantedLessons,
+        (stageHints as any)?.stageMinutesBudget,
+        // 与 path-task-design「补课调用」规则同源：只有 exam 路径把课数锚当下限。
+        // 2026-11-22 修契约短路：Phase 4 标签退场后契约会话 intentType=null，经 `?? undefined`
+        // 会把门禁整个跳过（非考试契约路径按 70% 规则强补，与 Exit Node「宁少勿凑」相反）。
+        // 现按三层解析：显式旧标签 > 路径拓扑 exam（契约下由 path-planning 判定）> 其余关闸；
+        // 旧数据无标签且无拓扑时保持旧行为（门禁不启用）。
+        { intentType: (() => {
+            const learnerIntentType = (normalizedInput as any)?.learnerProfile?.intentType;
+            const pathTopology = (parsedTemplate as any)?.pathTopology;
+            if (learnerIntentType === 'exam' || pathTopology === 'exam') return 'exam';
+            if (learnerIntentType !== undefined) return learnerIntentType; // null（契约非考试）→ 门禁启用并关闭
+            return undefined; // 极旧数据无标签无拓扑：保持旧行为
+          })() },
+      )) {
         const initialCount = stageTasks.length;
         const supplementRequest = buildSupplementRequest(
           stageTasks,
@@ -593,7 +828,7 @@ async function enrichLearningPathWithAndersonInner(
             requireTypeNovelty: 'taskType',
           });
           if (added.length > 0) {
-            stageTasks = clampStageTasksToHints(merged, stageHints || (normalizedInput as any)?.planningHints);
+            stageTasks = clampStageTasksToHints(merged, stageHints || (normalizedInput as any)?.planningHints, { skipCountCap: true });
           }
           supplementAudit = {
             requested: wantedLessons,
@@ -611,6 +846,84 @@ async function enrichLearningPathWithAndersonInner(
         }
       }
       assertStageTasksPresent(milestone.stageNumber, stageTasks);
+      const isFinalStage = globalStageIndex === allMilestones.length - 1;
+      // 跨阶段动作族复读拦截（2026-11-18 外评）：标题相似度闸抓不到「换材料重做同一动作」。
+      // 阶段 2 若只把阶段 1 的「指认组件 / 抽掉组件看露馅」换一段记录再做一遍，带修复提示重调一次；
+      // 重调仍重复则保留原产出并留痕（宁可留痕，不静默清空阶段）。
+      if (globalStageIndex > 0) {
+        // 渐进/追加 run 只设计当前阶段，stageDesignOutputs 里没有前序阶段 → 从全量快照的
+        // 已落库任务补齐，否则跨阶段动作族复读闸在渐进模式下对新路径全程空转。
+        const priorTasks = [
+          ...allMilestones
+            .slice(0, globalStageIndex)
+            .flatMap((m) => (Array.isArray((m as any).subtasks) ? (m as any).subtasks : []))
+            .map((task: any) => ({
+              title: task.title,
+              type: task.taskType ?? null,
+              description: task.description ?? null,
+            })),
+          ...stageDesignOutputs
+            .filter((stage) => stage.stageNumber < milestone.stageNumber)
+            .flatMap((stage) => stage.subtasks as Array<Record<string, unknown>>),
+        ];
+        const actionRepeat = detectCrossStageActionRepeat(
+          stageTasks as Array<Record<string, unknown>>,
+          priorTasks,
+        );
+        if (actionRepeat.repeated) {
+          logger.warn('[stage-action-diversity] 检出跨阶段动作族重复，带修复提示重调一次', {
+            pathId: learningPath.id,
+            stageNumber: milestone.stageNumber,
+            repeatedFamilies: actionRepeat.repeatedFamilies,
+            previousExamples: actionRepeat.previousExamples,
+          });
+          // produce（论文/成稿产出）留给最后一个阶段，前序阶段不再把「写正文」当新动作族。
+          const availableFamilies = (['diagnose', 'design', 'build', 'produce', 'transfer'] as const)
+            .filter((family) => family !== 'produce' || isFinalStage)
+            .filter((family) => !actionRepeat.previousFamilies.includes(family));
+          const retryResult = await executeSkill(stageDesignerDefinition, {
+            ...stageDesignerInput,
+            repairHints: {
+              actionDiversityFixes: {
+                reason: '本阶段任务与前序阶段使用了同一动作族，只是换了材料；学习者会感到同一节课又上了一遍',
+                previousFamilies: actionRepeat.previousFamilies,
+                repeatedFamilies: actionRepeat.repeatedFamilies,
+                previousExamples: actionRepeat.previousExamples,
+                requiredNewFamilies: availableFamilies,
+                rules: `重写本阶段任务：至少引入一个新动作族（${isFinalStage ? '诊断/纠错、设计/映射、搭建/配置、论证/产出、迁移/综合' : '诊断/纠错、设计/映射、搭建/配置、迁移/综合；论文正文产出留给最后一个阶段'}），不得再让学习者在另一段记录里指认组件、对比缺失组件或重做前序动作；材料可以换，但动作必须升级。`,
+              },
+            },
+          } as any).catch((error: unknown) => {
+            logger.warn('[stage-action-diversity] 修复重调失败，保留原产出', {
+              pathId: learningPath.id,
+              stageNumber: milestone.stageNumber,
+              error: String(error).slice(0, 200),
+            });
+            return null;
+          });
+          const retryTasks = Array.isArray((retryResult as any)?.subtasks)
+            ? (retryResult as any).subtasks as Array<Record<string, unknown>>
+            : [];
+          if (retryTasks.length > 0) {
+            const after = detectCrossStageActionRepeat(retryTasks, priorTasks);
+            if (!after.repeated) {
+              stageTasks = clampStageTasksToHints(retryTasks, stageHints || (normalizedInput as any)?.planningHints, { skipCountCap: true });
+              logger.warn('[stage-action-diversity] 修复重调采纳', {
+                pathId: learningPath.id,
+                stageNumber: milestone.stageNumber,
+                beforeFamilies: actionRepeat.repeatedFamilies,
+                afterFamilies: after.currentFamilies,
+              });
+            } else {
+              logger.warn('[stage-action-diversity] 修复重调仍重复，保留原产出', {
+                pathId: learningPath.id,
+                stageNumber: milestone.stageNumber,
+                families: after.repeatedFamilies,
+              });
+            }
+          }
+        }
+      }
       // 验收越界拦截（2026-10-26 外部评审 #4/#5）：platformJudgment=not_judgeable 时，
       // 验收词必须落在「学习者文字自述 + 可记录练习事实」上——平台是纯文本的，琴声/手型
       // 进不了系统，「声音清晰无闷响」「手型标准」这类判据给了下游 teaching 判官一个
@@ -631,7 +944,7 @@ async function enrichLearningPathWithAndersonInner(
             repairHints: {
               acceptanceFixes: {
                 reason: '以下任务的验收标准要求平台判定它看不到/听不到的身体动作或声音属性，平台只能依据学习者的文字记录判断',
-                rules: '验收必须改写为「学习者在对话框提交的文字记录」可判定的形式：写了什么练习事实（练了几遍/录了音/哪里卡）、自评归因（可能是什么原因）、下一步改哪一处；禁止把声音/动作质量（干净、清晰、标准、不闷）作为达标判据',
+                rules: '验收必须改写为「平台不判动作质量，只接收学习者自述/复盘」；不得要求打卡、记录练习量或用自评练习事实冒充动作验收；若任务无法删除，保留原理/归因说明，不得生成训练计划或打卡课表',
                 tasks: violations,
               },
             },
@@ -647,12 +960,66 @@ async function enrichLearningPathWithAndersonInner(
           if (retryTasks.length > 0) {
             const remaining = detectUnjudgeableAcceptance(retryTasks);
             if (remaining.length < violations.length) {
-              stageTasks = clampStageTasksToHints(retryTasks, stageHints || (normalizedInput as any)?.planningHints);
+              stageTasks = clampStageTasksToHints(retryTasks, stageHints || (normalizedInput as any)?.planningHints, { skipCountCap: true });
               logger.warn('[stage-judgeability] 验收修复重调采纳', {
                 pathId: learningPath.id,
                 stageNumber: milestone.stageNumber,
                 before: violations.length,
                 after: remaining.length,
+              });
+            }
+          }
+        }
+      }
+      // 工件生产课拦截（2026-11-09 外评「伪 PBL 造表味」结构手术第 1 刀）：非创作类学科的
+      // 任务被写成「产出XX清单/定稿/回写」时，带修复提示重调一次；仍命中放行留痕
+      // （不阻塞、不改写文本——与验收越界守卫同一形状：误伤代价=一次重调，漏检代价=
+      // 学习者花一节课替系统做表）。创作类学科（代码/文章/攻略等）工件即目标，不拦。
+      const artifactCraftText = [
+        (normalizedInput as any)?.problemSpace?.realProblem,
+        (normalizedInput as any)?.problemSpace?.scenario,
+        (normalizedInput as any)?.confirmedProposal?.learningDirection,
+        (normalizedInput as any)?.confirmedProposal?.firstDeliverable,
+        (normalizedInput as any)?.subject,
+        (normalizedInput as any)?.goal,
+      ].filter((v) => typeof v === 'string' && v.trim()).join(' ');
+      if (!looksLikeCraftSubject(artifactCraftText)) {
+        const artifactViolations = detectArtifactProductionTasks(stageTasks as Array<Record<string, unknown>>);
+        if (artifactViolations.length > 0) {
+          logger.warn('[stage-artifact] 非创作类路径检出文书生产课，带修复提示重调一次', {
+            pathId: learningPath.id,
+            stageNumber: milestone.stageNumber,
+            violations: artifactViolations.map((v) => v.taskTitle),
+          });
+          const artifactRetry = await executeSkill(stageDesignerDefinition, {
+            ...stageDesignerInput,
+            repairHints: {
+              artifactFixes: {
+                reason: '以下任务是「文书生产课」（让学习者产出清单/卡片/流程图/定稿），而清单一类文档是给学生的教具，不是要花一节课生产的功课',
+                rules: '改写成综合实战：把本阶段学的判断与方法在无提示条件下连续应用到带陷阱的新例上并验收做对质量（如「5 个真题分子不看提示连判并写依据」「综合分录 10 题做对 7 道」）；标题/描述/验收里不得出现「产出/定稿/回写/固化 + 清单/卡/流程图」组合；错题要点由平台课后自动生成，不占课时',
+                tasks: artifactViolations,
+              },
+            },
+          } as any).catch((error: unknown) => {
+            logger.warn('[stage-artifact] 文书课修复重调失败，保留原产出', {
+              pathId: learningPath.id,
+              stageNumber: milestone.stageNumber,
+              error: String(error).slice(0, 200),
+            });
+            return null;
+          });
+          const artifactRetryTasks = Array.isArray((artifactRetry as any)?.subtasks)
+            ? (artifactRetry as any).subtasks as Array<Record<string, unknown>>
+            : [];
+          if (artifactRetryTasks.length > 0) {
+            const artifactRemaining = detectArtifactProductionTasks(artifactRetryTasks);
+            if (artifactRemaining.length < artifactViolations.length) {
+              stageTasks = clampStageTasksToHints(artifactRetryTasks, stageHints || (normalizedInput as any)?.planningHints);
+              logger.warn('[stage-artifact] 文书课修复重调采纳', {
+                pathId: learningPath.id,
+                stageNumber: milestone.stageNumber,
+                before: artifactViolations.length,
+                after: artifactRemaining.length,
               });
             }
           }
@@ -713,7 +1080,7 @@ async function enrichLearningPathWithAndersonInner(
       }
       // 引用覆盖守卫（2026-10-17）：有资料却零引用 = 本阶段任务没有长在资料上
       //（20 goal 复核实证：cpa/mbsr 末阶段）。缺口可见化之后**定向补课**（#119 优化项 1，2026-10-19）：
-      // 在路径级闸（每路径最多 1 次调用）下再调一次 stage-designer，只收「带引用且 sectionId
+      // 在路径级闸（每路径最多 1 次调用）下再调一次 path-task-design，只收「带引用且 sectionId
       // 命中本阶段窗口」的新任务；阶段已满（真实跑批常态：任务数被裁到 subtasksPerStageRange
       // 上界）时改为**等量置换**至多 2 条无引用旧任务，阶段任务数不变；闸用完/补不来则维持
       // 原状（只告警，见下方）。
@@ -758,7 +1125,7 @@ async function enrichLearningPathWithAndersonInner(
             runId,
             pathId,
             stageNumber: milestone.stageNumber,
-            stageCount: learningPath.milestones.length,
+            stageCount: allMilestones.length,
             ...materialSupplement,
             refsAfter: stageMaterialSummary.count,
           };
@@ -789,7 +1156,7 @@ async function enrichLearningPathWithAndersonInner(
             runId,
             pathId,
             stageNumber: milestone.stageNumber,
-            stageCount: learningPath.milestones.length,
+            stageCount: allMilestones.length,
             materials: stageMaterials.length,
             taskCount: stageTasks.length,
           });
@@ -798,7 +1165,7 @@ async function enrichLearningPathWithAndersonInner(
             runId,
             pathId,
             stageNumber: milestone.stageNumber,
-            stageCount: learningPath.milestones.length,
+            stageCount: allMilestones.length,
             refs: stageMaterialSummary.count,
             minSection: stageMaterialSummary.minSection,
             maxSection: stageMaterialSummary.maxSection,
@@ -837,7 +1204,8 @@ async function enrichLearningPathWithAndersonInner(
         subtasks: stageTasks,
       });
       // 幽灵通道修复：记录本阶段任务摘要，供下一阶段 previousMilestone.tasks 注入
-      stageTaskSummaries.set(stageIndex, stageTasks.slice(0, 12).map((task: any) => ({
+      // 键用 milestone.id（渐进/追加下单阶段 run 的 stageIndex 恒 0，用索引会互相覆盖）。
+      stageTaskSummaries.set(milestone.id, stageTasks.slice(0, 12).map((task: any) => ({
         title: String(task?.title || '').slice(0, 80),
         type: typeof task?.type === 'string' ? task.type : null,
         estimatedMinutes: Number.isFinite(Number(task?.estimatedMinutes)) ? Number(task.estimatedMinutes) : null,
@@ -870,43 +1238,48 @@ async function enrichLearningPathWithAndersonInner(
       await Promise.all(batchIndexes.map(processStageDesign));
     }
 
-    // 全路径覆盖体检（只告警）：阶段数 ≥3、资料 ≥9 节，但所有引用都停在文档前半，
-    // 或存在零引用阶段 ⇒ 生成当下就能看见缺口（报告里「后半引用 0」的运行期对应物），
-    // 而不是等 A/B 复算才发现。不阻断、不改写模型输出。
-    if (stageMaterialAudit.length >= 3) {
-      const primarySectionTotal = Number(
-        (normalizedInput as any)?.resources?.materials?.[0]?.pack?.sections?.length
-        || (normalizedInput as any)?.materials?.[0]?.pack?.sections?.length
-        || 0,
-      );
-      const coverage = assessMaterialCoverage(stageMaterialAudit, primarySectionTotal);
-      if (coverage.lowCoverage) {
-        logger.warn('[stage-material-window] 全路径引用未覆盖资料后半', {
-          pathId,
-          primarySectionTotal,
-          maxSection: coverage.maxSection,
-          stages: stageMaterialAudit.length,
-        });
-      }
-      if (coverage.zeroRefStages.length > 0) {
-        logger.warn('[stage-material-window] 存在零引用阶段', {
-          pathId,
-          zeroRefStages: coverage.zeroRefStages,
-          stageCount: stageMaterialAudit.length,
-        });
-      }
-    }
+    // 跨阶段复读闸（判据与阈值见 stage-cross-stage-dedup）。
+    applyCrossStageDedup({ pathId, existingStageTitles, stageDesignOutputs });
 
-    // KC 映射（kc-mapper）：stage-designer 全部完成后，将概念与子任务分解为知识组件 + 依赖图，
+    // 全路径材料覆盖体检（只告警，判据见 stage-material-coverage-audit）。
+    auditStageMaterialCoverage({ pathId, stageMaterialAudit, normalizedInput });
+
+    // #192：把 path-task-design / path-kc-mapping 纳入沙盘 ref 运行期对账（载荷与判据见 stage-sandbox-ref-audit）。
+    await auditPathStageAgentsSandboxRefs({
+      pathId, normalizedInput, stageDesignerPayload: stageSandboxSample,
+      kcMapperPayload: {
+        subtasks: stageDesignOutputs.flatMap((stage) => stage.subtasks),
+        milestones: learningPath.milestones.map((m: any) => ({ stageNumber: m.stageNumber, title: m.title, coreConcept: m.coreConceptName || m.coreConceptId })),
+        prerequisiteTree: parsedTemplate?.cognitiveCore?.prerequisiteTree || parsedTemplate?.cognitiveDesign?.prerequisiteTree || null,
+      },
+    });
+
+    // KC 映射（path-kc-mapping）：path-task-design 全部完成后，将概念与子任务分解为知识组件 + 依赖图，
     // 写回 aiPromptTemplate.kcAnnotation，结束"写后无读者"，供 teaching-turn 按 KC 粒度消费。
     // 契约收口在 kc-annotation 模块（executeSkillWithResult；2026-09-22 判空错配事故修复见该文件头注）。
-    // 渐进式（批次 D）：单阶段输出走 **增量合并**（mergeKcStageAnnotation，v2 顶层与 v1 同形、
-    // byStage 存阶段快照）——整包调用会把单阶段输出当全量覆写、抹掉其他阶段的 KC。
-    // persist 注入 no-op：合并结果经本函数返回值交给下方 final 事务统一写 template（避免双写竞争）。
+    // 渐进式（批次 D）与追加补齐（appendOnly，仅对空白阶段生成）都走 **增量合并**
+    // （mergeKcStageAnnotation，v2 顶层与 v1 同形、byStage 存阶段快照）：两者的 path-kc-mapping
+    // 输入都只含本轮的阶段/任务，整包调用会把这段输出当全量覆写、抹掉**已设计阶段**的
+    // taskKcLinks（issue #169：append 自愈通道只判 progressive，未判 appendOnly）。
+    // 合并结果经本函数返回值交给下方 final 事务统一写 template（避免双写竞争）。
+    //
+    // 任务↔KC 的稳定键（issue #179）：连接键不能用会变形的自然语言标题，也不能靠标题自带的唯一性
+    // （同名任务无解）。这里给本次运行的每个任务分配「阶段序号-阶段内序号」的稳定键，随 path-kc-mapping
+    // 输入下发并要求逐字回显。
+    // 键**写在任务对象自己的属性上**（而非 WeakMap）：同阶段重排（reorderStageTasks →
+    // remapStageTaskReferences/repairForwardReferences）用浅拷贝 `{ ...task }` 换掉任务对象，
+    // 弱引用表会因对象身份被换而查不到；自身属性则随浅拷贝一起流动，重排只挪位置不改键。
+    // subtaskIdByTaskKey 在下方事务内按属性回填真实 subtasks.id（事务重试时清空重建）。
+    const subtaskIdByTaskKey = new Map<string, string>();
+    for (const stage of stageDesignOutputs) {
+      stage.subtasks.forEach((task: any, index: number) => {
+        if (task && typeof task === 'object') task.taskKey = `task-${stage.stageNumber}-${index}`;
+      });
+    }
     let kcAnnotation: KcAnnotation | null;
-    if (progressive) {
+    if (progressive || appendOnly) {
       const { executeSkillWithResult } = await import('../../../skills');
-      const { kcMapperDefinition } = await import('../../../skills/kc-mapper');
+      const { kcMapperDefinition } = await import('../../../skills/path-kc-mapping');
       const kcParams = {
         pathId,
         userId: data.userId,
@@ -919,6 +1292,7 @@ async function enrichLearningPathWithAndersonInner(
           goal: m.goal,
         })),
         subtasks: stageDesignOutputs.flatMap((s) => s.subtasks.map((t: any) => ({
+          taskKey: t.taskKey,
           title: t.title,
           type: t.type,
           linkedConcept: t.linkedConcept,
@@ -928,13 +1302,58 @@ async function enrichLearningPathWithAndersonInner(
       };
       let stageKc: KcAnnotation | null = null;
       try {
-        const kcResult = await executeSkillWithResult(kcMapperDefinition, {
-          cognitiveCore: parsedTemplate?.cognitiveCore || parsedTemplate?.cognitiveDesign || null,
-          milestones: kcParams.milestones,
-          subtasks: kcParams.subtasks,
-          prerequisiteTree: parsedTemplate?.cognitiveCore?.prerequisiteTree
+        // 2026-11-24：渐进式只把**当前阶段**的 cognitiveCore/milestones 交给 KC 映射。
+        // 此前传全路径 cognitiveCore + 全部 milestones，但 subtasks 只有当前阶段 ⇒ 模型被迫给
+        // 未来概念造 KC，又受「不得留孤岛」约束，只能硬挂到当前任务上（KC 跨阶段偷跑）。
+        const currentStageNumbers = new Set(stageDesignOutputs.map((s) => s.stageNumber));
+        const currentMilestones = kcParams.milestones.filter((m) => currentStageNumbers.has(m.stageNumber));
+        const referencedConcepts = new Set<string>();
+        for (const milestone of currentMilestones) {
+          if (milestone.coreConcept) referencedConcepts.add(String(milestone.coreConcept));
+        }
+        for (const task of kcParams.subtasks) {
+          if (task.linkedConcept) referencedConcepts.add(String(task.linkedConcept));
+        }
+        const fullCore = parsedTemplate?.cognitiveCore || parsedTemplate?.cognitiveDesign || null;
+        const scopedConcepts = Array.isArray(fullCore?.coreConcepts)
+          ? fullCore!.coreConcepts.filter((concept: any) => (
+              referencedConcepts.has(String(concept?.id ?? '')) || referencedConcepts.has(String(concept?.name ?? ''))
+            ))
+          : [];
+        const scopedCore = fullCore
+          ? { ...fullCore, coreConcepts: scopedConcepts.length ? scopedConcepts : fullCore.coreConcepts }
+          : null;
+        if (fullCore && !scopedConcepts.length) {
+          logger.warn('[stage-enrichment] 渐进 KC 映射未匹配到当前阶段概念，回退全量 coreConcepts', {
+            pathId,
+            stageNumbers: [...currentStageNumbers],
+            referenced: [...referencedConcepts].slice(0, 8),
+          });
+        }
+        // 2026-11-24 KC 跨阶段偷跑第二刀：prerequisiteTree 仍是**全路径**的，而 kc-mapping
+        // 规则要求「unknownConcepts 每个前置概念都必须有完整 KC」——于是阶段 1 被迫给后序阶段
+        // 的「巩固/提取」造 KC，再硬挂到当前任务上（l01 实证：阶段 1 第 3 课挂 kc-2h）。
+        // 只保留本阶段文本里真实出现的前置概念；一个都没命中就整棵不发（该输入本就是可选的）。
+        const stageScopeText = [
+          ...currentMilestones.flatMap((m: any) => [m.title, m.description, m.goal]),
+          ...kcParams.subtasks.flatMap((t: any) => [t.title]),
+          ...stageDesignOutputs.flatMap((s) => s.subtasks.flatMap((t: any) => [
+            t.title,
+            t.description,
+            t.acceptanceHint,
+          ])),
+        ].map((part) => String(part || '')).join(' ');
+        const scopedPrerequisiteTree = scopePrerequisiteTreeToStage(
+          parsedTemplate?.cognitiveCore?.prerequisiteTree
             || parsedTemplate?.cognitiveDesign?.prerequisiteTree
             || null,
+          stageScopeText,
+        );
+        const kcResult = await executeSkillWithResult(kcMapperDefinition, {
+          cognitiveCore: scopedCore,
+          milestones: currentMilestones,
+          subtasks: kcParams.subtasks,
+          prerequisiteTree: scopedPrerequisiteTree,
         });
         stageKc = kcResult?.success && kcResult?.output ? kcResult.output : null;
       } catch (kcError) {
@@ -984,6 +1403,7 @@ async function enrichLearningPathWithAndersonInner(
         goal: m.goal,
       })),
       subtasks: stageDesignOutputs.flatMap((s) => s.subtasks.map((t: any) => ({
+        taskKey: t.taskKey,
         title: t.title,
         type: t.type,
         linkedConcept: t.linkedConcept,
@@ -1006,6 +1426,9 @@ async function enrichLearningPathWithAndersonInner(
     // 任务级可调整性收集（key = subtaskId；动态规划，2026-10-17）：
     // 重排/压缩时据此保护核心骨干（core）、优先删减可调整任务（flexible）。
     const adjustabilityByTask: Record<string, 'core' | 'flexible'> = {};
+    // 任务级课堂材料本体（key = subtaskId；2026-11-18 方向四）：
+    // description 只留 1-2 句简介，材料原文/题面/样本值放这里，由 Learn 课堂读取。
+    const materialPayloadByTask: Record<string, string> = {};
 
     // 概念身份预解析（canonical，best-effort）：**必须在事务外**——SQLite 下事务持有写锁，
     // 事务内再写 concepts/aliases 会撞锁。设计：doc/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md §3.4
@@ -1019,24 +1442,33 @@ async function enrichLearningPathWithAndersonInner(
     //
     // 只收 `conceptSource === 'linked-concept'`：回退文本（'fallback-text'）可能是 path 内局部序号
     // `concept-N`，把它当 canonical 注册会重造"同键不同义"污染（实测别名表出现 aliasRaw="concept-1"）。
-    const subtaskConceptIds = new Map<string, string>();
+    //
+    // 里程碑核心概念（milestones.conceptId 的目标）与子任务共用同一张 `canonicalName → conceptId` 表：
+    // 两侧写的都是「认知设计里的概念名」，故合并成一次 resolveMany（少一次 concepts/aliases 写事务）。
+    const canonicalConceptIdsByName = new Map<string, string>();
     try {
-      const names = stageDesignOutputs
-        .flatMap((s) => s.subtasks)
-        .map((t: any) => {
-          const linked = typeof t?.linkedConcept === 'string' ? t.linkedConcept : null;
-          const resolved = resolveTaskConcept(linked, pathCognitiveDesign, linked, taskConceptMap);
-          return resolved.conceptSource === 'linked-concept' ? resolved.linkedConceptName : null;
-        })
-        .filter((name): name is string => !!name && !!name.trim());
+      const names = [
+        ...stageDesignOutputs
+          .flatMap((s) => s.subtasks)
+          .map((t: any) => {
+            const linked = typeof t?.linkedConcept === 'string' ? t.linkedConcept : null;
+            const resolved = resolveTaskConcept(linked, pathCognitiveDesign, linked, taskConceptMap);
+            return resolved.conceptSource === 'linked-concept' ? resolved.linkedConceptName : null;
+          }),
+        // 里程碑核心概念（与 path-generation.core 落 coreConceptName 同源同函数）
+        ...learningPath.milestones.map((milestone) => {
+          const resolved = resolveMilestoneConcept(milestone.coreConceptId, pathCognitiveDesign, milestone.coreConceptId);
+          return resolved.conceptSource === 'linked-concept' ? resolved.coreConceptName : null;
+        }),
+      ].filter((name): name is string => !!name && !!name.trim());
       if (names.length > 0) {
         const resolved = await conceptRegistryService.resolveMany(data.userId, names, {
           source: 'write_time', level: 'concept', originPathId: pathId,
         });
-        for (const [key, conceptId] of resolved) subtaskConceptIds.set(key, conceptId);
+        for (const [key, conceptId] of resolved) canonicalConceptIdsByName.set(key, conceptId);
       }
     } catch (error) {
-      logger.warn('[stage-enrichment] 子任务概念身份预解析失败（best-effort，conceptId 留空）', {
+      logger.warn('[stage-enrichment] 任务/里程碑概念身份预解析失败（best-effort，conceptId 留空）', {
         pathId,
         error: error instanceof Error ? error.message : String(error),
       });
@@ -1048,7 +1480,9 @@ async function enrichLearningPathWithAndersonInner(
       // 同理：资料引用收集器声明在事务外，重试不清空会把上一次尝试的条目累加进模板
       for (const key of Object.keys(materialRefsByTask)) delete materialRefsByTask[key];
       for (const key of Object.keys(misconceptionHintsByTask)) delete misconceptionHintsByTask[key];
+      for (const key of Object.keys(materialPayloadByTask)) delete materialPayloadByTask[key];
       for (const key of Object.keys(adjustabilityByTask)) delete adjustabilityByTask[key];
+      subtaskIdByTaskKey.clear();
       await assertGenerationRunFence(tx, pathId, runId);
       const lockedPath = await tx.learning_paths.updateMany({
         where: { id: pathId, activeGenerationRunId: runId },
@@ -1059,7 +1493,7 @@ async function enrichLearningPathWithAndersonInner(
         tx,
         pathId,
         appendOnly ? 'append-tasks' : 'replace-tasks',
-        appendOnly ? { milestoneIds: appendMilestoneIds } : {}
+        buildStageMutationScope(appendOnly, appendMilestoneIds, options.allowCompleted)
       );
       for (const milestone of learningPath.milestones) {
         if (!appendOnly) {
@@ -1102,11 +1536,19 @@ async function enrichLearningPathWithAndersonInner(
             || (taskData.knowledgeType && taskData.cognitiveLevel ? `${taskData.knowledgeType} + ${taskData.cognitiveLevel}` : null);
 
           const subtaskId = `st_${Date.now()}_${Math.random().toString(36).substring(2, 9)}_${milestone.stageNumber}_${j}`;
+          // 稳定键 → 真实 id 登记（issue #179）：键在 path-kc-mapping 之前按原顺序分配并写在任务对象上，
+          // 同阶段重排的浅拷贝会带着它流动，这里按属性取回即可（不再依赖对象身份）。
+          const taskKey = (taskData as any)?.taskKey;
+          if (taskKey) subtaskIdByTaskKey.set(taskKey, subtaskId);
           // 任务 → 可调整性（动态规划）：skill 侧已归一为 core|flexible，未给值时按 core 保守处理
           adjustabilityByTask[subtaskId] = (taskData as any).adjustability === 'flexible' ? 'flexible' : 'core';
           // 任务 → 资料条目（skill 侧已逐字核对）：按 subtaskId 落进 aiPromptTemplate.materialRefs.byTask
           if (Array.isArray((taskData as any).materialRefs) && (taskData as any).materialRefs.length) {
             materialRefsByTask[subtaskId] = (taskData as any).materialRefs;
+          }
+          // 任务 → 课堂材料本体（2026-11-18）：与 description 分离，列表页保持短简介
+          if (typeof (taskData as any).materialPayload === 'string' && (taskData as any).materialPayload.trim()) {
+            materialPayloadByTask[subtaskId] = (taskData as any).materialPayload.trim().slice(0, 6000);
           }
           // 任务 → 迷思预判（课前注入半条链）：规范化后按 subtaskId 落进 aiPromptTemplate.misconceptionHints.byTask
           if (Array.isArray((taskData as any).anticipatedMisconceptions) && (taskData as any).anticipatedMisconceptions.length) {
@@ -1145,7 +1587,7 @@ async function enrichLearningPathWithAndersonInner(
               linkedConceptId: resolvedConcept.linkedConceptId || null,
               linkedConceptName: resolvedConcept.linkedConceptName || null,
               // canonical 身份（事务外预解析；未命中留 null，回填脚本可补）
-              conceptId: subtaskConceptIds.get(normalizeConceptKey(resolvedConcept.linkedConceptName)) ?? null,
+              conceptId: canonicalConceptIdsByName.get(normalizeConceptKey(resolvedConcept.linkedConceptName)) ?? null,
               knowledgeType: taskData.knowledgeType || null,
               cognitiveLevel: taskData.cognitiveLevel || null,
               icapLevel: taskData.icapLevel || null,
@@ -1169,7 +1611,7 @@ async function enrichLearningPathWithAndersonInner(
       const stageHoursForAudit: Array<{ stageNumber: number; title: string | null; estimatedHours: number | null }> = [];
       // #55：路径级对账要的是「计划」而不是回写后的任务汇总——必须在循环前从骨架锚取
       // （循环内 tx.milestones.update 之后 learningPath.milestones 仍是旧值，语义上也是锚）。
-      const plannedAnchorHours = learningPath.milestones.reduce(
+      const plannedAnchorHours = allMilestones.reduce(
         (sum, milestone) => sum + (Number(milestone.estimatedHours) || 0),
         0,
       );
@@ -1195,8 +1637,18 @@ async function enrichLearningPathWithAndersonInner(
           title: milestone.title ?? null,
           estimatedHours: stageHours,
         });
+        // 里程碑 canonical 概念身份（issue #166）：`coreConceptId` 是 path 内局部序号（concept-N），
+        // 概念图「去练习」锚点按 canonical `conceptId` 跨表 join；落库侧此前从不写该列，故在此用
+        // 与子任务同一张预解析表回填（同一 `resolveMilestoneConcept` 语义，命中认知设计才取 canonical）。
+        const milestoneConcept = resolveMilestoneConcept(
+          milestone.coreConceptId, pathCognitiveDesign, milestone.coreConceptId,
+        );
+        const milestoneCanonicalId = milestoneConcept.conceptSource === 'linked-concept' && milestoneConcept.coreConceptName
+          ? canonicalConceptIdsByName.get(normalizeConceptKey(milestoneConcept.coreConceptName)) ?? null
+          : null;
         if (stageHours !== null) {
-          pathNormalizedHours += stageHours;
+          // 路径总学时不再累加「逐阶段四舍五入后的小时」——那会把 375min 算成 6.4h。
+          // 末尾统一由 pathTotalMinutes/60 一次换算（与任务明细可逐条核对）。
           // 阶段级「时间说明」拼接已下线（2026-10-25 方向改造）：实证它把内部预算口径差
           // （锚 13h vs 任务 6h）裸露给学习者；预算链「承诺为顶」重锚后锚≈任务，触发源
           // 消失。真欠交付由路径级 buildPathFillNote 声明 + delivery 审计对账（delivery-ratio
@@ -1213,12 +1665,31 @@ async function enrichLearningPathWithAndersonInner(
             where: { id: milestone.id },
             data: {
               estimatedHours: stageHours,
+              ...(milestoneCanonicalId ? { conceptId: milestoneCanonicalId } : {}),
               ...(anchorNote && anchorGoalBase !== null ? { goal: `${anchorGoalBase}${anchorNote}` } : {}),
               updatedAt: new Date(),
             }
           });
+        } else if (milestoneCanonicalId) {
+          // 无任务阶段不会走进上面的学时回写分支，但仍需补 canonical 身份（否则该里程碑锚点恒空）
+          await tx.milestones.update({
+            where: { id: milestone.id },
+            data: { conceptId: milestoneCanonicalId },
+          });
         }
       }
+      // 任务↔KC 连接键收稳（issue #179）：path-kc-mapping 只能按标题回写链接，而标题是会被改写的
+      // 自然语言（落库前经 sanitizeUserFacingText），同名任务更无法在标题上区分。落库前按模型
+      // 逐字回显的 taskKey 把链路绑到真实 subtasks.id 上，读侧即可按 id 精确匹配，标题退为兜底键。
+      // 未回显 taskKey 的链接（旧标注 / 模型漏回显）原样保留，由读侧回退标题并集。
+      if (kcAnnotation) {
+        kcAnnotation = bindKcLinksToSubtaskIds(kcAnnotation, subtaskIdByTaskKey);
+      }
+      // 路径总学时 = 全部任务分钟一次换算（2026-11-11 R9）：逐阶段 round 再相加会把
+      // 375min 算成 6.4h（1.7+1.7+1.3+1.7），与任务明细对不上。
+      pathNormalizedHours = pathTotalMinutes > 0
+        ? Math.max(0.1, Math.round((pathTotalMinutes / 60) * 10) / 10)
+        : 0;
       // 终局预算夹（Frontier-100 R1 实证 F81：目标 3h，core 骨架 3h，stageDesign 按任务分钟
       // 回写后 4.5h）：core 夹只作用于骨架，逐阶段 1.25× 容差累加仍可把总量放大到目标 1.5×。
       // 全路径生成收尾时按目标等比缩放任务分钟与阶段学时，避免「夹在 core、涨在 stage」。
@@ -1302,6 +1773,18 @@ async function enrichLearningPathWithAndersonInner(
       const overloadDeclaration = capacityOverload
         ? `【时间预算提示】按你当前的学习节奏，这份路径全部学完约需 ${Math.round(pathTotalMinutes / 60)} 小时，超出你可用时间的约 ${Math.round((capacityOverload.ratio - 1) * 100)}%。目标本身不受影响，但按原节奏会超出期限：可以先专注前几个阶段，学完再续后面的，或适当增加每周学习时间。`
         : null;
+      // 结构容量缺口披露（2026-11-11）：用户明确“每次只能 20 分钟”时，单课硬上限会决定
+      // 结构最多装多少；装不下不是靠拉长单课或塞同质任务解决，而是如实告诉用户要加坐学/拆阶段。
+      // 只在全路径生成时写，避免追加/渐进模式把片段缺口误报成整条路径。
+      const planningCapacityDeficit = (normalizedInput as any)?.planningHints?.capacityDeficit;
+      const capacityDeficitNote = isFullPathRun && planningCapacityDeficit
+        ? buildCapacityDeficitNote({
+            deficitRatio: Number(planningCapacityDeficit.deficitRatio),
+            requestedHours: Number(planningCapacityDeficit.requestedHours),
+            capacityHours: Number(planningCapacityDeficit.capacityHours),
+            sessionMinutes: Number((normalizedInput as any)?.timeDimensions?.sessionsLengthMin) || null,
+          })
+        : null;
       const existingDescription = String(learningPath.description || '');
       // #55 路径级欠交付声明：计划→实际这一跳此前完全静默（阶段级只覆盖低于自身锚 70% 的阶段，
       // 路径级只有「超容量」一个方向）。计划优先取守恒层 after（容量夹取后的真实计划），无则退骨架锚。
@@ -1333,6 +1816,9 @@ async function enrichLearningPathWithAndersonInner(
       if (overloadDeclaration && !existingDescription.includes('【时间预算提示】')) {
         descriptionNotes.push(overloadDeclaration);
       }
+      if (capacityDeficitNote && !existingDescription.includes('【课时容量提示】') && !existingDescription.includes('容量说明')) {
+        descriptionNotes.push(capacityDeficitNote);
+      }
       if (pathFillNote) descriptionNotes.push(pathFillNote);
       const descriptionWithNotes = descriptionNotes.reduce<string | null>(
         (description, note) => appendDescriptionNote(description ?? existingDescription, note),
@@ -1354,13 +1840,19 @@ async function enrichLearningPathWithAndersonInner(
           runId,
           pathId: learningPath.id,
           stagesPatched: anchorGoalNotes,
-          totalStages: learningPath.milestones.length,
+          totalStages: allMilestones.length,
         });
       }
       // 浮点收尾（2026-10-27 R8 冒烟实证 A13=6.600000000000001）：阶段小时逐项累加会带 IEEE754 尾巴，
       // 写路径总学时前统一保留一位小数（下界 0.1），与标称/展示口径一致。
-      const pathHoursToWrite = pathNormalizedHours > 0
-        ? Math.max(0.1, Math.round(pathNormalizedHours * 10) / 10)
+      // 2026-11-20：渐进/追加模式只生成了路径的一个片段，不能把片段任务分钟当成整条路径总学时——
+      // 否则 4 阶段/9.4h 的骨架在第 1 阶段生成后会显示成 1.9h，还会让后续阶段误判成「一节课」路径。
+      // 片段模式取「骨架锚」与本轮实际交付的较大值；全路径模式仍以真实任务汇总为准。
+      const pathHoursForWrite = (progressive || appendOnly)
+        ? Math.max(pathNormalizedHours, plannedAnchorHours)
+        : pathNormalizedHours;
+      const pathHoursToWrite = pathHoursForWrite > 0
+        ? Math.max(0.1, Math.round(pathHoursForWrite * 10) / 10)
         : undefined;
 
       // #56 阶段预算不变量：阶段预算必须按内容反推，不能恒等复制上游总量（等分/全等于总量
@@ -1397,11 +1889,11 @@ async function enrichLearningPathWithAndersonInner(
             delivery: (reconciledConservation as { delivery?: string } | null)?.delivery ?? null,
           })
         : null;
-      // kc-mapper 失败此前静默降级（kcAnnotation=null → 审计整个不跑，路径照样 success，
+      // path-kc-mapping 失败此前静默降级（kcAnnotation=null → 审计整个不跑，路径照样 success，
       // 离线评审才发现 3 条路径 KC/审计双双丢失）。落显式标记：可见、可统计、可告警。
       const auditDisabledReason = kcAnnotation
         ? null
-        : (progressive ? 'kc-mapper-failed' : 'kc-mapper-persist-failed');
+        : ((progressive || appendOnly) ? 'path-kc-mapping-failed' : 'path-kc-mapping-persist-failed');
       if (structureAudit && structureAudit.issues.length > 0) {
         logger.warn('[stage-enrichment] 路径结构审计发现问题（只记录，不重排）', {
           pathId: learningPath.id,
@@ -1455,6 +1947,22 @@ async function enrichLearningPathWithAndersonInner(
                           ...misconceptionHintsByTask,
                         }
                       : misconceptionHintsByTask,
+                  },
+                }
+              : {}),
+            ...(Object.keys(materialPayloadByTask).length
+              ? {
+                  // 课堂材料 sidecar：合并语义与 materialRefs 相同（append/progressive 保留旧任务）
+                  taskMaterials: {
+                    ...(parsedTemplate?.taskMaterials && typeof parsedTemplate.taskMaterials === 'object' ? parsedTemplate.taskMaterials : {}),
+                    byTask: (appendOnly || progressive)
+                      ? {
+                          ...((parsedTemplate?.taskMaterials as any)?.byTask && typeof (parsedTemplate as any).taskMaterials.byTask === 'object'
+                            ? (parsedTemplate as any).taskMaterials.byTask
+                            : {}),
+                          ...materialPayloadByTask,
+                        }
+                      : materialPayloadByTask,
                   },
                 }
               : {}),
@@ -1540,6 +2048,9 @@ async function enrichLearningPathWithAndersonInner(
           errorMessage: null
         }
       });
+      // #238：本 run 可能抢占了仍在 'generating' 的 core run（被抢占者随后必撞 fence），
+      // 成功收尾必须把陈旧的 'generating' 复位，否则路径永久卡在生成中、无法开课。
+      await restorePathStatusAfterRunSettled(tx, pathId, runId, 'active');
       await enqueueDomainEvent(tx, createDomainEvent({
         type: 'path:generated',
         aggregateType: 'path',
@@ -1664,7 +2175,9 @@ async function enrichLearningPathWithAndersonInner(
         runId,
         andersonError,
         andersonError?.message?.includes('EMPTY_TASKS') ? 'PATH_STAGE_DESIGN_ZERO_TASKS' : 'PATH_ENRICHMENT_FAILED',
-        'stageDesign'
+        'stageDesign',
+        // #238：阶段设计失败不销毁骨架路径，只把（可能被本 run 抢占而陈旧的）'generating' 复位为可学。
+        'active'
       );
     } catch (fenceError) {
       if (!(fenceError instanceof Error) || fenceError.message !== 'GENERATION_RUN_FENCED') throw fenceError;

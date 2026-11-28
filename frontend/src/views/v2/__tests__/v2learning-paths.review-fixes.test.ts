@@ -67,15 +67,16 @@ describe('「生成中」徽章对比度（走查 2026-10-08 #13）', () => {
 describe('生成中进度文案只有一处来源（走查 2026-10-08 #15）', () => {
   it('生成中文案保持单源，且不再出现 1-2/1-3 分钟的数值承诺', () => {
     // 2026-10-20 #112：实测 56 条路径里 34 条生成 >120s、最大 1574s，数值承诺不成立；
-    // 改为「通常几分钟 + 模型重试时更久」，仍保持单源。
+    // 2026-11-05 用户口径：连区间估算也不许写（「通常几分钟」全是扯淡）——只说状态与动作，仍保持单源。
     expect(css.match(/路径生成中，/g) ?? []).toHaveLength(1);
     expect(css, '用户侧文案又写回了 1-2/1-3 分钟的数值承诺').not.toMatch(/1-[23]\s*分钟/);
-    expect(css, '又被截成「路径生成中…」——手机档那句时长说明会整段消失').not.toContain('路径生成中…');
+    expect(css, '时长承诺复活（2026-11-05 口径）').not.toContain('分钟');
   });
 
   it('首屏 normalize 与轮询 pollOnce 都走同一个 phaseTextOf', () => {
     expect(css.match(/phaseTextOf\(/g) ?? []).toHaveLength(3); // 定义 1 + 调用 2
-    const poll = css.slice(css.indexOf('async function pollOnce'), css.indexOf('async function refreshStatus'));
+    /* 边界函数：2026-11-06 起手动「刷新状态」整颗退役（纯自动轮询），pollOnce 后面接的是 doRetry */
+    const poll = css.slice(css.indexOf('async function pollOnce'), css.indexOf('async function doRetry'));
     expect(poll, '轮询没接上共享文案').toContain('phaseTextOf(lc)');
     expect(poll, '轮询里又自己拼了一份进度文案').not.toContain('生成中');
   });
@@ -112,5 +113,20 @@ describe('页脚 AI 说明不再叠透明度（走查 2026-10-08 #14，同屏 12
 
   it('字号维持 12px 下限（不靠缩小字号换对比度）', () => {
     expect(px(decl(aiNote(), 'font-size'))).toBeGreaterThanOrEqual(12);
+  });
+});
+
+describe('路径卡时间锚点（走查 2026-11-11 #4：四张卡分不出新旧）', () => {
+  it('卡片渲染相对时间，并用 title 给出绝对时间', () => {
+    expect(source).toContain('class="pcard__anchor"');
+    expect(source).toContain(':title="card.anchorTitle"');
+    expect(source, '时间锚点没接纯函数，列表页各写一份口径会漂').toContain('buildPathActivityAnchor(');
+  });
+
+  it('锚点行与副行同档 12px，单行省略', () => {
+    const rule = ruleAfter(css, '.pcard__anchor {');
+    expect(px(decl(rule, 'font-size'))).toBe(12);
+    expect(decl(rule, 'white-space')).toBe('nowrap');
+    expect(decl(rule, 'text-overflow')).toBe('ellipsis');
   });
 });

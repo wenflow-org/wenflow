@@ -13,8 +13,9 @@
           </div>
 
           <div class="head">
+            <!-- 标题已说明这是管理员登录；「登录后管理用户、日志与系统配置」只是把标题换个说法
+                 （右侧栏已列出四个域），不再上屏（2026-10-29 冗余副文审计） -->
             <h1>管理员登录</h1>
-            <p>登录后管理用户、日志与系统配置。</p>
           </div>
 
           <form class="form" :aria-busy="loading" @submit.prevent="handleLogin">
@@ -54,6 +55,7 @@
                 <button
                   type="button"
                   class="field__eye"
+                  :title="showPwd ? '隐藏密码' : '显示密码'"
                   :aria-label="showPwd ? '隐藏密码' : '显示密码'"
                   @click="showPwd = !showPwd"
                 >
@@ -125,12 +127,12 @@ const isDark = useIsDark();
 /* 右侧导览的域清单：分组名与图标与侧栏清单（manifest.ts）同源，是「控制台里有什么」的
    静态事实，不含任何运行期计数——登录页不展示会过期的数字。
    2026-10-27 用户「账号与接入组不要了，组内页面移到运营」：侧栏收成 5 组，
-   本清单同步——模型与接入 / 访问与注册 / 用户账号 并入运营组。 */
+   本清单同步；2026-11-01 模型与接入与系统运维四页签合并为「系统设置」，仍在运营组。 */
 const DOMAINS: { label: string; sub: string; icon: Component }[] = [
-  { label: '运营', sub: '运营待办、反馈、成就与公告，以及模型与接入、访问与注册、用户账号', icon: Megaphone },
+  { label: '运营', sub: '运营待办、反馈、成就与公告，以及系统设置、用户账号', icon: Megaphone },
   { label: '学习', sub: '目标对话、学习路径、教学会话、学习状态与复习积压', icon: Users },
-  { label: '仿真', sub: '虚拟学习者的运行与学习者卡库', icon: FlaskConical },
-  { label: 'Skill', sub: '字段流转、Skill 目录、Prompt 评估与插件', icon: Sparkles },
+  { label: '仿真', sub: '虚拟学习者运行、会话评审报告与学习者卡库', icon: FlaskConical },
+  { label: 'Skill', sub: '字段流转、Skill 目录与插件', icon: Sparkles },
   { label: '观测与排查', sub: '执行日志、审计日志、成本分析与健康中心', icon: ScrollText }
 ]
 import { useRoute, useRouter } from 'vue-router'
@@ -234,9 +236,15 @@ const handleLogin = async () => {
     }
   } catch (error: any) {
     const status = error?.response?.status
-    const msg = status === 429 ? '登录尝试过于频繁，请稍后再试'
-      : !status || status >= 500 ? '服务暂时不可用，请稍后重试'
-      : error.response?.data?.error?.message || LOGIN_FAILED_MSG
+    /* 后端对登录失败有账号/IP 双维度锁定，429 会带「登录失败次数过多，请 N 秒后重试」与
+       remainingTime（默认锁 15 分钟）——直接用它，别在前端猜一个时长。
+       其余失败也优先用服务端 message；都没有时给「是什么故障 + 下一步」，不用泛泛的兜底话术。 */
+    const rawMessage = error?.response?.data?.error?.message
+    const serverMsg = typeof rawMessage === 'string' ? rawMessage.trim() : ''
+    const msg = status === 429
+      ? serverMsg || '登录失败次数过多，请等待一段时间后再登录'
+      : !status || status >= 500 ? '登录服务暂时不可用，稍后可重新提交'
+      : serverMsg || LOGIN_FAILED_MSG
     loginError.value = msg
   } finally {
     loading.value = false
@@ -329,7 +337,7 @@ onMounted(() => {
   color: var(--mk-muted);
   background: color-mix(in srgb, var(--mk-blue) 9%, transparent);
   padding: 5px 12px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-sm);
 }
 
 .auth__back {
@@ -340,6 +348,7 @@ onMounted(() => {
   font-weight: 600;
   color: var(--faint);
   text-decoration: none;
+  transition: color 0.15s ease;
 }
 
 .auth__back:hover {
@@ -354,12 +363,6 @@ onMounted(() => {
 .head :is(h1, h2) {
   margin: 0;
   font-size: 22px;
-}
-
-.head p {
-  margin: 0;
-  font-size: var(--mk-fs-body);
-  color: var(--muted);
 }
 
 .form {
@@ -450,11 +453,16 @@ onMounted(() => {
   cursor: pointer;
   display: grid;
   place-items: center;
+  transition: color 0.15s ease, background 0.15s ease, transform 0.12s ease;
 }
 
 .field__eye:hover {
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--mk-blue) 7%, transparent);
+}
+
+.field__eye:active {
+  transform: translateY(-50%) scale(0.94);
 }
 
 /* 审核 #31（2026-10-06）：整行 18px / 复选框 15px 低于本文件为「返回首页」定的 24px 可点下限，
@@ -489,6 +497,11 @@ onMounted(() => {
   border-radius: var(--mk-radius-md);
   padding: 9px 22px;
   font-size: var(--mk-fs-emphasis);
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.btn-primary--block:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .btn-primary--block:disabled {
@@ -552,19 +565,39 @@ onMounted(() => {
 }
 .cpreview__row {
   display: grid;
-  grid-template-columns: 20px 1fr;
-  gap: 10px;
+  grid-template-columns: 28px 1fr;
+  gap: 12px;
   align-items: start;
 }
 .cpreview__ico {
   display: inline-flex;
-  width: 20px;
-  height: 20px;
+  width: 28px;
+  height: 28px;
   align-items: center;
   justify-content: center;
+  border-radius: var(--mk-radius-md);
+  background: var(--surface);
+  border: 1px solid var(--line);
   color: var(--muted);
 }
 .cpreview__ico svg { display: block; }
+@media (prefers-reduced-motion: no-preference) {
+  .auth__card {
+    animation: admin-auth-in 0.45s var(--mk-ease-out) both;
+  }
+  .errorbar,
+  .field__error {
+    animation: admin-alert-in 0.18s var(--mk-ease-out) both;
+  }
+}
+@keyframes admin-auth-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes admin-alert-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
 .cpreview__text {
   display: grid;
   gap: 2px;

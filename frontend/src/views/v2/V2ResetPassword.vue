@@ -1,20 +1,20 @@
 <template>
   <V2AuthLayout>
-    <form class="reset" @submit.prevent="submit">
+    <form class="reset" :aria-busy="submitting" @submit.prevent="submit">
       <div class="head">
         <h2>{{ hasToken ? '设置新密码' : '找回密码' }}</h2>
         <!-- 不再复述「输入用户名」（label 已说一次，走查 2026-09-27 冗余文案项）；
              也不承诺「发送链接」——当前链路是验证身份后直接设置新密码 -->
-        <p v-if="!hasToken">验证通过后即可设置新密码。</p>
-        <p v-else>输入新密码完成重置，重置后所有已登录设备将退出。</p>
+        <p v-if="!hasToken">提交后将提供重置密码的方式。</p>
+        <p v-else>重置后所有已登录设备将退出。</p>
       </div>
 
       <!-- 带 token 但校验不过（伪造/截断链接）：此前静默降级为找回表单，用户不知道手里的链接已废（走查 2026-09-27 P2） -->
-      <div v-if="tokenRejected" class="errorbar" role="alert">
-        链接无效或已过期，请重新找回。
-      </div>
-      <div v-else-if="formError" class="errorbar" role="alert">
+      <div v-if="formError" class="errorbar" role="alert">
         {{ formError }}
+      </div>
+      <div v-else-if="tokenRejected && !notice" class="errorbar" role="alert">
+        链接无效或已过期，请重新找回。
       </div>
 
       <!-- 找回结果回执：不是错误，不复用红色 errorbar（走查 2026-09-27 P1） -->
@@ -23,54 +23,71 @@
       </div>
 
       <template v-if="hasToken">
-        <label class="field">
+        <label class="field" :class="{ 'field--error': errors.newPassword }">
           <span class="field__label">新密码</span>
           <span class="field__pwd">
             <input
+              id="reset-new-password"
+              ref="newPasswordEl"
               v-model="form.newPassword"
-              type="password"
+              :type="showPwd ? 'text' : 'password'"
               class="field__input"
               placeholder="至少 8 位，且需同时包含字母和数字"
+              autocomplete="new-password"
+              autofocus
               :disabled="submitting"
+              :aria-invalid="errors.newPassword ? 'true' : undefined"
+              :aria-describedby="errors.newPassword ? 'reset-new-password-error' : undefined"
+              @input="clearFieldError('newPassword')"
             />
             <button type="button" class="field__eye" @click="showPwd = !showPwd" :aria-label="showPwd ? '隐藏密码' : '显示密码'">
-              <Eye v-if="!showPwd" :size="17" :stroke-width="1.75" />
+              <Eye v-if="showPwd" :size="17" :stroke-width="1.75" />
               <EyeOff v-else :size="17" :stroke-width="1.75" />
             </button>
           </span>
-          <span v-if="errors.newPassword" class="field__error">{{ errors.newPassword }}</span>
+          <span v-if="errors.newPassword" id="reset-new-password-error" class="field__error">{{ errors.newPassword }}</span>
         </label>
 
-        <label class="field">
+        <label class="field" :class="{ 'field--error': errors.confirmPassword }">
           <span class="field__label">确认新密码</span>
           <input
+            id="reset-confirm-password"
+            ref="confirmPasswordEl"
             v-model="form.confirmPassword"
-            type="password"
+            :type="showPwd ? 'text' : 'password'"
             class="field__input"
+            autocomplete="new-password"
             :disabled="submitting"
+            :aria-invalid="errors.confirmPassword ? 'true' : undefined"
+            :aria-describedby="errors.confirmPassword ? 'reset-confirm-password-error' : undefined"
+            @input="clearFieldError('confirmPassword')"
           />
-          <span v-if="errors.confirmPassword" class="field__error">{{ errors.confirmPassword }}</span>
+          <span v-if="errors.confirmPassword" id="reset-confirm-password-error" class="field__error">{{ errors.confirmPassword }}</span>
         </label>
       </template>
 
       <template v-else>
-        <label class="field">
+        <label class="field" :class="{ 'field--error': errors.name }">
           <span class="field__label">用户名</span>
           <input
+            id="reset-username"
+            ref="nameEl"
             v-model="form.name"
             type="text"
             class="field__input"
+            autocomplete="username"
+            autofocus
             :disabled="submitting"
+            :aria-invalid="errors.name ? 'true' : undefined"
+            :aria-describedby="errors.name ? 'reset-username-error' : undefined"
+            @input="clearFieldError('name')"
           />
-          <span v-if="errors.name" class="field__error">{{ errors.name }}</span>
+          <span v-if="errors.name" id="reset-username-error" class="field__error">{{ errors.name }}</span>
         </label>
-        <!-- 注册时自动生成 @wenflow.local 本地邮箱且当前只有 console 邮件通道；先说清楚，避免用户白等邮件 -->
-        <p class="reset__hint">
-          注册时自动生成的 @wenflow.local 邮箱无法接收邮件。当前环境未配置邮件发送，如需找回密码请联系管理员。
-        </p>
       </template>
 
       <button type="submit" class="btn-primary btn-primary--block" :disabled="submitting">
+        <span v-if="submitting" class="spinner spinner--sm" aria-hidden="true"></span>
         {{ submitting ? '提交中…' : (hasToken ? '重置密码' : '提交') }}
       </button>
 
@@ -115,6 +132,15 @@ const form = reactive({
 });
 const errors = reactive({ name: '', newPassword: '', confirmPassword: '' });
 
+function clearFieldError(key: 'name' | 'newPassword' | 'confirmPassword') {
+  formError.value = '';
+  if (errors[key]) errors[key] = '';
+}
+/* 错误定位：提交时焦点落到第一个出错的字段（与登录/注册同口径） */
+const nameEl = ref<HTMLInputElement | null>(null);
+const newPasswordEl = ref<HTMLInputElement | null>(null);
+const confirmPasswordEl = ref<HTMLInputElement | null>(null);
+
 async function submit() {
   formError.value = '';
   notice.value = '';
@@ -128,10 +154,15 @@ async function submit() {
       errors.newPassword = '密码至少 8 位，且需同时包含字母和数字';
     }
     if (form.confirmPassword !== form.newPassword) errors.confirmPassword = '两次输入的密码不一致';
-    if (errors.newPassword || errors.confirmPassword) return;
+    if (errors.newPassword || errors.confirmPassword) {
+      if (errors.newPassword) newPasswordEl.value?.focus();
+      else confirmPasswordEl.value?.focus();
+      return;
+    }
   } else {
     if (!form.name.trim()) {
       errors.name = '请输入用户名';
+      nameEl.value?.focus();
       return;
     }
   }
@@ -145,25 +176,20 @@ async function submit() {
     } else {
       const result = await authAPI.forgotPassword(form.name.trim());
       // 保留账号存在条件以避免账号枚举；只有真实邮件通道可用时才承诺“已发送”。
+      // 自助通道不可用时只给「找管理员」这一条可走的路，不暴露内部邮箱域名与环境配置（AU-01）。
       notice.value = result.mailDeliveryAvailable === true
         ? '若该账号存在，重置链接会发送到注册邮箱，请查收（含垃圾邮件箱）。'
-        : '若该账号存在，系统会生成重置链接。当前环境未配置邮件发送，请联系管理员重置密码。';
+        : '若该账号存在，请联系管理员为你的账号重置密码。';
     }
   } catch (error: unknown) {
     const message = error && typeof error === 'object' && 'message' in error
       ? String(error.message)
       : '操作失败，请稍后重试';
     formError.value = message;
-    // 行内 errorbar 为主，toast 只留给网络类错误（走查 2026-09-27 P3 三页统一）
-    if (isNetworkError(error)) toast.error(message);
+    // 网络与业务错误都只走可停留的 errorbar，不再叠同文案 toast
   } finally {
     submitting.value = false;
   }
-}
-
-/* http 层约定：断网/超时的 reject 不带 status 字段，业务错误一定带 */
-function isNetworkError(error: unknown): boolean {
-  return !(error && typeof error === 'object' && 'status' in error);
 }
 
 function goLogin() {
@@ -196,8 +222,10 @@ function goLogin() {
   border-color: color-mix(in srgb, var(--blue) 55%, transparent);
   box-shadow: var(--mk-focus-ring); /* 全站唯一一圈 */
 }
+.field--error .field__input { border-color: color-mix(in srgb, var(--red) 60%, transparent); }
+.field--error .field__input:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 12%, transparent); }
+.v2-page .field__input:focus-visible { outline: none; }
 .field__error { font-size: 12px; color: var(--red-ink); font-weight: 600; }
-.reset__hint { margin: 0; font-size: 12px; line-height: 1.6; color: var(--faint); }
 
 .btn-primary--block {
   justify-content: center;
@@ -247,22 +275,36 @@ function goLogin() {
   padding: 0 6px;
   display: inline-flex;
   align-items: center;
+  border-radius: var(--mk-radius-md);
+  transition: color 0.15s ease, background 0.15s ease;
 }
 .switch button:hover { text-decoration: underline; }
 
 .field__pwd { position: relative; display: block; }
 .field__pwd .field__input { padding-right: 42px; }
-/* 34×34 与登录/注册页同规格（走查 2026-09-27：原 padding:4px 的 ≈25×25 低于触控门禁） */
+/* 36×36 与登录/注册页同规格（走查 2026-09-27：原 padding:4px 的 ≈25×25 低于触控门禁；
+   2026-11-11 复核发现本页仍是 34，与登录/注册的 36 不一致，一并收回 36） */
 .field__eye {
   position: absolute;
-  right: 5px; top: 50%;
+  right: 4px; top: 50%;
   transform: translateY(-50%);
-  width: 34px; height: 34px;
+  width: 36px; height: 36px;
   border: 0; border-radius: var(--mk-radius-md);
   background: transparent;
   color: var(--faint);
   cursor: pointer;
   display: grid; place-items: center;
+  transition: color 0.15s ease, background 0.15s ease, transform 0.12s ease;
 }
 .field__eye:hover { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 7%, transparent); }
+.field__eye:active { transform: translateY(-50%) scale(0.94); }
+.v2-page .field__eye:focus-visible { outline-offset: -2px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .errorbar, .noticebar, .field__error { animation: reset-alert-in 0.18s var(--mk-ease-out) both; }
+}
+@keyframes reset-alert-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
 </style>

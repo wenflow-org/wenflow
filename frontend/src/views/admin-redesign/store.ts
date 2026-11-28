@@ -168,6 +168,25 @@ export function statusActionOf(headline: string): 'investigate-today' | 'health'
   return /需要关注|今日失败|今日成功率/.test(headline || '') ? 'investigate-today' : 'health'
 }
 
+/**
+ * 总览状态条结论文案合成（纯函数，便于单测；M-1，2026-10-29 夜审）。
+ * base = live 头部结论（运行平稳 / 系统空闲 / 需要关注…），reasons = 健康检查与仿真
+ * 子项事实（「1 项异常」「2 项需关注」「仿真需关注」）。此前直接拼 `${base}（${reasons}）`，
+ * 会产出「运行平稳（1 项异常）」——取色跟 error 级事实走（红点），措辞却还是「平稳」，
+ * 同屏再摆几条红色待办就是三个互相打架的结论。
+ * 规则：hasErrorFact（健康检查 error / 仿真 bad / error 级待办任一在场）时，平稳/空闲类
+ * 措辞一律改口「需要关注」；仅 warn 档事实保留 base 只括注数量（2026-10-24 行为不变）；
+ * base 已是「需要关注」时不重复括注。
+ */
+export function mergeStatusHeadline(input: { base: string; reasons: string[]; hasErrorFact: boolean }): string {
+  const { base, reasons, hasErrorFact } = input
+  if (!base || base.includes('需要关注')) return base
+  if (!reasons.length) return hasErrorFact ? '需要关注' : base
+  const calm = /平稳|空闲|暂无/.test(base)
+  const head = hasErrorFact && calm ? '需要关注' : base
+  return `${head}（${reasons.join(' · ')}）`
+}
+
 /** 任意位置点 Trace → 执行日志页的 Trace tab（预填该链路） */
 export function openTrace(traceId: string) {
   intent.traceId = traceId
@@ -215,6 +234,13 @@ export function intentQueryParams(scene: string): Record<string, string> {
   if (intent.statusFilter) q.status = intent.statusFilter
   if (intent.errorCategory) q.cat = intent.errorCategory
   if (intent.timeRange) q.range = intent.timeRange
+  /* 2026-11-11（困惑测试 #78）：从「最近调用」点进执行日志时只带内存里的 traceId，
+     URL 是裸的 /admin/execution-logs——刷新或分享就丢定位。ExecLogs 已支持
+     ?trace=&session=&tab=trace 双向还原（FILTER_QUERY_KEYS / TraceWaterfall），
+     这里补上快照键；缺 tab=trace 会落回日志页签，故一并写。 */
+  if (intent.traceId) q.trace = intent.traceId
+  if (intent.sessionId) q.session = intent.sessionId
+  if (intent.traceFocus || intent.traceId) q.tab = 'trace'
   return q
 }
 
@@ -226,8 +252,17 @@ export type SubPageView = 'learner' | 'virtual' | 'user' | 'session' | 'session-
  *  path 视图是深链适配层，解析出对话后原样带走。 */
 export type SubPageStage = 'goal' | 'path' | 'learning' | 'wrapup'
 const SUBPAGE_STAGES: ReadonlySet<string> = new Set(['goal', 'path', 'learning', 'wrapup'])
+/** 旧深链/后端枚举别名：teaching 是后端阶段名，summary 是终局总结旧名 */
+const SUBPAGE_STAGE_ALIAS: Record<string, SubPageStage> = {
+  teaching: 'learning',
+  teach: 'learning',
+  learn: 'learning',
+  summary: 'wrapup',
+}
 export function asSubPageStage(v: unknown): SubPageStage | undefined {
-  return typeof v === 'string' && SUBPAGE_STAGES.has(v) ? (v as SubPageStage) : undefined
+  if (typeof v !== 'string') return undefined
+  if (SUBPAGE_STAGES.has(v)) return v as SubPageStage
+  return SUBPAGE_STAGE_ALIAS[v]
 }
 
 /** 详情内部页签落点：只对 learner 详情有意义（页签 id 见 LearnerDetail 的 LD_TAB_IDS）。
@@ -258,9 +293,12 @@ export interface SubPageFrom {
 
 export const subPage = ref<{ view: SubPageView; id: string; label?: string; includeTest?: boolean; stage?: SubPageStage; tab?: SubPageTab; from?: SubPageFrom } | null>(null)
 
-export function openSubPage(view: SubPageView, id: string, opts?: { includeTest?: boolean; stage?: SubPageStage; tab?: SubPageTab; from?: SubPageFrom }) {
-  const base: { view: SubPageView; id: string; includeTest?: boolean; stage?: SubPageStage; tab?: SubPageTab } =
+export function openSubPage(view: SubPageView, id: string, opts?: { includeTest?: boolean; stage?: SubPageStage; tab?: SubPageTab; from?: SubPageFrom; label?: string }) {
+  const base: { view: SubPageView; id: string; label?: string; includeTest?: boolean; stage?: SubPageStage; tab?: SubPageTab } =
     opts?.includeTest ? { view, id, includeTest: true } : { view, id }
+  /* 语义 id（如 card-import 的 'new'）不该直出面包屑：入口可用 label 覆盖显示名
+     （2026-10-31 二轮评审 P2：学习者卡库 / new → 导入卡）。 */
+  if (opts?.label) base.label = opts.label
   if (opts?.stage) base.stage = opts.stage
   if (opts?.tab) base.tab = opts.tab
   /* 来源记忆：二级页 → 三级页都可记来源，返回时回原页（不限 session）。
@@ -283,6 +321,33 @@ export function openSubPage(view: SubPageView, id: string, opts?: { includeTest?
 /** 二级页加载出名称后回写（面包屑显示中文名/短标识；未设置时回退 ID 截断） */
 export function setSubPageLabel(label: string) {
   if (subPage.value && label) subPage.value = { ...subPage.value, label }
+}
+
+/** 深链/刷新后由详情载荷反查来源（2026-11-11：真实课堂载荷的 learner 块）→ 补回 from。
+ *  没有来源时补整条；已有同来源时只补缺的可读名/落点（旧分享链接只有 fromId、没有
+ *  fromLabel 时，面包屑不该露出裸 id）。显式来源的 view/id 与 parent 链永远优先。 */
+export function setSubPageFrom(from: SubPageFrom | null) {
+  const sp = subPage.value
+  if (!sp) return
+  if (!from) {
+    if (!sp.from) return
+    const { from: _drop, ...rest } = sp
+    subPage.value = rest
+    return
+  }
+  if (!sp.from) {
+    subPage.value = { ...sp, from }
+    return
+  }
+  if (sp.from.view !== from.view || sp.from.id !== from.id) return
+  const merged: SubPageFrom = {
+    ...sp.from,
+    ...(sp.from.label ? {} : from.label ? { label: from.label } : {}),
+    ...(sp.from.stage ? {} : from.stage ? { stage: from.stage } : {}),
+    ...(sp.from.tab ? {} : from.tab ? { tab: from.tab } : {})
+  }
+  if (JSON.stringify(merged) === JSON.stringify(sp.from)) return
+  subPage.value = { ...sp, from: merged }
 }
 
 export function closeSubPage() {

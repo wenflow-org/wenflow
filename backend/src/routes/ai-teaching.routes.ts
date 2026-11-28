@@ -20,9 +20,13 @@ import {
 } from '../services/ai-teaching/TeachingSessionRepository';
 import { sessionFinalizationService } from '../services/ai-teaching/SessionFinalizationService';
 import { startWrapupRegeneration } from '../services/ai-teaching/teaching-wrapup-regen';
-import { listSessionEvents, type SessionEventKind } from '../services/ai-teaching/session-events.service';
+import { projectActiveSession } from '../services/ai-teaching/session-activity';
+import { listSessionEvents, recordSessionEvent, type SessionEventKind } from '../services/ai-teaching/session-events.service';
+import { buildTurnAnalysisView } from '../services/ai-teaching/teaching-session-views';
+import { stripCheckpointAnswerKeys } from '../services/ai-teaching/teaching-checkpoint';
 import { reviewPlanService } from '../services/memory/review-plan.service';
 import { learnerExitService } from '../services/learner/LearnerExitService';
+import { retentionProbeService } from '../services/learner/retention-probe.service';
 import { PromptStreamEvent, setRequestContext, getRequestContext } from '../gateway/api-gateway/context';
 import type { InteractionMetaRecord } from '../services/ai-teaching/TeachingContextBuilder';
 import {
@@ -31,6 +35,11 @@ import {
   reserveTeachingOperation,
   teachingOperationRequestHash,
 } from '../services/ai-teaching/TeachingMessageIdempotencyService';
+import { dashboardGuidanceSnapshotService } from '../services/learner/DashboardGuidanceSnapshotService';
+import {
+  ADVISORY_RESPONSE_ACTIONS,
+  type AdvisoryResponseAction,
+} from '../services/ai-teaching/ReplanAdvisoryService';
 
 const router = Router();
 
@@ -50,6 +59,15 @@ const teachingMessagesUserLimiter = rateLimit({
   legacyHeaders: false,
   keyGenerator: (req: any) => req.user?.userId || ipKeyGenerator(req.ip, 56),
 });
+
+/**
+ * 学习者单条消息的应用级上限（#224）。
+ * 口径与前端输入框一致：frontend/src/views/v2/V2LearningPage.vue 的编辑器与编辑态
+ * textarea 均为 maxlength=800、计数显示 "x / 800"。前端拦的是产品层，这里拦 API 层，
+ * 防止绕过前端直接打接口把整段文本送进模型并落库（每条消息会触发 1-2 次 LLM 调用）。
+ * 注意这是业务上限，不是传输层上限（bootstrap/http-app.ts 的 express.json({ limit: '2mb' })）。
+ */
+const TEACHING_MESSAGE_MAX_CHARS = 800;
 
 /**
  * 会话级归因单点：所有带 :sessionId 的路由在进入处理前把会话 id 注入请求上下文，
@@ -112,6 +130,75 @@ router.get('/review/due', async (req: any, res) => {
 });
 
 /**
+ * 延迟保持探针：到期清单（课后 24–72h）
+ * GET /api/ai-teaching/retention/probes/due
+ * 只下发题面与选项，答案键永远留在服务端。
+ */
+router.get('/retention/probes/due', async (req: any, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      return sendUnauthorized(res);
+    }
+    const items = await retentionProbeService.listDue(userId, { limit: 3 });
+    res.json({ success: true, data: { items } });
+  } catch (error: any) {
+    logger.error('[retention-probe] 到期探针获取失败:', error);
+    return sendTeachingError(res, error, '获取延迟保持探针失败');
+  }
+});
+
+/**
+ * 延迟保持探针：作答
+ * POST /api/ai-teaching/retention/probes/:probeId/answer  body: { answer }
+ */
+router.post('/retention/probes/:probeId/answer', async (req: any, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      return sendUnauthorized(res);
+    }
+    const probeId = typeof req.params?.probeId === 'string' ? req.params.probeId.trim() : '';
+    const answer = typeof req.body?.answer === 'string' ? req.body.answer : '';
+    if (!probeId) return sendValidationError(res, '缺少 probeId');
+    if (!answer.trim()) return sendValidationError(res, '缺少 answer');
+    const result = await retentionProbeService.answer(userId, probeId, answer);
+    res.json({
+      success: true,
+      data: {
+        probeId: result.probe.id,
+        conceptKey: result.probe.conceptKey,
+        label: result.probe.label,
+        passed: result.passed,
+        judgedBy: result.judgedBy,
+        detail: result.detail,
+        downgraded: result.downgraded,
+        attempts: result.probe.attempts,
+      },
+    });
+  } catch (error: any) {
+    const code = typeof error?.message === 'string' ? error.message : '';
+    if (code === 'RETENTION_PROBE_NOT_FOUND') {
+      return res.status(404).json({ success: false, error: '探针不存在', code });
+    }
+    if (code === 'RETENTION_PROBE_NOT_PENDING' || code === 'RETENTION_PROBE_EXPIRED' || code === 'RETENTION_PROBE_NOT_DUE') {
+      return res.status(409).json({
+        success: false,
+        error: code === 'RETENTION_PROBE_EXPIRED'
+          ? '探针已过 72 小时窗口'
+          : code === 'RETENTION_PROBE_NOT_DUE' ? '探针还未到 24 小时窗口' : '探针已作答',
+        code,
+      });
+    }
+    if (code === 'RETENTION_PROBE_QUESTION_NOT_READY' || code === 'RETENTION_PROBE_NOT_JUDGEABLE') {
+      return res.status(503).json({ success: false, error: '探针题目尚未就绪，请稍后重试', code });
+    }
+    logger.error('[retention-probe] 作答失败:', error);
+    return sendTeachingError(res, error, '提交延迟保持探针失败');
+  }
+});
+
+/**
  * 开始复习课（复习闭环 · mode=review 会话，knowledgeState 注入到期复习点）
  * POST /api/ai-teaching/review/sessions  body: { taskId }
  */
@@ -165,7 +252,21 @@ router.post('/tasks/:taskId/extension-session', async (req: any, res) => {
       return sendUnauthorized(res);
     }
     const { taskId } = req.params;
-    const completedLessons = await teachingSessionRepository.countCompletedLessonSessions(userId, taskId);
+    let completedLessons = await teachingSessionRepository.countCompletedLessonSessions(userId, taskId);
+    if (completedLessons === 0) {
+      // 跨任务回退（修复批 17-②）：当前任务尚无完成课但同路径已有完成课时放行——延伸意图
+      // 指向前序任务案例是合法延伸（u17 EXTENSION_STATE_CONFLICT 实证）。计数失败按严格
+      // 规则拒绝（fail-closed），不 500。
+      try {
+        completedLessons = await teachingSessionRepository.countCompletedLessonSessionsOnPath(userId, taskId);
+      } catch (pathCountError) {
+        logger.warn('[ai-teaching] 延伸回退计数失败，按本任务严格规则拒绝', {
+          taskId,
+          error: pathCountError instanceof Error ? pathCountError.message : String(pathCountError),
+        });
+        completedLessons = 0;
+      }
+    }
     if (completedLessons === 0) {
       return sendValidationError(res, '该任务还没有完成过课堂，先完成本课再来延伸学习');
     }
@@ -225,6 +326,49 @@ function sanitizeInteractionMeta(raw: unknown): InteractionMetaRecord | undefine
     }
   }
   return valid ? meta : undefined;
+}
+
+/**
+ * 清洗学生消息携带的图片（2026-11-12 视觉输入）。
+ * 只收 data:image（非 svg）与 http(s) URL；最多 4 张、单张 data URL ≤1.5M 字符、总量 ≤5M 字符
+ * （payload 会整体 JSON 落库两处，超限图不收）。非法项丢弃并留痕，不让一张坏图卡死整条消息。
+ */
+const LEARNER_IMAGE_MAX_COUNT = 4;
+const LEARNER_IMAGE_MAX_URL_CHARS = 1_500_000;
+const LEARNER_IMAGE_MAX_TOTAL_CHARS = 5_000_000;
+const LEARNER_IMAGE_URL_RE = /^(data:image\/(?!svg)[a-z0-9.+-]+;base64,|https?:\/\/)/i;
+
+export interface LearnerTurnImage {
+  url: string;
+  caption?: string;
+}
+
+function sanitizeLearnerImages(raw: unknown): LearnerTurnImage[] {
+  if (!Array.isArray(raw)) return [];
+  const out: LearnerTurnImage[] = [];
+  let totalChars = 0;
+  for (const item of raw.slice(0, LEARNER_IMAGE_MAX_COUNT)) {
+    if (!item || typeof item !== 'object') continue;
+    const url = typeof (item as Record<string, unknown>).url === 'string'
+      ? ((item as Record<string, unknown>).url as string).trim()
+      : '';
+    if (!url || url.length > LEARNER_IMAGE_MAX_URL_CHARS || !LEARNER_IMAGE_URL_RE.test(url)) {
+      logger.warn('[ai-teaching] 学生消息图片被丢弃（非法 URL 或超限）', {
+        reason: !url ? 'missing' : url.length > LEARNER_IMAGE_MAX_URL_CHARS ? 'too_large' : 'invalid_scheme',
+        sample: url.slice(0, 32),
+      });
+      continue;
+    }
+    if (totalChars + url.length > LEARNER_IMAGE_MAX_TOTAL_CHARS) {
+      logger.warn('[ai-teaching] 学生消息图片总量超限，停止接收', { kept: out.length });
+      break;
+    }
+    totalChars += url.length;
+    const captionRaw = (item as Record<string, unknown>).caption;
+    const caption = typeof captionRaw === 'string' ? captionRaw.trim().slice(0, 200) : '';
+    out.push(caption ? { url, caption } : { url });
+  }
+  return out;
 }
 
 const requireIdempotencyKey = (value: unknown): string => {
@@ -329,6 +473,12 @@ const resolveTeachingError = (error: any, fallbackMessage: string): { status: nu
     status = 409;
   } else if (code === 'FINALIZATION_SESSION_NOT_CLOSED') {
     status = 409;
+  } else if (code === 'LESSON_CONTRACT_NOT_MET') {
+    /* 契约门（2026-11-20 课堂走查）：服务端消息含「缺少证据的 KC」，会被下方
+       message.includes('缺少') 抢先改写成 400 VALIDATION_ERROR——前端收到的 code
+       随之丢失，结算失败退化成「课堂结束处理尚未完成」的通用故障弹窗。
+       显式 code 优先于文案启发式：保留契约门的 409 与原文，前端才能给逐条缺口。 */
+    status = 409;
   } else if (message.includes('无权访问')) {
     status = 403;
     code = 'FORBIDDEN';
@@ -364,6 +514,12 @@ const sendTeachingError = (res: any, error: any, fallbackMessage: string) => {
   });
 };
 
+/** 回合失败留痕（174-2）：此前时间线上只有 turn.committed。失败不推进 revision → 记基线 revision；流式/非流式共用。 */
+const recordTurnFailed = (sessionId: string, revision: number, error: any, streamed: boolean) => {
+  const { code, message } = resolveTeachingError(error, '处理消息失败');
+  return recordSessionEvent({ sessionId, kind: 'turn.failed', actor: 'system', status: 'failed', revision, payload: { code, message, streamed } });
+};
+
 const sendUnauthorized = (res: any) =>
   res.status(401).json({ success: false, error: { message: '未登录', code: 'UNAUTHORIZED', status: 401 } });
 
@@ -397,8 +553,8 @@ const startSseHeartbeat = (res: any) => {
  * 是否随消息响应下发 prompt 调试信封（`promptDebug` / `peerDebug`，含完整 systemPrompt）。
  *
  * 默认**关**（18 号报告衍生观察项）：`/messages` 面向学习者，而 `promptDebug` 里是 ~18k 的教学提示词；
- * 前端只有类型声明、没有任何 UI 读取它（admin 视图也不走该端点、`/detail` 不含该字段）
- * → 属"无消费者 + 提示词外泄"。需要调试时置环境变量 `PROMPT_DEBUG_ENVELOPE=1`。
+ * 前端只有类型声明、没有任何 UI 读取它（admin 视图也不走该端点；`/detail` 不含**新**写入的该字段，但存量消息行
+ * 里仍有历史信封，由出口 `projectMessagesForClient` 整份剔除）→ 属"无消费者 + 提示词外泄"；调试时置 PROMPT_DEBUG_ENVELOPE=1。
  */
 const promptDebugEnabled = (): boolean => process.env.PROMPT_DEBUG_ENVELOPE === '1';
 
@@ -431,14 +587,7 @@ const buildMessageResultData = (result: any, synthetic: boolean): Record<string,
   }
   return {
     aiResponse: result.aiResponse,
-    analysis: {
-      cognitiveLevel: analysis.cognitiveLevel ?? null,
-      levelScore: analysis.levelScore ?? null,
-      understanding: analysis.understanding ?? null,
-      confusionPoints: analysis.confusionPoints ?? [],
-      engagement: analysis.engagement ?? null,
-      emotionalState: analysis.emotionalState ?? null,
-    },
+    analysis: buildTurnAnalysisView(analysis),
     state: {
       // 0-10 内部尺度 → 0-100 展示尺度（与 /api/state/current 一致）
       lss: Math.round((result.currentState?.lss ?? 0) * 10),
@@ -471,6 +620,15 @@ const buildMessageResultData = (result: any, synthetic: boolean): Record<string,
     // 提示词调试信封默认不下发（见 promptDebugEnabled 注释）
     promptDebug: promptDebugEnabled() ? (result.promptDebug || null) : null,
     peerDebug: promptDebugEnabled() ? (result.peerDebug || null) : null,
+    // 课堂契约/报告/终检/支线随回合下发（2026-11-22 走查实锤：前端本就读这四个字段更新
+    // 契约卡与完成门，白名单漏列导致实时回合永远收不到，只能靠刷新后 /detail 补回）。
+    // 答案键剥离与 /detail 的 teachingState 出口同一把深剥离，learners 侧不泄露裁决键。
+    lessonContract: result.lessonContract ? stripCheckpointAnswerKeys(result.lessonContract) : null,
+    lessonReport: result.lessonReport ? stripCheckpointAnswerKeys(result.lessonReport) : null,
+    exitTicket: result.exitTicket ? stripCheckpointAnswerKeys(result.exitTicket) : null,
+    branch: result.branch ? stripCheckpointAnswerKeys(result.branch) : null,
+    // 课堂阶段摘要（课堂阶段协议，2026-11-26）：学生端顶部阶段条消费；协议未生效为 null
+    lessonPhase: result.lessonPhase ?? null,
     revision: result.revision,
   };
 };
@@ -483,7 +641,8 @@ const handleStreamingMessage = async (
   message: string,
   expectedRevision: number,
   interactionMeta?: InteractionMetaRecord,
-  idempotencyKey?: string
+  idempotencyKey?: string,
+  images: LearnerTurnImage[] = []
 ) => {
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -501,6 +660,9 @@ const handleStreamingMessage = async (
         writeSseEvent(res, 'restart', { attempt: event.attempt });
       } else if (event.type === 'error') {
         writeSseEvent(res, 'error', { code: event.code, message: event.message });
+      } else if (event.type === 'progress') {
+        // 编排层阶段提示（2026-11-23 补充材料同轮复调）：前端「正在查阅外部资料：xxx」状态行
+        writeSseEvent(res, 'progress', { stage: event.stage, topic: event.topic });
       }
     },
   };
@@ -509,7 +671,7 @@ const handleStreamingMessage = async (
   const stopHeartbeat = startSseHeartbeat(res);
 
   try {
-    const result = await aiTeachingCoordinator.processStudentMessage(sessionId, message, { expectedRevision, interactionMeta, idempotencyKey });
+    const result = await aiTeachingCoordinator.processStudentMessage(sessionId, message, { expectedRevision, interactionMeta, idempotencyKey, images });
     const synthetic = req.user?.projection?.grantSource === 'synthetic';
     const data = buildMessageResultData(result, synthetic);
     // 先落幂等账本再推 final：客户端断开后重发同 key 应拿到同一结果，而不是再跑一轮。
@@ -524,14 +686,16 @@ const handleStreamingMessage = async (
     writeSseEvent(res, 'final', data);
     writeSseEvent(res, 'done', {});
   } catch (error: any) {
+    const errorCode = typeof error?.code === 'string' ? error.code : 'TEACHING_MESSAGE_FAILED';
     if (idempotencyKey) {
       await settleIdempotentOperation('fail', {
         sessionId,
         idempotencyKey,
-        errorCode: typeof error?.code === 'string' ? error.code : 'TEACHING_MESSAGE_FAILED',
+        errorCode,
       });
     }
     const { status, code, message: errorMessage } = resolveTeachingError(error, '处理消息失败');
+    await recordTurnFailed(sessionId, expectedRevision, error, true);
     writeSseEvent(res, 'error', { status, code, message: errorMessage });
   } finally {
     stopHeartbeat();
@@ -729,6 +893,8 @@ router.post('/tasks/:taskId/session', async (req: any, res) => {
     const session = await aiTeachingCoordinator.startSession({
       userId,
       taskId,
+      // 闭卷模式开关（2026-11-23）：仅显式 false 时生效（缺省允许联网补充）
+      ...(req.body?.allowWebSupplement === false ? { allowWebSupplement: false as const } : {}),
     });
 
     res.json({
@@ -811,7 +977,7 @@ router.post('/sessions/:sessionId/resume', async (req: any, res) => {
 });
 
 /**
- * 调整建议处置埋点（保留 / 稍后再看 / 预览）
+ * 调整建议处置埋点（保留 / 稍后再看 / 预览 / 确认调整…）
  * POST /api/ai-teaching/sessions/:sessionId/advisory-response
  * 轻量记账：只写 advisory.learnerResponse{action,at}，不触发任何调整执行（真动作走 replan 链）。
  */
@@ -824,18 +990,17 @@ router.post('/sessions/:sessionId/advisory-response', async (req: any, res) => {
 
     const { sessionId } = req.params;
     const action = String(req.body?.action || '');
-    if (!['keep', 'later', 'preview', 'adopt'].includes(action)) {
+    // #251：可接受动作由建议服务下发的选项键派生（ADVISORY_RESPONSE_ACTIONS）——
+    // 此前是另一张手写白名单 ['keep','later','preview','adopt']，漏掉 confirm/accelerate/
+    // reinforce/resequence，于是界面自己渲染的按钮点下去恒 400「无效的建议处置动作」。
+    if (!(ADVISORY_RESPONSE_ACTIONS as readonly string[]).includes(action)) {
       return res.status(400).json({
         success: false,
         error: { message: '无效的建议处置动作', code: 'INVALID_ADVISORY_ACTION' },
       });
     }
 
-    const result = await teachingSessionRepository.recordAdvisoryResponse(
-      sessionId,
-      userId,
-      action as 'keep' | 'later' | 'preview' | 'adopt'
-    );
+    const result = await teachingSessionRepository.recordAdvisoryResponse(sessionId, userId, action as AdvisoryResponseAction);
     if (result.status === 'not_found') {
       return res.status(404).json({
         success: false,
@@ -848,6 +1013,9 @@ router.post('/sessions/:sessionId/advisory-response', async (req: any, res) => {
         error: { message: '当前会话没有待处置的调整建议', code: 'ADVISORY_NOT_FOUND' },
       });
     }
+
+    // 处置即刷新仪表盘快照：决策流按 learnerResponse 消账（快照无 TTL，不触发则旧卡挂到下一个无关事件）
+    dashboardGuidanceSnapshotService.refreshInBackground(userId, 'manual');
 
     res.json({ success: true, data: { sessionId, action, advisory: result.advisory } });
   } catch (error: any) {
@@ -900,9 +1068,16 @@ router.post('/sessions/:sessionId/messages', async (req: any, res) => {
 
     const { message } = req.body;
     const interactionMeta = sanitizeInteractionMeta(req.body?.meta);
+    const images = sanitizeLearnerImages(req.body?.images);
 
-    if (!message) {
+    // 2026-11-12 视觉输入：允许「只发图不打字」——message 与 images 至少一项非空
+    if ((typeof message !== 'string' || message.trim().length === 0) && images.length === 0) {
       return sendValidationError(res, '缺少消息内容');
+    }
+
+    // #224：应用级长度上限（传输层 2mb 不是业务上限）。必须在幂等受理/落库/模型调用之前拒绝。
+    if (message.length > TEACHING_MESSAGE_MAX_CHARS) {
+      return sendValidationError(res, `消息内容不能超过 ${TEACHING_MESSAGE_MAX_CHARS} 字符`);
     }
 
     const expectedRevision = requireExpectedRevision(req.body?.revision);
@@ -916,21 +1091,24 @@ router.post('/sessions/:sessionId/messages', async (req: any, res) => {
       requestHash: teachingOperationRequestHash('message', {
         message,
         revision: expectedRevision,
-        meta: interactionMeta ?? null,
+        images,
+        /* interactionMeta 不进幂等身份（2026-11-23 真人测试实锤）：它是 collect 后即 reset 的
+           时变遥测（draftMs/idleMs…），同 key 重试重 collect 必然得到不同值——留在 hash 里
+           会让「丢响应后重试」永远撞 TEACHING_IDEMPOTENCY_KEY_REUSED，重放机制整个失效。 */
       }),
     });
     const synthetic = req.user?.projection?.grantSource === 'synthetic';
     if (resolveIdempotentReservation(res, reservation, wantsStream, (r) => buildMessageResultData(r, synthetic))) return;
 
     if (wantsStream) {
-      return handleStreamingMessage(req, res, sessionId, message, expectedRevision, interactionMeta, idempotencyKey);
+      return handleStreamingMessage(req, res, sessionId, message, expectedRevision, interactionMeta, idempotencyKey, images);
     }
 
     try {
       const result = await aiTeachingCoordinator.processStudentMessage(
         sessionId,
         message,
-        { expectedRevision, interactionMeta, idempotencyKey }
+        { expectedRevision, interactionMeta, idempotencyKey, images }
       );
 
       const data = buildMessageResultData(result, synthetic);
@@ -942,11 +1120,14 @@ router.post('/sessions/:sessionId/messages', async (req: any, res) => {
       });
       return res.json({ success: true, data });
     } catch (error: any) {
+      const errorCode = typeof error?.code === 'string' ? error.code : 'TEACHING_MESSAGE_FAILED';
       await settleIdempotentOperation('fail', {
         sessionId,
         idempotencyKey,
-        errorCode: typeof error?.code === 'string' ? error.code : 'TEACHING_MESSAGE_FAILED',
+        errorCode,
       });
+      // 失败留痕：与流式出口同口径——非流式失败的回合也必须在会话时间线上可查（174-2）
+      await recordTurnFailed(sessionId, expectedRevision, error, false);
       throw error;
     }
   } catch (error: any) {
@@ -1285,7 +1466,10 @@ router.post('/sessions/:sessionId/finalize', async (req: any, res) => {
       subjectiveDifficulty,
       endReason: req.body?.reason === 'learner-abandoned'
         ? 'learner-abandoned'
-        : req.body?.reason === 'task-completed' ? 'task-completed' : 'manual-end'
+        : req.body?.reason === 'task-completed' ? 'task-completed' : 'manual-end',
+      // 学员在门禁提示后明确确认「末问没答也结算」（2026-11-03）：只放行末问，未答小测仍拦。
+      // 只在确认时带该字段——常规结算的入参形状保持不变（既有契约与测试不受影响）。
+      ...(req.body?.confirmOpenQuestion === true ? { confirmOpenQuestion: true } : {})
     });
     return res.status(result.status === 'processing' ? 202 : 200).json({ success: true, data: result });
   } catch (error: any) {
@@ -1424,7 +1608,9 @@ router.post('/sessions/:sessionId/peer/messages', async (req: any, res) => {
 
     const { message } = req.body;
 
-    if (!message) {
+    // #210：伴学端点与主消息端点同口径——纯空白不是一次真实回合，
+    // 裸判空会让 '' / '   ' / '\n\t ' 落库空消息并触发一次付费模型调用。
+    if (typeof message !== 'string' || message.trim().length === 0) {
       return sendValidationError(res, '缺少消息内容');
     }
 
@@ -1473,30 +1659,22 @@ router.get('/sessions/active', async (req: any, res) => {
     const { taskId } = req.query;
 
     const sessions = await aiTeachingCoordinator.getSessionHistory(userId);
-    const activeSessions = sessions.filter(s => s.status === 'active');
-    
+    // 2026-11-04：可继续的课堂不止 active——离开课堂即 paused、超时待恢复为 timeout，
+    // 三者都是 startSession 可恢复的状态；只认 active 会让「继续当前任务」进入的课堂在面板两档整体缺席。
+    const activeSessions = sessions.filter(s => ['active', 'paused', 'timeout'].includes(s.status));
+
+    // 活跃度分档（2026-11-03）：lastActiveAt = 每会话最近一条消息时间；activity 与断线恢复窗口同源。
+    // 投影逻辑在 session-activity.ts（本文件受超大文件棘轮约束，只许缩短）。
     if (taskId) {
       const filtered = activeSessions
         .filter(s => s.taskId === taskId)
-        .map(s => ({
-          sessionId: s.id,
-          subject: s.subject,
-          topic: s.topic,
-          startTime: s.startTime,
-          messageCount: s.messageCount,
-        }));
+        .map(s => projectActiveSession(s));
       return res.json({ success: true, data: filtered });
     }
 
     res.json({
       success: true,
-      data: activeSessions.map(s => ({
-        sessionId: s.id,
-        subject: s.subject,
-        topic: s.topic,
-        startTime: s.startTime,
-        messageCount: s.messageCount,
-      })),
+      data: activeSessions.map(s => projectActiveSession(s)),
     });
   } catch (error: any) {
     logger.error('获取活跃会话失败:', error);

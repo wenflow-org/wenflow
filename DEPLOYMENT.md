@@ -4,7 +4,7 @@
 
 | 软件 | 版本 | 说明 |
 |------|------|------|
-| Node.js | 22.23.4+ | 运行环境（engines 要求 `>=22.23.4`；22.23.4 起修复 2026-10 安全批次） |
+| Node.js | 22.23.4+ | 运行环境（`engines` 要求 `>=22.23.4`，含安全修复） |
 | npm | 9+ | 包管理器 |
 | Git | 2.x | 版本控制 |
 | Nginx | 最新稳定版 | 可选，仅 `-UseNginx` 模式需要 |
@@ -103,11 +103,48 @@ cd backend
 
 说明：该脚本会检查 Docker/Compose v2，交互式引导补齐 `backend/.env`（JWT_SECRET、Keyring、AI 密钥、管理员账号），适配 nginx 端口与 `FRONTEND_URL`/`CORS_ORIGIN` 后执行 `docker compose up -d --build`。支持环境变量非交互传入（`JWT_SECRET`、`AI_API_KEY`、`SECRET_ENCRYPTION_KEYS` 等），也支持 `NGINX_PORT` 覆盖默认 80 端口。
 
-自定义域名部署：`nginx.docker.conf` 的 `server_name` 需按域名修改后重新构建；反向代理与健康检查细节见下文「常见问题」。
+Compose 默认发布到 `127.0.0.1`，适合本机试用。远程访问请在宿主机用反向代理提供 HTTPS，并转发至 `127.0.0.1:<NGINX_PORT>`。将 `backend/.env` 中的 `FRONTEND_URL` 和 `CORS_ORIGIN` 配置为外部 HTTPS 地址。生产登录使用 Secure Cookie，浏览器必须通过 HTTPS 访问远程入口。
+
+Compose 首次启动会把镜像附带的提示词初始化到持久卷的 `/app/data/prompts`。后续容器重建会保留管理台已发布的文件，镜像附带的新文件会补入，新版本的已有文件需要通过提示词发布流程合入。
+
+路径质量评审在后台运行，不影响正常路径交付。仅在隔离实验环境设置 `VIRTUAL_PATH_REVIEW_EXPERIMENT=1`，用于比较虚拟学员路径的原版和一次返工版；返工版不会覆盖已交付路径。
 
 ---
 
 ## 配置说明
+
+### 从 0 到可用：必需与可选配置
+
+全新部署到完整可用，配置分三档。**核心学习闭环（澄清目标 → 生成路径 → 回合式上课）只依赖第 1 档**；其余家族不配置时按 documented 语义降级，不阻断启动。
+
+**第 1 档：必需（缺了起不来或核心闭环不可用）**
+
+| 配置 | 怎么配 | 不配的后果 |
+|------|--------|-----------|
+| `backend/.env` | Windows 用 `npm run env:setup` 向导生成；Linux/macOS 复制 `.env.example` 后手工生成 JWT/密钥环（见 README 快速开始第 3 步） | 启动脚本直接退出 |
+| `JWT_SECRET` | 向导可自动生成（≥32 位随机串） | 启动校验失败 |
+| `AI_API_URL` / `AI_API_KEY` / `AI_MODEL` / `AI_MODEL_REASONING` | 向导第 2-4 问；密钥换成所选 provider 的真实值 | Windows `npm run dev` 在空 key/占位值时启动前拦截；后端进程本身可空 key 启动，但 `/readyz` 的 `aiConfiguration` 报 warning，**所有 AI 调用不可用**——目标对话、路径生成、课堂全部无响应 |
+| 初始管理员 | 开发环境不配 `INIT_ADMIN_PASSWORD` 时用内置默认 `ChangeMe_2026_Admin`；生产必须显式设置（≥12 位含大小写与数字） | 生产留空则跳过创建，无管理员可登录 |
+| 数据库 | 默认 `DATABASE_URL=file:./dev.db` + `SYSTEM_DATABASE_URL=file:../system.db`，SQLite 零外部依赖；`npm run dev` 内置迁移部署 | — |
+
+首次启动自动完成、**无需任何配置**：双库迁移、核心 prompts 同步（`core/*.yaml` → 数据库 ACTIVE 镜像）、初始管理员创建、学习者卡库自动种子 200 张默认金标卡（仅卡库为空时；`WENFLOW_SEED_LEARNER_CARDS=false` 可关闭）。
+
+**第 2 档：按需增强（不配 → 对应能力整体降级，fail-open，不报错）**
+
+| 家族 | 环境变量 | 配置后提供 | 不配的降级行为 |
+|------|----------|-----------|---------------|
+| 基础设施模型 · Embedding | `EMBEDDING_API_URL/KEY/MODEL`（默认 `BAAI/bge-m3`） | 资料语义检索、语义打包、向量侧车 | 回退关键词/窗口路径；也可在管理端「模型与接入 → 基础设施模型」配置（优先生效） |
+| 基础设施模型 · Rerank | `RERANK_API_URL/KEY/MODEL`（默认 `BAAI/bge-reranker-v2-m3`；密钥留空沿用 Embedding 的） | 召回后语义重排 | 同上 |
+| 决策模型（decision-gate） | `DECISION_PROVIDER`（默认 `alibaba`）+ 对应密钥 | 资料质量闸门的判定 | 闸门自动按放行处理，不阻塞路径生成 |
+| 联网搜索 / 抓取 | `SEARCH_*` / `FETCH_*`（TinyFish 免费） | 目标资料采集（找 URL + 取正文） | 资料采集外挂不可用，其余流程正常 |
+| 生图 | `IMAGE_PROVIDER/URL/KEY/MODEL` | 插件生图外挂 | 插件页显示不可用 |
+| 离线质量评审 | `OFFLINE_EVAL_*` | 课堂/路径质量离线评审 | 评审不可用，不影响在线教学 |
+
+**第 3 档：访问拓扑（本机玩可全部默认；远程/反代必改）**
+
+`CORS_ORIGIN`（去掉尾部 `/`）、`TRUST_PROXY`（直连后端的代理 IP/CIDR，禁止 `true`）、`ADMIN_ACCESS_MODE`（`private` 默认 = 本机+局域网）、`ADMIN_ALLOWED_IPS`、`FRONTEND_URL`。
+
+判定是否配够：`npm run doctor`（只读体检）与 `/readyz`（`aiConfiguration=warning` 即第 1 档 AI 密钥未配真实值）。
 
 ### 后端配置（`backend/.env`）
 
@@ -118,6 +155,8 @@ cd backend
 npm run env:setup
 ```
 
+> 该向导依赖 Windows PowerShell；Linux/macOS 请按 README「快速开始」第 3 步复制 `backend/.env.example` 并生成 `JWT_SECRET` / `SECRET_ENCRYPTION_KEYS`。
+
 常用关键项：
 
 | 配置项 | 说明 | 示例 |
@@ -126,7 +165,12 @@ npm run env:setup
 | `SECRET_ENCRYPTION_CURRENT_KEY_ID` | 当前数据库 Secret 加密 Key ID | `v1` |
 | `SECRET_ENCRYPTION_KEYS` | `keyId:32字节Base64` Keyring，生产必填 | `v1:base64-key` |
 | `AI_API_URL` | AI 服务地址 | `https://api.deepseek.com` |
-| `AI_API_KEY` | AI API 密钥 | `sk-xxx` |
+| `AI_API_KEY` | AI API 密钥（对话/推理/评测 LLM 网关共用的主密钥） | `sk-xxx` |
+| `AI_MODEL` / `AI_MODEL_REASONING` | 对话与推理槽默认模型（评测槽沿用对话槽） | `deepseek-v4.1-flash` |
+| `EMBEDDING_API_URL` / `EMBEDDING_MODEL` | 基础设施模型：向量化（资料语义层；不配则 fail-open 回退关键词） | `https://…/v1`、`BAAI/bge-m3` |
+| `RERANK_API_URL` / `RERANK_MODEL` | 基础设施模型：重排（密钥留空沿用 `EMBEDDING_API_KEY`） | `BAAI/bge-reranker-v2-m3` |
+| `DECISION_PROVIDER` | 决策模型 provider 降级链（资料质量闸门） | `alibaba` |
+| `SEARCH_API_KEY` / `FETCH_API_KEY` | 联网搜索与抓取外挂密钥（TinyFish 免费） | `tfk-…` |
 | `DATABASE_URL` | 本地 SQLite 数据库路径 | `file:./dev.db` |
 | `CORS_ORIGIN` | 允许来源（逗号分隔） | `https://demo.example.com` |
 | `FRONTEND_URL` | 前端主地址 | `https://demo.example.com` |
@@ -287,7 +331,7 @@ Copy-Item frontend/.env.example frontend/.env
 
 ---
 
-## 单实例约束（架构优化批 #3）
+## 单实例约束
 
 后端**只允许单实例运行**（同一数据库一个进程），启动时会做单实例断言：以主库文件路径为键在 `backend/.runtime/` 持锁，检测到另一实例在跑（含换端口共享同一 SQLite 的情形）将**拒绝启动**并输出在跑实例的 PID 与端口。
 
@@ -319,7 +363,7 @@ INIT_ADMIN_PASSWORD=CHANGE_ME_before_deploy
 - 首次启动会校验密码强度：少于 12 位、缺少大小写字母或数字、或使用文档示例口令都会导致启动失败
 - 建议首次登录后立即修改密码
 
-详见 [`admin-guide.md`](admin-guide.md)。
+详见 [`doc/ADMIN_OPERATIONS_MANUAL.md`](doc/ADMIN_OPERATIONS_MANUAL.md)。
 
 ---
 
@@ -429,9 +473,6 @@ wenflow/
 ## 相关文档
 
 - `README.md`
-- `admin-guide.md`（管理员账户与登录安全）
+- `doc/ADMIN_OPERATIONS_MANUAL.md`（管理员账户、登录安全与运营手册）
 
 ---
-
-*文档版本：v3.2*
-*最后更新：2026-08-05*

@@ -8,17 +8,19 @@
  */
 
 import { type Router, type Request } from 'express';
-import { findRecentProfilesForHints, findProfileById, updateProfileJsonField } from '../../services/virtual-lab/virtual-learner-profile.repo';
+import { findRecentProfilesForHints, findProfileById, updateStoryPoolLocked } from '../../services/virtual-lab/virtual-learner-profile.repo';
 import { findSessionsForStoryUsage } from '../../services/virtual-lab/virtual-session.repo';
 import { logger } from '../../utils/logger';
-import { virtualLearnerPersonaDesignerDefinition } from '../../skills/virtual-learner-persona-designer';
-import { virtualLearnerScenarioDesignerDefinition } from '../../skills/virtual-learner-scenario-designer';
+import { virtualLearnerPersonaDesignerDefinition } from '../../skills/simulation-persona-designer';
+import { virtualLearnerScenarioDesignerDefinition } from '../../skills/simulation-scenario-designer';
 import { executeSkill } from '../../skills';
 import { buildLearnerStoryHints, buildStoryDirectionHints } from '../../services/virtual-lab/story-chapter.service';
 import { attachMaterialsToLearner } from '../../services/virtual-lab/card-import.service';
+import { anchorPersonaIdentity } from '../../services/virtual-lab/persona-identity-anchor';
 import { parseJson, normalizeStoryPoolData, ensureProfileStoryPool, isSameStory } from '../../virtual-lab/session-factory';
 import type { VirtualSessionRow } from '../../virtual-lab/vlab-types';
 import { parseStoryContext } from './virtual-learners.projections';
+import { buildSamplingDirectives } from '../../virtual-lab/learner-sampling';
 
 // ===== 原 virtual-learners.ts L188–L251 =====
 /**
@@ -164,11 +166,32 @@ router.post('/generate-persona', async (req: Request, res) => {
       candidatePersonas: Array.isArray(candidatePersonas) && candidatePersonas.length ? candidatePersonas : undefined,
       recentPersonaHints: personaHints,
       existingPersonaSeed,
+      // C3：单次生成也由代码掷分层坐标；existingPersonaSeed 已有的档位提示词会保留。
+      samplingDirectives: buildSamplingDirectives(
+        Math.floor(Math.random() * 12),
+        { student: sampleType === 'student' ? true : undefined }
+      ),
     });
+
+    // 身份锚定（2026-11-13 5/5 并发实证：模型会无视 existingPersonaSeed 换职业/生活史）。
+    // 只覆盖身份字段，行为字段保留模型生成；漂移留痕便于后台审计。
+    const anchored = anchorPersonaIdentity(
+      (result as Record<string, unknown> | null)?.personaSeed,
+      existingPersonaSeed,
+    );
+    if (anchored.drift.length > 0) {
+      logger.warn('[generate-persona] 人设身份漂移，已按 existingPersonaSeed 锚定', {
+        drift: anchored.drift,
+      });
+    }
 
     res.json({
       success: true,
-      data: result,
+      data: {
+        ...(result as Record<string, unknown> | null),
+        personaSeed: anchored.personaSeed,
+        identityDrift: anchored.drift,
+      },
     });
   } catch (error) {
     logger.error('AI生成虚拟学习者身份失败:', error);
@@ -213,24 +236,33 @@ router.post('/:id/draft-profile', async (req: Request, res) => {
 
     const existingProfile = parseJson<Record<string, unknown>>(profile.profile, {});
     const existingTraits = parseJson<Record<string, unknown>>(profile.personalityTraits, {});
+    const personaSeedInput = {
+      ...existingProfile,
+      personalityTraits: existingTraits,
+      learningGoal: profile.learningGoal,
+    };
     const result = await executeSkill(virtualLearnerPersonaDesignerDefinition, {
       preferredLevels: profile.knowledgeLevel ? [profile.knowledgeLevel] : undefined,
-      existingPersonaSeed: {
-        ...existingProfile,
-        personalityTraits: existingTraits,
-        learningGoal: profile.learningGoal,
-      }
+      existingPersonaSeed: personaSeedInput,
     });
 
-    const personaSeed = result?.personaSeed;
+    const anchored = anchorPersonaIdentity(result?.personaSeed, personaSeedInput);
+    const personaSeed = result?.personaSeed ? anchored.personaSeed : null;
     if (!personaSeed) {
       return res.status(500).json({ success: false, error: '增强画像生成失败' });
+    }
+    if (anchored.drift.length > 0) {
+      logger.warn('[draft-profile] 人设身份漂移，已按 existingPersonaSeed 锚定', {
+        virtualProfileId: id,
+        drift: anchored.drift,
+      });
     }
 
     res.json({
       success: true,
       data: {
         generatedProfile: personaSeed,
+        identityDrift: anchored.drift,
       }
     });
   } catch (error) {
@@ -281,7 +313,7 @@ router.post('/:id/draft-stories', async (req: Request, res) => {
     if (!Array.isArray(personaSeedForStory.struggleConcepts) || !personaSeedForStory.struggleConcepts.length) personaSeedForStory.struggleConcepts = ['方法不清晰'];
     if (!Array.isArray(personaSeedForStory.emotionalTriggers) || !personaSeedForStory.emotionalTriggers.length) personaSeedForStory.emotionalTriggers = ['遇到挫折'];
     if (!Array.isArray(personaSeedForStory.failurePatterns) || !personaSeedForStory.failurePatterns.length) personaSeedForStory.failurePatterns = ['半途而废'];
-    if (!['internal', 'external', 'both', 'none'].includes(String(personaSeedForStory.motivationType || ''))) personaSeedForStory.motivationType = 'internal';
+    if (!['career', 'interest', 'necessity', 'social'].includes(String(personaSeedForStory.motivationType || ''))) personaSeedForStory.motivationType = 'career';
     if (!['minimal', 'moderate', 'abundant'].includes(String(personaSeedForStory.availableTime || ''))) personaSeedForStory.availableTime = 'moderate';
 
     const result = await executeSkill(virtualLearnerScenarioDesignerDefinition, {
@@ -310,9 +342,8 @@ router.post('/:id/draft-stories', async (req: Request, res) => {
         storyPool: [...existingStoryPool, storyWithStatus],
       });
       const updatedStoryPool = normalizedUpdated.storyPool;
-      const updatedProfile = normalizedUpdated.profileData;
 
-      await updateProfileJsonField(id, JSON.stringify(updatedProfile));
+      await updateStoryPoolLocked(id, updatedStoryPool);
 
       logger.info('[admin-generate-stories] 故事已自动持久化', {
         virtualProfileId: id,
@@ -428,9 +459,7 @@ router.put('/:id/stories/:storyIndex', async (req: Request, res) => {
       ...profileData,
       storyPool: updatedStoryPool,
     });
-    const updatedProfile = normalizedUpdated.profileData;
-
-    await updateProfileJsonField(id, JSON.stringify(updatedProfile));
+    await updateStoryPoolLocked(id, normalizedUpdated.storyPool);
 
     res.json({
       success: true,
@@ -488,9 +517,7 @@ router.delete('/:id/stories/:storyIndex', async (req: Request, res) => {
       ...profileData,
       storyPool: updatedStoryPool,
     });
-    const updatedProfile = normalizedUpdated.profileData;
-
-    await updateProfileJsonField(id, JSON.stringify(updatedProfile));
+    await updateStoryPoolLocked(id, normalizedUpdated.storyPool);
 
     res.json({
       success: true,

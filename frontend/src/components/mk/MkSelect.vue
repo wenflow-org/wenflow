@@ -13,6 +13,7 @@
       'mk-select--open': open,
       'mk-select--sm': size === 'sm',
       'mk-select--block': block,
+      'mk-select--borderless': borderless,
       'mk-select--error': error,
       'mk-select--disabled': disabled
     }"
@@ -38,36 +39,38 @@
       </span>
       <ChevronDown :size="12" :stroke-width="2" aria-hidden="true" />
     </button>
-    <ul
-      v-show="open"
-      :id="menuId"
-      ref="menuEl"
-      class="mk-listbox-pop mk-select__menu"
-      :style="popStyle"
-      role="listbox"
-    >
-      <li
-        v-for="(o, i) in options"
-        :id="optionId(i)"
-        :key="keyOf(o.value)"
-        :data-value="keyOf(o.value)"
-        class="mk-listbox-opt"
-        :class="{ 'is-active': i === activeIndex, 'is-selected': isSelected(o) }"
-        role="option"
-        :aria-selected="isSelected(o)"
-        @mouseenter="activeIndex = i"
-        @click="choose(o)"
+    <Teleport to="body">
+      <ul
+        v-show="open"
+        :id="menuId"
+        ref="menuEl"
+        class="mk-listbox-pop mk-select__menu"
+        :style="popStyle"
+        role="listbox"
       >
-        <span class="mk-listbox-opt__label" :title="o.label">{{ o.label }}</span>
-        <Check v-if="isSelected(o)" :size="13" :stroke-width="2.2" aria-hidden="true" />
-      </li>
-      <!-- 无选项（如学习者没有学习路径）：弹层里给一行占位，而不是展开一个空框 -->
-      <li
-        v-if="!options.length"
-        class="mk-listbox-opt mk-select__empty"
-        role="presentation"
-      >{{ placeholder }}</li>
-    </ul>
+        <li
+          v-for="(o, i) in options"
+          :id="optionId(i)"
+          :key="keyOf(o.value)"
+          :data-value="keyOf(o.value)"
+          class="mk-listbox-opt"
+          :class="{ 'is-active': i === activeIndex, 'is-selected': isSelected(o) }"
+          role="option"
+          :aria-selected="isSelected(o)"
+          @mouseenter="activeIndex = i"
+          @click="choose(o)"
+        >
+          <span class="mk-listbox-opt__label" :title="o.label">{{ o.label }}</span>
+          <Check v-if="isSelected(o)" :size="13" :stroke-width="2.2" aria-hidden="true" />
+        </li>
+        <!-- 无选项（如学习者没有学习路径）：弹层里给一行占位，而不是展开一个空框 -->
+        <li
+          v-if="!options.length"
+          class="mk-listbox-opt mk-select__empty"
+          role="presentation"
+        >{{ placeholder }}</li>
+      </ul>
+    </Teleport>
   </div>
 </template>
 
@@ -106,6 +109,8 @@ const props = withDefaults(defineProps<{
   mono?: boolean
   /** 撑满父容器（表单字段） */
   block?: boolean
+  /** 无边框轻量档（2026-11-05 去肥胖化）：筛选/排序不再套描边盒子，只留文字 + 箭头 */
+  borderless?: boolean
   /** 校验失败态（替代旧 select 上的 is-err / mk-field--error） */
   error?: boolean
 }>(), {
@@ -114,6 +119,7 @@ const props = withDefaults(defineProps<{
   size: 'md',
   mono: false,
   block: false,
+  borderless: false,
   error: false
 })
 const emit = defineEmits<{

@@ -31,6 +31,46 @@ describe('repairContradictedPassedVerdict', () => {
     expect(repairContradictedPassedVerdict(reply)).toBe(reply);
   });
 
+  it('句首垫话后否决也要修（独立评审 P2：开头锚定会漏）', () => {
+    const reply = '好的，这道题不对——A 还是没答到点上。再想想「暖风一直吹」暗示了什么？';
+    const out = repairContradictedPassedVerdict(reply);
+    expect(out).toContain('对，这道答对了');
+    expect(out).not.toContain('这道题不对');
+    expect(out).toContain('暗示了什么？');
+  });
+
+  it('首句是问句时不修（「答错了吗？」是提问不是否决）', () => {
+    const reply = '我看看，你答错了吗？我们再核对一遍选项。';
+    expect(repairContradictedPassedVerdict(reply)).toBe(reply);
+  });
+
+  it('否定词前有「没/不」时不算否决（「没答错」「没选错」是肯定）', () => {
+    const first = '很好，这道题你没答错，思路很清楚。';
+    const second = '对，这次没选错。接下来看第二组。';
+    expect(repairContradictedPassedVerdict(first)).toBe(first);
+    expect(repairContradictedPassedVerdict(second)).toBe(second);
+  });
+
+  it('后面句子里的否决不误判（只检查首句）', () => {
+    const reply = '对，这道答对了。如果不对，我们再看第二组。';
+    expect(repairContradictedPassedVerdict(reply)).toBe(reply);
+  });
+
+  it('逗号分隔设问不误杀：「对不对」含子串不对', () => {
+    const reply = '这道题的答案对不对，你再确认一下然后我们继续。';
+    expect(repairContradictedPassedVerdict(reply)).toBe(reply);
+  });
+
+  it('逗号分隔让步不误杀：「就不对了」含子串不对', () => {
+    const reply = '如果这道选 C 就不对了，我们再来一遍。';
+    expect(repairContradictedPassedVerdict(reply)).toBe(reply);
+  });
+
+  it('OPENING 疑问句豁免：首句「这道题不对吗？」不修', () => {
+    const reply = '这道题不对吗？我们再核对一遍选项。';
+    expect(repairContradictedPassedVerdict(reply)).toBe(reply);
+  });
+
   it('退化输入原样返回', () => {
     expect(repairContradictedPassedVerdict('')).toBe('');
     expect(repairContradictedPassedVerdict(null)).toBe(null);
@@ -39,14 +79,16 @@ describe('repairContradictedPassedVerdict', () => {
 });
 
 describe('护栏接线（源码守卫）', () => {
-  const engineSource = fs.readFileSync(
-    path.join(__dirname, '..', 'teaching-turn-engine.ts'),
-    'utf-8'
-  );
+  // 回复护栏已拆到 teaching-turn-reply-guards.ts（2026-11-27）；接线与实现分别落在两个文件，
+  // 源码守卫合并读取。
+  const engineSource = [
+    fs.readFileSync(path.join(__dirname, '..', 'teaching-turn-engine.ts'), 'utf-8'),
+    fs.readFileSync(path.join(__dirname, '..', 'teaching-turn-reply-guards.ts'), 'utf-8'),
+  ].join('\n');
 
   it('引擎在 passed=true 的提交轮调用对称护栏并记录遥测', () => {
     expect(engineSource).toContain('repairContradictedPassedVerdict');
     expect(engineSource).toContain("faultCategory: 'MODEL_NEGATION_ON_PASSED_CHECKPOINT'");
-    expect(engineSource).toContain('options.checkpointJudgement.passed === true');
+    expect(engineSource).toContain('checkpointJudgement.passed === true');
   });
 });

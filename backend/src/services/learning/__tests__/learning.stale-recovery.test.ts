@@ -10,11 +10,17 @@ const mockPrisma: any = {
     updateMany: jest.fn()
   },
   milestones: {
-    findMany: jest.fn()
+    findMany: jest.fn(),
+    findFirst: jest.fn(),
+    count: jest.fn()
   },
   $transaction: jest.fn()
 }
 const mockRunBackgroundTask = jest.fn()
+
+// 本套件测的是 eager（一次性全量）恢复语义；渐进式默认开启后，空白未来阶段是正常状态，
+// 这些断言不再适用。显式关掉开关，保留 eager 路径的回归覆盖。
+process.env.PROGRESSIVE_STAGE_DESIGN = '0'
 
 jest.mock('../../../config/database', () => ({ __esModule: true, default: mockPrisma }))
 jest.mock('../../../utils/logger', () => ({
@@ -30,7 +36,7 @@ jest.mock('../../learner/LearnerProjectionService', () => ({ learnerProjectionSe
 jest.mock('../../learner/LearnerProgressService', () => ({ learnerProgressService: {} }))
 jest.mock('../../background-task-tracker.service', () => ({ runBackgroundTask: mockRunBackgroundTask }))
 jest.mock('../../../skills', () => ({ executeSkill: jest.fn() }))
-jest.mock('../../../skills/stage-designer', () => ({ stageDesignerDefinition: {} }))
+jest.mock('../../../skills/path-task-design', () => ({ stageDesignerDefinition: {} }))
 jest.mock('../../../skills/path-planning', () => ({ pathAgentDefinition: {} }))
 
 import learningService from '../learning.service'
@@ -53,6 +59,7 @@ describe('LearningService stale core recovery', () => {
     ;(learningService as any).pathTemplateMemo?.clear?.()
     mockPrisma.learning_paths.findMany.mockResolvedValue([])
     mockPrisma.milestones.findMany.mockResolvedValue([])
+    mockPrisma.milestones.count.mockResolvedValue(0)
     mockPrisma.$transaction.mockImplementation(async (callback: any) => callback(mockPrisma))
     jest.spyOn(learningService as any, 'updatePathGenerationStatus').mockResolvedValue(undefined)
   })
@@ -188,6 +195,97 @@ describe('LearningService stale core recovery', () => {
     expect(mockPrisma.learning_paths.findMany.mock.calls[0][0]).not.toHaveProperty('take')
   })
 
+  it('#238：generating + 非空 activeRun，但 run 已 succeeded → 回收为 active', async () => {
+    mockPrisma.path_generation_runs.findMany.mockResolvedValue([])
+    mockPrisma.learning_paths.findMany.mockResolvedValue([
+      { id: 'path-1', activeGenerationRun: { id: 'run-1', status: 'succeeded', phase: 'stageDesign', finishedAt: null } }
+    ])
+    mockPrisma.milestones.count.mockResolvedValue(12)
+
+    await expect(learningService.recoverStaleGeneratingPaths()).resolves.toBe(1)
+
+    // 语义订正（#238 续）：终态集合补上 'failed' —— 租约分支对 stageDesign 只写 _generation，
+    // 进程崩溃导致的 lease 过期同样把行留在 generating，漏掉 failed 就还是死局。
+    expect(mockPrisma.learning_paths.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        status: 'generating',
+        activeGenerationRunId: { not: null },
+        activeGenerationRun: { status: { in: ['succeeded', 'cancelled', 'failed'] } }
+      })
+    }))
+    expect(mockPrisma.learning_paths.updateMany).toHaveBeenCalledWith({
+      where: { id: 'path-1', status: 'generating', activeGenerationRunId: 'run-1' },
+      data: { status: 'active', updatedAt: expect.any(Date) }
+    })
+  })
+
+  it('#238：终态 run 但一个里程碑都没有 → 回收为 failed（空壳不谎称可学）', async () => {
+    mockPrisma.path_generation_runs.findMany.mockResolvedValue([])
+    mockPrisma.learning_paths.findMany.mockResolvedValue([
+      { id: 'path-1', activeGenerationRun: { id: 'run-1', status: 'cancelled', phase: 'core', finishedAt: null } }
+    ])
+    mockPrisma.milestones.count.mockResolvedValue(0)
+
+    await expect(learningService.recoverStaleGeneratingPaths()).resolves.toBe(1)
+
+    expect(mockPrisma.learning_paths.updateMany).toHaveBeenCalledWith({
+      where: { id: 'path-1', status: 'generating', activeGenerationRunId: 'run-1' },
+      data: { status: 'failed', updatedAt: expect.any(Date) }
+    })
+  })
+
+  it('#238：stageDesign 租约过期（run=failed）且骨架已有里程碑 → 复位 active', async () => {
+    mockPrisma.path_generation_runs.findMany.mockResolvedValue([])
+    mockPrisma.learning_paths.findMany.mockResolvedValue([
+      { id: 'path-1', activeGenerationRun: { id: 'run-1', status: 'failed', phase: 'stageDesign', finishedAt: null } }
+    ])
+    mockPrisma.milestones.count.mockResolvedValue(6)
+
+    await expect(learningService.recoverStaleGeneratingPaths()).resolves.toBe(1)
+
+    expect(mockPrisma.learning_paths.updateMany).toHaveBeenCalledWith({
+      where: { id: 'path-1', status: 'generating', activeGenerationRunId: 'run-1' },
+      data: { status: 'active', updatedAt: expect.any(Date) }
+    })
+  })
+
+  it('#238：core run 失败但库里还留着旧里程碑 → 仍落 failed（主结构没成，不得谎称可学）', async () => {
+    mockPrisma.path_generation_runs.findMany.mockResolvedValue([])
+    mockPrisma.learning_paths.findMany.mockResolvedValue([
+      { id: 'path-1', activeGenerationRun: { id: 'run-1', status: 'failed', phase: 'core', finishedAt: null } }
+    ])
+    mockPrisma.milestones.count.mockResolvedValue(5)
+
+    await expect(learningService.recoverStaleGeneratingPaths()).resolves.toBe(1)
+
+    expect(mockPrisma.learning_paths.updateMany).toHaveBeenCalledWith({
+      where: { id: 'path-1', status: 'generating', activeGenerationRunId: 'run-1' },
+      data: { status: 'failed', updatedAt: expect.any(Date) }
+    })
+  })
+
+  it('#238：run 刚刚终结（60s 宽限内）→ 本轮不动，避免与收尾事务抢写', async () => {
+    mockPrisma.path_generation_runs.findMany.mockResolvedValue([])
+    mockPrisma.learning_paths.findMany.mockResolvedValue([
+      {
+        id: 'path-1',
+        activeGenerationRun: {
+          id: 'run-1',
+          status: 'succeeded',
+          phase: 'stageDesign',
+          finishedAt: new Date(Date.now() - 10 * 1000)
+        }
+      }
+    ])
+    mockPrisma.milestones.count.mockResolvedValue(12)
+
+    await expect(learningService.recoverStaleGeneratingPaths()).resolves.toBe(0)
+
+    expect(mockPrisma.learning_paths.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: 'active' })
+    }))
+  })
+
   it('P4：预检失败也会把重试计数落库（修复每分钟无限重试）', async () => {
     setRetrySweepCandidate(stageDesignCandidate())
     const queue = jest.spyOn(learningService as any, 'queuePathEnrichmentRetry')
@@ -318,6 +416,95 @@ describe('LearningService stale core recovery', () => {
     await expect(learningService.retryEligibleFailedPathPreparations()).resolves.toBe(0)
 
     expect(append).not.toHaveBeenCalled()
+  })
+
+  it('渐进式：生成在途时轮询不得追加——60s 轮询不能顶掉正在跑的 stageDesign run（2026-11-21 双跑实测）', async () => {
+    process.env.PROGRESSIVE_STAGE_DESIGN = '1'
+    try {
+      const recent = new Date().toISOString()
+      const candidate = {
+        ...stageDesignCandidate(),
+        // stageDesign processing + 刚更新 → 在途判定成立（run 活跃未过期、processing 未 stale）
+        aiPromptTemplate: JSON.stringify({ _generation: { stageDesign: 'processing', updatedAt: recent } }),
+        activeGenerationRunId: 'run-in-flight',
+        updatedAt: new Date(recent)
+      }
+      setRetrySweepCandidate(candidate)
+      mockPrisma.path_generation_runs.findFirst.mockResolvedValue({
+        id: 'run-in-flight',
+        phase: 'stageDesign',
+        status: 'processing',
+        leaseExpiresAt: new Date(Date.now() + 5 * 60 * 1000)
+      })
+      // 渐进目标：最早未完成阶段还没有子任务（设计在途、子任务收尾才落库）
+      mockPrisma.milestones.findFirst.mockResolvedValue({ id: 'ms-next', subtasks: [] })
+      const append = jest.spyOn(learningService as any, 'queuePathEnrichmentAppend')
+      const replace = jest.spyOn(learningService as any, 'queuePathEnrichmentRetry')
+
+      await expect(learningService.retryEligibleFailedPathPreparations()).resolves.toBe(0)
+
+      expect(append).not.toHaveBeenCalled()
+      expect(replace).not.toHaveBeenCalled()
+    } finally {
+      process.env.PROGRESSIVE_STAGE_DESIGN = '0'
+    }
+  })
+
+  it('渐进式：在途 run 已过期（租约超时）→ 追加自愈照常生效', async () => {
+    process.env.PROGRESSIVE_STAGE_DESIGN = '1'
+    try {
+      const oldIso = new Date(Date.now() - 10 * 60 * 1000).toISOString()
+      const candidate = {
+        ...stageDesignCandidate(),
+        aiPromptTemplate: JSON.stringify({ _generation: { stageDesign: 'processing', updatedAt: oldIso } }),
+        activeGenerationRunId: 'run-stale',
+        updatedAt: new Date(oldIso)
+      }
+      setRetrySweepCandidate(candidate)
+      mockPrisma.path_generation_runs.findFirst.mockResolvedValue({
+        id: 'run-stale',
+        phase: 'stageDesign',
+        status: 'processing',
+        leaseExpiresAt: new Date(Date.now() - 60 * 1000)
+      })
+      mockPrisma.milestones.findFirst.mockResolvedValue({ id: 'ms-next', subtasks: [] })
+      jest.spyOn(learningService as any, 'getEnrichmentRetryReferenceTime').mockReturnValue(0)
+      const append = jest.spyOn(learningService as any, 'queuePathEnrichmentAppend')
+        .mockResolvedValue({ retryCount: 1, runId: 'run-append' })
+
+      await expect(learningService.retryEligibleFailedPathPreparations()).resolves.toBe(1)
+
+      expect(append).toHaveBeenCalledWith(expect.objectContaining({ id: 'path-1' }), expect.anything(), ['ms-next'])
+    } finally {
+      process.env.PROGRESSIVE_STAGE_DESIGN = '0'
+    }
+  })
+
+  it('渐进式：无在途生成且下一阶段空白 → 轮询追加自愈照常补齐', async () => {
+    process.env.PROGRESSIVE_STAGE_DESIGN = '1'
+    try {
+      const oldIso = new Date(Date.now() - 10 * 60 * 1000).toISOString()
+      const candidate = {
+        ...stageDesignCandidate(),
+        aiPromptTemplate: JSON.stringify({ _generation: { stageDesign: 'failed', stageDesignRetryCount: 3, updatedAt: oldIso } }),
+        activeGenerationRunId: null,
+        updatedAt: new Date(oldIso)
+      }
+      setRetrySweepCandidate(candidate)
+      mockPrisma.path_generation_runs.findFirst.mockResolvedValue(null)
+      mockPrisma.milestones.findFirst.mockResolvedValue({ id: 'ms-next', subtasks: [] })
+      jest.spyOn(learningService as any, 'getEnrichmentRetryReferenceTime').mockReturnValue(0)
+      const append = jest.spyOn(learningService as any, 'queuePathEnrichmentAppend')
+        .mockResolvedValue({ retryCount: 1, runId: 'run-append' })
+      const replace = jest.spyOn(learningService as any, 'queuePathEnrichmentRetry')
+
+      await expect(learningService.retryEligibleFailedPathPreparations()).resolves.toBe(1)
+
+      expect(append).toHaveBeenCalledWith(expect.objectContaining({ id: 'path-1' }), expect.anything(), ['ms-next'])
+      expect(replace).not.toHaveBeenCalled()
+    } finally {
+      process.env.PROGRESSIVE_STAGE_DESIGN = '0'
+    }
   })
 })
 

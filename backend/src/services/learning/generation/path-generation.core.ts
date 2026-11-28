@@ -12,15 +12,21 @@ import { logger } from '../../../utils/logger';
 import { clampMilestonesWithLog } from './path-budget-clamp';
 import { ownerContextOverride } from './owner-context';
 import { withTransaction } from '../../../utils/with-transaction';
-import { executeSkill, executeSkillWithResult } from '../../../skills';
+import { executeSkill } from '../../../skills';
+import { runWithContext } from '../../../gateway/api-gateway/context';
+import { buildPathGenerationContext } from './generation-request-context';
 import { pathAgentDefinition } from '../../../skills/path-planning';
-import { pathReviewerDefinition } from '../../../skills/path-reviewer';
 import type { AgentInput } from '../../../agents/protocol';
 import { normalizeAgentOutput } from '../../../agents/output-normalizer';
 import { buildFramedNormalizedInput } from '../path-planning-hints';
 import { normalizePathDifficulty } from '../path-difficulty';
 import { sanitizeUserFacingText, detectBoilerplateClause } from '../user-facing-text';
-import { buildPathReviewerGoalContext } from '../path-reviewer-context';
+import {
+  auditMilestoneRationales,
+  isClarificationEnforceEnabled,
+} from '../goal-clarification-contract';
+import { buildPathReviewSnapshot, type PathReviewAnalysis } from './path-review-replan';
+import { buildPathReviewConfig } from './path-review-config';
 import {
   assertGenerationRunFence,
   PATH_GENERATION_LEASE_MS,
@@ -50,12 +56,15 @@ import type {
   PathCognitiveConcept,
   PathCognitiveDesign,
   PathSceneFraming,
+  PathTopology,
   NormalizedPathTask,
   NormalizedPathMilestone,
 } from '../learning.types';
 import { createDomainEvent } from '../../../events/contracts';
 import { enqueueDomainEvent } from '../../../events/outbox.repository';
+import { enqueuePathQualityReviewEvent, hashPathReviewSnapshot, PATH_REVIEW_REVIEWER_KIND } from '../../../events/path-quality-review-event';
 import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefreshService';
+import { resolvePathTopologyPolicy } from '../path-topology-policy';
 import { learnerProjectionService } from '../../learner/LearnerProjectionService';
 import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
 import { runBackgroundTask } from '../../background-task-tracker.service';
@@ -73,6 +82,71 @@ import {
 } from './run-lifecycle';
 import { enrichLearningPathWithAnderson } from './stage-enrichment';
 import { isProgressiveStageDesignEnabled } from './progressive-design';
+
+const PATH_TOPOLOGIES: readonly PathTopology[] = ['exploratory', 'builder', 'exam', 'diagnostic', 'subject'];
+
+/** 归一 path-planning 输出的拓扑；非法值返回 null（由调用方回退到定帧 hint / diagnostic）。 */
+export function normalizePathTopology(value: unknown): PathTopology | null {
+  return typeof value === 'string' && (PATH_TOPOLOGIES as readonly string[]).includes(value.trim())
+    ? value.trim() as PathTopology
+    : null;
+}
+
+/**
+ * 教材/多单元路径：删掉 milestone.goal 末尾的**全书级**括注（2026-11-25）。
+ *
+ * 判定不靠关键词清单，而是**对照本次输入里真实的 schoolAnchor.textbook**：
+ * 括注里出现用户给的书名/册次（或去掉版本括注后的主体）才删。这样：
+ * - 单元级括注（「（第 2 章 声现象）」）不会误删；
+ * - 没有 schoolAnchor 的路径不做任何文本手术（交给 prompt 约束，不猜）。
+ */
+export function stripSubjectBookAnchor(goal: string, textbook?: string | null): string {
+  const text = goal.trim();
+  if (!text.endsWith('）')) return goal;
+  const markers = bookMarkers(textbook);
+  if (markers.length === 0) return goal;
+  let depth = 0;
+  let start = -1;
+  for (let i = text.length - 1; i >= 0; i -= 1) {
+    if (text[i] === '）') depth += 1;
+    else if (text[i] === '（') {
+      depth -= 1;
+      if (depth === 0) { start = i; break; }
+    }
+  }
+  if (start < 0) return goal;
+  const inner = text.slice(start + 1, -1);
+  if (!markers.some((marker) => inner.includes(marker))) return goal;
+  const head = text.slice(0, start).replace(/[，,、；;\s]+$/u, '');
+  return head || text;
+}
+
+/** 从 schoolAnchor.textbook 抽出可用于比对的书名标记（全称 / 书名号内标题 / 去版次主体）。 */
+function bookMarkers(textbook?: string | null): string[] {
+  const raw = typeof textbook === 'string' ? textbook.trim() : '';
+  if (!raw) return [];
+  const markers = new Set<string>([raw]);
+  const title = raw.match(/《([^》]+)》/)?.[1]?.trim();
+  if (title && title.length >= 2) markers.add(title);
+  const base = raw.replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '').trim();
+  if (base) markers.add(base);
+  return [...markers].filter((marker) => marker.length >= 3);
+}
+
+/** 学科基准锚归一：只保留非空字符串、各截断到 4 条；全空返回 undefined（不落空壳键）。 */
+export function normalizeDomainAnchors(value: unknown): PathCognitiveDesign['domainAnchors'] {
+  if (!value || typeof value !== 'object') return undefined;
+  const pick = (raw: unknown): string[] => Array.isArray(raw)
+    ? raw.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean).slice(0, 4)
+    : [];
+  const anchors = {
+    canonicalModels: pick((value as any).canonicalModels),
+    canonicalArtifacts: pick((value as any).canonicalArtifacts),
+    commonMisconceptions: pick((value as any).commonMisconceptions),
+  };
+  const hasAny = anchors.canonicalModels.length || anchors.canonicalArtifacts.length || anchors.commonMisconceptions.length;
+  return hasAny ? anchors : undefined;
+}
 
 function normalizeCognitiveDesign(
   candidate: PathCognitiveDesign | null | undefined,
@@ -133,6 +207,8 @@ function normalizeCognitiveDesign(
     coreConcepts: normalizedConcepts,
     ...(candidate?.prerequisiteTree ? { prerequisiteTree: candidate.prerequisiteTree } : {}),
     ...(candidate?.loadProfile ? { loadProfile: candidate.loadProfile } : {}),
+    ...(candidate?.domainAnchors ? { domainAnchors: candidate.domainAnchors } : {}),
+    ...(candidate?.topology ? { topology: candidate.topology } : {}),
   };
 }
 
@@ -141,13 +217,13 @@ function normalizeMilestoneTasks(
   tasks: any[],
   conceptIds: string[]
 ): NormalizedPathTask[] {
-  const fallbackConceptId = conceptIds[0];
-
   return (Array.isArray(tasks) ? tasks : []).map((task: any) => {
     const requestedConceptId = typeof task?.linkedConcept === 'string' ? task.linkedConcept.trim() : '';
+    // #171-3②：不再用 conceptIds[0] 静默兜底——未命中已声明概念的任务概念直接置空，
+    // 由阶段概念（下方 normalizeMilestonesWithConcepts 的 coreConcept）兜底，避免塌缩到 concept-1。
     const linkedConcept = requestedConceptId && conceptIds.includes(requestedConceptId)
       ? requestedConceptId
-      : fallbackConceptId;
+      : undefined;
 
     return {
       title: task?.title || '',
@@ -161,20 +237,30 @@ function normalizeMilestoneTasks(
 }
 
 
-function normalizeMilestonesWithConcepts(milestonesData: any[], cognitiveDesign: PathCognitiveDesign): NormalizedPathMilestone[] {
+export function normalizeMilestonesWithConcepts(milestonesData: any[], cognitiveDesign: PathCognitiveDesign): NormalizedPathMilestone[] {
   const conceptIds = Array.isArray(cognitiveDesign.coreConcepts)
     ? cognitiveDesign.coreConcepts.map((concept) => concept.id)
     : [];
-  const fallbackConceptId = conceptIds[0] || null;
 
   return (Array.isArray(milestonesData) ? milestonesData : []).map((milestone: any, index: number) => {
     const requestedCoreConcept = typeof milestone?.coreConcept === 'string' ? milestone.coreConcept.trim() : '';
     const inferredCoreConcept = inferMilestoneConceptFromTasks(milestone?.tasks || []);
-    const coreConcept = requestedCoreConcept && conceptIds.includes(requestedCoreConcept)
-      ? requestedCoreConcept
-      : inferredCoreConcept && conceptIds.includes(inferredCoreConcept)
-        ? inferredCoreConcept
-        : fallbackConceptId;
+    let coreConcept: string | null = null;
+    if (requestedCoreConcept && conceptIds.includes(requestedCoreConcept)) {
+      coreConcept = requestedCoreConcept;
+    } else if (inferredCoreConcept && conceptIds.includes(inferredCoreConcept)) {
+      coreConcept = inferredCoreConcept;
+    }
+    // #171-3②：未命中已声明 id 时不再静默回退 conceptIds[0]（会把所有阶段概念塌缩成同一个 concept-1）。
+    // 改为置空并告警，让塌缩「可见」——调用方（validator 已拒绝名字绑定 / 空 coreConcepts，正常不应走到这里）。
+    if (coreConcept === null && (requestedCoreConcept || inferredCoreConcept)) {
+      logger.warn('[path-generation] 阶段核心概念未命中已声明概念，已置空（不再静默塌缩到 conceptIds[0]）', {
+        stageNumber: milestone?.stageNumber ?? index + 1,
+        requestedCoreConcept,
+        inferredCoreConcept,
+        declaredConceptIds: conceptIds,
+      });
+    }
     const tasks = normalizeMilestoneTasks(milestone?.tasks || [], conceptIds).map((task) => ({
       ...task,
       linkedConcept: task.linkedConcept || coreConcept || undefined,
@@ -241,6 +327,8 @@ function buildPathCognitiveDesign(data: GeneratePathData, analysis: any): PathCo
       coreConcepts: generatedCoreConcepts,
       prerequisiteTree: (generatedCognitiveDesign as any)?.prerequisiteTree ?? undefined,
       loadProfile: (generatedCognitiveDesign as any)?.loadProfile ?? undefined,
+      domainAnchors: normalizeDomainAnchors((generatedCognitiveDesign as any)?.domainAnchors),
+      topology: normalizePathTopology((generatedCognitiveDesign as any)?.topology) ?? undefined,
     },
     getSceneFramingFallbackDomain(sceneFraming) || analysis?.subject || data.description,
     focusSource,
@@ -305,7 +393,6 @@ export function buildPathAgentInput(data: GeneratePathData): AgentInput {
     timePerDay: data.userProfile?.timePerDay,
     structuredData: data.userProfile?.structuredData,
     confirmedProposal: data.userProfile?.confirmedProposal,
-    confidenceScores: data.userProfile?.confidenceScores,
     conversationHistory: data.userProfile?.conversationHistory,
     metadata: {
       availableTime: data.userProfile?.timePerDay,
@@ -322,6 +409,65 @@ export function buildPathAgentInput(data: GeneratePathData): AgentInput {
 }
 
 
+/**
+ * path-planning 输出 → 持久化 suggestedMilestones 的白名单快照（2026-11-20 Phase 2）。
+ *
+ * 这一层此前只保留 stage/name/goal/estimatedHours/materialRefs，会静默丢掉
+ * `rationale`。而 `MilestoneRationale` 审计读的正是 aiPromptTemplate.suggestedMilestones，
+ * 丢在这里 ⇒ 每次生成都被判「缺少 rationale」。新增可追溯字段必须同步加进本白名单。
+ */
+export function buildSuggestedMilestoneSnapshot(m: any, idx: number) {
+  return {
+    stage: m.stageNumber || idx + 1,
+    name: m.title,
+    coreConcept: typeof m.coreConcept === 'string' ? m.coreConcept : undefined,
+    description: m.description,
+    goal: m.goal,
+    estimatedHours: m.estimatedHours,
+    ...(m.rationale && typeof m.rationale === 'object' ? { rationale: m.rationale } : {}),
+    // 资料引用（已在 skill 侧逐字核对）：白名单重建时**必须带上**，否则在此边界被丢掉
+    ...(Array.isArray(m.materialRefs) && m.materialRefs.length ? { materialRefs: m.materialRefs } : {}),
+    tasks: []
+  };
+}
+
+/**
+ * Phase 3：落库前的 MilestoneRationale 硬闸门。
+ *
+ * 与 path-planning 的校验重试形成两级：
+ * 1) 首次输出缺 rationale → 校验失败，带反馈重试一次（重规划）；
+ * 2) 重试后仍缺失 → 这里在**事务/落库之前**抛出，路径被标记 failed，不会以 active 形态
+ *    进入学习（旧行为是落库后只附带回执，学习者会拿到一条不可追溯的路径）。
+ */
+export function assertClarificationRationalesReadyForPersistence(
+  milestones: unknown,
+  clarification: unknown,
+  options?: { requireStopping?: boolean },
+): void {
+  if (!clarification || !isClarificationEnforceEnabled()) return;
+  const audit = auditMilestoneRationales(milestones, clarification, options);
+  if (audit.ok) return;
+  const error = new Error(
+    `CLARIFICATION_REQUIRED: 里程碑 rationale 审计未通过：${audit.reasons.join('；')}`
+  );
+  (error as Error & { code?: string; audit?: unknown }).code = 'CLARIFICATION_REQUIRED';
+  (error as Error & { code?: string; audit?: unknown }).audit = audit;
+  throw error;
+}
+
+function readPathClarification(data: GeneratePathData): unknown {
+  return (data.userProfile?.normalizedInput as { clarification?: unknown } | undefined)?.clarification
+    ?? (data.userProfile?.goalFinalPayload as { clarification?: unknown } | undefined)?.clarification
+    ?? null;
+}
+
+function readPathSchoolAnchor(data: GeneratePathData): { textbook?: string | null } | null {
+  const anchor = (data.userProfile?.normalizedInput as { schoolAnchor?: unknown } | undefined)?.schoolAnchor
+    ?? (data.userProfile?.goalFinalPayload as { schoolAnchor?: unknown } | undefined)?.schoolAnchor;
+  if (!anchor || typeof anchor !== 'object') return null;
+  return anchor as { textbook?: string | null };
+}
+
 async function analyzePathWithAgent(data: GeneratePathData): Promise<any> {
   try {
     const agentInput = buildPathAgentInput(data);
@@ -335,7 +481,7 @@ async function analyzePathWithAgent(data: GeneratePathData): Promise<any> {
     // path 输入定帧：skill:path-scene-framing 已移除（LLM 环节信息零增量、输出被 seed 覆盖），
     // normalizedInput 由确定性 buildFramedNormalizedInput 清洗并附加 planningHints。
     // API/裸输入模式（无结构化 normalizedInput）用最小兜底结构，保证 planningHints 不缺失。
-    // 定帧会白名单重建 resources（裁掉 material-collector 的 materials），故先取出、定帧后回挂。
+    // 定帧会白名单重建 resources（裁掉 path-material-collect 的 materials），故先取出、定帧后回挂。
     const incomingNormalizedInput = data.userProfile?.normalizedInput || null;
     const incomingMaterials = incomingNormalizedInput?.resources?.materials
       ?? incomingNormalizedInput?.materials
@@ -430,6 +576,11 @@ async function analyzePathWithAgent(data: GeneratePathData): Promise<any> {
       // AI 生成的路径简短摘要（path-planning 输出），随 aiPromptTemplate 持久化，
       // 供列表接口 parsePathSummary 读取、前端卡片展示
       summary: typeof path.summary === 'string' && path.summary.trim() ? path.summary.trim() : null,
+      // 路径级总成果（2026-11-25）：skill normalizeOutput 已透传，这里再白名单一次；
+      // 漏带 ⇒ aiPromptTemplate 没有该键，前端回退提案期 firstDeliverable（第一阶段成果）。
+      pathDeliverable: typeof (path as any)?.pathDeliverable === 'string' && (path as any).pathDeliverable.trim()
+        ? (path as any).pathDeliverable.trim()
+        : null,
       // 守恒执行层决策留痕（2026-09-29 I6-2）：skill 输出 → analysis → aiPromptTemplate._generation
       budgetConservation: (path as any)?.budgetConservation || null,
       sceneFraming: framedNormalizedInput ? { normalizedInput: framedNormalizedInput } : null,
@@ -437,18 +588,12 @@ async function analyzePathWithAgent(data: GeneratePathData): Promise<any> {
       sceneFramingInput: null,
       pathAgentInput,
       pathAgentRaw,
-      suggestedMilestones: taskChainMilestones.map((m: any, idx: number) => ({
-        stage: m.stageNumber || idx + 1,
-        name: m.title,
-        coreConcept: typeof m.coreConcept === 'string' ? m.coreConcept : undefined,
-        description: m.description,
-        goal: m.goal,
-        estimatedHours: m.estimatedHours,
-        // 资料引用（已在 skill 侧逐字核对）：白名单重建时**必须带上**，否则在此边界被丢掉
-        ...(Array.isArray(m.materialRefs) && m.materialRefs.length ? { materialRefs: m.materialRefs } : {}),
-        tasks: []
-      })),
+      suggestedMilestones: taskChainMilestones.map((m: any, idx: number) => buildSuggestedMilestoneSnapshot(m, idx)),
       cognitiveCore: path.cognitiveCore || path.cognitiveDesign,
+      // 拓扑（2026-11-18）：planning 显式声明优先；缺失时回退定帧 hint（只有 exam/exploratory 会给）。
+      topology: normalizePathTopology((path as any)?.topology)
+        ?? normalizePathTopology((framedNormalizedInput as any)?.pathTopologyHint)
+        ?? null,
       recommendations: [],
       feasibility: 'high'
     };
@@ -461,9 +606,36 @@ async function analyzePathWithAgent(data: GeneratePathData): Promise<any> {
   }
 }
 
+/**
+ * 显式虚拟实验分组专用：对给定生成输入重跑 path-planning，供「评审→一次返工→再评审」
+ * 比较实验使用。不落库、不评审、不影响 durable path；普通路径不调用。
+ */
+export async function analyzePathForReviewExperiment(data: GeneratePathData): Promise<PathReviewAnalysis> {
+  return analyzePathWithAgent(data) as Promise<PathReviewAnalysis>;
+}
+
+
 async function persistGeneratedPath(data: GeneratePathData, analysis: any, milestonesData: any[], runId?: string) {
   const cognitiveDesign = buildPathCognitiveDesign(data, analysis);
   const normalizedMilestonesData = clampMilestonesWithLog(normalizeMilestonesWithConcepts(milestonesData, cognitiveDesign), data, runId);
+  const topology = normalizePathTopology((analysis as any)?.topology);
+  const topologyPolicy = resolvePathTopologyPolicy(topology);
+  // Phase 3：有澄清契约时，rationale 不闭环不得落库（重试已在 skill 校验层做过一次）。
+  // 拓扑策略决定末阶段是否必须 serves=stopping（教材/多单元无单一收口作品）。
+  assertClarificationRationalesReadyForPersistence(
+    normalizedMilestonesData,
+    readPathClarification(data),
+    { requireStopping: topologyPolicy.requiresStoppingRationale },
+  );
+  if (topologyPolicy.stageGoalUnitAnchorOnly) {
+    // 阶段 goal 只该说本单元学到哪；册次/全书范围留在路径层（名称/summary）。
+    const textbook = readPathSchoolAnchor(data)?.textbook ?? null;
+    for (const milestone of normalizedMilestonesData as any[]) {
+      if (typeof milestone?.goal === 'string') {
+        milestone.goal = stripSubjectBookAnchor(milestone.goal, textbook);
+      }
+    }
+  }
 
   // 资料引用（materialRefs）：里程碑 → 资料条目，**已在 skill 侧逐字核对**过。
   // 落进 aiPromptTemplate（不新增表列），读侧由 path-views 合并进 milestones/subtasks 返回给学习者。
@@ -477,6 +649,34 @@ async function persistGeneratedPath(data: GeneratePathData, analysis: any, miles
   const adjustmentPolicy = buildPathAdjustmentPolicy();
   const adjustmentEvidence = buildPathAdjustmentEvidence(data);
   const generationUpdatedAt = new Date().toISOString();
+  // 模型评审转后台观察：落库时冻结版本（core run id）与评审输入快照。普通路径不再同步等待
+  // path-reviewer；事件与路径在同一事务入队，保证「路径可见」与「可评审」同源。
+  const reviewSnapshot = runId
+    ? buildPathReviewSnapshot(data, { ...analysis, cognitiveDesign }, normalizedMilestonesData)
+    : null;
+  const reviewConfig = runId ? buildPathReviewConfig() : null;
+  const explicitReviewExperiment = runId && (
+    process.env.VIRTUAL_PATH_REVIEW_EXPERIMENT === '1'
+    || (data.userProfile?.pathReviewExperiment?.enabled === true
+      && data.userProfile?.pathReviewExperiment?.requestedBy === 'virtual-lab')
+  );
+  const reviewExperimentRequested = explicitReviewExperiment
+    ? await prisma.users.findUnique({ where: { id: data.userId }, select: { isVirtualLearner: true } })
+      .then((user) => user?.isVirtualLearner === true)
+      .catch(() => false)
+    : false;
+  const reviewMode = reviewExperimentRequested ? 'replan_experiment' as const : 'observe' as const;
+  const pendingPathReview = runId && reviewConfig
+    ? {
+        status: 'pending',
+        reviewer: 'skill:path-reviewer',
+        reviewerKind: PATH_REVIEW_REVIEWER_KIND,
+        reviewedGenerationRunId: runId,
+        reviewConfig,
+        snapshotHash: reviewSnapshot ? hashPathReviewSnapshot(reviewSnapshot) : null,
+        requestedAt: generationUpdatedAt,
+      }
+    : null;
   const promptTemplatePayload = {
       ...analysis,
       source: data.source || (data.sourceConversationId ? 'goal' : 'api'),
@@ -490,6 +690,9 @@ async function persistGeneratedPath(data: GeneratePathData, analysis: any, miles
       pathAgentRaw: analysis.pathAgentRaw || null,
       suggestedMilestones: normalizedMilestonesData,
       cognitiveCore: cognitiveDesign,
+      pathTopology: normalizePathTopology((analysis as any)?.topology)
+        ?? normalizePathTopology(cognitiveDesign?.topology)
+        ?? null,
       ...(Object.keys(materialRefsByStage).length ? { materialRefs: { byStage: materialRefsByStage } } : {}),
       adjustmentPolicy,
       adjustmentEvidence,
@@ -498,6 +701,10 @@ async function persistGeneratedPath(data: GeneratePathData, analysis: any, miles
         coreStep: 'completed',
         stageDesign: 'pending',
         lastError: null,
+        // 不可变路径版本（本次 core 生成 run id）：后台评审只写回这个版本；
+        // 新版本覆盖后，迟到评审按版本栅栏丢弃，不修改新路径。
+        pathVersion: runId ?? null,
+        ...(pendingPathReview ? { pathReview: pendingPathReview } : {}),
         // 守恒决策留痕（I6-2）：此前 report 只进日志（且仅在有 gapNote 时打），
         // 路径落库后「是谁把学时夹下来的」无从复核（enforceBudgetConservation /
         // clampStageTasksToHints / 结构容量上限三者都会改）。这里随生成记录落库。
@@ -735,6 +942,22 @@ async function persistGeneratedPath(data: GeneratePathData, analysis: any, miles
       (path as any).activeGenerationRunId = stageRunId;
     }
 
+    // 模型评审转后台观察（2026-11-21）：与路径落库同事务登记，走 outbox 独立泳道。
+    // 普通路径（真实/虚拟）只观察、不等待、不自动重规划；显式虚拟实验分组才会在
+    // 后台执行「评审→一次返工→再评审」，且结果只写实验记录、不影响本条 durable path。
+    if (runId && reviewSnapshot && reviewConfig) {
+      await enqueuePathQualityReviewEvent(tx, {
+        pathId: path.id,
+        userId: data.userId,
+        reviewedGenerationRunId: runId,
+        mode: reviewMode,
+        requestedBy: reviewExperimentRequested ? 'virtual-lab' : 'path-generation',
+        reviewConfig: reviewConfig as unknown as Record<string, unknown>,
+        snapshot: reviewSnapshot as unknown as Record<string, unknown>,
+        ...(reviewExperimentRequested ? { experiment: { compareReplan: true } } : {}),
+      });
+    }
+
     await enqueueDomainEvent(tx, createDomainEvent({
       type: 'path:created',
       aggregateType: 'path',
@@ -825,85 +1048,9 @@ async function generateLearningPathCore(data: GeneratePathData) {
 
   try {
     logger.info('开始生成学习路径...', { userId: data.userId, goal: data.description });
-    let analysis = await analyzePathWithAgent(data);
-    // 路径评审（CIDDP 五维度）：best-effort，不阻断路径生成
-    let pathReview: any = null;
-    try {
-      // 契约：executeSkill 返回已解包 output（无 success/output 包装），此处必须走
-      // executeSkillWithResult 才能拿到评审成功标志；误检 executeSkill 的 success 会让
-      // 评审结论恒被丢弃、CIDDP 自动重规划永不生效（2026-10-22 审计 P1-1）。
-      const reviewResult = await executeSkillWithResult(pathReviewerDefinition, {
-        pathPlan: {
-          name: analysis.pathName,
-          summary: analysis.summary,
-          cognitiveCore: analysis.cognitiveCore || analysis.cognitiveDesign,
-          milestones: analysis.suggestedMilestones,
-          estimatedHours: analysis.estimatedTotalHours,
-        },
-        // 目标上下文（含 successCriteria——yaml 声明且 Practicality 评分要用，此前漏传，§3.19 P1⑥）
-        goalContext: buildPathReviewerGoalContext({
-          description: (data as any).description,
-          confirmedProposal: (data as any).confirmedProposal,
-          learnerProfile: (data as any).userProfile?.learnerProfile,
-          analysis,
-        }),
-        prerequisiteTree: ((analysis.cognitiveCore || analysis.cognitiveDesign) as any)?.prerequisiteTree,
-      });
-      if (reviewResult?.success && reviewResult?.output) {
-        pathReview = reviewResult.output;
-        if (pathReview.passed === false && pathReview.replanInstructions) {
-          logger.info('[path-reviewer] 路径未通过评审，触发一次自动重规划', {
-            score: pathReview.score,
-            replanInstructions: pathReview.replanInstructions,
-          });
-          try {
-            const replanData: GeneratePathData = {
-              ...data,
-              source: 'replan',
-              mode: 'replan',
-              userProfile: {
-                ...(data.userProfile || {}),
-                replan: {
-                  ...(data.userProfile?.replan || {}),
-                  triggerSource: 'path-reviewer',
-                  reviewerFeedback: pathReview.replanInstructions,
-                  // 被调整的原路径：此前只传反馈、不传旧路径，模型无从对照 ⇒ 规则「逐条修正评审反馈」
-                  // 失效、退化成同样输入的再次采样（审计 P0 §1.3）。只带渲染需要的字段，避免载荷膨胀。
-                  previousPlan: {
-                    name: analysis.pathName,
-                    summary: analysis.summary,
-                    cognitiveCore: analysis.cognitiveCore || analysis.cognitiveDesign,
-                    milestones: (Array.isArray(analysis.suggestedMilestones) ? analysis.suggestedMilestones : []).map((m: any) => ({
-                      title: m?.title ?? m?.name ?? null,
-                      goal: m?.goal ?? null,
-                    })),
-                  },
-                },
-              },
-            };
-            const replannedAnalysis = await analyzePathWithAgent(replanData);
-            if (replannedAnalysis?.suggestedMilestones?.length) {
-              analysis = replannedAnalysis;
-              pathReview = { ...pathReview, replanned: true };
-              logger.info('[path-reviewer] 自动重规划完成，采用重规划结果', {
-                score: pathReview.score,
-                replanInstructions: pathReview.replanInstructions,
-              });
-            } else {
-              logger.warn('[path-reviewer] 重规划结果为空，保留原路径', { score: pathReview.score });
-            }
-          } catch (replanError) {
-            logger.warn('[path-reviewer] 自动重规划失败（best-effort，保留原路径）', {
-              error: replanError instanceof Error ? replanError.message : String(replanError),
-            });
-          }
-        }
-      }
-    } catch (reviewError) {
-      logger.warn('[path-reviewer] 评审调用失败（best-effort，不阻断生成）', {
-        error: reviewError instanceof Error ? reviewError.message : String(reviewError),
-      });
-    }
+    // 2026-11-21：确定性检查（用户确认/目标澄清/结构归一/数据写入约束）通过后直接落库，
+    // 模型评审（path-reviewer）转后台观察任务，不再同步等待，也不在普通真实/虚拟路径上自动重规划。
+    const analysis = await analyzePathWithAgent(data);
     if (data.existingPathId && coreRunId) {
       await heartbeatGenerationRun(data.existingPathId, coreRunId, { progress: 50 });
     }
@@ -922,7 +1069,6 @@ async function generateLearningPathCore(data: GeneratePathData) {
     const fullPath = await persistGeneratedPath(data, {
       ...analysis,
       cognitiveDesign,
-      pathReview,
     }, normalizedMilestonesData, coreRunId);
     // 渐进式（批次 D）：首跑只设计 stage 1——把首个里程碑 id 传给 enrichment restrict
     const progressive = isProgressiveStageDesignEnabled();
@@ -1083,11 +1229,27 @@ export async function generateLearningPath(data: GeneratePathData) {
     };
   }
 
-  const { fullPath, analysis, firstMilestoneId } = await generateLearningPathCore(generationData);
+  // #248：把正在生成的 pathId 注入请求上下文再跑 core。api-gateway 的调用日志只从
+  // context.pathId 取 metadata.pathId（gateway/api-gateway/executor.ts:1059），而
+  // POST /paths/generate 在占位路径创建前就进了 withPathContext(req)（pathId 为空）——
+  // 结果是同一次生成里 path-agent 阶段流水带 pathId、path-planning/path-reviewer 的
+  // 网关行却是 null，path: 折叠组无法按 pathId 关联到模型名（#248 的写侧缺口）。
+  const { fullPath, analysis, firstMilestoneId } = await runWithContext(
+    buildPathGenerationContext({
+      userId: generationData.userId,
+      pathId: generationData.existingPathId,
+      sourceConversationId: generationData.sourceConversationId,
+    }),
+    () => generateLearningPathCore(generationData)
+  );
 
   const stageRunId = fullPath.activeGenerationRunId;
   if (!stageRunId) throw new Error('GENERATION_RUN_REQUIRED');
   const progressive = isProgressiveStageDesignEnabled();
+  // #241：整条重建（replan.forceReplace）在 core 已获准覆盖已完成证据。阶段设计必须沿用同一
+  // 放行口径，否则「允许重建骨架、却不允许重建阶段」自相矛盾——真实事故里 stageDesign 因
+  // PATH_MUTATION_HAS_COMPLETED_TEACHING_EVIDENCE 被取消，路径留下 active + 0 任务。
+  const allowCompleted = (generationData.userProfile as any)?.replan?.forceReplace === true;
   runBackgroundTask(
     'learning.path.stage-enrichment',
     () => enrichLearningPathWithAnderson(fullPath.id, stageRunId, generationData, analysis, {
@@ -1097,6 +1259,7 @@ export async function generateLearningPath(data: GeneratePathData) {
             restrictMilestoneIds: firstMilestoneId ? [firstMilestoneId] : undefined,
           }
         : {}),
+      ...(allowCompleted ? { allowCompleted: true } : {}),
     }),
     { pathId: fullPath.id, runId: stageRunId, userId: generationData.userId },
     await ownerContextOverride(generationData.userId)
@@ -1145,7 +1308,7 @@ export async function markActiveGenerationFailed(pathId: string, error: unknown,
       error,
       run.phase === 'stageDesign' ? 'PATH_ENRICHMENT_FAILED' : 'PATH_GENERATION_CORE_FAILED',
       run.phase === 'stageDesign' ? 'stageDesign' : 'core',
-      run.phase === 'core' ? 'failed' : undefined
+      run.phase === 'core' ? 'failed' : 'active'
     );
   } catch (fenceError) {
     if (!(fenceError instanceof Error) || fenceError.message !== 'GENERATION_RUN_FENCED') throw fenceError;

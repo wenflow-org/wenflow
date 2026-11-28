@@ -92,27 +92,12 @@ describe('V2LearningPathDetail 任务微调', () => {
     expect(w.findAll('.task__edit').length).toBe(0);
   });
 
-  it('延长 / 缩短走 extend_task / shrink_task，带 10 分钟增量', async () => {
+  it('去时间化：不再提供延长/缩短任务分钟的入口', async () => {
+    /* 2026-11-25：单课分钟不再参与用户决策，结构微调只保留插入/删除 */
     const w = await mountDetail();
     await w.findAll('.task__edit')[0].trigger('click');
-    const buttons = w.findAll('.task-edit__btn');
-    await buttons[1].trigger('click'); // 延长 10 分钟
-    await flushPromises();
-    expect(applyStructuralEdit).toHaveBeenCalledWith('lp_test', {
-      op: 'extend_task',
-      taskId: 't2',
-      deltaMinutes: 10,
-    });
-
-    applyStructuralEdit.mockClear();
-    await w.findAll('.task__edit')[0].trigger('click');
-    await w.findAll('.task-edit__btn')[0].trigger('click'); // 缩短 10 分钟
-    await flushPromises();
-    expect(applyStructuralEdit).toHaveBeenCalledWith('lp_test', {
-      op: 'shrink_task',
-      taskId: 't2',
-      deltaMinutes: 10,
-    });
+    expect(w.findAll('.task-edit__step').length).toBe(0);
+    expect(w.text()).not.toContain('预计时长');
   });
 
   it('插入任务带上阶段与插入位置；删除需确认', async () => {
@@ -120,7 +105,7 @@ describe('V2LearningPathDetail 任务微调', () => {
     await w.findAll('.task__edit')[0].trigger('click');
     const input = w.find('.task-edit__input');
     await input.setValue('补一个练习');
-    await w.findAll('.task-edit__btn')[2].trigger('click'); // 插入
+    await w.find('.task-edit__submit').trigger('click'); // 插入
     await flushPromises();
     expect(applyStructuralEdit).toHaveBeenCalledWith('lp_test', {
       op: 'insert_task',
@@ -131,7 +116,7 @@ describe('V2LearningPathDetail 任务微调', () => {
 
     applyStructuralEdit.mockClear();
     await w.findAll('.task__edit')[0].trigger('click');
-    const dangerButton = w.findAll('.task-edit__btn').at(-1)!;
+    const dangerButton = w.find('.task-edit__danger');
     await dangerButton.trigger('click');
     await flushPromises();
     expect(askConfirm).toHaveBeenCalledTimes(1);

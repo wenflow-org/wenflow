@@ -44,6 +44,39 @@ export interface TeachingFigurePayload {
   /** 模型自己给的一句话出图理由（只给复盘/图库看，不渲染给学生） */
   why?: string | null;
   caption?: string | null;
+  /** 共享板书（任务级持久板）：一块板管一节课，随教学段逐段露出 */
+  board?: boolean;
+  boardRevision?: number;
+}
+
+/** 课堂阶段（课堂阶段协议，2026-11-26）：点名 → 分段建构 → 整合 → 迁移 → 审错 → 收束 */
+export type LessonPhaseName = 'orient' | 'build' | 'integrate' | 'transfer' | 'audit' | 'close';
+
+/** 随回合响应下发的阶段摘要（课的结构由系统定，这里只读） */
+export interface LessonPhaseSummary {
+  phase: LessonPhaseName;
+  /** full = 六阶段；compact = 单段小课（跳过整合与审错） */
+  profile?: 'full' | 'compact';
+  label?: string;
+  /** 建构阶段：当前第几段（1 基） */
+  segment?: number;
+  segmentCount?: number;
+  /** 板书露出到第几段 */
+  revealLevel?: number;
+  /** 本轮学生屏幕上的板：none / whole（整块板）/ skeleton（只有行列名）/ partial / full */
+  boardReveal?: 'none' | 'whole' | 'skeleton' | 'partial' | 'full';
+  passedPhases?: string[];
+  challengesUpheld?: number;
+}
+
+/** 会话详情里持久化的阶段状态（teachingState.lessonPhase，前端的只读投影） */
+export interface LessonPhaseStatePayload {
+  phase: LessonPhaseName;
+  profile?: 'full' | 'compact';
+  segment?: number;
+  segments?: Array<{ index: number; title: string }>;
+  passedPhases?: string[];
+  challengesUpheld?: number;
 }
 
 export interface TeachingSession {
@@ -55,11 +88,118 @@ export interface TeachingSession {
   knowledgePoints?: KnowledgePointStatus[];
   mode?: 'new' | 'resumed' | 'review';
   revision: number;
+  /** 课堂契约（2026-11-19）：最低必须完成集 + 支线额度；开课卡展示 */
+  lessonContract?: LessonContract | null;
+  lessonReport?: LessonReport | null;
   opening?: {
     message: string;
     question: string;
     quickReplies: Array<{ text: string }>;
     mode: 'self-assess' | 'predict' | 'example-first';
+    /** 开场材料卡（2026-11-27）：独立引用，不混进老师气泡 */
+    material?: { title?: string; text: string };
+  };
+}
+
+export interface LessonAnchor {
+  version: 1;
+  mainQuestion: string;
+  criteria: Array<{ id: string; text: string }>;
+  learnerBaseline?: 'novice' | 'familiar' | 'unknown';
+  baselineNote?: string | null;
+  softConcepts?: string[];
+}
+
+export interface LessonContract {
+  version: 1;
+  coreKcs: Array<{ kcId: string; name: string }>;
+  minIndependentEvidence: number;
+  minTurns: number;
+  timeBudgetMin: number | null;
+  branchBudgets: {
+    examplePerKc: number;
+    deeperTurns: number;
+    prerequisitePatches: number;
+    offTopicInClassTurns: number;
+  };
+  anchor?: LessonAnchor;
+}
+
+/** 课末独立终检题（2026-11-19）：与课内检查点分离的结课终检，结果计入独立证据与结课报告 */
+export interface ExitTicket {
+  id: string;
+  question: string;
+  type: 'short_answer' | 'single_choice' | 'multi_choice';
+  options?: Array<{ id: string; text: string }>;
+  conceptName: string;
+  askedAt: string;
+  status: 'pending' | 'passed' | 'failed';
+  attempts: number;
+  judgedBy?: 'code' | 'model-rubric' | 'model-reference';
+  passed?: boolean;
+  answeredAt?: string;
+  detail?: string | null;
+}
+
+/** 24–72h 延迟保持探针（课后到期单点题；答案键只在服务端） */
+export interface RetentionProbeDueItem {
+  id: string;
+  conceptKey: string;
+  label: string;
+  scheduledAt: string;
+  windowEndsAt: string;
+  attempts: number;
+  question: {
+    question: string;
+    type: 'short_answer' | 'single_choice' | 'multi_choice';
+    options?: Array<{ id: string; text: string }>;
+  };
+}
+
+export interface RetentionProbeAnswerResult {
+  probeId: string;
+  conceptKey: string;
+  label: string;
+  passed: boolean;
+  judgedBy: 'code' | 'model-rubric' | 'model-reference';
+  detail: string;
+  downgraded: boolean;
+  attempts: number;
+}
+
+export interface LessonReport {
+  met: boolean;
+  coveredKcs: string[];
+  missingKcs: string[];
+  independentKcs: string[];
+  independentCount: number;
+  requiredIndependent: number;
+  reasons: string[];
+  generatedAt: string;
+  teachingTurns: number;
+  evidence: Array<{
+    kcId: string | null;
+    kcName: string;
+    kind: 'checkpoint' | 'knowledge' | 'test_out' | 'exit-ticket';
+    independent: boolean;
+    correct: boolean;
+    at: string;
+    turn: number;
+  }>;
+  branch: {
+    active: string | null;
+    patchesUsed: number;
+    offTopicTurns: number;
+    examplesUsed: number;
+  };
+  parkingLot: Array<{ at: string; topic: string; studentWords?: string | null }>;
+  exitTicket?: {
+    asked: boolean;
+    passed: boolean;
+    attempts: number;
+    conceptName: string | null;
+    judgedBy: string | null;
+    question: string | null;
   };
 }
 
@@ -96,6 +236,28 @@ export interface CheckpointSubmitResult {
   feedback: string;
   hint?: string;
   revision: number;
+  /** 答错就地换题面重答（#50，同 cpId）后的最新待答检查点（答案键已剥离）；答对/跳过时缺席 */
+  checkpoint?: Checkpoint | null;
+  /** 契约四件套随提交回合下发：小测是拿证据的主通道，契约卡据此实时跳变 */
+  lessonContract?: LessonContract | null;
+  lessonReport?: LessonReport | null;
+  exitTicket?: ExitTicket | null;
+  branch?: MessageResult['branch'] | null;
+  lessonPhase?: LessonPhaseSummary | null;
+  /** 本回合同步产出的板书/结构图/配图 */
+  figures?: MessageResult['figures'];
+  diagrams?: MessageResult['diagrams'];
+  images?: MessageResult['images'];
+  /** 知识点与确认动作组 */
+  knowledgePoint?: string | null;
+  knowledgePoints?: KnowledgePointStatus[];
+  confirmCheck?: MessageResult['confirmCheck'] | null;
+  /** 同伴伴学触发与完课信号 */
+  peerTriggered?: boolean;
+  peerMessage?: string | null;
+  peerStrategy?: string | null;
+  peerFollowUpQuestions?: string[];
+  isCompletion?: boolean;
 }
 
 export interface MessageResult {
@@ -111,6 +273,12 @@ export interface MessageResult {
     levelScore: number;
     understanding: string;
     confusionPoints: string[];
+    /**
+     * 困惑点是否有原话证据支撑（2026-11-01）：true 才渲染「发现卡点」chip。
+     * confusionPoints 是软通道（模型可自由给出、无证据要求，实测过半回合都有）；
+     * 学生可见结论只认硬口径（misconceptions 的 evidence 必须逐字定位到学生原话）。
+     */
+    confusionEvidenced?: boolean;
     engagement: string;
     emotionalState: string;
     loadIndex?: number;
@@ -125,7 +293,22 @@ export interface MessageResult {
   strategies: string[];
   knowledgePoint: string | null;
   knowledgePoints: KnowledgePointStatus[];
+  confirmCheck?: { prompt?: string; actions: Array<{ label: string; message: string }> } | null;
   isCompletion: boolean;
+  /** 课堂契约与实时报告（2026-11-19）：契约卡/支线标签/结课报告直接消费 */
+  lessonContract?: LessonContract | null;
+  lessonReport?: LessonReport | null;
+  /** 课末终检题（待作答/通过/失败）：前端「最后一道题」状态卡直接消费 */
+  exitTicket?: ExitTicket | null;
+  /** 课堂阶段摘要（课堂阶段协议）：协议未生效的课堂为 null */
+  lessonPhase?: LessonPhaseSummary | null;
+  branch?: {
+    kind: string;
+    need: string;
+    active: string | null;
+    remaining: number;
+    parkingLot: Array<{ at: string; topic: string; studentWords?: string | null }>;
+  } | null;
   shouldConfirmEnd?: boolean;
   endReason?: 'completion-candidate' | 'learner-requested-end' | null;
   peerTriggered: boolean;
@@ -169,6 +352,15 @@ export interface PeerMessageResult {
   peerFollowUpQuestions?: string[];
 }
 
+/**
+ * 用户随消息发给老师的图片（视觉通道，2026-11-12）：url 为前端压缩后的 data URL，
+ * 后端 `/messages`（流式与非流式同参）按「最多 4 张、data URL」校验，超限 400。
+ */
+export interface TeachingMessageImage {
+  url: string;
+  caption?: string;
+}
+
 export interface LearningState {
   lss: number;
   ktl: number;
@@ -194,6 +386,14 @@ export interface ActiveSessionInfo {
   topic: string;
   startTime: string;
   messageCount: number;
+  /** 最近一条消息时间（无消息回退到 startTime）：2026-11-03 起由服务端给出 */
+  lastActiveAt?: string | null;
+  /**
+   * 活跃度分档，与断线恢复窗口（48h）同源、由服务端判定：
+   * `active` = 还在带的课；`idle` = 最近活跃已超过恢复窗口。
+   * 旧接口/旧数据无此字段时按 active 处理（保持既有行为）。
+   */
+  activity?: 'active' | 'idle';
 }
 
 export interface SessionDetail {
@@ -205,7 +405,7 @@ export interface SessionDetail {
   endTime: string | null;
   duration: number | null;
   status: string;
-  messages: Array<{ role: string; content: string; timestamp: string; analysis?: Record<string, unknown>; strategies?: string[]; knowledgePoint?: string | null; knowledgePoints?: KnowledgePointStatus[]; promptDebug?: Record<string, unknown> | null; peerTriggered?: boolean; peerMessage?: string | null; peerStrategy?: string | null; peerFollowUpQuestions?: string[]; peerDebug?: Record<string, unknown> | null; peer?: boolean; images?: Array<{ url: string; caption?: string | null; prompt?: string; kind?: string | null }>; diagrams?: Array<{ engine: string; code: string; caption?: string | null }>; figures?: TeachingFigurePayload[] }>;
+  messages: Array<{ role: string; content: string; timestamp: string; analysis?: Record<string, unknown>; strategies?: string[]; knowledgePoint?: string | null; knowledgePoints?: KnowledgePointStatus[]; promptDebug?: Record<string, unknown> | null; peerTriggered?: boolean; peerMessage?: string | null; peerStrategy?: string | null; peerFollowUpQuestions?: string[]; peerDebug?: Record<string, unknown> | null; peer?: boolean; images?: Array<{ url: string; caption?: string | null; prompt?: string; kind?: string | null }>; diagrams?: Array<{ engine: string; code: string; caption?: string | null }>; figures?: TeachingFigurePayload[]; supplementaryMaterial?: { materialId: string; title: string; topic: string; sourceUrl?: string | null; publishedAt?: string | null; excerpt?: string } | null }>;
   state: Record<string, unknown> | null;
   knowledgePoints?: KnowledgePointStatus[];
   wrapup?: WrapupArtifact | null;
@@ -310,6 +510,8 @@ export interface ReplanAdvisory {
       description: string;
     }>;
   };
+  /** 学习者处置记录（advisory-response 端点写入）；keep 后建议卡转已决策态、决策流消账 */
+  learnerResponse?: { action: 'keep' | 'later' | 'preview' | 'adopt'; at: string } | null;
 }
 
 export interface SessionSummary {
@@ -371,6 +573,8 @@ export interface FinalizationResult {
   taskCompletion?: { status: 'completed' | 'skipped'; alreadyCompleted: boolean };
   finalization?: SessionFinalizationState | null;
   wrapup?: WrapupArtifact | null;
+  /** 课堂契约报告：主线覆盖/独立证据/支线/停车区（结课浮层展示） */
+  lessonReport?: LessonReport | null;
   advisory?: ReplanAdvisory | null;
   reviewItems?: unknown[];
   projectionStatus?: 'pending' | 'not_started';
@@ -401,7 +605,8 @@ const wait = (ms: number) => new Promise(resolve => window.setTimeout(resolve, m
  * 「结算现在不可能成功、重试也无意义」的服务端明确拒绝码（finalizeSessionReliably 不做状态补偿）：
  * - 三个收束门禁（teaching-closure.ts #51 P-25）：检查点未答 / 老师末问未回应 / 末次检查未过——
  *   需要用户先回应课内问答，原文有行动指引；
- * - FINALIZATION_SESSION_NOT_CLOSED：自动关课已跑但 wrapup 未落，原文指引「先结束课堂」；
+ * - FINALIZATION_SESSION_NOT_CLOSED：自动关课回来状态机仍未闭合（服务端文案「课堂收束尚未完成，
+ *   请稍后重试」）；不再引导「先结束课堂」——那条路此时必然 409（#239）；
  * - TEACHING_SESSION_STALE：revision 已被在途回合推进，原文指引刷新/重试。
  */
 const FINALIZATION_UNACTIONABLE_ERROR_CODES = new Set([
@@ -410,13 +615,19 @@ const FINALIZATION_UNACTIONABLE_ERROR_CODES = new Set([
   'FINALIZATION_LAST_CHECKPOINT_FAILED',
   'FINALIZATION_SESSION_NOT_CLOSED',
   'TEACHING_SESSION_STALE',
+  // 课堂契约未达成（2026-11-19）：重试无意义，必须先补核心 KC 的证据或走 end_only
+  'LESSON_CONTRACT_NOT_MET',
 ]);
 
 export const aiTeachingAPI = {
-  async startSession(taskId: string, mode?: 'tutor' | 'review'): Promise<TeachingSession> {
+  async startSession(taskId: string, mode?: 'tutor' | 'review', options?: { allowWebSupplement?: boolean }): Promise<TeachingSession> {
     const result = await api.post(
       `/ai-teaching/tasks/${taskId}/session`,
-      mode ? { mode } : {},
+      {
+        ...(mode ? { mode } : {}),
+        // 闭卷模式（2026-11-23 同轮复调配套）：仅显式 false 时下发（缺省允许联网补充）
+        ...(options?.allowWebSupplement === false ? { allowWebSupplement: false } : {}),
+      },
       { timeout: AI_REQUEST_TIMEOUT }
     );
     return result.data || result;
@@ -426,6 +637,22 @@ export const aiTeachingAPI = {
   async getReviewDue(): Promise<Array<{ conceptKey: string; label: string; retention: number; reason: string; estimatedMinutes: number }>> {
     const result = await api.get('/ai-teaching/review/due');
     return result.data?.items || [];
+  },
+
+  /** 24–72h 延迟保持探针：到期清单（不含答案键） */
+  async getRetentionProbesDue(): Promise<RetentionProbeDueItem[]> {
+    const result = await api.get('/ai-teaching/retention/probes/due');
+    return result.data?.items || [];
+  },
+
+  /** 延迟保持探针：作答（未通过时后端会降级掌握度） */
+  async answerRetentionProbe(probeId: string, answer: string): Promise<RetentionProbeAnswerResult> {
+    const result = await api.post(
+      `/ai-teaching/retention/probes/${probeId}/answer`,
+      { answer },
+      { timeout: AI_REQUEST_TIMEOUT }
+    );
+    return result.data || result;
   },
 
   /** 开始复习课（mode=review，knowledgeState 注入到期复习点） */
@@ -446,17 +673,18 @@ export const aiTeachingAPI = {
   /**
    * 非流式发送（也是流式失败后的回退通道）。
    * options.signal 必须支持：回退请求最长可跑几十秒，用户点「停止」时要能真正中止它（#111）。
+   * options.images：随消息发给老师的图片（视觉通道，压缩后的 data URL，最多 4 张）。
    */
   async sendMessage(
     sessionId: string,
     message: string,
     revision: number,
     meta?: InteractionMeta,
-    options?: { timeout?: number; signal?: AbortSignal; idempotencyKey?: string }
+    options?: { timeout?: number; signal?: AbortSignal; idempotencyKey?: string; images?: TeachingMessageImage[] }
   ): Promise<MessageResult> {
     const result = await api.post(
       `/ai-teaching/sessions/${sessionId}/messages`,
-      { message, revision, ...(meta ? { meta } : {}) },
+      { message, revision, ...(meta ? { meta } : {}), ...(options?.images?.length ? { images: options.images } : {}) },
       {
         timeout: options?.timeout ?? AI_REQUEST_TIMEOUT,
         ...(options?.signal ? { signal: options.signal } : {}),
@@ -477,7 +705,7 @@ export const aiTeachingAPI = {
     sessionId: string,
     message: string,
     revision: number,
-    handlers: { onDelta: (text: string) => void; onRestart?: () => void; onActivity?: () => void; signal?: AbortSignal; idempotencyKey?: string },
+    handlers: { onDelta: (text: string) => void; onRestart?: () => void; onProgress?: (stage: string, topic: string) => void; onActivity?: () => void; signal?: AbortSignal; idempotencyKey?: string; images?: TeachingMessageImage[] },
     meta?: InteractionMeta
   ): Promise<MessageResult> {
     return new Promise<MessageResult>((resolve, reject) => {
@@ -490,7 +718,7 @@ export const aiTeachingAPI = {
         settled = true;
         reject(error);
       };
-      streamSsePost(`/ai-teaching/sessions/${sessionId}/messages`, { message, revision, ...(meta ? { meta } : {}) }, {
+      streamSsePost(`/ai-teaching/sessions/${sessionId}/messages`, { message, revision, ...(meta ? { meta } : {}), ...(handlers.images?.length ? { images: handlers.images } : {}) }, {
         signal: handlers.signal,
         onActivity: handlers.onActivity,
         // 教学回合为 JSON 输出、final 前可以整段无字节（实测 2~3 分钟），60s 空闲默认会把
@@ -506,6 +734,9 @@ export const aiTeachingAPI = {
           } else if (event === 'restart') {
             receivedAnything = true;
             handlers.onRestart?.();
+          } else if (event === 'progress') {
+            // 编排层阶段提示（2026-11-23 补充材料同轮复调）：「正在查阅外部资料」状态行
+            handlers.onProgress?.(String(data?.stage || ''), String(data?.topic || ''));
           } else if (event === 'final') {
             receivedAnything = true;
             result = data?.data || data || null;
@@ -889,6 +1120,13 @@ export const aiTeachingAPI = {
       onJudgement?: (judgement: { passed: boolean; judgedBy: string; detail: string | null }) => void;
       onDelta?: (text: string) => void;
       onRestart?: () => void;
+      /**
+       * 传输层活动（含 `: hb` 心跳注释行）。2026-10-31 用户走查 P0-2：讲解回合在 final 前
+       * 可以整段无字节，页面 90s 停滞看门狗此前只被 onDelta 喂，于是「答对 → 讲解」正好在
+       * 90s 处被自家 abort 掐断，卡片停在「回答正确，可继续」，讲解要刷新才出现。
+       * 与 streamSendMessage / streamContinue 对齐：心跳也算进展。
+       */
+      onActivity?: () => void;
       signal?: AbortSignal;
       idempotencyKey?: string;
     } = {}
@@ -906,6 +1144,8 @@ export const aiTeachingAPI = {
           // 同 streamSendMessage：讲解回合 final 前可整段无字节，60s 默认会误杀慢回合
           headers: { 'Idempotency-Key': handlers.idempotencyKey || createTeachingIdempotencyKey(`cp-${checkpointId}`) },
           idleTimeoutMs: 120_000,
+          // 心跳注释行喂上层停滞看门狗（后端每 15s 一条 `: hb`，见 ai-teaching.routes.ts startSseHeartbeat）
+          onActivity: handlers.onActivity,
           onEvent: (event, data) => {
             if (event === 'judgement') {
               receivedAnything = true;

@@ -4,6 +4,8 @@
        窄屏左槽亮品牌 logo 与学习台先例一致 -->
   <header class="v2nav-bar" :data-notitle="titleHidden || undefined">
     <div class="v2nav-bar__left">
+      <!-- 返回钮放左组首位（bare/25）：原先夹在 logo 与页标题之间，无页标题的页面
+           （如资料库）「‹」孤悬 logo 右侧，读不出返回语义——贴左缘才是标准返回位 -->
       <button v-if="showBack" type="button" class="v2nav-back" aria-label="返回上一页" @click="goBack">
         <ChevronLeft :size="20" :stroke-width="2" aria-hidden="true" />
       </button>
@@ -36,13 +38,16 @@
           class="v2nav__avatar"
           :aria-expanded="menuOpen ? 'true' : 'false'"
           aria-haspopup="menu"
+          aria-controls="v2nav-user-menu"
           :aria-label="`账户菜单：${userName}`"
-          @click="menuOpen = !menuOpen"
+          @click="toggleMenu"
+          @keydown.down.prevent="openMenuAt(0)"
+          @keydown.up.prevent="openMenuAt(-1)"
         >
           <i>{{ avatarLetter }}</i>
         </button>
         <Transition name="v2menu">
-          <div v-if="menuOpen" class="v2nav__menu" role="menu">
+          <div v-if="menuOpen" id="v2nav-user-menu" ref="menuRef" class="v2nav__menu" role="menu" @keydown="onMenuKeydown">
             <div class="v2nav__menu-head">
               <span class="v2nav__name">{{ userName }}</span>
               <span class="v2nav__menu-role">学习者</span>
@@ -64,11 +69,10 @@
               <span>资料库</span>
             </router-link>
             <button type="button" role="menuitem" class="v2nav__menu-theme" @click="toggleTheme">
-              <span class="v2nav__menu-theme-icon" aria-hidden="true">
-                <Sun v-if="isDark" :size="14" :stroke-width="2" />
-                <Moon v-else :size="14" :stroke-width="2" />
-              </span>
-              <span class="v2nav__menu-theme-label">{{ isDark ? '使用亮色模式' : '使用暗色模式' }}</span>
+              <!-- 图标与其余行同一规格（2026-11-06 走查：原 22px 键帽芯片与上下裸图标不一致） -->
+              <Sun v-if="isDark" :size="15" :stroke-width="1.75" aria-hidden="true" />
+              <Moon v-else :size="15" :stroke-width="1.75" aria-hidden="true" />
+              <span>{{ isDark ? '使用亮色模式' : '使用暗色模式' }}</span>
             </button>
             <button type="button" role="menuitem" class="v2nav__menu-danger" @click="handleLogout">
               <LogOut :size="15" :stroke-width="1.75" aria-hidden="true" />
@@ -99,7 +103,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, type Component } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Activity, ChevronLeft, History, House, Layers2, Library, LogOut, MessageCircle, Moon, Sun, Trophy, UserRound, Waypoints } from 'lucide-vue-next';
 import { useUserStore } from '@/stores/user';
@@ -114,6 +118,67 @@ const userStore = useUserStore();
 
 const menuOpen = ref(false);
 const userMenuRef = ref<HTMLElement | null>(null);
+const menuRef = ref<HTMLElement | null>(null);
+
+/* 账户菜单的键盘可达性（原则 3/11）：菜单是 role=menu，但此前只有鼠标点击与
+   document 级 Esc——Esc 关掉后焦点随 DOM 一起消失（落到 body），方向键也不生效。
+   现在：打开即把焦点放到第一项；↑/↓/Home/End 在项间移动；Esc 关闭并把焦点还给头像；
+   Tab 关闭菜单后继续按文档顺序离开（不让焦点困在被卸载的节点上）。 */
+function menuItems(): HTMLElement[] {
+  return menuRef.value
+    ? Array.from(menuRef.value.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+    : [];
+}
+
+function focusMenuItem(index: number) {
+  const items = menuItems();
+  if (!items.length) return;
+  const target = index < 0 ? items[items.length - 1] : items[Math.min(index, items.length - 1)];
+  target?.focus({ preventScroll: true });
+}
+
+function openMenuAt(index = 0) {
+  menuOpen.value = true;
+  void nextTick(() => focusMenuItem(index));
+}
+
+function toggleMenu() {
+  if (menuOpen.value) closeMenu();
+  else openMenuAt(0);
+}
+
+function closeMenu(returnFocus = false) {
+  if (!menuOpen.value) return;
+  menuOpen.value = false;
+  if (returnFocus) {
+    void nextTick(() => {
+      userMenuRef.value?.querySelector<HTMLElement>('.v2nav__avatar')?.focus({ preventScroll: true });
+    });
+  }
+}
+
+function onMenuKeydown(e: KeyboardEvent) {
+  const items = menuItems();
+  if (!items.length) return;
+  const current = items.indexOf(document.activeElement as HTMLElement);
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    focusMenuItem(current < 0 ? 0 : (current + 1) % items.length);
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    focusMenuItem(current < 0 ? -1 : (current - 1 + items.length) % items.length);
+  } else if (e.key === 'Home') {
+    e.preventDefault();
+    focusMenuItem(0);
+  } else if (e.key === 'End') {
+    e.preventDefault();
+    focusMenuItem(-1);
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation();
+    closeMenu(true);
+  }
+}
 
 /* #20 / 跟踪单 #45：窄屏底栏避让不能写死 66px——字号缩放或 iOS 安全区（env(safe-area-inset-bottom)）
    都会改变实际高度。这里实测 dock 盒高（含内边距与安全区）写入根上的 --v2-dock-h，
@@ -149,7 +214,7 @@ function isActive(item: { to: string; match: string[] }) {
 
 /* 原型壳语义：5 个 tab 屏不带返回钮，其余（路径详情/个人中心等）带 */
 const onTabSection = computed(() => items.some((item) => route.path.startsWith(item.to)));
-const showBack = computed(() => !onTabSection.value);
+const showBack = computed(() => !onTabSection.value && !route.path.startsWith('/learning-path/'));
 /**
  * 顶栏标题隐藏集合（P2-23 2026-10-04 全站评审 confirmed）：页内已有可见 H1 的 tab 屏，
  * 顶栏 17px 标题与之同屏复读。集合从 dashboard 扩到 dashboard+knowledge-map——
@@ -158,7 +223,10 @@ const showBack = computed(() => !onTabSection.value);
  * 正文 H1 保留为唯一页题。
  */
 const titleHidden = computed(
-  () => route.path.startsWith('/dashboard') || route.path.startsWith('/knowledge-map') || route.path.startsWith('/library')
+  // 2026-11-04：学习状态窄屏同屏三处「学习状态」（导航高亮 + 顶栏标题 + 正文 H1，顶栏与 H1 相距 62px），按本集合 P2-23 同口径收进来
+  // 2026-11-05 屏效比：目标规划进集合——底部 dock 已高亮同一 tab，顶栏标题与之同屏复读（页内还有步骤条承载阶段语境），窄屏左槽亮品牌
+  // 2026-11-20 移动端走查：路径列表页同样顶栏「学习路径」+ 正文 H1「学习路径」上下复读，按同口径收进来（详情页保留顶栏标题）
+  () => route.path.startsWith('/dashboard') || route.path.startsWith('/knowledge-map') || route.path === '/learning-paths' || route.path.startsWith('/library') || route.path.startsWith('/learning-state') || route.path.startsWith('/goal-conversation') || route.path.startsWith('/user/agent-logs')
 );
 const pageTitle = computed(() => {
   const t = route.meta?.title;
@@ -195,11 +263,12 @@ async function handleLogout() {
 
 function onDocClick(e: MouseEvent) {
   if (!menuOpen.value || !userMenuRef.value) return;
-  if (!userMenuRef.value.contains(e.target as Node)) menuOpen.value = false;
+  if (!userMenuRef.value.contains(e.target as Node)) closeMenu();
 }
 
 function onKey(e: KeyboardEvent) {
-  if (e.key === 'Escape') menuOpen.value = false;
+  // 焦点在菜单内时由 onMenuKeydown 处理（并 stopPropagation）；这里兜住焦点已移出菜单的情况
+  if (e.key === 'Escape' && menuOpen.value) closeMenu(true);
 }
 
 onMounted(() => {
@@ -231,7 +300,10 @@ onUnmounted(() => {
    底色改引 --mk-surface（暗色档由 tokens.css 自动翻转，不再需要 --v2nav-bg
    这个半透明兜底——它在暗色下曾是一层白纱）。 */
 .v2nav-bar {
-  position: sticky; top: 0; z-index: 30;
+  /* 吸顶 top 让位公告横幅（2026-11-21 重叠修复）：AnnouncementBanner 也是 sticky top:0
+     （z-index 200 > 本栏 30），横幅展示期两者同点吸顶会叠字。横幅把实测高度写进
+     :root 的 --wf-anb-h，本栏吸顶点贴其下缘堆叠；横幅隐藏/关闭后变量清除回落 top:0。 */
+  position: sticky; top: var(--wf-anb-h, 0px); z-index: 30;
   display: flex; align-items: center; gap: 8px;
   padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px;
   background: var(--mk-surface);
@@ -247,6 +319,10 @@ onUnmounted(() => {
   cursor: pointer; transition: background 0.14s ease;
 }
 .v2nav-back:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
+/* 桌面端已有主导航与页内面包屑，Logo 右侧的孤立返回箭头会被读成「收起侧栏」；仅移动端保留 */
+@media (min-width: 1024px) {
+  .v2nav-back { display: none; }
+}
 .v2nav-bar__brand { display: flex; align-items: center; flex: none; }
 .v2nav-bar__logo { height: 38px; width: auto; object-fit: contain; display: block; }
 .v2nav-bar__title {
@@ -302,24 +378,32 @@ onUnmounted(() => {
 .v2nav__user { position: relative; }
 /* 头像-only（原型 wf-avatar）：名字移进菜单头，正文区不再重复身份 */
 .v2nav__avatar {
-  display: grid; place-items: center;
-  width: 44px; height: 44px;
+  /* 触控盒 44 不动（mobile:spec 下沿），但**不再自绘外层圆环**（2026-11-06 走查 图3）：
+     44px 钮 + 34px 内圆 + hover 灰底 = 深灰大圆套深蓝小圆的「套娃」，还占掉一圈视觉重量。 */
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; padding: 0;
   font: inherit;
   background: transparent;
   border: 0;
   border-radius: 50%;
   cursor: pointer;
-  transition: background 0.15s ease;
 }
-.v2nav__avatar:hover { background: color-mix(in srgb, var(--surface) 92%, var(--ink)); }
+/* hover 反馈下沉到内圆本身（外层保持透明），不再出现第二层圆 */
 .v2nav__avatar i {
-  width: 34px; height: 34px; border-radius: 50%;
+  width: 32px; height: 32px; border-radius: 50%;
   /* 扁平强调色底 + 同色系首字母（2026-09-24 去炫彩口径），与导航活跃态同一语言 */
   background: color-mix(in srgb, var(--blue) 12%, transparent);
   color: var(--blue-deep);
-  font-style: normal; font-size: 14px; font-weight: 800;
-  display: grid; place-items: center;
+  font-style: normal; font-size: 13px; font-weight: 800;
+  /* 首字母一律大写（图3：小写 c 夹在中文界面里读作排版错误） */
+  text-transform: uppercase;
+  /* 严格居中：inline-flex + line-height:1，grid 的基线对齐在 32px 圆里会偏上偏左 */
+  display: inline-flex; align-items: center; justify-content: center;
+  line-height: 1;
+  transition: background 0.15s ease;
 }
+.v2nav__avatar:hover i,
+.v2nav__avatar:focus-visible i { background: color-mix(in srgb, var(--blue) 22%, transparent); }
 .v2nav__menu {
   position: absolute;
   top: calc(100% + 8px);
@@ -345,12 +429,13 @@ onUnmounted(() => {
   opacity: 0;
   transform: translateY(-6px) scale(0.97);
 }
-/* 菜单头（原型 wf-popover__title）：名字 + 身份，替代旧顶栏常显用户名。
-   左右内边距与下面各菜单项一致（12），名字左缘才能落在图标列那条竖线上
-   （原为 10，比图标列左缘还靠左 2px）。 */
+/* 菜单头（原型 wf-popover__title）：名字 + 身份签，替代旧顶栏常显用户名。
+   左内边距 = 菜单项内边距(12) + 行内图标外边距(3.5) = 15.5 —— 名字左缘与下面
+   每一行的**图标左缘**落在同一条竖线上（2026-11-06 走查 图3：此前写 12，
+   与图标列差 3.5px，读作「名字没对齐」）。 */
 .v2nav__menu-head {
-  padding: 8px 12px 6px;
-  display: flex; align-items: baseline; gap: 6px;
+  padding: 8px 12px 6px 15.5px;
+  display: flex; align-items: center; gap: 6px;
   border-bottom: 1px solid var(--line);
   margin-bottom: 4px;
 }
@@ -359,7 +444,18 @@ onUnmounted(() => {
   color: var(--ink);
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.v2nav__menu-role { font-size: 12px; color: var(--faint); flex: none; }
+/* 角色签（2026-11-06 走查 图3）：原来是与名字同字号的散排文字，左右各飘各的；
+   收成 11px 小方签，紧跟名字右侧，成为身份的「标签」而不是第二行信息 */
+.v2nav__menu-role {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  /* 12px 而不是 11px：仓库字号硬下沿 = 12（design:check 规则 16 / mobile:spec fonts），
+     11px 会直接破门禁；紧凑感由 1px/6px 内衬与 4px 小圆角承担，不靠压字号 */
+  font-size: 12px; font-weight: 700; line-height: 1.4;
+  color: var(--faint);
+}
 .v2nav__menu a,
 .v2nav__menu button {
   display: flex;
@@ -377,12 +473,10 @@ onUnmounted(() => {
   color: var(--ink);
   text-decoration: none;
   cursor: pointer;
+  transition: background var(--mk-dur-fast, 120ms) ease, color var(--mk-dur-fast, 120ms) ease;
 }
-/* 行内直接子图标：染色 + 补齐 22px 图标槽。
-   ① 只用 `> svg`：写成 `a svg` 会连主题芯片里那个 14px 图标一起命中，而直接命中的规则
-      比继承更优先，芯片声明的 --blue-deep 会被无声盖成灰色（实测 rgb(175,177,182)）。
-   ② 补 3.5px 对称边距：主题项是 22px 键帽芯片，其余是 15px 线图标；不补的话那四行文字
-      会比「切换到亮色模式」左移 7px（390 实测 235.7 vs 242.7）。15 + 3.5×2 = 22。 */
+/* 行内直接子图标：统一 15px 裸线图标（主题切换与其余行同规格，2026-11-06 走查拆芯片），
+   染 muted + 3.5px 对称边距（图标槽 15 + 3.5×2 = 22，各行文字同一左缘） */
 .v2nav__menu a > svg,
 .v2nav__menu button > svg {
   color: var(--muted);
@@ -396,19 +490,11 @@ onUnmounted(() => {
 .v2nav__menu button:hover {
   background: color-mix(in srgb, var(--blue) 8%, var(--surface));
 }
-.v2nav__menu-theme {
-  display: flex !important;
-  align-items: center;
-  gap: 8px;
-}
-.v2nav__menu-theme-icon {
-  display: grid;
-  place-items: center;
-  width: 22px; height: 22px;
-  border-radius: 6px; /* 圆角阶梯：芯片档 */
-  background: color-mix(in srgb, var(--blue) 10%, transparent);
-  color: var(--blue-deep);
-  flex-shrink: 0;
+/* 键盘焦点与顶栏导航同口径（2px 实线 + 2px 外距）；菜单项贴边，焦点环内收 1px 免被弹层裁切 */
+.v2nav__menu a:focus-visible,
+.v2nav__menu button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -1px;
 }
 .v2nav__menu-danger {
   color: var(--red-ink) !important;
@@ -418,10 +504,14 @@ onUnmounted(() => {
 }
 /* 窄屏顶栏：头像 44px 触控（已由基线保证），图标微缩 */
 @media (max-width: 1023.98px) {
-  .v2nav__right { gap: 4px; }
-  .v2nav__right :deep(.nc__bell) { width: 44px; height: 44px; }
-  .v2nav__right :deep(.nc__bell svg) { width: 19px; height: 19px; }
-  .v2nav__avatar i { width: 28px; height: 28px; font-size: 12px; }
+  .v2nav-bar__right { gap: 4px; }
+  .v2nav-bar__right :deep(.nc__bell) { width: 44px; height: 44px; }
+  .v2nav-bar__right :deep(.nc__bell svg) { width: 19px; height: 19px; }
+  /* 内圆与桌面同一档 32（2026-11-06 走查 图3）：28 只差 4px 却让同一头像在两档两种大小 */
+  /* 窄屏吸顶 top 必须归零（2026-11-26 DOM 探针实测）：窄屏的滚动容器是 .v2-page，
+     公告横幅在它外面（App.vue 壳层），--wf-anb-h 在滚动容器里被重复计一次——
+     顶栏整体下移一个公告高度，公告与顶栏之间留出一条空带（390×844 实测 95px）。 */
+  .v2-page .v2nav-bar { top: 0; }
 }
 </style>
 

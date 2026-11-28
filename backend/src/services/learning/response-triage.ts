@@ -5,7 +5,7 @@
  * 但流水线 100% 产路径。本模块依据 L1 已有的阻塞类型标注做确定性分诊，
  * 供 goal→path 链路在生成提议时决定「学习路径 / 组合 / 情绪支持 / 转介」。
  *
- * ── primaryBlockType 合法取值（源头：prompts/core/virtual-learner-scenario-designer.yaml）──
+ * ── primaryBlockType 合法取值（源头：prompts/core/simulation-scenario-designer.yaml）──
  *   capability          ＝ 存在可迁移的概念/技能缺口，需"建认知结构 + 多步练习"
  *   oneoff_operation    ＝ 一次性具体操作/工具用法，学会点哪里即可
  *   environment_tooling ＝ 设备/软件/网络/配置/环境阻塞，修好系统即可
@@ -21,7 +21,8 @@
  *     evidence / real_problem / pain_points 命中**高精度**「可学习成分」词（方法/思路/框架/模板/…）→ combination。
  *     注意：这里**不用**宽模式，因为 `技能|流程|配置|使用|操作|工具` 既是这两类阻塞自身的定义词，
  *     又常出现在命名实体里（如"职业技能鉴定"），会把权限类案例误抬成 combination（宁可漏判不误报）。
- *  5. oneoff_operation → combination（一次性操作含少量可学习成分）。
+ *  5. oneoff_operation → answer_then_hook（一次性操作/排障：先给现成解法 + 尾部转化钩子，不排课；
+ *     2026-11-11 方案二起，用户明确要学则由上游改判 capability 重新分诊）。
  *  6. urgency 极高且 constraints_and_boundaries 非空 → confidence 降一档，并写入 reasons。
  *  7. 第二轴 support_need（none | emotional | referral，"除学习外是否还需要别的支持"）叠加：
  *     非 none 时把 learning_path 抬升为 combination；emotional_support × referral / referral × emotional
@@ -31,7 +32,15 @@
  *
  * 兼容口径：字段既接受 goal 产出的 snake_case（real_problem / constraints_and_boundaries /
  * primary_block_type / support_need 等），也接受 scenario 标注的 camelCase（primaryBlockType 等）。
+ *
+ * Phase 4（2026-11-20）：有澄清契约时**契约优先**——用 `stopping.scope / blockingNeed`
+ * 直接派生去向，不再读 intent/block/skill 标签；标签分支仅保留给无 contract 的旧会话。
  */
+import {
+  deriveGoalRoute,
+  normalizeClarificationContract,
+} from './goal-clarification-contract';
+
 export const PRIMARY_BLOCK_TYPES = [
   'capability',
   'oneoff_operation',
@@ -56,6 +65,8 @@ export const RESPONSE_TRIAGE_MODES = [
   'combination',
   'emotional_support',
   'referral',
+  'answer_only',
+  'answer_then_hook',
 ] as const;
 
 export type ResponseTriageMode = (typeof RESPONSE_TRIAGE_MODES)[number];
@@ -76,6 +87,8 @@ export interface ResponseTriage {
   /** 静默推断的问题结构轴（缺证据时不输出，消费者须容忍 undefined） */
   coupling?: ProblemCoupling;
   stakes?: ProblemStakes;
+  /** 三条件测试命中数（0-3）：answer_only 判定的依据之一，随结论落 collectedData 供复核 */
+  problemAxisHits?: number;
 }
 
 /** `goal_conversations.collectedData` 中承载分诊结论的顶层键。 */
@@ -91,11 +104,17 @@ export const DEFAULT_RESPONSE_TRIAGE_ENFORCEMENT: ResponseTriageEnforcementMode 
 
 export interface ResponseTriageInput {
   realProblem?: unknown;
+  /** Phase 4：澄清契约（存在时优先于所有身份标签） */
+  clarification?: unknown;
   primaryBlockType?: unknown;
   recurrence?: unknown;
   blockTypeEvidence?: unknown;
   /** 第二轴：none | emotional | referral（缺失/非法视为 none，零变化） */
   supportNeed?: unknown;
+  /** 技能性质（四字段路由之一）：cognitive_internalized / physical_internalized / tool_operation … */
+  skillNature?: unknown;
+  /** 平台可判定性（四字段路由之一）：judgeable_output / not_judgeable */
+  platformJudgment?: unknown;
   motivation?: unknown;
   urgency?: unknown;
   constraintsAndBoundaries?: unknown;
@@ -185,6 +204,20 @@ const COUPLING_MEDIUM_PATTERN =
 const STAKES_HIGH_PATTERN =
   /(流失|亏|赔|损失|白费|白搭|报废|砸了|搞砸|耽误|错过|客诉|投诉|退货|退单|事故|罚款|丢(了)?(客户|单|工作|机会)|没等就走了|排错|排班失误|不敢.{0,8}(改|调|动)|风险)/;
 
+/** answer_only 理解型信号（2026-11-10 外评实证：均线判读被排成 1h/4 课——「一句话能讲透」的诉求不该成课）：
+ *  诉求动词落在「看懂/搞懂/读懂」一簇。 */
+const COMPREHENSION_PATTERN =
+  /(看懂|搞懂|弄懂|读懂|看明白|搞明白|理解|是什么意思|什么含义|一知半解|看不懂|看不会)/;
+/** answer_only 表现要求排除词：出现任何一项 = 存在可训练的表现要求，永不判 answer_only。
+ *  匹配前先剥离否定前缀（「不需要考试/不用写出/没验收」的『考试/写出/验收』不是表现要求
+ *  ——均线案真机实证：用户原话「不需要考试或者给谁验收」裸匹配『考试』误拦出口）。 */
+const ANSWER_ONLY_BLOCK_PATTERN =
+  /(考试|应试|刷题|做题|秒[判出内回]|限时|提速|准确率|连对|判对|写出|做出|产出|交付|汇报|答辩|面试|讲给|给业务|通过|过线|考过|条件反射|不犹豫|排[出个].{0,4}计划|竞业|合法|存疑|改写|翻成|说出依据|写出依据)/;
+/** 否定前缀剥离：防「不需要考试」这类否定式把排除词误喂进阻断判定。 */
+function stripNegatedSpans(text: string): string {
+  return text.replace(/(不需要|不需|不用|无需|不必|没有|没让|没要|不是要|不是给)[^，。；！？!?,.]{0,10}/g, '');
+}
+
 /**
  * 静默推断 coupling（从 realProblem/evidence/painPoints 的自由文本，确定性、可解释）。
  * 命中高精度词 → high；仅中置信词 → medium；有文本但都不命中 → low；完全无文本 → null（不输出）。
@@ -233,7 +266,7 @@ function applyProblemStructureAxes(
     confidence = downgrade(confidence);
     reasons.push('三条件测试 0/3（低复现×低耦合×低代价）→ 更像一次性解答场景，学习路径可能过重');
   }
-  return { ...base, ...axes, confidence, reasons };
+  return { ...base, ...axes, problemAxisHits: hits, confidence, reasons };
 }
 
 /** 统一在末尾应用「urgency 极高 + 存在硬约束 → 降一档」。 */
@@ -271,6 +304,45 @@ export function normalizeSupportNeed(value: string | null | undefined): SupportN
  */
 export function triageGoalResponse(input: ResponseTriageInput | null | undefined): ResponseTriage {
   const understanding = asObject(input);
+  const platformJudgment = pickString(understanding, ['platformJudgment', 'platform_judgment']);
+  if (platformJudgment === 'not_judgeable') {
+    return { mode: 'referral', confidence: 'high', reasons: ['平台不可判定（not_judgeable），不建学习路径'] };
+  }
+  // Phase 4：澄清契约优先。存在 contract 时，去向只由“请求属性”派生，
+  // 不读 intent_type / primary_block_type / skill_nature 等身份标签。
+  const clarification = understanding.clarification;
+  if (clarification && typeof clarification === 'object') {
+    const contract = normalizeClarificationContract(clarification);
+    const route = deriveGoalRoute(contract);
+    const reasons = [`澄清契约派生：route=${route}`];
+    if (route === 'support') {
+      return {
+        mode: contract.blockingNeed === 'referral' ? 'referral' : 'emotional_support',
+        confidence: 'high',
+        reasons: [...reasons, `blockingNeed=${contract.blockingNeed}`],
+      };
+    }
+    // scope=instance 只说明“验的是一个实例”，不等于“一次性操作”。
+    // 只有 kind=do 且没有任何基线证据时才是真正的 one-off（如“怎么重置密码”）；
+    // 有基线/学习诉求的实例任务（如审自己那份合同）仍应走学习路径。
+    const isOneOff = route === 'one_off'
+      && contract.stopping.kind === 'do'
+      && contract.baseline.known.length === 0;
+    if (isOneOff) {
+      return {
+        mode: 'answer_then_hook',
+        confidence: 'high',
+        reasons: [...reasons, 'stopping.scope=instance × kind=do × 无基线证据（一次性操作，不排课）'],
+      };
+    }
+    return {
+      mode: 'learning_path',
+      confidence: contract.stopping.statement ? 'medium' : 'low',
+      reasons: [...reasons, contract.stopping.statement
+        ? `stopping.kind=${contract.stopping.kind} / scope=${contract.stopping.scope}`
+        : '契约尚无 stopping.statement，路径可生成但需补停机条件'],
+    };
+  }
   const realProblem = pickString(understanding, ['realProblem', 'real_problem']);
   const blockType = pickString(understanding, ['primaryBlockType', 'primary_block_type']);
   const recurrence = pickString(understanding, ['recurrence']);
@@ -283,40 +355,16 @@ export function triageGoalResponse(input: ResponseTriageInput | null | undefined
   const painPoints = pickStringArray(understanding, ['painPoints', 'pain_points']);
   const supportNeed = normalizeSupportNeed(pickString(understanding, ['supportNeed', 'support_need']));
 
-  // 不可判定 × 实体内化技能覆盖（2026-10-28 Frontier R2 实证 F96/F97）：
-  // goal 已判 platform_judgment=not_judgeable + skill_nature=physical_internalized，
-  // 但 primary_block_type 仍常写成 capability，下游按 capability 会开学习路径。
-  // 平台闻不到/看不到/摸不到，只能给原理说明或转线下；一律走 referral 负向出口。
-  const platformJudgment = pickString(understanding, ['platformJudgment', 'platform_judgment']);
   const skillNature = pickString(understanding, ['skillNature', 'skill_nature']);
   const surfaceGoal = pickString(understanding, ['surfaceGoal', 'surface_goal']);
-  // skill_nature 分类会漂移（R5 实测 F96 手冲咖啡被写成 cognitive_internalized）。
-  // 平台判不了、文本又明显是感官通道（喝/闻/尝/听/手感/笔锋…）时，按实体内化处理，
-  // 避免同一条「咖啡风味」在 referral/learning_path 之间随机跳。
-  const sensoryText = [
-    surfaceGoal,
-    realProblem,
-    evidence,
-    ...painPoints,
-  ].filter(Boolean).join('；');
-  const sensoryInternalized = skillNature === 'cognitive_internalized'
-    && /(喝|尝|闻|嗅|口感|风味|气味|味觉|嗅觉|听|音色|手感|笔锋|触感|摸)/.test(sensoryText);
-  if (platformJudgment === 'not_judgeable'
-    && (skillNature === 'physical_internalized' || sensoryInternalized)) {
-    return {
-      mode: 'referral',
-      confidence: 'high',
-      reasons: ['平台不可判定（not_judgeable）× 纯感官/肢体内化技能：转线下真人指导，不建学习路径'],
-    };
-  }
 
   // 即时微操作覆盖（2026-10-27 外部审查，R8 冒烟 E10 实证）：
   // surface_goal 带当日死线词且 objectiveScopeHours ≤ 1.5 时，对话里「以后每个月还会遇到」
   // 这类随口话会把 primary_block_type 带成 capability → 误开学习路径。
   // 「今天就要交的东西」不是学习路径的对象，一律按 oneoff_operation 分诊。
   const objectiveHours = Number(
-    (asObject((understanding as any)?.time_dimensions) as any)?.objectiveScopeHours
-      ?? (understanding as any)?.objectiveScopeHours,
+    asObject(understanding.time_dimensions).objectiveScopeHours
+      ?? understanding.objectiveScopeHours,
   );
   const immediateDelivery = !!surfaceGoal
     && /(今天|今晚|马上|立刻|小时内|半小时后|下班前|等下|待会儿?)/.test(surfaceGoal);
@@ -358,6 +406,8 @@ export function triageGoalResponse(input: ResponseTriageInput | null | undefined
     painPoints,
     urgency,
     constraints,
+    skillNature,
+    platformJudgment,
   });
   const withSupport = applySupportNeed(base, supportNeed);
   if (immediateOneoff) {
@@ -366,12 +416,34 @@ export function triageGoalResponse(input: ResponseTriageInput | null | undefined
   // 问题结构轴（静默推断，禁止向用户追问）：与 recurrence 合成三条件测试，
   // 只调制 learning_path 的置信度与 reasons；轴值随结论落 collectedData 供后续路由消费。
   const axisTexts = [realProblem, evidence, ...painPoints];
-  return applyProblemStructureAxes(
+  const axisResult = applyProblemStructureAxes(
     withSupport,
     recurrence,
     inferCoupling(axisTexts),
     inferStakes(axisTexts)
   );
+  // answer-only 出口（2026-11-10 外评实证：均线判读被排成 1h/4 课——一句话能讲透的诉求不该成课）：
+  // 三条件 0/3（低复现×低耦合×低代价）× 理解型动词（看懂/搞懂簇）× 无表现要求词汇 →
+  // mode=answer_only：不排学习路径，由对话直接给完整解答（用户坚持两次仍可照常排路径）。
+  // 表现要求词汇在场时永不触发——苯乙烯「练到条件反射」、合同「判合法/存疑」都留在 learning_path。
+  if (axisResult.mode === 'learning_path' && axisResult.problemAxisHits === 0) {
+    const answerOnlyText = [surfaceGoal, realProblem, evidence, ...painPoints, ...constraints]
+      .filter((t): t is string => !!t && t.trim().length > 0)
+      .join('；');
+    if (answerOnlyText
+      && COMPREHENSION_PATTERN.test(answerOnlyText)
+      && !ANSWER_ONLY_BLOCK_PATTERN.test(stripNegatedSpans(answerOnlyText))) {
+      return {
+        ...axisResult,
+        mode: 'answer_only',
+        reasons: [
+          ...axisResult.reasons,
+          '理解型诉求（看懂/搞懂簇）× 无表现要求 × 三条件 0/3：答案一条回复可讲透，转对话直答，不排学习路径',
+        ],
+      };
+    }
+  }
+  return axisResult;
 }
 
 interface BlockTypeContext {
@@ -381,6 +453,10 @@ interface BlockTypeContext {
   painPoints: string[];
   urgency: string | null;
   constraints: string[];
+  /** skill_nature（四字段路由）：判断情绪阻塞背后是否仍有可学的认知技能 */
+  skillNature?: string | null;
+  /** platform_judgment：judgeable_output 才允许把认知技能排成路径 */
+  platformJudgment?: string | null;
 }
 
 /**
@@ -394,15 +470,11 @@ export function isHardBlockResponseTriage(
   triage: ResponseTriage | null | undefined,
   understanding: unknown
 ): boolean {
-  if (!triage) return false;
   const u = asObject(understanding);
-  const platformJudgment = pickString(u, ['platformJudgment', 'platform_judgment']);
-  const skillNature = pickString(u, ['skillNature', 'skill_nature']);
-  // 旧数据可能把这条确定性规则写成 learning_path；底层判定仍须硬阻断。
-  if (platformJudgment === 'not_judgeable' && skillNature === 'physical_internalized') return true;
-  if (triage.mode === 'emotional_support') return true;
-  if (triage.mode !== 'referral') return false;
-  return platformJudgment === 'not_judgeable' || skillNature === 'physical_internalized';
+  if (pickString(u, ['platformJudgment', 'platform_judgment']) === 'not_judgeable') return true;
+  if (triage?.mode === 'emotional_support') return true;
+  return triage?.mode === 'referral'
+    && pickString(u, ['skillNature', 'skill_nature']) === 'physical_internalized';
 }
 
 /** 第一轴：仅按 primary_block_type（"要学什么"）决定基础模式；support_need 由 applySupportNeed 叠加。 */
@@ -426,15 +498,25 @@ function triageByBlockType(blockType: PrimaryBlockType, ctx: BlockTypeContext): 
     }
 
     case 'emotion_relationship': {
-      // 仅按任务口径：blockTypeEvidence 非空且提到具体技能才算组合响应。
-      const hasSkillGap = hasSpecificSkillSignal(evidence);
+      // 主阻塞是情绪/关系，但**结构化字段**表明存在可学、可判的认知技能
+      // （skill_nature=cognitive_internalized × platform_judgment=judgeable_output）→ 组合响应：
+      // 情绪支持照给，同时允许把可练的那一步排成小路径。这比只看 blockTypeEvidence 词面稳：
+      // 2026-11-11 真机（一被否定就炸）里证据原话不含「练习/方法」词，但模型已判
+      // cognitive_internalized + judgeable_output——纯词面会把它硬阻断成 emotional_support，
+      // 与课堂里已经讲出来的可操作动作自相矛盾（模型先提了方案、出口又说不能排课）。
+      // 注意：physical_internalized / not_judgeable 仍走 referral，不在本分支放宽。
+      const hasStructuredSkillGap = ctx.skillNature === 'cognitive_internalized'
+        && ctx.platformJudgment === 'judgeable_output';
+      const hasSkillGap = hasSpecificSkillSignal(evidence) || hasStructuredSkillGap;
       if (hasSkillGap) {
         return finalize(
           {
             mode: 'combination',
             confidence: 'medium',
             reasons: [
-              '主阻塞为情绪/关系，但 blockTypeEvidence 出现具体技能缺口 → 学习 + 情绪支持组合',
+              hasStructuredSkillGap
+                ? '主阻塞为情绪/关系，但 skill_nature=cognitive_internalized × platform_judgment=judgeable_output（存在可学的认知技能）→ 学习 + 情绪支持组合'
+                : '主阻塞为情绪/关系，但 blockTypeEvidence 出现具体技能缺口 → 学习 + 情绪支持组合',
             ],
           },
           urgency,
@@ -481,11 +563,15 @@ function triageByBlockType(blockType: PrimaryBlockType, ctx: BlockTypeContext): 
     }
 
     case 'oneoff_operation':
+      // 2026-11-11 方案二（R1 缺口类型）：一次性操作/排障（蓝屏、报错、打不开）是**信息缺口**
+      // 不是认知缺口——首轮直答给现成解法 + 尾部转化钩子（answer_then_hook），不排课。
+      // 用户明确要学（「生成排障课/教我这个」）或出现表现要求时，上游把 primary_block_type
+      // 更新为 capability 重新分诊，正常开路。
       return finalize(
         {
-          mode: 'combination',
+          mode: 'answer_then_hook',
           confidence: 'medium',
-          reasons: ['阻塞类型为 oneoff_operation（一次性操作，含少量可学习成分）'],
+          reasons: ['阻塞类型为 oneoff_operation（一次性操作/排障）：先给现成解法，想学可生成 1-2 节小课'],
         },
         urgency,
         constraints
@@ -515,6 +601,7 @@ function applySupportNeed(base: ResponseTriage, supportNeed: SupportNeed): Respo
       : 'support_need=referral（现实条件/资源/流程阻塞）';
   const conflicts =
     base.mode === 'learning_path' ||
+    base.mode === 'answer_then_hook' ||
     (base.mode === 'emotional_support' && supportNeed === 'referral') ||
     (base.mode === 'referral' && supportNeed === 'emotional');
   if (!conflicts) return base;
@@ -532,6 +619,10 @@ const ADVISORY_BY_MODE: Record<Exclude<ResponseTriageMode, 'learning_path'>, str
     '系统判断：你卡住的主因更偏情绪/信心，学习路径只是其中一部分——建议先处理情绪阻力，再进入系统学习。',
   referral:
     '系统判断：你卡住的主因更偏现实条件/资源/流程，学习路径只是其中一部分——建议先解决外部阻塞，再规划学习。',
+  answer_only:
+    '系统判断：这个问题的答案可以直接讲清楚，不需要排成学习路径——它是理解型的（看懂/搞懂），答案一条回复能讲透，也没有需要反复练习才能稳定达标的表现要求。我直接给你讲透；之后如果想把它练成稳定的表现（快速判读、应试输出），再回来排一条小路径。',
+  answer_then_hook:
+    '系统判断：这是一次性操作/排障诉求——先给现成解法（止痛药），不需要排课。想弄懂背后的排查逻辑、以后自己能独立搞定，回「生成排障课」，我们用 1-2 节小课练透。',
 };
 
 /**

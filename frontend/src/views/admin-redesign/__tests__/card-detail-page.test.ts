@@ -1,6 +1,6 @@
 /**
  * 卡详情二级页（2026-10-06 抽屉退役）：?view=card&id=<profileId> 标准二级页，
- * 全字段可视（概览事实/人设/故事池/资料/标签备注）；卡=静态身份模板，只提供「创建虚拟学习者」。
+ * 全字段可视（概览事实/人设/故事池/随卡资料/标签）；卡=静态身份模板，只提供「创建虚拟学习者」。
  */
 import { describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -67,6 +67,7 @@ vi.mock('../live', async () => {
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 import CardDetailPage from '../CardDetailPage.vue';
+import CardDeriveDialog from '../CardDeriveDialog.vue';
 
 describe('CardDetailPage（卡详情二级页）', () => {
   it('全字段可视：概览事实/人设/故事池（开场白+追问+预算）/资料/标签备注', async () => {
@@ -81,7 +82,11 @@ describe('CardDetailPage（卡详情二级页）', () => {
     expect(t).toContain('平时函数作业完成情况如何');
     expect(t).toContain('人教版必修一');
     expect(t).toContain('c1@vl.local');
-    expect(t).toContain('E2E 素材');
+    expect(t).toContain('人教版必修一');
+    /* 2026-11-07：「资料与备注」整块撤除——notes 在卡库里恒为「Frontier-100 · …（设计情景）」
+       这类批次说明，与「概览 · 来源」重复；随卡资料有内容时才单独成卡。 */
+    expect(t).not.toContain('资料与备注');
+    expect(t).not.toContain('E2E 素材');
     // 面包屑回填：深链/从卡墙进入时 subPage 只有 id，加载出名字后写回（否则面包屑是裸 UUID）
     expect(setSubPageLabelMock).toHaveBeenCalledWith('高一学生小陈');
   });
@@ -130,14 +135,14 @@ describe('CardDetailPage（卡详情二级页）', () => {
     w.unmount();
   });
 
-  it('#16：hero 的 hash: 标签走 shortHashTag 截断、完整值进 title（不再整串溢出被裁）', async () => {
+  it('R18：hash: / preset: 这类内部标识不进徽标行，改在概览「标识」行给全值', async () => {
     const HASH = 'hash:f6c06c0a45c595c1572dc3106721f65b0593f16b8';
     const { adminVirtualLearnersApi } = await import('@/api/adminApi');
     vi.mocked(adminVirtualLearnersApi.cardsDetail).mockResolvedValueOnce({
       data: {
         data: {
           profileId: 'p1', userId: 'u1', cardKey: 'k1', name: '高一学生小陈', goal: '函数补差',
-          knowledgeLevel: 'beginner', tags: [HASH, '数学'], preset: false, sourceKind: 'web',
+          knowledgeLevel: 'beginner', tags: ['preset:kaoyan-retake', 'v4', HASH, '数学'], preset: false, sourceKind: 'web',
           sourceRef: null, email: null, notes: null, createdAt: '2026-10-05T00:00:00Z',
           personaFacts: [], nickname: null, nameHint: null, background: null, stories: [], materials: [],
         },
@@ -145,11 +150,107 @@ describe('CardDetailPage（卡详情二级页）', () => {
     } as never);
     const w = mount(CardDetailPage);
     await flushPromises();
-    const chip = w.findAll('.mk-hero__pills .mk-badge').find((c) => c.text().startsWith('hash:'))!;
-    expect(chip).toBeTruthy();
-    expect(chip.text()).toBe('hash:f6c06c0a…');
-    expect(chip.attributes('title')).toBe(HASH);
-    // 短标签原样
-    expect(w.findAll('.mk-hero__pills .mk-badge').some((c) => c.text() === '数学')).toBe(true);
+    const pills = w.find('.mk-hero__pills');
+    expect(pills.text()).not.toContain('hash:');
+    expect(pills.text()).not.toContain('preset:');
+    // 运营读得懂的标签仍留在徽标行
+    expect(pills.findAll('.mk-badge').some((c) => c.text() === '数学')).toBe(true);
+    // 核对用的内部标识移到概览，整串（不截断）可读
+    const ident = w.find('.cd-ident');
+    expect(ident.exists()).toBe(true);
+    expect(ident.text()).toContain(HASH);
+    expect(ident.text()).toContain('preset:kaoyan-retake');
+  });
+
+  it('R10：人设里已有「背景」字段时，不再用同一段原文再铺一遍首段', async () => {
+    const { adminVirtualLearnersApi } = await import('@/api/adminApi');
+    vi.mocked(adminVirtualLearnersApi.cardsDetail).mockResolvedValueOnce({
+      data: {
+        data: {
+          profileId: 'p1', userId: 'u1', cardKey: 'k1', name: '高一学生小陈', goal: '函数补差',
+          knowledgeLevel: 'beginner', tags: [], preset: false, sourceKind: 'web',
+          sourceRef: null, email: null, notes: null, createdAt: '2026-10-05T00:00:00Z',
+          personaFacts: [{ label: '背景', value: '县城重点高中在读，函数基础薄弱' }],
+          nickname: null, nameHint: null, background: '县城重点高中在读，函数基础薄弱', stories: [], materials: [],
+        },
+      },
+    } as never);
+    const w = mount(CardDetailPage);
+    await flushPromises();
+    expect(w.findAll('.cd-bg')).toHaveLength(0);
+    // 同一段原文只出现一次（人设表里的「背景」行）
+    expect(w.text().split('县城重点高中在读，函数基础薄弱')).toHaveLength(2);
+  });
+
+  /* 2026-11-11 困惑测试 #46/#48/#50：档位码要有中文释义；来源标识是批次标签时不做死链接；
+     人设背景里的作者/评测元数据不上屏（卡文档暂不重导，展示层整句剔除）。 */
+  it('来源标签不绑死链接；档位与等级各有释义；背景里的作者元数据不上屏', async () => {
+    const { adminVirtualLearnersApi } = await import('@/api/adminApi');
+    vi.mocked(adminVirtualLearnersApi.cardsDetail).mockResolvedValueOnce({
+      data: {
+        data: {
+          profileId: 'p1', userId: 'u1', cardKey: 'frontier-F100', name: '想解决裁员后的情绪沟通', goal: '裁员后的情绪与家庭沟通',
+          knowledgeLevel: 'beginner', tags: ['F5B'], preset: false, sourceKind: 'synthetic',
+          sourceRef: 'Frontier-100 F100', email: null, notes: null, createdAt: '2026-10-05T00:00:00Z',
+          personaFacts: [{ label: '背景', value: '今天上午刚被裁，坐在车里不敢上楼跟老婆说。预期：primary_block_type = emotion_relationship + support_need = emotional' }],
+          nickname: null, nameHint: null, background: null, stories: [], materials: [],
+        },
+      },
+    } as never);
+    const w = mount(CardDetailPage);
+    await flushPromises();
+    // #48：批次标签不是 URI，不能产生 href 为字面量的死链接；说明它是什么
+    expect(w.find('a[href="Frontier-100 F100"]').exists()).toBe(false);
+    expect(w.find('a[href^="http"]').exists()).toBe(false);
+    expect(w.text()).toContain('Frontier-100 F100');
+    // #46：档位码带中文释义；「零基础」标明是知识水平而非档位（2026-11-22 审计：
+    // 与画像/创建侧同字段同四级词表，beginner=零基础 而非旧「入门」）
+    const pills = w.find('.mk-hero__pills');
+    expect(pills.text()).toContain('F5B · 分诊负样本');
+    const level = pills.findAll('.mk-badge').find((b) => b.text() === '零基础')!;
+    expect(level.attributes('title')).toContain('知识水平');
+    // #50：程序字段整句剔除，人物描述保留
+    expect(w.text()).not.toContain('primary_block_type');
+    expect(w.text()).toContain('今天上午刚被裁');
+    w.unmount();
+  });
+
+  it('R17：占位卡号 builtin 不进概览卡头', async () => {    const { adminVirtualLearnersApi } = await import('@/api/adminApi');
+    vi.mocked(adminVirtualLearnersApi.cardsDetail).mockResolvedValueOnce({
+      data: {
+        data: {
+          profileId: 'p2', userId: 'u2', cardKey: 'builtin', name: '吴倩', goal: '二战上岸',
+          knowledgeLevel: 'beginner', tags: [], preset: true, sourceKind: null,
+          sourceRef: null, email: null, notes: null, createdAt: '2026-10-05T00:00:00Z',
+          personaFacts: [], nickname: null, nameHint: null, background: null, stories: [], materials: [],
+        },
+      },
+    } as never);
+    const w = mount(CardDetailPage);
+    await flushPromises();
+    const overview = w.findAll('.mk-card').find((c) => c.text().includes('概览'))!;
+    expect(overview.text()).not.toContain('builtin');
+  });
+
+  it('派生成功后卡详情直接给新实例入口（不必回列表找人），返回落回本卡', async () => {
+    const w = mount(CardDetailPage);
+    await flushPromises();
+
+    const dialog = w.findComponent(CardDeriveDialog);
+    dialog.vm.$emit('created', [
+      { profileId: 'new-1', userId: 'u9', name: '吴倩', cardKey: 'w6-math-01', taskCount: 1 }
+    ]);
+    await flushPromises();
+
+    const bar = w.find('.cd-derived');
+    expect(bar.exists()).toBe(true);
+    expect(bar.text()).toContain('已创建 1 个虚拟学习者');
+    expect(bar.text()).toContain('打开「吴倩」画像');
+
+    await bar.find('button').trigger('click');
+    expect(openSubPageMock).toHaveBeenCalledWith('virtual', 'new-1', {
+      from: { view: 'card', id: 'p1', label: expect.any(String) }
+    });
+    w.unmount();
   });
 });

@@ -1,4 +1,5 @@
 import prisma from '../../config/database'
+import { isExtensionSourceSettled } from '../contracts'
 import {
   BlackboxDatabaseBusyError,
   BlackboxSessionBusyError,
@@ -16,16 +17,16 @@ jest.mock('../../utils/projection-token', () => ({
 }))
 jest.mock('../../skills', () => ({
   executeSkill: jest.fn(),
-  virtualLearnerGoalDialogueSimulatorDefinition: { name: 'virtual-learner-goal-dialogue-simulator', version: '1.0.0' },
-  virtualLearnerLearnTurnSimulatorDefinition: { name: 'virtual-learner-learn-turn-simulator', version: '1.0.0' },
+  virtualLearnerGoalDialogueSimulatorDefinition: { name: 'simulation-goal-dialogue', version: '1.0.0' },
+  virtualLearnerLearnTurnSimulatorDefinition: { name: 'simulation-learn-turn', version: '1.0.0' },
   VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_PROMPT: 'goal prompt',
   VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_MAX_TOKENS: 1200,
   VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_TEMPERATURE: 0.8,
   VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_PROMPT: 'learn prompt',
   VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_MAX_TOKENS: 800,
   VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_TEMPERATURE: 0.7,
-  virtualLearnerRefereeDefinition: { name: 'virtual-learner-referee', version: '1.0.0' },
-  virtualLearnerActorAuditorDefinition: { name: 'virtual-learner-actor-auditor', version: '1.0.0' }
+  virtualLearnerRefereeDefinition: { name: 'simulation-referee', version: '1.0.0' },
+  virtualLearnerActorAuditorDefinition: { name: 'simulation-actor-audit', version: '1.0.0' }
 }))
 
 jest.mock('../../config/database', () => ({
@@ -156,7 +157,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
   })
 
   it('快照按当前 Run 的 Teaching Session 返回脱敏双源状态时间线', async () => {
-    const runner = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as any
     const session = sessionWith({ teachingSessionId: 'teach-1', taskId: 'task-1' })
     const state = JSON.parse(session.stageResults)
     state.blackbox.publicTrace = [{
@@ -225,7 +226,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
   })
 
   it('快照拒绝读取与虚拟画像绑定不一致的用户状态', async () => {
-    const runner = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as any
     ;(prisma.virtual_sessions.findUnique as jest.Mock).mockResolvedValue(sessionWith({ teachingSessionId: 'teach-1' }))
     ;(prisma.virtual_learner_profiles.findUnique as jest.Mock).mockResolvedValue({ userId: 'other-user' })
 
@@ -237,7 +238,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
   })
 
   it('平台状态查询失败时保留 Actor 快照并标记该数据轨不可用', async () => {
-    const runner = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as any
     const session = sessionWith({ teachingSessionId: 'teach-1' })
     ;(prisma.virtual_sessions.findUnique as jest.Mock).mockResolvedValue(session)
     ;(learningStateService.getSessionStateTimeline as jest.Mock).mockRejectedValue(new Error('metrics database unavailable'))
@@ -253,7 +254,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
   })
 
   it('创建实验时固化有效 Prompt、模型路由和配置且不持久化密钥', async () => {
-    const runner = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as any
     ;(agentConfigService.getActivePrompt as jest.Mock)
       .mockReset()
       .mockResolvedValueOnce({ version: 7, systemPrompt: 'frozen goal', temperature: 0.25, maxTokens: 1400 })
@@ -282,8 +283,8 @@ describe('BlackboxVirtualLearnerRunner', () => {
       temperature: 0.25,
       maxTokens: 1400,
       route: expect.objectContaining({
-        providerId: 'skill:virtual-learner-goal-dialogue-simulator',
-        model: 'virtual-learner-goal-dialogue-simulator-model'
+        providerId: 'skill:simulation-goal-dialogue',
+        model: 'simulation-goal-dialogue-model'
       })
     }))
     expect(state.experimentSnapshot.simulators.teaching).toEqual(expect.objectContaining({
@@ -295,7 +296,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
   })
 
   it('拒绝将 Endpoint 中的凭据写入实验快照', async () => {
-    const runner = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as any
     ;(getAPIGateway as jest.Mock).mockReturnValue({
       resolveRoute: jest.fn().mockResolvedValue({
         providerType: 'openai-compatible',
@@ -318,7 +319,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
   })
 
   it('Simulator 缺少 ACTIVE Prompt 时拒绝创建不可复现实验', async () => {
-    const runner = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as any
     ;(agentConfigService.getActivePrompt as jest.Mock).mockReset().mockResolvedValue(null)
 
     await expect(runner.createExperimentState({
@@ -331,7 +332,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
   })
 
   it('按快照创建新 Run 时复用完整运行配置并保留 lineage', async () => {
-    const runner = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as any
     const frozenSnapshot = {
       capturedAt: '2026-07-14T10:00:00.000Z',
       routingUserId: 'admin-original',
@@ -456,7 +457,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
   })
 
   it('相同 commandId 重试直接复用结果，不重复执行平台副作用', async () => {
-    const runner = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as any
     const session = sessionWith({})
     const work = jest.fn().mockResolvedValue({ observation: { stage: 'goal' } })
     ;(prisma.virtual_sessions.findUnique as jest.Mock).mockResolvedValue(session)
@@ -597,7 +598,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
   })
 
   it('普通失败命令仍拒绝使用相同 commandId 重试', async () => {
-    const runner = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as any
     const session = sessionWith({})
     ;(prisma.virtual_sessions.findUnique as jest.Mock).mockResolvedValue(session)
     ;(prisma.virtual_experiment_commands.findUnique as jest.Mock).mockResolvedValue({
@@ -716,7 +717,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
   })
 
   it('数据库 lease 被其他实例持有时拒绝执行命令', async () => {
-    const runner = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as any
     const session = sessionWith({})
     ;(prisma.virtual_sessions.findUnique as jest.Mock).mockResolvedValue(session)
     ;(prisma.virtual_experiment_commands.findUnique as jest.Mock).mockResolvedValue(null)
@@ -798,7 +799,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
   })
 
   it('release DB 错误不覆盖业务失败，但成功工作会返回稳定 DB_BUSY', async () => {
-    const runner = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as any
     const workError = new Error('business failed')
     ;(prisma.virtual_experiment_leases.deleteMany as jest.Mock)
       .mockRejectedValue(Object.assign(new Error('database is locked'), { code: 'P1008' }))
@@ -818,7 +819,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
   })
 
   it('客户端基于过期轨迹执行时拒绝推进下一轮', async () => {
-    const runner = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as any
     const session = sessionWith({})
     addObservation(session, { stage: 'goal', visibleMessages: [], availableActions: ['chat', 'abandon'] })
     ;(prisma.virtual_sessions.findUnique as jest.Mock).mockResolvedValue(session)
@@ -838,7 +839,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
   it('长任务每两分钟按 owner 续租且工作完成前不释放 lease', async () => {
     jest.useFakeTimers()
     try {
-      const runner = new BlackboxVirtualLearnerRunner()
+      const runner = new BlackboxVirtualLearnerRunner() as any
       let releaseWork!: () => void
       const blocked = new Promise<void>(resolve => { releaseWork = resolve })
       ;(prisma.virtual_experiment_leases.updateMany as jest.Mock).mockImplementation(async ({ where }: any) => ({
@@ -870,7 +871,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
   })
 
   it('lease 丢失后即使受保护工作完成也不返回成功', async () => {
-    const runner = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as any
     ;(prisma.virtual_experiment_leases.updateMany as jest.Mock).mockImplementation(async ({ where }: any) => ({
       count: where.ownerId ? 0 : 0
     }))
@@ -882,7 +883,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
   })
 
   it('runCommand 最终断言发现 lease 丢失时不提交成功结果', async () => {
-    const runner = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as any
     const session = sessionWith({})
     let command: any = null
     let renewalCount = 0
@@ -1134,7 +1135,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
   })
 
   it('命令完成写已提交但客户端报错时重读并返回成功且不标记 failed', async () => {
-    const runner = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as any
     const session = sessionWith({})
     let command: any = null
     const result = { observation: { stage: 'goal' } }
@@ -2058,7 +2059,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
   })
 
   it('同一 session 的工作严格串行', async () => {
-    const runner = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as any
     const order: string[] = []
     let releaseFirst!: () => void
     const firstBlocked = new Promise<void>(resolve => { releaseFirst = resolve })
@@ -2247,6 +2248,125 @@ describe('BlackboxVirtualLearnerRunner', () => {
     const reused = await runner.actorAudit('vs1', 'admin1')
     expect(reused.reused).toBe(true)
     expect(executeSkill).not.toHaveBeenCalled()
+  })
+
+  it('没有累计统计的旧会话只报告保留窗口的覆盖', () => {
+    const runner = new BlackboxVirtualLearnerRunner() as any
+    const state: any = {
+      experiment: { mode: 'blackbox-api', experimentId: 'exp1', runId: 'run1' },
+      blackbox: { control: {}, publicTrace: [] }
+    }
+    // 60 条 goal + 1 条 path + 100 条 teaching：首尾各保 60 条时，中间的 path 会被压缩掉。
+    state.blackbox.publicTrace = [
+      ...Array.from({ length: 60 }, () => ({
+        timestamp: '2026-07-14T10:00:00.000Z',
+        observation: { stage: 'goal', visibleMessages: [], availableActions: ['chat'] },
+        control: {}
+      })),
+      {
+        timestamp: '2026-07-14T10:01:00.000Z',
+        observation: { stage: 'path', visibleMessages: [], availableActions: ['start_learning'] },
+        control: {}
+      },
+      ...Array.from({ length: 100 }, () => ({
+        timestamp: '2026-07-14T10:02:00.000Z',
+        observation: { stage: 'teaching', visibleMessages: [], availableActions: ['chat'] },
+        control: {}
+      }))
+    ]
+
+    const { summary } = runner.buildSharedAuditTrace(sessionWith({}), state)
+
+    expect(summary.stageCoverage.goal).toBe(true)
+    expect(summary.stageCoverage.path).toBe(true)
+    expect(summary.stageCoverage.teaching).toBe(true)
+    expect(summary.stageCoverageSource).toBe('retained-window')
+    expect(summary.observedStageCounts.path).toBe(1)
+    expect(summary.inputCoverage.truncated).toBe(true)
+    expect(summary.inputCoverage.coverageComputedBeforeTruncation).toBe(false)
+    expect(summary.inputCoverage.includedPublicTraceCount).toBe(120)
+    expect(summary.inputCoverage.originalPublicTraceCount).toBe(161)
+  })
+
+  it('评审指纹包含实际 ACTIVE prompt/模型；配置变化后不复用旧报告', async () => {
+    const runner = new BlackboxVirtualLearnerRunner() as any
+    let currentSession: any = {
+      ...sessionWith({ runCompleted: true, terminalReason: 'completed' }),
+      status: 'completed',
+      currentStage: 'completed',
+      createdAt: new Date('2026-07-14T10:00:00.000Z'),
+      completedAt: new Date('2026-07-14T10:10:00.000Z')
+    }
+    const state = JSON.parse(currentSession.stageResults)
+    state.experimentSnapshot = {
+      capturedAt: '2026-07-14T09:59:00.000Z',
+      actorProfile: { learningGoal: '目标', profile: {}, knownConcepts: [], struggleConcepts: [], personalityTraits: {} },
+      story: null,
+      frictionBudget: 'normal',
+      simulators: {
+        goal: {
+          version: '1', promptVersion: 'goal-v1', promptFingerprint: 'goal-fp',
+          temperature: 0.8, maxTokens: 1200,
+          route: { providerId: 'prov', model: 'goal-model' }
+        },
+        teaching: {
+          version: '1', promptVersion: 'teach-v1', promptFingerprint: 'teach-fp',
+          temperature: 0.7, maxTokens: 800,
+          route: { providerId: 'prov', model: 'teach-model' }
+        }
+      }
+    }
+    state.blackbox.publicTrace = [{
+      timestamp: '2026-07-14T10:01:00.000Z',
+      observation: { stage: 'goal', visibleMessages: [{ role: 'platform', content: '公开问题' }], availableActions: ['chat'] },
+      control: {}
+    }]
+    currentSession.stageResults = JSON.stringify(state)
+    runner.getSession = jest.fn(async () => currentSession)
+    ;(prisma.virtual_learner_profiles.findUnique as jest.Mock).mockResolvedValue({
+      id: 'vp1', userId: 'u1', learningGoal: '目标', profile: '{}',
+      knownConcepts: '[]', struggleConcepts: '[]', personalityTraits: '{}'
+    })
+    ;(prisma.virtual_sessions.update as jest.Mock).mockImplementation(async ({ data }: any) => {
+      currentSession = { ...currentSession, ...data }
+      return currentSession
+    })
+    ;(executeSkill as jest.Mock).mockResolvedValue({
+      verdict: 'pass',
+      scores: { overall: 90, goalExperience: 90, controlConsistency: 90, boundaryIntegrity: 90, evidenceSufficiency: 90 },
+      findings: [], recommendations: [], evidence: []
+    })
+
+    let activeVersion = 'ref-v1'
+    let activeModel = 'referee-model-a'
+    ;(agentConfigService.getActivePrompt as jest.Mock).mockImplementation(async (agentId: string) =>
+      agentId === 'skill:simulation-referee'
+        ? { version: activeVersion, systemPrompt: `referee prompt ${activeVersion}`, temperature: 0.2, maxTokens: 2400 }
+        : null)
+    ;(getAPIGateway as jest.Mock).mockReturnValue({
+      resolveRoute: jest.fn(async () => ({
+        providerType: 'openai-compatible', providerId: 'prov', endpoint: 'https://example.test/v1',
+        apiKey: 'secret', model: activeModel, temperature: 0.2, maxTokens: 2400
+      }))
+    })
+
+    const first = await runner.referee('vs1', 'admin1')
+    expect(first.reused).toBe(false)
+    expect(first.evaluator).toMatchObject({
+      promptVersion: 'ref-v1',
+      model: 'referee-model-a',
+      agentId: 'skill:simulation-referee'
+    })
+    expect(first.experimentConfig.teaching.model).toBe('teach-model')
+
+    const reused = await runner.referee('vs1', 'admin1')
+    expect(reused.reused).toBe(true)
+
+    activeVersion = 'ref-v2'
+    activeModel = 'referee-model-b'
+    const changed = await runner.referee('vs1', 'admin1')
+    expect(changed.reused).toBe(false)
+    expect(changed.evaluator).toMatchObject({ promptVersion: 'ref-v2', model: 'referee-model-b' })
   })
 
   it('TIR 反馈上调**本会话** frictionBudget：写读同源（18 号报告观察项·死写修复）', async () => {
@@ -2484,7 +2604,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
   })
 
   it('终态会话拒绝新命令且不获取租约，但同 key 已完成命令仍可复用结果', async () => {
-    const runner = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as any
     const session = { ...sessionWith({}), status: 'failed', currentStage: 'error' }
     ;(prisma.virtual_sessions.findUnique as jest.Mock).mockResolvedValue(session)
     ;(prisma.virtual_experiment_commands.findUnique as jest.Mock).mockResolvedValue({
@@ -2542,6 +2662,46 @@ describe('BlackboxVirtualLearnerRunner', () => {
     } finally {
       immediateSetTimeout.mockRestore()
     }
+  })
+
+  it('学习者在教学回合主动下课 → 计划为 abandon（不再陪到回合上限）', async () => {
+    const runner = new BlackboxVirtualLearnerRunner() as any
+    const session = sessionWith({
+      conversationId: 'g1', learningPathId: 'p1', taskId: 't1', teachingSessionId: 'teach1', teachingRevision: 3
+    })
+    const state = JSON.parse(session.stageResults)
+    state.experimentSnapshot = {
+      actorProfile: { learningGoal: '测试目标' },
+      story: { visibleOpening: '开场' },
+      frictionBudget: 'normal'
+    }
+    state.blackbox.publicTrace = [{
+      observation: {
+        stage: 'teaching',
+        visibleMessages: [{ role: 'teacher', content: '还有哪里不清楚吗？' }],
+        visibleTask: { id: 't1', title: '任务' },
+        availableActions: ['chat', 'abandon']
+      }
+    }]
+    session.stageResults = JSON.stringify(state)
+    runner.context = jest.fn().mockResolvedValue({ session, state })
+    runner.persistPrivateState = jest.fn()
+    runner.act = jest.fn().mockResolvedValue({ observation: { stage: 'path' }, control: {} })
+    ;(executeSkill as jest.Mock).mockResolvedValue({
+      reply: '今天先到这，我这边时间到了。',
+      learnerState: { wantsHint: false, wantsWorkedExample: false },
+      learnerFeedback: { selfReportedTaskDone: false, stopAsking: false, wantsMoreHelp: false, remainingBlockers: [] },
+      shouldEnd: true,
+      endReason: 'time-up'
+    })
+
+    const result = await runner.autoStep('vs1', 'admin1')
+
+    expect(runner.act).toHaveBeenCalledWith('vs1', 'admin1', expect.objectContaining({
+      type: 'abandon',
+      reason: expect.stringContaining('learner-exited:time-up:')
+    }))
+    expect(result.action).toEqual(expect.objectContaining({ type: 'abandon' }))
   })
 
   it('模拟器输出缺 reply 也纳入 3-strike 重试，耗尽后落 degraded 标记并明确失败', async () => {
@@ -2849,5 +3009,188 @@ describe('BlackboxVirtualLearnerRunner', () => {
     const input = (executeSkill as jest.Mock).mock.calls[0][1]
     expect(input.turnSequence[0].turn).toBe(7)
     expect(input.turnSequence.at(-1).turn).toBe(30)
+  })
+})
+
+describe('延伸结算守卫（修复批 24-①，CTRL_EXT_CONFLICT u17 reeval23 critical）', () => {
+  it('源课未结算（teachingSessionId 仍指源课且 teaching 阶段）→ 不放行', () => {
+    expect(isExtensionSourceSettled({ teachingSessionId: 'teach1', extensionSourceSessionId: 'teach1', platformStage: 'teaching' })).toBe(false)
+  })
+
+  it('源课已让位（下一课接管）→ 放行', () => {
+    expect(isExtensionSourceSettled({ teachingSessionId: 'teach2', extensionSourceSessionId: 'teach1', platformStage: 'teaching' })).toBe(true)
+  })
+
+  it('课已收口（teachingSessionId 清空）→ 放行', () => {
+    expect(isExtensionSourceSettled({ teachingSessionId: null, extensionSourceSessionId: 'teach1', platformStage: 'teaching' })).toBe(true)
+  })
+
+  it('阶段离开 teaching（跑完收口）→ 放行；旧回执无源课 → 放行', () => {
+    expect(isExtensionSourceSettled({ teachingSessionId: 'teach1', extensionSourceSessionId: 'teach1', platformStage: 'completed' })).toBe(true)
+    expect(isExtensionSourceSettled({ teachingSessionId: 'teach1', extensionSourceSessionId: null, platformStage: 'teaching' })).toBe(true)
+  })
+})
+
+describe('延伸课开启永久失败降级（修复批 24-①）', () => {
+  it('平台守卫 400（永久性）→ 取消延伸意图继续实验，不整场跑死', async () => {
+    const runner = new BlackboxVirtualLearnerRunner() as any
+    const session = sessionWith({
+      learningPathId: 'p1',
+      taskId: 't2',
+      teachingSessionId: null,
+      extensionPhase: 'pending',
+      extensionTaskId: 't1',
+      extensionSourceSessionId: 'teach1',
+      extensionText: '老师，我还想就这节课再深入一点'
+    })
+    addObservation(session, {
+      stage: 'path',
+      visibleMessages: [],
+      visiblePath: { id: 'p1', title: '路径', milestones: [] },
+      visibleTask: { id: 't2', title: '第二个任务' },
+      availableActions: ['start_learning']
+    })
+    const adapter = {
+      startExtensionSession: jest.fn().mockRejectedValue(new Error('该任务还没有完成过课堂，先完成本课再来延伸学习'))
+    }
+    const currentSession = installMutableActionSession(runner, session, adapter)
+
+    const result = await runner.autoStep('vs1', 'admin1')
+
+    // 不抛错、意图取消、run 继续；轨迹末条为取消后的回执
+    expect(adapter.startExtensionSession).toHaveBeenCalledWith('t1')
+    const persisted = JSON.parse(currentSession().stageResults)
+    expect(persisted.blackbox.control).toEqual(expect.objectContaining({
+      extensionPhase: 'cancelled',
+      extensionTaskId: null
+    }))
+    expect(persisted.blackbox.publicTrace.at(-1)?.observation).toBeDefined()
+    expect(result.action).toEqual({ type: 'request_extension', text: '老师，我还想就这节课再深入一点' })
+  })
+})
+
+describe('Blackbox Goal 支线消费模拟器离场信号（外部评审 P1.3）', () => {
+  function goalExitSession(availableActions: string[]) {
+    const session = sessionWith({ conversationId: 'goal-1', platformStage: 'goal' })
+    addObservation(session, {
+      stage: 'goal',
+      visibleMessages: [{ role: 'platform', content: '你想解决什么？' }],
+      availableActions
+    })
+    return session
+  }
+
+  function stubGoalSimulator(output: Record<string, unknown>) {
+    (executeSkill as jest.Mock).mockResolvedValueOnce(output)
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    // autoStep 会取实验快照，要求 goal/teaching 两个模拟器都有 ACTIVE Prompt（3249-3251 行门禁）
+    ;(agentConfigService.getActivePrompt as jest.Mock).mockImplementation(async (agentId: string) =>
+      String(agentId).includes('goal-dialogue')
+        ? { version: 1, systemPrompt: 'goal prompt', temperature: 0.8, maxTokens: 1200 }
+        : { version: 1, systemPrompt: 'learn prompt', temperature: 0.7, maxTokens: 800 })
+    ;(prisma.virtual_sessions.findUnique as jest.Mock).mockResolvedValue(null)
+    ;(prisma.virtual_experiment_commands.findUnique as jest.Mock).mockResolvedValue(null)
+    ;(prisma.virtual_experiment_commands.findFirst as jest.Mock).mockResolvedValue(null)
+    ;(prisma.virtual_experiment_leases.updateMany as jest.Mock).mockResolvedValue({ count: 1 })
+  })
+
+  it('shouldEnd=true 且可 abandon：不再确认/继续对话，直接以 learner-exited 收束并透传离场原因', async () => {
+    const runner = new BlackboxVirtualLearnerRunner() as any
+    const session = goalExitSession(['chat', 'abandon'])
+    runner.context = jest.fn().mockResolvedValue({ session, state: JSON.parse(session.stageResults) })
+    runner.persistPrivateState = jest.fn()
+    runner.act = jest.fn().mockResolvedValue({
+      observation: { stage: 'completed', visibleMessages: [], availableActions: [] },
+      control: { platformStage: 'goal', terminalReason: 'abandoned' }
+    })
+    stubGoalSimulator({
+      reply: '我先去忙了，之后再说',
+      shouldEnd: true,
+      endReason: 'leaving',
+      learnerState: { readyToAdvance: false }
+    })
+
+    const result = await runner.autoStep('vs1', 'admin-1')
+
+    expect(runner.act).toHaveBeenCalledTimes(1)
+    const action = (runner.act as jest.Mock).mock.calls[0][2]
+    expect(action.type).toBe('abandon')
+    expect(action.reason).toContain('learner-exited:leaving:')
+    expect(action.exitReason).toBe('leaving')
+    expect(runner.persistPrivateState).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'goal', expect.anything(), expect.anything())
+    expect(result.action?.type).toBe('abandon')
+  })
+
+  it('离场且 readyToAdvance 同真：按离场走，不把告别误当方案确认', async () => {
+    const runner = new BlackboxVirtualLearnerRunner() as any
+    const session = goalExitSession(['chat', 'confirm_proposal', 'abandon'])
+    runner.context = jest.fn().mockResolvedValue({ session, state: JSON.parse(session.stageResults) })
+    runner.persistPrivateState = jest.fn()
+    runner.act = jest.fn().mockResolvedValue({
+      observation: { stage: 'completed', visibleMessages: [], availableActions: [] },
+      control: { platformStage: 'goal', terminalReason: 'abandoned' }
+    })
+    stubGoalSimulator({
+      reply: '方案很好，但我这阵子没空，先到这里',
+      shouldEnd: true,
+      endReason: 'declining',
+      learnerState: { readyToAdvance: true }
+    })
+
+    await runner.autoStep('vs1', 'admin-1')
+
+    const action = (runner.act as jest.Mock).mock.calls[0][2]
+    expect(action.type).toBe('abandon')
+    expect(action.exitReason).toBe('declining')
+    expect(action.reason).not.toContain('confirm')
+  })
+
+  it('endReason=satisfied（目标已满足的合法收口）同样透传，供裁判 R1 口径区分', async () => {
+    const runner = new BlackboxVirtualLearnerRunner() as any
+    const session = goalExitSession(['chat', 'abandon'])
+    runner.context = jest.fn().mockResolvedValue({ session, state: JSON.parse(session.stageResults) })
+    runner.persistPrivateState = jest.fn()
+    runner.act = jest.fn().mockResolvedValue({
+      observation: { stage: 'completed', visibleMessages: [], availableActions: [] },
+      control: { platformStage: 'goal', terminalReason: 'abandoned' }
+    })
+    stubGoalSimulator({
+      reply: '答案拿到了，谢谢',
+      shouldEnd: true,
+      endReason: 'satisfied',
+      learnerState: { readyToAdvance: false }
+    })
+
+    await runner.autoStep('vs1', 'admin-1')
+
+    const action = (runner.act as jest.Mock).mock.calls[0][2]
+    expect(action.type).toBe('abandon')
+    expect(action.exitReason).toBe('satisfied')
+  })
+
+  it('shouldEnd=false（正常回复）：行为不变，继续 chat/确认', async () => {
+    const runner = new BlackboxVirtualLearnerRunner() as any
+    const session = goalExitSession(['chat', 'abandon'])
+    runner.context = jest.fn().mockResolvedValue({ session, state: JSON.parse(session.stageResults) })
+    runner.persistPrivateState = jest.fn()
+    runner.act = jest.fn().mockResolvedValue({
+      observation: { stage: 'goal', visibleMessages: [], availableActions: ['chat', 'abandon'] },
+      control: { platformStage: 'goal' }
+    })
+    stubGoalSimulator({
+      reply: '我想学合并表格',
+      shouldEnd: false,
+      endReason: '',
+      learnerState: { readyToAdvance: false }
+    })
+
+    const result = await runner.autoStep('vs1', 'admin-1')
+
+    const action = (runner.act as jest.Mock).mock.calls[0][2]
+    expect(action.type).toBe('chat')
+    expect(result.action?.type).toBe('chat')
   })
 })

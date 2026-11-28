@@ -5,6 +5,8 @@ import { logger } from '../utils/logger';
 import { gatewayErrorHttpStatus } from '../utils/gateway-http-status';
 import requirementOrchestrator from '../coordinators/requirement.coordinator';
 import { isPathMutationConflictError } from '../services/learning/path-mutation-safety';
+import { sanitizeMaterialIdsInput } from '../services/learning/goal-conversation.service';
+import { reconcileGoalConversationOutput } from '../skills/goal-conversation/output-consistency';
 import { PromptStreamEvent, setRequestContext } from '../gateway/api-gateway/context';
 
 const router = express.Router();
@@ -161,7 +163,14 @@ function envelopeGoalConversation(result: any, fallbackConversationId?: string) 
         stage: core.stage || 'understanding',
         confidence: typeof core.confidence === 'number' ? core.confidence : 0,
         isCompleted: !!core.isCompleted,
-        learningPath: core.learningPath || null
+        learningPath: core.learningPath || null,
+        // 硬阻断终局标记透传（2026-11-05 UX 审计 P0）：core 是白名单重建，不透传该字段
+        // 前端永远收不到 true，「路径已创建」假成功弹层照旧。仅 true 时携带（缺席=falsy，
+        // 普通信封的公开 DTO 形状不变，routes.contract 契约测试的 toEqual 不受影响）。
+        ...(core.hardBlocked === true ? { hardBlocked: true as const } : {}),
+        // 终局类型（path_bound / hard_blocked / answer_only / no_path）：显式、持久，
+        // 前端恢复页据此区分「路径已创建」「阻断」「无路径可继续补充」。
+        ...(typeof core.terminalKind === 'string' ? { terminalKind: core.terminalKind } : {})
       },
       ext: {
         goalConversation: {
@@ -171,6 +180,10 @@ function envelopeGoalConversation(result: any, fallbackConversationId?: string) 
           structuredData: goalExt.structuredData,
           confirmedProposal: goalExt.confirmedProposal,
           confidenceScores: goalExt.confidenceScores,
+          // #251③：分诊结论（triageGoalResponse 产物，服务层已落 collectedData.responseTriage）
+          // 此前被这条白名单重建丢掉——信封只剩 7 个 ext 字段，前端与分诊命中率遥测拿不到本轮
+          // mode。仅在服务层确实产出时携带（缺席 = 该分支不适用，公开 DTO 形状不变）。
+          ...(goalExt.responseTriage ? { responseTriage: goalExt.responseTriage } : {}),
           collected: goalExt.collected || {}
         }
       }
@@ -197,7 +210,8 @@ function syntheticGoalEnvelope(result: any, fallbackConversationId?: string) {
       conversationId: core.conversationId,
       stage: core.stage,
       isCompleted: core.isCompleted,
-      learningPath: core.learningPath ? { id: core.learningPath.id, status: core.learningPath.status } : null
+      learningPath: core.learningPath ? { id: core.learningPath.id, status: core.learningPath.status } : null,
+      ...(typeof core.terminalKind === 'string' ? { terminalKind: core.terminalKind } : {})
     },
     renderHints: envelope.renderHints,
     schemaVersion: 'synthetic-user-v1'
@@ -222,6 +236,24 @@ function getConfirmProposal(body: any): boolean {
   return body?.confirmProposal === true;
 }
 
+/**
+ * 显式挂载资料（资料跟路径生成走）：body.materialIds 净化后透传。
+ * undefined=调用方未声明（存量/VL 语义）；数组（含 []）=显式口径，整包覆盖会话挂载列表。
+ */
+function getMaterialIds(body: any): string[] | undefined {
+  return sanitizeMaterialIdsInput(body?.materialIds);
+}
+
+/**
+ * 前置自测作答（2026-11-02）：面板内本地作答、随「确认」一次性提交。
+ * 这里只做形态过滤；逐项字段校验与判分合并由
+ * `services/learning/goal-probe-answers.normalizeProbeAnswerInput` 负责。
+ */
+function getProbeAnswers(body: any): unknown[] | undefined {
+  const raw = body?.probeAnswers;
+  return Array.isArray(raw) && raw.length > 0 ? raw : undefined;
+}
+
 router.post('/start', authMiddleware, goalConversationUserLimiter, async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
@@ -243,13 +275,17 @@ router.post('/start', authMiddleware, goalConversationUserLimiter, async (req: R
       return handleStreamingGoal(
         req,
         res,
-        () => requirementOrchestrator.start(userId, goal, { contextMode: getContextMode(req.body) }),
+        () => requirementOrchestrator.start(userId, goal, {
+          contextMode: getContextMode(req.body),
+          materialIds: getMaterialIds(req.body)
+        }),
         (result) => goalEnvelopeForRequest(req, result)
       );
     }
 
     const result = await requirementOrchestrator.start(userId, goal, {
-      contextMode: getContextMode(req.body)
+      contextMode: getContextMode(req.body),
+      materialIds: getMaterialIds(req.body)
     });
     return res.json({
       success: true,
@@ -297,6 +333,8 @@ router.post('/:conversationId/reply', authMiddleware, goalConversationUserLimite
         () => requirementOrchestrator.step(conversationId, reply, userId, {
           contextMode: getContextMode(req.body),
           confirmProposal: getConfirmProposal(req.body),
+          probeAnswers: getProbeAnswers(req.body),
+          materialIds: getMaterialIds(req.body),
           meta: sanitizeMeta(req.body?.meta)
         }),
         (result) => goalEnvelopeForRequest(req, result, conversationId)
@@ -306,6 +344,8 @@ router.post('/:conversationId/reply', authMiddleware, goalConversationUserLimite
     const result = await requirementOrchestrator.step(conversationId, reply, userId, {
       contextMode: getContextMode(req.body),
       confirmProposal: getConfirmProposal(req.body),
+      probeAnswers: getProbeAnswers(req.body),
+      materialIds: getMaterialIds(req.body),
       meta: sanitizeMeta(req.body?.meta)
     });
     return res.json({
@@ -447,14 +487,18 @@ router.get('/:conversationId', authMiddleware, async (req: Request, res: Respons
       return res.json({
         success: true,
         data: {
-          userVisible: '会话详情获取成功',
+          // #213/#221：userVisible 是「用户可见的结果」，由 getConversation 按状态重建
+          // （进行中 = 最后一条 AI 回复；已完成 = 路径文案或硬阻断拒绝文案；无文案为 null）。
+          // 不再用「会话详情获取成功」这类 HTTP 占位串兜底。
+          userVisible: conversation.userVisible,
           control: {
             conversationId,
             stage: conversation.stage,
             isCompleted: conversation.status === 'completed',
             learningPath: conversation.learningPath
               ? { id: conversation.learningPath.id, status: conversation.learningPath.status }
-              : null
+              : null,
+            terminalKind: conversation.terminalKind || null
           },
           visibleMessages: conversation.messages || [],
           renderHints: {},
@@ -462,26 +506,44 @@ router.get('/:conversationId', authMiddleware, async (req: Request, res: Respons
         }
       });
     }
+    // 读侧一致性收敛（2026-11-26）：存量快照里模型当年写出的「五站」/默认时间，
+    // 不再原样透出——结构（key_stages）与「来源是 default」才是真值。
+    const restored = reconcileGoalConversationOutput({
+      reply: conversation.userVisible || '',
+      quickReplies: [],
+      understanding: conversation.understanding || {},
+      confirmedProposal: conversation.confirmedProposal || null,
+      stage: 'ready',
+    });
     return res.json({
       success: true,
       data: {
-        userVisible: '会话详情获取成功',
+        // 同上：占位串不再进入 data.userVisible（null = 本次快照没有可展示的终局文案）。
+        userVisible: conversation.userVisible ? restored.reply : conversation.userVisible,
         internal: {
           core: {
             conversationId,
             stage: conversation.stage,
             confidence: conversation.confidence,
             isCompleted: conversation.status === 'completed',
-            learningPath: conversation.learningPath || null
+            learningPath: conversation.learningPath || null,
+            // 硬阻断终局标记透传（2026-11-05 UX 审计 P0）：重进已完成会话的恢复信封
+            // 与确认回合的 final 信封同口径，缺省一律 false
+            hardBlocked: conversation.hardBlocked === true,
+            // 显式终局类型（持久化在 collectedData）：恢复页据此决定展示成功/阻断/可继续补充
+            terminalKind: conversation.terminalKind || null
           },
           ext: {
             goalConversation: {
-              understanding: conversation.understanding || {},
+              understanding: restored.understanding,
               nextQuestions: conversation.nextQuestions || [],
               quickReplies: [],
               structuredData: conversation.structuredData || null,
               confirmedProposal: conversation.confirmedProposal || null,
               confidenceScores: conversation.confidenceScores || null,
+              // #251③：恢复信封同样透出分诊结论（与 POST /reply 的 final 信封同口径），
+              // 否则用户重进已完成会话时前端拿不到本轮 responseTriage.mode。
+              ...(conversation.responseTriage ? { responseTriage: conversation.responseTriage } : {}),
               collected: conversation.collected || {}
             }
           }

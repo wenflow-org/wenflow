@@ -6,9 +6,14 @@
       </router-link>
 
       <section class="ob__card">
-        <!-- 步骤进度（4 段）：对读屏可感知——当前步标 aria-current（走查 2026-09-27 P3） -->
+        <!-- 步骤进度（4 段）：对读屏可感知——当前步标 aria-current（走查 2026-09-27 P3）。
+             第 1 屏是「总览」，正文只列 3 个能力步；这里补 1 / 4 文案，避免「下面 1-2-3 写完了，
+             上面还有 3 格没走」的误读。
+             2026-11-06 走查：页内 kicker pill（「第二步 · 输入」等）退场——顶部「第 N / 4 步」
+             进度已表达页序号，同屏两处步骤计数是重复；各页标题直读。 -->
         <div class="ob__progress">
           <span v-for="i in totalSteps" :key="i" :class="{ 'is-on': i <= step }" :aria-current="i === step ? 'step' : undefined"></span>
+          <small class="ob__progress-label">第 {{ step }} / {{ totalSteps }} 步</small>
         </div>
 
         <Transition name="ob-swap" mode="out-in">
@@ -19,7 +24,11 @@
             <p class="ob__sub">问流把你的真实问题，变成一条能执行的学习路径。</p>
 
             <!-- 三步流程是信息性内容（全页唯一讲清产品用法的文案），不对读屏隐藏；
-                 仅纯装饰的箭头图标标记 aria-hidden -->
+                 仅纯装饰的箭头图标标记 aria-hidden。
+                 2026-11-11 复核：顶部「第 1 / 4 步」是引导自身进度，本卡片 1-2-3 是产品用法，
+                 两组数字同屏且都带序号，仍会被读成「4 步里只走了 3 步」。加一行小标题把两组
+                 计数分开说明，编号保留（顺序本身是信息）。 -->
+            <p class="ob__flow-label">问流怎么用 · 3 步</p>
             <div class="ob__flow">
               <span class="ob__flow-item">
                 <i>1</i>
@@ -54,23 +63,24 @@
 
           <!-- ===== 第 2 步：输入（怎么开始） ===== -->
           <div v-else-if="step === 2" key="s2" class="ob__page">
-            <span class="ob__kicker">第一步 · 输入</span>
             <h1 class="ob__title">说出你想解决的事</h1>
-            <p class="ob__sub">从最近卡住的事开始，一句话也行。问流会追问边界、基础和时间，帮你说清问题，而不是让你先整理出完美目标。</p>
+            <!-- 2026-11-04 走查：去被点名词「卡住」「随时」（含本页 notes 与第 3 步子文）——
+                 只说状态与动作，不替用户预设心理状态 -->
+            <p class="ob__sub">从最近要解决的事开始。问流会追问边界、基础和时间，把问题梳理成目标和阶段安排。</p>
 
             <div class="ob__demo" aria-hidden="true">
               <div class="ob__demo-bar">
                 <span>目标规划</span>
                 <span class="ob__chip">澄清问题</span>
               </div>
-              <div class="ob__bubble ob__bubble--user">每周 Excel 周报太花时间，想用 Python 自动化</div>
+              <div class="ob__bubble ob__bubble--user">季度汇报总像流水账，领导说抓不住重点</div>
               <div class="ob__bubble ob__bubble--ai">
                 <img :src="isDark ? '/favicon-dark.png' : '/favicon.png'" alt="" />
                 <div class="ob__bubble-body">
-                  <p>好，我们先把问题说小一点。你更想先节省哪一段时间？</p>
+                  <p>好，我们先把问题说小一点。你更想先打通哪一块？</p>
                   <div class="ob__demo-tags">
-                    <span class="is-on">清洗与合并数据</span>
-                    <span>出图与汇报</span>
+                    <span class="is-on">先抛结论的骨架</span>
+                    <span>被追问时拿证据兜住</span>
                   </div>
                 </div>
               </div>
@@ -79,7 +89,7 @@
             <div class="ob__notes">
               <span>不用先选一门课</span>
               <span>不用先写完整计划</span>
-              <span>方向随时可以改</span>
+              <span>方向可以改</span>
             </div>
 
             <div class="ob__nav">
@@ -92,24 +102,23 @@
 
           <!-- ===== 第 3 步：生成路径 ===== -->
           <div v-else-if="step === 3" key="s3" class="ob__page">
-            <span class="ob__kicker">第二步 · 生成路径</span>
             <h1 class="ob__title">聊几句，得到能执行的路径</h1>
-            <p class="ob__sub">问流把目标拆成阶段和任务——每一步都知道学什么，今天就能动手。学到一半想改，也可以随时调整。</p>
+            <p class="ob__sub">问流把目标拆成阶段和任务——每一步都知道学什么，今天就能动手。学到一半可调整。</p>
 
             <div class="ob__demo" aria-hidden="true">
               <div class="ob__demo-bar">
                 <span>学习路径</span>
-                <span class="ob__chip">Excel 周报自动化</span>
+                <span class="ob__chip">结构化季度汇报</span>
               </div>
               <div class="ob__demo-stages">
                 <div class="ob__stage is-done"><i>✓</i><b>打基础</b><small>已完成</small></div>
-                <div class="ob__stage is-on"><i>2</i><b>数据读取</b><small>当前阶段</small></div>
-                <div class="ob__stage"><i>3</i><b>自动化跑通</b><small>待开始</small></div>
+                <div class="ob__stage is-on"><i>2</i><b>结论先行</b><small>当前阶段</small></div>
+                <div class="ob__stage"><i>3</i><b>追问拆解</b><small>待开始</small></div>
               </div>
               <div class="ob__demo-prog"><i style="--w: 42%"></i></div>
               <div class="ob__demo-action ob__demo-action--stack">
                 <span class="ob__demo-action__tag">今日行动</span>
-                <span class="ob__demo-action__body"><b>跑通第一版数据读取</b><small>阶段 2 / 5 · 约 25 分钟</small></span>
+                <span class="ob__demo-action__body"><b>把背景流水账压成一句话结论</b><small>阶段 2 / 3</small></span>
               </div>
             </div>
 
@@ -129,7 +138,6 @@
 
           <!-- ===== 第 4 步：学习 ===== -->
           <div v-else key="s4" class="ob__page">
-            <span class="ob__kicker">第三步 · 学习</span>
             <h1 class="ob__title">每天打开学习台，只盯今天这一步</h1>
             <p class="ob__sub">今天该做的一步已经排好。</p>
 
@@ -139,11 +147,12 @@
               <div class="ob__demo-bar">
                 <span>学习台</span>
                 <span class="ob__sample">示例</span>
-                <span class="ob__chip ob__chip--green">今日行动</span>
+                <!-- 2026-11-04 走查：卡头绿 chip 与下方行动行蓝标同写「今日行动」重复，删卡头一枚；
+                     行动行标签保留（与第 3 步同款），故 .ob__chip--green 也一并退役 -->
               </div>
               <div class="ob__demo-action">
                 <span class="ob__demo-action__tag">今日行动</span>
-                <span class="ob__demo-action__body"><b>跑通第一版数据读取</b><small>来自「Excel 周报自动化」· 约 25 分钟</small></span>
+                <span class="ob__demo-action__body"><b>把背景流水账压成一句话结论</b><small>来自「结构化季度汇报」</small></span>
               </div>
               <div class="ob__demo-metrics">
                 <span><small>健康度</small><b>良好</b></span>
@@ -155,7 +164,9 @@
 
             <div class="ob__nav">
               <button type="button" class="ob__back" @click="prev">‹ 上一步</button>
-              <button type="button" class="ob__cta" @click="goDashboard">进入学习台
+              <button type="button" class="ob__cta" :disabled="finishing" @click="goDashboard">
+                <span v-if="finishing" class="spinner spinner--sm" aria-hidden="true"></span>
+                {{ finishing ? '正在进入…' : '进入学习台' }}
                 <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
               </button>
             </div>
@@ -165,7 +176,7 @@
         </Transition>
 
         <!-- 跳过（任意步骤可见） -->
-        <button type="button" class="ob__later" @click="goDashboard">跳过引导</button>
+        <button type="button" class="ob__later" :disabled="finishing" @click="goDashboard">跳过引导</button>
       </section>
     </main>
   </div>
@@ -237,10 +248,18 @@ onMounted(() => {
   }
 })
 
+const finishing = ref(false)
+
 /* 引导只教「怎么用」，目标规划交给 /goal-conversation 自己完成 */
 async function goDashboard() {
-  await markDone()
-  router.replace(safeRedirect.value || '/dashboard')
+  if (finishing.value) return
+  finishing.value = true
+  try {
+    await markDone()
+    router.replace(safeRedirect.value || '/dashboard')
+  } finally {
+    finishing.value = false
+  }
 }
 </script>
 
@@ -248,13 +267,13 @@ async function goDashboard() {
 .ob {
   /* 除以 zoom：1600+ 档有 zoom 时 min-height:100vh 会渲染成 1.08 个视口高，
      页面凭空多出 8% 滚动（v2.css zoom ⚠ 注释同款问题） */
-  min-height: calc(100vh / var(--vp-zoom, 1));
+  min-height: calc((100vh - var(--wf-anb-h, 0px)) / var(--vp-zoom, 1));
   position: relative;
 }
 
 .ob__main {
   position: relative;
-  min-height: calc(100vh / var(--vp-zoom, 1));
+  min-height: calc((100vh - var(--wf-anb-h, 0px)) / var(--vp-zoom, 1));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -307,20 +326,31 @@ async function goDashboard() {
   display: flex;
   gap: 6px;
   justify-content: center;
+  align-items: center;
   margin-bottom: 20px;
+}
+.ob__progress-label {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
 }
 .ob__progress span {
   width: 34px; height: 4px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--line) 70%, transparent);
-  transition: background 0.35s;
+  transition: background-color 0.28s ease, width 0.28s var(--mk-ease-out);
 }
-.ob__progress span.is-on { background: linear-gradient(90deg, var(--blue), var(--blue-deep)); }
+.ob__progress span.is-on { background: var(--blue); }
+.ob__progress span[aria-current="step"] { width: 44px; }
 
 /* 步骤切换动画：原型 wf-screen-in = 纵向 8px 上浮（原 translateX(±14px) 是横向推移） */
-.ob-swap-enter-active,
+.ob-swap-enter-active {
+  transition: opacity 0.22s var(--mk-ease-out), transform 0.22s var(--mk-ease-out);
+}
 .ob-swap-leave-active {
-  transition: opacity 0.24s ease, transform 0.24s ease;
+  transition: opacity 0.14s ease-in, transform 0.14s ease-in;
 }
 .ob-swap-enter-from {
   opacity: 0;
@@ -330,21 +360,13 @@ async function goDashboard() {
   opacity: 0;
   transform: translateY(-8px);
 }
+@media (prefers-reduced-motion: reduce) {
+  .ob__card { animation: none; }
+  .ob-swap-enter-active,
+  .ob-swap-leave-active { transition: none; }
+}
 
 .ob__page { display: grid; gap: 0; }
-
-.ob__kicker {
-  display: inline-block;
-  justify-self: center;
-  margin-bottom: 10px;
-  padding: 4px 12px;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  color: var(--blue-deep);
-  background: color-mix(in srgb, var(--blue) 8%, transparent);
-  border-radius: var(--mk-radius-pill);
-}
 
 .ob__title {
   margin: 0 0 8px;
@@ -362,6 +384,13 @@ async function goDashboard() {
 }
 
 /* ===== 第 1 步：三步流程条 ===== */
+.ob__flow-label {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--faint);
+}
 .ob__flow {
   display: flex;
   align-items: center;
@@ -432,10 +461,6 @@ async function goDashboard() {
   background: color-mix(in srgb, var(--blue) 10%, transparent);
   padding: 3px 8px;
   border-radius: var(--mk-radius-pill);
-}
-.ob__chip--green {
-  color: var(--green-ink);
-  background: color-mix(in srgb, var(--mk-green) 12%, transparent);
 }
 
 /* 聊天演示（第 2 步） */
@@ -544,6 +569,15 @@ async function goDashboard() {
   background: linear-gradient(90deg, var(--blue), var(--blue-deep));
   border-radius: 999px;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .ob__demo-prog i {
+    animation: ob-prog-fill 0.8s var(--mk-ease-out) 0.15s both;
+  }
+}
+@keyframes ob-prog-fill {
+  from { width: 0; }
+  to { width: var(--w); }
+}
 
 /* 今日行动行（第 3/4 步共用） */
 .ob__demo-action {
@@ -622,14 +656,19 @@ async function goDashboard() {
 /* 底部导航 */
 .ob__nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .ob__back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
   font-size: 13px; font-weight: 600;
   color: var(--muted);
   background: none; border: 0;
-  padding: 8px 10px;
+  padding: 6px 10px;
   cursor: pointer;
   border-radius: var(--mk-radius-md);
+  transition: color 0.15s ease, background 0.15s ease, transform 0.12s ease;
 }
 .ob__back:hover { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 6%, transparent); }
+.ob__back:active { transform: scale(0.98); }
 
 .ob__cta {
   display: inline-flex;
@@ -667,6 +706,8 @@ async function goDashboard() {
   font-weight: 700;
   color: var(--blue-deep);
   text-decoration: none;
+  border-radius: var(--mk-radius-md);
+  transition: color 0.15s ease, background 0.15s ease;
 }
 .ob__goal:hover { text-decoration: underline; }
 
@@ -697,6 +738,7 @@ async function goDashboard() {
   .ob__card { padding: 22px 16px 18px; border-radius: var(--mk-radius-modal); }
   .ob__title { font-size: 18px; }
   .ob__progress span { width: 24px; }
+  .ob__progress span[aria-current="step"] { width: 32px; }
   .ob__flow-item { padding: 10px 6px 8px; }
   .ob__flow-item strong { font-size: 12px; }
   .ob__stage small { display: none; }
@@ -730,5 +772,13 @@ async function goDashboard() {
   .ob__nav { position: relative; justify-content: center; }
   .ob__nav > span:empty { display: none; }
   .ob__back { position: absolute; left: 0; top: 50%; transform: translateY(-50%); }
+}
+@media (max-width: 420px) {
+  .ob__nav:has(.ob__back) { justify-content: space-between; }
+  .ob__back { position: static; transform: none; }
+}
+@media (max-width: 360px) {
+  .ob__demo-metrics { flex-wrap: wrap; }
+  .ob__demo-metrics span { min-width: calc(50% - 4px); }
 }
 </style>

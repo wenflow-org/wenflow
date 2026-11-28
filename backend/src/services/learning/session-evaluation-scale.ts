@@ -1,8 +1,8 @@
 /**
- * session-wrapup 评估档位（low | mid | high）↔ 0-10 数值的**唯一**映射实现。
+ * teaching-wrapup 评估档位（low | mid | high）↔ 0-10 数值的**唯一**映射实现。
  *
  * 单一事实来源（single source of truth）：
- * - 档位定义来自 `prompts/core/session-wrapup.yaml` 的 evaluation「评分参考」三档锚点
+ * - 档位定义来自 `prompts/core/teaching-wrapup.yaml` 的 evaluation「评分参考」三档锚点
  *   （1-4 / 5-7 / 8-10）。锚点表是 LLM 的判断依据；本文件的 min/max 必须与 yaml 同步。
  * - 除本文件外，任何地方都**不得**再写一份 "high → 9" 之类的映射；下游只允许调用
  *   `sessionEvaluationTierToValue()` / `resolveSessionEvaluationTier()`。
@@ -92,7 +92,7 @@ export function sessionEvaluationTierToValue(tier: SessionEvaluationTier): numbe
 
 /**
  * 零证据兜底（确定式，唯一来源）：会话没有任何可评估证据时使用。
- * 与 `prompts/core/session-wrapup.yaml` 规则「零证据分支」一致：三项均取保守值 3、confidence 0.1。
+ * 与 `prompts/core/teaching-wrapup.yaml` 规则「零证据分支」一致：三项均取保守值 3、confidence 0.1。
  *
  * 注意区分两件事：
  * - **零证据**（整节课都没有观测）→ 用本常量（显式兜底，值固定）；
@@ -106,3 +106,15 @@ export const SESSION_EVALUATION_ZERO_EVIDENCE = {
   confidence: 0.1,
   reasoning: '无对话证据',
 } as const;
+
+/**
+ * 会话 LSS「高压」数值门槛（唯一来源）。
+ *
+ * 三档代表值：low=2.5 / mid=6 / high=9。mid 的定义是「有明显吃力和停顿但引导下仍能推进」——
+ * 良性困难（愤悱带），不是过载。任何消费方都不得再用 `>= 6` 判高压：mid 的中点恰好是 6，
+ * 会把整档良性吃力一刀切判成 recover / 降档（2026-11-23 复核：一节完全健康的 mid 课，
+ * 次日 paceMode=recover、难度封顶 low）。
+ *
+ * 取 mid 上界 7 与 high 下界 8 的中点 7.5：只有 high 档（8-10）命中，legacy 数值 5-7 不再命中。
+ */
+export const SESSION_LSS_HIGH_THRESHOLD = 7.5;

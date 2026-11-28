@@ -15,6 +15,8 @@ import {
   detectPositionDescription,
   detectStructuralCue,
   detectExerciseLeakInReply,
+  detectArgumentClassificationAsk,
+  isArgumentClassificationTask,
   stripInLessonAnnotations, endsWithQuestion, shouldWithholdFigureForQuestion, maskFigureForQuestion,
   generateTeachingVisual,
   hasDanglingFigureReference,
@@ -545,6 +547,68 @@ describe('教学配图时机（S1：老师用字符画结构）', () => {
     expect(buildVisualOpportunity([withDiagram], '把答案逐条归位到自然/社会经济两大角度')).toBeNull();
     expect(buildVisualOpportunity([assistant('先说说你的想法。')], '读一遍这段材料并复述大意')).toBeNull();
   });
+
+  it('2026-11-24：纯数值表任务 → 不拿 matrix/figure 冒充数据表', () => {
+    const table = [
+      '| 时间 | 客流 |',
+      '| --- | --- |',
+      '| 15:00 | 23 |',
+      '| 16:00 | 27 |',
+      '| 17:00 | 19 |',
+      '| 18:00 | 24 |',
+    ].join('\n');
+    expect(buildVisualOpportunity(
+      [assistant('先说说你的想法。')],
+      '读一条 15:00—18:00 的客流表，指出最高的一格',
+      table,
+    )).toBeNull();
+  });
+
+  it('2026-11-24：数值表但确实要画曲线 → 仍允许 cartesian-plot', () => {
+    const table = '| 时间 | 客流 |\n| 15:00 | 23 |\n| 16:00 | 27 |';
+    const opportunity = buildVisualOpportunity(
+      [assistant('先说说你的想法。')],
+      '读一条客流曲线，看下午的走势',
+      table,
+    );
+    expect(opportunity).not.toBeNull();
+    expect(opportunity!.kindHint).toBe('cartesian-plot');
+  });
+});
+
+describe('论证/分类课：整节课不建板书（isArgumentClassificationTask，2026-11-27）', () => {
+  it('标题/描述/验收里有「前提/结论 + 哪一句/指出」→ 判真（板面即答案）', () => {
+    expect(isArgumentClassificationTask({
+      title: '先把一段话拆成前提与结论',
+      description: '认清一段议论里哪一句是它想让你接受的结论、哪几句是拿来支撑它的前提。',
+      acceptanceCriteria: 'A 组能指出结论是哪一句、两条前提各是哪句。',
+    })).toBe(true);
+    expect(isArgumentClassificationTask({ material: '① … ② … ③ 所以说…站不住。' })).toBe(false);
+  });
+
+  it('普通内容课/无数值关系任务 → 不误伤板书', () => {
+    expect(isArgumentClassificationTask({
+      title: '糖酵解发生在细胞质还是线粒体',
+      description: '把三个阶段各自的场所与产物对上。',
+      material: '阶段｜场所｜产物',
+    })).toBe(false);
+  });
+});
+
+describe('防答案泄漏硬闸门（detectArgumentClassificationAsk，2026-11-27 论证课）', () => {
+  it('问「这一句是前提还是结论 / 哪一句在给另一句撑腰」→ 图即答案，整张不出', () => {
+    expect(detectArgumentClassificationAsk(
+      '所以说他以教人说话为业，站不住——这一句，是被理由撑着的那句，还是拿来撑别人的那句？',
+    )).toBe(true);
+    expect(detectArgumentClassificationAsk('这两句里，哪一句是结论，哪一句是前提？')).toBe(true);
+    expect(detectArgumentClassificationAsk('你觉得哪句在支撑哪句？')).toBe(true);
+  });
+
+  it('陈述结论 / 一般提问 → 不误判，正常配图', () => {
+    expect(detectArgumentClassificationAsk('这段话的结论是第三句，因为前两句在撑它。')).toBe(false);
+    expect(detectArgumentClassificationAsk('你看这一步为什么会失败？')).toBe(false);
+    expect(detectArgumentClassificationAsk('')).toBe(false);
+  });
 });
 
 describe('防答案泄漏硬闸门（detectExerciseLeakInReply，2026-09-24 配图审计）', () => {
@@ -585,7 +649,7 @@ describe('课中图不挂结论注（stripInLessonAnnotations，2026-10-23 用�
       caption: '两个球同时落地',
       spec: { x: { min: 0, max: 3 }, y: { min: 0, max: 1 }, note: '竖直方向完全相同，水平方向才随速度变', series: [{ name: 'a', points: [[0, 1], [1, 0]] }] },
     };
-    const out = stripInLessonAnnotations(figure) as any;
+    const out = stripInLessonAnnotations(figure);
     expect(out.caption).toBeUndefined();
     expect(out.spec.note).toBeUndefined();
     expect(out.spec.series).toHaveLength(1);
@@ -648,20 +712,107 @@ describe('悬空图引用剥离（hasDanglingFigureReference / stripDanglingFigu
     expect(hasDanglingFigureReference('三处的先后看图，你只需盯住最后那个还没填的空。')).toBe(true);
     expect(hasDanglingFigureReference('图上两个问号，就是这条关系在两侧各占的位置。')).toBe(true);
     expect(hasDanglingFigureReference('你照着图，用自己的话说一遍整条。')).toBe(true);
+    expect(hasDanglingFigureReference('下面这张图把 b 固定成同一个值，只让 k 变号。')).toBe(true);
+    expect(hasDanglingFigureReference('白板上已经有这条直线了，y = 2x + 1。')).toBe(true);
   });
 
-  it('真实变体剥离后不再出现「图/箭头」指代，且保留后续指令', () => {
+  it('真实变体剥离后逐字成句（不是"不含某些词"就算过）', () => {
+    const samples: Array<[string, string]> = [
+      ['这条链我摆成图了，你对着箭头上的字核一遍就行。核完选一下下面这道：', '你核一遍就行。核完选一下下面这道：'],
+      ['三处的先后看图，你只需盯住最后那个还没填的空。把它的行号补给我。', '三处的先后，你只需盯住最后那个还没填的空。把它的行号补给我。'],
+      ['图上两个问号，就是这条关系在两侧各占的位置。下面这道小题你选一下。', '两个问号，就是这条关系在两侧各占的位置。下面这道小题你选一下。'],
+      ['图里这条关系已经摆好了：同一个温度轴，往上往下各占一边。你照着图，用自己的话说一遍整条。', '这条关系已经摆好了：同一个温度轴，往上往下各占一边。用自己的话说一遍整条。'],
+      ['我把两条对比画在图里了，你先只看一眼：它们 b 一样、k 一个正一个负。', '我已经把两条对比整理了一遍，你先只看一眼：它们 b 一样、k 一个正一个负。'],
+    ];
+    for (const [sample, expected] of samples) {
+      expect(stripDanglingFigureReferences(sample)).toBe(expected);
+    }
+  });
+
+  /**
+   * 2026-11-03 收口：改写口径从「把指代换成一个中性短语」改成「删掉指代本身」。
+   * 上一版换进去的是**新的指代对象**（板上→「刚才的对比」、这张图→「下面的对比」），
+   * 真人原句一过就露馅——「看这张对照图，左右两栏并排摆着了」被改成
+   * 「下面的对比，左右刚才左右对照的两组」（读不通），而屏上根本没有「刚才的对比」这东西。
+   * 本用例把"不许引入新指代对象"与"读得通"钉成断言。
+   */
+  it('删指代而不换新指代：析出文本里不出现凭空造的指代对象，也不留悬空标点', () => {
     const samples = [
-      '这条链我摆成图了，你对着箭头上的字核一遍就行。核完选一下下面这道：',
-      '三处的先后看图，你只需盯住最后那个还没填的空。把它的行号补给我。',
-      '图上两个问号，就是这条关系在两侧各占的位置。下面这道小题你选一下。',
-      '图里这条关系已经摆好了：同一个温度轴，往上往下各占一边。你照着图，用自己的话说一遍整条。',
+      '板上这张图把「总迟到」拆成了两栏——左边是常识解释，右边是心理学解释。',
+      '看这张对照图，左右两栏并排摆着了，你自己对一眼。',
+      '再看板上两个圈。',
+      '图上两个圈，你看中间重叠那格。',
+      '图已经放到板上了——左边那圈是常识解释，右边那圈是心理学解释。',
+      '白板上已经有这条直线了，y = 2x + 1。',
+      '这张结构图就是这两步的先后顺序。',
+      '为了帮你把这张图看得更清楚，我画了一个结构示意（见图），你对照一下自己刚填好的三条线。',
     ];
     for (const sample of samples) {
       const out = stripDanglingFigureReferences(sample);
-      expect(out).not.toMatch(/[看对照顾盯按]着?图|图上|图里|箭头/);
-      expect(out.length).toBeGreaterThan(8);
+      expect(out).not.toMatch(/刚才的对比|下面的对比|刚才的顺序|刚才那两处/);
+      expect(out).not.toMatch(/[看对照顾盯按]着?图|图上|图里|箭头|板上|白板/);
+      expect(out).not.toMatch(/^[，,、；;—]/);
+      expect(out).not.toMatch(/[，,]{2}|[，,]\s*[。！？]/);
     }
+  });
+
+  it('真人走查原句逐条对齐（2026-11-03 心理课 · 学员实拍）', () => {
+    const samples: Array<[string, string]> = [
+      ['板上这张图把「总迟到」拆成了两栏——左边是常识解释，右边是心理学解释。', '「总迟到」拆成了两栏——左边是常识解释，右边是心理学解释。'],
+      ['看这张对照图，左右两栏并排摆着了，你自己对一眼。', '你自己对一眼。'],
+      ['再看板上两个圈。', '再看两个圈。'],
+      ['图上两个圈，你看中间重叠那格。', '两个圈，你看中间重叠那格。'],
+      ['图已经放到板上了——左边那圈是常识解释，右边那圈是心理学解释，中间重叠那格是它们共用的起点。', '左边那圈是常识解释，右边那圈是心理学解释，中间重叠那格是它们共用的起点。'],
+    ];
+    for (const [sample, expected] of samples) {
+      expect(stripDanglingFigureReferences(sample)).toBe(expected);
+    }
+  });
+
+  it('删指代不会拼出叠词（2026-11-03 心理课真人走查实锤）', () => {
+    // 原句「板上这张对照图把「总迟到」拆成了两栏」曾因两条替换规则各改写一次，拼出
+    // 「刚才的对比下面的对比把…」。改为删除后不再有替换短语，本用例守住这个结果。
+    const out = stripDanglingFigureReferences('板上这张对照图把「总迟到」拆成了两栏——左边是常识解释，右边是心理学解释。');
+    expect(out).not.toMatch(/(?:刚才的对比|下面的对比)\s*(?:刚才的对比|下面的对比)/);
+    expect(out).toContain('拆成了两栏');
+    expect(out).toContain('左边是常识解释');
+  });
+
+  it('「下面这张图/白板上」等无动词指代也被剥离（2026-10-29 真 LLM 实测变体）', () => {
+    const out = stripDanglingFigureReferences('下面这张图把 b 固定成同一个值，只让 k 从正变到负。');
+    expect(out).not.toContain('图');
+    expect(out).toContain('b 固定成同一个值');
+  });
+
+  it('「我把 X 画在图里了」也被剥离，且保留对比对象（2026-10-29 真 LLM 实测变体）', () => {
+    const out = stripDanglingFigureReferences('我把两条对比画在图里了，你先只看一眼：它们 b 一样、k 一个正一个负。');
+    expect(out).not.toContain('图里');
+    expect(out).toContain('两条对比');
+    expect(out).toContain('一个正一个负');
+  });
+
+  it('「看这张对照图 / 那张结构图」这类「指代词+修饰语+图」也被识别并剥离（2026-11-02 走查实锤）', () => {
+    // 旧正则要求「这张」与「图」紧邻，中间夹「对照/结构」就整条漏网——真课堂上出现的正是这种。
+    expect(hasDanglingFigureReference('看这张对照图，左右两栏并排摆着了，你自己对一眼。')).toBe(true);
+    expect(hasDanglingFigureReference('这张结构图就是这两步的先后顺序。')).toBe(true);
+    expect(hasDanglingFigureReference('那张关系图里 b 一样、k 一个正一个负。')).toBe(true);
+    const out = stripDanglingFigureReferences('看这张对照图，左右两栏并排摆着了，你自己对一眼。');
+    expect(out).not.toMatch(/(?:这|那)(?:张|幅|个|块)[^，。；！？\n]{0,4}?图/);
+    expect(out).not.toMatch(/左右两栏|摆着了/);
+    expect(out).toContain('你自己对一眼');
+  });
+
+  it('不误伤：无修饰的「左右两列」保留（markdown 表格真的有列）', () => {
+    expect(hasDanglingFigureReference('上一轮的分叉就在第一行：左右两列一比就清楚了。')).toBe(false);
+    expect(stripDanglingFigureReferences('上一轮的分叉就在第一行：左右两列一比就清楚了。'))
+      .toContain('左右两列');
+  });
+
+  it('「图已经放到板上了」整段删掉，不留下「图已经放到了」半句（2026-11-03 心理课真人走查实锤）', () => {
+    const out = stripDanglingFigureReferences('图已经放到板上了——左边那圈是常识解释，右边那圈是心理学解释，中间重叠那格是它们共用的起点。');
+    expect(out).not.toMatch(/板上|放到了|放到/);
+    expect(out.startsWith('左边那圈是常识解释')).toBe(true);
+    expect(out).toContain('中间重叠那格是它们共用的起点');
   });
 
   it('剥离后不留悬空括号/重复标点（D10 逐字稿样本）', () => {
@@ -966,9 +1117,9 @@ describe('读图题脱敏不扣图（maskFigureForQuestion，2026-10-24 外部�
   };
 
   it('读图题：点标签挖空成？，带数值的辅助线标签挖掉数值，曲线照常', () => {
-    const out = maskFigureForQuestion(plot, '现在请你指着图告诉我：曲线和 x 轴交在哪两个数上？') as any;
+    const out = maskFigureForQuestion(plot, '现在请你指着图告诉我：曲线和 x 轴交在哪两个数上？');
     expect(out).not.toBeNull();
-    expect(out.spec.marks.map((m: any) => m.label)).toEqual(['？', '？']);
+    expect(out.spec.marks.map((m) => m.label)).toEqual(['？', '？']);
     expect(out.spec.series).toHaveLength(1);
     expect(out.spec.guides[0].label).not.toMatch(/\d/);
     expect(out.spec.guides[1].label).toBe('同高参照');
@@ -980,7 +1131,7 @@ describe('读图题脱敏不扣图（maskFigureForQuestion，2026-10-24 外部�
 
   it('concept-map 复述题：关系名挖空成？，结构照常', () => {
     const cm = { kind: 'concept-map', spec: { nodes: [{ id: 'a', label: '市场' }], edges: [{ from: 'a', to: 'b', label: '需求拉动' }] } };
-    const out = maskFigureForQuestion(cm, '从海面出发把这几个环节按顺序说一遍，谁推动谁？') as any;
+    const out = maskFigureForQuestion(cm, '从海面出发把这几个环节按顺序说一遍，谁推动谁？');
     expect(out.spec.edges[0].label).toBe('？');
     expect(out.spec.nodes[0].label).toBe('市场');
   });
@@ -994,7 +1145,7 @@ describe('读图题脱敏不扣图（maskFigureForQuestion，2026-10-24 外部�
         delta: { label: '分叉在第一步：先换算', at: 1 },
       },
     };
-    const out = maskFigureForQuestion(sc, '两栏在哪一步分岔？为什么是那一步？') as any;
+    const out = maskFigureForQuestion(sc, '两栏在哪一步分岔？为什么是那一步？');
     expect(out).not.toBeNull();
     expect(out.spec.delta.label).toBe('？');
     expect(out.spec.delta.at).toBe(1);
@@ -1011,7 +1162,7 @@ describe('读图题脱敏不扣图（maskFigureForQuestion，2026-10-24 外部�
         ],
       },
     };
-    const out = maskFigureForQuestion(st, '看图说：每一步双方的状态分别是什么？') as any;
+    const out = maskFigureForQuestion(st, '看图说：每一步双方的状态分别是什么？');
     expect(out).not.toBeNull();
     expect(out.spec.frames[0].label).toBe('SYN');
     expect(out.spec.frames[1].items).toEqual(['？']);
@@ -1026,7 +1177,7 @@ describe('读图题脱敏不扣图（maskFigureForQuestion，2026-10-24 外部�
         delta: { label: '分叉在时态选择', at: 1 },
       },
     };
-    const out = maskFigureForQuestion(sc, '轮到你了：把右栏的正确句子改出来，错在哪一步？') as any;
+    const out = maskFigureForQuestion(sc, '轮到你了：把右栏的正确句子改出来，错在哪一步？');
     expect(out).not.toBeNull();
     expect(out.spec.right.rows[0].label).toBe('？');
     expect(out.spec.left.rows[0].label).toBe('I have been to Shanghai last year');

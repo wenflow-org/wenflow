@@ -5,6 +5,7 @@ import type {
   LearnerObservation,
   PlatformInteractionResult,
 } from './contracts'
+import { extractProbePrompts } from './probe-answers'
 
 export type PlatformUserCredential =
   | { kind: 'projection'; token: string }
@@ -19,7 +20,23 @@ export interface PlatformHttpTransport {
   }): Promise<{ data: T; headers?: Record<string, unknown> }>
 }
 
+/**
+ * 平台 5xx 错误里**唯一不被掩码的瞬态信号是 error.code**——路由侧
+ * resolveTeachingError 对 status>=500 会把 message 换成泛化兜底文案（如「处理消息失败」），
+ * 内部原因（teaching-turn 供应商超时）只留在 code 里。2026-11-13 u04 实证：ATTEMPT_TIMEOUT
+ * 一路降级成裸「处理消息失败」，isTransientLlMFailure 认不出，整场实验被误终局化。
+ * 这里按 code/状态把 retryable 标志挂回错误对象，黑盒分类器据此走可恢复路径。
+ */
+const TRANSIENT_TRANSPORT_CODES = new Set([
+  'ATTEMPT_TIMEOUT', 'NETWORK_TIMEOUT', 'RETRY_BUDGET_EXHAUSTED', 'RATE_LIMITED',
+  'UPSTREAM_EMPTY', 'PARSE_FAILED', 'TRUNCATED_EMPTY_OUTPUT', 'PROVIDER_ERROR',
+  // 修复批 11-①（u04 批 J critical）：中转网关 410 是渠道池路由抖动非永久消失，同幂等键重试安全
+  'UPSTREAM_410',
+])
+
 export class PlatformAdapterError extends Error {
+  /** 平台侧瞬态失败（5xx 或已知瞬态 code）：同幂等键重试安全（平台副作用未发生） */
+  readonly retryable: boolean
   constructor(
     message: string,
     readonly status?: number,
@@ -27,6 +44,10 @@ export class PlatformAdapterError extends Error {
   ) {
     super(message)
     this.name = 'PlatformAdapterError'
+    const code = typeof (payload as { error?: { code?: unknown } })?.error?.code === 'string'
+      ? (payload as { error?: { code?: string } }).error!.code!
+      : ''
+    this.retryable = Number(status) >= 500 || TRANSIENT_TRANSPORT_CODES.has(code)
   }
 }
 
@@ -75,7 +96,11 @@ export class PlatformUserAdapter {
     transport?: PlatformHttpTransport
   }) {
     const baseURL = options.baseURL || process.env.PLATFORM_API_BASE_URL || `http://127.0.0.1:${process.env.PORT || 3001}/api`
-    this.transport = options.transport || createAxiosTransport(baseURL, options.timeoutMs || 300000)
+    // 批 39（2026-11-17）：gpt-6-luna 授课 A/B——luna teaching-turn 单次 20-34s（ds 5-13s，约 3 倍），
+    // 300s 预算下 5 案中 2 案步进超时死亡（u04 首回合即死、u01 中途死）。默认放宽到 600s，
+    // 保留 VIRTUAL_LAB_STEP_TIMEOUT_MS 覆盖口（超时只是悬挂上限，正常调用不受影响）。
+    const stepTimeoutMs = Number(process.env.VIRTUAL_LAB_STEP_TIMEOUT_MS || '') || 600000
+    this.transport = options.transport || createAxiosTransport(baseURL, options.timeoutMs || stepTimeoutMs)
   }
 
   private async headers() {
@@ -121,7 +146,12 @@ export class PlatformUserAdapter {
       data: {
         input: { text: action.text },
         contextMode: 'recent',
-        confirmProposal: action.type === 'confirm_proposal'
+        confirmProposal: action.type === 'confirm_proposal',
+        // C1（2026-11-21）：前置自测作答随确认提交，否则「答对/答错 → path 补前置」链路
+        // 在虚拟实验室里永远走不到。答案计划由 runner 按画像生成，只在这里透传。
+        ...(action.type === 'confirm_proposal' && action.probeAnswers?.length
+          ? { probeAnswers: action.probeAnswers }
+          : {})
       },
       headers: await this.headers()
     })
@@ -137,27 +167,45 @@ export class PlatformUserAdapter {
           .filter((item: any) => typeof item === 'string' && item.trim())
       : []
     const canConfirm = visibleChoices.some((item: string) => /确认|生成路径|可以|开始/.test(item))
+    // C1：把前置自测题放进旁路诊断（含判分键），由 runner 按画像生成作答计划；
+    // 不放进 observation，避免判分键回流学习者可见上下文。
+    const proposal = envelope?.internal?.ext?.goalConversation?.confirmedProposal
+      || envelope?.control?.confirmedProposal
+      || null
+    const probePrompts = extractProbePrompts(proposal)
+    const learningPathId = core.learningPath?.id || core.learningPathId || undefined
+    const noPath = !learningPathId && (!!core.isCompleted || core.hardBlocked === true
+      || ['answer_only', 'no_path', 'hard_blocked'].includes(core.terminalKind))
+    const terminalKind = learningPathId ? 'path_bound' : noPath
+      ? (core.hardBlocked === true || core.terminalKind === 'hard_blocked' ? 'hard_blocked'
+        : core.terminalKind === 'answer_only' ? 'answer_only' : 'no_path')
+      : undefined
+    const stage = learningPathId ? 'path' : 'goal'
     return {
       observation: {
-        stage: core.isCompleted ? 'path' : 'goal',
+        stage,
         visibleMessages: [
           { role: 'learner', content: learnerText },
           ...(platformText ? [{ role: 'platform' as const, content: platformText }] : [])
         ],
         visibleChoices,
-        availableActions: core.isCompleted ? ['abandon'] : canConfirm ? ['chat', 'confirm_proposal', 'abandon'] : ['chat', 'abandon'],
+        availableActions: terminalKind ? ['abandon'] : canConfirm ? ['chat', 'confirm_proposal', 'abandon'] : ['chat', 'abandon'],
         lastActionResult: { status: 'success', visibleMessage: platformText }
       },
       control: {
         conversationId: core.conversationId || undefined,
-        learningPathId: core.learningPath?.id || undefined,
-        platformStage: core.stage,
-        goalCompleted: !!core.isCompleted,
+        learningPathId,
+        platformStage: stage,
+        goalCompleted: terminalKind !== undefined,
+        ...(terminalKind ? { goalTerminalKind: terminalKind } : {}),
+        ...(terminalKind === 'hard_blocked' ? { hardBlocked: true } : {}),
+        ...(noPath ? { runCompleted: true, terminalReason: 'completed', terminalCode: 'GOAL_ENDED_WITHOUT_PATH' } : {}),
         rawTraceId: traceId
       },
       diagnostic: {
         schemaVersion: envelope?.schemaVersion,
-        renderHints: envelope?.renderHints || null
+        renderHints: envelope?.renderHints || null,
+        ...(probePrompts.length ? { probePrompts } : {})
       }
     }
   }
@@ -210,7 +258,8 @@ export class PlatformUserAdapter {
         learningPathId: pathId,
         taskId: firstTask?.id || null,
         teachingSessionId: null,
-        platformStage: path?.status,
+        // 同理：path.status 的 active/generating 不是阶段名；统一用 path/error/completed。
+        platformStage: runCompleted ? 'completed' : failed ? 'error' : 'path',
         runCompleted,
         completedTasks,
         totalTasks: tasks.length,

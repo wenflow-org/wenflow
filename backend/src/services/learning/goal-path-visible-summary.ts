@@ -29,11 +29,15 @@ export type SkillNature =
  */
 export type PlatformJudgment = 'judgeable_output' | 'judgeable_sensor' | 'not_judgeable';
 
-import type { MaterialNeed } from '../../skills/material-collector/types';
+import type { MaterialNeed } from '../../skills/path-material-collect/types';
 import { normalizeDeadlineDate } from './deadline-date';
 
 export interface GoalPathVisibleSummary {
   surfaceGoal: string | null;
+  /** 本次进入的确定度（2026-11-17）：focused=明确目标；exploratory=只抛主题、深度/用途未定。 */
+  entryState?: 'focused' | 'exploratory' | null;
+  /** 内容分型（intent_type）：mastery/interest/exam/...；此前只存在于 goal 提示词，未透传到 path 层。 */
+  intentType?: string | null;
   realProblem: string | null;
   motivation: string | null;
   urgency: string | null;
@@ -77,6 +81,8 @@ export interface GoalPathVisibleSummary {
     estimatedHours?: number | null;
     sessionsPerWeek?: number | null;
     sessionsLengthMin?: number | null;
+    /** 单次时长来源：explicit=用户硬约束；default=平台静默默认；estimated=模糊区间取中值 */
+    sessionsLengthSource?: 'explicit' | 'estimated' | 'default' | null;
     /** R8：兼容单数拼写（prompt 若写 sessionLengthMin）；归一化时复数键优先 */
     sessionLengthMin?: number | null;
     /** 课次锚（legacy，体量 = totalSessions × sessionsLengthMin） */
@@ -95,9 +101,20 @@ export interface GoalPathVisibleSummary {
   /**
    * 外部权威资料需求（hidden，goal→path 资料采集缝）。
    * 由 goal-conversation 产出、随 collectedData.understanding.needsMaterial 落库；
-   * 白名单透传后供 path.coordinator 调 material-collector 采集（未声明则为 null）。
+   * 白名单透传后供 path.coordinator 调 path-material-collect 采集（未声明则为 null）。
    */
   needsMaterial?: MaterialNeed | MaterialNeed[] | null;
+  /**
+   * 目标学科（hidden，2026-11-23 槽位拆分）：用户真正要学的学科/知识体系
+   * （「教育心理学」「专升本教育学」）。path-planning 的学科基准锚与路径命名以此为准；
+   * 缺省 = 旧会话，下游按 surfaceGoal 推断。
+   */
+  targetDiscipline?: string | null;
+  /**
+   * 应用背景（hidden）：用户要在哪个场景里用（「学习类 AI 讲解优化」）。
+   * 只进例子/任务场景，**不得替代 targetDiscipline**；缺省 = null。
+   */
+  applicationContext?: string | null;
   /**
    * 技能性质（hidden，goal→path 教学策略缝，2026-10-26 外部评审实证）。
    * 决定「AI 能否替学习者代跑核心动作」：工具操作型可以，内化训练型绝对不行
@@ -105,7 +122,6 @@ export interface GoalPathVisibleSummary {
    * 未声明 = null，下游按通用口径处理，不强制任何一档。
    */
   skillNature?: SkillNature | null;
-  skillNatureEvidence?: string | null;
   /**
    * 平台可判定性（hidden，2026-10-26 用户纠偏「乐器、运动…不能指导去具体画画」）。
    *
@@ -123,13 +139,6 @@ export interface GoalPathVisibleSummary {
    * 把身体技能降级成口头描述，学习者练不到手，平台也没真判到）。
    */
   platformJudgment?: PlatformJudgment | null;
-  /** 可判定性判据（一句，说明凭什么这么判；如「有功率计读数」/「只能靠自述」） */
-  platformJudgmentEvidence?: string | null;
-  /**
-   * 客观读数来源（judgeable_sensor 时填，如「功率计」「心率带」「录音」「配速表」）。
-   * 无传感器时为空——下游据此决定能不能把身体动作转成可判数据。
-   */
-  sensorReadouts?: string[] | null;
   successCriteria: {
     observableResult: string | null;
     acceptanceCheck: string | null;
@@ -239,6 +248,11 @@ export function buildGoalPathVisibleSummary(params: {
   const collected = params.collected || {};
 
   const surfaceGoal = normalizeString(understanding?.surface_goal);
+  const entryStateRaw = normalizeString(understanding?.entry_state);
+  const entryState: 'focused' | 'exploratory' | null = entryStateRaw === 'focused' || entryStateRaw === 'exploratory'
+    ? entryStateRaw
+    : null;
+  const intentType = normalizeString(understanding?.intent_type);
   const realProblem = normalizeString(understanding?.real_problem);
   const backgroundExperience = buildBackgroundExperience(understanding);
   const painPoints = normalizeStringArray(understanding?.pain_points);
@@ -262,17 +276,12 @@ export function buildGoalPathVisibleSummary(params: {
   const scenario = buildScenario(understanding, backgroundExperience, realProblem);
   const currentBaseline = buildCurrentBaseline(understanding);
   const needsMaterial = normalizeNeedsMaterial(understanding?.needsMaterial);
+  // 目标学科 / 应用背景（2026-11-23 槽位拆分）：只做归一化透传，不猜、不互相顶替
+  const targetDiscipline = normalizeString(understanding?.targetDiscipline);
+  const applicationContext = normalizeString(understanding?.applicationContext);
   const schoolAnchor = normalizeSchoolAnchorShape(understanding?.school_anchor);
   const skillNature = normalizeSkillNature(understanding?.skill_nature);
-  const skillNatureEvidence = normalizeString(understanding?.skill_nature_evidence) || null;
   const platformJudgment = normalizePlatformJudgment(understanding?.platform_judgment);
-  const platformJudgmentEvidence = normalizeString(understanding?.platform_judgment_evidence) || null;
-  const sensorReadouts = Array.isArray(understanding?.sensor_readouts)
-    ? (understanding.sensor_readouts as unknown[])
-        .map((v) => normalizeString(v))
-        .filter((v): v is string => !!v)
-        .slice(0, 8)
-    : null;
 
   const hasResources = !!(timeBudget || timePerSession || timeHorizon || deadlineText || deadlineDate);
   const observableResult = normalizeString(understanding?.success_criteria?.observable_result);
@@ -285,6 +294,8 @@ export function buildGoalPathVisibleSummary(params: {
 
   return {
     surfaceGoal,
+    entryState,
+    intentType,
     schoolAnchor,
     realProblem,
     motivation: normalizeString(understanding?.motivation),
@@ -325,11 +336,10 @@ export function buildGoalPathVisibleSummary(params: {
       : null,
     timeDimensions,
     needsMaterial,
+    targetDiscipline,
+    applicationContext,
     skillNature,
-    skillNatureEvidence,
     platformJudgment,
-    platformJudgmentEvidence,
-    sensorReadouts,
   };
 }
 
@@ -342,12 +352,15 @@ function buildTimeDimensions(
   const r = raw as Record<string, unknown>;
   const num = (v: unknown): number | null =>
     Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null;
+  const sessionSource = (v: unknown): 'explicit' | 'estimated' | 'default' | null =>
+    v === 'explicit' || v === 'estimated' || v === 'default' ? v : null;
   const result = {
     totalWeeks: num(r.totalWeeks),
     estimatedHours: num(r.estimatedHours),
     sessionsPerWeek: num(r.sessionsPerWeek),
     // R8：兼容单数别名；复数旧键优先
     sessionsLengthMin: num(r.sessionsLengthMin) ?? num(r.sessionLengthMin),
+    sessionsLengthSource: sessionSource(r.sessionsLengthSource ?? r.sessionLengthSource),
     // 课次锚（2026-09-21）：体量 = totalSessions × sessionsLengthMin。
     // 让 LLM 估"总学时"产出率只有 10%，估"几节课"才估得动。
     totalSessions: num(r.totalSessions),

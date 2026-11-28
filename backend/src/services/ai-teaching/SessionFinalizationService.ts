@@ -18,7 +18,11 @@ import { FinalizationLeaseGuard } from './FinalizationLeaseGuard';
 import { applyWarmupExtractionForSession, enqueueReviewCompletedEvent } from './warmup-writeback';
 // 非正常终态判定（幽灵课 / 弃跑状态泄漏）：叶子方向的单向依赖，不成环（lifecycle 不 import 本服务）
 import { isAbnormalSessionClosure } from './teaching-session-lifecycle';
+import { recordDistressAbandonEvidence } from '../learner/distress-signal';
 import { evaluateSessionClosable } from './teaching-closure';
+import { computeEffectiveDurationMinutes } from './teaching-session-views';
+import { parseSessionArtifacts } from './checkpoint-shared';
+import { mapKnowledgeStatusToMastery } from '../memory/memory-trace.service';
 import { validateTaskTerminalConsistency } from './terminal-consistency';
 
 export interface FinalizeSessionInput {
@@ -30,12 +34,20 @@ export interface FinalizeSessionInput {
   actualMinutes?: number;
   subjectiveDifficulty?: number;
   endReason?: 'manual-end' | 'learner-abandoned' | 'task-completed';
+  /**
+   * 学员在门禁提示后**明确确认**「最后一问没答也照样结算」（2026-11-03）。
+   * 只豁免末问那条启发式判据；未答小测 / 末次检查题仍硬拦（见 evaluateSessionClosable 参数说明）。
+   */
+  confirmOpenQuestion?: boolean;
 }
 
 function finalizationState(session: TeachingSessionRecord): SessionFinalizationState | null {
   const stored = getSessionFinalizationState(session.teachingState);
   if (stored) return stored;
-  if (session.status !== 'completed' || !session.wrapup) return null;
+  // 「收束完成」的口径是状态机闭合（status==='completed'），不是 wrapup 是否落库：
+  // 幽灵课按设计把 wrapup 留 NULL（见 teaching-session-lifecycle.ts 收束写入处），
+  // 若这里再以 wrapup 为准，completed 的幽灵课会被判成「没结束」而永久卡死（#239）。
+  if (session.status !== 'completed') return null;
   return {
     sessionClosure: 'completed',
     taskCompletion: 'not_started',
@@ -62,6 +74,40 @@ function finalizationRequestIdentity(input: FinalizeSessionInput) {
     requestJson,
     requestHash: createHash('sha256').update(requestJson).digest('hex')
   };
+}
+
+/**
+ * 结算/台账的有效时长唯一口径（2026-11-21）。
+ *
+ * 优先级：
+ * 1. 会话 `duration` 列——收束时已由 `computeEffectiveDurationMinutes` 写入，是课后概要/
+ *    反馈页/学习历史共读的同一份值；
+ * 2. `computeEffectiveDurationMinutes` 现场重算——兼容 duration 缺失的历史会话
+ *    （已收束时函数按 endTime 计，不会像旧实现那样越读越高）；
+ * 3. 客户端 `actualMinutes`——仅作为两条服务端路径都拿不到数值时的历史兜底。
+ *
+ * 为什么放在这里：此前 `complete_task` 把前端算的 `actualMinutes` 原样写进今日调度台账、
+ * 任务完成指标与学习报告，而课后概要/反馈页读的是服务端 `duration`——同一次收束出现
+ * 「反馈 31 分钟 / 台账 18 分钟」。幂等请求身份仍按入参 `actualMinutes` 计算，重试/重放
+ * 语义不变；本次起写台账/指标改用服务端有效时长。
+ */
+function resolveEffectiveDurationMinutes(
+  session: TeachingSessionRecord,
+  legacyActualMinutes?: number
+): number | undefined {
+  const stored = Number(session.duration);
+  if (Number.isFinite(stored) && stored > 0) return stored;
+  // 历史夹具/异常记录可能缺 startTime（纯时长计算无法成立）：不因重算让结算整体失败。
+  if (session.startTime instanceof Date && Number.isFinite(session.startTime.getTime())) {
+    try {
+      const computed = computeEffectiveDurationMinutes(session);
+      if (Number.isFinite(computed) && computed > 0) return computed;
+    } catch {
+      /* fall through to legacy input */
+    }
+  }
+  const legacy = Number(legacyActualMinutes);
+  return Number.isFinite(legacy) && legacy > 0 ? legacy : undefined;
 }
 
 /**
@@ -105,6 +151,27 @@ export type { WarmupReviewItem } from './warmup-writeback';
 export class SessionFinalizationService {
   async finalize(input: FinalizeSessionInput) {
     const session = await teachingSessionRepository.assertOwnership(input.sessionId, input.userId);
+    // 课堂契约门（2026-11-19）：完成结算不能绕过契约——模型/前端/手动点击都必须等
+    // 「核心 KC 有证据 + 独立证据达标 + 回合数够」。退出（end_only）与复习课不走此门。
+    const contractArtifacts = parseSessionArtifacts(session.teachingState);
+    const contract = contractArtifacts.lessonContract as { coreKcs?: unknown[] } | undefined;
+    if (
+      input.action === 'complete_task'
+      && session.mode !== 'review'
+      && Array.isArray(contract?.coreKcs)
+      && contract.coreKcs.length > 0
+      && process.env.LESSON_CONTRACT_ENFORCE !== '0'
+    ) {
+      const report = contractArtifacts.lessonReport as { met?: boolean; reasons?: string[] } | undefined;
+      if (!report || report.met !== true) {
+        const error = new Error(
+          `本课还有契约目标未达成：${report?.reasons?.join('；') || '尚无课堂证据'}。可以继续作答/检查点，或选择「结束学习（不计入完成）」。`,
+        );
+        (error as { code?: string; status?: number }).code = 'LESSON_CONTRACT_NOT_MET';
+        (error as { status?: number }).status = 409;
+        throw error;
+      }
+    }
     // #51 P-25：机械收束门禁——末问未答 / 检查点未闭合时先拒绝结算（放弃/异常终态豁免）
     const closable = evaluateSessionClosable({
       messages: session.messages,
@@ -115,6 +182,8 @@ export class SessionFinalizationService {
       // end_only = 主动退出（结束学习，不计入完成）：退出通道不该被「先答题」挡住，
       // 否则真人只能关页走 abandoned 豁免（2026-10-21）。
       allowOpenQuestion: input.action === 'complete_review' || input.action === 'end_only',
+      // 学员明确确认（页内门禁卡上的第二颗按钮）→ 只放行末问，客观待答仍拦
+      waiveOpenQuestion: input.confirmOpenQuestion === true,
     });
     if (!closable.closable) {
       const error = new Error(closable.message || '课堂还有未完成的问答');
@@ -154,8 +223,10 @@ export class SessionFinalizationService {
         };
       }
       const completedSession = await teachingSessionRepository.assertOwnership(input.sessionId, input.userId);
-      // 复习课完成标记：前端以 reviewCompletion==='completed' 判定收束完成（否则永远走兜底文案）
-      if (completedSession.status === 'completed' && completedSession.wrapup) {
+      // 复习课完成标记：前端以 reviewCompletion==='completed' 判定收束完成（否则永远走兜底文案）。
+      // 判据同 #239：收束完成看状态机（status==='completed'），不看 wrapup——短复习课也可能是
+      // 幽灵课（wrapup 留 NULL），若以此拦住标记，前端会一直判「未完成」而反复重试。
+      if (completedSession.status === 'completed') {
         await teachingSessionRepository.markReviewCompleted(input.sessionId).catch((error) => {
           logger.warn('[finalize] 复习课完成标记写入失败（不影响收束）:', error);
         });
@@ -174,6 +245,36 @@ export class SessionFinalizationService {
     }
 
     if (input.action === 'end_only') {
+      // 异常闭课分支（修复批 20-①，F_001 状态脱同步）：learner-abandoned 的 end_only 不再走
+      // complete_task 结算链——39 秒中止课曾落 status='completed' + 任务完成指标 true，与实验
+      // 回执 abandoned 脱同步，并污染完成课计数族。落 status='abandoned'、不产 wrapup/结算；
+      // 操作响应保持 completed（runner endTeaching 以操作状态为准）。
+      if (isAbnormalSessionClosure({ endReason: input.endReason, status: session.status })) {
+        // 2026-11-23 P0-2：学习者主动弃课 → 落一条控制面信号（不进学习指标）。
+        // 「一键清场」也用 learner-abandoned，但 operationId 前缀是 abandon:，属管理员动作，排除。
+        const administrativeClearance = operationId.startsWith('abandon:');
+        if (input.endReason === 'learner-abandoned' && !administrativeClearance) {
+          await recordDistressAbandonEvidence({
+            userId: session.userId,
+            sessionId: session.id,
+            pathId: session.learningPathId,
+            taskId: session.taskId,
+            endReason: input.endReason,
+            occurredAt: simulatedNowOr(),
+          });
+        }
+        const abandonedSession = await teachingSessionRepository.abandonSessionFinalization(
+          input.sessionId,
+          input.endReason || 'learner-abandoned',
+        );
+        return this.completedResponse(abandonedSession, operationId, {
+          // taskCompletion='skipped'（批 21，CRIT_METRICS_MISMATCH u04 reeval22 critical）：结算确实被
+          // 跳过，对 abandon 课声称 completed 会让 runner trace 与 control 台账（taskCompleted=false）
+          // 冲突；runner 契约只看顶层操作态 completed，此字段语义归位不影响收口。
+          status: 'skipped',
+          alreadyCompleted: false,
+        });
+      }
       const result = await aiTeachingCoordinator.endSession(
         input.sessionId,
         input.endReason || 'manual-end',
@@ -210,10 +311,11 @@ export class SessionFinalizationService {
       && session.operationLeaseExpiresAt > new Date();
     // claim 的乐观锁基准：auto-end 会前进 revision，走完 auto-end 后以 endResult 为准（见下）
     let claimRevision = input.revision;
-    if ((session.status !== 'completed' || !session.wrapup) && !activeFinalization) {
-      // complete_task 前置要求会话已结束（completed + wrapup），但前端 finish('complete_task')
-      // 不会先调 end——这里与 end_only/complete_review 一致，自动先结束课堂生成 wrapup，
-      // 否则教学完成后的自动收束必然 409 FINALIZATION_SESSION_NOT_CLOSED（真实用户高频场景）
+    if (session.status !== 'completed' && !activeFinalization) {
+      // complete_task 前置要求会话已结束，但前端 finish('complete_task') 不会先调 end——
+      // 这里与 end_only/complete_review 一致，自动先结束课堂生成 wrapup，
+      // 否则教学完成后的自动收束必然 409 FINALIZATION_SESSION_NOT_CLOSED（真实用户高频场景）。
+      // 前置判据只看 status：completed 即已闭合，wrapup 可为 NULL（幽灵课，#239）。
       const endResult = await aiTeachingCoordinator.endSession(
         input.sessionId,
         // 固定记为 task-completed：这是「为完成任务而自动关课」，同时作为重进补结算的标记
@@ -235,8 +337,11 @@ export class SessionFinalizationService {
         };
       }
       const ended = await teachingSessionRepository.assertOwnership(input.sessionId, input.userId);
-      if (ended.status !== 'completed' || !ended.wrapup) {
-        const error = new Error('请先结束课堂并生成学习反馈');
+      // 收束判据 = 状态机已闭合（status==='completed'），不看 wrapup：幽灵课按设计留 NULL
+      //（teaching-session-lifecycle.ts 的非正常终态分支），若仍要求 wrapup 存在，自动关课之后
+      // 必然抛 FINALIZATION_SESSION_NOT_CLOSED，而此刻 /end 也已无法再用 → 永久卡死（#239）。
+      if (ended.status !== 'completed') {
+        const error = new Error('课堂收束尚未完成，请稍后重试');
         (error as any).code = 'FINALIZATION_SESSION_NOT_CLOSED';
         (error as any).status = 409;
         throw error;
@@ -273,15 +378,24 @@ export class SessionFinalizationService {
 
     const leaseGuard = new FinalizationLeaseGuard(input.sessionId, claim.operationId, claim.leaseOwner);
     leaseGuard.start();
+    // 服务端有效时长是结算台账/任务指标/学习报告的唯一来源（见 resolveEffectiveDurationMinutes）。
+    // 客户端 actualMinutes 只保留在幂等请求身份里，不再直接写账。
+    const effectiveMinutes = resolveEffectiveDurationMinutes(claim.session, input.actualMinutes);
     try {
       const completion = await learningService.completeTask({
         taskId: session.taskId,
         userId: session.userId,
-        actualMinutes: input.actualMinutes,
+        actualMinutes: effectiveMinutes,
         subjectiveDifficulty: input.subjectiveDifficulty,
         // #105 观测统一：事件记录收束通道与会话 id（真人与 VL 都可能走 finalize，轨道由 isVirtualLearner 派生）
         completionSource: 'teaching-finalize',
         sessionId: input.sessionId,
+        // #147 缺口（回归 #204）：会话在本次 finalize 之前就已闭合（end_only 补结算 / complete_task
+        // 重试——上面因此跳过了 auto-end）时，本次不会再产出 lesson:completed，教学投影没有别的刷新方；
+        // 声明出去让 completeTask 补做 eager 刷新，避免该次收尾对投影键 0 次刷新。这里用顶部快照（auto-end
+        // 之前的 status）判断，正常链路（本次 auto-end 关课）恒为 false，仍由 lesson:completed 消费者刷新。
+        // 判据同上：闭合 = status==='completed'，幽灵课的 wrapup 按设计为 NULL 也必须算「已闭合」（#239）。
+        sessionClosedBeforeCompletion: session.status === 'completed',
         // 时钟域：模拟链路下把任务完成时间落在模拟日（无模拟上下文时 simulatedNowOr() === new Date()，
         // 现网行为不变）。否则 completedAt 会用真墙钟，污染概念账本 lastSeenAt → 延迟锚题跨域比较。
         asOf: simulatedNowOr(),
@@ -391,6 +505,9 @@ export class SessionFinalizationService {
       },
       taskCompletion,
       wrapup: session.wrapup,
+      // 课堂契约报告（2026-11-19）：结课浮层/反馈页直接展示「主线覆盖 + 独立证据 + 支线/停车区」，
+      // 与引擎每回合写入的 lessonReport 同源，不另算一遍。
+      lessonReport: parseSessionArtifacts(session.teachingState).lessonReport || null,
       advisory: session.advisory,
       reviewItems: [],
       projectionStatus: 'pending' as const,
@@ -437,18 +554,25 @@ export class SessionFinalizationService {
         (p: any) => p && typeof p.name === 'string' && p.status && p.status !== 'review' && p.status !== 'pending'
       );
       if (progressed.length === 0) return [];
-      const items = progressed.map((p: any) => ({
-        conceptKey: p.name,
-        label: p.name,
-        // #94：看板项若带稳定键就带上（原样透传，不做名字推断）；没有就是 null
-        kcId: typeof p.kcId === 'string' && p.kcId.trim() ? p.kcId.trim() : null,
-        status: p.status,
-        progress: Number(p.progress) || 0,
-        masteryScore: p.status === 'mastered' ? (Number(p.progress) >= 100 ? 0.9 : 0.85) : 0.5,
-        rating: (p.status === 'mastered'
-          ? (Number(p.progress) >= 100 ? 'easy' : 'good')
-          : 'hard') as 'again' | 'hard' | 'good' | 'easy',
-      }));
+      const items = progressed.map((p: any) => {
+        const progress = Number(p.progress) || 0;
+        const mappedStatus = p.status === 'mastered' || p.status === 'learning' || p.status === 'pending' || p.status === 'review'
+          ? p.status
+          : 'learning';
+        const { masteryScore } = mapKnowledgeStatusToMastery(mappedStatus, progress);
+        return {
+          conceptKey: p.name,
+          label: p.name,
+          // #94：看板项若带稳定键就带上（原样透传，不做名字推断）；没有就是 null
+          kcId: typeof p.kcId === 'string' && p.kcId.trim() ? p.kcId.trim() : null,
+          status: p.status,
+          progress,
+          masteryScore,
+          rating: (p.status === 'mastered'
+            ? (progress >= 100 ? 'easy' : 'good')
+            : 'hard') as 'again' | 'hard' | 'good' | 'easy',
+        };
+      });
       logger.info('[SessionFinalization] 复习结果已采集（由事件消费者写入记忆引擎）', {
         sessionId: session.id,
         userId: session.userId,

@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-10-14T14:12:21.577Z",
+  "generatedAt": "2026-11-22T07:33:52.736Z",
   "rules": {
-    "R4": 3
+    "R2": 1
   },
   "files": {
-    "views/admin-redesign/AdminGlossary.vue": {
-      "R4": 3
+    "components/learning/MaterialUploadArea.vue": {
+      "R2": 1
     }
   }
 }

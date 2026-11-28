@@ -10,6 +10,7 @@ import { assembleTeachingTurnChannels } from '../field-dispatcher';
 import { teachingContextCompressionService } from './TeachingContextCompressionService';
 import { parseSessionArtifacts } from './checkpoint-shared';
 import { pendingWarmupForModel } from './teaching-warmup';
+import { lessonPhaseSummary, type LessonPhaseTurnView } from './lesson-phase';
 import { shouldEmitCheckpoint, summarizeCheckpointHistory } from './teaching-checkpoint';
 import {
   LearnStage,
@@ -39,15 +40,27 @@ export function requireTeachingRevision(revision: number | undefined): number {
   return Number(revision);
 }
 
-export function appendTimestamp(messages: Array<{ role: string; content: string; timestamp?: string; analysis?: any; checkpoint?: boolean; meta?: Record<string, number> | null }>): TeachingSessionMessage[] {
+/**
+ * 给历史消息补时间戳。**必须整体复制、只覆盖 role/content/timestamp**（issue #243）：
+ *
+ * 旧实现按白名单 role/content/timestamp/analysis/checkpoint/meta 重建对象，于是白板消息的
+ * `figures`/`figureSource`（以及 strategies、images、diagrams…）在进入回合内存快照时被整体丢掉。
+ * 下游 `decideBoardAttachment` 正是用这份快照取「上次下发的板版本」基线
+ * （board-state.ts#getLastSentBoardRevision 扫 `figures[].board`），基线因此恒为 null，
+ * 「板没变不重发」的守卫自 2026-10-31 引入起就没生效过——同一张板被挂到每条新消息下。
+ *
+ * 白名单重建还会随字段增补继续丢新字段（同一次实测：strategies 也一并消失），
+ * 所以这里改成复制 + 覆盖：新增的任何业务字段默认保留，只有 timestamp 是「缺了才补」。
+ */
+export function appendTimestamp<T extends { role: string; content: string; timestamp?: string }>(
+  messages: T[],
+): TeachingSessionMessage[] {
   return messages.map((message) => ({
+    ...message,
     role: toMessageRole(message.role),
     content: message.content,
     timestamp: message.timestamp || new Date().toISOString(),
-    ...(message.analysis ? { analysis: message.analysis } : {}),
-    ...(message.checkpoint ? { checkpoint: true } : {}),
-    ...(message.meta && Object.keys(message.meta).length > 0 ? { meta: message.meta } : {})
-  }));
+  }) as TeachingSessionMessage);
 }
 
 export async function buildTeachingTurnInput(
@@ -55,8 +68,26 @@ export async function buildTeachingTurnInput(
   context: TeachingScenarioContext,
   options: {
     anchorTarget?: AnchorProbePlan | null;
-    /** 检查点作答回合的代码裁决（报告 #14）：透传进 controls.checkpointVerdict（缺省不注入） */
-    checkpointVerdict?: { passed: boolean; detail: string | null } | null;
+    /**
+     * 检查点作答回合的代码裁决（报告 #14）：透传进 controls.checkpointVerdict（缺省不注入）。
+     * `correctAnswer` 是给老师的正确答案文本，只在不会泄题的时点给（答对时 / 重答次数已用完时）。
+     */
+    checkpointVerdict?: { passed: boolean; detail: string | null; correctAnswer?: string | null } | null;
+    /** 课末终检的确定性判分（上一轮发题、本轮作答）：透传进 controls，模型据此如实反馈 */
+    exitTicketVerdict?: { passed: boolean; detail: string | null; correctAnswer?: string | null } | null;
+    /**
+     * 课堂契约缺口强制出题（2026-11-19）：契约独立证据不足时，平台必须给模型一个
+     * 落证据的检查点机会——不能因为「当前焦点已考过/已收口」把节奏闸门一直关着。
+     * 仅在无 pending 检查点时由引擎置 true；出题内容仍由模型按契约目标 KC 生成。
+     */
+    forceCheckpoint?: boolean;
+    /**
+     * 课堂阶段协议（2026-11-26）：出题时机由阶段状态机给出（只在整合/迁移/审错三个阶段各 1 道）。
+     * 给出时**覆盖**常规节奏闸与 forceCheckpoint 旁路——阶段机说不能出题的回合，任何旁路都不能出。
+     */
+    emitCheckpoint?: boolean;
+    /** 课堂阶段协议：本轮阶段视图（指令随载荷尾部注入）；存量课堂（协议未激活）为 null */
+    lessonPhase?: LessonPhaseTurnView | null;
   } = {},
 ): Promise<TeachingTurnInput> {
   const compression = teachingContextCompressionService.compress(session.messages);
@@ -75,7 +106,7 @@ export async function buildTeachingTurnInput(
       : [],
   };
 
-  // P1-13：learning-predictor 的自由描述原文透传（toneDetail/depthDetail）。
+  // P1-13：profile-learning-predict 的自由描述原文透传（toneDetail/depthDetail）。
   // 枚举 predictedTone/suggestedDepth 仅作机器判定；without 透传，模型说的「反复卡壳」
   // 到达开场策略时已被 pick() 抹成 'smooth'（audit LP-1）。字段类型声明在
   // TeachingContextBuilder/TeachingTurnInput（本次授权面外），此处按运行时形状读取——
@@ -94,11 +125,24 @@ export async function buildTeachingTurnInput(
         focusConcepts: context.learnerPrediction.focusConcepts,
         rationale: context.learnerPrediction.rationale,
         reliability: context.learnerPrediction.reliability,
+        // 2026-11-21 硬证据来源清单：下游「可靠性双轨」规则靠它区分「无实证样本但看得到硬证据」
+        // 与「既无样本又无证据（才可忽略）」；缺省不注入该键（与 toneDetail 同一口径）
+        ...(Array.isArray((context.learnerPrediction as { evidence?: string[] }).evidence)
+          && (context.learnerPrediction as { evidence?: string[] }).evidence!.length > 0
+          ? { evidence: (context.learnerPrediction as { evidence?: string[] }).evidence }
+          : {}),
         // 有原文才携带（缺失时不注入该键，旧行为不变）
         ...(learnerPredictionDetail?.toneDetail ? { toneDetail: learnerPredictionDetail.toneDetail } : {}),
         ...(learnerPredictionDetail?.depthDetail ? { depthDetail: learnerPredictionDetail.depthDetail } : {}),
       }
     : undefined;
+
+  // 2026-11-24「空气读数课」：学生当轮说看不到数据/表/图上的数时，代码显式置位，
+  // 教学规则据此解除图文互锁、直接在 reply 正文补全 taskMaterial。只在有 taskMaterial
+  // 时才有意义；没有材料时不误触发「我也没有」式退回。
+  const lastUserMessage = [...session.messages].reverse().find((item) => item.role === 'user')?.content;
+  const materialVisibilityIssue = Boolean(context.taskMaterialPayload)
+    && /(看不到|没看到|看不见|没有数|没给.*(表|数据)|表呢|数据呢|图上没有|板上没有|哪来的数)/.test(String(lastUserMessage || ''));
 
   const scenario: TeachingTurnInput['scenario'] = {
     subject: context.subject,
@@ -106,6 +150,14 @@ export async function buildTeachingTurnInput(
     taskTitle: context.taskTitle,
     taskDescription: context.taskDescription,
     taskType: context.taskType,
+    // 本课材料本体（2026-11-18 materialPayload；2026-11-19 审计补装配）：此前只送给白板设计器，
+    // 教师 LLM 拿不到题面/日志/样本，条件规则 `scenario.taskMaterial` 也因此恒被剥离。
+    taskMaterial: context.taskMaterialPayload ?? null,
+    ...(materialVisibilityIssue ? { materialVisibilityIssue: true } : {}),
+    // 课堂契约（2026-11-19）：最低必须完成集 + 当前支线预算/指令。契约稳定，支线逐回合变化。
+    lessonContract: context.lessonContract ?? null,
+    branchState: context.branchState ?? null,
+    branchDirective: context.branchDirective ?? null,
     taskProfile: context.taskProfile,
     currentTaskContext: context.currentTaskContext,
     cognitiveFrame: context.cognitiveFrame,
@@ -120,7 +172,7 @@ export async function buildTeachingTurnInput(
     currentTaskOrder: context.pathProgress.currentTaskOrder,
     totalTasksInMilestone: context.pathProgress.totalTasksInMilestone,
     taskKnowledgeScope: context.taskKnowledgeScope,
-    // 本课 KC 列表（kc-mapper 产出，含 kcId）：提示词里有条件规则「如果输入提供 scenario.taskKcs…
+    // 本课 KC 列表（path-kc-mapping 产出，含 kcId）：提示词里有条件规则「如果输入提供 scenario.taskKcs…
     // 让 knowledge.points 对齐到 KC 粒度」——此前 context 里算了（TeachingContextBuilder:1567）
     // 却没有装配进 scenario，规则运行时被静默剥离（实测 8/14）。此处补齐装配点。
     taskKcs: context.taskKcs,
@@ -191,11 +243,13 @@ export async function buildTeachingTurnInput(
     anchorProbe?: AnchorPromptTarget;
     /** 真实侧时间信号（跨会话长间隔）：无前序会话时为 undefined，不注入该字段 */
     temporalGap?: TeachingTemporalGap;
-  } = {
-    mode: session.mode as TeachingMode,
+  } = {    mode: session.mode as TeachingMode,
     teachingControlContext: channels['controls.teachingControlContext'] || teachingControlContext,
-    // 出题触发由代码给（2026-09-17）：模型只出题与答案键，不再自行决定"什么时候探测"
-    emitCheckpoint: shouldEmitCheckpoint(session, teachingState),
+    // 出题触发由代码给（2026-09-17）：模型只出题与答案键，不再自行决定"什么时候探测"。
+    // 课堂阶段协议激活时（2026-11-26）以阶段机为准：它是唯一权威，常规闸与 forceCheckpoint 都不参与。
+    emitCheckpoint: options.emitCheckpoint !== undefined
+      ? options.emitCheckpoint
+      : shouldEmitCheckpoint(session, teachingState) || options.forceCheckpoint === true,
   };
   // 独立锚题探针（Q13/B4）：仅当本轮由代码选定目标时注入——提示词据此把本次检查点改成
   // 对该概念的独立复测（见 prompts/core/teaching-turn.yaml 的锚题约束）。目标为 null 时不注入任何字段。
@@ -208,6 +262,18 @@ export async function buildTeachingTurnInput(
     controls.checkpointVerdict = {
       passed: options.checkpointVerdict.passed === true,
       detail: options.checkpointVerdict.detail ?? null,
+      ...(options.checkpointVerdict.correctAnswer
+        ? { correctAnswer: options.checkpointVerdict.correctAnswer }
+        : {}),
+    };
+  }
+  if (options.exitTicketVerdict) {
+    controls.exitTicketVerdict = {
+      passed: options.exitTicketVerdict.passed === true,
+      detail: options.exitTicketVerdict.detail ?? null,
+      ...(options.exitTicketVerdict.correctAnswer
+        ? { correctAnswer: options.exitTicketVerdict.correctAnswer }
+        : {}),
     };
   }
   // 真实侧时间信号（Q19 真实侧）：有前序会话才注入；无前序时字段缺失，提示词行为不变。
@@ -226,7 +292,10 @@ export async function buildTeachingTurnInput(
         ? channels['knowledge.state']
         : session.knowledgeState),
     },
-    controls
+    controls,
+    ...(options.lessonPhase
+      ? { lessonPhase: { ...lessonPhaseSummary(options.lessonPhase), directive: options.lessonPhase.directive } as TeachingTurnInput['lessonPhase'] }
+      : {}),
   };
 }
 

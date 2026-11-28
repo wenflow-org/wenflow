@@ -3,14 +3,6 @@
     <!-- 页头（原型 pageTitle）：面包屑管「我在哪」，页头管「这页是什么 + 主操作」 -->
     <MkPageHead title="平台总览" :sub="headSub">
       <template #actions>
-        <!-- 运营入口（2026-10-24 层级审计）：总览是登录落点，但运营域只在侧栏一组里；
-             待处理反馈/草稿公告/失败事件都要先想到去运营中心。这里给一个常驻出口，
-             读的是本页已有的失败/闭环事实，不新增取数。 -->
-        <button
-          type="button"
-          class="mk-btn mk-btn--sm"
-          @click="goOpsHub"
-        >运营中心</button>
         <!-- 刷新状态独立于副文：副文只放事实段（运行全景/数据截至/最近活动），
              避免长句在页头副文盒内断词换行（视觉走查 2026-10-03）。
              本页 10s 轮询，手动「刷新」钮与之重复（对齐执行日志/健康中心先例：轮询页不放刷新钮）。
@@ -43,23 +35,27 @@
         :label="k.label"
         :value="k.value"
         :value-note="k.valueNote"
-        :hint="k.hint"
+        :hint="kpiHint(k)"
         :title="kpiTitle(k)"
+        :aria-label="kpiAria(k)"
         @click="jumpToKpi(k)"
       />
-      <!-- 完课量（#105 读侧接入，2026-10-19）：收束事件统一观测的按轨拆分，
-           点卡进教学会话页看逐条轨道/通道。与上方四卡不同源（含虚拟/测试）。
+      <!-- 完课量（#105 读侧接入，2026-10-19；2026-11-04 口径对齐 #186）：收束事件统一观测的按轨拆分，
+           点卡进教学会话页看逐条轨道/通道。主值走非虚拟口径（与上方四卡调用统计同源）；
+           行内注「真实 / 未标记」之和即主值，虚拟学习者单列标注「不计入」。
            2026-10-21 用户「五个就一个有，也不要了，直接把这个做到上面」：五卡里只有本卡
            带副行，整排被抬高一档——分解移到数值行内（valueNote），副行只留给取数三态。
            失败态卡不可点（卡内放重试钮），读数失败不能靠点卡跳去别处兜底。 -->
       <MkKpi
+        note-wrap
         :clickable="closureState === 'ready'"
         :label="closureKpi.label"
         :value="closureKpi.value"
         :value-note="closureKpi.note"
         :hint="closureKpi.hint"
         :hint-tone="closureKpi.hintTone"
-        :title="closureKpi.title"
+        :title="closureTitle"
+        :aria-label="closureAria"
         @click="closureState === 'ready' ? jump('teaching-sessions') : undefined"
       >
         <button
@@ -71,67 +67,23 @@
       </MkKpi>
     </div>
 
-    <!-- 系统状态（原型 .statusbar）：点色=结论、粗体=标题、meta=子项、右端=动作。
-          密度优化（2026-10-03）：原来「结论 + 异常项（长句） + 健康/仿真/总结 + 动作」全挤一条，
-          且 .mk-status__meta-link 的负外边距把 gap 吃光 → 读成一堵字墙。
-          按「结论 / 明细」两层重组：
-            行 1 = 结论（点 + 粗体标题）+ 右端动作出口；
-            行 2 = 全部明细项（关注项 + 子系统状态），各带 22px 真实间隙、从属层。
-          关注项文案较长（agentId + 采样窗口口径），与结论同行必然折行，故移入明细行。
-          用显式列布局（--stack）而非 flex-basis:100% 换行：后者在 grid 行固有高度里
-          百分比 basis 对不确定宽度解析失败，行高按单行 48px 定死、第二行溢出被裁
-          （2026-10-03 实测 gridTemplateRows 该行 48px / scrollHeight 87px）。
-          块序对齐原型 1353-1398：pagehead → KPI 栅格 → statusbar → 教学闭环卡。 -->
-    <div class="mk-status ov-status--stack" :class="`mk-status--${statusTone}`">
-      <div class="ov-row">
-        <span class="mk-status__dot"></span>
-        <span class="mk-status__title">{{ statusHeadline }}</span>
-        <!-- 结论行的 __sep 已撤（明细项搬到第二行后，分隔线右侧无内容可分隔——
-             裸评审 2026-10-03 实测为悬空 1×13px 竖线残留） -->
-        <!-- subline（今日调用/失败）与 KPI 前两卡完全重复，不进状态条——
-             1280 实测它会把结论行动作挤换行（2026-10-01 视觉回顾） -->
-        <div class="mk-status__actions">
-          <button
-            type="button"
-            class="mk-status__action"
-            :title="statusAction.title"
-            @click="statusAction.run()"
-          >{{ statusAction.label }}</button>
-        </div>
-      </div>
-      <!-- 明细行 = 通道状态（调用/仿真），不带动作项——去冗余（2026-10-03 用户反馈
-           「同一批异常出现 3 次」）：agent 失败/总结事项是「要做的事」，全数归底部待处理卡
-           （那有按钮），事件流保有原始逐条；横幅只回答「各通道现在什么状态」。
-           2026-10-22 用户：标题只写「需要关注」，今日失败数下移到这里。
-           2026-10-26：健康 chip 撤除——同一控件加载中点击会跳走、失败态点击却是就地重试；
-           健康只留结论行右端一个出口。 -->
-      <div class="ov-row ov-subs">
-        <button
-          v-if="todayFailed > 0"
-          type="button"
-          class="mk-status__meta-link"
-          :class="health.tone === 'bad' ? 'mk-status__meta--bad' : 'mk-status__meta--warn'"
-          @click="investigateTodayFailures"
-        >调用 · 今日失败 {{ todayFailed }} 次</button>
-        <button
-          type="button"
-          class="mk-status__meta-link"
-          :class="simTone === 'bad' ? 'mk-status__meta--bad' : simTone === 'warn' ? 'mk-status__meta--warn' : simTone === 'ok' ? 'mk-status__meta--ok' : ''"
-          :title="simTitle"
-          @click="jump('virtual-learners')"
-        >仿真 · {{ simHeadline }}</button>
-      </div>
-    </div>
+    <!-- 2026-11-11 用户「功能重叠了，上方的就不要了，放到下面的待处理卡片里面吧」：
+         原顶部系统状态条整块撤除——「N 项待处理」与待处理卡复读，近 7 天失败 / 仿真失败率
+         又与卡片同属「要做的事」。这些事实改为待处理卡内的行（带动作），页面只保留一处告警面。 -->
 
     <!-- 教学闭环（原型 .loop 招牌块）：五环各一卡，读数全真实。
          口径：对话/路径/评估来自 overview/stats（随 10s 轮询）；
-         教学回合=会话累计、记忆复习=到期待办（进页拉一次）。 -->
+         教学回合=会话累计、记忆复习=到期待办（进页拉一次）。
+         卡内不再画行尾箭头（2026-11-02 评审 R4）：卡间已有指向下一环的连线箭头，
+         同一行同方向再挂一个蓝色「→」等于两套箭头说同一件事。可点线索保留在
+         悬停边框与 cursor 上（同页 KPI 卡的可点语言）。 -->
     <div class="mk-card">
       <div class="mk-card__head">
         <span class="mk-card__title">教学闭环</span>
         <!-- 原型副文「目标对话 → … → 记忆复习」撤（2026-10-03 用户反馈文案重复）：
              五张阶段卡本身就是这条链，副文是逐字预告 -->
-
+        <!-- 2026-11-11：曾按困惑测试 #4 补过一条常驻图例「五环各按自身统计计数，不是漏斗…」，
+             用户当日裁决「这个解释型文案不要」——撤除，卡头只留标题。 -->
       </div>
       <div class="ov-card__body">
         <div class="loop">
@@ -166,7 +118,6 @@
                   title="生成失败的路径数"
                   @click.stop="jumpToFailedPaths()"
                 >失败 {{ s.failN }}</button>
-                <span class="loop__go" aria-hidden="true">→</span>
               </span>
             </div>
           </template>
@@ -180,9 +131,18 @@
       <div class="mk-card ov-card--rank">
         <div class="mk-card__head">
           <span class="mk-card__title">Skill 调用量 Top 5</span>
-          <!-- 2026-10-21 用户「除了 kpi 面板，其他地方也有这种文案」：卡头 meta 只留时间窗，
-               账号口径（仅真实账号 / 含管理员发起的仿真任务）进 title -->
-          <span class="mk-card__meta">近 7 天</span>
+          <!-- 卡头 meta = 时间窗 + 账号范围。2026-10-21 曾把账号口径只写进 title
+               （当时嫌可见副文啰嗦），2026-11-02 评审 R2 推翻了这一处理：同一 Skill
+               在详情页读 197 次、这里读 72 次，两边都写「近 7 天」，差别只在这一卡不含
+               虚拟学习者——范围不可见就会被读成数据对不上。meta 只留这一句，完整说明进 title。
+               2026-11-11（困惑测试 #1）：原副文「不含虚拟学习者」被按 Skill 名读成
+               「不含 virtual-learner-* 这些 Skill」，而表里第 2、3 名恰是它们——过滤的是
+               **发起账号**（backend platform-overview.service.ts:343 只收非虚拟账号的行），
+               不是 Skill 名。副文把「账号」写出来，title 解释这些 Skill 为何在列。 -->
+          <span
+            class="mk-card__meta"
+            title="按发起账号统计：虚拟学习者账号发起的调用不计入。Skill 名里带 virtual-learner 的调用若由普通 / 演示账号发起，照常计入。"
+          >近 7 天 · 按发起账号计，不含虚拟学习者</span>
         </div>
         <div class="ov-card__body">
           <div class="ranklist">
@@ -208,16 +168,21 @@
               <span class="rankrow__idx">{{ i + 1 }}</span>
               <!-- 英文主行（2026-10-25 用户「以英文为主」）：与 Skills 列表 / 详情 hero 同口径，
                    canonical id 在前；中文 displayName 只在它确实是别名时括注（同 id 不重复） -->
+              <!-- 2026-11-01 外部评审（五轮 P2）：1920 下长 id 带中文别名会被截成
+                   「teaching-opening · 课…」，被吃掉的是 id 本身。id 是监控键，
+                   优先保它完整：id 长到 22 字符以上就不再续别名（别名仍在悬停里）。 -->
               <span class="rankrow__grow" :title="skillNameTitle(s.agentId)">
-                {{ skillIdOf(s.agentId) }}<template v-if="skillAliasOf(s.agentId)"> · {{ skillAliasOf(s.agentId) }}</template>
+                {{ skillIdOf(s.agentId) }}<template v-if="skillAliasOf(s.agentId) && skillIdOf(s.agentId).length <= 22"> · {{ skillAliasOf(s.agentId) }}</template>
               </span>
               <!-- 占比条（mk-minibar 共享原语）：名次数字只给序，条给「梯队差距」一眼可读；
                    无金银铜——排序徽章是装饰不编码信息 -->
               <span class="mk-minibar rankrow__bar" aria-hidden="true"><i class="mk-minibar__fill" :style="{ width: topBarPct(Number(s.calls)) }"></i></span>
               <!-- 调用/失败拆两列右对齐（评审 2026-10-10）：原先「4497 · 683」挤一格，
-                   无列对齐也无表头，分不清哪段是失败数；零失败给「–」保列形 -->
+                   无列对齐也无表头，分不清哪段是失败数。零失败写 0（2026-11-11 困惑测试 #1）：
+                   原先渲染「–」，与 Skill 详情同一事实的 0、全站「—=无数据」惯例都不一致，
+                   淡色样式已经能弱化零值，不需要换字符。 -->
               <span class="rankrow__val mono rankrow__calls">{{ s.calls }}</span>
-              <span class="rankrow__val mono rankrow__failed" :class="{ 'rankrow__failed--zero': !s.failed }">{{ s.failed || '–' }}</span>
+              <span class="rankrow__val mono rankrow__failed" :class="{ 'rankrow__failed--zero': !s.failed }">{{ s.failed }}</span>
             </div>
           </div>
           <!-- 0 行空态（2026-10-24 用户「最近事件设计有问题」同页同律）：不落在卡底，
@@ -230,8 +195,11 @@
         <div class="mk-card__head">
           <span class="mk-card__title">待处理事项</span>
           <!-- 口径副文（#4）：动作来自 200 条日志采样窗口的 Top 失败，与状态条的「今日失败」不同源；
-               只写在 title，不占可见行。卡头不挂条数徽章（2026-10-22 用户「右上角的 4 不要」）。 -->
-          <span class="mk-card__meta">近 7 天</span>
+               只写在 title，不占可见行。卡头不挂条数徽章（2026-10-22 用户「右上角的 4 不要」）。
+               2026-11-22 审计：原「近 7 天」以偏概全——卡内混有健康检查（无时间窗）、
+               仿真状态（全量）、今日失败（今日窗）条目，不再标单一窗口（完整范围在各
+               条目的悬停说明里，不在此处复述触发方式）。 -->
+          <span class="mk-card__meta">各事项统计范围不同</span>
         </div>
         <div class="ov-card__body">
           <div class="ranklist">
@@ -242,14 +210,14 @@
                 <!-- 待办行首复用状态条 bad/warn 圆点（2026-10-24 视觉修复）：
                      此前一行异常只靠文字，扫读时读不出「这条和状态条同一档告警」 -->
                 <span class="todo-dot" :class="`todo-dot--${t.tone === 'bad' ? 'bad' : t.tone === 'warn' ? 'warn' : 'muted'}`" aria-hidden="true"></span>
-                <span class="todo-text" :title="t.text">{{ t.main }}</span>
+                <span class="todo-text" :title="t.title || t.text">{{ t.main }}</span>
               </div>
               <!-- 动作默认文字链态（评审 2026-10-10）：整排同款胶囊按钮是视觉噪声，
                    降为蓝字轻链、悬浮再起底色 -->
               <button type="button" class="todo-act" @click="t.action()">{{ t.actLabel }} →</button>
             </div>
           </div>
-          <MkEmptyState v-if="!todoItems.length" class="ov-card__empty" title="没有待处理的事项" description="健康检查、失败调用与课后总结都没有异常。" />
+          <MkEmptyState v-if="!todoItems.length" class="ov-card__empty" title="没有待处理的事项" description="当前没有需要处理的事项。" />
         </div>
       </div>
 
@@ -283,7 +251,8 @@
       <div class="mk-card ov-card--chart">
         <div class="mk-card__head">
           <span class="mk-card__title">近 7 天活跃学习者</span>
-          <span class="mk-card__meta">单位：人</span>
+          <!-- 2026-11-11（困惑测试 #12）：与用户账号页「近 7 天活跃」同名不同量法，卡头补口径。 -->
+          <span class="mk-card__meta" title="按当日发起教学会话的学习者去重（仅登录不算）。用户账号页的「近 7 天活跃」按最后登录时间统计（含管理员 / 测试账号），两数统计方式不同">单位：人 · 按教学会话去重</span>
           <span class="mk-card__head-right">
             <button type="button" class="mk-btn mk-btn--sm" @click="jump('people')">用户账号 →</button>
           </span>
@@ -298,7 +267,12 @@
             <b class="ov-active-line__num">{{ sparseActiveDay.activeUsers }}</b>
             <span class="ov-active-line__meta">人 · {{ sparseActiveDay.date }}</span>
           </div>
-          <OvBars v-else-if="barchartCols.length" :cols="barchartCols" :bar-width="40" :min-bars-height="120" />
+          <OvBars
+            v-else-if="barchartCols.length && !allZeroActive"
+            :cols="barchartCols"
+            :bar-width="40"
+            :min-bars-height="120"
+          />
           <MkEmptyState v-else class="ov-card__empty" title="近 7 天暂无活跃数据" description="窗口内没有活跃学习者记录。" />
         </div>
       </div>
@@ -308,11 +282,24 @@
           <span class="mk-card__meta">近 24h</span>
         </div>
         <div class="ov-card__body">
+          <!-- 2026-11-22 审计 P2：动态域取数失败曾吞成空 feed 渲染「近 24h 暂无动态」假空态
+               （待办卡可能同时报着失败数，同屏两种结论）。失败是错误事实，先给错误空态。 -->
+          <MkEmptyState
+            v-if="data.feedFailed && !feedRows.length"
+            class="ov-card__empty"
+            tone="error"
+            title="动态读取失败"
+            description="近 24 小时的动态没有读到，不代表没有事件发生。"
+            action-text="重试"
+            @action="retryOverview"
+          >
+            <template #icon><Inbox :size="22" :stroke-width="1.7" aria-hidden="true" /></template>
+          </MkEmptyState>
           <!-- 2026-10-24 用户「最近事件设计有问题」：此前 feed 容器无条件渲染并 flex:1 撑满，
                0 行时那条「暂无动态」小字被顶到卡片最底部（卡头之下两百多像素空白）。
                现改为有事件才渲染 feed 容器，无事件走卡内居中空态（骨架：图标 + 为什么空 + 下一步）。 -->
           <div
-            v-if="feedRows.length"
+            v-else-if="feedRows.length"
             ref="feedRef"
             class="feed feed--capped"
             :class="{ 'feed--capped--overflow': feedOverflow }"
@@ -336,15 +323,18 @@
               </div>
             </div>
           </div>
+          <!-- 图标走 #icon 插槽（2026-11-02 评审 R7）：原来传字符「◌」，19px 字号在 46px 圆角块里
+               只剩一个几乎看不见的点，读成图标没渲染。线性图标按同页空态惯例给 22px。 -->
           <MkEmptyState
             v-else
             class="ov-card__empty"
-            icon="◌"
             :title="data.feed.length ? '动态均来自测试 / 模拟账号' : '近 24h 暂无动态'"
             :description="data.feed.length
               ? '按真实视角已隐藏这些动态。'
               : '近 24 小时没有执行失败、新用户注册、教学会话或任务完成记录。'"
-          />
+          >
+            <template #icon><Inbox :size="22" :stroke-width="1.7" aria-hidden="true" /></template>
+          </MkEmptyState>
         </div>
       </div>
     </div>
@@ -366,7 +356,8 @@
 
 <script setup lang="ts">
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, watch, nextTick } from 'vue';
-import { overviewHealth, investigateAgent, investigateTodayFailures, statusActionOf, intent, dataSource, openSubPage } from './store';
+import { Inbox } from 'lucide-vue-next';
+import { overviewHealth, investigateAgent, investigateTodayFailures, intent, dataSource, openSubPage } from './store';
 import {
   liveOverviewFull, overviewHideTest, refreshLiveOverview, liveLoading, liveRefreshing,
   liveVirtualRunStats, liveVirtualStatsError, liveVirtualStatsLoaded, liveVirtualStatsLoading,
@@ -421,7 +412,7 @@ type LoopExtraState = 'loading' | 'ready' | 'failed';
 const teachState = ref<LoopExtraState>('loading');
 const memState = ref<LoopExtraState>('loading');
 /** P2 异常→动作闭环：五环各接深链（跳目标页 scene），点击行为与 title 同步披露 */
-interface LoopStage { name: string; val: string; tone: 'active' | 'done' | 'alert'; title?: string; scene: string; sceneQuery?: Record<string, string>; failN?: number; ringFailed?: boolean }
+interface LoopStage { name: string; val: string; tone: 'done' | 'alert'; title?: string; scene: string; sceneQuery?: Record<string, string>; failN?: number; ringFailed?: boolean }
 const loopStages = computed<LoopStage[]>(() => {
   const d = data.value;
   const evalOk = (d?.wrapup.evaluationModel ?? 0) + (d?.wrapup.evaluationAiFallback ?? 0);
@@ -430,14 +421,20 @@ const loopStages = computed<LoopStage[]>(() => {
   return [
     {
       name: '目标对话',
-      val: `${d?.loop.conversationsActive ?? 0} 进行中`, tone: 'active',
-      title: '进行中的目标对话数',
+      /* 2026-11-01 外部评审：本环此前恒蓝框，而同样「N 进行中」的「路径规划」是绿框——
+         蓝被读成「选中/当前」，五环里只有它一个蓝，语义自相矛盾。五环只保留两档：
+         正常（done）/ 有失败（alert），进行中与否由读数本身说明。 */
+      /* 2026-11-11（困惑测试 #4）：两环都是「N 进行中」但对象不同（对话 / 路径，
+         一条对话可派生多条路径），下游 8 > 上游 3 属正常。读数里写出对象，不再只靠环名猜。 */
+      val: `${d?.loop.conversationsActive ?? 0} 个对话进行中`, tone: 'done',
+      /* title 撤（2026-11-02 文案清理）：卡名「目标对话」+ 读数「N 进行中」已把这句话说过一遍，
+         tooltip 只是把同屏文字重新组合，不带任何屏上没有的信息。 */
       scene: 'goal-conversations',
     },
     {
       // P2：失败环不再恒 done——有失败路径时转 alert（着色条件与计数随 title 披露）
       name: '路径规划',
-      val: `${d?.loop.pathsActive ?? 0} 进行中`, tone: pathsFailed > 0 ? 'alert' : 'done',
+      val: `${d?.loop.pathsActive ?? 0} 条路径进行中`, tone: pathsFailed > 0 ? 'alert' : 'done',
       failN: pathsFailed > 0 ? pathsFailed : undefined,
       scene: 'learning-paths',
     },
@@ -467,7 +464,8 @@ const loopStages = computed<LoopStage[]>(() => {
       // 视觉修复 2026-10-24：评估失败数 > 0 时阶段卡必须与「路径规划」同档转 alert，
       // 不能继续绿框（同屏「失败 N」+ 绿色阶段卡会被读成互相矛盾）
       tone: evalFailed > 0 ? 'alert' : 'done',
-      title: `最近 ${d?.wrapup.sampleSize ?? 0} 次课后总结中 ${evalOk} 次评估完成 · 失败 ${evalFailed}`,
+      /* title 撤（2026-11-02 文案清理）：分母（最近 N 次总结）/ 完成 / 失败三个数都印在本卡读数行上，
+         tooltip 把同一组数换个说法再讲一遍；口径的可见出口仍是读数行本身。 */
       scene: 'teaching-sessions',
       sceneQuery: evalFailed > 0 ? { wrap: 'eval-failed' } : undefined,
     },
@@ -480,8 +478,10 @@ const loopStages = computed<LoopStage[]>(() => {
           : `${memDue.value ?? 0} 待办`,
       tone: memState.value === 'failed' || (memDue.value ?? 0) > 0 ? 'alert' : 'done',
       ringFailed: memState.value === 'failed',
+      /* 失败态不再附「点「重试」重新获取」（2026-11-02 文案清理）：同一状态下本卡指标行就渲染着
+         「重试」钮（ringFailed），这句是对那个控件的复述；失败事实与到期口径保留。 */
       title: memState.value === 'failed'
-        ? '到期待办数获取失败 · 点「重试」重新获取'
+        ? '到期待办数获取失败'
         : '到期未复习的记忆条数',
       scene: 'memory-review',
     },
@@ -563,13 +563,17 @@ function refreshNow() {
    退到悬停 tooltip（hint），foot 只留 超时/失败/新增 与基线说明。 */
 interface KpiCard { key?: string; label: string; value: string; valueNote?: string; foot: string; hint: string; note?: string; trend?: { pct: string; up: boolean } }
 /** 目标对话卡报的是「进行中 + 已完成 + 已取消」总量，与闭环阶段 1 的「N 进行中」同名不同量：
- *  卡名与数值行都标出总量口径，避免两处读成同一指标。 */
+ *  卡名用「累计」标出口径即可——数值行不再补一个「总量」，那是把「累计」换个词再说一遍
+ *  （2026-10-29 全站副文审计：卡面曾读作「累计目标对话 5 总量」）。 */
+/* A1-2（2026-10-29 夜审）：KPI 数值落定前显「—」。live 里的总览快照跨页常驻（boot 旧值、
+   后端冷启动 0），首帧直接渲染会先出 0/旧值、1-2s 后被本轮刷新跳成真实值。数值卡在本次
+   挂载内完成首次成功刷新前不渲染数值（与完课量卡三态同一纪律），不显示假 0。 */
+const kpisSettled = ref(false);
 const kpiCards = computed<KpiCard[]>(() =>
   (data.value?.kpis ?? []).map((k) => ({
     key: k.key,
     label: k.key === 'goalConversations' ? '累计目标对话' : k.label,
-    value: k.value,
-    valueNote: k.key === 'goalConversations' ? '总量' : undefined,
+    value: kpisSettled.value ? k.value : '—',
     foot: k.foot,
     hint: k.hint,
     note: k.note,
@@ -577,16 +581,17 @@ const kpiCards = computed<KpiCard[]>(() =>
   }))
 );
 
-/* ===== 完课量（#105 读侧接入，2026-10-19）=====
-   「管理端同屏不同源」的读侧收口：真实侧与虚拟侧不再各算各的——统一数收束事件
-   （learner_evidence 已投影的 task:completed 行，口径单点 closure-observability.ts）。
-   家法同上方四卡：hint 一行可见口径（真实 / 虚拟 / 未标记分解），长释进 title 悬停。
-   与上方四卡不同源：本卡含虚拟学习者与测试账号（拆分自证），不并入真实口径读数；
+/* ===== 完课量（#105 读侧接入，2026-10-19；2026-11-04 口径对齐 #186）=====
+   数据源：learner_evidence 已投影的 task:completed 行（口径单点 closure-observability.ts）。
+   主值 total 走**非虚拟口径**（与上方四卡调用统计同一套判据），byTrack/bySource 与主值
+   同源同口径——行内注「真实 / 未标记」之和恒等于 total，数值行内自证；虚拟学习者单列
+   virtualCount 并标注「不计入」，既不混进主值也不丢披露。
    历史无 track 行如实显示「未标记」，不回填、不猜；读数以已投影事件为准（消费滞后时偏小）。 */
 type ClosureSummary = {
   total: number
   byTrack: Record<string, number>
   bySource: Record<string, number>
+  virtualCount: number
   pathCompletions: number
 }
 const closureState = ref<'loading' | 'ready' | 'error'>('loading')
@@ -599,6 +604,7 @@ async function loadClosure() {
       total: Number(body.total ?? 0),
       byTrack: (body.byTrack || {}) as Record<string, number>,
       bySource: (body.bySource || {}) as Record<string, number>,
+      virtualCount: Number(body.virtualCount ?? 0),
       pathCompletions: Number(body.pathCompletions ?? 0),
     }
     closureState.value = 'ready'
@@ -621,12 +627,23 @@ const closureKpi = computed(() => {
   }
   const s = closureSummary.value
   const human = s.byTrack.human ?? 0
-  const virtual = s.byTrack['virtual-learner'] ?? 0
   const unmarked = (s.byTrack.legacy ?? 0) + (s.byTrack.unknown ?? 0)
   const unmarkedLabel = closureTrackText('legacy')
-  const hintParts = [`真实 ${human}`, `虚拟 ${virtual}`]
+  /* 2026-11-11（困惑测试 #3）：byTrack 的标签是**写入时冻结**的轨道（task-completion.service.ts
+     写入 payload），而主值 total 按**当前**账号 flag 过滤——账号从虚拟转为真实后，会留下
+     track='virtual-learner' 但落在主值范围内的残桶。原实现把它静默丢弃，13 只能显示「真实 2」，
+     剩下 11 在卡上无影无踪。这里如实列出残桶，保证各桶相加 = total。 */
+  const residualVirtual = s.byTrack['virtual-learner'] ?? 0
+  const virtual = s.virtualCount ?? 0
+  // 行内注按**完成时的轨道**分解主值：真实 + 未标记 + 虚拟（账号已转真实）恒等于 total；
+  // 当前虚拟学习者账号的记录单列并标注「不计入」。用户裁决（2026-11-11）：「没有虚拟轨，虚拟就虚拟」。
+  const hintParts = [`真实 ${human}`]
   if (unmarked > 0) hintParts.push(`${unmarkedLabel} ${unmarked}`)
-  const title = '本卡含虚拟学习者与测试账号，与真实用户 KPI 不同源。'
+  if (residualVirtual > 0) hintParts.push(`${closureTrackText('virtual-learner')} ${residualVirtual}`)
+  if (virtual > 0) hintParts.push(`虚拟账号 ${virtual}（不计入）`)
+  /* 长释：只统计当前真实账号；行内各桶相加即总数；「虚拟」是账号当时为虚拟学习者、
+     现已转为真实账号的记录。补一句单位衔接（2026-11-11 #3）：落地页教学会话的完结率按课次。 */
+  const title = `只统计当前真实账号的完课记录。行内按完成时的轨道分组：「真实」与「未标记」之外，「虚拟」是账号当时为虚拟学习者、现已转为真实账号的记录，各桶相加即总数。当前虚拟学习者账号的记录单独列出、不计入总数。完课量按任务完成事件计，教学会话页的「完结率」按课次计，两者单位不同。整条路径完成 ${s.pathCompletions} 次，按路径计，不计入任务完课量。`
   return {
     label: '完课量',
     value: `${s.total}`,
@@ -638,6 +655,19 @@ const closureKpi = computed(() => {
   }
 });
 
+/** 完课量卡的可点去向只在 ready 态表达（2026-11-11）：失败态是只读卡 + 就地重试，
+    不能带人去别处兜底；title / aria-label 也不写「点击」。 */
+const closureTitle = computed(() =>
+  closureState.value === 'ready'
+    ? `${closureKpi.value.title} · 点击前往教学会话`
+    : closureKpi.value.title
+)
+const closureAria = computed(() =>
+  closureState.value === 'ready'
+    ? `完课量 ${closureKpi.value.value}，点击前往教学会话`
+    : undefined
+)
+
 /* ===== 近 7 天活跃学习者（OvBars 全站统一柱图语言，2026-10-02 P1#2）=====
    原手写 .barchart 无「今日进行中」语义：清晨当日累计尚小时柱高塌陷，读成「活跃崩塌」。
    OvBars 内建零值「·」与今日列高亮；今日列 label 改「今日」、title 补「截至现在（非全日）」。
@@ -648,7 +678,8 @@ const todayKey = computed(() => {
   const p = (x: number) => String(x).padStart(2, '0');
   return `${n.getFullYear()}-${p(n.getMonth() + 1)}-${p(n.getDate())}`;
 });
-const activeMax = computed(() => Math.max(1, ...(data.value?.growth7d.map((g) => g.activeUsers) || [])));
+/* 分母下限 5：全窗口只有 1 人时柱高不超过 1/5，避免「1 人顶天立地」误读成高峰 */
+const activeMax = computed(() => Math.max(5, ...(data.value?.growth7d.map((g) => g.activeUsers) || [])));
 /** 与 TokenCost.trendCols 同规则：零值不画残影柱（0%），微值保底 6% 可见 */
 const barPct = (v: number, max: number) => (v > 0 ? `${Math.max(Math.round((v / max) * 100), 6)}%` : '0%');
 const barchartCols = computed(() => (data.value?.growth7d || []).map((g) => {
@@ -670,46 +701,38 @@ const sparseActiveDay = computed(() => {
   const days = (data.value?.growth7d || []).filter((g) => (g.activeUsers || 0) > 0)
   return days.length === 1 ? days[0] : null
 });
+/** 整窗零活跃（2026-11-20 走查）：柱图会画出一排「·」+ 一大片空画布，读成渲染坏了；
+    与「无 growth7d」同样走空态。 */
+const allZeroActive = computed(
+  () => barchartCols.value.length > 0 && barchartCols.value.every((c) => c.num === '0')
+);
 
-/* 系统健康摘要：拉统一健康清单（60s 缓存），只取 warn/error 计数。
+/* 系统健康摘要：拉巡检聚合的健康清单（/health-center/summary，60s 缓存），只取 warn/error 计数。
    P1#3 三态纪律：加载中 / 加载失败 / 空清单 / 有数据是四种不同事实，
    不得全部坍缩成「加载中」，更不能让「拉不到」冒充正常——失败态着弱琥珀并给重试出口。 */
 const healthCheck = ref<{ total: number; warn: number; error: number } | null>(null);
 const healthState = ref<'loading' | 'ready' | 'error' | 'empty'>('loading');
-const healthTone = computed<Tone>(() => {
-  if (healthState.value === 'error') return 'warn';
-  if (healthState.value === 'empty') return 'muted';
-  if (healthState.value !== 'ready' || !healthCheck.value) return 'muted';
-  return healthCheck.value.error > 0 ? 'bad' : healthCheck.value.warn > 0 ? 'warn' : 'ok';
-});
-/** 健康清单的状态事实：只在取数失败时给一句错误原文（按钮文案已说明去哪） */
-const healthTitle = computed(() => (healthState.value === 'error' ? '健康检查清单加载失败' : ''));
 
-/** 今日失败数：读同屏「今日成功率」KPI 的 foot（唯一已发布读数），不另造一份计数。
-    按稳定 key 取，展示名改文案不会让这里静默变 0（旧夹具无 key 时按标签兜底）。 */
+/** 今日失败数：读 live 层结构化下发的 `todayFailed`（2026-11-22 拆雷）——原实现用正则
+    解析「今日成功率」KPI foot 的 `失败 N` 文案，改措辞待办行就无声归 0 且不报错。
+    正则仅作旧快照/演示夹具（未带结构化字段）的兜底，主路径不再依赖文案。 */
 const todayFailed = computed(() => {
+  const structured = data.value?.todayFailed
+  if (typeof structured === 'number') return structured
   const kpi = data.value?.kpis?.find((k) => k.key === 'todaySuccessRate')
     ?? data.value?.kpis?.find((k) => k.label === '今日成功率')
   const m = /失败\s*(\d+)/.exec(kpi?.foot || '')
   return m ? Number(m[1]) : 0
 })
 
-/** 结论行右端动作：按结论自己的口径派生。
-    「需要关注」（今日失败 / 今日成功率两类触发）→ 去执行日志按「失败 + 今天」排查；
-    其余（运行平稳 / 空闲 / 统计未就绪）→ 健康中心入口（健康明细已从状态条撤除，这里只剩这一个出口）。 */
-const statusAction = computed(() => {
-  if (statusActionOf(health.value?.headline || '') === 'investigate-today') {
-    return {
-      label: '去排查',
-      run: investigateTodayFailures
-    }
-  }
-  return { label: '查看健康中心', title: healthTitle.value, run: () => jump('health-center') }
-})
 async function loadHealth() {
   try {
-    const res = await adminHealthCenterApi.get()
-    const items = res.data?.data?.items ?? []
+    // 2026-11-04 修复同屏数字不一致：总览结论条与健康中心 KPI 是同一条「健康检查」事实，
+    // 必须读同一数据源。此前总览读列表端点 /health-center（14 项，无 runtime-degradation 等
+    // 两项运行时观测）只数到 1 个 warn，点进健康中心却读概要端点 /health-center/summary
+    // （16 项，abnormal=2）——同一事实两页各报一个数。改读概要端点与健康中心逐一对齐。
+    const res = await adminHealthCenterApi.getSummary()
+    const items = res.data?.data?.health?.items ?? []
     if (!items.length) {
       healthState.value = 'empty'
       return
@@ -742,63 +765,28 @@ const simHeadline = computed(() => {
   if (!liveVirtualStatsLoaded.value) return '统计加载中'
   const r = runStats.value
   if (!r.totalSessions && !r.todayCalls) return '仿真空闲'
-  if (r.systemFailureRate >= 20) return `需要关注：系统失败率 ${r.systemFailureRate}%`
+  /* 2026-11-11（困惑测试 #2）：原「需要关注：系统失败率 50%」紧跟在「真实学习者近 7 天
+     失败 57 次」下面，两行都是失败、对象和分母却完全不同，行内没有任何区分线索。
+     统计对象写进行内文案——「系统」是谁一眼可见。 */
+  if (r.systemFailureRate >= 20) return `需要关注：虚拟学习者系统失败率 ${r.systemFailureRate}%`
   return '运行平稳'
 })
 const simTitle = computed(() => {
   const parts: string[] = ['虚拟学习者 / 仿真运行情况（仅统计虚拟学习者与测试账号）']
+  /* 2026-11-11（困惑测试 #2）：术语表已收录「系统失败率」，这里把分母写在悬停里：
+     虚拟学习者页的卡 title 是四项分解，总览只补这个比值本身。 */
+  const r = runStats.value
+  if (r.totalSessions) {
+    parts.push(`系统失败率 = 系统失败会话 ${r.failed} ÷ 全部仿真会话 ${r.totalSessions}（人为终止不计入分子，也不是近 7 天）`)
+  }
   if (liveVirtualStatsError.value) parts.push(`统计加载失败：${liveVirtualStatsError.value}`)
   else if (!liveVirtualStatsLoaded.value) parts.push('统计加载中…')
   return parts.join(' · ')
 })
 
-/* 状态条结论取色 = 最差子项（调用结论 / 健康检查 / 仿真 / 今日失败 / 待处理事项）。
-   2026-10-24：此前结论色只跟调用成功率走，明细行却把 healthCheck 的「1 项异常」染红——
-   同一状态条绿点 + 红字互相矛盾。muted 只在所有子项都无读数时保留。
-   2026-10-26：今日 0 调用时 live.ts 直接给「系统空闲」，而同屏待处理事项仍有条目——
-   结论必须并入待办条数与近 7 天失败数，不能只按今日读数下结论。 */
-const todayCalls = computed(() => {
-  const kpi = data.value?.kpis?.find((k) => k.key === 'todayCalls')
-    ?? data.value?.kpis?.find((k) => k.label === '今日调用')
-  const n = Number(String(kpi?.value ?? '').replace(/[^\d.-]/g, ''))
-  return Number.isFinite(n) ? n : 0
-})
+/* 全页唯一的告警面是「待处理事项」卡：原顶部状态条的取色/结论/动作逻辑随横幅一并退役
+   （2026-11-11 用户「功能重叠了，上方的就不要了，放到下面的待处理卡片里面吧」）。 */
 const failed7d = computed(() => Number(data.value?.usage?.failed7d ?? 0))
-/** 今日无调用 ≠ 没事：同屏待办与近 7 天失败是唯一要求动手的事实，结论先报它 */
-const todoTakesOver = computed(() => todayCalls.value === 0 && todoItems.value.length > 0)
-const statusTone = computed<Tone>(() => {
-  const rank: Record<Tone, number> = { muted: 0, ok: 1, warn: 2, bad: 3 }
-  const tones: Tone[] = [health.value.tone]
-  if (healthState.value === 'ready' && healthCheck.value && (healthCheck.value.error > 0 || healthCheck.value.warn > 0)) {
-    tones.push(healthTone.value)
-  }
-  // 仿真「加载中 / 空闲」是 muted，不参与降级；只有已就绪且判定出 warn/bad 才计入
-  if (simTone.value !== 'muted') tones.push(simTone.value)
-  if (todayFailed.value > 0) tones.push('warn')
-  if (todoTakesOver.value) {
-    tones.push(todoItems.value.some((t) => t.tone === 'bad') ? 'bad' : 'warn')
-  }
-  return tones.reduce<Tone>((worst, t) => (rank[t] > rank[worst] ? t : worst), 'muted')
-})
-/** 结论文案：健康清单有异常/需关注时把数量并入结论，避免「系统空闲」或「运行平稳」
-    与明细行的红/琥珀读数读成互相矛盾；结论本身已是「需要关注」时不重复追加。 */
-const statusHeadline = computed(() => {
-  const base = health.value.headline
-  if (todoTakesOver.value) {
-    const parts = [`${todoItems.value.length} 项待处理`]
-    if (failed7d.value > 0) parts.push(`近 7 天失败 ${failed7d.value} 次`)
-    return parts.join(' · ')
-  }
-  if (!base || base.includes('需要关注')) return base
-  const hc = healthCheck.value
-  const reasons: string[] = []
-  if (healthState.value === 'ready' && hc) {
-    if (hc.error > 0) reasons.push(`${hc.error} 项异常`)
-    else if (hc.warn > 0) reasons.push(`${hc.warn} 项需关注`)
-  }
-  if (simTone.value === 'bad' && liveVirtualStatsLoaded.value) reasons.push('仿真需关注')
-  return reasons.length ? `${base}（${reasons.join(' · ')}）` : base
-})
 
 /* ===================== row3 第三卡：虚拟学习者看板 =====================
    与状态条的「仿真 ·」读数同源（live.ts 的 virtuals 域与运行统计域），本页 boot 时就已拉取。
@@ -930,14 +918,37 @@ function jumpToKpi(k: KpiCard) {
   if (t.query) { openSceneWith(t.scene, t.query); return }
   jump(t.scene, t.tab, { statusFilter: t.statusFilter, timeRange: t.timeRange })
 }
-function goOpsHub() {
-  jump('ops-hub')
-}
 
 /* KPI 卡面副行 = 口径短语（随数据来，live.ts kpis.hint）；数值类（趋势 / 分解 / 对照 / foot）
    全部下沉到本 tooltip 长释——副行说「这个数怎么算」，tooltip 说「这一窗具体是多少」。
    （2026-10-19 用户走查：「目标对话 ｜ 累计完成 14 个」「用户活跃 ｜ 今日新增 0…」这类
    hint 在报另一个读数，不是口径；目标页由卡片点击直达，见 kpiTargets。） */
+/**
+ * 卡面副行（口径短语）：成功率在「今日没有调用」时值为「—」，副行若继续讲成功率怎么算，
+ * 会被读成「监控坏了」。这种零分母的情况必须在卡面上直说（2026-11-01 外部评审三轮 P0）。
+ */
+function kpiHint(k: KpiCard): string {
+  const rate = k.key === 'todaySuccessRate' || k.label === '今日成功率'
+  if (rate && (k.value === '—' || k.value === '-')) return '今日 00:00 至今还没有调用，成功率没有可算的样本'
+  return k.hint
+}
+
+function kpiJumpOf(k: KpiCard): KpiJump {
+  return (k.key ? KPI_TARGETS[k.key] : undefined) ?? KPI_TARGET_BY_LABEL[k.label] ?? { scene: 'execution-logs' }
+}
+/** 卡面点击去向（2026-11-11 可用性）：可点 KPI 的 title / 读屏名要说出「点了去哪」 */
+function kpiDestination(k: KpiCard): string {
+  const scene = kpiJumpOf(k).scene
+  if (scene === 'execution-logs') return '点击前往执行日志'
+  if (scene === 'people') return '点击前往用户账号'
+  if (scene === 'goal-conversations') return '点击前往目标对话'
+  return ''
+}
+function kpiAria(k: KpiCard): string {
+  const dest = kpiDestination(k)
+  return `${k.label} ${k.value}${dest ? `，${dest}` : ''}`
+}
+
 function kpiTitle(k: KpiCard): string {
   const trend = k.trend ? `较昨日同时刻 ${k.trend.pct}` : ''
   /* foot 里的 baseNote（「较昨日同时刻」/「昨日同时刻无对照」）在有趋势数字时与 trend 重复，
@@ -948,7 +959,7 @@ function kpiTitle(k: KpiCard): string {
   const scope = k.key === 'todaySuccessRate' || k.label === '今日成功率'
     ? '本卡按当日调用统计，与健康中心的系统检查清单不是同一指标'
     : ''
-  return [k.hint, k.note, trend, foot, scope].filter(Boolean).join(' · ')
+  return [k.hint, k.note, trend, foot, scope, kpiDestination(k)].filter(Boolean).join(' · ')
 }
 function jump(scene: string, tab?: string, filters?: { statusFilter?: string; timeRange?: string }) {
   if (!scene) return
@@ -1081,10 +1092,7 @@ watch(feedRef, (el) => {
 })
 watch(feedRows, () => { void nextTick(measureFeedOverflow) })
 
-/* 待处理事项（原型 Row B 第二卡）：与状态条同源，不另起口径。
-   密度优化（2026-10-03）：text 里末尾括号是口径标注（「近 7 天 · 200 条采样」），
-   与主句挤一行读着冗长 → 拆成主行 + 口径副行（副行弱化为 faint 小字）。
-   只做展示层拆分，文案单一事实源仍在 live.ts。 */
+/* 待处理事项（原型 Row B 第二卡）：与状态条同源，不另起口径。 */
 const topMaxCalls = computed(() => Math.max(1, ...(data.value?.topSkills || []).map((s) => Number(s.calls) || 0)));
 /** Top5 占比条：以榜首调用量为分母，下限 4% 保证末名可见（数字仍为唯一精确口径） */
 const topBarPct = (calls: number) => `${Math.max(Math.round((calls / topMaxCalls.value) * 100), 4)}%`;
@@ -1093,37 +1101,107 @@ const topBarPct = (calls: number) => `${Math.max(Math.round((calls / topMaxCalls
     都按注册表裸 id 取数——直接透传前缀会让子视图全线 404/400/500、指标恒 0（FN8）。
     定义位置见文件上方「Skill 标签三件套」：必须早于 feedRows（TDZ）。 */
 
-interface TodoItem { key: string; text: string; main: string; tone: Tone; actLabel: string; action: () => void }
-/** 去掉末尾括号口径（完整句仍进 title）：可见行只留动作本身 */
-function splitTodoMain(text: string): string {
-  const m = text.match(/^(.*?)\s*[（(]([^（）()]+)[）)]\s*$/)
-  return m ? m[1] : text
-}
+interface TodoItem { key: string; text: string; main: string; tone: Tone; actLabel: string; action: () => void; title?: string }
+/** 全量近 7 天失败数（按 Skill，与 Top 5 卡同一份聚合）。
+    待办清单本身来自 live.ts 的「最近 200 条调用」采样，采样数不能加「近 7 天」的标签：
+    同一 Skill 在同屏 Top 5 里是 7 次、在待办里是 1 次（2026-11-02 评审 R1）。
+    这里只认全量聚合里的读数；不在聚合里（Top 5 按调用量截断）的 Skill 不给数。 */
+const failed7dBySkill = computed(() => {
+  const map = new Map<string, number>();
+  for (const s of data.value?.topSkills || []) map.set(skillIdOf(s.agentId), Number(s.failed) || 0);
+  return map;
+});
 const todoItems = computed<TodoItem[]>(() => {
   const items: TodoItem[] = [];
   // 健康检查异常（#5）：状态条已红/琥珀报「N 项异常」，此处必须有对应条目，
   // 否则同屏红结论配「没有待处理的事项」（healthTone 由 healthCheck error/warn 计数派生）
+  if (healthState.value === 'error') {
+    items.push({
+      key: 'health-error',
+      text: '健康检查读数不可用',
+      main: '健康检查读数不可用',
+      title: '健康检查摘要请求失败，当前无法判断是否存在异常',
+      tone: 'warn',
+      actLabel: '重试',
+      action: () => { void loadHealth() },
+    });
+  }
   const hc = healthCheck.value;
   if (healthState.value === 'ready' && hc && (hc.error > 0 || hc.warn > 0)) {
-    const n = hc.error > 0 ? hc.error : hc.warn;
-    const label = hc.error > 0 ? '异常' : '需关注';
+    /* 2026-11-04：行文案与悬停说明必须给同一组数。原写法行内只报一档（error>0 报 error，
+       否则报 warn），悬停却报 error+warn 合计，两档并存时同一行自相矛盾（行「1 项异常」、
+       悬停「共 3 项」）。改为行内两档分别报数，合计与悬停、健康中心「检查异常」KPI 对齐 */
+    const counted: string[] = []
+    if (hc.error > 0) counted.push(`${hc.error} 项异常`)
+    if (hc.warn > 0) counted.push(`${hc.warn} 项需关注`)
+    const text = `健康检查 ${counted.join('、')}`
     items.push({
       key: 'health',
-      text: `健康检查 ${n} 项${label}`,
-      main: `健康检查 ${n} 项${label}`,
+      text,
+      main: text,
+      /* 2026-11-04：loadHealth 已改读 /health-center/summary，本节数与健康中心 KPI「检查异常」
+         同源同口径；原「本行只数 error 档 / 健康中心另含 warn 档」的说明已不成立（error=0 时
+         会渲染成把「需关注」硬配「（error）」），改为如实说明两档均计入 */
+      title: `含「异常」与「需关注」两档，与健康中心「检查异常」同一统计方式，共 ${hc.error + hc.warn} 项`,
       tone: (hc.error > 0 ? 'bad' : 'warn') as Tone,
       actLabel: '健康中心',
       action: () => jump('health-center'),
     });
   }
+  /* 2026-11-11 用户「功能重叠了，上方的就不要了，放到下面的待处理卡片里面吧」：
+     原顶部状态条的信息（真实学习者近 7 天失败 / 今日失败 / 仿真实时状态）并入本卡，
+     每条都带动作，页面只保留这一处告警面。 */
+  if (failed7d.value > 0) {
+    const failed7dText = `真实学习者近 7 天失败 ${failed7d.value} 次`;
+    items.push({
+      key: 'failed7d',
+      text: failed7dText,
+      main: failed7dText,
+      title: `近 7 天真实学习者失败的调用共 ${failed7d.value} 次，落到执行日志的失败筛选（日志含虚拟学习者 / 测试账号，总数会更多）`,
+      tone: 'warn',
+      actLabel: '查看失败明细',
+      action: () => jumpToFailures(''),
+    });
+  }
+  if (todayFailed.value > 0) {
+    const todayText = `今日失败 ${todayFailed.value} 次调用`;
+    items.push({
+      key: 'today-failed',
+      text: todayText,
+      main: todayText,
+      title: '今日失败的调用落到执行日志的失败筛选（含虚拟学习者 / 测试账号）',
+      tone: 'warn',
+      actLabel: '去排查',
+      action: investigateTodayFailures,
+    });
+  }
+  /* 统计失败由虚拟学习者卡内的错误块 + 重试承担；待办行不再复读同一失败 */
+  if (!liveVirtualStatsError.value && (simTone.value === 'bad' || simTone.value === 'warn')) {
+    const simText = `仿真 · ${simHeadline.value}`;
+    items.push({
+      key: 'sim',
+      text: simText,
+      main: simText,
+      title: simTitle.value,
+      tone: simTone.value,
+      actLabel: '虚拟学习者',
+      action: () => jump('virtual-learners'),
+    });
+  }
   for (const a of effectiveActions.value) {
     // 事项标题里带内部 Skill id（live.ts 原文 `${agentId} 近 7 天失败…`）：换成「id · 中文别名」
     // （2026-10-25 英文为主；别名缺失时只剩 id，不再替换成纯中文名）
-    const text = a.agentId ? a.text.replace(a.agentId, skillLabelOf(a.agentId)) : a.text
+    const label = a.agentId ? skillLabelOf(a.agentId) : ''
+    const failed = failed7dBySkill.value.get(skillIdOf(a.agentId)) ?? 0
+    const text = label
+      ? failed > 0
+        ? `${label} 近 7 天失败 ${failed} 次`
+        : `${label} 近 7 天有失败调用`
+      : a.text
     items.push({
       key: `a-${a.agentId}-${a.text}`,
       text,
-      main: splitTodoMain(text),
+      main: text,
       tone: a.tone,
       actLabel: '去排查',
       action: () => investigateAgent(a.agentId),
@@ -1131,7 +1209,7 @@ const todoItems = computed<TodoItem[]>(() => {
   }
   const w = wrapupIssue.value;
   if (w) {
-    items.push({ key: 'wrapup', text: w.text, main: splitTodoMain(w.text), tone: w.tone as Tone, actLabel: '教学会话', action: () => openSceneWith('teaching-sessions', { wrap: 'degraded' }) });
+    items.push({ key: 'wrapup', text: w.text, main: w.text, tone: w.tone as Tone, actLabel: '教学会话', action: () => openSceneWith('teaching-sessions', { wrap: 'degraded' }) });
   }
   return items;
 });
@@ -1152,6 +1230,8 @@ async function refreshOverviewTracked(force = false): Promise<boolean> {
   }
   if (liveOverviewFull.value !== before) {
     overviewStale.value = false
+    // 本轮真实拉到数据 → KPI 数值落定（A1-2：落定前显「—」，不渲 0/旧值）
+    kpisSettled.value = true
     return true
   }
   if (liveRefreshing.value || liveLoading.value) return false
@@ -1221,26 +1301,10 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
 .ov-refresh-note--action:disabled { cursor: default; opacity: 0.6; }
 
 /* ---- 页根 grid 行轨按内容定尺（密度优化 2026-10-03）----
-   .mk-page 的 auto 行轨在本页会把状态条压到 min-height（两行内容实为 89.6px，行轨只给
-   48px，第二行溢出被裁；实测 gridTemplateRows 该行 48px / scrollHeight 79px）。
+   .mk-page 的 auto 行轨在本页会把含两行内容的块压到 min-height（实测第二行溢出被裁）。
    归因：auto 行轨按「最小贡献」定尺，嵌套 flex 内容的 max-content 未参与。
    内容型行轨一律 max-content（同编排图步骤卡判例）。仅本页生效，不动共享 .mk-page。 */
 .mk-page { grid-auto-rows: max-content; }
-
-/* ---- 状态条两行布局（密度优化 2026-10-03）----
-   .ov-status--stack 覆盖基类的单行 flex：改纵向堆叠两行（结论行 / 子系统行），
-   高度随内容自动（auto），不再被 grid 行固有高度按单行 48px 定死（见模板注释）。
-   行 1 沿用基类的横排间距；行 2 与行 1 之间给 1px 分隔线 + 7px 起距。 */
-.ov-status--stack { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; }
-.ov-status--stack .ov-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-height: 30px; }
-.ov-status--stack .ov-subs { gap: 8px 22px; margin-top: 3px; padding-top: 7px; border-top: 1px solid var(--mk-line); }
-/* 复原 .mk-status__meta-link 的负外边距（-6px 热区补偿会把本行 gap 吃成字墙）；
-   本行间隙改由 .ov-subs 的 gap 真实给出 */
-.ov-status--stack .ov-subs .mk-status__meta-link { margin: 0; }
-/* 结论为 warn/bad 时整条淡同色底 + 同色描边：原为本页私有配方（2026-10-03 用户反馈
-   「重点预警不突出」），2026-10-04 批次五用户拍板「全站统一染底，不留一页孤例」——
-   配方已提为共享 .mk-status--warn/--bad（mk-primitives.css，底/描边走 --mk-amber-bg/--mk-red-bg
-   同款 token），本页私染 CSS 随之撤除，染底效果由共享类承接。 */
 
 /* ---- KPI：壳走共享 .mk-kpi-grid + MkKpi（2026-10-06 审核 #1/#2）----
    原页内 .kpigrid/.card--kpi/.kpi* 自搓家族退役：暗色卡片描边误用 --mk-line（1.36:1）、
@@ -1275,21 +1339,9 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
 /* 完课量失败态的重试：挂在 MkKpi 默认 slot 内，与读数同位对齐 */
 .ov-closure__retry { justify-self: start; font-size: var(--mk-fs-micro); }
 
-/* ---- 警示状态条减重（评审 2026-10-10「大面积琥珀底显脏」）----
-   共享 .mk-status--warn/--bad 是 2026-10-04「全站统一染底」的拍板口径，不动共享原语；
-   本页把染底降为 7% 弱填充 + 细描边——保留「这条是预警」的信号，去掉色块的压迫感 */
-.ov-status--stack.mk-status--warn {
-  background: color-mix(in srgb, var(--mk-amber) 7%, transparent);
-  border-color: color-mix(in srgb, var(--mk-amber) 38%, var(--mk-line));
-}
-.ov-status--stack.mk-status--bad {
-  background: color-mix(in srgb, var(--mk-red) 7%, transparent);
-  border-color: color-mix(in srgb, var(--mk-red) 38%, var(--mk-line));
-}
-
 /* ---- 胶囊（原型 .pill：卡头 tools 徽标）---- */.pill {
   display: inline-flex; align-items: center; gap: 5px;
-  padding: 2px 9px; border-radius: 999px;
+  padding: 2px 9px; border-radius: var(--mk-radius-sm);
   font-size: var(--mk-fs-micro); font-weight: 600;
   border: 1px solid transparent; white-space: nowrap;
 }
@@ -1321,21 +1373,24 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
   cursor: pointer;
   transition: border-color 0.12s var(--mk-ease-out), background 0.12s var(--mk-ease-out);
 }
-/* 可点线索：悬停只换边框与底色（全站判例，不做位移），行尾箭头常显 */
+/* 可点线索：悬停只换边框与底色（全站判例，不做位移）。
+   阶段卡不挂行尾箭头：卡间连线已经表达「下一环」，卡内再画一个同向箭头是重复（2026-11-02 评审 R4） */
 .loop__step:hover { border-color: color-mix(in srgb, var(--mk-blue) 50%, transparent); background: var(--mk-btn-hover-bg); }
+.loop__step:active { transform: scale(0.98); }
 .loop__step:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; }
-.loop__step--active { border-color: var(--mk-blue); background: var(--mk-blue-bg); }
-.loop__step--active:hover { background: var(--mk-blue-bg-strong); }
 .loop__step--done { border-color: color-mix(in srgb, var(--mk-green) 34%, var(--mk-line)); }
 .loop__step--alert { border-color: color-mix(in srgb, var(--mk-amber) 42%, var(--mk-line)); background: var(--mk-amber-bg); }
 /* 阶段号是人话标签（「阶段 1」），不与等宽字体混排 */
 .loop__no { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+/* 对比度（2026-11-11）：告警阶段（琥珀底）的「阶段 N」在深色下原用 --mk-muted，
+   压在 14% 琥珀合成底（#3f3724）实测 5.49:1——过 AA，但仍是整张告警卡里最弱的一行。
+   改为 --mk-amber（同底 7.05:1），既抬高对比也让「这一环有失败」在标签层就自证。
+   亮色档保持 --mk-muted（5.77:1；亮色 --mk-amber 在同底仅 4.84:1，反而更弱）。 */
+html[data-theme='dark'] .loop__step--alert .loop__no { color: var(--mk-amber); }
 .loop__name { font-weight: 700; font-size: var(--mk-fs-emphasis); color: var(--mk-ink); }
 .loop__val { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--mk-ink); }
 /* 指标行 = 数值 + 失败徽章（错误内联，2026-10-03）：徽章可点，需手型与文字对齐 */
 .loop__valrow { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
-/* 行尾箭头：role=button 的可点线索，与页内文字链「→」同词汇 */
-.loop__go { margin-left: auto; color: var(--mk-blue); font-weight: 700; }
 .loop__fail { cursor: pointer; font-family: inherit; }
 /* 对比度（#0）：暗色 --mk-red-bg 是 14% 半透明红，红字压在本页 .loop__step--alert 的
    半透明琥珀底上合成 3.49:1（<小字 AA 4.5）。徽章自铺不透明底板：暗色取 --mk-surface-2
@@ -1382,7 +1437,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 .feedrow { display: flex; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--mk-line); }
 .feedrow:last-child { border-bottom: 0; }
 .feedrow--bad .t { color: var(--mk-red); }
-.feedrow--link { cursor: pointer; border-radius: var(--mk-radius-sm); }
+.feedrow--link { cursor: pointer; border-radius: var(--mk-radius-sm); transition: background var(--mk-dur-fast) var(--mk-ease-out); }
 .feedrow--link:hover { background: var(--mk-btn-hover-bg); }
 .feedrow__time {
   width: 62px; flex: none; color: var(--mk-faint);
@@ -1473,8 +1528,8 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .rankrow--link { cursor: pointer; }
-.rankrow--link:hover .rankrow__grow { color: var(--mk-blue); }
-.rankrow__bar { width: 64px; flex: none; }
+.rankrow--link:hover .rankrow__grow { color: var(--mk-blue-text); }
+.rankrow__bar { width: 48px; flex: none; }
 .rankrow__val { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; font-size: var(--mk-fs-micro); color: var(--mk-ink); }
 /* 调用/失败两列（评审 2026-10-10）：右对齐定宽成列；失败非零红字提示，零给「–」保列形。
    宽度按「调用次数 / 失败次数」四字表头定（2026-10-24 用户「调用次数就写调用次数就可以了」）：
@@ -1504,7 +1559,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
   border: 0; background: none; padding: 4px 8px;
   border-radius: var(--mk-radius-sm);
   font: inherit; font-size: var(--mk-fs-micro); font-weight: 700;
-  color: var(--mk-blue); cursor: pointer; white-space: nowrap;
+  color: var(--mk-blue-text); cursor: pointer; white-space: nowrap;
 }
 .todo-act:hover { background: var(--mk-blue-bg); }
 

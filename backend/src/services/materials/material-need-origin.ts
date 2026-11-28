@@ -4,13 +4,13 @@
  * 背景（2026-10-28 Frontier R1/R2 实证）：goal 在 44–50% 的路径里声明 needsMaterial，
  * 但 F3 私有材料组 26 次联网尝试 0 成功——内部手册/私有协议/本公司字典本就不该走公网检索。
  * 该模块把「要不要联网」从提示词软约束变成确定性分流：
- *   - private → 跳过 material-collector，由 goal 请用户上传附件（或按“用户手上有原文”设计路径）；
- *   - public  → 照旧交给 material-collector 检索/抓取/抽取。
+ *   - private → 跳过 path-material-collect，由 goal 请用户上传附件（或按“用户手上有原文”设计路径）；
+ *   - public  → 照旧交给 path-material-collect 检索/抓取/抽取。
  *
  * 判定优先级：goal 显式给出的 origin（public/private）> 文本启发式 > 默认 public。
  * 默认 public 是保守选择：保留现有检索行为，不因漏标而少采。
  */
-import type { MaterialNeed } from '../../skills/material-collector/types';
+import type { MaterialNeed } from '../../skills/path-material-collect/types';
 
 export type MaterialOrigin = 'public' | 'private';
 
@@ -71,7 +71,7 @@ function textOf(need: MaterialNeed | null | undefined): string {
 
 /** goal 显式 origin 优先；否则按文本启发式；都无法判断时默认 public。 */
 export function inferMaterialOrigin(need: MaterialNeed | null | undefined): MaterialOrigin {
-  const explicit = String((need as any)?.origin || '').trim().toLowerCase();
+  const explicit = String(need?.origin || '').trim().toLowerCase();
   if (explicit === 'private') return 'private';
   if (explicit === 'public') return 'public';
 

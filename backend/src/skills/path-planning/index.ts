@@ -20,12 +20,20 @@ import { CallerInfo } from '../../gateway/api-gateway';
 import { callPrompt } from '../../composers/prompt-composer';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
 import { adaptToRuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
+import { assessPlanningSourceHonesty } from '../../services/learning/generation/stage-subtask-quality';
+import { resolvePathTopologyPolicy } from '../../services/learning/path-topology-policy';
+import {
+  auditMilestoneRationales,
+  isClarificationEnforceEnabled,
+} from '../../services/learning/goal-clarification-contract';
 
 import { logger } from '../../utils/logger';
 import { buildPromptFriendlyMaterials } from '../../services/materials/material-prompt-projection';
 import { assessMaterialRefCoverage } from '../../services/materials/material-ref-coverage.service';
 import { normalizeMaterialRefs } from '../../services/materials/material-refs';
 import type { PromptMaterial } from '../../services/materials/material-prompt-projection';
+import { resolveSubjectScope, formatScopeForPrompt, measureScopeCoverage } from '../../services/learning/subject-scopes';
+import type { SubjectScope } from '../../services/learning/subject-scopes';
 
 const AGENT_ID = 'skill:path-planning';
 const PATH_AGENT_MAX_TOKENS = 64000;
@@ -35,6 +43,24 @@ const PATH_PLANNING_PROMPT = loadPromptFile(AGENT_ID)?.systemPrompt || '';
 
 function normalizePromptString(value: any): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+/**
+ * Phase 3：MilestoneRationale 的重规划反馈。
+ *
+ * 生成后审计只能「判死」；放在 callPrompt 的 validateParsedOutput 里，模型能拿到
+ * 具体缺口并重写一次（现有 retryStrategy.maxAttempts=2）。持久化前还有一道硬阻断，
+ * 防止模型第二次仍不写 rationale 时把不可追溯的路径落成 active。
+ */
+function readClarificationFromPathInput(input: any): unknown {
+  return input?.metadata?.normalizedInput?.clarification
+    ?? input?.metadata?.clarification
+    ?? null;
+}
+
+function readMilestonesForRationaleAudit(parsed: any): unknown[] {
+  const plan = parsed?.path || parsed;
+  return Array.isArray(plan?.milestones) ? plan.milestones : [];
 }
 
 function normalizePromptStringArray(value: any): string[] {
@@ -131,8 +157,11 @@ export function coercePathPlanningParsed(parsed: any, materials?: PromptMaterial
  * - sum > 1.8×targetTotalHours → 按比例缩小；
  * - 放大/缩小的上界受**结构容量**钳制：阶段数 × 每阶段任务上限（subtasksPerStageRange[1]）
  *   × 单课分钟上界（subtaskMinutesRange[1]，已按用户会话档校准）；
- * - 容量 < 0.6×预算 → 放大到容量并产出**缺口声明**（gapNote，追加到路径 summary）：
- *   向用户诚实说明结构承载上限与建议，禁止虚标完整覆盖（法考 56h 案例教训）。
+ * - 容量 < 0.6×预算 → 只放大到容量，`report.clampReason = 'capacity'` 留痕。
+ *   **不再向用户拼「容量说明」**（2026-11-25 实跑）：那段文案把「坐学次数/阶段结构容量」
+ *   这类内部口径印在路径摘要里，还会拿日历预算反过来责怪一份 4-5 小时就能学完的设计
+ *   「装不下 12 小时」，并误称「其余主题另行安排」。用户侧只保留真实内容与路径级说明。
+ *   取舍：欠填时仍可能被放大到容量（历史法考 56h 案例的兜底），但不写内部算术。
  *
  * 直接原地改写 milestone.estimatedHours（一位小数）；下游 stage-enrichment 按改写后的
  * 阶段学时逐阶段反推任务数，守恒由此传导为课数。
@@ -146,6 +175,19 @@ export function coercePathPlanningParsed(parsed: any, materials?: PromptMaterial
  * report 只进日志（还只在有 gapNote 时打），路径落库后无从复核。
  * 现在本报告随 path-planning 输出落进 `aiPromptTemplate._generation.budgetConservation`。
  */
+
+/**
+ * 三层学时口径（2026-11-21，禁止混用）：
+ * 1. **规划目标带**（本常量）：提示词让模型自检的 aim band，来自内容体量锚；
+ *    不是对学习者的硬承诺，也不是代码判死的边界。
+ * 2. **平台确定性校正容差**（PLATFORM_BUDGET_CORRECTION_BAND）：代码在落库前兜底
+ *    放大/缩小的容差；只用于「模型明显欠填/超填」的确定性校正，不写成用户文案。
+ * 3. **明确硬时间限制**：用户明说的总可投入时间或 deadline——这是硬约束，路径不得超出，
+ *    也不得反向按日历容量铺满（见 path-planning-hints 的 objectiveScopeHours 口径）。
+ */
+export const PLANNING_TARGET_BAND = { min: 0.7, max: 1.2 } as const;
+export const PLATFORM_BUDGET_CORRECTION_BAND = { min: 0.6, max: 1.8 } as const;
+
 export interface BudgetConservationReport {
   target: number;
   before: number;
@@ -169,9 +211,9 @@ export interface BudgetConservationReport {
 export function enforceBudgetConservation(
   milestones: any,
   hints: any,
-): { totalAfter: number; gapNote: string | null; report: BudgetConservationReport | null } {
+): { totalAfter: number; report: BudgetConservationReport | null } {
   const round1 = (v: number) => Math.round(v * 10) / 10;
-  const noop = { totalAfter: 0, gapNote: null as string | null, report: null as any };
+  const noop = { totalAfter: 0, report: null as any };
   if (!Array.isArray(milestones) || milestones.length === 0) return noop;
   const target = Number(hints?.targetTotalHours);
   // 垃圾锚防护（2026-09-29 R4）：target < 2h 只对 1-2 阶段的「一节课」路径成立
@@ -182,7 +224,7 @@ export function enforceBudgetConservation(
   if (!Number.isFinite(target) || target <= 0 || junkAnchor) {
     // 无预算锚（或垃圾锚）：只汇总，不做校正（保持历史行为）
     const sum = milestones.reduce((acc: number, m: any) => acc + (Number(m?.estimatedHours) || 0), 0);
-    return { totalAfter: round1(sum), gapNote: null, report: null };
+    return { totalAfter: round1(sum), report: null };
   }
   const perStageCap = ((Number(hints?.subtasksPerStageRange?.[1]) || 8) * (Number(hints?.subtaskMinutesRange?.[1]) || 60)) / 60;
   const n = milestones.length;
@@ -194,8 +236,8 @@ export function enforceBudgetConservation(
     return Number.isFinite(v) && v > 0 ? v : Math.max(0.5, stageAnchor);
   });
   const before = hours.reduce((a: number, b: number) => a + b, 0);
-  const floor = 0.6 * target;
-  const ceiling = 1.8 * target;
+  const floor = PLATFORM_BUDGET_CORRECTION_BAND.min * target;
+  const ceiling = PLATFORM_BUDGET_CORRECTION_BAND.max * target;
   const effectiveCeiling = Math.min(ceiling, capacitySum);
   let clampReason: BudgetConservationReport['clampReason'] = 'none';
   // 放大用「按剩余空间比例」的迭代重分配：均匀因子会在部分阶段已顶容量时填不到 target
@@ -235,12 +277,8 @@ export function enforceBudgetConservation(
     if (m && typeof m === 'object') m.estimatedHours = after[i];
   });
   const totalAfter = round1(after.reduce((a: number, b: number) => a + b, 0));
-  const gapNote = capacitySum < floor
-    ? `容量说明：按你的周期与每日投入，学习预算约 ${Math.round(target)} 小时；当前阶段结构最多承载约 ${Math.round(capacitySum)} 小时。建议增加阶段数或提高单次学习时长；本路径优先覆盖主干，其余主题需另行安排。`
-    : null;
   return {
     totalAfter,
-    gapNote,
     report: {
       target: round1(target),
       before: round1(before),
@@ -266,10 +304,14 @@ export function enforceBudgetConservation(
  * `PATH_PLANNING_HUB_CONCEPT_MISSING` 19 次，是**头号失败门**；模型常把概念写成
  * `{name, understanding}` 并漏掉 `role`。因此这里给**字面骨架**，而不是再描述一遍规则。
  */
-const PATH_OUTPUT_SKELETON = '{"name":"…","summary":"…","totalMilestones":N,"estimatedHours":N,"estimatedWeeks":N,'
+const PATH_OUTPUT_SKELETON = '{"name":"…","summary":"…","pathDeliverable":"…","totalMilestones":N,"estimatedHours":N,'
+  + '"topology":"builder",'
   + '"milestones":[{"stageNumber":1,"title":"…","description":"…","goal":"…","coreConcept":"concept-1"}],'
   + '"cognitiveCore":{"coreConcepts":[{"id":"concept-1","name":"…","role":"hub","description":"…"},'
-  + '{"id":"concept-2","name":"…","role":"supporting","description":"…"}]}}';
+  + '{"id":"concept-2","name":"…","role":"supporting","description":"…"}],'
+  // 重试轮同样受「必须产出拓扑与学科基准锚」约束：骨架漏字段会让首次校验失败的路径
+  // 在修复轮丢掉 topology/domainAnchors（2026-11-19 审计）。
+  + '"domainAnchors":{"canonicalModels":["…"],"canonicalArtifacts":["…"],"commonMisconceptions":["…"]}}}';
 
 const PATH_VALIDATION_REPAIR_HINTS: Record<string, string> = {
   PATH_PLANNING_HUB_CONCEPT_MISSING:
@@ -283,8 +325,28 @@ const PATH_VALIDATION_REPAIR_HINTS: Record<string, string> = {
     `上一次的 milestone.coreConcept 引用了未声明的概念。请严格按这个骨架重出（coreConcept 只能填 coreConcepts 里已声明的 id，如 "concept-1"）：${PATH_OUTPUT_SKELETON}`,
   PATH_PLANNING_MILESTONES_MISSING:
     `上一次没有 milestones 数组。请严格按这个骨架重出：${PATH_OUTPUT_SKELETON}`,
+  PATH_PLANNING_SCOPE_UNBOUND:
+    '上一次的里程碑概念大多落在学习范围之外。请让每个阶段的 coreConcept 取自下面清单（可用清单里的 id），'
+    + '策略、自检、复盘这类方法不要占阶段概念位，写进任务的验收标准。',
+  PATH_PLANNING_META_ONLY_PATH:
+    '上一次的整条路径都是「元认知/策略」本身当核心概念（自检、清单、挂起、复盘、校准这类）。'
+    + '策略目标可以保留，但每个阶段的核心概念必须落在一个**学科实体**上（例如「受力分析中的摩擦力方向判定」「多数派提交与角色变更」），'
+    + '把自检/清单/校准降级为任务的验收标准，而不是阶段概念。请按这个骨架重出：' + PATH_OUTPUT_SKELETON,
+  PATH_PLANNING_PATH_DELIVERABLE_MISSING:
+    '上一次缺少 pathDeliverable（整条路径学完能拿到的总成果）。教材/多单元路径必须写一句**覆盖全部阶段**的成果：'
+    + '判断题写「能独立判断/解释哪些内容」，作品题写最终能拿出什么；不得只写第一阶段或末阶段的成果。'
+    + '请按这个骨架重出：' + PATH_OUTPUT_SKELETON,
+  PATH_PLANNING_DUPLICATE_LENS:
+    '上一次有多个阶段复用了同一个 coreConcept。学科/教材路径里每个单元必须有自己的透镜（该单元头号误区），'
+    + '不能拿同一个 hub 概念顶替多个阶段：请先数一遍核心概念个数，**概念数不得少于阶段数**，'
+    + '给重复的阶段各补一条独立 coreConcept（id 形如 "concept-N"，名称写成「单元主题·本单元透镜」），'
+    + 'coreConcepts 数组里也要同步补上这些新 id；若两个单元确实只能共用一副透镜，就把这两个阶段合并成一个。'
+    + '请严格按这个骨架重出：' + PATH_OUTPUT_SKELETON,
   PATH_PLANNING_COGNITIVE_CORE_MISSING:
     `上一次缺少 cognitiveCore。请严格按这个骨架重出：${PATH_OUTPUT_SKELETON}`,
+  PATH_PLANNING_COGNITIVE_CORE_EMPTY:
+    `上一次的 cognitiveCore.coreConcepts 是空的——没有核心概念，整条路径就无法落点（阶段概念会被塌缩成同一个）。`
+    + `请在 coreConcepts 里至少声明 1 个 hub 与若干支撑概念（id 形如 "concept-1"，role 只能是 hub/supporting）：${PATH_OUTPUT_SKELETON}`,
 };
 
 /** 按失败原因（含「fields contract violation: xxx」这类前缀包裹）取修复提示。 */
@@ -298,7 +360,89 @@ export function buildPathValidationRepairNotice(failureReason: string): string {
   return `请只输出一个学习路径 JSON 对象，严格按这个骨架（字段名逐字一致）：${PATH_OUTPUT_SKELETON}`;
 }
 
+/**
+ * 范围绑定校验（2026-10-20 根本性修复）：起了 scope 就必须有一半以上的阶段概念真的落在范围内。
+ * 只校验「概念落在范围内」，不规定怎么排课——排课仍是模型的事。
+ */
+/**
+ * 范围绑定校验（2026-10-20 根本性修复）。
+ *
+ * 判据不是「概念名写得像不像知识点」，而是**每个阶段有没有真的点名一个学科实体**：
+ * 把 title/description/goal 拼起来，至少命中学习范围里的一条术语（全文或前 4 字）。
+ * 为什么这样判：一条「理综做不完」的路径可以写出「标出卡壳时刻」「归类错误类型」这种完全自洽的阶段，
+ * 但它从头到尾没有出现过任何一个物理实体——这种路径不是课，是自我复盘。
+ * 反面样本（分布式课）三个阶段都点名了共识/多数派/任期/日志，判定通过。
+ */
+export function validateScopeBinding(parsed: any, scope: SubjectScope | null) {
+  if (!scope) return { valid: true as const };
+  const milestones = Array.isArray(parsed?.milestones) ? parsed.milestones : [];
+  if (!milestones.length) return { valid: true as const };
+  // 用短词（term）判命中：阶段标题写的是自然语言，不会逐字复述标签全称
+  const terms = scope.entries.map((entry) => entry.term).filter(Boolean);
+  const namesEntity = (milestone: any) => {
+    const text = [String(milestone?.title || ''), String(milestone?.description || ''), String(milestone?.goal || '')].join(' ');
+    return terms.some((term) => text.includes(term));
+  };
+  const named = milestones.filter(namesEntity).length;
+  // 半数以上阶段必须点名实体；一个都没有时一定失败
+  const enough = named * 2 >= milestones.length;
+  if (enough) return { valid: true as const };
+  return { valid: false as const, failureReason: 'PATH_PLANNING_SCOPE_UNBOUND' };
+}
+
 /** 导出以便回归测试（§3.19 P0①：learnerLearningContext 必须真正进入提示词） */
+/**
+ * 澄清契约投影（2026-11-24）：path-planning 的 prompt 载荷此前是白名单重建，
+ * `clarification` 被静默裁掉，但 rationale 审计又要求引用 core/baseline/stopping
+ * ——模型被要求引用一份自己看不到的契约（c02 两次 CLARIFICATION_RATIONALE_NOT_SATISFIED 的直接原因）。
+ * 这里按契约结构显式投影，无值时不出现该键。
+ */
+function buildPromptFriendlyClarification(clarification: any) {
+  if (!clarification || typeof clarification !== 'object') return null;
+  const core = clarification.core && typeof clarification.core === 'object' ? clarification.core : {};
+  const baseline = clarification.baseline && typeof clarification.baseline === 'object' ? clarification.baseline : {};
+  const stopping = clarification.stopping && typeof clarification.stopping === 'object' ? clarification.stopping : {};
+  const constraints = clarification.constraints && typeof clarification.constraints === 'object' ? clarification.constraints : null;
+  return {
+    core: {
+      question: normalizePromptString(core.question),
+      evidence: normalizePromptStringArray(core.evidence),
+    },
+    baseline: {
+      known: normalizePromptStringArray(baseline.known),
+      unknown: normalizePromptStringArray(baseline.unknown),
+      misconceptions: normalizePromptStringArray(baseline.misconceptions),
+      evidence: normalizePromptStringArray(baseline.evidence),
+    },
+    stopping: {
+      kind: normalizePromptString(stopping.kind),
+      scope: normalizePromptString(stopping.scope),
+      evidence: normalizePromptString(stopping.evidence),
+      statement: normalizePromptString(stopping.statement),
+    },
+    ...(constraints
+      ? {
+          constraints: {
+            timePerSessionMin: Number.isFinite(constraints.timePerSessionMin) ? constraints.timePerSessionMin : null,
+            totalBudgetHours: Number.isFinite(constraints.totalBudgetHours) ? constraints.totalBudgetHours : null,
+            deadline: normalizePromptString(constraints.deadline),
+            environment: normalizePromptStringArray(constraints.environment),
+          },
+        }
+      : {}),
+    assumptions: normalizePromptStringArray(clarification.assumptions),
+    blockingNeed: normalizePromptString(clarification.blockingNeed),
+    unknowns: Array.isArray(clarification.unknowns)
+      ? clarification.unknowns.map((item: any) => ({
+          id: normalizePromptString(item?.id),
+          question: normalizePromptString(item?.question),
+          planImpact: normalizePromptString(item?.planImpact),
+          discriminates: normalizePromptStringArray(item?.discriminates),
+        }))
+      : [],
+  };
+}
+
 export function buildPromptFriendlyNormalizedInput(normalizedInput: any) {
   if (!normalizedInput || typeof normalizedInput !== 'object') return null;
 
@@ -320,9 +464,17 @@ export function buildPromptFriendlyNormalizedInput(normalizedInput: any) {
   const planningHints = normalizedInput.planningHints && typeof normalizedInput.planningHints === 'object'
     ? normalizedInput.planningHints
     : null;
+  const clarification = buildPromptFriendlyClarification(normalizedInput.clarification);
   return {
     normalizedInput: {
       version: normalizePromptString(normalizedInput.version) || '1.0',
+      // 拓扑强信号（2026-11-18 引入，2026-11-19 审计修复）：定帧层写在 normalizedInput 顶层，
+      // 但本投影逐字段重建时漏了它 ⇒ 规则「pathTopologyHint 存在时必须采纳」永远拿不到输入。
+      ...(normalizedInput.pathTopologyHint === 'exam' || normalizedInput.pathTopologyHint === 'exploratory'
+        ? { pathTopologyHint: normalizedInput.pathTopologyHint }
+        : {}),
+      // 澄清契约：prompt 里的 rationale 规则必须以它为依据（2026-11-24 补投影）。
+      ...(clarification ? { clarification } : {}),
       learnerProfile: {
         surfaceGoal: normalizePromptString(learnerProfile.surfaceGoal),
         motivation: normalizePromptString(learnerProfile.motivation),
@@ -336,6 +488,30 @@ export function buildPromptFriendlyNormalizedInput(normalizedInput: any) {
           level: normalizePromptString(learnerProfile.currentBaseline?.level),
           evidence: normalizePromptString(learnerProfile.currentBaseline?.evidence),
         },
+        // 进入态/内容分型：定帧层已写入 learnerProfile，但本投影是逐字段白名单重建；
+        // 不补进来则 path-planning 规则里的 entryState 永远读不到。无值时不出现键。
+        ...(learnerProfile.entryState === 'focused' || learnerProfile.entryState === 'exploratory'
+          ? { entryState: learnerProfile.entryState }
+          : {}),
+        ...(normalizePromptString(learnerProfile.intentType)
+          ? { intentType: normalizePromptString(learnerProfile.intentType) }
+          : {}),
+        // 技能性质 / 平台可判定性：定帧层早已把它们写在 learnerProfile 内
+        // （path.coordinator.ts:403-430 生产、path-planning-hints.ts:1443-1459 透传），但本投影是
+        // 逐字段白名单重建，与 schoolAnchor 同型地被静默裁掉 ⇒ path-planning 载荷里一次都不出现。
+        // 无值时不出键（与定帧层同口径：判不出就按通用口径处理）。
+        ...(normalizePromptString(learnerProfile.skillNature)
+          ? { skillNature: normalizePromptString(learnerProfile.skillNature) }
+          : {}),
+        ...(normalizePromptString(learnerProfile.platformJudgment)
+          ? { platformJudgment: normalizePromptString(learnerProfile.platformJudgment) }
+          : {}),
+        ...(normalizePromptString(learnerProfile.targetDiscipline)
+          ? { targetDiscipline: normalizePromptString(learnerProfile.targetDiscipline) }
+          : {}),
+        ...(normalizePromptString(learnerProfile.applicationContext)
+          ? { applicationContext: normalizePromptString(learnerProfile.applicationContext) }
+          : {}),
       },
       problemSpace: {
         realProblem: normalizePromptString(problemSpace.realProblem),
@@ -343,13 +519,11 @@ export function buildPromptFriendlyNormalizedInput(normalizedInput: any) {
         currentPainPoint: normalizePromptString(problemSpace.currentPainPoint),
       },
       resources: {
-        timeBudget: normalizePromptString(resources.timeBudget),
-        timeBudgetCadence: normalizePromptString(resources.timeBudgetCadence),
-        timePerWeek: normalizePromptString(resources.timePerWeek),
+        // 时间降维（2026-11-24）：总可投入时长/周节奏不再进入生成提示词——用户自估总时长是
+        // 规划谬误，且会诱导模型按小时容器注水。生成只认两条物理边界：单次坐姿上限与外部截止。
         timePerSession: normalizePromptString(resources.timePerSession),
-        timeHorizon: normalizePromptString(resources.timeHorizon),
         deadlineText: normalizePromptString(resources.deadlineText),
-        // R8：绝对截止日（与 timeDimensions.deadlineDate 同源），供提示词直接读。
+        // 绝对截止日（与 timeDimensions.deadlineDate 同源），供提示词直接读。
         deadlineDate: normalizePromptString(resources.deadlineDate),
         // 资料包（用户附件在前、联网采集在后）：**必须进提示词**，否则规则"路径必须长在资料上"
         // 永远拿不到资料（2026-09-22 实测：装配层送达了、投影层却把它裁掉 ⇒ 模型看不见）。
@@ -369,24 +543,17 @@ export function buildPromptFriendlyNormalizedInput(normalizedInput: any) {
         outOfScope: normalizePromptStringArray(confirmedProposal.outOfScope),
       } : null,
       planningHints: planningHints ? {
-        paceSignal: planningHints.paceSignal === 'compact' || planningHints.paceSignal === 'standard' || planningHints.paceSignal === 'extended'
-          ? planningHints.paceSignal
-          : null,
+        // 时间降维（2026-11-24）：以下字段仍由代码计算用于内部容量护栏，但**不再进入提示词**：
+        // paceSignal / subtasksPerStageRange / maxWeeks / targetMilestones / targetSubtasksPerStage /
+        // targetTotalHours / targetHoursPerMilestone / targetMinutesPerTask。
+        // 模型只看内容体量档与自然阶段区间；课数/阶段数由认知闭环决定。
         scopeSize: planningHints.scopeSize === 'micro' || planningHints.scopeSize === 'small' || planningHints.scopeSize === 'medium' || planningHints.scopeSize === 'large'
           ? planningHints.scopeSize
           : null,
         milestoneRange: Array.isArray(planningHints.milestoneRange) ? planningHints.milestoneRange : null,
         conceptRange: Array.isArray(planningHints.conceptRange) ? planningHints.conceptRange : null,
-        subtasksPerStageRange: Array.isArray(planningHints.subtasksPerStageRange) ? planningHints.subtasksPerStageRange : null,
+        // 单次坐姿上限（物理盒）：只约束单节不要塞满，不参与阶段数/课数配额。
         subtaskMinutesRange: Array.isArray(planningHints.subtaskMinutesRange) ? planningHints.subtaskMinutesRange : null,
-        maxWeeks: typeof planningHints.maxWeeks === 'number' ? planningHints.maxWeeks : null,
-        maxWeeksSource: typeof planningHints.maxWeeksSource === 'string' ? planningHints.maxWeeksSource : null,
-        targetMilestones: typeof planningHints.targetMilestones === 'number' ? planningHints.targetMilestones : null,
-        targetSubtasksPerStage: typeof planningHints.targetSubtasksPerStage === 'number' ? planningHints.targetSubtasksPerStage : null,
-        // R8：守恒规则已引用这三个锚，但此前投影漏字段 ⇒ 死引用；必须进提示词。
-        targetTotalHours: typeof planningHints.targetTotalHours === 'number' ? planningHints.targetTotalHours : null,
-        targetHoursPerMilestone: typeof planningHints.targetHoursPerMilestone === 'number' ? planningHints.targetHoursPerMilestone : null,
-        targetMinutesPerTask: typeof planningHints.targetMinutesPerTask === 'number' ? planningHints.targetMinutesPerTask : null,
       } : null,
       prerequisiteCheckResults: Array.isArray(normalizedInput.prerequisiteCheckResults)
         ? normalizedInput.prerequisiteCheckResults.map((item: any) => ({
@@ -398,15 +565,10 @@ export function buildPromptFriendlyNormalizedInput(normalizedInput: any) {
         : null,
       timeDimensions: normalizedInput.timeDimensions && typeof normalizedInput.timeDimensions === 'object'
         ? {
-            totalWeeks: Number.isFinite(normalizedInput.timeDimensions.totalWeeks) ? normalizedInput.timeDimensions.totalWeeks : null,
-            estimatedHours: Number.isFinite(normalizedInput.timeDimensions.estimatedHours) ? normalizedInput.timeDimensions.estimatedHours : null,
-            sessionsPerWeek: Number.isFinite(normalizedInput.timeDimensions.sessionsPerWeek) ? normalizedInput.timeDimensions.sessionsPerWeek : null,
+            // 时间降维（2026-11-24）：只保留两条物理边界。旧时间字段（totalWeeks / estimatedHours /
+            // sessionsPerWeek / totalSessions / calendarCapacityHours / scopeAnchorHours /
+            // objectiveScopeHours）不再进入提示词，避免模型按小时容器配平。
             sessionsLengthMin: Number.isFinite(normalizedInput.timeDimensions.sessionsLengthMin) ? normalizedInput.timeDimensions.sessionsLengthMin : null,
-            totalSessions: Number.isFinite(normalizedInput.timeDimensions.totalSessions) ? normalizedInput.timeDimensions.totalSessions : null,
-            calendarCapacityHours: Number.isFinite(normalizedInput.timeDimensions.calendarCapacityHours) ? normalizedInput.timeDimensions.calendarCapacityHours : null,
-            scopeAnchorHours: Number.isFinite(normalizedInput.timeDimensions.scopeAnchorHours) ? normalizedInput.timeDimensions.scopeAnchorHours : null,
-            // R8 权威字段：必须进提示词，否则 path LLM 看不到内容体量锚 / 截止日。
-            objectiveScopeHours: Number.isFinite(normalizedInput.timeDimensions.objectiveScopeHours) ? normalizedInput.timeDimensions.objectiveScopeHours : null,
             deadlineDate: typeof normalizedInput.timeDimensions.deadlineDate === 'string' ? normalizedInput.timeDimensions.deadlineDate : null,
             timeModelVersion: Number.isFinite(normalizedInput.timeDimensions.timeModelVersion) ? normalizedInput.timeDimensions.timeModelVersion : null,
           }
@@ -564,7 +726,13 @@ interface PathOutput {
 export function validatePathPlanningOutput(
   parsed: any,
   expectedMilestones?: number | null,
-  expectedMilestoneRange?: [number, number] | null
+  expectedMilestoneRange?: [number, number] | null,
+  /**
+   * planningHints.targetMilestones 的强制值（2026-10-29 提示词口径对齐）：
+   * 存在时它优先于 milestoneRange——否则 prompt 说「强制」而 validator 按区间放行，
+   * 模型会稳定输出区间内的数（实测 target=2/range=[4,6] → 模型出 4，校验通过）。
+   */
+  forcedMilestones?: number | null
 ) {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return { valid: false as const, failureReason: 'PATH_PLANNING_OUTPUT_NOT_OBJECT' };
@@ -582,10 +750,22 @@ export function validatePathPlanningOutput(
     return { valid: false as const, failureReason: 'PATH_PLANNING_COGNITIVE_CORE_MISSING' };
   }
 
+  // 路径级总成果（2026-11-25）：教材/多单元路径的「走完会拿到」必须覆盖全部阶段，
+  // 不能沿用目标确认时的近端 firstDeliverable（实测只写第一阶段或漏中间阶段）。
+  if (parsed?.topology === 'subject' && (typeof parsed.pathDeliverable !== 'string' || !parsed.pathDeliverable.trim())) {
+    return { valid: false as const, failureReason: 'PATH_PLANNING_PATH_DELIVERABLE_MISSING' };
+  }
+
   const coreConcepts = Array.isArray(parsed.cognitiveCore.coreConcepts)
     ? parsed.cognitiveCore.coreConcepts.filter((c: any) => c && typeof c === 'object')
     : [];
-  if (coreConcepts.length > 0) {
+  // #171-3：coreConcepts 为空时，下面的 hub / 绑定 / 复用校验全部被跳过（模型可以只给一个空壳
+  // cognitiveCore 就过门），落库层随后把每个阶段的 coreConcept 静默回退到 concept-1 ⇒ 全路径概念
+  // 塌缩成一个。这里改硬错误：没有核心概念就没有可绑定的阶段概念。
+  if (coreConcepts.length === 0) {
+    return { valid: false as const, failureReason: 'PATH_PLANNING_COGNITIVE_CORE_EMPTY' };
+  }
+  {
     const hubCount = coreConcepts.filter((c: any) => c.role === 'hub').length;
     if (hubCount === 0) {
       return { valid: false as const, failureReason: 'PATH_PLANNING_HUB_CONCEPT_MISSING' };
@@ -595,16 +775,46 @@ export function validatePathPlanningOutput(
     }
   }
 
+  // 整条路径都是元认知（2026-10-20 实跑：理综「做不完」生成了一条 4 课全在讲「自检/清单/归类」的路径）。
+  // 策略类目标合法，但阶段的核心概念必须落在学科实体上，否则整条路径没有一节课在教东西。
+  const META_CONCEPT_MARKERS = /(元认知|自检|清单|挂起|复盘|策略|校准|漏判|误判|信号化|止损|转场|时间分配|答题节奏|分类判别|决策规则)/;
+  {
+    const concepts = coreConcepts.map((c: any) => String(c?.name || c?.description || '')).join(' ');
+    // #171-3：coreConcept 现在强制绑 id（名字绑定已被拒）。阶段文本里挂的若是 id 而非概念名，
+    // 必须回解成概念名才能判定「整条路径都是元认知」，否则 id 绑定会让这条守卫失效。
+    const conceptNameById = new Map<string, string>();
+    for (const c of coreConcepts) {
+      if (typeof c?.id === 'string' && c.id && typeof c?.name === 'string' && c.name) {
+        conceptNameById.set(c.id, c.name);
+      }
+    }
+    const stages = Array.isArray(parsed.milestones) ? parsed.milestones : [];
+    const metaStages = stages.filter((m: any) => {
+      const boundName = typeof m?.coreConcept === 'string' ? (conceptNameById.get(m.coreConcept) || '') : '';
+      const text = [m?.coreConcept || '', boundName, String(m?.title || ''), String(m?.goal || '')].join(' ');
+      return META_CONCEPT_MARKERS.test(text);
+    }).length;
+    if (stages.length > 0 && metaStages * 2 >= stages.length && META_CONCEPT_MARKERS.test(concepts)) {
+      return { valid: false as const, failureReason: 'PATH_PLANNING_META_ONLY_PATH' };
+    }
+  }
+
   const conceptIds = new Set<string>();
-  const conceptNames = new Set<string>();
+  const conceptNameById = new Map<string, string>();
   let hubConceptId: string | null = null;
   for (const concept of coreConcepts) {
-    if (typeof concept.id === 'string' && concept.id) conceptIds.add(concept.id);
-    if (typeof concept.name === 'string' && concept.name) conceptNames.add(concept.name);
+    if (typeof concept.id === 'string' && concept.id) {
+      conceptIds.add(concept.id);
+      if (typeof concept.name === 'string' && concept.name) conceptNameById.set(concept.id, concept.name);
+    }
     if (concept.role === 'hub') hubConceptId = concept.id;
   }
   let hubReuseCount = 0;
   const milestonesArray = parsed.milestones;
+  // 拓扑策略：教材/多单元路径要求逐阶段换透镜（复用 hub 会把多章压成同一节课）；
+  // 单作品/主线类拓扑允许 hub 回捞，不做此门。
+  const topologyPolicy = resolvePathTopologyPolicy(parsed?.topology);
+  const stageLensSeen = new Map<string, number>();
   for (const milestone of milestonesArray) {
     if (!milestone || typeof milestone !== 'object') {
       return { valid: false as const, failureReason: 'PATH_PLANNING_MILESTONE_INVALID' };
@@ -612,9 +822,22 @@ export function validatePathPlanningOutput(
     if (milestone.subtasks !== undefined || milestone.acceptanceCriteria !== undefined) {
       return { valid: false as const, failureReason: 'PATH_PLANNING_LEGACY_TASK_FIELDS' };
     }
-    if (conceptIds.size > 0 && typeof milestone.coreConcept === 'string' && milestone.coreConcept
-      && !conceptIds.has(milestone.coreConcept) && !conceptNames.has(milestone.coreConcept)) {
+    // #171-3：只认已声明的概念 id。此前 `conceptNames.has(...)` 让 milestone 用概念「名字」写进
+    // coreConcept 即可过校验，随后落库层把未命中 id 的阶段静默回退到 conceptIds[0]（concept-1），
+    // 整条路径的概念塌缩成一个。名字绑定现在一律判未绑定。
+    if (typeof milestone.coreConcept === 'string' && milestone.coreConcept
+      && !conceptIds.has(milestone.coreConcept)) {
       return { valid: false as const, failureReason: 'PATH_PLANNING_MILESTONE_CONCEPT_UNBOUND' };
+    }
+    // 拓扑策略要求透镜互异时：逐阶段核对（prompt「透镜互异」的代码化）。
+    if (topologyPolicy.requiresUniqueStageLens && typeof milestone.coreConcept === 'string' && milestone.coreConcept) {
+      if (stageLensSeen.has(milestone.coreConcept)) {
+        return {
+          valid: false as const,
+          failureReason: `PATH_PLANNING_DUPLICATE_LENS(concept=${milestone.coreConcept}, stages=${stageLensSeen.get(milestone.coreConcept)},${milestone.stageNumber})`,
+        };
+      }
+      stageLensSeen.set(milestone.coreConcept, Number(milestone.stageNumber) || 0);
     }
     // hub 复用统计（rule 66：hub 必须被"非首阶段"milestone 显式复用，不含首阶段）
     const isFirstStage = milestone.stageNumber === 1;
@@ -631,7 +854,7 @@ export function validatePathPlanningOutput(
   // 直接阻断会打回 86% 路径破坏生产 → 当前为"警告级"审计：记录 warning 不阻断，积累数据后再决定收紧。
   const warnings: string[] = [];
   const hubRequired = milestonesArray.length >= 3 ? 2 : milestonesArray.length === 2 ? 1 : 0;
-  if (hubConceptId && hubRequired > 0 && hubReuseCount < hubRequired) {
+  if (topologyPolicy.requiresHubReuseInLaterStages && hubConceptId && hubRequired > 0 && hubReuseCount < hubRequired) {
     warnings.push(`PATH_PLANNING_HUB_REUSE_INSUFFICIENT(reused=${hubReuseCount}, required=${hubRequired})`);
   }
 
@@ -654,10 +877,20 @@ export function validatePathPlanningOutput(
     }
   }
 
-  // 里程碑数量：方案乙——**区间校验**（数量由 LLM 在区间内决定），仅越界才阻断；
-  // 未提供区间时保留旧的精确校验（向后兼容，如 replan 只给单点）。
+  // 里程碑数量：targetMilestones 是**强制值**（与 prompt 规则 46 同口径）；
+  // 它缺失时才用区间（数量由 LLM 在区间内决定），再无区间则退回精确校验。
   const milestoneCount = parsed.milestones.length;
-  if (Array.isArray(expectedMilestoneRange) && expectedMilestoneRange.length === 2) {
+  const forcedCount = typeof forcedMilestones === 'number' && Number.isInteger(forcedMilestones) && forcedMilestones >= 1
+    ? forcedMilestones
+    : null;
+  if (forcedCount !== null) {
+    if (milestoneCount !== forcedCount) {
+      return {
+        valid: false as const,
+        failureReason: `PATH_PLANNING_MILESTONE_COUNT_MISMATCH(expected=${forcedCount}, got=${milestoneCount})`,
+      };
+    }
+  } else if (Array.isArray(expectedMilestoneRange) && expectedMilestoneRange.length === 2) {
     const [lo, hi] = expectedMilestoneRange;
     if (Number.isInteger(lo) && Number.isInteger(hi) && (milestoneCount < lo || milestoneCount > hi)) {
       return {
@@ -697,6 +930,16 @@ export const pathAgentDefinition: AgentDefinition = {
     'time-estimation'
   ],
   
+  // 文档性元数据，不参与运行时分发/发布（语义见 agents/protocol.ts 的 AgentDefinition.subscribes）：
+  // 全仓没有任何调度器读取 subscribes/publishes 做派发，两个字段都只是描述性说明。
+  //
+  // #208：但不要因此把两段写成同一回事——
+  // - `subscribes` 的 5 个 `learning:*` 事件名在全仓**没有**任何 emit 点/消费者（纯描述性，勿据此排障）；
+  // - `publishes` 的 3 个事件是**真实存在**的：本 skill 的生成/重规划/完成链路经 outbox 发出
+  //   path:created（services/learning/generation/path-generation.core.ts）、
+  //   path:adjusted（services/learning/replan/path-replan.service.ts 两处）、
+  //   path:completed（services/learning/tasks/task-completion.service.ts）。
+  //   旧注释笼统写成「全仓无对应 dispatch 调用点」，对 publishes 是假话，会误导排障。
   subscribes: [
     'learning:speed:change',
     'learning:focus:shift',
@@ -735,10 +978,6 @@ export const pathAgentDefinition: AgentDefinition = {
         type: 'object',
         description: '用户确认的方案轮廓'
       },
-      confidenceScores: {
-        type: 'object',
-        description: '置信度评分'
-      },
       conversationHistory: {
         type: 'array',
         description: '完整对话历史'
@@ -758,7 +997,6 @@ export const pathAgentDefinition: AgentDefinition = {
           totalMilestones: { type: 'number' },
           estimatedHours: { type: 'number' },
           cognitiveCore: { type: 'object' },
-          cognitiveDesign: { type: 'object' },
           milestones: { type: 'array' }
         }
       }
@@ -879,6 +1117,13 @@ async function analyzeGoal(input: AgentInput, context: AgentContext): Promise<{
     ? framingNormalizedInput.learnerProfile.currentBaseline.level.trim()
     : null;
   
+  // 学科身份（2026-11-23 槽位拆分）：subject 是路径的学科身份，认 learnerProfile.targetDiscipline，
+  // 不再用 input.goal 原文（实测上传手册案 subject 被写成「我有一份公司内部的产品手册…」）。
+  const disciplineSubject = typeof framingNormalizedInput?.learnerProfile?.targetDiscipline === 'string'
+    && framingNormalizedInput.learnerProfile.targetDiscipline.trim()
+    ? framingNormalizedInput.learnerProfile.targetDiscipline.trim()
+    : String(input.goal || '学习目标');
+
   if (structuredData) {
     logger.info('使用结构化数据', {
       learner: structuredData.learner,
@@ -896,11 +1141,11 @@ async function analyzeGoal(input: AgentInput, context: AgentContext): Promise<{
     }
     
     return {
-      subject: input.goal,
+      subject: disciplineSubject,
       level: framingLevel || structuredData.learner?.skill_level || input.currentLevel || 'beginner',
       focus: framingPainPoints.length > 0 ? framingPainPoints : (structuredData.end_user?.pain_points || []),
       context: framingContext || structuredData.end_user?.identity || '',
-      confidence: input.confidenceScores?.understanding || 0.8,
+      confidence: 0.8,
       scenario,
       structuredData,
       confirmedProposal,
@@ -915,7 +1160,7 @@ async function analyzeGoal(input: AgentInput, context: AgentContext): Promise<{
   // 主流程有 normalizedInput/structuredData 时不调用，fallback 输出也被 framing 覆盖，2026-08 去 LLM 化）
   void userId;
   const parsed = {
-    subject: String(input.goal || '学习目标'),
+    subject: disciplineSubject,
     level: ['beginner', 'intermediate', 'advanced'].includes(input.currentLevel as string)
       ? input.currentLevel as string
       : 'beginner',
@@ -989,10 +1234,8 @@ async function generatePath(
         : [];
   const observableResult = framingNormalizedInput?.successCriteria?.observableResult || null;
   const acceptanceCheck = framingNormalizedInput?.successCriteria?.acceptanceCheck || null;
-  // 强制里程碑数量：优先取 framing planningHints.targetMilestones（由 keyStages 直接得出），
-  // 其次用已确认 keyStages 数量推导；均缺失时为 null（validator 跳过数量校验）
-  // 里程碑数量：方案乙——优先用规划的**权威区间**（LLM 在区间内自定数量）；
-  // 无区间时回退到「确认阶段数」组成的单点区间（replan 等路径）。
+  // 2026-11-24 契约收窄：key_stages 只是方向切口，不再锁定阶段数。
+  // 数量只按 planningHints.milestoneRange 校验；无 targetMilestones 时 validator 不做精确等值。
   const framingMilestoneRange = (framingNormalizedInput?.planningHints as any)?.milestoneRange;
   const expectedMilestoneRange: [number, number] | null =
     Array.isArray(framingMilestoneRange)
@@ -1000,31 +1243,37 @@ async function generatePath(
     && framingMilestoneRange.every((n: any) => Number.isInteger(n))
       ? [framingMilestoneRange[0], framingMilestoneRange[1]]
       : (confirmedStages.length > 0
-          ? [Math.min(8, Math.max(2, confirmedStages.length)), Math.min(8, Math.max(2, confirmedStages.length))]
+          // 旧数据/重规划兜底：围绕方向数给 ±1 的自然区间，不把方向数当等值契约。
+          ? [Math.max(2, Math.min(8, confirmedStages.length - 1)), Math.max(2, Math.min(8, confirmedStages.length + 1))]
           : null);
-  const expectedMilestones: number | null = Number.isInteger(
-    (framingNormalizedInput?.planningHints as any)?.targetMilestones
-  )
-    ? (framingNormalizedInput?.planningHints as any).targetMilestones
-    : confirmedStages.length > 0
-      ? Math.min(8, Math.max(2, confirmedStages.length))
-      : null;
+  // 2026-11-24 契约收窄：即使 hints 里还带着内部软建议 targetMilestones，也不作为精确契约；
+  // 数量只按 milestoneRange 校验，避免把 Goal 的方向数重新变成阶段数硬锁。
+  const forcedMilestones: number | null = null;
+  const expectedMilestones: number | null = forcedMilestones;
   const promptFriendlySceneFraming = buildPromptFriendlyNormalizedInput(framingNormalizedInput);
+
+  // 学习范围：叙事里没有「该学什么」，这里按考试范围/学科文本解析出权威清单。
+  // 命中不了就返回 null，行为与旧版一致（绝不拿错的清单去逼模型）。
+  const learningScope: SubjectScope | null = resolveSubjectScope(
+    (input as any)?.metadata?.normalizedInput?.schoolAnchor?.examScope,
+    analysis.subject,
+    analysis.context,
+    input.goal,
+  );
+  const scopeSection = learningScope ? String.fromCharCode(10, 10) + formatScopeForPrompt(learningScope) + String.fromCharCode(10) : '';
+  logger.info('[path-planning] 学习范围', { scope: learningScope ? learningScope.name : null, scopeChars: scopeSection.length, examScope: (input as any)?.metadata?.normalizedInput?.schoolAnchor?.examScope ?? null, subject: analysis.subject ?? null, goal: String(input.goal || '').slice(0, 40) });
 
   const userPayload = `原始学习目标：${input.goal}
 学习主题：${analysis.subject}
 目标水平：${analysis.level}
 ${analysis.context ? `具体应用场景：${analysis.context}` : ''}
 ${analysis.focus.length > 0 ? `学习重点：${analysis.focus.join('、')}` : ''}
-${input.metadata?.availableTime ? `可用时间：${input.metadata.availableTime}` : ''}
-${input.metadata?.totalWeeks ? `总学习周期（周）：${input.metadata.totalWeeks}` : ''}
 
 ${confirmedProposal || framingConfirmedProposal ? `用户确认的方案轮廓：
 - 学习方向：${confirmedLearningDirection || '--'}
 - 首个产出：${confirmedFirstDeliverable || '--'}
 - 关键阶段：${confirmedStages.join('、') || '--'}
 - 暂不纳入范围：${confirmedOutOfScope.join('、') || '--'}
-- 学习方式：${confirmedProposal?.learning_style || confirmedProposal?.learningStyle || '--'}
 
 【重要】请基于用户确认的方案轮廓设计路径阶段，保持方向一致。` : ''}
 
@@ -1034,7 +1283,8 @@ ${JSON.stringify(promptFriendlySceneFraming, null, 2)}
 【重要】如果提供了这份清洗结果，请把它视为上游已整理好的正式输入：
 - 优先依据其中的 normalizedInput.problemSpace.realProblem、normalizedInput.successCriteria、normalizedInput.confirmedProposal 设计路径
 - 第一阶段必须直接服务于 normalizedInput.confirmedProposal.firstDeliverable（若存在）
-- 不要把 confirmedProposal.keyStages 直接抄成 coreConcept；keyStages 是阶段提示，不是隐藏概念名称。` : ''}
+- 不要把 confirmedProposal.keyStages 直接抄成 coreConcept；keyStages 是阶段提示，不是隐藏概念名称。
+- 每个 milestone 的 rationale 必须逐条引用 normalizedInput.clarification 的 core/baseline/stopping/constraints；最后一个 milestone 的 rationale.serves 必须是 stopping，evidence 对上 stopping.statement（subject 拓扑除外）。` : ''}
 
 ${conversationHistory && conversationHistory.length > 0 ? `
 完整对话历史（用于验证关键信息）：
@@ -1044,13 +1294,14 @@ ${conversationHistory.map((m: any) => `${m.role}: ${m.content}`).join('\n')}
 
 ${replan ? renderReplanSection(replan) : ''}
 
-【强制要求】以下所有生成内容必须紧密围绕"${analysis.context || input.goal}"展开：
-- 路径名称必须包含"${analysis.context || input.goal}"的核心主题关键词（提取 2-6 字即可），不得使用通用模板名称
-- 每个里程碑的标题必须体现"${analysis.context || input.goal}"的具体阶段
-- 禁止使用电商、音乐 App、房价预测、鸢尾花、泰坦尼克号等通用示例，全部替换为"${analysis.context || input.goal}"相关场景
+【强制要求】以下所有生成内容必须紧密围绕"${analysis.subject}"这个学科对象展开：
+- 路径名称必须包含"${analysis.subject}"的核心主题关键词（提取 2-6 字即可），不得使用通用模板名称
+- 每个里程碑的标题必须体现"${analysis.subject}"的具体学科阶段
+- 应用背景/迁移场景（applicationContext、scenario，如「学习类 AI 讲解优化」「门店排班」）只用于例子、任务场景与迁移设计，**不得写进 milestone 标题，也不得替代学科主语**；学习时段/地点（停车午休、睡前、周末）只允许出现在 summary，禁止作为 milestone 标题前缀
+- 禁止使用电商、音乐 App、房价预测、鸢尾花、泰坦尼克号等通用示例，全部替换为"${analysis.subject}"相关场景${scopeSection}
 
 重要要求：
-1. 所有里程碑标题、描述、goal 都要具体化到"${analysis.context || input.goal}"场景，不要使用泛泛的通用描述
+1. 所有里程碑标题、描述、goal 都要具体化到"${analysis.subject}"的学科内容，不要使用泛泛的通用描述
 
 （名称口径不在此处复述：**唯一源是系统提示里的"路径名称"规则**（结果/场景名、禁交付口径水平词）。
 此处曾硬编码一份"核心主题/技能 + 水平词、beginner 必须写入门/基础/从零开始"的规则，
@@ -1059,7 +1310,7 @@ ${replan ? renderReplanSection(replan) : ''}
 
 生成前自检（必须满足）：
 1. 不要把里程碑写成“内容呈现/课程交互/学习路径展示/个人数据面板”这类功能分组；如果阶段标题像功能目录，必须重组为认知递进阶段。
-2. 不要输出 subtasks、tasks、acceptanceCriteria、第一周计划、执行次数或作业清单；这些由后续 stage-designer 生成。
+2. 不要输出 subtasks、tasks、acceptanceCriteria、第一周计划、执行次数或作业清单；这些由后续 path-task-design 生成。
 3. 如果 ${confirmedFirstDeliverable ? `首个交付物是“${confirmedFirstDeliverable}”` : '存在首个交付物'}，第一阶段 goal 必须直接服务于它。
 4. ${observableResult ? `可观察结果是“${observableResult}”，所有里程碑 goal 都必须通向它。` : '如果没有明确的可观察结果，就把首个交付物当作早期阶段目标锚点。'}
 5. ${acceptanceCheck ? `验收检查要求：${acceptanceCheck}` : 'goal 必须是用户自己可以判断“是否达成”的阶段结果，但不要下钻到 task 级验收。'}
@@ -1113,15 +1364,8 @@ ${replan ? renderReplanSection(replan) : ''}
       // （追加到 summary，向用户诚实说明），禁止虚标完整覆盖。
       const hints = (input as any)?.metadata?.normalizedInput?.planningHints || null;
       const conservation = enforceBudgetConservation(pathData.milestones, hints);
-      if (conservation.gapNote) {
-        logger.warn('[path-planning] 结构容量低于学习预算，已产出缺口声明', {
-          userId,
-          targetTotalHours: conservation.report?.target,
-          capacitySum: conservation.report?.capacitySum,
-        });
-      }
       const estimatedHours = Math.round(conservation.totalAfter) || clampHours(pathData.estimatedHours);
-      // 里程碑级 materialRefs 覆盖度（只观测）：路径层的任务引用由 stage-designer 产出，
+      // 里程碑级 materialRefs 覆盖度（只观测）：路径层的任务引用由 path-task-design 产出，
       // 这里零引用不等于整条路径没有资料引用，故不告警、不触发重试。
       if (promptMaterials?.length) {
         const milestones = Array.isArray(pathData.milestones) ? pathData.milestones : [];
@@ -1142,15 +1386,21 @@ ${replan ? renderReplanSection(replan) : ''}
       return {
         id: `path_${Date.now()}`,
         name: pathData.name,
-        summary: typeof pathData.summary === 'string'
-          ? (conservation.gapNote ? `${pathData.summary}\n\n${conservation.gapNote}` : pathData.summary)
-          : conservation.gapNote || undefined,
+        summary: typeof pathData.summary === 'string' ? pathData.summary : undefined,
+        // 路径级总成果（2026-11-25）：白名单归一必须显式透传——raw 输出里有、这里漏带，
+        // 前端就永远只能回退到提案期的近端 firstDeliverable（经济只写第一阶段、高数漏中间阶段）。
+        pathDeliverable: typeof pathData.pathDeliverable === 'string' && pathData.pathDeliverable.trim()
+          ? pathData.pathDeliverable.trim()
+          : undefined,
         subject: analysis.subject,
         totalMilestones: pathData.totalMilestones,
         estimatedHours,
         estimatedWeeks,
         cognitiveCore: pathData.cognitiveCore || pathData.cognitiveDesign,
         cognitiveDesign: pathData.cognitiveDesign || pathData.cognitiveCore,
+        // 路径拓扑（2026-11-18）：白名单归一必须透传，否则模型输出会被剥掉、前端永远拿不到徽标，
+        // path-task-design 也拿不到拓扑形态。缺失时留 null，由编排层回退定帧 hint。
+        topology: pathData.topology || null,
         // 守恒执行层决策留痕（I6-2）：随输出透传，最终落 aiPromptTemplate._generation.budgetConservation。
         // 放在输出顶层而非 _debug：_debug 由调用方覆写（rawModelOutput/extractedJson），会被冲掉。
         budgetConservation: conservation.report,
@@ -1171,7 +1421,39 @@ ${replan ? renderReplanSection(replan) : ''}
       };
     },
     coerceParsedForContract: (parsed: any) => coercePathPlanningParsed(parsed, promptMaterials),
-    validateParsedOutput: (parsed) => validatePathPlanningOutput(parsed, expectedMilestones, expectedMilestoneRange),
+    validateParsedOutput: (parsed) => {
+      const base = validatePathPlanningOutput(parsed, expectedMilestones, expectedMilestoneRange, forcedMilestones);
+      if (!base.valid) return base;
+      // 离线评测要单独看 prompt 质量，不能被代码层的范围门挡住（正常运行时不受影响）
+      if (process.env.PATH_EVAL_BYPASS_GATES === '1') return base;
+      // Phase 3：有澄清契约时，rationale 缺失直接作为校验失败 → 带反馈重试一次。
+      const clarification = readClarificationFromPathInput(input);
+      if (clarification && isClarificationEnforceEnabled()) {
+        const audit = auditMilestoneRationales(readMilestonesForRationaleAudit(parsed), clarification, {
+          // 拓扑策略：没有单一收口作品的拓扑（教材/多单元）不强制末阶段 serves=stopping。
+          requireStopping: resolvePathTopologyPolicy(parsed?.topology).requiresStoppingRationale,
+        });
+        if (!audit.ok) {
+          return {
+            valid: false,
+            failureReason: `CLARIFICATION_RATIONALE_NOT_SATISFIED: ${audit.reasons.join('；')}`,
+          };
+        }
+      }
+      return validateScopeBinding(parsed, learningScope);
+    },
+    // 来源诚实软校验（2026-11-12）：无材料时 summary/milestone 不得宣称「真实/公开记录」——
+    // goal 层的口头承诺（「都是公开日志能查到的」）不得被抄进路径合同当事实。带反馈重试一次。
+    softValidateParsedOutput: (parsed: any) => {
+      const plan = parsed?.path || parsed || {};
+      return assessPlanningSourceHonesty(
+        {
+          summary: typeof plan.summary === 'string' ? plan.summary : undefined,
+          milestones: Array.isArray(plan.milestones) ? plan.milestones : [],
+        },
+        { hasMaterials: (promptMaterials?.length ?? 0) > 0 },
+      );
+    },
     mapEnvelope: (output, _input, runtimeContract) => adaptToRuntimeEnvelope({
       contract: runtimeContract,
       artifact: output,
@@ -1184,6 +1466,17 @@ ${replan ? renderReplanSection(replan) : ''}
     retryStrategy: {
       maxAttempts: 2,
       onValidationFail: ({ failureReason }) => `${buildPathValidationRepairNotice(failureReason)}`
+        + (failureReason.includes('SCOPE_UNBOUND') && learningScope ? String.fromCharCode(10) + formatScopeForPrompt(learningScope) + String.fromCharCode(10) : '')
+        + (failureReason.includes('PLANNING_SOURCE_HONESTY')
+          ? String.fromCharCode(10) + '本路径没有联网采集结果或用户上传资料，summary 与各阶段的 title/description/goal 里不得出现「真实对话/真实记录/真实案例/公开复盘」等措辞——'
+            + '把这类承诺改写为「示意记录/示例样本（形态参照公开事故类型）」，或删掉来源断言。' + String.fromCharCode(10)
+          : '')
+        + (failureReason.includes('CLARIFICATION_RATIONALE_NOT_SATISFIED')
+          ? String.fromCharCode(10) + '每个 milestone 必须补 rationale：'
+            + '{ "serves": "core|baseline|stopping|constraint", "evidence": "引用澄清契约的哪一条", "assumes": "可选" }；'
+            + '最后一个 milestone 的 rationale.serves 必须是 stopping，且 evidence 要对上 stopping.statement（subject 拓扑除外）。'
+            + '缺 rationale 或终点不服务 stopping（非 subject 拓扑）会被拒绝落库。' + String.fromCharCode(10)
+          : '')
         + `上次失败原因：${failureReason}`,
     },
   }, input, { userId, ...(systemPromptOverride ? { systemPromptOverride } : {}) });

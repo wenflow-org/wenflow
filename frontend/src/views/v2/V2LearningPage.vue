@@ -1,81 +1,157 @@
 <template>
-  <div class="learn v2-page">
+  <div class="learn v2-page" :class="{ 'learn--quiz': !!checkpoint }" :style="vvh ? { '--vvh': `${vvh}px` } : undefined">
     <!-- 沉浸式头部 -->
-    <header class="learn__head">
-      <button type="button" class="learn__back" @click="goBack">‹ 返回路径详情</button>
+    <header class="learn__head" :class="{ 'learn__head--with-board': hasSideRail }">
+      <!-- 返回改为纯图标钮（2026-11-06 走查）：文字版与右侧两行标题只隔 18px，读成一坨；
+           现在 32×32 图标钮 + 右侧一条细竖线，标题有了自己的左边界 -->
+      <button type="button" class="learn__back" aria-label="返回路径详情" title="返回路径详情" @click="goBack">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M15 18l-6-6 6-6"/></svg>
+      </button>
       <div class="learn__title">
         <strong>{{ taskTitle || '课堂' }}</strong>
-        <small>{{ pathName }}</small>
+        <small>
+          <span v-if="pathName" class="learn__pathname">{{ pathName }}<template v-if="stageProgress"> · </template></span>
+          <template v-if="stageProgress">第 {{ stageProgress.index }} / {{ stageProgress.total }} 节</template>
+        </small>
       </div>
       <div class="learn__head-right">
+        <!-- 结课入口：2026-11-06 走查后成为**唯一**入口（⋯ 菜单里那条同名双行项已撤，
+             两者本就是同一个 completeAndSettle）。门槛与撤掉的那条完全对齐
+             （有活会话 + 未结算 + 非延伸学习），不再额外要求「已有一轮对话」——
+             否则这次合并等于悄悄收窄了可结算的范围。知识点未全掌握时仍可计入进度，
+             提示走 title（finishHint）。 -->
+        <!-- 结课入口只在本节真正学完（知识点全掌握 / 契约已达标）时出现：
+             开课 0/4 就摆「完成」会读成催进度或可随时结课；提前离开用 ⋯ 菜单的
+             「结束学习（不计入完成）」，两者语义分开。 -->
+        <button
+          v-if="canCompleteLesson && !showReadyBanner"
+          type="button"
+          class="learn__finishbtn"
+          aria-label="完成本节"
+          :title="finishHint"
+          @click="completeAndSettle()"
+        ><span class="learn__finishbtn-full">完成本节</span><span class="learn__finishbtn-short" aria-hidden="true">完成</span></button>
         <!-- 知识点入口：原型单列无侧栏 → 常驻左栏降级为头部入口 + 浮窗（功能不删） -->
         <button
           v-if="knowledgePoints.length"
           ref="kpBtn"
           type="button"
           class="learn__kpbtn"
-          :aria-label="`知识点 ${masteredCount}/${knowledgePoints.length}，${kpOpen ? '收起' : '打开'}知识点面板`"
+          :aria-label="`知识点 ${displayMasteredCount}/${knowledgePoints.length}，${kpOpen ? '收起' : '打开'}知识点面板`"
           :aria-expanded="kpOpen"
           aria-controls="learn-kp-panel"
+          title="知识点进度"
           @click="toggleKp"
-        >知识点 <b>{{ masteredCount }}/{{ knowledgePoints.length }}</b></button>
-        <span class="learn__live learn__live--head" :class="{ 'learn__live--err': !!initError }">{{ liveState }}</span>
-        <ImmersiveMenu>
-          <!-- 窄屏把连接态收进 ⋯ 菜单（2026-10-08 用户侧走查：头部「学习中」与标题抢宽度，
-               12 字任务名被挤成「11 字 + 末字孤行」）。桌面仍在头部常驻，见 .learn__live--head。 -->
-          <div class="learn__menu-status">
-            <div class="learn__menu-group">
-              <span class="learn__menu-label">本节课状态</span>
-              <span class="learn__menu-state" :class="{ 'learn__live--err': !!initError }">{{ liveState }}</span>
-            </div>
-            <div class="learn__menu-sep"></div>
-          </div>
+        ><span class="learn__kpbtn-text">{{ lessonAnchor ? '本节要点' : '知识点' }}</span><b>{{ displayMasteredCount }}/{{ knowledgePoints.length }}</b></button>
+        <!-- 顶栏「学习中」裸绿字撤除（2026-11-06 走查）：用户本来就在课堂里，这行绿字
+             既不解释状态、又与两侧胶囊/按钮抢宽度。正常态整条让位；只有**异常**（开课失败
+             红字 / 锁定课琥珀字）才显形——那是用户必须知道的，藏在 ⋯ 菜单里不合适。 -->
+        <span
+          v-if="initError || isLocked"
+          class="learn__live learn__live--head"
+          :class="{ 'learn__live--err': !!initError && !isLocked, 'learn__live--locked': isLocked }"
+        >{{ liveState }}</span>
+        <!-- ⋯ 菜单瘦身（2026-11-06 走查）：原来 6 项 + 3 个分组标题 + 每项双行解释，
+             手机上占掉大半个屏幕，且三处重复——
+             ① 「本节课状态 / 学习中」纯占行（用户就在课堂里）；
+             ② 「返回路径详情（不结束会话）」与「暂停并离开」都是离开，而左上角本来就有返回钮；
+             ③ 「完成并结算任务」与顶栏「完成本节」是同一动作。
+             现在只留 3 个单行项 + 已结算时的反馈入口，高度约减半。 -->
+        <ImmersiveMenu mask>
           <div class="learn__menu-group">
-              <span class="learn__menu-label">结束本节课</span>
-              <button type="button" class="learn__menu-item learn__menu-item--primary" v-if="!extensionMode" @click="completeAndSettle">
-                <span class="learn__menu-item-main"><strong>完成并结算任务</strong><small>{{ finishHint }}</small></span>
-              </button>
-              <button type="button" class="learn__menu-item" @click="endSession">
-                <span class="learn__menu-item-main"><strong>{{ END_WITHOUT_FINISH_LABEL }}</strong><small>生成本次总结，不推进任务进度</small></span>
-              </button>
-            </div>
-            <div class="learn__menu-sep"></div>
-            <div class="learn__menu-group">
-              <span class="learn__menu-label">暂离或重学</span>
-              <!-- 纯返回：移动端「‹ 返回」按钮被收起后，菜单里原本每个离开项都带副作用
-                   （暂停/结束/完成），没有「只是回去看看」的出口（2026-09-25 移动框架审查 A2） -->
-              <button type="button" class="learn__menu-item" @click="leaveWithoutSideEffect">
-                <span class="learn__menu-item-main"><strong>返回路径详情</strong><small>不结束会话，进度原样保留</small></span>
-              </button>
-              <button type="button" class="learn__menu-item" @click="pauseAndLeave">
-                <span class="learn__menu-item-main"><strong>暂停并离开</strong><small>进度保留，下次从这继续</small></span>
-              </button>
-              <button type="button" class="learn__menu-item learn__menu-item--danger" @click="restart">
-                <span class="learn__menu-item-main"><strong>重新开始</strong><small>清空当前进度与消息</small></span>
-              </button>
-            </div>
+            <span v-if="!session" class="learn__menu-label">本节尚未开启，请先返回路径详情</span>
+            <!-- 未达到完课条件时，完成入口收进 ⋯：不在页头提前催「完成」；
+                 点它会走同一套契约门禁，缺什么由页内提示逐条说明。达标后由底部收束条或页头承接，
+                 这条自动退场，避免双入口。 -->
+            <button
+              v-if="session && !completed && !extensionMode && !canCompleteLesson"
+              type="button"
+              class="learn__menu-item"
+              @click="completeAndSettle()"
+            >
+              <span class="learn__menu-lead">
+                <svg class="learn__menu-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
+                <span>完成本节</span>
+              </span>
+              <span class="learn__menu-meta">计入进度</span>
+            </button>
+            <button type="button" class="learn__menu-item" v-if="session" @click="pauseAndLeave">
+              <span class="learn__menu-lead">
+                <svg class="learn__menu-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></svg>
+                <span>暂离本节</span>
+              </span>
+              <span class="learn__menu-meta">保留进度</span>
+            </button>
+            <button type="button" class="learn__menu-item" v-if="session && !completed" @click="endSession">
+              <span class="learn__menu-lead">
+                <svg class="learn__menu-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/></svg>
+                <span>提前结束</span>
+              </span>
+              <span class="learn__menu-meta">不计完成</span>
+            </button>
+            <!-- 已结算：不给「说明文字」，给一个真动作（copy:check §6「变控件」） -->
+            <button type="button" class="learn__menu-item" v-if="session && completed" @click="goToFeedback">
+              <span class="learn__menu-lead">
+                <svg class="learn__menu-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
+                <span>查看学习反馈</span>
+              </span>
+            </button>
+            <!-- 重新开始依赖活会话（2026-11-03 锁课走查）：没开起来时点它只会空转 -->
+            <button type="button" class="learn__menu-item learn__menu-item--danger" v-if="session" @click="restart">
+              <span class="learn__menu-lead">
+                <svg class="learn__menu-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+                <span>重学本节</span>
+              </span>
+            </button>
+          </div>
+          <div class="learn__menu-group learn__menu-group--sep">
+            <!-- 联网补充资料开关（2026-11-23 同轮复调配套）：用户级偏好，开课时固化进会话；
+                 菜单里改对下一节课生效，不骗「本节立即」 -->
+            <button
+              type="button"
+              class="learn__menu-item"
+              title="切换后对下一节课生效"
+              @click="toggleWebSupplement"
+            >
+              <span class="learn__menu-lead">
+                <svg class="learn__menu-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+                <span>联网查资料</span>
+              </span>
+              <span class="learn__menu-pill" :class="{ 'learn__menu-pill--on': webSupplementAllowed }">
+                {{ webSupplementAllowed ? '已开启' : '已关闭' }}
+              </span>
+            </button>
+            <span class="learn__menu-foot">联网设置切换后下节生效</span>
+          </div>
         </ImmersiveMenu>
         <!-- 知识点浮窗：锚在头部入口下方的非模态浮窗（不再是从左侧压满全高的抽屉）。
              放在 .learn__head-right 内 —— 该容器 position:relative，浮窗以它为定位框右对齐，
              宽度按视口收敛，移动端也不会从左侧溢出屏幕。 -->
+        <!-- 窄屏遮罩（2026-11-06 走查）：面板浮在聊天气泡上，边缘字压字；点遮罩即收起 -->
+        <div v-if="kpOpen" class="kp-mask" aria-hidden="true" @click="toggleKp"></div>
         <aside v-if="knowledgePoints.length" id="learn-kp-panel" ref="kpPanel" class="kp" :class="{ 'kp--open': kpOpen }">
           <button type="button" class="kp__head" :aria-expanded="kpOpen" @click="toggleKp">
             <span class="kp__head-main">
-              <svg class="kp__ring" viewBox="0 0 20 20" aria-hidden="true">
-                <circle class="kp__ring-track" cx="10" cy="10" r="8" />
-                <circle class="kp__ring-val" :class="{ 'kp__ring-val--none': !masteredCount }" cx="10" cy="10" r="8" :stroke-dasharray="kpRingDash" />
-              </svg>
-              <strong>本节知识点</strong>
+              <!-- 标题左侧的空心圆环撤除（2026-11-06 走查）：它和下方每条知识点前的进度圈
+                   长得一模一样，标题因此读成「一个列表项」；进度秤已在下面那条进度条里 -->
+              <strong>{{ lessonAnchor ? '本节要点' : '本节知识点' }}</strong>
             </span>
             <span class="kp__head-meta">
+              <!-- 外面按钮已写「知识点 0/2」；面板里只要纯文字读数，不要胶囊底与 ▾ 三角 -->
               <span
                 class="kp__chip kp__chip--mastered"
-                :class="{ 'kp__chip--empty': !masteredCount, 'kp__chip--none': !knowledgePoints.length }"
-              >{{ masteredCount }}/{{ knowledgePoints.length }} 已掌握</span>
-              <span class="kp__caret" aria-hidden="true">{{ kpOpen ? '▾' : '▸' }}</span>
+                :class="{ 'kp__chip--empty': !displayMasteredCount, 'kp__chip--none': !knowledgePoints.length }"
+              >{{ displayMasteredCount }}/{{ knowledgePoints.length }} 已掌握</span>
             </span>
           </button>
           <div class="kp__body">
+            <div v-if="lessonAnchor" class="kp__anchor">
+              <span class="kp__anchor-label">本节聚焦</span>
+              <p class="kp__anchor-q">{{ lessonAnchor.mainQuestion }}</p>
+              <ul v-if="lessonAnchor.criteria.length" class="kp__anchor-list">
+                <li v-for="c in lessonAnchor.criteria" :key="c.id">{{ c.text }}</li>
+              </ul>
+            </div>
             <div class="kp__bar"><i :style="{ width: weightedProgressPct + '%' }"></i></div>
             <!-- 视图切换：列表（默认）/ 图谱。图谱按需加载——只在切过去时才发请求 -->
             <div class="kp__views" role="tablist" aria-label="知识点视图" @keydown="onKpViewKeydown">
@@ -97,13 +173,14 @@
             <template v-if="kpView === 'graph'">
               <p v-if="graphError" class="kp__hint kp__hint--err">{{ graphError }}</p>
               <MkLoading v-else-if="graphLoading" inline />
-              <p v-else-if="!graphNodes.length" class="kp__hint">这条路径还没有概念图数据——路径生成完成后会出现在这里。也可以先用「列表」查看已收录的知识点。</p>
+              <p v-else-if="!graphNodes.length" class="kp__hint">暂无概念图，可先切回「列表」查看。</p>
               <MkGraph
                 v-else
                 :nodes="graphNodes"
                 :edges="graphEdges"
                 :theme="kpGraphTheme"
-                height="320px"
+                :highlight-ids="kpHighlightIds"
+                height="360px"
                 @select="kpSelected = $event"
               />
               <p v-if="graphMeta" class="kp__hint">
@@ -142,7 +219,8 @@
       <div class="stage-card">
         <span class="spinner"></span>
         <h2>正在准备本节内容…</h2>
-        <p>问流正在为{{ taskTitle ? '「' + taskTitle + '」' : '这节课' }}组织讲解和练习，通常十几秒，偶尔要半分钟。</p>
+        <!-- 2026-11-24：标题已在顶栏（任务名 + 第 N / M 节），加载态不再复读一遍。 -->
+        <p>问流正在组织讲解和练习。</p>
         <div class="stage-card__skeleton"><i style="width: 82%"></i><i style="width: 64%"></i><i style="width: 74%"></i></div>
         <!-- 返回常驻（移动端头部返回键被隐藏）；长时间无响应再亮出重试，页面不无出口 -->
         <div class="stage-card__actions">
@@ -159,16 +237,27 @@
         <h2>本节暂时开不了课</h2>
         <p>{{ friendlyError }}</p>
         <div class="stage-card__actions">
-          <button type="button" class="btn-primary" @click="boot">重新尝试</button>
-          <button type="button" class="btn-ghost" @click="goBack">返回路径详情</button>
-          <router-link to="/learning-paths" class="btn-ghost">查看路径列表</router-link>
+          <template v-if="isLocked">
+            <!-- 锁课分支不给「重新尝试」（2026-11-03 锁课走查实锤）：阶段没解锁时重试不可能成功，
+                 点了页面毫无变化，等于给了一个会骗人的按钮。解锁状态变了再从路径页进来即可。 -->
+            <button type="button" class="btn-primary" @click="goBack">返回路径详情</button>
+            <router-link to="/learning-paths" class="btn-ghost">查看路径列表</router-link>
+          </template>
+          <template v-else>
+            <button type="button" class="btn-primary" @click="boot">重新尝试</button>
+            <button type="button" class="btn-ghost" @click="goBack">返回路径详情</button>
+            <router-link to="/learning-paths" class="btn-ghost">查看路径列表</router-link>
+          </template>
         </div>
       </div>
     </div>
 
-    <div v-else class="learn__body">
+    <div v-else class="learn__body" :class="{ 'learn__body--with-board': hasSideRail }">
       <!-- 中：导师对话。知识点浮窗相对页头定位，绝对定位不占用对话区高度。 -->
-      <section class="tutor">
+      <section class="tutor" :class="{ 'tutor--kp-open': kpOpen, 'tutor--phase': !!(lessonPhase || currentBoard) }">
+        <div v-if="!online" class="tutor__offline" role="alert">
+          <span class="tutor__offline-text">当前网络已断开，恢复联网后可继续学习</span>
+        </div>
         <!-- 恢复进度横幅：续上历史时可见（短中断刷新场景取代大卡），「接着讲」触发无输入续讲回合 -->
         <div v-if="resumedNotice" class="tutor__resume">
           <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M13 2 4.5 13.5H11L9.5 22 19 9.5h-6.5L13 2z"/></svg>
@@ -183,37 +272,85 @@
           </button>
         </div>
 
-        <!-- 开场景卡片：resumed / 接续 / 重学 / 复习 的结构化开场（取代模板双气泡的空转重复） -->
-        <div v-if="openingScene && !openingSceneDone" class="oscene" :class="`oscene--${openingScene.kind || 'first'}`">
-          <div class="oscene__tag">{{ sceneTag }}</div>
-          <h3 class="oscene__title">{{ openingScene.title || sceneDefaultTitle }}</h3>
-          <p v-if="sceneLead" class="oscene__lead">{{ sceneLead }}</p>
-          <div v-if="openingScene.recap?.summary" class="oscene__summary">{{ openingScene.recap.summary }}</div>
-          <div v-if="sceneUnresolved.length" class="oscene__chips">
-            <span class="oscene__chip-label">上次还没完全掌握</span>
-            <span v-for="(u, ui) in sceneUnresolved" :key="ui" class="oscene__chip">{{ u }}</span>
-          </div>
-          <div v-if="sceneMasteryWarn.length" class="oscene__warn">
-            <span>前序基础提醒：</span>{{ sceneMasteryWarn }}
-          </div>
-          <div class="oscene__actions">
-            <button type="button" class="btn-primary" :disabled="typing || actionBusy" @click="startFromScene">
-              <span v-if="typing" class="spinner spinner--sm"></span>
-              {{ scenePrimaryText }}
-            </button>
-          </div>
-          <!-- 破坏性出口降级为角落小字链接：不与主行动并排抢点击（确认弹窗仍兜底，2026-10-09 用户反馈）。
-               「先看看」已删：卡片非模态，历史与快选在其后本来可见，不点主按钮的自然状态就是先看看 -->
-          <button
-            v-if="openingScene.kind === 'resume'"
-            type="button"
-            class="oscene__restart"
-            :disabled="typing || actionBusy"
-            @click="restart"
-          >重新开始（清空当前进度）</button>
+        <!-- 课堂契约卡（2026-11-19）只留管理端/结算逻辑。
+             2026-11-25 学生端撤除：支线额度、已验证券、独立答对数都是内部状态机遥测，
+             对来学哲学的人是考核压力，不是课堂内容。 -->
+
+        <!-- 开场景卡片：resumed / 接续 / 重学 / 复习 的结构化开场（取代模板双气泡的空转重复）。
+             学员一旦开始互动/进入小测，大卡折叠成 40px 摘要条，把垂直空间还给对话流。 -->
+        <div v-if="openingScene && !openingSceneDone && sceneCollapsed"
+             class="oscene oscene--compact" :class="`oscene--${openingScene.kind || 'first'}`">
+          <span class="oscene__tag">{{ sceneTag }}</span>
+          <span class="oscene__compact-title">{{ openingScene.title || sceneDefaultTitle }}</span>
+          <span v-if="sceneUnresolved.length" class="oscene__compact-note">上次待巩固：{{ sceneUnresolved.join('、') }}</span>
+          <button type="button" class="oscene__expand" @click="sceneCollapsed = false">展开详情 ▾</button>
+        </div>
+        <div v-else-if="openingScene && !openingSceneDone"
+             class="oscene" :class="`oscene--${openingScene.kind || 'first'}`">
+            <div class="oscene__head">
+              <div class="oscene__tag">{{ sceneTag }}</div>
+              <h3 class="oscene__title">{{ openingScene.title || sceneDefaultTitle }}</h3>
+            </div>
+            <p v-if="sceneLead" class="oscene__lead">{{ sceneLead }}</p>
+            <p v-if="sceneSummary" class="oscene__summary">{{ sceneSummary }}</p>
+            <div v-if="sceneUnresolved.length" class="oscene__chips">
+              <span class="oscene__chip-label">上次待巩固</span>
+              <span v-for="(u, ui) in sceneUnresolved" :key="ui" class="oscene__chip">{{ u }}</span>
+            </div>
+            <div v-if="sceneMasteryWarn.length" class="oscene__warn">
+              <span>前序基础提醒：</span>{{ sceneMasteryWarn }}
+            </div>
+            <!-- 主行动与弱出口同一行：破坏性的「重新开始」仍降级为文字链接，
+                 但不再孤零零掉到卡片左下角（2026-11-20 恢复卡走查）。 -->
+            <div class="oscene__actions">
+              <button type="button" class="btn-primary" :disabled="typing || actionBusy" @click="startFromScene">
+                <span v-if="typing" class="spinner spinner--sm"></span>
+                {{ scenePrimaryText }}
+              </button>
+              <button
+                v-if="openingScene.kind === 'resume'"
+                type="button"
+                class="oscene__restart"
+                :disabled="typing || actionBusy"
+                @click="restart"
+              >重新开始</button>
+            </div>
         </div>
 
-        <div ref="scrollEl" class="tutor__scroll" @scroll="updateNearBottom">
+        <div ref="scrollEl" class="tutor__scroll" :class="{ 'tutor__scroll--intro': introLayout, 'tutor__scroll--phase': !!(lessonPhase || currentBoard) }" @scroll="updateNearBottom">
+          <!-- 2026-11-25 学生端减法：顶部常驻的 3 个知识点胶囊撤除。
+               知识点入口保留在页头右侧「知识点 N/M」浮窗里，首屏只留开场白。 -->
+          <!-- 课堂阶段条（课堂阶段协议，2026-11-26）：课走到哪一步 + 板书入口。
+               板书只随版本变化重发（同一版不重复下发），往下聊几轮就滚出视野——这里给一个常驻入口。 -->
+          <div v-if="lessonPhase || currentBoard" class="lessonbar">
+            <ol v-if="lessonPhase" class="lessonbar__steps" aria-label="课堂进度">
+              <li
+                v-for="step in phaseSteps"
+                :key="step.phase"
+                class="lessonbar__step"
+                :class="{ 'is-done': step.done, 'is-current': step.current }"
+                :aria-current="step.current ? 'step' : undefined"
+              >
+                <span class="lessonbar__dot" aria-hidden="true"></span>
+                <span class="lessonbar__name">{{ step.label }}</span>
+                <span v-if="step.current && step.detail" class="lessonbar__detail">{{ step.detail }}</span>
+              </li>
+            </ol>
+            <button v-if="currentBoard" type="button" class="lessonbar__board" aria-haspopup="dialog" @click="boardOpen = true">
+              <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M4 5.5h16v11H4zM8 20h8M12 16.5V20"/></svg>
+              板书
+            </button>
+          </div>
+          <Teleport to="body">
+            <div v-if="boardOpen && currentBoard" class="boardmodal" role="dialog" aria-modal="true" aria-label="板书" @click.self="boardOpen = false">
+              <div class="boardmodal__panel">
+                <div class="boardmodal__body"><TeachingFigure :figure="currentBoard" :focus-segment="boardFocusSegment" /></div>
+                <button type="button" class="boardmodal__close" @click="boardOpen = false">关闭</button>
+              </div>
+            </div>
+          </Teleport>
+          <!-- 2026-11-25 学生端减法：顶部常驻的 3 个知识点胶囊撤除。
+               知识点入口保留在页头右侧「知识点 N/M」浮窗里，首屏只留开场白。 -->
           <!-- 消息空态（批20）：开场卡收起或会话被清空时不再是纯白滚动区 -->
           <div v-if="!msgs.length" class="tutor__empty">
             <strong>准备开始</strong>
@@ -232,33 +369,73 @@
                   @keydown.esc="cancelEdit"
                 ></textarea>
                 <div class="msg__edit-actions">
-                  <span class="msg__edit-save" role="button" tabindex="0" @click="saveEdit(m)" @keydown.enter="saveEdit(m)" @keydown.space.prevent="saveEdit(m)">保存</span>
+                  <span class="msg__edit-hint">作为新一轮发送，原消息保留</span>
+                  <span class="msg__edit-save" role="button" tabindex="0" @click="saveEdit(m)" @keydown.enter="saveEdit(m)" @keydown.space.prevent="saveEdit(m)">修正后重发</span>
                   <span class="msg__edit-cancel" role="button" tabindex="0" @click="cancelEdit" @keydown.enter="cancelEdit" @keydown.space.prevent="cancelEdit">取消</span>
                 </div>
               </div>
               <template v-else>
-                <div class="msg__bubble">{{ m.text }}</div>
+                <!-- 用户随消息发的图片（视觉通道）：缩略图行贴右（与气泡同侧），点击放大
+                     （复用教学配图的 visualmodal 放大层）；加载失败显示占位，不静默烂掉 -->
+                <div v-if="m.images && m.images.length" class="msg__visuals msg__visuals--user">
+                  <template v-for="(img, ii) in m.images" :key="ii">
+                    <button
+                      v-if="!isImgBroken(m.id, ii)"
+                      type="button"
+                      class="msg__pic"
+                      :aria-label="`放大查看图片${ii + 1}`"
+                      @click="openVisualZoom(img)"
+                    >
+                      <img :src="img.url" alt="我发送的图片" loading="lazy" referrerpolicy="no-referrer" @error="markImgBroken(m.id, ii)" />
+                    </button>
+                    <span v-else class="msg__pic-broken" role="img" aria-label="图片加载失败">图片加载失败</span>
+                  </template>
+                </div>
+                <!-- 只发图不打字：text 允许为空，此时不再渲染空蓝泡 -->
+                <div v-if="m.text" class="msg__bubble">{{ m.text }}</div>
               </template>
-              <div class="msg__meta">
-                你 · {{ m.time }}
+              <!-- 单条时间戳撤除（2026-11-06 走查），meta 行只在有编辑入口时存在 -->
+              <div v-if="canEditMessage(m)" class="msg__meta">
                 <!-- 编辑入口归 meta 行（与 AI 操作条同一语言）：不再悬浮在气泡外遮字 -->
                 <button
-                  v-if="canEditMessage(m)"
                   type="button"
                   class="msg__edit-btn"
-                  title="编辑这条消息"
-                  aria-label="编辑这条消息"
+                  title="修正后重发"
+                  aria-label="修正后重发这条消息"
                   @click="startEdit(m)"
                 ><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></button>
               </div>
             </div>
             <div v-else class="msg msg--ai">
-              <span class="msg__avatar"><img :src="isDark ? '/favicon-dark.png' : '/favicon.png'" alt="问流" /></span>
+              <!-- AI 头像撤除（2026-11-06 走查）：30px 圆 + 10px gap 把气泡整体右推 40px，
+                   而下方的卡点标签 / 本回合提示 / 小测卡都贴最左——左侧出现三条不同的边界线。
+                   去掉头像后气泡与它们共用同一条左缘（与目标规划页同口径）。 -->
               <div class="msg__content msg__content--actions"
                 @mouseenter="onBubbleEnter(m.id || '')"
                 @mouseleave="onBubbleLeave"
               >
                 <div class="msg__bubble msg__bubble--html msg__bubble--relative" v-html="htmlFor(m)" @click="onCodeCopy"></div>
+                <!-- 本课材料卡（2026-11-27）：短靶子（≤320 字）直接亮出；长材料在开场默认折叠，避免信息墙压垮首屏，进入正文后完整常驻左栏。 -->
+                <template v-if="mi === 0 && openingMaterial">
+                  <div v-if="isShortOpeningMaterial || openingMaterialExpanded" class="msg__material">
+                    <div class="msg__material-head">
+                      <span>{{ openingMaterial.title || '本课材料' }}</span>
+                      <button
+                        v-if="!isShortOpeningMaterial"
+                        type="button"
+                        class="msg__material-collapse"
+                        @click="openingMaterialExpanded = false"
+                      >收起</button>
+                    </div>
+                    <pre class="msg__material-body">{{ openingMaterial.text }}</pre>
+                  </div>
+                  <button
+                    v-else
+                    type="button"
+                    class="msg__material-toggle"
+                    @click="openingMaterialExpanded = true"
+                  >展开查看本节完整材料</button>
+                </template>
                 <!-- 教学配图（owner 口径：图片是一种特殊的文字）——由老师给的一段文字生成，内联在回复里；
                      文本仍自洽：不看图也能继续。 -->
                 <div v-if="m.images && m.images.length" class="msg__visuals">
@@ -277,11 +454,14 @@
                   :code="d.code"
                   :caption="d.caption"
                 />
-                <!-- 位置线图（Scope B）——空间位置关系的确定性渲染（追及/相遇这类"摆成一条线"的内容） -->
+                <!-- 位置线图（Scope B）——空间位置关系的确定性渲染（追及/相遇这类"摆成一条线"的内容）。
+                     板书只内联最新的一块：旧消息里的板是同一块板的旧版本，逐条摆出来就是整屏重复。 -->
                 <TeachingFigure
-                  v-for="(f, fi) in m.figures"
+                  v-for="(f, fi) in inlineFigures(m, mi)"
                   :key="'f' + fi"
                   :figure="f"
+                  :focus-segment="f.board ? boardFocusSegment : null"
+                  :class="{ 'board-inline': f.board }"
                 />
                 <!-- 教师补充材料卡片（批次 E）：主线之外的公开网络资料，点开看原文窗口 -->
                 <button
@@ -293,52 +473,86 @@
                   <span class="msg__supplement-tag">补充资料</span>
                   <span class="msg__supplement-title">{{ m.supplement.title }}</span>
                   <span class="msg__supplement-topic">关于「{{ m.supplement.topic }}」</span>
+                  <!-- 发布时间（切口④）：Provider 给了才显示，抓取时间不冒充发布时间 -->
+                  <span v-if="m.supplement.publishedAt" class="msg__supplement-topic">发布于 {{ supplementPublishedLabel(m.supplement.publishedAt) }}</span>
                 </button>
-                <!-- streaming 复用为「不可重生成」口径：MessageActions 以 streaming 隐藏「重新生成」，
-                     非最后一条 AI 消息一律不可重生成（避免历史中段重生成导致顺序错乱） -->
+                <!-- streaming 复用为「不可重答」口径：MessageActions 以 streaming 隐藏「再回答一次」，
+                     非最后一条 AI 消息一律不可重答（追加语义下只在最新一轮回复上开放） -->
                 <MessageActions
                   :show="hoveredMsgId === m.id"
-                  :streaming="(typing && streamingBubbleIndex === mi) || mi !== lastAiIndex"
+                  :streaming="((typing || checkpointStreaming) && streamingBubbleIndex === mi) || mi !== lastAiIndex"
+                  :copy-handler="() => copyMessage(m.text)"
                   @regenerate="regenerateMessage(m)"
-                  @copy="copyMessage(m.text)"
                   @feedback="(up) => sendMessageFeedback(m, up)"
                 />
-                <span v-if="confusionDeltas[mi]?.length" class="msg__chip msg__chip--confuse">发现卡点：「{{ confusionDeltas[mi]?.join('、') }}」</span>
-                <div class="msg__meta">
-                  问流导师 · {{ m.time }}
-                  <button v-if="m.failed" type="button" class="msg__retry" @click="retryLast">重试</button>
+                <span v-if="confusionDeltas[mi]?.length" class="msg__chip msg__chip--confuse">
+                  <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>
+                  发现卡点：「{{ confusionDeltas[mi]?.join('、') }}」
+                </span>
+                <!-- 单条时间戳撤除（2026-11-06 走查）：「问流导师 · 17:54」每句底下一行、
+                     白吃 ~28px，把相邻气泡越推越远。meta 行只留真正可操作的东西（失败重试）。 -->
+                <div v-if="m.failed" class="msg__meta">
+                  <button type="button" class="msg__retry" @click="retryLast">重试</button>
                 </div>
               </div>
             </div>
           </template>
 
           <div v-if="typing && streamingBubbleIndex === -1" class="msg msg--ai">
-            <span class="msg__avatar"><img :src="isDark ? '/favicon-dark.png' : '/favicon.png'" alt="问流" /></span>
             <div class="msg__bubble msg__bubble--typing"><i></i><i></i><i></i></div>
+          </div>
+
+          <!-- 本回合未完成提示（2026-11-01 课堂走查）：正文上屏后用户反复翻页找板书，
+               而板书等图只随 final 一次下发、流式中途无法区分「会有板书」与「没有板书」，
+               因此不承诺板书，只说必然为真的「仍在生成」。讲解文本已开始上屏（流式气泡已建）
+               但 final 未到时显示，final 到达（typing 复位）、失败与停止即消失。
+               同轮补充材料复调（2026-11-23）：编排层 progress 事件到达时，状态行换成
+               「正在查阅外部资料：xxx」——turnstate 单行复用，不并排堆两条。 -->
+          <div v-if="typing && streamingBubbleIndex >= 0" class="msg__turnstate" role="status">
+            <span class="msg__chip msg__chip--turnstate"><i aria-hidden="true"></i>{{ supplementSearching === '你发来的链接' ? '正在读取你发来的链接…' : (supplementSearching ? `正在查阅外部资料：${supplementSearching}…` : '本回合仍在生成…') }}</span>
+          </div>
+
+          <!-- 小测讲解进行中（2026-11-02）：讲解归对话区，所以这条状态行也放对话区底部——
+               原先它挂在小测卡的操作行里，读起来像"讲解会留在这个面板"（用户走查原话）。 -->
+          <div v-if="checkpointStreaming && !typing" class="msg__turnstate" role="status">
+            <span class="msg__chip msg__chip--turnstate"><i aria-hidden="true"></i>导师正在讲解…</span>
+          </div>
+
+          <!-- 开场行动线（2026-11-26）：问题与快选紧贴开场气泡，不再沉到输入框上方。
+               predict 模式下快选就是问题的候选立场，点一下直接进入讨论；发第一条消息后自动收起。 -->
+          <div v-if="(quickReplies.length || openingQuestion) && !typing && !checkpoint" class="opening-line">
+            <p v-if="openingQuestion" class="opening-line__question">{{ openingQuestion }}</p>
+            <div v-if="quickReplies.length" class="opening-line__row">
+              <button
+                v-for="q in quickReplies"
+                :key="q"
+                type="button"
+                class="reply"
+                :title="q"
+                @click="sendDirect(q)"
+              >
+                <span class="reply__text">{{ replyLabel(q) }}</span>
+              </button>
+            </div>
           </div>
         </div>
 
         <!-- 回到底部浮标：用户上翻看旧内容期间显示，点击回到最新消息 -->
         <button
-          v-if="!nearBottom && msgs.length > 3"
+          v-if="!nearBottom && msgs.length > 3 && !checkpoint"
           type="button"
           class="tutor__jump-bottom"
           aria-label="回到底部"
           @click="jumpToBottom"
         >↓ 回到底部</button>
 
-        <!-- 开场行动台：AI 给的「下一步动作」选项，点一下直接执行（即点即达） -->
-        <!-- 摸底 question 不再单独成待答气泡，收进面板作一行可选引导；想回答就打字，不想答就选动作直接开始 -->
-        <div v-if="(quickReplies.length || openingQuestion) && !typing && !checkpoint" class="replies">
-          <!-- 面板头（kicker/hint）降级为读屏可见：原型 .wf-replies 是裸按钮列表，没有白面板与面板头 -->
-          <div class="replies__head visually-hidden">
-            <span class="replies__kicker">{{ quickReplyKicker }}</span>
-            <span class="replies__hint">{{ quickReplies.length ? '选一个，直接开始' : '也可以直接输入回答' }}</span>
-          </div>
-          <p v-if="openingQuestion" class="replies__question">{{ openingQuestion }}</p>
-          <div v-if="quickReplies.length" class="replies__row">
+        <!-- 小测答完后的下一步（2026-10-31 用户走查）：小测收起、讲解入流后页面没有任何
+             续接提示，用户不知道该继续听讲、再练一道还是完课。给两个最常用的续接动作；
+             知识点全掌握时叠加完课提示（完成本节按钮在头部）。 -->
+        <div v-if="!typing && !checkpoint && !completed && postQuizReplies.length" class="replies">
+          <div class="replies__row">
             <button
-              v-for="q in quickReplies"
+              v-for="q in postQuizReplies"
               :key="q"
               type="button"
               class="reply"
@@ -372,14 +586,28 @@
 
         <!-- 检查点 -->
         <Transition name="cp">
-          <div v-if="checkpoint && !completed" ref="checkpointEl" class="checkpoint">
+          <div v-if="checkpoint && !completed" ref="checkpointEl" class="checkpoint" :class="{ 'checkpoint--attention': checkpointAttention }">
           <div class="checkpoint__head">
-            <span class="checkpoint__badge">小测</span>
-            <strong>{{ checkpointHeading }}</strong>
+            <!-- 头部一行：左「小测」签 + 右「跳过」（2026-11-06 走查：原来跳过在底部
+                 与提交并排另占一行，一张小测卡被上下两条动作行夹住，高度近 40%） -->
+            <div class="checkpoint__head-top">
+              <span class="checkpoint__badge">小测</span>
+              <span
+                v-if="checkpoint.allowSkip !== false && !checkpointPending && !checkpointSubmitting"
+                class="checkpoint__skip"
+                role="button"
+                tabindex="0"
+                @click="skipCheckpoint"
+                @keydown.enter="skipCheckpoint"
+                @keydown.space.prevent="skipCheckpoint"
+              >跳过</span>
+            </div>
+            <strong v-html="formatMessage(checkpointHeading)"></strong>
             <!-- 服务端下发的 title 是「题干截 20 字 + 省略号」（teaching-turn-engine.ts），
                  与紧随其后的完整题干重复；只在 title 不是题干前缀时才单独渲染（见 checkpointTitlePair）。
-                 否则用户第一眼看到的是「日志里秒数写成一位数时（如 14:23:…」这样断了半截的一句话。 -->
-            <p v-if="checkpointDetail">{{ checkpointDetail }}</p>
+                 否则用户第一眼看到的是「日志里秒数写成一位数时（如 14:23:…」这样断了半截的一句话。
+                 题干/选项与导师气泡同走 plainMessageHtml，避免 **不能** 这类行内标记原样漏出。 -->
+            <p v-if="checkpointDetail" v-html="formatMessage(checkpointDetail)"></p>
           </div>
           <template v-if="checkpoint.options?.length">
             <label
@@ -401,7 +629,7 @@
                 @change="toggleOption(opt.id)"
               />
               <span class="checkpoint__key" aria-hidden="true">{{ optionLetter(oi) }}</span>
-              <span class="checkpoint__text">{{ opt.text }}</span>
+              <span class="checkpoint__text" v-html="formatMessage(opt.text)"></span>
             </label>
           </template>
           <textarea v-else v-model="answerText" class="checkpoint__input" rows="3" :disabled="checkpointPending || checkpointSubmitting" placeholder="写下你的答案…"></textarea>
@@ -418,19 +646,10 @@
               :class="{ 'btn-primary--off': checkpointPending }"
               role="button"
               :tabindex="checkpointPending ? -1 : 0"
-              @click="submitCheckpoint"
-              @keydown.enter="submitCheckpoint"
-              @keydown.space.prevent="submitCheckpoint"
+              @click="submitCheckpointFromUi"
+              @keydown.enter="submitCheckpointFromUi"
+              @keydown.space.prevent="submitCheckpointFromUi"
             >{{ checkpointPending ? '判定中…' : '提交' }}</span>
-            <span
-              v-if="checkpoint.allowSkip !== false && !checkpointPending && !checkpointSubmitting"
-              class="btn-ghost"
-              role="button"
-              tabindex="0"
-              @click="skipCheckpoint"
-              @keydown.enter="skipCheckpoint"
-              @keydown.space.prevent="skipCheckpoint"
-            >跳过</span>
             <span
               v-if="checkpointSubmitting && !checkpointStreaming"
               class="btn-ghost"
@@ -440,8 +659,20 @@
               @keydown.enter="dismissCheckpoint"
               @keydown.space.prevent="dismissCheckpoint"
             >继续 ›</span>
-            <span v-else-if="checkpointStreaming" class="checkpoint__streaming">导师正在讲解…</span>
+            <button
+              v-if="!peerOpen"
+              type="button"
+              class="checkpoint__peer"
+              @click="openPeerByUser"
+            >问伴学</button>
           </div>
+          <!-- 越过小测的后果说明（2026-11-06）：出题闸门在后端是硬拦
+               （teaching-checkpoint.ts「已有 pendingCheckpoint 就不再出题」），
+               用户不答直接继续聊 → 本节后面一道新小测都不会再出，而界面原先零提示。
+               触发取「有待答小测时用户又发了一条消息」这一确定信号，不引入计时器。 -->
+          <p v-if="checkpointWalkedPast" class="checkpoint__aside">
+            这道题先留着：答完或跳过之后，本节才会出新的小测。
+          </p>
           </div>
         </Transition>
 
@@ -453,11 +684,54 @@
             <div class="gate__body">
               <strong>{{ settleBlock.title }}</strong>
               <p>{{ settleBlock.message }}</p>
+              <p v-if="settleBlock.guide" class="gate__guide">{{ settleBlock.guide }}</p>
             </div>
             <div class="gate__actions">
               <button type="button" class="gate__go" @click="jumpToSettleGate">{{ settleBlock.actionLabel }}</button>
+              <!-- 活力兜底（2026-11-03 真人走查）：这位老师每轮都以提问收尾，「末问未答」不是学员
+                   的动作能满足的状态——连答 4 轮才等到一次不问的回应，期间结算一直被拒。
+                   给一颗明确的确认按钮：点了照样结算，那一问会被写进总结的「待验证」清单。
+                   只在末问这一类门禁上出现（未答小测/末次检查答错仍硬拦，那些学员自己能解决）。 -->
+              <button
+                v-if="settleBlock.code === 'FINALIZATION_OPEN_QUESTION'"
+                type="button"
+                class="gate__still"
+                @click="settleAnyway"
+              >仍然完成结算</button>
+              <!-- 持久出口（2026-11-21）：所有收束门禁都给同一颗「结束学习（不计入完成）」。
+                   服务端 end_only 以 allowOpenQuestion 豁免全部收束判据，任何门禁下都可用——
+                   不再让「结束学习」只存在于某一类 409 的说明文字里。 -->
+              <button
+                type="button"
+                class="gate__end"
+                :disabled="finalizing || actionBusy"
+                @click="endSession"
+              >{{ END_WITHOUT_FINISH_LABEL }}</button>
               <button type="button" class="gate__close" aria-label="关闭提示" @click="dismissSettleGate">✕</button>
             </div>
+          </div>
+        </Transition>
+
+        <!-- 结束提示：完成条件已满足时，不让「可以收课了」只藏在页头一颗小按钮里。
+             门禁/结算浮层出现时让位，避免同一屏三条指令抢焦点。 -->
+        <Transition name="gate-pop">
+          <div v-if="showReadyBanner" class="ready" role="region" aria-label="本节完成提示">
+            <div class="ready__body">
+              <strong>{{ allKpMastered ? '本节知识点已全部掌握' : '本节目标已达成' }}</strong>
+              <span>已完成本节核心检验。可以完成本节，系统会生成本次学习总结。</span>
+            </div>
+            <button type="button" class="btn-primary ready__go" @click="completeAndSettle()">完成本节</button>
+          </div>
+        </Transition>
+
+        <!-- 知识点已学完但契约未过：说明还差课末终检，而不是摆一颗点了必被 409 拒绝的「完成本节」 -->
+        <Transition name="gate-pop">
+          <div v-if="showFinishBlocked" class="ready ready--blocked" role="region" aria-label="本节完成提示">
+            <div class="ready__body">
+              <strong>{{ finishBlockedTitle }}</strong>
+              <span>{{ finishBlockedText }}</span>
+            </div>
+            <button type="button" class="btn-ghost ready__go" @click="goAnswerFinishGate">继续练习</button>
           </div>
         </Transition>
 
@@ -468,7 +742,9 @@
             <div class="settle__card">
               <span class="settle__ring"><i class="settle__spin"></i></span>
               <h2 id="settle-title">正在完成课堂结算</h2>
-              <p class="settle__lead">{{ settleLead }}</p>
+              <!-- 副标题「正在关闭课堂并生成本次学习总结。」2026-11-06 撤除：它与步骤列表第 1 项
+                   （同名的「关闭课堂并生成本次总结」）只差两个字，标题下方再抄一遍；
+                   结算阶段 1→2 的推进本来就由步骤行的 done/active 状态表达。 -->
               <ol class="settle__steps">
                 <li
                   v-for="s in settleSteps"
@@ -493,24 +769,63 @@
 
         <!-- 输入区 -->
         <div class="composer">
+          <!-- 待发图片预览（发送前 chips）：小图 + 删除按钮；send() 即把图片移交 doSend 并清空，
+               气泡侧用同一份数据乐观渲染。上限 4 张（视觉通道契约）。 -->
+          <div v-if="pendingImages.length" class="composer__pending" role="list" aria-label="待发送图片">
+            <span v-for="p in pendingImages" :key="p.id" class="composer__pending-item" role="listitem">
+              <img :src="p.url" alt="待发送图片" />
+              <button
+                type="button"
+                class="composer__pending-del"
+                title="移除这张图片"
+                aria-label="移除这张图片"
+                @click="removePendingImage(p.id)"
+              >✕</button>
+            </span>
+            <span class="composer__pending-note">{{ pendingImages.length }} / 4</span>
+          </div>
+          <!-- #224：本页编辑器与编辑态 textarea 共用 800 上限，后端在
+               backend/src/routes/ai-teaching.routes.ts 以 TEACHING_MESSAGE_MAX_CHARS=800
+               同口径强制（超限 400）；改一处必须同步改另一处。 -->
           <div class="composer__box">
+            <!-- 图片入口（用户发图给 AI 导师，模型支持视觉）：点击选文件，Ctrl+V 粘贴走 onComposerPaste -->
+            <button
+              type="button"
+              class="composer__img-btn"
+              title="添加图片（最多 4 张，也可直接 Ctrl+V 粘贴）"
+              aria-label="添加图片"
+              :disabled="completed || finalizing"
+              @click="pickImages"
+            ><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg></button>
+            <!-- 隐藏文件入口：选完清 value，同一张图可再次选择 -->
+            <input
+              ref="imageInputEl"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              multiple
+              hidden
+              @change="onPickImageFiles"
+            />
             <textarea
               ref="composerEl"
               v-model="input"
               class="composer__textarea"
               rows="1"
               maxlength="800"
-              :disabled="completed"
-              placeholder="随时提问，或说说你的理解…"
+              :disabled="completed || finalizing"
+              :placeholder="checkpoint && !completed ? '小测请在题目卡作答。这里也可以提问…' : exitTicket?.status === 'pending' ? '在这里独立回答课末题，写下答案和思路…' : '写下你的答案、思路，或具体卡住的地方…'"
               @input="interactionMeta.onInput(input.length)"
               @keydown.enter.exact.prevent="send"
+              @paste="onComposerPaste"
             ></textarea>
-            <span class="composer__count">{{ input.length }} / 800</span>
+            <!-- 字数只在接近上限时出现（2026-11-06 走查）：没打字时右侧常年顶着「0 / 800」
+                 是纯噪音；600 字起渐进显示，够用户在撞 800 之前看到余量 -->
+            <span v-if="input.length > 600" class="composer__count">{{ input.length }} / 800</span>
             <!-- 发送/停止 同位置切换：导师流式中变停止（checkpointPending 判定中不可停止，保持禁用） -->
             <span
               v-if="!typing"
               class="composer__send"
-              :class="{ 'composer__send--off': !input.trim() || checkpointPending || completed }"
+              :class="{ 'composer__send--off': (!input.trim() && !pendingImages.length) || checkpointPending || completed }"
               role="button"
               tabindex="0"
               aria-label="发送"
@@ -547,15 +862,24 @@
             <span class="finish__ring">
               <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>
             </span>
-            <h2>本节完成</h2>
+            <h2>{{ finishHeading }}</h2>
+            <p v-if="finishAction === 'end_only'" class="finish__notcounted">
+              本次不计入完成，任务进度与里程碑保持不变。
+            </p>
             <p>{{ wrapupText || '这次学习已经记录。' }}</p>
             <div v-if="finishStats.length" class="finish__stats">
               <span v-for="(s, i) in finishStats" :key="i"><b>{{ s.value }}</b>{{ s.label }}</span>
             </div>
+            <!-- 课堂契约报告：主线覆盖/独立证据/停车区（2026-11-19） -->
+            <p v-if="lessonContract && contractCoreKcs.length" class="finish__contract">
+              本节验证：{{ contractCoveredCount }}/{{ contractCoreKcs.length }} 个重点已有正确作答记录
+              <template v-if="lessonReport"> · 独立答对 {{ independentProgressLabel }}</template>
+              <template v-if="contractParkingLot.length"> · {{ contractParkingLot.length }} 个问题留待课后探索</template>
+            </p>
             <div class="finish__actions">
-              <span class="btn-primary" role="button" tabindex="0" @click="goBack" @keydown.enter="goBack" @keydown.space.prevent="goBack">回到路径详情</span>
+              <span v-if="evaluationUrl" class="btn-primary" role="button" tabindex="0" @click="goEvaluation" @keydown.enter="goEvaluation" @keydown.space.prevent="goEvaluation">查看学习反馈</span>
               <span v-if="!isReviewMode && !extensionMode" class="btn-ghost" role="button" tabindex="0" @click="startExtension" @keydown.enter="startExtension" @keydown.space.prevent="startExtension">延伸学习</span>
-              <span v-if="evaluationUrl" class="btn-ghost" role="button" tabindex="0" @click="goEvaluation" @keydown.enter="goEvaluation" @keydown.space.prevent="goEvaluation">查看学习反馈</span>
+              <span :class="evaluationUrl ? 'btn-ghost' : 'btn-primary'" role="button" tabindex="0" @click="goBack" @keydown.enter="goBack" @keydown.space.prevent="goBack">回到路径详情</span>
             </div>
             <!-- 手动结算成功后自动进入反馈（用户复测：结算完停在原地，误以为没反应）。
                  保留倒计时与「留在此页」，延伸学习等出口不被自动跳转吃掉。 -->
@@ -567,19 +891,70 @@
         </div>
         </Transition>
       </section>
+      <!-- 桌面常驻板书区（2026-11-26 空间邻近）：有板书的任务课在宽屏下左板右聊，
+           讲解句与它指的行同屏；窄屏仍用阶段条里的「板书」弹层（不挤压对话）。 -->
+      <aside v-if="hasSideRail" class="boardrail" aria-label="课堂辅助区">
+        <div class="boardrail__head">
+          <div v-if="currentBoard && openingMaterial" class="boardrail__tabs" role="tablist" aria-label="辅助工作区">
+            <button
+              type="button"
+              role="tab"
+              class="boardrail__tab"
+              :class="{ 'boardrail__tab--on': boardTab === 'board' }"
+              :aria-selected="boardTab === 'board'"
+              @click="boardTab = 'board'"
+            >板书</button>
+            <button
+              type="button"
+              role="tab"
+              class="boardrail__tab"
+              :class="{ 'boardrail__tab--on': boardTab === 'material' }"
+              :aria-selected="boardTab === 'material'"
+              @click="boardTab = 'material'"
+            >材料</button>
+          </div>
+          <span v-else-if="openingMaterial" class="boardrail__title">本课材料</span>
+          <span v-else class="boardrail__title">本课板书</span>
+          <span v-if="!currentBoard && openingMaterial" class="boardrail__focus">对照阅读</span>
+          <span v-else-if="boardTab === 'board' && boardFocusLabel" class="boardrail__focus">{{ boardFocusLabel }}</span>
+        </div>
+        <p v-if="(boardTab === 'material' || !currentBoard) && openingMaterial" class="boardrail__hint">随讲解对照查看，不必一口气读完</p>
+        <p v-else-if="boardTab === 'board' && boardPhaseHint" class="boardrail__hint">{{ boardPhaseHint }}</p>
+        <div class="boardrail__body">
+          <div v-if="(boardTab === 'material' || !currentBoard) && openingMaterial" class="boardrail__material">
+            <div v-if="openingMaterial.title" class="boardrail__material-head">{{ openingMaterial.title }}</div>
+            <pre class="boardrail__material-body">{{ openingMaterial.text }}</pre>
+          </div>
+          <TeachingFigure v-else-if="currentBoard" :figure="currentBoard" :focus-segment="boardFocusSegment" />
+        </div>
+        <div v-if="currentBoard && boardTab === 'board' && boardAnchorItems.length && !completed" class="boardrail__anchors">
+          <span class="boardrail__anchors-label">点条目追问</span>
+          <div class="boardrail__anchors-list">
+            <button
+              v-for="item in boardAnchorItems"
+              :key="item"
+              type="button"
+              class="boardrail__anchor-chip"
+              @click="quoteBoardItem(item)"
+            >{{ item }}</button>
+          </div>
+        </div>
+      </aside>
     </div>
 
-    <!-- 伴学浮窗：小启（独立角色，暖橙系）；不占主对话区，可回复、可收起成悬浮球 -->
+    <!-- 伴学浮窗：问流伴学（平台蓝，独立于导师对话）；不占主对话区，可回复、可收起成悬浮球 -->
+    <div v-if="peerOpen" class="peer-backdrop" aria-hidden="true" @click="minimizePeer"></div>
     <Transition name="peer-pop">
-      <div v-if="peerOpen && peerItems.length" class="peerdock" role="dialog" aria-label="小启伴学" aria-live="polite">
+      <div v-if="peerOpen" class="peerdock" role="dialog" aria-label="问流伴学" aria-live="polite">
         <div class="peerdock__head">
           <span class="peerdock__avatar" aria-hidden="true">
-            <span class="peerdock__avatar-q">Q</span>
+            <svg class="peerdock__avatar-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/>
+            </svg>
           </span>
           <div class="peerdock__title">
             <span class="peerdock__name">
-              <strong>小启</strong>
-              <span class="peerdock__tag">伴学伙伴</span>
+              <strong>问流伴学</strong>
             </span>
             <span class="peerdock__status">
               <i class="peerdock__status-dot"></i>{{ peerHeadline }}
@@ -590,6 +965,9 @@
           </button>
         </div>
         <div ref="peerScrollEl" class="peerdock__scroll">
+          <div v-if="!peerItems.length && !peerSending" class="peerdock__empty">
+            卡在哪一步了？可以直接问我思路或举个例子，我陪你一起拆。
+          </div>
           <div v-for="(p, i) in peerItems" :key="i" class="peerdock__msg" :class="`peerdock__msg--${p.role}`">
             <div class="peerdock__bubble" v-html="formatMessage(p.text)"></div>
             <template v-if="p.role === 'peer'">
@@ -603,27 +981,32 @@
                   @click="sendPeerDirect(q)"
                 >{{ q }}</button>
               </div>
-              <div class="peerdock__meta">
-                <span v-if="strategyLabelOf(p)" class="peerdock__strategy">{{ strategyLabelOf(p) }}</span>
-                <small>小启 · {{ p.time }}</small>
-              </div>
             </template>
-            <small v-else>你 · {{ p.time }}</small>
           </div>
           <div v-if="peerSending" class="peerdock__msg peerdock__msg--peer">
             <div class="peerdock__bubble peerdock__bubble--typing"><i></i><i></i><i></i></div>
           </div>
-          <div class="peerdock__ai-note"><AiContentNote /></div>
         </div>
+        <!-- 输入条与主界面同形（2026-11-06 走查）：原来是外挂一颗咖啡色椭圆「发送」文字钮，
+             现在发送键内嵌在输入框右端，圆形成一颗图标钮 -->
         <div class="peerdock__input">
           <input
             v-model="peerInput"
             type="text"
             maxlength="500"
-            placeholder="和小启聊聊你的卡点…"
+            placeholder="和伴学聊聊你的卡点…"
             @keydown.enter.exact.prevent="sendPeer"
           />
-          <button type="button" :disabled="!peerInput.trim() || peerSending" @click="sendPeer">发送</button>
+          <button
+            type="button"
+            class="peerdock__send"
+            :disabled="!peerInput.trim() || peerSending"
+            aria-label="发送"
+            title="发送"
+            @click="sendPeer"
+          >
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M3 20v-6l8-2-8-2V4l19 8z"/></svg>
+          </button>
         </div>
       </div>
     </Transition>
@@ -631,11 +1014,16 @@
       v-if="!peerOpen && peerItems.length"
       type="button"
       class="peerfab"
-      aria-label="打开小启伴学"
+      :class="{ 'peerfab--quiz': !!checkpoint, 'peerfab--gate': !!settleBlock, 'peerfab--ready': lessonReadyToFinish || showFinishBlocked }"
+      aria-label="打开问流伴学"
       @click="openPeerByUser"
     >
-      <span class="peerfab__q" aria-hidden="true">Q</span>
+      <svg class="peerfab__icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/>
+      </svg>
+      <span class="peerfab__label" aria-hidden="true">伴学</span>
       <i v-if="peerUnread" class="peerfab__dot"></i>
+      <span v-if="peerUnread" class="peerfab__hint" role="status">伴学有新消息</span>
     </button>
     <!-- 教师补充材料弹层（批次 E） -->
     <div v-if="supplementPreview.open" class="supmodal" @click.self="closeSupplement">
@@ -662,16 +1050,79 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useIsDark } from '@/composables/useIsDark';
+import { ensureMermaidConfig } from '@/utils/mermaidTheme';
 
 const isDark = useIsDark();
 
-/* 菜单项与确认弹窗标题共用同一句，收成单源避免改一处漏一处 */
-const END_WITHOUT_FINISH_LABEL = '结束学习（不计入完成）';
+/* AI 气泡里的 ```mermaid 由 renderAiMessageHtml 转成 .mermaid 占位；v-html 不会等异步渲染，
+   故在消息 DOM 更新后由本页批量跑一次 mermaid.run。模块级单例 + 300ms 防抖：
+   流式期间内容不断变化，等稳定后再渲染，避免半截源码反复报错。 */
+type MermaidNode = HTMLElement & { __mermaidSrc?: string };
+let mermaidPromise: Promise<{ run: (opts: { nodes: HTMLElement[] }) => Promise<void>; initialize: (config: unknown) => void }> | null = null;
+let mermaidTimer: number | null = null;
+async function loadMermaid() {
+  if (!mermaidPromise) {
+    mermaidPromise = import('mermaid')
+      .then((mod) => mod.default as unknown as { run: (opts: { nodes: HTMLElement[] }) => Promise<void>; initialize: (config: unknown) => void })
+      .catch((error) => {
+        mermaidPromise = null;
+        throw error;
+      });
+  }
+  const mermaid = await mermaidPromise;
+  // 深色课堂里 Markdown 图也必须用 dark 主题；否则节点是浅色纸面，和气泡形成白块。
+  // 配置签名由 ensureMermaidConfig 统一去重，避免覆盖 TeachingDiagram 的自然尺寸配置。
+  ensureMermaidConfig(mermaid, { dark: isDark.value, lightTheme: 'default' });
+  return mermaid;
+}
+/** 课堂里所有 Markdown mermaid 占位（排除 TeachingDiagram 自己管理的结构图） */
+function mermaidNodes(): MermaidNode[] {
+  if (typeof document === 'undefined') return [];
+  const host = document.querySelector('.tutor');
+  if (!host) return [];
+  return Array.from(host.querySelectorAll<MermaidNode>('.mermaid')).filter((node) => !node.closest('.teaching-diagram'));
+}
+/** 明暗切换后 Mermaid 不会自己换色：把源码放回占位节点，等下一轮重新 run */
+function resetMermaidNodes() {
+  for (const node of mermaidNodes()) {
+    if (!node.__mermaidSrc) continue;
+    node.removeAttribute('data-processed');
+    node.textContent = node.__mermaidSrc;
+  }
+}
+async function renderMermaidBubbles() {
+  const nodes = mermaidNodes().filter((node) => !node.hasAttribute('data-processed'));
+  if (!nodes.length) return;
+  for (const node of nodes) {
+    if (!node.__mermaidSrc) node.__mermaidSrc = node.textContent || '';
+  }
+  try {
+    const mermaid = await loadMermaid();
+    await mermaid.run({ nodes });
+  } catch (error) {
+    console.warn('Mermaid render failed:', error);
+  }
+}
+function scheduleMermaidRender() {
+  if (mermaidTimer) window.clearTimeout(mermaidTimer);
+  mermaidTimer = window.setTimeout(() => {
+    void nextTick().then(renderMermaidBubbles);
+  }, 300);
+}
+watch(isDark, () => {
+  resetMermaidNodes();
+  scheduleMermaidRender();
+});
 
-import { useRoute, useRouter } from 'vue-router';
+/* 菜单项与确认弹窗标题共用同一句，收成单源避免改一处漏一处（与反馈页共用） */
+import { END_WITHOUT_FINISH_LABEL, resolveClosureGateCopy } from './closureGate';
+
+import * as VueRouter from 'vue-router';
+import { useOnline } from '@/composables/useOnline';
 import request, { API_BASE_URL } from '@/utils/api';
-import { aiTeachingAPI, createTeachingIdempotencyKey } from '@/api/aiTeaching';
+import { aiTeachingAPI, createTeachingIdempotencyKey, type TeachingMessageImage, type ExitTicket, type LessonContract, type LessonReport, type LessonPhaseSummary, type LessonPhaseName, type LessonPhaseStatePayload, type TeachingFigurePayload } from '@/api/aiTeaching';
 import { readMaterialSection } from '@/api/materials';
+import { CHAT_IMAGE_RULES, compressChatImage } from '@/utils/imageCompress';
 import AiContentNote from '@/components/AiContentNote.vue';
 import ImmersiveMenu from '@/components/ImmersiveMenu.vue';
 import { onTabRowKeydown } from '@/utils/rovingTablist';
@@ -679,8 +1130,9 @@ import MessageActions from '@/components/chat/MessageActions.vue';
 import TeachingDiagram from '@/components/TeachingDiagram.vue';
 import TeachingFigure from '@/components/TeachingFigure.vue';
 import { toast } from '@/utils/toast';
+import { resolveVisualScale } from '@/utils/zoom';
 import { useInteractionMeta } from '@/composables/useInteractionMeta';
-import { cachedMessageHtml, plainMessageHtml } from '@/utils/messageMarkdown';
+import { cachedMessageHtmlWithMermaid, plainMessageHtmlWithMermaid } from '@/utils/messageMarkdown';
 /* 代码块语法高亮（原型 .wf-code）：本页 AI 气泡走 htmlFor → renderAiMessageHtml（markdown-it），
    与 MarkdownRenderer 同一套 highlight.js，按需注册教学常用语言（避免全量语言包 ~1MB）。
    样式不引 hljs 主题 CSS——代码面板恒深，token 配色在本文件 :deep 里按原型 --tok-* 上色。 */
@@ -699,7 +1151,7 @@ import xml from 'highlight.js/lib/languages/xml';
 import yaml from 'highlight.js/lib/languages/yaml';
 import { askConfirm } from '@/views/admin-redesign/useConfirm';
 import { unwrap } from './unwrap';
-import { nowTime, isAutoRetryableSendError, type ChatMsg, type ChatSupplement } from './learningChat';
+import { nowTime, formatMsgTime, isAutoRetryableSendError, type ChatMsg, type ChatSupplement } from './learningChat';
 import MkGraph from '@/components/mk/MkGraph.vue'
 import type { MkGraphNode, MkGraphEdge } from '@/components/mk/MkGraph.vue'
 import MkLoading from '@/components/mk/MkLoading.vue'
@@ -729,9 +1181,10 @@ hljs.registerAliases(['yml'], { languageName: 'yaml' });
 hljs.registerAliases(['c++', 'hpp'], { languageName: 'cpp' });
 hljs.registerAliases(['txt', 'text'], { languageName: 'plaintext' });
 
-const route = useRoute();
-const router = useRouter();
-const taskId = String(route.params.taskId || '');
+const route = VueRouter.useRoute();
+const router = VueRouter.useRouter();
+const { online } = useOnline();
+const taskId = computed(() => String(route.params.taskId || ''));
 const isReviewMode = computed(() => route.query.mode === 'review');
 /** 延伸学（#124）：从完成浮层进入，基于已完成的本课做额外学习；不结算任务。用 ref 而非 computed——
  *  进入延伸课时只改 URL 不触发路由重载，刷新后靠 ?mode=extension 恢复。 */
@@ -739,9 +1192,22 @@ const extensionMode = ref(route.query.mode === 'extension');
 
 /** 按模式开课：常规 / 复习 / 延伸（三处调用点共用，避免各写一份三元）。 */
 function startSessionByMode() {
-  if (isReviewMode.value) return aiTeachingAPI.startReviewSession(taskId);
-  if (extensionMode.value) return aiTeachingAPI.startExtensionSession(taskId);
-  return aiTeachingAPI.startSession(taskId);
+  if (isReviewMode.value) return aiTeachingAPI.startReviewSession(taskId.value);
+  if (extensionMode.value) return aiTeachingAPI.startExtensionSession(taskId.value);
+  // 闭卷模式（2026-11-23 同轮复调配套）：用户级偏好存 localStorage，开课时随创建参数下发
+  return aiTeachingAPI.startSession(taskId.value, undefined, { allowWebSupplement: webSupplementAllowed.value });
+}
+
+/* 联网补充资料开关（闭卷模式，2026-11-23）：默认开；关掉 = 本节课老师不联网查资料，
+   只按主线资料与通用知识教学——服务传了自有讲义/红皮书、严禁公网杂音的学习者。
+   存 localStorage（'1'/'0'），开课时随 session 创建参数固化进会话；本页 ⋯ 菜单可改，
+   改动对**下一节课**生效（当前会话已按开课时设定执行）。 */
+const WEB_SUPPLEMENT_KEY = 'wenflow_allow_web_supplement';
+const webSupplementAllowed = ref(localStorage.getItem(WEB_SUPPLEMENT_KEY) !== '0');
+function toggleWebSupplement(): void {
+  webSupplementAllowed.value = !webSupplementAllowed.value;
+  localStorage.setItem(WEB_SUPPLEMENT_KEY, webSupplementAllowed.value ? '1' : '0');
+  toast.info(webSupplementAllowed.value ? '已开启联网查资料（下节课生效）' : '已关闭联网查资料，切为闭卷模式（下节课生效）');
 }
 const interactionMeta = useInteractionMeta();
 
@@ -789,6 +1255,12 @@ function onKpDocClick(e: MouseEvent) {
    菜单开着时由 ImmersiveMenu 在 document 层 stopPropagation，本处理器收不到。 */
 function onPageKeydown(e: KeyboardEvent) {
   if (e.key !== 'Escape') return;
+  // 板书放大层在场：Esc 只关它
+  if (boardOpen.value) {
+    e.preventDefault();
+    boardOpen.value = false;
+    return;
+  }
   // 补充资料弹层在场：Esc 只关弹层
   if (supplementPreview.value.open) {
     e.preventDefault();
@@ -827,6 +1299,21 @@ function onPageKeydown(e: KeyboardEvent) {
 /* ---------- 基础 ---------- */
 const taskTitle = ref('');
 const pathName = ref('');
+/** 本节在当前阶段的序号（「第 N / M 节」）。数据来自任务详情自带的 milestones.subtasks，
+    不新增请求；拿不到（旧数据/直进课堂）就不渲染，不猜。 */
+const stageProgress = ref<{ index: number; total: number } | null>(null);
+function updateStageProgress(task: Record<string, any> | null) {
+  const list = task?.milestones?.subtasks
+    || task?.milestone?.subtasks
+    || task?.week?.subtasks;
+  if (!Array.isArray(list) || list.length < 2) {
+    stageProgress.value = null;
+    return;
+  }
+  const tid = String(route.params.taskId || '');
+  const idx = list.findIndex((s: Record<string, any>) => String(s?.id || '') === tid);
+  stageProgress.value = idx >= 0 ? { index: idx + 1, total: list.length } : null;
+}
 const pathId = ref('');
 const session = ref<{ sessionId: string; revision: number } | null>(null);
 const initing = ref(true);
@@ -871,11 +1358,6 @@ const settleSlowHint = computed(() =>
     ? '仍在处理，完成后会自动进入学习反馈'
     : settleElapsedSec.value >= 30 ? '总结生成中' : ''
 )
-const settleLead = computed(() =>
-  settleStage.value === 'settle'
-    ? '课堂已结束，正在结算任务与路径进度。'
-    : '正在关闭课堂并生成本次学习总结。'
-)
 const settleSteps = computed<Array<{ key: string; label: string; state: 'done' | 'active' | 'pending' }>>(() => {
   const stage = settleStage.value
   const steps: Array<{ key: string; label: string; state: 'done' | 'active' | 'pending' }> = [
@@ -888,8 +1370,8 @@ const settleSteps = computed<Array<{ key: string; label: string; state: 'done' |
   return steps
 })
 const settleNote = computed(() => settleAutoEnter.value
-  ? '学习总结由 AI 生成，通常需要 30–60 秒。完成后会自动进入学习反馈，请不要关闭页面。'
-  : '学习总结由 AI 生成，通常需要 30–60 秒。完成后会显示本次学习总结，请不要关闭页面。')
+  ? '约需 30–60 秒，完成后会自动进入学习反馈，请勿关闭页面。'
+  : '约需 30–60 秒，完成后会显示本次学习总结，请勿关闭页面。')
 function startSettleProgress(mode: 'complete' | 'end', autoEnter: boolean) {
   settleMode.value = mode
   settleAutoEnter.value = autoEnter
@@ -922,48 +1404,59 @@ function onFinalizeProgress(state: {
 /* ---------- 结算门禁（409）常驻提示 ----------
    后端 teaching-closure 的三个「现在不能结」错误码原本只落 toast（约 4s 消失）。
    这类信息不是通知而是前置条件，必须留到用户真的做完（发出回复 / 收起检查点）。 */
-type SettleGateAction = 'composer' | 'checkpoint'
+type SettleGateAction = 'composer' | 'checkpoint' | 'dismiss'
 interface SettleGate {
   code: string
   title: string
   message: string
+  /** 按 409 原因细分的引导：为什么又被拦 + 现在该做什么（回答 / 等老师讲完这一轮再来结算） */
+  guide?: string
   action: SettleGateAction
   actionLabel: string
+  /** 服务端 409 亲口拒绝（finish catch）才算 true：这类门禁不能被本地的检查点收卡顺手清掉 */
+  server?: boolean
 }
 const settleBlock = ref<SettleGate | null>(null)
-const SETTLE_GATE_COPY: Record<string, { title: string; action: SettleGateAction; actionLabel: string }> = {
-  FINALIZATION_OPEN_QUESTION: { title: '先回答老师的问题', action: 'composer', actionLabel: '去回答' },
-  FINALIZATION_PENDING_CHECKPOINT: { title: '先完成这道小测', action: 'checkpoint', actionLabel: '去作答' },
-  FINALIZATION_LAST_CHECKPOINT_FAILED: { title: '先把最后一道小测处理完', action: 'checkpoint', actionLabel: '去查看' }
-}
-function showSettleGate(code: string, message: string) {
-  const copy = SETTLE_GATE_COPY[code] || {
-    title: '课堂还有未完成的问答',
-    action: 'composer' as SettleGateAction,
-    actionLabel: '去看看'
-  }
+function showSettleGate(code: string, message: string, server = false) {
+  const copy = resolveClosureGateCopy(code)
   settleBlock.value = {
     code,
     title: copy.title,
     action: copy.action,
     actionLabel: copy.actionLabel,
-    message: message || '先完成课内问答，再结束课堂。'
+    message: message || '先完成课内问答，再结束课堂。',
+    guide: copy.guide,
+    server
   }
 }
 function dismissSettleGate() {
   settleBlock.value = null
 }
-/** 门禁提示的去向：老师末问 → 焦点回输入区；检查点 → 滚到卡片并聚焦第一个控件 */
+/** 门禁提示的去向：老师末问 → 焦点回输入区；检查点 → 滚到卡片并聚焦第一个控件；纯提示类 → 关掉 */
 function jumpToSettleGate() {
   const block = settleBlock.value
   if (!block) return
+  if (block.action === 'dismiss') {
+    dismissSettleGate()
+    return
+  }
   if (block.action === 'checkpoint') {
     checkpointEl.value?.scrollIntoView({ block: 'center', behavior: 'smooth' })
     const target = checkpointEl.value?.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')
     target?.focus({ preventScroll: true })
     return
   }
-  composerEl.value?.focus()
+  /* composer 出口（2026-11-28 走查）：只 focus 不滚动——输入框常在视口外，导师的
+     课末题又被留在消息流底部，点击后页面纹丝不动，读作「按钮没反应」。复用
+     goAnswerFinishGate：把最后一条教师消息带回视野 + 焦点交给输入框，两件事都有可见变化。 */
+  goAnswerFinishGate()
+}
+
+/** 契约未过时把最后一条教师消息（通常就是课末终检题）带回视野，并把焦点交给输入框 */
+function goAnswerFinishGate() {
+  const nodes = document.querySelectorAll<HTMLElement>('.tutor__scroll .msg--ai')
+  nodes[nodes.length - 1]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  composerEl.value?.focus({ preventScroll: true })
 }
 
 /* ---------- 结算成功后的自动进入反馈 ----------
@@ -988,6 +1481,8 @@ function scheduleEvaluationRedirect() {
   }, 1000)
 }
 
+const isLocked = computed(() => /尚未解锁|未解锁|前置阶段|locked/i.test(initError.value || ''));
+
 const friendlyError = computed(() => {
   const raw = initError.value || '';
   if (/429|Insufficient|insufficient|余额|额度|quota/i.test(raw)) {
@@ -1005,11 +1500,18 @@ const friendlyError = computed(() => {
    失败显式（三态纪律）：错误态改红字「连接失败」；点「重新尝试」成功（initError 清空）
    自动回到「连接中/学习中」流转。 */
 const liveState = computed(() => {
-  if (initError.value) return '连接失败';
+  if (initError.value) return isLocked.value ? '未解锁' : '连接失败';
   return session.value ? '学习中' : '连接中';
 });
 
 const msgs = ref<ChatMsg[]>([]);
+// mermaid 占位渲染：等消息内容稳定 300ms 后再跑（见文件上方 scheduleMermaidRender）。
+// 必须放在 msgs 声明之后：watch 的 getter 会同步求值，提前注册会撞上 TDZ。
+watch(
+  () => msgs.value.map((m) => `${m.id}:${String(m.text || '').length}`).join('|'),
+  scheduleMermaidRender,
+  { flush: 'post' }
+);
 let msgSeq = 0;
 function pushMsg(m: ChatMsg): ChatMsg {
   const withId: ChatMsg = { ...m, id: m.id ?? `lm_${Date.now().toString(36)}_${++msgSeq}` };
@@ -1084,13 +1586,242 @@ const confusionDeltas = computed<string[][]>(() => {
   });
 });
 const quickReplies = ref<string[]>([]);
+/** 开场材料卡（2026-11-27）：材料从老师气泡里拆出来，作为独立引用卡渲染。 */
+const openingMaterial = ref<{ title?: string; text: string } | null>(null);
+/**
+ * 快捷回复的显示文案（2026-11-11 实机走查，2026-11-25 再修）：
+ * - 服务端旧数据可能把长标签截成「先讲「同一问题下两…」」——带省略号的残词绝不能
+ *   原样作为用户消息发出去（实机事故：学生发了「先讲「同一问题下两…」」，而屏幕上
+ *   从未出现过这个概念）。展示压成动作名，发送改写成「这一回合」。
+ * - 完整但过长的概念名只在展示侧压缩，title 保留原文，发送仍用全文。
+ */
+function replyLabel(text: string): string {
+  const t = String(text || '').trim();
+  if (/…|\.{3}/.test(t)) {
+    if (/^先讲/.test(t)) return '先讲这一条';
+    if (/^拿/.test(t)) return '拿它练一小步';
+    if (/^回顾/.test(t)) return '回顾上次的内容';
+  }
+  const quoted = t.match(/^(先讲|拿|让我先判断)「([^」]+)」(.*)$/);
+  if (quoted && quoted[2].length > 8) {
+    return `${quoted[1]}「${quoted[2].slice(0, 8)}…」${quoted[3]}`;
+  }
+  return t;
+}
+
+/** 快捷按钮真正发出去的文本：旧数据里的截断残词改写成不带隐藏名字的动作 */
+function replySendText(text: string): string {
+  const t = String(text || '').trim();
+  if (!/…|\.{3}/.test(t)) return t;
+  if (/^先讲/.test(t)) return '先讲这一回合';
+  if (/^拿/.test(t)) return '拿这一回合试一小步';
+  if (/^回顾/.test(t)) return '回顾上次的内容';
+  return t.replace(/「[^」]*…[^」]*」/g, '这一回合');
+}
 /** 开场摸底引导（opening.question 收敛进行动台面板的一行小字，不再单独成待答气泡）；仅在有动作选项时收进面板 */
 const openingQuestion = ref('');
 /** 开场景卡片（后端 session.scene）：resumed/new 的恢复·接续·重学·复习信息，取代模板双气泡 */
 const openingScene = ref<Record<string, any> | null>(null);
+/** 学员开始互动/进入小测后，把开场大卡折叠成一行摘要，避免挤压对话与小测 */
+const sceneCollapsed = ref(false);
+function collapseOpeningScene() {
+  if (openingScene.value && !openingSceneDone.value) sceneCollapsed.value = true;
+}
 /** 卡片已被用户处理（点主按钮/关闭）后不再展示 */
 const openingSceneDone = ref(false);
 const knowledgePoints = ref<Array<Record<string, any>>>([]);
+/** 课堂契约与实时报告（2026-11-19）：最低必须完成集 + 支线预算 + 停车区。 */
+const lessonContract = ref<LessonContract | null>(null);
+const lessonAnchor = computed(() => lessonContract.value?.anchor ?? null);
+const lessonReport = ref<LessonReport | null>(null);
+const exitTicket = ref<ExitTicket | null>(null);
+const branchInfo = ref<{
+  kind: string;
+  need: string;
+  active: string | null;
+  remaining: number;
+  parkingLot: Array<{ at: string; topic: string; studentWords?: string | null }>;
+} | null>(null);
+/** 最近一轮讲师点到的知识点名：续接快选据此写具体动作，避免「继续往下讲」这类无内容空话 */
+const lastTaughtPoint = ref('');
+/**
+ * 课堂阶段摘要（课堂阶段协议，2026-11-26）：课的结构由系统定（点名 → 分段建构 → 整合 → 迁移 → 审错 → 收束）。
+ * 回合/提交响应带摘要；刷新后从会话详情的 teachingState.lessonPhase 还原。协议未生效的课堂为 null（不显示阶段条）。
+ */
+const lessonPhase = ref<LessonPhaseSummary | null>(null);
+/** 板书高亮：建构阶段当前段号（1 基）；其它阶段为 null（不亮） */
+const boardFocusSegment = computed<number | null>(() => {
+  const summary = lessonPhase.value;
+  const segment = Number(summary?.segment);
+  return summary?.phase === 'build' && Number.isInteger(segment) && segment > 0 ? segment : null;
+});
+/** 板书区右上角的定位语：建构阶段写段号，其它阶段写阶段名 */
+const boardFocusLabel = computed(() => {
+  const summary = lessonPhase.value;
+  if (!summary) return '';
+  if (completed.value || lessonReadyToFinish.value) return '完成';
+  if (boardFocusSegment.value) return `第 ${boardFocusSegment.value}/${summary.segmentCount || boardFocusSegment.value} 段`;
+  return summary.label || '';
+});
+const boardPhaseHint = computed(() => {
+  if (completed.value || lessonReadyToFinish.value || lessonPhase.value?.phase === 'close') {
+    return '整课知识骨架复盘，可对照总结回顾';
+  }
+  const phase = lessonPhase.value?.phase;
+  if (phase === 'orient') return '先认清板上核心部件，不用急着记结论';
+  if (phase === 'build') return '顺着板面骨架，把前后关系串起来';
+  if (phase === 'integrate') return '把各条分线合回同一张完整结构';
+  if (phase === 'audit') return '对照板面，找出最容易判断错的环节';
+  if (phase === 'transfer') return '带着这套骨架，去判断新的情境';
+  return '';
+});
+/** 板书放大层（常驻入口在顶部阶段条） */
+const boardOpen = ref(false);
+const boardAnchorItems = computed<string[]>(() => {
+  const board = currentBoard.value;
+  if (!board || !board.spec || typeof board.spec !== 'object') return [];
+  const spec = board.spec as Record<string, unknown>;
+  const raw: string[] = [];
+  if (board.kind === 'matrix') {
+    const labels = Array.isArray(spec.rowLabels) ? spec.rowLabels : [];
+    const revealed = Array.isArray(spec.rowRevealed) ? spec.rowRevealed : null;
+    const anyRevealed = revealed ? revealed.some((v) => v === true) : false;
+    labels.forEach((label, idx) => {
+      if (typeof label !== 'string' || !label.trim()) return;
+      if (!revealed || !anyRevealed || revealed[idx] === true) raw.push(label.trim());
+    });
+  } else if (board.kind === 'state-strip') {
+    const frames = Array.isArray(spec.frames) ? spec.frames : [];
+    const revealed = Array.isArray(spec.frameRevealed) ? spec.frameRevealed : null;
+    const anyRevealed = revealed ? revealed.some((v) => v === true) : false;
+    frames.forEach((frame, idx) => {
+      const label = frame && typeof frame === 'object' ? (frame as { label?: unknown }).label : null;
+      if (typeof label !== 'string' || !label.trim()) return;
+      if (!revealed || !anyRevealed || revealed[idx] === true) raw.push(label.trim());
+    });
+  } else if (board.kind === 'concept-map' || board.kind === 'cycle') {
+    const nodes = Array.isArray(spec.nodes) ? spec.nodes : [];
+    nodes.forEach((node) => {
+      const label = node && typeof node === 'object' ? (node as { label?: unknown }).label : null;
+      if (typeof label === 'string' && label.trim()) raw.push(label.trim());
+    });
+  } else if (board.kind === 'tree') {
+    const branches = Array.isArray(spec.branches) ? spec.branches : [];
+    branches.forEach((branch) => {
+      const label = branch && typeof branch === 'object' ? (branch as { label?: unknown }).label : null;
+      if (typeof label === 'string' && label.trim()) raw.push(label.trim());
+    });
+  } else if (board.kind === 'venn') {
+    (['left', 'right', 'overlap'] as const).forEach((side) => {
+      const part = spec[side];
+      const head = part && typeof part === 'object' ? (part as { head?: unknown }).head : null;
+      if (typeof head === 'string' && head.trim()) raw.push(head.trim());
+    });
+  }
+  return Array.from(new Set(raw)).slice(0, 6);
+});
+function quoteBoardItem(label: string) {
+  if (completed.value || finalizing.value) return;
+  const prefix = `关于「${label}」，`;
+  if (!input.value.trim()) {
+    input.value = prefix;
+  } else if (!input.value.includes(`「${label}」`)) {
+    input.value = `${input.value.trimEnd()} ${prefix}`;
+  }
+  nextTick(() => {
+    const el = composerEl.value;
+    if (el) {
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
+  });
+}
+const PHASE_LABELS: Array<{ phase: LessonPhaseName; label: string }> = [
+  { phase: 'orient', label: '点名' },
+  { phase: 'build', label: '建构' },
+  { phase: 'integrate', label: '整合' },
+  { phase: 'transfer', label: '迁移' },
+  { phase: 'audit', label: '审错' },
+  { phase: 'close', label: '完成' },
+];
+const phaseSteps = computed(() => {
+  const current = lessonPhase.value;
+  if (!current?.phase) return [];
+  // 单段小课跳过整合与审错（后端 compact 轨）
+  const steps = current.profile === 'compact'
+    ? PHASE_LABELS.filter((step) => step.phase !== 'integrate' && step.phase !== 'audit')
+    : PHASE_LABELS;
+  const effectivePhase: LessonPhaseName = (completed.value || lessonReadyToFinish.value) && steps.some((s) => s.phase === 'close')
+    ? 'close'
+    : current.phase;
+  const passed = new Set(current.passedPhases || []);
+  const currentIndex = steps.findIndex((item) => item.phase === effectivePhase);
+  return steps.map((step, index) => {
+    const done = step.phase !== effectivePhase && (passed.has(step.phase) || index < currentIndex);
+    const isCurrent = step.phase === effectivePhase;
+    return {
+      ...step,
+      done,
+      current: isCurrent,
+      detail: isCurrent && effectivePhase === 'build' && (current.segmentCount || 0) > 1
+        ? `${current.segment || 1}/${current.segmentCount}`
+        : '',
+    };
+  });
+});
+/** 会话详情里持久化的阶段状态 → 顶部阶段条用的摘要 */
+function phaseFromTeachingState(raw: unknown): LessonPhaseSummary | null {
+  const state = raw as LessonPhaseStatePayload | null | undefined;
+  const phase = state?.phase;
+  if (!phase || !PHASE_LABELS.some((step) => step.phase === phase)) return null;
+  const count = Array.isArray(state?.segments) ? state.segments.length : 0;
+  return {
+    phase,
+    profile: state?.profile === 'compact' || count <= 1 ? 'compact' : 'full',
+    segment: state?.segment,
+    segmentCount: count,
+    passedPhases: state?.passedPhases || [],
+    challengesUpheld: state?.challengesUpheld,
+  };
+}
+/**
+ * 整课板书：取对话流里**最后一块**板（板只随版本变化重发，最后一块就是当前版）。
+ * 它内联在某条较早的消息下，往下聊几轮就滚出视野——顶部阶段条据此给常驻的「板书」入口。
+ */
+const currentBoardIndex = computed(() => {
+  for (let i = msgs.value.length - 1; i >= 0; i -= 1) {
+    const figures = msgs.value[i].figures;
+    if (Array.isArray(figures) && figures.some((f) => f.board === true)) return i;
+  }
+  return -1;
+});
+const currentBoard = computed(() => {
+  const index = currentBoardIndex.value;
+  if (index < 0) return null;
+  return msgs.value[index].figures?.find((f) => f.board === true) ?? null;
+});
+const openingMaterialExpanded = ref(false);
+const isShortOpeningMaterial = computed(() => (openingMaterial.value?.text.length ?? 0) <= 320);
+const hasSideRail = computed(() => !!(currentBoard.value || openingMaterial.value));
+const boardTab = ref<'board' | 'material'>('board');
+watch([openingMaterial, currentBoard], ([mat, board], [prevMat, prevBoard]) => {
+  if (mat !== prevMat) {
+    openingMaterialExpanded.value = false;
+  }
+  if (mat && !board) {
+    boardTab.value = 'material';
+  } else if (board && !prevBoard) {
+    boardTab.value = 'board';
+  } else if (!mat) {
+    boardTab.value = 'board';
+  }
+}, { immediate: true });
+/** 内联到消息下的图：板书只留最新一块，其它图（一次性配图）照常 */
+function inlineFigures(m: ChatMsg, mi: number): TeachingFigurePayload[] {
+  const figures = Array.isArray(m.figures) ? m.figures : [];
+  if (currentBoardIndex.value < 0 || mi === currentBoardIndex.value) return figures;
+  return figures.filter((f) => f.board !== true);
+}
 /**
  * 「快选确认」出现条件：AI 本轮抛出了需要学习者表态的确认点（当前知识点的掌握边界）
  * - 有 checkpoint 客观验证时不出（避免与验证题重复）
@@ -1109,11 +1840,100 @@ const shouldAskSelfAssess = computed(() => {
 });
 
 const completed = ref(false);
+/** 本次收尾走的动作：end_only 不计入完成，完成浮层不能再说「本节完成」 */
+const finishAction = ref<'complete_task' | 'end_only' | 'complete_review' | null>(null);
+const finishHeading = computed(() => {
+  if (finishAction.value === 'end_only') return '本次学习已结束';
+  if (finishAction.value === 'complete_review' || isReviewMode.value) return '复习完成';
+  return '本节完成';
+});
+
+/* 讲解气泡（2026-11-02 用户定调「讲解归对话区」）：复用与正常发送同一条流式气泡机制——
+   首个 delta 建气泡、逐段追加，收尾时用整段正文补齐（覆盖非流式回退、以及流被截断的情况）。
+   小测卡从此只报判定；讲解不再在卡里播一遍又归档一遍。 */
+function appendExplanationDelta(delta: string) {
+  if (!delta) return;
+  let m = streamingBubbleIndex.value >= 0 ? msgs.value[streamingBubbleIndex.value] : undefined;
+  if (!m || m.role !== 'ai') {
+    pushMsg({ role: 'ai', text: '', time: nowTime() });
+    streamingBubbleIndex.value = msgs.value.length - 1;
+    m = msgs.value[streamingBubbleIndex.value];
+  }
+  if (!m) return;
+  m.text += delta;
+  if (nearBottom.value) void scrollDown();
+}
+function settleExplanation(fullText: string) {
+  const text = String(fullText || '');
+  const m = streamingBubbleIndex.value >= 0 ? msgs.value[streamingBubbleIndex.value] : undefined;
+  if (m?.role === 'ai') {
+    // 流式文本短于全文（被截断 / 只走到判定）→ 用全文补齐；不删已有内容
+    if (text && m.text.length < text.length) m.text = text;
+  } else if (text) {
+    pushMsg({ role: 'ai', text, time: nowTime() });
+  }
+  streamingBubbleIndex.value = -1;
+  if (nearBottom.value) void scrollDown();
+}
+
 const {
   checkpoint, selectedOptions, answerText, checkpointFeedback, checkpointPassed,
-  checkpointPending, checkpointSubmitting, checkpointStreaming, lastSettledReply,
+  checkpointPending, checkpointSubmitting, checkpointStreaming, lastSettledReply, lastAnswerEcho,
   toggleOption, dismissCheckpoint, submitCheckpoint, skipCheckpoint, disposeCheckpoint
-} = useCheckpointFlow(session, typing, completed)
+} = useCheckpointFlow(session, typing, completed, {
+  append: appendExplanationDelta,
+  settle: settleExplanation,
+}, (state) => {
+  /* 小测提交回合的契约四件套（2026-11-22 链路#1 走查实锤）：小测是拿证据的主通道，
+     首答即对后契约卡必须当场跳变——此前提交响应不带这四个字段，读数要等下一条
+     普通消息或刷新才跟上（库里 lessonReport 已 1/1，页面还挂 0/1）。与 applyTurnResult
+     的消息路径同一消费口径；缺席字段不动本地值。 */
+  if (state.lessonContract) lessonContract.value = state.lessonContract;
+  if (state.lessonReport) lessonReport.value = state.lessonReport;
+  if (state.exitTicket) exitTicket.value = state.exitTicket;
+  if (state.branch) branchInfo.value = state.branch;
+  if (state.lessonPhase !== undefined) lessonPhase.value = state.lessonPhase;
+  // 挂载提交回合产出的板书/结构图/配图到刚结算的那条导师回复，保证右侧/顶栏「板书」即时更新
+  if (state.figures?.length || state.diagrams?.length || state.images?.length) {
+    const lastAi = [...msgs.value].reverse().find((m) => m.role === 'ai');
+    if (lastAi) {
+      if (state.figures?.length) lastAi.figures = state.figures;
+      if (state.diagrams?.length) lastAi.diagrams = state.diagrams;
+      if (state.images?.length) lastAi.images = state.images;
+    }
+  }
+  if (Array.isArray(state.knowledgePoints) && state.knowledgePoints.length) {
+    knowledgePoints.value = state.knowledgePoints;
+    if (state.knowledgePoint) lastTaughtPoint.value = String(state.knowledgePoint);
+    const cc = state.confirmCheck;
+    confirmCheck.value = (!state.reArmed && !state.isCompletion && cc && Array.isArray(cc.actions) && cc.actions.length === 2)
+      ? {
+          prompt: String(cc.prompt || '').trim(),
+          actions: cc.actions
+            .filter((a: any) => a && typeof a.label === 'string' && typeof a.message === 'string')
+            .map((a: any) => ({ label: a.label, message: a.message })),
+        }
+      : null;
+  }
+  if (state.peerTriggered && state.peerMessage) {
+    pushPeerItem({
+      role: 'peer',
+      text: String(state.peerMessage),
+      time: nowTime(),
+      strategy: state.peerStrategy || null,
+      followUps: Array.isArray(state.peerFollowUpQuestions)
+        ? state.peerFollowUpQuestions.filter((q: unknown) => typeof q === 'string' && q.trim()).slice(0, 3)
+        : [],
+    });
+    openPeerByTrigger();
+  }
+  if (!state.reArmed && !state.isCompletion && !completed.value) {
+    postQuizReplies.value = buildPostQuizReplies();
+  }
+  if (state.isCompletion && !extensionMode.value) {
+    void finish(isReviewMode.value ? 'complete_review' : 'complete_task');
+  }
+})
 /* F-W（2026-10-10 新人走查实锤）：检查点裁决+讲解此前只渲染在卡片内——答对后卡片 3 秒自动收起，
    整段回复（含「下一问」）随之消失，聊天流不追加该回合（刷新才在历史里见到），新人会以为
    答完没反应、也不知道下一问是什么。现于卡片关闭（或仍待落流时被下一个检查点替换）时，
@@ -1125,11 +1945,182 @@ watch(checkpoint, (now) => {
   if (now && now.id === pending.checkpointId) return // 同一卡片仍在展示：等真正关闭再落流
   lastSettledReply.value = null
   pushMsg({ role: 'ai', text: pending.text, time: nowTime() })
+  /* 小测收起后的下一步（2026-10-31 用户走查）：讲解入流后页面没有任何续接提示，
+     用户不知道该继续听讲、再练一道还是完课。给两个最常用的续接动作（点击即发送）；
+     知识点全掌握时叠加完课提示。 */
+  postQuizReplies.value = buildPostQuizReplies()
+})
+
+/* 首屏空洞修复（2026-11-11 实机走查 1280 浅色）：新开课堂只有一条导师开场白，
+   消息区顶部一条气泡、底部快捷回复与输入框，中间约 450px 全空，第一眼像没加载完。
+   两条措施都不造假数据：
+   ① 首屏不再堆知识点胶囊，只留开场白；
+   ② 开场白在滚动区里垂直居中，空白变成构图而不是漏渲染。
+   学员一开口（msgs > 1）即恢复顶部起排。 */
+const introLayout = computed(
+  () => msgs.value.length <= 1 && !openingScene.value && !checkpoint.value && !typing.value && !completed.value
+);
+
+/**
+ * 小测收起后的续接快选（2026-11-02 用户反馈「快选没什么意义」）：
+ * 原先是写死的「继续往下讲 / 同类题再练一个」——每节课、每道题后一字不差，
+ * 读起来像两个万能按钮，学生看不出选完会发生什么。改为带本轮知识点名的具体动作，
+ * 学生只看按钮就知道下一步会讲什么、练什么（点下去仍原样作为学生发言发出）。
+ */
+function buildPostQuizReplies(): string[] {
+  const point = lastTaughtPoint.value.trim();
+  if (!point || point.length > 6) return ['换个角度再讲一遍', '再练一道新情境题'];
+  return [`换个说法讲「${point}」`, `再出一道「${point}」的题`];
+}
+
+/** 小测答完后的续接动作（见 watch(checkpoint) 内注释）；发送任意消息即清 */
+const postQuizReplies = ref<string[]>([]);
+
+/* 待答小测被「越过」的标记（2026-11-06 走查）：
+   后端出题闸门是硬拦——只要会话里还挂着 pendingCheckpoint，本回合及后续回合都不会再出题
+   （teaching-checkpoint.ts checkCheckpointEmission）。所以「不答这道题直接继续聊」的真实后果是
+   本节后面再没有小测，而界面此前没有任何提示，用户只会觉得「后面怎么不考了」。
+   触发条件取「有待答小测时用户又发出一条消息」：这是唯一确定的「越过」信号，不引入计时器
+   （用户在读题时不会误报）。换题或卡片收起即复位。 */
+const checkpointWalkedPast = ref(false);
+const displayMasteredCount = computed(() => {
+  const total = knowledgePoints.value.length;
+  if (!total) return 0;
+  if (lessonReport.value?.met !== true) return masteredCount.value;
+  const indKcs = new Set(lessonReport.value.independentKcs || []);
+  let verifiedCount = 0;
+  for (const kp of knowledgePoints.value) {
+    const name = String(kp?.name || '').trim();
+    const id = String(kp?.id || kp?.kcId || '').trim();
+    if (kp?.status === 'mastered' || (name && indKcs.has(name)) || (id && indKcs.has(id))) {
+      verifiedCount += 1;
+    }
+  }
+  if (verifiedCount === 0 && total === 1) verifiedCount = 1;
+  return Math.min(total, Math.max(masteredCount.value, verifiedCount));
+});
+const allKpMastered = computed(() => knowledgePoints.value.length > 0 && displayMasteredCount.value >= knowledgePoints.value.length);
+/* 完课入口不提前摆在页头（2026-11-20 用户走查：0/4 知识点时就给「完成」读作催进度/可随时结课）：
+   知识点全部掌握或课堂契约已达标后才出现；想提前离开走 ⋯ 菜单的「结束学习（不计入完成）」，
+   两条语义分开——完成=已学完并计入进度，结束=不结算。 */
+const canCompleteLesson = computed(() => {
+  if (!session.value || completed.value || extensionMode.value) return false
+  /* lessonReport 是后端契约的权威口径：它把「课末终检」也算进 met。
+     只看知识点会在终检未通过时误放「完成本节」，点下去必被 409 拒绝
+     （2026-11-20 用户实测：4/4 知识点 + 终检作答空 → 还差几步才能完成）。 */
+  if (lessonReport.value) return lessonReport.value.met === true
+  if (knowledgePoints.value.length === 0) return true
+  return allKpMastered.value
+});
+/* 知识点已学完但契约还没过（最常见就是课末终检没作答/没通过）：
+   在输入区上方说明还差什么，不能继续摆一颗点了必被拒的「完成本节」。 */
+const showFinishBlocked = computed(() =>
+  !!lessonReport.value
+  && lessonReport.value.met !== true
+  && knowledgePoints.value.length > 0
+  && allKpMastered.value
+  && !checkpoint.value
+  && !settleBlock.value
+  && !finalizing.value
+)
+/* 完成受阻（2026-11-22 走查）：不再笼统说「检查与证据」，按契约账本列出真实缺口——
+   缺哪几类（重点覆盖 / 独立作答 / 课末题）各说各的，学员才知道下一步做什么。 */
+const exitTicketUnpassed = computed(() => {
+  const et = lessonReport.value?.exitTicket;
+  return et?.asked === true && et.passed !== true;
+});
+const finishMissingItems = computed(() => {
+  const items: string[] = [];
+  const report = lessonReport.value;
+  const coreKcs = lessonContract.value?.coreKcs || [];
+  if (coreKcs.length) {
+    const covered = new Set(report?.coveredKcs || []);
+    const missing = coreKcs.filter((kc) => !covered.has(kc.name)).length;
+    if (missing > 0) items.push(`还有 ${missing} 个重点没有验证记录`);
+  }
+  const required = report?.requiredIndependent ?? lessonContract.value?.minIndependentEvidence ?? 0;
+  const got = report?.independentCount ?? 0;
+  if (required > 0 && got < required) items.push(`还需独立答对 ${required - got} 个知识点（不靠提示）`);
+  if (exitTicketUnpassed.value) items.push('课末独立作答还没通过');
+  return items;
+});
+const finishBlockedTitle = computed(() =>
+  exitTicketUnpassed.value ? '还差课末独立作答' : '本节还差几个必做项'
+)
+const finishBlockedText = computed(() => {
+  const items = finishMissingItems.value;
+  if (!items.length) return '继续完成课堂要求的检查后即可完成本节。';
+  return `${items.join('，')}。完成这些就可以结束本节。`;
+})
+/* 结束提示（2026-11-20 用户走查）：满足完课条件后只在页头多一颗「完成」，
+   对话里没有任何「这节课可以收了」的提示，学员会以为老师还在布置下一步。
+   在输入区上方给一条常驻收束条；无知识点的课不提前摆，避免开课即「已达成」。 */
+const lessonReadyToFinish = computed(() =>
+  canCompleteLesson.value
+  && !typing.value
+  && !checkpoint.value
+  && (knowledgePoints.value.length > 0 || lessonReport.value?.met === true)
+)
+/** 底部绿色收束条实际在场时，顶栏不再重复摆第二颗「完成本节」 */
+const showReadyBanner = computed(() =>
+  lessonReadyToFinish.value && !settleBlock.value && !finalizing.value
+)
+
+/* 课堂契约卡（2026-11-19）：主线覆盖/独立证据/支线/停车区。契约是“最低必须完成集”，
+   不是内容上限——UI 只展示达成度，不把未覆盖的探索内容判成失败。 */
+const contractCoreKcs = computed(() => lessonContract.value?.coreKcs || []);
+const contractCoveredCount = computed(() => {
+  const covered = new Set(lessonReport.value?.coveredKcs || []);
+  return contractCoreKcs.value.filter((kc) => covered.has(kc.name)).length;
+});
+/* 独立答对展示口径（2026-11-22 走查观察）：契约只要求 N 个 KC 有独立证据（requiredIndependent
+   可以小于 coreKcs 总数），两个 KC 都独立答对时会读出「2/1」这种像出错的超额分数。
+   超额时不写分数、改「达标线」措辞——数据照实（计数不减不藏），只是不再伪装成进度条。 */
+const independentProgressLabel = computed(() => {
+  const done = lessonReport.value?.independentCount ?? 0;
+  const required = lessonReport.value?.requiredIndependent ?? lessonContract.value?.minIndependentEvidence ?? 0;
+  return done > required && required > 0
+    ? `${done} 个知识点（达标线 ${required}）`
+    : `${done}/${required} 个知识点`;
+});
+const contractParkingLot = computed(() => branchInfo.value?.parkingLot || lessonReport.value?.parkingLot || []);
+
+/* 作答回显（2026-10-31 复验）：提交路径此前从不追加用户气泡，后端却把这条作答落了库
+   —— 刷新前看不见、刷新后看得见。成功落库后补一条（文本与后端落库一致，见 useCheckpointFlow）。 */
+watch(lastAnswerEcho, (pending) => {
+  if (!pending) return
+  lastAnswerEcho.value = null
+  pushMsg({ role: 'user', text: pending.text, time: nowTime() })
 })
 
 /* 结算门禁提示随条件解除：检查点卡片收起（作答 / 跳过 / 已处理）即撤掉，不再要求手动关 */
-watch(checkpoint, (cp) => {
-  if (!cp && settleBlock.value?.action === 'checkpoint') settleBlock.value = null
+watch(checkpoint, (cp, prev) => {
+  /* 越过标记只跟「同一道题」走：收起（答完/跳过/已处理）或换到另一道题都复位。
+     同一 id 的重复下发（服务端不会在有待答时清 pending）必须保留提示，否则每发一条消息
+     提示就闪一下又消失。 */
+  if (!cp) checkpointWalkedPast.value = false
+  else if (prev && prev.id !== cp.id) checkpointWalkedPast.value = false
+  if (cp) postQuizReplies.value = [] // 新检查点到达：续接 chips 让位给小测卡
+  if (!cp && settleBlock.value?.action === 'checkpoint') {
+    /* P25（2026-11-01 走查实锤，后端日志 3×409 + 截图佐证）：小测提交内含一次教学回合（数十秒），
+       用户在回合落库前点「完成本节」必吃 409 FINALIZATION_PENDING_CHECKPOINT，横幅刚亮起；
+       随后回合落库、卡片按通过态 1.2s 自动收起，这条 watcher 把刚亮的横幅一并抹掉——
+       用户再点还是 409，全程零反馈只能干等。服务端亲口拒绝的门禁不随收卡消失：
+       小测此刻已提交完成，横幅改述为「可再次结算」，直到结算成功（finish 成功路径清）或用户关闭。 */
+    if (settleBlock.value.server) {
+      settleBlock.value = {
+        code: settleBlock.value.code,
+        server: true,
+        title: '小测已收起，可再次结算',
+        message: '刚才的结算被拦下：这道小测当时还没有处理完。再次点「完成本节」即可继续结算。若仍不满足条件，会再次提示原因。',
+        action: 'dismiss',
+        actionLabel: '知道了'
+      }
+    } else {
+      settleBlock.value = null
+    }
+  }
+  if (cp) collapseOpeningScene()
 })
 /** 检查点选项前缀（A/B/C/D…）：原型 .wf-cp__opt 里是字母小方块 + 文本两段 */
 function optionLetter(i: number): string {
@@ -1151,15 +2142,30 @@ function cpOptionMark(id: string): 'ok' | 'wrong' | '' {
  * 只按「完全相同」去重的旧逻辑会让两个版本同时上屏：大标题是断了半截的
  * 「日志里秒数写成一位数时（如 14:23:…」，其下紧接完整题干。改成「title 去掉尾部省略号后
  * 是 question 的前缀」即视为同源，只渲染完整题干；title 确为独立短文案时才分两行。
+ *
+ * 第二层去重（2026-11-02 走查实锤）：后端 ensureCheckpointQuestionVisible 为保证「刷新后
+ * 逐字稿里仍能看到题面」会把题干补进本轮导师气泡；于是卡片抬头再打印一次完整题干，就成了
+ * 「导师气泡末尾 + 卡片抬头」同一句话紧挨着出现两遍。题面在气泡里已可见时，卡片只出选项/输入。
  */
+function questionAlreadyInLastBubble(question: string): boolean {
+  const q = String(question || '').replace(/\s+/g, '');
+  if (!q) return false;
+  const lastAi = [...msgs.value].reverse().find((m) => m.role === 'ai');
+  return !!lastAi?.text && String(lastAi.text).replace(/\s+/g, '').includes(q);
+}
 function checkpointTitlePair(): { heading: string; detail: string } {
   const cp = checkpoint.value;
   const question = (cp?.question || '').trim();
   const title = (cp?.title || '').trim();
   if (!question) return { heading: title, detail: '' };
-  if (!title || title === question) return { heading: question, detail: '' };
   const stem = title.replace(/[.…]+$/, '').trim();
-  if (stem && question.startsWith(stem)) return { heading: question, detail: '' };
+  const titleIsIndependent = !!title && title !== question && !(stem && question.startsWith(stem));
+  if (questionAlreadyInLastBubble(question)) {
+    // 题面在上一句气泡里已完整可见：卡片让位，只保留独立短标题（无则留白，徽标「小测」仍在）。
+    return { heading: titleIsIndependent ? title : '', detail: '' };
+  }
+  if (!title || title === question) return { heading: question, detail: '' };
+  if (!titleIsIndependent) return { heading: question, detail: '' };
   return { heading: title, detail: question };
 }
 const checkpointHeading = computed(() => checkpointTitlePair().heading);
@@ -1172,8 +2178,8 @@ const resumedNotice = ref(false);
 
 /* ---------- 开场景卡片（resumed / continuation / relearn / review） ---------- */
 const {
-  sceneTag, scenePrimaryText, sceneDefaultTitle, sceneLead,
-  sceneUnresolved, sceneMasteryWarn, quickReplyKicker
+  sceneTag, scenePrimaryText, sceneDefaultTitle, sceneSummary, sceneLead,
+  sceneUnresolved, sceneMasteryWarn
 } = useOpeningSceneViews(openingScene)
 
 /** 卡片主按钮：resume（断线续课）= 走无输入续讲回合（不发伪消息）；其余场景 = 把用户"从这继续/开始"作为消息发给导师 */
@@ -1275,22 +2281,97 @@ async function continueFromScene() {
 }
 const wrapupText = ref('');
 const finishStats = ref<Array<{ label: string; value: string | number }>>([]);
+const lessonStartedAt = ref(Date.now());
 const evaluationUrl = ref('');
 
 const input = ref('');
 const scrollEl = ref<HTMLElement | null>(null);
 /** 结算门禁提示的去向锚点：输入区 / 检查点卡片 */
 const composerEl = ref<HTMLTextAreaElement | null>(null);
-const checkpointEl = ref<HTMLElement | null>(null);
 
-/* ---------- 伴学浮窗（角色「小启」，dock 式不占主对话区） ---------- */
+/* ---------- composer 图片附件（用户发图给 AI 导师 · 视觉通道） ----------
+   入口两个：按钮选文件 + textarea Ctrl+V 粘贴，统一走 addPendingImages
+   （上限 4 张、canvas 压缩成 data URL，规则见 utils/imageCompress）。 */
+/** 待发送图片（压缩后的 data URL）：send() 移交 doSend 后即清空，气泡侧用同一份数据乐观渲染 */
+const pendingImages = ref<Array<{ id: string; url: string }>>([]);
+const imageInputEl = ref<HTMLInputElement | null>(null);
+let pendingImageSeq = 0;
+/** 加载失败的气泡图片（key = 消息id#序号）：渲染占位，不静默烂掉 */
+const brokenImages = ref<Record<string, boolean>>({});
+const imgBrokenKey = (mid: string | undefined, ii: number) => `${mid || 'm'}#${ii}`;
+function isImgBroken(mid: string | undefined, ii: number) {
+  return !!brokenImages.value[imgBrokenKey(mid, ii)];
+}
+function markImgBroken(mid: string | undefined, ii: number) {
+  brokenImages.value[imgBrokenKey(mid, ii)] = true;
+}
+/** 追加待发图片：超出 4 张提示并保留余量；单张压缩失败 toast 后继续，不影响其余 */
+async function addPendingImages(files: ArrayLike<File> | null) {
+  const list = Array.from(files || []);
+  if (!list.length) return;
+  const room = CHAT_IMAGE_RULES.maxCount - pendingImages.value.length;
+  if (room <= 0) {
+    toast.error(`一次最多发 ${CHAT_IMAGE_RULES.maxCount} 张图片`);
+    return;
+  }
+  if (list.length > room) toast.error(`一次最多发 ${CHAT_IMAGE_RULES.maxCount} 张图片，已保留前 ${room} 张`);
+  for (const file of list.slice(0, room)) {
+    try {
+      const url = await compressChatImage(file);
+      pendingImages.value.push({ id: `pi_${Date.now().toString(36)}_${++pendingImageSeq}`, url });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '这张图片处理失败，换一张试试');
+    }
+  }
+}
+function removePendingImage(id: string) {
+  pendingImages.value = pendingImages.value.filter((p) => p.id !== id);
+}
+/** 打开文件选择器（隐藏 input） */
+function pickImages() {
+  imageInputEl.value?.click();
+}
+/** 文件选择回调：选完清 value，同一张图之后还能再次选择 */
+function onPickImageFiles(e: Event) {
+  const el = e.target as HTMLInputElement;
+  void addPendingImages(el.files);
+  el.value = '';
+}
+/** Ctrl+V 直接粘贴图片：剪贴板里有图片时接管这次粘贴，不往文本框插内容 */
+function onComposerPaste(e: ClipboardEvent) {
+  const files = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith('image/'));
+  if (!files.length) return;
+  e.preventDefault();
+  void addPendingImages(files);
+}
+
+const checkpointEl = ref<HTMLElement | null>(null);
+const checkpointAttention = ref(false);
+let checkpointAttentionTimer = 0;
+function pulseCheckpoint() {
+  checkpointAttention.value = true;
+  window.clearTimeout(checkpointAttentionTimer);
+  checkpointAttentionTimer = window.setTimeout(() => { checkpointAttention.value = false; }, 1600);
+  checkpointEl.value?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+
+/* ---------- 伴学浮窗（角色「伴学」，dock 式不占主对话区） ---------- */
 const {
   peerOpen, peerUnread, peerItems, peerInput, peerSending, peerScrollEl,
-  peerHeadline, strategyLabelOf, openPeerByUser, openPeerByTrigger, minimizePeer,
+  peerHeadline, openPeerByUser, openPeerByTrigger, minimizePeer,
   pushPeerItem, sendPeer, sendPeerDirect, resetPeer, restorePeerHistory, abortPeer
 } = usePeerAssistant(session)
 
-const formatMessage = (text: string) => plainMessageHtml(text);
+const formatMessage = (text: string) => plainMessageHtmlWithMermaid(text);
+
+/* 恢复进度横幅只用于「刚续上、还没开始互动」这一小段；用户一旦打字或作答就自动收起，
+   避免它长期占据聊天区顶部、还让「重新开始」这类高副作用入口一直可误触。 */
+function submitCheckpointFromUi() {
+  resumedNotice.value = false
+  submitCheckpoint()
+}
+watch(input, (value) => { if (value.trim()) resumedNotice.value = false })
+watch(selectedOptions, () => { resumedNotice.value = false }, { deep: true })
 
 /* ---------- 代码块（原型 .wf-code：语言头 + 复制 + 语法高亮） ----------
    markdown-it 只吐 <pre><code class="language-x">，头部条/复制键/token 上色都在这里补齐：
@@ -1350,7 +2431,7 @@ async function onCodeCopy(e: MouseEvent) {
  *  流式渲染记忆化：直接调渲染函数会在每个 delta 触发全列表重渲染 + 全部历史消息重跑
  *  markdown/DOMPurify（50 条消息 × 每秒数十 delta 开销显著）。 */
 const htmlFor = (m: { text: string }) => {
-  const raw = cachedMessageHtml(m);
+  const raw = cachedMessageHtmlWithMermaid(m);
   if (typeof document === 'undefined' || raw.indexOf('<pre') === -1) return raw;
   const hit = codeBlockCache.get(m);
   if (hit && hit.text === m.text) return hit.html;
@@ -1376,18 +2457,56 @@ async function scrollDown() {
   }
 }
 
+/**
+ * 小测出现时不要把上一条教学结构图截成半张：
+ * 滚动区高度扣掉小测卡后往往只有 400px 左右，直接钉到底会让 370px 的结构图只剩上半截。
+ * 若最后一条 AI 消息带结构图，优先把结构图顶部滚到滚动区顶部（图高 < 视口时可完整显示）；
+ * 没有结构图仍按原逻辑贴底。
+ */
+async function revealLastTeachingBlock() {
+  await nextTick();
+  // Mermaid 是异步渲染的；等一帧再量高度，避免按占位空节点计算滚动位置。
+  await new Promise<void>((resolve) => window.setTimeout(resolve, 320));
+  const pin = () => {
+    const el = scrollEl.value;
+    if (!el) return;
+    // 白板图（.teaching-figure，figures 通道）与 mermaid 结构图一样会撑高消息区，
+    // 小测卡压短滚动区时都该完整露出（2026-10-31 用户走查：只顾了 mermaid 漏了白板）。
+    const visuals = el.querySelectorAll<HTMLElement>('.msg--ai .teaching-diagram, .msg--ai .teaching-figure');
+    const visual = visuals[visuals.length - 1];
+    if (!visual) {
+      el.scrollTop = el.scrollHeight;
+      nearBottom.value = true;
+      return;
+    }
+    const elRect = el.getBoundingClientRect();
+    const visualRect = visual.getBoundingClientRect();
+    /* rect 差值是视觉 px，scrollTop 是逻辑 px：≥1600 视口 .v2-page 有 zoom，
+       直接相加会把目标滚过头 (zoom-1)×距离，图顶反而被裁。 */
+    const pageZoom = resolveVisualScale(el) || 1;
+    const visualTop = (visualRect.top - elRect.top) / pageZoom + el.scrollTop;
+    el.scrollTop = Math.max(0, Math.min(visualTop - 8, el.scrollHeight - el.clientHeight));
+    nearBottom.value = false;
+  };
+  await nextTick();
+  pin();
+  // Mermaid 可能在 320ms 后才把 SVG 高度撑开；高度变化会把刚算好的目标顶偏，再量一次。
+  // globalThis 而非 window：900ms 定时器可能在 node 环境的挂载测试收尾后才 resolve，
+  // window 直用会以游离 unhandled rejection 打红整轮 vitest（#495 实证）。
+  await new Promise<void>((resolve) => globalThis.setTimeout(resolve, 900));
+  pin();
+}
+
 function jumpToBottom() {
   scrollDown();
 }
 
 /* 窄屏课堂（#7）：检查点/快捷块是消息滚动区之后的 flex 兄弟，出现时会压缩滚动区，
    其下边界会把正在讲解的代码块拦腰截断、末行紧贴检查点卡上边框，得手动再滚一次才读全。
-   用户本就贴着底读最新内容（被截断的那行就在视野底部 → nearBottom 为真）时，把滚动区
-   重新钉到底，让代码块完整落入视野；用户上翻看历史时不打断（尊重既成的「贴底跟随」语义）。
-   不改 DOM 结构：把检查点搬进滚动区会牵动 scrollEl 指向 / >1100 宽度规则 / 桌面「检查点
-   常驻输入条上方」的既有口径，回归面远大于这个低危项本身。 */
+   用户本就贴着底读最新内容（被截断的那行就在视野底部 → nearBottom 为真）时，
+   优先把最后一张教学结构图完整露出；没有结构图再按原逻辑钉底。 */
 watch(checkpoint, (now, prev) => {
-  if (now && !prev && nearBottom.value) void scrollDown();
+  if (now && !prev && nearBottom.value) void revealLastTeachingBlock();
 });
 
 /* ---------- 在途消息留痕（#6 流式中途刷新静默丢失） ----------
@@ -1400,10 +2519,10 @@ watch(checkpoint, (now, prev) => {
    选前端留痕而非后端「先落用户消息」：回合同样是运营基线写入（messagesBaseCount + revision
    CAS），拆成两段写会破坏基线不变量，风险远大于收益。 */
 const INFLIGHT_KEY_PREFIX = 'wf.learn.inflight.';
-interface InflightMarker { text: string; revision: number; ts: number; key?: string }
-function markInflight(sessionId: string, text: string, revision: number, idempotencyKey: string) {
+interface InflightMarker { text: string; revision: number; ts: number; key?: string; imageCount?: number }
+function markInflight(sessionId: string, text: string, revision: number, idempotencyKey: string, imageCount = 0) {
   try {
-    window.sessionStorage.setItem(INFLIGHT_KEY_PREFIX + sessionId, JSON.stringify({ text, revision, ts: Date.now(), key: idempotencyKey } satisfies InflightMarker));
+    window.sessionStorage.setItem(INFLIGHT_KEY_PREFIX + sessionId, JSON.stringify({ text, revision, ts: Date.now(), key: idempotencyKey, imageCount } satisfies InflightMarker));
   } catch { /* 隐私模式/配额不足：留痕失败不阻断发送 */ }
 }
 function clearInflight(sessionId: string) {
@@ -1420,6 +2539,7 @@ function readInflight(sessionId: string): InflightMarker | null {
 
 /* ---------- 启动 ---------- */
 async function boot() {
+  cancelEvaluationRedirect();
   initing.value = true;
   initError.value = '';
   // 开课挂起计时：20s 无响应亮出「重新尝试」（见 initStuck 注释）
@@ -1430,11 +2550,48 @@ async function boot() {
   assessTarget.value = null;
   confirmCheck.value = null;
   openingQuestion.value = '';
+  openingMaterial.value = null;
+  openingScene.value = null;
+  openingSceneDone.value = false;
+  sceneCollapsed.value = false;
+  /* boot 是「重开这一屏」，必须自带全量重置：此前漏清契约/知识点/阶段条/板书与结算门禁，
+     重开或切课时会残留上一局的「本节目标已达成」与旧阶段进度。 */
+  msgs.value = [];
+  quickReplies.value = [];
+  postQuizReplies.value = [];
+  knowledgePoints.value = [];
+  lastTaughtPoint.value = '';
+  lessonContract.value = null;
+  lessonReport.value = null;
+  exitTicket.value = null;
+  branchInfo.value = null;
+  lessonPhase.value = null;
+  boardOpen.value = false;
+  settleBlock.value = null;
+  supplementSearching.value = '';
+  finishAction.value = null;
+  wrapupText.value = '';
+  finishStats.value = [];
+  evaluationUrl.value = '';
+  // 图片附件状态一并重置（同页重开课时，旧会话的待发图/坏图占位不该带进来）
+  pendingImages.value = [];
+  brokenImages.value = {};
+  checkpoint.value = null;
+  checkpointFeedback.value = '';
+  checkpointPending.value = false;
+  checkpointSubmitting.value = false;
+  completed.value = false;
+  finalizing.value = false;
+  /* pathId 先用 query 兜底落一次（2026-11-03 锁课走查根因修复）：原先只在 startSessionByMode()
+     之后才赋值，而「本节暂时开不了课」这条失败路径根本走不到那一行 —— 锁页的「返回路径详情」
+     于是在 pathId 为空时退回列表页。失败路径也要知道自己在哪条路径上。 */
+  pathId.value = (route.query.pathId as string) || '';
   try {
+    const activeTaskId = taskId.value;
     // 任务详情与开课无数据依赖(仅回填标题/路径名),与 LLM 开场生成并行,
     // 省掉开课路径上一个串行 RTT;拿不到任务信息也能上课(原语义)
     const taskPromise = request
-      .get(`/learning/tasks/${taskId}`)
+      .get(`/learning/tasks/${activeTaskId}`)
       .then((t) => unwrap<Record<string, any>>(t))
       .catch(() => null);
     // 开课请求本身可能等十几秒（LLM）。任务详情并行返回后立刻回填标题，
@@ -1444,6 +2601,7 @@ async function boot() {
       if (!initing.value || !task) return;
       taskTitle.value = task?.title || task?.displayLabel || '';
       pathName.value = task?.pathTitle || task?.learningPathTitle || task?.learningPath?.title || '';
+      updateStageProgress(task);
     });
 
     const s = (await startSessionByMode()) as unknown as Record<string, any>;
@@ -1452,6 +2610,7 @@ async function boot() {
     if (task) {
       taskTitle.value = task?.title || task?.displayLabel || '';
       pathName.value = task?.pathTitle || task?.learningPathTitle || task?.learningPath?.title || '';
+      updateStageProgress(task);
     }
     /* pathId 取任务负载，query 兜底：任务负载偶发不带 learningPathId（旧路径/直进场），
        此时入口若带 ?pathId= （学习台 CTA）就靠它把「评估页 → 返回学习路径」接回详情页 */
@@ -1461,7 +2620,7 @@ async function boot() {
       // pathId 透传不断：少了它，评估页的「返回学习路径」只能退回列表页（2026-09-25）
       router.replace({
         name: 'LearningEvaluationPage',
-        params: { taskId, sessionId: s.sessionId },
+        params: { taskId: activeTaskId, sessionId: s.sessionId },
         query: pathId.value ? { pathId: pathId.value } : {},
       });
       return;
@@ -1472,7 +2631,14 @@ async function boot() {
     // 首课（first）不需要卡片：AI 真实开场白已足够，避免双重介绍
     openingScene.value = sceneRaw && sceneRaw.kind !== 'first' ? sceneRaw : null;
     openingSceneDone.value = !openingScene.value;
+    // 重学卡不再在主舞台挂大蓝色「重新开始本节」：开课响应已经带开场白，
+    // 学生看到按钮会以为不点不算开始，一点又起一轮（2026-11-26）。默认折叠成一行，
+    // 需要时点「展开详情」再操作；其它场景保持原样（resume 的「从这继续」是必要入口）。
+    sceneCollapsed.value = openingScene.value?.kind === 'relearn';
     const openingText = s.opening?.message || s.welcomeMessage;
+    openingMaterial.value = s.opening?.material && typeof s.opening.material.text === 'string'
+      ? { title: s.opening.material.title, text: s.opening.material.text }
+      : null;
     if (s.mode === 'resumed') {
       // 恢复：不再 push 模板双气泡（"已恢复…我们继续"），由场景卡片承接；
       // 快选也由卡片主按钮承担，避免「卡片按钮 + 底部开场建议」两处重复
@@ -1493,6 +2659,9 @@ async function boot() {
     if (Array.isArray(s.knowledgePoints) && s.knowledgePoints.length) {
       knowledgePoints.value = s.knowledgePoints;
     }
+    // 课堂契约（2026-11-19）：开课响应带契约；恢复会话也带同一份
+    if (s.lessonContract) lessonContract.value = s.lessonContract;
+    if (s.lessonReport) lessonReport.value = s.lessonReport;
     // 会话来源提示：恢复上次课堂 / 已学完重开（避免「从头开始」困惑）
     if (s.mode === 'resumed') {
       // 恢复上下文：回填历史对话与待处理检查点，避免刷新后课堂记忆断裂
@@ -1507,14 +2676,42 @@ async function boot() {
               .map((m) => pushMsg({
                 role: m.role === 'user' ? 'user' : 'ai',
                 text: String(m.content || ''),
-                time: nowTime(),
+                // 用后端时间戳（2026-10-31 走查 P1-2）：此前一律 nowTime()，刷新一次全部历史
+                // 消息都变成刷新那一刻的钟点，几条消息之间的真实间隔被抹平
+                time: formatMsgTime(m.timestamp),
                 ...(Array.isArray(m.images) && m.images.length ? { images: m.images } : {}),
                 ...(Array.isArray(m.diagrams) && m.diagrams.length ? { diagrams: m.diagrams } : {}),
                 ...(Array.isArray(m.figures) && m.figures.length ? { figures: m.figures } : {}),
+                ...(m.supplementaryMaterial?.materialId ? { supplement: { ...m.supplementaryMaterial, excerpt: m.supplementaryMaterial.excerpt ?? '' } } : {}),
               }));
             restoredCount = restored.length;
             if (restored.length) scrollDown();
-            // 伴学历史回填进小启浮窗（刷新后不丢失）：
+            /* 开场引导的恢复对位（2026-11-02）：question/quickReplies 是面板上方那行的原料，
+               落库时与开场白分开存（见后端 messages[0].analysis）。只有当学习者还没开口
+               （历史里只有那条开场白）时才摆回面板——与直播时的形态逐字一致；
+               已经上过课再刷新，动作选项不该重新冒出来。 */
+            const nonPeerMessages = detail.messages.filter(
+              (m) => (m.role === 'user' || m.role === 'assistant') && !m.peer,
+            );
+            const firstAssistantAnalysis = nonPeerMessages.find((m) => m.role === 'assistant')
+              ?.analysis as Record<string, any> | undefined;
+            const restoredMaterial = firstAssistantAnalysis?.openingMaterial;
+            openingMaterial.value = restoredMaterial && typeof restoredMaterial.text === 'string'
+              ? { title: restoredMaterial.title, text: restoredMaterial.text }
+              : null;
+            const openingAnalysis = nonPeerMessages.length === 1 && nonPeerMessages[0].role === 'assistant'
+              ? (nonPeerMessages[0].analysis as Record<string, any> | undefined)
+              : undefined;
+            const restoredReplies = (openingAnalysis?.quickReplies || [])
+              .map((q: Record<string, any> | string) => (typeof q === 'string' ? q : q?.text))
+              .filter(Boolean);
+            if (restoredReplies.length) quickReplies.value = restoredReplies;
+            if (openingAnalysis?.question) {
+              // 与直播同口径：有动作选项 → question 收进面板；没有动作选项 → question 自己成气泡
+              if (restoredReplies.length) openingQuestion.value = String(openingAnalysis.question);
+              else pushMsg({ role: 'ai', text: String(openingAnalysis.question), time: nowTime() });
+            }
+            // 伴学历史回填进伴学浮窗（刷新后不丢失）：
             // ① 主动伴学 = peer 标记消息；② 自动触发伴学 = assistant 消息内嵌的 peerMessage
             const peerRestored: Array<{ role: 'me' | 'peer'; text: string; strategy: string | null }> = [];
             for (const m of detail.messages) {
@@ -1540,10 +2737,20 @@ async function boot() {
           // （刷新落在提交之后）则清除留痕，不重复渲染。
           const inflight = readInflight(s.sessionId);
           if (inflight) {
-            const landed = Array.isArray(detail.messages)
-              && detail.messages.some((m) => m.role === 'user' && String(m.content || '') === inflight.text);
+            const hasText = inflight.text.trim().length > 0;
+            const landed = hasText
+              ? (Array.isArray(detail.messages)
+                  && detail.messages.some((m) => m.role === 'user' && String(m.content || '') === inflight.text))
+              : false;
             if (landed) {
               clearInflight(s.sessionId);
+            } else if (!hasText && (inflight.imageCount || 0) > 0) {
+              clearInflight(s.sessionId);
+              pushMsg({
+                role: 'ai',
+                text: '刚才发送的图片没有送达，请重新选择图片发送。',
+                time: nowTime(),
+              });
             } else {
               lastUserText = inflight.text;
               // 沿用刷新前的幂等键：服务端若已提交，重试只重放结果；未提交则正常重跑。
@@ -1584,11 +2791,39 @@ async function boot() {
           if (Array.isArray(detail.knowledgePoints) && detail.knowledgePoints.length) {
             knowledgePoints.value = detail.knowledgePoints;
           }
+          /* 恢复会话的契约口径（2026-11-20 用户实测）：resumed 响应不一定带
+             lessonContract/lessonReport，但 teachingState.sessionArtifacts 里一直有。
+             不补这一步，刷新后前端只看到 4/4 就摆「完成本节」，点下去必被
+             后端契约门 409 拒绝（课末终检未过）。 */
+          const artifacts = (detail.state?.sessionArtifacts || {}) as Record<string, any>;
+          if (artifacts.lessonContract) lessonContract.value = artifacts.lessonContract;
+          if (artifacts.lessonReport) lessonReport.value = artifacts.lessonReport;
+          if (artifacts.exitTicket) exitTicket.value = artifacts.exitTicket;
+          const bs = artifacts.branchState || (detail.state as Record<string, any> | undefined)?.branchState;
+          if (bs && typeof bs === 'object') {
+            branchInfo.value = {
+              kind: String(bs.active ? 'branch' : 'main'),
+              need: '',
+              active: bs.active ?? null,
+              remaining: Math.max(0, Number(bs.budget || 0) - Number(bs.turnsUsed || 0)),
+              parkingLot: Array.isArray(bs.parkingLot) ? bs.parkingLot : [],
+            };
+          } else if (artifacts.lessonReport?.parkingLot) {
+            branchInfo.value = {
+              kind: artifacts.lessonReport.branch?.active ? 'branch' : 'main',
+              need: '',
+              active: artifacts.lessonReport.branch?.active ?? null,
+              remaining: 0,
+              parkingLot: artifacts.lessonReport.parkingLot,
+            };
+          }
+          // 课堂阶段（课堂阶段协议）：阶段状态持久化在 teachingState.lessonPhase，刷新后据此还原顶部阶段条
+          lessonPhase.value = phaseFromTeachingState(detail.state?.lessonPhase);
           session.value.revision = typeof detail.revision === 'number' ? detail.revision : session.value.revision;
         }
       } catch { /* 历史回填失败不阻断上课 */ }
     } else if (s.mode === 'new') {
-      aiTeachingAPI.getLatestTaskEvaluation(taskId)
+      aiTeachingAPI.getLatestTaskEvaluation(taskId.value)
         .then((latest) => {
           if (latest?.sessionId) toast.info('本课已学过，本次将重新开始');
         })
@@ -1603,6 +2838,8 @@ async function boot() {
 
 /* ---------- 对话 ---------- */
 let lastUserText = '';
+/** 上一次逻辑发送随文的图片（视觉通道）：手动「重试」时沿用，失败重发不丢图 */
+let lastUserImages: TeachingMessageImage[] = [];
 /** 上一次逻辑发送的幂等键：手动「重试」同一文本时复用它（同 key = 服务端重放）。 */
 let lastSendKey: string | null = null;
 let lastSendKeyText = '';
@@ -1628,9 +2865,18 @@ const SEND_FALLBACK_TIMEOUT_MS = 90_000;
  * 避免「空气泡 + typing 指示器」双气泡。
  */
 const streamingBubbleIndex = ref(-1);
+/** 同轮补充材料进度（2026-11-23）：编排层 progress 事件带来的查阅主题，final/失败即清；
+ *  非空时 turnstate 状态行显示「正在查阅外部资料：xxx…」 */
+const supplementSearching = ref('');
 
-/** 最后一条 AI 消息的下标：「重新生成」入口只对它开放——重生成会删掉该气泡并重发
- *  其前驱问题，对历史中段的 AI 消息触发会把其后整个对话错位清掉 */
+/** 来源卡发布时间展示（切口④）：只取年月日；空值不渲染（抓取时间不冒充发布时间） */
+function supplementPublishedLabel(iso: string): string {
+  const at = Date.parse(String(iso || ''));
+  return Number.isFinite(at) ? new Date(at).toLocaleDateString('zh-CN') : '';
+}
+
+/** 最后一条 AI 消息的下标：「再回答一次」入口只对它开放——追加语义下保留旧答案，
+ *  只把对应问题作为新一轮发送；历史中段的消息不开放（避免新回答接到错误位置） */
 const lastAiIndex = computed(() => {
   for (let i = msgs.value.length - 1; i >= 0; i--) {
     if (msgs.value[i].role === 'ai') return i;
@@ -1673,21 +2919,31 @@ async function send(e?: unknown) {
   // IME 组合期守卫：拼音选词回车不发送
   const ke = e as KeyboardEvent | undefined;
   if (ke && (ke.isComposing || ke.keyCode === 229)) return;
+  postQuizReplies.value = []; // 用户主动输入即接管续接
   const t = input.value.trim();
+  // 图片随文字一起走（视觉通道）：只发图不打字也放行（message 传空字符串，契约允许）
+  const imgs: TeachingMessageImage[] = pendingImages.value.map((p) => ({ url: p.url }));
   // 完课后输入即锁：完成候选轮教师常带一个收尾追问，若放行发送，回答会打给已终态化的会话
   // （服务端拒绝、消息不入库、误报失败，且陈旧重试会重复推送同一条用户消息）。
   // 结算中（finalizing）同样锁：finalize 含自动关课+wrapup，期间放行会打出面板后的幽灵教师回合。
-  if (!t || typing.value || checkpointPending.value || !session.value || completed.value || finalizing.value) return;
+  if ((!t && !imgs.length) || typing.value || checkpointPending.value || !session.value || completed.value || finalizing.value) return;
+  if (checkpoint.value && !checkpointPassed.value) checkpointWalkedPast.value = true;
   input.value = '';
+  // 待发 chips 即刻清空：图片已移交 doSend（气泡侧乐观渲染），失败由「重试」沿用同一份图
+  pendingImages.value = [];
   assessTarget.value = null; // 用户已表态/新回合开始，快选确认清除
   confirmCheck.value = null;
-  await doSend(t);
+  collapseOpeningScene();
+  await doSend(t, true, false, undefined, imgs);
 }
 
 async function sendDirect(text: string) {
   if (typing.value || !session.value || completed.value || finalizing.value) return;
+  if (checkpoint.value && !checkpointPassed.value) checkpointWalkedPast.value = true;
+  postQuizReplies.value = []; // 点续接动作即接管
   assessTarget.value = null; // 点击快选确认/开场建议即表态，清除待确认
-  await doSend(text);
+  collapseOpeningScene();
+  await doSend(replySendText(text));
 }
 
 /**
@@ -1699,15 +2955,18 @@ async function sendTurnOnce(
   text: string,
   meta: ReturnType<typeof interactionMeta.collect>,
   onActivity: () => void,
-  idempotencyKey: string
+  idempotencyKey: string,
+  images: TeachingMessageImage[] = []
 ): Promise<Record<string, any>> {
   if (!session.value) throw Object.assign(new Error('会话不存在'), { cancelled: true });
   try {
     streamAbort = new AbortController();
     const streamCtrl = streamAbort;
-    return await aiTeachingAPI.streamSendMessage(session.value.sessionId, text, session.value.revision, {
+    const result = await aiTeachingAPI.streamSendMessage(session.value.sessionId, text, session.value.revision, {
       signal: streamCtrl.signal,
       idempotencyKey,
+      // 视觉通道：随消息发给老师的图片（压缩后的 data URL）；为空不携带，body 与旧契约一致
+      ...(images.length ? { images } : {}),
       // 服务端心跳注释行也喂看门狗：JSON 输出的健康慢回合（无 delta 但连接活着）不再被误杀
       onActivity: () => onActivity(),
       onDelta: (delta) => {
@@ -1733,8 +2992,18 @@ async function sendTurnOnce(
         const m = streamingBubbleIndex.value >= 0 ? msgs.value[streamingBubbleIndex.value] : undefined;
         if (m?.role === 'ai') m.text = '';
       },
+      onProgress: (stage, topic) => {
+        // 编排层进度（2026-11-23）：searching/fusing=补充材料在查；reading-link=读学生贴的链接。
+        // final 到达或回合失败时由下方清空
+        onActivity();
+        if (stage === 'searching' || stage === 'fusing') supplementSearching.value = topic;
+        else if (stage === 'reading-link') supplementSearching.value = '你发来的链接';
+      },
     }, meta) as unknown as Record<string, any>;
+    supplementSearching.value = '';
+    return result;
   } catch (streamError) {
+    supplementSearching.value = '';
     // 用户停止 / 看门狗中止：不再走回退（否则会把「已取消」变成一次新请求）
     if (stopRequested || (streamError as { cancelled?: boolean })?.cancelled) {
       throw Object.assign(new Error('已停止'), { cancelled: true });
@@ -1750,23 +3019,31 @@ async function sendTurnOnce(
       timeout: SEND_FALLBACK_TIMEOUT_MS,
       signal: fallbackCtrl.signal,
       idempotencyKey,
+      ...(images.length ? { images } : {}),
     }) as unknown as Record<string, any>;
   } finally {
     streamAbort = null;
   }
 }
 
-async function doSend(text: string, allowStaleRetry = true, skipUserPush = false, retryKey?: string) {
-  if (!session.value) return;
+async function doSend(text: string, allowStaleRetry = true, skipUserPush = false, retryKey?: string, images: TeachingMessageImage[] = []): Promise<boolean> {
+  if (!session.value) return false;
+  /* 学员真的推进了一轮 → 恢复横幅的使命结束（2026-11-03 心理课走查实锤）：
+     横幅此前只在「输入框有字」（watch(input)）和「勾选小测选项」时收起，而真人常用
+     「点快选」推进——那条路走 sendDirect → 这里，没人清，于是答完多轮它仍挂在聊天区顶部，
+     与正在推进的内容长期并列。这里是所有发送路径的唯一漏斗，挂在这里一处即全覆盖。 */
+  resumedNotice.value = false;
   lastUserText = text;
+  // 随文图片（视觉通道）：手动「重试」同一文本时沿用，保证失败重发不丢图
+  lastUserImages = images;
   // 同一逻辑发送的所有重试共用一个幂等键（自动退避 / 流式→非流式回退 / 刷新后手动重试）。
   // 丢失响应后的重发因此只会重放服务端已提交的结果，不会重复追加用户消息。
   const sendKey = retryKey || createTeachingIdempotencyKey('msg');
   lastSendKey = sendKey;
   lastSendKeyText = text;
-  if (!skipUserPush) pushMsg({ role: 'user', text, time: nowTime() });
+  if (!skipUserPush) pushMsg({ role: 'user', text, time: nowTime(), ...(images.length ? { images } : {}) });
   // 发送即留痕（未确认送达）：中途刷新时据此恢复气泡/给重发入口（见 markInflight 注释）
-  markInflight(session.value.sessionId, text, session.value.revision, sendKey);
+  markInflight(session.value.sessionId, text, session.value.revision, sendKey, images.length);
   quickReplies.value = [];
   openingQuestion.value = '';
   confirmCheck.value = null;
@@ -1782,7 +3059,7 @@ async function doSend(text: string, allowStaleRetry = true, skipUserPush = false
       if (attempt > 0) {
         // 退避 0.8s → 2s；等待期间仍可点「停止」
         await new Promise((resolve) => window.setTimeout(resolve, attempt === 1 ? 800 : 2000));
-        if (stopRequested || !session.value) return;
+        if (stopRequested || !session.value) return false;
       }
       // 停滞看门狗：流式与回退阶段都算——收到任意 delta/restart/心跳注释行会重置。
       // 90s 无任何传输活动即中止，避免 typing 永久为 true（#111/#113）；心跳续命后
@@ -1805,7 +3082,7 @@ async function doSend(text: string, allowStaleRetry = true, skipUserPush = false
         streamAbort = null;
       }, SEND_TOTAL_TIMEOUT_MS);
       try {
-        r = await sendTurnOnce(text, meta, armWatchdog, sendKey);
+        r = await sendTurnOnce(text, meta, armWatchdog, sendKey, images);
       } catch (err) {
         if (turnTimedOut) throw Object.assign(new Error('回复超时'), { turnTimedOut: true });
         if (stopRequested || (err as { cancelled?: boolean })?.cancelled) throw err;
@@ -1834,14 +3111,15 @@ async function doSend(text: string, allowStaleRetry = true, skipUserPush = false
     await applyTurnResult(r, aiMsg);
     // 本轮回复已送达：老师末问的结算门禁已回应，常驻提示撤掉（否则用户会以为还没回应）
     if (settleBlock.value?.action === 'composer') settleBlock.value = null;
+    return true;
   } catch (e) {
     // 离页/用户停止：静默丢弃，不重发也不展示失败气泡
-    if ((e as { cancelled?: boolean })?.cancelled || stopRequested && !turnTimedOut) return;
+    if ((e as { cancelled?: boolean })?.cancelled || stopRequested && !turnTimedOut) return false;
     // 流式气泡可能已有部分内容：移除后展示统一失败气泡
     if (streamingBubbleIndex.value >= 0) msgs.value.splice(streamingBubbleIndex.value, 1);
     if ((e as { turnTimedOut?: boolean })?.turnTimedOut) {
       pushMsg({ role: 'ai', text: '回复超时，已停止等待。你可以点重试或直接继续输入。', time: nowTime(), failed: true });
-      return;
+      return false;
     }
     // 陈旧 revision（多标签页/刷新竞态）：同步最新 revision 后重发一次，避免重试死循环
     const raw = e as any;
@@ -1852,15 +3130,19 @@ async function doSend(text: string, allowStaleRetry = true, skipUserPush = false
         if (typeof fresh?.revision === 'number') session.value.revision = fresh.revision;
       } catch { /* 同步失败则直接展示失败气泡 */ }
       // 重发不再重复推送用户气泡：首轮已经乐观渲染过，再推一次就是两条同样的「你」
-      await doSend(text, false, true);
-      return;
+      return await doSend(text, false, true, undefined, images);
     }
+    // 服务端明确拒绝（4xx，如图片超限/格式不符 400）：带上原文，用户知道该删图还是改字
+    const serverMsg = String(raw?.response?.data?.error?.message || '').trim();
     pushMsg({
       role: 'ai',
-      text: autoRetries > 0 ? `这次回复失败了（已自动重试 ${autoRetries} 次）。` : '这次回复失败了。',
+      text: serverMsg
+        ? `这条消息没有发出去：${serverMsg}`
+        : autoRetries > 0 ? `这次回复失败了（已自动重试 ${autoRetries} 次）。` : '这次回复失败了。',
       time: nowTime(),
       failed: true,
     });
+    return false;
   } finally {
     streamingBubbleIndex.value = -1;
     typing.value = false;
@@ -1875,7 +3157,11 @@ async function doSend(text: string, allowStaleRetry = true, skipUserPush = false
  */
 async function applyTurnResult(r: Record<string, any>, aiMsg?: { role: string; text: string; confusion?: unknown[] } | undefined) {
   // 导师回复（附带本轮捕获到的卡点，作为气泡下方的依据 chip）
-  const confusion = Array.isArray(r.analysis?.confusionPoints)
+  // 口径（2026-11-01 走查修复）：只有**有原话证据**的卡点才上 chip。`confusionPoints` 是软通道，
+  // 模型可自由给出且无证据要求（实测 51.9% 的回合都有，chip 出现在 32.7% 的回合）——学生会觉得
+  // 老师每句话都在「挖卡点」。`confusionEvidenced` 由后端按硬通道（misconceptions 的 evidence
+  // 能逐字定位到学生原话）算出；软通道数据仍随 analysis 下发，供遥测与复盘，只是不进 chip。
+  const confusion = r.analysis?.confusionEvidenced === true && Array.isArray(r.analysis?.confusionPoints)
     ? r.analysis.confusionPoints.map((p: unknown) => String(p || '').trim()).filter(Boolean).slice(0, 2)
     : [];
   if (aiMsg?.role === 'ai') {
@@ -1897,7 +3183,7 @@ async function applyTurnResult(r: Record<string, any>, aiMsg?: { role: string; t
       pushMsg({ role: 'ai', text: EMPTY_REPLY_TEXT, time: nowTime() });
     }
   }
-  // 伴学触发：进独立浮动窗，不占主对话区（角色小启，暖橙系）。
+  // 伴学触发：进独立浮动窗，不占主对话区（平台蓝，和课堂主按钮同色系）。
   // 频控：冷却期（60s）内或用户手动收起过 → 仅累计未读红点，不强制展开，避免打扰循环
   if (r.peerTriggered && r.peerMessage) {
     pushPeerItem({
@@ -1913,6 +3199,7 @@ async function applyTurnResult(r: Record<string, any>, aiMsg?: { role: string; t
   }
   if (Array.isArray(r.knowledgePoints) && r.knowledgePoints.length) {
     knowledgePoints.value = r.knowledgePoints;
+    if (r.knowledgePoint) lastTaughtPoint.value = String(r.knowledgePoint);
     // AI 本轮讲完后：若指向某个当前点且没有客观 checkpoint，则在该点形成待确认边界
     assessTarget.value = !r.checkpoint && r.knowledgePoint
       ? { name: String(r.knowledgePoint) }
@@ -1940,7 +3227,19 @@ async function applyTurnResult(r: Record<string, any>, aiMsg?: { role: string; t
     checkpointSubmitting.value = false;
     assessTarget.value = null; // 有客观验证题，不再弹快选确认
     confirmCheck.value = null;
+  } else {
+    // 服务端本轮没有下发 checkpoint（作废 / 已消费 / 完课回合）：把本地旧卡收起来。
+    // 入户实证：模型在正文宣布弃题、话题已推进，但单槽 pendingCheckpoint 让旧卡在屏幕上
+    // 继续可点约 65 分钟；服务端撤销后本轮 checkpoint 为 null，这里必须同步收卡，
+    // 否则学生点提交只会拿到「理解检查不存在或已处理」。
+    checkpoint.value = null;
   }
+  // 课堂契约/支线（2026-11-19）：契约稳定；报告与支线每回合更新，契约卡实时显示覆盖度
+  if (r.lessonContract) lessonContract.value = r.lessonContract;
+  if (r.lessonReport) lessonReport.value = r.lessonReport;
+  if (r.exitTicket !== undefined) exitTicket.value = r.exitTicket;
+  if (r.branch) branchInfo.value = r.branch;
+  if (r.lessonPhase !== undefined) lessonPhase.value = r.lessonPhase;
   if (r.isCompletion) {
     // 延伸课不自动结算（#124）：服务端延伸会话已抑制完成信号，这里再兜一层旧载荷——
     // 延伸段由学习者主动「结束学习」（end_only）收尾。
@@ -1954,20 +3253,28 @@ async function retryLast() {
   // 结算中/已完课不放行重试：会话已（或将）终态化，重试只会打出幽灵回合
   if (finalizing.value || completed.value) return;
   msgs.value = msgs.value.filter((m) => !m.failed);
-  if (!lastUserText) return;
+  // 只发图不打字的失败回合也要能重试（text 为空但图片仍在）
+  if (!lastUserText && !lastUserImages.length) return;
   // 失败回合的用户气泡还留在列表里（过滤只清失败气泡）：重试复用它，不再追加第二条同样的「你」
   const last = msgs.value[msgs.value.length - 1];
   const reuseUserBubble = last?.role === 'user' && last.text === lastUserText;
-  await doSend(lastUserText, true, reuseUserBubble, lastSendKeyText === lastUserText ? lastSendKey || undefined : undefined);
+  await doSend(lastUserText, true, reuseUserBubble, lastSendKeyText === lastUserText ? lastSendKey || undefined : undefined, lastUserImages);
 }
 
 /* ---------- 结束 ---------- */
 async function finish(
   action: 'complete_task' | 'end_only' | 'complete_review',
-  opts: { enterEvaluation?: boolean } = {}
+  opts: { enterEvaluation?: boolean; confirmOpenQuestion?: boolean } = {}
 ) {
-  if (!session.value || completed.value) return;
+  if (!session.value) return;
+  // 本节已结算：不再静默返回（2026-11-03 教室 ⋯ 走查实锤：确认框照样弹、点了「完成并结算」后毫无变化）。
+  // 入口侧已按 completed 收起，这里兜其余残留/程序化通道——把"没反应"换成一句说得清的反馈。
+  if (completed.value) {
+    toast.info('本节已结算，学习反馈里可以看到本次总结。');
+    return;
+  }
   finalizing.value = true;
+  finishAction.value = action;
   startSettleProgress(action === 'end_only' ? 'end' : 'complete', opts.enterEvaluation === true);
   try {
     // 结算前向前同步 revision：complete/end 的入口会先 abort 在途流式（不走 stopGeneration），
@@ -1977,9 +3284,13 @@ async function finish(
       action,
       revision: session.value.revision,
       // 三种 action 的收尾原因统一为 manual-end（task-completed 由后端 task 完成事件单独判定）
-      reason: 'manual-end'
+      reason: 'manual-end',
+      // 学员在门禁卡上明确点了「仍然完成结算」：只放行末问，未答小测仍由服务端硬拦
+      ...(opts.confirmOpenQuestion ? { confirmOpenQuestion: true } : {})
     }, onFinalizeProgress) as unknown as Record<string, any>;
     completed.value = true;
+    if (r.lessonReport) lessonReport.value = r.lessonReport;
+    if (r.exitTicket !== undefined) exitTicket.value = r.exitTicket;
     // 结算成功：此前若残留门禁提示（例如上一轮 409 后用户已补答），一并收掉
     settleBlock.value = null;
     const wrapup = r.wrapup;
@@ -1990,13 +3301,23 @@ async function finish(
       wrapup?.summary?.learningEvaluation ||
       wrapup?.summary?.practiceAdvice ||
       wrapup?.summary?.knowledgeSummary ||
-      '';
+      (knowledgePoints.value.length
+        ? `本次课堂已记录：掌握 ${masteredCount.value}/${knowledgePoints.value.length} 个知识点。详细总结可在学习反馈中查看。`
+        : '本次课堂已记录，详细总结可在学习反馈中查看。');
     const stats: Array<{ label: string; value: string | number }> = [];
     if (wrapup?.progress?.newlyMastered?.length) stats.push({ label: '新掌握知识点', value: wrapup.progress.newlyMastered.length });
     if (wrapup?.evaluation?.duration) stats.push({ label: '分钟', value: Math.round(wrapup.evaluation.duration) });
     if (wrapup?.evaluation?.messageCount) stats.push({ label: '次对话', value: wrapup.evaluation.messageCount });
+    // 总结退化/缺失时仍给可用信息：本次停留时长、发言轮次、当前知识点掌握度
+    if (!stats.length) {
+      const minutes = Math.max(1, Math.round((Date.now() - lessonStartedAt.value) / 60000));
+      stats.push({ label: '分钟', value: minutes });
+      const userTurns = msgs.value.filter((m) => m.role === 'user').length;
+      if (userTurns) stats.push({ label: '轮对话', value: userTurns });
+      if (knowledgePoints.value.length) stats.push({ label: '知识点', value: `${masteredCount.value}/${knowledgePoints.value.length}` });
+    }
     finishStats.value = stats;
-    evaluationUrl.value = `/learn/${taskId}/evaluation/${session.value.sessionId}${pathId.value ? `?pathId=${encodeURIComponent(pathId.value)}` : ''}`;
+    evaluationUrl.value = `/learn/${taskId.value}/evaluation/${session.value.sessionId}${pathId.value ? `?pathId=${encodeURIComponent(pathId.value)}` : ''}`;
     // 只有用户主动「完成/结束」才自动进反馈；模型判定完课的收尾别把用户从最后一条讲解上拽走
     if (opts.enterEvaluation) scheduleEvaluationRedirect();
   } catch (e: any) {
@@ -2005,14 +3326,15 @@ async function finish(
     // 「课堂还在进行中」（#115 稳定复现的死胡同）。给出后端原因原文，让用户先回应再结算；
     // 该提示常驻到条件解除，避免 4s toast 一闪而过、用户误以为结算没反应。
     const gateCode = String(e?.response?.data?.error?.code || e?.code || '');
-    if (gateCode === 'FINALIZATION_PENDING_CHECKPOINT' || gateCode === 'FINALIZATION_OPEN_QUESTION' || gateCode === 'FINALIZATION_LAST_CHECKPOINT_FAILED') {
-      showSettleGate(gateCode, e?.response?.data?.error?.message || e?.message || '');
+    if (gateCode === 'FINALIZATION_PENDING_CHECKPOINT' || gateCode === 'FINALIZATION_OPEN_QUESTION' || gateCode === 'FINALIZATION_LAST_CHECKPOINT_FAILED' || gateCode === 'LESSON_CONTRACT_NOT_MET') {
+      // server=true：这是服务端的拒绝，常驻提示不能被本地检查点收卡（见 watch(checkpoint)）顺手清掉
+      showSettleGate(gateCode, e?.response?.data?.error?.message || e?.message || '', true);
       return;
     }
     // 结算失败不冒充完成：保留重试入口，用户仍可去学习反馈页查看
     const msg = e?.message || e?.response?.data?.error?.message || '结算失败';
     toast.error(`课堂结算未完成：${msg}`);
-    evaluationUrl.value = `/learn/${taskId}/evaluation/${session.value.sessionId}${pathId.value ? `?pathId=${encodeURIComponent(pathId.value)}` : ''}`;
+    evaluationUrl.value = `/learn/${taskId.value}/evaluation/${session.value.sessionId}${pathId.value ? `?pathId=${encodeURIComponent(pathId.value)}` : ''}`;
     // 会话可能已收束但轮询异常：提供进入反馈页的途径（完成浮层不弹，直接弹全局确认引导，
     // 不再用 setTimeout（此前 timer 未在卸载清理，路由离开后弹窗会出现在下一个页面上））
     if (session.value) {
@@ -2031,14 +3353,28 @@ async function finish(
   }
 }
 
+/** 门禁卡上的「仍然完成结算」：学员明确确认末问未答也结算（见 SETTLE_GATE_COPY） */
+function settleAnyway() {
+  settleBlock.value = null;
+  void completeAndSettle({ confirmOpenQuestion: true });
+}
+
 /** 完成并结算（拍板 2026-08-21 方案 B 主路径）：计入任务/里程碑/路径完成进度 */
-async function completeAndSettle() {
+async function completeAndSettle(opts: { confirmOpenQuestion?: boolean } = {}) {
   // 延伸课不结算任务（服务端也会 409）；入口在延伸模式下已隐藏，这里防程序化调用
   if (extensionMode.value) return;
   if (actionBusy.value) return;
+  // 前端已知还有未作答小测：直接亮页内门禁并定位到小测，不再让用户先走一遍「确认→被拒」的假动作
+  if (checkpoint.value && !checkpointPassed.value) {
+    showSettleGate('FINALIZATION_PENDING_CHECKPOINT', '还有一道题没有作答，先完成这道题再结束课堂');
+    pulseCheckpoint();
+    return;
+  }
   const ok = await askConfirm({
-    title: '完成并结算任务',
-    message: '确认当前任务已学完？将结算任务并计入里程碑与路径进度，同时生成本次学习总结。',
+    /* 弹窗标题跟触发它的那颗按钮同名（顶栏「完成本节」）：入口改名后弹窗还叫旧名，
+       用户会以为自己点错了按钮（2026-11-06 走查） */
+    title: '完成本节',
+    message: '结算后计入路径进度，并生成本次学习总结。',
     confirmText: '完成并结算',
     danger: false,
   });
@@ -2053,17 +3389,27 @@ async function completeAndSettle() {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     }
-    await finish('complete_task', { enterEvaluation: true });
+    await finish('complete_task', { enterEvaluation: true, confirmOpenQuestion: opts.confirmOpenQuestion });
   } finally {
     actionBusy.value = false;
   }
+}
+
+/** 已结算后 ⋯ 菜单的唯一动作：去看本次学习反馈（2026-11-03；取代原来的说明文字，见模板注释） */
+function goToFeedback() {
+  const sid = session.value?.sessionId;
+  if (!sid) return;
+  const url = evaluationUrl.value
+    || `/learn/${taskId.value}/evaluation/${sid}${pathId.value ? `?pathId=${encodeURIComponent(pathId.value)}` : ''}`;
+  // replace 而非 push：本节已是终态，回退不该再回到这间教室（与结算后的自动跳转同口径）
+  router.replace(url);
 }
 
 async function endSession() {
   if (actionBusy.value) return;
   const ok = await askConfirm({
     title: END_WITHOUT_FINISH_LABEL,
-    message: '结束本次学习？将生成本次学习总结，但当前任务不会计入完成进度（里程碑/路径进度不动）。',
+    message: '将生成本次学习总结，当前任务不计入完成进度。',
     confirmText: '结束学习',
     danger: false,
   });
@@ -2092,12 +3438,6 @@ async function pauseAndLeave() {
       if (typeof rev === 'number' && session.value) session.value.revision = rev;
     } catch { /* ignore */ }
   }
-  goBack();
-}
-
-/** 纯返回：不调任何接口，会话保持原状（in_progress 照旧，下次进来续上）。
-    「暂停并离开」会写 pause 状态，「结束/完成」会结算——都替用户做了决定。 */
-function leaveWithoutSideEffect() {
   goBack();
 }
 
@@ -2180,29 +3520,17 @@ const {
 
 /* 完课入口的位置（2026-10-06 用户指令「把完成本课放在这里，不合适吧」）：
    原先在快捷回复之后、composer 之前常驻一颗整宽「完成本课」（原型 #wfFinishLesson 带来的），
-   它与 ⋯ 菜单里的「完成并结算任务」是同一个 handler（completeAndSettle），属重复入口；
-   而且它压在输入流上方、与当前任务（上课）相逆 —— P2-28（2026-10-04 评审）当时已指出
+   它压在输入流上方、与当前任务（上课）相逆 —— P2-28（2026-10-04 评审）当时已指出
    「主 CTA 与当前任务相逆、压在输入流上方易误触」，但只降了材质（lesson-cta--damped）没动位置。
-   现改为：完课只保留 ⋯ 菜单一处（课级动作与「结束学习/暂离或重学」同组，语义正确），
-   并把「本课知识点尚未全部掌握」的信号带进该菜单项副文，不再丢信息。 */
-const kpIncomplete = computed(() => {
-  const total = knowledgePoints.value.length;
-  return total > 0 && masteredCount.value < total;
-});
-/** ⋯ 菜单「完成并结算任务」副文：知识点未掌握时前置提示，其余为常规口径 */
-const finishHint = computed(() =>
-  kpIncomplete.value
-    ? '本课知识点尚未全部掌握 · 仍可计入进度并生成总结'
-    : '计入进度 · 生成本次学习总结'
-);
+   2026-10-06 先挪进 ⋯ 菜单；2026-11-06 走查又把菜单里那条撤了 —— 顶栏「完成本节」与它同 handler
+   （completeAndSettle），菜单那条属重复入口且双行撑高菜单。完课入口最终只保留顶栏一处。
+   2026-11-20：入口改为「可完课才出现」（见 canCompleteLesson），不再在 0/4 时提前摆出。 */
+/** 顶栏「完成本节」的 title 副文：入口只在可完课时出现，不再提示「未掌握也可完成」 */
+const finishHint = computed(() => '计入进度 · 生成本次学习总结');
 
-/* 头部掌握度小圆环：r=8 → 周长 2πr≈50.27，弧长 = 已掌握/总数（与「n/N 已掌握」胶囊同口径） */
-const KP_RING_C = 2 * Math.PI * 8;
-const kpRingDash = computed(() => {
-  const total = knowledgePoints.value.length;
-  const frac = total ? masteredCount.value / total : 0;
-  return `${(frac * KP_RING_C).toFixed(2)} ${KP_RING_C.toFixed(2)}`;
-});
+/* 头部掌握度小圆环已撤（2026-11-06 走查）：它和每条知识点前的进度圈同形，
+   标题因此读成列表项；掌握度读数由「n / N 已掌握」纯文字 + 下方进度条承担。
+   kpRingDash / KP_RING_C 随之删除。 */
 
 /* ---------- 知识点图谱（列表/图谱切换；图谱按需加载，只取当前路径） ---------- */
 const kpView = ref<'list' | 'graph'>('list')
@@ -2212,6 +3540,18 @@ const graphMeta = ref<{ nodeCount: number; edgeCount: number; totalConcepts: num
 const graphLoading = ref(false)
 const graphError = ref('')
 const kpSelected = ref<MkGraphNode | null>(null)
+/** 迷你图谱常显并高亮的本节知识点：按概念名匹配图节点（后端 KP 只有 name/status/progress） */
+const kpHighlightIds = computed(() => {
+  const names = new Set(
+    knowledgePoints.value
+      .map((kp) => String(kp.name || '').replace(/\s+/g, ' ').trim())
+      .filter(Boolean)
+  )
+  if (!names.size) return []
+  return graphNodes.value
+    .filter((node) => names.has(String(node.label || '').replace(/\s+/g, ' ').trim()))
+    .map((node) => node.id)
+})
 /** 跟随站点主题（v2 与 admin 共用 documentElement.dataset.theme） */
 const kpGraphTheme = computed<'light' | 'dark'>(() =>
   typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
@@ -2294,19 +3634,29 @@ async function recoverSession(sid: string) {
       checkpointPending.value = false;
       completed.value = false;
       finalizing.value = false;
+      openingQuestion.value = '';
+      postQuizReplies.value = [];
+      assessTarget.value = null;
+      confirmCheck.value = null;
+      resetPeer();
       quickReplies.value = (s.opening?.quickReplies || []).map((q: Record<string, any>) => q.text || q).filter(Boolean);
       if (Array.isArray(s.knowledgePoints) && s.knowledgePoints.length) {
         knowledgePoints.value = s.knowledgePoints;
       }
       const openingText = s.opening?.message || s.welcomeMessage;
-      if (openingText) msgs.value.push({ role: 'ai', text: openingText, time: nowTime() });
+      openingMaterial.value = s.opening?.material && typeof s.opening.material.text === 'string'
+        ? { title: s.opening.material.title, text: s.opening.material.text }
+        : null;
+      if (openingText) pushMsg({ role: 'ai', text: openingText, time: nowTime() });
       // 摸底 question 收进面板作一行可选引导（与 boot 一致）；无动作时仍 push 气泡
       if (s.opening?.question) {
         if (quickReplies.value.length) openingQuestion.value = String(s.opening.question);
-        else msgs.value.push({ role: 'ai', text: String(s.opening.question), time: nowTime() });
+        else pushMsg({ role: 'ai', text: String(s.opening.question), time: nowTime() });
       }
       toast.info('已重新开课');
     }
+    if (s.lessonContract) lessonContract.value = s.lessonContract;
+    if (s.lessonReport) lessonReport.value = s.lessonReport;
   } catch {
     toast.error('课堂连接恢复失败，请刷新页面后继续');
   }
@@ -2337,15 +3687,70 @@ function onVisibilityChange() {
   });
 }
 
+/* iOS 键盘 / 双指缩放只改 visualViewport：锁高页按可见高度收缩，输入框不被键盘盖住 */
+const vvh = ref(0);
+function syncVvh() {
+  vvh.value = Math.round(window.visualViewport?.height ?? window.innerHeight);
+}
+function onVisualViewportResize() {
+  syncVvh();
+}
+
+function onBeforeUnload(e: BeforeUnloadEvent) {
+  if (!finalizing.value) return;
+  e.preventDefault();
+  e.returnValue = '';
+}
+
+let registerBeforeRouteLeave: ((guard: () => Promise<boolean> | boolean) => void) | null = null;
+try {
+  const candidate = (VueRouter as Record<string, unknown>).onBeforeRouteLeave;
+  if (typeof candidate === 'function') {
+    registerBeforeRouteLeave = candidate as (guard: () => Promise<boolean> | boolean) => void;
+  }
+} catch {
+  registerBeforeRouteLeave = null;
+}
+if (registerBeforeRouteLeave) {
+  registerBeforeRouteLeave(async () => {
+    if (!finalizing.value) return true;
+    return Boolean(await askConfirm({
+      title: '正在完成课堂结算',
+      message: '学习总结仍在生成中，现在离开可能导致总结未能及时展示。',
+      confirmText: '仍要离开',
+      danger: false,
+    }));
+  });
+}
+
+watch(taskId, (next, prev) => {
+  if (!next || next === prev) return;
+  taskTitle.value = '';
+  pathName.value = '';
+  stageProgress.value = null;
+  extensionMode.value = route.query.mode === 'extension';
+  resetPeer();
+  void boot();
+});
+
 onMounted(() => {
   boot();
+  syncVvh();
+  window.visualViewport?.addEventListener('resize', onVisualViewportResize);
+  window.visualViewport?.addEventListener('scroll', onVisualViewportResize);
+  scheduleMermaidRender();
   window.addEventListener('keydown', onPageKeydown);
+  window.addEventListener('beforeunload', onBeforeUnload);
   window.addEventListener('pagehide', onPageHide);
   document.addEventListener('visibilitychange', onVisibilityChange);
   document.addEventListener('click', onKpDocClick);
 });
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onPageKeydown);
+  window.removeEventListener('beforeunload', onBeforeUnload);
+  window.visualViewport?.removeEventListener('resize', onVisualViewportResize);
+  window.visualViewport?.removeEventListener('scroll', onVisualViewportResize);
+  if (mermaidTimer) window.clearTimeout(mermaidTimer);
   window.clearTimeout(initStuckTimer);
   stopSettleProgress();
   cancelEvaluationRedirect();
@@ -2364,11 +3769,11 @@ onBeforeUnmount(() => {
 <style scoped>
 /* 锁视口高度：整页不滚动、tutor 内部滚动、composer 常驻底部（原先只有窄屏锁，桌面档 tutor 随内容长高把输入区顶出首屏）。
    flex:0 0 auto 必须显式——.learn 同时带 .v2-page，需压过其全局 flex:1 拉伸，否则 height 会被拉到内容高度。 */
-.learn { height: calc(100dvh / var(--vp-zoom, 1)); min-height: 0; flex: 0 0 auto; display: flex; flex-direction: column; background: var(--canvas); }
+.learn { height: calc((var(--vvh, 100dvh) - var(--wf-anb-h, 0px)) / var(--vp-zoom, 1)); min-height: 0; flex: 0 0 auto; display: flex; flex-direction: column; background: var(--canvas); }
 
 /* ---------- 头部 ---------- */
 .learn__head {
-  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 18px;
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px;
   padding: 12px 24px;
   background: color-mix(in srgb, var(--surface) 94%, transparent);
   border-bottom: 1px solid var(--line);
@@ -2376,13 +3781,23 @@ onBeforeUnmount(() => {
   position: relative;
   z-index: 50;
 }
-/* min-height 36：返回路径详情是这一屏唯一的鼠标出口，13px 字行高下热区只有 87×20
-   （2026-10-08 用户侧走查 #62/#70）。文字仍垂直居中，页头高度由 44px 的 ⋯ 决定、不受影响。 */
-.learn__back { font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap; background: none; border: 0; padding: 0; min-height: 36px; display: inline-flex; align-items: center; font-family: inherit; }
-.learn__back:hover { color: var(--blue-deep); }
-.learn__title { display: grid; gap: 3px; min-width: 0; }
+/* 返回钮：纯图标 32×32 / 8px（2026-11-06 走查）。原来它是一串「‹ 返回路径详情」文字，
+   与右侧两行标题只隔 18px，两条信息黏成一坨；现在是图标 + 标题左侧一条细竖线，
+   标题有了明确左边界，页头右侧的三颗控件也统一到 32/8 这一档。 */
+.learn__back {
+  width: 32px; height: 32px; flex: 0 0 auto;
+  display: inline-grid; place-items: center;
+  padding: 0;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); color: var(--muted);
+  cursor: pointer;
+  transition: color var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+}
+.learn__back:hover { color: var(--blue-deep); border-color: color-mix(in srgb, var(--blue) 35%, var(--line)); background: color-mix(in srgb, var(--blue) 6%, var(--surface)); }
+.learn__back:active:not(:disabled) { transform: scale(0.98); }
+.learn__title { display: grid; gap: 3px; min-width: 0; border-left: 1px solid var(--line); padding-left: 16px; }
 .learn__title strong { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.learn__title small { font-size: 12px; color: var(--faint); }
+.learn__title small { font-size: 12px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .learn__head-right { display: flex; align-items: center; gap: 10px; position: relative; }
 .learn__state-link {
   font-size: 12px; font-weight: 700;
@@ -2395,31 +3810,52 @@ onBeforeUnmount(() => {
 }
 .learn__state-link:hover { color: var(--blue-deep); border-color: color-mix(in srgb, var(--blue) 40%, transparent); background: color-mix(in srgb, var(--blue) 6%, transparent); }
 /* 知识点入口（头部精简：原型顶栏没有常驻状态胶囊，侧栏入口收成一颗轻量 chip） */
+/* 头部右侧三件套统一成 32 高 / 8px 小圆角矩形（2026-11-06 走查）：
+   此前是「深灰圆胶囊 + 蓝圆胶囊 + 绿色裸字 + 44px 大方块」四种长相并排。
+   触屏档在 ≤900 的媒体块里统一抬到 36（触控下沿）。 */
 .learn__kpbtn {
   display: inline-flex; align-items: center; gap: 6px;
   font: inherit; font-size: 12px; font-weight: 700; line-height: 1.4;
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--blue) 26%, transparent);
-  padding: 5px 11px; border-radius: var(--mk-radius-pill);
-  /* min-height 36：这是知识点浮窗的唯一入口，实测胶囊只有 82×26 / 86×28，
-     低于 36px 触控地板（2026-10-08 用户侧走查 #17/#21/#22/#70）。 */
-  min-height: 36px;
+  padding: 0 11px; border-radius: 8px;
+  height: 32px;
   cursor: pointer; white-space: nowrap;
-  transition: background 0.14s ease, border-color 0.14s ease;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
 .learn__kpbtn:hover { background: color-mix(in srgb, var(--blue) 14%, transparent); border-color: color-mix(in srgb, var(--blue) 44%, transparent); }
+.learn__kpbtn[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--blue) 16%, transparent);
+  border-color: color-mix(in srgb, var(--blue) 52%, transparent);
+}
+.learn__kpbtn:active:not(:disabled) { transform: scale(0.98); }
 .learn__kpbtn b { font-weight: 800; font-variant-numeric: tabular-nums; }
+/* 结课入口：常驻头部、低于知识点入口权重；副文案在 title 里给「可计入进度」 */
+.learn__finishbtn {
+  font: inherit; font-size: 12px; font-weight: 800; line-height: 1.4;
+  color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 8px;
+  padding: 0 12px; height: 32px; cursor: pointer; white-space: nowrap;
+  transition: color var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+}
+.learn__finishbtn:hover { border-color: color-mix(in srgb, var(--blue) 35%, var(--line)); background: color-mix(in srgb, var(--blue) 5%, var(--surface)); color: var(--blue-deep); }
+.learn__finishbtn:active:not(:disabled) { transform: scale(0.98); }
+/* 窄屏用的短标签；桌面保留完整「完成本节」 */
+.learn__finishbtn-short { display: none; }
 /* 连接态：降为纯文字（原型顶栏只有一行状态字，不再挂绿胶囊） */
 .learn__live {
   font-size: 12px; font-weight: 700; color: var(--green-ink);
 }
-.learn__menu-status { display: none; }
-.learn__menu-state { display: block; padding: 6px 12px; font-size: 13px; font-weight: 700; color: var(--green-ink); }
+.learn__head-right :deep(.imm-menu__btn) {
+  /* 与左右两颗按钮同档（组件默认 44 是给无标题页面的触控档；本页头部已有 32 档基准线） */
+  width: 32px; height: 32px; border-radius: 8px; font-size: 15px; padding: 0 0 1px;
+}
 .learn__head-right :deep(.imm-menu__btn:active) { background: color-mix(in srgb, var(--blue) 10%, var(--surface)); transform: scale(.97); }
 /* boot 失败态 (P2-25 核查 2026-10-04)：红字显式失败——正文已显「本节暂时开不了课」，
    顶栏不再绿显「连接中」假装还在连接 */
 .learn__live--err { color: var(--red-ink); }
+.learn__live--locked { color: var(--amber-ink); }
 /* ---------- 布局（原型 .wf-screen：单列、gap 14、≥1024 定宽 880 居中） ----------
    原型的课堂屏没有左侧栏：知识点从常驻列降级成「头部入口 + 浮窗」。 */
 .learn__body {
@@ -2436,6 +3872,88 @@ onBeforeUnmount(() => {
 @media (min-width: 1024px) {
   .learn__body { padding: 22px 30px 36px; }
 }
+
+/* ---------- 桌面常驻板书区（2026-11-26 空间邻近 d≈0.79） ----------
+   有整课板书的任务课：宽屏「左板右聊」，老师讲哪一行、板上那一行同时亮；
+   板书只在聊天流里会往下滚出视野，讲解句与所指对象就分屏了。
+   窄屏保持单列，板书入口仍走阶段条里的「板书」弹层（不挤压对话高度）。 */
+.boardrail { display: none; }
+@media (min-width: 1200px) {
+  /* 选择器写满三节：v2.css 的 `.v2-page.learn .learn__body`（≥1280）权重更高，
+     否则 1440 的列宽会被旧 1120 帽覆盖（2026-10-29 同类事故）。 */
+  .v2-page.learn .learn__body.learn__body--with-board {
+    max-width: 1520px;
+    display: grid;
+    grid-template-columns: 440px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    column-gap: 20px;
+    align-items: stretch;
+  }
+  /* 宽屏板书已常驻在左栏：阶段条右侧的「板书」弹层入口是重复动作，
+     而且未按状态（空心方框）容易被读成「没勾选」——板课时隐藏。 */
+  .learn__body--with-board .lessonbar__board { display: none; }
+  /* 阶段条通栏：它自己就是滚动区的顶栏，不能被内容列的 880 上限截成一条缝。 */
+  .learn__body--with-board .tutor__scroll > .lessonbar { max-width: none; }
+  .learn__body--with-board .tutor { height: 100%; min-height: 0; }
+  /* 页头与加宽后的正文列对齐：500 规则按 900 列居中，正文放到 1520 后会左移一截。 */
+  .v2-page.learn .learn__head.learn__head--with-board {
+    padding-left: max(30px, calc((100% - 1520px) / 2 + 30px));
+    padding-right: max(30px, calc((100% - 1520px) / 2 + 30px));
+  }
+  /* 外宽放到 1520 后，内容列同步放到 880，开场气泡与快选共用同一 880 基线。 */
+  .learn__body--with-board .tutor__scroll > *,
+  .learn__body--with-board .tutor__scroll--intro .msg--ai,
+  .learn__body--with-board .tutor__scroll--intro .replies,
+  .learn__body--with-board .composer__box,
+  .learn__body--with-board .tutor > .oscene,
+  .learn__body--with-board .tutor > .tutor__offline,
+  .learn__body--with-board .tutor > .tutor__resume,
+  .learn__body--with-board .tutor > .replies,
+  .learn__body--with-board .tutor > .gate,
+  .learn__body--with-board .tutor > .ready,
+  .learn__body--with-board .tutor > .checkpoint {
+    max-width: 880px;
+  }
+  .learn__body--with-board .boardrail {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    /* 视觉顺序：板书在左、对话在右（DOM 仍保持对话在前，窄屏单列不受影响）。 */
+    order: -1;
+    position: sticky;
+    top: 14px;
+    max-height: calc((100dvh - 140px) / var(--vp-zoom, 1));
+    padding: 12px 14px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--mk-radius-modal);
+    background: var(--surface);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  /* 同一块板不在聊天流里重复一次：宽屏以常驻区为准 */
+  .learn__body--with-board .board-inline { display: none; }
+  /* 宽屏材料已固定在左栏，不在开场聊天气泡里再占一屏 */
+  .learn__body--with-board .msg__material,
+  .learn__body--with-board .msg__material-toggle { display: none; }
+}
+.boardrail__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.boardrail__title { font-weight: 700; color: var(--muted); letter-spacing: .02em; }
+.boardrail__tabs { display: inline-flex; padding: 2px; border-radius: var(--mk-radius-pill); background: color-mix(in srgb, var(--ink) 5%, var(--surface)); gap: 2px; }
+.boardrail__tab { border: 0; background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: var(--mk-radius-pill); cursor: pointer; transition: background .15s, color .15s; }
+.boardrail__tab--on { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+.boardrail__focus { color: var(--blue-deep); font-weight: 700; }
+.boardrail__hint { margin: 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.boardrail__body { min-height: 0; }
+.boardrail__body :deep(.teaching-figure) { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; overflow-x: hidden; }
+.boardrail__body :deep(.teaching-figure__canvas svg) { width: 100%; max-width: 100%; height: auto; }
+.boardrail__material { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--mk-radius-modal); background: color-mix(in srgb, var(--ink) 3%, var(--surface)); border: 1px solid var(--line); }
+.boardrail__material-head { font-size: 12px; font-weight: 700; color: var(--ink); }
+.boardrail__material-body { margin: 0; font-family: inherit; font-size: 13px; line-height: 1.65; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
+.boardrail__anchors { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.boardrail__anchors-label { font-size: var(--mk-fs-micro); color: var(--muted); font-weight: 600; }
+.boardrail__anchors-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.boardrail__anchor-chip { border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 12px; line-height: 1.3; padding: 4px 10px; border-radius: var(--mk-radius-pill); cursor: pointer; transition: border-color .15s, background .15s, color .15s; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.boardrail__anchor-chip:hover { border-color: color-mix(in srgb, var(--blue) 40%, var(--line)); background: color-mix(in srgb, var(--blue) 7%, var(--surface)); color: var(--blue-deep); }
 
 /* ---------- 知识点浮窗（锚在头部入口下方，不占对话布局高度） ---------- */
 .kp {
@@ -2483,34 +4001,53 @@ onBeforeUnmount(() => {
    左 = 掌握度小圆环 + 标题，右 = 语义色胶囊（掌握绿 / 进行中蓝，全空灰显），
    数据不再是裸文字平铺。 */
 .kp__head-main { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-.kp__ring { width: 18px; height: 18px; flex-shrink: 0; transform: rotate(-90deg); }
-.kp__ring circle { fill: none; stroke-width: 3; }
-.kp__ring-track { stroke: var(--line); }
-.kp__ring-val { stroke: var(--green); stroke-linecap: round; transition: stroke-dasharray .4s ease; }
-/* 0 掌握时 round 端帽会在起点渲染出绿点（读作进度假象），整段隐藏 */
-.kp__ring-val--none { visibility: hidden; }
 .kp__head-meta { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+/* 读数纯文字（2026-11-06 走查）：胶囊底 + ▾ 在「本体按钮已写 0/2」的前提下是第三遍复读 */
 .kp__chip {
-  font-size: 12px; font-weight: 800; line-height: 1;
-  padding: 4px 8px; border-radius: 999px; white-space: nowrap;
+  font-size: 12px; font-weight: 700; line-height: 1; white-space: nowrap;
+  color: var(--muted);
 }
-.kp__chip--mastered { color: var(--green-ink); background: color-mix(in srgb, var(--green) 12%, transparent); }
-/* 0 态也用蓝 chip（2026-09-27 用户反馈：进行中 chip 删除后，颜色转移到已掌握）：
-   有知识点在进行中（未全掌握且存在）时，0/N 本身就是「进行中」的信息 */
-.kp__chip--mastered.kp__chip--empty { color: var(--blue-ink); background: color-mix(in srgb, var(--blue) 10%, transparent); }
-.kp__chip--mastered.kp__chip--empty.kp__chip--none { color: var(--faint); background: var(--mk-surface-2); }
-.kp__caret { display: inline; font-size: 12px; color: var(--faint); flex-shrink: 0; }
+.kp__chip--mastered { color: var(--green-ink); }
+/* 0 态转蓝（原来靠胶囊底色表达「进行中」，现在靠文字色） */
+.kp__chip--mastered.kp__chip--empty { color: var(--blue-ink); }
+.kp__chip--mastered.kp__chip--empty.kp__chip--none { color: var(--faint); }
+/* 窄屏遮罩：面板 z-index 70，遮罩压在它下面一层 */
+.kp-mask { display: none; }
+@media (max-width: 1023px) {
+  .kp-mask {
+    display: block;
+    position: fixed; inset: 0; z-index: 69;
+    background: var(--wf-overlay);
+  }
+}
 .kp__body { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.kp__anchor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--mk-radius-lg);
+  border: 1px solid var(--line);
+  background: var(--mk-surface-2);
+}
+.kp__anchor-label { font-size: 11px; font-weight: 700; color: var(--blue-deep); letter-spacing: .02em; }
+.kp__anchor-q { margin: 0; font-size: 13px; font-weight: 700; line-height: 1.45; color: var(--ink); }
+.kp__anchor-list { margin: 0; padding-left: 16px; display: grid; gap: 4px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .kp__bar { height: 6px; border-radius: 999px; background: var(--bar-track); overflow: hidden; }
 .kp__bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width .4s ease; }
 /* 视图切换（列表/图谱）：轻量分段控件，走既有 token（mk token 深浅主题自动跟随，2026-09-25 深色修复） */
 .kp__views { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--mk-surface-2); align-self: flex-start; }
-.kp__view { border: 0; background: transparent; cursor: pointer; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--faint); }
+.kp__view {
+  border: 0; background: transparent; cursor: pointer; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--faint);
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), box-shadow var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+}
+.kp__view:hover:not(.kp__view--on) { color: var(--ink); }
+.kp__view:active:not(:disabled) { transform: scale(0.98); }
 .kp__view--on { background: var(--surface); color: var(--blue-deep); box-shadow: var(--wf-shadow-raised); }
 .kp__hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--faint); }
 .kp__hint--err { color: var(--red-ink); }
 /* 通向「知识图谱」聚合页的桥：学习页这里只画当前路径，想看全部路径要去聚合页 */
-.kp__more { margin-left: 6px; color: var(--mk-blue); text-decoration: none; white-space: nowrap; }
+.kp__more { margin-left: 6px; color: var(--mk-blue-text); text-decoration: none; white-space: nowrap; }
 .kp__more:hover { text-decoration: underline; }
 .kp__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .kp__item {
@@ -2518,6 +4055,7 @@ onBeforeUnmount(() => {
   padding: 8px;
   border-radius: var(--mk-radius-lg);
   border: 1px solid transparent;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out);
 }
 .kp__item--current { background: color-mix(in srgb, var(--blue) 6%, transparent); border-color: color-mix(in srgb, var(--blue) 20%, transparent); }
 .kp__mark {
@@ -2526,7 +4064,7 @@ onBeforeUnmount(() => {
   border: 2px dashed color-mix(in srgb, var(--blue) 15%, var(--line));
   display: grid; place-items: center;
 }
-.kp__item--done .kp__mark { background: var(--green); border: 0; color: #fff; }
+.kp__item--done .kp__mark { background: var(--green); border: 0; color: var(--mk-on-fill); }
 .kp__item--current .kp__mark { border: 2px solid var(--blue); border-style: solid; }
 .kp__name strong { display: block; font-size: 13px; line-height: 1.45; }
 .kp__name small { display: block; margin-top: 2px; font-size: 12px; color: var(--faint); }
@@ -2544,13 +4082,20 @@ onBeforeUnmount(() => {
   /* 单列布局：tutor 吃掉 .learn__body 的全部高度（2026-10-08 起正文只剩它一个），
      高度由 flex 决定 —— 不再写死 vh 上限。 */
   flex: 1 1 auto;
-  min-height: 560px;
+  min-height: 0;
 }
 .tutor__scroll {
+  --tutor-pad-x: 20px;
   flex: 1; overflow-y: auto;
-  padding: 20px;
+  padding: 20px var(--tutor-pad-x);
   display: flex; flex-direction: column; gap: 18px;
 }
+/* 有阶段条/板书时，顶部留白交给 .tutor，而不是滚动区自己的 padding：
+   sticky 条按 scrollport 顶部吸附，滚动区 padding 会在条上方留一条透明带，
+   滚过去的正文就从缝里露出半行字（2026-11-26 目检）。 */
+.tutor--phase { padding-top: 10px; }
+/* 两节写满：≤640 档的 `.tutor__scroll { padding: 14px }` 在文件后面，单类名压不住它。 */
+.tutor .tutor__scroll--phase { padding-top: 0; }
 /* 消息从上方开始、向下生长：桌面**刻意不做贴底**（同目标对话页）。
    2026-10-05 曾把窄屏那条贴底规则提到基础档，结果短会话整段对话吊在对话区底部、
    看起来像从下往上长；2026-10-06 用户否掉，回退为窄屏专属（见 ≤1100 档）。 */
@@ -2566,6 +4111,35 @@ onBeforeUnmount(() => {
 }
 .tutor__empty strong { font-size: 15px; color: var(--muted); }
 .tutor__empty p { margin: 0; font-size: 13px; }
+
+/* 首屏开场构图：顶部自然起排并让开场白、材料卡与快选按钮对齐同一阅读列，消除左偏错位。 */
+.tutor__scroll--intro { justify-content: flex-start; padding-top: 28px; }
+.tutor__scroll--intro .msg--ai,
+.tutor__scroll--intro .replies { max-width: 840px; width: 100%; margin-left: auto; margin-right: auto; }
+.tutor__scroll--intro .msg--ai .msg__content { width: 100%; }
+.tutor__scroll--intro .msg--ai .msg__bubble { width: 100%; max-width: none; }
+.msg__material-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.msg__material-collapse { border: 0; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; padding: 0; }
+.msg__material-collapse:hover { color: var(--blue-deep); }
+.msg__material-toggle { display: inline-flex; align-items: center; width: fit-content; align-self: flex-start; margin-top: 8px; padding: 5px 12px; border: 1px solid var(--line); border-radius: var(--mk-radius-pill); background: var(--surface); color: var(--muted); font-size: 12px; line-height: 1.4; font-weight: 500; cursor: pointer; transition: border-color .15s, color .15s; }
+.msg__material-toggle:hover { border-color: color-mix(in srgb, var(--blue) 40%, var(--line)); color: var(--blue-deep); }
+
+/* 断网提示条：网络断开时固定在对话区顶部 */
+.tutor__offline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 14px 0;
+  padding: 8px 14px;
+  border: 1px solid color-mix(in srgb, var(--amber, #d97706) 35%, transparent);
+  border-radius: var(--mk-radius-xl);
+  background: color-mix(in srgb, var(--amber, #d97706) 8%, transparent);
+  color: var(--amber-ink, #92400e);
+  font-size: 12.5px;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+.tutor__offline-text { flex: 1; }
 
 /* 恢复进度横幅：续上历史时的可见确认（替代一次性 toast） */
 .tutor__resume {
@@ -2587,8 +4161,10 @@ onBeforeUnmount(() => {
   border: 0; background: var(--blue); color: var(--text-on-primary);
   font: inherit; font-size: 12px; font-weight: 700;
   padding: 5px 14px; border-radius: var(--mk-radius-pill); cursor: pointer;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
 .tutor__resume-go:hover { background: color-mix(in srgb, var(--blue-deep) 85%, var(--blue)); }
+.tutor__resume-go:active:not(:disabled) { transform: scale(0.98); }
 .tutor__resume-go:disabled { opacity: 0.6; cursor: default; }
 .tutor__resume-restart {
   border: 1px solid color-mix(in srgb, var(--blue) 35%, transparent);
@@ -2596,83 +4172,170 @@ onBeforeUnmount(() => {
   color: var(--blue-deep);
   font: inherit; font-size: 12px; font-weight: 700;
   padding: 4px 12px; border-radius: var(--mk-radius-pill); cursor: pointer;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
 .tutor__resume-restart:hover { background: color-mix(in srgb, var(--blue) 10%, transparent); }
+.tutor__resume-restart:active:not(:disabled) { transform: scale(0.98); }
 .tutor__resume-close {
   display: grid; place-items: center;
   width: 44px; height: 44px;
   border: 0; border-radius: var(--mk-radius-sm);
   background: transparent; color: var(--faint);
   cursor: pointer; flex: 0 0 auto;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
 .tutor__resume-close:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--muted); }
+.tutor__resume-close:active:not(:disabled) { transform: scale(0.98); }
 /* 开场景卡片：resumed / 接续 / 重学 / 复习 的结构化开场 */
+.finish__contract { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+/* 结束学习（不计入完成）与「本节完成」共用同一张浮层：必须把「没有计入」写在标题下，
+   否则 0/4 知识点 + 绿勾「本节完成」会读成本节已达标（2026-11-20 课堂走查）。 */
+.finish__notcounted {
+  margin: 2px 0 0;
+  padding: 6px 10px;
+  border-radius: var(--mk-radius-sm);
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
 .oscene {
   margin: 10px 14px 0;
-  padding: 16px 18px;
+  padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: var(--mk-radius-modal);
   background: var(--surface);
   box-shadow: var(--shadow-sm);
-  display: grid; gap: 8px;
+  display: grid; gap: 9px;
   flex: 0 0 auto;
 }
 .oscene--review { border-color: color-mix(in srgb, var(--blue) 30%, transparent); }
+/* 学员已开始互动/进入小测：开场卡折叠为一行摘要，不再挤压对话流 */
+.oscene--compact {
+  display: flex; align-items: center; gap: 8px;
+  min-height: 40px;
+  padding: 6px 12px;
+  margin: 8px 14px 0;
+}
+.oscene--compact .oscene__tag { flex: 0 0 auto; }
+.oscene__compact-title {
+  flex: 0 0 auto; max-width: 42%;
+  font-size: 13px; font-weight: 700; color: var(--ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.oscene__compact-note {
+  flex: 1 1 auto; min-width: 0;
+  font-size: 12px; color: var(--faint);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.oscene__expand {
+  flex: 0 0 auto; margin-left: auto;
+  border: 0; background: none; padding: 4px 2px;
+  font: inherit; font-size: 12px; font-weight: 700; color: var(--blue);
+  cursor: pointer;
+  transition: color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+}
+.oscene__expand:hover { color: var(--blue-deep); text-decoration: underline; }
+.oscene__expand:active:not(:disabled) { transform: scale(0.98); }
+/* 续课卡压成单行：阶段条已经说明「课到哪」，这里只留入口与重开；
+   展开的 lead/summary 会把顶部吃掉三分之一，首屏看不到对话（2026-11-26 目检）。 */
+.oscene--resume {
+  display: flex; align-items: center; flex-wrap: wrap;
+  gap: 8px 10px;
+  min-height: 46px;
+  margin: 8px 14px 0;
+  padding: 8px 12px;
+}
+.oscene--resume .oscene__head { flex: 1 1 auto; min-width: 0; }
+.oscene--resume .oscene__title {
+  flex: 1 1 auto; min-width: 0;
+  font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.oscene--resume .oscene__lead,
+.oscene--resume .oscene__summary,
+.oscene--resume .oscene__chips,
+.oscene--resume .oscene__warn { display: none; }
+.oscene--resume .oscene__actions { flex: 0 0 auto; margin-left: auto; margin-top: 0; flex-wrap: nowrap; }
+.oscene__head {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px;
+  min-width: 0;
+}
 .oscene__tag {
-  justify-self: start;
+  flex: 0 0 auto;
   font-size: 12px; font-weight: 800;
   letter-spacing: 0.04em;
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--blue) 30%, transparent);
-  padding: 2px 9px; border-radius: var(--mk-radius-pill);
+  padding: 2px 8px; border-radius: var(--mk-radius-pill);
 }
 .oscene--review .oscene__tag { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 12%, transparent); border-color: color-mix(in srgb, var(--blue) 32%, transparent); }
-.oscene__title { margin: 0; font-size: 15px; font-weight: 800; color: var(--ink); }
+.oscene__title {
+  margin: 0; flex: 1 1 160px; min-width: 0;
+  font-size: 15px; line-height: 1.45; font-weight: 800; color: var(--ink);
+}
 .oscene__lead { margin: 0; font-size: 12.5px; line-height: 1.65; color: var(--muted); }
+/* 上次复盘：读成一段引文，而不是一块灰底故障提示 */
 .oscene__summary {
   margin: 0;
-  font-size: 12.5px; line-height: 1.7;
+  padding: 1px 0 1px 10px;
+  border-left: 2px solid color-mix(in srgb, var(--blue) 35%, var(--line));
+  font-size: 12.5px; line-height: 1.65;
   color: var(--muted);
-  background: color-mix(in srgb, var(--ink) 3.5%, transparent);
-  border-radius: var(--mk-radius-lg); padding: 8px 11px;
 }
-.oscene__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.oscene__chip-label { font-size: 12px; font-weight: 700; color: var(--faint); }
+.oscene__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; }
+.oscene__chip-label {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; font-weight: 700; color: var(--muted);
+}
+.oscene__chip-label::before {
+  content: ''; width: 5px; height: 5px; border-radius: 50%;
+  background: var(--amber);
+}
 .oscene__chip {
-  font-size: 12px; font-weight: 700;
-  color: var(--amber);
-  background: color-mix(in srgb, var(--amber) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--amber) 32%, transparent);
-  padding: 2px 9px; border-radius: var(--mk-radius-pill);
+  font-size: 12px; font-weight: 600; line-height: 1.5;
+  color: var(--ink);
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  padding: 2px 8px; border-radius: var(--mk-radius-pill);
 }
-.oscene__warn { font-size: 12px; line-height: 1.6; color: var(--amber); }
+.oscene__warn { font-size: 12px; line-height: 1.6; color: var(--amber-ink); }
 .oscene__warn span { font-weight: 700; }
 .oscene__restart {
-  justify-self: start;
-  margin-top: 2px;
-  border: 0; background: transparent; color: var(--faint);
-  font: inherit; font-size: 12px; cursor: pointer;
-  padding: 2px 0;
+  flex: 0 0 auto;
+  margin: 0;
+  border: 0; background: transparent; color: var(--muted);
+  font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  padding: 4px 2px;
+  transition: color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
-.oscene__restart:hover { color: var(--red-ink); }
+.oscene__restart:hover { color: var(--red-ink); text-decoration: underline; }
+.oscene__restart:active:not(:disabled) { transform: scale(0.98); }
 .oscene__restart:disabled { opacity: 0.6; cursor: default; }
-.oscene__actions { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+.oscene__actions { display: flex; align-items: center; gap: 10px 14px; margin-top: 2px; flex-wrap: wrap; }
 /* 暗色：底色/描边已全部令牌化，自动翻转，原逐条暗色字面量覆写退役 */
 .tutor__jump-bottom {
-  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
-  z-index: 5;
+  /* 锚在输入区上方：原来 bottom:16px 是相对 .tutor 的底部，会压到输入框下方的
+     「Enter 发送 · Shift+Enter 换行」提示。2026-11-27：从居中改到右下——居中时
+     正好盖在板书图/配图的中轴上，学生看图的最后一眼被按钮挡住。 */
+  position: absolute; right: 18px; bottom: 128px;
+  /* z-index 5 → 9（2026-11-06 走查）：浮标此前与滚动内容同层，底下的白色气泡文字
+     从胶囊上透出来读成重影；抬到消息层之上 + 实色底 + 明确描边/投影，彻底不透字 */
+  z-index: 9;
   padding: 7px 14px; border: 1px solid var(--line); border-radius: var(--mk-radius-pill);
   background: var(--surface); color: var(--muted);
   font: inherit; font-size: 12px; font-weight: 700;
   cursor: pointer;
-  /* 悬浮在滚动内容之上的常驻控件，保留 raised 档让它读得出来；
-     规则里唯一保留的 transform 是居中用的 translateX(-50%)，与抬升无关。 */
-  box-shadow: var(--wf-shadow-raised);
-  transition: transform 0.15s ease, color 0.15s ease;
+  box-shadow: var(--wf-shadow-overlay);
+  animation: v2-jump-in var(--mk-dur-fast) var(--mk-ease-out);
+  transition: color 0.15s ease;
 }
-/* hover 只变色，不抬升（translateX(-50%) 是居中必须保留的那一半） */
-.tutor__jump-bottom:hover { color: var(--blue); transform: translateX(-50%); }
+/* hover 只变色（不再有居中位移，也就不需要保留 transform） */
+.tutor__jump-bottom:hover { color: var(--blue); }
+/* 结束提示条占住输入区上方：回到底部浮标同步抬高，避免压在提示文案上 */
+.tutor:has(> .ready) .tutor__jump-bottom { bottom: 214px; }
 .msg { display: flex; flex-direction: column; gap: 5px; max-width: 76%; } /* 85→76：与 goal 页同口径收窄对话行（2026-09-27 用户反馈） */
 .msg--user { align-self: flex-end; align-items: flex-end; position: relative; }
 .msg--user .msg__bubble {
@@ -2724,32 +4387,46 @@ onBeforeUnmount(() => {
   background: var(--surface);
   resize: vertical;
   outline: none;
+  transition: border-color var(--mk-dur-fast) var(--mk-ease-out), box-shadow var(--mk-dur-fast) var(--mk-ease-out);
 }
-.msg__edit-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.msg__edit-input:focus {
+  border-color: color-mix(in srgb, var(--blue) 55%, transparent);
+  box-shadow: var(--mk-focus-ring);
+}
+.msg__edit-actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
+/* 追加语义说明（2026-11-21）：让「修正后重发」不再被读成改写历史 */
+.msg__edit-hint { margin-right: auto; font-size: 12px; color: var(--muted); }
 .msg__edit-save, .msg__edit-cancel {
   font-size: 12px; font-weight: 700;
   padding: 5px 14px;
   border-radius: var(--mk-radius-pill);
   cursor: pointer;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), filter var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
 .msg__edit-save {
   color: var(--text-on-primary);
   /* 实色主按钮（原蓝渐变退役）；按压反馈用 scale(.98)，替掉原先的 hover 抬升 */
   background: var(--blue);
 }
+.msg__edit-save:hover { filter: brightness(1.06); }
 .msg__edit-save:not(:disabled):active { transform: scale(0.98); }
 .msg__edit-cancel {
   color: var(--muted);
   border: 1px solid var(--line);
   background: var(--surface);
 }
+.msg__edit-cancel:hover { border-color: color-mix(in srgb, var(--blue) 35%, var(--line)); color: var(--ink); background: color-mix(in srgb, var(--ink) 4%, var(--surface)); }
+.msg__edit-cancel:active { transform: scale(0.98); }
 .msg__bubble {
-  padding: 11px 15px;
-  font-size: 14px; line-height: 1.65;
+  padding: 12px 16px;
+  /* 2026-11-25 阅读版式：14→14.5、行高 1.65→1.75，段落间距 8→10；
+     720px 列宽下中文约 45 字/行，读起来不再像运维日志。 */
+  font-size: 14.5px; line-height: 1.75;
   border-radius: 4px 16px 16px 16px;
   background: color-mix(in srgb, var(--surface) 72%, var(--blue) 4%); color: var(--ink);
 }
-.msg__bubble p { margin: 0 0 8px; }
+.msg--ai .msg__bubble { border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.msg__bubble p { margin: 0 0 10px; }
 .msg__bubble p:last-child { margin-bottom: 0; }
 .msg--ai { flex-direction: row; align-items: flex-start; gap: 10px; max-width: 94%; }
 .msg--ai .msg__content { display: grid; gap: 5px; min-width: 0; }
@@ -2762,8 +4439,11 @@ onBeforeUnmount(() => {
   text-align: left; cursor: pointer;
   border: 1px solid var(--line); border-radius: 8px; /* 圆角阶梯：控件 */
   background: var(--surface); color: inherit;
+  transition: border-color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
-.msg__supplement:hover { border-color: var(--blue); }
+.msg__supplement:hover { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 4%, var(--surface)); }
+.msg__supplement:active:not(:disabled) { transform: scale(0.98); }
+.msg__supplement:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .msg__supplement-tag {
   justify-self: start; padding: 1px 6px; border-radius: 999px;
   background: var(--blue); color: var(--text-on-primary); font-size: 12px; font-weight: 700;
@@ -2771,11 +4451,11 @@ onBeforeUnmount(() => {
 .msg__supplement-title { font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .msg__supplement-topic { font-size: 12px; color: var(--muted); }
 /* 补充材料弹层 */
-.supmodal { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15, 23, 42, .45); }
-.supmodal__card { width: min(640px, 100%); max-height: 80vh; display: flex; flex-direction: column; background: var(--surface); border-radius: 16px; /* 圆角阶梯：弹层 */ box-shadow: var(--wf-shadow-modal); }
+.supmodal { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--wf-overlay); animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out); }
+.supmodal__card { width: min(640px, 100%); max-height: calc(80vh / var(--vp-zoom, 1)); display: flex; flex-direction: column; background: var(--surface); border-radius: 16px; /* 圆角阶梯：弹层 */ box-shadow: var(--wf-shadow-modal); animation: v2-modal-in var(--mk-dur) var(--mk-ease-out); }
 .supmodal__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .supmodal__head strong { font-size: 14px; }
-.supmodal__close { border: 0; background: transparent; font-size: 14px; cursor: pointer; color: var(--muted); }
+.supmodal__close { border: 0; border-radius: var(--mk-radius-sm); background: transparent; font-size: 14px; cursor: pointer; color: var(--muted); transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out); }
 .supmodal__body { padding: 12px 16px 16px; overflow-y: auto; }
 .supmodal__text, .supmodal__loading { margin: 0; font-size: 13px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; color: var(--ink); }
 /* 补充资料弹窗已全部令牌化（--surface/--line/--muted/--ink），投影走 --wf-shadow-modal 自动翻转，
@@ -2791,31 +4471,55 @@ onBeforeUnmount(() => {
   display: block; width: auto; height: auto; max-width: 100%; max-height: 320px;
   border: 1px solid var(--mk-line); border-radius: var(--mk-radius-md);
   background: var(--surface);
+  transition: border-color var(--mk-dur-fast) var(--mk-ease-out);
+}
+.msg__visual-btn:hover img, .msg__pic:hover img {
+  border-color: color-mix(in srgb, var(--blue) 48%, var(--line));
 }
 .msg__visual figcaption { font-size: 12px; color: var(--faint); line-height: 1.5; }
+/* 用户随消息发的图片（视觉通道 2026-11-12）：缩略图行贴右（与气泡同侧），点击复用
+   教学配图的放大层（visualmodal）；图是压缩后的 data URL（≤1280px），缩略图不再放大 */
+.msg__visuals--user { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.msg__pic {
+  display: block; padding: 0; border: 0; background: none;
+  cursor: zoom-in; border-radius: var(--mk-radius-md);
+}
+.msg__pic:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.msg__pic img {
+  display: block; width: auto; height: auto; max-width: min(180px, 60vw); max-height: 180px;
+  border: 1px solid var(--mk-line); border-radius: var(--mk-radius-md);
+  background: var(--surface);
+  transition: border-color var(--mk-dur-fast) var(--mk-ease-out);
+}
+/* 图片加载失败占位（历史图失效等）：不静默烂掉 */
+.msg__pic-broken {
+  display: inline-flex; align-items: center; padding: 10px 12px;
+  font-size: 12px; color: var(--muted);
+  border: 1px dashed var(--line); border-radius: var(--mk-radius-md);
+  background: var(--mk-surface-2);
+}
 /* 配图放大层：与结构图/位置线图的放大口径一致，窄屏可看原图 */
 .visualmodal {
   position: fixed; inset: 0; z-index: 96; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 10px; padding: 20px;
   background: rgba(15, 23, 42, .78);
+  animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out);
 }
 .visualmodal img {
-  max-width: 94vw; max-height: 82vh; width: auto; height: auto;
+  max-width: calc(94vw / var(--vp-zoom, 1)); max-height: calc(82vh / var(--vp-zoom, 1)); width: auto; height: auto;
   background: var(--surface); border-radius: var(--mk-radius-md); box-shadow: var(--wf-shadow-modal);
+  animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
 }
 .visualmodal__caption { margin: 0; max-width: 940px; color: var(--text-on-primary); font-size: 12.5px; line-height: 1.5; text-align: center; }
 .visualmodal__close {
   position: absolute; top: 14px; right: 14px; width: 36px; height: 36px;
   border: 1px solid color-mix(in srgb, var(--text-on-primary) 35%, transparent); border-radius: 50%;
   background: rgba(15,23,42,.45); color: var(--text-on-primary); font-size: 16px; cursor: pointer;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out);
 }
-.msg__avatar {
-  /* 原型 wf-msg__avatar：蓝 12% 扁平圆 + blue-deep 字（去蓝→紫渐变方块，2026-09-30 视觉收敛） */
-  width: 30px; height: 30px; border-radius: 50%;
-  background: color-mix(in srgb, var(--blue) 12%, transparent);
-  color: var(--blue-deep); font-size: 13px; font-weight: 800;
-  display: grid; place-items: center;
-  flex: 0 0 auto; margin-top: 2px;
+.visualmodal__close:hover {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: color-mix(in srgb, var(--text-on-primary) 60%, transparent);
 }
 /* P3-40（设计评审）：「问流导师 · 00:37」在 73px 窄容器折行断眉标——nowrap 单行；
    时间戳 tabular-nums 定宽不会撑破气泡 */
@@ -2824,7 +4528,16 @@ onBeforeUnmount(() => {
 /* 消息入场：新气泡浮出（typing 圆点除外） */
 @media (prefers-reduced-motion: no-preference) {
   .msg { animation: msg-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) both; }
-
+  .learn__finishbtn,
+  .tutor__offline,
+  .tutor__resume,
+  .oscene,
+  .opening-line,
+  .replies,
+  .boardrail,
+  .composer__pending-item,
+  .kp-mask,
+  .peer-backdrop { animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out); }
 
   /* 初始化/错误/课堂 三态切换：淡入。
      用 CSS 关键帧而非 Vue Transition —— 关键帧即使不执行，元素也停在默认的可见状态；
@@ -2842,7 +4555,8 @@ onBeforeUnmount(() => {
   .finish-pop-enter-active { transition: opacity .2s ease; }
   .finish-pop-leave-active { transition: opacity .15s ease; }
   .finish-pop-enter-from, .finish-pop-leave-to { opacity: 0; }
-  .finish-pop-enter-active .finish__card { animation: finish-card-in .35s cubic-bezier(0.34, 1.56, 0.64, 1) .05s both; }
+  .finish-pop-enter-active .finish__card,
+  .finish-pop-enter-active .settle__card { animation: finish-card-in .35s cubic-bezier(0.34, 1.56, 0.64, 1) .05s both; }
   .finish-pop-enter-active .finish__ring svg { animation: finish-check-pop .4s cubic-bezier(0.34, 1.56, 0.64, 1) .2s both; }
 
   /* 知识点状态过渡：标记底色渐变 + 勾号弹性 pop */
@@ -2881,9 +4595,29 @@ onBeforeUnmount(() => {
   /* chip 放在 grid 布局的 msg__content 里时必须跨全列，否则被挤进窄列竖排 */
   grid-column: 1 / -1;
 }
-.msg__chip--confuse { color: var(--amber-ink); background: color-mix(in srgb, var(--wf-color-warning) 12%, transparent); border: 1px solid color-mix(in srgb, var(--wf-color-warning) 20%, transparent); margin-top: 6px; }
+/* 卡点签（2026-11-06 走查）：全圆胶囊 → 6px 小圆角提示条 + 前置 ⚡，
+   与同屏的引用微签/小测选项同一套小圆角语言 */
+.msg__chip--confuse {
+  color: var(--amber-ink);
+  background: color-mix(in srgb, var(--wf-color-warning) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--wf-color-warning) 20%, transparent);
+  border-radius: 6px;
+  margin-top: 6px; margin-bottom: 8px;
+}
+.msg__chip--confuse svg { flex: none; }
 
-/* ---------- 伴学浮窗（角色「小启」· 暖橙系，dock 式不占主对话区） ---------- */
+/* 本回合仍在生成（流式中、final 未到）——消息流尾部的轻量状态 chip，诚实口径见模板注释 */
+.msg__turnstate { padding: 2px 0 6px; }
+.msg__chip--turnstate { color: var(--muted); background: color-mix(in srgb, var(--ink) 5%, transparent); border: 1px solid var(--line); margin-bottom: 8px; font-weight: 600; }
+.msg__chip--turnstate i {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--faint);
+  animation: learn-typing 1.2s ease-in-out infinite;
+}
+
+/* ---------- 伴学浮窗（问流伴学 · 平台蓝，dock 式不占主对话区） ---------- */
+/* 移动端浮窗遮罩：只在小屏出现，盖住主课堂输入区，避免双输入框/双免责声明叠罗汉 */
+.peer-backdrop { display: none; }
 .peerdock {
   position: fixed; right: 22px; bottom: 132px; z-index: 60;
   /* bottom 抬升避开底部输入区（composer ≈104px + 间距 28px），
@@ -2892,7 +4626,7 @@ onBeforeUnmount(() => {
   display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
   max-height: 440px;
   background: var(--surface);
-  border: 1px solid color-mix(in srgb, var(--wf-color-warning) 28%, transparent);
+  border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line));
   border-radius: 16px; /* 圆角阶梯：弹层 */
   /* 原 0 16px 40px rgba(190,92,26,.14) 是橙色染色投影：按三档中性档改用 overlay
      （悬浮抽屉本就该压住滚动内容，不靠颜色分层）。 */
@@ -2906,35 +4640,19 @@ onBeforeUnmount(() => {
 .peerdock__head {
   display: flex; align-items: center; gap: 10px;
   padding: 11px 14px;
-  background: linear-gradient(135deg, rgba(255, 152, 67, 0.12), color-mix(in srgb, var(--amber) 5%, transparent));
-  border-bottom: 1px solid color-mix(in srgb, var(--wf-color-warning) 18%, transparent);
+  background: color-mix(in srgb, var(--blue) 5%, var(--surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--blue) 14%, var(--line));
 }
-/* 小启 Q 头像：暖橙实底 + 白字 Q，与导师问流（蓝紫 favicon）明确区分。
-   批次 D：135deg 橙渐变 → 纯色 #d97706（对白字 4.52:1，达 WCAG AA；
-   原渐变两端 #ff9d4d / #f4791f 对白字分别只有 2.0:1 / 2.9:1，本就不达标）。 */
+/* 伴学头像：平台蓝实底 + 白色对话图标，与导师问流同一套品牌色 */
 .peerdock__avatar {
   width: 32px; height: 32px; border-radius: 50%; flex: 0 0 auto;
-  background: #d97706;
-  /* 原 0 6px 14px rgba(244,121,31,.35) 橙色发光已删：头像在 dock 卡内，不承担层级 */
+  background: var(--blue);
   display: grid; place-items: center;
 }
-.peerdock__avatar-q {
-  color: #fff; font-size: 17px; font-weight: 800; font-style: italic;
-  font-family: Georgia, 'Times New Roman', serif;
-  line-height: 1;
-  transform: translateX(-0.5px);
-}
+.peerdock__avatar-icon { color: var(--wf-text-on-primary); }
 .peerdock__title { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.peerdock__name { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.peerdock__name strong { font-size: 13.5px; color: var(--ink); }
-.peerdock__tag {
-  flex: 0 0 auto;
-  font-size: 12px; font-weight: 700; color: var(--amber-ink);
-  background: color-mix(in srgb, var(--amber) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent);
-  padding: 1px 7px; border-radius: var(--mk-radius-pill);
-  line-height: 1.6;
-}
+.peerdock__name { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 0 auto; white-space: nowrap; }
+.peerdock__name strong { font-size: 13.5px; color: var(--ink); white-space: nowrap; }
 .peerdock__status {
   display: flex; align-items: center; gap: 5px; min-width: 0;
   font-size: 12px; color: var(--muted);
@@ -2949,16 +4667,28 @@ onBeforeUnmount(() => {
    开窗后只能用鼠标收起）；热区 36px（原 24px 对拇指偏小）。视觉仍是 12px 图标。 */
 .peerdock__min {
   flex: 0 0 auto;
-  width: 36px; height: 36px; border-radius: var(--mk-radius-md);
+  width: 32px; height: 32px; border-radius: 50%;
   display: grid; place-items: center;
-  border: 0; background: transparent; padding: 0;
+  border: 1px solid color-mix(in srgb, var(--blue) 24%, var(--line));
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  padding: 0;
   color: var(--muted); cursor: pointer;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
-.peerdock__min:hover { background: color-mix(in srgb, var(--wf-color-warning) 12%, transparent); color: var(--ink); }
+.peerdock__min:hover { background: color-mix(in srgb, var(--blue) 10%, transparent); color: var(--ink); }
+.peerdock__min:active:not(:disabled) { transform: scale(0.98); }
 .peerdock__scroll {
-  overflow-y: auto; padding: 12px;
+  overflow-y: auto; padding: 14px 12px 12px;
   display: grid; gap: 10px; align-content: start;
   background: var(--canvas);
+  /* 顶部 8px 渐隐：滚到底时上一条消息不会被硬切成半截 */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
+}
+.peerdock__empty {
+  padding: 18px 14px;
+  font-size: 13px; line-height: 1.6;
+  color: var(--muted); text-align: center;
 }
 .peerdock__msg { display: grid; gap: 3px; justify-items: start; max-width: 100%; }
 .peerdock__msg--me { justify-items: end; }
@@ -2966,8 +4696,8 @@ onBeforeUnmount(() => {
   max-width: 100%; padding: 9px 12px;
   font-size: 13px; line-height: 1.6;
   border-radius: 4px 16px 16px 16px; /* 圆角阶梯：卡片/弹层 + 内芯尾角 */
-  background: color-mix(in srgb, var(--wf-color-warning) 9%, transparent); color: var(--ink);
-  border: 1px solid color-mix(in srgb, var(--wf-color-warning) 18%, transparent);
+  background: color-mix(in srgb, var(--blue) 6%, var(--surface)); color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--blue) 16%, var(--line));
 }
 .peerdock__msg--me .peerdock__bubble {
   border-radius: 16px 16px 4px 16px;
@@ -2984,105 +4714,164 @@ onBeforeUnmount(() => {
 }
 .peerdock__bubble--typing i:nth-child(2) { animation-delay: 0.15s; }
 .peerdock__bubble--typing i:nth-child(3) { animation-delay: 0.3s; }
-.peerdock__msg > small { font-size: 12px; color: var(--faint); padding: 0 2px; }
-/* 小启消息元信息行：学法徽章 + 时间戳 */
-.peerdock__meta {
-  display: flex; align-items: center; gap: 8px; min-width: 0;
-  padding: 0 2px;
-}
-.peerdock__meta small { font-size: 12px; color: var(--faint); }
-.peerdock__strategy {
-  font-size: 12px; font-weight: 700; color: var(--amber-ink);
-  background: color-mix(in srgb, var(--amber) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--amber) 25%, transparent);
-  padding: 1px 7px; border-radius: var(--mk-radius-pill);
-  line-height: 1.6;
-}
-/* 小启追问快选：轻量 chips，点一下直接发（与输入框发送等价） */
+/* .peerdock__meta / .peerdock__strategy / .peerdock__msg > small / .peerdock__ai-note 已删
+   （2026-11-06 走查）：伴学策略名已在浮窗副标题「随时找我聊卡点 · 类比迁移」里，每条消息
+   再挂一枚琥珀色胶囊 + 「伴学 · 19:31」时间戳是同一信息的三四遍；小窗本就矮，
+   一屏的 1/4 被这些重复标签与免责声明吃掉。 */
+/* 伴学追问快选：紧凑按钮（2026-11-06 走查）——原来是与气泡同形的大圆角长条，
+   分不清「这是消息还是能点的东西」；现在横排、8px 小圆角、带 ↳ 前缀，一眼是按钮 */
 .peerdock__follows {
-  display: flex; flex-direction: column; align-items: flex-start;
-  gap: 6px; margin-top: 2px; padding: 0 2px; width: 100%;
+  display: flex; flex-wrap: wrap; align-items: flex-start;
+  gap: 6px; margin-top: 4px; padding: 0 2px; width: 100%;
 }
 .peerdock__follow {
   text-align: left;
-  max-width: 92%; padding: 6px 11px;
-  font: inherit; font-size: 12px; line-height: 1.5; color: var(--amber-ink);
-  background: color-mix(in srgb, var(--surface) 82%, color-mix(in srgb, var(--amber) 35%, transparent));
-  border: 1px solid color-mix(in srgb, var(--wf-color-warning) 35%, transparent); border-radius: var(--mk-radius-xl);
+  max-width: 100%; padding: 4px 10px;
+  font: inherit; font-size: 12px; font-weight: 600; line-height: 1.5; color: var(--blue-deep);
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
+  border-radius: 8px;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
+.peerdock__follow::before { content: '↳'; margin-right: 5px; color: var(--faint); }
 [data-theme='dark'] .peerdock__follow {
-  background: color-mix(in srgb, var(--amber) 8%, transparent);
-  color: var(--wf-color-warning-light);
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  color: var(--blue-ink);
 }
-.peerdock__follow:hover { background: color-mix(in srgb, var(--amber) 16%, transparent); border-color: color-mix(in srgb, var(--wf-color-warning) 55%, transparent); }
+.peerdock__follow:hover { background: color-mix(in srgb, var(--blue) 10%, transparent); border-color: color-mix(in srgb, var(--blue) 50%, var(--line)); }
+.peerdock__follow:active:not(:disabled) { transform: scale(0.98); }
 .peerdock__follow:disabled { opacity: 0.5; cursor: default; }
-/* AI 生成合规提示：常驻滚动区底部，不打扰对话 */
-.peerdock__ai-note {
-  display: flex; justify-content: center;
-  padding: 2px 0 0;
-}
-.peerdock__ai-note :deep(.ai-note) { font-size: 12px; color: var(--faint); opacity: 0.75; }
+/* 输入条（2026-11-06 走查）：与主界面同形——发送键内嵌在输入盒右端，圆形成一颗图标钮 */
 .peerdock__input {
-  display: flex; gap: 8px; padding: 10px 12px;
+  display: flex; align-items: center; gap: 6px; padding: 8px 10px;
   border-top: 1px solid var(--line);
   background: var(--surface);
 }
 .peerdock__input input {
-  flex: 1; min-width: 0; padding: 8px 12px;
+  flex: 1; min-width: 0; height: 38px; padding: 0 12px;
   font: inherit; font-size: 13px;
-  border: 1px solid var(--line); border-radius: var(--mk-radius-pill);
+  border: 1px solid var(--line); border-radius: 8px;
   outline: none;
   background: var(--surface);
   color: var(--ink);
+  transition: border-color var(--mk-dur-fast) var(--mk-ease-out), box-shadow var(--mk-dur-fast) var(--mk-ease-out);
 }
-.peerdock__input input:focus { border-color: color-mix(in srgb, var(--wf-color-warning) 55%, transparent); box-shadow: var(--mk-focus-ring); }
-.peerdock__input button {
-  padding: 8px 14px; border: 0; border-radius: var(--mk-radius-pill);
-  font: inherit; font-size: 12.5px; font-weight: 700;
-  /* 批次 D：135deg 橙渐变（#ff9d4d→#ef7d1f）→ 纯色 #d97706。
-   为什么不是 --wf-color-efficient-dark：规范橙族的两个档对白字只有
-   2.19:1 / 2.82:1，均不足 AA；#d97706 是同色相下唯一达 4.52:1 的实底色。
-   按钮文字 12.5px/700 属小字，必须按 AA 正文 4.5:1 判，不能按大字 3:1 放行。
-   这是一处**规范缺口**：--wf-color-efficient 族缺一档「可配白字的实底色」。
-   已登记待体系包补档，补后此处改回令牌引用。 */
-  color: #fff; background: #d97706;
+.peerdock__input input:focus { border-color: color-mix(in srgb, var(--blue) 50%, transparent); box-shadow: var(--mk-focus-ring); }
+/* 发送键：32 圆形实底（与主界面同形），平台蓝 */
+.peerdock__send {
+  flex: 0 0 auto;
+  width: 32px; height: 32px; padding: 0;
+  display: grid; place-items: center;
+  border: 0; border-radius: 50%;
+  color: var(--wf-text-on-primary); background: var(--blue);
   cursor: pointer;
-  transition: filter 0.15s ease;
+  transition: filter var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
-.peerdock__input button:hover:not(:disabled) { filter: brightness(1.05); }
-.peerdock__input button:disabled { opacity: 0.45; cursor: default; }
-/* 小启悬浮球：暖橙 Q（区别于导师品牌蓝紫） */
+.peerdock__send:hover:not(:disabled) { filter: brightness(1.05); }
+.peerdock__send:active:not(:disabled) { transform: scale(0.98); }
+.peerdock__send:disabled { opacity: 0.45; cursor: default; }
+/* 伴学悬浮球：平台蓝，和课堂主按钮同一套品牌色 */
 .peerfab {
   position: fixed; right: 22px; bottom: 22px; z-index: 59;
-  width: 52px; height: 52px; border: 0; border-radius: 50%;
-  background: #d97706;   /* 批次 D：135deg 橙渐变 → 纯色（白字 4.52:1，AA） */
+  min-width: 52px; height: 52px; padding: 0 14px 0 12px;
+  border: 0; border-radius: 999px;
+  background: var(--blue);
   /* 原 0 14px 32px rgba(239,125,31,.4) 橙色发光改为 overlay 中性档：
      FAB 常驻压在滚动内容之上，确实需要抬升才能读出来，这是规范允许的例外；
      但颜色必须中性，彩色光晕一律不行。 */
   box-shadow: var(--wf-shadow-overlay);
-  display: grid; place-items: center; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  cursor: pointer;
   transition: transform 0.18s ease;
 }
 /* hover 不再抬升也不换投影（两态已无差别），按压反馈留给 :active */
 .peerfab:active { transform: scale(0.98); }
-.peerfab__q {
-  color: #fff; font-size: 26px; font-weight: 800; font-style: italic;
-  font-family: Georgia, 'Times New Roman', serif;
+.peerfab__icon { color: var(--wf-text-on-primary); flex: 0 0 auto; }
+.peerfab__label {
+  color: var(--wf-text-on-primary); font-size: 12.5px; font-weight: 800; letter-spacing: 0.02em;
   line-height: 1;
 }
 .peerfab__dot {
   position: absolute; top: 1px; right: 1px;
   width: 13px; height: 13px; border-radius: 50%;
-  background: var(--red); border: 2px solid #fff;
+  background: var(--red); border: 2px solid var(--wf-text-on-primary);
+}
+.peerfab__hint {
+  position: absolute; right: calc(100% + 8px); top: 50%;
+  transform: translateY(-50%);
+  max-width: 190px;
+  padding: 6px 10px;
+  border-radius: var(--mk-radius-md);
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
+  box-shadow: var(--wf-shadow-raised);
+  color: var(--ink); font-size: 12px; font-weight: 700; line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.peerfab__hint::after {
+  content: ''; position: absolute; right: -5px; top: 50%; transform: translateY(-50%) rotate(45deg);
+  width: 8px; height: 8px; background: var(--surface);
+  border-top: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
+  border-right: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
+}
+/* 浮窗遮罩：宽度档从 640 提到 1023（2026-11-06 走查）——图 7 那种「伴学直接压在
+   蓝色小测卡上、两个亮边框打架」的场景出现在手机宽度，而 641–1023 这档此前完全没有遮罩 */
+@media (max-width: 1023px) {
+  .peer-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 78;
+    background: var(--wf-overlay);
+  }
 }
 @media (max-width: 640px) {
-  /* 小启整体抬到 composer 上方（composer ≈90px 高）——此前 fab bottom:14 正压在发送键上、
-     dock 展开盖住整个输入区（2026-09-26 用户：「挡住了发送按钮」）；面板限高收一档 */
-  .peerdock { right: 12px; left: 12px; bottom: 104px; width: auto; max-height: 52dvh; }
-  .peerfab { right: 14px; bottom: 104px; width: 44px; height: 44px; }
-  .peerfab__q { font-size: 20px; }
+  .peerdock {
+    left: 10px; right: 10px; bottom: 8px; width: auto; z-index: 80;
+    max-height: 64dvh;
+    border-radius: var(--mk-radius-xl);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  /* 移动端伴学面板收密度（2026-11-20 用户反馈「UI 太大」）：
+     页头和气泡不再按桌面/平板尺寸铺满，头像缩一档、标题与状态并成一行；
+     角色标签由悬浮球和标题「问流伴学」承担，窄屏不再重复。 */
+  .peerdock__head { padding: 8px 12px; gap: 8px; }
+  .peerdock__avatar { width: 28px; height: 28px; }
+  .peerdock__title { display: flex; align-items: center; gap: 6px; }
+  .peerdock__name strong { font-size: 13px; }
+  .peerdock__status { flex: 1 1 auto; min-width: 0; }
+  .peerdock__scroll { padding: 10px 10px 8px; gap: 8px; }
+  .peerdock__bubble { padding: 7px 10px; font-size: 12.5px; line-height: 1.55; }
+  .peerdock__follow { padding: 3px 8px; }
+  .peerdock__input { padding: 6px 8px; }
+  .peerfab { right: 12px; bottom: calc(104px + env(safe-area-inset-bottom, 0px)); height: 44px; min-width: 44px; padding: 0 12px 0 9px; z-index: 79; }
+  /* 小测待答时不再让悬浮球抢卡片宽度：入口收进小测操作行（问伴学），
+     卡片恢复满宽，桌面端仍保留右下角浮窗入口 */
+  .peerfab--quiz { display: none; }
+  /* 结算门禁常驻在输入区上方，右下角悬浮球会压住「继续学习」按钮（2026-11-20 移动端走查）。
+     门禁是阻塞操作，收起伴学球；关掉提示后它会自动回来。 */
+  .peerfab--gate { display: none; }
+  /* 结束提示条同样占据输入区上方，悬浮球原地会压住「完成本节」；
+     抬到提示条之上而不是收起——收课后伴学入口仍需可用 */
+  .peerfab--ready { bottom: calc(190px + env(safe-area-inset-bottom, 0px)); }
+  /* 与「提交」同高（2026-11-20 用户反馈「一大一小」）：
+     移动端全局把 .btn-primary 抬到 44 触控档，这里若仍留 36 就会在并排时矮一截。 */
+  .checkpoint__actions .checkpoint__peer {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 44px; padding: 0 14px;
+    /* 同卡同色系（2026-11-06 走查）：小测卡已全部转蓝，这颗「问伴学」不再单独用紫 */
+    border: 1px solid color-mix(in srgb, var(--blue) 30%, var(--line));
+    border-radius: var(--mk-radius-md);
+    background: transparent; color: var(--blue-deep);
+    font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+  .checkpoint__actions .checkpoint__peer:active { transform: scale(.98); }
+  /* 最后一条消息给右下角伴学球留出空间，避免压住复制键/输入框上沿 */
+  .tutor__scroll { padding-bottom: 78px; gap: 14px; }
+  /* 触屏操作条常显，40px 点击盒在消息流里会撑出一段空白（2026-11-20 用户反馈「消息间隔太大」）：
+     点击盒尺寸不动，用上下负边距把占位收回到 ~28px，图标仍落在气泡下沿外侧。
+     选择器带 .tutor 前缀，压过后面基础档的 margin-top: 0。 */
+  .tutor .msg__content--actions > .msg-actions { margin-top: -8px; margin-bottom: -8px; }
+  .peerfab__hint { max-width: 150px; }
 }
 /* 窄屏（平板/小窗）：dock 收窄并抬高，避免与底部输入区重叠（长消息上探场景） */
 @media (min-width: 641px) and (max-width: 1100px) {
@@ -3129,7 +4918,7 @@ onBeforeUnmount(() => {
 .kp-btn:active { transform: scale(0.98); }
 .kp-btn__icon { font-size: 14px; line-height: 1; }
 .kp-btn--mastered {
-  color: #fff;
+  color: var(--mk-on-fill);
   /* 批次 D：135deg 绿渐变 → 纯色 #15803d。
      不用 --wf-color-success-dark（#28965a，白字 3.75:1 不足 AA）：
      #15803d 对白字 6.13:1 达标，且它就是本仓既有的 --mk-green / --mk-green-fill
@@ -3197,22 +4986,50 @@ onBeforeUnmount(() => {
 /* 暗色：底/描边已令牌化（raised 档自动翻转），原逐条字面量覆写退役 */
 
 /* ---------- 检查点（原型 .wf-checkpoint：紫框卡 + 11.5px 标签 + 44px 选项 + 对/错态） ---------- */
+/* 小测卡（2026-11-06 走查）：紫 → 品牌蓝。此前外框/选中态用 --accent（紫），
+   而卡片里的「提交」是 btn-primary（蓝）——紫框配蓝钮，同屏两套交互色。
+   高度同步压缩：内边距 13/14 → 12/14、行距 8 → 6，选项 44 → 36。 */
 .checkpoint {
-  margin: 0 14px;
-  padding: 13px 14px;
-  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
-  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+  /* 与上方「发现卡点」chip 留出呼吸位：小测卡紧贴时会把 chip 下沿压掉一截 */
+  margin: 8px 14px 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--blue) 26%, transparent);
+  background: color-mix(in srgb, var(--blue) 5%, var(--surface));
   border-radius: var(--mk-radius-modal);
-  display: grid; gap: 8px;
+  display: grid; gap: 6px;
+}
+.checkpoint--attention {
+  animation: cp-attention 1.6s ease;
+  border-color: color-mix(in srgb, var(--wf-color-warning) 60%, transparent);
+}
+@keyframes cp-attention {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--wf-color-warning) 0%, transparent); }
+  35% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--wf-color-warning) 28%, transparent); }
 }
 .checkpoint__head { display: grid; gap: 6px; }
+/* 头部一行：左「小测」签、右「跳过」——把原来独占一行的跳过收进标题行 */
+.checkpoint__head-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.checkpoint__skip {
+  font-size: 12px; font-weight: 600; color: var(--faint);
+  padding: 4px 6px; margin-right: -6px;
+  border-radius: var(--mk-radius-sm);
+  cursor: pointer;
+  transition: color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+}
+.checkpoint__skip:hover { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 8%, transparent); }
+.checkpoint__skip:active:not(:disabled) { transform: scale(0.98); }
 .checkpoint__head strong { font-size: 13.5px; line-height: 1.5; }
 .checkpoint__head code { background: color-mix(in srgb, var(--blue) 10%, transparent); color: var(--blue-deep); padding: 1px 6px; border-radius: var(--mk-radius-sm); font-size: 12.5px; }
-/* 标签是纯文字（原型 .wf-checkpoint__label 不做胶囊），紫字 + 字距 */
+/* 标签是纯文字（原型 .wf-checkpoint__label 不做胶囊），蓝字 + 字距 */
+/* 越过小测的后果说明：一行 12px 暖色提示（不是报错——没答也允许继续聊） */
+.checkpoint__aside {
+  margin: 0; padding: 2px 0 0;
+  font-size: 12px; line-height: 1.5; color: var(--amber-ink);
+}
 .checkpoint__badge {
   width: fit-content;
   font-size: 12px; font-weight: 800; letter-spacing: .05em;
-  color: var(--purple-ink);
+  color: var(--blue-deep);
   padding: 0; border: 0; background: none;
 }
 .checkpoint__input {
@@ -3222,15 +5039,21 @@ onBeforeUnmount(() => {
   /* 学生答题写的是自然语言，跟全站正文；等宽只给代码/ID */
   font-family: var(--mk-sans);
   font-size: 13px;
+  color: var(--ink);
   resize: none; outline: none;
   background: var(--surface);
+  transition: border-color var(--mk-dur-fast) var(--mk-ease-out), box-shadow var(--mk-dur-fast) var(--mk-ease-out);
 }
-.checkpoint__input:focus { border-color: color-mix(in srgb, var(--blue) 50%, transparent); }
-.checkpoint__actions { display: flex; gap: 10px; }
+.checkpoint__input:focus {
+  border-color: var(--blue);
+  box-shadow: var(--mk-focus-ring);
+}
+.checkpoint__actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.checkpoint__peer { display: none; }
 
 /* ---------- 完课入口 ----------
    整宽 .lesson-cta（原型 #wfFinishLesson：快捷回复之后、输入条之前）2026-10-06 退役：
-   与 ⋯ 菜单「完成并结算任务」重复，且压在输入流上方。完课入口现只在 ⋯ 菜单里。 */
+   压在输入流上方。完课入口最终收敛到顶栏「完成本节」一处（.learn__finishbtn）。 */
 
 /* ---------- 输入区（对齐原型 .wf-composer：760 居中收纳盒 + focus-within 光环） ---------- */
 .composer {
@@ -3271,7 +5094,10 @@ onBeforeUnmount(() => {
    .v2-page :is(...):focus-visible 的 (0,3,0)。 */
 .composer__box .composer__textarea:focus-visible { outline: none; }
 .composer__send {
-  width: 42px; height: 42px; border-radius: 12px; /* 原型 .wf-composer__send 42×42/r12，与 54px 盒的内高对齐 */
+  /* 32×32 正圆（2026-11-06 走查）：原先 42×42/r12 是「大方块」，生成中的停止态同尺寸但
+     显色更重，看起来比盒子还大一圈；发送与停止现在完全同形，只换底色。
+     触屏档在 ≤900 媒体块里回到 40（触控下沿）。 */
+  width: 32px; height: 32px; border-radius: 50%;
   display: grid; place-items: center;
   /* 实色 --blue（蓝渐变与 28% 发光一并退役） */
   background: var(--blue);
@@ -3279,7 +5105,8 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   transition: background 0.15s ease, transform 0.15s ease;
 }
-.composer__send:active { transform: scale(0.98); }
+.composer__send:not(.composer__send--off):hover { filter: brightness(1.06); }
+.composer__send:not(.composer__send--off):active { transform: scale(0.98); }
 .composer__send--off { background: var(--mk-surface-2); color: var(--faint); cursor: default; }
 /* 生成中：同一按钮切换为红色停止态（主流聊天交互，替代原独立 stop-btn）。
    批次 D：红色 28%/36% 两档发光与 135deg 渐变底一并退役 → 纯色危险档。
@@ -3288,12 +5115,10 @@ onBeforeUnmount(() => {
 .composer__send--stop {
   background: var(--wf-color-danger-dark);
 }
-.composer__send--stop:hover {
-  background: var(--wf-color-danger);
-}
-.composer__send--stop:active { transform: scale(0.97); }
+.composer__send--stop:hover { background: var(--wf-color-danger-dark); filter: brightness(1.08); }
+.composer__send--stop:active:not(:disabled) { transform: scale(0.98); }
 .composer__hint {
-  display: flex; align-items: center; justify-content: flex-end;
+  display: flex; align-items: center; justify-content: center;
   gap: 12px; flex-wrap: wrap;
   width: min(100%, 760px);
   font-size: 12px; line-height: 1.5; color: var(--faint);
@@ -3301,30 +5126,59 @@ onBeforeUnmount(() => {
 .composer__hint :deep(.ai-note) {
   font-size: 12px; line-height: 1.5;
 }
-.composer__hint--single { justify-content: flex-end; }
-.composer__hint-note { flex: 0 0 auto; } /* flex:1 会撑满整行、把 flex-end 废掉——快捷键要与 AI 声明并排贴右 */
+.composer__hint--single { justify-content: center; }
+.composer__hint-note { flex: 0 0 auto; }
+/* 2026-11-06 走查：这一行原先 flex-end 贴右，读起来既没居中也没贴边（右侧还留着
+   与输入盒同宽的 760 上限，于是在宽屏上「偏在右半边」）。与输入盒同宽居中。 */
 /* 键盘提示只在有键盘的档位出现（原型 .wf-composer__hint 同款 ≥1024 才显示） */
 @media (max-width: 1023px) {
   .composer__hint > .composer__hint-note { display: none; }
 }
 
-.btn-primary {
-  display: inline-flex; align-items: center; gap: 7px;
-  padding: 10px 20px; border-radius: var(--mk-radius-xl);
-  /* 实色主按钮：蓝渐变 + 30% 蓝色发光投影一并退役 */
-  background: var(--blue);
-  color: var(--text-on-primary); font-size: 13.5px; font-weight: 700;
-  cursor: pointer; text-decoration: none;
-  transition: transform 0.16s ease, background 0.16s ease;
+/* ---------- composer 图片附件（用户发图给 AI 导师 · 视觉通道 2026-11-12） ---------- */
+/* 图片入口：与发送键同档 32px 正圆，灰阶幽灵态（次级操作，不与发送抢视觉） */
+.composer__img-btn {
+  width: 32px; height: 32px; flex: 0 0 auto;
+  display: grid; place-items: center; padding: 0;
+  border: 0; border-radius: 50%;
+  background: none; color: var(--muted); cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease, transform 0.15s ease;
 }
-.btn-primary:not(:disabled):active { transform: scale(0.98); }
-.btn-primary--off { opacity: .55; cursor: default; }
-.btn-ghost {
-  padding: 9px 16px; border-radius: var(--mk-radius-xl);
-  border: 1px solid var(--line); background: var(--surface);
-  font-size: 13.5px; font-weight: 700; color: var(--muted);
-  cursor: pointer;
+.composer__img-btn:hover:not(:disabled) {
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
 }
+.composer__img-btn:active:not(:disabled) { transform: scale(0.98); }
+.composer__img-btn:disabled { color: var(--faint); cursor: default; }
+.composer__img-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+/* 待发图片 chips（发送前预览）：与输入盒同宽、贴左排布；小图 + 悬浮删除角标 */
+.composer__pending {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  width: min(100%, 760px);
+}
+.composer__pending-item { position: relative; display: block; }
+.composer__pending-item img {
+  display: block; width: 64px; height: 64px; object-fit: cover;
+  border: 1px solid var(--line); border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface-2);
+}
+.composer__pending-del {
+  position: absolute; top: -6px; right: -6px;
+  width: 20px; height: 20px; display: grid; place-items: center;
+  padding: 0; border: 1px solid var(--line); border-radius: 50%;
+  background: var(--surface); color: var(--muted);
+  font-size: var(--mk-fs-micro); line-height: 1; cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+.composer__pending-del:hover { color: var(--wf-color-danger-dark); border-color: var(--wf-color-danger-dark); }
+.composer__pending-del:active:not(:disabled) { transform: scale(0.98); }
+.composer__pending-del:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.composer__pending-note { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+/* 按钮基座单源：v2.css 的 .v2-page .btn-primary / .btn-ghost（32px 高 / 0 14px 内衬 /
+   --mk-radius-md / 13px 字）。本页原有一份 10~11px 竖内衬 + 16px 圆角的旧副本
+   （2026-11-06 UI 排查 §1），与全局同优先级 (0,2,0) 而后加载——实机上一直是这份旧值在赢。
+   删除后由全局统一定档，本页只留自己的变体（如 .proposal__foot 的定宽比例）。 */
 
 /* ---------- 完成浮层 ---------- */
 .finish {
@@ -3356,18 +5210,21 @@ onBeforeUnmount(() => {
 .finish__card h2 { margin: 0; font-size: 20px; }
 .finish__card p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.7; }
 .finish__stats { display: flex; gap: 18px; font-size: 12px; color: var(--muted); }
-.finish__stats b { color: var(--ink); font-size: 15px; margin-right: 3px; }
+.finish__stats b { color: var(--ink); font-size: 15px; margin-right: 3px; font-variant-numeric: tabular-nums; }
 .finish__actions { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
 /* 结算成功后自动进入反馈：倒计时常驻可见，且给「留在此页」这个明确出口 */
 .finish__auto {
   margin: 0; display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;
   justify-content: center; font-size: 12.5px; color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .finish__stay {
   border: 0; background: none; padding: 2px 0;
   font-size: 12.5px; font-weight: 700; color: var(--blue);
   cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
+  transition: color var(--mk-dur-fast) var(--mk-ease-out);
 }
+.finish__stay:hover { color: var(--blue-deep); }
 
 /* ---------- 结算进度浮层（#115：60s 静默 → 可见阶段 + 计时） ---------- */
 .settle {
@@ -3401,7 +5258,6 @@ onBeforeUnmount(() => {
 .settle__spin--sm { width: 12px; height: 12px; border-width: 2px; }
 @keyframes settle-spin { to { transform: rotate(360deg); } }
 .settle__card h2 { margin: 0; font-size: 18px; }
-.settle__lead { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.6; }
 .settle__steps {
   width: 100%; margin: 2px 0 0; padding: 12px 14px;
   list-style: none; display: grid; gap: 10px;
@@ -3409,20 +5265,21 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--canvas) 45%, var(--surface));
   text-align: left;
 }
-.settle__step { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.settle__step { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); transition: color var(--mk-dur-fast) var(--mk-ease-out); }
 .settle__step--active { color: var(--ink); font-weight: 600; }
 .settle__step--done { color: var(--muted); }
 .settle__mark {
   width: 20px; height: 20px; flex: none;
   display: grid; place-items: center; border-radius: 50%;
   border: 1px solid var(--line); background: var(--surface); color: var(--green);
+  transition: border-color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out);
 }
 .settle__step--active .settle__mark { border-color: color-mix(in srgb, var(--blue) 40%, var(--line)); }
 .settle__step--done .settle__mark { border-color: color-mix(in srgb, var(--green) 38%, var(--line)); background: color-mix(in srgb, var(--green) 10%, var(--surface)); }
 .settle__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
 .settle__label { flex: 1 1 auto; min-width: 0; }
 .settle__state { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--blue); flex: none; }
-.settle__meta { margin: 0; font-size: 12.5px; color: var(--muted); }
+.settle__meta { margin: 0; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .settle__note {
   margin: 0; padding-top: 10px; border-top: 1px dashed var(--line);
   font-size: 12px; color: var(--muted); line-height: 1.7;
@@ -3445,18 +5302,67 @@ onBeforeUnmount(() => {
 .gate__body { flex: 1 1 auto; min-width: 0; display: grid; gap: 3px; }
 .gate__body strong { font-size: 13px; color: var(--ink); }
 .gate__body p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+/* 按 409 原因细分的引导行：比原因原文（muted）略重，指向「现在该做什么」 */
+.gate__guide { color: var(--ink); }
 .gate__actions { display: flex; align-items: center; gap: 6px; flex: none; }
 .gate__go {
   border: 0; border-radius: 999px; padding: 7px 12px;
   background: var(--mk-amber-fill); color: var(--mk-on-fill);
   font-size: 12.5px; font-weight: 700; cursor: pointer;
+  transition: filter var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
+.gate__go:hover { filter: brightness(1.06); }
+.gate__go:active:not(:disabled) { transform: scale(0.98); }
+/* 「仍然完成结算」：与「去回答」同域但低一级权重（描边文字钮）——它是一条明确但非首选的出口，
+   主路径仍是先回答。与「返回」类次级动作同口径，不用第二颗实心块抢注意力。 */
+.gate__still {
+  border: 1px solid var(--wf-color-warning-border);
+  border-radius: 999px; padding: 6px 11px;
+  background: transparent;
+  color: var(--ink); font-size: 12.5px; font-weight: 600; cursor: pointer;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+}
+.gate__still:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.gate__still:active:not(:disabled) { transform: scale(0.98); }
+/* 持久出口「结束学习（不计入完成）」：所有门禁同一颗，描边中性色，低于「去回答」主路径。 */
+.gate__end {
+  border: 1px solid var(--line);
+  border-radius: 999px; padding: 6px 11px;
+  background: transparent;
+  color: var(--muted); font-size: 12.5px; font-weight: 600; cursor: pointer;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+}
+.gate__end:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
+.gate__end:active:not(:disabled) { transform: scale(0.98); }
+.gate__end:disabled { opacity: .55; cursor: default; }
 .gate__close {
   width: 26px; height: 26px; border: 0; border-radius: 50%;
   background: transparent; color: var(--muted);
   font-size: 12px; cursor: pointer;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
 .gate__close:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
+.gate__close:active:not(:disabled) { transform: scale(0.98); }
+/* 结束提示条：完成条件满足后常驻在输入区上方，用成功色轻提示，不抢小测/门禁 */
+.ready {
+  margin: 8px 14px 0;
+  padding: 9px 12px;
+  display: flex; align-items: center; gap: 12px;
+  border: 1px solid color-mix(in srgb, var(--green) 32%, var(--line));
+  border-radius: var(--mk-radius-lg);
+  background: color-mix(in srgb, var(--green) 7%, var(--surface));
+  flex: 0 0 auto;
+}
+.ready__body { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; }
+.ready__body strong { font-size: 13px; color: var(--ink); }
+.ready__body span { font-size: 12px; line-height: 1.5; color: var(--muted); }
+.ready__go { flex: 0 0 auto; }
+/* 契约未过：用暖色说明「还差终检」，但不给会失败的完成动作 */
+.ready--blocked {
+  border-color: color-mix(in srgb, var(--amber) 35%, var(--line));
+  background: color-mix(in srgb, var(--amber) 7%, var(--surface));
+}
+.ready--blocked .ready__body strong { color: var(--amber-ink); }
 .gate-pop-enter-active, .gate-pop-leave-active { transition: opacity .18s ease, transform .18s ease; }
 .gate-pop-enter-from, .gate-pop-leave-to { opacity: 0; transform: translateY(4px); }
 
@@ -3469,14 +5375,22 @@ onBeforeUnmount(() => {
 @media (max-width: 900px) {
   /* 锁定视口高度：整页不滚动，tutor 内部滚动、composer 吸底，消除底部空白。
      flex-grow:0 必须显式置零——.v2-page 全局 flex:1 会把 height:100dvh 拉伸到内容高度。 */
-  .learn { height: calc(100dvh / var(--vp-zoom, 1)); min-height: 0; flex: 0 0 auto; padding-bottom: 0; }
+  .learn { height: calc(var(--vvh, 100dvh) / var(--vp-zoom, 1)); min-height: 0; flex: 0 0 auto; padding-bottom: 0; }
   .learn__body {
     flex: 1;
     min-height: 0;
     padding: 8px 10px 10px;
     gap: 10px;
   }
-  .learn__back { display: none; }
+  .oscene__compact-title { max-width: 58%; }
+  .oscene__compact-note { display: none; }
+  /* 触屏档返回钮 36×36（触控下沿），形状仍是桌面那枚 8px 小圆角方块 —
+     不再单独换成圆形（同一颗按钮在两档两种长相，正是本次走查要收的问题） */
+  .learn__back {
+    width: 36px; height: 36px; padding: 0; flex: 0 0 auto;
+    border-radius: 8px;
+  }
+  .learn__back:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
   /* 移动端 tutor 撑满可用高度：聊天区内部滚动、composer 吸底，消除滚动到底的底部空白 */
   .tutor { max-height: none; min-height: 0; flex: 1 1 auto; }
   /* overscroll-behavior:contain 隔断滚动链——消息列表滚到边缘时不再触发整页橡皮筋
@@ -3488,19 +5402,22 @@ onBeforeUnmount(() => {
      留 16px 防 iOS 聚焦缩放，只能压 placeholder——与目标对话页同款口径。 */
   .composer__textarea::placeholder { font-size: 15px; }
   .composer__attach { margin-top: 4px; }
-  .composer__send { width: 44px; height: 44px; } /* 触屏 hit area 44（原型桌面 42） */
+  .composer__send { width: 40px; height: 40px; } /* 触屏 hit area 40（桌面 32 圆形） */
+  .composer__img-btn { width: 40px; height: 40px; } /* 同上：图片入口触屏 hit area 40 */
   /* 触屏没有键盘快捷键提示：这行是「Enter 发送 · Shift+Enter 换行」+ AI 声明，不隐藏的话两者
      在 340px 里折成两行（hint 行 17→33px）。隐藏后只剩声明，居中与入口页 .goal__ai-note 一致。 */
   .composer__hint > .composer__hint-note { display: none; }
   .composer__hint { flex-wrap: nowrap; justify-content: center; }
-  /* 移动端头部：单行紧凑 —— 返回隐藏、标题占主列可截断，右侧「学习中」+「⋯」同行，不再换行占第二行 */
+  /* 移动端头部：单行紧凑 —— 标题占主列可截断，右侧「完成/知识点/⋯」同行 */
   .learn__head {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-rows: auto;
-    gap: 0 10px;
-    padding: 8px 14px;
+    gap: 0 8px;
+    padding: 8px 10px;
   }
-  .learn__title { grid-column: 1; grid-row: 1; min-width: 0; }
+  /* 窄屏不画竖线（2026-11-06）：一行里已有「返回钮 36 + 标题 + 三颗控件」，
+     17px 的分隔内衬只会把任务名再挤掉两个字；桌面留白充裕时才用竖线分栏 */
+  .learn__title { grid-column: 2; grid-row: 1; min-width: 0; border-left: 0; padding-left: 0; }
   /* 窄屏标题放宽到两行（2026-10-08 用户侧走查）：单行截断下 24 字任务名实测需要 390px、
      只分到 178px，页头只能读到「解剖自己做过的那个功…」，而页头没有别的完整标题入口。
      用户口径是「宁可多占一行，也不要把文案压到读不全」，故两行后仍读不完才截断。
@@ -3516,7 +5433,7 @@ onBeforeUnmount(() => {
   .learn__title small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* 知识点浮窗仅绝对定位，不占用头部/消息区布局高度；窄屏保持视口内滚动。 */
   .kp { width: min(380px, calc(100vw - 28px)); max-height: min(72dvh, 620px); }
-  .learn__head-right { grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 6px; flex-shrink: 0; position: relative; }
+  .learn__head-right { grid-column: 3; grid-row: 1; display: flex; align-items: center; gap: 6px; flex-shrink: 0; position: relative; }
   .learn__live, .learn__state-link { white-space: nowrap; flex-shrink: 0; }
   .learn__live { font-size: 12px; }
   /* 窄屏头部三件套（知识点入口 / 连接态 / ⋯）：入口与状态压到最小占位，⋯ 保持 44 触区 */
@@ -3529,24 +5446,88 @@ onBeforeUnmount(() => {
   /* 消息区贴底（窄屏专属）：首个子项吃满剩余空间，短会话下最新一条与下方快捷块/检查点
      紧贴输入框——手机上的视线与拇指都不用上下跑。桌面不适用：对话要从上往下长。 */
   .tutor__scroll > :first-child { margin-top: auto; }
+  /* intro 构图走居中而非贴底：auto 上边距会让「本节要掌握」单独沉到底部 */
+  .tutor__scroll--intro > :first-child { margin-top: 0; }
   /* 快捷块瘦身见文件末尾的媒体块：.replies/.reply 的基础规则在本文件靠后的 style 块里，
      同权重下写在这里会被覆盖 */
   /* 弹窗锚定在 ⋯ 按钮正下方、右对齐按钮 */
 }
+
+/* 手机页头（2026-11-20 课堂走查）：不写死两行，交给 flex 按当前动作数自动折行——
+   有「完成本节」时三颗控件放不下 → 动作整组落到第二行、标题独占首行；
+   结算后只剩「知识点 + ⋯」时一行放得下 → 自动收回单行，不再固定留一条空动作行。
+   标题 flex-basis 160：390px 两动作可同排，360/320 或三动作时自然换行。 */
+@media (max-width: 640px) {
+  .learn__head {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 0 8px;
+  }
+  .learn__back { order: 0; }
+  .learn__title {
+    order: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .learn__head-right {
+    order: 2;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    margin-left: 0;
+    gap: 4px;
+    justify-content: flex-end;
+  }
+  /* 三颗动作与标题同排（2026-11-20 二次走查）：窄屏放不下完整标签，
+     完成按钮压成「完成」、知识点只留 0/4 读数（aria-label / title 仍给全称）。
+     这样页头只有一行，不再单独占一条动作带。 */
+  .learn__finishbtn {
+    min-width: 50px;
+    padding: 0 10px;
+    color: var(--blue-deep);
+    border-color: color-mix(in srgb, var(--blue) 28%, var(--line));
+  }
+  .learn__finishbtn-full { display: none; }
+  .learn__finishbtn-short { display: inline; }
+  /* 知识点入口压成两行小胶囊：上面「知识点」、下面 0/4。
+     比只留 0/4 好认，又比横排「知识点 0/4」省 ~25px 宽度。 */
+  .learn__kpbtn {
+    flex-direction: column;
+    gap: 0;
+    padding: 0 6px;
+    justify-content: center;
+  }
+  .learn__kpbtn-text {
+    display: block;
+    font-size: 12px;
+    line-height: 1.05;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .learn__kpbtn b {
+    font-size: 12px;
+    line-height: 1.1;
+  }
+  .learn__title strong {
+    font-size: 13.5px;
+    line-height: 1.3;
+    /* 26 字任务名两行时避免「…出什么 / 岔子」这种末行只剩两字的孤行 */
+    text-wrap: balance;
+  }
+}
+/* 320 档（2026-11-25 走查）：返回钮 + 两颗动作占掉 ~99px，标题区只剩 149px，
+   26 字任务名两行仍被截成「…形态错…」。这一档放宽到三行（页头约 +18px）；
+   副标题里的路径名在这个宽度必被省略，退回钮已指向路径详情，故只留「第 N / M 节」
+   ——节次是这页独有、截掉就找不回来的信息。 */
+@media (max-width: 360px) {
+  .learn__title strong { -webkit-line-clamp: 3; }
+  .learn__title .learn__pathname { display: none; }
+}
 </style>
 
 <style scoped>
-/* logo 头像 */
-.msg__avatar {
-  background: var(--surface) !important;
-  border: 1px solid var(--line);
-  box-shadow: var(--wf-shadow-raised); /* 悬浮档 */
-}
-.msg__avatar img {
-  width: 28px;  /* 24→28：与 goal 页同款，logo 更凸显（2026-09-27 用户反馈） */
-  height: 28px;
-  object-fit: contain;
-}
+/* .msg__avatar（AI 头像）整套撤除（2026-11-06 走查）：模板已摘，样式一并删除。
+   左侧现在只有一条边界线——气泡、卡点签、小测卡共用同一个左缘。 */
 </style>
 
 <style scoped>
@@ -3555,41 +5536,59 @@ onBeforeUnmount(() => {
   color: var(--faint); font-size: 14px; padding: 80px 20px; text-align: center;
 }
 .learn__init-error { color: var(--red-ink); font-size: 14px; font-weight: 600; }
-.learn__menu-group { display: grid; gap: 1px; }
+/* ⋯ 菜单（2026-11-06 走查压缩）：原来每项 8px 上下内边距 + 双行「主文案 + 解释」，
+   4 项就顶到 240px。现在全是单行项，内边距收到 6px，单条约 30px 高。
+   .learn__menu-sep / .learn__menu-item-main / .learn__menu-status / .learn__menu-state
+   均随双行结构一起删除（模板不再引用）。 */
+.learn__menu-group { min-width: 224px; display: grid; gap: 2px; }
+.learn__menu-group--sep { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
 .learn__menu-label {
   padding: 6px 12px 3px;
-  font-size: 12px; font-weight: 800; letter-spacing: 0.06em;
+  font-size: 12px; font-weight: 700; letter-spacing: 0.04em;
   color: var(--faint);
 }
-.learn__menu-sep { height: 1px; background: var(--line); margin: 4px 6px; }
 .learn__menu-item {
-  padding: 8px 12px; border-radius: var(--mk-radius-md);
-  font-size: 13px; font-weight: 600; color: var(--muted);
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 6px 12px; border-radius: var(--mk-radius-md);
+  font-size: 13px; font-weight: 500; line-height: 1.4; color: var(--ink);
   cursor: pointer; white-space: nowrap;
   text-align: left;
   transition: background 0.15s ease, color 0.15s ease;
 }
-.learn__menu-item-main { display: grid; gap: 2px; }
-.learn__menu-item-main strong { font-size: 13px; font-weight: 700; color: inherit; }
-.learn__menu-item-main small { font-size: 12px; font-weight: 500; color: var(--faint); white-space: normal; }
-.learn__menu-item:hover { background: color-mix(in srgb, var(--surface) 96%, var(--ink)); color: var(--ink); }
-.learn__menu-item--primary { color: var(--blue); }
-.learn__menu-item--primary:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); color: var(--blue); }
+.learn__menu-lead { display: inline-flex; align-items: center; gap: 8px; }
+.learn__menu-icon { flex: none; color: var(--faint); transition: color 0.15s ease; }
+.learn__menu-meta { font-size: 12px; font-weight: 400; color: var(--faint); }
+.learn__menu-pill {
+  padding: 2px 8px; border-radius: var(--mk-radius-pill);
+  font-size: var(--mk-fs-micro); font-weight: 600; line-height: 1.3;
+  background: var(--mk-surface-2); color: var(--faint);
+}
+.learn__menu-pill--on {
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
+  color: var(--blue-deep);
+}
+.learn__menu-foot { padding: 4px 12px 2px; font-size: var(--mk-fs-micro); color: var(--faint); }
+.learn__menu-item:hover { background: color-mix(in srgb, var(--surface) 95%, var(--ink)); color: var(--ink); }
+.learn__menu-item:hover .learn__menu-icon { color: var(--ink); }
 .learn__menu-item--danger { color: var(--red-ink); }
+.learn__menu-item--danger .learn__menu-icon { color: var(--red-ink); }
 .learn__menu-item--danger:hover { background: color-mix(in srgb, var(--wf-color-danger) 10%, transparent); color: var(--red-ink); }
+.learn__menu-item--danger:hover .learn__menu-icon { color: var(--red-ink); }
 .checkpoint__option {
   position: relative;
   display: flex; align-items: center; gap: 10px;
-  min-height: 44px; padding: 10px 13px;
+  /* 44 → 36（2026-11-06 走查）：选项是最重复的一块，四个选项就是 176px 直接砍到 144 */
+  min-height: 36px; padding: 6px 12px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-lg);
+  border-radius: 8px;
   font-size: 13px; color: var(--ink);
   background: var(--surface);
   cursor: pointer;
-  transition: border-color .14s ease, background .14s ease, color .14s ease;
+  transition: border-color .14s ease, background .14s ease, color .14s ease, transform .14s ease;
 }
-.checkpoint__option:hover { border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
-.checkpoint__option:focus-within { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
+.checkpoint__option:not(.checkpoint__option--lock):hover { border-color: color-mix(in srgb, var(--blue) 40%, transparent); }
+.checkpoint__option:not(.checkpoint__option--lock):active { transform: scale(0.98); }
+.checkpoint__option:focus-within { outline: 2px solid color-mix(in srgb, var(--blue) 55%, transparent); outline-offset: 2px; }
 /* 原生 radio/checkbox 保留在 DOM（a11y + 测试），视觉交给字母方块 */
 .checkpoint__option input {
   position: absolute; inset: 0;
@@ -3602,16 +5601,17 @@ onBeforeUnmount(() => {
   width: 22px; height: 22px;
   border-radius: 6px;
   font-size: 12px; font-weight: 800; line-height: 1;
-  color: var(--purple-ink);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+  color: var(--blue-deep);
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--blue) 24%, transparent);
+  transition: background .14s ease, border-color .14s ease, color .14s ease;
 }
 .checkpoint__text { flex: 1; min-width: 0; line-height: 1.5; }
 .checkpoint__option--on {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  border-color: color-mix(in srgb, var(--blue) 55%, transparent);
+  background: color-mix(in srgb, var(--blue) 8%, var(--surface));
 }
-.checkpoint__option--on .checkpoint__key { background: var(--accent); border-color: transparent; color: #fff; /* on-accent 白字：紫族暂无配白令牌，登记规范缺口 */ }
+.checkpoint__option--on .checkpoint__key { background: var(--blue); border-color: transparent; color: var(--text-on-primary); }
 /* 裁决落地：被选中的那项标绿 / 标红（原型 .is-correct / .is-wrong） */
 .checkpoint__option--ok {
   border-color: var(--green);
@@ -3642,8 +5642,40 @@ onBeforeUnmount(() => {
   padding: 1px 5px; border-radius: var(--mk-radius-sm); font-size: 12.5px;
 }
 .checkpoint__feedback :deep(strong) { font-weight: 800; }
-.msg__retry { margin-left: 8px; color: var(--red-ink); font-weight: 800; text-decoration: underline; cursor: pointer; border: 0; background: none; padding: 0; font: inherit; }
-.msg__bubble--html :deep(p) { margin: 0 0 8px; }
+.msg__retry {
+  margin-left: 8px; padding: 2px 8px;
+  color: var(--red-ink); font-weight: 800; text-decoration: none;
+  cursor: pointer; border: 1px solid color-mix(in srgb, var(--red) 28%, var(--line));
+  border-radius: var(--mk-radius-pill);
+  background: color-mix(in srgb, var(--red) 7%, transparent);
+  font: inherit; font-size: 12px;
+}
+/* 本课材料卡：独立引用，不与老师口述混在同一个气泡里 */
+.msg__material {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-md);
+  background: var(--mk-surface-2);
+}
+.msg__material-head {
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+.msg__material-body {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+.msg__bubble--html :deep(p) { margin: 0 0 10px; }
 .msg__bubble--html :deep(p:last-child) { margin-bottom: 0; }
 .msg__bubble--html :deep(ul), .msg__bubble--html :deep(ol) { margin: 4px 0; padding-left: 18px; }
 .msg__bubble--html :deep(code) {
@@ -3663,6 +5695,18 @@ onBeforeUnmount(() => {
   --tok-num: #f78c6c;
   --tok-var: #e8eefc;
   --tok-comment: #7b8399;
+}
+/* mermaid 由宿主在消息 DOM 更新后异步替换为 SVG：窄屏横向滚动，不撑破气泡 */
+.msg__bubble--html :deep(.mermaid) {
+  margin: 8px 0;
+  overflow-x: auto;
+  text-align: center;
+}
+.msg__bubble--html :deep(.mermaid svg) {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
 }
 .msg__bubble--html :deep(pre) {
   margin: 0;
@@ -3702,7 +5746,7 @@ onBeforeUnmount(() => {
   padding: 5px 8px; border-radius: 6px; min-height: 26px;
   transition: background .14s ease, color .14s ease;
 }
-.msg__bubble--html :deep(.codeblock__copy:hover) { background: color-mix(in srgb, #ffffff 12%, transparent); color: #fff; }
+.msg__bubble--html :deep(.codeblock__copy:hover) { background: color-mix(in srgb, #ffffff 12%, transparent); color: var(--mk-on-fill); }
 /* 语法高亮 token（highlight.js 类名 → 原型 --tok-* 四色） */
 .msg__bubble--html :deep(.hljs-keyword),
 .msg__bubble--html :deep(.hljs-selector-tag),
@@ -3769,61 +5813,49 @@ onBeforeUnmount(() => {
 /* ---------- 快捷回复（原型 .wf-replies：裸按钮列表，无白面板、无面板头） ---------- */
 .replies {
   display: flex; flex-direction: column; gap: 8px;
-  margin: 4px 14px 0;
+  margin: 8px 14px 0;
   padding: 0;
   border: 0;
   background: none;
   box-shadow: none;
 }
-/* 面板头（kicker/hint）已随模板降级为 .visually-hidden 的读屏文本，样式只保底 */
-.replies__kicker {
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  color: var(--blue-deep);
-}
-.replies__hint { font-size: 12px; color: var(--faint); }
-/* 开场引导（opening.question 收进面板）：一行可选的小字，想回答就打字，不答可直接选动作 */
-.replies__question {
-  margin: 0 2px;
-  padding: 8px 10px;
-  font-size: 12px;
-  line-height: 1.6;
+/* 开场行动线（2026-11-26）：question 与快选紧贴开场气泡，跟着消息流走；
+   不再挂在输入框上方（那里看起来像格式说明，且和开场白隔了半屏）。 */
+.opening-line { display: grid; gap: 8px; margin-top: -6px; }
+.opening-line__question {
+  margin: 0;
+  padding: 2px 0 2px 10px;
+  font-size: 13px; line-height: 1.7;
   color: var(--muted);
-  background: color-mix(in srgb, var(--surface) 60%, transparent);
-  border: 1px dashed color-mix(in srgb, var(--blue) 30%, transparent);
-  border-radius: 8px; /* 圆角阶梯：控件 */
+  border-left: 2px solid color-mix(in srgb, var(--blue) 30%, transparent);
 }
+.opening-line__row { display: flex; flex-wrap: wrap; gap: 8px; }
 /* 暗色：底/字已令牌化自动翻转，原字面量覆写退役 */
-.replies__row { display: flex; flex-direction: column; gap: 8px; }
+/* 快捷选项回归横向紧凑排（2026-11-06 走查）：此前是 width:100% 的竖排长条——
+   3 个 8 字选项各占一条近 1000px 的整行，右侧 85% 全是空，光这一块就吃掉 ~160px 高度。
+   现在与「目标规划」页同一套写法：flex-wrap 的短签，一行排得下就一行。 */
+.replies__row { display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; }
 .reply {
-  display: flex; align-items: flex-start; gap: 9px;
-  width: 100%;
-  min-height: 44px;
+  display: inline-flex; align-items: center;
+  width: fit-content; max-width: 100%;
+  min-height: 32px;
   text-align: left;
-  padding: 11px 14px;
-  border-radius: 12px;
+  padding: 0 14px;
+  border-radius: 8px;
   border: 1px solid color-mix(in srgb, var(--blue) 28%, transparent);
   background: color-mix(in srgb, var(--blue) 5%, transparent);
   color: var(--blue-deep);
-  font: inherit; font-size: 14px; font-weight: 600; line-height: 1.45;
+  font: inherit; font-size: 12.5px; font-weight: 600; line-height: 1.4;
   cursor: pointer;
-  transition: background .14s ease, border-color .14s ease;
+  transition: background .14s ease, border-color .14s ease, transform var(--mk-dur-fast) var(--mk-ease-out);
 }
-/* 原型的蓝点前缀：纯文本按钮 + ::before 圆点，不再带序号方块与箭头 */
-.reply::before {
-  content: ""; flex: none;
-  width: 6px; height: 6px;
-  margin-top: 7px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--blue) 55%, transparent);
-}
-.reply__text { flex: 1; min-width: 0; }
+/* 蓝点前缀与下划线感一并撤除（用户点名）：短签本身就是按钮，不需要再画一个项目符号 */
+.reply__text { min-width: 0; }
 .reply:hover {
   background: color-mix(in srgb, var(--blue) 11%, transparent);
   border-color: color-mix(in srgb, var(--blue) 46%, transparent);
 }
-.reply:active { transform: none; }
+.reply:active:not(:disabled) { transform: scale(0.98); }
 .reply:disabled { cursor: default; opacity: .55; }
 </style>
 
@@ -3871,7 +5903,11 @@ onBeforeUnmount(() => {
 
 <style scoped>
 /* 暗色模式适配 */
-[data-theme='dark'] .msg__bubble {
+/* 暗色底只给 AI 气泡（2026-11-06 走查）：原选择器是 [data-theme='dark'] .msg__bubble，
+   与 .msg--user .msg__bubble（同为 0,2,0）同权重且源码在后 —— 暗色下用户气泡的
+   品牌蓝被整条覆盖成 surface 混色，于是「人说的」和「AI 说的」在深色里长得一模一样。
+   收窄到 .msg--ai 后用户气泡在任何主题都保持蓝底白字。 */
+[data-theme='dark'] .msg--ai .msg__bubble {
   background: color-mix(in srgb, var(--surface) 72%, var(--blue) 4%);
   color: var(--ink);
 }
@@ -3898,10 +5934,17 @@ onBeforeUnmount(() => {
    同权重下先出现的会被覆盖）。原型快捷回复没有移动端变体，这里只收紧间距与外边距，
    不再给它套白面板（基础规则已是裸按钮列表）。 */
 @media (max-width: 900px) {
-  .replies { margin: 4px 14px 0; }
-  .replies__question { margin-bottom: 2px; padding: 6px 9px; font-size: 12px; }
+  .replies { margin: 8px 14px 0; }
   .replies__row { gap: 6px; }
-  .reply { padding: 9px 12px; }
+  /* 触屏档：短签抬到 36 高（触控下沿），仍按内容宽横排 */
+  .reply { height: 36px; min-height: 36px; padding: 0 12px; }
+  /* 头部三件套在触屏档抬到 36 / ⋯ 回到 40（桌面是统一的 32/8px 档） */
+  .learn__kpbtn, .learn__finishbtn { height: 36px; }
+  .learn__head-right :deep(.imm-menu__btn) { width: 40px; height: 40px; }
+  /* 阶段条板书按钮同步抬到 36 高（触控下沿） */
+  .lessonbar__board { min-height: 36px; }
+  /* 小测选项在触屏档回到 44（桌面 36）：选项是这一屏最常点的一类目标 */
+  .checkpoint__option { min-height: 44px; padding: 10px 12px; }
 }
 </style>
 
@@ -3918,7 +5961,11 @@ onBeforeUnmount(() => {
      （2026-09-24 课堂移动端走查；.stage-card__warn 的「!」是装饰字形不动） */
   .stage-card h2 { font-size: 18px; }
   .finish__card h2 { font-size: 18px; }
-  .oscene__title { font-size: 14px; }
+  .oscene__title { font-size: 14.5px; }
+  /* 窄屏：标签与标题仍并排；主按钮吃掉剩余宽度，弱出口留在同一行末尾 */
+  .oscene__head { gap: 4px 7px; }
+  .oscene__actions { flex-wrap: nowrap; gap: 10px; }
+  .oscene__restart { padding: 4px 0; }
   .learn__stage { padding: 28px 16px; }
   .finish { padding: 16px; }
   .finish__card { padding: 20px; border-radius: var(--mk-radius-modal); }
@@ -3928,14 +5975,14 @@ onBeforeUnmount(() => {
   .gate { margin: 8px 10px 0; flex-wrap: wrap; }
   .gate__actions { width: 100%; justify-content: flex-end; }
   .learn__init { padding: 48px 16px; }
-  .tutor__scroll { padding: 14px; }
+  .tutor__scroll { --tutor-pad-x: 14px; padding: 14px var(--tutor-pad-x); }
   .oscene { padding: 12px 14px; }
   .learn__live { font-size: 12px; }
-  /* 续课卡主按钮收小（2026-09-26 用户「从这继续按钮还很大」；2026-10-09 起卡内只剩
-     主按钮一个选项，「重新开始」已降级为 .oscene__restart 小字链接）：
-     非页级主 CTA，按触诊分级取紧凑档 40；align-items:center 防 flex stretch */
+  /* 续课卡主按钮收小（2026-09-26 用户「从这继续按钮还很大」）：
+     非页级主 CTA，按触诊分级取紧凑档 40；align-items:center 防 flex stretch。
+     2026-11-20 起「重新开始」回到同一行动行末尾，仍是弱文字出口，不抢主按钮。 */
   .oscene__actions { align-items: center; }
-  .oscene__actions .btn-primary { padding: 8px 15px; font-size: 13px; min-height: 40px; }
+  .oscene__actions .btn-primary { flex: 1 1 auto; min-width: 0; padding: 8px 15px; font-size: 13px; min-height: 40px; }
 }
 </style>
 
@@ -3947,42 +5994,251 @@ onBeforeUnmount(() => {
 @media (max-width: 900px) {
   /* 知识点浮窗绝对定位，不占用头部/消息区布局高度；对话卡无需预留单独头部带。 */
   .composer { gap: 4px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)); }
-  /* 窄屏头部三件套改两件（2026-10-08 用户侧走查 #61）：连接态「学习中」常驻时和标题抢宽度，
-     12 字任务名被挤成「11 字 + 末字孤行」（墨迹实测第一行 x15..177、第二行只剩一个字形）。
-     窄屏把状态文字收进 ⋯ 菜单（模板里的 .learn__menu-status），标题独占剩余宽度。
-     写在文件末尾：同权重下后出现者胜，早写会被上面的 ≤900 块盖掉。 */
-  .learn__live--head { display: none; }
-  .learn__menu-status { display: block; }
+  /* 窄屏头部不再藏状态字（2026-11-06 走查）：「学习中」常驻绿字已整条撤除，
+     顶栏只剩异常态（开课失败 / 锁课）才渲染它——那种话是用户必须看到的，
+     再塞进 ⋯ 菜单等于把报错藏起来。2026-10-08 那条「收进菜单」的规则随之退役。 */
   /* 知识点入口的 36px 命中区在窄屏同样保留——窄屏 padding 4px 9px 只能给到 26px 高
      （2026-10-08 用户侧走查 #17/#21）。 */
   .learn__kpbtn { padding: 4px 9px; min-height: 36px; }
 }
 
-/* 桌面阅读宽度：>1100（全局列宽收窄不生效的区段）把消息/卡片限在 ~760px 居中，
-   1440 下一行 70-80 字太宽，65-75 字符/行才可扫读（2026-09-26 布局建议批10）。
-   移动端 ≤1100 由 v2.css 列宽收窄覆盖，不受影响。 */
+/* 桌面阅读宽度：>1100（全局列宽收窄不生效的区段）把消息/卡片限在 ~720px 居中。
+   2026-11-25 学生端走查：1000px 下一行四五十个汉字，读起来像运维日志；收到 720 后
+   中文约 32-36 字/行，接近纸书；移动端 ≤1100 由 v2.css 列宽收窄覆盖。 */
 @media (min-width: 1101px) {
-  .tutor__scroll > * { max-width: 760px; width: 100%; margin-left: auto; margin-right: auto; }
-  .composer__box { max-width: 760px; width: 100%; margin-left: auto; margin-right: auto; }
+  .tutor__scroll > * { max-width: 720px; width: 100%; margin-left: auto; margin-right: auto; }
+  .composer__box { max-width: 720px; width: 100%; margin-left: auto; margin-right: auto; }
   /* 滚动区之外的「行动台」同属这一列内容，必须与消息同宽：它们不是 .tutor__scroll 的孩子，
-     拿不到上面那条 760 上限——Chromium 实测（1920 视口 / tutor 1260px）检查点铺满
-     1226px、快捷引导同样 1226px，而消息列和输入盒是 760px：同一个聊天卡里两套宽度
-     （2026-09-28 用户「检查点面板超宽，是整个聊天区宽度」）。
-     开场卡/续课条/快捷引导/检查点都是卡片，直接收窄居中；行动台是通栏分隔条（border-top +
-     底色），条保持通栏、只用内边距把内容收进同一列（与 .composer 收 .composer__box 同法）。 */
+     拿不到上面那条 720 上限——否则检查点/快捷引导会铺满整张聊天卡，同一屏两套宽度。 */
   .tutor > .oscene,
+  .tutor > .tutor__offline,
   .tutor > .tutor__resume,
   .tutor > .replies,
   .tutor > .gate,
+  .tutor > .ready,
   .tutor > .checkpoint {
     width: calc(100% - 28px);
-    max-width: 760px;
+    max-width: 720px;
     margin-left: auto;
     margin-right: auto;
   }
   .tutor > .kp-actions {
-    padding-left: max(16px, calc((100% - 760px) / 2));
-    padding-right: max(16px, calc((100% - 760px) / 2));
+    padding-left: max(16px, calc((100% - 720px) / 2));
+    padding-right: max(16px, calc((100% - 720px) / 2));
   }
+}
+/* 1024–1279：正文列封顶 880（含 30px 内边距），页头仍按 24px 贴视口，导致标题比正文
+   左移约 80–100px。页头内边距按正文内容列反算，两边回到同一条竖线；≥1280 的阅读列
+   规则随后覆盖。 */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .learn__head {
+    padding-left: max(24px, calc((100% - 820px) / 2));
+    padding-right: max(24px, calc((100% - 820px) / 2));
+  }
+}
+/* ≥1280：整张课堂卡收到 960，消息/小测/输入盒 720 居中。
+   2026-11-25 学生端走查：此前把阅读列拉到 1000px，一行四五十字，像运维日志；
+   课堂不是数据表，宁可两侧留白。 */
+@media (min-width: 1280px) {
+  .learn__head {
+    /* 用 100%（父级布局宽度）而不是 100vw：1600–1999 档全局 zoom:1.08 下 vw 不随 zoom
+       缩放，按 100vw 算出来的内边距比 .learn__body 的实际左缘多出约 76px（1920 实测
+       顶栏内容 464 / 正文列 388）。100% 与正文列满宽一致，两边才对得齐。 */
+    padding-left: max(24px, calc((100% - 900px) / 2));
+    padding-right: max(24px, calc((100% - 900px) / 2));
+  }
+  .learn__body { max-width: 960px; }
+  .tutor__scroll > *,
+  .composer__box { max-width: 720px; }
+  .tutor > .oscene,
+  .tutor > .tutor__offline,
+  .tutor > .tutor__resume,
+  .tutor > .replies,
+  .tutor > .gate,
+  .tutor > .ready,
+  .tutor > .checkpoint {
+    max-width: 720px;
+  }
+  .tutor > .kp-actions {
+    padding-left: max(16px, calc((100% - 720px) / 2));
+    padding-right: max(16px, calc((100% - 720px) / 2));
+  }
+  /* 知识点浮窗展开时给右侧留出 420px，不与消息列叠字。只在非分栏板书的桌面阅读列生效：
+     分栏板书态有独立 420px 左板，再给右栏扣 420px 会把聊天气泡挤成窄条，浮窗直接悬停即可。 */
+  .learn__body:not(.learn__body--with-board) .tutor--kp-open { padding-right: 420px; }
+  .peerdock { width: min(360px, calc(100vw - 32px)); max-height: 560px; }
+}
+/* 小测出现后消息区被小测卡压短，移动端整幅结构图比可视区高，底部分支节点会被截在小测卡上沿。
+   缩到 80% 后图高约降 20%，df.columns / df.head 两个节点能完整落在小测卡上方；桌面不受影响。 */
+@media (max-width: 640px) {
+  .learn--quiz :deep(.msg--ai .teaching-diagram__canvas svg) {
+    width: 80%;
+    max-width: 80%;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  /* 缩放后右上角的「点击放大」会压住第 3 列节点顶边；小测态下让图面保持干净，
+     小测卡本身已占据触屏主视线，放大入口不是这一屏的主操作。 */
+  .learn--quiz :deep(.teaching-diagram__hint) { display: none; }
+}
+</style>
+
+<style scoped>
+/* 课堂阶段条（课堂阶段协议，2026-11-26）：对话区顶部常驻——课走到哪一步 + 板书入口。
+   它只陈述系统已经定下的进度，不新增任何需要学生处理的动作。 */
+.lessonbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  /* 整行通栏（2026-11-27 目检）：胶囊条只有 880 宽且带圆角，滚动时正文从两侧和圆角
+     缝里透出来，读成「气泡从阶段条里渗出来」。改成通栏 + 实色底 + 下边框；下沿留白
+     放在条内（padding），外面不再留透明 gap，正文不会从条下钻出来。 */
+  margin: 0 calc(var(--tutor-pad-x, 20px) * -1);
+  padding: 6px var(--tutor-pad-x, 20px) 10px;
+  background: var(--surface);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+/* 覆盖 .tutor__scroll > * 的 720px/width:100% 限制：阶段条需贴齐滚区左右边，不能被缩窄或左移 */
+.tutor__scroll > .lessonbar {
+  width: auto;
+  max-width: none;
+}
+.lessonbar__steps {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.lessonbar__steps::-webkit-scrollbar { display: none; }
+.lessonbar__step {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: var(--mk-radius-pill);
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out);
+}
+.lessonbar__dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--line);
+  transition: background var(--mk-dur-fast) var(--mk-ease-out);
+}
+.lessonbar__step.is-done {
+  color: var(--muted);
+}
+.lessonbar__step.is-done .lessonbar__dot {
+  background: var(--green);
+}
+.lessonbar__step.is-current {
+  color: var(--blue-deep);
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
+  font-weight: 600;
+}
+.lessonbar__step.is-current .lessonbar__dot {
+  background: var(--blue);
+}
+.lessonbar__detail {
+  color: var(--muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.lessonbar__board {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+}
+.lessonbar__board:hover {
+  border-color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 5%, var(--surface));
+  color: var(--blue-deep);
+}
+.lessonbar__board:active:not(:disabled) { transform: scale(0.98); }
+@media (max-width: 640px) {
+  .lessonbar {
+    gap: 6px;
+    padding: 4px var(--tutor-pad-x, 14px);
+  }
+  .lessonbar__step {
+    gap: 3px;
+    padding: 3px 4px;
+  }
+  /* 续课卡在 390 下放不下「标签 + 标题 + 两个按钮」：标题让位，保持单行。 */
+  .oscene--resume .oscene__title { display: none; }
+}
+
+/* 板书放大层：教具纸同 TeachingFigure（浅色纸面，暗色主题下不翻转） */
+.boardmodal {
+  position: fixed;
+  inset: 0;
+  z-index: 2900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.72);
+  animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out);
+}
+.boardmodal__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-width: calc(96vw / var(--vp-zoom, 1));
+  max-height: calc(88vh / var(--vp-zoom, 1));
+  overflow: hidden;
+  background: var(--surface);
+  border-radius: var(--mk-radius-xl);
+  animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
+}
+.boardmodal__body {
+  overflow: auto;
+  padding: 8px;
+}
+.boardmodal__close {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  min-height: 36px;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+}
+.boardmodal__close:hover {
+  border-color: color-mix(in srgb, var(--blue) 35%, var(--line));
+  background: color-mix(in srgb, var(--blue) 5%, var(--surface));
+  color: var(--blue-deep);
 }
 </style>

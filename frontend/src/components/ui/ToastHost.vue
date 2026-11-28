@@ -69,8 +69,9 @@ const dismissToast = (item: ToastItem) => {
   /* 贴右缘：多张卡片向左伸展，右边缘始终对齐 20px 锚点 */
   align-items: flex-end;
   gap: 10px;
-  max-height: calc(100vh - 40px);
-  overflow: hidden;
+  /* 不要加 overflow:hidden / max-height：子卡有 40px 的浮层阴影，矩形裁切会把
+     圆角外的阴影切成一条直角边（2026-11-11 用户报「圆角外面还有个直角」）。
+     同时最多只显示 3 张（utils/toast MAX_VISIBLE_TOASTS），高度远低于视口，无需滚动裁切。 */
   pointer-events: none;
 }
 
@@ -90,8 +91,11 @@ const dismissToast = (item: ToastItem) => {
   color: var(--mk-ink);
   font-size: 13.5px;
   line-height: 1.5;
-  /* toast → 模态阴影档（§0.5 阴影表：模态/抽屉/toast/登录壳） */
-  box-shadow: var(--mk-shadow-modal);
+  /* 阴影降到「浮层档」（2026-11-02 用户走查：右上角通知在亮/暗两色下都拖着一圈重影）。
+     原引 --mk-shadow-modal 是给模态/抽屉那类大面积弹层准备的（亮 0 24 64/.22、暗 0 24 64/.7），
+     挂在 340px 宽的小卡上，暗色里就是一团黑雾、多张还互相叠加。
+     toast 是「浮在内容之上的小卡」，对应 §0.5 的浮层（pop）档。 */
+  box-shadow: var(--mk-shadow-pop);
   pointer-events: auto;
 }
 
@@ -132,7 +136,7 @@ const dismissToast = (item: ToastItem) => {
 }
 
 .toast-icon--info {
-  color: var(--mk-blue);
+  color: var(--mk-blue-text);
   background: color-mix(in srgb, var(--mk-blue) 14%, transparent);
 }
 

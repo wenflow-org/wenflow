@@ -24,6 +24,7 @@ import {
 } from '../../virtual-lab/lease-protocol';
 import { completeTeachingOperation } from './TeachingMessageIdempotencyService';
 import { recordSessionEvent } from './session-events.service';
+import type { AdvisoryResponseAction } from './ReplanAdvisoryService';
 
 /**
  * 课堂操作租约（P2）：原为 30 分钟且无心跳——进程重启/请求挂起会把这个会话锁死很久
@@ -119,6 +120,13 @@ export interface TeachingSessionMessage {
    */
   figures?: TeachingFigure[];
   /**
+   * 本轮学习者可见的白板指针（2026-11-13 课堂评审）：任务级白板（sessionArtifacts.board）
+   * 在非重渲染轮不随消息下发 figures，但教师仍会指认板面——记录 revision/kind/focusId/conceal，
+   * 配合 sessionArtifacts.boardHistory 可回放「当时学习者看到的是什么」
+   * （评审面 referee/课堂评审据此定位被指对象，替代不可证的「板上左栏」口头指认）。
+   */
+  boardState?: { revision: number; kind: string | null; focusId: string | null; conceal: string | null } | null;
+  /**
    * 出图来源与动机（2026-10-21）：区分「模型自己判断要画」与「编排层给了出图时机」，
    * 并记下编排层的判定理由。评审时靠它回答「这张图为什么出现」；
    * 模型自己给的理由在 `figure.why`，两者互不替代。
@@ -132,6 +140,15 @@ export interface TeachingSessionMessage {
     ruleWhy?: string | null;
     /** 命中的原文片段（凭什么判它是出图时机） */
     matched?: string[];
+  } | null;
+  /** 教师补充材料卡片（批次 E）：本轮晋升或同轮同步复调交付的公开网络资料窗口，随消息持久落库供刷新恢复 */
+  supplementaryMaterial?: {
+    materialId: string;
+    title: string;
+    topic: string;
+    sourceUrl?: string | null;
+    publishedAt?: string | null;
+    excerpt?: string;
   } | null;
 }
 
@@ -632,14 +649,15 @@ export class TeachingSessionRepository {
   }
 
   /**
-   * 调整建议处置埋点：记录学习者对「保留 / 稍后再看 / 预览 / 已采用」的动作。
+   * 调整建议处置埋点：记录学习者对建议卡动作的处置。
    * 只追加 advisory.learnerResponse，不改任何执行语义（真调整动作走 replan 链）。
-   * 审计口径：建议生成后是「没处置 / 保留 / 推迟 / 预览过 / 真执行」，此前只可见前四项。
+   * 动作集合由 ReplanAdvisoryService 的 ADVISORY_RESPONSE_ACTIONS 定义（#251）：
+   * 必须是建议卡自己下发的选项键的子集 ∪ {adopt}，否则界面按钮点下去会被端点拒收。
    */
   async recordAdvisoryResponse(
     sessionId: string,
     userId: string,
-    action: 'keep' | 'later' | 'preview' | 'adopt'
+    action: AdvisoryResponseAction
   ): Promise<{ status: 'ok' | 'not_found' | 'no_advisory'; advisory?: Record<string, any> }> {
     const session = await this.getById(sessionId);
     if (!session || session.userId !== userId) {
@@ -835,6 +853,24 @@ export class TeachingSessionRepository {
     return record ? mapRecordHydrated(record, { lazy: true }) : null;
   }
 
+  /**
+   * 任务下最近一节**常规教学**课堂（排除复习课/延伸课）。
+   *
+   * 用途（2026-11-19 完成权威收口）：`POST /api/learning/tasks/:taskId/complete` 没有显式
+   * teachingSessionId 时，按本任务最近一节正课判断课堂契约是否达成——复习/延伸课不是
+   * 任务完成课，不能拿它们的契约（或缺失契约）替任务结算做判断。
+   */
+  async findLatestTutorSession(
+    userId: string,
+    taskId: string
+  ): Promise<TeachingSessionRecord | null> {
+    const record = await prisma.teaching_sessions.findFirst({
+      where: { userId, taskId, mode: 'tutor' },
+      orderBy: { updatedAt: 'desc' }
+    });
+    return record ? mapRecordHydrated(record, { lazy: true }) : null;
+  }
+
   /** 最近一次「常规教学」完结会话：排除延伸课（延伸课的 wrapup 是延伸段反馈，不能当本课的完结反馈）。 */
   async findLatestCompletedLessonSession(
     userId: string,
@@ -848,9 +884,55 @@ export class TeachingSessionRepository {
   }
 
   /** 任务下已完结的常规课堂数（延伸学准入：基于本课 → 至少完成过一节；复习课/延伸课不算）。 */
+  /**
+   * 异常闭课落库（修复批 20-①，F_001 状态脱同步）：learner-abandoned 的 end_only 不再走
+   * complete_task 结算——39 秒中止课曾落 status='completed' 并污染完成课计数族
+   * （countCompletedLessonSessions/EXTENSION 计数被垫高，实验回执 abandoned 与会话
+   * completed 脱同步）。status='abandoned' 落库后，完成课口径自然归位；endReason 记入
+   * teachingState（teaching_sessions 无独立 endReason 列，引擎/生命周期都从 state 读）。
+   */
+  async abandonSessionFinalization(sessionId: string, endReason: string): Promise<TeachingSessionRecord> {
+    const current = await prisma.teaching_sessions.findUnique({ where: { id: sessionId } });
+    if (!current) throw new Error(`异常闭课失败：会话不存在 ${sessionId}`);
+    let teachingState: Record<string, unknown> = {};
+    try { teachingState = JSON.parse(current.teachingState || '{}') as Record<string, unknown>; } catch { /* 坏 state 按空处理 */ }
+    const mergedTeachingState = JSON.stringify({ ...teachingState, endReason });
+    const updated = await prisma.teaching_sessions.updateMany({
+      where: { id: sessionId },
+      data: {
+        status: 'abandoned',
+        endTime: simulatedNowOr(),
+        teachingState: mergedTeachingState,
+        operationId: null,
+        operationKind: null,
+        operationLeaseExpiresAt: null,
+        revision: { increment: 1 },
+        updatedAt: new Date(),
+      },
+    });
+    if (updated.count !== 1) throw new Error(`异常闭课落库失败：更新 0 行 ${sessionId}`);
+    const session = await prisma.teaching_sessions.findUnique({ where: { id: sessionId } });
+    if (!session) throw new Error(`会话不存在 ${sessionId}`);
+    return mapRecordHydrated(session, { lazy: true });
+  }
   async countCompletedLessonSessions(userId: string, taskId: string): Promise<number> {
     return prisma.teaching_sessions.count({
       where: { userId, taskId, status: 'completed', NOT: { mode: { in: ['review', 'extension'] } } },
+    });
+  }
+  /**
+   * 同路径完成课计数（修复批 17-②，EXTENSION_STATE_CONFLICT）：延伸意图常指向前序任务的
+   * 案例（「顺便看看最近那个活动页的案例」）而请求由当前活动任务发起——按当前任务计数会
+   * 漏掉同路径前序完成课，产生「任务1明明 completed 却说没完成过课堂」的矛盾报错。
+   */
+  async countCompletedLessonSessionsOnPath(userId: string, taskId: string): Promise<number> {
+    const session = await prisma.teaching_sessions.findFirst({
+      where: { userId, taskId },
+      select: { learningPathId: true },
+    });
+    if (!session?.learningPathId) return 0;
+    return prisma.teaching_sessions.count({
+      where: { userId, learningPathId: session.learningPathId, status: 'completed', NOT: { mode: { in: ['review', 'extension'] } } },
     });
   }
 
@@ -889,8 +971,17 @@ export class TeachingSessionRepository {
         result: Record<string, any>;
         revision?: number | null;
       } | null;
+      /**
+       * #216：复用开课走本方法持久化「恢复」快照时，它并不是一个回合提交。
+       * 传 'session.resumed' 表示本次写入**不推进 revision**（除非确实带了新结算），
+       * 事件按会话恢复记录。缺省 'turn.committed' 保持回合语义（revision+1）。
+       */
+      eventKind?: 'turn.committed' | 'session.resumed';
     }
   ): Promise<void> {
+    // 复用开课不是回合：无新结算时不得空转 revision（#216）
+    const resumesSession = payload.eventKind === 'session.resumed';
+    const advanceRevision = !resumesSession || payload.settlement?.revision != null;
     await withTransaction(async (tx) => {
       // 补充槽 materialId 抢救合并（报告 #28）：仅在外发状态存在「待回写的 requested 槽位」时
       // 多读一次当前行走窄合并——等待窗口外零成本；把并发回写的 id 并入本次整包写入。
@@ -922,7 +1013,7 @@ export class TeachingSessionRepository {
           operationId: null,
           operationKind: null,
           operationLeaseExpiresAt: null,
-          revision: { increment: 1 },
+          ...(advanceRevision ? { revision: { increment: 1 } } : {}),
           updatedAt: new Date(),
         }
       });
@@ -970,12 +1061,23 @@ export class TeachingSessionRepository {
         }, tx as unknown as import('./TeachingMessageIdempotencyService').TeachingOperationLedgerClient);
       }
 
+      // 事件行 revision：有结算用结算 revision（回合对外 revision）；复用开课无结算时取
+      // 当前行 revision（未推进）——恢复事件不再出现「turn.committed + revision=null」的账实不符。
+      const eventRevision = payload.settlement?.revision != null
+        ? payload.settlement.revision
+        : resumesSession
+          ? ((await tx.teaching_sessions.findUnique({
+              where: { id: sessionId },
+              select: { revision: true },
+            }))?.revision ?? null)
+          : null;
+
       await recordSessionEvent({
         sessionId,
-        kind: 'turn.committed',
+        kind: resumesSession ? 'session.resumed' : 'turn.committed',
         actor: 'system',
         status: 'ok',
-        revision: payload.settlement?.revision ?? null,
+        revision: eventRevision,
         payload: {
           messages: payload.messages.length,
           knowledgePoints: payload.knowledgeState.length,
@@ -1170,8 +1272,12 @@ export class TeachingSessionRepository {
       const step = action === 'complete_task'
         ? 'taskCompletion'
         : action === 'complete_review' ? 'reviewCompletion' : 'sessionClosure';
+      // 收束完成的判据是状态机闭合（status==='completed'），不是 wrapup 是否落库：
+      // 幽灵课按设计把 wrapup 留 NULL（teaching-session-lifecycle.ts 的非正常终态分支），
+      // 若以 wrapup 为准，completed 的幽灵课会一直判成「没结束」→ 幂等重放落到
+      // allowedStatuses 不含 completed 的 409 STATE_CHANGED（#239 的「此后无路」）。
       const stepCompleted = action === 'end_only'
-        ? current.status === 'completed' && !!current.wrapup
+        ? current.status === 'completed'
         : currentFinalization?.[step] === 'completed';
       if (stepCompleted) {
         if (!existingOperation) {
@@ -1218,7 +1324,8 @@ export class TeachingSessionRepository {
         throw new TeachingSessionConflictError('当前课堂状态无法结束', 'TEACHING_SESSION_STATE_CHANGED');
       }
 
-      const baseTeachingState = !currentFinalization && current.status === 'completed' && current.wrapup
+      // 与 stepCompleted 同口径：completed 即状态机闭合，wrapup 可为 NULL（幽灵课，#239）
+      const baseTeachingState = !currentFinalization && current.status === 'completed'
         ? {
             ...(current.teachingState || {}),
             finalization: {
@@ -1539,7 +1646,7 @@ export class TeachingSessionRepository {
     if (session.userId !== userId) {
       throw new TeachingSessionConflictError('无权操作该课堂', 'TEACHING_SESSION_FORBIDDEN');
     }
-    if (session.status !== 'completed' || !session.wrapup) {
+    if (session.status !== 'completed') {
       throw new TeachingSessionConflictError('课堂尚未完成收束，无法补记任务结算', 'FINALIZATION_SESSION_NOT_CLOSED');
     }
 

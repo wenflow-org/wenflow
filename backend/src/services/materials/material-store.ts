@@ -12,7 +12,7 @@
 import fs from 'fs';
 import path from 'path';
 import type { DocumentAnchor, DocumentStructure } from './document-parser.types';
-import type { MaterialBrief } from '../../skills/material-brief/types';
+import type { MaterialBrief } from '../../skills/path-material-brief/types';
 
 export interface MaterialRecord {
   id: string;
@@ -47,6 +47,11 @@ export interface MaterialRecord {
   sourceUrl?: string | null;
   /** 联网抓取时间（ISO）；上传附件为空。 */
   fetchedAt?: string | null;
+  /**
+   * 页面发布时间（ISO，2026-11-23 外审切口④）：搜索 Provider（Tavily published_date / Exa
+   * publishedDate）拿到才填，**可空、绝不拿 fetchedAt 冒充**——供时效判定与来源卡展示。
+   */
+  publishedAt?: string | null;
 }
 
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -186,6 +191,37 @@ export function readMaterial(userId: string, id: string): { record: MaterialReco
     markdown = '';
   }
   return { record, markdown };
+}
+
+/**
+ * 清空某归属（账号 userId 或卡归属键 `card-<profileId>`）的全部资料目录：
+ * 正文 / 记录 / 向量侧车 / 历史无前缀目录一并删除。供虚拟学习者与卡的级联删除使用。
+ * 返回删除的文件数；目录被占用或已不存在时静默保留（不阻断删除主流程）。
+ */
+export function purgeOwnerMaterials(ownerKey: string): number {
+  let removed = 0;
+  for (const dir of userDirectories(ownerKey)) {
+    let entries: string[] = [];
+    try {
+      entries = fs.readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      try {
+        fs.rmSync(path.join(dir, entry), { recursive: true, force: true });
+        removed++;
+      } catch {
+        // 单个文件删不掉（占用/权限）不阻断其余清理
+      }
+    }
+    try {
+      fs.rmdirSync(dir);
+    } catch {
+      // 目录非空 / 已被删除 / 被占用：留空目录无害
+    }
+  }
+  return removed;
 }
 
 /** 向量侧车文件名后缀（单点定义：material-vector-store 与本文件的删除路径共用，防两处漂移）。 */

@@ -100,8 +100,10 @@ export function validateGoalConversationStructuredOutput(
   const allowedTopLevelKeys = new Set([
     'reply', 'state', 'goalConversation', 'hints',
     'understanding', 'nextQuestions', 'quickReplies', 'confirmedProposal', 'confidenceScores', 'structuredData',
-    'proposalQuality',
-    // goal→path 资料采集缝：hidden 顶层输出（不向用户展示，由 material-collector 消费）
+    // 澄清契约 shadow 观测（2026-11-20 Phase 1）：只透传给服务端记录「本应拦截的提案」，
+    // 不改变用户可见行为；不是对话推进的权威字段。
+    'clarification', 'nextAction',
+    // goal→path 资料采集缝：hidden 顶层输出（不向用户展示，由 path-material-collect 消费）
     'needsMaterial',
     // 动机信号/动机帧（规则：hidden，静默累积）：规范位置在 state 下，但模型可能直接写在顶层
     // （输入 shape 回写的既有兼容口径，见 normalizeGoalConversationModelPayload 的 `...state` 展开）。
@@ -226,14 +228,14 @@ export function validateGoalConversationStructuredOutput(
   // Delta 模式：state 缺席时整体跳过；state 存在时按字段出现校验（缺席=不变，由合并层回填 previous）
   const statePresent = parsedJson.state && typeof parsedJson.state === 'object';
   if (!options.deltaMode) {
-    if (!['understanding', 'proposing', 'ready'].includes(stage)) {
+    if (!['understanding', 'proposing', 'ready', 'completed'].includes(stage)) {
       return {
         valid: false,
         parseMode,
         parsedJson,
         dialogueText,
         failureType: 'invalid_stage',
-        violations: ['state.stage 必须是 understanding / proposing / ready 之一']
+        violations: ['state.stage 必须是 understanding / proposing / ready / completed 之一']
       };
     }
 
@@ -248,14 +250,14 @@ export function validateGoalConversationStructuredOutput(
       };
     }
   } else if (statePresent) {
-    if (parsedJson.state.stage !== undefined && !['understanding', 'proposing', 'ready'].includes(parsedJson.state.stage)) {
+    if (parsedJson.state.stage !== undefined && !['understanding', 'proposing', 'ready', 'completed'].includes(parsedJson.state.stage)) {
       return {
         valid: false,
         parseMode,
         parsedJson,
         dialogueText,
         failureType: 'invalid_stage',
-        violations: ['state.stage 必须是 understanding / proposing / ready 之一']
+        violations: ['state.stage 必须是 understanding / proposing / ready / completed 之一']
       };
     }
     if (parsedJson.state.confidence !== undefined

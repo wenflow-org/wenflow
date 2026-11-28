@@ -16,6 +16,7 @@ import goalConversationService from '../services/learning/goal-conversation.serv
 import { getSimulationAgentConfig } from '../services/agentConfig.service';
 import { safeJsonParse } from '../utils/safe-json';
 import { asErrorLike } from '../virtual-lab/vlab-types';
+import { buildProbeAnswers, extractProbePrompts, type ProbePrompt } from '../virtual-lab/probe-answers';
 import { simulatedNowOr, isSimulatedClockActive } from '../services/virtual-lab/simulation-clock-context';
 import type { SimulationMilestone, StageResults, VirtualSessionWithProfile } from '../virtual-lab/vlab-types';
 import type {
@@ -42,11 +43,14 @@ import {
   buildProgressAfterTaskCompletion,
   parseStageResultsPayload,
   resolveScenarioBudget,
+  willEmitLessonCompletedOnEnd,
+  isAbortLikeLearnError,
 } from './simulation.helpers';
 import {
   parseGoalConversationHistory,
   resolveGoalTurnState,
   buildGoalStepResult,
+  isRepetitiveLearnerReply,
 } from './simulation.goal.steps';
 import { persistAssistedLearnerMemory } from './simulation.memory';
 import aiTeachingOrchestrator from '../services/ai-teaching/AITeachingCoordinator';
@@ -77,6 +81,26 @@ export async function completeCheckpointedSimulationTask(
     : 'vl-assisted' as const;
   try {
     await ctx.assertCurrentSessionLeaseOwned(sessionId);
+    // #204：先判定「本次结算前授课会话是否已闭合」。教学链路（带 sessionId）默认把该投影键的
+    // 刷新让给同一节课的 lesson:completed；但会话已是 completed 时 endSession 只走 claimFinalization
+    // 的幂等分支、**不再产出 lesson:completed**（end_only 补结算 / complete_task 重试正是这条路），
+    // 消费者又按 sessionId 跳过 task:completed → 该次收尾对投影键 0 次刷新（静默陈旧至 getLatest
+    // 的 10 分钟兜底）。故只有「本次收尾仍会产出 lesson:completed」时才让路，否则自己补刷。
+    // 判据取库（taskRuntime 的 revision 快照不可靠）；读失败按「仍会收束」处理以保持既有让路语义。
+    let teachingSessionClosedBeforeCompletion = false;
+    if (wrapupTeachingSessionId) {
+      try {
+        const existingTeachingSession = await teachingSessionRepository.getById(wrapupTeachingSessionId);
+        teachingSessionClosedBeforeCompletion = !existingTeachingSession
+          || !willEmitLessonCompletedOnEnd(existingTeachingSession.status);
+      } catch (error: unknown) {
+        logger.warn('[simulation-coordinator] 读取授课会话状态失败，刷新仍让给 lesson:completed', {
+          sessionId,
+          teachingSessionId: wrapupTeachingSessionId,
+          error: asErrorLike(error).message || String(error)
+        });
+      }
+    }
     taskCompletionResult = await learningService.completeTask({
       taskId: taskMatch.task.id,
       userId: session.userId,
@@ -85,11 +109,12 @@ export async function completeCheckpointedSimulationTask(
       rating: 5,
       completionSource,
       sessionId: wrapupTeachingSessionId,
+      ...(teachingSessionClosedBeforeCompletion ? { sessionClosedBeforeCompletion: true } : {}),
       // 日期模拟：台账/streak 落在模拟日（无模拟上下文时不传 → 现网行为不变）
       ...(isSimulatedClockActive() ? { asOf: simulatedNowOr() } : {}),
     });
     // 记忆回写：画像概念 + 成果物登记（best-effort，失败不阻断）
-    await persistAssistedLearnerMemory(sessionId, session, taskMatch.task);
+    await persistAssistedLearnerMemory(sessionId, session, taskMatch.task, learningState);
     // 收束授课会话（best-effort）：endSession 走 finalization 生成 wrapup 并把会话置 completed。
     // 此前恢复路径只 completeTask 不 endSession → wrapup 永不落库、授课会话恒 active
     // （2026-10-02 端到端实证；与 checkpoint 路径、timebox-skip 路径行为对齐）
@@ -303,6 +328,43 @@ export async function completeCheckpointedSimulationTask(
       });
     } catch (error: unknown) {
       const rawMessage = boundTaskCompletionError(error);
+      // #137（第三条漏网路径）：客户端断开 / 请求级取消会让 `transitionToNextLearningTask` 里的
+      // `retryLearnUpstream` 立刻抛 `request_aborted`（simulation.coordinator.ts:568-572）。
+      // 旧实现把它与「不可恢复失败」共用 `persistLearningFailure` → 会话被打成终态 failed，
+      // 整节课不可续（2026-10-25 夜批 w01/w05 实证：唯一一条 phase:error 就是这句 abort 文案）。
+      // 非终局语义：本课**已经结算并持久化**（上方已把 currentTaskId 推进到下一课），只是下一课的
+      // 课堂没开起来。这里保留 `taskRuntime.status='completed'` + 新 currentTaskId，
+      // 让 `executeLearningStep` 的「完成 → 下一课开课」恢复分支（simulation.learn-phase.ts:614-646）
+      // 在下一次 advance-day 直接续开下一课；只落可续跑暂停标记，不写终态。
+      if (isAbortLikeLearnError(error)) {
+        await ctx.persistTeachingPauseMarker(sessionId, error, { code: 'LEARN_REQUEST_ABORTED_PAUSED' });
+        logs.push({
+          timestamp: new Date().toISOString(),
+          phase: 'teaching-interrupted',
+          details: {
+            error: rawMessage,
+            output: {
+              action: 'start-next-learning-task-interrupted',
+              completedTaskId: taskMatch.task.id,
+              nextTaskId: nextProgress.progress.currentTaskId,
+              retryable: true
+            }
+          }
+        });
+        return {
+          success: false,
+          milestoneProgress: {
+            currentMilestone: taskMatch.milestoneIdx + 1,
+            totalMilestones: milestones.length,
+            currentTask: taskMatch.task.title
+          },
+          isPathCompleted: false,
+          taskCompleted: true,
+          currentTaskStopped: true,
+          logs,
+          error: rawMessage
+        };
+      }
       // 预算耗尽且本课已完成：文案明确「本课已学完、调高预算后可续传」，
       // 避免用户误以为学习失败；续传从下一课继续，不丢本课进度。
       const isBudget = /retry_budget_exhausted|budget_exhausted/i.test(rawMessage);
@@ -378,9 +440,38 @@ export async function executeSingleStep(ctx: SimulationOrchestrator, input: Simu
     const profile = parseProfileData(session.virtual_learner_profiles);
     const initialStageResults: StageResults = safeJsonParse<StageResults>(session.stageResults, {});
     const storyContext = parseStoryContextFromStageResults(initialStageResults);
+    // 终局入口闸（V-D1）：学习者已离场 / 平台已判不排课，任何驱动方再次 step 都不得
+    // 重新拉起 Goal 模型调用——旧实现会在同一告别回合上反复追问、烧满预算。
+    const goalTerminal = (initialStageResults.goal || {}) as Record<string, unknown>;
+    if (goalTerminal.learnerEnded === true) {
+      return {
+        success: true,
+        virtualUserReply: typeof goalTerminal.lastReply === 'string' ? goalTerminal.lastReply : '',
+        currentStage: 'goal',
+        goalReady: false,
+        learnerEnded: true,
+        learnerEndReason: typeof goalTerminal.learnerEndReason === 'string' ? goalTerminal.learnerEndReason : null,
+        logs
+      };
+    }
+    if (goalTerminal.noPath === true && session.status === 'completed') {
+      return {
+        success: true,
+        virtualUserReply: typeof goalTerminal.lastReply === 'string' ? goalTerminal.lastReply : '',
+        currentStage: 'goal',
+        goalReady: false,
+        noPath: true,
+        logs
+      };
+    }
     // 管理面终态（批量终止/僵尸回收/失败）的会话不可再推进：防止执行器复活会话
     if (session.status === 'failed' || session.status === 'abandoned') {
       throw new Error(`会话已终止（${session.status}），无法继续执行`);
+    }
+    // 阶段闸（175-4）：本函数只驱动 Goal 回合。驾驶舱 /step、/auto 只过模式检查，
+    // 任何已进入 path/teaching 的会话再被调用都会把 Goal 回合强行叠加到后继阶段上（阶段倒退）。
+    if (session.currentStage !== 'goal') {
+      throw new Error(`会话当前阶段为 ${session.currentStage}，仅 goal 阶段支持单步模拟推进`);
     }
     if (!session.goalConversationId) {
       // 故事当次需求 → Goal 开场（写入 conversation.description）→ 正式 Path 只吃 Goal，不读 story
@@ -403,29 +494,12 @@ export async function executeSingleStep(ctx: SimulationOrchestrator, input: Simu
       }
 
       const openingStart = Date.now();
-      // 开场模拟者调用同样计入会话 AI 调用预算（此前旁路漏计，管理员手动
-      // 「推进一步」开新 Goal 对话时每次白嫖 1 次调用）
-      const openingResult = await ctx.retryLearnUpstream(input.sessionId, 'simulate-goal-opening', () =>
-        ctx.simulateGoalLearnerReply({
-          profile,
-          storyContext,
-          conversationHistory: [],
-          lastAssistantMessage: '',
-          currentPhase: 'opening',
-          previousLearnerState: undefined,
-          goalState: undefined,
-          userId: input.userId,
-          frictionBudget: getSessionFrictionBudget(session)
-        })
-      );
-
-      // P1-12/GD-2：opening 轮也落 stageResults.goal.learnerState，否则下一轮
-      // previousLearnerState（下方回复分支读取 stageResults.goal?.learnerState）断链为
-      // undefined，学习者失去上一轮主观状态。reply 仍旁路（description 固定用
-      // storyDemand.text），砍调用属产品决策，此处不改。
+      // 外部审计 P2-10：开场 reply 固定用 storyDemand.text（保证需求原样传递），
+      // 旧实现在此额外调用一次模拟者，reply 被丢弃、只留下一个描述"另一句话"的 learnerState，
+      // 既白烧一次 LLM 调用，又让状态与实际开场不自洽。开场主观状态改为从画像确定性推导。
       const openingLearnerState = finalizeGoalLearnerState(
         profile,
-        resolveSimLearnerState(openingResult.output, openingResult.learnerStateFromEnvelope || {}),
+        {},
         storyContext,
         'understanding'
       );
@@ -437,15 +511,10 @@ export async function executeSingleStep(ctx: SimulationOrchestrator, input: Simu
         details: {
           output: {
             reply: openingReply,
-            thoughtProcess: openingResult.output?.debug?.stateChangeReason,
             learnerState: openingLearnerState,
-            emotion: openingResult.output?.emotion,
-            runtimeEnvelope: openingResult.runtimeEnvelope || openingResult.output?.runtimeEnvelope || null,
             opening: true,
             storyDemandSource: storyDemand.source,
             storyId: storyDemand.storyId,
-            // 模拟者开场仅作旁路观测，不进入 description
-            simulatorOpeningReply: openingResult.output?.reply || null,
           }
         }
       });
@@ -508,19 +577,96 @@ export async function executeSingleStep(ctx: SimulationOrchestrator, input: Simu
         await ctx.addSessionLog(input.sessionId, log);
       }
 
+      const openingStage = String(goalResult.internal.core.stage || 'understanding');
+      const openingReady = isGoalConverged(openingStage);
+      const openingConversation = openingReady
+        ? await ctx.getGoalConversation(goalResult.internal.core.conversationId, input.userId)
+        : null;
+      const openingPathId = openingConversation?.learningPathId ?? null;
+
+      // answer-only / oneoff / referral 可能在开场一轮就完成且不生成路径：
+      // 这是合法终局，不能把会话推进到 path 阶段空等（2026-11-11 游泳案例实证）。
+      if (openingReady && !openingPathId) {
+        await ctx.updateSessionStatus(input.sessionId, 'completed', 'goal', goalResult.internal.core.conversationId);
+        await ctx.updateStageResults(input.sessionId, 'goal', {
+          ...((initialStageResults.goal as Record<string, unknown> | undefined) || {}),
+          learnerState: openingLearnerState,
+          opening: true,
+          conversationId: goalResult.internal.core.conversationId,
+          finalStage: openingStage,
+          noPath: true,
+          responseTriage: goalResult.internal.ext?.goalConversation?.responseTriage ?? null,
+        });
+        logs.push({
+          timestamp: new Date().toISOString(),
+          phase: 'stage-transition',
+          details: {
+            output: {
+              from: 'goal',
+              to: 'goal',
+              terminal: 'no-path',
+              stage: openingStage,
+              responseTriageMode: goalResult.internal.ext?.goalConversation?.responseTriage?.mode ?? null,
+            }
+          }
+        });
+        await ctx.addSessionLogs(input.sessionId, logs);
+        return {
+          success: true,
+          virtualUserReply: openingReply,
+          goalConversationResponse: {
+            userVisible: goalResult.userVisible,
+            stage: openingStage,
+            confidence: goalResult.internal.core.confidence,
+            quickReplies: goalResult.internal.ext?.goalConversation?.quickReplies?.map(q =>
+              typeof q === 'string' ? q : q.text
+            )
+          },
+          currentStage: 'goal',
+          goalReady: false,
+          noPath: true,
+          logs
+        };
+      }
+
+      if (openingReady && openingPathId) {
+        await ctx.updateSessionStatus(
+          input.sessionId,
+          'running',
+          'path',
+          goalResult.internal.core.conversationId,
+          openingPathId
+        );
+        return {
+          success: true,
+          virtualUserReply: openingReply,
+          goalConversationResponse: {
+            userVisible: goalResult.userVisible,
+            stage: openingStage,
+            confidence: goalResult.internal.core.confidence,
+            quickReplies: goalResult.internal.ext?.goalConversation?.quickReplies?.map(q =>
+              typeof q === 'string' ? q : q.text
+            )
+          },
+          currentStage: 'path',
+          goalReady: true,
+          logs
+        };
+      }
+
       return {
         success: true,
         virtualUserReply: openingReply,
         goalConversationResponse: {
           userVisible: goalResult.userVisible,
-          stage: goalResult.internal.core.stage,
+          stage: openingStage,
           confidence: goalResult.internal.core.confidence,
           quickReplies: goalResult.internal.ext?.goalConversation?.quickReplies?.map(q => 
             typeof q === 'string' ? q : q.text
           )
         },
         currentStage: 'goal',
-        goalReady: isGoalConverged(goalResult.internal.core.stage),
+        goalReady: false,
         logs
       };
     }
@@ -576,21 +722,77 @@ export async function executeSingleStep(ctx: SimulationOrchestrator, input: Simu
       // 避免历史落库字段遮蔽实时进度（issue #4 健壮性观察）
       goalState?.stage || (existingGoalState.finalStage as string | undefined) || (existingGoalState.stage as string | undefined)
     );
-    
+
+    const learnerReply = virtualReplyResult.output.reply;
+    // 真人会离场：模型自报 shouldEnd 是主信号；连续两条高度相似的告别/承诺是确定性兜底。
+    // 两者任一命中都不再跑下一轮 Goal 对话，避免「AI 收口 → 学习者再答应 → AI 再收口」死循环。
+    const learnedEndedByModel = virtualReplyResult.output.shouldEnd === true;
+    const repeatedFarewell = !learnedEndedByModel
+      && isRepetitiveLearnerReply(conversationHistory, learnerReply);
+
     logs.push({
       timestamp: new Date().toISOString(),
       phase: 'virtual-reply',
-      durationMs: Date.now() - virtualReplyStart,
+      durationMs: virtualReplyStart,
       details: {
         output: {
-            reply: virtualReplyResult.output?.reply,
+            reply: learnerReply,
           thoughtProcess: virtualReplyResult.output?.debug?.stateChangeReason,
           learnerState: currentGoalLearnerState,
           emotion: virtualReplyResult.output?.emotion,
+          shouldEnd: learnedEndedByModel,
+          endReason: virtualReplyResult.output?.endReason || null,
+          repeatedFarewell,
           runtimeEnvelope: virtualReplyResult.runtimeEnvelope || virtualReplyResult.output?.runtimeEnvelope || null,
         }
       }
     });
+
+    if (learnedEndedByModel || repeatedFarewell) {
+      const endReason = learnedEndedByModel
+        ? (virtualReplyResult.output.endReason || 'learner-ended')
+        : 'repetition-loop';
+      logs.push({
+        timestamp: new Date().toISOString(),
+        phase: 'virtual-leave',
+        details: {
+          output: {
+            reply: learnerReply,
+            reason: endReason,
+            source: learnedEndedByModel ? 'model' : 'repetition-guard',
+          }
+        }
+      });
+      await ctx.updateStageResults(input.sessionId, 'goal', {
+        ...existingGoalState,
+        concernPool,
+        disclosedConcerns,
+        learnerState: currentGoalLearnerState,
+        learnerEnded: true,
+        learnerEndReason: endReason,
+        learnerEndedAt: new Date().toISOString(),
+        lastReply: learnerReply,
+      });
+      await ctx.addSessionLogs(input.sessionId, logs);
+      logger.info('[simulation-coordinator] 虚拟学习者离场，Goal 回合提前收尾', {
+        sessionId: input.sessionId,
+        reason: endReason,
+        source: learnedEndedByModel ? 'model' : 'repetition-guard',
+      });
+      return buildGoalStepResult({
+        virtualUserReply: learnerReply,
+        goalResponse: {
+          userVisible: '',
+          stage: goalState?.stage || 'understanding',
+          confidence: 0,
+          quickReplies: [],
+        },
+        goalReady: false,
+        learnerEnded: true,
+        learnerEndReason: endReason,
+        logs,
+      });
+    }
 
     const nextDisclosedConcerns = inferDisclosedGoalConcerns(
       virtualReplyResult.output.reply,
@@ -606,6 +808,19 @@ export async function executeSingleStep(ctx: SimulationOrchestrator, input: Simu
       lastRuntimeEnvelope: virtualReplyResult.runtimeEnvelope || virtualReplyResult.output?.runtimeEnvelope || null,
     });
     
+    // C1（2026-11-21）：确认轮把上一轮方案里的前置自测作答一并提交。
+    // 题目在上一轮 goalResult 的 confirmedProposal 里抽出并落 stageResults.goal.probePrompts；
+    // 作答按画像 struggleConcepts 确定性生成（命中卡点→答错，否则答对）。
+    const priorProbePrompts = Array.isArray(existingGoalState.probePrompts)
+      ? existingGoalState.probePrompts as ProbePrompt[]
+      : [];
+    const probeAnswers = currentGoalLearnerState.readyToAdvance === true
+      ? buildProbeAnswers(
+          priorProbePrompts,
+          Array.isArray(profile.struggleConcepts) ? profile.struggleConcepts : []
+        )
+      : [];
+
     const goalResponseStart = Date.now();
     await ctx.assertCurrentSessionLeaseOwned(input.sessionId);
     const goalResult = await ctx.retryLearnUpstream(input.sessionId, 'goal-conversation-turn', () =>
@@ -615,13 +830,15 @@ export async function executeSingleStep(ctx: SimulationOrchestrator, input: Simu
         input.userId,
         {
           systemPromptOverrides: getSessionPromptOverrides(session),
-          // 平台硬规则：proposing 阶段只有显式确认动作才会收束并触发 Path 生成。
-          // 黑盒有 confirm_proposal 动作映射；辅助模式由协调器根据虚拟学习者
-          // 自评的 readyToAdvance 代发确认，否则 Goal 会永远停在 proposing。
-          // P1-12/GD-1：代发依据诚实状态——readyToAdvance 必须是模型显式同意位，
-          // 且 readyToProceed!==false / wantsClarification!==true（显式拒绝不得代签）。
-          // 防卡死由 goal agent 侧轮次上限承担，不伪造学习者同意。
-          confirmProposal: shouldAutoConfirmGoalProposal(currentGoalLearnerState)
+          // 平台硬规则（仅 UI 按钮确认）：Goal 阶段方案确认必须由 UI confirmProposal flag 触发，
+          // 用户侧打字不再走自然语言裁决直通。
+          // 虚拟学习者模拟器没有浏览器 UI 按钮，因此默认（非 VIRTUAL_LEARNER_PROXY_CONFIRM=0）
+          // 在学习者判断方案可行且未主动要求澄清/拒绝时，由编排层代发 confirmProposal flag。
+          ...(process.env.VIRTUAL_LEARNER_PROXY_CONFIRM !== '0' &&
+          shouldAutoConfirmGoalProposal(currentGoalLearnerState)
+            ? { confirmProposal: true }
+            : {}),
+          ...(probeAnswers.length ? { probeAnswers } : {})
         }
       )
     );
@@ -631,6 +848,11 @@ export async function executeSingleStep(ctx: SimulationOrchestrator, input: Simu
     const goalResponseTriage = (goalResult.internal.ext?.goalConversation as
       | { responseTriage?: { mode?: string } | null }
       | undefined)?.responseTriage ?? null;
+    // C1：把本轮方案里的前置自测题落到 stageResults，供下一轮确认时作答。
+    // 抽不到题时写空数组，避免上一轮旧题在新方案上继续生效。
+    const nextProbePrompts = extractProbePrompts(
+      (goalResult.internal.ext?.goalConversation as { confirmedProposal?: unknown } | undefined)?.confirmedProposal
+    );
 
     logs.push({
       timestamp: new Date().toISOString(),
@@ -659,18 +881,77 @@ export async function executeSingleStep(ctx: SimulationOrchestrator, input: Simu
       goalResult.internal.core.stage
     );
 
-    if (goalReady) {
-      // 同步 learningPathId 到 virtual_session（goalConversationService 已自动触发 path 生成）
-      const updatedConversation = await prisma.goal_conversations.findUnique({
-        where: { id: session.goalConversationId }
+    const updatedConversation = goalReady
+      ? await prisma.goal_conversations.findUnique({ where: { id: session.goalConversationId } })
+      : null;
+    const goalPathId = updatedConversation?.learningPathId ?? null;
+    const goalCompletedWithoutPath = goalReady && !goalPathId
+      && (goalResult.internal.core.stage === 'completed' || goalResult.internal.core.stage === 'ready');
+
+    if (goalCompletedWithoutPath) {
+      // 合法的不排课终局：answer-only / oneoff 直答 / referral 硬阻断。
+      // 会话到此完成，不再空转到 path 阶段（2026-11-11 游泳/心理案例实证）。
+      await ctx.updateSessionStatus(
+        input.sessionId,
+        'completed',
+        'goal',
+        session.goalConversationId
+      );
+      await ctx.updateStageResults(input.sessionId, 'goal', {
+        ...existingGoalState,
+        success: true,
+        durationMs: Date.now() - startTime,
+        conversationId: session.goalConversationId,
+        finalStage: goalResult.internal.core.stage,
+        noPath: true,
+        learnerState: finalGoalLearnerState,
+        concernPool,
+        disclosedConcerns: nextDisclosedConcerns,
+        responseTriage: goalResponseTriage,
+        probePrompts: nextProbePrompts,
       });
-      
+      logs.push({
+        timestamp: new Date().toISOString(),
+        phase: 'stage-transition',
+        details: {
+          output: {
+            from: 'goal',
+            to: 'goal',
+            terminal: 'no-path',
+            stage: goalResult.internal.core.stage,
+            responseTriageMode: goalResponseTriage?.mode ?? null,
+          }
+        }
+      });
+      await ctx.addSessionLogs(input.sessionId, logs);
+      logger.info('[simulation-coordinator] Goal 对话终局且不生成路径', {
+        sessionId: input.sessionId,
+        stage: goalResult.internal.core.stage,
+        responseTriageMode: goalResponseTriage?.mode ?? null,
+      });
+      return buildGoalStepResult({
+        virtualUserReply: virtualReplyResult.output.reply,
+        goalResponse: {
+          userVisible: goalResult.userVisible,
+          stage: goalResult.internal.core.stage,
+          confidence: goalResult.internal.core.confidence,
+          quickReplies: goalResult.internal.ext?.goalConversation?.quickReplies?.map(q =>
+            typeof q === 'string' ? q : q.text
+          ),
+        },
+        goalReady: false,
+        noPath: true,
+        logs,
+      });
+    }
+
+    if (goalReady) {
       await ctx.updateSessionStatus(
         input.sessionId,
         'running',
         'path',
         undefined,
-        updatedConversation?.learningPathId
+        goalPathId ?? undefined
       );
       
       await ctx.updateStageResults(input.sessionId, 'goal', {
@@ -679,12 +960,13 @@ export async function executeSingleStep(ctx: SimulationOrchestrator, input: Simu
         durationMs: Date.now() - startTime,
         conversationId: session.goalConversationId,
         finalStage: goalResult.internal.core.stage,
-        learningPathId: updatedConversation?.learningPathId,
+        learningPathId: goalPathId,
         learnerState: finalGoalLearnerState,
         concernPool,
         disclosedConcerns: nextDisclosedConcerns,
         // 分诊命中率遥测：落 stageResults.goal.responseTriage（无迁移）
-        responseTriage: goalResponseTriage
+        responseTriage: goalResponseTriage,
+        probePrompts: nextProbePrompts,
       });
       
       logs.push({
@@ -694,12 +976,21 @@ export async function executeSingleStep(ctx: SimulationOrchestrator, input: Simu
           output: {
             from: 'goal',
             to: 'path',
-            learningPathId: updatedConversation?.learningPathId,
+            learningPathId: goalPathId,
             message: '路径已自动开始生成'
           }
         }
       });
       
+    } else {
+      // 非收束轮也要把本轮探测题落库，否则下一轮确认时 stageResults 里没有题可答。
+      await ctx.updateStageResults(input.sessionId, 'goal', {
+        ...existingGoalState,
+        probePrompts: nextProbePrompts,
+        learnerState: finalGoalLearnerState,
+        concernPool,
+        disclosedConcerns: nextDisclosedConcerns,
+      });
     }
 
     await ctx.addSessionLogs(input.sessionId, logs);
@@ -791,7 +1082,25 @@ export async function executeAutoLoop(
       });
       break;
     }
-    
+
+    // 学习者离场 / 平台分诊不排课都是正常终局：继续跑只会让同一个告别回合
+    // 被重复追问到 maxRounds（虚拟学习者调查 V-H2 / V-D1）。
+    if (stepResult.noPath) {
+      logger.info('[simulation-coordinator] 自动循环因「不排课」正常收尾', {
+        sessionId: input.sessionId,
+        round
+      });
+      break;
+    }
+    if (stepResult.learnerEnded) {
+      logger.info('[simulation-coordinator] 自动循环因学习者离场终止', {
+        sessionId: input.sessionId,
+        round,
+        reason: stepResult.learnerEndReason
+      });
+      break;
+    }
+
     if (stepResult.goalReady) {
       logger.info('[simulation-coordinator] 自动循环因Goal Ready终止', {
         sessionId: input.sessionId,
@@ -844,6 +1153,12 @@ export async function executeFullSession(
   pathGenerated: boolean;
   isPathCompleted: boolean;
   finalStage?: string;
+  /**
+   * Goal 阶段的真实终局：converged=生成路径；learner-ended=学习者主动离场；
+   * no-path=平台分诊不排课；max-rounds=预算内确实没收敛。
+   * 后两者不再混报成「未收敛」（2026-11-19 虚拟学习者调查 V-H2）。
+   */
+  terminalReason?: 'converged' | 'learner-ended' | 'no-path' | 'max-rounds' | 'failed';
   error?: string;
 }> {
   const config = await getSimulationAgentConfig();
@@ -866,6 +1181,7 @@ export async function executeFullSession(
     pathGenerated: false,
     isPathCompleted: false,
     finalStage: session.currentStage,
+    terminalReason: undefined as 'converged' | 'learner-ended' | 'no-path' | 'max-rounds' | 'failed' | undefined,
     error: undefined as string | undefined
   };
 
@@ -882,6 +1198,21 @@ export async function executeFullSession(
       );
       summary.goalRounds = goalResults.length;
       const lastGoal = goalResults[goalResults.length - 1];
+      summary.terminalReason = lastGoal?.goalReady
+        ? 'converged'
+        : lastGoal?.learnerEnded
+          ? 'learner-ended'
+          : lastGoal?.noPath
+            ? 'no-path'
+            : 'max-rounds';
+      // 学习者离场 / 分诊不排课都是正常收尾，不能报成「Goal 未收敛」。
+      // 旧实现只认 goalReady：离场会话被当失败，且自动循环继续烧满预算（V-H2）。
+      if (summary.terminalReason === 'learner-ended' || summary.terminalReason === 'no-path') {
+        summary.error = summary.terminalReason === 'learner-ended'
+          ? `学习者已在 Goal 阶段离场（${lastGoal?.learnerEndReason || 'learner-ended'}），正常收尾`
+          : '平台分诊为不排课，Goal 正常收尾，未生成路径';
+        return summary;
+      }
       // 诚实返回：Goal 未在预算内收敛同样报错（不再静默跳到后续阶段）
       if (!lastGoal?.goalReady) {
         summary.error = lastGoal?.error || `Goal 阶段在 ${maxRounds} 轮内未收敛，请再次运行或调大 maxRounds`;
@@ -954,6 +1285,10 @@ export async function executeFullSession(
 
     let totalLearningSteps = 0;
     let taskBoundaries = 0;
+    // #154：解绑课堂（LEARN_CLASSROOM_UNBOUND）在本入口同样无出口——旧实现直接 break → 一键全流程
+    // 判失败。按 batch/autopilot 的口径统一走 restart-learning 续课，用独立上限兜底防无界重启。
+    let unboundRecoveries = 0;
+    const UNBOUND_RECOVERY_LIMIT = 3;
     let lastAfter: VirtualSessionWithProfile | null = null;
     while (taskBoundaries < maxTaskBoundaries) {
       const learnResult = await ctx.executeAutoLearning(sessionId, { maxMilestones });
@@ -976,6 +1311,23 @@ export async function executeFullSession(
         break;
       }
       if (!learnResult.success) {
+        // #154：解绑课堂可经 restart-learning 续课（与 batch/autopilot/advance-day 统一）。
+        // 上限 3 次，达到后仍失败即如实报错收口，避免确定性卡死变成无界重启。
+        if (
+          unboundRecoveries < UNBOUND_RECOVERY_LIMIT
+          && /learn_classroom_unbound/i.test(String(learnResult.error || ''))
+        ) {
+          unboundRecoveries += 1;
+          try {
+            const restarted = await ctx.restartLearningPhase(sessionId);
+            if (restarted.success) continue;
+          } catch (recoverError: unknown) {
+            logger.warn('[simulation-coordinator] 一键全流程解绑续课失败', {
+              sessionId,
+              error: asErrorLike(recoverError).message
+            });
+          }
+        }
         summary.error = learnResult.error || '自动学习失败';
         break;
       }

@@ -9,27 +9,19 @@
         <button type="button" class="mk-modal__close" aria-label="关闭" @click="launchTarget = null">✕</button>
       </div>
       <div class="mk-modal__body">
-        <div class="vl-launch-row">
-          <label class="mk-field vl-launch-row__story">
-            <span class="mk-field__label">选择故事 <em class="mk-field__req">必填</em></span>
-            <MkSelect
-              v-model="launchForm.storyId"
-              :options="launchStoryOptions"
-              :placeholder="launchStoryPlaceholder"
-              :disabled="launchStoriesLoading"
-              aria-label="选择故事"
-              block
-            />
-          </label>
-          <button
-            type="button"
-            class="mk-btn mk-btn--primary"
-            :disabled="launchBusy || !launchForm.storyId"
-            @click="startLaunch"
-          >
-            {{ launchBusy ? '启动中…' : '启动' }}
-          </button>
-        </div>
+        <!-- 主操作归页脚（2026-11-02 评审 R1/R3）：按钮留在表单行里既会被下拉挤成
+             竖排两行，也和「取消」拆在弹窗两端。表单行只留字段，两个操作在页脚一处收口。 -->
+        <label class="mk-field vl-launch-story">
+          <span class="mk-field__label">选择故事 <em class="mk-field__req">必填</em></span>
+          <MkSelect
+            v-model="launchForm.storyId"
+            :options="launchStoryOptions"
+            :placeholder="launchStoryPlaceholder"
+            :disabled="launchStoriesLoading"
+            aria-label="选择故事"
+            block
+          />
+        </label>
         <details class="vl-launch-more">
           <summary>更多设置</summary>
           <div class="vl-launch-more__body">
@@ -41,13 +33,16 @@
                 aria-label="运行模式"
                 block
               />
+              <span class="mk-field__hint">{{ launchForm.mode === 'assisted'
+                ? '辅助模拟支持按模拟日期推进。独立评审不在启动时自动执行。'
+                : '黑盒模拟经正式用户接口推进，使用真实日期，不支持日期模拟。完成后可到会话审计发起独立评审。' }}</span>
             </label>
             <label class="mk-field">
-              <span class="mk-field__label">学生对抗度</span>
+              <span class="mk-field__label">学习者对抗度</span>
               <MkSelect
                 v-model="launchForm.friction"
                 :options="FRICTION_OPTIONS"
-                aria-label="学生对抗度"
+                aria-label="学习者对抗度"
                 block
               />
             </label>
@@ -56,6 +51,14 @@
       </div>
       <div class="mk-modal__foot">
         <button type="button" class="mk-btn" @click="launchTarget = null">取消</button>
+        <button
+          type="button"
+          class="mk-btn mk-btn--primary"
+          :disabled="launchBusy || !launchForm.storyId"
+          @click="startLaunch"
+        >
+          {{ launchBusy ? '启动中…' : '启动' }}
+        </button>
       </div>
     </div>
   </div>
@@ -104,11 +107,15 @@ const launchBusy = ref(false)
 const launchStoriesLoading = ref(false)
 const launchStories = ref<LaunchStory[]>([])
 
-/** 故事下拉选项：标签沿用原 option 文案（已生成路径数 / 是否运行过） */
+/** 故事下拉选项：标签沿用原 option 文案（已生成路径数 / 是否运行过）。
+ *  2026-11-02 评审 R2：原来写成「已生成 N 条路径（已运行 M 次）」，在 480px 弹窗里
+ *  必被省略号吃掉后半句；压成短句后整条读全，下拉弹层也不再截断。 */
 const launchStoryOptions = computed(() =>
   launchStories.value.map((st) => ({
     value: st.id,
-    label: `${st.title}${st.runCount ? ` · 已生成 ${st.pathCount} 条路径（已运行 ${st.runCount} 次）` : ' · 尚未运行'}`
+    label: st.runCount
+      ? `${st.title} · ${st.pathCount} 条路径 · 运行 ${st.runCount} 次`
+      : `${st.title} · ${st.pathCount} 条路径 · 未运行`
   }))
 )
 /** 空值占位：加载中 / 待选 / 无故事三种状态（原 disabled option 的文案） */
@@ -178,7 +185,8 @@ async function startLaunch() {
   try {
     const payload = {
       storyId: launchForm.value.storyId,
-      frictionBudget: launchForm.value.friction
+      frictionBudget: launchForm.value.friction,
+      autopilot: 'final' as const
     }
     const res =
       launchForm.value.mode === 'blackbox'
@@ -186,14 +194,18 @@ async function startLaunch() {
         : await adminVirtualLearnersApi.startVirtualSession(target.id, payload)
     const session = res.data?.data ?? res.data ?? {}
     const storyTitle = launchStories.value.find((x) => x.id === launchForm.value.storyId)?.title || '故事'
-    const autopilot = String(session.autopilot || '')
+    const autopilotState = String(session.autopilot || '')
     launchTarget.value = null
-    if (autopilot === 'failed') {
-      toast.info(`已创建「${storyTitle}」的会话，但自动驾驶没启动，可在画像页继续`)
-    } else if (autopilot === 'queued') {
-      toast.success(`并发已满，「${storyTitle}」已排队，轮到即自动开跑`)
-    } else {
+    if (autopilotState === 'started') {
       toast.success(`已开始运行「${storyTitle}」`)
+    } else if (autopilotState === 'queued') {
+      toast.success(`并发已满，「${storyTitle}」已排队，轮到即自动开跑`)
+    } else if (autopilotState === 'failed') {
+      toast.warning(`已创建「${storyTitle}」的会话，但自动驾驶启动失败，可在画像页打开座舱重试`)
+    } else if (autopilotState === 'off') {
+      toast.info(`已创建「${storyTitle}」的会话，尚未启动，可在画像页打开座舱开始`)
+    } else {
+      toast.info(`已创建「${storyTitle}」的会话，未确认自动驾驶启动，请在画像页打开座舱查看`)
     }
     emit('started', session)
     void refreshLiveVirtuals()
@@ -209,8 +221,10 @@ defineExpose({ open })
 
 <style scoped>
 /* 必填标记走全局 .mk-field__req（原页内 .vl-req 蓝色是另一套「必填」语言） */
-.vl-launch-row { display: flex; align-items: flex-end; gap: 10px; }
-.vl-launch-row__story { flex: 1 1 auto; min-width: 0; }
+.vl-launch-story { min-width: 0; }
+/* 故事标题是这条下拉的决策依据：弹层里允许折行读全，不做省略号截断 */
+.vl-launch-story :deep(.mk-listbox-opt) { white-space: normal; }
+.vl-launch-story :deep(.mk-listbox-opt__label) { overflow: visible; text-overflow: clip; }
 .vl-launch-more { margin-top: 10px; }
 .vl-launch-more > summary { cursor: pointer; font-size: var(--mk-fs-micro); color: var(--mk-muted); list-style: none; }
 .vl-launch-more > summary::-webkit-details-marker { display: none; }

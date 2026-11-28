@@ -67,7 +67,7 @@ function span(over: Partial<TraceSpan>): TraceSpan {
     id: 's1',
     traceId: 'tr-1',
     kind: 'call',
-    agent: 'virtual-learner-epistemic-grounding',
+    agent: 'simulation-epistemic-grounding',
     stage: 'Simulation',
     title: '调用',
     startMs: 0,
@@ -92,7 +92,8 @@ const WITH_LLM: TraceSpan[] = [
 function mountWith(spans: TraceSpan[]) {
   h.spans.value = spans;
   h.total.value = spans.length;
-  return mount(TraceWaterfall, { props: { embedded: true } });
+  // 下拉弹层已 Teleport 到 body；原位渲染才能从 wrapper 里断言工具条控件
+  return mount(TraceWaterfall, { props: { embedded: true }, global: { stubs: { teleport: true } } });
 }
 
 describe('Trace 链路概要卡（读数带）', () => {
@@ -125,8 +126,8 @@ describe('Trace 链路概要卡（读数带）', () => {
     expect(text).toContain('估算成本');
     expect(text).toContain('模型');
     expect(text).toContain('deepseek-v4.1-flash');
-    // 1200 输入 × $0.3/M + 300 输出 × $1.2/M = $0.00072 → 千分位以下给 6 位
-    expect(text).toContain('≈ $0.000720');
+    // 1200 输入 × $0.3/M + 300 输出 × $1.2/M = $0.00072 → formatUsd 固定 4 位小数（与成本分析页同口径）
+    expect(text).toContain('≈ $0.0007');
     w.unmount();
   });
 

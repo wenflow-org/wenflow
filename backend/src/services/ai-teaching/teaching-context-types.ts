@@ -1,8 +1,9 @@
 import type { TeachingKnowledgePointState, TeachingSessionRecord } from './TeachingSessionRepository';
 import type { PromptMaterial } from '../materials/material-prompt-projection';
 import type { ActiveTaskMaterialExcerpt } from '../materials/material-sections';
-import type { TeachingLearnerProjection } from '../../agents/learner-model-agent/types';
+import type { TeachingLearnerProjection } from '../../agents/profile-learner-model-agent/types';
 import type { ReviewPlan } from '../memory/review-plan.service';
+import type { BranchState, LessonContract } from './lesson-contract';
 export interface TeachingScenarioContext {
   userId: string;
   taskId: string;
@@ -18,7 +19,7 @@ export interface TeachingScenarioContext {
     prerequisiteConcepts: string[];
     supportingConcepts: string[];
   };
-  /** 本课细粒度知识组件（kc-mapper 产出，含 kcId）：教学提示词按 KC 粒度对齐 knowledge.points 的依据 */
+  /** 本课细粒度知识组件（path-kc-mapping 产出，含 kcId）：教学提示词按 KC 粒度对齐 knowledge.points 的依据 */
   taskKcs: Array<{ kcId: string; name: string; taxonomy: string }>;
   taskKnowledgeSeeds: TeachingKnowledgePointState[];
   taskProfile: {
@@ -34,6 +35,19 @@ export interface TeachingScenarioContext {
     description: string | null;
     acceptanceCriteria: string | null;
   };
+  /** @deprecated 2026-11-25 去时间化：任务分钟不再进课堂契约；保留字段仅为兼容旧快照。 */
+  taskEstimatedMinutes?: number | null;
+  /** 本节课最低必须完成集（lifecycle 建课契约，engine 每轮读取）。 */
+  lessonContract?: LessonContract | null;
+  /** 自由支线状态（预算/停车区/下一轮指令），由 engine 每轮更新。 */
+  branchState?: BranchState | null;
+  /** 本轮载荷要注入的支线指令（代码算，模型只执行）。 */
+  branchDirective?: string | null;
+  /**
+   * 本课课堂材料本体（path-task-design materialPayload，2026-11-18）：
+   * description 是给人看的 1-2 句简介；题面/日志/样本值/原文放这里，课堂优先用它。
+   */
+  taskMaterialPayload?: string | null;
   teachingStrategyGuidance: {
     knowledgeType: 'factual' | 'conceptual' | 'procedural' | 'metacognitive' | null;
     cognitiveLevel: 'remember' | 'understand' | 'apply' | 'analyze' | 'evaluate' | 'create' | null;
@@ -67,6 +81,9 @@ export interface TeachingScenarioContext {
     currentTaskOrder: number;
     totalTasksInMilestone: number;
   };
+  /** 起步路径标记：goal 的 understanding.entry_state 随 normalizedInput 落库；
+   *  课堂据此区分探索起步段与完整路径；缺失时按 focused/通用口径处理。 */
+  entryState?: 'focused' | 'exploratory' | null;
   /** 学校体系锚（2026-09-30）：教材版本/考纲/在校进度。数据在 goal 提取的 learnerProfile 自由文本里，
    *  此前教学层从不读取（实测 64 回合 0 引用）——见 resolveSchoolAnchorForTeaching。 */
   schoolAnchor: {
@@ -187,7 +204,7 @@ export interface TeachingScenarioContext {
   /**
    * 交互特征情报（认知负荷量测 · 前端情报层）：
    * 本轮学生输入的打字节奏统计 + 近 5 轮学生消息特征对比，缺失字段为 undefined（absent）。
-   * 仅供 LLM 结合文本语义判断 loadIndex，不参与任何规则计算。
+   * 仅供 LLM 结合文本语义判断 loadBand，不参与任何规则计算。
    */
   interactionProfile: {
     current: InteractionMetaRecord | null;
@@ -195,7 +212,7 @@ export interface TeachingScenarioContext {
     absent: boolean;
   } | null;
   /**
-   * 学习表现预测（任务前，learning-predictor 产出 + 校准实证可靠性）。
+   * 学习表现预测（任务前，profile-learning-predict 产出 + 校准实证可靠性）。
    * 超时/失败/低样本时为 null——教学照常，不得因预测缺失改变行为。
    */
   learnerPrediction: LearnerPredictionContext | null;
@@ -240,7 +257,7 @@ export interface TeachingScenarioContext {
   } | null;
 }
 
-/** 预测上下文（P2 闭环：预测 + 实证可靠性一起交给教学 Agent） */
+/** 预测上下文（P2 闭环：预测 + 实证可靠性 + 硬证据来源一起交给教学 Agent） */
 export interface LearnerPredictionContext {
   stallRisk: number;
   predictedTone: 'smooth' | 'struggle' | 'fatigue';
@@ -249,6 +266,15 @@ export interface LearnerPredictionContext {
   rationale: string;
   /** 实证可靠性（来自校准记录，不是 LLM 自报）；样本不足（<5）为 null */
   reliability: { total: number; stallHitRate: number | null } | null;
+  /**
+   * 2026-11-21 硬证据来源清单（代码产出，非 LLM 自报）：本轮预测建立在哪些确定性证据上。
+   * 取值：contract_gaps（上一节契约缺口）/ checkpoint_evidence（代码裁决检查点正误）/
+   * retention_hints（FSRS 快忘旧知）/ pace_mode（负荷档位）。
+   * 与 reliability 互补：reliability 只回答「历史校准置信」（新用户必然 <5），
+   * evidence 回答「这条预测是否看得到硬证据」——evidence 非空时下游不得以 reliability
+   * 不足为由忽略预测的方向性判断。
+   */
+  evidence: string[];
 }
 
 /**

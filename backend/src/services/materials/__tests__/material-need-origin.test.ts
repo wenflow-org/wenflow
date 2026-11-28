@@ -1,5 +1,5 @@
 import { inferMaterialOrigin, partitionMaterialNeeds } from '../material-need-origin';
-import type { MaterialNeed } from '../../../skills/material-collector/types';
+import type { MaterialNeed } from '../../../skills/path-material-collect/types';
 
 describe('material-need-origin', () => {
   it('显式 origin 优先于文本启发式', () => {
@@ -49,3 +49,4 @@ describe('material-need-origin', () => {
     expect(publicNeeds.map((n) => n.title)).toEqual(['中华人民共和国公司法', 'CY/T 124-2015 学术出版规范']);
   });
 });
+

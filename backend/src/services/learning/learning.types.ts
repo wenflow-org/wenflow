@@ -23,28 +23,14 @@ export interface GeneratePathData {
   userProfile?: {
     skillLevel?: string;
     currentSkillLevel?: string;
-    learningStyle?: string;
     timePerDay?: string;
     learningGoal?: string;
-    cognitiveProfile?: {
-      metacognition_level?: string;
-      thinking_style?: string;
-      prior_knowledge_structure?: string;
-      confusion_pattern?: string;
-      self_assessment_accuracy?: string;
-    };
-    emotionalProfile?: {
-      motivation_trigger?: string;
-      urgency_level?: string;
-      confidence_level?: string;
-    };
     problemContext?: any;
     priorKnowledge?: any[];
     daysPerWeek?: number;
     totalWeeks?: number;
     structuredData?: any;
     confirmedProposal?: any;
-    confidenceScores?: any;
     conversationHistory?: Array<{ role: string; content: string }>;
     normalizedInput?: any;
     goalFinalPayload?: GoalToPathHandoffSnapshot;
@@ -74,6 +60,17 @@ export interface GeneratePathData {
         milestones?: Array<{ title?: string | null; goal?: string | null }>;
       };
     };
+    /**
+     * 显式虚拟实验分组（2026-11-21）：仅 `requestedBy: 'virtual-lab'` 且 `enabled: true`
+     * 时，后台评审才会额外执行「评审→一次返工→再评审」比较，并把原方案/返工方案存进
+     * `_generation.pathReviewExperiment`（`effectOnDurablePath: 'none'`）。
+     * 普通真实/虚拟路径不设置此字段，因此永远不会自动返工。
+     */
+    pathReviewExperiment?: {
+      enabled?: boolean;
+      requestedBy?: 'virtual-lab' | string;
+      compareReplan?: boolean;
+    };
   };
   systemPromptOverrides?: {
     pathAgent?: string;
@@ -83,7 +80,7 @@ export interface GeneratePathData {
 export interface PathReplanRequest {
   pathId: string;
   userId: string;
-  triggerSource?: 'goal-conversation' | 'learner-model-agent' | 'skill:learner-model' | 'ai-teaching' | 'teaching-agent' | 'admin' | 'system' | 'api';
+  triggerSource?: 'goal-conversation' | 'profile-learner-model-agent' | 'skill:profile-learner-model' | 'ai-teaching' | 'teaching-agent' | 'admin' | 'system' | 'api';
   reason?: string;
   /** compress（2026-10-15 双向化）：按系数把目标阶段压到更少任务；overwrite = 等量/按建议重排。 */
   mode?: 'new_version' | 'overwrite' | 'compress';
@@ -225,6 +222,8 @@ export interface GoalToPathHandoffSnapshot {
   prerequisiteCheckResults?: Array<{ probeId?: string; targetConcept?: string; userAnswer?: string; isCorrect?: boolean }> | null;
   /** goal→path 配置式值流转字段（持久化以支持异步生成/重试/重生成） */
   goalHandoffFields?: Record<string, any> | null;
+  /** 澄清契约（2026-11-24）：重试/重生成沿用原契约，避免退回无契约旧轨 */
+  clarification?: any | null;
 }
 
 export interface PathCognitiveConcept {
@@ -234,12 +233,29 @@ export interface PathCognitiveConcept {
   description?: string;
 }
 
+/** 路径拓扑：决定阶段推进公式（path-planning 选择，reviewer/task-design 沿用）。 */
+export type PathTopology = 'exploratory' | 'builder' | 'exam' | 'diagnostic' | 'subject';
+
+/**
+ * 学科基准锚（2026-11-18）：领域公认的理论真名 / 分析载体 / 新手头号误区。
+ * 有了它，冷门领域也不靠提示词里手写学科例子兜底。
+ */
+export interface PathDomainAnchors {
+  canonicalModels?: string[];
+  canonicalArtifacts?: string[];
+  commonMisconceptions?: string[];
+}
+
 export interface PathCognitiveDesign {
   cognitiveDomain?: string | null;
   coreConcepts?: PathCognitiveConcept[];
-  /** RPKT 前提知识缺口链（可选，path-planning 产出；供 stage-designer/kc-mapper/path-reviewer 消费） */
+  /** 学科基准锚（可选，path-planning 产出；milestone 必须至少引用一个） */
+  domainAnchors?: PathDomainAnchors;
+  /** 路径拓扑（可选，随 cognitiveCore 一起落库；reviewer/task-design 沿用） */
+  topology?: PathTopology;
+  /** RPKT 前提知识缺口链（可选，path-planning 产出；供 path-task-design/path-kc-mapping/path-reviewer 消费） */
   prerequisiteTree?: unknown;
-  /** CLT 认知负荷画像（可选，path-planning 产出；供 stage-designer 按 loadTarget 调整子任务设计） */
+  /** CLT 认知负荷画像（可选，path-planning 产出；供 path-task-design 按 loadTarget 调整子任务设计） */
   loadProfile?: unknown;
 }
 
@@ -248,7 +264,7 @@ export type NewPathTaskType = typeof NEW_PATH_TASK_TYPES[number];
 export interface PathAdjustmentPolicy {
   allowedModes: Array<'expand' | 'compress' | 'replan'>;
   recommendedMode?: 'expand' | 'compress' | 'replan' | null;
-  triggerSource?: 'learn' | 'ai-teaching' | 'teaching-agent' | 'learner-model-agent' | 'skill:learner-model' | 'system' | null;
+  triggerSource?: 'learn' | 'ai-teaching' | 'teaching-agent' | 'profile-learner-model-agent' | 'skill:profile-learner-model' | 'system' | null;
 }
 
 export interface PathAdjustmentEvidence {
@@ -275,6 +291,8 @@ export interface NormalizedPathMilestone {
   goal?: string;
   estimatedHours?: number;
   coreConcept?: string | null;
+  /** 澄清契约追溯（2026-11-20 Phase 2）：{ serves, evidence, assumes? }，随 suggestedMilestones 落库 */
+  rationale?: unknown;
   tasks: NormalizedPathTask[];
 }
 
@@ -325,6 +343,16 @@ export interface CompleteTaskData {
   completionSource?: 'human-ui' | 'teaching-finalize' | 'vl-assisted' | 'vl-blackbox' | 'timebox-skip' | 'learning-api' | 'probe';
   /** 关联的教学会话（有则写入事件与 learner_evidence.sessionId） */
   sessionId?: string | null;
+  /**
+   * #147 缺口（回归 #204）：本次结算前关联会话**已闭合**（`completed` + `wrapup` 已由更早的收尾产出）。
+   *
+   * 此时本次完成不会再产出 `lesson:completed` 事件——而教学快照键（teaching:path:milestone:task）的
+   * 刷新正是交给 `lesson:completed` 消费者的，事件消费者又按 sessionId 跳过 `task:completed`，
+   * 于是投影键 0 次刷新、快照静默陈旧到 `getLatest` 的 10 分钟兜底。置 true 时由 `completeTask`
+   * 自己补做 eager 刷新。缺省 false/undefined：会话由本流程的 endSession 一并关闭（真人 finalize
+   * 的 auto-end、VL 仿真的 completeTask→endSession），仍由 `lesson:completed` 消费者刷新。
+   */
+  sessionClosedBeforeCompletion?: boolean;
   /** 业务时间（日期模拟用）：提供时台账日期按 UTC 日、streak 以该时刻推进；缺省=真墙钟（现网不变） */
   asOf?: Date;
 }

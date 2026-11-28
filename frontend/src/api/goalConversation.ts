@@ -5,6 +5,10 @@ import type { InteractionMeta } from '@/composables/useInteractionMeta';
 export interface GoalUnderstanding {
   surface_goal?: string;
   real_problem?: string;
+  /** 本次进入的确定度（2026-11-17）：exploratory=只抛主题、深度/用途未定。 */
+  entry_state?: 'focused' | 'exploratory';
+  /** 内容分型（goal 模型判定的 intent_type）。 */
+  intent_type?: string;
   motivation?: string;
   urgency?: string;
   background_experience?: string;
@@ -16,6 +20,8 @@ export interface GoalUnderstanding {
     strengths?: string[];
   };
   pain_points?: string;
+  /** 用户自述的具体使用场景（未提供时为空；用于判断 real_problem 是用户事实还是系统推断） */
+  scenario?: string;
   current_baseline?: {
     level?: string;
     evidence?: string;
@@ -24,6 +30,11 @@ export interface GoalUnderstanding {
     time_budget?: string;
     time_horizon?: string;
     time_per_session?: string;
+  };
+  time_dimensions?: {
+    sessionsLengthMin?: number | null;
+    sessionsLengthSource?: 'explicit' | 'estimated' | 'default';
+    objectiveScopeHours?: number | null;
   };
   success_criteria?: {
     observable_result?: string;
@@ -52,6 +63,15 @@ export interface GoalRuntimeEnvelope {
   };
 }
 
+/**
+ * 会话终局类型（与后端 goal-conversation.exit.ts 对齐）：
+ * - path_bound：已绑定学习路径，终局不可再聊；
+ * - hard_blocked：分诊硬阻断，回复补充说明可重判；
+ * - answer_only：模型一句话直答收口，没有路径，可继续补充目标；
+ * - no_path：历史遗留/异常无路径终局（同样按可继续补充处理）。
+ */
+export type GoalTerminalKind = 'path_bound' | 'hard_blocked' | 'answer_only' | 'no_path';
+
 export interface GoalConversationEnvelope {
   userVisible: string;
   internal: {
@@ -64,6 +84,10 @@ export interface GoalConversationEnvelope {
         id: string;
         status?: string;
       } | null;
+      /** 分诊硬阻断终局（completed 且无路径，2026-11-05 P0）：前端据此展示阻断说明而非「路径已创建」 */
+      hardBlocked?: boolean;
+      /** 显式、持久的终局类型：恢复/重开 UI 的唯一判据，不再用「completed + 无路径」猜 */
+      terminalKind?: GoalTerminalKind | null;
     };
     ext: {
       goalConversation: {
@@ -102,11 +126,25 @@ interface GoalConversationApiResponse {
 
 export type GoalConversationContextMode = 'recent' | 'full';
 
+/** 前置自测作答（2026-11-02）：面板内本地作答，随「确认」一次性提交给后端确定性判分 */
+export interface GoalProbeAnswer {
+  probeId: string;
+  userAnswer: string;
+  targetConcept?: string;
+}
+
 interface GoalConversationRequestOptions {
   contextMode?: GoalConversationContextMode;
   confirmProposal?: boolean;
+  /** 前置自测作答（仅确认时携带） */
+  probeAnswers?: GoalProbeAnswer[];
   /** 前端交互特征（认知负荷量测 · 可选，缺失走 absent 路径） */
   meta?: InteractionMeta;
+  /**
+   * 显式挂载资料 id 列表（资料跟路径生成走）：undefined=未声明；数组（含 []）=显式口径
+   * ——路径生成只使用这些资料，[] 表示零注入。整包覆盖会话挂载列表。
+   */
+  materialIds?: string[];
 }
 
 export async function startGoalConversation(
@@ -116,6 +154,7 @@ export async function startGoalConversation(
   const response = await api.post('/goal-conversation/start', {
     input: { text },
     contextMode: options.contextMode || 'recent',
+    ...(options.materialIds !== undefined ? { materialIds: options.materialIds } : {}),
     ...(options.meta ? { meta: options.meta } : {})
   }, { timeout: AI_REQUEST_TIMEOUT }) as GoalConversationApiResponse;
 
@@ -131,6 +170,10 @@ export async function replyGoalConversation(
     input: { text },
     contextMode: options.contextMode || 'recent',
     confirmProposal: options.confirmProposal === true,
+    // JSON（非流式）通道必须与 SSE 同权携带前置自测作答：传输层回退时
+    // 此前只带 confirmProposal，作答会在无提示的情况下丢失，后端判分键随之缺失。
+    ...(options.probeAnswers?.length ? { probeAnswers: options.probeAnswers } : {}),
+    ...(options.materialIds !== undefined ? { materialIds: options.materialIds } : {}),
     ...(options.meta ? { meta: options.meta } : {})
   }, { timeout: AI_REQUEST_TIMEOUT }) as GoalConversationApiResponse;
 
@@ -172,7 +215,7 @@ export interface GoalStreamHandlers {
 async function streamGoalRequest(
   action: GoalStreamAction,
   conversationId: string | null,
-  payload: { text?: string; contextMode?: GoalConversationContextMode; confirmProposal?: boolean; adjustments?: string; meta?: InteractionMeta },
+  payload: { text?: string; contextMode?: GoalConversationContextMode; confirmProposal?: boolean; probeAnswers?: GoalProbeAnswer[]; adjustments?: string; meta?: InteractionMeta; materialIds?: string[] },
   handlers: GoalStreamHandlers = {}
 ): Promise<GoalConversationEnvelope> {
   const { onDelta, onActivity, signal } = handlers;
@@ -185,6 +228,8 @@ async function streamGoalRequest(
     body.contextMode = payload.contextMode || 'recent';
   }
   if (payload.confirmProposal === true) body.confirmProposal = true;
+  if (payload.probeAnswers?.length) body.probeAnswers = payload.probeAnswers;
+  if (payload.materialIds !== undefined) body.materialIds = payload.materialIds;
   if (payload.adjustments !== undefined) body.adjustments = payload.adjustments;
   if (payload.meta !== undefined) body.meta = payload.meta;
 
@@ -261,7 +306,12 @@ export async function streamStartGoalConversation(
   options: GoalConversationRequestOptions = {},
   handlers: GoalStreamHandlers = {}
 ): Promise<GoalConversationEnvelope> {
-  return streamGoalRequest('start', null, { text, contextMode: options.contextMode, meta: options.meta }, handlers);
+  return streamGoalRequest('start', null, {
+    text,
+    contextMode: options.contextMode,
+    meta: options.meta,
+    materialIds: options.materialIds
+  }, handlers);
 }
 
 export async function streamReplyGoalConversation(
@@ -274,7 +324,9 @@ export async function streamReplyGoalConversation(
     text,
     contextMode: options.contextMode,
     confirmProposal: options.confirmProposal,
-    meta: options.meta
+    probeAnswers: options.probeAnswers,
+    meta: options.meta,
+    materialIds: options.materialIds
   }, handlers);
 }
 

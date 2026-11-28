@@ -15,15 +15,15 @@
         <path d="M6 8a6 6 0 0 1 12 0c0 7 2 9 2 9H4s2-2 2-9" />
         <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
       </svg>
-      <!-- AI 任务运行中：脉冲环 -->
-      <span v-if="busyItems.length" class="nc__pulse-ring" aria-hidden="true"></span>
+      <!-- AI 任务运行中：右下角小蓝点（原 44px 脉冲环在截图里会被冻结成一圈大描边） -->
+      <span v-if="busyItems.length" class="nc__busy-dot" aria-hidden="true"></span>
       <!-- 通知未读：红点徽标（原型 wf-bell__dot 形态；具体条数在 aria-label 与面板 tab 里） -->
       <span v-if="unread > 0" class="nc__dot" aria-hidden="true"></span>
     </button>
 
     <!-- 合并下拉面板 -->
     <Transition name="nc-pop">
-      <div v-if="open" ref="panelRef" class="nc__panel" role="dialog" aria-modal="true" aria-label="通知与 AI 任务" tabindex="-1">
+      <div v-if="open" ref="panelRef" class="nc__panel" role="dialog" aria-label="通知与 AI 任务" tabindex="-1">
         <!-- Tab 切换 -->
         <div class="nc__tabs" role="tablist" aria-label="通知与任务" @keydown="onTabKeydown">
           <button
@@ -34,7 +34,7 @@
             :aria-selected="tab === 'notif'"
             :tabindex="tab === 'notif' ? 0 : -1"
             @click="tab = 'notif'"
-          >通知<template v-if="unread"> · {{ unread }}</template></button>
+          >通知<template v-if="unread"> · {{ unread }} 未读</template></button>
           <button
             type="button"
             role="tab"
@@ -55,21 +55,24 @@
                 v-for="n in notifItems"
                 :key="n.id"
                 class="nc__item"
-                :class="{ 'nc__item--unread': !n.isRead }"
+                :class="{ 'nc__item--unread': !n.isRead, 'nc__item--link': !!n.link }"
                 :title="n.body || ''"
-                role="button"
-                tabindex="0"
-                :aria-label="n.title"
+                :role="n.link ? 'button' : undefined"
+                :tabindex="n.link ? 0 : undefined"
+                :aria-label="n.link ? n.title : undefined"
                 @click="onNotifClick(n)"
-                @keydown.enter.prevent="onNotifClick(n)"
+                @keydown.enter.prevent="n.link && onNotifClick(n)"
               >
                 <!-- 未读点在左（原型 wf-notif__dot 同位） -->
                 <span class="nc__item-dot" :class="{ 'nc__item-dot--off': n.isRead }" aria-hidden="true"></span>
                 <div class="nc__item-main">
                   <strong>{{ n.title }}</strong>
                   <span v-if="n.body" class="nc__item-body">{{ n.body }}</span>
-                  <span class="nc__item-time">{{ timeAgo(n.createdAt) }}</span>
+                  <span class="nc__item-time" :title="absoluteTime(n.createdAt)">{{ timeAgo(n.createdAt) }}</span>
                 </div>
+                <!-- 可跳转的行给一枚箭头（2026-11-11 走查）：没有它，整行可点只是隐藏行为。
+                     无目标链接的通知不再渲染成按钮语义（避免键盘焦点落进死行）。 -->
+                <span v-if="n.link" class="nc__item-go" aria-hidden="true">›</span>
               </div>
               <div class="nc__foot">
                 <button v-if="notifTotal > notifItems.length" type="button" class="nc__more" @click="notifLoadMore">加载更多</button>
@@ -98,14 +101,52 @@
 
           <!-- ============ AI 任务 Tab ============ -->
           <template v-else>
-            <!-- 进行中任务 -->
-            <div v-if="busyItems.length" class="nc__section">
-              <div class="nc__section-label">
-                <span class="nc__section-label-icon nc__section-label-icon--running" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" width="10" height="10"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
-                </span>
-                运行中
+            <!-- 首屏/轮询为空时先给加载态，避免「正在取数」被读成「暂无任务」（原则 1） -->
+            <div v-if="refreshing && !busyItems.length && !openSessions.length && !feed.length" class="nc__empty">
+              <span class="mk-spinner"></span> 加载中…
+            </div>
+            <!-- 取数失败不能读成「暂无任务」（原则 1）：与空态分开，并给就地重试 -->
+            <div
+              v-if="!refreshing && feedError && !busyItems.length && !openSessions.length && !feed.length"
+              class="nc__empty nc__empty--error"
+            >
+              <span>AI 任务记录加载失败</span>
+              <button type="button" class="nc__retry" @click="refresh">重试</button>
+            </div>
+            <!-- 有其他内容时错误只占一行，不抢整块；但仍要说出来（不静默） -->
+            <div v-if="!refreshing && feedError && (busyItems.length || openSessions.length)" class="nc__inline-error">
+              <span>已完成记录加载失败</span>
+              <button type="button" class="nc__retry" @click="refresh">重试</button>
+            </div>
+            <!-- 课堂两档（2026-11-03）：由服务端给的 lastActiveAt/activity 判定，与断线恢复窗口同源。
+                 不叫「进行中/运行中」混排——那会和后台任务的「运行中」读成一回事，故两档都冠以「课堂」。 -->
+            <div v-if="liveSessions.length" class="nc__section">
+              <div class="nc__section-label">课堂进行中</div>
+              <div v-for="s in liveSessions" :key="s.sessionId" class="nc__task">
+                <div class="nc__task-content">
+                  <div class="nc__task-row">
+                    <strong>{{ s.topic || s.subject || '未命名课堂' }}</strong>
+                  </div>
+                  <span class="nc__task-detail">{{ openSessionDetail(s) }}</span>
+                </div>
               </div>
+            </div>
+            <div v-if="idleSessions.length" class="nc__section" :class="{ 'nc__section--border': liveSessions.length }">
+              <div class="nc__section-label">课堂空闲中</div>
+              <div v-for="s in idleSessions" :key="s.sessionId" class="nc__task">
+                <div class="nc__task-content">
+                  <div class="nc__task-row">
+                    <strong>{{ s.topic || s.subject || '未命名课堂' }}</strong>
+                  </div>
+                  <span class="nc__task-detail">{{ idleSessionDetail(s) }}</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 进行中任务（2026-11-06 走查 图5）：段标题「▶ 运行中」已删——tab 已写
+                 「AI 任务 · N 进行中」，卡片标题再说「正在生成学习路径」就是第三、四遍同一句。
+                 现在一条任务只说两层：标题=正在生成的路径方向名，副文=正在做什么。 -->
+            <div v-if="busyItems.length" class="nc__section" :class="{ 'nc__section--border': liveSessions.length || idleSessions.length }">
               <div v-for="item in busyItems" :key="item.key" class="nc__task nc__task--running">
                 <div class="nc__task-bar"></div>
                 <div class="nc__task-content">
@@ -134,12 +175,19 @@
                   :class="`nc__task--${ev.tone}`"
                 >
                   <div class="nc__task-bar nc__task-bar--done" :class="`nc__task-bar--${ev.tone}`"></div>
-                  <div class="nc__task-content">
+                  <component
+                    :is="ev.link ? 'a' : 'div'"
+                    :href="ev.link || undefined"
+                    class="nc__task-content"
+                    :class="{ 'nc__task-content--link': ev.link }"
+                    @click="ev.link && openFeedLink(ev.link, $event)"
+                  >
                     <div class="nc__task-row">
                       <span class="nc__task-label">{{ ev.label }}</span>
                       <span v-if="ev.groupCount" class="nc__task-times" title="同一会话内的多次 AI 处理已合并">共 {{ ev.groupCount }} 次</span>
                       <span v-if="ev.subject" class="nc__task-subject">{{ ev.subject }}</span>
-                      <span class="nc__task-time">{{ ev.time }}</span>
+                      <span class="nc__task-time" :title="absoluteTime(ev.rawTime)">{{ ev.time }}</span>
+                      <span v-if="ev.link" class="nc__task-go" aria-hidden="true">›</span>
                     </div>
                     <!-- 折叠组可展开：查看组内每次 AI 调用明细 -->
                     <div v-if="ev.groupItems && expanded.has(ev.key)" class="nc__task-detail">
@@ -150,7 +198,7 @@
                         <span class="nc__task-detail-state">{{ it.success ? '成功' : '失败' }}</span>
                       </div>
                     </div>
-                  </div>
+                  </component>
                   <button
                     v-if="ev.groupItems && ev.groupItems.length"
                     type="button"
@@ -172,12 +220,17 @@
                   </button>
                 </li>
               </ul>
-              <button v-if="feedTruncated" type="button" class="nc__more" @click="feedLoadMore">查看更早 ›</button>
+              <!-- 已完成行没有可跳转的业务对象（只是调用日志），不整行做成可点样式；
+                   在段末给一个明确出口，告诉用户这些记录还能去哪看 -->
+              <div class="nc__feed-foot">
+                <button v-if="feedTruncated" type="button" class="nc__more" @click="feedLoadMore">查看更早 ›</button>
+                <router-link to="/user/agent-logs" class="nc__all-logs">查看全部调用日志 ›</router-link>
+              </div>
             </div>
 
             <!-- 空态给出口（R6D）：照抄上方通知空态的出口结构（.nc__empty-links + 去学习台），
                  原句尾「可以先去学习台或路径页开始一次学习」的指路由按钮承担 -->
-            <div v-if="!busyItems.length && !feed.length" class="nc__empty">
+            <div v-if="!refreshing && !feedError && !busyItems.length && !openSessions.length && !feed.length" class="nc__empty">
               <span class="nc__empty-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="28" height="28"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M9 7h6M9 12h6M9 17h3"/><rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
               </span>
@@ -205,7 +258,8 @@ import { useRouter } from 'vue-router';
 import api from '@/utils/api';
 import { timeAgo } from '@/views/admin-redesign/live';
 import { learningAPI } from '@/api/learning';
-import { aiTeachingAPI } from '@/api/aiTeaching';
+import { isDesignPollingActive } from './learningPathProgress';
+import { aiTeachingAPI, type ActiveSessionInfo } from '@/api/aiTeaching';
 import { getAgentLogs } from '@/api/userCustom';
 import { agentLabelOf } from './agent-labels';
 import { onTabRowKeydown } from '@/utils/rovingTablist';
@@ -220,6 +274,8 @@ interface BusyItem { key: string; title: string; detail?: string }
 interface FeedEvent {
   key: string; label: string; subject?: string; text: string;
   time: string; tone: 'ok' | 'err' | 'muted'; rawTime: number;
+  /** 有明确业务对象时给站内深链（路径/任务）；没有就保持纯信息行，不做假可点 */
+  link?: string;
   groupCount?: number;
   groupItems?: Array<{ id: string; agentId: string; calledAt: string; success: boolean; durationMs?: number; errorCode?: string | null; phase?: string | null }>;
   phase?: string | null;
@@ -236,6 +292,18 @@ const tab = ref<'notif' | 'tasks'>('notif');
 const rootRef = ref<HTMLElement | null>(null);
 const bellRef = ref<HTMLButtonElement | null>(null);
 const panelRef = ref<HTMLElement | null>(null);
+
+/** 2026-11-04 修复：固定面板的 top 要让开吸顶公告横幅（.anb 实测高度，桌面 41px/移动端 107px 均不固定）。
+ *  有横幅时写「横幅底边 + 顶栏高」；无横幅（或桌面，横幅在流内不与固定面板重叠）则清掉、回落 CSS 里的 64px 顶栏高。 */
+function syncPanelTop() {
+  const banner = document.querySelector('.anb');
+  // 2026-11-04 修复：横幅底边只是顶栏顶边，面板还须再下让一条吸顶顶栏（否则边界对齐顶栏顶边，
+  // 面板把整条顶栏连铃铛一起盖住）；按实测 .v2nav-bar 高补齐，与无横幅回落 64px（顶栏高）同参照。
+  const navH = Math.round(document.querySelector('.v2nav-bar')?.getBoundingClientRect().height ?? 0);
+  const top = banner ? Math.round(banner.getBoundingClientRect().bottom) + (navH || 64) : 0;
+  if (top > 0) document.documentElement.style.setProperty('--nc-panel-top', `${top}px`);
+  else document.documentElement.style.removeProperty('--nc-panel-top');
+}
 
 /* ---------- 通知 ---------- */
 const notifItems = ref<NotifItem[]>([]);
@@ -305,9 +373,32 @@ function onNotifClick(n: NotifItem) {
   }
 }
 
+/** 已完成任务行的目标对象跳转（metadata 给了 pathId/taskId 才有链接）：
+    用原生 <a> + router.push，保留中键/新窗口语义的同时留在 SPA 内。 */
+function openFeedLink(link: string, e: MouseEvent) {
+  e.preventDefault();
+  open.value = false;
+  void router.push(link);
+}
+
+/** 相对时间的绝对口径（title）：YYYY-MM-DD HH:mm；接受 ISO 字符串或毫秒数 */
+function absoluteTime(t?: string | number | null): string {
+  if (t === null || t === undefined || t === '' || t === 0) return '';
+  const d = new Date(t);
+  if (Number.isNaN(d.getTime())) return '';
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  return `${d.getFullYear()}-${mm}-${dd} ${hh}:${mi}`;
+}
+
 /* ---------- AI 任务（原 V2TaskCenter 逻辑） ---------- */
 const busyItems = ref<BusyItem[]>([]);
+/** 可继续的课堂（2026-11-03 口径修正）：不是后台任务，不进 busyItems/角标；按服务端 activity 分「进行中 / 空闲中」两档 */
+const openSessions = ref<ActiveSessionInfo[]>([]);
 const feed = ref<FeedEvent[]>([]);
+const feedError = ref(false);
 const refreshing = ref(false);
 const lastSync = ref<number | null>(null);
 let busy = false;
@@ -348,6 +439,13 @@ function toFeed(logs: AgentLog[]): FeedEvent[] {
       const subject = (meta.subject || meta.taskTitle || meta.title) as string | undefined;
       const groupCount = (log as unknown as { groupCount?: number }).groupCount;
       const groupItems = (log as unknown as { groupItems?: FeedEvent['groupItems'] }).groupItems;
+      /* 目标对象只从元数据里取（pathId 由 path-agent 行写入、taskId 由课堂/任务行写入）；
+         取不到就不造链接——整行只当记录看，段末有「全部调用日志」出口。 */
+      const pathId = String(meta.pathId || '').trim();
+      const taskId = String(meta.taskId || '').trim();
+      const link = pathId
+        ? `/learning-path/${encodeURIComponent(pathId)}`
+        : taskId ? `/learn/${encodeURIComponent(taskId)}` : '';
       return {
         key: log.id || `${log.calledAt}-${log.agentId}`,
         label, subject,
@@ -356,6 +454,7 @@ function toFeed(logs: AgentLog[]): FeedEvent[] {
         time: timeAgo(log.calledAt),
         tone: log.success ? 'ok' : 'err',
         rawTime: new Date(log.calledAt).getTime() || 0,
+        ...(link ? { link } : {}),
         ...(groupCount && groupCount > 1 ? { groupCount } : {}),
         ...(Array.isArray(groupItems) && groupItems.length ? { groupItems } : {})
       };
@@ -364,33 +463,77 @@ function toFeed(logs: AgentLog[]): FeedEvent[] {
 async function collectBusy(): Promise<void> {
   try {
     const paths = await learningAPI.getPaths();
-    const busyPath = paths.find(
-      (p) => p.generationLifecycle && p.generationLifecycle.phase !== 'ready'
-        && p.generationLifecycle.status !== 'failed'
-        && p.generationLifecycle.status !== 'stale'
-    );
+    // 只把真正 queued/processing 的设计 run 当「AI 任务」；失败/暂停/就绪不占进行中位。
+    const busyPath = paths.find((p) => !!p.generationLifecycle && isDesignPollingActive(p.generationLifecycle));
     if (busyPath) {
       const lc = busyPath.generationLifecycle as Record<string, any>;
+      const designDone = lc.design?.completedStages ?? lc.completedStages ?? 0;
+      const designTotal = lc.design?.totalStages ?? lc.totalStages ?? 0;
+      const progress = designTotal ? `（已就绪 ${designDone}/${designTotal} 阶段）` : '';
+      const stage = lc.canStartLearning === true
+        ? `后续阶段正在准备${progress}，已就绪部分可继续学习`
+        : `正在规划阶段与课时…${designTotal ? `（${designDone}/${designTotal}）` : ''}`;
       busyItems.value.push({
         key: `path-${busyPath.id}`,
-        title: '正在生成学习路径',
-        detail: lc.phase === 'stage_design' && lc.totalStages
-          ? `课程（${lc.completedStages ?? 0}/${lc.totalStages}）`
-          : '路径生成中'
-      });
-    }
-  } catch { /* 忽略 */ }
-  try {
-    const active = await aiTeachingAPI.getActiveSessions();
-    for (const s of active) {
-      busyItems.value.push({
-        key: `session-${s.sessionId}`,
-        title: '课堂进行中',
-        detail: s.topic || s.subject || undefined
+        // 标题写「哪条路径」而不是「正在生成学习路径」：后者在 tab/段标题/进度条上已重复到第四遍
+        title: busyPath.title || '学习路径',
+        detail: stage
       });
     }
   } catch { /* 忽略 */ }
 }
+
+/**
+ * 「可继续的课堂」——原先这些会话被塞进「运行中 / AI 任务进行中」，还挂着进度条动画：
+ * 课堂**不是后台任务**，没有任何东西在跑；而 `sessions/active` 只给 startTime/messageCount、
+ * **不给最近活跃时间**，所以「进行中」是面板验证不了的宣称。真人走查实锤：面板说「课堂进行中」
+ * 而路径列表说「待开始」（那条会话是数据残留 + 2h 空闲回收窗口内的）。
+ *
+ * 现在：服务端补上 `lastActiveAt`（每会话最近一条消息时间）并按断线恢复窗口判出 `activity`，
+ * 面板只做两件事——进行中的课说「始于几点 · 已几轮」，空闲中的课说「最近活跃多久前 · 已几轮」。
+ * 阈值不在前端：档位口径与 RECOVERY_WINDOW_MS 同源（见后端 sessions/active 路由注释）。
+ */
+async function collectOpenSessions(): Promise<void> {
+  try {
+    const active = await aiTeachingAPI.getActiveSessions();
+    openSessions.value = Array.isArray(active) ? active : [];
+  } catch {
+    openSessions.value = [];
+  }
+}
+
+/** 会话条目副文：起始时刻 + 已进行轮次（都来自接口，不猜测状态） */
+function openSessionDetail(s: ActiveSessionInfo): string {
+  const parts: string[] = [];
+  const started = s.startTime ? new Date(s.startTime) : null;
+  if (started && !Number.isNaN(started.getTime())) {
+    const hh = String(started.getHours()).padStart(2, '0');
+    const mm = String(started.getMinutes()).padStart(2, '0');
+    parts.push(`始于 ${hh}:${mm}`);
+  }
+  if (s.messageCount) parts.push(`已 ${s.messageCount} 轮`);
+  return parts.join(' · ') || '尚未开始对话';
+}
+
+/**
+ * 空闲档副文：说清"多久没动了"——这是空闲与进行中的唯一差别所在。
+ * 服务端给的 lastActiveAt 是每会话最近一条消息时间；缺失时退回起始时刻口径。
+ */
+function idleSessionDetail(s: ActiveSessionInfo): string {
+  const parts: string[] = [];
+  if (s.lastActiveAt) {
+    const t = new Date(s.lastActiveAt);
+    if (!Number.isNaN(t.getTime())) parts.push(`最近活跃 ${timeAgo(s.lastActiveAt)}`);
+  }
+  if (!parts.length) parts.push(openSessionDetail(s));
+  else if (s.messageCount) parts.push(`已 ${s.messageCount} 轮`);
+  return parts.join(' · ');
+}
+
+/** 进行中：服务端判定的 activity（缺字段按 active，保持旧接口行为不变） */
+const liveSessions = computed(() => openSessions.value.filter((s) => s.activity !== 'idle'));
+/** 空闲中：最近活跃已超过断线恢复窗口，课还在、可以接着上 */
+const idleSessions = computed(() => openSessions.value.filter((s) => s.activity === 'idle'));
 async function refresh() {
   if (refreshing.value) return;
   refreshing.value = true;
@@ -398,7 +541,9 @@ async function refresh() {
   const prevCount = busyItems.value.length;
   busyItems.value = [];
   // 未读角标刷新挂在同一轮询上：轮询本来就在跑（忙 12s/闲 60s），不另起定时器
-  await Promise.allSettled([collectBusy(), feedRefresh(), refreshUnread()]);
+  await Promise.allSettled([collectBusy(), collectOpenSessions(), feedRefresh(), refreshUnread()]);
+  // busy 只认后台任务（路径生成）：课堂是"有东西可继续"，不是"有东西在跑"，
+  // 更不该按 12s 快轮询去追它（会话状态不会秒级变化）
   busy = busyItems.value.length > 0;
   if (busy !== prevBusy && !busy && prevCount > 0) await feedRefresh();
   lastSync.value = Date.now();
@@ -409,7 +554,11 @@ async function feedRefresh() {
     const res = await getAgentLogs({ limit: 30, includeSystem: false });
     feedAll = toFeed(unwrapLogs(res));
     feedApplyWindow();
-  } catch { /* 静默 */ }
+    feedError.value = false;
+  } catch {
+    /* 失败要保持成失败：空列表会被读成「暂无任务」，所以单开一档错误态 */
+    feedError.value = true;
+  }
 }
 function feedApplyWindow() { feed.value = feedAll.slice(0, PAGE_SIZE); }
 function feedLoadMore() {
@@ -442,9 +591,12 @@ function closePanel() {
 }
 function toggle() {
   if (open.value) { closePanel(); return; }
+  syncPanelTop();
   open.value = true;
-  // 默认落有内容的一栏；都空则通知
-  tab.value = busyItems.value.length || feed.value.length ? 'tasks' : 'notif';
+  /* 默认落哪一栏（2026-11-11 走查）：铃铛首先是通知入口。有未读通知就先看通知；
+     没有未读时才让有内容的 AI 任务优先；两者都空则停在通知空态（给出学习入口）。 */
+  const tasksHaveContent = busyItems.value.length > 0 || openSessions.value.length > 0 || feed.value.length > 0;
+  tab.value = unread.value > 0 ? 'notif' : (tasksHaveContent ? 'tasks' : 'notif');
   if (!notifItems.value.length) void notifLoad();
   void nextTick(() => panelRef.value?.focus({ preventScroll: true }));
 }
@@ -459,11 +611,14 @@ onMounted(() => {
   schedulePoll();
   document.addEventListener('click', onDocClick);
   document.addEventListener('keydown', onKey);
+  // 视口宽度变化（桌面↔移动档）会改变横幅换行高度与面板定位基准，重算 top
+  window.addEventListener('resize', syncPanelTop);
 });
 onBeforeUnmount(() => {
   window.clearTimeout(pollTimer);
   document.removeEventListener('click', onDocClick);
   document.removeEventListener('keydown', onKey);
+  window.removeEventListener('resize', syncPanelTop);
 });
 </script>
 
@@ -502,19 +657,27 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
-/* AI 任务运行中脉冲环 */
-.nc__pulse-ring {
+/* AI 任务运行中：蓝点钉回铃铛右上角（2026-11-06 走查 图3）。
+   2026-11-04 曾把它挪到右下角来避让未读红点——但 44px 圆钮里右下角离铃铛字形太远，
+   截图里读作「掉到按钮外面」的排版错位。改回右上角（贴字形右上角 7px），
+   与未读红点并存时由下面那条规则把红点左移，两点横排不互叠。 */
+.nc__busy-dot {
   position: absolute;
-  inset: -2px;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  border: 2px solid color-mix(in srgb, var(--blue) 60%, transparent);
-  animation: nc-pulse 1.6s ease-out infinite;
+  background: var(--blue);
+  box-shadow: 0 0 0 1.5px var(--surface);
   pointer-events: none;
 }
-@keyframes nc-pulse {
-  0% { transform: scale(0.9); opacity: 0.9; }
-  70% { transform: scale(1.35); opacity: 0; }
-  100% { transform: scale(1.35); opacity: 0; }
+/* 未读 + AI 任务进行中并存：蓝点占右上角，红点让到它左侧（横排两枚 7px 点） */
+.nc__bell--busy .nc__dot {
+  top: 6px;
+  right: 16px;
+  width: 7px;
+  height: 7px;
 }
 
 /* ================= 面板 ================= */
@@ -523,6 +686,11 @@ onBeforeUnmount(() => {
   top: calc(100% + 10px);
   right: 0;
   width: min(360px, calc(100vw - 32px));
+  /* 面板高度上限（2026-11-11 走查）：1280×720 / 短视口下不让面板探出屏幕底缘；
+     tabs 固定、正文内滚、底栏 sticky（见 .nc__foot），最后一条与出口始终可达。 */
+  max-height: calc((100dvh - var(--nc-panel-top, 64px) - 20px) / var(--vp-zoom, 1));
+  display: flex;
+  flex-direction: column;
   border-radius: 16px; /* 圆角阶梯：弹层 */
   background: var(--surface);
   border: 1px solid var(--line);
@@ -562,22 +730,40 @@ onBeforeUnmount(() => {
   border-radius: 4px; /* 阶梯下限内芯 4 */
   background: var(--blue);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .nc__tab--on::after { animation: nc-tab-in 0.15s var(--mk-ease-out, ease) both; }
+}
+@keyframes nc-tab-in {
+  from { transform: scaleX(0.4); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
 
-.nc__body { max-height: min(420px, 60vh); overflow-y: auto; }
+.nc__body { flex: 1 1 auto; min-height: 0; max-height: min(420px, 60vh); overflow-y: auto; }
 
-/* 移动端：面板改为全宽 fixed（铃铛不在屏幕右缘，absolute 右对齐铃铛会向左溢出屏幕） */
-@media (max-width: 1100px) {
+/* 平板与移动端：≤1023.98px 时面板改为 fixed；仅 ≤640px 铺满全宽，641~1023px 保持紧凑右对齐浮层 */
+@media (max-width: 1023.98px) {
   .nc__panel {
     position: fixed;
-    top: 64px;
-    left: 12px;
+    /* 2026-11-04 修复：吸顶公告横幅（.anb，z-index:200 > 面板 60）会盖住面板顶部「通知 / AI 任务」
+       两枚页签，分栏切换不了——top 不能写死 64px，改由开面板/改视口时实测横幅底边写入
+       --nc-panel-top（无横幅或桌面回落 64px 顶栏高；桌面横幅在流内不与面板重叠）。 */
+    top: var(--nc-panel-top, 64px);
+    left: auto;
     right: 12px;
-    width: auto;
-    max-height: calc((100dvh - 140px) / var(--vp-zoom, 1));
+    width: min(380px, calc(100vw - 24px));
+    /* 上限随 top 一起收缩，保证面板底边不被推到底部 dock 之下 */
+    max-height: calc((100dvh - var(--nc-panel-top, 64px) - 76px) / var(--vp-zoom, 1));
     display: flex;
     flex-direction: column;
   }
   .nc__body { flex: 1; min-height: 0; max-height: none; }
+}
+@media (max-width: 640px) {
+  .nc__panel {
+    left: 12px;
+    right: 12px;
+    width: auto;
+  }
 }
 
 /* 通知列表：条目 = 蓝点（未读）+ 标题 + 摘要 + 时间（原型 wf-notif 同构） */
@@ -586,12 +772,16 @@ onBeforeUnmount(() => {
   align-items: flex-start;
   gap: 10px;
   padding: 11px 14px;
-  cursor: pointer;
+  /* 无目标链接的通知是纯信息行：不给手型、不进 tab 序列（2026-11-11 走查） */
+  cursor: default;
   border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
   transition: background 0.13s ease;
 }
+.nc__item--link { cursor: pointer; }
 .nc__item:hover { background: color-mix(in srgb, var(--blue) 5%, transparent); }
 .nc__item--unread { background: color-mix(in srgb, var(--blue) 4%, transparent); }
+/* 可跳转箭头：与标题同一行右端，说明「这一行有去处」 */
+.nc__item-go { flex: none; margin-top: 1px; font-size: 15px; line-height: 1.2; color: var(--faint); }
 .nc__item-main { display: grid; gap: 2px; min-width: 0; flex: 1; }
 .nc__item-main strong { font-size: 13.5px; font-weight: 700; color: var(--ink); }
 .nc__item-body {
@@ -612,12 +802,16 @@ onBeforeUnmount(() => {
 }
 .nc__item-dot--off { background: color-mix(in srgb, var(--line) 70%, transparent); }
 
-/* 面板底部操作行 */
+/* 面板底部操作行：贴在滚动区底部，滚到最后一条时两个出口仍然可见 */
 .nc__foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 8px 14px;
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+  border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
 }
 .nc__more, .nc__readall {
   border: 0;
@@ -628,7 +822,9 @@ onBeforeUnmount(() => {
   font-weight: 700;
   cursor: pointer;
   padding: 4px 6px;
+  min-height: 36px;
   border-radius: var(--mk-radius-sm);
+  transition: background var(--mk-dur-fast, 120ms) ease, color var(--mk-dur-fast, 120ms) ease;
 }
 .nc__more:hover, .nc__readall:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
 
@@ -646,7 +842,7 @@ onBeforeUnmount(() => {
   color: var(--faint);
 }
 .nc__section-label-icon { display: grid; place-items: center; }
-.nc__section-label-icon--running { color: var(--blue); }
+/* .nc__section-label-icon--running 已随「运行中」段标题删除（2026-11-06 走查 图5） */
 .nc__section-label-icon--done { color: var(--green-ink); }
 .nc__task {
   display: flex;
@@ -658,12 +854,18 @@ onBeforeUnmount(() => {
 .nc__task--running { background: color-mix(in srgb, var(--blue) 5%, transparent); }
 .nc__task--done { background: transparent; }
 .nc__task:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+/* 已完成的调用记录没有整行目标：取消 hover 底（那是在暗示可点），
+   行内唯一的交互是右侧「展开 / 移除」两枚按钮。 */
+.nc__task--done:hover { background: transparent; }
+.nc__task-content { position: relative; flex: 1; min-width: 0; display: grid; gap: 2px; }
+.nc__task-content--link { color: inherit; text-decoration: none; cursor: pointer; border-radius: var(--mk-radius-sm); }
+.nc__task-content--link:hover .nc__task-label { color: var(--blue-deep); text-decoration: underline; }
+.nc__task-go { flex: none; font-size: 14px; line-height: 1.2; color: var(--faint); }
 .nc__task-bar { width: 3px; align-self: stretch; border-radius: 4px; background: var(--blue); }
 .nc__task-bar--done { background: color-mix(in srgb, var(--ink) 22%, transparent); }
 .nc__task-bar--ok { background: var(--green); }
 .nc__task-bar--err { background: var(--red); }
 .nc__task-bar--muted { background: color-mix(in srgb, var(--ink) 22%, transparent); }
-.nc__task-content { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .nc__task-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .nc__task-row strong { font-size: 13px; font-weight: 700; color: var(--ink); }
 .nc__task-label { font-size: 13px; font-weight: 600; color: var(--ink); }
@@ -690,7 +892,9 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--faint);
   cursor: pointer;
-  padding: 4px;
+  padding: 0;
+  width: 32px;
+  height: 32px;
   border-radius: var(--mk-radius-sm);
   display: grid;
   place-items: center;
@@ -698,12 +902,20 @@ onBeforeUnmount(() => {
   transition: color 0.15s ease, background 0.15s ease;
 }
 .nc__task-expand:hover { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 8%, transparent); }
+.nc__task-expand svg { transition: transform var(--mk-dur-fast, 120ms) var(--mk-ease-out, ease); }
 .nc__task-detail {
   margin-top: 8px;
   padding: 6px 4px 2px 8px;
   border-left: 2px solid color-mix(in srgb, var(--line) 80%, transparent);
   display: grid;
   gap: 3px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nc__task-detail { animation: nc-detail-in 0.14s var(--mk-ease-out, ease) both; }
+}
+@keyframes nc-detail-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
 }
 .nc__task-detail-row {
   display: flex;
@@ -724,6 +936,20 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 .nc__task-time { margin-left: auto; font-size: 12px; color: var(--faint); flex-shrink: 0; }
+@media (max-width: 640px) {
+  /* 弹层在 390px 下：标题要和「共 N 次」、相对时间、展开/移除三组控件抢一行，
+     「生成学习路径」被挤成「生成学习路 / 径」两行。窄屏让标题独占首行，
+     计数与时间落到第二行；横向信息量不变，标题不再断在单字上（2026-11-20 移动端走查）。 */
+  .nc__task-row { flex-wrap: wrap; row-gap: 2px; }
+  .nc__task-label {
+    flex: 1 0 100%;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nc__task-time { margin-left: 0; }
+}
 .nc__task-detail { font-size: 12px; color: var(--muted); }
 .nc__task-progress {
   height: 3px;
@@ -747,12 +973,40 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--faint);
   cursor: pointer;
-  padding: 4px;
+  /* 2026-11-11 走查 P1：原 11px 图标 + 4px padding ≈ 19px 热区，手指点不中。
+     视觉图标不放大，按钮盒撑到 32（移动档 44，见文末媒体查询）。 */
+  width: 32px;
+  height: 32px;
+  padding: 0;
   border-radius: var(--mk-radius-sm);
+  display: grid;
+  place-items: center;
   flex-shrink: 0;
+  transition: background var(--mk-dur-fast, 120ms) ease, color var(--mk-dur-fast, 120ms) ease;
 }
 .nc__task-dismiss:hover { background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--red-ink); }
 .nc__feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+
+/* 已完成段末出口：查看更早（截断时）+ 全部调用日志（始终） */
+.nc__feed-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px 0;
+}
+.nc__all-logs {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--blue-deep);
+  text-decoration: none;
+}
+.nc__all-logs:hover { text-decoration: underline; }
 
 /* 空态 / 错误 */
 .nc__empty {
@@ -779,14 +1033,25 @@ onBeforeUnmount(() => {
   .nc__empty-links a { min-height: 40px; }
 }
 .nc__empty--error { color: var(--muted); }
+.nc__inline-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
 .nc__retry {
   font: inherit; font-size: 12px; font-weight: 700;
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--blue) 35%, transparent);
   border-radius: var(--mk-radius-pill);
+  min-height: 36px;
   padding: 5px 14px;
   cursor: pointer;
+  transition: background var(--mk-dur-fast, 120ms) ease;
 }
 .nc__retry:hover { background: color-mix(in srgb, var(--blue) 14%, transparent); }
 
@@ -811,5 +1076,10 @@ onBeforeUnmount(() => {
 @media (max-width: 1100px) {
   .nc__empty { padding: 24px 14px; }
   .nc__empty-icon { font-size: 18px; }
+  /* 触控地板（2026-11-11）：× 与展开按钮在移动档撑到 44×44，行高随之上来 */
+  .nc__task-dismiss,
+  .nc__task-expand { width: 44px; height: 44px; }
+  .nc__all-logs { min-height: 44px; }
+  .nc__more, .nc__readall { min-height: 44px; }
 }
 </style>

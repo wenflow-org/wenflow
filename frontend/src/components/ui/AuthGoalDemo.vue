@@ -3,14 +3,15 @@
     <p class="demo__tagline">说说你最近想解决的事，几轮对话后，得到今天就能开始的第一步。</p>
 
     <div class="demo__chat">
-      <div class="demo__msg demo__msg--user anim-msg" style="--d: 400ms">每周英文周会发言总是磕绊，想练职场英语</div>
+      <!-- 演示用例：纯文本模型可完整教学与检验的通用阅读理解场景 -->
+      <div class="demo__msg demo__msg--user anim-msg" style="--d: 400ms">每周要读三篇英文论文，单词都认识，可一段摘要看完还是抓不住重点</div>
       <div class="demo__msg demo__msg--ai anim-msg" style="--d: 900ms">
         <span class="demo__avatar"><img :src="isDark ? '/favicon-dark.png' : '/favicon.png'" alt="问流" /></span>
         <div>
-          <p>先确定你最需要练的场景——是听懂讨论，还是开口汇报？</p>
+          <p>先看你卡在哪一步——是长难句拆不开，还是分不清作者在「引述前人」还是「亮自己结论」？</p>
           <div class="demo__chips">
-            <span class="demo__chip demo__chip--on">开口汇报</span>
-            <span class="demo__chip">听懂讨论</span>
+            <span class="demo__chip demo__chip--on">分不清论证结构</span>
+            <span class="demo__chip">长难句拆不开</span>
           </div>
         </div>
       </div>
@@ -25,15 +26,15 @@
       <ul>
         <li class="demo__field demo__field--done anim-field" style="--d: 1300ms">
           <i class="mark mark--done">✓</i>
-          <div><small>想解决的问题</small><strong>英文周会发言紧张卡壳</strong></div>
+          <div><small>想解决的问题</small><strong>英文论文摘要读完抓不住核心论证</strong></div>
         </li>
         <li class="demo__field demo__field--done anim-field" style="--d: 1900ms">
           <i class="mark mark--done">✓</i>
-          <div><small>学习动机</small><strong>项目汇报与晋升准备</strong></div>
+          <div><small>学习动机</small><strong>每周组会前要快速消化三篇文献</strong></div>
         </li>
         <li class="demo__field demo__field--done anim-field" style="--d: 2200ms">
           <i class="mark mark--done">✓</i>
-          <div><small>背景经验</small><strong>写过周报，也试着整理过英文会议要点</strong></div>
+          <div><small>背景经验</small><strong>词汇量够用，缺段落结构拆解方法</strong></div>
         </li>
         <li class="demo__field demo__field--asking anim-field" style="--d: 2500ms">
           <i class="mark mark--asking"></i>
@@ -116,9 +117,9 @@ const isDark = useIsDark();
   display: grid; gap: 9px;
 }
 .demo__panel-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
-.demo__panel-head span { font-size: 12px; font-weight: 800; color: var(--blue-deep); }
+.demo__panel-head span { font-size: 12px; font-weight: 800; color: var(--blue-deep); font-variant-numeric: tabular-nums; }
 .demo__panel-bar { height: 5px; border-radius: 999px; background: var(--bar-track); overflow: hidden; }
-.demo__panel-bar i { display: block; width: 25%; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--blue), var(--cyan)); }
+.demo__panel-bar i { display: block; width: 50%; height: 100%; border-radius: 999px; background: var(--blue); }
 .demo__panel ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
 .demo__field { display: grid; grid-template-columns: 16px 1fr; gap: 8px; align-items: start; }
 .demo__field small { display: block; font-size: 12px; color: var(--faint); font-weight: 700; }
@@ -161,19 +162,14 @@ const isDark = useIsDark();
 @keyframes auth-field-in { to { opacity: 1; transform: translateX(0); } }
 @keyframes auth-pop { to { transform: scale(1); } }
 
-/* 整卡入场：上浮回正 + 进度条充能（reduced-motion 下瞬显） */
+/* 整卡入场：上浮回正 + 进度条充能（reduced-motion 下瞬显）。
+   呼吸脉冲删除（2026-11-26 AU-02）：进度条按「已收集 3/6」充到 50% 后，
+   原 25%→50% 的 alternate 循环会让它先跳回 25% 再涨回去——装饰动画反而像进度回退。 */
 .demo__panel-bar i {
-  animation:
-    auth-bar-fill 1.6s cubic-bezier(0.16, 1, 0.3, 1) 0.5s both,
-    /* 限 3 次循环：装饰动画无限循环会持续分散注意力（走查 2026-09-27 P3；reduced-motion 已另行兜底） */
-    auth-bar-pulse 3.4s ease-in-out 2.4s 3 alternate;
+  animation: auth-bar-fill 1.6s cubic-bezier(0.16, 1, 0.3, 1) 0.5s both;
 }
 @keyframes auth-bar-fill {
   from { width: 0; }
-  to { width: 25%; }
-}
-@keyframes auth-bar-pulse {
-  from { width: 25%; }
   to { width: 50%; }
 }
 .demo__field--asking .mark--asking {
@@ -188,7 +184,7 @@ const isDark = useIsDark();
   .anim-msg, .anim-field, .anim-field .mark--done { animation: none; opacity: 1; transform: none; }
   .demo__panel-bar i,
   .demo__field--asking .mark--asking { animation: none; }
-  .demo__panel-bar i { width: 25%; }
+  .demo__panel-bar i { width: 50%; }
 }
 
 /* ---------- 移动端 ---------- */

@@ -29,9 +29,12 @@ import {
   boundTaskCompletionError,
   isAbortLikeLearnError,
   isTransientUpstreamLearnError,
+  isTeachingSessionStaleError,
+  isResumableTeachingSessionConflictError,
   isPathReviewAlreadyAcceptedForCurrentPath,
   parseProfileData,
-  resolveLearnerLoadProfile
+  resolveLearnerLoadProfile,
+  buildLessonOpeningHistory
 } from '../simulation.helpers'
 import type { VirtualLearnerProfile } from '../simulation.types'
 import type { VirtualLearnerProfileRow } from '../../virtual-lab/vlab-types'
@@ -609,6 +612,34 @@ describe('misc pure helpers', () => {
     expect(isTransientUpstreamLearnError(new Error('当前 Learn 没有绑定教学会话'))).toBe(false)
   })
 
+  it('#153：中断窗口类课堂冲突（STALE / BUSY）非终局——一次重启不再让整节课不可续', () => {
+    const stale = Object.assign(new Error('课堂已在其他页面更新，请刷新后继续'), {
+      code: 'TEACHING_SESSION_STALE',
+      category: 'conflict',
+      status: 409
+    })
+    const busy = Object.assign(new Error('课堂正在处理另一项操作，请稍后重试'), {
+      code: 'TEACHING_SESSION_BUSY',
+      category: 'conflict',
+      status: 409
+    })
+    // category='conflict' 本身不在上游突发白名单，必须由 #153 的短路识别为非终局
+    expect(isTeachingSessionStaleError(stale)).toBe(true)
+    expect(isResumableTeachingSessionConflictError(stale)).toBe(true)
+    expect(isTransientUpstreamLearnError(stale)).toBe(true)
+    // BUSY：崩溃进程遗留的操作租约未到期（≤2 分钟自愈），同属中断窗口
+    expect(isResumableTeachingSessionConflictError(busy)).toBe(true)
+    expect(isTransientUpstreamLearnError(busy)).toBe(true)
+    // 但 BUSY 不能靠"现读 revision 重试"恢复（revision 未变、租约仍被占），故不算 STALE
+    expect(isTeachingSessionStaleError(busy)).toBe(false)
+    // 非中断窗口的冲突（课堂状态本身变了）仍按原语义终局
+    const stateChanged = Object.assign(new Error('x'), { code: 'TEACHING_SESSION_STATE_CHANGED', category: 'conflict' })
+    expect(isResumableTeachingSessionConflictError(stateChanged)).toBe(false)
+    expect(isTransientUpstreamLearnError(stateChanged)).toBe(false)
+    expect(isTeachingSessionStaleError(null)).toBe(false)
+    expect(isResumableTeachingSessionConflictError(null)).toBe(false)
+  })
+
   it('isPathReviewAlreadyAcceptedForCurrentPath：已接受的当前 Path 才短路（换版需重评）', () => {
     const accepted = { path_review: { status: 'accepted', reviewedPathId: 'lp_1' } }
     expect(isPathReviewAlreadyAcceptedForCurrentPath(accepted, 'lp_1')).toBe(true)
@@ -673,6 +704,15 @@ describe('misc pure helpers', () => {
       personalityTraits: {},
       knowledgeLevel: 'beginner'
     })
+
+    // A1（2026-11-21）：列空时回退 profile JSON 内的 traits（老数据/创建链路常见形状）
+    const nested = parseProfileData({
+      id: 'p3',
+      userId: 'u3',
+      profile: '{"personalityTraits":{"verbosity":"terse","questionStyle":"none"}}',
+      learningGoal: 'learn'
+    } as unknown as VirtualLearnerProfileRow)
+    expect(nested.personalityTraits).toEqual({ verbosity: 'terse', questionStyle: 'none' })
   })
 })
 
@@ -702,3 +742,17 @@ describe('resolveLearnerLoadProfile（I-13：负荷画像字段层级容错）',
       .toEqual({ availableTime: null, loadTolerance: null })
   })
 })
+
+describe('buildLessonOpeningHistory（P0-1 切课开场白进入可见历史）', () => {
+  it('有开场白 → 只含一条 teacher 消息（不带上一课历史）', () => {
+    expect(buildLessonOpeningHistory('这节课我们学一页宽缩放。')).toEqual([
+      { role: 'assistant', content: '这节课我们学一页宽缩放。' },
+    ]);
+  })
+
+  it('无开场白/空白 → 空数组', () => {
+    expect(buildLessonOpeningHistory('')).toEqual([]);
+    expect(buildLessonOpeningHistory('   ')).toEqual([]);
+    expect(buildLessonOpeningHistory(null)).toEqual([]);
+  });
+});

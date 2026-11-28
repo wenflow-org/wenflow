@@ -173,6 +173,22 @@ describe('条件规则接线（真实编译产物）', () => {
     expect(payload).not.toHaveProperty('conditionalRules');
   });
 
+  // 2026-11-26 职责归位 + 视觉节点拆分：教师回合在 visualOpportunity 回合仅注入 visualIntent 条件规则，
+  // 绘图语法（FIGURE_KIND_GUIDE / cartesian-plot）留在 teaching-board-design / teaching-visual 节点。
+  it('visualOpportunity 回合仅注入 visualIntent 规则，不混入图型指南表', async () => {
+    const without = await capture(INPUT);
+    expect(String(without.payload.conditionalRules || '')).not.toContain('visualOpportunity.suggested === true');
+
+    const withOpportunity = await capture({
+      ...INPUT,
+      visualOpportunity: { suggested: true, reason: 'structure-content', instruction: '本轮需要一张对照图。' },
+    } as never);
+    expect(withOpportunity.payload.conditionalRules).toContain('visualOpportunity.suggested === true');
+    expect(withOpportunity.payload.conditionalRules).toContain('visualIntent');
+    expect(withOpportunity.payload.conditionalRules).not.toContain('cartesian-plot');
+    expect(withOpportunity.spec.defaultSystemPrompt).not.toContain('cartesian-plot');
+  });
+
   it('输入提供 scenario.materials → 只注入对应那条（在稳定前缀之后、逐回合键之前）', async () => {
     const { payload } = await capture({
       ...INPUT,
@@ -202,5 +218,95 @@ describe('条件规则接线（真实编译产物）', () => {
     expect(stripped).toContain('## 输出字段');
     // 剥掉的量 ≈ 条件规则总量（实测 13 条 / 3,078 字量级）
     expect(original.length - stripped.length).toBeGreaterThan(2500);
+  });
+
+  it('scenario.taskMaterial 存在时，材料本体规则进入本轮载荷（键位与装配一致）', async () => {
+    // 2026-11-19 审计：规则从 `task.material` 改为 `scenario.taskMaterial`，装配点同步到
+    // buildTeachingTurnInput；若两边再漂移，规则会被静默剥离（模型看不到材料）。
+    const { payload } = await capture({
+      ...INPUT,
+      scenario: { ...INPUT.scenario, taskMaterial: '1. She has already finished.\n2. I visited yesterday.' },
+    } as never);
+    expect(payload.conditionalRules).toContain('scenario.taskMaterial');
+    expect(payload.conditionalRules).toContain('不得因为简介短就自行编造材料');
+  });
+
+  it('scenario.studentLinkMaterial / linkStatus 存在时，链接规则进入载荷且键落尾部', async () => {
+    // 2026-11-23 学生贴链接通道：预抓成果与失败降级都是逐回合变化键，必须与 auxiliary 同纪律
+    // 提取到载荷尾部（留在 scenario 会打断首键 KV 前缀缓存）。
+    const { payload } = await capture({
+      ...INPUT,
+      scenario: {
+        ...INPUT.scenario,
+        studentLinkMaterial: { url: 'https://learn.microsoft.com/sql/t-sql', title: 'T-SQL 官方文档', excerpt: 'STRING_AGG 用法……' },
+      },
+    } as never);
+    expect(payload.studentLinkMaterial).toEqual({
+      url: 'https://learn.microsoft.com/sql/t-sql',
+      title: 'T-SQL 官方文档',
+      excerpt: 'STRING_AGG 用法……',
+    });
+    expect((payload.scenario as Record<string, unknown>).studentLinkMaterial).toBeUndefined();
+    expect(payload.conditionalRules).toContain('scenario.studentLinkMaterial');
+
+    const failed = await capture({
+      ...INPUT,
+      scenario: {
+        ...INPUT.scenario,
+        linkStatus: { status: 'login-required', url: 'https://mp.weixin.qq.com/s/abc' },
+      },
+    } as never);
+    expect(failed.payload.linkStatus).toEqual({ status: 'login-required', url: 'https://mp.weixin.qq.com/s/abc' });
+    expect((failed.payload.scenario as Record<string, unknown>).linkStatus).toBeUndefined();
+    expect(failed.payload.conditionalRules).toContain('scenario.linkStatus');
+  });
+
+  it('scenario.supplementStatus 存在时，诚实回执规则进入载荷且键落尾部（不进 scenario 稳定体）', async () => {
+    // 2026-11-22 切口 C：补充槽诚实回执——pending=在途承接、expired=坦白没查到。
+    // 键是逐回合变化项，必须与 supplementaryMaterial 同纪律提取到载荷尾部，
+    // 否则会打断 scenario 首键的 KV 前缀缓存。
+    const { payload } = await capture({
+      ...INPUT,
+      scenario: {
+        ...INPUT.scenario,
+        supplementStatus: { status: 'expired', topic: 'CPA 各科分值构成' },
+      },
+    } as never);
+    // 回执键落在载荷顶层（尾部），scenario 稳定体内不再携带
+    expect(payload.supplementStatus).toEqual({ status: 'expired', topic: 'CPA 各科分值构成' });
+    expect((payload.scenario as Record<string, unknown>).supplementStatus).toBeUndefined();
+    // 真实编译产物里的条件规则随输入注入（过期→必须诚实交代，不再复诺）
+    expect(payload.conditionalRules).toContain('scenario.supplementStatus');
+    expect(payload.conditionalRules).toContain('不得再次承诺');
+  });
+
+  it('scenario.lessonContract 存在时，契约/支线规则进入本轮载荷', async () => {
+    // 2026-11-19 全面改造：契约与支线规则的条件键必须与 buildTeachingTurnInput 的装配一致，
+    // 否则规则整段被剥离，自由需求又会回到“全靠模型自觉”。
+    const { payload } = await capture({
+      ...INPUT,
+      scenario: {
+        ...INPUT.scenario,
+        lessonContract: {
+          version: 1,
+          coreKcs: [{ kcId: 'kc-1', name: '识别工具返回' }],
+          minIndependentEvidence: 1,
+          minTurns: 3,
+          timeBudgetMin: 30,
+          branchBudgets: { examplePerKc: 1, deeperTurns: 3, prerequisitePatches: 1, offTopicInClassTurns: 1 },
+        },
+        branchState: {
+          active: 'deeper', turnsUsed: 1, budget: 3, lastNeed: 'deeper',
+          exampleUsedByKc: {}, deeperUsed: 1, patchesUsed: 0, offTopicTurns: 0,
+          parkingLot: [], directive: '深挖支线进行中',
+        },
+        branchDirective: '深挖支线进行中，剩余 2 轮',
+      },
+    } as never);
+    expect(payload.conditionalRules).toContain('scenario.lessonContract');
+    expect(payload.conditionalRules).toContain('最低必须完成');
+    expect(payload.conditionalRules).toContain('off_topic');
+    expect(payload.branchState).toMatchObject({ active: 'deeper' });
+    expect(payload.branchDirective).toContain('剩余 2 轮');
   });
 });

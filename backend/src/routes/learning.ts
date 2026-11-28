@@ -11,6 +11,7 @@ import {
 } from '../services/learning/learning-routes.repo';
 import learningService from '../services/learning/learning.service';
 import { teachingSessionRepository } from '../services/ai-teaching/TeachingSessionRepository';
+import { evaluateLessonContractGate } from '../services/ai-teaching/lesson-contract';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { learningPathsPollingLimiter } from '../middleware/api-rate-limit.middleware';
 import { logger } from '../utils/logger';
@@ -18,6 +19,10 @@ import pathOrchestrator from '../coordinators/path.coordinator';
 import { isPathMutationConflictError } from '../services/learning/path-mutation-safety';
 import { openSessionClearanceService } from '../services/learning/open-session-clearance.service';
 import { applyPathStructuralEdit, type PathStructuralEditInput } from '../services/learning/path-structural-edit.service';
+import {
+  assertExistingPathGoalTriageAllowed,
+  resolveGoalTriageEvidenceForUser,
+} from '../services/learning/goal-triage-evidence';
 import {
   buildGoalPathRequestFromConversation,
   buildStoredGoalPathRequest,
@@ -68,6 +73,20 @@ const sendPathMutationConflict = (res: express.Response, error: unknown) => {
       code: conflict.code,
       status: 409,
       ...(conflict.details ? { details: conflict.details } : {})
+    }
+  });
+  return true;
+};
+
+/** goal 层闸门的两种拒绝（#217/#222/#227）：均 422（语义错误而非服务端故障），文案原样透出。 */
+const sendGoalTriageRejection = (res: express.Response, error: any): boolean => {
+  if (error?.code !== 'GOAL_TRIAGE_REQUIRED' && error?.code !== 'GOAL_NOT_JUDGEABLE') return false;
+  res.status(422).json({
+    success: false,
+    error: {
+      message: error.message,
+      code: error.code,
+      ...(error.triage ? { responseTriage: error.triage } : {})
     }
   });
   return true;
@@ -141,17 +160,21 @@ const generatePathSchema = z.object({
   subject: z.string().max(200).optional(),
   deadline: z.string().regex(ISO_DEADLINE_REGEX, 'deadline 必须是 ISO 日期格式').optional(),
   deadlineText: z.string().max(500).optional(),
+  /**
+   * goal 层判定凭证（#217 / #222）：**只接受服务端已落库的结论**——提交目标会话 id，
+   * 由服务端读 `goal_conversations.collectedData` 里的 understanding / responseTriage。
+   * 请求体不再接受 `understanding`（客户端自断言不能作为放行依据）；
+   * 会话不存在/不属于该用户/没有判定结论 → 422 `GOAL_TRIAGE_REQUIRED`。
+   */
+  sourceConversationId: z.string().max(200).optional(),
   userProfile: z.object({
     skillLevel: z.string().optional(),
     currentSkillLevel: z.string().optional(),
-    learningStyle: z.string().optional(),
     timePerDay: z.string().optional(),
     totalWeeks: z.number().optional(),
     learningGoal: z.string().max(4096).optional(),
     deadline: z.string().optional(),
     deadlineText: z.string().optional(),
-    cognitiveProfile: z.record(z.any()).optional(),
-    emotionalProfile: z.record(z.any()).optional(),
     problemContext: z.any().optional(),
     priorKnowledge: z.array(z.any()).optional(),
     daysPerWeek: z.number().min(1).max(7).optional(),
@@ -181,7 +204,7 @@ const completeTaskSchema = z.object({
 });
 
 const replanPathSchema = z.object({
-  triggerSource: z.enum(['goal-conversation', 'learner-model-agent', 'ai-teaching', 'admin', 'system', 'api']).optional(),
+  triggerSource: z.enum(['goal-conversation', 'profile-learner-model-agent', 'ai-teaching', 'admin', 'system', 'api']).optional(),
   reason: z.string().optional(),
   // compress（2026-10-15 双向化）：把目标阶段压到更少任务；overwrite = 等量/按建议重排
   mode: z.enum(['new_version', 'overwrite', 'compress']).optional(),
@@ -402,9 +425,11 @@ router.post('/paths', async (req, res, next) => {
       description: data.description
     });
 
+    // #227 复核：手工建路径会在库里写「无 goal 判定」标记（`aiPromptTemplate`），
+    // 但它是内部 JSON blob，不该随 201 响应透出（改动前该字段是 null）。
     res.status(201).json({
       success: true,
-      data: path
+      data: stripPathGenerationInternals(path)
     });
   } catch (error: any) {
     if (error.name === 'ZodError') {
@@ -427,13 +452,29 @@ router.post('/paths/generate', llmGenerateUserLimiter, async (req, res, next) =>
     const data = generatePathSchema.parse(req.body);
     withPathContext(req);
 
-const result = await pathOrchestrator.generate({
+    // 生成路径动作的前置闸门（#217/#222）：闸门本身在 pathOrchestrator.generate 里（唯一动作入口），
+    // 这里只负责把**服务端产出的**判定凭证传下去。凭证来自 `goal_conversations.collectedData`，
+    // 且必须与该会话的目标（description + 已完成状态）绑定——借一场自己的 judgeable 会话
+    // 为另一个目标建路径、或拿未完成会话的兜底分诊，都解析不出凭证。
+    // 请求体里的 understanding 不再参与放行（那是 #222 的绕过面：客户端自断言 judgeable）。
+    // 会话不存在/不属于该用户/目标不匹配/未完成/没有结论 → 下传 null，由闸门拒绝
+    // （GOAL_TRIAGE_REQUIRED）；命中硬阻断 → GOAL_NOT_JUDGEABLE；两种都不生成、不落库。
+    const goalTriage = data.sourceConversationId
+      ? await resolveGoalTriageEvidenceForUser({
+          conversationId: data.sourceConversationId,
+          userId,
+          description: data.description,
+        })
+      : null;
+
+    const result = await pathOrchestrator.generate({
       userId,
       description: data.description,
       subject: data.subject,
       deadline: data.deadline ? new Date(data.deadline) : undefined,
       deadlineText: data.deadlineText,
-      userProfile: data.userProfile
+      userProfile: data.userProfile,
+      goalTriage
     });
 
     res.status(201).json({
@@ -447,6 +488,9 @@ const result = await pathOrchestrator.generate({
         error: { message: '数据验证失败', details: error.errors }
       });
     }
+
+    // 分诊闸门的两种拒绝：均 422（语义错误而非服务端故障），文案原样透出。
+    if (sendGoalTriageRejection(res, error)) return;
 
     next(error);
   }
@@ -594,16 +638,33 @@ router.patch('/paths/:pathId/retry', async (req, res, next) => {
       });
     }
 
+    // 本次要下发的重建请求（只读查询，先建好再预检：预检判的就是它实际携带的凭证）
+    const storedGoalRequest = buildStoredGoalPathRequest(path)
+      || await buildGoalPathRequestFromConversation(path);
+
+    // #227 闸门预检（必须在认领 run 之前）：既有路径的豁免前提是「本次请求携带的 goal 凭证」
+    // 或「路径自身携带服务端 goal 判定」；空壳路径（POST /paths 任意文本）在这里 422、
+    // 不认领 run、不落库。凭证取「本次真正下发的那一个」（请求体优先，回落模板存储）。
+    const retrySourceConversationId = typeof req.body?.sourceConversationId === 'string' && req.body.sourceConversationId.trim()
+      ? req.body.sourceConversationId.trim()
+      : (extractStoredSourceConversationId(path.aiPromptTemplate) || null);
+    const existingPathEvidence = await assertExistingPathGoalTriageAllowed(path, retrySourceConversationId);
+
     const runId = await learningService.claimPathCoreGeneration(
       pathId,
       retry.expectedActiveGenerationRunId
     );
 
-    const storedGoalRequest = buildStoredGoalPathRequest(path)
-      || await buildGoalPathRequestFromConversation(path);
+    // 与预检用同一个凭证 id 下发，保证「预检放行 = coordinator 闸门放行」（否则会出现
+    // 「200 已返回、后台却被闸门拦下」的静默失败）。
+    const dispatchedConversationId = retrySourceConversationId || storedGoalRequest?.sourceConversationId;
 
     if (storedGoalRequest) {
-      pathOrchestrator.runGoalAsync({ ...storedGoalRequest, generationRunId: runId }, {
+      pathOrchestrator.runGoalAsync({
+        ...storedGoalRequest,
+        sourceConversationId: dispatchedConversationId,
+        generationRunId: runId
+      }, {
         onError: async (error) => {
           logger.error(`重试生成路径失败：${pathId}`, error);
           await learningService.markActiveGenerationFailed(pathId, error, runId);
@@ -611,14 +672,14 @@ router.patch('/paths/:pathId/retry', async (req, res, next) => {
       });
     } else {
       // 兜底：非 Goal 来源或旧数据缺少正式入口时，退回裸 Path 输入重试。
-      const sourceConversationId = extractStoredSourceConversationId(path.aiPromptTemplate);
       pathOrchestrator.runAsync({
         userId,
         description: path.description,
         subject: path.subject,
         deadline: path.deadline || undefined,
         deadlineText: path.deadlineText || undefined,
-        sourceConversationId,
+        sourceConversationId: dispatchedConversationId,
+        goalTriage: existingPathEvidence,
         existingPathId: pathId,
         generationRunId: runId,
         userProfile: {}
@@ -637,6 +698,20 @@ router.patch('/paths/:pathId/retry', async (req, res, next) => {
     });
   } catch (error: any) {
     if (sendPathMutationConflict(res, error)) return;
+    if (sendGoalTriageRejection(res, error)) return;
+    // #238：retryPathEnrichment 抛出的「主结构尚未完成 / 阶段任务仍在生成中 / 已准备完成」
+    // 都是「当前状态不能重试」，与 /retry-stage-design（:1249-1259）同一语义、同一句话。
+    // 此前这里只映射 409/422，其余落到 next(error) → http-app 的 500 INTERNAL_ERROR。
+    if (
+      error.message === '学习路径主结构尚未完成，暂不能继续生成阶段任务'
+      || error.message === '阶段任务仍在生成中，请稍后查看'
+      || error.message === '阶段任务已经准备完成，无需重试'
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: { message: error.message }
+      });
+    }
     next(error);
   }
 });
@@ -645,7 +720,7 @@ router.patch('/paths/:pathId/retry', async (req, res, next) => {
 // 支持用户侧"补充说明"（adjustments）：
 //   - 无学习进度（全 todo）→ 整路径重建（replace-path），补充说明注入 goal 请求供 LLM 重新规划
 //   - 有已完成任务（completed，无 in_progress）→ 收敛为重设计当前活动阶段（replan-stage），
-//     补充说明作为 reason 传给 stage-designer，已完成任务保留冻结
+//     补充说明作为 reason 传给 path-task-design，已完成任务保留冻结
 //   - 有 in_progress 任务或未结束课堂 → 409 拦截，提示先结束课堂
 router.post('/paths/:pathId/regenerate', llmGenerateUserLimiter, async (req, res, next) => {
   try {
@@ -682,15 +757,18 @@ router.post('/paths/:pathId/regenerate', llmGenerateUserLimiter, async (req, res
     // 已完成任务的历史课堂/记录仍保留在库中（孤儿化），新路径从头规划；
     // 进行中任务与未结束课堂依旧拦截（需先结束/放弃当前任务）。
     if (isRebuildAll) {
-      // 前置校验：有进行中任务 → 直接 409（整建不能丢未完成的进行中进度，用户需先结束或放弃）
+      // 前置校验：有进行中任务 → 409，并尽可能附带挡路课堂清单供前端一键收尾后重试 rebuild-all
       if (hasInProgress) {
+        const blockingSessions = await openSessionClearanceService.listBlocking({ pathId, userId });
         return sendPathMutationConflict(res, Object.assign(
           new Error('当前任务尚未结束，请先完成、暂停或放弃当前任务后再整条重建'),
-          { status: 409, code: 'PATH_MUTATION_HAS_IN_PROGRESS' }
+          {
+            status: 409,
+            code: 'PATH_MUTATION_HAS_IN_PROGRESS',
+            ...(blockingSessions.length > 0 ? { details: { sessions: blockingSessions } } : {})
+          }
         ));
       }
-      const runId = await learningService.claimPathCoreGeneration(pathId, path.activeGenerationRunId, { allowCompleted: true });
-
       // 重建必须回灌 goal 结构化画像：只带 description 时规划器仅看得到污染单行
       // （surfaceGoal=原文拼接、conversationHistory=0、confirmedProposal 丢失），
       // 实测产出纯认知脚手架、零学科内容（半年英语/社交路径两案，2026-09-26）。
@@ -705,9 +783,24 @@ router.post('/paths/:pathId/regenerate', llmGenerateUserLimiter, async (req, res
       }
       rebuiltGoalRequest = rebuiltGoalRequest || buildStoredGoalPathRequest(path, adjustments);
 
+      // #227 闸门预检（必须在认领 run 之前）：整条重建此前只因「带 existingPathId」就整条
+      // 跳过唯一守卫，而 POST /paths 能用任意文本建出无 goal 产物的空壳路径——
+      // 于是「建空壳 → rebuild-all」两步就能拿到 4 里程碑/20 任务的完整可学路径。
+      // 现在豁免前提是「这条路径自身携带服务端 goal 判定」，或本次调用补服务端凭证（#222）。
+      const rebuildSourceConversationId = typeof req.body?.sourceConversationId === 'string' && req.body.sourceConversationId.trim()
+        ? req.body.sourceConversationId.trim()
+        : (extractStoredSourceConversationId(path.aiPromptTemplate) || null);
+      const existingPathEvidence = await assertExistingPathGoalTriageAllowed(path, rebuildSourceConversationId);
+
+      const runId = await learningService.claimPathCoreGeneration(pathId, path.activeGenerationRunId, { allowCompleted: true });
+
+      // 与预检用同一个凭证 id 下发，保证「预检放行 = coordinator 闸门放行」。
+      const dispatchedConversationId = rebuildSourceConversationId || rebuiltGoalRequest?.sourceConversationId;
+
       if (rebuiltGoalRequest) {
         pathOrchestrator.runRebuildFromGoalAsync({
           ...rebuiltGoalRequest,
+          sourceConversationId: dispatchedConversationId,
           adjustments: adjustments || undefined,
           existingPathId: pathId,
           generationRunId: runId,
@@ -725,7 +818,6 @@ router.post('/paths/:pathId/regenerate', llmGenerateUserLimiter, async (req, res
           }
         });
       } else {
-        const sourceConversationId = extractStoredSourceConversationId(path.aiPromptTemplate);
         // 基底用原始用户目标（goalFinalPayload.rawGoal / 会话 description），
         // 避免用已被历次重建污染的 path.description 造成「（整条重建）（整条重建）…」嵌套累积
         const parsedPromptTemplate = parsePromptTemplate(path.aiPromptTemplate);
@@ -742,7 +834,8 @@ router.post('/paths/:pathId/regenerate', llmGenerateUserLimiter, async (req, res
           subject: path.subject || undefined,
           deadline: path.deadline || undefined,
           deadlineText: path.deadlineText || undefined,
-          sourceConversationId,
+          sourceConversationId: dispatchedConversationId,
+          goalTriage: existingPathEvidence,
           existingPathId: pathId,
           generationRunId: runId,
           userProfile: {
@@ -805,27 +898,41 @@ router.post('/paths/:pathId/regenerate', llmGenerateUserLimiter, async (req, res
     }
 
     // 无学习进度 → 整路径重建（现有 replace-path 语义），补充说明注入 goal 请求
-    const runId = await learningService.claimPathCoreGeneration(pathId, path.activeGenerationRunId);
-
     const storedGoalRequest = buildStoredGoalPathRequest(path, adjustments)
       || await buildGoalPathRequestFromConversation(path);
 
+    // #227 闸门预检（必须在认领 run 之前）：同 rebuild-all，豁免前提是「本次请求携带的
+    // goal 凭证」或「路径自身携带服务端 goal 判定」；空壳路径在这里 422、零落库。
+    const regenerateSourceConversationId = typeof req.body?.sourceConversationId === 'string' && req.body.sourceConversationId.trim()
+      ? req.body.sourceConversationId.trim()
+      : (extractStoredSourceConversationId(path.aiPromptTemplate) || null);
+    const existingPathEvidence = await assertExistingPathGoalTriageAllowed(path, regenerateSourceConversationId);
+
+    const runId = await learningService.claimPathCoreGeneration(pathId, path.activeGenerationRunId);
+
+    // 与预检用同一个凭证 id 下发，保证「预检放行 = coordinator 闸门放行」。
+    const dispatchedConversationId = regenerateSourceConversationId || storedGoalRequest?.sourceConversationId;
+
     if (storedGoalRequest) {
-      pathOrchestrator.runGoalAsync({ ...storedGoalRequest, generationRunId: runId }, {
+      pathOrchestrator.runGoalAsync({
+        ...storedGoalRequest,
+        sourceConversationId: dispatchedConversationId,
+        generationRunId: runId
+      }, {
         onError: async (error) => {
           logger.error(`重新生成学习路径失败：${pathId}`, error);
           await learningService.markActiveGenerationFailed(pathId, error, runId);
         }
       });
     } else {
-      const sourceConversationId = extractStoredSourceConversationId(path.aiPromptTemplate);
       pathOrchestrator.runAsync({
         userId,
         description: path.description || path.title || path.name || '个性化学习路径',
         subject: path.subject || undefined,
         deadline: path.deadline || undefined,
         deadlineText: path.deadlineText || undefined,
-        sourceConversationId,
+        sourceConversationId: dispatchedConversationId,
+        goalTriage: existingPathEvidence,
         existingPathId: pathId,
         generationRunId: runId,
         userProfile: {
@@ -848,6 +955,7 @@ router.post('/paths/:pathId/regenerate', llmGenerateUserLimiter, async (req, res
     });
   } catch (error: any) {
     if (sendPathMutationConflict(res, error)) return;
+    if (sendGoalTriageRejection(res, error)) return;
     next(error);
   }
 });
@@ -1200,6 +1308,39 @@ const resolveTaskCompletionSource = (req: express.Request): TaskCompletionSource
   return 'human-ui';
 };
 
+/**
+ * 任务结算的课堂契约门（2026-11-19）：与 `SessionFinalizationService.finalize(complete_task)`
+ * **同源同口径**——都走 `evaluateLessonContractGate`。
+ *
+ * 背景：本端点原先直接 `completeTask`，程序化调用方（learning-api / 脚本 / blackbox）可以在
+ * 契约未达成时把任务刷成完成，绕开课堂里的 409 门。完成权威必须只有一个：未达成 → 409。
+ *
+ * 判定对象：
+ * - 请求带 `teachingSessionId`（blackbox 补记通道）→ 用该课堂；
+ * - 未带 → 用本任务最近一节**正课**（tutor）；复习/延伸课不是任务完成课，不参与判定。
+ * - 无课堂（纯路径任务）或旧会话无持久化契约 → 不阻断（enforced=false）。
+ */
+async function assertLessonContractMetForTaskCompletion(input: {
+  userId: string;
+  taskId: string;
+  teachingSessionId?: string | null;
+}): Promise<void> {
+  const session = input.teachingSessionId
+    ? await teachingSessionRepository.getById(input.teachingSessionId)
+    : await teachingSessionRepository.findLatestTutorSession(input.userId, input.taskId);
+  if (!session) return;
+  if (session.userId !== input.userId) return;
+  if (session.mode === 'review' || session.mode === 'extension') return;
+  const gate = evaluateLessonContractGate(session.teachingState as Record<string, any> | null);
+  if (!gate.enforced || gate.met) return;
+  const error = new Error(
+    `本课还有契约目标未达成：${gate.reasons.join('；') || '尚无课堂证据'}。可以继续作答/检查点，或选择「结束学习（不计入完成）」。`
+  );
+  (error as { code?: string; status?: number }).code = 'LESSON_CONTRACT_NOT_MET';
+  (error as { status?: number }).status = 409;
+  throw error;
+}
+
 // 完成任务
 router.post('/tasks/:taskId/complete', async (req, res, next) => {
   try {
@@ -1208,6 +1349,13 @@ router.post('/tasks/:taskId/complete', async (req, res, next) => {
 
     const data = completeTaskSchema.parse(req.body);
 
+    // 完成权威收口：与课堂 finalize 同一道门；未达成直接 409，不进入结算。
+    await assertLessonContractMetForTaskCompletion({
+      userId,
+      taskId,
+      teachingSessionId: data.teachingSessionId ?? null,
+    });
+
     const task = await learningService.completeTask({
       taskId,
       userId,
@@ -1215,6 +1363,14 @@ router.post('/tasks/:taskId/complete', async (req, res, next) => {
       subjectiveDifficulty: data.subjectiveDifficulty,
       notes: data.notes,
       completionSource: resolveTaskCompletionSource(req),
+      // #147（回归 #204）：blackbox VL 先 endTeaching(end_only) 再走本端点——会话已闭合，
+      // 本次完成不会再产出 lesson:completed；带上会话 id 让事件消费者跳过重复刷新，并由
+      // sessionClosedBeforeCompletion 让 completeTask 补做一次 eager 刷新（否则本路
+      // 不传 sessionId 时 eager + 消费者会双刷同一投影键）。「已闭合」前提由紧随其后的
+      // recordDirectTaskCompletion 强制（未闭合会以 FINALIZATION_SESSION_NOT_CLOSED 拒绝）。
+      ...(data.teachingSessionId
+        ? { sessionId: data.teachingSessionId, sessionClosedBeforeCompletion: true }
+        : {}),
     });
 
     // P1-3：blackbox VL 先 endTeaching(end_only) 再走本端点结算任务；
@@ -1252,6 +1408,14 @@ router.post('/tasks/:taskId/complete', async (req, res, next) => {
       return res.status(403).json({
         success: false,
         error: { message: error.message }
+      });
+    }
+
+    // 课堂契约门：业务性拒绝（不是服务端错误），按 409 直接返回，避免落进全局 500 日志通道。
+    if (error.code === 'LESSON_CONTRACT_NOT_MET') {
+      return res.status(409).json({
+        success: false,
+        error: { message: error.message, code: 'LESSON_CONTRACT_NOT_MET', status: 409 }
       });
     }
 

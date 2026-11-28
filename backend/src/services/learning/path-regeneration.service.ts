@@ -11,6 +11,7 @@ import { logger } from '../../utils/logger'
 import { findGoalConversationForPathSummary } from './learning-routes.repo'
 import { buildGoalPathVisibleSummary } from './goal-path-visible-summary'
 import { resolveLearnerLoadProfileFromCollectedData } from './learner-load-profile'
+import { assertExistingPathGoalTriageAllowed } from './goal-triage-evidence'
 import learningService from './learning.service'
 
 export interface RegenerablePath {
@@ -21,6 +22,8 @@ export interface RegenerablePath {
   description?: string | null
   subject?: string | null
   aiPromptTemplate?: string | null
+  /** 服务端生成管线建的路径标记（#227：存量失败占位救援档需要，用户建的空壳为 false） */
+  aiGenerated?: boolean | null
   activeGenerationRunId?: string | null
   deadline?: Date | null
   deadlineText?: string | null
@@ -67,6 +70,33 @@ export function extractStoredSourceConversationId(aiPromptTemplate?: string | nu
   return undefined
 }
 
+/**
+ * 重生成锁快照（资料跟路径生成走）：从原路径模板的资料 pack 快照提取 materialId 集合，
+ * 作为显式挂载列表回传给 path.coordinator——重试/重生成/重建不再重新扫库，
+ * 同一条路径的资料集在其生命周期内保持稳定（重扫会因资料库变化悄悄换掉路径资料）。
+ * 模板没有资料 pack（或全无 materialId）时返回 undefined：不携带字段 = 沿用存量自动语义。
+ */
+export function extractPathMaterialIds(parsed: Record<string, any> | null | undefined): string[] | undefined {
+  if (!parsed) return undefined
+  const candidates = [
+    parsed?.sceneFraming?.normalizedInput?.resources?.materials,
+    parsed?.normalizedInput?.resources?.materials,
+    parsed?.normalizedInputSnapshot?.resources?.materials,
+  ]
+  for (const list of candidates) {
+    if (!Array.isArray(list)) continue
+    const ids: string[] = []
+    for (const entry of list) {
+      const materialId = typeof entry?.pack?.materialId === 'string'
+        ? entry.pack.materialId
+        : (typeof entry?.materialId === 'string' ? entry.materialId : null)
+      if (materialId && !ids.includes(materialId)) ids.push(materialId)
+    }
+    if (ids.length > 0) return ids
+  }
+  return undefined
+}
+
 export function buildStoredGoalPathRequest(path: RegenerablePath, adjustments?: string | null) {
   const parsed = parsePromptTemplate(path.aiPromptTemplate)
   const goalFinalPayload = parsed?.goalFinalPayload && typeof parsed.goalFinalPayload === 'object'
@@ -76,6 +106,14 @@ export function buildStoredGoalPathRequest(path: RegenerablePath, adjustments?: 
   if (!goalFinalPayload) {
     return null
   }
+
+  // 澄清契约（2026-11-24）：重试/重生成沿用原契约。此前只带 visibleSummary + 旧身份标签，
+  // 契约在重生成时被丢掉 ⇒ rationale 闸门失效、路径退回无契约旧轨。
+  const clarification = (goalFinalPayload as any).clarification
+    ?? parsed?.sceneFraming?.normalizedInput?.clarification
+    ?? parsed?.normalizedInput?.clarification
+    ?? parsed?.normalizedInput?.normalizedInput?.clarification
+    ?? null
 
   return {
     userId: path.userId,
@@ -96,6 +134,17 @@ export function buildStoredGoalPathRequest(path: RegenerablePath, adjustments?: 
     goalHandoffFields: goalFinalPayload.goalHandoffFields && typeof goalFinalPayload.goalHandoffFields === 'object'
       ? goalFinalPayload.goalHandoffFields
       : undefined,
+    ...(clarification ? { clarification } : {}),
+    // 重生成锁快照（资料跟路径生成走）：优先读 goalFinalPayload.materialIds（显式挂载随
+    // GoalPathRequest 持久化，失败占位路径重试时 packs 尚未写入），回落到资料 pack 快照。
+    // 显式空数组必须原样保留（[] = 显式不挂载，重生成零注入，不得回退扫库）；
+    // 两者皆无（老模板且零资料注入）=不携带字段，保持存量自动语义。
+    ...(() => {
+      const storedIds = Array.isArray(goalFinalPayload.materialIds)
+        ? goalFinalPayload.materialIds.map((id: unknown) => String(id || '').trim()).filter(Boolean)
+        : extractPathMaterialIds(parsed);
+      return storedIds !== undefined ? { materialIds: storedIds } : {};
+    })(),
   }
 }
 
@@ -137,21 +186,37 @@ export async function buildGoalPathRequestFromConversation(path: RegenerablePath
     finalUserVisible: typeof collectedData.finalUserVisible === 'string' ? collectedData.finalUserVisible : undefined,
     structuredData: (collectedData as any)?.structuredData || null,
     learnerLoadProfile: resolveLearnerLoadProfileFromCollectedData(collectedData),
+    // 澄清契约（2026-11-24）：会话存档里有就沿用，重生成不得退回无契约旧轨。
+    ...((collectedData as any)?.clarification ? { clarification: (collectedData as any).clarification } : {}),
     prerequisiteCheckResults: Array.isArray(collectedData.understanding?.prerequisiteCheckResults)
       ? collectedData.understanding.prerequisiteCheckResults
       : null,
+    // 重生成锁快照：沿用原路径注入的资料集（显式口径），不再重新扫库
+    ...(extractPathMaterialIds(parsePromptTemplate(path.aiPromptTemplate))
+      ? { materialIds: extractPathMaterialIds(parsePromptTemplate(path.aiPromptTemplate)) }
+      : {}),
   }
 }
 
 /**
  * 认领一次 core 生成并按「目标画像优先」的链路重跑主结构。
  * 调用方负责前置状态校验（失败态/无进度）与审计；这里只做认领 + 触发。
+ *
+ * #227：认领前先过既有路径的 goal 闸门（豁免前提是「这条路径自身携带服务端产出
+ * 的 goal 判定」，或它自己存的来源会话凭证）——与 `pathOrchestrator.generate`
+ * 里那道唯一闸门同口径，前置只是为了让调用方拿到明确错误，而不是
+ * 「返回成功、路径却在后台被闸门拦下并记成失败」。
  */
 export async function regeneratePathCoreFromStoredGoal(
   path: RegenerablePath,
   options: { adjustments?: string | null } = {}
 ): Promise<{ runId: string; mode: 'goal' | 'fallback' }> {
   const adjustments = options.adjustments ?? null
+  await assertExistingPathGoalTriageAllowed(
+    path,
+    extractStoredSourceConversationId(path.aiPromptTemplate) ?? null,
+  )
+
   const runId = await learningService.claimPathCoreGeneration(path.id, path.activeGenerationRunId ?? null)
 
   const onError = async (error: unknown) => {

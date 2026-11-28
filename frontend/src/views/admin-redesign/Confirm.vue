@@ -1,17 +1,20 @@
 <template>
   <Teleport to="body">
-    <div v-if="confirmState.open" ref="maskRef" class="mk-modal">
+    <div v-if="confirmState.open" ref="maskRef" class="mk-modal mk-modal--confirm">
       <div
         ref="panelRef"
         class="mk-confirm"
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="mk-confirm-title"
+        aria-describedby="mk-confirm-msg"
       >
         <!-- 结构 = 原型 openConfirm（newui .modal）：ovl__head（shield 图标 + 标题）/
              ovl__body 正文 / ovl__foot（取消左、危险确认右，均右对齐）三段贴边排布 -->
         <div class="mk-confirm__head">
           <svg
+            class="mk-confirm__icon"
+            :class="{ 'mk-confirm__icon--danger': confirmState.danger }"
             viewBox="0 0 24 24"
             width="18"
             height="18"
@@ -23,11 +26,15 @@
             aria-hidden="true"
           >
             <path d="M12 3l7 3v5.5c0 4.4-3 7.6-7 9.5-4-1.9-7-5.1-7-9.5V6z" />
+            <!-- 盾形里补一个感叹号（2026-11-02 评审）：此前只有一圈中空外轮廓，
+                 看不出是警示图标；颜色只随危险档变化，普通确认仍保持中性 -->
+            <path d="M12 8.4v4.2" />
+            <circle cx="12" cy="15.6" r="0.9" fill="currentColor" stroke="none" />
           </svg>
           <h2 id="mk-confirm-title" class="mk-confirm__title">{{ confirmState.title }}</h2>
         </div>
         <div class="mk-confirm__body">
-          <p class="mk-confirm__msg">{{ confirmState.message }}</p>
+          <p id="mk-confirm-msg" class="mk-confirm__msg">{{ confirmState.message }}</p>
           <label v-if="confirmState.input" class="mk-confirm__input">
             <span>{{ confirmState.input.label }}</span>
             <input
@@ -103,10 +110,10 @@ function confirm() {
   background: var(--mk-surface);
   box-shadow: var(--mk-shadow-modal);
   display: grid;
-  animation: mk-pop-in 0.18s cubic-bezier(0.2, 0.7, 0.3, 1);
+  animation: mk-pop-in var(--mk-dur) var(--mk-ease-out);
 }
 @keyframes mk-pop-in {
-  from { transform: translateY(8px) scale(0.98); opacity: 0.4; }
+  from { transform: translateY(8px) scale(0.98); opacity: 0; }
   to { transform: none; opacity: 1; }
 }
 .mk-confirm__head {
@@ -117,6 +124,8 @@ function confirm() {
   border-bottom: 1px solid var(--mk-line);
 }
 .mk-confirm__head svg { flex: none; }
+/* 危险确认：图标与标题同取警示色，与普通确认区分（图标形状本身已带感叹号） */
+.mk-confirm__icon--danger { color: var(--mk-red, #dc2626); }
 .mk-confirm__title { margin: 0; font-size: var(--mk-fs-16); font-weight: 700; }
 .mk-confirm__body {
   padding: 16px;
@@ -129,6 +138,8 @@ function confirm() {
   line-height: 1.7;
   color: var(--mk-muted);
   white-space: pre-wrap;
+  /* 正文常点名对象（20 位 ID / 邮箱 / URL）：不可断开的长串会把 480px 卡片顶出横向溢出 */
+  overflow-wrap: anywhere;
 }
 .mk-confirm__input { display: grid; gap: 6px; }
 .mk-confirm__input span { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted); }
@@ -185,6 +196,9 @@ function confirm() {
   place-items: center;
   padding: 20px;
 }
+/* 二次确认比普通弹层高一档：它常从弹层内部发起（如「注册设置」关注册 / 开配额），
+   同层时会按注入顺序被那个弹层盖住。双类选择器稳压 .mk-modal 的 0,1,0。 */
+.mk-modal.mk-modal--confirm { z-index: var(--mk-z-confirm, 340); }
 .mk-btn {
   padding: 5px 14px;
   border-radius: var(--mk-radius-md);

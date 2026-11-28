@@ -130,8 +130,12 @@ export function stageBadgeCls(s: string | null | undefined): string {
 export function sessionStatusBadgeCls(s: string | null | undefined): string {
   const key = String(s || '').toLowerCase()
   if (key === 'completed' || key === 'done' || key === 'succeeded' || key === 'success') return 'mk-badge--ok'
-  if (key === 'failed' || key === 'timeout' || key === 'finalization_failed' || key === 'discarded') return 'mk-badge--bad'
+  if (key === 'failed' || key === 'timeout' || key === 'finalization_failed') return 'mk-badge--bad'
   if (key === 'active' || key === 'initializing' || key === 'finalizing' || key === 'running' || key === 'in_progress' || key === 'started') return 'mk-badge--info'
+  /* 已废弃 = 生命周期归档（同一任务重开后会留下大量这种会话），不是故障：
+     与失败/超时同用红胶囊时，一屏 10 条红色里分不出"真出事了"和"这条被重开顶掉了"。
+     降为中性灰，红色只留给失败族（2026-11-02 评审 R14）。 */
+  if (key === 'discarded') return 'mk-badge--muted'
   if (key === 'superseded' || key === 'paused') return 'mk-badge--warn'
   return 'mk-badge--muted'
 }
@@ -262,15 +266,17 @@ export function sessionProgressPct(p: SessionProgress | null | undefined): numbe
   return Math.max(0, Math.min(100, pct))
 }
 
-/** 教学会话进度文本：进行中「任务 x/y」；中断「中断于 x/y」；完成「结束于 x/y」。
+/** 教学会话进度文本：进行中「任务 x/y」；中断「中断于任务 x/y」；完成「结束于任务 x/y」。
  *  终态不再只说「已完成」——那与状态列同词，且会让人以为任务做到了最后一格；
- *  进度列只回答「结束在哪一格」。无进度数据 → —。 */
+ *  进度列只回答「结束在哪一格」。无进度数据 → —。
+ *  2026-11-02 P2-4：终态原先写「结束于 3/5」，裸 x/y 与同屏「阶段」列的「里程碑 1/3」
+ *  长得一个样，两个分母只能靠悬停分辨——三种状态的可见文本因此都要带上单位「任务」。 */
 export function sessionProgressText(p: SessionProgress | null | undefined, status?: string | null): string {
   if (!p || !Number.isFinite(p.totalTasks) || p.totalTasks <= 0) return '—'
   const pos = `${Math.min(Math.max(p.taskIndex, 0), p.totalTasks)}/${p.totalTasks}`
   const st = String(status || '').toLowerCase()
-  if (st === 'completed' || st === 'succeeded') return `结束于 ${pos}`
-  if (['failed', 'timeout', 'finalization_failed', 'discarded', 'superseded'].includes(st)) return `中断于 ${pos}`
+  if (st === 'completed' || st === 'succeeded') return `结束于任务 ${pos}`
+  if (['failed', 'timeout', 'finalization_failed', 'discarded', 'superseded'].includes(st)) return `中断于任务 ${pos}`
   return `任务 ${pos}`
 }
 
@@ -292,12 +298,15 @@ export function sessionProgressDone(status?: string | null): boolean {
 /** 进度列 hover 的任务位置短语（教学会话列表 / 学习者明细共用一句措辞）。
  *  taskIndex 是 1-based（teaching-session-progress.service），**0 = 会话结束时还没定位到
  *  具体任务**（未开始或数据缺失）；旧实现 clamp 成「第 1 个任务」，与同一行的可见文本
- *  「结束于 0/4」自相矛盾——0 就如实说是没进到任务，不硬凑成第 1 个。 */
+ *  「结束于任务 0/4」自相矛盾——0 就如实说是没进到任务，不硬凑成第 1 个。 */
 export function sessionTaskPositionText(p: SessionProgress | null | undefined): string {
   if (!p || !Number.isFinite(p.totalTasks) || p.totalTasks <= 0) return ''
   const total = p.totalTasks
-  if (!Number.isFinite(p.taskIndex) || p.taskIndex <= 0) return `未进入具体任务（共 ${total} 个）`
-  return `第 ${Math.min(p.taskIndex, total)} 个任务（共 ${total} 个）`
+  /* 2026-11-11（困惑测试 #28）：分母是**当前阶段（里程碑）内**的任务数，而详情页座舱的
+     「任务 0/21」是整条路径。两个数都正确、都没有口径词，同屏出现时读成互相矛盾。
+     这里把「本阶段」写进文案；座舱侧对称标「全路径」。 */
+  if (!Number.isFinite(p.taskIndex) || p.taskIndex <= 0) return `未进入具体任务（本阶段共 ${total} 个）`
+  return `第 ${Math.min(p.taskIndex, total)} 个任务（本阶段共 ${total} 个）`
 }
 
 /** 进度列 hover 全文：任务位置（+ 可选里程碑定位）。
@@ -383,7 +392,7 @@ export function closureSourceText(source: string | null | undefined): string {
 /**
  * 任务类型枚举 → 中文（全站单源，2026-10-07 审核 F2-2）。
  *
- * 枚举单源 = 后端 `NEW_PATH_TASK_TYPES`（learning.constants.ts:17）+ stage-designer 的 7 类认知弧
+ * 枚举单源 = 后端 `NEW_PATH_TASK_TYPES`（learning.constants.ts:17）+ path-task-design 的 7 类认知弧
  * （acquire→deconstruct→diagnose→model→execute→refine→consolidate），另含旧 4 类
  * （reading/practice/project/quiz）与 PathDetail 沿用的 reflection/assessment。
  * 未命中枚举回退「—」，原文由 taskTypeTitle 进 title（不裸直出英文枚举，也不猜词）。
@@ -411,10 +420,13 @@ export function taskTypeText(t: string | null | undefined): string {
   return TASK_TYPE_TEXT[key] || '—'
 }
 
-/** 任务类型 title 披露：仅未知枚举时给出原文（命中字典不重复标注） */
+/** 任务类型 title 披露：命中字典给「任务类型「X」」框架（与筛选条「课型」区分），
+ *  未知枚举给原文（不裸直出英文枚举，也不猜词）。 */
 export function taskTypeTitle(t: string | null | undefined): string | undefined {
   const key = String(t || '')
-  return key && !TASK_TYPE_TEXT[key] ? `任务类型原文：${key}` : undefined
+  if (!key) return undefined
+  const label = TASK_TYPE_TEXT[key]
+  return label ? `任务类型「${label}」` : `任务类型原文：${key}`
 }
 
 /**
@@ -451,7 +463,6 @@ export const ACT_AUTOPILOT_STOP = '暂停虚拟会话自动驾驶'
 export const ACT_PROMPT_EVAL_RUN = '运行 Prompt 评估'
 export const ACT_PROMPT_COMPILE_CORE = '编译 Prompt 核心'
 export const ACT_PROMPT_PUBLISH_CORE = '发布 Prompt 核心'
-export const ACT_SKILL_AUTHOR_DRAFT = '生成 Skill 草稿'
 
 /** 操作审计 action → 中文；未知值回退原文 */
 const ACTION_TEXT: Record<string, string> = {
@@ -502,7 +513,6 @@ const ACTION_TEXT: Record<string, string> = {
   'prompt-eval-run': ACT_PROMPT_EVAL_RUN,
   'prompt-compile-core': ACT_PROMPT_COMPILE_CORE,
   'prompt-publish-core': ACT_PROMPT_PUBLISH_CORE,
-  'skill-author-draft': ACT_SKILL_AUTHOR_DRAFT,
   'achievement-grant': '授予成就',
   // 低频虚拟学习者/配置类接口（P2-16 补齐）
   'virtual-card-clone': '卡派生虚拟学习者',
@@ -564,7 +574,6 @@ const PATH_ACTION_RULES: Array<[RegExp, string]> = [
   [/\/prompt-lab\/compile-core$/, ACT_PROMPT_COMPILE_CORE],
   [/\/prompt-lab\/publish-core$/, ACT_PROMPT_PUBLISH_CORE],
   [/\/prompt-workbench\/compile-core$/, ACT_PROMPT_COMPILE_CORE],
-  [/\/skill-author\/draft$/, ACT_SKILL_AUTHOR_DRAFT],
   [/\/achievements\/grant$/, '授予成就'],
   // 投影令牌
   [/\/projection-access-grants\/[^/]+\/projection-token$/, '生成投影访问令牌']
@@ -603,7 +612,7 @@ export function actionText(s: string | null | undefined): string {
   return ACTION_TEXT[key] || String(s || '')
 }
 
-/** 审计目标类型 → 中文；未知值回退原文 */
+/** 审计目标类型 → 中文；未知值回退原文（回退即漏译，新增 targetType 时应补进来） */
 const TARGET_TEXT: Record<string, string> = {
   user: '用户',
   announcement: '公告',
@@ -613,7 +622,17 @@ const TARGET_TEXT: Record<string, string> = {
   // 2026-10-24：插件启停写审计后，目标类型此前回退成英文 plugin
   plugin: '插件',
   // 2026-10-26：模型供应商的增删改审计此前把 model-provider 原样印在「目标类型」列
-  'model-provider': '模型供应商'
+  'model-provider': '模型供应商',
+  // 2026-11-02 评审：同一列里中英混排。以下取值由后端各路由的 setAuditAction 写入
+  // （api-config / learning-content / prompt-lab / mcp / infra-models / notifications / skill-model-configs），
+  // 漏一条就在「目标类型」列直出英文键名
+  skill: '技能',
+  'skill-model-config': '技能模型配置',
+  'learning-path': '学习路径',
+  'api-config': '接入配置',
+  'infra-models': '基础模型',
+  'mcp-tool': 'MCP 工具',
+  notification: '站内通知'
 }
 
 export function targetTypeText(s: string | null | undefined): string {

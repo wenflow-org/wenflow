@@ -3,11 +3,10 @@
     <V2Nav />
 
     <main class="detail__main">
-      <!-- 面包屑 -->
+      <!-- 面包屑：只留返回链。当前页名紧接在下方的 hero h1 里原样出现，
+           再在面包屑尾巴复读一遍就是同一行字连出两次（2026-11-25 全站走查）。 -->
       <div class="crumbs">
         <router-link to="/learning-paths" class="crumbs__back">‹ 路径列表</router-link>
-        <span class="crumbs__sep">/</span>
-        <span class="crumbs__current">{{ pathTitle || '路径详情' }}</span>
       </div>
 
       <!-- 加载 -->
@@ -33,12 +32,12 @@
         <section v-if="lifecycle && lifecycle.phase !== 'ready'" class="genbar card" :class="`genbar--${lifecycleFailed ? 'failed' : 'working'}`">
           <template v-if="lifecycleFailed">
             <div class="genbar__text">
-              <strong>{{ lifecycle.retryType === 'stage_design' ? '课程准备失败' : '路径生成失败' }}</strong>
-              <p>{{ lifecycle.errorMessage || '目标和已确认信息已保留，重试一般能成功。' }}</p>
+              <strong>{{ retryCopy.title }}</strong>
+              <p><template v-if="canLearn">已就绪的阶段可以继续学习。</template>{{ retryCopy.reason }}</p>
             </div>
             <button type="button" class="btn-primary" :class="{ 'btn-primary--off': retrying }" @click="doRetry">
               <span v-if="retrying" class="spinner spinner--sm"></span>
-              {{ retrying ? '正在重新生成…' : (lifecycle.retryType === 'stage_design' ? '重新准备课程' : '重新生成路径') }}
+              {{ retrying ? retryCopy.pending : retryCopy.action }}
             </button>
           </template>
           <template v-else>
@@ -58,6 +57,7 @@
           <div class="hero__main">
             <div class="hero__tags">
               <span class="badge" :class="badgeCls">{{ badgeText }}</span>
+              <span v-if="topologyLabel" class="badge badge--topology">{{ topologyLabel }}</span>
             </div>
             <h1>{{ pathTitle }}</h1>
             <p
@@ -80,9 +80,18 @@
               <span v-if="lifecyclePreparing && !lifecycleFailed" class="metric"><b>准备中</b>课程与任务</span>
               <template v-else-if="!lifecyclePreparing">
                 <span class="metric"><b>{{ currentStageNo }} / {{ stages.length || '?' }}</b>当前阶段</span>
-                <span class="metric"><b>{{ lessonCount ? `${lessonCount} 节课 · 约 ${path.estimatedHours} 小时` : '—' }}</b>已备好</span>
+                <span class="metric"><b>{{ lessonCount ? `${lessonCount} 节课` : '—' }}</b>已备好</span>
               </template>
               <span v-if="path.deadlineText" class="metric"><b>{{ path.deadlineText }}</b>目标周期</span>
+              <span v-if="designActive && canLearn" class="metric"><b>后续</b>课程正在准备</span>
+            </div>
+            <!-- 终局交付物（2026-11-18 方向五）：把「上课打卡」讲成「攒成果」。
+                 取用户确认方案时定下的 firstDeliverable；旧路径没有该字段时不显示。 -->
+            <!-- 交付物收紧成一行（2026-11-25 走查）：原大框 + 「N 个阶段都朝这份成果收口」
+                 与右栏「设计意图 · 预计产出」重复；现在只留标题行，完整值进 title。 -->
+            <div v-if="finalDeliverable" class="hero__deliverable">
+              <span class="hero__deliverable-tag">走完会拿到</span>
+              <p class="hero__deliverable-line" :title="finalDeliverable">{{ finalDeliverable }}</p>
             </div>
             <div class="hero__actions">
               <button
@@ -104,6 +113,16 @@
                 调整路径
               </button>
               <button
+                v-if="hasSideInfo"
+                ref="sideTriggerRef"
+                type="button"
+                class="btn-ghost"
+                title="查看设计依据、学习资料与调整历史"
+                @click="openSideModal"
+              >
+                路径说明
+              </button>
+              <button
                 v-if="rollbackAvailable"
                 type="button"
                 class="btn-ghost"
@@ -114,7 +133,13 @@
                 <span v-if="rollingBack" class="spinner spinner--sm"></span>
                 {{ rollingBack ? '正在回退…' : '回退上次调整' }}
               </button>
-              <span v-else-if="allDone" class="btn-ghost">全部任务已完成</span>
+              <!-- 2026-11-11 走查：原「全部任务已完成」是 .btn-ghost 的禁用态 span——
+                   状态被画成控件（原则 5）。改成状态说明 + 一个有去处的文字链；
+                   「调整路径」仍是次按钮（已完成路径上它用于续写/重排，不是主行动）。 -->
+              <span v-if="allDone" class="hero__done">
+                <span class="hero__done-state">全部 {{ totalTasks }} 个任务已完成</span>
+                <router-link to="/user/learning-history" class="hero__done-link">查看学习记录 ›</router-link>
+              </span>
             </div>
           </div>
           <div class="hero__ring">
@@ -141,12 +166,22 @@
           <!-- 主列 -->
           <div class="stages-col">
           <div class="stages">
+            <!-- 极速模式（2026-11-18 方向五）：只显示 core 骨干课；进度仍按全部任务计算。
+                 2026-11-20：工具条并入「课程安排」标题行，开关靠右，不再独占一条空行。 -->
+            <div v-if="stages.length" class="stages__toolbar">
+              <span class="stages__toolbar-title">
+                课程安排
+                <small>{{ stages.length }} 个阶段</small>
+              </span>
+            </div>
             <section v-if="!stages.length" class="stages__empty card">
+              <!-- kicker「路径准备中」+ 主行「还没有阶段与任务」已是完整结论；原第三行
+                   「生成后…请稍后刷新页面查看」既复述状态、又与本页自动刷新相矛盾
+                   （2026-10-29 全站副文审计） -->
               <span class="kicker">路径准备中</span>
               <strong>还没有阶段与任务</strong>
-              <p>阶段与任务生成后，会在这里展示学习计划。请稍后刷新页面查看。</p>
             </section>
-            <section v-for="(stage, si) in stages" :key="stage.id || si" class="stage card" :class="`stage--${stageStatus(stage, si)}`">
+            <section v-for="(stage, si) in stages" :key="stage.id || si" class="stage card" :class="[`stage--${stageStatus(stage, si)}`, { 'stage--open': openStages.includes(si) }]">
               <button type="button" class="stage__head" :aria-expanded="openStages.includes(si)" @click="toggleStage(si)">
                 <span class="stage__no" :class="`stage__no--${stageStatus(stage, si)}`">
                   <svg v-if="stageStatus(stage, si) === 'done'" viewBox="0 0 24 24" width="13" height="13"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>
@@ -155,11 +190,8 @@
                 <span class="stage__title">
                   <strong>阶段 {{ stageNo(stage, si) }} · {{ stage.title }}</strong>
                   <small>{{ stage.goal || stage.description }}</small>
-                  <!-- 时间说明（2026-10-12）：生成期的诚实声明此前只追加进 description，而本行取 goal 优先
-                       ⇒ 学习者永远看不到。显式提到阶段头（折叠态即可见），披露才真正到达学习者。 -->
-                  <small v-if="stageCapacityNote(stage)" class="stage__capacity">{{ stageCapacityNote(stage) }}</small>
                 </span>
-                <span class="stage__prog">{{ stageDoneCount(stage) }} / {{ stageTasks(stage).length }}</span>
+                <span class="stage__prog">{{ stageTasks(stage).length ? `${stageDoneCount(stage)} / ${stageTasks(stage).length}` : '待解锁' }}</span>
                 <span class="stage__chev" :class="{ 'stage__chev--open': openStages.includes(si) }">⌄</span>
               </button>
 
@@ -168,17 +200,12 @@
                   <ul v-if="objectivesOf(stage).length" class="objectives">
                     <li v-for="(o, oi) in objectivesOf(stage)" :key="oi">{{ o }}</li>
                   </ul>
-                  <p v-if="materialRefLabels(stage).length" class="stage__material">
-                    本阶段依据资料：
-                    <button
-                      v-for="(ref, ri) in stage.materialRefs"
-                      :key="ri"
-                      type="button"
-                      class="material-ref"
-                      :disabled="!refClickable(ref)"
-                      :title="refTitle(ref)"
-                      @click="openMaterialRef(ref)"
-                    >{{ refLabel(ref) }}</button>
+                  <!-- 阶段级「本阶段依据资料：[📄 公文种类]」整行删除（2026-11-06 二次走查）：
+                       它与每个任务自己的引用签是同一批（实测阶段 1 的 2 个任务都挂同一个「公文种类」），
+                       同屏读作上下复读机；引用已经挂在任务行上，阶段头再报一遍没有新增信息。 -->
+                  <!-- 渐进式课表（2026-11-18 方向三）：未来阶段只出骨架，课表等上一阶段学完再生成 -->
+                  <p v-if="!stageTasks(stage).length" class="stage__pending">
+                    课表待解锁 · 学完上一阶段后，会按你的实际表现生成这一阶段的课
                   </p>
                   <template v-for="task in stageTasks(stage)" :key="task.id">
                   <div
@@ -192,26 +219,42 @@
                   </span>
                   <div class="task__body">
                     <strong>{{ task.title || task.displayLabel }}</strong>
-                    <small>{{ taskKindText(task) }} · {{ task.estimatedMinutes ? `约 ${task.estimatedMinutes} 分钟` : '—' }}</small>
-                    <small v-if="materialRefLabels(task).length" class="task__material">
-                      资料：
+                    <!-- 知识组件胶囊（2026-11-18 方向五）：这节课点亮哪些能力单元。
+                         2026-11-25 走查：待解锁任务不再挂 KC 标签，避免满屏蓝胶囊比任务标题还抢眼；
+                         当前任务仍保留（低对比度），让「开始学习」成为唯一焦点。 -->
+                    <div v-if="task.kcs && task.kcs.length && taskCls(task) !== 'locked'" class="task__kcs">
+                      <span v-for="kc in task.kcs" :key="kc.kcId" class="task__kc">{{ kc.name }}</span>
+                    </div>
+                  </div>
+                  <!-- 任务行（2026-11-06 二次走查·三行压两行）：左「类型 · 资料签」、
+                       右「操作按钮」同一行两端对齐。2026-11-25 去时间化：不再展示猜测的单课分钟。 -->
+                  <div class="task__line">
+                    <span class="task__meta">
+                      {{ taskKindText(task) }}
+                      <!-- 引用签（v-for 走 materialRefsOf：后端按 sectionId|quote 去重，
+                           同一章节的不同引文会并存 → 不去重就连排三颗同名签） -->
                       <button
-                        v-for="(ref, ri) in task.materialRefs"
+                        v-for="(ref, ri) in materialRefsOf(task)"
                         :key="ri"
                         type="button"
-                        class="material-ref"
+                        class="material-ref material-ref--inline"
                         :disabled="!refClickable(ref)"
                         :title="refTitle(ref)"
                         @click="openMaterialRef(ref)"
-                      >{{ refLabel(ref) }}</button>
-                    </small>
-                  </div>
+                      ><svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm8 1.5V8h4.5L14 3.5zM8 12h8v1.5H8V12zm0 4h8v1.5H8V16z"/></svg>{{ refLabel(ref) }}</button>
+                    </span>
+                    <div class="task__ops">
                   <button type="button" v-if="task.id === currentTask?.id && canLearn" class="task__cta" @click="goLearn(task.id)">
                     {{ task.status === 'in_progress' ? '继续学习' : '开始学习' }}
                   </button>
                   <button type="button" v-else-if="task.status === 'completed'" class="task__done-label" @click="viewFeedback(task)">查看反馈</button>
                   <span v-else-if="taskCls(task) === 'locked'" class="task__lock-label">待解锁</span>
-                  <button type="button" v-else-if="task.status === 'in_progress'" class="task__cta" @click="goLearn(task.id)">继续学习</button>
+                  <!-- 未锁且未完成的课次都得有入口（2026-11-03 真人走查根因修复）：
+                       此前只给「当前任务」一颗 CTA，其余未完成课次落到不可点的「待开始」文案上——
+                       一门已解锁、待开始的课在路径页没有任何进入方式。 -->
+                  <button v-else-if="canLearn" type="button" class="task__cta" @click="goLearn(task.id)">
+                    {{ task.status === 'in_progress' ? '继续学习' : '开始学习' }}
+                  </button>
                   <span v-else class="task__todo-label">待开始</span>
                   <button
                     v-if="canEditTask(task)"
@@ -219,30 +262,46 @@
                     class="task__edit"
                     :aria-expanded="editingTaskId === task.id"
                     @click="toggleTaskEditor(task.id)"
-                  >微调</button>
+                  >{{ editingTaskId === task.id ? '收起 ▴' : '微调' }}</button>
                   </div>
-                  <!-- #64 P-39：手动结构编辑（插 / 延 / 缩 / 删）。顺序权威=subtasks.order，保存后静默刷新。 -->
+                  </div>
+                  <!-- #64 P-39：手动结构编辑（时长步进 / 插 / 删）。顺序权威=subtasks.order，保存后静默刷新。
+                       2026-11-06 二次走查：面板从「卡片外的虚线框」收进任务卡内部
+                       （同一张高亮卡、底部一条细分割线），并把三类操作拆成上下两行——
+                       此前 6 个控件挤一排，红色「删除」与「插入」只隔 6px，手一抖就删错任务。 -->
                   <div v-if="editingTaskId === task.id" class="task-edit" role="group" aria-label="任务微调">
-                    <span class="task-edit__minutes">时长 {{ task.estimatedMinutes || 30 }} 分钟</span>
-                    <button type="button" class="task-edit__btn" :disabled="structuralEditBusy" @click="changeTaskMinutes(task, -10)">缩短 10 分钟</button>
-                    <button type="button" class="task-edit__btn" :disabled="structuralEditBusy" @click="changeTaskMinutes(task, 10)">延长 10 分钟</button>
-                    <span class="task-edit__insert">
+                    <!-- 第一行：删除（独立在右端，远离下面的插入键）。2026-11-25 去时间化：
+                         单课分钟不再由用户微调，避免继续强化「每节课必须撑够 N 分钟」的暗示。 -->
+                    <div v-if="task.status === 'todo'" class="task-edit__row task-edit__row--split">
+                      <button
+                        type="button"
+                        class="task-edit__danger"
+                        :disabled="structuralEditBusy"
+                        @click="deleteTask(task)"
+                      >
+                        <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zM6 8h12l-1 12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L6 8zm3 3v8h2v-8H9zm4 0v8h2v-8h-2z"/></svg>
+                        删除此任务
+                      </button>
+                    </div>
+                    <!-- 第二行：插入新任务（输入框吃满整行，插入键内嵌右端） -->
+                    <div class="task-edit__insert">
+                      <span class="task-edit__plus" aria-hidden="true">+</span>
                       <input
                         v-model="insertTitle"
                         class="task-edit__input"
                         maxlength="120"
-                        placeholder="在这之后插入一个任务"
+                        placeholder="在此之后插入一个新任务…"
+                        aria-label="插入新任务的内容"
                         @keyup.enter="insertTaskAfter(stage, task)"
                       />
-                      <button type="button" class="task-edit__btn" :disabled="structuralEditBusy || !insertTitle.trim()" @click="insertTaskAfter(stage, task)">插入</button>
-                    </span>
-                    <button
-                      v-if="task.status === 'todo'"
-                      type="button"
-                      class="task-edit__btn task-edit__btn--danger"
-                      :disabled="structuralEditBusy"
-                      @click="deleteTask(task)"
-                    >删除</button>
+                      <button
+                        type="button"
+                        class="task-edit__submit"
+                        :disabled="structuralEditBusy || !insertTitle.trim()"
+                        @click="insertTaskAfter(stage, task)"
+                      >插入</button>
+                    </div>
+                  </div>
                   </div>
                   </template>
                 </div>
@@ -252,33 +311,38 @@
 
           </div><!-- /stages-col -->
 
-          <!-- 侧栏（2026-09-25 收敛）：原 6 张异构卡 → 3 组
-               「进行到哪」（当前任务 + 接下来合并）／「学习资料」（资料 + 原文预览合并）／
-               「设计意图」（默认折叠，依据型信息）；「路径状态」空态卡删除（hero 指标已覆盖） -->
-          <aside class="side">
-            <section v-if="currentTask || nextTasks.length" class="card sidecard" :class="{ 'sidecard--current': currentTask }">
-              <span class="kicker">进行到哪</span>
-              <template v-if="currentTask">
-                <strong>{{ currentTask.title || currentTask.displayLabel }}</strong>
-                <p>完成后还剩 {{ remainingAfterCurrent }} 个任务。</p>
-                <div class="sidecard__meta">
-                  <span class="tag tag--blue">{{ currentTask.estimatedMinutes ? `约 ${currentTask.estimatedMinutes} 分钟` : '—' }}</span>
-                  <span class="tag">{{ taskKindText(currentTask) }}</span>
-                </div>
-                <button type="button" v-if="canLearn" class="btn-primary btn-primary--block" @click="goLearn(currentTask.id)">
-                  {{ currentTask.status === 'in_progress' ? '继续当前任务' : '开始学习' }}
-                </button>
-              </template>
-              <div v-if="nextTasks.length" class="sidecard__sub">
-                <span class="sidecard__sub-head">接下来</span>
-                <ol class="next-list">
-                  <li v-for="t in nextTasks" :key="t.id">
-                    <strong>{{ t.title || t.displayLabel }}</strong>
-                    <small>{{ t.estimatedMinutes ? `${t.estimatedMinutes} 分钟` : '—' }}</small>
-                  </li>
-                </ol>
-              </div>
-            </section>
+          <!-- 2026-11-25 单栏化：右栏不再常驻（300px 常驻列把首屏切成两半，且「设计意图」
+               与 hero 的「走完会拿到」重复）。依据型信息整体收进「路径说明」弹层，默认关闭；
+               主列吃满 1080px，阶段与任务优先。 -->
+          <Teleport to="body">
+            <!-- v-show 而不是 v-if：弹层内容常驻 DOM（关闭时 display:none），
+                 既保证「路径说明」打开即完整，也不让侧栏的折叠状态在每次关闭后重置。 -->
+            <div v-show="sideOpen" class="side-modal-mask" @click.self="closeSideModal">
+              <div
+                ref="sideModalRef"
+                class="side-modal card"
+                :style="{ zoom: sideZoom, '--side-zoom': String(sideZoom) }"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="sideModalTitle"
+                tabindex="-1"
+                @keydown.esc="closeSideModal"
+              >
+                <header class="side-modal__head">
+                  <div>
+                    <span id="sideModalTitle" class="kicker">路径说明</span>
+                    <p>设计依据、学习资料与调整历史</p>
+                  </div>
+                  <button type="button" class="adjust-dialog__close" aria-label="关闭" @click="closeSideModal">
+                    <svg viewBox="0 0 24 24" width="14" height="14"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>
+                  </button>
+                </header>
+                <div class="side-modal__body">
+                  <aside class="side">
+            <!-- 「接下来」卡片整块删除（2026-11-06 走查 图1/2/3）：左栏阶段 1 展开后
+                 已经把同一批任务连标题带时长列了一遍，右栏再抄一次且序号对不上
+                 （复现缺第 1 条、原第 2 条被标成 1.）。分工改为——
+                 左栏只管「阶段与任务」，右栏只管「学习资料」与「设计意图」。 -->
 
             <section v-if="pathMaterials.length" class="card sidecard">
               <span class="kicker">学习资料</span>
@@ -297,19 +361,23 @@
                   >{{ openMaterial === mi ? '收起章节' : '查看章节' }}</button>
                 </li>
               </ul>
-              <!-- 资料原文预览：并入本卡（原独立「资料原文」卡），打开章节引用时在此展开 -->
-              <template v-if="materialPreview.open">
-                <div class="sidecard__sub">
-                  <span class="sidecard__sub-head">原文 · {{ materialPreview.title }}</span>
-                  <p v-if="materialPreview.loading" class="materials-note">正在读取…</p>
-                  <template v-else>
-                    <p v-if="materialPreview.sectionTitle" class="materials-note">对应章节：{{ materialPreview.sectionTitle }}</p>
-                    <p v-if="materialPreview.quote" class="materials-note">引文：{{ materialPreview.quote }}</p>
-                    <pre class="material-text">{{ materialPreview.text }}</pre>
-                  </template>
-                  <button type="button" class="materials-toggle" @click="materialPreview.open = false">收起原文</button>
-                </div>
-              </template>
+              <!-- 当前引用的资料（2026-11-06 走查 图3/4）：只讲一件事——用户点的这一条引用。
+                   原来这里「原文 · 公文种类」＋「对应章节：公文种类」两行复读同一件事，
+                   下面还塞了一个 280px 宽的 <pre> 全文滚动框（从整篇文档第 1 行的英文爬虫头开始
+                   显示 6000 字），窄侧栏里根本读不了。
+                   现在：一条引用行 + 左竖线引用块（引文本身最该被看见）+ 去大弹窗读全文的入口。 -->
+              <div v-if="materialPreview.open" class="sidecard__sub">
+                <p v-if="materialPreview.loading" class="materials-note">正在读取…</p>
+                <template v-else>
+                  <span class="sidecard__sub-head">当前引用：{{ materialPreview.sectionTitle || materialPreview.title }}</span>
+                  <blockquote v-if="materialPreview.quote" class="material-quote">{{ materialPreview.quote }}</blockquote>
+                  <p v-else class="materials-note">这一条没有可摘录的整句，直接看原文。</p>
+                </template>
+                <button type="button" class="materials-open" @click="openMaterialReader">
+                  查看完整章节原文 ↗
+                </button>
+                <button type="button" class="materials-toggle" @click="materialPreview.open = false">收起</button>
+              </div>
             </section>
 
             <section v-if="sceneSummary" class="card sidecard">
@@ -322,6 +390,9 @@
                 <span class="kicker">设计意图</span>
                 <span class="sidecard__chev" :class="{ 'sidecard__chev--open': intentOpen }">▾</span>
               </button>
+              <!-- 收起态不是空卡（2026-11-11 走查 图5）：给一行实际内容摘要（设计依据字段名 /
+                   目标标题），展开后不重复；长文本单行省略，完整值在 title。 -->
+              <p v-if="!intentOpen && intentPreview" class="sidecard__preview" :title="intentPreview">{{ intentPreview }}</p>
               <div v-show="intentOpen" class="sidecard__body">
                 <strong
                   v-if="sceneSummaryTitle"
@@ -379,11 +450,13 @@
                   :to="`/learning-path/${lineageSourcePathId}`"
                   class="lineage-link"
                 >查看调整前的路径</router-link>
-                <!-- 与快照回退区（hero 的「回退上次调整」）互相指引：历史在这里看，回退在那边做 -->
-                <p v-if="rollbackAvailable" class="lineage-note">每次调整前的安排都会自动留存。</p>
               </div>
             </section>
-          </aside>
+                  </aside>
+                </div>
+              </div>
+            </div>
+          </Teleport>
         </div>
       </template>
     </main>
@@ -395,7 +468,7 @@
         <div class="adjust-dialog__head">
           <div>
             <h3 id="adjustDialogTitle" class="adjust-dialog__title">调整这条路径</h3>
-            <p class="adjust-dialog__desc">说说你的情况和想法，选一种调整方式。已学完的内容我们会帮你保留衔接。</p>
+            <p v-if="!adjustMode" class="adjust-dialog__desc">选择调整方式</p>
           </div>
           <button type="button" class="adjust-dialog__close" aria-label="关闭" @click="adjustDialogOpen = false">
             <svg viewBox="0 0 24 24" width="14" height="14"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>
@@ -406,7 +479,7 @@
         <div v-if="blockingSessions.length" class="clear-sessions">
           <div class="clear-sessions__head">
             <span class="clear-sessions__tag">还需要一步</span>
-            <p>要调整的范围内还有未结束的课堂。结束它们后我们会自动继续刚才的调整。已结束的课堂不会受影响。</p>
+            <p>请先结束以下未完成课堂，完成后将自动继续调整。</p>
           </div>
           <ul class="clear-sessions__list">
             <li v-for="(s, si) in blockingSessions" :key="s.sessionId || si" class="clear-sessions__item">
@@ -440,7 +513,7 @@
               {{ retryingAfterClear ? '正在继续调整…' : `全部结束（${blockingSessions.length}）并继续` }}
             </button>
           </div>
-          <p class="clear-sessions__hint">按「结束」会把未完成的课堂标记为放弃：不计入学习进度，对话内容仍保留在学习历史中。</p>
+          <p class="clear-sessions__hint">结束的未完成课堂不计入进度，对话记录保留在学习历史。</p>
         </div>
 
         <!-- 场景选择：按 adjustmentPolicy.allowedModes 门控（禁用 + 原因），推荐场景带引导标记 -->
@@ -455,8 +528,8 @@
           >
             <span class="adjust-mode__icon" aria-hidden="true">↺</span>
             <span class="adjust-mode__body">
-              <strong>学得不好，想重新来一遍<span v-if="isRecommendedEntry('rebuild')" class="adjust-mode__rec">推荐</span></strong>
-              <small>整条路径按新说明重新规划，从头开始。已学部分会保留在历史记录里作参考。</small>
+              <strong>整条路径重新规划<span v-if="isRecommendedEntry('rebuild')" class="adjust-mode__rec">推荐</span></strong>
+              <small>整体重排范围、节奏与顺序，不沿用旧任务。</small>
               <small v-if="!adjustEntryAllowed('rebuild')" class="adjust-mode__blocked">{{ adjustEntryBlockReason('rebuild') }}</small>
             </span>
             <span class="adjust-mode__arrow" aria-hidden="true">›</span>
@@ -470,8 +543,8 @@
           >
             <span class="adjust-mode__icon" aria-hidden="true">⇄</span>
             <span class="adjust-mode__body">
-              <strong>学了一些，想调整剩余部分<span v-if="isRecommendedEntry('reshape')" class="adjust-mode__rec">推荐</span></strong>
-              <small>已完成的阶段/任务原样保留。可只调当前阶段，或从某个未学阶段起把后面的课程一起按新说明调整。</small>
+              <strong>只调整还没学的部分<span v-if="isRecommendedEntry('reshape')" class="adjust-mode__rec">推荐</span></strong>
+              <small>保留已完成部分，仅重排当前或后续未学阶段。</small>
               <small v-if="!adjustEntryAllowed('reshape')" class="adjust-mode__blocked">{{ adjustEntryBlockReason('reshape') }}</small>
             </span>
             <span class="adjust-mode__arrow" aria-hidden="true">›</span>
@@ -485,8 +558,8 @@
           >
             <span class="adjust-mode__icon" aria-hidden="true">✦</span>
             <span class="adjust-mode__body">
-              <strong>让 AI 看我的学习情况来建议<span v-if="isRecommendedEntry('auto')" class="adjust-mode__rec">推荐</span></strong>
-              <small>结合你的掌握度、节奏与卡点，由 AI 判断该补基础、放缓还是换路径。</small>
+              <strong>先让 AI 看看怎么调<span v-if="isRecommendedEntry('auto')" class="adjust-mode__rec">推荐</span></strong>
+              <small>按学习表现先出建议，确认后才调整。</small>
               <small v-if="!adjustEntryAllowed('auto')" class="adjust-mode__blocked">{{ adjustEntryBlockReason('auto') }}</small>
             </span>
             <span class="adjust-mode__arrow" aria-hidden="true">›</span>
@@ -496,16 +569,16 @@
         <!-- 场景说明 + 补充输入 -->
         <template v-else>
           <div class="adjust-form__mode-hint" :class="`adjust-form__mode-hint--${adjustMode}`">
-            <template v-if="adjustMode === 'rebuild'">整条重建 · 从头开始学</template>
-            <template v-else-if="adjustMode === 'reshape'">调整剩余部分 · 保留已学（可只调当前阶段，或从指定阶段起调整到末尾）</template>
-            <template v-else>AI 学习情况诊断 · 建议调整</template>
+            <template v-if="adjustMode === 'rebuild'">整条重新规划</template>
+            <template v-else-if="adjustMode === 'reshape'">只调未学部分</template>
+            <template v-else>AI 诊断建议</template>
             <span class="adjust-form__hint-group">
               <span v-if="isRecommendedEntry(adjustMode)" class="adjust-form__rec">按你的情况推荐</span>
               <button type="button" class="adjust-form__back" @click="adjustMode = null">← 换一种方式</button>
             </span>
           </div>
           <p v-if="adjustMode === 'rebuild' && hasLearningProgress" class="adjust-form__warn">
-            这条路径已有学习进度。整条重建会把当前规划替换为全新版本，已完成的课堂记录仍保存在学习历史中，但新路径不会延续旧任务。
+            将替换当前安排，已完成记录仍保留在学习历史。
           </p>
 
           <!-- reshape 调整范围：仅当前阶段（老行为） / 当前及之后 / 自选起始阶段 -->
@@ -518,8 +591,8 @@
                 :class="{ 'is-on': adjustScope === 'next' }"
                 @click="adjustScope = 'next'; adjustFromStage = null"
               >
-                <strong>仅当前阶段</strong>
-                <small>重排你正学到的这个阶段，后续阶段保持原计划</small>
+                <strong>只改当前阶段</strong>
+                <small>后续阶段不变</small>
               </button>
               <button
                 type="button"
@@ -527,8 +600,8 @@
                 :class="{ 'is-on': adjustScope === 'rest' }"
                 @click="adjustScope = 'rest'; adjustFromStage = null"
               >
-                <strong>当前及之后全部</strong>
-                <small>从当前阶段（第 {{ firstOpenStageNo || '?' }} 阶段）起，把后面还没学的阶段一起按新说明调整</small>
+                <strong>从当前阶段改到末尾</strong>
+                <small>从第 {{ firstOpenStageNo || '?' }} 阶段起全部重排</small>
               </button>
               <!-- 切到 from 即取第一个可选项：select 所见第一项而 v-model 仍为 null 时，
                    提交判空会静默降级成「仅当前阶段」，与用户所见错配 -->
@@ -538,8 +611,8 @@
                 :class="{ 'is-on': adjustScope === 'from' }"
                 @click="adjustScope = 'from'; adjustFromStage = adjustFromStage ?? reshapeFromOptions[0]?.stageNumber ?? null"
               >
-                <strong>自选起始阶段</strong>
-                <small>从你指定的某个未学阶段起调整，之前的计划保持不变</small>
+                <strong>从指定阶段改到末尾</strong>
+                <small>选定起点，之前不变</small>
               </button>
             </div>
             <div v-if="adjustScope === 'from'" class="adjust-scope__picker">
@@ -600,6 +673,7 @@
           <!-- 输入态（无建议时） -->
           <template v-else>
             <textarea
+              ref="adjustTextarea"
               v-model="adjustText"
               class="adjust-dialog__textarea"
               rows="4"
@@ -611,7 +685,7 @@
               <button
                 type="button"
                 class="btn-primary"
-                :class="{ 'btn-primary--off': adjusting || !adjustText.trim(), 'btn-primary--danger': adjustMode === 'rebuild' && hasLearningProgress }"
+                :class="{ 'btn-primary--off': adjusting || (!adjustText.trim() && adjustMode !== 'rebuild'), 'btn-primary--danger': adjustMode === 'rebuild' && hasLearningProgress }"
                 :disabled="adjusting"
                 @click="submitAdjust"
               >
@@ -619,11 +693,42 @@
                 {{ adjusting ? (adjustMode === 'auto' ? '正在诊断…' : '正在提交…') : adjustConfirmText }}
               </button>
             </div>
-            <p v-if="!adjustText.trim() && !adjusting" class="adjust-form__hint">先写几句想怎么调整，再点{{ adjustConfirmText }}。</p>
-            <p class="adjust-form__hint adjust-form__hint--safety">调整前的安排会自动留存，之后可随时一键回退。</p>
+            <p v-if="rollbackAvailable" class="adjust-form__rollback">
+              <button type="button" class="btn-ghost" :disabled="rollingBack" @click="confirmRollback">
+                <span v-if="rollingBack" class="spinner spinner--sm"></span>
+                {{ rollingBack ? '正在回退…' : '回退上次调整' }}
+              </button>
+            </p>
           </template>
         </template>
       </div>
+    </div>
+
+    <!-- 全文阅读弹窗（2026-11-06 走查 图6）：侧栏卡片里那个 280px 宽的 <pre> 滚动框换成
+         这一张正经的阅读面——正文经 markdown 渲染（标题成标题、条文各自成段），
+         打开即滚到用户点的那一章。 -->
+    <div v-if="reader.open" class="reader" @click.self="closeMaterialReader">
+      <section
+        ref="readerCardRef"
+        class="reader__card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="reader-title"
+        tabindex="-1"
+      >
+        <header class="reader__head">
+          <div class="reader__head-main">
+            <h2 id="reader-title" class="reader__title">{{ reader.title || '资料原文' }}</h2>
+            <p v-if="reader.section" class="reader__meta">已定位到：{{ reader.section }}</p>
+          </div>
+          <button type="button" class="reader__close" aria-label="关闭原文" @click="closeMaterialReader">×</button>
+        </header>
+        <div ref="readerBodyRef" class="reader__body">
+          <p v-if="reader.loading" class="reader__note">正在读取原文…</p>
+          <p v-else-if="reader.error" class="reader__note reader__note--error">{{ reader.error }}</p>
+          <div v-else class="reader__text" v-html="reader.html"></div>
+        </div>
+      </section>
     </div>
 
     <!-- AI 生成提示 + 页脚：一起沉底 -->
@@ -642,10 +747,14 @@ import { useRoute, useRouter } from 'vue-router';
 import { learningAPI } from '@/api/learning';
 import { aiTeachingAPI } from '@/api/aiTeaching';
 import { toast } from '@/utils/toast';
-import { readMaterial, readMaterialSection } from '@/api/materials';
+import { readMaterial } from '@/api/materials';
+import { dedupeMaterialRefs, normalizeMaterialMarkdown } from '@/utils/materialText';
+import { plainMessageHtml } from '@/utils/messageMarkdown';
+import { resolveVisualScale } from '@/utils/zoom';
+import { stripPseudoTime } from '@/utils/timeText';
 import { askConfirm } from '@/views/admin-redesign/useConfirm';
 import { pickCurrentTask } from '@/composables/useCurrentTask';
-import { buildGenerationProgress } from './learningPathProgress';
+import { buildGenerationProgress, buildGenerationRetryCopy, isDesignPollingActive } from './learningPathProgress';
 import {
   adjustEntryAllowedByPolicy,
   adjustPolicyBlockReason,
@@ -728,55 +837,104 @@ function webRefDomain(url: string): string {
   }
 }
 
-const materialPreview = ref<{ open: boolean; loading: boolean; title: string; sectionTitle: string; quote: string; text: string }>({
-  open: false, loading: false, title: '', sectionTitle: '', quote: '', text: '',
-});
+const materialPreview = ref<{
+  open: boolean; loading: boolean; title: string; sectionTitle: string; quote: string;
+}>({ open: false, loading: false, title: '', sectionTitle: '', quote: '' });
 
 /**
- * 「点开看原文」：优先按章节取回窗口（GET /materials/:id/section，标题优先、引文回退）——点「一、健康」直接看到那一章，而不是全文前 4000 字；
- * 端点失败时回退整篇读取（老行为）。联网资料（materialId=null）改为跳转原文链接。
+ * 同一章节会被后端切成多个文本切片（实测「公文种类」在同一条任务下挂 3 个），
+ * 直接遍历 materialRefs 会连排三颗同名引用。去重规则见 dedupeMaterialRefs
+ * （按章节身份，不按引文）——2026-11-06 走查 图1/2/3 的实测根因。
  */
-const openMaterialRef = async (ref: any) => {
+const materialRefsOf = (node: any): any[] => dedupeMaterialRefs(node?.materialRefs);
+
+/**
+ * 「点开查看引用」：只把用户点的那一条摆出来（章节名 + 精引文），不再在侧栏里
+ * 拉全文——全文由 openMaterialReader 打开阅读弹窗（2026-11-06 走查 图3/4）。
+ * 联网资料（materialId=null）没有可读原文，直接开外链。
+ */
+const openMaterialRef = (ref: any) => {
   if (!ref?.materialId) {
     const url = String(ref?.sourceUrl || '');
     if (url) window.open(url, '_blank', 'noopener');
     return;
   }
+  activeMaterialRef.value = ref;
   materialPreview.value = {
     open: true,
-    loading: true,
+    loading: false,
     title: String(ref.sectionTitle || '资料原文'),
     sectionTitle: String(ref.sectionTitle || ''),
     quote: String(ref.quote || ''),
-    text: '',
   };
-  try {
-    const section = await readMaterialSection(String(ref.materialId), {
-      title: ref.sectionTitle || null,
-      quote: ref.quote || null,
-    });
-    materialPreview.value.text = String(section?.excerpt || '') || '（正文为空）';
-  } catch {
-    try {
-      const material = await readMaterial(String(ref.materialId));
-      materialPreview.value.text = String(material?.markdown || '').slice(0, 4000) || '（正文为空）';
-    } catch (error) {
-      materialPreview.value.text = `读取失败：${String((error as { message?: string })?.message || error)}`;
-    }
-  } finally {
-    materialPreview.value.loading = false;
-  }
+  sideOpen.value = true;
 };
 
-const materialRefLabels = (node: any): string[] => {
-  const refs = Array.isArray(node?.materialRefs) ? node.materialRefs : [];
-  return refs
-    .map((ref: any) => String(ref?.sectionTitle || ref?.quote || '').trim())
-    .filter((label: string) => !!label)
-    .map((label: string) => (label.length > 20 ? `${label.slice(0, 20)}…` : label));
-};
+/* ---------- 全文阅读弹窗（2026-11-06 走查 图6） ---------- */
+const activeMaterialRef = ref<any>(null);
+const reader = ref<{ open: boolean; loading: boolean; title: string; section: string; html: string; error: string }>({
+  open: false, loading: false, title: '', section: '', html: '', error: '',
+});
+const readerCardRef = ref<HTMLElement | null>(null);
+const readerBodyRef = ref<HTMLElement | null>(null);
+
+function closeMaterialReader() {
+  reader.value = { open: false, loading: false, title: '', section: '', html: '', error: '' };
+}
+
+/** 打开全文并滚到当前引用那一章：先按章节标题找标题节点，找不到再退回按引文首句定位 */
+async function openMaterialReader() {
+  const ref = activeMaterialRef.value;
+  const materialId = ref?.materialId ? String(ref.materialId) : '';
+  reader.value = {
+    open: true,
+    loading: !!materialId,
+    title: String(ref?.sectionTitle || '资料原文'),
+    section: String(ref?.sectionTitle || ''),
+    html: '',
+    error: materialId ? '' : '这份资料没有可读取的原文，请点引用直接打开来源页。',
+  };
+  await nextTick();
+  readerCardRef.value?.focus();
+  if (!materialId) return;
+  try {
+    const material = await readMaterial(materialId);
+    const normalized = normalizeMaterialMarkdown(material?.markdown || '');
+    reader.value.html = normalized ? plainMessageHtml(normalized) : '';
+    if (!reader.value.html) reader.value.error = '（正文为空）';
+  } catch (error) {
+    reader.value.error = `读取失败：${String((error as { message?: string })?.message || error)}`;
+  } finally {
+    reader.value.loading = false;
+  }
+  await nextTick();
+  scrollReaderToSection();
+}
+
+function scrollReaderToSection() {
+  const body = readerBodyRef.value;
+  if (!body) return;
+  const wanted = String(reader.value.section || '').replace(/\s+/g, '');
+  if (!wanted) return;
+  const nodes = Array.from(body.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,p,li'));
+  const hit = nodes.find((el) => (el.textContent || '').replace(/\s+/g, '').includes(wanted));
+  if (hit) hit.scrollIntoView({ block: 'start', behavior: 'auto' });
+}
+
+function onReaderKey(e: KeyboardEvent) {
+  if (e.key === 'Escape') closeMaterialReader();
+}
+watch(() => reader.value.open, (open) => {
+  if (open) window.addEventListener('keydown', onReaderKey);
+  else window.removeEventListener('keydown', onReaderKey);
+});
+onBeforeUnmount(() => window.removeEventListener('keydown', onReaderKey));
+
 const openMaterial = ref<number | null>(null);
-const heroDescription = computed(() => String(path.value?.summary || path.value?.description || '').trim());
+/** 路径简介：2026-11-25 去时间化——生成期写入的「每次约 N 分钟 / 每天约 N 分钟」
+ *  不再上屏；真实外部截止（deadlineText）仍由 hero 指标单独承载。 */
+const heroDescription = computed(() => stripPseudoTime(path.value?.summary)
+  || stripPseudoTime(path.value?.description));
 const descExpanded = ref(false);
 const heroDescOverflow = ref(false);
 const heroDescRef = ref<HTMLElement | null>(null);
@@ -862,12 +1020,25 @@ watch(
 );
 
 const lifecycleFailed = computed(() => lifecycle.value && (lifecycle.value.status === 'failed' || lifecycle.value.status === 'stale'));
-/** 生成中（phase 未到 ready）：阶段/课程尚未备好，hero 指标与横幅口径需对齐（EG24） */
-const lifecyclePreparing = computed(() => !!lifecycle.value && lifecycle.value.phase !== 'ready');
+/** 后续设计 run 真正在 queued/processing（只在这时轮询；已有阶段可学也不影响） */
+const designActive = computed(() => isDesignPollingActive(lifecycle.value));
+/**
+ * 生成中且「不可学」：阶段/课程尚未备好，hero 指标与横幅口径需对齐（EG24）。
+ * 渐进式后续阶段设计进行中/失败时 canStartLearning 仍为 true——已就绪阶段必须照常展示
+ * 学习进度、允许开课，不能把整条路径按「准备中」藏起来。
+ */
+const lifecyclePreparing = computed(() => (
+  !!lifecycle.value
+  && lifecycle.value.phase !== 'ready'
+  && lifecycle.value.canStartLearning !== true
+));
 /* 已下线：管理员在内容治理里下架了这条路径。学习端列表已不再返回，
    但旧链接/书签仍可能直达详情，这里明确表态并禁掉开课（后端也会拒绝）。 */
 const pathOffline = computed(() => path.value?.status === 'archived');
-const canLearn = computed(() => !pathOffline.value && (!lifecycle.value || lifecycle.value.phase === 'ready'));
+const canLearn = computed(() => (
+  !pathOffline.value
+  && (!lifecycle.value || lifecycle.value.canStartLearning === true || lifecycle.value.phase === 'ready')
+));
 
 // ---- 重排回退（R8 选项 B：调整前安排自动留存，一键回退） ----
 const rollbackAvailable = ref(false);
@@ -912,14 +1083,14 @@ async function confirmRollback() {
 const lineageOpen = ref(false);
 const lineage = computed(() => (path.value?.replanLineage ?? null) as Record<string, any> | null);
 const REPLAN_MODE_LABELS: Record<string, string> = {
-  overwrite: '覆盖原路径（在原路径上重排）',
+  overwrite: '覆盖原路径',
   new_version: '新版本路径',
 };
 const REPLAN_TRIGGER_LABELS: Record<string, string> = {
   'goal-conversation': '目标对话',
-  'learner-model-agent': '学习者模型建议',
+  'profile-learner-model-agent': '学习者模型建议',
   'ai-teaching': 'AI 教学建议',
-  'learner-model': '学习者模型建议',
+  'profile-learner-model': '学习者模型建议',
   admin: '管理员',
   system: '系统',
   api: '页面操作',
@@ -974,6 +1145,7 @@ async function pollOnce() {
   schedulePoll();
 }
 
+const retryCopy = computed(() => buildGenerationRetryCopy(lifecycle.value?.retryType, lifecycle.value?.errorMessage));
 async function doRetry() {
   if (retrying.value || !lifecycle.value) return;
   retrying.value = true;
@@ -983,10 +1155,11 @@ async function doRetry() {
     } else {
       await learningAPI.retryPathGeneration(pathId.value);
     }
+    toast.info(retryCopy.value.submitted);
     lifecycle.value = { ...lifecycle.value, status: 'processing' };
     schedulePoll();
   } catch {
-    toast.error('重新生成失败，请稍后再试');
+    toast.error(retryCopy.value.submitError);
   } finally {
     retrying.value = false;
   }
@@ -998,14 +1171,29 @@ type AdjustMode = 'rebuild' | 'reshape' | 'auto' | null;
 /** 调整策略门控：后端随路径下发 adjustmentPolicy（旧路径无此字段 = 不限制，全放行）。
     口径照抄后端动作语义：rebuild/auto 落 replan，reshape 落 expand/compress（详见 replanSignal.ts）。 */
 const adjustPolicy = computed(() => (path.value?.adjustmentPolicy ?? null) as PathAdjustmentPolicyLike | null);
-const recommendedEntry = computed(() => recommendedAdjustEntry(adjustPolicy.value));
+// 策略说 replan 时，有学习记录才推荐 AI 诊断；还没开始学则推荐整条重排——
+// 零进度下 AI 没有诊断依据（预览只会回 keep），推荐它等于把人送进死路。
+const recommendedEntry = computed<LearnerAdjustEntry | null>(() => {
+  const rec = recommendedAdjustEntry(adjustPolicy.value);
+  return rec === 'auto' && !hasLearningProgress.value ? 'rebuild' : rec;
+});
 
 function adjustEntryAllowed(entry: LearnerAdjustEntry): boolean {
-  return adjustEntryAllowedByPolicy(adjustPolicy.value, entry);
+  if (!adjustEntryAllowedByPolicy(adjustPolicy.value, entry)) return false;
+  // 零进度：AI 诊断没有学习证据，只会在预览里回「无需调整」；入口禁用并说明原因。
+  if (entry === 'auto' && !hasLearningProgress.value) return false;
+  return true;
 }
 /** 禁用原因（一行副文案 + title tooltip）；未禁用返回空串 */
 function adjustEntryBlockReason(entry: LearnerAdjustEntry): string {
-  return adjustPolicyBlockReason(adjustPolicy.value, entry);
+  // 策略禁用优先：它说明的是「这条路径当前只开放什么」，比零进度提示更根本。
+  if (!adjustEntryAllowedByPolicy(adjustPolicy.value, entry)) {
+    return adjustPolicyBlockReason(adjustPolicy.value, entry);
+  }
+  if (entry === 'auto' && !hasLearningProgress.value) {
+    return '还没有学习记录，暂无法诊断。';
+  }
+  return '';
 }
 /** 策略推荐入口（含放行校验）：弹窗默认选中 + 场景卡「推荐」引导标记 */
 function isRecommendedEntry(entry: LearnerAdjustEntry | null): boolean {
@@ -1027,6 +1215,8 @@ watch(adjustDialogOpen, (open) => {
 });
 onBeforeUnmount(() => window.removeEventListener('keydown', onAdjustDialogKey));
 const adjustText = ref('');
+/** 空文本提交时把焦点送回输入框：校验提示已在输入框下方，不再飘右上角 toast */
+const adjustTextarea = ref<HTMLTextAreaElement | null>(null);
 const adjusting = ref(false);
 const adjustMode = ref<AdjustMode>(null);
 /** reshape 调整范围：'next'（仅当前活动阶段，默认/老行为）| 'rest'（当前及之后所有未学阶段）| 'from'（自选起始阶段） */
@@ -1084,16 +1274,16 @@ const reshapeScopeUsable = computed(() => stages.value.some((s) => {
 }));
 
 const adjustPlaceholder = computed(() => {
-  if (adjustMode.value === 'rebuild') return '例如：之前选的太偏理论，我其实更需要实操。这次想从真实项目入手重新规划……';
-  if (adjustMode.value === 'reshape') return '例如：第二阶段太难了，先补一下基础再进入。或者从第 3 阶段起换成更多实操……';
-  if (adjustMode.value === 'auto') return '例如：最近学得有点吃力，卡点主要在 X。帮我看看接下来怎么调整更合适……';
+  if (adjustMode.value === 'rebuild') return '选填：例如排得太短、太偏理论，想多安排实操…';
+  if (adjustMode.value === 'reshape') return '例如：第二阶段太难，想先补基础，或从第 3 阶段起多安排实操。';
+  if (adjustMode.value === 'auto') return '例如：最近学得吃力，卡在……。先帮我看看怎么调。';
   return '说说你想怎么调整……';
 });
 
 const adjustConfirmText = computed(() => {
-  if (adjustMode.value === 'rebuild') return hasLearningProgress.value ? '确认整条重建' : '确认重新规划';
-  if (adjustMode.value === 'reshape') return '确认调整剩余部分';
-  if (adjustMode.value === 'auto') return '让 AI 诊断并建议';
+  if (adjustMode.value === 'rebuild') return hasLearningProgress.value ? '确认重新规划整条路径' : '确认重新规划';
+  if (adjustMode.value === 'reshape') return '确认调整未学部分';
+  if (adjustMode.value === 'auto') return '先让 AI 诊断';
   return '确认';
 });
 
@@ -1118,6 +1308,9 @@ function openAdjustDialog() {
   blockingSessions.value = [];
   pendingAdjustRetry.value = null;
   clearedSessionIds.value = [];
+  // 回退可用性打开时刷新（paths/iphone/2）：面板内的「回退上次调整」入口与
+  // 保障句都要跟随最新快照状态，不吃页面加载时的旧值
+  void refreshRollbackAvailability();
   // recommendedMode 默认选中：直接落到推荐场景的填写步（场景选择页仍可「换一种方式」改选）
   const rec = recommendedEntry.value;
   if (rec && adjustEntryAllowed(rec)) adjustMode.value = rec;
@@ -1132,7 +1325,10 @@ async function runAdjustIntent(mode: NonNullable<AdjustMode>, t: string, fromSta
     // 整条重建：显式声明覆盖当前规划（有进度时后端放行 replace-path）
     res = await learningAPI.regeneratePath(pathId.value, t, { mode: 'rebuild-all', ...(cleared ? { clearedSessionIds: cleared } : {}) }) as unknown as { message?: string; data?: any };
     adjustDialogOpen.value = false;
-    toast.success(res?.message || '正在按你的说明整条重建路径');
+    // 空说明是「按原目标重排」，不能再提示“按你的说明”，否则用户没写也会被安上一句说明。
+    toast.success(t.trim()
+      ? (res?.message || '正在按你的说明重新规划整条路径')
+      : '正在按原目标重新规划整条路径');
     schedulePoll();
     setTimeout(() => { load(true); }, 1500);
   } else if (mode === 'reshape') {
@@ -1144,16 +1340,16 @@ async function runAdjustIntent(mode: NonNullable<AdjustMode>, t: string, fromSta
     const status = res?.data?.status;
     if (fromStageNumber) {
       // 多阶段重排：后台执行，前端轮询 lifecycle 直到 ready
-      toast.success(res?.message || `正在从第 ${fromStageNumber} 阶段起调整剩余部分`);
+      toast.success(res?.message || `正在从第 ${fromStageNumber} 阶段起调整后面的部分`);
       schedulePoll();
       setTimeout(() => { load(true); }, 1500);
     } else if (status === 'redesigned-stage') {
-      toast.success(res?.message || '已按你的说明调整后续阶段');
+      toast.success(res?.message || '已按你的说明调整当前阶段');
       setTimeout(() => { load(true); }, 1500);
     } else if (status === 'awaiting-confirmation') {
       toast.info('调整方案已生成，需确认后生效');
     } else {
-      toast.success(res?.message || '正在按你的说明重新规划');
+      toast.success(res?.message || '正在调整当前阶段');
       schedulePoll();
       setTimeout(() => { load(true); }, 1500);
     }
@@ -1202,7 +1398,12 @@ async function runAdjustIntent(mode: NonNullable<AdjustMode>, t: string, fromSta
 function handleSessionConflict(err: any, retry: () => Promise<void>): boolean {
   const code = err?.response?.data?.error?.code;
   const sessions = err?.response?.data?.error?.details?.sessions;
-  if (err?.response?.status === 409 && code === 'PATH_MUTATION_HAS_OPEN_SESSION' && Array.isArray(sessions) && sessions.length > 0) {
+  if (
+    err?.response?.status === 409
+    && (code === 'PATH_MUTATION_HAS_OPEN_SESSION' || code === 'PATH_MUTATION_HAS_IN_PROGRESS')
+    && Array.isArray(sessions)
+    && sessions.length > 0
+  ) {
     clearedSessionIds.value = [];
     blockingSessions.value = sessions;
     pendingAdjustRetry.value = retry;
@@ -1216,9 +1417,10 @@ async function submitAdjust() {
   const t = adjustText.value.trim();
   const mode = adjustMode.value;
   if (!mode) return;
-  if (!t) {
-    // 不再用 disabled 挡：可点但给明确提示，避免「点了没反应」的困惑
-    toast.info('先写几句想怎么调整，再点确认。');
+  if (!t && mode !== 'rebuild') {
+    // 校验提示就在输入框下方：不再飘右上角 toast，把焦点送回输入框即可。
+    // 「整条重新规划」允许空说明——直接按原目标重排（后端 rebuild-all 的默认 reason）。
+    adjustTextarea.value?.focus();
     return;
   }
   if (adjusting.value) return;
@@ -1364,8 +1566,10 @@ async function confirmAiAdvice() {
       triggerSource: 'system',
       requireConfirmation: false,
       ...(aiAdvice.value.stageNumber ? { stageNumber: aiAdvice.value.stageNumber } : {}),
+      ...(clearedSessionIds.value.length ? { clearedSessionIds: [...clearedSessionIds.value] } : {}),
     }) as unknown as { message?: string; data?: any };
     const data = (result as any)?.data ?? result;
+    clearedSessionIds.value = [];
     adjustDialogOpen.value = false;
     aiAdvice.value = null;
     if (data?.status === 'redesigned-stage') {
@@ -1412,10 +1616,11 @@ const editingTaskId = ref<string | null>(null);
 const insertTitle = ref('');
 const structuralEditBusy = ref(false);
 
-/** 只允许进行中的路径与未完成、已解锁的任务微调（已完成任务冻结，避免改写结算口径）。 */
+/** 只允许进行中的路径与尚未开始（todo）且已解锁的任务微调：
+ *  进行中任务已有活跃会话，点插入必撞 409 冲突且不允许删除；已完成任务冻结。 */
 function canEditTask(task: Record<string, any>) {
   return path.value?.status === 'active'
-    && task.status !== 'completed'
+    && task.status === 'todo'
     && taskCls(task) !== 'locked';
 }
 
@@ -1449,13 +1654,6 @@ async function runStructuralEdit(
   }
 }
 
-function changeTaskMinutes(task: Record<string, any>, delta: number) {
-  void runStructuralEdit(
-    { op: delta > 0 ? 'extend_task' : 'shrink_task', taskId: task.id, deltaMinutes: Math.abs(delta) },
-    delta > 0 ? '已延长任务' : '已缩短任务',
-  );
-}
-
 function insertTaskAfter(stage: Record<string, any>, task: Record<string, any>) {
   const title = insertTitle.value.trim();
   if (!title) return;
@@ -1472,8 +1670,8 @@ function insertTaskAfter(stage: Record<string, any>, task: Record<string, any>) 
 
 async function deleteTask(task: Record<string, any>) {
   const confirmed = await askConfirm({
-    title: '删除这个任务？',
-    message: `「${task.title || task.displayLabel || '该任务'}」会从本阶段移除，顺序自动重排。只允许删除尚未开始的任务。`,
+    title: '删除这个任务',
+    message: `将从本阶段移除「${task.title || task.displayLabel || '该任务'}」并重排顺序。`,
     confirmText: '删除',
     danger: true,
   });
@@ -1523,13 +1721,6 @@ function objectivesOf(stage: Record<string, any>): string[] {
   return [];
 }
 
-/** 阶段时间说明（生成期诚实声明，2026-10-12）：从 description 提取，折叠态在阶段头直接展示 */
-function stageCapacityNote(stage: Record<string, any>): string {
-  const desc = typeof stage?.description === 'string' ? stage.description : '';
-  const matched = desc.match(/(?:容量说明|时间说明)[：:][^\n]*/);
-  return matched ? matched[0].trim() : '';
-}
-
 function toggleStage(si: number) {
   const i = openStages.value.indexOf(si);
   if (i >= 0) openStages.value.splice(i, 1);
@@ -1538,9 +1729,37 @@ function toggleStage(si: number) {
 
 /* ---------- 进度 ---------- */
 const allTasks = computed(() => stages.value.flatMap((s) => stageTasks(s)));
+const finalDeliverable = computed(() => {
+  // 2026-11-20：顶栏「走完会拿到」要读末阶段 goal，而不是 goal 层最初确认的
+  // firstDeliverable——后者是路径级最早可见成果，路径生成后可能与末阶段验收脱节
+  // （语法路径：顶部写 5 个句子，末阶段已是 10 个含从句与非谓语的长句）。
+  // 2026-11-25：改由后端拓扑策略下发 deliverableFromLastStage（builder=true，教材/多单元=false），
+  // 前端不再自己判断 topology —— 加拓扑时只改策略表，这里跟随后端。
+  const lastStage = stages.value[stages.value.length - 1];
+  const lastGoal = typeof lastStage?.goal === 'string' ? lastStage.goal.trim() : '';
+  const pathLevel = path.value?.firstDeliverable;
+  const pathLevelText = typeof pathLevel === 'string' && pathLevel.trim() ? pathLevel.trim() : '';
+  const fromLastStage = path.value?.deliverableFromLastStage;
+  if (typeof fromLastStage === 'boolean') return fromLastStage ? (lastGoal || pathLevelText) : (pathLevelText || lastGoal);
+  // 旧接口没有该字段：回退到既有 builder 语义（兼容存量载荷）。
+  return String(path.value?.pathTopology || '') === 'builder' ? (lastGoal || pathLevelText) : (pathLevelText || lastGoal);
+});
+const TOPOLOGY_LABELS: Record<string, string> = {
+  exploratory: '探索起步',
+  builder: '工程落地',
+  exam: '应试提分',
+  diagnostic: '诊断决策',
+  subject: '学科贯通',
+};
+const topologyLabel = computed(() => TOPOLOGY_LABELS[String(path.value?.pathTopology || '')] || '');
 const totalTasks = computed(() => allTasks.value.length);
 const doneTasks = computed(() => allTasks.value.filter((t) => t.status === 'completed').length);
-const percent = computed(() => (totalTasks.value ? Math.round((doneTasks.value / totalTasks.value) * 100) : 0));
+const percent = computed(() => {
+  if (path.value?.status === 'completed') return 100;
+  const progress = path.value?.learningProgress;
+  if (typeof progress?.percent === 'number') return Math.min(99, progress.percent);
+  return totalTasks.value ? Math.min(99, Math.round((doneTasks.value / totalTasks.value) * 100)) : 0;
+});
 
 /* 进度环数字滚动（批18 招牌动效）：入场与变化时 ease-out 计数。
    rAF 不受全局 prefers-reduced-motion CSS 兜底管，这里手动豁免直出终值。 */
@@ -1574,28 +1793,26 @@ onMounted(() => {
   }
 });
 onBeforeUnmount(() => cancelAnimationFrame(percentRaf));
-const allDone = computed(() => totalTasks.value > 0 && doneTasks.value === totalTasks.value);
+const allDone = computed(() => path.value?.status === 'completed');
 
-/* 当前任务 = 全局第一个 in_progress，否则第一个 todo；与学习台「今日行动」共用
-   pickCurrentTask（决策链同源：两页必须指向同一节课，2026-09-25 收口） */
-const currentTask = computed(() => pickCurrentTask(allTasks.value));
+/* 锁定态以**阶段状态**为权威（2026-11-03 真人走查根因修复）。
+   此前锁定由「位置相对当前任务」推断，而当前任务又只按课次状态挑——循环自证：锁着阶段里
+   只要有一条 in_progress，它就成了「当前任务」，页头「继续当前任务」指向它、点进去是
+   「本节暂时开不了课」，而真正能学的待学课在行内反而落到不可点的「待开始」。 */
+function stageLockedOf(task: Record<string, any>) {
+  const stage = stages.value.find((s) => stageTasks(s).some((t) => t.id === task.id));
+  return String(stage?.status || '') === 'locked';
+}
+
+/* 当前任务 = 未锁阶段里第一个 in_progress，否则第一个 todo；与学习台「今日行动」共用
+   pickCurrentTask（决策链同源：两页必须指向同一节课，2026-09-25 收口）。
+   传入阶段锁定判定，锁着阶段的课次不再被选成「当前任务」（2026-11-03 根因修复）。 */
+const currentTask = computed(() => pickCurrentTask(allTasks.value, stageLockedOf));
 
 const currentStageNo = computed(() => {
   if (!currentTask.value) return stages.value.length;
   const idx = stages.value.findIndex((s) => stageTasks(s).some((t) => t.id === currentTask.value?.id));
   return idx >= 0 ? stageNo(stages.value[idx], idx) : 1;
-});
-
-const remainingAfterCurrent = computed(() => {
-  if (!currentTask.value) return 0;
-  const idx = allTasks.value.findIndex((t) => t.id === currentTask.value?.id);
-  return Math.max(0, allTasks.value.length - idx - 1);
-});
-
-const nextTasks = computed(() => {
-  if (!currentTask.value) return [];
-  const idx = allTasks.value.findIndex((t) => t.id === currentTask.value?.id);
-  return allTasks.value.slice(idx + 1, idx + 4);
 });
 
 const sceneSummary = computed(() => {
@@ -1621,13 +1838,9 @@ const sceneRows = computed(() => {
   const s = sceneSummary.value;
   if (!s || typeof s === 'string') return [];
   const rows: Array<{ label: string; value: string }> = [];
-  // 该字段是**整条路径**的首份产出（confirmedProposal.first_deliverable），
-  // 与目标对话预览里同一字段的「预计产出」对齐；旧标签「第一阶段产出」会让人
-  // 以为它是阶段 1 的产出（走查 P6）
-  if (s.firstDeliverable) rows.push({ label: '预计产出', value: String(s.firstDeliverable) });
-  if (s.targetState) rows.push({ label: '目标状态', value: String(s.targetState) });
-  // 规划焦点（confirmedProposal.keyStages）与左侧阶段列表重复，不再在此展示
-  // 注意：excludedScope/「先不学」不展示——不学的内容无需让用户确认，避免不必要的顾虑（与 goal 预览一致）
+  // 2026-11-25 走查：删掉「预计产出」（与 hero「走完会拿到」同源）和「目标状态」
+  // （同一件事的第三种说法）——首屏不再复读三遍；设计意图只保留原始问题与背景约束。
+  // 规划焦点（confirmedProposal.keyStages）与阶段列表重复，也不再展示。
   if (s.timeBudget) rows.push({ label: '时间预算', value: String(s.timeBudget) });
   if (s.timeHorizon) rows.push({ label: '时间跨度', value: String(s.timeHorizon) });
   return rows;
@@ -1635,8 +1848,35 @@ const sceneRows = computed(() => {
 
 /** 问题背景（问题原文 realProblem）：默认折叠；标题已是同一段时不再重复展示 */
 const bgExpanded = ref(false);
-/** 设计意图卡：默认收起（用户侧收敛：侧栏优先「进行到哪」，意图是依据型信息，2026-09-25） */
+/** 设计意图卡：默认仍收起（列表页预览态可读）；打开「路径说明」弹层时自动展开。 */
 const intentOpen = ref(false);
+/** 「路径说明」弹层（2026-11-25 单栏化）：默认关闭，主列不再常驻右栏。 */
+const sideOpen = ref(false);
+const sideModalRef = ref<HTMLElement | null>(null);
+const sideTriggerRef = ref<HTMLElement | null>(null);
+/** 弹层被 Teleport 到 body，脱离了 .v2-page 的 zoom 上下文；
+    不补缩放的话 4K 档位下弹层字号/间距会比页面小一圈（实测 1.3 档差 30%）。 */
+const sideZoom = ref(1);
+function syncSideZoom() {
+  const page = typeof document !== 'undefined'
+    ? document.querySelector('.v2-page') as HTMLElement | null
+    : null;
+  const scale = (page && resolveVisualScale(page)) || 1;
+  sideZoom.value = Math.round(scale * 100) / 100;
+}
+const hasSideInfo = computed(() => !!sceneSummary.value
+  || pathMaterials.value.length > 0
+  || lineageRows.value.length > 0
+  || !!lineageSourcePathId.value);
+function openSideModal() {
+  syncSideZoom();
+  sideOpen.value = true;
+  nextTick(() => sideModalRef.value?.focus());
+}
+function closeSideModal() {
+  sideOpen.value = false;
+  nextTick(() => sideTriggerRef.value?.focus());
+}
 const sceneProblemBackground = computed(() => {
   const s = sceneSummary.value;
   if (!s || typeof s === 'string') return '';
@@ -1645,33 +1885,78 @@ const sceneProblemBackground = computed(() => {
 });
 
 watch(sceneProblemBackground, () => { bgExpanded.value = false; });
+/** 弹层是「路径说明」的次级入口：打开时直接展示设计意图正文，不让用户再点一次。 */
+watch(sideOpen, (open) => {
+  if (open) {
+    intentOpen.value = true;
+    bgExpanded.value = false;
+  }
+});
+
+/* 收起态摘要（2026-11-11 走查）：只复述已有内容，不写「点击展开」这类操作说明。
+   有结构化字段时报字段名；只有标题/背景时退回标题本身。 */
+const intentPreview = computed(() => {
+  const labels = sceneRows.value.map((row) => row.label);
+  if (labels.length) return `设计依据：${labels.join('、')}`;
+  return sceneSummaryTitle.value || '';
+});
 
 /* ---------- 展示辅助 ---------- */
 const badgeText = computed(() => {
   if (pathOffline.value) return '已下线';
-  if (lifecycle.value && lifecycle.value.phase !== 'ready') return lifecycleFailed.value ? '需要处理' : '生成中';
+  // 已有阶段可学 = 这是一条进行中的路径；后续阶段准备/失败不应把整条路径标成「生成中/需要处理」。
+  if (lifecycle.value && lifecycle.value.canStartLearning !== true && lifecycle.value.phase !== 'ready') {
+    return lifecycleFailed.value ? '需要处理' : '生成中';
+  }
   if (allDone.value) return '已完成';
   return '进行中';
 });
 const badgeCls = computed(() => {
   if (pathOffline.value) return 'badge--muted';
-  if (lifecycle.value && lifecycle.value.phase !== 'ready') return lifecycleFailed.value ? 'badge--red' : 'badge--cyan';
+  if (lifecycle.value && lifecycle.value.canStartLearning !== true && lifecycle.value.phase !== 'ready') {
+    return lifecycleFailed.value ? 'badge--red' : 'badge--cyan';
+  }
   if (allDone.value) return 'badge--green';
   return 'badge--blue';
 });
 
 function taskCls(task: Record<string, any>) {
   if (task.status === 'completed') return 'completed';
+  if (!canLearn.value) return 'locked';
+  // 阶段锁是权威（2026-11-03 根因修复）：锁着阶段的课次一律 locked，不看它自己的 status，
+  // 否则残留/异常的 in_progress 会让锁着的行显示成「可继续」。
+  if (stageLockedOf(task)) return 'locked';
   if (task.status === 'in_progress') return 'current';
   if (currentTask.value && task.id === currentTask.value.id) return 'current';
-  if (!canLearn.value) return 'locked';
   const curIdx = allTasks.value.findIndex((t) => t.id === currentTask.value?.id);
   const myIdx = allTasks.value.findIndex((t) => t.id === task.id);
   return curIdx >= 0 && myIdx > curIdx ? 'locked' : 'todo';
 }
 
+/** 任务类型枚举 → 中文标签（2026-11-05 UX 审计 P1）：手动插入的任务不写 displayLabel，
+    旧回退链把英文枚举（如 practice）直接亮在「进行到哪」主界面（截图实证），
+    与相邻课程的中文标签（理解核心原理/动手实践…）割裂。值域对齐后端
+    AITeachingCoordinator normalizeTaskType 的 11 种枚举；displayLabel（LLM 中文标签）
+    优先原样透传，未命中映射的枚举也原样兜底，不造新词。 */
+const TASK_TYPE_LABELS: Record<string, string> = {
+  reading: '阅读材料',
+  practice: '动手练习',
+  project: '项目实践',
+  quiz: '小测验',
+  acquire: '理解核心原理',
+  deconstruct: '拆解示范',
+  model: '模仿练习',
+  execute: '动手实操',
+  diagnose: '诊断纠错',
+  refine: '精进训练',
+  consolidate: '巩固复习',
+};
+
 function taskKindText(task: Record<string, any>) {
-  return task.displayLabel || task.taskType || task.knowledgeType || '任务';
+  const raw = task.displayLabel || task.taskType || task.knowledgeType;
+  if (!raw) return '任务';
+  const text = String(raw).trim();
+  return TASK_TYPE_LABELS[text] || text;
 }
 
 function goLearn(taskId: string) {
@@ -1703,12 +1988,17 @@ async function viewFeedback(task: Record<string, any>) {
 
 onMounted(() => {
   load();
-  window.addEventListener('resize', measureClampedText);
+  window.addEventListener('resize', onWindowResize);
 });
 onBeforeUnmount(() => {
   window.clearTimeout(pollTimer);
-  window.removeEventListener('resize', measureClampedText);
+  window.removeEventListener('resize', onWindowResize);
 });
+/** 4K 档位切换/窗口拉伸时，弹层的补偿缩放要跟着页面走（弹层开着才需要） */
+function onWindowResize() {
+  measureClampedText();
+  if (sideOpen.value) syncSideZoom();
+}
 </script>
 
 <style scoped>
@@ -1718,7 +2008,7 @@ onBeforeUnmount(() => {
   display: flex; justify-content: center;
   padding: 10px 28px 4px;
 }
-.detail__ai-note :deep(.ai-note) { font-size: 12px; opacity: 0.75; }
+.detail__ai-note :deep(.ai-note) { font-size: 12px; }
 
 .detail__main {
   max-width: 1080px; margin: 0 auto;
@@ -1730,7 +2020,6 @@ onBeforeUnmount(() => {
    手机档已由文末媒体查询抬到 44px，两档不一致。补 min-height，配色/字号不动。 */
 .crumbs__back { font-weight: 600; color: var(--muted); cursor: pointer; padding: 5px 0; display: inline-flex; align-items: center; min-height: 36px; }
 .crumbs__back:hover { color: var(--blue-deep); }
-.crumbs__current { color: var(--ink); font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crumbs__toggle { flex: 0 0 auto; margin-left: auto; }
 
 .card {
@@ -1740,14 +2029,24 @@ onBeforeUnmount(() => {
   box-shadow: var(--shadow-sm);
 }
 .kicker { font-size: 12px; font-weight: 800; letter-spacing: .06em; color: var(--blue-deep); }
-.badge { padding: 4px 10px; border-radius: var(--mk-radius-pill); font-size: 12px; font-weight: 800; }
+/* 状态标签（2026-11-06 §1 标签规范）：非点击类标签禁「全圆胶囊 + 大内边距」，
+   收敛为紧凑小方签——高 22px、内边距 1px 6px、半径 6px（--mk-radius-sm）、
+   12px 常规偏中字重（原 800 过重），柔和半透明底、无描边。 */
+.badge {
+  display: inline-flex; align-items: center;
+  height: 22px; padding: 1px 6px;
+  border-radius: var(--mk-radius-sm);
+  font-size: 12px; font-weight: 600;
+  border: 0;
+}
 .badge--blue { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 10%, transparent); }
 .badge--muted { color: var(--muted); background: color-mix(in srgb, var(--ink) 7%, transparent); }
 
 .hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; padding: 26px 28px; align-items: center; }
 .hero__tags { display: flex; align-items: center; gap: 10px; }
 .hero h1 { margin: 8px 0 6px; font-size: 20px; letter-spacing: -0.01em; }
-.hero p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.7; max-width: 56ch; }
+/* 描述性正文（2026-11-06 §4）：常规字重 400（未声明即默认）+ 行高 1.5 */
+.hero p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.5; }
 /* Hero 描述：默认 3 行截断，展开后完整显示（老数据无 summary 时兜底原文，避免整段糊屏） */
 .hero__desc {
   display: -webkit-box;
@@ -1777,24 +2076,18 @@ onBeforeUnmount(() => {
   font-size: 12.5px; color: var(--faint);
 }
 .metric b { font-size: 13.5px; color: var(--ink); font-variant-numeric: tabular-nums; }
-.hero__actions { display: flex; gap: 12px; margin-top: 18px; flex-wrap: wrap; }
-.btn-primary {
-  display: inline-flex; align-items: center; gap: 7px;
-  padding: 11px 22px; border-radius: var(--mk-radius-xl);
-  /* 实色主按钮：蓝渐变 + 30% 蓝色发光投影一并退役 */
-  background: var(--blue);
-  color: var(--text-on-primary); font-size: 14px; font-weight: 700;
-  cursor: pointer; text-decoration: none;
-  transition: transform 0.18s ease, background 0.18s ease;
-}
-.btn-primary:not(:disabled):active { transform: scale(0.98); }
-.btn-primary--block { justify-content: center; width: 100%; }
-.btn-ghost {
-  padding: 10px 18px; border-radius: var(--mk-radius-xl);
-  border: 1px solid var(--line); background: var(--surface);
-  font-size: 14px; font-weight: 700; color: var(--muted);
-  cursor: pointer;
-}
+.hero__actions { display: flex; gap: 12px; margin-top: 18px; flex-wrap: wrap; align-items: center; }
+/* 已完成说明（2026-11-11 走查）：状态不再是按钮；说明与「查看学习记录」文字链同排，
+   窄屏整体换行，不挤压「调整路径」。 */
+.hero__done { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.hero__done-state { color: var(--muted); }
+.hero__done-link { color: var(--blue-deep); font-weight: 700; text-decoration: none; }
+.hero__done-link:hover { text-decoration: underline; }
+/* 主/次按钮不再在本页复制一份：本文件曾自带 .btn-primary（11px 22px / 16px 圆角 / 14px 字，
+   实测约 39px 高）与 .btn-ghost 副本，与 .card / .adjust-dialog 的 16px 圆角同档，正是 §1
+   要消除的「内层与外层同圆角 + 肥大」；且页内 scoped 副本晚于入口样式表加载，会把
+   v2.css 已统一的控件档（32px / 0 14px / --mk-radius-md / 13px，移动档 44px）压回去。
+   删除副本后由 v2.css「SPEC §1 控件档」唯一承载，hero、生成失败横幅、调整弹窗页脚同规格。 */
 .hero__ring { position: relative; width: 120px; height: 120px; }
 /* svg 铺满容器而不是写死 120：窄屏容器收到 96 时，写死宽高的 svg 会被裁成 96×120、
    环图与居中文字错位（2026-10-15 移动端重设计实测）。 */
@@ -1809,7 +2102,8 @@ onBeforeUnmount(() => {
 .hero__ring-text b { font-size: 20px; }
 .hero__ring-text small { font-size: 12px; color: var(--faint); }
 
-.detail__grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+/* 2026-11-25 单栏化：右栏依据型信息收进「路径说明」弹层，主列吃满 1080px */
+.detail__grid { display: block; }
 .stages { display: grid; gap: 12px; }
 
 .stages__empty {
@@ -1822,13 +2116,6 @@ onBeforeUnmount(() => {
 .stages__empty strong {
   font-size: 15px;
   color: var(--ink);
-}
-
-.stages__empty p {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.7;
-  color: var(--muted);
 }
 
 .stage { overflow: hidden; }
@@ -1850,14 +2137,8 @@ onBeforeUnmount(() => {
 .stage__no--current { background: var(--blue); color: var(--text-on-primary); box-shadow: 0 0 0 4px color-mix(in srgb, var(--blue) 13%, transparent); }
 .stage__title strong { display: block; font-size: 15px; }
 .stage__title small { display: block; margin-top: 2px; font-size: 12px; color: var(--faint); }
-/* 时间说明（生成期诚实声明）：与常规副行区分——左边一条浅色竖线 + 略深字色，提示"这是口径说明" */
-.stage__title .stage__capacity {
-  margin-top: 4px;
-  padding-left: 8px;
-  border-left: 2px solid var(--line);
-  color: var(--muted);
-  line-height: 1.5;
-}
+/* 2026-11-25 走查：折叠态不再堆两行验收细则（展开后再看）。 */
+.stage:not(.stage--open) .stage__title > small { display: none; }
 .stage__prog { font-size: 12px; font-weight: 800; color: var(--muted); }
 .stage--current .stage__prog { color: var(--blue-deep); }
 .stage__chev { color: var(--faint); font-size: 15px; transition: transform .18s ease; justify-self: end; }
@@ -1878,38 +2159,101 @@ onBeforeUnmount(() => {
 }
 .stage__body--open .stage__body-inner { padding: 8px 12px 12px; opacity: 1; }
 .task {
-  display: grid; grid-template-columns: 24px 1fr auto auto;
-  align-items: center; gap: 11px;
+  /* 两行结构（2026-11-06 定稿）：第一行「图标 + 完整标题」（标题独占整宽，不被按钮挤压）；
+     第二行 .task__line 左放时长属性、右放操作按钮。 */
+  display: grid; grid-template-columns: 24px minmax(0, 1fr);
+  align-items: start; gap: 4px 11px;
   padding: 9px 10px;
   border-radius: 12px; /* 圆角阶梯：面板 */
   border: 1px solid transparent;
 }
-/* #64 P-39：任务微调入口（只在校验通过的任务上出现；第 4 列在无按钮的行自动塌成 0 宽） */
+.task__body { grid-column: 2; min-width: 0; }
+/* 第二行：两端对齐；装不下时按钮整枚换行，靠 margin-left:auto 仍贴右缘 */
+.task__line {
+  grid-column: 2;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; flex-wrap: wrap;
+  margin-top: 2px;
+}
+/* 时长属性（左）：类型标签 + 时长，与右侧操作按钮同基线 */
+/* 属性行（左）：类型 · 时长 · 引用签同一行，窄屏自动折行 */
+.task__meta {
+  min-width: 0; font-size: 12px; color: var(--faint);
+  display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 6px;
+}
+/* 行内引用签（2026-11-06 二次走查）：贴着属性行，不再独占一行；
+   前置一个「·」把它和「约 45 分钟」隔开，与原型写法一致 */
+.task__meta .material-ref--inline:first-of-type::before {
+  content: '·';
+  margin-right: 6px;
+  color: var(--faint);
+}
+.material-ref--inline { margin: 0; padding: 1px 7px; }
+.task__ops {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin-left: auto;
+}
+/* #64 P-39：任务微调入口（只在校验通过的任务上出现）
+   尺寸（2026-11-06 §1 内嵌按钮）：高 32px、圆角 8px（卡面 16px 的同心内档）、12px 字号 */
 .task__edit {
-  font: inherit; font-size: 12px; color: var(--faint);
-  background: none; border: 0; padding: 12px 4px; min-height: 44px;
+  font: inherit; font-size: 12px; color: var(--muted);
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 8px; padding: 0 11px; height: 32px;
+  display: inline-flex; align-items: center;
   cursor: pointer;
 }
 .task__edit:hover, .task__edit[aria-expanded="true"] { color: var(--blue); }
+
+/* ---------- 任务微调抽屉（2026-11-06 二次走查重构） ----------
+   原先它是任务卡**外面**的一个虚线框（夹在任务 1 与任务 2 之间），既不归属任何任务、
+   又读作「未完成占位」；内部 6 个控件挤一排，红色「删除」与「插入」只隔 6px。
+   现在：收进任务卡内部（grid-column 1/-1 整宽）、底部一条细分割线表示「正在微调这一条」，
+   并拆成上下两行——第一行时长步进器 + 右端删除，第二行插入（独占整行，远离删除键）。
+   分割线用 color-mix(--ink 8%) 而不是写死的 rgba(255,255,255,.08)：后者在亮色主题下
+   是一条看不见的白线，暗色才对。 */
 .task-edit {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-  margin: -2px 0 6px 45px; padding: 8px 10px;
-  border: 1px dashed var(--line); border-radius: var(--mk-radius-lg);
+  grid-column: 1 / -1;
+  display: grid; gap: 8px;
+  margin-top: 8px; padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
   font-size: 12px; color: var(--faint);
 }
-.task-edit__minutes { font-weight: 600; color: var(--ink); }
-.task-edit__btn {
-  font: inherit; font-size: 12px; padding: 5px 9px;
-  border-radius: var(--mk-radius-md); border: 1px solid var(--line);
-  background: var(--surface); color: var(--ink); cursor: pointer;
+.task-edit__row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.task-edit__row--split { justify-content: space-between; }
+/* 删除是这条抽屉里唯一的破坏性动作：独立在右端，与下面的「插入」上下错开 */
+.task-edit__danger {
+  font: inherit; font-size: 12px; height: 32px; padding: 0 10px;
+  display: inline-flex; align-items: center; gap: 5px;
+  border-radius: var(--mk-radius-md);
+  border: 1px solid color-mix(in srgb, var(--red) 30%, var(--line));
+  background: transparent; color: var(--red-ink); cursor: pointer;
 }
-.task-edit__btn:disabled { opacity: .55; cursor: not-allowed; }
-.task-edit__btn--danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 30%, var(--line)); }
-.task-edit__insert { display: inline-flex; gap: 6px; align-items: center; }
+.task-edit__danger:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 8%, transparent); }
+.task-edit__danger:disabled { opacity: .55; cursor: not-allowed; }
+/* 插入：组合输入框占满整行，插入键内嵌在右端（不额外吃一行） */
+.task-edit__insert {
+  display: flex; align-items: stretch; min-height: 32px;
+  border: 1px solid var(--line); border-radius: var(--mk-radius-md);
+  background: var(--surface); overflow: hidden;
+}
+.task-edit__insert:focus-within { border-color: var(--blue); box-shadow: var(--mk-focus-ring); }
+.task-edit__plus { display: inline-flex; align-items: center; padding-left: 9px; color: var(--faint); }
 .task-edit__input {
-  width: 200px; padding: 5px 8px; border-radius: var(--mk-radius-md);
-  border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 12px;
+  flex: 1 1 auto; min-width: 0;
+  padding: 0 8px; border: 0; background: none;
+  font: inherit; font-size: 12px; color: var(--ink);
 }
+.task-edit__input::placeholder { color: var(--faint); }
+.task-edit__input:focus { outline: none; }
+.task-edit__submit {
+  flex: none; padding: 0 14px;
+  border: 0; border-left: 1px solid var(--line);
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  font: inherit; font-size: 12px; font-weight: 700; color: var(--blue-deep);
+  cursor: pointer;
+}
+.task-edit__submit:hover:not(:disabled) { background: color-mix(in srgb, var(--blue) 16%, transparent); }
+.task-edit__submit:disabled { color: var(--faint); background: transparent; cursor: not-allowed; }
 .task--current { background: color-mix(in srgb, var(--blue) 6%, transparent); border-color: color-mix(in srgb, var(--blue) 20%, transparent); }
 /* 锁定态（2026-10-08 走查 #65）：原 `.task--locked { opacity: .62 }` 把整行连文字一起压暗，
    --faint 对卡面只剩 2.45:1（亮）/ 2.91:1（暗），任务名与「待解锁」读不清；
@@ -1922,26 +2266,83 @@ onBeforeUnmount(() => {
 .task--current .task__icon { border: 2px solid var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 14%, transparent); }
 .task--todo .task__icon { border: 2px dashed color-mix(in srgb, var(--blue) 15%, var(--line)); }
 .task--locked .task__icon { color: var(--faint); background: var(--canvas); opacity: .62; }
+.task__kcs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.task__kc {
+  font-size: var(--mk-fs-micro); line-height: 1; padding: 4px 7px; border-radius: 999px;
+  /* 2026-11-25 走查：KC 是任务的二级属性，不再用高饱和蓝底抢「任务标题/开始学习」的焦点 */
+  color: var(--muted); background: color-mix(in srgb, var(--ink) 5%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+  white-space: nowrap;
+}
+.task--current .task__kc {
+  color: var(--blue-deep);
+  background: color-mix(in srgb, var(--blue) 5%, transparent);
+  border-color: color-mix(in srgb, var(--blue) 15%, transparent);
+}
+/* 2026-11-25 走查：交付物从大色块收成一行，不再和右栏/设计意图复读整段 */
+.hero__deliverable {
+  margin-top: 12px; display: flex; align-items: baseline; gap: 8px; min-width: 0;
+}
+.hero__deliverable-tag { flex: 0 0 auto; font-size: var(--mk-fs-micro); font-weight: 800; letter-spacing: .04em; color: var(--blue-deep); }
+.hero__deliverable-line {
+  margin: 0; min-width: 0; font-size: 13px; line-height: 1.5; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.badge--topology { background: transparent; border: 1px dashed color-mix(in srgb, var(--blue) 35%, transparent); color: var(--blue-deep); }
+.stages__toolbar {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 10px 12px;
+  padding: 0 2px 10px;
+}
+.stages__toolbar-title {
+  display: inline-flex; align-items: baseline; gap: 8px;
+  font-size: 13px; font-weight: 800; color: var(--ink);
+}
+.stages__toolbar-title small { font-size: 12px; font-weight: 500; color: var(--faint); }
+.stage__pending { margin: 6px 2px 2px; padding: 10px 12px; border-radius: var(--mk-radius-md); font-size: 12.5px; color: var(--faint); background: color-mix(in srgb, var(--ink) 4%, transparent); }
 .task__body strong { display: block; font-size: 13.5px; }
 .task__body small { display: block; margin-top: 2px; font-size: 12px; color: var(--faint); }
 .task__cta {
-  min-height: 40px;
-  font-size: 12px; font-weight: 800; color: var(--text-on-primary);
-  /* 实色 --blue（原蓝渐变 + 25% 发光一并退役） */
-  background: var(--blue);
-  padding: 6px 13px; border-radius: 8px; /* 圆角阶梯：控件 */
+  height: 32px;
+  display: inline-flex; align-items: center;
+  font-size: 12px; font-weight: 600; color: var(--blue-deep);
+  /* 主区 hero 已有唯一实心 CTA；任务行这颗降为描边，和相邻「微调」同高同圆角 */
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--blue) 30%, var(--line));
+  padding: 0 12px; border-radius: 8px; /* 圆角阶梯：控件 */
   cursor: pointer;
   transition: transform 0.16s ease, background 0.16s ease;
 }
 .task__cta:not(:disabled):active { transform: scale(0.98); }
-.task__done-label { font-size: 12px; font-weight: 600; color: var(--green); cursor: pointer; display: inline-block; padding: 12px 0; min-width: 44px; text-align: center; }
+.task__done-label { font-size: 12px; font-weight: 600; color: var(--green); cursor: pointer; display: inline-flex; align-items: center; height: 32px; padding: 0 8px; min-width: 44px; border-radius: 8px; }
 .task__lock-label, .task__todo-label { font-size: 12px; color: var(--faint); }
 
+/* 「路径说明」弹层（2026-11-25 单栏化）：原右栏内容整体搬进来，默认关闭 */
+.side-modal-mask {
+  position: fixed; inset: 0; z-index: var(--mk-z-modal, 200);
+  display: flex; align-items: flex-start; justify-content: center;
+  padding: 56px 16px 24px; overflow: auto;
+  background: color-mix(in srgb, var(--canvas) 62%, transparent);
+  animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out);
+}
+.side-modal {
+  /* Teleport 出 .v2-page 后不再继承页面 zoom，由 sideZoom 内联补偿；
+     视口高度是视觉 px，先除回逻辑 px，否则 4K 下 max-height 再放大 1.3 会溢出屏幕。 */
+  width: min(760px, 100%);
+  max-height: min(calc(82vh / var(--side-zoom, 1)), 900px);
+  overflow: auto;
+  padding: 20px 22px 22px; display: grid; gap: 14px;
+  animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
+}
+.side-modal__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.side-modal__head p { margin: 4px 0 0; font-size: 12.5px; color: var(--faint); }
+.side-modal__body { display: grid; gap: 12px; }
+.side-modal .side { position: static; }
+.side-modal .sidecard { background: var(--canvas); }
 .side { display: grid; gap: 12px; position: sticky; top: 16px; }
 .sidecard { padding: 16px 18px; display: grid; gap: 10px; align-content: start; }
 .sidecard strong { font-size: 15px; line-height: 1.5; }
-.sidecard p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.65; }
-.sidecard__meta { display: flex; gap: 8px; flex-wrap: wrap; }
+.sidecard p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
 /* 侧栏折叠头（设计意图，2026-09-25）：与问题背景的 bg-head 同款箭头语言 */
 .sidecard__head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -1954,6 +2355,17 @@ onBeforeUnmount(() => {
    原 rotate(90deg) 把「▾」转成朝左，看不出是展开态（2026-10-08 走查 #77）。 */
 .sidecard__chev--open { transform: rotate(180deg); }
 .sidecard__body { display: grid; gap: 10px; align-content: start; }
+/* 折叠态摘要：一行真实内容，避免收起后只剩「设计意图 + 箭头」像空卡 */
+.sidecard .sidecard__preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--faint);
+  overflow-wrap: anywhere;
+}
 /* 卡内子分区（接下来 / 原文预览）：与主 kicker 同语言、低一档 */
 .sidecard__sub { display: grid; gap: 6px; align-content: start; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 2px; }
 .sidecard__sub-head { font-size: 12px; font-weight: 700; color: var(--muted); }
@@ -1965,21 +2377,54 @@ onBeforeUnmount(() => {
 .materials-sections li { font-size: 12px; color: var(--muted); }
 .materials-toggle { align-self: flex-start; background: none; border: none; padding: 0; font-size: 12px; color: var(--blue); cursor: pointer; }
 .materials-note { margin: 10px 0 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
-.task__material { display: block; margin-top: 2px; font-size: 12px; color: var(--blue); }
-.stage__material { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
-.material-ref { background: none; border: none; padding: 0 4px 0 0; font-size: 12px; color: var(--blue); cursor: pointer; text-decoration: underline; }
-.material-ref:disabled { color: var(--muted); text-decoration: none; cursor: default; }
-.material-text { margin: 8px 0 0; max-height: 220px; overflow: auto; white-space: pre-wrap; font-size: 12px; line-height: 1.6; color: var(--ink); }
-.sidecard--current { border-color: color-mix(in srgb, var(--blue) 30%, transparent); }
+/* .task__material / .stage__material 随「资料」独占行一并删除（2026-11-06 二次走查）：
+   引用签已并入 .task__meta，阶段头那行「本阶段依据资料」与任务行重复 */
+/* 资料引用＝胶囊微签（2026-11-06 走查 图1/2/3）：原生蓝字下划线像 90 年代网页，
+   而且一行三颗同名链接时下划线把字连成一条。4px 控件圆角 + 蓝 10% 底 + 文档小图标，
+   行内换行时每颗都是独立可点的胶囊。 */
+.material-ref {
+  display: inline-flex; align-items: center; gap: 4px;
+  margin: 2px 6px 2px 0; padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--blue) 22%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  font-size: 12px; font-weight: 600; line-height: 1.4;
+  color: var(--blue-deep);
+  cursor: pointer;
+  text-decoration: none;
+}
+.material-ref:hover { background: color-mix(in srgb, var(--blue) 16%, transparent); }
+.material-ref svg { flex: none; opacity: .85; }
+.material-ref:disabled { color: var(--muted); background: var(--line); border-color: transparent; cursor: default; }
+/* 引文块（2026-11-06 走查 图3/4）：左竖线 + 浅底，用户最该看的就是这一句 */
+.material-quote {
+  margin: 0;
+  padding: 6px 0 6px 10px;
+  border-left: 2px solid color-mix(in srgb, var(--blue) 45%, transparent);
+  font-size: 12.5px; line-height: 1.7; color: var(--ink);
+}
+/* 去大弹窗读全文的轻量入口 */
+.materials-open {
+  align-self: flex-start;
+  display: inline-flex; align-items: center;
+  min-height: 30px; padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--blue) 30%, transparent);
+  border-radius: var(--mk-radius-sm);
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  font-family: inherit; font-size: 12px; font-weight: 700;
+  color: var(--blue-deep);
+  cursor: pointer;
+}
+.materials-open:hover { background: color-mix(in srgb, var(--blue) 16%, transparent); }
+/* 通用小签（§1）：同样收紧为紧凑小方签，不再全圆胶囊 */
 .tag {
-  padding: 4px 10px; border-radius: var(--mk-radius-pill);
-  background: var(--line); border: 1px solid var(--line);
+  display: inline-flex; align-items: center;
+  height: 20px; padding: 1px 6px; border-radius: var(--mk-radius-sm);
+  background: var(--line);
   font-size: 12px; font-weight: 600; color: var(--muted);
 }
-.tag--blue { background: color-mix(in srgb, var(--blue) 9%, transparent); border-color: color-mix(in srgb, var(--blue) 30%, transparent); color: var(--blue-deep); }
-.next-list { margin: 0; padding: 0 0 0 18px; display: grid; gap: 9px; }
-.next-list strong { display: block; font-size: 13px; line-height: 1.45; }
-.next-list small { display: block; margin-top: 2px; font-size: 12px; color: var(--faint); }
+.tag--blue { background: color-mix(in srgb, var(--blue) 9%, transparent); color: var(--blue-deep); }
+/* .next-list 随「接下来」卡片一并删除（2026-11-06 走查 图1/2/3） */
 .sidecard__sum { font-size: 12px; font-weight: 700; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 9px; }
 .sidecard__text { font-size: 13px; }
 .sidecard__intent-title {
@@ -1993,30 +2438,27 @@ onBeforeUnmount(() => {
 .sidecard__intent-title--expanded { display: block; overflow: visible; }
 .sidecard__rows { margin: 0; display: grid; gap: 8px; }
 .sidecard__row { display: grid; gap: 2px; }
-.sidecard__row dt { font-size: 12px; font-weight: 800; color: var(--faint); letter-spacing: 0.03em; }
-.sidecard__row dd { margin: 0; font-size: 12.5px; line-height: 1.65; color: var(--muted); }
+.sidecard__row dt { font-size: 12px; font-weight: 600; color: var(--faint); letter-spacing: 0.03em; }
+.sidecard__row dd { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
 .sidecard__bg { border-top: 1px dashed var(--line); padding-top: 8px; }
 /* 调整历史卡：来源路径链接 + 与快照回退区的互引说明 */
 .lineage-link { font-size: 12px; font-weight: 600; color: var(--blue); text-decoration: underline; }
-.lineage-note { margin: 0; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 12px; line-height: 1.6; color: var(--faint); }
 .sidecard__bg-head {
   display: inline-flex; align-items: center; gap: 5px;
-  font-size: 12px; font-weight: 800; letter-spacing: 0.03em; color: var(--faint);
+  font-size: 12px; font-weight: 600; letter-spacing: 0.03em; color: var(--faint);
 }
 .sidecard__bg-head:hover { color: var(--blue-deep); }
 .sidecard__bg-chev { font-size: 12px; transition: transform 0.15s ease; }
 .sidecard__bg-chev--open { transform: rotate(180deg); }
-.sidecard__bg-text { margin: 6px 0 0; font-size: 12px; line-height: 1.65; color: var(--muted); white-space: pre-wrap; }
+.sidecard__bg-text { margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); white-space: pre-wrap; }
 
 @media (max-width: 1100px) {
   .detail__main { padding: 14px 14px 32px; }
   .detail__grid { grid-template-columns: 1fr; }
-  /* 侧栏提前：aside 在 DOM 里位于阶段列表之后，单列下「进行到哪/学习资料」
-     会垫在 2-4 屏外（2026-09-25 移动框架审查）；order:-1 提到阶段列表之前，
-     桌面双列布局不受影响（order 只在单列时改变视觉顺序） */
-  .side { position: static; order: -1; }
-  /* 单列下侧栏提到最前，其「继续当前任务」与主区 hero 重复且会被固定底栏压住；窄屏只保留主区那颗。 */
-  .sidecard--current .btn-primary--block { display: none; }
+  /* 单列顺序改回 DOM 序（2026-11-06 走查 图7）：原先 order:-1 把「学习资料/设计意图」
+     提到阶段列表之前，一旦展开学习资料，阶段 1~4 就被挤到屏外最底下。
+     现在 = 概览卡 → 阶段与任务 → 学习资料 → 设计意图，任务永远排第一优先级。 */
+  .side { position: static; }
 }
 </style>
 
@@ -2033,13 +2475,13 @@ onBeforeUnmount(() => {
 .genbar--muted { border-color: var(--line); }
 .genbar__text { flex: 1; }
 .genbar__text strong { font-size: 14px; }
-.genbar__text p { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); }
+.genbar__text p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
 .objectives {
   margin: 0 0 8px; padding: 10px 12px 10px 28px;
   background: var(--canvas); border: 1px solid var(--line); border-radius: var(--mk-radius-lg);
   display: grid; gap: 4px;
 }
-.objectives li { font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+.objectives li { font-size: 12.5px; color: var(--muted); line-height: 1.5; }
 .task--current .task__todo-label { color: var(--blue-deep); font-weight: 700; }
 .detail__main { width: 100%; }
 </style>
@@ -2078,11 +2520,13 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   padding: 20px;
+  animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out);
 }
 .adjust-dialog {
   width: 100%;
   max-width: 480px;
   padding: 22px 24px;
+  animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
 }
 /* tabindex=-1 承接打开移焦：编程性聚焦不画焦点框，键盘 Tab 进入控件时仍正常显示 */
 .adjust-dialog:focus { outline: none; }
@@ -2093,7 +2537,7 @@ onBeforeUnmount(() => {
 .adjust-dialog__desc {
   margin: 0 0 14px;
   font-size: 13px;
-  line-height: 1.6;
+  line-height: 1.5;
   color: var(--muted);
 }
 .adjust-dialog__head {
@@ -2109,6 +2553,7 @@ onBeforeUnmount(() => {
   background: transparent; color: var(--faint);
   display: grid; place-items: center;
   cursor: pointer;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
 }
 .adjust-dialog__close:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
 /* 三场景卡片选择 */
@@ -2117,7 +2562,8 @@ onBeforeUnmount(() => {
   display: flex; align-items: center; gap: 12px;
   width: 100%;
   padding: 12px 14px;
-  border: 1px solid var(--line); border-radius: var(--mk-radius-xl);
+  /* 同心圆角（2026-11-06 §1）：外层弹窗 16px → 内层选项 12px，不再与弹窗同档 */
+  border: 1px solid var(--line); border-radius: var(--mk-radius-lg);
   background: var(--surface); text-align: left;
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
@@ -2138,32 +2584,38 @@ onBeforeUnmount(() => {
 }
 .adjust-mode__body { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .adjust-mode__body strong { font-size: 13.5px; color: var(--ink); }
-.adjust-mode__body small { font-size: 12px; line-height: 1.55; color: var(--mk-faint); }
+.adjust-mode__body small { font-size: 12px; line-height: 1.5; color: var(--mk-faint); }
 .adjust-mode__arrow { color: var(--faint); font-size: 16px; }
 /* 策略禁用的场景入口：压暗 + 原因副文案（amber 一档，与整建警示同色语言） */
 .adjust-mode:disabled { opacity: 0.55; cursor: not-allowed; }
 .adjust-mode:disabled:hover { border-color: var(--line); background: var(--surface); box-shadow: none; }
 .adjust-mode__blocked { color: var(--amber-ink); }
-/* 策略推荐引导标记：场景卡标题角标 + 填写步提示条内文案 */
+/* 策略推荐引导标记：场景卡标题角标 + 填写步提示条内文案
+   （2026-11-06 §1）：胶囊 → 紧凑小方签，去掉 1px 描边，只留柔和半透明底 */
 .adjust-mode__rec {
   margin-left: 6px;
-  padding: 1px 7px;
-  border-radius: var(--mk-radius-pill);
-  font-size: var(--mk-fs-micro); font-weight: 800;
+  display: inline-flex; align-items: center;
+  height: 20px; padding: 1px 6px;
+  border-radius: var(--mk-radius-sm);
+  font-size: 12px; font-weight: 600;
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--blue) 30%, transparent);
   vertical-align: 1px;
 }
-.adjust-form__hint-group { display: inline-flex; align-items: center; gap: 10px; }
+.adjust-form__hint-group { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; }
 .adjust-form__rec { font-size: 12px; font-weight: 700; opacity: 0.9; }
-/* 选中场景后的头部提示 */
+/* 选中场景后的头部提示。
+   flex-wrap（bare/20）：窄屏（iPhone 402 实测）长模式说明与右侧「← 换一种方式」
+   挤同一行，按钮压在折行后的标题文字上；wrap 让按钮组在装不下时换行到下一行，
+   与文字分离。
+   圆角（2026-11-06 §1）：整条通栏提示条不用胶囊，收敛为 8px 控件档。 */
 .adjust-form__mode-hint {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  flex-wrap: wrap;
   margin-bottom: 10px;
   padding: 7px 12px;
   font-size: 12.5px; font-weight: 700;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--mk-radius-md);
   color: var(--blue-ink); background: color-mix(in srgb, var(--blue) 10%, transparent);
 }
 .adjust-form__mode-hint--rebuild { color: var(--amber-ink); background: color-mix(in srgb, var(--amber) 14%, transparent); }
@@ -2178,22 +2630,17 @@ onBeforeUnmount(() => {
 .adjust-form__warn {
   margin: 0 0 10px;
   padding: 9px 12px;
-  font-size: 12.5px; line-height: 1.6;
+  font-size: 12.5px; line-height: 1.5;
   color: var(--amber-ink);
   background: color-mix(in srgb, var(--amber) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent);
   border-radius: var(--mk-radius-lg);
 }
-.adjust-form__hint {
+/* 面板内回退入口（paths/iphone/2）：承诺「可一键回退」就必须可达，不再只挂 hero。
+   尺寸交给 v2.css 的控件档（电脑 32px / 移动 44px），本页不再单独写 min-height 把它压到 36px */
+.adjust-form__rollback {
   margin: 8px 0 0;
-  font-size: 12px;
-  color: var(--faint);
-  text-align: right;
-}
-/* 回退保障提示：与操作提示同区、弱化一档 */
-.adjust-form__hint--safety {
-  margin-top: 4px;
-  color: var(--faint);
+  display: flex;
 }
 /* 挡路课堂清场视图 */
 .clear-sessions {
@@ -2206,15 +2653,16 @@ onBeforeUnmount(() => {
 }
 .clear-sessions__tag {
   justify-self: start;
-  font-size: 12px; font-weight: 800;
+  display: inline-flex; align-items: center;
+  height: 20px; padding: 1px 6px;
+  font-size: 12px; font-weight: 600;
   color: var(--amber-ink);
   background: color-mix(in srgb, var(--amber) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent);
-  padding: 2px 8px; border-radius: var(--mk-radius-pill);
+  border-radius: var(--mk-radius-sm);
 }
 .clear-sessions__head p {
   margin: 0;
-  font-size: 12.5px; line-height: 1.6;
+  font-size: 12.5px; line-height: 1.5;
   color: var(--muted);
 }
 .clear-sessions__list {
@@ -2245,16 +2693,32 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.clear-sessions__item-main .uc-badge { justify-self: start; }
+/* 课堂状态标签（2026-11-06 §1）：类名来自全站通用壳（本仓无全局底样式），
+   这里按「状态标签=紧凑小方签」给底色，不再是一行裸文字（进行中/已暂停/收尾中…） */
+.clear-sessions__item-main .uc-badge {
+  justify-self: start;
+  display: inline-flex; align-items: center;
+  height: 20px; padding: 1px 6px;
+  font-size: 12px; font-weight: 600;
+  border-radius: var(--mk-radius-sm);
+  color: var(--muted);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.clear-sessions__item-main .uc-badge--warn {
+  color: var(--amber-ink);
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+}
 .clear-sessions__hint {
   margin: 0;
-  font-size: 12px; line-height: 1.6;
+  font-size: 12px; line-height: 1.5;
   color: var(--faint);
 }
+/* 行内主按钮（清场列表）：§1 内嵌按钮档——高 32px、圆角 8px、12px 字号 */
 .btn-primary--sm {
   flex: 0 0 auto;
+  height: 32px;
   font-size: 12px;
-  padding: 7px 12px;
+  padding: 0 12px;
   border-radius: var(--mk-radius-md);
 }
 
@@ -2265,7 +2729,7 @@ onBeforeUnmount(() => {
 .adjust-scope__label {
   margin: 0 0 6px;
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
   color: var(--muted);
 }
 .adjust-scope__opts {
@@ -2305,40 +2769,42 @@ onBeforeUnmount(() => {
   max-width: 300px;
   min-width: 0;
 }
-/* AI 诊断建议卡（auto 场景） */
+/* AI 建议卡的嵌套面板（2026-11-06 §1）：与弹窗内层同档 12px，不同档于外层弹窗 */
 .ai-advice {
   display: grid;
   gap: 8px;
   padding: 14px;
   border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
   background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 6%, transparent), color-mix(in srgb, var(--blue) 4%, transparent));
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--mk-radius-lg);
 }
 .ai-advice__head {
   display: flex;
   align-items: center;
   gap: 8px;
 }
+/* 「AI 诊断」标签 + 诊断依据/卡点小签（2026-11-06 §1）：一律紧凑小方签 */
 .ai-advice__tag {
   flex: 0 0 auto;
-  font-size: 12px; font-weight: 800;
+  display: inline-flex; align-items: center;
+  height: 20px; padding: 1px 6px;
+  font-size: 12px; font-weight: 600;
   color: var(--purple-ink);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-  padding: 2px 8px; border-radius: var(--mk-radius-pill);
+  border-radius: var(--mk-radius-sm);
 }
 .ai-advice__verdict {
-  font-size: 14px; font-weight: 800;
+  font-size: 14px; font-weight: 700;
   color: var(--purple-ink);
 }
 .ai-advice__verdict--ok { color: var(--green-ink); }
 .ai-advice__rationale {
   margin: 0;
-  font-size: 13px; line-height: 1.6;
+  font-size: 13px; line-height: 1.5;
   color: var(--ink);
 }
 .ai-advice__detail {
-  font-size: 12.5px; line-height: 1.6;
+  font-size: 12.5px; line-height: 1.5;
   color: var(--muted);
   background: color-mix(in srgb, var(--surface) 55%, transparent);
   border-radius: var(--mk-radius-md);
@@ -2355,16 +2821,16 @@ onBeforeUnmount(() => {
   color: var(--faint);
 }
 .ai-advice__chip {
+  display: inline-flex; align-items: center;
+  height: 20px; padding: 1px 6px;
   font-size: 12px; font-weight: 600;
   color: var(--blue-ink);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
-  border-radius: var(--mk-radius-pill);
-  padding: 2px 9px;
+  border-radius: var(--mk-radius-sm);
 }
 .ai-advice__chip--warn {
   color: var(--amber-ink);
   background: color-mix(in srgb, var(--amber) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--amber) 30%, transparent);
 }
 .ai-advice__meta {
   font-size: 12px;
@@ -2401,7 +2867,6 @@ onBeforeUnmount(() => {
 }
 /* 弹窗内文字已全部令牌化（--muted/--faint/--amber-ink/--ink），随主题自动翻转，暗色逐条覆写退役 */
 [data-theme='dark'] .adjust-form__warn { color: var(--amber-ink); }
-[data-theme='dark'] .adjust-form__hint,
 [data-theme='dark'] .adjust-scope__picker,
 [data-theme='dark'] .clear-sessions__hint,
 [data-theme='dark'] .ai-advice__chip-label,
@@ -2450,6 +2915,7 @@ onBeforeUnmount(() => {
   .hero__ring-text b { font-size: 16px; }
   .hero__desc,
   .hero__desc-toggle,
+  .hero__deliverable,
   .hero__metrics,
   .hero__actions { grid-column: 1 / -1; }
   .stages__empty { padding: 20px 16px; }
@@ -2461,6 +2927,15 @@ onBeforeUnmount(() => {
   /* 失败横幅主 CTA「重新准备阶段任务」在窄屏换行成两行、与左侧文案不齐（LY16）：
      窄屏让按钮独占一行、通栏居中，并禁止文字换行 */
   .genbar--failed .btn-primary { width: 100%; justify-content: center; white-space: nowrap; }
+  /* 任务行操作钮：电脑档按 §1 收到 32px（30–34 档），触屏档回到 40px——
+     守住仓库 mobile:spec「可点元素任何一维 ≥36px」（lt36 预算 0）的硬线，
+     375 实测口径下不再新增不足 36 的点击目标；字号维持 12px 不动。 */
+  .task__cta, .task__edit, .task__done-label { height: 40px; padding: 0 14px; }
+  /* 微调抽屉（点开后才出现在 DOM 里）：删除 / 插入组合框同抬到 40px，
+     避免触屏上出现 <36 的目标（lt36 预算 0）；字号维持 12px 不动。 */
+  .task-edit__danger,
+  .task-edit__insert { height: 40px; }
+  .task-edit__input { height: 38px; }
   .adjust-dialog-mask { padding: 14px; }
   .adjust-dialog { padding: 16px 18px; }
   /* 26×26 对拇指偏小（弹窗右上角唯一退出路径），抬到 36 */
@@ -2473,5 +2948,90 @@ onBeforeUnmount(() => {
     display: inline-flex;
     align-items: center;
   }
+}
+</style>
+
+<style scoped>
+/* ===== 全文阅读弹窗（2026-11-06 走查 图6）=====
+   侧栏里那个 280px 宽、从整篇文档第一行英文爬虫头开始显示的 <pre> 滚动框，
+   字面意义上「没法读」：换成这张正经阅读面（宽度 760、行高 1.75、条文各自成段）。 */
+.reader {
+  position: fixed; inset: 0; z-index: 60;
+  display: grid; place-items: center;
+  padding: 24px;
+  background: var(--wf-overlay);
+  animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out);
+}
+.reader__card {
+  width: min(760px, 100%);
+  /* dvh 会被 .v2-page 的 zoom 放大；折回逻辑 px，避免 4K 下卡片上下被裁 */
+  max-height: min(calc(86dvh / var(--vp-zoom, 1)), 900px);
+  display: flex; flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-modal);
+  box-shadow: var(--mk-shadow-modal);
+  overflow: hidden;
+  animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
+}
+.reader__card:focus { outline: none; }
+.reader__head {
+  flex: none;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.reader__title { margin: 0; font-size: 15px; font-weight: 800; line-height: 1.4; color: var(--ink); }
+.reader__meta { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+.reader__close {
+  flex: none;
+  width: 32px; height: 32px;
+  display: grid; place-items: center;
+  border: 0; border-radius: var(--mk-radius-sm);
+  background: transparent;
+  font-size: 18px; line-height: 1; color: var(--muted);
+  cursor: pointer;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+}
+.reader__close:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.reader__body {
+  flex: 1 1 auto; min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px 28px;
+}
+.reader__note { margin: 0; font-size: 13px; color: var(--muted); }
+.reader__note--error { color: var(--red-ink); }
+/* 正文排版：1.75 行高 + 段落间距。条文由 normalizeMaterialMarkdown 在句末标点后断段，
+   标题由 markdown 渲染成 h1~h3，所以这里只管字距行距，不再碰内容。 */
+.reader__text { font-size: 13.5px; line-height: 1.75; color: var(--ink); }
+.reader__text :deep(p) { margin: 0 0 10px; }
+.reader__text :deep(h1),
+.reader__text :deep(h2) { margin: 20px 0 10px; font-size: 15px; font-weight: 800; line-height: 1.45; }
+.reader__text :deep(h3),
+.reader__text :deep(h4) { margin: 16px 0 8px; font-size: 14px; font-weight: 800; line-height: 1.45; }
+.reader__text :deep(h1:first-child),
+.reader__text :deep(h2:first-child),
+.reader__text :deep(h3:first-child) { margin-top: 0; }
+.reader__text :deep(strong) { font-weight: 800; }
+.reader__text :deep(ul),
+.reader__text :deep(ol) { margin: 0 0 10px; padding-left: 20px; }
+.reader__text :deep(blockquote) {
+  margin: 0 0 10px; padding: 4px 0 4px 10px;
+  border-left: 2px solid color-mix(in srgb, var(--blue) 45%, transparent);
+  color: var(--muted);
+}
+.reader__text :deep(code) {
+  padding: 1px 5px; border-radius: var(--mk-radius-sm);
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  font-size: 12.5px;
+}
+.reader__text :deep(pre) { margin: 0 0 10px; padding: 10px; border-radius: var(--mk-radius-md); background: var(--canvas); overflow-x: auto; }
+.reader__text :deep(a) { color: var(--blue-deep); }
+
+@media (max-width: 1100px) {
+  .reader { padding: 12px; }
+  .reader__card { max-height: 90dvh; }
+  .reader__head { padding: 14px 14px 10px; }
+  .reader__body { padding: 14px 14px 24px; }
 }
 </style>

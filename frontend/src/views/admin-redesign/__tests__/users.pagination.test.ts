@@ -100,6 +100,9 @@ async function mountUsers() {
 describe('Users 客户端分页（mk-pagination）', () => {
   beforeEach(() => {
     liveUsers.value = Array.from({ length: 37 }, (_, i) => makeUser(i + 1));
+    // 每页条数记忆是跨列表的全局偏好（Pagination 读 wf_page_size）：用例之间还原默认，
+    // 否则上一用例选过的 50 会被下一用例的「默认 15」断言读到
+    localStorage.removeItem('wf_page_size');
   });
 
   it('37 行 → 总数展示「共 37 个账号」+ 第 1 / 3 页 + 首屏 15 行', async () => {
@@ -113,25 +116,30 @@ describe('Users 客户端分页（mk-pagination）', () => {
     expect(w.text()).not.toContain('用户16');
   });
 
-  /** 2026-10-17 用户走查「这个多选，默认不出来吧」：勾选列默认不出。
-   *  2026-10-26：入口不再只藏在「列」菜单里——卡头明面给一枚「批量操作」，点开即显示勾选列。 */
-  it('选择框列默认隐藏：首访无全选、无行内勾选；「批量操作」一键打开，列菜单仍可找回', async () => {
-    localStorage.removeItem('wf_users_hidden_cols_v5');
+  /** 2026-11-08 用户走查：勾选列 ☐ 默认常驻（取代「默认隐藏 + 卡头批量操作按钮」）。
+   *  首访即有全选与行内勾选、无「批量操作」按钮、已选 0 时底栏不挂出。 */
+  it('选择框列默认常驻：首访即有全选与行内勾选，卡头不再有「批量操作」按钮', async () => {
+    localStorage.removeItem('wf_users_hidden_cols_v6');
     const w = await mountUsers();
-    await nextTick();
-    expect(w.find('thead input[type="checkbox"][aria-label="全选当前页"]').exists()).toBe(false);
-    expect(w.findAll('tbody input[type="checkbox"]')).toHaveLength(0);
-
-    const batch = findBtn(w, '批量操作');
-    await batch.trigger('click');
     await nextTick();
     expect(w.find('thead input[type="checkbox"][aria-label="全选当前页"]').exists()).toBe(true);
     expect(w.findAll('tbody input[type="checkbox"]')).toHaveLength(15);
-    // 再点一次收起并清空已选
-    await batch.trigger('click');
-    await nextTick();
-    expect(w.find('thead input[type="checkbox"][aria-label="全选当前页"]').exists()).toBe(false);
+    // 已选 0：底栏不挂出
+    expect(w.find('.mk-batchbar').exists()).toBe(false);
+    // 卡头无「批量操作」模式按钮
+    expect(w.findAll('.mk-card__head-right button').some((b) => b.text() === '批量操作')).toBe(false);
 
+    // 勾选一行 → 底部命令栏挂出；取消选择即收起
+    await w.findAll<HTMLInputElement>('tbody input[type="checkbox"]')[0].setValue(true);
+    await nextTick();
+    expect(w.find('.mk-batchbar').exists()).toBe(true);
+    expect(w.text()).toContain('已选 1 项');
+    const cancel = w.findAll('.mk-batchbar button').find((b) => b.text() === '取消选择')!;
+    await cancel.trigger('click');
+    await nextTick();
+    expect(w.find('.mk-batchbar').exists()).toBe(false);
+
+    // 勾选列仍可在「列」菜单收起
     await w.find('.mk-cols__trigger').trigger('click');
     await nextTick();
     const labels = w.findAll('.mk-cols__item label, .mk-cols__item').map((x) => x.text());
@@ -139,21 +147,21 @@ describe('Users 客户端分页（mk-pagination）', () => {
     w.unmount();
   });
 
-  /** 2026-10-26：这页唯一的处置动作（改昵称 / 邮箱 / 角色、重置密码）从 ⋯ 菜单提到操作列 */
-  it('操作列「编辑」打开表单；⋯ 菜单不再有第二个「编辑」入口', async () => {
+  /** 2026-10-26：这页唯一的处置动作（改昵称 / 邮箱 / 角色、重置密码）从 ⋯ 菜单提到操作列。
+   *  2026-11-10 用户「三个点没必要单独做一个删除」：⋯ 撤除，「删除」与「编辑」并排露在行内。 */
+  it('操作列只有「编辑」+「删除」两颗行内动作，不再有 ⋯ 菜单', async () => {
     localStorage.removeItem('wf_users_hidden_cols_v5');
     const w = await mountUsers();
     await nextTick();
     const firstRow = w.findAll('tbody tr')[0];
     const rowBtns = firstRow.findAll('.mk-actions .mk-link');
-    expect(rowBtns.some((b) => b.text() === '编辑'), '行内应有「编辑」动作').toBe(true);
+    expect(rowBtns.map((b) => b.text())).toEqual(['编辑', '删除']);
+    expect(rowBtns[1].classes(), '删除按破坏性动作着色').toContain('mk-link--danger');
     // 行点击本来就是详情，操作列不再重复一颗「详情」
     expect(rowBtns.some((b) => b.text() === '详情')).toBe(false);
-    // ⋯ 里只剩删除（改角色/改密回到行内）
-    await firstRow.find('.mk-menu__btn').trigger('click');
-    await nextTick();
-    const menuItems = firstRow.findAll('.mk-menu__item').map((b) => b.text());
-    expect(menuItems).toEqual(['删除']);
+    // ⋯ 及其浮层整块退役
+    expect(firstRow.find('.mk-menu__btn').exists()).toBe(false);
+    expect(w.find('.mk-menu__pop').exists()).toBe(false);
     w.unmount();
   });
 
@@ -351,6 +359,7 @@ describe('Users 已删除视图：后端分页', () => {
 
   beforeEach(() => {
     liveUsers.value = [makeUser(1)];
+    localStorage.removeItem('wf_page_size');
     (getDeletedUsers as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: { data: { users: Array.from({ length: 15 }, (_, i) => deleted(i + 1)), pagination: { total: 120, page: 1, limit: 15 } } }
     });

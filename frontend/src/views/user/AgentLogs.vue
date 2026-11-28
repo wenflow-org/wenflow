@@ -3,10 +3,10 @@
     <template #actions>
       <div class="actions">
         <button type="button" class="uc-btn uc-btn--sm" :disabled="exporting" @click="exportLogs('json')">
-          {{ exportingFormat === 'json' ? '导出中...' : '导出 JSON' }}
+          {{ exportingFormat === 'json' ? '导出中…' : '导出 JSON' }}
         </button>
         <button type="button" class="uc-btn uc-btn--sm" :disabled="exporting" @click="exportLogs('csv')">
-          {{ exportingFormat === 'csv' ? '导出中...' : '导出 CSV' }}
+          {{ exportingFormat === 'csv' ? '导出中…' : '导出 CSV' }}
         </button>
         <button type="button" class="uc-btn uc-btn--primary uc-btn--sm" @click="copyDiagnosticsSummary">
           复制排查信息
@@ -38,9 +38,9 @@
       <label class="filter-item">
         <span class="filter-label">时间范围</span>
         <div class="filter-dates">
-          <input v-model="startDateInput" type="date" class="uc-field__input" @change="onStartDateChange" />
+          <input v-model="startDateInput" type="date" class="uc-field__input" aria-label="开始日期" @change="onStartDateChange" />
           <span class="filter-dates__sep">至</span>
-          <input v-model="endDateInput" type="date" class="uc-field__input" @change="onEndDateChange" />
+          <input v-model="endDateInput" type="date" class="uc-field__input" aria-label="结束日期" @change="onEndDateChange" />
         </div>
       </label>
       <label class="filter-item filter-item--switch">
@@ -59,9 +59,11 @@
     </div>
 
     <div v-if="!loadError" class="stats">
+      <!-- 2026-11-04：pagination.total 是折叠后的记录数（同一次调用的重复行已去重、同会话多轮归成一条），
+           不是原始调用次数，故不写「总调用」；导出与列表同走折叠视图，两处条数一致。 -->
       <div class="stat-card">
-        <span>总调用</span>
-        <strong>{{ pagination.total }}</strong>
+        <span>记录条数（折叠后）</span>
+        <strong>{{ loading ? '—' : pagination.total }}</strong>
       </div>
       <div class="stat-card">
         <span>成功率（本页）</span>
@@ -69,11 +71,11 @@
       </div>
       <div class="stat-card">
         <span>平均耗时（本页）</span>
-        <strong>{{ hasPageSamples ? avgDuration + 'ms' : '—' }}</strong>
+        <strong>{{ hasPageSamples ? formatDuration(avgDuration) : '—' }}</strong>
       </div>
       <div class="stat-card">
         <span>Token（本页）</span>
-        <strong>{{ totalTokens }}</strong>
+        <strong>{{ hasTokenSamples ? `${formatTokenCount(totalTokens)} tokens` : '—' }}</strong>
       </div>
     </div>
 
@@ -90,8 +92,11 @@
       </div>
 
       <div v-else-if="!displayLogs.length" class="uc-empty">
-        <strong>暂无日志</strong>
-        <span>调整筛选条件或稍后再来查看</span>
+        <strong>{{ emptyStateTitle }}</strong>
+        <span>{{ emptyStateHint }}</span>
+        <button v-if="hasActiveFilters" type="button" class="uc-btn uc-btn--sm uc-empty__action" @click="resetFilters">
+          清除筛选
+        </button>
       </div>
 
       <template v-else>
@@ -99,7 +104,7 @@
            此前无任何横拖提示；补一行常显提示 + 常显横滚条（桌面档不显示不占位，走查 #43） -->
       <p class="scroll-hint" aria-hidden="true">← 左右滑动查看全部列 →</p>
       <div class="uc-table-wrap logs-scroll">
-        <table class="uc-table logs-table">
+        <table class="uc-table logs-table" aria-label="调用日志列表">
           <thead>
             <tr>
               <th>Agent</th>
@@ -116,20 +121,20 @@
           </thead>
           <tbody>
             <tr v-for="row in displayLogs" :key="row.id">
-              <td>{{ formatAgentId(row.agentId) }}</td>
+              <td>{{ formatAgentId(row) }}</td>
               <td><span class="uc-badge" :class="sourceBadgeClass(row)">{{ getLogSourceLabel(row) }}</span></td>
               <td class="uc-table__muted">{{ getCapabilityTypeLabel(row.agentId) }}</td>
               <td><span class="uc-badge" :class="row.success ? 'uc-badge--ok' : 'uc-badge--bad'">
                 {{ row.success ? '成功' : '失败' }}
               </span></td>
-              <td class="uc-table__muted">{{ row.durationMs ?? '-' }}</td>
-              <td class="uc-table__muted">{{ row.tokensUsed ?? '-' }}</td>
+              <td class="uc-table__muted">{{ formatDuration(row.durationMs) }}</td>
+              <td class="uc-table__muted">{{ formatTokenCount(row.tokensUsed) }}</td>
               <td class="uc-table__muted" :title="`来源：${getModelSourceInfo(row).label}`">{{ getModelSourceInfo(row).display }}</td>
-              <td class="uc-table__muted logs-error-cell">{{ row.error || '-' }}</td>
+              <td class="uc-table__muted logs-error-cell" :title="row.error || undefined">{{ row.error || '-' }}</td>
               <td class="uc-table__muted">{{ formatDate(row.calledAt) }}</td>
               <td class="uc-table__right">
-                <button type="button" class="uc-btn uc-btn--link" @click="viewDetail(row)">详情</button>
-                <button type="button" class="uc-btn uc-btn--link" @click="copyLogFeedback(row)">复制</button>
+                <button type="button" class="uc-btn uc-btn--link" :aria-label="`查看「${formatAgentId(row)}」的日志详情`" @click="viewDetail(row)">详情</button>
+                <button type="button" class="uc-btn uc-btn--link" :aria-label="`复制「${formatAgentId(row)}」的排查信息`" @click="copyLogFeedback(row)">复制</button>
               </td>
             </tr>
           </tbody>
@@ -187,8 +192,8 @@
               <div class="detail-fact"><span>状态</span><span class="uc-badge" :class="currentLog.success ? 'uc-badge--ok' : 'uc-badge--bad'">
                 {{ currentLog.success ? '成功' : '失败' }}
               </span></div>
-              <div class="detail-fact"><span>耗时</span><strong>{{ currentLog.durationMs }}ms</strong></div>
-              <div class="detail-fact"><span>Token</span><strong>{{ currentLog.tokensUsed || '-' }}</strong></div>
+              <div class="detail-fact"><span>耗时</span><strong>{{ formatDuration(currentLog.durationMs) }}</strong></div>
+              <div class="detail-fact"><span>Token</span><strong>{{ formatTokenCount(currentLog.tokensUsed) }}</strong></div>
               <div class="detail-fact"><span>模型来源</span><strong>{{ getModelSourceInfo(currentLog).label }}</strong></div>
               <div class="detail-fact"><span>Provider</span><strong>{{ getModelSourceInfo(currentLog).providerName }}</strong></div>
               <div class="detail-fact detail-fact--wide"><span>Provider 地址</span><strong>{{ getModelSourceInfo(currentLog).providerBaseUrl }}</strong></div>
@@ -236,10 +241,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue';
+import { ref, reactive, computed, onMounted, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { toast } from '../../utils/toast';
 import CapabilityShell from '@/components/user/CapabilityShell.vue';
 import { getAgentLogDetail, getAgentLogs, exportAgentLogs } from '@/api/userCustom';
+import { formatWaited } from '../v2/learningPathProgress';
 import { useEscape } from '@/views/admin-redesign/useEscape';
 import { useOverlay } from '@/views/admin-redesign/useOverlay';
 import dayjs from 'dayjs';
@@ -259,6 +266,11 @@ interface AgentLogItem {
   sourceEntry?: string | null;
   callerAgent?: string | null;
   logSource?: string;
+  /** 折叠会话组的代表调用真实 id（组 id 是合成键，详情接口只认真实 id） */
+  repLogId?: string;
+  /** 折叠会话组内的调用次数 / 明细（后端归并附带） */
+  groupCount?: number;
+  groupItems?: Array<{ id: string; agentId: string; calledAt: string; success?: boolean; durationMs?: number; errorCode?: string | null; phase?: string | null }>;
   /** 实际模型名（折叠会话由后端从组内网关 span 提取） */
   model?: string | null;
   input?: unknown;
@@ -290,7 +302,22 @@ const loadError = ref('');
 const exportingFormat = ref<'' | 'json' | 'csv'>('');
 const exporting = computed(() => exportingFormat.value !== '');
 
+const route = useRoute();
+const router = useRouter();
+
 const filters = reactive({
+  agentId: '',
+  capabilityType: '',
+  success: undefined as boolean | undefined,
+  includeSystem: false,
+  startDate: '',
+  endDate: ''
+});
+
+/* 已提交给服务端的筛选快照。表单（filters）只在下拉/输入时改动，点「查询」才生效；
+   表格、统计、导出、详情都读这份快照，避免「改了能力下拉、还没点查询，本页表格就先变了」
+   这种一半生效的中间态。 */
+const applied = reactive({
   agentId: '',
   capabilityType: '',
   success: undefined as boolean | undefined,
@@ -313,23 +340,23 @@ const pagination = reactive({
    文案与原 option 逐字一致；success 三态保留 undefined，不能归一成空串。 */
 const AGENT_OPTIONS = [
   { value: '', label: '全部' },
-  { value: 'skill:path-planning', label: 'Path Agent' },
-  /* 两个 id 都是授课（新 teaching-agent / 旧 ai-teaching-agent），展示名统一「AI 授课」；
-     旧 id 只服务历史数据，保留独立筛选项 */
-  { value: 'teaching-agent', label: 'AI 授课' },
-  { value: 'ai-teaching-agent', label: 'AI 授课（legacy）' },
-  { value: 'learner-model-agent', label: 'Learner State Hub' }
+  { value: 'skill:path-planning', label: '学习路径规划' },
+  /* #218：下拉曾挂已废弃 id（teaching-agent / ai-teaching-agent / profile-learner-model-agent，
+     线上 0 行），「Agent=AI 授课」恒空。改为 manifest 中的真实 id
+     （skill:teaching-turn 是授课真实执行体）。 */
+  { value: 'skill:teaching-turn', label: 'AI 授课' },
+  { value: 'skill:profile-state-review', label: '学习状态复盘' }
 ];
 const CAPABILITY_OPTIONS = [
   { value: '', label: '全部' },
-  { value: 'goal', label: '目标对话' },
+  { value: 'goal', label: '需求收集' },
   { value: 'path', label: '路径规划' },
-  { value: 'teaching', label: '教学讲解' },
+  { value: 'teaching', label: '授课内容' },
   { value: 'tutoring', label: '辅导答疑' },
   /* 与 getCapabilityTypeLabel 的 profile 标签同词（能力列显示「学习者模型」），
      此前筛选项叫「学习画像更新」、表格里叫「学习者模型」，同一类两条名 */
   { value: 'profile', label: '学习者模型' },
-  { value: 'system', label: '系统底层调用' }
+  { value: 'system', label: '平台底层调用' }
 ];
 const SUCCESS_OPTIONS: Array<{ value: boolean | undefined; label: string }> = [
   { value: undefined, label: '全部' },
@@ -342,6 +369,70 @@ const LIMIT_OPTIONS = [
   { value: 50, label: '50 条/页' },
   { value: 100, label: '100 条/页' }
 ];
+
+/* ---------- 筛选态 ↔ URL ----------
+   查询过的筛选、页码、每页条数写进 query：刷新、浏览器返回、把链接发给别人都不丢。
+   默认值不写键，URL 保持干净；replace 不影响历史项，也不清掉同页其它 query
+   （与学习路径列表的 filter/q 同口径）。 */
+const QUERY_KEYS = ['agent', 'capability', 'success', 'system', 'from', 'to', 'page', 'limit'] as const;
+
+function queryString(key: string): string {
+  const value = route.query[key];
+  return typeof value === 'string' ? value : '';
+}
+
+function readQueryState() {
+  const agentId = AGENT_OPTIONS.some((o) => o.value === queryString('agent')) ? queryString('agent') : '';
+  const capabilityType = CAPABILITY_OPTIONS.some((o) => o.value === queryString('capability'))
+    ? queryString('capability')
+    : '';
+  const successRaw = queryString('success');
+  const success = successRaw === 'true' ? true : successRaw === 'false' ? false : undefined;
+  const dateOf = (key: string) => (/^\d{4}-\d{2}-\d{2}$/.test(queryString(key)) ? queryString(key) : '');
+  const page = Number.parseInt(queryString('page'), 10);
+  const limit = Number.parseInt(queryString('limit'), 10);
+  return {
+    filters: {
+      agentId,
+      capabilityType,
+      success,
+      includeSystem: queryString('system') === '1',
+      startDate: dateOf('from'),
+      endDate: dateOf('to')
+    },
+    page: Number.isFinite(page) && page > 0 ? page : 1,
+    limit: LIMIT_OPTIONS.some((o) => o.value === limit) ? limit : 20
+  };
+}
+
+function applyQueryState() {
+  const state = readQueryState();
+  Object.assign(filters, state.filters);
+  Object.assign(applied, state.filters);
+  startDateInput.value = state.filters.startDate;
+  endDateInput.value = state.filters.endDate;
+  pagination.page = state.page;
+  pagination.limit = state.limit;
+}
+
+function syncQueryToUrl() {
+  const next: Record<string, string> = { ...(route.query as Record<string, string>) };
+  for (const key of QUERY_KEYS) delete next[key];
+  if (applied.agentId) next.agent = applied.agentId;
+  if (applied.capabilityType) next.capability = applied.capabilityType;
+  if (typeof applied.success === 'boolean') next.success = applied.success ? 'true' : 'false';
+  if (applied.includeSystem) next.system = '1';
+  if (applied.startDate) next.from = applied.startDate;
+  if (applied.endDate) next.to = applied.endDate;
+  if (pagination.page > 1) next.page = String(pagination.page);
+  if (pagination.limit !== 20) next.limit = String(pagination.limit);
+  void router.replace({ query: next }).catch(() => {});
+}
+
+const hasActiveFilters = computed(() => {
+  const f = applied;
+  return !!(f.agentId || f.capabilityType || typeof f.success === 'boolean' || f.includeSystem || f.startDate || f.endDate);
+});
 
 // 统计口径与表格一致：基于 displayLogs（客户端能力过滤后的当前页）。
 // 此前用未过滤的 logs，筛选「学习者模型」时成功率/耗时仍是全页的，数字对不上表。
@@ -357,15 +448,52 @@ const avgDuration = computed(() => {
   return Math.round(total / displayLogs.value.length);
 });
 
+/** 裸毫秒 → 人读时长（account/iphone/5）：统计卡 90272ms、详情 50622ms 直拼不可读。
+    口径复用 v2/learningPathProgress.formatWaited（「1 分 30 秒 / 42 秒 / 1 小时 2 分」），
+    异常值回退裸数加单位。 */
+function formatDuration(ms?: number | null): string {
+  if (ms == null || !Number.isFinite(ms) || ms < 0) return '-';
+  return formatWaited(ms) ?? `${ms}ms`;
+}
+
+/** Token 计数：空值统一 '-'（与时长/错误列同符号）；有值加千分位，0 是真实值不吞掉 */
+function formatTokenCount(value?: number | null): string {
+  if (value == null || !Number.isFinite(value) || value < 0) return '-';
+  return value.toLocaleString('en-US');
+}
+
 const totalTokens = computed(() => {
   return displayLogs.value.reduce((sum, l) => sum + (l.tokensUsed || 0), 0);
 });
 
+/** 本页是否有任何一条带 Token 读数：全空时统计卡显示「—」而不是「0 tokens」
+    （0 会被读成「确实消耗了 0」，与本页日志未上报 Token 是两回事）。 */
+const hasTokenSamples = computed(() =>
+  displayLogs.value.some((l) => typeof l.tokensUsed === 'number' && Number.isFinite(l.tokensUsed))
+);
+
 const displayLogs = computed(() => {
-  return filters.capabilityType
-    ? logs.value.filter((log) => getCapabilityType(log.agentId) === filters.capabilityType)
+  return applied.capabilityType
+    ? logs.value.filter((log) => getCapabilityType(log.agentId) === applied.capabilityType)
     : logs.value;
 });
+
+/* 平台里结构性没有对应 agent 的能力类：筛选必然为空，不能沿用通用「暂无日志」
+   （会被读成筛选或加载出错）。只有 tutoring 属于这一类——manifest 里没有任何
+   辅导类 Agent/Skill（backend services/users/capability-groups 显式映射为空集）。
+   profile 不在此列：#218 复核确认库里确有该类调用（skill:profile-learning-predict /
+   skill:profile-state-review 等），后端能力筛选按 Profile 监控组全量成员派生，
+   因此不能再写「平台暂无学习者模型类调用记录」这种与事实相反的文案。 */
+const STRUCTURAL_EMPTY_CAPABILITIES: Record<string, string> = {
+  tutoring: '平台暂无辅导类调用记录'
+};
+const structuralEmptyText = computed(() => STRUCTURAL_EMPTY_CAPABILITIES[applied.capabilityType] || '');
+const emptyStateTitle = computed(() => structuralEmptyText.value || '暂无日志');
+/* 空态副文精简到一句指令（§7.3）：原「可切换到其他活动类型查看」既隔空指路（门禁 R2）
+   又把「怎么操作」写了一遍，改为直接说换个类型试试。 */
+const emptyStateHint = computed(() =>
+  structuralEmptyText.value ? '换个活动类型试试' : '调整筛选条件或稍后再来查看'
+);
 
 // 本页无样本时不能把「无样本」写成 0 分：成功率 / 平均耗时是「0%」「0ms」会被读成
 // 「全部失败 / 零耗时」（走查 2026-10-08 #51，本页空态与「总调用 0」并排）。
@@ -378,8 +506,53 @@ let loadLogsSeq = 0;
 let detailSeq = 0;
 
 onMounted(() => {
+  // 刷新/返回时从 URL 恢复查询过的筛选与页码，再按该口径拉数据
+  applyQueryState();
   loadLogs();
 });
+
+/**
+ * 列表 / 详情 / 导出共用的筛选口径。详情也必须带上同一组筛选：
+ * 折叠组的 groupCount/groupItems 由后端用列表 where 复算，不带筛选就会退回默认口径，
+ * 出现「同一条折叠行点进去条数变了」（#225）。
+ */
+const buildFilterParams = (): AgentLogQueryParams => {
+  const params: AgentLogQueryParams = {};
+  if (applied.agentId) params.agentId = applied.agentId;
+  if (applied.capabilityType) params.capabilityType = applied.capabilityType;
+  if (typeof applied.success === 'boolean') params.success = applied.success;
+  params.includeSystem = applied.includeSystem;
+  if (applied.startDate) params.startDate = applied.startDate;
+  if (applied.endDate) params.endDate = applied.endDate;
+  return params;
+};
+
+/* 浏览器返回/前进：URL 变了（不是本页 replace 触发的那次）就重新按新口径取数。
+   与当前已应用状态一致时直接跳过，避免自己写 URL 又触发一次请求。 */
+watch(
+  () => route.query,
+  () => {
+    const state = readQueryState();
+    const same =
+      state.filters.agentId === applied.agentId &&
+      state.filters.capabilityType === applied.capabilityType &&
+      state.filters.success === applied.success &&
+      state.filters.includeSystem === applied.includeSystem &&
+      state.filters.startDate === applied.startDate &&
+      state.filters.endDate === applied.endDate &&
+      state.page === pagination.page &&
+      state.limit === pagination.limit;
+    if (same) return;
+    Object.assign(filters, state.filters);
+    Object.assign(applied, state.filters);
+    startDateInput.value = state.filters.startDate;
+    endDateInput.value = state.filters.endDate;
+    pagination.page = state.page;
+    pagination.limit = state.limit;
+    loadLogs();
+  },
+  { deep: true }
+);
 
 const loadLogs = async () => {
   // 竞态守卫：seq 代际号 last-wins，快速翻页/连点查询时丢弃过期响应
@@ -389,15 +562,9 @@ const loadLogs = async () => {
   try {
     const params: AgentLogQueryParams = {
       page: pagination.page,
-      limit: pagination.limit
+      limit: pagination.limit,
+      ...buildFilterParams()
     };
-    
-    if (filters.agentId) params.agentId = filters.agentId;
-    if (filters.capabilityType) params.capabilityType = filters.capabilityType;
-    if (typeof filters.success === 'boolean') params.success = filters.success;
-    params.includeSystem = filters.includeSystem;
-    if (filters.startDate) params.startDate = filters.startDate;
-    if (filters.endDate) params.endDate = filters.endDate;
 
     const res = await getAgentLogs(params);
     if (seq !== loadLogsSeq) return; // 已有更新的请求：丢弃本次过期响应
@@ -408,7 +575,6 @@ const loadLogs = async () => {
     logs.value = [];
     pagination.total = 0;
     loadError.value = error?.response?.data?.error?.message || '无法读取调用日志，请稍后重试。';
-    toast.error('日志加载失败');
     console.error('加载日志失败:', error);
   } finally {
     if (seq === loadLogsSeq) loading.value = false;
@@ -416,7 +582,10 @@ const loadLogs = async () => {
 };
 
 const queryLogs = () => {
+  // 表单快照 → 已应用筛选；只有这一步之后表格/统计才跟着变
+  Object.assign(applied, filters);
   pagination.page = 1;
+  syncQueryToUrl();
   loadLogs();
 };
 
@@ -425,11 +594,13 @@ const totalPages = computed(() => Math.max(1, Math.ceil(pagination.total / pagin
 const goPage = (page: number) => {
   if (page < 1 || page > totalPages.value || page === pagination.page) return;
   pagination.page = page;
+  syncQueryToUrl();
   loadLogs();
 };
 
 const onLimitChange = () => {
   pagination.page = 1;
+  syncQueryToUrl();
   loadLogs();
 };
 
@@ -463,9 +634,11 @@ const resetFilters = () => {
   filters.includeSystem = false;
   filters.startDate = '';
   filters.endDate = '';
+  Object.assign(applied, filters);
   startDateInput.value = '';
   endDateInput.value = '';
   pagination.page = 1;
+  syncQueryToUrl();
   loadLogs();
 };
 
@@ -478,7 +651,10 @@ const viewDetail = async (log: AgentLogItem) => {
   detailLoading.value = true;
 
   try {
-    const res = await getAgentLogDetail(log.id);
+    // 2026-11-04：折叠会话行的 id 是合成组键（path:/goal: 前缀），直接拿去查详情必然 404；
+    // 有代表调用真实 id 时按它查，拿到的输入/输出才是这条会话的实际内容
+    // #225：查详情同时带列表的筛选口径（折叠组的 groupCount/groupItems 由后端按同一 where 复算）
+    const res = await getAgentLogDetail(log.repLogId || log.id, buildFilterParams());
     if (seq !== detailSeq) return;
     const detail = res?.data || res;
     if (detail) {
@@ -497,13 +673,7 @@ const exportLogs = async (format: 'json' | 'csv') => {
   if (exporting.value) return;
   exportingFormat.value = format;
   try {
-    const params: AgentLogQueryParams = { format };
-    if (filters.agentId) params.agentId = filters.agentId;
-    if (filters.capabilityType) params.capabilityType = filters.capabilityType;
-    if (typeof filters.success === 'boolean') params.success = filters.success;
-    params.includeSystem = filters.includeSystem;
-    if (filters.startDate) params.startDate = filters.startDate;
-    if (filters.endDate) params.endDate = filters.endDate;
+    const params: AgentLogQueryParams = { format, ...buildFilterParams() };
 
     const data = await exportAgentLogs(params);
     const blob = format === 'csv'
@@ -523,11 +693,11 @@ const copyDiagnosticsSummary = async () => {
   const payload = {
     exportedAt: new Date().toISOString(),
     filters: {
-      agentId: filters.agentId || null,
-      capabilityType: filters.capabilityType || null,
-      success: filters.success,
-      startDate: filters.startDate || null,
-      endDate: filters.endDate || null
+      agentId: applied.agentId || null,
+      capabilityType: applied.capabilityType || null,
+      success: applied.success,
+      startDate: applied.startDate || null,
+      endDate: applied.endDate || null
     },
     summary: {
       total: pagination.total,
@@ -588,7 +758,7 @@ const buildFeedbackPayload = (log: AgentLogItem) => {
 
 const formatDate = (date?: string) => {
   // 空值守卫：dayjs(undefined) 会返回当前时间，缺失时间戳应显示占位而非误导性的「现在」
-  if (!date) return '—';
+  if (!date) return '-';
   return dayjs(date).format('YYYY-MM-DD HH:mm:ss');
 };
 
@@ -608,13 +778,53 @@ const formatAgentId = (logOrAgentId: string | AgentLogItem | null | undefined) =
   // 来源说明：本页为用户侧执行日志，无现成 agent 清单 API 可复用；id 含
   // 历史/业务别名（ai-teaching-agent、ai-tutor 等）与 admin 注册表不同构，
   // 保持本地字典，仅作显示层映射（未命中时原样回退 agentId）。
+  // #218：键以 manifest 真实 id 为准（skill:teaching-turn / skill:profile-learner-model 等），
+  // 旧 id 保留只为兼容历史行。
   const agentNames: Record<string, string> = {
-    'skill:path-planning': '学习路径规划',
     'skill:goal-conversation': '目标对话',
-    'ai-teaching-agent': 'AI 授课',
+    'goal-agent': '目标对话',
+    'skill:path-planning': '学习路径规划',
+    // 2026-11-04：路径生成编排器此前未收录，行内直接印内部 id「path-agent」
+    'path-agent': '路径生成',
+    // 2026-11-06 文案排查 §7：原展示名「阶段任务设计」含内部词「阶段任务」（门禁 R4），
+    // 改为「课程阶段设计」——同一能力，用户可读且不再直出内部生成阶段名。
+    'skill:path-task-design': '课程阶段设计',
+    'skill:stage-designer': '课程阶段设计',
+    'skill:path-reviewer': '路径评审',
+    'skill:path-kc-mapping': '知识点映射',
+    'skill:kc-mapper': '知识点映射',
     'teaching-agent': 'AI 授课',
+    'skill:teaching-turn': 'AI 授课',
+    'skill:teaching-peer-reinforcement': '伴学补强',
+    'skill:peer-reinforcement': '伴学补强',
+    'skill:teaching-wrapup': '课后总结',
+    'skill:session-wrapup': '课后总结',
+    'skill:teaching-opening': '课堂开场',
+    'skill:teaching-opening-generator': '课堂开场',
+    'skill:teaching-board-design': '课堂板书',
+    'skill:board-designer': '课堂板书',
+    'ai-teaching-agent': 'AI 授课',
+    'profile-agent': '学习者 Agent',
+    'skill:profile-learner-model': '学习者模型',
+    'skill:learner-model': '学习者模型',
+    'skill:profile-lesson-enrich': '课后知识增强',
+    'skill:lesson-knowledge-enricher': '课后知识增强',
+    'skill:profile-adaptive-copy': '自适应引导文案',
+    'skill:adaptive-guidance-copy': '自适应引导文案',
+    'skill:profile-progress-report': '学习进度报告',
+    'skill:learner-progress-report': '学习进度报告',
+    'skill:profile-state-review': '学习状态复盘',
+    'skill:learner-state-review': '学习状态复盘',
+    'skill:profile-concept-consolidate': '概念归并',
+    'skill:concept-consolidator': '概念归并',
+    'skill:profile-concept-load': '概念负担评估',
+    'skill:concept-load-estimator': '概念负担评估',
+    'skill:teaching-replan-attribution': '重排归因',
+    'skill:replan-attribution': '重排归因',
+    'skill:profile-learning-predict': '学习表现预测',
+    'skill:learning-predictor': '学习表现预测',
+    'profile-learner-model-agent': '学习者模型',
     'ai-tutor': 'AI 辅导',
-    'learner-model-agent': '学习者模型',
     'system-call': '平台底层调用'
   };
   
@@ -647,14 +857,55 @@ const getLogSourceLabel = (log: AgentLogItem) => {
 
 const getCapabilityType = (agentId?: string) => {
   // agent → 能力类型映射（显示层字典，与上方 agentNames 同源；无 agent 清单 API，
-  // 保持本地映射，未命中归为 system）
+  // 保持本地映射，未命中归为 system）。
+  // #218：键与后端 capabilityType 派生分组对齐（manifest monitoringGroup），
+  // 否则服务端按该能力筛出的行会在客户端二次过滤（displayLogs）时被丢掉，
+  // 表现为「表里只剩几行、页脚总数却是几十条」。四个能力组须 100% 覆盖 manifest id。
+  // tutoring 无对应 manifest agent，保留键仅为兼容历史行。
   const mapping: Record<string, string> = {
     'skill:goal-conversation': 'goal',
+    'goal-agent': 'goal',
     'skill:path-planning': 'path',
-    'ai-teaching-agent': 'teaching',
+    // 2026-11-04：path-agent 是路径生成编排器，此前未收录被归到 system，
+    // 同一行来源标「业务层」、能力标「平台底层调用」自相矛盾（也与「隐藏底层调用」冲突）
+    'skill:path-task-design': 'path',
+    'skill:stage-designer': 'path',
+    'skill:path-reviewer': 'path',
+    'skill:path-kc-mapping': 'path',
+    'skill:kc-mapper': 'path',
+    'path-agent': 'path',
     'teaching-agent': 'teaching',
+    'skill:teaching-turn': 'teaching',
+    'skill:teaching-peer-reinforcement': 'teaching',
+    'skill:peer-reinforcement': 'teaching',
+    'skill:teaching-wrapup': 'teaching',
+    'skill:session-wrapup': 'teaching',
+    'skill:teaching-opening': 'teaching',
+    'skill:teaching-opening-generator': 'teaching',
+    'skill:teaching-board-design': 'teaching',
+    'skill:board-designer': 'teaching',
+    'ai-teaching-agent': 'teaching',
     'ai-tutor': 'tutoring',
-    'learner-model-agent': 'profile',
+    'profile-agent': 'profile',
+    'skill:profile-learner-model': 'profile',
+    'skill:learner-model': 'profile',
+    'skill:profile-lesson-enrich': 'profile',
+    'skill:lesson-knowledge-enricher': 'profile',
+    'skill:profile-adaptive-copy': 'profile',
+    'skill:adaptive-guidance-copy': 'profile',
+    'skill:profile-progress-report': 'profile',
+    'skill:learner-progress-report': 'profile',
+    'skill:profile-state-review': 'profile',
+    'skill:learner-state-review': 'profile',
+    'skill:profile-concept-consolidate': 'profile',
+    'skill:concept-consolidator': 'profile',
+    'skill:profile-concept-load': 'profile',
+    'skill:concept-load-estimator': 'profile',
+    'skill:teaching-replan-attribution': 'profile',
+    'skill:replan-attribution': 'profile',
+    'skill:profile-learning-predict': 'profile',
+    'skill:learning-predictor': 'profile',
+    'profile-learner-model-agent': 'profile',
     'unknown': 'system',
     'system-call': 'system'
   };
@@ -799,7 +1050,6 @@ const copyText = async (text: string, successMessage: string) => {
   border: 1px solid var(--line, #e3e9f4);
   border-radius: 16px;
   background: var(--surface, #fff);
-  box-shadow: var(--mk-shadow-sm);
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
@@ -920,6 +1170,19 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   min-width: 1080px;
 }
 
+/* 表头与筛选器、正文同一套中英文混排：共享 .uc-table th 的 uppercase 会把 Agent/Token
+   拉成全大写，与同表中文列（来源/能力/状态…）排在一起像两种语言两种字号体系。
+   取消转换后复用 12px/700 的窄体表头，只留一点字距。 */
+.logs-table th {
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+/* 0 条且确有筛选时给出口：只写「调整筛选条件」会让用户自己回去猜是哪一项 */
+.uc-empty__action {
+  margin-top: 4px;
+}
+
 /* 横拖提示：桌面档不渲染（表能完整放下），仅窄屏档显示 */
 .scroll-hint {
   display: none;
@@ -930,6 +1193,13 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   text-align: center;
   background: var(--canvas, #f3f6fb);
   border-bottom: 1px solid var(--line, #e3e9f4);
+}
+
+.logs-table tbody tr {
+  transition: background-color var(--mk-dur-fast) var(--mk-ease-out);
+}
+.logs-table tbody tr:hover {
+  background: color-mix(in srgb, var(--blue) 4%, transparent);
 }
 
 .logs-error-cell {
@@ -983,6 +1253,13 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   overflow: hidden;
 }
 
+/* 2026-11-04 走查：弹窗体是 display:grid，三个折叠节被均分压扁（「输出 (output)」块可见 0px，
+   body 又因内容被裁而无滚动余量）。min-height:min-content 让节拒绝被压到内容以下——
+   总高超出弹窗时由 .uc-dialog__body 的 overflow-y 兜底滚动，输入/输出永远可达。 */
+.detail-collapse {
+  min-height: min-content;
+}
+
 .detail-collapse summary {
   padding: 10px 14px;
   font-size: 13px;
@@ -994,6 +1271,17 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   display: flex;
   align-items: center;
   gap: 6px;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+}
+
+.detail-collapse summary:hover {
+  background: color-mix(in srgb, var(--blue) 6%, var(--canvas));
+  color: var(--blue-deep);
+}
+
+.detail-collapse summary:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
 }
 
 .detail-collapse summary::after {
@@ -1001,6 +1289,12 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   color: var(--faint, #67758f);
   font-size: var(--mk-fs-micro);
   transition: transform 0.15s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detail-collapse summary::after {
+    transition: none;
+  }
 }
 
 .detail-collapse:not([open]) summary::after {
@@ -1045,8 +1339,8 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
 }
 
 .detail-error-box {
-  background: rgba(239, 117, 120, 0.08);
-  border: 1px solid rgba(239, 117, 120, 0.3);
+  background: color-mix(in srgb, var(--red) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--red) 30%, transparent);
   /* 墨色走 token：写死的 #c0454a 在暗色下对比度不足 */
   color: var(--red-ink, #c0454a);
   border-radius: var(--mk-radius-lg);
@@ -1069,7 +1363,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   white-space: pre-wrap;
   word-break: break-word;
   overflow-wrap: anywhere;
-  font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+  font-family: var(--mk-mono);
   font-size: 12px;
   color: var(--ink, #172033);
   margin: 12px;
@@ -1123,6 +1417,13 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   .stat-card { padding: 10px 12px; }
   .stat-card strong { font-size: 16px; }
   .logs-table td, .logs-table th { padding: 7px 8px; }
+
+  /* 行内两个文字动作按触控契约抬到 44×44（共享 .uc-btn--link 的 36px 是桌面档，
+     本页表格在窄屏要横拖，手指更容易点偏） */
+  .logs-table .uc-btn--link {
+    min-height: 44px;
+    padding: 10px 10px;
+  }
 
   .actions {
     width: 100%;

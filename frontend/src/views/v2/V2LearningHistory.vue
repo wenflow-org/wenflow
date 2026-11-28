@@ -1,17 +1,13 @@
 <template>
-  <CapabilityShell title="学习历史" description="按时间回看你的学习会话：学了什么、学多久、完成情况。">
-    <!-- 页头由 CapabilityShell 提供（个人中心 kicker + 标题 + 说明） -->
+  <!-- 页头副文「按时间回看你的学习会话：学了什么、学多久、完成情况。」已撤
+       （2026-10-29 全站副文审计）：它把下方会话卡的表头逐项念了一遍，属自述装配 -->
+  <CapabilityShell title="学习历史">
+    <!-- 页头由 CapabilityShell 提供（个人中心 kicker + 标题） -->
+    <!-- 全量统计行已删（2026-11-06 二次走查）：seg-right 插槽里的「学习 N 次 · 累计 N 分钟 ·
+         累计 N 天」与日历卡内的「本月 N 分钟 · N 天 · N 次」同屏上下各一遍，数字当前又恰好
+         相同，读成两遍统计。留下卡片内的「本月」口径（它是日历的注脚，位置就在格子上方）；
+         全量口径在 /user/account 的个人概览里已有，本页不再复读。 -->
     <div class="history__body">
-      <!-- 统计行（批19）：三个数字合并为一行内联统计，不再三张等权卡片。
-           接口失败时整行隐藏——显 0 会让学习者误以为「没学过」。
-           P2-33（设计评审）：「N 天有学习」是全量口径，与日历卡的当月口径同词不同值——
-           加「累计」限定，量词口径分家 -->
-      <div v-if="statsOk" class="history__stats">
-        <span class="history__stat">学习 <strong>{{ totalSessions }}</strong> 次</span>
-        <span class="history__stat">累计 <strong>{{ totalMinutes }}</strong> 分钟</span>
-        <span class="history__stat">累计 <strong>{{ activeDays }}</strong> 天有学习</span>
-      </div>
-
       <!-- 整月日历（原型 wf-week/wf-day 382-405 的整月版；月导航/7 列格/图例归本页，
            看板侧只留 month-summary 一行）：点选格子筛当天，再点取消 -->
       <section v-if="!loading && !loadError && sessions.length" class="card history__month" aria-label="整月学习日历">
@@ -19,7 +15,7 @@
           <strong class="month__title">整月节奏</strong>
           <div class="month__nav">
             <button type="button" class="month__arrow" aria-label="上一月" @click="shiftMonth(-1)">‹</button>
-            <span class="month__label">{{ monthLabel }}</span>
+            <span class="month__label" :title="monthLabelIso">{{ monthLabel }}</span>
             <button
               type="button"
               class="month__arrow"
@@ -37,16 +33,19 @@
           >查看全部</button>
         </div>
 
-        <!-- P2-33（设计评审）：三统计全部加「本月」限定——与顶部「累计」口径分家，不再同词不同值 -->
+        <!-- P2-33（设计评审）：三统计全部加「本月」限定——与顶部「累计」口径分家，不再同词不同值。
+             2026-11-24：月份已在卡头「2026年11月」写明，后两项不再复读「本月」。 -->
         <div class="month__meta">
           <span>本月 <b>{{ monthTotals.minutes }}</b> 分钟</span>
-          <span>本月 <b>{{ monthTotals.days }}</b> 天有学习</span>
-          <span>本月 <b>{{ monthTotals.sessions }}</b> 次</span>
-          <span class="month__legend">
-            <i class="lg lg--0"></i>无
-            <i class="lg lg--1"></i>&lt;30分
-            <i class="lg lg--2"></i>30–60分
-            <i class="lg lg--3"></i>&gt;60分
+          <span><b>{{ monthTotals.days }}</b> 天有学习</span>
+          <span><b>{{ monthTotals.sessions }}</b> 次会话</span>
+          <span class="month__legend" role="group" aria-label="每日学习时长色阶">
+            <span class="month__legend-title">每日时长</span>
+            <span class="month__lg-item"><i class="lg lg--0" aria-hidden="true"></i>无</span>
+            <span class="month__lg-item"><i class="lg lg--1" aria-hidden="true"></i>&lt;30</span>
+            <span class="month__lg-item"><i class="lg lg--2" aria-hidden="true"></i>30–60</span>
+            <span class="month__lg-item"><i class="lg lg--3" aria-hidden="true"></i>&gt;60</span>
+            <span class="month__legend-unit">分钟</span>
           </span>
         </div>
 
@@ -68,7 +67,7 @@
               !c.outside && !c.future ? `mday--h${c.level}` : ''
             ]"
             :disabled="c.outside || c.future"
-            :title="c.outside || c.future ? undefined : `${c.dayNum}日${c.minutes ? ` · ${c.minutes} 分钟` : ' · 无学习记录'}`"
+            :title="c.outside || c.future ? undefined : `${c.date} · ${c.minutes ? `${c.minutes} 分钟` : '无学习记录'}`"
             @click="toggleDay(c)"
           >{{ c.dayNum }}</button>
         </div>
@@ -87,13 +86,21 @@
         加载学习记录…
       </div>
 
-      <!-- 空态（整页终态：统一结果组件） -->
-      <V2ResultState
-        v-else-if="!sessions.length"
-        tone="empty"
-        title="还没有学习记录"
-        description="完成第一次学习后，这里会按时间记录你的每次会话。"
-      />
+      <!-- 空态（整页终态：统一结果组件）。2026-11-11 走查：此前只有一句
+           「完成第一次学习后…」没有按钮，是全站唯一没有出口的空态——
+           主行动去学习台，次级出口去规划目标，与路径页/知识图谱空态同构 -->
+      <div v-else-if="!sessions.length" class="history__empty-wrap">
+        <V2ResultState
+          tone="empty"
+          title="还没有学习记录"
+          description="完成第一次学习后，这里会按时间记录你的每次会话。"
+          action-text="去学习台"
+          @action="goLearn"
+        />
+        <p class="history__empty-alt">
+          还没有目标？<router-link to="/goal-conversation" class="history__empty-goal">去规划一个目标 ›</router-link>
+        </p>
+      </div>
 
       <!-- 按日期分组的会话列表（2026-09-27 重排：按「日期 → 任务」聚合，
            同一天同一个任务的多条会话合并成一条，明细用「查看每次会话」展开） -->
@@ -104,11 +111,17 @@
           {{ pageError }}
           <button type="button" class="errorbar__retry" @click="loadMore">重试本页</button>
         </div>
+        <!-- 日筛选空态（state/iphone/8）：筛到无记录的日期此前只剩通用尾标「已加载全部记录」，
+             语义误导（月视图有空态而日筛选没有）——明说该日无记录并给退路 -->
+        <div v-if="selectedDate && !visibleGroups.length" class="history__emptyday" role="status">
+          {{ dayDate(selectedDate) }} 没有学习记录。可以换一天，或
+          <button type="button" class="history__emptyday-clear" @click="selectedDate = ''">取消筛选查看全部</button>
+        </div>
         <section v-for="group in visibleGroups" :key="group.date" class="card history__day">
           <div class="history__day-head">
             <!-- 日期为主（原型 wf-hist__day-head 873-875：9月29日 周二），今昨为辅。
                  测试锁 `.history__day-head strong === ['今天']`，故日期走 <b>、今昨走 <strong> -->
-            <b class="history__day-date">{{ dayDate(group.date) }}</b>
+            <b class="history__day-date" :title="group.date">{{ dayDate(group.date) }}</b>
             <strong v-if="dayRel(group.date)" class="history__day-rel">{{ dayRel(group.date) }}</strong>
             <span class="muted">
               {{ group.tasks.length }} 项<template v-if="group.minutes"> · {{ group.minutes }} 分钟</template>
@@ -132,7 +145,7 @@
                   <summary>查看每次会话</summary>
                   <ul class="history__sublist">
                     <li v-for="s in t.sessions" :key="s.id">
-                      <span class="history__sub-time">{{ sessionClock(s) }}</span>
+                      <span class="history__sub-time" :title="sessionClockTitle(s)">{{ sessionClock(s) }}</span>
                       <span class="uc-badge" :class="stateBadgeCls(s)">{{ stateLabel(s) }}</span>
                       <span class="history__sub-min">{{ s.durationMinutes ? `${s.durationMinutes} 分钟` : '—' }}</span>
                       <router-link
@@ -180,19 +193,15 @@
       </div>
     </div>
 
-    <!-- AI 生成提示（页脚由 CapabilityShell 提供） -->
-    <div class="history__ai-note">
-      <AiContentNote />
-    </div>
   </CapabilityShell>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import request from '@/utils/api';
 import CapabilityShell from '@/components/user/CapabilityShell.vue';
 import V2ResultState from '@/components/ui/V2ResultState.vue';
-import AiContentNote from '@/components/AiContentNote.vue';
 import { localDateKey, localDateKeyFromIso } from '@/utils/date';
 import { unwrap } from './unwrap';
 
@@ -212,6 +221,12 @@ interface SessionRecord {
 }
 
 const PAGE_SIZE = 30;
+const router = useRouter();
+
+/** 空态主行动：去学习台（/dashboard 的「继续/今日行动」是学习入口） */
+function goLearn() {
+  void router.push('/dashboard');
+}
 
 const sessions = ref<SessionRecord[]>([]);
 const loading = ref(true);
@@ -308,29 +323,6 @@ function sessionSummary(s: SessionRecord): string {
   return '';
 }
 
-/* ---------- 全量统计（后端权威，分页不影响） ----------
-   totalSessions：/users/me/sessions 返回的 total（含日期过滤的全量会话数）
-   totalMinutes / activeDays：/learning/stats 的 time.totalMinutes / time.activeLearningDays
-   此前统计只算「已加载页」（sessions.length），分页后失真。 */
-const totalSessions = ref(0);
-const totalMinutes = ref(0);
-const activeDays = ref(0);
-/** 统计可用才渲染统计行：失败就隐藏，不用 0 冒充「没学过」 */
-const statsOk = ref(false);
-
-async function loadStats() {
-  try {
-    // totalSessions 不再单独发 limit=1 请求：首屏列表响应顶层就带 total（见 load 里回填）
-    const statsRes = await request.get('/learning/stats');
-    const stats = unwrap<{ time?: { totalMinutes?: number; activeLearningDays?: number } }>(statsRes);
-    if (typeof stats?.time?.totalMinutes === 'number') totalMinutes.value = stats.time.totalMinutes;
-    if (typeof stats?.time?.activeLearningDays === 'number') activeDays.value = stats.time.activeLearningDays;
-    statsOk.value = true;
-  } catch {
-    /* 统计加载失败不阻塞列表：隐藏统计行（模板 v-if="statsOk"），不显 0 */
-  }
-}
-
 interface DayGroup {
   date: string;
   minutes: number;
@@ -413,6 +405,15 @@ function sessionClock(s: SessionRecord): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
+/** 明细时刻的绝对口径（title）：YYYY-MM-DD HH:mm，与页面可见的 M月D日 / HH:mm 互补 */
+function sessionClockTitle(s: SessionRecord): string {
+  const d = new Date(String(s.startTime || s.endTime || ''));
+  if (Number.isNaN(d.getTime())) return '';
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${mm}-${dd} ${sessionClock(s)}`;
+}
+
 /** 聚合行的副行文案：聚合行带「N 次会话 · 共 X 分钟」，单会话行直接给时长（原型副行） */
 function metaLine(t: TaskGroup): string {
   const mins = t.minutes ? `共 ${t.minutes} 分钟` : '';
@@ -474,6 +475,10 @@ const todayStr = localDateKey(new Date());
 const monthFailed = ref(false);
 
 const monthLabel = computed(() => `${monthCursor.value.year}年${monthCursor.value.month + 1}月`);
+/** 月标题的机器口径（title 悬停）：YYYY-MM，与列表 M月D日的展示规则互补 */
+const monthLabelIso = computed(
+  () => `${monthCursor.value.year}-${String(monthCursor.value.month + 1).padStart(2, '0')}`
+);
 const isCurrentMonth = computed(() => {
   const now = new Date();
   return monthCursor.value.year === now.getFullYear() && monthCursor.value.month === now.getMonth();
@@ -625,8 +630,6 @@ async function load(reset = false) {
     });
     // total 在响应顶层（与 data 平级，unwrap 只取 data）：首屏顺带回填「学习 N 次」统计，
     // 省掉原来单独的 limit=1 请求
-    const body = res as { total?: number };
-    if (typeof body?.total === 'number') totalSessions.value = body.total;
     const data = unwrap<{ sessions?: SessionRecord[] }>(res);
     const items = Array.isArray(data) ? data as unknown as SessionRecord[] : data?.sessions || [];
     hasMore.value = items.length >= PAGE_SIZE;
@@ -672,48 +675,45 @@ onMounted(async () => {
   // P2-33②：先等列表首屏回来，把月游标定位到最近有记录的月份，再拉整月
   await load(true);
   syncMonthCursorToLatestRecord();
-  void loadStats();
   void loadMonth();
 });
 </script>
 
 <style scoped>
-/* AI 提示：页脚由 CapabilityShell 提供，这里只留一行居中说明 */
-.history__ai-note {
-  display: flex; justify-content: center;
-  padding: 4px 0 0;
-}
-.history__ai-note :deep(.ai-note) { font-size: 12px; opacity: 0.75; }
-
 /* 内容容器：宽度/内边距交给 CapabilityShell 的 .uc__main，这里只管卡间距 */
 .history__body {
   display: grid;
   gap: 16px;
   align-content: start;
 }
-
-/* 统计行（批19）：三个数字内联一行，不再三张等权卡 */
-.history__stats {
-  display: flex;
-  align-items: baseline;
-  gap: 22px;
-  flex-wrap: wrap;
-  padding: 2px 2px 0;
-}
-
-.history__stat {
-  font-size: 13px;
-  color: var(--muted);
-}
-
-.history__stat strong {
-  /* 17 → 16：行内次级数字档 */
-  font-size: 16px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-  margin: 0 2px;
+/* PC 双栏（2026-11-06 走查）：单列时日历被拉到 1100px 宽，日期格子成了 140px 宽的
+   超扁长条，而且记录行标题与右端的动作链隔着近 900px。≥1024 改「左月历 38% +
+   右记录列表 62%」：格子收敛成 ~42px 小方格，标题与动作的视线距离回到一屏内。 */
+@media (min-width: 1024px) {
+  .history__body {
+    grid-template-columns: minmax(0, 38fr) minmax(0, 62fr);
+    align-items: start;
+  }
+  .history__month {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: start;
+  }
+  .history__body > .history__list {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  /* 错误横幅 / 加载态 / 全页空态：通栏，不塞半栏 */
+  .history__body > .errorbar,
+  .history__body > .history__loading {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  /* 只剩一个孩子（整页空态/错误）时通栏，不留半栏空洞 */
+  .history__body > :only-child {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
 }
 
 .history__loading {
@@ -730,6 +730,26 @@ onMounted(async () => {
   display: grid;
   gap: 14px;
 }
+
+/* 整页空态 + 次级出口（2026-11-11）：主行动由 V2ResultState 给，规划目标作为第二路径。
+   空态容器在双栏下按 :only-child 通栏（见顶部媒体查询）。 */
+.history__empty-wrap { display: grid; justify-items: center; }
+.history__empty-alt {
+  margin: -10px 0 0;
+  font-size: 13px;
+  color: var(--faint);
+}
+.history__empty-goal {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--blue-deep);
+  text-decoration: none;
+}
+.history__empty-goal:hover { text-decoration: underline; }
 
 .history__day {
   padding: 16px 18px;
@@ -832,11 +852,39 @@ onMounted(async () => {
 
 /* 明细展开（同日同任务的每次会话） */
 .history__subs { margin-top: 4px; }
+/* 日筛选空态（state/iphone/8）：状态 + 退路一句话，弱化样式不抢列表 */
+.history__emptyday {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.history__emptyday-clear {
+  border: 0;
+  background: transparent;
+  padding: 4px 2px;
+  min-height: 24px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--blue-deep);
+  cursor: pointer;
+  text-decoration: underline;
+}
 .history__subs > summary {
   cursor: pointer;
   width: fit-content;
   font-size: 12px;
   color: var(--blue-deep);
+  /* 热区（state/iphone/7）：默认 summary 实测仅 87×18，是逐次会话明细的唯一入口、
+     低于 36px 触屏门禁——竖向 padding 扩命中高，负 margin 抵消占位不挤列表行距 */
+  padding: 9px 6px;
+  margin: -9px -6px;
   /* 系统三角退役：与全站 details 同用自绘 ▸（2026-10-27 收口） */
   list-style: none;
 }
@@ -850,6 +898,15 @@ onMounted(async () => {
   display: grid;
   gap: 6px;
   border-left: 2px solid var(--line);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .history__subs[open] > .history__sublist {
+    animation: hist-sub-in 0.14s var(--mk-ease-out, ease) both;
+  }
+}
+@keyframes hist-sub-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
 }
 .history__sublist li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .history__sub-time { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -869,12 +926,13 @@ onMounted(async () => {
   overflow: hidden;
 }
 
-/* 右侧列：状态纯文字 + 动作文字链，右对齐同列 */
+/* 右侧列：状态纯文字 + 动作文字链同行右对齐（2026-11-06 走查）：
+   上下两列时「已完成」与「查看反馈 ›」隔着一行，单行并排扫读更快；窄屏原来也是这口径 */
 .history__aside {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
   flex: none;
   margin-left: auto;
 }
@@ -883,15 +941,18 @@ onMounted(async () => {
    13px/700 蓝链。触控高 36→44（P2-35：实测 60.7×36px、桌面档 38.9px 同低于 44 地板；
    基础样式抬齐而非只进移动媒体查询，字号不动、扩的是热区）。
    左右各外扩 6px 内边距（配等量负外边距，视觉与布局都不动）：像「继续」这种两字链接
-   实测只有 35px 宽，只够高不够宽，横竖都得够才好点（2026-10-08 视觉检查）。 */
+   实测只有 35px 宽，只够高不够宽，横竖都得够才好点（2026-10-08 视觉检查）。
+   2026-11-04：横向热区改只往左扩（12px 内边距 + -12px 左边距，右边归零）。原右向 6px 外扩
+   越过卡片内容右缘、把 .history__aside 撑出 6px 横向溢出（scrollWidth 78 / clientWidth 72）；
+   收掉右向即清溢出，文字位置、44px 高度热区与盒子宽度都保持不变。 */
 .history__resume,
 .history__feedback,
 .history__restart {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  padding: 0 6px;
-  margin: 0 -6px;
+  padding: 0 0 0 12px;
+  margin: 0 0 0 -12px;
   border: 0;
   background: none;
   font-size: 13px;
@@ -956,6 +1017,12 @@ onMounted(async () => {
   color: var(--muted);
   font-size: 16px;
   line-height: 1;
+  transition: border-color var(--mk-dur-fast, 120ms) ease, color var(--mk-dur-fast, 120ms) ease, background var(--mk-dur-fast, 120ms) ease;
+}
+.month__arrow:not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--blue) 35%, var(--line));
+  color: var(--blue-deep);
+  background: color-mix(in srgb, var(--blue) 6%, var(--surface));
 }
 .month__arrow--off { opacity: 0.35; cursor: default; }
 .month__clear {
@@ -968,7 +1035,9 @@ onMounted(async () => {
   font-weight: 700;
   color: var(--blue-deep);
   cursor: pointer;
+  transition: color var(--mk-dur-fast, 120ms) ease;
 }
+.month__clear:hover { color: var(--blue); text-decoration: underline; }
 .month__meta {
   display: flex;
   align-items: center;
@@ -984,18 +1053,31 @@ onMounted(async () => {
   font-size: 12px;
   color: var(--faint);
 }
+/* 图例（2026-11-11 走查 P1）：原四枚 12px 淡块在明暗两档都接近空白，色阶读不出。
+   现在整组做成带描边的胶囊：14px 色块 + 每档自己的文字 + 末尾「分钟」单位；
+   四档的色块各自加深（不与日期格共用同一档透明度——格子面积大，图例只有 14px）。 */
 .month__legend {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  color: var(--faint);
+  gap: 9px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-pill);
+  background: var(--surface);
+  color: var(--muted);
+  font-weight: 600;
 }
+.month__legend-title { color: var(--faint); }
+.month__lg-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.month__legend-unit { color: var(--faint); }
 .lg {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border-radius: var(--mk-radius-xs);
   display: inline-block;
+  /* 所有档统一描边：浅档（无 / <30）在深色与浅色底上都能看出边界 */
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
 }
 /* 热力四档（2026-10-09 修复顺序）：.mday 的 background:none 与 .mday--h* 特异性相同（scoped 后各带一个
    [data-v-*]），后写者胜。这些档位原先排在下面 .mday 之前，底色被整体清零——日历四档全无底色，
@@ -1014,18 +1096,34 @@ onMounted(async () => {
   cursor: pointer;
   transition: background 0.14s ease, border-color 0.14s ease;
 }
+.mday:not(:disabled):not(.mday--selected):hover {
+  border-color: color-mix(in srgb, var(--blue) 45%, var(--line));
+}
 /* 热力四档：只走 token 派生（h3 用 --mk-on-fill = 白字，明暗同值；它要求底是「饱和深底」，
    故 h3 底取 --mk-blue-fill(#2f6ae0，明暗同值的实心蓝) 而非 --blue：--blue 暗色档是
    #5b8def，白字压上去只有 3.2:1（2026-10-09 用户侧走查：暗色下 h3 被中和成中性灰底 + 近白字，
    与同行的灰日期文字撞色，>60 分档读不出；实测探针 .mday--h3 bg=rgb(107,107,107)）。
    --mk-blue-fill 明暗同值，白字 5.75:1，两档都不掉。 */
-.lg--0, .mday--h0 { background: var(--canvas); color: var(--muted); }
+/* h0（当月无学习日）不再带底框（2026-11-06 二次走查）：ink 4% 浅底被读成「突兀的黑块」，
+   而且与未来日（裸数字）两种长相并存像渲染缺了一半。现在当月 0 分钟日与未来日同一份干净底，
+   只高亮有学习时长的日期（h1/h2/h3）；图例色块 .lg--0 保留浅底 + 描边，它是说明图例，需要可见 */
+.lg--0 { background: color-mix(in srgb, var(--ink) 4%, transparent); border: 1px solid var(--line); color: var(--muted); }
+.mday--h0 { background: none; color: var(--muted); }
 .lg--1, .mday--h1 { background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue-deep); }
 .lg--2, .mday--h2 { background: color-mix(in srgb, var(--blue) 32%, transparent); color: var(--blue-deep); }
 .lg--3, .mday--h3 { background: var(--mk-blue-fill); color: var(--mk-on-fill); }
+/* 图例色块单独加深（只作用于 14px 的 .lg，不改 .mday 日期格）：
+   14px 的小色块用 14% 透明蓝在两种主题下都读成空白（2026-11-11 走查 P1）。
+   与 --surface 实色混合而非 transparent，色块本体不透明、边界由统一描边给出。 */
+.lg.lg--1 { background: color-mix(in srgb, var(--blue) 30%, var(--surface)); border-color: color-mix(in srgb, var(--blue) 55%, var(--line)); }
+.lg.lg--2 { background: color-mix(in srgb, var(--blue) 58%, var(--surface)); border-color: color-mix(in srgb, var(--blue) 70%, var(--line)); }
+.lg.lg--3 { border-color: color-mix(in srgb, var(--blue) 70%, var(--line)); }
+/* 非当月日期（上月 26~31 / 下月 1~6）：压暗到 0.22（2026-11-06 走查）
+   ——原来只是 --faint 灰、亮度与当月一样，一眼分不出哪天属于 11 月 */
 .mday--outside, .mday--future {
   background: none;
   color: var(--faint);
+  opacity: 0.22;
   font-weight: 500;
   cursor: default;
 }
@@ -1057,9 +1155,6 @@ onMounted(async () => {
      只装「学习次数 / 24 次」两行）。桌面本来就是三列，窄屏竖排是因为 26px 的数值
      在 100px 宽的列里放不下——把数值压到 19px、单位 11px、卡片内边距收到 10px 后
      三列重新放得下（320 下每列内容宽 72px，「271 分钟」实测 57px） */
-  /* 统计已合并为内联一行（批19），窄屏自动换行，无需特殊处理 */
-  .history__stats { gap: 14px; }
-
   /* 加载态桌面 40px 上下留白，移动端收到 28（基线：加载/空态 ≤32） */
   .history__loading {
     padding: 28px 0;
@@ -1103,13 +1198,6 @@ onMounted(async () => {
     font-size: 12px;
   }
 
-  /* 右侧列在窄屏改成横排：状态文字与动作链一行放得下，列堆叠会把标题挤成两行 */
-  .history__aside {
-    flex-direction: row;
-    align-items: center;
-    gap: 6px;
-  }
-
   .history__month {
     padding: 12px;
   }
@@ -1121,6 +1209,8 @@ onMounted(async () => {
   .month__legend {
     margin-left: 0;
     width: 100%;
+    flex-wrap: wrap;
+    row-gap: 6px;
   }
 
   .mday {

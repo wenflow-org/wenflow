@@ -5,11 +5,17 @@
     <div class="user-settings-page">
       <!-- 状态条（P3-45，设计评审）：撤「已启用/未启用」徽章——标题是唯一状态句。
            开关绑的是 apiConfig.enabled（自定义模型服务是否启用），标签必须写明它真正控制的对象，
-           不再用裸「启用/禁用」贴在标题右侧（会被读成「内置模型服务 禁用」）——走查 2026-10-08 #10 -->
-      <div class="settings-status">
+           不再用裸「启用/禁用」贴在标题右侧（会被读成「内置模型服务 禁用」）——走查 2026-10-08 #10。
+           2026-11-04 走查：标签再挂「：开/关」是把标题已说的状态复述第二遍（同屏重复），
+           故标签只留对象名，开合由开关轨道本身表达——状态句仍只由标题一处承载。 -->
+      <!-- 2026-11-08 产品裁决：模型接入是平台级配置（管理台「模型与接入」统一管），
+           学员侧暂不开放——状态开关 / API 接入 / MCP 工具三块整体隐藏。
+           代码与流程保留（本批刚对齐过管理台口径），翻开下面两个开关即整块回来；
+           隐藏期间不发起 api-config / mcp 的加载请求。 -->
+      <div v-if="SHOW_CUSTOM_MODEL_API" class="settings-status">
         <div class="settings-status__left">
           <div>
-            <strong>{{ apiConfig.enabled ? '使用自定义模型服务' : '使用内置模型服务' }}</strong>
+            <strong>{{ apiConfig.enabled ? '自定义模型服务已启用' : '内置模型服务已启用' }}</strong>
             <p>对话模型 {{ apiConfig.chatModel || 'deepseek-v4.1-flash' }} · 推理模型 {{ apiConfig.reasoningModel || 'deepseek-v4.1-flash' }}</p>
           </div>
         </div>
@@ -22,33 +28,47 @@
             @change="handleEnabledChange"
           />
           <span class="uc-switch__track"></span>
-          <span class="uc-switch__label">自定义模型服务：{{ apiConfig.enabled ? '开' : '关' }}</span>
+          <span class="uc-switch__label">自定义模型服务</span>
         </label>
       </div>
 
-      <div v-if="loadError" class="uc-errorbar" role="alert">
+      <div v-if="SHOW_CUSTOM_MODEL_API && loadError" class="uc-errorbar" role="alert">
         {{ loadError }}
         <button type="button" class="uc-errorbar__retry" @click="loadApiConfig">重新加载</button>
       </div>
 
-      <div v-if="loading" class="uc-card">
+      <div v-if="SHOW_CUSTOM_MODEL_API && loading" class="uc-card">
         <div class="uc-loading">
           <span class="uc-spinner"></span>
           加载配置…
         </div>
       </div>
 
-      <div v-else-if="!loadError" class="settings-cols">
-        <!-- 左：配置表单 -->
-        <article class="uc-card">
+      <div v-else-if="SHOW_CUSTOM_MODEL_API && !loadError" class="settings-cols" :class="{ 'settings-cols--off': !apiConfig.enabled }">
+        <!-- 左：配置表单（关闭态只显示一张紧凑说明卡 + 「展开配置」；展开后仍可先填端点/密钥再开开关） -->
+        <article class="uc-card" :class="{ 'settings-off': !apiConfig.enabled }">
           <div class="uc-card__head">
             <div>
               <!-- P2-32：页名改「设置」后，「API 接入」降为第一个分区的 H3 名 -->
               <h3>API 接入</h3>
               <p>填写兼容 OpenAI 协议的自定义模型端点</p>
             </div>
+            <button
+              v-if="!apiConfig.enabled"
+              type="button"
+              class="uc-btn uc-btn--sm"
+              @click="settingsFormOpen = !settingsFormOpen"
+            >{{ settingsFormOpen ? '收起配置' : '展开配置' }}</button>
           </div>
-          <div class="api-form">
+          <p v-if="!apiConfig.enabled" class="settings-off__hint">
+            当前使用内置模型服务，无需填写端点或密钥。
+            <!-- 收起态摘要（对齐管理台「服务连接」折叠口径）：已保存过端点时把事实亮出来，
+                 不让「内置模式」读成「我之前配的全丢了」 -->
+            <template v-if="apiConfig.endpoint">
+              已保存端点 <b>{{ apiConfig.endpoint }}</b>（{{ hasSavedApiKey ? '密钥已配置' : '未配置密钥' }}）。
+            </template>
+          </p>
+          <div v-show="apiConfig.enabled || settingsFormOpen" class="api-form">
             <label class="uc-field">
               <span class="uc-field__label">端点</span>
               <input v-model="apiConfig.endpoint" class="uc-field__input" placeholder="例如 https://api.openai.com/v1" :disabled="busy" />
@@ -68,7 +88,6 @@
                   {{ showKey ? '隐藏' : '显示' }}
                 </button>
               </div>
-              <span v-if="hasSavedApiKey" class="uc-field__hint">已保存密钥，留空则继续使用</span>
             </label>
 
             <div class="api-form__grid">
@@ -106,10 +125,24 @@
               <button type="button" class="uc-btn" :disabled="busy" @click="testConnection">
                 {{ testing ? '测试中…' : '测试连接' }}
               </button>
-              <button type="button" class="uc-btn" :disabled="busy" @click="loadModels">
+              <button
+                type="button"
+                class="uc-btn"
+                :disabled="busy"
+                :title="formDirty ? '拉取可用模型并保存配置' : '拉取可用模型（有改动会一并保存）'"
+                @click="loadModels"
+              >
                 {{ loadingModels ? '获取中…' : '获取模型' }}
               </button>
-              <button type="button" class="uc-btn uc-btn--primary" :disabled="busy" @click="saveApiConfig">
+              <!-- 保存常驻（对齐管理台口径）：无改动时也在、只是禁用——「脏了才出现」
+                   会让人以为这段表单根本不能保存（管理台 2026-11-07 同判例） -->
+              <button
+                type="button"
+                class="uc-btn uc-btn--primary"
+                :disabled="busy || !formDirty"
+                :title="formDirty ? '保存端点、密钥与模型选择' : '没有未保存的改动'"
+                @click="saveApiConfig()"
+              >
                 {{ saving ? '保存中…' : '保存配置' }}
               </button>
               <button v-if="apiConfig.enabled" type="button" class="uc-btn uc-btn--danger" :disabled="busy" @click="disableConfig">
@@ -119,8 +152,8 @@
           </div>
         </article>
 
-        <!-- 右：说明卡 -->
-        <aside class="settings-side">
+        <!-- 右：说明卡（仅自定义服务开启时显示，关闭态只留一张紧凑说明） -->
+        <aside v-if="apiConfig.enabled" class="settings-side">
           <article class="uc-card">
             <div class="uc-card__head">
               <div>
@@ -143,6 +176,7 @@
            原型账户段（index.html 2038-2069）只有 资料卡 + 3 KPI + 快捷入口，
            「修改密码 / 注销账号」两张双栏卡属设置页职责，迁到这里与 API 接入、MCP 并列成区。
            双栏沿用 .settings-cols 的栅格与断点，仅覆写 align-items 让两卡等高（改密按钮贴底）。 -->
+      <h2 class="settings-sec__title">账号安全</h2>
       <div class="settings-cols settings-cols--security">
         <article class="uc-card uc-card--pwd">
           <div class="uc-card__head">
@@ -154,43 +188,125 @@
           <div class="pwd-grid">
             <label class="uc-field pwd-field pwd-field--wide">
               <span class="uc-field__label">当前密码</span>
-              <input v-model="pwdForm.oldPassword" type="password" class="uc-field__input" />
+              <div class="uc-field__pwd">
+                <input
+                  ref="pwdOldEl"
+                  v-model="pwdForm.oldPassword"
+                  :type="showPwd.old ? 'text' : 'password'"
+                  class="uc-field__input"
+                  autocomplete="current-password"
+                  :aria-invalid="!!pwdErrors.old"
+                  :aria-describedby="pwdErrors.old ? 'pwd-old-error' : undefined"
+                  @input="clearPwdError('old')"
+                  @keyup.enter="handleChangePassword"
+                />
+                <button
+                  type="button"
+                  class="uc-field__eye"
+                  :aria-label="showPwd.old ? '隐藏当前密码' : '显示当前密码'"
+                  @click="showPwd.old = !showPwd.old"
+                >{{ showPwd.old ? '隐藏' : '显示' }}</button>
+              </div>
+              <span v-if="pwdErrors.old" id="pwd-old-error" class="uc-field__error" role="alert">{{ pwdErrors.old }}</span>
             </label>
             <label class="uc-field pwd-field">
               <span class="uc-field__label">新密码</span>
-              <input v-model="pwdForm.newPassword" type="password" class="uc-field__input" placeholder="至少 8 位，含字母和数字" />
+              <div class="uc-field__pwd">
+                <input
+                  ref="pwdNewEl"
+                  v-model="pwdForm.newPassword"
+                  :type="showPwd.new ? 'text' : 'password'"
+                  class="uc-field__input"
+                  autocomplete="new-password"
+                  placeholder="输入新密码"
+                  :aria-invalid="!!pwdErrors.new"
+                  :aria-describedby="pwdErrors.new ? 'pwd-new-error' : 'pwd-rule'"
+                  @input="onPwdInput('new')"
+                  @keyup.enter="handleChangePassword"
+                />
+                <button
+                  type="button"
+                  class="uc-field__eye"
+                  :aria-label="showPwd.new ? '隐藏新密码' : '显示新密码'"
+                  @click="showPwd.new = !showPwd.new"
+                >{{ showPwd.new ? '隐藏' : '显示' }}</button>
+              </div>
+              <span v-if="pwdErrors.new" id="pwd-new-error" class="uc-field__error" role="alert">{{ pwdErrors.new }}</span>
             </label>
             <label class="uc-field pwd-field">
               <span class="uc-field__label">确认新密码</span>
-              <input v-model="pwdForm.confirmPassword" type="password" class="uc-field__input" placeholder="再输入一次" />
+              <div class="uc-field__pwd">
+                <input
+                  ref="pwdConfirmEl"
+                  v-model="pwdForm.confirmPassword"
+                  :type="showPwd.confirm ? 'text' : 'password'"
+                  class="uc-field__input"
+                  autocomplete="new-password"
+                  placeholder="再输入一次"
+                  :aria-invalid="!!pwdErrors.confirm"
+                  :aria-describedby="pwdErrors.confirm ? 'pwd-confirm-error' : undefined"
+                  @input="onPwdInput('confirm')"
+                  @keyup.enter="handleChangePassword"
+                />
+                <button
+                  type="button"
+                  class="uc-field__eye"
+                  :aria-label="showPwd.confirm ? '隐藏确认密码' : '显示确认密码'"
+                  @click="showPwd.confirm = !showPwd.confirm"
+                >{{ showPwd.confirm ? '隐藏' : '显示' }}</button>
+              </div>
+              <span v-if="pwdErrors.confirm" id="pwd-confirm-error" class="uc-field__error" role="alert">{{ pwdErrors.confirm }}</span>
             </label>
           </div>
+          <p id="pwd-rule" class="pwd-rule">新密码至少 8 位，并同时包含字母和数字。</p>
+          <p v-if="pwdErrors.general" class="uc-field__error" role="alert">{{ pwdErrors.general }}</p>
           <div class="uc-card__foot">
-            <button type="button" class="uc-btn uc-btn--primary" :disabled="!pwdCanSubmit || pwdSubmitting" @click="handleChangePassword">
+            <button
+              type="button"
+              class="uc-btn uc-btn--primary"
+              :disabled="!pwdCanSubmit || pwdSubmitting"
+              :title="pwdCanSubmit ? '保存新密码' : '请填写当前密码，并设置至少 8 位的新密码'"
+              @click="handleChangePassword"
+            >
               {{ pwdSubmitting ? '更新中…' : '更新密码' }}
             </button>
           </div>
         </article>
 
         <!-- 危险操作：注销 -->
-        <article class="uc-card uc-card--danger">
+        <article class="uc-card uc-card--danger" aria-labelledby="danger-title" aria-describedby="danger-desc">
           <div class="uc-card__head">
             <div>
-              <h3>注销账号</h3>
-              <p>注销后账号将不可用，学习数据无法再访问。此操作不可自行撤销（可联系管理员恢复）。</p>
+              <h3 id="danger-title">注销账号 <span class="danger-tag">不可撤销</span></h3>
+              <p id="danger-desc">注销后账号将不可用，学习数据无法再访问。如需恢复请联系管理员。</p>
             </div>
           </div>
           <div class="danger-form">
-            <input v-model="deactivatePassword" type="password" class="uc-field__input" placeholder="输入当前密码确认注销" aria-label="当前密码（确认注销）" @keyup.enter="handleDeactivate" />
-            <button type="button" class="uc-btn uc-btn--danger" :disabled="deactivating" @click="handleDeactivate">
+            <input
+              v-model="deactivatePassword"
+              type="password"
+              class="uc-field__input"
+              placeholder="输入当前密码确认注销"
+              aria-label="当前密码（确认注销）"
+              :disabled="deactivating"
+              autocomplete="current-password"
+              @keyup.enter="handleDeactivate"
+            />
+            <button
+              type="button"
+              class="uc-btn uc-btn--danger"
+              :disabled="!deactivatePassword || deactivating"
+              :title="deactivatePassword ? '永久注销此账号' : '输入当前密码后可注销'"
+              @click="handleDeactivate"
+            >
               {{ deactivating ? '注销中…' : '注销账号' }}
             </button>
           </div>
         </article>
       </div>
 
-      <!-- 我的 MCP 工具（独立于自定义 API 的加载状态） -->
-      <article class="uc-card">
+      <!-- 我的 MCP 工具（独立于自定义 API 的加载状态；2026-11-08 随模型接入一并隐藏） -->
+      <article v-if="SHOW_MCP_TOOLS" class="uc-card">
         <div class="uc-card__head">
           <div>
             <h3>我的 MCP 工具</h3>
@@ -305,7 +421,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import CapabilityShell from '@/components/user/CapabilityShell.vue';
 import MkModelPicker from '@/components/mk/MkModelPicker.vue';
@@ -332,6 +448,12 @@ const SAVED_KEY_HINT = '已保存，留空继续使用';
 const ENDPOINT_FORMAT_MSG = '模型端点格式不正确，请输入以 http:// 或 https:// 开头的 URL';
 const API_KEY_REQUIRED_MSG = '请先填写 API Key';
 
+/* 2026-11-08 产品裁决：模型接入是平台级配置（管理台「模型与接入」统一管），学员侧
+   暂不开放——状态开关 / API 接入 / MCP 三块模板已挂 v-if 整体隐藏，这里只控制
+   「隐藏期间不发配置请求」。代码与流程本批刚对齐过管理台口径，翻开即整块回来。
+   开关收在 settings-features.ts（测试可 mock 翻开跑行为回归），两个开关独立。 */
+import { SHOW_CUSTOM_MODEL_API, SHOW_MCP_TOOLS } from './settings-features';
+
 const saving = ref(false);
 const testing = ref(false);
 const loading = ref(false);
@@ -339,6 +461,8 @@ const loadError = ref('');
 const disabling = ref(false);
 const hasSavedApiKey = ref(false);
 const showKey = ref(false);
+/** 关闭态下用户主动展开配置表单（默认保持单卡紧凑） */
+const settingsFormOpen = ref(false);
 const loadingModels = ref(false);
 const modelOptions = ref<string[]>([]);
 /** 端点返回的模型 id → MkModelPicker 候选（2026-10-27 取代原生 datalist 弹层） */
@@ -358,7 +482,15 @@ const apiConfig = reactive({
 });
 
 onMounted(async () => {
-  await Promise.all([loadApiConfig(), loadMcpConfig()]);
+  /* 两块隐藏期间不白发起配置请求（后端照常可用，翻开开关即恢复加载） */
+  const jobs: Array<Promise<void>> = [];
+  if (SHOW_CUSTOM_MODEL_API) jobs.push(loadApiConfig());
+  if (SHOW_MCP_TOOLS) jobs.push(loadMcpConfig());
+  await Promise.all(jobs);
+  /* 本页当前只剩「修改密码 + 注销」，进入即把焦点放到第一个密码框：
+     键盘用户不用先 Tab 穿过顶部导航；preventScroll 避免整页被拽动。 */
+  await nextTick();
+  pwdOldEl.value?.focus({ preventScroll: true });
 });
 
 const loadApiConfig = async () => {
@@ -373,9 +505,9 @@ const loadApiConfig = async () => {
     hasSavedApiKey.value = !!data.hasApiKey;
     apiConfig.chatModel = data.chatModel || 'deepseek-v4.1-flash';
     apiConfig.reasoningModel = data.reasoningModel || 'deepseek-v4.1-flash';
+    snapshotSaved();
   } catch {
     loadError.value = '无法读取已保存的配置，请检查网络或服务状态。';
-    toast.error('加载 API 配置失败');
   } finally {
     loading.value = false;
   }
@@ -390,6 +522,24 @@ const isValidEndpoint = (endpoint: string) => {
     return false;
   }
 };
+
+/* ---------- 脏检查（对齐管理台「保存常驻、无改动禁用」口径，2026-11-08） ----------
+   快照 = 最近一次落库/载入的服务端现值；输入新 Key 也算改动（留空 = 沿用不算）。 */
+const savedSnapshot = ref({ endpoint: '', chatModel: '', reasoningModel: '' });
+function snapshotSaved() {
+  savedSnapshot.value = {
+    endpoint: apiConfig.endpoint,
+    chatModel: apiConfig.chatModel,
+    reasoningModel: apiConfig.reasoningModel,
+  };
+}
+const formDirty = computed(
+  () =>
+    apiConfig.endpoint !== savedSnapshot.value.endpoint ||
+    apiConfig.chatModel !== savedSnapshot.value.chatModel ||
+    apiConfig.reasoningModel !== savedSnapshot.value.reasoningModel ||
+    !!apiConfig.apiKey.trim()
+);
 
 const testConnection = async () => {
   if (!apiConfig.endpoint) {
@@ -448,7 +598,12 @@ const loadModels = async () => {
     // 未填模型时自动填充第一个可用模型，减少手填
     if (!apiConfig.chatModel && models.length) apiConfig.chatModel = models[0];
     if (!apiConfig.reasoningModel && models.length) apiConfig.reasoningModel = models[0];
-    toast.success(`获取到 ${models.length} 个可用模型`);
+    /* 获取即保存（对齐管理台口径）：用户流程是「填端点和 Key → 获取模型」，
+       这一步本身就是提交点，不该再要求单独点一次「保存配置」。
+       保存失败不弹成功——配置没落盘，拉到的模型也用不上。 */
+    const saved = await saveApiConfig({ silent: true });
+    if (!saved) return;
+    toast.success(`已保存配置，获取到 ${models.length} 个可用模型`);
   } catch (error: any) {
     modelOptions.value = [];
     toast.error(error?.message || '获取模型列表失败');
@@ -457,7 +612,7 @@ const loadModels = async () => {
   }
 };
 
-const saveApiConfig = async (): Promise<boolean> => {
+const saveApiConfig = async (opts: { silent?: boolean } = {}): Promise<boolean> => {
   if (!apiConfig.endpoint) {
     toast.warning('请先填写模型端点');
     return false;
@@ -483,11 +638,12 @@ const saveApiConfig = async (): Promise<boolean> => {
       reasoningModel: apiConfig.reasoningModel,
     });
 
-    toast.success('配置已保存');
+    if (!opts.silent) toast.success('配置已保存');
     if (apiConfig.apiKey) {
       hasSavedApiKey.value = true;
       apiConfig.apiKey = '';
     }
+    snapshotSaved();
     return true;
   } catch (error: any) {
     toast.error(`保存失败：${error.message}`);
@@ -500,8 +656,8 @@ const saveApiConfig = async (): Promise<boolean> => {
 const disableConfig = async () => {
   const ok = await askConfirm({
     title: '禁用自定义 API',
-    message: '禁用后将立即改用内置模型，已保存的端点和 API Key 会保留。确认继续吗？',
-    confirmText: '确认禁用',
+    message: '禁用后将立即改用内置模型，已保存的端点和 API Key 会保留。',
+    confirmText: '禁用',
     danger: true,
     busy: true
   })
@@ -729,20 +885,60 @@ const secErrorText = (e: any, fallback: string) =>
 
 const pwdForm = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' });
 const pwdSubmitting = ref(false);
+const pwdOldEl = ref<HTMLInputElement | null>(null);
+const pwdNewEl = ref<HTMLInputElement | null>(null);
+const pwdConfirmEl = ref<HTMLInputElement | null>(null);
+const showPwd = reactive({ old: false, new: false, confirm: false });
+/* 校验错误贴在对应字段下（toast 会把「第几个框错了」这件事说丢，错误一多也留不住）。
+   general 只接服务端/网络失败——它无法归因到某个输入框。 */
+const pwdErrors = reactive({ old: '', new: '', confirm: '', general: '' });
 const pwdCanSubmit = computed(
   () => pwdForm.oldPassword.length > 0 && pwdForm.newPassword.length >= 8 && pwdForm.confirmPassword.length > 0
 );
 
+function clearPwdError(field: 'old' | 'new' | 'confirm') {
+  pwdErrors[field] = '';
+  pwdErrors.general = '';
+  if (field === 'new') pwdErrors.confirm = '';
+}
+
+function onPwdInput(field: 'new' | 'confirm') {
+  clearPwdError(field);
+}
+
 const handleChangePassword = async () => {
   if (pwdSubmitting.value) return;
-  if (pwdForm.newPassword !== pwdForm.confirmPassword) {
-    toast.error('两次输入的新密码不一致');
+  pwdErrors.old = '';
+  pwdErrors.new = '';
+  pwdErrors.confirm = '';
+  pwdErrors.general = '';
+
+  if (!pwdForm.oldPassword) {
+    pwdErrors.old = '请输入当前密码';
+    pwdOldEl.value?.focus({ preventScroll: true });
+    return;
+  }
+  if (pwdForm.newPassword.length < 8) {
+    pwdErrors.new = '新密码至少 8 位';
+    pwdNewEl.value?.focus({ preventScroll: true });
     return;
   }
   if (!/[a-zA-Z]/.test(pwdForm.newPassword) || !/[0-9]/.test(pwdForm.newPassword)) {
-    toast.error('新密码需同时包含字母和数字');
+    pwdErrors.new = '新密码需同时包含字母和数字';
+    pwdNewEl.value?.focus({ preventScroll: true });
     return;
   }
+  if (!pwdForm.confirmPassword) {
+    pwdErrors.confirm = '请再次输入新密码';
+    pwdConfirmEl.value?.focus({ preventScroll: true });
+    return;
+  }
+  if (pwdForm.newPassword !== pwdForm.confirmPassword) {
+    pwdErrors.confirm = '两次输入的新密码不一致';
+    pwdConfirmEl.value?.focus({ preventScroll: true });
+    return;
+  }
+
   pwdSubmitting.value = true;
   try {
     await request.post('/auth/change-password', {
@@ -753,8 +949,10 @@ const handleChangePassword = async () => {
     pwdForm.oldPassword = '';
     pwdForm.newPassword = '';
     pwdForm.confirmPassword = '';
+    showPwd.old = showPwd.new = showPwd.confirm = false;
   } catch (error: any) {
-    toast.error(secErrorText(error, '修改失败，请稍后再试'));
+    // 服务端原因（当前密码错误 / 网络）无法定位到具体字符，但保留在卡内可见，并给读屏播报
+    pwdErrors.general = secErrorText(error, '修改失败，请稍后再试');
   } finally {
     pwdSubmitting.value = false;
   }
@@ -770,8 +968,8 @@ const handleDeactivate = async () => {
   }
   const ok = await askConfirm({
     title: '注销账号',
-    message: '注销后账号将被标记为已删除，学习数据将无法继续访问。此操作不可自助撤销。确定注销吗？',
-    confirmText: '确认注销',
+    message: '注销后账号将被标记为已删除，学习数据将无法继续访问。此操作不可自助撤销。',
+    confirmText: '注销',
     danger: true,
     busy: true,
   });
@@ -858,6 +1056,8 @@ const handleDeactivate = async () => {
   gap: 16px;
   align-items: start;
 }
+/* 关闭态只留一张说明卡，不再保留空着的右栏和帮助长文 */
+.settings-cols--off { grid-template-columns: minmax(0, 1fr); }
 
 @media (max-width: 1100px) {
   .settings-cols {
@@ -884,10 +1084,17 @@ const handleDeactivate = async () => {
 }
 
 /* ===== 账号安全（自 Profile.vue 账户段迁入的两张双栏卡） ===== */
-/* 双栏沿用 .settings-cols 的栅格与断点，仅把对齐从 start 改回 stretch：
-   两卡等高，改密按钮由 foot 的 margin-top:auto 压到与注销卡同一底线 */
+/* 隐藏了模型接入后本页只剩这一区：给一个分区标题，别让两张卡直接漂在页头下面；
+   两卡不再强制等高：注销卡内容短，拉齐会留下约 130px 空洞，按内容自然收口 */
+.settings-sec__title {
+  margin: 4px 0 -4px;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink, #172033);
+}
+
 .settings-cols--security {
-  align-items: stretch;
+  align-items: start;
 }
 
 .uc-card--pwd {
@@ -930,7 +1137,42 @@ const handleDeactivate = async () => {
 }
 
 .uc-card--danger {
-  border-color: color-mix(in srgb, var(--red) 35%, transparent);
+  /* 危险区不只靠一枚红边按钮：整卡加一层极浅红底 + 更实的红边，与左侧安全表单分开；
+     墨色仍走 --red-ink（暗色自动提亮），不新增硬编码色值。 */
+  border-color: color-mix(in srgb, var(--red) 42%, var(--line));
+  background: color-mix(in srgb, var(--red) 4%, var(--surface));
+}
+
+.uc-card--danger .uc-card__head h3 {
+  color: var(--red-ink);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.danger-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--mk-radius-sm);
+  background: color-mix(in srgb, var(--red) 12%, transparent);
+  color: var(--red-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pwd-rule {
+  margin: 10px 0 0;
+  color: var(--faint, #67758f);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* 服务端错误是独立一行（不属于某个 label），与密码网格留一点气口 */
+.uc-card--pwd > .uc-field__error {
+  margin: 8px 0 0;
 }
 
 .danger-form {
@@ -1047,6 +1289,7 @@ const handleDeactivate = async () => {
   align-items: center;
   padding: 6px 8px;
   border-radius: 8px;
+  transition: background var(--mk-dur-fast, 120ms) ease, color var(--mk-dur-fast, 120ms) ease;
 }
 
 .uc-field__eye:hover {
@@ -1078,7 +1321,7 @@ const handleDeactivate = async () => {
   border-radius: 999px;
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   color: var(--blue-deep, #1f57cc);
-  font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+  font-family: var(--mk-mono);
   font-size: 12px;
 }
 
@@ -1087,15 +1330,14 @@ const handleDeactivate = async () => {
 }
 
 /* ==================== 我的 MCP 工具 ==================== */
+/* 空列表不再画虚线占位框（2026-11-07 全站巡检 准则4）：单句空态套 18px 内衬 + 虚线边框
+   实测 57px，越过「空态不高于 56px」的上限，也把一句事实读成一块面板。
+   压成单行轻量提示，与「没有配置」这件事的份量相称。 */
 .mcp-empty {
   margin: 0;
-  padding: 18px;
-  border: 1px dashed var(--line, #e3e9f4);
-  border-radius: 12px;
-  background: var(--canvas, #f3f6fb);
+  padding: 0;
   font-size: 13px;
-  color: var(--muted, #5b6577);
-  text-align: center;
+  color: var(--faint, #8a93a3);
 }
 
 .mcp-list {
@@ -1153,7 +1395,7 @@ const handleDeactivate = async () => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+  font-family: var(--mk-mono);
 }
 
 .mcp-item__toolname {
@@ -1175,6 +1417,13 @@ const handleDeactivate = async () => {
   gap: 14px;
   max-width: 640px;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .mcp-form { animation: settings-reveal 0.15s var(--mk-ease-out, ease) both; }
+}
+@keyframes settings-reveal {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
 
 .mcp-hint {
   margin: 0;
@@ -1188,11 +1437,18 @@ const handleDeactivate = async () => {
 }
 
 .mcp-hint code {
-  font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+  font-family: var(--mk-mono);
   font-size: 12px;
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   color: var(--blue-deep, #1f57cc);
   padding: 1px 5px;
   border-radius: 4px;
 }
+.settings-off__hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.uc-btn--sm { height: 36px; padding: 0 12px; font-size: 12px; }
 </style>

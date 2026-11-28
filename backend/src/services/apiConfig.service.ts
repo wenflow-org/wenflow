@@ -5,6 +5,8 @@ import systemPrisma from '../config/system-database';
 import { getAPIGateway } from '../gateway/api-gateway';
 import { decryptSecret, encryptSecret, SecretCryptoError } from '../utils/secret-crypto';
 import { endpointsMatch, resolveEndpointBoundSecret } from '../utils/endpoint-identity';
+import { isPlaceholderApiKey } from '../utils/api-key-placeholder';
+import { inferModelType } from '../config/model-type';
 
 const prisma = systemPrisma;
 
@@ -12,14 +14,16 @@ export interface APIConfig {
   apiUrl: string;
   apiKey: string;
   availableModels: string[];
+  /** 平台默认模型：没单独指定模型的 Skill 都走它。平台只有这一个默认——
+      2026-11-04 起不再有 defaultReasoningModel，推理与否由该 Skill 的思考模式 / 推理强度决定。 */
   defaultModel: string;
-  defaultReasoningModel: string;
   defaultEvaluationModel: string;
   defaultTemperature?: number;
   defaultMaxTokens?: number;
   /** 平台默认思考模式：default(跟随模型/上游) | enabled | disabled */
   defaultThinkingMode?: string;
-  /** 平台默认思考强度：default | high | max */
+  /** 平台默认思考强度：default | minimal | low | medium | high | max（实际哪几档能发由模型声明的
+   *  reasoningEfforts 决定，见 gateway/api-gateway/thinking-policy.ts） */
   defaultReasoningEffort?: string;
   /** 平台默认结构化输出：none（默认，行为不变）| json_object（json 媒介技能解码层强制 JSON） */
   defaultResponseFormat?: string;
@@ -38,8 +42,9 @@ const defaultConfig: APIConfig = {
   apiKey: process.env.AI_API_KEY || '',
   availableModels: [],
   defaultModel: process.env.AI_MODEL || '',
-  defaultReasoningModel: process.env.AI_MODEL_REASONING || '',
-  defaultEvaluationModel: process.env.AI_MODEL_REASONING || '',
+  // 评估默认的 env 种子：随 AI_MODEL_REASONING 一起退役（2026-11-04），改由平台默认模型兜底。
+  // 仅影响全新安装的初值——已有库里 defaultEvaluationModel 是持久化值，getConfig 优先取它。
+  defaultEvaluationModel: process.env.AI_MODEL || '',
   defaultTemperature: 0.7,
   defaultMaxTokens: 2048,
   defaultThinkingMode: 'default',
@@ -51,6 +56,25 @@ const defaultConfig: APIConfig = {
   reasoningModels: [],
   lightModels: [],
 };
+
+/**
+ * #142：文档占位 key（sk-your-api-key 等）按「未配置」处理——返回空串，
+ * 使 apiKeyConfigured:false、/readyz 报 warning、真实调用走「未配置」失败而非神秘 401。
+ * 非空占位只告警一次（getConfig 是热路径，每次 readyz/请求都打日志会刷屏）；
+ * 只写「占位值」字样，绝不输出 key 内容。空串静默放行（本就是未配置）。
+ */
+let warnedPlaceholderKey = false;
+function normalizeConfiguredApiKey(value: string): string {
+  if (!isPlaceholderApiKey(value)) return value;
+  if (value.trim()) {
+    if (!warnedPlaceholderKey) {
+      warnedPlaceholderKey = true;
+      logger.warn('[api-config] AI_API_KEY 为文档占位值（如 sk-your-api-key），已按「未配置」处理；请填入真实密钥（.env 或管理端）');
+    }
+    return '';
+  }
+  return '';
+}
 
 class APIConfigService {
   /**
@@ -66,17 +90,17 @@ class APIConfigService {
         const configuredEndpoint = (dbConfig.apiUrl || '').trim();
         const apiUrl = configuredEndpoint || defaultConfig.apiUrl;
         const configuredApiKey = decryptSecret(dbConfig.apiKey, 'system.platform_api_configs.apiKey') || '';
+        const resolvedApiKey = configuredEndpoint
+          ? configuredApiKey
+            || (endpointsMatch(configuredEndpoint, defaultConfig.apiUrl) ? defaultConfig.apiKey : '')
+          : defaultConfig.apiKey;
         return {
           apiUrl,
-          apiKey: configuredEndpoint
-            ? configuredApiKey
-              || (endpointsMatch(configuredEndpoint, defaultConfig.apiUrl) ? defaultConfig.apiKey : '')
-            : defaultConfig.apiKey,
+          apiKey: normalizeConfiguredApiKey(resolvedApiKey),
           availableModels: dbConfig.availableModels 
             ? dbConfig.availableModels.split(',').filter(m => m.trim()) 
             : defaultConfig.availableModels,
           defaultModel: dbConfig.defaultModel || defaultConfig.defaultModel,
-          defaultReasoningModel: dbConfig.defaultReasoningModel || defaultConfig.defaultReasoningModel,
           defaultEvaluationModel: dbConfig.defaultEvaluationModel || defaultConfig.defaultEvaluationModel,
           defaultTemperature: dbConfig.defaultTemperature ?? defaultConfig.defaultTemperature,
           defaultMaxTokens: dbConfig.defaultMaxTokens ?? defaultConfig.defaultMaxTokens,
@@ -91,11 +115,18 @@ class APIConfigService {
         };
       }
 
-      return defaultConfig;
+      return {
+        ...defaultConfig,
+        // #142：env 兜底 key 同样过滤占位值（首部署照抄 .env.example 的主路径）
+        apiKey: normalizeConfiguredApiKey(defaultConfig.apiKey),
+      };
     } catch (error) {
       logger.error('获取 API 配置失败:', error);
       if (error instanceof SecretCryptoError) throw error;
-      return defaultConfig;
+      return {
+        ...defaultConfig,
+        apiKey: normalizeConfiguredApiKey(defaultConfig.apiKey),
+      };
     }
   }
 
@@ -109,6 +140,9 @@ class APIConfigService {
         ...currentConfig,
         ...newConfig,
       };
+      // #142：管理端误存占位值（照抄文档模板）时按空处理——不持久化假 key，
+      // 保存响应的 apiKeyConfigured 也如实报未配置。
+      if (isPlaceholderApiKey(mergedConfig.apiKey)) mergedConfig.apiKey = '';
       const parsedLastCheckedAt = mergedConfig.lastCheckedAt
         ? new Date(mergedConfig.lastCheckedAt)
         : undefined;
@@ -123,7 +157,6 @@ class APIConfigService {
           apiKey: encryptSecret(mergedConfig.apiKey, 'system.platform_api_configs.apiKey'),
           availableModels: mergedConfig.availableModels.join(',') || null,
           defaultModel: mergedConfig.defaultModel,
-          defaultReasoningModel: mergedConfig.defaultReasoningModel,
           defaultEvaluationModel: mergedConfig.defaultEvaluationModel,
           defaultTemperature: mergedConfig.defaultTemperature,
           defaultMaxTokens: mergedConfig.defaultMaxTokens,
@@ -147,7 +180,6 @@ class APIConfigService {
           apiKey: encryptSecret(mergedConfig.apiKey, 'system.platform_api_configs.apiKey'),
           availableModels: mergedConfig.availableModels.join(',') || null,
           defaultModel: mergedConfig.defaultModel,
-          defaultReasoningModel: mergedConfig.defaultReasoningModel,
           defaultEvaluationModel: mergedConfig.defaultEvaluationModel,
           defaultTemperature: mergedConfig.defaultTemperature,
           defaultMaxTokens: mergedConfig.defaultMaxTokens,
@@ -191,10 +223,10 @@ class APIConfigService {
 
       logger.info('API 配置已重置为默认值');
       getAPIGateway().invalidateCache();
-      return defaultConfig;
+      return { ...defaultConfig, apiKey: normalizeConfiguredApiKey(defaultConfig.apiKey) };
     } catch (error) {
       logger.error('重置 API 配置失败:', error);
-      return defaultConfig;
+      return { ...defaultConfig, apiKey: normalizeConfiguredApiKey(defaultConfig.apiKey) };
     }
   }
 
@@ -217,6 +249,8 @@ class APIConfigService {
   async testConnection(testUrl?: string, testKey?: string): Promise<{ 
     success: boolean; 
     models?: string[]; 
+    /** 每个上游模型的软分类（对话 / 向量 / 重排 / 其它）：前端「推荐对话」视图据此过滤 */
+    modelOptions?: Array<{ id: string; inferredType: ReturnType<typeof inferModelType> }>;
     error?: string;
     modelsCount?: number;
   }> {
@@ -256,6 +290,7 @@ class APIConfigService {
         return { 
           success: true, 
           models,
+          modelOptions: models.map((id) => ({ id, inferredType: inferModelType(id) })),
           modelsCount: models.length 
         };
       } else {
@@ -283,7 +318,6 @@ class APIConfigService {
     endpoint: string;
     apiKeyStatus: string;
     chatModel: string;
-    reasoningModel: string;
     evaluationModel: string;
     availableModels: string[];
     connectionStatus: string;
@@ -298,7 +332,6 @@ class APIConfigService {
       endpoint: config.apiUrl,
       apiKeyStatus: config.apiKey ? '已配置' : '未配置',
       chatModel: config.defaultModel,
-      reasoningModel: config.defaultReasoningModel,
       evaluationModel: config.defaultEvaluationModel,
       availableModels: config.availableModels,
       connectionStatus: dbConfig?.connectionStatus || 'unknown',

@@ -41,7 +41,7 @@ fi
 
 if [ ! -f "$ENV_FILE" ]; then
     if [ -f "$ENV_EXAMPLE" ]; then
-        cp "$ENV_EXAMPLE" "$ENV_FILE"
+        (umask 077; cp "$ENV_EXAMPLE" "$ENV_FILE")
         echo -e "${GREEN}> 已从 .env.example 创建 backend/.env${NC}"
         echo ""
     else
@@ -49,6 +49,7 @@ if [ ! -f "$ENV_FILE" ]; then
         exit 1
     fi
 fi
+chmod 600 "$ENV_FILE"
 
 # ==========================================
 # 辅助函数
@@ -204,14 +205,24 @@ if [ "$NON_INTERACTIVE" != true ]; then
     [ -n "$input" ] && set_env "AI_API_URL" "$input"
 
     CURRENT=$(get_env "AI_MODEL")
-    [ -z "$CURRENT" ] && CURRENT="deepseek-v4-flash"
+    [ -z "$CURRENT" ] && CURRENT="deepseek-v4.1-flash"
     read -r -p "  AI_MODEL [$CURRENT]: " input
     [ -n "$input" ] && set_env "AI_MODEL" "$input"
 
-    CURRENT=$(get_env "AI_MODEL_REASONING")
-    [ -z "$CURRENT" ] && CURRENT="deepseek-v4-pro"
-    read -r -p "  AI_MODEL_REASONING [$CURRENT]: " input
-    [ -n "$input" ] && set_env "AI_MODEL_REASONING" "$input"
+    # 平台只有这一个默认模型（2026-11-04 起不再问 AI_MODEL_REASONING：某个 Skill 要不要长思考
+    # 由它的思考模式 / 推理强度决定，不是换一个模型）。旧 .env 里残留的该键不再被后端读取。
+
+    # 向量 / 重排（基础设施模型）：只作首次部署种子与回落，管理台「模型与接入」优先。
+    # 留空 = 不启用语义层（fail-open 回退关键词/窗口），不影响启动。
+    CURRENT=$(get_env "EMBEDDING_API_URL")
+    read -r -p "  EMBEDDING_API_URL (向量模型地址，留空 = 不启用) [$CURRENT]: " input
+    [ -n "$input" ] && set_env "EMBEDDING_API_URL" "$input"
+    CURRENT=$(get_env "EMBEDDING_API_KEY")
+    read -r -p "  EMBEDDING_API_KEY (向量模型密钥，回车沿用当前): " input
+    [ -n "$input" ] && set_env "EMBEDDING_API_KEY" "$input"
+    CURRENT=$(get_env "RERANK_API_URL")
+    read -r -p "  RERANK_API_URL (重排模型地址，留空 = 不启用) [$CURRENT]: " input
+    [ -n "$input" ] && set_env "RERANK_API_URL" "$input"
 
     echo ""
 
@@ -252,7 +263,6 @@ printf "  %-20s %b\n" "Secret 加密 Keyring" "${GREEN}已配置${NC}"
 printf "  %-20s %b\n" "AI_API_KEY" "$AI_STATUS"
 printf "  %-20s %s\n" "AI_API_URL" "$(get_env "AI_API_URL")"
 printf "  %-20s %s\n" "AI_MODEL" "$(get_env "AI_MODEL")"
-printf "  %-20s %s\n" "AI_MODEL_REASONING" "$(get_env "AI_MODEL_REASONING")"
 printf "  %-20s %s\n" "管理员" "$(get_env "INIT_ADMIN_NAME")"
 
 if [ ${#JWT_FINAL} -lt 32 ]; then
@@ -279,18 +289,23 @@ if [ "$NON_INTERACTIVE" != true ]; then
         echo -e "${GREEN}> 端口 ${NGINX_PORT} 可用${NC}"
     fi
 
-    if [ "$NGINX_PORT" = "80" ]; then
-        FRONTEND_URL="http://localhost"
-        CORS_ORIGIN="http://localhost,http://127.0.0.1"
-    else
-        FRONTEND_URL="http://localhost:${NGINX_PORT}"
-        CORS_ORIGIN="http://localhost:${NGINX_PORT},http://127.0.0.1"
-    fi
-
-    set_env "FRONTEND_URL" "$FRONTEND_URL"
-    set_env "CORS_ORIGIN" "$CORS_ORIGIN"
-    echo -e "${GREEN}> 已适配：FRONTEND_URL=${FRONTEND_URL}${NC}"
 fi
+
+LOCAL_FRONTEND_URL="http://localhost"
+if [ "$NGINX_PORT" != "80" ]; then
+    LOCAL_FRONTEND_URL="http://localhost:${NGINX_PORT}"
+fi
+CONFIGURED_FRONTEND_URL="${FRONTEND_URL:-$(get_env FRONTEND_URL)}"
+case "$CONFIGURED_FRONTEND_URL" in
+    ""|http://localhost:5173) CONFIGURED_FRONTEND_URL="$LOCAL_FRONTEND_URL" ;;
+esac
+CONFIGURED_CORS_ORIGIN="${CORS_ORIGIN:-$(get_env CORS_ORIGIN)}"
+case "$CONFIGURED_CORS_ORIGIN" in
+    ""|http://localhost:5173) CONFIGURED_CORS_ORIGIN="$CONFIGURED_FRONTEND_URL" ;;
+esac
+set_env "FRONTEND_URL" "$CONFIGURED_FRONTEND_URL"
+set_env "CORS_ORIGIN" "$CONFIGURED_CORS_ORIGIN"
+chmod 600 "$ENV_FILE"
 
 export NGINX_PORT
 

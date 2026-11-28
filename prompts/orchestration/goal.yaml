@@ -162,46 +162,36 @@ fields:
     valueType: string
     pathInRawOutput: internal.ext.goalConversation.understanding.skill_nature
     description: 技能性质 tool_operation|cognitive_internalized|physical_internalized|knowledge_structure；决定 AI 能否代跑核心动作，判不出留空（2026-10-27 补齐路由声明）
-  - fieldId: understanding.skill_nature_evidence
-    promptRole: hidden-inference
-    valueType: string
-    pathInRawOutput: internal.ext.goalConversation.understanding.skill_nature_evidence
-    description: 支撑 skill_nature 的一句证据（优先用户原话）
   - fieldId: understanding.platform_judgment
     promptRole: hidden-inference
     valueType: string
     pathInRawOutput: internal.ext.goalConversation.understanding.platform_judgment
     description: 平台可判定性 judgeable_output|judgeable_sensor|not_judgeable；与 skill_nature 相互独立
-  - fieldId: understanding.platform_judgment_evidence
+  - fieldId: understanding.intent_type
     promptRole: hidden-inference
     valueType: string
-    pathInRawOutput: internal.ext.goalConversation.understanding.platform_judgment_evidence
-    description: 支撑 platform_judgment 的一句依据
-  - fieldId: understanding.sensor_readouts
+    pathInRawOutput: internal.ext.goalConversation.understanding.intent_type
+    description: 主导意图分型 mastery|problem-fix|troubleshooting|exam|career-switch|research|interest|multi-goal；下游路径拓扑与课堂分流读它（core 规则要求每轮落库）
+  - fieldId: understanding.entry_state
     promptRole: hidden-inference
-    valueType: array<string>
-    pathInRawOutput: internal.ext.goalConversation.understanding.sensor_readouts
-    description: judgeable_sensor 时的客观读数来源，如 ["功率计","心率带"]
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.understanding.entry_state
+    description: 进入态 focused|exploratory；exploratory 触发起步路径与 pathTopologyHint=exploratory（core 规则要求每轮更新）
   - fieldId: understanding.needsMaterial
     promptRole: hidden-inference
     valueType: object
     pathInRawOutput: internal.ext.goalConversation.understanding.needsMaterial
-    description: 资料需求 {kind,title,why,origin(public|private),queries[]}；origin=private 表示内部/私有资料，下游跳过联网、等待用户上传；无需求留空（下游 material-collector 消费）
-  - fieldId: understanding.prerequisiteDiagnostics
+    description: 资料需求 {kind,title,why,origin(public|private),queries[]}；origin=private 表示内部/私有资料，下游跳过联网、等待用户上传；无需求留空（下游 path-material-collect 消费）
+  - fieldId: confirmedProposal.prerequisiteDiagnostics
     promptRole: soft-info
     valueType: array<object>
-    pathInRawOutput: internal.ext.goalConversation.understanding.prerequisiteDiagnostics
-    description: 前置知识探测题（最多 2 个二元单概念点）[{probeId, targetConcept, question, options[2], correctOption}]；作答结果由平台回传校准 prerequisiteTree.knownConcepts
+    pathInRawOutput: internal.ext.goalConversation.confirmedProposal.prerequisiteDiagnostics
+    description: 前置知识探测题（最多 2 个二元单概念点）[{probeId, targetConcept, question, options[2], correctOption}]；随 confirmedProposal 产出（core 契约），作答结果由平台回传校准 prerequisiteTree.knownConcepts
   - fieldId: understanding.prerequisiteCheckResults
     promptRole: soft-info
     valueType: array<object>
     pathInRawOutput: internal.ext.goalConversation.understanding.prerequisiteCheckResults
     description: 探测题作答结果（用户作答后回填）[{probeId, targetConcept, userAnswer, isCorrect}]
-  - fieldId: proposalQuality
-    promptRole: hidden-inference
-    valueType: object
-    pathInRawOutput: internal.ext.goalConversation.proposalQuality
-    description: 提案 SMART 自评（proposing 阶段随 confirmedProposal 产出）{specific, measurable, achievable, relevant, timeBound 均 0-100, overall 加权总分}；overall<60 时回复给一句质量改善建议但不阻断确认
   # 平台派生/旁路字段
   - fieldId: structuredData
     promptRole: soft-info
@@ -271,11 +261,6 @@ fields:
     valueType: boolean
     pathInRawOutput: internal.core.isCompleted
     description: 对话是否完成
-  - fieldId: confidenceScores
-    promptRole: control-signal
-    valueType: object
-    pathInRawOutput: internal.ext.goalConversation.confidenceScores
-    description: 分项置信度评分（每轮产出）
 
 routings:
   # === skill:goal-conversation 产出的字段 ===
@@ -464,13 +449,6 @@ routings:
     accumulate: true
     visibilityPreset: agent-internal
   - agentId: skill:goal-conversation
-    fieldId: understanding.skill_nature_evidence
-    render: hidden
-    handoff: [path]
-    internal: false
-    accumulate: false
-    visibilityPreset: agent-internal
-  - agentId: skill:goal-conversation
     fieldId: understanding.platform_judgment
     render: hidden
     handoff: [goal-agent, path]
@@ -478,19 +456,21 @@ routings:
     accumulate: true
     visibilityPreset: agent-internal
   - agentId: skill:goal-conversation
-    fieldId: understanding.platform_judgment_evidence
+    fieldId: understanding.intent_type
     render: hidden
-    handoff: [path]
+    handoff: [goal-agent, path]
     internal: false
-    accumulate: false
+    accumulate: true
     visibilityPreset: agent-internal
+    notes: auto — path 定帧层读取（buildFramedNormalizedInput → normalizedInput.learnerProfile.intentType，path-planning 分型与课堂分流消费）；2026-11-19 补齐声明
   - agentId: skill:goal-conversation
-    fieldId: understanding.sensor_readouts
+    fieldId: understanding.entry_state
     render: hidden
-    handoff: [path]
+    handoff: [goal-agent, path]
     internal: false
-    accumulate: false
+    accumulate: true
     visibilityPreset: agent-internal
+    notes: auto — path 定帧层读取（buildFramedNormalizedInput → normalizedInput.learnerProfile.entryState → pathTopologyHint=exploratory，path-planning 起步路径消费）；2026-11-19 补齐声明
   - agentId: skill:goal-conversation
     fieldId: understanding.needsMaterial
     render: hidden
@@ -499,7 +479,7 @@ routings:
     accumulate: true
     visibilityPreset: agent-internal
   - agentId: skill:goal-conversation
-    fieldId: understanding.prerequisiteDiagnostics
+    fieldId: confirmedProposal.prerequisiteDiagnostics
     render: hidden
     handoff: [goal-agent]
     internal: false
@@ -512,14 +492,6 @@ routings:
     internal: false
     accumulate: false
     visibilityPreset: agent-internal
-  - agentId: skill:goal-conversation
-    fieldId: proposalQuality
-    render: hidden
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-    visibilityPreset: agent-internal
-    notes: SMART 自评（仅 proposing 阶段）
   # 平台派生/旁路字段
   - agentId: skill:goal-conversation
     fieldId: structuredData
@@ -600,12 +572,6 @@ routings:
     notes: internal — 仅作 UI 进度条
   - agentId: skill:goal-conversation
     fieldId: core.isCompleted
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-  - agentId: skill:goal-conversation
-    fieldId: confidenceScores
     render: visible
     handoff: [goal-agent]
     internal: false
@@ -760,13 +726,6 @@ routings:
     handoff: [path]
     internal: false
     accumulate: false
-  - agentId: goal-agent
-    fieldId: confidenceScores
-    render: visible
-    handoff: [path]
-    internal: false
-    accumulate: false
-  # 2026-10-24 契约同步批：path 层实际消费的新字段桥接
   - agentId: goal-agent
     fieldId: understanding.time_dimensions
     render: hidden

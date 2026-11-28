@@ -11,14 +11,25 @@ const mockRestartLearningPhase = jest.fn()
 const mockRunCommand = jest.fn()
 const mockAutoStep = jest.fn()
 
+// #171 实例 2：writeState 改为事务内读改写（与 assisted-shared 同范式）。
+// 这里把 $transaction 直通到同一组 mock，测试仍按「读到的 stageResults → 写回的 stageResults」断言。
+const mockTransaction: any = jest.fn(async (fn: any) => fn(transactionClient))
+const transactionClient: any = {
+  virtual_sessions: {
+    findUnique: (...args: any[]) => mockSessionFindUnique(...args),
+    findMany: (...args: any[]) => mockSessionFindMany(...args),
+    update: (...args: any[]) => mockSessionUpdate(...args)
+  }
+}
 jest.mock('../../config/database', () => ({
   __esModule: true,
   default: {
     virtual_sessions: {
-      findUnique: mockSessionFindUnique,
-      findMany: mockSessionFindMany,
-      update: mockSessionUpdate
-    }
+      findUnique: (...args: any[]) => mockSessionFindUnique(...args),
+      findMany: (...args: any[]) => mockSessionFindMany(...args),
+      update: (...args: any[]) => mockSessionUpdate(...args)
+    },
+    $transaction: (fn: any, opts?: any) => mockTransaction(fn, opts)
   }
 }))
 jest.mock('../../coordinators/simulation.coordinator', () => ({
@@ -42,6 +53,19 @@ jest.mock('../blackbox-runner', () => ({
 }))
 jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
+}))
+// M-15：模拟钟解析整体 mock（真实实现会连带拉起 settings/repo 依赖，解析链由
+// services/virtual-lab/__tests__/simulation-clock-resolver.test.ts 专测）
+const mockResolveSessionSimulatedNow = jest.fn()
+jest.mock('../../services/virtual-lab/simulation-clock-resolver', () => ({
+  __esModule: true,
+  resolveSessionSimulatedNow: (...args: unknown[]) => mockResolveSessionSimulatedNow(...args),
+}))
+
+// 并发设置固定为测试值，禁止本套件加载 system 库配置或读取运行时凭据。
+jest.mock('../../services/virtual-lab-settings.service', () => ({
+  DEFAULT_AUTOPILOT_CONCURRENCY_LIMIT: 10,
+  getRuntimeVirtualLabSettings: jest.fn(async () => ({ autopilotConcurrencyLimit: 10 })),
 }))
 
 import { AutopilotService, AutopilotConflictError, AutopilotTerminalError } from '../autopilot.service'
@@ -108,6 +132,35 @@ describe('AutopilotService 全自动模式', () => {
   it('同一会话已有运行中的全自动时拒绝启动', async () => {
     sessionRecord = buildSession('goal', 'running', { autopilot: { status: 'running' } })
     await expect(service.start('s1')).rejects.toBeInstanceOf(AutopilotConflictError)
+  })
+
+  /**
+   * #171 实例 2 回归：`writeState` 必须走事务，且只替换 `autopilot` 顶层键。
+   *
+   * 病灶：原实现是**租约外**的 findUnique → 改 autopilot → 整列 update。会话租约只互斥
+   * autopilot 循环，不阻挡其它写者（assisted-shared 的合并/删除、教学回合写 teaching 等），
+   * 旧快照整列回写会把这些写入连带回滚。
+   *
+   * 本用例能钉住两层：① 读改写确实经过 `$transaction`（改回非事务形态即红）；
+   * ② 写回只动 `autopilot`，同一次写入携带的其它键（path_review / teaching）原样保留。
+   * 不写「读之后、写之前第三方写入不被丢」的断言——那种时序在读写分离时同样会丢，
+   * 属写序列化范畴，mock 区分不出新旧实现，写了就是虚假断言。
+   */
+  it('#171-2：writeState 走事务且只替换 autopilot，其它键原样保留', async () => {
+    sessionRecord = buildSession('goal', 'running', {
+      autopilot: { status: 'idle' },
+      path_review: { status: 'accepted', reviewedAt: '2026-11-07T00:00:00.000Z' },
+      teaching: { sessionId: 't1' },
+    })
+
+    await (service as any).writeState('s1', { status: 'running' })
+
+    expect(mockTransaction).toHaveBeenCalled()
+    const written = JSON.parse(sessionRecord.stageResults)
+    expect(written.autopilot.status).toBe('running')
+    expect(written.autopilot.heartbeatAt).toBeTruthy()
+    expect(written.path_review.reviewedAt).toBe('2026-11-07T00:00:00.000Z')
+    expect(written.teaching.sessionId).toBe('t1')
   })
 
   it('stop 非运行中返回未接受', async () => {
@@ -287,6 +340,36 @@ describe('AutopilotService 全自动模式', () => {
     expect(String(final.lastError)).toContain('未收敛')
   })
 
+  it('assisted：学习者在 Goal 离场 → 自动驾驶立即停止，不再重跑告别回合', async () => {
+    mockExecuteSingleStep.mockResolvedValue({
+      success: true,
+      goalReady: false,
+      learnerEnded: true,
+      learnerEndReason: 'leaving',
+    })
+
+    await service.start('s1')
+    const final = await waitTerminal()
+
+    expect(final.status).toBe('stopped')
+    expect(mockExecuteSingleStep).toHaveBeenCalledTimes(1)
+    expect(String(final.lastError)).toContain('离场')
+  })
+
+  it('assisted：Goal 正常终局且不排课（answer-only/referral）→ 自动驾驶 completed', async () => {
+    mockExecuteSingleStep.mockResolvedValue({
+      success: true,
+      goalReady: false,
+      noPath: true,
+    })
+
+    await service.start('s1')
+    const final = await waitTerminal()
+
+    expect(final.status).toBe('completed')
+    expect(mockExecuteSingleStep).toHaveBeenCalledTimes(1)
+  })
+
   it('assisted：单课可恢复失败自动 restart-learning 续跑，恢复上限后失败', async () => {
     mockExecuteSingleStep.mockImplementation(async () => {
       sessionRecord.currentStage = 'path'
@@ -306,6 +389,31 @@ describe('AutopilotService 全自动模式', () => {
 
     expect(final.status).toBe('failed')
     expect(mockRestartLearningPhase).toHaveBeenCalledTimes(3)
+    expect(String(final.lastError)).toContain('恢复上限')
+  })
+
+  it('assisted：#154 解绑课堂（LEARN_CLASSROOM_UNBOUND）被识别为可恢复 → restart-learning 续跑，而非首发即失败', async () => {
+    mockExecuteSingleStep.mockImplementation(async () => {
+      sessionRecord.currentStage = 'path'
+      return { success: true, goalReady: true }
+    })
+    mockWaitForPathReady.mockResolvedValue({ ready: true })
+    mockResolvePathReview.mockImplementation(async () => {
+      sessionRecord.currentStage = 'teaching'
+      return { success: true }
+    })
+    // 协调层无绑定课堂时返回该 code（含「没有绑定教学会话」原文）
+    mockExecuteAutoLearning.mockResolvedValue({ success: false, error: 'LEARN_CLASSROOM_UNBOUND: 当前 Learn 没有绑定教学会话' })
+    mockRestartLearningPhase.mockResolvedValue({ success: true })
+
+    await service.start('s1')
+    const final = await waitTerminal()
+
+    // 关键：被当成可恢复 → 走了 restart-learning；若仍不可恢复则一次都不会调用（对照下方 fatal 用例）
+    expect(mockRestartLearningPhase).toHaveBeenCalled()
+    expect(mockRestartLearningPhase.mock.calls.length).toBeGreaterThanOrEqual(1)
+    // 达到恢复上限后按 autopilot 既有策略收口（bounded，非无界重启）
+    expect(final.status).toBe('failed')
     expect(String(final.lastError)).toContain('恢复上限')
   })
 
@@ -402,6 +510,32 @@ describe('AutopilotService 全自动模式', () => {
     expect(final.status).toBe('stopped')
   })
 
+  it('blackbox：created 会话经 final 真正执行 autoStep，并可停止后重新启动', async () => {
+    sessionRecord = buildSession('goal', 'created', {
+      experiment: { mode: 'blackbox-api' },
+      blackbox: { control: {}, publicTrace: [{ observation: { stage: 'goal', availableActions: ['chat'] } }] },
+    })
+    mockRunCommand.mockImplementation(async (_options: unknown, work: () => Promise<unknown>) => ({ result: await work(), reused: false }))
+    mockAutoStep.mockImplementation(async () => {
+      await service.stop('s1')
+      return { stage: 'goal' }
+    })
+
+    const started = await service.start('s1', { target: 'final' })
+    expect(started).toMatchObject({ mode: 'blackbox', target: 'final' })
+    expect((await waitTerminal()).status).toBe('stopped')
+    expect(mockAutoStep).toHaveBeenCalledWith('s1', 'autopilot')
+    expect(sessionRecord.status).toBe('created')
+
+    mockAutoStep.mockImplementation(async () => {
+      sessionRecord.status = 'completed'
+      return { stage: 'completed' }
+    })
+    await service.start('s1', { target: 'final' })
+    expect((await waitTerminal()).status).toBe('completed')
+    expect(mockAutoStep).toHaveBeenCalledTimes(2)
+  })
+
   it('blackbox：自动步进到实验完成的终态；可恢复失败用同一 commandId 续跑', async () => {
     sessionRecord = buildSession('goal', 'running', {
       experiment: { mode: 'blackbox-api' },
@@ -410,12 +544,13 @@ describe('AutopilotService 全自动模式', () => {
         publicTrace: [{ observation: { stage: 'goal', availableActions: ['chat'] } }]
       }
     })
-    // 第一次 step：可恢复超时失败（out 端），第二次同 key 成功 → 之后标记整场完成
-    let call = 0
-    mockRunCommand.mockImplementation(async () => {
-      call += 1
-      if (call === 1) throw new Error('timeout of 300000ms exceeded')
-      if (call === 2) {
+    // 第一次 step：可恢复超时失败（out 端）→ 超时对账（observe 刷新，轨迹未前进）→ 第二次同 key 成功
+    let stepCalls = 0
+    mockRunCommand.mockImplementation(async (options: any) => {
+      if (options?.kind === 'observe') return { result: { stage: 'goal' }, reused: false }
+      stepCalls += 1
+      if (stepCalls === 1) throw new Error('timeout of 300000ms exceeded')
+      if (stepCalls === 2) {
         sessionRecord.status = 'completed'
         return { result: { stage: 'completed' }, reused: false }
       }
@@ -427,10 +562,51 @@ describe('AutopilotService 全自动模式', () => {
     const final = await waitTerminal()
 
     expect(final.status).toBe('completed')
-    // 同 key 续跑：两次调用使用同一 commandId
-    const firstCommandId = mockRunCommand.mock.calls[0][0].commandId
-    const secondCommandId = mockRunCommand.mock.calls[1][0].commandId
-    expect(firstCommandId).toBe(secondCommandId)
+    // 同 key 续跑：两次 step 调用使用同一 commandId（对账 observe 的 commandId 带时间戳，另算）
+    const stepCommandIds = mockRunCommand.mock.calls
+      .filter((call) => call[0]?.kind === 'step')
+      .map((call) => call[0].commandId)
+    expect(stepCommandIds.length).toBe(2)
+    expect(stepCommandIds[0]).toBe(stepCommandIds[1])
+  })
+
+  it('blackbox：step 超时但对账发现副作用已生效 → 按已应用处理，不重打旧动作（u04 critical 回归）', async () => {
+    sessionRecord = buildSession('teaching', 'running', {
+      experiment: { mode: 'blackbox-api' },
+      blackbox: {
+        control: { teachingRevision: 3, taskId: 't1', completedTasks: 0 },
+        publicTrace: [{ observation: { stage: 'teaching', availableActions: ['chat'] } }]
+      }
+    })
+    let stepCalls = 0
+    mockRunCommand.mockImplementation(async (options: any) => {
+      if (options?.kind === 'observe') {
+        // 平台侧课堂已推进：刷新观察把新 teachingRevision 带回 stageResults
+        const sr = JSON.parse(sessionRecord.stageResults)
+        sr.blackbox.control.teachingRevision = (sr.blackbox.control.teachingRevision || 0) + 1
+        sr.blackbox.publicTrace.push({ observation: { stage: 'teaching', availableActions: ['chat'] } })
+        sessionRecord.stageResults = JSON.stringify(sr)
+        return { result: { stage: 'teaching' }, reused: false }
+      }
+      stepCalls += 1
+      if (stepCalls === 1) throw new Error('timeout of 300000ms exceeded')
+      sessionRecord.status = 'completed'
+      return { result: { stage: 'completed' }, reused: false }
+    })
+    mockAutoStep.mockResolvedValue({})
+
+    await service.start('s1')
+    const final = await waitTerminal()
+
+    expect(final.status).toBe('completed')
+    // 超时那次 step 没有被同 key 重打：两个 step commandId 不同（新的 stepIndex）
+    const stepCommandIds = mockRunCommand.mock.calls
+      .filter((call) => call[0]?.kind === 'step')
+      .map((call) => call[0].commandId)
+    expect(stepCommandIds.length).toBe(2)
+    expect(stepCommandIds[0]).not.toBe(stepCommandIds[1])
+    // 超时后做过对账刷新
+    expect(mockRunCommand.mock.calls.some((call) => call[0]?.kind === 'observe')).toBe(true)
   })
 
   it('blackbox：不可恢复错误直接失败退出', async () => {
@@ -545,5 +721,62 @@ describe('AutopilotService 全自动模式', () => {
     expect(observeCalls.length).toBeGreaterThanOrEqual(1)
     // 等待期不得推进教学步
     expect(mockAutoStep).not.toHaveBeenCalled()
+  })
+
+  // ===== M-15（2026-10-29 夜间审计）：执行链绑实例模拟钟 =====
+  // 模拟钟解析在 autopilot 测试里整体 mock（真实实现会连带拉起 settings/repo 依赖，
+  // 其解析链由 simulation-clock-resolver.test.ts 专测）；本组只钉 wiring：
+  // 解析出模拟时刻 → 整条执行链包进 runWithSimulatedClock；解析不出 → 行为零变化。
+  it('M-15：实例启用日期模拟 → 执行链内读到模拟钟上下文', async () => {
+    const { getSimulatedAsOf } = await import('../../services/virtual-lab/simulation-clock-context')
+    mockResolveSessionSimulatedNow.mockResolvedValue(new Date('2026-10-03T15:59:59.999Z'))
+    mockExecuteSingleStep.mockResolvedValue({ success: true, goalReady: true })
+    const seen: Array<Date | null> = []
+    const passthrough = mockRunLeasedExclusive.getMockImplementation()
+    mockRunLeasedExclusive.mockImplementation(async (sessionId: string, work: () => Promise<unknown>) => {
+      seen.push(getSimulatedAsOf())
+      return passthrough!(sessionId, work)
+    })
+
+    try {
+      await service.start('s1', { target: 'stage' })
+      await waitTerminal()
+    } finally {
+      mockRunLeasedExclusive.mockImplementation(passthrough!)
+    }
+
+    expect(mockResolveSessionSimulatedNow).toHaveBeenCalledWith(
+      sessionRecord,
+      sessionRecord.virtual_learner_profiles
+    )
+    expect(seen.length).toBeGreaterThan(0)
+    for (const asOf of seen) {
+      expect(asOf?.toISOString()).toBe('2026-10-03T15:59:59.999Z')
+    }
+  })
+
+  it('M-15：未启用日期模拟（解析 null）→ 执行链无模拟钟上下文（行为零变化）', async () => {
+    const { getSimulatedAsOf } = await import('../../services/virtual-lab/simulation-clock-context')
+    mockResolveSessionSimulatedNow.mockResolvedValue(null)
+    mockExecuteSingleStep.mockResolvedValue({ success: true, goalReady: true })
+    const seen: Array<Date | null> = []
+    const passthrough = mockRunLeasedExclusive.getMockImplementation()
+    mockRunLeasedExclusive.mockImplementation(async (sessionId: string, work: () => Promise<unknown>) => {
+      seen.push(getSimulatedAsOf())
+      return passthrough!(sessionId, work)
+    })
+
+    try {
+      await service.start('s1', { target: 'stage' })
+      const final = await waitTerminal()
+      expect(final.status).toBe('completed')
+    } finally {
+      mockRunLeasedExclusive.mockImplementation(passthrough!)
+    }
+
+    expect(seen.length).toBeGreaterThan(0)
+    for (const asOf of seen) {
+      expect(asOf).toBeNull()
+    }
   })
 })
