@@ -145,8 +145,9 @@ const isDark = useIsDark();
    权重 (0,3,0)，稳赢。
    2026-09-24 二次修正：字号从 16 收回 14。理由是和个人中心一致的——输入文字比它
    自己的标签（.field__label 12.5px）还大 28%，390 下输入框是全页最重的块。
-   低于 16px 在 iOS Safari 聚焦时会有一次整页 zoom，这里接受这个取舍
-   （理由与「不要表单里字大大小小」的权衡见 uc.css 的 .uc-field__input 注释）。 */
+   低于 16px 在 iOS Safari 聚焦时会有一次整页 zoom——2026-11-28 移动端走查后
+   该取舍已解除：各认证页在 .field__input:focus 里聚焦瞬间升 16px（静止排版不动），
+   iOS 以聚焦时字号判定缩放，>=16 即不放大。见 uc.css .uc-field__input:focus 注释。 */
 @media (max-width: 640px) {
   .auth__main { gap: 20px; padding: 28px 16px 24px; }
   .auth__logo img { height: 60px; }

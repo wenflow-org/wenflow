@@ -813,7 +813,10 @@
               rows="1"
               maxlength="800"
               :disabled="completed || finalizing"
-              :placeholder="checkpoint && !completed ? '小测请在题目卡作答。这里也可以提问…' : exitTicket?.status === 'pending' ? '在这里独立回答课末题，写下答案和思路…' : '写下你的答案、思路，或具体卡住的地方…'"
+              <!-- 占位文案收短（2026-11-28 移动端走查）：textarea 单行高 ~38px，19 字占位在
+                   320/390 的可用宽里会折到第二行并被裁掉半行，读成残句。三个态都压到 11 字内，
+                   320px 可用宽 ~200px 下一行放得下。 -->
+              :placeholder="checkpoint && !completed ? '小测请在题目卡作答…' : exitTicket?.status === 'pending' ? '在这里独立作答课末题…' : '写下你的答案或卡点…'"
               @input="interactionMeta.onInput(input.length)"
               @keydown.enter.exact.prevent="send"
               @paste="onComposerPaste"
@@ -5083,6 +5086,9 @@ onBeforeUnmount(() => {
 }
 .composer__textarea {
   flex: 1; border: 0; outline: none; resize: none;
+  /* min-width:0（2026-11-28 320px 走查）：flex/grid 子项默认 min-width:auto，长占位/长词
+     会把 min-content 撑到超出容器——320 下输入盒与提示行一起溢出 9px。允许收缩后归位。 */
+  min-width: 0;
   font: inherit; font-size: 14px; line-height: 1.5;
   color: var(--ink); background: transparent;
   padding: 7px 0; max-height: 120px; align-self: center;
@@ -5941,8 +5947,10 @@ onBeforeUnmount(() => {
   /* 头部三件套在触屏档抬到 36 / ⋯ 回到 40（桌面是统一的 32/8px 档） */
   .learn__kpbtn, .learn__finishbtn { height: 36px; }
   .learn__head-right :deep(.imm-menu__btn) { width: 40px; height: 40px; }
-  /* 阶段条板书按钮同步抬到 36 高（触控下沿） */
-  .lessonbar__board { min-height: 36px; }
+  /* 阶段条板书按钮同步抬到 36 高（触控下沿）。
+     特异性要压过第二个 <style scoped> 块里后注入的基础 min-height:28px——
+     同为 (0,1,0) 时后注入者胜（2026-11-28 走查实测 390 下仍是 28px），挂上父级 .lessonbar 抬到 (0,2,0)。 */
+  .lessonbar .lessonbar__board { min-height: 36px; }
   /* 小测选项在触屏档回到 44（桌面 36）：选项是这一屏最常点的一类目标 */
   .checkpoint__option { min-height: 44px; padding: 10px 12px; }
 }

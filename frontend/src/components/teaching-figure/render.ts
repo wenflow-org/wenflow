@@ -1555,12 +1555,19 @@ function renderMatrixStacked(spec: MatrixSpec, width: number, revealed: boolean[
     : 30));
   const gap = 10;
   const activeRowSet = new Set((Array.isArray(spec.activeRows) ? spec.activeRows : []).filter((r) => Number.isInteger(r)));
-  const titleH = title ? T.fontTitle + 18 : 0;
+  // 标题折行（2026-11-28 移动端走查）：窄卡竖排时画布只有 ~264px，
+  // 「三条竞业限制示例：补偿、期限、人员范围」323px 单行直出会被 SVG 视口
+  // 裁掉末段（overflow:hidden）。竖排里行名/格值/脚注都过 balancedWrap，
+  // 标题按同一口径折行（最多两行）；单行时几何与旧版完全一致。
+  const titleLines = title ? balancedWrap(title, width - padX * 2, T.fontTitle).slice(0, 2) : [];
+  const titleH = titleLines.length ? (titleLines.length - 1) * (T.fontTitle + 5) + T.fontTitle + 18 : 0;
   const cardsH = rowLabels.reduce((sum, _label, r) => sum + headH[r] + bodyH[r], 0) + Math.max(0, rowLabels.length - 1) * gap;
   const noteLines = note ? balancedWrap(note, width - 24, T.fontSmall) : [];
   const h = Math.ceil(titleH + cardsH + (noteLines.length ? noteLines.length * 16 + 16 : 12));
 
-  const parts: string[] = [...titleBlock(title)];
+  const parts: string[] = titleLines.map((line, i) =>
+    text(padX, T.fontTitle + 6 + i * (T.fontTitle + 5), line, 't-title', 'start'),
+  );
   let top = titleH;
   rowLabels.forEach((_: string, r: number) => {
     const pending = !revealed[r];
