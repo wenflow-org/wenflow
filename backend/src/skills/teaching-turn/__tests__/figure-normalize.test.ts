@@ -712,7 +712,7 @@ describe('cartesian-plot：二维坐标图（2026-10-23 平抛课实测）', () 
 });
 
 describe('concept-map：概念结构图（2026-10-23 用户定调：要概念可视化，不是出题）', () => {
-  it('节点 + 带名字的边保留；没有关系名的边丢弃；孤岛节点剪掉', async () => {
+  it('节点保留；带名字的边留名，没名字的边保留为结构线（不写 undefined）；孤岛节点剪掉', async () => {
     const ok = await runWithFigure({
       kind: 'concept-map',
       spec: {
@@ -732,7 +732,13 @@ describe('concept-map：概念结构图（2026-10-23 用户定调：要概念可
     });
     expect(ok.figure.kind).toBe('concept-map');
     expect(ok.figure.spec.nodes.map((n: any) => n.id)).toEqual(['light', 'atp', 'dark']);
-    expect(ok.figure.spec.edges).toHaveLength(2);
+    // 2026-11-28 对齐 895ed6fb：无关系名的边不再丢弃——关系名由教学补足，结构线先摆出来
+    // （渲染层把无标签边画成裸箭头；同端点边合并时若后到的带名，会回填到结构线上）
+    expect(ok.figure.spec.edges).toHaveLength(3);
+    expect(ok.figure.spec.edges[0]).toMatchObject({ from: 'light', to: 'atp', label: '产生' });
+    expect(ok.figure.spec.edges[1]).toMatchObject({ from: 'atp', to: 'dark', label: '供给' });
+    expect(ok.figure.spec.edges[2]).toMatchObject({ from: 'light', to: 'dark' });
+    expect(ok.figure.spec.edges[2].label).toBeUndefined();
 
     const noEdges = await runWithFigure({ kind: 'concept-map', spec: { nodes: [{ id: 'a', label: '甲' }, { id: 'b', label: '乙' }] } });
     expect(noEdges.figure).toBeUndefined();
