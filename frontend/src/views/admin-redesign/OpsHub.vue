@@ -56,7 +56,7 @@
 
     <!-- ===== Tab1: 反馈（Feedback embedded；口径开关已退役，默认全部非虚拟账号） =====
          2026-11-09 默认落点：进入运营中心直接看到反馈表并当场处理，不再隔一层「运营待办」。 -->
-    <Feedback v-if="tab === 'feedback'" id="oh-panel-feedback" role="tabpanel" aria-labelledby="oh-tab-feedback" ref="feedbackRef" embedded @status="onFeedbackStatus" />
+    <Feedback v-if="tab === 'feedback'" id="oh-panel-feedback" role="tabpanel" aria-labelledby="oh-tab-feedback" ref="feedbackRef" embedded @status="onFeedbackStatus" @count="onFeedbackCount" />
     <!-- ===== Tab2: 成就（OpsAchievements embedded） ===== -->
     <OpsAchievements v-else-if="tab === 'achievements'" id="oh-panel-achievements" role="tabpanel" aria-labelledby="oh-tab-achievements" ref="achievementsRef" embedded />
     <!-- ===== Tab3: 公告（Announcements embedded） =====
@@ -257,6 +257,18 @@ const wbFailedPaths = ref(0)
 const wbDeadLetters = ref(0)
 const wbLoading = ref(false)
 const stats = ref<LearningContentStats | null>(null)
+
+/**
+ * 反馈组件上报待处理数（2026-11-29 运营走查）：此前 Feedback 已经 emit('count')，宿主没接——
+ * 处理完一条反馈后，顶部「未处理反馈」和侧栏运营中心角标仍停在旧值，必须手动刷新才归零。
+ * 这里把子组件的实时值接到同一份计数上（loadWorkbench 首次仍以后端 status=new 为准）。
+ */
+function onFeedbackCount(total: number) {
+  const n = Number(total)
+  if (!Number.isFinite(n) || n < 0) return
+  wbPendingFeedback.value = n
+  setLiveOpsPendingCounts({ feedback: n })
+}
 /**
  * 三个待办域各自的加载失败原因（键存在 = 该域失败）。
  * 失败必须显式暴露：原先 .catch 一律把计数写成 0，后端故障时本页会伪装成
