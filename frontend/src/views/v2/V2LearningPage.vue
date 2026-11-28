@@ -899,13 +899,14 @@
            讲解句与它指的行同屏；窄屏仍用阶段条里的「板书」弹层（不挤压对话）。 -->
       <aside v-if="hasSideRail" class="boardrail" aria-label="课堂辅助区">
         <div class="boardrail__head">
-          <div v-if="currentBoard && openingMaterial" class="boardrail__tabs" role="tablist" aria-label="辅助工作区">
+          <div v-if="currentBoard && openingMaterial" class="boardrail__tabs" role="tablist" aria-label="辅助工作区" @keydown="onBoardTabKeydown">
             <button
               type="button"
               role="tab"
               class="boardrail__tab"
               :class="{ 'boardrail__tab--on': boardTab === 'board' }"
               :aria-selected="boardTab === 'board'"
+              :tabindex="boardTab === 'board' ? 0 : -1"
               @click="boardTab = 'board'"
             >板书</button>
             <button
@@ -914,6 +915,7 @@
               class="boardrail__tab"
               :class="{ 'boardrail__tab--on': boardTab === 'material' }"
               :aria-selected="boardTab === 'material'"
+              :tabindex="boardTab === 'material' ? 0 : -1"
               @click="boardTab = 'material'"
             >材料</button>
           </div>
@@ -3565,6 +3567,13 @@ function onKpViewKeydown(e: KeyboardEvent): void {
   onTabRowKeydown(e, (i) => {
     if (i === 0) kpView.value = 'list'
     else void switchKpToGraph()
+  })
+}
+
+/** 辅助工作区两枚页签（板书/材料）：同一 roving tabindex 契约（overlay-wiring 键盘扫描） */
+function onBoardTabKeydown(e: KeyboardEvent): void {
+  onTabRowKeydown(e, (i) => {
+    boardTab.value = i === 0 ? 'board' : 'material'
   })
 }
 
