@@ -143,12 +143,16 @@ describe('当堂对话：默认整块折叠 + 计数同源', () => {
     expect(live).toContain('transcriptExpanded.value ? transcriptEntries.value : []');
   });
 
-  it('数量即入口：卡头不再单摆静态计数胶囊（修 47 vs 54）', () => {
+  it('数量归 Pill、按钮只讲动作：卡头不再单摆静态计数胶囊（修 47 vs 54）', () => {
     const live = strip(page);
     expect(live, '静态记录胶囊又回来了').not.toContain('evaluation-transcript-card__meta');
     expect(live, '按钮里又写死了条数，两边必然再次不一致').not.toContain('展开更早的');
-    expect(live, '切换键文案必须来自同一条时间线').toContain('展开 ${transcriptTotalCount.value} 条对话');
+    // 2026-11-28 文案查重：切换键不再复读 Pill 的「N 条对话」，只讲展开/收起
+    expect(live, '切换键文案又把条数拼回去了（数字只能出现在卡头统计 Pill）').not.toMatch(/展开 \$\{transcriptTotalCount/);
+    expect(live, '切换键动作文案丢失').toContain("'展开对话'");
+    expect(live, '切换键动作文案丢失').toContain("'收起对话'");
     expect(live, '卡头还在数 mainDialogueMessages（只有消息，不含小测卡）').not.toContain('{{ mainDialogueMessages.length }} 条消息');
+    expect(live, '卡头统计 Pill 丢了（数量唯一出现处）').toContain('{{ transcriptTotalCount }} 条对话');
   });
 
   it('展开后的讲解/小测卡吃满卡宽，只有用户气泡收窄', () => {

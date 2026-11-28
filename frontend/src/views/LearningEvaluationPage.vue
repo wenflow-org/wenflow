@@ -617,8 +617,10 @@ const transcriptCheckpointCount = computed(() => transcriptEntries.value.filter(
 const visibleTranscriptEntries = computed(() => (
   transcriptExpanded.value ? transcriptEntries.value : []
 ));
+// 折叠触发器只说动作（2026-11-28 文案查重）：卡头统计 Pill 已有「N 条对话 / 小测 N 道」，
+// 按钮再写「展开 19 条对话」就把同一个数字说两遍。数量归 Pill，按钮只讲展开/收起。
 const transcriptToggleLabel = computed(() => (
-  transcriptExpanded.value ? '收起课堂回看' : `展开 ${transcriptTotalCount.value} 条对话`
+  transcriptExpanded.value ? '收起对话' : '展开对话'
 ));
 /** 导出前展开全部对话（返回是否临时展开，便于导出后恢复用户原本的折叠状态） */
 const expandTranscriptForExport = async () => {
