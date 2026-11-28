@@ -1842,7 +1842,9 @@ function normalizeRangeBarSpec(raw: Record<string, unknown>): Record<string, unk
  *
  * 约束：
  * - 节点 2~10 个、边 1~14 条；边必须两端都在节点里（悬空边丢弃）；
- * - 每条边**必须有关系名**（≤10 字）——没有名字的线只是连线，不是知识；
+ * - 关系名（≤10 字）能带就带：带名的边保留名字；没名字的边保留为结构线
+ *   （2026-11-28 对齐 895ed6fb——关系名可以由教学补足，先不因缺名丢掉整段结构；
+ *   渲染层把无标签边画成裸箭头，同端点边合并时后到带名会回填）；
  * - 允许 layer（0~3）指定层级，缺省由渲染器按最长路径自动分层。
  */
 function normalizeConceptMapSpec(raw: Record<string, unknown>): Record<string, unknown> | null {
