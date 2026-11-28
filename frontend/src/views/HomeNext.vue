@@ -101,10 +101,10 @@
       <section class="hn-desk hn-shell">
         <div class="hn-desk__copy" v-reveal>
           <h2>边学边管住节奏与复习。</h2>
-          <p>学完之后，掌握会写回路径。薄弱点下节课<span class="hn-keep">接着练</span>，复习按遗忘曲线排。训练负荷和疲劳度<span class="hn-keep">一起看</span>，状态低就把节奏放慢。</p>
+          <p>学完之后，掌握会写回路径。薄弱点下节课<span class="hn-keep">接着练</span>，复习按遗忘曲线排。训练负荷和学习疲劳<span class="hn-keep">一起看</span>，状态低就把节奏放慢。</p>
           <ul>
             <li><strong>训练负荷</strong>这周一共学了多少</li>
-            <li><strong>疲劳程度</strong>现在还能不能继续</li>
+            <li><strong>学习疲劳</strong>现在还能不能继续</li>
             <li><strong>复习安排</strong>薄弱点按遗忘曲线回来</li>
           </ul>
         </div>
@@ -116,7 +116,7 @@
             </div>
             <div class="hn-state__metrics">
               <div><span>训练负荷</span><b>29.5</b></div>
-              <div><span>疲劳程度</span><b>29.5</b></div>
+              <div><span>学习疲劳</span><b>29.5</b></div>
               <div><span>整体状态</span><b class="hn-state__form">需要休息</b></div>
             </div>
             <div class="hn-stage__prog"><i style="--w: 30%" /></div>
