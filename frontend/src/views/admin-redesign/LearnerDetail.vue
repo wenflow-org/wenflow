@@ -1345,9 +1345,11 @@ function anyPrior(...groups: Array<Array<{ prior?: boolean }>>): boolean {
   return groups.some((rows) => rows.some((r) => r.prior))
 }
 const EVIDENCE_NONE_HINT = '学习事件累积后自动生成。'
-const LOAD_ZONE_LSS = 'LSS 学习压力（0-100，越高越累）'
-const LOAD_ZONE_LF = 'LF 疲劳度（0-100，≥60 警戒）'
-const LOAD_ZONE_LSB = 'LSB 状态平衡（训练负荷减疲劳，负值表示状态差）'
+const LOAD_ZONE_LSS = `${learnerMetric('lss').label}（0-100，越高越累）`
+// 2026-11-29 管理端走查：此处原写「LF 疲劳度」，与 learnerMetrics 的单点标签
+// 「LF 学习疲劳」及同页指标卡不一致（同一读数两个名字）。改为取单点定义。
+const LOAD_ZONE_LF = `${learnerMetric('lf').label}（0-100，≥60 警戒）`
+const LOAD_ZONE_LSB = `${learnerMetric('lsb').label}（训练负荷减疲劳，负值表示状态差）`
 const LOAD_NONE_HINT = '学习者完成课堂/任务后，系统会记录每次的压力评估。'
 /* 2026-11-01 外部评审 P0：证据 Tab 的概念信号（掌握度）与「记忆与复习」里的记忆强度
    （FSRS 可提取率）是两条独立轴，各自都对，但同屏并列且不说明关系时会被读成自相矛盾
