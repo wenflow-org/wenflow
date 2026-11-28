@@ -736,7 +736,12 @@ html[data-theme='dark'] {
 
 html {
   font-size: 16px;
-  scroll-behavior: smooth;
+  /* 不设全局 scroll-behavior: smooth（2026-11-28 性能走查）：html 级平滑会让所有
+     scrollIntoView / scrollIntoViewIfNeeded（含 Playwright 等自动化、辅助技术的
+     定位滚动）走平滑动画，长页面上滚动被持续布局变化打断后 actionability 的
+     stable 检查永不通过——课堂消息堆多后自动化通道整体 3s 超时的根因。
+     需要平滑的入口单独声明（营销页锚点见 .hn-anchor-smooth）；
+     prefers-reduced-motion 下的 auto 回退（下方 media 块）保持不变。 */
   min-height: 100%;
 }
 

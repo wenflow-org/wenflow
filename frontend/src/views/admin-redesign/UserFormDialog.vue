@@ -16,6 +16,9 @@
           <label class="mk-field" :class="{ 'mk-field--error': errors.name }">
             <span class="mk-field__label">昵称 <em class="mk-field__req">*</em></span>
             <input v-model="form.name" class="mk-field__input" placeholder="例如：陈晓" />
+            <!-- 编辑态改昵称会使该用户现有登录态失效（JWT 内含 name），本人需重新登录——
+                 2026-11-28 走查实测：管理员改名后学习者端直接被踢到登录页，先说清再保存。 -->
+            <span v-if="user && form.name !== user.name" class="mk-field__hint">修改昵称后该用户需重新登录（现有登录会失效）</span>
             <span v-if="errors.name" class="mk-field__err">{{ errors.name }}</span>
           </label>
           <label class="mk-field" :class="{ 'mk-field--error': errors.email }">

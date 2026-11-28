@@ -14,7 +14,9 @@
           </p>
           <div class="hn-hero__cta">
             <router-link :to="primaryPath" class="hn-btn hn-btn--primary hn-btn--lg">{{ primaryLabel }}</router-link>
-            <a href="#how" class="hn-btn hn-btn--ghost hn-btn--lg">看产品怎么走</a>
+            <!-- 2026-11-28：全局 html smooth 已撤（性能走查），锚点平滑改为显式 scrollTo——
+                 behavior 写在调用里，不再依赖全局 CSS。 -->
+            <a href="#how" class="hn-btn hn-btn--ghost hn-btn--lg" @click.prevent="scrollToHow">看产品怎么走</a>
           </div>
         </div>
 
@@ -176,6 +178,12 @@ const steps = [
 
 const primaryPath = computed(() => (loggedIn.value ? '/goal-conversation' : '/register'))
 const primaryLabel = computed(() => (loggedIn.value ? '规划新目标' : '从一个问题开始'))
+
+/** 锚点平滑滚动（2026-11-28）：全局 html smooth 撤除后，锚点平滑在此显式给出。
+    target 取 #how 实际落点（兼容深链带 hash 直开时重复点击）。 */
+function scrollToHow() {
+  document.getElementById('how')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
 
 function syncAuthState() {
   loggedIn.value = hasUserSession()

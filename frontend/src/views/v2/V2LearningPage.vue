@@ -1446,7 +1446,10 @@ function jumpToSettleGate() {
     target?.focus({ preventScroll: true })
     return
   }
-  composerEl.value?.focus()
+  /* composer 出口（2026-11-28 走查）：只 focus 不滚动——输入框常在视口外，导师的
+     课末题又被留在消息流底部，点击后页面纹丝不动，读作「按钮没反应」。复用
+     goAnswerFinishGate：把最后一条教师消息带回视野 + 焦点交给输入框，两件事都有可见变化。 */
+  goAnswerFinishGate()
 }
 
 /** 契约未过时把最后一条教师消息（通常就是课末终检题）带回视野，并把焦点交给输入框 */

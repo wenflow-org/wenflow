@@ -430,6 +430,11 @@
         @action="emptyAction"
       />
       <Pagination v-if="logs.length" v-model:page="currentPage" v-model:pageSize="currentPageSize" :total="liveLogsTotal" :loading="liveLogsLoading" unit="条记录" />
+      <!-- 口径说明补回页码器旁（2026-11-28 走查）：此前口径只收在「类型」列的 hover title，
+           黑盒测试按页脚数字对行数时仍会读成「渲染丢行」。与 live.ts 的 liveLogsRowsMerged 同源。 -->
+      <p v-if="logs.length" class="exec-merge-note">
+        同一调用链的网关与 Skill 记录合并为一行，可见行数会少于「共 {{ liveLogsTotal.toLocaleString() }} 条记录」；被并入的记录 {{ liveLogsRowsMerged.toLocaleString() }} 条
+      </p>
       </div>
     </div>
   </div>
@@ -443,7 +448,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useTablistKeyboard } from '@/composables/useTablistKeyboard'
 import { toast } from '@/utils/toast'
 import { intent, openSkillDrawer, clearInvestigation, dataSource, liveSkillStatsMap } from './store'
-import { fetchLogDetail, reloadLiveSpans, liveLoading, liveLogsLoading, liveLogsError, liveLogsTotal, liveLogsPage, liveLogsPageSize, liveLogStats, livePromptIndex, liveLogsFiltered, loadPromptIndex, type LogDetail, type PromptMetaRow, type SpanQuery } from './live'
+import { fetchLogDetail, reloadLiveSpans, liveLoading, liveLogsLoading, liveLogsError, liveLogsTotal, liveLogsPage, liveLogsPageSize, liveLogStats, livePromptIndex, liveLogsFiltered, liveLogsRowsMerged, loadPromptIndex, type LogDetail, type PromptMetaRow, type SpanQuery } from './live'
 import { useSafePolling } from '@/composables/useSafePolling'
 import MockSkeletonTable from './SkeletonTable.vue'
 import MkCols from '@/components/mk/MkCols.vue'
@@ -1465,6 +1470,10 @@ const statusText = { ok: '成功', warn: '超时', err: '失败' } as const
    只有这枚注记染红；主值沿用 .mk-kpi__num 的正常墨色（--mk-ink），不再整串变红。
    MkKpi 是共享原语（scoped），这里用 :deep 只命中它渲染的注记 span。 */
 .exec-kpi-total :deep(.mk-kpi__num-note) { color: var(--mk-red); font-weight: 600; }
+
+/* 口径说明（2026-11-28）：页码器「共 N 条记录」是含网关行的原始调用数，表格行是
+   同链路合并后的行数——一行小字把差值说破，避免读成渲染丢行。 */
+.exec-merge-note { margin: 6px 0 0; font-size: 12px; color: var(--wf-text-muted); }
 
 /* 固定列宽（2026-10-22 用户「翻页不同页码时候，列宽怎么还在变呢」）：Skill / Trace / 消息
    三列在 auto 布局下按当页最长内容分宽（消息列 348→437px），翻页跳动；fixed 后按表头定死。
