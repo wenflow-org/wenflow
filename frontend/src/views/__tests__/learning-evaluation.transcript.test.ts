@@ -3,8 +3,9 @@
  * 2026-11-06 走查改为**默认整块折叠**（此前默认铺开最近两条）：用户进报告是看总结的，
  * 不是把聊天记录再读一遍；长讲解一条就几百字，底部模块仍然占掉小半屏。
  * 展开/收起可切换，且导出图片/打印前会临时全展开（导出的报告不能缺内容）。
- * 同时锁住计数同源：卡头「N 条记录」与展开按钮必须来自同一条时间线
- * （此前卡头数消息、按钮数「消息 + 小测卡」，出现过「47 条消息 / 展开更早的 54 条」）。
+ * 数量只出现在卡头统计 Pill（「N 条对话 / 小测 N 道」），按钮只讲展开/收起
+ * （2026-11-28 文案查重：按钮不再复读 Pill 的数字；历史上「47 条消息 / 展开 54 条」
+ * 的双计数错位也因此结构上不可能再出现）。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -89,10 +90,10 @@ describe('LearningEvaluationPage 当堂对话折叠', () => {
 
     const toggle = w.find('.evaluation-transcript-toggle');
     expect(toggle.exists()).toBe(true);
-    expect(toggle.text()).toContain('展开 5 条对话');
+    expect(toggle.text()).toContain('展开对话');
     expect(toggle.attributes('aria-expanded')).toBe('false');
-    /* 数量即入口（2026-11-06）：卡头不再单摆一颗静态计数胶囊，按钮文案自带条数，
-       与展开的内容同源，不可能再出现「47 条消息 / 展开 54 条」 */
+    /* 数量归卡头统计 Pill，按钮只讲动作（2026-11-28 文案查重）：同一数字不再出现两遍，
+       历史上「47 条消息 / 展开 54 条」的双计数错位结构上不可能再出现 */
     expect(w.find('.evaluation-transcript-card__meta').exists()).toBe(false);
     expect(w.find('.stub-completion').attributes('data-messages')).toBe('5');
   });
@@ -161,7 +162,7 @@ describe('LearningEvaluationPage 当堂对话折叠', () => {
     expect(items[1].find('.evaluation-transcript-item__meta strong').text()).toBe('伴学');
   });
 
-  it('卡头「学习消息」与展开按钮同源：小测回放卡也算一条，不再差 4 条', async () => {
+  it('卡头统计 Pill 与时间线同源：小测回放卡也算一条，不再差 4 条', async () => {
     getSessionDetailMock.mockResolvedValue({
       ...detail,
       state: {
@@ -172,7 +173,7 @@ describe('LearningEvaluationPage 当堂对话折叠', () => {
     });
     const w = await mountReady();
     expect(w.find('.stub-completion').attributes('data-messages')).toBe('6');
-    expect(w.find('.evaluation-transcript-toggle').text()).toContain('展开 6 条对话');
+    expect(w.find('.evaluation-transcript-card__stats').text()).toContain('6 条对话');
   });
 
   it('点击后在展开/收起之间切换，条目数随之变化', async () => {
@@ -181,12 +182,12 @@ describe('LearningEvaluationPage 当堂对话折叠', () => {
 
     await toggle.trigger('click');
     expect(w.findAll('.evaluation-transcript-item').length).toBe(5);
-    expect(w.find('.evaluation-transcript-toggle').text()).toContain('收起课堂回看');
+    expect(w.find('.evaluation-transcript-toggle').text()).toContain('收起对话');
     expect(w.find('.evaluation-transcript-toggle').attributes('aria-expanded')).toBe('true');
 
     await w.find('.evaluation-transcript-toggle').trigger('click');
     expect(w.findAll('.evaluation-transcript-item').length).toBe(0);
-    expect(w.find('.evaluation-transcript-toggle').text()).toContain('展开 5 条对话');
+    expect(w.find('.evaluation-transcript-toggle').text()).toContain('展开对话');
   });
 
   it('条目很少也保留展开开关（默认一律折叠，没有「预览条数」例外）', async () => {
