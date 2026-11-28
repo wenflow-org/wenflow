@@ -2122,7 +2122,7 @@ onMounted(() => {
    两段之间靠 8px 间距分家，不再用「·」——它在 320 会成为新行的第一个字符。 */
 .week__note-text { min-width: 0; }
 .week__note-goal { margin-left: 8px; }
-.week__note-progress { white-space: nowrap; }
+.week__note-progress { white-space: nowrap; margin-left: 8px; }
 
 /* ---------- 响应式 ---------- */
 /* 断点取 1023：与 PC 双栏（min-width: 1024）严丝合缝。若仍留在 1100，
