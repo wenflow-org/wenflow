@@ -163,14 +163,9 @@
           <button v-if="!taskCompleted" type="button" class="evaluation-ctabar__btn evaluation-ctabar__btn--primary" :disabled="completeTaskBusy" @click="handleAction('complete-task')">{{ completeTaskBusy ? '提交中…' : '完成任务' }}</button>
         </div>
 
-        <div id="sec-feedback">
-          <SessionFeedbackPanel
-            v-if="canSubmitSessionFeedback"
-            :session-id="sessionId"
-            :task-id="taskId"
-            @difficulty-change="subjectiveDifficulty = $event"
-          />
-        </div>
+        <!-- 你的感受移到课堂回看之后（2026-11-28 用户反馈）：评价动作放在页面最末——
+             先看完学到了什么、回看了对话，再打分才有着落点；插在回看前会打断
+             「总结 → 回看」的阅读流。反顺序页面见 admin SessionCockpit 同步核对。 -->
 
         <section id="sec-transcript" class="evaluation-transcript-card">
           <div class="evaluation-transcript-card__head">
@@ -312,6 +307,15 @@
             暂无可回看的课堂对话。
           </div>
         </section>
+
+        <div id="sec-feedback">
+          <SessionFeedbackPanel
+            v-if="canSubmitSessionFeedback"
+            :session-id="sessionId"
+            :task-id="taskId"
+            @difficulty-change="subjectiveDifficulty = $event"
+          />
+        </div>
       </template>
     </div>
   </div>
