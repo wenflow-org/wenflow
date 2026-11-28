@@ -53,7 +53,7 @@ describe('自然衰减（restoreMetrics）', () => {
     const far = learningStateService.restoreMetrics(state, localAt('2026-10-30', 9));
     expect(far.lf).toBeCloseTo(1.2, 3);
     expect(far.lss).toBeLessThan(0.01);          // 单课压力可以归零
-    expect(far.ktl).toBeGreaterThan(0);          // 训练负荷衰减慢（0.99/天）
+    expect(far.ktl).toBeGreaterThan(0);          // 学习负荷衰减慢（0.99/天）
     expect(far.lsb).toBeCloseTo(far.ktl - far.lf, 6);
   });
 

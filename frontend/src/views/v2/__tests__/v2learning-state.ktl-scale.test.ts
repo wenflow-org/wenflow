@@ -2,7 +2,7 @@
  * 学习状态页 KTL 刻度回归（2026-11-29 生命周期走查）：
  * 指标卡与趋势图注的 KTL 已是 0–100 展示刻度（/state/current 实测 28.75），
  * 旧阈值 7/4（0–10 内部刻度）把 28.75 判成「偏高」，与同屏后端建议
- * 「长期训练负荷很低」正面打架；图注还写着「负荷 28.75 / 10」。
+ * 「长期学习负荷很低」正面打架；图注还写着「负荷 28.75 / 10」。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -60,7 +60,7 @@ describe('学习状态：KTL 按 0–100 展示刻度分档', () => {
   it('KTL 28.75 判「较低」，不判「偏高」', async () => {
     const w = mount(V2LearningState);
     await flushPromises();
-    const ktl = w.findAll('.vitals__item').find((n) => n.text().includes('训练负荷'));
+    const ktl = w.findAll('.vitals__item').find((n) => n.text().includes('学习负荷'));
     expect(ktl?.text()).toContain('较低');
     expect(ktl?.text()).not.toContain('偏高');
     w.unmount();

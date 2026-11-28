@@ -4,7 +4,7 @@
  *
  * 核心公式：
  * - LSS (Learning Stress Score): 学习压力评分
- * - KTL (Knowledge Training Load): 知识训练负荷 (EWMA, λ=0.95, 半衰期 ≈ 13.5 天)
+ * - KTL (Knowledge Training Load): 学习负荷 (EWMA, λ=0.95, 半衰期 ≈ 13.5 天)
  * - LF (Learning Fatigue): 学习疲劳度 (EWMA, λ=0.70, 半衰期 ≈ 1.9 天)
  * - LSB (Learning State Balance) = KTL - LF: 学习状态平衡值
  *

@@ -291,7 +291,7 @@ export class ReplanAdvisoryService {
     const lss = wrapup.evaluation?.sessionLss ?? null;
     const lf = wrapup.evaluation?.sessionLf ?? null;
     // ktl/confidence 不再在本层判「能否加速」（F4 2026-10-15 归一到快照 accelerateReady）：
-    // ktl 是本会话训练负荷（会话量纲 0-10），"能不能加速"是学习者级判断，本层不重复真值；
+    // ktl 是本会话学习负荷（会话量纲 0-10），"能不能加速"是学习者级判断，本层不重复真值；
     // confidence 实测恒 0.7-0.9（自评饱和），从未起过阈值作用。
     const fragileConcepts = learnerReplanProjection.mastery.fragileConcepts || [];
     const strugglingConcepts = learnerReplanProjection.mastery.strugglingConcepts || [];

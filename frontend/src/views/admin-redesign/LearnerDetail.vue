@@ -1349,7 +1349,7 @@ const LOAD_ZONE_LSS = `${learnerMetric('lss').label}（0-100，越高越累）`
 // 2026-11-29 管理端走查：此处原写「LF 疲劳度」，与 learnerMetrics 的单点标签
 // 「LF 学习疲劳」及同页指标卡不一致（同一读数两个名字）。改为取单点定义。
 const LOAD_ZONE_LF = `${learnerMetric('lf').label}（0-100，≥60 警戒）`
-const LOAD_ZONE_LSB = `${learnerMetric('lsb').label}（训练负荷减疲劳，负值表示状态差）`
+const LOAD_ZONE_LSB = `${learnerMetric('lsb').label}（学习负荷减疲劳，负值表示状态差）`
 const LOAD_NONE_HINT = '学习者完成课堂/任务后，系统会记录每次的压力评估。'
 /* 2026-11-01 外部评审 P0：证据 Tab 的概念信号（掌握度）与「记忆与复习」里的记忆强度
    （FSRS 可提取率）是两条独立轴，各自都对，但同屏并列且不说明关系时会被读成自相矛盾
@@ -3741,7 +3741,7 @@ const loadZoneCls = (z: 'fresh' | 'optimal' | 'risk') => (z === 'fresh' ? '--fre
    optimal→「需要休息」、risk→「高风险」），于是 LSB = −7.2（落在 optimal 档）时图上写着
    「需要休息」，而同卡上方写着「疲劳：低（12.3，警戒 ≥ 60）」、底部写着「疲劳风险 低」
    「建议节奏 适中」——同一张卡里前后建议相反。根因是两条判据不同源：本档位只看 LSB
-   （训练负荷 − 学习疲劳，绝对量），上方那两处走 ACWR 相对量（lf/ktl，基座未成熟时恒为
+   （学习负荷 − 学习疲劳，绝对量），上方那两处走 ACWR 相对量（lf/ktl，基座未成熟时恒为
    low/moderate）。两套判据各自都对，错在把其中一套的档位写成对另一套的否定。
    现在胶囊只陈述 LSB 轴自己的事实，并把判据差异写进悬停说明。 */
 const loadZoneChip = computed(() => {
@@ -3753,8 +3753,8 @@ const loadZoneChip = computed(() => {
   return {
     text,
     cls: loadZoneCls(z),
-    title: 'LSB 状态平衡 = 训练负荷 − 学习疲劳，本档位只看这一条轴：≥ 0 平衡、−30 ~ 0 疲劳略偏高、< −30 疲劳明显偏高。'
-      + '\n数据源里「疲劳风险 / 建议节奏」两行按相对量（学习疲劳 ÷ 训练负荷）另判，两者判据不同，可以同时出现。'
+    title: 'LSB 状态平衡 = 学习负荷 − 学习疲劳，本档位只看这一条轴：≥ 0 平衡、−30 ~ 0 疲劳略偏高、< −30 疲劳明显偏高。'
+      + '\n数据源里「疲劳风险 / 建议节奏」两行按相对量（学习疲劳 ÷ 学习负荷）另判，两者判据不同，可以同时出现。'
   }
 })
 

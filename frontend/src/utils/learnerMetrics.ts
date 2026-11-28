@@ -3,7 +3,7 @@
  *
  * 语义来源 backend/src/services/learning/learning-state.service.ts：
  *   LSS = Learning Stress Score 学习压力（0-10，越高越累）
- *   KTL = Knowledge Training Load 训练负荷（LSS 的慢 EWMA，高 = 压力长期累积）
+ *   KTL = Knowledge Training Load 学习负荷（LSS 的慢 EWMA，高 = 压力长期累积）
  *   LF  = Learning Fatigue 学习疲劳（≥6 警戒）
  *   LSB = KTL − LF 状态平衡（正 = 状态好）
  * 三者均为**负荷类**——高值是坏、低值是好。
@@ -11,7 +11,7 @@
  * ⚠ 与「会话级」评分不是一回事：完课卡上的 sessionKtl 是后端 `evaluation.sessionKtl`
  * = **本节知识获得质量**（high = 8-10 学生能独立完成核心任务，高 = 好），判据见
  * prompts/skill.teaching-wrapup.md 与 LearnerKnowledgeMemoryService 的 resolveEvaluationSignal。
- * 长期状态里的 `ktl` 才是训练负荷。两者同名不同义，别互相套用框法。
+ * 长期状态里的 `ktl` 才是学习负荷。两者同名不同义，别互相套用框法。
  *
  * 本文件只放**纯定义**（无任何 import），好让 src/components/ 下的学习端组件也能引；
  * 管理端的读数出处文案在 views/admin-redesign/opsShared.ts 的 loadCaliber()。
@@ -50,10 +50,10 @@ const METRICS: LearnerMetricDef[] = [
   },
   {
     key: 'ktl',
-    label: 'KTL 训练负荷',
+    label: 'KTL 学习负荷',
     code: 'KTL',
     band: '慢 EWMA · 参考 ≤ 7',
-    bandTitle: '训练负荷 KTL（Knowledge Training Load）：学习压力的慢速均值，越高说明压力累积越久。',
+    bandTitle: '学习负荷 KTL（Knowledge Training Load）：学习压力的慢速均值，越高说明压力累积越久。',
     toneOf: loadTone,
   },
   {
@@ -69,7 +69,7 @@ const METRICS: LearnerMetricDef[] = [
     label: 'LSB 状态平衡',
     code: 'LSB',
     band: 'KTL−LF · 参考 ≥ 0',
-    bandTitle: '状态平衡 LSB = 训练负荷 − 学习疲劳：正数说明状态好，负数说明该休息了。',
+    bandTitle: '状态平衡 LSB = 学习负荷 − 学习疲劳：正数说明状态好，负数说明该休息了。',
     toneOf: (v) => (v == null || v === 0 ? '' : v >= 1 ? 'ok' : v <= -3 ? 'bad' : 'warn'),
   },
 ]

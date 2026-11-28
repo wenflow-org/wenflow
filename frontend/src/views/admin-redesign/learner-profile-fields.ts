@@ -60,7 +60,7 @@ const RATIO_HINT: Record<string, string> = {
   engagementLevel: '课堂互动的投入程度，0-100%',
   consistencyScore: '学习节奏的稳定程度，0-100%',
   frustrationTolerance: '遇到卡点时的耐受程度，0-100%',
-  learningVelocity: '按训练负荷与近期趋势归一后的推进速度，0-100%'
+  learningVelocity: '按学习负荷与近期趋势归一后的推进速度，0-100%'
 }
 
 /** 字段值上屏文案：枚举/布尔/比率按口径翻译，其余交给调用方的兜底（保留浮点收敛等既有处理） */

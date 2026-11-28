@@ -1,6 +1,6 @@
 /**
  * V2Achievements 掌握类成就口径回归测试：
- * 条件描述直接展示已掌握知识点数，不再把 KTL（训练负荷）包装成掌握水平。
+ * 条件描述直接展示已掌握知识点数，不再把 KTL（学习负荷）包装成掌握水平。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';

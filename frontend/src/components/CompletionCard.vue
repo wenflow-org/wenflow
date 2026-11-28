@@ -293,7 +293,7 @@ const sessionMetricCards = computed(() => {
   const s = Number(evaluation.value.sessionLss ?? evaluation.value.lss);
   const f = Number(evaluation.value.sessionLf ?? evaluation.value.lf);
   // 会话级 KTL = 后端 evaluation.sessionKtl = **本节知识获得质量**（high = 学生能独立完成核心任务）。
-  // 高=好在这里是对的，别照着下面「长期 KTL=训练负荷（高=坏）」把它一起反过来——
+  // 高=好在这里是对的，别照着下面「长期 KTL=学习负荷（高=坏）」把它一起反过来——
   // 两者同名不同义，判据见 prompts/skill.teaching-wrapup.md 的「评分参考」。
   const kl = getSimpleLevel(k, 7, 4);
   const sl = getStress(s * 10);
@@ -315,7 +315,7 @@ const longTermMetricCards = computed(() => {
   const lsbD = display(lsb);
   const lfD = display(lf);
   const lssD = display(lss);
-  // 长期态 KTL = 训练负荷（LearningStateMetrics.ktl，LSS 的慢 EWMA，高=负荷重）。
+  // 长期态 KTL = 学习负荷（LearningStateMetrics.ktl，LSS 的慢 EWMA，高=负荷重）。
   // 此前用 getSimpleLevel(ktl,7,4)（高=好）并叫它「知识掌握」，与管理端（按后端语义判高=坏、
   // 显示为红）结论相反。现与 LSS/LF 同向走 getStress，标签取自 @/utils/learnerMetrics 单点。
   const kl = getStress(ktlD);
@@ -324,7 +324,7 @@ const longTermMetricCards = computed(() => {
   const fl = getStress(lfD);
   const sl = getStress(lssD);
   return [
-    { key: 'ktl', label: learnerMetric('ktl').label, value: toFixed(ktlD), raw: ktlD, level: kl.level, tone: kl.tone, desc: '长期累积的训练负荷，偏高说明学习压力在堆积，宜适时降强度。' },
+    { key: 'ktl', label: learnerMetric('ktl').label, value: toFixed(ktlD), raw: ktlD, level: kl.level, tone: kl.tone, desc: '长期累积的学习负荷，偏高说明学习压力在堆积，宜适时降强度。' },
     { key: 'lsb', label: '整体状态', value: toFixed(lsbD), raw: lsbD, level: bl.level, tone: bl.tone, desc: '掌握与疲劳差值，越接近正值越理想。' },
     { key: 'lf', label: '学习疲劳', value: toFixed(lfD), raw: lfD, level: fl.level, tone: fl.tone, desc: '短期疲劳累计，偏高时建议降强度。' },
     { key: 'lss', label: '学习压力', value: toFixed(lssD), raw: lssD, level: sl.level, tone: sl.tone, desc: '整体学习压力水平，持续偏高需节奏调整。' },

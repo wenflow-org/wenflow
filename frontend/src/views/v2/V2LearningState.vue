@@ -47,7 +47,7 @@
           <V2ResultState
             tone="empty"
             title="还没有可分析的学习记录"
-            description="完成一次学习后，这里会出现训练负荷曲线、AI 建议与掌握分布。"
+            description="完成一次学习后，这里会出现学习负荷曲线、AI 建议与掌握分布。"
             action-text="去开始学习"
             @action="router.push('/learning-paths')"
           />
@@ -62,19 +62,19 @@
           <section class="card band state__trend">
             <div class="band__head">
               <div class="band__title">
-                <strong>训练负荷 · 学习疲劳 · 整体状态</strong>
+                <strong>学习负荷 · 学习疲劳 · 整体状态</strong>
                 <!-- 指标说明从页底独立大卡收进标题旁 ⓘ（2026-11-05 屏效比）：静态帮助文档看一次就够，
                      常驻页底吃 ~260px；点开才展开（details 原生键盘可达，读屏可展开） -->
                 <details class="band__help">
                   <summary class="band__help-btn" aria-label="指标说明" title="指标说明">ⓘ</summary>
                   <ul class="legend">
-                    <li><b class="dot dot--blue"></b>训练负荷：长期学习压力的累积，越高说明负荷越重，变化平缓</li>
+                    <li><b class="dot dot--blue"></b>学习负荷：长期学习压力的累积，越高说明负荷越重，变化平缓</li>
                     <li><b class="dot dot--purple"></b>学习疲劳：近期学习压力的累积，变化较快</li>
                     <!-- 积累期档位补进图例（state/iphone/1）：负荷基座未成熟（mature=false，冷启动
                          爬升期）时整体状态刻意显示「积累中」（见 toneOf 的 mature 分支，与
                          /state/warnings、建议引擎同判据），只写三档阈值会让 -14.42「积累中」的
                          用户按图例读成「需要休息」档——补一行积累期的说明 -->
-                    <!-- 内部算法式（「整体状态＝训练负荷 − 疲劳」）不再直出（2026-11-06 审计 §7.1）：
+                    <!-- 内部算法式（「整体状态＝学习负荷 − 疲劳」）不再直出（2026-11-06 审计 §7.1）：
                          用户不需要知道状态是怎么算出来的，只需要知道落在哪一档 -->
                     <li><b class="dot dot--green"></b>整体状态：≥40 精力充沛 · 20–39 最优训练区 · &lt;20 需要休息</li>
                     <li><b class="dot dot--blue"></b>数据积累期显示「积累中」，暂不定档</li>
@@ -82,7 +82,7 @@
                          分别是相对量、0-10、0-100、0-100。tooltip 已给每个数带单位；图例只提示
                          「看趋势、不横向比」，不再让用户拿 <20 的整体状态图例去套 6.9 分的疲劳。 -->
                     <li><b class="dot dot--purple"></b>各指标量纲不同（状态 −100~+100、负荷 0–10、疲劳 0–100），看各自趋势即可</li>
-                    <li><b class="dot dot--amber"></b>保持规律学习让训练负荷平稳积累。疲劳偏高时安排休息，避免长期处于低状态区</li>
+                    <li><b class="dot dot--amber"></b>保持规律学习让学习负荷平稳积累。疲劳偏高时安排休息，避免长期处于低状态区</li>
                   </ul>
                 </details>
                 <!-- 「近 N 天」实画跨度小字已删（2026-11-06 走查）：右侧就是 [近7天|近30天] 切换器，
@@ -105,7 +105,7 @@
             <div class="band__body">
             <!-- 空态（无任何学习状态数据）：不渲染「当前状态四项」与图例——它们是为一张还没画出来的图
                  准备的注脚，先摆出来只会让人以为下面有图（2026-10-15 走查）。空态只留一块说明。
-                 当前状态四项（原体检卡 vitals：整体状态主指标 + 学习压力/训练负荷/疲劳程度）：
+                 当前状态四项（原体检卡 vitals：整体状态主指标 + 学习压力/学习负荷/疲劳程度）：
                  原型该屏只认三张 KPI 卡（连续天数/本周分钟/已掌握知识点），这四项不删、
                  降级为趋势卡内的状态 meta 行——图里画的就是这四个指标，放这里口径自洽 -->
             <!-- 当前状态四项（2026-11-05 屏效比「指标即图例」）：原「主指标 + 行内条」加下方
@@ -654,7 +654,7 @@ const reviewOpen = ref(false);
 const metricOptions: Array<{ key: MetricKey; label: string }> = [
   { key: 'lsb', label: '整体状态' },
   { key: 'lss', label: '学习压力' },
-  { key: 'ktl', label: '训练负荷' },
+  { key: 'ktl', label: '学习负荷' },
   { key: 'lf', label: '学习疲劳' }
 ];
 
@@ -682,7 +682,7 @@ function toneOf(key: MetricKey, v: number, mature?: boolean): { tone: string; co
        而 KTL 恒非负，「下降」是死分支。
        2026-11-29 走查：本卡与趋势图注的 KTL 已是 0–100 展示刻度（/state/current 实际 28.75），
        旧阈值 7/4 是 0–10 内部刻度的口径，套上来把 28.75 判成「偏高」，与同屏后端建议
-       「长期训练负荷很低」正面打架。现与完课卡 getStress 同一档：≥70 偏高 / ≤40 较低。 */
+       「长期学习负荷很低」正面打架。现与完课卡 getStress 同一档：≥70 偏高 / ≤40 较低。 */
     if (mature === false || !v) return { tone: 'blue', color: 'var(--blue-deep)', note: '积累中' };
     if (v >= 70) return { tone: 'amber', color: 'var(--amber-ink)', note: '偏高' };
     if (v <= 40) return { tone: 'green', color: 'var(--green-ink)', note: '较低' };
@@ -702,7 +702,7 @@ function toneOf(key: MetricKey, v: number, mature?: boolean): { tone: string; co
 }
 
 const METRIC_TIPS: Record<MetricKey, string> = {
-  lsb: '整体状态＝训练负荷 − 疲劳，40 分及以上精力充沛，20–39 分最优训练区，低于 20 分需要休息',
+  lsb: '整体状态＝学习负荷 − 疲劳，40 分及以上精力充沛，20–39 分最优训练区，低于 20 分需要休息',
   lss: '近期学习安排带来的压力，50 分及以下适中，75 分以上过高',
   ktl: '长期学习压力的累积，越高说明负荷越重，变化平缓',
   lf: '近期学习累积的疲劳，60 分及以下较低，85 分以上过高'
@@ -738,7 +738,7 @@ const statusVerdict = computed<{ tone: string; text: string } | null>(() => {
     return { tone: 'amber', text: '疲劳开始累积：今天可以按计划学习，但建议减少新内容、多做巩固。' };
   }
   if (c.mature === false) {
-    return { tone: 'blue', text: '训练负荷还在积累，整体状态暂不评定分数。疲劳不高时按既定节奏学习即可。' };
+    return { tone: 'blue', text: '学习负荷还在积累，整体状态暂不评定分数。疲劳不高时按既定节奏学习即可。' };
   }
   if (lsb !== null) {
     if (lsb >= 40) return { tone: 'green', text: '整体状态充沛，适合按计划推进新内容。' };
@@ -751,7 +751,7 @@ const statusVerdict = computed<{ tone: string; text: string } | null>(() => {
 
 /* 体检卡（批19）：2026-11-05 由「主指标 + 行内条」改 2×2 网格，四项同权（图例圆点内联） */
 const vitalsLoading = computed(() => current.value === null && !currentLoadFailed.value);
-/** 指标 → 图例圆点色（与折线/虚线同源）：lsb=整体状态(绿)、ktl=训练负荷(蓝)、lf=疲劳度(紫)、
+/** 指标 → 图例圆点色（与折线/虚线同源）：lsb=整体状态(绿)、ktl=学习负荷(蓝)、lf=疲劳度(紫)、
     lss=学习压力（图上不画线，给中性灰点，避免误读成第四条曲线） */
 const DOT_CLS: Record<string, string> = {
   lsb: 'ff-dot--lsb',
@@ -776,7 +776,7 @@ interface Zone {
 interface TrendPoint {
   date: string;
   label: string;
-  ktl: number | null;   // 长期训练负荷
+  ktl: number | null;   // 长期学习负荷
   lf: number | null;    // 疲劳
   lsb: number | null;   // 整体状态 = KTL − LF
   mature?: boolean;     // 该日 PMC 基座是否成熟（未成熟时不做疲劳分区）
@@ -1009,7 +1009,7 @@ const zoneLines = computed(() => {
 /** 读屏出口：SVG 本体 aria-hidden，纵轴口径写进容器的 aria-label（原型 1965） */
 const trendAriaLabel = computed(
   () =>
-    `近 ${activeSeries.value.length} 天的训练负荷、学习疲劳与整体状态曲线，柱为当日学习时长，纵轴标注状态阈值 40 精力充沛 / 20 最优训练区`
+    `近 ${activeSeries.value.length} 天的学习负荷、学习疲劳与整体状态曲线，柱为当日学习时长，纵轴标注状态阈值 40 精力充沛 / 20 最优训练区`
 );
 
 /** 单线路径：跳过 null 断点（无数据日不连线） */
@@ -1891,10 +1891,10 @@ function loadGuidance() {
 
 /* ---------- 状态四项 meta（原体检卡 vitals 的去向） ----------
    原型该屏只认三张 KPI 卡（连续天数 / 本周分钟 / 已掌握知识点），原 1.25fr+3×1fr 的体检卡撤掉：
-   整体状态 / 学习压力 / 训练负荷 / 疲劳程度不删，降级成趋势卡内的单行状态条（卡内 meta）——
+   整体状态 / 学习压力 / 学习负荷 / 疲劳程度不删，降级成趋势卡内的单行状态条（卡内 meta）——
    图里画的就是这四个指标，放这张卡里口径自洽；分档胶囊与失败态沿用原 .metric__note 语言。 */
 /* ---------- 状态四项（原体检卡 vitals，2026-11-05 改 2×2 网格 + 图例圆点内联） ----------
-   四项同权排 2×2：整体状态 / 学习压力 在第一行，训练负荷 / 疲劳程度 在第二行；
+   四项同权排 2×2：整体状态 / 学习压力 在第一行，学习负荷 / 疲劳程度 在第二行；
    圆点即折线图图例（.ff-dot 色与曲线同源），下方不再另起一行重复指标名。 */
 .vitals--meta {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
