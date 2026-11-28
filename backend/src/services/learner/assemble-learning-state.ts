@@ -226,7 +226,15 @@ export async function assembleLearningState(
     replanSignal: (learnerSnapshot as any)?.replanSignal ?? null,
   }).catch(() => undefined);
 
-  const latestPathSession = sessions.find((session: any) => session.learningPathId === primaryPath.id) || sessions[0] || null;
+  // 只取主路径自己的最近会话。旧实现在主路径无会话时回退 `sessions[0]`（用户最近一条，可能属于
+  // 另一条路径），于是新路径的 dashboard 问候会把别的路径的课后总结当成本路径「上节」：
+  // 「上节刚把有氧呼吸…今天拆 SQL」——一条不存在的连续性（2026-11-29 生命周期走查）。
+  // 单路径/老会话（learningPathId 为空）仍可回退，避免丢失既有总结；只要存在其他路径的会话就不跨。
+  const ownPathSession = sessions.find((session: any) => session.learningPathId === primaryPath.id) || null;
+  const latestPathSession = ownPathSession
+    || (sessions.every((session: any) => !session.learningPathId || session.learningPathId === primaryPath.id)
+      ? sessions[0] || null
+      : null);
   const sessionWrapup = latestPathSession?.wrapup ? parseJsonSafe(latestPathSession.wrapup) : null;
   const advisory = latestPathSession?.advisory ? parseJsonSafe(latestPathSession.advisory) : null;
   const warnings = await stateTrackingService.checkWarnings(userId).catch(() => []);
