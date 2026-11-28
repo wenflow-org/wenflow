@@ -269,7 +269,7 @@
                 <b>{{ displayDay.label }}</b>
                 <span v-if="displayDay.date <= todayKey">时长 {{ !sessionsOk ? '未读取' : `${displayDay.minutes} 分钟` }}</span>
                 <template v-if="displayDay.ktl !== null || displayDay.lf !== null || displayDay.lsb !== null">
-                  <span class="ff-info__fitness">负荷 {{ displayDay.ktl ?? '—' }} / 10</span>
+                  <span class="ff-info__fitness">负荷 {{ displayDay.ktl ?? '—' }} / 100</span>
                   <span class="ff-info__fatigue">疲劳 {{ displayDay.lf ?? '—' }} / 100</span>
                   <span v-if="displayDay.lsb !== null">状态 {{ displayDay.lsb }}（{{ displayDay.zone?.label || '暂不定档' }}，−100~100）</span>
                 </template>
@@ -679,11 +679,13 @@ function toneOf(key: MetricKey, v: number, mature?: boolean): { tone: string; co
   if (key === 'ktl') {
     /* KTL 是负荷**水平值**（高=压力累积久），不是趋势。此前用 v 的符号判「上升/持平/下降」：
        只有一天数据也显示「上升」，与后端「长期负荷仍在积累，暂不评估负荷趋势」正好相反；
-       而 KTL 恒非负（learning-state.service 里已 clamp 到 0..10），「下降」是死分支。
-       分档与 utils/learnerMetrics.loadTone 同源：≥7 偏高 / ≤4 较低 / 其间适中，0 与未成熟都算积累中。 */
+       而 KTL 恒非负，「下降」是死分支。
+       2026-11-29 走查：本卡与趋势图注的 KTL 已是 0–100 展示刻度（/state/current 实际 28.75），
+       旧阈值 7/4 是 0–10 内部刻度的口径，套上来把 28.75 判成「偏高」，与同屏后端建议
+       「长期训练负荷很低」正面打架。现与完课卡 getStress 同一档：≥70 偏高 / ≤40 较低。 */
     if (mature === false || !v) return { tone: 'blue', color: 'var(--blue-deep)', note: '积累中' };
-    if (v >= 7) return { tone: 'amber', color: 'var(--amber-ink)', note: '偏高' };
-    if (v <= 4) return { tone: 'green', color: 'var(--green-ink)', note: '较低' };
+    if (v >= 70) return { tone: 'amber', color: 'var(--amber-ink)', note: '偏高' };
+    if (v <= 40) return { tone: 'green', color: 'var(--green-ink)', note: '较低' };
     return { tone: 'blue', color: 'var(--blue-deep)', note: '适中' };
   }
   // lss / lf 越低越好；分档对齐后端 LearningMetricService 建议阈值
