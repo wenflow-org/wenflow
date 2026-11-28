@@ -806,6 +806,10 @@
               hidden
               @change="onPickImageFiles"
             />
+            <!-- 占位文案收短（2026-11-28 移动端走查）：textarea 单行高 ~38px，19 字占位在
+                 320/390 的可用宽里会折到第二行并被裁掉半行，读成残句。三个态都压到 11 字内，
+                 320px 可用宽 ~200px 下一行放得下。注释必须在标签外——属性区里写 HTML 注释
+                 会让 vue compiler 报 Illegal '/' in tags（52da9cba 引入，cc2b80cb 后修正）。 -->
             <textarea
               ref="composerEl"
               v-model="input"
@@ -813,9 +817,6 @@
               rows="1"
               maxlength="800"
               :disabled="completed || finalizing"
-              <!-- 占位文案收短（2026-11-28 移动端走查）：textarea 单行高 ~38px，19 字占位在
-                   320/390 的可用宽里会折到第二行并被裁掉半行，读成残句。三个态都压到 11 字内，
-                   320px 可用宽 ~200px 下一行放得下。 -->
               :placeholder="checkpoint && !completed ? '小测请在题目卡作答…' : exitTicket?.status === 'pending' ? '在这里独立作答课末题…' : '写下你的答案或卡点…'"
               @input="interactionMeta.onInput(input.length)"
               @keydown.enter.exact.prevent="send"
