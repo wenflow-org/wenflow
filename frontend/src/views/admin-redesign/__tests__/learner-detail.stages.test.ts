@@ -1618,6 +1618,43 @@ describe('LearnerDetail 多路径作用域：概念与叙述按路径收窄', ()
     }
   });
 
+  it('记忆空态不再把「当前路径没有」说成「该学习者没有」：另一条路径有记录时给出条数与切换入口', async () => {
+    const detailMock = vi.mocked(liveGetLearnerDetail);
+    const origDetail = detailMock.getMockImplementation();
+    setActivePinia(createPinia());
+    routeQuery.tab = 'memory';
+    listSessions.mockReset().mockResolvedValue({ data: { data: { items: [] } } });
+    listPaths.mockReset().mockResolvedValue({
+      data: { data: { paths: [{ id: 'lp1', title: '心理学路径', status: 'active', updatedAt: new Date().toISOString() }] } },
+    });
+    detailMock.mockResolvedValue(scopedDetail() as never);
+    getMemoryTraces.mockResolvedValue([
+      {
+        conceptKey: '闭包', label: '闭包', masteryScore: 0.5, stability: 'stable',
+        extractionCount: 1, lastSeenAt: new Date().toISOString(), fsrsStability: 5,
+        fsrsDifficulty: 5, ktMasteryEma: null, dueAt: new Date(Date.now() + 86400000).toISOString(),
+        retrievability: 0.9, updatedAt: new Date().toISOString(),
+      },
+    ]);
+    try {
+      const w = await mountLd([]);
+      const pane = w.find('#ld-panel-memory');
+      // 表格按当前路径（lp1）收窄：闭包只在 lp2 → 表为空
+      expect(pane.find('.mk-table').exists()).toBe(false);
+      // 卡头如实标注作用域，空态说明指向另一条路径
+      expect(pane.find('.mk-card__meta').text()).toContain('心理学路径');
+      expect(pane.find('.mk-card__meta').text()).toContain('仅统计该路径记忆');
+      const empty = pane.text();
+      expect(empty).not.toContain('该学习者还没有记忆记录');
+      expect(empty).toContain('其他路径还有 1 条记忆记录');
+      expect(empty).toContain('证据');
+      w.unmount();
+    } finally {
+      if (origDetail) detailMock.mockImplementation(origDetail);
+      routeQuery.tab = 'sessions';
+    }
+  });
+
   it('画像叙述只认当前路径：全局叙述是另一条路径时不得顶上', async () => {
     const detailMock = vi.mocked(liveGetLearnerDetail);
     const origDetail = detailMock.getMockImplementation();

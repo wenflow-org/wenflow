@@ -1242,9 +1242,9 @@
       <section v-else class="mk-card">
         <div class="mk-card__head">
           <h3 class="mk-card__title" :title="memoryPaneTitle">{{ MEMORY_PANE_TITLE }}</h3>
-          <span class="mk-card__meta">暂无记录</span>
+          <span class="mk-card__meta">{{ memMetaText }}</span>
         </div>
-        <MkEmptyState title="暂无记忆数据" description="该学习者还没有记忆记录，完成教学回合后自动生成。" />
+        <MkEmptyState title="暂无记忆数据" :description="memoryEmptyDesc" />
       </section>
       <!-- 调度与治理（温故计划 / 归并审计 / 同族重复 / 回滚）随 MemoryReview 一并进入本页签：
            到期清单预览与上方 FSRS 普查为同一概念集，故省略（omit-due-preview）；
@@ -4018,6 +4018,22 @@ const memMetaText = computed(() => {
   }
   // 旧快照没有 sourcePaths：如实回到用户级口径，不假装已按路径筛过。
   return `${allPathsScope.value.label} · 记忆按学员统计，不随「路径范围」收窄`
+})
+
+/**
+ * 记忆表空态说明（2026-11-29 管理端走查）：表格按页级路径收窄后，空态仍说
+ * 「该学习者还没有记忆记录」——实测该学员 2 条记录都在另一条路径上，结论直接说错。
+ * 本页签不渲染路径范围控件（SCOPE_TABS 只含画像外的受控页签），所以空态要同时
+ * 交代「是当前路径没有」和「别的路径还有几条」，并给出可切换的入口。
+ */
+const memoryEmptyDesc = computed(() => {
+  const scoped = !!scopePathId.value && ledgerHasSourcePaths.value
+  if (!scoped) return '该学习者还没有记忆记录，完成教学回合后自动生成。'
+  const otherCount = Math.max(0, memoryTraces.value.length - memoryPaneRows.value.length)
+  if (otherCount > 0) {
+    return `当前路径暂无记忆记录；该学员在其他路径还有 ${otherCount} 条记忆记录，可到「证据」页签切换路径范围查看。`
+  }
+  return '当前路径还没有记忆记录，完成该路径的教学回合后自动生成。'
 })
 
 const trendText = computed(() => (d.value?.trend === 'up' ? '↗ 上升' : d.value?.trend === 'down' ? '↘ 下降' : '→ 稳定'))
