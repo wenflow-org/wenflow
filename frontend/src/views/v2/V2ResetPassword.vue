@@ -221,6 +221,8 @@ function goLogin() {
 .field__input:focus {
   border-color: color-mix(in srgb, var(--blue) 55%, transparent);
   box-shadow: var(--mk-focus-ring); /* 全站唯一一圈 */
+  /* iOS 聚焦缩放解除：静止 14px 不变，聚焦瞬间升 16px（见 uc.css .uc-field__input:focus 注释） */
+  font-size: 16px;
 }
 .field--error .field__input { border-color: color-mix(in srgb, var(--red) 60%, transparent); }
 .field--error .field__input:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 12%, transparent); }

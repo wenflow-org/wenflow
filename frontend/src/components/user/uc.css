@@ -187,6 +187,10 @@
 .uc-field__input:focus {
   border-color: color-mix(in srgb, var(--blue) 55%, transparent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 12%, transparent);
+  /* iOS 聚焦缩放解除（2026-11-28 移动端走查）：iOS Safari 对 font-size < 16px 的输入框
+     聚焦时整页强制放大。静止排版保持 14px（原注释的「输入别比标签大太多」考虑不变），
+     只在聚焦瞬间升到 16px——iOS 以聚焦时的字号决定是否缩放，>=16 即不触发。 */
+  font-size: 16px;
 }
 .v2-page .uc-field__input:focus-visible { outline: none; }
 
