@@ -156,7 +156,7 @@
               </div>
               <div class="ob__demo-metrics">
                 <span><small>健康度</small><b>良好</b></span>
-                <span><small>疲劳度</small><b>适中</b></span>
+                <span><small>学习疲劳</small><b>适中</b></span>
                 <span><small>状态</small><b class="is-good">最优训练区</b></span>
               </div>
               <div class="ob__demo-tip">边学边问 · 听不懂就换一种讲法 · 节奏可调</div>

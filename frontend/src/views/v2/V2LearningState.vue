@@ -62,14 +62,14 @@
           <section class="card band state__trend">
             <div class="band__head">
               <div class="band__title">
-                <strong>训练负荷 · 疲劳度 · 整体状态</strong>
+                <strong>训练负荷 · 学习疲劳 · 整体状态</strong>
                 <!-- 指标说明从页底独立大卡收进标题旁 ⓘ（2026-11-05 屏效比）：静态帮助文档看一次就够，
                      常驻页底吃 ~260px；点开才展开（details 原生键盘可达，读屏可展开） -->
                 <details class="band__help">
                   <summary class="band__help-btn" aria-label="指标说明" title="指标说明">ⓘ</summary>
                   <ul class="legend">
                     <li><b class="dot dot--blue"></b>训练负荷：长期学习压力的累积，越高说明负荷越重，变化平缓</li>
-                    <li><b class="dot dot--purple"></b>疲劳度：近期学习压力的累积，变化较快</li>
+                    <li><b class="dot dot--purple"></b>学习疲劳：近期学习压力的累积，变化较快</li>
                     <!-- 积累期档位补进图例（state/iphone/1）：负荷基座未成熟（mature=false，冷启动
                          爬升期）时整体状态刻意显示「积累中」（见 toneOf 的 mature 分支，与
                          /state/warnings、建议引擎同判据），只写三档阈值会让 -14.42「积累中」的
@@ -655,7 +655,7 @@ const metricOptions: Array<{ key: MetricKey; label: string }> = [
   { key: 'lsb', label: '整体状态' },
   { key: 'lss', label: '学习压力' },
   { key: 'ktl', label: '训练负荷' },
-  { key: 'lf', label: '疲劳程度' }
+  { key: 'lf', label: '学习疲劳' }
 ];
 
 function toneOf(key: MetricKey, v: number, mature?: boolean): { tone: string; color: string; note: string } {
@@ -1009,7 +1009,7 @@ const zoneLines = computed(() => {
 /** 读屏出口：SVG 本体 aria-hidden，纵轴口径写进容器的 aria-label（原型 1965） */
 const trendAriaLabel = computed(
   () =>
-    `近 ${activeSeries.value.length} 天的训练负荷、疲劳度与整体状态曲线，柱为当日学习时长，纵轴标注状态阈值 40 精力充沛 / 20 最优训练区`
+    `近 ${activeSeries.value.length} 天的训练负荷、学习疲劳与整体状态曲线，柱为当日学习时长，纵轴标注状态阈值 40 精力充沛 / 20 最优训练区`
 );
 
 /** 单线路径：跳过 null 断点（无数据日不连线） */

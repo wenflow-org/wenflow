@@ -177,7 +177,7 @@
                 <span class="ld-pathcard__stats">
                   <span>里程碑 <b>{{ p.milestoneText }}</b></span>
                   <span>任务 <b>{{ p.taskText }}</b></span>
-                  <span>完成 <b>{{ p.pct }}%</b></span>
+                  <span title="按已生成的子任务计算；学员端「整体进度」按全部阶段加权，数值通常更小">完成 <b>{{ p.pct }}%</b></span>
                 </span>
                 <span class="ld-pathcard__activity" :title="p.activityTitle || undefined">最近活动 {{ p.activityText }}</span>
               </button>
@@ -3217,8 +3217,10 @@ const dynamicRows = computed(() => {
     量与概览同口径同词（「N 个概念」）——同一页两处计数单位不再一个「项」一个「个」。 */
 const sigHeadMeta = computed<string | null>(() => {
   // 卡头计数与下面的四档同源：按路径收窄后不能再报全局台账条数（否则四档加总对不上卡头）。
+  // 2026-11-29 运营走查：这里只数「概念台账」（已进入教学的概念），知识图谱还会画尚未学习的
+  // 知识组件（同一路径实测 3 vs 6），只写「N 个概念」会被读成路径全量。把口径写进可见文案。
   const ledger = conceptLedgerScoped.value.length
-  return ledger ? `${ledger} 个概念` : null
+  return ledger ? `${ledger} 个概念（已进入教学）` : null
 })
 
 /** 信号三档原始数组（globalSignals 三组概念名） */
