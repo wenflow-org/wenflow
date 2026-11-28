@@ -88,7 +88,7 @@ export function buildLessonAnchor(context: TeachingScenarioContext): LessonAncho
   const clauses = splitRawClauses(rawCriteria);
 
   const criteriaTexts: string[] = [];
-  let pendingNegative: string[] = [];
+  const pendingNegative: string[] = [];
   for (const clause of clauses) {
     if (NEGATIVE_GUARD_RE.test(clause)) {
       if (criteriaTexts.length > 0) {

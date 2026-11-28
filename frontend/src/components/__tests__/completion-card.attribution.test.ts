@@ -35,7 +35,6 @@ function mountCard(advisory: ReplanAdvisory | null, extraProps: Record<string, u
       totalCount: 3,
       masteredCount: 2,
       duration: '25 分钟',
-      messageCount: 10,
       wrapup,
       advisory,
       ...extraProps,
@@ -131,7 +130,7 @@ describe('CompletionCard 摘要区排版', () => {
   it('主题独占整行，其余读数不带该类（不被挤进等分格）', () => {
     const w = mountCard(baseAdvisory);
     const items = w.findAll('.summary-item');
-    expect(items.length).toBe(4);
+    expect(items.length).toBe(3); /* 学习消息行已撤（语义查重），消息数归回看卡 Pill */
     expect(items[0].classes()).toContain('summary-item--topic');
     expect(items[0].text()).toContain('测试主题');
     expect(items.slice(1).some((it) => it.classes().includes('summary-item--topic'))).toBe(false);

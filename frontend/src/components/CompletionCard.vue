@@ -36,7 +36,8 @@
         <div class="summary-item summary-item--topic"><span class="summary-label">主题</span><span class="summary-value">{{ topic }}</span></div>
         <div class="summary-item"><span class="summary-label">知识点</span><span class="summary-value">{{ knowledgeCountText }}</span></div>
         <div class="summary-item"><span class="summary-label">用时</span><span class="summary-value">{{ duration }}</span></div>
-        <div class="summary-item"><span class="summary-label">学习消息</span><span class="summary-value">{{ summaryCounters.display.messages ?? messageCount }} 条</span></div>
+        <!-- 「学习消息 N 条」行已撤（2026-11-28 语义查重）：同一数字在下方案堂回看卡的
+             统计 Pill（「N 条对话」）里出现，一页两处一义两措。消息数的归属地在回看卡。 -->
         <!-- 主题总结并入概览卡（2026-11-06 走查）：它原本是紧挨着概览卡的另一张满宽卡，只有两行字，
              却要再套一层边框 + 卡间距。现在作为概览卡的正文直接跟在读数下面，少一层套娃。 -->
         <p class="summary-topic">{{ summary.topicSummary }}</p>
@@ -154,7 +155,7 @@ const props = defineProps<{
   masteredCount: number;
   totalCount: number;
   duration: string;
-  messageCount: number;
+  /** messageCount 已撤（2026-11-28 语义查重）：同一数字只在课堂回看卡统计 Pill 出现 */
   wrapup: WrapupArtifact;
   advisory?: ReplanAdvisory | null;
   busy?: boolean;
@@ -249,7 +250,6 @@ function useCountUpMap(source: () => Record<string, number>, durationMs = 800): 
 
 const summaryCounters = useCountUpMap(() => ({
   mastered: props.masteredCount,
-  messages: props.messageCount,
 }));
 
 /**

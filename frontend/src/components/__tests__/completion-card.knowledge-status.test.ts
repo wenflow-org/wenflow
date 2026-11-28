@@ -44,7 +44,6 @@ function mountCard(masteredCount: number, totalCount: number) {
       totalCount,
       masteredCount,
       duration: '25 分钟',
-      messageCount: 10,
       wrapup: wrapupWithLearningItem(),
       advisory: null,
     },

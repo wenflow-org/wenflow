@@ -34,7 +34,6 @@ function mountCard(status: WrapupArtifact['status']) {
       totalCount: 3,
       masteredCount: 2,
       duration: '25 分钟',
-      messageCount: 10,
       wrapup: { ...baseWrapup, status },
       advisory: null,
     },

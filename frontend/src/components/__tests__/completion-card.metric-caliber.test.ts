@@ -29,7 +29,7 @@ function wrapup(over: Partial<WrapupArtifact> = {}): WrapupArtifact {
 
 function mountCard(w: WrapupArtifact = wrapup()) {
   return mount(CompletionCard, {
-    props: { topic: '测试主题', totalCount: 3, masteredCount: 2, duration: '25 分钟', messageCount: 10, wrapup: w, advisory: null },
+    props: { topic: '测试主题', totalCount: 3, masteredCount: 2, duration: '25 分钟', wrapup: w, advisory: null },
     global: {
       stubs: {
         'el-icon': true,

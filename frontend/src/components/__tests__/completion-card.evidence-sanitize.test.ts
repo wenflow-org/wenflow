@@ -47,7 +47,6 @@ function mountWithEvidence(evidence: string) {
       totalCount: 1,
       masteredCount: 0,
       duration: '25 分钟',
-      messageCount: 10,
       wrapup: wrapupWithEvidence(evidence),
       advisory: null,
     },
