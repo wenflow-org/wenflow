@@ -33,7 +33,6 @@ function mountWith(advisory: Record<string, unknown>) {
       totalCount: 4,
       masteredCount: 4,
       duration: '25 分钟',
-      messageCount: 10,
       wrapup,
       advisory: advisory as never,
     },

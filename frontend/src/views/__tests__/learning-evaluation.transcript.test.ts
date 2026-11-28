@@ -35,10 +35,9 @@ vi.mock('@/utils/projection', () => ({
 }));
 
 vi.mock('@/components/CompletionCard.vue', () => ({
-  default: {
-    props: ['messageCount'],
-    template: '<div class="stub-completion" :data-messages="messageCount" />'
-  }
+  /* messageCount 已随 2026-11-28 语义查重从 CompletionCard 撤除（消息数唯一归属地=回看卡统计 Pill），
+     完成卡不再收该数，「同源」由下方 Pill 断言独立保证 */
+  default: { template: '<div class="stub-completion" />' }
 }));
 vi.mock('@/components/learning/SessionFeedbackPanel.vue', () => ({ default: { template: '<div class="stub-feedback" />' } }));
 vi.mock('@/components/TeachingFigure.vue', () => ({
@@ -95,7 +94,6 @@ describe('LearningEvaluationPage 当堂对话折叠', () => {
     /* 数量归卡头统计 Pill，按钮只讲动作（2026-11-28 文案查重）：同一数字不再出现两遍，
        历史上「47 条消息 / 展开 54 条」的双计数错位结构上不可能再出现 */
     expect(w.find('.evaluation-transcript-card__meta').exists()).toBe(false);
-    expect(w.find('.stub-completion').attributes('data-messages')).toBe('5');
   });
 
   it('展开后按真实节点给课堂阶段锚点，并渲染说话人头像', async () => {
@@ -172,7 +170,6 @@ describe('LearningEvaluationPage 当堂对话折叠', () => {
       }
     });
     const w = await mountReady();
-    expect(w.find('.stub-completion').attributes('data-messages')).toBe('6');
     expect(w.find('.evaluation-transcript-card__stats').text()).toContain('6 条对话');
   });
 
