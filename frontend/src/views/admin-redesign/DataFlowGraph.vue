@@ -398,7 +398,7 @@
         <MkEmptyState
           v-if="flow && !flow.steps.length && !flow.entry.length && !flow.exit.length"
           title="该阶段暂无字段路由数据"
-          description="编排文件未声明字段路由，可在「字段路由」页编辑编排文件后回来。"
+          description="编排文件未声明字段路由。"
           action-text="刷新"
           compact
           @action="load"
@@ -408,7 +408,7 @@
     </div>
 
     <!-- 数据族图例 -->
-    <div v-if="flow && flow.families.length" class="dfg-legend" :class="{ 'is-dimmed': !!focusKey && !familyFocus }">
+    <div v-if="flow && flow.families.length" title="芯片右端「→ 目标」= 移交去向（阶段 / Skill）。没有去向标记的字段不流向下一阶段：公开回复类直接给学习者，内部字段留在本阶段。" class="dfg-legend" :class="{ 'is-dimmed': !!focusKey && !familyFocus }">
       <button
         v-for="f in flow.families.slice(0, 12)"
         :key="f.name"
@@ -422,11 +422,7 @@
         <i :style="{ background: f.hue }"></i>{{ f.name }}<b>{{ f.count }}</b>
       </button>
     </div>
-    <!-- 2026-11-11（困惑测试 #57）：芯片右端「→ X」有无的区别原先无图例——无去向标记的字段
-         不是被丢弃，而是只在本阶段可见（公开回复直接给学习者）。 -->
-    <p v-if="flow" class="dfg-legend__note">
-      芯片右端「→ 目标」= 移交去向（阶段 / Skill）。没有去向标记的字段不流向下一阶段——公开回复类直接给学习者，内部字段留在本阶段。
-    </p>
+    <!-- 芯片去向图例（2026-11-11 困惑测试 #57）2026-11-29 降噪：整段收进 .dfg-legend 的 title。 -->
 
     <!-- 字段详情抽屉（含行级编辑，同步回写编排文件） -->
     <Teleport to="body">
@@ -506,7 +502,7 @@
             </section>
 
             <!-- 行级编辑：嵌套无边框卡（原型 .card box-shadow:none + card__head/card__body，内为 field 式表单行） -->
-            <section v-if="!selected.locked" class="mk-card">
+            <section v-if="!selected.locked && activeWritable" class="mk-card">
               <div class="mk-card__head">
                 <h4 class="mk-card__title">行级编辑</h4>
                 <span
@@ -542,17 +538,24 @@
                 <p v-if="editMsg" class="dfg-edit__msg" :class="{ 'is-error': editError }">{{ editMsg }}</p>
               </div>
             </section>
+            <!-- 只读部署：编排文件目录不可写时，行级保存必失败；直接说明原因，不让人白填一遍 -->
+            <p
+              v-else-if="!selected.locked"
+              class="dfg-note dfg-note--readonly"
+              title="后端检测到 prompts/orchestration 不可写"
+            >当前部署的编排文件目录只读（常见于 Docker 未挂载可写卷），行级编辑无法保存。请在宿主机修改编排文件后重启，或为该目录挂载可写卷。</p>
             <!-- 锁定字段：原型 .note 语气（只读说明，不给编辑表单） -->
-            <p v-else class="dfg-note">该字段为平台锁定：属性由编排文件或平台自动生成，请使用「编排文件」入口修改。</p>
+            <p v-else class="dfg-note" title="属性由编排文件或平台自动生成，请在「编排文件」入口修改。">平台锁定字段，只读</p>
           </div>
 
           <!-- 底部动作（原型 .ovl__foot：取消在左、主钮右、常驻滚动区外）：编辑动作自表单尾部上提，
                正文只滚内容、保存/还原不随长 kv 滚走 -->
           <footer class="mk-drawer__foot">
-            <button type="button" class="mk-btn" @click="selected = null">关闭</button>
-            <template v-if="!selected.locked">
-              <!-- 2026-11-11（困惑测试 #59）：「还原」只是丢弃未保存草稿，不是回滚历史版本 -->
-              <button type="button" class="mk-btn" :disabled="saving" title="放弃未保存的修改，恢复到当前已保存值（不是回滚历史版本）" @click="resetDraft">放弃修改</button>
+            <button type="button" class="mk-btn" @click="selected = null">取消</button>
+            <template v-if="!selected.locked && activeWritable">
+              <!-- 2026-11-11（困惑测试 #59）：「还原」只是丢弃未保存草稿，不是回滚历史版本。
+                   2026-11-29：无改动时不出现第三颗钮，底栏常态只留「取消 + 保存修改」。 -->
+              <button v-if="dirty" type="button" class="mk-btn" :disabled="saving" title="放弃未保存的修改，恢复到当前已保存值（不是回滚历史版本）" @click="resetDraft">放弃修改</button>
               <button type="button" class="mk-btn mk-btn--primary" :disabled="saving || !dirty" @click="saveEdit">
                 {{ saving ? '保存中…' : '保存修改' }}
               </button>
@@ -1446,6 +1449,13 @@ function stageOfChip(agentId: string): string | null {
   return null
 }
 
+/** 当前字段所属阶段的编排文件是否可写（阶段详情接口下发；缺省 true 兼容旧后端）。
+    用字段归属阶段而非 active：跨阶段引用进来的字段可能属于另一个只读阶段。 */
+const activeWritable = computed(() => {
+  const stage = selected.value ? (stageOfChip(selected.value.agentId) || active.value) : active.value
+  return detailByStage.value[stage]?.writable !== false
+})
+
 const dirty = computed(() => {
   if (!selected.value) return false
   return (
@@ -1498,7 +1508,7 @@ async function saveEdit() {
       return
     }
     await adminFieldRoutingsApi.patchRouting(c.agentId, c.fieldId, patch)
-    editMsg.value = '已保存并生效：编排文件与 DB 已同步；变更记录见「治理 → 最近变更」'
+    editMsg.value = '已保存并生效：编排文件与 DB 已同步。变更记录见顶层「治理」页签的最近变更'
     toast.success('字段路由已更新')
     onRoutingChanged()
   } catch (e: any) {
@@ -1950,6 +1960,7 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
 .dfg-field__label { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-ink); }
 /* 只读说明（原型 .note 语气：浅底、muted、微字号） */
 .dfg-note { margin: 0; padding: 10px 12px; border-radius: var(--mk-radius-xl); background: var(--mk-surface-3); color: var(--mk-muted); font-size: var(--mk-fs-micro); line-height: 1.6; }
+.dfg-note--readonly { background: var(--mk-amber-bg); color: var(--mk-amber); }
 .dfg-edit__pills { display: inline-flex; gap: 4px; padding: 2px; background: var(--mk-graph-pills-bg); border-radius: var(--mk-radius-sm); width: fit-content; }
 .dfg-pill { padding: 4px 12px; border: 0; border-radius: 6px; background: transparent; font: inherit; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted); cursor: pointer; }
 .dfg-pill.is-on { background: var(--mk-graph-pill-on-bg); color: var(--mk-blue-text); }

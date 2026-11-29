@@ -20,7 +20,7 @@ describe('重复操作入口守卫', () => {
     expect(src).not.toContain('设为管理员')
     // 表单已抽成 UserFormDialog（列表行与详情页卡头共用一份），角色字段随之搬家
     expect(src).toContain('UserFormDialog')
-    expect(read('UserFormDialog.vue')).toContain('<span class="mk-field__label">角色</span>')
+    expect(read('UserFormDialog.vue')).toMatch(/<span class="mk-field__label">角色\s*<em class="mk-field__req">\*<\/em><\/span>/)
   })
 
   it('虚拟画像：学习详情只在页头右缘留一处，⋯ 菜单不再重复', () => {
@@ -62,8 +62,8 @@ describe('重复操作入口守卫', () => {
     expect(src).not.toContain('class="ac-save"')
     expect(src).not.toContain('showSaveBar')
     expect(src.match(/@click="saveConn"/g) ?? []).toHaveLength(1)
-    /* 三处调用点：连接卡保存（conn + reliability）、「保存清单」只提交 conn。
-       注意 saveModelList 里那次是单域保存，不是第二颗按钮。 */
+    /* 三处调用点：连接卡保存（conn + reliability）、拉取成功落盘 conn、引入模型后静默同步清单。
+       后两处都是单域保存，不是第二颗按钮；页面上仍只有页顶「保存连接配置」一颗。 */
     expect(src.match(/saveGroups\(\[/g) ?? []).toHaveLength(3)
   })
 

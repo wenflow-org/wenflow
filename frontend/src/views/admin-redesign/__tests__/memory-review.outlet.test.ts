@@ -128,7 +128,7 @@ describe('MemoryReview R7 页出口：三组建议列表', () => {
     expect(askConfirm).toHaveBeenCalledWith(expect.objectContaining({
       title: '执行概念归并',
       danger: true,
-      message: expect.stringContaining('会同时整理该用户的'),
+      message: expect.stringContaining('会同时整理该学习者的'),
     }));
     expect(apply).toHaveBeenCalledWith('u1', [], { includeNeedsReview: false, drops: ['k-stray'] });
   });

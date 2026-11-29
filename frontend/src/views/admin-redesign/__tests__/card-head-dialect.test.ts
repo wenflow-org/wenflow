@@ -207,7 +207,7 @@ describe('卡头工具条形态', () => {
  * 统一前实测（Playwright，1280/1440/1920 三档）：用户 / 审计日志卡头 97px，右组被
  * flex-wrap 挤到第二行左边缘、右边空一大片，其余页 57px；同一条工具条上 pill 33px /
  * pillselect 29px / 输入框 32px 三种高度；目标对话搜索框固定 180px 把占位
- * 「搜索用户 / 邮箱 / 目标摘要」裁成「…目标摘」；表头行高 41 / 45 / 46 三档；
+ * 「搜索学习者 / 邮箱 / 目标摘要」裁成「…目标摘」；表头行高 41 / 45 / 46 三档；
  * 可排序列箭头静止 opacity 0（扫一眼看不出哪列能排）。
  *
  * 这些几何量**只能由原语一处定义**：页面各写一份覆盖，就是下一轮「不统一」的来源。
@@ -251,12 +251,15 @@ describe('卡头工具条几何', () => {
     expect(cols).toMatch(/\.mk-cols__trigger \{[^}]*min-height: 32px/)
   })
 
-  /* 2026-10-27 用户先「那个列，干嘛的」、后「还是改成列」、再「不要计数，并且去掉前面的图标」：
-     可见文案只有单字「列」，无图标、无隐藏计数；自解释交给 aria-label / title
-     （列设置：显示或隐藏表格列）与菜单头的「显示列 n / m」；底部「恢复默认」回到首访默认集。 */
-  it('列入口：可见只有「列」（无图标/计数）+ 可访问名自解释 + 恢复默认', () => {
+  /* 2026-10-27 用户「还是改成列」；2026-11-29 五张列表统一：
+     入口改为中性线框按钮 + 小列图标，可见文案仍只有单字「列」，不带隐藏计数；
+     自解释交给 aria-label / title（列设置：显示或隐藏表格列）与菜单头的「显示列 n / m」；
+     底部「恢复默认」回到首访默认集。 */
+  it('列入口：中性按钮 + 小图标 + 单字「列」+ 可访问名自解释 + 恢复默认', () => {
     const cols = readFileSync(resolve(__dirname, '../../../components/mk/MkCols.vue'), 'utf8')
+    expect(cols).toContain('mk-btn mk-btn--sm mk-cols__trigger')
     expect(cols).toContain('<span>列</span>')
+    expect(cols).toMatch(/mk-cols__trigger[\s\S]{0,500}<svg/)
     expect(cols).not.toContain('Columns3')
     expect(cols).not.toMatch(/mk-cols__count/)
     expect(cols).toContain('aria-label="列设置：显示或隐藏表格列"')

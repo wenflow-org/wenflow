@@ -80,6 +80,10 @@ vi.mock('../store', async () => {
   };
 });
 
+const { getMeMock } = vi.hoisted(() => ({
+  getMeMock: vi.fn(async () => ({ data: { data: { id: '' } } })),
+}));
+
 vi.mock('@/api/adminApi', () => {
   const apiObject = (): Record<string, unknown> =>
     new Proxy({} as Record<string, unknown>, {
@@ -89,6 +93,7 @@ vi.mock('@/api/adminApi', () => {
       }
     });
   return {
+    adminAuthApi: { getMe: getMeMock },
     adminUsersApi: apiObject(),
     adminAuditApi: apiObject(),
     adminAgentsApi: apiObject(),
@@ -163,6 +168,8 @@ function ruleBody(src: string, selector: string): string {
 
 beforeEach(() => {
   localStorage.clear();
+  getMeMock.mockClear();
+  getMeMock.mockResolvedValue({ data: { data: { id: '' } } });
   liveUsers.value = [];
   liveVirtuals.value = [];
 });
@@ -193,6 +200,22 @@ describe('A · 用户账号「当前账号」徽章紧跟姓名', () => {
 
     // 副行（等级）仍在，两行结构不变
     expect(selfRow.find('.mk-cell-sub').exists()).toBe(true);
+    w.unmount();
+  });
+
+  it('storage 被清但 cookie 会话有效：用 /admin-auth/me 补身份，自己那行仍不可删除', async () => {
+    // 隐私模式 / 手工清缓存后 admin_user 没了，但 HttpOnly 会话还在
+    getMeMock.mockResolvedValueOnce({ data: { data: { id: 'u1' } } });
+    liveUsers.value = [makeUser(1), makeUser(2)];
+    const w = mount(Users);
+    await flushPromises();
+    await nextTick();
+
+    const selfRow = w.findAll('tbody tr')[0];
+    expect(selfRow.find('.mk-badge--self').text()).toBe('当前账号');
+    const del = selfRow.findAll('button').find((b) => b.text() === '删除')!;
+    expect(del.attributes('disabled')).toBeDefined();
+    expect(del.attributes('title')).toBe('当前登录的账号不能删除自己');
     w.unmount();
   });
 

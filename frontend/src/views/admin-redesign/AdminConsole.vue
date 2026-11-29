@@ -19,20 +19,16 @@
             <TriangleAlert :size="22" :stroke-width="1.9" />
           </span>
           <div class="ac-error__headtext">
-            <h1 id="ac-error-title" class="ac-error__title">{{ bootErrorIsAuth ? '登录状态已失效' : '控制台暂时无法打开' }}</h1>
-            <p class="ac-error__lead">
-              {{ bootErrorIsAuth
-                ? '当前登录会话已吊销或过期（常见于长时间未操作，或在别处退出了登录）。重新登录后就能继续。'
-                : '数据服务没有正常响应，所有页面都受影响。可以先重试。仍然打不开就退出重登，或把下面的诊断信息发给研发。' }}
-            </p>
+            <h1 id="ac-error-title" class="ac-error__title">{{ bootErrorTitle }}</h1>
+            <p class="ac-error__lead">{{ bootErrorLead }}</p>
           </div>
         </div>
         <div class="ac-error__actions">
           <!-- 登录态问题重试修不了（会话已吊销不会自愈），只留「重新登录」一条出口；
                服务故障才给重试 + 退出登录两条路 -->
-          <button v-if="!bootErrorIsAuth" type="button" class="mk-btn mk-btn--primary" @click="boot">重试</button>
-          <button type="button" class="mk-btn" :class="{ 'mk-btn--primary': bootErrorIsAuth }" @click="logoutFromError">
-            {{ bootErrorIsAuth ? '重新登录' : '退出登录' }}
+          <button v-if="!bootErrorIsAuth && !bootErrorIsPermission" type="button" class="mk-btn mk-btn--primary" @click="boot">重试</button>
+          <button type="button" class="mk-btn" :class="{ 'mk-btn--primary': bootErrorIsAuth || bootErrorIsPermission }" @click="logoutFromError">
+            {{ bootErrorIsAuth ? '重新登录' : bootErrorIsPermission ? '切换账号' : '退出登录' }}
           </button>
         </div>
         <div class="ac-error__diag">
@@ -108,7 +104,7 @@ function asyncPage(loader: () => Promise<any>) {
           h('div', { class: 'mk-alert mk-alert--row' }, [
             h('div', { class: 'mk-alert__msg' }, [
               h('strong', { style: 'margin-right: 8px' }, '页面加载失败'),
-              h('span', '页面依赖模块加载失败（可能是网络异常、开发态依赖缓存过期，或平台刚更新）'),
+              h('span', '页面资源加载失败，请刷新页面重试。'),
             ]),
             h('div', { class: 'mk-alert__act' }, [
               h('button', { type: 'button', class: 'mk-btn mk-btn--sm', onClick: () => window.location.reload() }, '刷新页面'),
@@ -277,7 +273,7 @@ import { MOCK_SCENES } from './manifest';
 import { loadLiveData } from './live';
 import { clearAdminSession } from '@/api/adminApi';
 import { useEscape } from './useEscape';
-import { isAdminAuthError } from './adminSessionError';
+import { isAdminAuthError, isAdminNetworkRestricted, isAdminPermissionError } from './adminSessionError';
 import { useIsDark } from '@/composables/useIsDark';
 import { toast } from '@/utils/toast';
 import '@/styles/mk-primitives.css';
@@ -306,7 +302,24 @@ const isDark = useIsDark();
    前者重试没用、重新登录才有用，所以标题、文案与按钮都要跟着换（2026-11-04 实机踩到；
    2026-11-11 用户截图：诊断写「会话已吊销或过期」，正文却报成服务故障——判定收到
    adminSessionError 单源，文案按类分写）。 */
-const bootErrorIsAuth = computed(() => isAdminAuthError(bootError.value))
+const bootErrorIsNetwork = computed(() => isAdminNetworkRestricted(bootError.value))
+const bootErrorIsPermission = computed(() => isAdminPermissionError(bootError.value) && !bootErrorIsNetwork.value)
+const bootErrorIsAuth = computed(() => !bootErrorIsNetwork.value && !bootErrorIsPermission.value && isAdminAuthError(bootError.value))
+const bootErrorTitle = computed(() => (
+  bootErrorIsNetwork.value ? '当前网络无法访问管理后台'
+    : bootErrorIsPermission.value ? '当前账号无权访问'
+      : bootErrorIsAuth.value ? '登录状态已过期'
+        : '控制台暂时无法打开'
+))
+const bootErrorLead = computed(() => (
+  bootErrorIsNetwork.value
+    ? '管理后台仅允许本机或局域网访问，请更换网络或调整访问策略后重试。'
+    : bootErrorIsPermission.value
+      ? '当前账号未获得管理后台权限，请切换管理员账号。'
+      : bootErrorIsAuth.value
+        ? '请重新登录后继续。'
+        : '数据服务未响应，请检查后端运行状态后重试。仍无法恢复时，请查看下方诊断信息。'
+))
 
 const currentComponent = computed(() => components[scene.value]);
 const detailComponent = computed(() => (subPage.value ? detailComponents[subPage.value.view] : null));

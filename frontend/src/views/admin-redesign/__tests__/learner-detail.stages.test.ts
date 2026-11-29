@@ -70,6 +70,7 @@ vi.mock('../evidence', () => ({
   evidenceFullTooltip: () => '',
   evidenceConfidenceTone: () => 'muted',
   evidenceDensityTooltip: () => '',
+  evidenceDetailText: (s: string) => s,
 }));
 vi.mock('../learner-profile', () => ({
   conceptBarTone: () => 'muted',
@@ -91,12 +92,13 @@ vi.mock('../learner-profile', () => ({
   },
 }));
 vi.mock('@/api/adminApi', () => ({
+  adminAuthApi: { getMe: vi.fn(async () => ({ data: { data: { id: '' } } })) },
   adminTeachingSessionsApi: { list: listSessions },
   adminGoalConversationsApi: { list: listGoals },
   // 路径视角开关的选项来源（GET /paths?userId=）
   adminLearningContentApi: { listPaths },
   // 记忆页签嵌入的 MemoryReview 面板会在挂载时拉明细：给 resolved 值防空 catch 炸响
-  adminMemoryReviewApi: { detail: vi.fn().mockResolvedValue({ data: { data: null } }), recompute: vi.fn(), apply: vi.fn(), reject: vi.fn(), rollback: vi.fn() },
+  adminMemoryReviewApi: { detail: vi.fn().mockResolvedValue({ data: { data: null } }), recompute: vi.fn(), apply: vi.fn(), reject: vi.fn(), rollback: vi.fn(), conceptGraph: vi.fn() },
   // 必须给 resolved 值：loadDetail 对它 .then，undefined 会在 try 内同步抛 TypeError 炸掉后续 loadLdSessions
   getUserIncludingDeleted: vi.fn().mockResolvedValue({ data: { data: {} } }),
   // 证据页新增的建议归因命中率读侧（2026-10-21）：同样必须有函数，否则同步 TypeError 落进详情 catch
@@ -139,6 +141,7 @@ vi.mock('@/utils/clipboard', () => ({ copyText }));
 import LearnerDetail from '../LearnerDetail.vue';
 import { liveUsers, liveVirtuals, liveGetLearnerDetail, liveLearners, type LiveVirtual } from '../live';
 import { openSubPage, subPage } from '../store';
+import { adminMemoryReviewApi } from '@/api/adminApi';
 
 function sessionRow(id: string, milestoneIndex: number | null, status = 'completed') {
   return {
@@ -270,7 +273,7 @@ describe('LearnerDetail 教学会话 pane：视角 + 阶段筛选', () => {
   it('有效视角为空时给切视角提示（不显示"暂无会话"）', async () => {
     const w = await mountLd([sessionRow('s1', 1, 'discarded'), sessionRow('s2', 1, 'discarded')]);
     expect(w.findAll('tbody .ld-pane-row').length).toBe(0);
-    expect(w.text()).toContain('均已被重置');
+    expect(w.text()).toContain('已重置');
     expect(w.text()).toContain('切「已废弃」或「窗口全部」查看');
   });
 
@@ -833,7 +836,7 @@ describe('LearnerDetail 路径视角（页级作用域开关）', () => {
     const meta = w.find('#ld-panel-memory .mk-card__meta');
     expect(meta.text()).toContain('跨全部路径');
     // 2026-10-22 用户裁定：作用域由短标表达；2026-11-29 文案重设计后口径说明统一挂 title
-    expect(meta.attributes('title')).toContain('按学员统计');
+    expect(meta.attributes('title')).toContain('按学习者统计');
   });
 
   it('图谱不吃自带的路径轨（作用域已由页级接管，避免一屏两个同义控件）', async () => {
@@ -849,9 +852,9 @@ describe('LearnerDetail 路径视角（页级作用域开关）', () => {
 /**
  * 概览对象轴（2026-10-19 用户拍板）：
  * 账号页的「最近活动」把「最近会话」的对象行又列了一遍，已撤；目标对话迁到概览
- * 成为「最近目标对话」，与会话同轴并列；事件轴卡改名「学习动态」与它们区分。
+ * 成为「最近目标对话」，与会话同轴并列；右侧只保留「路径与目标事件」，不再合并同一批会话。
  */
-describe('LearnerDetail 概览：最近目标对话 + 学习动态命名', () => {
+describe('LearnerDetail 概览：最近目标对话 + 路径与目标事件', () => {
   beforeEach(() => {
     listSessions.mockReset().mockResolvedValue({ data: { data: { items: [] } } });
     getMemoryTraces.mockReset().mockResolvedValue([]);
@@ -865,18 +868,26 @@ describe('LearnerDetail 概览：最近目标对话 + 学习动态命名', () =>
         }
       }
     });
+    getLearnerEvidence.mockResolvedValue({
+      items: [],
+      domain: [{ type: 'path:generated', detail: '3 个任务 / 1 个里程碑', signal: 'incomplete', score: 1, happenedAt: '2026-10-18T09:00:00Z' }],
+      loadCurve: [],
+      calibrationDetails: [],
+    });
     routeQuery.tab = 'overview';
   });
   afterEach(() => {
     routeQuery.tab = 'sessions';
   });
 
-  it('两张卡分工：事件轴叫「学习动态」，对象轴新增「最近目标对话」', async () => {
+  it('三张卡分工：右侧只放「路径与目标事件」，对象轴保留「最近目标对话」「最近课堂」', async () => {
     const w = await mountLd([]);
     const titles = w.findAll('.mk-card__title').map((t) => t.text());
-    expect(titles).toContain('学习动态');
+    expect(titles).toContain('路径与目标事件');
     expect(titles).toContain('最近目标对话');
     expect(titles).not.toContain('最近动态');
+    expect(titles).not.toContain('学习动态');
+    expect(titles).not.toContain('证据动态');
     // 会话预览仍在（对象轴的另一张卡）
     expect(titles).toContain('最近课堂');
   });
@@ -1138,7 +1149,12 @@ describe('LearnerDetail 概念卡作用域与分档名（P1-2）', () => {
         fragileConcepts: ['闭包'],
       },
       globalBackground: {
-        conceptLedger: [{ label: '变量' }, { label: '递归' }, { label: '闭包' }, { label: '生成器' }],
+        conceptLedger: [
+          { label: '变量', masteryScore: 0.9 },
+          { label: '递归', masteryScore: 0.6 },
+          { label: '闭包', masteryScore: 0.3 },
+          { label: '生成器', masteryScore: 0 },
+        ],
       },
     };
     return {
@@ -1161,11 +1177,11 @@ describe('LearnerDetail 概念卡作用域与分档名（P1-2）', () => {
       const card = w.findAll('.mk-card').find((c) => c.find('.mk-card__title').text() === '概念掌握');
       expect(card, '概念掌握卡应存在').toBeTruthy();
       const meta = card!.find('.mk-card__meta').text();
-      expect(meta).toContain('4 个概念');
+      expect(meta).toContain('4 个已进入教学');
       expect(meta).toContain('跨全部路径');
       expect(meta).not.toContain('当前路径');
-      // 2026-11-29 文案重设计：口径解释（按学员统计）移到 title 悬停
-      expect(card!.find('.mk-card__meta').attributes('title')).toContain('按学员统计');
+      // 2026-11-29 文案重设计：口径解释（按学习者统计）移到 title 悬停
+      expect(card!.find('.mk-card__meta').attributes('title')).toContain('按学习者统计');
       w.unmount();
     } finally {
       if (origDetail) detailMock.mockImplementation(origDetail);
@@ -1187,8 +1203,8 @@ describe('LearnerDetail 概念卡作用域与分档名（P1-2）', () => {
       expect(card, '概念信号与背景卡应存在').toBeTruthy();
       const meta = card!.find('.mk-card__meta').text();
       expect(meta).toContain('跨全部路径');
-      // 2026-11-29 文案重设计：口径解释（按学员统计）移到 title 悬停
-      expect(card!.find('.mk-card__meta').attributes('title')).toContain('按学员统计');
+      // 2026-11-29 文案重设计：口径解释（按学习者统计）移到 title 悬停
+      expect(card!.find('.mk-card__meta').attributes('title')).toContain('按学习者统计');
       expect(card!.findAll('.ld-sig-tier strong').map((s) => s.text())).toEqual([
         '已掌握 1',
         '进行中 1',
@@ -1203,6 +1219,76 @@ describe('LearnerDetail 概念卡作用域与分档名（P1-2）', () => {
       w.unmount();
     } finally {
       if (origDetail) detailMock.mockImplementation(origDetail);
+      routeQuery.tab = 'sessions';
+    }
+  });
+
+  /* 2026-11-29 跨 Tab 口径统一：图谱接口的 masteryScore 来自 memory_traces，
+     画像/证据读 conceptLedger，同一批概念实测两套读数（图谱 .85/stable，台账 .79/.62）。
+     图谱节点按概念名回到台账；台账里没有的组成部分在卡头单独披露数量。 */
+  it('图谱节点掌握度按台账对齐，未进入教学的概念单独披露', async () => {
+    const detailMock = vi.mocked(liveGetLearnerDetail);
+    const origDetail = detailMock.getMockImplementation();
+    const graphMock = vi.mocked(adminMemoryReviewApi.conceptGraph);
+    const origGraph = graphMock.getMockImplementation();
+    setActivePinia(createPinia());
+    routeQuery.tab = 'graph';
+    listSessions.mockReset().mockResolvedValue({ data: { data: { items: [] } } });
+    listPaths.mockReset().mockResolvedValue({ data: { data: { paths: [] } } });
+    const knowledgeMemory = {
+      currentPath: {
+        learningPathId: 'lp1',
+        pathTitle: '测试路径',
+        progress: { totalTasks: 16, completedTasks: 0, totalMilestones: 3, completedMilestones: 0 },
+        conceptStates: [],
+      },
+      globalSignals: {},
+      globalBackground: {
+        conceptLedger: [
+          { label: '变量', masteryScore: 0.9 },
+          { label: '递归', masteryScore: 0.6 },
+          { label: '闭包', masteryScore: 0.3 },
+          { label: '生成器', masteryScore: 0 },
+        ],
+      },
+    };
+    detailMock.mockResolvedValue({
+      userName: '测试学习者',
+      knowledgeMemory,
+      model: { name: '测试学习者', knowledgeMemory },
+    } as never);
+    graphMock.mockResolvedValue({
+      data: {
+        data: {
+          nodes: [
+            { id: 'n1', label: '变量', level: 'kc', masteryScore: 0.85, stability: 'stable', extractionCount: 1 },
+            { id: 'n2', label: '递归', level: 'kc', masteryScore: 0.85, stability: 'stable', extractionCount: 1 },
+            { id: 'n3', label: '闭包', level: 'kc', masteryScore: 0.85, stability: 'stable', extractionCount: 1 },
+            { id: 'n4', label: '生成器', level: 'kc', masteryScore: 0.85, stability: 'stable', extractionCount: 1 },
+            { id: 'n5', label: '尚未教学的组成部分', level: 'kc', masteryScore: null, stability: null, extractionCount: 0 },
+          ],
+          edges: [],
+          meta: { nodeCount: 5, edgeCount: 0, totalConcepts: 5, truncated: false, paths: [] },
+        },
+      },
+    } as never);
+    try {
+      const w = await mountLd([]);
+      await flushPromises();
+      await nextTick();
+      const graph = w.findComponent({ name: 'MkGraphExplorer' });
+      const nodes = graph.props('nodes') as Array<{ label: string; masteryScore: number | null; stability: string | null }>;
+      const byLabel = new Map(nodes.map((n) => [n.label, n]));
+      expect(byLabel.get('变量')!.masteryScore).toBe(0.9);
+      expect(byLabel.get('递归')!.masteryScore).toBe(0.6);
+      expect(byLabel.get('递归')!.stability).toBeNull();
+      expect(byLabel.get('闭包')!.masteryScore).toBe(0.3);
+      expect(byLabel.get('生成器')!.masteryScore).toBeNull();
+      expect(w.text()).toContain('其中 1 个未进入教学');
+      w.unmount();
+    } finally {
+      if (origDetail) detailMock.mockImplementation(origDetail);
+      if (origGraph) graphMock.mockImplementation(origGraph);
       routeQuery.tab = 'sessions';
     }
   });
@@ -1575,9 +1661,9 @@ describe('LearnerDetail 多路径作用域：概念与叙述按路径收窄', ()
       },
       globalBackground: {
         conceptLedger: [
-          { label: '变量', sourcePaths: ['lp1'] },
-          { label: '递归', sourcePaths: ['lp1', 'lp2'] },
-          { label: '闭包', sourcePaths: ['lp2'] },
+          { label: '变量', sourcePaths: ['lp1'], masteryScore: 0.9 },
+          { label: '递归', sourcePaths: ['lp1', 'lp2'], masteryScore: 0.6 },
+          { label: '闭包', sourcePaths: ['lp2'], masteryScore: 0.3 },
         ],
       },
     };
@@ -1604,9 +1690,9 @@ describe('LearnerDetail 多路径作用域：概念与叙述按路径收窄', ()
       const card = w.findAll('.mk-card').find((c) => c.find('.mk-card__title').text() === '概念信号与背景');
       expect(card, '概念信号与背景卡应存在').toBeTruthy();
       const text = card!.text();
-      expect(text).toContain('2 个概念');
+      expect(text).toContain('2 个已进入教学');
       // 2026-11-29 文案重设计：可见行 = 读数 + 作用域短标；口径进 title
-      expect(text).toContain('2 个概念 · 当前路径');
+      expect(text).toContain('2 个已进入教学 · 当前路径');
       expect(text).not.toContain('仅统计该路径概念');
       expect(card!.find('.mk-card__meta').attributes('title')).toContain('只统计已进入教学的概念');
       expect(text).not.toContain('闭包');
@@ -1775,9 +1861,9 @@ describe('LearnerDetail 多路径作用域：记忆表按路径概念收窄', ()
       },
       globalBackground: {
         conceptLedger: [
-          { label: '变量', sourcePaths: ['lp1'] },
-          { label: '递归', sourcePaths: ['lp1', 'lp2'] },
-          { label: '闭包', sourcePaths: ['lp2'] },
+          { label: '变量', sourcePaths: ['lp1'], masteryScore: 0.9 },
+          { label: '递归', sourcePaths: ['lp1', 'lp2'], masteryScore: 0.6 },
+          { label: '闭包', sourcePaths: ['lp2'], masteryScore: 0.3 },
         ],
       },
     };
@@ -1920,9 +2006,9 @@ describe('LearnerDetail 证据页：概念信号 pill 筛选概念证据密度',
       globalSignals: { masteredConcepts: ['变量'], strugglingConcepts: ['递归'], fragileConcepts: [] },
       globalBackground: {
         conceptLedger: [
-          { label: '变量', sourcePaths: ['lp1'], evidenceCount: 3 },
-          { label: '递归', sourcePaths: ['lp1'], evidenceCount: 1 },
-          { label: '闭包', sourcePaths: ['lp2'], evidenceCount: 2 },
+          { label: '变量', sourcePaths: ['lp1'], evidenceCount: 3, masteryScore: 0.9 },
+          { label: '递归', sourcePaths: ['lp1'], evidenceCount: 1, masteryScore: 0.6 },
+          { label: '闭包', sourcePaths: ['lp2'], evidenceCount: 2, masteryScore: 0.3 },
         ],
       },
     };

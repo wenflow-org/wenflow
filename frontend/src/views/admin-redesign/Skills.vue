@@ -19,10 +19,10 @@
     <section class="mk-kpi-grid" aria-label="Skill 运行统计">
       <!-- #72：列表加载失败时 cards=[] 会落成 0——读不到 ≠ 0 个，显「—」 -->
       <MkKpi
-        label="Skill"
+        label="目录档案"
         :value="liveLoading && !cards.length ? '…' : skillsError && !cards.length ? '—' : cards.length"
         :tone="skillsError && !cards.length ? 'muted' : ''"
-        :title="skillsError && !cards.length ? `Skill 列表加载失败：${skillsError}` : ''"
+        :title="skillsError && !cards.length ? `Skill 列表加载失败：${skillsError}` : `本页目录档案 ${cards.length} 个。字段流转页「编排节点」是各阶段挂载数，编排页「运行时定义」是注册条目数，三者统计不同源，不必相等`"
       />
       <!-- live 三态（评审「状态三态缺失」）：对账加载中 → 「…」；加载失败 → 「?」（读不到 ≠ 0）；
            就绪且为 0 → 红 0（全 draft 是真异常，必须显性报警而非静默消失） -->
@@ -235,7 +235,8 @@
               <td class="sk-c-act">
                 <div class="mk-actions">
                   <button v-if="s.errors > 0" type="button" class="mk-link sk-fail-link" :title="failLinkTitle(s)" @click.stop="investigateAgent(s.id)">查看失败记录</button>
-                  <span v-else class="mk-na sk-act-na" title="该窗口内无失败调用">—</span>
+                  <!-- 无失败时不给「—」占位：操作列只有一枚「详情」时左对齐即可，
+                       破折号会被读成第三枚不可点动作（2026-11-29 用户走查）。 -->
                   <button type="button" class="mk-link sk-detail-link" :title="`打开 ${s.id} 详情`" @click.stop="openDesign(s.id)">详情</button>
                 </div>
               </td>
@@ -301,7 +302,7 @@
               <MkKpi
                 label="主模型覆盖"
                 :value="primaryCoverageText"
-                :hint="coverageReady ? '使用最多的模型占已路由 Skill 的比例。未单独配置的按解析后的平台默认模型计入。目录页「Skill」只数入目录档案，本表多出平台内部 / 工具 Skill' : ''"
+                :hint="coverageReady ? '使用最多的模型占已路由 Skill 的比例。未单独配置的按解析后的平台默认模型计入。目录页「目录档案」只数入目录档案，本表多出平台内部 / 工具 Skill' : ''"
               />
             </section>
             <SkillModelCoverage
@@ -1148,7 +1149,6 @@ const primaryCoverageText = computed(() =>
 /* 操作列里的失败入口（E 项：从 Skill 信息副行提到操作列，与「详情」同级） */
 .sk-fail-link { padding: 0; font-size: var(--mk-fs-micro); line-height: 1.5; white-space: nowrap; }
 .sk-detail-link { padding: 0; font-size: var(--mk-fs-micro); line-height: 1.5; white-space: nowrap; }
-.sk-act-na { font-size: var(--mk-fs-micro); }
 .sk-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 /* 健康点图例（2026-11-11 困惑测试 #73） */
 .sk-health-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; margin: 0 14px 8px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }

@@ -27,8 +27,11 @@ withDefaults(
     disabled?: boolean
     /** 请求在途：禁用 + 半透明，避免连点 */
     busy?: boolean
+    /** 已开启但尚未就绪（如主用服务缺密钥）：轨道转琥珀 + 状态词同色，
+        与「已停用」区分，也不把「开着但跑不起来」画成全绿 */
+    tone?: 'default' | 'warn'
   }>(),
-  { label: '', stateText: '', ariaLabel: '', title: '', disabled: false, busy: false }
+  { label: '', stateText: '', ariaLabel: '', title: '', disabled: false, busy: false, tone: 'default' }
 )
 
 const emit = defineEmits<{ 'update:modelValue': [boolean] }>()
@@ -44,7 +47,7 @@ function toggle(e: MouseEvent, on: boolean) {
   <button
     type="button"
     class="mk-switch"
-    :class="{ 'mk-switch--on': modelValue, 'mk-switch--busy': busy }"
+    :class="{ 'mk-switch--on': modelValue, 'mk-switch--busy': busy, 'mk-switch--warn': tone === 'warn' }"
     role="switch"
     :aria-checked="modelValue"
     :aria-label="ariaLabel || label || undefined"
@@ -96,8 +99,11 @@ function toggle(e: MouseEvent, on: boolean) {
 }
 .mk-switch--on .mk-switch__track { background: var(--mk-green); border-color: var(--mk-green); }
 .mk-switch--on .mk-switch__knob { transform: translateX(16px); }
+/* 已开启但未就绪：仍是「开」，颜色改琥珀——绿色只留给「开了且能跑」 */
+.mk-switch--warn.mk-switch--on .mk-switch__track { background: var(--mk-amber); border-color: var(--mk-amber); }
+.mk-switch--warn .mk-switch__state { color: var(--mk-amber); font-weight: 700; }
 .mk-switch__label { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-ink); }
-.mk-switch__state { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.mk-switch__state { font-size: var(--mk-fs-micro); color: var(--mk-muted); white-space: nowrap; }
 /* 4K：跟随全站字号节奏（轨道只放大一档，别在大屏上缩成一点） */
 @media (min-width: 2000px) {
   .mk-switch__track { width: 40px; height: 22px; }

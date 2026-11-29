@@ -724,8 +724,8 @@ function removeInput(i: number) {
 const coreGateCls = (ok: boolean) => (ok ? 'sdp-pw__gate--ok' : 'sdp-pw__gate--bad')
 function coreLevelLabel(level: string) {
   if (level === 'safe') return '安全（可发布）'
-  if (level === 'restricted') return '受限（需开发确认）'
-  return '阻断（需开发同步）'
+  if (level === 'restricted') return '受限（需工程评审）'
+  return '阻断（需工程同步）'
 }
 
 async function ensureCoreLoaded() {
@@ -892,17 +892,17 @@ async function publishCore(confirmUncertain: boolean) {
   let developerApproval: { reference: string } | undefined
   if (coreClassification.value && coreClassification.value.level !== 'safe') {
     const reference = await askConfirm({
-      title: coreClassification.value.level === 'blocked' ? '发布被阻止：需开发确认' : '发布需开发确认',
+      title: coreClassification.value.level === 'blocked' ? '发布被阻止：需工程评审' : '发布需工程评审',
       message:
         coreClassification.value.level === 'blocked'
-          ? '字段删除或类型变更须先完成消费者同步。\n请输入对应开发提交、PR 或变更单引用：'
-          : '新增字段须经开发确认消费者接入。\n请输入对应开发提交、PR 或变更单引用：',
+          ? '字段删除或类型变更须先完成消费者同步。\n请输入对应代码变更引用（提交、PR 或变更单）：'
+          : '新增字段须经工程评审确认消费者接入。\n请输入对应代码变更引用（提交、PR 或变更单）：',
       confirmText: '提交并发布',
       danger: coreClassification.value.level === 'blocked',
-      input: { label: '开发提交 / PR / 变更单引用', placeholder: '例如 pr#123 或 提交哈希' }
+      input: { label: '代码变更引用', placeholder: '例如 pr#123 或 提交哈希' }
     })
     if (!reference || typeof reference !== 'string') {
-      toast.error('未提供开发确认引用，已取消发布')
+      toast.error('未提供工程评审引用，已取消发布')
       return
     }
     developerApproval = { reference }

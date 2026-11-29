@@ -125,7 +125,7 @@
           <div class="tc-card-head__main">
             <h3 class="mk-card__title">近 {{ days }} 天用量趋势</h3>
             <!-- 窗口含起点整日，柱数 = 天数 + 1（后端按本地日聚合，2026-11-22 审计 P3 披露） -->
-            <span class="mk-card__meta">单位：Token · 含窗口起点当日</span>
+            <span class="mk-card__meta" title="窗口含起点整日，柱数 = 天数 + 1（后端按本地日聚合）">单位：Token · 含窗口起点当日</span>
           </div>
           <div class="tc-head-links">
             <button type="button" class="mk-link" @click="goOverview">前往平台总览 →</button>

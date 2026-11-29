@@ -109,7 +109,7 @@ describe('GoalConversations 阶段时间线（遗留项：目标对话阶段进�
        2026-11-09 走查（图 1）：「未生成路径 2」在列里看不见——「学习路径」改为默认可见并紧跟
        状态列（状态 → 路径 → 过程 → 时间），它回答的是「有没有生成」，与状态并排读得懂。 */
     const ths = wrapper.findAll('thead th').map((t) => t.text());
-    expect(ths.slice(0, 7)).toEqual(['目标摘要', '用户', '状态', '学习路径', '澄清轮次', '最近活动', '操作']);
+    expect(ths.slice(0, 7)).toEqual(['目标摘要', '学习者', '状态', '学习路径', '澄清轮次', '最近活动', '操作']);
     expect(ths.at(-1)).toBe('操作');
     // 2026-10-22 默认收起创建时间与约束条件（列菜单仍可开）；2026-11-09 学习路径转为默认可见
     expect(ths).not.toContain('创建时间');
@@ -123,6 +123,26 @@ describe('GoalConversations 阶段时间线（遗留项：目标对话阶段进�
     // 四步过程点条退役（2026-10-22）
     expect(wrapper.find('.gc-stage-cell__dot').exists()).toBe(false);
     wrapper.unmount();
+  });
+
+  /* 2026-11-29 五张列表统一：首列主体标识固定、末列操作固定，其余维度自由勾选。
+     目标对话此前恰好相反（摘要可藏、用户锁死）。 */
+  it('列设置：首列目标摘要锁定，学习者列可自由勾选', async () => {
+    localStorage.removeItem('wf_goal_hidden_cols_v3');
+    const wrapper = await mountLive();
+    await wrapper.find('.mk-cols__trigger').trigger('click');
+    const summary = wrapper.findAll('.mk-cols__item').find((x) => x.text().includes('目标摘要'))!;
+    expect(summary.classes()).toContain('mk-cols__item--locked');
+    expect((summary.find('input').element as HTMLInputElement).checked).toBe(true);
+    expect(summary.find('input').attributes('disabled')).toBeDefined();
+
+    const user = wrapper.findAll('.mk-cols__item').find((x) => x.text().includes('学习者'))!;
+    expect(user.classes()).not.toContain('mk-cols__item--locked');
+    await user.find('input').setValue(false);
+    await nextTick();
+    expect(wrapper.findAll('thead th').map((t) => t.text())).not.toContain('学习者');
+    wrapper.unmount();
+    localStorage.removeItem('wf_goal_hidden_cols_v3');
   });
 
   it('live：已完成会话 → 时间线用 completedAt（创建 → 已完成），点条 4 步全亮', async () => {

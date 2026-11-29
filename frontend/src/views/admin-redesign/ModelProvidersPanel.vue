@@ -52,9 +52,7 @@
     <div v-for="(w, i) in writeWarnings" :key="`w-${i}`" class="mk-alert mk-alert--row mpp-alert" role="status">
       <span class="mk-alert__msg">{{ w }}</span>
     </div>
-    <p v-if="registry?.readOnly" class="mpp-note">
-      当前为只读状态，只能查看。请让部署人员开放写权限后再编辑。
-    </p>
+
 
     <MkLoading v-if="loading && !view" inline text="读取接入通道…" />
     <MkEmptyState
@@ -73,7 +71,7 @@
            运行时照常解析，只是不在这页做切换入口。 -->
       <template v-if="selected">
         <section id="mpp-platform-panel-models" class="mpp-models">
-          <!-- 上游异常（获取失败 / 有未保存清单）与卡头徽标同源，跟着列表一起看 -->
+          <!-- 上游拉取失败（清单状态不再单独上屏）与卡头徽标同源，跟着列表一起看 -->
           <slot name="models-meta" />
 
           <!-- 空模型时的下一步（2026-10-28 新人视角）：不丢一张空表，直接说清先做什么。
@@ -97,35 +95,21 @@
                2026-11-03：每行补一行参数摘要——行里必须看得见配了什么，
                否则「配置」仍是一枚通向未知的按钮。 -->
           <div v-if="selected.models.length" class="mpp-models__list">
-            <!-- 列语义（2026-11-11）：此前没有表头，行里的「默认 / 思考 / 视觉」徽章与右侧
-                 四枚动作靠猜。列表不是表格（没有排序/列宽契约），用一行轻量列头说明
-                 三段的含义即可；状态列只在有告警时才有内容，列头仍常驻以固定动作列位置。 -->
+            <!-- 列语义（2026-11-29 用户走查）：全宽下改成标准四列表——
+                 模型 ID / 能力标签 / 状态 / 操作各占一列，比例固定，
+                 不再把能力与状态全塞进名称列、动作甩到最右端。 -->
             <div class="mpp-models__head">
-              <span>模型 · 默认与能力</span>
+              <span>模型 ID</span>
+              <span>能力标签</span>
+              <span>状态</span>
               <span class="mpp-models__head-act">操作</span>
             </div>
             <div v-for="m in selected.models" :key="m.id" class="mpp-model-row">
               <div class="mpp-model-row__main">
                 <div class="mpp-model-row__idline">
                   <span class="mono mpp-model-row__id" :title="m.id">{{ m.id }}</span>
-                  <!-- 平台默认（P0 2026-11-04）：这一枚就是「没单独配的 Skill 走哪个」的答案，
-                       与下面「设为默认」动作同源。缺省时谁都没标，「默认：未设置」在工具栏顶部兜底。
-                       2026-11-05 用户「右侧 pill 优化一下」：改实心主色——整行只有它是「被选中的」，
-                       颜色要压得住右边的能力胶囊（两者此前都是蓝 tint 底，实测 rgba .18 / .16，看不出差别）。 -->
-                  <span
-                    v-if="isDefaultModel(m)"
-                    class="mk-badge mk-badge--default"
-                    title="平台当前默认，未单独配模型的 Skill 都继承它"
-                  >默认</span>
-                  <span v-for="tag in functionTags(m)" :key="tag" class="mk-badge mk-badge--muted mpp-fn__chip" :title="functionTagTitle(tag)">{{ tag }}</span>
-                  <span
-                    v-if="modelWarnings(m).length"
-                    class="mk-badge mk-badge--warn mpp-label"
-                    :title="modelWarnings(m).join('\n')"
-                  >⚠ {{ warningLabel(m) }}</span>
                 </div>
-                <!-- 测试结果是这一行的第二行读数，与 id 行同一左缘、不占动作列
-                     （2026-11-05 用户「调用通过确实还是换行好看一些」）：
+                <!-- 测试结果是这一行的第二行读数，与 id 行同一左缘。
                      判词带色，时延退成弱色——一条读数里只有「通过 / 失败」是结论。 -->
                 <span
                   v-if="testResults[m.id]"
@@ -139,20 +123,29 @@
                   v-else-if="!testResults[m.id].ok && testResults[m.id].reason"
                   class="mk-rowres__meta"
                 >· {{ testResults[m.id].reason }}</span></span>
-                <!-- 2026-11-04 用户「不要这种文案，上『Avoid unnecessary secondary labels and
-                     descriptions. Let the layout do the explaining.』」：每行原有的参数摘要
-                     （默认输出 / 输出上限 / 并发 / 已配单价）整行撤除——它在 配置 弹层里，
-                     行上只要 id、能力标签与动作；没配参数的模型也不再写「参数全部跟随默认」。 -->
               </div>
-              <!-- 2026-11-05 用户「这个小绿点代表什么」：那枚「当前可被选中调用」的小圆点删掉。
-                   它是**无条件渲染**的——2026-11-04 撤掉冷却徽标后条件那一侧就没了，
-                   于是每一行都亮着同一枚点，含义退化成「这一行存在」，等于没有信息。
-                   2026-11-26（管理端走查 AM-02 后半）：独立的「状态」列此后只有告警时才有内容，
-                   绝大多数时候表头挂着一列空白——撤掉这一列，告警徽章并入名称行（与能力胶囊同排）。 -->
+              <div class="mpp-model-row__caps">
+                <span v-for="tag in functionTags(m)" :key="tag" class="mk-badge mk-badge--muted mpp-fn__chip" :title="functionTagTitle(tag)">{{ tag }}</span>
+                <span v-if="!functionTags(m).length" class="mpp-cell-empty">—</span>
+              </div>
+              <div class="mpp-model-row__status">
+                <span v-if="!selected.enabled" class="mk-badge mk-badge--muted">已停用</span>
+                <span
+                  v-if="isDefaultModel(m)"
+                  class="mk-badge mk-badge--default"
+                  title="平台当前默认，未单独配模型的 Skill 都继承它"
+                >默认</span>
+                <span
+                  v-if="modelWarnings(m).length"
+                  class="mk-badge mk-badge--warn mpp-label"
+                  :title="modelWarnings(m).join('\n')"
+                >⚠ {{ warningLabel(m) }}</span>
+                <span
+                  v-if="selected.enabled && !isDefaultModel(m) && !modelWarnings(m).length"
+                  class="mpp-cell-empty"
+                >已挂载</span>
+              </div>
               <div class="mpp-rowacts">
-                <!-- 2026-11-07 用户「设置为默认从 ⋯ 里提出来」：行内四枚平铺，
-                     不用先点 ⋯ 再猜里面有什么。已是默认的那一行不渲染「设为默认」——
-                     它此刻无动作可做，禁用一枚不能点的链接只会制造噪音。 -->
                 <!-- 设为默认（2026-11-07 从 ⋯ 里提出来）：已停用的供应商不渲染——
                      默认候选只取启用通道，指过去运行时没有可用 transport。 -->
                 <button
@@ -204,7 +197,9 @@
       :error="pullError"
       :stale="pullStale"
       :allow-manual="!registry?.readOnly"
+      allow-configure
       @confirm="addSelected"
+      @confirm-configure="addSelectedAndConfigure"
       @manual="openManualAdd"
       @refetch="emit('fetchUpstream', 'refetch')"
     >
@@ -216,7 +211,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { adminApiConfigApi, adminModelProvidersApi } from '@/api/adminApi'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkLoading from '@/components/mk/MkLoading.vue'
@@ -224,7 +219,6 @@ import ModelEditorDialog, { type ModelLike } from './ModelEditorDialog.vue'
 import PullModelsDialog from './PullModelsDialog.vue'
 import { inferModelCapabilities } from './modelCapabilityInference'
 import { testFailureReason } from './modelTestHints'
-import { normalizeEfforts } from './reasoningEfforts'
 import { askConfirm } from './useConfirm'
 import { errMsg } from './live'
 import { toast } from '@/utils/toast'
@@ -568,43 +562,62 @@ function openManualAdd(): void {
  * 与「配置」里那套胶囊选择器还不是同一种语言；而真正要调能力的人本来就会去点「配置」。
  * 现在按模型名预判的能力**直接入库**，一次点击完成引入；要精修就去行内「配置」。
  *
- * 风险已知并接受：supportsThinking / reasoningEfforts / vision 是运行时的硬闸门，
+ * 风险已知并接受：supportsThinking / vision 是运行时的硬闸门，
  * 预判错了不会立刻报错（会在带图 / 带思考参数的调用上才暴露）。缓解手段是引入时的
- * toast 明说「按模型名预判」，且每行都有「配置」可当场改。
+ * toast 明说「能力与常用参数已预填」，且每行都有「配置」可当场改。
+ * 2026-11-29：前端只上报为真的能力，限额 / 价格 / 已知推理挡位由后端只读预设补齐。
  */
-function inferredCapabilities(ids: string[]): Array<{
+type InferredModelInput = {
   id: string
-  supportsThinking: boolean
-  reasoningEfforts: string[]
-  vision: boolean
-}> {
+  supportsThinking?: boolean
+  reasoningEfforts?: string[]
+  vision?: boolean
+}
+
+function inferredCapabilities(ids: string[]): InferredModelInput[] {
   return ids.map((id) => {
     const inf = inferModelCapabilities(id)
-    return {
-      id,
-      supportsThinking: inf.supportsThinking,
-      // 没开思考的模型不该带着档位落盘（后端会拒）
-      reasoningEfforts: inf.supportsThinking ? normalizeEfforts(inf.reasoningEfforts) : [],
-      vision: inf.vision,
-    }
+    const out: InferredModelInput = { id }
+    /* 只上报「推断为真」的能力：false 不写，让后端只读预设有机会补上
+       （已知模型族的思考 / 视觉 / 限额在服务端统一维护，前端不复制一份词典）。 */
+    if (inf.supportsThinking) out.supportsThinking = true
+    if (inf.vision) out.vision = true
+    return out
   })
 }
 
-/** 批量引入：能力按模型名预判后直接写入，不再有第二层确认 */
-async function addSelected(ids: string[]): Promise<void> {
+/** 批量引入：能力按模型名预判、限额/价格由后端预设补齐；单选时可直接进入配置 */
+async function addSelected(ids: string[], opts: { configure?: boolean } = {}): Promise<void> {
   if (!selected.value || !ids.length) return
+  const providerId = selected.value.id
   const models = inferredCapabilities(ids)
+  let configureModel: ModelLike | null = null
   busy.value = true
   actionError.value = ''
   try {
-    const res = await adminModelProvidersApi.addModels(selected.value.id, models)
+    const res = await adminModelProvidersApi.addModels(providerId, models)
     adopt(res?.data, res?.data?.warnings ?? [])
-    toast.success(`已引入 ${models.length} 个模型（能力按模型名预判，可在「配置」里调整）`)
+    if (opts.configure && ids.length === 1) {
+      const payload = (res?.data as { data?: ProvidersView } | undefined)?.data ?? (res?.data as unknown as ProvidersView | undefined)
+      configureModel = payload?.providers?.find((p) => p.id === providerId)?.models.find((m) => m.id === ids[0]) ?? null
+      toast.success(`已引入 ${models.length} 个模型，继续补齐参数`)
+    } else {
+      toast.success(`已引入 ${models.length} 个模型（能力与常用参数已预填，可在「配置」里调整）`)
+    }
   } catch (e) {
     actionError.value = errMsg(e)
   } finally {
     busy.value = false
   }
+  if (configureModel) {
+    await nextTick()
+    modelEditor.value?.openWith({ providerId, model: configureModel })
+  }
+}
+
+/** 单选「引入并配置」：先按预设引入，成功后直接把同一行带进配置弹层 */
+function addSelectedAndConfigure(ids: string[]): void {
+  void addSelected(ids, { configure: true })
 }
 
 onMounted(() => {
@@ -664,15 +677,13 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd })
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);
 }
-/* 对话模型列表：与向量 / 重排配置区同一套「身份 + 状态 + 行内动作」语言，不用列头表格 */
-/* 行悬停通栏到卡片内缘、行内文字回到槽内：列表 −16px + 行 16px（2026-11-04 回到单列后又适用两侧）。 */
+/* 对话模型列表：全宽下的标准四列表（2026-11-29 用户走查）。
+   ID / 能力 / 状态 / 操作 各自成列，比例固定；动作列只吃内容宽。 */
 .mpp-models__list { display: grid; margin: 0 -16px; }
-/* 轻量列头（2026-11-11）：与行共用三列栅格，标签只做语义提示，不参与交互。
-   动作列右对齐，与行内四枚链接的右缘对齐。 */
 .mpp-models__head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 14px;
+  grid-template-columns: minmax(200px, 1.3fr) minmax(220px, 1.5fr) minmax(100px, 0.6fr) 190px;
+  gap: 18px;
   align-items: center;
   padding: 0 16px 6px;
   border-bottom: 1px solid var(--mk-line);
@@ -683,25 +694,26 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd })
 .mpp-models__head-act { text-align: right; }
 .mpp-model-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(200px, 1.3fr) minmax(220px, 1.5fr) minmax(100px, 0.6fr) 190px;
   align-items: center;
-  gap: 14px;
+  gap: 18px;
   min-height: 52px;
   padding: 9px 16px;
   border-bottom: 1px solid var(--mk-line);
   transition: background 0.12s var(--mk-ease-out);
 }
-/* 悬停整行高亮（2026-11-03 评审）：行内左侧是模型名、右端是「测试 / 编辑 / ⋯」，
-   通栏后中间隔着大片空白，鼠标不跟着走就极易串行点错。分隔线之下再给一条行底。 */
+/* 悬停整行高亮（2026-11-03 评审）：四列之间仍有留白，鼠标不跟着走就极易串行点错。 */
 .mpp-model-row:hover { background: var(--mk-table-row-hover-bg); }
 .mpp-model-row:last-child { border-bottom: 0; }
 /* 菜单打开时给所属行留底（2026-11-02 评审）：菜单浮在行与行之间，
    没有行高亮就分不清它是从哪一行的 ⋯ 打开的 */
-.mpp-model-row__main { display: grid; gap: 3px; min-width: 0; flex: 1 1 auto; }
+.mpp-model-row__main { display: grid; gap: 3px; min-width: 0; }
 .mpp-model-row__idline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
-/* 名称列定宽：能力胶囊因此各行同一起点，不再随模型名长短而参差（2026-11-03 评审）。
-   更长的 id 走省略号 + title，不再把后面的胶囊推着走。 */
-.mpp-model-row__id { width: 240px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 模型 ID 吃满本列，超长省略；能力/状态不再挤在名称行里 */
+.mpp-model-row__id { width: 100%; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mpp-model-row__caps { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.mpp-model-row__status { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.mpp-cell-empty { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 /* 空模型时的下一步：一句话 + 一个动作，不丢一张只有表头的空表 */
 .mpp-setup {
   display: flex;
@@ -726,7 +738,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd })
 /* 默认徽章：实心主色 + 白字，全行唯一高亮。
    不用 --mk-blue 当底：它在暗色档被有意提亮成 #5b8def，白字只有 3.23:1
    （与 .mk-btn--primary 同款坑，见 mk-primitives.css:1631）。 */
-.mpp-rowacts { grid-column: 2; display: flex; align-items: center; gap: 8px; white-space: nowrap; justify-self: end; }
+.mpp-rowacts { display: flex; align-items: center; gap: 8px; white-space: nowrap; justify-self: end; }
 /* 删除与上面三枚之间多留一段空白：不可撤销动作不贴着高频正向动作放（准则 2 防误触） */
 .mpp-rowacts__danger { margin-left: 12px; }
 .mpp-empty { color: var(--mk-muted); font-size: var(--mk-fs-micro); }
@@ -738,15 +750,18 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd })
 @media (max-width: 1023.98px) {
   .mpp-models__head { display: none; }
   .mpp-model-row {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     row-gap: 8px;
+    align-items: start;
   }
-  .mpp-model-row__main { grid-column: 1 / -1; }
+  .mpp-model-row__main,
+  .mpp-model-row__caps,
+  .mpp-model-row__status,
+  .mpp-rowacts { grid-column: 1; }
   .mpp-model-row__id { width: auto; }
   .mpp-rowacts {
-    grid-column: 1 / -1;
     flex-wrap: wrap;
-    justify-content: flex-end;
+    justify-content: flex-start;
     row-gap: 4px;
   }
 }

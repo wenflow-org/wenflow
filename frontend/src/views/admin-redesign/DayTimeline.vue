@@ -63,9 +63,7 @@
         </label>
       </div>
 
-      <p v-if="!clock.enabled" class="dt-hint">
-        日期模拟关闭时，按天读数按自然日统计（会话创建日为第 1 天）。
-      </p>
+      <!-- 2026-11-29 正文降噪：模拟关闭时的统计口径原为常驻一句，改挂日程格 title。 -->
 
       <!-- 操作类失败（推进/自动推进/重置）走行内 alert：error ref 只留给 load() 整页失败，
            操作失败不再把已渲染的整条时间线替换成错误态 -->
@@ -94,7 +92,11 @@
 
       <!-- 日程格：原型 .schgrid/.schcell（544-553）——day（天序）/ slot（mono 日期）/ scene（场景）/ meta（读数）
            + 四态 done/active/skip/idle -->
-      <div v-else class="schgrid">
+      <div
+        v-else
+        class="schgrid"
+        :title="!clock.enabled ? '日期模拟关闭时，按天读数按自然日统计（会话创建日为第 1 天）。' : undefined"
+      >
         <div
           v-for="day in renderedDays"
           :key="day.dayIndex"

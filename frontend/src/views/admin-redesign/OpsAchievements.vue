@@ -54,7 +54,7 @@
       <MkEmptyState
         v-else
         title="暂无成就定义"
-        description="还没有配置任何成就。定义来自成就目录，配置后学习者达成时自动发放。"
+        description="还没有配置任何成就。"
         action-text="刷新"
         @action="loadDefs"
       />
@@ -91,7 +91,7 @@
           <thead>
             <tr>
               <th scope="col" class="ach-c-title">成就</th>
-              <th scope="col" class="ach-c-user">用户</th>
+              <th scope="col" class="ach-c-user">学习者</th>
               <th scope="col" class="ach-c-type">类型</th>
               <th
                 scope="col"
@@ -143,7 +143,7 @@
         :title="isRecordsFiltered ? '没有符合筛选条件的解锁记录' : '还没有解锁记录'"
         :description="isRecordsFiltered
           ? '当前搜索/筛选条件下无匹配记录，可清除筛选查看全部。'
-          : '还没有学员解锁成就。达成条件后系统会自动发放，也可以在「成就定义」里手动发放。'"
+          : '还没有学习者解锁成就。达成条件后系统会自动发放，也可以在「成就定义」里手动发放。'"
         min
         :action-text="isRecordsFiltered ? '清除筛选' : ''"
         @action="clearRecordsFilters"
@@ -182,12 +182,11 @@
                      在定义页是蓝、在发放弹窗是绿） -->
                 <span class="oa-xp" :title="`解锁可得 ${grantTarget?.xpReward} XP`">+{{ grantTarget?.xpReward }} XP</span>
               </div>
-              <!-- 发放对象由发起入口决定，不是可切换的选择项：这块带描边的身份卡容易被读成
-                   单选卡，补一句说明（2026-11-02 评审） -->
-              <span class="mk-field__hint">本次发放的成就由发起入口确定，不可在此更换</span>
+              <!-- 2026-11-02 评审曾补一句「由发起入口确定，不可更换」防误读；2026-11-29 走查删除：
+                   从成就卡点进来就是发这一枚，身份卡不挂单选控件，不需要额外说明。 -->
             </div>
             <label class="mk-field" :class="{ 'mk-field--error': errors.user }">
-              <span class="mk-field__label">用户</span>
+              <span class="mk-field__label">学习者</span>
               <input v-model="grantSearch" class="mk-field__input" placeholder="搜索姓名 / 邮箱" @input="searchGrantUser" />
               <span v-if="errors.user" class="mk-field__err">{{ errors.user }}</span>
             </label>
@@ -204,7 +203,7 @@
                 <span class="mk-cell-sub" :title="u.email">{{ u.email }}</span>
               </button>
             </div>
-            <p v-else-if="grantSearched" class="ac-none">没有匹配用户</p>
+            <p v-else-if="grantSearched" class="ac-none">没有匹配学习者</p>
             <div v-if="grantError" class="mk-alert" role="alert">{{ grantError }}</div>
           </div>
           <div class="mk-modal__foot">
@@ -444,7 +443,7 @@ function fmtDate(iso?: string | null): string {
 async function revoke(r: AchievementRecord & { busy?: boolean }) {
   const ok = await askConfirm({
     title: '撤回成就',
-    message: `确认撤回「${r.title}」（${r.user?.name || '未知用户'}）？\n将扣回 ${r.xpReward} XP。`,
+    message: `确认撤回「${r.title}」（${r.user?.name || '未知学习者'}）？\n将扣回 ${r.xpReward} XP。`,
     confirmText: '撤回',
     busy: true,
   })
@@ -529,13 +528,13 @@ function searchGrantUser() {
 
 async function confirmGrant() {
   if (granting.value) return
-  if (!grantUserId.value || !grantTarget.value) { errors.value.user = '请选择用户'; return }
+  if (!grantUserId.value || !grantTarget.value) { errors.value.user = '请选择学习者'; return }
   granting.value = true
   grantError.value = ''
   try {
     await adminAchievementsApi.grant(grantUserId.value, grantTarget.value.id)
     grantOpen.value = false
-    toast.success(`已向用户发放「${grantTarget.value.name}」（+${grantTarget.value.xpReward} XP）`)
+    toast.success(`已向学习者发放「${grantTarget.value.name}」（+${grantTarget.value.xpReward} XP）`)
     void loadDefs()
     if (achTab.value === 'records') void reloadRecords()
   } catch (e) {

@@ -67,13 +67,14 @@
           />
         </div>
         <div class="mk-card__head-right">
-          <MkFilterSearch v-model="keyword" placeholder="搜索标题或用户" />
+          <MkFilterSearch v-model="keyword" placeholder="搜索标题或学习者" />
           <MkLoading v-if="loading && !rows.length" inline text="加载中…" />
           <span v-else-if="loading && rows.length" class="mk-card__meta">正在刷新，以下为上次数据</span>
           <MkCols
             :col-defs="colDefs"
             storage-key="wf_paths_hidden_cols_v2"
             :default-hidden="PATH_DEFAULT_HIDDEN"
+            :locked="['path']"
             v-model:hidden="hiddenCols"
           />
         </div>
@@ -104,7 +105,7 @@
                 :aria-sort="ocSortState('path')"
                 @click="toggleOcSort('path')"
               ><button type="button" class="mk-th__btn" @click.stop="toggleOcSort('path')">路径<span class="mk-th__caret" aria-hidden="true"></span></button></th>
-              <th v-if="!hiddenCols.has('user')" scope="col" class="oc-c-user">用户</th>
+              <th v-if="!hiddenCols.has('user')" scope="col" class="oc-c-user">学习者</th>
               <th
                 v-if="!hiddenCols.has('status')"
                 scope="col"
@@ -245,7 +246,9 @@ ${p.user?.email}` : (p.user?.name || '—')">{{ p.user?.name || '—' }}</strong
                       <button v-if="p.status === 'failed'" type="button" class="mk-menu__item" role="menuitem" @click="menuOpenDetail(p)">详情</button>
                       <button v-if="p.status !== 'archived'" type="button" class="mk-menu__item" role="menuitem" :disabled="p.busy" @click="menuArchive(p)">下线</button>
                       <button v-else type="button" class="mk-menu__item" role="menuitem" :disabled="p.busy" @click="menuRestore(p)">恢复</button>
-                      <button type="button" class="mk-menu__item mk-menu__item--danger" role="menuitem" @click="menuDelete(p)">删除路径</button>
+                      <!-- 危险动作与状态动作之间留一条分隔：下线/恢复是可变状态，删除不可撤销 -->
+                      <div class="mk-menu__sep" aria-hidden="true"></div>
+                      <button type="button" class="mk-menu__item mk-menu__item--danger" role="menuitem" @click="menuDelete(p)">删除</button>
                     </div>
                   </div>
                 </div>
@@ -339,12 +342,13 @@ const stats = ref<LearningContentStats | null>(null)
 /* 统计拉取失败（2026-10-26）：KPI 带换成错误格 + 重试，不把「—」画成正常读数 */
 const statsFailed = ref(false)
 
-/* 列显隐（与同页其他列表一致）：路径/操作固定，其余可隐藏 */
+/* 列显隐（与学习组列表一致）：首列「路径」固定（主体标识），操作列固定；其余维度可隐藏 */
 /* 列序（2026-10-16 教学组统一）：主体列（路径）→ 用户 → 状态 → 属性/过程（难度、时长、进度）→ 时间（更新）→ 操作。
    原先把难度/时长排在用户与状态之前，与同组其它页（目标对话 / 教学会话）的「主体 → 用户 → 状态 → 过程」
    不一致，也违背 2026-10-03 定下的「主体列恒在首、用户列随后」。MkCols 菜单按本数组顺序渲染。 */
 const colDefs = [
-  { key: 'user', label: '用户' },
+  { key: 'path', label: '路径' },
+  { key: 'user', label: '学习者' },
   { key: 'status', label: '状态' },
   { key: 'difficulty', label: '难度' },
   { key: 'hours', label: '预计时长' },
@@ -487,7 +491,7 @@ const emptyStateTitle = computed(() => {
 const emptyStateDescription = computed(() =>
   isFiltered.value
     ? '当前状态或搜索条件下没有路径，可清除筛选查看全部。'
-    : '路径由学习者的目标对话生成。可以去目标对话页查看生成链路。'
+    : '还没有路径，去「目标对话」查看生成链路。'
 )
 function clearFilters() {
   keyword.value = ''
@@ -531,7 +535,7 @@ const progressPct = (p: PathRow) => {
 /* 进度分母读数与百分比同口径（P1-2）：有子任务计数显示 子任务完成数，否则退里程碑。
    2026-11-29 运营走查：补「已生成」限定——渐进式路径后续阶段尚未生成，分母会随生成变大；
    学员端「整体进度」按全部阶段加权，同一路径会比这里的「已生成任务」百分比小。 */
-const PROGRESS_SCOPE_HINT = '按已生成的子任务计算（后续阶段生成后分母会增加）；学员端「整体进度」按全部阶段加权，数值通常更小'
+const PROGRESS_SCOPE_HINT = '按已生成的子任务计算（后续阶段生成后分母会增加）；学习者端「整体进度」按全部阶段加权，数值通常更小'
 const progressCount = (p: PathRow) =>
   p.totalTasks ? `${p.completedTasks ?? 0}/${p.totalTasks} 已生成` : `${p.completedMilestones}/${p.totalMilestones} 里程碑`
 /* 进度条三态（P2）：100% = 绿（ok）/ 失败 = 红（bad）/ 其余（含进行中）= 默认中性蓝——

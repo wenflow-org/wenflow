@@ -342,7 +342,22 @@ describe('SessionCockpit 双模式', () => {
     wrapper.unmount();
   });
 
-  it('真实模式：结构化教学建议（ui.title/body）与学员处置可见；延伸课显示观测条与类型徽章', async () => {
+  it('暂停会话：阶段条写「已暂停」，且 0 课学完时不打绿勾（2026-11-29 口径统一）', async () => {
+    const payload = realTeachingPayload();
+    // 真实控制台的暂停落在 runtime.status / stageStatus.learning.status（不是 paused:true）
+    payload.data.runtime.status = 'paused';
+    payload.data.runtime.currentStage = 'teaching';
+    payload.data.runtime.stageStatus.learning.status = 'paused';
+    payload.data.teaching.status = 'paused';
+    getRealSessionConsole.mockResolvedValue(payload);
+    const w = await mountCockpit('session-real', 'ts_real_1');
+    const learn = w.findAll('.cp-stp').find((s) => s.find('.cp-stp__name').text() === '学习')!;
+    expect(learn.text()).toContain('已暂停');
+    expect(learn.classes()).toContain('cp-stp--active');
+    expect(learn.text()).not.toContain('✓');
+    w.unmount();
+  });
+  it('真实模式：结构化教学建议（ui.title/body）与学习者处置可见；延伸课显示观测条与类型徽章', async () => {
     const payload = realTeachingPayload();
     payload.data.teaching.mode = 'extension';
     payload.data.teaching.advisory = {
@@ -364,7 +379,7 @@ describe('SessionCockpit 双模式', () => {
     const advisory = strips.find((s) => s.text().includes('教学建议'));
     expect(advisory).toBeTruthy();
     expect(advisory!.text()).toContain('建议先确认路径调整');
-    expect(advisory!.text()).toContain('学员处置 · 稍后再看');
+    expect(advisory!.text()).toContain('学习者处置 · 稍后再看');
     const observability = strips.find((s) => s.text().includes('延伸学观测'));
     expect(observability).toBeTruthy();
     expect(observability!.text()).toContain('3 轮');
@@ -1195,7 +1210,7 @@ describe('SessionCockpit 双模式', () => {
     // 只标学员选择，不标正确答案（答案键是服务端数据）
     const picked = inline.findAll('.cp-checkpoint__opt--picked');
     expect(picked).toHaveLength(1);
-    expect(picked[0].text()).toContain('学员选择');
+    expect(picked[0].text()).toContain('学习者选择');
     expect(picked[0].text()).toContain('原因在意识之外');
     expect(inline.text()).not.toContain('correctOptionIds');
     wrapper.unmount();

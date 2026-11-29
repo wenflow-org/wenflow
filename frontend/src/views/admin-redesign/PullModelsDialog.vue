@@ -90,7 +90,7 @@
           <p v-if="error" class="pmd-empty pmd-empty--bad pmd-error-banner" role="alert">{{ error }}</p>
           <div class="pmd-list" :class="{ 'pmd-list--stale': stale && !loading }">
             <p v-if="loading" class="pmd-empty">正在向上游拉取模型清单…</p>
-            <p v-else-if="stale" class="pmd-empty">连接已改动，清单还是上一次的。先点「重新获取」。</p>
+            <p v-else-if="stale" class="pmd-empty">清单已过期，先「重新获取」。</p>
             <p v-else-if="!models.length" class="pmd-empty">没有拉取到模型。</p>
             <template v-else>
               <div
@@ -156,6 +156,15 @@
           </button>
           <span class="pmd-foot__count">已选 <b>{{ selected.length }}</b> 个</span>
           <button type="button" class="mk-btn" @click="close">取消</button>
+          <!-- 单选时的直达配置（2026-11-29）：先按预设引入，再把同一行带进配置弹层，
+               省掉「关弹窗 → 回列表找行 → 点配置」的折返。多选仍走批量引入。 -->
+          <button
+            v-if="allowConfigure && selected.length === 1"
+            type="button"
+            class="mk-btn"
+            title="按预设引入这个模型，并立即打开配置补齐参数"
+            @click="confirmAndConfigure"
+          >引入并配置</button>
           <button
             type="button"
             class="mk-btn mk-btn--primary"
@@ -219,6 +228,8 @@ const props = withDefaults(defineProps<{
   /** 行内测试的实现：向量 / 重排的连接不是供应商，宿主传自己的测试函数过来；
       不传就按 providerId 走供应商测试端点。 */
   tester?: (modelId: string) => Promise<{ latency: string; text: string }>
+  /** 单选时是否提供「引入并配置」（只有对话模型卡能接住这个后续动作） */
+  allowConfigure?: boolean
 }>(), {
   providerId: '',
   title: '添加模型',
@@ -226,6 +237,7 @@ const props = withDefaults(defineProps<{
   error: '',
   stale: false,
   allowManual: true,
+  allowConfigure: false,
   hint: '引入后可点该行的「配置」调整思考 / 推理强度 / 视觉。',
   hiddenCount: 0,
   labels: () => ({}),
@@ -238,6 +250,8 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   /** 勾选完成：把 id 交给宿主批量引入 */
   confirm: [ids: string[]]
+  /** 单选「引入并配置」：宿主先引入，成功后直接打开该模型的配置 */
+  confirmConfigure: [ids: string[]]
   /** 上游没有需要的模型：转到手动录入 */
   manual: []
   /** 「获取模型 / 重新获取」：拉清单是宿主的连接动作，弹窗只发意图 */
@@ -451,6 +465,13 @@ function confirm(): void {
   close()
 }
 
+/** 单选直达配置：只有宿主明确声明能接住配置弹层时才出现（向量 / 重排不渲染此按钮） */
+function confirmAndConfigure(): void {
+  if (!props.allowConfigure || selected.value.length !== 1) return
+  emit('confirmConfigure', [...selected.value])
+  close()
+}
+
 /** Enter 提交（2026-11-11 可用性）：勾选后回车即确认引入。
     搜索框里回车也走这里（有勾选时）；未勾选 / 拉取中不做任何事，避免误提交。 */
 function onEnterSubmit(e: KeyboardEvent): void {
@@ -484,7 +505,9 @@ defineExpose({ openWith, isOpen: () => open.value })
   padding-bottom: 12px;
   border-bottom: 1px solid var(--mk-line);
 }
-.pmd-filter { width: 280px; }
+/* 2026-11-29 走查：搜索独占一行，两组分段与「重新获取」退到第二行——
+   原先四件挤一行，1040px 弹窗里显得很局促。 */
+.pmd-filter { flex: 1 1 100%; width: auto; }
 /* 搜索框：撤掉浏览器原生那圈粗蓝 outline（与外层输入框边框叠成双层框），
    焦点改用本站口径——描边变蓝（2026-11-07 用户「把搜索框那圈粗大的原生蓝色 outline 焦点框去掉」） */
 .pmd-filter:focus-visible { outline: none; border-color: var(--mk-blue); }

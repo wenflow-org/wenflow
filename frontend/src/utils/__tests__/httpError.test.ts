@@ -22,7 +22,7 @@ describe('describeRequestError', () => {
   });
 
   it('传输层错误原样透出，未知错误回退默认文案', () => {
-    expect(describeRequestError({ message: '网络错误，请检查连接' })).toBe('网络错误，请检查连接');
-    expect(describeRequestError({ message: 'boom' })).toBe('网络似乎不太稳定，检查连接后可以重试。');
+    expect(describeRequestError({ message: '暂时无法连接服务，请稍后重试。' })).toBe('暂时无法连接服务，请稍后重试。');
+    expect(describeRequestError({ message: 'boom' })).toBe('暂时无法连接服务，请稍后重试。');
   });
 });

@@ -140,6 +140,9 @@ describe('刻度换算 toDisplayHundred / toneOfHundred（0–10 → 0–100）'
     expect(toneOfHundred('lf', 12.3)).toBe('ok')     // 曲线实测值：远低于警戒线
     expect(toneOfHundred('lf', 60)).toBe('bad')
     expect(toneOfHundred('lsb', 15)).toBe('ok')
+    // 2026-11-29：LSB 语义是「正=状态好」，+6.9 不再落在 10 以下的 warn 档
+    expect(toneOfHundred('lsb', 6.9)).toBe('ok')
+    expect(toneOfHundred('lsb', 0.5)).toBe('ok')
     expect(toneOfHundred('lsb', -7)).toBe('warn')
     expect(toneOfHundred('lsb', -35)).toBe('bad')
   })

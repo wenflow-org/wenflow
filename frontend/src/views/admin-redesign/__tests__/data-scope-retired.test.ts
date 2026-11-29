@@ -66,6 +66,7 @@ vi.mock('../live', async () => {
 });
 
 vi.mock('@/api/adminApi', () => ({
+  adminAuthApi: { getMe: vi.fn(async () => ({ data: { data: { id: '' } } })) },
   adminTeachingSessionsApi: { list: tsListMock },
   adminGoalConversationsApi: {
     list: gcListMock,

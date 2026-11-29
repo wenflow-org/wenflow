@@ -33,11 +33,11 @@
               type="password"
               class="mk-field__input"
               :aria-describedby="user ? 'ufd-password-hint' : undefined"
-              :placeholder="user ? '留空表示不修改' : '至少 8 位，含字母和数字'"
+              :placeholder="user ? '留空则不修改' : '至少 8 位，含字母和数字'"
             />
-            <!-- 编辑态只有一句占位文字，读者不知道点保存会发生什么（2026-11-02 评审 R40）：
-                 规则、留空语义、生效时机写在同一行，不必先踩一次校验错误才知道。 -->
-            <span v-if="user" id="ufd-password-hint" class="mk-field__hint">留空则保持原密码不变。填写则至少 8 位，且同时包含字母和数字，保存后立即生效</span>
+            <!-- 占位符已写「留空则不修改」，这里只补校验规则（2026-11-29 用户：
+                 两行都在说「留空」，重复）。 -->
+            <span v-if="user" id="ufd-password-hint" class="mk-field__hint">填写需 ≥8 位并含字母和数字</span>
             <span v-if="errors.password" class="mk-field__err">{{ errors.password }}</span>
           </label>
           <label v-if="isLive && !user" class="mk-field" :class="{ 'mk-field--error': errors.confirmPassword }">
@@ -46,16 +46,16 @@
             <span v-if="errors.confirmPassword" class="mk-field__err">{{ errors.confirmPassword }}</span>
           </label>
           <label class="mk-field">
-            <span class="mk-field__label">角色</span>
+            <span class="mk-field__label">角色 <em class="mk-field__req">*</em></span>
             <MkSelect
               v-model="form.admin"
               :options="ROLE_OPTIONS"
               aria-label="角色"
               block
             />
-            <!-- 昵称/邮箱带必填星号而角色没有，读者无从判断它是不是必填（2026-11-02 评审 R40）。
-                 角色恒有初值、不会留空，故不加星号，改用一行说明讲清它决定什么。 -->
-            <span class="mk-field__hint">必选，决定该账号能否进入管理台</span>
+            <!-- 与昵称/邮箱同款必填星号；说明只讲它决定什么（2026-11-29 用户：
+                 「必选」两个字星号已经说了，不必重复）。 -->
+            <span class="mk-field__hint">决定该账号能否进入管理台</span>
           </label>
         </div>
         <div class="mk-modal__foot">

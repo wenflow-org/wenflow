@@ -36,7 +36,11 @@
         :hint-tone="m.failed ? 'bad' : ''"
         :title="m.title"
         @click="onKpiClick(m)"
-      />
+      >
+        <!-- 可点提示（2026-11-29 走查）：卡本身是快捷入口，但此前只有 hover 边框，
+             扫视时读不出可点。有值时挂一枚常驻「去处理 →」，零值不占位。 -->
+        <span v-if="!m.failed && m.count > 0" class="oh-kpi-go" aria-hidden="true">去处理 →</span>
+      </MkKpi>
     </section>
 
     <!-- 视图切换（原型 .tabs 下划线页签：12px/600、激活蓝字+2px 蓝下划线、通栏底线；
@@ -462,4 +466,11 @@ watch(
 .oh-host > .mk-page--fill { flex: 1 1 auto; min-height: 0; }
 /* 公告 / 站内通知页签此前各有一行 .oh-tabbar 只放主操作（2026-10-26 撤除：
    整行一颗钮夹在页签条与卡片之间，既不属于页头也不属于卡；主操作已归位到子页卡头右组）。 */
+/* 读数卡的可点提示（2026-11-29）：卡是快捷入口，常驻「去处理 →」补静态可点线索。 */
+:deep(.oh-metrics .mk-kpi) { position: relative; }
+.oh-kpi-go {
+  position: absolute; top: 9px; right: 12px;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.02em;
+  color: var(--mk-blue-text);
+}
 </style>

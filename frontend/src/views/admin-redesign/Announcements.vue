@@ -213,7 +213,7 @@
                 {{ a.label }}
               </button>
             </div>
-            <span class="mk-field__hint">运维、巡检、内部变更选「仅管理员」：学习者端横幅不会展示这条。</span>
+            <span class="mk-field__hint" title="运维、巡检、内部变更建议选「仅管理员」：学习者端横幅不会展示这条。">仅管理员：学习者端不展示</span>
           </label>
           <label class="mk-field" :class="{ 'mk-field--error': errors.body }">
             <span class="mk-field__label">正文 <em class="mk-field__req">*</em></span>
@@ -226,9 +226,11 @@
             <span class="mk-field__label">过期时间</span>
             <!-- 2026-11-01 外部评审：原生 datetime-local 在中文环境把空态渲染成「年 /月/日 --:--」
                  （字间空格不均、深色下与系统配色冲突），交给 MkDateTime 统一回显 + 快捷档 -->
-            <MkDateTime v-model="form.expiresAt" label="过期时间" placeholder="留空表示不过期" />
-            <!-- 留空语义上屏（2026-11-11 可用性）：此前只在日期控件 placeholder 里，提交前看不到。 -->
-            <span class="mk-field__hint">留空 = 永不过期。到期后用户端自动不再展示。</span>
+            <MkDateTime
+              v-model="form.expiresAt"
+              label="过期时间"
+              placeholder="留空则不过期"
+            />
             <div class="an-exp-quick">
               <button type="button" class="mk-link" @click="setExpiresInDays(7)">7 天后</button>
               <button type="button" class="mk-link" @click="setExpiresInDays(30)">30 天后</button>
@@ -237,11 +239,8 @@
           </div>
           <!-- 2026-11-01 外部评审（三轮）：勾选框「创建后立即发布」与主按钮「创建并发布」是同一件事，
                按钮文案还跟着勾选变，「取消勾选后按钮会变成什么」全靠猜。改成两个具名出口：
-               存为草稿 / 创建并发布——勾选框撤除。 -->
-          <!-- 提交前可见的发布语义（2026-11-11）：两个出口各自的后果不再只靠按钮文案猜。 -->
-          <p class="an-submit-hint">
-            {{ editingId ? '保存修改不会改变当前发布状态。' : '「存为草稿」不发布。「创建并发布」立即发布，用户端可见。' }}
-          </p>
+               存为草稿 / 创建并发布——勾选框撤除。
+               2026-11-29 走查：原「提交前发布语义」一行复述按钮字面意思，已删。 -->
         </div>
         <div class="mk-modal__foot">
           <!-- 统一关闭路径：提交中禁关（此前绕过 closeCreate，与 Esc/遮罩/✕ 的守卫不一致） -->
@@ -803,12 +802,6 @@ function expiresLabel(iso: string): string {
 .an-exp-quick .mk-link { font-size: var(--mk-fs-micro); }
 
 /* 提交前可见的发布语义：低调说明，不抢两个出口按钮 */
-.an-submit-hint {
-  margin: 2px 0 0;
-  font-size: var(--mk-fs-micro);
-  line-height: 1.6;
-  color: var(--mk-muted);
-}
 /* ========== 大屏/4K 适配（全站 mk 体系档位：≥2000px 字号放大；zoom 档 ≥2800px→1.15、≥3600px→1.3） ========== */
 @media (min-width: 2000px) {
   .an-body { max-width: 480px; }

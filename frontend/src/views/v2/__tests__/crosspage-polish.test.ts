@@ -91,7 +91,7 @@ describe('下拉弹层：祖先 zoom 不再把菜单推离触发框', () => {
 
 describe('知识图谱：聚拢、取景与选中态', () => {
   it('向心引力抬一倍（分离子图不再隔出大空洞）', () => {
-    expect(graph).toMatch(/gravity: narrow \? 0\.2 : \(denseGraph \? 0\.12 : 0\.16\)/);
+    expect(graph).toMatch(/gravity: narrow \? 0\.2 : sparseGraph \? 0\.1 : \(denseGraph \? 0\.12 : 0\.16\)/);
   });
 
   it('布局稳定后 fitGraphView 自适应取景（48px 安全边距），只在换数据时触发', () => {

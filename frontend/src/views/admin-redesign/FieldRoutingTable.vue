@@ -30,20 +30,7 @@
       <span v-if="filterActive" class="frt__filter-count">命中 {{ filteredTotal }} / {{ routings.length }} 行</span>
     </div>
 
-    <!-- 2026-11-11（困惑测试 #60）：同一字段会在两张卡出现（产出 Skill → 桥接 agent → 下一阶段），
-         页面此前没有任何视角说明，读起来像重复表。 -->
-    <p class="frt__scope">
-      卡片按 agent / Skill 分组：行 = 该名下这个字段的移交声明。同一字段会先后出现在产出 Skill 卡（→ 桥接 agent）
-      与桥接 agent 卡（→ 下一阶段），这是同一段旅程的两条腿，不是重复记录。
-    </p>
-    <!-- 角色图例（2026-11-11 困惑测试 #63）：中文徽章与英文口径原先只能在筛选下拉里对上 -->
-    <div v-if="roleMeta.length" class="frt__legend" aria-label="字段角色图例">
-      <span v-for="m in roleMeta" :key="m.id" class="frt__legend-item" :title="m.hint">
-        <span class="mk-badge" :class="`mk-badge--role-${m.id}`">{{ m.label }}</span>
-        <span class="mono frt__legend-id">{{ m.id }}</span>
-      </span>
-    </div>
-
+    <!-- 分组视角（2026-11-11 困惑测试 #60）2026-11-29 正文降噪：整段从正文收进卡头 title。 -->
     <MkLoading v-if="loading" />
     <MkEmptyState v-else-if="error" tone="error" :title="error" action-text="重试" compact @action="loadStage" />
     <template v-else>
@@ -68,7 +55,10 @@
         />
         <div v-for="agent in visibleAgents" :key="agent.agentId" class="mk-card frt__agent">
           <!-- 原型 .card__head：title（agent）+ sub（描述）+ 右侧行数（mk-badge--muted） -->
-          <div class="mk-card__head frt__agenthead">
+          <div
+            class="mk-card__head frt__agenthead"
+            title="卡片按 agent / Skill 分组：同一字段会先后出现在产出 Skill 卡（→ 桥接 agent）与桥接 agent 卡（→ 下一阶段），是同一段旅程的两条腿，不是重复记录。"
+          >
             <h4 class="mk-card__title frt__agentname mono">{{ agent.agentId }}</h4>
             <span class="mk-card__meta frt__agentdesc">{{ agent.description }}</span>
             <span class="mk-badge mk-badge--muted">{{ filteredOf(agent.agentId).length }}<template v-if="filterActive"> / {{ routingsOf(agent.agentId).length }}</template> 行</span>
@@ -91,7 +81,6 @@
                 <div class="frt__itemmain">
                   <div class="frt__itemhead">
                     <span class="mono frt__field" :title="fieldTitle(row)">{{ row.fieldId }}</span>
-                    <span class="frt__itemspacer" aria-hidden="true"></span>
                     <span
                       class="mk-badge"
                       :class="`mk-badge--render-${row.render}`"
@@ -158,25 +147,32 @@
           <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeOrchestration">✕</button>
         </div>
         <div class="mk-modal__body">
+          <p v-if="orchReadOnly" class="mk-alert mk-alert--row frt__orch-readonly" role="note">
+            当前部署的编排文件目录是只读的（常见于 Docker 未挂载 <code>prompts/orchestration</code>）。可以查看，但不能在页面保存。请在宿主机修改后重启，或为该目录挂载可写卷。
+          </p>
           <div class="frt__orch-summary">
             <span class="mono">prompts/orchestration/{{ stage }}.yaml</span>
             <span>契约 {{ orchSummary.contractCount }} · 字段 {{ orchSummary.fieldCount }} · 路由 {{ orchSummary.routingCount }}</span>
           </div>
-          <!-- 值域速查条：编辑时对照填写（原型 .note--info） -->
-          <div class="note note--info frt__orch-quick">
-            <span class="frt__orch-quick-title">值域速查：</span>
-            <span class="frt__orch-quick-item"><b>字段角色</b>{{ roleNames }}</span>
-            <span class="frt__orch-quick-item"><b>对外可见性</b>可见 / 隐藏（render）</span>
-            <span class="frt__orch-quick-item"><b>流转去向</b>阶段名（goal/path/teaching/profile/simulation）或 agent / skill:</span>
-            <span class="frt__orch-quick-item"><b>存储字段名</b>仅存储字段名与字段名不一致时标注</span>
-          </div>
+          <!-- 值域速查：默认折叠。它原先常驻四行，编辑区在 720px 弹窗里只剩一小条；
+               要对照时点开，默认把高度让给 YAML。 -->
+          <details class="note note--info frt__orch-quick">
+            <summary class="frt__orch-quick-title">值域速查</summary>
+            <div class="frt__orch-quick-grid">
+              <span class="frt__orch-quick-item"><b>字段角色</b>{{ roleNames }}</span>
+              <span class="frt__orch-quick-item"><b>对外可见性</b>可见 / 隐藏（render）</span>
+              <span class="frt__orch-quick-item"><b>流转去向</b>阶段名（goal/path/teaching/profile/simulation）或 agent / skill:</span>
+              <span class="frt__orch-quick-item"><b>存储字段名</b>仅存储字段名与字段名不一致时标注</span>
+            </div>
+          </details>
           <p class="frt__orch-label">文件内容（可编辑）</p>
           <textarea
             ref="orchTextareaRef"
             v-model="orchContent"
             class="frt__orch-textarea mono"
-            rows="26"
+            rows="20"
             spellcheck="false"
+            :readonly="orchReadOnly"
             placeholder="编排文件 YAML 原文"
           ></textarea>
           <p v-if="orchMsg" class="note note--info frt__orch-msg">{{ orchMsg }}</p>
@@ -206,7 +202,13 @@
             :disabled="orchSaving || orchSyncing || orchPruning"
             @click="runPrune(true)"
           >确认清理冗余配置</button>
-          <button type="button" class="mk-btn mk-btn--primary" :disabled="orchSaving || orchSyncing || orchPruning" @click="saveOrchestration">
+          <button
+            type="button"
+            class="mk-btn mk-btn--primary"
+            :disabled="orchSaving || orchSyncing || orchPruning || orchReadOnly"
+            :title="orchReadOnly ? '编排文件目录只读，无法保存' : ''"
+            @click="saveOrchestration"
+          >
             {{ orchSaving ? '保存中…' : TERMS.saveToFile }}
           </button>
         </div>
@@ -508,6 +510,8 @@ const orchPanelRef = ref<HTMLElement | null>(null);
 const orchMaskRef = ref<HTMLElement | null>(null);
 const orchTextareaRef = ref<HTMLTextAreaElement | null>(null);
 const orchMoreOpen = ref(false);
+/** 编排文件目录是否可写（GET 返回 writable；缺省按可写，保存失败仍会给出只读文案） */
+const orchReadOnly = ref(false);
 
 function menuSync() {
   orchMoreOpen.value = false;
@@ -554,6 +558,7 @@ async function openOrchestration() {
     orchContent.value = data.content || '';
     orchBaseline.value = orchContent.value; // 记录打开时快照，供脏检查比对
     orchSummary.value = data.parsed || { contractCount: 0, fieldCount: 0, routingCount: 0 };
+    orchReadOnly.value = data.writable === false;
     orchOpen.value = true;
     /* 打开后把编辑区推回开头（2026-11-02 评审「第一行被裁掉上半截」）：useOverlay 会把焦点
        落到本框，而 v-model 落值后光标本就停在文末 → 浏览器滚到文件末尾（实测 scrollTop=11983），
@@ -715,12 +720,6 @@ html[data-theme='dark'] .note--info { color: var(--mk-badge-info-fg); }
 .frt__filter-count { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 600; font-variant-numeric: tabular-nums; }
 /* 禁用方向按钮的包裹层只负责挂 title（disabled 按钮不弹 tooltip） */
 .frt__dirwrap { display: inline-flex; }
-/* 两张卡视角说明（2026-11-11 困惑测试 #60） */
-.frt__scope { margin: 0 2px 10px; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-muted); }
-/* 角色图例（2026-11-11 困惑测试 #63）：中文徽章 + 英文口径一行对照 */
-.frt__legend { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 2px 12px; }
-.frt__legend-item { display: inline-flex; align-items: center; gap: 5px; }
-.frt__legend-id { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .frt__orch-label { margin: 10px 2px 4px; font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-muted); }
 /* 弹窗底部的整文件级动作收在「更多」里：菜单在底栏内向上展开（弹窗 overflow:hidden，
    向下展开会被裁掉） */
@@ -798,7 +797,6 @@ html[data-theme='dark'] .note--info { color: var(--mk-badge-info-fg); }
   text-overflow: ellipsis;
 }
 .frt__itemhead .mk-badge { flex: none; }
-.frt__itemspacer { flex: 1; min-width: 8px; }
 
 /* 含义：列表副行单行省略，完整文案在 title；保证每行等高、扫读节奏一致 */
 .frt__meaning {
@@ -845,16 +843,16 @@ html[data-theme='dark'] .note--info { color: var(--mk-badge-info-fg); }
 .frt__flag--accum { background: var(--mk-amber-bg); color: var(--mk-amber); }
 
 /* 编排弹窗值域速查条：视觉走 .note--info，本类只留排版 */
-.frt__orch-quick {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 14px;
-  margin-top: 8px;
-  color: var(--mk-muted);
-}
-.frt__orch-quick-title { font-weight: 800; color: var(--mk-blue-text); }
+.frt__orch-quick { margin: 0; padding: 8px 12px; color: var(--mk-muted); }
+.frt__orch-quick > summary { cursor: pointer; font-weight: 800; color: var(--mk-blue-text); }
+.frt__orch-quick > summary::marker { color: var(--mk-blue-text); }
+.frt__orch-quick-grid { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 6px; }
 .frt__orch-quick-item b { margin-right: 4px; color: var(--mk-ink); }
+.frt__orch-readonly { margin: 0; }
+/* 编排弹窗：YAML 是主体，给足宽高；body 纵向 flex 让编辑区吃掉剩余高度 */
+.frt__orch-panel { width: min(1100px, 96vw); height: min(90vh, 960px); }
+.frt__orch-panel .mk-modal__body { display: flex; flex-direction: column; gap: 10px; }
+.frt__orch-panel .frt__orch-textarea { flex: 1 1 auto; min-height: 320px; }
 
 @media (min-width: 2000px) {
   .frt__filter-count { font-size: var(--mk-fs-micro); }

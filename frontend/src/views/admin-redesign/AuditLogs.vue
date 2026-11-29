@@ -29,12 +29,13 @@
          页签下才是筛选头与表体。
          2026-11-02 评审：三张与失败同源的卡（失败记录 / 失败率 / 失败动作）同一套着色，
          此前「失败动作」是白字，同排三个读数用两种强调方式。 -->
-    <section class="mk-kpi-grid" aria-label="审计日志统计" :aria-busy="statsLoading || undefined">
-      <!-- 2026-11-22 审计 P2：stats 随 keyword/timeRange/success 筛选同口径变化，此前无任何
-           标注——筛「仅成功」后失败率 0% 会被读成平台级结论。有筛选时给口径披露行。 -->
-      <p v-if="statsFilterActive" class="al-kpi-scope" role="note">
-        统计跟随当前筛选（{{ statsFilterSummary }}），清空筛选后统计全部记录
-      </p>
+    <!-- 2026-11-22 审计 P2：stats 随筛选同口径变化。2026-11-29 降噪：披露行收进 KPI 区 title。 -->
+    <section
+      class="mk-kpi-grid"
+      aria-label="审计日志统计"
+      :aria-busy="statsLoading || undefined"
+      :title="statsFilterActive ? `统计跟随当前筛选（${statsFilterSummary}），清空筛选后统计全部记录` : undefined"
+    >
       <MkKpi
         label="记录总数"
         :value="statsLoading || (statsError && !total) ? '—' : total.toLocaleString()"

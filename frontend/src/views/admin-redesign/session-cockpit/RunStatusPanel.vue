@@ -73,7 +73,7 @@
           :options="ADV_OPTIONS"
           :disabled="flagsSaving"
           aria-label="建议处置"
-          title="完成时带回重排建议时，按学员视角记录的处置动作（只留痕，不执行重排）"
+          title="完成时带回重排建议时，按学习者视角记录的处置动作（只留痕，不执行重排）"
           @change="emit('saveFlags')"
         />
       </label>

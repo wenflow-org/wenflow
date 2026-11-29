@@ -89,7 +89,7 @@ export function levelLabel(xp: number): string {
  * 注意：OpsContent 的「入门/进阶/高阶」是路径难度枚举、VirtualProfile 的四级枚举是
  * 虚拟学习者知识水平（零基础/入门/中级/进阶）——均为别的域，不归本词表管。
  */
-const LEVEL_WORDS: Record<string, string> = { beginner: '入门', intermediate: '进阶', advanced: '高级' }
+const LEVEL_WORDS: Record<string, string> = { beginner: '入门', intermediate: '进阶', advanced: '高级', unknown: '未自述' }
 
 /** currentLevel 英文枚举 → 中文等级词汇（唯一出处）；空值出空串、未知值原样透传（存量库里有 'L1' 等历史值） */
 export function levelWordZh(level?: string | null): string {
@@ -102,7 +102,8 @@ export function levelWordZh(level?: string | null): string {
  * 生成侧修好只对新快照生效，存量快照仍是脏的，而这一处正是读者直接读到的正文。
  * 两条清洗都只针对已知的生成瑕疵，不改写语义：
  *  ① 段间拼接留下的句读连排「。；」→ 「。」（生成侧已改为拼前削句读）；
- *  ② 裸露的等级英文枚举（beginner / intermediate / advanced）→ 中文等级词汇（levelWordZh 同一词表）。
+ *  ② 裸露的等级英文枚举（beginner / intermediate / advanced / unknown）→ 中文等级词汇
+ *     （levelWordZh 同一词表；unknown 表示目标对话里未自述，不写成英文字面）。
  *
  * 2026-11-11 排版补丁（中文正文可读性）：生成文本里「第3阶段」「FSRS评分」这类中英文/数字
  * 直接相贴，读起来挤；统一在汉字与半角字母数字之间补一个空格，并把紧跟汉字的半角 ,;.
@@ -113,7 +114,7 @@ export function tidyNarrativeText(text?: string | null): string {
   if (!s) return ''
   return s
     .replace(/[。．.]\s*；/g, '。')
-    .replace(/(?<![A-Za-z])(beginner|intermediate|advanced)(?![A-Za-z])/gi, (m) => levelWordZh(m))
+    .replace(/(?<![A-Za-z])(beginner|intermediate|advanced|unknown)(?![A-Za-z])/gi, (m) => levelWordZh(m))
     .replace(/([\u4e00-\u9fff])([A-Za-z0-9])/g, '$1 $2')
     .replace(/([A-Za-z0-9%])([\u4e00-\u9fff])/g, '$1 $2')
     .replace(/([\u4e00-\u9fff]),/g, '$1，')

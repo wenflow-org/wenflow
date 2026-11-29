@@ -25,7 +25,7 @@
            错误态。子面板通过 error-change 上报，宿主统一接管重试；否则同一次后端失败会同时
            出现「接入通道读取失败」「模型配置读取失败」与「配置读取失败」三套文案。 -->
       <div v-if="panelFailure" class="mk-alert mk-alert--row" role="alert">
-        <span class="mk-alert__msg">{{ panelFailureText }}：列表为空不代表未配置</span>
+        <span class="mk-alert__msg" title="读取失败时列表为空，不代表未配置（可能只是没读到）。">{{ panelFailureText }}</span>
         <button type="button" class="mk-alert__btn" @click="retryAll">重试</button>
       </div>
 
@@ -47,7 +47,16 @@
             <span v-else-if="connReady" class="mk-badge mk-badge--ok" title="地址与密钥齐全，可以测试连接">已就绪</span>
             <span v-else class="mk-badge mk-badge--warn" :title="connMissingText">待配置</span>
           </div>
-          <div class="mk-card__head-right ac-conn-summary">
+          <div class="mk-card__head-right ac-conn__acts">
+            <button type="button" class="mk-btn mk-btn--sm" :disabled="testing || configUnknown || !form.apiUrl.trim()" @click="testConn">{{ testing ? '测试中…' : '测试连接' }}</button>
+            <!-- 2026-11-09 设计语言收敛：打开配置弹窗这类「开关」一律 mk-link
+                 （会改服务状态的命令才走 mk-btn--sm：测试连接 / 保存），
+                 与向量 / 重排卡头里的「连接配置」同一形态。 -->
+            <button type="button" class="mk-link" @click="openConnDialog">连接配置</button>
+          </div>
+          <!-- 2026-11-29 走查：地址与密钥状态独立成第二行（原先和标题、按钮挤同一行，
+               卡被压成一条细横条，读起来不像「全局默认通道」）。 -->
+          <div class="ac-conn-summary">
             <span class="ac-conn-summary__chan">默认全局通道</span>
             <span class="ac-conn-summary__dot" aria-hidden="true">·</span>
             <!-- 只给主机：完整地址（含路径 / 查询）进 title 与弹窗，收起态不再拖一条长 URL
@@ -55,11 +64,6 @@
             <span class="mono ac-conn-summary__addr" :title="configUnknown ? '配置读取失败，地址未知' : (form.apiUrl || '未配置服务地址')">{{ configUnknown ? '配置读取失败' : summaryHost }}</span>
             <span class="ac-conn-summary__dot" aria-hidden="true">·</span>
             <span class="ac-conn-summary__key">{{ configUnknown ? '密钥状态未知' : (keySet ? '密钥已配置' : '未配置密钥') }}</span>
-            <button type="button" class="mk-btn mk-btn--sm" :disabled="testing || configUnknown || !form.apiUrl.trim()" @click="testConn">{{ testing ? '测试中…' : '测试连接' }}</button>
-            <!-- 2026-11-09 设计语言收敛：打开配置弹窗这类「开关」一律 mk-link
-                 （会改服务状态的命令才走 mk-btn--sm：测试连接 / 保存），
-                 与向量 / 重排卡头里的「连接配置」同一形态。 -->
-            <button type="button" class="mk-link" @click="openConnDialog">连接配置</button>
           </div>
         </div>
       </section>
@@ -88,7 +92,7 @@
                         :type="keyVisible ? 'text' : 'password'"
                         v-model="form.apiKey"
                         autocomplete="new-password"
-                        :placeholder="keySet ? '留空 = 沿用已配置' : '输入 API Key'"
+                        :placeholder="keySet ? '留空则沿用已配置' : '输入 API Key'"
                         @input="markDirty('conn')"
                       />
                       <button
@@ -144,7 +148,7 @@
                 type="button"
                 class="mk-btn mk-btn--primary ac-conn__save"
                 :disabled="saving || fetching || !form.apiUrl.trim() || (!connDirty && !needsSetup)"
-                :title="connDirty || needsSetup ? '保存地址与密钥（会同时落盘重试策略）' : '没有未保存的改动'"
+                :title="connDirty || needsSetup ? '保存连接配置（同时保存重试策略）' : '没有未保存的改动'"
                 @click="saveConn"
               >{{ saving || fetching ? '保存中…' : (needsSetup ? '保存并获取模型' : '保存连接配置') }}</button>
             </div>
@@ -167,22 +171,18 @@
         @fetch-upstream="onFetchClick"
         @set-default="onSetDefault"
         @remove-model="onModelRemoved"
+        @changed="persistCatalogSilently"
       >
         <!-- 连接状态与「修改连接」都已上移页顶的服务连接卡（2026-11-07）：本卡不重复
              呈现通道事实，卡头只留「＋ 添加模型」。 -->
         <template #head-status />
 
-        <!-- 上游清单的落盘状态：此前只有一枚「未保存」贴在第 1 行上方，被读成
-             「第 1 行有未保存改动 / 设为默认没生效」。这里把主语写全（本次拉取的清单），
-             并给出唯一的解法按钮——不用再去弹窗里找「重新获取」。 -->
+        <!-- 上游清单只在上游拉取失败时留一行错误；「清单未保存 / 保存清单」
+             整层已撤（2026-11-29）：拉取成功即静默缓存，确认引入时随连接一起落库，
+             不再让一次引入留下两段提交状态。 -->
         <template #models-meta>
-          <p v-if="(fetchError && !models.length) || hasUnsavedModels" class="ac-models-meta ac-models__line">
-            <span v-if="fetchError && !models.length" :title="`错误原文：${fetchError}`">获取失败，请检查服务地址与密钥</span>
-            <template v-if="hasUnsavedModels">
-              <span class="mk-badge mk-badge--warn">清单未保存</span>
-              <span class="ac-models__save-hint">本次拉到的 {{ models.length }} 个模型还没落盘</span>
-              <button type="button" class="mk-link" :disabled="saving" @click="saveModelList">保存清单</button>
-            </template>
+          <p v-if="fetchError && !models.length" class="ac-models-meta ac-models__line">
+            <span :title="`错误原文：${fetchError}`">获取失败，请检查服务地址与密钥</span>
           </p>
         </template>
       </ModelProvidersPanel>
@@ -360,16 +360,23 @@ async function saveConn(): Promise<void> {
 }
 
 /**
- * 只保存「本次拉到的模型清单」（2026-11-07）：
- * 主列表上方那枚徽章此前只有一句「未保存」，唯一的解法藏在弹窗的「重新获取」里，
- * 等于把一次点击变成一次寻路。现在徽章旁边直接给这枚动作。
- * saveGroups 只提交处于脏位的域，所以这里先立 conn 脏位——清单的归属规则本就挂在连接上。
+ * 模型注册表发生增删改后，把这次拉到的上游清单静默补进连接配置（2026-11-29）。
+ *
+ * 清单只服务「这台机器上次看到上游有什么」，不是运行时路由真源；它不该成为一个
+ * 要用户单独点「保存清单」的提交状态。引入成功即视为这次连接的清单也确认了：
+ * 只有「清单来自当前表单地址」且「与库里的 availableModels 不同」时才提交，
+ * 换地址后未重拉 / 清单未变化都不写。
+ *
+ * 失败不阻断引入（模型已经写进注册表）：saveGroups 会弹出错误，用户可稍后重新获取。
  */
-async function saveModelList(): Promise<void> {
+async function persistCatalogSilently(): Promise<void> {
   if (saving.value || !models.value.length) return
+  if (fetchedModelsEndpoint.value !== form.apiUrl.trim()) return
+  const saved = cfg.value?.availableModels ?? []
+  const unchanged = models.value.length === saved.length && models.value.every((m, i) => m === saved[i])
+  if (unchanged) return
   markDirty('conn')
-  const ok = await saveGroups(['conn'], { silent: true })
-  if (ok) toast.success(`已保存模型清单（${models.value.length} 个）`)
+  await saveGroups(['conn'], { silent: true })
 }
 
 /** 清单是不是过期：拉来的那批属于另一个地址（换了地址但还没重拉），先用旧的选模型会挂错端点 */
@@ -572,24 +579,12 @@ onBeforeUnmount(() => {
 
 const models = computed(() => fetchedModels.value)
 
-/**
- * 当前清单是否已落盘（F8-2）：拉取只写本页内存 ref，只有随「保存连接」进 availableModels 才持久化。
- * 判定条件与 saveGroups 的归属规则（`fetchedModelsEndpoint === form.apiUrl` 才携带）严格对齐——
- * 即「下一次保存连接会落盘、但后端现值还不是它」时才提示，避免改地址未拉取时误报。
- */
-const hasUnsavedModels = computed(() => {
-  if (!models.value.length) return false
-  if (fetchedModelsEndpoint.value !== form.apiUrl.trim()) return false
-  const saved = cfg.value?.availableModels ?? []
-  return models.value.length !== saved.length || models.value.some((m, i) => m !== saved[i])
-})
-
 /* 2026-10-21 用户走查：平台模型按 Skill 配置，默认路由三行退役（含解析读数与「未登记」警示）。
    2026-10-28 用户「这一块彻底不要了」：平台默认 / 思考 / 结构化输出整块也撤出，
    生成参数只保留在单个模型的编辑里。 */
 /* modelListTitle / routeTitle 两个说明 computed 随页首 KPI 带一并删除（2026-10-14）：
-   它们只喂过那三块 MkKpi 的 title。对应的诚实性提示改由卡内承接——模型清单卡的
-   「本次拉取未保存」徽标 + 持久化说明行、路由行的逐条 title。 */
+   它们只喂过那三块 MkKpi 的 title。对应的诚实性提示改由卡内承接——模型清单卡的上游
+   拉取失败行、路由行的逐条 title；清单落盘状态不再单独上屏（2026-11-29）。 */
 /* 2026-10-04 状态条退役：页头红/黄/绿基调 statusTone 随状态条整块删除（读取失败信号由
    接入卡内 mk-alert + KPI 卡「—」读数承载，不再有整页基调色） */
 /* 连接读数只留异常（2026-11-07）：原来这一带有整枚「上次获取模型：N 前成功」徽标，
@@ -897,10 +892,19 @@ async function resetConfig() {
    连接细节（地址 / 密钥 / 重试策略）收进「配置服务连接」弹窗，不再在页面流里原地展开大表单
    （2026-11-09 用户「隐藏具体 URL 和参数细节」）。 */
 .ac-conn { flex: none; }
-.ac-conn__head { flex-wrap: wrap; gap: 8px 16px; }
+/* 2026-11-29 走查：头部分两行——① 标题 + 状态 + 操作；② 地址 / 密钥状态。
+   原先四件挤一行，卡被压成细横条；收窄版心后两行结构才立得住。 */
+.ac-conn__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 16px;
+}
+.ac-conn__acts { display: flex; align-items: center; gap: 12px; }
 .ac-conn__id { display: flex; align-items: center; gap: 8px; min-width: 0; }
-/* 摘要行：通道名 + 地址主机 + 密钥状态不折行，两枚动作贴右 */
+/* 摘要行：通道名 + 地址主机 + 密钥状态不折行，独占第二行 */
 .ac-conn-summary {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -921,8 +925,9 @@ async function resetConfig() {
 .ac-conn-summary__key { color: var(--mk-muted); font-size: var(--mk-fs-micro); white-space: nowrap; }
 /* 配置弹窗：小号窗，不随全站 .mk-modal__panel 的 480→900 在宽屏上长到半屏（两类名提权，压过断点里的基类规则） */
 .ac-conn-dlg.mk-modal__panel { width: min(560px, 100%); max-width: none; }
-/* 地址与密钥并排：竖着排是这个宽度下最费的两行 */
-.ac-conn-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+/* 2026-11-29 走查：地址与密钥各占一整行——并排时 URL 被截断、两串长值挤在 560px 里。
+   三个数字策略仍一行三列（短值，并排可读）。 */
+.ac-conn-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .ac-conn-policy {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -940,8 +945,9 @@ async function resetConfig() {
 }
 /* 表单脚：保存常驻（无改动时禁用）+ 一句口径说明 + 贴右端的危险动作 */
 .ac-conn__foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-/* 危险动作与主按钮拉开距离（准则 2）：中间留出的空白就是防误触的那段距离 */
-.ac-conn__danger { margin-left: auto; white-space: nowrap; }
+/* 危险动作贴左端（2026-11-29 修正：原 margin-left:auto 把整组推到右侧，
+   重置与取消/保存紧挨着）；右侧留给取消 + 保存。 */
+.ac-conn__danger { margin-right: auto; white-space: nowrap; }
 
 .ac-key-wrap { display: grid; gap: 4px; min-width: 0; }
 .ac-key-input-row { display: flex; align-items: center; gap: 6px; }
@@ -972,8 +978,6 @@ async function resetConfig() {
 /* 上游清单关系句（2026-10-16 用户走查重排）：原 30+ 枚模型胶囊（.ac-models/.ac-model）退役——
    与下方登记表并列成两份模型名单，被读成「同一件事说两遍」。现在只说关系，逐个名字在登记表折叠里。 */
 .ac-models__line { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.6; }
-/* 清单未落盘：把「哪些模型、多少个、怎么存」写全，紧挨着给按钮（2026-11-07） */
-.ac-models__save-hint { color: var(--mk-muted); font-size: var(--mk-fs-micro); min-width: 0; }
 /* 上游对齐条（2026-10-20 从连接块搬进模型清单块）：嵌在模型标题行里只占一行读数，
    与「模型 N 个」并排（2026-10-24 走查：不再在表头之上单起一行） */
 .ac-models-meta {

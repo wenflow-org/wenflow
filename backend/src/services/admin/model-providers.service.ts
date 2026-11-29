@@ -28,6 +28,7 @@ import {
   reloadLlmProvidersIfChanged,
   resolveConfigPath
 } from '../../config/models.config';
+import { resolveModelPreset } from '../../config/model-presets';
 import {
   deleteProviderSecret,
   providerSecretSummary,
@@ -527,7 +528,15 @@ const MODEL_KEY_ORDER = [
 ];
 
 function buildModelEntry(input: ModelInput, existing: Record<string, unknown> | null): Record<string, unknown> {
-  const merged: Record<string, unknown> = { ...(existing ?? {}) };
+  /* 新增时先铺只读预设（已知模型族的能力 / 限额 / 已核对价格）；
+     显式入参随后逐字段覆盖，已有模型不套预设（编辑不能被预设回填改写）。 */
+  const preset = existing ? null : resolveModelPreset(String(input.id ?? ''));
+  const merged: Record<string, unknown> = { ...(preset ?? {}), ...(existing ?? {}) };
+  if (input.supportsThinking === false && input.reasoningEfforts === undefined && input.supportsReasoningEffort === undefined) {
+    /* 调用方明确说「不支持思考」时，预设里的挡位必须一起撤掉，
+       否则会落成「有挡位但 supportsThinking=false」被下面的对账拒绝。 */
+    delete merged.reasoningEfforts;
+  }
   if (input.label !== undefined) {
     const label = String(input.label).trim();
     if (label) merged.label = label;

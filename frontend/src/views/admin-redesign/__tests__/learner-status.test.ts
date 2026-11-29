@@ -1,7 +1,7 @@
 /**
  * 学习状态页审计回归（2026-11-09）：
  *  - 表格底部不再腰斩（渐隐遮罩 + 留白，CSS 层面保证）
- *  - 卡头多余 ⋯ 已移除，全页只留行内一个溢出入口（重算 / 全部重算）
+ *  - 卡头多余 ⋯ 已移除；批量「全部重算」归工具栏，行内 ⋯ 只留单人「重算」
  *  - 每行统一两行结构：姓名 + 副行（邮箱，无邮箱退回截断 user id）
  *  - 当前进度主标题规则：活跃任务显任务名；无活跃任务但有兜底路径（已下线等）显路径状态，
  *    有历史完成时副注「历史进度 N%（完成/总数）」；无路径显「未开始」
@@ -140,26 +140,78 @@ describe('每行副行统一两行结构（审计 #3）', () => {
   });
 });
 
-describe('卡头多余溢出入口已移除（审计 #2）', () => {
-  it('卡头无独立 ⋯，全页只留行内一个溢出入口，且含全部重算', async () => {
+describe('批量动作归工具栏，行内只做本行（2026-11-29 B 端表格基线）', () => {
+  it('「全部重算」在卡头搜索框旁；行内 ⋯ 只保留单人「重算」', async () => {
     liveLearners.value = [
       lr({ userId: 'a', name: '甲', currentTask: '任务A', pathTitle: '路径A' }),
       lr({ userId: 'b', name: '乙', currentTask: '任务B', pathTitle: '路径B' })
     ];
     const w = mount(LearnerCenter);
     await settle();
-    // 卡头右组不再有 ⋯ 菜单
+    // 卡头右组不再有 ⋯ 菜单；批量动作作为独立次级按钮挨着搜索框
     expect(w.find('.mk-card__head .mk-menu').exists()).toBe(false);
     expect(w.find('.mk-card__head .mk-menu__btn').exists()).toBe(false);
-    // 行内 ⋯ 仍在，且打开后同时含「重算」与「全部重算（当前筛选）」
+    const allBtn = w.findAll('.mk-card__head-right button').find((b) => b.text() === '全部重算');
+    expect(allBtn).toBeTruthy();
+    expect(allBtn!.classes()).toContain('mk-btn');
+    // 行内 ⋯ 仍在，但只含针对当前用户的「重算」，不再复述批量动作
     const rowMenuBtn = w.find('tbody tr .mk-actions .mk-menu__btn');
     expect(rowMenuBtn.exists()).toBe(true);
     await rowMenuBtn.trigger('click');
     await nextTick();
     const pop = w.find('.mk-menu__pop');
     expect(pop.exists()).toBe(true);
-    expect(pop.text()).toContain('重算');
-    expect(pop.text()).toContain('全部重算（当前筛选）');
+    expect(pop.findAll('.mk-menu__item').map((b) => b.text())).toEqual(['重算']);
+    w.unmount();
+  });
+});
+
+describe('列设置（2026-11-29 五张列表统一）', () => {
+  it('学习者列是主体标识：锁定不可藏，其余维度仍可勾选', async () => {
+    liveLearners.value = [lr({ userId: 'a', name: '甲', currentTask: '任务A', pathTitle: '路径A' })];
+    const w = mount(LearnerCenter);
+    await settle();
+    await w.find('.mk-cols__trigger').trigger('click');
+    const user = w.findAll('.mk-cols__item').find((l) => l.text().includes('学习者'))!;
+    expect(user.classes()).toContain('mk-cols__item--locked');
+    expect((user.find('input').element as HTMLInputElement).checked).toBe(true);
+    expect(user.find('input').attributes('disabled')).toBeDefined();
+    const progress = w.findAll('.mk-cols__item').find((l) => l.text().includes('当前进度'))!;
+    expect(progress.classes()).not.toContain('mk-cols__item--locked');
+    w.unmount();
+    localStorage.removeItem('wf_learner_hidden_cols_v3');
+  });
+});
+
+describe('可见动作等长（2026-11-29）', () => {
+  it('未开始账号显示「发邀请」，与「发提醒」同宽，右对齐不再参差', async () => {
+    liveLearners.value = [
+      lr({ userId: 'a', name: '未开始', currentTask: '', pathTitle: '' }),
+      lr({ userId: 'b', name: '在学', currentTask: '任务B', pathTitle: '路径B' })
+    ];
+    const w = mount(LearnerCenter);
+    await settle();
+    const invites = w.findAll('tbody .mk-actions .mk-link').map((b) => b.text());
+    expect(invites).toContain('发邀请');
+    expect(invites).toContain('发提醒');
+    expect(invites).not.toContain('邀请开启学习');
+    w.unmount();
+  });
+});
+
+describe('操作列统一保留「详情」（2026-11-29）', () => {
+  it('普通行与测试账号行的第一个动作都是「详情」', async () => {
+    liveLearners.value = [
+      lr({ userId: 'a', name: '普通学员', currentTask: '任务A', pathTitle: '路径A' }),
+      lr({ userId: 'b', name: '测试账号', currentTask: '任务B', pathTitle: '路径B', isTestAccount: true })
+    ];
+    const w = mount(LearnerCenter);
+    await settle();
+    for (const name of ['普通学员', '测试账号']) {
+      const row = w.findAll('tbody tr').find((r) => r.text().includes(name))!;
+      const first = row.find('.mk-actions button');
+      expect(first.text(), `${name} 的操作列应以「详情」开头`).toBe('详情');
+    }
     w.unmount();
   });
 });
@@ -192,7 +244,7 @@ describe('数据覆盖率 KPI 副注（审计 #3）', () => {  it('卡面带 X/Y
     // 2026-11-11 全站打磨：1280 宽六卡一排时完整句会被卡右侧裁掉，副注只留 X/Y 位；
     // 完整口径仍在卡根 title（悬停 / 读屏可达）。
     expect(note.text()).toBe('2/3 位');
-    expect(cov.attributes('title')).toContain('有学习任务且测得置信度的用户 2 / 已加载 3 位');
+    expect(cov.attributes('title')).toContain('有学习任务且测得置信度的学习者 2 / 已加载 3 位');
     w.unmount();
   });
 });

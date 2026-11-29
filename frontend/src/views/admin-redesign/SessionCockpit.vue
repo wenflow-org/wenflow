@@ -150,7 +150,7 @@
         <template v-if="realAdvisory.title">{{ realAdvisory.title }}<template v-if="realAdvisory.text"> · </template></template>{{ realAdvisory.text }}
       </span>
       <!-- 学员处置（2026-10-21）：v0 只留痕，座舱如实展示「保留/稍后再看/预览过」 -->
-      <span v-if="learnerAdvisoryResponse" class="mk-badge mk-badge--muted" :title="`学员处置记录时间：${learnerAdvisoryResponse.at || '未记录'}`">学员处置 · {{ learnerAdvisoryResponse.label }}</span>
+      <span v-if="learnerAdvisoryResponse" class="mk-badge mk-badge--muted" :title="`学习者处置记录时间：${learnerAdvisoryResponse.at || '未记录'}`">学习者处置 · {{ learnerAdvisoryResponse.label }}</span>
       <button
         type="button"
         class="mk-link cp-advisory__toggle"
@@ -403,17 +403,22 @@
             <MkSkeleton v-if="!session" variant="rows" :count="3" :h="36" :radius="8" />
             <template v-else>
               <article v-for="(message, index) in goalConversationMessages" :key="`goal-${index}`" class="cp-transcript__message" :class="message.role === 'assistant' ? 'is-teacher' : (isRealMode ? 'is-learner is-real-learner' : 'is-learner')">
-                <header class="cp-msg__head">
-                  <span>{{ message.role === 'assistant' ? '平台目标' : isRealMode ? '学习者' : '虚拟学习者' }}</span>
-                  <time
-                    v-if="message.at"
-                    class="cp-msg__time"
-                    :datetime="message.at"
-                    :title="msgStamp(message.at)"
-                  >{{ msgClock(message.at) }}</time>
-                </header>
-                <!-- 模型输出是 markdown（代码围栏/行内代码/粗体）：按产品同一套 markdown-it + DOMPurify 渲染 -->
-                <div class="cp-transcript__content" v-html="renderAiMessageHtml(message.content)"></div>
+                <!-- 2026-11-29：头部与正文原先是 article 的两个 flex 子项，长回复会把左侧
+                     「平台目标 + 时刻」压成一行一字。包进 cp-msg__body（与课堂转录同构），
+                     角色行独占第一行、正文在下方，不再被正文宽度挤压。 -->
+                <div class="cp-msg__body">
+                  <header class="cp-msg__head">
+                    <span>{{ message.role === 'assistant' ? '平台目标' : isRealMode ? '学习者' : '虚拟学习者' }}</span>
+                    <time
+                      v-if="message.at"
+                      class="cp-msg__time"
+                      :datetime="message.at"
+                      :title="msgStamp(message.at)"
+                    >{{ msgClock(message.at) }}</time>
+                  </header>
+                  <!-- 模型输出是 markdown（代码围栏/行内代码/粗体）：按产品同一套 markdown-it + DOMPurify 渲染 -->
+                  <div class="cp-transcript__content" v-html="renderAiMessageHtml(message.content)"></div>
+                </div>
               </article>
               <MkEmptyState
                 v-if="!goalConversationMessages.length"
@@ -481,7 +486,7 @@
               </header>
               <p v-if="m.subject" class="cp-mat__subject">{{ m.subject }}</p>
               <p v-if="m.overview" class="cp-mat__overview">{{ m.overview }}</p>
-              <p v-else-if="!m.hasBrief" class="cp-mat__none">尚未生成资料理解摘要，在目标对话或路径首次用到该资料时自动生成</p>
+              <p v-else-if="!m.hasBrief" class="cp-mat__none" title="在目标对话或路径首次用到该资料时自动生成。">尚未生成资料理解摘要</p>
               <div v-if="m.concepts.length" class="cp-mat__chips">
                 <span v-for="c in m.concepts" :key="c" class="mk-badge mk-badge--sm mk-badge--muted">{{ c }}</span>
               </div>
@@ -613,7 +618,7 @@
                       <span
                         v-if="!entry.checkpoint.options?.length && entry.checkpoint.selectedOptionIds?.length"
                         class="cp-checkpoint__tag"
-                      >学员选择 {{ entry.checkpoint.selectedOptionIds.join('、') }}</span>
+                      >学习者选择 {{ entry.checkpoint.selectedOptionIds.join('、') }}</span>
                     </div>
                     <p class="cp-checkpoint__q">{{ entry.checkpoint.question || entry.checkpoint.title || '（无题干）' }}</p>
                     <ul v-if="entry.checkpoint.options?.length" class="cp-checkpoint__opts" aria-label="选项">
@@ -625,7 +630,7 @@
                       >
                         <span class="cp-checkpoint__opt-id">{{ opt.id || String.fromCharCode(65 + oi) }}.</span>
                         <span class="cp-checkpoint__opt-text">{{ opt.text || '（选项文本缺失）' }}</span>
-                        <span v-if="isPickedOption(entry.checkpoint, opt.id)" class="cp-checkpoint__opt-mark">学员选择</span>
+                        <span v-if="isPickedOption(entry.checkpoint, opt.id)" class="cp-checkpoint__opt-mark">学习者选择</span>
                       </li>
                     </ul>
                   </div>
@@ -756,8 +761,12 @@
                     </span>
                   </div>
                   <div class="cp-lesson-wrapup__body">
-                    <p v-if="lessonWrapup.degraded" class="cp-lesson-wrapup__notice">
-                      本节课未完整结束（超时或提前中断），以下仅保留基础学习记录。完整练习建议与课堂评价未生成。
+                    <p
+                      v-if="lessonWrapup.degraded"
+                      class="cp-lesson-wrapup__notice"
+                      title="超时或提前中断会使总结降级：仅保留基础学习记录，完整练习建议与课堂评价不生成。"
+                    >
+                      本节总结为降级版（未完整结束）
                     </p>
                     <!-- 主题摘要 / 学习评估（2026-10-12 走查）：门槛读这两个字段、卡身却从未渲染——
                          真实课堂的 wrapup 恰好只有这几项，此前卡显示「✓ 本课总结」但正文空空 -->
@@ -1230,7 +1239,7 @@ import { useCockpitAutopilot, autopilotDriverLine } from './cockpitAutopilot'
 /* ---------- 文案单源（R6 同文件复读治理）：同一句用户可见文案只在此定义一次，模板/脚本就地引用 ---------- */
 const WRAPUP_READY_NOTE = ''
 const WRAPUP_FINAL_NOTE = '全部课程完成后，可在控制台生成终局总结（学习目标、评估、知识掌握）。'
-const WRAPUP_NOT_STARTED_NOTE = '尚未开始学习，生成路径并启动教学后这里会展示进度。'
+const WRAPUP_NOT_STARTED_NOTE = '尚未开始学习。'
 const REFEREE_TRACE_LABEL = '裁判诊断 ·'
 const PRIVATE_STATE_TRACE_LABEL = '角色内部状态 ·'
 const MATERIAL_TRUNC_NOTE = '全文超长，仅展示前 20 万字。完整正文仍在服务端存档。'
@@ -1413,10 +1422,16 @@ const manualStopped = computed(() =>
    整包搬进 learning 分支再落 failed；teaching 分支仍是 active 态，不能读那边） */
 const teachingTimedOut = computed(() =>
   normalized(asRecord(asRecord(stageResults.value.learning).taskRuntime).status) === 'timeout')
-/* 暂停标志：pause API 设 stageResults.teaching.paused = true（与 VirtualProfile 的读取位置一致） */
+/* 暂停标志（2026-11-29 修正）：历史 pause API 写 stageResults.teaching.paused=true，
+   真实会话控制台则把暂停落在 runtime.status / stageStatus.learning.status = 'paused'。
+   此前只认前两处布尔字段，列表状态「已暂停」进详情后仍读成「进行中」。
+   paused:true 与 status:'paused' 两种写法都收，避免不同入口载荷不一致。 */
 const isPaused = computed(() =>
   learningResult.value.paused === true
   || stageStatus.value.learning?.paused === true
+  || normalized(stageStatus.value.learning?.status) === 'paused'
+  || normalized(runtime.value.status) === 'paused'
+  || normalized(asRecord(stageResults.value.learning).status) === 'paused'
 )
 
 const statusTitle = computed(() => {
@@ -2536,15 +2551,24 @@ function isCurrentStage(st: StageKey): boolean {
    当前阶段永远用序号 + 描边表示，对勾只留给真的走过的阶段。 */
 function stepState(st: StageKey): 'done' | 'active' | 'idle' {
   if (isCurrentStage(st)) return 'active'
+  /* 2026-11-29 口径统一：课堂已收尾但一节课都没学完（已学完 0/N）时不再打绿勾。
+     同一会话从「教学会话」进来显示进行中、从「目标对话 / 学习路径」进来却打勾，
+     根因就是这里只看了阶段指针；现在内容轴没有完成课时，就按「已收尾但未完成」的
+     active 态呈现（副标仍由 stepMeta 报「课堂已收尾 · 已学完 0/N 课」）。 */
+  if (st === 'learning' && stageDone(st) && doneLessonCount.value === 0) return 'active'
   if (stageDone(st)) return 'done'
   if (stageActive(st)) return 'active'
   return 'idle'
 }
 function stepMeta(st: StageKey) {
+  // 暂停是运营可见的运行态：当前阶段优先报「已暂停」，不被同阶段的收尾读数盖掉
+  if (isCurrentStage(st) && isPaused.value) return '已暂停'
   if (stageDone(st)) return stageProgress(st) || '已完成'
   // D8（2026-10-22 拍板 A）：终态会话的当前阶段不能继续写「进行中」——
   // 已放弃/失败的会话停在 Path 时读起来像还在跑；勾与色不变，只改副标。
-  if (stageActive(st)) return isTerminal.value ? '中断' : '进行中'
+  // 2026-11-29：暂停是运营可见的运行态，阶段条也必须写「已暂停」，
+  // 不能一边列表写已暂停、一边详情写进行中。
+  if (stageActive(st)) return isTerminal.value ? '中断' : isPaused.value ? '已暂停' : '进行中'
   return '待进入'
 }
 /** 阶段瓦片的悬停说明（2026-11-11）：1280 宽下阶段名/读数可能被省略号截断，

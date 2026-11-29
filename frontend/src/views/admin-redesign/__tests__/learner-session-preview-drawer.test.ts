@@ -73,7 +73,7 @@ describe('LearnerSessionPreviewDrawer', () => {
     expect(w.text()).toContain('掌握基线条件')
     expect(w.text()).toContain('我不懂递归')
     expect(w.text()).toContain('先看基线条件')
-    expect(w.text()).toContain('学员')
+    expect(w.text()).toContain('学习者')
     expect(w.text()).toContain('老师')
     // 2026-11-11：时间统一 YYYY-MM-DD HH:mm（不再用 cockpitFormat.formatTime 的 2026/11/10 …）
     expect(w.find('.ld-sess-msg__time').text()).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)

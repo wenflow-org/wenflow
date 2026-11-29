@@ -172,7 +172,7 @@
         v-model:page="recPage"
         v-model:pageSize="recPageSize"
         :total="recRowEntries.length"
-        note="共 N 条 = 登记册全量，分组表头不计入条数、跨页不重复计"
+        title="共 N 条 = 登记册全量，分组表头不计入条数，跨页不重复计"
       />
       <div v-if="recReport.orphanRegistrations.length" class="sk-rec-orphans">
         <strong title="登记册已删除/不存在，但注册记录仍残留">失效注册残留</strong>

@@ -355,7 +355,7 @@
             <MkEmptyState
               v-else
               title="暂无能力维度评分"
-              description="这个画像只有知识水平与性格偏好，还没有可计量的能力维度。"
+              description="还没有可计量的能力维度。"
               compact
             />
           </div>
@@ -501,7 +501,7 @@
             <!-- 口径披露（#76）：表内只渲染有记忆痕迹的概念（后端按保留率排序截断到 8 条），
                  与卡头「共 N 条」的四桶合计不同源时，这里写明差别 -->
             <p v-if="memoryPoolRows.length && memoryCount > memoryPoolRows.length" class="vp-memory__pool-note">
-              仅展示有记忆痕迹的最近 {{ memoryPoolRows.length }} 个概念（按当前保留率排序），总数见卡头。账号级完整明细（跨路径 / 归并建议）见「记忆与复习」。
+              仅展示有记忆痕迹的最近 {{ memoryPoolRows.length }} 个概念，总数见卡头。账号级完整明细（跨路径 / 归并建议）见「记忆与复习」。
             </p>
 
             <!-- 记忆保持曲线（Q2/Q8）：到期 / 已掌握概念的保留率随天数衰减 -->
@@ -583,7 +583,7 @@
           <MkEmptyState
             v-else-if="isLive && !stories.length"
             title="故事池为空"
-            description="还没有为这个虚拟学习者生成故事。生成故事后，故事会按状态列在这里并用于驱动学习。"
+            description="还没有为这个虚拟学习者生成故事。"
             compact
           />
           <!-- 卡内列表筛选后 0 行 / 空列表：一行式内联空态（MkEmptyState + --line 修饰），
@@ -724,16 +724,13 @@
             </div>
           </div>
           <template v-if="!timelineSessionOptions.length">
-            <p class="vp-timeline__empty">
-              这个虚拟学习者还没有运行记录。跑一个故事后，这里会按天显示日程。
+            <p class="vp-timeline__empty" title="跑一个故事后，这里会按天显示日程。">
+              还没有运行记录
             </p>
           </template>
           <template v-else>
-            <!-- 说明只在有会话时出：没有会话就没有可按天看的读数，此时只留空态给下一步 -->
-            <p class="vp-timeline__hint">
-              按自然日汇总所选运行的学习负担、学习状态、系统干预与难度调整。
-              推进日期由本卡直接操作（推进并上课会真实消耗 AI 调用）。
-            </p>
+            <!-- 2026-11-29 正文降噪：日程读数与调用消耗的说明改由各控件 title 承担，
+                 时间线前不再常驻一段读法。 -->
             <!-- 2026-11-09：取消 readonly——这里原来是全站唯一的使用点却传了只读，
                  使后端已有的推进/推进并上课/自动推进/重置全部没有 UI 入口（跨日链路不可达）。
                  @changed 用于推进后立刻重载详情，让画像/指标反映新的模拟日。 -->
@@ -757,7 +754,7 @@
               :title="`运行记录较多，仅显示最近 ${RUNS_TAB_WINDOW} 次`"
             >显示最近 {{ RUNS_TAB_WINDOW }} 次</span>
           </div>
-          <p class="vp-pane-hint">按天分组。打开座舱看阶段与结果，也可继续、暂停或终止进行中的运行。</p>
+          <p class="vp-pane-hint"></p>
           <MkEmptyState v-if="!allRuns.length" :class="LINE_EMPTY" title="还没有运行记录" />
           <MkEmptyState v-else-if="!runRows.length" :class="LINE_EMPTY" title="当前筛选无运行：">
             <button type="button" class="mk-link" @click="runsFilter = ''">查看全部</button>
@@ -809,7 +806,7 @@
           </label>
           <label class="mk-field">
             <span class="mk-field__label">长期倾向（可选，非故事目标）</span>
-            <input v-model="editForm.goal" class="mk-field__input" placeholder="留空表示当次需求来自故事" />
+            <input v-model="editForm.goal" class="mk-field__input" placeholder="留空则沿用故事的学习需求" />
           </label>
           <label class="mk-field">
             <span class="mk-field__label">知识水平</span>

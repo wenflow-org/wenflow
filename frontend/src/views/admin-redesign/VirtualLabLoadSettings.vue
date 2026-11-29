@@ -3,7 +3,7 @@
        卡片外壳与「保存」由宿主承担——三项是同一份设置接口，分开保存会让「改了两项只按一个」
        的另一项悄悄没生效，脏态也只跟着改过的那一项走。 -->
   <div class="vl-settings">
-    <p class="vl-settings__intro">只约束虚拟学习者跑批：出站速率、自动驾驶并发与模拟日历。保存后对下一次运行生效，不影响真实学员。</p>
+    <p class="vl-settings__intro" title="出站速率、自动驾驶并发与模拟日历。保存后对下一次运行生效，不影响真实学习者。">只作用于虚拟学习者跑批</p>
     <div class="vl-settings__limits">
     <div class="vl-settings__block">
       <div class="vl-settings__label">最高 RPM</div>
@@ -47,7 +47,7 @@
     <!-- 2026-10-28 用户「rpm 全站共享，虚拟学习者单独设置最高 rpm 就行了」：
          这里只是虚拟学习者自己的上限，不是全站额度——两者同时生效，说清免得被读成二选一。 -->
     <p class="vl-settings__hint">
-      虚拟学习者的独立上限。实际调用仍占用「模型与接入」里的全站 RPM 共享额度。
+      <span title="实际调用仍占用「模型与接入」里的全站 RPM 共享额度。">这里只是独立上限，不是全站额度。</span>
       <a class="mk-link" href="/admin/system-settings?tab=api">查看全站额度 →</a>
     </p>
 

@@ -274,7 +274,7 @@ describe('ModelProvidersPanel', () => {
     seedView({ readOnly: true })
     const w = await mountPanel()
     // 2026-11-06 文案排查 §7.2：只读说明不再讲「注册表文件所在目录」这类机制，改为直说只读与找谁开放
-    expect(w.text()).toContain('当前为只读状态')
+    expect(w.find('button[title*="只读"]').exists()).toBe(true)
     // 2026-11-11 路径 A：这页没有新建供应商入口，只读时也没有需要禁用的供应商动作
     expect(w.text()).not.toContain('添加供应商')
     expect(w.find('.mpp-prov--add').exists()).toBe(false)
@@ -301,20 +301,43 @@ describe('ModelProvidersPanel', () => {
     await flushPromises()
 
     /* 2026-11-07 用户「砍掉」：勾完直接入库，一次点击完成引入。
-       能力来自 inferModelCapabilities 的预判（gpt-4o 带视觉、deepseek-r1 带思考与三档），
-       要精修就去行内「配置」——那里本来就是胶囊选择器。 */
+       2026-11-29：前端只上报「推断为真」的能力，false 留给后端只读预设补；
+       批量引入仍不自动弹配置，要精修去行内「配置」。 */
     expect(w.find('.mcc').exists(), '二层「确认模型能力」弹窗已下线').toBe(false)
     expect(w.find('.pmd').exists()).toBe(false)
     expect(addModelsMock).toHaveBeenCalledTimes(1)
     const [providerId, models] = addModelsMock.mock.calls[0]
     expect(providerId).toBe('platform')
     expect(models).toEqual([
-      { id: 'gpt-4o', supportsThinking: false, reasoningEfforts: [], vision: true },
-      { id: 'deepseek-r1', supportsThinking: true, reasoningEfforts: ['low', 'high', 'max'], vision: false },
+      { id: 'gpt-4o', vision: true },
+      { id: 'deepseek-r1', supportsThinking: true },
     ])
-    // 引入后不自动弹配置弹层：要改能力得自己点该行的「配置」
+    // 批量引入不自动弹配置弹层：要改能力得自己点该行的「配置」
     expect(w.find('.med-modal').exists()).toBe(false)
     expect(w.findAll('.mpp-rowacts .mk-link').map((b) => b.text())).toContain('配置')
+  })
+
+  it('单选「引入并配置」：先按预设引入，成功后直接打开该模型配置', async () => {
+    const next = JSON.parse(JSON.stringify(view)) as typeof view
+    const platform = next.providers.find((p) => p.id === 'platform') as { models: Array<Record<string, unknown>> }
+    platform.models.push((providerView({ id: 'platform', name: '平台', models: [{ id: 'gpt-4o' }] }).models as Array<Record<string, unknown>>)[0])
+    addModelsMock.mockResolvedValue({ data: { data: next } })
+
+    const w = await mountPanel({ upstream: ['gpt-4o'] })
+    ;(w.vm as unknown as { openPull: () => void }).openPull()
+    await nextTick()
+    await w.find('.pmd-list .pmd-row input').setValue(true)
+    await nextTick()
+    const configure = w.findAll('.pmd-foot button').find((b) => b.text() === '引入并配置')!
+    expect(configure, '单选时应有直达配置入口').toBeTruthy()
+    await configure.trigger('click')
+    await flushPromises()
+    await nextTick()
+
+    expect(addModelsMock).toHaveBeenCalledTimes(1)
+    expect(w.find('.pmd').exists()).toBe(false)
+    expect(w.find('.med-modal').exists()).toBe(true)
+    expect(w.find('.med-modal .mk-modal__title').text()).toContain('gpt-4o')
   })
 
   it('单模型测试走真实调用，结果回显在该模型行内', async () => {
@@ -329,17 +352,19 @@ describe('ModelProvidersPanel', () => {
     expect(result.attributes('title')).toContain('可以')
   })
 
-  it('状态列只在有告警时出现：没有那枚常驻小绿点', async () => {
+  it('状态列常驻：无告警的模型标「已挂载」，不再用无信息小圆点', async () => {
     const w = await mountPanel()
+    // 全宽四列表：ID / 能力 / 状态 / 操作 各占一列
+    expect(w.findAll('.mpp-models__head > span').map((s) => s.text())).toEqual(['模型 ID', '能力标签', '状态', '操作'])
     const rows = modelRows(w)
     /* 2026-11-02：「可用」被读成「连通过了」，改成直说行为的「可调用」；
        2026-11-04 弱化成一枚小圆点；
        2026-11-05 用户「这个小绿点代表什么」：小圆点整枚删除——它无条件渲染，
        每一行都亮着同一枚点，含义退化成「这一行存在」，等于没有信息。
-       现在没有告警的模型行不渲染状态格，只有 ⚠ 徽标那一种状态。 */
+       2026-11-29 用户走查恢复标准四列表：状态列常驻，无告警时如实写「已挂载」。 */
     expect(rows[0].find('.mpp-dot').exists()).toBe(false)
     expect(rows[1].find('.mpp-dot').exists()).toBe(false)
-    expect(rows[1].find('.mpp-model-row__status').exists()).toBe(false)
+    expect(rows[1].find('.mpp-model-row__status').text()).toContain('已挂载')
     expect(rows[1].text()).not.toContain('可调用')
     expect(rows[1].find('.mk-badge--ok').exists()).toBe(false)
     expect(w.text()).not.toContain('冷却中')

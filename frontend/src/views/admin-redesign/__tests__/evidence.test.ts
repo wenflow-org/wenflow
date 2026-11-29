@@ -13,6 +13,7 @@ import {
   evidenceConfidenceText,
   evidenceTooltip,
   evidenceFullTooltip,
+  evidenceDetailText,
   EVIDENCE_LOW_CONFIDENCE,
 } from '../evidence';
 
@@ -68,6 +69,13 @@ describe('evidenceSignalZh / evidenceConfidenceText / evidenceTooltip', () => {
     expect(evidenceTypeZh('TASK-COMPLETED')).toBe('任务完成');
     expect(evidenceTypeZh('unknown')).toBe('unknown');
     expect(evidenceTypeZh('')).toBe('学习事件');
+  });
+
+  it('证据正文里的独立信号枚举不原样上屏', () => {
+    expect(evidenceDetailText('mastery')).toBe('');
+    expect(evidenceDetailText(' struggle ')).toBe('');
+    expect(evidenceDetailText('signal: mastery')).toBe('signal: 掌握');
+    expect(evidenceDetailText('补偿口径已对齐')).toBe('补偿口径已对齐');
   });
 
   it('置信度文案为百分比', () => {

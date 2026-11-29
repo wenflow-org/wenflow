@@ -161,6 +161,40 @@ describe('操作列（对齐学习路径：详情主操作）', () => {
     wrapper.unmount();
   });
 
+  it('列设置：首列课堂锁定，其余维度仍可勾选', async () => {
+    const wrapper = await mountLive([makeItem('s-col')]);
+    await wrapper.find('.mk-cols__trigger').trigger('click');
+    const classroom = wrapper.findAll('.mk-cols__item').find((l) => l.text().includes('课堂'))!;
+    expect(classroom.classes()).toContain('mk-cols__item--locked');
+    expect((classroom.find('input').element as HTMLInputElement).checked).toBe(true);
+    expect(classroom.find('input').attributes('disabled')).toBeDefined();
+    const user = wrapper.findAll('.mk-cols__item').find((l) => l.text().includes('学习者'))!;
+    expect(user.classes()).not.toContain('mk-cols__item--locked');
+    wrapper.unmount();
+    localStorage.removeItem('wf_teaching_hidden_cols_v3');
+  });
+
+  it('没有课后总结的行：菜单项禁用并说明原因，不把读者带进空页签', async () => {
+    closeSubPage();
+    const wrapper = await mountLive([
+      makeItem('s-paused', { status: 'paused', wrapup: null }),
+      makeItem('s-missing', { status: 'completed', wrapup: null })
+    ]);
+    const rows = wrapper.findAll('tbody tr');
+    for (const [i, expected] of [[0, '尚未生成'], [1, '没有可查看的课后总结']] as const) {
+      await rows[i].find('.mk-menu__btn').trigger('click');
+      await nextTick();
+      const item = rows[i].findAll('.mk-menu__item').find((b) => b.text() === '查看课后总结')!;
+      expect(item.attributes('disabled')).toBeDefined();
+      expect(item.attributes('title')).toContain(expected);
+      await item.trigger('click');
+      expect(subPage.value).toBeNull();
+      await rows[i].find('.mk-menu__btn').trigger('click');
+      await nextTick();
+    }
+    wrapper.unmount();
+  });
+
   it('「查看学习者」落学习者详情，带该行 userId', async () => {
     closeSubPage();
     const wrapper = await mountLive([makeItem('s-8')]);

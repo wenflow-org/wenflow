@@ -1221,7 +1221,7 @@ const cellText = (cell: MatrixCell | undefined): string => (typeof cell?.t === '
 
 /** key 的原义是「关键」：此前画成 ≡（两边同一项），学生读到的是一屏等号 */
 function matrixGlyph(tone: string | undefined): string {
-  return tone === 'hit' ? '✓' : tone === 'miss' ? '—' : tone === 'dup' ? '叠' : tone === 'key' ? '★' : '';
+  return tone === 'hit' ? '√' : tone === 'miss' ? '—' : tone === 'dup' ? '叠' : tone === 'key' ? '◆' : '';
 }
 
 /** 每一行是否已露出；没有分段信息（存量板）时全部视为已露出 */
@@ -1240,7 +1240,7 @@ function matrixPendingRow(x: number, y: number, width: number, height: number): 
 
 /**
  * matrix（2026-11-26 课堂阶段协议起承担「整课板书」）：两条路径。
- *  - 纯符号矩阵（✓/—/叠/★）：逐轮配图时代的对账判定，版式不变；
+ *  - 纯符号矩阵（√/—/叠/◆）：逐轮配图时代的对账判定，版式不变；
  *  - 带文字的对照表：板书的主体形态——列宽按内容、格子内折行；宿主放不下时每行一张卡竖排。
  * 两条路径都认 rowRevealed：没讲到的行是虚线空槽（点名阶段整块板就是「行列名 + 空槽」的骨架）。
  * 骨架态（格子全空）也要走对照表路径：按 rowRevealed 是否存在来判，不能按「有没有文字」判——
@@ -1267,7 +1267,7 @@ function renderMatrixGlyph({ title, rowLabels, colLabels, cells, note, legend = 
 
   // 符号没有图例学生只能猜（实录：≡ 被读成等号）；模型没给图例时按实际用到的符号补一行
   const glyphLegend = legend.length === 0
-    ? [['hit', '✓ 有'], ['miss', '— 无'], ['dup', '叠 重复'], ['key', '★ 关键']]
+    ? [['hit', '√ 有'], ['miss', '— 无'], ['dup', '叠 重复'], ['key', '◆ 关键']]
       .filter(([tone]) => cells.some((cell) => cell.tone === tone))
       .map(([, label]) => label as string)
       .join('　　')
@@ -1887,7 +1887,7 @@ function renderLadder({ title, steps = [], note, focus }: LadderSpec): RenderedF
       parts.push(`<rect x="${x}" y="${y + 4}" width="3" height="${stepH - 8}" rx="1.5" fill="${T.accent}"/>`);
     }
     if (state === 'done') {
-      parts.push(text(x + stepW - 12, y + 22, '✓', 't-tiny', 'end', `fill="${T.ok}"`));
+      parts.push(text(x + stepW - 12, y + 22, '√', 't-tiny', 'end', `fill="${T.ok}"`));
     }
     parts.push(text(x + 14, y + 22, `${i + 1}`, 't-tiny', 'start', `fill="${color}"`));
     labelLines[i].forEach((line, li) => {

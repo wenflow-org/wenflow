@@ -148,13 +148,13 @@ describe('MemoryReviewOverview：跨用户总览（2026-10-12 恢复，2026-10-1
     // 分页器的「共 N 位用户」是后端全量，与筛选后的行数不同口径，两个数要能各自对上
     expect(w.find('.pagination-note').text()).toContain('筛选只作用本页');
     expect(w.find('.pagination-note').text()).toContain('本页命中 1 位');
-    expect(w.find('.mk-pagination__total').text()).toContain('共 1 位用户');
+    expect(w.find('.mk-pagination__total').text()).toContain('共 1 位学习者');
     w.unmount();
   });
 
-  it('分页器单位是「位用户」，每页条数默认 15（与学习组其它列表对齐）', async () => {
+  it('分页器单位是「位学习者」，每页条数默认 15（与学习组其它列表对齐）', async () => {
     const w = await mountWithRows(ROWS, { users: 120 });
-    expect(w.find('.mk-pagination').text()).toContain('共 120 位用户');
+    expect(w.find('.mk-pagination').text()).toContain('共 120 位学习者');
     expect(mkSelectValue(w as never, '每页条数')).toBe('15');
     w.unmount();
   });
@@ -182,7 +182,7 @@ describe('MemoryReviewOverview：跨用户总览（2026-10-12 恢复，2026-10-1
     const labels = grids[0].findAll('.mk-kpi__label').map((x) => x.text());
     /* 2026-10-23 用户「列的信息就很少，但是 kpi 信息很多」：待归并建议 / 未挂靠散键
        都能落到具体学习者，改由列表「归并候选」「散键」两列承载；页头只留列表表达不了的读数 */
-    expect(labels).toEqual(['有记忆痕迹的用户', '记忆痕迹', '当前到期', '需人工确认', '措辞重复率']);
+    expect(labels).toEqual(['有记忆痕迹的学习者', '记忆痕迹', '当前到期', '需人工确认', '措辞重复率']);
   });
 
   /** 2026-10-22 用户「合并了」：待审队列 = 人审档归并建议 + ambiguous + 散键清理建议
@@ -208,14 +208,15 @@ describe('MemoryReviewOverview：跨用户总览（2026-10-12 恢复，2026-10-1
    *  最近复习）成片「—」，0 到期还各画一条空轨。
    *  二次调整：相邻两列各画一条比例条会读成一排重叠的条——待复习只留数字，
    *  记忆强度单独一列带条，需关注与最近复习各自成列。 */
-  it('全部用户都没跑过归并观察 → 需人工确认写「未观察」，不把没观察写成 0', async () => {
+  it('全部用户都没跑过归并观察 → 主位「—」+ 小注「未观察」，不把没观察写成 0', async () => {
     // 2026-10-23 用户「为什么包括测试的也是很多0」：测试视角 26 位用户、55 条痕迹，
     // 但归并审计投影一条都没有——0 是「没算过」，不是「很干净」。
-    // 2026-11-02 评审 R67：同排其它四张都是数字，独独一张「—」会被读成取数失败；
-    // 改写成「未观察」，与列表同状态列的措辞一致。
+    // 2026-11-29 走查：主位保持数字节奏（—），「未观察」作为数值行内小注，
+    // 不再用大号中文顶替数字位。
     const w = await mountWithRows(ROWS, { usersWithAudit: 0, ambiguous: 0 });
     const card = w.findAll('.mk-kpi').find((c) => c.find('.mk-kpi__label').text() === '需人工确认')!;
-    expect(card.find('.mk-kpi__num').text()).toBe('未观察');
+    expect(card.find('.mk-kpi__num').text()).toContain('—');
+    expect(card.find('.mk-kpi__num-note').text()).toBe('未观察');
     expect(card.find('.mk-kpi__hint').exists()).toBe(false);
     expect(card.text()).not.toContain('尚未观察');
     expect(card.text()).not.toContain('已观察');
@@ -259,7 +260,7 @@ describe('MemoryReviewOverview：跨用户总览（2026-10-12 恢复，2026-10-1
     /* 2026-11-01 外部评审 P1：两列表头原为内部黑话（归并候选 / 散键），改成业务可读文案。
        2026-11-09 走查（图 5）：列序按运营处理优先级重排——待复习 → 需关注 → 记忆痕迹 →
        记忆强度 → 待合并同义词 → 未归类记忆 → 最近复习（原先痕迹/待复习在最前）。 */
-    expect(w.findAll('thead th').map((t) => t.text())).toEqual(['用户', '待复习', '需关注', '记忆痕迹', '记忆强度', '待合并同义词', '未归类记忆', '最近复习', '操作']);
+    expect(w.findAll('thead th').map((t) => t.text())).toEqual(['学习者', '待复习', '需关注', '记忆痕迹', '记忆强度', '待合并同义词', '未归类记忆', '最近复习', '操作']);
 
     const trs = w.findAll('tbody tr');
     expect(trs).toHaveLength(2);
@@ -396,7 +397,7 @@ describe('MemoryReviewOverview：跨用户总览（2026-10-12 恢复，2026-10-1
     await chooseFilter(w2 as never, '状态', '有待复习');
     await nextTick();
     expect(w2.findAll('tbody tr')).toHaveLength(0);
-    expect(w2.find('.mk-empty').text()).toContain('没有符合条件的用户');
+    expect(w2.find('.mk-empty').text()).toContain('没有符合条件的学习者');
     // 空态不再解释「筛选只作用于当前页」这类机制，只给出口
     expect(w2.find('.mk-empty').text()).not.toContain('快速筛选只作用于当前页');
     await w2.find('.mk-empty__action').trigger('click');
@@ -454,7 +455,7 @@ describe('MemoryReviewOverview：跨用户总览（2026-10-12 恢复，2026-10-1
   });
 
   /** 2026-11-09 走查 P2：卡头补齐搜索框 + 列设置；搜索按 姓名 / 邮箱 / 短 id 客户端过滤当前页行，
-   *  无命中落到「没有符合条件的用户」（不是「暂无记忆痕迹数据」）。 */
+   *  无命中落到「没有符合条件的学习者」（不是「暂无记忆痕迹数据」）。 */
   it('卡头搜索框 + 列设置存在；搜索按 姓名 / 邮箱 / 短 id 过滤当前页行', async () => {
     const users = [
       { userId: 'u_aaa', name: '小明', email: 'ming@wenflow.local', isVirtualLearner: false, traces: 3, due: 0, audit: null, weak: 0, avgStrength: null, lastReviewedAt: null },
@@ -486,12 +487,29 @@ describe('MemoryReviewOverview：跨用户总览（2026-10-12 恢复，2026-10-1
     expect(rows).toHaveLength(1);
     expect(rows[0].text()).toContain('小刚');
 
-    // 无命中 → 落到「没有符合条件的用户」空态（不是整页无数据的「暂无记忆痕迹数据」）
+    // 无命中 → 落到「没有符合条件的学习者」空态（不是整页无数据的「暂无记忆痕迹数据」）
     await input.setValue('不存在的人');
     await nextTick();
     expect(w.find('tbody').exists()).toBe(false);
-    expect(w.find('.mk-empty').text()).toContain('没有符合条件的用户');
+    expect(w.find('.mk-empty').text()).toContain('没有符合条件的学习者');
     w.unmount();
+  });
+
+  /* 2026-11-29 五张列表统一：首列用户是主体标识，固定不可藏。 */
+  it('列设置：学习者列锁定，其余维度仍可勾选', async () => {
+    localStorage.removeItem('wf_memory_review_hidden_cols');
+    const w = await mountWithUsers([
+      { userId: 'u_aaa', name: '小明', email: 'ming@wenflow.local', isVirtualLearner: false, traces: 3, due: 0, audit: null, weak: 0, avgStrength: null, lastReviewedAt: null },
+    ]);
+    await w.find('.mk-cols__trigger').trigger('click');
+    const user = w.findAll('.mk-cols__item').find((l) => l.text().includes('学习者'))!;
+    expect(user.classes()).toContain('mk-cols__item--locked');
+    expect((user.find('input').element as HTMLInputElement).checked).toBe(true);
+    expect(user.find('input').attributes('disabled')).toBeDefined();
+    const due = w.findAll('.mk-cols__item').find((l) => l.text().includes('待复习'))!;
+    expect(due.classes()).not.toContain('mk-cols__item--locked');
+    w.unmount();
+    localStorage.removeItem('wf_memory_review_hidden_cols');
   });
 
   /** 2026-11-09 走查 P3：待确认 N 改成琥珀警告徽章（带底色），不再是蓝色链接，仍点达「记忆调度」页签。 */

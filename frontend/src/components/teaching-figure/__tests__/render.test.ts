@@ -97,15 +97,15 @@ describe('教学图确定性渲染器', () => {
         { r: 1, c: 1, tone: 'key' },
       ],
     });
-    expect(svg).toContain('✓');
+    expect(svg).toContain('√');
     expect(svg).toContain('—');
     expect(svg).toContain('叠');
     // key 的原义是「关键」：画成 ≡（两边同一项）时学生读到的是一屏等号（实录）
-    expect(svg).toContain('★');
+    expect(svg).toContain('◆');
     expect(svg).not.toContain('≡');
     // 模型没给图例时按实际用到的符号补一行
-    expect(svg).toContain('★ 关键');
-    expect(svg).toContain('✓ 有');
+    expect(svg).toContain('◆ 关键');
+    expect(svg).toContain('√ 有');
   });
 
   it('compare 桥接框：长文案按框宽折行，不再捅穿矩形（走查 #16）', () => {
@@ -781,7 +781,7 @@ describe('整课板书：带文字的 matrix（课堂阶段协议）', () => {
     }
     expect(out!.svg).toContain('细胞质基质');
     expect(out!.svg).toContain('text-anchor="start"');
-    expect(out!.svg).not.toContain('★');
+    expect(out!.svg).not.toContain('◆');
   });
 
   it('宽卡撑满：列更宽、行更矮（折行更少）', () => {
@@ -868,7 +868,7 @@ describe('整课板书：带文字的 matrix（课堂阶段协议）', () => {
     const out = renderSpecFigure('matrix', spec, { targetWidth: 320 })!;
     const plain = renderSpecFigure('matrix', spec)!;
     expect(out.width).toBe(plain.width);
-    expect(out.svg).toContain('✓');
+    expect(out.svg).toContain('√');
     // 2×2 的勾叉表不是竖排卡（竖排才有卡头底色块）
     expect(out.svg).not.toContain('还没讲到');
     expect(out.svg).not.toContain('stroke-dasharray="6 4"');

@@ -429,12 +429,17 @@
         :action-text="emptyActionText"
         @action="emptyAction"
       />
-      <Pagination v-if="logs.length" v-model:page="currentPage" v-model:pageSize="currentPageSize" :total="liveLogsTotal" :loading="liveLogsLoading" unit="条记录" />
-      <!-- 口径说明补回页码器旁（2026-11-28 走查）：此前口径只收在「类型」列的 hover title，
-           黑盒测试按页脚数字对行数时仍会读成「渲染丢行」。与 live.ts 的 liveLogsRowsMerged 同源。 -->
-      <p v-if="logs.length" class="exec-merge-note">
-        同一调用链的网关与 Skill 记录合并为一行，可见行数会少于「共 {{ liveLogsTotal.toLocaleString() }} 条记录」；被并入的记录 {{ liveLogsRowsMerged.toLocaleString() }} 条
-      </p>
+      <!-- 口径说明（2026-11-28 走查）2026-11-29 降噪：合并口径收进页码器 title，
+           正文不再常驻一段「行数为什么少于总数」。 -->
+      <Pagination
+        v-if="logs.length"
+        v-model:page="currentPage"
+        v-model:pageSize="currentPageSize"
+        :total="liveLogsTotal"
+        :loading="liveLogsLoading"
+        unit="条记录"
+        :title="`同一调用链的网关与 Skill 记录合并为一行，可见行数会少于「共 ${liveLogsTotal.toLocaleString()} 条记录」。被并入的记录 ${liveLogsRowsMerged.toLocaleString()} 条`"
+      />
       </div>
     </div>
   </div>

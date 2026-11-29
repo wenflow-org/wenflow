@@ -154,7 +154,7 @@ function classifyFailure(error: unknown): typeof failureKind.value {
   const serverMessage = e?.serverError ? e.message : typeof body === 'string' ? body : body?.message;
   // 该明确错误文本由现有模型路由透出；HTTP 500 / 普通 message 不足以证明配置缺失。
   if (serverMessage && /^(?:AI model is not configured|AI 模型尚未配置|未配置 AI 模型)[。.!！]?$/i.test(serverMessage.trim())) return 'configuration';
-  if (!e?.serverError && !e?.response && (e?.transport || e?.message === '网络错误，请检查连接')) return 'transport';
+  if (!e?.serverError && !e?.response && (e?.transport || e?.message === '暂时无法连接服务，请稍后重试。')) return 'transport';
   return '';
 }
 /** 最近一次「用户主动停止」的动作：与 failed 并行记录。主动中止不是故障，

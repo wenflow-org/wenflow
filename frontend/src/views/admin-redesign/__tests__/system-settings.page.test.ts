@@ -2,7 +2,7 @@
  * 系统设置页（2026-11-01 用户「这四个拆出来，和模型与接入作为一个页面，
  * 但是模型与接入要改名字了」）。
  *
- * 合并后的形状：一个宿主 + 四个并列页签（模型与接入 / 数据导出 / 会话安全 / 网络与安全）。
+ * 合并后的形状：一个宿主 + 四个并列页签（模型与接入 / 数据导出 / 会话安全 / 访问与安全）。
  * 2026-11-11：运维工具页签下线，事件投递处置并入健康中心（?tab=tools 由路由改投 /admin/health-center）。
  * 本文件守住四件容易在后续改动中走形的事：
  *  1) 四个页签都在位，且默认落在「模型与接入」；
@@ -15,6 +15,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
+import SystemSettingsSource from '../SystemSettings.vue?raw'
 
 const apiObject = vi.hoisted(() => {
   const ok = <T,>(data: T) => ({ data: { data } })
@@ -54,7 +55,7 @@ vi.mock('../live', async () => {
     liveLoading: ref(false),
     liveFetchModels: vi.fn(async () => []),
     liveSaveApiConfig: vi.fn(async () => {}),
-    // 网络与安全面板（嵌入态）读的这些
+    // 访问与安全面板（嵌入态）读的这些
     registrationEnabled: ref(null),
     registerIpQuotaEnabled: ref(null),
     registerIpDailyQuota: ref(null),
@@ -68,6 +69,11 @@ vi.mock('../store', async () => {
   return { intent: {}, isLive: ref(false), dataSource: ref('mock') }
 })
 vi.mock('../useConfirm', () => ({ askConfirm: vi.fn(async () => true) }))
+vi.mock('@/api/auth', () => ({
+  authAPI: {
+    getRegistrationStatus: vi.fn(async () => ({ registrationEnabled: true, temporaryUnavailable: false })),
+  },
+}))
 vi.mock('@/utils/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
 import SystemSettings from '../SystemSettings.vue'
@@ -93,10 +99,10 @@ async function mountHost(route = '/admin/system-settings') {
 describe('系统设置宿主：四个页签', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
-  it('页签依次是 模型与接入 / 数据导出 / 会话安全 / 网络与安全，且不挂计数角标', async () => {
+  it('页签依次是 模型与接入 / 数据导出 / 会话安全 / 访问与安全，且不挂计数角标', async () => {
     const { wrapper } = await mountHost()
     const tabs = wrapper.findAll('.tabs .tab').map((t) => t.text())
-    expect(tabs).toEqual(['模型与接入', '数据导出', '会话安全', '网络与安全'])
+    expect(tabs).toEqual(['模型与接入', '数据导出', '会话安全', '访问与安全'])
     expect(wrapper.findAll('.tab__count')).toHaveLength(0)
     wrapper.unmount()
   })
@@ -222,6 +228,15 @@ describe('切页签不得丢掉未保存的接入配置', () => {
     await flushPromises()
     expect(wrapper.findComponent(ApiConfig).exists(), '进过之后切走也常驻').toBe(true)
     wrapper.unmount()
+  })
+})
+
+describe('宿主宽度：全宽左对齐，不再收成居中版心', () => {
+  it('页头 / 页签 / 面板都不挂 max-width 或 margin-inline:auto', () => {
+    // 2026-11-29 用户走查：1120px 版心在宽屏下让面包屑与页签脱节、两侧死灰，
+    // 还把会话安全表右列挤出可视区。全宽后由面板内部自行分列。
+    expect(SystemSettingsSource).not.toMatch(/max-width:\s*1120px/)
+    expect(SystemSettingsSource).not.toMatch(/margin-inline:\s*auto/)
   })
 })
 

@@ -315,6 +315,48 @@ describe('模型', () => {
     expect(models['m-bulk-2']).toMatchObject({ tier: 'chat', vision: true });
   });
 
+  /* 2026-11-29 P0：上游只回 id，新增时按只读预设补能力 / 限额 / 已核对价格。
+     预设只在创建时铺底，显式入参逐字段覆盖；未命中的 id 保持空白。 */
+  it('新增已知模型：按只读预设补齐能力 / 限额 / 价格', async () => {
+    await addModels(PLATFORM_PROVIDER_ID, [
+      { id: 'gpt-4o' },
+      { id: 'o3-mini' },
+      { id: 'deepseek-v4.1-flash' },
+    ]);
+    const models = readFile().providers.platform.models;
+    expect(models['gpt-4o']).toMatchObject({
+      vision: true,
+      maxOutputTokens: 16384,
+    });
+    // o 系列吃 low / medium / high，不是平台历史三档
+    expect(models['o3-mini']).toMatchObject({
+      supportsThinking: true,
+      reasoningEfforts: ['low', 'medium', 'high'],
+    });
+    // 平台自有模型：限额与已核对价格都来自预设
+    expect(models['deepseek-v4.1-flash']).toMatchObject({
+      supportsThinking: true,
+      reasoningEfforts: ['low', 'high', 'max'],
+      vision: true,
+      maxOutputTokens: 131072,
+      maxParallelRequests: 30,
+      pricing: { inputPer1M: 0.3, cachedInputPer1M: 0.006, outputPer1M: 1.2 },
+    });
+  });
+
+  it('预设只是起点：显式入参覆盖预设，未命中的模型不凭空补字段', async () => {
+    await addModel('custom', { id: 'gpt-4o', maxOutputTokens: 4096, vision: false });
+    expect(readFile().providers.custom.models['gpt-4o']).toMatchObject({
+      vision: false,
+      maxOutputTokens: 4096,
+    });
+    await addModel('custom', { id: 'm-unknown-family' });
+    expect(readFile().providers.custom.models['m-unknown-family']).toEqual({
+      label: 'm-unknown-family',
+      tier: 'chat',
+    });
+  });
+
   it('批量引入是整批语义：任一 id 已存在则一个都不写', async () => {
     await expectEditError(
       () => addModels(PLATFORM_PROVIDER_ID, [{ id: 'm-bulk-new' }, { id: 'm-chat' }]),

@@ -7,6 +7,7 @@ import { safeHttpRequest } from '../../utils/safe-http';
 import { isPlaceholderApiKey } from '../../utils/api-key-placeholder';
 import { z } from 'zod';
 import { isIP } from 'net';
+import { isAlwaysBlockedAddress, isLocalOrPrivateAddress } from '../../utils/safe-http';
 import {
   AdminAccessMode,
   getRuntimeNetworkPolicy,
@@ -16,6 +17,25 @@ import { endpointsMatch, resolveEndpointBoundSecret } from '../../utils/endpoint
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/audit-context';
 
 const router = Router();
+
+/** 客户端 IP 归一：与 admin-access-restrict.middleware 同口径（去方括号、拆 IPv4-mapped） */
+function normalizeClientIp(value: string): string {
+  const trimmed = String(value || '').trim().replace(/^\[|\]$/g, '');
+  const mapped = trimmed.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i)?.[1];
+  return mapped || trimmed;
+}
+
+/** 当前请求来源保存后是否仍能访问管理端（防「改成仅本机」把自己锁在门外） */
+function clientReachableUnder(
+  mode: AdminAccessMode,
+  allowedIps: string[],
+  clientIp: string
+): boolean {
+  if (mode === 'any') return true;
+  if (mode === 'loopback') return clientIp === '127.0.0.1' || clientIp === '::1';
+  if (isLocalOrPrivateAddress(clientIp) && !isAlwaysBlockedAddress(clientIp)) return true;
+  return new Set(allowedIps.map(normalizeClientIp)).has(clientIp);
+}
 
 router.get('/', async (req, res) => {
   try {
@@ -43,7 +63,11 @@ router.get('/', async (req, res) => {
         lightModels: config.lightModels || [],
         connectionStatus: platformDefault.connectionStatus,
         lastCheckedAt: platformDefault.lastCheckedAt,
-        networkPolicy: getRuntimeNetworkPolicy()
+        networkPolicy: {
+          ...getRuntimeNetworkPolicy(),
+          // 当前请求来源：入站策略页要显示「你从哪个 IP 来」，并据此阻止把来源自己关在门外
+          clientIp: normalizeClientIp(req.ip || req.socket?.remoteAddress || '')
+        }
       }
     });
   } catch (error: any) {
@@ -72,6 +96,16 @@ router.put('/network-policy', async (req, res) => {
       return res.status(400).json({
         success: false,
         error: '生产环境禁止将 Admin 访问范围设为 any；如需远程管理请用 private + ADMIN_ALLOWED_IPS 精确放行'
+      });
+    }
+    /* 防锁死（2026-11-29）：新档位必须仍能覆盖「当前正在操作的来源」。
+       否则一次保存就把自己（以及所有同类来源）关在管理端之外，只能改 env / 重启恢复。 */
+    const clientIp = normalizeClientIp(req.ip || req.socket?.remoteAddress || '');
+    if (!clientReachableUnder(parsed.adminAccessMode, parsed.adminAllowedIps, clientIp)) {
+      const where = parsed.adminAccessMode === 'loopback' ? '仅本机' : '本机或局域网';
+      return res.status(400).json({
+        success: false,
+        error: `当前来源 ${clientIp || '未知'} 不在「${where}」范围内，保存后会立即失去管理端访问；请先用 IP 白名单放行当前来源，或从服务器本机修改。`
       });
     }
     const input: {

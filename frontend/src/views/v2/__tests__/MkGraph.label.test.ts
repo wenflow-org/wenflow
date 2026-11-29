@@ -54,7 +54,9 @@ describe('知识图谱：节点标签可辨认性', () => {
     /* 2026-11-10 用户走查：「一部分点是灰的、没字，得点一下才出名字」。
        旧策略只给「枢纽 6 + 薄弱 + 孤立」标名，其余节点是没有任何文字的灰点。 */
     expect(source, '节点 label 应常显').toMatch(/label:\s*\{[\s\S]*?show: true/);
-    expect(source, '重叠标签靠 labelLayout.hideOverlap 收').toContain('labelLayout: { hideOverlap: true }');
+    expect(source, '重叠标签靠 labelLayout.hideOverlap 收').toContain('labelLayout: { hideOverlap: !sparseGraph }');
+    // 稀疏图（≤8 节点）例外：节点本来就少，宁可标签靠近也不出现无名字的节点
+    expect(source).toContain('const sparseGraph = nodes.length <= 8');
     expect(source, '不再按 labelWorthy 决定常显').not.toContain('show: labelWorthy.has(node.id)');
   });
 

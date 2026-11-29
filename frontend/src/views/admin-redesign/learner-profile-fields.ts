@@ -79,6 +79,7 @@ export function profileFieldText(key: string, raw: unknown, fallback: (value: un
 /** 字段值的量纲/口径说明（没写就是空串，模板按空 title 处理）。
     2026-11-09 画像链路核查：把「窗口口径」和「建议 vs 实际」写进 tooltip，避免被读成全量/已生效。 */
 const FIELD_HINT: Record<string, string> = {
+  priorKnowledgeStructure: '目标对话时自述的入学前基础，和「路径内优势」不是同一时间范围，两者可以同时成立',
   totalSessions: '全部课堂记录数（真实计数，不受最近 50 节窗口限制）',
   totalMessages: '最近 50 节课的消息总数（逐会话聚合的窗口统计）',
   avgSessionDuration: '最近 50 节课的平均时长（逐会话聚合的窗口统计）',

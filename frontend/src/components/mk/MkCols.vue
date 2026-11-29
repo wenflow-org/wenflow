@@ -2,14 +2,18 @@
   <div v-if="colDefs.length" ref="rootEl" class="mk-cols">
     <button
       type="button"
-      class="mk-link mk-cols__trigger"
-      :class="{ 'mk-link--active': open }"
+      class="mk-btn mk-btn--sm mk-cols__trigger"
+      :class="{ 'mk-cols__trigger--active': open }"
       :aria-expanded="open"
       aria-haspopup="true"
       aria-label="列设置：显示或隐藏表格列"
       title="列设置：显示 / 隐藏表格列"
       @click="open = !open"
     >
+      <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+        <rect x="2" y="3" width="12" height="10" rx="1.5" />
+        <path d="M6.4 3v10M9.6 3v10" />
+      </svg>
       <span>列</span>
     </button>
     <div v-if="open" class="mk-cols__menu" role="group" aria-label="显示列" @click.stop>
@@ -21,16 +25,23 @@
         v-for="c in colDefs"
         :key="c.key"
         class="mk-cols__item"
-        :class="{ 'mk-cols__item--off': unavailableSet.has(c.key) }"
-        :title="unavailableSet.has(c.key) ? UNAVAILABLE_HINT : c.title"
+        :class="{
+          'mk-cols__item--off': unavailableSet.has(c.key),
+          'mk-cols__item--locked': lockedSet.has(c.key),
+        }"
+        :title="lockedSet.has(c.key) ? LOCKED_HINT : unavailableSet.has(c.key) ? UNAVAILABLE_HINT : c.title"
       >
         <input
           type="checkbox"
-          :checked="!unavailableSet.has(c.key) && !hidden.has(c.key)"
-          :disabled="unavailableSet.has(c.key)"
+          :checked="lockedSet.has(c.key) || (!unavailableSet.has(c.key) && !hidden.has(c.key))"
+          :disabled="lockedSet.has(c.key) || unavailableSet.has(c.key)"
           @change="toggle(c.key)"
         />
         <span>{{ c.label }}</span>
+        <svg v-if="lockedSet.has(c.key)" class="mk-cols__lock" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+          <rect x="3.5" y="7" width="9" height="6" rx="1.4" />
+          <path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7" />
+        </svg>
       </label>
       <!-- 「恢复默认」= 回到该页首访的默认集（不是一律全显）：
            像目标对话的「约束条件」、用户页的「选择框」本就默认收起，
@@ -45,14 +56,17 @@ import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 
 /**
  * 列显隐公共组件（P1-3）：卡片头「列」入口 + 勾选菜单 + localStorage 持久化。
- * 可见文案只有「列」——不带图标、不带隐藏计数（2026-10-27 用户「不要计数，并且去掉前面的图标」）。
- * 可访问名与 title 仍写全「列设置：显示或隐藏表格列」，鼠标悬停 / 读屏能自解释。
+ * 入口是中性线框小按钮 + 列图标，可见文案只有「列」，不带隐藏计数；可访问名与 title
+ * 仍写全「列设置：显示或隐藏表格列」。
  * 用法：<MkCols :col-defs="[...]" storage-key="wf_xxx_hidden_cols" v-model:hidden="hiddenCols" />
  * 页面表头/行用 hidden.has('key') 控制 v-if。
  *
  * unavailable（P41「勾选即所见」）：页面按视口宽度强制收起、不随本菜单显隐的列 key。
- * 这类列若照常渲染成可勾选项，勾上后表头仍不出现＝菜单撒谎（2026-11-01 走查 P41）。
  * 菜单里改为禁用 + 未勾选 + 悬停说明，不写入 hidden 集（视口变宽自动恢复可选）。
+ *
+ * locked（2026-11-29 五张列表统一）：主体标识列与操作列固定显示，菜单里勾选且禁用。
+ * 只给 title 交代原因，不在菜单里写解释段落（2026-11-10 用户「没有意义，删除吧」）。
+ * 旧本地配置里若藏着这些 key（历史上允许隐藏），读取时直接剔除。
  */
 const props = defineProps<{
   colDefs: ReadonlyArray<{ key: string; label: string; title?: string }>
@@ -61,20 +75,25 @@ const props = defineProps<{
   defaultHidden?: ReadonlyArray<string>
   /** 当前视口下页面强制收起的列 key；缺省/空数组 = 无此行为 */
   unavailable?: ReadonlyArray<string>
+  /** 始终显示、不可隐藏的列 key（主体标识列 / 操作列） */
+  locked?: ReadonlyArray<string>
 }>()
 const hidden = defineModel<Set<string>>('hidden', { default: () => new Set<string>() })
 const open = ref(false)
 const rootEl = ref<HTMLElement | null>(null)
 
 const UNAVAILABLE_HINT = '当前窗口宽度下自动收起，放大窗口后可在此开启'
+const LOCKED_HINT = '固定列：始终显示'
 
 const unavailableSet = computed(() => new Set(props.unavailable ?? []))
-/** 菜单头「N / M」：真实可渲染的列数（强制收起的列不计入可见） */
+const lockedSet = computed(() => new Set(props.locked ?? []))
+/** 菜单头「N / M」：真实可渲染的列数（固定列恒可见，强制收起的列不计入可见） */
 const visibleCount = computed(
-  () => props.colDefs.filter((c) => !unavailableSet.value.has(c.key) && !hidden.value.has(c.key)).length
+  () => props.colDefs.filter((c) => lockedSet.value.has(c.key) || (!unavailableSet.value.has(c.key) && !hidden.value.has(c.key))).length
 )
 
-const defaultSet = computed(() => new Set(props.defaultHidden ?? []))
+/** 默认集不允许包含固定列：否则「恢复默认」会制造一个不可见也删不掉的隐藏项 */
+const defaultSet = computed(() => new Set((props.defaultHidden ?? []).filter((k) => !lockedSet.value.has(k))))
 /** 当前是否仍是「该页首访的默认集」——决定要不要出「恢复默认」 */
 const isDefault = computed(() => {
   if (hidden.value.size !== defaultSet.value.size) return false
@@ -105,10 +124,14 @@ onMounted(() => {
          若既无本地记录、也无 defaultHidden，不能拿空集覆盖页面传入的 v-model 初值
          （否则首访默认隐藏列永不生效，且 watch 会立刻把这枚空集写回 localStorage，
           把用户配置也一并钉死）。 */
-      if (props.defaultHidden?.length) hidden.value = new Set(props.defaultHidden)
+      if (props.defaultHidden?.length) hidden.value = new Set(defaultSet.value)
     } else {
       const saved = JSON.parse(raw) as unknown
-      if (Array.isArray(saved)) hidden.value = new Set(saved.filter((x): x is string => typeof x === 'string'))
+      if (Array.isArray(saved)) {
+        hidden.value = new Set(
+          saved.filter((x): x is string => typeof x === 'string' && !lockedSet.value.has(x))
+        )
+      }
     }
   } catch { /* 隐私模式忽略 */ }
   document.addEventListener('mousedown', onDocMousedown, true)
@@ -124,8 +147,8 @@ watch(hidden, (s) => {
 }, { deep: true })
 
 function toggle(key: string) {
-  /* 强制收起的列不可勾（复选框已 disabled，这里兜底程序化调用） */
-  if (unavailableSet.value.has(key)) return
+  /* 固定列 / 当前视口强制收起的列不可勾（复选框已 disabled，这里兜底程序化调用） */
+  if (lockedSet.value.has(key) || unavailableSet.value.has(key)) return
   const next = new Set(hidden.value)
   if (next.has(key)) next.delete(key)
   else next.add(key)
@@ -133,15 +156,25 @@ function toggle(key: string) {
 }
 
 function resetToDefault() {
-  hidden.value = new Set(props.defaultHidden ?? [])
+  hidden.value = new Set(defaultSet.value)
 }
 </script>
 
 <style scoped>
 .mk-cols { position: relative; display: inline-flex; }
-/* 触发器与工具条里的搜索框/筛选同一行盒：文字链本身只有 20px 高，
-   在 32px 的控件行里会贴着中线「浮」着（2026-10-27 表头复核） */
+/* 触发器与工具条里的搜索框/筛选同一行盒：用中性线框小按钮，
+   不再用纯蓝文字链（2026-11-29 五张列表统一） */
 .mk-cols__trigger { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; }
+.mk-cols__trigger svg {
+  width: 14px;
+  height: 14px;
+  margin-right: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+.mk-cols__trigger--active { border-color: var(--mk-blue); color: var(--mk-blue-text); }
 .mk-cols__menu {
   position: absolute;
   right: 0;
@@ -189,6 +222,20 @@ function resetToDefault() {
 .mk-cols__item--off { opacity: 0.55; cursor: default; }
 .mk-cols__item--off:hover { background: transparent; }
 .mk-cols__item--off input { cursor: default; }
+/* 固定列：勾选 + 禁用 + 小锁，解释只在悬停 title 里 */
+.mk-cols__item--locked { cursor: default; }
+.mk-cols__item--locked:hover { background: transparent; }
+.mk-cols__item--locked input { cursor: default; }
+.mk-cols__lock {
+  width: 11px;
+  height: 11px;
+  margin-left: auto;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: var(--mk-faint);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
 .mk-cols__item input { accent-color: var(--mk-blue); }
 .mk-cols__reset {
   margin-top: 4px;

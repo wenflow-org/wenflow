@@ -103,11 +103,12 @@
         <div class="mk-card__head-right">
           <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位——
                左组只留快筛/清除，右组 = 搜索 → 列 → 计数 meta，全站同一槽位序 -->
-          <MkFilterSearch v-model="keyword" placeholder="搜索用户 / 邮箱 / 目标摘要" />
+          <MkFilterSearch v-model="keyword" placeholder="搜索学习者 / 邮箱 / 目标摘要" />
           <MkCols
             :col-defs="gcColDefsFiltered"
             storage-key="wf_goal_hidden_cols_v3"
             :default-hidden="GC_DEFAULT_HIDDEN"
+            :locked="['summary']"
             v-model:hidden="gcHiddenCols"
           />
           <!-- 卡头 meta 只放分页器没有的事实：口径（真实/测试）由页头那个开关自明，
@@ -138,11 +139,12 @@
           <tr>
             <th v-if="showCol('summary')" scope="col" class="gc-c-summary">目标摘要</th>
             <th
+              v-if="showCol('user')"
               scope="col"
               class="mk-th--sortable gc-c-user"
               :aria-sort="gcSortState('user')"
               @click="toggleGcSort('user')"
-            ><button type="button" class="mk-th__btn" @click.stop="toggleGcSort('user')">用户<span class="mk-th__caret" aria-hidden="true"></span></button></th>
+            ><button type="button" class="mk-th__btn" @click.stop="toggleGcSort('user')">学习者<span class="mk-th__caret" aria-hidden="true"></span></button></th>
             <th
               v-if="showCol('status')"
               scope="col"
@@ -201,7 +203,7 @@
                 <strong class="mk-cell-text--wrap" :title="r.summary">{{ r.summary }}</strong>
               </div>
             </td>
-            <td>
+            <td v-if="showCol('user')">
               <div class="gc-user">
                 <MkCellAvatar :name="r.userName" :tone="avatarTone(r)" />
                 <div class="mk-cell-main">
@@ -283,7 +285,14 @@ ${r.userEmail}` : r.userName"
                 <div class="mk-menu">
                   <button type="button" class="mk-menu__btn" aria-label="更多操作" aria-haspopup="menu" :aria-expanded="openMenu === r.id" @click.stop="toggleMenu(r.id)">⋯</button>
                   <div v-if="openMenu === r.id" class="mk-menu__pop" role="menu" aria-label="更多操作" :style="popStyle" @click.stop>
-                    <button v-if="r.hasPath" type="button" class="mk-menu__item" role="menuitem" @click="menuOpenPath(r)">查看路径</button>
+                    <button
+                      type="button"
+                      class="mk-menu__item"
+                      role="menuitem"
+                      :disabled="!r.hasPath"
+                      :title="r.hasPath ? '查看这条目标对话生成的学习路径' : '尚未生成学习路径，暂无路径可查看'"
+                      @click="menuOpenPath(r)"
+                    >查看路径</button>
                     <button type="button" class="mk-menu__item" role="menuitem" @click="menuOpenTrace(r)">查看执行日志</button>
                     <button
                       type="button"
@@ -293,7 +302,8 @@ ${r.userEmail}` : r.userName"
                       :title="r.regenerating ? '正在生成路径' : !canRegenerate(r) ? '目标对话完成后才能生成路径' : (r.hasPath ? '按当前目标对话重建学习路径' : '按当前目标对话生成学习路径')"
                       @click="regenerate(r)"
                     >{{ r.regenerating ? '生成中…' : (r.hasPath ? '重建路径' : '生成路径') }}</button>
-                    <button type="button" class="mk-menu__item mk-menu__item--danger" role="menuitem" @click="menuRemove(r)">删除目标对话</button>
+                    <div class="mk-menu__sep" aria-hidden="true"></div>
+                    <button type="button" class="mk-menu__item mk-menu__item--danger" role="menuitem" @click="menuRemove(r)">删除</button>
                   </div>
                 </div>
               </div>
@@ -508,7 +518,8 @@ const gcAppliedViews = computed(() => {
   return views
 })
 
-/* P1-3 列显隐（公共组件 MkCols）：目标摘要/状态/澄清轮次/约束条件/最近活动/创建时间 可隐藏，用户/操作固定。
+/* P1-3 列显隐（公共组件 MkCols）：首列「目标摘要」固定（主体标识），操作列固定；
+   其余维度（含用户 / 状态 / 路径 / 澄清轮次 / 约束条件 / 时间）都可勾选。
    2026-10-22 默认只留 5 列（目标摘要/用户/状态/澄清轮次/最近活动/操作）：
    · 创建时间：与「最近活动」同为时间轴，分诊只看最近活动；
    · 约束条件：真实数据稀疏（~35% 有值），逐条约束在详情里看。
@@ -522,6 +533,7 @@ const gcAppliedViews = computed(() => {
 const GC_DEFAULT_HIDDEN = ['constraints', 'created'] as const
 const gcColDefs = [
   { key: 'summary', label: '目标摘要' },
+  { key: 'user', label: '学习者' },
   { key: 'status', label: '状态' },
   { key: 'path', label: '学习路径' },
   { key: 'turns', label: '澄清轮次' },
@@ -595,6 +607,7 @@ function menuRemove(r: Row) {
   void remove(r)
 }
 function menuOpenPath(r: Row) {
+  if (!r.hasPath) return
   closeMenu()
   openPathStage(r)
 }

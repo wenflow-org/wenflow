@@ -61,7 +61,7 @@
               <!-- 2026-11-02 布局自述轮：未授权/过期/撤销时行内只剩徽章与动作——状态词自明，
                    屏上原那句「用户授予协助许可后，可打开开发调试站进入其视角排查问题」只在解释
                    徽章含义与入口作用，删；机制说明收进它所描述的徽章 title（原有 else 支 title 迁此）。 -->
-              <span class="mk-badge" :class="grantBadgeCls" :title="grantStatus === 'active' ? undefined : '开发视角许可由学员授予，未授权时无法进入其视角'">{{ grantStatusLabel }}</span>
+              <span class="mk-badge" :class="grantBadgeCls" :title="grantStatus === 'active' ? undefined : '开发视角许可由学习者授予，未授权时无法进入其视角'">{{ grantStatusLabel }}</span>
               <span v-if="grantStatus === 'active'" class="ud-grant-row__meta" :title="grantNoteLabel">
                 {{ grantScopeLabel }}<template v-if="projectionGrant?.expiresAt"> · 至 {{ grantExpiresLabel }}</template><template v-if="projectionTokenExpiryLabel"> · {{ projectionTokenExpiryLabel }}</template>
               </span>
@@ -115,7 +115,7 @@ import MkSkeleton from '@/components/mk/MkSkeleton.vue'
 import UserFormDialog, { type EditableUser } from './UserFormDialog.vue'
 import { liveUsers, timeAgo, errMsg, shortId, refreshLiveUsers } from './live'
 import { isLive } from './store'
-import { adminUsersApi, getUserIncludingDeleted, restoreUser } from '@/api/adminApi'
+import { adminAuthApi, adminUsersApi, getUserIncludingDeleted, restoreUser } from '@/api/adminApi'
 import { getProjectionGrantStatus, normalizeProjectionGrant, type ProjectionGrant } from '@/api/userCustom'
 import { clearProjectionToken, setProjectionToken } from '@/utils/projection'
 import { toast } from '@/utils/toast'
@@ -249,6 +249,12 @@ let projectionExpiryTimer: ReturnType<typeof setInterval> | null = null
 onMounted(() => {
   purgeExpiredProjectionToken()
   projectionExpiryTimer = setInterval(purgeExpiredProjectionToken, 60_000)
+  if (!currentAdminId.value && adminAuthApi?.getMe) {
+    void adminAuthApi.getMe()
+      .then((res) => { currentAdminId.value = String(res.data?.data?.id || '') })
+      // 取不到身份时保持空：不误禁他人，后端仍会拒绝「删除自己」
+      .catch(() => {})
+  }
 })
 onBeforeUnmount(() => {
   if (projectionExpiryTimer) clearInterval(projectionExpiryTimer)
@@ -359,16 +365,15 @@ watch(
 )
 
 /* 危险动作（原型详情页 hero 的 停用账户 同位）：产品语义 = 软删（可在列表/本页恢复）。
-   自保护口径与 Users.vue 一致（宁可不显示也不误禁他人），已删除态隐藏（恢复入口顶替） */
-const currentAdminId = computed(() => {
+   自保护口径与 Users.vue 一致（宁可不显示也不误禁他人），已删除态隐藏（恢复入口顶替）。
+   storage 被清但 cookie 会话仍有效时补问一次 /admin-auth/me，别把自己的删除放出来。 */
+const currentAdminId = ref('')
+try {
   const raw = localStorage.getItem('admin_user') || sessionStorage.getItem('admin_user')
-  if (!raw) return ''
-  try {
-    return String(JSON.parse(raw).id || '')
-  } catch {
-    return ''
-  }
-})
+  currentAdminId.value = raw ? String(JSON.parse(raw).id || '') : ''
+} catch {
+  currentAdminId.value = ''
+}
 const canDelete = computed(
   () => !isDeleted.value && !!uid.value && uid.value !== currentAdminId.value
 )

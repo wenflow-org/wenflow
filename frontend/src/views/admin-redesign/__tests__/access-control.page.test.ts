@@ -1,21 +1,29 @@
 /**
- * 网络与安全页（2026-11-11 从「访问与注册」收敛）。
+ * 访问与安全页（2026-11-29 从「网络与安全」扩为三块）。
  *
- * 原页把三套维度塞进一张卡：入站防火墙（管理后台访问控制）、出站 SSRF 策略、
- * 业务层注册开关。现在：
- *  ① 入站访问控制从界面撤除（仍由部署层 ADMIN_ACCESS_MODE / 反向代理生效，避免 Web 自锁）；
- *  ② 注册设置迁到「用户账号」（见 registration-settings-dialog.test.ts）；
- *  ③ 本页只剩出站网络策略，文案改成「能不能连局域网 Ollama / 本地知识库」的场景说法。
+ *  ① 用户注册限制：自助注册开关 + 单 IP 每日配额（保存即生效，不随底部保存策略提交）；
+ *  ② 管理后台访问范围（入站）：谁能打开管理后台；
+ *  ③ 服务端出站访问：后端主动请求能到达哪些内网地址。
+ *
+ * 入站曾在 2026-11-11 从界面撤除（避免 Web 自锁），2026-11-29 恢复并加防锁死护栏；
+ * 注册设置 2026-11-11 曾迁到「用户账号」，2026-11-29 随访问口径一起收回本页。
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import AccessControl from '../AccessControl.vue';
-import { liveApiConfig, liveFailures } from '../live';
+import AccessControlSource from '../AccessControl.vue?raw';
+import { liveApiConfig, liveFailures, registrationEnabled, registerIpQuotaEnabled, registerIpDailyQuota } from '../live';
 import { dataSource } from '../store';
 
 const { updateNetworkPolicyMock } = vi.hoisted(() => ({
   updateNetworkPolicyMock: vi.fn(),
+}));
+
+vi.mock('@/api/auth', () => ({
+  authAPI: {
+    getRegistrationStatus: vi.fn(async () => ({ registrationEnabled: true, temporaryUnavailable: false })),
+  },
 }));
 
 function apiObject(custom?: Record<string, unknown>): Record<string, unknown> {
@@ -102,36 +110,49 @@ function saveButton(w: Awaited<ReturnType<typeof mountPage>>) {
   return w.find('.ac-foot button');
 }
 
-describe('网络与安全（出站策略）', () => {
+describe('访问与安全（注册 / 入站 / 出站）', () => {
   beforeEach(() => {
     updateNetworkPolicyMock.mockReset();
     updateNetworkPolicyMock.mockResolvedValue({ data: { data: {} } });
     liveFailures.value = {};
+    registrationEnabled.value = true;
+    registerIpQuotaEnabled.value = false;
+    registerIpDailyQuota.value = 5;
     seedConfig();
   });
 
-  it('页头只有页名 + 常驻「保存策略」；只剩出站一段，入站与注册不再出现', async () => {
+  it('页头只有页名 + 常驻「保存策略」；三块在页内，注册不再只有弹层', async () => {
     const w = await mountPage();
-    expect(w.find('.mk-pagehead__title').text()).toBe('网络与安全');
+    expect(w.find('.mk-pagehead__title').text()).toBe('访问与安全');
     expect(w.find('.mk-pagehead__sub').exists()).toBe(false);
     expect(saveButton(w).text()).toBe('保存策略');
 
     // 卡头无标题（页签已经在说这一页是什么），只有右侧生效档
     expect(w.findAll('.mk-card__title')).toHaveLength(0);
-    expect(w.text()).toContain('本地与内网资源访问');
-    expect(w.text()).toContain('Ollama');
+    expect(w.text()).toContain('用户注册限制');
+    expect(w.text()).toContain('管理后台访问范围（入站）')
+    expect(w.text()).toContain('服务端出站访问（模型 / MCP / 外部工具）');
+    expect(w.text()).toContain('出站 · 只约束后端主动请求')
+    // 场景说明（Ollama / 本地知识库）改挂 title，正文只留作用域短标
+    expect(w.findAll('.ac-note')[2].attributes('title')).toContain('Ollama');
     expect(w.text()).not.toContain('管理后台访问控制');
-    expect(w.text()).not.toContain('仅本机');
-    expect(w.text()).not.toContain('注册设置');
-    expect(w.findAll('.ac-opts')).toHaveLength(1);
+    expect(w.text()).toContain('仅本机');
+    // 注册两块就地渲染（不是弹层入口）
+    expect(w.findAll('.rs-row')).toHaveLength(2);
+    expect(w.find('[role="switch"][aria-label="新用户注册"]').exists()).toBe(true);
+    // 注册开关拨动即提交，不跟底部「保存策略」；可见文案不再写「保存后」制造整页提交的误解
+    expect(w.text()).toContain('新账号入口 · 开关即时生效');
+    expect(w.findAll('.ac-opts')).toHaveLength(2);
     expect(w.findAll('.ac-opts')[0].findAll('.ac-opt')).toHaveLength(3);
+    expect(w.findAll('.ac-opts')[1].findAll('.ac-opt')).toHaveLength(3);
     w.unmount();
   });
 
   it('卡头右侧出「当前生效」徽章，改动后补「未保存」', async () => {
     const w = await mountPage();
     const right = () => w.find('.mk-card__head .mk-card__head-right');
-    expect(right().text()).toContain('当前生效：允许内网与本地服务');
+    expect(right().text()).toContain('入站：本机与局域网')
+    expect(right().text()).toContain('出站：允许内网与本地服务');
     expect(right().find('.mk-badge--warn').exists()).toBe(false);
 
     const deny = w.findAll('.ac-opt').find((r) => r.text().includes('仅限公共互联网'))!;
@@ -141,9 +162,9 @@ describe('网络与安全（出站策略）', () => {
     w.unmount();
   });
 
-  it('三档用场景说法：每张卡自带「这一档意味着什么」，默认档带推荐标记', async () => {
+  it('出站三档用场景说法：每张卡自带「这一档意味着什么」', async () => {
     const w = await mountPage();
-    const opts = w.findAll('.ac-opts')[0].findAll('.ac-opt');
+    const opts = w.findAll('.ac-opts')[1].findAll('.ac-opt');
     expect(opts.map((o) => o.find('.ac-opt__head b').text())).toEqual([
       '允许内网与本地服务', '仅白名单', '仅限公共互联网',
     ]);
@@ -152,8 +173,6 @@ describe('网络与安全（出站策略）', () => {
       '公网照常，内网只放行清单里的 Host / IP',
       '禁止向内网 / 本机发请求，公网照常',
     ]);
-    expect(opts[0].find('.ac-opt__tag').text()).toBe('推荐');
-    // 风险提示只落在选中的那张卡内，屏上没有整条红横幅
     expect(w.findAll('.ac-risk')).toHaveLength(0);
     w.unmount();
   });
@@ -170,7 +189,7 @@ describe('网络与安全（出站策略）', () => {
 
   it('radio 契约：选中项 aria-checked=true，只有它可 Tab 进入', async () => {
     const w = await mountPage();
-    const radios = w.findAll('.ac-opts')[0].findAll('.ac-opt');
+    const radios = w.findAll('.ac-opts')[1].findAll('.ac-opt');
     const checked = radios.filter((r) => r.attributes('aria-checked') === 'true');
     expect(checked).toHaveLength(1);
     expect(checked[0].text()).toContain('允许内网与本地服务');
@@ -205,7 +224,7 @@ describe('网络与安全（出站策略）', () => {
     expect(w.text()).toContain('要禁止内网访问，请直接选「仅限公共互联网」');
     expect(saveButton(w).attributes('disabled')).toBeDefined();
 
-    await w.find('.ac-textarea').setValue('192.168.1.20');
+    await w.findAll('.ac-textarea')[1].setValue('192.168.1.20');
     await nextTick();
     expect(saveButton(w).attributes('disabled')).toBeUndefined();
     w.unmount();
@@ -215,7 +234,7 @@ describe('网络与安全（出站策略）', () => {
     const w = await mountPage();
     await w.findAll('.ac-opt').find((b) => b.text().includes('仅白名单'))!.trigger('click');
     await nextTick();
-    await w.find('.ac-textarea').setValue('192.168.1.20');
+    await w.findAll('.ac-textarea')[1].setValue('192.168.1.20');
     await nextTick();
     await saveButton(w).trigger('click');
     await flushPromises();
@@ -243,9 +262,18 @@ describe('网络与安全（出站策略）', () => {
     expect(w.classes()).toContain('acl-host--embedded');
     const head = w.find('.mk-card__head');
     expect(head.find('.mk-card__title').exists()).toBe(false);
-    expect(head.find('.mk-badge').text()).toContain('当前生效');
+    expect(head.find('.mk-badge').text()).toContain('入站：');
     expect(w.find('.ac-foot button').text()).toBe('保存策略');
     expect(w.find('.ac-foot button').attributes('disabled')).toBeDefined();
     w.unmount();
   });
+});
+
+describe('全宽设置页：三块用左标题 30% + 右配置 70%', () => {
+  it('每块一个 ac-section，内部两列；窄屏退回单列', () => {
+    expect(AccessControlSource).toMatch(/\.ac-section\s*\{[\s\S]{0,160}grid-template-columns:\s*minmax\(0,\s*3fr\)\s*minmax\(0,\s*7fr\)/)
+    expect(AccessControlSource).toContain('@media (max-width: 1000px)')
+    expect(AccessControlSource).toContain('ac-section__intro')
+    expect(AccessControlSource).toContain('ac-section__body')
+  })
 });

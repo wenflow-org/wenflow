@@ -33,7 +33,8 @@
         <!-- 温故计划整块按 detail.reviewPlan 有无渲染：reviewPlan=null 时原来只剩一个裸标题 -->
         <template v-if="detail.reviewPlan">
           <!-- 指标条走 grid 档（读数条，与虚拟学习者页头同构）：2026-10-11 用户走查「都挤在
-               左侧」——inline 档自由宽度在 1.5k 宽的卡里左侧聚堆，grid 档 auto-fit 等宽格撑满 -->
+               左侧」——inline 档自由宽度在 1.5k 宽的卡里左侧聚堆；2026-11-29 起固定 4×2，
+               8 个读数不再在宽屏铺成一行、13 寸上挤到折行。 -->
           <div class="mr__strip"><MkStatStrip :items="planKpiItems" layout="grid" aria-label="课内温故计划指标" /></div>
 
           <div v-if="detail.reviewPlan?.items.length" class="mk-table-scroll">
@@ -82,7 +83,7 @@
             </span>
           </div>
         </template>
-        <p v-else class="mr__sub">暂无温故计划：该用户名下还没有可安排的记忆痕迹。</p>
+        <p v-else class="mr__sub">暂无温故计划：该学习者名下还没有可安排的记忆痕迹。</p>
       </section>
 
       <!-- 嵌入「记忆与调度」页签（compactAudit）：概念归并审计与同族重复压缩为单行轻量状态条，
@@ -126,7 +127,7 @@
             type="button"
             class="mk-btn mk-btn--sm"
             :disabled="recomputing"
-            title="重新跑一次该用户的记忆复盘，结果实时刷新"
+            title="重新跑一次该学习者的记忆复盘，结果实时刷新"
             @click="recompute"
           >{{ recomputing ? '观察中…' : '重新观察' }}</button>
           <!-- 已执行历史入口（R7 任务书 B：mode=apply 审计一个入口可见）：默认展开保持既有可达性，
@@ -136,7 +137,7 @@
             type="button"
             class="mk-btn mk-btn--sm"
             :aria-expanded="historyOpen"
-            title="该用户已执行过的归并记录（含别名归并），可回滚"
+            title="该学习者已执行过的归并记录（含别名归并），可回滚"
             @click="historyOpen = !historyOpen"
           >已执行历史（{{ appliedHistoryCount }}）</button>
         </div>
@@ -163,7 +164,7 @@
         </div>
 
         <!-- 未观察：卡内一行空态（动作钮「重新观察」在面板栏，那里是唯一入口） -->
-        <p v-if="!detail.audit" class="mk-empty--line">尚未观察过这个用户的记忆归并。</p>
+        <p v-if="!detail.audit" class="mk-empty--line">尚未观察过这个学习者的记忆归并。</p>
 
         <template v-if="detail.audit">
           <!-- 归并处理条（2026-10-19 用户走查「这个重新设计一下」）：原实现是三枚小按钮飘在
@@ -469,7 +470,7 @@
             {{ appliedAliasRolledBack.map((m) => m.canonical).slice(0, 3).join('、') }}
           </p>
           </template>
-          <p v-else class="mr__sub">已执行的归并 / 别名归并：暂无记录（执行后在此按次留档、可回滚）。</p>
+          <p v-else class="mr__sub">已执行的归并 / 别名归并：暂无记录。</p>
           </template>
         </template>
       </section>
@@ -551,7 +552,7 @@
              裸句、这张是 16px 居中块，同一屏读成两种语言。整盘只留给「整页/主内容就是空的」
              （学员详情·记忆与复习、图谱画布、复习积压页），卡内一律 mk-empty--line：
              左对齐一行、14.5px、muted，与其它三张同字形同内衬。 -->
-        <p v-else class="mk-empty--line">当前没有到期点，该用户的记忆痕迹都还没到复习时间。</p>
+        <p v-else class="mk-empty--line">当前没有到期点，该学习者的记忆痕迹都还没到复习时间。</p>
       </section>
 
       <!-- 4. 同族重复：措辞不同、说的是同一件事（归并的输入） -->
@@ -988,7 +989,7 @@ async function applySelected() {
   ].filter(Boolean).join(' · ')
   const ok = await askConfirm({
     title: '执行概念归并',
-    message: `将执行 ${total} 项（${parts}）${needsReview > 0 ? `，其中 ${needsReview} 项属于「需人工确认」` : ''}。\n会同时整理该用户的：\n${MERGE_MIGRATED_TABLES}\n执行后可回滚，但请先确认这些确实是同一个概念。`,
+    message: `将执行 ${total} 项（${parts}）${needsReview > 0 ? `，其中 ${needsReview} 项属于「需人工确认」` : ''}。\n会同时整理该学习者的：\n${MERGE_MIGRATED_TABLES}\n执行后可回滚，但请先确认这些确实是同一个概念。`,
     confirmText: '执行归并',
     danger: true,
   })
@@ -1020,7 +1021,7 @@ async function applyOne(
 ) {
   const ok = await askConfirm({
     title: '执行概念归并',
-    message: `将执行：${summary}。\n会同时整理该用户的：\n${MERGE_MIGRATED_TABLES}\n执行后可回滚。`,
+    message: `将执行：${summary}。\n会同时整理该学习者的：\n${MERGE_MIGRATED_TABLES}\n执行后可回滚。`,
     confirmText: '执行归并',
     danger: true,
   })
@@ -1216,6 +1217,12 @@ td.mr__sub { display: table-cell; }
 /* 温故计划指标条：grid 档（读数条）格自带 12px 16px 内边距、auto-fit 等宽摊满卡宽，
    外层不再叠 padding（原 inline 档首格 padding-left:0 的 16px 补偿随之退役） */
 .mr__strip { padding: 0; border-bottom: 1px solid var(--mk-line); }
+/* 课内温故计划是 8 个读数：共享 grid 档的 auto-fit 在宽屏会铺成一行 8 格，
+   13–14 寸上挤到折行且分栏不齐。这里固定 4×2；窄屏退 2 列。 */
+.mr__strip :deep(.mk-stat-strip--grid) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 900px) {
+  .mr__strip :deep(.mk-stat-strip--grid) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 /* 明细区百分比列（批E）：数字+色阶条，与概览带/用户表同一语言 */
 /* 率值格（记忆强度 / 置信度 / 相似度 / 掌握度）已收进全站原语 .mk-meter：
    条子 + 数值同一行、数值固定槽右对齐。此前 .mr-pct 是「上数值 + 下短条」右对齐，

@@ -61,7 +61,7 @@
           <div class="mk-ge__stats">
             <!-- 2026-10-31 二轮评审 P2：隐藏孤立点时写明「显示 X / Y」，不再让 24 与图例加总对不上 -->
             <span class="mk-ge__stat" :title="levelNodes.length !== listNodes.length ? `另有 ${levelNodes.length - listNodes.length} 个未评估的孤立概念未画出` : undefined">
-              <b>{{ levelNodes.length !== listNodes.length ? `${listNodes.length} / ${levelNodes.length}` : levelNodes.length }}</b> 个概念
+              <b>{{ levelNodes.length !== listNodes.length ? `${listNodes.length} / ${levelNodes.length}` : levelNodes.length }}</b> 个节点
             </span>
             <span class="mk-ge__stat"><b>{{ levelEdges.length }}</b> 条关系</span>
             <span class="mk-ge__stat mk-ge__stat--ok"><i />{{ CONCEPT_BAND_LABEL.stable }} <b>{{ counts.stable }}</b></span>
@@ -148,10 +148,10 @@
                      拆成「每条提示一个 nowrap 项」+ flex 换行，整条提示换行而不是词中断行。 -->
                 <span class="mk-ge__legend-item"><i class="mk-ge__shape mk-ge__shape--round" aria-hidden="true" />圆点=核心概念</span>
                 <span class="mk-ge__legend-item"><i class="mk-ge__shape mk-ge__shape--square" aria-hidden="true" />方块=知识组件</span>
-                <span class="mk-ge__legend-item">节点越大=关系越多</span>
-                <span class="mk-ge__legend-item mk-ge__legend-desktop">拖动/滚轮可缩放</span>
-                <span class="mk-ge__legend-item mk-ge__legend-mobile">双指可缩放</span>
-                <span class="mk-ge__legend-item mk-ge__legend-tap">点节点看名称</span>
+                <span v-if="!compactLegend" class="mk-ge__legend-item">节点越大=关系越多</span>
+                <span v-if="!compactLegend" class="mk-ge__legend-item mk-ge__legend-desktop">拖动/滚轮可缩放</span>
+                <span v-if="!compactLegend" class="mk-ge__legend-item mk-ge__legend-mobile">双指可缩放</span>
+                <span v-if="!compactLegend" class="mk-ge__legend-item mk-ge__legend-tap">点节点看名称</span>
               </span>
             </div>
           </div>
@@ -277,7 +277,7 @@
         class="visually-hidden mk-ge__inventory"
         aria-labelledby="mk-ge-inventory-heading"
       >
-        <h4 id="mk-ge-inventory-heading">当前图谱包含的概念</h4>
+        <h4 id="mk-ge-inventory-heading">当前图谱包含的节点</h4>
         <ul>
           <li v-for="n in listNodes" :key="n.id">
             {{ n.label }}（{{ n.level === 'concept' ? '核心概念' : '知识组件' }}，掌握度 {{ masteryText(n) }}）
@@ -345,6 +345,13 @@ const props = withDefaults(
      *  留在图上——否则只剩几个薄弱孤点、连线全断（实测 8 / 21 个概念 · 0 条关系，
      *  读者看不出这 8 个薄弱点在整张知识网里的位置）。 */
     defaultHideIsolated?: boolean
+    /** 初始是否展开右侧概览栏（默认 true）。管理端学习者详情的图通常只有几个节点，
+     *  常驻 280px 概览会把画布挤窄、右侧留一大片空白；传 false 时画布吃满卡宽，
+     *  点节点仍会自动展开详情栏（见 onCanvasSelect）。 */
+    defaultSideOpen?: boolean
+    /** 精简底图例（默认 false）：只留连线语义与圆/方形状，隐藏节点大小和手势提示。
+     *  管理端嵌入页用 true，避免短画布下图例文字比图还抢眼。 */
+    compactLegend?: boolean
   }>(),
   {
     paths: () => [],
@@ -360,6 +367,8 @@ const props = withDefaults(
     practiceActionText: '',
     conceptFacts: () => ({}),
     defaultHideIsolated: true,
+    defaultSideOpen: true,
+    compactLegend: false,
   }
 )
 
@@ -381,7 +390,7 @@ const level = ref<'all' | 'concept' | 'kc'>('all')
 const hideIsolated = ref(props.defaultHideIsolated)
 const selected = ref<MkGraphNode | null>(null)
 /** 侧栏收起态（2026-11-06 走查）：收起后画布吃满卡宽，全屏看图 */
-const sideOpen = ref(true)
+const sideOpen = ref(props.defaultSideOpen)
 const graphComp = ref<{ zoomBy: (factor: number) => void; resetView: () => void } | null>(null)
 function zoomBy(factor: number) { graphComp.value?.zoomBy(factor) }
 function resetView() { graphComp.value?.resetView() }
@@ -395,6 +404,9 @@ function resetView() { graphComp.value?.resetView() }
  * - 点空白（node 为 null）维持原有回概览行为。
  */
 function onCanvasSelect(node: MkGraphNode | null) {
+  /* 默认收起侧栏时（管理端小图），点节点仍要能看到详情：选中即展开，
+     不要求用户先去找右侧「»」按钮。点空白只回概览，不自动收起。 */
+  if (node && !sideOpen.value) sideOpen.value = true
   if (node && selected.value && node.id === selected.value.id) {
     selected.value = null
     return

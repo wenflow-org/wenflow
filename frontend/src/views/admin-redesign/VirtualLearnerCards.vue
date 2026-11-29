@@ -143,7 +143,7 @@
       <MkEmptyState
         v-else-if="!wallCards.length"
         title="卡库还是空的"
-        description="导入一张身份卡后，就能从它派生虚拟学习者。"
+        description="还没有身份卡。"
         action-text="导入第一张卡"
         @action="openImport"
       />

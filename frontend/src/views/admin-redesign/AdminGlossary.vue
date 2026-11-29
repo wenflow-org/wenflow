@@ -11,7 +11,7 @@
     <div v-if="loadError" class="mk-alert mk-alert--row" role="alert">
       <div class="mk-alert__msg">
         <p class="mg__error-title">术语表加载失败</p>
-        <p class="mg__error-text">{{ loadError }}。没加载出来的词条不在此列出，不代表没有这个词条。</p>
+        <p class="mg__error-text" title="没加载出来的词条不在此列出，不代表没有这个词条。">{{ loadError }}</p>
       </div>
       <div class="mk-alert__act">
         <button type="button" class="mk-btn mk-btn--sm" @click="retryLoad">重试</button>

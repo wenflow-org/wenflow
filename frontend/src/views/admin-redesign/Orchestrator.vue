@@ -21,10 +21,11 @@
          原告警条的实现历史：2026-10-04 状态条退役 → 页首 KPI 带（阶段/Skill/交接 + 两枚红卡）
          → 2026-10-12 三张纯读数卡撤、红卡改行式告警条 → 同日告警整体迁健康中心。 -->
 
-    <!-- 一级页签（2026-10-13 用户拍板）：总览 + 五个阶段。
+    <!-- 一级页签（2026-10-13 用户拍板，2026-11-29 补治理）：总览 + 五个阶段 + 治理。
          阶段此前是与页签并排的**第二条**控制条（「阶段选择」胶囊行），一屏两套导航重复；
          现合成一条：阶段升为一级页签，点开即该阶段的「字段旅程」内容，
-         「字段路由 / 治理」降为该阶段内的二级页签（见下方 orch-stage-view）。
+         「字段路由」降为该阶段内的二级页签（见下方 orch-stage-view）；
+         治理是全局口径，单独作为一级页签，不随阶段切换。
          键盘契约（审核 #97）：role=tablist/tab 兑现 roving tabindex + 左右方向键循环切换。 -->
     <div class="tabs orch-top-tabs" role="tablist" aria-label="字段流转视图" @keydown="onTopTabKeydown">
       <button
@@ -40,12 +41,23 @@
         :key="s.id"
         :id="`orch-tab-${s.id}`"
         type="button" role="tab" class="tab"
-        :aria-selected="pane !== 'overview' && active === s.id"
+        :aria-selected="pane !== 'overview' && pane !== 'governance' && active === s.id"
         aria-controls="orch-stage-view"
-        :tabindex="pane !== 'overview' && active === s.id ? 0 : -1"
+        :tabindex="pane !== 'overview' && pane !== 'governance' && active === s.id ? 0 : -1"
         :title="stageTabTitle(s)"
         @click="selectStageTab(s.id)"
       >{{ stageTabLabel(s) }}<span class="tab__count" :title="`本阶段挂载 ${s.skills.length} 个编排 Skill（名册数，与字段旅程的步数不同源）`">{{ s.skills.length }} 个</span></button>
+      <!-- 治理是全局视图：原先藏在每个阶段内，读者要先选一个阶段才看得到全局对账。
+           2026-11-29 上提为一级页签，与「总览」并列；不再随阶段切换。 -->
+      <button
+        id="orch-tab-governance"
+        type="button" role="tab" class="tab"
+        :aria-selected="pane === 'governance'"
+        aria-controls="orch-pane-governance"
+        :tabindex="pane === 'governance' ? 0 : -1"
+        title="全局：编排文件与数据库的一致性与变更审计"
+        @click="goGovernance"
+      >治理</button>
     </div>
 
     <!-- ===== 总览：全旅程 odg 画布（newui/admin odg-canvas 形态）=====
@@ -64,7 +76,7 @@
              计数 meta 归 head-right）——单行不占画布高度。阶段数画布五列可见这里点明（窄屏
              画布横向滚动时兜底）；Skill 总数是本页唯一非显然读数，title 保留 F8-4 三源口径 -->
         <div class="mk-card__head-right">
-          <span v-if="stages.length" class="mk-card__meta" :title="skillKpiTitle">{{ stages.length }} 阶段 · {{ totalSkills }} 个编排 Skill</span>
+          <span v-if="stages.length" class="mk-card__meta" :title="skillKpiTitle">{{ stages.length }} 阶段 · {{ totalSkills }} 个编排节点</span>
           <!-- 溢出提示（2026-11-02 评审：139% 下五列被两侧裁掉却「无处可看」）：一度写成卡头
                一行「画布比可视区宽，可拖动画布平移」。2026-11-02 二次走查撤掉——它是在教
                读者怎么操作画布，而拖动手势本身就是布局的可供性。同一句改挂到画布容器的
@@ -137,10 +149,11 @@
          每次切回都重新挂载 → 旅程 7 个请求 / 路由 2 个 / 治理 2 个各发一遍（实测）。
          现改「首访挂载 + v-show 切换」：visited 里的页签挂载后常驻，切回零请求；
          未访问过的页签仍不挂载（不在首屏白拉数据）。阶段切换仍按原契约重取
-         （DataFlowGraph 的 :key 与 FieldRoutingTable/DriftAuditPanel 的 watch(stage)）。 -->
-    <div v-if="pane !== 'overview'" id="orch-stage-view" role="tabpanel" :aria-labelledby="`orch-tab-${active}`" class="orch-stage-view">
-    <!-- 二级页签（阶段内）：字段旅程 / 字段路由 / 治理 三枚并列，
-         阶段页签点开默认落字段旅程。右端「编排文件」是字段路由的唯一声明源入口。 -->
+         （DataFlowGraph 的 :key 与 FieldRoutingTable 的 watch(stage)）。 -->
+    <div v-if="pane !== 'overview' && pane !== 'governance'" id="orch-stage-view" role="tabpanel" :aria-labelledby="`orch-tab-${active}`" class="orch-stage-view">
+    <!-- 二级页签（阶段内）：字段旅程 / 字段路由 两枚并列，阶段页签点开默认落字段旅程。
+         治理已是全局一级页签（2026-11-29），不再随阶段切换。
+         右端「编排文件」是字段路由的唯一声明源入口。 -->
     <div class="orch-subtabs-row">
       <div class="tabs orch-subtabs" role="tablist" aria-label="阶段视图" @keydown="onSubTabKeydown">
         <button
@@ -179,7 +192,11 @@
       </div>
       <FieldRoutingTable ref="routingRef" :stage="active" @changed="onRoutingChanged" />
     </section>
-    <section v-if="current && visitedPanes.has('governance')" v-show="pane === 'governance'" id="orch-pane-governance" role="tabpanel" aria-labelledby="orch-tab-governance" class="mk-card mk-card--fill orch-pane orch-pane--scroll">
+    </div><!-- /orch-stage-view -->
+
+    <!-- 全局治理：漂移报告 + 变更审计（2026-11-29 从阶段内上提）。
+         不再传 stage：接口不传 stage 即全平台口径；「打开编排文件」仍落到当前阶段的路由入口。 -->
+    <section v-if="visitedPanes.has('governance')" v-show="pane === 'governance'" id="orch-pane-governance" role="tabpanel" aria-labelledby="orch-tab-governance" class="mk-card mk-card--fill orch-pane orch-pane--scroll">
       <div class="mk-card__head">
         <h3 class="mk-card__title">治理：{{ TERMS.driftContract }}报告 + 变更审计</h3>
         <!-- 口径摆面上（2026-10-05）：原「对账已上线 37/37」与「Skill 定义 32」表面打架——
@@ -187,21 +204,20 @@
              但必须自解释才不像「数字对不上」 -->
         <span class="mk-card__meta" :title="govMetaTitle">
           <template v-if="defsFailed">定义加载失败</template>
-          <template v-else>编排定义 {{ orchCount }} · Skill 定义 {{ skillDefCount }}</template>
+          <template v-else>全局 · 编排文件 {{ orchCount }} 份 · 运行时定义 {{ skillDefCount }} 条</template>
         </span>
       </div>
       <!-- 定义明细（definitionNotes 调试转储）2026-10-05 撤：Skill 行名称字段全空
            （API 无 name/title 字段）、编排行与总览/字段路由信息重复，且双定义接口
            为此白拉——治理回归三折叠本体（新建字段/漂移报告/最近变更） -->
-      <DriftAuditPanel :stage="active" @open-orchestration="fixDriftFromGovernance" />
+      <DriftAuditPanel @open-orchestration="fixDriftFromGovernance" />
     </section>
-    </div><!-- /orch-stage-view -->
 
     <!-- 无阶段数据兜底：id/aria-label 随当前 pane 动态给出，保证各页签的
          aria-controls 在此状态下仍指向真实面板（与上面各页签互斥：stages 为空才渲染）。
          2026-10-13 两级页签改造后「字段旅程」不再有自己的 tab 元素，故这里由 aria-labelledby
          改为 aria-label（不再是「指向某枚页签」，而是面板自报其名） -->
-    <div v-if="!stages.length" :id="`orch-pane-${pane}`" role="tabpanel" :aria-label="paneLabel" class="orch-pane orch-pane--center">
+    <div v-if="!stages.length && pane !== 'governance'" :id="`orch-pane-${pane}`" role="tabpanel" :aria-label="paneLabel" class="orch-pane orch-pane--center">
       <!-- 首屏骨架：此前是居中小 spinner，4K 下整页空白只挂一行字 -->
       <template v-if="pageLoading">
         <MockSkeletonTable :cols="6" :rows="8" />
@@ -243,23 +259,24 @@ import MockSkeletonTable from './SkeletonTable.vue'
 import { STAGE_LABELS } from './dataFlow'
 import { onTabRowKeydown } from '@/utils/rovingTablist'
 
-/** 阶段工作区子面板：总览（五阶段全貌，缺省）+ 阶段内三枚子视图（字段旅程 / 字段路由 / 治理）。
+/** 页面面板：总览（五阶段全貌，缺省）+ 阶段内两枚子视图（字段旅程 / 字段路由）
+      + 全局治理（2026-11-29 从阶段内上提为一级页签）。
      沙盘契约 2026-10-05 下线（内容被 总览列脚 + 字段旅程 + 字段路由 三处覆盖，
      自我定位即「深链次要入口」）；旧深链 ?tab=sandbox 落总览。
      2026-10-13 两级页签改造（用户拍板）：阶段升为一级页签、点开即该阶段的「字段旅程」；
      2026-10-26 字段旅程补回自己的页签：此前只能靠「再点一次当前阶段页签」回程，
-     进了路由/治理后页签行两枚都不是选中态，使用者会以为卡住。 */
-type OrchSubPane = 'journey' | 'routing' | 'governance'
-type OrchPane = 'overview' | OrchSubPane
+     进了路由后页签行两枚都不是选中态，使用者会以为卡住。 */
+type OrchSubPane = 'journey' | 'routing'
+type OrchPane = 'overview' | OrchSubPane | 'governance'
 const SUB_PANES: Array<{ id: OrchSubPane; label: string }> = [
   { id: 'journey', label: '字段旅程' },
   { id: 'routing', label: '字段路由' },
-  { id: 'governance', label: '治理' },
 ]
 const pane = ref<OrchPane>('overview')
 /** 当前 pane 的可读名（无阶段数据兜底面板的 aria-label 用） */
 const paneLabel = computed(() => {
   if (pane.value === 'overview') return '总览'
+  if (pane.value === 'governance') return '治理'
   return SUB_PANES.find((p) => p.id === pane.value)?.label ?? ''
 })
 /* 页签键盘契约（审核 #97）：roving tabindex（仅选中项可 Tab 进入）+ 左右方向键循环切换并移动焦点，
@@ -268,6 +285,7 @@ const paneLabel = computed(() => {
 function onTopTabKeydown(e: KeyboardEvent) {
   onTabRowKeydown(e, (i) => {
     if (i === 0) goOverview()
+    else if (i === stages.value.length + 1) goGovernance()
     else {
       const s = stages.value[i - 1]
       if (s) selectStageTab(s.id)
@@ -282,6 +300,9 @@ function onSubTabKeydown(e: KeyboardEvent) {
 }
 function goOverview() {
   pane.value = 'overview'
+}
+function goGovernance() {
+  pane.value = 'governance'
 }
 /** 阶段页签：切过去并落在该阶段默认视图（字段旅程）。 */
 function selectStageTab(id: string) {
@@ -311,7 +332,7 @@ function openOrchestrationFile() {
   }
   void nextTick(() => routingRef.value?.openOrchestration())
 }
-/** 治理里看到不一致 → 落到字段路由并直接开编排文件（修复入口与证据同屏） */
+/** 治理里看到不一致 → 落到当前阶段的字段路由并直接开编排文件（修复入口与证据同屏） */
 function fixDriftFromGovernance() {
   pane.value = 'routing'
   openOrchestrationFile()
@@ -785,7 +806,7 @@ watch([odgZoom, odgBaseW], () => {
 
 const totalSkills = computed(() => stages.value.reduce((sum, stage) => sum + stage.skills.length, 0))
 /** Skill KPI tooltip（F8-4 走查）：本页三处 Skill 总数各有域，本卡须自报口径——
-    本卡 = 编排拓扑内挂载的 Skill 节点数（Σ 各阶段）；治理卡「Skill 定义」= 运行时
+    本卡 = 编排拓扑内挂载的 Skill 节点数（Σ 各阶段）；治理卡「运行时定义」= 注册
     定义条目数（GET /admin/runtime-definitions）；侧栏「Skill 目录」徽章 = Skill
     目录档案数（不含插件）。三数不必相等，问「平台共多少 Skill」先确认口径。
     2026-10-31 四轮评审：本页 21 与目录 29 并排出现时要能自解释——补上「目录侧是哪个数」。 */
@@ -845,7 +866,7 @@ function skillNodeTitle(sk: Stage['skills'][number], s: Stage): string {
  *  一致性核查——三个 Skill 计数（总览挂载 21 / 运行时定义 36 / 目录档案 30）无处对照。 */
 const govMetaTitle = computed(() => {
   if (defsFailed.value) return '运行时定义读取失败，读数不可用。可刷新页面重试。'
-  const scope = `三种 Skill 计数统计不同：本页总览「编排 Skill」= 各阶段挂载节点（${totalSkills.value} 个）· 这里「Skill 定义」= 运行时注册定义条数 · 「Skill 目录」页签 = 目录档案数。`
+  const scope = `三种 Skill 计数统计不同：本页总览「编排节点」= 各阶段挂载节点（${totalSkills.value} 个）· 这里「运行时定义」= 注册定义条数 · 「Skill 目录」页签 = 目录档案数。`
   return recReport.value
     ? `${scope}一致性核查：已上线 ${recLiveCount.value} / 登记 ${recTotalCount.value}`
     : `${scope}一致性核查报告不可用`

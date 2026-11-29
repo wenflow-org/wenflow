@@ -70,7 +70,7 @@ const METRICS: LearnerMetricDef[] = [
     code: 'LSB',
     band: 'KTL−LF · 参考 ≥ 0',
     bandTitle: '状态平衡 LSB = 学习负荷 − 学习疲劳：正数说明状态好，负数说明该休息了。',
-    toneOf: (v) => (v == null || v === 0 ? '' : v >= 1 ? 'ok' : v <= -3 ? 'bad' : 'warn'),
+    toneOf: (v) => (v == null || v === 0 ? '' : v > 0 ? 'ok' : v <= -3 ? 'bad' : 'warn'),
   },
 ]
 
@@ -125,7 +125,7 @@ export function toDisplayHundredSigned(v: number | null | undefined): number | n
  */
 export function toneOfHundred(key: LearnerMetricKey, v: number | null | undefined): LearnerMetricTone {
   if (v == null || v === 0) return ''
-  if (key === 'lsb') return v >= 10 ? 'ok' : v <= -30 ? 'bad' : 'warn'
+  if (key === 'lsb') return v > 0 ? 'ok' : v <= -30 ? 'bad' : 'warn'
   if (key === 'lf') return v >= 60 ? 'bad' : v <= 40 ? 'ok' : 'warn'
   return v >= 70 ? 'bad' : v <= 40 ? 'ok' : 'warn'
 }

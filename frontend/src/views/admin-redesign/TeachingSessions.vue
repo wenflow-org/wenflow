@@ -12,13 +12,14 @@
          · 缺总结 → 落到「总结」下拉；有建议（服务端开关）→ 点卡筛选，卡头出现可移除胶囊；
          · 完结率只读。 -->
     <p v-if="!embedded && rows.length && loadFailed" class="ts-stale-note">以下 KPI 与列表均为上次结果</p>
-    <!-- 2026-11-22 审计 P2：「有建议」是服务端过滤（onlyWithAdvisory），生效时 rows 被
-         整体替换为子集，页头 KPI（需关注/异常/缺总结/完结率）分母随之悄悄换掉——
-         加一行口径标注，防止「有建议的课异常率 X%」这类误读 -->
-    <p v-if="!embedded && rows.length && onlyAdvisory" class="ts-stale-note">
-      当前 KPI 与列表只统计「有建议」的会话，再点「有建议」卡回到全部
-    </p>
-    <section v-if="!embedded && rows.length" class="mk-kpi-grid" aria-label="教学会话运维关注量">
+    <!-- 2026-11-22 审计 P2：「有建议」是服务端过滤，生效时 KPI 分母随之换掉。
+         2026-11-29 正文降噪：口径改挂 KPI 区 title，不再常驻提示条。 -->
+    <section
+      v-if="!embedded && rows.length"
+      class="mk-kpi-grid"
+      aria-label="教学会话运维关注量"
+      :title="onlyAdvisory ? '当前 KPI 与列表只统计「有建议」的会话。点「有建议」卡取消筛选，回到全部。' : undefined"
+    >
       <MkKpi
         clickable
         label="需关注"
@@ -131,7 +132,7 @@
         </div>
         <div class="mk-card__head-right">
           <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位 -->
-          <MkFilterSearch v-model="keyword" placeholder="搜索主题 / 用户 / 邮箱" />
+          <MkFilterSearch v-model="keyword" placeholder="搜索主题 / 学习者 / 邮箱" />
           <!-- 口径切换/刷新加载反馈（2026-10-06 审核 F2-3）：列表接口实测可滞后数秒，
                此前全程无加载提示；这里给一处文字化「正在加载」（MkLoading 共享原语，
                含 role=status）。常驻卡头，切换口径时位置不跳。 -->
@@ -141,6 +142,7 @@
             storage-key="wf_teaching_hidden_cols_v3"
             :default-hidden="TS_DEFAULT_HIDDEN"
             :unavailable="tsUnavailableCols"
+            :locked="['classroom']"
             v-model:hidden="tsHiddenCols"
           />
           <span v-if="truncated" class="mk-card__meta">共 {{ fmtCount(listTotal) }} 节 · 当前显示最近 {{ fmtCount(LIST_LIMIT) }} 节</span>
@@ -174,7 +176,7 @@
                 class="mk-th--sortable ts-c-user"
                 :aria-sort="tsSortState('user')"
                 @click="toggleTsSort('user')"
-              ><button type="button" class="mk-th__btn" @click.stop="toggleTsSort('user')">用户<span class="mk-th__caret" aria-hidden="true"></span></button></th>
+              ><button type="button" class="mk-th__btn" @click.stop="toggleTsSort('user')">学习者<span class="mk-th__caret" aria-hidden="true"></span></button></th>
               <th
                 v-if="!tsHiddenCols.has('status')"
                 scope="col"
@@ -358,11 +360,14 @@
                         :disabled="!r.userId"
                         @click="goLearner(r)"
                       >查看学习者</button>
+                      <!-- 没有总结就没有可看的页签：进行中 / 已结束缺总结都禁用，
+                           不再把读者带进空页签（2026-11-29 B 端表格操作基线）。 -->
                       <button
                         type="button"
                         class="mk-menu__item"
                         role="menuitem"
-                        :disabled="!r.id"
+                        :disabled="!r.id || wrapupTier(r) !== 'complete'"
+                        :title="wrapupTier(r) === 'complete' ? '查看本次课堂的课后总结' : wrapupMenuDisabledTitle(r)"
                         @click="goWrapupTab(r)"
                       >查看课后总结</button>
                     </div>
@@ -615,7 +620,7 @@ function displayName(s: Record<string, unknown>): string {
   const email = String(s.email || '').trim()
   if (email && email.includes('@')) return email.slice(0, email.indexOf('@')) || email
   const uid = String(s.userId || '').trim()
-  return uid ? `用户 ·${uid.slice(-4)}` : '用户'
+  return uid ? `学习者 ·${uid.slice(-4)}` : '学习者'
 }
 
 /** 用户格 → 学习者详情（2026-10-18 用户走查：三处列表都没有这个入口） */
@@ -721,7 +726,7 @@ const dateFilter = ref('')
 /* 总结筛选（degraded / eval-failed / missing）：总览「评估失败」「降级总结」的落地入口 */
 const wrapFilter = ref('')
 
-/* P1-3 列显隐（公共组件 MkCols）：除课堂/操作外都可隐藏。
+/* P1-3 列显隐（公共组件 MkCols）：首列课堂固定（主体标识），操作列固定；其余可隐藏。
    2026-10-22 用户「信息噪点太多了需要优化，可能要拿掉一些列」：默认只留
    课堂 / 用户 / 状态 / 时长 / 进度 / 产物 / 开始时间 / 操作 八列——
    · 完成方式：真实视角绝大多数行是「—」，逐条通道在详情/座舱里看；
@@ -730,7 +735,8 @@ const wrapFilter = ref('')
    四项都留在「列」菜单里可随时打开（升存储键 v2，旧本地配置不覆盖新默认）。 */
 const TS_DEFAULT_HIDDEN = ['mode', 'track', 'messages', 'knowledge', 'attention'] as const
 const tsColDefs = [
-  { key: 'user', label: '用户' },
+  { key: 'classroom', label: '课堂' },
+  { key: 'user', label: '学习者' },
   { key: 'status', label: '状态' },
   { key: 'mode', label: '课型' },
   { key: 'track', label: '完成方式' },
@@ -755,8 +761,8 @@ const tsHiddenCols = ref<Set<string>>(new Set<string>(TS_DEFAULT_HIDDEN))
 const isTableCompact = useIsNarrow(1439)
 /** 视口强制收起、菜单里以禁用态呈现的列（见上注；仅「开始时间」，P41） */
 const tsUnavailableCols = computed<string[]>(() => (isTableCompact.value ? ['start'] : []))
-/* 首载骨架列数 = 当前可见列数（+ 课堂列 + 操作列），避免骨架到真表横向跳一格 */
-const tsVisibleColCount = computed(() => 2 + tsColDefs.filter((c) => !tsHiddenCols.value.has(c.key) && !tsUnavailableCols.value.includes(c.key)).length)
+/* 首载骨架列数 = 当前可见列数（课型等 defs + 操作列），避免骨架到真表横向跳一格 */
+const tsVisibleColCount = computed(() => 1 + tsColDefs.filter((c) => !tsHiddenCols.value.has(c.key) && !tsUnavailableCols.value.includes(c.key)).length)
 /* 视图态（2026-10-27 筛选重建）：原先「焦点 chips」把三个不同维度的东西并成一组单选胶囊
    （进行中 = 状态的一档、需关注 = 派生视图、缺总结 = 总结的一档），和右侧维度下拉各自背一份
    同一个数（选 chip「缺总结」时「总结」下拉仍显示「全部总结」）。现在真正派生的口径只剩
@@ -997,11 +1003,14 @@ const wrapupTier = (r: Row): 'complete' | 'missing' | 'pending' =>
 /* 缺总结的悬停说明：降级总结并入同一档（与 KPI / 总结下拉同口径），区别只在 title。 */
 const wrapupMissingTitle = (r: Row): string =>
   r.wrapupDegraded ? '降级总结：生成走了兜底来源，内容不完整' : '缺总结：会话结束后没有生成总结'
+/** ⋯ 菜单里「查看课后总结」为何不可点：与总结格同一套三档口径 */
+const wrapupMenuDisabledTitle = (r: Row): string =>
+  wrapupTier(r) === 'missing' ? `${wrapupMissingTitle(r)}，没有可查看的课后总结` : '会话尚未结束，课后总结尚未生成'
 /* 总结格悬停：结论 + 降级/未生成说明 + 建议处置，行内只显示结论词。 */
 const wrapupCellTitle = (r: Row): string => {
   const tier = wrapupTier(r)
   const base =
-    tier === 'complete' ? '有总结' : tier === 'missing' ? wrapupMissingTitle(r) : '未生成：会话进行中，总结尚未到生成时机'
+    tier === 'complete' ? '有总结' : tier === 'missing' ? wrapupMissingTitle(r) : '未生成：会话尚未结束，总结尚未到生成时机'
   return r.hasAdvisory ? `${base} · ${advisoryOpsTitle(r.advisory)}` : base
 }
 const isMissingWrapup = (r: Row) => wrapupTier(r) === 'missing'
@@ -1141,7 +1150,7 @@ function openSessionCockpit(id: string) {
 /** ⋯ 菜单「查看课后总结」：直接落座舱的总结页签（不重跑 openRow 的缺总结分支判断，
  *  否则「有总结」的课会被带进默认页签、需要再点一次）。 */
 function goWrapupTab(r: Row) {
-  if (!r.id) return
+  if (!r.id || wrapupTier(r) !== 'complete') return
   closeDetail()
   openSubPage('session-real', r.id, { stage: 'wrapup' })
 }

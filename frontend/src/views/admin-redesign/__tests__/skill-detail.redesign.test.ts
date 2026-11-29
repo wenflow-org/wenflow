@@ -299,8 +299,9 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
     expect(OrchestratorSource).not.toContain('goHashDrift')
     expect(OrchestratorSource).not.toContain('stageHandoffs')
     // 阶段数/Skill 总数收进总览卡头右组 meta（F8-4 三源口径 title 随行）
-    // 2026-10-31 四轮评审：Skill 数带「编排」限定词，与 Skill 目录的 29 个区分口径
-    expect(OrchestratorSource).toContain('}} 阶段 · {{ totalSkills }} 个编排 Skill')
+    // 2026-11-29：限定词从「编排 Skill」改为「编排节点」——它数的是拓扑挂载节点，
+    // 与 Skill 目录档案、运行时定义都不是同一个分母
+    expect(OrchestratorSource).toContain('}} 阶段 · {{ totalSkills }} 个编排节点')
     expect(OrchestratorSource).toContain(':title="skillKpiTitle"')
   })
 
@@ -334,11 +335,14 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
     expect(OrchestratorSource).toContain('@click="selectStageTab(s.id)"')
     expect(OrchestratorSource).not.toContain('class="orch-stage-pills"')
     expect(OrchestratorSource).not.toContain('stageScoped')
-    // 阶段内三枚子视图并列：进了路由/治理仍能点回字段旅程（此前只能再点一次阶段页签）
+    // 阶段内两枚子视图并列：进了路由仍能点回字段旅程（此前只能再点一次阶段页签）
     expect(OrchestratorSource).toContain("const SUB_PANES: Array<{ id: OrchSubPane; label: string }> = [")
     expect(OrchestratorSource).toContain("{ id: 'journey', label: '字段旅程' }")
     expect(OrchestratorSource).toContain("{ id: 'routing', label: '字段路由' }")
-    expect(OrchestratorSource).toContain("{ id: 'governance', label: '治理' }")
+    // 2026-11-29：治理上提为一级页签（全局口径），不再挂在阶段内
+    expect(OrchestratorSource).not.toContain("{ id: 'governance', label: '治理' }")
+    expect(OrchestratorSource).toContain('id="orch-tab-governance"')
+    expect(OrchestratorSource).toContain('@click="goGovernance"')
     // 回程逻辑已删：再点当前阶段页签不再有特殊分支
     expect(OrchestratorSource).not.toContain('pane.value !== \'overview\' && active.value === id')
     // 二级页签与阶段内容同壳（一级页签 aria-controls 指向它）
@@ -685,7 +689,7 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
     // 2026-10-08 走查 #3：原空态写「日志窗口内无调用」，与同屏近 7 天统计卡（如 27852 次调用）
     // 2026-10-31 O04：列表改服务端自拉（与指标卡同窗口），采样仅作失败兜底。
     expect(w.text()).toContain('近 7 天暂无该 Skill 的调用记录')
-    expect(w.text()).toContain('与指标卡同窗口')
+    expect(w.text()).not.toContain('与指标卡同窗口')
     // 服务端自拉后空态与指标卡同口径（O04），不再写「统计范围与列表不同」
 
     w.unmount()

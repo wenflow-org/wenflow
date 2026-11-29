@@ -66,7 +66,7 @@ describe('术语表数据态', () => {
     getMock.mockRejectedValueOnce(new Error('接口不可用'))
     const w = await mountGlossary()
     expect(w.text()).toContain('术语表加载失败')
-    expect(w.text()).toContain('不代表没有这个词条')
+    expect(w.find('.mg__error-text').attributes('title')).toContain('不代表没有这个词条')
     expect(w.findAll('.mg__grid').length).toBe(0)
     expect(w.find('.mk-pillselect').exists()).toBe(false)
     w.unmount()

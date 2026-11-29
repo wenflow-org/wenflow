@@ -139,7 +139,7 @@ export function handleAdminAuthenticationFailure(): void {
     } catch (error) {
       console.error('[admin-session-clear-error]', error);
     }
-    setAuthFlashMessage('管理员登录状态已失效，请重新登录');
+    setAuthFlashMessage('管理员登录状态已过期，请重新登录。');
     // 保留回跳地址，重新登录后可返回原页面
     const redirect = encodeURIComponent(
       window.location.pathname + window.location.search + window.location.hash

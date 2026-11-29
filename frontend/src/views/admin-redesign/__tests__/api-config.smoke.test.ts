@@ -431,12 +431,12 @@ describe('ApiConfig P1 修复批', () => {
     expect(wrapper.find('.mk-status').exists()).toBe(false);
     /* 2026-10-14 用户拍板撤掉页首 KPI 带：原来那三块（密钥 / 模型清单 / 默认路由）是把卡里
        已有的读数抄一遍。护栏钉「没有 KPI 带」，同时钉三个读数各有卡内出口——密钥看连接卡的
-       API Key 行（已配置时 placeholder 写「留空 = 沿用已配置」）、清单看连接卡的关系句、
+       API Key 行（已配置时 placeholder 写「留空则沿用已配置」）、清单看连接卡的关系句、
        连接状态看连接卡头徽标。 */
     expect(wrapper.findAll('.mk-kpi')).toHaveLength(0);
-    // 密钥在合并弹窗的连接段里：已配置时占位写「留空 = 沿用已配置」
+    // 密钥在合并弹窗的连接段里：已配置时占位写「留空则沿用已配置」
     await openConnSettings(wrapper);
-    expect(wrapper.find('.ac-conn-dlg input[type="password"]').attributes('placeholder')).toBe('留空 = 沿用已配置');
+    expect(wrapper.find('.ac-conn-dlg input[type="password"]').attributes('placeholder')).toBe('留空则沿用已配置');
     // 2026-10-16 用户走查重排：原 30+ 枚模型胶囊（.ac-model）退役；2026-10-28 上游读数文案整行撤掉
     expect(wrapper.find('.ac-models-meta').exists()).toBe(false);
     /* 2026-11-05 用户「已配置这个 pill 不要了」：向量 / 重排卡的卡头不挂**状态**徽标
@@ -653,9 +653,9 @@ describe('ApiConfig P1 修复批', () => {
     wrapper.unmount();
   });
 
-  /* 2026-11-07：那枚贴在列表第 1 行上方的「未保存」，主语一直是「本次拉到的上游清单」，
-     却被读成「这一行 / 设为默认没存上」。现在把主语写全，并就地给唯一的解法按钮。 */
-  it('清单未落盘：徽章写清主语「清单未保存」并就地给「保存清单」', async () => {
+  /* 2026-11-29 P0：上游清单不再是一个要单独提交的状态。
+     打开弹窗那次拉取仍只读；用户确认引入后，清单随连接静默落库。 */
+  it('引入模型后静默同步上游清单，不再出现「清单未保存 / 保存清单」', async () => {
     const savedCfg = {
       apiUrl: 'https://api.example.com/v1',
       apiKeyConfigured: true,
@@ -669,28 +669,39 @@ describe('ApiConfig P1 修复批', () => {
       networkPolicy: { adminAccessMode: 'private' as const, adminAllowedIps: [], allowPrivateNetwork: true, privateNetworkHosts: [] }
     };
     liveApiConfig.value = savedCfg;
-    // 打开弹窗那次拉取只读：拉到的清单比库里的多一个 → 未落盘
+    let persisted = [...savedCfg.availableModels];
+    getConfigMock.mockImplementation(async () => ({
+      data: { data: { ...savedCfg, availableModels: [...persisted] } }
+    }));
     testConnectionMock.mockResolvedValue({ data: { data: { connected: true, modelsCount: 2, models: ['model-a', 'model-b'] } } });
-    updateConfigMock.mockResolvedValue({ data: { data: {} } });
+    updateConfigMock.mockImplementation(async (payload: { availableModels?: string[] }) => {
+      if (payload?.availableModels) persisted = [...payload.availableModels];
+      return { data: { data: {} } };
+    });
 
     const wrapper = await mountApiConfig();
     await wrapper.find('.mpp-add').trigger('click');
     await flushPromises();
     await nextTick();
     await flushPromises();
+    // 打开弹窗的拉取只读，清单还没落库，但也不该有「保存清单」这一层
     expect(updateConfigMock).not.toHaveBeenCalled();
+    expect(wrapper.find('.ac-models-meta').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('保存清单');
+    expect(wrapper.text()).not.toContain('清单未保存');
 
-    const meta = wrapper.find('.ac-models-meta');
-    expect(meta.exists()).toBe(true);
-    expect(meta.text()).toContain('清单未保存');
-    expect(meta.text()).toContain('本次拉到的 2 个模型还没落盘');
-    // 旧文案（一枚孤立的「未保存」）不许写回
-    expect(meta.text()).not.toBe('未保存');
-    const saveList = meta.findAll('button').find((b) => b.text() === '保存清单')!;
-    expect(saveList, '徽章旁边应有就地保存入口').toBeTruthy();
-    await saveList.trigger('click');
+    // 勾选并确认引入：注册表写入成功后，宿主静默把这次拉到的清单补进连接配置
+    const row = wrapper.findAll('.pmd-row').find((r) => r.text().includes('model-b'))!;
+    await row.find('input').setValue(true);
+    await nextTick();
+    await wrapper.findAll('.pmd-foot button').find((b) => b.text() === '确认引入')!.trigger('click');
     await flushPromises();
-    expect(updateConfigMock).toHaveBeenCalledWith(expect.objectContaining({ availableModels: ['model-a', 'model-b'] }));
+    await nextTick();
+    await flushPromises();
+    expect(updateConfigMock).toHaveBeenCalledWith(expect.objectContaining({
+      availableModels: ['model-a', 'model-b'],
+    }));
+    expect(wrapper.text()).not.toContain('保存清单');
     wrapper.unmount();
   });
 
@@ -770,8 +781,8 @@ describe('ApiConfig P1 修复批', () => {
     expect(wrapper.find('.ac-test').exists()).toBe(false);
     expect(wrapper.text()).not.toContain('测试连通性');
     expect(wrapper.find('.ac-conn-modal__test').exists()).toBe(false);
-    // 摘要行的那枚「测试连接」在，且只读（不落盘）
-    const testBtn = wrapper.findAll('.ac-conn-summary button').find((b) => b.text() === '测试连接')!;
+    // 卡头动作区的「测试连接」在，且只读（不落盘）
+    const testBtn = wrapper.findAll('.ac-conn__acts button').find((b) => b.text() === '测试连接')!;
     expect(testBtn).toBeTruthy();
     testConnectionMock.mockResolvedValue({ data: { data: { connected: true, modelsCount: 2, models: ['m-1', 'm-2'] } } });
     await testBtn.trigger('click');
@@ -799,7 +810,7 @@ describe('ApiConfig P1 修复批', () => {
     const form = wrapper.find('.ac-conn-dlg')
     expect(form.findAll('.mk-field__label').map((l) => l.text())).toContain('服务地址')
     expect(form.findAll('.mk-field__label').map((l) => l.text())).toContain('API Key')
-    // 未配置时密钥占位说「输入 API Key」，不是「留空 = 沿用已配置」
+    // 未配置时密钥占位说「输入 API Key」，不是「留空则沿用已配置」
     expect(form.find('input[type="password"]').attributes('placeholder')).toBe('输入 API Key')
     // 页面上不再有独立的「上游清单」块（未配置与否都不渲染）
     expect(wrapper.find('.mpp-upstream').exists()).toBe(false)

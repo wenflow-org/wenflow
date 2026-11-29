@@ -544,7 +544,7 @@ const addKeyPlaceholder = computed(() => {
   /* 统一口径（2026-11-11 用户评审）：密钥存在哪是后端的事，用户只需要知道「留空不会清掉它」。
      db / env 两种来源都叫「已配置」，掩码跟在同一句里。 */
   const hint = entry?.keyHint ? `（${entry.keyHint}）` : ''
-  if (entry?.keySource === 'db' || entry?.keySource === 'env') return `留空 = 沿用已配置${hint}`
+  if (entry?.keySource === 'db' || entry?.keySource === 'env') return `留空则沿用已配置${hint}`
   return '粘贴 API Key'
 })
 
@@ -878,12 +878,11 @@ defineExpose({ load })
 <style scoped>
 /* 两张卡各自一条模型池：卡头一块、下面一行一个模型。
    2026-11-05 模型池上线后不再有「单例只有一行」的前提，行与行之间给发丝线。
-   2026-11-07 高分屏：宽屏下向量 / 重排两张卡并排（用户要求 grid-cols-2）。
-   分界取 1280 而非 1024：这一块在「模型与接入」里位于对话卡下方，1280 以下右侧列
-   还要放模型池行（配置 · 测试 · ⋯），再劈成两半每张卡只剩 ~440px、行内按钮会被挤换行。 */
-.mpp-infra { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-@media (min-width: 1280px) {
-  .mpp-infra { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+   2026-11-07 曾按用户要求宽屏并排；2026-11-29 因整页收窄改回纵向堆叠；
+   2026-11-29 晚些恢复全宽后再次左右并排（用户明确要求），窄屏才退回单列。 */
+.mpp-infra { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+@media (max-width: 1100px) {
+  .mpp-infra { grid-template-columns: minmax(0, 1fr); }
 }
 .mpp-infra__state { margin: 0; color: var(--mk-muted); font-size: var(--mk-fs-micro); }
 .mpp-eng { display: block; flex: none; }

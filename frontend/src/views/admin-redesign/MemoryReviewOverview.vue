@@ -19,6 +19,7 @@
         :key="card.label"
         :label="card.label"
         :value="card.value"
+        :value-note="card.valueNote"
         :hint="card.hint"
         :tone="card.tone"
         :title="card.title"
@@ -65,10 +66,11 @@
              与学习组其它列表同形态；搜索只在当前页命中（服务端分页只回本页行），
              列收起只控表头 / 行渲染。 -->
         <div class="mk-card__head-right">
-          <MkFilterSearch v-model="keyword" placeholder="搜索名称 / 邮箱 / ID" aria-label="搜索用户" />
+          <MkFilterSearch v-model="keyword" placeholder="搜索名称 / 邮箱 / ID" aria-label="搜索学习者" />
           <MkCols
             :col-defs="mrColDefs"
             storage-key="wf_memory_review_hidden_cols"
+            :locked="['user']"
             v-model:hidden="mrHiddenCols"
           />
         </div>
@@ -97,7 +99,7 @@
         v-else-if="!loading && !rows.length"
         min
         title="暂无记忆痕迹数据"
-        description="任何学习者产生记忆痕迹后，这里按到期紧急度排序。"
+        description=""
         action-text="查看教学会话"
         @action="goTeachingSessions"
       />
@@ -120,7 +122,7 @@
               <th scope="col" class="mk-th--sortable mr-c-user" :aria-sort="userSortState('name')"
                 v-if="!mrHiddenCols.has('user')"
                 @click="toggleUserSort('name')"
-              ><button type="button" class="mk-th__btn" @click.stop="toggleUserSort('name')">用户<span class="mk-th__caret" aria-hidden="true"></span></button></th>
+              ><button type="button" class="mk-th__btn" @click.stop="toggleUserSort('name')">学习者<span class="mk-th__caret" aria-hidden="true"></span></button></th>
               <th scope="col" class="mk-th--sortable mr-c-due" :aria-sort="userSortState('due')"
                 v-if="!mrHiddenCols.has('due')"
                 @click="toggleUserSort('due')"
@@ -244,7 +246,7 @@ ${row.email}` : (row.name || '未命名')">{{ row.name || '未命名' }}</strong
                 <span
                   v-if="row.audit === null"
                   class="mr__none"
-                  title="还没有对该用户跑过归并观察——此列数字要先观察才有依据，与「观察过、结果为 0」不是一回事"
+                  title="还没有对该学习者跑过归并观察——此列数字要先观察才有依据，与「观察过、结果为 0」不是一回事"
                 >未观察</span>
                 <button
                   v-else-if="row.proposed"
@@ -277,7 +279,7 @@ ${row.email}` : (row.name || '未命名')">{{ row.name || '未命名' }}</strong
                     class="mk-link"
                     @click.stop="openLearner(row.userId)"
                   >详情</button>
-                  <button type="button" class="mk-link" title="重新跑一次该用户的记忆复盘（归并观察），结果实时刷新。只记录建议，不改动记忆痕迹" :disabled="recomputingId === row.userId" @click.stop="recompute(row.userId, row.name)">{{ recomputingId === row.userId ? '观察中…' : '重新观察' }}</button>
+                  <button type="button" class="mk-link" title="重新跑一次该学习者的记忆复盘（归并观察），结果实时刷新。只记录建议，不改动记忆痕迹" :disabled="recomputingId === row.userId" @click.stop="recompute(row.userId, row.name)">{{ recomputingId === row.userId ? '观察中…' : '重新观察' }}</button>
                 </div>
               </td>
             </tr>
@@ -288,7 +290,7 @@ ${row.email}` : (row.name || '未命名')">{{ row.name || '未命名' }}</strong
       <MkEmptyState
         v-else
         min
-        title="没有符合条件的用户"
+        title="没有符合条件的学习者"
         action-text="显示全部"
         @action="clearFilters"
       />
@@ -303,7 +305,7 @@ ${row.email}` : (row.name || '未命名')">{{ row.name || '未命名' }}</strong
         v-model:pageSize="userPageSize"
         :total="totals.users"
         :loading="loading"
-        unit="位用户"
+        unit="位学习者"
         :note="scopeNote"
       />
     </div>
@@ -497,9 +499,9 @@ const mrPillOptions = computed(() => [
       hint: p.key === 'attention'
         ? '当前页命中的人数（不是全库待人工确认条数）'
         : p.key === 'due'
-          ? '当前页有到期未复习痕迹的用户数'
+          ? '当前页有到期未复习痕迹的学习者数'
           : p.key === 'unreviewed'
-            ? '当前页还没有复习记录的用户数'
+            ? '当前页还没有复习记录的学习者数'
             : undefined
     }))
 ])
@@ -537,13 +539,14 @@ const scopeNote = computed(() => {
   return `筛选只作用本页 · 本页命中 ${fmtCount(filteredRows.value.length)} 位`
 })
 
-/* 列显隐（P1-3 公共组件 MkCols）：除固定「操作」列外均可收起，键 localStorage 持久化。
+/* 列显隐（P1-3 公共组件 MkCols）：首列「用户」固定（主体标识）与操作列固定，其余可收起，
+   键 localStorage 持久化。
    2026-11-09 补齐：此前复习积压是学习组列表里唯一没有列设置的。
    2026-11-09 走查（图 5）：列序与表头同步按运营处理优先级重排（待复习 → 需关注 → 记忆痕迹
    → 记忆强度 → 待合并同义词 → 未归类记忆 → 最近复习），列菜单顺序与表列一致。 */
 const mrHiddenCols = ref<Set<string>>(new Set<string>())
 const mrColDefs = [
-  { key: 'user', label: '用户' },
+  { key: 'user', label: '学习者' },
   { key: 'due', label: '待复习' },
   { key: 'weak', label: '需关注' },
   { key: 'traces', label: '记忆痕迹' },
@@ -591,6 +594,8 @@ const dueCardTitle = computed(() => {
 interface OverviewCard {
   label: string
   value: string | number
+  /** 数值行内的小注记（仅「同一条读数的状态补充」用，如未观察时的「未观察」） */
+  valueNote?: string
   /** 副行可缺省：只放取数三态，不写口径自述 */
   hint?: string
   /** 悬停只留读数本身（如「到该复习而未复习 N 条，占全部记录 X%」），不写机制与阈值说明 */
@@ -623,16 +628,18 @@ const overviewCards = computed<OverviewCard[]>(() => {
      后端 totals 已改成只在当前视图内计数）。 */
   const noAudit = (t.usersWithAudit ?? 0) === 0
   return [
-    { label: '有记忆痕迹的用户', value: val(t.users), hint: '当前视图内有至少一条记忆痕迹的用户数（虚拟学习者按页面开关排除）', tone: numTone('') },
+    { label: '有记忆痕迹的学习者', value: val(t.users), hint: '当前视图内有至少一条记忆痕迹的学习者数（虚拟学习者按页面开关排除）', tone: numTone('') },
     { label: '记忆痕迹', value: val(t.traces), hint: '一条「概念—学习者」记忆记录（含掌握度与复习计划），不是会话数', tone: numTone('') },
     { label: '当前到期', value: val(t.due), hint: numHint(''), tone: numTone(dueWarn.value ? 'warn' : ''), title: dueCardTitle.value },
     {
       label: '需人工确认',
-      /* 还没跑过观察时不用「—」：同排其它四张都是数字，一道横杠读作"取数失败/漏了"。
-         直接写「未观察」——与列表里同一状态列的措辞一致，说的是这个数还没有依据。 */
-      value: na ? '—' : noAudit ? '未观察' : (reviewQueue ?? t.ambiguous),
+      /* 还没跑过观察时主位仍是一道「—」（与同排数字保持同一节奏），
+         缺失原因用数值行内的小注记「未观察」补，不再把大号中文塞进数字位
+         （2026-11-29 走查：五张卡里唯独这张字宽失控）。 */
+      value: na ? '—' : noAudit ? '—' : (reviewQueue ?? t.ambiguous),
+      valueNote: !na && noAudit ? '未观察' : undefined,
       hint: '全库待人审条数 = 人审档建议 + 需人工确认对 + 散键清理建议。点卡落到「需关注」筛选，那个数按当前页人数算（判据：薄弱概念或待确认归并项），两者不同源',
-      tone: numTone(!noAudit && (reviewQueue ?? t.ambiguous) > 0 ? 'warn' : ''),
+      tone: numTone(noAudit ? 'muted' : (reviewQueue ?? t.ambiguous) > 0 ? 'warn' : ''),
       /* 确认 / 驳回 / 回滚在「记忆调度」页签：卡可点，落到需关注快筛（同一批人） */
       clickable: !noAudit
     },

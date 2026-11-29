@@ -47,7 +47,7 @@
 
       <!-- 图例：角色 / render / 流转 / 落库键 / 锁定（与编排图页同源人话表） -->
       <!-- 2026-11-11（困惑测试 #81）：图例默认折叠，测试员要的三句人话（必填/锁定/已声明）都在里面却看不到。 -->
-      <details class="sfr__legend" open @toggle="legendOpen = ($event.target as HTMLDetailsElement).open">
+      <details class="sfr__legend" @toggle="legendOpen = ($event.target as HTMLDetailsElement).open">
         <!-- 折叠头走 .mk-section__summary（shared.css，与 FieldRoutingTable / DriftAuditPanel 同款） -->
         <summary class="mk-section__summary mk-section__summary--muted">图例：字段角色 / 可见性 / 锁定 / 流转</summary>
         <div class="sfr__legend-body">

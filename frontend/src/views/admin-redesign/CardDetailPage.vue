@@ -118,7 +118,7 @@
         <div v-if="d.personaFacts.length" class="mk-facts mk-facts--rows">
           <div v-for="f in d.personaFacts" :key="f.label"><span>{{ f.label }}</span><strong :class="{ 'cd-fact--long': isLongFact(f) }">{{ personaValue(f.label, f.value) }}</strong></div>
         </div>
-        <p v-if="!d.background && !d.personaFacts.length" class="mk-empty--line">这张卡没有人设字段（可能是批次运行产物，仅有目标）。</p>
+        <p v-if="!d.background && !d.personaFacts.length" class="mk-empty--line">这张卡没有人设字段。</p>
       </div>
     </section>
       </div>
@@ -144,7 +144,7 @@
             <span v-for="b in storyMeta(s)" :key="b.text" class="mk-badge mk-badge--muted" :title="b.title">{{ b.text }}</span>
           </div>
         </article>
-        <p v-if="!d.stories.length" class="mk-empty--line">无故事池（该学习者可能由运行产生，无随卡故事）。</p>
+        <p v-if="!d.stories.length" class="mk-empty--line">无故事池。</p>
       </div>
     </section>
 

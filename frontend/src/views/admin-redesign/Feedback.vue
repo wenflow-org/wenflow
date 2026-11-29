@@ -63,7 +63,7 @@
           </div>
           <span class="mk-card__head-right">
             <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位 -->
-            <MkFilterSearch v-model="keyword" placeholder="搜索用户 / 评论 / 任务" />
+            <MkFilterSearch v-model="keyword" placeholder="搜索学习者 / 评论 / 任务" />
             <!-- 口径（真实/测试）由左侧开关自明，meta 只报「筛选命中 / 本页行数」这一个事实
                  （2026-10-19 用户走查「这个小文案不要」删掉前置的（真实）复读）。
                  2026-10-26 动线收口：只在真筛过（命中 < 已载入）时才出——未筛时它与分页器
@@ -84,7 +84,7 @@
                 class="mk-th--sortable fb-c-user"
                 :aria-sort="fbSortState('user')"
                 @click="toggleFbSort('user')"
-              ><button type="button" class="mk-th__btn" @click.stop="toggleFbSort('user')">用户<span class="mk-th__caret" aria-hidden="true"></span></button></th>
+              ><button type="button" class="mk-th__btn" @click.stop="toggleFbSort('user')">学习者<span class="mk-th__caret" aria-hidden="true"></span></button></th>
               <th
                 scope="col"
                 class="mk-th--right mk-th--sortable fb-c-rating"
@@ -153,7 +153,7 @@
           :title="isFiltered ? '当前筛选无匹配' : '暂无反馈'"
           :description="isFiltered
             ? '当前状态 / 评分 / 关键词条件下没有反馈，可清除筛选查看全部。'
-            : '还没有学员提交反馈。课后报告或消息点赞产生的反馈会出现在这里。'"
+            : '还没有学习者提交反馈。课后报告或消息点赞产生的反馈会出现在这里。'"
           :action-text="isFiltered ? '清除筛选' : '刷新'"
           @action="isFiltered ? clearFilters() : load(true)"
         />
@@ -169,19 +169,20 @@
       </div>
     </template>
 
-    <!-- 处理面板（mk-drawer 体系：暗色/4K 由全局接管） -->
+    <!-- 处理面板（2026-11-29 评审：轻量反馈从全高抽屉改为标准居中弹窗）。
+         反馈本身只有几项元信息 + 一个备注框，抽屉的「对照左侧列表连续处理」优势用不上，
+         却被遮罩阻断、下半截留白把按钮推到屏幕底端。改用与新建公告 / 发送通知 / 发放成就
+         同一套 mk-modal：高度随内容，按钮紧贴备注框。 -->
     <Teleport to="body">
-      <div v-if="detail" ref="maskRef" class="mk-drawer">
-        <div class="mk-drawer__mask" @click="closeDetail"></div>
-        <aside ref="panelRef" class="mk-drawer__panel" role="dialog" aria-label="反馈详情">
-          <!-- 头部（原型 .ovl__head：标题 + grow + 关闭钮，下边框）：状态徽章下沉到正文首段徽章行 -->
-          <header class="mk-drawer__head">
-            <div class="mk-drawer__heading">
-              <h3 class="mk-drawer__title">{{ detail.userName }} 的反馈</h3>
+      <div v-if="detail" ref="maskRef" class="mk-modal">
+        <div ref="panelRef" class="mk-modal__panel fb-modal" role="dialog" aria-label="反馈详情">
+          <div class="mk-modal__head">
+            <div class="fb-modal__heading">
+              <h3 class="mk-modal__title">{{ detail.userName }} 的反馈</h3>
               <!-- 反馈 ID 是运营与研发对日志的唯一定位符：给一颗复制钮
                    （2026-11-01 外部评审：此前只能手动框选 39 个字符的 id） -->
               <span class="fb-idrow">
-                <span class="mk-drawer__sub mono">{{ detail.id }}</span>
+                <span class="fb-modal__sub mono">{{ detail.id }}</span>
                 <button
                   type="button"
                   class="fb-idrow__copy"
@@ -193,9 +194,9 @@
                 </button>
               </span>
             </div>
-            <button type="button" class="mk-drawer__close" aria-label="关闭" @click="closeDetail">✕</button>
-          </header>
-          <div class="mk-drawer__body fb-body">
+            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeDetail">✕</button>
+          </div>
+          <div class="mk-modal__body fb-body">
             <!-- 首段徽章行（原型 .ovl__body 首段 pills）：状态 / 难度适配 / UI 类型 / 轮次（均为行上已有字段） -->
             <div class="fb-pills">
               <span class="mk-badge" :class="statusBadge(detail.status)">{{ statusLabel(detail.status) }}</span>
@@ -203,12 +204,14 @@
               <span v-if="detail.uiType" class="mk-badge mk-badge--muted" :title="detail.uiType">{{ uiTypeText(detail.uiType) }}</span>
               <span v-if="detail.roundNumber != null" class="mk-badge mk-badge--muted">轮次 {{ detail.roundNumber }}</span>
             </div>
-            <!-- 事实清单（原型 dl.kv → 共享 mk-facts 栅格）：三维评分带点阵；id 类格单行省略、全文在 title -->
+            <!-- 事实清单（原型 dl.kv → 共享 mk-facts 栅格）：三维评分带点阵；id 类格单行省略、全文在 title。
+                 2026-11-29：有用度 / 清晰度 / 难度没填时整格不渲染——三个「-」会空占显眼位置，
+                 把轻量反馈摊得更散（评分是必填项，始终保留）。 -->
             <div class="mk-facts">
               <div><span>评分</span><span class="mk-dots" :class="{ 'mk-dots--warn': detail.rating <= 2 }" role="img" :title="`评分 1-5，5 = 最好（≤2 标琥珀）`" :aria-label="`评分 ${detail.rating}/5（1-5，5 最好）`"><i v-for="d in 5" :key="d" :class="{ 'is-on': d <= detail.rating }"></i></span><strong class="mono">{{ detail.rating }}/5</strong></div>
-              <div><span>有用度</span><span class="mk-dots" role="img" :title="`有用度 1-5，5 = 最好`" :aria-label="`有用度 ${detail.helpfulness ?? '—'}/5（1-5，5 最好）`"><i v-for="d in 5" :key="d" :class="{ 'is-on': detail.helpfulness != null && d <= detail.helpfulness }"></i></span><strong class="mono">{{ detail.helpfulness != null ? `${detail.helpfulness}/5` : '—' }}</strong></div>
-              <div><span>清晰度</span><span class="mk-dots" role="img" :title="`清晰度 1-5，5 = 最好`" :aria-label="`清晰度 ${detail.clarity ?? '—'}/5（1-5，5 最好）`"><i v-for="d in 5" :key="d" :class="{ 'is-on': detail.clarity != null && d <= detail.clarity }"></i></span><strong class="mono">{{ detail.clarity != null ? `${detail.clarity}/5` : '—' }}</strong></div>
-              <div><span>难度</span><span class="mk-dots" role="img" :title="`难度 1-5，5 = 最难（数值高不代表好评）`" :aria-label="`难度 ${detail.difficulty ?? '—'}/5（1-5，5 最难）`"><i v-for="d in 5" :key="d" :class="{ 'is-on': detail.difficulty != null && d <= detail.difficulty }"></i></span><strong class="mono">{{ detail.difficulty != null ? `${detail.difficulty}/5` : '—' }}</strong></div>
+              <div v-if="detail.helpfulness != null"><span>有用度</span><span class="mk-dots" role="img" :title="`有用度 1-5，5 = 最好`" :aria-label="`有用度 ${detail.helpfulness}/5（1-5，5 最好）`"><i v-for="d in 5" :key="d" :class="{ 'is-on': d <= detail.helpfulness }"></i></span><strong class="mono">{{ detail.helpfulness }}/5</strong></div>
+              <div v-if="detail.clarity != null"><span>清晰度</span><span class="mk-dots" role="img" :title="`清晰度 1-5，5 = 最好`" :aria-label="`清晰度 ${detail.clarity}/5（1-5，5 最好）`"><i v-for="d in 5" :key="d" :class="{ 'is-on': d <= detail.clarity }"></i></span><strong class="mono">{{ detail.clarity }}/5</strong></div>
+              <div v-if="detail.difficulty != null"><span>难度</span><span class="mk-dots" role="img" :title="`难度 1-5，5 = 最难（数值高不代表好评）`" :aria-label="`难度 ${detail.difficulty}/5（1-5，5 最难）`"><i v-for="d in 5" :key="d" :class="{ 'is-on': d <= detail.difficulty }"></i></span><strong class="mono">{{ detail.difficulty }}/5</strong></div>
               <div><span>节点</span><strong :title="detail.agentId || ''">{{ detail.agentId ? agentText(detail.agentId) : '—' }}</strong></div>
               <div><span>策略</span><strong :title="detail.strategy || ''">{{ detail.strategy ? strategyText(detail.strategy) : '—' }}</strong></div>
               <div><span>任务</span>
@@ -275,42 +278,47 @@
 
             <section class="fb-section">
               <header class="mk-section__head"><h4>内部备注</h4></header>
-              <!-- 备注随状态一起提交（含四枚按钮各自管什么）：规则收进输入框 title，
-                   屏上不再留说明段——原先是响应 2026-11-02 评审「按钮组与文案随输入内容变来变去」，
-                   把规则写死让主按钮文案稳定；写死的位置从屏上改到 title，规则本身不变。 -->
+              <!-- 备注随状态一起提交：规则收进输入框 title，屏上不再留说明段。 -->
               <textarea v-model="noteDraft" class="fb-note" rows="3" placeholder="处理记录 / 归因 / 跟进结论" title="备注会随「标记已解决 / 标记已分流 / 忽略」一起保存，也可以点「仅保存备注」单独留存"></textarea>
             </section>
-            <!-- 2026-11-11（困惑测试 #6）：三个终态的差别与后果原先全靠猜。 -->
-            <p class="fb-statusnote">
-              已分流 = 已确认待跟进（不转派给具体人，离开待处理数）。已解决 = 已按反馈处理完。已忽略 = 判定无需处理。三者只改运营侧状态，不影响评分与统计（统计不按状态过滤），学员侧暂不可见。
-            </p>
-            <!-- 处理失败的原因留在抽屉里（2026-11-11 表单审计）：此前只有 4s toast，
+            <!-- 处理失败的原因留在弹窗里（2026-11-11 表单审计）：此前只有 4s toast，
                  消失后用户只看到按钮恢复、状态未变，不知道该改什么。 -->
             <div v-if="saveError" class="mk-alert" role="alert">
               <span class="mk-alert__msg">{{ saveError }}</span>
             </div>
           </div>
-          <!-- 底部动作（原型 .ovl__foot：取消/忽略在左、主钮最右、常驻滚动区外；同 gc-detail__foot 判例） -->
-          <footer class="mk-drawer__foot">
-            <!-- 2026-11-01 外部评审（二轮）：主次倒置——「分流入库」被做成了饱和蓝主按钮，
-                 而真正把反馈处理完的「标记已解决」只是绿描边次级。按动作的终局性排：
-                 解决 = 主按钮；分流 / 忽略 = 同款次级（2026-11-02 评审：两枚同级按钮一蓝一灰，
-                 并排读起来像两种权重）。
-                 按钮组固定四枚，不随备注内容增减（2026-11-02 评审）：没有待保存的备注时
-                 「仅保存备注」置灰而不是消失，组内成员与顺序始终一致。 -->
+          <!-- 底部动作：主次按终局性排（解决 = 主按钮；分流 / 忽略 = 次级）。
+               已解决时不再挂一颗高亮的「标记已解决」——改为「重新打开」，把条目退回待处理。
+               按钮组固定四枚，不随备注内容增减（无待保存备注时「仅保存备注」置灰）。 -->
+          <div class="mk-modal__foot fb-foot">
             <button
               type="button"
               class="mk-btn"
               :disabled="saving || !noteDirty"
               @click="saveNoteOnly"
             >仅保存备注</button>
-            <button type="button" class="mk-btn" :disabled="saving" @click="save('dismissed')">忽略</button>
-            <button type="button" class="mk-btn" :disabled="saving" @click="save('triaged')">标记已分流</button>
-            <button type="button" class="mk-btn mk-btn--primary" :disabled="saving" @click="save('resolved')">
+            <button type="button" class="mk-btn" :disabled="saving" title="已忽略 = 判定无需处理。只改运营侧状态，不影响评分与统计，学习者端不可见。" @click="save('dismissed')">忽略</button>
+            <button type="button" class="mk-btn" :disabled="saving" title="已分流 = 已确认待跟进，离开待处理数。不转派给具体人，不影响评分与统计。" @click="save('triaged')">标记已分流</button>
+            <button
+              v-if="detail.status !== 'resolved'"
+              type="button"
+              class="mk-btn mk-btn--primary"
+              :disabled="saving"
+              title="已解决 = 已按反馈处理完。不影响评分与统计，学习者端暂不可见。"
+              @click="save('resolved')"
+            >
               {{ saving ? '保存中…' : '标记已解决' }}
             </button>
-          </footer>
-        </aside>
+            <button
+              v-else
+              type="button"
+              class="mk-btn"
+              :disabled="saving"
+              title="重新打开 = 退回待处理，重新进入待办计数。不影响评分与统计。"
+              @click="save('new')"
+            >重新打开</button>
+          </div>
+        </div>
       </div>
     </Teleport>
   </div>
@@ -356,7 +364,7 @@ interface Row {
   sessionId: string
   status: Status
   createdAt: string
-  /** 原始 ISO（mapRow 里被覆写成相对时间文案前先留底）：行 title / 抽屉事实格里给绝对值（审核 #169） */
+  /** 原始 ISO（mapRow 里被覆写成相对时间文案前先留底）：行 title / 弹窗事实格里给绝对值（审核 #169） */
   createdAtRaw: string
 }
 
@@ -376,7 +384,7 @@ const loading = ref(false)
 /** live 拉取失败 → 行内错误态（区别于真正无数据的空态） */
 const loadFailed = ref(false)
 const saving = ref(false)
-/** 处理动作的失败原因：常驻抽屉（不只 toast），让用户知道下一步该做什么 */
+/** 处理动作的失败原因：常驻弹窗（不只 toast），让用户知道下一步该做什么 */
 const saveError = ref('')
 const rows = ref<Row[]>([])
 const total = ref(0)
@@ -402,7 +410,7 @@ const detail = ref<Detail | null>(null)
 const noteDraft = ref('')
 /** 备注是否有未保存的改动：只用来决定「仅保存备注」可不可点（按钮常驻，避免组内按钮增减） */
 const noteDirty = computed(() => !!detail.value && noteDraft.value.trim() !== (detail.value.internalNote || ''))
-/** 抽屉统一关闭路径：提交中（saving）禁止 Esc/遮罩/✕ 误关——请求仍在跑却失去上下文。
+/** 弹窗统一关闭路径：提交中（saving）禁止 Esc/遮罩/✕ 误关——请求仍在跑却失去上下文。
     ✕/遮罩/Esc 全部指向本函数（与 Confirm.vue busy 拦截同款）。 */
 function closeDetail() {
   if (!saving.value) detail.value = null
@@ -523,7 +531,7 @@ const difficultyFitText = (v: string) => dictText(DIFFICULTY_FIT_TEXT, v)
 const uiTypeText = (v: string) => dictText(UI_TYPE_TEXT, v)
 const reasonText = (v: string) => dictText(REASON_TEXT, v)
 
-/** 绝对时间（反馈列表/抽屉只有相对时间，无法回溯核对；审核 #169）：YYYY-MM-DD HH:mm */
+/** 绝对时间（反馈列表/弹窗只有相对时间，无法回溯核对；审核 #169）：YYYY-MM-DD HH:mm */
 function fmtDateTime(iso: string): string {
   if (!iso) return '—'
   const d = new Date(iso)
@@ -546,7 +554,7 @@ function mapRow(f: Record<string, unknown>): Row {
     taskId: String(f.taskId || ''),
     sessionId: String(f.sessionId || ''),
     status: (f.status as Status) || 'new',
-    /* 列表显示相对时间；原始 ISO 留底供 title 与抽屉事实格查绝对值（审核 #169） */
+    /* 列表显示相对时间；原始 ISO 留底供 title 与弹窗事实格查绝对值（审核 #169） */
     createdAt: timeAgo(String(f.createdAt || '')),
     createdAtRaw: String(f.createdAt || '')
   }
@@ -752,9 +760,12 @@ onMounted(() => {
 
 /* 嵌入模式（运营中心宿主 flex 列内）：占满剩余高度，表格区内滚（对齐 oc-embedded 先例） */
 .fb-embedded { flex: 1; min-height: 0; overflow: hidden; }
-/* 抽屉头部的反馈 ID 行：id + 复制钮，id 过长时自身省略，钮不跟着被挤 */
+/* 弹窗头部：姓名 + 反馈 ID 两行，ID 过长时自身省略，复制钮不被挤 */
+.fb-modal { width: min(560px, 100%); }
+.fb-modal__heading { display: grid; gap: 3px; min-width: 0; }
+.fb-modal__sub { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .fb-idrow { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.fb-idrow .mk-drawer__sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-idrow .fb-modal__sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 事实格里的 ID 行：值包进 .fb-idrow 后不再是 .mk-facts 的直接子 strong，全局
    `.mk-facts > div > strong` 的单行省略契约落不到它身上——87 字符的会话 ID 会按连字符/
    下划线折行，把整格撑高。这里对包裹层内的 strong 补齐同一份契约（字号/字色一并带回来，
@@ -820,24 +831,13 @@ onMounted(() => {
   color: var(--mk-muted);
 }
 
-/* 处理面板：mk-drawer 体系（遮罩/面板/头/体/关闭按钮由全局类提供；
-   fb- 仅保留内容区布局与覆盖层内细节样式） */
-/* 抽屉让出顶栏高度（2026-11-02 评审：抽屉从窗口最顶端铺开，把页面搜索、
-   帮助/通知、当前账号整条顶栏盖住）。顶栏是全局常驻控件，浮层不该遮住它：
-   只在反馈抽屉这一处收口，避免改动全站 mk-drawer（其它页另有走查）。 */
-/* 56px = 壳层顶栏 .mshell__top 的高度（Shell.vue，该处亦为字面值）：顶栏高度在本仓库
-   没有 token，两处都按同一字面量写；此处跟随，不另造一个只有本组件用的 token。 */
-/* 比全局 .mk-drawer 的 inset:0 高一档特异性，确保不被后注入的全局样式覆盖 */
-.mk-drawer.mk-drawer { top: 56px; }
-/* 2026-11-04 走查：≤560 时壳层顶栏因面包屑换行改为两行、高 72px（Shell.vue 同判例），
-   此处跟随同一字面量；否则抽屉仍从 56px 起，正好盖住次行的面包屑。 */
-@media (max-width: 560px) {
-  .mk-drawer.mk-drawer { top: 72px; }
-}
-/* 抽屉内容区：mk-drawer__body 提供滚动/内边距，此处补纵向排布（原型 .ovl__body grid gap16） */
+/* 处理面板：标准 mk-modal（遮罩/面板/头/体/关闭钮由全局类提供；
+   fb- 仅保留内容区布局与覆盖层内细节样式）。
+   轻量反馈不用全高抽屉：内容高度自适应，底栏紧贴备注框，不再把按钮推到屏幕底端。 */
+/* 内容区：mk-modal__body 提供滚动/内边距，此处补纵向排布（原型 .ovl__body grid gap16） */
 .fb-body { display: grid; gap: 16px; align-content: start; }
-/* 三个终态语义（2026-11-11 困惑测试 #6）：与备注框同档的低调说明，不抢按钮主次 */
-.fb-statusnote { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.65; color: var(--mk-muted); }
+/* 窄屏四枚按钮换行而不是挤出面板 */
+.fb-foot { flex-wrap: wrap; }
 /* 首段徽章行（原型 .ovl__body 首段 pills）：状态 / 难度适配 / UI 类型 / 轮次 */
 .fb-pills { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 
@@ -861,7 +861,7 @@ onMounted(() => {
 }
 .fb-note:focus { outline: none; border-color: var(--mk-blue); }
 
-/* 4K：内容区字号跟随壳层放大（面板宽度/头/体由 mk-drawer 全局档接管） */
+/* 4K：内容区字号跟随壳层放大（面板宽度/头/体由 mk-modal 全局档接管） */
 @media (min-width: 2000px) {
   .fb-text { font-size: var(--mk-fs-body); }
   .fb-note { font-size: var(--mk-fs-body); }
@@ -870,13 +870,13 @@ onMounted(() => {
   .fb-text { font-size: var(--mk-fs-body); }
   .fb-note { font-size: var(--mk-fs-body); }
 }
-/* 3600+（zoom 1.3 档）：抽屉在 2800 基础上再放大一档 */
+/* 3600+（zoom 1.3 档）：弹窗在 2800 基础上再放大一档 */
 @media (min-width: 3600px) {
   .fb-text { font-size: var(--mk-fs-emphasis); }
   .fb-note { font-size: var(--mk-fs-emphasis); }
 }
 
-/* 暗色模式（D1 补完）：fb- 内容区细节（面板底色/头/体已由 mk-drawer 全局接管） */
+/* 暗色模式（D1 补完）：fb- 内容区细节（面板底色/头/体已由 mk-modal 全局接管） */
 html[data-theme='dark'] {
   /* 审核 #166：#19191a 是硬编码第二真源；改引 --mk-surface-2（暗色档 #27282c，比卡面
      #202124 亮一档，与同单元其它「卡内次级面」同源）。 */

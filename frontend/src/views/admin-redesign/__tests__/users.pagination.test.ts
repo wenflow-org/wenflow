@@ -67,6 +67,7 @@ vi.mock('../store', async () => {
 });
 
 vi.mock('@/api/adminApi', () => ({
+  adminAuthApi: { getMe: vi.fn(async () => ({ data: { data: { id: '' } } })) },
   adminUsersApi: apiObject(),
   adminAuditApi: apiObject(),
   adminAgentsApi: apiObject(),

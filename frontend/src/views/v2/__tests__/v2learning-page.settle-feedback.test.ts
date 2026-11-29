@@ -309,7 +309,7 @@ describe('#115 结算进度与成功后的反馈入口', () => {
     const openGuide = gate.find('.gate__guide').text();
     expect(openGuide, 'OPEN_QUESTION 应引导先回答').toContain('回答后可结算');
     expect(openGuide, '不得再承诺「老师回应完这一轮就能结算」这个可能不来的状态').not.toContain('再来结算课堂');
-    expect(openGuide, '应如实说明可能被再拦一次').toContain('会再拦');
+    expect(openGuide, '应如实说明可能被再拦一次').toContain('再次拦截');
     expect(openGuide, '应指出随时可用的出口（提前结束不计完成）').toContain('提前结束');
     expect(gate.find('.gate__end').text(), '所有门禁都应有同一颗持久出口').toContain('提前结束（不计完成）');
     // 再次结算、换一种原因：引导随原因切换

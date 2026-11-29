@@ -173,7 +173,7 @@
         v-else
         min
         title="还没有通知"
-        description="还没有发送过站内通知。通知会进入学员的消息中心；可用右上角「发送通知」发给全体或指定用户。"
+        description="还没有发送过站内通知。"
         :action-text="embedded ? '' : '发送第一条通知'"
         @action="openSend"
       />
@@ -235,7 +235,7 @@
                   :class="{ 'mk-pill--active': form.scope === 'all' }"
                   :aria-pressed="form.scope === 'all'"
                   @click="form.scope = 'all'"
-                >全体学员（不含管理员）</button>
+                >全体学习者（不含管理员）</button>
                 <button
                   type="button"
                   class="mk-pill"

@@ -122,7 +122,17 @@ export interface PanelScopeNote {
 /* 卡头元信息统一款（2026-11-29 文案重设计，全站口径）：
    可见 = 「主读数 · 作用域短标」；口径解释（仅统计… / 不随…收窄 /（括号补充语））
    一律挂到同一 span 的 title 上，不进可见行——同一行不允许出现两个同类限定
-   （如「路径 X」+「仅统计该路径…」），读数与解释分两层。 */
+   （如「路径 X」+「仅统计该路径…」），读数与解释分两层。
+
+   正文降噪硬规则（2026-11-29 用户裁定，admin 全部页面）：
+   页面正文只承载三类内容 —— 数值、状态、行动项。
+   凡是解释「怎么算的 / 图怎么看 / 为什么是空的 / 点了会怎样」的句子，一律不铺正文：
+   · 计算与统计口径 → 读数或卡头的 title（全页每个口径只留一个出口）
+   · 图例与读法 → 图例 title 或折叠 ⓘ，默认收起，不默认展开占正文
+   · 空态原因 → 空态只留「状态 + 一个下一步」；原因与机制进 title 或删除
+   · 操作后果 → 进确认弹窗正文，不常驻列表页
+   注意 MkEmptyState 的 description 会原样渲染在正文（不是 title），同样受此约束；
+   MkKpi 的 hint 已由组件合并进 title，可以直接用。 */
 
 export function panelScopeNote(scope: PanelScope, opts: { pathTitle?: string | null } = {}): PanelScopeNote {
   const named = (opts.pathTitle || '').trim()

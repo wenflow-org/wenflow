@@ -152,7 +152,7 @@
               </div>
               <div class="ob__demo-action">
                 <span class="ob__demo-action__tag">今日行动</span>
-                <span class="ob__demo-action__body"><b>把背景流水账压成一句话结论</b><small>来自「结构化季度汇报」</small></span>
+                <span class="ob__demo-action__body"><b>完成今日一步：结论先行</b><small>来自「结构化季度汇报」</small></span>
               </div>
               <div class="ob__demo-metrics">
                 <span><small>健康度</small><b>良好</b></span>

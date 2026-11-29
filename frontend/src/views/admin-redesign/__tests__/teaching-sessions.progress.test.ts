@@ -475,7 +475,7 @@ describe('TeachingSessions 页层次（newui renderSessions / openTurnDetail 对
        学员已选择保持原计划出灰色「已保持计划」，不再与待确认建议同色。 */
     expect(out.text()).toBe('—已保持计划');
     expect(out.find('.mk-badge').classes()).toContain('mk-badge--muted');
-    expect(out.attributes('title')).toContain('处置：学员选择保持原计划');
+    expect(out.attributes('title')).toContain('处置：学习者选择保持原计划');
     wrapper.unmount();
   });
 

@@ -140,7 +140,7 @@
                 最近调用查询失败，可能不是「没有调用」。
                 <button type="button" class="mk-btn mk-btn--ghost" @click="loadRecentServer">重试</button>
               </div>
-              <p v-else-if="!recent.length && recentServer !== null" class="mk-empty--line">近 7 天暂无该 Skill 的调用记录（与指标卡同窗口）。</p>
+              <p v-else-if="!recent.length && recentServer !== null" class="mk-empty--line">近 7 天暂无该 Skill 的调用记录。</p>
             </div>
           </section>
         </div>
@@ -156,7 +156,7 @@
                此前这一整块静默消失（读者以为页面就长这样）。给一句可读的缺失说明；
                版本表与 Prompt 段仍可用，不受影响。 -->
           <div v-else-if="!loading" class="skd-pad">
-            <p class="mk-empty--line">未取到该 Skill 的登记元数据（文件路径 / 哈希 / 运行时契约）。版本与 Prompt 操作不受影响。</p>
+            <p class="mk-empty--line">未取到该 Skill 的登记元数据。</p>
           </div>
         </div>
 
@@ -263,12 +263,12 @@
               </table>
               <div class="skd-pad" v-else>
                 <MkLoading v-if="routingsLoading" inline text="字段路由加载中…" />
-                <p v-else-if="routingsNotApplicable" class="mk-empty--line">该 Skill 为辅助类（无编排阶段归属），字段路由不适用。</p>
+                <p v-else-if="routingsNotApplicable" class="mk-empty--line">该 Skill 不适用字段路由。</p>
                 <div v-else-if="routingsFailed" class="mk-alert mk-alert--row" role="alert">
                   <span class="mk-alert__msg">字段路由加载失败。</span>
                   <button type="button" class="mk-alert__btn" @click="load(true)">重试</button>
                 </div>
-                <p v-else class="mk-empty--line">该 Skill 暂无产出行（无编排路由声明）。</p>
+                <p v-else class="mk-empty--line">该 Skill 暂无产出行。</p>
               </div>
             </div>
           </section>
@@ -300,7 +300,7 @@
             <label class="skd-field">
               <span>变更说明</span>
               <input v-model="pmNote" class="mk-input" placeholder="例如：优化诊断追问策略" />
-              <em class="skd-hint">Prompt 内容以源文件为准。</em>
+
             </label>
           </div>
           <div class="mk-modal__foot">

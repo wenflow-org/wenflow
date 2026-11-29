@@ -75,6 +75,21 @@ export function evidenceSignalZh(signal: unknown, type?: unknown): string {
   return SIGNAL_ZH[String(signal || '').toLowerCase()] || ''
 }
 
+/**
+ * 证据正文的枚举兜底（2026-11-29 走查）：历史事件/外部导入的 detail 里可能直接落着
+ * `mastery` / `struggle` 这类信号枚举，时间线会把它排在中文状态「掌握 / 挣扎」后面，
+ * 同一行读成「掌握 · mastery」。这里只处理**独立枚举词**：
+ *  - 整段就是枚举 → 返回空串（中文状态已表达，不再复读）；
+ *  - 枚举出现在句子里 → 换成同一份中文词表，保留其余正文。
+ */
+export function evidenceDetailText(detail: unknown): string {
+  const s = String(detail ?? '').trim()
+  if (!s) return ''
+  if (SIGNAL_ZH[s.toLowerCase()]) return ''
+  return s.replace(/(?<![A-Za-z])(mastery|struggle|fatigue|incomplete)(?![A-Za-z])/gi,
+    (m) => SIGNAL_ZH[m.toLowerCase()] || m)
+}
+
 /** 证据类型 → 中文（task-completed=任务完成/teaching-session=教学会话/summary=总结/evaluation=评估） */
 export function evidenceTypeZh(type: unknown): string {
   return TYPE_ZH[String(type || '').toLowerCase()] || String(type || '学习事件')

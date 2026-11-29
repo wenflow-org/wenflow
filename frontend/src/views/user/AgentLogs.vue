@@ -717,7 +717,7 @@ const copyLogFeedback = async (log: AgentLogItem | null) => {
 
   const payload = buildFeedbackPayload(log);
 
-  await copyText(JSON.stringify(payload, null, 2), '反馈包已复制，可直接发给开发同学');
+  await copyText(JSON.stringify(payload, null, 2), '诊断信息已复制。');
 };
 
 const buildFeedbackPayload = (log: AgentLogItem) => {

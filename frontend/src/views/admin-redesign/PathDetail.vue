@@ -31,7 +31,7 @@
         <span v-if="pathInfo?.subject && pathInfo.subject !== pathInfo?.title" class="mk-card__meta">{{ pathInfo.subject }}</span>
       </div>
       <MkRowList>
-        <MkRow title="所属用户" :time="pathInfo?.userLabel || '—'" />
+        <MkRow title="所属学习者" :time="pathInfo?.userLabel || '—'" />
         <MkRow title="路径状态" :time="pathStatusText" />
         <MkRow title="里程碑 / 任务" :time="`${pathInfo?.milestones ?? 0} 个 · ${pathInfo?.tasks ?? 0} 条`" />
         <!-- 2026-11-01 外部评审 P2：原先把 lp_… 裸 ID 平铺在正文行里、且无一键复制。
@@ -46,7 +46,7 @@
       <!-- 2026-11-02 文案清理：删第二句「路径内容仍可在学习者详情里查看。」——纯指路（去另一个
            页面看），本卡下方已有「返回列表」「去目标对话」两个出口；只留状态事实一句。 -->
       <div class="pdx-orphan__note">
-        该路径没有关联的目标对话，因此没有可跳转的学习会话座舱。
+        该路径没有关联的目标对话，无可跳转的学习会话座舱。
       </div>
       <div class="pdx-orphan__acts">
         <button type="button" class="mk-btn mk-btn--primary" @click="closeSubPage">返回列表</button>

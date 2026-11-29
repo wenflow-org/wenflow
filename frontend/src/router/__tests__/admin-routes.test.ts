@@ -357,7 +357,7 @@ describe('Admin 鉴权守卫', () => {
 
   it('有会话标记访问登录页但网络故障（无 status）→ 维持弹回 overview（不因抖动误送登录页）', async () => {
     await router.push('/admin/overview');
-    const getMeSpy = vi.spyOn(adminAuthApi, 'getMe').mockRejectedValue({ message: '网络错误，请检查连接' });
+    const getMeSpy = vi.spyOn(adminAuthApi, 'getMe').mockRejectedValue({ message: '暂时无法连接服务，请稍后重试。' });
     try {
       await router.push('/admin/login');
       expect(router.currentRoute.value.path).toBe('/admin/overview');

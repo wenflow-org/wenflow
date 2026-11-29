@@ -10,6 +10,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import InfraModelsPanel from '../InfraModelsPanel.vue';
+import InfraModelsPanelSource from '../InfraModelsPanel.vue?raw';
 
 const { getMock, testMock, updateMock, pullMock } = vi.hoisted(() => ({
   getMock: vi.fn(),
@@ -669,4 +670,11 @@ describe('InfraModelsPanel', () => {
     expect(pullMock).not.toHaveBeenCalled();
     wrapper.unmount();
   });
+});
+
+describe('全宽下向量 / 重排左右并排', () => {
+  it('宽屏两栏、窄屏单列', () => {
+    expect(InfraModelsPanelSource).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))')
+    expect(InfraModelsPanelSource).toContain('@media (max-width: 1100px)')
+  })
 });

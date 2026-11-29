@@ -2060,6 +2060,8 @@ export interface LiveApiConfig {
     adminAllowedIps: string[]
     allowPrivateNetwork: boolean
     privateNetworkHosts: string[]
+    /** 当前管理端请求来源（后端按 req.ip 归一；老后端没有该字段时为空） */
+    clientIp?: string
   }
 }
 
@@ -2083,7 +2085,8 @@ async function fetchLiveApiConfig(): Promise<void> {
       adminAccessMode: d.networkPolicy?.adminAccessMode || 'private',
       adminAllowedIps: d.networkPolicy?.adminAllowedIps || [],
       allowPrivateNetwork: d.networkPolicy?.allowPrivateNetwork !== false,
-      privateNetworkHosts: d.networkPolicy?.privateNetworkHosts || []
+      privateNetworkHosts: d.networkPolicy?.privateNetworkHosts || [],
+      clientIp: d.networkPolicy?.clientIp || ''
     }
   }
 }

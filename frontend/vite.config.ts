@@ -58,6 +58,9 @@ export default defineConfig({
       '/api': {
         target: process.env.VITE_DEV_API_TARGET || 'http://localhost:3001',
         changeOrigin: false,
+        /* 2026-11-29：把真实来源写进 X-Forwarded-For，后端配 TRUST_PROXY=127.0.0.1 后
+           「管理后台访问范围（入站）」才能看到局域网来源，否则所有请求都被当成本机代理。 */
+        xfwd: true,
         configure: (proxy) => {
           proxy.on('proxyRes', (proxyRes) => {
             // 仅对 JSON API 响应强制 UTF-8（避免破坏 CSV 等二进制导出）

@@ -292,7 +292,7 @@ describe('Skill 目录 · 操作列（图 3 走查 E）', () => {
     getReconciliationMock.mockResolvedValue({ data: { data: { items: [] } } });
   });
 
-  it('E：查看失败记录 在 操作 列；无失败行渲染弱化占位', async () => {
+  it('E：查看失败记录 在 操作 列；无失败行只留详情（不再给「—」占位）', async () => {
     const w = await mountSkills();
     const heads = w.findAll('.sk-catalog thead th').map((t) => t.text());
     const actIdx = heads.indexOf('操作');
@@ -311,7 +311,9 @@ describe('Skill 目录 · 操作列（图 3 走查 E）', () => {
         expect(btn, `${label} 操作列应有失败入口`).toBeTruthy();
       } else {
         expect(actCell.text()).not.toContain('查看失败记录');
-        expect(actCell.find('.sk-act-na').exists()).toBe(true);
+        // 2026-11-29：无次级动作时不再给「—」占位——操作列只留「详情」
+        expect(actCell.find('.sk-act-na').exists()).toBe(false);
+        expect(actCell.text()).not.toContain('—');
       }
       // 每行操作列都有「详情」，与其它列表页同一落点
       expect(actCell.findAll('button').some((b) => b.text() === '详情')).toBe(true);

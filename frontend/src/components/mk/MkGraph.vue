@@ -534,6 +534,10 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
      画布越缩点越挤，全量标签必然糊成一片，那时退回「枢纽 + 薄弱 + 孤立」这一关键子集。 */
   const narrow = isNarrow.value
   const denseGraph = isDenseLabelGraph(nodes.length, narrow)
+  /* 2026-11-29 小图走查：6 个节点的路径图里，hideOverlap 仍会吞掉两颗方块的名字——
+     用户看到的是「绿色方块没有标签」。稀疏图（≤8 节点）标签总量小，宁可让个别标签
+     互相靠近，也不要出现无名字的节点；密集图继续交给 hideOverlap 收重叠。 */
+  const sparseGraph = nodes.length <= 8
   const highlightSet = new Set(props.highlightIds)
   // 力导向总跨度 ≈ 边长·√n；斥力/边长的原值按 ~40 节点校准，故以 40 为基准反比收缩
   const shrink = Math.sqrt(40 / Math.max(1, nodes.length))
@@ -634,7 +638,7 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
         // 两个本节知识点标签若互相重叠会被当“重叠”吞掉后者。现在改为多高亮时标签上下
         // 交错（见下方 data.label.position），两枚高亮标签不再互压，hideOverlap 得以
         // 常开：课堂上“判断动作性质”橙字直接叠在连线/非高亮标签上的压字被正常收掉。
-        labelLayout: { hideOverlap: true },
+        labelLayout: { hideOverlap: !sparseGraph },
         // 2026-11-05 用户定稿（图谱交互三刀之一）：hover 不再压暗全图——
         // focus:'adjacency' 会在鼠标划过任意节点时把无关节点瞬变半透明，
         // 找节点的沿途扫过十几个点、全图忽明忽暗（"高亮透明闪烁"的病根）。
@@ -662,14 +666,16 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
           // 2026-11-20 移动端走查：390px 画布 fit 已顶到 1.5 上限，布局本身仍缩在中间
           // （15 节点只占 ~150px 宽），标签互相叠；窄屏斥力 110→160、边长 36~80→48~96，
           // 先把布局铺开再由 fitGraphView 取景，标签间才有可读间距。
-          repulsion: narrow ? 160 : (denseGraph ? Math.min(520, Math.round(480 * shrink * shrink)) : 240),
+          repulsion: narrow ? 160 : sparseGraph ? 520 : (denseGraph ? Math.min(520, Math.round(480 * shrink * shrink)) : 240),
           edgeLength: narrow
             ? [48, 96]
-            : (denseGraph ? [Math.round(90 * shrink), Math.round(170 * shrink)] : [80, 160]),
+            : sparseGraph
+              ? [110, 200]
+              : (denseGraph ? [Math.round(90 * shrink), Math.round(170 * shrink)] : [80, 160]),
           /* 向心引力（2026-11-06 走查）：旧值（0.06~0.13）下两个互不相连的知识簇各自往外跑，
              中间隔出 ~220px 的空洞、下一簇撞上画布底缘把图例文字切掉一半。
              引力抬一倍让子图聚向中心；腾出的画布由 fitGraphView 再摊开（见 render）。 */
-          gravity: narrow ? 0.2 : (denseGraph ? 0.12 : 0.16),
+          gravity: narrow ? 0.2 : sparseGraph ? 0.1 : (denseGraph ? 0.12 : 0.16),
           friction: 0.82,
           // 2026-11-04：关掉力导向动画。开动画时 ECharts 只在初始（节点尚未散开、大量重叠）
           // 的位置跑一次 labelLayout.hideOverlap，节点随后动画收敛到新位置却不再重算标签 →

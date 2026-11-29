@@ -35,17 +35,22 @@ describe('概览 · 账号信息与当前进度', () => {
   })
 })
 
-describe('概览 · 学习动态是真时间线', () => {
-  it('合并证据事件 + 最近课堂 + 目标对话，按绝对时刻倒序', () => {
+describe('概览 · 证据动态与对象轴分工（2026-11-29 去重）', () => {
+  it('证据动态只合并证据事件，课堂/目标由左栏对象列表承载', () => {
     expect(LD).toMatch(/const activityFeed = computed<ActivityEntry\[\]>/)
-    expect(LD).toContain('activeSessionRows.value')
-    expect(LD).toContain('recentGoalRows.value')
-    expect(LD).toMatch(/items\.sort\(\(a, b\) => b\.at - a\.at\)/)
+    expect(LD).toContain('listedSessions')
+    // 不再把课堂/目标对话循环塞进右侧时间线（否则同一批会话读两遍）
+    const feed = LD.slice(LD.indexOf('const activityFeed = computed'), LD.indexOf('const knowledgeMemory = computed'))
+    expect(feed).not.toContain("titles: ['教学会话']")
+    expect(feed).not.toContain("titles: ['目标对话']")
+    expect(feed).not.toContain('recentGoalRows.value')
+    expect(feed).toMatch(/items\.sort\(\(a, b\) => b\.at - a\.at\)/)
   })
 
-  it('模板渲染的是 activityFeed，不再是只含证据事件的旧列表', () => {
+  it('模板渲染的是 activityFeed，卡名与对象轴区分', () => {
     expect(LD).toMatch(/v-for="\(s, i\) in activityFeed"/)
     expect(LD).not.toMatch(/v-for="\(s, i\) in recentActivityMerged"/)
+    expect(LD).toContain('>路径与目标事件</h3>')
   })
 })
 
@@ -98,6 +103,9 @@ describe('画像 · 去噪与文案清洗', () => {
       .toBe('精力已耗尽。当前自述水平：进阶；主要卡点：A')
     expect(tidyNarrativeText('当前自述水平为 Beginner，需要继续观察'))
       .toBe(`当前自述水平为 ${levelWordZh('beginner')}，需要继续观察`)
+    // 2026-11-29：unknown 不是英文等级词，但同样是接口枚举，正文里写成「未自述」
+    expect(tidyNarrativeText('当前自述水平：unknown；主要卡点：A'))
+      .toBe('当前自述水平：未自述；主要卡点：A')
     // 正常文本不动
     expect(tidyNarrativeText('先建立概念，再配合例子验证。')).toBe('先建立概念，再配合例子验证。')
   })

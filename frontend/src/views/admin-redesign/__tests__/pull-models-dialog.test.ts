@@ -130,6 +130,32 @@ describe('PullModelsDialog', () => {
     expect(w.emitted('confirm')?.[0]).toEqual([['agnes-3.0-flash', 'mimo-v2.5-flash']])
   })
 
+  /* 2026-11-29 P0：单选时省掉「关弹窗 → 回列表找行 → 点配置」的折返。 */
+  it('单选「引入并配置」：只在已选 1 个且宿主支持配置时出现', async () => {
+    const w = mount(PullModelsDialog, {
+      props: { models: MODELS, registered: [], allowConfigure: true },
+      global: { stubs: { teleport: true } },
+    })
+    await open(w)
+    expect(w.findAll('.pmd-foot button').some((b) => b.text() === '引入并配置')).toBe(false)
+
+    await rowOf(w, 'gpt-4o').find('input').setValue(true)
+    await nextTick()
+    const configure = w.findAll('.pmd-foot button').find((b) => b.text() === '引入并配置')!
+    expect(configure).toBeTruthy()
+
+    // 多选回到批量语义，直达配置入口消失
+    await rowOf(w, 'agnes-3.0-flash').find('input').setValue(true)
+    await nextTick()
+    expect(w.findAll('.pmd-foot button').some((b) => b.text() === '引入并配置')).toBe(false)
+
+    await rowOf(w, 'agnes-3.0-flash').find('input').setValue(false)
+    await nextTick()
+    await w.findAll('.pmd-foot button').find((b) => b.text() === '引入并配置')!.trigger('click')
+    expect(w.emitted('confirmConfigure')?.[0]).toEqual([['gpt-4o']])
+    expect(w.emitted('closed')).toBeTruthy()
+  })
+
   /* 2026-11-11 用户评审：上游清单是混合的，对话弹窗默认只推荐对话模型；
      不硬藏——切「全部模型」仍可选，非对话行带类型标。规则由后端推断传入 types。 */
   it('类型视图：默认推荐对话，向量 / 重排收进「全部模型」并带类型标', async () => {
@@ -294,7 +320,7 @@ describe('PullModelsDialog', () => {
     expect(w.find('.pmd-empty--bad').text()).toBe('连接被拒绝')
 
     await w.setProps({ error: '', models: ['m-1', 'm-2'], stale: true })
-    expect(w.find('.pmd-list--stale').text()).toContain('先点「重新获取」')
+    expect(w.find('.pmd-list--stale').text()).toContain('先「重新获取」')
     expect(w.findAll('.pmd-foot button').find((b) => b.text() === '确认引入')!.attributes('disabled')).toBeDefined()
   })
 

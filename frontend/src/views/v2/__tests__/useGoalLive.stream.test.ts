@@ -126,7 +126,7 @@ describe('useGoalLive 流式渐进渲染', () => {
   });
 
   it('恢复最近会话遇到网络错误时不伪报 404', async () => {
-    apiMock.getGoalConversation.mockRejectedValueOnce({ message: '网络错误，请检查连接' });
+    apiMock.getGoalConversation.mockRejectedValueOnce({ message: '暂时无法连接服务，请稍后重试。' });
     const live = useGoalLive();
     live.reset();
 

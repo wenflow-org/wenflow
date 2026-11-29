@@ -262,7 +262,7 @@ describe('GoalConversations 状态桶口径 / 停滞信号 / 行点击语义（P
     await flushPromises();
     expect(w.find('.mk-empty').text()).toContain('没有「失败」的目标对话');
 
-    await w.find('input[placeholder*="搜索用户"]').setValue('绝不匹配的关键词');
+    await w.find('input[placeholder*="搜索学习者"]').setValue('绝不匹配的关键词');
     await flushPromises();
     expect(w.find('.mk-empty').text()).toContain('当前筛选里没有「失败」的目标对话');
     w.unmount();
@@ -549,10 +549,30 @@ describe('GoalConversations 状态桶口径 / 停滞信号 / 行点击语义（P
 
     await rows[1].find('.mk-menu__btn').trigger('click');
     await nextTick();
-    expect(rows[1].findAll('.mk-menu__item').map((b) => b.text())).toContain('查看路径');
+    const withPath = rows[1].findAll('.mk-menu__item').find((b) => b.text() === '查看路径')!;
+    expect(withPath.attributes('disabled')).toBeUndefined();
+    await rows[1].find('.mk-menu__btn').trigger('click');
     await rows[0].find('.mk-menu__btn').trigger('click');
     await nextTick();
-    expect(rows[0].findAll('.mk-menu__item').map((b) => b.text())).not.toContain('查看路径');
+    // 未生成路径：入口在位但禁用（比直接消失更容易解释「为什么不能看」）
+    const noPath = rows[0].findAll('.mk-menu__item').find((b) => b.text() === '查看路径')!;
+    expect(noPath.attributes('disabled')).toBeDefined();
+    expect(noPath.attributes('title')).toContain('尚未生成');
+  });
+
+  it('危险动作前有分隔线，删除文案收短为「删除」', async () => {
+    const w = await mountGoals();
+    const row = w.findAll('tbody tr')[1];
+    await row.find('.mk-menu__btn').trigger('click');
+    await nextTick();
+    const pop = row.find('.mk-menu__pop');
+    const children = [...pop.element.children];
+    const sep = children.findIndex((el) => el.classList.contains('mk-menu__sep'));
+    const del = children.findIndex((el) => el.classList.contains('mk-menu__item--danger'));
+    expect(sep).toBeGreaterThan(-1);
+    expect(del).toBeGreaterThan(sep);
+    expect((children[del] as HTMLElement).textContent?.trim()).toBe('删除');
+    w.unmount();
   });
 
   /* 2026-10-26：页头副题（复述页名 + 两个列名）已删，口径只由页名与数据自明；
@@ -590,7 +610,7 @@ describe('GoalConversations 状态桶口径 / 停滞信号 / 行点击语义（P
 
   it('筛选无匹配：只留「当前筛选无匹配」+ 清除筛选（不再有「放宽筛选条件试试」）', async () => {
     const w = await mountGoals();
-    const input = w.find('input[placeholder*="搜索用户"]');
+    const input = w.find('input[placeholder*="搜索学习者"]');
     await input.setValue('绝不匹配的关键词');
     await flushPromises();
     const empty = w.find('.mk-empty');

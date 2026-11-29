@@ -140,7 +140,7 @@ describe('OpsContent 学习路径 tab 重设计骨架', () => {
     const ths = w.findAll('thead th').map((t) => t.text());
     expect(ths).toContain('路径');
     expect(ths).not.toContain('主题');
-    expect(ths).toContain('用户');
+    expect(ths).toContain('学习者');
     expect(ths).toContain('状态');
     expect(ths).toContain('进度');
     expect(ths).toContain('操作');
@@ -213,7 +213,7 @@ describe('OpsContent 学习路径 tab 重设计骨架', () => {
     /* 教学组列序统一（2026-10-16）：主体列（路径）→ 用户 → 状态 → 属性/过程（难度、时长、进度）→ 时间（更新）→ 操作。
        原断言是「难度紧跟路径列、用户之前（路径自身属性成组）」，与同组其它页的
        「主体 → 用户 → 状态 → 过程」不一致，也违背 2026-10-03 的「主体列恒在首、用户列随后」。 */
-    expect(ths.slice(0, 5)).toEqual(['路径', '用户', '状态', '进度', '最近活动']);
+    expect(ths.slice(0, 5)).toEqual(['路径', '学习者', '状态', '进度', '最近活动']);
     expect(ths.at(-1)).toBe('操作');
 
     // 路径列副行 = 主题（仅 subject≠title 时；P2-6），不夹带难度/时长；
@@ -245,6 +245,28 @@ describe('OpsContent 学习路径 tab 重设计骨架', () => {
     expect(w.findAll('tbody tr')[0].findAll('td')[4].classes()).not.toContain('mk-num');
 
     w.unmount();
+  });
+
+  /* 2026-11-29 五张列表统一：首列主体标识（路径）锁定，用户列等其余维度自由勾选。 */
+  it('列设置：路径列锁定，学习者列可自由勾选', async () => {
+    localStorage.removeItem('wf_paths_hidden_cols_v2');
+    const w = mount(OpsContent, { props: { embedded: true } });
+    await flushPromises();
+    await nextTick();
+    await w.find('.mk-cols__trigger').trigger('click');
+
+    const path = w.findAll('.mk-cols__item').find((l) => l.text().includes('路径'))!;
+    expect(path.classes()).toContain('mk-cols__item--locked');
+    expect((path.find('input').element as HTMLInputElement).checked).toBe(true);
+    expect(path.find('input').attributes('disabled')).toBeDefined();
+
+    const user = w.findAll('.mk-cols__item').find((l) => l.text().includes('学习者'))!;
+    expect(user.classes()).not.toContain('mk-cols__item--locked');
+    await user.find('input').setValue(false);
+    await nextTick();
+    expect(w.findAll('thead th').map((t) => t.text())).not.toContain('学习者');
+    w.unmount();
+    localStorage.removeItem('wf_paths_hidden_cols_v2');
   });
 
   /** 原型对齐（2026-10-01）：行点击 open-path 进 PathDetail 二级页（抽屉退役，
@@ -461,12 +483,12 @@ describe('OpsContent 学习路径 tab 重设计骨架', () => {
     w.unmount();
   });
 
-  it('搜索框只承诺标题与用户（placeholder 不再含 ID）', async () => {
+  it('搜索框只承诺标题与学习者（placeholder 不再含 ID）', async () => {
     const w = mount(OpsContent, { props: { embedded: true } });
     await flushPromises();
     await nextTick();
     const input = w.find('input.mk-filter__input');
-    expect(input.attributes('placeholder')).toBe('搜索标题或用户');
+    expect(input.attributes('placeholder')).toBe('搜索标题或学习者');
     w.unmount();
   });
 

@@ -31,10 +31,10 @@
           type="button"
           class="mk-btn mk-btn--primary"
           :disabled="generating || !sessionIdTrimmed"
+          title="评审对象是已结束的黑盒运行会话。同一份运行重复生成会返回已有报告，不会重复消耗模型调用。"
           @click="generate"
         >{{ generating ? '生成中…' : (hasReport ? '重新生成' : '生成评审报告') }}</button>
       </div>
-      <p class="sa-query__hint">评审对象是已结束的黑盒运行会话。同一份运行重复生成会返回已有报告，不会重复消耗模型调用。</p>
       <span v-if="reportedSessionId" class="sa-query__sid mono" :title="reportedSessionId">会话 {{ shortId(reportedSessionId) }}</span>
     </div>
 

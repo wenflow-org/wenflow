@@ -76,7 +76,7 @@
       <MkEmptyState
         v-if="!stages.length"
         title="该路径尚未拆解出阶段"
-        description="目标对话生成路径后，阶段与任务会出现在这里。"
+        description="还没有阶段与任务。"
       />
       <div v-else class="pd-stack">
         <section

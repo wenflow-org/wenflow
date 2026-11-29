@@ -32,7 +32,8 @@ export function hasMasterySignal(node: MasterySignalLike | null | undefined): bo
  *   - 管理台学习者「概念信号」行：后端另用 0.55 阈值。
  * 于是同一颗概念（developing 且 score 0.9）在图谱是「已掌握」、在学习状态是「进行中」。
  * 这里把阈值与判据收敛成一份，前端各处（图谱着色/统计/学员端分布/个人中心）统一取用；
- * 后端信号行是「台账口径」（按 status 四态 + 0.55），暂不并入——两套的差异在接口层已可见。
+ * 管理台学习者详情的「概念信号」自 2026-11-29 起也从台账 masteryScore 走同一判据，
+ * 不再由后端 0.55 卡点线另算一套（同一概念在概览/证据/图谱应显示同一档）。
  */
 export type ConceptBand = 'stable' | 'learning' | 'fragile' | 'unknown'
 

@@ -60,7 +60,9 @@
             </div>
             <MkSwitch
               :model-value="pluginEnabled(p.id)"
-              :state-text="pluginEnabled(p.id) ? '启用' : '停用'"
+              :state-text="pluginEnabled(p.id) ? (capHealth(p).bad ? '启用 · 待配置' : '启用') : '停用'"
+              :tone="pluginEnabled(p.id) && capHealth(p).bad ? 'warn' : 'default'"
+              :title="pluginEnabled(p.id) && capHealth(p).bad ? '允许先开后配：调用会失败，补齐主用服务密钥后自动恢复' : undefined"
               :busy="pluginBusy === p.id"
               :aria-label="`${p.name}插件开关`"
               @update:model-value="togglePlugin(p.id, $event)"
@@ -928,7 +930,7 @@ function addOptionsOf(channel: { id: string }) {
 /** 密钥框不重复 provider 头部的「已配置 / 缺少密钥」徽标：状态看徽标，
     框内只说明这个输入框的行为——密钥留空 = 不改动已存密钥。 */
 function fieldPlaceholder(field: PluginProviderField): string {
-  return field.secret ? '留空表示不修改' : field.placeholder
+  return field.secret ? '留空则不修改' : field.placeholder
 }
 /** 字段顺序：密钥在前、可选地址在后（2026-11-07 用户「API key 放左边，端点放右边」）。
     目录里的字段顺序是按「地址 → 模型 → 密钥」写的，模板里再排一次只影响展示，不改存取键。 */

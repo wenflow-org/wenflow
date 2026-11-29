@@ -104,7 +104,7 @@ export function createApiClient(profile: ApiClientProfile): AxiosInstance {
       if (error.code === 'ECONNABORTED') {
         return Promise.reject({ message: '请求超时，请稍后重试' });
       }
-      return Promise.reject({ message: '网络错误，请检查连接' });
+      return Promise.reject({ message: '暂时无法连接服务，请稍后重试。' });
     },
   );
 

@@ -82,7 +82,7 @@ describe('概念证据密度：数值掌握度与三档标签同屏', () => {
   it('缺 masteryScore 时 masteryPct 为 null（不拿 0 冒充「测出来是 0」）', () => {
     expect(Source).toContain('masteryPct: masteryPctOf(item)')
     expect(Source).toContain('function masteryPctOf(item: ConceptLedgerItem): number | null')
-    expect(Source).toContain('if (!Number.isFinite(score) || (evidence <= 0 && score <= 0)) return null')
+    expect(Source).toContain('if (!Number.isFinite(score) || score <= 0) return null')
     // 模板侧按 null 渲染占位「—」，保证掌握列宽度稳定
     expect(Source).toContain('{{ c.masteryPct === null ? \'—\' :')
   })
@@ -90,8 +90,8 @@ describe('概念证据密度：数值掌握度与三档标签同屏', () => {
   /* 2026-11-09 真数据核对（隔离实例 6 个虚拟人 / 10 条台账）：8 条是「0 证据 + 掌握度 0」，
      按数值直渲染会给出 8 个「掌握 0%」——把「根本没测」说成「测过了、很低」。
      撤回口子：SSOT 的 0 是「无有效信号」哨兵，与「测出来是 0」不可区分。 */
-  it('0 证据 + 0 掌握度的行显示「—」（0 是哨兵值，不是测量结果）', () => {
-    expect(Source).toContain('(evidence <= 0 && score <= 0)) return null')
+  it('0 掌握度的行显示「—」（0 是哨兵值，不是测量结果）', () => {
+    expect(Source).toContain('if (!Number.isFinite(score) || score <= 0) return null')
     // 老快照回退走同一口径：0 也不显示
     expect(Source).toContain('Number(s.masteryScore || 0) > 0 ? Math.round(Number(s.masteryScore) * 100) : null')
   })

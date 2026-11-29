@@ -124,13 +124,13 @@
         <div class="mk-table-scroll">
           <table class="mk-table mk-table--fixed ss-table">
             <colgroup>
-              <col style="width:var(--mk-col-text)">
-              <col style="width:var(--mk-col-id)">
+              <col class="ss-col--device">
+              <col class="ss-col--ip">
               <col class="ss-col--time">
               <col class="ss-col--time">
               <col class="ss-col--time">
               <col class="ss-col--status">
-              <col style="width:var(--mk-col-actions-wide)">
+              <col class="ss-col--act">
             </colgroup>
             <thead>
               <tr>
@@ -221,13 +221,13 @@
           <div class="mk-table-scroll">
             <table class="mk-table mk-table--fixed ss-table">
               <colgroup>
-                <col style="width:var(--mk-col-text)">
-                <col style="width:var(--mk-col-id)">
+                <col class="ss-col--device">
+                <col class="ss-col--ip">
                 <col class="ss-col--time">
                 <col class="ss-col--time">
                 <col class="ss-col--time">
                 <col class="ss-col--status">
-                <col style="width:var(--mk-col-actions-wide)">
+                <col class="ss-col--act">
               </colgroup>
               <thead>
                 <tr>
@@ -916,7 +916,21 @@ onMounted(async () => {
    压进相邻列（1280 实测最后活跃与过期时间叠字）。改为 160px，并给表格最小宽度，
    窄屏走 .mk-table-scroll 横滚，而不是把内容挤出单元格。 */
 .ss-col--time { width: var(--mk-col-datetime); }
+.ss-col--device { width: var(--mk-col-text); }
+.ss-col--ip { width: var(--mk-col-id); }
+.ss-col--act { width: var(--mk-col-actions-wide); }
 .ss-table { min-width: 1170px; }
+/* 2026-11-29 全宽回归：1280 档内容区约 1034px，默认列宽合计 1136 + 最小宽 1170
+   仍会让「状态 / 操作」两列落到横滚区外。窄桌面档把设备/时间/IP/操作各收一档，
+   合计 ~956px，表格最小宽 1000px，右侧两列在 1280 下直接完整可见；
+   ≥1600 宽屏仍用全尺寸列宽，长设备名有更多余量。 */
+@media (max-width: 1599px) {
+  .ss-table { min-width: 1000px; }
+  .ss-col--device { width: 220px; }
+  .ss-col--ip { width: 116px; }
+  .ss-col--time { width: 140px; }
+  .ss-col--act { width: 112px; }
+}
 /* 2026-11-04：状态列要容得下 3 字徽章。历史行的「已过期 / 已撤销」徽章本身 54px，
    而 --mk-col-badge 的 64px 只算了徽章、未计单元格左右 16px 内衬（内容盒仅 32px），
    390 / 1280 档徽章右缘越出 td 6px 压进「操作」列。本页两表同取
@@ -924,7 +938,7 @@ onMounted(async () => {
    本列内，活跃表与历史表的「状态 / 操作」也保持同宽对齐。 */
 .ss-col--status { width: max(var(--mk-col-badge), 88px); }
 @media (max-width: 1599px) {
-  .ss-col--time { width: 160px; }
+  .ss-col--time { width: 140px; }
   .ss-time { font-size: var(--mk-fs-micro); }
 }
 .ss-na { color: var(--mk-faint); font-size: var(--mk-fs-micro); }

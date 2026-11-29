@@ -198,8 +198,9 @@
                只写在 title，不占可见行。卡头不挂条数徽章（2026-10-22 用户「右上角的 4 不要」）。
                2026-11-22 审计：原「近 7 天」以偏概全——卡内混有健康检查（无时间窗）、
                仿真状态（全量）、今日失败（今日窗）条目，不再标单一窗口（完整范围在各
-               条目的悬停说明里，不在此处复述触发方式）。 -->
-          <span class="mk-card__meta">各事项统计范围不同</span>
+               条目的悬停说明里，不在此处复述触发方式）。
+               2026-11-29 正文降噪：「各事项统计范围不同」这句纯口径也删——它只说明「别横比」，
+               读者真要范围时每条都有 title。 -->
         </div>
         <div class="ov-card__body">
           <div class="ranklist">
@@ -1467,21 +1468,21 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 .ov-card--vl .ov-card__body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .ov-vl__strip {
   flex: 1; min-height: 0;
-  /* 2026-10-22 用户「布局重新设计」：六格 3×2 大字块在同排三卡里显得空，
-     改为两列键值行（标签左 / 数值右），三行把卡高自然填满。
-     数据仍是同一组六项，三态与 title 口径不变；共享原语的 3 列 auto-fit 不再适用，
-     列数写在本卡根节点上。 */
+  /* 2026-10-22 用户「布局重新设计」：六格 3×2 大字块在同排三卡里显得空，改为两列。
+     2026-11-29 走查：键值行（标签左 / 数值右）在 509px 卡内把数值顶到格右，
+     第一列数字与第二列标签只隔 18px，扫视容易串行——回到「上标签、下数字」的 2×3 网格，
+     行列分隔沿用本卡自己的线，3 列媒体查询保留。 */
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-rows: minmax(44px, 1fr);
+  grid-auto-rows: minmax(52px, 1fr);
   column-gap: 18px;
   row-gap: 0;
 }
 .ov-vl__strip :deep(.mk-stat) {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 0;
+  display: grid;
+  gap: 2px;
+  align-content: center;
+  justify-items: start;
+  padding: 8px 0;
   border-right: 0;
   border-bottom: 1px solid var(--mk-line);
 }

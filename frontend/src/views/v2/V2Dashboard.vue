@@ -634,7 +634,7 @@ const reviewFooterHint = computed(() => {
 const todaySchedule = ref<Record<string, any> | null>(null);
 const loadError = ref(false);
 /** 整页失败原因：429 明说限流并给等待秒数，不再一律写成“网络不稳定” */
-const NETWORK_FALLBACK = '网络似乎不太稳定，检查连接后可以重试。';
+const NETWORK_FALLBACK = '暂时无法连接服务，请稍后重试。';
 const loadErrorDescription = ref(NETWORK_FALLBACK);
 /** 各数据源失败标记：区块级降级提示（不整页失败，也不伪装成空态） */
 const sourceFailed = ref<Record<string, boolean>>({
@@ -1246,7 +1246,7 @@ const agendaMeta = computed(() => {
 });
 /** 激励行（原 side-stack mini 卡内容压平）：天数已在问候栏 pill，这里只给行动建议 */
 const streakNote = computed(() => {
-  if (streakDays.value > 0) return todayMinutes.value > 0 ? '连续记录保住了，继续保持' : '今天还没点亮 · 学一会儿就能续上';
+  if (streakDays.value > 0) return todayMinutes.value > 0 ? '连续记录已保持' : '今日尚未记录 · 学习后即可延续连续记录';
   if (pageState.value === 'empty') return '规划好第一个目标并开始学习后，这里会记录你的学习节奏';
   // 与 streak.ts（分钟 > 0 即计入连续天数）保持同一口径
   return '今天开始学习，即可点亮第 1 天连续记录';
@@ -1567,15 +1567,15 @@ const daySheet = computed(() => {
     else analysis = `今天进行了一次轻量学习（尚未结课），累计 ${fmtDuration(minutes)}，下次可从上次进度继续。${taskFragment}`;
   } else if (minutes >= 120) {
     if (stateSummary === '有卡点需要巩固') analysis = `今天学习时长较长，累计 ${fmtDuration(minutes)}，过程中出现了卡点。建议之后安排一次针对性复习，把卡住的概念巩固下来。${taskFragment}`;
-    else if (stateSummary === '专注度较好') analysis = `今天学习时长较长，累计 ${fmtDuration(minutes)}，但整体专注度不错。后续注意恢复，就能把这个节奏维持住。${taskFragment}`;
+    else if (stateSummary === '专注度较好') analysis = `今天学习时长较长，累计 ${fmtDuration(minutes)}，但整体专注度较好。后续注意恢复，可维持当前节奏。${taskFragment}`;
     else analysis = `今天学习时长较长，累计 ${fmtDuration(minutes)}，过程整体平稳。建议之后安排恢复。${taskFragment}`;
   } else if (minutes >= 60) {
     if (stateSummary === '有卡点需要巩固') analysis = `今天学习投入比较扎实，累计 ${fmtDuration(minutes)}，但也遇到了卡点。可以继续推进，也可安排一次复习巩固卡住的部分。${taskFragment}`;
-    else if (stateSummary === '专注度较好') analysis = `今天学习投入比较扎实，累计 ${fmtDuration(minutes)}，专注度也不错。保持这个节奏就好。${taskFragment}`;
+    else if (stateSummary === '专注度较好') analysis = `今天学习投入比较扎实，累计 ${fmtDuration(minutes)}，专注度较好。可维持当前节奏。${taskFragment}`;
     else analysis = `今天学习投入比较扎实，累计 ${fmtDuration(minutes)}，过程也比较平稳。适合继续稳步推进。${taskFragment}`;
   } else {
     if (stateSummary === '有卡点需要巩固') analysis = `今天是一次轻量学习，累计 ${fmtDuration(minutes)}，但过程里出现了卡点。接下来适合放慢一点，先巩固再继续。${taskFragment}`;
-    else if (stateSummary === '专注度较好') analysis = `今天完成了一次轻量学习，累计 ${fmtDuration(minutes)}，专注度不错，适合继续保持节奏。${taskFragment}`;
+    else if (stateSummary === '专注度较好') analysis = `今天完成了一次轻量学习，累计 ${fmtDuration(minutes)}，专注度较好，可维持当前节奏。${taskFragment}`;
     else analysis = `今天完成了一次轻量学习，累计 ${fmtDuration(minutes)}，过程平稳，适合热身、复习或保持节奏。${taskFragment}`;
   }
 

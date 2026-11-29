@@ -1,12 +1,13 @@
 /**
  * MkCols（列显隐）行为测试。
  *
- * 2026-10-27 用户「还是改成列」→「不要计数，并且去掉前面的图标」，最终契约：
- * - 可见文案只有单字「列」，不带图标、不带隐藏计数；
+ * 2026-10-27 用户「还是改成列」→「不要计数」。2026-11-29 五张学习列表统一后：
+ * - 入口是中性线框小按钮 + 列图标，可见文案仍只有单字「列」，不带隐藏计数；
  * - 可访问名与 title 仍写全「列设置：显示或隐藏表格列」；
  * - 藏过列的事实在菜单头用「显示列 n / m」表达；
  * - 「恢复默认」回到该页首访默认集（defaultHidden），不是一律全显
- *   —— 目标对话的「约束条件」、用户页的「选择框」本就默认收起。
+ *   —— 目标对话的「约束条件」、用户页的「选择框」本就默认收起；
+ * - locked 列（主体标识列 / 操作列）恒勾选且不可关，不进 defaultHidden。
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
@@ -21,14 +22,14 @@ const DEFS = [
   { key: 'c', label: '列 C' }
 ]
 
-function harness(defaultHidden?: string[], storageKey = 'wf_test_hidden_cols') {
+function harness(defaultHidden?: string[], storageKey = 'wf_test_hidden_cols', locked?: string[]) {
   const Harness = defineComponent({
     components: { MkCols },
     setup() {
       const hidden = ref(new Set<string>())
-      return { hidden, DEFS, defaultHidden, storageKey }
+      return { hidden, DEFS, defaultHidden, storageKey, locked }
     },
-    template: `<MkCols :col-defs="DEFS" :storage-key="storageKey" :default-hidden="defaultHidden" v-model:hidden="hidden" />`
+    template: `<MkCols :col-defs="DEFS" :storage-key="storageKey" :default-hidden="defaultHidden" :locked="locked" v-model:hidden="hidden" />`
   })
   return mount(Harness)
 }
@@ -36,11 +37,12 @@ function harness(defaultHidden?: string[], storageKey = 'wf_test_hidden_cols') {
 describe('MkCols 列显隐', () => {
   beforeEach(() => localStorage.clear())
 
-  it('入口：可见文案只有「列」，无图标无计数；可访问名/悬停说明 + 菜单头「显示列 n / m」', async () => {
+  it('入口：中性线框按钮 + 列图标，可见文案只有「列」，无计数；菜单头「显示列 n / m」', async () => {
     const w = harness()
     const trigger = w.find('.mk-cols__trigger')
     expect(trigger.text()).toBe('列')
-    expect(trigger.find('svg').exists()).toBe(false)
+    expect(trigger.classes()).toContain('mk-btn')
+    expect(trigger.find('svg').exists()).toBe(true)
     expect(w.find('.mk-cols__count').exists()).toBe(false)
     expect(trigger.attributes('aria-label')).toBe('列设置：显示或隐藏表格列')
     expect(trigger.attributes('title')).toContain('显示 / 隐藏表格列')
@@ -88,6 +90,37 @@ describe('MkCols 列显隐', () => {
     const w = harness(['c'])
     await w.vm.$nextTick()
     expect([...w.vm.hidden]).toEqual(['a'])
+  })
+
+  it('locked 列恒勾选且禁用：勾掉无效，恢复默认也不会把它藏起来', async () => {
+    const w = harness(['c'], 'wf_test_hidden_cols_locked', ['a'])
+    await w.vm.$nextTick()
+    expect([...w.vm.hidden]).toEqual(['c'])
+
+    await w.find('.mk-cols__trigger').trigger('click')
+    const inputs = w.findAll('.mk-cols__item input')
+    expect((inputs[0].element as HTMLInputElement).checked).toBe(true)
+    expect(inputs[0].attributes('disabled')).toBeDefined()
+    expect(w.findAll('.mk-cols__item--locked')).toHaveLength(1)
+
+    await inputs[0].trigger('change')
+    expect([...w.vm.hidden]).toEqual(['c'])
+
+    await inputs[1].setValue(false)
+    await w.vm.$nextTick()
+    expect([...w.vm.hidden].sort()).toEqual(['b', 'c'])
+
+    await w.find('.mk-cols__reset').trigger('click')
+    expect([...w.vm.hidden]).toEqual(['c'])
+    expect(w.find('.mk-cols__hint').text()).toBe('2 / 3')
+  })
+
+  it('旧本地配置里藏着 locked 列：读取时剔除，并回写干净集合', async () => {
+    localStorage.setItem('wf_test_hidden_cols_locked_old', '["a","b"]')
+    const w = harness(undefined, 'wf_test_hidden_cols_locked_old', ['a'])
+    await w.vm.$nextTick()
+    expect([...w.vm.hidden]).toEqual(['b'])
+    expect(localStorage.getItem('wf_test_hidden_cols_locked_old')).toBe('["b"]')
   })
 })
 

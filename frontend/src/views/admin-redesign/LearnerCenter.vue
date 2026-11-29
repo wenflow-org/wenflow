@@ -9,7 +9,7 @@
          有多少加载多少）：只在真截断（total > 已载）时出现并给真实数字，全量加载后整条消失 -->
     <div v-if="learnerTotal != null && learnerTotal > liveLearners.length" class="mk-status mk-status--muted">
       <span class="mk-status__dot"></span>
-      <span class="mk-status__meta">共 {{ learnerTotal }} 位用户，当前显示前 {{ liveLearners.length }} 位</span>
+      <span class="mk-status__meta">共 {{ learnerTotal }} 位学习者，当前显示前 {{ liveLearners.length }} 位</span>
     </div>
     <!-- 审核 #17（2026-10-06）：已有旧行时刷新失败此前无任何呈现（loadFailed 要求列表为空），
          页面继续把上次结果当当前值——补一条行内告警 + 重试出口（对照 Feedback.vue 行内告警判例） -->
@@ -25,7 +25,7 @@
          再点取消，与卡头胶囊组共用同一个 `pill` 状态（同记忆复习「需人工确认」判例）。 -->
     <section class="mk-kpi-grid lc-kpi" aria-label="学习状态概览">
       <MkKpi
-        label="用户账号"
+        label="学习者"
         :value="kpiValue(learnerTotalText)"
         :hint="learnerKpiHint"
         :title="learnerCountTitle"
@@ -53,7 +53,7 @@
         @click="togglePill('watch')"
       />
       <MkKpi
-        label="低置信用户"
+        label="低置信学习者"
         :value="kpiValue(lowConfCount)"
         :title="lowConfTitle"
         :tone="loadFailed ? 'muted' : lowConfCount ? 'warn' : ''"
@@ -107,15 +107,27 @@
         <div class="mk-card__head-right">
           <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位 -->
           <MkFilterSearch v-model="keyword" placeholder="搜索名称 / 邮箱 / ID" />
+          <!-- 全部重算作用于「当前筛选」的整批人，不是某一行：放在工具栏搜索框旁，
+               不再藏进任意一行的 ⋯（2026-11-29 B 端表格操作基线：行内只做本行动作）。 -->
           <button
             v-if="recomputingAll"
             type="button"
             class="mk-btn mk-btn--sm"
+            title="停止本轮批量重算"
             @click="recomputeAbort = true"
-          >停止</button>
+          >停止 {{ recomputeProgress }}/{{ recomputeTotal }}</button>
+          <button
+            v-else
+            type="button"
+            class="mk-btn mk-btn--sm"
+            :disabled="!filtered.length"
+            title="对当前筛选命中的全部学习者逐个重算学习状态"
+            @click="recomputeAll"
+          >全部重算</button>
           <MkCols
             :col-defs="lcColDefs"
             storage-key="wf_learner_hidden_cols_v3"
+            :locked="['learner']"
             v-model:hidden="lcHiddenCols"
           />
           <!-- 后端学习者域窗口截断口径单源住在页头状态条；筛选命中数单源住在分页器（「共 N 条」），
@@ -151,7 +163,7 @@
       <table v-if="filtered.length" class="mk-table mk-table--click mk-table--nowrap mk-table--fixed lc-table">
         <thead>
           <tr>
-            <th v-if="!lcHiddenCols.has('learner')" scope="col" class="lc-c-learner">用户</th>
+            <th v-if="!lcHiddenCols.has('learner')" scope="col" class="lc-c-learner">学习者</th>
             <th v-if="!lcHiddenCols.has('progress')" scope="col" class="lc-c-progress">当前进度</th>
             <th v-if="!lcHiddenCols.has('status')" scope="col" class="lc-c-status">趋势 / 疲劳</th>
             <!-- 列序（2026-10-27 用户「这个列的顺序，和其他的页面不太一样」）：
@@ -219,7 +231,7 @@ ${r.email}` : r.name">{{ r.name }}</strong>
                   <span
                     v-if="extraPathCount(r) > 0"
                     class="mk-badge mk-badge--sm mk-badge--muted"
-                    :title="`该学员共有 ${r.pathCount} 条在学路径，本列展示的是最近更新的那条，另外 ${extraPathCount(r)} 条可在「学习路径」列表查看`"
+                    :title="`该学习者共有 ${r.pathCount} 条在学路径，本列展示的是最近更新的那条，另外 ${extraPathCount(r)} 条可在「学习路径」列表查看`"
                   >共 {{ r.pathCount }} 条路径</span>
                 </span>
               </div>
@@ -264,21 +276,28 @@ ${r.email}` : r.name">{{ r.name }}</strong>
               <span v-else class="mk-na">—</span>
             </td>
             <td>
-              <!-- 操作列（2026-10-27 用户「详情不要了」）：行点击已进学习者详情，不再重复「详情」；
+              <!-- 操作列（2026-10-27 曾因行点击可用而撤掉详情；2026-11-29 恢复显式入口）：
+                   五张学习列表的操作列统一以「详情」开头，测试账号也不再只剩 ⋯。
                    「发提醒」实际就是给这个人发一条站内信（adminNotificationsApi.send），
                    风险行的琥珀色已撤——风险摘要在左侧列，动作本身与风险无关，颜色只保留一种。
                    「重算」这种低频维护动作收进 ⋯。 -->
               <div class="mk-actions">
+                <button
+                  type="button"
+                  class="mk-link"
+                  @click.stop="openDetail(r)"
+                >详情</button>
                 <!-- 2026-11-01 外部评审 P2：对「未开始」且没有任何在学路径的空白账号，
                      给的却是蓝色高亮的「发提醒」，而预填正文是「希望保持当前学习节奏」——
-                     对该账号语义不成立，也容易误触骚扰。这类行改为「邀请开启学习」，文案同步。 -->
+                     对该账号语义不成立，也容易误触骚扰。这类行改为「发邀请」，文案同步。
+                     2026-11-29：可见动作等长（详情 / 发提醒 / 发邀请），右对齐不再参差。 -->
                 <button
                   v-if="isLive && !r.isTestAccount"
                   type="button"
                   class="mk-link"
-                  :title="notStarted(r) ? '发送站内邀请（站内信）：该学员还没有开始任何学习' : '点击填写提醒内容，发送前可修改或取消。发出后可在「站内通知」删除'"
+                  :title="notStarted(r) ? '发送站内邀请（站内信）：该学习者还没有开始任何学习' : '点击填写提醒内容，发送前可修改或取消。发出后可在「站内通知」删除'"
                   @click.stop="openIntervene(r)"
-                >{{ notStarted(r) ? '邀请开启学习' : '发提醒' }}</button>
+                >{{ notStarted(r) ? '发邀请' : '发提醒' }}</button>
                 <div class="mk-menu">
                   <button type="button" class="mk-menu__btn" aria-label="更多操作" aria-haspopup="menu" :aria-expanded="rowMenu === r.id" @click.stop="toggleRowMenu(r.id)">⋯</button>
                   <div v-if="rowMenu === r.id" class="mk-menu__pop" role="menu" aria-label="更多操作" :style="rowPopStyle" @click.stop>
@@ -289,15 +308,6 @@ ${r.email}` : r.name">{{ r.name }}</strong>
                       :disabled="recomputingAll || isUpdating(r.id)"
                       @click="closeRowMenu(); recompute(r)"
                     >{{ isUpdating(r.id) ? '重算中…' : '重算' }}</button>
-                    <!-- 卡头批量溢出入口（原独立 ⋯）收进同一行 ⋯，全页只留一个溢出入口：
-                         「全部重算」作用于当前筛选命中，低频维护动作不占列表主工具位 -->
-                    <button
-                      type="button"
-                      class="mk-menu__item"
-                      role="menuitem"
-                      :disabled="recomputingAll || !filtered.length"
-                      @click="closeRowMenu(); recomputeAll()"
-                    >{{ recomputingAll ? `重算中 ${recomputeProgress}/${recomputeTotal}…` : '全部重算（当前筛选）' }}</button>
                   </div>
                 </div>
               </div>
@@ -310,8 +320,8 @@ ${r.email}` : r.name">{{ r.name }}</strong>
         <MkEmptyState
           v-else
           min
-          :title="isFiltered ? '没有匹配的用户' : '暂无用户快照'"
-          :description="isFiltered ? '当前风险档或搜索条件下没有匹配用户，可清除筛选查看全部。' : '学习者快照来自学习活动；账号已建立但还没产生学习证据时这里为空。'"
+          :title="isFiltered ? '没有匹配的学习者' : '暂无学习者快照'"
+          :description="isFiltered ? '当前风险档或搜索条件下没有匹配学习者，可清除筛选查看全部。' : '学习者快照来自学习活动；账号已建立但还没产生学习证据时这里为空。'"
           :action-text="isFiltered ? '清除筛选' : '查看用户账号'"
           @action="isFiltered ? clearFilters() : goPeople()"
         />
@@ -323,7 +333,7 @@ ${r.email}` : r.name">{{ r.name }}</strong>
         v-model:pageSize="pageSize"
         :total="filtered.length"
         :showTotal="true"
-        unit="位用户"
+        unit="位学习者"
       />
     </div>
 
@@ -438,11 +448,12 @@ interface Row {
 }
 
 const keyword = ref('')
-/* P1-3 列显隐（公共组件 MkCols）：用户/进度/状态/风险/置信/更新 可隐藏，操作固定
+/* P1-3 列显隐（公共组件 MkCols）：首列「用户」固定（主体标识），操作列固定；
+   进度/状态/风险/置信/更新 可隐藏
    2026-10-22 用户「信息密度比较高」：趋势与疲劳合并为一列（同为一行内读的「当前状态」，
    两列各只占一句短词）。旧存储键里的 trend/fatigue 已无对应列，不影响合并列显隐。 */
 const lcColDefs = [
-  { key: 'learner', label: '用户' },
+  { key: 'learner', label: '学习者' },
   { key: 'progress', label: '当前进度' },
   { key: 'status', label: '趋势 / 疲劳' },
   { key: 'risk', label: '风险摘要' },
@@ -724,14 +735,14 @@ const coverageNote = computed(() =>
 /** 覆盖率卡口径（2026-11-11 困惑测试 #32）：分子是「有学习任务且测得置信度」，不是「有快照」
     （已加载学习者人人有快照）；未开始学习的用户计入分母。 */
 const coverageTitle = computed(
-  () => `有学习任务且测得置信度的用户 ${confRows.value.length} / 已加载 ${rows.value.length} 位。未开始学习的用户计入分母`
+  () => `有学习任务且测得置信度的学习者 ${confRows.value.length} / 已加载 ${rows.value.length} 位。未开始学习的学习者计入分母`
 )
 /** 平均值必须带基数：n= 之外的行（无任务/无快照）不进均值，读数才知道它代表谁。
     2026-11-11（困惑测试 #31/#32）：有数据时也要给口径——此前有样本即返回空串，
     均值卡悬停为空，且「30%」与「用户账号 36」并排会被读成 36 人平均。 */
 const avgConfHint = computed(() => {
   if (!confRows.value.length) return '暂无有学习任务的学习者'
-  return `有学习任务的 ${confRows.value.length} 位用户置信度均值（无任务用户不计入）。${CONFIDENCE_TITLE}`
+  return `有学习任务的 ${confRows.value.length} 位学习者置信度均值（无任务学习者不计入）。${CONFIDENCE_TITLE}`
 })
 /** 概览六卡口径（2026-11-11 困惑测试 #32）：分母/阈值必须可查，与教学会话页同律。 */
 const learnerCountTitle = computed(
@@ -744,7 +755,7 @@ const watchTitle = computed(
   () => `不属需关注、且疲劳=中的学习者（常态观察档），共 ${watchCount.value} 人`
 )
 const lowConfTitle = computed(
-  () => `有学习任务且置信度低于 50%（证据不足）的用户，共 ${lowConfCount.value} 人。低置信是「评估证据不够」，不代表学得差`
+  () => `有学习任务且置信度低于 50%（证据不足）的学习者，共 ${lowConfCount.value} 人。低置信是「评估证据不够」，不代表学得差`
 )
 /** 直方图五档已随分布带退役（2026-10-17）：口径阈值仍锚定 50% 低置信线，
     由「低置信」KPI 与 chip 承载（<50%），分档细节交给可排序的「置信」列。 */
@@ -896,7 +907,7 @@ async function recomputeAll() {
   if (recomputingAll.value || !targets.length) return
   const confirmed = await askConfirm({
     title: '重算快照',
-    message: `确认重算当前筛选命中的 ${targets.length} 位用户的快照？将逐个重新生成，耗时取决于人数。`
+    message: `确认重算当前筛选命中的 ${targets.length} 位学习者的快照？将逐个重新生成，耗时取决于人数。`
       + (targets.length > 50 ? `\n当前命中 ${targets.length} 人（超过 50），建议先筛选分批。开始后可随时点「停止」中止。` : ''),
     confirmText: `重算 ${targets.length} 人`,
     danger: false

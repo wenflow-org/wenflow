@@ -54,7 +54,7 @@ export const CLOSURE_GATE_COPY: Record<ClosureGateCode, ClosureGateCopy> = {
     title: '先回答老师的问题',
     action: 'composer',
     actionLabel: '去回答',
-    guide: '回答后可结算（若老师继续提问会再拦）；也可「仍然完成结算」（该问记入待验证）或提前结束（不计完成）。'
+    guide: '回答后可结算。老师继续提问会再次拦截，也可「仍然完成结算」（该问记入待验证）或提前结束（不计完成）。'
   },
   FINALIZATION_PENDING_CHECKPOINT: {
     title: '先完成这道小测',
@@ -92,7 +92,7 @@ export function resolveClosureGateMessage(code: string, message?: string | null)
   const text = String(message || '').trim()
   if (text) return text
   if (code === 'FINALIZATION_PENDING_CHECKPOINT') return '还有一道题没有作答，先完成这道题再结束课堂'
-  if (code === 'FINALIZATION_LAST_CHECKPOINT_FAILED') return '最后一道检查题还没答对，先再试一次或跳过它'
+  if (code === 'FINALIZATION_LAST_CHECKPOINT_FAILED') return '最后一道检查题尚未答对，请重试或跳过。'
   if (code === 'LESSON_CONTRACT_NOT_MET') return '本课尚有核心目标未完成，请继续学习或提前结束。'
   return '先完成课内问答，再结束课堂。'
 }

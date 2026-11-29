@@ -221,10 +221,16 @@ router.get('/stages/:stage', async (req: Request, res: Response) => {
     locks: lockSummary(f, null),
   }));
 
+  const orchestrationFile = resolveOrchestrationFile(stage);
+  const writable = orchestrationFile
+    ? (await orchestrationWriteBlockReason(orchestrationFile, stage)) === null
+    : false;
+
   res.json({
     success: true,
     data: {
       stage,
+      writable,
       fields: fieldsWithLocks,
       agents: contractsOut,
       routings: routingsWithLocks,
@@ -414,6 +420,13 @@ router.patch('/routings/:agentId/:fieldId', async (req: Request, res: Response) 
   if (!filePath) {
     return res.status(404).json({ success: false, error: { message: `编排文件不存在：${stage}` } });
   }
+  const writeBlocked = await orchestrationWriteBlockReason(filePath, stage);
+  if (writeBlocked) {
+    return res.status(503).json({
+      success: false,
+      error: { code: 'ORCHESTRATION_READ_ONLY', message: writeBlocked },
+    });
+  }
 
   // 读当前 DB 行（锁判定 + 审计 before）
   const dbRow = await findRoutingRow(agentId, fieldId);
@@ -559,6 +572,28 @@ function resolveOrchestrationFile(stage: string): string | null {
   return null;
 }
 
+/** 文件系统只读 / 权限不足：Docker 未挂载可写卷时最常见的写失败原因 */
+function isReadOnlyFsError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  return code === 'EROFS' || code === 'EACCES' || code === 'EPERM';
+}
+
+/** 编排文件写前守卫：可写返回 null，否则返回可直接展示给运营的中文原因。
+ *  2026-11-29：官方 Docker 只持久化 /app/data，prompts/orchestration 常是只读镜像层；
+ *  此前保存只在 500 里抛 EACCES，前端只能看到英文系统错误。 */
+async function orchestrationWriteBlockReason(filePath: string, stage: string): Promise<string | null> {
+  try {
+    await fs.promises.access(filePath, fs.constants.W_OK);
+    return null;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code || 'UNKNOWN';
+    if (isReadOnlyFsError(error)) {
+      return `编排文件目录当前只读（${code}），无法写入 ${stage}.yaml。常见于 Docker 未把 prompts/orchestration 挂载为可写卷——官方镜像默认只持久化 /app/data。请在宿主机修改文件后重新挂载/重启，或为该目录配置可写卷。`;
+    }
+    return `编排文件当前不可写：${filePath}（${code}）。请检查文件权限，或为 prompts/orchestration 配置可写卷后重试。`;
+  }
+}
+
 // ============================================================
 // GET /api/admin/field-routings/orchestration/:stage
 // 返回编排文件原文与解析摘要
@@ -590,12 +625,14 @@ router.get('/orchestration/:stage', async (req: Request, res: Response) => {
     });
   }
 
+  const writable = (await orchestrationWriteBlockReason(filePath, stage)) === null;
   res.json({
     success: true,
     data: {
       stage,
       fileName: path.basename(filePath),
       content,
+      writable,
       parsed: {
         contractCount: parsed.contracts.length,
         fieldCount: parsed.fields.length,
@@ -619,6 +656,14 @@ router.put('/orchestration/:stage', async (req: Request, res: Response) => {
   const content = typeof (req.body || {}).content === 'string' ? (req.body as { content: string }).content : '';
   if (!content.trim()) {
     return res.status(400).json({ success: false, error: { message: 'content（完整编排文件 YAML 文本）必填' } });
+  }
+
+  const writeBlocked = await orchestrationWriteBlockReason(filePath, stage);
+  if (writeBlocked) {
+    return res.status(503).json({
+      success: false,
+      error: { code: 'ORCHESTRATION_READ_ONLY', message: writeBlocked },
+    });
   }
 
   let validated: OrchestrationStage;
@@ -659,7 +704,17 @@ router.put('/orchestration/:stage', async (req: Request, res: Response) => {
   // 直接 writeFile 会造成「内容相同但整文件行尾变化」的伪改动（#10）
   const targetEol = await readFileEol(filePath);
   const persistedText = withEol(content, targetEol);
-  await writeTextPreservingEol(filePath, content);
+  try {
+    await writeTextPreservingEol(filePath, content);
+  } catch (error) {
+    const message = isReadOnlyFsError(error)
+      ? `编排文件写入失败：${stage}.yaml 所在目录只读（${(error as NodeJS.ErrnoException).code}）。请为 prompts/orchestration 配置可写卷，或在宿主机修改后重启。`
+      : `编排文件写入失败：${error instanceof Error ? error.message : String(error)}`;
+    return res.status(503).json({
+      success: false,
+      error: { code: 'ORCHESTRATION_READ_ONLY', message },
+    });
+  }
 
   // P2 审计补强：编排保存写 node_config_changes（changeType='orchestration-save'，
   // before/after = 保存前/后文件摘要：行数 + 字符数 + sha1 短哈希）——失败不阻断保存

@@ -181,7 +181,7 @@
       <MkEmptyState
         v-else-if="!loading"
         title="暂无技能覆盖数据"
-        description="覆盖表里还没有 Skill 记录。先到 Skill 目录确认技能已登记，或点「刷新」重试。"
+        description="覆盖表里还没有 Skill 记录。"
         action-text="刷新"
         @action="load"
       />

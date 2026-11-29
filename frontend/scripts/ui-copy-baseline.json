@@ -1,11 +1,5 @@
 {
-  "generatedAt": "2026-11-22T07:33:52.736Z",
-  "rules": {
-    "R2": 1
-  },
-  "files": {
-    "components/learning/MaterialUploadArea.vue": {
-      "R2": 1
-    }
-  }
+  "generatedAt": "2026-11-29T15:28:05.473Z",
+  "rules": {},
+  "files": {}
 }

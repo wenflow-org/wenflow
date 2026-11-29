@@ -57,7 +57,7 @@
             </template>
             <p v-else class="ld-sess-empty">
               {{ '该课堂暂无总结' }}
-              <span class="ld-sess-empty__hint">课堂完成并生成课后总结后，这里会出现主题、知识与评估摘要。</span>
+              <span class="ld-sess-empty__hint">暂无课后总结。</span>
             </p>
           </section>
 
@@ -68,7 +68,7 @@
             </div>
             <div v-if="messages.length" class="ld-sess-msgs">
               <div v-for="(m, i) in messages" :key="i" class="ld-sess-msg" :class="`is-${m.role}`">
-                <span class="ld-sess-msg__role">{{ m.role === 'assistant' ? '老师' : '学员' }}</span>
+                <span class="ld-sess-msg__role">{{ m.role === 'assistant' ? '老师' : '学习者' }}</span>
                 <p class="ld-sess-msg__text">{{ m.content }}</p>
                 <span v-if="m.time" class="ld-sess-msg__time">{{ fmtTime(m.time) }}</span>
               </div>

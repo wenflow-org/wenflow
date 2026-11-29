@@ -371,6 +371,32 @@ describe('Addons 插件页（2026-10-20 定名：原「外挂能力」）', () =
     wrapper.unmount();
   });
 
+  it('主用服务缺密钥：开关保留「开」但转琥珀并写「启用 · 待配置」', async () => {
+    pluginConfigMock.mockResolvedValue({
+      data: {
+        data: {
+          plugins: [
+            {
+              id: 'decision',
+              label: '决策',
+              channels: [{ id: 'decide', label: '决策', order: ['p1'] }],
+              providers: [{ id: 'p1', label: '主用模型', configured: false, keySource: 'none', keyHint: null, fields: [] }]
+            }
+          ]
+        }
+      }
+    });
+    const wrapper = await mountLive();
+    const card = wrapper.findAll('.ac-cap').find((r) => r.text().includes('决策与核验 (JEV)'))!;
+    expect(card.find('.mk-badge--warn').text()).toBe('缺少密钥');
+    const sw = card.find('.mk-switch');
+    expect(sw.classes()).toContain('mk-switch--on');
+    expect(sw.classes()).toContain('mk-switch--warn');
+    expect(sw.find('.mk-switch__state').text()).toBe('启用 · 待配置');
+    expect(sw.attributes('title')).toContain('先开后配');
+    wrapper.unmount();
+  });
+
   it('MCP 行不套 provider 配置：新建服务在能力行内，直接打开 MCP 弹窗', async () => {
     const wrapper = await mountLive();
     const mcpRow = wrapper.findAll('.ac-cap').find((r) => r.text().includes('MCP 工具调用'));

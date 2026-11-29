@@ -852,9 +852,9 @@ export interface OpsAdvisoryLike {
 }
 
 const ADVISORY_RESPONSE_LABEL: Record<string, string> = {
-  keep: '学员选择保持原计划',
-  later: '学员选择稍后再看',
-  preview: '学员已查看建议、未确认',
+  keep: '学习者选择保持原计划',
+  later: '学习者选择稍后再看',
+  preview: '学习者已查看建议、未确认',
 }
 
 /** 行内徽章：只在「仍需人看」与「学习者已决定保持原计划」两态之间分叉 */

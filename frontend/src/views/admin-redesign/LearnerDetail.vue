@@ -47,7 +47,7 @@
           type="button"
           class="mk-btn"
           :disabled="recomputing"
-          title="从学习记录重新生成该用户的档案快照：同步执行（通常几秒），只重建派生快照，原始学习数据不动。结果会覆盖现有快照"
+          title="从学习记录重新生成该学习者的档案快照：同步执行（通常几秒），只重建派生快照，原始学习数据不动。结果会覆盖现有快照"
           @click="recompute"
         >
           {{ recomputing ? '重算中…' : '重算档案' }}
@@ -177,7 +177,7 @@
                 <span class="ld-pathcard__stats">
                   <span>里程碑 <b>{{ p.milestoneText }}</b></span>
                   <span>任务 <b>{{ p.taskText }}</b></span>
-                  <span title="按已生成的子任务计算；学员端「整体进度」按全部阶段加权，数值通常更小">完成 <b>{{ p.pct }}%</b></span>
+                  <span title="按已生成的子任务计算。学习者端「整体进度」按全部阶段加权，数值通常更小">完成 <b>{{ p.pct }}%</b></span>
                 </span>
                 <span class="ld-pathcard__activity" :title="p.activityTitle || undefined">最近活动 {{ p.activityText }}</span>
               </button>
@@ -188,15 +188,11 @@
         <section class="mk-card">
           <div class="mk-card__head">
             <h3 class="mk-card__title">概念掌握</h3>
-            <span class="mk-card__meta" :title="conceptScopeTitle">{{ conceptBars.length }} 个概念 · {{ conceptScopeMeta }}</span>
+            <span class="mk-card__meta" :title="conceptScopeTitle">{{ conceptBars.length }} 个已进入教学 · {{ conceptScopeMeta }}</span>
           </div>
-          <!-- T2 硬约束 2：结论行常驻（数字全部由现有 conceptBars 的 tone 派生，未新增判断） -->
+          <!-- T2 硬约束 2：结论行常驻（数字全部由 conceptBars 的 band 派生，与证据四档/图谱同源） -->
           <p v-if="conceptBars.length" class="mk-section__conclusion">
-            {{ conceptBars.filter((c) => c.tone === 'ok').length }} 个可迁移、{{
-              conceptBars.filter((c) => c.tone === 'warn' || c.tone === 'bad').length
-            }} 个待巩固<template v-if="conceptBars.filter((c) => c.tone === 'muted').length"
-              >、{{ conceptBars.filter((c) => c.tone === 'muted').length }} 个证据不足</template
-            >。
+            {{ conceptBandSummary }}。
           </p>
           <!-- 逐概念明细已并入「知识图谱」页签的节点详情（2026-10-20 用户拍板）：
                可迁移 / 误解风险 / 证据数三样与侧栏的记忆强度、提取练习是同一个概念的读数，
@@ -209,7 +205,6 @@
           >去图谱逐个查看 →</button>
           <p v-else class="ld-none">
             {{ '暂无概念掌握数据' }}
-            <span class="ld-none__hint">{{ CONCEPT_NONE_HINT }}</span>
           </p>
         </section>
 
@@ -284,13 +279,17 @@
         </section>
 
         <!-- 学习状态追踪（原型 renderLearnerDetail 概览 pane 2189 / lsm 样式 517-522）：
-             与证据 tab 指标卡同源（dynamicState.metrics）。同屏不同 tab 复用，证据 tab 保持不动。 -->
+             与证据 tab 指标卡同源（最新一条 learning_metrics，缺失时才回退 dynamicState.metrics）。 -->
         <section v-if="dynamicState" class="mk-card">
           <div class="mk-card__head">
             <h3 class="mk-card__title">学习状态追踪</h3>
             <!-- 四码不在卡头复读（2026-10-19 文案优化）：卡内四行的标签各自带码（LSS 学习压力…），
                  卡头只说到来源与取样时刻 -->
-            <span class="mk-card__meta" :title="loadCaliberTitle">{{ loadCaliberNote.label }}</span>
+            <span class="mk-card__meta" :title="latestLoadPoint
+              ? `全部路径汇总，四项读数取最新一条学习压力记录，与证据页曲线同源。\n虚拟档案页的读数取自单次会话，两处口径不同，数值本就不相等。`
+              : loadCaliberTitle">
+              {{ latestLoadPoint ? `全部路径汇总 · 截至 ${latestLoadPoint.date}` : loadCaliberNote.label }}
+            </span>
             <!-- 取值参考从行内右列收进「?」（2026-11-10 用户「做成一个小问号的样式藏起来」）：
                  四行参考带同质、看一次就够，常驻一列把柱条挤窄；默认收起，点开才展开。
                  用 <details> 而不是 title：键盘/读屏能展开，触控也不依赖悬停。 -->
@@ -316,8 +315,8 @@
             </div>
             <!-- 2026-11-11（困惑测试 #11）：四值全「—」而卡头写「取样 刚刚」，读者以为漏数；
                  缺观测是真状态，要说出来。 -->
-            <p v-if="!metricsObserved" class="ld-lsm__empty">
-              该学员暂无足够课量，暂不出分（四项指标需要学习任务观测数据。快照本身已生成，不影响其它页签）。
+            <p v-if="!metricsObserved" class="ld-lsm__empty" title="四项指标需要学习任务观测数据。快照本身已生成，不影响其它页签。">
+              暂无足够课量，四项指标暂不出分
             </p>
           </div>
         </section>
@@ -329,15 +328,12 @@
       <div class="ld-col">
         <!-- （原「7 天活跃趋势」卡已移除：trend7d 无任何数据来源，恒为 0 的假卡只会渲染
              「学习者产生会话后将自动生成」的误导空态；后端 profile-learner-models 无按日活跃接口） -->
-        <section class="mk-card">
+        <section v-if="activityFeed.length" class="mk-card">
           <div class="mk-card__head">
-            <!-- 「学习动态」：卡内是合并后的学习事件（教学/目标/路径域），与对象轴的
-                 「最近会话」「最近目标对话」区分命名，避免两个「最近 X」读成一回事。
-                 2026-11-09 走查修：这里此前只放档案证据事件，实测学员 2 天前上过 5 节课、
-                 本卡最近一条却是 8 天前的路径生成——同屏两句话互相打脸。现按绝对时刻
-                 把课堂与目标对话一并并进时间线（见 activityFeed）。 -->
-            <h3 class="mk-card__title">学习动态</h3>
-            <span class="mk-card__meta">最近 {{ activityFeed.length }} 条动态</span>
+            <!-- 「路径与目标事件」：只放不在这两个对象列表里的路径/目标域事件，
+                 与左栏按对象排列的「最近课堂」「最近目标对话」分工——同一批会话不在两处各读一遍。 -->
+            <h3 class="mk-card__title">路径与目标事件</h3>
+            <span class="mk-card__meta">最近 {{ activityFeed.length }} 条</span>
           </div>
           <div class="ld-sessions">
             <component
@@ -360,7 +356,6 @@
               </div>
               <span class="ld-session__time" :title="absTime(s.at)">{{ s.time }}</span>
             </component>
-            <p v-if="!activityFeed.length" class="ld-none">暂无动态记录</p>
           </div>
         </section>
 
@@ -410,9 +405,7 @@
         <section class="mk-card">
           <div class="mk-card__head">
             <h3 class="mk-card__title">认知与偏好</h3>
-            <span v-if="anyPrior(cognitiveRows, preferenceRows)" class="mk-card__meta" :title="PRIOR_FIELD_TITLE">{{ PRIOR_LEGEND }}</span>
-            <span v-if="personaCapturedLabel" class="mk-card__meta"
-              :title="'这组字段只在目标对话阶段采集，之后的教学表现不会回写。界面据此标出采集时点，避免把旧快照读成当前状态。'">{{ personaCapturedLabel }}</span>
+            <span v-if="cognitiveMeta" class="mk-card__meta" :title="cognitiveMetaTitle">{{ cognitiveMeta }}</span>
           </div>
           <div class="ld-pf-sub">
             <div>
@@ -441,9 +434,9 @@
             </div>
           </div>
         </section>
-        <section v-if="behaviorRows.length || historyRows.length" class="mk-card">
+        <section v-if="behaviorRows.length || historyRows.length || derivedRows.length" class="mk-card">
           <div class="mk-card__head">
-            <h3 class="mk-card__title">行为基线与互动</h3>
+            <h3 class="mk-card__title">行为基线与派生洞察</h3>
             <span v-if="anyPrior(behaviorRows, historyRows)" class="mk-card__meta" :title="PRIOR_FIELD_TITLE">{{ PRIOR_LEGEND }}</span>
             <span class="mk-card__meta" :title="allPathsScope.title">{{ scopePathId ? '行为基线跨全部路径' : allPathsScope.label }}</span>
           </div>
@@ -474,15 +467,24 @@
                 </div>
               </div>
             </div>
+            <div v-if="derivedRows.length">
+              <h4 class="ld-pf-sub__h">派生洞察</h4>
+              <div class="ld-kv">
+                <div v-for="kv in derivedRows" :key="kv.label" class="ld-kv__row">
+                  <span>{{ kv.label }}</span>
+                  <strong :class="{ 'ld-kv__val--prior': kv.prior }" :title="kv.hint || (kv.prior ? PRIOR_FIELD_TITLE : undefined)">{{ kv.value }}<em v-if="kv.derived" class="ld-kv__derived" :title="DERIVED_FIELD_TITLE">{{ DERIVED_FIELD_LABEL }}</em></strong>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
-        <section v-if="curriculumRows.length || derivedRows.length" class="mk-card">
+        <section v-if="curriculumRows.length || liveControlRows.length" class="mk-card">
           <div class="mk-card__head">
-            <h3 class="mk-card__title">课程控制与派生洞察</h3>
-            <span v-if="anyPrior(curriculumRows, derivedRows)" class="mk-card__meta" :title="PRIOR_FIELD_TITLE">{{ PRIOR_LEGEND }}</span>
+            <h3 class="mk-card__title">课程控制</h3>
+            <span v-if="anyPrior(curriculumRows)" class="mk-card__meta" :title="PRIOR_FIELD_TITLE">{{ PRIOR_LEGEND }}</span>
           </div>
           <div class="ld-pf-sub">
-            <div v-if="curriculumRows.length">
+            <div v-if="curriculumRows.length || liveControlRows.length">
               <h4 class="ld-pf-sub__h">课程控制</h4>
               <div class="ld-kv">
                 <div v-for="kv in curriculumRows" :key="kv.label" class="ld-kv__row">
@@ -492,31 +494,13 @@
                      一格一个字都不多写。 -->
                   <strong :class="{ 'ld-kv__val--prior': kv.prior }" :title="kv.hint || (kv.prior ? PRIOR_FIELD_TITLE : undefined)">{{ kv.value }}<em v-if="kv.derived" class="ld-kv__derived" :title="DERIVED_FIELD_TITLE">{{ DERIVED_FIELD_LABEL }}</em></strong>
                 </div>
-              </div>
-            </div>
-            <div v-if="derivedRows.length">
-              <h4 class="ld-pf-sub__h">派生洞察</h4>
-              <div class="ld-kv">
-                <div v-for="kv in derivedRows" :key="kv.label" class="ld-kv__row">
+                <!-- 当前生效调控（2026-11-23 控制面投影）：原先是三列栅格里的第四张孤卡；
+                     2026-11-29 并入「课程控制」同一组，卡高不再参差，也不再多出一张只有三行的卡。 -->
+                <div v-for="kv in liveControlRows" :key="`live-${kv.label}`" class="ld-kv__row">
                   <span>{{ kv.label }}</span>
-                  <!-- 2026-11-09 走查：原来每一格后面缀一枚「初始默认值」胶囊，实测同屏 11 枚，
-                     把真正要看的数值淹掉。改为「默认值用灰字」+ 卡头一句说明（见各卡 mk-card__meta），
-                     一格一个字都不多写。 -->
-                  <strong :class="{ 'ld-kv__val--prior': kv.prior }" :title="kv.hint || (kv.prior ? PRIOR_FIELD_TITLE : undefined)">{{ kv.value }}<em v-if="kv.derived" class="ld-kv__derived" :title="DERIVED_FIELD_TITLE">{{ DERIVED_FIELD_LABEL }}</em></strong>
+                  <strong :title="kv.hint">{{ kv.value }}</strong>
                 </div>
               </div>
-            </div>
-          </div>
-        </section>
-        <!-- 当前生效调控（2026-11-23 控制面投影）：课堂实时读取的硬信号，排障看这里 -->
-        <section v-if="liveControlRows.length" class="mk-card">
-          <div class="mk-card__head">
-            <h3 class="mk-card__title">当前生效调控</h3>
-          </div>
-          <div class="ld-kv">
-            <div v-for="kv in liveControlRows" :key="kv.label" class="ld-kv__row">
-              <span>{{ kv.label }}</span>
-              <strong :title="kv.hint">{{ kv.value }}</strong>
             </div>
           </div>
         </section>
@@ -547,7 +531,7 @@
       <MkEmptyState
         v-else
         title="暂无认知画像数据"
-        description="重算快照后自动生成，画像/派生洞察等卡将随快照一起更新。"
+        description="重算快照后生成。"
       />
     </div>
 
@@ -651,7 +635,18 @@
         <!-- 学习压力记录曲线：LSS/LF/LSB 真实指标历史（learning_metrics），与指标卡同源 -->
         <section class="mk-card ld-load">
           <div class="mk-card__head">
-            <h3 class="mk-card__title">学习压力记录</h3>
+            <div class="ld-load__headmain">
+              <h3 class="mk-card__title">学习压力记录</h3>
+              <!-- 来源标从读数格移到卡头（2026-11-29）：原先是 4 列栅格里的第 1 格，
+                   把 LSS/KTL/LF 挤到后 3 格、LSB 单独折到第二行，读起来像五项错排。
+                   它本就不是读数，跟标题同排只负责说明这一排数字的来源。 -->
+              <span
+                class="mk-card__meta"
+                :title="latestLoadPoint
+                  ? '四项读数取最新一条学习压力记录，与下方曲线同源；没有日记录时才回退到当前快照'
+                  : loadCaliberTitle"
+              >{{ latestLoadPoint ? `截至 ${latestLoadPoint.date}` : loadCaliberNote.label }}</span>
+            </div>
             <div class="ld-load__controls">
               <div class="mk-seg">
                 <button type="button" class="mk-seg__item" :class="{ 'mk-seg__item--active': loadRange === 7 }" @click="loadRange = 7">近 7 天</button>
@@ -665,8 +660,7 @@
           <div v-if="metricCards.some((m) => m.value !== '—')" class="ld-load__hits">
             <!-- 2026-11-01 外部评审 P1 收尾：本行是**当前快照**，下方带日期的那条是**当日记录**，
                  两条各自留一位小数，LSB 这类差值会骑在四舍五入边界上（实测 −7.1 与 −7.2）。
-                 把来源标出来，读者就不会把它当成同一读数的两个值。 -->
-            <span class="ld-load__hits-src" title="本行取自当前快照，与带日期的当日记录各算各的，都会四舍五入到一位小数">当前快照</span>
+                 来源标已移到卡头，四格读数固定一行，不再被它挤掉一格。 -->
             <div v-for="m in metricCards" :key="m.label" class="ld-load__hit" :title="m.title">
               <span>{{ m.label }}</span>
               <strong :class="{ 'is-good': m.tone === 'ok', 'is-bad': m.tone === 'bad' }">{{ m.value }}</strong>
@@ -683,25 +677,14 @@
               </span>
             </div>
             <MkChart :option="loadChartOption" height="260px" />
-            <div v-if="loadDisplayDay" class="ld-load__info">
-              <!-- 2026-11-04：与上方「当前快照」配对补一处**可见**来源标——本行是 learning_metrics 的
-                   当日记录，两行同族指标各算各的（LF 实测 6.9 / 6.8），只在上方 title 里说明时，
-                   读者仍会把两行当成同一读数的两个值。 -->
-              <span class="ld-load__info-src">当日记录</span>
-              <b>{{ loadDisplayDay.dateText }}</b>
-              <span class="is-lss-t">LSS {{ loadFmt(loadDisplayDay.lss) }}</span>
-              <span class="is-lf-t">LF {{ loadFmt(loadDisplayDay.lf) }}</span>
-              <span class="is-lsb-t">LSB {{ loadFmt(loadDisplayDay.lsb) }}</span>
-            </div>
             <div class="ld-load__zones">
               <span><i class="ld-load__dot is-lss"></i>{{ LOAD_ZONE_LSS }}</span>
               <span><i class="ld-load__dot is-lf"></i>{{ LOAD_ZONE_LF }}</span>
-              <span><i class="ld-load__dot is-lsb"></i>{{ LOAD_ZONE_LSB }}</span>
+              <span :title="LOAD_ZONE_LSB_TITLE"><i class="ld-load__dot is-lsb"></i>{{ LOAD_ZONE_LSB }}</span>
             </div>
           </div>
           <div v-else class="ld-none">
             {{ '暂无压力记录' }}
-            <span class="ld-none__hint">{{ LOAD_NONE_HINT }}</span>
           </div>
         </section>
         <div class="ld-ev-top__side">
@@ -777,15 +760,21 @@
           </div>
           <div class="ld-none">
             尚未产生预测记录
-            <span class="ld-none__hint">完成包含学习预测的课程后，这里会校准预测与实际结果的差距。</span>
           </div>
         </section>
         <section v-if="dynamicState" class="mk-card">
-          <div class="mk-card__head"><h3 class="mk-card__title">趋势与建议</h3></div>
+          <div class="mk-card__head">
+            <h3 class="mk-card__title">趋势与建议</h3>
+            <!-- 8 行都来自同一份快照推导：后缀挂一次在卡头，不再每行重复「规则推导」
+                 （2026-11-29 走查：8 行同款灰底后缀把读数挤成噪声）。 -->
+            <span class="mk-card__meta" :title="metricsObserved ? DERIVED_FIELD_TITLE : PRIOR_FIELD_TITLE">
+              {{ metricsObserved ? DERIVED_FIELD_LABEL : '初始默认值' }}
+            </span>
+          </div>
           <div class="ld-kv">
             <div v-for="kv in dynamicRows" :key="kv.label" class="ld-kv__row">
               <span>{{ kv.label }}</span>
-              <strong :class="{ 'ld-kv__val--prior': kv.prior }" :title="kv.hint || (kv.prior ? PRIOR_FIELD_TITLE : undefined)">{{ kv.value }}<em v-if="kv.derived" class="ld-kv__derived" :title="DERIVED_FIELD_TITLE">{{ DERIVED_FIELD_LABEL }}</em></strong>
+              <strong :class="{ 'ld-kv__val--prior': kv.prior }" :title="kv.hint || (kv.prior ? PRIOR_FIELD_TITLE : undefined)">{{ kv.value }}</strong>
             </div>
           </div>
         </section>
@@ -898,7 +887,6 @@
               </div>
               <p v-else class="ld-none">
                 {{ '暂无证据记录' }}
-                <span class="ld-none__hint">{{ EVIDENCE_NONE_HINT }}</span>
               </p>
             </div>
           </template>
@@ -927,7 +915,6 @@
               </div>
               <p v-else class="ld-none">
                 {{ '暂无校准记录' }}
-                <span class="ld-none__hint">该学习者还没有预测校准明细。</span>
               </p>
             </div>
           </template>
@@ -1002,22 +989,23 @@
       <section class="mk-card">
         <div class="mk-card__head">
           <h3 class="mk-card__title">知识图谱</h3>
-          <span v-if="graphMeta" class="mk-card__meta">
+          <span v-if="graphMeta" class="mk-card__meta" :title="graphCountTitle">
             <template v-if="graphMeta.truncated">{{ GRAPH_TRUNCATED_NOTE }} {{ graphMeta.totalConcepts }} 个 · </template>
-            {{ scopeNote.label }}
-          </span>
+            {{ scopeNote.label }}<template v-if="graphOnlyCount"> · 其中 {{ graphOnlyCount }} 个未进入教学</template>          </span>
         </div>
         <MkGraphExplorer
-          :nodes="graphNodes"
+          :nodes="graphViewNodes"
           :edges="graphEdges"
           :paths="graphMeta?.paths ?? []"
           :path-id="scopePathId || null"
           :show-path-rail="false"
           :default-hide-isolated="false"
+          :default-side-open="false"
+          compact-legend
           :theme="graphTheme"
           :loading="graphLoading"
           :error="graphError"
-          height="var(--ld-graph-h)"
+          height="100%"
           :concept-facts="conceptFacts"
           empty-hint="这位学习者还没有概念图数据，路径生成后会自动补齐前置依赖并生成图谱。"
         />
@@ -1111,7 +1099,7 @@
                        运营口径单独标注，避免「完成」被读成真实参与过 -->
                   <span
                     v-if="s.lowPart" class="mk-badge mk-badge--sm mk-badge--muted"
-                    title="低参与：完成时用户消息不足 2 条，无真实学习参与证据"
+                    title="低参与：完成时学习者消息不足 2 条，无真实学习参与证据"
                   >低参与</span>
                 </td>
                 <td>
@@ -1276,8 +1264,8 @@ import { subPage, openSubPage, setSubPageLabel } from './store'
 import { isDegradedWrapup } from './cockpitWrapup'
 import { formatTime } from './cockpitFormat'
 import { liveLearners, liveUsers, liveVirtuals, liveGetLearnerDetail, liveGetLearnerEvidence, liveGetLearnerPredictions, liveRecomputeLearner, liveGetMemoryTraces, timeAgo, errMsg, type LearnerEvidenceRaw, type LoadCurvePoint, type PredictionCalibration, type MemoryTraceRow, type CalibrationDetailItem } from './live'
-import { evidenceDotTone, evidenceLowConfidence, evidenceSignalZh, evidenceTypeZh, evidenceFullTooltip, evidenceConfidenceTone, evidenceDensityTooltip } from './evidence'
-import { conceptBarTone, transferReadinessZh, misconceptionRiskZh, normalizeLearnerTab, levelWordZh, tidyNarrativeText } from './learner-profile'
+import { evidenceDotTone, evidenceLowConfidence, evidenceSignalZh, evidenceTypeZh, evidenceFullTooltip, evidenceConfidenceTone, evidenceDensityTooltip, evidenceDetailText } from './evidence'
+import { transferReadinessZh, misconceptionRiskZh, normalizeLearnerTab, levelWordZh, tidyNarrativeText } from './learner-profile'
 import {
   learnerMetric,
   toDisplayHundred,
@@ -1330,11 +1318,11 @@ import LearnerSessionPreviewDrawer from './LearnerSessionPreviewDrawer.vue'
 import { useIsDark } from '@/composables/useIsDark'
 import { MK_CHART_PALETTES } from '@/components/mk/chartPalette'
 import { CONCEPT_BAND_LABEL } from '@/utils/conceptBands'
+import { conceptBandOf, type ConceptBand } from '@/utils/graphSemantics'
 
 const isDark = useIsDark()
 
 /* ---------- 文案单源（R6 同文件复读治理）：同一句用户可见文案只在此定义一次，模板/脚本就地引用 ---------- */
-const CONCEPT_NONE_HINT = '重算快照后自动生成。'
 /* 图例文案：默认值不再逐格挂胶囊，改为「灰字 = 初始默认值」一句（2026-11-09 走查） */
 const PRIOR_LEGEND = '灰字 = 初始默认值'
 const PRIOR_FIELD_TITLE = '这一格还没有学习记录支撑，展示的是平台初始默认值，会随学习记录积累更新'
@@ -1344,18 +1332,19 @@ const DERIVED_FIELD_TITLE = '这一格由已采集的数据按固定规则推导
 function anyPrior(...groups: Array<Array<{ prior?: boolean }>>): boolean {
   return groups.some((rows) => rows.some((r) => r.prior))
 }
-const EVIDENCE_NONE_HINT = '学习事件累积后自动生成。'
 const LOAD_ZONE_LSS = `${learnerMetric('lss').label}（0-100，越高越累）`
 // 2026-11-29 管理端走查：此处原写「LF 疲劳度」，与 learnerMetrics 的单点标签
 // 「LF 学习疲劳」及同页指标卡不一致（同一读数两个名字）。改为取单点定义。
 const LOAD_ZONE_LF = `${learnerMetric('lf').label}（0-100，≥60 警戒）`
-const LOAD_ZONE_LSB = `${learnerMetric('lsb').label}（学习负荷减疲劳，负值表示状态差）`
-const LOAD_NONE_HINT = '学习者完成课堂/任务后，系统会记录每次的压力评估。'
+const LOAD_ZONE_LSB = learnerMetric('lsb').label
+// 2026-11-29 正文降噪：计算式从图例可见行移到这里（图例只报指标名 + 单位口径）。
+const LOAD_ZONE_LSB_TITLE = '整体状态＝学习负荷 − 学习疲劳。负值表示疲劳已超过负荷。'
 /* 2026-11-01 外部评审 P0：证据 Tab 的概念信号（掌握度）与「记忆与复习」里的记忆强度
    （FSRS 可提取率）是两条独立轴，各自都对，但同屏并列且不说明关系时会被读成自相矛盾
    （「进行中」vs「稳固 93%」）。这里把两条轴的关系写在概念信号的悬停说明里。 */
 const SIG_TIER_NOTE = '概念信号按概念清单的掌握度分档（来自学习证据与课堂表现）。'
-  + '\n分档线与知识图谱不同：图谱按 45% / 80% 分档，本行沿用规划用的 55% 卡点线——同一个概念可能在这里是「进行中」、在图谱是「记忆偏弱」，两处都按各自判据算，不是数据没刷新。'
+  + '\n与概览概念掌握、知识图谱共用同一组判据（45% / 80%）：同一概念在四处应是同一档。'
+  + '\n图谱还会包含尚未进入教学的组成部分，那些节点不计入本卡的「已进入教学」概念清单。'
   + '\n「记忆与调度」里的记忆强度是按 FSRS 可提取率算的另一条轴：一个概念可以先在掌握度上仍是「进行中」，同时因为刚刚复习过而记忆强度回升。两条轴判据不同，可以同时出现，不是互相矛盾。'
 const CALIB_META_TITLE = '预测与实际情况的吻合率（非学习者自评）'
 /** 概念数值掌握度的悬停说明（2026-11-09 补）：与图谱节点、画像台账同一口径（取业务时间最新的证据信号）。
@@ -1367,7 +1356,7 @@ const MASTERY_TOOLTIP = '数值掌握度（0–100%）：按该概念业务时�
 const GRAPH_TRUNCATED_NOTE = '仅显示部分概念，共'
 const MEMORY_PANE_TITLE = '记忆与到期概念总表'
 /* 卡头悬停全文单源：空态卡与满数据卡共用同一句（文案守卫 R6 同文件重复） */
-const memoryPaneTitle = `${MEMORY_PANE_TITLE}：本账号按概念逐项做的 FSRS 普查。平台按用户汇总待复习量见侧栏「记忆与复习」`
+const memoryPaneTitle = `${MEMORY_PANE_TITLE}：本账号按概念逐项做的 FSRS 普查。平台按学习者汇总待复习量见侧栏「记忆与复习」`
 /** 路径 stage 兜底文案（快照 / 列表两处同源） */
 const milestoneStageText = (p: { completedMilestones?: unknown; totalMilestones?: unknown }) =>
   String(p.totalMilestones ? `已完成 ${p.completedMilestones ?? 0}/${p.totalMilestones} 个里程碑` : '')
@@ -1420,6 +1409,15 @@ const timelineView = ref<'events' | 'calibration'>('events')
 const memoryTraces = ref<MemoryTraceRow[]>([])
 /** 学习压力记录曲线：learning_metrics 历史（LSS/KTL/LF/LSB），来自 evidence 接口 loadCurve */
 const loadCurveRaw = ref<LoadCurvePoint[]>([])
+/** 最新一条学习压力日记录：读数行与曲线共用它，避免快照与日记录各四舍五入出两个数。
+ *  曲线按日期升序返回，但这里不依赖顺序，取 date 最大的一条。 */
+const latestLoadPoint = computed<LoadCurvePoint | null>(() => {
+  let latest: LoadCurvePoint | null = null
+  for (const p of loadCurveRaw.value) {
+    if (!latest || String(p.date) > String(latest.date)) latest = p
+  }
+  return latest
+})
 /** 预测校准（实证命中率 + 最近预测），异步加载失败为 null */
 const predictionCalib = ref<PredictionCalibration | null>(null)
 /** 预测校准的加载序号：loadDetail 与手动重试共用，迟响应不写穿新数据 */
@@ -1910,10 +1908,10 @@ const ldSessionRowsFiltered = computed(() => {
 /* 空态分流：窗口空 / 当前视角空（提示切视角） / 视角内阶段筛选空 */
 const ldSessEmptyTitle = computed(() => (ldSessionRows.value.length ? '当前视角无课堂' : '暂无课堂'))
 const ldSessEmptyDesc = computed(() => {
-  if (!ldSessionRows.value.length) return '该学习者还没有产生回合记录。'
+  if (!ldSessionRows.value.length) return ''
   if (!ldSessViewRows.value.length) {
     return ldSessView.value === 'active'
-      ? `窗口内 ${ldSessDiscardedRows.value.length} 节均已被重置（学习者点「重新开始」后作废），切「已废弃」或「窗口全部」查看。`
+      ? `窗口内 ${ldSessDiscardedRows.value.length} 节已重置，切「已废弃」或「窗口全部」查看。`
       : '当前视角内没有课堂，换个视角看看。'
   }
   return '当前阶段档位下没有课堂，切回「全部阶段」。'
@@ -2345,7 +2343,7 @@ async function loadDetail(id: string | undefined, opts: { soft?: boolean } = {})
       const raw = e as LearnerEvidenceRaw
       return {
         title: String(raw.type || raw.kind || '学习事件'),
-        detail: String(raw.detail || raw.signal || ''),
+        detail: evidenceDetailText(raw.detail || raw.signal || ''),
         time: timeAgo(String(raw.happenedAt || raw.createdAt || '')),
         signal: String(raw.signal || ''),
         score: Number(raw.score || 0),
@@ -2676,17 +2674,11 @@ const recentActivityMerged = computed(() => {
   return out
 })
 
-/** 学习动态（2026-11-09 走查修）：原实现只放「档案证据事件」，实测该学员的证据流里
-    教学域条目为空（recentEvidence 由快照生成时固化），于是左栏写着「2 天前上了 5 节课」，
-    右栏同屏却说最近一条动态是 8 天前的路径生成——同屏两句话互相打脸。
-    现改为真正的时间线：证据事件 + 最近课堂 + 最近目标对话按绝对时刻合并倒序。
-    去重规则：证据条目自带 sessionId 且该会话已在课堂上榜时，只留课堂那条（它可点进座舱）。 */
+/** 路径与目标事件（2026-11-29 去重）：左栏已经有「最近课堂」「最近目标对话」两个对象轴列表，
+    右栏不再合并同一批课堂/目标。本卡只保留**不在这两个列表里的路径/目标域事件**
+    （路径创建、路径生成、目标澄清等），与左侧对象轴明确分工。
+    sessionId 已在课堂列表出现的证据行仍过滤掉（课堂行可点进座舱，信息更全）。 */
 const ACTIVITY_FEED_LIMIT = 6
-function sessionTone(status: string): ActivityEntry['tone'] {
-  if (status === 'completed' || status === 'succeeded') return 'ok'
-  if (status === 'failed' || status === 'timeout' || status === 'finalization_failed') return 'bad'
-  return 'muted'
-}
 const activityFeed = computed<ActivityEntry[]>(() => {
   const items: ActivityEntry[] = []
   const listedSessions = new Set(activeSessionRows.value.map((r) => r.id))
@@ -2694,31 +2686,17 @@ const activityFeed = computed<ActivityEntry[]>(() => {
     if (e.sessionId && listedSessions.has(e.sessionId)) continue
     items.push(e)
   }
-  for (const r of activeSessionRows.value) {
+  for (const e of evidence.value) {
+    if (!isDomainEvidence(e.title)) continue
+    const at = e.happenedAt ? new Date(e.happenedAt).getTime() : 0
     items.push({
-      at: r.startTs,
-      time: r.startAgo,
-      titles: ['教学会话'],
-      result: `${r.topic} · ${statusText(r.status) || '—'}`,
-      tone: sessionTone(r.status),
-      concepts: [],
-      count: 1,
-      sessionId: r.id,
-      clickable: true,
-      preview: true
-    })
-  }
-  for (const g of recentGoalRows.value) {
-    items.push({
-      at: g.createdTs,
-      time: g.createdAgo,
-      titles: ['目标对话'],
-      result: g.summary || g.subText || '—',
-      tone: g.status === 'completed' ? 'ok' : g.status === 'failed' ? 'bad' : 'muted',
-      concepts: [],
-      count: 1,
-      sessionId: g.id,
-      clickable: true
+      at: Number.isFinite(at) ? at : 0,
+      time: e.time,
+      titles: [e.title],
+      result: [evidenceSignalZh(e.signal, e.title), e.detail].filter(Boolean).join(' · ') || '—',
+      tone: evidenceDotTone(e.signal, e.score, e.title),
+      concepts: e.concepts,
+      count: 1
     })
   }
   return items.sort((a, b) => b.at - a.at).slice(0, ACTIVITY_FEED_LIMIT)
@@ -2748,7 +2726,8 @@ const EN_ZH: Record<string, string> = {
   small: '小步', large: '大步',
   true: '是', false: '否',
   /* 用户详情 currentLevel（学习者画像 kv 卡层级）——等级词汇单点在 learner-profile.ts levelWordZh */
-  beginner: levelWordZh('beginner'), intermediate: levelWordZh('intermediate'), advanced: levelWordZh('advanced')
+  beginner: levelWordZh('beginner'), intermediate: levelWordZh('intermediate'), advanced: levelWordZh('advanced'),
+  unknown: levelWordZh('unknown')
 }
 const zh = (v: unknown): string => {
   const s = String(v ?? '')
@@ -3055,7 +3034,7 @@ const derivedRows = computed(() => {
     derivedFallback: anyProfileSource.value
   })
   const arr = (v: unknown) => (Array.isArray(v) ? v.map(String) : [])
-  if (arr(dv.strengths).length) rows.push({ label: '优势', value: arr(dv.strengths).slice(0, 5).join('、'), hint: '', prior: false })
+  if (arr(dv.strengths).length) rows.push({ label: '路径内优势', value: arr(dv.strengths).slice(0, 5).join('、'), hint: '当前学习路径里积累的表现，不代表入学前的先备基础；与「先备知识结构」可以同时成立', prior: false })
   if (arr(dv.riskFactors).length) rows.push({ label: '风险因素', value: arr(dv.riskFactors).slice(0, 5).join('、'), hint: '', prior: false })
   return rows
 })
@@ -3140,7 +3119,30 @@ const personaCapturedLabel = computed(() => {
   const at = new Date(raw)
   if (Number.isNaN(at.getTime())) return ''
   const pad = (n: number) => String(n).padStart(2, '0')
-  return `采集于 ${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} 的目标对话`
+  // 可见行只留月-日（年份进 title）：卡头同时还有「灰字 = 初始默认值」，
+  // 写全 2026-11-28 会把「认知与偏好」标题挤成两行。
+  return `采集于 ${pad(at.getMonth() + 1)}-${pad(at.getDate())}`
+})
+const personaCapturedTitle = computed(() => {
+  const raw = profile.value?.personaCapturedAt as string | null | undefined
+  if (!raw) return ''
+  const at = new Date(raw)
+  if (Number.isNaN(at.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const full = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`
+  return `这组字段在 ${full} 的目标对话阶段采集，之后的教学表现不会回写。界面据此标出采集时点，避免把旧快照读成当前状态。`
+})
+const cognitiveMeta = computed(() => {
+  const parts: string[] = []
+  if (anyPrior(cognitiveRows.value, preferenceRows.value)) parts.push(PRIOR_LEGEND)
+  if (personaCapturedLabel.value) parts.push(personaCapturedLabel.value)
+  return parts.join(' · ')
+})
+const cognitiveMetaTitle = computed(() => {
+  const parts: string[] = []
+  if (anyPrior(cognitiveRows.value, preferenceRows.value)) parts.push(PRIOR_FIELD_TITLE)
+  if (personaCapturedTitle.value) parts.push(personaCapturedTitle.value)
+  return parts.join('\n')
 })
 
 const metricCards = computed(() => {
@@ -3150,22 +3152,25 @@ const metricCards = computed(() => {
      快照 `dynamicState.metrics` 是内部 0–10（learnerMetrics.ts 的阈值即为 0–10 口径），
      而本卡下方「学习压力记录」曲线读 learning_metrics（0–100，警戒线 60、图例也写 0–100）——
      此前两处各自直接上屏：同屏两个读数差 10 倍、判色相反（实测卡 1.1 / 曲线 10.8，
-     LF 卡上判绿、曲线上判红）。换算与 0–100 判色单点在 utils/learnerMetrics.ts，本页只调不改口径。 */
+     LF 卡上判绿、曲线上判红）。换算与 0–100 判色单点在 utils/learnerMetrics.ts，本页只调不改口径。
+     2026-11-29：有日记录时直接取 latestLoadPoint（与曲线同源），不再用快照另算一遍——
+     2.255 × 10 与 22.55 各自 toFixed(1) 会在四舍五入边界上给出 22.5 / 22.6 两个数。 */
+  const currentHundred = (key: LearnerMetricKey): number | null => {
+    const latest = latestLoadPoint.value
+    if (latest && latest[key] != null) return Number(latest[key])
+    return key === 'lsb' ? toDisplayHundredSigned(m[key]) : toDisplayHundred(m[key])
+  }
   const card = (key: LearnerMetricKey) => {
     const def = learnerMetric(key)
-    /* 2026-11-01 外部评审 P1：LSB 是 KTL−LF 的**有符号**差值，必须走不裁下界的换算。
-       原先四读数一律用 toDisplayHundred（`Math.max(0, …)`），把 −0.72 冲成 0.0，
-       于是本卡顶部 LSB 写 0.0、同一张卡下方曲线写 −7.2，被读成两个打架的读数。 */
-    const hundred = key === 'lsb' ? toDisplayHundredSigned(m[key]) : toDisplayHundred(m[key])
+    const hundred = currentHundred(key)
     /* 2026-11-09 画像链路核查：原先用 `hundred === 0` 判「暂无数据」，但 0 是合法读数
        （LSB=0 就是 ktl==lf；新账号四读数全 0 是「没有 metrics 行」）。两种 0 只能靠来源区分：
-       `sources.learning` 为空 → 没观测过 → 显示 —（与同页概览/条形图一致）；
-       有观测 → 0.0 是真实读数，照常显示。 */
-    const missing = !metricsObserved.value || hundred == null
+       `sources.learning` 为空且没有日记录 → 没观测过 → 显示 —；有观测 → 0.0 是真实读数。 */
+    const missing = (!metricsObserved.value && !latestLoadPoint.value) || hundred == null
     const bandText = LEARNER_METRIC_BAND_HUNDRED[key]
     return {
       label: def.label,
-      value: missing ? '—' : fmt(hundred),
+      value: missing ? '—' : key === 'lsb' ? `${hundred! > 0 ? '+' : ''}${fmt(hundred)}` : fmt(hundred),
       band: bandText.band,
       title: missing ? '暂无数据' : `${bandText.band}\n${bandText.bandTitle}`,
       tone: toneOfHundred(key, missing ? null : hundred)
@@ -3218,8 +3223,8 @@ const dynamicRows = computed(() => {
 const sigHeadMeta = computed<string | null>(() => {
   // 卡头计数与下面的四档同源：按路径收窄后不能再报全局台账条数（否则四档加总对不上卡头）。
   // 口径（「已进入教学」vs 图谱全量）移到卡头 title，可见行只留读数（2026-11-29 文案重设计）。
-  const ledger = conceptLedgerScoped.value.length
-  return ledger ? `${ledger} 个概念` : null
+  const ledger = conceptBars.value.length
+  return ledger ? `${ledger} 个已进入教学` : null
 })
 
 /** 信号三档原始数组（globalSignals 三组概念名） */
@@ -3233,30 +3238,22 @@ const signalTiers = computed<Record<'mastered' | 'struggling' | 'fragile', strin
   return { mastered: arr('masteredConcepts'), struggling: arr('strugglingConcepts'), fragile: arr('fragileConcepts') }
 })
 
-/** 信号四档（学没学会）：已掌握=stable/mastered，记忆偏弱=fragile/待复习，进行中=learning 且掌握度<55%。
- *  分档依据是 performance 信号，与概览概念条的迁移准备度分档不同维。
+/** 信号四档（学没学会）：直接复用 conceptBars 的 band（45% / 80% 判据，与图谱、学习端同源）。
  *
  *  名字与图谱四档同源（utils/conceptBands）：键名仍是 mastered/struggling/fragile（点的颜色按它走，
- *  依次对应图谱的 stable/learning/fragile），但**叫法**不再自造一套——此前这套行叫
+ *  依次对应图谱的 stable/learning/fragile/unknown），但**叫法**不再自造一套——此前这套行叫
  *  「挣扎 / 脆弱 / 未开始」，同页图谱叫「进行中 / 记忆偏弱 / 待学习」，同一批概念两套名字。
  *
- *  2026-11-01 外部评审 P0：卡头写「13 个概念」，三档加起来只有 4 个（0+3+1），
- *  另外 9 个去向不明——因为后端三档是**非穷尽过滤**（`status==='pending'` 与
- *  `status==='learning' && mastery>=0.55` 都不进任何一档）。这里补第四档，
- *  用概念清单减去前三档得出，让四档加总等于卡头总数（该档因此也含已起步但没进信号的那批）。
+ *  2026-11-29 跨 Tab 口径统一：原先四档由后端 globalSignals 三组（非穷尽、55% 卡点线）反推，
+ *  台账里 0.79 / 0.70 / 0.62 的三颗概念全被归进「待学习」，而图谱同一批节点按 80% 线显示
+ *  「已掌握」或「进行中」，概览结论又是第三套「待巩固」。现在统一从 conceptBars 的 band 计数，
+ *  概览结论、本卡四档、证据密度、图谱节点四处同档；图谱多出的未教学概念由卡头单独披露。
  *
- *  四档一律**只数概念清单里的那些**：实测该学员的 `strugglingConcepts` 里有一个
- *  「读取Excel表对象」，而清单里同一概念写的是完整名
- *  「用代码把 Excel 源表读成表格对象（header 指定哪一行被抬为列名）」——直接相加会多出 1
- *  （0+3+1+10=14 ≠ 13，第一版修复实测就是这个结果）。对齐后加总闭合，
- *  不在清单里的标签单独列出来（`outside`），不静默丢掉。 */
+ *  清单外标签仍单独列 `outside`，不静默丢掉。 */
 const signalTierRows = computed(() => {
-  const ledgerLabels = conceptLedgerLabels.value
-  const ledgerSet = new Set(ledgerLabels.map((n) => n.trim()))
-  const scoped = (names: string[]) => names.filter((n) => ledgerSet.has(n.trim()))
-  const mastered = scoped(signalTiers.value.mastered)
-  const struggling = scoped(signalTiers.value.struggling)
-  const fragile = scoped(signalTiers.value.fragile)
+  const bars = conceptBars.value
+  const ledgerSet = new Set(bars.map((b) => b.label.trim()))
+  const byBand = (band: ConceptBand) => bars.filter((b) => b.band === band).map((b) => b.label)
   // 清单外标签没有路径归属：按路径收窄时不猜它属于哪条路径，一律不展示（脚注也随之消失）。
   const pathScoped = !!scopePathId.value && ledgerHasSourcePaths.value
   const outside = pathScoped ? [] : [
@@ -3264,13 +3261,11 @@ const signalTierRows = computed(() => {
     ...signalTiers.value.struggling,
     ...signalTiers.value.fragile
   ].filter((n) => n.trim() && !ledgerSet.has(n.trim()))
-  const tiered = new Set([...mastered, ...struggling, ...fragile].map((n) => n.trim()))
-  const untouched = ledgerLabels.filter((n) => !tiered.has(n.trim()))
   return [
-    { key: 'mastered', label: CONCEPT_BAND_LABEL.stable, n: mastered.length, names: mastered },
-    { key: 'struggling', label: CONCEPT_BAND_LABEL.learning, n: struggling.length, names: struggling },
-    { key: 'fragile', label: CONCEPT_BAND_LABEL.fragile, n: fragile.length, names: fragile },
-    { key: 'untouched', label: CONCEPT_BAND_LABEL.unknown, n: untouched.length, names: untouched },
+    { key: 'mastered', label: CONCEPT_BAND_LABEL.stable, n: byBand('stable').length, names: byBand('stable') },
+    { key: 'struggling', label: CONCEPT_BAND_LABEL.learning, n: byBand('learning').length, names: byBand('learning') },
+    { key: 'fragile', label: CONCEPT_BAND_LABEL.fragile, n: byBand('fragile').length, names: byBand('fragile') },
+    { key: 'untouched', label: CONCEPT_BAND_LABEL.unknown, n: byBand('unknown').length, names: byBand('unknown') },
     { key: 'outside', label: '不在概念清单', n: outside.length, names: outside }
   ]
 })
@@ -3358,9 +3353,9 @@ const conceptScopeMeta = computed(() => {
 })
 const conceptScopeTitle = computed(() => {
   if (scopePathId.value && ledgerHasSourcePaths.value) {
-    return '口径：只统计已进入教学的概念（概念台账）；知识图谱另含尚未学习的知识组件，所以图谱的概念数会更大。'
+    return '统计方式：只统计已进入教学的概念。知识图谱另含尚未学习的知识组件，因此图谱的概念数会更大。'
   }
-  return '口径：旧快照没有路径来源，概念按学员统计，不随「路径范围」收窄。'
+  return '说明：旧快照没有路径来源，概念按学习者统计，不随「路径范围」收窄。'
 })
 
 /** 概念台账里的概念名（与卡头「N 个概念」同源，保证第四档能与之加总闭合）。
@@ -3434,10 +3429,27 @@ const foundations = computed<{ reusable: string[]; blocked: string[] }>(() => {
 interface ConceptBar {
   label: string
   tone: ConceptBarTone
+  band: ConceptBand
   readiness: string
   risk: string
   riskTone: 'ok' | 'warn' | 'bad'
   evidenceCount: number
+}
+
+/** 概念台账的掌握档位（与图谱/学习端共用 45% / 80% 判据）。
+ *  台账 masteryScore 的 0 是「无有效信号」哨兵，先归「待学习」，不按 0 分算成记忆偏弱；
+ *  其余直接复用 conceptBandOf，保证同一概念在概览、证据、图谱三处同档。 */
+function ledgerBandOf(item: ConceptLedgerItem): ConceptBand {
+  const score = Number(item.masteryScore)
+  if (!Number.isFinite(score) || score <= 0) return 'unknown'
+  return conceptBandOf({
+    masteryScore: score,
+    extractionCount: Number(item.evidenceCount || 0),
+    stability: String(item.familiarity || '').toLowerCase()
+  })
+}
+function bandTone(band: ConceptBand): ConceptBarTone {
+  return band === 'stable' ? 'ok' : band === 'learning' ? 'warn' : band === 'fragile' ? 'bad' : 'muted'
 }
 
 /** 概念台账全量（不再截前 24 条）：概览卡已不铺列表，结论行要按全量报数，
@@ -3446,23 +3458,42 @@ const conceptBars = computed<ConceptBar[]>(() => {
   // 2026-11-11：概念条与卡头一起按页级路径收窄（sourcePaths 命中）；旧快照无来源时退回全量。
   const ledger = conceptLedgerScoped.value
   if (ledger.length) {
-    return ledger.map((item) => ({
-      label: String(item.label || item.conceptKey || '未命名概念'),
-      tone: conceptBarTone(item),
-      readiness: transferReadinessZh(item.transferReadiness),
-      risk: misconceptionRiskZh(item.misconceptionRisk),
-      riskTone: (String(item.misconceptionRisk || '').toLowerCase() === 'high' ? 'bad' : String(item.misconceptionRisk || '').toLowerCase() === 'medium' ? 'warn' : 'ok') as ConceptBar['riskTone'],
-      evidenceCount: Number(item.evidenceCount || 0)
-    }))
+    return ledger.map((item) => {
+      const band = ledgerBandOf(item)
+      return {
+        label: String(item.label || item.conceptKey || '未命名概念'),
+        band,
+        tone: bandTone(band),
+        readiness: transferReadinessZh(item.transferReadiness),
+        risk: misconceptionRiskZh(item.misconceptionRisk),
+        riskTone: (String(item.misconceptionRisk || '').toLowerCase() === 'high' ? 'bad' : String(item.misconceptionRisk || '').toLowerCase() === 'medium' ? 'warn' : 'ok') as ConceptBar['riskTone'],
+        evidenceCount: Number(item.evidenceCount || 0)
+      }
+    })
   }
   // 旧快照回退：无 ledger 时按 mastered/struggling/fragile 三组构建
   const c = d.value?.concepts
   if (!c) return []
   const fallback: ConceptBar[] = []
-  for (const label of c.mastered || []) fallback.push({ label, tone: 'ok', readiness: '可迁移', risk: '低', riskTone: 'ok', evidenceCount: 0 })
-  for (const label of c.fragile || []) fallback.push({ label, tone: 'warn', readiness: '待巩固', risk: '中', riskTone: 'warn', evidenceCount: 0 })
-  for (const label of c.struggling || []) fallback.push({ label, tone: 'bad', readiness: '不宜迁移', risk: '高', riskTone: 'bad', evidenceCount: 0 })
+  for (const label of c.mastered || []) fallback.push({ label, band: 'stable', tone: 'ok', readiness: '可迁移', risk: '低', riskTone: 'ok', evidenceCount: 0 })
+  for (const label of c.fragile || []) fallback.push({ label, band: 'fragile', tone: 'warn', readiness: '待巩固', risk: '中', riskTone: 'warn', evidenceCount: 0 })
+  for (const label of c.struggling || []) fallback.push({ label, band: 'learning', tone: 'bad', readiness: '不宜迁移', risk: '高', riskTone: 'bad', evidenceCount: 0 })
   return fallback
+})
+
+/** 概览结论与证据四档共用的计数：直接取 conceptBars 的 band，
+ *  同一批概念在概览结论、概念信号、证据密度、图谱统计四处同档。 */
+const conceptBandCounts = computed<Record<ConceptBand, number>>(() => {
+  const counts: Record<ConceptBand, number> = { stable: 0, learning: 0, fragile: 0, unknown: 0 }
+  for (const c of conceptBars.value) counts[c.band]++
+  return counts
+})
+const conceptBandSummary = computed(() => {
+  const order: ConceptBand[] = ['stable', 'learning', 'fragile', 'unknown']
+  return order
+    .filter((band) => conceptBandCounts.value[band] > 0)
+    .map((band) => `${conceptBandCounts.value[band]} 个${CONCEPT_BAND_LABEL[band]}`)
+    .join('、')
 })
 
 /** 图谱节点详情的概念事实索引（概念名 → 可迁移 / 误解风险 / 证据数）。
@@ -3478,17 +3509,62 @@ const conceptFacts = computed<Record<string, MkGraphConceptFacts>>(() => {
   return out
 })
 
+/* ---------- 图谱节点与台账对齐（2026-11-29 跨 Tab 口径统一） ----------
+   图谱接口的 masteryScore 来自 memory_traces，画像/概览/证据读的是概念台账，
+   同一批概念实测会给出两套读数（图谱四颗 0.85/stable，台账 .88/.79/.62/.70），
+   同页于是出现「图谱已掌握 4、证据已掌握 1」。台账是这页三处共用的口径，
+   图节点按概念名对齐到台账的 masteryScore；台账没有的概念（尚未进入教学的组成部分）
+   保持「待学习」，并在图谱卡头显式报出数量，不再让两处计数互相矛盾。
+   台账的 familiarity 只映射 stable/fragile 两档；practiced/seen 不伪造 stability。 */
+function graphLabelKey(label: unknown): string {
+  return String(label || '').trim().replace(/\s+/g, ' ')
+}
+const ledgerByLabel = computed(() => {
+  const map = new Map<string, ConceptLedgerItem>()
+  for (const item of conceptLedgerScoped.value) {
+    const key = graphLabelKey(item.label || item.conceptKey)
+    if (key) map.set(key, item)
+  }
+  return map
+})
+const graphViewNodes = computed<MkGraphNode[]>(() => {
+  const map = ledgerByLabel.value
+  if (!map.size) return graphNodes.value
+  return graphNodes.value.map((node) => {
+    const item = map.get(graphLabelKey(node.label))
+    if (!item) return node
+    const score = Number(item.masteryScore)
+    const familiarity = String(item.familiarity || '').toLowerCase()
+    return {
+      ...node,
+      masteryScore: Number.isFinite(score) && score > 0 ? score : null,
+      stability: familiarity === 'stable' || familiarity === 'fragile' ? familiarity : null
+    }
+  })
+})
+/** 图谱里尚未进入教学台账的概念数（通常是路径的知识组件）；卡头用它解释图谱与概览的计数差 */
+const graphOnlyCount = computed(() => {
+  if (!graphNodes.value.length) return 0
+  const known = ledgerByLabel.value
+  return graphNodes.value.filter((n) => !known.has(graphLabelKey(n.label))).length
+})
+const graphCountTitle = computed(() =>
+  graphOnlyCount.value
+    ? `概念掌握与证据统计只含已进入教学的概念。图谱另含 ${graphOnlyCount.value} 个尚未进入教学的组成部分，不计入掌握档位。`
+    : '概念掌握与证据统计只含已进入教学的概念。当前图谱概念均已进入教学。'
+)
+
 /** 台账数值掌握度 → 百分数（无测量依据返回 null，界面显示「—」）。
  *
  *  2026-11-09 真数据核对（隔离实例 6 个虚拟人、10 条台账）：其中 8 条是「0 条证据 + 掌握度 0」——
  *  按数值直渲染会给出 8 个「掌握 0%」，读起来像"测过了、很低"，与事实（这批概念根本没测到）相反。
- *  上游 SSOT（resolveMasteryScore）的 0 是「无有效信号」的哨兵值，与「测出来确实是 0」不可区分，
- *  故判据取「有掌握度信号（>0）或有证据行（>0）」；两者皆无 → 显示「—」。
- *  有正数掌握度但暂无证据时仍显示（模型推算），行内 title 会注明「仅供参照」。 */
+ *  上游 SSOT（resolveMasteryScore）的 0 是「无有效信号」的哨兵值，与「测出来确实是 0」不可区分；
+ *  2026-11-29 跨 Tab 统一：`0` 一律归「待学习」并显示「—」，不再出现同一概念
+ *  「图谱待学习、密度 0%」并排的矛盾。有正数掌握度但暂无证据时仍显示（模型推算），
+ *  行内 title 会注明「仅供参照」。 */
 function masteryPctOf(item: ConceptLedgerItem): number | null {
   const score = Number(item.masteryScore)
-  const evidence = Number(item.evidenceCount || 0)
-  if (!Number.isFinite(score) || (evidence <= 0 && score <= 0)) return null
+  if (!Number.isFinite(score) || score <= 0) return null
   return Math.round(Math.min(1, Math.max(0, score)) * 100)
 }
 
@@ -3511,7 +3587,7 @@ const conceptStats = computed<{ label: string; count: number; tone: ConceptBarTo
       .map((item) => ({
         label: String(item.label || item.conceptKey || '未命名概念'),
         count: Number(item.evidenceCount || 0),
-        tone: conceptBarTone(item),
+        tone: bandTone(ledgerBandOf(item)),
         /* 数值掌握度（2026-11-09 补）：三档 familiarity 看不出「0.9 掉到 0.35」的退化。 */
         masteryPct: masteryPctOf(item),
         /* 0 条就画 0 宽：原先给 8% 的「可见性下限」，于是标着「暂无」的四行各挂一小截
@@ -3729,7 +3805,6 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
 })
 
 const loadDisplayDay = computed(() => loadSeries.value[loadSeries.value.length - 1] ?? null)
-const loadFmt = (v: number | null) => (v == null ? '—' : v.toFixed(1))
 /** 压力语义：LF 高 = 疲劳高；LSB = KTL-LF，负 = 状态不佳。
  *  2026-11-01 外部评审 P0：阈值原为 LF ≥ 6、LSB ≥ −3——那是**内部 0–10 口径**，
  *  而这条曲线读 learning_metrics（0–100，同一张卡的警戒线就画在 60）。于是 LF=12.3
@@ -3801,23 +3876,28 @@ const learningStateRows = computed(() => {
   /* 2026-11-09 口径统一：与同页 metricCards 用同一「缺值」判据（sources.learning）。
      原先这里按 `hundred === 0` 判缺值，于是同一页两张卡对「真实 0」给出两种结果：
      卡片显 0.0、条形行显 —。没有观测 → 两处都 —；有观测 → 0.0 是真实读数，照常显示。 */
-  const observed = metricsObserved.value
+  const observed = metricsObserved.value || !!latestLoadPoint.value
   const missingOf = (hundred: number | null) => !observed || hundred == null
   /* 与 metricCards 同一刻度（0–100）：条形宽度按 /100 取百分比，不再按内部 0–10 的 /10
-     （旧实现把 1.1 画成 11% 宽，而下方曲线同一天的 10.8 画到 108% 被截顶） */
-  const width = (v: number | null | undefined) => (v == null || v === 0 ? 0 : Math.min(100, Math.round(v)))
+     （旧实现把 1.1 画成 11% 宽，而下方曲线同一天的 10.8 画到 108% 被截顶）。
+     2026-11-29：四行共用同一把尺——LSB 之前用 abs×0.8+10 的自造宽度，
+     正 6.9 比 LSS 22.5 还长，同屏四根条不可比。 */
+  const width = (v: number | null | undefined) => (v == null || v === 0 ? 0 : Math.min(100, Math.round(Math.abs(v))))
   const row = (key: LearnerMetricKey) => {
     const def = learnerMetric(key)
+    const latest = latestLoadPoint.value
     /* LSB 走有符号换算（见 metricCards 同款注释）：否则 −7.2 被裁成 0 → 本行渲染成「—」，
-       与卡片上的 0.0、曲线上的 −7.2 凑成第三种读数。 */
-    const hundred = key === 'lsb' ? toDisplayHundredSigned(m[key]) : toDisplayHundred(m[key])
+       与卡片上的 0.0、曲线上的 −7.2 凑成第三种读数。有日记录时直接取它，与曲线同源。 */
+    const hundred = latest && latest[key] != null
+      ? Number(latest[key])
+      : (key === 'lsb' ? toDisplayHundredSigned(m[key]) : toDisplayHundred(m[key]))
     const missing = missingOf(hundred)
     const t = toneOfHundred(key, missing ? null : hundred)
     const bandText = LEARNER_METRIC_BAND_HUNDRED[key]
     return {
       label: def.label,
       value: missing ? '—' : (key === 'lsb' ? `${hundred! > 0 ? '+' : ''}${hundred!.toFixed(1)}` : hundred!.toFixed(1)),
-      width: missing ? 0 : (key === 'lsb' ? Math.min(100, Math.round(Math.abs(hundred!) * 0.8 + 10)) : width(hundred)),
+      width: missing ? 0 : width(hundred),
       // 共享口径的 '' = 缺值/中性 → 本页条形用 'muted'（本页只有 ok/bad 上色档）
       tone: (t === '' ? 'muted' : t) as 'ok' | 'warn' | 'bad' | 'muted',
       hint: bandText.band
@@ -4033,9 +4113,9 @@ const memMetaText = computed(() => {
 })
 const memMetaTitle = computed(() => {
   if (scopePathId.value && ledgerHasSourcePaths.value) {
-    return '口径：仅统计该路径记忆；其他路径的记录切换上方「路径范围」查看。'
+    return '统计方式：仅统计该路径记忆。其他路径的记录切「路径范围」查看。'
   }
-  return '口径：旧快照没有路径来源，记忆按学员统计，不随「路径范围」收窄。'
+  return '说明：旧快照没有路径来源，记忆按学习者统计，不随「路径范围」收窄。'
 })
 
 /**
@@ -4049,7 +4129,7 @@ const memoryEmptyDesc = computed(() => {
   if (!scoped) return '该学习者还没有记忆记录，完成教学回合后自动生成。'
   const otherCount = Math.max(0, memoryTraces.value.length - memoryPaneRows.value.length)
   if (otherCount > 0) {
-    return `当前路径暂无记忆记录；该学员在其他路径还有 ${otherCount} 条记忆记录，可到「证据」页签切换路径范围查看。`
+    return `当前路径暂无记忆记录。该学习者在其他路径还有 ${otherCount} 条记忆记录，可到「证据」页签切换路径范围查看。`
   }
   return '当前路径还没有记忆记录，完成该路径的教学回合后自动生成。'
 })
@@ -4409,7 +4489,7 @@ const snapshotHint = computed(() => {
 
 /* 「规则推导」标注（2026-11-09 口径）：这一格由已采集数据按固定规则推导，不是直接测量值。
    与「初始默认值」不是一回事——后者已按 develop 的巡检批次改为灰字，不再逐格挂胶囊。 */
-.ld-kv__derived { margin-left: 4px; font-size: var(--mk-fs-micro); font-style: normal; color: var(--mk-muted); }
+.ld-kv__derived { margin-left: 4px; font-size: var(--mk-fs-micro); font-style: normal; color: var(--mk-muted); white-space: nowrap; }
 
 /* 记忆强度 / 掌握度的率值格已收进全站原语 .mk-meter（2026-11-09 收敛）：
    同页「课内温故计划」的记忆强度此前是另一种画法，现两表同一渲染，本地不再自造 meter。 */
@@ -4556,8 +4636,9 @@ const snapshotHint = computed(() => {
 
 /* 学习压力曲线卡头部当前读数行（2026-10-11 自页宽 KPI 横排合流）：四格 mini hit，
    语气色沿用 is-good/is-bad（与预测校准 hit 同词汇），口径进 title */
-/* 读数行来源标注（2026-11-01 外部评审 P1 收尾）：本行是当前快照，下方带日期的是当日记录 */
-.ld-load__hits-src { align-self: center; color: var(--mk-muted); font-size: var(--mk-fs-micro); margin-right: 4px; }
+/* 读数行来源标注（2026-11-01 外部评审 P1 收尾）：本行是当前快照，下方带日期的是当日记录。
+   2026-11-29 移到卡头与标题同排，不再占 4 列栅格中的一格。 */
+.ld-load__headmain { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .ld-load__hits {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -4876,10 +4957,13 @@ const snapshotHint = computed(() => {
    下方三档高度常数含这笔 12+14 竖向 padding（466/546/616 = 贴边修正 440/520/590 +26） */
 #ld-panel-graph .mk-ge { padding: 12px 16px 14px; }
 #ld-panel-graph {
-  /* 2026-11-09 走查：1920×1080 下画布底缘正好压到视口底边，右下角缩放钮（＋/−）与底部
-     图例被裁掉一半。高度常数 466 → 512，给画布底部留出 ~46px 余量：画布底缘离开视口底边，
-     缩放钮与图例完整可见，一屏仍然装得下整卡。 */
+  /* 2026-11-29：大屏走 flex + height="100%"（与学习端同一套自适应链）；
+     这个常数只给矮窗/窄屏兜底，避免 100% 在没有确定父高时塌成 0。 */
   --ld-graph-h: calc(100vh - 512px);
+}
+@media (max-width: 899px), (max-height: 639px) {
+  #ld-panel-graph :deep(.mk-graph) { height: max(320px, var(--ld-graph-h)) !important; }
+  #ld-panel-graph :deep(.mk-ge__skel-graph) { height: max(320px, var(--ld-graph-h)) !important; }
 }
 /* 2800/3600 两档 ÷zoom 覆写已删（2026-11-10）：一屏改由 flex 接管后，按固定高度走的分支
    只会落在「<900 宽或 <640 高」的矮窗上，而这两个断点必然同时满足 min-width:900 /
@@ -4940,13 +5024,6 @@ const snapshotHint = computed(() => {
 .ld-load__dot.is-lf { background: var(--mk-red); }
 .ld-load__dot.is-lsb { background: var(--mk-green); }
 .ld-load__chip { margin-left: auto; font-size: var(--mk-fs-micro); font-weight: 800; padding: 2px 9px; border-radius: var(--mk-radius-sm); }
-.ld-load__info { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; font-size: var(--mk-fs-micro); color: var(--mk-muted); border-top: 1px dashed var(--mk-line); padding-top: 8px; }
-.ld-load__info b { color: var(--mk-ink); }
-/* 当日记录来源标（2026-11-04）：与上方「当前快照」配对，两行各标来源、不再只靠悬停区分 */
-.ld-load__info-src { align-self: center; color: var(--mk-muted); font-size: var(--mk-fs-micro); margin-right: 4px; }
-.ld-load__info .is-lss-t { color: var(--mk-blue-text); font-weight: 700; }
-.ld-load__info .is-lf-t { color: var(--mk-red); font-weight: 700; }
-.ld-load__info .is-lsb-t { color: var(--mk-green); font-weight: 700; }
 .ld-load__zones { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 
 /* ---------- 预测校准（实证命中率 + 校准分布 + 最近预测） ---------- */

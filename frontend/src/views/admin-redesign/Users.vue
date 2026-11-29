@@ -217,7 +217,7 @@
           ? '回收站里没有账号。删除的用户会留在这里，可随时恢复。'
           : isFiltered
             ? '当前视图或搜索条件下没有账号，可切换视图或清空搜索。'
-            : '还没有账号。可新建用户，或在页头「注册设置」里开放自助注册。'"
+            : '还没有账号。可新建用户，或在「系统设置 → 访问与安全」里开放自助注册。'"
         :action-text="isDeletedView || isFiltered ? '显示全部用户' : '新建用户'"
         @action="isDeletedView || isFiltered ? clearFilters() : openCreate()"
       />
@@ -255,7 +255,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { openSubPage, intent, isLive } from './store'
 import { liveUsers, liveDeleteUser, liveUsersTotal, refreshLiveUsers, timeAgo, errMsg, registrationEnabled, liveLoading, liveFailures, loadLiveData } from './live'
 import { askConfirm, doneConfirm, failConfirm } from './useConfirm'
@@ -269,7 +269,7 @@ import MkCellAvatar from '@/components/mk/MkCellAvatar.vue'
 import { displayNameOf } from '@/components/mk/avatarName'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import UserFormDialog, { type EditableUser } from './UserFormDialog.vue'
-import { adminUsersApi, getDeletedUsers, restoreUser } from '@/api/adminApi'
+import { adminAuthApi, adminUsersApi, getDeletedUsers, restoreUser } from '@/api/adminApi'
 import { useIsNarrow } from './useIsNarrow'
 import { toast } from '@/utils/toast'
 import { isRealAccountUser, isVirtualLearnerAccount, levelFromXp, levelBadgeZh, useListQueryState } from './learner-profile'
@@ -304,18 +304,29 @@ withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
 /* 当前登录管理员（保护自己不被降级/删除）。
    仅按 id 匹配：昵称/邮箱可能与他人重合（真有昵称叫 admin 的用户会被误判为自己，
-   从而无法降级/删除）；读不到 storage 时 id 置空使匹配恒为 false——宁可不保护也不误伤真实用户 */
-const currentAdmin = computed(() => {
+   从而无法降级/删除）；读不到 storage 时 id 置空，改用 /admin-auth/me 补一次——
+   cookie 会话仍有效但本地 storage 被清掉时（隐私模式、手工清缓存、换标签页登录），
+   只认 storage 会让自己的「删除」重新变可点。宁可不保护也不误伤真实用户。 */
+function storedAdminId(): string {
   const raw = localStorage.getItem('admin_user') || sessionStorage.getItem('admin_user')
-  if (!raw) return { id: '' }
+  if (!raw) return ''
   try {
-    const d = JSON.parse(raw)
-    return { id: String(d.id || '') }
+    return String(JSON.parse(raw).id || '')
   } catch {
-    return { id: '' }
+    return ''
+  }
+}
+const currentAdminId = ref(storedAdminId())
+onMounted(async () => {
+  if (currentAdminId.value) return
+  try {
+    const res = await adminAuthApi.getMe()
+    currentAdminId.value = String(res.data?.data?.id || '')
+  } catch {
+    // 取不到身份时保持空：不误禁他人，后端仍会拒绝「删除自己」
   }
 })
-const isSelf = (u: UserRow) => !!currentAdmin.value.id && u.id === currentAdmin.value.id
+const isSelf = (u: UserRow) => !!currentAdminId.value && u.id === currentAdminId.value
 /** 勾选框禁用原因（2026-11-11）：禁用态此前只有「点不动」，没有一句为什么。
     已删 / 虚拟 / 测试 / 当前账号四类原因分开写，行内悬停即可自证。 */
 function checkTitle(u: UserRow): string {

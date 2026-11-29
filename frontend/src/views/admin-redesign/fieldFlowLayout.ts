@@ -478,6 +478,8 @@ export function computeEdges(layouts: StageLayout[]): EdgeGeom[] {
 /** 从路由行组装 FlowStage（供字段图 / 运行时视图共用） */
 export interface StageDetailLike {
   stage: string
+  /** 编排文件是否可写（后端探测；缺省按可写，兼容旧响应） */
+  writable?: boolean
   fields: Array<{
     fieldId: string
     valueType?: string

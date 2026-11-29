@@ -99,6 +99,28 @@ function createResponse() {
 }
 
 describe('编排文件 PUT 保存（P2 审计补强）', () => {
+  it('文件系统只读：返回 503 + 可读中文原因，且不写盘、不写审计', async () => {
+    const accessSpy = jest.spyOn(fs.promises, 'access').mockRejectedValueOnce(
+      Object.assign(new Error('read-only file system'), { code: 'EROFS' }),
+    );
+    try {
+      const before = fs.readFileSync(path.join(process.env.ORCHESTRATION_DIR!, 'goal.yaml'), 'utf-8');
+      const handler = getRouteHandler('/orchestration/:stage', 'put');
+      const res = createResponse();
+      await handler({ params: { stage: 'goal' }, body: { content: MINIMAL_GOAL_YAML }, user: { userId: 'u1' } }, res);
+
+      expect(res.status).toHaveBeenCalledWith(503);
+      expect(res.json.mock.calls[0][0].error.code).toBe('ORCHESTRATION_READ_ONLY');
+      expect(res.json.mock.calls[0][0].error.message).toContain('只读');
+      expect(res.json.mock.calls[0][0].error.message).toContain('可写卷');
+      expect(mockNodeConfigCreate).not.toHaveBeenCalled();
+      const after = fs.readFileSync(path.join(process.env.ORCHESTRATION_DIR!, 'goal.yaml'), 'utf-8');
+      expect(after).toBe(before);
+    } finally {
+      accessSpy.mockRestore();
+    }
+  });
+
   it('保存成功：文件写盘 + 写 orchestration-save 审计（before/after 文件摘要）', async () => {
     const newContent = MINIMAL_GOAL_YAML.replace(
       'fields: []',

@@ -7,7 +7,10 @@
         <!-- 卡头读数随状态给（2026-11-02 评审）：原先恒显「文件与线上不一致」，与卡片正中的
              「✓ 无不一致」在同一屏里互相打架——一句说的是这一分区查的是什么，另一句说的是
              这次查出来什么，两句得像同一个人说的 -->
-        <span class="mk-card__meta">{{ driftMeta }}</span>
+        <span
+          class="mk-card__meta"
+          :title="'文件 = 编排 YAML 的声明，线上 = 数据库里的生效值，逐项比对。出现不一致时每条会带「打开编排文件」入口：到字段路由页改 YAML 后点「同步到 DB」。'"
+        >{{ driftMeta }}</span>
       </summary>
       <div v-if="driftLoading" class="fdp__loading"><MkLoading text="不一致检测中…" inline /></div>
       <MkEmptyState
@@ -24,7 +27,7 @@
       <MkEmptyState
         v-else-if="drift.items.length === 0"
         title="无不一致"
-        description="文件 = 编排 YAML 的声明，线上 = 数据库里的生效值，逐项比对一致。出现不一致时每条会带「打开编排文件」入口：到字段路由页改 YAML 后点「同步到 DB」。"
+        description="逐项比对一致。"
         compact
       />
       <template v-else>
@@ -71,8 +74,8 @@
            分不清「确实没变更」还是「没接上数据」；来源入口也只在有数据时出现。 -->
       <MkEmptyState
         v-else
-        :title="`${stage} 阶段暂无编排 / 路由变更`"
-        :description="`显示最近 ${CHANGE_LIMIT} 条；变更来自编排文件保存、字段路由修改、孤儿行清理等治理动作。`"
+        :title="`${scopeLabel}暂无编排 / 路由变更`"
+        :description="`显示${props.stage ? '本阶段' : '全平台'}最近 ${CHANGE_LIMIT} 条；变更来自编排文件保存、字段路由修改、孤儿行清理等治理动作。`"
         compact
       />
       <div class="fdp__changes-foot">
@@ -91,8 +94,10 @@ import { TERMS } from './terms';
 import MkEmptyState from '@/components/mk/MkEmptyState.vue';
 import MkLoading from '@/components/mk/MkLoading.vue';
 
-const props = defineProps<{ stage: string }>();
+/** stage 缺省 = 全局口径（2026-11-29 治理上提为一级页签后不再依赖阶段） */
+const props = defineProps<{ stage?: string }>();
 const emit = defineEmits<{ 'open-orchestration': [] }>();
+const scopeLabel = computed(() => (props.stage ? `${props.stage} 阶段` : '全局'));
 
 const drift = ref<{ items: Array<Record<string, unknown>>; totalDriftCount: number }>({ items: [], totalDriftCount: 0 });
 const driftLoading = ref(false);
@@ -177,7 +182,7 @@ async function loadDrift() {
   driftLoading.value = true;
   driftFailed.value = false;
   try {
-    const res = await adminFieldRoutingsApi.getDrift({ stage: props.stage });
+    const res = await adminFieldRoutingsApi.getDrift(props.stage ? { stage: props.stage } : {});
     drift.value = res.data?.data || { items: [], totalDriftCount: 0 };
   } catch {
     driftFailed.value = true;
@@ -191,7 +196,10 @@ async function loadChanges() {
   changesLoading.value = true;
   changesFailed.value = false;
   try {
-    const c = await adminFieldRoutingsApi.getChanges({ stage: props.stage, limit: CHANGE_LIMIT });
+    const c = await adminFieldRoutingsApi.getChanges({
+      ...(props.stage ? { stage: props.stage } : {}),
+      limit: CHANGE_LIMIT,
+    });
     changes.value = Array.isArray(c.data?.data) ? c.data.data : (c.data?.data?.changes || []);
   } catch {
     changesFailed.value = true;
@@ -208,7 +216,7 @@ onMounted(() => {
   void loadChanges();
 });
 
-// 切换阶段时刷新（审计按 stage 过滤）
+// 切换阶段时刷新（传 stage 时按阶段过滤；全局档 stage 不变则不会触发）
 watch(() => props.stage, () => {
   void loadDrift();
   void loadChanges();

@@ -5,6 +5,8 @@
  * 用户会去查 WiFi、排查方向被带偏。这里按状态码给出准确原因，并读取 Retry-After。
  */
 
+const NETWORK_UNAVAILABLE = '暂时无法连接服务，请稍后重试。';
+
 type ErrorLike = {
   status?: unknown;
   message?: unknown;
@@ -36,7 +38,7 @@ export function retryAfterSeconds(error: unknown): number | null {
 
 export function describeRequestError(
   error: unknown,
-  fallback = '网络似乎不太稳定，检查连接后可以重试。',
+  fallback = NETWORK_UNAVAILABLE,
 ): string {
   const status = typeof (error as ErrorLike | null)?.status === 'number'
     ? (error as ErrorLike).status as number
@@ -55,7 +57,7 @@ export function describeRequestError(
     return '服务暂时不可用，请稍后重试。';
   }
   // 传输层错误（断网/超时）本身已经说清楚了，原样透出，不再套一层「网络不稳定」。
-  if (message === '网络错误，请检查连接' || message === '请求超时，请稍后重试') {
+  if (message === NETWORK_UNAVAILABLE || message === '请求超时，请稍后重试') {
     return message;
   }
   return fallback;
