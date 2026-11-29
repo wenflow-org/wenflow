@@ -109,6 +109,15 @@ Compose 首次启动会把镜像附带的提示词初始化到持久卷的 `/app
 
 路径质量评审在后台运行，不影响正常路径交付。仅在隔离实验环境设置 `VIRTUAL_PATH_REVIEW_EXPERIMENT=1`，用于比较虚拟学员路径的原版和一次返工版；返工版不会覆盖已交付路径。
 
+### 局域网调试（Windows）
+
+```powershell
+npm run dev:lan                       # 自动获取局域网 IP
+.\start-lan.ps1 -LanIP 192.168.31.26  # 或手动指定
+```
+
+脚本会把局域网 IP 加入 `CORS_ORIGIN`，适合手机 / 平板真机调试；不会放宽 `ADMIN_ACCESS_MODE` 的限制。
+
 ---
 
 ## 配置说明
@@ -121,7 +130,7 @@ Compose 首次启动会把镜像附带的提示词初始化到持久卷的 `/app
 
 | 配置 | 怎么配 | 不配的后果 |
 |------|--------|-----------|
-| `backend/.env` | Windows 用 `npm run env:setup` 向导生成；Linux/macOS 复制 `.env.example` 后手工生成 JWT/密钥环（见 README 快速开始第 3 步） | 启动脚本直接退出 |
+| `backend/.env` | Windows 用 `npm run env:setup` 向导生成；Linux/macOS 复制 `.env.example` 后手工生成 JWT/密钥环（见下文「Linux / macOS 手工配置」） | 启动脚本直接退出 |
 | `JWT_SECRET` | 向导可自动生成（≥32 位随机串） | 启动校验失败 |
 | `AI_API_URL` / `AI_API_KEY` / `AI_MODEL` / `AI_MODEL_REASONING` | 向导第 2-4 问；密钥换成所选 provider 的真实值 | Windows `npm run dev` 在空 key/占位值时启动前拦截；后端进程本身可空 key 启动，但 `/readyz` 的 `aiConfiguration` 报 warning，**所有 AI 调用不可用**——目标对话、路径生成、课堂全部无响应 |
 | 初始管理员 | 开发环境不配 `INIT_ADMIN_PASSWORD` 时用内置默认 `ChangeMe_2026_Admin`；生产必须显式设置（≥12 位含大小写与数字） | 生产留空则跳过创建，无管理员可登录 |
@@ -146,6 +155,31 @@ Compose 首次启动会把镜像附带的提示词初始化到持久卷的 `/app
 
 判定是否配够：`npm run doctor`（只读体检）与 `/readyz`（`aiConfiguration=warning` 即第 1 档 AI 密钥未配真实值）。
 
+### 新环境自检清单
+
+| 配置项 | 要求 | 说明 |
+|---|---|---|
+| `Node.js >= 22.23.4` | 必需 | 版本不足会在 Prisma 或 Vite 阶段报错 |
+| `JWT_SECRET`（≥32 位） | 必需 | 缺失或强度不足触发 fail-fast 退出 |
+| `SECRET_ENCRYPTION_CURRENT_KEY_ID` / `SECRET_ENCRYPTION_KEYS` | 必需 | `prisma:prepare` 阶段的 `runtime:validate` 强校验，缺失即退出 |
+| `DATABASE_URL` / `SYSTEM_DATABASE_URL` | 必需 | 默认使用本地 SQLite 双库（见「数据库与迁移」） |
+| `AI_API_URL` / `AI_API_KEY` / `AI_MODEL` | 一键启动必需 | 空 Key 时后端仍可返回 `/readyz = ready`（`aiConfiguration = warning`），但 AI 功能不可用；占位符 `sk-your-api-key` 会被判定为未配置 |
+| Embedding / Rerank | 可选 | 留空正常启动，语义检索与重排自动 fail-open 回退关键词检索与窗口截断 |
+| 联网 / 决策 / 生图 / MCP 插件 | 可选 | 新库默认启用 4 个插件 bundle，缺密钥时界面提示「缺少密钥」，全部停用后仍保持 ready；MCP 内置本机工具 `file-reader`，可在插件页停用或移除 |
+| `INIT_ADMIN_PASSWORD` | 开发可选 / 生产必需 | 开发环境留空使用内置默认密码；生产环境留空则跳过初始管理员创建 |
+
+### 无 AI Key 仅预览界面与后台
+
+Windows 下 `npm run dev` 会前置拦截空 `AI_API_KEY`（Linux `start-dev.sh` 不拦截）。若仅需验收界面或管理后台，可绕过一键脚本分步启动：
+
+```bash
+npm --prefix backend run prisma:prepare
+npm --prefix backend run dev:server   # 3001
+npm --prefix frontend run dev         # 5173
+```
+
+此时后端仍可登录后台、打开插件配置页与各项只读页面；`/readyz` 保留 `aiConfiguration=warning`，所有 AI 调用不可用。
+
 ### 后端配置（`backend/.env`）
 
 推荐方式：
@@ -155,7 +189,29 @@ Compose 首次启动会把镜像附带的提示词初始化到持久卷的 `/app
 npm run env:setup
 ```
 
-> 该向导依赖 Windows PowerShell；Linux/macOS 请按 README「快速开始」第 3 步复制 `backend/.env.example` 并生成 `JWT_SECRET` / `SECRET_ENCRYPTION_KEYS`。
+> 该向导依赖 Windows PowerShell；Linux/macOS 请按下方「Linux / macOS 手工配置」创建 `backend/.env`。
+
+#### Linux / macOS 手工配置
+
+```bash
+cp backend/.env.example backend/.env
+```
+
+至少填写以下四项（`JWT_SECRET` 不少于 32 位随机字符，加密密钥为 32 字节 Base64）：
+
+```env
+JWT_SECRET=<至少 32 位随机串>
+SECRET_ENCRYPTION_CURRENT_KEY_ID=v1
+SECRET_ENCRYPTION_KEYS=v1:<32 字节 Base64>
+AI_API_KEY=<真实 API Key>
+```
+
+随机值生成命令：
+
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"
+node -e "console.log('v1:'+require('crypto').randomBytes(32).toString('base64'))"
+```
 
 常用关键项：
 
@@ -362,6 +418,8 @@ INIT_ADMIN_PASSWORD=CHANGE_ME_before_deploy
 - 如果数据库里已存在管理员，会自动跳过
 - 首次启动会校验密码强度：少于 12 位、缺少大小写字母或数字、或使用文档示例口令都会导致启动失败
 - 建议首次登录后立即修改密码
+
+管理员登录默认 `ADMIN_ACCESS_MODE=private`（仅本机与局域网），可设为 `loopback` 或 `any`，并用 `ADMIN_ALLOWED_IPS` 精确放行；该策略可在管理端「系统设置 → 访问与注册」调整。确有公网远程管理需求时，请配合 VPN 或精确 IP 白名单。
 
 详见 [`doc/ADMIN_OPERATIONS_MANUAL.md`](doc/ADMIN_OPERATIONS_MANUAL.md)。
 
