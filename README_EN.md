@@ -30,16 +30,16 @@ The thinking behind the project is on the [vision page](https://wenflow.org/visi
 
 ## End-to-end example
 
-Take the goal "My child resists homework and any reminder turns into an argument; I want to understand why and learn how to intervene well." The flow from a first sentence to a completed first lesson:
+Take the goal "I'm curious about behavioral economics but haven't decided where to go deep; I want to map the field first." The flow from a vague interest to the first lesson:
 
-| ![Goal clarification: the AI asks follow-up questions while the left panel collects goal fields](doc/images/goal-clarification.png) | ![Learning path: stages, tasks, and progress](doc/images/learning-path.png) |
+| ![Goal clarification: the AI asks follow-up questions while the left panel collects goal fields](doc/images/goal-clarification.png) | ![Learning path: three stages, with the first stage's five lessons ready](doc/images/learning-path.png) |
 |---|---|
-| ![Classroom whiteboard: an attribution table updated alongside the explanation](doc/images/round-based-learning.png) | ![Learning state: training load, fatigue, and today's plan](doc/images/learning-state.png) |
+| ![Classroom whiteboard: expected values for four options laid out cell by cell](doc/images/round-based-learning.png) | ![Learning state: learning load, fatigue, and overall state](doc/images/learning-state.png) |
 
-- **① Goal clarification (top left)**: the system first asks about the child's grade, the specific behavior, and the parent's current approach. The left panel captures seven structured goal fields; three are prefilled from context, marked "platform draft," and remain editable.
-- **② Path generation (top right)**: once the plan is confirmed, it schedules three stages over two to three weeks at 25 minutes per session. The first stage's three lessons are pre-generated; later stages adapt to actual performance.
-- **③ Round-based classroom (bottom left)**: explanation and practice alternate. While teaching a structured comparison, the whiteboard places "just lazy" alongside three observable facts and updates cell by cell after each turn; when an answer goes off track, it points out the exact mismatch.
-- **④ Learning state (bottom right)**: this session took 43 minutes; training load and fatigue are both 29.5, and overall state is low. The page suggests review or light tasks for the day and marks unconsolidated points for priority review in the next lesson.
+- **① Goal clarification (top left)**: the system starts from "curious, but not sure which direction to take": it confirms motivation and starting point, then asks about daily time. The left panel fills in six structured fields (problem, motivation, background, past sticking points, available time, success criteria); "expected timeline" is left open. The zero-base start becomes a map-first plan: see the whole field before choosing a road.
+- **② Path generation (top right)**: once confirmed, it generates three stages. The first stage's five lessons are ready: use lotteries A and B to establish expected value as a ruler, then locate anchoring, the endowment effect, and default options, and finish with five unseen scenarios; later stages unlock based on performance.
+- **③ Round-based classroom (bottom left)**: the first lesson opens with "a 1% chance at ¥500, or a certain ¥4." The whiteboard lays out four options — probabilities, payouts, formulas, and expected values (¥5 / ¥4 / ¥1,200 / ¥400) — cell by cell. Hearing "I'd rather not walk away empty-handed," the AI separates one draw's luck from the long-run average, then asks the learner to convert premiums and out-of-pocket costs into the same expected-cost frame, and finally changes the premium to ¥300 for a fresh calculation.
+- **④ Learning state (bottom right)**: ten minutes in, learning load is 26.1 and fatigue 7.7. By fatigue ÷ load the overall state is 18.4, "energetic"; the page suggests continuing with new material and points to the next step: start from an anchoring phenomenon and explain which standard rationality assumption it violates.
 
 Learners can also upload lecture notes or books to their personal library; the classroom retrieves and cites the original passages during teaching.
 
