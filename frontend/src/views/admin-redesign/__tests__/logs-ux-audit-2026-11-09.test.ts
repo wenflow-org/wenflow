@@ -453,7 +453,7 @@ describe('D. 详情入口：AuditLogs 带「详情」表头 + 行内按钮；Exe
     w.unmount();
   });
 
-  it('ExecLogs：末列是「操作」表头，行内「详情」与行点击打开同一详情', async () => {
+  it('ExecLogs：末列是「操作」表头，行内「详情」打开右侧抽屉', async () => {
     const w = await mountExec();
     await nextTick();
     const headers = w.findAll('thead th').map((th) => th.text().trim());
@@ -463,36 +463,58 @@ describe('D. 详情入口：AuditLogs 带「详情」表头 + 行内按钮；Exe
     expect(detailBtn?.exists()).toBe(true);
     expect(detailBtn!.attributes('aria-expanded')).toBe('false');
 
-    // 点「详情」= 展开该行详情（与行点击同一落点）
+    // 点「详情」= 打开右侧详情抽屉（与行点击同一落点），不再在表格里撑开详情行
     await detailBtn!.trigger('click');
     await flushPromises();
     await nextTick();
-    expect(w.find('tr.exec-detail').exists()).toBe(true);
+    expect(w.find('#exec-detail-drawer').exists()).toBe(true);
+    expect(w.find('tr.exec-detail').exists()).toBe(false);
     expect(h.fetchLogDetail).toHaveBeenCalledWith('s1');
     expect(w.findAll('button.mk-link').find((b) => b.text() === '详情')!.attributes('aria-expanded')).toBe('true');
 
-    // 再点收起
-    await w.findAll('button.mk-link').find((b) => b.text() === '详情')!.trigger('click');
+    // 关闭抽屉
+    await w.find('button[aria-label="关闭执行详情"]').trigger('click');
     await nextTick();
-    expect(w.find('tr.exec-detail').exists()).toBe(false);
+    expect(w.find('#exec-detail-drawer').exists()).toBe(false);
     w.unmount();
   });
 
-  it('ExecLogs：行点击仍可展开（详情列是补充入口，不替换行点击）', async () => {
+  it('ExecLogs：行点击打开同一右侧抽屉（详情列是补充入口，不替换行点击）', async () => {
     const w = await mountExec();
     await nextTick();
     await w.find('tr.exec-row').trigger('click');
     await flushPromises();
     await nextTick();
-    expect(w.find('tr.exec-detail').exists()).toBe(true);
+    expect(w.find('#exec-detail-drawer').exists()).toBe(true);
     w.unmount();
   });
 
-  it('详情行的 colspan 与可见列数同源（新增操作列后不串列）', () => {
+  it('详情不再占表格行：骨架列数保留，行内详情行与 colspan 一并退役', () => {
     // visibleColCount = 可隐藏列中可见数 + 1（恒在的操作列）
     expect(EXEC_SRC).toMatch(/const visibleColCount = computed\(\(\) => colDefs\.length - hiddenCols\.value\.size \+ 1\)/);
-    // 骨架列数与详情行 colspan 共用同一读数
+    // 骨架列数仍与可见列数同源
     expect(EXEC_SRC).toContain(':cols="visibleColCount"');
-    expect(EXEC_SRC).toContain(':colspan="visibleColCount"');
+    // 2026-11-29：详情改右侧抽屉后，表格里不再有展开行
+    expect(EXEC_SRC).not.toContain('class="exec-detail"');
+    expect(EXEC_SRC).not.toContain(':colspan="visibleColCount"');
+  });
+
+  it('↑/↓ 在当前页切条：抽屉保持在右侧，选中行与详情一起换', async () => {
+    liveLogsFiltered.value = [fakeSpan(1), fakeSpan(2)];
+    liveLogsTotal.value = 2;
+    const w = await mountExec();
+    await nextTick();
+    const rows = w.findAll('tr.exec-row');
+    expect(rows).toHaveLength(2);
+
+    await rows[0].trigger('keydown', { key: 'ArrowDown' });
+    await flushPromises();
+    await nextTick();
+
+    expect(w.find('#exec-detail-drawer').exists()).toBe(true);
+    expect(w.find('tr.exec-row[data-log-id="s2"]').classes()).toContain('exec-row--open');
+    expect(w.find('tr.exec-row[data-log-id="s1"]').classes()).not.toContain('exec-row--open');
+    expect(h.fetchLogDetail).toHaveBeenCalledWith('s2');
+    w.unmount();
   });
 });

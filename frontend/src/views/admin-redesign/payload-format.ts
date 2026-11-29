@@ -18,3 +18,102 @@ export function prettyPayload(text: unknown): string {
   }
   return text
 }
+
+/**
+ * 遥测瘦身标记（telemetry-writer.service.ts）：成功行超过 4K 的
+ * userPayload / rawModelOutput / extractedJson 会被写成
+ * `{__slim:true, bytes, sha256, head}`，正文只留前 400 字。
+ *
+ * 展示层必须把包装拆开：直接把标记对象打印出来，读者看到的是
+ * `__slim / bytes / sha256 / head` 四个字段和 head 里满屏的 `\\n`、`\\"`，
+ * 真正要读的文本反而埋在 JSON 字符串里。
+ */
+export interface SlimPayload {
+  __slim?: boolean
+  /** 兼容旧标记写法（个别历史行只写一个下划线） */
+  _slim?: boolean
+  bytes?: number
+  sha256?: string
+  head?: string
+}
+
+export interface PayloadView {
+  /** 正文：slim 解包后的 head / JSON 美化 / 原文 */
+  text: string
+  /** 存储里的原始文本（「原始 JSON」开关用；slim 仍保留包装） */
+  raw: string
+  /** JSON.parse 结果；非 JSON 为 null */
+  parsed: unknown
+  /** 命中瘦身包装时的元数据 */
+  slim: SlimPayload | null
+  /** 是否有必要提供「格式化文本 / 原始 JSON」切换 */
+  canToggle: boolean
+}
+
+function rawString(text: unknown): string {
+  if (text == null) return ''
+  if (typeof text === 'string') return text
+  try {
+    return JSON.stringify(text, null, 2) ?? ''
+  } catch {
+    return String(text)
+  }
+}
+
+function parseJsonText(text: string): unknown {
+  const t = text.trim()
+  if (!t.startsWith('{') && !t.startsWith('[')) return null
+  if (t.length > 1_000_000) return null
+  try {
+    return JSON.parse(t)
+  } catch {
+    return null
+  }
+}
+
+/** 识别 `{__slim:true, bytes, sha256, head}`；非该形状返回 null。 */
+export function parseSlimPayload(text: unknown): SlimPayload | null {
+  const parsed = parseJsonText(rawString(text))
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+  const row = parsed as Record<string, unknown>
+  if ((row.__slim !== true && row._slim !== true) || typeof row.head !== 'string') return null
+  return row as SlimPayload
+}
+
+/** 落库时超过裁剪深度的字段写成 '[max-depth]'；展示层换成一句人话，原始 JSON 视图仍保留原值 */
+const DEPTH_CLIPPED_PLACEHOLDER = '「层级过深，未记录」'
+function humanizeDepth(text: string): string {
+  return text.replace(/"?\[max-depth\]"?/g, DEPTH_CLIPPED_PLACEHOLDER)
+}
+
+/** 一次性给出正文 / 原始文本 / 是否 slim，避免模板里反复 parse。 */
+export function payloadView(text: unknown): PayloadView {
+  const raw = rawString(text)
+  const parsed = parseJsonText(raw)
+  const slim = parseSlimPayload(raw)
+  if (slim) {
+    return {
+      text: humanizeDepth(slim.head ?? ''),
+      raw,
+      parsed,
+      slim,
+      /* slim 的两个视图差异最大：正文是 head 解包后的可读文本，原始是带包装的 JSON */
+      canToggle: true
+    }
+  }
+  return {
+    text: humanizeDepth(prettyPayload(raw)),
+    raw,
+    parsed,
+    slim: null,
+    canToggle: !!parsed
+  }
+}
+
+/** 字节数 → 轻量提示文案（例：10752 → "10.5 KB"）。 */
+export function formatBytes(bytes: number | null | undefined): string {
+  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}

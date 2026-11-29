@@ -208,15 +208,25 @@
               ><button type="button" class="mk-th__btn" :title="durTierTitle" @click.stop="toggleLogSort('durationMs')">耗时<span class="mk-th__caret" aria-hidden="true"></span></button></th>
               <!-- 2026-11-09 审计（图 4）：本页此前没有任何详情入口——行点击能展开，但没有任何
                    可见提示（没有箭头、没有操作列）。按控制台列表页判例补最右「操作」列，
-                   主操作「详情」与行点击同一落点（toggleRowOpen），行点击保持不变。 -->
+                   主操作「详情」与行点击同一落点（openLog），行点击保持不变。 -->
               <th scope="col" class="mk-th--right mk-c-act">操作</th>
             </tr>
           </thead>
           <tbody>
             <template v-for="log in shown" :key="log.id">
-              <!-- 行可键盘展开：审核 #107 去掉 role=button（保留 tr 行语义/列头关联），
-                   保留 tabindex/aria-expanded/@click，补 Space 处理（非 button 元素 Space 默认滚页） -->
-              <tr class="exec-row" :class="[`exec-row--${log.status}`, { 'exec-row--test': isTestLog(log), 'exec-row--open': openId === log.id }]" tabindex="0" :aria-expanded="openId === log.id" @click="toggleRowOpen(log.id)" @keydown.enter.prevent="toggleRowOpen(log.id, $event)" @keydown.space.prevent="toggleRowOpen(log.id, $event)">
+              <!-- 行可键盘选中：Enter/Space 打开右侧详情，↑/↓ 在同一页内切条。
+                   审核 #107 去掉 role=button（保留 tr 行语义/列头关联），补 Space 处理
+                   （非 button 元素 Space 默认滚页）。 -->
+              <tr
+                class="exec-row"
+                :class="[`exec-row--${log.status}`, { 'exec-row--test': isTestLog(log), 'exec-row--open': openId === log.id }]"
+                tabindex="0"
+                :data-log-id="log.id"
+                :aria-expanded="openId === log.id"
+                aria-controls="exec-detail-drawer"
+                @click="openRow($event, log.id)"
+                @keydown="onRowKeydown($event, log)"
+              >
                 <td v-if="!hiddenCols.has('time')"><span class="mono exec-time" :title="fmtFull(log.ts)">{{ fmtTime(log.ts) }}</span></td>
                 <td v-if="!hiddenCols.has('status')"><span class="exec-status" :class="`exec-status--${log.status}`">{{ statusText[log.status] }}</span></td>
                 <td v-if="!hiddenCols.has('kind')">
@@ -274,8 +284,8 @@
                   </div>
                 </td>
                 <td v-if="!hiddenCols.has('dur')" class="right"><span class="mk-latency exec-dur" :class="latencyTone(log.durationMs)" :title="`${fmtMs(log.durationMs)}（P90 ${latencyP90} · P99 ${latencyP99}）`">{{ fmtMs(log.durationMs) }}</span></td>
-                <!-- 操作列：主操作「详情」= 行点击同一落点（展开/收起详情行）。
-                     aria-expanded 让读屏知道这枚按钮控制的是哪一行详情；stop 冒泡避免与行点击叠加。 -->
+                <!-- 操作列：主操作「详情」= 行点击同一落点（打开右侧详情抽屉）。
+                     aria-expanded 让读屏知道这枚按钮控制的是哪一条详情；stop 冒泡避免与行点击叠加。 -->
                 <td class="right">
                   <div class="mk-actions">
                     <button
@@ -283,134 +293,8 @@
                       class="mk-link"
                       :aria-expanded="openId === log.id"
                       :aria-label="`查看这条日志的详情（${fmtTime(log.ts)}）`"
-                      @click.stop="toggleRowOpen(log.id)"
+                      @click.stop="openLog(log.id)"
                     >详情</button>
-                  </div>
-                </td>
-              </tr>
-              <tr v-if="openId === log.id" class="exec-detail">
-                <td :colspan="visibleColCount">
-                  <div class="exec-detail__box">
-                    <div class="tline__payload-meta">
-                      <!-- 展开区同款口径：短 Trace 显示 + title 全值（不裸奔整条 UUID） -->
-                      <span class="mono" :title="log.traceId">trace {{ shortTrace(log.traceId) }}</span>
-                      <!-- 复制放在展开区（2026-11-11 二轮走查）：Trace 列被列设置隐藏时，
-                           行内复制图标随之消失；展开区保留完整 ID 的复制出口。会话 ID 同理。 -->
-                      <span class="tline__copygroup">
-                        <button v-if="log.traceId" type="button" class="mk-link" @click.stop="copyText(log.traceId, 'Trace ID')">复制链路 ID</button>
-                        <button v-if="log.sessionId" type="button" class="mk-link" @click.stop="copyText(log.sessionId, '会话 ID')">复制会话 ID</button>
-                      </span>
-                    </div>
-                    <!-- 摘要行：表格弱化列的完整值（类型/模型/输入输出），展开即看全不丢信息。
-                         除类型徽章外每格自带名头（2026-11-02 评审）：原先模型名紧跟在「Skill」
-                         徽章后，被读成「Skill 就是 deepseek-v4.1-flash」 -->
-                    <div class="exec-detail__meta mono">
-                      <span class="mk-badge" :class="`mk-badge--${kindTone(log)}`">{{ kindText(log) }}</span>
-                      <span v-if="detailCache[log.id]?.fallbackFrom" class="tline__recovered">已从 {{ detailCache[log.id]?.fallbackFrom }} 降级</span>
-                      <span v-if="log.model" :title="log.model">模型 {{ log.model }}</span>
-                      <span v-if="log.promptTokens != null || log.completionTokens != null || promptOf(log)?.tokens" :title="tokensTitle(log)">{{ tokensText(log) }}</span>
-                      <span v-if="log.errorCode" class="tline__errcode">{{ errorCodeLabel(log.errorCode) ?? log.errorCode }}</span>
-                      <span v-if="log.statusCode && log.statusCode >= 400">HTTP {{ log.statusCode }}</span>
-                    </div>
-                    <MkLoading v-if="detailLoading === log.id" inline text="拉取日志详情中…" />
-                      <template v-else-if="detailCache[log.id]">
-                        <!-- 重试时间线：网关升级后的逐次尝试遥测 -->
-                        <div v-if="detailCache[log.id].attempts.length" class="tline__section">
-                          <span class="tline__label">调用时间线{{ detailCache[log.id].attemptCount > 1 ? ` · 已尝试 ${detailCache[log.id].attemptCount}/${detailCache[log.id].maxAttempts} 次` : '' }}</span>
-                          <div class="tline-attempts">
-                            <div v-for="(a, i) in detailCache[log.id].attempts" :key="i" class="tline-attempt" :class="{ 'tline-attempt--fail': !a.success, 'tline-attempt--retry': a.willRetry }">
-                              <div class="tline-attempt__head">
-                                <span class="tline-attempt__no">第 {{ a.promptAttemptNo }} 次调用 · 第 {{ a.transportAttemptNo }} 次发送</span>
-                                <span class="mk-badge" :class="a.success ? 'mk-badge--ok' : 'mk-badge--bad'">{{ a.success ? '成功' : '失败' }}</span>
-                                <span v-if="a.willRetry" class="tline-attempt__retry">将在 {{ a.backoffMs ?? '—' }}ms 后自动重试</span>
-                                <span class="tline-attempt__dur mono">{{ fmtMs(a.durationMs) }}</span>
-                              </div>
-                              <!-- 逐项自带名头（2026-11-02 评审）：原来首个字段只印供应商、
-                                   第二个只印模型名，一行连读时分不清哪个是哪个 -->
-                              <div class="tline-attempt__meta mono">
-                                <span :title="a.provider || ''">供应商 {{ a.provider || '未知' }}</span>
-                                <span :title="a.model || ''">模型 {{ a.model || '未知' }}</span>
-                                <span v-if="a.statusCode">HTTP {{ a.statusCode }}</span>
-                                <span v-if="a.promptTokens != null">输入 {{ a.promptTokens }} / 输出 {{ a.completionTokens ?? 0 }}</span>
-                                <span v-if="a.ttftMs != null" :title="'TTFT（首字节）'">TTFT {{ a.ttftMs }}ms</span>
-                                <span v-if="a.promptCacheHitTokens" class="tline-attempt__cache" :title="'DeepSeek 自动前缀缓存命中'">缓存 {{ a.promptCacheHitTokens }} token</span>
-                                <span v-if="a.routeSource" :title="a.routeSource">路由 {{ routeSourceLabel(a.routeSource) ?? a.routeSource }}</span>
-                                <span v-if="a.endpointHost" :title="'请求发往的上游域名'">{{ a.endpointHost }}</span>
-                              </div>
-                              <p v-if="a.errorMessage" class="tline-attempt__err">{{ a.errorCode ? `${errorCodeLabel(a.errorCode) ?? a.errorCode} · ` : '' }}{{ a.errorMessage }}</p>
-                            </div>
-                          </div>
-                        </div>
-                        <div v-if="detailCache[log.id].error" class="tline__section">
-                          <span class="tline__label tline__label--err">错误</span>
-                          <pre>{{ detailCache[log.id].error }}</pre>
-                        </div>
-                        <div v-if="log.gatewayDurMs" class="tline__section">
-                          <span class="tline__label">网关合并</span>
-                          <!-- 这一行是「同链路的网关调用耗时」——skill 行与网关行合并后，网关行的
-                               时长只留在这里。原样只印一个数字，读者看不出它是哪个量。 -->
-                          <p class="tline__none">同链路网关调用耗时 {{ fmtMs(log.gatewayDurMs) }}</p>
-                        </div>
-                        <div v-if="detailCache[log.id].input" class="tline__section">
-                          <div class="tline__label-row">
-                            <span class="tline__label">输入</span>
-                            <button v-if="payloadToggleNeeded(detailCache[log.id].input)" type="button" class="mk-link tline__payload-toggle" @click="togglePayload(`${log.id}~input`)">{{ payloadExpanded(`${log.id}~input`) ? '收起' : '展开全部' }}</button>
-                          </div>
-                          <!-- 负载美化（2026-10-04 外部评审）：紧凑单行 JSON 两格缩进展示，非 JSON 原样 -->
-                          <pre class="tline__payload" :class="{ 'tline__payload--expanded': payloadExpanded(`${log.id}~input`) }">{{ payloadText(detailCache[log.id].input) }}</pre>
-                        </div>
-                        <div v-if="detailCache[log.id].output" class="tline__section">
-                          <div class="tline__label-row">
-                            <span class="tline__label">输出</span>
-                            <button v-if="payloadToggleNeeded(detailCache[log.id].output)" type="button" class="mk-link tline__payload-toggle" @click="togglePayload(`${log.id}~output`)">{{ payloadExpanded(`${log.id}~output`) ? '收起' : '展开全部' }}</button>
-                          </div>
-                          <pre class="tline__payload" :class="{ 'tline__payload--expanded': payloadExpanded(`${log.id}~output`) }">{{ payloadText(detailCache[log.id].output) }}</pre>
-                        </div>
-                        <!-- Prompt 契约维度（prompt_call_logs，同 traceId 关联） -->
-                        <div v-if="promptOf(log)" class="tline__section tline__prompt">
-                          <span class="tline__label">Prompt 契约</span>
-                          <div class="tline__prompt-meta mono">
-                            <span>版本 v{{ promptOf(log)!.version || '—' }}</span>
-                            <span v-if="promptOf(log)!.drift" class="tline__prompt-drift">{{ TERMS.driftRuntime }}</span>
-                            <span v-if="promptOf(log)!.tokens">{{ promptOf(log)!.tokens }}</span>
-                            <span v-if="promptOf(log)!.errorCode">{{ errorCodeLabel(promptOf(log)!.errorCode) ?? `[${promptOf(log)!.errorCode}]` }} {{ promptOf(log)!.errorMessage }}</span>
-                          </div>
-                          <template v-if="promptOf(log)!.userPayload">
-                            <div class="tline__label-row">
-                              <span class="tline__sub-label">请求消息</span>
-                              <button v-if="payloadToggleNeeded(promptOf(log)!.userPayload)" type="button" class="mk-link tline__payload-toggle" @click="togglePayload(`${log.id}~request`)">{{ payloadExpanded(`${log.id}~request`) ? '收起' : '展开全部' }}</button>
-                            </div>
-                            <pre class="tline__payload" :class="{ 'tline__payload--expanded': payloadExpanded(`${log.id}~request`) }">{{ payloadText(promptOf(log)!.userPayload) }}</pre>
-                          </template>
-                          <template v-if="promptOf(log)!.rawModelOutput">
-                            <div class="tline__label-row">
-                              <span class="tline__sub-label">模型原文</span>
-                              <button v-if="payloadToggleNeeded(promptOf(log)!.rawModelOutput)" type="button" class="mk-link tline__payload-toggle" @click="togglePayload(`${log.id}~raw`)">{{ payloadExpanded(`${log.id}~raw`) ? '收起' : '展开全部' }}</button>
-                            </div>
-                            <pre class="tline__payload" :class="{ 'tline__payload--expanded': payloadExpanded(`${log.id}~raw`) }">{{ payloadText(promptOf(log)!.rawModelOutput) }}</pre>
-                          </template>
-                          <template v-if="promptOf(log)!.extractedJson">
-                            <div class="tline__label-row">
-                              <span class="tline__sub-label">抽取 JSON</span>
-                              <button v-if="payloadToggleNeeded(promptOf(log)!.extractedJson)" type="button" class="mk-link tline__payload-toggle" @click="togglePayload(`${log.id}~extracted`)">{{ payloadExpanded(`${log.id}~extracted`) ? '收起' : '展开全部' }}</button>
-                            </div>
-                            <pre class="tline__payload" :class="{ 'tline__payload--expanded': payloadExpanded(`${log.id}~extracted`) }">{{ payloadText(promptOf(log)!.extractedJson) }}</pre>
-                          </template>
-                          <template v-if="promptOf(log)!.normalizedOutput">
-                            <div class="tline__label-row">
-                              <span class="tline__sub-label">归一化结果</span>
-                              <button v-if="payloadToggleNeeded(promptOf(log)!.normalizedOutput)" type="button" class="mk-link tline__payload-toggle" @click="togglePayload(`${log.id}~normalized`)">{{ payloadExpanded(`${log.id}~normalized`) ? '收起' : '展开全部' }}</button>
-                            </div>
-                            <pre class="tline__payload" :class="{ 'tline__payload--expanded': payloadExpanded(`${log.id}~normalized`) }">{{ payloadText(promptOf(log)!.normalizedOutput) }}</pre>
-                          </template>
-                        </div>
-                        <p v-if="detailFailed[log.id]" class="tline__none tline__none--err">详情拉取失败，请稍后重试</p>
-                        <p v-else-if="!detailCache[log.id].attempts.length && !detailCache[log.id].error && !detailCache[log.id].input && !detailCache[log.id].output" class="tline__none">无请求内容记录</p>
-                      </template>
-                      <div v-else class="tline__section">
-                        <span class="tline__label tline__label--err">{{ detailFailed[log.id] ? '详情拉取失败' : '详情不可用' }}</span>
-                        <button v-if="detailFailed[log.id]" type="button" class="mk-btn mk-btn--ghost mk-btn--sm" @click.stop="retryDetail(log.id)">重试拉取</button>
-                      </div>
                   </div>
                 </td>
               </tr>
@@ -442,11 +326,26 @@
       />
       </div>
     </div>
+
+    <!-- 右侧详情抽屉（2026-11-29 走查）：不再把输入/输出/Prompt/时间线四块塞进表格行内。
+         无遮罩、固定右侧 54vw，左侧列表位置与滚动都不动；↑/↓ 切条时右侧直接换内容。 -->
+    <ExecLogDetailDrawer
+      v-if="selectedLog"
+      :log="selectedLog"
+      :detail="detailCache[selectedLog.id] ?? null"
+      :prompt="promptOf(selectedLog) ?? null"
+      :loading="detailLoading === selectedLog.id"
+      :failed="!!detailFailed[selectedLog.id]"
+      @close="closeDetail"
+      @retry="retryDetail(selectedLog.id)"
+      @trace="showTrace($event)"
+      @session="showTrace(undefined, $event)"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { Copy, Filter } from 'lucide-vue-next'
 import { useEscape } from './useEscape'
 import { useRoute, useRouter } from 'vue-router'
@@ -458,19 +357,18 @@ import { useSafePolling } from '@/composables/useSafePolling'
 import MockSkeletonTable from './SkeletonTable.vue'
 import MkCols from '@/components/mk/MkCols.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
-import MkLoading from '@/components/mk/MkLoading.vue'
 import Pagination from './Pagination.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkKpi from '@/components/mk/MkKpi.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import TraceWaterfall from './TraceWaterfall.vue'
+import ExecLogDetailDrawer from './ExecLogDetailDrawer.vue'
 /* 文案单源（R6 复读单源化）：筛选项可见标签与其 aria-label 共用一份 */
 const TRACE_FIELD_LABEL = '链路 ID'
 /* shortTrace 单源自 terms.ts（2026-10-06 审核 #121）：Trace 页签（TraceWaterfall）同规则，
    同一 traceId/sessionId 跨页签形态一致 */
-import { TERMS, errorCodeLabel, routeSourceLabel, shortTrace } from './terms'
-import { prettyPayload } from './payload-format'
+import { TERMS, errorCodeLabel, shortTrace } from './terms'
 import { useTableSort } from './useTableSort'
 
 /* 日志 / Trace 链路 tab（Trace 为执行日志下钻视图） */
@@ -621,12 +519,44 @@ const autoRefresh = ref(false)
 const advOpen = ref(false)
 /* 弹层 Esc 关闭走共享 useEscape（与教学会话同一外壳 .mk-adv*） */
 useEscape(() => advOpen.value, () => { advOpen.value = false })
+/* 详情抽屉同样走 Esc；列表行的 ↑/↓ 与抽屉共存，不抢焦点 */
+useEscape(() => !!openId.value, closeDetail)
 
-/** 行展开切换（click / Enter 复用）：键盘事件仅目标为行自身时生效，
-    避免行内按钮（trace 入口/节点链接）的 Enter 冒泡误触发展开 */
-function toggleRowOpen(id: string, e?: Event) {
-  if (e && e.target !== e.currentTarget) return
-  openId.value = openId.value === id ? '' : id
+/** 选中一条日志：右侧抽屉切换内容，左侧列表不滚动/不重排。 */
+function openLog(id: string) {
+  openId.value = id
+}
+function closeDetail() {
+  openId.value = ''
+}
+/** 行点击同时把焦点留在行上，随后 ↑/↓ 才能连续切条 */
+function openRow(e: MouseEvent, id: string) {
+  openLog(id)
+  if (e.currentTarget instanceof HTMLElement) e.currentTarget.focus()
+}
+/**
+ * 行内键盘：Enter/Space 打开详情，↑/↓ 在当前页切条。
+ * 只处理行自身（e.target === e.currentTarget）；行内 Skill/Trace 链接的按键照常走自己的落点。
+ */
+function onRowKeydown(e: KeyboardEvent, log: { id: string }) {
+  if (e.target !== e.currentTarget) return
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault()
+    openLog(log.id)
+    return
+  }
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+  e.preventDefault()
+  const list = shown.value
+  const index = list.findIndex((l) => l.id === log.id)
+  const next = list[index + (e.key === 'ArrowDown' ? 1 : -1)]
+  if (!next) return
+  openLog(next.id)
+  void nextTick(() => {
+    const rows = document.querySelectorAll<HTMLElement>('tr.exec-row[data-log-id]')
+    const row = Array.from(rows).find((r) => r.dataset.logId === next.id)
+    row?.focus()
+  })
 }
 
 /* —— 复制 trace（原型契约：执行日志行内复制 trace → toast 反馈）——
@@ -772,40 +702,9 @@ function contentPreview(log: { traceId: string; agent: string }): string {
   return out.replace(/\s+/g, ' ').trim()
 }
 
-/* ── 展开区负载展示（2026-11-02 评审）──
-   ① 落库时超过裁剪深度（≥2 层）的字段被 executor 写成 '[max-depth]' 占位符，原样印出来
-      读者只看到一串内部标记，不知道这次调用传了什么、回了什么 → 展示层换成一句人话；
-   ② 负载盒限高 240px 且只有内部滚动条，长 JSON 看着像「被分页条截断」→ 给一个展开出口。 */
-const payloadExpandedIds = ref<Set<string>>(new Set())
-function payloadExpanded(key: string): boolean { return payloadExpandedIds.value.has(key) }
-function togglePayload(key: string) {
-  const s = new Set(payloadExpandedIds.value)
-  if (s.has(key)) s.delete(key)
-  else s.add(key)
-  payloadExpandedIds.value = s
-}
-/** 负载展示文本：美化后把深度裁剪占位符替换成人话（占位符可能带 JSON 引号，也可能裸露） */
-const DEPTH_CLIPPED_PLACEHOLDER = '「层级过深，未记录」'
-function payloadText(text: unknown): string {
-  return prettyPayload(text).replace(/"?\[max-depth\]"?/g, DEPTH_CLIPPED_PLACEHOLDER)
-}
-/** 是否需要「展开全部」：限高 240px ≈ 12 行；长单行（未格式化的截断串）按字符数兜底 */
-const PAYLOAD_COLLAPSE_LINES = 12
-function payloadToggleNeeded(text: unknown): boolean {
-  const t = payloadText(text)
-  return t.split('\n').length > PAYLOAD_COLLAPSE_LINES || t.length > 900
-}
-
 /* Tokens 列语义（P2）：传输层（agent_call_logs.promptTokens/completionTokens）优先——
    有真实用量展示实际值；无 token 数据的行显示「未统计」（区别于 0，工具提示说明数据来源与含义） */
 type TokenRow = { traceId: string; agent: string; promptTokens?: number | null; completionTokens?: number | null }
-function tokensText(log: TokenRow): string {
-  if (log.promptTokens != null || log.completionTokens != null) {
-    return `输入 ${log.promptTokens ?? 0} · 输出 ${log.completionTokens ?? 0}`
-  }
-  const p = promptOf(log)
-  return p?.tokens || '未统计'
-}
 function tokensSum(log: TokenRow): number | null {
   if (log.promptTokens != null || log.completionTokens != null) return (log.promptTokens ?? 0) + (log.completionTokens ?? 0)
   return null
@@ -1167,6 +1066,11 @@ const isTestLog = (l: { sourceEntry?: string }) => l.sourceEntry === 'system-can
 const filtered = computed(() => logs.value)
 
 const shown = computed(() => filtered.value)
+/** 当前抽屉对应的日志：筛选/翻页后行不在本页时自动收起，避免抽屉停在上一条。 */
+const selectedLog = computed(() => shown.value.find((l) => l.id === openId.value) || null)
+watch(shown, (list) => {
+  if (openId.value && !list.some((l) => l.id === openId.value)) closeDetail()
+})
 
 /* 口径与 AuditLogs 一致：时间范围非默认值也计入筛选态，空态才显示「当前筛选无日志」而非「暂无日志」 */
 const isFiltered = computed(() => !!(testFilter.value || agentFilter.value || statusFilter.value || keyword.value.trim() || traceId.value.trim() || sessionId.value.trim() || errorCategory.value || timeRangeActive.value))
@@ -1714,11 +1618,12 @@ html[data-theme='dark'] .exec-test-tag { background: #313235; color: var(--mk-mu
 }
 .exec-trace {
   font-size: var(--mk-fs-micro);
-  color: var(--mk-faint);
+  color: var(--mk-blue-text);
+  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
 }
-.exec-trace:hover { color: var(--mk-amber); text-decoration: underline; }
+.exec-trace:hover { text-decoration: underline; }
 /* Trace 独立列（原型 renderObserve 列位）：短 ID（点击看链路）+ 复制钮同格 */
 .exec-tracecell { display: inline-flex; align-items: center; gap: 5px; }
 
