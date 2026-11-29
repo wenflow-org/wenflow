@@ -46,7 +46,7 @@ export const PMC_KTL_HALF_LIFE_DAYS = halfLifeForLambda(PMC_KTL_LAMBDA);
 export const PMC_LF_HALF_LIFE_DAYS = halfLifeForLambda(PMC_LF_LAMBDA);
 
 export interface PmcState {
-  /** 知识训练负荷（CTL 角色，慢） */
+  /** 学习负荷（CTL 角色，慢） */
   ktl: number;
   /** 学习疲劳（ATL 角色，快） */
   lf: number;

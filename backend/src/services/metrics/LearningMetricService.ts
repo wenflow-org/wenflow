@@ -5,7 +5,7 @@
  *
  * 理论基础：
  * - LSS (Learning Stress Score): 学习压力评分，基于难度、认知负荷、有效性
- * - KTL (Knowledge Training Load): 知识训练负荷，使用EWMA算法计算
+ * - KTL (Knowledge Training Load): 学习负荷，使用EWMA算法计算
  * - LF (Learning Fatigue): 学习疲劳度，7天衰减
  * - LSB (Learning State Balance) = KTL - LF: 学习状态平衡值
  */
@@ -24,7 +24,7 @@ import type { DurableDomainEvent } from '../../events/contracts';
 
 export interface LearningStateMetrics {
   lss: number;           // 学习压力评分 (0-100)
-  ktl: number;           // 知识训练负荷 (0-100)
+  ktl: number;           // 学习负荷 (0-100)
   lf: number;            // 学习疲劳度 (0-100)
   lsb: number;           // 学习状态平衡值 (-100 to 100)
 }

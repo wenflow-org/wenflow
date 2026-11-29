@@ -82,7 +82,7 @@ describe('引导页演示卡（走查 2026-10-08 #6 / #7）', () => {
     expect(step4).not.toMatch(/<b>\s*14\s*<\/b>/);
     expect(step4).not.toMatch(/<b>\s*33\s*<\/b>/);
     expect(step4).toContain('<small>健康度</small>');
-    expect(step4).toContain('<small>疲劳度</small>');
+    expect(step4).toContain('<small>学习疲劳</small>');
   });
 
   it('#7 「示例」角标用现有语义 token，字号不低于 12px', () => {

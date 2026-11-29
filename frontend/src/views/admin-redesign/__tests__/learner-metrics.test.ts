@@ -14,7 +14,7 @@ describe('四读数共享口径', () => {
   it('四键齐全、标签无别名分叉（LF 不再一处「学习疲劳」一处「疲劳度」）', () => {
     expect(LEARNER_METRICS.map((m) => m.key)).toEqual(['lss', 'ktl', 'lf', 'lsb']);
     expect(learnerMetric('lf').label).toBe('LF 学习疲劳');
-    expect(learnerMetric('ktl').label).toBe('KTL 训练负荷');
+    expect(learnerMetric('ktl').label).toBe('KTL 学习负荷');
     expect(LEARNER_METRIC_CODES).toBe('LSS · KTL · LF · LSB');
   });
 

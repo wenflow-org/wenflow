@@ -177,7 +177,7 @@
                 <span class="ld-pathcard__stats">
                   <span>里程碑 <b>{{ p.milestoneText }}</b></span>
                   <span>任务 <b>{{ p.taskText }}</b></span>
-                  <span>完成 <b>{{ p.pct }}%</b></span>
+                  <span title="按已生成的子任务计算；学员端「整体进度」按全部阶段加权，数值通常更小">完成 <b>{{ p.pct }}%</b></span>
                 </span>
                 <span class="ld-pathcard__activity" :title="p.activityTitle || undefined">最近活动 {{ p.activityText }}</span>
               </button>
@@ -188,7 +188,7 @@
         <section class="mk-card">
           <div class="mk-card__head">
             <h3 class="mk-card__title">概念掌握</h3>
-            <span class="mk-card__meta">{{ conceptBars.length }} 个概念 · {{ conceptScopeMeta }}</span>
+            <span class="mk-card__meta" :title="conceptScopeTitle">{{ conceptBars.length }} 个概念 · {{ conceptScopeMeta }}</span>
           </div>
           <!-- T2 硬约束 2：结论行常驻（数字全部由现有 conceptBars 的 tone 派生，未新增判断） -->
           <p v-if="conceptBars.length" class="mk-section__conclusion">
@@ -570,7 +570,7 @@
                全部取自 globalBackground 与 globalSignals，这两份是学习者级、跨全部路径的数据，
                原先卡头挂「当前路径」而数字不随页级开关变，同一页的图谱又确实是路径级，两套概念
                集合并列在同一个词下；作用域改写进可见的卡头文字，不再只藏在悬停里 -->
-          <span class="mk-card__meta">{{ sigHeadMeta }} · {{ conceptScopeMeta }}</span>
+          <span class="mk-card__meta" :title="conceptScopeTitle">{{ sigHeadMeta }} · {{ conceptScopeMeta }}</span>
         </div>
         <div class="ld-sigbody">
           <div class="ld-sig-sec">
@@ -1154,7 +1154,7 @@
         <div class="mk-card__head">
           <!-- 与侧栏「记忆与复习」同名不同粒度：这里按概念逐项做 FSRS 普查，那边按用户汇总待复习量 -->
           <h3 class="mk-card__title" :title="memoryPaneTitle">{{ MEMORY_PANE_TITLE }}</h3>
-          <span class="mk-card__meta">{{ memMetaText }}</span>
+          <span class="mk-card__meta" :title="memMetaTitle">{{ memMetaText }}</span>
         </div>
         <!-- 视角（按复习状态分档）：把「待复习」这一档单独拎出来看，是这张表唯一的可动作子集。
              操作列已撤（2026-10-11）：后端无单点复习接口，每行按钮都是同一个学习者级深链、
@@ -1242,9 +1242,9 @@
       <section v-else class="mk-card">
         <div class="mk-card__head">
           <h3 class="mk-card__title" :title="memoryPaneTitle">{{ MEMORY_PANE_TITLE }}</h3>
-          <span class="mk-card__meta">暂无记录</span>
+          <span class="mk-card__meta" :title="memMetaTitle">{{ memMetaText }}</span>
         </div>
-        <MkEmptyState title="暂无记忆数据" description="该学习者还没有记忆记录，完成教学回合后自动生成。" />
+        <MkEmptyState title="暂无记忆数据" :description="memoryEmptyDesc" />
       </section>
       <!-- 调度与治理（温故计划 / 归并审计 / 同族重复 / 回滚）随 MemoryReview 一并进入本页签：
            到期清单预览与上方 FSRS 普查为同一概念集，故省略（omit-due-preview）；
@@ -1345,9 +1345,11 @@ function anyPrior(...groups: Array<Array<{ prior?: boolean }>>): boolean {
   return groups.some((rows) => rows.some((r) => r.prior))
 }
 const EVIDENCE_NONE_HINT = '学习事件累积后自动生成。'
-const LOAD_ZONE_LSS = 'LSS 学习压力（0-100，越高越累）'
-const LOAD_ZONE_LF = 'LF 疲劳度（0-100，≥60 警戒）'
-const LOAD_ZONE_LSB = 'LSB 状态平衡（训练负荷减疲劳，负值表示状态差）'
+const LOAD_ZONE_LSS = `${learnerMetric('lss').label}（0-100，越高越累）`
+// 2026-11-29 管理端走查：此处原写「LF 疲劳度」，与 learnerMetrics 的单点标签
+// 「LF 学习疲劳」及同页指标卡不一致（同一读数两个名字）。改为取单点定义。
+const LOAD_ZONE_LF = `${learnerMetric('lf').label}（0-100，≥60 警戒）`
+const LOAD_ZONE_LSB = `${learnerMetric('lsb').label}（学习负荷减疲劳，负值表示状态差）`
 const LOAD_NONE_HINT = '学习者完成课堂/任务后，系统会记录每次的压力评估。'
 /* 2026-11-01 外部评审 P0：证据 Tab 的概念信号（掌握度）与「记忆与复习」里的记忆强度
    （FSRS 可提取率）是两条独立轴，各自都对，但同屏并列且不说明关系时会被读成自相矛盾
@@ -3215,6 +3217,7 @@ const dynamicRows = computed(() => {
     量与概览同口径同词（「N 个概念」）——同一页两处计数单位不再一个「项」一个「个」。 */
 const sigHeadMeta = computed<string | null>(() => {
   // 卡头计数与下面的四档同源：按路径收窄后不能再报全局台账条数（否则四档加总对不上卡头）。
+  // 口径（「已进入教学」vs 图谱全量）移到卡头 title，可见行只留读数（2026-11-29 文案重设计）。
   const ledger = conceptLedgerScoped.value.length
   return ledger ? `${ledger} 个概念` : null
 })
@@ -3342,15 +3345,22 @@ const conceptLedgerScoped = computed<ConceptLedgerItem[]>(() => {
     return paths.some((p) => samePathId(p, scope))
   })
 })
-/** 概念卡（概览「概念掌握」、证据「信号与背景」）的作用域短标：
- *  2026-11-11 多路径串台修复后，台账按页级路径范围收窄；只有快照缺 sourcePaths 时才回落到
- *  「跨全部路径」的旧口径（并如实写出来，不制造“已筛选”的假象）。 */
+/** 概念卡（概览「概念掌握」、证据「信号与背景」）的卡头元信息（2026-11-29 文案重设计）：
+ *  可见 = 主读数 + 作用域短标；口径解释（为什么和图谱数不一致、旧快照为何不收窄）
+ *  全部进 title 悬停，不再把「仅统计… / 不随…收窄 /（已进入教学）」堆进可见行。 */
 const conceptScopeMeta = computed(() => {
   if (scopePathId.value && ledgerHasSourcePaths.value) {
+    if (scopePathId.value === learnerCurrentPathId.value) return panelScopeNote('current-path').label
     const title = pathOptions.value.find((p) => p.id === scopePathId.value)?.title || ''
-    return `${panelScopeNote('path', { pathTitle: title }).label} · 仅统计该路径概念`
+    return panelScopeNote('path', { pathTitle: title }).label
   }
-  return `${allPathsScope.value.label} · 按学员统计，不随「路径范围」收窄`
+  return allPathsScope.value.label
+})
+const conceptScopeTitle = computed(() => {
+  if (scopePathId.value && ledgerHasSourcePaths.value) {
+    return '口径：只统计已进入教学的概念（概念台账）；知识图谱另含尚未学习的知识组件，所以图谱的概念数会更大。'
+  }
+  return '口径：旧快照没有路径来源，概念按学员统计，不随「路径范围」收窄。'
 })
 
 /** 概念台账里的概念名（与卡头「N 个概念」同源，保证第四档能与之加总闭合）。
@@ -3737,7 +3747,7 @@ const loadZoneCls = (z: 'fresh' | 'optimal' | 'risk') => (z === 'fresh' ? '--fre
    optimal→「需要休息」、risk→「高风险」），于是 LSB = −7.2（落在 optimal 档）时图上写着
    「需要休息」，而同卡上方写着「疲劳：低（12.3，警戒 ≥ 60）」、底部写着「疲劳风险 低」
    「建议节奏 适中」——同一张卡里前后建议相反。根因是两条判据不同源：本档位只看 LSB
-   （训练负荷 − 学习疲劳，绝对量），上方那两处走 ACWR 相对量（lf/ktl，基座未成熟时恒为
+   （学习负荷 − 学习疲劳，绝对量），上方那两处走 ACWR 相对量（lf/ktl，基座未成熟时恒为
    low/moderate）。两套判据各自都对，错在把其中一套的档位写成对另一套的否定。
    现在胶囊只陈述 LSB 轴自己的事实，并把判据差异写进悬停说明。 */
 const loadZoneChip = computed(() => {
@@ -3749,16 +3759,18 @@ const loadZoneChip = computed(() => {
   return {
     text,
     cls: loadZoneCls(z),
-    title: 'LSB 状态平衡 = 训练负荷 − 学习疲劳，本档位只看这一条轴：≥ 0 平衡、−30 ~ 0 疲劳略偏高、< −30 疲劳明显偏高。'
-      + '\n数据源里「疲劳风险 / 建议节奏」两行按相对量（学习疲劳 ÷ 训练负荷）另判，两者判据不同，可以同时出现。'
+    title: 'LSB 状态平衡 = 学习负荷 − 学习疲劳，本档位只看这一条轴：≥ 0 平衡、−30 ~ 0 疲劳略偏高、< −30 疲劳明显偏高。'
+      + '\n数据源里「疲劳风险 / 建议节奏」两行按相对量（学习疲劳 ÷ 学习负荷）另判，两者判据不同，可以同时出现。'
   }
 })
 
 /* ---------- 预测校准（实证命中率） ---------- */
-/** 预测校准结论（卡头结论常驻，就地派生；无样本时保持说明文案） */
+/** 预测校准结论（卡头结论常驻，就地派生）。
+ *  2026-11-29 文案重设计：零样本不再把整句口径「预测与实际情况的吻合率（非学习者自评）」
+ *  当可见读数——可见行给短结论，口径留在 title（与全站卡头「读数 + 悬停口径」同款）。 */
 const calibConclusion = computed(() => {
   const s = predictionCalib.value?.stats
-  if (!s || !(s.total > 0)) return CALIB_META_TITLE
+  if (!s || !(s.total > 0)) return '暂无预测记录'
   const pct = (r: number | null | undefined) => (r != null ? `${Math.round(r * 100)}%` : '—')
   return `卡壳 ${pct(s.stallHitRate)} · 基调 ${pct(s.toneHitRate)} · n=${s.total}`
 })
@@ -4006,18 +4018,40 @@ const memoryRowsFiltered = computed(() => {
   return sortMemRows([...base])
 })
 /** 卡头不再报状态分档（2026-10-23 走查：同一组计数已由工具栏 pills 承担，卡头复读一遍）；
-    只留作用域标注——它不是页级开关的复读：记忆块按用户级、跨全部路径，与页内「路径范围」
-    无关，读错会漏掉在另一条路径学过的概念。
-    2026-11-01 外部评审 P1：光写「跨全部路径」放在一个刚被上面下拉框收窄成「当前路径」的
-    页面上，会被读成两者打架（「筛选器限定当前路径，表格却写跨全部路径」）。把「与上方
-    路径范围无关」这层直接写进可见文案，而不是只留在悬停说明里。 */
+    只留作用域短标。2026-11-29 文案重设计：口径解释（仅统计该路径 / 旧快照按学员统计）
+    移进 title 悬停，可见行与概念卡同一款「读数 + 作用域短标」。
+    2026-11-01 外部评审 P1 的「可见文案要写明与路径范围无关」针对旧实现（表格确实全局）；
+    现表格已按页级路径收窄（c5fb795e），短标 + title 不再自相矛盾。 */
 const memMetaText = computed(() => {
   if (scopePathId.value && ledgerHasSourcePaths.value) {
+    if (scopePathId.value === learnerCurrentPathId.value) return panelScopeNote('current-path').label
     const title = pathOptions.value.find((p) => p.id === scopePathId.value)?.title || ''
-    return `${panelScopeNote('path', { pathTitle: title }).label} · 仅统计该路径记忆`
+    return panelScopeNote('path', { pathTitle: title }).label
   }
   // 旧快照没有 sourcePaths：如实回到用户级口径，不假装已按路径筛过。
-  return `${allPathsScope.value.label} · 记忆按学员统计，不随「路径范围」收窄`
+  return allPathsScope.value.label
+})
+const memMetaTitle = computed(() => {
+  if (scopePathId.value && ledgerHasSourcePaths.value) {
+    return '口径：仅统计该路径记忆；其他路径的记录切换上方「路径范围」查看。'
+  }
+  return '口径：旧快照没有路径来源，记忆按学员统计，不随「路径范围」收窄。'
+})
+
+/**
+ * 记忆表空态说明（2026-11-29 管理端走查）：表格按页级路径收窄后，空态仍说
+ * 「该学习者还没有记忆记录」——实测该学员 2 条记录都在另一条路径上，结论直接说错。
+ * 本页签不渲染路径范围控件（SCOPE_TABS 只含画像外的受控页签），所以空态要同时
+ * 交代「是当前路径没有」和「别的路径还有几条」，并给出可切换的入口。
+ */
+const memoryEmptyDesc = computed(() => {
+  const scoped = !!scopePathId.value && ledgerHasSourcePaths.value
+  if (!scoped) return '该学习者还没有记忆记录，完成教学回合后自动生成。'
+  const otherCount = Math.max(0, memoryTraces.value.length - memoryPaneRows.value.length)
+  if (otherCount > 0) {
+    return `当前路径暂无记忆记录；该学员在其他路径还有 ${otherCount} 条记忆记录，可到「证据」页签切换路径范围查看。`
+  }
+  return '当前路径还没有记忆记录，完成该路径的教学回合后自动生成。'
 })
 
 const trendText = computed(() => (d.value?.trend === 'up' ? '↗ 上升' : d.value?.trend === 'down' ? '↘ 下降' : '→ 稳定'))

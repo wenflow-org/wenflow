@@ -212,7 +212,7 @@ ${p.user?.email}` : (p.user?.name || '—')">{{ p.user?.name || '—' }}</strong
                 <span v-else class="mk-na">—</span>
               </td>
               <td v-if="!hiddenCols.has('progress')">
-                <div class="oc-progress">
+                <div class="oc-progress" :title="PROGRESS_SCOPE_HINT">
                   <span class="mk-minibar"><span class="mk-minibar__fill" :data-tone="progressTone(p)" :style="{ width: progressPct(p) + '%' }"></span></span>
                   <span class="oc-progress__num">{{ progressPct(p) }}%</span>
                   <span class="oc-progress__count mk-cell-sub">{{ progressCount(p) }}</span>
@@ -528,9 +528,12 @@ const progressPct = (p: PathRow) => {
   if (!p.totalMilestones) return 0
   return Math.min(100, Math.round((p.completedMilestones / p.totalMilestones) * 100))
 }
-/* 进度分母读数与百分比同口径（P1-2）：有子任务计数显示 子任务完成数，否则退里程碑 */
+/* 进度分母读数与百分比同口径（P1-2）：有子任务计数显示 子任务完成数，否则退里程碑。
+   2026-11-29 运营走查：补「已生成」限定——渐进式路径后续阶段尚未生成，分母会随生成变大；
+   学员端「整体进度」按全部阶段加权，同一路径会比这里的「已生成任务」百分比小。 */
+const PROGRESS_SCOPE_HINT = '按已生成的子任务计算（后续阶段生成后分母会增加）；学员端「整体进度」按全部阶段加权，数值通常更小'
 const progressCount = (p: PathRow) =>
-  p.totalTasks ? `${p.completedTasks ?? 0}/${p.totalTasks}` : `${p.completedMilestones}/${p.totalMilestones}`
+  p.totalTasks ? `${p.completedTasks ?? 0}/${p.totalTasks} 已生成` : `${p.completedMilestones}/${p.totalMilestones} 里程碑`
 /* 进度条三态（P2）：100% = 绿（ok）/ 失败 = 红（bad）/ 其余（含进行中）= 默认中性蓝——
    此前进行中一律琥珀（warn），满屏琥珀稀释真异常，也读不出「快好了」。 */
 const progressTone = (p: PathRow) => {

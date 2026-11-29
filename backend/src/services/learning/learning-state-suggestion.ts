@@ -104,7 +104,7 @@ export function buildDisplaySuggestion(metrics: LearningStateDisplayMetrics): Le
     mainAction = '继续当前学习节奏，保持稳定';
   }
 
-  // 3. 长期训练负荷建议（KTL 是负荷，高=负荷重，不解读为掌握水平）
+  // 3. 长期学习负荷建议（KTL 是负荷，高=负荷重，不解读为掌握水平）
   let growthAdvice: { status: string; message: string };
   if (!verdict.mature) {
     growthAdvice = {
@@ -114,22 +114,22 @@ export function buildDisplaySuggestion(metrics: LearningStateDisplayMetrics): Le
   } else if (ktl >= 70) {
     growthAdvice = {
       status: 'warning',
-      message: '长期训练负荷较高，注意休息与巩固'
+      message: '长期学习负荷较高，注意休息与巩固'
     };
   } else if (ktl >= 50) {
     growthAdvice = {
       status: 'normal',
-      message: '长期训练负荷中等，保持当前节奏'
+      message: '长期学习负荷中等，保持当前节奏'
     };
   } else if (ktl >= 30) {
     growthAdvice = {
       status: 'info',
-      message: '长期训练负荷较低，可适当增加学习量'
+      message: '长期学习负荷较低，可适当增加学习量'
     };
   } else {
     growthAdvice = {
       status: 'info',
-      message: '长期训练负荷很低，建议逐步增加学习投入'
+      message: '长期学习负荷很低，建议逐步增加学习投入'
     };
   }
 

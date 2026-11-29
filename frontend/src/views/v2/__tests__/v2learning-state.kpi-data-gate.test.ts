@@ -125,7 +125,7 @@ describe('学习状态页数据门（#41）', () => {
     const text = w.text();
     expect(w.find('.state__hero').exists()).toBe(true);
     expect(text).toContain('还没有可分析的学习记录');
-    expect(text).toContain('完成一次学习后，这里会出现训练负荷曲线、AI 建议与掌握分布。');
+    expect(text).toContain('完成一次学习后，这里会出现学习负荷曲线、AI 建议与掌握分布。');
     expect(text).toContain('去开始学习');
     /* 碎片空卡退场：AI 建议卡 / 趋势图空壳 / 三张 0 值 KPI */
     expect(w.find('.advisory').exists()).toBe(false);

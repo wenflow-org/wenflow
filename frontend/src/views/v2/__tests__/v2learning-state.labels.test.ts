@@ -1,6 +1,6 @@
 /**
  * V2LearningState（P3-3：学习状态英文内部指标词直出）回归测试：
- * 指标卡/图例/区间说明必须为中文标签（训练负荷/疲劳度/整体状态），不出现 fitness/fatigue/form 英文直出。
+ * 指标卡/图例/区间说明必须为中文标签（学习负荷/学习疲劳/整体状态），不出现 fitness/fatigue/form 英文直出。
  * 口径：后端 /state/trends 权威数据（LSS/KTL/LF/LSB，与指标卡同源），前端不再自算。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -68,10 +68,10 @@ describe('V2LearningState 中文指标标签（P3-3）', () => {
     getMock.mockReset();
   });
 
-  it('状态四项全中文标签：整体状态/学习压力/训练负荷/疲劳程度（2026-11-05 改 2×2 网格）', async () => {
+  it('状态四项全中文标签：整体状态/学习压力/学习负荷/学习疲劳（2026-11-05 改 2×2 网格）', async () => {
     const w = await mountState();
     const labels = w.findAll('.vitals__item small').map((n) => n.text());
-    expect(labels).toEqual(['整体状态', '学习压力', '训练负荷', '疲劳程度']);
+    expect(labels).toEqual(['整体状态', '学习压力', '学习负荷', '学习疲劳']);
   });
 
   it('指标即图例：四项各带圆点，独立图例行不再重复指标名（2026-11-05 屏效比）', async () => {
@@ -86,7 +86,7 @@ describe('V2LearningState 中文指标标签（P3-3）', () => {
     expect(dots[3]).toContain('ff-dot--fatigue');
     // 图例只剩它独有的虚线阈值说明；指标名不再出现第二遍
     const legend = w.find('.ff-legend');
-    expect(legend.text()).not.toContain('训练负荷');
+    expect(legend.text()).not.toContain('学习负荷');
     expect(legend.text()).not.toContain('疲劳度');
   });
 

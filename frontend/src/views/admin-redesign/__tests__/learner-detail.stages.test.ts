@@ -832,8 +832,8 @@ describe('LearnerDetail 路径视角（页级作用域开关）', () => {
     expect(w.find('#ld-scope-path').exists()).toBe(false);
     const meta = w.find('#ld-panel-memory .mk-card__meta');
     expect(meta.text()).toContain('跨全部路径');
-    // 2026-10-22 用户裁定：作用域由短标表达，卡头不再挂长释
-    expect(meta.attributes('title')).toBeUndefined();
+    // 2026-10-22 用户裁定：作用域由短标表达；2026-11-29 文案重设计后口径说明统一挂 title
+    expect(meta.attributes('title')).toContain('按学员统计');
   });
 
   it('图谱不吃自带的路径轨（作用域已由页级接管，避免一屏两个同义控件）', async () => {
@@ -1163,8 +1163,9 @@ describe('LearnerDetail 概念卡作用域与分档名（P1-2）', () => {
       const meta = card!.find('.mk-card__meta').text();
       expect(meta).toContain('4 个概念');
       expect(meta).toContain('跨全部路径');
-      expect(meta).toContain('按学员统计');
       expect(meta).not.toContain('当前路径');
+      // 2026-11-29 文案重设计：口径解释（按学员统计）移到 title 悬停
+      expect(card!.find('.mk-card__meta').attributes('title')).toContain('按学员统计');
       w.unmount();
     } finally {
       if (origDetail) detailMock.mockImplementation(origDetail);
@@ -1186,7 +1187,8 @@ describe('LearnerDetail 概念卡作用域与分档名（P1-2）', () => {
       expect(card, '概念信号与背景卡应存在').toBeTruthy();
       const meta = card!.find('.mk-card__meta').text();
       expect(meta).toContain('跨全部路径');
-      expect(meta).toContain('按学员统计');
+      // 2026-11-29 文案重设计：口径解释（按学员统计）移到 title 悬停
+      expect(card!.find('.mk-card__meta').attributes('title')).toContain('按学员统计');
       expect(card!.findAll('.ld-sig-tier strong').map((s) => s.text())).toEqual([
         '已掌握 1',
         '进行中 1',
@@ -1603,7 +1605,10 @@ describe('LearnerDetail 多路径作用域：概念与叙述按路径收窄', ()
       expect(card, '概念信号与背景卡应存在').toBeTruthy();
       const text = card!.text();
       expect(text).toContain('2 个概念');
-      expect(text).toContain('仅统计该路径概念');
+      // 2026-11-29 文案重设计：可见行 = 读数 + 作用域短标；口径进 title
+      expect(text).toContain('2 个概念 · 当前路径');
+      expect(text).not.toContain('仅统计该路径概念');
+      expect(card!.find('.mk-card__meta').attributes('title')).toContain('只统计已进入教学的概念');
       expect(text).not.toContain('闭包');
       // 四档：变量→已掌握、递归→进行中、另一条路径的闭包被排除
       expect(card!.findAll('.ld-sig-tier strong').map((s) => s.text())).toEqual([
@@ -1611,6 +1616,44 @@ describe('LearnerDetail 多路径作用域：概念与叙述按路径收窄', ()
       ]);
       // 概念密度表同样只剩 2 行
       expect(w.findAll('#ld-panel-evidence .ld-bar:not(.ld-bar--head)').length).toBe(2);
+      w.unmount();
+    } finally {
+      if (origDetail) detailMock.mockImplementation(origDetail);
+      routeQuery.tab = 'sessions';
+    }
+  });
+
+  it('记忆空态不再把「当前路径没有」说成「该学习者没有」：另一条路径有记录时给出条数与切换入口', async () => {
+    const detailMock = vi.mocked(liveGetLearnerDetail);
+    const origDetail = detailMock.getMockImplementation();
+    setActivePinia(createPinia());
+    routeQuery.tab = 'memory';
+    listSessions.mockReset().mockResolvedValue({ data: { data: { items: [] } } });
+    listPaths.mockReset().mockResolvedValue({
+      data: { data: { paths: [{ id: 'lp1', title: '心理学路径', status: 'active', updatedAt: new Date().toISOString() }] } },
+    });
+    detailMock.mockResolvedValue(scopedDetail() as never);
+    getMemoryTraces.mockResolvedValue([
+      {
+        conceptKey: '闭包', label: '闭包', masteryScore: 0.5, stability: 'stable',
+        extractionCount: 1, lastSeenAt: new Date().toISOString(), fsrsStability: 5,
+        fsrsDifficulty: 5, ktMasteryEma: null, dueAt: new Date(Date.now() + 86400000).toISOString(),
+        retrievability: 0.9, updatedAt: new Date().toISOString(),
+      },
+    ]);
+    try {
+      const w = await mountLd([]);
+      const pane = w.find('#ld-panel-memory');
+      // 表格按当前路径（lp1）收窄：闭包只在 lp2 → 表为空
+      expect(pane.find('.mk-table').exists()).toBe(false);
+      // 卡头如实标注作用域，空态说明指向另一条路径
+      // 2026-11-29 文案重设计：可见行=短标（当前路径），口径进 title
+      expect(pane.find('.mk-card__meta').text()).toContain('当前路径');
+      expect(pane.find('.mk-card__meta').attributes('title')).toContain('仅统计该路径记忆');
+      const empty = pane.text();
+      expect(empty).not.toContain('该学习者还没有记忆记录');
+      expect(empty).toContain('其他路径还有 1 条记忆记录');
+      expect(empty).toContain('证据');
       w.unmount();
     } finally {
       if (origDetail) detailMock.mockImplementation(origDetail);
@@ -1749,7 +1792,8 @@ describe('LearnerDetail 多路径作用域：记忆表按路径概念收窄', ()
       const rows = w.findAll('#ld-panel-memory tbody tr');
       expect(rows.length).toBe(2);
       expect(rows.map((r) => r.text()).join(' ')).not.toContain('闭包');
-      expect(w.find('#ld-panel-memory .mk-card__meta').text()).toContain('仅统计该路径记忆');
+      expect(w.find('#ld-panel-memory .mk-card__meta').text()).toContain('当前路径');
+      expect(w.find('#ld-panel-memory .mk-card__meta').attributes('title')).toContain('仅统计该路径记忆');
       w.unmount();
     } finally {
       if (origDetail) detailMock.mockImplementation(origDetail);

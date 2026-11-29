@@ -351,7 +351,7 @@ ${r.email}` : r.name">{{ r.name }}</strong>
             </label>
             <label class="mk-field">
               <span class="mk-field__label">提醒内容</span>
-              <textarea v-model="interveneBody" class="mk-field__textarea" rows="3" placeholder="例如：检测到疲劳度偏高，建议休息后继续学习"></textarea>
+              <textarea v-model="interveneBody" class="mk-field__textarea" rows="3" placeholder="例如：检测到学习疲劳偏高，建议休息后继续学习"></textarea>
             </label>
           </div>
           <div class="mk-modal__foot">
@@ -533,7 +533,7 @@ function openIntervene(r: Row) {
     interveneBody.value = '你还没有开始第一个学习目标。可以从建立一次目标对话开始，我们会据此为你生成学习路径。'
     return
   }
-  interveneTitle.value = r.fatigue === '高' ? '学习状态提醒：疲劳度偏高' : '学习状态提醒'
+  interveneTitle.value = r.fatigue === '高' ? '学习状态提醒：学习疲劳偏高' : '学习状态提醒'
   interveneBody.value = r.risk
     ? `检测到学习状态需关注：${r.risk}。建议调整学习节奏或补充练习。`
     : r.fatigue === '中'
@@ -541,7 +541,7 @@ function openIntervene(r: Row) {
          又把常态说成异常事件，改说节奏建议。 */
       ? '近期学习节奏偏满，建议适当休息后继续学习。'
       : r.fatigue !== '低'
-        ? '疲劳度偏高，建议适当休息后继续学习。'
+        ? '学习疲劳偏高，建议适当休息后继续学习。'
         : '希望保持当前学习节奏，如有困难可随时反馈。'
 }
 /** 本列只展示一条在学路径：>1 时给出「共 N 条路径」角标（后端 activePathCount） */

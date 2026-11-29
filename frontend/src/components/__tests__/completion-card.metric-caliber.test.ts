@@ -2,8 +2,8 @@
  * 完课卡「长期状态四维」的 KTL 口径（2026-10-14 用户令「统一一下」）。
  *
  * 背景：同一个数在两处结论相反——学习端把长期 `stateUpdate.ktl` 叫「KTL 知识掌握」并判**高=好（绿）**，
- * 管理端按后端定义（Knowledge Training Load 训练负荷）判**高=坏（红）**。
- * 后端语义：长期 ktl = 训练负荷（高=负荷重）；而**会话级** `evaluation.sessionKtl`
+ * 管理端按后端定义（Knowledge Training Load 学习负荷）判**高=坏（红）**。
+ * 后端语义：长期 ktl = 学习负荷（高=负荷重）；而**会话级** `evaluation.sessionKtl`
  * = 本节知识获得质量（high=好），两者同名不同义——本用例同时锁住"会话级不跟着翻"。
  */
 import { describe, expect, it } from 'vitest';
@@ -61,13 +61,13 @@ function card(w: ReturnType<typeof mountCard>, key: string) {
   return null;
 }
 
-describe('长期状态四维：KTL = 训练负荷（高=坏）', () => {
-  it('标签是「KTL 训练负荷」而非「知识掌握」，且高值不给 good', () => {
+describe('长期状态四维：KTL = 学习负荷（高=坏）', () => {
+  it('标签是「KTL 学习负荷」而非「知识掌握」，且高值不给 good', () => {
     const w = mountCard();
     const ktl = card(w, 'KTL');
     expect(ktl, '长期四维应含 KTL 卡').toBeTruthy();
-    expect(ktl!.label).toBe('KTL 训练负荷');
-    expect(ktl!.desc).toContain('训练负荷');
+    expect(ktl!.label).toBe('KTL 学习负荷');
+    expect(ktl!.desc).toContain('学习负荷');
     // 7.8 属高负荷：必须不是 good（原先 getSimpleLevel 会判 高/good）
     expect(ktl!.tone).not.toBe('good');
     expect(ktl!.tone).toBe('warn');

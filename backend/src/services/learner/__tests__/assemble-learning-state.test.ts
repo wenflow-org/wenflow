@@ -241,3 +241,66 @@ describe('assembleLearningState · 进度口径统一到主路径（#188）', ()
     expect(assembled!.learningState.time.completionRate).toBe('25.0');
   });
 });
+
+/**
+ * 2026-11-29 生命周期走查：多路径下「上节总结」不得跨路径借用。
+ * 旧实现主路径无会话时回退 sessions[0]（用户最近一条，可能属于另一条路径），
+ * dashboard 问候因此把别的路径的课后总结当成本路径「上节」，拼出
+ * 「上节刚把有氧呼吸…今天拆 SQL」这种不存在的连续性。
+ */
+describe('assembleLearningState · 上节总结不跨路径（多路径不串味）', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    prisma.users.findUnique.mockResolvedValue({ id: 'u1', name: 'U', xp: 100 });
+    prisma.learning_paths.findFirst.mockResolvedValue(null);
+    prisma.subtasks.findMany.mockResolvedValue([]);
+    refresh.mockResolvedValue({ knowledgeMemory: { globalSignals: {} } });
+  });
+
+  it('主路径没有会话时返回 null，不借用另一条路径的最近总结', async () => {
+    prisma.learning_paths.findMany.mockResolvedValue([pathRow('p1', 'active'), pathRow('p2', 'active')]);
+    prisma.teaching_sessions.findMany.mockResolvedValue([
+      {
+        id: 's2',
+        learningPathId: 'p2',
+        duration: 8,
+        startTime: NOW,
+        endTime: NOW,
+        updatedAt: NOW,
+        status: 'completed',
+        wrapup: JSON.stringify({ summary: '另一条路径的上节总结' }),
+        advisory: null,
+        messages: null,
+        teachingState: null,
+      },
+    ]);
+
+    const assembled = await assembleLearningState('u1', { snapshotScope: 'global' });
+
+    expect(assembled!.primaryPath?.id).toBe('p1');
+    expect(assembled!.sessionWrapup).toBeNull();
+  });
+
+  it('老会话没有 learningPathId 且只有一条路径时仍沿用（不误伤单路径用户）', async () => {
+    prisma.learning_paths.findMany.mockResolvedValue([pathRow('p1', 'active')]);
+    prisma.teaching_sessions.findMany.mockResolvedValue([
+      {
+        id: 's1',
+        learningPathId: null,
+        duration: 8,
+        startTime: NOW,
+        endTime: NOW,
+        updatedAt: NOW,
+        status: 'completed',
+        wrapup: JSON.stringify({ summary: '老会话总结' }),
+        advisory: null,
+        messages: null,
+        teachingState: null,
+      },
+    ]);
+
+    const assembled = await assembleLearningState('u1', { snapshotScope: 'global' });
+
+    expect(assembled!.sessionWrapup).toEqual({ summary: '老会话总结' });
+  });
+});

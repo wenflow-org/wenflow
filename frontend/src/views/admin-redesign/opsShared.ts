@@ -119,6 +119,11 @@ export interface PanelScopeNote {
   title: string
 }
 
+/* 卡头元信息统一款（2026-11-29 文案重设计，全站口径）：
+   可见 = 「主读数 · 作用域短标」；口径解释（仅统计… / 不随…收窄 /（括号补充语））
+   一律挂到同一 span 的 title 上，不进可见行——同一行不允许出现两个同类限定
+   （如「路径 X」+「仅统计该路径…」），读数与解释分两层。 */
+
 export function panelScopeNote(scope: PanelScope, opts: { pathTitle?: string | null } = {}): PanelScopeNote {
   const named = (opts.pathTitle || '').trim()
   if (scope === 'current-path') {

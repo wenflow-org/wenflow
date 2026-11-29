@@ -701,6 +701,9 @@ async function save(status: Status) {
   if (!d || saving.value) return
   saving.value = true
   saveError.value = ''
+  // 2026-11-29 运营走查：待处理计数按「本次状态迁移」增减，不能再用当前（可能已筛选的）
+  // rows 重算——筛到「已解决」时 rows 里没有 new 行，重算会把宿主角标误清零。
+  const prevStatus = d.status
   try {
     await adminFeedbackApi.update(d.id, { status, internalNote: noteDraft.value.trim() || null })
     d.status = status
@@ -708,7 +711,9 @@ async function save(status: Status) {
     const row = rows.value.find((x) => x.id === d.id)
     if (row) row.status = status
     if (status === 'resolved' || status === 'dismissed') detail.value = null
-    pendingCount.value = rows.value.filter((x) => x.status === 'new').length
+    if (prevStatus !== status && (prevStatus === 'new' || status === 'new')) {
+      pendingCount.value = Math.max(0, pendingCount.value + (status === 'new' ? 1 : -1))
+    }
     toast.success(`已标记为${statusLabel(status)}`)
   } catch (e) {
     saveError.value = `处理失败：${errMsg(e)}。状态未改变，可重试。`
