@@ -10,7 +10,7 @@
  *  2) 窄画布阈值收到 8——18 概念必须落进「只标枢纽」档。
  */
 import { describe, expect, it } from 'vitest';
-import { isDenseLabelGraph } from '../MkGraph.vue';
+import { isDenseLabelGraph, labelZoomThreshold } from '../MkGraph.vue';
 
 describe('MkGraph 标签密度：窄画布更早进「只标枢纽」档', () => {
   it('宽画布阈值保持 18（桌面行为不变）', () => {
@@ -28,5 +28,22 @@ describe('MkGraph 标签密度：窄画布更早进「只标枢纽」档', () =>
     for (const n of [0, 1, 8, 9, 18, 19, 40, 76]) {
       if (isDenseLabelGraph(n, false)) expect(isDenseLabelGraph(n, true)).toBe(true);
     }
+  });
+
+  it('窄屏密集档全览（zoom=1）不批量出字，放大到 1.2 才放开', () => {
+    expect(labelZoomThreshold(18, true)).toBe(1.2);
+    expect(1 >= labelZoomThreshold(18, true)).toBe(false);
+    expect(1.2 >= labelZoomThreshold(18, true)).toBe(true);
+  });
+
+  it('宽屏小图与窄屏稀疏图维持 0.85 档', () => {
+    expect(labelZoomThreshold(18, false)).toBe(0.85);
+    expect(labelZoomThreshold(8, true)).toBe(0.85);
+    expect(labelZoomThreshold(9, true)).toBe(1.2);
+  });
+
+  it('大图档不被窄屏规则覆盖（仍要 1.35）', () => {
+    expect(labelZoomThreshold(60, true)).toBe(1.35);
+    expect(labelZoomThreshold(76, false)).toBe(1.35);
   });
 });

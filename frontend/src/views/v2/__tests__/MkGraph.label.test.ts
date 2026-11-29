@@ -59,7 +59,10 @@ describe('知识图谱：节点标签可辨认性', () => {
     expect(source, '大图节点数阈值丢了').toContain('const LARGE_GRAPH_NODES = 60');
     expect(source, '大图出标签的缩放档丢了').toContain('const LARGE_GRAPH_LABEL_ZOOM = 1.35');
     expect(source, '大图低倍应整屏收标').toContain(
-      'return zoom >= (lastGraphNodeCount >= LARGE_GRAPH_NODES ? LARGE_GRAPH_LABEL_ZOOM : ZOOM_LABEL_OFF)'
+      'return zoom >= labelZoomThreshold(lastGraphNodeCount, isNarrow.value)'
+    );
+    expect(source, '窄屏密集档要在全览收标、放大到 1.2 再出字').toContain(
+      'if (narrow && isDenseLabelGraph(nodeCount, true)) return 1.2'
     );
     expect(source, '首帧标签开关未走分级判据').toContain('show: labelsOnAt(initialZoom)');
     expect(source, 'roam 档只重建 option（局部改 series 会画丢节点符号）').toContain(

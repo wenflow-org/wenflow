@@ -71,6 +71,26 @@ export function isDenseLabelGraph(nodeCount: number, narrow: boolean): boolean {
   return nodeCount > (narrow ? DENSE_LABEL_NODES_NARROW : DENSE_LABEL_NODES)
 }
 
+/** 缩放低于该值视为「字已经挤不开」档：小图整屏收标，放大恢复常显 */
+export const ZOOM_LABEL_OFF = 0.85
+/** 大图（全部路径/多路径并集）的全览档：节点数到这一步，低倍率下一个标签都不画 */
+export const LARGE_GRAPH_NODES = 60
+export const LARGE_GRAPH_LABEL_ZOOM = 1.35
+
+/**
+ * 该缩放档是否该批量显示标签。
+ *
+ * 窄屏 9 个节点起（isDenseLabelGraph 的窄屏阈值）全览不再画标签：345px 宽画布上
+ * 标签盒彼此挤压，hideOverlap 只管标签↔标签、管不到压在节点上的字，实测仍会糊成
+ * 一团；先只画点线，点/悬停由 emphasis 单点出字，放大到 1.2 再批量放出。
+ * 大图（≥60）沿用原 1.35 档；宽屏小图仍 0.85。
+ */
+export function labelZoomThreshold(nodeCount: number, narrow: boolean): number {
+  if (nodeCount >= LARGE_GRAPH_NODES) return LARGE_GRAPH_LABEL_ZOOM
+  if (narrow && isDenseLabelGraph(nodeCount, true)) return 1.2
+  return ZOOM_LABEL_OFF
+}
+
 /** 点本体命中的最小半尺寸：小节点（12~15px）画出来就是一颗豆，容差之外不再给 */
 export const MIN_SYMBOL_HALF = 8
 
@@ -208,15 +228,6 @@ watch(
     render()
   }
 )
-/** 缩放低于该值视为「字已经挤不开」档：小图整屏收标，放大恢复常显 */
-const ZOOM_LABEL_OFF = 0.85
-/**
- * 大图（全部路径/多路径并集）的全览档：节点数到这一步，整屏标签必然糊成灰字，
- * 所以低倍率下**一个标签都不画**，只留点和连线；悬停单点由 emphasis 标签兜底，
- * 放大到 LARGE_GRAPH_LABEL_ZOOM 以上再批量放出。
- */
-const LARGE_GRAPH_NODES = 60
-const LARGE_GRAPH_LABEL_ZOOM = 1.35
 /** 上一轮标签显示档（all / none）：同一档内的平移缩放不重复重建 */
 let lastLabelZoomMode = ''
 /** 最近一次 buildOption 的可见节点数：roam 时判大图/小图的标签档 */
@@ -245,9 +256,11 @@ const TOUCH_CLICK_GUARD_MS = 700
 /** 每个节点符号的半个尺寸（buildOption 烘焙）：命中判据与画出来的点同源，不另估一套 */
 let lastSymbolHalf = new Map<string, number>()
 
-/** 该缩放档是否该批量显示标签：大图要放大到 1.35，小图 0.85 即可 */
+/**
+ * 该缩放档是否该批量显示标签（阈值规则见模块作用域的 labelZoomThreshold）。
+ */
 function labelsOnAt(zoom: number): boolean {
-  return zoom >= (lastGraphNodeCount >= LARGE_GRAPH_NODES ? LARGE_GRAPH_LABEL_ZOOM : ZOOM_LABEL_OFF)
+  return zoom >= labelZoomThreshold(lastGraphNodeCount, isNarrow.value)
 }
 
 /**
