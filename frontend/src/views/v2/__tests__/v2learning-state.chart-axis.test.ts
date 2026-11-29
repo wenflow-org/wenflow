@@ -64,17 +64,14 @@ describe('学习状态趋势图反挤压（2026-10-08 用户：容易挤压）',
     expect(bottom, '图区下方没有留白，末刻度会压到信息行').toBeGreaterThanOrEqual(8);
   });
 
-  it('阈值文字不再浮在图内（自带 surface 底会压住曲线），改为图例里的虚线项', () => {
+  it('分档说明收进 ⓘ：图内/图下不再铺阈值文字或图例行', () => {
     expect(flat, '阈值标签又回到图内浮层了').not.toContain('.ff-zonetag');
     expect(flat, '阈值标签容器又回到图内浮层了').not.toContain('.ff-zones');
-    expect(flat, '图内不该再有阈值标签节点').not.toContain('class="ff-zonetag"');
-    expect(flat, '图例里缺少阈值项').toContain('.ff-legend__zone');
-    // 分隔符必须是 DOM 真实文本：::before 生成内容不进 DOM，读屏会念成连读。
-    // 2026-11-24：独立「·」元素会在 390 折到第二行行首，改为档位末尾的「、」。
-    expect(flat, '阈值分隔符又退回 ::before 了').not.toContain('b + b::before');
-    expect(flat, '阈值分隔符又用独立元素串排了').not.toContain('ff-legend__sep');
-    expect(flat, '阈值档位缺少 DOM 内分隔符').toContain('精力充沛、');
-    // 虚线本体留在图内（保留信息）
-    expect(flat).toContain('ff-zone');
+    expect(flat, '常驻图例行又回来了').not.toContain('.ff-legend');
+    expect(flat, 'ⓘ 里缺少分档说明').toContain('疲劳÷负荷');
+    expect(flat, 'ⓘ 里缺少档位文案').toContain('精力充沛');
+    // 2026-11-29：分档改相对量后，图内固定 20/40 虚线撤除（低负荷阶段会把健康状态画进休息区）
+    expect(flat, '固定阈值线又回到图内了').not.toContain("v-for=\"z in zoneLines\"");
+    expect(flat, '固定阈值线的样式还在').not.toContain('.ff-zone {');
   });
 });

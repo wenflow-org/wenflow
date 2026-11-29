@@ -14,7 +14,7 @@
  */
 
 export const AGENT_LABEL: Record<string, string> = {
-  'skill:path-planning': '生成学习路径',
+  'skill:path-planning': '生成路径',
   'skill:goal-conversation': '目标澄清对话',
   'skill:teaching-turn': '课堂互动处理',
   'skill:teaching-peer-reinforcement': '伴学回应',

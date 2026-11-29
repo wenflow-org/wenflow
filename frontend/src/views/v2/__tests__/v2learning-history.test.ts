@@ -12,13 +12,17 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const getMock = vi.hoisted(() => vi.fn());
+const routeQuery = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 
 vi.mock('@/utils/api', () => ({ default: { get: getMock } }));
 // 页面已收进个人中心壳：壳负责导航/页头/页脚，测试只关心页面内容，用透传 slot 的桩替掉
 vi.mock('@/components/user/CapabilityShell.vue', () => ({ default: { template: '<div><slot /></div>' } }));
 // 空态主行动走 useRouter().push('/dashboard')（2026-11-11）：裸驱动需给 router 桩，
 // 否则每次 mount 都会打印 injection "Symbol(router)" not found
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRoute: () => ({ query: routeQuery.value }),
+}));
 
 import V2LearningHistory from '../V2LearningHistory.vue';
 
@@ -75,6 +79,18 @@ async function mountHistory(sessions: unknown[] = SESSIONS) {
 describe('V2LearningHistory', () => {
   beforeEach(() => {
     getMock.mockReset();
+    routeQuery.value = {};
+  });
+
+  it('支持学习台日历带 ?date= 进来直接筛选当天', async () => {
+    const d = new Date();
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    routeQuery.value = { date: key };
+    const w = await mountHistory([
+      { id: 's-today', taskId: 't-today', taskTitle: '今天的任务', status: 'completed', startTime: d.toISOString(), durationMinutes: 10 },
+    ]);
+    expect(w.find('.month__filter').text()).toContain('只看');
+    expect(w.text()).toContain('今天的任务');
   });
 
   it('状态标签人话化（含「已超时→中断未完成」「paused→上次停在这里」）', async () => {
@@ -91,6 +107,31 @@ describe('V2LearningHistory', () => {
     expect(w.findAll('.history__restart').length).toBe(2);
     // 只有 s1(completed 且有 wrapup) 给「查看反馈」
     expect(w.findAll('.history__feedback').length).toBe(1);
+  });
+
+  it('时长口径与学习状态页一致：≥120 分钟切小时（本月/分组/单行）', async () => {
+    const w = await mountHistory([
+      { id: 'long', taskId: 'tl', taskTitle: '长任务', status: 'completed', startTime: new Date().toISOString(), durationMinutes: 245 },
+    ]);
+    expect(w.find('.month__meta').text()).toContain('本月 4.1 小时');
+    expect(w.find('.history__day-head').text()).toContain('4.1 小时');
+    expect(w.find('.history__item-meta').text()).toBe('4.1 小时');
+    // 不足 2 小时仍按分钟，和学习台/学习状态的门槛一致
+    const short = await mountHistory([
+      { id: 'short', taskId: 'ts', taskTitle: '短任务', status: 'completed', startTime: new Date().toISOString(), durationMinutes: 45 },
+    ]);
+    expect(short.find('.month__meta').text()).toContain('本月 45 分钟');
+    expect(short.find('.history__item-meta').text()).toBe('45 分钟');
+  });
+
+  it('未命名任务不给「继续/重新开始」：没有可识别的学习目标', async () => {
+    const w = await mountHistory([
+      { id: 'u1', taskId: 'tu1', taskTitle: '', status: 'active', startTime: new Date().toISOString(), durationMinutes: 0 },
+      { id: 'u2', taskId: 'tu2', taskTitle: null, status: 'timeout', startTime: new Date().toISOString(), durationMinutes: 10 },
+    ]);
+    expect(w.text()).toContain('未命名任务');
+    expect(w.findAll('.history__resume').length).toBe(0);
+    expect(w.findAll('.history__restart').length).toBe(0);
   });
 
   it('同日同任务的多条会话聚合成一行（带 N 次会话与明细）', async () => {

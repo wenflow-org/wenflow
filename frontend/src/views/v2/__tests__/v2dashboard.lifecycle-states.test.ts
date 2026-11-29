@@ -4,8 +4,8 @@
  * 2. 跨账号 SWR 快照隔离（前账号缓存绝不闪现到切换后的新账号学习台）
  * 3. 路径生成中态（generating 等待卡）
  * 4. 刚建路未开课（active + todo 任务 → 主 CTA「开始学习」、进度条 0%、「这节课还没开始」）
- * 5. 学了半节课退出（active + in_progress + active 会话 → 主 CTA「继续学习」、进度条 50%、当日抽屉区分「进行中」而非「已完成」）
- * 6. 学了 1 节课 / 1 天（active + 1 completed 会话 + 下一节 todo → 「连续 1 天」、最近学习卡、当日抽屉「完成了 1 次学习」）
+ * 5. 学了半节课退出（active + in_progress + active 会话 → 主 CTA「继续学习」、进度条 50%、日历格点击跳当天学习历史）
+ * 6. 学了 1 节课 / 1 天（active + 1 completed 会话 + 下一节 todo → 「连续 1 天」、最近学习卡、日历格跳当天历史）
  * 7. 整条路径学完（allPathDone → 主 CTA「查看学习记录」、隐藏「今天休息」）
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +17,7 @@ const getStats = vi.hoisted(() => vi.fn());
 const getPaths = vi.hoisted(() => vi.fn());
 const getAdaptiveGuidance = vi.hoisted(() => vi.fn());
 const getRetentionProbesDue = vi.hoisted(() => vi.fn());
+const push = vi.hoisted(() => vi.fn());
 const userState = vi.hoisted(() => ({
   user: { id: 'u-fresh', name: '新同学' } as { id?: string; name?: string } | null,
 }));
@@ -43,7 +44,7 @@ vi.mock('@/stores/user', () => ({
   useUserStore: () => userState,
 }));
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push }),
 }));
 vi.mock('../V2Nav.vue', () => ({ default: { template: '<nav class="stub-nav" />' } }));
 vi.mock('../V2Footer.vue', () => ({ default: { template: '<footer class="stub-footer" />' } }));
@@ -54,10 +55,11 @@ interface MountStateOptions {
   paths?: Array<Record<string, unknown>>;
   sessions?: Array<Record<string, unknown>>;
   guidance?: Record<string, unknown> | null;
+  stats?: Record<string, unknown>;
 }
 
 async function mountDashboard(options: MountStateOptions = {}) {
-  getStats.mockResolvedValue({});
+  getStats.mockResolvedValue(options.stats ?? {});
   getPaths.mockResolvedValue(options.paths ?? []);
   getAdaptiveGuidance.mockResolvedValue(options.guidance ?? null);
   getRetentionProbesDue.mockResolvedValue([]);
@@ -107,6 +109,26 @@ describe('学习台全生命周期状态检查', () => {
     getPaths.mockReset();
     getAdaptiveGuidance.mockReset();
     getRetentionProbesDue.mockReset();
+    push.mockReset();
+  });
+
+  it('正面状态收成右上角轻量签，不再占一条通栏 Alert', async () => {
+    const w = await mountDashboard({
+      paths: [makePath()],
+      stats: { state: { ktl: 26.1 }, suggestion: { level: 'optimal', message: '学习状态极佳', action: '继续当前学习节奏' } },
+    });
+    expect(w.find('.state-tag').text()).toContain('状态充沛');
+    expect(w.find('.tip').exists()).toBe(false);
+  });
+
+  it('真实告警仍走通栏，且不重复正向状态签', async () => {
+    const w = await mountDashboard({
+      paths: [makePath()],
+      stats: { state: { ktl: 26.1 }, suggestion: { level: 'warning', message: '疲劳偏高，建议降低难度' } },
+    });
+    expect(w.find('.tip').text()).toContain('疲劳偏高');
+    expect(w.find('.tip').classes()).toContain('tip--warn');
+    expect(w.find('.state-tag').exists()).toBe(false);
   });
 
   it('1. 刚注册新手态：渲染新手引导卡、连续 0 天、无虚假 10 分钟门禁、无最近学习块', async () => {
@@ -208,13 +230,13 @@ describe('学习台全生命周期状态检查', () => {
     // 与今日待办是同一节，不重复渲染「最近学习」卡
     expect(w.find('.recent').exists()).toBe(false);
 
-    // 点开今日格子查看复盘抽屉：半节课退出不应错写成「完成了 1 次学习」
+    // 点日历格 → 跳学习历史并按当天筛选（本页不再维护第二套复盘明细）
     await w.find('.cal__cell--today').trigger('click');
     await flushPromises();
-    const sheetText = w.find('.sheet').text();
-    expect(sheetText).toContain('这一天开始了 1 次学习（进行中）');
-    expect(sheetText).toContain('尚未结课');
-    expect(sheetText).not.toContain('完成了 1 次学习');
+    const d = new Date();
+    const dayKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    expect(push).toHaveBeenCalledWith({ path: '/user/learning-history', query: { date: dayKey } });
+    expect(w.find('.sheet').exists()).toBe(false);
   });
 
   it('6. 学了 1 节课 / 1 天：连续 1 天点亮、最近学习锚点出现、今日推进到第 2 节', async () => {
@@ -255,7 +277,7 @@ describe('学习台全生命周期状态检查', () => {
 
     await w.find('.cal__cell--today').trigger('click');
     await flushPromises();
-    expect(w.find('.sheet').text()).toContain('这一天完成了 1 次学习');
+    expect(push).toHaveBeenCalled();
   });
 
   it('7. 路径全部学完：显示「查看学习记录」，隐藏「今天休息」次入口', async () => {

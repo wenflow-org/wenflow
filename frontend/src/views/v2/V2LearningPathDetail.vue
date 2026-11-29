@@ -223,7 +223,13 @@
                          2026-11-25 走查：待解锁任务不再挂 KC 标签，避免满屏蓝胶囊比任务标题还抢眼；
                          当前任务仍保留（低对比度），让「开始学习」成为唯一焦点。 -->
                     <div v-if="task.kcs && task.kcs.length && taskCls(task) !== 'locked'" class="task__kcs">
-                      <span v-for="kc in task.kcs" :key="kc.kcId" class="task__kc">{{ kc.name }}</span>
+                      <span v-for="kc in task.kcs.slice(0, 3)" :key="kc.kcId" class="task__kc">{{ kc.name }}</span>
+                      <!-- 卡片密度：一节课挂 5–6 个能力单元时整排胶囊比任务标题还长，只留前 3 个 -->
+                      <span
+                        v-if="task.kcs.length > 3"
+                        class="task__kc task__kc--more"
+                        :title="task.kcs.slice(3).map((kc: any) => kc.name).join('、')"
+                      >+{{ task.kcs.length - 3 }}</span>
                     </div>
                   </div>
                   <!-- 任务行（2026-11-06 二次走查·三行压两行）：左「类型 · 资料签」、
@@ -234,7 +240,7 @@
                       <!-- 引用签（v-for 走 materialRefsOf：后端按 sectionId|quote 去重，
                            同一章节的不同引文会并存 → 不去重就连排三颗同名签） -->
                       <button
-                        v-for="(ref, ri) in materialRefsOf(task)"
+                        v-for="(ref, ri) in visibleRefs(task)"
                         :key="ri"
                         type="button"
                         class="material-ref material-ref--inline"
@@ -242,6 +248,12 @@
                         :title="refTitle(ref)"
                         @click="openMaterialRef(ref)"
                       ><svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm8 1.5V8h4.5L14 3.5zM8 12h8v1.5H8V12zm0 4h8v1.5H8V16z"/></svg>{{ refLabel(ref) }}</button>
+                      <!-- 同一节课引用多段原文时，任务行只留前两条；其余条数悬浮可看标题 -->
+                      <span
+                        v-if="hiddenRefs(task).length"
+                        class="material-ref material-ref--more"
+                        :title="hiddenRefs(task).map((ref: any) => refLabel(ref)).join('、')"
+                      >+{{ hiddenRefs(task).length }}</span>
                     </span>
                     <div class="task__ops">
                   <button type="button" v-if="task.id === currentTask?.id && canLearn" class="task__cta" @click="goLearn(task.id)">
@@ -438,6 +450,8 @@
                 <span class="kicker">调整历史</span>
                 <span class="sidecard__chev" :class="{ 'sidecard__chev--open': lineageOpen }">▾</span>
               </button>
+              <!-- 收起态给一行摘要：只留标题时整卡像空卡（走查：展开才发现有内容） -->
+              <p v-if="!lineageOpen && lineagePreview" class="sidecard__preview" :title="lineagePreview">{{ lineagePreview }}</p>
               <div v-show="lineageOpen" class="sidecard__body">
                 <dl v-if="lineageRows.length" class="sidecard__rows">
                   <div v-for="row in lineageRows" :key="row.label" class="sidecard__row">
@@ -595,6 +609,7 @@
                 <small>后续阶段不变</small>
               </button>
               <button
+                v-if="!restScopeEqualsRebuild"
                 type="button"
                 class="adjust-scope__opt"
                 :class="{ 'is-on': adjustScope === 'rest' }"
@@ -604,8 +619,10 @@
                 <small>从第 {{ firstOpenStageNo || '?' }} 阶段起全部重排</small>
               </button>
               <!-- 切到 from 即取第一个可选项：select 所见第一项而 v-model 仍为 null 时，
-                   提交判空会静默降级成「仅当前阶段」，与用户所见错配 -->
+                   提交判空会静默降级成「仅当前阶段」，与用户所见错配。
+                   第 1 阶段零进度时唯一可选起点就是 1，与整条重建重复，故一并收起。 -->
               <button
+                v-if="!restScopeEqualsRebuild"
                 type="button"
                 class="adjust-scope__opt"
                 :class="{ 'is-on': adjustScope === 'from' }"
@@ -686,7 +703,7 @@
                 type="button"
                 class="btn-primary"
                 :class="{ 'btn-primary--off': adjusting || (!adjustText.trim() && adjustMode !== 'rebuild'), 'btn-primary--danger': adjustMode === 'rebuild' && hasLearningProgress }"
-                :disabled="adjusting"
+                :disabled="adjusting || (!adjustText.trim() && adjustMode !== 'rebuild')"
                 @click="submitAdjust"
               >
                 <span v-if="adjusting" class="spinner spinner--sm"></span>
@@ -848,6 +865,11 @@ const materialPreview = ref<{
  */
 const materialRefsOf = (node: any): any[] => dedupeMaterialRefs(node?.materialRefs);
 
+/** 任务行只常驻前两条引用，其余收进 +N（悬浮显示章节名）：一张卡挂四五条引用会挤成两行 */
+const TASK_REF_LIMIT = 2;
+const visibleRefs = (node: any): any[] => materialRefsOf(node).slice(0, TASK_REF_LIMIT);
+const hiddenRefs = (node: any): any[] => materialRefsOf(node).slice(TASK_REF_LIMIT);
+
 /**
  * 「点开查看引用」：只把用户点的那一条摆出来（章节名 + 精引文），不再在侧栏里
  * 拉全文——全文由 openMaterialReader 打开阅读弹窗（2026-11-06 走查 图3/4）。
@@ -987,9 +1009,12 @@ async function load(silent = false) {
         schedulePoll();
       }
     }
-    // 默认展开：第一个未完成的阶段 + 当前阶段
+    // 默认展开：当前未完成且有课表的阶段（含上一个有课阶段作上下文）。
+    // 2026-11-29 用户走查：待解锁阶段（课表还没生成）展开后只有一条与其它阶段
+    // 一模一样的「按表现解锁」灰条，既重复又拉长页面；这类空阶段默认折叠。
     const idx = stages.value.findIndex((s) => stageStatusRaw(s) !== 'done');
-    openStages.value = idx >= 0 ? [...new Set([Math.max(0, idx - 1), idx])] : stages.value.map((_, i) => i);
+    const candidates = idx >= 0 ? [Math.max(0, idx - 1), idx] : stages.value.map((_, i) => i);
+    openStages.value = [...new Set(candidates)].filter((i) => stageTasks(stages.value[i]).length > 0);
     // 回退可用性：有重排快照才显示「回退上次调整」（静默，失败不拦截页面）
     void refreshRollbackAvailability();
     // 学习状态页调控卡「查看建议」直达（2026-09-27）：?adjust=ai 打开调整弹窗的 AI 诊断场景，
@@ -1109,6 +1134,8 @@ const lineageRows = computed(() => {
   if (reason) rows.push({ label: '调整原因', value: reason.length > 60 ? `${reason.slice(0, 60)}…` : reason });
   return rows;
 });
+/** 收起态摘要：调整方式 · 触发来源（有原因时附后），避免整卡只显示标题像空态 */
+const lineagePreview = computed(() => lineageRows.value.map((row) => row.value).join(' · '));
 /** 覆盖式重建（overwrite）的 sourcePathId 就是当前路径自身，自指时不出「查看来源」链接 */
 const lineageSourcePathId = computed(() => {
   const src = typeof lineage.value?.sourcePathId === 'string' ? String(lineage.value.sourcePathId) : '';
@@ -1266,6 +1293,9 @@ const firstOpenStageNo = computed(() => {
   const idx = stages.value.findIndex((s) => stageStatusRaw(s) !== 'done');
   return idx >= 0 ? stageNo(stages.value[idx], idx) : null;
 });
+
+/** 第 1 阶段且零进度时，「从当前阶段改到末尾」等价于整条重建，不再单列一个选项 */
+const restScopeEqualsRebuild = computed(() => (firstOpenStageNo.value ?? 1) === 1 && !hasLearningProgress.value);
 
 /** reshape 范围选择是否可用（需至少存在一个未学阶段，且该阶段无进行中任务） */
 const reshapeScopeUsable = computed(() => stages.value.some((s) => {
@@ -2137,8 +2167,15 @@ function onWindowResize() {
 .stage__no--current { background: var(--blue); color: var(--text-on-primary); box-shadow: 0 0 0 4px color-mix(in srgb, var(--blue) 13%, transparent); }
 .stage__title strong { display: block; font-size: 15px; }
 .stage__title small { display: block; margin-top: 2px; font-size: 12px; color: var(--faint); }
-/* 2026-11-25 走查：折叠态不再堆两行验收细则（展开后再看）。 */
-.stage:not(.stage--open) .stage__title > small { display: none; }
+/* 折叠态保留 1 行概要（2026-11-29 用户走查）：编号 + 标题 + 一行说明 + 右侧状态，
+   不展开也知道这阶段学什么；原先 2026-11-25 的整行隐藏让待解锁阶段只剩一个标题。
+   仍是单行截断，避免两行验收细则把折叠卡重新撑高。 */
+.stage:not(.stage--open) .stage__title > small {
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .stage__prog { font-size: 12px; font-weight: 800; color: var(--muted); }
 .stage--current .stage__prog { color: var(--blue-deep); }
 .stage__chev { color: var(--faint); font-size: 15px; transition: transform .18s ease; justify-self: end; }
@@ -2279,6 +2316,8 @@ function onWindowResize() {
   background: color-mix(in srgb, var(--blue) 5%, transparent);
   border-color: color-mix(in srgb, var(--blue) 15%, transparent);
 }
+/* 「+N」折叠标：同色系但更淡，读作计数而不是第 4 个概念 */
+.task__kc--more { cursor: default; color: var(--faint); background: transparent; border-style: dashed; }
 /* 2026-11-25 走查：交付物从大色块收成一行，不再和右栏/设计意图复读整段 */
 .hero__deliverable {
   margin-top: 12px; display: flex; align-items: baseline; gap: 8px; min-width: 0;
@@ -2396,6 +2435,12 @@ function onWindowResize() {
 .material-ref:hover { background: color-mix(in srgb, var(--blue) 16%, transparent); }
 .material-ref svg { flex: none; opacity: .85; }
 .material-ref:disabled { color: var(--muted); background: var(--line); border-color: transparent; cursor: default; }
+/* 收起的第 3 条起：虚线计数签，和可点的引用签区分开 */
+.material-ref--more {
+  margin: 0; padding: 1px 6px; border: 1px dashed color-mix(in srgb, var(--blue) 22%, transparent);
+  background: transparent; color: var(--faint); font-weight: 600; cursor: default;
+}
+.material-ref--more:hover { background: transparent; }
 /* 引文块（2026-11-06 走查 图3/4）：左竖线 + 浅底，用户最该看的就是这一句 */
 .material-quote {
   margin: 0;
@@ -2619,7 +2664,7 @@ function onWindowResize() {
   color: var(--blue-ink); background: color-mix(in srgb, var(--blue) 10%, transparent);
 }
 .adjust-form__mode-hint--rebuild { color: var(--amber-ink); background: color-mix(in srgb, var(--amber) 14%, transparent); }
-.adjust-form__mode-hint--auto { color: var(--purple-ink); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.adjust-form__mode-hint--auto { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 10%, transparent); }
 .adjust-form__back {
   border: 0; background: transparent; padding: 2px 4px;
   font: inherit; font-size: 12px; font-weight: 600;
@@ -2751,10 +2796,10 @@ function onWindowResize() {
 .adjust-scope__opt small { font-size: 12px; line-height: 1.5; color: var(--faint); }
 .adjust-scope__opt:hover { border-color: color-mix(in srgb, var(--blue) 20%, var(--line)); }
 .adjust-scope__opt.is-on {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--blue) 55%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 12%, transparent);
 }
-.adjust-scope__opt.is-on strong { color: var(--purple-ink); }
+.adjust-scope__opt.is-on strong { color: var(--blue-deep); }
 .adjust-scope__picker {
   margin-top: 8px;
   display: flex;
@@ -2864,6 +2909,13 @@ function onWindowResize() {
    取 --wf-color-danger-dark（#d95054，白字 4.6:1 达 AA）。 */
 .adjust-dialog .btn-primary--danger {
   background: var(--wf-color-danger-dark);
+}
+/* 禁用态（原因未填）用灰底：主蓝压到 55% 透明会被读成「浅蓝可点」，
+   分不清是禁用还是正常主操作（2026-11-29 用户走查）。 */
+.adjust-dialog .btn-primary--off {
+  background: var(--mk-surface-2);
+  color: var(--muted);
+  opacity: 1;
 }
 /* 弹窗内文字已全部令牌化（--muted/--faint/--amber-ink/--ink），随主题自动翻转，暗色逐条覆写退役 */
 [data-theme='dark'] .adjust-form__warn { color: var(--amber-ink); }

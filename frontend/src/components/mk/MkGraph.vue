@@ -107,9 +107,6 @@ export function nearestSymbolHit(
   <div class="mk-graph-wrap">
     <!-- 高度走 CSS 变量：窄屏要在样式层按 ≤720px 档位减半，内联 height 会压过媒体查询 -->
     <div ref="el" class="mk-graph" :style="{ '--mkg-h': height }"></div>
-    <p v-if="isolatedCount > 0" class="mk-graph__note">
-      另有 {{ isolatedCount }} 个概念暂无前置/归属关系，未在图中显示
-    </p>
   </div>
 </template>
 
@@ -136,6 +133,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useIsDark } from '@/composables/useIsDark'
 import { conceptBandOf, hasMasterySignal } from '@/utils/graphSemantics'
 import { wrapGraphLabel } from '@/utils/graphLabel'
+import { layeredGraphPositions } from '@/utils/graphLayout'
 import * as echarts from 'echarts/core'
 import { GraphChart } from 'echarts/charts'
 import { TooltipComponent } from 'echarts/components'
@@ -160,8 +158,23 @@ const props = withDefaults(
     /** 受控选中（宿主侧栏/建议列表选人时点亮画布）：与画布点击双向同步，
         宿主清空（反选、筛选把节点筛掉）时画布也取消压暗 */
     selectedId?: string | null
+    /** 布局：force=力导向（默认，保留给大图/课堂浮窗）；layered=前置依赖从左到右分层 */
+    layout?: 'force' | 'layered'
+    /** 分层布局的右侧预留（像素）：宿主侧栏以浮层盖在画布右侧时，节点不钻到卡片底下 */
+    reserveRight?: number
+    /** 外部悬停联动（侧栏「建议先看」划过时在画布上描边对应节点） */
+    emphasisId?: string | null
   }>(),
-  { height: '520px', theme: undefined, hideIsolated: true, highlightIds: () => [], selectedId: null }
+  {
+    height: '520px',
+    theme: undefined,
+    hideIsolated: true,
+    highlightIds: () => [],
+    selectedId: null,
+    layout: 'force',
+    reserveRight: 0,
+    emphasisId: null
+  }
 )
 
 /* 主题跟随（2026-10-06 审核）：默认原为写死 'light'，不跟随 <html data-theme>——
@@ -195,11 +208,19 @@ watch(
     render()
   }
 )
-/** 最近一次 buildOption 烘焙的关键标签集（枢纽 + 薄弱 + 孤立 + 高亮）：只在缩得很小时保留 */
-let lastLabelWorthy = new Set<string>()
-/** 缩放低于该值视为「字已经挤不开」档：退回关键子集（不再整屏收标），放大恢复常显 */
+/** 缩放低于该值视为「字已经挤不开」档：小图整屏收标，放大恢复常显 */
 const ZOOM_LABEL_OFF = 0.85
-let labelsHiddenByZoom = false
+/**
+ * 大图（全部路径/多路径并集）的全览档：节点数到这一步，整屏标签必然糊成灰字，
+ * 所以低倍率下**一个标签都不画**，只留点和连线；悬停单点由 emphasis 标签兜底，
+ * 放大到 LARGE_GRAPH_LABEL_ZOOM 以上再批量放出。
+ */
+const LARGE_GRAPH_NODES = 60
+const LARGE_GRAPH_LABEL_ZOOM = 1.35
+/** 上一轮标签显示档（all / none）：同一档内的平移缩放不重复重建 */
+let lastLabelZoomMode = ''
+/** 最近一次 buildOption 的可见节点数：roam 时判大图/小图的标签档 */
+let lastGraphNodeCount = 0
 
 /**
  * 节点点击热区半径（§5 2026-11-06 用户定稿：r >= 20px）。
@@ -224,30 +245,34 @@ const TOUCH_CLICK_GUARD_MS = 700
 /** 每个节点符号的半个尺寸（buildOption 烘焙）：命中判据与画出来的点同源，不另估一套 */
 let lastSymbolHalf = new Map<string, number>()
 
+/** 该缩放档是否该批量显示标签：大图要放大到 1.35，小图 0.85 即可 */
+function labelsOnAt(zoom: number): boolean {
+  return zoom >= (lastGraphNodeCount >= LARGE_GRAPH_NODES ? LARGE_GRAPH_LABEL_ZOOM : ZOOM_LABEL_OFF)
+}
+
 /**
- * 缩放跨档收/放节点标签：低于阈值时只留「枢纽 + 薄弱 + 孤立」这一关键子集。
+ * 缩放跨档收/放节点标签：按档重建 option，不改写节点 data。
  *
- * 为什么不能直接全量保留：标签是屏幕像素尺寸（不随 zoom 缩放），画布缩小后点越挤、
- * 字与字必然叠在一起，而且 roam 期间不会重跑 hideOverlap。所以只在缩得很小时退到关键子集，
- * 而不是像以前那样**整张图一个字都不剩**（那会让用户以为「必须点一下才有名字」）。
+ * 为什么不能全量常显：标签是屏幕像素尺寸（不随 zoom 缩放），200 个概念全览时
+ * 点越挤、字与字必然叠成一团灰雾，而且 roam 期间不会重跑 hideOverlap。大图因此
+ * 在低倍只画点线，悬停靠 emphasis 单点出字；放大到可读比例再批量放出。
+ *
+ * ⚠ 不能用 setOption 局部改写 series/data：getOption 回读的节点项被局部合并后，
+ * 符号会丢填充、随 zoom 放大成空心多边形（2026-11-29 实拍）。整张重建由 buildOption
+ * 用同一份原始节点数据重画，符号样式不会丢。选中态的逐点覆盖也在 buildOption 里。
  */
 function applyZoomLabels() {
   if (!chart) return
   const opt = (chart as unknown as GraphModel).getOption()
   const zoom = opt.series?.[0]?.zoom
-  const hide = typeof zoom === 'number' && zoom < ZOOM_LABEL_OFF
-  if (hide === labelsHiddenByZoom) return
-  labelsHiddenByZoom = hide
-  const data = opt.series?.[0]?.data
-  if (!Array.isArray(data)) return
-  chart.setOption({
-    series: [{
-      data: data.map((d) => ({
-        ...d,
-        label: { ...d.label, show: hide ? lastLabelWorthy.has(String(d.id ?? '')) : true }
-      }))
-    }]
-  })
+  if (typeof zoom !== 'number') return
+  const mode = labelsOnAt(zoom) ? 'all' : 'none'
+  if (mode === lastLabelZoomMode) return
+  lastLabelZoomMode = mode
+  /* 整张 option 重建而不是局部改 series：ECharts 6.1 对 graph 系列做
+     `setOption({series:[{label}]})` 的局部合并会把节点符号画丢（实测只剩连线轮廓）。
+     重建会抄走当前 zoom/center，视角不跳。 */
+  render()
 }
 let ro: ResizeObserver | null = null
 
@@ -275,7 +300,6 @@ const visibleNodes = computed<MkGraphNode[]>(() => {
   const kept = props.nodes.filter((n) => connected.has(n.id) || hasMasterySignal(n))
   return kept.length > 0 ? kept : props.nodes
 })
-const isolatedCount = computed(() => props.nodes.length - visibleNodes.value.length)
 
 /** 掌握度 → 语义色（亮/暗各一套；未评估走中性灰）。
  *  2026-10-31 外部评审 P2-4：原实现漏了「进行中」的琥珀分支——在学节点落到末行橄榄灰，
@@ -525,46 +549,109 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
     degree.set(edge.fromConceptId, (degree.get(edge.fromConceptId) ?? 0) + 1)
     degree.set(edge.toConceptId, (degree.get(edge.toConceptId) ?? 0) + 1)
   }
+  /* 选中聚焦（2026-11-29 用户走查）：无关节点已经置灰，但它们的浅灰文字仍会铺满四周。
+     这里先算「当前节点 + 直接关联」的邻域，标签只在这个集合内显示。 */
+  const selectedId = selectedIdRef.value
+  const selectedNeighbors = selectedId
+    ? new Set<string>([
+        selectedId,
+        ...edges
+          .filter((edge) => edge.fromConceptId === selectedId || edge.toConceptId === selectedId)
+          .map((edge) => (edge.fromConceptId === selectedId ? edge.toConceptId : edge.fromConceptId))
+      ])
+    : null
+  lastGraphNodeCount = nodes.length
   const textColor = dark ? '#c9ccd1' : '#3b3f46'
   const RELATION_LABEL: Record<string, string> = { prerequisite: '前置依赖', part_of: '属于' }
-  /* 标签常显策略（2026-11-10 用户走查「一部分点是灰的、没字，得点一下才出名字」）：
-     每个可见概念都常显名字，压字交给 labelLayout.hideOverlap 只收掉真正会重叠的那几个——
-     以前只给「枢纽 6 + 薄弱」标名，其余节点就是一颗没有名字的灰点，必须点一下才知道是什么。
-     labelWorthy 现在的用途只剩**缩得很小的时候**保留哪些（见 applyZoomLabels）：
-     画布越缩点越挤，全量标签必然糊成一片，那时退回「枢纽 + 薄弱 + 孤立」这一关键子集。 */
+  /* 标签分级（2026-11-29 用户走查）：
+     - 小图（<60 节点）：常显名字，压字交给 labelLayout.hideOverlap；
+     - 大图（全部路径/199 概念）：全览时标签叠成灰雾，低倍率只画点和连线，
+       悬停靠 emphasis 单点出字，放大到 LARGE_GRAPH_LABEL_ZOOM 才批量放出；
+     - 选中：只留「当前节点 + 直接关联节点」的标签（逐点 show 覆盖）。
+     开关在 series.label（见 labelsOnAt / applyZoomLabels），不重写 data。 */
   const narrow = isNarrow.value
   const denseGraph = isDenseLabelGraph(nodes.length, narrow)
   const highlightSet = new Set(props.highlightIds)
-  // 力导向总跨度 ≈ 边长·√n；斥力/边长的原值按 ~40 节点校准，故以 40 为基准反比收缩
-  const shrink = Math.sqrt(40 / Math.max(1, nodes.length))
-  // 每行字数与字号配套：字号提到 12（仓库文本下限）后单字更宽，每行相应收一个字，
-  // 两行折行后的整体标签宽度基本不变，不会因放大而把画布挤得更糊。
-  const perLine = narrow ? 6 : 8
-  const labelWorthy = new Set<string>()
-  if (!denseGraph) {
-    for (const node of nodes) labelWorthy.add(node.id)
-  } else if (!narrow) {
-    // 桌面密集图：枢纽 6 + 薄弱/脆弱全标
-    const hubCount = 6
-    const byDegree = [...nodes]
-      .sort((a, b) => (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0))
-      .slice(0, hubCount)
-    for (const node of byDegree) labelWorthy.add(node.id)
-    for (const node of nodes) {
-      const weak = node.stability === 'fragile' || (node.masteryScore !== null && node.masteryScore !== undefined && node.masteryScore < 0.45)
-      if (weak) labelWorthy.add(node.id)
+  /* 分层布局（2026-11-29 用户走查）：单路径 10~24 个概念时，力导向会把节点团成
+     画布中央一个竖条，宽屏左右全空、标签互相遮挡。前置关系是天然的有向无环图，
+     改从左到右分层后，节点铺满宽度、连线方向与图例「先掌握左边」一致。
+     没有前置关系（或画布过窄）时 layeredGraphPositions 返回 null，自动回退力导向。 */
+  /* 标签回到节点下方后，右侧只需给最后一列节点半径留白；左右留白要容下
+     首/末列标签的半宽（12 字 ≈ 72px）。底部留两行标签高度。 */
+  /* 少量节点不再铺满整块画布（2026-11-29 用户走查）：ECharts layout:'none' 会把
+     数据包围盒缩放铺满取景盒，因此「收拢」只能靠收窄取景盒——给可用区设上限并居中，
+     6 个点会落成中间一块紧凑的网，而不是贴着画布四角、中间空出半屏。
+     节点多时分档放宽上限，避免层/行被压得过密。 */
+  const canvasW = width.value || 760
+  const canvasH = boxHeight.value || 480
+  /* 底部留白要同时容下两行标签、右下角控件和图例弹层：
+     控件高 32 + 边距 10 + 弹层 ≈82 + 标签 ≈39 ≈ 163；取 140 让弹层顶边落在
+     最下一行标签之下（720 高画布实测标签底与弹层顶只差 3px，再小就会压字）。
+     手机画布只有 312，140 会把分层区压到 132px（<160 会回退力导向），
+     所以矮画布退回 96，优先保住分层布局。 */
+  const baseInsets = {
+    left: 96,
+    top: 40,
+    right: 112 + Math.max(0, props.reserveRight),
+    bottom: canvasH >= 360 ? 140 : 96
+  }
+  const availW = Math.max(0, canvasW - baseInsets.left - baseInsets.right)
+  const availH = Math.max(0, canvasH - baseInsets.top - baseInsets.bottom)
+  /* 先按固定间距排出自然尺寸，再量节点包围盒。ECharts layout:'none' 会把包围盒
+     映射到取景盒，所以「少节点保持固定间距、多节点才缩小」要靠取景盒宽度实现：
+     自然尺寸装得下就取自然尺寸（居中），装不下才收成可用区（等比压缩）。 */
+  const layeredPositions = props.layout === 'layered'
+    ? layeredGraphPositions(
+        nodes,
+        edges,
+        { width: canvasW, height: canvasH },
+        baseInsets
+      )
+    : null
+  let layeredInsets = baseInsets
+  if (layeredPositions) {
+    let minX = Infinity
+    let maxX = -Infinity
+    let minY = Infinity
+    let maxY = -Infinity
+    for (const p of layeredPositions.values()) {
+      if (p.x < minX) minX = p.x
+      if (p.x > maxX) maxX = p.x
+      if (p.y < minY) minY = p.y
+      if (p.y > maxY) maxY = p.y
+    }
+    /* 单层/单行时包围盒宽高为 0：给一个最小取景尺寸，避免 ECharts 把 0 宽高
+       归一化成一点；节点仍落在该取景盒中心。 */
+    const naturalW = Math.max(120, maxX - minX)
+    const naturalH = Math.max(80, maxY - minY)
+    const viewW = Math.min(availW, naturalW)
+    const viewH = Math.min(availH, naturalH)
+    const extraX = Math.max(0, availW - viewW) / 2
+    const extraY = Math.max(0, availH - viewH) / 2
+    layeredInsets = {
+      left: baseInsets.left + extraX,
+      right: baseInsets.right + extraX,
+      top: baseInsets.top + extraY,
+      bottom: baseInsets.bottom + extraY
     }
   }
-  // 窄屏密集图：缩小时整屏只剩点，任何常显标签都会互相压字，故关键子集只留空心（见下方注释）
-  for (const id of highlightSet) labelWorthy.add(id)
-  // 孤立可见节点一律保留名字：它没有任何邻边，悬停兜底也指不出「正在学的是什么」
-  for (const node of nodes) {
-    if (!degree.get(node.id)) labelWorthy.add(node.id)
-  }
-  // 供 graphRoam 缩放档回填 label.show 用（buildOption 每次重算，roam 不触发它）
-  lastLabelWorthy = labelWorthy
+  const layered = !!layeredPositions
+  lastLayeredLayout = layered
+  /* ≤20 个节点时强制常显所有标签：分层布局已经把节点拉开，hideOverlap 再吞掉
+     「会重叠」的那几个，用户就会看到 10 个方块只有 6 个名字（2026-11-29 实拍）。 */
+  const keepAllLabels = nodes.length <= 20 && !narrow
+  // 力导向总跨度 ≈ 边长·√n；斥力/边长的原值按 ~40 节点校准，故以 40 为基准反比收缩
+  const shrink = Math.sqrt(40 / Math.max(1, nodes.length))
+  // 每行字数与字号配套：字号 12 后单字更宽。分层布局横向有充足间距，放宽到 12 字，
+  // 让「区分智力归因与场景归因」这类 12 字概念名整行读完；力导向仍 10 字。
+  const perLine = narrow ? 6 : (layered ? 12 : 10)
   // 命中判据与画出来的点同源：data.map 里顺手抄下的 symbolSize/2（见 symbolPixels）
   lastSymbolHalf = symbolHalves
+  /* 首帧缩放档：大图全览时标签按档位关掉（见 labelsOnAt），
+     viewState 带回用户已调过的缩放时以它为准。 */
+  const initialZoom = viewState?.zoom ?? (layered ? 1 : narrow ? 1 : 0.9)
+  /** 记下本次构建的标签档，roam 里同档不再重复重建 */
+  lastLabelZoomMode = labelsOnAt(initialZoom) ? 'all' : 'none'
 
   return {
     backgroundColor: 'transparent',
@@ -593,37 +680,46 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
         /* 力导向自带的近似圆团形状**必须等比**显示：不要换 layout:'none' 追求「铺满画布」——
            那一档下 ECharts 会把节点包围盒非等比铺满取景盒，2:1 的宽画布上就会被横向拉长
            （2026-11-09 4K 走查实测：横向被拉 ≈2.4 倍，节点间距失真、连线被扯平）。
-           宽画布两侧留白是等比取景的必然代价，靠 fitGraphView 的留白与节点尺寸控制观感。 */
-        layout: 'force',
+           宽画布两侧留白是等比取景的必然代价，靠 fitGraphView 的留白与节点尺寸控制观感。
+           2026-11-29：分层布局（layered）下改用 layout:'none' + 自算像素坐标；坐标的
+           包围盒本身就是画布宽高比，不存在上面的拉伸问题。 */
+        layout: layered ? 'none' : 'force',
         roam: true,
         draggable: true,
         // 约 8% 的留白：力导向只按节点符号收敛，标签（尤其右侧长概念名）会伸出画布。
         // 缩小 viewport 让最外圈节点离边留出标签宽度，避免被 canvas 裁掉。
         // 课堂浮窗有高亮节点时整体左移 4%：本节知识点标签在右侧，避免贴边被裁。
-        zoom: viewState?.zoom ?? (narrow ? 1 : 0.9),
-        center: viewState?.center ?? [highlightSet.size ? '46%' : '50%', '50%'],
+        zoom: initialZoom,
+        center: viewState?.center
+          ?? ((layered ? ['50%', '50%'] : [highlightSet.size ? '46%' : '50%', '50%']) as [string, string]),
         // 布局盒留边：四边都要给节点半径 + 底部标签留空间，否则力导向收边时
         // 最外圈节点会贴住画布边缘，底部标签被 canvas 的 overflow:clip 切掉。
         // 2026-11-05 知识图谱页走查（P2）：narrow 档余量不够两行标签——12px 字号 ×
         // lineHeight 16 的两行标签 ≈37px 高（distance 5 + 32 文字），bottom 36 仍把
         // 「第二个动词的角色判定」第二行拦腰截断；left 28 放不下以节点为中心的
         // 6 字行半宽（36px），首字左半被裁。抬到 top 44 / bottom 46 / left 44。
-        ...graphInsets(),
+        // 分层布局的留白由取景盒承担（坐标从 0 铺到可用宽高，见 graphLayout 注释）。
+        ...(layered ? layeredInsets : graphInsets()),
         scaleLimit: { min: 0.3, max: 4 },
         label: {
-          show: false,
+          /* 分级开关：大图全览只画点线，放大到 1.35 才批量出字（roam 时见 applyZoomLabels）；
+             悬停单点由 emphasis.label 兜底。 */
+          show: labelsOnAt(initialZoom),
+          /* 2026-11-29：标签回到节点下方。此前为了避让纵向邻居放到右侧，结果
+             「前置 → 后继」的实线从节点中心直奔右邻，横穿了自己的名字。放下方后
+             连线水平离开节点，不再压字；右侧留白也就不用给标签预留了。 */
           position: 'bottom',
           distance: 5,
           color: textColor,
           // 画布内文字统一 12px（仓库文本下限）；窄画布不再靠缩字号塞标签，
-          // 密集图直接不常显标签（见下方 labelWorthy 分支）。
+          // 大图全览直接不常显标签（见 labelsOnAt）。
           fontSize: 12,
           lineHeight: 16,
-          // 与画布同色的底衬（见 labelSurface 注释）：hideOverlap 看不见节点符号，
-          // 密集区枢纽标签会压在邻节点上，铺底衬后文字不再被节点色块吃掉。
-          backgroundColor: labelSurface(dark),
-          padding: [2, 3],
-          borderRadius: 2,
+          /* 2026-11-29：不再铺不透明底衬——白色背景块盖在相邻节点上，会把方块
+             「切掉一大块」（用户实拍：10 个节点里 4 个被削平/只剩底边）。改成与画布
+             同色的文字描边（textBorder）只避让字形边缘，节点保持完整。 */
+          textBorderColor: labelSurface(dark),
+          textBorderWidth: 3,
           formatter: (params: { name?: string }) => wrapGraphLabel(params?.name ?? '', perLine)
         },
         // hideOverlap 只比较「标签↔标签」，管不到节点符号（评审建议的 forceLayout 键在
@@ -634,7 +730,7 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
         // 两个本节知识点标签若互相重叠会被当“重叠”吞掉后者。现在改为多高亮时标签上下
         // 交错（见下方 data.label.position），两枚高亮标签不再互压，hideOverlap 得以
         // 常开：课堂上“判断动作性质”橙字直接叠在连线/非高亮标签上的压字被正常收掉。
-        labelLayout: { hideOverlap: true },
+        labelLayout: { hideOverlap: !keepAllLabels },
         // 2026-11-05 用户定稿（图谱交互三刀之一）：hover 不再压暗全图——
         // focus:'adjacency' 会在鼠标划过任意节点时把无关节点瞬变半透明，
         // 找节点的沿途扫过十几个点、全图忽明忽暗（"高亮透明闪烁"的病根）。
@@ -648,6 +744,10 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
         },
         select: { label: { show: true }, itemStyle: { borderWidth: 2 } },
         lineStyle: { curveness: 0.08 },
+        /* 2026-11-29：分层布局下给连线加箭头——底部图例承诺「前置依赖（先掌握左边）」，
+           但旧图只有一条无方向的实线，实拍里读者分不清谁是谁的前置。 */
+        edgeSymbol: layered ? ['none', 'arrow'] : ['none', 'none'],
+        edgeSymbolSize: layered ? [0, 8] : 10,
         force: {
           // `initLayout: circular` 给一个铺开的初值，否则力导向从随机点起步、
           // 实测容易收敛到画布一侧或缩成一小团。
@@ -679,10 +779,17 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
         },
         data: nodes.map((node) => {
           const highlighted = highlightSet.has(node.id)
+          const emphasized = props.emphasisId === node.id
+          const point = layeredPositions?.get(node.id)
           // 选中压暗（2026-11-05 用户定稿）：点击锁定目标后无关节点 0.35（点击比 hover 的
           // 0.15 留更多上下文）；课堂浮窗高亮维持原 0.48 档
           const dimmedByHighlight = highlightSet.size > 0 && !highlighted
-          const dimmedBySelect = !!selectedIdRef.value && node.id !== selectedIdRef.value
+          /* 选中聚焦（2026-11-29）：只压暗「无关」节点；当前节点与直接关联节点保持原色并出标签，
+             否则邻接链的浅灰字会像雾一样铺在四周。 */
+          const relatedToSelected = !selectedId
+            || node.id === selectedId
+            || !!selectedNeighbors?.has(node.id)
+          const dimmedBySelect = !!selectedId && !relatedToSelected
           const dimmed = dimmedByHighlight ? 'highlight' : dimmedBySelect ? 'select' : null
           const baseSize = Math.min(narrow ? 34 : 44, (narrow ? 12 : 15) + (degree.get(node.id) ?? 0) * 4)
           const size = Math.min(narrow ? 38 : 48, baseSize + (highlighted ? 4 : 0))
@@ -700,25 +807,35 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
             // 空白画布由 bindZrInteractions 在 zrender 的 viewport 元素上给 grab/grabbing
             cursor: 'pointer',
             symbolSize: size,
+            // 分层布局：坐标由 graphLayout 算好（画布像素），layout:'none' 直接使用
+            ...(point ? { x: point.x, y: point.y } : {}),
             itemStyle: {
               color: colorOf(node, dark),
               /* 选中 = 只描边（2026-11-06 走查）：手机端选中节点曾用大描边+高亮底把名字盖住，
                  现在选中只给蓝色描边，填充色保持掌握度原色 */
               borderColor: selectedIdRef.value === node.id
                 ? '#2563eb'
-                : highlighted ? (dark ? '#f6c453' : '#b45309') : (dark ? '#2a2c30' : '#ffffff'),
-              borderWidth: selectedIdRef.value === node.id ? 3 : highlighted ? 2.5 : 1.5,
+                : emphasized
+                  ? (dark ? '#f6c453' : '#b45309')
+                  : highlighted ? (dark ? '#f6c453' : '#b45309') : (dark ? '#2a2c30' : '#ffffff'),
+              borderWidth: selectedIdRef.value === node.id ? 3 : (emphasized || highlighted) ? 2.5 : 1.5,
               /* 非关联节点 0.42（2026-11-06 走查）：0.35 时用户想接着点旁边节点，
-                 其它节点的名字基本读不出来；0.42 仍能突出选中链，文字保得住 */
-              opacity: dimmed === 'highlight' ? 0.48 : dimmed === 'select' ? 0.42 : 1
+                 其它节点的名字基本读不出来；0.42 仍能突出选中链，文字保得住。
+                 2026-11-29：侧栏悬停联动（emphasisId）的节点不压暗，否则描边在
+                 0.42 透明度下几乎看不见。 */
+              opacity: emphasized ? 1 : dimmed === 'highlight' ? 0.48 : dimmed === 'select' ? 0.42 : 1
             },
             // 层级：coreConcept 用圆、KC 用圆角方块，一眼区分粒度
             symbol: node.level === 'concept' ? 'circle' : 'roundRect',
             label: {
-              /* 常显：每颗点都带名字，重叠由 labelLayout.hideOverlap 收（见 buildOption 顶部注释） */
-              show: true,
-              fontWeight: highlighted ? 'bold' : 'normal',
-              color: highlighted ? (dark ? '#ffe08a' : '#8a4b00') : textColor,
+              /* 2026-11-29 分级：小图常显；大图全览只画点线，放大到 1.35 后才出名字（series 级开关）。
+                 选中时逐点覆盖：只留当前节点与直接关联节点，避免置灰节点周围仍是一片浅灰字。
+                 重叠仍由 labelLayout.hideOverlap 收。 */
+              ...(selectedNeighbors ? { show: selectedNeighbors.has(node.id) } : {}),
+              fontWeight: (highlighted || emphasized || selectedId === node.id) ? 'bold' : 'normal',
+              color: selectedId === node.id
+                ? (dark ? '#8ab4ff' : '#1f57cc')
+                : (highlighted || emphasized) ? (dark ? '#ffe08a' : '#8a4b00') : textColor,
               position: highlighted && highlightIndex > 0 ? 'top' : 'bottom'
             },
             raw: node
@@ -784,15 +901,18 @@ function render() {
   const dataChanged = sig !== lastGraphSig
   lastGraphSig = sig
   chart.setOption(buildOption(readGraphViewport()), true)
-  labelsHiddenByZoom = false
   if (dataChanged) {
     userRoamed = false
-    fitGraphView()
+    /* 分层布局的坐标已经按画布算好并扣过留白，再 fit 会把右侧标签区一起缩进去；
+       力导向才需要按包围盒重新取景。 */
+    if (!lastLayeredLayout) fitGraphView()
   }
 }
 
 /** 上一次渲染的数据指纹（见 graphDataSig）：判断「是否换数据」用 */
 let lastGraphSig = ''
+/** 上次 buildOption 是否走了分层布局：决定数据变化后要不要 fitGraphView */
+let lastLayeredLayout = false
 
 /**
  * 「这份数据变了没有」的判据：只认**规模**（可见节点数 + 边数）。
@@ -1044,16 +1164,25 @@ onMounted(() => {
     if (isNarrow.value !== lastNarrow) {
       lastNarrow = isNarrow.value
       render()
+    } else if (lastLayeredLayout) {
+      /* 分层坐标是按旧画布宽高算的：选中节点打开详情栏后画布变窄，必须按新宽度
+         重算，否则最后一列节点会钻到详情栏底下。 */
+      render()
     } else if (!userRoamed) {
       /* 画布尺寸变了：沿用旧 center/zoom 会让图漂出画布
-         （实测 3840→1920 后节点包围盒变成 [-374,-560,359,342]），重新等比取景 */
+         （实测 3840→1920 后节点包围盒变成 [-374,-560,359,342]），重新等比取景。
+         分层布局的坐标按旧画布算，但 view 映射会等比缩放整张图，不需要重新取景。 */
       fitGraphView()
     }
   })
   if (el.value) ro.observe(el.value)
 })
 
-watch(() => [props.nodes, props.edges, resolvedTheme.value, props.hideIsolated], () => render(), { deep: true })
+watch(
+  () => [props.nodes, props.edges, resolvedTheme.value, props.hideIsolated, props.layout, props.reserveRight, props.emphasisId],
+  () => render(),
+  { deep: true }
+)
 
 onBeforeUnmount(() => {
   ro?.disconnect()
@@ -1064,10 +1193,18 @@ onBeforeUnmount(() => {
 
 /* 画布角落的 [ + ] [ - ] [ ⟲ ] 控件入口（宿主 MkGraphExplorer 渲染按钮，2026-11-06 走查）。
    graphRoam 的 zoom 是相对倍率（内部与当前 zoom 相乘并夹在 scaleLimit 内）；
-   ⟲ 复用 fitGraphView 的包围盒取景，回到「铺满画布 + 四周 48px」的初始档。 */
+   ⟲ 复用 fitGraphView 的包围盒取景，回到「铺满画布 + 四周 48px」的初始档。
+   ⚠ 必须给 originX/originY：不带原点时 ECharts 按取景盒左上角缩放，点一下 [ + ]
+   整张图会飞向左上角、只剩边线轮廓（2026-11-29 实拍）。以画布中心为原点与滚轮一致。 */
 function zoomBy(factor: number) {
   if (!chart) return
-  chart.dispatchAction({ type: 'graphRoam', seriesIndex: 0, zoom: factor })
+  chart.dispatchAction({
+    type: 'graphRoam',
+    seriesIndex: 0,
+    zoom: factor,
+    originX: chart.getWidth() / 2,
+    originY: chart.getHeight() / 2
+  })
   applyZoomLabels()
 }
 
@@ -1075,6 +1212,10 @@ defineExpose({
   zoomBy,
   resetView: () => {
     userRoamed = false
+    if (lastLayeredLayout) {
+      chart?.setOption({ series: [{ zoom: 1, center: ['50%', '50%'] }] })
+      return
+    }
     fitGraphView(48)
   }
 })
@@ -1086,8 +1227,7 @@ defineExpose({
 }
 .mk-graph {
   width: 100%;
-  height: var(--mkg-h, 520px);
-  /* 手势光标基线（2026-11-05 用户定稿）：空白画布是抓手，节点悬浮由 data cursor 接管
+  height: var(--mkg-h, 520px);  /* 手势光标基线（2026-11-05 用户定稿）：空白画布是抓手，节点悬浮由 data cursor 接管
      （小手）、拖拽中由 bindZrInteractions 切成紧握。注意运行时真正生效的 inline 值写在
      zrender 的 viewport 子 div 上（它继承本行的 grab 作为首帧基线），见 bindZrInteractions */
   cursor: grab;
@@ -1105,11 +1245,5 @@ defineExpose({
        0.7 倍并保底 280px，课堂 320px 小图也不会小到看不清。 */
     height: max(260px, calc(var(--mkg-h, 520px) * 0.6));
   }
-}
-.mk-graph__note {
-  margin: 6px 0 0;
-  font-size: var(--mk-fs-micro);
-  line-height: 1.5;
-  opacity: 0.65;
 }
 </style>

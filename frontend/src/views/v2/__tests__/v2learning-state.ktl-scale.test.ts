@@ -66,12 +66,13 @@ describe('学习状态：KTL 按 0–100 展示刻度分档', () => {
     w.unmount();
   });
 
-  it('趋势图注的 KTL 刻度为 /100，与疲劳 /100、状态 −100~100 同刻度', async () => {
+  it('趋势读数保留一位小数（读屏口径不再写 /100 这类开发刻度）', async () => {
     const w = mount(V2LearningState);
     await flushPromises();
-    const info = w.find('.ff-info').text();
-    expect(info).toContain('负荷 28.75 / 100');
-    expect(info).not.toMatch(/负荷 28\.75 \/ 10(?!0)/);
+    const sr = w.find('p.visually-hidden[aria-live="polite"]').text();
+    expect(sr).toContain('负荷 28.8');
+    expect(sr).toContain('疲劳 28.8');
+    expect(w.find('.ff-info').exists(), '常驻读数行又回到图下了').toBe(false);
     w.unmount();
   });
 });

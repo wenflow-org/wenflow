@@ -67,7 +67,7 @@ const BASE = {
 };
 
 const PALETTES: Record<FigurePalette, Omit<FigureTheme, keyof typeof BASE | 'id'>> = {
-  /* 默认：靛蓝（现有的产品主色，向后兼容） */
+  /* 默认：品牌蓝（与产品 --wf-color-primary 同源，告别靛紫） */
   indigo: {
     ink: '#1f2430',
     muted: '#475569',
@@ -76,9 +76,9 @@ const PALETTES: Record<FigurePalette, Omit<FigureTheme, keyof typeof BASE | 'id'
     lineStrong: '#7d8798',
     surface: '#ffffff',
     soft: '#f5f6f9',
-    accent: '#4f46e5',
-    accentSoft: '#eceafe',
-    accentInk: '#3730a3',
+    accent: '#2f6ae0',
+    accentSoft: '#e8effc',
+    accentInk: '#1f57cc',
     warn: '#b45309',
     warnSoft: '#fdf3e6',
     ok: '#0f766e',
@@ -135,7 +135,7 @@ const PALETTES: Record<FigurePalette, Omit<FigureTheme, keyof typeof BASE | 'id'
     ok: '#3f6f4f',
     okSoft: '#e9f2ec',
   },
-  /* 心理 / 教育理论：紫 + 琥珀 */
+  /* 心理 / 教育理论：品牌蓝主色 + 琥珀辅色（原先的紫会和产品蓝打架，已退役） */
   violet: {
     ink: '#231f2e',
     muted: '#5f5770',
@@ -144,9 +144,9 @@ const PALETTES: Record<FigurePalette, Omit<FigureTheme, keyof typeof BASE | 'id'
     lineStrong: '#948cab',
     surface: '#ffffff',
     soft: '#f6f4fa',
-    accent: '#6d3fc4',
-    accentSoft: '#efe9fb',
-    accentInk: '#532f96',
+    accent: '#2f6ae0',
+    accentSoft: '#e8effc',
+    accentInk: '#1f57cc',
     warn: '#a16207',
     warnSoft: '#fdf5e3',
     ok: '#0f766e',

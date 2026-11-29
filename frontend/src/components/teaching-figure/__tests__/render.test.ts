@@ -834,8 +834,8 @@ describe('整课板书：带文字的 matrix（课堂阶段协议）', () => {
 
   it('key 格：强调色底 + 强调色字，文字照常可读', () => {
     const svg = svgOf('matrix', BIO);
-    expect(svg).toMatch(/fill="#eceafe"/);
-    expect(svg).toContain('fill="#3730a3"');
+    expect(svg).toMatch(/fill="#e8effc"/);
+    expect(svg).toContain('fill="#1f57cc"');
   });
 
   it('窄宿主放不下横表 → 每行一张卡竖排：宽度收到宿主内、内容一项不少', () => {

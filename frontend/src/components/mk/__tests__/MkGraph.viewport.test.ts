@@ -100,8 +100,9 @@ describe('布局方式：力导向等比取景，不许铺满（铺满会横向�
     expect(source).toContain('boxHeight.value = nextH')
   })
 
-  it('画布尺寸变化且用户没动过视角 → 重新等比取景', () => {
+  it('画布尺寸变化：分层布局按新尺寸重算，力导向才重新取景', () => {
     expect(source).toContain('userRoamed');
-    expect(source).toMatch(/else if \(!userRoamed\) \{[\s\S]*?fitGraphView\(\)/);
+    expect(source, '分层布局尺寸变化后没重算坐标').toMatch(/else if \(lastLayeredLayout\) \{[\s\S]*?render\(\)/);
+    expect(source, '力导向用户没动过视角时没重新取景').toMatch(/else if \(!userRoamed\) \{[\s\S]*?fitGraphView\(\)/);
   });
 });

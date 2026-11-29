@@ -22,10 +22,22 @@ describe('V2LearningPathDetail 渐进式课表与 KC 胶囊', () => {
     expect(source).toContain(": '待解锁'");
   });
 
-  it('任务行渲染 KC 胶囊（kcs[].name）', () => {
+  it('任务行渲染 KC 胶囊（kcs[].name），超过 3 个折叠成 +N', () => {
     expect(source).toContain('class="task__kcs"');
-    expect(source).toContain('v-for="kc in task.kcs"');
+    expect(source).toContain('v-for="kc in task.kcs.slice(0, 3)"');
     expect(source).toContain('{{ kc.name }}');
+    expect(source).toContain('task__kc--more');
+  });
+
+  it('待解锁阶段默认折叠：空课表阶段不自动展开（避免多条重复解锁说明）', () => {
+    // load() 里的默认展开候选只有「有课表」的阶段；待解锁阶段（任务未生成）留给用户手动展开
+    expect(source).toContain('filter((i) => stageTasks(stages.value[i]).length > 0)');
+    expect(source).not.toContain('[Math.max(0, idx - 1), idx];');
+  });
+
+  it('折叠态仍保留 1 行概要（编号 + 标题 + 一行说明 + 待解锁）', () => {
+    expect(source).toContain('.stage:not(.stage--open) .stage__title > small');
+    expect(source).toContain('-webkit-line-clamp: 1');
   });
 
   it('课程安排展示全部阶段与任务（不设隐藏选修的假筛选开关）', () => {

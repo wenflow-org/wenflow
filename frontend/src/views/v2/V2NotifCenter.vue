@@ -159,69 +159,62 @@
               </div>
             </div>
 
-            <!-- 已完成记录 -->
-            <div v-if="feed.length" class="nc__section" :class="{ 'nc__section--border': busyItems.length }">
-              <div class="nc__section-label">
-                <span class="nc__section-label-icon nc__section-label-icon--done" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" width="10" height="10"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>
-                </span>
-                已完成 · {{ feed.length }} 条
-              </div>
-              <ul class="nc__feed">
-                <li
-                  v-for="ev in feed"
-                  :key="ev.key"
-                  class="nc__task nc__task--done"
-                  :class="`nc__task--${ev.tone}`"
-                >
-                  <div class="nc__task-bar nc__task-bar--done" :class="`nc__task-bar--${ev.tone}`"></div>
-                  <component
-                    :is="ev.link ? 'a' : 'div'"
-                    :href="ev.link || undefined"
-                    class="nc__task-content"
-                    :class="{ 'nc__task-content--link': ev.link }"
-                    @click="ev.link && openFeedLink(ev.link, $event)"
+            <!-- AI 任务记录（2026-11-29 降噪）：先失败、后完成。
+                 学习者只需要知道「哪个业务对象、成没成」，内部阶段调用次数与逐条流水不再上屏；
+                 整行点击去业务对象（路径/课堂/目标对话），行尾只留移除。 -->
+            <div v-if="feedGroups.length" class="nc__records">
+              <div
+                v-for="(group, gi) in feedGroups"
+                :key="group.key"
+                class="nc__section"
+                :class="{ 'nc__section--border': gi > 0 || busyItems.length }"
+              >
+                <div class="nc__section-label">
+                  <span
+                    class="nc__section-label-icon"
+                    :class="group.key === 'done' ? 'nc__section-label-icon--done' : 'nc__section-label-icon--err'"
+                    aria-hidden="true"
                   >
-                    <div class="nc__task-row">
-                      <span class="nc__task-label">{{ ev.label }}</span>
-                      <span v-if="ev.groupCount" class="nc__task-times" title="同一会话内的多次 AI 处理已合并">共 {{ ev.groupCount }} 次</span>
-                      <span v-if="ev.subject" class="nc__task-subject">{{ ev.subject }}</span>
-                      <span class="nc__task-time" :title="absoluteTime(ev.rawTime)">{{ ev.time }}</span>
-                      <span v-if="ev.link" class="nc__task-go" aria-hidden="true">›</span>
-                    </div>
-                    <!-- 折叠组可展开：查看组内每次 AI 调用明细 -->
-                    <div v-if="ev.groupItems && expanded.has(ev.key)" class="nc__task-detail">
-                      <div v-for="it in ev.groupItems" :key="it.id" class="nc__task-detail-row">
-                        <span class="nc__task-detail-dot" :class="it.success ? 'nc__task-detail-dot--ok' : 'nc__task-detail-dot--err'"></span>
-                        <span class="nc__task-detail-name">{{ agentLabelOf(it.agentId, it.phase) }}</span>
-                        <span class="nc__task-detail-time">{{ timeAgo(it.calledAt) }}</span>
-                        <span class="nc__task-detail-state">{{ it.success ? '成功' : '失败' }}</span>
+                    <svg v-if="group.key === 'done'" viewBox="0 0 24 24" width="10" height="10"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>
+                    <svg v-else viewBox="0 0 24 24" width="10" height="10"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 4.5a1.2 1.2 0 0 1 1.2 1.2v5.6a1.2 1.2 0 0 1-2.4 0V7.7A1.2 1.2 0 0 1 12 6.5zm0 12.3a1.4 1.4 0 1 1 0-2.8 1.4 1.4 0 0 1 0 2.8z"/></svg>
+                  </span>
+                  {{ group.label }} · {{ group.items.length }} 条
+                </div>
+                <ul class="nc__feed">
+                  <li
+                    v-for="ev in group.items"
+                    :key="ev.key"
+                    class="nc__task nc__task--done"
+                    :class="[`nc__task--${ev.tone}`, { 'nc__task--linkable': ev.link }]"
+                  >
+                    <div class="nc__task-bar nc__task-bar--done" :class="`nc__task-bar--${ev.tone}`"></div>
+                    <component
+                      :is="ev.link ? 'a' : 'div'"
+                      :href="ev.link || undefined"
+                      class="nc__task-content"
+                      :class="{ 'nc__task-content--link': ev.link }"
+                      @click="ev.link && openFeedLink(ev.link, $event)"
+                    >
+                      <div class="nc__task-row">
+                        <span class="nc__task-label">{{ ev.label }}</span>
+                        <span v-if="ev.subject" class="nc__task-subject">{{ ev.subject }}</span>
+                        <span v-if="ev.tone === 'err'" class="nc__task-state">已中断</span>
+                        <span class="nc__task-time" :title="absoluteTime(ev.rawTime)">{{ ev.time }}</span>
                       </div>
-                    </div>
-                  </component>
-                  <button
-                    v-if="ev.groupItems && ev.groupItems.length"
-                    type="button"
-                    class="nc__task-expand"
-                    :title="expanded.has(ev.key) ? '收起' : '展开查看每次处理'"
-                    :aria-label="expanded.has(ev.key) ? '收起' : '展开查看每次处理'"
-                    @click="toggleExpand(ev.key)"
-                  >
-                    <svg viewBox="0 0 24 24" width="11" height="11" :style="{ transform: expanded.has(ev.key) ? 'rotate(180deg)' : 'none' }"><path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"/></svg>
-                  </button>
-                  <button
-                    type="button"
-                    class="nc__task-dismiss"
-                    title="移除"
-                    aria-label="移除这条动态"
-                    @click="feedDismiss(ev.key)"
-                  >
-                    <svg viewBox="0 0 24 24" width="11" height="11"><path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>
-                  </button>
-                </li>
-              </ul>
-              <!-- 已完成行没有可跳转的业务对象（只是调用日志），不整行做成可点样式；
-                   在段末给一个明确出口，告诉用户这些记录还能去哪看 -->
+                    </component>
+                    <button
+                      type="button"
+                      class="nc__task-dismiss"
+                      title="移除"
+                      aria-label="移除这条动态"
+                      @click="feedDismiss(ev.key)"
+                    >
+                      <svg viewBox="0 0 24 24" width="11" height="11"><path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>
+                    </button>
+                  </li>
+                </ul>
+              </div>
+              <!-- 记录段末出口：查看更早（截断时）+ 全部调用日志（始终） -->
               <div class="nc__feed-foot">
                 <button v-if="feedTruncated" type="button" class="nc__more" @click="feedLoadMore">查看更早 ›</button>
                 <router-link to="/user/agent-logs" class="nc__all-logs">查看全部调用日志 ›</router-link>
@@ -253,7 +246,7 @@
  * - 铃铛：无边框圆形（初始风格），通知未读红点数字、AI 任务运行中脉冲环
  * - 面板：Tab 切换「通知」/「AI 任务」，默认落在有内容的一栏
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import api from '@/utils/api';
 import { timeAgo } from '@/views/admin-redesign/live';
@@ -272,14 +265,14 @@ interface NotifItem {
 }
 interface BusyItem { key: string; title: string; detail?: string }
 interface FeedEvent {
-  key: string; label: string; subject?: string; text: string;
+  key: string; label: string; subject?: string;
   time: string; tone: 'ok' | 'err' | 'muted'; rawTime: number;
-  /** 有明确业务对象时给站内深链（路径/任务）；没有就保持纯信息行，不做假可点 */
+  /** 有明确业务对象时给站内深链（路径/任务/目标对话）；没有就保持纯信息行，不做假可点 */
   link?: string;
-  groupCount?: number;
-  groupItems?: Array<{ id: string; agentId: string; calledAt: string; success: boolean; durationMs?: number; errorCode?: string | null; phase?: string | null }>;
-  phase?: string | null;
+  /** 路径行按 pathId 回填主题名（metadata 本身不带 subject） */
+  pathId?: string;
 }
+interface FeedGroup { key: 'failed' | 'done'; label: string; items: FeedEvent[] }
 
 /* ---------- 面板状态 ---------- */
 const open = ref(false);
@@ -406,12 +399,8 @@ let pollTimer = 0;
 let manualCursor = 0;
 let feedAll: FeedEvent[] = [];
 const dismissed = new Set<string>();
-// 展开态必须是响应式容器（Vue 模板依赖它触发重渲染）；reactive(new Set) 的 add/delete 均触发更新
-const expanded = reactive(new Set<string>());
-function toggleExpand(key: string) {
-  if (expanded.has(key)) expanded.delete(key);
-  else expanded.add(key);
-}
+/** pathId → 路径标题：路径行 metadata 只有 pathId，没有学习者可读的主题名 */
+const pathTitleById = ref<Map<string, string>>(new Map());
 const PAGE_SIZE = 8;
 const SLOW_MS = 60_000;
 const FAST_MS = 12_000;
@@ -437,32 +426,58 @@ function toFeed(logs: AgentLog[]): FeedEvent[] {
       })() as Record<string, unknown>;
       const label = agentLabelOf(log.agentId, (log as unknown as { phase?: string | null }).phase);
       const subject = (meta.subject || meta.taskTitle || meta.title) as string | undefined;
-      const groupCount = (log as unknown as { groupCount?: number }).groupCount;
-      const groupItems = (log as unknown as { groupItems?: FeedEvent['groupItems'] }).groupItems;
-      /* 目标对象只从元数据里取（pathId 由 path-agent 行写入、taskId 由课堂/任务行写入）；
-         取不到就不造链接——整行只当记录看，段末有「全部调用日志」出口。 */
+      /* 目标对象只从元数据里取（pathId 由 path-agent 行写入、taskId 由课堂/任务行写入、
+         conversationId 由目标澄清行写入）；取不到就不造链接。 */
       const pathId = String(meta.pathId || '').trim();
       const taskId = String(meta.taskId || '').trim();
+      const conversationId = String(meta.conversationId || meta.sessionId || '').trim();
       const link = pathId
         ? `/learning-path/${encodeURIComponent(pathId)}`
-        : taskId ? `/learn/${encodeURIComponent(taskId)}` : '';
+        : taskId
+          ? `/learn/${encodeURIComponent(taskId)}`
+          : log.agentId === 'skill:goal-conversation' && conversationId
+            ? `/goal-conversation/${encodeURIComponent(conversationId)}`
+            : '';
       return {
         key: log.id || `${log.calledAt}-${log.agentId}`,
-        label, subject,
-        text: subject ? `${label} · ${subject}` : label,
-        // 折叠组：label 后附「共 N 次」，展示组内最近一次时间（groupCount 由后端归并附带）
+        label,
+        ...(subject ? { subject } : {}),
+        ...(pathId ? { pathId } : {}),
         time: timeAgo(log.calledAt),
         tone: log.success ? 'ok' : 'err',
         rawTime: new Date(log.calledAt).getTime() || 0,
-        ...(link ? { link } : {}),
-        ...(groupCount && groupCount > 1 ? { groupCount } : {}),
-        ...(Array.isArray(groupItems) && groupItems.length ? { groupItems } : {})
+        ...(link ? { link } : {})
       };
     });
 }
+
+/** 路径行补主题名：metadata 只有 pathId，标题从 paths 列表回填；没有就保持原样 */
+function withPathSubject(ev: FeedEvent): FeedEvent {
+  if (ev.subject || !ev.pathId) return ev;
+  const title = pathTitleById.value.get(ev.pathId);
+  return title ? { ...ev, subject: title } : ev;
+}
+
+/** 记录分两档：未完成在上（需要处理），已完成在下；不再把失败行塞进「已完成」 */
+const feedGroups = computed<FeedGroup[]>(() => {
+  const failed = feed.value.filter((ev) => ev.tone === 'err');
+  const done = feed.value.filter((ev) => ev.tone !== 'err');
+  return [
+    ...(failed.length ? [{ key: 'failed' as const, label: '未完成', items: failed }] : []),
+    ...(done.length ? [{ key: 'done' as const, label: '已完成', items: done }] : [])
+  ];
+});
 async function collectBusy(): Promise<void> {
   try {
     const paths = await learningAPI.getPaths();
+    // 同一笔请求顺带建 pathId→标题索引：记录行只有 pathId，标题不能凭空造
+    const titles = new Map<string, string>();
+    for (const path of paths) {
+      if (path?.id) titles.set(String(path.id), String(path.title || ''));
+    }
+    pathTitleById.value = titles;
+    // 并行刷新时 feed 可能先到，标题回填后重算一次窗口
+    if (feedAll.length) feedApplyWindow();
     // 只把真正 queued/processing 的设计 run 当「AI 任务」；失败/暂停/就绪不占进行中位。
     const busyPath = paths.find((p) => !!p.generationLifecycle && isDesignPollingActive(p.generationLifecycle));
     if (busyPath) {
@@ -560,14 +575,15 @@ async function feedRefresh() {
     feedError.value = true;
   }
 }
-function feedApplyWindow() { feed.value = feedAll.slice(0, PAGE_SIZE); }
+function feedApplyWindow() {
+  feed.value = feedAll.slice(0, PAGE_SIZE + manualCursor).map(withPathSubject);
+}
 function feedLoadMore() {
   manualCursor += PAGE_SIZE;
-  feed.value = feedAll.slice(0, PAGE_SIZE + manualCursor);
+  feedApplyWindow();
 }
 function feedDismiss(key: string) {
   dismissed.add(key);
-  expanded.delete(key);
   feedAll = feedAll.filter((f) => f.key !== key);
   feedApplyWindow();
 }
@@ -844,6 +860,7 @@ onBeforeUnmount(() => {
 .nc__section-label-icon { display: grid; place-items: center; }
 /* .nc__section-label-icon--running 已随「运行中」段标题删除（2026-11-06 走查 图5） */
 .nc__section-label-icon--done { color: var(--green-ink); }
+.nc__section-label-icon--err { color: var(--red); }
 .nc__task {
   display: flex;
   gap: 10px;
@@ -856,11 +873,11 @@ onBeforeUnmount(() => {
 .nc__task:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
 /* 已完成的调用记录没有整行目标：取消 hover 底（那是在暗示可点），
    行内唯一的交互是右侧「展开 / 移除」两枚按钮。 */
-.nc__task--done:hover { background: transparent; }
+/* 有业务对象的行整行可点；没有目标的行不装可点（不给 hover 底） */
+.nc__task--done:not(.nc__task--linkable):hover { background: transparent; }
 .nc__task-content { position: relative; flex: 1; min-width: 0; display: grid; gap: 2px; }
 .nc__task-content--link { color: inherit; text-decoration: none; cursor: pointer; border-radius: var(--mk-radius-sm); }
 .nc__task-content--link:hover .nc__task-label { color: var(--blue-deep); text-decoration: underline; }
-.nc__task-go { flex: none; font-size: 14px; line-height: 1.2; color: var(--faint); }
 .nc__task-bar { width: 3px; align-self: stretch; border-radius: 4px; background: var(--blue); }
 .nc__task-bar--done { background: color-mix(in srgb, var(--ink) 22%, transparent); }
 .nc__task-bar--ok { background: var(--green); }
@@ -868,72 +885,25 @@ onBeforeUnmount(() => {
 .nc__task-bar--muted { background: color-mix(in srgb, var(--ink) 22%, transparent); }
 .nc__task-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .nc__task-row strong { font-size: 13px; font-weight: 700; color: var(--ink); }
-.nc__task-label { font-size: 13px; font-weight: 600; color: var(--ink); }
+.nc__task-label {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+}
 .nc__task-subject {
+  min-width: 0;
   font-size: 12px;
   color: var(--muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.nc__task-times {
-  /* 原为 12px.5px —— 非法值，整条声明被浏览器丢弃、字号回落继承的 16px，
-     于是「共 3 次」成了整个抽屉最大的字、比任务名还抢眼（2026-09-27 用户指出）。
-     次数只是合并计数，必须小于任务名。 */
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--blue-deep);
-  background: color-mix(in srgb, var(--blue) 12%, transparent);
-  border-radius: var(--mk-radius-pill);
-  padding: 1px 7px;
-  flex-shrink: 0;
-}
-/* 折叠组展开明细 */
-.nc__task-expand {
-  border: 0;
-  background: transparent;
-  color: var(--faint);
-  cursor: pointer;
-  padding: 0;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--mk-radius-sm);
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-  transition: color 0.15s ease, background 0.15s ease;
-}
-.nc__task-expand:hover { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 8%, transparent); }
-.nc__task-expand svg { transition: transform var(--mk-dur-fast, 120ms) var(--mk-ease-out, ease); }
-.nc__task-detail {
-  margin-top: 8px;
-  padding: 6px 4px 2px 8px;
-  border-left: 2px solid color-mix(in srgb, var(--line) 80%, transparent);
-  display: grid;
-  gap: 3px;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .nc__task-detail { animation: nc-detail-in 0.14s var(--mk-ease-out, ease) both; }
-}
-@keyframes nc-detail-in {
-  from { opacity: 0; transform: translateY(-4px); }
-  to { opacity: 1; transform: none; }
-}
-.nc__task-detail-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  /* 同上：12px.5px 是非法值，明细行一直按继承的 16px 渲染 */
-  font-size: 12.5px;
-  line-height: 1.7;
-}
-.nc__task-detail-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
-.nc__task-detail-dot--ok { background: var(--green); }
-.nc__task-detail-dot--err { background: var(--red); }
-.nc__task-detail-name { color: var(--ink); font-weight: 600; }
-.nc__task-detail-time { color: var(--faint); }
-.nc__task-detail-state {
-  margin-left: auto;
-  color: var(--muted);
+/* 失败/中断只在异常态显形：红竖条之外必须有一句可读的结论 */
+.nc__task-state {
+  flex: none;
   font-size: 12px;
+  font-weight: 700;
+  color: var(--red-ink);
 }
 .nc__task-time { margin-left: auto; font-size: 12px; color: var(--faint); flex-shrink: 0; }
 @media (max-width: 640px) {
@@ -1077,8 +1047,7 @@ onBeforeUnmount(() => {
   .nc__empty { padding: 24px 14px; }
   .nc__empty-icon { font-size: 18px; }
   /* 触控地板（2026-11-11）：× 与展开按钮在移动档撑到 44×44，行高随之上来 */
-  .nc__task-dismiss,
-  .nc__task-expand { width: 44px; height: 44px; }
+  .nc__task-dismiss { width: 44px; height: 44px; }
   .nc__all-logs { min-height: 44px; }
   .nc__more, .nc__readall { min-height: 44px; }
 }

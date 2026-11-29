@@ -71,13 +71,14 @@ describe('MkGraphExplorer 路径切换：只有一个下拉（§5）', () => {
     w.unmount();
   });
 
-  it('下拉与统计栏同栏：pathpick 位于 .mk-ge__bar 内、统计之前', () => {
+  it('工具条只留路径与筛选；统计移入画布上方的摘要条（2026-11-29 解压顶栏）', () => {
     const w = mountExplorer();
     const bar = w.find('.mk-ge__bar');
     expect(bar.find('.mk-ge__pathpick').exists()).toBe(true);
-    expect(bar.find('.mk-ge__stats').exists()).toBe(true);
-    const html = bar.html();
-    expect(html.indexOf('mk-ge__pathpick')).toBeLessThan(html.indexOf('mk-ge__stats'));
+    expect(bar.find('.mk-ge__stats').exists(), '统计又挤回工具条了').toBe(false);
+    const summary = w.find('.mk-ge__summary');
+    expect(summary.exists()).toBe(true);
+    expect(summary.find('.mk-ge__stats').exists()).toBe(true);
     w.unmount();
   });
 

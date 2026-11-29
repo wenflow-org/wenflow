@@ -84,17 +84,16 @@ describe('V2LearningState 中文指标标签（P3-3）', () => {
     expect(dots[1]).toContain('ff-dot--plain');
     expect(dots[2]).toContain('ff-dot--fitness');
     expect(dots[3]).toContain('ff-dot--fatigue');
-    // 图例只剩它独有的虚线阈值说明；指标名不再出现第二遍
-    const legend = w.find('.ff-legend');
-    expect(legend.text()).not.toContain('学习负荷');
-    expect(legend.text()).not.toContain('疲劳度');
+    // 指标名只在四项里出现一次；图表上方不再另起图例行
+    expect(w.find('.ff-legend').exists()).toBe(false);
   });
 
-  it('虚线阈值保留在右侧图例（有数据时渲染）', async () => {
+  it('分档依据收进标题旁 ⓘ，不再常驻图表上方', async () => {
     const w = await mountState([{ startTime: new Date().toISOString(), durationMinutes: 30 }]);
-    const legend = w.find('.ff-legend');
-    expect(legend.exists()).toBe(true);
-    expect(legend.text()).toContain('虚线阈值');
+    expect(w.find('.ff-legend').exists(), '图表上方的说明行又回来了').toBe(false);
+    const help = w.find('.legend');
+    expect(help.exists()).toBe(true);
+    expect(help.text()).toContain('疲劳÷负荷');
   });
 
   it('没有可执行建议时不渲染「采用建议 / 保持原计划」按钮', async () => {
@@ -102,14 +101,14 @@ describe('V2LearningState 中文指标标签（P3-3）', () => {
     expect(w.find('.advisory__actions').exists()).toBe(false);
   });
 
-  it('三档阈值口径收进指标说明（精力充沛/最优训练区/需要休息）——ff-zones 行已删（2026-09-27 降噪）', async () => {
+  it('三档口径收进指标说明（精力充沛/最优训练区/需要减量）——相对量分档', async () => {
     const w = await mountState([{ startTime: new Date().toISOString(), durationMinutes: 30 }]);
     const legend = w.find('.legend');
     expect(legend.exists()).toBe(true);
     const text = legend.text();
     expect(text).toContain('精力充沛');
     expect(text).toContain('最优训练区');
-    expect(text).toContain('需要休息');
+    expect(text).toContain('需要减量');
   });
 
   it('页面可见文本无英文内部指标词直出', async () => {

@@ -1,18 +1,18 @@
 /**
- * 知识图谱常显标签「底衬」护栏（2026-10-08 用户侧视觉检查 #24）。
+ * 知识图谱常显标签避让护栏（2026-10-08 用户侧视觉检查 #24 / 2026-11-29 高清实拍）。
  *
  * 病根：ECharts 的 `labelLayout.hideOverlap` 只比较**标签↔标签**，看不到节点圆/方块。
  * 密集图里某个节点的两行标签会落在相邻节点的符号上，判定为「值得常显」的枢纽标签
- * 因此互相压字（手机浅色档实测：把标签区放大 3 倍能看到「定唯」压在另一个节点方块上；
- * 省略号截断后也没有可点/可悬停的出口，移动端没有 hover）。
+ * 因此互相压字（手机浅色档实测：把标签区放大 3 倍能看到「定唯」压在另一个节点方块上）。
  *
- * 修法：给标签铺一层与画布同色的底衬（= 把被压住的节点「镂空」），色值取运行时
- * `--mk-surface`（不新增硬编码），并给底衬留 2–3px 内边距把被压的符号边的溢色盖掉。
+ * 2026-11-29：旧修法是铺一层与画布同色的**不透明底衬**，高清实拍发现它会把相邻节点
+ * 「切掉一大块」（10 个节点里 4 个被削平/只剩底边）。现改为同色的**文字描边**
+ * （textBorder）：只避让字形边缘，不再产生整块矩形遮罩。
  *
- * 本文件锁三件事，任一条挂了就意味着「标签又压在节点上」会复发：
- *  1) label 上有 backgroundColor（底衬存在）；
- *  2) 底衬色来自 token，不是写死的颜色字面量；
- *  3) 底衬有 padding（否则节点符号的 1.5px 描边会从底衬边缘露出来）。
+ * 本文件锁三件事，任一条挂了就意味着「标签又压在节点上 / 又切节点」会复发：
+ *  1) label 上有 textBorderWidth，且没有 backgroundColor；
+ *  2) 描边色来自 token，不是写死的颜色字面量；
+ *  3) 描边有 ≥2px 的厚度。
  */
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -50,35 +50,37 @@ function fnBody(needle: string): string {
 }
 
 /** 系列级 label 规则：`label:` 在源码里出现三次（graphRoam 回填 show、系列 label、
- *  data.map 里逐节点的 `label: { show }`）。用系列 label 独有的 `position: 'bottom'`
+ *  data.map 里逐节点的 `label: { show }`）。用系列 label 独有的 `textBorderColor`
  *  反查它所在的 `{...}`，避开另外两处。 */
 function seriesLabelBlock(): string {
-  return blockContaining("position: 'bottom'");
+  return blockContaining('textBorderColor');
 }
 
-describe('知识图谱：常显标签底衬（hideOverlap 管不到节点符号）', () => {
-  it('label 规则里有 backgroundColor 底衬', () => {
+describe('知识图谱：常显标签的避让方式（hideOverlap 管不到节点符号）', () => {
+  it('label 用文字描边避让，不再铺不透明底衬（底衬会把相邻节点切掉一块）', () => {
     const label = seriesLabelBlock();
-    expect(label, 'label 上没有 backgroundColor：枢纽标签会直接压在节点符号上').toMatch(
+    expect(label, 'label 上没有 textBorder：字会直接压在连线/节点上').toMatch(
+      /textBorderWidth\s*:/
+    );
+    expect(label, '不透明 backgroundColor 又回来了：会盖住相邻节点').not.toMatch(
       /backgroundColor\s*:/
     );
   });
 
-  it('底衬色取自 --mk-surface token，不是写死的色值', () => {
+  it('描边色取自 --mk-surface token，不是写死的色值', () => {
     const fn = fnBody('function labelSurface');
-    expect(fn, '底衬色没有读 --mk-surface，主题切换后会与画布不同色').toMatch(
+    expect(fn, '描边色没有读 --mk-surface，主题切换后会与画布不同色').toMatch(
       /--mk-surface/
     );
     // token 取值行（非兜底行）不得是颜色字面量
     const tokenLine = fn.split('\n').find((l) => l.includes('--mk-surface'))
     expect(tokenLine, '读不到取 token 的那一行').toBeTruthy()
-    expect(tokenLine!, '底衬色应当来自 token，不是色值字面量').not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/)
+    expect(tokenLine!, '描边色应当来自 token，不是色值字面量').not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/)
   })
 
-  it('底衬有 padding（铺满字的方角会让节点描边从边缘露出）', () => {
+  it('描边有厚度（≥2px，只描字形边缘、不吃节点）', () => {
     const label = seriesLabelBlock();
-    expect(label, '底衬没有 padding：节点符号的 1.5px 描边会贴着字露出').toMatch(
-      /padding\s*:/
-    );
+    const m = /textBorderWidth\s*:\s*(\d+)/.exec(label);
+    expect(Number(m?.[1] ?? 0), '描边太细会被连线穿过字心').toBeGreaterThanOrEqual(2);
   });
 });

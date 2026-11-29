@@ -175,3 +175,36 @@ describe('学习台新手态：日历常驻 / 图标同行 / 芯片实线 / 双�
     expect(css, '窄屏列间距没收，今日格文字会溢出成省略号').toContain('.cal__grid { column-gap: 3px; }');
   });
 });
+
+/**
+ * 2026-11-29 用户走查：中段排版失衡三处——日期行副标过长、今日安排右侧留白、
+ * 进行中路径 6 列硬挤。这里用源码锁住布局归属与列数，避免以后又滑回旧形态。
+ */
+describe('学习台 2026-11-29 排版收口', () => {
+  it('日期行只留日期，长副标不再续写在同一行', () => {
+    expect(html).toContain('<span class="greet__date">{{ dateText }}</span>');
+    expect(source, 'greetSub 副标应整块退役').not.toContain('greetSub');
+    expect(css, '.greet__sub 样式应一并退役').not.toContain('.greet__sub');
+  });
+
+  it('今日安排与本周节奏同列（右栏），窄屏仍保持「今日安排 → 本周节奏」顺序', () => {
+    const rightStart = html.indexOf('class="dash__right"');
+    expect(rightStart, '右栏容器缺失').toBeGreaterThan(-1);
+    const right = html.slice(rightStart);
+    expect(right).toContain('class="card agenda"');
+    expect(right).toContain('class="card week"');
+    // DOM 顺序：今日安排在前（窄屏阅读顺序），宽屏用 order 把周节奏提到上面
+    expect(right.indexOf('class="card agenda"')).toBeLessThan(right.indexOf('class="card week"'));
+    expect(css).toContain('.dash__right { grid-column: 2; grid-row: 3; }');
+    expect(css).toContain('.dash__right .week { order: 1; }');
+    expect(css).toContain('.dash__right .agenda { order: 2; }');
+  });
+
+  it('进行中路径宽屏最多 3 列（2 条时各占一半），窄屏按 190px 自动减列', () => {
+    const list = ruleAfter('.pathrail__list {');
+    expect(decl(list, 'grid-template-columns')).toBe('repeat(var(--rail-cols, 3), minmax(0, 1fr))');
+    expect(html, '列数没按条数取 1–3，2 条路径会空掉三分之一').toContain("String(Math.min(pathRail.length, 3))");
+    const mobile = css.slice(css.indexOf('@media (max-width: 1023px)'));
+    expect(mobile, '窄屏若仍固定 3 列，390 下每张卡只剩 110px').toContain('repeat(auto-fit, minmax(190px, 1fr))');
+  });
+});
