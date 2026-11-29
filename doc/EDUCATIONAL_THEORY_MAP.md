@@ -121,7 +121,7 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 ### ⑮ 自我解释效应（Self-Explanation Effect）
 - **文献**：Chi, de Leeuw, Chiu & LaVancher (1994) *Eliciting self-explanations improves understanding*（Cognitive Science 18:439-477）。✅ 公认文献（Crossref 检索有噪声但该文为领域经典）
 - **核心观点**：要求学习者解释"为什么"显著提升理解与迁移。
-- **Wenflow 落点**：**已实现但未命名**——`teaching-turn.yaml`"用自己的话讲给一个不懂的人听"；`peer-reinforcement.yaml`（feynman 策略）。README「把教育学理论落进代码」现只写"费曼技巧 + 检索练习"，未再挂"自我解释"理论名。
+- **Wenflow 落点**：**已实现但未命名**——`teaching-turn.yaml`"用自己的话讲给一个不懂的人听"；`peer-reinforcement.yaml`（feynman 策略）。对外 README 的核心机制表只保留「教育理论映射」入口，具体理论条目以本文档为准。
 - **建议**：在费曼 reflect 条文旁补"自我解释效应"理论注释，与 §五 未命名表同步。
 
 ### ⑯ 预测校准方法论（可证伪置信度 / Empirical Calibration）
@@ -172,8 +172,8 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 
 ## 五、理论 → 规则映射缺口清单
 
-### 已实现且命名（README 理论条目 + 代码命名）
-README「把教育学理论落进代码」现行 5 个条目（认知负荷 / 最近发展区+支架 / 费曼技巧+检索练习 / 有效失败 / 间隔效应与复习闭环）**全部有代码落点**；另已在代码中命名的：
+### 已实现且命名（理论条目 + 代码命名）
+现行 5 个教学理论条目（认知负荷 / 最近发展区+支架 / 费曼技巧+检索练习 / 有效失败 / 间隔效应与复习闭环）**全部有代码落点**；另已在代码中命名的：
 
 - **ICAP ⑤**：`stage-designer.yaml`（subtask 类型 ICAP 档位映射 + 阶段内非递减约束 + 首阶段首任务最低 active）
 - **有效失败 ⑪**：`teaching-turn.yaml`「有效失败模式（Productive Failure）」（Phase 1 生成期 / Phase 2 整合期 / 逃生舱）

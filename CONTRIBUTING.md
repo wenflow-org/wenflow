@@ -35,7 +35,18 @@ npm run env:setup        # Windows PowerShell；Linux/macOS 用 cp backend/.env.
 npm run dev
 ```
 
+依赖安装约定：
+
+- **一律使用 `npm ci`，不要使用 `npm install`。** 项目 lockfile 包含特定镜像来源的 optional / peer 条目（如 `@parcel/watcher`、`@bufbuild/protobuf`），`npm install` 会按当前解析结果重写 lockfile，并整批删除数百行条目。全量安装命令：`npm ci && npm --prefix backend ci && npm --prefix frontend ci`。
+- npm 11.16+ 若提示 `allow-scripts ... not yet covered`，执行 `npm approve-scripts --allow-scripts-pending` 后重跑 `npm ci`。
+
 如需跳过 Prisma 初始化：PowerShell 用 `./start-dev.ps1 -SkipPrisma`，bash 用 `./start-dev.sh --skip-prisma`。注意该选项同时会跳过启动前的 core prompts 同步，仅适用于数据库与 prompts 已就绪的环境。
+
+### 运行探针与重启
+
+- `/health` 与 `/livez` 只代表进程存活；`/readyz` 才代表双库、ACTIVE Prompt 与核心运行态就绪。
+- 重启后端统一使用 `node backend/restart.mjs --port=<端口>`（`--status` 查状态、`--stop` 停服务），不要手工杀端口或用裸 `ts-node` 启动。
+- 起不来或行为异常时先跑 `npm run doctor`；追加 `-- --deep` 可同步执行 Prompts 对账。
 
 局域网调试用 `./start-lan.ps1`（Windows），本机 Nginx 测试部署用 `./start-dev.ps1 -UseNginx`。更细的部署说明见 [DEPLOYMENT.md](./DEPLOYMENT.md)。
 
@@ -121,6 +132,12 @@ npm run prisma:migrate:verify-clean   # 空库回放对账，CI 会跑
 
 `verify-prisma-clean-replay` 报 `database drift detected` 说明迁移历史无法重建当前 schema —— 请补上缺失的迁移，不要调整校验阈值。
 
+**换 worktree 或移动目录后必须重跑 `prisma:prepare`**：Prisma Client 会把生成时的相对路径写入 `node_modules/.prisma/client/index.js`，应用可能仍连向原目录的数据库（表现为迁移数据与运行数据分离）。请在当前工作区执行：
+
+```bash
+npm --prefix backend run prisma:prepare
+```
+
 ## 六、提交信息约定
 
 沿用仓库既有风格：`type(scope): 摘要`，正文用中文说明**现象、根因、修复、验证**。
@@ -193,7 +210,23 @@ Copyright (c) 2026 wenflow-org
 4. **退役写一句结论**：谁退役、由谁承接、业务依据是什么；不写 commit、日期与同步过程。批量退役登记在协议文档的退役表里（如 [`doc/SKILL_PROTOCOL_V4.md`](./doc/SKILL_PROTOCOL_V4.md) 附录 A）。
 5. **死链守卫**：`scripts/check-doc-dead-links.mjs` 已挂 `check:quality` 链尾，校验 `doc/` 全部 tracked md 的仓库内相对链接；新增死链会红 CI。
 6. **慎用 file:line 锚点**：行号漂移是文档过期的主要形态——优先用「符号 / 类名锚点」或只写文件名。
+
 ## 附录 B：共享工作树纪律
 
 - 提交前 `git status` 全量查看；**按路径点名 `git add`**，不用 `git add -A`——并行会话可能有未提交 WIP。
 - 文件被并行会话占用（工作区已有其改动）时：不编辑、不提交该文件，登记待办。
+
+## 附录 C：常用命令索引
+
+| 分类 | 命令 | 说明 |
+|---|---|---|
+| 启动 | `npm run dev` / `dev:win` / `dev:unix` | 跨平台 / Windows / Linux·macOS 启动 |
+| 调试与预览 | `npm run dev:lan` / `dev:nginx` | 局域网真机调试（Windows）/ 本机 Nginx 测试部署 |
+| 后端重启 | `node backend/restart.mjs --port=3011` | 类型快检 → 停旧进程 → 启动 → 等 `/readyz`；支持 `--status` / `--stop` |
+| 自诊 | `npm run doctor` | 只读环境诊断；追加 `-- --deep` 同步执行 Prompts 对账 |
+| 门禁 | `npm run check` | 等价于 CI 全部三个阶段 |
+| 测试 | `npm run test` / `test:coverage` | 后端 Jest 测试（CI 使用 `--runInBand`）与覆盖率 |
+| 安全审计 | `npm run security:scan` / `permissions:audit` / `secrets:audit` | 只读审计；对应的 `*:repair`、`*:migrate` 才执行写库 |
+| CI 排查 | `npm run ci:status` | 查询最近一次 CI 失败的 Job、步骤与错误输出 |
+
+完整脚本索引见 [`doc/DEV_SCRIPTS.md`](./doc/DEV_SCRIPTS.md)。
