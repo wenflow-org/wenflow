@@ -12,10 +12,6 @@
       <header class="km__head">
         <div>
           <h1>知识图谱</h1>
-          <!-- 颜色编码补一句（2026-11-11 走查）：底图例只解释了连线与形状/大小，
-               画布上按掌握度着的绿/琥珀/红/灰没有一处文字说明；四个档位名在统计行里，
-               这里只把「颜色 = 掌握度」这条对应关系说破，不再重复四个档位。 -->
-          <p>核心概念、知识组件与前置依赖关系 · 颜色=掌握度</p>
         </div>
         <!-- 自动聚焦说明（2026-11-11 走查）：此前整段是 visually-hidden——用户看到的是
              「全部路径」却只加载了一条，属于静默改范围。现在放进标题行右侧（不额外占高度），
@@ -217,7 +213,6 @@ onMounted(async () => {
   margin-bottom: 14px;
 }
 .km__head h1 { margin: 0; font-size: 22px; font-weight: 800; color: var(--ink); }
-.km__head p { margin: 3px 0 0; font-size: 13px; color: var(--muted); }
 
 /* 自动聚焦说明（2026-11-11）：标题行右侧的一行，不再占卡片上方的独立高度。
    与标题块分开对齐（底对齐），窄屏时整行折到标题下方。 */
@@ -323,7 +318,7 @@ onMounted(async () => {
     display: flex;
     flex-direction: column;
   }
-  /* 画布定高后侧栏（图谱概览/节点详情）自己滚，别把内容推出卡片 */
+  /* 画布定高后节点详情栏自己滚，别把内容推出卡片 */
   .km__card :deep(.mk-ge__side) {
     min-height: 0;
     overflow-y: auto;

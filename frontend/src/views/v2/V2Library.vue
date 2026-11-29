@@ -105,11 +105,12 @@
               <p v-else-if="headingsOf(item).length" class="lib-card__brief lib-card__brief--muted">
                 章节：{{ headingsOf(item).join(' · ') }}
               </p>
-              <div class="lib-card__badges">
-                <span class="lib-badge">已解析</span>
-                <span v-if="item.brief" class="lib-badge">有摘要</span>
-                <span v-if="item.origin === 'web'" class="lib-badge lib-badge--web">联网采集</span>
-                <span v-if="item.warnings?.length" class="lib-badge lib-badge--warn">{{ item.warnings.length }} 条解析提示</span>
+              <!-- 正常态隐身、异常态显形（2026-11-29 用户走查）：
+                   「已解析 / 有摘要」是每份资料都成立的常态，不再逐行占一条；
+                   来源已写在 meta 行（「联网采集」），也不重复挂徽章。
+                   这里只留真正需要用户注意的解析提示。 -->
+              <div v-if="item.warnings?.length" class="lib-card__badges">
+                <span class="lib-badge lib-badge--warn">{{ item.warnings.length }} 条解析提示</span>
               </div>
               <p
                 v-if="item.usage?.pathCount"
@@ -838,13 +839,15 @@ onMounted(load);
   line-height: 1.5;
 }
 
+/* 摘要统一 1 行（2026-11-29 用户走查）：宽屏两行摘要把卡片拉到 173px，
+   且「有摘要/无摘要」两种卡高度差 70px；列表先给「是什么」，完整摘要去预览里看。 */
 .lib-card__brief {
   margin: 6px 0 0;
   color: var(--muted);
   font-size: 13px;
   line-height: 1.55;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -873,11 +876,6 @@ onMounted(load);
   color: var(--muted);
   font-size: 12px;
   font-weight: 700;
-}
-
-.lib-badge--web {
-  background: color-mix(in srgb, var(--blue) 8%, var(--surface));
-  color: var(--blue-deep);
 }
 
 .lib-badge--warn {
@@ -938,8 +936,10 @@ onMounted(load);
   color: var(--ink);
 }
 
+/* 删除默认随辅助动作一起灰（2026-11-29 用户走查）：17 行常驻高饱和红既制造噪音
+   又容易误触；hover / focus 才转红，危险色只在真正准备点它时出现。 */
 .lib-action--danger {
-  color: var(--red);
+  color: var(--muted);
 }
 
 .lib-action--danger:hover {

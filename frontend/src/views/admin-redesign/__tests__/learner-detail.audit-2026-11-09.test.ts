@@ -138,9 +138,9 @@ describe('画像 · 当前生效调控只留档位', () => {
 
 describe('图谱 · 图例与高度', () => {
   it('图例解释形状与大小（不只是颜色）', () => {
-    expect(GRAPH_EXPLORER).toContain('圆点=核心概念')
-    expect(GRAPH_EXPLORER).toContain('方块=知识组件')
-    expect(GRAPH_EXPLORER).toContain('节点越大=关系越多')
+    expect(GRAPH_EXPLORER).toContain('圆点 核心概念')
+    expect(GRAPH_EXPLORER).toContain('方块 知识组件')
+    expect(GRAPH_EXPLORER).toContain('大小 关系数')
   })
 
   it('画布高度留出底部余量，缩放钮与图例不被视口底边裁掉', () => {

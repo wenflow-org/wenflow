@@ -5,7 +5,8 @@
  *    读作「还有事可继续」。现在标题/标签/CTA 同说「学完了」，CTA 去学习记录。
  * ② 卡头「阶段 1 / 2 · 任务」缺数量：改报本阶段任务数；整条完成后报「已完成 · 共 N 个任务」。
  * ③ 「今日已学 64 / 25 分钟」把任务估算当成今日硬目标：2026-11-25 去时间化后只报真实已学分钟。
- * ④ 服务端 headline 把「欢迎回来，X」与路径说明拼成 28 字长句：按姓名边界拆成主/副两层。
+ * ④ 服务端 headline 曾把「欢迎回来，X」与路径说明拼成 28 字长句：2026-11-29 起页头
+ *    固定为「学习台」，不再把单门课的阶段名当整页主标题。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -185,7 +186,7 @@ describe('学习台今日进度：只报真实已学分钟，不造今日目标�
   });
 });
 
-describe('学习台问候标题分层（实机 headline 证据）', () => {
+describe('学习台页头（2026-11-29 定稿）', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     userState.user = { name: '奶茶店店长' };
@@ -195,23 +196,10 @@ describe('学习台问候标题分层（实机 headline 证据）', () => {
     getAdaptiveGuidance.mockReset();
   });
 
-  it('按姓名边界拆成「欢迎回来，X」+ 后段说明，不改后端文案', async () => {
+  it('页头固定「学习台」，不再把服务端 headline 当整页主标题', async () => {
     const w = await mountDashboard({ copy: guidanceCopy() });
-    expect(w.find('.greet__headline-lead').text()).toBe('欢迎回来，奶茶店店长');
-    expect(w.find('.greet__headline-tail').text()).toBe('用客流排下周班这条路径正等着你开头');
-  });
-
-  it('headline 只有问候语时回退到本地「问候，姓名」，不留半句', async () => {
-    const w = await mountDashboard({ copy: guidanceCopy({ headline: '欢迎回来，' }) });
-    const lead = w.find('.greet__headline-lead').text();
-    expect(lead).toContain('奶茶店店长');
-    expect(lead.endsWith('，')).toBe(false);
-  });
-
-  it('姓名缺失 / 纯空白时回退为「学习者」', async () => {
-    userState.user = { name: '   ' };
-    const w = await mountDashboard({ copy: guidanceCopy({ headline: '欢迎回来，' }) });
-    expect(w.find('.greet__headline-lead').text()).toContain('学习者');
+    expect(w.find('h1.greet__headline').text()).toBe('学习台');
+    expect(w.text()).not.toContain('欢迎回来，奶茶店店长用客流排下周班');
   });
 });
 
@@ -239,7 +227,15 @@ describe('学习台状态互斥（2026-11-24 走查：行动卡与新手卡同�
   });
 });
 
-describe('学习台「最近学习」区块（走查 #3：只在有数据时渲染）', () => {
+describe('主 CTA 动词跟任务状态走（2026-11-29 用户走查）', () => {
+  const activePath = (status: string) => ({
+    id: 'lp2',
+    title: '物理',
+    status: 'active',
+    generationLifecycle: { phase: 'ready' },
+    milestones: [{ title: '阶段一', subtasks: [{ id: 't1', title: '第一节', status, estimatedMinutes: 25 }] }],
+  });
+
   beforeEach(() => {
     setActivePinia(createPinia());
     userState.user = { name: '奶茶店店长' };
@@ -249,18 +245,30 @@ describe('学习台「最近学习」区块（走查 #3：只在有数据时渲�
     getAdaptiveGuidance.mockReset();
   });
 
-  it('有最近学习记录时补一条时间锚点，不造假区块', async () => {
-    const w = await mountDashboard({ copy: guidanceCopy(), sessions: [todaySession()] });
-    const recent = w.find('.recent');
-    expect(recent.exists()).toBe(true);
-    expect(recent.text()).toContain('最近学习');
-    expect(recent.text()).toContain('上一节课');
-    expect(recent.text()).toContain('64 分钟');
-    expect(recent.find('.recent__when').attributes('title')).toContain('最近学习');
+  it('未开始的任务：即使服务端动作写「继续」，按钮也显示「开始学习」', async () => {
+    const w = await mountDashboard({ copy: guidanceCopy(), paths: [activePath('todo')] });
+    expect(w.find('.action__actions .btn-primary').text()).toBe('开始学习');
   });
 
-  it('无学习记录时不渲染', async () => {
-    const w = await mountDashboard({ copy: guidanceCopy() });
+  it('进行中的任务：显示「继续学习」', async () => {
+    const w = await mountDashboard({ copy: guidanceCopy(), paths: [activePath('in_progress')] });
+    expect(w.find('.action__actions .btn-primary').text()).toBe('继续学习');
+  });
+});
+
+describe('学习台「最近学习」整块删除（2026-11-29 定稿）', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    userState.user = { name: '奶茶店店长' };
+    getMock.mockReset();
+    getStats.mockReset();
+    getPaths.mockReset();
+    getAdaptiveGuidance.mockReset();
+  });
+
+  it('同一节课已在行动卡/路径条出现，历史归个人中心，页面不再有收尾卡', async () => {
+    const w = await mountDashboard({ copy: guidanceCopy(), sessions: [todaySession()] });
     expect(w.find('.recent').exists()).toBe(false);
+    expect(w.text()).not.toContain('最近学习');
   });
 });

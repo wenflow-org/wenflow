@@ -91,7 +91,7 @@ describe('学习状态：读者能回答「今天该学还是该休息」', () =
     await flushPromises();
 
     const text = w.text();
-    expect(text).toContain('今天怎么安排');
+    expect(text).not.toContain('今天怎么安排');
     expect(text).toContain('优先休息');
     const lsb = w.findAll('.vitals__item').find((n) => n.text().includes('整体状态'));
     expect(lsb?.text()).toContain('暂不定档');
@@ -99,14 +99,32 @@ describe('学习状态：读者能回答「今天该学还是该休息」', () =
     w.unmount();
   });
 
-  it('阈值图例写清 20/40 是区间边界，并补纵轴/柱的口径', async () => {
+  it('低负荷阶段不再误报「需要休息」：负荷 26 / 疲劳 7.7 判精力充沛', async () => {
+    const { metricsAPI } = await import('@/api/metrics');
+    (metricsAPI.getCurrentState as unknown as { mockResolvedValueOnce: (v: unknown) => void })
+      .mockResolvedValueOnce({ lss: 14.47, ktl: 26.06, lf: 7.68, lsb: 18.38, mature: true });
     const w = mount(V2LearningState, { global: { stubs: { 'router-link': true } } });
     await flushPromises();
-    const legend = w.find('.ff-legend').text();
-    expect(legend).toContain('≥40 精力充沛');
-    expect(legend).toContain('20–39 最优训练区');
-    expect(legend).toContain('<20 需要休息');
-    expect(legend).toContain('柱为当日学习时长（分钟）');
+
+    const text = w.text();
+    expect(text).not.toContain('整体状态偏低');
+    expect(text).toContain('整体状态充沛');
+    const lsb = w.findAll('.vitals__item').find((n) => n.text().includes('整体状态'));
+    expect(lsb?.text()).toContain('精力充沛');
+    expect(lsb?.text()).not.toContain('需要休息');
+    w.unmount();
+  });
+
+  it('分档说明收进 ⓘ（疲劳÷负荷），主画面不再铺固定分数线', async () => {
+    const w = mount(V2LearningState, { global: { stubs: { 'router-link': true } } });
+    await flushPromises();
+    expect(w.find('.ff-legend').exists(), '图表上方的说明行又回来了').toBe(false);
+    const help = w.find('.legend').text();
+    expect(help).toContain('≤0.85 精力充沛');
+    expect(help).toContain('0.85–1.15 最优训练区');
+    expect(help).toContain('≥1.15 需要减量');
+    expect(help).toContain('四项为最近一次状态读数');
+    expect(help).not.toContain('<20 需要休息');
     w.unmount();
   });
 
@@ -123,6 +141,25 @@ describe('学习状态：读者能回答「今天该学还是该休息」', () =
     expect(replaceSpy).toHaveBeenCalled();
     expect(replaceSpy.mock.calls[0][0].query.days).toBe('7');
     expect(trendCalls().at(-1)).toBe(7);
+    w.unmount();
+  });
+
+  it('短历史下 30 天与 7 天画出不同跨度（不再被裁成同一段）', async () => {
+    const w = mount(V2LearningState, { global: { stubs: { 'router-link': true } } });
+    await flushPromises();
+
+    const firstLabel = () => w.find('.ff-xaxis span').text();
+    const dayLabel = (offset: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() - offset);
+      return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+    };
+
+    // trends() 只有 7 天数据；显式选 30 天时仍要铺满 30 天窗口
+    expect(firstLabel()).toBe(dayLabel(29));
+    await w.findAll('.seg__item')[0].trigger('click');
+    await flushPromises();
+    expect(firstLabel()).toBe(dayLabel(6));
     w.unmount();
   });
 });

@@ -22,8 +22,8 @@
                   <span>连续天数</span>
                 </div>
                 <div class="kpi" role="listitem">
-                  <strong>{{ kpiWeekMinutes ?? '—' }}</strong>
-                  <span>本周分钟</span>
+                  <strong>{{ kpiWeekDisplay.value }}</strong>
+                  <span>{{ kpiWeekDisplay.label }}</span>
                 </div>
                 <div class="kpi" role="listitem">
                   <strong>{{ kpiMastered ?? '—' }}</strong>
@@ -76,7 +76,8 @@
                          用户按图例读成「需要休息」档——补一行积累期的说明 -->
                     <!-- 内部算法式（「整体状态＝学习负荷 − 疲劳」）不再直出（2026-11-06 审计 §7.1）：
                          用户不需要知道状态是怎么算出来的，只需要知道落在哪一档 -->
-                    <li><b class="dot dot--green"></b>整体状态：≥40 精力充沛 · 20–39 最优训练区 · &lt;20 需要休息</li>
+                    <li><b class="dot dot--green"></b>整体状态：疲劳÷负荷 ≤0.85 精力充沛 · 0.85–1.15 最优训练区 · ≥1.15 需要减量</li>
+                    <li><b class="dot dot--blue"></b>四项为最近一次状态读数，曲线按日展开</li>
                     <li><b class="dot dot--blue"></b>数据积累期显示「积累中」，暂不定档</li>
                     <!-- 两种尺度（2026-11-22 UI 走查，2026-11-23 补单位；2026-11-29 走查修正：
                          KTL 已改 0–100 展示刻度，旧文「负荷 0–10」是内部刻度遗留，与同屏 25.29 打架）。
@@ -133,36 +134,12 @@
               </template>
             </div>
 
-            <!-- 一句话结论（2026-11-11 语义走查）：四项指标只报分档，读者还要自己翻译成
-                 「今天该学还是该休息」。结论行按疲劳优先给行动建议，紧贴指标下方，
-                 不与下方 AI 建议抢位置（AI 建议是依据与调整入口，这里只回答当下安排）。 -->
             <p
               v-if="hasAnyLoad && statusVerdict"
               class="vitals__verdict"
               :class="`vitals__verdict--${statusVerdict.tone}`"
               role="status"
-            >
-              <b>今天怎么安排：</b>{{ statusVerdict.text }}
-            </p>
-
-            <!-- 虚线阈值说明（批19 术语自然化；2026-09-27 删状态 chip，2026-11-05 删重复的三条
-                 指标名——那三条已随圆点上移到 vitals；图内文字早于 2026-10-08 移出以免压曲线） -->
-            <div v-if="hasAnyLoad && zoneLines.length" class="ff-legend">
-              <!-- 2026-11-11：原「40 精力充沛 · 20 最优训练区」把两根虚线读成两个独立档位，
-                   而 20/40 是同一条「最优训练区」的上下边界。改为三档区间口径，
-                   每档都写清边界与动作。 -->
-              <span class="ff-legend__zone">
-                <span class="ff-legend__zone-head"><i class="ff-dash"></i>虚线阈值</span>
-                <span class="ff-legend__zones">
-                  <b>≥40 精力充沛、</b>
-                  <b>20–39 最优训练区、</b>
-                  <b>&lt;20 需要休息</b>
-                </span>
-              </span>
-              <!-- 图例补单位/读法（2026-11-11）：图里既有 0–100 的指标分，又有当日分钟柱，
-                   此前只靠悬停才知道柱是什么。 -->
-              <span class="ff-legend__unit">纵轴为指标分值 · 柱为当日学习时长（分钟）</span>
-            </div>
+            >{{ statusVerdict.text }}</p>
 
             <div v-if="trendLoading" class="chart__loading"><SkeletonLoader variant="lines" :count="3" /></div>
             <div v-else-if="trendError" class="chart__empty" role="alert">
@@ -204,7 +181,7 @@
                 <div class="ff-yaxis" aria-hidden="true">
                   <span v-for="t in yTicks" :key="t.top" :style="{ top: t.top + '%' }">{{ t.text }}</span>
                 </div>
-                <!-- 阈值标签已移入图例（见 .ff-legend__zone）：图内只留虚线本体，不再压曲线 -->
+                <!-- 图内只保留曲线/柱与本轮 hover 游标；阈值与读数说明都在 ⓘ 和浮层里 -->
                 <svg :viewBox="`0 0 ${chartW} ${chartH}`" preserveAspectRatio="none" aria-hidden="true">
                   <!-- 横向网格线（2026-09-27 外部评审：原来没有任何坐标参照，曲线悬空感） -->
                   <g class="ff-grid">
@@ -222,13 +199,8 @@
                       vector-effect="non-scaling-stroke"
                     />
                   </g>
-                  <!-- 状态阈值参考线（原型 wf-trend__zone）：40 精力充沛 / 20 最优训练区 -->
-                  <line
-                    v-for="z in zoneLines" :key="`zone-${z.v}`"
-                    class="ff-zone"
-                    :x1="plotX0" :x2="plotX1" :y1="z.y" :y2="z.y"
-                    vector-effect="non-scaling-stroke"
-                  />
+                  <!-- 2026-11-29：图内固定阈值线（20/40）撤除——分档已改相对量，
+                     固定分数线会把低负荷学习者的健康状态画进「需要休息」区。 -->
                   <rect
                     v-for="p in points" :key="p.date"
                     class="ff-bar"
@@ -261,23 +233,23 @@
                     >{{ p.date.slice(5).replace('-', '/') }}</span>
                   </template>
                 </div>
+                <!-- 悬停读数（2026-11-29）：原先常驻图下的一整行说明已删——只在 hover/触摸/
+                     方向键切日时浮出，主画面回到「曲线 + 柱」本身。 -->
+                <div v-if="hoverDay" class="ff-tip" :style="{ left: `${tipLeft}%` }" aria-hidden="true">
+                  <b>{{ hoverDay.label }}</b>
+                  <span v-if="hoverDay.date <= todayKey">时长 {{ !sessionsOk ? '未读取' : `${hoverDay.minutes} 分钟` }}</span>
+                  <span v-if="hoverDay.ktl !== null || hoverDay.lf !== null || hoverDay.lsb !== null" class="ff-tip__metrics">
+                    负荷 {{ fmtMetric(hoverDay.ktl) }} · 疲劳 {{ fmtMetric(hoverDay.lf) }}
+                    <template v-if="hoverDay.lsb !== null"> · {{ hoverDay.zone?.label || '暂不定档' }}</template>
+                  </span>
+                  <span v-else>该日暂无状态记录</span>
+                </div>
               </div>
               <!-- 500 条上限的口径说明（2026-09-27）：凑满上限说明大概率被截断，
                    早段日子没有背景柱不是故障，先说清楚 -->
               <p v-if="sessionsTruncated" class="ff-trunc">时长柱只统计最近 {{ SESSIONS_LIMIT }} 次学习记录，更早的日子未计入。</p>
-              <!-- aria-live：SVG 本体 aria-hidden，唯一的历史值出口在这里，切日时 polite 播报 -->
-              <div v-if="displayDay" class="ff-info" aria-live="polite">
-                <b>{{ displayDay.label }}</b>
-                <span v-if="displayDay.date <= todayKey">时长 {{ !sessionsOk ? '未读取' : `${displayDay.minutes} 分钟` }}</span>
-                <template v-if="displayDay.ktl !== null || displayDay.lf !== null || displayDay.lsb !== null">
-                  <span class="ff-info__fitness">负荷 {{ displayDay.ktl ?? '—' }} / 100</span>
-                  <span class="ff-info__fatigue">疲劳 {{ displayDay.lf ?? '—' }} / 100</span>
-                  <span v-if="displayDay.lsb !== null">状态 {{ displayDay.lsb }}（{{ displayDay.zone?.label || '暂不定档' }}，−100~100）</span>
-                </template>
-                <span v-else>该日暂无状态记录</span>
-              </div>
-              <!-- 三档阈值行已删（2026-09-27）：口径折进侧栏「指标说明」，图上一行字不占。
-                   两条状态阈值线本身保留（图内虚线），文字说明在图例里（.ff-legend__zone）。 -->
+              <!-- 读屏出口：SVG 本体 aria-hidden，切日时 polite 播报（视觉读数走 .ff-tip） -->
+              <p class="visually-hidden" aria-live="polite">{{ srDayText }}</p>
             </template>
             </div><!-- /band__body -->
           </section>
@@ -290,7 +262,6 @@
             <div class="advisory__head">
               <svg class="advisory__star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.7 4.6L18 9l-4.3 1.4L12 15l-1.7-4.6L6 9l4.3-1.4z"/></svg>
               <strong>调控建议</strong>
-              <span class="band__meta">{{ suggestSource }}</span>
               <!-- 2026-11-25：卡头「待确认」角标撤掉——下方「待我处理 1」已经是同一状态的
                    唯一标签，两处都在说「这几条要你确认」。状态只留一处，卡片本身展示内容。 -->
             </div>
@@ -323,7 +294,6 @@
                      建议也只在有真实动作时才出——nextStep 同样属首页引导句，不再回落复读 -->
                 <div v-if="advicePlan" class="guide">
                   <p class="guide__plan">
-                    <b>建议</b>
                     <span>{{ advicePlan }}</span>
                   </p>
                 </div>
@@ -450,12 +420,19 @@
               <section v-if="ctlLogRows.length" class="ctl">
                 <p class="ctl__label">近期自动调控记录<b>{{ ctlLogRows.length }}</b></p>
                 <ul class="ctl__rows">
-                  <li v-for="card in ctlLogRows" :key="card.id">
+                  <li v-for="card in visibleLogRows" :key="card.id">
                     <span class="dec__tag" :class="ctlLogTag(card).cls">{{ ctlLogTag(card).label }}</span>
                     <span class="ctl__row-text">{{ card.captured }}。{{ card.action }}</span>
                     <time v-if="decisionTime(card.at)" class="ctl__row-time">{{ decisionTime(card.at) }}</time>
                   </li>
                 </ul>
+                <button
+                  v-if="ctlLogRows.length > LOG_VISIBLE"
+                  type="button"
+                  class="ctl__more"
+                  :aria-expanded="logExpanded"
+                  @click="logExpanded = !logExpanded"
+                >{{ logExpanded ? '收起' : `展开全部 ${ctlLogRows.length} 条` }}</button>
               </section>
 
               <!-- 诊断依据（原「状态评审」）：AI 的诊断书——为什么这么调，默认收起 -->
@@ -520,6 +497,13 @@
                   <span class="rlist__pct">{{ r.pct }}%</span>
                 </li>
               </ul>
+              <button
+                v-if="sortedReviewRows.length > REVIEW_VISIBLE"
+                type="button"
+                class="ctl__more"
+                :aria-expanded="reviewExpanded"
+                @click="reviewExpanded = !reviewExpanded"
+              >{{ reviewExpanded ? '收起' : `展开全部 ${sortedReviewRows.length} 条` }}</button>
             </div>
           </section>
 
@@ -554,7 +538,7 @@
                     :key="row.key"
                     class="mbar__seg"
                     :class="`mbar__seg--${row.key}`"
-                    :style="{ width: row.pct + '%' }"
+                    :style="{ width: row.pct + '%', minWidth: row.count > 0 ? '6px' : '0' }"
                   ></i>
                 </div>
                 <ul class="mbar__legend">
@@ -625,6 +609,75 @@ import { unwrap, unwrapArray } from './unwrap';
 
 type MetricKey = 'lsb' | 'lss' | 'ktl' | 'lf';
 
+/**
+ * 学习状态分档：相对量（与后端 services/learning/learning-load-verdict 同源）。
+ *
+ * acwr = 学习疲劳 ÷ 学习负荷（急性/慢性比，尺度无关）：
+ *   ≤0.85 精力充沛 · 0.85–1.15 最优训练区 · ≥1.15 需要减量 · ≥1.5 疲劳过高
+ * ktl 低于 minKtl 时基座未成熟，比值不可信（冷启动伪影），不按分数定档。
+ */
+const LOAD_ACWR = { high: 1.5, medium: 1.15, recovered: 0.85, minKtl: 2.5 } as const;
+
+function acwrOf(ktl?: number | null, lf?: number | null): number | null {
+  if (typeof ktl !== 'number' || typeof lf !== 'number') return null;
+  if (!Number.isFinite(ktl) || !Number.isFinite(lf)) return null;
+  return ktl >= LOAD_ACWR.minKtl ? lf / ktl : null;
+}
+
+interface StateBand {
+  key: 'fresh' | 'optimal' | 'draining' | 'overloaded' | 'pending';
+  tone: 'green' | 'blue' | 'amber' | 'red';
+  color: string;
+  /** KPI 小签（≤4 字，窄屏两列不折行） */
+  kpiNote: string;
+  zone: { cls: 'fresh' | 'optimal' | 'risk'; label: string };
+  verdict: string;
+}
+
+function stateBandOf(ktl?: number | null, lf?: number | null, mature?: boolean): StateBand {
+  const acwr = acwrOf(ktl, lf);
+  if (mature === false || acwr === null) {
+    return {
+      key: 'pending', tone: 'blue', color: 'var(--blue-deep)', kpiNote: '暂不定档',
+      zone: { cls: 'optimal', label: '积累中' },
+      verdict: '学习负荷还在积累，整体状态暂不评定分数。疲劳不高时按既定节奏学习即可。'
+    };
+  }
+  if (acwr >= LOAD_ACWR.high) {
+    return {
+      key: 'overloaded', tone: 'red', color: 'var(--red-ink)', kpiNote: '疲劳过高',
+      zone: { cls: 'risk', label: '疲劳过高' },
+      verdict: '疲劳已明显高于近期负荷基座：今天优先休息，或只做轻量复习，等疲劳降下来再加量。'
+    };
+  }
+  if (acwr >= LOAD_ACWR.medium) {
+    return {
+      key: 'draining', tone: 'amber', color: 'var(--amber-ink)', kpiNote: '需要减量',
+      zone: { cls: 'risk', label: '需要减量' },
+      verdict: '疲劳略高于近期负荷：今天可以照常学习，但把新内容减量、多做巩固。'
+    };
+  }
+  if (acwr <= LOAD_ACWR.recovered) {
+    return {
+      key: 'fresh', tone: 'green', color: 'var(--green-ink)', kpiNote: '精力充沛',
+      zone: { cls: 'fresh', label: '精力充沛' },
+      verdict: '整体状态充沛，适合按计划推进新内容。'
+    };
+  }
+  return {
+    key: 'optimal', tone: 'blue', color: 'var(--blue-deep)', kpiNote: '最优训练区',
+    zone: { cls: 'optimal', label: '最优训练区' },
+    verdict: '整体状态在最优训练区，适合常规学习。'
+  };
+}
+
+/** 指标读数口径：统一一位小数（此前 18.38 / 26.06 两位小数是虚假精度） */
+function fmtMetric(v: unknown): string {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
+  const rounded = Math.round(v * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
 /* 图表/台账加载失败共用文案（此前三处各抄一份，改文案时容易漏改） */
 const NETWORK_UNAVAILABLE_MSG = '网络或服务暂时不可用，稍后再试。';
 
@@ -659,23 +712,19 @@ const metricOptions: Array<{ key: MetricKey; label: string }> = [
   { key: 'lf', label: '学习疲劳' }
 ];
 
-function toneOf(key: MetricKey, v: number, mature?: boolean): { tone: string; color: string; note: string } {
+function toneOf(key: MetricKey, v: number, mature?: boolean, ktl?: number | null, lf?: number | null): { tone: string; color: string; note: string } {
   if (v === null || v === undefined || Number.isNaN(v)) return { tone: 'blue', color: 'var(--muted)', note: '积累中' };
   if (key === 'lsb') {
-    // 后端 mature=false：PMC 冷启动爬升期（KTL 基座未成熟）form<0 属正常，
-    // 不能按「严重疲劳」展示——与 /state/warnings、建议引擎同判据。
-    // 2026-11-11：标签从「积累中」改为「暂不定档」——数值 -100 与「积累中」同屏时，
-    // 读者会读成「还在积累，所以是 -100 分」，把参考值当成真实状态分。标签只陈述
-    // 「现在不按分数定档」这一事实，具体该学该休息由下方结论行回答。
+    /* 2026-11-29：分档改相对量（与后端 classifyLoad 同源）。
+       旧口径拿绝对差 <20 判「需要休息」：低负荷学习者（负荷 26、疲劳 8）差值只有 18，
+       哪怕疲劳接近 0、曲线连续回升也会被永久判成该休息。现在先看疲劳的绝对档（真高才停），
+       再看「疲劳 ÷ 负荷」——急性/慢性比才是尺度无关的判据。 */
     if (mature === false) return { tone: 'blue', color: 'var(--blue-deep)', note: '暂不定档' };
-    // LSB = KTL - LF（-100 ~ +100），分档对齐后端相对量判据与状态分档文案。
-    // 标签文案压到 4 字（原「严重疲劳，优先休息」9 字）：窄屏 2 列时标签折成两行会
-    // 破 20px 方签并顶乱数值基线（2026-11-06 复核）；「休息」这一动作由图例
-    // （「疲劳偏高时安排休息」）承担，标签只报状态。
-    if (v < 0) return { tone: 'red', color: 'var(--red-ink)', note: '严重疲劳' };
-    if (v >= 40) return { tone: 'green', color: 'var(--green-ink)', note: '精力充沛' };
-    if (v >= 20) return { tone: 'blue', color: 'var(--blue-deep)', note: '最优训练区' };
-    return { tone: 'amber', color: 'var(--amber-ink)', note: '需要休息' };
+    if (typeof lf === 'number' && lf > 85) return { tone: 'red', color: 'var(--red-ink)', note: '疲劳过高' };
+    if (typeof lf === 'number' && lf > 60) return { tone: 'amber', color: 'var(--amber-ink)', note: '疲劳累积' };
+    const band = stateBandOf(ktl, lf, mature);
+    if (!band) return { tone: 'blue', color: 'var(--blue-deep)', note: '暂不定档' };
+    return { tone: band.tone, color: band.color, note: band.kpiNote };
   }
   if (key === 'ktl') {
     /* KTL 是负荷**水平值**（高=压力累积久），不是趋势。此前用 v 的符号判「上升/持平/下降」：
@@ -703,7 +752,7 @@ function toneOf(key: MetricKey, v: number, mature?: boolean): { tone: string; co
 }
 
 const METRIC_TIPS: Record<MetricKey, string> = {
-  lsb: '整体状态＝学习负荷 − 疲劳，40 分及以上精力充沛，20–39 分最优训练区，低于 20 分需要休息',
+  lsb: '整体状态＝学习负荷 − 疲劳；分档看疲劳÷负荷：≤0.85 精力充沛，0.85–1.15 最优训练区，≥1.15 需要减量',
   lss: '近期学习安排带来的压力，50 分及以下适中，75 分以上过高',
   ktl: '长期学习压力的累积，越高说明负荷越重，变化平缓',
   lf: '近期学习累积的疲劳，60 分及以下较低，85 分以上过高'
@@ -716,9 +765,9 @@ const metricCards = computed(() =>
       return { ...m, value: '—', unit: '分', tone: 'red', color: 'var(--red-ink)', note: '读取失败', tip: METRIC_TIPS[m.key] };
     }
     const v = current.value?.[m.key];
-    const t = toneOf(m.key, v, current.value?.mature);
+    const t = toneOf(m.key, v, current.value?.mature, current.value?.ktl, current.value?.lf);
     // 单位统一为「分」：此前整体状态不写单位、其余三项写「分」，同一行四个分数两套口径
-    return { ...m, value: v ?? '—', unit: '分', ...t, tip: METRIC_TIPS[m.key] };
+    return { ...m, value: fmtMetric(v), unit: '分', ...t, tip: METRIC_TIPS[m.key] };
   })
 );
 /* 一句话结论（2026-11-11 语义走查）：四项指标各自报分档后，读者仍要自己把
@@ -730,24 +779,17 @@ const statusVerdict = computed<{ tone: string; text: string } | null>(() => {
   const c = current.value;
   if (!c) return null;
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const ktl = num(c.ktl);
   const lf = num(c.lf);
-  const lsb = num(c.lsb);
+  // 绝对疲劳仍是安全阀：明显过高时先休息，不看比值。
   if (lf !== null && lf > 85) {
     return { tone: 'red', text: '疲劳已到「过高」档：今天优先休息，或只做轻量复习，等疲劳降下来再加量。' };
   }
   if (lf !== null && lf > 60) {
     return { tone: 'amber', text: '疲劳开始累积：今天可以按计划学习，但建议减少新内容、多做巩固。' };
   }
-  if (c.mature === false) {
-    return { tone: 'blue', text: '学习负荷还在积累，整体状态暂不评定分数。疲劳不高时按既定节奏学习即可。' };
-  }
-  if (lsb !== null) {
-    if (lsb >= 40) return { tone: 'green', text: '整体状态充沛，适合按计划推进新内容。' };
-    if (lsb >= 20) return { tone: 'blue', text: '整体状态在最优训练区，适合常规学习。' };
-    if (lsb >= 0) return { tone: 'amber', text: '整体状态偏低，今天以复习或轻量任务为主。' };
-    return { tone: 'red', text: '整体状态低于 0，建议先休息，恢复后再学习。' };
-  }
-  return null;
+  const band = stateBandOf(ktl, lf, c.mature);
+  return { tone: band.tone, text: band.verdict };
 });
 
 /* 体检卡（批19）：2026-11-05 由「主指标 + 行内条」改 2×2 网格，四项同权（图例圆点内联） */
@@ -795,14 +837,10 @@ interface TrendPoint {
 const dailyLoad = ref<Array<{ date: string; minutes: number }>>([]);
 const stateTrends = ref<Array<{ date: string; ktl: number | null; lf: number | null; lsb: number | null; mature?: boolean }>>([]);
 
-/** 分区基于 LSB（对齐 learning-state.service：LSB = KTL − LF，0-100） */
-function zoneOfLsb(lsb: number | null, mature?: boolean): Zone | null {
+/** 单日分区：与指标卡/结论行同一判据（相对量 acwr）；基座未成熟显示「积累中」 */
+function zoneOfDay(ktl: number | null, lf: number | null, lsb: number | null, mature?: boolean): Zone | null {
   if (lsb === null) return null;
-  if (mature === false) return { cls: 'optimal', label: '积累中' };
-  if (lsb >= 40) return { cls: 'fresh', label: '精力充沛' };
-  if (lsb >= 20) return { cls: 'optimal', label: '最优训练区' };
-  if (lsb >= 0) return { cls: 'risk', label: '需要休息' };
-  return { cls: 'risk', label: '高风险区' };
+  return stateBandOf(ktl, lf, mature).zone;
 }
 
 /* 窗口自适应：左侧从最早数据日 -2 天开始；右侧裁到本地今天（state/iphone/5）——
@@ -823,9 +861,13 @@ const earliestDataOffset = computed(() => {
 });
 
 const windowStartOffset = computed(() => {
-  /* 数据少时窗口自动收缩（但至少约一周）；数据多时用满所选范围。
-     下限 6 = 「近 7 天」档正好画 7 天（i 从 6 到 0 共 7 天）。原下限 7 画出 8 天，
-     与切换器上的「近 7 天」标签自相矛盾（2026-11-06 审计 §5：切到哪档就该是哪档的跨度）。 */
+  /* 用户显式点过 7/30/90，就按所选档位铺满横轴（2026-11-29 用户走查）：
+     此前所有档位都走「数据少时自动收缩」，历史只有 5 天时 7 天和 30 天都会被
+     收成同一个 7 天窗口——切换器高亮变了、图完全没变，看起来就是个死开关。
+     自动收缩只留给「跟随默认」：默认 30 天时避免把曲线挤到右侧 15%，
+     但用户主动选 30 天，就该看到 30 天的跨度（左侧空白天是所选窗口的真实形状）。
+     下限 6 = 「近 7 天」档正好画 7 天（i 从 6 到 0 共 7 天）。 */
+  if (rangeChoice.value !== null) return Math.max(effectiveRange.value - 1, 6);
   const base = Math.min(effectiveRange.value - 1, earliestDataOffset.value + 2);
   return Math.max(base, 6);
 });
@@ -848,7 +890,7 @@ const series = computed<Array<Omit<TrendPoint, 'x' | 'ky' | 'ly' | 'sy' | 'bx' |
       lsb,
       mature: t?.mature,
       minutes: loadMap.get(key) ?? 0,
-      zone: zoneOfLsb(lsb, t?.mature)
+      zone: zoneOfDay(t?.ktl ?? null, t?.lf ?? null, lsb, t?.mature)
     });
   }
   // 未观测日保持空值，单个观测用图上的实点表达。
@@ -865,6 +907,9 @@ const chartPad = 8;
 const RIGHT_INSET = 36;
 /* 左侧 y 轴留白（原型 AXIS=52/812 ≈ 6.4%）：刻度标签贴这块留白，网格与阈值线从 plotX0 起画 */
 const AXIS_W = 46;
+/* 首末点内缩（2026-11-29 走查）：首点原来正好落在 plotX0，绿色起点圆点离 Y 轴
+   「0」刻度只剩 2px（实测 x=173 vs 右缘 171）。留 12px 呼吸位，末点也对称内缩。 */
+const POINT_INSET = 12;
 const plotX0 = AXIS_W;
 const plotX1 = chartW - chartPad - RIGHT_INSET;
 
@@ -875,9 +920,16 @@ const plotX1 = chartW - chartPad - RIGHT_INSET;
       分钟数大的日子柱条直接画穿画布（y=-7238 那种）。 */
 const activeSeries = computed(() => {
   const days = series.value;
+  /* 显式选档（7/30/90）保留完整窗口：用户要看的就是这一档的跨度，
+     左侧没有记录的日子也是窗口的一部分；再裁前导空白会让 30 天与 7 天
+     又画成同一段，切换器重新变成死开关（2026-11-29 用户走查）。 */
+  if (rangeChoice.value !== null) return days;
   const first = days.findIndex((d) => d.ktl !== null || d.lf !== null || d.lsb !== null || d.minutes > 0);
-  if (first <= 1) return days;
-  return days.slice(Math.max(0, first - 2));
+  /* 默认档才裁掉开头无读数的日子（2026-11-29）：窗口开头若有两三天没有读数，
+     曲线会从中间「突然起笔」，左半边读成空白。窗口超过实际数据时仍按今天收口，
+     不画未来空槽。 */
+  if (first > 0) return days.slice(first);
+  return days;
 });
 
 /* 量程与刻度（2026-11-05 用户定稿「Y 轴整十刻度 + 0 基准线」；2026-11-06 审计 §5 复核）：
@@ -888,8 +940,9 @@ const activeSeries = computed(() => {
    量程恰好落在 100~125 时会画出 -50/-25/0/25/50/75 这种刻度；40 顶替它，
    倍数全是整十。5/10/20/40/50/100 的倍数无一例外都是整十。
    ① 下界强制含 0（rawLo ≤ 0）：时长背景柱的正数从 0 基线往上长，不再从负数轴底冒出来；
-   ② 上界锚 40「精力充沛」阈值线：数据最高 25 时撑到 40 即可（用户拍板），不再硬顶 44
-      把上半张图留成空白——40 线贴顶恰好成为上边界。 */
+   ② 2026-11-29：不再强制把上界撑到 40。旧版为了让「40 精力充沛」阈值线贴顶恒可见，
+      把量程锁成至少 0–40，低负荷学习者的曲线被压在下半张图里，顶刻度 40 又紧贴图例。
+      阈值线随相对量分档撤除后，量程交给真实读数（仍保留 10 分的最小上界避免空图）。 */
 const valueDomain = computed<{ lo: number; hi: number; step: number }>(() => {
   let lo = Infinity;
   let hi = -Infinity;
@@ -900,10 +953,12 @@ const valueDomain = computed<{ lo: number; hi: number; step: number }>(() => {
       if (v > hi) hi = v;
     }
   }
-  if (!Number.isFinite(lo)) return { lo: 0, hi: 40, step: 10 };
+  if (!Number.isFinite(lo)) return { lo: 0, hi: 10, step: 5 };
   const pad = Math.max(4, (hi - lo) * 0.12);
-  const rawLo = Math.min(lo - pad, 0);
-  const rawHi = Math.max(hi + pad, 40);
+  /* 全部读数都非负时下界直接落在 0（不再为 padding 多画一格负数），
+     0 基线贴着绘图区底边，时长柱从底边长出。 */
+  const rawLo = lo >= 0 ? 0 : Math.min(lo - pad, 0);
+  const rawHi = Math.max(hi + pad, 10);
   const step = [5, 10, 20, 40, 50, 100].find((s) => (rawHi - rawLo) / s <= 5) ?? 100;
   return {
     lo: Math.floor(rawLo / step) * step,
@@ -939,7 +994,7 @@ const showRangeSeg = computed(() => true);
 
 const points = computed<TrendPoint[]>(() => {
   const n = activeSeries.value.length;
-  const usableW = plotX1 - plotX0;
+  const usableW = plotX1 - plotX0 - POINT_INSET * 2;
   const step = n > 1 ? usableW / (n - 1) : 0;
   const { lo, hi } = valueDomain.value;
   const span = hi - lo || 1;
@@ -947,7 +1002,7 @@ const points = computed<TrendPoint[]>(() => {
   const barCap = chartH * 0.28;
   return activeSeries.value.map((d, i) => {
     /* 只有一天数据时点画在绘图区中央（2026-11-06 走查）：贴左或贴右都像渲染故障 */
-    const x = n === 1 ? plotX0 + usableW / 2 : plotX0 + step * i;
+    const x = n === 1 ? plotX0 + POINT_INSET + usableW / 2 : plotX0 + POINT_INSET + step * i;
     const bh = Math.min(barCap, (d.minutes / maxMinutes.value) * barCap);
     // 背景柱锚在 0 基线（2026-11-05 用户定稿）：此前从量程下界（可能是 -26）往上长，
     // 正数柱画在负数区间里读不懂。量程被强制含 0，所以 y0 恒存在。
@@ -990,27 +1045,13 @@ const yTicks = computed(() => {
   });
 });
 
-/* ---------- 状态阈值参考线 + 区间标签（原型 766-772 / 4147-4157） ----------
-   量程已在 valueDomain 里保证包住 40/20，所以两条线恒可见；标签写成「40 精力充沛」的合并样式 */
-const ZONE_LINES: Array<{ v: number; label: string }> = [
-  { v: 40, label: '精力充沛' },
-  { v: 20, label: '最优训练区' }
-];
-
-const zoneLines = computed(() => {
-  const { lo, hi } = valueDomain.value;
-  const span = hi - lo || 1;
-  const yOf = (v: number) => chartH - ((v - lo) / span) * chartH;
-  return ZONE_LINES.map((z) => {
-    const y = yOf(z.v);
-    return { ...z, y, top: (y / chartH) * 100 };
-  });
-});
+/* 2026-11-29：固定阈值参考线（20/40）随相对量分档撤除——低负荷阶段这条线会把
+   「疲劳接近 0」的健康状态画进休息区。分档依据见图例（疲劳÷负荷）。 */
 
 /** 读屏出口：SVG 本体 aria-hidden，纵轴口径写进容器的 aria-label（原型 1965） */
 const trendAriaLabel = computed(
   () =>
-    `近 ${activeSeries.value.length} 天的学习负荷、学习疲劳与整体状态曲线，柱为当日学习时长，纵轴标注状态阈值 40 精力充沛 / 20 最优训练区`
+    `近 ${activeSeries.value.length} 天的学习负荷、学习疲劳与整体状态曲线，柱为当日学习时长。分档看疲劳÷负荷：≤0.85 精力充沛，0.85–1.15 最优训练区，大于 1.15 需要减量`
 );
 
 /** 单线路径：跳过 null 断点（无数据日不连线） */
@@ -1051,6 +1092,28 @@ const latestDay = computed<TrendPoint | null>(() => {
 });
 const hoverDay = ref<TrendPoint | null>(null);
 const displayDay = computed<TrendPoint | null>(() => hoverDay.value ?? latestDay.value);
+
+/** 悬停浮层贴边收口：靠左右壁时不超过 14%~86%，避免气泡被卡片裁掉 */
+const tipLeft = computed(() => {
+  const d = hoverDay.value;
+  if (!d) return 50;
+  return Math.min(86, Math.max(14, (d.x / chartW) * 100));
+});
+
+/** 读屏播报（视觉读数只在 hover 时浮出；键盘/读屏用户仍能听到当天读数） */
+const srDayText = computed(() => {
+  const d = displayDay.value;
+  if (!d) return '';
+  const parts = [d.label];
+  if (d.date <= todayKey.value) parts.push(!sessionsOk.value ? '时长未读取' : `时长 ${d.minutes} 分钟`);
+  if (d.ktl !== null || d.lf !== null || d.lsb !== null) {
+    parts.push(`负荷 ${fmtMetric(d.ktl)}`, `疲劳 ${fmtMetric(d.lf)}`);
+    if (d.lsb !== null) parts.push(d.zone?.label || '暂不定档');
+  } else {
+    parts.push('该日暂无状态记录');
+  }
+  return parts.join('，');
+});
 
 /** 鼠标与触屏共用（2026-09-27 a11y）：触屏事件没有顶层 clientX，取第一个触点
  *  （只服务单指走查，多指交给浏览器滚动） */
@@ -1149,6 +1212,14 @@ const kpiWeekMinutes = computed<number | null>(() => {
     if (d.date >= start && d.date <= end) sum += d.minutes;
   }
   return sum;
+});
+
+/** 本周时长展示：≥120 分钟自动切小时（1092 分钟读起来太费劲），否则按分钟整数 */
+const kpiWeekDisplay = computed<{ value: string; label: string }>(() => {
+  const m = kpiWeekMinutes.value;
+  if (m === null) return { value: '—', label: '本周学习' };
+  if (m >= 120) return { value: (m / 60).toFixed(1), label: '本周小时' };
+  return { value: String(Math.round(m)), label: '本周分钟' };
 });
 
 /* ---------- 掌握分布 +「已掌握知识点」（既有 GET /learning/concept-graph，个人中心同源） ---------- */
@@ -1262,17 +1333,21 @@ async function loadReviews() {
   reviewLoading.value = false;
 }
 
-/** 记忆强度最低的排前面（最该复习的先看），最多 5 行——原型卡也是短列表 */
-const reviewRows = computed(() =>
+/** 记忆强度最低的排前面（最该复习的先看）；默认只摊 5 行，其余按需展开 */
+const sortedReviewRows = computed(() =>
   reviewDue.value
     .slice()
     .sort((a, b) => a.retention - b.retention)
-    .slice(0, 5)
     .map((r) => ({
       key: r.conceptKey || r.label,
       name: r.label || r.conceptKey,
       pct: Math.min(100, Math.max(0, Math.round(r.retention * 100)))
     }))
+);
+const REVIEW_VISIBLE = 5;
+const reviewExpanded = ref(false);
+const reviewRows = computed(() =>
+  reviewExpanded.value ? sortedReviewRows.value : sortedReviewRows.value.slice(0, REVIEW_VISIBLE)
 );
 
 const reviewMeta = computed(() => {
@@ -1491,6 +1566,13 @@ const ctlLogRows = computed(() => {
   const rows: DecisionCard[] = [...autoHandled.value, ...replannedRows.value];
   return rows.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
 });
+/* 高数据上限（2026-11-29 走查）：自动调控记录会随课次增长，默认只摊前 3 条，
+   其余折起来——否则越学越长、把左栏拉成一条面条。 */
+const LOG_VISIBLE = 3;
+const logExpanded = ref(false);
+const visibleLogRows = computed(() =>
+  logExpanded.value ? ctlLogRows.value : ctlLogRows.value.slice(0, LOG_VISIBLE)
+);
 function ctlLogTag(card: DecisionCard): { label: string; cls: string } {
   if (card.kind === 'path-replanned') return { label: '已调整', cls: 'dec__tag--purple' };
   const meta = decisionKindMeta[card.kind];
@@ -1605,12 +1687,6 @@ function keepSuggestion(targetCard?: DecisionCard | Event) {
   advisoryDone.value = '好的，保持原计划，后续阶段不做改动。';
 }
 
-const suggestSource = computed(() => {
-  if (!guidance.value) return '系统建议';
-  if (guidance.value.source === 'model') return 'AI 生成';
-  return '系统建议';
-});
-
 /* 建议行（2026-11-06 审计 §3 收窄）：只认真实动作卡（todayActions → 深链），
    不再回落 skillCopy.nextStep——那是学习台首页的引导句，在本页复读只会与预警/调整说同一件事。
    同批删掉的是诊断行：它的文案来自 warningCopy/subtitle/headline，正是首页破冰话术的来源。 */
@@ -1627,9 +1703,37 @@ const svgHome = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="cur
 
 const guideActions = computed(() => {
   const list = guidanceCopy.value?.todayActions;
-  if (!Array.isArray(list)) return [];
   const pathId = guidance.value?.summary?.path?.pathId || null;
   const taskId = guidance.value?.summary?.path?.taskId || null;
+  const taskTitle = guidance.value?.summary?.path?.taskTitle || '';
+  const stageTitle = guidance.value?.summary?.path?.stageTitle || '';
+  const currentFocus = taskTitle || stageTitle;
+  const source = Array.isArray(list) ? [...list] : [];
+  /* 建议行必须是「现在点哪个、去哪」：有 continue-learning 动作就排到第一，
+     不再把「查看当前路径——回到当前任务，确认状态影响的是哪一步」这种回指句当建议。
+     任务名优先取 taskTitle，缺省用当前阶段名（summary.path.stageTitle），
+     这样标题能落到「继续『校准测量读数…』」而不是空泛的「继续学习」。
+     有预警或待确认调整时让位——那两类内容要用户先看，不在这里抢动作。 */
+  if (!pendingAdjust.value.length && !warnings.value.length) {
+    const at = source.findIndex((item) => item?.to === 'continue-learning');
+    if (at >= 0) {
+      const preferred = { ...source[at] };
+      if (currentFocus) {
+        preferred.title = `继续「${currentFocus}」`;
+        preferred.desc = '';
+      }
+      source.splice(at, 1);
+      source.unshift(preferred);
+    } else if (taskId || currentFocus) {
+      source.unshift({
+        title: currentFocus ? `继续「${currentFocus}」` : '继续学习',
+        desc: '',
+        action: '继续学习',
+        to: 'continue-learning'
+      });
+    }
+  }
+  if (!source.length) return [];
   const resolve = (to?: string): string => {
     switch (to) {
       case 'continue-learning': {
@@ -1660,7 +1764,7 @@ const guideActions = computed(() => {
     return { icon: svgHome, bg: 'color-mix(in srgb, var(--blue) 12%, transparent)', ink: 'var(--blue-deep)' };
   };
   const seen = new Set<string>();
-  return list
+  return source
     .map((item: Record<string, any>) => {
       const resolved = resolve(item?.to);
       return {
@@ -1962,8 +2066,7 @@ function loadGuidance() {
 
 /* 指标结论行（2026-11-11）：四格分档之后的「所以今天怎么办」，一条底色轻、字重中等的行。
    不用大卡：它与下方 AI 建议是承接关系，不是第二个主行动。 */
-.vitals__verdict {
-  display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px;
+.vitals__verdict {  display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px;
   margin: -2px 0 12px;
   padding: 8px 12px;
   border-radius: var(--mk-radius-lg);
@@ -2003,8 +2106,11 @@ function loadGuidance() {
      多出来的 `.advisory {` 块会把它读到、误判轨道声明丢失 */
   .state__adv { grid-column: 1; }
   /* 右栏整列交给 .side 自己堆叠（display:grid），不用显式行——
-     显式行会被左栏卡的高度均分，右栏卡之间撑出大段空白（用户截图实证） */
-  .side { grid-column: 2; }
+     显式行会被左栏卡的高度均分，右栏卡之间撑出大段空白（用户截图实证）。
+     2026-11-29 二次走查：行高改回按内容——1fr 均分把「复习清单」空态也拉成
+     171px（卡头 49px + 122px 空白），空卡比内容更抢眼；现在空态只占卡头高度，
+     右栏底部即使留一点页底色，也比一张空壳卡轻。 */
+  .side { grid-column: 2; grid-auto-rows: min-content; align-content: start; align-self: stretch; }
 }
 
 /* ---------- 趋势图 ----------
@@ -2207,10 +2313,8 @@ function loadGuidance() {
 .guide { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .guide__plan {
   margin: 0;
-  display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 8px;
   font-size: 13px; line-height: 1.65; color: var(--muted);
 }
-.guide__plan b { font-size: var(--mk-fs-12); font-weight: 800; color: var(--faint); padding-top: 2px; }
 /* 建议行是全卡最重要的句子：颜色抬一档、字重抬一档 */
 .guide__plan { color: var(--ink); }
 .guide__plan span { font-weight: 600; }
@@ -2295,6 +2399,20 @@ function loadGuidance() {
 .ctl__rows li { display: flex; align-items: baseline; gap: 10px; }
 .ctl__row-text { flex: 1; min-width: 0; font-size: 12.5px; color: color-mix(in srgb, var(--ink) 72%, var(--muted)); line-height: 1.6; }
 .ctl__row-time { font-size: 12px; color: var(--faint); white-space: nowrap; }
+/* 记录超长时的展开出口：次级文字按钮，不抢 CTA 的视觉层级 */
+.ctl__more {
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--blue-deep);
+  cursor: pointer;
+}
+.ctl__more:hover { text-decoration: underline; }
+.ctl__more:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
 /* 状态小方签（2026-11-06 审计 §1）：12px 字 + 16px 行高 + 2px 上下内衬 = 20px 高，
    4px 圆角、半透明底、无描边（6px 内衬只影响左右，不撑高） */
 .dec__tag { font-size: var(--mk-fs-12); font-weight: 800; line-height: 16px; padding: 2px 6px; border-radius: var(--mk-radius-xs); white-space: nowrap; }
@@ -2363,10 +2481,6 @@ function loadGuidance() {
 
 <style scoped>
 /* ---------- intervals.icu 风格负荷图 ---------- */
-.ff-legend {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 14px;
-  font-size: 12px; color: var(--muted);
-}
 /* 标题旁 ⓘ + 弹层（2026-11-05：原页底「指标说明」独立卡迁入） */
 .band__help { position: relative; display: inline-flex; }
 .band__help-btn {
@@ -2452,8 +2566,9 @@ function loadGuidance() {
    高度 = 宽度 × 0.316 —— 390 档图区只有 104px，五条网格线 + 三条曲线 + 两条阈值线全挤在里面，
    曲线之间的差距被压到几乎看不出来。给一个高度下限后窄屏把纵向量出来（宽高比仍随宽度走，
    768/1440 档自然高 223/250px，都不触及这条下限）。刻度与阈值线都按百分比定位，跟着一起对齐。 */
-.ff-chart { position: relative; width: 100%; /* 上下各留 10px：首尾刻度是 translateY(-50%) 居中在 0%/100%，
-   会向外探出半个字高（实测 6px），图例与信息行紧贴时会各撞上 6px（2026-10-08 实测） */ margin: 10px 0; padding-bottom: 0; }
+.ff-chart { position: relative; width: 100%; /* 上下留白：首尾刻度是 translateY(-50%) 居中在 0%/100%，
+   会向外探出半个字高（实测 6px）。2026-11-29：上边距 10 → 18——图例改成两行说明后，
+   顶刻度与图例只隔 4px，视觉上糊在一起（用户实拍）。 */ margin: 18px 0 10px; padding-bottom: 0; }
 /* X 轴日期回到正常文档流：绝对定位贴底会与 Y 轴最低刻度（-35）共享左下角而撞字 */
 .ff-xaxis {
   position: relative; height: 16px; margin-top: 8px;
@@ -2481,42 +2596,15 @@ function loadGuidance() {
   font-size: 12px; line-height: 1; color: var(--faint); font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-/* 虚线阈值图例项（2026-10-08 走查）：图内那两段文字自带 surface 底，窄屏正好压在最陡的曲线上；
-   文字移到图例这一项，图内只留虚线本体 —— 信息没丢，图面不再被盖。
-   2026-10-09 #78：窄屏（390）两条阈值虚线只相距约 19px，「12」刻度就贴在下线下方约 9px
-   （像素实测两线在 y≈544/563、刻度中心 y≈572），孤立看刻度栏容易把「12」当成阈值标注。
-   修法落在下面 .ff-zone / .ff-grid line：阈值线加粗提实、网格线压淡，拉开两者层级；
-   不改刻度取值（取整避开 20/40 会破坏 5 条等分网格线与曲线纵坐标的对应）。 */
-/* 2026-11-24：阈值说明拆成「标签一行 + 三档一行」——原来三档用独立「·」元素串排，
-   390 下分隔点会单独折到第二行行首；现在档位整体换行、档间只用间距分隔。 */
-.ff-legend__zone { display: flex; flex-direction: column; gap: 2px; color: var(--muted); }
-.ff-legend__zone-head { display: inline-flex; align-items: center; }
-.ff-legend__zones { display: flex; flex-wrap: wrap; gap: 2px 10px; }
-.ff-legend__zone b { font-weight: 700; color: var(--green-ink); white-space: nowrap; }
-/* 图例补单位与读法（2026-11-11）：分值刻度与分钟柱同图，必须说明各自口径 */
-.ff-legend__unit { font-size: 12px; color: var(--faint); }
-.ff-dash {
-  width: 12px; height: 0; display: inline-block; margin-right: 5px;
-  border-top: 1px dashed color-mix(in srgb, var(--green) 70%, transparent);
-}
 /* 背景柱 500 条上限的口径说明（见模板 ff-trunc） */
 .ff-trunc { margin: 8px 0 0; font-size: 12px; color: var(--faint); }
 /* 时长柱可见度（state/iphone/3）：14% 透明在 402px 视口（柱宽 ≈4.3px）下目检不可见，
    图例声称的「柱为当日学习时长」通道形同虚设——提到 40%，与 100% 描边的曲线仍分层 */
 .ff-bar { fill: color-mix(in srgb, var(--blue) 40%, transparent); }
-/* 网格刻度线：压得比阈值线更淡（0.6 → 0.45），把「刻度」和「阈值参考线」的层级拉开（走查 2026-10-08 #78） */
+/* 网格刻度线：压得比曲线更淡，把「刻度」和「数据」的层级拉开（走查 2026-10-08 #78） */
 .ff-grid line { stroke: var(--line); stroke-width: 1; opacity: 0.45; }
-/* 0 基线（2026-11-05 用户定稿）：正负分界的实线，比网格线深一档、比阈值线细一档 */
+/* 0 基线（2026-11-05 用户定稿）：正负分界的实线，比网格线深一档 */
 .ff-zero { stroke: color-mix(in srgb, var(--ink) 38%, transparent); stroke-width: 1.25; }
-/* 状态阈值参考线（原型 wf-trend__zone 766）：绿色 + 4/4 虚线，与实线曲线分层；
-   2026-10-09 #78：窄屏刻度「12」紧贴下线（详见 .ff-legend__zone 注释），把线加粗到 1.5
-   并从 55% 提到 70% 不透明，让「阈值虚线 = 绿色较实」和「刻度 = 灰色很淡」一眼分得开
-   （非缩放描边，两个主题同此粗细） */
-.ff-zone {
-  stroke: color-mix(in srgb, var(--green) 70%, transparent);
-  stroke-width: 1.5; stroke-dasharray: 4 4;
-  vector-effect: non-scaling-stroke;
-}
 .ff-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .ff-line--fitness { stroke: var(--blue); }
 .ff-line--fatigue { stroke: var(--accent); }
@@ -2527,15 +2615,30 @@ function loadGuidance() {
 .ff-pt--fatigue { fill: var(--accent); }
 .ff-pt--lsb { fill: var(--wf-color-success); }
 
-.ff-info {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px;
-  font-size: 12.5px; color: var(--muted);
-  border-top: 1px dashed var(--line);
-  padding-top: 10px;
+/* 悬停读数浮层（2026-11-29）：跟随 hover 日期浮在图表顶部，离开即消失 */
+.ff-tip {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  max-width: min(340px, 88%);
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-md);
+  background: var(--surface);
+  box-shadow: var(--mk-shadow-sm);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  pointer-events: none;
 }
-.ff-info b { color: var(--ink); }
-.ff-info__fitness { color: var(--blue-deep); font-weight: 700; }
-.ff-info__fatigue { color: var(--purple-ink); font-weight: 700; }
+.ff-tip b { color: var(--ink); white-space: nowrap; }
+.ff-tip > span { white-space: nowrap; }
+.ff-tip__metrics { color: var(--ink); font-weight: 600; }
 </style>
 
 <style scoped>

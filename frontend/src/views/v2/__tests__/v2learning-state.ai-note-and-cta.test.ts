@@ -53,13 +53,11 @@ describe('学习状态页脚注对比度（走查 2026-10-08 #8）', () => {
   });
 });
 
-describe('学习状态趋势图阈值线与刻度（走查 2026-10-08 #78）', () => {
-  it('阈值虚线比 1px 网格线更粗更实，两者一眼分得开', () => {
-    const zone = ruleAfter('.ff-zone');
-    expect(px(decl(zone, 'stroke-width')), '阈值线没加粗，又会和网格刻度混在一起').toBeGreaterThan(1);
-    // 网格线反过来要更淡：阈值线的层级靠「粗+实」而非单靠色相
+describe('学习状态趋势图刻度层级（走查 2026-10-08 #78 / 2026-11-29 相对量分档）', () => {
+  it('固定 20/40 阈值线已撤除，网格线保持淡层级', () => {
+    expect(css, '固定阈值线又回到图里了（低负荷阶段会把健康状态画进休息区）').not.toContain('.ff-zone {');
     const grid = ruleAfter('.ff-grid line');
-    expect(px(decl(grid, 'stroke-width'))).toBeLessThan(px(decl(zone, 'stroke-width')));
+    expect(px(decl(grid, 'stroke-width'))).toBeLessThanOrEqual(1);
     expect(Number(decl(grid, 'opacity'))).toBeLessThan(0.6);
   });
 });

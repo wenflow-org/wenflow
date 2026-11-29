@@ -495,14 +495,14 @@ const ariaLabel = computed(() => {
 /* 归类括号（不是区间线）：花括号=「归在一起」，直连杆+端线=跨度 */
 .tf-group-brace {
   fill: none;
-  stroke: var(--tf-accent, #4f46e5);
+  stroke: var(--tf-accent, #2f6ae0);
   stroke-width: 1.4;
   stroke-linecap: round;
 }
 .tf-group-label {
   font-size: 12.5px;
   font-weight: 600;
-  fill: var(--tf-accent-ink, #4338ca);
+  fill: var(--tf-accent-ink, #1f57cc);
 }
 .tf-span,
 .tf-span-end {

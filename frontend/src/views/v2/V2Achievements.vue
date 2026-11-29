@@ -124,16 +124,12 @@
       </template>
     </div>
 
-    <!-- AI 生成提示（页脚由 CapabilityShell 提供） -->
-    <div class="ach__ai-note">
-      <AiContentNote />
-      <!-- Toast：必须留在 CapabilityShell 内——模板多根会变成 Fragment 根节点，
-           外层 <Transition mode="out-in"> 的 leave 收尾后 enter 永不挂载，
-           离开本页后整个路由视图永久空白（用户实测：成就→账户 黑屏）。 -->
-      <Transition name="toast">
-        <div v-if="toastMsg" class="ach-toast">{{ toastMsg }}</div>
-      </Transition>
-    </div>
+    <!-- Toast：必须留在 CapabilityShell 内——本组件模板多根会变成 Fragment 根节点，
+         外层 <Transition mode="out-in"> 的 leave 收尾后 enter 永不挂载，
+         离开本页后整个路由视图永久空白（用户实测：成就→账户 黑屏）。 -->
+    <Transition name="toast">
+      <div v-if="toastMsg" class="ach-toast">{{ toastMsg }}</div>
+    </Transition>
   </CapabilityShell>
 </template>
 
@@ -141,7 +137,6 @@
 import { computed, onMounted, ref } from 'vue';
 import request from '@/utils/api';
 import CapabilityShell from '@/components/user/CapabilityShell.vue';
-import AiContentNote from '@/components/AiContentNote.vue';
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue';
 import { unwrapArray } from './unwrap';
 import { achIconMeta } from '@/views/admin-redesign/achievementIcons';
@@ -337,12 +332,6 @@ onMounted(() => {
 
 <style scoped>
 /* AI 提示：页脚由 CapabilityShell 提供，这里只留一行居中说明 */
-.ach__ai-note {
-  display: flex; justify-content: center;
-  padding: 4px 0 0;
-}
-.ach__ai-note :deep(.ai-note) { font-size: 12px; }
-
 /* 内容容器：宽度/内边距交给 CapabilityShell 的 .uc__main，这里只管卡间距 */
 .ach__body {
   display: grid; gap: 18px;

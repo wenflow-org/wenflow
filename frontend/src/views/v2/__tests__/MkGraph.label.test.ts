@@ -43,24 +43,48 @@ describe('知识图谱：节点标签可辨认性', () => {
     }
   });
 
-  it('每行字数与字号配套（字号抬高后每行收窄）', () => {
-    const perLine = /const perLine = narrow \? (\d+) : (\d+)/.exec(source);
+  it('每行字数与字号配套（窄屏收窄、分层布局放宽到 12 字消除孤字换行）', () => {
+    const perLine = /const perLine = narrow \? (\d+) : \(layered \? (\d+) : (\d+)\)/.exec(source);
     expect(perLine, '读不到 perLine 的三元表达式').toBeTruthy();
     expect(Number(perLine![1]), '窄屏每行字数没收窄，12px 字会互相压').toBeLessThanOrEqual(6);
-    expect(Number(perLine![2])).toBeLessThanOrEqual(8);
+    const layeredWide = Number(perLine![2]);
+    expect(layeredWide, '分层布局仍被切在 10 字，12 字概念名会掉孤字').toBeGreaterThanOrEqual(10);
+    expect(layeredWide, '单行过长会顶到下一列节点').toBeLessThanOrEqual(12);
+    expect(Number(perLine![3]), '力导向单行过长会压邻居').toBeLessThanOrEqual(10);
   });
 
-  it('每颗可见点都常显名字（重叠交给 hideOverlap，不再只标枢纽）', () => {
-    /* 2026-11-10 用户走查：「一部分点是灰的、没字，得点一下才出名字」。
-       旧策略只给「枢纽 6 + 薄弱 + 孤立」标名，其余节点是没有任何文字的灰点。 */
-    expect(source, '节点 label 应常显').toMatch(/label:\s*\{[\s\S]*?show: true/);
-    expect(source, '重叠标签靠 labelLayout.hideOverlap 收').toContain('labelLayout: { hideOverlap: !sparseGraph }');
-    // 稀疏图（≤8 节点）例外：节点本来就少，宁可标签靠近也不出现无名字的节点
-    expect(source).toContain('const sparseGraph = nodes.length <= 8');
+  it('标签按缩放分级：小图常显，大图全览只画点线，放大后才出字', () => {
+    /* 2026-11-29 用户走查：199 个概念全览时全部标签同时画出会叠成一团灰字，
+       标准做法是设缩放阈值——低倍只画点/线，放大到可读比例再批量显示。 */
+    expect(source, '大图节点数阈值丢了').toContain('const LARGE_GRAPH_NODES = 60');
+    expect(source, '大图出标签的缩放档丢了').toContain('const LARGE_GRAPH_LABEL_ZOOM = 1.35');
+    expect(source, '大图低倍应整屏收标').toContain(
+      'return zoom >= (lastGraphNodeCount >= LARGE_GRAPH_NODES ? LARGE_GRAPH_LABEL_ZOOM : ZOOM_LABEL_OFF)'
+    );
+    expect(source, '首帧标签开关未走分级判据').toContain('show: labelsOnAt(initialZoom)');
+    expect(source, 'roam 档只重建 option（局部改 series 会画丢节点符号）').toContain(
+      '整张 option 重建而不是局部改 series'
+    );
+    expect(source, '禁止再对 graph 系列做局部 label.setOption').not.toContain(
+      'chart.setOption({ series: [{ label'
+    );
+    expect(source, '小图仍要常显').toContain('const keepAllLabels = nodes.length <= 20 && !narrow');
+    expect(source, '小图必须关掉 hideOverlap').toContain('labelLayout: { hideOverlap: !keepAllLabels }');
     expect(source, '不再按 labelWorthy 决定常显').not.toContain('show: labelWorthy.has(node.id)');
   });
 
-  it('缩得很小时只留关键子集（关键集仍由 labelWorthy 决定）', () => {
-    expect(source).toMatch(/show: hide \? lastLabelWorthy\.has\(String\(d\.id \?\? ''\)\) : true/);
+  it('选中聚焦只留当前节点 + 直接关联节点的标签（无关节点置灰且不出字）', () => {
+    expect(source, '未计算选中邻域').toContain('const selectedNeighbors = selectedId');
+    expect(source, '选中态标签未收窄到邻域').toContain(
+      '...(selectedNeighbors ? { show: selectedNeighbors.has(node.id) } : {})'
+    );
+    expect(source, '直接关联节点不应被置灰').toContain(
+      'const dimmedBySelect = !!selectedId && !relatedToSelected'
+    );
+  });
+
+  it('角落 +/− 缩放以画布中心为原点（否则整图飞向左上角、只剩边线）', () => {
+    expect(source).toContain('originX: chart.getWidth() / 2');
+    expect(source).toContain('originY: chart.getHeight() / 2');
   });
 });

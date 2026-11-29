@@ -46,8 +46,8 @@ export function buildDeadlineNotificationCopy(input: {
   const nowMs = (input.now ?? new Date()).getTime();
   const daysLeft = Number.isFinite(deadlineMs) ? Math.max(0, Math.ceil((deadlineMs - nowMs) / 86_400_000)) : null;
   const title = daysLeft === null
-    ? '学习进度落后于截止日'
-    : `距截止日还有 ${daysLeft} 天，进度有点落后`;
+    ? '学习进度滞后于截止日'
+    : `距截止日还有 ${daysLeft} 天，当前进度滞后`;
   const name = (input.pathTitle || '').trim();
   const target = name ? `「${name}」` : '当前路径';
   return {

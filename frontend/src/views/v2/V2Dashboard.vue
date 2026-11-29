@@ -2,40 +2,25 @@
   <div class="dash v2-page">
     <V2Nav />
 
-    <!-- dash--empty：新手态（无任何路径）。仅用于 PC 双栏两卡等高（见文件末 ≥1024 档），
-         有数据的两三卡堆叠仍按内容定高，不跟着拉伸。 -->
+    <!-- dash--empty：新手态（无任何路径）的语义钩子；两栏等高在 ≥1024 档对所有状态生效。 -->
     <main class="dash__main" :class="{ 'dash--empty': pageState === 'empty' }">
-      <!-- 问候栏（headline/subtitle 由学习者 skill 回填）：原型两行结构（newui wf-greet）——
-           21px 问候独占一行 + 下方 12.5px 日期行；副标是 Vue 多出的功能，降级为日期行内的
-           行内续写（不新增第三行），整行排不下时靠日期行的省略号截断 -->
+      <!-- 问候栏：日期行 + 页面名（2026-11-29 用户定稿）。
+           页头不再把服务端 headline（常是单门课的阶段名）当整页主标题——同一个页面上
+           会和「今日行动」「进行中路径」把同一门课强调多遍；这里只做标准页名，
+           具体学什么收进「今日行动」卡片。 -->
       <div v-if="!loadError" class="greet">
-        <!-- 眉题行（2026-11-05 屏效比）：日期与连续天数同一行——移动端原先被拆成上下两行
-             （flex-direction:column 各占一行，白吃 ~40px），合并后日期在左、药丸在右，
-             大标题（问候语）在其下，首屏立刻多出一行可用高度 -->
+        <!-- 眉题行（2026-11-29 定稿）：只留日期。原先右上角挂「状态」与「连续 N 天」
+             两颗彩色胶囊，与整页灰白+主蓝的克制配色相比反而成了视觉噪点：
+             连续天数并进「本周节奏」汇总行，状态收成卡片底部的浅灰文字链接。 -->
         <div class="greet__eyebrow">
-          <span class="greet__date">{{ dateText }}<template v-if="greetSub && !tipVisible"> · <span class="greet__sub">{{ greetSub }}</span></template></span>
-          <div class="streak" :class="{ 'streak--off': streakDays === 0 }" title="连续学习天数">
-            <svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M13.5.67s.74 2.65.74 4.8c0 2.06-1.35 3.73-3.41 3.73-2.07 0-3.63-1.67-3.63-3.73l.03-.36C5.21 7.51 4 10.62 4 14c0 4.42 3.58 8 8 8s8-3.58 8-8C20 8.61 17.41 3.8 13.5.67zM11.71 19c-1.78 0-3.22-1.4-3.22-3.14 0-1.62 1.05-2.76 2.81-3.12 1.77-.36 3.6-1.21 4.62-2.58.39 1.29.59 2.65.59 4.04 0 2.65-2.15 4.8-4.8 4.8z"/></svg>
-            <!-- 走查 2026-10-08 #56：0 态原文案「点亮连续记录」是动词短语，药丸外形 + 动宾
-                 结构读作可点操作，实际是不可点的状态徽章（无 click、cursor:auto）。
-                 改成与有天数档同构的陈述句「连续 0 天」，不再冒充按钮；
-                 真正的行动提示在本周节奏卡的 streakNote（「今天学 10 分钟，开始连续记录」）。 -->
-            <template v-if="streakDays > 0">连续 {{ streakDays }} 天</template>
-            <template v-else>连续 0 天</template>
-          </div>
+          <span class="greet__date">{{ dateText }}</span>
         </div>
         <div class="greet__main">
           <!-- P3-39（设计评审）：视觉主标题原是无语义 strong，h1 挂在今日行动卡 14px 任务标题上
-               （大纲与视觉权重倒挂）——greet 升 h1（读屏大纲恢复页面结构，样式不变）、
-               今日行动卡 action__title 降 h2。
-               2026-11-11 走查：服务端 headline 可能把「问候+路径说明」拼成一句 28 字长句
-               （「欢迎回来，奶茶店店长用客流排下周班这条路径正等着你开头」）。这里按已知的
-               姓名边界拆成主/副两层：主行保留问候与姓名，后段说明降为 14px 副行；
-               拆不开时只交给 CSS 换行，不改后端文案、不猜路径名。 -->
-          <h1 class="greet__headline">
-            <span class="greet__headline-lead">{{ greetHeadlineLead }}</span>
-            <span v-if="greetHeadlineTail" class="greet__headline-tail">{{ greetHeadlineTail }}</span>
-          </h1>
+               （大纲与视觉权重倒挂）——页头升 h1（读屏大纲恢复页面结构）。
+               2026-11-29 用户定稿：主标题固定为「学习台」，不再用服务端 headline
+               （它常是单门课的阶段名，会和行动卡/路径条把同一门课强调三遍）。 -->
+          <h1 class="greet__headline">学习台</h1>
         </div>
       </div>
 
@@ -90,6 +75,13 @@
               <p v-if="actionReason" class="action__reason">
                 <Sparkles :size="13" :stroke-width="1.75" />
                 <span>{{ actionReason }}</span>
+              </p>
+              <!-- 课前复习提醒（2026-11-29 用户定稿）：原「今日安排」独立成卡，
+                   文案自己写着「不用额外安排」，还让左右两栏底边不齐；现在收成
+                   行动卡内一行轻量提示，不占独立入口、不架第二张卡。 -->
+              <p v-if="todayTask && reviewHint" class="action__review">
+                <BookOpen :size="13" :stroke-width="1.75" aria-hidden="true" />
+                <span>{{ reviewHint }}</span>
               </p>
               <!-- 2026-11-25 去时间化：这里原先用任务估算分钟做「今日目标 25 分钟」，
                    把生成期的猜测变成用户当天的硬目标。现在只报真实已学分钟，
@@ -266,61 +258,6 @@
               <router-link :to="`/learning-path/${primaryPath.id}`" class="path__detail-link">路径详情 ›</router-link>
             </div>
           </aside>
-
-        <!-- 今日安排：预算台账 + 到期复习合成一张连续分区卡。
-             原折叠在「今日详情」里，但「今天学什么/复习什么」是每天的主体信息，不该收起（批17）。 -->
-        <section v-if="agendaVisible" class="card agenda">
-          <div class="agenda__head">
-            <strong>今日安排</strong>
-            <span v-if="agendaMeta" class="agenda__meta">{{ agendaMeta }}</span>
-          </div>
-
-          <!-- 预算（多目标调度台账） -->
-          <div v-if="sourceFailed.budget" class="agenda__fail">
-            今日计划加载失败。<button type="button" class="agenda__retry" @click="loadAll">重试</button>
-          </div>
-          <template v-else-if="todaySchedule?.activeGoals?.length">
-            <div class="agenda__group">今日计划 · {{ todaySchedule.activeGoals.length }} 个目标</div>
-            <!-- 原型 wf-budget：第一行 名称/认知度/数字，第二行独立进度条（原一行内嵌条已拆开） -->
-            <ul class="budget__list">
-              <li v-for="g in todaySchedule.activeGoals" :key="g.goalId" class="budget__item">
-                <router-link v-if="g.pathId" :to="'/learning-path/' + g.pathId" class="budget__row budget__link" :title="'查看「' + g.title + '」的路径详情'">
-                  <span class="budget__name">{{ g.title }}</span>
-                  <span v-if="g.cognitiveBandwidth" class="budget__bw">{{ bandwidthLabel(g.cognitiveBandwidth) }}</span>
-                  <span class="budget__num">{{ g.consumedMinutes }} / {{ g.plannedMinutes }} 分钟</span>
-                </router-link>
-                <div v-else class="budget__row">
-                  <span class="budget__name">{{ g.title }}</span>
-                  <span v-if="g.cognitiveBandwidth" class="budget__bw">{{ bandwidthLabel(g.cognitiveBandwidth) }}</span>
-                  <span class="budget__num">{{ g.consumedMinutes }} / {{ g.plannedMinutes }} 分钟</span>
-                </div>
-                <div class="budget__bar"><i :style="{ width: Math.min((g.consumedMinutes / Math.max(g.plannedMinutes, 1)) * 100, 100) + '%' }"></i></div>
-              </li>
-            </ul>
-          </template>
-
-          <!-- 复习（到期旧知回捞）——2026-09-27 信噪比重设计：
-               16 项逐条罗列 + 五种数字口径（课上接/排队/到期/明天/额度）的信息都在页面里，
-               但学习者要做的决定只有一个：照常去上课。概念明细、记忆强度、排队台账
-               属于学习状态页，学习台只保留「会发生什么 + 去上课」。 -->
-          <template v-if="reviewBlockVisible">
-            <div v-if="sourceFailed.review" class="agenda__fail">
-              复习数据加载失败。<button type="button" class="agenda__retry" @click="loadAll">重试</button>
-            </div>
-            <template v-else-if="reviewDue.length">
-              <!-- 2026-09-27 二次去重：①「今日复习」组标与卡头 meta「复习 N 项」重复，删除；
-                   ②分隔线只在有预算分区的上方存在时才画；③原来的「去上课」按钮与上方主 CTA
-                   指向同一节课（且漏带 pathId），属重复入口，收掉——本行只做信息说明。 -->
-              <div v-if="todaySchedule?.activeGoals?.length" class="agenda__divider" role="presentation"></div>
-              <div class="review__plan">
-                <div class="review__plan-body">
-                  <strong>{{ reviewHeadline }}</strong>
-                  <span>{{ reviewFooterHint }}</span>
-                </div>
-              </div>
-            </template>
-          </template>
-        </section>
         </div>
 
         <!-- 快捷入口整块移除（2026-09-27 信噪比重设计）：学习状态/全部路径/成就
@@ -328,13 +265,13 @@
              且每个数字在各自页面重复展示。学习台的信息职责回归「今天做什么」。 -->
 
         <!-- 学习节奏常显（2026-09-27）：信噪比重设计后主区已收敛，折叠开关失去存在
-             意义——藏内容的成本（一次点击+预期管理）高于滚动成本，本周节奏直接展开。
-             「展开整月」保留（任务单 §3）但 2026-11-08 改成交互重做：不再是「周条下面
-             再接一块月历」（同屏两份表头、两份 2~8 号、多 120px），而是把同一个网格从
-             1 行展开成整月 6 行，表头唯一、每格可点开当日抽屉。 -->
+             意义——藏内容的成本（一次点击+预期管理）高于滚动成本，本周节奏直接展开。 -->
         <section class="card week">
             <div class="card-head">
               <strong>本周节奏</strong>
+              <!-- 全页唯一的历史入口（2026-11-29 定稿）：日期格与这里都只做
+                   「跳去学习历史」，归档本身只在个人中心维护。 -->
+              <router-link to="/user/learning-history" class="link-muted">全部历史 ›</router-link>
             </div>
             <div v-if="sourceFailed.week" class="dash__source-fail">学习记录加载失败，节奏暂不可用。<button type="button" class="dash__source-retry" @click="loadAll">重试</button></div>
             <!-- 7 天打卡条常驻（2026-11-07 用户走查 图3/图4）：原先 0 分钟时整条日历被
@@ -342,64 +279,37 @@
                  11月7日周六，把日历藏起来只让首页像个没数据的毛坯房，还让 PC 双栏的
                  左卡高、右卡矮、底边不齐。现在永远渲染真实日历：无记录的日子显示「—」，
                  今天显示「今天」并带蓝色描边，一眼就能看出「这一格是今天」。 -->
-            <!-- 日历（2026-11-08 走查重做）：周视图与月视图**共用一个网格**，不再上下画两遍。
-                 原先「展开整月」在 7 天条下方又画一份「一二三四五六日 + 2~8」，同屏两份
-                 星期表头、两份 2~8 号，白吃 120px；且月历格子是纯静态 span，点不开抽屉。
-                 现在 monthOpen 只决定网格密度：一行 7 格（本周）↔ 整月 6 行；表头唯一，
-                 所有格子都是 button，点谁开谁的抽屉，选中日带白色描边高亮。
-                 11/1「失踪」真相：它一直在（2026-11-01 是周日，落在第一行最后一个格），
-                 但前面 6 个空位 + 全月最淡的 --faint 色，视觉上像被吃掉；本月第一天的
-                 空位改画「上月尾日」的浅灰占位，并把首日当天数据格抬到普通可读色。 -->
+            <!-- 边界（2026-11-29 用户定稿）：「行动归学习台、归档归学习历史」。
+                 学习台只留 7 天横条，不再展开整月；整月热力、按日流水都在个人中心
+                 「学习历史」一处维护。点日期直接带 ?date= 跳过去。 -->
             <div v-else class="cal">
-              <div class="cal__head">
-                <!-- 2026-11-24：周视图不再重复卡名「本周节奏」的「本周」，只留整月范围标签。 -->
-                <span v-if="monthOpen" class="cal__title">{{ monthLabel }}</span>
-                <button type="button" v-if="hasAnyMinutes" class="link-muted" @click="monthOpen = !monthOpen">{{ monthOpen ? '收起整月 ▴' : '展开整月 ▾' }}</button>
-              </div>
               <div class="cal__wks" aria-hidden="true">
                 <span v-for="w in ['一','二','三','四','五','六','日']" :key="w">{{ w }}</span>
               </div>
-              <div class="cal__grid" :class="{ 'cal__grid--month': monthOpen }">
-                <template v-if="monthOpen">
-                  <span v-for="b in monthDays.lead" :key="'lead-' + b" class="cal__cell cal__cell--out" aria-hidden="true">{{ monthDays.leadDays[b - 1] }}</span>
-                  <button
-                    v-for="d in monthDays.days"
-                    :key="d.date"
-                    type="button"
-                    class="cal__cell"
-                    :class="[`cal__cell--h${d.level}`, { 'cal__cell--today': d.isToday, 'cal__cell--selected': selectedDate === d.date }]"
-                    :title="`${d.date} · ${d.minutes ? d.minutes + ' 分钟' : '未学习'}`"
-                    :aria-label="`${d.date} ${d.minutes ? d.minutes + ' 分钟' : '未学习'}`"
-                    @click="selectDay(d.date)"
-                  ><b>{{ d.dayNum }}</b><i v-if="d.minutes">{{ d.minutes }}</i></button>
-                </template>
-                <template v-else>
-                  <button
-                    v-for="d in weekCells"
-                    :key="d.date"
-                    type="button"
-                    class="cal__cell"
-                    :class="[`cal__cell--h${d.level}`, { 'cal__cell--today': d.isToday, 'cal__cell--selected': selectedDate === d.date }]"
-                    :title="`${d.date} · ${d.minutes ? d.minutes + ' 分钟' : '未学习'}`"
-                    :aria-label="`${d.date} ${d.minutes ? d.minutes + ' 分钟' : '未学习'}`"
-                    @click="selectDay(d.date)"
-                  ><b>{{ d.dayNum }}</b><span class="cal__min">{{ d.minutes ? d.minutes + '分' : (d.isToday ? '今天' : '—') }}</span></button>
-                </template>
-              </div>
-              <div v-if="monthOpen" class="cal__foot">
-                <p class="cal__sum">本月 {{ monthTotals.minutes }} 分钟 · {{ monthTotals.days }} 天有学习 · {{ monthTotals.sessions }} 次</p>
-                <router-link to="/user/learning-history" class="link-muted">全部历史 ›</router-link>
+              <div class="cal__grid">
+                <button
+                  v-for="d in weekCells"
+                  :key="d.date"
+                  type="button"
+                  class="cal__cell"
+                  :class="[`cal__cell--h${d.level}`, { 'cal__cell--today': d.isToday }]"
+                  :title="dayCellTitle(d)"
+                  :aria-label="dayCellTitle(d)"
+                  @click="openDayHistory(d.date)"
+                ><b>{{ d.dayNum }}</b><span class="cal__min">{{ d.minutes ? d.minutes + '分' : (d.isToday ? '今天' : '—') }}</span></button>
               </div>
             </div>
-            <!-- 本月与本周两组统计不同时上屏（2026-11-08）：月视图展开时卡上已是「本月」口径，
-                 再叠一行「本周」就是两组同形状数字上下并排（本月只有本周有记录时两行数字一样，
-                 用户读作重复渲染）。统计随视图切换：周视图=本周，月视图=本月。 -->
-            <div v-if="hasAnyMinutes && !monthOpen" class="week__stats">
-              <span>本周 <b>{{ weekTotal }}</b> 分钟</span>
-              <span><b>{{ weekActiveDays }}</b> 天有学习</span>
+            <!-- 节奏汇总（2026-11-29 定稿）：连续天数从页头胶囊并进来，与本周分钟、
+                 有学习天数同一行；三项都是同一组节奏指标，不再拆两颗彩色胶囊。 -->
+            <div v-if="hasAnyMinutes || streakDays > 0" class="week__stats">
+              <template v-if="hasAnyMinutes">
+                <span>本周 <b>{{ weekTotalParts.value }}</b> {{ weekTotalParts.unit }}</span>
+                <span><b>{{ weekActiveDays }}</b> 天有学习</span>
+              </template>
+              <span v-if="streakDays > 0">连续 <b>{{ streakDays }}</b> 天</span>
             </div>
-            <div v-if="streakNote || nearestAchievement" class="week__notes">
-              <p v-if="streakNote" class="week__note">
+            <div v-if="(streakNote && streakDays === 0) || nearestAchievement" class="week__notes">
+              <p v-if="streakNote && streakDays === 0" class="week__note">
                 <Flame :size="14" :stroke-width="1.75" aria-hidden="true" />
                 <span>{{ streakNote }}</span>
               </p>
@@ -408,97 +318,41 @@
                 <span class="week__note-text">成就「{{ nearestAchievement.name }}」<template v-if="nearestAchievement.achieved">即将解锁</template><template v-else><span v-if="nearestAchievement.goal" class="week__note-goal">{{ nearestAchievement.goal }}</span><span class="week__note-progress">{{ nearestAchievement.progress }}</span></template></span>
               </p>
             </div>
+            <!-- 状态正常时不挂牌强调（导航已有「学习状态」）：只留一行浅灰文字链，
+                 既是弱入口也把右卡底部的留白填满；疲劳过高/建议减量时由上方通栏承接。 -->
+            <router-link
+              v-if="stateTag"
+              to="/learning-state"
+              class="week__state"
+              :title="`查看学习状态：${stateTag.label}`"
+            >当前状态：{{ stateTag.label }} ›</router-link>
           </section>
 
-          <!-- 最近学习（2026-11-11 走查 图1）：两张主卡结束后到页脚约有 250px 空白。
-               只在确有学习记录、且这条记录不是当前待办任务（避免与「继续」复述同一节课）时渲染；
-               无数据不造假区块。时间锚点与路径列表同口径：可见相对时间 + title 绝对时间。 -->
-          <section v-if="recentSession" class="card recent">
-            <div class="card-head">
-              <strong>最近学习</strong>
-              <span class="recent__when" :title="recentSession.title">{{ recentSession.relative }}</span>
-            </div>
-            <div class="recent__body">
-              <strong class="recent__task">{{ recentSession.taskTitle }}</strong>
-              <span v-if="recentSession.minutes" class="recent__meta">{{ recentSession.minutes }} 分钟</span>
-              <router-link to="/user/learning-history" class="link-muted recent__link">学习记录 ›</router-link>
-            </div>
-          </section>
+        <!-- 进行中路径（2026-11-29 用户定稿）：顶层只留「今日行动 + 本周节奏」两卡，
+             多条并行路径收进底部全宽 3 列条；每条直接进各自当前任务。 -->
+        <section v-if="pathRail.length > 1" class="card pathrail">
+          <div class="card-head">
+            <strong>进行中路径</strong>
+            <router-link to="/learning-paths" class="link-muted">全部路径 ›</router-link>
+          </div>
+          <!-- 列数按实际条数取 1–3：2 条路径时两卡各占一半，不留空列 -->
+          <div class="pathrail__list" :style="{ '--rail-cols': String(Math.min(pathRail.length, 3)) }">
+            <router-link
+              v-for="p in pathRail" :key="p.id" :to="p.to"
+              class="pathrail__item" :class="{ 'pathrail__item--on': p.current }"
+            >
+              <span class="pathrail__main">
+                <span class="pathrail__title" :title="p.title">{{ p.title }}</span>
+                <span class="pathrail__task">{{ p.taskTitle || '查看路径' }}</span>
+              </span>
+              <span class="pathrail__pct">{{ p.percent }}%</span>
+              <span class="pathrail__bar"><i :style="{ width: p.percent + '%' }"></i></span>
+            </router-link>
+          </div>
+        </section>
       </template>
     </main>
 
-    <!-- 当天学习复盘抽屉 -->
-    <transition name="sheet">
-      <div v-if="daySheetOpen" class="sheet-mask" @click.self="daySheetOpen = false">
-        <aside ref="daySheetRef" class="sheet" role="dialog" aria-modal="true" aria-label="当天学习明细" tabindex="-1">
-          <header class="sheet__head">
-            <div class="sheet__head-main">
-              <div class="sheet__date">{{ daySheet.title }}</div>
-              <h3 class="sheet__headline">{{ daySheet.headline }}</h3>
-            </div>
-            <div class="sheet__head-right">
-              <span class="sheet__zone" :class="`sheet__zone--${daySheet.zoneCls}`">{{ daySheet.zone }}</span>
-              <button type="button" class="sheet__close" title="关闭" @click="daySheetOpen = false">×</button>
-            </div>
-          </header>
-
-          <div class="sheet__scroll">
-            <div v-if="daySheet.count > 0" class="sheet__summary">
-              <div><small>总时长</small><strong>{{ daySheet.minutes }} 分钟</strong></div>
-              <div><small>学习次数</small><strong>{{ daySheet.count }} 次</strong></div>
-              <div><small>状态摘要</small><strong>{{ daySheet.stateSummary }}</strong></div>
-            </div>
-
-            <!-- 空日 analysis 与「学习记录」空态同文案，重复展示（2026-09-26 走查 07 号截图） -->
-            <div v-if="daySheet.count > 0" class="sheet__block">
-              <h4>当天观察</h4>
-              <p>{{ daySheet.analysis }}</p>
-            </div>
-
-            <div class="sheet__block">
-              <h4>学习记录</h4>
-              <div v-if="daySheet.count === 0" class="sheet__empty">{{ EMPTY_DAY_MSG }}</div>
-
-              <article v-for="s in daySheet.sessions" :key="s.id" class="scard">
-                <!-- 会话卡三层结构（2026-11-05 用户定稿）：标题独占一行 → 时间/时长/状态
-                     合并一行小字 → 三个诊断标签一行 → 底栏左环节右课堂事件。
-                     节点：原先「20 分钟」是右上角一个胖蓝胶囊，挤掉标题宽度；
-                     六个彩色胶囊折两行；环节与课堂事件各占一行 -->
-                <strong class="scard__title">{{ s.title }}</strong>
-                <p class="scard__meta">
-                  <span>{{ s.timeRange }}</span>
-                  <span>{{ s.durationText }}</span>
-                  <span>{{ s.statusLabel }}</span>
-                </p>
-
-                <div v-if="s.understanding !== null || s.engagement !== null || s.cognitiveLabel" class="scard__chips">
-                  <span v-if="s.understanding !== null" class="chip chip--blue">理解 {{ s.understanding }}%</span>
-                  <span v-if="s.engagement !== null" class="chip chip--cyan">投入 {{ s.engagement }}%</span>
-                  <span v-if="s.cognitiveLabel" class="chip chip--purple">认知 · {{ s.cognitiveLabel }}</span>
-                </div>
-
-                <p v-if="s.confusions.length" class="scard__confuse">卡点：{{ s.confusions.join('、') }}</p>
-
-                <div v-if="s.stages.length || s.events.length" class="scard__foot">
-                  <span v-if="s.stages.length" class="scard__stages">
-                    环节：<template v-for="(st, i) in s.stages" :key="i"><span class="scard__stage">{{ st.label }}</span><span v-if="i < s.stages.length - 1" class="scard__stage-sep"> › </span></template>
-                  </span>
-                  <button v-if="s.events.length" type="button" class="scard__toggle" @click="toggleSessionEvents(s.id)">
-                    {{ openSessionEvents.has(s.id) ? '收起课堂事件 ⌃' : `课堂事件 ${s.events.length} 条 ▾` }}
-                  </button>
-                </div>
-                <ol v-if="openSessionEvents.has(s.id)" class="scard__events">
-                  <li v-for="(e, i) in s.events" :key="i">
-                    <span class="scard__event-time">{{ e.time }}</span>
-                    <span class="scard__event-text">{{ e.summary }}</span>
-                  </li>
-                </ol>
-              </article>
-            </div>
-          </div>
-        </aside>
-      </div>
-    </transition>
 
     <!-- AI 生成提示：置于页面底部、靠近页脚 -->
     <!-- AI 生成提示：位于页脚上方，紧贴页脚（两者作为整体沉底） -->
@@ -512,9 +366,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { Box, Flame, Medal, Sparkles, ArrowUpRight } from 'lucide-vue-next';
+import { Box, Flame, Medal, Sparkles, ArrowUpRight, BookOpen } from 'lucide-vue-next';
 import request from '@/utils/api';
 import { learningAPI } from '@/api/learning';
 import { toast } from '@/utils/toast';
@@ -527,15 +381,11 @@ import V2ResultState from '@/components/ui/V2ResultState.vue';
 import { localDateKey, localDateKeyFromIso } from '@/utils/date';
 import { describeRequestError } from '@/utils/httpError';
 import { computeStreakDays } from './streak';
-import { buildGenerationRetryCopy, formatLocalDateTime, formatRelativeTime, isDesignPollingActive } from './learningPathProgress';
-import { useCurrentTask } from '@/composables/useCurrentTask';
+import { buildGenerationRetryCopy, isDesignPollingActive } from './learningPathProgress';
+import { pickCurrentTask, useCurrentTask } from '@/composables/useCurrentTask';
 import { useSafePolling } from '@/composables/useSafePolling';
 import { unwrapArray } from './unwrap';
 import { aiTeachingAPI, type RetentionProbeDueItem } from '@/api/aiTeaching';
-
-/* 日弹层空态与当天观察文案引擎共用同一句，收成单源避免改一处漏一处。
-   任务单 §7③：空态提示精简到 15~20 字，去掉「补一次短时学习」这类机制解释式罗列。 */
-const EMPTY_DAY_MSG = '这一天没有记录，休息或补一次短时学习。';
 
 const router = useRouter();
 const userStore = useUserStore();
@@ -557,7 +407,6 @@ function setResting(v: boolean) {
   } catch { /* 忽略 */ }
 }
 const retrying = ref(false);
-const monthOpen = ref(false);
 
 const stats = ref<Record<string, any> | null>(null);
 const paths = ref<Array<Record<string, any>>>([]);
@@ -565,18 +414,6 @@ const guidance = ref<Record<string, any> | null>(null);
 const sessions = ref<Array<Record<string, any>>>([]);
 const achievements = ref<Array<Record<string, any>>>([]);
 
-const userName = computed(() => {
-  /* 名字可能来自 store 或 stats；空串/纯空白/非字符串一律回退，避免出现「欢迎回来，」后没名字 */
-  const raw = userStore.user?.name ?? stats.value?.user?.name;
-  return typeof raw === 'string' && raw.trim() ? raw.trim() : '学习者';
-});
-const greeting = computed(() => {
-  const h = new Date().getHours();
-  if (h < 6) return '夜深了';
-  if (h < 12) return '早上好';
-  if (h < 18) return '下午好';
-  return '晚上好';
-});
 const dateText = computed(() => {
   const d = new Date();
   return `${d.getMonth() + 1}月${d.getDate()}日 ${['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()]}`;
@@ -605,41 +442,23 @@ const reviewPlan = ref<{
   daily?: { date: string; limitLoad: number; usedLoad: number; remainingLoad: number };
   tomorrowCount?: number;
 } | null>(null);
-/** 复习行只保留一句话口径（2026-09-27 信噪比重设计）：
-    主句=下节课开头会发生什么；概念明细/排队/明天/额度台账移到学习状态页。
-    2026-09-27 二次修：「这节课」改「下节课开头」——不存在单独的复习课，
-    回捞是带在下一节课开头做的，原文案会让人以为要另上一节复习课 */
-const reviewHeadline = computed(() => {
+/** 课前复习提醒（2026-11-29 定稿）：原先独立成「今日安排」卡，正文自己写着
+    「不用额外安排」，却把左右两栏撑得不等高；现在只做行动卡里的一行轻提示。
+    数量口径：优先课内温故计划（本节实际会接的），拿不到时回退到期清单。 */
+const reviewHint = computed(() => {
   const planned = reviewPlan.value?.items?.length ?? 0;
-  if (planned > 0) {
-    // 走查 2026-10-08 #74：卡头报「N 个知识点到期」（到期总数），正文报「先复习 M 个」，
-    // 两个数字量不同却无交代，读起来像互相打架。补一句说明其余去向（今日额度裁剪后排队），
-    // 两个数字才自洽；note 仍在正文、不复读卡头数字。
-    const backlog = Math.max(reviewDue.value.length - planned, 0);
-    return backlog > 0
-      ? `下节课开头会先复习 ${planned} 个旧知识点，其余 ${backlog} 个按今日额度排队`
-      : `下节课开头会先复习 ${planned} 个旧知识点`;
-  }
+  if (planned > 0) return `本节开头含 ${planned} 个旧知识点复习`;
   const weak = reviewDue.value.filter((item) => item.reason === 'below-threshold').length;
-  if (weak > 0) return `${weak} 个知识点记忆偏弱，课开头会优先复习`;
-  return `${reviewDue.value.length} 个知识点到期，上课时会带`;
+  if (weak > 0) return `本节开头先复习 ${weak} 个偏弱知识点`;
+  if (reviewDue.value.length > 0) return `本节开头会带 ${reviewDue.value.length} 个到期知识点复习`;
+  return '';
 });
-const reviewFooterHint = computed(() => {
-  const daily = reviewPlan.value?.daily;
-  if (daily && daily.remainingLoad <= 0) {
-    return `今日温故额度已用完（${daily.usedLoad}/${daily.limitLoad}），剩下的明天继续`;
-  }
-  return '没有单独的复习课，不用额外安排';
-});
-const todaySchedule = ref<Record<string, any> | null>(null);
 const loadError = ref(false);
 /** 整页失败原因：429 明说限流并给等待秒数，不再一律写成“网络不稳定” */
 const NETWORK_FALLBACK = '暂时无法连接服务，请稍后重试。';
 const loadErrorDescription = ref(NETWORK_FALLBACK);
 /** 各数据源失败标记：区块级降级提示（不整页失败，也不伪装成空态） */
 const sourceFailed = ref<Record<string, boolean>>({
-  budget: false,
-  review: false,
   week: false
 });
 /**
@@ -654,8 +473,7 @@ function buildDashboardSnapshot() {
     sessions: sessions.value,
     achievements: achievements.value,
     reviewDue: reviewDue.value,
-    reviewPlan: reviewPlan.value,
-    todaySchedule: todaySchedule.value
+    reviewPlan: reviewPlan.value
   };
 }
 let dashboardSnapshot: ReturnType<typeof buildDashboardSnapshot> | null = null;
@@ -706,11 +524,10 @@ async function loadAll() {
     reviewPlan.value = snap.reviewPlan;
     // 会话窗口固定为「近 90 天」，快照与实时刷新同窗，复用不会闪现错窗数据
     sessions.value = snap.sessions;
-    if (snap.todaySchedule) todaySchedule.value = snap.todaySchedule;
   } else {
     loading.value = true;
     loadError.value = false;
-    sourceFailed.value = { budget: false, review: false, week: false };
+    sourceFailed.value = { week: false };
   }
   loadErrorDescription.value = NETWORK_FALLBACK;
   const { start: winStart, end: winEnd } = sessionWindowDates();
@@ -720,8 +537,7 @@ async function loadAll() {
     fetchSessions(winStart, winEnd),
     request.get('/achievements/all'),
     request.get('/ai-teaching/review/due'),
-    request.get('/ai-teaching/review/plan'),
-    request.get('/learning/schedule/today')
+    request.get('/ai-teaching/review/plan')
   ]);
   // 所有数据源全部失败 → 整页加载失败态（避免误渲染成新手空态）；
   // 有快照时保留旧内容静默失败（不闪错误态，下一次进入再重试）
@@ -738,27 +554,20 @@ async function loadAll() {
     }
     return;
   }
-  const [statsR, pathsR, sessionsR, achR, dueR, planR, scheduleR] = fastGroup;
+  const [statsR, pathsR, sessionsR, achR, dueR, planR] = fastGroup;
   if (statsR.status === 'fulfilled') stats.value = statsR.value as Record<string, any>;
   if (pathsR.status === 'fulfilled') paths.value = pathsR.value as unknown as Array<Record<string, any>>;
   if (sessionsR.status === 'fulfilled') sessions.value = sessionsR.value;
-  else sourceFailed.value.week = true; // 本周节奏/月度摘要依赖 sessions
+  else sourceFailed.value.week = true; // 本周节奏依赖 sessions
   if (achR.status === 'fulfilled') achievements.value = unwrapArray(achR.value);
+  /* 复习数据失败不再单区块报错：提醒已收成行动卡一行，取不到就安静地不显示 */
   if (dueR.status === 'fulfilled') {
     const body = dueR.value?.data ?? dueR.value ?? {};
     reviewDue.value = Array.isArray(body.items) ? body.items : [];
-  } else {
-    sourceFailed.value.review = true;
   }
   if (planR.status === 'fulfilled') {
     const body = planR.value?.data ?? planR.value ?? {};
     reviewPlan.value = body && Array.isArray(body.items) ? body : null;
-  }
-  if (scheduleR.status === 'fulfilled') {
-    const body = scheduleR.value?.data ?? scheduleR.value ?? {};
-    todaySchedule.value = body;
-  } else {
-    sourceFailed.value.budget = true;
   }
   loading.value = false;
   dashboardSnapshot = buildDashboardSnapshot();
@@ -795,9 +604,16 @@ interface PathView {
 
 const primaryPath = computed<PathView | null>(() => {
   if (!paths.value.length) return null;
+  /* 主路径必须和页面标题/今日行动同源（2026-11-29 用户走查）：
+     headline、subtitle、todayActions 都来自 adaptive-guidance 的 summary.path，
+     而这里此前按 paths 数组顺序挑「第一条可学路径」——两条并行路径时会出现
+     「标题是物理课、今日行动是行为经济学」的同屏打架。
+     先认 guidance 指定的 pathId，找不到才回退原来的挑选规则。 */
+  const guidedId = String(guidance.value?.summary?.path?.pathId || '');
+  const guided = guidedId ? paths.value.find((x) => x.id === guidedId) : undefined;
   // 渐进式路径在「后续阶段设计」时 phase 可能仍是 stage_design，但 canStartLearning=true：
   // 这类路径必须继续作为主路径展示（不能被当成还在生成而让看板停在 generating/attention）。
-  const p = paths.value.find((x) => {
+  const p = guided ?? paths.value.find((x) => {
     const lc = x.generationLifecycle;
     return x.status !== 'completed' && (lc?.canStartLearning === true || lc?.phase === 'ready');
   }) ?? paths.value[0];
@@ -855,6 +671,35 @@ const pageState = computed<'active' | 'attention' | 'generating' | 'empty'>(() =
   if (primaryPath.value.failed) return 'attention';
   if (primaryPath.value.generating) return 'generating';
   return 'active';
+});
+
+/* 进行中路径（2026-11-29 用户走查）：宽屏下半屏只有「最近学习」一张卡，
+   多条并行路径却只能去学习路径页换课。这里补一条紧凑入口，直接落到
+   该路径当前任务（没有可学任务就落路径详情），不再多一跳。 */
+const pathRail = computed(() => {
+  if (paths.value.length < 2) return [];
+  return paths.value
+    .map((raw) => ({ raw, view: toPathView(raw) }))
+    .filter(({ view }) => !view.completed && !view.failed)
+    .map(({ raw, view }) => {
+      const tasks: Array<{ id?: string; title?: string; status?: string }> = (
+        raw.milestones || raw.weeks || []
+      ).flatMap((w: Record<string, any>) => w.subtasks || w.tasks || []);
+      const task = pickCurrentTask(tasks);
+      return {
+        id: view.id,
+        title: view.title,
+        percent: view.percent,
+        taskTitle: task?.title || '',
+        to: task?.id
+          ? `/learn/${task.id}?pathId=${encodeURIComponent(view.id)}`
+          : `/learning-path/${view.id}`,
+        current: view.id === primaryPath.value?.id
+      };
+    })
+    // 当前正在推进的那条排最前：切换条默认从「你现在的课」开始读
+    .sort((a, b) => Number(b.current) - Number(a.current))
+    .slice(0, 6);
 });
 
 /* 生成中轮询（2026-09-27 修复）：生成卡与提示条一直承诺「完成后自动刷新」，
@@ -991,6 +836,16 @@ const skillActions = computed<SkillAction[]>(() => {
         primary: true
       };
     }
+    /* 2026-11-29 用户走查：服务端 todayActions 的动作常写「继续」，但任务还没开始时
+       卡片下方写着「这节课还没开始」，按钮却仍是「继续」，两句话当场打架。
+       主 CTA 的动词统一由任务状态决定：进行中 → 继续学习，否则 → 开始学习。 */
+    if (item.to === 'continue-learning') {
+      return {
+        label: todayTaskStatus.value === 'in_progress' ? '继续学习' : '开始学习',
+        to: resolve(item.to),
+        primary: true
+      };
+    }
     return {
       label: item.action || item.title || ACTION_LABEL_BY_TO[item.to] || '去学习',
       to: resolve(item.to),
@@ -1081,39 +936,15 @@ const actionReason = computed(() => {
   return '';
 });
 
-/* 问候标题分层（2026-11-11 实机走查）：服务端 headline 会把「欢迎回来，X」和一段路径说明
-   直接拼成一整句（实测 28 字，无引号/标点）。前端只按已知的姓名边界拆：问候+姓名留作 h1
-   主行，后段说明降为副行；姓名对不上时整句交给 CSS 换行（overflow-wrap:anywhere），
-   不改后端文案、不猜路径名。 */
-const GREETING_PREFIX_RE = /^(欢迎回来|早上好|下午好|晚上好|夜深了)[，,]\s*/;
-/* 只有后段以「叙事开头」或标点起句时才拆：避免姓名恰好是更长名字的前缀时
-   （如姓名「奶茶」、后段「店店长…」）把名字切成两半。拆不了就交给 CSS 换行。 */
-const HEADLINE_TAIL_CUE_RE = /^(?:用|把|这|那|今天|今早|今晚|接下来|下一步|可以|建议|从|在|让|为|继续|已|还|又|就|将|不妨|记得|需要|正|来)/;
-const greetHeadlineParts = computed<{ lead: string; tail: string }>(() => {
-  const fallback = `${greeting.value}，${userName.value}`;
-  const raw = String(guidanceCopy.value?.headline || '').trim();
-  if (!raw) return { lead: fallback, tail: '' };
-  const match = raw.match(GREETING_PREFIX_RE);
-  if (!match) return { lead: raw, tail: '' };
-  const rest = raw.slice(match[0].length).trim();
-  // 只有问候语、没有名字/后句：用本地拼接兜底，不渲染「欢迎回来，」
-  if (!rest) return { lead: fallback, tail: '' };
-  const name = userName.value;
-  if (rest.startsWith(name) && rest.length > name.length) {
-    const separator = rest.slice(name.length);
-    const tail = separator.replace(/^[，,。；;：:\s]+/, '').trim();
-    const cueStart = HEADLINE_TAIL_CUE_RE.test(tail) || /^[，,。；;：:]/.test(separator);
-    if (tail && cueStart) return { lead: `${match[1]}，${name}`, tail };
-  }
-  return { lead: raw, tail: '' };
-});
-const greetHeadlineLead = computed(() => greetHeadlineParts.value.lead);
-const greetHeadlineTail = computed(() => greetHeadlineParts.value.tail);
-const greetSub = computed(() => guidanceCopy.value?.subtitle || '');
-
 const tipTone = computed(() => {
   if (pageState.value === 'attention') return 'attention';
   if (pageState.value === 'generating') return 'normal';
+  /* 状态建议优先：optimal/normal 是正面状态，不该因为 global.hasWarnings（info 级）
+     被抬成暖橙告警。只有 warning/critical 才进异常条幅。 */
+  const sugLevel = (stats.value?.suggestion as { level?: unknown } | null | undefined)?.level;
+  if (sugLevel === 'critical') return 'recover';
+  if (sugLevel === 'warning') return 'warn';
+  if (sugLevel === 'optimal' || sugLevel === 'normal') return 'normal';
   const level = guidanceSummary.value?.global?.stateLevel;
   if (level === 'recover') return 'recover';
   if (guidanceSummary.value?.global?.hasWarnings || guidanceSummary.value?.global?.warningLevel === 'critical') return 'warn';
@@ -1125,6 +956,9 @@ const BENIGN_PACE_HINTS = new Set([
   '当前节奏正常，可以继续推进。',
 ]);
 
+/** 正面状态文案（上游把「状态极佳」也塞进了 warning 通道）：不当告警上屏 */
+const POSITIVE_STATE_RE = /学习状态(极佳|充沛|良好|平稳|不错)|状态(极佳|很好|不错)|精力充沛/;
+
 const tipText = computed(() => {
   // 空态 / 失败 / 生成中的说明已由「今日行动」卡或引导页承载，提示条不复读
   if (pageState.value === 'empty' || pageState.value === 'generating' || pageState.value === 'attention') {
@@ -1132,25 +966,46 @@ const tipText = computed(() => {
   }
   const copy = guidanceCopy.value;
   const warning = copy?.warningCopy;
-  if (warning && warning !== '当前没有明显风险。') return warning;
-  /* 「状态正在建立」这类 normal 级只是状态，不是行动；有 action 时直接给可执行建议，
-     让提示条回答「现在怎么做」，而不是再复述一遍状态。 */
-  const sug = stats.value?.suggestion as { message?: unknown; action?: unknown; level?: unknown } | null | undefined;
-  if (sug?.message) {
-    const action = typeof sug.action === 'string' ? sug.action.trim() : '';
-    return sug.level === 'normal' && action ? action : String(sug.message);
+  let text = '';
+  if (warning && warning !== '当前没有明显风险。') {
+    text = warning;
+  } else {
+    /* 「状态正在建立」这类 normal 级只是状态，不是行动；有 action 时直接给可执行建议，
+       让提示条回答「现在怎么做」，而不是再复述一遍状态。 */
+    const sug = stats.value?.suggestion as { message?: unknown; action?: unknown; level?: unknown } | null | undefined;
+    if (sug?.message) {
+      const action = typeof sug.action === 'string' ? sug.action.trim() : '';
+      text = sug.level === 'normal' && action ? action : String(sug.message);
+    } else if (!(typeof copy?.warningCopy === 'string' && !copy.warningCopy.trim() && tipTone.value === 'normal')) {
+      if (copy?.paceHint && !BENIGN_PACE_HINTS.has(copy.paceHint)) text = copy.paceHint;
+    }
   }
-  // 正常态（tipTone=normal）且 skill 明确把 warningCopy 置空时，不拿常规 paceHint 顶替，保留问候副标题（greetSub）
-  if (typeof copy?.warningCopy === 'string' && !copy.warningCopy.trim() && tipTone.value === 'normal') {
-    return '';
-  }
-  if (copy?.paceHint && !BENIGN_PACE_HINTS.has(copy.paceHint)) return copy.paceHint;
-  return '';
+  if (!text) return '';
+  /* 通栏只承接真正的异常（建议减量 / 风险 / 系统公告）：正面状态收进右上角轻量标签，
+     不再用暖橙 Alert 占一条通栏（2026-11-29 用户走查）。 */
+  if (tipTone.value === 'normal') return '';
+  if (POSITIVE_STATE_RE.test(text)) return '';
+  return text;
 });
 
 /* 提示条在场判定（2026-09-27 去重规则共用）：与模板 v-if="tipText && !tipDismissed" 同条件。
    副标与提示条二选一、卡片描述收成纯操作说明，都以此为界 */
 const tipVisible = computed(() => !!tipText.value && !tipDismissed.value);
+
+/** 右上角轻量状态签：只在没有异常条幅时出现，点击去学习状态页看依据 */
+const stateTag = computed<{ label: string } | null>(() => {
+  if (tipVisible.value) return null;
+  // 还没有负荷读数（新号/首日）时不冒充「状态平稳」
+  const state = stats.value?.state as { ktl?: unknown } | null | undefined;
+  if (!state || typeof state.ktl !== 'number' || state.ktl <= 0) return null;
+  const sugLevel = (stats.value?.suggestion as { level?: unknown } | null | undefined)?.level;
+  if (sugLevel === 'optimal') return { label: '充沛' };
+  if (sugLevel === 'normal') return { label: '平稳' };
+  const level = guidanceSummary.value?.global?.stateLevel;
+  if (level === 'strong') return { label: '充沛' };
+  if (level === 'balanced') return { label: '平稳' };
+  return null;
+});
 
 /* ================= 重试 ================= */
 const retryCopy = computed(() => buildGenerationRetryCopy(primaryPath.value?.retryType, primaryPath.value?.errorText));
@@ -1211,39 +1066,6 @@ function sessionLocalDate(s: { startTime?: string | null }): string {
 }
 const todayStr = localDateKey(new Date());
 
-/** 认知带宽枚举 → 中文（light/medium/heavy 等）；stress_test 是埋造数据，对外统一显示「—」 */
-function bandwidthLabel(v: string): string {
-  const map: Record<string, string> = {
-    light: '负担轻',
-    medium: '负担中',
-    heavy: '负担重',
-    stress_test: '—'
-  };
-  return map[v] ?? v;
-}
-
-/** 今日安排区可见性：预算/复习任一有数据或加载失败（批17 从折叠区上提，常显） */
-const agendaVisible = computed(
-  () =>
-    Boolean(todaySchedule.value?.activeGoals?.length) ||
-    reviewDue.value.length > 0 ||
-    Boolean(sourceFailed.value.budget) ||
-    Boolean(sourceFailed.value.review)
-);
-/** 复习块独立可见（预算失败但复习正常时，复习块仍要出现） */
-const reviewBlockVisible = computed(() => Boolean(sourceFailed.value.review) || reviewDue.value.length > 0);
-const agendaMeta = computed(() => {
-  const parts: string[] = [];
-  if (todaySchedule.value?.activeGoals?.length) parts.push(`计划 ${todaySchedule.value.totalPlanned} 分钟`);
-  if (reviewDue.value.length) {
-    // 「课上带 N」（预算裁剪后的计划数）由下方复习主句独占，卡头只报到期总数：
-    // 同卡同屏双报同一 reviewPlan.items.length 属复读（2026-10-05 去重；拍板豁免的是异屏，不含同卡）。
-    // 走查 2026-10-08 #74：裸数字「到期 9」缺量词（易被读成 9 分钟），补「个知识点」；
-    // 与正文计划数的量差由 reviewHeadline 补一句交代。
-    parts.push(`${reviewDue.value.length} 个知识点到期`);
-  }
-  return parts.join(' · ');
-});
 /** 激励行（原 side-stack mini 卡内容压平）：天数已在问候栏 pill，这里只给行动建议 */
 const streakNote = computed(() => {
   if (streakDays.value > 0) return todayMinutes.value > 0 ? '连续记录已保持' : '今日尚未记录 · 学习后即可延续连续记录';
@@ -1266,33 +1088,6 @@ const minutesByDate = computed(() => {
 
 const todayMinutes = computed(() => minutesByDate.value.get(todayStr) ?? 0);
 
-/* 最近学习（2026-11-11 走查 图1：两卡结束后约 250px 空白）：只在确有近期记录、
-   且不是当前待办任务时渲染——同一节课已经在「今日行动」里说过，不再复述。
-   时间口径与路径列表一致：可见相对时间，title 用本地绝对时间。 */
-const recentSession = computed(() => {
-  let latest: Record<string, any> | null = null;
-  let latestAt = 0;
-  for (const s of sessions.value) {
-    const at = Date.parse(String(s.startTime || ''));
-    if (!Number.isFinite(at)) continue;
-    if (!latest || at > latestAt) {
-      latest = s;
-      latestAt = at;
-    }
-  }
-  if (!latest) return null;
-  const taskTitle = String(latest.taskTitle || '').trim() || '一次学习';
-  if (todayTask.value?.title && taskTitle === todayTask.value.title) return null;
-  const relative = formatRelativeTime(latestAt);
-  if (!relative) return null;
-  return {
-    taskTitle,
-    minutes: Number(latest.durationMinutes) || 0,
-    relative,
-    title: `最近学习 ${formatLocalDateTime(latestAt)}`
-  };
-});
-
 /* P1-1（2026-10-04 全站评审）：「连续 N 天」全站统一为客户端推算（views/v2/streak.ts），
    不再优先读 users.streakDays 库字段快照——该字段无实时刷新机制，与学习状态页的
    实时推算跨页打架（同账号同天一处 1 一处 0）。 */
@@ -1310,6 +1105,35 @@ function heatLevel(m: number): 0 | 1 | 2 | 3 {
   return 3;
 }
 
+/** 每日学习次数：日历格悬浮提示用（日期 · 总时长 · 次数） */
+const sessionCountByDate = computed(() => {
+  const map = new Map<string, number>();
+  for (const s of sessions.value) {
+    const key = sessionLocalDate(s);
+    map.set(key, (map.get(key) ?? 0) + 1);
+  }
+  return map;
+});
+
+function fmtDuration(minutes: number) {
+  if (minutes < 60) return `${minutes} 分钟`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `${h} 小时 ${m} 分` : `${h} 小时`;
+}
+
+/** 日历格悬浮提示：日期 · 总时长 · 次数（同一天不再维护第二套明细列表） */
+function dayCellTitle(d: { date: string; minutes: number }): string {
+  if (d.minutes <= 0) return `${d.date} · 未学习`;
+  const count = sessionCountByDate.value.get(d.date) ?? 0;
+  return `${d.date} · ${fmtDuration(d.minutes)}${count ? ` · ${count} 次` : ''}`;
+}
+
+/** 日历格点击的唯一去向：学习历史按天筛选（明细只在一处维护） */
+function openDayHistory(date: string) {
+  void router.push({ path: '/user/learning-history', query: { date } });
+}
+
 /* 本周条 */
 const weekDays = computed(() => {
   const now = new Date();
@@ -1322,7 +1146,8 @@ const weekDays = computed(() => {
     // 用本地日期键：toISOString 是 UTC，UTC+8 凌晨会把整周前移一天，和 minutesByDate 口径对不上
     const date = localDateKey(d);
     const minutes = minutesByDate.value.get(date) ?? 0;
-    return { label, weekLabel: label, dayNum: d.getDate(), date, minutes, isToday: date === todayStr, level: heatLevel(minutes) };
+    const count = sessionCountByDate.value.get(date) ?? 0;
+    return { label, weekLabel: label, dayNum: d.getDate(), date, minutes, count, isToday: date === todayStr, level: heatLevel(minutes) };
   });
 });
 
@@ -1333,278 +1158,14 @@ const weekActiveDays = computed(() => weekDays.value.filter((d) => d.minutes > 0
    （日号 + 分钟/今天），周几由共用表头承担，不再每格左上角各印一个「一/二/三」 */
 const weekCells = computed(() => weekDays.value);
 
-/* 月度数据游标已退役（2026-10-05）：sessions 改拉「近 90 天」滚动窗口，
-   月度摘要按当前自然月从窗口内过滤，不再靠翻月重拉。 */
-
-const monthTotals = computed(() => {
-  // 本月节奏只统计当前自然月（窗口含前两月，必须按前缀过滤，否则把三个月都算进「本月」）
-  const now = new Date();
-  const prefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-`;
-  let minutes = 0;
-  let days = 0;
-  for (const [date, m] of minutesByDate.value) {
-    if (!date.startsWith(prefix)) continue;
-    if (m > 0) { minutes += m; days += 1; }
-  }
-  const sessionsCount = sessions.value.filter((s) => sessionLocalDate(s).startsWith(prefix)).length;
-  return { minutes, days, sessions: sessionsCount };
-});
-
-/* 整月打卡热力（2026-11-08 走查重做）：与周视图共用同一个 .cal__grid，monthOpen
-   只切换网格密度（1 行 7 格 ↔ 整月 6 行），不再在周条下面又画一份表头 + 2~8 号。
-   - lead：月初在周一制里的空位数（2026-11-01 是周日 → lead=6，1 号落在第一行末格）
-   - leadDays：那 6 个空位画成「上月尾日」的浅灰占位，让第一行看起来是完整一周，
-     不再是一片空白把 1 号衬得像丢了（用户的「1 号失踪」其实是这么读出来的）
-   - 所有日期格都是 button，点击走与周视图同一个 selectDay（开当日抽屉） */
-const monthDays = computed(() => {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth();
-  const first = new Date(year, month, 1);
-  const lead = (first.getDay() + 6) % 7; // 0=周一 … 6=周日
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  // 上月尾日：从 first 往回推 lead 天，给占位格填真实日号
-  const prevMonthLast = new Date(year, month, 0).getDate();
-  const leadDays = Array.from({ length: lead }, (_, i) => prevMonthLast - lead + i + 1);
-  const days: Array<{ dayNum: number; date: string; minutes: number; level: number; isToday: boolean }> = [];
-  for (let d = 1; d <= daysInMonth; d++) {
-    const date = localDateKey(new Date(year, month, d));
-    const minutes = minutesByDate.value.get(date) ?? 0;
-    days.push({ dayNum: d, date, minutes, level: heatLevel(minutes), isToday: date === todayStr });
-  }
-  return { lead, leadDays, days };
-});
-const monthLabel = computed(() => {
-  const now = new Date();
-  return `${now.getFullYear()} 年 ${now.getMonth() + 1} 月`;
-});
-
-/* 选中日：整月日历移除后，周节奏格是唯一的日期入口——点一天直接开当天复盘抽屉
-   （原「整月日历 → 当天明细 › 查看当天明细」两级入口降级为一级）。
-   会话集合已是近 90 天窗口，周格内日期恒在窗内；窗口外的日期才补拉该月并「合并」进集合
-   （不再整体换月——换月会丢掉窗口内其它月的数据，2026-10-05 修复）。 */
-const selectedDate = ref(todayStr);
-function selectDay(date: string) {
-  selectedDate.value = date;
-  daySheetOpen.value = true;
-  const { start } = sessionWindowDates();
-  if (date < start) {
-    const [y, m] = date.split('-').map(Number);
-    const first = `${y}-${String(m).padStart(2, '0')}-01`;
-    const lastDate = new Date(y, m, 0).getDate();
-    const last = `${y}-${String(m).padStart(2, '0')}-${String(lastDate).padStart(2, '0')}`;
-    fetchSessions(first, last)
-      .then((list) => {
-        const byId = new Map(sessions.value.map((s) => [s.id, s]));
-        for (const s of list) byId.set(s.id, s);
-        sessions.value = [...byId.values()];
-      })
-      .catch(() => {});
-  }
+/* 分钟 → 展示单位（2026-11-29 用户走查）：≥120 分钟改用小时，与学习状态页
+   「18.4 本周小时」同口径；否则满屏「1102 分钟」要读者自己心算。 */
+function minutesParts(minutes: number): { value: string; unit: string } {
+  return minutes >= 120
+    ? { value: (minutes / 60).toFixed(1), unit: '小时' }
+    : { value: String(minutes), unit: '分钟' };
 }
-
-/* 选中日摘要：只保留「入口」需要的字段（日期/分钟/次数）；
-   zone/topic/note 原为面板四宫格与抽屉共用，抽屉另算，此处不再产出（2026-09-25） */
-const selectedInfo = computed(() => {
-  const date = selectedDate.value;
-  const minutes = minutesByDate.value.get(date) ?? 0;
-  const daySessions = sessions.value.filter((s) => sessionLocalDate(s) === date);
-  const d = new Date(date + 'T00:00:00');
-  const title = `${d.getMonth() + 1}月${d.getDate()}日 ${['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()]}${date === todayStr ? ' · 今天' : ''}`;
-  return { title, minutes, sessions: daySessions.length };
-});
-
-/* ================= 当天学习复盘抽屉 ================= */
-/* 课堂事件文案兜底（2026-11-08）：老会话落库的 summary 残留内部算法记号（θ−d），
-   后端同日起已改发自然语言；这里对存量文本做同义改写，新旧口径同一个落点。
-   新增改写规则时同步补 backend classroom-flow-reason-copy 护栏对面的前端断言。 */
-const EVENT_SUMMARY_REWRITES: Array<[RegExp, string]> = [
-  [/知识状态低于任务难度（θ−d），进入干预/g, '当前任务略超掌握度，已切入针对性辅导'],
-];
-function rewriteEventSummary(text: string): string {
-  let out = text;
-  for (const [re, to] of EVENT_SUMMARY_REWRITES) out = out.replace(re, to);
-  return out;
-}
-const daySheetOpen = ref(false);
-const openSessionEvents = ref<Set<string>>(new Set());
-const daySheetRef = ref<HTMLElement | null>(null);
-
-function onSheetKey(e: KeyboardEvent) {
-  if (e.key === 'Escape') daySheetOpen.value = false;
-}
-watch(daySheetOpen, (open) => {
-  if (open) {
-    window.addEventListener('keydown', onSheetKey);
-    // 打开即移焦进抽屉：role=dialog 配 aria-modal 后键盘/读屏用户要能直接在抽屉内操作
-    nextTick(() => daySheetRef.value?.focus({ preventScroll: true }));
-  } else {
-    window.removeEventListener('keydown', onSheetKey);
-  }
-});
-onBeforeUnmount(() => window.removeEventListener('keydown', onSheetKey));
-
-function toggleSessionEvents(id: string) {
-  const next = new Set(openSessionEvents.value);
-  if (next.has(id)) next.delete(id);
-  else next.add(id);
-  openSessionEvents.value = next;
-}
-
-const COGNITIVE_LABELS: Record<string, string> = {
-  remember: '记忆', understand: '理解', apply: '应用',
-  analyze: '分析', evaluate: '评估', create: '创造'
-};
-const STAGE_LABELS: Record<string, string> = {
-  opening: '开场', intervention: '干预', teaching: '授课',
-  practice: '练习', review: '复习', wrapup: '收尾'
-};
-
-function fmtTime(iso?: string | null) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
-function fmtDuration(minutes: number) {
-  if (minutes >= 60) {
-    const h = Math.floor(minutes / 60);
-    const m = minutes % 60;
-    return m ? `${h} 小时 ${m} 分` : `${h} 小时`;
-  }
-  return `${minutes} 分钟`;
-}
-
-/** 时间行里的紧凑时长（2026-11-06 任务单 §3 给定格式：`03:19 - 03:39 · 20分钟 · 已完成`）。
-    整句叙述仍用 fmtDuration（「累计 20 分钟」读起来更顺），只有元信息行去掉空格。 */
-function fmtDurationCompact(minutes: number) {
-  if (minutes >= 60) {
-    const h = Math.floor(minutes / 60);
-    const m = minutes % 60;
-    return m ? `${h}小时${m}分` : `${h}小时`;
-  }
-  return `${minutes}分钟`;
-}
-
-/* 时间行只保留状态本身（标题已说明是哪一节课）：
-   原「任务已完成 / 本次学习已结束」在 12px 元信息行里比时间戳还重。 */
-function sessionStatusLabel(s: Record<string, any>) {
-  if (s.taskStatus === 'completed') return '已完成';
-  if (s.taskStatus === 'in_progress') return '进行中';
-  if (s.endTime) return '已结束';
-  if (s.status === 'completed') return '已结束';
-  if (s.status === 'active') return '进行中';
-  return '已记录';
-}
-
-const daySheet = computed(() => {
-  const date = selectedDate.value;
-  const daySessions = sessions.value
-    .filter((s) => sessionLocalDate(s) === date)
-    .sort((a, b) => String(a.startTime).localeCompare(String(b.startTime)));
-
-  const minutes = daySessions.reduce((sum, s) => sum + (s.durationMinutes ?? 0), 0);
-  const primaryTask = daySessions.find((s) => s.taskTitle)?.taskTitle || '未关联具体任务';
-
-  const sessionsView = daySessions.map((s) => {
-    const ps = s.parsedState || {};
-    const analysis = ps.analysis || {};
-    const risk = ps.classroomContext?.risk || {};
-    const confusions: string[] = risk.confusionPoints || analysis.confusionPoints || [];
-    const stages = Array.isArray(ps.stageHistory)
-      ? ps.stageHistory.map((h: Record<string, any>) => ({ label: STAGE_LABELS[h.stage] || h.stage || '课堂' }))
-      : [];
-    const events = Array.isArray(ps.classroomEventHistory)
-      ? ps.classroomEventHistory
-          .filter((e: Record<string, any>) => e.summary)
-          .slice(0, 12)
-          .map((e: Record<string, any>) => ({ time: fmtTime(e.occurredAt), summary: rewriteEventSummary(e.summary) }))
-      : [];
-    return {
-      id: s.id,
-      title: s.taskTitle || '本次学习',
-      timeRange: `${fmtTime(s.startTime)}${s.endTime ? ' - ' + fmtTime(s.endTime) : ' 开始'}`,
-      durationText: fmtDurationCompact(s.durationMinutes ?? 0),
-      statusLabel: sessionStatusLabel(s),
-      understanding: typeof analysis.understanding === 'number' ? Math.round(analysis.understanding * 100) : null,
-      engagement: typeof analysis.engagement === 'number' ? Math.round(analysis.engagement * 100) : null,
-      cognitiveLabel: analysis.cognitiveLevel ? (COGNITIVE_LABELS[analysis.cognitiveLevel] || analysis.cognitiveLevel) : '',
-      confusions,
-      stages,
-      events
-    };
-  });
-
-  // 状态摘要（沿用旧版聚合逻辑的精神：异常 > 压力 > 投入 > 平稳）
-  const evals = sessionsView.filter((s) => s.engagement !== null || s.understanding !== null);
-  const hasStruggle = sessionsView.some((s) => s.confusions.length > 0);
-  const avgEngagement = evals.length
-    ? evals.reduce((sum, s) => sum + (s.engagement ?? 0), 0) / evals.length
-    : 0;
-  const stateSummary = !daySessions.length
-    ? '状态未评估'
-    : hasStruggle
-      ? '有卡点需要巩固'
-      : !evals.length
-        ? '状态未评估'
-        : avgEngagement >= 70
-          ? '专注度较好'
-          : '过程平稳';
-
-  const isSessionInProgress = (s: Record<string, any>) =>
-    s.taskStatus === 'in_progress' || (!s.endTime && s.status === 'active');
-  const inProgressCount = daySessions.filter(isSessionInProgress).length;
-  const completedCount = daySessions.length - inProgressCount;
-  const onlyInProgress = daySessions.length > 0 && completedCount === 0;
-
-  // 当天观察（沿用旧版文案引擎：时长分档 × 状态摘要，未结课会话不写成「已完成」）
-  const taskFragment = daySessions.length && primaryTask !== '未关联具体任务' ? `主要围绕“${primaryTask}”展开。` : '';
-  let analysis: string;
-  if (!daySessions.length) {
-    analysis = EMPTY_DAY_MSG;
-  } else if (onlyInProgress) {
-    if (stateSummary === '有卡点需要巩固') analysis = `今天开展了一次学习（尚在进行中），累计 ${fmtDuration(minutes)}，过程中出现了卡点，可以接着完成或复习巩固。${taskFragment}`;
-    else analysis = `今天进行了一次轻量学习（尚未结课），累计 ${fmtDuration(minutes)}，下次可从上次进度继续。${taskFragment}`;
-  } else if (minutes >= 120) {
-    if (stateSummary === '有卡点需要巩固') analysis = `今天学习时长较长，累计 ${fmtDuration(minutes)}，过程中出现了卡点。建议之后安排一次针对性复习，把卡住的概念巩固下来。${taskFragment}`;
-    else if (stateSummary === '专注度较好') analysis = `今天学习时长较长，累计 ${fmtDuration(minutes)}，但整体专注度较好。后续注意恢复，可维持当前节奏。${taskFragment}`;
-    else analysis = `今天学习时长较长，累计 ${fmtDuration(minutes)}，过程整体平稳。建议之后安排恢复。${taskFragment}`;
-  } else if (minutes >= 60) {
-    if (stateSummary === '有卡点需要巩固') analysis = `今天学习投入比较扎实，累计 ${fmtDuration(minutes)}，但也遇到了卡点。可以继续推进，也可安排一次复习巩固卡住的部分。${taskFragment}`;
-    else if (stateSummary === '专注度较好') analysis = `今天学习投入比较扎实，累计 ${fmtDuration(minutes)}，专注度较好。可维持当前节奏。${taskFragment}`;
-    else analysis = `今天学习投入比较扎实，累计 ${fmtDuration(minutes)}，过程也比较平稳。适合继续稳步推进。${taskFragment}`;
-  } else {
-    if (stateSummary === '有卡点需要巩固') analysis = `今天是一次轻量学习，累计 ${fmtDuration(minutes)}，但过程里出现了卡点。接下来适合放慢一点，先巩固再继续。${taskFragment}`;
-    else if (stateSummary === '专注度较好') analysis = `今天完成了一次轻量学习，累计 ${fmtDuration(minutes)}，专注度较好，可维持当前节奏。${taskFragment}`;
-    else analysis = `今天完成了一次轻量学习，累计 ${fmtDuration(minutes)}，过程平稳，适合热身、复习或保持节奏。${taskFragment}`;
-  }
-
-  const zone = minutes >= 120 ? '高强度' : minutes >= 60 ? '中度' : minutes > 0 ? '轻度' : '无记录';
-  const zoneCls = minutes >= 120 ? 'high' : minutes >= 60 ? 'mid' : minutes > 0 ? 'low' : 'none';
-
-  const headline = !daySessions.length
-    ? '这一天没有学习记录'
-    : onlyInProgress
-      ? (daySessions.length === 1 ? '这一天开始了 1 次学习（进行中）' : `这一天有 ${daySessions.length} 次进行中的学习`)
-      : inProgressCount > 0
-        ? `这一天完成了 ${completedCount} 次学习，另有 ${inProgressCount} 次进行中`
-        : daySessions.length === 1
-          ? '这一天完成了 1 次学习'
-          : `这一天完成了 ${daySessions.length} 次学习`;
-
-  return {
-    title: selectedInfo.value.title,
-    headline,
-    count: daySessions.length,
-    minutes,
-    primaryTask,
-    stateSummary,
-    analysis,
-    zone,
-    zoneCls,
-    sessions: sessionsView
-  };
-});
+const weekTotalParts = computed(() => minutesParts(weekTotal.value));
 
 onMounted(() => {
   void loadAll();
@@ -1639,54 +1200,20 @@ onMounted(() => {
 @media (min-width: 1440px) {
   .dash__main { max-width: 1260px; }
 }
-/* 问候行：两行结构（21px 问候 + 12.5px 日期行），右侧琥珀 streak 药丸。
+/* 问候行：两行结构（12.5px 日期行 + 21px 页名），右侧不再挂状态/连续天数胶囊。
    2026-11-24 全站对齐：去掉左右 2px 内衬，标题与下方卡片同一条左轨（390 实测 16 vs 14）。 */
 .greet { display: grid; gap: 3px; padding: 2px 0 0; }
-/* 眉题行（2026-11-05 屏效比）：日期（可省略）在左、连续天数药丸在右，同一行；
-   原先 .greet 是 space-between 的两列 + 移动端 column，日期与药丸各占一行 */
-.greet__eyebrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
-/* min-width: 0：让日期行的省略号接管「排不下」——副标 inline 续写在后面，
-   整行 nowrap，排不下时截断而不是把 streak 药丸顶出首屏 */
+/* 眉题行：2026-11-29 起只放日期（状态与连续天数已收进「本周节奏」卡） */
+.greet__eyebrow { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .greet__main { display: grid; gap: 3px; min-width: 0; }
-/* 视觉主标题（原 strong，P3-39 升 h1）：h1 默认 margin 清零，字号字重沿用原 21px/800 不变。
-   text-wrap: balance：标题文案每日变化、21px 下换行点随字数漂，此前第二行常只剩
-   一个孤字（小米实测「稳」单字成行）；balance 让两行长度均衡，无换行时零影响 */
+/* 页面主标题（P3-39 升 h1）：h1 默认 margin 清零，字号字重沿用原 21px/800。
+   2026-11-29 起标题固定为「学习台」，不再随服务端 headline 变化。 */
 .greet__main .greet__headline {
   margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -0.01em; color: var(--ink);
-  text-wrap: balance;
-  /* 长 headline 必须能断行：服务端可能拼出不带标点的 28 字长句，1280/375 都不许裁 */
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-/* 主/副两层：问候+姓名是主行；后段路径说明降为副行（14px / 600），两句不再挤成一句 */
-.greet__headline-lead { display: block; }
-.greet__headline-tail {
-  display: block; margin-top: 3px;
-  font-size: 14px; font-weight: 600; line-height: 1.5; letter-spacing: 0; color: var(--muted);
-  text-wrap: pretty;
 }
 .greet__date {
   font-size: 12.5px; color: var(--faint);
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-/* 连续天数：计数条，不是状态签——v2.css 的全局去肥胖化规则（2026-11-06）
-   明确把 .streak 从 `.badge/.tag` 的方签收敛里排除（带描边的实底药丸是它的既有形态），
-   这里保持与全站一致的计数条语言，只做本页尺寸。 */
-.streak {
-  display: inline-flex; align-items: center; gap: 6px; flex: none;
-  font-size: 12px; font-weight: 700; color: var(--amber);
-  background: color-mix(in srgb, var(--amber) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--amber) 34%, transparent);
-  /* padding 7/11 → 4/9（2026-11-05 屏效比）：眉题行内与 12.5px 日期同高，药丸不再比文字高一头 */
-  padding: 4px 9px; border-radius: var(--mk-radius-pill);
-}
-.streak--off {
-  /* 走查 2026-10-08 #56：0 态 12px 文字原用 --faint，叠在 10% 药丸底上仅 4.22:1
-     （<AA 4.5:1）。改用更深的次级文字令牌 --muted（同底 ≥4.88:1），层级仍靠
-     灰 vs 琥珀的色相与实底药丸外形区分。 */
-  color: var(--muted);
-  background: color-mix(in srgb, var(--faint) 10%, transparent);
-  border-color: color-mix(in srgb, var(--faint) 28%, transparent);
 }
 
 /* ---------- AI 提示条 ---------- */
@@ -1740,14 +1267,65 @@ onMounted(() => {
   box-shadow: var(--shadow-sm);
 }
 .card-head { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
-/* 最近学习（2026-11-11 走查）：紧凑一条横卡，补上两卡结束后的空白；
-   任务名可折行，右侧时长与入口不换行，窄屏整体换行而不是横向溢出。 */
-.recent { padding: 14px 18px; display: grid; gap: 8px; }
-.recent__when { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.recent__body { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
-.recent__task { font-size: 14px; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
-.recent__meta { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
-.recent__link { margin-left: auto; flex: none; }
+/* 进行中路径：一条紧凑横栏，宽屏最多 3 列（2026-11-29 用户走查：原 auto-fit 在 1440
+   挤成 5–6 列，标题只剩七八个字就被截断）；列数由 --rail-cols 按条数取 1–3。
+   窄屏按 190px 自动减列，390 下为单列 */
+.pathrail { padding: 14px 18px; display: grid; gap: 10px; }
+.pathrail__list {
+  display: grid;
+  grid-template-columns: repeat(var(--rail-cols, 3), minmax(0, 1fr));
+  gap: 8px;
+}
+.pathrail__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+  transition: border-color var(--mk-dur-fast) ease, background var(--mk-dur-fast) ease;
+}
+.pathrail__item:hover {
+  border-color: color-mix(in srgb, var(--blue) 35%, var(--line));
+  background: color-mix(in srgb, var(--blue) 3%, var(--surface));
+}
+.pathrail__item--on {
+  border-color: color-mix(in srgb, var(--blue) 45%, var(--line));
+  background: color-mix(in srgb, var(--blue) 4%, var(--surface));
+}
+.pathrail__main { min-width: 0; display: grid; gap: 1px; }
+.pathrail__title {
+  font-size: 13px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pathrail__task {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pathrail__pct {
+  align-self: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--blue-deep);
+  font-variant-numeric: tabular-nums;
+}
+.pathrail__bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--mk-radius-pill);
+  background: color-mix(in srgb, var(--line) 60%, transparent);
+}
+.pathrail__bar i { display: block; height: 100%; background: var(--blue); }
 /* .link-muted 全页唯一基础定义：多个 router-link 渲染成 <a>，须自带去下划线。
    走查 2026-10-08 #54：基础样式此前只有 padding 5px 0（内容高约 29.5px），桌面档
    可点热区不足 36px；手机档靠 ≤1100 的 min-height:40 兜底，两档标准不一（桌面更差）。
@@ -1756,59 +1334,11 @@ onMounted(() => {
 .link-muted { font-size: 13px; font-weight: 600; color: var(--faint); cursor: pointer; text-decoration: none; padding: 5px 0; min-height: 36px; display: inline-flex; align-items: center; transition: color 0.15s ease; }
 .link-muted:hover { color: var(--blue-deep); }
 
-/* ---------- 今日预算（多目标调度台账） ---------- */
-
-/* 今日安排（批17）：预算+复习合成一张连续分区卡，组间用细分隔线，不再两张卡叠放 */
-.agenda { padding: 16px 18px; display: grid; gap: 10px; }
-.agenda__head { display: flex; align-items: baseline; gap: 10px; }
-.agenda__head strong { font-size: 15px; font-weight: 700; }
-.agenda__meta { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
-.agenda__group { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; color: var(--muted); }
-.agenda__divider { height: 1px; background: var(--line); margin: 2px 0; }
-.agenda__fail { font-size: 13px; color: var(--muted); }
-.agenda__retry {
-  border: 0; background: none; padding: 0; font: inherit; font-weight: 700;
-  color: var(--blue-deep); cursor: pointer;
-}
-.agenda__retry:hover { text-decoration: underline; }
-/* 原型 wf-budget（365-373 / 1620-1629）：第一行 名称·认知度·数字，第二行独立进度条 */
-.budget__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 11px; }
-.budget__item { display: grid; gap: 6px; font-size: 13px; }
-.budget__row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.budget__link { text-decoration: none; color: inherit; }
-.budget__link:hover { opacity: 0.8; }
-.budget__link:hover .budget__name { color: var(--blue); }
-.budget__name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 认知带宽签（负担轻 / 负担中 / 负担重）：与页内其它状态签同一组数值 */
-.budget__bw {
-  display: inline-flex; align-items: center; flex: none;
-  height: 22px; padding: 1px 6px; border-radius: var(--mk-radius-sm);
-  background: color-mix(in srgb, var(--green) 10%, transparent);
-  color: var(--green-ink); font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap;
-}
-.budget__num { flex: none; color: var(--faint); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-/* 进度条：6px + 蓝→青渐变（原实色 #10b981 已退役） */
-.budget__bar { height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--line) 60%, transparent); overflow: hidden; }
-.budget__bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow) var(--mk-ease-out); }
-
-/* ---------- 今日复习（2026-09-27 收敛为单行计划条） ----------
-   原 16 项逐条列表 + 强度条 + 五种数字口径的样式整体退役；
-   学习台只说「会发生什么 + 去上课」，明细归学习状态页。 */
-.review__plan {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 14px; flex-wrap: wrap;
-  padding: 12px 14px;
-  border-radius: var(--mk-radius-md);
-  background: color-mix(in srgb, var(--blue) 4%, var(--surface));
-}
-.review__plan-body { display: grid; gap: 3px; min-width: 0; }
-.review__plan-body strong { font-size: 14px; color: var(--ink); }
-.review__plan-body span { font-size: 12.5px; color: var(--muted); }
-
-/* ---------- 主区 ---------- */
-/* 左栏栈（2026-11-06 双栏重构）：PC 上是 .dash__main 栅格的第 1 列（60%），
-   卡内 今日行动 →（非 active 时的路径副卡）→ 今日安排 依次竖排；
-   窄屏退化为一列全宽（仍是同一段 DOM、同一顺序，不再需要 display:contents 拆层）。 */
+/* ---------- 主区 ----------
+   2026-11-29 定稿：顶层只留「今日行动（左）+ 本周节奏（右）」1 对 1 两卡，
+   两卡在 ≥1024 档拉伸到同高；「今日安排」已并入行动卡一行提示，「最近学习」整块删除
+   （同一节课在行动卡与路径条里都已出现，历史归个人中心）。
+   窄屏退化为单列：行动 → 周节奏 → 路径条。 */
 .dash__left { display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
@@ -1883,6 +1413,16 @@ onMounted(() => {
 }
 .action__reason svg { width: 13px; height: 13px; flex: none; margin-top: 2px; }
 .action__reason span { min-width: 0; }
+/* 课前复习提示（2026-11-29）：原「今日安排」卡压成一行，弱于 AI 建议（蓝）——
+   灰字 + 书页图标，告诉用户本节开头会带旧知识点，不需要任何额外操作 */
+.action__review {
+  display: flex; align-items: center; gap: 6px;
+  margin: 0;
+  font-size: 12.5px; line-height: 1.5;
+  color: var(--muted);
+}
+.action__review svg { width: 13px; height: 13px; flex: none; color: var(--faint); }
+.action__review span { min-width: 0; }
 /* 状态小签（2026-11-06 去肥胖化）：原 5/11 内边距 + 全圆胶囊 + 1px 描边，
    读作「能点的药丸」而它们是纯状态说明。统一为紧凑方签：22px 高 / 1px 6px 内边距 /
    6px 圆角 / 无描边，只靠柔和半透明底色区分——与 v2.css 的全局 `.v2-page .tag`
@@ -2007,11 +1547,13 @@ onMounted(() => {
 
 <style scoped>
 /* ---------- 本周节奏 ---------- */
-/* PC 双栏一屏（2026-11-05 定稿，2026-11-06 按任务单收到 1024 档）：
-   ≥1024 起 .dash__main 变左右双栏 —— 左 61% = 今日行动 +（路径副卡）+ 今日安排，
-   右 39% = 本周节奏整卡；一屏内读完「今天做什么」与「这周节奏」，右半屏不再空。
-   两道中间层（原 .dash__grid-main / .dash__grid-week）退役：子卡直接进栅格。
-   窄屏（≤1023）仍是一列全宽流，DOM 顺序与视觉顺序一致。 */
+/* 基础卡样式必须在 ≥1024 的等高规则之前声明：媒体块里同优先级的 align-content
+   若被后面的基础规则覆盖，周节奏会贴顶、卡底留一大块空白。 */
+.week { padding: 16px 20px; display: grid; gap: 12px; align-content: start; }
+/* PC 双栏一屏（2026-11-29 定稿）：≥1024 左 61% = 今日行动，右 39% = 本周节奏，
+   两卡拉伸到同高——行动卡靠 foot 的 margin-top:auto 把动作区沉底，周节奏用
+   space-between 把成就提示压到卡底，中段不再出现某一列提前结束的空白。
+   窄屏（≤1023）一列全宽流：行动 → 周节奏 → 路径条。 */
 @media (min-width: 1024px) {
   .dash__main {
     display: grid;
@@ -2021,34 +1563,18 @@ onMounted(() => {
   }
   /* 兜底：页头/提示条等直接子块仍满宽 */
   .dash__main > * { grid-column: 1 / -1; }
-  /* 双栏两列显式落位：左栏整栈与右栏本周节奏同起一行。
-     不写行号的话，auto-placement 会把提示条排到本周节奏之下（实测掉到页面中段）。 */
+  /* 双栏两列显式落位：行动与周节奏同起一行。
+     不写行号的话，auto-placement 会把提示条排到周节奏之下（实测掉到页面中段）。 */
   .greet { grid-row: 1; }
   .tip { grid-row: 2; }
-  .dash__left { grid-column: 1; grid-row: 3; }
-  .week { grid-column: 2; grid-row: 3; }
-  /* 最近学习独占第 4 行：不写显式行号时 auto-placement 会把它塞进提示条缺席时
-     空出来的第 2 行，跑到今日行动上方 */
-  .recent { grid-column: 1 / -1; grid-row: 4; }
-  /* 新手态两卡等高（2026-11-07 用户走查 图4）：左卡（行动引导）与右卡（本周节奏）
-     同处第 3 行，默认 align-items:start 各按内容定高——左卡 3 条示例 + 页脚，右卡只有
-     日历 + 两行注，底边差出一截。这里只在空态把这一行拉齐：两卡都填满行高，左卡靠
-     已有的 .action__footer{margin-top:auto} 把动作行压到底，右卡用 space-between
-     把注释沉到卡底，两条底边对齐。有数据时不做（多张卡按内容定高更自然）。 */
-  .dash--empty { align-items: stretch; }
-  .dash--empty .dash__left { align-items: stretch; }
-  .dash--empty .week { align-content: space-between; }
+  .dash__left { grid-column: 1; grid-row: 3; align-self: stretch; align-items: stretch; }
+  .week { grid-column: 2; grid-row: 3; align-self: stretch; align-content: space-between; }
+  .pathrail { grid-column: 1 / -1; grid-row: 4; }
 }
-.week { padding: 16px 20px; display: grid; gap: 12px; align-content: start; }
 
-/* ---------- 日历（周视图/月视图共用一套网格，2026-11-08） ----------
-   同一张卡里只保留一份星期表头；月视图是把 1 行 7 格换成 6 行，不是另起一块。
-   所有格子都是 button（原来月历是静态 span，点不开抽屉）。 */
+/* ---------- 日历：学习台只留 7 天横条 ----------
+   整月热力与按日流水归个人中心「学习历史」；这里点日期直接带 ?date= 跳过去。 */
 .cal { display: grid; gap: 6px; }
-.cal__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.cal__title { font-size: 12.5px; font-weight: 700; color: var(--muted); }
-/* 周视图没有范围标签时，展开按钮仍贴右（单子项下 space-between 会把它推到左边）。 */
-.cal__head > .link-muted { margin-left: auto; }
 .cal__wks {
   display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px;
   font-size: 12px; font-weight: 700; color: var(--faint); text-align: center;
@@ -2064,32 +1590,19 @@ onMounted(() => {
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 .cal__cell b { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.cal__cell i {
-  font-style: normal; font-size: 12px; font-weight: 600; opacity: 0.9;
-  font-variant-numeric: tabular-nums;
-}
 .cal__min {
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: 12px; font-weight: 400; color: var(--faint); font-variant-numeric: tabular-nums;
 } /* 脏数据（如单日 1622 分）不破格 */
 .cal__cell:hover { border-color: color-mix(in srgb, var(--blue) 30%, transparent); }
-/* 月视图格子压矮：6 行 × 46px 会把卡撑高 120px，月模式下让位给行数 */
-.cal__grid--month .cal__cell { min-height: 38px; padding: 3px 2px; }
-/* 选中日：白色高对比描边（周/月两视图同一条规则） */
-.cal__cell--selected { border-color: color-mix(in srgb, var(--blue) 70%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 20%, transparent); }
 .cal__cell--today { border-color: color-mix(in srgb, var(--blue) 45%, transparent); }
-/* 当月首日前的空位：画成上月尾日的浅灰占位。原先留 6 个纯空格，11/1 落在
-   第一行最后一个格、又吃全月最淡的色，用户读成「1 号被吃掉了」 */
-.cal__cell--out { background: none; color: color-mix(in srgb, var(--faint) 45%, transparent); cursor: default; }
 /* 热力色阶（原型 394-396）：h1 14% / h2 32% / h3 实色蓝；h0 = 无记录仍给可读灰 */
 .cal__cell--h0 { color: color-mix(in srgb, var(--muted) 85%, transparent); }
 .cal__cell--h0 b { color: var(--muted); }
 .cal__cell--h1 { background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue-deep); }
 .cal__cell--h2 { background: color-mix(in srgb, var(--blue) 32%, transparent); color: var(--blue-deep); }
 .cal__cell--h3 { background: var(--blue); color: var(--text-on-primary); }
-.cal__cell--h3 .cal__min, .cal__cell--h3 i { color: var(--text-on-primary); opacity: 0.85; }
-.cal__foot { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.cal__sum { margin: 0; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cal__cell--h3 .cal__min { color: var(--text-on-primary); opacity: 0.85; }
 /* 区块级数据源失败提示（区别于空态：失败可见，不伪装成无数据） */
 .dash__source-fail {
   padding: 14px 16px;
@@ -2123,6 +1636,16 @@ onMounted(() => {
 .week__note-text { min-width: 0; }
 .week__note-goal { margin-left: 8px; }
 .week__note-progress { white-space: nowrap; margin-left: 8px; }
+/* 状态弱入口（2026-11-29）：纯灰字链接，不抢周节奏的读数；36px 触控带保留 */
+.week__state {
+  align-self: start;
+  display: inline-flex; align-items: center;
+  min-height: 36px; padding: 0;
+  font-size: 12px; color: var(--faint);
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+.week__state:hover { color: var(--blue-deep); }
 
 /* ---------- 响应式 ---------- */
 /* 断点取 1023：与 PC 双栏（min-width: 1024）严丝合缝。若仍留在 1100，
@@ -2132,6 +1655,8 @@ onMounted(() => {
   /* 单列轨道用 minmax(0,1fr) 而非 1fr：1fr = minmax(auto,1fr)，下限仍是内容 min-content，
      折叠区里的 nowrap 内容会顺着这条链把整页顶宽（展开态 390→538px、居中按钮被迫右移）。 */
   .dash__left { grid-template-columns: minmax(0, 1fr); }
+  /* 进行中路径：窄屏按 190px 自动减列（390 单列、平板 2–3 列），不再固定 3 列硬挤 */
+  .pathrail__list { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
   /* 卡内标题按基线收到 14px——16px 比路径页卡标题（用户点过名的 15.5px 档）还大一档 */
   .action__title { font-size: 14px; line-height: 1.4; }
   .dash__main { padding: 16px 14px 32px; }
@@ -2168,8 +1693,6 @@ a.btn-primary { text-decoration: none; }
 </style>
 
 <style scoped>
-/* 副标降级进日期行：只管字号与颜色，省略号由 .greet__date 承担（见布局块） */
-.greet__sub { font-size: 12px; color: var(--faint); }
 /* 分级底色（Vue 多于原型的部分）：与 .tip 一致走纯色，不再用渐变 */
 .tip--recover { border-color: color-mix(in srgb, var(--accent) 28%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .tip--recover .tip__icon { color: var(--accent); }
@@ -2189,203 +1712,6 @@ a.btn-primary { text-decoration: none; }
 }
 </style>
 
-<style scoped>
-/* ---------- 当天学习复盘抽屉 ---------- */
-.sheet-mask {
-  position: fixed; inset: 0; z-index: 80;
-  background: var(--wf-overlay);
-  /* 批次 D（2026-10-02）：backdrop-filter: blur(2px) 已删。
-     模态遮罩的职责是「压暗并隔断下层」，32% 的墨色已经做到这点；
-     2px 的模糊在任何屏幕上都几乎看不出，却要为此付一次全屏合成开销，
-     且在暗色主题下会让遮罩内容轻微发糊。规范材质一律平面。 */
-  display: flex; justify-content: flex-end;
-}
-.sheet {
-  width: min(480px, 100%);
-  height: 100%;
-  background: var(--canvas);
-  border-left: 1px solid var(--line);
-  box-shadow: var(--mk-shadow-pop); /* 抽屉并入弹层档（规范 §0.5：X 向偏移第四档退役） */
-  display: flex; flex-direction: column;
-}
-.sheet__head {
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
-  padding: 18px 20px 14px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
-}
-.sheet__date { font-size: 12px; font-weight: 700; color: var(--faint); }
-.sheet__headline { margin: 4px 0 0; font-size: 18px; letter-spacing: -0.01em; }
-.sheet__head-right { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
-/* 强度档标签（无记录 / 轻度 / 中度 / 高强度）：纯状态说明，
-   2026-11-06 去肥胖化到 22px 紧凑方签；与页内 .tag/.badge 同一组数值（6px 圆角 / 1px 6px） */
-.sheet__zone {
-  display: inline-flex; align-items: center; flex: 0 0 auto;
-  height: 22px; padding: 1px 6px; border: 0;
-  border-radius: var(--mk-radius-sm);
-  font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap;
-}
-.sheet__zone--low { color: var(--cyan-ink); background: color-mix(in srgb, var(--cyan) 14%, transparent); }
-.sheet__zone--mid { color: var(--amber); background: color-mix(in srgb, var(--amber) 15%, transparent); }
-.sheet__zone--high { color: var(--purple-ink); background: color-mix(in srgb, var(--accent) 14%, transparent); }
-.sheet__zone--none { color: var(--faint); background: var(--canvas); }
-.sheet__close {
-  width: 30px; height: 30px; border-radius: 8px; /* 圆角阶梯：控件 */
-  display: grid; place-items: center;
-  color: var(--faint); font-size: 16px; cursor: pointer;
-  border: 1px solid var(--line); background: var(--surface);
-}
-.sheet__close:hover { color: var(--ink); }
-
-.sheet__scroll {
-  flex: 1; overflow-y: auto;
-  padding: 16px 18px 28px;
-  display: grid; gap: 14px;
-  align-content: start;
-  /* 滚动条（任务单 §6）不在本文件重复实现：v2.css 的全局块已经对 `.v2-page *`
-     统一了 4px 自绘滑块 / 透明轨道 / 去箭头，本抽屉在 .v2-page 内自动命中。
-     这里若再写 scrollbar-width/scrollbar-color，Chromium 会反过来让 ::-webkit-scrollbar
-     整族失效（见 v2.css「全局滚动条」注释），反而退回原生粗槽。 */
-}
-/* 三列数据条（2026-11-05 屏效比「干掉碎盒子」）：原 2 列格子 + 各自带框的 4 个盒子占 3 行
-   （≈260px）；改成一条横条内三列、仅竖线分隔——总时长 / 学习次数 / 状态摘要在同一行读完。
-   「主要内容」独立框已删（下面的「当天观察」「学习记录」已复述同一句话） */
-.sheet__summary {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px; /* 圆角阶梯：面板 */
-  padding: 10px 0;
-}
-.sheet__summary > div {
-  background: none;
-  border: 0;
-  border-radius: 0;
-  padding: 0 12px;
-  display: grid; gap: 2px;
-  min-width: 0;
-}
-.sheet__summary > div + div { border-left: 1px solid var(--line); }
-.sheet__summary small { font-size: 12px; color: var(--faint); font-weight: 700; }
-.sheet__summary strong {
-  font-size: 14px; line-height: 1.4;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.sheet__block {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px; /* 圆角阶梯：面板 */
-  padding: 14px 16px;
-  display: grid; gap: 10px;
-}
-.sheet__block h4 { margin: 0; font-size: 13px; }
-/* 当天观察等多行描述：常规字重 400 + 行高 1.5（任务单 §4） */
-.sheet__block p { margin: 0; font-size: 13px; font-weight: 400; color: var(--muted); line-height: 1.5; }
-.sheet__empty {
-  font-size: 13px; color: var(--faint);
-  border: 1px dashed var(--line); border-radius: var(--mk-radius-xl);
-  padding: 18px 14px; text-align: center;
-  background: color-mix(in srgb, var(--surface) 70%, var(--canvas));
-}
-
-/* ---------- 会话卡 ----------
-   三层结构（2026-11-05 用户定稿）：标题独占一行 → 时间/时长/状态一行小字 →
-   三个诊断标签一行 → 底栏左环节右课堂事件。原先 6 个彩色胶囊折两行、
-   「20 分钟」是右上角胖蓝胶囊挤掉标题宽度、环节与课堂事件各占一行 */
-.scard {
-  border: 1px solid var(--line);
-  border-radius: 12px; /* 圆角阶梯：面板 */
-  padding: 12px 14px;
-  display: grid; gap: 8px;
-  background: color-mix(in srgb, var(--surface) 80%, var(--canvas));
-}
-.scard + .scard { margin-top: 4px; }
-.scard__title { font-size: 13.5px; line-height: 1.45; font-weight: 700; }
-.scard__meta {
-  margin: 0;
-  display: flex; flex-wrap: wrap; align-items: baseline;
-  font-size: 12px; color: var(--faint);
-  font-variant-numeric: tabular-nums;
-}
-/* 「·」分隔由 CSS 生成：模板里不用手写分隔符，空字段不会留下孤立的点 */
-.scard__meta > span + span::before { content: '·'; margin: 0 6px; }
-/* 标签行不换行（2026-11-05）：去掉状态胶囊后只剩三个诊断标签，
-   402 实测一行 ~240px，收住 flex-wrap 保证永远「整整齐齐一行」 */
-.scard__chips { display: flex; flex-wrap: nowrap; gap: 6px; overflow: hidden; }
-/* 状态标签改方签（2026-11-05 全局去肥胖化）：不描边、10% 底色；
-   2026-11-06 按任务单 §1 统一到 22px 高 / 1px 6px 内边距 / 6px 圆角，
-   三个诊断标签恒在一行；字号固定 12px——同页 .tag/.badge 已定 22px/12px，
-   本页不能再留 20px 的另一档（终审 2026-11-06 跨页比对时发现） */
-.chip {
-  display: inline-flex; align-items: center;
-  height: 22px; padding: 1px 6px; border-radius: var(--mk-radius-sm);
-  background: var(--canvas); color: var(--muted);
-  font-size: 12px; font-weight: 600; line-height: 1;
-  white-space: nowrap;
-}
-.chip--blue { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 10%, transparent); }
-.chip--cyan { color: var(--cyan-ink); background: color-mix(in srgb, var(--cyan) 14%, transparent); }
-.chip--purple { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
-/* 卡点降为一行琥珀小字（2026-11-05 去盒子）：不再描边铺底；
-   它是描述性正文，字重按任务单 §4 收到 400（颜色已承担提示职责） */
-.scard__confuse {
-  margin: 0;
-  font-size: 12px; color: var(--amber); font-weight: 400; line-height: 1.5;
-}
-/* 底栏：左环节流程、右课堂事件展开（2026-11-05 用户定稿，原各占一行；
-   2026-11-06 任务单 §3 再确认：同一行左右两端对齐，环节过长时省略而不是把按钮顶下去） */
-.scard__foot {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  border-top: 1px dashed var(--line);
-  padding-top: 8px;
-}
-.scard__stages {
-  min-width: 0; font-size: 12px; color: var(--faint);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.scard__stage { color: var(--muted); font-weight: 600; }
-.scard__stage-sep { color: var(--faint); }
-.scard__toggle {
-  flex: 0 0 auto;
-  margin-left: auto;
-  border: 0; background: transparent;
-  color: var(--faint);
-  font: inherit; font-size: 12px; font-weight: 700;
-  cursor: pointer; padding: 0;
-}
-.scard__toggle:hover { color: var(--blue-deep); }
-.scard__events {
-  list-style: none; margin: 0; padding: 8px 0 0;
-  border-top: 1px dashed var(--line);
-  display: grid; gap: 7px;
-}
-.scard__events li {
-  display: grid; grid-template-columns: 44px 1fr; gap: 8px;
-  font-size: 12px; line-height: 1.55; color: var(--muted);
-}
-/* 时间列不再自写 11px：规则 16 的 <12px 棘轮本文件只留 1 个槽位（已给周格 label/分钟），
-   随 .scard__events li 继承 12px */
-.scard__event-time { color: var(--faint); font-variant-numeric: tabular-nums; padding-top: 2px; }
-
-/* 抽屉动画 */
-.sheet-enter-active, .sheet-leave-active { transition: opacity .22s ease; }
-.sheet-enter-active .sheet, .sheet-leave-active .sheet { transition: transform .24s cubic-bezier(0.32, 0.72, 0.24, 1); }
-.sheet-enter-from, .sheet-leave-to { opacity: 0; }
-.sheet-enter-from .sheet, .sheet-leave-to .sheet { transform: translateX(40px); }
-
-/* 移动端：底部弹层 */
-@media (max-width: 640px) {
-  .sheet-mask { align-items: flex-end; }
-  .sheet {
-    width: 100%; height: auto; max-height: 86vh;
-    border-left: 0;
-    border-top: 1px solid var(--line);
-    border-radius: 16px 16px 0 0; /* 圆角阶梯：弹层 */
-  }
-  .sheet-enter-from .sheet, .sheet-leave-to .sheet { transform: translateY(60px); }
-}
-</style>
 
 <style scoped>
 /* 移动端防横向溢出 */
@@ -2442,10 +1768,6 @@ a.btn-primary { text-decoration: none; }
   .path { padding: 14px 16px; gap: 12px; }
   .path__title strong { font-size: 14px; }
   .dash__loading { padding: 32px 0; }
-  .sheet__head { padding: 14px 16px 12px; }
-  .sheet__scroll { padding: 12px 14px 20px; }
-  /* 30px 对拇指偏小（贴弹层右上角、周边无别的手势目标），抬到 36px */
-  .sheet__close { width: 36px; height: 36px; }
   /* 列间距 5→3：375 下七列每格从 40.6 放到 42.3，格内文字多留 2px。
      2026-11-25：今日格文案由「待点亮」收成「今天」——320 下格子内宽只有 29px，
      三字 36px 会被省略成「待…」；两字在任何一档都完整。 */
@@ -2453,22 +1775,12 @@ a.btn-primary { text-decoration: none; }
   .cal__wks { column-gap: 3px; }
 }
 
-/* ---------- ≤1100 密度补齐（2026-09-25 移动框架批8） ----------
-   budget/review 已并入「今日安排」单卡（批17），移动密度走 .agenda。
-   预算行基座已按原型改成「第一行 名称+带宽+数值 / 第二行 通栏进度条」两行结构——
-   375 下进度条被压到 ~41px 是旧单行表格布局的问题，原来的 grid-areas 转卡随基座
-   改版一并退役；移动端只剩两件事：行高抬到 44 触控带、名称保持省略号不破格。 */
+/* ---------- ≤1100 密度补齐（2026-09-25 移动框架批8） ---------- */
 @media (max-width: 1100px) {
-  .agenda { padding: 14px; }
-  .budget__item { min-height: 44px; }
-  .budget__link { min-height: 44px; }
-  .budget__name { min-width: 0; }
-  .budget__bar { width: 100%; }
-
   /* ── 卡内边距归一（2026-09-26 用户侧对齐走查）─────────────────────────
      .card 基座（1414 行）只给背景/边框/圆角/阴影，内边距一直是每张卡自己写，
-     移动块再各覆盖一次：.action 18 / .path 16 / .agenda 14。三张同宽全宽卡堆在
-     同一列里，内容左缘落在 33/31/29 三条轨道上——眼睛看到的不是「某张卡留白不对」，
+     移动块再各覆盖一次：.action 18 / .path 16。同宽全宽卡堆在同一列里，
+     内容左缘落在不同轨道上——眼睛看到的不是「某张卡留白不对」，
      而是「这几张卡没对齐」，比差 8px 更刺眼。
      统一到 16（本页多数派，也落在「大卡 16」的密度口径内），只动横向：竖向内边距
      是行间节奏、不是对齐轨道，不动。 */

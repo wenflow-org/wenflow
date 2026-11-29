@@ -127,6 +127,63 @@ describe('V2NotifCenter 通知行与默认页签', () => {
     expect(x.attributes('aria-label')).toBe('移除这条动态');
   });
 
+  it('路径行用主题名，内部调用次数与逐条流水不上屏', async () => {
+    learning.getPaths.mockResolvedValue([{ id: 'p1', title: '多元积分' }]);
+    getAgentLogs.mockResolvedValue({
+      data: {
+        logs: [{
+          id: 'L2', agentId: 'skill:path-planning', success: true,
+          calledAt: '2026-11-11T07:00:00Z',
+          metadata: JSON.stringify({ pathId: 'p1', conversationId: 'gc1' }),
+          groupCount: 13,
+          groupItems: [{ id: 'L2a', agentId: 'path-agent', calledAt: '2026-11-11T07:00:00Z', success: true }]
+        }]
+      }
+    });
+    const w = await mountCenter();
+    await w.find('.nc__bell').trigger('click');
+    await flushPromises();
+    await w.findAll('.nc__tab')[1].trigger('click');
+    await flushPromises();
+
+    expect(w.text()).toContain('多元积分');
+    expect(w.text(), '内部阶段次数不该透传给学习者').not.toContain('共 13 次');
+    expect(w.find('.nc__task-times').exists()).toBe(false);
+    expect(w.find('.nc__task-expand').exists(), '内部流水不再提供展开入口').toBe(false);
+    expect(w.find('.nc__task-content--link').attributes('href')).toContain('/learning-path/p1');
+  });
+
+  it('失败记录归入「未完成」并标「已中断」，可点回目标对话', async () => {
+    getAgentLogs.mockResolvedValue({
+      data: {
+        logs: [
+          {
+            id: 'L3', agentId: 'skill:goal-conversation', success: false,
+            calledAt: '2026-11-11T07:10:00Z',
+            metadata: JSON.stringify({ conversationId: 'gc9' })
+          },
+          {
+            id: 'L4', agentId: 'path-agent', success: true,
+            calledAt: '2026-11-11T07:00:00Z',
+            metadata: JSON.stringify({ pathId: 'p1', subject: '多元积分' })
+          }
+        ]
+      }
+    });
+    const w = await mountCenter();
+    await w.find('.nc__bell').trigger('click');
+    await flushPromises();
+    await w.findAll('.nc__tab')[1].trigger('click');
+    await flushPromises();
+
+    const labels = w.findAll('.nc__section-label').map((e) => e.text());
+    expect(labels).toContain('未完成 · 1 条');
+    expect(labels).toContain('已完成 · 1 条');
+    const failedRow = w.findAll('.nc__task').find((r) => r.text().includes('已中断'))!;
+    expect(failedRow.text()).toContain('已中断');
+    expect(failedRow.find('.nc__task-content--link').attributes('href')).toBe('/goal-conversation/gc9');
+  });
+
   it('日志接口失败时给错误态与重试，不读成「暂无 AI 任务」', async () => {
     getAgentLogs.mockRejectedValue(new Error('boom'));
     const w = await mountCenter();

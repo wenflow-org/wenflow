@@ -6,12 +6,12 @@
  *     低于 AA 4.5:1。去掉透明度即回到 --faint 原色（浅色档 ≈4.77:1）。
  * #54 次入口 .link-muted 桌面档可点热区约 117×30，低于 36px；手机档靠 ≤1100 的
  *     min-height:40 兜底，两档标准不一。把 min-height:36 + inline-flex 提进基础样式。
- * #56 问候行右侧「点亮连续记录」药丸是动词短语 + 实底药丸外形，读作可点操作，
- *     实际是不可点的状态徽章；0 态改成陈述句「连续 0 天」。
+ * #56 页头右侧曾是「连续记录 / 状态」两颗彩色胶囊，与整页灰白+主蓝配色相比反而抢眼；
+ *     2026-11-29 定稿撤掉胶囊：连续天数并进周节奏汇总行，状态收成卡底浅灰文字链。
  * #73 .dash__grid-main 等高双列把路径卡拉到与左卡同高，中部留出 130–158px 空白；
  *     给 .path 加 align-self:start 按内容定高。
- * #74 卡头「到期 9」与正文「先复习 1 个」两个数字量不同且无交代，且裸数字缺量词；
- *     卡头补「个知识点」，正文补一句交代其余去向。
+ * #74 「今日安排」独立卡曾把左右两栏撑得不等高，正文还自己写着「不用额外安排」；
+ *     2026-11-29 并入行动卡一行复习提示，卡片整体删除。
  * #75 成就提示曾直出内部缩写 KTL；2026-10-23 掌握类成就改用知识点数后，直接展示服务端中文描述。
  *
  * 沿用仓库既有的「源码锁」写法：读 SFC 源码、花括号配平取规则、断言声明/文案。
@@ -82,14 +82,18 @@ describe('学习台次入口 .link-muted 触控热区（走查 2026-10-08 #54）
   });
 });
 
-describe('学习台连续记录药丸（走查 2026-10-08 #56）', () => {
-  it('0 态用陈述句，不再用「点亮连续记录」这类动词短语冒充按钮', () => {
-    expect(html).toContain('连续 0 天');
-    expect(html, '0 态又写成动宾短语，看起来像能点').not.toContain('点亮连续记录');
+describe('学习台页头降噪（2026-11-29 定稿）', () => {
+  it('页头不再挂状态/连续天数两颗彩色胶囊', () => {
+    expect(html).not.toContain('class="streak"');
+    expect(html).not.toContain('state-tag');
+    expect(css, '.streak 药丸样式应整块退役').not.toContain('.streak {');
+    expect(css, '.state-tag 药丸样式应整块退役').not.toContain('.state-tag {');
   });
 
-  it('0 态文字改用更深的次级令牌（原 --faint 叠药丸底仅 4.22:1，低于 AA）', () => {
-    expect(decl(ruleAfter('.streak--off {'), 'color')).toBe('var(--muted)');
+  it('连续天数并进周节奏汇总行，状态收成卡底浅灰文字链接', () => {
+    expect(html).toContain('连续 <b>{{ streakDays }}</b> 天');
+    expect(html).toContain('class="week__state"');
+    expect(px(decl(ruleAfter('.week__state {'), 'min-height')), '文字链触控高度不达标').toBe(36);
   });
 });
 
@@ -101,14 +105,16 @@ describe('学习台双列对齐（2026-10-29 外部评审覆盖 #73）', () => {
   });
 });
 
-describe('学习台到期/复习口径（走查 2026-10-08 #74）', () => {
-  it('卡头数字带量词（「N 个知识点到期」）', () => {
-    expect(source).toContain('${reviewDue.value.length} 个知识点到期');
+describe('学习台到期/复习口径（2026-11-29 并入行动卡）', () => {
+  it('复习只保留一行「本节开头含 N 个旧知识点复习」', () => {
+    expect(source).toContain('本节开头含 ${planned} 个旧知识点复习');
+    expect(html).toContain('class="action__review"');
   });
 
-  it('正文交代计划外复习的去向（其余 N 个按今日额度排队）', () => {
-    expect(source).toContain('个旧知识点，其余');
-    expect(source).toContain('按今日额度排队');
+  it('独立「今日安排」卡与排队/额度文案退役', () => {
+    expect(source).not.toContain('class="card agenda"');
+    expect(source).not.toContain('按今日额度排队');
+    expect(source).not.toContain('今日温故额度已用完');
   });
 });
 
@@ -164,14 +170,43 @@ describe('学习台新手态：日历常驻 / 图标同行 / 芯片实线 / 双�
     expect(html, '芯片行尾没有 ↗').toContain('<ArrowUpRight');
   });
 
-  it('④ PC 双栏空态两卡等高（仅空态拉伸，有数据时仍按内容定高）', () => {
+  it('④ PC 双栏两卡等高（空态与有数据同一规则）', () => {
     expect(html).toContain("'dash--empty': pageState === 'empty'");
-    expect(css, '空态没把这一行拉齐，左右卡底边还是错开').toContain('.dash--empty { align-items: stretch; }');
-    expect(css, '左卡没填满，栅格里的卡片仍是内容高').toContain('.dash--empty .dash__left { align-items: stretch; }');
-    expect(css, '右卡注释没沉到卡底，两卡底部对不齐').toContain('.dash--empty .week { align-content: space-between; }');
+    expect(css, '左卡没填满行高，行动卡底边仍早收').toContain('.dash__left { grid-column: 1; grid-row: 3; align-self: stretch; align-items: stretch; }');
+    expect(css, '周节奏没拉伸，两卡底边对不齐').toContain('.week { grid-column: 2; grid-row: 3; align-self: stretch; align-content: space-between; }');
   });
 
   it('移动端今日格文字不被省略号切掉（列间距收到 3px）', () => {
     expect(css, '窄屏列间距没收，今日格文字会溢出成省略号').toContain('.cal__grid { column-gap: 3px; }');
+  });
+});
+
+/**
+ * 2026-11-29 用户走查最终版：页头收成「学习台」、删掉自成一张卡的今日安排与最近学习，
+ * 顶层只留「今日行动 + 本周节奏」1 对 1 等高双栏；进行中路径最多 3 列。
+ */
+describe('学习台 2026-11-29 排版收口', () => {
+  it('日期行只留日期，页头固定「学习台」', () => {
+    expect(html).toContain('<span class="greet__date">{{ dateText }}</span>');
+    expect(html).toContain('<h1 class="greet__headline">学习台</h1>');
+    expect(source, 'greetSub / headline 分层应整块退役').not.toContain('greetSub');
+    expect(source).not.toContain('greetHeadlineParts');
+    expect(source).not.toContain('greet__headline-lead');
+  });
+
+  it('顶层只留行动 + 周节奏两张卡，今日安排/最近学习整块退役', () => {
+    expect(html, '「今日安排」卡又回来了').not.toContain('class="card agenda"');
+    expect(html, '「最近学习」卡又回来了').not.toContain('class="card recent"');
+    expect(css, '右栏中间层应一并退役').not.toContain('.dash__right');
+    expect(css).toContain('.dash__left { grid-column: 1; grid-row: 3; align-self: stretch; align-items: stretch; }');
+    expect(html).toContain('class="action__review"');
+  });
+
+  it('进行中路径宽屏最多 3 列（2 条时各占一半），窄屏按 190px 自动减列', () => {
+    const list = ruleAfter('.pathrail__list {');
+    expect(decl(list, 'grid-template-columns')).toBe('repeat(var(--rail-cols, 3), minmax(0, 1fr))');
+    expect(html, '列数没按条数取 1–3，2 条路径会空掉三分之一').toContain("String(Math.min(pathRail.length, 3))");
+    const mobile = css.slice(css.indexOf('@media (max-width: 1023px)'));
+    expect(mobile, '窄屏若仍固定 3 列，390 下每张卡只剩 110px').toContain('repeat(auto-fit, minmax(190px, 1fr))');
   });
 });

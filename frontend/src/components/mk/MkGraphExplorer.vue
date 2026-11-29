@@ -58,17 +58,6 @@
             <span class="mk-ge__pathonly-label">当前路径</span>
             <strong :title="paths[0].title || '未命名路径'">{{ paths[0].title || '未命名路径' }}</strong>
           </div>
-          <div class="mk-ge__stats">
-            <!-- 2026-10-31 二轮评审 P2：隐藏孤立点时写明「显示 X / Y」，不再让 24 与图例加总对不上 -->
-            <span class="mk-ge__stat" :title="levelNodes.length !== listNodes.length ? `另有 ${levelNodes.length - listNodes.length} 个未评估的孤立概念未画出` : undefined">
-              <b>{{ levelNodes.length !== listNodes.length ? `${listNodes.length} / ${levelNodes.length}` : levelNodes.length }}</b> 个节点
-            </span>
-            <span class="mk-ge__stat"><b>{{ levelEdges.length }}</b> 条关系</span>
-            <span class="mk-ge__stat mk-ge__stat--ok"><i />{{ CONCEPT_BAND_LABEL.stable }} <b>{{ counts.stable }}</b></span>
-            <span class="mk-ge__stat mk-ge__stat--mid"><i />{{ CONCEPT_BAND_LABEL.learning }} <b>{{ counts.learning }}</b></span>
-            <span class="mk-ge__stat mk-ge__stat--weak"><i />{{ CONCEPT_BAND_LABEL.fragile }} <b>{{ counts.fragile }}</b></span>
-            <span class="mk-ge__stat mk-ge__stat--none"><i />{{ CONCEPT_BAND_LABEL.unknown }} <b>{{ counts.unknown }}</b></span>
-          </div>
           <div class="mk-ge__controls">
             <div class="mk-ge__seg" role="group" aria-label="概念层级">
               <button
@@ -81,12 +70,46 @@
             </div>
             <label class="mk-ge__check">
               <input type="checkbox" :checked="!hideIsolated" @change="onIsolatedChange" />
-              显示未评估的孤立概念
+              孤立概念<template v-if="unassessedIsolatedCount"> ({{ unassessedIsolatedCount }})</template>
             </label>
           </div>
         </div>
 
-        <div class="mk-ge__body" :class="{ 'mk-ge__body--full': !sideOpen }">
+        <!-- 建议 + 统计条（2026-11-29 用户走查）：
+             这两组信息原先与路径下拉、层级筛选、勾选框挤在同一行，13/14 寸屏必折行；
+             统计又和概览侧栏的「建议先看」各占一块竖栏。现在统一收成画布上方一条
+             横向摘要——左侧建议（可点击、可悬停联动画布），右侧四档计数。 -->
+        <div v-if="suggestedNodes.length || listNodes.length" class="mk-ge__summary">
+          <div v-if="suggestedNodes.length" class="mk-ge__suggest">
+            <span class="mk-ge__summary-label">建议先看</span>
+            <button
+              v-for="n in suggestedNodes" :key="n.id"
+              type="button" class="mk-ge__suggest-chip"
+              @click="focusNode(n.id)"
+              @mouseenter="hoverNode(n.id)"
+              @mouseleave="hoverNode(null)"
+              @focus="hoverNode(n.id)"
+              @blur="hoverNode(null)"
+            >{{ n.label }}</button>
+          </div>
+          <p v-else class="mk-ge__summary-hint">
+            <template v-if="!listNodes.length">当前筛选下没有概念。</template>
+            <template v-else>画布内可见的概念都已掌握。</template>
+          </p>
+          <div class="mk-ge__stats">
+            <!-- 2026-10-31 二轮评审 P2：隐藏孤立点时写明「显示 X / Y」，不再让 24 与图例加总对不上 -->
+            <span class="mk-ge__stat" :title="levelNodes.length !== listNodes.length ? `另有 ${levelNodes.length - listNodes.length} 个未评估的孤立概念未画出` : undefined">
+              <b>{{ levelNodes.length !== listNodes.length ? `${listNodes.length} / ${levelNodes.length}` : levelNodes.length }}</b> 个节点
+            </span>
+            <span class="mk-ge__stat"><b>{{ levelEdges.length }}</b> 条关系</span>
+            <span class="mk-ge__stat mk-ge__stat--ok"><i />{{ CONCEPT_BAND_LABEL.stable }} <b>{{ counts.stable }}</b></span>
+            <span class="mk-ge__stat mk-ge__stat--mid"><i />{{ CONCEPT_BAND_LABEL.learning }} <b>{{ counts.learning }}</b></span>
+            <span class="mk-ge__stat mk-ge__stat--weak"><i />{{ CONCEPT_BAND_LABEL.fragile }} <b>{{ counts.fragile }}</b></span>
+            <span class="mk-ge__stat mk-ge__stat--none"><i />{{ CONCEPT_BAND_LABEL.unknown }} <b>{{ counts.unknown }}</b></span>
+          </div>
+        </div>
+
+        <div class="mk-ge__body" :class="{ 'mk-ge__body--full': !(selected && sideOpen) }">
           <div class="mk-ge__canvas">
             <MkGraph
               ref="graphComp"
@@ -96,83 +119,77 @@
               :height="height"
               :hide-isolated="hideIsolated"
               :selected-id="selected?.id ?? null"
+              :layout="graphLayout"
+              :reserve-right="selected && sideOpen ? 32 : 0"
+              :emphasis-id="emphasisId"
               @select="onCanvasSelect"
             />
-            <!-- 收起侧栏后的展开入口（sideOpen=false 时 aside 连同其上的开关一起消失） -->
+            <!-- 收起详情后的展开入口（仅在选中节点、详情被收起时出现） -->
             <button
-              v-if="!sideOpen"
+              v-if="selected && !sideOpen"
               type="button"
               class="mk-ge__side-reopen"
-              aria-label="展开侧栏"
-              title="展开侧栏"
+              aria-label="展开详情"
+              title="展开详情"
               @click="sideOpen = true"
-            >« 侧栏</button>
-            <!-- 缩放控件（2026-11-06 走查）：滚轮/双指之外给一颗可点的入口——触屏用户
-                 与不知道滚轮缩放的用户此前没有任何缩放手段。⟲ 回到 fitView 初始档。 -->
-            <div class="mk-ge__zoom" role="group" aria-label="图谱缩放">
-              <button type="button" class="mk-ge__zoom-btn" aria-label="放大" title="放大" @click="zoomBy(1.25)">
-                <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-              </button>
-              <button type="button" class="mk-ge__zoom-btn" aria-label="缩小" title="缩小" @click="zoomBy(0.8)">
-                <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M4 10h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-              </button>
-              <button type="button" class="mk-ge__zoom-btn" aria-label="适配居中" title="适配居中" @click="resetView">
-                <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M6.5 3.5h-3v3M13.5 3.5h3v3M6.5 16.5h-3v-3M13.5 16.5h3v-3"/></svg>
-              </button>
-            </div>
-            <!-- 图例走 DOM：画布内图例在 graph 系列里会误导（categories 是节点分组，不是关系）。
-                 2026-11-05 PC 走查：四档状态点从底图例撤除——画布头统计行同屏已有同一套
-                 「已掌握/进行中/记忆偏弱/待学习」计数（同一信息横竖各画一遍是重复），
-                 底图例只留「连线语义 + 形状/操作提示」这两样头行没有的东西 -->
-            <div class="mk-ge__legend">
-              <span class="mk-ge__legend-group mk-ge__legend-lines">
-                <span class="mk-ge__legend-item">
-                  <i
-                    class="mk-ge__line"
-                    :style="{ borderTop: `${legendLines.prereq.width}px ${legendLines.prereq.type} ${legendLines.prereq.color}` }"
-                  />前置依赖（先掌握左边）
-                </span>
-                <span class="mk-ge__legend-item">
-                  <i
-                    class="mk-ge__line"
-                    :style="{ borderTop: `${legendLines.part.width}px ${legendLines.part.type} ${legendLines.part.color}` }"
-                  />属于（知识组件 → 核心概念）
-                </span>
-              </span>
-              <span class="mk-ge__legend-group mk-ge__legend-hint">
-                <!-- 形状与大小都要有出处（2026-11-09 走查）：图上同时出现圆/圆角方块与大小两档，
-                     而图例此前只在头行解释了颜色，读者只能猜「方块是不是没学会」。
-                     形状 = 粒度（圆点=核心概念 / 方块=知识组件，与 MkGraph 的 symbol 一致）；
-                     大小 = 该节点在图里的关系条数（MkGraph 的 baseSize 由 degree 推）。
-                     2026-11-20 移动端走查：整段是一句 nowrap 的块，390px 下直接溢出到屏幕外；
-                     拆成「每条提示一个 nowrap 项」+ flex 换行，整条提示换行而不是词中断行。 -->
-                <span class="mk-ge__legend-item"><i class="mk-ge__shape mk-ge__shape--round" aria-hidden="true" />圆点=核心概念</span>
-                <span class="mk-ge__legend-item"><i class="mk-ge__shape mk-ge__shape--square" aria-hidden="true" />方块=知识组件</span>
-                <span v-if="!compactLegend" class="mk-ge__legend-item">节点越大=关系越多</span>
-                <span v-if="!compactLegend" class="mk-ge__legend-item mk-ge__legend-desktop">拖动/滚轮可缩放</span>
-                <span v-if="!compactLegend" class="mk-ge__legend-item mk-ge__legend-mobile">双指可缩放</span>
-                <span v-if="!compactLegend" class="mk-ge__legend-item mk-ge__legend-tap">点节点看名称</span>
-              </span>
+            >« 详情</button>
+            <!-- 缩放 + 图例（2026-11-29 走查）：摘要条右端下移到画布右下角，
+                 图例向上展开。收紧取景盒后右下角是稳定空白区，不会再压住节点；
+                 摘要条只留建议与统计，不再和控件抢一行。 -->
+            <div class="mk-ge__canvas-tools">
+              <div class="mk-ge__zoombar" role="group" aria-label="图谱缩放">
+                <button type="button" class="mk-ge__zoom-btn" aria-label="放大" title="放大" @click="zoomBy(1.25)">
+                  <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                </button>
+                <button type="button" class="mk-ge__zoom-btn" aria-label="缩小" title="缩小" @click="zoomBy(0.8)">
+                  <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M4 10h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                </button>
+                <button type="button" class="mk-ge__zoom-btn" aria-label="适配居中" title="适配居中" @click="resetView">
+                  <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M6.5 3.5h-3v3M13.5 3.5h3v3M6.5 16.5h-3v-3M13.5 16.5h3v-3"/></svg>
+                </button>
+              </div>
+              <!-- 图例收进「?」：连线/形状/大小本来就不该常驻画布边缘，
+                   需要时点开即可；弹层向上展开，避开画布内容。 -->
+              <details class="mk-ge__legend-help">
+                <summary class="mk-ge__legend-btn" title="图例" aria-label="图例">?</summary>
+                <div class="mk-ge__legend-pop">
+                  <span class="mk-ge__legend-item">
+                    <i
+                      class="mk-ge__line"
+                      :style="{ borderTop: `${legendLines.prereq.width}px ${legendLines.prereq.type} ${legendLines.prereq.color}` }"
+                    />前置依赖
+                  </span>
+                  <span class="mk-ge__legend-item">
+                    <i
+                      class="mk-ge__line"
+                      :style="{ borderTop: `${legendLines.part.width}px ${legendLines.part.type} ${legendLines.part.color}` }"
+                    />属于/包含
+                  </span>
+                  <span class="mk-ge__legend-item"><i class="mk-ge__shape mk-ge__shape--round" aria-hidden="true" />圆点 核心概念</span>
+                  <span class="mk-ge__legend-item"><i class="mk-ge__shape mk-ge__shape--square" aria-hidden="true" />方块 知识组件</span>
+                  <span class="mk-ge__legend-item">大小 关系数</span>
+                </div>
+              </details>
             </div>
           </div>
 
-          <!-- 侧栏详情随画布点选切换，对读屏是「远端变更」→ polite 播报摘要
-               （画布的完整 AT 等价清单见下方 sr-only 概念清单——2026-09-27 a11y 走查，P2 收尾落地） -->
-          <aside v-show="sideOpen" class="mk-ge__side" aria-live="polite">
+          <!-- 节点详情：只在点选节点时出现（2026-11-29 走查）。
+               旧版「图谱概览」也常驻右栏，把 25% 的画布宽度长期让给 5 行建议 + 大片空白；
+               建议已上移到画布顶部的摘要条，这里只保留真正的详情。 -->
+          <aside v-if="selected && sideOpen" class="mk-ge__side" aria-live="polite">
             <!-- 标题行（2026-11-07 走查）：折叠钮原来 absolute 钉右上，16 字长标题第一行
                  正好钻到按钮底下被截断。标题与按钮改同一 flex 行：标题弹性占宽可折行，
-                 按钮固定不缩。详情态/概览态共用这一行（按钮在两态都常驻右上）。 -->
+                 按钮固定不缩。 -->
             <div class="mk-ge__side-head">
-              <h4 v-if="selected" class="mk-ge__side-title">{{ selected.label }}</h4>
-              <h4 v-else class="mk-ge__side-title">图谱概览</h4>
+              <h4 class="mk-ge__side-title">{{ selected.label }}</h4>
               <button
                 type="button"
                 class="mk-ge__side-toggle"
                 :aria-expanded="sideOpen"
-                :title="sideOpen ? '收起侧栏' : '展开侧栏'"
-                :aria-label="sideOpen ? '收起侧栏' : '展开侧栏'"
-                @click="sideOpen = !sideOpen"
-              >{{ sideOpen ? '»' : '«' }}</button>
+                title="收起详情"
+                aria-label="收起详情"
+                @click="sideOpen = false"
+              >»</button>
             </div>
             <template v-if="selected">
               <!-- 状态徽章（原型抽屉：h + wf-badge） -->
@@ -202,7 +219,7 @@
               </section>
 
               <!-- 到期复习说明：concept-graph 节点不带 dueAt，只按提取次数/最近练习说清节奏 -->
-              <p class="mk-ge__review">{{ reviewNote }}</p>
+              <p v-if="reviewNote" class="mk-ge__review">{{ reviewNote }}</p>
 
               <!-- 主 CTA（原型 wf-drawer__acts 收敛，2026-10-09 用户反馈）：
                    仅在概念有可直达任务锚点时出现（practice.taskId 为 null 时原先会兜底跳
@@ -238,32 +255,6 @@
                 </ul>
               </div>
             </template>
-            <div v-else class="mk-ge__overview">
-              <!-- 未选中时侧栏不能只剩一句提示、把 800px 高的右栏留空（2026-10-29
-                   像素级走查）：给最多 5 个「最该先看」的概念，点名字等同点画布节点，
-                   侧栏即刻切到详情。原来的 2×2 分布数字块删去（2026-11-03 真机走查）：
-                   画布头图例同屏已有同一套「已掌握/进行中/记忆偏弱/待学习」计数，
-                   同一信息两种呈现是重复；「点图中节点…」用法句也删——画布底图例
-                   已有「点节点看名称」，同屏教两遍。 -->
-              <template v-if="suggestedNodes.length">
-                <p class="mk-ge__overview-label">建议先看</p>
-                <ul class="mk-ge__overview-list">
-                  <li v-for="n in suggestedNodes" :key="n.id">
-                    <button type="button" class="mk-ge__overview-item" @click="focusNode(n.id)">
-                      <span>{{ n.label }}</span>
-                      <!-- 列表本身排除了已掌握；全列「待学习」时徽标列零信息，
-                           只在行有别的状态原因（记忆偏弱/进行中）时才标 -->
-                      <span v-if="statusKeyOf(n) !== 'unknown'" class="mk-badge" :class="STATUS_BADGE[statusKeyOf(n)]">{{ CONCEPT_BAND_LABEL[statusKeyOf(n)] }}</span>
-                    </button>
-                  </li>
-                </ul>
-              </template>
-              <p v-else class="mk-ge__side-hint">
-                <template v-if="!listNodes.length">当前筛选下没有概念。</template>
-                <template v-else>画布内可见的概念都已掌握。</template>
-                <template v-if="hiddenIsolatedCount">另有 {{ hiddenIsolatedCount }} 个未评估的孤立概念未显示。</template>
-              </p>
-            </div>
           </aside>
         </div>
       </div>
@@ -345,13 +336,9 @@ const props = withDefaults(
      *  留在图上——否则只剩几个薄弱孤点、连线全断（实测 8 / 21 个概念 · 0 条关系，
      *  读者看不出这 8 个薄弱点在整张知识网里的位置）。 */
     defaultHideIsolated?: boolean
-    /** 初始是否展开右侧概览栏（默认 true）。管理端学习者详情的图通常只有几个节点，
-     *  常驻 280px 概览会把画布挤窄、右侧留一大片空白；传 false 时画布吃满卡宽，
-     *  点节点仍会自动展开详情栏（见 onCanvasSelect）。 */
+    /** 初始是否展开右侧详情栏（默认 true）。管理端学习者详情的图通常只有几个节点，
+     *  常驻详情栏会把画布挤窄；传 false 时画布吃满卡宽，点节点仍会自动展开详情。 */
     defaultSideOpen?: boolean
-    /** 精简底图例（默认 false）：只留连线语义与圆/方形状，隐藏节点大小和手势提示。
-     *  管理端嵌入页用 true，避免短画布下图例文字比图还抢眼。 */
-    compactLegend?: boolean
   }>(),
   {
     paths: () => [],
@@ -368,7 +355,6 @@ const props = withDefaults(
     conceptFacts: () => ({}),
     defaultHideIsolated: true,
     defaultSideOpen: true,
-    compactLegend: false,
   }
 )
 
@@ -404,8 +390,8 @@ function resetView() { graphComp.value?.resetView() }
  * - 点空白（node 为 null）维持原有回概览行为。
  */
 function onCanvasSelect(node: MkGraphNode | null) {
-  /* 默认收起侧栏时（管理端小图），点节点仍要能看到详情：选中即展开，
-     不要求用户先去找右侧「»」按钮。点空白只回概览，不自动收起。 */
+  /* 默认收起详情栏时（管理端小图），点节点仍要能看到详情：选中即展开，
+     不要求用户先去找画布上的「» 详情」。点空白只回概览，不自动收起。 */
   if (node && !sideOpen.value) sideOpen.value = true
   if (node && selected.value && node.id === selected.value.id) {
     selected.value = null
@@ -501,7 +487,16 @@ const listNodes = computed(() => {
   return kept.length > 0 ? kept : levelNodes.value
 })
 /** 被 hideIsolated 裁掉的节点数：侧栏空态用它披露「都已掌握」背后的隐藏量 */
-const hiddenIsolatedCount = computed(() => levelNodes.value.length - listNodes.value.length)
+/** 勾选框上的孤立概念数（2026-11-29）：与画布同一可见判据——没有前置/归属边、
+ *  且没有掌握读数的节点；数量直接写在「孤立概念 (N)」里，不再在图下另起一行解释。 */
+const unassessedIsolatedCount = computed(() => {
+  const connected = new Set<string>()
+  for (const e of levelEdges.value) {
+    connected.add(e.fromConceptId)
+    connected.add(e.toConceptId)
+  }
+  return levelNodes.value.filter((n) => !connected.has(n.id) && !hasMasterySignal(n)).length
+})
 
 /* 选中的节点被筛掉（切层级 / 换路径 / 收起孤立点）时要一起取消：
    否则画布按「有选中但可见集里没有它」把全部节点压暗（整张图变灰），侧栏还停在旧节点上。 */
@@ -555,13 +550,15 @@ const counts = computed(() => {
   return out
 })
 
-/** 未选中节点时的侧栏建议：先弱后生，最多 5 个；已掌握的不再占位。
+/** 未选中节点时的侧栏建议：先弱后生，最多 3 个；已掌握的不再占位。
+ *  2026-11-29 用户走查：5 个长标签会把右侧「199 / 200 个概念 · 264 条关系」挤到第三行，
+ *  顶部多出一层不对称留白。3 个足够提示入口，统计稳在第二行右侧。
  *  同 counts 收窄到画布可见集——推荐一个画布上看不见、点了没反应的节点是死建议。 */
 const suggestedNodes = computed(() =>
   [...listNodes.value]
     .filter((n) => statusKeyOf(n) !== 'stable')
     .sort((a, b) => (a.masteryScore ?? 0) - (b.masteryScore ?? 0))
-    .slice(0, 5)
+    .slice(0, 3)
 )
 
 const selectedStatus = computed(() => {
@@ -614,7 +611,7 @@ const reviewNote = computed(() => {
   const node = selected.value
   if (!node) return ''
   const count = node.extractionCount ?? 0
-  if (count === 0) return '还没有练习记录 · 学完一节课后会自动排入复习队列'
+  if (count === 0) return ''
   const since = daysSince(node.lastSeenAt)
   const recent = since === null ? '' : since <= 0 ? ' · 最近一次在今天' : since === 1 ? ' · 最近一次在昨天' : ` · 最近一次在 ${since} 天前`
   return `已练习 ${count} 次${recent} · 复习按记忆节奏自动排期`
@@ -663,8 +660,8 @@ const relationGroups = computed(() => {
     }
   }
   return [
-    { label: '前置（需先掌握）', items: incoming },
-    { label: '后继（以本概念为前置）', items: successors },
+    { label: '前置', items: incoming },
+    { label: '后继', items: successors },
     { label: '所属/包含', items: members },
   ].filter((group) => group.items.length > 0)
 })
@@ -676,6 +673,23 @@ function focusNode(id: string) {
   selected.value = node
   emit('select', node)
 }
+
+/* 悬停联动（2026-11-29 走查）：全灰待学习态下，用户在「建议先看」里点/划过名字时，
+   画布上对应节点直接描边——否则看完列表还要在 10 个灰球里自己找位置。
+   没有悬停/选中时，默认给「最该先看」的第一项描边，让灰图有一个可进入的起点。 */
+const hoveredId = ref<string | null>(null)
+function hoverNode(id: string | null) {
+  hoveredId.value = id
+}
+const emphasisId = computed(() =>
+  hoveredId.value ?? (selected.value ? null : suggestedNodes.value[0]?.id ?? null)
+)
+
+/** 布局策略：≤24 个可见节点走 LR 分层（单路径概念网通常 10~20 个）；
+ *  更大的聚合图仍用力导向，避免分层把宽图拉成一条长带。 */
+const graphLayout = computed<'layered' | 'force'>(() =>
+  listNodes.value.length <= 24 ? 'layered' : 'force'
+)
 
 function onIsolatedChange(event: Event) {
   hideIsolated.value = !(event.target as HTMLInputElement).checked
@@ -826,11 +840,10 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
 .mk-ge__body {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
+  /* 2026-11-29：详情栏只在选中节点时出现（宽 300，与 MkGraph 的 reserveRight 对齐）；
+     未选中时 --full 单栏，画布吃满卡宽。 */
+  grid-template-columns: minmax(0, 1fr) 300px;
   gap: var(--mk-space-4);
-  /* 2026-11-05 PC 走查改回 stretch：用户点名概览卡「像块膏药」——短卡浮在画布右上，
-     下面空一截。侧栏作为独立栏与画布等高（stretched），空白由栏内 flex 布局吸收；
-     内容仍然顶对齐，不强行居中。 */
   align-items: stretch;
 }
 /* 收起侧栏（2026-11-06 走查）：单栏后画布吃满卡宽，100% 全屏看图 */
@@ -840,33 +853,59 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   position: relative;
   min-width: 0;
 }
-.mk-ge__legend {
+/* 画布右下角工具条（2026-11-29）：缩放 + 图例不再占摘要条一行，也不压节点。
+   取景盒底部留了 112px，工具条和展开的图例都落在这一条留白内。 */
+.mk-ge__canvas-tools {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 12;
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--mk-space-4);
-  margin-top: var(--mk-space-2);
+  align-items: center;
+  gap: 6px;
+}
+/* 图例「?」：默认收起，点开才显示连线/形状说明；弹层向左侧展开，
+   底边与按钮对齐，完整落在画布底部留白里，不覆盖节点。 */
+.mk-ge__legend-help {
+  position: relative;
+  display: inline-flex;
+}
+.mk-ge__legend-btn {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  list-style: none;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface);
+  color: var(--mk-muted);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--mk-shadow-sm);
+}
+.mk-ge__legend-btn::-webkit-details-marker { display: none; }
+.mk-ge__legend-btn:hover { color: var(--mk-ink); border-color: color-mix(in srgb, var(--mk-blue) 40%, var(--mk-line)); }
+.mk-ge__legend-help[open] .mk-ge__legend-btn { color: var(--mk-blue-text); }
+.mk-ge__legend-pop {
+  position: absolute;
+  right: calc(100% + 6px);
+  bottom: 0;
+  z-index: 20;
+  width: 280px;
+  max-width: calc(100vw - 32px);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-md);
+  background: var(--mk-surface);
+  box-shadow: var(--mk-shadow-modal);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
 }
-.mk-ge__legend-group {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--mk-space-1);
-  /* 组内禁折行（2026-11-05 UX 审计）：402px 视口下「属于（知识组件 → 核心概念）」
-     曾被拆成「核心概/念）」断在括号中间、符号悬在行首（截图实证）。外层 .mk-ge__legend
-     已有 flex-wrap，整组放不下时作为整体换行，组内文字不再词中拆断。
-     2026-11-20 移动端走查：连线图例（两项、各带线样）在 390px 仍宽于整行 → 改为
-     「一项一个 nowrap 项」，组内按项换行，既不再溢出也不在括号中间断字。 */
-  white-space: nowrap;
-}
-.mk-ge__legend-lines {
-  flex-wrap: wrap;
-  max-width: 100%;
-  white-space: normal;
-  gap: 2px 12px;
-}
-/* .mk-ge__dot* 已删（2026-11-05 PC 走查）：四档状态点从底图例撤除后无引用，
-   状态色点只剩画布头统计行自己的 <i>（.mk-ge__stat 系） */
 .mk-ge__line {
   display: inline-block;
   width: 22px;
@@ -874,8 +913,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   border-top-width: 2px;
 }
 /* 线色不再写死在 CSS：图例与画布同源取 relationStyleOf（见 script legendLines） */
-/* 形状图例（2026-11-09）：与画布上 MkGraph 的 symbol 同形——圆点=核心概念、圆角方块=知识组件。
-   色走当前文字色（图例是说明文字的一部分，不引入第五种语义色）。 */
+/* 形状图例（2026-11-09）：与画布上 MkGraph 的 symbol 同形——圆点=核心概念、圆角方块=知识组件。 */
 .mk-ge__shape {
   display: inline-block;
   width: 9px;
@@ -886,43 +924,16 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
 }
 .mk-ge__shape--round { border-radius: 50%; }
 .mk-ge__shape--square { border-radius: 2px; }
-.mk-ge__legend-hint {
-  /* 一条提示一项、按项换行：整组 white-space:nowrap 在 390px 会撑出屏幕（2026-11-20 移动端走查） */
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 12px;
-  white-space: normal;
-  opacity: 0.8;
-}
 .mk-ge__legend-item {
   display: inline-flex;
   align-items: center;
   gap: 3px;
   white-space: nowrap;
 }
-/* 窄屏密集图不常显标签（见 MkGraph labelWorthy），补一句操作提示，避免用户以为图没名字 */
-.mk-ge__legend-tap { display: none; white-space: nowrap; }
-.mk-ge__legend-mobile { display: none; }
-@media (max-width: 900px) {
-  .mk-ge__legend-desktop { display: none; }
-  .mk-ge__legend-mobile { display: inline-flex; }
-  .mk-ge__legend-tap { display: inline-flex; }
-}
-/* 画布角落缩放控件（+ / - / ⟲）：38px 方钮竖排贴右下角图例上方 */
-.mk-ge__zoom {
-  position: absolute;
-  right: 10px;
-  bottom: 40px;
-  z-index: 5;
-  display: grid;
+/* 缩放控件（+ / - / ⟲）：画布右下角工具条内（2026-11-29） */
+.mk-ge__zoombar {
+  display: inline-flex;
   gap: 4px;
-}
-@media (max-width: 900px) {
-  /* 图例在窄屏会折成 3~4 行，原本按单行 40px 预留的 bottom 会让 +/−/⤢ 压在文字上。
-     抬到图例行高之上，按钮组仍贴画布右下角（2026-11-20 移动端走查实测 390px）。
-     必须写在基础规则之后：同权重下后写的覆盖。 */
-  .mk-ge__zoom { bottom: 112px; }
 }
 .mk-ge__zoom-btn {
   width: 32px; height: 32px;
@@ -989,9 +1000,12 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-md);
   background: var(--mk-surface);
-  /* 2026-11-05 PC 走查：随 stretch 拉满画布行高（用户点名「与画布等高」），
-     flex 列让详情态的内容自然从上往下排；概览态内容少时卡内留白交给栏本身，
-     不再像短卡浮在画布旁。此前 height:100% 拔高的顾虑随「概览即首页」设计一并翻案。 */
+  /* 2026-11-29：详情按内容自适应高度（细看时才展开），不再拉满整列；
+     超出画布高度时自己滚。 */
+  align-self: start;
+  max-height: 100%;
+  overflow-y: auto;
+  box-shadow: var(--mk-shadow-sm);
   display: flex; flex-direction: column;
   min-height: 0;
   box-sizing: border-box;
@@ -1021,75 +1035,68 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   border-radius: var(--mk-radius-xs);
   font-weight: 600;
 }
-.mk-ge__side-hint {
+/* 建议 + 统计摘要条（2026-11-29）：横向一条，替代原先常驻右栏的「图谱概览」。
+   建议可点（等同点画布节点），可悬停联动；统计四档紧随其后，窄屏折行。 */
+.mk-ge__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mk-space-2) var(--mk-space-3);
+  padding: 2px 2px 0;
+}
+.mk-ge__suggest {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  /* 建议条让位给右侧统计：不再整块折行，人多时在条内横向滚动 */
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.mk-ge__suggest::-webkit-scrollbar { display: none; }
+.mk-ge__summary-label {
+  flex: none;
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  color: var(--mk-muted);
+  white-space: nowrap;
+}
+.mk-ge__suggest-chip {
+  flex: none;
+  max-width: 220px;
+  padding: 3px 9px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-pill);
+  background: var(--mk-surface-2);
+  color: var(--mk-ink);
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: border-color var(--mk-dur-fast, 120ms) ease, background var(--mk-dur-fast, 120ms) ease;
+}
+.mk-ge__suggest-chip:hover,
+.mk-ge__suggest-chip:focus-visible {
+  border-color: color-mix(in srgb, var(--mk-blue) 45%, var(--mk-line));
+  background: var(--mk-surface);
+}
+.mk-ge__suggest-chip:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
+.mk-ge__summary-hint {
   margin: 0;
   font-size: var(--mk-fs-micro);
   line-height: 1.6;
   color: var(--mk-muted);
 }
-/* 未选中态的概览：建议入口清单（分布计数画布头图例已有，不再重复呈现） */
-.mk-ge__overview {
-  display: grid;
-  /* minmax(0,1fr)：auto 轨会被 nowrap 概念名的 max-content 撑到卡外（2026-11-03 真机：
-     24 字生成名把 254px 面板撑到 322px，里层的省略号永远轮不到生效），显式收窄轨道 */
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--mk-space-3);
-  align-content: start;
-}
-.mk-ge__overview-label {
-  margin: 0;
-  font-size: var(--mk-fs-micro);
-  font-weight: 700;
-  color: var(--mk-muted);
-}
-.mk-ge__overview-list {
-  display: grid;
-  /* 单列轨道按容器宽收窄：默认 auto 轨道 + li 的 min-width:auto 按 min-content 撑宽，
-     长概念名与右侧 nowrap 徽章一起把整个行盒顶出侧栏，右端徽章正好落在卡片裁切边界上
-     被切掉（2026-11-02 P2-6） */
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-/* li 自己也要 min-width:0：父级轨道收了，但 grid item 的 min-width:auto 仍会按内容
-   把行盒撑回 min-content 宽（只把 min-width:0 加在下面那个标签 span 上约束不住它） */
-.mk-ge__overview-list > li {
-  min-width: 0;
-}
-.mk-ge__overview-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--mk-space-2);
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid transparent;
-  border-radius: var(--mk-radius-md);
-  background: none;
-  color: var(--mk-ink);
-  font: inherit;
-  font-size: var(--mk-fs-micro);
-  text-align: left;
-  cursor: pointer;
-}
-.mk-ge__overview-item:hover {
-  border-color: var(--mk-line);
-  background: var(--mk-surface-2);
-}
-.mk-ge__overview-item > span:first-child {
-  min-width: 0;
-  /* 换行代替省略号（2026-11-04 溢出走查）：25 字概念名（「结果义与过去事件义的区分决定
-     完成时与过去时的取舍」）在 232px 窄栏里被 nowrap+ellipsis 截成「结果义与过去事件义
-     的区分决定完成时…」，同一条在详情卡里是全名——列表是导航入口，截断后长名无从区分。
-     min-width:0 保留：否则 flex item 按 min-content 撑宽，外层 minmax(0,1fr) 也压不住。 */
-  overflow-wrap: anywhere;
-}
-/* 状态徽章是固定两字，不能被长概念名挤成「待学 / 习」 */
-.mk-ge__overview-item > .mk-badge {
-  flex: 0 0 auto;
-  white-space: nowrap;
+/* 统计跟着建议条走：窄屏自动折到第二行，不再和路径下拉抢同一行的宽度；
+   桌面让建议条内部滚动，统计保持整块不被挤散 */
+.mk-ge__summary .mk-ge__stats {
+  margin-left: auto;
+  flex: none;
 }
 /* 掌握程度卡（原型 wf-card + wf-card__head：strong 标题 / 12px「近 30 天」meta） */
 .mk-ge__mastery {
@@ -1274,11 +1281,12 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   .mk-ge__body {
     grid-template-columns: minmax(0, 1fr);
   }
-  /* 图例后多留 32px：首屏底边原先正好切在「图谱概览」标题腰部，只露出半截字。
-     把下一张卡整体推到首屏之外，避免假半截卡；滚动后卡片完整出现。 */
+  /* 窄屏画布底部留 32px，避免详情卡/下一张卡贴死画布底边。 */
   .mk-ge__canvas { padding-bottom: calc(var(--mk-space-2) + 24px); }
   /* 窄屏原本在此把 .mk-ge__side 的 height 覆回 auto（对抗桌面 100%）；桌面 100% 已删
-     （2026-11-04），此覆写失去对象，一并删去。 */
+     （2026-11-04），此覆写失去对象，一并删去。2026-11-29：详情栏改为内容高度，
+     手机上是「图 + 详情」上下堆叠，不再限制在半屏内滚动。 */
+  .mk-ge__side { max-height: none; align-self: stretch; }
   /* 视图分段控件（全部/核心概念/知识组件）桌面 32px，触屏抬到 36（mobile:spec lt36） */
   .mk-ge__seg-btn {
     min-height: 36px;

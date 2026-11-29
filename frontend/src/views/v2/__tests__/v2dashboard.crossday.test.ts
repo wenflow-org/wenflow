@@ -1,11 +1,8 @@
 /**
- * 跨日「周期边界」回归（2026-10-07）：本周节奏条与本月摘要。
- *
- * 为什么单独锁：学习系统的所有节奏视图都是「按本地日归桶再按周期求和」，
- * 周期边界（跨周、跨月、跨年、闰月）正是最容易错的地方，且错法对用户可见：
- * 周一早上打开应用，「本周」把上周的分钟也算进来；或 1 号打开，本月只显示一半。
- * 这页此前只测了「周行按周一~周日对齐」（v2dashboard.calendar.test.ts），
- * 没测「跨周/跨月的求和是否只含本周期」，也没测凌晨会话的归属。
+ * 跨日「周期边界」回归（2026-10-07，2026-11-29 收口）：
+ * 学习台只保留 7 天横条（整月热力已撤，归档归个人中心「学习历史」），
+ * 所以这里锁定的是：7 天横条按本地日归桶后只含本周一~周日、跨月/跨年/闰日不错格、
+ * 以及连续天数与当日聚合的口径。
  *
  * 与既有护栏同手法：日期一律用本地时间构造，实现里若混进 UTC 切日（toISOString），
  * 「跨周不计入上周」「凌晨算当天」两组会失败。
@@ -67,18 +64,9 @@ async function mountDash(sessions: unknown[]) {
   return w;
 }
 
-/** 打开整月摘要（需要 hasAnyMinutes） */
-async function openMonth(w: Awaited<ReturnType<typeof mountDash>>) {
-  const toggle = w.findAll('button').find((b) => b.text().includes('展开整月'));
-  expect(toggle, '没找到「展开整月」开关').toBeTruthy();
-  await toggle!.trigger('click');
-  await flushPromises();
-  return w.find('.cal__sum');
-}
-
 /** 周条 7 格的分钟文本（周一→周日） */
 const weekCells = (w: Awaited<ReturnType<typeof mountDash>>) =>
-  w.findAll('.cal__grid:not(.cal__grid--month) .cal__min').map((e) => e.text());
+  w.findAll('.cal__grid .cal__min').map((e) => e.text());
 
 beforeEach(() => {
   setActivePinia(createPinia());
@@ -140,63 +128,64 @@ describe('跨周边界：本周条只含本周一~周日', () => {
   });
 });
 
-describe('跨月边界：本月摘要只含当前自然月', () => {
-  it('月初 1 号：上月月末的学习不计入本月', async () => {
-    freezeAt(2026, 11, 1, 12); // 11/1 周日
+describe('跨月边界：7 天横条按本地日归桶，不受自然月切分影响', () => {
+  it('跨月同一周：上月月末与会话照常落在本周条里，本周合计含两天', async () => {
+    freezeAt(2026, 11, 1, 12); // 11/1 周日，本周一 = 10/26
     const w = await mountDash([
-      session('oct', at(2026, 10, 31, 20), 50), // 上月末
-      session('nov', at(2026, 11, 1, 10), 25), // 本月今天
+      session('oct', at(2026, 10, 31, 20), 50), // 上周六（上月）
+      session('nov', at(2026, 11, 1, 10), 25), // 今天（本月）
     ]);
-    const summary = await openMonth(w);
-    expect(summary.text()).toContain('本月 25 分钟');
-    expect(summary.text()).toContain('1 天有学习');
-    expect(summary.text()).toContain('1 次');
+    const cells = weekCells(w);
+    expect(cells[5]).toBe('50分'); // 周六 = 10/31
+    expect(cells[6]).toBe('25分'); // 周日 = 11/1
+    expect(w.text()).toContain('本周 75 分钟');
+    // 整月热力/摘要已撤：学习台不再维护第二套月度归档
+    expect(w.find('.cal__sum').exists()).toBe(false);
   });
 
-  it('同一天内多次会话：分钟累加、天数只算 1 天、次数按会话数', async () => {
+  it('同一天内多次会话：格子提示累加分钟、次数按会话数', async () => {
     freezeAt(2026, 10, 7, 21);
     const w = await mountDash([
       session('a', at(2026, 10, 7, 9), 20),
       session('b', at(2026, 10, 7, 14), 15),
       session('c', at(2026, 10, 7, 20), 10),
     ]);
-    const summary = await openMonth(w);
-    expect(summary.text()).toContain('本月 45 分钟');
-    expect(summary.text()).toContain('1 天有学习');
-    expect(summary.text()).toContain('3 次');
+    const today = w.find('.cal__cell--today');
+    expect(today.find('.cal__min').text()).toBe('45分');
+    expect(today.attributes('aria-label')).toContain('45 分钟');
+    expect(today.attributes('aria-label')).toContain('3 次');
+    expect(w.text()).toContain('本周 45 分钟');
   });
 
-  it('跨月连续两天都学：分钟与天数都算两天', async () => {
+  it('跨月连续两天都学：连续天数从今天往前数 2 天', async () => {
     freezeAt(2026, 11, 1, 12);
     const w = await mountDash([
       session('d1', at(2026, 10, 31, 20), 30),
       session('d2', at(2026, 11, 1, 10), 30),
     ]);
-    const summary = await openMonth(w);
-    expect(summary.text()).toContain('本月 30 分钟');
-    expect(summary.text()).toContain('1 天有学习');
-    // 连续天数从今天（11/1）往前数：今天 + 昨天 = 2（连续天数唯一出处：问候栏药丸）
-    expect(w.find('.streak').text()).toContain('连续 2 天');
+    expect(weekCells(w)[5]).toBe('30分');
+    expect(weekCells(w)[6]).toBe('30分');
+    // 连续天数唯一出处：周节奏汇总行（2026-11-29 起不再挂页头胶囊）
+    expect(w.find('.week__stats').text()).toContain('连续 2 天');
   });
 
-  it('闰年 2/29 的学习计入 2028 年 2 月，不落到 3 月', async () => {
+  it('闰年 2/29 的学习归到周二格，不落到 3 月或周一', async () => {
     freezeAt(2028, 3, 1, 12); // 3/1 周三，本周一 = 2/28
     const w = await mountDash([
-      session('leap', at(2028, 2, 29, 10), 35), // 闰日
-      session('mar', at(2028, 3, 1, 10), 25), // 本月
+      session('leap', at(2028, 2, 29, 10), 35), // 闰日 = 周二
+      session('mar', at(2028, 3, 1, 10), 25), // 今天 = 周三
     ]);
-    const summary = await openMonth(w);
-    // 3 月只有 3/1 这一天
-    expect(summary.text()).toContain('本月 25 分钟');
-    expect(summary.text()).toContain('1 天有学习');
+    const cells = weekCells(w);
+    expect(cells[1]).toBe('35分');
+    expect(cells[2]).toBe('25分');
+    expect(w.text()).toContain('本周 60 分钟');
   });
 
   it('今天没学、昨天学了：连续天数仍显示（当天宽限），不显示 0', async () => {
     freezeAt(2026, 10, 7, 12);
     const w = await mountDash([session('y', at(2026, 10, 6, 20), 30)]);
-    await openMonth(w);
-    // 今天 0 分钟，但连续不断（连续天数唯一出处：问候栏药丸）
-    expect(w.find('.streak').text()).toContain('连续 1 天');
+    // 今天 0 分钟，但连续不断（周节奏汇总行仍显示连续天数）
+    expect(w.find('.week__stats').text()).toContain('连续 1 天');
     expect(w.text()).toContain('今日已学 0 分钟');
   });
 });

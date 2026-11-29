@@ -65,8 +65,11 @@ describe('资料引用：同一章节只渲染一次', () => {
   it('引用循环走 materialRefsOf（不直接遍历原始 materialRefs）', () => {
     expect(errors).toEqual([]);
     /* 2026-11-06 二次走查：阶段头的「本阶段依据资料」整行删除（与任务行引用重复），
-       现在只剩任务行一处引用渲染 */
-    expect(source).toContain('in materialRefsOf(task)');
+       现在只剩任务行一处引用渲染；2026-11-29 走查再收一层：常驻前 2 条，其余进 +N。 */
+    expect(source).toContain('in visibleRefs(task)');
+    expect(source).toContain('materialRefsOf(node).slice(0, TASK_REF_LIMIT)');
+    expect(source).toContain('hiddenRefs(task).length');
+    expect(source).toContain('material-ref--more');
     expect(source, '阶段级引用行已删').not.toContain('in materialRefsOf(stage)');
     expect(source, '直接遍历原始数组会连排同名引用').not.toContain('in task.materialRefs');
   });

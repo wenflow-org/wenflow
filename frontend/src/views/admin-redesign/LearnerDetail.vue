@@ -1001,7 +1001,6 @@
           :show-path-rail="false"
           :default-hide-isolated="false"
           :default-side-open="false"
-          compact-legend
           :theme="graphTheme"
           :loading="graphLoading"
           :error="graphError"

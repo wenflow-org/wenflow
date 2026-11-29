@@ -96,11 +96,12 @@ describe('知识图谱：聚拢、取景与选中态', () => {
 
   it('布局稳定后 fitGraphView 自适应取景（48px 安全边距），只在换数据时触发', () => {
     expect(strip(graph)).toContain('function fitGraphView(');
-    /* 2026-11-09：换数据时先复位「用户动过视角」标记再取景；纯 resize 走 RO 那条分支 */
-    expect(strip(graph)).toMatch(/if \(dataChanged\) \{\s*userRoamed = false\s*fitGraphView\(\)/);
+    /* 2026-11-09：换数据时先复位「用户动过视角」标记再取景；纯 resize 走 RO 那条分支。
+       2026-11-29：分层布局坐标已按画布算好，不再 fit（否则右侧标签区会被缩进包围盒）。 */
+    expect(strip(graph)).toMatch(/if \(dataChanged\) \{\s*userRoamed = false[\s\S]*?if \(!lastLayeredLayout\) fitGraphView\(\)/);
     expect(graph).toContain('function fitGraphView(padding = 48)');
-    /* 画布角落有可点的缩放控件（+/−/⟲），⟲ 回 fitView 初始档 */
-    expect(strip(graph)).toMatch(/resetView: \(\) => \{\s*userRoamed = false\s*fitGraphView\(48\)/);
+    /* 有可点的缩放控件（+/−/⟲）；⟲ 在分层布局下回 zoom=1，力导向回 fitView 初始档 */
+    expect(strip(graph)).toMatch(/resetView: \(\) => \{\s*userRoamed = false[\s\S]*?fitGraphView\(48\)/);
   });
 
   it('选中态：非关联节点 0.42、连线 0.3，选中节点只亮蓝描边', () => {
@@ -127,7 +128,7 @@ describe('知识图谱容器与顶距（2026-11-07 走查/二次/三次）：同
     expect(strip(v2css), '认证/引导壳没排除，登录页会被推到左边').toContain(':not(.auth__main):not(.ob__main):not(.docs-main)');
   });
 
-  it('恢复可见标题行：h1 与副标题同 .state__head 解剖', () => {
+  it('恢复可见标题行：h1 与 .state__head 同解剖', () => {
     /* 5 个主 Tab 切换时不能只有本页没有标题行（重心跳动） */
     expect(km).toContain('class="km__head"');
     expect(km).toMatch(/<h1>知识图谱<\/h1>/);
@@ -206,8 +207,9 @@ describe('知识图谱容器与顶距（2026-11-07 走查/二次/三次）：同
     expect(km, '说明又变成只给读屏的隐藏文本').not.toMatch(/km__note[^>]*visually-hidden/);
     expect(km).toContain('查看全部路径');
     expect(km).toContain('function showAllPaths');
-    /* 颜色编码有文字出处（底图例只讲了连线与形状） */
-    expect(km).toContain('颜色=掌握度');
+    /* 2026-11-29 降噪：标题下不再挂「核心概念…颜色=掌握度」说明句；
+       颜色语义由摘要条的四个状态计数承担。 */
+    expect(km, '标题下的说明句又回来了').not.toContain('颜色=掌握度');
   });
 
   it('画布缩放/侧栏开关在桌面与移动档都放大热区', () => {
@@ -227,7 +229,9 @@ describe('学习状态：单日折线图与卡头紧凑化', () => {
   it('右缘 36px 内边距，末点不再贴死右边框；单点居中', () => {
     expect(state).toMatch(/const RIGHT_INSET = 36;/);
     expect(state).toContain('const plotX1 = chartW - chartPad - RIGHT_INSET;');
-    expect(state).toContain('const x = n === 1 ? plotX0 + usableW / 2 : plotX0 + step * i;');
+    expect(state).toContain('const POINT_INSET = 12;');
+    expect(state).toContain('const usableW = plotX1 - plotX0 - POINT_INSET * 2;');
+    expect(state).toContain('const x = n === 1 ? plotX0 + POINT_INSET + usableW / 2 : plotX0 + POINT_INSET + step * i;');
   });
 
   it('未观测日不补 0（2026-11-22 走查：补 0 会把没学的日子判成「需要休息」）', () => {
@@ -286,8 +290,9 @@ describe('学习历史：Tab 栏、双栏与格子', () => {
     expect(live).not.toContain('loadStats');
     /* 全量口径出口只剩 /learning/stats 调用也随之撤除 */
     expect(live).not.toContain("/learning/stats'");
-    /* 日历卡内的「本月」口径保留（它是日历的注脚） */
-    expect(live).toContain('本月 <b>{{ monthTotals.minutes }}</b> 分钟');
+    /* 日历卡内的「本月」口径保留（它是日历的注脚），且时长与学习状态页同口径切小时 */
+    expect(live).toContain('本月 <b>{{ monthTotalParts.value }}</b> {{ monthTotalParts.unit }}');
+    expect(live).toContain('function fmtMinutes(');
   });
 
   it('≥1024 左月历 38% + 右列表 62% 双栏', () => {
@@ -317,7 +322,7 @@ describe('学习路径页头（2026-11-07）：与知识图谱同构，空态上
   /* 2026-11-05 曾以「顶栏已写页名」为由把页头整块删掉，结果空态页顶部只剩一块居中图标，
      与知识图谱并排看秃一截（用户「我喜欢图谱的空态设计，上面有点文案」）。
      这里双向锁死：页头必须在，且解剖必须与 .km__head 同档。 */
-  it('可见 h1 + 副标题，解剖对齐 .km__head', () => {
+  it('可见 h1，解剖对齐 .km__head（图谱页头已降噪，只留标题）', () => {
     expect(paths).toContain('class="paths__head"');
     expect(paths).toMatch(/<h1>学习路径<\/h1>/);
     const head = ruleOf(paths, '.paths__head');
@@ -328,10 +333,9 @@ describe('学习路径页头（2026-11-07）：与知识图谱同构，空态上
     expect(has(h1, /font-weight:\s*800/)).toBe(true);
     const sub = ruleOf(paths, '.paths__head p');
     expect(has(sub, /font-size:\s*13px/)).toBe(true);
-    /* 与图谱的对照：两边 h1 都是 22/800，副标题都是 13px（只比声明块，不比选择器名） */
+    /* 与图谱的对照只比 h1（22/800）。图谱副标题已删，不再要求两边都有 p。 */
     const decls = (rule: string) => rule.slice(rule.indexOf('{'));
     expect(decls(ruleOf(km, '.km__head h1'))).toBe(decls(ruleOf(paths, '.paths__head h1')));
-    expect(decls(ruleOf(km, '.km__head p'))).toBe(decls(ruleOf(paths, '.paths__head p')));
   });
 
   it('页头是 main 的首个子元素：加载 / 失败 / 空态三种情况下都在', () => {

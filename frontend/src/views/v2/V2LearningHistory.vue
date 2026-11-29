@@ -36,7 +36,7 @@
         <!-- P2-33（设计评审）：三统计全部加「本月」限定——与顶部「累计」口径分家，不再同词不同值。
              2026-11-24：月份已在卡头「2026年11月」写明，后两项不再复读「本月」。 -->
         <div class="month__meta">
-          <span>本月 <b>{{ monthTotals.minutes }}</b> 分钟</span>
+          <span>本月 <b>{{ monthTotalParts.value }}</b> {{ monthTotalParts.unit }}</span>
           <span><b>{{ monthTotals.days }}</b> 天有学习</span>
           <span><b>{{ monthTotals.sessions }}</b> 次会话</span>
           <span class="month__legend" role="group" aria-label="每日学习时长色阶">
@@ -115,7 +115,7 @@
              语义误导（月视图有空态而日筛选没有）——明说该日无记录并给退路 -->
         <div v-if="selectedDate && !visibleGroups.length" class="history__emptyday" role="status">
           {{ dayDate(selectedDate) }} 没有学习记录。可以换一天，或
-          <button type="button" class="history__emptyday-clear" @click="selectedDate = ''">取消筛选查看全部</button>
+          <button type="button" class="history__emptyday-clear" @click="setDayFilter('')">取消筛选查看全部</button>
         </div>
         <section v-for="group in visibleGroups" :key="group.date" class="card history__day">
           <div class="history__day-head">
@@ -124,7 +124,7 @@
             <b class="history__day-date" :title="group.date">{{ dayDate(group.date) }}</b>
             <strong v-if="dayRel(group.date)" class="history__day-rel">{{ dayRel(group.date) }}</strong>
             <span class="muted">
-              {{ group.tasks.length }} 项<template v-if="group.minutes"> · {{ group.minutes }} 分钟</template>
+              {{ group.tasks.length }} 项<template v-if="group.minutes"> · {{ fmtMinutes(group.minutes) }}</template>
             </span>
           </div>
           <ul class="history__items">
@@ -147,7 +147,7 @@
                     <li v-for="s in t.sessions" :key="s.id">
                       <span class="history__sub-time" :title="sessionClockTitle(s)">{{ sessionClock(s) }}</span>
                       <span class="uc-badge" :class="stateBadgeCls(s)">{{ stateLabel(s) }}</span>
-                      <span class="history__sub-min">{{ s.durationMinutes ? `${s.durationMinutes} 分钟` : '—' }}</span>
+                      <span class="history__sub-min">{{ s.durationMinutes ? fmtMinutes(s.durationMinutes) : '—' }}</span>
                       <router-link
                         v-if="canViewFeedback(s)"
                         :to="feedbackLink(s)"
@@ -162,14 +162,16 @@
                 <span class="uc-badge" :class="t.sessions.length > 1 ? stateBadgeClsForState(t.state) : stateBadgeCls(t.lead)">
                   {{ t.sessions.length > 1 ? stateLabelForState(t.state) : stateLabel(t.lead) }}
                 </span>
-                <!-- 动作与状态匹配（2026-09-27）：可继续 → 继续；中断未完成 → 重新开始；已完成且有小结 → 查看反馈 -->
+                <!-- 动作与状态匹配（2026-09-27）：可继续 → 继续；中断未完成 → 重新开始；已完成且有小结 → 查看反馈。
+                     2026-11-29：未命名任务（旧数据缺 taskTitle）不给「继续/重新开始」——
+                     /learn/:id 会落在一个没有标题的空壳课上，不如只留反馈入口。 -->
                 <router-link
-                  v-if="t.state === 'resumable' && t.lead.taskId"
+                  v-if="t.state === 'resumable' && t.lead.taskId && !isUnnamed(t)"
                   :to="`/learn/${t.lead.taskId}`"
                   class="history__resume"
                 >继续 ›</router-link>
                 <router-link
-                  v-else-if="t.state === 'ended' && t.lead.taskId"
+                  v-else-if="t.state === 'ended' && t.lead.taskId && !isUnnamed(t)"
                   :to="`/learn/${t.lead.taskId}`"
                   class="history__restart"
                 >重新开始 ›</router-link>
@@ -197,8 +199,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { computed, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import request from '@/utils/api';
 import CapabilityShell from '@/components/user/CapabilityShell.vue';
 import V2ResultState from '@/components/ui/V2ResultState.vue';
@@ -280,6 +282,11 @@ function stateBadgeClsForState(state: SessionState): string {
 }
 
 const taskTitle = (s: SessionRecord) => s.taskTitle || '未命名任务';
+
+/** 未命名任务（旧数据缺 taskTitle）：没有可识别的学习目标，右侧不给「继续/重新开始」 */
+function isUnnamed(t: TaskGroup): boolean {
+  return !t.sessions.some((s) => String(s.taskTitle ?? '').trim());
+}
 
 /** 有当堂小结的会话可查看反馈（评估页直接按 sessionId 取详情） */
 function canViewFeedback(s: SessionRecord): boolean {
@@ -414,13 +421,19 @@ function sessionClockTitle(s: SessionRecord): string {
   return `${d.getFullYear()}-${mm}-${dd} ${sessionClock(s)}`;
 }
 
-/** 聚合行的副行文案：聚合行带「N 次会话 · 共 X 分钟」，单会话行直接给时长（原型副行） */
+/** 时长口径（2026-11-29 用户定稿）：与学习状态页一致，≥120 分钟切小时（一位小数），
+    否则保留分钟整数——「本月 1107 分钟」「共 245 分钟」不该让读者自己心算。 */
+function fmtMinutes(minutes: number): string {
+  return minutes >= 120 ? `${(minutes / 60).toFixed(1)} 小时` : `${minutes} 分钟`;
+}
+
+/** 聚合行的副行文案：聚合行带「N 次会话 · 共 X 时/分」，单会话行直接给时长（原型副行） */
 function metaLine(t: TaskGroup): string {
-  const mins = t.minutes ? `共 ${t.minutes} 分钟` : '';
+  const mins = t.minutes ? `共 ${fmtMinutes(t.minutes)}` : '';
   if (t.sessions.length > 1) {
     return `${t.sessions.length} 次会话${mins ? ` · ${mins}` : ''}`;
   }
-  return t.minutes ? `${t.minutes} 分钟` : '—';
+  return t.minutes ? fmtMinutes(t.minutes) : '—';
 }
 
 /** 按本地日期把会话聚成「日 → 任务行」（列表与当日筛选共用） */
@@ -458,8 +471,21 @@ function groupSessions(list: SessionRecord[]): DayGroup[] {
 
 const groupedSessions = computed<DayGroup[]>(() => groupSessions(sessions.value));
 
-/** 日历点选的当天筛选：命中即只渲染这一天（数据取自整月请求，不受列表分页限制） */
-const selectedDate = ref('');
+/** 日历点选的当天筛选：命中即只渲染这一天（数据取自整月请求，不受列表分页限制）。
+ *  也接受学习台日历带过来的 `?date=YYYY-MM-DD`（明细只在这一页维护）。 */
+const route = useRoute();
+function dateFromQuery(): string {
+  const raw = Array.isArray(route.query.date) ? route.query.date[0] : route.query.date;
+  return typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : '';
+}
+const selectedDate = ref(dateFromQuery());
+watch(
+  () => route.query.date,
+  () => {
+    const next = dateFromQuery();
+    if (next && next !== selectedDate.value) selectedDate.value = next;
+  }
+);
 const visibleGroups = computed<DayGroup[]>(() => {
   if (!selectedDate.value) return groupedSessions.value;
   return groupSessions(monthSessions.value.filter((s) => dayKey(s.startTime || s.endTime) === selectedDate.value));
@@ -607,12 +633,26 @@ const monthTotals = computed(() => {
   return { minutes, days, sessions: monthSessions.value.length };
 });
 
+/** 本月时长的数字与单位分开渲染（b 只包数字）；≥120 分钟与学习状态页同口径切小时 */
+const monthTotalParts = computed(() => {
+  const m = monthTotals.value.minutes;
+  return m >= 120
+    ? { value: (m / 60).toFixed(1), unit: '小时' }
+    : { value: String(m), unit: '分钟' };
+});
+
 const weekdayLabels = ['一', '二', '三', '四', '五', '六', '日'];
 
 /** 点选当天筛选列表（再点同一天取消）；选中的格子必须落在已加载的整月数据里 */
 function toggleDay(cell: MonthCell) {
   if (cell.outside || cell.future) return;
-  selectedDate.value = selectedDate.value === cell.date ? '' : cell.date;
+  setDayFilter(selectedDate.value === cell.date ? '' : cell.date);
+}
+
+/** 筛选状态与 URL 同步：刷新/收藏后仍停在同一天，从学习台跳进来也能直接命中 */
+function setDayFilter(date: string) {
+  selectedDate.value = date;
+  void router.replace({ query: { ...route.query, date: date || undefined } });
 }
 
 async function load(reset = false) {
