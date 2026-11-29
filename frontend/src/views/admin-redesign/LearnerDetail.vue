@@ -188,7 +188,7 @@
         <section class="mk-card">
           <div class="mk-card__head">
             <h3 class="mk-card__title">概念掌握</h3>
-            <span class="mk-card__meta">{{ conceptBars.length }} 个概念 · {{ conceptScopeMeta }}</span>
+            <span class="mk-card__meta" :title="conceptScopeTitle">{{ conceptBars.length }} 个概念 · {{ conceptScopeMeta }}</span>
           </div>
           <!-- T2 硬约束 2：结论行常驻（数字全部由现有 conceptBars 的 tone 派生，未新增判断） -->
           <p v-if="conceptBars.length" class="mk-section__conclusion">
@@ -570,7 +570,7 @@
                全部取自 globalBackground 与 globalSignals，这两份是学习者级、跨全部路径的数据，
                原先卡头挂「当前路径」而数字不随页级开关变，同一页的图谱又确实是路径级，两套概念
                集合并列在同一个词下；作用域改写进可见的卡头文字，不再只藏在悬停里 -->
-          <span class="mk-card__meta">{{ sigHeadMeta }} · {{ conceptScopeMeta }}</span>
+          <span class="mk-card__meta" :title="conceptScopeTitle">{{ sigHeadMeta }} · {{ conceptScopeMeta }}</span>
         </div>
         <div class="ld-sigbody">
           <div class="ld-sig-sec">
@@ -1154,7 +1154,7 @@
         <div class="mk-card__head">
           <!-- 与侧栏「记忆与复习」同名不同粒度：这里按概念逐项做 FSRS 普查，那边按用户汇总待复习量 -->
           <h3 class="mk-card__title" :title="memoryPaneTitle">{{ MEMORY_PANE_TITLE }}</h3>
-          <span class="mk-card__meta">{{ memMetaText }}</span>
+          <span class="mk-card__meta" :title="memMetaTitle">{{ memMetaText }}</span>
         </div>
         <!-- 视角（按复习状态分档）：把「待复习」这一档单独拎出来看，是这张表唯一的可动作子集。
              操作列已撤（2026-10-11）：后端无单点复习接口，每行按钮都是同一个学习者级深链、
@@ -1242,7 +1242,7 @@
       <section v-else class="mk-card">
         <div class="mk-card__head">
           <h3 class="mk-card__title" :title="memoryPaneTitle">{{ MEMORY_PANE_TITLE }}</h3>
-          <span class="mk-card__meta">{{ memMetaText }}</span>
+          <span class="mk-card__meta" :title="memMetaTitle">{{ memMetaText }}</span>
         </div>
         <MkEmptyState title="暂无记忆数据" :description="memoryEmptyDesc" />
       </section>
@@ -3217,10 +3217,9 @@ const dynamicRows = computed(() => {
     量与概览同口径同词（「N 个概念」）——同一页两处计数单位不再一个「项」一个「个」。 */
 const sigHeadMeta = computed<string | null>(() => {
   // 卡头计数与下面的四档同源：按路径收窄后不能再报全局台账条数（否则四档加总对不上卡头）。
-  // 2026-11-29 运营走查：这里只数「概念台账」（已进入教学的概念），知识图谱还会画尚未学习的
-  // 知识组件（同一路径实测 3 vs 6），只写「N 个概念」会被读成路径全量。把口径写进可见文案。
+  // 口径（「已进入教学」vs 图谱全量）移到卡头 title，可见行只留读数（2026-11-29 文案重设计）。
   const ledger = conceptLedgerScoped.value.length
-  return ledger ? `${ledger} 个概念（已进入教学）` : null
+  return ledger ? `${ledger} 个概念` : null
 })
 
 /** 信号三档原始数组（globalSignals 三组概念名） */
@@ -3346,15 +3345,22 @@ const conceptLedgerScoped = computed<ConceptLedgerItem[]>(() => {
     return paths.some((p) => samePathId(p, scope))
   })
 })
-/** 概念卡（概览「概念掌握」、证据「信号与背景」）的作用域短标：
- *  2026-11-11 多路径串台修复后，台账按页级路径范围收窄；只有快照缺 sourcePaths 时才回落到
- *  「跨全部路径」的旧口径（并如实写出来，不制造“已筛选”的假象）。 */
+/** 概念卡（概览「概念掌握」、证据「信号与背景」）的卡头元信息（2026-11-29 文案重设计）：
+ *  可见 = 主读数 + 作用域短标；口径解释（为什么和图谱数不一致、旧快照为何不收窄）
+ *  全部进 title 悬停，不再把「仅统计… / 不随…收窄 /（已进入教学）」堆进可见行。 */
 const conceptScopeMeta = computed(() => {
   if (scopePathId.value && ledgerHasSourcePaths.value) {
+    if (scopePathId.value === learnerCurrentPathId.value) return panelScopeNote('current-path').label
     const title = pathOptions.value.find((p) => p.id === scopePathId.value)?.title || ''
-    return `${panelScopeNote('path', { pathTitle: title }).label} · 仅统计该路径概念`
+    return panelScopeNote('path', { pathTitle: title }).label
   }
-  return `${allPathsScope.value.label} · 按学员统计，不随「路径范围」收窄`
+  return allPathsScope.value.label
+})
+const conceptScopeTitle = computed(() => {
+  if (scopePathId.value && ledgerHasSourcePaths.value) {
+    return '口径：只统计已进入教学的概念（概念台账）；知识图谱另含尚未学习的知识组件，所以图谱的概念数会更大。'
+  }
+  return '口径：旧快照没有路径来源，概念按学员统计，不随「路径范围」收窄。'
 })
 
 /** 概念台账里的概念名（与卡头「N 个概念」同源，保证第四档能与之加总闭合）。
@@ -3759,10 +3765,12 @@ const loadZoneChip = computed(() => {
 })
 
 /* ---------- 预测校准（实证命中率） ---------- */
-/** 预测校准结论（卡头结论常驻，就地派生；无样本时保持说明文案） */
+/** 预测校准结论（卡头结论常驻，就地派生）。
+ *  2026-11-29 文案重设计：零样本不再把整句口径「预测与实际情况的吻合率（非学习者自评）」
+ *  当可见读数——可见行给短结论，口径留在 title（与全站卡头「读数 + 悬停口径」同款）。 */
 const calibConclusion = computed(() => {
   const s = predictionCalib.value?.stats
-  if (!s || !(s.total > 0)) return CALIB_META_TITLE
+  if (!s || !(s.total > 0)) return '暂无预测记录'
   const pct = (r: number | null | undefined) => (r != null ? `${Math.round(r * 100)}%` : '—')
   return `卡壳 ${pct(s.stallHitRate)} · 基调 ${pct(s.toneHitRate)} · n=${s.total}`
 })
@@ -4010,18 +4018,24 @@ const memoryRowsFiltered = computed(() => {
   return sortMemRows([...base])
 })
 /** 卡头不再报状态分档（2026-10-23 走查：同一组计数已由工具栏 pills 承担，卡头复读一遍）；
-    只留作用域标注——它不是页级开关的复读：记忆块按用户级、跨全部路径，与页内「路径范围」
-    无关，读错会漏掉在另一条路径学过的概念。
-    2026-11-01 外部评审 P1：光写「跨全部路径」放在一个刚被上面下拉框收窄成「当前路径」的
-    页面上，会被读成两者打架（「筛选器限定当前路径，表格却写跨全部路径」）。把「与上方
-    路径范围无关」这层直接写进可见文案，而不是只留在悬停说明里。 */
+    只留作用域短标。2026-11-29 文案重设计：口径解释（仅统计该路径 / 旧快照按学员统计）
+    移进 title 悬停，可见行与概念卡同一款「读数 + 作用域短标」。
+    2026-11-01 外部评审 P1 的「可见文案要写明与路径范围无关」针对旧实现（表格确实全局）；
+    现表格已按页级路径收窄（c5fb795e），短标 + title 不再自相矛盾。 */
 const memMetaText = computed(() => {
   if (scopePathId.value && ledgerHasSourcePaths.value) {
+    if (scopePathId.value === learnerCurrentPathId.value) return panelScopeNote('current-path').label
     const title = pathOptions.value.find((p) => p.id === scopePathId.value)?.title || ''
-    return `${panelScopeNote('path', { pathTitle: title }).label} · 仅统计该路径记忆`
+    return panelScopeNote('path', { pathTitle: title }).label
   }
   // 旧快照没有 sourcePaths：如实回到用户级口径，不假装已按路径筛过。
-  return `${allPathsScope.value.label} · 记忆按学员统计，不随「路径范围」收窄`
+  return allPathsScope.value.label
+})
+const memMetaTitle = computed(() => {
+  if (scopePathId.value && ledgerHasSourcePaths.value) {
+    return '口径：仅统计该路径记忆；其他路径的记录切换上方「路径范围」查看。'
+  }
+  return '口径：旧快照没有路径来源，记忆按学员统计，不随「路径范围」收窄。'
 })
 
 /**
