@@ -165,8 +165,8 @@ describe('跨月边界：7 天横条按本地日归桶，不受自然月切分�
     ]);
     expect(weekCells(w)[5]).toBe('30分');
     expect(weekCells(w)[6]).toBe('30分');
-    // 连续天数唯一出处：问候栏药丸
-    expect(w.find('.streak').text()).toContain('连续 2 天');
+    // 连续天数唯一出处：周节奏汇总行（2026-11-29 起不再挂页头胶囊）
+    expect(w.find('.week__stats').text()).toContain('连续 2 天');
   });
 
   it('闰年 2/29 的学习归到周二格，不落到 3 月或周一', async () => {
@@ -184,8 +184,8 @@ describe('跨月边界：7 天横条按本地日归桶，不受自然月切分�
   it('今天没学、昨天学了：连续天数仍显示（当天宽限），不显示 0', async () => {
     freezeAt(2026, 10, 7, 12);
     const w = await mountDash([session('y', at(2026, 10, 6, 20), 30)]);
-    // 今天 0 分钟，但连续不断（连续天数唯一出处：问候栏药丸）
-    expect(w.find('.streak').text()).toContain('连续 1 天');
+    // 今天 0 分钟，但连续不断（周节奏汇总行仍显示连续天数）
+    expect(w.find('.week__stats').text()).toContain('连续 1 天');
     expect(w.text()).toContain('今日已学 0 分钟');
   });
 });

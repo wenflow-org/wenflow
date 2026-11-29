@@ -1,12 +1,10 @@
 /**
- * V2Dashboard「今日复习」区回归（2026-09-27 信噪比重设计版 + 同日二次去重）：
- * - 学习台只保留一行「下节课开头会发生什么」（课内温故计划为主口径，
- *   计划拿不到时回退偏弱计数，不显示 0 或空）；措辞明确「没有单独的复习课」，
- *   回捞是带在下一节课开头的。
- * - 概念明细、排队量、明日预告、逐条记忆强度全部移出学习台（归学习状态页），
- *   这里断言它们不再出现。
- * - 行动入口收归页面上方主 CTA（原来的「去上课」与之同课重复且漏 pathId，已删）；
- *   额度用完时提示顺延明天。
+ * V2Dashboard 课前复习提示回归（2026-11-29 用户定稿）：
+ * 原「今日安排」独立卡已删——它自己写着「不用额外安排」，却把左右两栏撑得不等高。
+ * 现在复习只作为「今日行动」卡里的一行轻提示：
+ * - 数量优先课内温故计划（本节实际会接的），计划拿不到时回退到期清单里的偏弱计数；
+ * - 概念明细、排队量、明日预告、逐条记忆强度仍归学习状态页，不再出现在学习台；
+ * - 没有任何到期/计划时整行不渲染，不占位、不显示 0。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -46,8 +44,6 @@ const DUE_ITEMS = [
   { conceptKey: 'c3', label: '触发载体的时效衰减与定期更新', retention: 0.87, reason: 'interval-elapsed', estimatedMinutes: 17 },
   { conceptKey: 'c4', label: '在动作层面设计无冲突的重启流程', retention: 0.88, reason: 'interval-elapsed', estimatedMinutes: 18 },
   { conceptKey: 'c5', label: '间隔复习对抗遗忘', retention: 0.89, reason: 'interval-elapsed', estimatedMinutes: 18 },
-  { conceptKey: 'c6', label: '偷懒的评价滞后于动作', retention: 0.9, reason: 'interval-elapsed', estimatedMinutes: 18 },
-  { conceptKey: 'c7', label: '模糊的正确比精确的错误更重要', retention: 0.91, reason: 'interval-elapsed', estimatedMinutes: 18 },
 ];
 
 /** 课内温故计划：本节按负担预算只接 3 个，另有 4 个排队 */
@@ -66,7 +62,13 @@ const PLAN = {
   relearnSuggestions: [{ conceptKey: 'c9', label: '老卡点', consecutiveAgain: 3 }],
 };
 
-async function mountDashboard(options: { withPlan?: boolean; plan?: Record<string, unknown> } = {}) {
+interface MountOptions {
+  withPlan?: boolean;
+  plan?: Record<string, unknown>;
+  due?: unknown[];
+}
+
+async function mountDashboard(options: MountOptions = {}) {
   getStats.mockResolvedValue({});
   getPaths.mockResolvedValue([
     {
@@ -86,7 +88,9 @@ async function mountDashboard(options: { withPlan?: boolean; plan?: Record<strin
         ? Promise.reject(new Error('offline'))
         : Promise.resolve({ data: options.plan ?? PLAN });
     }
-    if (String(url).includes('/ai-teaching/review/due')) return Promise.resolve({ data: { items: DUE_ITEMS } });
+    if (String(url).includes('/ai-teaching/review/due')) {
+      return Promise.resolve({ data: { items: options.due ?? DUE_ITEMS } });
+    }
     if (String(url).includes('/users/me/sessions')) return Promise.resolve({ data: [] });
     if (String(url).includes('/achievements/all')) return Promise.resolve({ data: [] });
     return Promise.resolve({ data: {} });
@@ -98,7 +102,7 @@ async function mountDashboard(options: { withPlan?: boolean; plan?: Record<strin
   return w;
 }
 
-describe('V2Dashboard 今日复习区（信噪比重设计）', () => {
+describe('V2Dashboard 课前复习提示（并入今日行动卡）', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     getMock.mockReset();
@@ -107,43 +111,32 @@ describe('V2Dashboard 今日复习区（信噪比重设计）', () => {
     getAdaptiveGuidance.mockReset();
   });
 
-  it('主口径：下节课开头会先复习 N 个（以课内温故计划为准；「回捞」口语已改「复习」）', async () => {
+  it('以课内温故计划为准，给一行「本节开头含 N 个旧知识点复习」', async () => {
     const w = await mountDashboard();
-    // 走查 2026-10-08 #74：到期 7 个但本节计划只接 3 个，正文补一句交代其余 4 个的去向
-    // （卡头数字不再与正文数字打架）。
-    expect(w.find('.review__plan-body strong').text()).toBe('下节课开头会先复习 3 个旧知识点，其余 4 个按今日额度排队');
+    const hint = w.find('.action .action__review');
+    expect(hint.exists()).toBe(true);
+    expect(hint.text()).toBe('本节开头含 3 个旧知识点复习');
   });
 
-  it('#74：卡头「N 个知识点到期」带量词，与正文计划数量差有交代', async () => {
-    const w = await mountDashboard();
-    expect(w.find('.agenda__meta').text()).toContain('7 个知识点到期');
-  });
-
-  it('温故计划拿不到时回退到偏弱计数（不显示 0/空）', async () => {
+  it('温故计划拿不到时回退到期清单里的偏弱计数', async () => {
     const w = await mountDashboard({ withPlan: false });
-    expect(w.find('.review__plan-body strong').text()).toBe('2 个知识点记忆偏弱，课开头会优先复习');
+    expect(w.find('.action__review').text()).toBe('本节开头先复习 2 个偏弱知识点');
   });
 
-  it('概念明细/排队量/明日预告/逐条强度不再出现在学习台', async () => {
+  it('没有任何到期/计划时整行不渲染，不占位也不显示 0', async () => {
+    const w = await mountDashboard({ due: [], plan: { items: [], backlogCount: 0, budget: 0 } });
+    expect(w.find('.action__review').exists()).toBe(false);
+    expect(w.text()).not.toContain('本节开头');
+  });
+
+  it('独立的「今日安排」卡与复习明细全部退役', async () => {
     const w = await mountDashboard();
-    const text = w.find('.agenda').text();
-    expect(text).not.toContain('排队 4');
-    expect(text).not.toContain('明天预计 5');
-    expect(text).not.toContain('42%');
+    expect(w.find('.agenda').exists()).toBe(false);
+    expect(w.text()).not.toContain('今日安排');
+    expect(w.text()).not.toContain('没有单独的复习课');
+    expect(w.text()).not.toContain('排队 4');
+    expect(w.text()).not.toContain('明天预计 5');
+    expect(w.text()).not.toContain('42%');
     expect(w.findAll('.review__item').length).toBe(0);
-    expect(w.find('.review__more').exists()).toBe(false);
-  });
-
-  it('不再有重复的「去上课」入口（与主 CTA 同一节课）；指引点明没有单独复习课', async () => {
-    const w = await mountDashboard();
-    expect(w.find('.review__go').exists()).toBe(false);
-    expect(w.find('.review__plan-body span').text()).toBe('没有单独的复习课，不用额外安排');
-  });
-
-  it('今日额度用完 → 提示顺延到明天', async () => {
-    const w = await mountDashboard({ plan: { ...PLAN, items: [], daily: { date: '2026-09-15', limitLoad: 6, usedLoad: 6, remainingLoad: 0 } } });
-    const hint = w.find('.review__plan-body span').text();
-    expect(hint).toContain('今日温故额度已用完');
-    expect(hint).toContain('明天继续');
   });
 });

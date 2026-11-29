@@ -5,7 +5,7 @@
  * 3. 路径生成中态（generating 等待卡）
  * 4. 刚建路未开课（active + todo 任务 → 主 CTA「开始学习」、进度条 0%、「这节课还没开始」）
  * 5. 学了半节课退出（active + in_progress + active 会话 → 主 CTA「继续学习」、进度条 50%、日历格点击跳当天学习历史）
- * 6. 学了 1 节课 / 1 天（active + 1 completed 会话 + 下一节 todo → 「连续 1 天」、最近学习卡、日历格跳当天历史）
+ * 6. 学了 1 节课 / 1 天（active + 1 completed 会话 + 下一节 todo → 「连续 1 天」、今日推进到第 2 节、日历格跳当天历史）
  * 7. 整条路径学完（allPathDone → 主 CTA「查看学习记录」、隐藏「今天休息」）
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -112,31 +112,34 @@ describe('学习台全生命周期状态检查', () => {
     push.mockReset();
   });
 
-  it('正面状态收成右上角轻量签，不再占一条通栏 Alert', async () => {
+  it('正面状态不挂牌：只在周节奏底部留一行浅灰「当前状态」链接', async () => {
     const w = await mountDashboard({
       paths: [makePath()],
       stats: { state: { ktl: 26.1 }, suggestion: { level: 'optimal', message: '学习状态极佳', action: '继续当前学习节奏' } },
     });
-    expect(w.find('.state-tag').text()).toContain('状态充沛');
+    expect(w.find('.week__state').text()).toContain('当前状态：充沛');
+    expect(w.find('.state-tag').exists()).toBe(false);
     expect(w.find('.tip').exists()).toBe(false);
   });
 
-  it('真实告警仍走通栏，且不重复正向状态签', async () => {
+  it('真实告警仍走通栏，且不重复正向状态链接', async () => {
     const w = await mountDashboard({
       paths: [makePath()],
       stats: { state: { ktl: 26.1 }, suggestion: { level: 'warning', message: '疲劳偏高，建议降低难度' } },
     });
     expect(w.find('.tip').text()).toContain('疲劳偏高');
     expect(w.find('.tip').classes()).toContain('tip--warn');
-    expect(w.find('.state-tag').exists()).toBe(false);
+    expect(w.find('.week__state').exists()).toBe(false);
   });
 
-  it('1. 刚注册新手态：渲染新手引导卡、连续 0 天、无虚假 10 分钟门禁、无最近学习块', async () => {
+  it('1. 刚注册新手态：渲染新手引导卡、不显示 0 天、无虚假 10 分钟门禁、无最近学习块', async () => {
     const w = await mountDashboard({ paths: [], sessions: [] });
 
     expect(w.find('.dash--empty').exists()).toBe(true);
     expect(w.find('.action--empty').exists()).toBe(true);
-    expect(w.find('.streak').text()).toContain('连续 0 天');
+    // 0 天不占位：汇总行只在有数据时出现
+    expect(w.find('.week__stats').exists()).toBe(false);
+    expect(w.text()).not.toContain('连续 0 天');
     expect(w.find('.week__note').text()).toContain('规划好第一个目标并开始学习后');
     expect(w.text()).not.toContain('学满 10 分钟');
     expect(w.find('.recent').exists()).toBe(false);
@@ -239,7 +242,7 @@ describe('学习台全生命周期状态检查', () => {
     expect(w.find('.sheet').exists()).toBe(false);
   });
 
-  it('6. 学了 1 节课 / 1 天：连续 1 天点亮、最近学习锚点出现、今日推进到第 2 节', async () => {
+  it('6. 学了 1 节课 / 1 天：连续 1 天点亮、今日推进到第 2 节', async () => {
     const nowIso = new Date().toISOString();
     const w = await mountDashboard({
       paths: [
@@ -269,11 +272,11 @@ describe('学习台全生命周期状态检查', () => {
       ],
     });
 
-    expect(w.find('.streak').text()).toContain('连续 1 天');
+    expect(w.find('.week__stats').text()).toContain('连续 1 天');
     expect(w.find('.action__title').text()).toBe('第 2 节：试用期期限与工资下限判断');
     expect(w.find('.action__actions .btn-primary').text()).toBe('开始学习');
-    expect(w.find('.recent').exists()).toBe(true);
-    expect(w.find('.recent').text()).toContain('第 1 节：竞业限制补偿金下限与违约边界');
+    // 2026-11-29：最近学习卡整块删除（同一节课已在行动卡/路径条出现）
+    expect(w.find('.recent').exists()).toBe(false);
 
     await w.find('.cal__cell--today').trigger('click');
     await flushPromises();

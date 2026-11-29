@@ -115,10 +115,9 @@ describe('V2Dashboard 日历口径（本地日期）', () => {
     expect(w.find('.week__stats').exists()).toBe(true);
     expect(w.findAll('.cal__cell--out').length).toBe(0);
 
-    // 历史入口全页只留一处：本周节奏卡头「全部历史 ›」；最近学习卡不再重复给链接
+    // 历史入口全页只留一处：本周节奏卡头「全部历史 ›」；最近学习卡已整块删除
     const historyLinks = w.findAll('a').filter((a) => a.text().includes('全部历史'));
     expect(historyLinks.length).toBe(1);
-    const recent = w.find('.recent');
-    if (recent.exists()) expect(recent.text()).not.toContain('学习记录');
+    expect(w.find('.recent').exists()).toBe(false);
   });
 });
