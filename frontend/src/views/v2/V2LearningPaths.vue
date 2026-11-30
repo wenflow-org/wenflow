@@ -136,7 +136,9 @@
               </div>
               <div class="pcard__head-right">
                 <!-- 状态徽章常驻（原型每张卡都有，1797/1808/1817）：进行中/已完成同样渲染 -->
-                <span class="pcard__badge" :class="badgeCls(card)">{{ statusLabel(card) }}</span>
+                <!-- 正常态隐身（2026-11-30）：进行中不再每卡顶一颗蓝胶囊；
+                     只有生成中 / 待重试 / 已完成才亮标签，满屏不再被重复蓝斑抢视线。 -->
+                <span v-if="card.kind !== 'ready'" class="pcard__badge" :class="badgeCls(card)">{{ statusLabel(card) }}</span>
                 <span class="pcard__more-wrap">
                   <button
                     type="button"
@@ -794,13 +796,19 @@ onBeforeUnmount(() => {
 .pcard {
   position: relative;
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--mk-radius-modal);
+  /* 学习端材质（2026-11-30）：与后台 1px 发丝线拉开档位——边框压到 50% 透明度，
+     用低透明弥散阴影托出陈列感；圆角沿用 16px 卡片档。 */
+  border: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
+  border-radius: var(--mk-radius-xl);
   padding: 16px;
   display: flex; flex-direction: column; gap: 12px;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--wf-shadow-learn);
   cursor: pointer;
-  transition: border-color var(--mk-dur-fast, 120ms) ease;
+  transition: border-color var(--mk-dur-fast, 120ms) ease, box-shadow var(--mk-dur-fast, 120ms) ease;
+}
+/* 宽屏多给 4px 呼吸；移动端档位在下方覆盖回 14/16 */
+@media (min-width: 1280px) {
+  .pcard { padding: 20px; }
 }
 .pcard:hover { border-color: color-mix(in srgb, var(--blue) 32%, var(--line)); }
 /* 生成中/失败是原型没有的两种状态：只留极淡底色与描边提示，颜色全部走 token */

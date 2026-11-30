@@ -313,6 +313,8 @@ const props = withDefaults(
     paths?: Array<{ id: string; title: string | null }>
     /** 当前路径筛选（空 = 全部路径）。由父组件负责重新请求 */
     pathId?: string | null
+    /** 「全部路径」的概念总数：下拉第一项显示「全部路径（N 个概念）」 */
+    totalConcepts?: number | null
     /** 是否渲染内置路径轨。false = 作用域已由父级（如学习者详情的页级「路径视角」）接管，
      *  此时仍可传 paths/pathId 控制取值，只是不再画一套同义控件 */
     showPathRail?: boolean
@@ -343,6 +345,7 @@ const props = withDefaults(
   {
     paths: () => [],
     pathId: null,
+    totalConcepts: null,
     showPathRail: true,
     theme: undefined,
     height: '520px',
@@ -404,11 +407,18 @@ function onCanvasSelect(node: MkGraphNode | null) {
 
 type PathOption = { value: string | null; label: string }
 
-/** 下拉恒定的第一项：全部路径（「看全貌」的出口） */
-const allPathOption = computed<PathOption>(() => ({
-  value: null,
-  label: props.paths.length > 1 ? `全部路径（${props.paths.length} 条）` : '全部路径',
-}))
+/** 下拉恒定的第一项：全部路径（「看全貌」的出口）。
+ *  2026-11-30 走查：宿主给了概念总数时优先写「全部路径（N 个概念）」；
+ *  没给（如管理端嵌入）保留原来的「N 条」口径，避免丢信息。 */
+const allPathOption = computed<PathOption>(() => {
+  const count = Number(props.totalConcepts ?? 0)
+  return {
+    value: null,
+    label: count > 0
+      ? `全部路径（${count} 个概念）`
+      : (props.paths.length > 1 ? `全部路径（${props.paths.length} 条）` : '全部路径'),
+  }
+})
 
 /** 各条路径（value 必为 id），下拉里跟在「全部路径」之后 */
 const pathOnlyOptions = computed<Array<{ value: string; label: string }>>(() => {

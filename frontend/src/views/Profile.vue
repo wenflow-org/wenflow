@@ -154,7 +154,7 @@ async function loadKpis() {
   kpiFailed.value = false
   try {
     const [sessionsRes, achievementsRes, graphRes] = await Promise.allSettled([
-      request.get('/users/me/sessions', { params: { limit: 500 } }),
+      request.get('/users/me/sessions', { params: { limit: 500, fields: 'calendar' } }),
       request.get('/achievements/all'),
       learningAPI.getConceptGraph(),
     ])

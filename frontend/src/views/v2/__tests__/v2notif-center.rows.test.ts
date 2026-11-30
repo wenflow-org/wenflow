@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
-const learning = vi.hoisted(() => ({ getPaths: vi.fn() }));
+const learning = vi.hoisted(() => ({ getPathsOverview: vi.fn() }));
 const aiTeaching = vi.hoisted(() => ({ getActiveSessions: vi.fn() }));
 const getAgentLogs = vi.hoisted(() => vi.fn());
 
@@ -62,7 +62,7 @@ describe('V2NotifCenter 通知行与默认页签', () => {
       return Promise.resolve({ data: {} });
     });
     api.post.mockResolvedValue({ data: {} });
-    learning.getPaths.mockResolvedValue([]);
+    learning.getPathsOverview.mockResolvedValue([]);
     aiTeaching.getActiveSessions.mockResolvedValue([]);
     getAgentLogs.mockResolvedValue({
       data: {
@@ -72,6 +72,14 @@ describe('V2NotifCenter 通知行与默认页签', () => {
         }]
       }
     });
+  });
+
+  it('铃铛闭合时不拉调用日志，打开面板才懒加载（每页挂载不再付 55KB/1.1s）', async () => {
+    const w = await mountCenter();
+    expect(getAgentLogs).not.toHaveBeenCalled();
+    await w.find('.nc__bell').trigger('click');
+    await flushPromises();
+    expect(getAgentLogs).toHaveBeenCalledTimes(1);
   });
 
   it('有未读通知时默认打开「通知」页签', async () => {
@@ -128,7 +136,7 @@ describe('V2NotifCenter 通知行与默认页签', () => {
   });
 
   it('路径行用主题名，内部调用次数与逐条流水不上屏', async () => {
-    learning.getPaths.mockResolvedValue([{ id: 'p1', title: '多元积分' }]);
+    learning.getPathsOverview.mockResolvedValue([{ id: 'p1', title: '多元积分' }]);
     getAgentLogs.mockResolvedValue({
       data: {
         logs: [{

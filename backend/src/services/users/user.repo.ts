@@ -66,6 +66,34 @@ export function listUserTeachingSessions(where: Prisma.teaching_sessionsWhereInp
   });
 }
 
+/** fields=calendar：学习台/学习状态/个人中心只做「日期 × 时长」聚合，读侧不需要课堂正文。 */
+export function listUserTeachingSessionsCalendar(where: Prisma.teaching_sessionsWhereInput, skip: number, take: number) {
+  return prisma.teaching_sessions.findMany({
+    where,
+    orderBy: { startTime: 'desc' },
+    skip,
+    take,
+    select: {
+      id: true,
+      taskId: true,
+      startTime: true,
+      endTime: true,
+      duration: true,
+      status: true,
+      updatedAt: true
+    }
+  });
+}
+
+/** 仅给「没有 duration 列」的会话补旧列兜底（侧表无行的老会话）。 */
+export function findTeachingSessionLegacyEstimates(ids: string[]) {
+  if (!ids.length) return Promise.resolve([]);
+  return prisma.teaching_sessions.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, messages: true, teachingState: true }
+  });
+}
+
 export function countUserTeachingSessions(where: Prisma.teaching_sessionsWhereInput) {
   return prisma.teaching_sessions.count({ where });
 }

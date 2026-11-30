@@ -144,7 +144,7 @@ describe('学习状态：读者能回答「今天该学还是该休息」', () =
     w.unmount();
   });
 
-  it('短历史下 30 天与 7 天画出不同跨度（不再被裁成同一段）', async () => {
+  it('短历史下 30 天不再铺满空轴：横轴按实际观测收紧并给出提示', async () => {
     const w = mount(V2LearningState, { global: { stubs: { 'router-link': true } } });
     await flushPromises();
 
@@ -155,11 +155,14 @@ describe('学习状态：读者能回答「今天该学还是该休息」', () =
       return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
     };
 
-    // trends() 只有 7 天数据；显式选 30 天时仍要铺满 30 天窗口
-    expect(firstLabel()).toBe(dayLabel(29));
+    // 2026-11-30 用户走查：trends() 只有 7 天数据时，30 天档不再把曲线挤到最右端；
+    // 横轴贴最早观测，并在卡内说明“已按实际范围收紧”。
+    expect(firstLabel()).toBe(dayLabel(6));
+    expect(w.find('.trend__range-note').text()).toContain('近 30 天窗口');
     await w.findAll('.seg__item')[0].trigger('click');
     await flushPromises();
     expect(firstLabel()).toBe(dayLabel(6));
+    expect(w.find('.trend__range-note').exists()).toBe(false);
     w.unmount();
   });
 });

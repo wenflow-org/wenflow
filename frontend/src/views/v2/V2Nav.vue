@@ -2,7 +2,8 @@
   <!-- ===== 顶栏：品牌居左 · 胶囊导航居中 · 操作居右（原型 2026-09-30 版 wf-appbar：桌面无侧栏）=====
        data-notitle：顶栏标题隐藏集合（学习台 + 知识图谱——页内已有可见 H1，见 script titleHidden），
        窄屏左槽亮品牌 logo 与学习台先例一致 -->
-  <header class="v2nav-bar" :data-notitle="titleHidden || undefined">
+  <header class="v2nav-bar" :class="{ 'v2nav-bar--scrolled': scrolled }" :data-notitle="titleHidden || undefined">
+    <div class="v2nav-inner">
     <div class="v2nav-bar__left">
       <!-- 返回钮放左组首位（bare/25）：原先夹在 logo 与页标题之间，无页标题的页面
            （如资料库）「‹」孤悬 logo 右侧，读不出返回语义——贴左缘才是标准返回位 -->
@@ -81,6 +82,7 @@
           </div>
         </Transition>
       </div>
+    </div>
     </div>
   </header>
 
@@ -186,6 +188,15 @@ function onMenuKeydown(e: KeyboardEvent) {
    只在量到正高度时写入，避免把移动档预留量刷成 0。 */
 const dockRef = ref<HTMLElement | null>(null);
 let dockObserver: ResizeObserver | null = null;
+
+/* 顶栏只在离开页首后浮出实底：桌面滚动在 window，窄屏滚动在 .v2-page 容器，
+   两处都监听，任何一个 scrollTop > 4 就进入 scrolled 态。 */
+const scrolled = ref(false);
+let pageScrollEl: HTMLElement | null = null;
+function updateScrolled() {
+  const pageTop = pageScrollEl?.scrollTop ?? 0;
+  scrolled.value = (window.scrollY || 0) + pageTop > 4;
+}
 function publishDockHeight() {
   const h = dockRef.value?.getBoundingClientRect().height ?? 0;
   if (h > 0) document.documentElement.style.setProperty('--v2-dock-h', `${Math.round(h * 100) / 100}px`);
@@ -275,6 +286,10 @@ onMounted(() => {
   applyTheme(readTheme() === 'dark');
   document.addEventListener('click', onDocClick);
   document.addEventListener('keydown', onKey);
+  pageScrollEl = document.querySelector<HTMLElement>('.v2-page');
+  window.addEventListener('scroll', updateScrolled, { passive: true });
+  pageScrollEl?.addEventListener('scroll', updateScrolled, { passive: true });
+  updateScrolled();
   publishDockHeight();
   /* 字号/安全区/视口宽度变化都会改变 dock 高度；ResizeObserver 在 display 切换（desktop↔narrow）
      时同样会回调，故无需自己监听 matchMedia。jsdom 无 ResizeObserver，测试里跳过。 */
@@ -287,27 +302,54 @@ onMounted(() => {
 onUnmounted(() => {
   document.removeEventListener('click', onDocClick);
   document.removeEventListener('keydown', onKey);
+  window.removeEventListener('scroll', updateScrolled);
+  pageScrollEl?.removeEventListener('scroll', updateScrolled);
+  pageScrollEl = null;
   dockObserver?.disconnect();
   dockObserver = null;
 });
 </script>
 
 <style scoped>
-/* ===== 顶栏（品牌 · 胶囊导航 · 操作）：不透明平面条，sticky 于页面滚动 =====
-   批次 D（2026-10-02）平面化：原为 rgba(255,255,255,.94) + blur(10px) 毛玻璃。
-   粘性顶栏下滚时内容从其下穿过，半透明无模糊会让文字「糊在一起」；
-   规范的材质语言是「平面 + 1px 发丝线」，分层靠线不靠模糊。
-   底色改引 --mk-surface（暗色档由 tokens.css 自动翻转，不再需要 --v2nav-bg
-   这个半透明兜底——它在暗色下曾是一层白纱）。 */
+/* ===== 顶栏：全宽透明三段式，只有中间导航进悬浮胶囊 =====
+   2026-11-30 二次走查：上一版把 logo/导航/操作一起塞进 1120px 胶囊，与正文
+   （共享 92vw / --vp-container 容器）的左右轴线脱节。现在外层全宽透明，
+   内层复用与 .v2-page > main 同一条容器 + 同档 28/14 内衬——logo 与页标题/卡片
+   左缘、头像与卡片右缘对齐；只有中间 nav 组保留白色胶囊。滚动后外层浮出实底。
+   后台顶栏不在 V2Nav 体系内，不受影响。 */
 .v2nav-bar {
   /* 吸顶 top 让位公告横幅（2026-11-21 重叠修复）：AnnouncementBanner 也是 sticky top:0
      （z-index 200 > 本栏 30），横幅展示期两者同点吸顶会叠字。横幅把实测高度写进
-     :root 的 --wf-anb-h，本栏吸顶点贴其下缘堆叠；横幅隐藏/关闭后变量清除回落 top:0。 */
+     :root 的 --wf-anb-h，本栏吸顶点贴其下缘堆叠；横幅隐藏/关闭后变量清除回落。 */
   position: sticky; top: var(--wf-anb-h, 0px); z-index: 30;
+  background: transparent;
+  border-bottom: 1px solid transparent;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+.v2nav-bar--scrolled {
+  /* 设计系统规则 18 已整体退役 backdrop-filter（合成层/长列表掉帧）。
+     没有模糊时半透明底会让下滚文字透出来（92% 实测仍能看到残影），
+     所以滚动后直接落到与画布同色的实底，只留发丝线分层。 */
+  background: var(--canvas);
+  border-bottom-color: color-mix(in srgb, var(--line) 45%, transparent);
+}
+.v2nav-inner {
+  width: 100%;
+  max-width: min(92vw, var(--vp-container, 1360px));
+  margin: 0 auto;
+  padding: 0 28px;
+  min-height: 60px;
   display: flex; align-items: center; gap: 8px;
-  padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px;
-  background: var(--mk-surface);
-  border-bottom: 1px solid var(--mk-line);
+}
+/* 与各页主列同一档内衬：1024–1100 页面收到 14px；901–1023 共享 720 列；≤900 满宽 */
+@media (max-width: 1100px) {
+  .v2nav-inner { padding-left: 14px; padding-right: 14px; }
+}
+@media (min-width: 901px) and (max-width: 1023.98px) {
+  .v2nav-inner { max-width: 720px; }
+}
+@media (max-width: 900px) {
+  .v2nav-inner { max-width: none; }
 }
 .v2nav-bar__left { display: flex; align-items: center; gap: 8px; min-width: 0; }
 /* 返回钮：44px 圆形触控（HIG 下限），仅非 tab 屏渲染 */
@@ -324,7 +366,9 @@ onUnmounted(() => {
   .v2nav-back { display: none; }
 }
 .v2nav-bar__brand { display: flex; align-items: center; flex: none; }
-.v2nav-bar__logo { height: 38px; width: auto; object-fit: contain; display: block; }
+/* 2026-11-30 走查：38px 整图里图形标只有 ~21px，和 44px 导航胶囊/头像相比偏单薄。
+   整图抬到 50px 后图形标约 27px、字标约 17px，视觉重量与右组拉平。 */
+.v2nav-bar__logo { height: 50px; width: auto; object-fit: contain; display: block; }
 .v2nav-bar__title {
   margin: 0;
   /* P3-43（设计评审）：17px 是硬编码游离字号——归 --text-lg（18px，design-system 档位），
@@ -344,6 +388,12 @@ onUnmounted(() => {
   .v2nav-topnav {
     display: flex; align-items: center; gap: 2px; flex: none;
     margin: 0 8px;
+    /* 只有这一组进白胶囊：外层透明，胶囊与 logo/头像之间留出页面轴线 */
+    padding: 4px;
+    background: var(--mk-surface);
+    border: 1px solid color-mix(in srgb, var(--mk-line) 55%, transparent);
+    border-radius: var(--wf-radius-pill);
+    box-shadow: var(--wf-shadow-raised);
   }
   .v2nav-topnav__link {
     display: flex; align-items: center; gap: 7px;
@@ -509,8 +559,8 @@ onUnmounted(() => {
   .v2nav-bar__right :deep(.nc__bell svg) { width: 19px; height: 19px; }
   /* 内圆与桌面同一档 32（2026-11-06 走查 图3）：28 只差 4px 却让同一头像在两档两种大小 */
   /* 窄屏吸顶 top 必须归零（2026-11-26 DOM 探针实测）：窄屏的滚动容器是 .v2-page，
-     公告横幅在它外面（App.vue 壳层），--wf-anb-h 在滚动容器里被重复计一次——
-     顶栏整体下移一个公告高度，公告与顶栏之间留出一条空带（390×844 实测 95px）。 */
+     公告横幅在它外面（App.vue 壳层），--wf-anb-h 在滚动容器里会被重复计一次，
+     顶栏整体下移一个公告高度。 */
   .v2-page .v2nav-bar { top: 0; }
 }
 </style>

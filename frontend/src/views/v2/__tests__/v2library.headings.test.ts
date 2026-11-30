@@ -18,10 +18,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(resolve(here, '../V2Library.vue'), 'utf8');
 
 describe('资料库章节名：脏锚点必须被收成可读标题', () => {
-  it('章节列表走 materialHeadingOf（不是直接取 anchor.heading）', () => {
-    expect(source).toContain("import { looksLikeEnglishTitle, materialHeadingOf, normalizeMaterialMarkdown } from '@/utils/materialText'");
+  it('章节列表走共享清洗器（不是直接取 anchor.heading）', () => {
+    expect(source).toContain('materialHeadingListOf');
+    expect(source).toContain('materialHeadingOf');
+    expect(source).toContain('normalizeMaterialMarkdown');
     const list = source.slice(source.indexOf('function headingListOf'), source.indexOf('function headingsOf'));
-    expect(list, '章节名没走清洗器').toContain('materialHeadingOf(raw)');
+    // 资料库与路径详情共用 materialHeadingListOf（去重/滤英文/过滤「（无标题）」都在 utils 里）
+    expect(list, '章节名没走共享清洗器').toContain('materialHeadingListOf(');
     expect(list, '直接铺 raw 会出现长行与 * 标记').not.toContain('headings.push(raw)');
   });
 

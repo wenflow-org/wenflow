@@ -76,6 +76,15 @@ const px = (v: string | null): number => {
   return Number(m[1]);
 };
 
+describe('品牌 logo：视觉重量与导航胶囊/头像拉平', () => {
+  it('整图 50px（图形标约 27、字标约 17），不再回到 38px 的单薄档', () => {
+    const logo = ruleAfter(source, '.v2nav-bar__logo {');
+    expect(px(decl(logo, 'height') || ''), 'logo 又被缩回小号').toBe(50);
+    expect(decl(logo, 'object-fit')).toBe('contain');
+    expect(decl(logo, 'display')).toBe('block');
+  });
+});
+
 describe('账户菜单：图标列与菜单头共用一条左栏', () => {
   const { descriptor, errors } = parse(source);
   const root = descriptor.template?.ast as unknown as TplNode | undefined;

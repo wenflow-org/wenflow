@@ -8,7 +8,7 @@
  *  3) 法条只在句末标点后断段——「依照本条例第十条规定」这种句中引用不许被劈开。
  */
 import { describe, expect, it } from 'vitest';
-import { dedupeMaterialRefs, looksLikeEnglishTitle, materialHeadingOf, normalizeMaterialMarkdown, stripCrawlMetadata } from '../materialText';
+import { dedupeMaterialRefs, looksLikeEnglishTitle, materialHeadingListOf, materialHeadingOf, normalizeMaterialMarkdown, stripCrawlMetadata } from '../materialText';
 
 const CRAWLED = `Institutions of Democratic Governance
 Major Law
@@ -144,5 +144,22 @@ describe('materialHeadingOf：脏锚点标题收成可读章节名', () => {
     expect(materialHeadingOf(long).endsWith('…')).toBe(true);
     expect(materialHeadingOf('').length).toBe(0);
     expect(materialHeadingOf(null).length).toBe(0);
+  });
+});
+
+describe('materialHeadingListOf：资料库与路径详情共用章节数口径', () => {
+  it('清洗、去重并滤掉英文抓取标题', () => {
+    const headings = materialHeadingListOf([
+      'Regulations Regarding the Handling of Official Documents',
+      '第一章 总则',
+      '第一章　总　　则',
+      '第二章 公文种类',
+      '（无标题）',
+    ]);
+    expect(headings).toEqual(['第一章 总则', '第二章 公文种类']);
+  });
+
+  it('中文标题一个都没有时保留原始标题（宁可英文也不空）', () => {
+    expect(materialHeadingListOf(['Chapter One', 'Chapter Two'])).toEqual(['Chapter One', 'Chapter Two']);
   });
 });

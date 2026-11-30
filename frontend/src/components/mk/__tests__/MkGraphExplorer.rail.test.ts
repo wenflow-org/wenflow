@@ -47,7 +47,7 @@ function makePaths(n: number) {
 
 function mountExplorer(extra: Record<string, unknown> = {}) {
   return mount(MkGraphExplorer, {
-    props: { nodes: NODES, edges: [], paths: makePaths(10), ...extra },
+    props: { nodes: NODES, edges: [], paths: makePaths(10), totalConcepts: 200, ...extra },
     // 下拉弹层已 Teleport 到 body；原位渲染才能按 .mk-ge__pathpick 范围断言选项
     global: { stubs: { teleport: true } },
   });
@@ -82,19 +82,26 @@ describe('MkGraphExplorer 路径切换：只有一个下拉（§5）', () => {
     w.unmount();
   });
 
-  it('10 条路径全量进下拉（全部 + 10），不再截断成「全部 + 3 + 更多」', () => {
+  it('10 条路径全量进下拉（全部 + 10），第一项写概念总数而不是路径条数', () => {
     const w = mountExplorer();
     const texts = optionTexts(w);
     expect(texts).toHaveLength(11);
-    expect(texts[0]).toBe('全部路径（10 条）');
+    expect(texts[0]).toBe('全部路径（200 个概念）');
+    expect(texts.join(' ')).not.toContain('条）');
     expect(texts).toContain('路径标题 10');
     expect(texts.join(' ')).not.toContain('更多');
     w.unmount();
   });
 
+  it('宿主没给概念总数时退回路径条数（管理端嵌入不丢信息）', () => {
+    const w = mountExplorer({ totalConcepts: null });
+    expect(optionTexts(w)[0]).toBe('全部路径（10 条）');
+    w.unmount();
+  });
+
   it('选中项回显在触发器上（全部路径 / 某条路径）', () => {
     const all = mountExplorer();
-    expect(trigger(all).text()).toContain('全部路径（10 条）');
+    expect(trigger(all).text()).toContain('全部路径（200 个概念）');
     all.unmount();
 
     const one = mountExplorer({ pathId: 'lp_8' });

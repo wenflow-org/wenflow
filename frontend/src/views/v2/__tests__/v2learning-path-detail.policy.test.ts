@@ -89,11 +89,13 @@ describe('V2LearningPathDetail 调整策略门控', () => {
     for (const key of Object.keys(routeQuery)) delete routeQuery[key];
   });
 
-  it('旧路径无 adjustmentPolicy 且有学习记录：三个场景入口全部可点', async () => {
+  it('旧路径无 adjustmentPolicy 且有学习记录：三个场景入口 + 逐条微调全部可点', async () => {
     const w = await mountDetail({ milestones: milestonesWithProgress() });
     await openDialog(w);
     const modes = w.findAll('.adjust-mode');
-    expect(modes.length).toBe(3);
+    // 2026-11-30：单条任务的增删收进调整弹窗，作为第四个手动入口。
+    expect(modes.length).toBe(4);
+    expect(modes[3].text()).toContain('逐条微调任务');
     for (const btn of modes) expect(btn.attributes('disabled')).toBeUndefined();
   });
 
@@ -174,8 +176,9 @@ describe('V2LearningPathDetail 调整历史（replanLineage）', () => {
     expect(lineageCard).toBeUndefined();
   });
 
-  it('有 lineage：折叠卡默认收起，展开后展示方式/来源/原因，源路径与当前不同才给链接', async () => {
+  it('有 lineage：折叠卡默认收起，展开后展示人话方式/时间/来源/原因，源路径不同才给链接', async () => {
     const w = await mountDetail({
+      createdAt: '2026-11-29T04:01:38.027Z',
       replanLineage: {
         sourcePathId: 'lp_prev',
         replanMode: 'overwrite',
@@ -193,22 +196,31 @@ describe('V2LearningPathDetail 调整历史（replanLineage）', () => {
     // Teleport stub 下卡片 wrapper 不会就地刷新，重新查询一次再断言展开态
     const cardAfter = w.findAll('.sidecard').find((c) => c.text().includes('调整历史'))!;
     expect(cardAfter.find('.sidecard__body').attributes('style') || '').not.toContain('none');
-    expect(card!.text()).toContain('覆盖原路径');
-    expect(card!.text()).toContain('AI 教学建议');
+    expect(card!.text()).toContain('整条路径重新生成');
+    expect(card!.text()).toContain('11月29日');
+    expect(card!.text()).toContain('根据课堂表现调整');
     expect(card!.text()).toContain('第二阶段太难');
+    expect(card!.text(), '后台审计词「覆盖原路径」又回来了').not.toContain('覆盖原路径');
     const link = card!.find('.lineage-link');
     expect(link.exists()).toBe(true);
     expect(link.attributes('to')).toBe('/learning-path/lp_prev');
   });
 
-  it('overwrite 自指（sourcePathId=当前路径）：不给「查看来源」链接', async () => {
+  it('overwrite 自指（sourcePathId=当前路径）：不给「查看来源」链接，通用重建原因不再复读', async () => {
     const w = await mountDetail({
-      replanLineage: { sourcePathId: 'lp_test', replanMode: 'overwrite', triggerSource: 'api', reason: null },
+      replanLineage: {
+        sourcePathId: 'lp_test',
+        replanMode: 'overwrite',
+        triggerSource: 'api',
+        reason: '用户选择整条重建',
+      },
     });
     const card = w.findAll('.sidecard').find((c) => c.text().includes('调整历史'));
     expect(card).toBeDefined();
     await card!.find('.sidecard__head').trigger('click');
     expect(card!.find('.lineage-link').exists()).toBe(false);
-    expect(card!.text()).not.toContain('调整原因');
+    expect(card!.text()).toContain('你在页面上调整');
+    expect(card!.text(), '通用重建原因与调整方式重复').not.toContain('调整原因');
+    expect(card!.text()).not.toContain('页面操作');
   });
 });

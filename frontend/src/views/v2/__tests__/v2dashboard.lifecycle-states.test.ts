@@ -6,7 +6,7 @@
  * 4. 刚建路未开课（active + todo 任务 → 主 CTA「开始学习」、进度条 0%、「这节课还没开始」）
  * 5. 学了半节课退出（active + in_progress + active 会话 → 主 CTA「继续学习」、进度条 50%、日历格点击跳当天学习历史）
  * 6. 学了 1 节课 / 1 天（active + 1 completed 会话 + 下一节 todo → 「连续 1 天」、今日推进到第 2 节、日历格跳当天历史）
- * 7. 整条路径学完（allPathDone → 主 CTA「查看学习记录」、隐藏「今天休息」）
+ * 7. 整条路径学完（allPathDone → 主 CTA「查看学习记录」、不再出现「今天休息」）
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -283,7 +283,7 @@ describe('学习台全生命周期状态检查', () => {
     expect(push).toHaveBeenCalled();
   });
 
-  it('7. 路径全部学完：显示「查看学习记录」，隐藏「今天休息」次入口', async () => {
+  it('7. 路径全部学完：显示「查看学习记录」，不再出现「今天休息」', async () => {
     const w = await mountDashboard({
       paths: [
         makePath({
@@ -300,6 +300,6 @@ describe('学习台全生命周期状态检查', () => {
       ],
     });
     expect(w.find('.action__actions .btn-primary').text()).toBe('查看学习记录');
-    expect(w.find('.action__rest').exists()).toBe(false);
+    expect(w.text(), '「今天休息」入口已整条删除').not.toContain('今天休息');
   });
 });

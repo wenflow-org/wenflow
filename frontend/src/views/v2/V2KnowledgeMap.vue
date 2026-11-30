@@ -13,13 +13,9 @@
         <div>
           <h1>知识图谱</h1>
         </div>
-        <!-- 自动聚焦说明（2026-11-11 走查）：此前整段是 visually-hidden——用户看到的是
-             「全部路径」却只加载了一条，属于静默改范围。现在放进标题行右侧（不额外占高度），
-             并给「查看全部路径」退回。 -->
-        <span v-if="narrowedNote" class="km__note" role="status">
-          <span>{{ narrowedNote }}</span>
-          <button type="button" class="km__note-action" :disabled="loading" @click="showAllPaths">查看全部路径</button>
-        </span>
+        <!-- 2026-11-30 走查：右上角「概念较多，已先聚焦…」解释句删除。
+             聚合/单路径的切换全部回到下方画布左上角的路径下拉（第一项即全部路径），
+             页头只保留标题，和学习台一样清爽。 -->
       </header>
 
       <!-- 卡壳（border / radius / padding 10px 10px 4px）落在内部 .mk-ge__card 上：
@@ -32,6 +28,7 @@
           :edges="edges"
           :paths="paths"
           :path-id="pathId"
+          :total-concepts="allConceptCount"
           :theme="theme"
           :loading="loading"
           :error="error"
@@ -85,12 +82,14 @@ const error = ref('')
  * fitGraphView 等比缩进画布；1280×720 的画布只有 ~335px 高，40 节点会被缩到 ~0.4 倍，
  * 而标签是屏幕像素尺寸（不随缩放变小），中心簇的概念名于是互相压住、整片不可读。
  * 24 以内单条路径的概念网在同等画布上的缩放倍率明显更高，标签碰撞随之减少；
- * 用户要看聚合图可从下拉切回「全部路径」（本页会给可见说明，不再静默改范围）。
+ * 用户要看聚合图可从下拉切回「全部路径（N 个概念）」——第一项本身就是退回入口，
+ * 页头不再写解释句。
  * 判据必须是「画布实际会画出的节点数」——孤立点并不是全都不画：有掌握度读数的孤立概念
  * 会保留（见 MkGraph.visibleNodes），只数有边的会把它漏在护栏外。
  */
 const AUTO_NARROW_CONNECTED_NODES = 24
-const narrowedNote = ref('')
+/** 「全部路径」图的概念总数：收进路径下拉第一项（不再在页头写解释句） */
+const allConceptCount = ref<number | null>(null)
 
 /** 画布实际会渲染的节点数（有边 + 有掌握度读数的孤立点；与 MkGraph.visibleNodes 同判据） */
 function connectedCount(ns: MkGraphNode[], es: MkGraphEdge[]): number {
@@ -112,6 +111,8 @@ async function load(nextPathId: string | null = pathId.value, keepLoading = fals
     nodes.value = Array.isArray(data?.nodes) ? data!.nodes! : []
     edges.value = Array.isArray(data?.edges) ? data!.edges! : []
     paths.value = Array.isArray(data?.meta?.paths) ? data!.meta!.paths! : []
+    // 「全部路径」下拉项的概念数：只在未按路径筛选时记录，自动收窄后仍保留全量口径。
+    if (nextPathId === null) allConceptCount.value = nodes.value.length
   } catch (e) {
     // 原始报错只进控制台；对外给固定人话（AP7：不把实现细节漏给用户）
     console.error('[knowledge-map] 概念图加载失败', e instanceof Error ? e.message : e)
@@ -124,21 +125,15 @@ async function load(nextPathId: string | null = pathId.value, keepLoading = fals
   }
 }
 
-/** 程序化换路径（保留说明文案） */
+/** 程序化换路径 */
 async function applyPath(value: string | null) {
   pathId.value = value
   await load(value)
 }
 
-/** 用户主动换路径：说明文案随之作废 */
+/** 用户主动换路径：切回「全部路径」也走这里 */
 function onPathChange(value: string | null) {
-  narrowedNote.value = ''
   void applyPath(value)
-}
-
-/** 说明行里的「查看全部路径」：清掉说明并重拉聚合图（不刷新页面） */
-function showAllPaths() {
-  onPathChange(null)
 }
 
 /* ---------- 三态主动作（原型 data-retry / data-new-goal） ----------
@@ -169,7 +164,7 @@ function onPractice(node?: MkGraphNode | null) {
 onMounted(async () => {
   await load(null, true)
   if (error.value) return
-  // 首次进来若「全部路径」过大，先落到最近一条路径并说明原因（用户可切回全部）
+  // 首次进来若「全部路径」过大，先落到最近一条路径；用户可切回全部。
   const first = paths.value[0]
   if (pathId.value !== null || paths.value.length < 2 || !first) {
     loading.value = false
@@ -180,8 +175,8 @@ onMounted(async () => {
     loading.value = false
     return
   }
-  // 教句「想看全貌可切回全部路径」删去（2026-11-03 真机走查）：全部路径 pill 就在下面一排
-  narrowedNote.value = `概念较多（${connected} 个），已先聚焦「${first.title ?? '最近一条路径'}」。`
+  // 首次进来若「全部路径」过大，先落到最近一条路径；用户可从画布左上角下拉
+  // 切回「全部路径（N 个概念）」，页头不再写解释句。
   await applyPath(first.id)
 })
 </script>
@@ -214,38 +209,6 @@ onMounted(async () => {
 }
 .km__head h1 { margin: 0; font-size: 22px; font-weight: 800; color: var(--ink); }
 
-/* 自动聚焦说明（2026-11-11）：标题行右侧的一行，不再占卡片上方的独立高度。
-   与标题块分开对齐（底对齐），窄屏时整行折到标题下方。 */
-.km__note {
-  margin: 0 0 1px;
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  max-width: 62%;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--muted);
-  text-align: right;
-}
-.km__note-action {
-  min-height: 32px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: var(--mk-radius-sm);
-  background: none;
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--blue-deep);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
-}
-.km__note-action:hover:not(:disabled) { text-decoration: underline; }
-.km__note-action:active:not(:disabled) { transform: scale(0.98); }
-.km__note-action:disabled { opacity: 0.55; cursor: default; }
-.km__note-action:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 /* 图卡自适应（2026-11-10 用户裁决「改成自适应」）：
    整页「导航 + 主区」两段式弹性布局，图卡直接吃掉剩余高度，不再按 DPI 推固定像素
    （100dvh − 282 这类会在 4K 缩放下差几十像素）。
@@ -380,12 +343,6 @@ onMounted(async () => {
     width: 44px;
     height: 44px;
   }
-  .km__note {
-    max-width: none;
-    width: 100%;
-    text-align: left;
-  }
-  .km__note-action { min-height: 44px; }
 }
 
 /* ===== 移动端密度（2026-09-24 / 2026-09-30 对齐原型后复核）=====

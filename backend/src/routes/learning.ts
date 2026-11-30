@@ -148,6 +148,18 @@ router.get('/paths', learningPathsPollingLimiter, async (req, res, next) => {
   }
 });
 
+/* 导航铃铛专用轻量概览：只返回 id/title/status + 生成 lifecycle。
+   铃铛在每一页挂载并 12s/60s 轮询，若复用 /paths 会拿到全部阶段任务正文（实测 290KB），
+   与页面自己的 getPaths 叠加成同页两次大请求。路由必须在 /paths/:pathId 之前注册。 */
+router.get('/paths/overview', learningPathsPollingLimiter, async (req, res, next) => {
+  try {
+    const paths = await learningService.getUserLearningPathOverview(req.user.userId);
+    res.json({ success: true, data: paths });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // 创建学习目标schema
 const createGoalSchema = z.object({
   description: z.string().min(1, '学习目标不能为空').max(4096, '学习目标不能超过 4096 字符'),

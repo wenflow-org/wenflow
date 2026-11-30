@@ -55,14 +55,6 @@
         <div class="dash__left">
           <!-- 进行中：今日行动卡 -->
           <section v-if="pageState === 'active'" class="card action">
-            <template v-if="resting">
-              <h2 class="action__title">今天休息</h2>
-              <p class="action__desc">任务与进度原样保留。</p>
-              <div class="action__footer">
-                <button type="button" class="btn-primary" @click="setResting(false)">恢复学习</button>
-              </div>
-            </template>
-            <template v-else>
               <!-- 阶段标签挪到 head 右侧单行（原型 wf-action__tag）；「来自路径」是 Vue 多出的
                    出处说明，仍留在 eyebrow 左侧、排不下时省略 -->
               <div class="action__eyebrow">
@@ -114,10 +106,6 @@
                     </button>
                     <router-link v-else :to="allPathDone ? '/user/learning-history' : '/learning-paths'" class="btn-primary">{{ allPathDone ? '查看学习记录' : '查看全部路径' }}</router-link>
                   </template>
-                  <!-- P2-22（2026-10-04 全站评审 confirmed）：「今天休息」触控 36px 低于 44px 地板，
-                       与同排 44px 主按钮并排不齐——独立 .action__rest 类补齐（不污染通用 .link-muted，
-                       本页其余 link-muted 是纯文字链，仍走 36px 紧凑带登记口径） -->
-                  <button v-if="!allPathDone" type="button" class="link-muted action__rest" @click="setResting(true)">今天休息</button>
                 </div>
               </div>
               <!-- 路径归属（2026-11-05 屏效比）：原独立的右栏路径进度卡（含标题/阶段/进度/详情链）
@@ -127,7 +115,6 @@
                 <span class="action__path-pct">整体 {{ primaryPath.percent }}%</span>
                 <router-link :to="`/learning-path/${primaryPath.id}`" class="action__path-link">路径详情 ›</router-link>
               </div>
-            </template>
           </section>
 
           <!-- 隔日小测（外部评审 P1.2，2026-11-22）：24–72h 延迟保持探针此前只有 API 没有真人
@@ -330,7 +317,7 @@
 
         <!-- 进行中路径（2026-11-29 用户定稿）：顶层只留「今日行动 + 本周节奏」两卡，
              多条并行路径收进底部全宽 3 列条；每条直接进各自当前任务。 -->
-        <section v-if="pathRail.length > 1" class="card pathrail">
+        <section v-if="pathRail.length > 1" class="card pathrail" :class="{ 'pathrail--fill': pathRail.length >= 12 }">
           <div class="card-head">
             <strong>进行中路径</strong>
             <router-link to="/learning-paths" class="link-muted">全部路径 ›</router-link>
@@ -338,8 +325,8 @@
           <!-- 列数按实际条数取 1–3：2 条路径时两卡各占一半，不留空列 -->
           <div class="pathrail__list" :style="{ '--rail-cols': String(Math.min(pathRail.length, 3)) }">
             <router-link
-              v-for="p in pathRail" :key="p.id" :to="p.to"
-              class="pathrail__item" :class="{ 'pathrail__item--on': p.current }"
+              v-for="(p, pi) in pathRail" :key="p.id" :to="p.to"
+              class="pathrail__item" :class="{ 'pathrail__item--on': p.current, 'pathrail__item--extra': pi >= 6 }"
             >
               <span class="pathrail__main">
                 <span class="pathrail__title" :title="p.title">{{ p.title }}</span>
@@ -393,19 +380,6 @@ const userStore = useUserStore();
 /* ================= 基础状态 ================= */
 const loading = ref(true);
 const tipDismissed = ref(false);
-/** 「今天休息」：持久化到 localStorage（按日期），当天刷新保留，次日自动复位 */
-const REST_KEY = 'wf_dash_resting_date';
-const resting = ref(false);
-try {
-  resting.value = localStorage.getItem(REST_KEY) === localDateKey(new Date());
-} catch { /* 隐私模式忽略 */ }
-function setResting(v: boolean) {
-  resting.value = v;
-  try {
-    if (v) localStorage.setItem(REST_KEY, localDateKey(new Date()));
-    else localStorage.removeItem(REST_KEY);
-  } catch { /* 忽略 */ }
-}
 const retrying = ref(false);
 
 const stats = ref<Record<string, any> | null>(null);
@@ -590,7 +564,11 @@ function sessionWindowDates(): { start: string; end: string } {
   return { start: localDateKey(start), end: localDateKey(end) };
 }
 async function fetchSessions(startDate: string, endDate: string) {
-  const response = await request.get('/users/me/sessions', { params: { startDate, endDate, limit: 500 } });
+  // fields=calendar：本页只用 startTime/durationMinutes 聚合热力与时长，
+  // 不再拉课堂消息/教学状态（500 条时响应从 1.86MB 降到几十 KB）
+  const response = await request.get('/users/me/sessions', {
+    params: { startDate, endDate, limit: 500, fields: 'calendar' }
+  });
   const raw: unknown = response.data ?? response;
   return (Array.isArray(raw) ? raw : []) as Array<Record<string, any>>;
 }
@@ -697,9 +675,10 @@ const pathRail = computed(() => {
         current: view.id === primaryPath.value?.id
       };
     })
-    // 当前正在推进的那条排最前：切换条默认从「你现在的课」开始读
+    // 当前正在推进的那条排最前：切换条默认从「你现在的课」开始读。
     .sort((a, b) => Number(b.current) - Number(a.current))
-    .slice(0, 6);
+    // 常规档只露 6 条；≥1800×1150 的大屏放出第 7–15 条，并让路径栏吃掉剩余高度。
+    .slice(0, 15);
 });
 
 /* 生成中轮询（2026-09-27 修复）：生成卡与提示条一直承诺「完成后自动刷新」，
@@ -1262,9 +1241,11 @@ onMounted(() => {
 /* ---------- 卡片基座 ---------- */
 .card {
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--mk-radius-modal);
-  box-shadow: var(--shadow-sm);
+  /* 学习端材质（2026-11-30）：弱化 1px 灰线框，改用低透明弥散阴影托层次；
+     后台继续用发丝线 + 平面，不与 C 端抢同一档质感。 */
+  border: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
+  border-radius: var(--mk-radius-xl);
+  box-shadow: var(--wf-shadow-learn);
 }
 .card-head { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
 /* 进行中路径：一条紧凑横栏，宽屏最多 3 列（2026-11-29 用户走查：原 auto-fit 在 1440
@@ -1281,20 +1262,20 @@ onMounted(() => {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 3px 8px;
   padding: 9px 11px;
-  border: 1px solid var(--line);
+  border: 1px solid color-mix(in srgb, var(--line) 40%, transparent);
   border-radius: var(--mk-radius-lg);
-  background: var(--surface);
+  background: color-mix(in srgb, var(--blue) 3%, var(--surface));
   color: var(--ink);
   text-decoration: none;
   transition: border-color var(--mk-dur-fast) ease, background var(--mk-dur-fast) ease;
 }
 .pathrail__item:hover {
-  border-color: color-mix(in srgb, var(--blue) 35%, var(--line));
-  background: color-mix(in srgb, var(--blue) 3%, var(--surface));
+  border-color: color-mix(in srgb, var(--blue) 30%, var(--line));
+  background: color-mix(in srgb, var(--blue) 5%, var(--surface));
 }
 .pathrail__item--on {
-  border-color: color-mix(in srgb, var(--blue) 45%, var(--line));
-  background: color-mix(in srgb, var(--blue) 4%, var(--surface));
+  border-color: color-mix(in srgb, var(--blue) 42%, var(--line));
+  background: color-mix(in srgb, var(--blue) 6%, var(--surface));
 }
 .pathrail__main { min-width: 0; display: grid; gap: 1px; }
 .pathrail__title {
@@ -1370,12 +1351,15 @@ onMounted(() => {
   background: color-mix(in srgb, var(--surface) 92%, var(--ink));
   color: var(--blue);
 }
+/* 2026-11-30 走查：原来 4px 全高蓝紫渐变竖条会撞 16px 大圆角，左上/左下像被截断。
+   改成顶部留白后的短竖条（与 eyebrow 同高），只保留状态色，不再用紫。 */
 .action::before {
-  content: ''; position: absolute; inset: 0 auto 0 0; width: 4px;
-  background: linear-gradient(180deg, var(--blue), var(--accent));
+  content: ''; position: absolute; left: 0; top: 16px; width: 3px; height: 28px;
+  border-radius: 0 var(--mk-radius-xs) var(--mk-radius-xs) 0;
+  background: var(--blue);
 }
-.action--alert::before { background: linear-gradient(180deg, var(--red), var(--amber)); }
-.action--empty::before { background: linear-gradient(180deg, var(--cyan), var(--blue)); }
+.action--alert::before { background: var(--red); }
+.action--empty::before { background: var(--cyan); }
 .action__eyebrow {
   display: flex; align-items: center; gap: 10px;
   font-size: 12px; font-weight: 800; letter-spacing: 0.06em; color: var(--blue-deep);
@@ -1557,7 +1541,7 @@ onMounted(() => {
 @media (min-width: 1024px) {
   .dash__main {
     display: grid;
-    grid-template-columns: minmax(0, 61fr) minmax(0, 39fr);
+    grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr);
     gap: 16px;
     align-items: start;
   }
@@ -1689,6 +1673,33 @@ a.btn-primary { text-decoration: none; }
   text-decoration: none; justify-self: start;
 }
 .path__detail-link:hover { text-decoration: underline; }
+.pathrail__item--extra { display: none; }
+
+/* 2026-11-30 大屏验收：常规档仍只露 6 条；≥1800×1150 放出第 7–15 条。 */
+@media (min-width: 1800px) and (min-height: 1150px) {
+  .pathrail__item--extra { display: grid; }
+  .dash__main { row-gap: 20px; padding-top: 28px; }
+  .pathrail { padding: 16px 20px; }
+}
+
+/* 2K/4K@150（≈2560×1300~1440）高视口：路径够多时让「进行中路径」吃掉剩余高度，
+   页脚继续吸底。这样既没有页脚悬空，也不会在路径条与页脚之间留下大峡谷。
+   4K@100（≥1900 高）不拉伸：15 条自然高度已够，强行铺满会让单卡过高。 */
+@media (min-width: 1800px) and (min-height: 1150px) and (max-height: 1600px) {
+  .dash__main {
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+  }
+  .pathrail--fill {
+    align-self: stretch;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .pathrail--fill .pathrail__list {
+    flex: 1;
+    grid-auto-rows: minmax(48px, 1fr);
+  }
+}
 .dash__main { width: 100%; }
 </style>
 
@@ -1805,15 +1816,4 @@ a.btn-primary { text-decoration: none; }
   }
 }
 
-/* ── P2-22（2026-10-04 全站设计评审）：「今天休息」触控 36px→44px ──────────────────
-   复核实测：移动 390 该钮 h=36.0（同排主按钮 44.0、顶差 4px），桌面 1600 反而更差
-   h=31.8——36px 的 min-height 原本只写在上面的 ≤1100 媒体查询里，媒体查询外没有兜底。
-   基础样式（媒体查询外）+ 独立 .action__rest 类补齐 inline-flex/44px/垂直居中，
-   与同排 44px 主按钮垂直对齐（.action__actions 已是 align-items:center，补高后自然对齐）；
-   置于媒体查询块之后，同特异性下按文档顺序赢过上面 .link-muted 的 36px 档。 */
-.action__rest {
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-}
 </style>

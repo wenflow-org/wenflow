@@ -29,6 +29,7 @@ const explorer = read('../../../components/mk/MkGraphExplorer.vue');
 const km = read('../V2KnowledgeMap.vue');
 const v2css = read('../v2.css');
 const state = read('../V2LearningState.vue');
+const dash = read('../V2Dashboard.vue');
 const paths = read('../V2LearningPaths.vue');
 const history = read('../V2LearningHistory.vue');
 const shell = read('../../../components/user/CapabilityShell.vue');
@@ -198,15 +199,14 @@ describe('知识图谱容器与顶距（2026-11-07 走查/二次/三次）：同
     expect(tpl.indexOf('mk-ge__side-toggle')).toBeGreaterThan(tpl.indexOf('mk-ge__side-title'));
   });
 
-  /* 2026-11-11 走查 P1：40 节点在 1280×720 的画布上被 fitGraphView 缩到 ~0.4 倍，
-     标签（屏幕像素，不随缩放变小）在中心簇互相压住。页面侧先把「过密聚合图」的默认
-     范围收窄到最近一条路径（用户仍可切回全部），并且这次必须把理由显示出来——
-     原说明是 visually-hidden，等于静默换范围。 */
-  it('过密聚合图默认聚焦单条路径：阈值收紧、说明可见、有「查看全部路径」退回', () => {
+  /* 2026-11-11 走查 P1：过密聚合图默认收窄到最近一条路径。
+     2026-11-30 再走查：页头不写「概念较多…」解释句，切回全部路径收进画布左上角路径下拉。 */
+  it('过密聚合图默认聚焦单条路径：页头不写解释句，全部路径回到下拉第一项', () => {
     expect(km, '阈值没有收紧，1280 下仍是 40 节点挤一屏').toMatch(/AUTO_NARROW_CONNECTED_NODES = 24/);
-    expect(km, '说明又变成只给读屏的隐藏文本').not.toMatch(/km__note[^>]*visually-hidden/);
-    expect(km).toContain('查看全部路径');
-    expect(km).toContain('function showAllPaths');
+    expect(km, '页头又长出了「概念较多…」解释句').not.toContain('概念较多（');
+    expect(km).not.toContain('km__note');
+    expect(km).not.toContain('function showAllPaths');
+    expect(km, '全部路径的概念数没有传给画布下拉').toContain(':total-concepts="allConceptCount"');
     /* 2026-11-29 降噪：标题下不再挂「核心概念…颜色=掌握度」说明句；
        颜色语义由摘要条的四个状态计数承担。 */
     expect(km, '标题下的说明句又回来了').not.toContain('颜色=掌握度');
@@ -251,9 +251,11 @@ describe('学习状态：单日折线图与卡头紧凑化', () => {
     expect(has(item, /font-size:\s*12px/)).toBe(true);
   });
 
-  it('PC 三张 KPI 按内容收紧靠左（不再三等分拉满 350px）', () => {
-    expect(has(ruleOf(state, '.kpis__grid'), /display:\s*flex/)).toBe(true);
-    expect(has(ruleOf(state, '.kpi'), /flex:\s*0 0 auto/)).toBe(true);
+  it('页头三合一 KPI 胶囊已删除：三个数字只在各自出处展示', () => {
+    const live = strip(state);
+    expect(live, '页头 KPI 胶囊又回来了').not.toContain('class="kpis"');
+    expect(live).not.toContain('state__head-side');
+    expect(live).not.toContain('kpiWeekDisplay');
   });
 
   it('复习清单空态落在卡头右侧，body 只在有必要时渲染', () => {
@@ -352,5 +354,44 @@ describe('学习路径页头（2026-11-07）：与知识图谱同构，空态上
        这里只锁「别写回那句」，折行本身由浏览器决定，不做像素断言。 */
     expect(paths).not.toContain('规划一个目标，问流会把它变成可执行的学习路径。');
     expect(paths).toContain('问流会把你规划的目标拆成可执行的阶段与任务，再带你逐步学下去。');
+  });
+});
+
+describe('高分屏：容器阶梯 + 学习台纵向填充（2026-11-30）', () => {
+  it('容器 1800/2200/2800 三档放宽，常规档仍保持 92vw', () => {
+    expect(v2css).toMatch(/@media \(min-width: 1800px\) \{[\s\S]*?--vp-container: 1440px/);
+    expect(v2css).toMatch(/@media \(min-width: 2200px\) \{[\s\S]*?--vp-container: 1560px/);
+    expect(v2css).toMatch(/@media \(min-width: 2800px\) \{[\s\S]*?--vp-container: 1840px/);
+    expect(v2css, '常规档 92vw 被大屏档覆盖了').toContain('max-width: min(92vw, var(--vp-container))');
+  });
+
+  it('大屏学习台最多露 15 条路径，常规档仍锁 6 条', () => {
+    expect(dash).toContain('.slice(0, 15)');
+    expect(dash).toContain("'pathrail__item--extra': pi >= 6");
+    expect(dash).toMatch(/\.pathrail__item--extra \{ display: none; \}/);
+    expect(dash).toMatch(/@media \(min-width: 1800px\) and \(min-height: 1150px\) \{[\s\S]*?\.pathrail__item--extra \{ display: grid; \}/);
+  });
+
+  it('高视口路径栏吃掉剩余高度，页脚仍吸底', () => {
+    expect(dash).toContain(':class="{ \'pathrail--fill\': pathRail.length >= 12 }"');
+    expect(dash).toMatch(/\.dash__main \{[\s\S]*?grid-template-rows: auto auto auto minmax\(0, 1fr\)/);
+    expect(dash).toMatch(/\.pathrail--fill \.pathrail__list \{[\s\S]*?grid-auto-rows: minmax\(48px, 1fr\)/);
+  });
+
+  it('goal 入口/会话在 2K/4K 同步放宽：内列 1080/1200，聊天列 960/1040', () => {
+    expect(v2css).toMatch(/@media \(min-width: 2200px\) \{[\s\S]*?\.v2-page\.goal main\.entry \.entry__hero[\s\S]*?max-width: 1080px/);
+    expect(v2css).toMatch(/@media \(min-width: 2800px\) \{[\s\S]*?\.v2-page\.goal main\.entry \.entry__hero[\s\S]*?max-width: 1200px/);
+    expect(v2css).toMatch(/@media \(min-width: 2800px\) \{[\s\S]*?\.v2-page\.goal \.work \{ max-width: 1840px; \}/);
+    expect(v2css).toMatch(/@media \(min-width: 2800px\) \{[\s\S]*?\.v2-page\.goal \.chat__scroll > \*,[\s\S]*?max-width: 1040px/);
+  });
+
+  it('双栏比例改成 1.55:1，右侧有 340px 地板，不随容器变宽漂移', () => {
+    expect(dash).toContain('grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr)');
+  });
+
+  it('大屏页脚仍吸底：不把页脚提到内容末尾造成下方空洞', () => {
+    expect(dash, '页脚吸底被移除，会悬在内容末尾').toContain('.dash__foot {');
+    expect(dash).toMatch(/\.dash__foot \{\s*margin-top: auto;/);
+    expect(dash, '又出现「页脚紧跟内容」的大屏覆盖').not.toContain('.v2-page.dash > main { flex: 0 0 auto; }');
   });
 });

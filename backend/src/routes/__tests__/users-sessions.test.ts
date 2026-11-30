@@ -155,6 +155,36 @@ describe('GET /me/sessions（学习历史：分页 + 内部会话过滤）', () 
     expect(mockLoadMessages).not.toHaveBeenCalled();
     expect(((res2.body as any).data as Array<{ durationMinutes: number }>)[0].durationMinutes).toBe(42);
   });
+
+  it('fields=calendar 只回聚合列：不下发课堂正文，也不查任务标题', async () => {
+    teachingSessionMocks.findMany.mockResolvedValue([
+      {
+        id: 'c1',
+        userId: 'user-1',
+        taskId: 't1',
+        status: 'completed',
+        duration: 25,
+        startTime: new Date('2026-11-01T03:00:00Z'),
+        endTime: new Date('2026-11-01T03:25:00Z'),
+        messages: JSON.stringify([{ role: 'assistant', content: '很长的课堂正文' }]),
+        teachingState: JSON.stringify({ pendingCheckpoint: { correctOptionIds: ['B'] } }),
+        subject: '数学',
+      },
+    ]);
+    teachingSessionMocks.count.mockResolvedValue(1);
+    const res = await callSessions({ limit: '500', fields: 'calendar' });
+    const items = (res.body as any).data as Array<Record<string, any>>;
+    expect(items).toHaveLength(1);
+    expect(items[0]).toEqual({
+      id: 'c1', taskId: 't1',
+      startTime: new Date('2026-11-01T03:00:00Z'),
+      endTime: new Date('2026-11-01T03:25:00Z'),
+      duration: 25, status: 'completed', durationMinutes: 25,
+    });
+    // 学习台/学习状态/个人中心只用日期×时长：任务标题与课堂正文都不该再进响应
+    expect(subtaskMocks.findMany).not.toHaveBeenCalled();
+    expect((res.body as any).total).toBe(1);
+  });
 });
 
 /**

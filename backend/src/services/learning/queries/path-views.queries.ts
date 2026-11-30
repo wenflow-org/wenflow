@@ -46,7 +46,30 @@ import {
   resolveTaskConcept,
 } from '../learning.helpers';
 import { extractPromptMaterials, PATH_MATERIAL_LIMITS } from '../../materials/material-prompt-projection';
+import { readRecord } from '../../materials/material-store';
 import type { PathSceneFraming, PathStageTraceItem } from '../learning.types';
+
+/** 路径详情里的资料章节数要和「资料库」同口径：
+ *  prompt sections 是切分块（一份 5 章的卷子会变 24 块），不能当章节数。
+ *  这里按 materialId 回填资料库原始锚点标题，前端用共享清洗函数去重/滤英文后计数。 */
+function attachMaterialChapterHeadings<T extends { materialId?: string | null }>(
+  materials: T[] | null,
+  userId: string | null | undefined
+): Array<T & { chapterHeadings?: string[] }> | null {
+  if (!materials) return materials;
+  const owner = String(userId || '');
+  if (!owner) return materials;
+  return materials.map((material) => {
+    const id = typeof material?.materialId === 'string' ? material.materialId : '';
+    if (!id) return material;
+    const record = readRecord(owner, id);
+    if (!record) return material;
+    const chapterHeadings = (record.anchors || [])
+      .map((anchor) => String(anchor?.heading || '').trim())
+      .filter(Boolean);
+    return { ...material, chapterHeadings };
+  });
+}
 
 export function buildPathProcessDetail(path: any) {
   const parsedTemplate = parsePathPromptTemplate(path.aiPromptTemplate || null);
@@ -677,6 +700,10 @@ export async function getLearningPath(pathId: string) {
 
     // 「预计投入」以任务分钟汇总为准（LLM 骨架期粗估仅作内部参考，见 normalizePathHoursFromTasks 说明）
     const normalized = normalizePathHoursFromTasks(pathWithActualMinutes);
+    const materials = attachMaterialChapterHeadings(
+      extractPromptMaterials(pathMaterialsNormalizedInput, PATH_MATERIAL_LIMITS),
+      path.userId
+    );
 
     return {
       ...pathWithActualMinutes,
@@ -721,7 +748,7 @@ export async function getLearningPath(pathId: string) {
       },
       // 学习者可见的资料（顶层字段，绕开 stripPathGenerationInternals 对 processDetail/aiPromptTemplate 的剥离）：
       // 前端据此渲染"这条路径长在你上传的资料上"，也让学习者能回看自己上传了什么。
-      materials: extractPromptMaterials(pathMaterialsNormalizedInput, PATH_MATERIAL_LIMITS),
+      materials,
       milestones: attachMaterialRefs(normalized.milestones),
       stages: attachMaterialRefs(normalized.milestones),
       totalStages: path.totalMilestones
@@ -732,32 +759,23 @@ export async function getLearningPath(pathId: string) {
   }
 }
 
-export async function getPathGenerationLifecycle(pathId: string, userId: string) {
-  const path = await prisma.learning_paths.findUnique({
-    where: { id: pathId },
-    select: {
-      id: true,
-      userId: true,
-      status: true,
-      aiGenerated: true,
-      aiPromptTemplate: true,
-      activeGenerationRunId: true,
-      totalMilestones: true,
-      updatedAt: true,
-      activeGenerationRun: true,
-      milestones: {
-        select: {
-          stageNumber: true,
-          subtasks: { select: { id: true, status: true } }
-        },
-        orderBy: { stageNumber: 'asc' }
-      }
-    }
-  });
+/** lifecycle 的纯计算部分：详情（单条）与概览（导航铃铛用，多条）共用同一套口径。
+ *  入参只需 lifecycle 相关列 + 每阶段任务的 id/status，不需要整条路径的展示字段。 */
+export interface PathLifecycleSource {
+  status: string | null;
+  aiGenerated: boolean;
+  aiPromptTemplate: string | null;
+  activeGenerationRunId: string | null;
+  totalMilestones: number | null;
+  updatedAt: Date;
+  activeGenerationRun: PersistedPathGenerationRun | null;
+  milestones: Array<{
+    stageNumber: number;
+    subtasks: Array<{ id: string; status: string | null }>;
+  }>;
+}
 
-  if (!path) throw new Error('学习路径不存在');
-  if (path.userId !== userId) throw new Error('无权访问此学习路径');
-
+export function buildPathGenerationLifecycleView(path: PathLifecycleSource, now = Date.now()) {
   const run = path.activeGenerationRun;
   const legacy = parsePathGenerationStatus(path.aiPromptTemplate);
   // 渐进式（批次 D）探针：_generation.progressive 标记 + 已设计阶段数（供 run 分支与返回值共用）
@@ -794,7 +812,7 @@ export async function getPathGenerationLifecycle(pathId: string, userId: string)
   // 渐进式路径的「后续阶段尚未设计」是预期状态（空里程碑不是缺陷），排除以防误报。
   const hasEmptyMilestones = !progressive
     && path.milestones.some((milestone) => milestone.subtasks.length === 0);
-  const retry = resolveGenerationRetry(path.status, legacy, run, path.updatedAt, Date.now(), hasEmptyMilestones);
+  const retry = resolveGenerationRetry(path.status, legacy, run, path.updatedAt, now, hasEmptyMilestones);
 
   let phase: 'core' | 'stage_design' | 'ready' = 'ready';
   let status: 'queued' | 'processing' | 'stale' | 'failed' | 'ready' = 'ready';
@@ -865,7 +883,9 @@ export async function getPathGenerationLifecycle(pathId: string, userId: string)
     phase,
     status,
     runId: run?.id || null,
-    heartbeatAt: run?.heartbeatAt?.toISOString?.() || legacy?.updatedAt || null,
+    // heartbeatAt 在 PersistedPathGenerationRun 上是 Date | string：只有 Date 有 toISOString，
+    // 字符串形态保持旧行为（落回 legacy / null），与 path-generation-status.buildGenerationRunStatus 同口径
+    heartbeatAt: (run?.heartbeatAt instanceof Date ? run.heartbeatAt.toISOString() : undefined) || legacy?.updatedAt || null,
     retryAllowed: retry.allowed,
     retryType: retry.retryType === 'stageDesign' ? 'stage_design' : retry.retryType,
     // 设计进度（保留既有字段名，避免破坏旧消费方）
@@ -895,18 +915,148 @@ export async function getPathGenerationLifecycle(pathId: string, userId: string)
   };
 }
 
+export async function getPathGenerationLifecycle(pathId: string, userId: string) {
+  const path = await prisma.learning_paths.findUnique({
+    where: { id: pathId },
+    select: {
+      id: true,
+      userId: true,
+      status: true,
+      aiGenerated: true,
+      aiPromptTemplate: true,
+      activeGenerationRunId: true,
+      totalMilestones: true,
+      updatedAt: true,
+      activeGenerationRun: {
+        select: {
+          id: true, phase: true, status: true, retryType: true, retryAllowed: true,
+          progress: true, completedItems: true, totalItems: true,
+          heartbeatAt: true, leaseExpiresAt: true, errorCode: true, errorMessage: true
+        }
+      },
+      milestones: {
+        select: {
+          stageNumber: true,
+          subtasks: { select: { id: true, status: true } }
+        },
+        orderBy: { stageNumber: 'asc' }
+      }
+    }
+  });
+
+  if (!path) throw new Error('学习路径不存在');
+  if (path.userId !== userId) throw new Error('无权访问此学习路径');
+
+  return buildPathGenerationLifecycleView(path);
+}
+
+/** 导航铃铛的「生成中」信号只消费 id/title/lifecycle。
+ *  此前铃铛直接调整表 /learning/paths（290KB、含全部阶段任务正文），
+ *  且与页面自己的 getPaths 叠加成同页两次大请求；这里给出一条只取
+ *  lifecycle 所需列的轻量查询（阶段只取任务 id/status）。 */
+export async function getUserLearningPathOverview(userId: string) {
+  try {
+    const paths = await prisma.learning_paths.findMany({
+      where: { userId, status: { not: 'archived' } },
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        aiGenerated: true,
+        aiPromptTemplate: true,
+        activeGenerationRunId: true,
+        totalMilestones: true,
+        updatedAt: true,
+        activeGenerationRun: {
+        select: {
+          id: true, phase: true, status: true, retryType: true, retryAllowed: true,
+          progress: true, completedItems: true, totalItems: true,
+          heartbeatAt: true, leaseExpiresAt: true, errorCode: true, errorMessage: true
+        }
+      },
+        milestones: {
+          select: {
+            stageNumber: true,
+            subtasks: { select: { id: true, status: true } }
+          },
+          orderBy: { stageNumber: 'asc' }
+        }
+      },
+      orderBy: { createdAt: 'desc' }
+    });
+
+    return paths.map((path) => ({
+      id: path.id,
+      title: path.title,
+      status: path.status,
+      generationLifecycle: buildPathGenerationLifecycleView(path)
+    }));
+  } catch (error) {
+    logger.error('获取用户学习路径概览失败:', error);
+    throw error;
+  }
+}
+
 export async function getUserLearningPaths(userId: string) {
   try {
     const paths = await prisma.learning_paths.findMany({
       // 已下线（archived）是内容治理状态：从学习端列表隐去，管理员在后台「已下线」里仍可见可恢复
       where: { userId, status: { not: 'archived' } },
-      include: {
-        activeGenerationRun: true,
+      /* 列表/看板/学习状态只消费「阶段标题 + 任务状态/完成时间/预计分钟」。
+         此前 include 全列把每个任务的 description / acceptanceCriteria / 学习目标等
+         一起下发，单次列表实测 284KB；这里显式选列表所需列，压缩到原先的零头。 */
+      select: {
+        id: true,
+        userId: true,
+        title: true,
+        name: true,
+        description: true,
+        subject: true,
+        status: true,
+        difficulty: true,
+        estimatedHours: true,
+        totalMilestones: true,
+        completedMilestones: true,
+        aiGenerated: true,
+        aiPromptTemplate: true,
+        createdAt: true,
+        updatedAt: true,
+        deadline: true,
+        deadlineText: true,
+        replanMode: true,
+        replanReason: true,
+        replanTriggerSource: true,
+        sourcePathId: true,
+        activeGenerationRunId: true,
+        activeGenerationRun: {
+        select: {
+          id: true, phase: true, status: true, retryType: true, retryAllowed: true,
+          progress: true, completedItems: true, totalItems: true,
+          heartbeatAt: true, leaseExpiresAt: true, errorCode: true, errorMessage: true
+        }
+      },
         milestones: {
           orderBy: { stageNumber: 'asc' },
-          include: {
+          select: {
+            id: true,
+            stageNumber: true,
+            title: true,
+            goal: true,
+            estimatedHours: true,
+            status: true,
+            order: true,
+            coreConceptId: true,
+            coreConceptName: true,
             subtasks: {
-              orderBy: { order: 'asc' }
+              orderBy: { order: 'asc' },
+              select: {
+                id: true,
+                title: true,
+                status: true,
+                estimatedMinutes: true,
+                completedAt: true,
+                order: true
+              }
             }
           }
         }
@@ -938,10 +1088,10 @@ export async function getUserLearningPaths(userId: string) {
         summary: parsePathSummary(path.aiPromptTemplate),
         generationStatus: accessState.generationStatus,
         generationRun: buildGenerationRunStatus(path.activeGenerationRun),
-        sceneSummary: getPathSceneSummary(path.aiPromptTemplate, normalized.milestones),
-        cognitiveDesign: parsePathCognitiveDesign(path.aiPromptTemplate),
+        /* sceneSummary / cognitiveDesign / adjustmentEvidence 只有路径详情页消费，
+           列表/看板/学习状态用不到。此前一并组装并下发（单次列表约 40KB），
+           还多解析三遍同一份模板；详情页仍由 getLearningPath 完整返回。 */
         adjustmentPolicy: parsePathAdjustmentPolicy(path.aiPromptTemplate),
-        adjustmentEvidence: parsePathAdjustmentEvidence(path.aiPromptTemplate),
         canStartLearning: accessState.canStartLearning,
         learningBlockedReason: accessState.learningBlockedReason,
         replanLineage: {
@@ -1065,15 +1215,18 @@ export async function getTaskById(taskId: string, userId?: string) {
 export async function getLearningStats(userId: string) {
   try {
     const user = await prisma.users.findUnique({
-      where: { id: userId }
+      where: { id: userId },
+      select: { id: true, name: true, xp: true }
     });
 
     if (!user) {
       throw new Error('用户不存在');
     }
 
+    // 统计只需要状态与预计分钟；此前 select 全表列会把每条任务的正文/验收标准一起读出来
     const subtasks = await prisma.subtasks.findMany({
-      where: { userId }
+      where: { userId },
+      select: { status: true, estimatedMinutes: true }
     });
 
     const totalPaths = await prisma.learning_paths.count({
@@ -1100,19 +1253,35 @@ export async function getLearningStats(userId: string) {
         duration: true,
         startTime: true,
         endTime: true,
-        // 未结束会话（active/paused）的时长需按活跃时长估算，见
-        // normalizeSessionDurationMinutes（走查 P9）；messages 大列已侧表化，
-        // 下方经 store 批量水合（直读热表大列实测拖慢全表扫描）
         status: true,
-        // messages 保留作回退源（侧表无行的老会话）；2026-10-01 侧表化清理后仅侧表有行的会话已置 NULL
-        messages: true,
-        teachingState: true,
         updatedAt: true,
       },
     });
-    // messages 大列侧表化：store 批量权威读水合（无侧表行 → []，与「无消息=0」口径一致）
-    const messagesById = await loadTeachingMessagesForIds(sessions.map((s) => s.id));
-    const hydrated = sessions.map((s) => ({ ...s, messages: messagesById.get(s.id) ?? s.messages }));
+    /* 只有「没有 duration 列」的会话才需要按活跃时长估算（normalize 第 3 档）。
+       之前把全部会话的 messages/teachingState 两个大列都读出来再水合，全表统计为此多读
+       一大批正文。现在只对少量待估会话补水合消息 + teachingState；旧列仅在侧表无行时兜底。 */
+    const needEstimateIds = sessions
+      .filter((session) => !(Number(session.duration) > 0))
+      .map((session) => session.id);
+    const [messagesById, estimateRows] = needEstimateIds.length
+      ? await Promise.all([
+          loadTeachingMessagesForIds(needEstimateIds),
+          prisma.teaching_sessions.findMany({
+            where: { id: { in: needEstimateIds } },
+            select: { id: true, messages: true, teachingState: true },
+          }),
+        ])
+      : [new Map<string, unknown>(), [] as Array<{ id: string; messages: string | null; teachingState: string | null }>];
+    const estimateById = new Map(estimateRows.map((row) => [row.id, row]));
+    const hydrated = sessions.map((session) => {
+      if (Number(session.duration) > 0) return session;
+      const legacy = estimateById.get(session.id);
+      return {
+        ...session,
+        messages: messagesById.get(session.id) ?? legacy?.messages ?? null,
+        teachingState: legacy?.teachingState ?? null,
+      };
+    });
     const totalMinutes = hydrated.reduce((sum, session) => sum + normalizeSessionDurationMinutes(session), 0);
     const activeLearningDays = new Set(
       sessions.map((session) => dayKeyOf(session.startTime))
