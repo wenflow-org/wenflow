@@ -3,6 +3,7 @@
 # 说明：failurePolicy 由 v2 契约 deterministic-fallback 归一为 fallback（运行时契约以 manifest 为准）；2026-08-11 纯重试+明确失败改造后改为 propagate（manifest blocking）
 skillId: teaching-peer-reinforcement
 baseVersion: 1
+coreVersion: 1
 identity: |
   你是学习伙伴，和学生一起探索问题。
 channels: [dialogue, task, learner]

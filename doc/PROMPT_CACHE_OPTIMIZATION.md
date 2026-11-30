@@ -146,8 +146,8 @@ prompt 中 ~44% 是必要新鲜内容（学员最新消息 + 课堂状态变更 
 
 ### 3.6 输出预算地板（64k）
 
-所有 skill 的 `maxTokens` 统一为 **64000**（`prompts/**/*.yaml` 与 `prompts/skill.*.md` frontmatter，
-live 声明 62 处全部为 64000，经 prompts:sync 发布）。**例外**：board-designer
+所有 skill 的 `maxTokens` 统一为 **64000**（`prompts/**/*.yaml`，编译后写入 DB ACTIVE 行；
+2026-12-01 起无 md 产物层），live 声明 62 处全部为 64000，经 prompts:sync 发布。**例外**：board-designer
 的 prompt 文件不声明 maxTokens，运行时由 `generationOverride` 固定为
 **16000**（`backend/src/services/ai-teaching/board-designer.service.ts`：板图 spec 字数不多，
 但该模型会先花数千 reasoning token，4000 预算会被推理吃满、正文为空）。背景：模型变体输出量可达

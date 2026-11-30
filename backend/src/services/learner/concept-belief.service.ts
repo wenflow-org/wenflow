@@ -2,7 +2,9 @@
  * 概念信念服务（Slice 3a）：零训练、可配置参数的 BKT 时序更新。
  *
  * 设计约束（doc/LEARNER_STATE_REVIEW_DESIGN.md §6）：不训练模型。
- * - 观测来自 LLM 诊断（profile-state-review 的 conceptAssessments.observed：mastered|not）
+ * - 观测来自 truth-discovery 融合后的判定（LearnerStateReviewService）：LLM 诊断
+ *   （profile-state-review 的 conceptAssessments）与**代码裁决锚题**等多源主张按来源权重融合
+ *   （code_judged 0.95 > llm_inference 0.50），代码裁决优先、LLM 不静默覆盖；无证据的概念不产生观测
  * - 代码用 BKT 公式做时序信念更新（4 个可配置标量，按需分档）
  * - 落 `learner_projections`（scope='beliefs'），按 (userId, pathId) 幂等
  *

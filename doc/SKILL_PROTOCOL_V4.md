@@ -8,7 +8,7 @@
 
 ### 1.1 四条基本原则
 
-1. **核心文件是源代码，prompt 是编译产物。** 业务逻辑的唯一真相源（SSOT）是每个 skill 一份的 `core.yaml`；运行时 prompt 由编译链生成，人工不直接编辑线上 prompt。
+1. **核心文件是源代码，prompt 是编译结果。** 业务逻辑的唯一真相源（SSOT）是每个 skill 一份的 `core.yaml`；运行时 prompt 由编译链在**内存**生成（2026-12-01 起不再落盘 `skill.<id>.md`），人工不直接编辑线上 prompt。
 2. **大模型是状态归约器（Reducer）。** 每次请求无状态：平台注入全量旧状态与新输入，模型计算当轮输出。模型不依赖历史消息维持状态；历史对话经 dialogue 池注入，仅用于语境理解。
 3. **控制面与数据面分离。** 控制面 = 核心文件（运营编辑业务要素）；数据面 = 材料池组装、状态机流转、解析校验、状态合并（平台代码）。两面之间只经编译链连接。
 4. **字段数据通过功能描述实现。** 字段表的功能描述列不是注释，是模型产出该字段内容的指令本身。
@@ -30,7 +30,8 @@
 
 ```yaml
 skillId: string              # 必填，与注册表一致
-baseVersion: integer         # 必填，反向提取自哪个 prompt 版本；编译产物登记为 baseVersion+1 起
+baseVersion: integer         # 必填，反向提取自哪个 prompt 版本
+coreVersion: integer         # 可选，发布流水号（发布/回滚时回写本文件；不参与 coreHash）
 identity: string             # 必填，角色定位与能力边界，纯文本
 channels: [池名, ...]        # 必填，§3 六池子集，至少一个
 stateAdvance: boolean        # 可选，默认 false；为 true 表示执行规则中含 stage 推进时机描述
@@ -205,7 +206,7 @@ state 与 evidence 的分界：**当前值归 state，历史轨迹归 evidence**
 
 ## 4. 编译链
 
-### 4.1 编译产物结构（五块模板，唯一合法结构）
+### 4.1 编译产物结构（五块模板，唯一合法结构；编译在内存发生，不落盘）
 
 ```markdown
 ---
@@ -332,8 +333,8 @@ type SkillResult = {
 
 - 全部核心文件（含 semantic-freeze-judge；以 `prompts/core/` 实际文件数为准）登记为基准 v1（baseVersion=1）。
 - 每次编译发布产生新版本（agent_prompts 同 agentId 多行，version 递增，单 ACTIVE）。
-- 编译产物行必须携带 `coreHash` 与 `coreVersion`（新增列）。
-- **回滚 = 目标历史版本置 ACTIVE、其余置 ARCHIVED**，不需要重新编译。
+- DB ACTIVE 行携带 `coreHash` 与 `coreVersion`；`coreVersion` 同时回写 `core.yaml`（文件自描述，发布流水号不参与哈希）。
+- **回滚 = 目标历史版本置 ACTIVE、其余置 ARCHIVED**，并恢复对应 core.yaml 快照（含 coreVersion）。
 
 ### 6.2 漂移检测（分级执法）
 
@@ -365,7 +366,7 @@ coreHash 写入侧 = 编译发布流程（与 sourceHash 同批落库）；判�
 |---|---|
 | 核心文件 | `prompts/core/<skillId>.yaml`，业务逻辑 SSOT，唯一人工编辑入口 |
 | 编排文件 | `prompts/orchestration/<stage>.yaml`，字段路由域的声明源（§2.6，数据面配置） |
-| 编译产物 / Runtime Prompt | 编译链生成的五块结构 prompt，模型唯一读取文本 |
+| 编译结果 / Runtime Prompt | 编译链在内存生成的五块结构 prompt，模型唯一读取文本（2026-12-01 起无 md 产物文件） |
 | 材料池 | §3 定义的六类标准化输入 |
 | 字段表 | 核心文件 fields / 产物"输出字段"块，三要素：名称·类型·功能描述 |
 | 当轮字段 | `turn: true` 字段，当次消费即弃 |

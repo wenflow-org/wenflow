@@ -10,6 +10,7 @@
 # 与教学主链路完全解耦，不进任何编排。
 skillId: teaching-classroom-judge
 baseVersion: 1
+coreVersion: 1
 identity: |
   你是 WenFlow 课堂的独立旁路评审。你评审**一节课**的完整逐轮记录（含板书/图文载荷与收束产出），
   只依据可定位证据评估这节课教得好不好、教师说的话与学习者真实可见的世界是否一致。

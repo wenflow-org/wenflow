@@ -11,7 +11,8 @@
  *   只作为降档理由（累了就别再上强度），不区分是哪条路径把它推高的；
  * - **知识证据**：脆弱/挣扎概念、前置缺口 —— 缺基础就该降档。
  *
- * 升档更保守：要求**没有任何降档理由**，且课内状态明确"有余力"。降档最多 1 档（受 D_floor 口径约束），升档最多 1 档。
+ * 升档只认**独立成功率带**（带了判定时，见 decideTaskDifficulty 的「升档只认独立传感器」）；
+ * 只有未接传感器的调用方才走保守的自评兼容路径（canIncrease）。降档最多 1 档（受 D_floor 口径约束），升档最多 1 档。
  */
 import type { LearnerLearningControlState } from '../../agents/profile-learner-model-agent/types';
 import { classifyLoad } from '../learning/learning-load-verdict';
@@ -76,7 +77,10 @@ export interface TaskDifficultyInput {
   recentFrustrationStreak?: number | null;
   /**
    * 独立成功率带判定（2026-09-17，§7 P1-1）：来自**代码裁决**的检查点结果
-   * （`resolveSuccessBandVerdict`）。缺省 = 无独立样本 → 走旧的 canIncrease 口径（行为不变）。
+   * （`resolveSuccessBandVerdict`）。
+   * - **提供了判定**（含样本不足的 hold）⇒ 升档只认带：hold / downgrade 都不升档（带内是死区、样本不足是「先测量再控制」）；
+   * - 未提供（undefined / null）⇒ 调用方没接传感器，才走旧的 canIncrease 自评兼容路径。
+   *   接了传感器的调用方读失败时应显式给一个 `sample: 0` 的 hold，而不是传 null——传 null 等于放开自评升档。
    */
   successBand?: { action: 'downgrade' | 'hold' | 'upgrade'; rate: number | null; sample: number } | null;
 }
@@ -249,7 +253,7 @@ function collectReasons(
 }
 
 /**
- * 升档资格：**有余力**才升。要求
+ * 升档资格（**兼容路径**）：**有余力**才升。要求
  * ① 上限允许（`challengeLevelCap === 'high'`——它本身已蕴含"节奏可推、负荷有余"，故不再重复判 paceMode/ktl/lf，
  *    否则是同一份证据被算两次、并把升档口收窄到几乎打不开）；
  * ② 上一节课不紧绷（`lesson.lss <= 4`）；
@@ -257,6 +261,10 @@ function collectReasons(
  *
  * #59/#60 第 6 条：旧口径「任何理由都取消资格」让 fragile（几乎恒大于 0）把升档口焊死；
  * 现在普通 fragile/struggling 只留痕给模型做支架，不再作为升档否决项。
+ *
+ * ⚠ 2026-11-30 起**只在调用方未提供成功率带时生效**：①② 两个条件都派生自 wrapup 模型对课堂的自评
+ * （cap←paceMode←LSS/ACWR 档位、lss），不是独立观测——与本文件对情感信号的纪律一致
+ * （「软传感器不得作为升档依据」），接了传感器的调用方不得走这里升档。
  */
 function canIncrease(
   input: TaskDifficultyInput,
@@ -279,6 +287,15 @@ export function decideTaskDifficulty(input: TaskDifficultyInput): TaskDifficulty
   const reasons = collectReasons(input, lesson, lessonProvided);
   // 独立成功率带（§7 P1-1）：低于带 → 降档理由；高于带 → 升档理由（带是主指标）
   const bandAction = input.successBand?.action ?? 'hold';
+  /**
+   * 升档只认独立传感器（2026-11-30，外部评审风险 #1「升档支路自证回路」）：
+   * 调用方提供了带裁决 ⇒ 升档只来自 `bandAction === 'upgrade'`。带内 / 样本不足的 hold 是死区与
+   * 「先测量再控制」——此前 hold 会继续落入 canIncrease，而 canIncrease 的两个条件
+   * （`challengeLevelCap === 'high'`、`lesson.lss <= 4`）都派生自 wrapup 模型对课堂的自评，
+   * 等于「刹车独立、油门由自评派生」；新学习者（代码裁决样本 < 下限）更是只有这一条升档路径。
+   * 未提供带裁决（undefined / null：离线脚本、不接传感器的调用方）才保留 canIncrease 兼容路径。
+   */
+  const bandEvaluated = Boolean(input.successBand);
   if (bandAction === 'downgrade') reasons.push('success_rate_below_band');
   if (bandAction === 'upgrade') reasons.push('success_rate_above_band');
   // 只有负荷类理由降档（知识类只挡升档）；合计最多 -1——与 D_FLOOR_MAX_DROP=1 的地板口径一致，
@@ -292,7 +309,7 @@ export function decideTaskDifficulty(input: TaskDifficultyInput): TaskDifficulty
     // 带高于上沿 = 太容易：直接升一档，**不再**要求"无任何理由 + cap=high"同时成立
     // （旧口径正是"只有刹车没有油门"的来源，审计 §4.2(2)）。安全仍由 ceiling 封顶兜底。
     delta = frustrationActive ? 0 : 1;
-  } else if (canIncrease(
+  } else if (!bandEvaluated && canIncrease(
     input,
     lesson,
     reasons.filter((reason) => reason !== 'success_rate_above_band'),

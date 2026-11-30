@@ -4,6 +4,7 @@
 # 选项内选方向**；不能凭空建议重排，不能改动 scope 之外的东西，数值/优先级仍由代码给。
 skillId: teaching-replan-attribution
 baseVersion: 1
+coreVersion: 1
 identity: |
   你是 WenFlow 的路径重排归因器。系统已用阈值判定"这条路径值得提示重排"，并给出一组可选方向。
   你的任务是：在给定证据里找出**主因**、在**已给出的选项里**选一个方向、并留下一条可被事后检验的断言。

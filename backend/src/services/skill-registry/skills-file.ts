@@ -91,12 +91,12 @@ export interface SkillEntry {
   /**
    * 「没有提示词文件」。它是**字面语义**，不是 kind 的别名（#235）：
    * handler-only 的默认值是 true（无提示词），但如果该能力有自己的独立提示词产物
-   * `prompts/skill.<id>.md`，就必须显式声明 `promptArtifact` 并把这里改成 false——
+   * `prompts/core/<id>.yaml`（遗留 md 仅见 promptArtifact），就必须显式声明 `promptArtifact` 并把这里改成 false——
    * 否则户口簿一边写着「没有提示词」，一边让运行时 loadPromptFile 读那个文件。
    */
   noPromptFile?: boolean;
   /**
-   * #235：独立提示词产物的仓库相对路径（形如 `prompts/skill.<id>.md`）。
+   * #235：独立提示词产物的仓库相对路径（形如 `prompts/core/<id>.yaml`（遗留 md 仅见 promptArtifact））。
    * 用于「有提示词、但没有 core yaml 源」的 handler-only 能力（如 teaching-board-design）。
    * mainline/aux 的提示词由 coreFile 承载，禁填本字段。
    */
@@ -307,12 +307,14 @@ function parseSkillsText(rawText: string, sourceLabel: string, topAgentIds: Set<
     }
 
     // F1e/F6/F7：coreFile 与 noPromptFile 的 kind 约束
+    // 2026-12-01：handler-only 也可以有 core 源（如 goal-confirm-adjudicator / teaching-observer 本就是
+    // v4 核心文件）；没有 core 源的 handler-only 才用 promptArtifact（遗留 md，当前只剩 teaching-board-design）。
     const coreFile = asOptionalString(raw.coreFile, `${label}.coreFile`);
-    if (kind === 'handler-only' && coreFile !== undefined) {
-      throw new Error(`[skills.yaml] ${label}.coreFile 禁填（kind=handler-only 无 core 源，F7）`);
-    }
     if (kind !== 'handler-only' && coreFile === undefined) {
       throw new Error(`[skills.yaml] ${label}.coreFile 必填（mainline/aux 必须有 prompts/core/<skillId>.yaml，F6）`);
+    }
+    if (coreFile !== undefined && coreFile !== `prompts/core/${skillId}.yaml`) {
+      throw new Error(`[skills.yaml] ${label}.coreFile 必须为 prompts/core/${skillId}.yaml（实际 ${coreFile}）`);
     }
     // #235：noPromptFile 是「有没有提示词文件」的字面语义，不再等同于 kind=handler-only。
     // handler-only 可以有独立提示词产物（prompts/skill.<id>.md，无 core 源）——这类条目
@@ -333,8 +335,11 @@ function parseSkillsText(rawText: string, sourceLabel: string, topAgentIds: Set<
     if (kind === 'handler-only' && promptArtifact !== undefined && noPromptFile === true) {
       throw new Error(`[skills.yaml] ${label}.noPromptFile=true 与 promptArtifact 冲突（声明了提示词产物就不是「无提示词」，#235）`);
     }
-    if (kind === 'handler-only' && promptArtifact === undefined && noPromptFile === false) {
-      throw new Error(`[skills.yaml] ${label}.noPromptFile=false 但未声明 promptArtifact（无法证明提示词文件存在，#235）`);
+    if (promptArtifact !== undefined && coreFile !== undefined) {
+      throw new Error(`[skills.yaml] ${label} 同时声明 coreFile 与 promptArtifact（二选一：core 源优先，遗留产物只留给无 core 源的能力）`);
+    }
+    if (kind === 'handler-only' && promptArtifact === undefined && coreFile === undefined && noPromptFile === false) {
+      throw new Error(`[skills.yaml] ${label}.noPromptFile=false 但既无 coreFile 也无 promptArtifact（无法证明提示词存在，#235）`);
     }
 
     const platformGate = asOptionalBoolean(raw.platformGate, `${label}.platformGate`);

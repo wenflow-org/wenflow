@@ -40,6 +40,8 @@ import {
   EXIT,
   F1B_DEFAULTS,
   FrozenExamError,
+  CHECKPOINT_FALLBACK_WARN_AT,
+  CONDITION_OPTIONAL_FALLBACK_RATE,
   PATTERNS,
   PRIMARY_PATTERN,
   aggregateArm,
@@ -54,6 +56,7 @@ import {
   rateFraction,
   ratePct,
   readArmSummary,
+  roundTo,
   verifyFrozenSet,
 } from './frozen-exam-core.mjs';
 
@@ -336,6 +339,13 @@ function fmtRate(block) {
   return block.rate == null ? '—' : `${block.rate}%（${block.hits}/${block.total}）`;
 }
 
+/** 条件清单里的检查点兜底作答率：「没写」「写了 null」「写了数值」是三种事实，分开显示 */
+function fmtFallbackRate(conditions) {
+  if (!Object.prototype.hasOwnProperty.call(conditions, CONDITION_OPTIONAL_FALLBACK_RATE)) return '未填写';
+  const rate = conditions[CONDITION_OPTIONAL_FALLBACK_RATE];
+  return rate === null ? '未统计(null)' : `${roundTo(rate, 3)}`;
+}
+
 function renderVerifyReport(frozenDir, result) {
   const lines = [`冻结集完整性校验（${path.relative(REPO_ROOT, frozenDir) || frozenDir}）`];
   lines.push(`  逐文件 sha256：校验 ${result.checked} 个文件`);
@@ -474,6 +484,7 @@ function runCompare(opts) {
           rows: comparison.rows,
           pairing: comparison.pairing,
           notes,
+          warnings: conditionCheck.warnings,
           arms: {
             a: { label: a.label, source: a.source, arms: a.arms, ...a.aggregate },
             b: { label: b.label, source: b.source, arms: b.arms, ...b.aggregate },
@@ -494,6 +505,11 @@ function runCompare(opts) {
       `  生成参数：temperature=${conditionsA.temperature} topP=${conditionsA.topP} maxTokens=${conditionsA.maxTokens}` +
         ` seed=${conditionsA.seed} k=${conditionsA.k} 覆盖 A=${conditionsA.coverage}/B=${conditionsB.coverage}`,
     );
+    console.log(
+      `  检查点兜底作答率：A=${fmtFallbackRate(conditionsA)} / B=${fmtFallbackRate(conditionsB)}` +
+        `（可选字段 ${CONDITION_OPTIONAL_FALLBACK_RATE}；> ${CHECKPOINT_FALLBACK_WARN_AT} 标 WARN）`,
+    );
+    for (const warning of conditionCheck.warnings) console.log(`  ⚠ [${warning.code}] ${warning.detail}`);
     console.log(`  处理变量：${conditionCheck.differing.join(' + ')}`);
     if (a.skipped.length || b.skipped.length) {
       console.log(`  已跳过非 verdict json ${a.skipped.length + b.skipped.length} 个（--skip-unknown）`);
@@ -503,7 +519,7 @@ function runCompare(opts) {
     fs.mkdirSync(path.dirname(path.resolve(opts.out)), { recursive: true });
     fs.writeFileSync(
       opts.out,
-      JSON.stringify({ mode: 'compare', protocol: PROTOCOL_REF, judgeVersion, frozenVerified: true, conditions, f1b: decision, rows: comparison.rows, pairing: comparison.pairing, notes, arms: { a: a.aggregate, b: b.aggregate } }, null, 2),
+      JSON.stringify({ mode: 'compare', protocol: PROTOCOL_REF, judgeVersion, frozenVerified: true, conditions, f1b: decision, rows: comparison.rows, pairing: comparison.pairing, notes, warnings: conditionCheck.warnings, arms: { a: a.aggregate, b: b.aggregate } }, null, 2),
       'utf8',
     );
     console.log(`对照结果已写出：${opts.out}`);
@@ -666,6 +682,28 @@ function runSelftest() {
     const same = compareConditionManifests(cond(), cond());
     assertEq(same.ok, false, 'same ok');
     assertEq(same.problems.map((p) => p.code).join(','), 'NO_TREATMENT', 'same codes');
+  });
+
+  check('normalizeConditionManifest：可选 checkpointFallbackRate——合法值保留、越界/非数拒绝、缺省不补键', () => {
+    const field = CONDITION_OPTIONAL_FALLBACK_RATE;
+    assertEq(normalizeConditionManifest(cond({ [field]: 0.25 }), 'A')[field], 0.25, '合法值保留');
+    assertEq(normalizeConditionManifest(cond({ [field]: null }), 'A')[field], null, '显式 null 保留');
+    assertEq(
+      Object.prototype.hasOwnProperty.call(normalizeConditionManifest(cond(), 'A'), field),
+      false,
+      '缺省不补键（「没写」≠「写了 null」）',
+    );
+    assertThrows(() => normalizeConditionManifest(cond({ [field]: 1.2 }), 'A'), 'CONDITION_SHAPE', '兜底率越界');
+    assertThrows(() => normalizeConditionManifest(cond({ [field]: '3%' }), 'A'), 'CONDITION_SHAPE', '兜底率非数');
+  });
+
+  check('compareConditionManifests：兜底作答率过高只标 WARN，不影响可比性', () => {
+    const field = CONDITION_OPTIONAL_FALLBACK_RATE;
+    const res = compareConditionManifests(cond({ [field]: 0.3 }), cond({ promptHash: 'b', [field]: 0.05 }));
+    assertEq(res.ok, true, 'ok 不受兜底率影响');
+    assertEq(res.warnings.map((w) => w.code).join(','), 'CHECKPOINT_FALLBACK_HIGH', 'warn codes');
+    const quiet = compareConditionManifests(cond(), cond({ promptHash: 'b' }));
+    assertEq(quiet.warnings.length, 0, '未填写 / 未超阈值 → 无告警');
   });
 
   // --- 聚合与判定 ---

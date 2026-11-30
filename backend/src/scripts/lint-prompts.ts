@@ -1,6 +1,6 @@
 import * as path from 'path'
 import { parsePromptSchema, lintPromptSchema, Archetype } from '../services/prompt-schema'
-import { scanPromptFiles, type PromptFile } from '../composers/prompt-files/loader'
+import { loadAllPromptFilesWithDiagnostics, type PromptFile } from '../composers/prompt-files/loader'
 import { lintDeclaredSkillPromptContract } from '../services/skill-prompt-contract'
 import { normalizeRuntimeContract } from '../services/prompt-lab/runtime-contract'
 import { checkFiveBlockBody, checkFieldFreeze, type GateIssue } from '../services/prompt-lab/core-compiler'
@@ -12,8 +12,8 @@ interface LintIssue {
   message: string
 }
 
-const PROMPTS_DIR = path.resolve(__dirname, '../../../prompts')
-const scan = scanPromptFiles(PROMPTS_DIR)
+// 2026-11-30 权威源切到 core.yaml：lint 跑内存编译结果（与发布快照逐字一致），不再读盘上产物
+const scan = loadAllPromptFilesWithDiagnostics()
 let compliantCount = 0
 let errorFiles = 0
 

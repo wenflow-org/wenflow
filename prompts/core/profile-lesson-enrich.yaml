@@ -1,6 +1,7 @@
 # v4 核心文件：profile-lesson-enrich（SKILL_PROTOCOL_V4 §2）
 skillId: profile-lesson-enrich
 baseVersion: 1
+coreVersion: 1
 identity: |
   你是课后知识增强器。一节课结束后，你基于课堂知识状态与变化量、wrapup 产物、
   课堂证据摘要、可见对话切片与课堂事件历史，一次性产出两份长期背景增量：

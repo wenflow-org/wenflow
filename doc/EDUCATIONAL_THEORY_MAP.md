@@ -154,12 +154,12 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 | RL 推理模型自省 | DeepSeek-R1 (2025)（[arXiv 2501.12948](https://arxiv.org/abs/2501.12948)） | "R1 判定假懂/认知僵局"（用户蓝图）→ analysis 段（loadIndex/understanding）用 reasoning tier 的依据 |
 | MoE 稀疏路由 | DeepSeek-V2 (2024)（[arXiv 2405.04434](https://arxiv.org/abs/2405.04434)，MLA 压缩 KV cache + DeepSeekMoE） | 蓝图"动态注入引导 MoE Router"机制上成立（路由依赖输入 token 向量）；工程上无直接实现需求 |
 | 状态机+LLM 混合教学 | Chowdhury et al. (2024) MWPTutor（[arXiv 2402.09216](https://arxiv.org/abs/2402.09216)） | **Wenflow 路线（确定性状态机+prompt 约束+LLM 填充）的直接学术背书**：优于纯自由生成，防漏题需要守卫 |
-| LLM tutor 共情优势 | Pal Chowdhury et al. (2025)（[arXiv 2506.08702](https://arxiv.org/abs/2506.08702)）：共情 80% 胜人类 | 情绪急救/共情 prompt 投入有实证支撑 |
+| LLM tutor 共情优势（**感知层面**） | Pal Chowdhury et al. (2025)（[arXiv 2506.08702](https://arxiv.org/abs/2506.08702)）：盲测纯文本对比里，共情维度上 80% 的标注者（有教学经验的教育者）更常偏好 LLM 导师 | **只是教育者的感知偏好，不是学习效果证据**；情绪急救/共情 prompt 可作设计参考，是否改善学习需自测 |
 | 教学对话情绪动态 | Zhang et al. (2025)（[arXiv 2510.13862](https://arxiv.org/abs/2510.13862)）：情绪短暂易碎、中性时刻是干预转折点 | loadIndex/情绪路由的干预时机设计依据 |
 | RAG 优于 ToT（评估） | Han et al. (2024)（[arXiv 2402.14594](https://arxiv.org/abs/2402.14594)） | wrapup 评估若引入证据检索可提升准确率与降本 |
 | 推理模型安全警示 | Zhao et al. (2025) CoT Hijacking（[arXiv 2510.26418](https://arxiv.org/abs/2510.26418)）：过长思维链削弱拒绝行为 | reasoning 段同样需要"不漏题/不越界"防线条文（教学守卫） |
 | 前缀缓存 / KV Cache | DeepSeek 自动前缀缓存（usage 返回 prompt_cache_hit_tokens） | system 静态前缀 + user 尾部动态槽的注入形态设计依据 |
-| **LBM 语言瓶颈模型** | Wang et al. (2025)（[arXiv 2506.16982](https://arxiv.org/abs/2506.16982)）：编码器 LLM 压缩学习历史为文本知识状态摘要，解码器仅凭摘要预测未来表现 | **`lesson-knowledge-enricher` 的 `knowledgeStateSummary` 直接理论依据**：文本化知识状态可预测、可解释、不需 KC 信息即达 SOTA（Eedi 第一）；捕获数字模型给不出的具体误解 |
+| **LBM 语言瓶颈模型** | Berthon & van der Schaar (2025)（[arXiv 2506.16982](https://arxiv.org/abs/2506.16982)）：编码器 LLM 压缩学习历史为文本知识状态摘要，解码器仅凭摘要预测未来表现 | **`lesson-knowledge-enricher` 的 `knowledgeStateSummary` 直接理论依据**：文本化知识状态可解释、预测精度有竞争力且样本效率更高（摘要原话 "competitive accuracy with improved sample efficiency"，未声称 SOTA）；能表达数字模型给不出的具体误解 |
 | **CIKT 协作迭代 KT** | (2025)（[arXiv 2505.17705](https://arxiv.org/abs/2505.17705)）：Analyst LLM 生成学生画像 + Predictor LLM 预测，KTO 迭代互优化 | **`learning-predictor` 的架构原型**（画像/摘要 → 预测）；长序列显著超越传统 KT 基线 |
 | **LLMKT 对话知识追踪** | (2024)（[DOI 10.1145/3706468.3706501](https://doi.org/10.1145/3706468.3706501)）：师生对话场景 LLM-KT 显著超越传统 KT | 对话式教学系统（Wenflow 形态）应走 LLM 原生 KT 而非套 BKT 的依据 |
 | **LKT / KCQRL / LMM-KC** | LKT（[arXiv 2406.02893](https://arxiv.org/abs/2406.02893)）：语义嵌入零样本超 DKT、解决冷启动；KCQRL（OpenReview）：LLM 自动标注 KC；EDM2025（LMM 提取 KC，跨 5 学科验证） | **"0 人工标注"路线的实证背书**：LLM 生成 KC ≈ 人类标注质量 → 概念台账无需 Q-matrix |

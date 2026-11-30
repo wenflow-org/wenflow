@@ -19,6 +19,7 @@ import {
   diffBoardStages,
   countBoardSlots,
   isDegenerateFirstBoard,
+  studentVisibleBoard,
 } from '../board-state';
 
 const splitCompare = {
@@ -355,5 +356,29 @@ describe('isDegenerateFirstBoard：首版全 hit 矩阵不摆', () => {
 
   it('非矩阵板不受影响', () => {
     expect(isDegenerateFirstBoard(openBoard('t1', splitCompare))).toBe(false);
+  });
+});
+
+
+describe('studentVisibleBoard（全流程 VL）', () => {
+  it('只返回学生可见的 maskedSpec，不泄露 fullSpec/答案', () => {
+    const board = openBoard('t1', conceptMap);
+    const visible = studentVisibleBoard(board);
+    expect(visible).toMatchObject({ kind: 'concept-map', revision: board.revision });
+    expect(JSON.stringify(visible)).not.toContain('光反应造能量');
+    expect(JSON.stringify(visible)).not.toContain('takeaway');
+  });
+
+  it('首版空壳矩阵（永不下发）返回 null', () => {
+    const degenerate = openBoard('t1', {
+      kind: 'matrix',
+      spec: { rows: [{ label: '已全标' }], cols: [{ label: 'A' }], cells: [[{ text: 'x' }]] },
+    });
+    if (isDegenerateFirstBoard(degenerate)) expect(studentVisibleBoard(degenerate)).toBeNull();
+  });
+
+  it('没有白板时返回 null', () => {
+    expect(studentVisibleBoard(null)).toBeNull();
+    expect(studentVisibleBoard({ taskId: 't1', figure: null, revision: 0 })).toBeNull();
   });
 });

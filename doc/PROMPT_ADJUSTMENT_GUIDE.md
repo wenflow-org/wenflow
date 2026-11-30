@@ -2,13 +2,15 @@
 
 > 📌 类型：活规范（提示词调整的操作动线、字段与模型调整、验证步骤）｜索引见 [doc/README.md](./README.md)。
 
-> 面向拿到项目后需要调整提示词的开发者/运营。prompt 体系**只有一条编译链**：内容调整统一走 v4
-> 确定性编译，机制详见 `doc/SKILL_PROTOCOL_V4.md` 与 `prompts/_README.md`。
+> 面向拿到项目后需要调整提示词的开发者/运营。prompt 体系**只有一个入口**：内容调整统一改
+> `prompts/core/<skillId>.yaml`，由 v4 确定性编译器在**内存**编译后写入 DB（2026-12-01 起无 md 产物层），
+> 机制详见 `doc/SKILL_PROTOCOL_V4.md` 与 `prompts/_README.md`。
 
 ## 一句话原则
 
-**一切文本调整只能从 `prompts/core/<skillId>.yaml` 进**，经确定性编译变成 `prompts/skill.<skillId>.md`，
-再同步进数据库（`agent_prompts` ACTIVE 行）才对线上生效。运行时读的就是 DB 镜像的 `systemPrompt` 原文。
+**一切文本调整只能从 `prompts/core/<skillId>.yaml` 进**。编译是纯函数、只发生在内存（loader / lint /
+seed / 发布守门），产物直接同步进数据库（`agent_prompts` ACTIVE 行）才对线上生效。运行时读的就是
+DB 镜像的 `systemPrompt` 原文；盘上不再有 `prompts/skill.<id>.md` 可供误改。
 
 **定位边界**：管理台只做**轻运营调整**——改已有 prompt 文案/参数、发布、回滚、试跑、看健康；
 **从 0 新建 Skill 是代码级动作**（scaffold 只出骨架片段，还需三处手工接线），统一走 CLI/
@@ -16,8 +18,8 @@
 
 | 层 | 位置 | 能否手改 |
 |---|---|---|
-| 真源 SSOT | `prompts/core/*.yaml`（31 个） | ✅ 唯一人工编辑入口 |
-| 编译产物 | `prompts/skill.*.md` | ❌ 勿手改（漂移会被 sync 跳过） |
+| 真源 SSOT | `prompts/core/*.yaml`（34 个 + 1 个遗留 md） | ✅ 唯一人工编辑入口 |
+| 遗留产物 | `prompts/skill.teaching-board-design.md`（无 core 源，唯一例外） | ❌ 勿手改 |
 | DB 镜像 | system 库 `agent_prompts` | ❌ 直改被中间件 409 拦截 |
 
 ## 动线 A：管理台可视化（推荐，防呆最全）
@@ -29,9 +31,9 @@
 ```
 
 - 设计页六页签按任务流排序：**协议(改) → 试跑(验) → 版本(看线上) → 运行时(调) → 工程(查) → 字段路由**，默认落「协议」。
-- 发布链自带守门：五块结构检查、字段冻结检查、LLM 语义评审、发布前自动备份、DB 版本化（coreHash/coreVersion 锚点）。
+- 发布链自带守门：五块结构检查、字段冻结检查、LLM 语义评审、发布前自动备份（core.yaml 快照）、DB 版本化（coreHash/coreVersion 锚点）。
 - 回滚：设计页「版本」页签，或 `POST /api/prompt-lab/core/:skillId/rollback`。
-- 发布响应会提示哪些产物是 git 跟踪文件——**记得提交 git**。
+- 发布会把 `coreVersion` 回写 `prompts/core/<skillId>.yaml`——**记得提交该 yaml**（不再有 md 产物）。
 - **新建 Skill 不在管理台**：走 CLI
   `cd backend && npx ts-node --transpile-only scripts/scaffold-skill.ts --skill-id=... --kind=...`
   然后按 `doc/SKILL_DEVELOPMENT_GUIDE.md` §4 完成三处接线。
@@ -39,24 +41,20 @@
 ## 动线 B：本地 CLI（日常开发）
 
 ```bash
-# 1. 改 prompts/core/<skillId>.yaml
+# 1. 改 prompts/core/<skillId>.yaml（含 coreVersion 时随发布自动递增）
 
-# 2. 编译（单点或全量）
-npx ts-node src/scripts/compile-core-file.ts --skill=<skillId> --write
-npm run prompts:compile-all            # 全量
-
-# 3. 编译产物 → DB 镜像
+# 2. core.yaml → DB 镜像（内存编译，不落盘）
 npm run prompts:sync                   # 全量对账（见坑①）
 
-# 4. 改过字段/声明时必须重生成沙盘说明书
+# 3. 改过字段/声明时必须重生成沙盘说明书
 npm run prompts:snapshots
 
-# 5. 提交 git（yaml 和 md 都要提交）
+# 4. 提交 git（只提交 yaml / 声明文件）
 ```
 
-偷懒路径：改完 yaml 不手动编译，直接在管理台**健康中心**点 W4 漂移的「一键修复」
-（= 全量重编译 + DB 对账，含 field-routing 等其它漂移项）。服务启动的 bootstrap seed
-也会兜底刷新镜像，但不要依赖它。
+偷懒路径：改完 yaml 不手动 sync，直接在管理台**健康中心**点 W4 漂移的「一键修复」
+（= 从 core.yaml 重新同步 DB，含 field-routing 等其它漂移项；2026-12-01 起不再重编译产物）。
+服务启动的 bootstrap seed 也会兜底刷新镜像，但不要依赖它。
 
 ## 参数与模型（不动文本）
 
@@ -89,12 +87,12 @@ npm run prompts:snapshots
 ## 已封死的路
 
 - **直改 DB prompt**：`prompt-file-truth` 中间件 409（设计如此）；
-- **手改 `skill.*.md`**：编译产物，手改造成漂移且会被 sync 跳过；
+- **手改 `skill.*.md`**：产物层已删除（2026-12-01）；唯一保留的 `skill.teaching-board-design.md` 也是只读；
 - **编译产物视图 / 二级编译**：已退役，不存在"编译版 prompt"。
 
 ## 已知坑
 
-1. `prompts:sync` 是**全量**对账，会把他人未提交的 md 一并推进共享 system.db——
+1. `prompts:sync` 是**全量**对账，会把他人未提交的 core.yaml 一并推进共享 system.db——
    单点微调用 `backend/scripts/sync-one-prompt.ts --dry` 先报告再同步；
 2. 改字段声明不跑 `prompts:snapshots` ⇒ `prompts:snapshots:check` 报"说明书漂移"；
 3. 字段种子**只建不更新**：本地老库改编排字段描述后残留旧值 ⇒ `prompts:drift-check` 红

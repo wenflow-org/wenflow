@@ -3,13 +3,12 @@
  *
  * 旧口径：模型没有可引用证据时被要求「understanding 取低值」→ 低数字进确定性闸门 →
  * 出题节奏被压到 2 条消息（学生刚说一两句就被测），伴学也按「低理解度窗口」触发。
- * 新口径：无读数解析为 null，闸门按「不加速、不否决」处理。这里锁住三处：
- * 读数解析、出题节奏分档、出题闸门对 null 与「压根没有 analysis」的区分。
+ * 新口径：无读数解析为 null，闸门按「不加速、不否决」处理。这里锁住两处：
+ * 读数解析、出题闸门对 null 与「压根没有 analysis」的区分。
+ * （旧的「出题节奏分档」checkpointRhythmMinTurns 已随节奏票一并删除，2026-11-30：
+ * 出题时机只剩 shouldEmitCheckpoint 一个权威。）
  */
 import {
-  CHECKPOINT_LOW_UNDERSTANDING_MIN_TURNS,
-  CHECKPOINT_MIN_TURNS,
-  checkpointRhythmMinTurns,
   countEvidencedConfusions,
   resolveUnderstandingReading,
 } from '../checkpoint-shared';
@@ -28,29 +27,6 @@ describe('resolveUnderstandingReading：只有真正有限的数才算读数', (
     for (const value of [null, undefined, '', '   ', 'abc', Number.NaN, Infinity, -Infinity, {}, [], true]) {
       expect(resolveUnderstandingReading(value)).toBeNull();
     }
-  });
-});
-
-describe('checkpointRhythmMinTurns：无读数回常规节奏，不加速出题', () => {
-  it('无读数（null）＝常规 4 条，而不是低理解度的 2 条', () => {
-    expect(checkpointRhythmMinTurns(null)).toBe(CHECKPOINT_MIN_TURNS);
-    expect(checkpointRhythmMinTurns(undefined)).toBe(CHECKPOINT_MIN_TURNS);
-    expect(checkpointRhythmMinTurns('')).toBe(CHECKPOINT_MIN_TURNS);
-    expect(checkpointRhythmMinTurns(Number.NaN)).toBe(CHECKPOINT_MIN_TURNS);
-    // 旧实现：Number(null)=0 且有限 → 误判成「低理解度」→ 2
-    expect(checkpointRhythmMinTurns(null)).not.toBe(CHECKPOINT_LOW_UNDERSTANDING_MIN_TURNS);
-  });
-
-  it('真有低读数才加速到 2 条', () => {
-    expect(checkpointRhythmMinTurns(0)).toBe(CHECKPOINT_LOW_UNDERSTANDING_MIN_TURNS);
-    expect(checkpointRhythmMinTurns(0.2)).toBe(CHECKPOINT_LOW_UNDERSTANDING_MIN_TURNS);
-    expect(checkpointRhythmMinTurns(0.59)).toBe(CHECKPOINT_LOW_UNDERSTANDING_MIN_TURNS);
-    expect(checkpointRhythmMinTurns('0.3')).toBe(CHECKPOINT_LOW_UNDERSTANDING_MIN_TURNS);
-  });
-
-  it('0.6 及以上（含边界）维持常规 4 条', () => {
-    expect(checkpointRhythmMinTurns(0.6)).toBe(CHECKPOINT_MIN_TURNS);
-    expect(checkpointRhythmMinTurns(0.95)).toBe(CHECKPOINT_MIN_TURNS);
   });
 });
 
@@ -100,7 +76,8 @@ describe('shouldEmitCheckpoint：区分「没有 analysis」与「有 analysis �
       { role: 'user' },
       { role: 'user', analysis: { understanding: null } },
     ];
-    expect(messages.length - 0).toBeGreaterThanOrEqual(CHECKPOINT_MIN_TURNS);
+    // 旧「常规节奏 4 条消息」早已超过——节奏票已删，但这条只说明消息数足够多，出题与否仍只看收口信号
+    expect(messages.length).toBeGreaterThanOrEqual(4);
     expect(shouldEmitCheckpoint({ messages }, state)).toBe(false);
   });
 });

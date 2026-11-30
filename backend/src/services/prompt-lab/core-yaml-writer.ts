@@ -27,6 +27,7 @@ import {
 export interface CoreFormInput {
   skillId?: unknown;
   baseVersion?: unknown;
+  coreVersion?: unknown;
   identity?: unknown;
   channels?: unknown;
   stateAdvance?: unknown;
@@ -143,6 +144,10 @@ export function normalizeCoreFormInput(
   const core: CoreFile = {
     skillId,
     baseVersion: Math.max(1, Math.floor(asFiniteNumber(raw.baseVersion, 1))),
+    // 发布流水号随表单回传时原样保留：编辑器保存不得把它擦掉（2026-12-01 起 yaml 自描述）
+    ...(typeof raw.coreVersion === 'number' && Number.isInteger(raw.coreVersion) && raw.coreVersion >= 1
+      ? { coreVersion: raw.coreVersion }
+      : {}),
     identity: String(raw.identity ?? '').trim(),
     channels,
     stateAdvance: raw.stateAdvance === true,
@@ -187,6 +192,7 @@ export function serializeCoreFile(core: CoreFile, headerComment?: string): strin
   const doc: Record<string, unknown> = {
     skillId: core.skillId,
     baseVersion: core.baseVersion,
+    ...(typeof core.coreVersion === 'number' ? { coreVersion: core.coreVersion } : {}),
     identity: core.identity,
     channels: core.channels,
     stateAdvance: core.stateAdvance,
@@ -223,7 +229,7 @@ export function serializeCoreFile(core: CoreFile, headerComment?: string): strin
     ? `${headerComment.trimEnd()}\n`
     : [
         `# v4 核心文件：${core.skillId}（SKILL_PROTOCOL_V4 §2）`,
-        `# 由 Skill 设计页「协议」表单生成；编译产物为 prompts/skill.${core.skillId}.md`,
+        `# 由 Skill 设计页「协议」表单生成；编译在内存发生，无 md 产物（2026-12-01）`,
         '',
       ].join('\n');
   return `${header}${body}`;

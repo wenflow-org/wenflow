@@ -78,6 +78,8 @@ describe('teaching-turn payload snapshot parity', () => {
     expect(Object.keys(payload).sort()).toEqual([
       'classroomContext',
       'classroomEventContext',
+      // 自由流课（没有 lessonPhase）每回合都带：完成判定 / 收尾等条款是模式互斥的（!lessonPhase），2026-11-30
+      'conditionalRules',
       'controls',
       'interactionProfile',
       'knowledge',
@@ -88,9 +90,25 @@ describe('teaching-turn payload snapshot parity', () => {
     expect(payload.interactionProfile).toBeNull()
     // promptDirectives 已于 2026-11-08 作为零引用键从载荷删除（见载荷审计注释）
     expect(payload).not.toHaveProperty('promptDirectives')
+    // conditionalRules 的正文随 core 条款变，不进快照（逐条注入与否见 teaching-turn/__tests__/conditional-rules.test.ts）
     expect(payload).toMatchSnapshot({
       latestLearnerMessage: expect.any(String),
+      conditionalRules: expect.any(String),
     })
+  })
+
+  it('阶段协议课（lessonPhase）的 conditionalRules 不带自由流的完成/收尾条款', async () => {
+    await teachingTurnAgentHandler({
+      ...MINIMAL_INPUT,
+      lessonPhase: { phase: 'build', label: '建构', segment: 1, segmentCount: 3, emitCheckpoint: false, directive: '讲本段' },
+    } as any)
+
+    const [spec, input] = mockCallPrompt.mock.calls[0]
+    const payload = spec.buildUserPayload(input, {})
+
+    expect(payload.conditionalRules).toContain('课堂阶段协议生效')
+    expect(payload.conditionalRules).not.toContain('主动提议收尾')
+    expect(payload.conditionalRules).not.toContain('完成判定统一口径（按有无契约分流）')
   })
 
   it('latestLearnerMessage picks the most recent user message', async () => {
@@ -127,6 +145,7 @@ describe('teaching-turn payload snapshot parity', () => {
     // 声明的 input 字段全部进入 payload；payload 顶层键都声明为 input 或 state
     const declaredInputs = Object.keys(fields).filter((key) => fields[key].direction === 'input')
     expect(declaredInputs.sort()).toEqual([
+      'conditionalRules',
       'controls',
       'interactionProfile',
       'latestLearnerMessage',

@@ -573,14 +573,59 @@ const buildMessageResultData = (result: any, synthetic: boolean): Record<string,
   // 否则升级后第一次重放旧 key 就 500。
   const analysis = (result?.analysis && typeof result.analysis === 'object') ? result.analysis : {};
   if (synthetic) {
+    /**
+     * 合成用户（全流程 VL）载荷：只给**学生在教室里真的看得见/用得上**的东西。
+     *
+     * 2026-11-30 修：这里此前只回 aiResponse，导致黑盒 VL 既看不到白板/配图，
+     * 也看不到检查点、课堂契约、知识看板与课末终检——行为上比真人少了半个教室。
+     * 内部推理（analysis / strategies / promptDebug）仍然不下发；检查点/契约/终检
+     * 统一走 `stripCheckpointAnswerKeys`，答案键不回流学习者。
+     */
+    const syntheticCheckpoint = result.checkpoint ? stripCheckpointAnswerKeys(result.checkpoint) : null
+    const syntheticExitTicket = result.exitTicket ? stripCheckpointAnswerKeys(result.exitTicket) : null
+    const syntheticLessonContract = result.lessonContract ? stripCheckpointAnswerKeys(result.lessonContract) : null
+    const syntheticLessonReport = result.lessonReport ? stripCheckpointAnswerKeys(result.lessonReport) : null
+    const syntheticBranch = result.branch ? stripCheckpointAnswerKeys(result.branch) : null
     return {
       aiResponse: result.aiResponse,
       shouldConfirmEnd: result.shouldConfirmEnd === true,
       endReason: result.endReason || null,
       recovered: result.recovered === true,
+      // 同伴陪学（真人看得见另一位同学的消息）
       peerMessage: result.peerTriggered ? result.peerMessage || null : null,
       peerStrategy: result.peerTriggered ? result.peerStrategy || null : null,
       peerFollowUpQuestions: result.peerTriggered && Array.isArray(result.peerFollowUpQuestions) ? result.peerFollowUpQuestions : [],
+      // 课堂白板：结构图 / 位置线图 / 配图（配图只给 url/caption/kind，不带生成 prompt 与服务商信息）
+      images: Array.isArray(result.images)
+        ? result.images.map((image: any) => ({
+            url: image?.url,
+            caption: image?.caption ?? null,
+            kind: image?.kind ?? null,
+          })).filter((image: any) => typeof image.url === 'string' && image.url)
+        : [],
+      diagrams: Array.isArray(result.diagrams)
+        ? result.diagrams.map((diagram: any) => ({
+            engine: diagram?.engine,
+            code: diagram?.code,
+            caption: diagram?.caption ?? null,
+          })).filter((diagram: any) => typeof diagram.code === 'string' && diagram.code)
+        : [],
+      figures: Array.isArray(result.figures) ? result.figures : [],
+      // 持久白板的学生可见面（本轮未重发 figure 时仍要告诉学习者「板上有什么」）
+      board: result.board || null,
+      // 知识看板（学生屏幕左侧/底部实时看到的概念与掌握度）
+      knowledgePoints: Array.isArray(result.knowledgePoints) ? result.knowledgePoints : [],
+      // 课堂契约 / 阶段 / 课末终检 / 支线：都是学生侧可见状态
+      lessonContract: syntheticLessonContract,
+      lessonReport: syntheticLessonReport,
+      exitTicket: syntheticExitTicket,
+      branch: syntheticBranch,
+      lessonPhase: result.lessonPhase ?? null,
+      supplementaryMaterial: result.supplementaryMaterial || null,
+      advisory: result.advisory || null,
+      checkpoint: syntheticCheckpoint,
+      isCompletion: result.isCompletion === true,
+      autoEnded: result.autoEnded === true,
       revision: result.revision,
       schemaVersion: 'synthetic-user-v1'
     };

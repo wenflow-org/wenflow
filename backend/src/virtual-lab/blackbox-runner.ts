@@ -21,8 +21,12 @@ import type {
   VirtualLearnerRefereeInput,
   VirtualLearnerRefereeOutput
 } from './contracts'
-import { PlatformUserAdapter } from './platform-user-adapter'
+import { PlatformUserAdapter, type FlowHomeSnapshot } from './platform-user-adapter'
 import { assertBlackboxSessionMode, VirtualSessionModeError } from './session-mode'
+import { sanitizeVisibleImages } from './teacher-visible-content'
+
+/** 一轮学习者可见消息（含随带配图，供模拟器视觉通道使用） */
+type VisibleMessage = LearnerObservation['visibleMessages'][number]
 // #106：租约 TTL/续租/退避与 DB_BUSY 判定与 assisted 会话租约共用同一份定义
 import {
   VIRTUAL_SESSION_LEASE_TTL_MS,
@@ -76,7 +80,12 @@ import { decideControlledError } from '../skills/virtual-learner-shared/schemas'
 import { findMisconceptionFor } from '../config/misconception-corpus'
 import type { SkillDefinition } from '../skills/protocol'
 import { asErrorLike } from './vlab-types'
-import { buildCheckpointAction } from './blackbox-checkpoint'
+import {
+  accumulateCheckpointAnswerStats,
+  buildCheckpointAction,
+  checkpointFallbackRate,
+  resolveCheckpointDraft,
+} from './blackbox-checkpoint'
 import { computeStageCoverage, normalizeObservedStage } from './run-outcome'
 import { buildProbeAnswers, type ProbePrompt } from './probe-answers'
 import { detectTeacherOverload } from './cognitive-load'
@@ -175,6 +184,36 @@ const MAX_EXTENSION_REQUESTS = 2
  * 到上限即 end_only 收束回路径——防止延伸课把整场实验拖成无限轮。
  */
 const MAX_EXTENSION_TURNS = 4
+/**
+ * 全流程 VL 每场最多跨路径切换次数（2026-11-30）。
+ * 合成用户可能带着历史运行留下的多条 active 路径；没有上限时「回学习台继续下一节」
+ * 会把一场实验拖成无限长跑。默认最多再学 2 条路径，够覆盖「多路径并行」流程。
+ */
+const MAX_FLOW_PATH_SWITCHES = (() => {
+  const raw = Number(process.env.BLACKBOX_FLOW_MAX_PATH_SWITCHES)
+  return Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 2
+})()
+/**
+ * 同一节课 finalize(complete_task) 被课堂契约/检查点门禁拒绝的上限。
+ * 门禁本身是真实流程（不是故障），但 VL 若反复补不上证据，不能无限打转；
+ * 到上限按失败收口并留下门禁原文，让运营看到「这节课为什么结不了」。
+ */
+const MAX_FINALIZE_GATE_RETRIES = 4
+/**
+ * 路径生成失败后自动重试的次数上限（2026-11-30）。
+ * 真人遇到「生成失败」会点重试；一次 LLM 抖动不该把整场实验判死。
+ * 但重试不是无限重生成——两次仍失败按失败收口，留平台原文。
+ */
+const MAX_PATH_RETRIES = (() => {
+  const raw = Number(process.env.BLACKBOX_PATH_MAX_RETRIES)
+  return Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 2
+})()
+/**
+ * 「自述做完但平台还没给完成入口」时，学习者最多追问几次收尾（2026-11-30 实测）。
+ * 真实学生在自认为学完、页面上又没有「完成本节」时会问一句「还有要补的吗」，
+ * 老师据此补终检/收尾；直接 abandon 会把一节本该结算的课留成 abandoned。
+ */
+const MAX_TASK_DONE_NUDGES = 2
 
 /**
  * LLM/Provider 瞬时失败识别（黑盒可恢复失败判定）：
@@ -670,6 +709,15 @@ export class BlackboxVirtualLearnerRunner {
       learnerPrivateStateTraceCount: Array.isArray(state.blackbox?.learnerPrivateStateTrace)
         ? state.blackbox.learnerPrivateStateTrace.length : 0,
       learnerPrivateStateTrace: this.compactLearnerPrivateStateTrace(state.blackbox?.learnerPrivateStateTrace),
+      // harness 级检查点作答计数（2026-11-30）：兜底作答（无草稿时选中第一个选项）不是模拟器的判断，
+      // 会系统性制造答错样本；读 wrongAnswerPassed / F1-b 时必须连同兜底率一起解释（条件清单 checkpointFallbackRate）
+      checkpointAnswerStats: state.checkpointAnswerStats || null,
+      checkpointFallbackRate: checkpointFallbackRate(state.checkpointAnswerStats),
+      // 全流程 VL：课后回学习台看到的数据（最近 12 次）
+      flow: {
+        visits: Array.isArray(state.blackbox?.flowVisits) ? state.blackbox.flowVisits : [],
+        visitCount: Array.isArray(state.blackbox?.flowVisits) ? state.blackbox.flowVisits.length : 0
+      },
       stateTimeline: {
         scope: 'current-run',
         actor: {
@@ -1106,6 +1154,26 @@ export class BlackboxVirtualLearnerRunner {
         if (!latest.visiblePath || !latest.availableActions.includes('start_learning')) {
           const observed = await this.observe(sessionId, operatorId)
           if (observed.observation.stage === 'error') return { result: observed }
+          /**
+           * 生成失败可重试（2026-11-30）：真人页面此时给的是「重试/补跑阶段设计」按钮，
+           * 不是终局。按同一端点自动点一次，再回轮询；次数用尽才按失败收口。
+           */
+          if (observed.diagnostic?.retryAllowed === true) {
+            const attempt = Number(control.pathRetryCount || 0) + 1
+            if (attempt <= MAX_PATH_RETRIES) {
+              const retryType = typeof observed.diagnostic.retryType === 'string'
+                ? observed.diagnostic.retryType
+                : null
+              return {
+                result: await this.retryPathGeneration(session, state, adapter, observed, attempt, retryType),
+                waitingForObservation: true
+              }
+            }
+            throw new BlackboxRunStateError(
+              `学习路径连续生成失败，已自动重试 ${MAX_PATH_RETRIES} 次仍不可学，按失败收口`,
+              'BLACKBOX_PATH_GENERATION_BLOCKED'
+            )
+          }
           if (!observed.observation.availableActions.includes('start_learning')) {
             return { result: observed, waitingForObservation: true }
           }
@@ -1121,9 +1189,12 @@ export class BlackboxVirtualLearnerRunner {
         }
         const lessonHistory = this.visibleLessonHistory(state)
         // 与 assisted 链路同口径：模型只看最近 6 条可见消息；turnIndex 仍按本课全量计。
+        // 配图（images）随消息保留：模拟器模型声明 vision 时由 buildVisionContent 转成
+        // image_url 内容块——黑盒 VL 因此能和真人一样"看见"课堂配图，而不只是读图注。
         const history = lessonHistory.slice(-6).map((item) => ({
           role: item.role === 'platform' ? 'teacher' : 'learner',
-          content: item.content
+          content: item.content,
+          ...(item.images?.length ? { images: item.images } : {})
         }))
         const knowledgeSnapshot = this.buildLearnerKnowledgeSnapshot(latest.visibleTask)
         const lastTeacherMessage = [...history].reverse().find((item) => item.role === 'teacher')?.content || ''
@@ -1274,6 +1345,24 @@ export class BlackboxVirtualLearnerRunner {
         const wantsExtension = latest.availableActions.includes('request_extension')
           && output.learnerFeedback?.wantsExtension === true
           && priorExtensionRequests < MAX_EXTENSION_REQUESTS
+        /**
+         * 自述做完 ≠ 平台已收口（2026-11-30 实测）：老师只是点评上一题、还没发终检/
+         * 进入总结时，页面并没有「完成本节」，此时按 task-done 离场会把课留成 abandoned。
+         * 真人会追问一句「还有要补的吗」，老师据此收尾；追问有上限，避免卡死。
+         */
+        const priorTaskDoneNudges = Number(
+          (state.blackbox?.learnerPrivateState?.teaching as Record<string, unknown> | undefined)?.taskDoneNudges
+        ) || 0
+        const nudgePrematureTaskDone = output.shouldEnd === true
+          && output.endReason === 'task-done'
+          && output.learnerFeedback?.selfReportedTaskDone === true
+          && !latest.availableActions.includes('confirm_complete')
+          && priorTaskDoneNudges < MAX_TASK_DONE_NUDGES
+        // harness 计数用：本回合若因待答检查点而提交，记录草案如何落地
+        //（兜底作答不是模拟器的判断，会系统性制造答错样本，必须可计数——见 blackbox-checkpoint）
+        const checkpointDraftResolution = latest.visibleCheckpoint
+          ? resolveCheckpointDraft(latest.visibleCheckpoint, output.checkpointAnswer)
+          : null
         action = latest.visibleCheckpoint
           ? buildCheckpointAction(latest.visibleCheckpoint, output.checkpointAnswer)
           : wantsExtension
@@ -1282,6 +1371,11 @@ export class BlackboxVirtualLearnerRunner {
               && output.learnerFeedback?.selfReportedTaskDone === true
               && output.learnerFeedback?.stopAsking === true
               ? { type: 'confirm_complete' }
+              : nudgePrematureTaskDone
+                ? {
+                    type: 'chat',
+                    text: '我这边觉得这节课的内容都理清了；你看还有要补的吗？没有的话我就点完成本节了。'
+                  }
               : output.shouldEnd === true && latest.availableActions.includes('abandon')
                 ? {
                     type: 'abandon',
@@ -1299,13 +1393,21 @@ export class BlackboxVirtualLearnerRunner {
           // 课后记忆提炼器从私有轨迹的 state.reply 取学习者原话（外部审计 P1-6）：
           // 旧实现只存 learnerState，trace 里 reply 恒空，curator 只能对数值自评做断言。
           reply: output.reply,
+          taskDoneNudges: priorTaskDoneNudges + (nudgePrematureTaskDone ? 1 : 0),
           extensionRequests: priorExtensionRequests + (action.type === 'request_extension' ? 1 : 0)
         }, {
           emotion: output.emotion,
           degraded: output.degraded,
           visibleSignal: output.debug?.visibleSignal,
           stateChangeReason: output.debug?.stateChangeReason
-        })
+        },
+          // 与私有状态同一次落库；基于 fresh 状态累加，避免用过期的 state 覆盖并发写入。
+          // 没有待答检查点时不追加第 6 个实参（保持 persistPrivateState 的调用形状不变）。
+          ...(checkpointDraftResolution
+            ? [(fresh: StageResults) => {
+                fresh.checkpointAnswerStats = accumulateCheckpointAnswerStats(fresh.checkpointAnswerStats, checkpointDraftResolution)
+              }]
+            : []))
       } else {
         throw new BlackboxRunStateError('当前黑盒实验已经结束', 'BLACKBOX_OBSERVATION_TERMINAL')
       }
@@ -1380,6 +1482,12 @@ export class BlackboxVirtualLearnerRunner {
       traceId: result.control.rawTraceId || null,
       diagnostic: result.diagnostic || null
     }], BLACKBOX_TRACE_ENTRY_LIMIT, BLACKBOX_TRACE_HEAD_KEEP)
+    // 全流程 VL：每节课后回学习台的观测（dashboard/stats/state/review）留在会话里，
+    // 供座舱与裁判查看「平台在课后到底给用户看到了什么」。最多保留最近 12 次。
+    const flowHome = result.diagnostic?.flowHome as Record<string, unknown> | undefined
+    const flowVisits = Array.isArray(latestState.blackbox?.flowVisits)
+      ? latestState.blackbox.flowVisits as Array<Record<string, unknown>>
+      : []
     const nextState = {
       ...latestState,
       blackbox: {
@@ -1390,6 +1498,9 @@ export class BlackboxVirtualLearnerRunner {
         publicTraceSequence,
         stageObservationCounts,
         stageObservationSource,
+        ...(flowHome && typeof flowHome === 'object'
+          ? { flowVisits: [...flowVisits, flowHome].slice(-12) }
+          : {}),
         ...(projectionCommandId
           ? { projectedCommandIds: [...projectedCommandIds, projectionCommandId].slice(-200) }
           : {})
@@ -2078,61 +2189,283 @@ export class BlackboxVirtualLearnerRunner {
     }
 
     let checkpoint = this.currentTaskCompletionCheckpoint(control)
-    let teachingEndResult = finalizedTeachingResult || null
-    if (!checkpoint) {
-      teachingEndResult = teachingEndResult
-        || await adapter.endTeaching(teachingSessionId, control.teachingRevision, 'completed')
+    let taskResult: PlatformInteractionResult | null = null
+    const supportsAtomicFinalize = typeof adapter.finalizeTask === 'function'
+    if (checkpoint?.status !== 'task_completed') {
+      if (!checkpoint && !supportsAtomicFinalize) {
+        // 兼容注入的轻量 adapter（单测替身/旧实现）：保留两步结算。
+        // 平台已自动结束（finalizedTeachingResult）时不再重复 endTeaching。
+        // 原子结算不需要先 end_only：finalize(complete_task) 会自己关课。
+        const ended = finalizedTeachingResult
+          || await adapter.endTeaching(teachingSessionId, control.teachingRevision, 'completed')
+        checkpoint = {
+          taskId,
+          teachingSessionId,
+          teachingRevision: this.checkpointTeachingRevision(ended.control?.teachingRevision, control.teachingRevision),
+          status: 'teaching_finalized',
+          updatedAt: new Date().toISOString()
+        }
+        await this.persistTaskCompletionCheckpointAfterExternal(session.id, state, checkpoint)
+      }
+
+      try {
+        if (supportsAtomicFinalize) {
+          // 真实用户点「完成并结算」走的就是 finalize(complete_task)：
+          // 自动关课 → wrapup → 任务结算 → 投影刷新一次完成。
+          // 旧实现 end_only + /learning/tasks/:id/complete 两步拼接，会绕过这条链路。
+          taskResult = await adapter.finalizeTask(
+            teachingSessionId,
+            checkpoint?.teachingRevision ?? control.teachingRevision
+          )
+          if (taskResult.diagnostic?.finalizeGate) {
+            // 课堂契约 / 检查点 / 末问门禁：课还没到能结的状态，返回课堂观察让学习者继续回应。
+            // 这不是实验失败，也不能继续 confirm_complete（否则会原地打转）。
+            const gateCount = Number(control.finalizeGateCount || 0) + 1
+            if (gateCount > MAX_FINALIZE_GATE_RETRIES) {
+              const message = String(taskResult.observation.lastActionResult?.visibleMessage
+                || '课堂多次未达到结算条件')
+              return {
+                observation: {
+                  stage: 'error',
+                  visibleMessages: [{ role: 'platform', content: message }],
+                  availableActions: [],
+                  lastActionResult: { status: 'error', visibleMessage: message }
+                },
+                control: {
+                  ...control,
+                  ...taskResult.control,
+                  taskCompleted: false,
+                  teachingSessionId,
+                  terminalReason: 'failed',
+                  terminalCode: 'BLACKBOX_FINALIZATION_BLOCKED',
+                  terminalDetail: `课堂连续 ${gateCount} 次未达到结算条件：${message}`.slice(0, 500)
+                },
+                diagnostic: {
+                  finalizeGate: taskResult.diagnostic.finalizeGate,
+                  finalizeGateCount: gateCount,
+                  finalizeGateMessage: message
+                }
+              }
+            }
+            return {
+              ...taskResult,
+              control: {
+                ...control,
+                ...taskResult.control,
+                taskCompleted: false,
+                finalizeGateCount: gateCount,
+                // 清掉待重试检查点：门禁要求先回应课堂，不能让 autoStep 立刻再 confirm_complete
+                taskCompletionCheckpoint: null
+              }
+            }
+          }
+        } else {
+          taskResult = await adapter.completeTask(taskId, teachingSessionId, checkpoint?.teachingRevision)
+        }
+      } catch (error: unknown) {
+        const previousRevision = checkpoint?.teachingRevision ?? control.teachingRevision
+        checkpoint = {
+          taskId,
+          teachingSessionId,
+          teachingRevision: this.checkpointTeachingRevision(previousRevision, control.teachingRevision),
+          status: 'teaching_finalized',
+          updatedAt: new Date().toISOString(),
+          lastError: String(asErrorLike(error).message || '任务完成同步失败').slice(0, 1000)
+        }
+        await this.persistTaskCompletionCheckpointAfterExternal(session.id, state, checkpoint)
+        return this.taskCompletionRetryResult(control, checkpoint, latestObservation, taskResult, error)
+      }
+
+      // 课后评价页（真实学生结算后看到的反馈页）：读一次，确认页面数据可读并留证。
+      // best-effort：评价读失败不影响任务已完成的事实。
+      if (taskResult && typeof adapter.getLatestTaskEvaluation === 'function') {
+        try {
+          const evaluation = await adapter.getLatestTaskEvaluation(taskId)
+          taskResult = {
+            ...taskResult,
+            diagnostic: {
+              ...(taskResult.diagnostic || {}),
+              postClassEvaluation: this.compactTaskEvaluation(evaluation)
+            }
+          }
+        } catch (evaluationError: unknown) {
+          logger.warn('[Blackbox] 课后评价读取失败（任务已完成，不阻断）', {
+            sessionId: session.id,
+            taskId,
+            error: asErrorLike(evaluationError).message || String(evaluationError)
+          })
+        }
+      }
+
+      // 任务真正结算后：虚拟学习者记忆回写（画像概念 + 成果物登记），best-effort。
+      // 放在结算 try 之外：记忆回写失败不能把「平台已完成结算」误记成待重试。
+      try {
+        await this.persistLearnerMemoryAfterTask(session, taskId, teachingSessionId, state)
+      } catch (memoryError: unknown) {
+        logger.warn('[Blackbox] 任务结算后记忆回写失败（不阻断完成主链）', {
+          sessionId: session.id,
+          taskId,
+          error: asErrorLike(memoryError).message || String(memoryError)
+        })
+      }
+
       checkpoint = {
         taskId,
         teachingSessionId,
-        teachingRevision: this.checkpointTeachingRevision(teachingEndResult.control?.teachingRevision, control.teachingRevision),
-        status: 'teaching_finalized',
-        updatedAt: new Date().toISOString()
-      }
-      await this.persistTaskCompletionCheckpointAfterExternal(session.id, state, checkpoint)
-    }
-
-    let taskResult: PlatformInteractionResult | null = null
-    if (checkpoint.status !== 'task_completed') {
-      try {
-        taskResult = await adapter.completeTask(taskId, teachingSessionId, checkpoint.teachingRevision)
-        // 任务真正结算后：虚拟学习者记忆回写（画像概念 + 成果物登记），best-effort
-        await this.persistLearnerMemoryAfterTask(session, taskId, teachingSessionId, state)
-      } catch (error: unknown) {
-        const lastError = String(asErrorLike(error).message || '任务完成同步失败').slice(0, 1000)
-        checkpoint = {
-          ...checkpoint,
-          status: 'teaching_finalized',
-          updatedAt: new Date().toISOString(),
-          lastError
-        }
-        await this.persistTaskCompletionCheckpointAfterExternal(session.id, state, checkpoint)
-        return this.taskCompletionRetryResult(control, checkpoint, latestObservation, teachingEndResult, error)
-      }
-
-      checkpoint = {
-        ...checkpoint,
+        teachingRevision: this.checkpointTeachingRevision(
+          taskResult.control?.teachingRevision,
+          checkpoint?.teachingRevision ?? control.teachingRevision
+        ),
         status: 'task_completed',
         updatedAt: new Date().toISOString()
       }
-      delete checkpoint.lastError
+      // 注意：检查点落库失败必须向上抛（BlackboxReconciliationPendingError），
+      // 不能被上面的结算 catch 吞成「可重试结果」——否则命令回执会丢对账信号。
       await this.persistTaskCompletionCheckpointAfterExternal(session.id, state, checkpoint)
     }
 
+    // 回学习台（真实用户每节课后的动作）：与路径刷新并行读取，失败不阻断路径推进。
+    const homePromise = typeof adapter.getFlowHome === 'function'
+      ? adapter.getFlowHome().catch((error: unknown) => this.degradedFlowHome(
+          `/flow-home:${String(asErrorLike(error).message || error).slice(0, 200)}`
+        ))
+      : Promise.resolve(this.degradedFlowHome('adapter-missing-flow-home'))
     let pathResult: PlatformInteractionResult
     try {
       pathResult = await adapter.getPath(learningPathId)
     } catch (error: unknown) {
+      await homePromise
       return this.taskCompletionRetryResult(
         control,
         checkpoint,
         latestObservation,
-        teachingEndResult,
+        taskResult,
         error,
         true
       )
     }
-    return this.completedTaskPathResult(pathResult, taskResult, teachingEndResult, checkpoint)
+    const home = await homePromise
+    const flowHome = this.compactFlowHome(home)
+
+    // 当前路径全部完成且学习台上还有另一条可学路径：像真实用户一样回看板后切过去。
+    // 切换次数有上限：历史遗留路径不应把一场实验拖成长跑。
+    const switchCount = Number(control.flowPathSwitchCount || 0)
+    if (pathResult.control.runCompleted === true
+      && switchCount < MAX_FLOW_PATH_SWITCHES
+      && home?.nextTask
+      && home.nextTask.pathId !== learningPathId) {
+      try {
+        const switched = await adapter.getPath(home.nextTask.pathId)
+        if (switched.observation.stage === 'path'
+          && switched.observation.availableActions.includes('start_learning')) {
+          return {
+            ...switched,
+            control: {
+              ...switched.control,
+              // 跨路径后会话级计数改用账号总量（学习台口径），否则会回落到新路径的 0/N
+              ...(home.stats?.completedTasks != null ? { completedTasks: home.stats.completedTasks } : {}),
+              ...(home.stats?.totalTasks != null ? { totalTasks: home.stats.totalTasks } : {}),
+              previousPathId: learningPathId,
+              pathCompleted: true,
+              flowPathSwitchCount: switchCount + 1,
+              // 新路径重新给一份生成重试预算
+              pathRetryCount: 0,
+              pathRetryType: null,
+              taskCompleted: true,
+              taskCompletionCheckpoint: null,
+              runCompleted: false,
+              terminalReason: undefined
+            } as PlatformControlReceipt,
+            diagnostic: {
+              ...(switched.diagnostic || {}),
+              completedTask: taskResult?.diagnostic || null,
+              resetLearningPrivateState: true,
+              flowHome,
+              flowSwitch: {
+                fromPathId: learningPathId,
+                toPathId: home.nextTask.pathId,
+                nextTaskId: switched.observation.visibleTask?.id || home.nextTask.id,
+                reason: 'path-completed-returned-to-dashboard'
+              }
+            }
+          }
+        }
+      } catch (error: unknown) {
+        flowHome.errors.push({
+          endpoint: `/learning/paths/${home.nextTask.pathId}`,
+          message: String(asErrorLike(error).message || error).slice(0, 300)
+        })
+      }
+    }
+
+    return this.completedTaskPathResult(pathResult, taskResult, null, checkpoint, flowHome)
+  }
+
+  /** 学习台快照读取失败时的降级结构（不阻断完课主链） */
+  private degradedFlowHome(message: string): FlowHomeSnapshot {
+    return {
+      capturedAt: new Date().toISOString(),
+      primaryPathId: null,
+      nextTask: null,
+      stats: null,
+      paths: [],
+      recentSessions: [],
+      learningState: null,
+      review: null,
+      achievements: null,
+      guidance: null,
+      errors: [{ endpoint: 'flow-home', message }]
+    }
+  }
+
+  /** 课后评价页摘要（只留反馈正文与关键读数，不落整页原始载荷） */
+  private compactTaskEvaluation(evaluation: Record<string, any> | null): Record<string, unknown> | null {
+    if (!evaluation) return null
+    const wrapup = (evaluation.wrapup || {}) as Record<string, any>
+    const summary = (wrapup.summary || {}) as Record<string, any>
+    const points = Array.isArray(evaluation.knowledgePoints) ? evaluation.knowledgePoints : []
+    return {
+      available: true,
+      sessionId: evaluation.sessionId ?? null,
+      duration: this.numberOrNull(evaluation.duration),
+      messageCount: this.numberOrNull(evaluation.messageCount),
+      knowledgePoints: points.slice(0, 10).map((item: Record<string, any>) => ({
+        name: typeof item?.name === 'string' ? item.name : null,
+        status: typeof item?.status === 'string' ? item.status : null,
+        progress: this.numberOrNull(item?.progress),
+      })),
+      feedback: {
+        topicSummary: this.timelineText(summary.topicSummary, 400),
+        learningEvaluation: this.timelineText(summary.learningEvaluation, 400),
+        practiceAdvice: this.timelineText(summary.practiceAdvice, 400),
+        knowledgeSummary: this.timelineText(summary.knowledgeSummary, 400),
+      },
+      advisoryPresent: !!evaluation.advisory,
+    }
+  }
+
+  private numberOrNull(value: unknown): number | null {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? parsed : null
+  }
+
+  /** 落库/裁判用的学习台快照（去掉逐任务明细，只留选课所需摘要） */
+  private compactFlowHome(home: FlowHomeSnapshot): Record<string, unknown> & {
+    errors: Array<{ endpoint: string; message: string }>
+  } {
+    return {
+      capturedAt: home.capturedAt,
+      primaryPathId: home.primaryPathId,
+      nextTask: home.nextTask,
+      stats: home.stats,
+      paths: home.paths.map(({ tasks, ...rest }) => ({ ...rest, taskCount: tasks.length })),
+      recentSessions: home.recentSessions.slice(0, 3),
+      learningState: home.learningState,
+      review: home.review,
+      achievements: home.achievements,
+      guidance: home.guidance,
+      errors: home.errors,
+    }
   }
 
   private currentTaskCompletionCheckpoint(control: PlatformControlReceipt): TaskCompletionCheckpoint | null {
@@ -2512,11 +2845,55 @@ export class BlackboxVirtualLearnerRunner {
     }
   }
 
+  /**
+   * 路径生成失败后的自动重试（与真人「重试 / 补跑阶段设计」按钮同端点）。
+   * 返回一条**非错误**的路径观察：会话保持 running，下一轮 autoStep 继续轮询生成状态。
+   */
+  private async retryPathGeneration(
+    session: VirtualSessionRow,
+    state: StageResults,
+    adapter: PlatformUserAdapter,
+    observed: PlatformInteractionResult,
+    attempt: number,
+    retryType: string | null
+  ): Promise<PlatformInteractionResult> {
+    const pathId = observed.control.learningPathId || observed.observation.visiblePath?.id
+    if (!pathId) {
+      throw new BlackboxRunStateError('缺少学习路径，无法重试生成', 'BLACKBOX_PATH_NOT_AVAILABLE')
+    }
+    const { message } = await adapter.retryPath(pathId, retryType)
+    logger.info('[Blackbox] 路径生成失败，自动重试（与真人页面同端点）', {
+      sessionId: session.id,
+      pathId,
+      retryType,
+      attempt
+    })
+    return this.projectPlatformResult(session, state, {
+      observation: {
+        ...observed.observation,
+        lastActionResult: { status: 'success', visibleMessage: message || '已提交重新生成' }
+      },
+      control: {
+        ...observed.control,
+        platformStage: 'path',
+        runCompleted: false,
+        terminalReason: undefined,
+        pathRetryCount: attempt,
+        pathRetryType: retryType
+      },
+      diagnostic: {
+        ...(observed.diagnostic || {}),
+        pathRetry: { attempt, retryType, message }
+      }
+    })
+  }
+
   private completedTaskPathResult(
     pathResult: PlatformInteractionResult,
     taskResult: PlatformInteractionResult | null,
     teachingEndResult: PlatformInteractionResult | null,
-    checkpoint: TaskCompletionCheckpoint
+    checkpoint: TaskCompletionCheckpoint,
+    flowHome?: Record<string, unknown>
   ): PlatformInteractionResult {
     return {
       ...pathResult,
@@ -2525,6 +2902,7 @@ export class BlackboxVirtualLearnerRunner {
         ...(pathResult.diagnostic || {}),
         completedTask: taskResult?.diagnostic || null,
         teachingEnd: teachingEndResult?.diagnostic || null,
+        ...(flowHome ? { flowHome } : {}),
         resetLearningPrivateState: pathResult.control.runCompleted !== true
       }
     }
@@ -2590,7 +2968,7 @@ export class BlackboxVirtualLearnerRunner {
     }
   }
 
-  private visibleHistory(state: StageResults): Array<{ role: string; content: string }> {
+  private visibleHistory(state: StageResults): VisibleMessage[] {
     return (state.blackbox?.publicTrace || []).flatMap((entry) => entry?.observation?.visibleMessages || [])
   }
 
@@ -2599,7 +2977,7 @@ export class BlackboxVirtualLearnerRunner {
    * publicTrace 是整个实验的累积轨迹（含 Goal/Path/上一课），直接喂给模拟器会让
    * 学习者"记得"前几节课和 Goal 对话原文，且上下文无界增长（独立评审 P1）。
    */
-  private visibleLessonHistory(state: StageResults): Array<{ role: string; content: string }> {
+  private visibleLessonHistory(state: StageResults): VisibleMessage[] {
     const trace = state.blackbox?.publicTrace || []
     let startIdx = 0
     for (let i = trace.length - 1; i >= 0; i -= 1) {
@@ -3008,7 +3386,11 @@ export class BlackboxVirtualLearnerRunner {
   private sanitizeObservation(value: unknown): LearnerObservation {
     const v = (value ?? {}) as {
       stage?: string
-      visibleMessages?: Array<{ role?: string; content?: unknown }>
+      visibleMessages?: Array<{
+        role?: string
+        content?: unknown
+        images?: Array<{ url?: unknown; caption?: unknown }>
+      }>
       visibleChoices?: unknown[]
       visiblePath?: LearnerObservation['visiblePath']
       visibleTask?: LearnerObservation['visibleTask']
@@ -3023,10 +3405,16 @@ export class BlackboxVirtualLearnerRunner {
     const lastAction = v?.lastActionResult
     return {
       stage: stage as LearnerObservation['stage'],
-      visibleMessages: (Array.isArray(v?.visibleMessages) ? v.visibleMessages : []).slice(0, 30).map((item) => ({
-        role: item?.role === 'learner' ? 'learner' : 'platform',
-        content: String(item?.content || '').slice(0, 1200)
-      })),
+      visibleMessages: (Array.isArray(v?.visibleMessages) ? v.visibleMessages : []).slice(0, 30).map((item) => {
+        // 视觉附件落库有界：只保留 http(s) 且最多 2 张——base64/相对路径既不进公开轨迹
+        // 也不进模拟器请求（网关只认 http(s)/data:image），持久化时更会撑爆 stageResults。
+        const images = sanitizeVisibleImages(item?.images)
+        return {
+          role: item?.role === 'learner' ? 'learner' as const : 'platform' as const,
+          content: String(item?.content || '').slice(0, 1200),
+          ...(images.length ? { images } : {})
+        }
+      }),
       visibleChoices: Array.isArray(v?.visibleChoices) ? v.visibleChoices.map((item) => String(item).slice(0, 160)).slice(0, 12) : undefined,
       visiblePath: path
         ? {
@@ -3079,6 +3467,10 @@ export class BlackboxVirtualLearnerRunner {
     const allowedKeys = [
       'schemaVersion', 'renderHints', 'generationStatus', 'canStartLearning', 'replan',
       'analysis', 'state', 'strategies', 'completionCandidate', 'endResult', 'completedTask', 'task',
+      // 全流程 VL：裁判需要看到「课后回学习台」的页面口径与跨路径切换，才能判断平台流程是否连贯
+      'flowHome', 'flowSwitch', 'finalizeGate', 'finalizeGateCount', 'finalizeGateMessage', 'finalization',
+      // 路径生成失败恢复：与真人页面同口径（lifecycle/重试类型/重试次数）
+      'generation', 'retryAllowed', 'retryType', 'pathRetry',
       // C1：前置自测题（含判分键）只留在旁路诊断，供 runner 生成作答计划
       'probePrompts'
     ]
@@ -3117,7 +3509,9 @@ export class BlackboxVirtualLearnerRunner {
       degraded?: unknown
       visibleSignal?: unknown
       stateChangeReason?: unknown
-    } = {}
+    } = {},
+    /** 同一次落库里顺带更新 harness 级字段（如 checkpointAnswerStats）；入参是刚读回的 fresh 状态，不得用调用方的 state 代替 */
+    patchFresh?: (fresh: StageResults) => void
   ) {
     const fresh = await this.getSession(session.id)
     const latestState = parseStageResults(fresh.stageResults, state)
@@ -3141,6 +3535,7 @@ export class BlackboxVirtualLearnerRunner {
         generatedAt: new Date().toISOString()
       }].slice(-120)
     }
+    patchFresh?.(latestState)
     await this.assertCurrentLease(session.id)
     await prisma.virtual_sessions.update({
       where: { id: session.id },

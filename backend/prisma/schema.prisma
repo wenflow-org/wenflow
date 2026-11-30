@@ -570,6 +570,7 @@ model teaching_sessions {
   users                   users     @relation(fields: [userId], references: [id], onDelete: Cascade)
   finalizationOperations  session_finalization_operations[]
   messageRows             teaching_session_messages[]
+  turnObservations        turn_observations[]
   messageOperations       teaching_message_operations[]
   sessionEvents           session_events[]
 
@@ -597,6 +598,23 @@ model teaching_session_messages {
   teaching_sessions teaching_sessions @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, id])
+}
+
+/// 回合观测旁路表（2026-11-30 teaching-observer shadow 双写）。
+/// 每回合至多一行，(sessionId, revision) 唯一——观测器按 revision 幂等落库，重放/重试不重复写。
+/// 为什么不写 teachingState：那是整包 JSON + operationId 门禁（TeachingSessionRepository.commitTurnState），
+/// 迟到的异步写会与下一回合提交互相覆盖；独立表让观测结果只追加、永不回写课堂状态。
+model turn_observations {
+  id        Int      @id @default(autoincrement())
+  sessionId String
+  revision  Int
+  payload   String
+  createdAt DateTime @default(now())
+
+  teaching_sessions teaching_sessions @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, revision])
+  @@index([sessionId, createdAt])
 }
 
 /// 教学写操作幂等账本（2026-10-20）：/messages、/continue、checkpoint 提交共用。

@@ -604,7 +604,7 @@ skills:
     kind: handler-only
     handlerRef: backend/src/skills/goal-confirm-adjudicator/index.ts
     noPromptFile: false
-    promptArtifact: prompts/skill.goal-confirm-adjudicator.md
+    coreFile: prompts/core/goal-confirm-adjudicator.yaml
     displayName: goal 确认裁决器 Skill
     description: goal 会话打字确认的唯一语义裁决通道——只回答「用户这句话是否表达就要这个方案、开始排路径」，fail-open 按非确认（2026-11-08 确认动作减重，替代白名单+confirmIntent+拒绝正则三件套）
     dataSource:
@@ -616,7 +616,7 @@ skills:
     kind: handler-only
     handlerRef: backend/src/skills/teaching-classroom-judge/index.ts
     noPromptFile: false
-    promptArtifact: prompts/skill.teaching-classroom-judge.md
+    coreFile: prompts/core/teaching-classroom-judge.yaml
     displayName: 课堂质量独立评审 Skill
     description: 单节课逐轮记录 + 板书/图文载荷 + 收束产出的独立 LLM 病历单（code/severity/evidenceIds）
     dataSource:
@@ -644,6 +644,18 @@ skills:
       db: []
       sandbox: []
     notes: handler-only 外挂能力（照 material-collector 混合成例）——主接口是确定性 service（teaching-turn-engine 按轮内意图直调 backend/src/services/ai-teaching/teaching-board-design.service.ts 的 designBoard，不进 skillHandlers 派发表，registrationPoint=none），内含一个 LLM 绘图环节。**两个维度分开看（#235）**：有提示词产物 prompts/skill.teaching-board-design.md（board-probe 跑通的成文，运行时 DB ACTIVE 优先、loadPromptFile 兜底），但没有 core yaml 源（prompts/core/teaching-board-design.yaml 不存在）——「无提示词」与「无 core 源」不是一回事，故 noPromptFile=false + promptArtifact 声明，户口簿按 F7 登记 handler-only 形态、不填 coreFile。输出经 teaching-turn 归一化（图型白名单 + spec 契约）保证前端渲染安全，失败 fail-open 返回 null 由引擎保持旧板。三条硬规则：标题只点题不写结论 / 减负区画完整形态不留 ? / 只输出一个 figure JSON
+
+  - skillId: teaching-observer
+    kind: handler-only
+    handlerRef: backend/src/skills/teaching-observer/index.ts
+    noPromptFile: false
+    coreFile: prompts/core/teaching-observer.yaml
+    displayName: 课堂回合观测器 Skill
+    description: 课堂回合的旁路观测器——只从课堂对话里提取不参与当轮教学决策的观测信号（selfAssessmentSignal / rsmAttempts），回合提交后异步运行、不进教学关键路径
+    dataSource:
+      db: []
+      sandbox: []
+    notes: handler-only（不进 agentMembers、不进字段路由）——prompt 以 v4 核心文件 prompts/core/teaching-observer.yaml 编译产物承载。调用方是 teaching-turn-engine 的提交后旁路（teaching-observer.service 的 enqueueTurnObservation，不 await），TEACHING_OBSERVER_MODE=shadow 才启用、默认 off。handler 自身零 DB 直读（输入由引擎直供），观测结果由 service 另表落库（turn_observations），**不写 teachingState**（那是整包 JSON + operationId 门禁，见 TeachingSessionRepository.commitTurnState）。本阶段只做 shadow 双写：speaker 照旧输出这两个字段，两边落库对账，一致率达标后才切读侧（方案见 doc/local/TEACHING-OBSERVER-SPLIT-PLAN-2026-11-30.md）。三条硬规则：不参与任何当轮决策（不判阶段/不出题/不改 reply）/ 拿不到证据就不输出 / 失败只 warn、回合时延不受影响
 
   # ============ aux（11 条，不进字段路由；v4-aux-skills 注册） ============
   - skillId: teaching-opening

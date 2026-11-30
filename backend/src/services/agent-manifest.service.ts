@@ -628,6 +628,19 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userVisible: false,
     monitoringGroup: 'Tool',
     noPromptFile: true
+  },
+  {
+    id: 'skill:teaching-observer',
+    name: '课堂回合观测器 Skill',
+    description: '课堂回合旁路观测器：只提取不参与当轮教学决策的观测信号（selfAssessmentSignal / rsmAttempts），回合提交后异步运行、shadow 双写阶段另表落库对账（2026-11-30 teaching-observer 最小切分第一步）',
+    category: 'tool',
+    kind: 'skill',
+    runtimeEnabled: true,
+    userVisible: false,
+    monitoringGroup: 'Tool',
+    // 与 prompts/core/teaching-observer.yaml 的 params 对齐（仅展示/兜底，权威在 ACTIVE prompt）
+    defaultModelConfig: { temperature: 0, maxTokens: 64000 },
+    noPromptFile: false
   }
 ];
 

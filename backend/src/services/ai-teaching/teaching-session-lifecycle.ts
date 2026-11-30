@@ -36,6 +36,7 @@ import { TeachingOperationLeaseGuard } from './TeachingOperationLeaseGuard';
 import { teachingSessionRepository, TeachingSessionConflictError, type TeachingSessionRecord, type TeachingSessionMessage } from './TeachingSessionRepository';
 import { runWithTeachingSession } from './teaching-session-context';
 import { buildTeachingScenarioContext, type TeachingScenarioContext } from './TeachingContextBuilder';
+import { flushPendingObservations } from './teaching-observer.service';
 import { parseSessionArtifacts } from './checkpoint-shared';
 import {
   buildClassroomEvent,
@@ -732,6 +733,9 @@ export async function endSession(
     ? sessionArtifacts.initialKnowledgeState
     : [];
   const knowledgeDelta = computeKnowledgeDelta(initialKnowledgeState, session.knowledgeState);
+  // 回合旁路观测（teaching-observer shadow）：收束取数前先等在途观测落地（上限内，超时不抛）——
+  // 最后一轮的解法尝试恰恰是整合期最需要的；mode=off 时没有在途任务，零等待。
+  await flushPendingObservations(sessionId);
   const sessionEvidence = computeSessionEvidence(session);
   // #52 P-26 ①：终评必须在收束时刻重算学习快照，不能复用本轮「判是否可完成」时读到的缓存
   // （getLatest 有 5 分钟内存 + 10 分钟投影陈旧窗口）。终评写回的掌握度与判完成看到的必须是同一时点。

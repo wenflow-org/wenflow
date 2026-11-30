@@ -580,10 +580,15 @@ export class ConceptGraphService {
       usedIds.add(edge.fromConceptId);
       usedIds.add(edge.toConceptId);
     }
-    // 有边的概念优先，其次按掌握度（未掌握优先，便于诊断），截断到 maxNodes
+    // 有掌握度证据的概念必须保送：它们通常只有 2–3 个，但若按「未掌握优先」排序，
+    // 会被 200 上限挤出图外——学习状态页的分布条就会显示「已掌握 0」，与复习清单打架。
+    // 顺序：有掌握度证据 → 有边 → 掌握度低者优先（诊断用途），最后截断到 maxNodes。
     const ranked = concepts
       .slice()
       .sort((a, b) => {
+        const aMastery = masteryByConcept.has(a.id) ? 0 : 1;
+        const bMastery = masteryByConcept.has(b.id) ? 0 : 1;
+        if (aMastery !== bMastery) return aMastery - bMastery;
         const aHas = usedIds.has(a.id) ? 0 : 1;
         const bHas = usedIds.has(b.id) ? 0 : 1;
         if (aHas !== bHas) return aHas - bHas;

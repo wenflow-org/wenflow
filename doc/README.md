@@ -9,7 +9,7 @@
 
 | 文档 | 类型 | 备注 |
 |---|---|---|
-| SKILL_PROTOCOL_V4.md | 活规范 | Skill 协议 SSOT（core YAML / 编译产物 / 守门） |
+| SKILL_PROTOCOL_V4.md | 活规范 | Skill 协议 SSOT（core YAML / 内存编译 / 守门） |
 | MODEL_GATEWAY_DESIGN.md | 活规范 | 模型网关 SSOT（注册表、路由解析、生成参数、可靠性、传输层） |
 | MODEL_SETUP_AND_CONFIG_DESIGN.md | 设计方案 | 从部署到 Skill 细调的模型接入与配置（含插件降级） |
 | PROMPT_CACHE_OPTIMIZATION.md | 活规范 | Prompt 缓存与稳定前缀优化 |
@@ -73,7 +73,7 @@ frontend/           Vue 3 + TypeScript + Vite 前端
     views/admin-redesign/ 管理端页面与场景清单 manifest.ts
     components/mk/        管理端共享原语（MkKpi / MkRowList / MkDistBand …）
     api/ · stores/ · router/ · composables/
-prompts/            File-as-Truth 提示词：core/*.yaml 真源 → skill.*.md 编译产物
+prompts/            File-as-Truth 提示词：core/*.yaml 真源 → 内存编译 → DB（2026-12-01 起无 md 产物）
 scripts/            仓库根脚本（跑批 / 巡检 / 演示 / 门禁），索引见 DEV_SCRIPTS.md
 virtual-learners/   虚拟学习者语料：presets.yaml + 学习者卡库 cards/
 doc/                设计文档总索引（过程材料在 gitignored 的 doc/local/）

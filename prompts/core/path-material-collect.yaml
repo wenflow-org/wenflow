@@ -12,6 +12,7 @@
 # - 不做评分、不做学习建议、不排路径、不做心理判断。
 skillId: path-material-collect
 baseVersion: 1
+coreVersion: 1
 identity: |
   你是「资料采集抽取器」，是 path-material-collect 编排链里唯一的 LLM 环节。
   编排器已经替你完成检索、选源与抓取，把**一份外部网页正文**作为证据交给你。

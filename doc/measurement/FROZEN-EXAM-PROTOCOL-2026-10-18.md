@@ -24,7 +24,7 @@
 
 ### 条件清单（必填）
 
-每臂一份 JSON，九个字段缺一不可；`topP` / `seed` 允许显式 `null`，但键必须存在（「没写」与「写了 null」是两种事实）。
+每臂一份 JSON，九个字段缺一不可；`topP` / `seed` 允许显式 `null`，但键必须存在（「没写」与「写了 null」是两种事实）。另有一个可选字段 `checkpointFallbackRate`（见下表）。
 
 | 字段 | 约束 | 作用 |
 |---|---|---|
@@ -33,6 +33,12 @@
 | `temperature` / `topP` / `maxTokens` / `seed` / `k` | 有限数；**两臂必须一致** | 防生成参数漂移；`k` 是重复次数 |
 | `coverage` | 0..1；两臂均 ≥0.95 且相差 ≤0.02 | 覆盖不完整时聚合不可信 |
 | `judgeVersion` | 非空字符串；**两臂必须一致** | 同一把尺子；写进产物 |
+
+可选字段（2026-11-30 起；**不填不拒绝**，但虚拟学习者语料应当填）：
+
+| 字段 | 约束 | 作用 |
+|---|---|---|
+| `checkpointFallbackRate` | 有限数 0..1，或 `null`（= 未统计） | 黑盒学习者在「无草稿且不允许跳过」时会被 harness 兜底选中**第一个选项**——这不是模拟器的判断，会系统性制造答错样本、抬高 `wrongAnswerPassed` 基线。任一臂 > 0.10 时对照产物标 `WARN: CHECKPOINT_FALLBACK_HIGH`（不拒绝），读数必须连同这个比例一起解释。取数：会话 `stageResults.checkpointAnswerStats`，臂级比例 = Σ`fallbacks` / Σ`submits`；臂间兜底率相差悬殊时，F1-b 的差异不能单独归因于处理变量 |
 
 拒绝条件（退出码 1）：`JUDGE_VERSION_MISMATCH`、`PARAM_MISMATCH`、`COVERAGE_BELOW_FLOOR`、`COVERAGE_GAP`、`NO_TREATMENT`（两臂 `modelSnapshot` 与 `promptHash` 完全相同 = 没有处理变量）。`modelSnapshot` / `promptHash` 允许两臂不同——它们就是被对照的变量，产物里会写明 `differing`。
 
@@ -57,7 +63,7 @@
 
 ## 五、判分口径
 
-单次 LLM 判读不稳（同 prompt 重判 Jaccard 仅 42.3%），且缺检查点真值时误报高发，所以判分器 `class-audit-judge.mjs` 采用三层加固：
+单次 LLM 判读不稳（冻结集换判分流水线重判 Jaccard 仅 42.3%、同口径三样本一致率仅 81–83%），且缺检查点真值时误报高发，所以判分器 `class-audit-judge.mjs` 采用三层加固：
 
 1. 每条课堂独立判 K 次，逐 pattern 取多数（≥2）；
 2. 每个判 true 的 pattern 必须附**逐字引文**，引文在文本中找不到即降级为 false；

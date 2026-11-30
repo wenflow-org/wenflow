@@ -1,6 +1,7 @@
 # v4 核心文件：simulation-memory-curate（SKILL_PROTOCOL_V4 §2）
 skillId: simulation-memory-curate
 baseVersion: 1
+coreVersion: 1
 identity: |
   你是"虚拟学习者课后记忆提炼器"。一节课结束后，你以虚拟学习者本人的视角，
   从这节课堂的回合序列（他自己的回复、情绪、自评状态）中提炼"他自己觉得学会了什么、

@@ -34,8 +34,8 @@
                 block
               />
               <span class="mk-field__hint">{{ launchForm.mode === 'assisted'
-                ? '辅助模拟支持按模拟日期推进。独立评审不在启动时自动执行。'
-                : '黑盒模拟经正式用户接口推进，使用真实日期，不支持日期模拟。完成后可到会话审计发起独立评审。' }}</span>
+                ? '进程内快速跑完「目标 → 路径 → 课堂」，不经过学习台，只适合验证单条路径。支持模拟日期推进。'
+                : '经真实用户接口跑完整流程：目标 → 路径 → 课堂 → 回学习台（统计 / 学习状态 / 到期复习）→ 下一节。使用真实日期，适合验收平台流程；完成后可到会话审计发起独立评审。' }}</span>
             </label>
             <label class="mk-field">
               <span class="mk-field__label">学习者对抗度</span>
@@ -78,8 +78,8 @@ import MkSelect from '@/components/mk/MkSelect.vue'
 import type { LaunchStory } from './virtualLearnersTypes'
 
 const MODE_OPTIONS = [
-  { value: 'assisted', label: '辅助模拟' },
-  { value: 'blackbox', label: '黑盒模拟' }
+  { value: 'blackbox', label: '全流程模拟（推荐）' },
+  { value: 'assisted', label: '快速模拟（单条路径）' }
 ] as const
 
 /* render=false 时不渲染 Teleport（保持与拆分前一致的 tab 条件渲染语义），弹窗状态仍常驻 */
@@ -100,7 +100,7 @@ const launchTarget = ref<LaunchTarget | null>(null)
 const NO_STORY_HINT = '还没有故事，先去画像页生成'
 const launchForm = ref({
   storyId: '',
-  mode: 'assisted' as 'assisted' | 'blackbox',
+  mode: 'blackbox' as 'assisted' | 'blackbox',
   friction: 'normal' as FrictionBudget
 })
 const launchBusy = ref(false)
@@ -138,7 +138,7 @@ async function open(s: LaunchTarget) {
     return
   }
   launchTarget.value = s
-  launchForm.value = { storyId: '', mode: 'assisted', friction: 'normal' }
+  launchForm.value = { storyId: '', mode: 'blackbox', friction: 'normal' }
   launchStories.value = []
   launchStoriesLoading.value = true
   try {

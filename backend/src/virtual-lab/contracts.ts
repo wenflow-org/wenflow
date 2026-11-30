@@ -38,6 +38,13 @@ export type LearnerObservation = {
   visibleMessages: Array<{
     role: 'platform' | 'learner'
     content: string
+    /**
+     * 随本条可见消息下发的课堂配图（#123 视觉通道，2026-11-30 打通黑盒链路）。
+     * 只放 http(s) URL：模拟器模型声明 vision 时由 `buildVisionContent` 转成
+     * `image_url` 内容块；未声明视觉时由 prompt-composer 摘除，退回纯文本。
+     * 相对路径/base64 不入观察面——前者网关不认，后者会把 stageResults 撑爆。
+     */
+    images?: Array<{ url: string; caption?: string | null }>
   }>
   visibleChoices?: string[]
   visiblePath?: {
@@ -112,6 +119,16 @@ export type PlatformControlReceipt = {
   completedTasks?: number
   totalTasks?: number
   runCompleted?: boolean
+  /** 全流程 VL：当前路径已全部完成、下次观察切到了另一条路径 */
+  pathCompleted?: boolean
+  previousPathId?: string | null
+  /** 全流程 VL：本场实验已经跨路径切换的次数（有上限，防止历史遗留路径把实验拖成长跑） */
+  flowPathSwitchCount?: number
+  /** 全流程 VL：同一节课 finalize(complete_task) 被契约/检查点门禁拒绝的次数（防止无限打转） */
+  finalizeGateCount?: number
+  /** 路径生成失败后自动重试的次数（与真人「重试」按钮同端点；有上限） */
+  pathRetryCount?: number
+  pathRetryType?: string | null
   terminalReason?: 'completed' | 'abandoned' | 'failed'
   terminalCode?: string
   terminalDetail?: string

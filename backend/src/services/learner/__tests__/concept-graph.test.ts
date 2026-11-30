@@ -366,4 +366,31 @@ describe('buildGraphView（图视图 + 路径筛选）', () => {
     const all = await svc.buildGraphView('u1', {});
     expect(all.meta.paths.map((p) => p.id)).toEqual(['p1']);
   });
+
+  // 2026-11-30 学习状态走查：200 节点截断曾按「未掌握优先」排序，把仅有的几个
+  // 已掌握概念挤出图外，分布条显示「已掌握 0」，与复习清单的 85%+ 保留率打架。
+  it('截断到 maxNodes 时保送有掌握度证据的节点，meta.totalConcepts 保持全量', async () => {
+    const { deps } = makeDeps();
+    const concepts = Array.from({ length: 205 }, (_, i) => ({
+      id: `cpt_${i}`,
+      canonicalLabel: `概念 ${i}`,
+      level: 'kc',
+      taxonomy: null,
+      originPathId: null,
+    }));
+    deps.listConcepts = async () => concepts;
+    deps.listEdges = async () => [];
+    deps.listTraceMastery = async () => [{
+      conceptId: 'cpt_204',
+      masteryScore: 0.9,
+      stability: 'stable',
+      extractionCount: 2,
+      lastSeenAt: '2026-11-30T00:00:00.000Z',
+    }];
+    const svc = new ConceptGraphService(deps);
+    const view = await svc.buildGraphView('u1', { maxNodes: 200 });
+    expect(view.nodes).toHaveLength(200);
+    expect(view.nodes.some((node) => node.id === 'cpt_204')).toBe(true);
+    expect(view.meta.totalConcepts).toBe(205);
+  });
 });

@@ -12,6 +12,7 @@ import { buildSkillOutcome, type SkillOutcome } from '../outcome';
 import { recordDegradation } from '../degradation-telemetry';
 import { findArithmeticMismatches, type ArithmeticMismatch } from '../../services/ai-teaching/teaching-arithmetic-guard';
 import { normalizeForKeywordMatch, resolveUnderstandingReading } from '../../services/ai-teaching/checkpoint-shared';
+import { selfAssessmentSignalField } from '../../services/ai-teaching/self-assessment-signal';
 import { applyObservableEvidenceGate, detectObservableEvidence } from './observable-evidence';
 import type { ChatContentPart, ChatMessageContent } from '../../gateway/api-gateway/types';
 import { normalizeVisionImages, MAX_VISION_IMAGES_PER_MESSAGE } from '../../utils/vision-content';
@@ -963,7 +964,8 @@ export function normalizeOutput(parsed: Record<string, any>, input: TeachingTurn
       ...(normalizeMisconceptions(analysis.misconceptions, lastLearnerMessage)),
       ...(normalizeKtEstimate(analysis.ktEstimate)),
       ...(normalizeRsmAttempts(analysis.rsmAttempts)),
-      ...(normalizeSelfAssessmentSignal(analysis.selfAssessmentSignal)),
+      // 隐藏自评信号不采信模型的自填值：改由代码从学生本轮原话确定性提取（根因与口径见 self-assessment-signal.ts 头注）
+      ...selfAssessmentSignalField(lastLearnerMessage),
       ...(normalizeHelpSeekingType(analysis.helpSeekingType)),
       // 学生诉求分型（2026-11-19）：白名单投影，非法值不落键（引擎回退 answer）。
       ...((ALLOWED_STUDENT_NEEDS as readonly string[]).includes(String(analysis.studentNeed || ''))
@@ -3149,14 +3151,6 @@ function normalizeRsmAttempts(value: any): { rsmAttempts?: NonNullable<TeachingT
   return items.length > 0 ? { rsmAttempts: items } : {};
 }
 
-/** 归一化隐藏自评信号：只接受 high|medium|low，其余丢弃 */
-function normalizeSelfAssessmentSignal(value: any): { selfAssessmentSignal?: NonNullable<TeachingTurnOutput['analysis']['selfAssessmentSignal']> } {
-  if (value === 'high' || value === 'medium' || value === 'low') {
-    return { selfAssessmentSignal: value };
-  }
-  return {};
-}
-
 /** 归一化求助行为分流：自由描述（放宽枚举约束），截断限长；空值丢弃 */
 function normalizeHelpSeekingType(value: any): { helpSeekingType?: string } {
   if (typeof value !== 'string') return {};
@@ -3261,21 +3255,46 @@ export function partitionTurnImages(messages: TeachingTurnInput['messages']): Pa
 /**
 
 /**
- * 条件规则（A 项，2026-09-23）：编译产物里以「若输入提供 X / 如果输入提供 X / 若 classroomEventContext…」
- * 开头的规则，只在对应输入**真的存在**时才需要发送（实测 13 条 / 3,078 字 = 执行规则段的 21.7%）。
+ * 条件条款（A 项，2026-09-23；2026-11-30 补全为显式条件）：只在对应输入**真的满足条件**时才需要
+ * 发送的执行规则 / 边界约束（2026-11-30 实测 54 条 / 16,842 字 = 编译产物的 38.1%；常驻段 25,248 字）。
  *
  * 为什么不"逐请求删 system"：规则原本在 system **前缀**里，逐请求改动会让前缀缓存整块失效
  * （连后面 ~15.8k 的 payload 一起重算），净亏。改为：system 只留常驻规则（稳定 → 可缓存），
- * 条件规则按需注入**本来就逐回合变化**的载荷尾部（`conditionalRules`）。
+ * 条件条款按需注入**本来就逐回合变化**的载荷尾部（`conditionalRules`）。
+ *
+ * 条件怎么声明（2026-11-30）：yaml 条目以 `〔when:<条件>〕` 开头即为条件条款——运行时剥掉标记、按条件求值。
+ * - 条件语法：`路径`（有值即成立：null/undefined/false/空串/空数组/空对象不算）、`!`、`&&`、`||`、括号、
+ *   `路径 === 字面量` / `!==`（字面量：'串'、"串"、true/false/null、数字）。路径对着 **TeachingTurnInput 的
+ *   原始形状**求值，不是重排后的载荷键名（例如 checkpointHistory 装配在 scenario 下）。
+ * - 边界约束段**只认显式标记**：约束正文里「若输入提供 X」多半是行文，按开头猜会猜错键而静默丢条款。
+ * - 执行规则段保留 2026-09-23 的「开头猜」作为回退：DB 里未重编译的旧产物行为不变。
+ * - 条件写错（语法不合法）时按**成立**处理——宁可多注一条，也不静默漏掉一条硬约束；测试负责拦住写错的标记。
  */
+export type ConditionalItemKind = 'rule' | 'constraint';
+
 export interface ConditionalRule {
-  /** 规则引用的输入字段路径（用于判存在） */
+  /**
+   * 条目正文里引用的输入字段路径（旧版按开头猜出来的键，供既有脚本/诊断按 key 取条目）。
+   * 显式标记的条目以 `when` 为准，`key` 只是正文里抽出的第一个路径。
+   */
   key: string;
-  /** 规则正文（去掉编号） */
+  /** 显式条件（`〔when:…〕` 标记里的原文）；null = 旧版规则（按 key 判存在 / 走 overrides） */
+  when: string | null;
+  /** 来源段：rule = 执行规则，constraint = 边界约束 */
+  kind: ConditionalItemKind;
+  /** 条目正文（去掉编号/项目符号与标记） */
   text: string;
 }
 
 const CONDITIONAL_RULE_LEAD = /^(?:若输入提供|如果输入提供|若 classroomEventContext)/;
+/** 显式条件标记：条目正文以此开头（〔〕 不是 YAML 指示符，plain scalar 可直接以它起头） */
+const CONDITIONAL_MARKER = /^〔when:(.*?)〕/;
+
+/** 参与切分的段：执行规则按编号切条，边界约束按项目符号切条 */
+const CONDITIONAL_SECTIONS: ReadonlyArray<{ heading: string; kind: ConditionalItemKind; itemStart: RegExp }> = [
+  { heading: '## 执行规则', kind: 'rule', itemStart: /^\d+\.\s*(.*)$/ },
+  { heading: '## 边界约束', kind: 'constraint', itemStart: /^-\s+(.*)$/ },
+];
 
 /** 值条件（字段常在、但值通常不满足）：不能只判"字段存在" */
 const CONDITIONAL_RULE_OVERRIDES: Record<string, (input: TeachingTurnInput) => boolean> = {
@@ -3313,60 +3332,280 @@ function hasPathValue(root: unknown, path: string): boolean {
   return true;
 }
 
-/**
- * 把编译产物切成「常驻提示词」与「条件规则」：条件规则从 system 里摘出（常驻部分重编号，
- * 规则之间无编号互引 → 安全），由 buildPromptInput 在对应输入存在时注入载荷尾部。
- */
-export function splitConditionalRules(systemPrompt: string): { stable: string; rules: ConditionalRule[] } {
-  const lines = String(systemPrompt || '').split('\n');
-  const start = lines.findIndex((line) => line.trim() === '## 执行规则');
-  if (start < 0) return { stable: systemPrompt, rules: [] };
-  let end = lines.length;
-  for (let index = start + 1; index < lines.length; index += 1) {
-    if (/^##\s/.test(lines[index])) {
-      end = index;
-      break;
-    }
-  }
+// —— 显式条件求值（〔when:…〕）——
+// 语法：or := and ('||' and)* ｜ and := unary ('&&' unary)* ｜ unary := '!' unary | primary
+//      primary := '(' or ')' | 路径 [('===' | '!==') 字面量]
+// 语义：裸路径 = 有值（isPresent）；路径缺失时 `=== 字面量` 为假、`!==` 为真。求值对象是**原始 input**。
 
-  const stableRules: string[] = [];
-  const rules: ConditionalRule[] = [];
-  let buffer: string[] | null = null;
-  let bufferIsConditional = false;
-  const flush = () => {
-    if (!buffer) return;
-    const body = buffer.join('\n');
-    if (bufferIsConditional) rules.push({ key: extractRuleField(body), text: body });
-    else stableRules.push(body);
-    buffer = null;
-  };
-  for (const line of lines.slice(start + 1, end)) {
-    const match = line.match(/^\d+\.\s*(.*)$/);
-    if (match) {
-      flush();
-      bufferIsConditional = CONDITIONAL_RULE_LEAD.test(match[1]);
-      buffer = [match[1]];
-    } else if (buffer && line.trim()) {
-      buffer.push(line); // 续行（当前产物无，保留以防规则改写为多行）
-    }
-  }
-  flush();
+type ConditionFn = (input: TeachingTurnInput) => boolean;
+type ConditionLiteral = string | number | boolean | null;
+type ConditionOp = '!' | '&&' | '||' | '===' | '!==' | '(' | ')';
+type ConditionToken =
+  | { type: 'path'; value: string }
+  | { type: 'literal'; value: ConditionLiteral }
+  | { type: 'op'; value: ConditionOp };
 
-  if (rules.length === 0) return { stable: systemPrompt, rules: [] };
-  const rebuilt = stableRules.map((rule, index) => `${index + 1}. ${rule}`).join('\n');
-  const stable = [...lines.slice(0, start + 1), '', rebuilt, '', ...lines.slice(end)].join('\n');
-  return { stable, rules };
+/** 路径原始取值（不判存在性） */
+function readPath(root: unknown, path: string): unknown {
+  let current: any = root;
+  for (const segment of path.split('.')) {
+    if (current == null) return undefined;
+    current = current[segment];
+  }
+  return current;
 }
 
-/** 本轮适用的条件规则正文（按输入存在性判定）。 */
+/** 显式条件用的「有值」判定：比 hasPathValue 多一条——空对象不算有值（行为投影等在无样本时会给 `{}`） */
+function isPresent(value: unknown): boolean {
+  if (value == null || value === false) return false;
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === 'string') return value.trim().length > 0;
+  if (typeof value === 'object') return Object.keys(value as object).length > 0;
+  if (typeof value === 'number') return Number.isFinite(value);
+  return true;
+}
+
+function literalEquals(value: unknown, literal: ConditionLiteral): boolean {
+  if (literal === null) return value == null;
+  if (typeof literal === 'boolean') return value === literal;
+  if (typeof literal === 'number') return typeof value === 'number' && value === literal;
+  return typeof value === 'string' && value === literal;
+}
+
+function tokenizeCondition(source: string): ConditionToken[] | null {
+  const tokens: ConditionToken[] = [];
+  let index = 0;
+  while (index < source.length) {
+    const rest = source.slice(index);
+    if (/^\s/.test(rest)) {
+      index += 1;
+      continue;
+    }
+    const op = rest.match(/^(===|!==|&&|\|\||[!()])/);
+    if (op) {
+      tokens.push({ type: 'op', value: op[1] as ConditionOp });
+      index += op[1].length;
+      continue;
+    }
+    const quoted = rest.match(/^'([^']*)'|^"([^"]*)"/);
+    if (quoted) {
+      tokens.push({ type: 'literal', value: quoted[1] ?? quoted[2] ?? '' });
+      index += quoted[0].length;
+      continue;
+    }
+    const keyword = rest.match(/^(true|false|null)\b/);
+    if (keyword) {
+      tokens.push({ type: 'literal', value: keyword[1] === 'null' ? null : keyword[1] === 'true' });
+      index += keyword[1].length;
+      continue;
+    }
+    const number = rest.match(/^-?\d+(?:\.\d+)?\b/);
+    if (number) {
+      tokens.push({ type: 'literal', value: Number(number[0]) });
+      index += number[0].length;
+      continue;
+    }
+    const path = rest.match(/^[A-Za-z_][\w]*(?:\.[\w]+)*/);
+    if (path) {
+      tokens.push({ type: 'path', value: path[0] });
+      index += path[0].length;
+      continue;
+    }
+    return null; // 出现语法之外的字符 → 整条条件不合法
+  }
+  return tokens;
+}
+
+/** 把条件原文编译成求值函数；语法不合法返回 null（调用方按「成立」兜底，不静默丢条款） */
+function compileCondition(source: string): ConditionFn | null {
+  const tokens = tokenizeCondition(source);
+  if (!tokens || tokens.length === 0) return null;
+  let position = 0;
+  const peek = (): ConditionToken | undefined => tokens[position];
+  const take = (): ConditionToken | undefined => tokens[position++];
+  const isOp = (token: ConditionToken | undefined, value: string): boolean =>
+    token?.type === 'op' && token.value === value;
+
+  const parsePrimary = (): ConditionFn | null => {
+    const token = take();
+    if (!token) return null;
+    if (isOp(token, '(')) {
+      const inner = parseOr();
+      if (!inner || !isOp(take(), ')')) return null;
+      return inner;
+    }
+    if (token.type === 'path') {
+      const path = token.value;
+      const operator = peek();
+      if (operator?.type === 'op' && (operator.value === '===' || operator.value === '!==')) {
+        take();
+        const literal = take();
+        if (!literal || literal.type !== 'literal') return null;
+        const expected = literal.value;
+        const expectEqual = operator.value === '===';
+        return (input) => literalEquals(readPath(input, path), expected) === expectEqual;
+      }
+      return (input) => isPresent(readPath(input, path));
+    }
+    // 允许 〔when:true〕 / 〔when:false〕 作占位
+    if (token.type === 'literal' && typeof token.value === 'boolean') {
+      const constant = token.value;
+      return () => constant;
+    }
+    return null;
+  };
+  const parseUnary = (): ConditionFn | null => {
+    if (isOp(peek(), '!')) {
+      take();
+      const inner = parseUnary();
+      return inner ? (input) => !inner(input) : null;
+    }
+    return parsePrimary();
+  };
+  const parseAnd = (): ConditionFn | null => {
+    let left = parseUnary();
+    while (left && isOp(peek(), '&&')) {
+      take();
+      const right = parseUnary();
+      const previous = left;
+      left = right ? (input) => previous(input) && right(input) : null;
+    }
+    return left;
+  };
+  const parseOr = (): ConditionFn | null => {
+    let left = parseAnd();
+    while (left && isOp(peek(), '||')) {
+      take();
+      const right = parseAnd();
+      const previous = left;
+      left = right ? (input) => previous(input) || right(input) : null;
+    }
+    return left;
+  };
+
+  const root = parseOr();
+  return root && position === tokens.length ? root : null;
+}
+
+const CONDITION_CACHE = new Map<string, ConditionFn | null>();
+
+/** 单条显式条件的求值入口（也供测试/诊断直接调用）；语法不合法 → null */
+export function isConditionMet(when: string, input: TeachingTurnInput): boolean | null {
+  let compiled = CONDITION_CACHE.get(when);
+  if (compiled === undefined) {
+    compiled = compileCondition(when);
+    CONDITION_CACHE.set(when, compiled);
+  }
+  return compiled ? compiled(input) : null;
+}
+
+/** 条目正文属于条件条款则返回它，否则 null（= 常驻） */
+function classifyConditionalItem(body: string, kind: ConditionalItemKind): ConditionalRule | null {
+  const marker = body.match(CONDITIONAL_MARKER);
+  if (marker) {
+    const text = body.slice(marker[0].length).replace(/^\s+/, '');
+    // key 从正文（而非标记）里抽：与旧版按开头猜出来的键保持一致，既有按 key 取条目的脚本不受影响；
+    // 正文里没有路径时退回条件里的第一个路径（仅供诊断/按 key 取条目，判定一律以 when 为准）
+    const textKey = extractRuleField(text);
+    return {
+      key: textKey || marker[1].match(/[A-Za-z_][\w]*(?:\.[\w]+)*/)?.[0] || '',
+      when: marker[1].trim(),
+      kind,
+      text,
+    };
+  }
+  // 回退：只有执行规则段认「开头猜」（旧产物兼容）；约束段的「若输入提供」是行文，不当条件
+  if (kind === 'rule' && CONDITIONAL_RULE_LEAD.test(body)) {
+    return { key: extractRuleField(body), when: null, kind, text: body };
+  }
+  return null;
+}
+
+/**
+ * 把编译产物切成「常驻提示词」与「条件条款」：条件条款从 system 里摘出（执行规则常驻部分重编号，
+ * 规则之间无编号互引 → 安全），由 buildPromptInput 在条件成立时注入载荷尾部。
+ * 执行规则段：显式标记 + 旧版开头猜；边界约束段：只认显式标记。
+ */
+export function splitConditionalRules(systemPrompt: string): { stable: string; rules: ConditionalRule[] } {
+  const source = String(systemPrompt || '');
+  const lines = source.split('\n');
+  const rules: ConditionalRule[] = [];
+  const rebuiltSections: Array<{ start: number; end: number; lines: string[] }> = [];
+
+  for (const section of CONDITIONAL_SECTIONS) {
+    const start = lines.findIndex((line) => line.trim() === section.heading);
+    if (start < 0) continue;
+    let end = lines.length;
+    for (let index = start + 1; index < lines.length; index += 1) {
+      if (/^##\s/.test(lines[index])) {
+        end = index;
+        break;
+      }
+    }
+
+    const resident: string[] = [];
+    let buffer: string[] | null = null;
+    let firstItemIndex = -1;
+    let lastItemEnd = start;
+    const capturedBefore = rules.length;
+    const flush = () => {
+      if (!buffer) return;
+      const body = buffer.join('\n');
+      buffer = null;
+      const conditional = classifyConditionalItem(body, section.kind);
+      if (conditional) rules.push(conditional);
+      else resident.push(body);
+    };
+    for (let index = start + 1; index < end; index += 1) {
+      const match = lines[index].match(section.itemStart);
+      if (match) {
+        flush();
+        if (firstItemIndex < 0) firstItemIndex = index;
+        buffer = [match[1]];
+        lastItemEnd = index + 1;
+      } else if (buffer && lines[index].trim()) {
+        buffer.push(lines[index]); // 续行（当前产物无，保留以防条目改写为多行）
+        lastItemEnd = index + 1;
+      }
+    }
+    flush();
+
+    if (rules.length === capturedBefore) continue; // 本段没有被摘出的条目 → 原样保留
+    const head = lines.slice(start + 1, firstItemIndex); // 标题与首条之间（当前产物为一个空行）
+    const tail = lines.slice(lastItemEnd, end); // 末条与下一节之间（当前产物为一个空行；末段则含结尾换行）
+    const body = resident.map((item, index) => (section.kind === 'rule' ? `${index + 1}. ${item}` : `- ${item}`));
+    rebuiltSections.push({
+      start: start + 1,
+      end,
+      lines: body.length > 0 ? [...head, ...body, ...tail] : (tail.length > 0 ? tail : head),
+    });
+  }
+
+  if (rules.length === 0) return { stable: source, rules: [] };
+  const stableLines = [...lines];
+  // 从后往前替换，前面的区间的下标不受影响
+  for (const section of rebuiltSections.sort((a, b) => b.start - a.start)) {
+    stableLines.splice(section.start, section.end - section.start, ...section.lines);
+  }
+  return { stable: stableLines.join('\n'), rules };
+}
+
+/** 本轮适用的条件条款（显式条件按语法求值；旧版规则按输入存在性 / overrides 判定）。 */
+export function selectApplicableItems(rules: ConditionalRule[], input: TeachingTurnInput): ConditionalRule[] {
+  return rules.filter((rule) => {
+    if (rule.when != null) {
+      const met = isConditionMet(rule.when, input);
+      return met === null ? true : met; // 条件写错 → 按成立兜底（多注一条，不静默丢硬约束）
+    }
+    const override = CONDITIONAL_RULE_OVERRIDES[rule.key];
+    if (override) return override(input);
+    return hasPathValue(input, rule.key);
+  });
+}
+
+/** 本轮适用的条件条款正文（保持原顺序：执行规则在前、边界约束在后）。 */
 export function selectApplicableRules(rules: ConditionalRule[], input: TeachingTurnInput): string[] {
-  return rules
-    .filter((rule) => {
-      const override = CONDITIONAL_RULE_OVERRIDES[rule.key];
-      if (override) return override(input);
-      return hasPathValue(input, rule.key);
-    })
-    .map((rule) => rule.text);
+  return selectApplicableItems(rules, input).map((rule) => rule.text);
 }
 
 /** 编译产物里的条件规则（取自默认产物；DB ACTIVE 与 .md 同源编译，判据一致）。 */
@@ -3405,18 +3644,19 @@ function buildPromptInput(input: TeachingTurnInput) {
 
   const latestLearnerMessage = [...input.messages].reverse().find((message) => message.role === 'user')?.content || '';
 
-  // 条件规则按需注入（逐回合变化 → 必须放**载荷尾部**）：输入提供了对应字段才带
-  const applicableRules = selectApplicableRules(CONDITIONAL_RULES, input);
-  const conditionalRuleLines = applicableRules.map((rule) => `- ${rule}`);
+  // 条件条款按需注入（逐回合变化 → 放在每回合必变键之前）：条件成立才带；来自边界约束段的条目带来源标记，
+  // 让模型知道它是约束而不是普通规则
+  const applicableItems = selectApplicableItems(CONDITIONAL_RULES, input);
+  const conditionalRuleLines = applicableItems.map((item) => (item.kind === 'constraint' ? '- 【边界约束】' : '- ') + item.text);
   logger.debug('[teaching-turn] 条件规则按需注入', {
-    injected: applicableRules.length,
+    injected: applicableItems.length,
     total: CONDITIONAL_RULES.length,
-    injectedChars: applicableRules.reduce((sum, rule) => sum + rule.length, 0),
+    injectedChars: applicableItems.reduce((sum, item) => sum + item.text.length, 0),
   });
   const conditionalRulesPayload = conditionalRuleLines.length > 0
     ? {
         conditionalRules:
-          '【本轮适用规则】输入提供了以下字段，故以下规则生效：\n'
+          '【本轮适用规则】以下条款按本轮输入按需下发（承接常驻的执行规则与边界约束，同等生效）：\n'
           + conditionalRuleLines.join('\n'),
       }
     : {};

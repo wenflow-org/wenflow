@@ -4,7 +4,7 @@ import { preserveConfiguredSecret, toSecretSafeResponse } from '../../utils/secr
 import { normalizeEndpointIdentity } from '../../utils/endpoint-identity';
 import { getPlatformReliabilitySettings } from '../../services/reliability-settings.service';
 import { buildVisionBindingWarning } from '../../config/vision-capability';
-import { scanPromptFiles } from '../../composers/prompt-files/loader';
+import { scanAuthoritativePromptFiles } from '../../composers/prompt-files/loader';
 import apiConfigService from '../../services/apiConfig.service';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/audit-context';
 
@@ -114,12 +114,12 @@ const PLATFORM_DEFAULT_ALLOWLIST: readonly string[] = [
  */
 
 /**
- * 覆盖矩阵：prompts/skill.*.md 注册表（技能全集）× skill_model_configs 实际行。
+ * 覆盖矩阵：权威 prompt 集合（core.yaml 编译 + 无 core 源的遗留产物）（技能全集）× skill_model_configs 实际行。
  * 未配置行 = 走平台默认路由（2026-09-28 教训：7 个课后链技能曾因此静默落到旧 key）。
  */
 router.get('/coverage', async (req, res) => {
   try {
-    const files = scanPromptFiles();
+    const files = scanAuthoritativePromptFiles();
     const skillIds = files.files
       .map(f => f.agentId)
       .filter(id => id.startsWith('skill:'))

@@ -233,6 +233,16 @@ function renderFieldLine(field: SelfIntroFieldDecl): string {
   return `- \`${field.name}\`（\`${field.type}\`${turnLabel}）：${inline(field.desc)}`;
 }
 
+/**
+ * 条款开头的条件标记（`〔when:<条件>〕`，见 skills/teaching-turn「条件条款」）不照搬进手册：
+ * 正文照旧在前，条件改写成可读后缀。运行时标记由 skill 自己剥掉，这里只管手册可读性。
+ */
+export function renderConstraintLine(constraint: string): string {
+  const marker = /^〔when:(.*?)〕\s*([\s\S]*)$/.exec(constraint);
+  if (!marker) return `- ${inline(constraint)}`;
+  return `- ${inline(marker[2])}（条件条款：仅当 \`${marker[1].trim()}\`）`;
+}
+
 /** 渲染完整手册正文（确定性：同一输入恒同输出） */
 export function renderSelfIntro(sections: SelfIntroSection[]): string {
   const lines: string[] = [];
@@ -307,7 +317,7 @@ export function renderSelfIntro(sections: SelfIntroSection[]): string {
     if (section.constraints.length === 0) {
       lines.push('- 无额外约束（以 identity 与字段描述为准）。');
     } else {
-      for (const constraint of section.constraints) lines.push(`- ${inline(constraint)}`);
+      for (const constraint of section.constraints) lines.push(renderConstraintLine(constraint));
     }
     lines.push('');
   }

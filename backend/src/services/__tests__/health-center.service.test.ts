@@ -276,7 +276,6 @@ describe('健康中心聚合（基准体系版）', () => {
 describe('健康中心一键修复（POST /fix 分支）', () => {
   function makeDeps(overrides: Partial<HealthCenterFixDeps> = {}): HealthCenterFixDeps {
     return {
-      compileAllCorePromptFiles: jest.fn().mockResolvedValue(['prompts/skill.path-planning.md']),
       ensureCoreAgentPromptsSync: jest.fn().mockResolvedValue({ mode: 'sync', created: [], updated: [] }),
       syncAllFieldRoutings: jest.fn().mockResolvedValue([
         { stage: 'goal', contractsUpdated: 0, fieldsUpdated: 0, routingsUpdated: 0, contractsCreated: 0, fieldsCreated: 0, routingsCreated: 0, createdCount: 0, skippedAdminRows: [] },
@@ -304,7 +303,7 @@ describe('健康中心一键修复（POST /fix 分支）', () => {
       expect(result.status).toBe(409);
       expect(result.fixHint).toContain('definition.ts');
     }
-    expect(deps.compileAllCorePromptFiles).not.toHaveBeenCalled();
+    expect(deps.ensureCoreAgentPromptsSync).not.toHaveBeenCalled();
     expect(deps.syncAllFieldRoutings).not.toHaveBeenCalled();
     expect(db.node_config_changes.create).not.toHaveBeenCalled();
   });
@@ -362,14 +361,13 @@ describe('健康中心一键修复（POST /fix 分支）', () => {
       expect(result.gitCommitHint).toContain('git 提交');
       expect(result.auditId).toBe('audit-health-fix-1');
     }
-    expect(deps.compileAllCorePromptFiles).toHaveBeenCalledTimes(1);
     expect(deps.ensureCoreAgentPromptsSync).toHaveBeenCalledTimes(1);
 
-    // 备份目录存在且包含 skill.*.md（仓库内 prompts/skill.*.md 真实存在）
+    // 备份目录存在且包含 core yaml（2026-12-01 起产物层已删除，备份对象是 prompts/core/*.yaml）
     const dirs = fs.readdirSync(backupRoot);
     const tsDir = dirs[0];
     const files = fs.readdirSync(path.join(backupRoot, tsDir));
-    expect(files.some((f) => /^skill\..*\.md$/.test(f))).toBe(true);
+    expect(files.some((f) => /\.yaml$/.test(f))).toBe(true);
 
     const auditArgs = (db.node_config_changes.create as jest.Mock).mock.calls[0][0];
     expect(auditArgs.data.changeType).toBe('health-fix');

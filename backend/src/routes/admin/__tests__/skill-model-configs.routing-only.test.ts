@@ -17,6 +17,8 @@ jest.mock('../../../services/skillModelConfig.service', () => ({
 }))
 
 jest.mock('../../../composers/prompt-files/loader', () => ({
+  // 2026-11-30 权威源切到 core.yaml：路由改读权威集合，mock 两个入口都指向同一桩
+  scanAuthoritativePromptFiles: (...args: any[]) => mockScanPromptFiles(...args),
   scanPromptFiles: (...args: any[]) => mockScanPromptFiles(...args),
 }))
 

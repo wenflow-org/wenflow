@@ -14,7 +14,7 @@
 #   问题：负荷收紧分支覆盖过半 ⇒ 体量/资源被"时间紧"主导（实测 275 例里 46% 被硬钳成恰好 2 段）。
 # - v2（2026-09-21）：均衡负荷轴 —— 林慧敏 / 陈默 / 周敏 / 刘芳 由 minimal 改 moderate
 #   （该 4 条 presetVersion 2 → 3），保留王婷 / 苏芮 / 孙浩 三条真正「时间极少」的样本。
-#   现行分布：3 minimal / 8 moderate / 3 abundant。
+#   v2 当时的分布（14 条）：3 minimal / 8 moderate / 3 abundant（**已不是现行分布**，现行分布见下方「现状」条）。
 #   **注意**：这 4 条在 v1 下跑出的历史数据与 v2 不可直接比较（人设字段变了）。
 # - v3（2026-09-22）：项目级修整（不含个案判断）——
 #   ① 时间轴自洽：coverageAxes 统一 low_time/mid_time/abundant_time，与 availableTime 对齐
@@ -54,6 +54,12 @@
 #     fund-loss-rebalance（基金亏 30% 学资产配置：满仓单一主题+损失厌恶，教决策框架不荐产品
 #       ——合规边界写入 behaviorBoundaries；补理财域）。
 #   **注意**：本批改动条目与历史数据不可直接比较（presetVersion 均 +1；新条目 v1）。
+# - 现状（2026-11-30 核对；仅补记录，不是内容变更，presetVersion 不动）：v4 之后的增删未逐条记入本文件，
+#   **以文件内容为准**。现行 9 条：availableTime = 2 minimal / 4 moderate / 3 abundant；
+#   motivationType = career 4 / necessity 4 / social 1；techComfort = high 7 / medium 1 / low 1；
+#   learningStyle = reading 5 / doing 3 / watching 1；18 条目标中 exam_prep 14 / foundation_building 4。
+#   分布含义：人设池偏备考驱动、技术舒适度高，**缺「低承诺/易弃跑」与兴趣向样本**——
+#   坚持度在此池上不可测，解读涉及坚持度的读数时须注明。
 
 version: 1
 

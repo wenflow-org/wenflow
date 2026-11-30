@@ -111,10 +111,11 @@ async function main(): Promise<void> {
 }
 
 async function readSystemPrompt(): Promise<string> {
-  const { readFileSync } = await import('fs');
-  const { join } = await import('path');
-  // #78：按脚本位置锚定仓库根，不依赖 cwd（从仓库根或 backend/ 跑都一样）
-  return readFileSync(join(__dirname, '../../..', 'prompts', 'skill.teaching-turn.md'), 'utf8');
+  // 2026-12-01 起无 md 产物：system prompt 由 core.yaml 内存编译
+  const { loadPromptFile } = await import('../composers/prompt-files/loader');
+  const file = loadPromptFile('skill:teaching-turn');
+  if (!file) throw new Error('无法从 prompts/core/teaching-turn.yaml 编译出 system prompt');
+  return file.systemPrompt;
 }
 
 main().catch((e) => {

@@ -100,7 +100,8 @@ ${channelLines}
 /** core.yaml → 五块 Runtime Prompt（确定性） */
 export function compileCoreFile(core: CoreFile, options: CompileCoreOptions = {}): CompiledCorePrompt {
   const coreHash = computeCoreHash(core);
-  const coreVersion = options.coreVersion ?? 1;
+  // 2026-12-01：版本号自描述在 core.yaml（coreVersion）；发布流程可用 options 显式覆盖
+  const coreVersion = options.coreVersion ?? core.coreVersion ?? 1;
 
   const frontmatter = yaml.dump(
     {

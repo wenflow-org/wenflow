@@ -389,3 +389,420 @@ describe('PlatformAdapterError retryable（修复批 5a）', () => {
     expect(err.retryable).toBe(true)
   })
 })
+
+describe('PlatformUserAdapter 全流程（2026-11-30）', () => {
+  it('完课走 finalize(complete_task)，不再拆分 end_only + /learning/tasks/:id/complete', async () => {
+    const request = jest.fn().mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          status: 'completed',
+          revision: 9,
+          finalization: { sessionClosure: 'completed', taskCompletion: 'completed' },
+          wrapup: { summary: { topicSummary: '本节完成' } },
+          lessonReport: { covered: 3 }
+        }
+      },
+      headers: {}
+    })
+    const adapter = new PlatformUserAdapter({
+      credentialProvider: async () => ({ kind: 'projection', token: 'synthetic-token' }),
+      transport: { request } as PlatformHttpTransport
+    })
+
+    const result = await adapter.finalizeTask('teach-1', 8)
+
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({
+      method: 'POST',
+      url: '/ai-teaching/sessions/teach-1/finalize',
+      data: { action: 'complete_task', reason: 'manual-end', revision: 8 }
+    }))
+    expect(result.observation.stage).toBe('path')
+    expect(result.control).toMatchObject({
+      taskCompleted: true,
+      teachingRevision: 9,
+      platformStage: 'task-completed'
+    })
+    expect(result.diagnostic).toMatchObject({
+      finalization: expect.objectContaining({ taskCompletion: 'completed', wrapupPresent: true, lessonReportPresent: true })
+    })
+    expect(JSON.stringify(result)).not.toContain('/learning/tasks/')
+  })
+
+  it('结算门禁 409 返回课堂观察（带服务端原文），不误判实验失败', async () => {
+    const request = jest.fn(async ({ method, url }: any) => {
+      if (method === 'POST' && url.endsWith('/finalize')) {
+        throw new PlatformAdapterError('老师刚提了一个问题，先回应再结算', 409, {
+          error: { code: 'FINALIZATION_OPEN_QUESTION', message: '老师刚提了一个问题，先回应再结算' }
+        })
+      }
+      if (method === 'GET' && url.endsWith('/detail')) {
+        return { data: { success: true, data: { revision: 10 } }, headers: {} }
+      }
+      throw new Error(`unexpected ${method} ${url}`)
+    })
+    const adapter = new PlatformUserAdapter({
+      credentialProvider: async () => ({ kind: 'projection', token: 'synthetic-token' }),
+      transport: { request } as PlatformHttpTransport
+    })
+
+    const result = await adapter.finalizeTask('teach-1', 9)
+
+    expect(result.observation.stage).toBe('teaching')
+    expect(result.observation.visibleMessages.at(-1)?.content).toContain('先回应再结算')
+    // 不能继续 confirm_complete，否则门禁会原地打转；必须先聊一轮
+    expect(result.observation.availableActions).not.toContain('confirm_complete')
+    expect(result.control).toMatchObject({ teachingRevision: 10, taskCompleted: false })
+    expect(result.diagnostic).toMatchObject({ finalizeGate: 'FINALIZATION_OPEN_QUESTION' })
+  })
+
+  it('回学习台快照：按 guidance 主路径与 in_progress 优先选下一节，并汇总状态/复习', async () => {
+    const request = jest.fn(async ({ url }: any) => {
+      const respond = (data: unknown) => ({ data: { success: true, data }, headers: {} })
+      if (url.startsWith('/learning/stats')) {
+        return respond({
+          time: { totalMinutes: 42, activeLearningDays: 3 },
+          tasks: { completed: 2, total: 5, inProgress: 1 }
+        })
+      }
+      if (url === '/learning/paths') {
+        return respond([
+          {
+            id: 'p-main', title: '主路径', status: 'active',
+            generationLifecycle: { phase: 'ready', canStartLearning: true },
+            milestones: [
+              { title: '阶段一', subtasks: [
+                { id: 't1', title: '已学', status: 'completed' },
+                { id: 't2', title: '学到一半', status: 'in_progress' },
+                { id: 't3', title: '待学', status: 'todo' }
+              ] }
+            ]
+          },
+          {
+            id: 'p-done', title: '已完结', status: 'completed',
+            generationLifecycle: { phase: 'ready', canStartLearning: false },
+            milestones: [{ title: '阶段一', subtasks: [{ id: 't9', title: '完成', status: 'completed' }] }]
+          }
+        ])
+      }
+      if (url.startsWith('/users/me/sessions')) {
+        return respond([{ id: 's1', taskId: 't1', taskTitle: '已学', status: 'completed', durationMinutes: 22, startTime: '2026-11-30T01:00:00.000Z' }])
+      }
+      if (url === '/state/current') return respond({ lss: 61, ktl: 24, lf: 12, lsb: 55, verdict: 'steady' })
+      if (url === '/ai-teaching/review/plan') return respond({ items: [{ conceptKey: 'k1' }, { conceptKey: 'k2' }], backlogCount: 4 })
+      if (url === '/ai-teaching/review/due') return respond({ items: [{ conceptKey: 'k1' }] })
+      if (url === '/ai-teaching/retention/probes/due') return respond({ items: [] })
+      if (url === '/achievements/all') return respond([{ id: 'a1', unlocked: true }, { id: 'a2', unlocked: false }])
+      if (url === '/adaptive-guidance/copy') {
+        return respond({
+          summary: {
+            path: { pathId: 'p-main', taskTitle: '学到一半' },
+            global: { primaryAction: 'continue-learning' }
+          }
+        })
+      }
+      throw new Error(`unexpected ${url}`)
+    })
+    const adapter = new PlatformUserAdapter({
+      credentialProvider: async () => ({ kind: 'projection', token: 'synthetic-token' }),
+      transport: { request } as PlatformHttpTransport
+    })
+
+    const home = await adapter.getFlowHome()
+
+    expect(home.primaryPathId).toBe('p-main')
+    expect(home.nextTask).toMatchObject({ id: 't2', status: 'in_progress', pathId: 'p-main' })
+    expect(home.stats).toMatchObject({ totalMinutes: 42, completedTasks: 2, totalTasks: 5, completedPaths: 1 })
+    expect(home.learningState).toMatchObject({ lss: 61, ktl: 24 })
+    expect(home.review).toEqual({ plannedItems: 2, backlogCount: 4, dueCount: 1, retentionDueCount: 0 })
+    expect(home.achievements).toEqual({ total: 2, unlocked: 1 })
+    expect(home.guidance).toMatchObject({ pathId: 'p-main', primaryAction: 'continue-learning' })
+    expect(home.errors).toEqual([])
+  })
+
+  it('回学习台单接口失败只记 errors，不阻断整场实验', async () => {
+    const request = jest.fn(async ({ url }: any) => {
+      if (url === '/learning/paths') throw new Error('paths down')
+      return { data: { success: true, data: {} }, headers: {} }
+    })
+    const adapter = new PlatformUserAdapter({
+      credentialProvider: async () => ({ kind: 'projection', token: 'synthetic-token' }),
+      transport: { request } as PlatformHttpTransport
+    })
+
+    const home = await adapter.getFlowHome()
+
+    expect(home.paths).toEqual([])
+    expect(home.nextTask).toBeNull()
+    expect(home.errors).toEqual([{ endpoint: '/learning/paths', message: 'paths down' }])
+  })
+})
+
+describe('PlatformUserAdapter 课堂可见内容（2026-11-30）', () => {
+  it('白板/知识看板/契约/终检/同伴/材料进入学习者可见消息，检查点可作答', async () => {
+    const request = jest.fn().mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          aiResponse: '先看白板，再回答这个问题。',
+          revision: 12,
+          shouldConfirmEnd: false,
+          checkpoint: { id: 'cp1', type: 'single_choice', question: '何时使用 infer？', options: [{ id: 'a', text: '分发条件类型' }] },
+          knowledgePoints: [{ name: '条件类型', status: 'learning', progress: 40 }],
+          lessonContract: { coreKcs: [{ name: '条件类型' }], minIndependentEvidence: 1, minTurns: 3 },
+          lessonReport: { coveredKcs: [], missingKcs: ['条件类型'] },
+          exitTicket: { id: 'et1', question: '独立写一个条件类型', status: 'pending' },
+          branch: { active: 'deeper' },
+          lessonPhase: { label: '引导练习', index: 2, total: 4 },
+          images: [{ url: 'https://example.test/a.png', caption: '条件类型示意' }],
+          diagrams: [{ engine: 'mermaid', code: 'graph TD; A-->B', caption: '分支图' }],
+          figures: [{ kind: 'number-line', spec: { min: 0, max: 1 } }],
+          peerMessage: '我也刚理解这一点。',
+          peerStrategy: 'feynman',
+          supplementaryMaterial: { title: 'TS 手册', topic: '条件类型', excerpt: 'extends 分发' },
+        }
+      },
+      headers: {}
+    })
+    const adapter = new PlatformUserAdapter({
+      credentialProvider: async () => ({ kind: 'projection', token: 'synthetic-token' }),
+      transport: { request } as PlatformHttpTransport
+    })
+
+    const result = await adapter.sendTeachingMessage('teach-1', 11, { type: 'chat', text: '我看到了' })
+
+    const platformMessage = result.observation.visibleMessages.at(-1)?.content || ''
+    expect(platformMessage).toContain('先看白板，再回答这个问题。')
+    expect(platformMessage).toContain('【课堂白板】')
+    expect(platformMessage).toContain('graph TD; A-->B')
+    expect(platformMessage).toContain('【课堂配图】')
+    expect(platformMessage).toContain('【课堂知识看板】')
+    expect(platformMessage).toContain('【本课必须覆盖】')
+    expect(platformMessage).toContain('【课末独立题】')
+    expect(platformMessage).toContain('【同伴发言】')
+    expect(platformMessage).toContain('【补充材料】')
+    expect(result.observation.visibleCheckpoint).toMatchObject({
+      id: 'cp1', type: 'single_choice', question: '何时使用 infer？'
+    })
+    expect(result.observation.availableActions).toContain('submit_answer')
+    expect(result.control.teachingRevision).toBe(12)
+    // 视觉通道：配图随可见消息带上 http(s) 附件，模拟器模型声明 vision 时可真的"看见"
+    expect(result.observation.visibleMessages.at(-1)?.images).toEqual([
+      { url: 'https://example.test/a.png', caption: '条件类型示意' }
+    ])
+  })
+
+  it('视觉附件只收 http(s) 且最多 2 张，base64/相对路径不落观察面', async () => {
+    const request = jest.fn().mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          aiResponse: '看这张图。',
+          revision: 4,
+          images: [
+            { url: '/uploads/local.png', caption: '相对路径' },
+            { url: 'data:image/png;base64,AAAA', caption: 'base64' },
+            { url: 'https://example.test/old.png', caption: '旧图' },
+            { url: 'https://example.test/new.png', caption: '新图' }
+          ]
+        }
+      },
+      headers: {}
+    })
+    const adapter = new PlatformUserAdapter({
+      credentialProvider: async () => ({ kind: 'projection', token: 'synthetic-token' }),
+      transport: { request } as PlatformHttpTransport
+    })
+    const result = await adapter.sendTeachingMessage('teach-1', 3, { type: 'chat', text: '看图' })
+    expect(result.observation.visibleMessages.at(-1)?.images).toEqual([
+      { url: 'https://example.test/old.png', caption: '旧图' },
+      { url: 'https://example.test/new.png', caption: '新图' }
+    ])
+  })
+
+  it('交互回合不把答案键带进学习者可见文本', async () => {
+    const request = jest.fn().mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          aiResponse: '做题。',
+          revision: 3,
+          exitTicket: {
+            question: '哪一个是条件类型？',
+            status: 'pending',
+            correctOptionIds: ['a'],
+            expectedKeywords: ['infer'],
+            options: [{ id: 'a', text: 'A extends B ? X : Y' }],
+          },
+        }
+      },
+      headers: {}
+    })
+    const adapter = new PlatformUserAdapter({
+      credentialProvider: async () => ({ kind: 'projection', token: 'synthetic-token' }),
+      transport: { request } as PlatformHttpTransport
+    })
+    const result = await adapter.sendTeachingMessage('teach-1', 2, { type: 'chat', text: '好' })
+    const text = result.observation.visibleMessages.at(-1)?.content || ''
+    expect(text).toContain('哪一个是条件类型？')
+    expect(text).not.toContain('correctOptionIds')
+    expect(text).not.toContain('expectedKeywords')
+  })
+})
+
+describe('PlatformUserAdapter 路径生成失败恢复（2026-11-30）', () => {
+  it('平台允许重试时返回可继续的路径观察，而不是终局 error', async () => {
+    const request = jest.fn(async ({ url }: any) => {
+      if (url.includes('/generation-status')) {
+        return {
+          data: {
+            success: true,
+            data: {
+              lifecycle: 'core_failed',
+              phase: 'core',
+              status: 'failed',
+              canStartLearning: false,
+              retryAllowed: true,
+              retryType: 'core'
+            }
+          },
+          headers: {}
+        }
+      }
+      return {
+        data: {
+          success: true,
+          data: { id: 'p1', title: '路径', status: 'active', canStartLearning: false, milestones: [] }
+        },
+        headers: {}
+      }
+    })
+    const adapter = new PlatformUserAdapter({
+      credentialProvider: async () => ({ kind: 'projection', token: 'synthetic-token' }),
+      transport: { request } as PlatformHttpTransport
+    })
+
+    const result = await adapter.getPath('p1')
+
+    expect(result.observation.stage).toBe('path')
+    expect(result.observation.availableActions).not.toContain('start_learning')
+    expect(result.observation.lastActionResult?.visibleMessage).toContain('可重试')
+    expect(result.diagnostic).toMatchObject({ retryAllowed: true, retryType: 'core' })
+  })
+
+  it('平台不再允许重试时仍按 error 终态（与失败页一致）', async () => {
+    const request = jest.fn(async ({ url }: any) => {
+      if (url.includes('/generation-status')) {
+        return {
+          data: {
+            success: true,
+            data: { lifecycle: 'core_failed', phase: 'core', status: 'failed', canStartLearning: false, retryAllowed: false }
+          },
+          headers: {}
+        }
+      }
+      return {
+        data: {
+          success: true,
+          data: { id: 'p1', title: '路径', status: 'failed', canStartLearning: false, milestones: [] }
+        },
+        headers: {}
+      }
+    })
+    const adapter = new PlatformUserAdapter({
+      credentialProvider: async () => ({ kind: 'projection', token: 'synthetic-token' }),
+      transport: { request } as PlatformHttpTransport
+    })
+
+    const result = await adapter.getPath('p1')
+
+    expect(result.observation.stage).toBe('error')
+    expect(result.control.platformStage).toBe('error')
+  })
+
+  it('重试动作与真人按钮同端点：core 走 PATCH /retry，stage_design 走 POST /retry-stage-design', async () => {
+    const calls: Array<{ method: string; url: string; headers: Record<string, string> }> = []
+    const request = jest.fn(async (config: any) => {
+      calls.push(config)
+      return { data: { success: true, data: { message: '已重新提交' } }, headers: {} }
+    })
+    const adapter = new PlatformUserAdapter({
+      credentialProvider: async () => ({ kind: 'projection', token: 'synthetic-token' }),
+      transport: { request } as PlatformHttpTransport
+    })
+
+    expect(await adapter.retryPath('p1', 'core')).toEqual({ message: '已重新提交' })
+    expect(calls[0]).toMatchObject({ method: 'PATCH', url: '/learning/paths/p1/retry' })
+    expect(calls[0].headers['Idempotency-Key']).toMatch(/^vl-path-retry-p1-/)
+
+    await adapter.retryPath('p1', 'stage_design')
+    expect(calls[1]).toMatchObject({ method: 'POST', url: '/learning/paths/p1/retry-stage-design' })
+  })
+})
+
+describe('PlatformUserAdapter Goal 确认入口（2026-11-30 实测修正）', () => {
+  function goalAdapter(payload: Record<string, unknown>) {
+    const request = jest.fn().mockResolvedValue({
+      data: { success: true, data: payload },
+      headers: {}
+    })
+    return {
+      request,
+      adapter: new PlatformUserAdapter({
+        credentialProvider: async () => ({ kind: 'projection', token: 'synthetic-token' }),
+        transport: { request } as PlatformHttpTransport
+      })
+    }
+  }
+
+  it('有提案卡即视为可确认（不依赖 quickReplies 文案）', async () => {
+    const { adapter } = goalAdapter({
+      userVisible: '方案放这儿了，确认后我就排步骤。',
+      control: { conversationId: 'g1' },
+      renderHints: { quickReplies: [] },
+      internal: {
+        core: { conversationId: 'g1', stage: 'proposing' },
+        ext: {
+          goalConversation: {
+            confirmedProposal: {
+              learning_direction: '先并底表再做透视汇总',
+              first_deliverable: '一张按门店汇总的表',
+              key_stages: ['并底表', '做透视汇总']
+            }
+          }
+        }
+      }
+    })
+
+    const result = await adapter.replyGoal('g1', { type: 'chat', text: '行，就照这个来' })
+
+    expect(result.observation.availableActions).toContain('confirm_proposal')
+  })
+
+  it('合成信封不公开提案时，stage=proposing 同样给出确认入口', async () => {
+    const { adapter } = goalAdapter({
+      userVisible: '方案放这儿了，点查看并确认我就排步骤。',
+      control: { conversationId: 'g1', stage: 'proposing', isCompleted: false },
+      renderHints: { quickReplies: [] },
+      schemaVersion: 'synthetic-user-v1'
+    })
+
+    const result = await adapter.replyGoal('g1', { type: 'chat', text: '行，就照这个来' })
+
+    expect(result.observation.availableActions).toContain('confirm_proposal')
+  })
+
+  it('没有提案时仍只给聊天/放弃，不伪造确认入口', async () => {
+    const { adapter } = goalAdapter({
+      userVisible: '你手上是流水还是已汇总？',
+      control: { conversationId: 'g1' },
+      renderHints: { quickReplies: [] },
+      internal: { core: { conversationId: 'g1', stage: 'understanding' }, ext: { goalConversation: {} } }
+    })
+
+    const result = await adapter.replyGoal('g1', { type: 'chat', text: '流水' })
+
+    expect(result.observation.availableActions).not.toContain('confirm_proposal')
+  })
+})

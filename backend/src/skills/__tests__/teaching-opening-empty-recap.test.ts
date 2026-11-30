@@ -14,14 +14,15 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const yaml = require('js-yaml')
+const { loadPromptFile } = require('../../composers/prompt-files/loader')
 
 const ROOT = path.resolve(__dirname, '../../../../')
 const YAML_PATH = path.join(ROOT, 'prompts/core/teaching-opening.yaml')
-const MD_PATH = path.join(ROOT, 'prompts/skill.teaching-opening.md')
 
 describe('teaching-opening 空数据承接出路（P1-9）', () => {
   const yamlText = fs.readFileSync(YAML_PATH, 'utf8')
-  const mdText = fs.readFileSync(MD_PATH, 'utf8')
+  // 2026-12-01 起无 md 产物：编译结果从 core.yaml 内存生成
+  const mdText = loadPromptFile('skill:teaching-opening')?.systemPrompt ?? ''
   const doc = yaml.load(yamlText) as { rules: string[] }
 
   it('yaml 规则：迁移开场优先 + 无关才可跳过 + 禁止断言完成/掌握', () => {

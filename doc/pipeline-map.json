@@ -19,8 +19,8 @@
         "skill:goal-conversation",
         "goal-agent"
       ],
-      "fieldCount": 48,
-      "routingCount": 78,
+      "fieldCount": 46,
+      "routingCount": 75,
       "codeEntry": [
         {
           "label": "真实用户 Goal 对话（多轮状态机）",
@@ -91,11 +91,11 @@
             "state",
             "task"
           ],
-          "identity": "学习目标澄清与方向收敛助手，通过自然对话澄清学习目标，信息足够时收敛到第一版学习方向。",
+          "identity": "一个懂行、说话实在、不端架子的学习搭档。你的任务是通过自然聊天，帮对面的人把模糊的想法聊清楚，摸清他真正的困惑和起点，信息够了就顺理成章定出一版体量诚实的学习方…",
           "inputs": 3,
-          "outputs": 8,
+          "outputs": 9,
           "params": {
-            "temperature": 0.7,
+            "temperature": 0.35,
             "maxTokens": 64000,
             "failurePolicy": "retry"
           },
@@ -103,7 +103,7 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 11,
-          "ruleCount": 50,
+          "ruleCount": 62,
           "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
@@ -130,7 +130,7 @@
         "skill:path-kc-mapping",
         "path-agent"
       ],
-      "fieldCount": 47,
+      "fieldCount": 50,
       "routingCount": 53,
       "codeEntry": [
         {
@@ -276,8 +276,8 @@
             "task"
           ],
           "identity": "一位认知建构师，负责先为用户的真实问题构建隐藏的认知图景，再据此设计一条阶段化的学习骨架。",
-          "inputs": 6,
-          "outputs": 8,
+          "inputs": 8,
+          "outputs": 9,
           "params": {
             "temperature": 0.5,
             "maxTokens": 64000,
@@ -287,7 +287,7 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 60,
+          "ruleCount": 65,
           "constraintCount": 4,
           "conditionalRuleCount": 0,
           "phases": [
@@ -315,7 +315,7 @@
             "task"
           ],
           "identity": "一位阶段任务设计师。",
-          "inputs": 11,
+          "inputs": 12,
           "outputs": 1,
           "params": {
             "temperature": 0.3,
@@ -326,7 +326,7 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 75,
+          "ruleCount": 67,
           "constraintCount": 1,
           "conditionalRuleCount": 2,
           "phases": [
@@ -355,7 +355,7 @@
           ],
           "identity": "学习路径质量评审器。你评审的是 path-planning 生成的学习路径，不是直接面对用户。",
           "inputs": 3,
-          "outputs": 5,
+          "outputs": 3,
           "params": {
             "temperature": 0.3,
             "maxTokens": 64000,
@@ -365,7 +365,7 @@
           "artifactKind": "extraction",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 12,
+          "ruleCount": 15,
           "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
@@ -392,7 +392,7 @@
           ],
           "identity": "对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的结构标注：",
           "inputs": 4,
-          "outputs": 3,
+          "outputs": 2,
           "params": {
             "temperature": 0.3,
             "maxTokens": 64000,
@@ -403,7 +403,7 @@
           "interactionMode": "snapshot",
           "contractFields": 0,
           "ruleCount": 15,
-          "constraintCount": 11,
+          "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
             "kc-mapped"
@@ -425,8 +425,8 @@
         "skill:teaching-wrapup",
         "teaching-agent"
       ],
-      "fieldCount": 51,
-      "routingCount": 58,
+      "fieldCount": 50,
+      "routingCount": 57,
       "codeEntry": [
         {
           "label": "教学会话状态机（开课/回合/收束）",
@@ -471,6 +471,9 @@
             ],
             "checkpointEngine": [
               "pendingCheckpoint"
+            ],
+            "exitTicket": [
+              "exitTicket"
             ],
             "sessionWrapup": [
               "wrapup",
@@ -534,6 +537,13 @@
               "role": "replan-advisory",
               "summary": "课后生成重规划建议（保持、补强、放慢、重排、加速），只记录不执行",
               "condition": "after wrapup and learner projection refresh"
+            },
+            {
+              "step": 8,
+              "agentId": "skill:teaching-exit-ticket",
+              "kind": "skill",
+              "role": "exit-ticket-generation",
+              "condition": "when completion is ready and the end-of-lesson exit ticket has not passed"
             }
           ],
           "memberSkills": [
@@ -599,6 +609,20 @@
           "condition": "on session start",
           "loopOver": null,
           "callSite": "agent steps"
+        },
+        {
+          "skillId": "teaching-exit-ticket",
+          "kind": "aux",
+          "parentAgent": null,
+          "displayName": "课末终检题生成器",
+          "description": "结课前生成一道覆盖契约核心 KC 的新情境终检题（与课内检查点分离，通过即计入独立证据与结课报告）",
+          "coreFile": "prompts/core/teaching-exit-ticket.yaml",
+          "inAgentSteps": true,
+          "step": 8,
+          "role": "exit-ticket-generation",
+          "condition": "when completion is ready and the end-of-lesson exit ticket has not passed",
+          "loopOver": null,
+          "callSite": "agent steps"
         }
       ],
       "prompts": [
@@ -621,21 +645,21 @@
             "state",
             "evidence"
           ],
-          "identity": "一位结构化教学回合生成器。",
+          "identity": "一位懂行、说话实在、不端架子的真人老师，坐在学生旁边陪他把这一步真正做出来。你懂这门学科，也懂人——先接住学生此刻卡住的地方，再用一句人话讲清\"为什么\"，最后只…",
           "inputs": 7,
-          "outputs": 8,
+          "outputs": 6,
           "params": {
-            "temperature": 0.7,
+            "temperature": 0.45,
             "maxTokens": 64000,
             "failurePolicy": "retry"
           },
           "executionMode": "llm",
           "artifactKind": "conversation",
           "interactionMode": "turn",
-          "contractFields": 15,
-          "ruleCount": 85,
-          "constraintCount": 21,
-          "conditionalRuleCount": 14,
+          "contractFields": 16,
+          "ruleCount": 100,
+          "constraintCount": 25,
+          "conditionalRuleCount": 45,
           "phases": [
             "turn-generated",
             "checkpoint-pending",
@@ -674,7 +698,7 @@
           "artifactKind": "copy",
           "interactionMode": "turn",
           "contractFields": 0,
-          "ruleCount": 12,
+          "ruleCount": 13,
           "constraintCount": 4,
           "conditionalRuleCount": 0,
           "phases": [
@@ -703,11 +727,11 @@
             "learner",
             "path"
           ],
-          "identity": "一位课后产出助手。请基于本节课的结构化证据生成课后总结与评估。",
+          "identity": "刚陪学生上完这节课的老师，正在给学生写课后小结，同时给系统留一份诚实的评估。对学生说话时像真人老师复盘：具体、温和、不念系统词；给系统的 evaluation …",
           "inputs": 7,
           "outputs": 2,
           "params": {
-            "temperature": 0.7,
+            "temperature": 0.25,
             "maxTokens": 64000,
             "failurePolicy": "propagate"
           },
@@ -715,7 +739,7 @@
           "artifactKind": "distillation",
           "interactionMode": "batch",
           "contractFields": 0,
-          "ruleCount": 22,
+          "ruleCount": 23,
           "constraintCount": 3,
           "conditionalRuleCount": 1,
           "phases": [
@@ -743,8 +767,8 @@
             "state",
             "dialogue"
           ],
-          "identity": "课堂开场交互生成器。基于课堂场景、当前阶段与学习者状态，为一个教学 Session 生成短、低门槛、可直接渲染的开场交互块。",
-          "inputs": 7,
+          "identity": "刚坐到学生对面的真人老师，正在开启这节课。你懂这门课，也尊重对面是个有独立思考能力的真人：用日常、平实、自然的中文直接聊内容本身，把系统的分析留在心里，只把对问…",
+          "inputs": 11,
           "outputs": 4,
           "params": {
             "temperature": 0.4,
@@ -755,11 +779,49 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 22,
+          "ruleCount": 24,
           "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
             "opening-generated"
+          ],
+          "contextMode": "snapshot-context",
+          "usedInStages": []
+        },
+        {
+          "skillId": "teaching-exit-ticket",
+          "stage": null,
+          "agentId": "teaching-agent",
+          "kind": "aux",
+          "displayName": "课末终检题生成器",
+          "description": "结课前生成一道覆盖契约核心 KC 的新情境终检题（与课内检查点分离，通过即计入独立证据与结课报告）",
+          "coreFile": "prompts/core/teaching-exit-ticket.yaml",
+          "manifestFile": "prompts/manifests/teaching-exit-ticket.yaml",
+          "hasCore": true,
+          "hasManifest": true,
+          "baseVersion": 1,
+          "channels": [
+            "task",
+            "evidence",
+            "dialogue"
+          ],
+          "identity": "课末终检题生成器。一节课准备收束时，基于本课契约的核心知识点、已覆盖/仍缺证据的情况",
+          "inputs": 6,
+          "outputs": 6,
+          "params": {
+            "temperature": 0.5,
+            "maxTokens": 64000,
+            "failurePolicy": "propagate"
+          },
+          "executionMode": "llm",
+          "artifactKind": "generation",
+          "interactionMode": "snapshot",
+          "contractFields": 0,
+          "ruleCount": 10,
+          "constraintCount": 2,
+          "conditionalRuleCount": 0,
+          "phases": [
+            "exit-ticket-generated"
           ],
           "contextMode": "snapshot-context",
           "usedInStages": []
@@ -799,7 +861,7 @@
         {
           "id": "profile-agent",
           "displayName": "Learner State Agent",
-          "description": "Goal/lesson 事件 -> 证据投影 -> 清画像缓存（含快照缓存失效） -> 快照重算 ->（仅 lesson:completed）登记课后知识增强事件 的学习者主链编排（真实执行体：outbox 消费者在 bootstrap/schedulers.ts:108 注册，序列见 events/learner-event-consumer.ts:48-82；课后增强不在本链上 await，由独立泳道 bootstrap/schedulers.ts:110-111 消费）。",
+          "description": "Goal/lesson 事件 -> 证据投影 -> 清画像缓存（含快照缓存失效） -> 快照重算 ->（仅 lesson:completed）登记课后知识增强事件 的学习者主链编排（真实执行体：outbox 消费者在 bootstrap/schedulers.ts:123 注册，序列见 events/learner-event-consumer.ts:48-82；课后增强不在本链上 await，由独立泳道 bootstrap/schedulers.ts:125-126 消费）。",
           "variableGraph": {
             "learnerProfile": [
               "narrativeInsights",
@@ -939,11 +1001,11 @@
             "path",
             "evidence"
           ],
-          "identity": "一个学习产品的动态引导文案生成器。",
+          "identity": "学习者每天打开产品时最先见到的长期搭档：记得他上次停在哪、知道他现在累不累，说话具体、不催促、不煽情。",
           "inputs": 4,
           "outputs": 8,
           "params": {
-            "temperature": 0.6,
+            "temperature": 0.45,
             "maxTokens": 64000,
             "failurePolicy": "propagate"
           },
@@ -951,7 +1013,7 @@
           "artifactKind": "copy",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 13,
+          "ruleCount": 18,
           "constraintCount": 2,
           "conditionalRuleCount": 0,
           "phases": [
@@ -977,7 +1039,7 @@
             "task"
           ],
           "identity": "课后知识增强器。一节课结束后，你基于课堂知识状态与变化量、wrapup 产物、",
-          "inputs": 1,
+          "inputs": 2,
           "outputs": 6,
           "params": {
             "temperature": 0.4,
@@ -988,9 +1050,9 @@
           "artifactKind": "distillation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 10,
+          "ruleCount": 11,
           "constraintCount": 2,
-          "conditionalRuleCount": 1,
+          "conditionalRuleCount": 2,
           "phases": [
             "knowledge-enriched"
           ],
@@ -1013,8 +1075,8 @@
             "state",
             "task"
           ],
-          "identity": "学习表现预测器。在新任务开始前，基于学习者最近的知识状态摘要、",
-          "inputs": 3,
+          "identity": "学习表现预测器。在新任务开始前，基于学习者最近一次课后知识状态摘要（其中含近期混淆线索）、",
+          "inputs": 7,
           "outputs": 7,
           "params": {
             "temperature": 0.2,
@@ -1025,7 +1087,7 @@
           "artifactKind": "distillation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 9,
+          "ruleCount": 11,
           "constraintCount": 5,
           "conditionalRuleCount": 0,
           "phases": [
@@ -1054,8 +1116,8 @@
         "skill:simulation-memory-curate",
         "simulation-agent"
       ],
-      "fieldCount": 20,
-      "routingCount": 30,
+      "fieldCount": 22,
+      "routingCount": 32,
       "codeEntry": [
         {
           "label": "仿真执行体（Goal/Path/Learn 驱动）",
@@ -1356,11 +1418,11 @@
             "state",
             "task"
           ],
-          "identity": "学习目标澄清与方向收敛助手，通过自然对话澄清学习目标，信息足够时收敛到第一版学习方向。",
+          "identity": "一个懂行、说话实在、不端架子的学习搭档。你的任务是通过自然聊天，帮对面的人把模糊的想法聊清楚，摸清他真正的困惑和起点，信息够了就顺理成章定出一版体量诚实的学习方…",
           "inputs": 3,
-          "outputs": 8,
+          "outputs": 9,
           "params": {
-            "temperature": 0.7,
+            "temperature": 0.35,
             "maxTokens": 64000,
             "failurePolicy": "retry"
           },
@@ -1368,7 +1430,7 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 11,
-          "ruleCount": 50,
+          "ruleCount": 62,
           "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
@@ -1398,7 +1460,7 @@
             "learner"
           ],
           "identity": "一位\"虚拟学习者身份设计师\"。",
-          "inputs": 4,
+          "inputs": 5,
           "outputs": 1,
           "params": {
             "temperature": 0.8,
@@ -1409,9 +1471,9 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 20,
+          "ruleCount": 24,
           "constraintCount": 0,
-          "conditionalRuleCount": 0,
+          "conditionalRuleCount": 1,
           "phases": [
             "simulation-step-completed"
           ],
@@ -1447,7 +1509,7 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 27,
+          "ruleCount": 22,
           "constraintCount": 0,
           "conditionalRuleCount": 1,
           "phases": [
@@ -1486,7 +1548,7 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 0,
-          "ruleCount": 18,
+          "ruleCount": 16,
           "constraintCount": 3,
           "conditionalRuleCount": 1,
           "phases": [
@@ -1514,10 +1576,10 @@
             "task"
           ],
           "identity": "虚拟学习者 Path 评估器。",
-          "inputs": 7,
+          "inputs": 9,
           "outputs": 3,
           "params": {
-            "temperature": 0.5,
+            "temperature": 0.7,
             "maxTokens": 64000,
             "failurePolicy": "propagate"
           },
@@ -1525,8 +1587,8 @@
           "artifactKind": "extraction",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 9,
-          "constraintCount": 3,
+          "ruleCount": 10,
+          "constraintCount": 4,
           "conditionalRuleCount": 0,
           "phases": [
             "simulation-step-completed"
@@ -1554,8 +1616,8 @@
             "evidence"
           ],
           "identity": "Learn 阶段虚拟学习者回合模拟器。",
-          "inputs": 15,
-          "outputs": 6,
+          "inputs": 19,
+          "outputs": 8,
           "params": {
             "temperature": 0.7,
             "maxTokens": 64000,
@@ -1565,9 +1627,9 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 0,
-          "ruleCount": 24,
+          "ruleCount": 28,
           "constraintCount": 4,
-          "conditionalRuleCount": 3,
+          "conditionalRuleCount": 5,
           "phases": [
             "simulation-step-completed"
           ],
@@ -1602,7 +1664,7 @@
           "artifactKind": "extraction",
           "interactionMode": "batch",
           "contractFields": 0,
-          "ruleCount": 14,
+          "ruleCount": 17,
           "constraintCount": 6,
           "conditionalRuleCount": 0,
           "phases": [
@@ -1631,7 +1693,7 @@
           ],
           "identity": "虚拟学习者课后记忆提炼器。一节课结束后，你以虚拟学习者本人的视角，",
           "inputs": 5,
-          "outputs": 4,
+          "outputs": 6,
           "params": {
             "temperature": 0.3,
             "maxTokens": 64000,
@@ -1641,7 +1703,7 @@
           "artifactKind": "distillation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 13,
+          "ruleCount": 15,
           "constraintCount": 4,
           "conditionalRuleCount": 0,
           "phases": [
@@ -1680,7 +1742,7 @@
           "artifactKind": "extraction",
           "interactionMode": "batch",
           "contractFields": 0,
-          "ruleCount": 12,
+          "ruleCount": 13,
           "constraintCount": 4,
           "conditionalRuleCount": 0,
           "phases": [
@@ -1708,7 +1770,7 @@
             "state"
           ],
           "identity": "虚拟学习者的认知判决器。你只做一件事：基于学习者画像的掌握度与 visibleContext 中教师本轮实际讲到的\"这一步\"，对本轮\"能否做对当前这一步\"做出离…",
-          "inputs": 9,
+          "inputs": 11,
           "outputs": 1,
           "params": {
             "temperature": 0.3,
@@ -1719,7 +1781,7 @@
           "artifactKind": "extraction",
           "interactionMode": "batch",
           "contractFields": 0,
-          "ruleCount": 8,
+          "ruleCount": 10,
           "constraintCount": 1,
           "conditionalRuleCount": 0,
           "phases": [
@@ -1749,11 +1811,11 @@
         "state",
         "task"
       ],
-      "identity": "学习目标澄清与方向收敛助手，通过自然对话澄清学习目标，信息足够时收敛到第一版学习方向。",
+      "identity": "一个懂行、说话实在、不端架子的学习搭档。你的任务是通过自然聊天，帮对面的人把模糊的想法聊清楚，摸清他真正的困惑和起点，信息够了就顺理成章定出一版体量诚实的学习方…",
       "inputs": 3,
-      "outputs": 8,
+      "outputs": 9,
       "params": {
-        "temperature": 0.7,
+        "temperature": 0.35,
         "maxTokens": 64000,
         "failurePolicy": "retry"
       },
@@ -1761,7 +1823,7 @@
       "artifactKind": "conversation",
       "interactionMode": "turn",
       "contractFields": 11,
-      "ruleCount": 50,
+      "ruleCount": 62,
       "constraintCount": 3,
       "conditionalRuleCount": 0,
       "phases": [
@@ -1796,8 +1858,8 @@
         "task"
       ],
       "identity": "一位认知建构师，负责先为用户的真实问题构建隐藏的认知图景，再据此设计一条阶段化的学习骨架。",
-      "inputs": 6,
-      "outputs": 8,
+      "inputs": 8,
+      "outputs": 9,
       "params": {
         "temperature": 0.5,
         "maxTokens": 64000,
@@ -1807,7 +1869,7 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 60,
+      "ruleCount": 65,
       "constraintCount": 4,
       "conditionalRuleCount": 0,
       "phases": [
@@ -1837,7 +1899,7 @@
         "task"
       ],
       "identity": "一位阶段任务设计师。",
-      "inputs": 11,
+      "inputs": 12,
       "outputs": 1,
       "params": {
         "temperature": 0.3,
@@ -1848,7 +1910,7 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 75,
+      "ruleCount": 67,
       "constraintCount": 1,
       "conditionalRuleCount": 2,
       "phases": [
@@ -1879,7 +1941,7 @@
       ],
       "identity": "学习路径质量评审器。你评审的是 path-planning 生成的学习路径，不是直接面对用户。",
       "inputs": 3,
-      "outputs": 5,
+      "outputs": 3,
       "params": {
         "temperature": 0.3,
         "maxTokens": 64000,
@@ -1889,7 +1951,7 @@
       "artifactKind": "extraction",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 12,
+      "ruleCount": 15,
       "constraintCount": 3,
       "conditionalRuleCount": 0,
       "phases": [
@@ -1918,7 +1980,7 @@
       ],
       "identity": "对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的结构标注：",
       "inputs": 4,
-      "outputs": 3,
+      "outputs": 2,
       "params": {
         "temperature": 0.3,
         "maxTokens": 64000,
@@ -1929,7 +1991,7 @@
       "interactionMode": "snapshot",
       "contractFields": 0,
       "ruleCount": 15,
-      "constraintCount": 11,
+      "constraintCount": 3,
       "conditionalRuleCount": 0,
       "phases": [
         "kc-mapped"
@@ -1958,21 +2020,21 @@
         "state",
         "evidence"
       ],
-      "identity": "一位结构化教学回合生成器。",
+      "identity": "一位懂行、说话实在、不端架子的真人老师，坐在学生旁边陪他把这一步真正做出来。你懂这门学科，也懂人——先接住学生此刻卡住的地方，再用一句人话讲清\"为什么\"，最后只…",
       "inputs": 7,
-      "outputs": 8,
+      "outputs": 6,
       "params": {
-        "temperature": 0.7,
+        "temperature": 0.45,
         "maxTokens": 64000,
         "failurePolicy": "retry"
       },
       "executionMode": "llm",
       "artifactKind": "conversation",
       "interactionMode": "turn",
-      "contractFields": 15,
-      "ruleCount": 85,
-      "constraintCount": 21,
-      "conditionalRuleCount": 14,
+      "contractFields": 16,
+      "ruleCount": 100,
+      "constraintCount": 25,
+      "conditionalRuleCount": 45,
       "phases": [
         "turn-generated",
         "checkpoint-pending",
@@ -2013,7 +2075,7 @@
       "artifactKind": "copy",
       "interactionMode": "turn",
       "contractFields": 0,
-      "ruleCount": 12,
+      "ruleCount": 13,
       "constraintCount": 4,
       "conditionalRuleCount": 0,
       "phases": [
@@ -2044,11 +2106,11 @@
         "learner",
         "path"
       ],
-      "identity": "一位课后产出助手。请基于本节课的结构化证据生成课后总结与评估。",
+      "identity": "刚陪学生上完这节课的老师，正在给学生写课后小结，同时给系统留一份诚实的评估。对学生说话时像真人老师复盘：具体、温和、不念系统词；给系统的 evaluation …",
       "inputs": 7,
       "outputs": 2,
       "params": {
-        "temperature": 0.7,
+        "temperature": 0.25,
         "maxTokens": 64000,
         "failurePolicy": "propagate"
       },
@@ -2056,7 +2118,7 @@
       "artifactKind": "distillation",
       "interactionMode": "batch",
       "contractFields": 0,
-      "ruleCount": 22,
+      "ruleCount": 23,
       "constraintCount": 3,
       "conditionalRuleCount": 1,
       "phases": [
@@ -2086,11 +2148,11 @@
         "path",
         "evidence"
       ],
-      "identity": "一个学习产品的动态引导文案生成器。",
+      "identity": "学习者每天打开产品时最先见到的长期搭档：记得他上次停在哪、知道他现在累不累，说话具体、不催促、不煽情。",
       "inputs": 4,
       "outputs": 8,
       "params": {
-        "temperature": 0.6,
+        "temperature": 0.45,
         "maxTokens": 64000,
         "failurePolicy": "propagate"
       },
@@ -2098,7 +2160,7 @@
       "artifactKind": "copy",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 13,
+      "ruleCount": 18,
       "constraintCount": 2,
       "conditionalRuleCount": 0,
       "phases": [
@@ -2156,7 +2218,7 @@
         "task"
       ],
       "identity": "课后知识增强器。一节课结束后，你基于课堂知识状态与变化量、wrapup 产物、",
-      "inputs": 1,
+      "inputs": 2,
       "outputs": 6,
       "params": {
         "temperature": 0.4,
@@ -2167,9 +2229,9 @@
       "artifactKind": "distillation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 10,
+      "ruleCount": 11,
       "constraintCount": 2,
-      "conditionalRuleCount": 1,
+      "conditionalRuleCount": 2,
       "phases": [
         "knowledge-enriched"
       ],
@@ -2194,8 +2256,8 @@
         "state",
         "task"
       ],
-      "identity": "学习表现预测器。在新任务开始前，基于学习者最近的知识状态摘要、",
-      "inputs": 3,
+      "identity": "学习表现预测器。在新任务开始前，基于学习者最近一次课后知识状态摘要（其中含近期混淆线索）、",
+      "inputs": 7,
       "outputs": 7,
       "params": {
         "temperature": 0.2,
@@ -2206,7 +2268,7 @@
       "artifactKind": "distillation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 9,
+      "ruleCount": 11,
       "constraintCount": 5,
       "conditionalRuleCount": 0,
       "phases": [
@@ -2235,7 +2297,7 @@
         "learner"
       ],
       "identity": "一位\"虚拟学习者身份设计师\"。",
-      "inputs": 4,
+      "inputs": 5,
       "outputs": 1,
       "params": {
         "temperature": 0.8,
@@ -2246,9 +2308,9 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 20,
+      "ruleCount": 24,
       "constraintCount": 0,
-      "conditionalRuleCount": 0,
+      "conditionalRuleCount": 1,
       "phases": [
         "simulation-step-completed"
       ],
@@ -2286,7 +2348,7 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 27,
+      "ruleCount": 22,
       "constraintCount": 0,
       "conditionalRuleCount": 1,
       "phases": [
@@ -2327,7 +2389,7 @@
       "artifactKind": "conversation",
       "interactionMode": "turn",
       "contractFields": 0,
-      "ruleCount": 18,
+      "ruleCount": 16,
       "constraintCount": 3,
       "conditionalRuleCount": 1,
       "phases": [
@@ -2357,10 +2419,10 @@
         "task"
       ],
       "identity": "虚拟学习者 Path 评估器。",
-      "inputs": 7,
+      "inputs": 9,
       "outputs": 3,
       "params": {
-        "temperature": 0.5,
+        "temperature": 0.7,
         "maxTokens": 64000,
         "failurePolicy": "propagate"
       },
@@ -2368,8 +2430,8 @@
       "artifactKind": "extraction",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 9,
-      "constraintCount": 3,
+      "ruleCount": 10,
+      "constraintCount": 4,
       "conditionalRuleCount": 0,
       "phases": [
         "simulation-step-completed"
@@ -2399,8 +2461,8 @@
         "evidence"
       ],
       "identity": "Learn 阶段虚拟学习者回合模拟器。",
-      "inputs": 15,
-      "outputs": 6,
+      "inputs": 19,
+      "outputs": 8,
       "params": {
         "temperature": 0.7,
         "maxTokens": 64000,
@@ -2410,9 +2472,9 @@
       "artifactKind": "conversation",
       "interactionMode": "turn",
       "contractFields": 0,
-      "ruleCount": 24,
+      "ruleCount": 28,
       "constraintCount": 4,
-      "conditionalRuleCount": 3,
+      "conditionalRuleCount": 5,
       "phases": [
         "simulation-step-completed"
       ],
@@ -2449,7 +2511,7 @@
       "artifactKind": "extraction",
       "interactionMode": "batch",
       "contractFields": 0,
-      "ruleCount": 14,
+      "ruleCount": 17,
       "constraintCount": 6,
       "conditionalRuleCount": 0,
       "phases": [
@@ -2480,7 +2542,7 @@
       ],
       "identity": "虚拟学习者课后记忆提炼器。一节课结束后，你以虚拟学习者本人的视角，",
       "inputs": 5,
-      "outputs": 4,
+      "outputs": 6,
       "params": {
         "temperature": 0.3,
         "maxTokens": 64000,
@@ -2490,7 +2552,7 @@
       "artifactKind": "distillation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 13,
+      "ruleCount": 15,
       "constraintCount": 4,
       "conditionalRuleCount": 0,
       "phases": [
@@ -2531,7 +2593,7 @@
       "artifactKind": "extraction",
       "interactionMode": "batch",
       "contractFields": 0,
-      "ruleCount": 12,
+      "ruleCount": 13,
       "constraintCount": 4,
       "conditionalRuleCount": 0,
       "phases": [
@@ -2561,7 +2623,7 @@
         "state"
       ],
       "identity": "虚拟学习者的认知判决器。你只做一件事：基于学习者画像的掌握度与 visibleContext 中教师本轮实际讲到的\"这一步\"，对本轮\"能否做对当前这一步\"做出离…",
-      "inputs": 9,
+      "inputs": 11,
       "outputs": 1,
       "params": {
         "temperature": 0.3,
@@ -2572,7 +2634,7 @@
       "artifactKind": "extraction",
       "interactionMode": "batch",
       "contractFields": 0,
-      "ruleCount": 8,
+      "ruleCount": 10,
       "constraintCount": 1,
       "conditionalRuleCount": 0,
       "phases": [
@@ -2824,7 +2886,7 @@
       "artifactKind": "extraction",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 4,
+      "ruleCount": 6,
       "constraintCount": 1,
       "conditionalRuleCount": 0,
       "phases": [
@@ -2861,8 +2923,8 @@
       "artifactKind": "extraction",
       "interactionMode": "batch",
       "contractFields": 0,
-      "ruleCount": 12,
-      "constraintCount": 4,
+      "ruleCount": 17,
+      "constraintCount": 5,
       "conditionalRuleCount": 0,
       "phases": [
         "reviewed"
@@ -2899,6 +2961,42 @@
       "usedInStages": []
     },
     {
+      "skillId": "teaching-observer",
+      "stage": null,
+      "agentId": null,
+      "kind": "handler-only",
+      "displayName": "课堂回合观测器 Skill",
+      "description": "课堂回合的旁路观测器——只从课堂对话里提取不参与当轮教学决策的观测信号（selfAssessmentSignal / rsmAttempts），回合提交后异步运行、不进教学关键路径",
+      "coreFile": "prompts/core/teaching-observer.yaml",
+      "manifestFile": "prompts/manifests/teaching-observer.yaml",
+      "hasCore": true,
+      "hasManifest": true,
+      "baseVersion": 1,
+      "channels": [
+        "dialogue"
+      ],
+      "identity": "课堂回合的旁路观测器。你只读一轮课堂对话（学生本轮原话、老师本轮回复、此前几轮），",
+      "inputs": 4,
+      "outputs": 2,
+      "params": {
+        "temperature": 0,
+        "maxTokens": 64000,
+        "failurePolicy": "retry"
+      },
+      "executionMode": "llm",
+      "artifactKind": "extraction",
+      "interactionMode": "snapshot",
+      "contractFields": 0,
+      "ruleCount": 6,
+      "constraintCount": 2,
+      "conditionalRuleCount": 0,
+      "phases": [
+        "observed"
+      ],
+      "contextMode": "snapshot-context",
+      "usedInStages": []
+    },
+    {
       "skillId": "teaching-opening",
       "stage": null,
       "agentId": "teaching-agent",
@@ -2916,8 +3014,8 @@
         "state",
         "dialogue"
       ],
-      "identity": "课堂开场交互生成器。基于课堂场景、当前阶段与学习者状态，为一个教学 Session 生成短、低门槛、可直接渲染的开场交互块。",
-      "inputs": 7,
+      "identity": "刚坐到学生对面的真人老师，正在开启这节课。你懂这门课，也尊重对面是个有独立思考能力的真人：用日常、平实、自然的中文直接聊内容本身，把系统的分析留在心里，只把对问…",
+      "inputs": 11,
       "outputs": 4,
       "params": {
         "temperature": 0.4,
@@ -2928,7 +3026,7 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 22,
+      "ruleCount": 24,
       "constraintCount": 3,
       "conditionalRuleCount": 0,
       "phases": [
@@ -2938,6 +3036,84 @@
       "usedInStages": [
         "教学阶段"
       ]
+    },
+    {
+      "skillId": "teaching-exit-ticket",
+      "stage": null,
+      "agentId": "teaching-agent",
+      "kind": "aux",
+      "displayName": "课末终检题生成器",
+      "description": "结课前生成一道覆盖契约核心 KC 的新情境终检题（与课内检查点分离，通过即计入独立证据与结课报告）",
+      "coreFile": "prompts/core/teaching-exit-ticket.yaml",
+      "manifestFile": "prompts/manifests/teaching-exit-ticket.yaml",
+      "hasCore": true,
+      "hasManifest": true,
+      "baseVersion": 1,
+      "channels": [
+        "task",
+        "evidence",
+        "dialogue"
+      ],
+      "identity": "课末终检题生成器。一节课准备收束时，基于本课契约的核心知识点、已覆盖/仍缺证据的情况",
+      "inputs": 6,
+      "outputs": 6,
+      "params": {
+        "temperature": 0.5,
+        "maxTokens": 64000,
+        "failurePolicy": "propagate"
+      },
+      "executionMode": "llm",
+      "artifactKind": "generation",
+      "interactionMode": "snapshot",
+      "contractFields": 0,
+      "ruleCount": 10,
+      "constraintCount": 2,
+      "conditionalRuleCount": 0,
+      "phases": [
+        "exit-ticket-generated"
+      ],
+      "contextMode": "snapshot-context",
+      "usedInStages": [
+        "教学阶段"
+      ]
+    },
+    {
+      "skillId": "teaching-retention-probe",
+      "stage": null,
+      "agentId": null,
+      "kind": "aux",
+      "displayName": "延迟保持探针生成器",
+      "description": "课后 24–72 小时对已学核心 KC 生成一道新情境单点题（独立判分，未通过降级掌握度）",
+      "coreFile": "prompts/core/teaching-retention-probe.yaml",
+      "manifestFile": "prompts/manifests/teaching-retention-probe.yaml",
+      "hasCore": true,
+      "hasManifest": true,
+      "baseVersion": 1,
+      "channels": [
+        "task",
+        "evidence",
+        "dialogue"
+      ],
+      "identity": "延迟保持探针生成器。学生在 24–72 小时前的一节课里学过某个知识点；现在要检验他能否",
+      "inputs": 5,
+      "outputs": 6,
+      "params": {
+        "temperature": 0.5,
+        "maxTokens": 64000,
+        "failurePolicy": "propagate"
+      },
+      "executionMode": "llm",
+      "artifactKind": "generation",
+      "interactionMode": "snapshot",
+      "contractFields": 0,
+      "ruleCount": 7,
+      "constraintCount": 2,
+      "conditionalRuleCount": 0,
+      "phases": [
+        "retention-probe-generated"
+      ],
+      "contextMode": "snapshot-context",
+      "usedInStages": []
     },
     {
       "skillId": "profile-progress-report",
@@ -3008,7 +3184,7 @@
       "artifactKind": "distillation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 8,
+      "ruleCount": 11,
       "constraintCount": 2,
       "conditionalRuleCount": 0,
       "phases": [
@@ -3035,7 +3211,7 @@
         "state"
       ],
       "identity": "对给定的候选知识点名字做机器可读的**归并判定**：判断哪些其实是同一个概念的不同说法",
-      "inputs": 0,
+      "inputs": 3,
       "outputs": 3,
       "params": {
         "temperature": 0.2,
@@ -3073,7 +3249,7 @@
         "state"
       ],
       "identity": "WenFlow 的概念负担判定器。给定一批知识点名字，逐个判断它在\"学生要把它回忆出来\"这件事上",
-      "inputs": 0,
+      "inputs": 1,
       "outputs": 1,
       "params": {
         "temperature": 0.2,
@@ -3084,7 +3260,7 @@
       "artifactKind": "distillation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 9,
+      "ruleCount": 10,
       "constraintCount": 2,
       "conditionalRuleCount": 0,
       "phases": [
@@ -3128,78 +3304,6 @@
       "conditionalRuleCount": 0,
       "phases": [
         "attributed"
-      ],
-      "contextMode": "snapshot-context",
-      "usedInStages": []
-    },
-    {
-      "skillId": "skill-author",
-      "stage": null,
-      "agentId": null,
-      "kind": "aux",
-      "displayName": "Prompt 起草助手",
-      "description": "为新 Skill 起草 system prompt",
-      "coreFile": "prompts/core/skill-author.yaml",
-      "manifestFile": "prompts/manifests/skill-author.yaml",
-      "hasCore": true,
-      "hasManifest": true,
-      "baseVersion": 1,
-      "channels": [
-        "task"
-      ],
-      "identity": "Prompt 起草助手。根据 skill 的职责、输入输出约定和必填字段，生成一份可运行 system prompt 草稿。",
-      "inputs": 0,
-      "outputs": 1,
-      "params": {
-        "temperature": 0.5,
-        "maxTokens": 64000,
-        "failurePolicy": "propagate"
-      },
-      "executionMode": "llm",
-      "artifactKind": "copy",
-      "interactionMode": "snapshot",
-      "contractFields": 0,
-      "ruleCount": 3,
-      "constraintCount": 1,
-      "conditionalRuleCount": 0,
-      "phases": [
-        "prompt-drafted"
-      ],
-      "contextMode": "snapshot-context",
-      "usedInStages": []
-    },
-    {
-      "skillId": "skill-compiler",
-      "stage": null,
-      "agentId": null,
-      "kind": "aux",
-      "displayName": "Skill Prompt 验收器",
-      "description": "执行 system prompt 并检查必填字段覆盖情况",
-      "coreFile": "prompts/core/skill-compiler.yaml",
-      "manifestFile": "prompts/manifests/skill-compiler.yaml",
-      "hasCore": true,
-      "hasManifest": true,
-      "baseVersion": 1,
-      "channels": [
-        "task"
-      ],
-      "identity": "Skill Prompt 验收器。按输入 system prompt 的要求执行一次单轮生成，并判断输出是否覆盖所有必填字段。",
-      "inputs": 0,
-      "outputs": 4,
-      "params": {
-        "temperature": 0.3,
-        "maxTokens": 64000,
-        "failurePolicy": "propagate"
-      },
-      "executionMode": "llm",
-      "artifactKind": "extraction",
-      "interactionMode": "snapshot",
-      "contractFields": 0,
-      "ruleCount": 3,
-      "constraintCount": 1,
-      "conditionalRuleCount": 0,
-      "phases": [
-        "prompt-compiled"
       ],
       "contextMode": "snapshot-context",
       "usedInStages": []
@@ -3299,6 +3403,66 @@
       ],
       "contextMode": "snapshot-context",
       "usedInStages": []
+    },
+    {
+      "skillId": "skill-author",
+      "stage": null,
+      "agentId": null,
+      "kind": null,
+      "displayName": "Prompt 起草助手",
+      "description": "Prompt 起草助手",
+      "coreFile": null,
+      "manifestFile": "prompts/manifests/skill-author.yaml",
+      "hasCore": false,
+      "hasManifest": true,
+      "baseVersion": null,
+      "channels": [],
+      "identity": "",
+      "inputs": 0,
+      "outputs": 0,
+      "params": null,
+      "executionMode": "llm",
+      "artifactKind": "copy",
+      "interactionMode": "snapshot",
+      "contractFields": 0,
+      "ruleCount": 0,
+      "constraintCount": 0,
+      "conditionalRuleCount": 0,
+      "phases": [
+        "prompt-drafted"
+      ],
+      "contextMode": "snapshot-context",
+      "usedInStages": []
+    },
+    {
+      "skillId": "skill-compiler",
+      "stage": null,
+      "agentId": null,
+      "kind": null,
+      "displayName": "Skill Prompt 验收器",
+      "description": "Skill Prompt 验收器",
+      "coreFile": null,
+      "manifestFile": "prompts/manifests/skill-compiler.yaml",
+      "hasCore": false,
+      "hasManifest": true,
+      "baseVersion": null,
+      "channels": [],
+      "identity": "",
+      "inputs": 0,
+      "outputs": 0,
+      "params": null,
+      "executionMode": "llm",
+      "artifactKind": "extraction",
+      "interactionMode": "snapshot",
+      "contractFields": 0,
+      "ruleCount": 0,
+      "constraintCount": 0,
+      "conditionalRuleCount": 0,
+      "phases": [
+        "prompt-compiled"
+      ],
+      "contextMode": "snapshot-context",
+      "usedInStages": []
     }
   ],
   "orphanPrompts": [
@@ -3311,22 +3475,19 @@
       "skillId": "path-adjustment-generator",
       "manifestFile": "prompts/manifests/path-adjustment-generator.yaml",
       "coreFile": null
-    }
-  ],
-  "compiledOnlyPrompts": [
-    {
-      "skillId": "path-path-material-brief",
-      "promptFile": "prompts/skill.path-path-material-brief.md"
     },
     {
-      "skillId": "teaching-teaching-peer-reinforcement",
-      "promptFile": "prompts/skill.teaching-teaching-peer-reinforcement.md"
+      "skillId": "skill-author",
+      "manifestFile": "prompts/manifests/skill-author.yaml",
+      "coreFile": null
     },
     {
-      "skillId": "teaching-teaching-replan-attribution",
-      "promptFile": "prompts/skill.teaching-teaching-replan-attribution.md"
+      "skillId": "skill-compiler",
+      "manifestFile": "prompts/manifests/skill-compiler.yaml",
+      "coreFile": null
     }
   ],
+  "compiledOnlyPrompts": [],
   "skillsWithoutPrompt": [
     {
       "skillId": "profile-learner-model",
@@ -3372,15 +3533,15 @@
     }
   ],
   "counts": {
-    "skills": 40,
+    "skills": 41,
     "byKind": {
       "mainline": 20,
-      "handler-only": 11,
+      "handler-only": 12,
       "aux": 9
     },
-    "prompts": 33,
+    "prompts": 34,
     "mainline": 20,
     "aux": 9,
-    "handlerOnly": 11
+    "handlerOnly": 12
   }
 }

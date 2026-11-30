@@ -12,7 +12,11 @@
 
 import 'dotenv/config';
 import systemPrisma from '../../config/system-database';
-import { scanPromptFiles, loadAllPromptFiles, type PromptFileScanDiagnostic } from '../../composers/prompt-files/loader';
+import {
+  scanAuthoritativePromptFiles,
+  loadAllPromptFiles,
+  type PromptFileScanDiagnostic,
+} from '../../composers/prompt-files/loader';
 import {
   computeCoreHash,
   loadCoreFile,
@@ -186,7 +190,9 @@ export interface CoreHashParityQueryAdapter {
 
 export async function checkCoreHashParity(
   prisma: CoreHashParityQueryAdapter,
-  scan = scanPromptFiles()
+  // 2026-11-30：权威集合 = core.yaml 内存编译；本对账从此是 yaml ↔ DB 两方差
+  // （'drift' 分支保留给注入测试与历史数据，正常路径下 hash 由同一 core 现算，不会漂移）
+  scan = scanAuthoritativePromptFiles()
 ): Promise<CoreHashParityReport> {
   // 只比**基线**行（variant: null）——A/B 实验臂（variant='xxx'）与文件本就该不同哈希，
   // 漏掉该过滤会把臂行当基线参与比对 → 误报 db-mismatch（实测 teaching-turn/teaching-wrapup

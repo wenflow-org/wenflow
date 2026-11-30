@@ -1,24 +1,18 @@
 /**
- * 检查点共享常量与解析（AITeachingCoordinator/teaching-checkpoint 共用，避免循环依赖）
+ * 检查点共享解析（AITeachingCoordinator/teaching-checkpoint 共用，避免循环依赖）
+ *
+ * 出题时机与频次只有 `shouldEmitCheckpoint`（teaching-checkpoint）一个权威（2026-11-11）。
+ * 旧「出题节奏票」（CHECKPOINT_MIN_TURNS 等三个常量与 checkpointRhythmMinTurns）自那之后
+ * 没有任何调用方，已于 2026-11-30 删除——查「N 条消息」的出题节奏会一无所获，这是有意的。
  */
 import { createHash } from 'crypto';
-
-export const CHECKPOINT_MIN_TURNS = 4;
-/** 触发检查点所需"上一轮确有进展"的理解度门槛 */
-export const CHECKPOINT_TRIGGER_MIN_UNDERSTANDING = 0.6;
-/**
- * 低理解度出题节奏下限（拍板 #10，2026-10-08 出题时机与自评解耦）：理解度 <0.6 的课堂
- * 恰是此前 0.6 硬闸造成的测量盲区（候选率 0.71% vs 52.3%，幸存者偏差实锤）——
- * 低理解度时把最小间隔缩到 2 条消息（优先探测），理解度只调节奏、不再否决出题。
- */
-export const CHECKPOINT_LOW_UNDERSTANDING_MIN_TURNS = 2;
 
 /**
  * 「不可观测」与「低理解度」是两件事（2026-11-01 走查修复）。
  *
  * 背景（用户走查原话：「课堂当中，为什么一句话两句话就测试呢」）：模型在**没有可引用证据**时
  * 被旧规则要求「understanding 取低值」，于是「观测不到」被写成了一个低数字；下游确定性闸门
- * 只认数字——`checkpointRhythmMinTurns(0.2)` 把出题间隔压到 2 条消息，学生刚说一两句就被测。
+ * 只认数字——旧的节奏函数（`checkpointRhythmMinTurns(0.2)`，已删除）把出题间隔压到 2 条消息，学生刚说一两句就被测。
  * **根因是把「没有读数」与「读数是低」混为一谈**。
  *
  * 本函数把理解度读数统一解析为 `number | null`：只有一个**真正有限**的数才算读数；
@@ -34,24 +28,6 @@ export function resolveUnderstandingReading(value: unknown): number | null {
     return Number.isFinite(parsed) ? parsed : null;
   }
   return null;
-}
-
-/**
- * 按上一轮理解度读数给出出题节奏下限（提示词闸与 engine 事后门共用同一分档，
- * 防两处数值漂移）。
- *
- * - 有读数且 <0.6：缩到 2 条消息优先探测（拍板 #10，见 `CHECKPOINT_LOW_UNDERSTANDING_MIN_TURNS`）；
- * - 有读数且 ≥0.6：4 条消息常规节奏；
- * - **无读数（null）：回常规节奏**——「观测不到」不得被当成「理解度低」而加速出题
- *   （2026-11-01 修复点：旧实现 `Number(null)` 得 0 且有限，一个没读数的回合会把节奏压到 2，
- *   正是「一两句就测试」的确定性成因之一）。
- */
-export function checkpointRhythmMinTurns(understanding: unknown): number {
-  const value = resolveUnderstandingReading(understanding);
-  if (value === null) return CHECKPOINT_MIN_TURNS;
-  return value < CHECKPOINT_TRIGGER_MIN_UNDERSTANDING
-    ? CHECKPOINT_LOW_UNDERSTANDING_MIN_TURNS
-    : CHECKPOINT_MIN_TURNS;
 }
 
 /**

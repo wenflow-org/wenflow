@@ -13,7 +13,7 @@ import type { TeachingKnowledgePointState, TeachingSessionRecord } from './Teach
 import { learnerProjectionService } from '../learner/LearnerProjectionService';
 import { decideTaskDifficulty, resolveBaselineLevel } from '../learner/TaskDifficultyAdjustmentService';
 import { classifyLoad } from '../learning/learning-load-verdict';
-import { resolveSuccessBandVerdict } from '../learner/independent-success-band.service';
+import { resolveSuccessBandVerdict, type SuccessBandVerdict } from '../learner/independent-success-band.service';
 import type { TeachingLearnerProjection } from '../../agents/profile-learner-model-agent/types';
 import { executeSkill } from '../../skills';
 import { learningPredictorDefinition, type LearningPredictorOutput } from '../../skills/profile-learning-predict';
@@ -180,9 +180,12 @@ async function buildTeachingScenarioContextImpl(
   };
   const learnerSnapshot = await loadLearnerSnapshotForContext(learnerSnapshotInput, options);
   // 独立成功率带（§7 P1-1）：只用**代码裁决**的检查点结果驱动档位；
-  // 无样本 → hold → 退回旧的 canIncrease 口径（行为与改造前一致）。
+  // 无样本 → hold → **不升档**（先测量再控制；2026-11-30 起带了判定时升档只认带，不再退回自评的 canIncrease 口径）。
   // 2026-11-21 提升为变量：同一次代码裁决结果还要作为预测器硬证据（checkpointEvidence）复用，不再重复查询。
-  const successBand = await resolveSuccessBandVerdict(userId, { pathId: path.id }).catch(() => null);
+  // 读取失败 fail-closed：给一个样本不足的 hold，而不是 null——传 null 等于告诉判定器「没接传感器」，会放开自评升档。
+  const successBand: SuccessBandVerdict = await resolveSuccessBandVerdict(userId, { pathId: path.id }).catch(
+    (): SuccessBandVerdict => ({ action: 'hold', rate: null, sample: 0, reason: '带读取失败 → 不动（fail-closed）' }),
+  );
   const learnerProjection = learnerProjectionService.toTeachingProjection(learnerSnapshot, {
     // 任务级难度：由学习者状态（课内=本路径、全局=总负担）确定档位，代码判定、可审计（不用 LLM）
     taskDifficulty: decideTaskDifficulty({
@@ -505,7 +508,7 @@ async function buildTeachingScenarioContextImpl(
   const retentionHints = await loadRetrievabilityHints(userId);
   const hardEvidence = {
     contractGaps: previousLessonReport,
-    checkpointEvidence: successBand && successBand.sample > 0
+    checkpointEvidence: successBand.sample > 0
       ? { rate: successBand.rate, sample: successBand.sample }
       : undefined,
     retentionHints: retentionHints.length > 0 ? retentionHints : undefined,

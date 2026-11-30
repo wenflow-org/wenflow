@@ -1,4 +1,11 @@
-import { buildCheckpointAction, type VisibleCheckpoint } from '../blackbox-checkpoint'
+import {
+  accumulateCheckpointAnswerStats,
+  buildCheckpointAction,
+  checkpointFallbackRate,
+  isCheckpointFallback,
+  resolveCheckpointDraft,
+  type VisibleCheckpoint,
+} from '../blackbox-checkpoint'
 
 const CHECKPOINT: VisibleCheckpoint = {
   id: 'cp1',
@@ -51,8 +58,49 @@ describe('buildCheckpointAction（黑盒检查点作答动作）', () => {
   });
 
   it('草案里的非法选项 id 不参与判定（不误当作作答）', () => {
-    const action = buildCheckpointAction(CHECKPOINT, { selectedOptionIds: ['ZZZ'] });
+    const action = buildCheckpointAction(CHECKPOINT, { selectedOptionIds: ['ZZZ'] })
     // 非法 id 被丢弃 → 落到"允许跳过"分支
-    expect(action).toMatchObject({ type: 'submit_answer', checkpointId: 'cp1', skip: true });
+    expect(action).toMatchObject({ type: 'submit_answer', checkpointId: 'cp1', skip: true })
+  });
+});
+
+/**
+ * 兜底作答必须可计数（2026-11-30，外部评审风险 #5「测量污染」）：
+ * 无草稿且不允许跳过时 harness 选中第一个选项——不是模拟器的判断，会系统性制造答错样本。
+ */
+describe('兜底作答可计数（resolveCheckpointDraft / accumulateCheckpointAnswerStats）', () => {
+  const noSkip: VisibleCheckpoint = { ...CHECKPOINT, allowSkip: false }
+
+  it('resolveCheckpointDraft 与 buildCheckpointAction 同口径：三类模拟器作答 + 两类兜底', () => {
+    expect(resolveCheckpointDraft(CHECKPOINT, { selectedOptionIds: ['B'] })).toBe('picked')
+    expect(resolveCheckpointDraft(CHECKPOINT, { answerText: ' 因为 ' })).toBe('text')
+    expect(resolveCheckpointDraft(CHECKPOINT, null)).toBe('skip')
+    expect(resolveCheckpointDraft(noSkip, undefined)).toBe('fallback-first-option')
+    expect(resolveCheckpointDraft({ id: 'cp3', type: 'short_answer', question: '说说为什么' }, undefined)).toBe('fallback-no-draft')
+    expect(isCheckpointFallback('fallback-first-option')).toBe(true)
+    expect(isCheckpointFallback('fallback-no-draft')).toBe(true)
+    expect(isCheckpointFallback('skip')).toBe(false)
+  })
+
+  it('非法选项 id 被丢弃后按无草稿处理——落入兜底，而不是被当成作答', () => {
+    expect(resolveCheckpointDraft(noSkip, { selectedOptionIds: ['ZZZ'] })).toBe('fallback-first-option')
+  })
+
+  it('accumulateCheckpointAnswerStats：每次提交 +1，只有兜底才累加 fallbacks 及其细分', () => {
+    let stats = accumulateCheckpointAnswerStats(undefined, 'picked')
+    expect(stats).toEqual({ submits: 1, fallbacks: 0, firstOption: 0, noDraft: 0 })
+    stats = accumulateCheckpointAnswerStats(stats, 'skip')
+    stats = accumulateCheckpointAnswerStats(stats, 'fallback-first-option')
+    expect(stats).toEqual({ submits: 3, fallbacks: 1, firstOption: 1, noDraft: 0 })
+    // 缺失 / 非法的旧计数按 0 计，不产生 NaN
+    expect(accumulateCheckpointAnswerStats({ submits: 'x', fallbacks: -3 }, 'fallback-no-draft'))
+      .toEqual({ submits: 1, fallbacks: 1, firstOption: 0, noDraft: 1 })
+  })
+
+  it('checkpointFallbackRate：没有提交或没有计数 → null（「没统计」不是 0）', () => {
+    expect(checkpointFallbackRate(undefined)).toBeNull()
+    expect(checkpointFallbackRate(null)).toBeNull()
+    expect(checkpointFallbackRate({ submits: 0, fallbacks: 0 })).toBeNull()
+    expect(checkpointFallbackRate({ submits: 4, fallbacks: 1 })).toBe(0.25)
   });
 });

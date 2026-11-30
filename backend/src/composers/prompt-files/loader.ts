@@ -1,16 +1,10 @@
 ﻿/**
  * Prompt 文件加载器
  *
- * 真源与**读取顺序**（18 号报告观察项 O3；此前本注释把顺序写反了）：
+ * 真源与**读取顺序**（18 号报告观察项 O3；2026-11-30 权威源切到 yaml）：
  * - **人工真源**：`prompts/core/*.yaml`（唯一人工编辑入口，进 git）
- * - **发布（publish）**：同时写回两处——编译产物 `prompts/<agent>.md` 与 DB `agent_prompts`(ACTIVE)
- * - **运行时读取顺序**：`systemPromptOverride → DB ACTIVE prompt → 编译产物 .md`（见
- *   `composers/prompt-composer.ts`，`.md` 即 `spec.defaultSystemPrompt`）——即 **DB 是第一读取源**，
- *   `.md` 是该能力的**默认实现/兜底**（DB 无 ACTIVE 时使用）。
- *   「File-as-Truth」描述的是**创作与发布方向**（core.yaml 是唯一被人工编辑的真源，DB/产物可重建），
- *   **不是**运行时读取顺序。
- * 每个 .md = 一个能力单元（agent/skill）的默认 prompt；文件顶部 YAML frontmatter 声明元数据
- * （agentId / 参数等），正文为 systemPrompt。
+ * - **产物层已删除**（2026-12-01）：不再生成 `prompts/skill.<id>.md`。唯一保留的 md 是
+ *   `teaching-board-design` 的遗留提示词（无 core 源，走 `promptArtifact` 登记）。
  *
  * 文件命名：agentId 中的冒号(:)在文件名中用点(.)替代，
  * 例如 agentId "skill:teaching-peer-reinforcement" -> 文件 "skill.teaching-peer-reinforcement.md"
@@ -23,6 +17,10 @@ import yaml from 'js-yaml';
 import { logger } from '../../utils/logger';
 // 直接引用叶子数据模块（无 import），避免 loader ← skills-readiness ← prompt-manifest 的循环
 import { ALL_RETIRED_SKILLS } from '../../skills/retired-skills';
+// v4 内存编译（2026-11-30 权威源切到 core yaml）：core-compiler 只依赖 core-file-loader（叶子模块），
+// 两者都不会反向依赖本 loader，故不产生 import 循环。
+import { compileCoreFile } from '../../services/prompt-lab/core-compiler';
+import { CORE_FILES_DIR, loadCoreFile, scanCoreFiles } from '../../services/prompt-lab/core-file-loader';
 
 const RETIRED_SKILL_SET = new Set<string>(ALL_RETIRED_SKILLS);
 
@@ -59,7 +57,7 @@ export interface PromptFile extends PromptFileMeta {
 
 export interface PromptFileScanDiagnostic {
   filePath: string;
-  code: 'read-error' | 'frontmatter-parse-error';
+  code: 'read-error' | 'frontmatter-parse-error' | 'core-yaml-error' | 'core-compile-error';
   message: string;
 }
 
@@ -107,6 +105,26 @@ function parseFrontmatter(raw: string): ParsedFrontmatter {
  */
 export function parsePromptFrontmatterMeta(raw: string): Record<string, any> {
   return parseFrontmatter(raw).meta;
+}
+
+/**
+ * 发布版本号来源（2026-12-01 第二步起）：core.yaml 自描述 `coreVersion`，不再读编译产物。
+ * 发布流程通过 `writeCoreVersionToCoreFile` 回写 yaml，yaml 因此始终等于最后一次发布的核心版本。
+ */
+
+/**
+ * core.yaml → 编译产物 PromptFile（内存，不落盘）。无 core 源时返回 null，由调用方回退盘上产物。
+ * 编译是确定性纯函数（同一 core + 同一 coreVersion 必得同一产物）；单测覆盖「与快照逐字一致」。
+ */
+function compilePromptFileFromCore(agentId: string): PromptFile | null {
+  const skillId = String(agentId || '').replace(/^skill:/, '').trim();
+  if (!skillId) return null;
+  const loaded = loadCoreFile(skillId);
+  if (!loaded?.core) return null;
+  // filePath 按 **core 的 skillId** 拼（而不是调用方传入的 agentId）：历史别名（如 goal-conversation）也指向规范路径
+  const artifactPath = path.join(PROMPTS_DIR, `skill.${loaded.core.skillId}.md`);
+  const compiled = compileCoreFile(loaded.core, { coreVersion: loaded.core.coreVersion });
+  return parsePromptFile(artifactPath, compiled.prompt);
 }
 
 function toNumberOrUndefined(value: any): number | undefined {
@@ -209,13 +227,54 @@ export function scanPromptFiles(promptsDir = PROMPTS_DIR): PromptFileScanResult 
 }
 
 /**
- * 容错加载所有 prompt 文件。单个文件的读取或 YAML frontmatter 错误会记入 diagnostics
- * 并跳过该文件（与 scanPromptFiles 同一容错语义），不阻断其余文件。
+ * 权威 prompt 集合（2026-11-30）：**core.yaml 是内容真源**。
+ * - 有 core 源的 skill：内容由 core.yaml 内存编译（与发布快照逐字一致，见 compilePromptFileFromCore）
+ * - 没有 core 源的遗留能力（当前只有 teaching-board-design）：仍读盘上产物
+ * 枚举顺序与产物集保持与旧实现一致（同样排除 `_*` 与 agent-snapshots.md），供 seed / lint / 对账共用。
  */
-export function loadAllPromptFilesWithDiagnostics(): PromptFileScanResult {
+export function scanAuthoritativePromptFiles(): PromptFileScanResult {
   const files: PromptFile[] = [];
   const diagnostics: PromptFileScanDiagnostic[] = [];
+  const coveredAgentIds = new Set<string>();
 
+  const coreScan = (() => {
+    try {
+      return scanCoreFiles();
+    } catch (error) {
+      diagnostics.push({
+        filePath: CORE_FILES_DIR,
+        code: 'read-error',
+        message: error instanceof Error ? error.message : String(error),
+      });
+      return { files: [], diagnostics: [] };
+    }
+  })();
+
+  for (const core of coreScan.files) {
+    const artifactPath = path.join(PROMPTS_DIR, `skill.${core.skillId}.md`);
+    try {
+      const compiled = compileCoreFile(core, { coreVersion: core.coreVersion });
+      const parsed = parsePromptFile(artifactPath, compiled.prompt);
+      coveredAgentIds.add(parsed.agentId);
+      if (parsed.systemPrompt) files.push(parsed);
+    } catch (error) {
+      diagnostics.push({
+        filePath: core.filePath ?? artifactPath,
+        code: 'core-compile-error',
+        message: `${core.skillId}: ${error instanceof Error ? error.message : String(error)}`,
+      });
+    }
+  }
+
+  for (const coreDiagnostic of coreScan.diagnostics) {
+    diagnostics.push({
+      filePath: coreDiagnostic.filePath,
+      code: 'core-yaml-error',
+      message: coreDiagnostic.message,
+    });
+  }
+
+  // 没有 core 源的遗留文件（teaching-board-design / 历史非 skill prompt）从盘上读
   for (const filePath of getPromptFilePaths(PROMPTS_DIR)) {
     let raw: string;
     try {
@@ -228,14 +287,10 @@ export function loadAllPromptFilesWithDiagnostics(): PromptFileScanResult {
       });
       continue;
     }
-
     try {
       const parsed = parsePromptFile(filePath, raw);
-      if (!parsed.systemPrompt) {
-        // 空 prompt 视为无效，跳过以免覆盖 DB 现有内容
-        continue;
-      }
-      files.push(parsed);
+      if (coveredAgentIds.has(parsed.agentId)) continue;
+      if (parsed.systemPrompt) files.push(parsed);
     } catch (error) {
       diagnostics.push({
         filePath,
@@ -249,6 +304,14 @@ export function loadAllPromptFilesWithDiagnostics(): PromptFileScanResult {
     files: sortPromptFiles(files),
     diagnostics: diagnostics.sort((a, b) => a.filePath.localeCompare(b.filePath)),
   };
+}
+
+/**
+ * 容错加载所有 prompt 文件（权威集合：core.yaml 编译 + 无 core 源的遗留产物）。
+ * 单个文件的读取 / yaml / 编译错误会记入 diagnostics 并跳过该文件，不阻断其余文件。
+ */
+export function loadAllPromptFilesWithDiagnostics(): PromptFileScanResult {
+  return scanAuthoritativePromptFiles();
 }
 
 /** 加载所有 prompt 文件（坏文件跳过；需要诊断明细时使用 loadAllPromptFilesWithDiagnostics） */
@@ -265,8 +328,13 @@ export function loadAllPromptFiles(): PromptFile[] {
 export function loadPromptFile(agentId: string): PromptFile | null {
   const fileBase = agentIdToFileBase(agentId);
   const filePath = path.join(PROMPTS_DIR, `${fileBase}.md`);
+
+  // 2026-11-30：有 core 源时直接内存编译（core.yaml 是内容真源），不再读盘上产物
+  const compiledFromCore = compilePromptFileFromCore(agentId);
+  if (compiledFromCore) return compiledFromCore;
+
   if (!fs.existsSync(filePath)) {
-    // 编译产物缺失 = **默认实现**缺失（运行时优先读 DB ACTIVE prompt；DB 也没有 ACTIVE 时才会用到这里的 .md）。
+    // 默认实现缺失：core.yaml 不存在且盘上无产物（运行时优先读 DB ACTIVE prompt；DB 也没有 ACTIVE 时才会用到这里的默认实现）。
     // 明确告警而非静默：请确认 core.yaml 已 compile + publish。
     // 每个 agentId 只告警一次，避免 20+ skill 在模块顶层同步调用时刷屏。
     // 已退役技能跳过（2026-10-08）：退役 ≠ 删代码（离线脚本仍调用），其模块顶层照样走这里，
@@ -275,7 +343,7 @@ export function loadPromptFile(agentId: string): PromptFile | null {
     if (!warnedMissingPromptFiles.has(agentId)) {
       warnedMissingPromptFiles.add(agentId);
       if (!RETIRED_SKILL_SET.has(agentId.replace(/^skill:/, '').trim())) {
-        logger.warn('[prompt-files] 编译产物 .md 缺失：DB 无 ACTIVE prompt 时该能力将没有默认提示词（请确认 core.yaml 已 compile + publish）', {
+        logger.warn('[prompt-files] 默认实现缺失（core.yaml 不存在且无静态 prompt 文件）：DB 无 ACTIVE prompt 时该能力将没有默认提示词（请确认 core.yaml 已存在并 publish/sync 到 DB）', {
           agentId,
           filePath
         });

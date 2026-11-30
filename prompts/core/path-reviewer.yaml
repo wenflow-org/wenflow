@@ -3,6 +3,7 @@
 # 评分口径与 path-planning 的阶段设计口径同源；本文件只列「失败特征」，不重复定义生成规则。
 skillId: path-reviewer
 baseVersion: 1
+coreVersion: 3
 identity: |
   你是学习路径质量评审器。你评审的是 path-planning 生成的学习路径，不是直接面对用户。
   你的职责是：对路径做五维度档位评审（先列缺陷、再定档），给出可执行的重规划指令。

@@ -20,7 +20,7 @@
  *   已于 P0-1 废弃），只读比对（definition.ts 是代码声明，不可一键修）
  *
  * 修复（POST /fix，仅 semantics='baseline-drift' 且 action='fixable'）：
- * - w4-corehash：备份 skill.*.md → compileAllCorePromptFiles → ensureCoreAgentPrompts('sync')
+ * - w4-corehash：备份 core/*.yaml → ensureCoreAgentPrompts('sync')（2026-12-01 起无产物层可编译）
  * - field-routing / field-routing-contract：syncStageFieldRoutingsFromFile 全量对账（跳过覆盖行）
  * - snapshots：备份 agent-snapshots.md → 重生成
  * 修复写 node_config_changes 审计（changeType='health-fix'，actorId），改 git 跟踪文件时响应注明需提交。
@@ -30,7 +30,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { loadSkillsBookRaw, type SkillsBook } from './skill-registry/skills-file';
-import { scanPromptFiles, type PromptFileScanResult } from '../composers/prompt-files/loader';
+import { scanAuthoritativePromptFiles, type PromptFileScanResult } from '../composers/prompt-files/loader';
 import { scanCoreFiles, loadCoreFile, CORE_FILES_DIR } from './prompt-lab/core-file-loader';
 import {
   analyzeCoreHashParity,
@@ -63,7 +63,6 @@ import {
   checkAgentSnapshotsDrift,
   generateAgentSnapshotsContent,
 } from './prompt-manifest/generate-agent-snapshots';
-import { compileAllCorePromptFiles } from './prompt-manifest/compile-core-files';
 import { ensureCoreAgentPrompts } from './prompt-manifest/seed-core-agent-prompts';
 import systemPrisma from '../config/system-database';
 import prisma from '../config/database';
@@ -302,7 +301,7 @@ export async function collectHealthCenterScan(
   db: HealthCenterDbAdapter,
   options?: { book?: SkillsBook },
 ): Promise<HealthCenterScanData> {
-  const scan = scanPromptFiles();
+  const scan = scanAuthoritativePromptFiles();
   const book = options?.book ?? loadSkillsBookRaw();
   const orchestrationStages = loadOrchestrationFiles();
 
@@ -469,18 +468,18 @@ export function assembleHealthCenterItems(data: HealthCenterScanData): HealthCen
   const items: HealthCenterItem[] = [
     // ============ baseline-drift（基准漂移，单向，可一键修复或人工） ============
     buildItem('w4-corehash', {
-      label: 'W4 漂移（core → 产物 → DB 哈希）',
+      label: 'W4 漂移（core.yaml ↔ DB 哈希）',
       base: 'file:core.yaml',
       semantics: 'baseline-drift',
       severity: w4.drifted.length > 0 ? 'error' : 'ok',
       status: w4.drifted.length > 0 ? 'drifted' : 'clean',
       count: w4.drifted.length,
       detail: w4Detail,
-      cause: '核心文件（core.yaml）已改动，但编译产物与数据库 ACTIVE 版本没跟着更新——线上仍在跑旧版 prompt',
-      okNote: '核心文件、编译产物、数据库 ACTIVE 三者的哈希一致（线上跑的就是当前声明）',
+      cause: '核心文件（core.yaml）已改动，但数据库 ACTIVE 没跟着同步——线上仍在跑旧版 prompt',
+      okNote: '核心文件与数据库 ACTIVE 的哈希一致（2026-12-01 起无产物层）',
       action: 'fixable',
-      fixHint: '点此一键修复：自动重新编译产物并同步数据库；若产物是代码库跟踪文件，完成后需提交代码',
-      source: 'check-core-hash-parity.ts + compile-core-files.ts + seed-core-agent-prompts.ts',
+      fixHint: '点此一键修复：从 core.yaml 重新同步数据库 ACTIVE（不生成任何产物文件）',
+      source: 'check-core-hash-parity.ts + seed-core-agent-prompts.ts',
     }),
     buildItem('field-routing-contract', {
       label: '契约漂移（编排契约 vs DB）',
@@ -789,7 +788,6 @@ export const HEALTH_CENTER_READONLY_GUIDANCE: Record<string, string> = {
 };
 
 export interface HealthCenterFixDeps {
-  compileAllCorePromptFiles: () => Promise<string[]>;
   ensureCoreAgentPromptsSync: () => Promise<CoreAgentPromptEnsureResult>;
   syncAllFieldRoutings: () => Promise<FieldRoutingFullSyncReport[]>;
   renderAgentSnapshots: () => Promise<string>;
@@ -811,7 +809,6 @@ export function createHealthCenterDbAdapter(): HealthCenterDbAdapter {
 /** 组装一键修复依赖（与路由层解耦，保持原实现与行为不变） */
 export function buildHealthCenterFixDeps(): HealthCenterFixDeps {
   return {
-    compileAllCorePromptFiles: () => compileAllCorePromptFiles(),
     ensureCoreAgentPromptsSync: () => ensureCoreAgentPrompts(systemPrisma as any, 'sync'),
     syncAllFieldRoutings: async () => {
       const reports: FieldRoutingFullSyncReport[] = [];
@@ -893,12 +890,12 @@ async function writeHealthFixAudit(
 
 const PROMPTS_DIR = path.resolve(CORE_FILES_DIR, '..');
 
-/** prompts/skill.*.md 清单（w4 修复备份对象） */
-async function listPromptArtifacts(): Promise<string[]> {
-  const entries = await fs.promises.readdir(PROMPTS_DIR).catch(() => []);
+/** prompts/core/*.yaml 清单（w4 修复备份对象；2026-12-01 起产物层已删除，备份 SSOT） */
+async function listCoreFiles(): Promise<string[]> {
+  const entries = await fs.promises.readdir(CORE_FILES_DIR).catch(() => []);
   return entries
-    .filter((name) => /^skill\..*\.md$/.test(name))
-    .map((name) => path.join(PROMPTS_DIR, name));
+    .filter((name) => name.endsWith('.yaml'))
+    .map((name) => path.join(CORE_FILES_DIR, name));
 }
 
 /**
@@ -936,14 +933,14 @@ export async function runHealthCenterFix(input: HealthCenterFixInput): Promise<H
   let afterItem: HealthCenterItem;
 
   if (id === 'w4-corehash') {
-    const artifacts = await listPromptArtifacts();
-    await backupFiles(backupDir, artifacts);
+    // 2026-12-01：产物层（skill.*.md）已删除，修复 = 备份 core.yaml + 从 yaml 重新同步 DB，无需再编译产物
+    const cores = await listCoreFiles();
+    await backupFiles(backupDir, cores);
     backupDirUsed = backupDir;
-    const written = await deps.compileAllCorePromptFiles();
     const syncResult = await deps.ensureCoreAgentPromptsSync();
     const after = await buildHealthCenterReport(db);
     afterItem = after.items.find((item) => item.id === 'w4-corehash')!;
-    gitCommitHint = `产物已更新（编译 ${written.length} 个 skill.*.md；DB 同步 created=${syncResult.created.length} updated=${syncResult.updated?.length ?? 0}），产物为 git 跟踪文件，需 git 提交`;
+    gitCommitHint = `core.yaml 未改动，无需 git 提交；DB 已从 core.yaml 重新同步（created=${syncResult.created.length} updated=${syncResult.updated?.length ?? 0}）`;
   } else if (id === 'field-routing' || id === 'field-routing-contract') {
     const syncReports = await deps.syncAllFieldRoutings();
     const after = await buildHealthCenterReport(db);
