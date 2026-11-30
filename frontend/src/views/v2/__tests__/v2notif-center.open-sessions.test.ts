@@ -16,7 +16,7 @@ const api = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
 }));
-const learning = vi.hoisted(() => ({ getPaths: vi.fn() }));
+const learning = vi.hoisted(() => ({ getPathsOverview: vi.fn() }));
 const aiTeaching = vi.hoisted(() => ({ getActiveSessions: vi.fn() }));
 const logs = vi.hoisted(() => ({ getAgentLogs: vi.fn() }));
 const push = vi.hoisted(() => vi.fn());
@@ -43,7 +43,7 @@ describe('V2NotifCenter 课堂两档（进行中 / 空闲中）', () => {
     vi.clearAllMocks();
     api.get.mockResolvedValue({ data: { items: [], total: 0, unread: 0 } });
     api.post.mockResolvedValue({ data: {} });
-    learning.getPaths.mockResolvedValue([]);
+    learning.getPathsOverview.mockResolvedValue([]);
     logs.getAgentLogs.mockResolvedValue({ data: [] });
     aiTeaching.getActiveSessions.mockResolvedValue([
       {
@@ -132,7 +132,7 @@ describe('V2NotifCenter 课堂两档（进行中 / 空闲中）', () => {
   it('真的后台任务（路径生成）仍然亮忙态，且一条任务只说两层', async () => {
     /* 2026-11-06 走查 图5：段标题「运行中」与卡片「正在生成学习路径 / 路径生成中」是同一句的
        第三、四遍。卡片标题改说「哪条路径」，副文只说「正在做什么」。 */
-    learning.getPaths.mockResolvedValue([
+    learning.getPathsOverview.mockResolvedValue([
       { id: 'lp_1', title: '新路径', generationLifecycle: { phase: 'stage_design', status: 'processing', completedStages: 1, totalStages: 4 } },
     ]);
     const w = await mountCenter();

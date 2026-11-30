@@ -66,6 +66,17 @@ async function mountDetail(status = 'active') {
   return mounted;
 }
 
+/** 2026-11-30：单条任务的删除/插入收进「调整路径 → 逐条微调任务」模式。 */
+async function enterStructuralEdit(w: ReturnType<typeof mount>) {
+  const adjust = w.findAll('button').find((b) => b.text().includes('调整路径'));
+  expect(adjust, '缺「调整路径」入口').toBeTruthy();
+  await adjust!.trigger('click');
+  const manual = w.findAll('.adjust-mode').find((b) => b.text().includes('逐条微调任务'));
+  expect(manual, '调整路径弹窗缺「逐条微调任务」').toBeTruthy();
+  await manual!.trigger('click');
+  await flushPromises();
+}
+
 describe('V2LearningPathDetail 任务微调', () => {
   afterEach(() => {
     mounted?.unmount();
@@ -79,12 +90,17 @@ describe('V2LearningPathDetail 任务微调', () => {
     askConfirm.mockClear();
   });
 
-  it('只给未完成任务出「微调」，已完成任务没有入口', async () => {
+  it('常规学习态没有内联编辑；进入「逐条微调任务」后才给未完成任务出「微调」', async () => {
     const w = await mountDetail();
     const rows = w.findAll('.task');
     expect(rows.length).toBe(2);
-    expect(rows[0].find('.task__edit').exists()).toBe(false);
-    expect(rows[1].find('.task__edit').exists()).toBe(true);
+    expect(w.findAll('.task__edit').length, '常规态任务行不该长出编辑按钮').toBe(0);
+
+    await enterStructuralEdit(w);
+    expect(w.find('.structural-edit-bar').exists()).toBe(true);
+    const editRows = w.findAll('.task');
+    expect(editRows[0].find('.task__edit').exists()).toBe(false);
+    expect(editRows[1].find('.task__edit').exists()).toBe(true);
   });
 
   it('非进行中的路径不出微调入口（已完成路径冻结）', async () => {
@@ -95,13 +111,26 @@ describe('V2LearningPathDetail 任务微调', () => {
   it('去时间化：不再提供延长/缩短任务分钟的入口', async () => {
     /* 2026-11-25：单课分钟不再参与用户决策，结构微调只保留插入/删除 */
     const w = await mountDetail();
+    await enterStructuralEdit(w);
     await w.findAll('.task__edit')[0].trigger('click');
     expect(w.findAll('.task-edit__step').length).toBe(0);
     expect(w.text()).not.toContain('预计时长');
   });
 
+  it('「完成」退出编辑态：按钮收回、阶段展开状态恢复', async () => {
+    const w = await mountDetail();
+    const openBefore = w.findAll('.stage--open').length;
+    await enterStructuralEdit(w);
+    await w.find('.structural-edit-bar__done').trigger('click');
+    await flushPromises();
+    expect(w.find('.structural-edit-bar').exists()).toBe(false);
+    expect(w.findAll('.task__edit').length).toBe(0);
+    expect(w.findAll('.stage--open').length).toBe(openBefore);
+  });
+
   it('插入任务带上阶段与插入位置；删除需确认', async () => {
     const w = await mountDetail();
+    await enterStructuralEdit(w);
     await w.findAll('.task__edit')[0].trigger('click');
     const input = w.find('.task-edit__input');
     await input.setValue('补一个练习');

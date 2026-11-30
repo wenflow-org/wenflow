@@ -75,3 +75,38 @@ describe('路径详情 · 折叠箭头方向（#77）', () => {
     expect(decl(ruleAfter('.stage__chev--open {'), 'transform'), '阶段卡方向变了？').toBe('rotate(180deg)');
   });
 });
+
+describe('路径详情 · 2026-11-30 走查层级收口', () => {
+  it('默认「进行中」不再挂彩色胶囊，异常态与「应试提分」仍保留', () => {
+    expect(source).toContain(`v-if="badgeText !== '进行中'"`);
+    expect(source).toContain('badge--topology');
+  });
+
+  it('「走完会拿到」放宽到两行，不再停在半句话上', () => {
+    const line = ruleAfter('.hero__deliverable-line {');
+    expect(decl(line, '-webkit-line-clamp'), '交付物又回到单行截断').toBe('2');
+    expect(decl(line, 'white-space')).toBe('normal');
+  });
+
+  it('折叠态待解锁阶段只留标题 + 待解锁，不在卡面铺满说明', () => {
+    const rule = ruleAfter('.stage--todo:not(.stage--open) .stage__title > small');
+    expect(decl(rule, 'display'), '待解锁阶段折叠后说明行又出来了').toBe('none');
+  });
+
+  it('「问题背景」收成圆角轻按钮，不再露浏览器原生直角边框', () => {
+    const head = ruleAfter('.sidecard__bg-head {');
+    expect(decl(head, 'font'), '没有继承字体就会回到原生钮样式').toBe('inherit');
+    expect(decl(head, 'border')).toContain('1px solid transparent');
+    expect(decl(head, 'border-radius')).toBe('var(--mk-radius-pill)');
+    expect(decl(head, 'background')).toContain('color-mix');
+  });
+
+  it('进入逐条微调后的滚动定位要给吸顶导航留白，提示条不能被盖住', () => {
+    const stages = ruleAfter('.stages {');
+    expect(Number((decl(stages, 'scroll-margin-top') ?? '0px').replace('px', '')), '微调提示条又被压在吸顶导航下面').toBeGreaterThanOrEqual(60);
+  });
+
+  it('当前任务的知识点不再变蓝：蓝色只留给行动按钮', () => {
+    expect(css, '当前任务又给 KC 覆盖了蓝色').not.toContain('.task--current .task__kc');
+  });
+});

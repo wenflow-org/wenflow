@@ -203,7 +203,7 @@ import {
   type UploadedMaterial,
 } from '@/api/materials';
 import { toast } from '@/utils/toast';
-import { looksLikeEnglishTitle, materialHeadingOf, normalizeMaterialMarkdown } from '@/utils/materialText';
+import { looksLikeEnglishTitle, materialHeadingListOf, materialHeadingOf, normalizeMaterialMarkdown } from '@/utils/materialText';
 import { plainMessageHtml } from '@/utils/messageMarkdown';
 
 type FilterKey = 'all' | 'upload' | 'web';
@@ -394,18 +394,7 @@ function metaOf(item: UploadedMaterial): string {
    两步处理后才是可读章节名：materialHeadingOf 切到章节名/首句并截断，
    再滤掉英文。中文锚点一个都没有时保留原样——宁可显示英文，也不要显示空。 */
 function headingListOf(item: UploadedMaterial): string[] {
-  const seen = new Set<string>();
-  const headings: string[] = [];
-  for (const anchor of item.anchors || []) {
-    const raw = String(anchor?.heading || '').trim();
-    if (!raw || raw === '（无标题）') continue;
-    const heading = materialHeadingOf(raw);
-    if (!heading || seen.has(heading)) continue;
-    seen.add(heading);
-    headings.push(heading);
-  }
-  const zh = headings.filter((heading) => !looksLikeEnglishTitle(heading));
-  return zh.length ? zh : headings;
+  return materialHeadingListOf((item.anchors || []).map((anchor) => anchor?.heading));
 }
 
 function headingsOf(item: UploadedMaterial): string[] {

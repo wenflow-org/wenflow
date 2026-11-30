@@ -229,6 +229,11 @@ html, body {
   flex: 1;
   display: flex;
   flex-direction: column;
+  /* 学习端画布（2026-11-30 用户拍板「只给 C 端换壳」）：
+     全局 --wf-bg-body 仍是中性护眼灰，后台共用；这里只在本作用域把画布
+     往品牌蓝方向轻推 3%，得到极浅冷蓝灰。暗色档由 --mk-bg / --mk-blue
+     自动翻转，不需要另写 hex。 */
+  --canvas: color-mix(in srgb, var(--mk-bg) 97%, var(--mk-blue) 3%);
   background: var(--canvas);
   color: var(--ink);
   font-family: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", Inter, sans-serif;
@@ -529,13 +534,13 @@ html, body {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  /* SPEC §1 控件档：默认主按钮 32px 高 / 0 14px 内边距 / 8px 圆角 / 13px 字。
-     --mk-radius-md 就是 token 表里「按钮 / 输入 / 菜单项」的控件圆角档；不再用
-     11px 22px 内边距撑出的「肥大胶囊」（32px 落在 30~34px 档内，13px 落在 12~13px 档内）。 */
+  /* SPEC §1 控件档：默认主按钮 32px 高 / 0 14px 内边距 / 13px 字。
+     2026-11-30 用户拍板：C 端主 CTA 回全圆角胶囊。高度仍守住 32px 档，
+     只把 --mk-radius-md 换成 pill，不改密度。 */
   height: 32px;
   padding: 0 14px;
   border: 0;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-pill);
   /* 主按钮纯色 --blue（原 135deg 蓝→深蓝渐变已退役）：
      「友好而平」规定主操作是实色，渐变制造的高光感与暖平基调相冲。 */
   background: var(--blue);
@@ -543,19 +548,26 @@ html, body {
   font-size: 13px;
   font-family: inherit;
   font-weight: 700;
-  /* 无投影：发光边框式光晕已全量下线（按钮不需要抬升层级，层级由字号/留白表达） */
+  /* 极轻抬升只用中性 --wf-shadow-raised：设计系统规定阴影必须中性，
+     不用同色系彩色光晕（color-mix 蓝光会破坏暗色档与后台共用规则）。 */
+  box-shadow: var(--wf-shadow-raised);
   cursor: pointer;
   text-decoration: none;
   /* 原型 wf-btn 悬停无抬升（仅 :active scale(.98)）——去掉旧的 -2px 悬浮 */
   transition: transform 0.2s ease, background 0.2s ease;
 }
-/* 独立尺寸角色不吃上面的紧凑档，恢复自身高度与卡片同级的 16px 圆角：
-   --block 是表单全宽提交键（认证页 12px 内边距 / 14.5px 字）、--lg 是大幅 CTA（13px 26px /
-   15px 字）。若被 32px 档吃掉，14.5~15px 文字会被压进 32px 高、12~13px 内边距的盒子里。 */
+/* 独立尺寸角色不吃上面的紧凑档：
+   --block 是表单全宽提交键（认证页 12px 内边距 / 14.5px 字），保留 16px 圆角；
+   --lg 是大幅 CTA（13px 26px / 15px 字），同样收成胶囊。 */
 .v2-page .btn-primary--block,
 .v2-page .btn-primary--lg {
   height: auto;
+}
+.v2-page .btn-primary--block {
   border-radius: var(--mk-radius-xl);
+}
+.v2-page .btn-primary--lg {
+  border-radius: var(--wf-radius-pill);
 }
 .v2-page .btn-primary:not(:disabled):hover {
   background: var(--wf-color-primary-dark);
@@ -567,7 +579,8 @@ html, body {
 .v2-page .btn-primary--off {
   opacity: 0.55;
   cursor: default;
-  /* 原 .btn-primary--off { box-shadow: none } 已退役：主按钮不再有投影，无需再压暗光晕 */
+  /* 禁用态不参与抬升：主按钮的 --wf-shadow-raised 在这里收回 */
+  box-shadow: none;
 }
 
 .v2-page .btn-ghost {
@@ -848,19 +861,69 @@ html, body {
   .v2-page .v2footer__inner { max-width: var(--vp-container); }
 }
 
-/* 2000+（2.5K / 4K@150%）：容器上限抬到 1520（× zoom1.15 ≈ 1748 渲染，占屏 68%）。
-   只抬上限、不抬 zoom：字号维持 18.4px 的舒适档（用户 2026-11-07 拍板）。
-   多出的 160px 由内部栅格自行消化（学习台 61/39 双栏、成就 4 列等本就流式）。 */
-@media (min-width: 2400px) {
-  :root { --vp-container: 1520px; }
+/* 2000+（2.5K / 4K@150%）：容器上限分两档放宽，不靠 root 字号/zoom 等比放大。
+   2026-11-30 高分屏复核：固定 1520 在 2560 逻辑视口只占 59%，加高后底部又留出
+   近三分之一屏的空白；这里把 1800/2200 两档补齐（1440 / 1560），让 1920、2560
+   下的占屏比平滑收口，4K 再由 2800 档抬到 1840，避免正文行宽失控。 */
+@media (min-width: 1800px) {
+  :root { --vp-container: 1440px; }
+}
+@media (min-width: 2200px) {
+  :root { --vp-container: 1560px; }
 }
 
-/* 2800+（4K@100% 及更高）：再抬到 1680（× zoom1.15 ≈ 1932 渲染；
-   3600+ 档 zoom 升到 1.3 → 2184 渲染，占屏 57%）。
-   不取 1720 去凑满 58%：那会让 4K 下的单行正文/表格超过 140 字符，可读性反而下降。
-   注意 2800 档的 zoom 是 1.15、3600 档才是 1.3，故这里只动上限，与 zoom 解耦。 */
+/* 2800+（4K@100% 及更高）：再抬到 1840（× zoom1.3 ≈ 2392 渲染，占屏 62%）。
+   2026-11-30 2K/4K 复核：1680 在 3840 下只有 57%，视觉仍像居中一小块；
+   抬到 1840 后占屏回到 62%，与 2560 档的 61% 连续。C 端页面以卡片/图表为主，
+   正文块另有 56ch 与栅格约束，不会因为容器加宽变成超长行。 */
 @media (min-width: 2800px) {
-  :root { --vp-container: 1680px; }
+  :root { --vp-container: 1840px; }
+}
+
+/* goal 入口/会话的大屏内容列（2026-11-30 4K 走查）：
+   全站容器已放宽，但 goal 自己的 1360/1080 外框 + 760 内列没跟——2560 下入口内容
+   只占 30%、4K 只占 26%，整页缩成中间一小块。这里按三档同步放宽：
+   入口内列 960 → 1080 → 1200；会话外框 1440 → 1560 → 1840，聊天列 900 → 960 → 1040。
+   仍保留阅读上限，不把消息拉成全屏长行。 */
+@media (min-width: 1800px) {
+  .v2-page.goal .entry { max-width: var(--vp-container); }
+  .v2-page.goal main.entry .entry__hero,
+  .v2-page.goal main.entry .entry__cards,
+  .v2-page.goal main.entry .resume,
+  .v2-page.goal main.entry .composer--entry,
+  .v2-page.goal main.entry .recent,
+  .v2-page.goal main.entry > .errorbar,
+  .v2-page.goal main.entry .entry__hero p { max-width: 960px; }
+  .v2-page.goal .work { max-width: 1440px; }
+  .v2-page.goal .chat__scroll > *,
+  .v2-page.goal .composer__box,
+  .v2-page.goal .composer__hint { max-width: 900px; }
+}
+@media (min-width: 2200px) {
+  .v2-page.goal main.entry .entry__hero,
+  .v2-page.goal main.entry .entry__cards,
+  .v2-page.goal main.entry .resume,
+  .v2-page.goal main.entry .composer--entry,
+  .v2-page.goal main.entry .recent,
+  .v2-page.goal main.entry > .errorbar,
+  .v2-page.goal main.entry .entry__hero p { max-width: 1080px; }
+  .v2-page.goal .work { max-width: 1560px; }
+  .v2-page.goal .chat__scroll > *,
+  .v2-page.goal .composer__box,
+  .v2-page.goal .composer__hint { max-width: 960px; }
+}
+@media (min-width: 2800px) {
+  .v2-page.goal main.entry .entry__hero,
+  .v2-page.goal main.entry .entry__cards,
+  .v2-page.goal main.entry .resume,
+  .v2-page.goal main.entry .composer--entry,
+  .v2-page.goal main.entry .recent,
+  .v2-page.goal main.entry > .errorbar,
+  .v2-page.goal main.entry .entry__hero p { max-width: 1200px; }
+  .v2-page.goal .work { max-width: 1840px; }
+  .v2-page.goal .chat__scroll > *,
+  .v2-page.goal .composer__box,
+  .v2-page.goal .composer__hint { max-width: 1040px; }
 }
 
 /* 1600-1999（1920×1080 主流档在带）：此前 1680 只加宽容器、字号密度无落点，

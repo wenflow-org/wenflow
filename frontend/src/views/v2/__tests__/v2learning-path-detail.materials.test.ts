@@ -75,16 +75,30 @@ describe('资料引用：同一章节只渲染一次', () => {
   });
 
   it('去重走共享纯函数（按章节身份，不按引文）', () => {
-    expect(source).toContain("import { dedupeMaterialRefs, normalizeMaterialMarkdown } from '@/utils/materialText'");
+    expect(source).toContain("import { dedupeMaterialRefs, materialHeadingListOf, normalizeMaterialMarkdown } from '@/utils/materialText'");
     expect(source).toContain('dedupeMaterialRefs(node?.materialRefs)');
   });
 
-  it('引用是胶囊微签，不再有原生下划线', () => {
+  it('引用是辅助文字链接，不再和知识点/行动按钮共用蓝胶囊', () => {
+    /* 2026-11-30 走查：知识点浅灰胶囊、辅助资料无底色文字链接、蓝色只给行动按钮。 */
     const ref = ruleOf('.material-ref');
-    expect(decl(ref, 'text-decoration'), '蓝字下划线又回来了').toBe('none');
-    expect(decl(ref, 'border-radius'), '微签要 4px 控件圆角').toBe('4px');
-    expect(decl(ref, 'background'), '微签要蓝 10% 底').toContain('color-mix');
+    expect(decl(ref, 'text-decoration'), '静止态不要下划线').toBe('none');
+    expect(decl(ref, 'border'), '资料签不再描边').toBe('0');
+    expect(decl(ref, 'background'), '资料签不再铺蓝底').toBe('transparent');
     expect(decl(ref, 'font-size')).toBe('12px');
+    expect(source, 'hover 才给文字链接反馈').toContain('.material-ref:hover');
+  });
+
+  it('待解锁任务不渲染资料签（锁着却亮「答案与提示」会误导点击）', () => {
+    expect(source).toContain(`<template v-if="taskCls(task) !== 'locked'">`);
+    expect(source).toContain('v-if="task.kcs && task.kcs.length && taskCls(task) !== \'locked\'"');
+  });
+
+  it('章节数按资料库标题锚点算，不把 prompt 切分块当章节', () => {
+    expect(source, '章节数又回去数 sections.length 了').not.toContain('{{ material.sections.length }} 个章节');
+    expect(source).toContain('materialChapters(material).length');
+    expect(source).toContain('materialHeadingListOf(material?.chapterHeadings)');
+    expect(source).toContain('查看章节');
   });
 });
 

@@ -144,3 +144,21 @@ export function materialHeadingOf(raw: string | null | undefined): string {
   const heading = firstSentence || text;
   return heading.length > HEADING_MAX ? `${heading.slice(0, HEADING_MAX)}…` : heading;
 }
+
+/**
+ * 章节名列表（资料库卡片与路径详情共用同一口径）。
+ * 先清洗锚点标题、按去重后的可读标题计数；英文抓取标题不当中文章节。
+ */
+export function materialHeadingListOf(rawHeadings: Array<string | null | undefined> | null | undefined): string[] {
+  const seen = new Set<string>();
+  const headings: string[] = [];
+  for (const raw of rawHeadings ?? []) {
+    if (String(raw ?? '').trim() === '（无标题）') continue;
+    const heading = materialHeadingOf(raw);
+    if (!heading || seen.has(heading)) continue;
+    seen.add(heading);
+    headings.push(heading);
+  }
+  const zh = headings.filter((heading) => !looksLikeEnglishTitle(heading));
+  return zh.length ? zh : headings;
+}

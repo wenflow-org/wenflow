@@ -48,6 +48,7 @@ import { requestPathReplan, listPathReplanSnapshots, rollbackPathReplan } from '
 import {
   getLearningPath,
   getPathGenerationLifecycle,
+  getUserLearningPathOverview,
   getUserLearningPaths,
   getTaskDetail,
   getTaskById,
@@ -926,6 +927,10 @@ class LearningService {
 
   async getUserLearningPaths(userId: string) {
     return getUserLearningPaths(userId);
+  }
+
+  async getUserLearningPathOverview(userId: string) {
+    return getUserLearningPathOverview(userId);
   }
 
   async getTaskDetail(taskId: string, userId?: string) {

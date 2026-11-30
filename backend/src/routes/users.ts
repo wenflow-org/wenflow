@@ -8,6 +8,8 @@ import {
   findUserForDeactivation,
   listUserAchievements,
   listUserTeachingSessions,
+  listUserTeachingSessionsCalendar,
+  findTeachingSessionLegacyEstimates,
   countUserTeachingSessions,
   findSubtasksByIds,
   listUserAgentLogsForGrouping,
@@ -344,12 +346,51 @@ router.get('/me/sessions', async (req, res, next) => {
       }
     }
 
-    const sessions = await listUserTeachingSessions(
-      where,
-      // page 分页：此前前端传 page 但后端忽略（无 skip），导致「加载更多」永远拿回同一页
-      (Math.max(parseInt(req.query.page as string) || 1, 1) - 1) * limit,
-      limit
-    );
+    const skip = (Math.max(parseInt(req.query.page as string) || 1, 1) - 1) * limit;
+
+    /* fields=calendar：学习台/学习状态/个人中心只按「日期 × durationMinutes × 次数」聚合。
+       此前它们也拿整行：messages + teachingState + parsedState 让 500 条会话膨胀到 1.86MB，
+       且每行都要 JSON.parse 一遍答案投影。这里读侧只取聚合列，响应不再下发课堂正文；
+       只有「没有 duration 列」的少量会话才补水合消息/旧列，分钟口径与完整列表一致。 */
+    if (req.query.fields === 'calendar') {
+      const [sessions, total] = await Promise.all([
+        listUserTeachingSessionsCalendar(where, skip, limit),
+        countUserTeachingSessions(where)
+      ]);
+      const needIds = sessions
+        .filter((session) => !(Number(session.duration) > 0))
+        .map((session) => session.id);
+      const [messagesById, legacyRows]: [
+        Map<string, any>,
+        Array<{ id: string; messages: string | null; teachingState: string | null }>
+      ] = needIds.length
+        ? await Promise.all([
+            loadTeachingMessagesForIds(needIds),
+            findTeachingSessionLegacyEstimates(needIds)
+          ])
+        : [new Map<string, any>(), []];
+      const legacyById = new Map(legacyRows.map((row) => [row.id, row]));
+      const calendarSessions = sessions.map((session) => {
+        const legacy = legacyById.get(session.id);
+        const hydrated = {
+          ...session,
+          messages: messagesById.get(session.id) ?? legacy?.messages ?? null,
+          teachingState: legacy?.teachingState ?? null
+        };
+        return {
+          id: session.id,
+          taskId: session.taskId,
+          startTime: session.startTime,
+          endTime: session.endTime,
+          duration: session.duration,
+          status: session.status,
+          durationMinutes: normalizeSessionDurationMinutes(hydrated)
+        };
+      });
+      return res.json({ success: true, data: calendarSessions, total });
+    }
+
+    const sessions = await listUserTeachingSessions(where, skip, limit);
 
     // 全量总数（含日期过滤，与列表同 where）：供前端统计卡使用，避免分页后统计失真
     const total = await countUserTeachingSessions(where);

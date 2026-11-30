@@ -3,35 +3,12 @@
     <V2Nav />
 
     <main class="state__main">
-      <!-- 页头：三张 KPI 移到标题行右侧（2026-11-06 走查）——原独立一行三等分卡把
-           页头顶到 ~110px，PC 首屏为它多滚半屏。现在与「查看学习历史」同排收场；
-           全空态时不渲染 0 值胶囊（状态由下方 state__hero 整卡表达） -->
+      <!-- 页头：2026-11-30 走查撤掉右上角三合一 KPI 胶囊——
+           连续天数/本周分钟在学习台「本周节奏」已有，已掌握知识点就在本页掌握分布；
+           重复展示只会让页头头重脚轻。页头只留页名，页面聚焦趋势 + 建议 + 复习与掌握。 -->
       <header class="state__head">
         <div>
           <h1>学习状态</h1>
-        </div>
-        <div class="state__head-side">
-          <div v-if="!stateEmpty && !stateLoading" class="kpis">
-            <div class="kpis__grid" role="list" aria-label="学习状态概览">
-              <div v-if="kpiLoading" class="kpis__loading" role="listitem">
-                <SkeletonLoader variant="lines" :count="2" />
-              </div>
-              <template v-else>
-                <div class="kpi" role="listitem">
-                  <strong>{{ kpiStreak ?? '—' }}</strong>
-                  <span>连续天数</span>
-                </div>
-                <div class="kpi" role="listitem">
-                  <strong>{{ kpiWeekDisplay.value }}</strong>
-                  <span>{{ kpiWeekDisplay.label }}</span>
-                </div>
-                <div class="kpi" role="listitem">
-                  <strong>{{ kpiMastered ?? '—' }}</strong>
-                  <span>已掌握知识点</span>
-                </div>
-              </template>
-            </div>
-          </div>
         </div>
       </header>
 
@@ -105,6 +82,10 @@
             </div>
 
             <div class="band__body">
+            <!-- 长窗口但观测不足时说明横轴为何收紧；不改变所选窗口，只避免误读 -->
+            <p v-if="rangeClamped" class="trend__range-note">
+              近 {{ effectiveRange }} 天窗口里只有 {{ observedDayCount }} 天有记录，横轴已按实际范围收紧。
+            </p>
             <!-- 空态（无任何学习状态数据）：不渲染「当前状态四项」与图例——它们是为一张还没画出来的图
                  准备的注脚，先摆出来只会让人以为下面有图（2026-10-15 走查）。空态只留一块说明。
                  当前状态四项（原体检卡 vitals：整体状态主指标 + 学习压力/学习负荷/疲劳程度）：
@@ -851,26 +832,53 @@ const RIGHT_MARGIN = 0;
 
 const earliestDataOffset = computed(() => {
   let earliest = 0;
+  /* 用“今天 00:00”做基准，不能直接用 Date.now()：下午 17:00 时，
+     6 天前的 00:00 与现在相差 6.7 天，Math.round 会算成 7 天，横轴多出一格空白。 */
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const offsetOf = (date: string) =>
+    Math.round((startOfToday.getTime() - new Date(date + 'T00:00:00').getTime()) / 86400000);
   for (const d of dailyLoad.value) {
-    if (d.minutes > 0) {
-      const days = Math.round((Date.now() - new Date(d.date + 'T00:00:00').getTime()) / 86400000);
-      earliest = Math.max(earliest, days);
+    if (d.minutes > 0) earliest = Math.max(earliest, offsetOf(d.date));
+  }
+  /* 状态曲线可能先于时长柱出现（例如课内测评已回写 KTL/LF，但当日时长为 0），
+     只扫 dailyLoad 会把窗口起算点误判成今天。两路都取最早的有效观测。 */
+  for (const t of stateTrends.value) {
+    if (t.ktl !== null || t.lf !== null || t.lsb !== null) {
+      earliest = Math.max(earliest, offsetOf(t.date));
     }
   }
   return earliest;
 });
 
+/** 真正有读数的天数（不是窗口长度）；用于默认档位与「横轴已收紧」提示 */
+const observedDayCount = computed(() => {
+  const days = new Set<string>();
+  for (const d of dailyLoad.value) if (d.minutes > 0) days.add(d.date);
+  for (const t of stateTrends.value) {
+    if (t.ktl !== null || t.lf !== null || t.lsb !== null) days.add(t.date);
+  }
+  return days.size;
+});
+
 const windowStartOffset = computed(() => {
-  /* 用户显式点过 7/30/90，就按所选档位铺满横轴（2026-11-29 用户走查）：
-     此前所有档位都走「数据少时自动收缩」，历史只有 5 天时 7 天和 30 天都会被
-     收成同一个 7 天窗口——切换器高亮变了、图完全没变，看起来就是个死开关。
-     自动收缩只留给「跟随默认」：默认 30 天时避免把曲线挤到右侧 15%，
-     但用户主动选 30 天，就该看到 30 天的跨度（左侧空白天是所选窗口的真实形状）。
-     下限 6 = 「近 7 天」档正好画 7 天（i 从 6 到 0 共 7 天）。 */
-  if (rangeChoice.value !== null) return Math.max(effectiveRange.value - 1, 6);
-  const base = Math.min(effectiveRange.value - 1, earliestDataOffset.value + 2);
+  /* 2026-11-30：30 天档只有 4–5 天记录时，左侧 80% 是空白、曲线全挤在右端。
+     现在所有档位都按「最早有效观测」收紧，但不超过所选窗口；下限 6 =
+     近 7 天档始终画满 7 天（i 从 6 到 0）。
+     默认档留 2 天缓冲（随后 activeSeries 会裁掉前导空白）；用户显式选 30/90
+     时直接贴最早观测，尽量不把曲线挤到右侧。若因此未铺满窗长，下方会出一条
+     「横轴已按实际范围收紧」提示，避免把收紧后的横轴误读成窗口选错。 */
+  const buffer = rangeChoice.value === null ? 2 : 0;
+  const base = Math.min(effectiveRange.value - 1, earliestDataOffset.value + buffer);
   return Math.max(base, 6);
 });
+
+/** 用户选了长窗口、但实际观测不足以铺满时的提示（只对显式 30/90 出现） */
+const rangeClamped = computed(
+  () => rangeChoice.value !== null
+    && rangeChoice.value > 7
+    && windowStartOffset.value < rangeChoice.value - 1
+);
 
 const series = computed<Array<Omit<TrendPoint, 'x' | 'ky' | 'ly' | 'sy' | 'bx' | 'by' | 'bh'>>>(() => {
   const loadMap = new Map(dailyLoad.value.map((d) => [d.date, d.minutes]));
@@ -920,9 +928,8 @@ const plotX1 = chartW - chartPad - RIGHT_INSET;
       分钟数大的日子柱条直接画穿画布（y=-7238 那种）。 */
 const activeSeries = computed(() => {
   const days = series.value;
-  /* 显式选档（7/30/90）保留完整窗口：用户要看的就是这一档的跨度，
-     左侧没有记录的日子也是窗口的一部分；再裁前导空白会让 30 天与 7 天
-     又画成同一段，切换器重新变成死开关（2026-11-29 用户走查）。 */
+  /* 窗口起点已在 windowStartOffset 按「最早有效观测」收紧；
+     显式选档保留这段 days，不再二次裁前导空白，避免 x 轴起点跳两次。 */
   if (rangeChoice.value !== null) return days;
   const first = days.findIndex((d) => d.ktl !== null || d.lf !== null || d.lsb !== null || d.minutes > 0);
   /* 默认档才裁掉开头无读数的日子（2026-11-29）：窗口开头若有两三天没有读数，
@@ -977,16 +984,22 @@ const zeroY = computed<number | null>(() => {
 
 const maxMinutes = computed(() => Math.max(10, ...activeSeries.value.map((d) => d.minutes)));
 
-/* 「近 N 天」可见小字已随 band__meta 撤除（见模板注释）；实画天数仍在 trendAriaLabel。 */
+/* 「近 N 天」可见小字已随 band__meta 撤除（见模板注释）；实画天数仍在 trendAriaLabel。
+   这里只数**有读数**的日期：/state/trends 会把窗口内无数据日也回成 {ktl:null,...}，
+   按原始行数/日期跨度算会把 5 天记录误判成 30 天历史，默认档因此落到 30 天。 */
 const historyDays = computed(() => {
-  const dates = stateTrends.value.map((t) => t.date).filter(Boolean).slice().sort();
+  const dates = stateTrends.value
+    .filter((t) => t.ktl !== null || t.lf !== null || t.lsb !== null)
+    .map((t) => t.date)
+    .filter(Boolean)
+    .sort();
   if (dates.length < 2) return dates.length;
   const first = new Date(dates[0]).getTime();
   const last = new Date(dates[dates.length - 1]).getTime();
   if (Number.isNaN(first) || Number.isNaN(last)) return dates.length;
   return Math.round((last - first) / 86400000) + 1;
 });
-/* 生效窗口：用户显式选择优先；没选过就按历史长短自动给默认档 */
+/* 生效窗口：用户显式选择优先；没选过就按有读数的历史长短自动给默认档 */
 const effectiveRange = computed<7 | 30 | 90>(() => rangeChoice.value ?? (historyDays.value <= 21 ? 7 : 30));
 /* 90 天档只在真的有 ≥42 天历史时出现（更短的历史里 30 与 90 画出同一条线，是假开关）；
    7/30 两档对短历史也始终有意义（7 天视角 vs 30 天视角），切换器常显 */
@@ -1162,7 +1175,10 @@ const sessionsOk = ref(false);
 async function loadSessions() {
   sessionsLoaded.value = false;
   try {
-    const sessionRes = await request.get('/users/me/sessions', { params: { limit: SESSIONS_LIMIT } });
+    // fields=calendar：只做「日期 × 时长」聚合，不需要课堂消息/教学状态
+    const sessionRes = await request.get('/users/me/sessions', {
+      params: { limit: SESSIONS_LIMIT, fields: 'calendar' }
+    });
     const list = unwrapArray(sessionRes);
     // 正好顶到上限 → 大概率被截断，图上给出口径说明（见模板 ff-trunc）
     sessionsTruncated.value = list.length >= SESSIONS_LIMIT;
@@ -1214,14 +1230,6 @@ const kpiWeekMinutes = computed<number | null>(() => {
   return sum;
 });
 
-/** 本周时长展示：≥120 分钟自动切小时（1092 分钟读起来太费劲），否则按分钟整数 */
-const kpiWeekDisplay = computed<{ value: string; label: string }>(() => {
-  const m = kpiWeekMinutes.value;
-  if (m === null) return { value: '—', label: '本周学习' };
-  if (m >= 120) return { value: (m / 60).toFixed(1), label: '本周小时' };
-  return { value: String(Math.round(m)), label: '本周分钟' };
-});
-
 /* ---------- 掌握分布 +「已掌握知识点」（既有 GET /learning/concept-graph，个人中心同源） ---------- */
 interface GraphNode {
   stability?: string | null;
@@ -1230,6 +1238,9 @@ interface GraphNode {
 }
 
 const masteryNodes = ref<GraphNode[]>([]);
+/** 图谱接口截断到 200 个节点，但 meta.totalConcepts 是全量概念数；
+    分布条按全量分母显示，避免把「展示上限」误读成「一共只有 200 个知识点」。 */
+const masteryTotal = ref<number | null>(null);
 const masteryLoaded = ref(false);
 const masteryOk = ref(false);
 
@@ -1237,8 +1248,11 @@ async function loadMastery() {
   masteryLoaded.value = false;
   try {
     const res = await request.get('/learning/concept-graph');
-    const graph = unwrap<{ nodes?: GraphNode[] }>(res);
+    const graph = unwrap<{ nodes?: GraphNode[]; meta?: { totalConcepts?: number } }>(res);
     masteryNodes.value = Array.isArray(graph?.nodes) ? graph.nodes : [];
+    masteryTotal.value = typeof graph?.meta?.totalConcepts === 'number'
+      ? graph.meta.totalConcepts
+      : null;
     masteryOk.value = true;
   } catch {
     masteryOk.value = false;
@@ -1253,7 +1267,7 @@ async function loadMastery() {
    「进行中」，同一个数两页对不上。条宽按各档占比，右侧数字是个数。 */
 const masteryBuckets = computed(() => {
   const nodes = masteryNodes.value;
-  const total = nodes.length;
+  const total = Math.max(masteryTotal.value ?? nodes.length, nodes.length);
   const mastered = nodes.filter((n) => conceptBandOf(n) === 'stable').length;
   const learning = nodes.filter((n) => {
     const band = conceptBandOf(n);
@@ -1934,53 +1948,8 @@ function loadGuidance() {
 .state__head p { margin: 3px 0 0; font-size: 13px; color: var(--muted); }
 .kicker { font-size: 12px; font-weight: 800; letter-spacing: .06em; color: var(--blue-deep); }
 
-/* ---------- 顶部三张 KPI（原型 wf-kpis/wf-kpi，748-755）：等权 3 卡、gap 9px、居中排版 ---------- */
-/* 页头右侧：KPI 胶囊 + 入口按钮同排（2026-11-06 走查） */
-.state__head-side {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-/* ≤767（2026-11-24 走查）：页头只留页名 + KPI；能并排就并排（390），
-   放不下时 KPI 整行换到第二行（320）。三张 KPI 锁一行，不再 2+1 折行把页名压到下方。 */
-@media (max-width: 767px) {
-  .state__head { flex-wrap: wrap; align-items: center; row-gap: 8px; }
-  .kpis__grid { display: flex; flex-wrap: nowrap; }
-}
-.kpis { display: block; }
-/* PC（2026-11-06 走查）：三等分把每张框拉到 ~350px 宽、中间只有几个小字，两侧全是空地。
-   改 flex 按内容收紧、靠左排；数字 24px/800 的 KPI 档不变。 */
-.kpis__grid {
-  display: flex; flex-wrap: wrap; gap: 9px; justify-content: flex-start;
-}
-.kpi { flex: 0 0 auto; min-width: 0; }
-.kpis__loading { flex: 1 1 100%; padding: 2px 0; }
-.kpi {
-  background: var(--surface); border: 1px solid var(--line);
-  border-radius: var(--mk-radius-modal); box-shadow: var(--shadow-sm);
-  /* 13/8 → 8/6（2026-11-05 屏效比）：三张数字卡高度压扁约 30%，仍是 KPI 档视觉 */
-  padding: 8px 6px; display: grid; justify-items: center; gap: 1px; text-align: center;
-}
-/* PC 横排（2026-11-05 用户定稿）：三框 500px 宽、数字居中上下堆，右侧全空。
-   改「数字左 + 标签右」水平紧凑排，数字抬到 24px KPI 档，高度再省 25% */
-@media (min-width: 768px) {
-  .kpi {
-    grid-auto-flow: column; justify-content: center; align-items: baseline; gap: 10px;
-    padding: 10px 16px;
-  }
-  .kpi strong { font-size: 24px; }
-}
-/* 320~767：数字与标签纵向堆叠时保证居中观感（flex 化后 kpi 自身仍是 grid） */
-.kpi strong {
-  /* P3-42（设计评审）：22px 是游离字号（不在 12/14/15/16/24/28 任何一档），
-     且与 /user/account 同类统计 16px 不同档——归 16px 档（--wf-fs-title） */
-  font-size: var(--wf-fs-title); font-weight: 800; letter-spacing: -.02em;
-  font-variant-numeric: tabular-nums; color: var(--ink);
-}
-/* 原型为 11px → 12px：本仓门禁基础作用域字号下限 12px（同个人中心 KPI 的取舍） */
-.kpi span { font-size: 12px; color: var(--faint); }
-/* 原 hero 的 ghost 按钮降为本行小入口，贴右（放不下时折到第二行右对齐） */
+/* 原页头三合一 KPI 胶囊（连续天数 / 本周分钟 / 已掌握知识点）已删除：
+   2026-11-30 走查确认三个数字都在别处有唯一出处，页头不再重复。 */
 
 .card {
   background: var(--surface);
@@ -2079,6 +2048,14 @@ function loadGuidance() {
 .vitals__verdict--blue { background: color-mix(in srgb, var(--blue-deep) 9%, var(--surface)); color: var(--blue-deep); }
 .vitals__verdict--amber { background: color-mix(in srgb, var(--amber-ink) 11%, var(--surface)); color: var(--amber-ink); }
 .vitals__verdict--red { background: color-mix(in srgb, var(--red-ink) 10%, var(--surface)); color: var(--red-ink); }
+
+/* 长窗口 + 短数据：横轴收紧的唯一提示位（不占卡头，避免与 [近7天|近30天] 打架） */
+.trend__range-note {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--faint);
+}
 
 /* ---------- 单列流（原型 924 + wf-screen）：主列 880px 居中，原 1fr + 300px 侧栏栅格撤掉 ---------- */
 .state__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
@@ -2643,16 +2620,10 @@ function loadGuidance() {
 
 <style scoped>
 /* ===== 移动端密度（2026-09-24）=====
-   判据：KPI 数字 16px（2026-09-24 用户指着统计卡数字说「数字也很大」后全站统一）、卡片内边距 12–16px、空态/加载留白 ≤32px。
-   实测 390 下整页 3359px（最长的一页）。批19 起 KPI 卡墙改为体检卡（vitals），
-   主数值桌面 34px、移动 24px 仍受密度口径约束。放在文件末尾：同权重下后出现者胜。 */
-@media (max-width: 640px) {
-  /* KPI 行：三卡在手机档占满整行后，「查看学习历史」换行落到第二行右侧、左边留大片空档
-     （grid flex-basis 460px 使卡片先吃满行宽；实测换行发生在约 616px 以下）。
-     手机档改成整宽、居中、与卡片同宽，从「孤零零挂右边」变成一次有意的次级动作（2026-10-15 走查）。
-     640 以上（平板/桌面）维持原「KPI 行 + 右侧入口」单行布局不动。 */
-  /* KPI 已移入页头右侧（2026-11-06 走查）：窄屏 flex-wrap 自动换行，无需再给整行规则 */
-}
+   判据：统计数字 16px（2026-09-24 用户指着统计卡数字说「数字也很大」后全站统一）、
+   卡片内边距 12–16px、空态/加载留白 ≤32px。批19 起 KPI 卡墙改为体检卡（vitals），
+   主数值桌面 34px、移动 24px 仍受密度口径约束。放在文件末尾：同权重下后出现者胜。
+   页头三合一 KPI 胶囊已于 2026-11-30 删除，原手机档换行规则随之退场。 */
 @media (max-width: 1100px) {
   /* 体检卡随原卡结构退役：.vitals__value / .vitals{padding} 两条移动规则已无对应元素（死 CSS 清理），
      现役的 .vitals--meta 是趋势卡内的单行状态条，不做卡级内边距 */

@@ -102,19 +102,19 @@
           <!-- ============ AI 任务 Tab ============ -->
           <template v-else>
             <!-- 首屏/轮询为空时先给加载态，避免「正在取数」被读成「暂无任务」（原则 1） -->
-            <div v-if="refreshing && !busyItems.length && !openSessions.length && !feed.length" class="nc__empty">
+            <div v-if="(refreshing || feedLoading) && !busyItems.length && !openSessions.length && !feed.length" class="nc__empty">
               <span class="mk-spinner"></span> 加载中…
             </div>
             <!-- 取数失败不能读成「暂无任务」（原则 1）：与空态分开，并给就地重试 -->
             <div
-              v-if="!refreshing && feedError && !busyItems.length && !openSessions.length && !feed.length"
+              v-if="!refreshing && !feedLoading && feedError && !busyItems.length && !openSessions.length && !feed.length"
               class="nc__empty nc__empty--error"
             >
               <span>AI 任务记录加载失败</span>
               <button type="button" class="nc__retry" @click="refresh">重试</button>
             </div>
             <!-- 有其他内容时错误只占一行，不抢整块；但仍要说出来（不静默） -->
-            <div v-if="!refreshing && feedError && (busyItems.length || openSessions.length)" class="nc__inline-error">
+            <div v-if="!refreshing && !feedLoading && feedError && (busyItems.length || openSessions.length)" class="nc__inline-error">
               <span>已完成记录加载失败</span>
               <button type="button" class="nc__retry" @click="refresh">重试</button>
             </div>
@@ -223,7 +223,7 @@
 
             <!-- 空态给出口（R6D）：照抄上方通知空态的出口结构（.nc__empty-links + 去学习台），
                  原句尾「可以先去学习台或路径页开始一次学习」的指路由按钮承担 -->
-            <div v-if="!refreshing && !feedError && !busyItems.length && !openSessions.length && !feed.length" class="nc__empty">
+            <div v-if="!refreshing && !feedLoading && !feedError && !busyItems.length && !openSessions.length && !feed.length" class="nc__empty">
               <span class="nc__empty-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="28" height="28"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M9 7h6M9 12h6M9 17h3"/><rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
               </span>
@@ -392,6 +392,7 @@ const busyItems = ref<BusyItem[]>([]);
 const openSessions = ref<ActiveSessionInfo[]>([]);
 const feed = ref<FeedEvent[]>([]);
 const feedError = ref(false);
+const feedLoading = ref(false);
 const refreshing = ref(false);
 const lastSync = ref<number | null>(null);
 let busy = false;
@@ -469,7 +470,7 @@ const feedGroups = computed<FeedGroup[]>(() => {
 });
 async function collectBusy(): Promise<void> {
   try {
-    const paths = await learningAPI.getPaths();
+    const paths = await learningAPI.getPathsOverview();
     // 同一笔请求顺带建 pathId→标题索引：记录行只有 pathId，标题不能凭空造
     const titles = new Map<string, string>();
     for (const path of paths) {
@@ -555,25 +556,42 @@ async function refresh() {
   const prevBusy = busy;
   const prevCount = busyItems.value.length;
   busyItems.value = [];
-  // 未读角标刷新挂在同一轮询上：轮询本来就在跑（忙 12s/闲 60s），不另起定时器
-  await Promise.allSettled([collectBusy(), collectOpenSessions(), feedRefresh(), refreshUnread()]);
+  // 未读角标刷新挂在同一轮询上：轮询本来就在跑（忙 12s/闲 60s），不另起定时器。
+  // 记录流只在面板打开时拉：agent-logs 实测 55KB / ~1.1s，此前每页挂载都拉一次，
+  // 而铃铛闭合时它根本不可见（未读红点由 /notifications 单独驱动）。
+  await Promise.allSettled([
+    collectBusy(),
+    collectOpenSessions(),
+    refreshUnread(),
+    ...(open.value ? [feedRefresh()] : [])
+  ]);
   // busy 只认后台任务（路径生成）：课堂是"有东西可继续"，不是"有东西在跑"，
   // 更不该按 12s 快轮询去追它（会话状态不会秒级变化）
   busy = busyItems.value.length > 0;
-  if (busy !== prevBusy && !busy && prevCount > 0) await feedRefresh();
+  if (open.value && busy !== prevBusy && !busy && prevCount > 0) await feedRefresh();
   lastSync.value = Date.now();
   refreshing.value = false;
 }
+let feedLoadedAt = 0;
 async function feedRefresh() {
+  feedLoading.value = true;
   try {
     const res = await getAgentLogs({ limit: 30, includeSystem: false });
     feedAll = toFeed(unwrapLogs(res));
+    feedLoadedAt = Date.now();
     feedApplyWindow();
     feedError.value = false;
   } catch {
     /* 失败要保持成失败：空列表会被读成「暂无任务」，所以单开一档错误态 */
     feedError.value = true;
+  } finally {
+    feedLoading.value = false;
   }
+}
+/** 面板打开时的懒加载：空列表或距上次成功超过 60s 才补拉，避免每次点开都打接口 */
+function ensureFeed() {
+  if (feedAll.length && Date.now() - feedLoadedAt < 60_000) return;
+  void feedRefresh();
 }
 function feedApplyWindow() {
   feed.value = feedAll.slice(0, PAGE_SIZE + manualCursor).map(withPathSubject);
@@ -614,6 +632,7 @@ function toggle() {
   const tasksHaveContent = busyItems.value.length > 0 || openSessions.value.length > 0 || feed.value.length > 0;
   tab.value = unread.value > 0 ? 'notif' : (tasksHaveContent ? 'tasks' : 'notif');
   if (!notifItems.value.length) void notifLoad();
+  ensureFeed();
   void nextTick(() => panelRef.value?.focus({ preventScroll: true }));
 }
 function onDocClick(e: MouseEvent) {

@@ -1,5 +1,5 @@
 <template>
-  <header class="mknav">
+  <header class="mknav" :class="{ 'mknav--scrolled': scrolled }">
     <div class="mknav__shell mknav__in">
       <router-link to="/" class="mknav__logo" @click="closeMenu">
         <img :src="isDark ? '/logo-dark.png' : '/logo.png'" alt="问流 WenFlow" />
@@ -84,6 +84,11 @@ const props = defineProps<{ loggedIn: boolean }>()
 
 const route = useRoute()
 const menuOpen = ref(false)
+/* 顶栏只在离开页首后浮出实底：首页/愿景都滚 window */
+const scrolled = ref(false)
+function updateScrolled() {
+  scrolled.value = (window.scrollY || 0) > 4
+}
 
 /* 主题切换：与用户侧唯一事实源同一套读写（v2_theme + 兼容 key），
    公开页此前没有任何切换入口（原型 wf-pnav 带降噪图标钮） */
@@ -120,10 +125,13 @@ watch(menuOpen, (open) => {
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
+  window.addEventListener('scroll', updateScrolled, { passive: true })
+  updateScrolled()
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('scroll', updateScrolled)
   document.body.style.overflow = ''
 })
 </script>
@@ -147,14 +155,20 @@ onUnmounted(() => {
   [data-theme='dark'] & {
     --link-row-bg: color-mix(in srgb, var(--blue) 8%, transparent);
   }
-  /* 原型 wf-pnav：sticky 常显底色 + 下边框（不再等滚动才上底色），三区居中栅格 */
+  /* 与学习端同一套壳：页首透明、滚动后实底；只有中间导航组进白胶囊，
+     logo/操作仍贴正文左右轴线（shell 与首页/愿景正文同宽）。 */
   position: sticky;
   top: 0;
   z-index: 30;
-  /* 「友好而平」：材质一律平面化。顶栏原先是 86% 半透明 + backdrop-filter: blur(10px) 的磨砂玻璃，
-     玻璃会随滚动内容变色、且在低性能设备上掉帧；改为 --surface 实底，只保留下边框发丝线来分隔层次。 */
-  background: var(--nav-bg);
-  border-bottom: 1px solid var(--line);
+  background: transparent;
+  border-bottom: 1px solid transparent;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+.mknav--scrolled {
+  /* 设计系统规则 18 退役毛玻璃；没有模糊时半透明会透出下滚文字，
+     滚动后落到页面同色实底，只留发丝线分层。 */
+  background: var(--mk-bg);
+  border-bottom-color: color-mix(in srgb, var(--line) 45%, transparent);
 }
 .mknav__shell {
   width: min(1180px, calc(100% - 48px));
@@ -190,14 +204,17 @@ onUnmounted(() => {
   grid-area: links;
   justify-self: center;
   display: flex;
-  gap: 4px;
+  gap: 2px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  border-radius: var(--mk-radius-pill);
+  box-shadow: var(--wf-shadow-raised);
 }
 .mknav__link {
   padding: 9px 14px;
-  /* 圆角 12px = 抽屉里同一批导航行（.mknav__drawer a）与同栏 logo/主题钮的档位。
-     原型 .wf-pnav__link 是直角，用户拍板「还是做成圆角的」——悬停/选中都是整块浅蓝底，
-     直角在顶栏里读成「一块被裁切的色块」，圆角才读成「一个可点的项」。 */
-  border-radius: var(--mk-radius-xl);
+  /* 外层是白胶囊，内层选中态也用 pill，避免「胶囊里再套圆角方块」的层级噪音 */
+  border-radius: var(--mk-radius-pill);
   font-size: 14px;
   font-weight: 700;
   color: var(--muted);
@@ -275,21 +292,13 @@ onUnmounted(() => {
 .mknav__btn--primary:hover {
   background: var(--blue-deep);
 }
-/* 桌面顶栏降一档：主 CTA 留给英雄区和尾屏，顶栏只做轻提示。
-   抽屉里的移动端 CTA 仍保持实心蓝。 */
+/* 桌面顶栏只降尺寸，不降成「浅蓝底蓝字」：主 CTA 必须保持实心品牌蓝，
+   否则会和中间导航的当前选中态撞脸（2026-11-30 用户走查）。 */
 @media (min-width: 1024px) {
   .mknav__acts .mknav__btn {
     min-height: 38px;
     padding: 0 14px;
     font-size: 14px;
-  }
-  .mknav__acts .mknav__btn--primary {
-    color: var(--blue-deep);
-    background: color-mix(in srgb, var(--blue) 9%, transparent);
-    border-color: color-mix(in srgb, var(--blue) 16%, transparent);
-  }
-  .mknav__acts .mknav__btn--primary:hover {
-    background: color-mix(in srgb, var(--blue) 14%, transparent);
   }
 }
 .mknav__btn--ghost {

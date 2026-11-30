@@ -115,11 +115,11 @@
               <span class="hn-chip hn-chip--green">近 7 天</span>
             </div>
             <div class="hn-state__metrics">
-              <div><span>学习负荷</span><b>29.5</b></div>
-              <div><span>学习疲劳</span><b>29.5</b></div>
+              <div><span>学习负荷</span><b>42.0</b></div>
+              <div><span>学习疲劳</span><b>58.5</b></div>
               <div><span>整体状态</span><b class="hn-state__form">需要休息</b></div>
             </div>
-            <div class="hn-stage__prog"><i style="--w: 30%" /></div>
+            <div class="hn-stage__prog"><i style="--w: 58%" /></div>
             <!-- 2026-11-04 删「按…即可」教用法尾巴，只留状态陈述 -->
             <div class="hn-state__hint">
               整体状态偏低，今天以复习或轻量任务为主。
@@ -278,6 +278,10 @@ onUnmounted(() => {
   --surface: var(--mk-surface);
   /* 原型 --soft：浅灰实色，band / end / footer 的全宽底色（亮暗两档自动推导） */
   --soft: color-mix(in srgb, var(--surface) 92%, var(--ink));
+  /* 收尾 CTA：亮色用 --wf-neutral-900 的深藏青；暗色不能用会翻转的 --mk-ink，
+     改用画布与品牌蓝混合，保持「比页面更深一层」的压页效果。 */
+  --navy: var(--wf-neutral-900);
+  --on-navy: var(--wf-text-on-primary);
   --tint-blend: color-mix(in srgb, var(--blue) 10%, transparent);
   /* 唯一品牌蓝走 --mk-*（暗色由 --mk-blue 自动翻转到 #5b8def，不再写暗色覆写） */
   --blue: var(--mk-blue);
@@ -296,6 +300,7 @@ onUnmounted(() => {
     --canvas: var(--mk-bg);
     --surface: var(--mk-surface);
     --cyan: #5fc3e6;
+    --navy: color-mix(in srgb, var(--mk-bg) 76%, var(--mk-blue) 24%);
     --tint-blend: color-mix(in srgb, var(--blue) 14%, transparent);
   }
   min-height: 100vh;
@@ -325,11 +330,45 @@ main {
 
 /* Hero：对照原型 .wf-phero（985-991）。导航已改 sticky，不再需要 120px 顶部让位 */
 .hn-hero {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(300px, 420px);
   gap: 44px;
   align-items: center;
   padding: 64px 0 52px;
+}
+/* 首屏浅方格底纹（2026-11-30）：借回七月版的展厅空气感——
+   只在 hero 背后铺一层 36px 网格，中心向外淡出，不干扰正文可读性。 */
+.hn-hero::before {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  inset: -72px -96px auto;
+  height: calc(100% + 150px);
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--line) 30%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--line) 30%, transparent) 1px, transparent 1px);
+  background-size: 36px 36px;
+  -webkit-mask-image: radial-gradient(120% 90% at 62% 32%, black 0%, transparent 74%);
+  mask-image: radial-gradient(120% 90% at 62% 32%, black 0%, transparent 74%);
+}
+/* 右侧柔蓝光晕（2026-11-30）：和方格一起借回签名档的展厅空气感，
+   只铺在演示卡背后，不改变卡片本身的材质。 */
+.hn-hero::after {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  top: -80px;
+  right: -70px;
+  width: min(560px, 52vw);
+  aspect-ratio: 1;
+  pointer-events: none;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--blue) 10%, transparent), transparent 72%);
+}
+.hn-hero > * { position: relative; z-index: 1; }
+@media (max-width: 900px) {
+  .hn-hero::after { display: none; }
 }
 .hn-hero__copy {
   display: grid;
@@ -434,26 +473,10 @@ main {
   .hn-hero h1 { animation: hn-rise 0.8s var(--ease) 0.14s both; }
   .hn-hero__copy > p { animation: hn-rise 0.8s var(--ease) 0.24s both; }
   .hn-hero__cta { animation: hn-rise 0.8s var(--ease) 0.34s both; }
-  .hn-stage__chat { animation: hn-settle-chat 0.9s var(--ease) 0.42s both; }
-  .hn-stage__desk { animation: hn-settle-desk 0.9s var(--ease) 0.54s both; }
 }
 @keyframes hn-rise {
   from { opacity: 0; transform: translateY(26px); }
   to { opacity: 1; transform: translateY(0); }
-}
-@keyframes hn-settle-chat {
-  from { opacity: 0; transform: rotate(-5deg) translateY(34px); }
-  to { opacity: 1; transform: rotate(-1deg) translateY(0); }
-}
-@keyframes hn-settle-desk {
-  from { opacity: 0; transform: rotate(4.4deg) translateY(38px); }
-  to { opacity: 1; transform: rotate(1.2deg) translateX(var(--hn-desk-dx)); }
-}
-@media (max-width: 1023px) and (prefers-reduced-motion: no-preference) {
-  .hn-stage__chat,
-  .hn-stage__desk {
-    animation-name: hn-rise;
-  }
 }
 
 /* 移动端：桌面装饰位移（translateX(18px)+rotate）会把卡片推出窄视口，归零防裁切 */
@@ -467,39 +490,40 @@ main {
 .hn-stage {
   position: relative;
   display: grid;
-  gap: 14px;
+  gap: 0;
+  /* 单卡聚焦（2026-11-30）：原来上下两张各自旋转的微缩卡，视觉上像两个独立浮层；
+     现在收成一张完整的产品卡——外层承担圆角/边框/弥散阴影，内部两段用分隔线分区。 */
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
+  border-radius: var(--mk-radius-xl);
+  box-shadow: var(--wf-shadow-learn);
+  padding: 12px;
 }
 .hn-stage__chat,
-.hn-stage__desk,
-.hn-panel {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  /* 圆角与投影（批次 D，2026-10-02）：
-     原 border-radius: 18px 是档外值 → --mk-radius-xl(16px)。
-     原 box-shadow: 0 12px 30px ink@8% 是规范外的第四档投影：
-     这两块是页面里的静态分区面板，不叠在滚动内容上，投影不表达任何层级，
-     只是给整页蒙一层灰雾。规范是「面永远是平的，1px 发丝线就是全部质感」——
-     上一行的 border 已经承担了。 */
-  border-radius: var(--mk-radius-xl);
-  padding: 18px;
+.hn-stage__desk {
+  background: transparent;
+  border: 0;
+  border-radius: var(--mk-radius-lg);
+  padding: 14px;
+  /* 去旋转：单卡内不再需要错位装饰；入场位移也一并取消，避免首屏截图出现半透明歪卡 */
+  transform: none;
+  animation: none;
 }
 .hn-stage__chat {
-  /* 静态倾斜即可：卡本身不再变透明度/位移（is-fading 与它的 opacity/transform 过渡
-     一并退役，2026-11-07 用户反馈「循环播放」——截图那张半透明灰卡就是过渡帧）。
-     内部气泡的进出仍由 .hn-bubble 自己的过渡负责。 */
-  transform: rotate(-1deg);
+  background: color-mix(in srgb, var(--blue) 3%, transparent);
 }
 .hn-stage__desk {
-  /* 桌面装饰位移；1024–1279 两栏档没有右侧留白，见下方档位覆写 */
-  --hn-desk-dx: 18px;
-  transform: rotate(1.2deg) translateX(var(--hn-desk-dx));
-  background: color-mix(in srgb, var(--blue) 4%, var(--surface));
-  border-color: color-mix(in srgb, var(--blue) 16%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
+  margin-top: 4px;
+  padding-top: 16px;
 }
-/* 1024–1279 仍是两栏，但 shell 只剩 24px 边距：18px 右移会把卡片推到距视口 ~4px。
-   这一档只保留 1.2° 旋转，不再右移；≥1280 才恢复错位。 */
-@media (max-width: 1279px) {
-  .hn-stage__desk { --hn-desk-dx: 0px; }
+/* 首屏之外的面板仍保持独立卡片语言（学习状态预览等） */
+.hn-panel {
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
+  border-radius: var(--mk-radius-xl);
+  padding: 18px;
+  box-shadow: var(--wf-shadow-learn);
 }
 .hn-stage__bar {
   display: flex;
@@ -986,9 +1010,10 @@ main {
 .hn-end {
   position: relative;
   padding: 60px 0 68px;
-  background: var(--soft);
-  border-top: 1px solid var(--line);
-  color: var(--ink);
+  /* 深藏青收尾（2026-11-30）：从签名档捞回「压住全页」的收尾块，
+     亮色取 --wf-neutral-900，暗色走本地 --navy 混合，避免 --mk-ink 翻转成浅色。 */
+  background: var(--navy);
+  color: var(--on-navy);
   overflow: hidden;
   text-align: center;
 }
@@ -1009,11 +1034,11 @@ main {
   line-height: 1.12;
   max-width: 18ch;
   text-wrap: balance;
-  color: var(--ink);
+  color: var(--on-navy);
 }
 .hn-end p {
   margin: 0;
-  color: var(--muted);
+  color: color-mix(in srgb, var(--on-navy) 72%, transparent);
   font-size: var(--mk-fs-emphasis);
   line-height: 1.7;
 }
@@ -1023,6 +1048,17 @@ main {
   gap: 12px;
   justify-content: center;
   margin-top: 8px;
+}
+/* 收尾块内的次按钮：深底上改成半透明白描边，保持与主按钮同一层级 */
+.hn-end .hn-btn--light {
+  color: var(--on-navy);
+  background: color-mix(in srgb, var(--on-navy) 8%, transparent);
+  border-color: color-mix(in srgb, var(--on-navy) 26%, transparent);
+}
+.hn-end .hn-btn--light:hover {
+  color: var(--on-navy);
+  background: color-mix(in srgb, var(--on-navy) 14%, transparent);
+  border-color: color-mix(in srgb, var(--on-navy) 34%, transparent);
 }
 
 /* Foot */

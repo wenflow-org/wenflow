@@ -101,6 +101,7 @@ export interface LearningGoal {
 }
 
 export interface LearningPathMaterial {
+  materialId?: string | null;
   title?: string | null;
   sourceUrl?: string | null;
   publisher?: string | null;
@@ -108,6 +109,18 @@ export interface LearningPathMaterial {
   tldr?: string | null;
   sections?: Array<{ id?: string | null; title?: string | null }>;
   keyPoints?: Array<{ text?: string | null; cite?: string | null }>;
+  /** 后端按 materialId 回填的资料库锚点（原始标题）；章节数改用共享清洗口径。 */
+  chapterHeadings?: string[] | null;
+  /** 资料理解摘要（toc 是章节列表）；资料库记录被删时用作兜底。 */
+  brief?: { toc?: Array<{ title?: string | null }> | null } | null;
+}
+
+/** 导航铃铛消费的最小路径视图（不含阶段任务正文）。 */
+export interface LearningPathOverviewItem {
+  id: string;
+  title: string;
+  status: string | null;
+  generationLifecycle: GenerationLifecycleDTO;
 }
 
 export interface LearningPath {
@@ -767,6 +780,18 @@ export const learningAPI = {
     const response = await api.get('/learning/paths');
     return (response.data || []).map((path: LearningPath) => ({
       ...path,
+      generationLifecycle: normalizeGenerationLifecycle(path)
+    }));
+  },
+
+  /** 导航铃铛的轻量概览：只含 id/title/status + 生成 lifecycle（不含阶段任务正文）。
+   *  铃铛每页挂载并轮询，不能复用 /learning/paths 的 290KB 全量响应。 */
+  async getPathsOverview(): Promise<LearningPathOverviewItem[]> {
+    const response = await api.get('/learning/paths/overview');
+    return (response.data || []).map((path: Record<string, any>) => ({
+      id: String(path.id),
+      title: String(path.title || ''),
+      status: path.status ?? null,
       generationLifecycle: normalizeGenerationLifecycle(path)
     }));
   },
