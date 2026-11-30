@@ -26,6 +26,7 @@ function build(over: Partial<Record<keyof Deps, ComputedRef<unknown>>> = {}) {
     isTerminal: computed(() => false),
     isFailedTerminal: computed(() => false),
     isInterruptedTerminal: computed(() => false),
+    lessonInterrupted: computed(() => false),
     hasWrapup: computed(() => false),
     goalConversationMessages: computed(() => [] as Array<{ role: string; content: string }>),
     pathStatusPath: computed(() => ({}) as Record<string, unknown>),
@@ -97,6 +98,38 @@ describe('useCockpitStages 终态语义', () => {
     });
 
     expect(s.stageDone('learning')).toBe(true);
+  });
+
+  /* 2026-11-30 走查 SQL 目标台：页面会话状态是目标对话 completed，课堂本身 timeout。
+     isInterruptedTerminal 只看页面/会话终态时会是 false，Learn 因此显示「进行中 /
+     课堂已收尾 · 已学完 0/3 课」——课堂其实中断了。中断事实来自课节生命周期
+     （lessonInterrupted），判词必须跟着它走。 */
+  it('课堂中断（目标台 completed、课堂 timeout）：Learn 读数写「课堂中断」', () => {
+    const s = build({
+      currentStage: computed(() => 'learning'),
+      isTerminal: computed(() => true),
+      isInterruptedTerminal: computed(() => false),
+      lessonInterrupted: computed(() => true),
+      bindings: computed(() => ({ learningPathId: 'lp_t' })),
+      learnLessons: computed(() => untouchedLessons(3))
+    });
+
+    expect(s.stageDone('learning')).toBe(true);
+    expect(s.stageProgress('learning')).toBe('课堂中断 · 已学完 0/3 课');
+    expect(s.stageProgress('learning')).not.toContain('课堂已收尾');
+  });
+
+  it('课堂正常收尾：Learn 读数仍写「课堂已收尾」', () => {
+    const s = build({
+      currentStage: computed(() => 'learning'),
+      isTerminal: computed(() => true),
+      isInterruptedTerminal: computed(() => false),
+      lessonInterrupted: computed(() => false),
+      bindings: computed(() => ({ learningPathId: 'lp_t' })),
+      learnLessons: computed(() => untouchedLessons(3))
+    });
+
+    expect(s.stageProgress('learning')).toBe('课堂已收尾 · 已学完 0/3 课');
   });
 
   it('确实写出学习总结：Learn 判完成（保留的唯一正向证据）', () => {

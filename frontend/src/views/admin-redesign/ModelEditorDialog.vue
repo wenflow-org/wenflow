@@ -144,9 +144,8 @@
                可以在二级页面编辑」）：只在成本分析需要时再填。 -->
           <section class="med-sec">
             <div class="med-subrow">
-              <h5 class="med-sub">价格</h5>
-              <!-- 单位与作用范围留一次；「选填」不写——三格各自再标一遍是同一提示四次上屏 -->
-              <span class="med-sub__hint">USD / 1M tokens · 只影响成本分析</span>
+              <!-- 2026-11-30：单位直接并进标题；「只影响成本分析」属于默认态免责小字，删掉。 -->
+              <h5 class="med-sub">价格（USD / 1M tokens）</h5>
             </div>
             <div class="med-price">
               <label class="mk-field">

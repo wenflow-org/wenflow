@@ -185,9 +185,9 @@ describe('OpsContent 学习路径 tab 重设计骨架', () => {
     w.unmount();
   });
 
-  /** 拆列回归（2026-09-29）：难度/时长从路径副行拆成独立列
-   *  ——原副行 `lp_xxx · 入门 · ~9h` 挤在同一格，且 difficulty 直出英文 unknown。 */
-  it('拆列：难度/时长独立成列；难度枚举归一（unknown→未知，不直出英文）', async () => {
+  /** 2026-11-30：难度列整体撤除（存量多为未知、不改变运营动作）；
+   *  时长仍保留在列菜单里，默认收起。 */
+  it('难度不再成列；时长默认收起、从列菜单可打开；列表副行不夹带属性', async () => {
     listMock.mockResolvedValue({
       data: {
         data: {
@@ -205,14 +205,10 @@ describe('OpsContent 学习路径 tab 重设计骨架', () => {
     await nextTick();
 
     const ths = w.findAll('thead th').map((t) => t.text());
-    // 2026-10-22 默认收起难度（真实数据多为未知、不改变运营动作）；
-    // 2026-10-26 预计时长同理默认收起（约数不改变处理动作）
     expect(ths).not.toContain('难度');
     expect(ths).not.toContain('预计时长');
     expect(ths).not.toContain('主题');
-    /* 教学组列序统一（2026-10-16）：主体列（路径）→ 用户 → 状态 → 属性/过程（难度、时长、进度）→ 时间（更新）→ 操作。
-       原断言是「难度紧跟路径列、用户之前（路径自身属性成组）」，与同组其它页的
-       「主体 → 用户 → 状态 → 过程」不一致，也违背 2026-10-03 的「主体列恒在首、用户列随后」。 */
+    /* 教学组列序统一（2026-10-16）：主体列（路径）→ 用户 → 状态 → 过程（时长、进度）→ 时间（更新）→ 操作。 */
     expect(ths.slice(0, 5)).toEqual(['路径', '学习者', '状态', '进度', '最近活动']);
     expect(ths.at(-1)).toBe('操作');
 
@@ -223,26 +219,22 @@ describe('OpsContent 学习路径 tab 重设计骨架', () => {
     expect(subs[0]).toContain('这是一段很长的学习目标描述');
     expect(subs.join(' ')).not.toContain('lp_');
 
-    // 难度 / 时长默认收起：从「列」菜单打开后再验证
+    // 难度不只在表头消失，也不再出现在「列」菜单里（避免死开关）
     const colsBtn = w.find('.mk-cols__trigger');
     if (!w.find('.mk-cols__menu').exists()) await colsBtn.trigger('click');
-    const diffItem = w.findAll('.mk-cols__item').find((l) => l.text().includes('难度'))!;
-    await diffItem.find('input').setValue(true);
+    expect(w.findAll('.mk-cols__item').map((l) => l.text())).not.toContain('难度');
     const hoursItem = w.findAll('.mk-cols__item').find((l) => l.text().includes('预计时长'))!;
     await hoursItem.find('input').setValue(true);
     await nextTick();
-    expect(w.findAll('.oc-diff').map((e) => e.text())).toEqual(['进阶', '未知', '未知']);
-    // 2026-10-26 文案收口：难度不再挂解释型悬停
-    w.findAll('.oc-diff').forEach((e) => expect(e.attributes('title')).toBeUndefined());
 
     // 时长：有值带 ~，无值给 —
-    expect(w.findAll('tbody tr').map((tr) => tr.findAll('td')[4].text())).toEqual(['~21h', '—', '~9h']);
+    expect(w.findAll('tbody tr').map((tr) => tr.findAll('td')[3].text())).toEqual(['~21h', '—', '~9h']);
     /* 2026-11-09 用户走查（图 2）：短指标列改左对齐——表头与数据同一条垂直基准线，
        原先表头在最左、数字在最右，中间一整列空白，数字又紧贴右邻「进度」。 */
     const hoursTh = w.findAll('thead th').find((t) => t.text() === '预计时长')!;
     expect(hoursTh.classes()).not.toContain('mk-th--right');
     expect(hoursTh.classes()).not.toContain('mk-num');
-    expect(w.findAll('tbody tr')[0].findAll('td')[4].classes()).not.toContain('mk-num');
+    expect(w.findAll('tbody tr')[0].findAll('td')[3].classes()).not.toContain('mk-num');
 
     w.unmount();
   });
@@ -318,13 +310,13 @@ describe('OpsContent 学习路径 tab 重设计骨架', () => {
   });
 
   /** P1#9 + P2 顺手（2026-10-02）：口径标注 / 进度条三态 / 失败行入口 / 失败严重度对齐 OpsHub */
-  it('口径标注 + 三态 + 失败行入口：状态 pills 带全平台计数；进度条失败红/100% 绿/进行中中性；失败行「去详情」；状态条已退役', async () => {
+  it('口径标注 + 三态 + 失败行入口：状态 pills 带全平台计数；进度条仅 completed 绿、进行中 100% 也不绿；失败行「去详情」；状态条已退役', async () => {
     listMock.mockResolvedValue({
       data: {
         data: {
           paths: [
             mkPath('lp_ok', { status: 'completed', completedMilestones: 4 }),
-            mkPath('lp_run', { status: 'active' }),
+            mkPath('lp_run', { status: 'active', totalTasks: 11, completedTasks: 11, completedMilestones: 4 }),
             mkPath('lp_fail', { status: 'failed' }),
           ],
           pagination: { total: 3, page: 1, limit: 100 },
@@ -344,9 +336,16 @@ describe('OpsContent 学习路径 tab 重设计骨架', () => {
     expect(opt('生成失败')).toBe('生成失败（1）');
     expect(opt('全部')).toBe('全部');
 
-    // 进度条三态：100% = 绿（ok）/ 进行中 = 默认中性（无 warn 琥珀）/ 失败 = 红（bad）
+    // 进度条三态：completed = 绿（ok）/ 进行中（即便 100%）= 默认中性 / 失败 = 红（bad）
     const tones = w.findAll('tbody .mk-minibar__fill').map((el) => el.attributes('data-tone') || '');
     expect(tones).toEqual(['ok', '', 'bad']);
+    // 两行进度：上行条+百分比，下行「N/M 课 · 阶段 X/Y」；
+    // lp_run 已 11/11 课但状态仍是学习中 → 条满但不绿，读数写清课与阶段
+    const runRow = w.findAll('tbody tr').find((r) => r.text().includes('路径lp_run'))!;
+    const progressCell = runRow.find('.oc-c-progress');
+    expect(progressCell.find('.oc-progress__num').text()).toBe('100%');
+    expect(progressCell.find('.oc-progress__count').text()).toBe('11/11 课 · 阶段 4/4');
+    expect(progressCell.find('.mk-minibar__fill').attributes('data-tone')).toBe('');
 
     // 操作列（2026-10-27 统一）：一级动作是文字链（失败行=重试生成，其它行=详情）；
     // 下线/恢复/删除仍在 ⋯ 菜单；失败行的「详情」也收进菜单，一级位只留最该做的动作。

@@ -27,14 +27,25 @@ describe('阶段推进 · 从「大卡套大卡」压成单行步骤条', () => 
 
   it('保留为分段 tablist，完成口径搬到本条 title（语义不丢）', () => {
     expect(CP).toMatch(/class="cp-stepper"[\s\S]{0,200}role="tablist"/)
-    expect(CP).toContain('阶段完成＝本会话课堂已收尾或已出总结')
+    expect(CP).toContain('阶段完成＝全部课程学完（课堂已收尾或已出总结）')
   })
 
-  it('瓦片高度约 40px：状态点 + 阶段名 + 读数同行（名字可省略号，读数不换行）', () => {
-    expect(CP).toMatch(/\.cp-stp \{[\s\S]{0,400}?min-height: 40px/)
+  it('瓦片两层：阶段名 + 进度徽标 / 第二行读数；蓝色选中态与进度分离', () => {
+    expect(CP).toMatch(/\.cp-stp \{[\s\S]{0,400}?min-height: 52px/)
     expect(CP).toMatch(/\.cp-stp__dot \{[\s\S]{0,300}?width: 18px; height: 18px/)
     expect(CP).toMatch(/\.cp-stp__name \{[\s\S]{0,200}?text-overflow: ellipsis/)
-    expect(CP).not.toContain('cp-stp__body')
+    expect(CP).toContain('cp-stp__body')
+    expect(CP).toContain('cp-stp__state')
+    // 非选中进度瓦片不再使用蓝底蓝框；蓝框只由 --current（activeTab）承担
+    expect(CP).not.toMatch(/\.cp-stp--active \{ background: var\(--mk-blue-bg\)/)
+    expect(CP).toMatch(/\.cp-stp--current \{ background: var\(--mk-blue-bg\)/)
+  })
+})
+
+describe('宽屏布局', () => {
+  it('真实会话撤掉右栏后，宽屏媒体查询不再把主区压回 80%', () => {
+    expect(CP).toContain('.cp-body:not(.cp-body--solo)')
+    expect(CP).toContain('grid-template-columns: 320px minmax(0, 1fr)')
   })
 })
 
@@ -46,11 +57,10 @@ describe('页头去重', () => {
     expect(real).toContain('执行日志')
   })
 
-  it('学习者徽章即入口：读数与跳转合并成同一枚可点徽章', () => {
-    expect(CP).toMatch(/class="mk-badge mk-badge--muted cp-hero__learner cp-hero__learner--link"/)
-    expect(CP).toContain('@click="openLearnerDetail"')
+  it('学习者徽章不重复：副文已写学习者，pills 行不再挂同名灰胶囊', () => {
+    expect(CP).not.toContain('cp-hero__learner--link')
+    expect(CP).not.toContain('openLearnerDetail')
     expect(CP).not.toContain('>查看学习者<')
-    expect(CP).toMatch(/\.cp-hero__learner--link \{[\s\S]{0,160}?cursor: pointer/)
   })
 
   it('阶段胶囊撤（当前阶段归 stepper 高亮瓦片）；默认档「正课」不挂标签', () => {
@@ -59,8 +69,9 @@ describe('页头去重', () => {
     expect(CP).toContain("classroomMode !== 'tutor'")
   })
 
-  it('总结卡的「学习目标」与页 H1 同文时不再复读第三次', () => {
-    expect(CP).toMatch(/v-if="pathDetailTitle && pathDetailTitle !== heroTitle"/)
+  it('总结卡不再复读学习目标（顶部读数条整体退役，2026-11-30）', () => {
+    expect(CP).not.toContain('cp-wrapup-stats')
+    expect(CP).not.toMatch(/v-if="pathDetailTitle && pathDetailTitle !== heroTitle"/)
   })
 })
 
@@ -80,13 +91,15 @@ describe('教学建议条 · 可收起', () => {
 })
 
 describe('正文排版两处瑕疵', () => {
-  it('四列摘要拉开列间距（时间预算的省略号不再贴住时间范围）', () => {
-    expect(CP).toMatch(/\.cp-goal-u \.cp-goal-u__facts \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\); column-gap: 24px; \}/)
+  it('目标页宽屏两栏，对话不再锁在 760px 窄列', () => {
+    expect(CP).toMatch(/\.cp-goal-grid\s*\{[\s\S]{0,200}?grid-template-columns:\s*minmax\(0,\s*1\.5fr\)\s+minmax\(360px,\s*1fr\)/)
+    expect(CP).not.toContain('max-width: 760px')
   })
 
-  it('真实模式学习者气泡靠右对齐并限宽（不再是「左缩进 12%」的伪缩进）', () => {
-    expect(CP).toMatch(/\.cp-transcript__message\.is-learner\.is-real-learner \{[\s\S]{0,300}?margin-left: auto;/)
-    expect(CP).toMatch(/\.cp-transcript__message\.is-learner\.is-real-learner \{[\s\S]{0,300}?max-width: 78%;/)
+  it('真实课堂与目标对话统一左对齐时间线，学习者不再右对齐', () => {
+    expect(CP).toContain('cp-learn-chat--review')
+    expect(CP).toMatch(/\.cp-learn-chat--review \.cp-transcript__message\.is-learner\.is-real-learner \{[\s\S]{0,300}?margin-left: 0;/)
+    expect(CP).toMatch(/\.cp-learn-chat--review \.cp-transcript__message\.is-learner\.is-real-learner \{[\s\S]{0,300}?max-width: 100%;/)
     expect(CP).not.toContain('margin-left: 12%')
   })
 })

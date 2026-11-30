@@ -609,10 +609,8 @@ details[open] > .mk-section__summary::before { transform: rotate(90deg); }
 /* 行高下限：主行 + 副行（.mk-cell-main + .mk-cell-sub）是多数表的标准形态，
    但副行按数据条件渲染——短标题没有副行时整行只剩一行文字，同一张表里相邻行
    高低差 15px（2026-10-26 有数据走查：目标对话 4 行 49px、11 行 64px，看起来像排版坏了）。
-   给行一个下限，内容多少都不塌；真实多行内容仍可把行撑高。
-   密度档跟随全站：标准 64 / 紧凑 48。 */
+   给行一个下限，内容多少都不塌；真实多行内容仍可把行撑高。 */
 .mk-table tbody td { height: 64px; }
-html[data-density='compact'] .mk-table tbody td { height: 48px; }
 .mk-table tbody tr:hover { background: var(--mk-table-row-hover-bg); }
 .mk-table--click tbody tr { cursor: pointer; }
 /* 行点击契约的键盘半边（此前 GC 页私有 focus-visible 拷贝，2026-10-03 并入）：
@@ -633,43 +631,6 @@ html[data-density='compact'] .mk-table tbody td { height: 48px; }
    需要换行的长文本仍走 span 级 .mk-cell-text--wrap / -webkit-line-clamp（white-space:normal
    定义在内层 span 上，优先级高于 td 继承，换行契约不受影响）。 */
 .mk-table--nowrap td { white-space: nowrap; }
-
-/* 全局紧凑档（D3 表格增强）：html[data-density='compact'] 一键收紧全站表格。
-   纯 CSS 实现（无需逐页改），与 .mk-table--dense 语义等价但全局生效；
-   切换按钮在 Shell 顶栏（localStorage 持久化，见 Shell.vue）。
-   覆盖：表格行高/字号 + 卡片/状态条/分页器 + 页面间距/KPI（无表格页也有体感）。 */
-html[data-density='compact'] .mk-table th { padding: 5px 10px; }
-html[data-density='compact'] .mk-table td { padding: 5px 10px; }
-html[data-density='compact'] .mk-table--dense th,
-html[data-density='compact'] .mk-table--dense td { padding: 4px 9px; }
-html[data-density='compact'] .mk-table td { font-size: 12px; }
-html[data-density='compact'] .mk-status { padding: 5px 10px; }
-html[data-density='compact'] .mk-status__title { font-size: 14px; }
-html[data-density='compact'] .mk-status__meta { font-size: 12px; }
-html[data-density='compact'] .mk-status__action { font-size: 12px; padding: 4px 10px; }
-html[data-density='compact'] .mk-card__head { padding: 6px 10px; }
-html[data-density='compact'] .mk-card__title { font-size: 13.5px; }
-html[data-density='compact'] .mk-pagination { padding: 6px 10px 8px; }
-/* 无表格页体感：页面间距 + KPI 卡片 + 徽章 + 筛选器 */
-html[data-density='compact'] {
-  --mk-page-pad-t: 16px;
-  --mk-page-pad-x: 16px;
-  --mk-page-pad-b: 32px;
-  --mk-page-pad-b-fill: 16px;
-}
-html[data-density='compact'] .mk-page { gap: 10px; }html[data-density='compact'] .mk-kpi { padding: 9px 12px; }
-
-html[data-density='compact'] .mk-kpi__num { font-size: 18px; }
-html[data-density='compact'] .mk-kpi__label { font-size: 11.5px; }
-html[data-density='compact'] .mk-badge { font-size: 11px; padding: 1px 7px; }
-html[data-density='compact'] .mk-pill { font-size: 12px; padding: 4px 11px; }
-html[data-density='compact'] .mk-filter__input,
-html[data-density='compact'] .mk-filter__select { font-size: 12px; padding: 6px 10px; height: 31px; }
-/* 紧凑档同样要留箭头空档：上面的 padding 简写会把基准规则里的 padding-right 重置回 10px */
-html[data-density='compact'] .mk-filter__select { padding-right: 1.75em; }
-html[data-density='compact'] .mk-btn--sm { font-size: 11.5px; padding: 4px 10px; }
-html[data-density='compact'] .mk-cell-sub { font-size: 11px; }
-html[data-density='compact'] .mk-card__meta { font-size: 12px; }
 
 /* 行内 ⋯ 菜单：低频/危险操作收进菜单，避免与高频操作平铺 */
 .mk-menu { position: relative; display: inline-flex; }
@@ -796,7 +757,6 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
    右对齐本身没有错（数字列要竖向对齐），缺的是列间缓冲：给「跟在数字列后面的单元格」补一段左内衬。
    用相邻选择器精确定位，不动数字列自身的右内衬，也不影响两侧都是数字列的排布。 */
 .mk-table td.mk-num + td { padding-left: 24px; }
-html[data-density='compact'] .mk-table td.mk-num + td { padding-left: 20px; }
 /* ----- 率值计量格（条形 + 数值，同一行；2026-11-09 设计语言收敛）-----
    同一页两张表都在说「记忆强度」这一个字段，却各写一套：一张是「左条 + 右百分比」横排、
    左对齐；另一张是「上百分比 + 下短条」上下堆叠、右对齐——相距 150px 的两种读法。
@@ -1218,9 +1178,6 @@ html[data-theme='dark'] .mk-pill__count { background: var(--mk-surface-3); }
 }
 /* 展开时箭头翻转：闭合 ▾ / 展开 ▴，状态不必靠弹层本身提示 */
 .mk-pillselect--open .mk-pillselect__pick > svg { transform: rotate(180deg); }
-
-html[data-density='compact'] .mk-pillselect { padding: 2px 7px 2px 10px; }
-html[data-density='compact'] .mk-pillselect__txt { font-size: 12px; }
 
 /* 卡头次级动作触发器（「筛选」弹层的按钮，2026-10-26 提升为共享）：
    与「列」同为文字链 + 图标 —— 卡头右组是一排次级工具，同档才成组；
@@ -2372,13 +2329,20 @@ body.admin-route pre { border: 0; }
  *      危险按钮不再与高频正向按钮紧挨（准则 2「防误触」）。
  *   ④ 只在「已选 ≥ 1」时由页面 v-if 挂出（2026-11-08 用户：已选 0 时不得弹出空条）。 */
 .mk-batchbar {
-  position: sticky;
-  bottom: 12px;
+  /* 固定悬浮在视口底部：列表不足一屏时也贴着窗口浮起，不再停在内文末尾
+     （2026-11-30 用户「做悬浮」）。left/right + auto margin 居中，避免用 transform
+     覆盖入场动画的 translateY。 */
+  position: fixed;
+  /* 在管理壳层内居中于内容区（左侧栏宽度由 Shell 写入该变量）；其他布局回落 0 */
+  left: var(--mk-batchbar-inset, 0);
+  right: 0;
+  bottom: 24px;
+  z-index: 40;
   display: flex;
   align-items: center;
   gap: 8px;
   width: fit-content;
-  max-width: 100%;
+  max-width: calc(100vw - 32px);
   margin: 0 auto;
   padding: 8px 14px;
   border-radius: var(--mk-radius-lg);
@@ -2500,7 +2464,7 @@ body.admin-route pre { border: 0; }
 .mk-batchbar__progress { color: var(--mk-muted); font-size: var(--mk-fs-micro); white-space: nowrap; flex-shrink: 0; }
 /* 窄屏：命令栏允许换行，按钮组不折字（准则 3 防竖排） */
 @media (max-width: 720px) {
-  .mk-batchbar { flex-wrap: wrap; justify-content: center; row-gap: 6px; bottom: 8px; }
+  .mk-batchbar { flex-wrap: wrap; justify-content: center; row-gap: 6px; bottom: 12px; max-width: calc(100vw - 24px); }
 }
 @media (min-width: 2000px) {
   .mk-batchbar { gap: 10px; padding: 10px 16px; }

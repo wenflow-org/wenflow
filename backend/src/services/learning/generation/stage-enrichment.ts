@@ -2061,6 +2061,10 @@ async function enrichLearningPathWithAndersonInner(
           pathId,
           taskCount: designedTaskCount,
           milestoneCount: learningPath.milestones.length,
+          /* 2026-11-30：渐进式生成每次 run 只设计下一阶段，时间线上却只剩重复的「路径生成」。
+             把本次 run 实际落地的阶段号带进 payload，管理端就能读成「阶段 3 · 生成 4 个任务」；
+             全量生成会含多个阶段，读侧按区间展示。 */
+          stageNumbers: [...new Set(stageDesignOutputs.map((item) => item.stageNumber))].sort((a, b) => a - b),
           sourceConversationId: data.sourceConversationId || null,
           triggerSource
         }

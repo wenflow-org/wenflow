@@ -1,16 +1,16 @@
 /**
  * 决策闸门 Skill（外挂能力，handler-only / 无 LLM prompt）。
  *
- * 定位：把 services/decision 的 provider 抽象（Cloudflare Clef / 阿里云 MaaS / Venice / OpenCode Zen
- * + 降级链）暴露为统一 Skill 入口，供 Capability Runtime、管理端测试台与资料链路调用。
+ * 定位：把 services/decision 的 provider 抽象（StartLux Decision / 自建 SystemOne 端点）
+ * 暴露为统一 Skill 入口，供 Capability Runtime、管理端测试台与资料链路调用。
  *
- * 与 web-search 的形态完全对齐：无 prompt、无 DB 直读、配置全部走环境变量：
- *   DECISION_PROVIDER         provider 顺序（默认 cloudflare,alibaba）
+ * 与 web-search 的形态完全对齐：无 prompt、无 DB 直读，配置优先读插件页保存值、缺省回落环境变量：
+ *   DECISION_PROVIDER         provider（默认 startlux）
  *   DECISION_DISABLED=1       全局停用
- *   CF_ACCOUNT_ID / CF_TOKEN  Cloudflare Workers AI
- *   DASHSCOPE_API_KEY         阿里云 MaaS
- *   VENICE_API_KEY            Venice（需余额）
- *   SYSTEMONE_API_KEY         OpenCode Zen（默认 public）
+ *   STARTLUX_DECISION_API_KEY StartLux 密钥
+ *   STARTLUX_DECISION_URL     服务地址（默认 https://decision.startlux.com/v1/systemone）
+ *   STARTLUX_DECISION_MODEL   模型（默认 startlux-decision-27b-autothink）
+ *   DECISION_CUSTOM_URL / DECISION_CUSTOM_API_KEY / DECISION_CUSTOM_MODEL  自建端点
  *
  * 能做什么 / 不能做什么：
  *   能 —— choice（多选一带概率）、noul（0~1）、score（有序分级）；适合可用性、可答性、覆盖度、分级。
@@ -80,7 +80,7 @@ export const decisionGateDefinition: SkillDefinition = {
 const DECISION_GATE_ERROR_MESSAGES: Record<string, string> = {
   DECISION_DISABLED: '决策能力已停用（DECISION_DISABLED=1）',
   DECISION_REQUEST_INVALID: '决策请求无效（state 与 questions 均为必填）',
-  DECISION_PROVIDER_NOT_CONFIGURED: '决策 provider 未配置（请配置 CF_ACCOUNT_ID/CF_TOKEN 或 DASHSCOPE_API_KEY）',
+  DECISION_PROVIDER_NOT_CONFIGURED: '决策 provider 未配置（请配置 STARTLUX_DECISION_API_KEY，或在插件页填写 StartLux 密钥）',
   DECISION_ALL_PROVIDERS_FAILED: '所有决策 provider 均调用失败',
 };
 

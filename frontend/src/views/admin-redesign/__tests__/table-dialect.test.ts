@@ -7,7 +7,7 @@
  *   - 13 个页面各自写了 `.xx-table td { white-space: nowrap }`，
  *     而 SPEC（ADMIN_VISUAL_LAYER_SPEC §2）早已把 nowrap 定为表级修饰类 `.mk-table--nowrap`；
  *   - ExecLogs 把 th/td 内边距覆写成 8×13，SPEC 要求表头与单元格左右同档 10×16；
- *   - ModelProvidersPanel / ModelRegistryOverview 的分组行用 6px / 8px 纵向内边距，
+ *   - ModelProvidersPanel 的分组行用 6px / 8px 纵向内边距，
  *     把单行小字行压到 30px，低于 SPEC §3 的 40px 行高下限
  *     （SkillReconciliation 早在审核 #80 就踩过并留了判例）。
  *
@@ -44,7 +44,6 @@ const PAGES = [
   'SkillFieldRouting.vue',
   'ExecLogs.vue',
   'ModelProvidersPanel.vue',
-  'ModelRegistryOverview.vue',
   'SessionSecurity.vue',
   'skill-design/routing-tab.vue',
   'LearnerDetail.vue',
@@ -52,7 +51,6 @@ const PAGES = [
   'TeachingSessions.vue',
   'OpsContent.vue',
   'MemoryReviewOverview.vue',
-  'ModelRegistryOverview.vue',
 ] as const
 
 describe('表格方言回归门禁', () => {

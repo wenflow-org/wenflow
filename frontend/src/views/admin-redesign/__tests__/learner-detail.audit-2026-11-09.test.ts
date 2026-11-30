@@ -59,11 +59,20 @@ describe('证据页 · 时间线不再憋在小盒子里', () => {
     expect(LD).toMatch(/\.ld-ev-scroll \{[^}]*max-height: min\(80vh, 900px\)/)
   })
 
-  it('上方全宽仪表区 + 下方等高两栏，左栏不再被右栏拉出半屏空卡框', () => {
-    // 2026-11-11 P2 重排：仪表区（压力曲线 + 预测校准/趋势）通栏，下方时间线与密度两栏等高内滚。
-    expect(LD).toMatch(/\.ld-ev-top \{[\s\S]{0,400}?grid-template-columns: minmax\(0, 1\.6fr\) minmax\(0, 1fr\)/)
+  it('上半屏是路径切片两栏，全路径压力/趋势沉到页面底部独立分组', () => {
+    // 2026-12-01 总/分边界：概念信号 → 预测校准 → 时间线/密度在上，压力曲线与趋势建议在底部。
+    expect(LD).toMatch(/\.ld-ev-grid \{[\s\S]{0,400}?grid-template-columns: minmax\(0, 1\.6fr\) minmax\(0, 1fr\)/)
     expect(LD).toMatch(/\.ld-ev-grid \{[\s\S]{0,400}?align-items: stretch/)
+    expect(LD).toMatch(/\.ld-global-grid \{[\s\S]{0,300}?grid-template-columns: minmax\(0, 1\.5fr\) minmax\(0, 1fr\)/)
     expect(LD).toMatch(/\.ld-ev-main,\s*\n\s*\.ld-ev-density \{ height: clamp\(420px, 54vh, 640px\)/)
+    expect(LD.indexOf('<section class="ld-global-group">')).toBeGreaterThan(LD.indexOf('<div class="ld-ev-grid">'))
+  })
+
+  it('预测校准 3 列、趋势 4×2、证据密度条用中性灰蓝', () => {
+    expect(LD).toContain('.ld-cal__hits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));')
+    expect(LD).toContain('.ld-kv--grid2 { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); }')
+    expect(LD).toContain('ld-bar__fill--evidence')
+    expect(LD).toContain('color-mix(in srgb, var(--mk-blue) 48%, var(--mk-surface-2))')
   })
 
   it('三列诊断的滚动条就地声明成 4px 主题滑块（不回落 Windows 原生亮槽）', () => {

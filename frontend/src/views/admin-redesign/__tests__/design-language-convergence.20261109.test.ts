@@ -101,10 +101,12 @@ describe('容器层级：设置页签只有一层，且不复述页签名', () =
     expect(exp).not.toMatch(/<h4 class="mk-card__title">数据导出<\/h4>/)
   })
 
-  it('会话安全：分组不再套第二张卡，多管理员用分隔线', () => {
+  it('会话安全：取消按管理员分组与折叠历史，统一为一张扁平表', () => {
     const ss = src('SessionSecurity.vue')
-    expect(ss).not.toContain('class="mk-card ss-group"')
-    expect(ss).toMatch(/\.ss-group \+ \.ss-group\s*\{[^}]*border-top/)
+    expect(ss).toContain('管理员会话')
+    expect(ss).not.toContain('class="ss-group')
+    expect(ss).not.toContain('class="ss-hist')
+    expect(ss).toContain('下线我的其他设备')
   })
 })
 

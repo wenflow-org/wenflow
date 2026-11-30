@@ -9,6 +9,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { nextTick } from 'vue';
 import { chooseMkSelect, mkSelectLabels } from '@/components/mk/__tests__/mkSelect';
+import { evidenceLowConfidence } from '../evidence';
 
 const listSessions = vi.hoisted(() => vi.fn());
 const listGoals = vi.hoisted(() => vi.fn());
@@ -35,6 +36,7 @@ vi.mock('../store', async () => {
 vi.mock('../live', async () => {
   const { ref } = await import('vue');
   return {
+    liveRefreshSeq: ref(0),
     liveLearners: ref([{ userId: 'u1', name: '测试学习者', pathId: 'lp1' }]),
     // 用户域：概览「账号信息」卡复用（与 UserAccountPane 同源），不新增接口
     liveUsers: ref([]),
@@ -64,7 +66,7 @@ vi.mock('../live', async () => {
 });
 vi.mock('../evidence', () => ({
   evidenceDotTone: () => 'muted',
-  evidenceLowConfidence: () => false,
+  evidenceLowConfidence: vi.fn(() => false),
   evidenceSignalZh: () => '',
   evidenceTypeZh: (t: string) => t,
   evidenceFullTooltip: () => '',
@@ -621,6 +623,50 @@ describe('LearnerDetail 压力曲线 x 轴（B 案固定跨度：42/90 档真正
     expect(w.text()).toContain('暂无压力记录');
   });
 
+  it('四读数共用 −100…100 等距轴，KTL 入图，LSB 按正负分段着色', async () => {
+    getLearnerEvidence.mockResolvedValue({
+      items: [],
+      domain: [],
+      loadCurve: [
+        { date: dayKey(1), lss: 27.9, ktl: 41.3, lf: 100, lsb: -62.5 },
+        { date: dayKey(0), lss: 28.1, ktl: 42.5, lf: 99, lsb: -60 },
+      ],
+    });
+    const w = await mountLd([]);
+    const option = w.findComponent({ name: 'MkChart' }).props('option') as {
+      yAxis: { min: number; max: number; interval: number }
+      series: Array<{ name: string; data: Array<number | null> }>
+      visualMap: Array<{ seriesIndex: number; pieces: Array<{ gte?: number; lt?: number }> }>
+    };
+    expect(option.yAxis).toMatchObject({ min: -100, max: 100, interval: 50 });
+    const names = option.series.map((s) => s.name);
+    expect(names.some((n) => n.includes('KTL'))).toBe(true);
+    expect(names.some((n) => n.includes('LSS'))).toBe(true);
+    // KTL 不再从图例/折线里消失
+    expect(option.series.find((s) => s.name.includes('KTL'))!.data).toEqual([41.3, 42.5]);
+    // LSB = 3 号序列，0 以上绿、以下红（不再整条健康绿）
+    const lsbMap = option.visualMap.find((v) => v.seriesIndex === 3)!;
+    expect(lsbMap.pieces.some((p) => p.gte === 0)).toBe(true);
+    expect(lsbMap.pieces.some((p) => p.lt === 0)).toBe(true);
+  });
+
+  it('近 7 天默认贴合最早有值日，不再左侧留 5 天空档', async () => {
+    getLearnerEvidence.mockResolvedValue({
+      items: [],
+      domain: [],
+      loadCurve: [
+        { date: dayKey(2), lss: 30, ktl: 40, lf: 20, lsb: 20 },
+        { date: dayKey(0), lss: 31, ktl: 41, lf: 21, lsb: 20 },
+      ],
+    });
+    const w = await mountLd([]);
+    const labels = (w.findComponent({ name: 'MkChart' }).props('option') as { xAxis: { data: string[] } }).xAxis.data;
+    // day-2 到 day0 共 3 个点；不是固定 7 天
+    expect(labels).toHaveLength(3);
+    expect(labels[0]).toBe(labelOf(dayKey(2)));
+    expect(labels[labels.length - 1]).toBe(labelOf(dayKey(0)));
+  });
+
   it('跨日模拟：曲线含真实今天之后的有值日时，轴末锚到最新模拟日而非截断在真实今天', async () => {
     getLearnerEvidence.mockResolvedValue({
       items: [],
@@ -641,6 +687,108 @@ describe('LearnerDetail 压力曲线 x 轴（B 案固定跨度：42/90 档真正
     expect(labels[labels.length - 1]).toBe(labelOf(dayKey(-7)));
     expect(labels).toContain(labelOf(dayKey(-3)));
     expect(labels).toContain(labelOf(dayKey(0)));
+  });
+});
+
+describe('证据时间线语义（2026-12-01）', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    routeQuery.tab = 'evidence';
+    getMemoryTraces.mockReset().mockResolvedValue([]);
+    vi.mocked(evidenceLowConfidence).mockImplementation((score: number) => Number(score) < 0.5);
+    listSessions.mockReset().mockResolvedValue({
+      data: {
+        data: {
+          items: [{
+            id: 's1',
+            topic: '细胞呼吸第3课',
+            subject: '生物',
+            status: 'completed',
+            startTime: '2026-11-30T10:00:00Z',
+            messageCount: 4,
+            progress: { milestoneIndex: 3, totalMilestones: 4 },
+          }],
+        },
+      },
+    });
+    getLearnerEvidence.mockReset().mockResolvedValue({
+      items: [{
+        type: 'evaluation',
+        score: 0.2,
+        signal: 'mastery',
+        detail: '低置信评估',
+        sessionId: 's1',
+        taskId: 'st_1796034490776_bhahy57_3_3',
+        happenedAt: '2026-11-30T10:05:00Z',
+      }],
+      domain: [{
+        type: 'path:created',
+        score: 1,
+        signal: 'incomplete',
+        detail: '路径 A',
+        happenedAt: '2026-11-30T09:00:00Z',
+      }],
+      loadCurve: [],
+      calibrationDetails: [],
+    });
+  });
+  afterEach(() => {
+    vi.mocked(evidenceLowConfidence).mockImplementation(() => false);
+  });
+
+  it('低置信事件不再绿「掌握」；只有教学事件有置信条；来源改课名不露内部 ID', async () => {
+    // mountLd 的入参会覆盖 listSessions mock，必须把课堂行从这里传进去
+    const w = await mountLd([{
+      id: 's1',
+      topic: '细胞呼吸第3课',
+      subject: '生物',
+      status: 'completed',
+      startTime: '2026-11-30T10:00:00Z',
+      messageCount: 4,
+      progress: { milestoneIndex: 3, totalMilestones: 4 },
+    }] as never);
+    await flushPromises();
+    const low = w.findAll('.ld-ev').find((row) => row.text().includes('低置信评估'))!;
+    expect(low.find('.ld-ev__signal').text()).toBe('待确认');
+    expect(low.find('.ld-ev__lack').exists()).toBe(true);
+    expect(low.find('.ld-ev__conf em').text()).toBe('置信 20%');
+    expect(low.text()).toContain('第 3 课 · 细胞呼吸第3课');
+    expect(low.text()).not.toContain('st_179603449');
+
+    const pathRow = w.findAll('.ld-ev').find((row) => row.text().includes('路径 A'))!;
+    // 路径创建/生成是过程完成度，不画掌握度置信条
+    expect(pathRow.find('.ld-ev__conf').exists()).toBe(false);
+    expect(pathRow.text()).not.toContain('100%');
+  });
+
+  it('反复困惑只保留发生 ≥2 次的记录', async () => {
+    const detailMock = vi.mocked(liveGetLearnerDetail as unknown as ReturnType<typeof vi.fn>);
+    const original = detailMock.getMockImplementation();
+    const knowledgeMemory = {
+      currentPath: { learningPathId: 'lp1', pathTitle: '测试路径', conceptStates: [] },
+      globalSignals: {},
+      globalBackground: {
+        conceptLedger: [],
+        reusableFoundations: [],
+        blockedFoundations: [],
+        recurringConfusions: [
+          { label: '只错一次', count: 1, pattern: '单次误解' },
+          { label: '反复错两次', count: 2, pattern: '反复误解' },
+        ],
+      },
+    };
+    detailMock.mockResolvedValue({
+      knowledgeMemory,
+      model: { name: '测试学习者', knowledgeMemory },
+    } as never);
+    try {
+      const w = await mountLd([]);
+      const card = w.findAll('.mk-card').find((c) => c.find('.mk-card__title').text() === '概念信号与背景')!;
+      expect(card.text()).toContain('反复错两次');
+      expect(card.text()).not.toContain('只错一次');
+    } finally {
+      if (original) detailMock.mockImplementation(original);
+    }
   });
 });
 
@@ -727,24 +875,44 @@ describe('LearnerDetail 路径视角（页级作用域开关）', () => {
     });
   });
 
-  it('选择器列出名下每条路径，当前路径被标出', async () => {
+  it('选择器列出名下每条路径，最近活跃路径被标出', async () => {
     const w = await mountLd([]);
     expect(w.find('#ld-scope-path').exists()).toBe(true);
     const opts = mkSelectLabels(w as never, '路径范围');
-    expect(opts[0]).toContain('测试路径');
-    expect(opts[0]).toContain('学习中'); // 路径域文案，不是全局字典的「进行中」
-    expect(opts[0]).toContain('当前');
-    expect(opts[1]).toContain('另一条路径');
-    expect(opts[1]).toContain('已下线');
-    expect(opts[1]).not.toContain('当前');
+    const current = opts.find((t) => t.includes('测试路径')) || '';
+    const other = opts.find((t) => t.includes('另一条路径')) || '';
+    expect(current).toContain('学习中'); // 路径域文案，不是全局字典的「进行中」
+    expect(current).toContain('最近活跃');
+    expect(other).toContain('已下线');
+    expect(other).not.toContain('最近活跃');
     // 选项按学习者收窄取得（不是拉全库再前端过滤）
     expect(listPaths).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1' }));
   });
 
-  it('不给「全部路径」档：学习者模型快照没有跨路径聚合口径（不传 pathId 是回落到当前路径）', async () => {
+  it('证据/图谱/教学会话提供「全部路径」档（2026-11-30）', async () => {
+    const w = await mountLd([]);
+    const texts = mkSelectLabels(w as never, '路径范围');
+    expect(texts[0]).toBe('全部路径');
+  });
+
+  it('概览不提供「全部路径」档：概览左栏只读单条路径', async () => {
+    routeQuery.tab = 'overview';
     const w = await mountLd([]);
     const texts = mkSelectLabels(w as never, '路径范围');
     expect(texts.some((t) => t.includes('全部路径'))).toBe(false);
+    routeQuery.tab = 'sessions';
+  });
+
+  it('「全部路径」跨路径取数；回到概览自动复位到最近活跃路径', async () => {
+    const w = await mountLd([]);
+    await chooseMkSelect(w as never, '路径范围', '__all_paths__');
+    await flushPromises();
+    // pathId 缺省 = 跨全部路径，不是回落到当前路径
+    const allArgs = listSessions.mock.lastCall?.[0] as { pathId?: string };
+    expect(allArgs.pathId).toBeUndefined();
+    await w.find('#ld-tab-overview').trigger('click');
+    await flushPromises();
+    expect(listSessions).toHaveBeenLastCalledWith(expect.objectContaining({ pathId: 'lp1' }));
   });
 
   it('默认作用域 = 该学习者的当前路径（与改动前行为一致）', async () => {
@@ -785,7 +953,7 @@ describe('LearnerDetail 路径视角（页级作用域开关）', () => {
     expect(meta.attributes('title')).not.toContain('同序号里程碑会合到同一档');
   });
 
-  it('切到非当前路径后，「· 当前」标记仍留在该学习者自己的当前路径上', async () => {
+  it('切到非当前路径后，「· 最近活跃」标记仍留在该学习者自己的最近路径上', async () => {
     const detailMock = vi.mocked(liveGetLearnerDetail as unknown as ReturnType<typeof vi.fn>);
     const original = detailMock.getMockImplementation();
     // 按路径取值时快照的 currentPath 就是所选路径（后端语义）——用它暴露「拿 currentPath 判当前」这种错法
@@ -808,8 +976,8 @@ describe('LearnerDetail 路径视角（页级作用域开关）', () => {
       await chooseMkSelect(w as never, '路径范围', 'lp2');
       await flushPromises();
       const opts = mkSelectLabels(w as never, '路径范围');
-      expect(opts[0]).toContain('· 当前');
-      expect(opts[1]).not.toContain('· 当前');
+      expect(opts.find((t) => t.includes('测试路径'))).toContain('· 最近活跃');
+      expect(opts.find((t) => t.includes('另一条路径'))).not.toContain('最近活跃');
       // 读数也必须说这是「所选路径」而不是「当前路径」
       expect(w.find('#ld-panel-sessions .mk-card__meta').text()).toContain('路径 另一条路径');
     } finally {
@@ -1025,12 +1193,51 @@ describe('LearnerDetail 进度卡路径状态徽章（P1-1）', () => {
     detailMock.mockResolvedValue(zeroProgressDetail() as never);
     try {
       const w = await mountLd([]);
-      const card = w.findAll('.mk-card').find((c) => c.find('.mk-card__title').text() === '当前进度');
-      expect(card, '当前进度卡应存在').toBeTruthy();
+      const card = w.findAll('.mk-card').find((c) => c.find('.mk-card__title').text() === '路径进度');
+      expect(card, '路径进度卡应存在').toBeTruthy();
       const badge = card!.find('.mk-badge');
       expect(badge.text()).toBe('学习中');
       expect(badge.classes()).toContain('mk-badge--ok');
       expect(badge.attributes('title')).toBe('路径状态：学习中');
+      w.unmount();
+    } finally {
+      if (origDetail) detailMock.mockImplementation(origDetail);
+      routeQuery.tab = 'sessions';
+    }
+  });
+
+  it('100% 且仍在学习中：百分比旁标注已生成任务与阶段分母，说明不是全部课程学完', async () => {
+    const detailMock = vi.mocked(liveGetLearnerDetail);
+    const origDetail = detailMock.getMockImplementation();
+    setActivePinia(createPinia());
+    routeQuery.tab = 'overview';
+    listSessions.mockReset().mockResolvedValue({ data: { data: { items: [] } } });
+    listPaths.mockReset().mockResolvedValue({
+      data: { data: { paths: [{ id: 'lp1', title: '测试路径', status: 'active', updatedAt: '2026-10-14T00:00:00Z' }] } },
+    });
+    detailMock.mockResolvedValue({
+      model: {
+        name: '测试学习者',
+        knowledgeMemory: {
+          currentPath: {
+            learningPathId: 'lp1',
+            pathTitle: '测试路径',
+            progress: { totalTasks: 11, completedTasks: 11, totalMilestones: 4, completedMilestones: 3 },
+            conceptStates: [],
+          },
+          globalSignals: {},
+        },
+      },
+    } as never);
+    try {
+      const w = await mountLd([]);
+      const card = w.findAll('.mk-card').find((c) => c.find('.mk-card__title').text() === '路径进度');
+      expect(card, '路径进度卡应存在').toBeTruthy();
+      const note = card!.find('.ld-progress__note');
+      expect(note.exists()).toBe(true);
+      expect(note.text()).toContain('已生成任务 11/11');
+      expect(note.text()).toContain('阶段 3/4');
+      expect(note.attributes('title')).toContain('不是全部课程学完');
       w.unmount();
     } finally {
       if (origDetail) detailMock.mockImplementation(origDetail);
@@ -1048,7 +1255,7 @@ describe('LearnerDetail 进度卡路径状态徽章（P1-1）', () => {
     detailMock.mockResolvedValue(zeroProgressDetail() as never);
     try {
       const w = await mountLd([]);
-      const card = w.findAll('.mk-card').find((c) => c.find('.mk-card__title').text() === '当前进度');
+      const card = w.findAll('.mk-card').find((c) => c.find('.mk-card__title').text() === '路径进度');
       expect(card!.find('.mk-badge').text()).toBe('未开始');
       w.unmount();
     } finally {
@@ -1102,8 +1309,8 @@ describe('LearnerDetail 已下线兜底路径（user_sim19 回归）', () => {
     detailMock.mockResolvedValue(archivedDetail() as never);
     try {
       const w = await mountLd([]);
-      const card = w.findAll('.mk-card').find((c) => c.find('.mk-card__title').text() === '当前进度');
-      expect(card, '当前进度卡应存在').toBeTruthy();
+      const card = w.findAll('.mk-card').find((c) => c.find('.mk-card__title').text() === '路径进度');
+      expect(card, '路径进度卡应存在').toBeTruthy();
       // 徽章：真实状态 archived → 「已下线」，不得误读成「进行中/学习中」
       const badge = card!.find('.mk-badge');
       expect(badge.text()).toBe('已下线');
@@ -1153,7 +1360,8 @@ describe('LearnerDetail 概念卡作用域与分档名（P1-2）', () => {
           { label: '变量', masteryScore: 0.9 },
           { label: '递归', masteryScore: 0.6 },
           { label: '闭包', masteryScore: 0.3 },
-          { label: '生成器', masteryScore: 0 },
+          // score=0 是「无有效信号」哨兵；即便 familiarity 写了 fragile 也不能透出 stability
+          { label: '生成器', masteryScore: 0, familiarity: 'fragile', extractionCount: 3 },
         ],
       },
     };
@@ -1182,6 +1390,11 @@ describe('LearnerDetail 概念卡作用域与分档名（P1-2）', () => {
       expect(meta).not.toContain('当前路径');
       // 2026-11-29 文案重设计：口径解释（按学习者统计）移到 title 悬停
       expect(card!.find('.mk-card__meta').attributes('title')).toContain('按学习者统计');
+      // 2026-11-30：结论行下补极简分段掌握条，四档比例与结论同源
+      const bar = card!.find('.ld-conceptbar');
+      expect(bar.exists()).toBe(true);
+      expect(bar.findAll('.ld-conceptbar__seg').length).toBeGreaterThan(0);
+      expect(bar.attributes('aria-label')).toContain('概念掌握分布');
       w.unmount();
     } finally {
       if (origDetail) detailMock.mockImplementation(origDetail);
@@ -1205,17 +1418,16 @@ describe('LearnerDetail 概念卡作用域与分档名（P1-2）', () => {
       expect(meta).toContain('跨全部路径');
       // 2026-11-29 文案重设计：口径解释（按学习者统计）移到 title 悬停
       expect(card!.find('.mk-card__meta').attributes('title')).toContain('按学习者统计');
+      // 2026-12-01：0 档不再占列，只渲染有概念的四档
       expect(card!.findAll('.ld-sig-tier strong').map((s) => s.text())).toEqual([
         '已掌握 1',
         '进行中 1',
         '记忆偏弱 1',
         '待学习 1',
-        '不在概念清单 0',
       ]);
-      // 2026-11-11 P1：进行中独占一行；0 状态收成紧凑读数，不再占整列空位。
+      // 2026-11-11 P1：进行中独占一行；0 状态整档隐藏。
       expect(card!.findAll('.ld-sig-tier--wide').map((t) => t.find('strong').text())).toEqual(['进行中 1']);
-      expect(card!.findAll('.ld-sig-tier--zero').map((t) => t.text())).toEqual(['不在概念清单 0']);
-      expect(card!.find('.ld-sig-tier__none').exists()).toBe(false);
+      expect(card!.findAll('.ld-sig-tier--zero').length).toBe(0);
       w.unmount();
     } finally {
       if (origDetail) detailMock.mockImplementation(origDetail);
@@ -1248,7 +1460,8 @@ describe('LearnerDetail 概念卡作用域与分档名（P1-2）', () => {
           { label: '变量', masteryScore: 0.9 },
           { label: '递归', masteryScore: 0.6 },
           { label: '闭包', masteryScore: 0.3 },
-          { label: '生成器', masteryScore: 0 },
+          // score=0 是「无有效信号」哨兵；即便 familiarity 写了 fragile 也不能透出 stability
+          { label: '生成器', masteryScore: 0, familiarity: 'fragile', extractionCount: 3 },
         ],
       },
     };
@@ -1265,7 +1478,9 @@ describe('LearnerDetail 概念卡作用域与分档名（P1-2）', () => {
             { id: 'n2', label: '递归', level: 'kc', masteryScore: 0.85, stability: 'stable', extractionCount: 1 },
             { id: 'n3', label: '闭包', level: 'kc', masteryScore: 0.85, stability: 'stable', extractionCount: 1 },
             { id: 'n4', label: '生成器', level: 'kc', masteryScore: 0.85, stability: 'stable', extractionCount: 1 },
-            { id: 'n5', label: '尚未教学的组成部分', level: 'kc', masteryScore: null, stability: null, extractionCount: 0 },
+            // 图谱接口对没进台账的节点也可能自带 masteryScore/stable；视图必须一律压成 null，
+            // 否则图例会报「已掌握 5」，与台账的 3 个打架。
+            { id: 'n5', label: '尚未教学的组成部分', level: 'kc', masteryScore: 0.85, stability: 'stable', extractionCount: 1 },
           ],
           edges: [],
           meta: { nodeCount: 5, edgeCount: 0, totalConcepts: 5, truncated: false, paths: [] },
@@ -1277,13 +1492,20 @@ describe('LearnerDetail 概念卡作用域与分档名（P1-2）', () => {
       await flushPromises();
       await nextTick();
       const graph = w.findComponent({ name: 'MkGraphExplorer' });
-      const nodes = graph.props('nodes') as Array<{ label: string; masteryScore: number | null; stability: string | null }>;
+      const nodes = graph.props('nodes') as Array<{ label: string; masteryScore: number | null; stability: string | null; extractionCount?: number }>;
       const byLabel = new Map(nodes.map((n) => [n.label, n]));
       expect(byLabel.get('变量')!.masteryScore).toBe(0.9);
       expect(byLabel.get('递归')!.masteryScore).toBe(0.6);
       expect(byLabel.get('递归')!.stability).toBeNull();
       expect(byLabel.get('闭包')!.masteryScore).toBe(0.3);
       expect(byLabel.get('生成器')!.masteryScore).toBeNull();
+      expect(byLabel.get('生成器')!.stability).toBeNull();
+      expect(byLabel.get('生成器')!.extractionCount).toBe(0);
+      // 台账没有的节点：即使图谱接口给了 0.85/stable，也必须显示为未测量
+      expect(byLabel.get('尚未教学的组成部分')!.masteryScore).toBeNull();
+      expect(byLabel.get('尚未教学的组成部分')!.stability).toBeNull();
+      // extractionCount>0 会让 graphSemantics 把它当「真测过 0 分」，必须一并归零
+      expect(byLabel.get('尚未教学的组成部分')!.extractionCount).toBe(0);
       expect(w.text()).toContain('其中 1 个未进入教学');
       w.unmount();
     } finally {
@@ -1632,9 +1854,11 @@ describe('LearnerDetail 概览：目标对话副行 + 取值参考小问号', ()
       expect(items.length).toBe(4);
       expect(items.map((i) => i.text()).join(' | ')).toContain('参考');
       expect(help.attributes('open')).toBeUndefined();
-      // 行内不再常驻参考文字
+      // 行内不再常驻参考文字；2×2 指标格不再有进度条（LSB 负数不能画成正向条）
       expect(w.find('.ld-lsm__hint').exists()).toBe(false);
-      expect(w.findAll('.ld-lsm__row').length).toBe(4);
+      expect(w.findAll('.ld-lsm__cell').length).toBe(4);
+      expect(w.find('.ld-lsm__track').exists()).toBe(false);
+      expect(w.text()).toContain('学习状态汇总');
     } finally {
       if (original) detailMock.mockImplementation(original);
     }
@@ -1698,7 +1922,7 @@ describe('LearnerDetail 多路径作用域：概念与叙述按路径收窄', ()
       expect(text).not.toContain('闭包');
       // 四档：变量→已掌握、递归→进行中、另一条路径的闭包被排除
       expect(card!.findAll('.ld-sig-tier strong').map((s) => s.text())).toEqual([
-        '已掌握 1', '进行中 1', '记忆偏弱 0', '待学习 0', '不在概念清单 0',
+        '已掌握 1', '进行中 1',
       ]);
       // 概念密度表同样只剩 2 行
       expect(w.findAll('#ld-panel-evidence .ld-bar:not(.ld-bar--head)').length).toBe(2);
@@ -1964,7 +2188,7 @@ describe('LearnerDetail 概览：学习路径卡片组', () => {
     routeQuery.tab = 'sessions';
   });
 
-  it('列出名下每条路径的里程碑/任务/百分比，当前路径带「当前」标识', async () => {
+  it('列出名下每条路径的里程碑/任务/百分比，最近路径带浅灰「最近活跃」标识', async () => {
     const w = await mountLd([]);
     const cards = w.findAll('.ld-pathcard');
     expect(cards.length).toBe(2);
@@ -1974,14 +2198,17 @@ describe('LearnerDetail 概览：学习路径卡片组', () => {
     expect(first).toContain('任务 4/10');
     expect(first).toContain('完成 40%');
     expect(first).toContain('学习中');
-    expect(first).toContain('当前');
+    expect(first).toContain('最近活跃');
+    // 实心蓝高亮只留给正在查看的路径；「最近活跃」不再是蓝框/蓝底
+    expect(cards[0].classes()).toContain('ld-pathcard--selected')
+    expect(cards[0].find('.ld-pathcard__recent').exists()).toBe(true)
     const second = cards[1].text();
     expect(second).toContain('另一条路径');
     expect(second).toContain('里程碑 5/5');
     expect(second).toContain('任务 20/20');
     expect(second).toContain('完成 100%');
     expect(second).toContain('已下线');
-    expect(second).not.toContain('当前');
+    expect(second).not.toContain('最近活跃');
     w.unmount();
   });
 

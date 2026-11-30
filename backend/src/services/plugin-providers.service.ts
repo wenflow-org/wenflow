@@ -141,7 +141,6 @@ function isConfigured(pluginId: PluginConfigId, provider: PluginProviderDef): bo
       return Boolean(key);
     case 'decision':
       if (provider.id === 'custom') return Boolean(field('url'));
-      if (provider.id === 'cloudflare') return Boolean(key && field('accountId'));
       return Boolean(key && field('url'));
     case 'image':
       return Boolean(key && field('endpoint'));
@@ -171,7 +170,7 @@ async function resolveSecret(pluginId: PluginConfigId, provider: PluginProviderD
       keyHint: envKey.length >= 8 ? `····${envKey.slice(-4)}` : null,
     };
   }
-  // opencode 这类无需密钥的 provider 用目录默认值（public）也算可用
+  // 目录里声明了密钥默认值的 provider（当前没有）按默认值视为可用
   return { apiKey: secretField.fallback || '', keySource: 'none', keyHint: null };
 }
 

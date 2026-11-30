@@ -123,13 +123,15 @@
             <td>
               <div class="mk-actions">
                 <button v-if="r.status !== 'published'" type="button" class="mk-link" :disabled="r.busy" @click="publish(r)">发布</button>
-                <button v-if="r.status === 'published'" type="button" class="mk-link mk-link--danger" :disabled="r.busy" @click="archive(r)">下线</button>
                 <button type="button" class="mk-link" :disabled="r.busy" @click="openEdit(r)">编辑</button>
                 <div class="mk-menu">
                   <!-- aria-expanded 按行判定（审核 #168）：menuOpen 是 useRowMenu 的全局布尔，
                        任一行开菜单其余行都报 expanded=true；openMenu 才是「本行是否开」 -->
                   <button type="button" class="mk-menu__btn" aria-label="更多操作" aria-haspopup="menu" :aria-expanded="openMenu === r.id" @click.stop="toggleMenu(r.id)">⋯</button>
                   <div v-if="openMenu === r.id" class="mk-menu__pop" role="menu" aria-label="更多操作" :style="popStyle" @click.stop>
+                    <!-- 2026-11-30：非破坏性高频操作平铺（发布 / 编辑），下线与删除收进 ⋯；
+                         不再把红色「下线」放在「编辑」左边，降低误触。 -->
+                    <button v-if="r.status === 'published'" type="button" class="mk-menu__item mk-menu__item--danger" role="menuitem" :disabled="r.busy" @click="menuArchive(r)">下线</button>
                     <button type="button" class="mk-menu__item mk-menu__item--danger" role="menuitem" :disabled="r.busy" @click="menuRemove(r)">删除</button>
                   </div>
                 </div>
@@ -177,7 +179,7 @@
           <label class="mk-field" :class="{ 'mk-field--error': errors.title }">
             <span class="mk-field__label">标题 <em class="mk-field__req">*</em></span>
             <input v-model="form.title" class="mk-field__input" placeholder="例如：系统维护通知" maxlength="100" />
-            <span class="mk-field__hint">{{ form.title.length }} / 100 字</span>
+            <span class="mk-field__hint">{{ form.title.trim().length }} / 100 字</span>
             <span v-if="errors.title" class="mk-field__err">{{ errors.title }}</span>
           </label>
           <label class="mk-field">
@@ -213,7 +215,7 @@
                 {{ a.label }}
               </button>
             </div>
-            <span class="mk-field__hint" title="运维、巡检、内部变更建议选「仅管理员」：学习者端横幅不会展示这条。">仅管理员：学习者端不展示</span>
+            <span v-if="form.audience === 'admin'" class="mk-field__hint" title="运维、巡检、内部变更建议选「仅管理员」：学习者端横幅不会展示这条。">仅管理员：学习者端不展示</span>
           </label>
           <label class="mk-field" :class="{ 'mk-field--error': errors.body }">
             <span class="mk-field__label">正文 <em class="mk-field__req">*</em></span>
@@ -297,10 +299,8 @@ import MkDateTime from '@/components/mk/MkDateTime.vue'
 import Pagination from './Pagination.vue'
 import { Megaphone } from 'lucide-vue-next'
 
-/** 嵌入模式：作为「通知与公告」页「公告」tab 渲染（仅去掉外层壳，状态条/新建/编辑弹窗保留）。
-    count 事件：公告总数上报（宿主「公告 N」徽章；embedded 才消费） */
+/** 嵌入模式：作为「通知与公告」页「公告」tab 渲染（仅去掉外层壳，状态条/新建/编辑弹窗保留）。 */
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
-const emit = defineEmits<{ (e: 'count', total: number): void }>()
 
 interface Row {
   id: string
@@ -457,17 +457,16 @@ const activeCount = computed(
   () => rows.value.filter((r) => r.status === 'published' && (!r.expiresAt || new Date(r.expiresAt).getTime() > Date.now())).length
 )
 const draftCount = computed(() => rows.value.filter((r) => r.status === 'draft').length)
-/** 宿主域计数徽章（embedded 才消费）：只报草稿数——角标位被读作待办量，
-    全部公告数在列表卡头自报。与运营待办的「草稿公告」同源。 */
-watch([draftCount, liveAnnouncements], () => {
-  emit('count', draftCount.value)
-}, { immediate: true })
 const archivedCount = computed(() => rows.value.filter((r) => r.status === 'archived').length)
 
 /* 操作 */
 const { openMenu, toggleMenu, closeMenu, popStyle } = useRowMenu()
 
 /** 菜单项执行：先关菜单再执行（避免菜单残留） */
+function menuArchive(r: Row) {
+  closeMenu()
+  void archive(r)
+}
 function menuRemove(r: Row) {
   closeMenu()
   void remove(r)

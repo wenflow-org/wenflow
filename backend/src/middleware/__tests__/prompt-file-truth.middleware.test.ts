@@ -64,7 +64,7 @@ describe('Prompt File-as-Truth mutation guards', () => {
     expect(next).toHaveBeenCalledTimes(1)
   })
 
-  it.each(['/eval-cases', '/run-eval'])('保留评测操作 %s', path => {
+  it.each(['/run-eval'])('保留评测操作 %s', path => {
     const next = jest.fn()
     rejectPromptOpsRuntimeMutation({ method: 'POST', path } as any, createResponse(), next)
     expect(next).toHaveBeenCalledTimes(1)

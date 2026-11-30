@@ -74,7 +74,7 @@
           <thead>
             <tr>
               <th scope="col">通知</th>
-              <th scope="col">接收用户</th>
+              <th scope="col">学习者</th>
               <th scope="col">类型</th>
               <th
                 scope="col"
@@ -235,18 +235,18 @@
                   :class="{ 'mk-pill--active': form.scope === 'all' }"
                   :aria-pressed="form.scope === 'all'"
                   @click="form.scope = 'all'"
-                >全体学习者（不含管理员）</button>
+                >全体学习者</button>
                 <button
                   type="button"
                   class="mk-pill"
                   :class="{ 'mk-pill--active': form.scope === 'user' }"
                   :aria-pressed="form.scope === 'user'"
                   @click="form.scope = 'user'"
-                >定向用户</button>
+                >定向学习者</button>
               </div>
             </div>
             <div v-if="form.scope === 'user'" class="mk-field">
-              <span class="mk-field__label">选择用户</span>
+              <span class="mk-field__label">选择学习者</span>
               <input v-model="targetSearch" class="mk-field__input" placeholder="搜索姓名 / 邮箱" @input="searchTarget" />
               <div v-if="targetResults.length" class="nt-candidates">
                 <button
@@ -261,7 +261,7 @@
                   <span class="mk-cell-sub" :title="u.email">{{ u.email }}</span>
                 </button>
               </div>
-              <p v-else-if="targetSearched" class="nt-none">没有匹配用户</p>
+              <p v-else-if="targetSearched" class="nt-none">没有匹配学习者</p>
             </div>
             <div v-if="sendError" class="mk-alert" role="alert">{{ sendError }}</div>
           </div>
@@ -296,10 +296,8 @@ import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkSelect from '@/components/mk/MkSelect.vue'
 import Pagination from './Pagination.vue'
 
-/** 嵌入模式：作为「通知与公告」页「站内通知」tab 渲染（仅去掉外层壳，状态条/发送弹窗保留）。
-    count 事件：通知总数上报（宿主「通知 N」徽章；embedded 才消费） */
+/** 嵌入模式：作为「通知与公告」页「站内通知」tab 渲染（仅去掉外层壳，状态条/发送弹窗保留）。 */
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
-const emit = defineEmits<{ (e: 'count', total: number): void }>()
 
 interface NotifRow {
   id: string
@@ -318,7 +316,7 @@ const items = ref<NotifRow[]>([])
 const total = ref(0)
 const unreadTotal = ref(0)
 const page = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(15)
 const loading = ref(false)
 const failed = ref(false)
 const kindFilter = ref('')
@@ -459,8 +457,6 @@ async function reload() {
     items.value = (body.items || []).map((n: NotifRow) => ({ ...n, busy: false }))
     total.value = body.pagination?.total ?? items.value.length
     unreadTotal.value = body.unreadTotal ?? 0
-    // 角标只报未读（待办量），总数在卡头/分页器自报
-    emit('count', unreadTotal.value)
   } catch (e) {
     failed.value = true
   } finally {
@@ -492,7 +488,7 @@ async function markRead(n: NotifRow) {
     n.isRead = true
     unreadTotal.value = Math.max(0, unreadTotal.value - 1)
     toast.success('已标记为已读')
-    // 写后重取：徽标计数由 reload() 内的 emit('count') 上报
+    // 写后重取：让卡头「共 N / 未读 N」与分页计数归位
     void reload()
   } catch (e) {
     toast.error(`标记已读失败：${errMsg(e)}`)
@@ -523,8 +519,7 @@ async function remove(n: NotifRow) {
     total.value = Math.max(0, total.value - 1)
     if (!n.isRead) unreadTotal.value = Math.max(0, unreadTotal.value - 1)
     toast.success('通知已删除')
-    // 写后重取（#12）：徽标「站内通知 N」由 reload() 内的 emit('count') 上报，
-    // 本地删行不发上报——重跑列表加载器让计数归位并重新上报宿主。
+    // 写后重取（#12）：重跑列表加载器让卡头计数归位（本地删行不重算 unreadTotal 之外的派生值）。
     void reload()
     doneConfirm()
   } catch (e) {
@@ -567,7 +562,7 @@ const initialSend = ref({ ...form.value, targetId: '' })
 /** 发送弹窗的类型下拉（文案与旧原生 select 逐字一致） */
 const NOTIFICATION_KIND_OPTIONS = [
   { value: 'system', label: '系统通知' },
-  { value: 'announcement', label: '公告提醒（站内信）' },
+  { value: 'announcement', label: '公告提醒' },
   { value: 'achievement', label: '成就' }
 ]
 const errors = ref<{ title?: string }>({})
@@ -633,7 +628,7 @@ async function confirmSend() {
     void nextTick(() => panelRef.value?.querySelector<HTMLElement>('.mk-field--error input')?.focus())
     return
   }
-  if (form.value.scope === 'user' && !targetId.value) { sendError.value = '定向发送请选择用户'; return }
+  if (form.value.scope === 'user' && !targetId.value) { sendError.value = '定向发送请选择学习者'; return }
   sending.value = true
   try {
     const res = await adminNotificationsApi.send({
@@ -645,7 +640,7 @@ async function confirmSend() {
     })
     const data = res.data?.data ?? {}
     sendOpen.value = false
-    toast.success(`已发送给 ${data.sent ?? 0} 名用户`)
+    toast.success(`已发送给 ${data.sent ?? 0} 名学习者`)
     void reload()
   } catch (e) {
     sendError.value = errMsg(e)

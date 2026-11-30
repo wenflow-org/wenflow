@@ -12,11 +12,14 @@
 
 import 'dotenv/config';
 import { decide, isDecisionConfigured, resolveDecisionProviderOrder } from '../services/decision';
+import { loadPluginProviderConfig } from '../services/plugin-providers.service';
 
 async function main(): Promise<void> {
+  // 插件页保存的密钥在 system.db 密文表里；独立脚本不会经过服务启动的预加载。
+  await loadPluginProviderConfig();
   if (!isDecisionConfigured()) {
     console.error(
-      '[decision:check] 未配置任何 provider（需要 DASHSCOPE_API_KEY；或 CF_ACCOUNT_ID+CF_TOKEN、DECISION_CUSTOM_URL；' +
+      '[decision:check] 未配置任何 provider（需要 STARTLUX_DECISION_API_KEY；或 DECISION_CUSTOM_URL；' +
         '当前顺序 ' + resolveDecisionProviderOrder().join(',') + '）'
     );
     process.exitCode = 1;

@@ -6,7 +6,7 @@
  *   2. 已删端点（agent-fields / recent-call-samples / prompt-schema / sync / recompile / source /
  *      compile-info——二级编译 2026-09 退役）
  *      已从路由中移除 → 请求 404（防"删了又挂回来"回归）
- *   3. 关键端点基本行为：agent-overview 返回三源概览、eval-cases 列表返回空数组
+ *   3. 关键端点基本行为：agent-overview 返回三源概览
  */
 
 import express from 'express'
@@ -15,8 +15,6 @@ import type { Server } from 'http'
 const mockLoadAllPromptFiles = jest.fn()
 const mockAgentPromptsFindMany = jest.fn()
 const mockAgentPromptsFindFirst = jest.fn()
-const mockEvalCasesFindMany = jest.fn()
-const mockEvalRunsFindMany = jest.fn()
 const mockResolveRuntimeContracts = jest.fn()
 const mockExecuteSkill = jest.fn()
 
@@ -34,12 +32,6 @@ jest.mock('../../config/system-database', () => ({
       findMany: (...args: unknown[]) => mockAgentPromptsFindMany(...args),
       findFirst: (...args: unknown[]) => mockAgentPromptsFindFirst(...args),
       groupBy: jest.fn().mockResolvedValue([]),
-    },
-    prompt_eval_cases: {
-      findMany: (...args: unknown[]) => mockEvalCasesFindMany(...args),
-    },
-    prompt_eval_runs: {
-      findMany: (...args: unknown[]) => mockEvalRunsFindMany(...args),
     },
   },
 }))
@@ -118,13 +110,7 @@ const KEPT_ENDPOINTS = [
   ['GET', '/api/admin/prompt-ops/skill-rules-overview'],
   ['GET', '/api/admin/prompt-ops/sandbox-view'],
   ['GET', '/api/admin/prompt-ops/protocol-view'],
-  ['GET', '/api/admin/prompt-ops/eval-cases'],
-  ['POST', '/api/admin/prompt-ops/eval-cases'],
-  ['PUT', '/api/admin/prompt-ops/eval-cases/eval-1'],
-  ['DELETE', '/api/admin/prompt-ops/eval-cases/eval-1'],
   ['POST', '/api/admin/prompt-ops/run-eval'],
-  ['GET', '/api/admin/prompt-ops/eval-runs'],
-  ['GET', '/api/admin/prompt-ops/eval-runs/run-1'],
   ['GET', '/api/admin/prompt-ops/skill-catalog'],
 ] as const
 
@@ -138,6 +124,13 @@ const DELETED_ENDPOINTS = [
   ['PUT', '/api/admin/prompt-ops/goal-conversation/source'],
   // 二级编译 2026-09 退役：prompt 调整统一走 v4 确定性编译（core.yaml → md → DB 镜像）
   ['GET', '/api/admin/prompt-ops/goal-conversation/compile-info'],
+  // eval-case CRUD 与运行记录查询 2026-11 退役：前端已无入口，评估仅保留 run-eval
+  ['GET', '/api/admin/prompt-ops/eval-cases'],
+  ['POST', '/api/admin/prompt-ops/eval-cases'],
+  ['PUT', '/api/admin/prompt-ops/eval-cases/eval-1'],
+  ['DELETE', '/api/admin/prompt-ops/eval-cases/eval-1'],
+  ['GET', '/api/admin/prompt-ops/eval-runs'],
+  ['GET', '/api/admin/prompt-ops/eval-runs/run-1'],
 ] as const
 
 describe('admin prompt-ops 路由冒烟', () => {
@@ -146,8 +139,6 @@ describe('admin prompt-ops 路由冒烟', () => {
     mockLoadAllPromptFiles.mockReturnValue([])
     mockAgentPromptsFindMany.mockResolvedValue([])
     mockAgentPromptsFindFirst.mockResolvedValue(null)
-    mockEvalCasesFindMany.mockResolvedValue([])
-    mockEvalRunsFindMany.mockResolvedValue([])
     mockResolveRuntimeContracts.mockResolvedValue(new Map())
     mockExecuteSkill.mockResolvedValue({})
   })
@@ -171,7 +162,7 @@ describe('admin prompt-ops 路由冒烟', () => {
   })
 
   describe('已删端点移除（404）', () => {
-    it('agent-fields / recent-call-samples / prompt-schema / sync / recompile / source 均返回 404', async () => {
+    it('已退役端点（含 eval-case CRUD / eval-runs）均返回 404', async () => {
       const app = express()
       app.use(express.json())
       app.use('/api/admin/prompt-ops', adminAccessRestrictMiddleware, adminAuthMiddleware, router)
@@ -217,36 +208,6 @@ describe('admin prompt-ops 路由冒烟', () => {
         expect(body.success).toBe(true)
         expect(body.data.summary).toBeDefined()
         expect(Array.isArray(body.data.items)).toBe(true)
-      })
-    })
-
-    it('GET /eval-cases 返回评估用例列表', async () => {
-      mockEvalCasesFindMany.mockResolvedValue([
-        {
-          id: 'eval-1',
-          agentId: 'goal-conversation',
-          name: '用例 A',
-          messagesJson: '[]',
-          enabled: true,
-          useCount: 3,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-      ])
-
-      const app = express()
-      app.use(express.json())
-      app.use('/api/admin/prompt-ops', adminAccessRestrictMiddleware, adminAuthMiddleware, router)
-      app.use((_req: express.Request, res: express.Response) => res.status(404).json({ success: false }))
-
-      await withServer(app, async (baseUrl) => {
-        const response = await fetch(`${baseUrl}/api/admin/prompt-ops/eval-cases`, {
-          headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
-        })
-        expect(response.status).toBe(200)
-        const body = (await response.json()) as { success: boolean; data: unknown }
-        expect(body.success).toBe(true)
-        expect(body.data).toBeDefined()
       })
     })
   })

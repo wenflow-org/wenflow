@@ -597,10 +597,14 @@ const selected = ref<string[]>([])
 const batchBusy = ref(false)
 /* 表头全选 = 当前页全选（2026-10-11 用户拍板：跨页全量勾选对批量删除这类动作太易误伤）。
    再点一次只清当前页；跨页仍可手动逐个勾（selected 保留），批量条据此标注未显示页行数。 */
-/** 当前账号不参与批量操作（2026-11-02 评审：自己这一行也能勾进批量删除，界面上没有任何置灰提示） */
+/** 当前账号 / 虚拟 / 测试账号不参与批量操作（2026-11-02 评审：自己这一行也能勾进批量删除，
+    界面上没有任何置灰提示；2026-11-30：测试账号此前虽不可勾选，却仍被表头全选算作「已全选」，
+    出现「6 行只勾 4 行、表头还是 ✓」的观感冲突）。 */
 const pageSelectable = computed(() => paged.value.filter((u) => !isNonRealAccount(u) && !u.deleted && !isSelf(u)))
-const allChecked = computed(() => pageSelectable.value.length > 0 && pageSelectable.value.every((u) => selected.value.includes(u.id)))
-const headerIndeterminate = computed(() => !allChecked.value && pageSelectable.value.some((u) => selected.value.includes(u.id)))
+/* 表头勾选态按「当前页所有可见行」判断：只要还有不可勾选的行未被选中，就只能是半选。
+   不能只看 pageSelectable——那会把「测试/自己/已删除」行当成不存在，让全选框骗过眼睛。 */
+const allChecked = computed(() => paged.value.length > 0 && paged.value.every((u) => selected.value.includes(u.id)))
+const headerIndeterminate = computed(() => !allChecked.value && paged.value.some((u) => selected.value.includes(u.id)))
 /** 审核 #13（2026-10-06）：已选中但不在当前页的条数——手动跨页勾选时，
     批量条据此如实标注「含未显示页 N 行」 */
 const selectedOffPage = computed(() => {

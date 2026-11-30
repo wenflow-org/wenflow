@@ -103,15 +103,17 @@ describe('记忆与调度：合并为单一页签', () => {
 })
 
 describe('证据页纵向压缩', () => {
-  it('可复用基础 / 被阻塞基础 / 反复困惑 三列并排（grid repeat(3, minmax(0,1fr))）', () => {
+  it('可复用基础 / 被阻塞基础 / 反复困惑 三列自适应，空列不再占位', () => {
     expect(template).toMatch(/class="ld-sig-cols"/)
-    expect(Source).toMatch(/\.ld-sig-cols \{[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/)
+    expect(Source).toMatch(/\.ld-sig-cols \{[^}]*grid-template-columns: repeat\(auto-fit, minmax\(220px, 1fr\)\)/)
   })
 
-  it('三项诊断列表各自限高 260px 内滚', () => {
-    expect(Source).toMatch(/\.ld-sig-col__list \{[^}]*max-height: 260px;[^}]*overflow-y: auto/)
-    // 三列都挂了该限高类
-    expect((template.match(/ld-fnd[^"]*ld-sig-col__list|ld-sig-col__list/g) || []).length).toBeGreaterThanOrEqual(3)
+  it('三项诊断预览 5 条不截断，展开全部后才 260px 内滚', () => {
+    expect(Source).toMatch(/\.ld-sig-col__list \{[^}]*max-height: none;[^}]*overflow: visible/)
+    expect(Source).toMatch(/\.ld-sig-col__list--expanded \{[^}]*max-height: 260px;[^}]*overflow-y: auto/)
+    // 三列都挂了预览/展开类
+    expect((template.match(/ld-sig-col__list/g) || []).length).toBeGreaterThanOrEqual(3)
+    expect((template.match(/ld-sig-col__list--expanded/g) || []).length).toBe(3)
   })
 
   it('证据时间线卡顶为 .mk-seg 分段切换，默认事件时间线，切换看校准记录', () => {
@@ -131,13 +133,14 @@ describe('证据页纵向压缩', () => {
     expect(template).toContain('class="ld-ev-scroll"')
   })
 
-  it('证据页改为上方全宽仪表区 + 下方等高两栏（时间线与密度各自内滚）', () => {
-    // 2026-11-11 P2：旧版 1.6fr / 1fr + align-items:start 让左时间线（~712px）在右栏
-    // 四张卡（~1867px）旁留下大半屏空白。现为「仪表区通栏 + 下方两栏等高」。
-    expect(Source).toMatch(/\.ld-ev-top \{[^}]*grid-template-columns: minmax\(0, 1\.6fr\) minmax\(0, 1fr\)/)
+  it('证据页上方是路径切片两栏，全路径汇总沉到页底', () => {
+    // 2026-12-01 总/分边界：概念信号 → 预测校准 → 时间线/密度在上；
+    // 学习压力与趋势建议（跨路径）移到最底部独立分组。
     expect(Source).toMatch(/\.ld-ev-grid \{[^}]*align-items: stretch/)
     expect(Source).toMatch(/\.ld-ev-main,\s*\n\s*\.ld-ev-density \{ height: clamp\(420px, 54vh, 640px\)/)
-    expect(template).toContain('class="ld-ev-top"')
+    expect(Source).toMatch(/\.ld-global-grid \{[^}]*grid-template-columns: minmax\(0, 1\.5fr\) minmax\(0, 1fr\)/)
+    expect(template).toContain('class="ld-global-group"')
+    expect(template.indexOf('class="ld-global-group"')).toBeGreaterThan(template.indexOf('class="ld-ev-grid"'))
     expect(template).toContain('class="mk-card ld-ev-density"')
     expect(template).toContain('class="ld-density__scroll"')
   })

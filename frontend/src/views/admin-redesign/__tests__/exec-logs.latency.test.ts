@@ -15,6 +15,7 @@ import type { TraceSpan } from '../store';
 vi.mock('../live', async () => {
   const { ref } = await import('vue');
   return {
+    liveRefreshSeq: ref(0),
     liveLogsFiltered: ref([]),
     liveLogsTotal: ref(0),
     liveLogsPage: ref(1),

@@ -107,6 +107,8 @@ export interface CheckpointRecord {
   options?: Array<{ id?: string | null; text?: string | null }> | null
   /** 学员选了哪些选项（新行 selectedOptionIds，存量行可能是 submittedOptionIds） */
   selectedOptionIds?: string[] | null
+  /** 合并卡片用：从「我的答案：…」学员消息回收的作答原文（模板不再单独渲染该气泡） */
+  answerText?: string | null
   passed?: boolean | null
   judgedBy?: string | null
   understanding?: number | null
@@ -140,27 +142,42 @@ export function mergeLearnTimeline(
     (entry): entry is LearnTimelineEntry & { at: number } =>
       entry.kind === 'message' && entry.message?.role === 'user' && entry.at !== null
   )
+  /* 合并卡片（2026-11-30 用户「回答跑到了题目上面」）：作答由检查点提交接口落成
+     「我的答案：…」学员消息，随后同回合再写 checkpointHistory。两条同屏时学习者是先看到
+     自己的答案、下面才出现题干与判分，顺序反了。这里把该条作答消息收进检查点卡，
+     原气泡不再单独渲染——一张卡里按「题干 → 我的答案 → 判分」读完。 */
+  const consumedMessageKeys = new Set<string>()
   checkpoints.forEach((checkpoint, index) => {
     const submittedAt = timeValue(checkpoint.submittedAt)
     let at = submittedAt
+    let answerText: string | null = null
     if (submittedAt !== null) {
       let anchor: LearnTimelineEntry & { at: number } | null = null
       for (const turn of learnerTurns) {
         if (turn.at <= submittedAt && (!anchor || turn.at >= anchor.at)) anchor = turn
       }
-      if (anchor) at = anchor.at
+      if (anchor) {
+        at = anchor.at
+        const content = anchor.message?.content?.trim() || ''
+        if (/^我的答案\s*[:：]/.test(content)) {
+          answerText = content
+          consumedMessageKeys.add(anchor.key)
+        }
+      }
     }
     entries.push({
       kind: 'checkpoint',
       key: `c-${index}-${firstText(checkpoint.checkpointId)}`,
       at,
       seq: entries.length,
-      checkpoint
+      checkpoint: answerText ? { ...checkpoint, answerText } : checkpoint
     })
   })
   const rank = (entry: LearnTimelineEntry) =>
     entry.kind === 'checkpoint' ? 1 : entry.message?.role === 'user' ? 0 : 2
-  return entries.sort((a, b) => {
+  return entries
+    .filter((entry) => !consumedMessageKeys.has(entry.key))
+    .sort((a, b) => {
     if (a.at === null && b.at === null) return a.seq - b.seq
     if (a.at === null) return 1
     if (b.at === null) return -1

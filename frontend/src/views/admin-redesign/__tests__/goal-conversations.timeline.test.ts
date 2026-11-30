@@ -103,23 +103,19 @@ describe('GoalConversations 阶段时间线（遗留项：目标对话阶段进�
     expect(dateEl.attributes('title')).toMatch(/最近活动 \d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
     expect(dateEl.attributes('title')).not.toContain('T04:00:00.000Z');
     /* 教学组列序统一（2026-10-16）：身份 → 用户 → 状态 → 过程 → 时间 → 操作。
-       原先把「最近活动」紧跟状态列（当状态伴侣），与同组其它页「时间列在过程之后」不一致；
-       现移到澄清轮次之后、创建时间之前，两列时间收在表尾。约束条件默认隐藏（MkCols），不进可见表头。
-       2026-10-27：路径列并入状态列（已完成即已生成），可见表头再少一列。
-       2026-11-09 走查（图 1）：「未生成路径 2」在列里看不见——「学习路径」改为默认可见并紧跟
-       状态列（状态 → 路径 → 过程 → 时间），它回答的是「有没有生成」，与状态并排读得懂。 */
+       2026-11-30：学习路径列整体撤除——正常态「已生成」逐行复读没有信息量；
+       异常（已完成却缺路径）改为状态格内的琥珀徽章。 */
     const ths = wrapper.findAll('thead th').map((t) => t.text());
-    expect(ths.slice(0, 7)).toEqual(['目标摘要', '学习者', '状态', '学习路径', '澄清轮次', '最近活动', '操作']);
+    expect(ths.slice(0, 6)).toEqual(['目标摘要', '学习者', '状态', '澄清轮次', '最近活动', '操作']);
     expect(ths.at(-1)).toBe('操作');
-    // 2026-10-22 默认收起创建时间与约束条件（列菜单仍可开）；2026-11-09 学习路径转为默认可见
+    expect(ths).not.toContain('学习路径');
     expect(ths).not.toContain('创建时间');
-    expect(ths).toContain('学习路径');
     const colsBtn = wrapper.find('.mk-cols__trigger');
     await colsBtn.trigger('click');
     const menu = wrapper.findAll('.mk-cols__item').map((x) => x.text());
     expect(menu).toContain('创建时间');
     expect(menu).toContain('约束条件');
-    expect(menu).toContain('学习路径');
+    expect(menu).not.toContain('学习路径');
     // 四步过程点条退役（2026-10-22）
     expect(wrapper.find('.gc-stage-cell__dot').exists()).toBe(false);
     wrapper.unmount();
@@ -162,12 +158,50 @@ describe('GoalConversations 阶段时间线（遗留项：目标对话阶段进�
     });
     const wrapper = await mountLive();
     const cell = wrapper.findAll('tbody tr')[0].findAll('td')[2];
-    expect(cell.text()).toBe('已完成');
+    expect(cell.find('.mk-badge').text()).toBe('已完成');
+    // 该 fixture 没有 learningPathId：已完成却缺路径，才在状态旁补异常徽章
+    expect(cell.text()).toContain('未生成路径');
     const dateEl = stageDateEl(wrapper);
     expect(dateEl.text()).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
     expect(dateEl.attributes('title')).toContain('2026-08-14');
     expect(dateEl.attributes('title')).toContain('创建 08-12 → 已完成 08-14');
     expect(wrapper.find('.gc-stage-cell__dot').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('live：已完成且已生成路径 → 状态格只有「已完成」，异常徽章不出现', async () => {
+    listMock.mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          conversations: [
+            makeConv('a', {
+              stage: 'completed',
+              status: 'completed',
+              completedAt: '2026-08-14T06:00:00.000Z',
+              learningPathId: 'path-a',
+              learningPathTitle: '周报自动化路径'
+            })
+          ]
+        }
+      }
+    });
+    const wrapper = await mountLive();
+    const cell = wrapper.findAll('tbody tr')[0].findAll('td')[2];
+    expect(cell.findAll('.mk-badge')).toHaveLength(1);
+    expect(cell.find('.mk-badge').text()).toBe('已完成');
+    expect(cell.text()).not.toContain('未生成路径');
+    wrapper.unmount();
+  });
+
+  it('live：进行中尚未生成路径是正常流程，不出「未生成路径」徽章', async () => {
+    listMock.mockResolvedValue({
+      data: { success: true, data: { conversations: [makeConv('a', { status: 'active' })] } }
+    });
+    const wrapper = await mountLive();
+    const cell = wrapper.findAll('tbody tr')[0].findAll('td')[2];
+    expect(cell.findAll('.mk-badge')).toHaveLength(1);
+    expect(cell.text()).not.toContain('未生成路径');
     wrapper.unmount();
   });
 
@@ -263,8 +297,8 @@ describe('GoalConversations 阶段时间线（遗留项：目标对话阶段进�
     expect(cells[0].text()).toBe('进行中');
     expect(cells[0].text()).not.toContain('澄清中');
     expect(cells[0].find('.mk-badge').attributes('title')).toContain('正在了解你的情况');
-    // 终态/异常行：结果词
-    expect(cells[1].text()).toBe('已完成');
+    // 终态/异常行：结果词（已完成缺路径时旁边另有异常徽章，状态词仍取第一枚）
+    expect(cells[1].find('.mk-badge').text()).toBe('已完成');
     expect(cells[2].text()).toBe('失败');
     expect(cells[3].text()).toBe('已取消');
     wrapper.unmount();

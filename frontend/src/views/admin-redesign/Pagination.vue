@@ -114,7 +114,7 @@ const hidden = computed(() => props.total === 0 || (props.hideWhenSinglePage && 
 /* —— 每页条数全局记忆（2026-11-11 二轮可用性）——
    各列表把 pageSize 当本地 ref（多数默认 15），用户改成 50 后换页/换列表又回 15。
    只在「用户主动选择」时写 localStorage；只在宿主沿用共享默认值 15 时作为初值回填，
-   宿主持有自己默认档（如公告 20 / 审计日志 30）时不动，避免破坏各页既有默认。
+   宿主持有自己默认档（如审计日志 30）时不动，避免破坏各页既有默认。
    hideSize（固定行数页）既没有选择器，也不接受记忆值。 */
 const PAGE_SIZE_KEY = 'wf_page_size'
 const SHARED_DEFAULT_PAGE_SIZE = 15
@@ -162,7 +162,7 @@ watch(
 )
 
 /* 下拉选项 = 预设档位 ∪ 当前 pageSize（有序）。
-   页面若把 pageSize 初始化成不在预设档里的值（如 OpsAchievements / Notifications 的 20），
+   页面若把 pageSize 初始化成不在预设档里的值（如历史页面的 20 条/页），
    原实现 `:value="pageSize"` 找不到对应 option → 浏览器 selectedIndex=-1，下拉渲染成空白
    （首选项被显示成"已选"的假象），与表格实际行数/分页器页数三者不一致（F5-2）。
    补进当前值后：下拉显示真实每页条数，且不改变既有 15/30/50/100 档位口径。 */
@@ -190,7 +190,7 @@ const sizeModel = computed({
 
 /* 初值回填只做一次：宿主可能随后按 URL / 自己的逻辑再改 pageSize，不重复覆盖。
    props 契约：pageSize 必填，宿主自己持有 ref；这里只在「宿主用的就是共享默认 15」时
-   把记忆值 emit 回去（父级 v-model 更新后重查），宿主的 20/30 默认一律尊重。 */
+   把记忆值 emit 回去（父级 v-model 更新后重查），宿主的自定义默认档一律尊重。 */
 let pageSizeRestoreTried = false
 watch(
   () => props.pageSize,

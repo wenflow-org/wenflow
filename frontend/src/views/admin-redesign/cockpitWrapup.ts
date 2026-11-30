@@ -60,7 +60,8 @@ export function buildLessonWrapup(detail: Record<string, unknown> | null) {
 export function useCockpitWrapup(
   stageResults: ComputedRef<Record<string, unknown>>,
   stageStatus: ComputedRef<Record<string, Record<string, unknown>>>,
-  isRealMode: ComputedRef<boolean>
+  isRealMode: ComputedRef<boolean>,
+  selectedWrapup?: ComputedRef<Record<string, unknown> | null | undefined>
 ) {
   const hasWrapup = computed(() => {
     const teaching = (stageResults.value.teaching || {}) as Record<string, unknown>
@@ -69,6 +70,9 @@ export function useCockpitWrapup(
 
   /* Wrapup 分页内容：summary/evaluation 结构化对象 → 字段卡（C4/遗留项 2），字符串保持原样 */
   const wrapupObject = computed(() => {
+    // 总结页选中归档课时，selectedWrapup 指向该课 teachingDetail.wrapup；
+    // 未选中/当前课则回落本会话的 stageResults.wrapup。
+    if (selectedWrapup) return asRecord(selectedWrapup.value)
     const learning = asRecord(stageResults.value.teaching)
     return asRecord(learning.wrapup || stageStatus.value.learning?.wrapup)
   })
@@ -119,9 +123,15 @@ export function useCockpitWrapup(
   })
   const wrapupSourceBadge = computed(() => {
     const sources = asRecord(wrapupObject.value.sources)
-    return sources.summary === 'model' ? '模型生成' : sources.summary === 'rule' || sources.summary ? '规则回退' : ''
+    const source = String(sources.summary || '')
+    // 「模型生成」是正常默认态，不再常驻徽章；只有规则/兜底来源才需要提示。
+    return source && source !== 'model' ? '规则回退' : ''
   })
-  const wrapupStatusBadge = computed(() => String(wrapupObject.value.status || ''))
+  // 正常态不挂胶囊：只有非 complete（降级/残卷）才亮预警；模型生成是默认来源，不占标签。
+  const wrapupStatusBadge = computed(() => {
+    const status = String(wrapupObject.value.status || '')
+    return status && status !== 'complete' ? status : ''
+  })
   const wrapupEmptyHint = computed(() =>
     // 2026-10-12 总结页纯化后，本页的「总结」= 终局总结 + 单课总结两族；
     // 空态把两者的出现时机一次说清，免得「看不到总结」再问一遍

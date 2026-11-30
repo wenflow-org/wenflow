@@ -113,13 +113,6 @@
                 :aria-sort="ocSortState('status')"
                 @click="toggleOcSort('status')"
               ><button type="button" class="mk-th__btn" @click.stop="toggleOcSort('status')">状态<span class="mk-th__caret" aria-hidden="true"></span></button></th>
-              <th
-                v-if="!hiddenCols.has('difficulty')"
-                scope="col"
-                class="mk-th--sortable oc-c-difficulty"
-                :aria-sort="ocSortState('difficulty')"
-                @click="toggleOcSort('difficulty')"
-              ><button type="button" class="mk-th__btn" @click.stop="toggleOcSort('difficulty')">难度<span class="mk-th__caret" aria-hidden="true"></span></button></th>
               <!-- 2026-11-09 用户走查（图 2）：「~21h」原为右对齐、右邻「进度」左对齐，
                    数字贴左列的右缘、表头却站最左——和复习积压同一处「左空右撞」。
                    短指标列一律左对齐（判例：教学会话的「12 分钟」）。 -->
@@ -202,20 +195,19 @@ ${p.user?.email}` : (p.user?.name || '—')">{{ p.user?.name || '—' }}</strong
                 </div>
               </td>
               <td v-if="!hiddenCols.has('status')"><span class="mk-badge" :class="statusBadge(p.status)">{{ statusText(p.status) }}</span></td>
-              <td v-if="!hiddenCols.has('difficulty')">
-                <!-- 难度：只有三个枚举值可判；老数据里混着 unknown 与自述整句（~35%），
-                     一律显示「未知」，原文进 title，不把半句话当难度展示 -->
-                <span class="oc-diff">{{ difficultyText(p.difficulty) }}</span>
-              </td>
               <td v-if="!hiddenCols.has('hours')">
                 <!-- 等宽数字由 .mk-table td 的 tabular-nums 承担，不再需要私有类 -->
                 <span v-if="p.estimatedHours">~{{ p.estimatedHours }}h</span>
                 <span v-else class="mk-na">—</span>
               </td>
-              <td v-if="!hiddenCols.has('progress')">
+              <td v-if="!hiddenCols.has('progress')" class="oc-c-progress">
+                <!-- 两行：上行进度条 + 右侧百分比，下行课程数与阶段数（2026-11-30）。
+                     正常进行中不上绿色，满绿只留给真正 completed 的路径。 -->
                 <div class="oc-progress" :title="PROGRESS_SCOPE_HINT">
-                  <span class="mk-minibar"><span class="mk-minibar__fill" :data-tone="progressTone(p)" :style="{ width: progressPct(p) + '%' }"></span></span>
-                  <span class="oc-progress__num">{{ progressPct(p) }}%</span>
+                  <div class="oc-progress__top">
+                    <span class="mk-minibar"><span class="mk-minibar__fill" :data-tone="progressTone(p)" :style="{ width: progressPct(p) + '%' }"></span></span>
+                    <span class="oc-progress__num">{{ progressPct(p) }}%</span>
+                  </div>
                   <span class="oc-progress__count mk-cell-sub">{{ progressCount(p) }}</span>
                 </div>
               </td>
@@ -343,23 +335,20 @@ const stats = ref<LearningContentStats | null>(null)
 const statsFailed = ref(false)
 
 /* 列显隐（与学习组列表一致）：首列「路径」固定（主体标识），操作列固定；其余维度可隐藏 */
-/* 列序（2026-10-16 教学组统一）：主体列（路径）→ 用户 → 状态 → 属性/过程（难度、时长、进度）→ 时间（更新）→ 操作。
-   原先把难度/时长排在用户与状态之前，与同组其它页（目标对话 / 教学会话）的「主体 → 用户 → 状态 → 过程」
-   不一致，也违背 2026-10-03 定下的「主体列恒在首、用户列随后」。MkCols 菜单按本数组顺序渲染。 */
+/* 列序（2026-10-16 教学组统一）：主体列（路径）→ 用户 → 状态 → 属性/过程（时长、进度）→ 时间（更新）→ 操作。
+   2026-11-30：难度列整体撤除——存量里多为「未知」，且不改变运营动作；列菜单也不再提供。
+   MkCols 菜单按本数组顺序渲染。 */
 const colDefs = [
   { key: 'path', label: '路径' },
   { key: 'user', label: '学习者' },
   { key: 'status', label: '状态' },
-  { key: 'difficulty', label: '难度' },
   { key: 'hours', label: '预计时长' },
   { key: 'progress', label: '进度' },
   { key: 'updated', label: '最近活动' }
 ] as const
-/* 2026-10-22 默认收起「难度」：它由目标对话的水平自述归一而来，真实数据里多为「未知」，
-   且不改变运营动作（路径是否生成成功、进度如何才是要看的）。仍在「列」菜单可开；
-   2026-10-26 同理收起「预计时长」——约数不改变处理动作。
+/* 2026-10-26 默认收起「预计时长」——约数不改变处理动作；仍在「列」菜单可开。
    存储键升 v2，旧本地配置不覆盖新默认。 */
-const PATH_DEFAULT_HIDDEN = ['difficulty', 'hours'] as const
+const PATH_DEFAULT_HIDDEN = ['hours'] as const
 const hiddenCols = ref<Set<string>>(new Set<string>(PATH_DEFAULT_HIDDEN))
 
 /* 状态条四态计数遗留口径：byStatus 仍供贴表分布条分段/图例（2026-10-04 状态条退役后
@@ -444,13 +433,6 @@ const {
   accessors: {
     path: (p) => p.title,
     /* P2-6（2026-10-04 全站评审）：「主题」独立列退役（91% 行与路径列同文），随列撤排序 */
-    /* 难度按语义序排（入门→进阶→高阶），不按字符串字典序。
-       「未知」不编码成序数（2026-10-06 审核 #53）：否则换列默认降序时成片未知被排到最前，
-       与同表时长列「空值恒末尾」方向相反——返回 null 交给 useTableSort 的空值恒末尾 */
-    difficulty: (p) => {
-      const e = difficultyEnum(p.difficulty)
-      return e === 'unknown' ? null : DIFF_ORDINAL[e]
-    },
     hours: (p) => (typeof p.estimatedHours === 'number' && p.estimatedHours > 0 ? p.estimatedHours : null),
     status: (p) => p.status,
     progress: (p) => progressPct(p),
@@ -532,35 +514,25 @@ const progressPct = (p: PathRow) => {
   if (!p.totalMilestones) return 0
   return Math.min(100, Math.round((p.completedMilestones / p.totalMilestones) * 100))
 }
-/* 进度分母读数与百分比同口径（P1-2）：有子任务计数显示 子任务完成数，否则退里程碑。
-   2026-11-29 运营走查：补「已生成」限定——渐进式路径后续阶段尚未生成，分母会随生成变大；
+/* 进度分母读数与百分比同口径（P1-2）：有子任务计数显示课程完成数，并补阶段进度。
+   2026-11-30 用户走查：`11/11 已生成` 分不清「已生成」是分母还是完成数，改为
+   `11/11 课 · 阶段 2/4`；无子任务计数的旧数据退回里程碑口径。
    学员端「整体进度」按全部阶段加权，同一路径会比这里的「已生成任务」百分比小。 */
 const PROGRESS_SCOPE_HINT = '按已生成的子任务计算（后续阶段生成后分母会增加）；学习者端「整体进度」按全部阶段加权，数值通常更小'
-const progressCount = (p: PathRow) =>
-  p.totalTasks ? `${p.completedTasks ?? 0}/${p.totalTasks} 已生成` : `${p.completedMilestones}/${p.totalMilestones} 里程碑`
-/* 进度条三态（P2）：100% = 绿（ok）/ 失败 = 红（bad）/ 其余（含进行中）= 默认中性蓝——
-   此前进行中一律琥珀（warn），满屏琥珀稀释真异常，也读不出「快好了」。 */
+const progressCount = (p: PathRow) => {
+  if (!p.totalTasks) {
+    return p.totalMilestones ? `阶段 ${p.completedMilestones}/${p.totalMilestones}` : '—'
+  }
+  const lessons = `${p.completedTasks ?? 0}/${p.totalTasks} 课`
+  return p.totalMilestones ? `${lessons} · 阶段 ${p.completedMilestones}/${p.totalMilestones}` : lessons
+}
+/* 进度条三态（P2）：失败 = 红（bad）/ 已完成 = 绿（ok）/ 其余（含进行中、学到 100%
+   但状态未收尾）= 默认中性蓝。2026-11-30 用户走查：不再按 100% 上绿，避免
+   「满绿进度条 + 学习中」自相矛盾。 */
 const progressTone = (p: PathRow) => {
   if (p.status === 'failed') return 'bad'
-  return progressPct(p) >= 100 ? 'ok' : ''
+  return p.status === 'completed' ? 'ok' : ''
 }
-/* 难度口径：后端 normalizePathDifficulty 产出 beginner/intermediate/advanced/unknown 四值，
-   但存量里还混着 normalize 之前写进去的短词（零基础/入门级…）与自述整句，共约 35%。
-   前端只认三个语义值 + 少量短词别名，其余一律「未知」（原文进 title）；
-   绝不把半句自述或英文 unknown 当难度展示——这正是旧副行直出的老毛病。 */
-type DiffEnum = 'beginner' | 'intermediate' | 'advanced' | 'unknown'
-const DIFF_ENUM_BY_ALIAS: Record<string, Exclude<DiffEnum, 'unknown'>> = {
-  beginner: 'beginner', 零基础: 'beginner', 零编程: 'beginner', 入门级: 'beginner', 初级: 'beginner', 新手: 'beginner',
-  intermediate: 'intermediate', 中级: 'intermediate', 进阶: 'intermediate',
-  advanced: 'advanced', 高级: 'advanced', 资深: 'advanced',
-}
-const DIFF_TEXT: Record<string, string> = { beginner: '入门', intermediate: '进阶', advanced: '高阶' }
-const DIFF_ORDINAL: Record<Exclude<DiffEnum, 'unknown'>, number> = { beginner: 0, intermediate: 1, advanced: 2 }
-
-function difficultyEnum(d?: string | null): DiffEnum {
-  return DIFF_ENUM_BY_ALIAS[String(d || '').trim().toLowerCase()] || 'unknown'
-}
-const difficultyText = (d?: string | null): string => DIFF_TEXT[difficultyEnum(d)] || '未知'
 
 function fmtDate(iso?: string | null): string {
   if (!iso) return '—'
@@ -811,11 +783,14 @@ defineExpose({ reload: () => void reload(true) })
    私有 .oc-error 与暗色描边覆写随撤（2026-10-06 审核 #38） */
 /* 原型 .tbl td nowrap 已收敛全局修饰类 .mk-table--nowrap（2026-10-06 审核 #56），
    本页私有 .oc-list td 拷贝随撤 */
-.oc-progress { display: flex; align-items: center; gap: 8px; min-width: 120px; }
-.oc-progress .mk-minibar { flex: 1; }
-.oc-progress__num { font-family: var(--mk-mono); font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-/* 里程碑计数直出（#54）：百分比旁的达成量，等宽数字、不抢主值 */
-.oc-progress__count { font-variant-numeric: tabular-nums; }
+/* 两行进度（2026-11-30）：上行条 + 右侧百分比，下行「N/M 课 · 阶段 X/Y」。
+   主读数（百分比）保持等宽，分母读数降为弱化副行。 */
+.oc-progress { display: grid; gap: 4px; min-width: 0; }
+.oc-progress__top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.oc-progress__top .mk-minibar { flex: 1; min-width: 0; }
+.oc-progress__num { flex: none; min-width: 34px; text-align: right; font-family: var(--mk-mono); font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+/* 课程 / 阶段读数直出（#54）：等宽数字、不抢主值 */
+.oc-progress__count { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* 固定列宽（2026-10-22 与教学会话/目标对话同判例）：auto 布局下路径/用户两列按当页最长
    文本分宽，翻页整表跳动；fixed 后列宽由表头定死，余量按权重摊到各列。 */
 /* 2026-10-24 视觉修复：状态/最近活动这类短列此前吃掉 90/104px，路径主列只剩 170px
@@ -827,9 +802,10 @@ defineExpose({ reload: () => void reload(true) })
 .oc-table .oc-c-path { width: 30%; min-width: 260px; max-width: 440px; }
 .oc-table .oc-c-user { width: 150px; }
 .oc-table .oc-c-status { width: 72px; }
-.oc-table .oc-c-difficulty { width: 60px; }
 .oc-table .oc-c-hours { width: 78px; }
-.oc-table .oc-c-progress { width: 130px; }
+/* 进度列两行读数需要更宽；右缘留 24px，与「最近活动」列拉开呼吸 */
+.oc-table .oc-c-progress { width: 164px; }
+.oc-table td.oc-c-progress { padding-right: 24px; }
 .oc-table .oc-c-updated { width: 84px; }
 /* 操作列宽度由全局 .mk-c-act 统一（2026-10-27） */
 /* fixed 档里列宽即契约：进度条的 120px 最小宽会把内容顶出单元格，归零后由 flex 吸收 */
@@ -843,15 +819,13 @@ defineExpose({ reload: () => void reload(true) })
 /* 主题列已退役（P2-6 2026-10-04：91% 行与路径列同文）——subject≠title 时作路径列副行，
    截断走共享 .mk-cell-sub（oc-subject 私有复制此前已退役） */
 
-/* 难度：三个语义值 + 未知；未知降一档灰，不抢视觉 */
-.oc-diff { font-size: var(--mk-fs-micro); color: var(--mk-muted); white-space: nowrap; }
 /* 时长（2026-11-09 用户走查图 2）：改左对齐后不再吃 .mk-num（右对齐）——
    表头与数据原先各站一边，数字又贴着右邻「进度」。等宽数字由 .mk-table td 的
    tabular-nums 承担，本格不再需要私有类（oc-hours 属全域退役方言）。 */
 
 /* 结构详情抽屉已退役（2026-10-01 行点击改走 PathDetail 二级页）；本页只保留列表自身样式 */
 
-/* 状态分布卡已退役改 buckets 构成带（2026-10-04，共享原语 MkBuckets；stageband 原语留仍用页） */
+/* 状态分布卡已退役改 buckets 构成带（2026-10-04；原语 MkBuckets 已随无引用下线） */
 
 /* 4K：进度数字跟随全站节奏。
    2026-10-06 审核 #57：≥2000 / ≥2800 两档原先把 .oc-progress__num 覆写成与基准相同的

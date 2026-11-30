@@ -45,7 +45,6 @@ import adminModelRegistryRoutes from '../routes/admin/model-registry';
 import adminModelProvidersRoutes from '../routes/admin/model-providers';
 import adminInfraModelsRoutes from '../routes/admin/infra-models';
 import adminSessionConsoleRoutes from '../routes/admin/session-console';
-import adminBatchExperimentsRoutes from '../routes/admin/batch-experiments';
 import adminProjectionAccessGrantsRoutes from '../routes/admin/projection-access-grants';
 import adminFeedbackRoutes from '../routes/admin/feedback';
 import adminMcpRoutes from '../routes/admin/mcp';
@@ -195,7 +194,6 @@ export function registerRoutes(app: express.Express): void {
   app.use('/api/admin/model-providers', ...adminRouteMiddleware, adminModelProvidersRoutes);
   // 基础设施模型（embedding / rerank）：平台必需配置，不随插件启停
   app.use('/api/admin/infra-models', ...adminRouteMiddleware, adminInfraModelsRoutes);
-  app.use('/api/admin/batch-experiments', ...adminRouteMiddleware, adminBatchExperimentsRoutes);
   app.use('/api/admin/projection-access-grants', ...adminRouteMiddleware, adminProjectionAccessGrantsRoutes);
   app.use('/api/admin/feedback', ...adminRouteMiddleware, adminFeedbackRoutes);
   app.use('/api/admin/health-center', ...adminRouteMiddleware, adminHealthCenterRoutes);

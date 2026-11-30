@@ -556,11 +556,29 @@ function buildTimeline(params: {
   for (const item of evidence || []) {
     const type = String(item.evidenceType || 'evidence');
     const payload = parseJsonSafe<any>(item.payload, {});
+    /* path:generated 的 payload 记录「生成那一刻」的首批规模（渐进式生成常见
+       taskCount=3 / milestoneCount=1），路径随后会补齐到 3 个里程碑。
+       证据主行直接读历史 payload 会与同屏「路径」卡片的当前规模打架（2026-11-30 用户走查）；
+       这里改用当前 pathView 的规模，原始 payload 仍保留在「原文」里可追溯。 */
+    let detail = evidenceDetail(type, payload);
+    if (type === 'path:generated' && pathView) {
+      const totalTasks = (pathView.milestones || []).reduce(
+        (n: number, m: any) => n + (Array.isArray(m.tasks) ? m.tasks.length : 0),
+        0,
+      );
+      const totalMilestones = typeof pathView.totalMilestones === 'number'
+        ? pathView.totalMilestones
+        : (pathView.milestones || []).length;
+      const parts: string[] = [];
+      if (totalTasks) parts.push(`${totalTasks} 个任务`);
+      if (totalMilestones) parts.push(`${totalMilestones} 个里程碑`);
+      detail = parts.length ? `当前 ${parts.join(' / ')}` : detail;
+    }
     pushTimeline(timeline, {
       time: item.occurredAt ? item.occurredAt.toISOString() : null,
       kind: 'evidence',
       title: type,
-      detail: evidenceDetail(type, payload),
+      detail,
       raw: JSON.stringify(payload),
     });
   }

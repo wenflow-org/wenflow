@@ -341,13 +341,10 @@
                     />
                   </template>
                 </div>
-                <!-- 状态跟着选择位走：单选通道能一眼看出这家有没有密钥；
+                <!-- 状态跟着选择位走：单选通道只在缺密钥时告警；已配置属于默认态，不打标签。
                      链路通道每家状态在各家卡头，不在这里重复 -->
-                <span v-if="channel.single" class="ac-row__state">
-                  <span
-                    class="mk-badge mk-badge--sm"
-                    :class="providerConfiguredOf(orderOf(channel.id)[0]) ? 'mk-badge--ok' : 'mk-badge--warn'"
-                  >{{ providerConfiguredOf(orderOf(channel.id)[0]) ? '已配置' : '缺少密钥' }}</span>
+                <span v-if="channel.single && !providerConfiguredOf(orderOf(channel.id)[0])" class="ac-row__state">
+                  <span class="mk-badge mk-badge--sm mk-badge--warn">缺少密钥</span>
                 </span>
               </div>
             </section>
@@ -360,9 +357,7 @@
               <div class="ac-config-provider" v-for="provider in chainProviders" :key="provider.id">
                 <header class="ac-config-provider__head">
                   <strong class="ac-config-provider__name">{{ provider.label }}</strong>
-                  <span class="mk-badge mk-badge--sm" :class="provider.configured ? 'mk-badge--ok' : 'mk-badge--warn'">
-                    {{ provider.configured ? '已配置' : '缺少密钥' }}
-                  </span>
+                  <span v-if="!provider.configured" class="mk-badge mk-badge--sm mk-badge--warn">缺少密钥</span>
                   <span class="ac-config-provider__spacer"></span>
                   <button
                     v-if="hasChainChannel && !isPrimaryOf(provider.id)"
@@ -927,7 +922,7 @@ function availableOf(channelId: string) {
 function addOptionsOf(channel: { id: string }) {
   return availableOf(channel.id).map((p) => ({ value: p.id, label: p.label }))
 }
-/** 密钥框不重复 provider 头部的「已配置 / 缺少密钥」徽标：状态看徽标，
+/** 密钥框不重复 provider 头部的「缺少密钥」告警：默认态不打标签，
     框内只说明这个输入框的行为——密钥留空 = 不改动已存密钥。 */
 function fieldPlaceholder(field: PluginProviderField): string {
   return field.secret ? '留空则不修改' : field.placeholder

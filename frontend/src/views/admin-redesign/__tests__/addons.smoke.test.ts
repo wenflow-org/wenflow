@@ -205,7 +205,7 @@ describe('Addons 插件页（2026-10-20 定名：原「外挂能力」）', () =
     const rows = wrapper.findAll('.ac-cap');
     expect(rows).toHaveLength(4);
     const text = wrapper.text();
-    for (const name of ['联网', '决策与核验 (JEV)', '生图', 'MCP 工具调用', '网页搜索', '网页抓取', '资料采集']) {
+    for (const name of ['联网', '决策与核验', '生图', 'MCP 工具调用', '网页搜索', '网页抓取', '资料采集']) {
       expect(text).toContain(name);
     }
     /* 2026-11-07 用户「四张卡只有名字，得点进配置才知道在用谁」：
@@ -387,7 +387,7 @@ describe('Addons 插件页（2026-10-20 定名：原「外挂能力」）', () =
       }
     });
     const wrapper = await mountLive();
-    const card = wrapper.findAll('.ac-cap').find((r) => r.text().includes('决策与核验 (JEV)'))!;
+    const card = wrapper.findAll('.ac-cap').find((r) => r.text().includes('决策与核验'))!;
     expect(card.find('.mk-badge--warn').text()).toBe('缺少密钥');
     const sw = card.find('.mk-switch');
     expect(sw.classes()).toContain('mk-switch--on');
@@ -517,11 +517,11 @@ describe('Addons MCP 服务（transport 支持）', () => {
             webConfig(),
             {
               id: 'decision',
-              label: '决策',
-              channels: [{ id: 'judge', label: '判定', order: ['alibaba'] }],
+              label: '决策与核验',
+              channels: [{ id: 'judge', label: '判定', order: ['startlux'] }],
               providers: [
-                { id: 'alibaba', label: '阿里云 MaaS', configured: true, keySource: 'env', keyHint: null, fields: [] },
-                { id: 'cloudflare', label: 'Cloudflare', configured: true, keySource: 'db', keyHint: null, fields: [] }
+                { id: 'startlux', label: 'StartLux Decision', configured: true, keySource: 'env', keyHint: null, fields: [] },
+                { id: 'custom', label: '自建端点', configured: true, keySource: 'db', keyHint: null, fields: [] }
               ]
             },
             { id: 'image', label: '生图', channels: [], providers: [] }
@@ -535,16 +535,16 @@ describe('Addons MCP 服务（transport 支持）', () => {
     await flushPromises();
     // 每次状态变化后重新取：Teleport 子树会重建，旧的 DOMWrapper 会指向已分离的节点
     const dialog = () => wrapper.find('[role="dialog"][aria-label="插件服务配置"]');
-    // 链上只有主用：不再把 5 家平铺成「都在用」，也不再有「未参与调用」这种负向徽标
+    // 链上只有主用：不再把目录里所有 provider 平铺成「都在用」，也不再有「未参与调用」这种负向徽标
     const cards = dialog().findAll('.ac-config-provider');
     expect(cards).toHaveLength(1);
-    expect(cards[0].text()).toContain('阿里云 MaaS');
+    expect(cards[0].text()).toContain('StartLux Decision');
     expect(dialog().text()).toContain('主用');
     expect(dialog().text()).not.toContain('未参与调用');
     // 链外 provider 仍可加进备用链，加进来后才出现它的字段
     // 2026-10-27 原生 select → MkSelect：按 aria-label 展开并点选 provider
     expect(mkSelectValue(wrapper as never, '把 provider 加入判定备用')).toBe('');
-    await chooseMkSelect(wrapper as never, '把 provider 加入判定备用', 'cloudflare');
+    await chooseMkSelect(wrapper as never, '把 provider 加入判定备用', 'custom');
     await flushPromises();
     expect(dialog().findAll('.ac-config-provider')).toHaveLength(2);
     expect(dialog().text()).toContain('备用 1');
@@ -560,11 +560,11 @@ describe('Addons MCP 服务（transport 支持）', () => {
             webConfig(),
             {
               id: 'decision',
-              label: '决策',
-              channels: [{ id: 'judge', label: '判定', order: ['alibaba', 'cloudflare'], orderFixed: false }],
+              label: '决策与核验',
+              channels: [{ id: 'judge', label: '判定', order: ['startlux', 'custom'], orderFixed: false }],
               providers: [
-                { id: 'alibaba', label: '阿里云 MaaS', configured: true, keySource: 'env', keyHint: null, fields: [] },
-                { id: 'cloudflare', label: 'Cloudflare', configured: true, keySource: 'db', keyHint: null, fields: [] }
+                { id: 'startlux', label: 'StartLux Decision', configured: true, keySource: 'env', keyHint: null, fields: [] },
+                { id: 'custom', label: '自建端点', configured: true, keySource: 'db', keyHint: null, fields: [] }
               ]
             },
             { id: 'image', label: '生图', channels: [], providers: [] }
@@ -581,20 +581,20 @@ describe('Addons MCP 服务（transport 支持）', () => {
     const names = () => chain().findAll('.ac-prio__name').map((n) => n.text());
     const ops = (label: string) => chain().findAll('.ac-prio__op')
       .filter((b) => b.attributes('aria-label') === label);
-    expect(names()).toEqual(['阿里云 MaaS', 'Cloudflare']);
+    expect(names()).toEqual(['StartLux Decision', '自建端点']);
     await ops('上移')[1].trigger('click');
     await flushPromises();
-    expect(names()).toEqual(['Cloudflare', '阿里云 MaaS']);
+    expect(names()).toEqual(['自建端点', 'StartLux Decision']);
     await ops('移出链')[1].trigger('click');
     await flushPromises();
-    expect(names()).toEqual(['Cloudflare']);
+    expect(names()).toEqual(['自建端点']);
     // 只剩一个时排序与移出整体隐藏（清空会静默回落默认顺序，与界面不一致）
     expect(ops('移出链')).toHaveLength(0);
     expect(ops('上移')).toHaveLength(0);
     // 只改顺序也要能保存，且把 orders 一起提交
     await dialog().findAll('button').find((b) => b.text() === '保存')!.trigger('click');
     await flushPromises();
-    expect(pluginSaveMock).toHaveBeenCalledWith('decision', {}, { judge: ['cloudflare'] });
+    expect(pluginSaveMock).toHaveBeenCalledWith('decision', {}, { judge: ['custom'] });
     wrapper.unmount();
   });
 });

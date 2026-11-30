@@ -2,21 +2,18 @@
  * 决策模型统一类型（SystemOne 槽位协议）。
  *
  * 与 services/embedding、services/search 同构：调用方只依赖本文件，
- * provider（Cloudflare Clef / 阿里云 MaaS / Venice / OpenCode Zen）可替换、可降级。
+ * provider（StartLux / 自建兼容端点）可替换、可降级。
  *
  * 与聊天模型的区别（决定了它不能用于抽取）：
  *   输入是「一个 state + 若干带类型的 question」，输出是**每个 question 的概率/选项/分值**，
  *   不生成自由文本。因此它只能做判定（可用性、可答性、覆盖度、分级），不能产出 tldr/sections。
  *
- * 已实测的 provider（2026-10-18）：
- *   - alibaba：`decision-model-preview`（私有部署域名），90~300ms —— **默认主通道**
- *   - cloudflare：`@cf/cloudflare/clef-omni` 等，0.3~1.9s（额度/可用性不稳，需显式启用）
- *   - venice：`jev-latest`，需余额（当前 402）
- *   - opencode：`jev-1.13-free`，免费共享额度
+ * 当前 provider（2026-11-30）：
+ *   - startlux：StartLux Decision 27B/4B AutoThink，POST /v1/systemone，公测免费
  *   - custom：任意 SystemOne 兼容部署（如自建的 laya 等），只靠环境变量接入，不改代码
  */
 
-export type DecisionProviderId = 'custom' | 'alibaba' | 'cloudflare' | 'venice' | 'opencode';
+export type DecisionProviderId = 'custom' | 'startlux';
 
 export type DecisionQuestionType = 'choice' | 'noul' | 'score';
 

@@ -1513,7 +1513,11 @@ export class LearnerKnowledgeMemoryService {
         lastSeenAt,
       });
     }
-    const recurringConfusions = Array.from(confusionMap.values()).slice(0, 20);
+    /* 「反复困惑」按语义至少复现 2 次；只发生 1 次的误解仍进证据/模式记录，
+       但不进这个分组（2026-12-01 用户走查：列表里出现「1 次」与组名矛盾）。 */
+    const recurringConfusions = Array.from(confusionMap.values())
+      .filter((item) => Number(item.count || 0) >= 2)
+      .slice(0, 20);
 
     // 迁移信号聚合：与台账同口径（conceptId 优先归并，名字键兜底；组内仍按置信度/就绪度取优替换）
     const readinessRank = { low: 0, medium: 1, high: 2 } as const;
@@ -1569,7 +1573,7 @@ export class LearnerKnowledgeMemoryService {
             blockedFoundations: dedupe(pathBlockedFoundations).slice(0, 20),
             recurringConfusions: Array.from(
               new Map(pathConfusions.map((item) => [String(item.label || item.conceptKey || ''), item])).values(),
-            ).slice(0, 20),
+            ).filter((item) => Number(item.count || 0) >= 2).slice(0, 20),
           },
         }
       : undefined;

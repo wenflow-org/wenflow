@@ -30,7 +30,7 @@ jest.mock('../fetch/providers', () => ({
 }));
 jest.mock('../decision/providers', () => ({
   createDecisionProviders: () => ({
-    alibaba: { id: 'alibaba', isConfigured: decideConfigured, decide: decideMock },
+    startlux: { id: 'startlux', isConfigured: decideConfigured, decide: decideMock },
   }),
 }));
 jest.mock('../image/providers', () => ({
@@ -81,12 +81,12 @@ describe('probePluginProvider', () => {
   });
 
   it('决策：回报实际命中的模型与概率', async () => {
-    decideMock.mockResolvedValue({ model: 'decision-model-preview', answers: { probe: { type: 'noul', noul: 0.92 } } });
+    decideMock.mockResolvedValue({ model: 'startlux-decision-27b-autothink', answers: { probe: { type: 'noul', noul: 0.92 } } });
 
-    const res = await probePluginProvider('decision', 'alibaba');
+    const res = await probePluginProvider('decision', 'startlux');
 
     expect(res.ok).toBe(true);
-    expect(res.detail).toContain('decision-model-preview');
+    expect(res.detail).toContain('startlux-decision-27b-autothink');
     expect(res.detail).toContain('0.92');
     // 探测问题必须是 noul（只要一个概率，不产出自由文本）
     expect(decideMock.mock.calls[0][0].questions.probe.type).toBe('noul');

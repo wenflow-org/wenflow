@@ -106,4 +106,18 @@ describe('Announcements 列表布局（P1：空白灰区消除）', () => {
     expect(w.findAll('.mk-status__actions')).toHaveLength(0);
     w.unmount();
   });
+
+  /** 2026-11-30：非破坏性高频操作平铺在左，下线 / 删除收进 ⋯，避免红色下线紧挨编辑。 */
+  it('公告行操作：编辑在左，下线与删除收进更多菜单', async () => {
+    liveAnnouncements.value = [makeAnnouncement('a1')];
+    const w = await mountAnnouncements();
+    const actions = w.find('tbody .mk-actions');
+    expect(actions.findAll('button.mk-link').map((b) => b.text())).toEqual(['编辑']);
+    expect(actions.text()).not.toContain('下线');
+
+    await actions.find('.mk-menu__btn').trigger('click');
+    await nextTick();
+    expect(actions.findAll('.mk-menu__item').map((b) => b.text())).toEqual(['下线', '删除']);
+    w.unmount();
+  });
 });

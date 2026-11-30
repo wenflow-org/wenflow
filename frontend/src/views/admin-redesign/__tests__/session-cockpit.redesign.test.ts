@@ -249,7 +249,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     const pills = w.findAll('.mk-hero__pills .mk-badge').map((b) => b.text());
     expect(pills[0]).toBe('进行中');
     // 只读声明（原顶栏 meta 迁入，2026-10-11 走查：真实会话不再渲染 .cp-topbar）
-    expect(pills[1]).toBe('真实课堂 · 只读监控');
+    expect(pills[1]).toBe('真实课堂');
     expect(pills).toHaveLength(2);
 
     // 真实会话只读：hero 动作区只剩确定性出口——刷新已收归顶栏一颗（2026-10-19 用户走查
@@ -259,7 +259,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     // 2026-11-09 头部降噪：返回钮（← 教学会话列表）撤——壳层面包屑左侧的「‹」同目标同语义；
     // 学习者入口并入 pills 行徽章。动作区只剩确定性出口。
     const acts = w.findAll('.mk-hero__actions button').map((b) => b.text());
-    expect(acts).toEqual(['执行日志']);
+    expect(acts).toEqual(['会话日志', '原始数据', '执行日志']);
     expect(w.text()).not.toContain('导出日志');
     expect(w.text()).not.toContain('中断会话');
 
@@ -322,7 +322,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
       const w = await mountCockpit('session', 'vs_1');
       const steps = w.findAll('.cp-stp');
       expect(steps[1].classes()).toContain('cp-stp--active');
-      expect(steps[1].find('.cp-stp__meta').text()).toBe('中断');
+      expect(steps[1].find('.cp-stp__state').text()).toBe('中断');
       const ap = w.findAll('button').find((b) => b.text() === '自动驾驶');
       expect(ap, '终态会话不再提供可点的自动驾驶').toBeTruthy();
       expect(ap!.attributes('disabled')).toBeDefined();
@@ -342,7 +342,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     const w = await mountCockpit('session', 'vs_1');
     const steps = w.findAll('.cp-stp');
     expect(steps[1].classes()).toContain('cp-stp--active');
-    expect(steps[1].find('.cp-stp__meta').text()).toBe('中断');
+    expect(steps[1].find('.cp-stp__state').text()).toBe('中断');
     w.unmount();
   });
 
@@ -457,15 +457,15 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     expect(steps[0].classes()).toContain('cp-stp--done');
     expect(steps[1].classes()).toContain('cp-stp--done');
     expect(steps[2].classes()).toContain('cp-stp--active');
-    expect(steps[2].find('.cp-stp__meta').text()).toBe('进行中');
+    expect(steps[2].find('.cp-stp__state').text()).toBe('进行中');
     expect(steps[3].classes()).toContain('cp-stp--idle');
-    expect(steps[3].find('.cp-stp__meta').text()).toBe('待进入');
+    expect(steps[3].find('.cp-stp__state').text()).toBe('待进入');
     // done 步点 = ✓ 字标 + 真实 meta（Goal 学习者发言数）；无真实数字的阶段不硬造。
     // 口径 2026-10-06 审核 §主题 4：原「对话 N 轮」数的是含平台回复的全量消息，
     // 与同卡 statstrip「已用回合」（只数 user）打架；现统一为只数学习者发言。
     expect(steps[0].find('.cp-stp__dot').text()).toBe('✓');
     expect(steps[0].find('.cp-stp__meta').text()).toBe('学习者发言 1');
-    expect(steps[1].find('.cp-stp__meta').text()).toBe('已完成');
+    expect(steps[1].find('.cp-stp__state').text()).toBe('已完成');
 
     // 2026-11-09 头部降噪：外层卡与整个卡头（标题 /「阶段已推进 N / 4」/ 下游直达按钮）撤除，
     // 阶段条压成一行 40px 的分段步骤条；完成口径改由本条 title 承担。
@@ -513,7 +513,8 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     expect(rows[1].find('.mk-badge').text()).toBe('教师');
     expect(w.text()).toContain('课堂回合');
     // 尾部「目标段由对话卡全文呈现」已撤（2026-11-03）：它解释哪张卡承载哪一段，属布局自述
-    expect(w.text()).toContain('2 条课堂对话');
+    // 2026-11-30：抬头「2 条课堂对话」也撤除——下方表格行数已给出同一读数
+    expect(w.text()).not.toContain('条课堂对话');
 
     w.unmount();
   });
@@ -549,16 +550,16 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
 
     await w.findAll('.cp-stp')[2].trigger('click'); // Learn 页签
     await settle();
-    const card = w.findAll('.mk-card').find((c) => c.find('.mk-card__title').text() === '知识状态更新');
-    expect(card).toBeTruthy();
-    const rows = card!.findAll('.cp-ranklist__row');
+    const card = w.find('.cp-learn-knowledge');
+    expect(card.exists()).toBe(true);
+    const rows = card.findAll('.cp-ranklist__row');
     // 2026-10-11 走查：进度与状态是两维，原先只显进度，100% + status=learning 被读成「已掌握」
     expect(rows[0].find('.cp-ranklist__val').text()).toBe('100%');
     expect(rows[0].find('.cp-ranklist__state').text()).toBe('学习中');
     expect(rows[0].find('.cp-ranklist__state').attributes('data-tone')).toBe('info');
     expect(rows[1].find('.cp-ranklist__state').text()).toBe('已掌握');
-    // 卡头点名来源课（原「会话知识状态」里的"会话"指课堂会话，摆在目标对话控制台上易误读）
-    expect(card!.find('.mk-card__meta').text()).toContain('最近一节课堂');
+    // 2026-11-30：知识状态收进课堂正文尾部；当前课仍点名「最近一次课堂」
+    expect(card.find('.cp-learn-knowledge__meta').text()).toContain('最近一次课堂');
 
     // 切到 总结 页 → 整卡退场（课堂数据不进总结页）
     await w.findAll('.cp-stp')[3].trigger('click');
@@ -587,38 +588,44 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     w.unmount();
   });
 
-  it('微调（图2 目标阶段）：四字段栅格为单行四列 + 字段/title 完好', async () => {
-    // 静态源码断言：本座舱目标理解栅格锁定 4 列（作用域 .cp-goal-u .cp-goal-u__facts，不覆写全局 .mk-facts）
+  it('目标页宽屏两栏：左对话 / 右目标确认方案，时间指标双格，字段/title 完好', async () => {
     const src = readFileSync(SESSION_COCKPIT_SRC, 'utf8');
-    expect(src).toMatch(/\.cp-goal-u\s+\.cp-goal-u__facts\s*\{\s*grid-template-columns:\s*repeat\(4\b/);
+    // 左右分栏 1.5fr / 1fr，右侧最小 360px；对话容器不再写死 760px
+    expect(src).toMatch(/\.cp-goal-grid\s*\{[\s\S]{0,200}?grid-template-columns:\s*minmax\(0,\s*1\.5fr\)\s+minmax\(360px,\s*1fr\)/)
+    expect(src).not.toContain('max-width: 760px')
 
-    // 注入 goalUnderstanding（四个时间字段 + 截止日）让目标理解卡渲染
     const payload = realTeachingPayload();
     payload.data.goal.understanding = {
-      timeDimensions: { objectiveScopeHours: 12, sessionsLengthMin: 90, deadlineDate: '2026-12-31' },
-      availableResources: { timeBudget: '约 3 周', timeHorizon: '2026 Q4' }
+      timeDimensions: { objectiveScopeHours: 12, sessionsLengthMin: 90, deadlineDate: '2026-12-31', scopeAnchor: '按教材章节折算' },
+      availableResources: { timeBudget: '约 3 周', timeHorizon: '2026 Q4' },
+      needsMaterial: { title: '内部取数模板', kind: '资料', origin: 'private', why: '用于逐行拆解' },
+      successCriteria: { observableResult: '独立写出周报取数查询', acceptanceCheck: '结果与数据组一致' },
+      constraints: ['只覆盖周报取数']
     };
     stableVirtualApi.getRealSessionConsole.mockResolvedValue(payload);
     const w = await mountCockpit('session-real', 'ts_re_1');
     await w.findAll('.cp-stp')[0].trigger('click'); // 目标对话页签
     await settle();
 
-    const facts = w.find('.cp-goal-u__facts');
-    expect(facts.exists()).toBe(true);
-    // 钩子类携带（与源码规则对应）
-    expect(facts.classes()).toContain('cp-goal-u__facts');
-
-    const factsText = facts.text();
-    // 四个命名字段（客观体量/单次时长/时间预算/时间范围）连同截止日全部保留，文案不被改动
-    expect(factsText).toContain('客观体量');
-    expect(factsText).toContain('单次时长');
-    expect(factsText).toContain('时间预算');
-    expect(factsText).toContain('时间范围');
-    expect(factsText).toContain('截止日');
-    // title 提示完好（客观体量 / 单次时长 / 截止日 都有 title）
-    const spans = facts.findAll('span');
-    expect(spans.some((s) => s.text() === '客观体量' && (s.attributes('title') || '').includes('客观内容体量')));
-    expect(spans.some((s) => s.text() === '单次时长' && (s.attributes('title') || '').includes('单次学习分钟')));
+    const grid = w.find('.cp-goal-grid');
+    expect(grid.exists()).toBe(true);
+    expect(grid.find('.cp-goal-convo').exists()).toBe(true);
+    const panel = grid.find('.cp-goal-panel');
+    expect(panel.exists()).toBe(true);
+    expect(panel.find('.cp-goal-panel__title').text()).toContain('目标确认方案');
+    // 时间指标双格：单次时长 + 时间范围
+    const stats = panel.findAll('.cp-goal-panel__stat').map((n) => n.text());
+    expect(stats).toHaveLength(2);
+    expect(stats[0]).toContain('单次时长');
+    expect(stats[0]).toContain('90 分钟');
+    expect(stats[1]).toContain('时间范围');
+    // 可交付 / 验收各自成块；所需材料在右栏
+    const blocks = panel.findAll('.cp-goal-panel__block').map((n) => n.text());
+    expect(blocks.some((t) => t.includes('所需材料') && t.includes('内部取数模板'))).toBe(true);
+    expect(blocks.some((t) => t.includes('可交付') && t.includes('独立写出周报取数查询'))).toBe(true);
+    expect(blocks.some((t) => t.includes('验收') && t.includes('结果与数据组一致'))).toBe(true);
+    // 对话仍在左栏
+    expect(grid.find('.cp-goal-convo .cp-transcripts').exists()).toBe(true);
 
     w.unmount();
   });

@@ -7,39 +7,24 @@
   >
     <!-- 分格指标条：标签在上、数值在下，格子间 1px 竖分隔；窄屏自动换行。
          inline（默认）：用于页头「多组指标平铺成一句话」的场景（虚拟学习者等），
-                         提供标签/数值层级与可点击筛选。
+                         提供标签/数值层级。
          grid：实体页头「一行四格读数条」（原型 statstrip，hero 与二级页签之间）。
-         role 分工（2026-10-06 审核）：grid 档外层是 role=list，**不可点的**格子才挂
-         role=listitem；可点格子保持原生 <button> 语义（role=listitem 会覆盖掉按钮角色，
-         使 aria-pressed 失效、读屏把按钮读成列表项）。 -->
-    <template v-for="(item, i) in items" :key="item.key ?? i">
-      <button
-        v-if="item.clickable"
-        type="button"
-        class="mk-stat mk-stat--clickable"
-        :class="[item.tone ? `mk-stat--${item.tone}` : '', { 'mk-stat--on': item.active }]"
-        :title="item.title || undefined"
-        :aria-pressed="item.active ? 'true' : 'false'"
-        @click="$emit('select', item.key)"
-      >
-        <span class="mk-stat__label">{{ item.label }}</span> <span class="mk-stat__value">{{ item.value }}</span>
-      </button>
-      <div
-        v-else
-        class="mk-stat"
-        :class="item.tone ? `mk-stat--${item.tone}` : ''"
-        :title="item.title || undefined"
-        :role="layout === 'grid' ? 'listitem' : undefined"
-      >
-        <span class="mk-stat__label">{{ item.label }}</span> <span class="mk-stat__value">{{ item.value }}</span>
-      </div>
-    </template>
+         role 分工（2026-10-06 审核）：grid 档外层是 role=list，格子挂 role=listitem。 -->
+    <div
+      v-for="(item, i) in items"
+      :key="item.key ?? i"
+      class="mk-stat"
+      :class="item.tone ? `mk-stat--${item.tone}` : ''"
+      :title="item.title || undefined"
+      :role="layout === 'grid' ? 'listitem' : undefined"
+    >
+      <span class="mk-stat__label">{{ item.label }}</span> <span class="mk-stat__value">{{ item.value }}</span>
+    </div>
   </div>
 </template>
 
 <script lang="ts">
 export interface MkStatItem {
-  /** 点击回传的标识（clickable 时必填） */
   key?: string
   label: string
   value: string | number
@@ -47,10 +32,6 @@ export interface MkStatItem {
   tone?: 'ok' | 'warn' | 'bad' | ''
   /** 悬停说明（完整口径/术语） */
   title?: string
-  /** 可点击（筛选锚点） */
-  clickable?: boolean
-  /** 筛选激活态 */
-  active?: boolean
 }
 </script>
 
@@ -60,8 +41,6 @@ withDefaults(defineProps<{ items: MkStatItem[]; layout?: 'inline' | 'grid'; aria
   layout: 'inline',
   ariaLabel: ''
 })
-
-defineEmits<{ select: [key: string | undefined] }>()
 </script>
 
 <style scoped>
@@ -102,29 +81,10 @@ defineEmits<{ select: [key: string | undefined] }>()
 .mk-stat--warn .mk-stat__value { color: var(--mk-amber); }
 .mk-stat--bad .mk-stat__value { color: var(--mk-red); }
 
-/* 可点击项（页头计数筛选锚点）：默认与普通格子同构，hover/激活高亮 */
-.mk-stat--clickable {
-  border-top: 0;
-  border-right: 0;
-  border-bottom: 0;
-  background: transparent;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  border-radius: var(--mk-radius-sm);
-  transition: color 0.12s ease, background 0.12s ease;
-}
-.mk-stat--clickable:hover { background: color-mix(in srgb, var(--mk-blue) 8%, transparent); }
-.mk-stat--clickable:hover .mk-stat__label,
-.mk-stat--clickable:hover .mk-stat__value { color: var(--mk-blue-text); }
-.mk-stat--on { background: color-mix(in srgb, var(--mk-blue) 12%, transparent); }
-.mk-stat--on .mk-stat__label,
-.mk-stat--on .mk-stat__value { color: var(--mk-blue-text); }
-
 /* 布局变体 grid：实体页头「一行四格读数条」（原型 .statstrip）。label 在上、数值在下，
    格子等宽 auto-fit、竖分隔在右（与 inline 的分隔在左互不干扰）。数值固定 18px 展示档
    （与页内正文分离，是页级读数档；不随 4K 字号阶梯放大，保持四页一致）。
-   收敛 LearnerDetail / UserAccountPane / VirtualProfile / SessionCockpit 四处私有 .statstrip 复刻。 */
+   收敛 LearnerDetail / VirtualProfile / SessionCockpit 三处私有 .statstrip 复刻。 */
 .mk-stat-strip--grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));

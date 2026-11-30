@@ -265,7 +265,6 @@
         <section class="mk-card tc-card">
           <div class="mk-card__head">
             <h3 class="mk-card__title">模型用量排行</h3>
-            <span class="mk-card__meta">{{ byModel.length }} 个</span>
           </div>
           <TcRankTable v-if="byModel.length" :items="byModel" variant="model" :total-tokens="totalTokens" />
           <p v-else class="mk-card__note">暂无数据。</p>

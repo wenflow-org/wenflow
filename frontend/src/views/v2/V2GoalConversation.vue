@@ -957,7 +957,7 @@ const input = ref('');
 /* 两个输入框（初始态/会话态互斥渲染）的 DOM 引用：autogrow 用 */
 const entryInputEl = ref<HTMLTextAreaElement | null>(null);
 const chatInputEl = ref<HTMLTextAreaElement | null>(null);
-/** 自增高（移植 ChatInput.vue autogrow）：rows=1 固定单行时 max-height:120px 是死样式，
+/** 自增高（移植自增高输入框 autogrow）：rows=1 固定单行时 max-height:120px 是死样式，
     多行输入被裁。内容变化后按 scrollHeight 重设高度，上限 120 */
 function autogrow(el: HTMLTextAreaElement | null) {
   if (!el) return;

@@ -470,7 +470,7 @@ watch(
 :deep(.oh-metrics .mk-kpi) { position: relative; }
 .oh-kpi-go {
   position: absolute; top: 9px; right: 12px;
-  font-size: 11px; font-weight: 600; letter-spacing: 0.02em;
+  font-size: var(--mk-fs-micro); font-weight: 600; letter-spacing: 0.02em;
   color: var(--mk-blue-text);
 }
 </style>

@@ -121,39 +121,37 @@ describe('访问与安全（注册 / 入站 / 出站）', () => {
     seedConfig();
   });
 
-  it('页头只有页名 + 常驻「保存策略」；三块在页内，注册不再只有弹层', async () => {
+  it('页头只有页名 + 常驻「保存策略」；网络策略与注册限制拆成两张卡', async () => {
     const w = await mountPage();
     expect(w.find('.mk-pagehead__title').text()).toBe('访问与安全');
     expect(w.find('.mk-pagehead__sub').exists()).toBe(false);
     expect(saveButton(w).text()).toBe('保存策略');
 
-    // 卡头无标题（页签已经在说这一页是什么），只有右侧生效档
-    expect(w.findAll('.mk-card__title')).toHaveLength(0);
-    expect(w.text()).toContain('用户注册限制');
+    expect(w.findAll('.mk-card__title').map((n) => n.text())).toEqual(['网络访问策略', '用户注册限制']);
+    expect(w.findAll('.acl-grid > .mk-card')).toHaveLength(2);
     expect(w.text()).toContain('管理后台访问范围（入站）')
     expect(w.text()).toContain('服务端出站访问（模型 / MCP / 外部工具）');
-    expect(w.text()).toContain('出站 · 只约束后端主动请求')
-    // 场景说明（Ollama / 本地知识库）改挂 title，正文只留作用域短标
-    expect(w.findAll('.ac-note')[2].attributes('title')).toContain('Ollama');
+    // 当前来源挂在入站标题右侧，不再用补丁小字说明生效方式
+    expect(w.find('.ac-current').text()).toContain('当前来源');
+    expect(w.text()).not.toContain('保存后立即生效');
+    expect(w.text()).not.toContain('新账号入口 · 开关即时生效');
+    expect(w.text()).not.toContain('出站 · 只约束后端主动请求');
     expect(w.text()).not.toContain('管理后台访问控制');
     expect(w.text()).toContain('仅本机');
     // 注册两块就地渲染（不是弹层入口）
     expect(w.findAll('.rs-row')).toHaveLength(2);
     expect(w.find('[role="switch"][aria-label="新用户注册"]').exists()).toBe(true);
-    // 注册开关拨动即提交，不跟底部「保存策略」；可见文案不再写「保存后」制造整页提交的误解
-    expect(w.text()).toContain('新账号入口 · 开关即时生效');
     expect(w.findAll('.ac-opts')).toHaveLength(2);
     expect(w.findAll('.ac-opts')[0].findAll('.ac-opt')).toHaveLength(3);
     expect(w.findAll('.ac-opts')[1].findAll('.ac-opt')).toHaveLength(3);
     w.unmount();
   });
 
-  it('卡头右侧出「当前生效」徽章，改动后补「未保存」', async () => {
+  it('卡头不再复读入站/出站生效档，只在有改动时显示「未保存」', async () => {
     const w = await mountPage();
     const right = () => w.find('.mk-card__head .mk-card__head-right');
-    expect(right().text()).toContain('入站：本机与局域网')
-    expect(right().text()).toContain('出站：允许内网与本地服务');
-    expect(right().find('.mk-badge--warn').exists()).toBe(false);
+    expect(right().text()).toBe('');
+    expect(right().find('.mk-badge').exists()).toBe(false);
 
     const deny = w.findAll('.ac-opt').find((r) => r.text().includes('仅限公共互联网'))!;
     await deny.trigger('click');
@@ -254,26 +252,26 @@ describe('访问与安全（注册 / 入站 / 出站）', () => {
     w.unmount();
   });
 
-  it('嵌入系统设置：不出页头，卡头只承载状态，根节点接管页签面板滚动', async () => {
+  it('嵌入系统设置：不出页头，两张卡自带标题，根节点接管页签面板滚动', async () => {
     const w = mount(AccessControl, { props: { embedded: true } });
     await flushPromises();
     await nextTick();
     expect(w.find('.mk-pagehead').exists()).toBe(false);
     expect(w.classes()).toContain('acl-host--embedded');
-    const head = w.find('.mk-card__head');
-    expect(head.find('.mk-card__title').exists()).toBe(false);
-    expect(head.find('.mk-badge').text()).toContain('入站：');
+    expect(w.findAll('.mk-card__title').map((n) => n.text())).toEqual(['网络访问策略', '用户注册限制']);
     expect(w.find('.ac-foot button').text()).toBe('保存策略');
     expect(w.find('.ac-foot button').attributes('disabled')).toBeDefined();
     w.unmount();
   });
 });
 
-describe('全宽设置页：三块用左标题 30% + 右配置 70%', () => {
-  it('每块一个 ac-section，内部两列；窄屏退回单列', () => {
-    expect(AccessControlSource).toMatch(/\.ac-section\s*\{[\s\S]{0,160}grid-template-columns:\s*minmax\(0,\s*3fr\)\s*minmax\(0,\s*7fr\)/)
-    expect(AccessControlSource).toContain('@media (max-width: 1000px)')
-    expect(AccessControlSource).toContain('ac-section__intro')
+describe('宽屏双卡：左网络策略 / 右注册限制', () => {
+  it('外层 1.6fr / 1fr 双栏，<1280px 回落单栏；卡内标题在上、内容在下', () => {
+    expect(AccessControlSource).toMatch(/\.acl-grid\s*\{[\s\S]{0,160}grid-template-columns:\s*minmax\(0,\s*1\.6fr\)\s*minmax\(360px,\s*1fr\)/)
+    expect(AccessControlSource).toContain('@media (max-width: 1279px)')
+    expect(AccessControlSource).toContain('ac-section__head')
     expect(AccessControlSource).toContain('ac-section__body')
+    expect(AccessControlSource).not.toContain('ac-section__intro')
+    expect(AccessControlSource).toContain('.ac-textarea { width: 100%; max-width: 440px;')
   })
 });

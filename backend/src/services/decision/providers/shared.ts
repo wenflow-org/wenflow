@@ -20,16 +20,28 @@ export interface PostOptions {
   model?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
+  /**
+   * 问题文本的字段名。SystemOne 的常见实现用 `question`，StartLux 只接受
+   * `instructions`（传 `question` 会 400 unknown field）；后者把 question 文案并入
+   * instructions，避免调用方为兼容再写一套请求组装。
+   */
+  questionMode?: 'question' | 'instructions';
 }
 
 /** 把 question 转成上游要求的形状：id 不下发，语义写进 question/instructions。 */
-export function buildQuestions(request: DecisionRequest): Record<string, unknown> {
+export function buildQuestions(
+  request: DecisionRequest,
+  questionMode: 'question' | 'instructions' = 'question'
+): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [id, question] of Object.entries(request.questions ?? {})) {
+    const instructions = questionMode === 'instructions'
+      ? [question.question, question.instructions].filter(Boolean).join('\n')
+      : question.instructions;
     out[id] = {
       type: question.type,
-      ...(question.question ? { question: question.question } : {}),
-      ...(question.instructions ? { instructions: question.instructions } : {}),
+      ...(questionMode === 'question' && question.question ? { question: question.question } : {}),
+      ...(instructions ? { instructions } : {}),
       ...(question.criteria ? { criteria: question.criteria } : {}),
     };
   }
@@ -64,7 +76,7 @@ export async function postDecision(
       body: {
         ...(options.model ? { model: options.model } : {}),
         state: request.state,
-        questions: buildQuestions(request),
+        questions: buildQuestions(request, options.questionMode),
       },
       timeoutMs: options.timeoutMs,
       maxResponseBytes: MAX_RESPONSE_BYTES,

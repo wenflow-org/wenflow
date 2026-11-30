@@ -1,40 +1,31 @@
 <template>
-  <!-- 稀疏形态：只有一列有值时，一行读数代替 7 列满高（空列撑满卡高会读成「其余六天全崩」）。
-       selectable 时每列是按钮，可键盘聚焦与回车下钻。 -->
+  <!-- 稀疏形态：只有一列有值时，一行读数代替 7 列满高（空列撑满卡高会读成「其余六天全崩」）。 -->
   <div
     v-if="sparseActive"
     class="ovbars ovbars--sparse"
-    :role="selectable ? 'group' : 'img'"
+    role="img"
     :aria-label="ariaLabel ?? colsSummary"
   >
-    <component
-      :is="selectable ? 'button' : 'div'"
-      :type="selectable ? 'button' : undefined"
-      class="ovbars__sparse"
-      @click="selectable && emit('select', sparseActive.key)"
-    >
+    <div class="ovbars__sparse">
       <b class="ovbars__sparse-num">{{ sparseActive.num }}</b>
       <span class="ovbars__sparse-label">{{ sparseActive.label }}</span>
       <span class="ovbars__sparse-note">{{ sparseNote }}</span>
-    </component>
+    </div>
   </div>
   <div
     v-else
     class="ovbars"
     :class="{ 'ovbars--nums': showNums }"
-    :role="selectable ? 'group' : 'img'"
+    role="img"
     :aria-label="ariaLabel ?? colsSummary"
     :style="{ '--ovbars-cols': String(cols.length), '--ovbars-min': `${minBarsHeight}px` }"
   >
-    <component
-      :is="selectable ? 'button' : 'div'"
+    <div
       v-for="(c, i) in cols"
       :key="c.key"
       class="ovbars__col"
-      :class="{ 'ovbars__col--today': c.today, 'ovbars__col--selectable': selectable }"
-      :type="selectable ? 'button' : undefined"
+      :class="{ 'ovbars__col--today': c.today }"
       :title="c.title"
-      @click="selectable && emit('select', c.key)"
     >
       <div class="ovbars__bars">
         <i
@@ -55,7 +46,7 @@
         </span>
       </div>
       <span class="ovbars__label" :class="{ 'ovbars__label--today': c.today }">{{ labelShown(i) ? c.label : '\u00A0' }}</span>
-    </component>
+    </div>
     <!-- 2026-11-09 走查：单柱图缺参考系——补 3~4 条浅灰水平虚线网格线 + Y 轴刻度感。
          gridlines>0 时渲染（默认 0 关，其它消费方不变）；覆盖在柱区之上、柱字之下，不挡交互。 -->
     <div v-if="gridlines > 0" class="ovbars__grid" aria-hidden="true">
@@ -96,8 +87,6 @@ const props = withDefaults(defineProps<{
   barWidth?: number;
   /** 可访问名：调用方给整图语义（如「近 7 天每日活跃人数」） */
   ariaLabel?: string;
-  /** 列级点击：每列变按钮（可 Tab 聚焦 + 回车），点/回车发 select(列 key) */
-  selectable?: boolean;
   /** 稀疏形态：只有一列有值时改一行读数，不画满列空柱 */
   sparse?: boolean;
   /** 稀疏行末的口径说明（如「近 7 天仅此日有数据」） */
@@ -110,13 +99,10 @@ const props = withDefaults(defineProps<{
   labelEvery: 1,
   minBarsHeight: 64,
   barWidth: 9,
-  selectable: false,
   sparse: false,
   sparseNote: '',
   gridlines: 0
 });
-
-const emit = defineEmits<{ (e: 'select', key: string): void }>();
 
 const labelShown = computed(() => (i: number) => i % props.labelEvery === 0 || i === props.cols.length - 1);
 
@@ -185,10 +171,6 @@ const colsSummary = computed(() => {
   position: relative;
   z-index: 2;
 }
-/* 可点列：只给焦点环与 hover 底色，不改变柱形与基线 */
-.ovbars__col--selectable { cursor: pointer; }
-.ovbars__col--selectable:hover { background: var(--mk-hover-surface); }
-.ovbars__col--selectable:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; }
 .ovbars__num,
 .ovbars__label {
   height: 18px;
@@ -257,9 +239,6 @@ const colsSummary = computed(() => {
   color: inherit;
   text-align: left;
 }
-button.ovbars__sparse { cursor: pointer; }
-button.ovbars__sparse:hover { background: var(--mk-hover-surface); }
-button.ovbars__sparse:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; }
 .ovbars__sparse-num {
   font-size: var(--mk-fs-emphasis);
   font-weight: 800;

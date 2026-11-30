@@ -33,6 +33,7 @@ vi.mock('@/utils/toast', () => ({
 vi.mock('../live', async () => {
   const { ref } = await import('vue')
   return {
+    liveRefreshSeq: ref(0),
     liveVirtuals: ref([]),
     liveGetVirtualDetail: vi.fn(async () => ({
       profile: { id: 'p1', nickname: '孙浩', storyPool: h.stories },

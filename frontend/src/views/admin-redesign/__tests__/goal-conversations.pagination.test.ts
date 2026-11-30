@@ -310,9 +310,8 @@ describe('GoalConversations 状态桶口径 / 停滞信号 / 行点击语义（P
     });
     const w = await mountGoals();
     const stale = w.findAll('.mk-kpi').find((c) => c.find('.mk-kpi__label').text() === '停滞目标对话')!;
-    // 数值行带统计范围注记（2026-11-02 评审 R1）：四张卡并排时读者要能看出
-    // 「停滞 / 未生成路径」只数当前列表窗口
-    expect(stale.find('.mk-kpi__num').text()).toBe('1最近 1000 条窗口内');
+    // 2026-11-30：KPI 数值行不再挂「最近 1000 条窗口内」灰字；口径进悬停 hint/title。
+    expect(stale.find('.mk-kpi__num').text()).toBe('1');
   });
 
   /* 2026-10-26 动线收口：停滞读数有对应行，就必须能落到那几行。此前它是本页唯一
@@ -376,24 +375,26 @@ describe('GoalConversations 状态桶口径 / 停滞信号 / 行点击语义（P
 
   /* 2026-10-27 综合重做：未生成路径从常驻 chip 升为 KPI 卡（读数 + 一键筛选），
      KPI 是唯一读数出处，卡头只在筛选生效时给可移除胶囊。 */
-  it('未生成路径 KPI 可点即筛：点卡只剩未生成行，胶囊就地清除', async () => {    listMock.mockResolvedValue({
+  it('未生成路径 KPI 可点即筛：只数「已完成却缺路径」，点卡只剩异常行，胶囊就地清除', async () => {
+    listMock.mockResolvedValue({
       data: {
         success: true,
         data: {
           conversations: [
-            makeConv(1, { status: 'active' }), // 无 learningPathId
-            makeConv(2, { status: 'active' }), // 有 learningPathId
-            makeConv(3, { status: 'active', learningPathId: null })
+            makeConv(1, { status: 'completed', stage: 'completed', learningPathId: null }), // 异常
+            makeConv(2, { status: 'completed', stage: 'completed' }), // 有 learningPathId
+            makeConv(3, { status: 'completed', stage: 'completed', learningPathId: null }), // 异常
+            makeConv(4, { status: 'active' }) // 进行中未生成是正常态，不计数
           ]
         }
       }
     });
     statsMock.mockResolvedValue({
-      data: { success: true, data: { total: 3, active: 3, completed: 0, completionRate: '0' } }
+      data: { success: true, data: { total: 4, active: 1, completed: 3, completionRate: '75' } }
     });
     const w = await mountGoals();
     const card = () => w.findAll('.mk-kpi').find((c) => c.find('.mk-kpi__label').text() === '未生成路径')!;
-    expect(card().find('.mk-kpi__num').text()).toBe('2统计范围：最近 1000 条');
+    expect(card().find('.mk-kpi__num').text()).toBe('2');
     await card().trigger('click');
     await nextTick();
     expect(card().classes()).toContain('gc-kpi--on');
@@ -402,7 +403,7 @@ describe('GoalConversations 状态桶口径 / 停滞信号 / 行点击语义（P
     expect(token.text()).toContain('未生成路径');
     await token.trigger('click');
     await nextTick();
-    expect(w.findAll('tbody tr')).toHaveLength(3);
+    expect(w.findAll('tbody tr')).toHaveLength(4);
     expect(w.find('.mk-card__head .gc-view-chip').exists()).toBe(false);
   });
 
@@ -425,7 +426,7 @@ describe('GoalConversations 状态桶口径 / 停滞信号 / 行点击语义（P
     });
     const w = await mountGoals();
     const card = w.findAll('.mk-kpi').find((c) => c.find('.mk-kpi__label').text() === '未生成路径')!;
-    expect(card.find('.mk-kpi__num').text()).toBe('0统计范围：最近 1000 条');
+    expect(card.find('.mk-kpi__num').text()).toBe('0');
     expect(card.classes()).toContain('mk-kpi--clickable');
     await card.trigger('click');
     await nextTick();
@@ -480,11 +481,10 @@ describe('GoalConversations 状态桶口径 / 停滞信号 / 行点击语义（P
     const w = await mountGoals();
     const tiles = w.findAll('.mk-kpi-grid .mk-kpi');
     expect(tiles.map((t) => t.find('.mk-kpi__label').text().trim())).toEqual(['目标对话数', '完结率', '停滞目标对话', '未生成路径']);
-    // 本组 beforeEach 的行窗口 = 5 行；奇数行无 learningPathId → 未生成路径 = 3
-    // 四张卡的数值行各自带统计范围（2026-11-02 评审 R1）：完结率给分母，
-    // 两张按行派生的读数声明只数当前列表窗口
+    // 本组 beforeEach 的行窗口全为进行中：进行中未生成路径是正常流程，异常读数为 0。
+    // 2026-11-30：数值行不再挂统计范围灰字，口径进各卡 title/hint。
     expect(tiles.map((t) => t.find('.mk-kpi__num').text())).toEqual([
-      '40近 7 天 +8', '0%已完结 0/40', '5最近 1000 条窗口内', '3统计范围：最近 1000 条'
+      '40近 7 天 +8', '0%已完结 0/40', '5', '0'
     ]);
     // 增长读数（参与用户）不再单开卡
     expect(w.findAll('.mk-kpi__label').map((n) => n.text().trim())).not.toContain('参与用户');
@@ -529,23 +529,35 @@ describe('GoalConversations 状态桶口径 / 停滞信号 / 行点击语义（P
 
   /* 2026-10-27 用户「这两个按钮也重复吧，本身点这个条目就可以跳进去了」：
      行点击即详情；路径页签入口收进 ⋯ 菜单。
-     2026-11-09 走查（图 1）：「未生成路径 2」在列表里指不出是哪 2 条，「学习路径」列回到默认可见
-     （只出「已生成 / 未生成」状态，路径名进 title），⋯ 菜单的「查看路径」仍然保留。 */
-  it('「学习路径」列只出生成状态，路径名不上屏；路径入口仍在 ⋯ 菜单', async () => {
+     2026-11-30：路径列撤除，正常态不再逐行复读「已生成」；只有已完成缺路径的异常
+     才在状态旁出琥珀「未生成路径」徽章。路径入口仍在 ⋯ 菜单。 */
+  it('学习路径不再单列：异常态在状态旁出「未生成路径」，路径入口仍在 ⋯ 菜单', async () => {
+    listMock.mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          conversations: [
+            makeConv(1, { status: 'completed', stage: 'completed', learningPathId: null }),
+            makeConv(2, { status: 'completed', stage: 'completed', learningPathId: 'path-2', learningPathTitle: '周报自动化路径' }),
+            makeConv(3, { status: 'active', learningPathId: null })
+          ]
+        }
+      }
+    });
     const w = await mountGoals();
     const ths = w.findAll('thead th').map((t) => t.text());
-    expect(ths).toContain('学习路径');
-    // 路径名（learningPathTitle）不进单元格，只在 title
+    expect(ths).not.toContain('学习路径');
+    // 路径名（learningPathTitle）不上屏，只在 ⋯ 菜单入口的 title 里
     expect(w.text()).not.toContain('周报自动化路径');
     const rows = w.findAll('tbody tr');
-    // makeConv：偶数行有 learningPathId → 已生成；奇数行没有 → 进行中且未生成
-    expect(rows[0].findAll('td')[3].text()).toBe('未生成');
-    expect(rows[1].findAll('td')[3].text()).toBe('已生成');
-    // 已生成是弱化文字（不做徽章：满屏徽章会与「未生成」的警示争视线），路径名进 title
-    expect(rows[1].findAll('td')[3].find('.mk-badge').exists()).toBe(false);
-    expect(rows[1].findAll('td')[3].find('.mk-cell-sub').attributes('title')).toContain('周报自动化路径');
-    // 未生成才是琥珀徽章（KPI「未生成路径 N」逐行对上）
-    expect(rows[0].findAll('td')[3].find('.mk-badge').classes()).toContain('mk-badge--warn');
+    const statusCells = rows.map((r) => r.findAll('td')[2]);
+    // 已完成缺路径 → 状态徽章 + 琥珀异常徽章
+    expect(statusCells[0].findAll('.mk-badge')).toHaveLength(2);
+    expect(statusCells[0].findAll('.mk-badge')[1].text()).toBe('未生成路径');
+    expect(statusCells[0].findAll('.mk-badge')[1].classes()).toContain('mk-badge--warn');
+    // 已完成且有路径 / 进行中未生成 → 都只有状态徽章
+    expect(statusCells[1].findAll('.mk-badge')).toHaveLength(1);
+    expect(statusCells[2].findAll('.mk-badge')).toHaveLength(1);
 
     await rows[1].find('.mk-menu__btn').trigger('click');
     await nextTick();

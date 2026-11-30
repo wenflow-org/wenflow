@@ -139,10 +139,14 @@ describe('反馈详情弹窗', () => {
     w.unmount()
   })
 
-  it('已解决：主按钮改为「重新打开」，不再高亮「标记已解决」', async () => {
+  it('已解决：只留「仅保存备注 / 重新打开」，不再出现忽略与分流', async () => {
     const w = await open({ status: 'resolved' })
-    expect(w.find('.mk-modal__foot').text()).toContain('重新打开')
-    expect(w.find('.mk-modal__foot').text()).not.toContain('标记已解决')
+    const foot = w.find('.mk-modal__foot').text()
+    expect(foot).toContain('重新打开')
+    expect(foot).toContain('仅保存备注')
+    expect(foot).not.toContain('标记已解决')
+    expect(foot).not.toContain('忽略')
+    expect(foot).not.toContain('标记已分流')
     const reopen = w.findAll('.mk-modal__foot button').find((b) => b.text() === '重新打开')!
     expect(reopen.classes()).not.toContain('mk-btn--primary')
     w.unmount()

@@ -48,9 +48,10 @@ describe('RegistrationSettingsPanel', () => {
     expect(w.text()).toContain('新用户注册')
     expect(w.text()).toContain('单 IP 每日注册配额')
     expect(w.find('[role="switch"][aria-label="新用户注册"]').attributes('aria-checked')).toBe('true')
-    // 配额关闭时只给结论，不亮着可填输入框
+    // 配额关闭时整行上限提示折叠，不亮着可填输入框，也不留「当前不限制」灰字
+    expect(w.find('.rs-quota').exists()).toBe(false)
     expect(w.find('.rs-quota input').exists()).toBe(false)
-    expect(w.text()).toContain('当前不限制')
+    expect(w.text()).not.toContain('当前不限制')
     w.unmount()
   })
 

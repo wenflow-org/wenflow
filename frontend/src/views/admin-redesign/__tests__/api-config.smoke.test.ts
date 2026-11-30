@@ -7,13 +7,14 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { nextTick } from 'vue';
+import { dump as dumpYaml, load as loadYaml } from 'js-yaml';
 import ApiConfig from '../ApiConfig.vue';
 import ModelProvidersPanel from '../ModelProvidersPanel.vue';
 import { dataSource } from '../store';
 import { liveApiConfig } from '../live';
 import { confirmState, settleConfirm } from '../useConfirm';
 
-const { getConfigMock, getReliabilityMock, updateReliabilityMock, getModelRegistryMock, getModelProvidersMock, getInfraModelsMock, testConnectionMock, updateConfigMock, resetConfigMock } = vi.hoisted(() => ({
+const { getConfigMock, getReliabilityMock, updateReliabilityMock, getModelRegistryMock, getModelProvidersMock, getInfraModelsMock, testConnectionMock, updateConfigMock, resetConfigMock, createProviderMock, updateProviderMock, addModelsMock, updateModelMock, removeModelMock, updateInfraModelsMock } = vi.hoisted(() => ({
   getConfigMock: vi.fn(),
   getReliabilityMock: vi.fn(),
   updateReliabilityMock: vi.fn(),
@@ -23,6 +24,12 @@ const { getConfigMock, getReliabilityMock, updateReliabilityMock, getModelRegist
   testConnectionMock: vi.fn(),
   updateConfigMock: vi.fn(),
   resetConfigMock: vi.fn(),
+  createProviderMock: vi.fn(),
+  updateProviderMock: vi.fn(),
+  addModelsMock: vi.fn(),
+  updateModelMock: vi.fn(),
+  removeModelMock: vi.fn(),
+  updateInfraModelsMock: vi.fn(),
 }));
 
 function apiObject(custom?: Record<string, unknown>): Record<string, unknown> {
@@ -46,13 +53,7 @@ vi.mock('@/api/adminApi', () => ({
     updateReliabilitySettings: updateReliabilityMock,
     getRegistrationSetting: vi.fn(async () => ({ data: { data: { registrationEnabled: false } } }))
   }),
-  adminOpsApi: apiObject({
-    throughput: vi.fn(async () => ({
-      data: {
-        data: { windowMinutes: 60, minRpm: 20, avgRpm: 12, worstRpm: 4, lowMinutes: 2, longestLowRun: 1, idle: false, alert: false, alertReason: null }
-      }
-    }))
-  }),
+  adminOpsApi: apiObject(),
   adminAuditApi: apiObject(),
   adminFieldRoutingsApi: apiObject(),
   adminPromptWorkbenchApi: apiObject(),
@@ -77,9 +78,16 @@ vi.mock('@/api/adminApi', () => ({
     resetConfig: resetConfigMock
   }),
   /* 供应商与模型编辑（BYOK，2026-10-18）：接入页的供应商面板与平台通道的连接表单都读它 */
-  adminModelProvidersApi: apiObject({ get: getModelProvidersMock }),
+  adminModelProvidersApi: apiObject({
+    get: getModelProvidersMock,
+    create: createProviderMock,
+    update: updateProviderMock,
+    addModels: addModelsMock,
+    updateModel: updateModelMock,
+    removeModel: removeModelMock,
+  }),
   /* 基础设施模型（embedding/rerank）：接入页的独立卡在挂载时读取 */
-  adminInfraModelsApi: apiObject({ get: getInfraModelsMock }),
+  adminInfraModelsApi: apiObject({ get: getInfraModelsMock, update: updateInfraModelsMock }),
   adminAgentsApi: apiObject(),
   adminAgentTopologyApi: apiObject(),
   adminApi: apiObject(),
@@ -212,6 +220,10 @@ describe('ApiConfig P1 修复批', () => {
     updateConfigMock.mockReset();
     resetConfigMock.mockReset();
     resetConfigMock.mockResolvedValue({ data: { success: true } });
+    createProviderMock.mockReset();
+    updateProviderMock.mockReset();
+    addModelsMock.mockReset();
+    addModelsMock.mockResolvedValue({ data: { data: {} } });
     getModelRegistryMock.mockResolvedValue({
       data: {
         data: {
@@ -290,13 +302,11 @@ describe('ApiConfig P1 修复批', () => {
   /* 2026-10-28 用户「这个直接不要了，调用健康没必要在这里出现，后台跑在虚拟学习者那边已经实现了」：
      调用策略卡只留参数；429 读数归健康中心，跑批读数归虚拟学习者页。 */
   it('调用策略卡只留参数：不再出现调用健康 / 后台跑批读数', async () => {
-    const { adminOpsApi } = await import('@/api/adminApi');
     const wrapper = await mountApiConfig();
     await flushPromises();
     expect(wrapper.find('.ac-policy__side').exists()).toBe(false);
     expect(wrapper.text()).not.toContain('调用健康');
     expect(wrapper.text()).not.toContain('后台跑批');
-    expect(adminOpsApi.throughput).not.toHaveBeenCalled();
     wrapper.unmount();
   });
 
@@ -318,7 +328,7 @@ describe('ApiConfig P1 修复批', () => {
 
   /* 2026-11-07 用户「提回去」：连接卡回到页面最上方常驻。
      2026-11-09 用户走查（图 1）：卡面那行长 URL + 重试参数、点开后在页面里原地展开的大表单
-     都把模型清单顶得很重。现在收起态只留一句摘要（默认全局通道 · 主机 · 密钥状态），
+     都把模型清单顶得很重。现在收起态只留一句摘要（主机；缺密钥才补提示），
      编辑一律进「配置服务连接」弹窗；有未保存改动时关窗要先确认。 */
   it('服务连接卡常驻页顶：收起态只留一句摘要（主机 + 密钥），编辑进弹窗；有未保存改动时关窗要确认', async () => {
     liveApiConfig.value = {
@@ -341,11 +351,11 @@ describe('ApiConfig P1 修复批', () => {
     const order = wrapper.findAll('#ac-panel-access > *').map((n) => n.classes().join(' '));
     expect(order.findIndex((c) => c.includes('ac-conn'))).toBeLessThan(order.findIndex((c) => c.includes('mpp')));
 
-    // 收起态：一行摘要（默认全局通道 · 主机 · 密钥状态），弹窗不渲染
+    // 收起态：默认态只展示主机，不再打「默认全局通道 / 密钥已配置」标签
     const summary = wrapper.find('.ac-conn-summary');
-    expect(summary.text()).toContain('默认全局通道');
-    expect(summary.text()).toContain('api.example.com');
-    expect(summary.text()).toContain('密钥已配置');
+    expect(summary.text()).toBe('api.example.com');
+    expect(summary.text()).not.toContain('默认全局通道');
+    expect(summary.text()).not.toContain('密钥已配置');
     // 摘要只留主机：完整地址进 title，重试参数不再上屏（它们属于弹窗里的表单）
     expect(summary.find('.ac-conn-summary__addr').attributes('title')).toBe('https://api.example.com/v1');
     expect(summary.text()).not.toContain('/v1');
@@ -904,8 +914,10 @@ describe('ApiConfig P1 修复批', () => {
     expect(wrapper.find('.mpp .ac-policy--inline').exists()).toBe(false);
 
     /* 2026-11-07 曾规定「展开态不再印摘要」（同屏复读）；2026-11-09 表单进弹窗后
-       这条不再适用——弹窗是另一层，卡头摘要被遮罩压在下面，留着它开/关窗不会有布局跳动。 */
-    expect(wrapper.find('.ac-conn-summary').text()).toContain('密钥已配置');
+       这条不再适用——弹窗是另一层，卡头摘要被遮罩压在下面，留着它开/关窗不会有布局跳动。
+       2026-11-30：摘要默认态只留主机，不再写「密钥已配置」。 */
+    expect(wrapper.find('.ac-conn-summary').text()).toBe('api.example.com');
+    expect(wrapper.find('.ac-conn-summary').text()).not.toContain('密钥已配置');
     await openConnSettings(wrapper);
     expect(wrapper.find('.ac-conn-summary__addr').exists()).toBe(true);
     // 地址 / 重试口径都在连接卡里
@@ -1054,3 +1066,167 @@ describe('ApiConfig P1 修复批', () => {
     });
   });
 });
+
+/* 2026-11-30：YAML 配置回显即编辑——打开回填当前生效配置；保存以文本为准。 */
+describe('YAML 配置（回显即编辑）', () => {
+  function seedLive(overrides: Record<string, unknown> = {}) {
+    liveApiConfig.value = {
+      apiUrl: 'https://api.example.com/v1',
+      apiKeyConfigured: true,
+      availableModels: ['deepseek-v4-flash', 'agnes-3.0-flash'],
+      defaultModel: 'deepseek-v4-flash',
+      defaultEvaluationModel: 'deepseek-v4-flash',
+      defaultThinkingMode: 'default' as const,
+      defaultReasoningEffort: 'default' as const,
+      connectionStatus: 'connected',
+      lastCheckedAt: '2026-08-13T09:00:00.000Z',
+      networkPolicy: { adminAccessMode: 'private' as const, adminAllowedIps: [], allowPrivateNetwork: true, privateNetworkHosts: [] },
+      ...overrides
+    } as never
+    getConfigMock.mockResolvedValue({ data: { data: { ...(liveApiConfig.value as Record<string, unknown>) } } })
+    updateConfigMock.mockResolvedValue({ data: { success: true } })
+  }
+
+  async function settle() {
+    for (let i = 0; i < 5; i += 1) {
+      await flushPromises()
+      await nextTick()
+    }
+  }
+  async function openTextDialog() {
+    const wrapper = await mountApiConfig()
+    await wrapper.findAll('button').find((b) => b.text() === 'YAML 配置')!.trigger('click')
+    await settle()
+    return wrapper
+  }
+  function textOf(w: Awaited<ReturnType<typeof mountApiConfig>>): string {
+    return (w.find('.ac-text-area').element as HTMLTextAreaElement).value
+  }
+  async function save(w: Awaited<ReturnType<typeof mountApiConfig>>) {
+    await w.findAll('button').find((b) => b.text() === '保存配置')!.trigger('click')
+    await settle()
+  }
+
+  beforeEach(() => {
+    seedLive()
+    getModelProvidersMock.mockResolvedValue({ data: { data: providersView() } })
+    getInfraModelsMock.mockResolvedValue({ data: { data: infraView() } })
+    updateConfigMock.mockClear()
+    createProviderMock.mockClear()
+    addModelsMock.mockReset()
+    updateModelMock.mockReset()
+    removeModelMock.mockReset()
+    updateInfraModelsMock.mockReset()
+    addModelsMock.mockResolvedValue({ data: { data: {} } })
+    updateModelMock.mockResolvedValue({ data: { data: {} } })
+    removeModelMock.mockResolvedValue({ data: { data: {} } })
+    updateInfraModelsMock.mockResolvedValue({ data: { data: {} } })
+  })
+
+  it('打开即回显当前生效配置，且不带密钥', async () => {
+    const view = providersView()
+    const platformModels = (view.providers as Array<Record<string, any>>)[0].models
+    platformModels[0].pricing = { inputPer1M: 0.5, outputPer1M: 1.2 }
+    getModelProvidersMock.mockResolvedValue({ data: { data: view } })
+
+    const w = await openTextDialog()
+    const text = textOf(w)
+    const parsed = loadYaml(text) as Record<string, any>
+
+    // 服务地址与密钥不属于 YAML：正文不出现 connection 节点，只有一行说明注释。
+    expect(parsed.connection).toBeUndefined()
+    expect(text).not.toContain('connection:')
+    expect(text.startsWith('# 服务地址与密钥请在「连接配置」修改')).toBe(true)
+    expect(parsed.defaultModel).toBe('deepseek-v4-flash')
+    expect(parsed.defaultEvaluationModel).toBe('deepseek-v4-flash')
+    expect(parsed.models.map((m: any) => m.id)).toEqual(['deepseek-v4-flash', 'agnes-3.0-flash'])
+    expect(parsed.models[0]).toMatchObject({
+      label: 'DeepSeek V4 Flash',
+      tier: 'chat',
+      supportsThinking: true,
+      reasoningEfforts: ['low', 'high', 'max'],
+      maxOutputTokens: 131072,
+      pricing: { inputPer1M: 0.5, outputPer1M: 1.2 }
+    })
+    expect(parsed.embedding).toMatchObject({
+      mode: 'own',
+      endpoint: 'https://gw.example/v1/embeddings',
+      model: 'BAAI/bge-m3',
+      models: ['BAAI/bge-m3'],
+      timeoutMs: 20000,
+      batchSize: 32,
+      dimensions: 1024
+    })
+    expect(parsed.rerank).toMatchObject({ mode: 'inherit', model: 'BAAI/bge-reranker-v2-m3' })
+    expect(text).not.toMatch(/apiKey/i)
+    expect(text).not.toContain('sk-')
+    expect(text).not.toContain('····')
+    w.unmount()
+  })
+
+  it('保存以文本为准：新增 / 更新 / 删除模型，并写连接与基础设施', async () => {
+    const w = await openTextDialog()
+    const parsed = loadYaml(textOf(w)) as Record<string, any>
+    parsed.models = parsed.models.filter((m: any) => m.id !== 'agnes-3.0-flash')
+    parsed.models[0].label = 'DeepSeek V4 Flash（改）'
+    parsed.models.push({ id: 'model-new', label: 'Model New', tier: 'chat', supportsThinking: false, vision: false, reasoningEfforts: [] })
+    parsed.defaultModel = 'model-new'
+    parsed.embedding.batchSize = 16
+    await w.find('.ac-text-area').setValue(dumpYaml(parsed))
+
+    await save(w)
+
+    expect(addModelsMock).toHaveBeenCalledTimes(1)
+    expect(addModelsMock.mock.calls[0][0]).toBe('platform')
+    expect(addModelsMock.mock.calls[0][1]).toEqual([
+      expect.objectContaining({ id: 'model-new', label: 'Model New' })
+    ])
+    expect(updateModelMock).toHaveBeenCalledTimes(1)
+    expect(updateModelMock.mock.calls[0][0]).toBe('platform')
+    expect(updateModelMock.mock.calls[0][1]).toBe('deepseek-v4-flash')
+    expect(updateModelMock.mock.calls[0][2]).toMatchObject({ label: 'DeepSeek V4 Flash（改）' })
+    expect(removeModelMock).toHaveBeenCalledWith('platform', 'agnes-3.0-flash')
+    expect(updateConfigMock).toHaveBeenCalledWith(expect.objectContaining({
+      apiUrl: 'https://api.example.com/v1',
+      apiKey: '',
+      availableModels: ['deepseek-v4-flash', 'model-new'],
+      defaultModel: 'model-new'
+    }))
+    expect(updateInfraModelsMock).toHaveBeenCalledWith({
+      embedding: expect.objectContaining({ batchSize: 16, model: 'BAAI/bge-m3' }),
+      rerank: expect.objectContaining({ connectionMode: 'inherit', model: 'BAAI/bge-reranker-v2-m3' })
+    })
+    expect(w.find('.ac-text-dlg').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('手工加回 connection 块时明确拒绝：地址只走「连接配置」，不静默忽略', async () => {
+    const w = await openTextDialog()
+    const parsed = loadYaml(textOf(w)) as Record<string, any>
+    parsed.connection = { baseUrl: 'https://newapi.example.com/v1' }
+    await w.find('.ac-text-area').setValue(dumpYaml(parsed))
+
+    await save(w)
+
+    expect(w.find('.ac-text-dlg .mk-alert').text()).toContain('本配置不包含服务地址')
+    expect(updateConfigMock).not.toHaveBeenCalled()
+    expect(addModelsMock).not.toHaveBeenCalled()
+    expect(updateModelMock).not.toHaveBeenCalled()
+    expect(removeModelMock).not.toHaveBeenCalled()
+    expect(updateInfraModelsMock).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('非法 YAML / JSON 就地在弹窗里报错，不发写请求', async () => {
+    const w = await openTextDialog()
+    await w.find('.ac-text-area').setValue('{ not-json')
+    await save(w)
+    expect(w.find('.ac-text-dlg .mk-alert').text()).toContain('不是合法 YAML / JSON')
+    expect(updateConfigMock).not.toHaveBeenCalled()
+    expect(addModelsMock).not.toHaveBeenCalled()
+    expect(updateModelMock).not.toHaveBeenCalled()
+    expect(removeModelMock).not.toHaveBeenCalled()
+    expect(updateInfraModelsMock).not.toHaveBeenCalled()
+    w.unmount()
+  })
+})

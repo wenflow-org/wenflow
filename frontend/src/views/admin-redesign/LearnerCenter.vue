@@ -165,9 +165,12 @@
           <tr>
             <th v-if="!lcHiddenCols.has('learner')" scope="col" class="lc-c-learner">学习者</th>
             <th v-if="!lcHiddenCols.has('progress')" scope="col" class="lc-c-progress">当前进度</th>
-            <th v-if="!lcHiddenCols.has('status')" scope="col" class="lc-c-status">趋势 / 疲劳</th>
+            <!-- 2026-11-30：趋势与疲劳拆回两列。二者是独立维度（趋势看方向、疲劳看负担），
+                 合并后「稳定 低」既挤又读不出哪个是哪个；正常态不再上色/上徽章。 -->
+            <th v-if="!lcHiddenCols.has('trend')" scope="col" class="lc-c-trend">趋势</th>
+            <th v-if="!lcHiddenCols.has('fatigue')" scope="col" class="lc-c-fatigue">疲劳</th>
             <!-- 列序（2026-10-27 用户「这个列的顺序，和其他的页面不太一样」）：
-                 身份 → 当前进度 → 状态信号（趋势/疲劳、风险摘要）→ 数值指标（置信度）→ 时间 → 操作。
+                 身份 → 当前进度 → 状态信号（趋势、疲劳、风险摘要）→ 数值指标（置信度）→ 时间 → 操作。
                  风险摘要是默认排序「风险优先」的判据，放在置信度之前，需关注的原因先被看到。 -->
             <th v-if="!lcHiddenCols.has('risk')" scope="col" class="lc-c-risk">风险摘要</th>
             <!-- 审核 #20（2026-10-06）：置信 / 更新接共享 useTableSort（Users.vue 同写法）。
@@ -200,12 +203,11 @@
               <div class="mk-cell-main">
                 <strong :title="r.email ? `${r.name}
 ${r.email}` : r.name">{{ r.name }}</strong>
-                <!-- 副行统一两行结构（2026-11-09 审计 #3）：有邮箱显邮箱、无邮箱退回截断 user id，
-                     与记忆复习同一取法，每行都有副行，杜绝 uxcheck 这类无邮箱账号的纵向错位与重名歧义。
-                     邮箱 local part 与姓名同值时不复读（沿用 emailSubline），去重后仍退回短 id。 -->
-                <span class="mk-cell-subline">
+                <!-- 副行只放可读身份：邮箱（与姓名不同值时）与「测试」标记。
+                     2026-11-30：无邮箱时不再退回截断 user id——UUID 对运营不可读，只是噪点；
+                     邮箱 local part 与姓名同值时不复读（沿用 emailSubline）。 -->
+                <span v-if="emailSubline(r.email, r.name) || r.isTestAccount" class="mk-cell-subline">
                   <span v-if="emailSubline(r.email, r.name)" class="mk-cell-sub" :title="r.email">{{ r.email }}</span>
-                  <span v-else class="mk-cell-sub mono" :title="r.id">{{ shortId(r.id) }}</span>
                   <span v-if="r.isTestAccount" class="mk-badge mk-badge--sm mk-badge--test">测试</span>
                 </span>
               </div>
@@ -236,20 +238,24 @@ ${r.email}` : r.name">{{ r.name }}</strong>
                 </span>
               </div>
             </td>
-            <td v-if="!lcHiddenCols.has('status')">
-              <!-- 还没开始学的人（无当前任务）不能按快照默认值报「稳定 / 疲劳：低」：
+            <td v-if="!lcHiddenCols.has('trend')">
+              <!-- 还没开始学的人（无当前任务）不能按快照默认值报「稳定」：
                    那等于把「还没学过」读成「状态良好」，同一行的「当前进度」却写着「未开始」。
                    与 rate-utils 的「缺数据 ≠ 0」同一条纪律，两格都显「—」。 -->
-              <div v-if="r.hasLearningState" class="lc-status">
-                <span class="lc-trend" :class="`lc-trend--${r.trend}`">
-                  <i class="lc-trend__arrow" aria-hidden="true">{{ r.trend === 'up' ? '↗' : r.trend === 'down' ? '↘' : '→' }}</i>
-                  {{ trendText(r.trend) }}
-                </span>
-                <!-- 2026-10-23 运营视角：「稳定 低」两个词并排，读者不知道「低」是什么——
-                     给疲劳加回标签，与学习者详情同读法「疲劳：低」 -->
-                <span class="mk-badge" :class="fatigueBadge(r.fatigue)">疲劳：{{ r.fatigue }}</span>
-              </div>
-              <span v-else class="mk-na" title="还没有开始学习，趋势与疲劳无从计算">—</span>
+              <span
+                v-if="r.hasLearningState"
+                class="lc-trend"
+                :class="`lc-trend--${r.trend}`"
+              >{{ trendText(r.trend) }}</span>
+              <span v-else class="mk-na" title="还没有开始学习，趋势无从计算">—</span>
+            </td>
+            <td v-if="!lcHiddenCols.has('fatigue')" class="lc-fatigue">
+              <!-- 低疲劳是常态，安静成灰字；中 / 高才是要看的异常，才给琥珀 / 红徽章。 -->
+              <template v-if="r.hasLearningState">
+                <span v-if="r.fatigue === '低'" class="lc-fatigue--low">低</span>
+                <span v-else class="mk-badge mk-badge--sm" :class="fatigueBadge(r.fatigue)">{{ r.fatigue }}</span>
+              </template>
+              <span v-else class="mk-na" title="还没有开始学习，疲劳无从计算">—</span>
             </td>
             <td v-if="!lcHiddenCols.has('risk')" class="lc-riskcell" :title="r.risk || ''">
               <span v-if="r.risk" class="risk-text">{{ r.risk }}</span>
@@ -272,7 +278,8 @@ ${r.email}` : r.name">{{ r.name }}</strong>
             </td>
             <td v-if="!lcHiddenCols.has('updated')">
               <span v-if="isUpdating(r.id)" class="lc-updated">重算中…</span>
-              <span v-else-if="r.updated" class="mk-fresh" :class="freshTone(r.ts)" :title="updatedCellTitle(r)">{{ r.updated }}</span>
+              <!-- 2026-11-30：撤绿点。相对时间本身已表达新鲜度，状态列才承载颜色语义。 -->
+              <span v-else-if="r.updated" class="lc-fresh" :title="updatedCellTitle(r)">{{ r.updated }}</span>
               <span v-else class="mk-na">—</span>
             </td>
             <td>
@@ -298,6 +305,15 @@ ${r.email}` : r.name">{{ r.name }}</strong>
                   :title="notStarted(r) ? '发送站内邀请（站内信）：该学习者还没有开始任何学习' : '点击填写提醒内容，发送前可修改或取消。发出后可在「站内通知」删除'"
                   @click.stop="openIntervene(r)"
                 >{{ notStarted(r) ? '发邀请' : '发提醒' }}</button>
+                <!-- 测试账号没有提醒动作，但操作列右对齐：留同宽 disabled 占位，
+                     保证每行「详情」落在同一竖线，不因少一个动作而整行右移。 -->
+                <button
+                  v-else-if="isLive && r.isTestAccount"
+                  type="button"
+                  class="mk-link lc-act-ghost"
+                  disabled
+                  title="测试账号不发送站内提醒"
+                >发提醒</button>
                 <div class="mk-menu">
                   <button type="button" class="mk-menu__btn" aria-label="更多操作" aria-haspopup="menu" :aria-expanded="rowMenu === r.id" @click.stop="toggleRowMenu(r.id)">⋯</button>
                   <div v-if="rowMenu === r.id" class="mk-menu__pop" role="menu" aria-label="更多操作" :style="rowPopStyle" @click.stop>
@@ -379,7 +395,7 @@ ${r.email}` : r.name">{{ r.name }}</strong>
 <script setup lang="ts">
 import { computed, getCurrentInstance, onBeforeUnmount, ref, watch } from 'vue'
 import { openSubPage, isLive, LEARNER_DETAIL_LANDING } from './store'
-import { liveLearners, liveLearnersTotal, liveRecomputeLearner, refreshLiveLearners, liveLoading, liveFailures, liveFailureRaw, loadLiveData, timeAgo, errMsg, shortId } from './live'
+import { liveLearners, liveLearnersTotal, liveRecomputeLearner, refreshLiveLearners, liveLoading, liveFailures, liveFailureRaw, loadLiveData, timeAgo, errMsg } from './live'
 import { evidenceLowConfidence } from './evidence'
 import { askConfirm } from './useConfirm'
 import { toast } from '@/utils/toast'
@@ -449,13 +465,13 @@ interface Row {
 
 const keyword = ref('')
 /* P1-3 列显隐（公共组件 MkCols）：首列「用户」固定（主体标识），操作列固定；
-   进度/状态/风险/置信/更新 可隐藏
-   2026-10-22 用户「信息密度比较高」：趋势与疲劳合并为一列（同为一行内读的「当前状态」，
-   两列各只占一句短词）。旧存储键里的 trend/fatigue 已无对应列，不影响合并列显隐。 */
+   进度/趋势/疲劳/风险/置信/更新 可隐藏。
+   2026-11-30：趋势与疲劳拆回两列（独立维度，各自可排序阅读；正常态不抢颜色）。 */
 const lcColDefs = [
   { key: 'learner', label: '学习者' },
   { key: 'progress', label: '当前进度' },
-  { key: 'status', label: '趋势 / 疲劳' },
+  { key: 'trend', label: '趋势' },
+  { key: 'fatigue', label: '疲劳' },
   { key: 'risk', label: '风险摘要' },
   { key: 'conf', label: '置信度' },
   { key: 'updated', label: '数据更新' },
@@ -466,11 +482,6 @@ const lcColDefs = [
    不升键则老本地配置（risk 隐藏）会盖掉新默认。 */
 const lcHiddenCols = ref<Set<string>>(new Set())
 
-/* 更新列新鲜度三档（批B，mk-fresh 原语） */
-function freshTone(ts?: number): string {
-  if (!ts) return 'mk-fresh--never'
-  return Date.now() - ts < 24 * 3600000 ? 'mk-fresh--fresh' : ''
-}
 /** 数据更新格悬停：先说「哪一刻的数据」，再说「档案什么时候重算过」——
     两者此前混成一个读数，批重建把全表刷成同一分钟（2026-10-23） */
 function updatedCellTitle(r: Row): string | undefined {
@@ -638,13 +649,13 @@ const rows = computed<Row[]>(() =>
        「未开始」旁边写「稳定 / 疲劳：低」（2026-10-26 有数据走查实见）。
        与本页置信度列同一口径（`r.task && r.confidence != null`）。 */
     hasLearningState: !!m.currentTask || !!m.currentMilestone,
+    /* 2026-11-30：疲劳不再写进风险摘要——它已经有自己的「疲劳」列与红徽章，
+       同一事实在相邻两列复读既占宽又让风险摘要失去「概念问题」的专指。 */
     risk: m.struggling.length
       ? `「${m.struggling[0]}」等 ${m.struggling.length} 个概念掌握薄弱`
-      : m.fatigue === '高'
-        ? '疲劳风险高'
-        : m.fragile.length
-          ? `「${m.fragile[0]}」等 ${m.fragile.length} 个概念待巩固`
-          : '',
+      : m.fragile.length
+        ? `「${m.fragile[0]}」等 ${m.fragile.length} 个概念待巩固`
+        : '',
     updated: dataAt ? relTime(dataAt) : '',
     confidence: m.confidence,
     ts: dataAt ? new Date(dataAt).getTime() : undefined,
@@ -860,9 +871,10 @@ watch([pill, keyword, lcSortKey, lcSortDir], () => {
   page.value = 1
 })
 
-/** 趋势纯文案（箭头由模板的 .lc-trend__arrow 图标渲染，文本再带箭头会「↗ ↗ 上升」双重箭头） */
+/** 趋势纯文案（2026-11-30：不带箭头；只有「下降」着色，其余弱化） */
 const trendText = (t: string) => (t === 'up' ? '上升' : t === 'down' ? '下降' : '稳定')
-const fatigueBadge = (f: string) => (f === '高' ? 'mk-badge--bad' : f === '中' ? 'mk-badge--warn' : 'mk-badge--ok')
+/** 疲劳徽章只服务异常档：中=琥珀、高=红；低走灰字（模板单独渲染，不挂徽章） */
+const fatigueBadge = (f: string) => (f === '高' ? 'mk-badge--bad' : 'mk-badge--warn')
 
 /* 重算 */
 const recomputingAll = ref(false)
@@ -999,16 +1011,12 @@ defineExpose({ progressMainTitle, progressNote })
    2026-10-05 CM6：收敛为全局修饰类 .mk-table--nowrap（表元素已挂该 class）。 */
 /* （原页头计数锚点 .mk-status__meta-link 的暗色覆盖随死状态条删除；
    该暗色规则早已提升为 shared.css 全局，其余页面的计数锚点不受影响） */
-/* 趋势列（P0-1 信号可视化）：箭头 + 迷你条 + 文字（无历史序列时的三态可视化；
-   lssHistory 暴露后可升级真 sparkline） */
-.trend { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.lc-trend { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; font-size: var(--mk-fs-micro); color: var(--mk-muted); white-space: nowrap; cursor: help; }
-.lc-trend--up { color: var(--mk-green); }
-.lc-trend--down { color: var(--mk-red); }
-.lc-trend--flat { color: var(--mk-muted); }
-.lc-trend__arrow { font-style: normal; }
-/* 趋势与疲劳同格（2026-10-22 合并列）：趋势在前、疲劳徽章贴后，读作一句状态 */
-.lc-status { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+/* 趋势列（2026-11-30）：纯文字，正常态弱化；只有「下降」是异常，才着红。 */
+.lc-trend { font-size: var(--mk-fs-micro); font-weight: 500; color: var(--mk-muted); white-space: nowrap; }
+.lc-trend--down { color: var(--mk-red); font-weight: 700; }
+/* 疲劳列：低疲劳是常态，不挂徽章不抢色；中 / 高由共享徽章承担琥珀 / 红。 */
+.lc-fatigue { font-size: var(--mk-fs-micro); white-space: nowrap; }
+.lc-fatigue--low { color: var(--mk-muted); }
 
 /* 主任务与风险摘要都是「一眼要读完」的句子：两行截断（title 仍有全文），
    不再用单行 nowrap 把语义切成半句（2026-10-24 复核）。
@@ -1044,7 +1052,8 @@ defineExpose({ progressMainTitle, progressNote })
    与风险摘要（风险文案此前 150px 内被 ellipsis 截成半句）；总宽基本不变避免 1280 横滚。 */
 .lc-c-learner { width: 160px; }
 .lc-c-progress { width: 190px; }
-.lc-c-status { width: 112px; }
+.lc-c-trend { width: 72px; }
+.lc-c-fatigue { width: 56px; }
 .lc-c-conf { width: 115px; }
 .lc-c-risk { width: 180px; }
 .lc-c-updated { width: 72px; }
@@ -1057,8 +1066,11 @@ defineExpose({ progressMainTitle, progressNote })
 /* 操作列宽度由全局 .mk-c-act 统一（2026-10-27） */
 /* fixed 档里列宽即契约：换行格 min-width 会把短内容顶出单元格 */
 .lc-table .mk-cell-text--wrap, .lc-table .mk-cell-main .mk-cell-text--wrap { min-width: 0; max-width: 100%; }
-/* 更新列：相对时间不换行（"4 分钟前"拆行问题） */
+/* 更新列：相对时间不换行（"4 分钟前"拆行问题）；2026-11-30 去掉绿点，只留安静文本 */
 .lc-updated { white-space: nowrap; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
+.lc-fresh { white-space: nowrap; color: var(--mk-muted); font-size: var(--mk-fs-micro); }
+/* 测试账号的 disabled 占位：只占宽保证「详情」竖线对齐，不再像一个可点动作 */
+.lc-act-ghost { opacity: 0.4; cursor: default; }
 .conf { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; font-weight: 700; color: var(--mk-muted); cursor: help; }
 .conf__lack { font-style: normal; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-amber); background: var(--mk-amber-bg); border-radius: 6px; padding: 1px 6px; margin-left: 6px; }
 .conf--low { color: var(--mk-amber); }

@@ -29,7 +29,6 @@
       <MkKpi
         label="停滞目标对话"
         :value="rows.length ? staleActiveCount : '—'"
-        value-note="最近 1000 条窗口内"
         :tone="staleActiveCount ? 'warn' : ''"
         hint="进行中且超过 7 天未更新的对话"
         :clickable="!!rows.length"
@@ -44,9 +43,8 @@
       <MkKpi
         label="未生成路径"
         :value="rows.length ? pathPendingCount : '—'"
-        value-note="统计范围：最近 1000 条"
         :tone="pathPendingCount ? 'warn' : ''"
-        hint="还没有生成学习路径的目标对话"
+        hint="已完成但尚未生成学习路径的目标对话"
         :clickable="!!rows.length"
         :class="{ 'gc-kpi--on': noPathOnly }"
         :aria-pressed="rows.length ? noPathOnly : undefined"
@@ -117,7 +115,7 @@
         </div>
       </div>
 
-      <MockSkeletonTable v-if="loading && !rows.length" :cols="7" />
+      <MockSkeletonTable v-if="loading && !rows.length" :cols="6" />
       <!-- P0 修复：加载失败行内错误 + 重试（此前失败伪装成「暂无会话」）。
            形态收敛共享 MkEmptyState tone="error"（2026-10-06 审核 #48）：私有 .gc-error
            与同页 stats 失败条两套错误形态并存的局面收敛，role=alert + 重试由原语承担 -->
@@ -152,10 +150,6 @@
               :aria-sort="gcSortState('status')"
               @click="toggleGcSort('status')"
             ><button type="button" class="mk-th__btn" @click.stop="toggleGcSort('status')">状态<span class="mk-th__caret" aria-hidden="true"></span></button></th>
-            <!-- 学习路径：紧挨状态列（2026-11-09 用户「顶部有未生成路径 2，表格列里看不出来」）。
-                 路径生成状态与状态列是同一件事的两个面（进行中才可能未生成），并排放便于对照；
-                 默认可见（不再是「列」菜单里才有的隐藏列），路径名进副行。 -->
-            <th v-if="showCol('path')" scope="col" class="gc-c-path">学习路径</th>
             <th
               v-if="showCol('turns')"
               scope="col"
@@ -236,27 +230,20 @@ ${r.userEmail}` : r.userName"
                    状态列只回答完成没有——进行中 / 已完成 / 已取消 / 失败 / 已放弃。
                    四步过程点条退役；进行中的细阶段（正在了解情况 / 方案待确认 /
                    等待生成路径）收进悬停说明，不再作为徽章词或列名上屏。 -->
-              <span
-                class="mk-badge"
-                :class="isOngoingStatus(r.status) ? 'mk-badge--info' : statusBadge(r.status)"
-                :title="statusCellTitle(r)"
-              >{{ isOngoingStatus(r.status) ? '进行中' : statusLabel(r.status) }}</span>
-            </td>
-            <td v-if="showCol('path')">
-              <!-- 路径生成状态（2026-11-09 用户「顶部有未生成路径 2，但表格列里看不出来」）：
-                   只回答「有没有生成」这件事，路径名进 title（长路径名会把整列撑歪，也是
-                   2026-10-27「这个列还是重复了」的根子——重复的是**状态**，不是生成与否）。 -->
-              <span
-                v-if="r.hasPath"
-                class="mk-cell-sub"
-                :title="r.pathCell ? `已生成学习路径：${r.pathCell}` : '已生成学习路径'"
-              >已生成</span>
-              <span
-                v-else-if="isPathPendingRow(r)"
-                class="mk-badge mk-badge--sm mk-badge--warn"
-                title="进行中但还没有生成学习路径"
-              >未生成</span>
-              <span v-else class="mk-na" title="会话已结束，不再生成学习路径">—</span>
+              <div class="gc-status">
+                <span
+                  class="mk-badge"
+                  :class="isOngoingStatus(r.status) ? 'mk-badge--info' : statusBadge(r.status)"
+                  :title="statusCellTitle(r)"
+                >{{ isOngoingStatus(r.status) ? '进行中' : statusLabel(r.status) }}</span>
+                <!-- 2026-11-30：学习路径不再单列——正常态（进行中/已生成）不上屏，
+                     只有「已完成但路径缺失」这个异常才在状态旁出一枚琥珀徽章。 -->
+                <span
+                  v-if="isPathMissingRow(r)"
+                  class="mk-badge mk-badge--sm mk-badge--warn"
+                  title="目标对话已完成，但学习路径尚未生成或生成失败"
+                >未生成路径</span>
+              </div>
             </td>
             <td v-if="showCol('turns')">
               <span v-if="r.turns != null" class="gc-turns">{{ r.turns }} 轮</span>
@@ -415,8 +402,6 @@ interface Row {
   timelineDate: string
   /** 「最近活动」的绝对时间（悬停用；格内是 timeAgo 相对读数） */
   timelineDateAbs: string
-  /** 关联路径名（无路径为空串）；仅「关联路径」列使用（默认隐藏） */
-  pathCell: string
   /** 时间线末站绝对时间（阶段日期列排序用；与 stageTimeline 末条同源） */
   stageDateAbs: string
   regenerating?: boolean
@@ -497,17 +482,17 @@ const completionRatePct = computed(() => {
 })
 const keyword = ref('')
 const statusFilter = ref('')
-/* 「未生成路径」（2026-10-08；2026-10-27 升为 KPI 卡）：进行中且尚未生成学习路径的运营卡点会话。
-   与状态筛选叠加为 AND；再点 KPI 卡或清除 token 即取消。计数只在上方 KPI 卡。 */
+/* 「未生成路径」（2026-10-08；2026-10-27 升为 KPI 卡）：已完成但尚未生成学习路径的异常会话。
+   进行中还没走到生成步骤是正常态，不再计入；与状态筛选叠加为 AND，再点 KPI 卡或清除 token 即取消。 */
 const noPathOnly = ref(false)
 /** 「停滞」快筛（2026-10-26 动线收口）：本页 KPI 里「停滞目标对话」是唯一一张点了没反应的卡，
  *  而同组学习状态页的需关注/观察 KPI 都可点即筛。读数有对应行就必须能落到那几行，
  *  否则它只是「知道了但动不了」。与状态筛选、未生成路径叠加为 AND。 */
 const stalledOnly = ref(false)
-/** 「未生成路径」谓词：hasPath 由后端 learningPathId 推导；路径已并入状态列
-    （已完成即已生成），故「未生成」只拦进行中，两处口径呼应不矛盾 */
-const isPathPendingRow = (r: Row) => r.status === 'active' && !r.hasPath
-const pathPendingCount = computed(() => rows.value.filter(isPathPendingRow).length)
+/** 「未生成路径」谓词：hasPath 由后端 learningPathId 推导。只把「已完成却缺路径」
+    当异常；进行中尚未生成是正常流程，不上色也不计数。 */
+const isPathMissingRow = (r: Row) => r.status === 'completed' && !r.hasPath
+const pathPendingCount = computed(() => rows.value.filter(isPathMissingRow).length)
 
 /** 卡头「已应用」胶囊：两个派生开关没有对应的维度下拉，筛选中才出现，点叉即清。
     与教学会话 `appliedViews` 同一语法；常驻 chip 组已退役。 */
@@ -527,15 +512,14 @@ const gcAppliedViews = computed(() => {
    收进操作列（有路径时显示「路径」），不再单列重复。
    两项仍可在「列」菜单打开；存储键升 v2，旧本地配置不覆盖新默认。
    2026-11-01 外部评审 P1：「关联路径」列同理由默认隐藏、可在「列」菜单打开。
-   2026-11-09 用户走查（图 1）：KPI 说「未生成路径 2」，列里却指不出是哪 2 条——「学习路径」
-   列改为默认可见，并紧挨状态列（见模板注）。列序同步为「摘要 → 用户 → 状态 → 学习路径 →
-   澄清轮次 → 约束 → 时间 → 操作」。 */
+   2026-11-30：路径列整体撤除——「已生成」是正常态、逐行复读没有信息量；异常
+   （已完成却缺路径）改为状态格内的琥珀徽章，读数与行仍能一一对上。
+   列序同步为「摘要 → 用户 → 状态 → 澄清轮次 → 约束 → 时间 → 操作」。 */
 const GC_DEFAULT_HIDDEN = ['constraints', 'created'] as const
 const gcColDefs = [
   { key: 'summary', label: '目标摘要' },
   { key: 'user', label: '学习者' },
   { key: 'status', label: '状态' },
-  { key: 'path', label: '学习路径' },
   { key: 'turns', label: '澄清轮次' },
   { key: 'constraints', label: '约束条件' },
   { key: 'stageDate', label: '最近活动' },
@@ -543,7 +527,7 @@ const gcColDefs = [
 ] as const
 const gcHiddenCols = ref<Set<string>>(new Set<string>(GC_DEFAULT_HIDDEN))
 
-/* 窄档列降级（UI 方案 §1 LAYOUT-3）：8 列 nowrap 表（2026-10-15 状态+阶段合并后少一列）
+/* 窄档列降级（UI 方案 §1 LAYOUT-3）：可见 6 列 nowrap 表（2026-11-30 撤学习路径列）
    在 1440 容器级仍有横滚，操作列易被挤出。
    ≤1599 收「约束条件」（真实数据稀疏、自然宽仅 ~83px）；≤1320 再收「创建时间」
    （日期信号由「阶段日期」列承载，2026-10-15 该日期自阶段格副行拆为独立列）。强制收起的列同时从 MkCols 菜单过滤，避免死开关。 */
@@ -723,10 +707,6 @@ function mapRow(c: Record<string, unknown>): Row {
     // 无时间戳的老数据保持空串（渲染「—」）：timeAgo('') 会给「从未」，那是给创建时间列的语义
     timelineDate: stageDateAbs ? relTime(stageDateAbs) : '',
     timelineDateAbs: stageDateAbs,
-    // 2026-11-01 外部评审 P1：KPI 卡说「未生成路径 1」，列表里却没有一列能指出是哪一条
-    // （路径信息此前只并进状态列）。该列默认不进表（用户 2026-10-27 拍板默认口径不改），
-    // 可在「列」菜单打开。只带路径**名**，绝不把 lp_… 内部 id 上屏。
-    pathCell: c.learningPathTitle ? String(c.learningPathTitle) : '',
   }
 }
 
@@ -754,7 +734,7 @@ const {
 const filtered = computed(() => {
   const k = keyword.value.trim().toLowerCase()
   return sortGcRows(rows.value.filter((r) => {
-    if (noPathOnly.value && !isPathPendingRow(r)) return false
+    if (noPathOnly.value && !isPathMissingRow(r)) return false
     if (stalledOnly.value && !isStalledRow(r)) return false
     if (statusFilter.value === 'cancelled') {
       if (!isCancelledRow(r)) return false
@@ -1032,9 +1012,9 @@ onMounted(() => {
    表格余量仍按各列 width 权重分摊，不会全堆进首列。 */
 .gc-c-summary { width: 30%; min-width: 240px; max-width: 390px; }
 .gc-c-user { width: 170px; }
-.gc-c-status { width: 96px; }
-/* 学习路径：只放「已生成 / 未生成」一倍徽章，路径名走 title */
-.gc-c-path { width: 96px; }
+/* 状态格容纳状态徽章 + 异常态「未生成路径」（两枚并排约 129px + 单元格内衬）；
+   正常态只有一枚，视觉上仍偏左，不额外撑满 */
+.gc-c-status { width: 168px; }
 .gc-c-turns { width: 84px; }
 .gc-c-constraints { width: 140px; }
 .gc-c-stage-date { width: 92px; }
@@ -1047,6 +1027,7 @@ onMounted(() => {
    2026-10-22 之前给过 200/176px 兜底，是为自动布局下防被长摘要挤扁；fixed 后
    min-width 只会把内容顶出单元格，已由上方 .gc-table .gc-user 归零 */
 .gc-user { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.gc-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 /* 澄清轮次（2026-11-09 用户走查图 1）：「7 轮」是短读数，右对齐会让表头与数据分站两侧、
    并与左侧「最近活动」只隔 200px 空白却被读成黏在一起。改跟表头一起左对齐
    （判例：教学会话的「12 分钟」），等宽数字保住竖向读数对齐。 */
@@ -1061,7 +1042,7 @@ onMounted(() => {
    .mk-table--nowrap（表元素已挂该 class），本页不再私持拷贝。 */
 /* 按钮规格对齐 .mk-btn（8x16 / 12.5px）；危险操作实心红（与 .mk-btn--danger 一致） */
 
-/* 中宽档（≤1599）：8 列 nowrap 表在 1280 仍会横滚（UI 方案 §1）。
+/* 中宽档（≤1599）：可见 6 列 nowrap 表在 1280 仍会横滚（UI 方案 §1）。
    单元格 padding 16→12 + 三处 min-width 各收一档；「约束条件」列默认不进表（showCol 同源）。
    状态/阶段合并列含四点过程条（4×6px + gap ≈ 45px）保留：min-width 120px 已容得下点条 */
 @media (max-width: 1599px) {

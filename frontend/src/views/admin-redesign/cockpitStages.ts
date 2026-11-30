@@ -21,6 +21,7 @@ export function useCockpitStages(deps: {
   isFailedTerminal: ComputedRef<boolean>
   /** 中断类终态（failed/abandoned/timeout/finalization_failed/discarded/superseded，#135） */
   isInterruptedTerminal: ComputedRef<boolean>
+  lessonInterrupted?: ComputedRef<boolean>
   hasWrapup: ComputedRef<boolean>
   goalConversationMessages: ComputedRef<Array<{ role: string; content: string; at?: string }>>
   pathStatusPath: ComputedRef<Record<string, unknown>>
@@ -29,7 +30,7 @@ export function useCockpitStages(deps: {
 }) {
   const {
     currentStage, bindings, stageStatus, stageResults,
-    isTerminal, isFailedTerminal, isInterruptedTerminal, hasWrapup,
+    isTerminal, isFailedTerminal, isInterruptedTerminal, hasWrapup, lessonInterrupted,
     goalConversationMessages, pathStatusPath, pathMilestonesView, learnLessons
   } = deps
 
@@ -162,7 +163,8 @@ export function useCockpitStages(deps: {
        第 4 步「总结」报的是**已出总结的课次**（同一节课收尾后即为 1），这里报的是
        **已学完的课**（任务达标才算），两处都用「已完成」会被读成「0 节 vs 1 节」打架。 */
     if (stageDone('learning') && countDoneLessons(list) === 0) {
-      return `课堂已收尾 · 已学完 0/${list.length} 课`
+      const closed = lessonInterrupted?.value || isInterruptedTerminal.value ? '课堂中断' : '课堂已收尾'
+      return `${closed} · 已学完 0/${list.length} 课`
     }
     return `已开始 ${started}/${list.length} 课`
   })

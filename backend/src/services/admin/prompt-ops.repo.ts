@@ -76,31 +76,6 @@ export function listAllActiveAgentPrompts() {
 
 // ---------- prompt_eval_cases ----------
 
-export function listEvalCases(where: Prisma.prompt_eval_casesWhereInput) {
-  return systemPrisma.prompt_eval_cases.findMany({
-    where,
-    orderBy: [{ agentId: 'asc' }, { createdAt: 'asc' }],
-  });
-}
-
-export function findEvalCaseByAgentAndCaseId(agentId: string, caseId: string) {
-  return systemPrisma.prompt_eval_cases.findUnique({
-    where: { agentId_caseId: { agentId, caseId } },
-  });
-}
-
-export function createEvalCase(args: Prisma.prompt_eval_casesCreateArgs) {
-  return systemPrisma.prompt_eval_cases.create(args);
-}
-
-export function updateEvalCase(id: string, data: Prisma.prompt_eval_casesUpdateInput) {
-  return systemPrisma.prompt_eval_cases.update({ where: { id }, data });
-}
-
-export function deleteEvalCase(id: string) {
-  return systemPrisma.prompt_eval_cases.delete({ where: { id } });
-}
-
 export function findEnabledEvalCasesByIds(agentId: string, caseIds: string[]) {
   return systemPrisma.prompt_eval_cases.findMany({
     where: {
@@ -121,22 +96,4 @@ export function listEnabledEvalCasesByAgent(agentId: string) {
 
 export function createEvalRun(args: Prisma.prompt_eval_runsCreateArgs) {
   return systemPrisma.prompt_eval_runs.create(args);
-}
-
-export function listEvalRuns(
-  where: Prisma.prompt_eval_runsWhereInput,
-  limit: number,
-  orderBy: Prisma.prompt_eval_runsOrderByWithRelationInput = { createdAt: 'desc' },
-) {
-  return systemPrisma.prompt_eval_runs.findMany({
-    where,
-    orderBy,
-    take: limit,
-  });
-}
-
-export function findEvalRunById(id: string) {
-  return systemPrisma.prompt_eval_runs.findUnique({
-    where: { id },
-  });
 }

@@ -16,7 +16,7 @@ const read = (file: string) => readFileSync(resolve(__dirname, '..', file), 'utf
 const PAGES = [
   { file: 'TeachingSessions.vue', prefix: 'ts-c-', minWidthCols: 10 },
   { file: 'GoalConversations.vue', prefix: 'gc-c-', minWidthCols: 7 },
-  { file: 'OpsContent.vue', prefix: 'oc-c-', minWidthCols: 7 },
+  { file: 'OpsContent.vue', prefix: 'oc-c-', minWidthCols: 6 },
   { file: 'Users.vue', prefix: 'u-c-', minWidthCols: 7 },
   // Skills.vue 2026-10-28 改为列表（无表头/列宽类），不在此守卫生效范围
   { file: 'ExecLogs.vue', prefix: 'ex-c-', minWidthCols: 6 },

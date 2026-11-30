@@ -111,7 +111,6 @@
     <section class="mk-card">
       <div class="mk-card__head">
         <h3 class="mk-card__title">人设</h3>
-        <span v-if="d.personaFacts.length" class="mk-card__meta">{{ d.personaFacts.length }} 个字段</span>
       </div>
       <div class="cd-pad cd-sec">
         <p v-if="backgroundLead" class="cd-bg">{{ backgroundLead }}</p>
@@ -128,7 +127,6 @@
     <section class="mk-card">
       <div class="mk-card__head">
         <h3 class="mk-card__title">故事池</h3>
-        <span class="mk-card__meta">{{ d.stories.length }} 个</span>
       </div>
       <div class="cd-pad cd-sec">
         <article v-for="(s, i) in d.stories" :key="i" class="cd-story">
@@ -154,7 +152,6 @@
     <section v-if="d.materials.length" class="mk-card">
       <div class="mk-card__head">
         <h3 class="mk-card__title">随卡资料</h3>
-        <span class="mk-card__meta">{{ d.materials.length }} 份</span>
       </div>
       <div class="cd-pad cd-sec">
         <div class="cd-mats">

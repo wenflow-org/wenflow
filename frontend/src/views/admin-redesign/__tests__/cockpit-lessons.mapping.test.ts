@@ -95,7 +95,7 @@ describe('buildLearnLessons：当前课的结课终态判定', () => {
     (status) => {
       const lesson = currentLesson(status);
       expect(lesson.state).toBe('failed');
-      expect(lessonStateLabel(lesson.state)).toBe('失败，可重启恢复');
+      expect(lessonStateLabel(lesson.state)).toBe('中断，可恢复');
     }
   );
 

@@ -43,7 +43,7 @@ describe('cockpitFormat · 课堂时间轴', () => {
     expect(out[2].figures).toHaveLength(1);
   });
 
-  it('检查点与同刻消息：检查点在前（真实样本 15:55:16）', () => {
+  it('检查点与同刻消息：作答并入检查点卡，不再单独出现「我的答案」气泡（2026-11-30）', () => {
     const timeline = mergeLearnTimeline(
       transcriptMessages([
         msg('user', '我的答案：C. 地形平坦', '2026-10-18T15:54:50.468Z'),
@@ -56,12 +56,12 @@ describe('cockpitFormat · 课堂时间轴', () => {
       ]
     );
     expect(timeline.map((entry) => `${entry.kind}:${entry.checkpoint?.checkpointId || entry.message?.content.slice(0, 2)}`)).toEqual([
-      'message:我的',
       'checkpoint:cp_1',
       'message:先停',
-      'message:我的',
       'checkpoint:cp_2',
     ]);
+    expect(timeline[0].checkpoint?.answerText).toBe('我的答案：C. 地形平坦');
+    expect(timeline[2].checkpoint?.answerText).toBe('我的答案：A. 劳动力充足');
   });
 
   it('检查点落库晚于老师讲评：仍插在学员作答之后、讲评之前（2026-11-10 真实样本）', () => {
@@ -79,11 +79,11 @@ describe('cockpitFormat · 课堂时间轴', () => {
     );
     expect(timeline.map((entry) => entry.checkpoint?.checkpointId || entry.message?.content.slice(0, 4))).toEqual([
       '好，那我',
-      '我的答案',
       'cp_1',
       '对，左边',
       '我不知道',
     ]);
+    expect(timeline[1].checkpoint?.answerText).toContain('原因在身体上');
   });
 
   it('多个检查点按时间升序插在各自回合；无时间戳的排末尾', () => {

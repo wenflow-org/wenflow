@@ -151,7 +151,6 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
-  pick: [option: MkModelOption | null]
 }>()
 
 defineOptions({ inheritAttrs: false })
@@ -289,14 +288,11 @@ function toggle(): void {
 
 function choose(opt: MkModelOption): void {
   emit('update:modelValue', opt.value)
-  // 继承行 = 没有模型，不是「选了一个空 id」
-  emit('pick', opt.value ? opt : null)
   close()
 }
 
 function clear(): void {
   emit('update:modelValue', '')
-  emit('pick', null)
 }
 
 function move(delta: number): void {

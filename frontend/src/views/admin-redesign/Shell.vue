@@ -77,7 +77,7 @@
         </section>
       </nav>
       <!-- 左侧底部：收起/展开导航一行（原型 .side__foot = 单个 nav__item）。
-           刷新/术语/密度/主题 四个工具钮已上移顶栏右侧（原型侧栏底部只有这一行）。 -->
+           刷新/术语/主题 三个工具钮已上移顶栏右侧（原型侧栏底部只有这一行）。 -->
       <footer class="mshell__foot">
         <button
           type="button"
@@ -203,8 +203,8 @@
             </div>
           </div>
         </div>
-        <!-- 工具钮：刷新 / 术语表 / 密度（原型侧栏底部只有「收起导航」一行，
-             这四个低频工具钮回归顶栏右侧；主题钮紧随其后） -->
+        <!-- 工具钮：刷新 / 术语表（原型侧栏底部只有「收起导航」一行，
+             这三个低频工具钮回归顶栏右侧；主题钮紧随其后） -->
         <button
           type="button"
           class="mshell__top-btn"
@@ -218,6 +218,7 @@
         <!-- 2026-11-11 困惑测试 #109：纯图标按钮在页面上没有任何可见文字，
              读健康检查的人找不到术语解释的入口；改带可见「术语表」文字。 -->
         <button
+          v-if="current !== 'glossary'"
           type="button"
           class="mshell__top-btn mshell__top-btn--text"
           :title="GLOSSARY_BTN_LABEL"
@@ -226,18 +227,6 @@
         >
           <CircleHelp :size="16" :stroke-width="1.75" aria-hidden="true" />
           <span>术语表</span>
-        </button>
-        <button
-          v-if="release"
-          type="button"
-          class="mshell__top-btn"
-          :title="density === 'compact' ? '切换至标准密度' : '切换至紧凑密度'"
-          :aria-label="density === 'compact' ? '切换至标准密度' : '切换至紧凑密度'"
-          @click="toggleDensity"
-        >
-          <!-- 标准密度：四条均匀行线；紧凑密度：上两行收紧、下两行疏（形似压缩） -->
-          <svg v-if="density !== 'compact'" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 6.5h16"/><path d="M4 11h16"/><path d="M4 15.5h16"/><path d="M4 20h16"/></svg>
-          <svg v-else viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 5.5h16"/><path d="M4 9.5h16"/><path d="M4 16h16"/><path d="M4 20h16"/></svg>
         </button>
         <button
           type="button"
@@ -597,27 +586,6 @@ function toggleTheme() {
 }
 applyTheme()
 
-/* D3 表格增强：全局密度切换（compact/standard），localStorage 持久化 */
-const DENSITY_KEY = 'wf_admin_density'
-const density = ref<'compact' | 'standard'>(loadDensity())
-function loadDensity(): 'compact' | 'standard' {
-  try {
-    const saved = localStorage.getItem(DENSITY_KEY)
-    if (saved === 'compact' || saved === 'standard') return saved
-  } catch { /* 隐私模式忽略 */ }
-  return 'standard'
-}
-function applyDensity() {
-  if (density.value === 'compact') document.documentElement.setAttribute('data-density', 'compact')
-  else document.documentElement.removeAttribute('data-density')
-  try { localStorage.setItem(DENSITY_KEY, density.value) } catch { /* ignore */ }
-}
-function toggleDensity() {
-  density.value = density.value === 'compact' ? 'standard' : 'compact'
-  applyDensity()
-}
-applyDensity()
-
 /* 侧栏折叠（D5 导航优化）：用户可切换 完整 ↔ 图标 64px，localStorage 持久化；
    <860px 由媒体查询强制折叠（兜底） */
 const COLLAPSE_KEY = 'wf_admin_collapsed'
@@ -818,6 +786,8 @@ watch(
      标签是 nowrap：再往下收（<190）「学习者卡库」会被裁。 */
   grid-template-columns: 200px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
+  /* 悬浮批量命令栏的左侧偏移：固定定位以视口为基准，需减去侧栏宽度才能在内容区居中 */
+  --mk-batchbar-inset: 200px;
   height: 100dvh;
   min-height: 0;
   overflow: hidden;
@@ -1436,7 +1406,7 @@ watch(
 
 /* 侧栏折叠（D5）：用户切换 data-collapsed 驱动 icon-only 模式；
    与 <860px 媒体查询兜底共用同一套隐藏规则 */
-.mshell[data-collapsed='true'] { grid-template-columns: 64px minmax(0, 1fr); }
+.mshell[data-collapsed='true'] { grid-template-columns: 64px minmax(0, 1fr); --mk-batchbar-inset: 64px; }
 .mshell[data-collapsed='true'] .mshell__item-label,
 .mshell[data-collapsed='true'] .mshell__item-badge,
 .mshell[data-collapsed='true'] .mshell__caption { display: none; }
@@ -1460,7 +1430,7 @@ watch(
 }
 
 @media (max-width: 860px) {
-  .mshell { grid-template-columns: 64px minmax(0, 1fr); }
+  .mshell { grid-template-columns: 64px minmax(0, 1fr); --mk-batchbar-inset: 64px; }
   .mshell__item-label,
   .mshell__item-badge,
   .mshell__caption { display: none; }
@@ -1508,7 +1478,7 @@ html[data-theme='dark'] {
    放在折叠规则之后，靠源序覆盖同特异性选择器。 */
 .mshell__menu-btn { display: none; }
 @media (max-width: 768px) {
-  .mshell { grid-template-columns: minmax(0, 1fr); }
+  .mshell { grid-template-columns: minmax(0, 1fr); --mk-batchbar-inset: 0px; }
   /* 原型 ≤1100 即隐藏顶栏搜索（.search{display:none}）：390 视口下搜索框挤压面包屑 */
   .mshell__search { display: none; }
   /* 尺寸/描边/悬停复用 .mshell__square-btn 基类，此处只切 display（移动端才出现） */

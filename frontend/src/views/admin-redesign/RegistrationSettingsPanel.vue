@@ -24,7 +24,8 @@
     <div class="rs-row">
       <div class="rs-row__text">
         <b title="按 IP 限制每日注册数，防止脚本批量注册。">{{ IP_QUOTA_TITLE }}</b>
-        <label class="rs-quota" :class="{ 'rs-quota--off': !registerIpQuotaEnabled }">
+        <!-- 配额关闭时不显示「每日上限 / 当前不限制」这行灰字；开关打开后再展开输入框。 -->
+        <label v-if="registerIpQuotaEnabled || settingsUnknown" class="rs-quota">
           <span class="mk-field__label">每日上限</span>
           <template v-if="registerIpQuotaEnabled">
             <input
@@ -38,7 +39,7 @@
             />
             <em>个 / IP</em>
           </template>
-          <span v-else class="rs-quota__off">{{ settingsUnknown ? '读取失败' : '当前不限制' }}</span>
+          <span v-else class="rs-quota__off">读取失败</span>
         </label>
         <button
           v-if="registerIpQuotaEnabled && quotaDirty"
@@ -189,6 +190,5 @@ onMounted(() => { void loadRegistrationStatus() })
 .rs-quota { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; }
 .rs-quota .mk-field__input { width: 88px; }
 .rs-quota em { font-style: normal; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.rs-quota--off { opacity: 0.55; }
 .rs-quota__off { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 </style>

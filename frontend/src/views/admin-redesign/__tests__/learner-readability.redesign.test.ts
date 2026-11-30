@@ -3,7 +3,6 @@
  * - LearnerCenter isRisk 拆档：需关注=趋势降 ∨ 疲劳高 ∨ 有风险摘要；疲劳=中 单列「观察」
  * - LearnerCenter KPI 学习者=「已加载 N」（live.ts 未透出后端 total 前的诚实口径）
  * - LearnerCenter 风险摘要带量级 + 平均置信度卡面只留读数
- * - UserAccountPane（人员详情合并后 LearnerDetail 的「账号与许可」pane）：统计条「学习状态」格 + 最后登录无兜底显「—」
  * 2026-10-26：KPI 即筛选入口（卡头 pill 行撤除）；干预弹窗出口收口（删「查看执行日志」，
  * 「查看学习详情」与行内「详情」同落证据页签）；发送成功给可核对落点。
  */
@@ -13,7 +12,6 @@ import { nextTick } from 'vue';
 import LearnerCenter from '../LearnerCenter.vue';
 import LearnerCenterSource from '../LearnerCenter.vue?raw';
 import { chooseFilter, filterOptions, filterValue } from './filter-controls';
-import UserAccountPane from '../UserAccountPane.vue';
 import { liveLearners } from '../live';
 import { subPage } from '../store';
 
@@ -245,7 +243,7 @@ describe('LearnerCenter 告警拆档与口径（P1#16/17 + P2）', () => {
     expect(cellsText[0]).toContain('2 天前')
     expect(cellsText[1]).toContain('10 天前')
     expect(cellsText[2]).toBe('—')
-    const tip = w.findAll('tbody tr').at(0)!.findAll('td').at(-2)!.find('.mk-fresh').attributes('title') || ''
+    const tip = w.findAll('tbody tr').at(0)!.findAll('td').at(-2)!.find('.lc-fresh').attributes('title') || ''
     expect(tip).toContain('数据截至')
     expect(tip).toContain('档案重算')
     w.unmount()
@@ -276,7 +274,8 @@ describe('LearnerCenter 告警拆档与口径（P1#16/17 + P2）', () => {
     expect(w.findAll('.lc-table thead th').map((th) => th.text().trim())).toEqual([
       '学习者',
       '当前进度',
-      '趋势 / 疲劳',
+      '趋势',
+      '疲劳',
       '风险摘要',
       '置信度',
       '数据更新',
@@ -318,205 +317,6 @@ describe('LearnerCenter 告警拆档与口径（P1#16/17 + P2）', () => {
     expect(rowsText.some((t) => t.includes('戊'))).toBe(false);
     w.unmount();
     liveLearners.value = [];
-  });
-});
-
-describe('UserAccountPane 账号轴口径（人员详情合并后）', () => {
-  beforeEach(() => {
-    liveLearners.value = [
-      learner({ userId: 'u1', name: '测试用户', trend: 'down', fatigue: '中', confidence: 0.72 })
-    ];
-  });
-
-  async function mountPane() {
-    const w = mount(UserAccountPane, { props: { userId: 'u1' } });
-    await settle();
-    return w;
-  }
-
-  it('账号页只留账户与许可：活动 feed 已迁出（2026-10-19 用户拍板去重）', async () => {
-    const w = await mountPane();
-    const titles = w.findAll('.mk-card__title').map((t) => t.text());
-    // 许可不再独占卡片（原卡体只有一句说明 + 两个动作），按外部评审 #2 原建议收编为
-    // 账户 kv 里的一行属性（.ud-kv__wide：徽章 + 说明 + 右端动作）
-    expect(titles).toContain('账号与许可');
-    // 「最近活动」的会话行与概览「最近会话」同源同对象；目标对话迁到概览「最近目标对话」
-    expect(titles).not.toContain('最近活动');
-    expect(w.find('.ud-feed').exists()).toBe(false);
-    expect(titles).not.toContain('许可与接入');
-    expect(w.find('.ud-kv').text()).toContain('开发视角许可');
-    expect(w.find('.ud-kv__wide').exists()).toBe(true);
-    w.unmount();
-  });
-
-  it('账号轴统计带整条已撤（2026-10-11 用户走查「这个不要了，页面重新设计」）', async () => {
-    const w = await mountPane();
-    // 路径/会话/XP/等级四格各归其主（会话→教学会话页签、XP 与等级→画像、路径→概览）
-    expect(w.find('.mk-stat-strip').exists()).toBe(false);
-    expect(w.findAll('.mk-stat').length).toBe(0);
-    w.unmount();
-  });
-
-  it('账号域字段补全（账号类型 / 用户 ID）；最后登录无兜底显「—」不显「从未」', async () => {
-    const w = await mountPane();
-    const kv = w.find('.ud-kv').text();
-    expect(kv).toContain('账号类型');
-    expect(kv).toContain('用户 ID');
-    expect(kv).not.toContain('从未');
-    w.unmount();
-    liveLearners.value = [];
-  });
-
-  it('账号页不再自行拉会话列表（活动 feed 已迁出）', async () => {
-    // 活动 feed 已迁出账号页（2026-10-19）：概览「最近会话」保留同款「排除废弃 + 标注隐藏条数」口径，
-    // 目标对话改由「最近目标对话」承载；此处只守卫账号页不再自行拉会话列表。
-    const w = await mountPane();
-    expect(w.find('.ud-feed').exists()).toBe(false);
-    expect(listSessions).not.toHaveBeenCalled();
-    w.unmount();
-    liveLearners.value = [];
-  });
-});
-
-/**
- * 账号状态与账户操作归位（2026-10-08 用户判例「这个设计的不好，重新设计」）：
- * 原来 pane 顶部是一条 28px 游离行（`.ud-head`：只有状态徽章 + 贴错位的 ⋯），
- * 与它作用的账户字段不在同一块里。现在归「账户信息」卡头，走全站 `.mk-card__head` /
- * `.mk-card__head-right` 语法（标题吃剩余宽度、尾部元素贴右）。
- */
-describe('UserAccountPane 账户信息卡头（状态与账户操作归位）', () => {
-  /** 详情载荷：deletedAt 显式给 null —— 它是「未删除」的唯一信号，
-      也让下面的已删除态用例能共用同一个 mock 载荷类型 */
-  const aliveDetail = () => ({
-    data: {
-      data: {
-        deletedAt: null,
-        user: {
-          name: '测试用户',
-          email: 't@x.com',
-          createdAt: '2026-08-01T00:00:00Z',
-          xp: 120,
-          currentLevel: 'intermediate',
-          _count: { teaching_sessions: 40, learning_paths: 3 }
-        }
-      }
-    }
-  });
-
-  beforeEach(() => {
-    liveLearners.value = [learner({ userId: 'u1', name: '测试用户' })];
-    getUserDetail.mockResolvedValue(aliveDetail());
-    localStorage.removeItem('admin_user');
-  });
-
-  async function mountPane() {
-    const w = mount(UserAccountPane, { props: { userId: 'u1' } });
-    await settle();
-    return w;
-  }
-
-  /** 账户卡的卡头（标题 + 状态 + 账户操作所在的那一行；2026-10-11 合卡后标题为「账号与许可」（2026-10-23 与页签同词）） */
-  const accountHead = (w: ReturnType<typeof mount>) =>
-    w.findAll('.mk-card__head').find((h) => h.text().includes('账号与许可'))!;
-
-  it('游离的 .ud-head 行已退役，状态与账户操作落在账户卡头内', async () => {
-    const w = await mountPane();
-    expect(w.find('.ud-head').exists()).toBe(false);
-    expect(w.find('.ud-head__sp').exists()).toBe(false);
-    const head = accountHead(w);
-    expect(head.exists()).toBe(true);
-    // 状态徽章与动作同排：都在卡头右侧组里，而不是散在卡外
-    expect(head.find('.mk-badge').text()).toBe('正常');
-    expect(head.find('.mk-card__head-right').exists()).toBe(true);
-    expect(head.find('.mk-menu__btn').exists()).toBe(true);
-    // 动作与它作用的账户字段同卡
-    expect(head.element.closest('.mk-card')).toBe(w.find('.ud-kv').element.closest('.mk-card'));
-    w.unmount();
-  });
-
-  it('删除入口仍是低频/危险收进 ⋯ 的约定：菜单项为「删除账号…」，且带软删说明', async () => {
-    const w = await mountPane();
-    const head = accountHead(w);
-    await head.find('.mk-menu__btn').trigger('click');
-    await nextTick();
-    const item = w.find('.mk-menu__pop .mk-menu__item--danger');
-    expect(item.exists()).toBe(true);
-    expect(item.text()).toContain('删除账号');
-    expect(item.attributes('title')).toContain('软删除');
-    w.unmount();
-  });
-
-  it('已删除态：徽章翻「已删除」、恢复入口顶替 ⋯（不出现删除项）', async () => {
-    getUserDetail.mockResolvedValue({
-      data: {
-        data: {
-          deletedAt: '2026-10-01T00:00:00Z',
-          user: {
-            name: '测试用户',
-            email: 't@x.com',
-            createdAt: '2026-08-01T00:00:00Z',
-            xp: 0,
-            currentLevel: 'beginner',
-            _count: { teaching_sessions: 0, learning_paths: 0 }
-          }
-        }
-      }
-    });
-    const w = await mountPane();
-    const head = accountHead(w);
-    expect(head.find('.mk-badge').text()).toBe('已删除');
-    expect(head.findAll('button').some((b) => b.text().includes('恢复用户'))).toBe(true);
-    expect(head.find('.mk-menu__btn').exists()).toBe(false);
-    w.unmount();
-  });
-
-  it('自保护口径不变：查看自己的账号时不出现 ⋯ 删除入口', async () => {
-    localStorage.setItem('admin_user', JSON.stringify({ id: 'u1' }));
-    const w = await mountPane();
-    expect(accountHead(w).find('.mk-menu__btn').exists()).toBe(false);
-    // 状态徽章与该看的事实仍在（自保护只收动作，不收读数）
-    expect(accountHead(w).find('.mk-badge').text()).toBe('正常');
-    w.unmount();
-    localStorage.removeItem('admin_user');
-  });
-
-  /* 2026-10-26：详情页原先全文没有编辑或改密入口——看到「角色：管理员」想改只能退回列表。
-     卡头补「编辑」，与账号列表行内「编辑」打开同一份表单。 */
-  it('卡头「编辑」打开同一份表单（改昵称 / 邮箱 / 角色、重置密码）', async () => {
-    const w = await mountPane();
-    const head = accountHead(w);
-    const edit = head.findAll('button').find((b) => b.text() === '编辑');
-    expect(edit, '卡头应有「编辑」').toBeTruthy();
-    await edit!.trigger('click');
-    await settle();
-    const modal = document.body.querySelector('.mk-modal');
-    expect(modal).toBeTruthy();
-    expect(modal!.textContent).toContain('编辑用户 · 测试用户');
-    // 角色下拉与密码重置字段都在
-    expect(modal!.textContent).toContain('重置密码');
-    // 角色下拉已换 MkSelect（自绘 listbox）：断言触发器而非原生 select
-    expect(modal!.querySelector('.mk-select [role="combobox"]')).toBeTruthy();
-    w.unmount();
-    document.body.innerHTML = '';
-  });
-
-  it('已删除态不给编辑（先恢复再改）', async () => {
-    getUserDetail.mockResolvedValue({
-      data: {
-        data: {
-          deletedAt: '2026-10-01T00:00:00Z',
-          user: {
-            name: '测试用户', email: 't@x.com', createdAt: '2026-08-01T00:00:00Z',
-            xp: 0, currentLevel: 'beginner', _count: { teaching_sessions: 0, learning_paths: 0 }
-          }
-        }
-      }
-    });
-    const w = await mountPane();
-    const head = accountHead(w);
-    expect(head.findAll('button').some((b) => b.text() === '编辑')).toBe(false);
-    expect(head.findAll('button').some((b) => b.text().includes('恢复用户'))).toBe(true);
-    w.unmount();
   });
 });
 

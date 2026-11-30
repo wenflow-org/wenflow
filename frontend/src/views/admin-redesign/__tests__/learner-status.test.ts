@@ -12,7 +12,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import type { LiveLearner } from '../live';
-import { shortId } from '../live';
 import LearnerCenter from '../LearnerCenter.vue';
 import { liveLearners } from '../live';
 import { subPage } from '../store';
@@ -122,8 +121,8 @@ describe('当前进度主标题规则（审计 QW4）', () => {
   });
 });
 
-describe('每行副行统一两行结构（审计 #3）', () => {
-  it('有邮箱显邮箱、无邮箱退回截断 user id', async () => {
+describe('学习者格副行（2026-11-30 去 UUID）', () => {
+  it('有邮箱显邮箱；无邮箱不再退回截断 user id，也不留空副行', async () => {
     liveLearners.value = [
       lr({ userId: 'u1', name: '张三', email: 'zh@x.com', currentTask: '任务A', pathTitle: '路径A' }),
       lr({ userId: 'user_b9c9a08abcdefghijklmn8dd77f', name: 'uxcheck', email: '', currentTask: '任务B', pathTitle: '路径B' })
@@ -133,9 +132,8 @@ describe('每行副行统一两行结构（审计 #3）', () => {
     const emailRow = w.findAll('tbody tr').find((r) => r.text().includes('张三'))!;
     expect(emailRow.find('.lc-celluser .mk-cell-sub').text()).toContain('zh@x.com');
     const noEmailRow = w.findAll('tbody tr').find((r) => r.text().includes('uxcheck'))!;
-    expect(noEmailRow.find('.lc-celluser .mk-cell-sub').text()).toBe(shortId('user_b9c9a08abcdefghijklmn8dd77f'));
-    // 两行结构对齐：uxcheck 也有副行，不再是单行错位
-    expect(noEmailRow.find('.lc-celluser .mk-cell-subline').exists()).toBe(true);
+    expect(noEmailRow.find('.lc-celluser .mk-cell-subline').exists()).toBe(false);
+    expect(noEmailRow.find('.lc-celluser').text()).not.toContain('user_b9c9');
     w.unmount();
   });
 });
@@ -183,6 +181,47 @@ describe('列设置（2026-11-29 五张列表统一）', () => {
   });
 });
 
+describe('趋势 / 疲劳拆列（2026-11-30）', () => {
+  it('拆成两列：趋势纯文字仅下降着色；疲劳低安静灰字、中橙、高红，且不再复读「疲劳：」', async () => {
+    liveLearners.value = [
+      lr({ userId: 'a', name: '稳定低', currentTask: '任务A', trend: 'flat', fatigue: '低' }),
+      lr({ userId: 'b', name: '上升中', currentTask: '任务B', trend: 'up', fatigue: '中' }),
+      lr({ userId: 'c', name: '下降高', currentTask: '任务C', trend: 'down', fatigue: '高' })
+    ];
+    const w = mount(LearnerCenter);
+    await settle();
+    const ths = w.findAll('.lc-table thead th').map((th) => th.text().trim());
+    expect(ths).toContain('趋势');
+    expect(ths).toContain('疲劳');
+    expect(ths).not.toContain('趋势 / 疲劳');
+
+    const rowOf = (name: string) => w.findAll('tbody tr').find((r) => r.text().includes(name))!;
+    const low = rowOf('稳定低');
+    expect(low.find('.lc-trend').text()).toBe('稳定');
+    expect(low.find('.lc-trend').classes()).not.toContain('lc-trend--down');
+    expect(low.find('.lc-fatigue--low').text()).toBe('低');
+    expect(low.find('.lc-fatigue .mk-badge').exists()).toBe(false);
+
+    const mid = rowOf('上升中');
+    expect(mid.find('.lc-trend').text()).toBe('上升');
+    expect(mid.find('.lc-fatigue .mk-badge').text()).toBe('中');
+    expect(mid.find('.lc-fatigue .mk-badge').classes()).toContain('mk-badge--warn');
+
+    const high = rowOf('下降高');
+    expect(high.find('.lc-trend').text()).toBe('下降');
+    expect(high.find('.lc-trend').classes()).toContain('lc-trend--down');
+    expect(high.find('.lc-fatigue .mk-badge').text()).toBe('高');
+    expect(high.find('.lc-fatigue .mk-badge').classes()).toContain('mk-badge--bad');
+    expect(w.text()).not.toContain('疲劳：');
+    // 高疲劳有自己的列与红徽章，风险摘要不再复读「疲劳风险高」
+    expect(high.find('.lc-riskcell').text()).toBe('—');
+    // 数据更新列不再挂 mk-fresh 绿点
+    expect(w.find('.mk-fresh').exists()).toBe(false);
+    expect(w.find('.lc-fresh').exists()).toBe(true);
+    w.unmount();
+  });
+});
+
 describe('可见动作等长（2026-11-29）', () => {
   it('未开始账号显示「发邀请」，与「发提醒」同宽，右对齐不再参差', async () => {
     liveLearners.value = [
@@ -212,6 +251,11 @@ describe('操作列统一保留「详情」（2026-11-29）', () => {
       const first = row.find('.mk-actions button');
       expect(first.text(), `${name} 的操作列应以「详情」开头`).toBe('详情');
     }
+    // 测试账号没有可点的「发提醒」，但用 disabled 占位保持操作列等宽，详情落在同一竖线
+    const testRow = w.findAll('tbody tr').find((r) => r.text().includes('测试账号'))!;
+    const ghost = testRow.findAll('.mk-actions .mk-link').find((b) => b.text() === '发提醒')!;
+    expect(ghost.attributes('disabled')).toBeDefined();
+    expect(ghost.classes()).toContain('lc-act-ghost');
     w.unmount();
   });
 });

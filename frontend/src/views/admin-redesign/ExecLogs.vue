@@ -352,7 +352,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useTablistKeyboard } from '@/composables/useTablistKeyboard'
 import { toast } from '@/utils/toast'
 import { intent, openSkillDrawer, clearInvestigation, dataSource, liveSkillStatsMap } from './store'
-import { fetchLogDetail, reloadLiveSpans, liveLoading, liveLogsLoading, liveLogsError, liveLogsTotal, liveLogsPage, liveLogsPageSize, liveLogStats, livePromptIndex, liveLogsFiltered, liveLogsRowsMerged, loadPromptIndex, type LogDetail, type PromptMetaRow, type SpanQuery } from './live'
+import { fetchLogDetail, reloadLiveSpans, liveRefreshSeq, liveLoading, liveLogsLoading, liveLogsError, liveLogsTotal, liveLogsPage, liveLogsPageSize, liveLogStats, livePromptIndex, liveLogsFiltered, liveLogsRowsMerged, loadPromptIndex, type LogDetail, type PromptMetaRow, type SpanQuery } from './live'
 import { useSafePolling } from '@/composables/useSafePolling'
 import MockSkeletonTable from './SkeletonTable.vue'
 import MkCols from '@/components/mk/MkCols.vue'
@@ -854,6 +854,10 @@ watch(autoRefresh, (on) => {
     stopAutoRefresh()
   }
 })
+
+/* 顶栏刷新（liveRefreshSeq）：重拉当前页日志；保留页码与筛选，
+   与自动刷新共用同一入口（此前顶栏刷新只刷全局壳层，日志正文不动）。 */
+watch(liveRefreshSeq, () => { void refreshLivePage() })
 
 /* 导出当前筛选结果为 JSON */
 function exportJson() {

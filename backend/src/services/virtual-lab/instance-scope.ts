@@ -3,7 +3,7 @@
  *
  * 卡库（身份池）与实例同处 `virtual_learner_profiles` 一张表，靠 `profile` JSON 里的标记区分：
  *   - `derivedFrom`：选角派生（`card-import.service.cloneCardsToLearners`，身份克隆的唯一写入点）
- *   - `origin`     ：批量实验直接建号（`batch-experiment.service.createLearner`，不经身份克隆、没有来源卡）
+ *   - `origin`     ：批量实验直接建号（该功能已于 2026-10-04 下线；保留键名用于识别存量实例）
  * 两个键任一存在 = 实例；模板卡两个键都不写。
  *
  * 为什么不用「userId 是否为空」区分：预置一键加载与早期导入的模板卡同样带账号（历史库里
@@ -31,13 +31,4 @@ export const INSTANCE_PROFILE_WHERE: Prisma.virtual_learner_profilesWhereInput =
 /** 会话读侧的同源范围（通过关系过滤到实例）；全量聚合与列表必须同一范围，否则「列表 0 人、完成率却有数」 */
 export const INSTANCE_SESSION_WHERE: Prisma.virtual_sessionsWhereInput = {
   virtual_learner_profiles: INSTANCE_PROFILE_WHERE,
-}
-
-/**
- * 批量实验建号时写进 profile 的实例标记（写入侧与判定侧同源）。
- * 语义是「这个实例由某次批量实验创建」，不冒充「从某张卡派生」——卡详情页的「派生自」链接
- * 与「本卡派生数」都按 `derivedFrom.profileId` 指向来源卡，批量实例没有来源卡，不该写那个键。
- */
-export function batchExperimentOrigin(runId: string): Record<string, unknown> {
-  return { [BATCH_ORIGIN_KEY]: { kind: 'batch-experiment', runId } }
 }

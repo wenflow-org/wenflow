@@ -76,7 +76,6 @@ describe('MkModelPicker', () => {
 
     await w.findAll('.mk-mp__opt')[0].trigger('click')
     expect(w.emitted('update:modelValue')?.[0]).toEqual([''])
-    expect(w.emitted('pick')?.[0]).toEqual([null])
     w.unmount()
   })
 
@@ -94,7 +93,7 @@ describe('MkModelPicker', () => {
     expect(rows[0].find('.mk-mp__opt-note').text()).toBe('注册表外的值')
 
     await rows[0].trigger('click')
-    expect(w.emitted('pick')?.[0]?.[0]).toMatchObject({ value: 'my-gateway/model-x' })
+    expect(w.emitted('update:modelValue')?.[0]).toEqual(['my-gateway/model-x'])
     w.unmount()
   })
 
@@ -107,8 +106,7 @@ describe('MkModelPicker', () => {
     w.unmount()
   })
 
-  it('exclude 隐藏主模型与已选备用；目录档位不再作为候选标注', async () => {
-    const w = mountPicker({ exclude: ['agnes-3.0-flash'], modelValue: '' })
+  it('exclude 隐藏主模型与已选备用；目录档位不再作为候选标注', async () => {    const w = mountPicker({ exclude: ['agnes-3.0-flash'], modelValue: '' })
     await openPicker(w)
     const ids = w.findAll('.mk-mp__opt').map((o) => o.find('.mk-mp__id').text())
     expect(ids).not.toContain('agnes-3.0-flash')
@@ -118,8 +116,7 @@ describe('MkModelPicker', () => {
     expect(acme.text()).not.toContain('推理')
 
     await acme.trigger('click')
-    // 选项对象仍带目录分类（父组件据此收窄备用链），只是不再上屏
-    expect(w.emitted('pick')?.[0]?.[0]).toMatchObject({ value: 'acme-vision', tier: 'reasoning' })
+    expect(w.emitted('update:modelValue')?.[0]).toEqual(['acme-vision'])
     w.unmount()
   })
 
@@ -133,11 +130,10 @@ describe('MkModelPicker', () => {
     w.unmount()
   })
 
-  it('清除按钮清空值并发出 pick(null)', async () => {
+  it('清除按钮清空值', async () => {
     const w = mountPicker({ modelValue: 'deepseek-v4.1-flash' })
     await w.find('.mk-mp__clear').trigger('click')
     expect(w.emitted('update:modelValue')?.[0]).toEqual([''])
-    expect(w.emitted('pick')?.[0]).toEqual([null])
     w.unmount()
   })
 

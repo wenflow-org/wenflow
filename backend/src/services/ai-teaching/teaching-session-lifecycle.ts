@@ -66,6 +66,7 @@ import { buildLessonContract, type LessonContract, type LessonReport } from './l
 import { AI_TEACHING_AGENT_ID, requireTeachingRevision } from './teaching-turn-shared';
 import { conceptConsolidatorService } from '../learner/ConceptConsolidatorService';
 import { lessonPrepService } from './lesson-prep.service';
+import { resolveWrapupLearnerGoal } from './wrapup-learner-goal';
 import { conceptLoadService } from '../memory/concept-load.service';
 import { learningStateService, type LearningStateMetrics } from '../learning/learning-state.service';
 import { insightCalibrationService } from '../learner/insight-calibration.service';
@@ -742,25 +743,17 @@ export async function endSession(
 
   const userMessageCount = session.messages.filter((message) => message.role === 'user').length;
   let wrapupOutput: any = null;
-    // 覆盖边界诚实（修复批 32-① 二次接线）：learnerPersona 叙事在实验环境全空（447
-    // profile 零 surfaceGoal 实证），改读 goal 会话 collectedData.understanding.surface_goal
-    // （学员目标原话，30/30 填充）；失败不阻断收束。
-    let wrapupLearnerGoal = context.learnerPersona?.surfaceGoal || null;
-    if (!wrapupLearnerGoal) {
-      try {
-        const goalRows = await prisma.$queryRawUnsafe<{ collectedData?: string }[]>(
-          "SELECT collectedData FROM goal_conversations WHERE userId = ? AND stage = 'completed' ORDER BY updatedAt DESC LIMIT 1",
-          session.userId
-        );
-        const goalUnderstanding = goalRows?.[0]?.collectedData
-          ? JSON.parse(goalRows[0].collectedData || '{}').understanding
-          : null;
-        const surfaceGoal = goalUnderstanding?.surface_goal;
-        if (surfaceGoal && String(surfaceGoal).trim()) wrapupLearnerGoal = String(surfaceGoal).trim();
-      } catch {
-        // 目标读取失败不阻断收束
-      }
-    }
+  let wrapupLearnerGoal: string | null = null;
+  try {
+    wrapupLearnerGoal = await resolveWrapupLearnerGoal({
+      userId: session.userId,
+      learningPathId: session.learningPathId,
+      personaGoal: context.learnerPersona?.surfaceGoal,
+      query: (sql, ...params) => prisma.$queryRawUnsafe<Array<{ collectedData?: string | null }>>(sql, ...params),
+    });
+  } catch {
+    // 目标读取失败不阻断收束
+  }
 
   // M1 兜底原因：用于 summary-only 降级打标（允许降级，不允许未打标的降级）。
   let wrapupFallbackReason: string | null = null;

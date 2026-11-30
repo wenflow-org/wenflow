@@ -12,9 +12,8 @@ import { chooseFilter, filterOption, filterValue } from './filter-controls';
 import { dataSource, liveSkillStatsMap, intent } from '../store';
 import { liveSkillProfiles } from '../live';
 
-const { getReconciliationMock, getEvalRunsMock, getSkillsMock } = vi.hoisted(() => ({
+const { getReconciliationMock, getSkillsMock } = vi.hoisted(() => ({
   getReconciliationMock: vi.fn(),
-  getEvalRunsMock: vi.fn(),
   getSkillsMock: vi.fn(async (): Promise<unknown> => ({ data: { data: { skills: [] } } })),
 }));
 
@@ -51,10 +50,7 @@ vi.mock('@/api/adminApi', () => ({
   adminFeedbackApi: apiObject(),
   adminGoalConversationsApi: apiObject(),
   adminRuntimeDefinitionsApi: apiObject(),
-  adminPromptOpsApi: apiObject({
-    getEvalRuns: getEvalRunsMock,
-    getEvalCases: vi.fn(async () => ({ data: { data: [] } })),
-  }),
+  adminPromptOpsApi: apiObject(),
   adminHealthCenterApi: apiObject(),
   adminVirtualLearnersApi: apiObject(),
   adminSessionsApi: apiObject(),

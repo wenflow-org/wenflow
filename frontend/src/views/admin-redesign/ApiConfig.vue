@@ -48,22 +48,20 @@
             <span v-else class="mk-badge mk-badge--warn" :title="connMissingText">待配置</span>
           </div>
           <div class="mk-card__head-right ac-conn__acts">
-            <button type="button" class="mk-btn mk-btn--sm" :disabled="testing || configUnknown || !form.apiUrl.trim()" @click="testConn">{{ testing ? '测试中…' : '测试连接' }}</button>
-            <!-- 2026-11-09 设计语言收敛：打开配置弹窗这类「开关」一律 mk-link
-                 （会改服务状态的命令才走 mk-btn--sm：测试连接 / 保存），
-                 与向量 / 重排卡头里的「连接配置」同一形态。 -->
+            <button type="button" class="mk-link" :disabled="testing || configUnknown || !form.apiUrl.trim()" @click="testConn">{{ testing ? '测试中…' : '测试连接' }}</button>
+            <button v-if="!embedded" type="button" class="mk-link" @click="openConfigText">YAML 配置</button>
+            <!-- 2026-11-30：卡头动作统一为文字链接——不再线框「测试连接」和纯文字「连接配置」
+                 混排；会写盘的主操作（保存连接配置 / 保存并获取模型）仍留在弹窗里用实心按钮。 -->
             <button type="button" class="mk-link" @click="openConnDialog">连接配置</button>
           </div>
           <!-- 2026-11-29 走查：地址与密钥状态独立成第二行（原先和标题、按钮挤同一行，
-               卡被压成一条细横条，读起来不像「全局默认通道」）。 -->
+               卡被压成一条细横条，读起来不像「全局默认通道」）。
+               2026-11-30：默认态不再打标签——只留主机；只有缺密钥时补一枚橙色提示。 -->
           <div class="ac-conn-summary">
-            <span class="ac-conn-summary__chan">默认全局通道</span>
-            <span class="ac-conn-summary__dot" aria-hidden="true">·</span>
             <!-- 只给主机：完整地址（含路径 / 查询）进 title 与弹窗，收起态不再拖一条长 URL
                  （2026-11-09 用户「隐藏具体 URL 和参数细节」） -->
             <span class="mono ac-conn-summary__addr" :title="configUnknown ? '配置读取失败，地址未知' : (form.apiUrl || '未配置服务地址')">{{ configUnknown ? '配置读取失败' : summaryHost }}</span>
-            <span class="ac-conn-summary__dot" aria-hidden="true">·</span>
-            <span class="ac-conn-summary__key">{{ configUnknown ? '密钥状态未知' : (keySet ? '密钥已配置' : '未配置密钥') }}</span>
+            <span v-if="!configUnknown && !keySet" class="ac-conn-summary__key ac-conn-summary__key--warn">未配置密钥</span>
           </div>
         </div>
       </section>
@@ -156,6 +154,53 @@
         </div>
       </Teleport>
 
+      <!-- YAML 配置（回显即编辑，2026-11-30）：打开时回填当前生效配置，
+           保存以文本为准，同步平台通道的模型清单与服务 / 向量 / 重排参数；密钥不落文本。 -->
+      <Teleport to="body">
+        <div v-if="configTextOpen" ref="configTextMaskRef" class="mk-modal">
+          <div ref="configTextPanelRef" class="mk-modal__panel ac-text-dlg" role="dialog" aria-modal="true" aria-label="YAML 配置">
+            <div class="mk-modal__head">
+              <h3 class="mk-modal__title">YAML 配置</h3>
+              <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeConfigText">✕</button>
+            </div>
+            <div class="mk-modal__body">
+              <textarea
+                v-model="configTextDraft"
+                class="mk-field__textarea ac-text-area mono"
+                rows="20"
+                spellcheck="false"
+                :placeholder="configTextLoading ? '读取当前配置…' : ''"
+                aria-label="YAML 配置文本"
+                :disabled="configTextLoading || configTextSaving"
+              ></textarea>
+              <p class="ac-text-hint">
+                保存将全量同步模型清单与参数。服务地址与密钥请在「连接配置」修改。
+              </p>
+              <div v-if="configTextError" class="mk-alert" role="alert">
+                <span class="mk-alert__msg">{{ configTextError }}</span>
+              </div>
+            </div>
+            <div class="mk-modal__foot">
+              <button
+                type="button"
+                class="mk-link ac-text-copy"
+                :disabled="configTextLoading || !configTextDraft.trim()"
+                @click="copyConfigText"
+              >复制</button>
+              <button type="button" class="mk-btn" :disabled="configTextSaving" @click="closeConfigText">取消</button>
+              <button
+                type="button"
+                class="mk-btn mk-btn--primary"
+                :disabled="configTextLoading || configTextSaving || !configTextDraft.trim()"
+                @click="saveConfigText"
+              >
+                {{ configTextSaving ? '保存中…' : '保存配置' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Teleport>
+
       <ModelProvidersPanel
         ref="providersRef"
         :upstream="models"
@@ -204,6 +249,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 /* Eye 与 EyeOff 成对使用（密钥显隐两态）：此前只导入了 EyeOff，
    点「显示密钥」后切到 <Eye> 是空白图标（f66cd78d 漏了孪生图标，2026-09-29 补） */
 import { Eye, EyeOff } from 'lucide-vue-next'
+import { load as loadYaml, dump as dumpYaml } from 'js-yaml'
 import { onBeforeRouteLeave } from 'vue-router'
 import { dataSource, isLive } from './store'
 import ModelProvidersPanel from './ModelProvidersPanel.vue'
@@ -217,7 +263,7 @@ import {
   liveFailures,
   loadLiveData
 } from './live'
-import { adminPlatformSettingsApi, adminApiConfigApi } from '@/api/adminApi'
+import { adminPlatformSettingsApi, adminApiConfigApi, adminModelProvidersApi, adminInfraModelsApi } from '@/api/adminApi'
 import { askConfirm } from './useConfirm'
 import { useEscape } from './useEscape'
 import { useMaskClose, useOverlay } from './useOverlay'
@@ -384,8 +430,8 @@ const pullStale = computed(
   () => models.value.length > 0 && fetchedModelsEndpoint.value !== form.apiUrl.trim()
 )
 
-/** 宿主（系统设置）的页头「刷新注册表」经此转发，不必去摸供应商面板的子 ref */
-defineExpose({ refresh: () => retryAll() })
+/** 宿主（系统设置）的页头「刷新注册表」/「YAML 配置」经此转发，不必去摸供应商面板的子 ref */
+defineExpose({ refresh: () => retryAll(), openConfigText })
 
 /** 注册表读数（只读总览回传）：上游清单与「已添加」的对照只用 models 这一段。
     与生成参数页签的别名映射是同一份接口，不重复请求。
@@ -670,6 +716,400 @@ function closeConnDialog(): void {
   })()
 }
 
+/* ---------- YAML 配置（回显即编辑，2026-11-30） ----------
+   打开时把当前生效配置（平台连接 / 默认模型 / 对话模型完整参数 / 向量 / 重排）
+   序列化成 YAML 回填；保存时按文本框为准同步模型，再写连接与基础设施配置。
+   密钥不在 YAML 里出现——它只走「连接配置」弹窗，避免复制配置时把 Key 带出去。 */
+const CONFIG_TEXT_EMPTY = ''
+
+interface YamlModel extends Record<string, unknown> {
+  id: string
+}
+interface YamlInfra {
+  mode: 'inherit' | 'own'
+  endpoint?: string
+  model: string
+  models: string[]
+  labels: Record<string, string>
+  timeoutMs?: number
+  batchSize?: number | null
+  dimensions?: number | null
+}
+interface ParsedFullConfig {
+  defaultModel: string
+  defaultEvaluationModel: string
+  models: YamlModel[]
+  embedding?: YamlInfra
+  rerank?: YamlInfra
+}
+interface ProviderModelView extends Record<string, unknown> {
+  id: string
+  label?: string
+  tier?: string
+  supportsThinking?: boolean
+  vision?: boolean
+  reasoningEfforts?: string[]
+}
+interface ProviderView extends Record<string, unknown> {
+  id: string
+  models?: ProviderModelView[]
+}
+interface InfraEntryView extends Record<string, unknown> {
+  connectionMode?: 'inherit' | 'own'
+  endpoint?: string
+  model?: string
+  models?: string[]
+  labels?: Record<string, string>
+  timeoutMs?: number
+  batchSize?: number | null
+  dimensions?: number | null
+}
+
+const configTextOpen = ref(false)
+const configTextMaskRef = ref<HTMLElement | null>(null)
+const configTextPanelRef = ref<HTMLElement | null>(null)
+const configTextDraft = ref('')
+const configTextError = ref('')
+const configTextLoading = ref(false)
+const configTextSaving = ref(false)
+
+function responseBody(res: { data?: unknown }): Record<string, unknown> {
+  const outer = (res.data ?? {}) as Record<string, unknown>
+  const inner = (outer.data ?? outer) as Record<string, unknown>
+  return inner ?? {}
+}
+
+function parseProviderRows(res: { data?: unknown }): ProviderView[] {
+  const body = responseBody(res)
+  return Array.isArray(body.providers) ? body.providers as ProviderView[] : []
+}
+function parseInfraView(res: { data?: unknown }): { embedding?: InfraEntryView; rerank?: InfraEntryView } {
+  return responseBody(res) as { embedding?: InfraEntryView; rerank?: InfraEntryView }
+}
+
+function yamlModelFromView(m: ProviderModelView): YamlModel {
+  const out: YamlModel = {
+    id: m.id,
+    tier: m.tier ?? 'chat',
+    supportsThinking: Boolean(m.supportsThinking),
+    vision: Boolean(m.vision),
+    reasoningEfforts: Array.isArray(m.reasoningEfforts) ? [...m.reasoningEfforts] : [],
+  }
+  if (m.label) out.label = m.label
+  for (const key of ['defaultThinkingMode', 'defaultReasoningEffort', 'defaultResponseFormat', 'maxOutputTokens', 'defaultMaxTokens', 'reasoningReserveTokens', 'maxParallelRequests'] as const) {
+    const value = m[key]
+    if (value !== null && value !== undefined) out[key] = value
+  }
+  if (m.pricing && typeof m.pricing === 'object') out.pricing = { ...(m.pricing as Record<string, unknown>) }
+  if (m.description) out.description = m.description
+  return out
+}
+function yamlInfraFromView(e: InfraEntryView | undefined): YamlInfra {
+  const mode = e?.connectionMode === 'own' ? 'own' : 'inherit'
+  const out: YamlInfra = {
+    mode,
+    model: e?.model ?? '',
+    models: Array.isArray(e?.models) ? [...e.models] : [],
+    labels: { ...(e?.labels ?? {}) },
+  }
+  if (mode === 'own') out.endpoint = e?.endpoint ?? ''
+  if (e?.timeoutMs != null) out.timeoutMs = e.timeoutMs
+  if (e?.batchSize != null) out.batchSize = e.batchSize
+  if (e?.dimensions != null) out.dimensions = e.dimensions
+  return out
+}
+
+function serializeConfigText(platform: ProviderView | undefined, infra: { embedding?: InfraEntryView; rerank?: InfraEntryView }): string {
+  const current = cfg.value
+  const body = dumpYaml({
+    defaultModel: current?.defaultModel ?? '',
+    defaultEvaluationModel: current?.defaultEvaluationModel ?? '',
+    models: (platform?.models ?? []).map(yamlModelFromView),
+    embedding: yamlInfraFromView(infra.embedding),
+    rerank: yamlInfraFromView(infra.rerank),
+  }, { lineWidth: 72, noRefs: true })
+  // 服务地址与密钥不写进正文：框里出现的每个字段都必须是保存后立即生效的字段。
+  return `# 服务地址与密钥请在「连接配置」修改。本配置只同步模型清单、默认模型与向量 / 重排参数。\n${body}`
+}
+
+async function openConfigText(): Promise<void> {
+  if (saving.value || configTextLoading.value) return
+  if (connDirty.value) {
+    toast.error('连接设置还有未保存的改动，先保存再用 YAML 配置')
+    return
+  }
+  configTextOpen.value = true
+  configTextError.value = ''
+  configTextDraft.value = CONFIG_TEXT_EMPTY
+  configTextLoading.value = true
+  try {
+    const [providersRes, infraRes] = await Promise.all([
+      adminModelProvidersApi.get(),
+      adminInfraModelsApi.get(),
+    ])
+    const platform = parseProviderRows(providersRes).find((p) => p.id === 'platform')
+    if (!platform) throw new Error('模型注册表缺少平台通道')
+    configTextDraft.value = serializeConfigText(platform, parseInfraView(infraRes))
+  } catch (e) {
+    configTextError.value = `读取当前配置失败：${errMsg(e)}`
+  } finally {
+    configTextLoading.value = false
+  }
+}
+function closeConfigText(): void {
+  if (configTextSaving.value) return
+  configTextOpen.value = false
+  configTextError.value = ''
+}
+useEscape(() => configTextOpen.value, closeConfigText)
+useMaskClose(configTextMaskRef, closeConfigText)
+useOverlay(configTextOpen, configTextPanelRef)
+
+function assertHttpUrl(value: string, field: string): string {
+  const url = value.trim()
+  if (!url) throw new Error(`${field} 不能为空`)
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    throw new Error(`${field} 不是合法网址`)
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`${field} 必须是 http:// 或 https://`)
+  }
+  return url
+}
+
+function parseModels(raw: unknown): YamlModel[] {
+  if (raw === undefined) return []
+  if (!Array.isArray(raw)) throw new Error('models 必须是数组')
+  const models: YamlModel[] = []
+  for (const [i, entry] of raw.entries()) {
+    if (typeof entry === 'string') {
+      const id = entry.trim()
+      if (!id) throw new Error(`models[${i}] 是空模型 ID`)
+      const shorthand = { id }
+      // 简写只声明 id：已有模型保持原参数，新模型沿用注册表预设；不参与全量覆盖。
+      Object.defineProperty(shorthand, '__shorthand', { value: true, enumerable: false })
+      models.push(shorthand)
+      continue
+    }
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new Error(`models[${i}] 必须是模型 ID 或对象`)
+    }
+    const id = String((entry as Record<string, unknown>).id ?? '').trim()
+    if (!id) throw new Error(`models[${i}] 缺少 id`)
+    models.push({ ...(entry as Record<string, unknown>), id })
+  }
+  const seen = new Set<string>()
+  for (const m of models) {
+    if (seen.has(m.id)) throw new Error(`模型「${m.id}」重复`)
+    seen.add(m.id)
+  }
+  return models
+}
+
+function parseInfraBlock(raw: unknown, label: string): YamlInfra | undefined {
+  if (raw === undefined || raw === null) return undefined
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`${label} 必须是对象`)
+  const block = raw as Record<string, unknown>
+  const mode = block.mode === 'own' ? 'own' : 'inherit'
+  const endpoint = mode === 'own' ? assertHttpUrl(String(block.endpoint ?? ''), `${label}.endpoint`) : String(block.endpoint ?? '').trim()
+  const modelsRaw = block.models
+  if (modelsRaw !== undefined && !Array.isArray(modelsRaw)) throw new Error(`${label}.models 必须是数组`)
+  const models = Array.isArray(modelsRaw)
+    ? modelsRaw.map((m) => {
+        const id = String(m ?? '').trim()
+        if (!id) throw new Error(`${label}.models 里有空模型 ID`)
+        return id
+      })
+    : []
+  const model = String(block.model ?? '').trim()
+  if (model && !models.includes(model)) {
+    throw new Error(`${label}.model「${model}」不在 ${label}.models 中`)
+  }
+  const labelsRaw = block.labels
+  const labels: Record<string, string> = {}
+  if (labelsRaw !== undefined) {
+    if (!labelsRaw || typeof labelsRaw !== 'object' || Array.isArray(labelsRaw)) {
+      throw new Error(`${label}.labels 必须是对象`)
+    }
+    for (const [k, v] of Object.entries(labelsRaw as Record<string, unknown>)) {
+      labels[k] = String(v ?? '')
+    }
+  }
+  const numberOrNull = (key: 'batchSize' | 'dimensions'): number | null => {
+    const v = block[key]
+    if (v === undefined || v === null) return null
+    const n = Number(v)
+    if (!Number.isFinite(n) || n <= 0) throw new Error(`${label}.${key} 必须是正数或留空`)
+    return n
+  }
+  const timeoutRaw = block.timeoutMs
+  let timeoutMs: number | undefined
+  if (timeoutRaw !== undefined && timeoutRaw !== null) {
+    const n = Number(timeoutRaw)
+    if (!Number.isFinite(n) || n <= 0) throw new Error(`${label}.timeoutMs 必须是正数`)
+    timeoutMs = n
+  }
+  return {
+    mode,
+    ...(mode === 'own' ? { endpoint } : {}),
+    model,
+    models,
+    labels,
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    batchSize: numberOrNull('batchSize'),
+    dimensions: numberOrNull('dimensions'),
+  }
+}
+
+function parseConfigText(text: string): ParsedFullConfig {
+  let raw: unknown
+  try {
+    // JSON 是 YAML 的子集：同一入口同时接受两种写法。
+    raw = loadYaml(text)
+  } catch (e) {
+    throw new Error(`不是合法 YAML / JSON：${errMsg(e)}`)
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('配置文本必须是一个 YAML / JSON 对象')
+  }
+  const root = raw as Record<string, unknown>
+  /* 服务地址不是本配置的字段（换地址必须连同密钥一起走「连接配置」）。
+     旧版配置文本可能带 connection 块，明确拒绝而不是静默忽略，避免“改了保存没生效”。 */
+  if (root.connection !== undefined || root.baseUrl !== undefined) {
+    throw new Error('本配置不包含服务地址：请删除 connection 块，到「连接配置」修改地址与密钥')
+  }
+  const models = parseModels(root.models)
+  const ids = new Set(models.map((m) => m.id))
+  const defaultModel = String(root.defaultModel ?? '').trim()
+  const defaultEvaluationModel = String(root.defaultEvaluationModel ?? '').trim()
+  if (defaultModel && !ids.has(defaultModel)) throw new Error(`defaultModel「${defaultModel}」不在 models 中`)
+  if (defaultEvaluationModel && !ids.has(defaultEvaluationModel)) throw new Error(`defaultEvaluationModel「${defaultEvaluationModel}」不在 models 中`)
+  if (models.length && !defaultModel) throw new Error('有模型时必须给 defaultModel')
+  if (!models.length) throw new Error('models 不能为空：至少保留一个对话模型')
+  return {
+    defaultModel,
+    defaultEvaluationModel,
+    models,
+    embedding: parseInfraBlock(root.embedding, 'embedding'),
+    rerank: parseInfraBlock(root.rerank, 'rerank'),
+  }
+}
+
+function infraPatch(block: YamlInfra): Record<string, unknown> {
+  return {
+    connectionMode: block.mode,
+    endpoint: block.mode === 'own' ? block.endpoint ?? '' : '',
+    model: block.model,
+    models: block.models,
+    labels: block.labels,
+    ...(block.timeoutMs !== undefined ? { timeoutMs: block.timeoutMs } : {}),
+    batchSize: block.batchSize ?? null,
+    dimensions: block.dimensions ?? null,
+  }
+}
+
+/**
+ * 编辑已有模型时按文本做「全量覆盖」：文本里没写的可选字段显式置空，
+ * 否则后端 patch 语义会保留旧值，删掉的字段看起来没生效。
+ * 新增模型仍只传文本里出现的字段，让后端预设继续补能力与限额。
+ */
+function authoritativeModelPatch(model: YamlModel): Record<string, unknown> {
+  const src = model as Record<string, unknown>
+  if (src.__shorthand === true) return { id: model.id }
+  const valueOrNull = (key: string): unknown => {
+    const value = src[key]
+    return value === undefined || value === null || value === '' ? null : value
+  }
+  const pricing = src.pricing && typeof src.pricing === 'object' && !Array.isArray(src.pricing)
+    ? src.pricing
+    : null
+  return {
+    id: model.id,
+    label: valueOrNull('label') ?? '',
+    tier: valueOrNull('tier') ?? 'chat',
+    supportsThinking: src.supportsThinking === true,
+    vision: src.vision === true,
+    reasoningEfforts: Array.isArray(src.reasoningEfforts) ? src.reasoningEfforts.map(String) : [],
+    defaultThinkingMode: valueOrNull('defaultThinkingMode'),
+    defaultReasoningEffort: valueOrNull('defaultReasoningEffort'),
+    defaultResponseFormat: valueOrNull('defaultResponseFormat'),
+    maxOutputTokens: valueOrNull('maxOutputTokens'),
+    defaultMaxTokens: valueOrNull('defaultMaxTokens'),
+    reasoningReserveTokens: valueOrNull('reasoningReserveTokens'),
+    maxParallelRequests: valueOrNull('maxParallelRequests'),
+    pricing,
+    description: valueOrNull('description'),
+  }
+}
+
+async function saveConfigText(): Promise<void> {
+  if (configTextSaving.value || configTextLoading.value) return
+  configTextError.value = ''
+  let parsed: ParsedFullConfig
+  try {
+    parsed = parseConfigText(configTextDraft.value)
+  } catch (e) {
+    configTextError.value = errMsg(e)
+    return
+  }
+
+  configTextSaving.value = true
+  try {
+    const currentProviders = parseProviderRows(await adminModelProvidersApi.get())
+    const platform = currentProviders.find((p) => p.id === 'platform')
+    if (!platform) throw new Error('未找到平台通道配置')
+    const existing = new Map((platform.models ?? []).map((m) => [m.id, m]))
+    const nextIds = new Set(parsed.models.map((m) => m.id))
+
+    const toAdd = parsed.models.filter((m) => !existing.has(m.id))
+    if (toAdd.length) await adminModelProvidersApi.addModels('platform', toAdd)
+    for (const model of parsed.models) {
+      if (existing.has(model.id)) await adminModelProvidersApi.updateModel('platform', model.id, authoritativeModelPatch(model))
+    }
+    for (const id of existing.keys()) {
+      if (!nextIds.has(id)) await adminModelProvidersApi.removeModel('platform', id)
+    }
+
+    await adminApiConfigApi.updateConfig({
+      // 地址不在 YAML 里，沿用当前生效值；密钥同理传空串沿用现值
+      apiUrl: String(cfg.value?.apiUrl ?? '').trim(),
+      apiKey: '',
+      availableModels: parsed.models.map((m) => m.id),
+      defaultModel: parsed.defaultModel,
+      defaultEvaluationModel: parsed.defaultEvaluationModel,
+      defaultThinkingMode: cfg.value?.defaultThinkingMode ?? 'default',
+      defaultReasoningEffort: cfg.value?.defaultReasoningEffort ?? 'default',
+    })
+
+    const infraUpdate: Record<string, unknown> = {}
+    if (parsed.embedding) infraUpdate.embedding = infraPatch(parsed.embedding)
+    if (parsed.rerank) infraUpdate.rerank = infraPatch(parsed.rerank)
+    if (Object.keys(infraUpdate).length) await adminInfraModelsApi.update(infraUpdate)
+
+    configTextOpen.value = false
+    configTextDraft.value = ''
+    toast.success(`配置已保存：${parsed.models.length} 个对话模型`)
+    retryAll()
+  } catch (e) {
+    configTextError.value = errMsg(e)
+  } finally {
+    configTextSaving.value = false
+  }
+}
+
+async function copyConfigText(): Promise<void> {
+  if (!configTextDraft.value.trim()) return
+  try {
+    await navigator.clipboard.writeText(configTextDraft.value)
+    toast.success('YAML 已复制')
+  } catch {
+    toast.error('复制失败，请手动选中文本复制')
+  }
+}
+
 /** 测试连接：只探活，不落盘、不改「上次获取模型」读数 */
 async function testConn(): Promise<void> {
   if (testing.value) return
@@ -888,7 +1328,7 @@ async function resetConfig() {
 .ac-conn-body > .mk-alert { grid-column: 1 / -1; }
 
 /* ---------- 页顶「服务连接」卡（2026-11-07 用户「提回去」） ----------
-   收起态 = 卡头一行摘要（默认全局通道 · 地址主机 · 密钥状态）+ 两枚动作；
+   收起态 = 卡头一行摘要（地址主机；缺密钥时追加橙色提示）+ 两枚动作；默认态不另打标签。
    连接细节（地址 / 密钥 / 重试策略）收进「配置服务连接」弹窗，不再在页面流里原地展开大表单
    （2026-11-09 用户「隐藏具体 URL 和参数细节」）。 */
 .ac-conn { flex: none; }
@@ -902,7 +1342,7 @@ async function resetConfig() {
 }
 .ac-conn__acts { display: flex; align-items: center; gap: 12px; }
 .ac-conn__id { display: flex; align-items: center; gap: 8px; min-width: 0; }
-/* 摘要行：通道名 + 地址主机 + 密钥状态不折行，独占第二行 */
+/* 摘要行：地址主机（缺密钥时追加橙色提示）不折行，独占第二行 */
 .ac-conn-summary {
   grid-column: 1 / -1;
   display: flex;
@@ -911,7 +1351,6 @@ async function resetConfig() {
   flex-wrap: wrap;
   min-width: 0;
 }
-.ac-conn-summary__chan { color: var(--mk-muted); font-size: var(--mk-fs-micro); white-space: nowrap; }
 .ac-conn-summary__addr {
   min-width: 0;
   max-width: 100%;
@@ -921,8 +1360,34 @@ async function resetConfig() {
   color: var(--mk-ink);
   font-size: var(--mk-fs-micro);
 }
-.ac-conn-summary__dot { color: var(--mk-faint, var(--mk-muted)); }
 .ac-conn-summary__key { color: var(--mk-muted); font-size: var(--mk-fs-micro); white-space: nowrap; }
+.ac-conn-summary__key--warn { color: var(--mk-amber); }
+/* YAML 配置弹窗：2026-11-30 再放宽加高一档——880px 下 140 列 YAML 仍有横向滚动，
+   底栏说明也会折出孤字；1020px + lineWidth 72 让常见配置一屏读完。 */
+.ac-text-dlg.mk-modal__panel { width: min(1020px, 100%); max-width: none; }
+.ac-text-area {
+  width: 100%;
+  min-height: 460px;
+  max-height: 64vh;
+  resize: vertical;
+  font-family: var(--mk-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre;
+  overflow: auto;
+}
+.ac-text-hint {
+  margin: 8px 0 0;
+  color: var(--mk-muted);
+  font-size: var(--mk-fs-micro);
+  line-height: 1.6;
+}
+/* 桌面端说明压成单行；窄屏仍允许换行，不截断。 */
+@media (min-width: 768px) {
+  .ac-text-hint { white-space: nowrap; }
+}
+/* 复制靠左，取消 / 保存靠右 */
+.ac-text-copy { margin-right: auto; }
 /* 配置弹窗：小号窗，不随全站 .mk-modal__panel 的 480→900 在宽屏上长到半屏（两类名提权，压过断点里的基类规则） */
 .ac-conn-dlg.mk-modal__panel { width: min(560px, 100%); max-width: none; }
 /* 2026-11-29 走查：地址与密钥各占一整行——并排时 URL 被截断、两串长值挤在 560px 里。

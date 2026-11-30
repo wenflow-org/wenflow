@@ -85,13 +85,23 @@
           class="pd-stage"
           :class="{ 'pd-stage--idle': m.status !== 'active' && m.status !== 'completed' }"
         >
-          <div class="pd-stage__head">
+          <div
+            class="pd-stage__head"
+            :class="{ 'pd-stage__head--toggle': m.status === 'locked' }"
+            :role="m.status === 'locked' ? 'button' : undefined"
+            :tabindex="m.status === 'locked' ? 0 : undefined"
+            :aria-expanded="m.status === 'locked' ? !stageCollapsed(m) : undefined"
+            @click="toggleLockedStage(m)"
+            @keydown.enter.prevent="toggleLockedStage(m)"
+            @keydown.space.prevent="toggleLockedStage(m)"
+          >
+            <span v-if="m.status === 'locked'" class="pd-stage__chevron" aria-hidden="true">{{ stageCollapsed(m) ? '▸' : '▾' }}</span>
             <span class="pd-stage__n" aria-hidden="true">{{ m.stageNumber || i + 1 }}</span>
             <strong class="pd-stage__title" :title="m.title">{{ m.title }}</strong>
-            <span class="pd-stage__meta">{{ doneTasks(m) }} / {{ m.subtasks.length }} 任务</span>
+            <span class="pd-stage__meta">{{ stageMeta(m) }}</span>
             <span class="mk-badge" :class="stageStatusBadge(m.status)">{{ stageStatusText(m.status) }}</span>
           </div>
-          <div class="pd-stage__body">
+          <div v-if="!stageCollapsed(m)" class="pd-stage__body">
             <!-- 阶段内容层（2026-10-06 审核 #54）：描述/目标/核心概念/预计学时，无值不渲染、不硬造。
                  2026-11-02 文案清理：核心概念徽章原挂 title「该阶段的核心概念」——与可见前缀
                  「核心概念：」逐字同义（复述），撤；预计学时的「估算值」title 是预测口径，留。 -->
@@ -117,6 +127,7 @@
               :class="{
                 'pd-task--done': t.status === 'completed',
                 'pd-task--active': t.status === 'in_progress',
+                'pd-task--interrupted': taskInterrupted(t),
                 'pd-task--locked': m.status === 'locked'
               }"
             >
@@ -125,10 +136,18 @@
                 <strong class="pd-task__title" :title="t.title">{{ t.title }}</strong>
                 <span class="pd-task__sub" :title="taskSubTitle(t)">{{ taskSub(t) }}</span>
               </span>
-              <span v-if="m.status !== 'locked'" class="mk-badge" :class="taskBadge(t.status)">{{ taskText(t.status) }}</span>
+              <span
+                v-if="m.status !== 'locked'"
+                class="mk-badge"
+                :class="taskBadge(t.status, t)"
+                :title="taskTitle(t)"
+              >{{ taskLabel(t) }}</span>
             </div>
-            <!-- .pd-none 仅作既有单测钩子保留（样式由共享 .mk-empty--line 承担，审核 #76） -->
-            <p v-if="!m.subtasks.length" class="mk-empty mk-empty--line pd-none">该阶段暂无任务</p>
+            <!-- .pd-none 仅作既有单测钩子保留（样式由共享 .mk-empty--line 承担，审核 #76）
+                 锁定阶段的「待解锁后生成」已写在阶段头 meta，展开后不再重复一行。 -->
+            <p v-if="!m.subtasks.length && m.status !== 'locked'" class="mk-empty mk-empty--line pd-none">
+              该阶段暂无任务
+            </p>
           </div>
         </section>
       </div>
@@ -163,6 +182,9 @@ const props = defineProps<{
   pathId: string
   /** 只读座舱（真实会话）：治理动作（下线/恢复、重试生成）不渲染 */
   readonly?: boolean
+  /** 任务 → 最近一次课堂会话状态：有课堂但任务未完成时，任务行如实标「中断」，
+      与 Learn 页的课节状态同一口径（2026-11-30）。 */
+  taskSessions?: Record<string, string>
 }>()
 const emit = defineEmits<{ (e: 'changed'): void }>()
 
@@ -273,6 +295,21 @@ useEscape(() => menuOpen.value, () => { menuOpen.value = false })
 
 /* ===== 阶段/任务统计：各阶段头自带「N / M 任务」，总体 % 不再单算（2026-10-12 用户拍板撤） ===== */
 const doneTasks = (m: PathMilestone) => m.subtasks.filter((t) => t.status === 'completed').length
+/* 未解锁阶段默认折叠（2026-11-30）：阶段 2/3 的「0/0 任务 + 该阶段暂无任务」占了半屏，
+   读起来像生成漏课。锁定阶段只留阶段头与「待解锁后生成」，需要看说明时再展开。 */
+const expandedLocked = ref<Set<string>>(new Set())
+const stageCollapsed = (m: PathMilestone) => m.status === 'locked' && !expandedLocked.value.has(m.id)
+function toggleLockedStage(m: PathMilestone): void {
+  if (m.status !== 'locked') return
+  const next = new Set(expandedLocked.value)
+  if (next.has(m.id)) next.delete(m.id)
+  else next.add(m.id)
+  expandedLocked.value = next
+}
+const stageMeta = (m: PathMilestone) =>
+  m.status === 'locked' && !m.subtasks.length
+    ? '待解锁后生成'
+    : `${doneTasks(m)} / ${m.subtasks.length} 任务`
 
 /* ===== 状态映射（与列表页 opsShared 同一套；子任务/里程碑为详情域映射） =====
    里程碑状态枚举单源 = 后端 task-completion.service.ts（建路径时 'locked' → 逐级解锁写 'active'
@@ -293,8 +330,18 @@ const stageStatusText = (s: string) =>
 const stageStatusBadge = (s: string) =>
   pathArchived.value && s !== 'completed' ? 'mk-badge--muted' : milestoneBadge(s)
 const taskText = (s: string) => ({ completed: '已完成', in_progress: '进行中', todo: '未开始' }[s] || '—')
-const taskBadge = (s: string) =>
-  s === 'completed' ? 'mk-badge--ok' : s === 'in_progress' ? 'mk-badge--info' : 'mk-badge--muted'
+/** 课堂已发生但没走完的终态（与 SessionCockpit #135 / cockpitLessons 同集合）。 */
+const INTERRUPTED_SESSION_STATUSES = new Set([
+  'failed', 'error', 'abandoned', 'cancelled', 'canceled',
+  'timeout', 'finalization_failed', 'discarded', 'superseded', 'next_task_start_failed'
+])
+const taskInterrupted = (t: PathSubtask) =>
+  t.status !== 'completed' && INTERRUPTED_SESSION_STATUSES.has(String(props.taskSessions?.[t.id] || ''))
+const taskLabel = (t: PathSubtask) => (taskInterrupted(t) ? '中断' : taskText(t.status))
+const taskBadge = (s: string, t?: PathSubtask) =>
+  t && taskInterrupted(t) ? 'mk-badge--warn'
+    : s === 'completed' ? 'mk-badge--ok' : s === 'in_progress' ? 'mk-badge--info' : 'mk-badge--muted'
+const taskTitle = (t: PathSubtask) => (taskInterrupted(t) ? '课堂中断，可在「学习」页签恢复' : undefined)
 /** 任务副行：类型 + 预计时长；任一缺失只留另一半，两者都缺给「—」（不写「— · —」或「0 分钟」） */
 const taskSub = (t: PathSubtask) => {
   const type = taskTypeText(t.taskType)
@@ -413,6 +460,10 @@ async function retryGeneration() {
   color: inherit;
   text-align: left;
 }
+.pd-stage__head--toggle { cursor: pointer; }
+.pd-stage__head--toggle:hover { background: var(--mk-surface-3); }
+.pd-stage__head--toggle:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: -2px; }
+.pd-stage__chevron { flex: none; width: 10px; color: var(--mk-muted); font-size: var(--mk-fs-micro); }
 .pd-stage__n {
   width: 22px; height: 22px; border-radius: 50%;
   display: grid; place-items: center; flex: none;
@@ -467,6 +518,8 @@ async function retryGeneration() {
 /* 未解锁阶段的任务行：没有复选框与状态徽章，整行压到次级色，读作「还不能动手」 */
 .pd-task--locked { opacity: 0.55; }
 .pd-task--locked .pd-task__title { font-weight: 500; color: var(--mk-muted); }
+/* 有课堂会话但任务未完成（timeout 等）：路径页与学习页同标「中断」，不再显示「未开始」 */
+.pd-task--interrupted .pd-task__box { border-color: var(--mk-amber); color: var(--mk-amber); }
 .pd-task__main { display: grid; gap: 2px; flex: 1; min-width: 0; }
 .pd-task__title { font-size: var(--mk-fs-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-task__sub { color: var(--mk-muted); font-size: var(--mk-fs-micro); }

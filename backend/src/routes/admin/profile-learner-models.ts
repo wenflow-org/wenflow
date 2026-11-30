@@ -213,13 +213,47 @@ router.get('/:userId/evidence', async (req, res) => {
       evidencePathId,
     );
 
+    /* 2026-11-30：同一路径多次「路径生成」在时间线上无法区分。新事件 payload 已带
+       stageNumbers；老事件没有，但渐进式生成是一条阶段跑完发一条，按同路径时间升序
+       排位即为阶段号（milestoneCount=1 时才可信；全量生成一条含多阶段，不猜）。 */
+    const generatedStageRanks = new Map<string, number>();
+    {
+      const perPath = new Map<string, number>();
+      const chronological = [...domainItems].sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
+      for (const e of chronological) {
+        if (e.evidenceType !== 'path:generated') continue;
+        const key = String(e.pathId || '');
+        const rank = (perPath.get(key) || 0) + 1;
+        perPath.set(key, rank);
+        generatedStageRanks.set(e.id, rank);
+      }
+    }
+
     const domainEvidence = domainItems.map((e) => {
       const payload = safeJsonParse<Record<string, any>>(e.payload) || {};
+      const declaredStages = Array.isArray(payload?.stageNumbers)
+        ? payload.stageNumbers.map(Number).filter((n: number) => Number.isFinite(n))
+        : [];
+      let stageText = '';
+      if (declaredStages.length) {
+        const min = Math.min(...declaredStages);
+        const max = Math.max(...declaredStages);
+        stageText = min === max ? `阶段 ${min}` : `阶段 ${min}–${max}`;
+      } else if (payload?.stageNumber != null && Number.isFinite(Number(payload.stageNumber))) {
+        stageText = `阶段 ${Number(payload.stageNumber)}`;
+      } else if (generatedStageRanks.has(e.id) && Number(payload?.milestoneCount) <= 1) {
+        stageText = `阶段 ${generatedStageRanks.get(e.id)}`;
+      }
+      const generatedParts = [
+        typeof payload?.taskCount === 'number' ? `${payload.taskCount} 个任务` : '',
+        typeof payload?.milestoneCount === 'number' ? `${payload.milestoneCount} 个里程碑` : '',
+      ].filter(Boolean);
       // goal/path 域证据语义：置信度表示「事件完成度/理解度」，不是学习成败。
       // 统一用中性 signal 'incomplete'（前端渲染为灰点 + 中文「澄清/创建/生成」等，不误标掌握/未完成）
       const signal: 'mastery' | 'struggle' | 'fatigue' | 'incomplete' = 'incomplete';
       return {
         type: e.evidenceType,
+        pathId: e.pathId || undefined,
         taskId: e.taskId || undefined,
         sessionId: e.sessionId || undefined,
         conceptKeys: Array.isArray(payload?.conceptKeys) ? payload.conceptKeys.map(String) : [],
@@ -233,10 +267,7 @@ router.get('/:userId/evidence', async (req, res) => {
         detail: e.evidenceType === 'goal:understanding:updated'
           ? String(payload?.understanding?.surface_goal || payload?.surfaceGoal || '目标澄清对话')
           : e.evidenceType === 'path:generated'
-            ? [
-                typeof payload?.taskCount === 'number' ? `${payload.taskCount} 个任务` : '',
-                typeof payload?.milestoneCount === 'number' ? `${payload.milestoneCount} 个里程碑` : '',
-              ].filter(Boolean).join(' / ') || '路径生成完成'
+            ? [stageText, generatedParts.length ? `生成 ${generatedParts.join(' / ')}` : '路径生成完成'].filter(Boolean).join(' · ')
             : String(payload?.pathTitle || payload?.title || ''),
       };
     });
@@ -284,8 +315,11 @@ router.get('/:userId/evidence', async (req, res) => {
           const ratingZh: Record<string, string> = { again: '重来', hard: '困难', good: '良好', easy: '轻松' };
           detail = `复习「${String(payload.conceptKey || '未命名概念')}」→ ${ratingZh[String(payload.rating)] || String(payload.rating || '—')}（掌握 ${Math.round(Number(payload.masteryScore ?? 0) * 100)}%）`;
         } else {
-          const dirZh: Record<string, string> = { up: '升档', down: '降档', keep: '维持' };
-          detail = `难度 ${dirZh[String(payload.direction)] || String(payload.direction || '—')}：${payload.baseline ?? '—'} → ${payload.adjusted ?? '—'}${payload.applied === false ? '（未生效）' : ''}`;
+          // 真实载荷的 direction 是 decrease/increase（旧映射只认 down/up，于是英文原样漏出）
+          const dirZh: Record<string, string> = {
+            up: '上调', increase: '上调', down: '下调', decrease: '下调', keep: '维持',
+          };
+          detail = `${dirZh[String(payload.direction)] || String(payload.direction || '—')} ${payload.baseline ?? '—'} → ${payload.adjusted ?? '—'}${payload.applied === false ? '（未生效）' : ''}`;
         }
         return {
           type: row.evidenceType,

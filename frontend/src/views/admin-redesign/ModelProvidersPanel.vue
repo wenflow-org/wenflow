@@ -27,9 +27,7 @@
         <span v-if="headBadge" class="mk-badge" :class="headBadge.cls">{{ headBadge.label }}</span>
       </div>
       <div class="mk-card__head-right mpp-head__conn">
-        <button v-if="registry?.readOnly" type="button" class="mk-btn mk-btn--sm mk-btn--danger" disabled title="当前为只读状态，无法在本页修改，请让部署人员开放写权限">
-          只读
-        </button>
+        <span v-if="registry?.readOnly" class="mk-badge mk-badge--warn" title="当前为只读状态，无法在本页修改，请让部署人员开放写权限">只读</span>
         <!-- 2026-11-05 用户「连接设置和添加模型合并到一起吧，只保留添加模型」：
              卡头右组只剩这一颗按钮。连接（地址 / 密钥 / 重试 / RPM / 重置此通道）
              与上游模型清单一并收进弹窗——此前是「连接设置」与「添加模型」两个入口，
@@ -109,6 +107,13 @@
                 <div class="mpp-model-row__idline">
                   <span class="mono mpp-model-row__id" :title="m.id">{{ m.id }}</span>
                 </div>
+                <!-- 显示名称改完要能在主表看到反馈（2026-11-30）：2026-11-30 二次走查改为
+                     ID 下方浅灰副标题——同行右推会在无表头的列里悬空，像多出一列。 -->
+                <span
+                  v-if="m.label && m.label !== m.id"
+                  class="mpp-model-row__label"
+                  :title="m.label"
+                >{{ m.label }}</span>
                 <!-- 测试结果是这一行的第二行读数，与 id 行同一左缘。
                      判词带色，时延退成弱色——一条读数里只有「通过 / 失败」是结论。 -->
                 <span
@@ -140,10 +145,6 @@
                   class="mk-badge mk-badge--warn mpp-label"
                   :title="modelWarnings(m).join('\n')"
                 >⚠ {{ warningLabel(m) }}</span>
-                <span
-                  v-if="selected.enabled && !isDefaultModel(m) && !modelWarnings(m).length"
-                  class="mpp-cell-empty"
-                >已挂载</span>
               </div>
               <div class="mpp-rowacts">
                 <!-- 设为默认（2026-11-07 从 ⋯ 里提出来）：已停用的供应商不渲染——
@@ -399,17 +400,16 @@ function warningLabel(m: ModelLike): string {
 /** 模型能力标签：能力列只列「有没有」，类型不在这张表里猜。
  *  推理强度带档位读数（2026-11-05）：一台模型认哪几档是它自己的事，
  *  只写「推理强度」看不出这台模型到底能发 low 还是 max。
- *  2026-11-11 困惑测试 #102：列表页与「配置」弹层统一叫「支持的推理挡位」，
- *  并补悬停说明它声明的是可发档位、不是当前生效挡位（默认挡在弹层里另选）。 */
+ *  2026-11-30：标签压成「推理挡位 low / high / max」——「支持」是默认态说明词，删掉。 */
 function functionTags(m: ModelLike): string[] {
   const tags: string[] = []
   if (m.supportsThinking) tags.push('思考')
-  if (m.reasoningEfforts.length) tags.push(`支持的推理挡位 ${m.reasoningEfforts.join(' / ')}`)
+  if (m.reasoningEfforts.length) tags.push(`推理挡位 ${m.reasoningEfforts.join(' / ')}`)
   if (m.vision) tags.push('视觉')
   return tags
 }
 function functionTagTitle(tag: string): string {
-  if (tag.startsWith('支持的推理挡位')) return '这台模型声明支持哪些推理挡位（请求里原样发出这些词，可在「配置」弹层增删）。当前默认挡位在「配置 → 默认推理挡位」里选'
+  if (tag.startsWith('推理挡位')) return '这台模型声明支持哪些推理挡位（请求里原样发出这些词，可在「配置」弹层增删）。当前默认挡位在「配置 → 默认推理挡位」里选'
   if (tag === '思考') return '这台模型支持开思考（reasoning）'
   if (tag === '视觉') return '这台模型支持图片输入'
   return tag
@@ -709,8 +709,17 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd })
    没有行高亮就分不清它是从哪一行的 ⋯ 打开的 */
 .mpp-model-row__main { display: grid; gap: 3px; min-width: 0; }
 .mpp-model-row__idline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
-/* 模型 ID 吃满本列，超长省略；能力/状态不再挤在名称行里 */
-.mpp-model-row__id { width: 100%; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 模型 ID 独占首行；显示名称作为同左缘的浅灰副标题，不再被 ID 的 flex 剩余宽度推到半空。 */
+.mpp-model-row__id { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mpp-model-row__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mk-faint);
+  font-size: var(--mk-fs-micro);
+  line-height: 1.35;
+}
 .mpp-model-row__caps { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .mpp-model-row__status { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .mpp-cell-empty { color: var(--mk-faint); font-size: var(--mk-fs-micro); }

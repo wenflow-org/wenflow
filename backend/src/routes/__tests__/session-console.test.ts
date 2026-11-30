@@ -766,6 +766,31 @@ describe('buildTimeline（时间线合成）', () => {
     for (const t of timeline) expect(t.detail).not.toContain('{');
   });
 
+  it('path:generated 证据主行读当前路径规模，不再与路径卡片打架', () => {
+    const timeline = buildTimeline({
+      pathView: {
+        id: 'lp_1',
+        title: 'SQL 取数',
+        totalMilestones: 3,
+        milestones: [
+          { stageNumber: 1, tasks: [{ id: 't1' }, { id: 't2' }, { id: 't3' }] },
+          { stageNumber: 2, tasks: [] },
+          { stageNumber: 3, tasks: [] },
+        ],
+      },
+      evidence: [{
+        occurredAt: new Date('2026-10-01T14:24:38.000Z'),
+        evidenceType: 'path:generated',
+        // 渐进式生成的首批规模：当时只有 1 个里程碑，随后补齐到 3 个
+        payload: JSON.stringify({ pathId: 'lp_1', taskCount: 3, milestoneCount: 1 }),
+      }],
+    });
+    const generated = timeline.find((t) => t.title === 'path:generated')!;
+    expect(generated.detail).toBe('当前 3 个任务 / 3 个里程碑');
+    // 原文仍保留事件当时的 payload，可追溯首批规模
+    expect(generated.raw).toContain('"milestoneCount":1');
+  });
+
   it('其余生产事件类型也给读数（学习结果 / 检查点作答 / 难度调整 / 提炼与抽取）', () => {
     const timeline = buildTimeline({
       evidence: [

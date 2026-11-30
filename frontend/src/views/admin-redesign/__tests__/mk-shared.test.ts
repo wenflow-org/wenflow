@@ -1,7 +1,7 @@
 /**
  * 共用件单测：MkStatStrip（分格指标条）/ MkEmptyState（空态三件套）。
  * 目的：锁定「标签在上 + 数值在下 + 竖分隔」的文本结构（页头各页依赖 `label value` 子串断言），
- * 以及可点击筛选/空态下一步的交互契约。
+ * 以及空态下一步的交互契约。
  */
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
@@ -21,24 +21,6 @@ describe('MkStatStrip', () => {
     expect(w.text()).toContain('进行中 0')
     expect(w.text()).toContain('完成率 0%')
     expect(w.findAll('.mk-stat')).toHaveLength(2)
-  })
-
-  it('可点击项：点击 emit select(key)，active 加激活类', async () => {
-    const w = mount(MkStatStrip, {
-      props: {
-        items: [
-          { key: 'running', label: '进行中', value: 3, clickable: true, active: true },
-          { key: 'paused', label: '已暂停', value: 1, clickable: true },
-          { label: '今日调用', value: 5 },
-        ],
-      },
-    })
-    const clickable = w.findAll('.mk-stat--clickable')
-    expect(clickable).toHaveLength(2)
-    expect(clickable[0].classes()).toContain('mk-stat--on')
-
-    await clickable[1].trigger('click')
-    expect(w.emitted('select')?.[0]).toEqual(['paused'])
   })
 
   it('tone=bad 时数值着色类生效', () => {

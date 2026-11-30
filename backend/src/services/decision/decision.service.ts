@@ -86,7 +86,7 @@ export async function decide(
   if (attempts.length === 0) {
     throw new DecisionError(
       'DECISION_PROVIDER_NOT_CONFIGURED',
-      '没有可用的决策 provider（请配置 DASHSCOPE_API_KEY；或 CF_ACCOUNT_ID/CF_TOKEN、DECISION_CUSTOM_URL）'
+      '没有可用的决策 provider（请配置 STARTLUX_DECISION_API_KEY；或 DECISION_CUSTOM_URL）'
     );
   }
 

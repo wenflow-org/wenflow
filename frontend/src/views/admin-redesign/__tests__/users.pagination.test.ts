@@ -148,6 +148,28 @@ describe('Users 客户端分页（mk-pagination）', () => {
     w.unmount();
   });
 
+  /* 2026-11-30：表头全选不能再把「测试账号 / 自己」当成不存在——
+     当前页 6 行只勾 4 行时，全选框必须半选（—），不能继续是 ✓。 */
+  it('表头全选按当前页所有可见行判断：有不可勾选行时显示半选', async () => {
+    liveUsers.value = [
+      { ...makeUser(1), isTestAccount: false },
+      { ...makeUser(2), isTestAccount: false },
+      { ...makeUser(3), isTestAccount: true, name: 'uitest01', email: 'uitest01@example.com' },
+    ];
+    const w = await mountUsers();
+    await nextTick();
+    const header = w.find<HTMLInputElement>('thead input[type="checkbox"][aria-label="全选当前页"]');
+    expect(header.element.indeterminate).toBe(false);
+
+    await header.trigger('change');
+    await nextTick();
+    // 只勾中两条真实账号；测试账号不可勾选，全选框停在半选
+    expect(w.text()).toContain('已选 2 项');
+    expect(header.element.checked).toBe(false);
+    expect(header.element.indeterminate).toBe(true);
+    w.unmount();
+  });
+
   /** 2026-10-26：这页唯一的处置动作（改昵称 / 邮箱 / 角色、重置密码）从 ⋯ 菜单提到操作列。
    *  2026-11-10 用户「三个点没必要单独做一个删除」：⋯ 撤除，「删除」与「编辑」并排露在行内。 */
   it('操作列只有「编辑」+「删除」两颗行内动作，不再有 ⋯ 菜单', async () => {

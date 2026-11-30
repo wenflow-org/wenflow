@@ -207,7 +207,7 @@
             <!-- 事实清单（原型 dl.kv → 共享 mk-facts 栅格）：三维评分带点阵；id 类格单行省略、全文在 title。
                  2026-11-29：有用度 / 清晰度 / 难度没填时整格不渲染——三个「-」会空占显眼位置，
                  把轻量反馈摊得更散（评分是必填项，始终保留）。 -->
-            <div class="mk-facts">
+            <div class="mk-facts fb-facts">
               <div><span>评分</span><span class="mk-dots" :class="{ 'mk-dots--warn': detail.rating <= 2 }" role="img" :title="`评分 1-5，5 = 最好（≤2 标琥珀）`" :aria-label="`评分 ${detail.rating}/5（1-5，5 最好）`"><i v-for="d in 5" :key="d" :class="{ 'is-on': d <= detail.rating }"></i></span><strong class="mono">{{ detail.rating }}/5</strong></div>
               <div v-if="detail.helpfulness != null"><span>有用度</span><span class="mk-dots" role="img" :title="`有用度 1-5，5 = 最好`" :aria-label="`有用度 ${detail.helpfulness}/5（1-5，5 最好）`"><i v-for="d in 5" :key="d" :class="{ 'is-on': d <= detail.helpfulness }"></i></span><strong class="mono">{{ detail.helpfulness }}/5</strong></div>
               <div v-if="detail.clarity != null"><span>清晰度</span><span class="mk-dots" role="img" :title="`清晰度 1-5，5 = 最好`" :aria-label="`清晰度 ${detail.clarity}/5（1-5，5 最好）`"><i v-for="d in 5" :key="d" :class="{ 'is-on': d <= detail.clarity }"></i></span><strong class="mono">{{ detail.clarity }}/5</strong></div>
@@ -288,8 +288,9 @@
             </div>
           </div>
           <!-- 底部动作：主次按终局性排（解决 = 主按钮；分流 / 忽略 = 次级）。
-               已解决时不再挂一颗高亮的「标记已解决」——改为「重新打开」，把条目退回待处理。
-               按钮组固定四枚，不随备注内容增减（无待保存备注时「仅保存备注」置灰）。 -->
+               已解决时不再挂一颗高亮的「标记已解决」——改为「重新打开」，把条目退回待处理；
+               同理不再展示「忽略 / 标记已分流」（解决前的流转动作），只留备注与重新打开。
+               未解决时按钮组固定四枚，不随备注内容增减（无待保存备注时「仅保存备注」置灰）。 -->
           <div class="mk-modal__foot fb-foot">
             <button
               type="button"
@@ -297,8 +298,8 @@
               :disabled="saving || !noteDirty"
               @click="saveNoteOnly"
             >仅保存备注</button>
-            <button type="button" class="mk-btn" :disabled="saving" title="已忽略 = 判定无需处理。只改运营侧状态，不影响评分与统计，学习者端不可见。" @click="save('dismissed')">忽略</button>
-            <button type="button" class="mk-btn" :disabled="saving" title="已分流 = 已确认待跟进，离开待处理数。不转派给具体人，不影响评分与统计。" @click="save('triaged')">标记已分流</button>
+            <button v-if="detail.status !== 'resolved'" type="button" class="mk-btn" :disabled="saving" title="已忽略 = 判定无需处理。只改运营侧状态，不影响评分与统计，学习者端不可见。" @click="save('dismissed')">忽略</button>
+            <button v-if="detail.status !== 'resolved'" type="button" class="mk-btn" :disabled="saving" title="已分流 = 已确认待跟进，离开待处理数。不转派给具体人，不影响评分与统计。" @click="save('triaged')">标记已分流</button>
             <button
               v-if="detail.status !== 'resolved'"
               type="button"
@@ -838,6 +839,11 @@ onMounted(() => {
 .fb-body { display: grid; gap: 16px; align-content: start; }
 /* 窄屏四枚按钮换行而不是挤出面板 */
 .fb-foot { flex-wrap: wrap; }
+/* 事实格列宽：会话格还挂着复制钮和「查看会话」，等宽三列会把 87 字符的会话 ID
+   挤成「teachi…」。中列（节点 / 策略 / 会话所在列）加宽，左右两列内容短，收窄不伤可读性。 */
+@media (min-width: 561px) {
+  .fb-facts { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.4fr) minmax(0, 0.85fr); }
+}
 /* 首段徽章行（原型 .ovl__body 首段 pills）：状态 / 难度适配 / UI 类型 / 轮次 */
 .fb-pills { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 

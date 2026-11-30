@@ -46,9 +46,9 @@ export const PLUGIN_GROUPS: readonly PluginGroup[] = [
        这一组实际做三件事——教学干预裁决（路径/练习的放行与拦截）、作答证据核验（判分证据够不够）、
        掌握度评估与路由校准（把评估结果写回路由）。原来的「决策」「对资料质量等边界判断做结构化打分」
        只描述了其中最小的一块，且「决策」二字在后台还指「模型路由决策」，两处混读。
-       后缀 (JEV) 是运行时里这套判定的内部名（jev-* 模型、systemone 端点），运营在日志里会看到它。 */
+       2026-11-30 起判定通道统一为 StartLux Decision，不再在界面上暴露旧内部名 JEV。 */
     id: 'decision',
-    name: '决策与核验 (JEV)',
+    name: '决策与核验',
     glyph: '决',
     description: '教学干预裁决 · 作答证据核验 · 掌握度评估与路由校准。',
     members: [{ id: 'decision-gate', name: '决策与核验' }],

@@ -43,7 +43,7 @@ import {
   PluginProviderConfigError,
 } from '../plugin-providers.service';
 
-const ENV_KEYS = ['SEARCH_API_KEY', 'FETCH_API_KEY', 'TAVILY_API_KEY', 'EXA_API_KEY', 'DASHSCOPE_API_KEY', 'IMAGE_API_KEY', 'SEARCH_PROVIDER', 'FETCH_PROVIDER'];
+const ENV_KEYS = ['SEARCH_API_KEY', 'FETCH_API_KEY', 'TAVILY_API_KEY', 'EXA_API_KEY', 'STARTLUX_DECISION_API_KEY', 'IMAGE_API_KEY', 'SEARCH_PROVIDER', 'FETCH_PROVIDER'];
 const originalEnv: Record<string, string | undefined> = {};
 let storedValue: string | null = null;
 /** pluginProviderOrders 那一行（通道优先级）单独存，mock 按 key 分开 */
@@ -110,10 +110,11 @@ describe('plugin-providers（插件外部服务配置）', () => {
     expect(tinyfish?.fields.map((f) => f.key)).toEqual(['searchEndpoint', 'fetchEndpoint', 'apiKey']);
     // 内置值仍按 环境变量 → 目录默认 解析（部署侧镜像的逃生口）
     expect(readPluginProviderField('web', 'tinyfish', 'searchEndpoint')).toBe('https://api.search.tinyfish.ai');
-    // 决策没配 key → 未配置；opencode 允许 public 默认值，单独判为可用
+    // 决策没配 key → StartLux 未配置；旧四家已下线，不再出现在目录里
     const decision = await getPluginProviderConfig('decision');
-    expect(decision.providers.find((p) => p.id === 'alibaba')?.configured).toBe(false);
-    expect(decision.providers.find((p) => p.id === 'opencode')?.configured).toBe(true);
+    expect(decision.providers.map((p) => p.id)).toEqual(['startlux', 'custom']);
+    expect(decision.channels[0].order).toEqual(['startlux']);
+    expect(decision.providers.find((p) => p.id === 'startlux')?.configured).toBe(false);
     // 决策不是内置顺序：仍可由用户排
     expect(decision.channels.some((c) => c.orderFixed)).toBe(false);
   });
@@ -167,8 +168,8 @@ describe('plugin-providers（插件外部服务配置）', () => {
   /* 2026-11-10 用户「搜索，决策，都不做链式降级了」：单档通道只落第一家，运行时链长恒为 1 */
   it('搜索 / 决策不做链式降级：保存多家只留第一家', async () => {
     await loadPluginProviderConfig();
-    await savePluginProviderConfig('decision', { orders: { decision: ['cloudflare', 'alibaba'] } });
-    expect(readPluginChannelOrder('decision', 'decision')).toEqual(['cloudflare']);
+    await savePluginProviderConfig('decision', { orders: { decision: ['custom', 'startlux'] } });
+    expect(readPluginChannelOrder('decision', 'decision')).toEqual(['custom']);
     await savePluginProviderConfig('web', { orders: { search: ['exa', 'tavily'] } });
     expect(readPluginChannelOrder('web', 'search')).toEqual(['exa']);
   });
@@ -177,7 +178,7 @@ describe('plugin-providers（插件外部服务配置）', () => {
     await loadPluginProviderConfig();
     await expect(savePluginProviderConfig('decision', { orders: { decision: ['bing'] } }))
       .rejects.toThrow(/未知 provider/);
-    await expect(savePluginProviderConfig('decision', { orders: { nope: ['alibaba'] } }))
+    await expect(savePluginProviderConfig('decision', { orders: { nope: ['startlux'] } }))
       .rejects.toThrow(/未知通道/);
     await savePluginProviderConfig('web', { orders: { fetch: ['exa'] } });
     expect(readPluginChannelOrder('web', 'fetch')).toEqual(['exa']);

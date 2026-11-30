@@ -135,7 +135,7 @@
       </div>
       <!-- Token / 成本 / 模型三格只在链路真有 LLM 调用时出现：网关/模拟类链路（样本常态，
            代码注释记 26/30）此前一律渲染「Token 0 · 估算成本 — · 模型 —」三个空读数，
-           占着读数位却零信息——按站内「缺字段省略、不硬造」（ModelRegistryOverview 同款口径）
+           占着读数位却零信息——按站内「缺字段省略、不硬造」（模型总览页同款口径）
            整组省略 + 一句说明，读数带只留真实存在的量。 -->
       <template v-if="traceSummary.hasLlm">
         <div class="wf-summary__item" :title="`输入 ${traceSummary.promptTokens.toLocaleString()} · 输出 ${traceSummary.completionTokens.toLocaleString()}`">

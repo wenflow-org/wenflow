@@ -242,8 +242,8 @@ describe('ModelProvidersPanel', () => {
     expect(caps(0)).toEqual([])
     expect(caps(1)).toEqual(['视觉'])
     // 强度标签带档位读数（2026-11-05）：只写「推理强度」看不出这台模型认哪几档
-    // 2026-11-11 #102：与「配置」弹层统一叫「支持的推理挡位」，并带悬停说明
-    expect(caps(2)).toEqual(['思考', '支持的推理挡位 low / high'])
+    // 2026-11-30：去掉「支持」默认态说明词，压成「推理挡位 low / high」
+    expect(caps(2)).toEqual(['思考', '推理挡位 low / high'])
     expect(rows[2].findAll('.mpp-fn__chip')[1].attributes('title')).toContain('声明支持')
     // 能力标签有可读文本，不只靠颜色
     expect(rows[1].findAll('.mpp-fn__chip').map((c) => c.text())).toEqual(['视觉'])
@@ -273,8 +273,9 @@ describe('ModelProvidersPanel', () => {
   it('只读（配置文件不可写）：写入口全部禁用并给出说明', async () => {
     seedView({ readOnly: true })
     const w = await mountPanel()
-    // 2026-11-06 文案排查 §7.2：只读说明不再讲「注册表文件所在目录」这类机制，改为直说只读与找谁开放
-    expect(w.find('button[title*="只读"]').exists()).toBe(true)
+    // 只读说明是状态徽章（非按钮）：按钮会让人误以为可点，实际只作说明
+    expect(w.find('.mk-badge[title*="只读"]').text()).toBe('只读')
+    expect(w.find('button[title*="只读"]').exists()).toBe(false)
     // 2026-11-11 路径 A：这页没有新建供应商入口，只读时也没有需要禁用的供应商动作
     expect(w.text()).not.toContain('添加供应商')
     expect(w.find('.mpp-prov--add').exists()).toBe(false)
@@ -352,7 +353,17 @@ describe('ModelProvidersPanel', () => {
     expect(result.attributes('title')).toContain('可以')
   })
 
-  it('状态列常驻：无告警的模型标「已挂载」，不再用无信息小圆点', async () => {
+  it('主表在模型 ID 旁回显显示名称（改完能立刻看到反馈）', async () => {
+    const w = await mountPanel()
+    // 夹具默认 label=id，不重复；这里改一台的显示名称，验证主表会带出来
+    ;(view.providers[0].models as Array<Record<string, unknown>>)[0].label = 'DeepSeek V4 Flash'
+    await w.unmount()
+    const w2 = await mountPanel()
+    expect(modelRows(w2)[0].find('.mpp-model-row__label').text()).toBe('DeepSeek V4 Flash')
+    w2.unmount()
+  })
+
+  it('状态列只标例外：无告警的模型不再写「已挂载」', async () => {
     const w = await mountPanel()
     // 全宽四列表：ID / 能力 / 状态 / 操作 各占一列
     expect(w.findAll('.mpp-models__head > span').map((s) => s.text())).toEqual(['模型 ID', '能力标签', '状态', '操作'])
@@ -361,10 +372,10 @@ describe('ModelProvidersPanel', () => {
        2026-11-04 弱化成一枚小圆点；
        2026-11-05 用户「这个小绿点代表什么」：小圆点整枚删除——它无条件渲染，
        每一行都亮着同一枚点，含义退化成「这一行存在」，等于没有信息。
-       2026-11-29 用户走查恢复标准四列表：状态列常驻，无告警时如实写「已挂载」。 */
+       2026-11-30：无告警的模型不再写「已挂载」——默认态不打标签，状态列只标默认/告警/停用。 */
     expect(rows[0].find('.mpp-dot').exists()).toBe(false)
     expect(rows[1].find('.mpp-dot').exists()).toBe(false)
-    expect(rows[1].find('.mpp-model-row__status').text()).toContain('已挂载')
+    expect(rows[1].find('.mpp-model-row__status').text()).not.toContain('已挂载')
     expect(rows[1].text()).not.toContain('可调用')
     expect(rows[1].find('.mk-badge--ok').exists()).toBe(false)
     expect(w.text()).not.toContain('冷却中')

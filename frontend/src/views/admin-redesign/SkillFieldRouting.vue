@@ -104,7 +104,6 @@
       <div class="mk-card">
         <div class="mk-card__head">
           <h3 class="mk-card__title">产出字段</h3>
-          <span class="mk-card__meta">{{ data.routings.length }} 条产出路由</span>
         </div>
         <!-- 原型 .tbl：自动布局（去 mk-table--fixed 与 <colgroup>），
              单元格 nowrap；长文本列（含义）走 wrap 列，长标识列 max-width+ellipsis 截断 -->

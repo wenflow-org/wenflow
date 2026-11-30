@@ -66,10 +66,9 @@
         <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位；
              「查询」钮随搜索框一起移（它是搜索的提交动作，贴着输入框才读得出从属） -->
         <div class="mk-card__head-right">
-          <!-- 2026-11-11（困惑测试 #9）：解锁记录的搜索是服务端查询，需回车/点「查询」才生效；
-               与同页反馈页签的即输即滤不是一套交互，占位符写明提交方式（对齐 ExecLogs 判例）。 -->
-          <MkFilterSearch v-model="recordSearch" placeholder="搜索姓名 / 邮箱（回车查询）" aria-label="搜索姓名 / 邮箱（回车查询）" @keydown.enter="reloadRecordsFromFirstPage" />
-          <button type="button" class="mk-btn mk-btn--sm" @click="reloadRecordsFromFirstPage">查询</button>
+          <!-- 搜索槽位与其余页签统一（2026-11-30）：纯输入框、输入即查，不再额外放「查询」钮
+               或「（回车查询）」提示；服务端查询做 250ms 防抖，避免逐字打请求。 -->
+          <MkFilterSearch v-model="recordSearch" placeholder="搜索姓名 / 邮箱" aria-label="搜索姓名 / 邮箱" @update:model-value="onRecordSearchInput" />
         </div>
       </div>
       <MockSkeletonTable v-if="recordsLoading && !records.length" :cols="6" />
@@ -131,7 +130,7 @@
               <td :title="fmtDate(r.earnedAt)">{{ timeAgo(r.earnedAt) }}</td>
               <td>
                 <div class="mk-actions">
-                  <button type="button" class="mk-link mk-link--danger" :disabled="r.busy" @click="revoke(r)">撤回</button>
+                  <button type="button" class="mk-link ac-revoke" :disabled="r.busy" @click="revoke(r)">撤回</button>
                 </div>
               </td>
             </tr>
@@ -221,7 +220,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, getCurrentInstance, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useTableSort } from './useTableSort'
 import { timeAgo, errMsg } from './live'
@@ -236,10 +235,8 @@ import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import AchIcon from './AchIcon.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 
-/** 嵌入模式：作为运营中心「成就」tab 渲染（仅去掉外层状态条；宿主承载域计数与刷新）。
-    count 事件：解锁总数上报（宿主「成就 N」徽章） */
+/** 嵌入模式：作为运营中心「成就」tab 渲染（仅去掉外层状态条；宿主承载刷新）。 */
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
-const emit = defineEmits<{ (e: 'count', total: number): void }>()
 
 /** 页签可寻址（2026-10-24）：宿主已占 ?tab=，子视图用 ?sub=defs|records。
     「解锁记录」常被运维链接直指（如「谁拿了成就」），此前只能落到定义页再手点。
@@ -348,20 +345,17 @@ const totalUnlocked = computed(() => {
   return sum > 0 ? sum : totalRecords.value
 })
 
-/** 宿主域计数徽章（embedded 才消费）：解锁总数就绪/变化即上报 */
-watch(totalUnlocked, (n) => {
-  emit('count', n)
-}, { immediate: true })
 const recordPage = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(15)
 const recordsLoading = ref(false)
 const recordsFailed = ref(false)
 const recordSearch = ref('')
-/* 已提交的搜索词：只有「查询」/回车才生效。
-   为什么与输入框分开：翻页读的是当前生效的筛选，若直接读 recordSearch，用户在输入框里
-   改词后点下一页，就会以「未查询过的新词 + 第 N 页」发请求——跳过了新结果的第一页，
-   还可能落在越界页显示空列表（2026-10-08 走查确认）。 */
-const committedSearch = ref('')
+/* 服务端搜索做 250ms 防抖：与其余页签一样只保留输入框，输入即查；
+   翻页时读输入框当前值，不会出现「已查词 / 草稿词」两套口径。 */
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => {
+  if (searchTimer) clearTimeout(searchTimer)
+})
 /* 服务端排序：白名单 earnedAt / xpReward，默认解锁时间倒序；变更回第 1 页重查。 */
 const {
   sortKey: achSortKey,
@@ -390,8 +384,7 @@ async function reloadRecords() {
   try {
     // 搜索语义对齐占位符「按姓名/邮箱」：常规输入作为 q 模糊传给后端（原先误作 userId
     // 精确匹配，搜索恒为空）。q 不在 adminApi 的 params 类型里（该文件本次只读未改），此处收窄一次。
-    // 用已提交词而非输入框现值：翻页不改筛选条件（见 committedSearch 注释）。
-    const term = committedSearch.value
+    const term = recordSearch.value.trim()
     const search: { userId?: string; q?: string } = term
       ? (USER_ID_LIKE.test(term) ? { userId: term } : { q: term })
       : {}
@@ -413,23 +406,33 @@ async function reloadRecords() {
   }
 }
 
-/** 记录页签是否处于筛选态（搜索词 / 含测试账号口径）——按已生效的搜索词判断，
-    输入框里未提交的草稿不算筛选态 */
-const isRecordsFiltered = computed(() => !!committedSearch.value)
-/** 筛选提交（回车 / 查询 / 清空 / 换页大小）：提交当前搜索词并回第 1 页重查
-    （页码停在越界页会显示空列表） */
+/** 记录页签是否处于筛选态（按输入框当前词判断） */
+const isRecordsFiltered = computed(() => !!recordSearch.value.trim())
+/** 搜索输入（含清空 ×）：防抖后回第 1 页重查；清空立即重查。
+    页码停在越界页会显示空列表，所以每次改词都重置到第 1 页。 */
+function onRecordSearchInput(value: string) {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    searchTimer = undefined
+    reloadRecordsFromFirstPage()
+  }, value ? 250 : 0)
+}
+/** 筛选提交（输入防抖 / 清除 / 换页大小）：回第 1 页重查 */
 function reloadRecordsFromFirstPage() {
-  committedSearch.value = recordSearch.value.trim()
+  if (searchTimer) {
+    clearTimeout(searchTimer)
+    searchTimer = undefined
+  }
   recordPage.value = 1
   void reloadRecords()
 }
-/** 清除记录筛选（搜索 + 数据范围），回第 1 页重查 */
+/** 清除记录筛选：清空搜索并立即回第 1 页重查 */
 function clearRecordsFilters() {
   recordSearch.value = ''
   reloadRecordsFromFirstPage()
 }
 /* 每页条数变化：回第 1 页重查（此前只传 :page-size 不监听 @update:pageSize，
-   下拉可选但列表恒按 20 条渲染，是死控件） */
+   下拉可选但列表恒按固定条数渲染，是死控件） */
 watch(pageSize, () => { reloadRecordsFromFirstPage() })
 
 function fmtDate(iso?: string | null): string {
@@ -567,6 +570,10 @@ onMounted(() => {
    overflow-y 保留 auto：成就定义页签是普通卡（非 fill），内容超出时仍需根级可滚（对齐宿主 .oh-body 判例）。 */
 .oa-embedded { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .ac-list { min-height: 120px; }
+/* 撤回是低频破坏性动作：行内默认灰字，hover / 聚焦才转红，避免 20 行连成一片红。 */
+.ac-revoke { color: var(--mk-muted); }
+.ac-revoke:hover,
+.ac-revoke:focus-visible { color: var(--mk-red); }
 .ac-icon { margin-right: 4px; }
 /* 记录行图标：后端填了 iconUrl 时用真图；补尺寸约束（与 AchIcon 20×20 同档），
    避免未来 iconUrl 有值时无约束 <img> 把行高撑坏（审核 #165，原类零定义） */

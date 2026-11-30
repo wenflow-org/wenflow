@@ -2,7 +2,7 @@
  * 共享原语新增档（2026-10-26 导航与共享原语收口）：
  * - Pagination：total=0 整条自隐（2026-10-31 三轮评审：空列表不配分页器）；hideWhenSinglePage 单页自隐
  * - SkeletonTable：flat 不渲染卡片外壳；rows 省略按宿主高度算
- * - OvBars：列级 select 事件（键盘可达）与稀疏形态
+ * - OvBars：只读柱图（不可点）与稀疏形态
  */
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
@@ -70,16 +70,7 @@ describe('OvBars · 列级下钻与稀疏形态', () => {
     { key: 'd2', label: '10/21', num: '0', bars: [{ pct: '0%', tone: 'blue' as const }] }
   ]
 
-  it('selectable：每列是按钮，点击发出 select(列 key)', async () => {
-    const w = mount(OvBars, { props: { cols, selectable: true } })
-    const colsEl = w.findAll('button.ovbars__col')
-    expect(colsEl).toHaveLength(2)
-    await colsEl[1]!.trigger('click')
-    expect(w.emitted('select')?.[0]).toEqual(['d2'])
-    w.unmount()
-  })
-
-  it('默认不可点：列仍是 div，不发 select', async () => {
+  it('只读柱图：列渲染 div，不暴露 select 事件', () => {
     const w = mount(OvBars, { props: { cols } })
     expect(w.findAll('button.ovbars__col')).toHaveLength(0)
     expect(w.emitted('select')).toBeUndefined()

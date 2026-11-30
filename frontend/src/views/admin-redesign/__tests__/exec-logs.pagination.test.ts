@@ -34,6 +34,7 @@ vi.mock('../live', async () => {
     return Promise.resolve();
   });
   return {
+    liveRefreshSeq: ref(0),
     liveLogsFiltered: ref([]),
     liveLogsTotal: ref(0),
     liveLogsPage,

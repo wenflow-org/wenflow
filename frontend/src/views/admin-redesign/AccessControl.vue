@@ -7,45 +7,24 @@
       <button type="button" class="mk-alert__btn" @click="retryLoad">重试</button>
     </div>
 
-    <!-- 访问与安全（2026-11-29 从「网络与安全」扩为三块）：
-         ① 用户注册限制（业务账号入口，保存即生效）；
-         ② 管理后台访问范围（入站：谁能打开后台）；
-         ③ 服务端出站访问（后端主动请求能到哪些内网地址）。
-         入站曾在 2026-11-11 从界面撤除（怕 Web 自锁），2026-11-29 恢复并由后端 PUT
-         校验兜底：新档位覆盖不到当前来源时直接 400，不会保存后才失联。 -->
-    <section class="mk-card ac-card">
+    <!-- 2026-11-30 用户走查（4K 表单拧巴）：按业务性质拆两张卡——
+         左「网络访问策略」= 入站+出站，整域保存；右「用户注册限制」= 开关即时生效。
+         宽屏 1.6fr / 1fr 双栏，<1280px 回落上下单栏。卡内一律「上标题 + 下内容」，
+         取消原先 30% 空标题列，开关/选项不再被拉到半个屏之外。 -->
+    <div class="acl-grid">
+      <section class="mk-card ac-card ac-card--network">
         <div class="mk-card__head">
+          <h3 class="mk-card__title">网络访问策略</h3>
           <div class="mk-card__head-right">
-            <span class="mk-badge">入站：{{ savedAdminText }}</span>
-            <span class="mk-badge">出站：{{ savedOutboundText }}</span>
             <span v-if="policyDirty" class="mk-badge mk-badge--warn">未保存</span>
           </div>
         </div>
         <div class="ac-body">
-          <!-- 注册限制：决定「新账号从哪来」，与下面的访问范围同页不同层：
-               开关保存即生效，不参与底部「保存策略」的整域提交。 -->
+          <!-- 入站：谁能打开管理后台。当前来源挂在标题右侧，切档时不必再往下找。 -->
           <section class="ac-section">
-            <div class="ac-section__intro">
-              <h4 class="ac-section__title">用户注册限制</h4>
-              <p
-                class="ac-note"
-                title="控制访客能否在登录页自助注册。关闭后新账号只能由管理员创建。单 IP 配额用于防止脚本批量注册。这两项拨动开关即保存，不随页面底部「保存策略」提交。"
-              >新账号入口 · 开关即时生效</p>
-            </div>
-            <div class="ac-section__body">
-              <RegistrationSettingsPanel />
-            </div>
-          </section>
-
-          <!-- 入站（2026-11-29 恢复）：谁能打开管理后台。原先只在部署层配，页面缺这一段时
-               「访问与安全」只剩出站限制，方向完全读反。 -->
-          <section class="ac-section">
-            <div class="ac-section__intro">
+            <div class="ac-section__head">
               <h4 class="ac-section__title">管理后台访问范围（入站）</h4>
-              <p
-                class="ac-note"
-                title="决定哪些来源能打开管理后台。保存后立即生效。切换档位前请确认不会把当前设备关在门外。"
-              >当前来源 {{ adminClientIpText }} · 保存后立即生效</p>
+              <span class="ac-current" :title="`当前请求来源 ${adminClientIp || '未知'}`">当前来源 {{ adminClientIpText }}</span>
             </div>
             <div class="ac-section__body">
               <div class="ac-opts" role="radiogroup" aria-label="管理后台访问范围" @keydown="onAdminKeydown">
@@ -87,13 +66,8 @@
           </section>
 
           <section class="ac-section">
-            <div class="ac-section__intro">
+            <div class="ac-section__head">
               <h4 class="ac-section__title">服务端出站访问（模型 / MCP / 外部工具）</h4>
-              <!-- 场景先于档位（2026-11-29 正文降噪）：可见只留作用域短标，场景说明进 title。 -->
-              <p
-                class="ac-note"
-                title="控制后端进程主动发起外部请求时，是否允许连接本机或局域网地址（如 Ollama、内网 NewAPI、本地知识库、MCP）。公网始终放行，这一档只决定内网范围。"
-              >出站 · 只约束后端主动请求</p>
             </div>
             <div class="ac-section__body">
               <div class="ac-opts" role="radiogroup" aria-label="本地与内网资源访问范围" @keydown="onOutboundKeydown">
@@ -107,6 +81,7 @@
                   :class="{ 'mk-choice--on': !configUnknown && outboundMode === opt.id }"
                   :tabindex="!configUnknown && outboundMode === opt.id ? 0 : -1"
                   :aria-checked="!configUnknown && outboundMode === opt.id"
+                  :title="opt.warn || undefined"
                   @click="setOutbound(opt.id)"
                 >
                   <span class="ac-opt__head">
@@ -115,15 +90,6 @@
                   </span>
                   <span class="ac-opt__desc">{{ opt.desc }}</span>
                   <span class="ac-opt__radio" aria-hidden="true"></span>
-                  <!-- 警示行常驻占位（只有选中这一档时才亮起）：切档时卡片行高不变，页面不抽 -->
-                  <span
-                    class="ac-opt__warn"
-                    :class="{ 'ac-opt__warn--idle': configUnknown || !(outboundMode === opt.id && opt.warn) }"
-                  >
-                    <template v-if="outboundMode === opt.id && opt.warn">
-                      <TriangleAlert :size="13" :stroke-width="2" aria-hidden="true" />{{ opt.warn }}
-                    </template>
-                  </span>
                 </button>
               </div>
               <label v-if="outboundMode === 'whitelist'" class="mk-field ac-subfield">
@@ -153,7 +119,17 @@
             @click="savePolicy"
           >{{ saving ? '保存中…' : '保存策略' }}</button>
         </div>
-    </section>
+      </section>
+
+      <section class="mk-card ac-card ac-card--registration">
+        <div class="mk-card__head">
+          <h3 class="mk-card__title">用户注册限制</h3>
+        </div>
+        <div class="ac-body ac-body--registration">
+          <RegistrationSettingsPanel />
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
@@ -261,21 +237,6 @@ const policyDirty = computed(() => {
     effectiveOutbound.value.allowPrivateNetwork !== saved.allowPrivateNetwork ||
     !sameList(effectiveOutbound.value.privateNetworkHosts, saved.privateNetworkHosts)
   return inboundDirty || outboundDirty
-})
-
-/** 已保存的入站档位短标（与 ADMIN_OPTIONS 同一套叫法） */
-const savedAdminText = computed(() => {
-  const saved = cfg.value?.networkPolicy
-  if (!saved) return configFailed.value ? '读取失败' : '读取中'
-  return ADMIN_OPTIONS.find((o) => o.id === saved.adminAccessMode)?.label || saved.adminAccessMode
-})
-
-/** 已保存的出站档：页面只展示它，编辑中的草稿另存在 policy 里 */
-const savedOutboundText = computed(() => {
-  const saved = cfg.value?.networkPolicy
-  if (!saved) return configFailed.value ? '读取失败' : '读取中'
-  if (saved.allowPrivateNetwork) return '允许内网与本地服务'
-  return saved.privateNetworkHosts.length ? '仅白名单' : '仅限公共互联网'
 })
 
 /** 表单按服务端值重置；数组另拷一份，草稿改动不会穿透到用于比较的快照 */
@@ -437,30 +398,43 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnloadH
 @media (max-width: 900px) {
   .acl-host--embedded { flex: none; overflow: visible; }
 }
+/* 宽屏双卡（2026-11-30 用户走查 4K 表单）：左网络策略 / 右注册限制。
+   两张卡按生效机制分开——左卡整域保存，右卡开关即时生效。 */
+.acl-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(360px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 1279px) {
+  .acl-grid { grid-template-columns: minmax(0, 1fr); }
+}
 .ac-card { width: 100%; }
 .ac-body { display: grid; gap: 18px; padding: 4px 16px 16px; }
 .ac-body .mk-field { margin: 0; min-width: 0; }
+.ac-body--registration { gap: 0; padding-top: 0; }
 
-/* 全宽设置页的三块策略：每块「左标题说明 30% + 右配置区 70%」（2026-11-29 用户走查）。
-   标题列只承担这块管什么、何时生效；开关/选项卡/文本域都在右列，保持舒适操作长度。 */
-.ac-section {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 7fr);
-  gap: 24px;
-  align-items: start;
-  min-width: 0;
-}
-.ac-section__intro { display: grid; gap: 8px; min-width: 0; padding-top: 2px; }
-.ac-section__body { display: grid; gap: 10px; min-width: 0; }
-/* 三块之间用一条分隔线：同一张卡里是三个独立决定，不应读成一串连续表单项 */
+/* 卡内统一「上标题 + 下内容」：标题占整行，配置紧贴其下；不再留 30% 空标题列。 */
+.ac-section { display: grid; gap: 10px; min-width: 0; }
+/* 两块策略之间用一条分隔线：同一张卡里是入站 / 出站两个独立决定。 */
 .ac-section + .ac-section { border-top: 1px solid var(--mk-line); padding-top: 18px; }
+.ac-section__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ac-section__body { display: grid; gap: 10px; min-width: 0; }
 .ac-section__title { margin: 0; font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); }
-.ac-note { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.6; }
-@media (max-width: 1000px) {
-  .ac-section { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.ac-current {
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-/* 互斥枚举 = 等宽选项卡片：每张卡自带「这一档意味着什么」与选中高风险档时的琥珀警示行 */
+/* 互斥枚举 = 等宽选项卡片：每张卡自带「这一档意味着什么」。 */
 .ac-opts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -498,20 +472,9 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnloadH
   background: var(--mk-surface);
 }
 .ac-opt.mk-choice--on .ac-opt__radio { border-color: var(--mk-blue); background: var(--mk-blue); box-shadow: inset 0 0 0 3px var(--mk-surface); }
-/* 警示行常驻占位（idle 时不可见但保留高度）：切档时卡片不抽高 */
-.ac-opt__warn {
-  display: flex;
-  align-items: flex-start;
-  gap: 5px;
-  font-size: var(--mk-fs-micro);
-  line-height: 1.5;
-  color: var(--mk-amber);
-}
-.ac-opt__warn--idle { visibility: hidden; }
-.ac-opt__warn svg { flex: none; margin-top: 1px; }
-.ac-opt:not(.mk-choice--on) .ac-opt__warn { visibility: hidden; }
 .ac-subfield { margin-top: 2px; }
-.ac-textarea { width: 100%; resize: vertical; }
+/* IP / Host 清单只填短值：宽高都收住，不再拉成富文本区 */
+.ac-textarea { width: 100%; max-width: 440px; resize: vertical; }
 .ac-risk {
   display: flex;
   align-items: flex-start;

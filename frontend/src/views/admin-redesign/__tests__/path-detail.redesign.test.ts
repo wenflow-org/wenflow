@@ -159,6 +159,68 @@ describe('PathDetail 路径深链适配层', () => {
   })
 })
 
+describe('PathJourneyPanel 中断与未解锁态（2026-11-30 口径对齐）', () => {
+  it('任务有课堂会话但未完成（timeout）→ 任务行标「中断」，不再显示「未开始」', async () => {
+    detailMock.mockResolvedValue({
+      data: {
+        data: {
+          title: 'SQL 取数',
+          status: 'active',
+          milestones: [{
+            id: 'ms_1', stageNumber: 1, title: '拆解模板', status: 'active',
+            subtasks: [{ id: 'st_1', title: '拆开输出列', status: 'todo', taskType: 'deconstruct', estimatedMinutes: 20 }]
+          }]
+        }
+      }
+    })
+    const w = mount(PathJourneyPanel, {
+      props: { pathId: 'lp_1', taskSessions: { st_1: 'timeout' } },
+      global: { stubs: { teleport: true } }
+    })
+    await settle()
+    const badge = w.find('.pd-task .mk-badge')
+    expect(badge.text()).toBe('中断')
+    expect(badge.classes()).toContain('mk-badge--warn')
+    expect(badge.attributes('title')).toContain('可在「学习」页签恢复')
+    expect(w.find('.pd-task').classes()).toContain('pd-task--interrupted')
+    w.unmount()
+  })
+
+  it('未解锁且暂无任务的阶段默认折叠，阶段头写「待解锁后生成」', async () => {
+    detailMock.mockResolvedValue({
+      data: {
+        data: {
+          title: 'SQL 取数',
+          status: 'active',
+          milestones: [
+            {
+              id: 'ms_1', stageNumber: 1, title: '拆解模板', status: 'active',
+              subtasks: [{ id: 'st_1', title: '拆开输出列', status: 'in_progress', taskType: 'deconstruct', estimatedMinutes: 20 }]
+            },
+            { id: 'ms_2', stageNumber: 2, title: '独立组装', status: 'locked', description: '按指标搭 SELECT', subtasks: [] }
+          ]
+        }
+      }
+    })
+    const w = mount(PathJourneyPanel, { props: { pathId: 'lp_1' }, global: { stubs: { teleport: true } } })
+    await settle()
+    expect(w.findAll('.pd-stage__body')).toHaveLength(1)
+    expect(w.findAll('.pd-stage__meta').map((el) => el.text())).toEqual(['0 / 1 任务', '待解锁后生成'])
+    expect(w.text()).toContain('待解锁后生成')
+    expect(w.findAll('.pd-none')).toHaveLength(0)
+    expect(w.text()).not.toContain('该阶段暂无任务')
+    const lockedHead = w.findAll('.pd-stage__head')[1]
+    expect(lockedHead.attributes('aria-expanded')).toBe('false')
+    await lockedHead.trigger('click')
+    await nextTick()
+    expect(w.findAll('.pd-stage__body')).toHaveLength(2)
+    // 展开后仍只在阶段头出现一次「待解锁后生成」，卡底不再重复
+    expect((w.text().match(/待解锁后生成/g) || []).length).toBe(1)
+    expect(w.text()).toContain('按指标搭 SELECT')
+    w.unmount()
+  })
+})
+
 describe('PathJourneyPanel 任务行（2026-11-11 全站打磨）', () => {
   it('任务名有 title 可查全值；缺预计时长时只留类型，不写「0 分钟」', async () => {
     detailMock.mockResolvedValue({

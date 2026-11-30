@@ -119,7 +119,7 @@ export function lessonMark(state: LessonState) {
 }
 
 export function lessonStateLabel(state: LessonState) {
-  return { done: '已完成', active: '进行中', failed: '失败，可重启恢复', pending: '未开始' }[state]
+  return { done: '已完成', active: '进行中', failed: '中断，可恢复', pending: '未开始' }[state]
 }
 
 /** 已完成课数（课数读数单源）：stepper「课程 x/y」/ Learn 卡头 / 学习总结卡头

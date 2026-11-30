@@ -1127,7 +1127,7 @@ import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { statusText } from './statusText'
 import { subPage, openSubPage, setSubPageLabel, isLive } from './store'
-import { liveGetVirtualDetail, liveVirtuals, timeAgo, errMsg } from './live'
+import { liveGetVirtualDetail, liveVirtuals, liveRefreshSeq, timeAgo, errMsg } from './live'
 import { formatTime } from './cockpitFormat'
 import { personaDisplayName, knowledgeLevelText } from './cardDisplay'
 import { adminVirtualLearnersApi, adminLearnerModelsApi } from '@/api/adminApi'
@@ -2167,6 +2167,15 @@ watch(
   },
   { immediate: true }
 )
+
+/* 顶栏刷新（liveRefreshSeq）：详情与记忆池都重拉，与换人时的加载组合保持一致。
+   quiet=true 不撤 liveDetail，避免手动刷新把整页打成骨架。 */
+watch(liveRefreshSeq, () => {
+  const id = subPage.value?.id
+  if (!id) return
+  void loadDetail(id, true)
+  void loadMemory(true)
+})
 
 /** 单条概念的遗忘曲线（后端 retention-series 派生） */
 interface MemoryConceptCurve {

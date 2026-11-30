@@ -672,16 +672,6 @@ export const adminFieldRoutingsApi = {
   getSkillRoutings: async (skillId: string) =>
     adminAxios.get(`/admin/field-routings/skill/${encodeURIComponent(skillId)}`),
 
-  /**
-   * 阶段级批量 skill 投影（P2 N+1 收尾）：一次拉全该 stage 全部 skill，替代
-   * loadSkillSyncs 逐 skill GET /skill/:skillId 的 N 次请求。
-   * 响应形状：data = { stage, promptRoleMeta, skills }，其中 skills[i] 与单 skill
-   * 端点的 data 同构（skillId/routings/fields/core.sync），唯一差异是 promptRoleMeta
-   * 只在顶层下发一次（元信息不随 skill 变化，后端约定如此，消费方无需逐条映射）。
-   */
-  getSkillBatch: async (stage: string) =>
-    adminAxios.get('/admin/field-routings/skill-batch', { params: { stage } }),
-
   getChanges: async (params?: { stage?: string; fieldId?: string; limit?: number }) =>
     adminAxios.get('/admin/field-routings/changes', { params }),
 
@@ -765,17 +755,6 @@ export const adminApiConfigApi = {
     return adminAxios.post('/admin/api-config/test', data);
   },
 
-  testModel: async (data: {
-    apiUrl?: string;
-    apiKey?: string;
-    model: string;
-    prompt: string;
-    temperature?: number;
-    maxTokens?: number;
-  }) => {
-    return adminAxios.post('/admin/api-config/test-model', data);
-  },
-
   updateNetworkPolicy: async (data: {
     adminAccessMode: 'loopback' | 'private' | 'any';
     adminAllowedIps: string[];
@@ -838,9 +817,6 @@ export const adminModelProvidersApi = {
 
   remove: async (providerId: string) => adminAxios.delete(`/admin/model-providers/${encodeURIComponent(providerId)}`),
 
-  /** 移除密钥（注册表里的环境变量名保留，仍作回落来源） */
-  removeKey: async (providerId: string) => adminAxios.delete(`/admin/model-providers/${encodeURIComponent(providerId)}/secret`),
-
   addModel: async (providerId: string, data: Record<string, unknown>) =>
     adminAxios.post(`/admin/model-providers/${encodeURIComponent(providerId)}/models`, data),
 
@@ -856,11 +832,7 @@ export const adminModelProvidersApi = {
 
   /** 真实调用一次（用该供应商自己的地址与密钥），回显原文与耗时 */
   test: async (providerId: string, data: { modelId?: string; prompt?: string }) =>
-    adminAxios.post(`/admin/model-providers/${encodeURIComponent(providerId)}/test`, data),
-
-  /** 拉上游模型清单（不落库，供勾选登记） */
-  pullModels: async (providerId: string) =>
-    adminAxios.post(`/admin/model-providers/${encodeURIComponent(providerId)}/models/pull`)
+    adminAxios.post(`/admin/model-providers/${encodeURIComponent(providerId)}/test`, data)
 };
 
 export interface InfraModelEntryView {
@@ -1340,10 +1312,6 @@ export const adminSkillsApi = {
     return adminAxios.get('/admin/skills', { params });
   },
 
-  getSkillModelConfigs: async () => {
-    return adminAxios.get('/admin/skill-model-configs');
-  },
-
   getSkillModelConfig: async (skillId: string) => {
     return adminAxios.get(`/admin/skill-model-configs/${skillId}`);
   },
@@ -1740,19 +1708,6 @@ export const adminVirtualLearnersApi = {
     return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/auto-learning`, data);
   },
 
-  virtualSessionRunFull: async (
-    sessionId: string,
-    data?: {
-      maxRounds?: number;
-      maxMilestones?: number;
-      continueOnTaskComplete?: boolean;
-      autoAdvanceToPath?: boolean;
-      autoAdvanceToLearning?: boolean;
-    }
-  ) => {
-    return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/run-full`, data);
-  },
-
   /** 全自动模式：target='stage' 阶段级（推进完当前阶段即停）/ 'final' 全局级（直达 Path 全部完成，默认） */
   autopilotStart: async (sessionId: string, data?: { target?: 'stage' | 'final'; maxTurns?: number }) => {
     return adminAxios.post(`/admin/virtual-learners/sessions/${sessionId}/autopilot/start`, data || {});
@@ -1910,44 +1865,6 @@ export const adminVirtualLearnersApi = {
 // ============================================================
 // V3.6 · Prompt 运营开发与评估中心
 // ============================================================
-export interface EvalCaseExpectations {
-  mustIncludeFields?: string[];
-  /** 人话校验：回复中必须出现的文字（一个都不能少） */
-  mustContainText?: string[];
-  mustNotInclude?: string[];
-  expectedStage?: string;
-  /** path-planning：期望里程碑数（同时作为 prompt 注入约束） */
-  expectedMilestones?: number;
-  /** path-task-design：期望子任务数（同时作为 prompt 注入约束） */
-  expectedSubtaskCount?: number;
-  /** ===== 虚拟学习者模拟输入（mode:simulated） ===== */
-  /** 输入来源模式：manual（默认，手写对话）/ simulated（虚拟学习者扮演学生输入） */
-  mode?: 'manual' | 'simulated';
-  /** 新建场景：一句话描述当次学习需求，如"考英语，时间不多，每周两次一小时" */
-  scenario?: string;
-  /** 复用已有虚拟人（virtual_learner_profiles id）；缺省由场景即时生成人设 */
-  personaId?: string;
-  /** goal 多轮模拟轮数（>1 开启多轮对话；默认 1=仅首句） */
-  dialogueRounds?: number;
-  /** 学生对抗度 none|low|normal|high|stress_test */
-  frictionBudget?: 'none' | 'low' | 'normal' | 'high' | 'stress_test';
-  /** 收敛门禁：对话推进过程中必须产出的字段 */
-  convergeRequires?: string[];
-  notes?: string;
-}
-
-export interface CreateEvalCasePayload {
-  agentId: string;
-  caseId?: string;
-  name: string;
-  description?: string;
-  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
-  previousState?: Record<string, unknown>;
-  /** path/stage 的结构化输入（milestone/cognitiveCore/expectedMilestones 等） */
-  inputPayload?: Record<string, unknown>;
-  expectations?: EvalCaseExpectations;
-  enabled?: boolean;
-}
 
 export const adminPromptOpsApi = {
   getAgentOverview: async () => {
@@ -1970,24 +1887,7 @@ export const adminPromptOpsApi = {
     return adminAxios.get('/admin/prompt-ops/skill-catalog');
   },
 
-  // ===== 评估用例（eval-cases） =====
-  getEvalCases: async (agentId?: string) => {
-    return adminAxios.get('/admin/prompt-ops/eval-cases', { params: agentId ? { agentId } : {} });
-  },
-
-  createEvalCase: async (payload: CreateEvalCasePayload) => {
-    return adminAxios.post('/admin/prompt-ops/eval-cases', payload);
-  },
-
-  updateEvalCase: async (id: string, payload: Partial<CreateEvalCasePayload>) => {
-    return adminAxios.put(`/admin/prompt-ops/eval-cases/${encodeURIComponent(id)}`, payload);
-  },
-
-  deleteEvalCase: async (id: string) => {
-    return adminAxios.delete(`/admin/prompt-ops/eval-cases/${encodeURIComponent(id)}`);
-  },
-
-  // ===== 评估运行（run-eval / eval-runs） =====
+  // ===== 评估运行（run-eval） =====
   runEval: async (payload: {
     agentId: string;
     promptVersionId?: string | null;
@@ -2007,16 +1907,6 @@ export const adminPromptOpsApi = {
   }) => {
     // 评估需真实调用 LLM，单次常 >30s；若不覆盖 adminAxios 默认 30s 超时会在后端已成功时误报失败（QA ISSUE-004）
     return adminAxios.post('/admin/prompt-ops/run-eval', payload, { timeout: AI_REQUEST_TIMEOUT });
-  },
-
-  getEvalRuns: async (agentId?: string, limit?: number, sort?: string, order?: 'asc' | 'desc') => {
-    return adminAxios.get('/admin/prompt-ops/eval-runs', {
-      params: { agentId: agentId || undefined, limit: limit || undefined, sort: sort || undefined, order: sort ? order || 'desc' : undefined }
-    });
-  },
-
-  getEvalRun: async (id: string) => {
-    return adminAxios.get(`/admin/prompt-ops/eval-runs/${encodeURIComponent(id)}`);
   },
 
 };
@@ -2281,8 +2171,7 @@ export const restoreUser = async (userId: string) => {
 };
 
 // ============================================================
-// 批量实验（admin 虚拟学习者页 · 系统级队列实验）
-// 后端：backend/src/routes/admin/batch-experiments.ts
+// 会话评审（裁判）独立面
 // ============================================================
 
 /**
@@ -2300,9 +2189,8 @@ export const adminSessionAuditsApi = {
   }
 };
 
-// 「批量实验」前端 API 封装已随页面下线移除（2026-10-04）：运行态并入 virtual-learners、
-// 资产输入归学习者卡库，建页至今 batch_experiments 两表 0 行。后端路由与调度器保留
-//（backend/src/routes/admin/batch-experiments.ts），供脚本/后续独立面板按需直连。
+// 「批量实验」前端 API 封装与后端路由/调度器均已下线（2026-11）：运行态并入 virtual-learners、
+// 资产输入归学习者卡库；存量实例靠 profile.origin 标记识别。
 
 /** 已删用户列表（status=deleted 反转软删筛选，供「已删除」筛选 pill 使用） */
 export const getDeletedUsers = async (params?: { page?: number; limit?: number; search?: string }) => {
@@ -2359,9 +2247,6 @@ export const adminAchievementsApi = {
   },
   revoke: async (recordId: string) => {
     return adminAxios.post('/admin/achievements/revoke', { recordId });
-  },
-  recheck: async (userId: string) => {
-    return adminAxios.post('/admin/achievements/recheck', { userId });
   },
 };
 
@@ -2452,11 +2337,6 @@ export const adminLearningContentApi = {
 // ============================================================
 
 export const adminDevtoolsApi = {
-  /** 模拟自然天推进（不写库，仅按衰减模型预览画像变化） */
-  advanceTime: async (data: { userId?: string; days?: number; pathId?: string }) => {
-    return adminAxios.post('/admin/devtools/advance-time', data);
-  },
-
   /** outbox 死信清单（终态死信：worker 不再拾取，需人工确认后重放） */
   getOutboxDead: async () => {
     return adminAxios.get<{ success: boolean; data: { deadCount: number; items: Array<{ id: string; eventType: string; userId: string | null; aggregateId: string | null; attemptCount: number; lastError: string | null; occurredAt: string }> } }>(
@@ -2507,24 +2387,7 @@ export const adminNotificationsApi = {
   },
 };
 
-/* ===== 运营可观测（2026-10-21）：批量吞吐 / 洞察可靠性 / 内容抽检 ===== */
-
-export interface ThroughputReportLike {
-  windowMinutes: number
-  minRpm: number
-  totalCalls: number
-  avgRpm: number
-  lowMinutes: number
-  longestLowRun: number
-  worstRpm: number
-  alert: boolean
-  alertReason: string | null
-  /** 是否有运行中的批次/会话；false 时空闲不告警（rpm 仍展示） */
-  idle?: boolean
-  activeSessions?: number
-  activeBatches?: number
-  activeLeases?: number
-}
+/* ===== 运营可观测（2026-10-21）：洞察可靠性 / 内容抽检 ===== */
 
 export interface ContentReviewItem {
   messageId: number
@@ -2535,9 +2398,6 @@ export interface ContentReviewItem {
 }
 
 export const adminOpsApi = {
-  throughput: async (params?: { window?: number; minRpm?: number }) => {
-    return adminAxios.get<{ success: boolean; data: ThroughputReportLike }>('/admin/ops/throughput', { params })
-  },
   insightReliability: async (userId: string, pathId?: string) => {
     return adminAxios.get<{ success: boolean; data: { n: number; hits: number; misses: number; hitRate: number | null } }>(
       '/admin/ops/insight-reliability',

@@ -5,9 +5,8 @@
  *
  * 提供能力：
  *   1. agent 概览（File / DB / .ts 兜底 三源徽章）
- *   2. Prompt 评估集 CRUD（prompt_eval_cases）
- *   3. Prompt 评估运行 + 历史（prompt_eval_runs，对接现有 prompt-stability）
- *   4. 协议视图（Goal→Path / Path→Learn 只读上下文）
+ *   2. Prompt 试跑评估 + 运行记录（prompt_eval_runs，对接现有 prompt-stability）
+ *   3. 协议视图（Goal→Path / Path→Learn 只读上下文）
  *
  * 不在此文件内做的：
  *   - 不重写 prompt-stability（仅在内部转发它处理 skill:goal-conversation）
@@ -17,8 +16,7 @@
 import { Router, Request, Response } from 'express';
 import { rejectPromptOpsRuntimeMutation } from '../../middleware/prompt-file-truth.middleware';
 import { randomUUID } from 'crypto';
-import { listAllActiveAgentPrompts, listEvalCases, findEvalCaseByAgentAndCaseId, createEvalCase, updateEvalCase, deleteEvalCase, findEnabledEvalCasesByIds, listEnabledEvalCasesByAgent, createEvalRun, listEvalRuns, findEvalRunById } from '../../services/admin/prompt-ops.repo';
-import { filterExistingProfileIds } from '../../services/virtual-lab/virtual-learner-profile.repo';
+import { listAllActiveAgentPrompts, findEnabledEvalCasesByIds, listEnabledEvalCasesByAgent, createEvalRun } from '../../services/admin/prompt-ops.repo';
 import { logger } from '../../utils/logger';
 import { getCanonicalAgentId } from '../../services/agent-manifest.service';
 // 试跑载荷要与真实链路同形：loadTarget 在真实链路里由 skill 的 withLoadTargetForMilestone 从
@@ -46,169 +44,6 @@ export { partitionSimulatedEvalCases };
 // 所有 prompt 已迁移至 prompts/*.md → DB agent_prompts ACTIVE，
 // 硬编码 DEFAULT_PROMPT 常量已在 2026-06 架构清理中移除。
 // ============================================================
-
-// ============================================================
-// Skill 中文显示名（admin 运营视角友好）
-// 主流程：manifest → 这个表 → file/db name → agentId
-// ============================================================
-router.get('/eval-cases', async (req: Request, res: Response) => {
-  try {
-    const agentId = String(req.query.agentId || '').trim();
-    const where = agentId ? { agentId } : {};
-    const cases = await listEvalCases(where);
-    /* 模拟用例引用的虚拟学习者可能已被删除：列表就标出来，否则要等跑批时
-       才从 partitionSimulatedEvalCases 的 skipped 里发现用例被跳过。 */
-    const personaIds = Array.from(new Set(
-      cases
-        .map((c) => extractSimConfig(safeParse(c.expectationsJson, null))?.personaId)
-        .filter((v): v is string => !!v),
-    ));
-    const existingPersonaIds = await filterExistingProfileIds(personaIds);
-    return res.json({
-      success: true,
-      data: cases.map((c) => {
-        const personaId = extractSimConfig(safeParse(c.expectationsJson, null))?.personaId;
-        return {
-          id: c.id,
-          agentId: c.agentId,
-          caseId: c.caseId,
-          name: c.name,
-          description: c.description,
-          messages: safeParse(c.messagesJson, []),
-          previousState: safeParse(c.previousStateJson, null),
-          expectations: safeParse(c.expectationsJson, null),
-          personaMissing: !!personaId && !existingPersonaIds.has(personaId),
-          enabled: c.enabled,
-          createdAt: c.createdAt,
-          updatedAt: c.updatedAt,
-        };
-      }),
-    });
-  } catch (error: any) {
-    logger.error('[admin-prompt-ops] list eval-cases failed:', error);
-    return res.status(500).json({
-      success: false,
-      error: { message: error.message || '加载评估用例失败' },
-    });
-  }
-});
-
-// ============================================================
-// POST /api/admin/prompt-ops/eval-cases
-// 创建评估用例
-// ============================================================
-router.post('/eval-cases', async (req: Request, res: Response) => {
-  try {
-    const body = req.body || {};
-    const agentId = String(body.agentId || '').trim();
-    const name = String(body.name || '').trim();
-    const messages = Array.isArray(body.messages) ? body.messages : [];
-
-    if (!agentId || !name) {
-      return res
-        .status(400)
-        .json({ success: false, error: { message: 'agentId / name 必填' } });
-    }
-    // 虚拟学习者模拟输入（mode:simulated）的学生话由模拟器生成，messages 可为空
-    const isSimulated = extractSimConfig(body.expectations) !== null;
-    if (messages.length === 0 && !isSimulated) {
-      return res
-        .status(400)
-        .json({ success: false, error: { message: '至少 1 条 message' } });
-    }
-
-    const caseId =
-      String(body.caseId || '').trim() || `case-${Date.now().toString(36)}`;
-
-    // 唯一性
-    const dup = await findEvalCaseByAgentAndCaseId(agentId, caseId);
-    if (dup) {
-      return res.status(409).json({
-        success: false,
-        error: { message: `用例 caseId=${caseId} 已存在` },
-      });
-    }
-
-    const created = await createEvalCase({
-      data: {
-        id: randomUUID(),
-        agentId,
-        caseId,
-        name,
-        description: body.description ? String(body.description) : null,
-        messagesJson: JSON.stringify(messages),
-        // 结构化输入（path/stage 的 goal/milestone/cognitiveCore 等）合并进 previousStateJson 承载
-        previousStateJson: body.inputPayload || body.previousState
-          ? JSON.stringify({ ...(body.previousState || {}), ...(body.inputPayload || {}) })
-          : null,
-        expectationsJson: body.expectations
-          ? JSON.stringify(body.expectations)
-          : null,
-        enabled: body.enabled !== false,
-        createdBy: (req as any).user?.userId || null,
-      },
-    });
-
-    return res.status(201).json({ success: true, data: { id: created.id } });
-  } catch (error: any) {
-    logger.error('[admin-prompt-ops] create eval-case failed:', error);
-    return res.status(500).json({
-      success: false,
-      error: { message: error.message || '创建评估用例失败' },
-    });
-  }
-});
-
-// ============================================================
-// PUT /api/admin/prompt-ops/eval-cases/:id
-// ============================================================
-router.put('/eval-cases/:id', async (req: Request, res: Response) => {
-  try {
-    const id = req.params.id;
-    const body = req.body || {};
-    const data: any = { updatedAt: new Date() };
-    if (typeof body.name === 'string') data.name = body.name.trim();
-    if (typeof body.description === 'string') data.description = body.description;
-    if (Array.isArray(body.messages)) data.messagesJson = JSON.stringify(body.messages);
-    if (body.previousState !== undefined || body.inputPayload !== undefined) {
-      const merged = { ...(body.previousState || {}), ...(body.inputPayload || {}) };
-      data.previousStateJson = Object.keys(merged).length
-        ? JSON.stringify(merged)
-        : null;
-    }
-    if (body.expectations !== undefined) {
-      data.expectationsJson = body.expectations
-        ? JSON.stringify(body.expectations)
-        : null;
-    }
-    if (typeof body.enabled === 'boolean') data.enabled = body.enabled;
-
-    await updateEvalCase(id, data);
-    return res.json({ success: true });
-  } catch (error: any) {
-    logger.error('[admin-prompt-ops] update eval-case failed:', error);
-    return res.status(500).json({
-      success: false,
-      error: { message: error.message || '更新评估用例失败' },
-    });
-  }
-});
-
-// ============================================================
-// DELETE /api/admin/prompt-ops/eval-cases/:id
-// ============================================================
-router.delete('/eval-cases/:id', async (req: Request, res: Response) => {
-  try {
-    await deleteEvalCase(req.params.id);
-    return res.json({ success: true });
-  } catch (error: any) {
-    logger.error('[admin-prompt-ops] delete eval-case failed:', error);
-    return res.status(500).json({
-      success: false,
-      error: { message: error.message || '删除评估用例失败' },
-    });
-  }
-});
 
 // ============================================================
 // POST /api/admin/prompt-ops/run-eval
@@ -531,87 +366,6 @@ router.post('/run-eval', async (req: Request, res: Response) => {
     return res.status(500).json({
       success: false,
       error: { message: error.message || '评估运行失败' },
-    });
-  }
-});
-
-// ============================================================
-// GET /api/admin/prompt-ops/eval-runs?agentId=xxx&limit=20
-// ============================================================
-router.get('/eval-runs', async (req: Request, res: Response) => {
-  try {
-    const agentId = String(req.query.agentId || '').trim();
-    const limit = Math.min(50, Number(req.query.limit) || 20);
-    const where = agentId ? { agentId } : {};
-    /* 服务端排序（2026-10-17）：列表只回最近 N 条窗口，客户端排会「只排前 N 行」，
-       所以排序下推到 SQL。键用列名白名单，未知键回落 createdAt。 */
-    const RUN_SORT_FIELDS: Record<string, 'createdAt' | 'durationMs' | 'caseCount' | 'agentId'> = {
-      createdAt: 'createdAt',
-      durationMs: 'durationMs',
-      caseCount: 'caseCount',
-      agentId: 'agentId',
-    };
-    const sortField = RUN_SORT_FIELDS[String(req.query.sort || '')] || 'createdAt';
-    const sortOrder = req.query.order === 'asc' ? 'asc' : 'desc';
-    const runs = await listEvalRuns(where, limit, { [sortField]: sortOrder });
-    return res.json({
-      success: true,
-      data: runs.map((r) => ({
-        id: r.id,
-        agentId: r.agentId,
-        promptVersionId: r.promptVersionId,
-        promptVersion: r.promptVersion,
-        promptSource: r.promptSource,
-        mode: r.mode,
-        caseCount: r.caseCount,
-        totalRuns: r.totalRuns,
-        summary: safeParse(r.summaryJson, {}),
-        durationMs: r.durationMs,
-        triggeredBy: r.triggeredBy,
-        createdAt: r.createdAt,
-      })),
-    });
-  } catch (error: any) {
-    logger.error('[admin-prompt-ops] list eval-runs failed:', error);
-    return res.status(500).json({
-      success: false,
-      error: { message: error.message || '加载评估历史失败' },
-    });
-  }
-});
-
-// ============================================================
-// GET /api/admin/prompt-ops/eval-runs/:id
-// 单次评估的完整结果（含 results）
-// ============================================================
-router.get('/eval-runs/:id', async (req: Request, res: Response) => {
-  try {
-    const r = await findEvalRunById(req.params.id);
-    if (!r) {
-      return res
-        .status(404)
-        .json({ success: false, error: { message: '运行记录不存在' } });
-    }
-    return res.json({
-      success: true,
-      data: {
-        id: r.id,
-        agentId: r.agentId,
-        promptVersionId: r.promptVersionId,
-        promptVersion: r.promptVersion,
-        promptSource: r.promptSource,
-        mode: r.mode,
-        summary: safeParse(r.summaryJson, {}),
-        results: safeParse(r.resultsJson, []),
-        durationMs: r.durationMs,
-        createdAt: r.createdAt,
-      },
-    });
-  } catch (error: any) {
-    logger.error('[admin-prompt-ops] get eval-run failed:', error);
-    return res.status(500).json({
-      success: false,
-      error: { message: error.message || '加载评估详情失败' },
     });
   }
 });
