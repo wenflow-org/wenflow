@@ -467,7 +467,6 @@ defineExpose({ openWith, close })
   font-weight: 700;
   letter-spacing: 0.04em;
 }
-.med-sub__hint { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 
 /* 能力：两枚紧凑勾选标签（思考 / 视觉），名称与模型表的功能列一致 */
 .med-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

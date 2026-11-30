@@ -1355,13 +1355,6 @@ function goExport() {
 /* 失败域 KPI 激活态：与教学组 .ts-kpi--on 同构（只改描边，不做位移） */
 .al-kpi--on { border-color: var(--mk-blue); }
 .al-stats-error { padding: 2px 8px; }
-/* KPI 带随筛选变口径的披露行（2026-11-22 审计 P2）：只在有筛选时出现 */
-.al-kpi-scope {
-  grid-column: 1 / -1;
-  margin: 0;
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-muted);
-}
 .log-tt {
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);

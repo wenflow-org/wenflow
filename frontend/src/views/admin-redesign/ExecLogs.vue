@@ -1384,10 +1384,6 @@ const statusText = { ok: '成功', warn: '超时', err: '失败' } as const
    MkKpi 是共享原语（scoped），这里用 :deep 只命中它渲染的注记 span。 */
 .exec-kpi-total :deep(.mk-kpi__num-note) { color: var(--mk-red); font-weight: 600; }
 
-/* 口径说明（2026-11-28）：页码器「共 N 条记录」是含网关行的原始调用数，表格行是
-   同链路合并后的行数——一行小字把差值说破，避免读成渲染丢行。 */
-.exec-merge-note { margin: 6px 0 0; font-size: 12px; color: var(--wf-text-muted); }
-
 /* 固定列宽（2026-10-22 用户「翻页不同页码时候，列宽怎么还在变呢」）：Skill / Trace / 消息
    三列在 auto 布局下按当页最长内容分宽（消息列 348→437px），翻页跳动；fixed 后按表头定死。
    宽度按 1280 现值校准并留余量：默认 6 列合计 ≤914，全列（列菜单打开类型/模型/输入输出）≤1138。 */
@@ -1631,48 +1627,6 @@ html[data-theme='dark'] .exec-test-tag { background: #313235; color: var(--mk-mu
 /* Trace 独立列（原型 renderObserve 列位）：短 ID（点击看链路）+ 复制钮同格 */
 .exec-tracecell { display: inline-flex; align-items: center; gap: 5px; }
 
-/* 展开详情行（colspan=动态列数）：浅底 + 内容盒内聚，干扰最小化；
-   文本可换行（列表行的 nowrap 不下探进详情区）。
-   它是「行内抽屉」不是数据行：上下留白归内层 .exec-detail__box 管，
-   单元格本身只留左右内衬，纵向不另加 padding（否则数据行与详情行两种节奏同屏打架）。 */
-.exec-detail td {
-  padding-inline: 14px;
-  padding-block: 0;
-  background: var(--mk-surface-2);
-  vertical-align: top;
-  white-space: normal;
-}
-/* 审核 #125：此处原有 `html[data-theme='dark'] .exec-detail td{background:#161718}`，与文件末尾暗色块内
-   同选择器的 #19191a 同特异性、后者在后取胜——一行永不生效的死规则，删 */
-.exec-detail__box {
-  display: grid;
-  gap: 8px;
-  padding: 10px 14px;
-  border-left: 3px solid var(--mk-line);
-  border-radius: 0 var(--mk-radius-sm) var(--mk-radius-sm) 0;
-  background: var(--mk-surface);
-}
-
-/* 展开区摘要行：次要列完整值(类型/模型/输入输出/错误码)，与 trace 行同层级 */
-.exec-detail__meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 8px 0 2px;
-  color: var(--mk-muted);
-  font-size: var(--mk-fs-micro);
-}
-.exec-detail__meta .mk-badge {
-  background: var(--mk-surface-3);
-  color: var(--mk-muted, #5b6577);
-  font-size: var(--mk-fs-micro);
-  font-weight: 600;
-  padding: 1px 7px;
-}
-html[data-theme='dark'] .exec-detail__meta .mk-badge { background: #2d2d2f; color: var(--mk-muted); }
-.exec-detail__meta > span { white-space: nowrap; }
-
 /* 窄屏自适应：min-width 只保证默认 5 列(时间/节点/调用/耗时/状态)在窄容器内不塌陷 ≈620px;
    用户开启全部 9 列时由列定宽自然撑超(≈962px),容器横向滚动(AntD Table 标准行为)。
    原 min-width:962px 在 5 列默认下也硬撑导致 1080px 视口多余滚动。 */
@@ -1720,68 +1674,6 @@ html[data-theme='dark'] .exec-detail__meta .mk-badge { background: #2d2d2f; colo
 }
 .tline__session { font-size: var(--mk-fs-micro); color: var(--mk-blue, #2f6ae0); cursor: pointer; }
 .tline__session:hover { text-decoration: underline; }
-/* Prompt 契约展开区 */
-.tline__prompt { border-left: 3px solid rgba(217, 119, 6, 0.4); padding-left: 10px; }
-.tline__prompt-meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.tline__prompt-drift { color: var(--mk-amber); font-weight: 700; }
-
-.exec-detail__box pre {
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: var(--mk-radius-sm);
-  background: var(--mk-code-bg);
-  color: var(--mk-code-fg);
-  font: 11px/1.6 var(--mk-mono);
-  overflow: auto;
-  max-height: 240px;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-.tline__payload-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-faint);
-  font-family: var(--mk-mono);
-}
-.tline__copygroup { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; font-family: inherit; }
-.tline__none { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.tline__none--err { color: var(--mk-red); font-weight: 600; }
-.tline__section { display: grid; gap: 4px; }
-.tline__label { font-size: var(--mk-fs-micro); font-weight: 700; letter-spacing: 0.06em; color: var(--mk-faint); }
-.tline__sub-label { display: block; margin: 8px 0 4px; font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-muted); }
-.tline__label--err { color: var(--mk-red); }
-/* 负载区标签行（标签 + 展开出口，2026-11-02）：展开钮贴标签右侧，不占负载盒空间 */
-.tline__label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.tline__label-row .tline__sub-label { margin-bottom: 0; }
-.tline__payload-toggle { font-size: var(--mk-fs-micro); white-space: nowrap; }
-/* 展开态放开限高：限高在 .exec-detail__box pre，这里用更长选择器覆盖（不限高） */
-.exec-detail__box pre.tline__payload--expanded { max-height: none; }
-
-/* 重试时间线 */
-.tline-attempts { display: grid; gap: 6px; }
-.tline-attempt {
-  border: 1px solid var(--mk-line);
-  border-left: 3px solid var(--mk-green);
-  border-radius: var(--mk-radius-sm);
-  padding: 8px 10px;
-  display: grid;
-  gap: 4px;
-  background: var(--mk-surface);
-}
-.tline-attempt--fail { border-left-color: var(--mk-red); background: var(--mk-surface); }
-html[data-theme='dark'] .tline-attempt--fail { background: rgba(220, 38, 38, 0.08); }
-.tline-attempt--retry { border-left-color: var(--mk-amber); }
-.tline-attempt__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.tline-attempt__no { font-family: var(--mk-mono); font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-muted); }
-.tline-attempt__retry { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-amber); }
-.tline-attempt__cache { font-weight: 700; color: var(--mk-green, #15803d); }
-.tline-attempt__dur { margin-left: auto; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.tline-attempt__meta { display: flex; gap: 10px; flex-wrap: wrap; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.tline-attempt__err { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-red); word-break: break-all; }
 
 /* ========== 大屏/4K 适配（全站 mk 体系档位：≥2000px 字号放大；zoom 档 ≥2800px→1.15、≥3600px→1.3，高度换算回逻辑坐标） ========== */
 @media (min-width: 2000px) {
@@ -1799,17 +1691,7 @@ html[data-theme='dark'] .tline-attempt--fail { background: rgba(220, 38, 38, 0.0
   .tline__http,
   .tline__recovered,
   .tline__drift { font-size: var(--mk-fs-micro); }
-  .tline__session,
-  .tline__prompt-meta,
-  .tline__payload-meta { font-size: var(--mk-fs-micro); }
-  .tline__none,
-  .tline__label { font-size: var(--mk-fs-micro); }
-  .tline-attempt__retry,
-  .tline-attempt__dur { font-size: var(--mk-fs-micro); }
-  .tline-attempt__err { font-size: var(--mk-fs-micro); }
-  .exec-detail__box pre { font-size: var(--mk-fs-micro); }
-  .tline-attempt__no { font-size: var(--mk-fs-micro); }
-  .tline-attempt__meta { font-size: var(--mk-fs-micro); }
+  .tline__session { font-size: var(--mk-fs-micro); }
 }
 @media (min-width: 2800px) {
   /* zoom 1.15 档：字号沿用 2000px 档 */
@@ -1830,31 +1712,13 @@ html[data-theme='dark'] .tline-attempt--fail { background: rgba(220, 38, 38, 0.0
   .tline__http,
   .tline__recovered,
   .tline__drift { font-size: var(--mk-fs-micro); }
-  .tline__session,
-  .tline__prompt-meta,
-  .tline__payload-meta { font-size: var(--mk-fs-micro); }
-  .tline__none,
-  .tline__label { font-size: var(--mk-fs-micro); }
-  .tline-attempt__retry,
-  .tline-attempt__dur { font-size: var(--mk-fs-micro); }
-  .tline-attempt__err { font-size: var(--mk-fs-micro); }
-  .exec-detail__box pre { font-size: var(--mk-fs-micro); }
-  .tline-attempt__no { font-size: var(--mk-fs-micro); }
-  .tline-attempt__meta { font-size: var(--mk-fs-micro); }
+  .tline__session { font-size: var(--mk-fs-micro); }
 }
 
 /* ================= 暗色模式（D1 补完）：执行日志终端页 ================= */
 html[data-theme='dark'] {
 
   .exec-row--open { background: #252627; }
-  .exec-detail td { background: #19191a; }
-  .exec-detail__box { background: var(--wf-bg-body); border-color: var(--wf-border-light); }
-  .exec-detail__box pre { color: var(--mk-pre-fg); }
-  /* 审核 #125：原 `.tline { background:#19191a; border-color:… }` 是死类——模板从不输出裸
-     `.tline`（只有 tline__* / tline-attempt*），且白占两条硬编码 hex，删 */
-  .tline-attempt { background: var(--wf-bg-subtle); border-color: var(--wf-border-light); }
-  .tline-attempt--fail { background: #241a1a; border-left-color: var(--mk-red); }
-
 
 }
 

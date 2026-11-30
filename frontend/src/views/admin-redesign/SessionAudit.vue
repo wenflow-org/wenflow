@@ -428,7 +428,6 @@ watch(() => route.query.session, (val) => {
 .sa-query { margin-bottom: 12px; }
 .sa-query__row { display: flex; gap: 8px; align-items: center; }
 .sa-query__input { flex: 1; min-width: 0; }
-.sa-query__hint { margin: 8px 2px 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .sa-query__sid { display: inline-block; margin-top: 4px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 
 .sa-pending { padding: 32px 16px; }

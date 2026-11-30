@@ -14,6 +14,25 @@ import { dataSource } from '../store';
 import { liveApiConfig } from '../live';
 import { confirmState, settleConfirm } from '../useConfirm';
 
+type YamlModel = {
+  id: string
+  label?: string
+  tier?: string
+  supportsThinking?: boolean
+  vision?: boolean
+  reasoningEfforts?: string[]
+  maxOutputTokens?: number
+  pricing?: { inputPer1M: number; outputPer1M: number }
+};
+type YamlDoc = {
+  models: YamlModel[]
+  defaultModel?: string
+  defaultEvaluationModel?: string
+  embedding: { batchSize?: number } & Record<string, unknown>
+  rerank: Record<string, unknown>
+  connection?: unknown
+};
+
 const { getConfigMock, getReliabilityMock, updateReliabilityMock, getModelRegistryMock, getModelProvidersMock, getInfraModelsMock, testConnectionMock, updateConfigMock, resetConfigMock, createProviderMock, updateProviderMock, addModelsMock, updateModelMock, removeModelMock, updateInfraModelsMock } = vi.hoisted(() => ({
   getConfigMock: vi.fn(),
   getReliabilityMock: vi.fn(),
@@ -1125,13 +1144,13 @@ describe('YAML 配置（回显即编辑）', () => {
 
   it('打开即回显当前生效配置，且不带密钥', async () => {
     const view = providersView()
-    const platformModels = (view.providers as Array<Record<string, any>>)[0].models
+    const platformModels = (view.providers as Array<{ models: YamlModel[] }>)[0].models
     platformModels[0].pricing = { inputPer1M: 0.5, outputPer1M: 1.2 }
     getModelProvidersMock.mockResolvedValue({ data: { data: view } })
 
     const w = await openTextDialog()
     const text = textOf(w)
-    const parsed = loadYaml(text) as Record<string, any>
+    const parsed = loadYaml(text) as YamlDoc
 
     // 服务地址与密钥不属于 YAML：正文不出现 connection 节点，只有一行说明注释。
     expect(parsed.connection).toBeUndefined()
@@ -1139,7 +1158,7 @@ describe('YAML 配置（回显即编辑）', () => {
     expect(text.startsWith('# 服务地址与密钥请在「连接配置」修改')).toBe(true)
     expect(parsed.defaultModel).toBe('deepseek-v4-flash')
     expect(parsed.defaultEvaluationModel).toBe('deepseek-v4-flash')
-    expect(parsed.models.map((m: any) => m.id)).toEqual(['deepseek-v4-flash', 'agnes-3.0-flash'])
+    expect(parsed.models.map((m) => m.id)).toEqual(['deepseek-v4-flash', 'agnes-3.0-flash'])
     expect(parsed.models[0]).toMatchObject({
       label: 'DeepSeek V4 Flash',
       tier: 'chat',
@@ -1166,8 +1185,8 @@ describe('YAML 配置（回显即编辑）', () => {
 
   it('保存以文本为准：新增 / 更新 / 删除模型，并写连接与基础设施', async () => {
     const w = await openTextDialog()
-    const parsed = loadYaml(textOf(w)) as Record<string, any>
-    parsed.models = parsed.models.filter((m: any) => m.id !== 'agnes-3.0-flash')
+    const parsed = loadYaml(textOf(w)) as YamlDoc
+    parsed.models = parsed.models.filter((m) => m.id !== 'agnes-3.0-flash')
     parsed.models[0].label = 'DeepSeek V4 Flash（改）'
     parsed.models.push({ id: 'model-new', label: 'Model New', tier: 'chat', supportsThinking: false, vision: false, reasoningEfforts: [] })
     parsed.defaultModel = 'model-new'
@@ -1202,7 +1221,7 @@ describe('YAML 配置（回显即编辑）', () => {
 
   it('手工加回 connection 块时明确拒绝：地址只走「连接配置」，不静默忽略', async () => {
     const w = await openTextDialog()
-    const parsed = loadYaml(textOf(w)) as Record<string, any>
+    const parsed = loadYaml(textOf(w)) as YamlDoc
     parsed.connection = { baseUrl: 'https://newapi.example.com/v1' }
     await w.find('.ac-text-area').setValue(dumpYaml(parsed))
 

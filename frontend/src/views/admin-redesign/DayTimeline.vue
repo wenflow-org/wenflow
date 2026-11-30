@@ -501,7 +501,6 @@ watch(
 /* 控件行：次级按钮 + 主按钮（原型 .btn 191-206）的层级落在这里 */
 .dt-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: var(--mk-fs-micro); }
 .dt-auto { display: flex; align-items: center; gap: 4px; font-size: var(--mk-fs-micro); cursor: pointer; }
-.dt-hint { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 
 /* ===== 日程格：原型 .schgrid/.schcell（544-553）=====
    原型 116px 是「一周仿真日程」的窄格；本页每格承载课量/读数/任务明细，

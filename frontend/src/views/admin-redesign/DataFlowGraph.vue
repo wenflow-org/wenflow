@@ -1897,13 +1897,6 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
   background: var(--mk-surface);
   margin-top: 10px;
 }
-/* 去向标记说明（2026-11-11 困惑测试 #57）：芯片右端有无「→ 目标」此前无图例 */
-.dfg-legend__note {
-  margin: 6px 2px 0;
-  font-size: var(--mk-fs-micro);
-  line-height: 1.55;
-  color: var(--mk-muted);
-}
 .dfg-legend.is-dimmed { opacity: 0.55; }
 .dfg-legend__item {
   display: inline-flex; align-items: center; gap: 5px;

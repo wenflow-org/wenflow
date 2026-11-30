@@ -631,11 +631,6 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd })
 /* 卡片两侧统一 16px 槽（与 .mk-card__head 的 padding 一致）：告警条、说明行、
    四步正文都从这个槽开始，正文不再顶着卡片边框 */
 .mpp-alert { margin: 8px 16px 0; }
-.mpp-note {
-  margin: 8px 16px 0;
-  color: var(--mk-muted);
-  font-size: var(--mk-fs-micro);
-}
 /* 2026-10-27 用户「这个区域不要了」：左栏通道清单撤掉后，详情独占整卡宽度。
    2026-10-28 用户「两个卡片合成一个卡片」：接入与模型清单同卡，卡片按内容自然撑高。
    2026-11-04 用户「还是不要左右结构了，把链接做到这个卡片右上角吧」：连接上移卡头右组后，

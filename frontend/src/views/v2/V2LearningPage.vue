@@ -5821,11 +5821,6 @@ onBeforeUnmount(() => {
 
 .msg__bubble--relative { position: relative; }
 
-.typing-fade-enter-active { transition: opacity 0.2s ease; }
-.typing-fade-leave-active { transition: opacity 0.12s ease; }
-.typing-fade-enter-from,
-.typing-fade-leave-to { opacity: 0; }
-
 /* ---------- 快捷回复（原型 .wf-replies：裸按钮列表，无白面板、无面板头） ---------- */
 .replies {
   display: flex; flex-direction: column; gap: 8px;

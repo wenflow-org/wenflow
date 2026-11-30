@@ -1369,7 +1369,6 @@ useEscape(
 
 /* ===== Prompt 弹层（原型 modal--wide；面板宽走 .mk-modal__panel--wide 原语） ===== */
 .skd-pm__body { display: grid; gap: 14px; }
-.skd-hint { font-style: normal; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 /* 草稿恢复提示（#135）：中性信息条 */
 .skd-draft-note {
   margin: 0;
