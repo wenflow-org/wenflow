@@ -359,11 +359,9 @@ describe('学习路径页头（2026-11-07）：与知识图谱同构，空态上
   });
 });
 
-describe('高分屏：容器阶梯 + 学习台纵向填充（2026-11-30）', () => {
-  it('容器 1800/2200/2800 三档放宽，常规档仍保持 92vw', () => {
-    expect(v2css).toMatch(/@media \(min-width: 1800px\) \{[\s\S]*?--vp-container: 1440px/);
-    expect(v2css).toMatch(/@media \(min-width: 2200px\) \{[\s\S]*?--vp-container: 1560px/);
-    expect(v2css).toMatch(/@media \(min-width: 2800px\) \{[\s\S]*?--vp-container: 1840px/);
+describe('高分屏：连续容器上限 + 学习台纵向填充（2026-12-02）', () => {
+  it('1280+ 容器改用连续 clamp(1120px, 82vw, 1920px)，常规档仍保持 92vw', () => {
+    expect(v2css).toMatch(/@media \(min-width: 1280px\) \{[\s\S]*?--vp-container: clamp\(1120px, 82vw, 1920px\)/);
     expect(v2css, '常规档 92vw 被大屏档覆盖了').toContain('max-width: min(92vw, var(--vp-container))');
   });
 

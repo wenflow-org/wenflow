@@ -2165,12 +2165,7 @@ html[data-theme='dark'] {
 }
 
 @media (min-width: 2800px) {
-  :root {
-    --mk-fs-micro: 15.5px;
-    --mk-fs-body: 17px;
-    --mk-fs-emphasis: 19.5px;
-  }
-  /* —— display：实体头 / 图标字符（不占文本档位） —— */
+  /* —— display：实体头 / 图标字符（不占文本档位；字号单源在 main.css） —— */
   .mk-entity__avatar { width: 62px; height: 62px; font-size: 24px; }
   .mk-entity__name { font-size: 24.5px; }
   .mk-entity__name--lg { font-size: 27.5px; }
@@ -2211,49 +2206,6 @@ html[data-theme='dark'] {
   .mk-drawer__close { width: 38px; height: 38px; }
   .mk-drawer__body { padding: 22px 28px 30px; }
   .mk-facts > div > strong { font-size: var(--mk-fs-body); }
-}
-
-/* 3600 镜像档：Teleport 到 body 的覆盖层不受壳层 zoom 影响，需独立放大（与各文件 4K 镜像一致）。
-   文本档收敛(2026-09-24 第二轮):本档**只声明覆盖层专属**的字号(模态/抽屉标题)与展示型字号
-   (实体头、图标字符);页面上也出现的 .mk-badge/.mk-pill/.mk-btn/.mk-link/.mk-field__input 等
-   一律不在此声明——它们的 2800 档值已经生效(页面侧再叠 1.3 zoom),本档再给一个更大的值
-   会在 3840 的页面渲染里变成第 4、第 5 个字号档。 */
-@media (min-width: 3600px) {
-  .mk-entity__avatar { width: 72px; height: 72px; font-size: 28px; }
-  .mk-entity__name { font-size: 28.5px; }
-  .mk-entity__name--lg { font-size: 32px; }
-  /* 列宽 token 3600 镜像档（×≈1.4；壳层 zoom 1.3 下实际渲染再等比放大） */
-  :root {
-    --mk-col-id: 180px;
-    --mk-col-time: 100px;
-    --mk-col-time-full: 154px;
-    --mk-col-datetime: 246px;
-    --mk-col-text: 448px;
-    --mk-col-text-sm: 235px;
-    --mk-col-badge: 90px;
-    --mk-col-num: 78px;
-    --mk-col-num-wide: 156px;
-    --mk-col-model: 168px;
-    --mk-col-model-wide: 195px;
-    --mk-col-actions: 100px;
-    --mk-col-actions-wide: 168px;
-    --mk-col-flex-min: 240px;
-    --mk-col-flex-max: 1000px;
-    --mk-cell-main-max: 400px;
-  }
-  /* 覆盖层专属（页面上不出现，故不占页面文本档位） */
-  .mk-modal__panel { width: min(var(--mk-modal-w-xxl, 900px), 100%); }
-  .mk-modal__panel--wide { width: min(var(--mk-modal-w-wide-xxl, 1160px), 100%); }
-  .mk-modal__title { font-size: 23px; }
-  .mk-modal__close { width: 46px; height: 46px; }
-  .mk-drawer { --mk-drawer-pad: 24px; }
-  .mk-drawer__panel { width: var(--mk-drawer-w-xxl, 1040px); }
-  .mk-drawer__head { padding: 28px 36px 18px; }
-  .mk-drawer__title { font-size: 23px; }
-  .mk-drawer__close { width: 46px; height: 46px; }
-  .mk-drawer__body { padding: 26px 36px 36px; }
-  .mk-facts > div > span { font-size: var(--mk-fs-body); }
-  .mk-facts > div > strong { font-size: var(--mk-fs-emphasis); }
 }
 
 /* ---------- 复选框 ----------

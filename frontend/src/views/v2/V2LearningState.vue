@@ -2010,7 +2010,7 @@ function loadGuidance() {
    2×2 是窄屏的排法，PC 每格 500px 宽、字挤在最左、右边空 80% 灰底。
    趋势卡满宽后 4 格一字排开正好填满横向。768~1023 是平板档，仍走 2×2。 */
 @media (min-width: 1024px) {
-  .vitals--meta { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .vitals--meta { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
 }
 /* 320 档（2026-11-25 走查）：卡内宽只剩 ~106px，「77.41 分」与「精力充沛」并排时
    单位被拆到下一行（77.4 / 分），标签则被省略成「精力…」——两项都在丢信息。

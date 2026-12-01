@@ -784,10 +784,11 @@ watch(
      244 是照原型 --nav-w 定死的 px，与实际内容（图标 17 + gap 10 + 标签 73 + 徽标）
      无关。200 = 图标列 + 标签 + 计数徽标（Skill 目录 29）刚好排下，右侧留 ~30 兜底。
      标签是 nowrap：再往下收（<190）「学习者卡库」会被裁。 */
-  grid-template-columns: 200px minmax(0, 1fr);
+  --mshell-side-w: clamp(200px, 12vw, 256px);
+  grid-template-columns: var(--mshell-side-w) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  /* 悬浮批量命令栏的左侧偏移：固定定位以视口为基准，需减去侧栏宽度才能在内容区居中 */
-  --mk-batchbar-inset: 200px;
+  /* 悬浮批量命令栏的左侧偏移与侧栏同源，宽屏下自动保持内容区居中 */
+  --mk-batchbar-inset: var(--mshell-side-w);
   height: 100dvh;
   min-height: 0;
   overflow: hidden;
@@ -1344,64 +1345,26 @@ watch(
 /* 1440px 中间档：侧栏适度放大（幅度约为 2000 档一半）。
    260 → 216（2026-11-07 收窄，实测该档 trailingGap 97px）：收的是纯空白，标签不缩。 */
 @media (min-width: 1440px) {
-  .mshell { grid-template-columns: 216px minmax(0, 1fr); }
   .mshell__item { font-size: var(--mk-fs-body); padding: 8px 11px; }
   .mshell__caption { font-size: var(--mk-fs-micro); }
   .mshell__item-badge { font-size: var(--mk-fs-micro); }
   .mshell__logo-full { height: 36px; }
 }
 
-/* 大屏（2000+）：侧栏加宽、字号放大；2800+（4K）再升一档（zoom 之上叠加）。
-   宽度只随内容（字号）增长、不随屏宽膨胀——短标签配宽侧栏会在行右拉出大片空洞 */
 @media (min-width: 1920px) {
-  /* 276 → 232（2026-11-07 收窄，实测该档 trailingGap 110px） */
-  .mshell { grid-template-columns: 232px minmax(0, 1fr); }
   .mshell__item { font-size: var(--mk-fs-body); padding: 8px 12px; }
   .mshell__caption { font-size: var(--mk-fs-micro); }
   .mshell__item-badge { font-size: var(--mk-fs-micro); }
   .mshell__logo-full { height: 38px; }
 }
-@media (min-width: 2000px) {
-  .mshell {
-    /* 284 → 240（2026-11-07 收窄：该档每侧内衬 14×2 = 28，行宽 212 仍容得下标签+徽标） */
-    grid-template-columns: 240px minmax(0, 1fr);
-  }
+@media (min-width: 2560px) {
   .mshell__side { padding: 16px 14px 12px; gap: 10px; }
-  .mshell__logo-full { height: 40px; }
+  .mshell__logo-full { height: 42px; }
   .mshell__caption { font-size: var(--mk-fs-micro); }
-  .mshell__item { font-size: var(--mk-fs-body); padding: 9px 12px; gap: 10px; }
+  .mshell__item { font-size: var(--mk-fs-body); padding: 10px 14px; gap: 10px; }
   .mshell__item-badge { font-size: var(--mk-fs-micro); padding: 2px 8px; }
   .mshell__foot { font-size: var(--mk-fs-micro); }
   .mshell__user-avatar { width: 28px; height: 28px; }
-}
-@media (min-width: 2800px) {
-  .mshell {
-    /* 324 → 276（2026-11-07 收窄：zoom 1.15 下渲染 ~317，实测该档 trailingGap 127px） */
-    grid-template-columns: 276px minmax(0, 1fr);
-  }
-  .mshell__side { padding: 18px 16px 12px; gap: 12px; }
-  .mshell__logo-full { height: 44px; }
-  .mshell__caption { font-size: var(--mk-fs-micro); }
-  .mshell__item { font-size: var(--mk-fs-body); padding: 11px 14px; gap: 10px; border-radius: var(--mk-radius-md); }
-  .mshell__item-badge { font-size: var(--mk-fs-micro); padding: 3px 10px; }
-  .mshell__foot { font-size: var(--mk-fs-micro); }
-  .mshell__user-avatar { width: 32px; height: 32px; }
-  .mshell__user-name { font-size: var(--mk-fs-micro); }
-}
-@media (min-width: 3600px) {
-  /* 4K（zoom 1.3 档）：侧栏再加宽、字号继续放大 */
-  .mshell {
-    /* 372 → 316（2026-11-07 收窄：zoom 1.3 下渲染 ~411，实测该档 trailingGap 201px） */
-    grid-template-columns: 316px minmax(0, 1fr);
-  }
-  .mshell__side { padding: 20px 18px 14px; gap: 14px; }
-  .mshell__logo-full { height: 52px; }
-  .mshell__caption { font-size: var(--mk-fs-body); }
-  .mshell__item { font-size: var(--mk-fs-emphasis); padding: 14px 16px; gap: 12px; }
-  .mshell__item-badge { font-size: var(--mk-fs-body); padding: 4px 12px; }
-  .mshell__foot { font-size: var(--mk-fs-body); }
-  .mshell__user-avatar { width: 38px; height: 38px; }
-  .mshell__user-name { font-size: var(--mk-fs-body); }
 }
 
 /* 侧栏折叠（D5）：用户切换 data-collapsed 驱动 icon-only 模式；

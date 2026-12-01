@@ -360,6 +360,15 @@
   }
 }
 
+/* 2560px+ 档：退除 CSS zoom 后的单轴温和字级阶梯，不再叠乘 zoom。 */
+@media (min-width: 2560px) {
+  :root {
+    --mk-fs-micro: 14px;
+    --mk-fs-body: 16px;
+    --mk-fs-emphasis: 17.5px;
+  }
+}
+
 :root {
   /* 间距阶梯 token（A 组设计改进）：替代散落 10/12/14/16/18px 硬编码。
      改指 --wf-space-*（原为同值字面量双写）；--mk-space-7 零消费已删，
