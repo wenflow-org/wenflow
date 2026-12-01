@@ -180,4 +180,5 @@ jobs:
         run: npm run prisma:generate
         working-directory: backend
       - name: Build backend and frontend
-        run: npm run check:build
+        # quality job 已跑过 vue-tsc，build job 只做 vite 打包避免重复类型检查
+        run: npm run build:backend && npm --prefix frontend run build:vite
