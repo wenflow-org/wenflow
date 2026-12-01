@@ -1246,7 +1246,8 @@ const { start: startAutoRefresh, stop: stopAutoRefresh } = useSafePolling(
     if (ok) lastUpdated.value = nowHm()
   },
   {
-    interval: 10000,
+    interval: 30000,
+    immediate: false,
     maxBackoff: 60000,
     circuitBreakerThreshold: 5,
     skipWhenHidden: true,

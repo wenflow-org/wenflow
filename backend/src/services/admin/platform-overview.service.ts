@@ -247,7 +247,7 @@ type AgentScanRow = {
 };
 type SevenDayScans = {
   agentScan7d: AgentScanRow[];
-  llmScan7d: Array<{ userId: string | null; resolvedModel: string | null; totalTokens: number | null }>;
+  llmScan7d: Array<{ userId: string | null; resolvedModel: string | null; _count: { _all: number }; _sum: { totalTokens: number | null } }>;
   wrapupRows: Array<{ wrapup: string | null }>;
   newUsers7dRows: Array<{ createdAt: Date }>;
   activeUsers7dRows: Array<{ startTime: Date; userId: string }>;
@@ -286,11 +286,12 @@ async function getSevenDayScans(
       },
     });
 
-    // 单扫 2：llm_execution_attempts 近 7 天全量行（端内分桶）
-    // 消费方：totalTokens7d / totalTokens7dAll / calls 双口径（_count）/ models7d 分布。
-    const llmScan7d = await prisma.llm_execution_attempts.findMany({
+    // 单扫 2：llm_execution_attempts 近 7 天 SQL GROUP BY 聚合（替代全量行拉取进 JS）
+    const llmScan7d = await prisma.llm_execution_attempts.groupBy({
+      by: ['userId', 'resolvedModel'],
       where: { startedAt: { gte: sevenDaysAgo } },
-      select: { userId: true, resolvedModel: true, totalTokens: true },
+      _count: { _all: true },
+      _sum: { totalTokens: true },
     });
 
     // wrapup 来源分布抽样（50 条；真实用户口径）
@@ -674,19 +675,20 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
     let usageCalls7d = 0;
     let usageCalls7dAll = 0;
     const modelMap = new Map<string, { calls: number; tokens: number }>();
-    for (const row of llmScan7d as Array<{ userId: string | null; resolvedModel: string | null; totalTokens: number | null }>) {
-      const tokens = Number(row.totalTokens || 0);
-      usageCalls7dAll += 1;
+    for (const row of llmScan7d) {
+      const calls = Number(row._count?._all || 0);
+      const tokens = Number(row._sum?.totalTokens || 0);
+      usageCalls7dAll += calls;
       usageTokens7dAll += tokens;
       // 真实口径分桶（原 aggregate/groupBy 的 realUserScope）；孤儿行（userId NULL）只入全量口径
       if (row.userId == null || !realUserSet.has(row.userId)) continue;
-      usageCalls7d += 1;
+      usageCalls7d += calls;
       usageTokens7d += tokens;
       // 模型分布只收真实口径（原 models7d groupBy 口径），空名/'null' 剔除
       const model = String(row.resolvedModel || '');
       if (!model || model === 'null') continue;
       const m = modelMap.get(model) || { calls: 0, tokens: 0 };
-      m.calls += 1;
+      m.calls += calls;
       m.tokens += tokens;
       modelMap.set(model, m);
     }

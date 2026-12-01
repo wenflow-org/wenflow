@@ -25,28 +25,83 @@ export async function getPlatformActivityFeed(params: {
   // 列裁剪（2026-10-01 性能实测）：无 select 时整行返回含 messages 大列
   // （活跃会话均摊数百 KB/行），30 条即 13.7MB 响应。feed 只消费 id/subject/topic/
   // status/时间戳/taskId，精确 select 后响应 ~50KB。
-  const recentSessions = await prisma.teaching_sessions.findMany({
-    take: limit,
-    orderBy: { startTime: 'desc' },
-    where: {
-      users: ACTIVITY_USER_WHERE,
-      startTime: { gte: activityWindowStart, lte: activityWindowEnd },
-    },
-    select: {
-      id: true,
-      userId: true,
-      taskId: true,
-      subject: true,
-      topic: true,
-      status: true,
-      startTime: true,
-      updatedAt: true,
-      learningPathId: true,
-      users: {
-        select: { id: true, email: true, name: true }
-      }
-    }
-  });
+  const realUserWhere = excludeTest ? await buildRealUserWhere({ deletedAt: null }) : { deletedAt: null };
+  const [recentSessions, recentUsers, completedTasks, recentFailures] = await Promise.all([
+    prisma.teaching_sessions.findMany({
+      take: limit,
+      orderBy: { startTime: 'desc' },
+      where: {
+        users: ACTIVITY_USER_WHERE,
+        startTime: { gte: activityWindowStart, lte: activityWindowEnd },
+      },
+      select: {
+        id: true,
+        userId: true,
+        taskId: true,
+        subject: true,
+        topic: true,
+        status: true,
+        startTime: true,
+        updatedAt: true,
+        learningPathId: true,
+        users: {
+          select: { id: true, email: true, name: true },
+        },
+      },
+    }),
+    prisma.users.findMany({
+      take: 20,
+      orderBy: { createdAt: 'desc' },
+      where: {
+        ...realUserWhere,
+        createdAt: { gte: activityWindowStart, lte: activityWindowEnd },
+      },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        createdAt: true,
+      },
+    }),
+    prisma.subtasks.findMany({
+      take: 20,
+      where: {
+        status: 'completed',
+        users: ACTIVITY_USER_WHERE,
+        completedAt: { gte: activityWindowStart, lte: activityWindowEnd },
+      },
+      orderBy: { completedAt: 'desc' },
+      select: {
+        id: true,
+        title: true,
+        userId: true,
+        completedAt: true,
+        users: {
+          select: { id: true, email: true, name: true },
+        },
+      },
+    }),
+    prisma.agent_call_logs.findMany({
+      take: 10,
+      where: {
+        calledAt: { gte: activityWindowStart, lte: activityWindowEnd },
+        success: false,
+        sourceEntry: { not: 'system-canary' },
+      },
+      orderBy: { calledAt: 'desc' },
+      select: {
+        id: true,
+        agentId: true,
+        executionLayer: true,
+        errorCode: true,
+        errorCategory: true,
+        error: true,
+        triageCategory: true,
+        calledAt: true,
+        statusCode: true,
+      },
+    }),
+  ]);
 
   const sessionTaskIds = Array.from(new Set(recentSessions.map((session) => session.taskId).filter(Boolean)));
   const sessionTasks = sessionTaskIds.length > 0
@@ -56,66 +111,6 @@ export async function getPlatformActivityFeed(params: {
       })
     : [];
   const sessionTaskMap = new Map(sessionTasks.map((task) => [task.id, task]));
-
-  // 最近注册的用户（excludeTest 时排除虚拟学习者/测试账号；软删账号一律隐藏）
-  /* 2026-11-01 外部评审（四轮 P0）：注释一直写着「软删账号一律隐藏」，但 excludeTest 分支
-     走的是 buildRealUserWhere()——它只排除虚拟/测试账号，不带 deletedAt 条件，
-     于是软删账号从「用户账号」列表消失、却仍在总览的「最近事件」里报「新用户注册」，
-     同屏两处对不上（截图里 4 笔注册 vs 列表里查无此人）。这里显式补上 deletedAt。 */
-  const recentUsers = await prisma.users.findMany({
-    take: 20,
-    orderBy: { createdAt: 'desc' },
-    where: {
-      ...(excludeTest ? await buildRealUserWhere({ deletedAt: null }) : { deletedAt: null }),
-      createdAt: { gte: activityWindowStart, lte: activityWindowEnd },
-    },
-    select: {
-      id: true,
-      email: true,
-      name: true,
-      createdAt: true
-    }
-  });
-
-  // 最近完成的任务（excludeTest 时排除虚拟学习者/测试账号）
-  const completedTasks = await prisma.subtasks.findMany({
-    take: 20,
-    where: {
-      status: 'completed',
-      users: ACTIVITY_USER_WHERE,
-      completedAt: { gte: activityWindowStart, lte: activityWindowEnd },
-    },
-    orderBy: { completedAt: 'desc' },
-    include: {
-      users: {
-        select: { id: true, email: true, name: true }
-      }
-    }
-  });
-
-  // 近 24h 失败事件（异常流：动态 feed 的 bad/warn 事件源，含类别/错误码供跳转筛选）
-  // 排除系统金丝雀探针：自检超时/中断不应作为业务失败进入异常流
-  const recentFailures = await prisma.agent_call_logs.findMany({
-    take: 10,
-    where: {
-      calledAt: { gte: activityWindowStart, lte: activityWindowEnd },
-      success: false,
-      // sourceEntry 非空（String @default("platform")）：直接 not 过滤，勿用 { sourceEntry: null }
-      sourceEntry: { not: 'system-canary' },
-    },
-    orderBy: { calledAt: 'desc' },
-    select: {
-      id: true,
-      agentId: true,
-      executionLayer: true,
-      errorCode: true,
-      errorCategory: true,
-      error: true,
-      triageCategory: true,
-      calledAt: true,
-      statusCode: true,
-    },
-  });
 
   const [recentProjectionGrantUses, activeProjectionGrantCount] = await Promise.all([
     prisma.projection_access_grants.findMany({

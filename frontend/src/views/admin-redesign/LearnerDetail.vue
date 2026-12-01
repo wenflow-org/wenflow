@@ -2328,29 +2328,39 @@ async function loadDetail(id: string | undefined, opts: { soft?: boolean } = {})
   let accountIsVirtual = !!base?.isVirtualLearner
   let accountName = ''
   let userRow: Record<string, unknown> | null = null
+  const initialIncludeTest = subPage.value?.includeTest || accountIsTest
   try {
-    const rec = await getUserIncludingDeleted(id)
+    // 账号信息与学习者详情/证据并行，避免多等一跳 RTT；若账号补查后发现是虚拟学习者且此前未带 includeTest，再补刷一次。
+    const [recRes, initialDetailRes, initialEvidenceRes] = await Promise.all([
+      getUserIncludingDeleted(id).catch(() => null),
+      withTimeout(liveGetLearnerDetail(id, pathId, initialIncludeTest), 12000) as Promise<Record<string, unknown>>,
+      liveGetLearnerEvidence(id, pathId, initialIncludeTest).catch(() => {
+        if (!stale()) evidenceFailed.value = true
+        return { items: [], domain: [], loadCurve: [], calibrationDetails: [] }
+      }),
+    ])
     if (stale()) return
-    userRow = (rec?.data?.data ?? rec?.data ?? null) as Record<string, unknown> | null
+    userRow = (recRes?.data?.data ?? recRes?.data ?? null) as Record<string, unknown> | null
     if (userRow && (userRow as Record<string, unknown>).isVirtualLearner === true) {
       accountIsTest = true
       accountIsVirtual = true
     }
     accountName = String((userRow as Record<string, unknown> | null)?.name || '')
-  } catch { /* 用户记录失败按入口旗标走（原行为），详情照常 */ }
-  // 从用户详情显式进入学习者画像时携带 includeTest（虚拟/测试账号可查，默认视图仍排除）
-  const includeTest = subPage.value?.includeTest || accountIsTest
-  ldRecentArgs.value = { id, includeTest }
-  try {
-    // 详情与证据并行（此前串行 await：两个独立接口白等一趟 RTT）
-    const [raw, evidenceRes] = await Promise.all([
-      withTimeout(liveGetLearnerDetail(id, pathId, includeTest), 12000) as Promise<Record<string, unknown>>,
-      liveGetLearnerEvidence(id, pathId, includeTest).catch(() => {
-        if (!stale()) evidenceFailed.value = true
-        return { items: [], domain: [], loadCurve: [], calibrationDetails: [] }
-      })
-    ])
-    if (stale()) return
+    const includeTest = subPage.value?.includeTest || accountIsTest
+    ldRecentArgs.value = { id, includeTest }
+
+    let raw = initialDetailRes
+    let evidenceRes = initialEvidenceRes
+    if (includeTest && !initialIncludeTest) {
+      ;[raw, evidenceRes] = await Promise.all([
+        withTimeout(liveGetLearnerDetail(id, pathId, true), 12000) as Promise<Record<string, unknown>>,
+        liveGetLearnerEvidence(id, pathId, true).catch(() => {
+          if (!stale()) evidenceFailed.value = true
+          return { items: [], domain: [], loadCurve: [], calibrationDetails: [] }
+        }),
+      ])
+      if (stale()) return
+    }
     // 画像/证据/概览多处 computeds 读 rawDetail（:1370-1382）——此前只在 resetDerivedState
     // 里置 null、从未回填，导致画像页签 10 张卡、证据页签指标卡、概览学习状态追踪全部
     // 只落空态。这里补齐唯一的赋值点。

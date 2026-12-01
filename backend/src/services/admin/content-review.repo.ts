@@ -26,14 +26,26 @@ export async function loadSampledContentTurns(params: {
     orderBy: { createdAt: 'desc' },
     take: 400,
   });
+  const sessionIds = sessions.map((s) => s.id);
+  const allMessages = sessionIds.length
+    ? await prisma.teaching_session_messages.findMany({
+        where: { sessionId: { in: sessionIds } },
+        orderBy: { id: 'asc' },
+        select: { id: true, sessionId: true, payload: true },
+      })
+    : [];
+  const msgBySession = new Map<string, Array<{ id: number; payload: string }>>();
+  for (const m of allMessages) {
+    let list = msgBySession.get(m.sessionId);
+    if (!list) {
+      list = [];
+      msgBySession.set(m.sessionId, list);
+    }
+    list.push({ id: m.id, payload: m.payload });
+  }
   return collectSampledTurns({
     sessions,
-    loadMessages: (sessionId) =>
-      prisma.teaching_session_messages.findMany({
-        where: { sessionId },
-        orderBy: { id: 'asc' },
-        select: { id: true, payload: true },
-      }),
+    loadMessages: async (sessionId) => msgBySession.get(sessionId) ?? [],
     sampleRate: params.rate,
     limit: params.limit,
     perSessionCap: 6,

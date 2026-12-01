@@ -524,9 +524,12 @@ useEscape(() => advOpen.value, () => { advOpen.value = false })
 /* 详情抽屉同样走 Esc；列表行的 ↑/↓ 与抽屉共存，不抢焦点 */
 useEscape(() => !!openId.value, closeDetail)
 
-/** 选中一条日志：右侧抽屉切换内容，左侧列表不滚动/不重排。 */
+/** 选中一条日志：右侧抽屉切换内容，左侧列表不滚动/不重排；Prompt 契约按需懒加载。 */
 function openLog(id: string) {
   openId.value = id
+  if (!Object.keys(livePromptIndex.value).length) {
+    void loadPromptIndex()
+  }
 }
 function closeDetail() {
   openId.value = ''
@@ -664,13 +667,11 @@ const visibleColCount = computed(() => colDefs.length - hiddenCols.value.size + 
 
 /* prompt 契约维度：与执行日志同 traceId 关联（版本/漂移/tokens/JSON） */
 onMounted(() => {
-  void loadPromptIndex()
   // 首屏必须触发服务端查询：liveLogsFiltered 只有 applyServerQuery 一个写入点，
   // 不查则页面永远空列表（后端有数据也显示「暂无日志」）
   void applyServerQuery()
 })
 watch(dataSource, () => {
-  void loadPromptIndex()
   // 数据源/注册表切换即使查询参数未变也必须重拉，force 绕过同签名去重
   void applyServerQuery(true)
 })

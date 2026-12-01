@@ -169,6 +169,7 @@ const SessionAudit = asyncPage(() => import('./SessionAudit.vue'));
  * （MemoryReviewOverview：按待复习量排序的用户列表 + 到期时间轴）；单用户明细留在
  * 学习者详情「记忆与复习 / 记忆调度」页签，?userId= 旧深链由总览页转发过去 */
 const MemoryReview = asyncPage(() => import('./MemoryReviewOverview.vue'));
+const HealthCenter = asyncPage(() => import('./HealthCenter.vue'));
 
 const components: Record<string, unknown> = {
   'overview': Overview,
@@ -264,11 +265,10 @@ import { computed, defineAsyncComponent, h, nextTick, onMounted, ref, watch } fr
 import { useRoute, useRouter } from 'vue-router';
 import { TriangleAlert, ChevronDown } from 'lucide-vue-next';
 import Shell from './Shell.vue';
-import HealthCenter from './HealthCenter.vue';
 import MockSkeletonTable from './SkeletonTable.vue';
 import { intent, intentQueryParams, subPage, closeSubPage, liveSpans, asSubPageStage, type SubPageView, type SubPageStage, type SubPageFrom } from './store';
 import { MOCK_SCENES } from './manifest';
-import { loadLiveData } from './live';
+import { loadLiveData, liveFailures } from './live';
 import { clearAdminSession } from '@/api/adminApi';
 import { useEscape } from './useEscape';
 import { isAdminAuthError, isAdminNetworkRestricted, isAdminPermissionError } from './adminSessionError';
@@ -703,16 +703,14 @@ try {
 } catch { /* 隐私模式忽略 */ }
 
 async function boot() {
-  booting.value = true;
+  // 非总览页直接挂载自身，不再被总览/日志门闩阻塞整页首屏；总览与侧栏徽章在后台并发水合。
+  const blockOnBoot = scene.value === 'overview' && !subPage.value;
+  booting.value = blockOnBoot;
   bootError.value = '';
   showDiagnostics.value = false;
   await loadLiveData();
   booting.value = false;
-  // loadLiveData 内部已做局部容错；仅核心域（日志）失败才提示整页错误。
-  // 判定与数据层对齐（loadLiveData 同款「有旧数据即放行」）：spans 请求失败但此前已有
-  // 旧样本在手（TTL 内重进/局部重试场景）不锁整页，避免无谓的全屏死路。
-  const { liveFailures } = await import('./live');
-  if (liveFailures.value.spans && !(liveSpans.value && liveSpans.value.length)) {
+  if (blockOnBoot && liveFailures.value.spans && !(liveSpans.value && liveSpans.value.length)) {
     bootError.value = liveFailures.value.spans;
   }
 }
