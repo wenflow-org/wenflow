@@ -1,0 +1,1084 @@
+/**
+ * V2GoalConversation 静态契约合并套件。
+ *
+ * 2026-12-01 测试治理：原 8 个按走查批次拆分的源码锁文件合并为一个 contract suite。
+ * 每个 suite 仍在独立函数作用域内定义自己的 CSS/AST helper，断言与覆盖不变；
+ * 只是减少文件碎片，方便后续整体替换为视觉/行为测试。
+ */
+
+import { readFileSync } from 'node:fs';
+
+import { dirname, resolve } from 'node:path';
+
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, it } from 'vitest';
+
+import { parse } from 'vue/compiler-sfc';
+
+function suite_chat_dock_test(): void {
+/**
+ * 「目标规划」底部三段布局与冗余元素退役的护栏（2026-11-06 走查·四项定稿）
+ *
+ * 病根：待确认条/输入区/元数据行原本是 .chat 的并列 flex 子项，三者之间靠
+ * `::before { background: linear-gradient(180deg, transparent, var(--canvas)) }`
+ * 假装分隔。这个渐变在暗色下读成一条黑带、浅色下读成灰蓝脏带，还盖掉了贴底气泡
+ * 下缘的描边——用户三张截图点名「学习方案 · 待确认 上下的黑边」。
+ *
+ * 修复口径：布局本身保证不重叠，不再用遮罩粉饰。
+ *  1) 贴底坞 .chat__dock 是唯一的贴底容器：待确认条 / 输入区 / 元数据行在里面，
+ *     滚动区在坞上方自然结束；坞透明、无边框、无渐变伪元素。
+ *     2026-11-18 用户复选：待确认条保持在输入框上方，不随消息流滚动。
+ *  2) 消息反馈栏（👍👎🔄📋）整体退役——澄清期每轮都是问句，复制/重新生成没有对象，
+ *     手机上每轮白吃 ~36px。
+ *  3) 路径预览弹窗（Modal）里的 ⓘ「内容由 AI 生成」整行删除，全断面唯一出口是
+ *     输入框正下方的 .chat__under-hint。
+ *  4) PC 也不再给 AI 消息挂头像（含「正在梳理关键信息」的等待态）。
+ */
+
+const here = dirname(fileURLToPath(import.meta.url));
+const source = readFileSync(resolve(here, '../V2GoalConversation.vue'), 'utf8');
+const { descriptor, errors } = parse(source);
+const root = descriptor.template?.ast as unknown as TplNode | undefined;
+
+type TplNode = { type: number; tag?: string; props?: { name?: string; value?: { content?: string } }[]; children?: TplNode[] };
+const classOf = (n: TplNode): string =>
+  ((n.props || []).find((p) => p.name === 'class')?.value?.content || '').trim();
+const hasClass = (n: TplNode, cls: string): boolean => classOf(n).split(/\s+/).includes(cls);
+
+function nodes(root: TplNode, pred: (n: TplNode) => boolean): TplNode[] {
+  const found: TplNode[] = [];
+  const walk = (n: TplNode) => {
+    if (n.type === 1 && pred(n)) found.push(n);
+    (n.children || []).forEach(walk);
+  };
+  walk(root);
+  return found;
+}
+
+const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '');
+
+function ruleOf(selector: string): string {
+  const css = stripComments(source);
+  const start = css.indexOf(`${selector} {`);
+  expect(start, `样式里没有 ${selector} 规则`).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let i = css.indexOf('{', start); i < css.length; i += 1) {
+    if (css[i] === '{') depth += 1;
+    else if (css[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return css.slice(start, i + 1);
+    }
+  }
+  throw new Error(`${selector} 声明块不配平`);
+}
+
+function decl(rule: string, prop: string): string | null {
+  const m = new RegExp(`(?:^|[;{\\s])${prop}\\s*:\\s*([^;]+);`).exec(rule);
+  return m ? m[1].trim() : null;
+}
+
+describe('底部三段：贴底坞取代渐变遮罩', () => {
+  it('模板里恰好一个 .chat__dock，贴底元素都在里面', () => {
+    expect(errors).toEqual([]);
+    expect(root, '模板 AST 解析失败').toBeTruthy();
+    const docks = nodes(root as TplNode, (n) => hasClass(n, 'chat__dock'));
+    expect(docks.length, '.chat__dock 应恰好一处（多了就是两套底流）').toBe(1);
+
+    const inside = new Set<string>();
+    for (const child of docks[0].children || []) {
+      if (child.type !== 1) continue;
+      for (const cls of ['proposal-invite', 'composer', 'chat__under-hint', 'composer--entry']) {
+        if (hasClass(child, cls)) inside.add(cls);
+      }
+    }
+    for (const cls of ['proposal-invite', 'composer', 'chat__under-hint']) {
+      expect(inside.has(cls), `${cls} 没进 .chat__dock：并列 flex 子项会重新引入遮挡`).toBe(true);
+    }
+    /* 2026-11-20：路径创建/生成进度统一收进右上角通知中心，对话底坞不再出现生成 pill。 */
+    expect(source, '生成 pill 已从目标页退役，不应在坞或模板任何位置复活').not.toContain('gen-pill');
+    /* 用户 2026-11-18 复选：确认面板保持在输入框上方，不随消息流滚走 */
+    const scrolls = nodes(root as TplNode, (n) => hasClass(n, 'chat__scroll'));
+    expect(scrolls.length, '会话流滚动区应恰好一处').toBe(1);
+    const inlineInvites = nodes(scrolls[0], (n) => hasClass(n, 'proposal-invite'));
+    expect(inlineInvites.length, '确认条不应再出现在对话滚动区内').toBe(0);
+    /* 入口态的 composer 在 .entry 里，不许被一起收进会话态的坞 */
+    expect(inside.has('composer--entry'), '入口态输入区不该进会话态坞').toBe(false);
+  });
+
+  it('out_of_scope 只做内部边界，不在确认面板展示「本轮暂不展开」', () => {
+    expect(source).not.toContain('本轮暂不展开');
+    expect(source).not.toContain('reviewProposal.skip');
+    expect(source).not.toContain('proposal__skip-list');
+  });
+
+  it('滚动区不再为悬浮条补底衬（--pill / --invite 两个 class 判例退役）', () => {
+    expect(source).not.toContain('chat__scroll--pill');
+    expect(source).not.toContain('chat__scroll--invite');
+    expect(source, '滚动区只应剩 blur/哑火一个修饰类').toContain("'chat__scroll--dim': showProposal");
+  });
+
+  it('坞与输入区都不再有渐变伪元素或分割线', () => {
+    const css = stripComments(source);
+    expect(css, '输入区上方的渐变遮罩（深色黑带根源）不许复辟').not.toMatch(/\.composer::before/);
+    expect(css, '待确认条上方的渐变遮罩（本次核心 Bug）不许复辟').not.toMatch(/\.proposal-invite::before/);
+    const dock = ruleOf('.chat__dock');
+    expect(decl(dock, 'display')).toBe('flex');
+    expect(decl(dock, 'background')).toBe('transparent');
+    expect(decl(dock, 'border'), '坞不能自带分割线（层次靠留白）').toBeNull();
+    expect(decl(dock, 'box-shadow')).toBeNull();
+    expect(decl(dock, 'flex')).toBe('0 0 auto');
+  });
+
+  it('坞里的待确认条只有外框，没有上下分割线', () => {
+    const invite = ruleOf('.proposal-invite');
+    expect(decl(invite, 'border-top'), '待确认条上方不许再画分割线').toBeNull();
+    expect(decl(invite, 'border-bottom'), '待确认条下方不许再画分割线').toBeNull();
+  });
+});
+
+describe('消息反馈栏退役（目标规划页不挂 👍👎🔄📋）', () => {
+  it('模板里没有 MessageActions / 操作条容器', () => {
+    expect(source).not.toContain('<MessageActions');
+    expect(source).not.toContain('MessageActions.vue');
+    expect(source).not.toContain('msg__content--actions');
+    expect(source).not.toContain('msg__bubble--relative');
+  });
+
+  it('随之无引用的处理器与依赖不残留（否则 vue-tsc 会报未使用）', () => {
+    for (const dead of ['hoveredMsgId', 'onBubbleEnter', 'onBubbleLeave', 'copyMessage', 'sendMessageFeedback', 'regenerateMessage']) {
+      expect(source, `${dead} 已无派发方`).not.toContain(dead);
+    }
+    expect(source).not.toContain("from '@/utils/clipboard'");
+    expect(source).not.toContain("from '@/api/feedback'");
+  });
+
+  it('失败恢复仍留在气泡内联「重试」上', () => {
+    expect(source).toContain('class="msg__retry"');
+  });
+});
+
+describe('AI 声明只有一个出口（输入框正下方）', () => {
+  it('路径预览弹窗的 .proposal__note 里没有 ⓘ 声明', () => {
+    const notes = nodes(root as TplNode, (n) => hasClass(n, 'proposal__note'));
+    expect(notes.length, '弹窗说明块应仍存在（资料提示/生成提示）').toBeGreaterThan(0);
+    for (const note of notes) {
+      const hasNote = nodes(note, (n) => n.tag === 'AiContentNote').length > 0;
+      expect(hasNote, '弹窗里不许再挂 AI 声明（与确认按钮抢焦点）').toBe(false);
+    }
+  });
+
+  it('全模板只剩两处 AiContentNote：会话态 under-hint + 入口态输入框提示行', () => {
+    const all = nodes(root as TplNode, (n) => n.tag === 'AiContentNote');
+    expect(all.length, '声明出口应恰好两处（会话态 1 + 入口态 1）').toBe(2);
+    expect(source).toContain('class="chat__under-hint"');
+    /* 2026-11-07 走查 图2：入口态原先另有一份沉在 .goal__foot（margin-top:auto 贴视口最底），
+       1440p 下离输入框几百像素；现并入输入框下方那行（与「Enter 发送 · Shift+Enter 换行」同行）。 */
+    expect(source).toContain('class="composer__hint"');
+    expect(source, '入口态页脚那份声明应已撤除').not.toContain('goal__ai-note');
+  });
+});
+
+describe('PC 不再给 AI 消息挂头像（含等待态）', () => {
+  it('模板里没有头像元素或头像样式', () => {
+    expect(source).not.toContain('msg__avatar');
+    /* 全页唯一的 <img> 是未登录门的品牌标（登录后才能进来的会话流里不逐条自报家门） */
+    const imgs = nodes(root as TplNode, (n) => n.tag === 'img');
+    expect(imgs.length, '会话流里不该再有头像 <img>').toBe(1);
+    expect(classOf(imgs[0]), '唯一保留的 <img> 必须是未登录门品牌标').toBe('login-gate__logo');
+  });
+});
+}
+suite_chat_dock_test();
+
+function suite_composer_box_test(): void {
+/**
+ * 「目标规划」会话态输入盒的护栏（2026-10-08，390×844 实测 + 独立视觉审查）
+ *
+ * 病根一：回形针带着一个 margin-top 偏移，注释写着「按钮 32 高」——那是旧尺寸的算法，
+ * 按钮早已 44。而 .composer__box 是 align-items:flex-end 的 flex 容器，盒高由最高子项决定，
+ * 于是这 4.5px 既把输入盒从 57 撑到 61.3（单行文字 16px，61 的盒子大半是死白），
+ * 又把回形针中心压到 705.3、比首行文字中线 703.3 低 2px（发送键同因贴底而偏 2px）。
+ * 按钮与内容区等高时 flex-start 的中心本就落在首行中线上，偏移纯属多余。
+ *
+ * 病根二：会话态底条与入口态 hero 输入共用同一档控件尺寸（44px），单行盒子被撑到 61px。
+ * 会话态是常驻底条，控件收到 36 后盒高 ≈49，盒子贴着文字；红色停止键也不再是整条最重的一块。
+ * 入口态保持 44 不动：它既是首屏 hero 输入，也是 mobile:spec 的量测态（375 视口跑
+ * /goal-conversation 入口态，lt44 预算只有 2），动它会改门禁口径。
+ *
+ * 本护栏锁四件事：
+ *  1) 基础规则与移动块里都不再有 .composer__attach 的 margin-top 偏移；
+ *  2) 会话态盒 min-height 收到 48、回形针与发送键同档 36；
+ *  3) 入口态的 .composer__send 仍是 44（不许把门禁量测态一起收小）；
+ *  4) 会话态 textarea 上下内边距与 36 控件档配套（6px → 内容 36，三者中线重合）。
+ *
+ * 2026-11-06 走查：会话态输入区收进 .chat__dock（严格 flex 三段），
+ * 四条钩子选择器由 `.chat > .composer …` 改为 `.chat__dock > .composer …`。
+ */
+
+const here = dirname(fileURLToPath(import.meta.url));
+const source = readFileSync(resolve(here, '../V2GoalConversation.vue'), 'utf8');
+
+function mobileBlock(): string {
+  const marker = '@media (max-width: 1100px) {';
+  const start = source.indexOf(marker);
+  expect(start, `文件里没有 ${marker}`).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let i = source.indexOf('{', start); i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(start, i + 1);
+    }
+  }
+  throw new Error(`${marker} 不闭合`);
+}
+
+/** 注释里也会出现「margin-top:」这类字样，先剥掉再解析，否则会把注释文本读成声明 */
+const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '');
+
+function ruleOf(cssRaw: string, selector: string): string {
+  const css = stripComments(cssRaw);
+  const start = css.indexOf(`${selector} {`);
+  expect(start, `样式里没有 ${selector} 规则`).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let i = css.indexOf('{', start); i < css.length; i += 1) {
+    if (css[i] === '{') depth += 1;
+    else if (css[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return css.slice(start, i + 1);
+    }
+  }
+  throw new Error(`${selector} 声明块不配平`);
+}
+
+function decl(rule: string, prop: string): string | null {
+  const m = new RegExp(`(?:^|[;{\\s])${prop}\\s*:\\s*([^;]+);`).exec(rule);
+  return m ? m[1].trim() : null;
+}
+
+describe('会话态移动输入盒：控件贴中线、盒子贴文字', () => {
+  const mobile = mobileBlock();
+
+  it('回形针不再用过期的 margin-top 偏移（按钮 44 与内容区等高，flex-start 即中线对齐）', () => {
+    expect(decl(ruleOf(source, '.composer__attach'), 'margin-top')).toBeNull();
+    expect(
+      stripComments(mobile),
+      '移动块里仍给 .composer__attach 写了 margin-top：它会把回形针压低 2px 并撑高输入盒'
+    ).not.toMatch(/\.composer__attach\s*\{[^}]*margin-top\s*:/);
+  });
+
+  it('会话态收紧到 36 档，入口态仍保留 44 触控尺寸（后者是 mobile:spec 的量测态）', () => {
+    expect(decl(ruleOf(mobile, '.chat__dock > .composer .composer__box'), 'min-height')).toBe('48px');
+    for (const selector of ['.chat__dock > .composer .composer__attach', '.chat__dock > .composer .composer__send']) {
+      const rule = ruleOf(mobile, selector);
+      expect(decl(rule, 'width'), `${selector} 宽度没收紧`).toBe('36px');
+      expect(decl(rule, 'height'), `${selector} 高度没收紧`).toBe('36px');
+    }
+    const entrySend = ruleOf(mobile, '.composer__send');
+    expect(decl(entrySend, 'width'), '入口态发送键被一起收小了，会改 mobile:spec 的 lt44 口径').toBe('44px');
+    expect(decl(entrySend, 'height')).toBe('44px');
+  });
+
+  it('会话态 textarea 上下内边距与 36 控件档配套（内容 36 → 三者中线重合）', () => {
+    expect(decl(ruleOf(mobile, '.chat__dock > .composer .composer__textarea'), 'padding')).toBe('6px 0');
+  });
+
+  it('输入盒四边内边距等距（左 16 让回形针一侧多缩进 8px，整条控件重心偏左）', () => {
+    const box = ruleOf(source, '.composer__box');
+    const padding = (decl(box, 'padding') || '').split(/\s+/).filter(Boolean);
+    // 一值形式即四边等距；多值形式必须是四个相同的值
+    const sides = padding.length === 1
+      ? [padding[0], padding[0], padding[0], padding[0]]
+      : padding;
+    expect(sides, `.composer__box padding 不是四边等距：${decl(box, 'padding')}`).toHaveLength(4);
+    expect(new Set(sides).size, `四边取值不一致：${sides.join(' ')}`).toBe(1);
+  });
+});
+}
+suite_composer_box_test();
+
+function suite_composer_footer_test(): void {
+/**
+ * 「目标规划」输入区底部提示条的护栏（2026-10-07，移动端 390/320 实测 + 独立视觉审查）
+ *
+ * 病根一：移动端把「新目标」按钮塞进输入框下的元数据条（字数计数 + AI 声明）里。
+ * 独立视觉审查的结论是三条：① 那一条被用户读作被动状态文本，动作按钮放进去等于藏起来；
+ * ② 它的描边药丸样式与页面上方的「快捷补充」建议 chip 同形，但行为相反（一个填入输入框、
+ * 一个离开当前会话），会诱导误点；③ 它正上方 30px 就是底部导航的「目标规划」tab，
+ * 两者目的地是同一片区域、无从区分。
+ * 而「开始另一个目标」本来就有出口：点底部「目标规划」进入无参路由，
+ * route.params watcher 走 resetToEntry，并保留「继续上次的规划」恢复入口（390 实测可复现）。
+ * 因此该按钮是冗余的，已删除，连同已无派发方的 v2:new-goal 监听链。
+ *
+ * 病根二：输入盒有 ≈295px 的硬下限，≤355 视口顶出列宽（320 实测右缘 321.3 > 视口 320）。原因是
+ * 各级 flex/grid 项的 min-width:auto —— textarea 没写 cols（浏览器按 cols=20 给内在最小宽），
+ * 而承载它的 .composer__box 是单列 grid 的 grid item，两者都要显式归零才真的能收缩。
+ *
+ * 本护栏锁四件事：
+ *  1) 提示条里不许再出现按钮/链接（它是元数据行，不是动作行）；
+ *  2) .composer__hint 的左右内缩与 .composer 的左右内边距一致（否则提示条比输入框多探出去）；
+ *  3) textarea 与 .composer__box 都显式 min-width:0（两级都归零才生效，缺一不可）；
+ *  4) 提示条内文本一律 ≥12px（mobile:spec 的 fonts 门禁）。
+ */
+
+const here = dirname(fileURLToPath(import.meta.url));
+const source = readFileSync(resolve(here, '../V2GoalConversation.vue'), 'utf8');
+
+type TplNode = { type: number; tag?: string; props?: { name?: string; value?: { content?: string } }[]; children?: TplNode[] };
+const classOf = (n: TplNode): string =>
+  ((n.props || []).find((p) => p.name === 'class')?.value?.content || '').trim();
+
+/** 取模板里 class 含指定类名的**全部**元素（同页有入口态与会话态两个 .composer__hint，
+    只取第一个会让断言落在另一个节点上变成空转） */
+function templateNodesWithClass(root: TplNode, cls: string): TplNode[] {
+  const found: TplNode[] = [];
+  const walk = (n: TplNode) => {
+    if (n.type === 1 && classOf(n).split(/\s+/).includes(cls)) found.push(n);
+    (n.children || []).forEach(walk);
+  };
+  walk(root);
+  return found;
+}
+
+function mediaBlockByMarker(marker: string): string {
+  const start = source.indexOf(marker);
+  expect(start, `文件里没有 ${marker}`).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let i = source.indexOf('{', start); i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(start, i + 1);
+    }
+  }
+  throw new Error(`${marker} 不闭合`);
+}
+
+function wideBlock(): string {
+  return mediaBlockByMarker('@media (min-width: 1101px) {');
+}
+
+function mobileBlock(): string {
+  const marker = '@media (max-width: 1100px) {';
+  const start = source.indexOf(marker);
+  expect(start, `文件里没有 ${marker}`).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let i = source.indexOf('{', start); i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(start, i + 1);
+    }
+  }
+  throw new Error(`${marker} 不闭合`);
+}
+
+/** 注释里也会出现「min-width:auto」这类字样，先剥掉再解析声明，否则会把注释文本读成声明值 */
+const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '');
+
+function ruleOf(cssRaw: string, selector: string): string {
+  const css = stripComments(cssRaw);
+  const start = css.indexOf(`${selector} {`);
+  expect(start, `样式里没有 ${selector} 规则`).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let i = css.indexOf('{', start); i < css.length; i += 1) {
+    if (css[i] === '{') depth += 1;
+    else if (css[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return css.slice(start, i + 1);
+    }
+  }
+  throw new Error(`${selector} 声明块不配平`);
+}
+
+function decl(rule: string, prop: string): string | null {
+  const m = new RegExp(`(?:^|[;{\\s])${prop}\\s*:\\s*([^;]+);`).exec(rule);
+  return m ? m[1].trim() : null;
+}
+
+const px = (v: string | null): number | null => {
+  if (v === null) return null;
+  if (v === '0') return 0;
+  const m = /^(-?[\d.]+)px$/.exec(v);
+  return m ? Number(m[1]) : null;
+};
+
+describe('输入区底部提示条：只放元数据，不放动作', () => {
+  const { descriptor, errors } = parse(source);
+  const root = descriptor.template?.ast as unknown as TplNode | undefined;
+
+  it('提示条里都没有按钮或链接（动作不再混进元数据行）', () => {
+    expect(errors).toEqual([]);
+    expect(root, '模板 AST 解析失败').toBeTruthy();
+    /* 2026-11-06 走查：会话态元数据并入 .chat__under-hint（输入框正下方），提示条只剩入口态一处 */
+    const hints = templateNodesWithClass(root as TplNode, 'composer__hint');
+    expect(hints.length, '模板里 .composer__hint 应只剩入口态一处').toBe(1);
+    const underHints = templateNodesWithClass(root as TplNode, 'chat__under-hint');
+    expect(underHints.length, '会话态元数据行应挂在输入框正下方').toBe(1);
+    const interactive: string[] = [];
+    for (const hint of [...hints, ...underHints]) {
+      const walk = (n: TplNode) => {
+        if (n.type === 1 && (n.tag === 'button' || n.tag === 'a' || n.tag === 'router-link')) {
+          interactive.push(n.tag);
+        }
+        (n.children || []).forEach(walk);
+      };
+      (hint.children || []).forEach(walk);
+    }
+    expect(
+      interactive,
+      `.提示条里出现了 ${interactive.join(', ')}：它是元数据行，动作按钮会被读作被动状态文本`
+    ).toEqual([]);
+  });
+
+  it('「新目标」按钮与其死事件链已移除（出口由底部「目标规划」tab 承担）', () => {
+    expect(templateNodesWithClass(root as TplNode, 'composer__new-goal')).toEqual([]);
+    expect(source, 'v2:new-goal 已无派发方，不该再留监听').not.toContain("addEventListener('v2:new-goal'");
+    expect(source).not.toContain('function onNewGoalEvent');
+  });
+
+  it('移动端 hint dock 整套退役（2026-11-06）：绝对定位缝不再存在', () => {
+    const block = mobileBlock();
+    expect(block, '移动端媒体块里不该再有 hint 规则（主元数据行已并入 under-hint）').not.toContain('.composer__hint');
+    expect(source).not.toContain('composer__hint-right');
+    expect(source, 'under-hint 基础档应隐藏（移动端位置被底部导航接管），PC 档规则在 ≥1101 块里').toContain('.chat__under-hint { display: none; }');
+  });
+
+  it('两级 min-width:0 都在（缺一级就压不回列宽）', () => {
+    expect(decl(ruleOf(source, '.composer__textarea'), 'min-width'), 'textarea 没归零 → 保留 cols=20 的内在最小宽').toBe('0');
+    expect(decl(ruleOf(source, '.composer__box'), 'min-width'), '.composer__box 是 grid item，min-width:auto 会把整列撑到 ≈295px').toBe('0');
+  });
+
+  it('提示条文本不低于 12px（mobile:spec 的 fonts 口径）', () => {
+    const sizes = [
+      decl(ruleOf(source, '.composer__hint'), 'font-size'),
+      decl(ruleOf(source, '.composer__count'), 'font-size'),
+      decl(ruleOf(wideBlock(), '.chat__under-hint'), 'font-size'),
+    ];
+    for (const raw of sizes) {
+      const size = px(raw);
+      expect(size, `提示条没读到 font-size`).not.toBeNull();
+      expect(size!, `提示条字号 ${size} < 12，会破 fonts 门禁`).toBeGreaterThanOrEqual(12);
+    }
+  });
+
+  it('under-hint：AI 声明与快捷键同行居中，仅 PC 档显示（≥3500 计数同源）', () => {
+    /* 2026-11-06 走查：免责行从对话流顶部挪到输入框正下方，与快捷键合并单行浅灰小字 */
+    const wide = wideBlock();
+    const under = ruleOf(wide, '.chat__under-hint');
+    expect(decl(under, 'justify-content')).toBe('center');
+    expect(px(decl(under, 'font-size'))).toBeGreaterThanOrEqual(12);
+    expect(source).toContain('<AiContentNote />');
+    expect(source).toContain('SEND_SHORTCUT_HINT');
+    expect(source).toContain('input.length >= 3500');
+    /* 对话流顶部的免责行整体退役（2026-11-06 二次走查：移动端黑洞+免责行头顶）——
+       全断面声明唯一出口 = under-hint */
+    expect(source).not.toContain('chat__ai-note');
+  });
+});
+}
+suite_composer_footer_test();
+
+function suite_jump_bottom_test(): void {
+/**
+ * 目标规划页：长对话「回到底部」入口（2026-11-11 长会话走查）。
+ *
+ * 此前 onScrollPin 只维护一个非响应式的 pinToBottom：用户上翻阅读后，新消息到达不会跟随，
+ * 页面也没有任何回到最新的入口，只能一路手动滑到底。修法是把贴底状态做成响应式，
+ * 离开底部时浮出一颗按钮；点击恢复贴底。这里锁住模板入口与关键样式，
+ * 防止后续「屏效比」清理误删。
+ */
+
+const here = dirname(fileURLToPath(import.meta.url));
+const source = readFileSync(resolve(here, '../V2GoalConversation.vue'), 'utf8');
+const css = source.replace(/\/\*[\s\S]*?\*\//g, '');
+
+function ruleOf(selector: string): string {
+  const start = css.indexOf(`${selector} {`);
+  expect(start, `样式里没有 ${selector}`).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let i = css.indexOf('{', start); i < css.length; i += 1) {
+    if (css[i] === '{') depth += 1;
+    else if (css[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return css.slice(start, i + 1);
+    }
+  }
+  throw new Error(`${selector} 声明块不配平`);
+}
+const decl = (rule: string, prop: string): string | null =>
+  new RegExp(`(?:^|[;{\\s])${prop}\\s*:\\s*([^;]+);`).exec(rule)?.[1]?.trim() ?? null;
+
+describe('目标规划：回到底部', () => {
+  it('只在离开底部时渲染，带可读文案与 aria-label', () => {
+    expect(source).toContain('v-if="!atBottom"');
+    expect(source).toContain('class="chat__jump"');
+    expect(source).toContain('aria-label="回到底部"');
+    expect(source).toContain('@click="jumpToLatest"');
+    expect(source).toContain('atBottom.value = pinToBottom');
+  });
+
+  it('浮标钉在输入坞上方、不参与滚动区高度', () => {
+    const rule = ruleOf('.chat__jump');
+    expect(decl(rule, 'position')).toBe('absolute');
+    expect(decl(rule, 'bottom'), '浮标没有抬高，会压住输入框').not.toBeNull();
+    expect(decl(rule, 'z-index')).not.toBeNull();
+  });
+
+  it('移动档抬到触控高度并随更矮的输入坞上移', () => {
+    expect(css).toContain('.chat__jump { bottom: 84px; min-height: 44px; }');
+  });
+});
+}
+suite_jump_bottom_test();
+
+function suite_pill_align_test(): void {
+/**
+ * 移动端「目标信息」药丸与阶段导航同高的护栏（2026-10-07 实测 390 视口）
+ *
+ * 病根：.panel 是绝对定位的「零占位锚点带」，药丸靠 align-items:center 落在这条带的中线上；
+ * 而 .chat__head 是另一条带（padding 10 + .stage-nav__item 40 + padding 10 = 60）。
+ * 两条带各自居中，**只要高度不一致，药丸就会偏离阶段导航的中线**。
+ * 2026-10-07 实测：.panel 写死 height:47px（早于「阶段导航抬到 40px 触控下限」那次改动），
+ * 药丸中心 96.2 vs 阶段导航中心 102.7 —— 药丸比它该在的那一行高 6.5px，
+ * 看起来是「浮」在阶段导航上方的孤立小卡。
+ *
+ * 护栏锁三件事，缺一不可（jsdom 没有布局，只能锁源码里那条可推导的等式）：
+ *  1) .panel 不再写死 height —— 写死值会随 .stage-nav__item 的高度漂移（这就是本次的病因）；
+ *  2) 两条带的上下 padding 相同（都取自 .chat__head 的 10px）；
+ *  3) .panel__head 的 min-height 与 .stage-nav__item 的 min-height 相同 ——
+ *     两条带的高度 = padding*2 + 各自子元素高度，子元素等高才是真正的等高条件。
+ */
+
+const here = dirname(fileURLToPath(import.meta.url));
+const source = readFileSync(resolve(here, '../V2GoalConversation.vue'), 'utf8');
+
+/** 取出 @media (max-width: 1100px) 整块（移动端药丸规则都在这里） */
+function mobileBlock(): string {
+  const marker = '@media (max-width: 1100px) {';
+  const start = source.indexOf(marker);
+  expect(start, `文件里没有 ${marker}`).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let i = source.indexOf('{', start); i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(start, i + 1);
+    }
+  }
+  throw new Error(`${marker} 不闭合`);
+}
+
+/** 从 `.sel {` 起花括号配平，取出一条声明块 */
+function ruleOf(css: string, selector: string): string {
+  const start = css.indexOf(`${selector} {`);
+  expect(start, `样式里没有 ${selector} 规则`).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let i = css.indexOf('{', start); i < css.length; i += 1) {
+    if (css[i] === '{') depth += 1;
+    else if (css[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return css.slice(start, i + 1);
+    }
+  }
+  throw new Error(`${selector} 声明块不配平`);
+}
+
+/** 读一条声明的值；缺失返回 null（不抛错，缺失本身由调用方断言） */
+function decl(rule: string, prop: string): string | null {
+  const m = new RegExp(`(?:^|[;{\\s])${prop}\\s*:\\s*([^;]+);`).exec(rule);
+  return m ? m[1].trim() : null;
+}
+
+const px = (v: string | null): number | null => {
+  if (v === null) return null;
+  // 0 可以不带单位（`padding: 10px 0` 是常态写法），其余必须带 px
+  if (v === '0') return 0;
+  const m = /^(-?[\d.]+)px$/.exec(v);
+  return m ? Number(m[1]) : null;
+};
+
+/** 上下 padding 的数值（简写四值：`a` / `a b` / `a b c` / `a b c d` 都要能读） */
+function verticalPadding(rule: string): { top: number; bottom: number } | null {
+  const v = decl(rule, 'padding');
+  if (!v) return null;
+  const parts = v.split(/\s+/).map((p) => px(p));
+  if (parts.some((p) => p === null)) return null;
+  const n = parts as number[];
+  if (n.length === 1) return { top: n[0], bottom: n[0] };
+  if (n.length === 2) return { top: n[0], bottom: n[0] };
+  if (n.length === 3) return { top: n[0], bottom: n[2] };
+  return { top: n[0], bottom: n[2] };
+}
+
+describe('移动端目标信息药丸：与阶段导航严格同高', () => {
+  const mobile = mobileBlock();
+
+  it('.panel 锚点带不写死 height（写死值会随阶段导航高度漂移，2026-10-07 的病根）', () => {
+    const rule = ruleOf(mobile, '.panel');
+    expect(
+      decl(rule, 'height'),
+      '.panel 写死了 height：它与 .chat__head 是两条独立居中的带，写死值一旦与阶段导航的实际高度不一致，药丸就会偏离中线'
+    ).toBe('auto');
+  });
+
+  it('.panel 与 .chat__head 用同一条上下 padding', () => {
+    const panelPad = verticalPadding(ruleOf(mobile, '.panel'));
+    const headPad = verticalPadding(ruleOf(source, '.chat__head'));
+    expect(panelPad, '.panel 没读到上下 padding').toBeTruthy();
+    expect(headPad, '.chat__head 没读到上下 padding').toBeTruthy();
+    expect(panelPad, `.panel 上下 padding ${JSON.stringify(panelPad)} 与 .chat__head ${JSON.stringify(headPad)} 不一致，两条带中线会错开`).toEqual(headPad);
+  });
+
+  it('.panel__head 与 .stage-nav__item 同高（两条带等高的真正条件）', () => {
+    const pillH = px(decl(ruleOf(mobile, '.panel__head'), 'min-height'));
+    const navH = px(decl(ruleOf(mobile, '.stage-nav__item'), 'min-height'));
+    expect(pillH, '.panel__head 没读到 min-height').not.toBeNull();
+    expect(navH, '.stage-nav__item 没读到 min-height').not.toBeNull();
+    expect(
+      pillH,
+      `药丸 min-height ${pillH} ≠ 阶段导航 ${navH}：两条带的高度差会让药丸偏离中线`
+    ).toBe(navH);
+  });
+
+  it('药丸自身高度 ≥36（mobile:spec 的触控下沿），且不因对齐被压回 38 以下', () => {
+    const pillH = px(decl(ruleOf(mobile, '.panel__head'), 'min-height'));
+    expect(pillH).not.toBeNull();
+    expect(pillH!).toBeGreaterThanOrEqual(36);
+  });
+});
+}
+suite_pill_align_test();
+
+function suite_recent_row_test(): void {
+/**
+ * 「最近会话」行内不被撑破的护栏（2026-10-07 实测 390 视口，工作流用户侧走查发现）
+ *
+ * 病根：.recent__list 是 display:grid，轨道是隐式 auto。auto 轨的**最小尺寸是内容最小宽**，
+ * 而 .recent__preview 是 white-space:nowrap —— 一句标题的 min-content 有 525px，轨道就被
+ * 撑到 525px，比 358px 的容器宽 167px。行尾的「昨天/10月5日」与「›」被推到 x≈529（视口只有
+ * 390，完全在屏外、点不到），标题也在行右缘被切掉半字。
+ * 行内那套 `flex:1 + min-width:0 + ellipsis` 因此全程没生效：它只作用于行内，管不住轨宽。
+ *
+ * 关键反直觉点：**裸 1fr 也不安全**。按 CSS 规范，`1fr` 作为轨道时其 min sizing function
+ * 仍是 auto（= 内容最小宽），所以 `grid-template-columns: 1fr` 会复现同一个 bug。
+ * 只有 `minmax(0, …)` 这类**把最小宽度钉成 0**的轨道才管得住 nowrap 子元素。
+ * 本护栏因此不比对字符串，而是逐轨校验 min sizing function 是否为 0。
+ */
+
+const here = dirname(fileURLToPath(import.meta.url));
+const source = readFileSync(resolve(here, '../V2GoalConversation.vue'), 'utf8');
+
+/** 取 SFC 的 <style> 文本（本项目单文件单 style 块，无 scoped 变体分片） */
+function styleText(): string {
+  const { descriptor, errors } = parse(source);
+  expect(errors).toEqual([]);
+  const styles = descriptor.styles.map((s) => s.content).join('\n');
+  expect(styles.trim(), '没读到 <style> 内容').not.toBe('');
+  return styles;
+}
+
+/** 从字面 `.cls {` 起花括号配平，取出一条声明块（选中嵌套 @media 内层同名规则时返回最外层那条） */
+function ruleOf(css: string, selector: string): string {
+  const start = css.indexOf(`${selector} {`);
+  expect(start, `样式里没有 ${selector} 规则`).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let i = css.indexOf('{', start); i < css.length; i += 1) {
+    if (css[i] === '{') depth += 1;
+    else if (css[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return css.slice(start, i + 1);
+    }
+  }
+  throw new Error(`${selector} 声明块不配平`);
+}
+
+/** 拆 `grid-template-columns` 的值：顶层空格分隔的轨道（括号内的空格不算，否则 minmax(0, 1fr) 会被劈成两半） */
+function tracksOf(value: string): string[] {
+  const tracks: string[] = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of value.trim()) {
+    if (ch === '(') depth += 1;
+    if (ch === ')') depth -= 1;
+    if (/\s/.test(ch) && depth === 0) {
+      if (cur) tracks.push(cur);
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur) tracks.push(cur);
+  return tracks;
+}
+
+/** 轨道的最小尺寸是否为 0（唯一能挡住 nowrap 子元素撑宽轨道的形式） */
+function minIsZero(track: string): boolean {
+  const mm = /^minmax\(\s*([^,]+?)\s*,/.exec(track);
+  const min = mm ? mm[1] : null;
+  if (min === null) return false; // 裸 1fr / auto / min-content / max-content / 固定 px 一律不放行
+  return /^0(px|lv|sv|dvw|%)?$/.test(min) || min === '0';
+}
+
+describe('最近会话：grid 轨道必须钉住最小宽度', () => {
+  const css = styleText();
+
+  it('.recent__list 是 grid（改回 flex/block 要先重看这条护栏）', () => {
+    expect(ruleOf(css, '.recent__list')).toMatch(/display:\s*grid/);
+  });
+
+  it('每条轨道的最小宽度都是 0（裸 1fr 不合格）', () => {
+    const rule = ruleOf(css, '.recent__list');
+    const m = /grid-template-columns:\s*([^;]+);/.exec(rule);
+    expect(m, '.recent__list 没写 grid-template-columns，隐式 auto 轨会被 nowrap 标题撑爆').toBeTruthy();
+    const tracks = tracksOf(m![1]);
+    expect(tracks.length).toBeGreaterThan(0);
+    for (const t of tracks) {
+      expect(minIsZero(t), `轨道「${t}」的最小宽度不是 0：nowrap 标题的 min-content 会把它撑出容器`).toBe(true);
+    }
+  });
+
+  it('护栏不腐化：标题仍是 nowrap+ellipsis（否则这条测试会因去掉 nowrap 而空转）', () => {
+    const rule = ruleOf(css, '.recent__preview');
+    expect(rule).toMatch(/white-space:\s*nowrap/);
+    expect(rule).toMatch(/text-overflow:\s*ellipsis/);
+    expect(rule).toMatch(/min-width:\s*0/);
+  });
+
+  it('护栏不腐化：行尾的时间与「›」不被压缩（flex: none），否则又会被挤出视口', () => {
+    expect(ruleOf(css, '.recent__time')).toMatch(/flex:\s*none/);
+    expect(ruleOf(css, '.recent__go')).toMatch(/flex:\s*none/);
+  });
+});
+}
+suite_recent_row_test();
+
+function suite_ux_visual_review_test(): void {
+/**
+ * 「目标规划」页用户侧视觉走查（2026-10-08）四条修复的源码锁：
+ *
+ *  #55 入口副标题被 52ch（≈412px @13.5px）挤成两行、第二行只剩「段安排。」
+ *      —— 同列卡片/输入框都是 640px，整句本来一行放得下。副标题回到 640 这条列。
+ *  #58 点「确认，生成我的路径」后 stageIndex 仍停在 3，面板顶继续喊「可生成路径」，
+ *      与正在转的生成浮层矛盾 —— 生成态改为跟随 phase。
+ *  #57 澄清期状态字恒为「继续澄清中」：1/7、4/7、5/7 三屏同字，读不出「还差什么、
+ *      何时进下一步」—— 改为由 7 项清单推导的「还差 N 项关键信息」，并在第 1 步
+ *      右侧给出「已收集 N/7」，把步骤条与清单对应起来。
+ *  #60 完成态浮层动作行按内容宽（247px）居中在 620px 卡片里、左右各空 ~187px，
+ *      「查看我的路径」没有占住视觉重心 —— 桌面档让动作行撑满、主按钮独占余宽。
+ */
+
+const here = dirname(fileURLToPath(import.meta.url));
+const source = readFileSync(resolve(here, '../V2GoalConversation.vue'), 'utf8');
+
+const { descriptor, errors } = parse(source);
+const styleBlocks = descriptor.styles.map((s) => s.content);
+/** 全量样式（注释里也会出现选择器字样，ruleOf 里先剥注释再找） */
+const allStyles = styleBlocks.join('\n');
+/** 最后一个 <style> 块：媒体查询覆盖规则按仓库规矩必须落在这里 */
+const lastStyle = styleBlocks[styleBlocks.length - 1] ?? '';
+
+const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '');
+
+/** 从字面 `.cls {` 起花括号配平，取出一条声明块 */
+function ruleOf(cssRaw: string, selector: string): string {
+  const css = stripComments(cssRaw);
+  const start = css.indexOf(`${selector} {`);
+  expect(start, `样式里没有 ${selector} 规则`).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let i = css.indexOf('{', start); i < css.length; i += 1) {
+    if (css[i] === '{') depth += 1;
+    else if (css[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return css.slice(start, i + 1);
+    }
+  }
+  throw new Error(`${selector} 声明块不配平`);
+}
+
+function decl(rule: string, prop: string): string | null {
+  const m = new RegExp(`(?:^|[;{\\s])${prop}\\s*:\\s*([^;]+);`).exec(rule);
+  return m ? m[1].trim() : null;
+}
+
+/** 取一个 `const X = computed(() => {…})` 的整块（模板串里的 ${…} 花括号自平衡，不影响配平） */
+function computedBlock(name: string): string {
+  const marker = `const ${name} = computed(() => {`;
+  const start = source.indexOf(marker);
+  expect(start, `没找到 ${name} 的 computed`).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let i = source.indexOf('{', start); i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(start, i + 1);
+    }
+  }
+  throw new Error(`${name} 的 computed 不配平`);
+}
+
+/** 从字面 `@media (…) {` 起花括号配平地取出整个媒体查询块 */
+function mediaBlock(css: string, query: string): string {
+  const marker = `@media ${query} {`;
+  const start = css.indexOf(marker);
+  expect(start, `最后一个 <style> 块里没有 ${marker}`).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let i = css.indexOf('{', start); i < css.length; i += 1) {
+    if (css[i] === '{') depth += 1;
+    else if (css[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return css.slice(start, i + 1);
+    }
+  }
+  throw new Error(`${marker} 不配平`);
+}
+
+describe('目标规划页：用户侧视觉走查四条修复', () => {
+  it('模板可解析（源码锁的前提）', () => {
+    expect(errors).toEqual([]);
+  });
+
+  it('#55 入口副标题与卡片列同为 640px（不再被 52ch 挤成两行）', () => {
+    const hero = ruleOf(allStyles, '.entry__hero p');
+    expect(decl(hero, 'max-width'), '副标题仍被收窄，第二行会只剩「段安排。」').toBe('640px');
+    // 护栏不腐化：卡片列确实是 640（副标题跟的是同一列宽）
+    expect(decl(ruleOf(allStyles, '.entry__cards'), 'max-width')).toBe('640px');
+  });
+
+  it('#58 生成态阶段标签跟随 phase，不再只看 stageIndex', () => {
+    const block = computedBlock('stageLabel');
+    const gen = block.indexOf("phase.value === 'generating'");
+    const s3 = block.indexOf('live.stageIndex === 3');
+    expect(gen, 'stageLabel 没有 phase==="generating" 分支：点确认后仍会喊「可生成路径」').toBeGreaterThan(-1);
+    expect(gen, 'stageIndex 检查排在 phase 之前，生成态仍会返回「可生成路径」').toBeLessThan(s3);
+    expect(block).toContain('生成中');
+  });
+
+  it('#57 澄清期状态字由三态清单推导（只把「还没聊到」算还差）', () => {
+    // 注释里也会提到旧文案，先剥注释再看代码
+    const block = stripComments(computedBlock('stageLabel'));
+    expect(block, '状态字不再区分系统默认与未收集，会把默认项算成还差').toContain('live.missingCount');
+    expect(block, '系统默认项没有单独提示').toContain('live.defaultCount');
+    expect(block).toContain('还差');
+    expect(block, '默认项也当成已确认，伪收集会复发').not.toContain('live.totalFields - live.filledCount');
+    expect(block, '静态兜底文案又回来了：三屏同字的问题会复发').not.toContain('继续澄清中');
+  });
+
+  it('#61 澄清期不弹底部确认条（追问胶囊与确认 CTA 不打架）', () => {
+    const start = source.indexOf('const proposalInviteVisible');
+    const block = stripComments(source.slice(start, source.indexOf('/* 焦点管理', start)));
+    expect(start, '没找到 proposalInviteVisible').toBeGreaterThan(-1);
+    expect(block, '确认条判据必须是 proposing').toContain("live.stage === 'proposing'");
+    expect(block, 'understanding 阶段仍会弹确认条：首轮澄清时双 CTA 会复发').not.toContain("live.stage === 'understanding'");
+  });
+
+  it('2026-11-06 走查：步骤条随行计数退役（PC 左栏画像卡常驻同一读数，同屏两处计数是重复）', () => {
+    expect(source, 'stage-nav__sub 应整体移除：计数由左栏画像卡承担，移动端由面板角标承担').not.toContain('stage-nav__sub');
+    expect(source, '面板头计数仍要保留（唯一的已确认读数出口）').toContain('live.filledCount }}');
+    expect(source, '计数标签仍写「已收集」，系统默认值会被读成用户已确认').toContain('已确认');
+    /* 2026-11-18：分数式「2/7 · 3 默认」把默认项排除在进度外，方案已成形时仍显示 28%，
+       制造虚假焦虑。读数改为「已确认 2 · 3 项平台暂定」，条形按 confirmed+default 一起填。 */
+    expect(source, '分数式计数会把系统默认项排除在进度外').not.toContain('live.filledCount }} / {{ live.totalFields');
+    expect(source, '默认项要进入同一条进度读数').toContain('live.defaultCount }} 项平台暂定');
+    expect(source, '进度条默认段没有单独渲染').toContain('panel__bar-default');
+    /* 面板内容溢出时 .panel__scroll 的 flex 子项会被压扁：进度条必须锁 flex-basis， */
+    /* 否则 6px 高度实测塌成 0，整条进度条消失。 */
+    expect(decl(ruleOf(allStyles, '.panel__bar'), 'flex'), '进度条会被 flex 压扁到 0 高').toBe('0 0 6px');
+  });
+
+  it('#60 完成态浮层动作行撑满、主按钮独占余宽（桌面档）', () => {
+    const wide = mediaBlock(lastStyle, '(min-width: 1101px)');
+    expect(decl(ruleOf(wide, '.proposal__actions--center'), 'width'), '动作行仍按内容宽居中，主按钮旁边空一大片').toBe('100%');
+    const primary = ruleOf(wide, '.proposal__actions--center .btn-primary');
+    expect(decl(primary, 'flex'), '主按钮没吃满余宽，「查看我的路径」仍是一小块').toBe('1');
+    expect(decl(primary, 'justify-content'), '拉满后按钮文字没居中').toBe('center');
+  });
+
+  it('2026-11-18 走查：默认项降噪、画像卡限 2 行、确认阶段 placeholder 跟随', () => {
+    const def = ruleOf(allStyles, '.checklist--default .field');
+    expect(decl(def, 'border'), '默认项仍是实底/黄底，会压过已确认卡').toContain('dashed');
+    expect(decl(def, 'background'), '默认项没有回到中性背景').toBe('transparent');
+    expect(source, '默认卡仍重复「默认 · 待校准」标签').not.toContain('<em class="field__badge">');
+    expect(source, '默认标签样式仍残留').not.toContain('.field__badge {');
+    expect(decl(ruleOf(allStyles, '.field__value'), '-webkit-line-clamp'), '单张画像卡仍会超过 2 行（标签 1 + 值 1）').toBe('1');
+
+    const placeholder = computedBlock('chatPlaceholder');
+    expect(placeholder, '确认阶段 placeholder 仍写「回答问题」').toContain("live.stage === 'proposing'");
+    expect(placeholder, 'placeholder 没有把确认入口告诉用户').toContain('查看并确认');
+
+    expect(source, 'AI 回复行高仍在 1.6 以下').toContain('line-height: 1.68');
+    expect(source, '长回复没有分段处理，会退回字墙').toContain('withReadableParagraphs');
+  });
+
+  it('2026-11-25 去时间化：确认弹窗不再报单次分钟/总时长', () => {
+    expect(source, '确认弹窗仍展示「核心问题」学情诊断').not.toContain('<span>核心问题</span>');
+    expect(source, '路径大纲仍展示平台默认的单次分钟').not.toContain('reviewProposal.sessionMinutes');
+    expect(source, '路径大纲仍展示内容体量折算的总时长').not.toContain('reviewProposal.totalHours');
+    expect(source, '弹窗按钮仍是「再补充点信息」（与调大纲行为不符）').not.toContain('>再补充点信息</button>');
+    expect(source, '弹窗按钮没有改成「继续微调方向」').toContain('继续微调方向');
+  });
+
+  it('2026-11-18 走查：消息气泡按内容宽，不再被 flex 拉成整幅卡片', () => {
+    /* flex column 默认 align-items:stretch 会把 .msg 拉到 92% 上限：
+       短回复、typing 三点都会变成一整条横杠。 */
+    expect(decl(ruleOf(allStyles, '.chat__scroll'), 'align-items'), '消息行仍被拉伸到 max-width').toBe('flex-start');
+    expect(decl(ruleOf(allStyles, '.replies'), 'align-self'), '快选行被一起收成内容宽').toBe('stretch');
+  });
+});
+
+/**
+ * 入口态「现代 AI 首页范式」重排（2026-11-07 用户走查第二轮）：
+ *
+ * 用户原话：「顺序反了（『试试这些方向』挡在了标题和输入框中间，喧宾夺主）」「输入框太单薄
+ * （和上面 3 个框高度一模一样）」「标题左对齐导致头重脚轻」。要求改成
+ * 居中标题 → 大号多行输入卡 → 底部轻量灵感胶囊。
+ *
+ * 本 describe 逐条锁死新结构：
+ *  ① 视觉顺序 = 标题/副标题 → 输入大卡 → 灵感胶囊 → 最近会话（回访降为次级）；
+ *  ② 标题居中且抬到 24px（全站桌面比例档上限），副标题 14px 居中；
+ *  ③ 桌面档输入框升级 110px 多行面板（textarea 独占一行 + 底部动作行）；
+ *  ④ 示例方向降为 32px 透明胶囊（圆角 999），与输入卡形成 ~3:1 体量差；
+ *  ⑤ 旧的「3 列小方卡 / 行尾 › / 卡片灰底」整层退役（不留死样式）。
+ */
+describe('入口态：居中标题 → 大输入卡 → 轻量胶囊（2026-11-07 走查）', () => {
+  /** 模板里某个字面量首次出现的位置（用于断言视觉顺序） */
+  const at = (needle: string) => source.indexOf(needle);
+
+  it('① 视觉顺序：标题 → 输入大卡 → 灵感胶囊 → 最近会话', () => {
+    const hero = at('class="entry__hero"');
+    const composer = at('class="composer composer--entry"');
+    const cards = at('class="entry__cards"');
+    const recent = at('class="recent"');
+    expect(hero).toBeGreaterThan(-1);
+    expect(composer, '输入大卡不在模板里').toBeGreaterThan(-1);
+    expect(cards, '灵感胶囊不在模板里').toBeGreaterThan(-1);
+    expect(recent, '最近会话不在模板里').toBeGreaterThan(-1);
+    expect(composer, '「试试这些」又插到标题与输入框之间了（本轮要修的就是这个）').toBeGreaterThan(hero);
+    expect(cards, '灵感胶囊应排在输入大卡之后').toBeGreaterThan(composer);
+    expect(recent, '最近会话应排到胶囊之后（回访是次级动作）').toBeGreaterThan(cards);
+  });
+
+  it('② 标题居中并抬到 24px，副标题 14px 居中', () => {
+    const hero = ruleOf(allStyles, '.entry__hero');
+    expect(decl(hero, 'flex-direction'), 'hero 退回横排：恢复卡会横在标题右侧').toBe('column');
+    expect(decl(hero, 'align-items'), 'hero 没居中').toBe('center');
+    expect(decl(hero, 'text-align'), '标题仍左对齐（用户原话「缩在左上角」）').toBe('center');
+    const h1 = ruleOf(allStyles, '.entry__hero h1');
+    expect(decl(h1, 'font-size'), '标题仍是 20px 以下，压不住整页').toBe('clamp(20px, 2.4vw, 24px)');
+    const p = ruleOf(allStyles, '.entry__hero p');
+    expect(decl(p, 'font-size')).toBe('14px');
+    expect(decl(p, 'max-width'), '#55 的 640 列护栏不能动').toBe('640px');
+  });
+
+  it('③ 输入框是百来像素的多行面板（textarea 独占一行 + 底部动作行，两档同款）', () => {
+    /* 选择器必须带 .entry 前缀：≤1100 档的 `.composer__box { padding: 6px }`（会话态底条用）
+       后出现且同特异性，只用 `.composer--entry .composer__box` 会被它顶掉内衬 */
+    const box = ruleOf(allStyles, '.entry .composer--entry .composer__box');
+    expect(decl(box, 'min-height'), '输入框还是 54px 扁条，与胶囊同高').toBe('110px');
+    expect(decl(box, 'padding'), '内衬被窄屏档顶掉，卡片又瘪回去').toBe('14px 16px');
+    expect(decl(box, 'border-radius'), '输入大卡圆角没到 16px').toBe('16px');
+    expect(decl(box, 'flex-wrap'), '不换行就无法把 textarea 顶成独立一行').toBe('wrap');
+    const ta = ruleOf(allStyles, '.entry .composer--entry .composer__textarea');
+    expect(decl(ta, 'flex'), 'textarea 没占满首行').toBe('1 0 100%');
+    expect(decl(ta, 'min-height'), '首行输入区太矮，没有「多行面板」的体量').toBe('52px');
+    expect(decl(ta, 'order'), 'order 不是 0：DOM 里回形针在前，会折成三行').toBe('0');
+    expect(decl(ruleOf(allStyles, '.entry .composer--entry .composer__send'), 'order')).toBe('2');
+  });
+
+  it('③b 焦点环画在外层大卡上，textarea 自己不再套直角蓝框', () => {
+    /* mk-primitives 的 `:root :focus-visible`（0,2,0）会盖住 `.composer__textarea`（0,1,0）
+       的 outline: none，在圆角卡里套出一个直角蓝框（用户 图1）。必须用 :focus-visible 变体
+       把特异度提到 0,3,0 才压得住。 */
+    expect(allStyles, 'textarea 又会被 :root :focus-visible 套上直角蓝框').toContain('.composer__textarea:focus-visible');
+    const rule = ruleOf(allStyles, '.composer__textarea:focus-visible');
+    expect(decl(rule, 'outline')).toBe('none');
+    // 焦点可见性由外层大卡的 focus-within 环承担（同一圈 --mk-focus-ring）
+    const box = ruleOf(allStyles, '.composer__box:focus-within');
+    expect(box, '外层大卡没有焦点环：去掉内层 outline 后键盘用户将看不到焦点').toContain('var(--mk-focus-ring)');
+  });
+
+  it('③c 窄屏固定间距（不再 space-evenly 把胶囊顶到视口底部）', () => {
+    const narrow = mediaBlock(allStyles, '(max-width: 1100px)');
+    const entry = ruleOf(narrow, '.entry');
+    expect(decl(entry, 'justify-content'), 'space-evenly 又把输入框与胶囊撑到两端（图2 的 180px 白洞）').toBe('center');
+  });
+
+  it('④ 示例方向是 32px 透明胶囊（不再是同宽同底色的卡片）', () => {
+    const row = ruleOf(allStyles, '.entry__cards');
+    expect(decl(row, 'display'), '胶囊行退回 grid 三列').toBe('flex');
+    expect(decl(row, 'flex-wrap')).toBe('wrap');
+    expect(decl(row, 'justify-content'), '胶囊行没居中').toBe('center');
+    const card = ruleOf(allStyles, '.scene-card');
+    expect(decl(card, 'height'), 'lt36 预算恒为 0：胶囊盒子不许低于 36px').toBe('36px');
+    expect(decl(card, 'border-radius'), '没做成胶囊（999）').toBe('999px');
+    expect(decl(card, 'background'), '胶囊不该有实底：会和输入框抢材质').toBe('transparent');
+    expect(decl(card, 'font-size')).toBe('13px');
+    // 池子里的图标是 18px 的 svg，字号必须落在 svg 上
+    expect(ruleOf(allStyles, '.scene-card__icon svg')).toContain('width: 15px');
+  });
+
+  it('⑤ 上一版「3 列小方卡」整层退役（不留死样式）', () => {
+    expect(source, '行尾 › 已从模板移除，样式/媒体查询也要一并删').not.toContain('scene-card__go');
+    expect(source, '旧的三列头（标题 + 换一批独占一行）已并入胶囊行').not.toContain('entry__cards-head');
+    expect(source, '重复保留的深色卡片底色覆写已无对象').not.toContain("[data-theme='dark'] .scene-card");
+    expect(source, '旧的三列网格已撤').not.toContain('repeat(3, minmax(0, 1fr))');
+  });
+});
+
+describe('目标规划页：初始态中间档宽度（2026-11-09 全站巡检 准则1/DRI）', () => {
+  it('1024–1679 之间内容列用连续 clamp 档，不再把 640 硬塞进 1080 容器里', () => {
+    // 实测（1280/1366/1536）修复前 hero/cards/composer 恒 640、容器 1080，两侧各空 220~360px
+    const last = stripComments(lastStyle)
+    const i = last.indexOf('@media (min-width: 1024px) and (max-width: 1679.98px)')
+    expect(i, '缺中间档媒体查询：1280~1679 会回到「640 内容 + 1080 容器」的空洞').toBeGreaterThan(-1)
+    const seg = last.slice(i, last.indexOf('}', last.indexOf('clamp', i)) + 1)
+    for (const sel of ['.entry__hero', '.entry__cards', '.entry .composer--entry', '.entry__hero p']) {
+      expect(seg, `${sel} 未纳入中间档，仍钉 640`).toContain(sel)
+    }
+    expect(seg, '中间档必须用连续 clamp，不要又一个死值').toContain('clamp(640px, 62vw, 960px)')
+  })
+})
+}
+suite_ux_visual_review_test();
+
+function suite_wait_copy_test(): void {
+/**
+ * 目标规划等待态文案的护栏（2026-11-06 用户裁定）
+ *
+ * 截图里三点气泡下面那行是「正在梳理关键信息… · 已等待 11s」。用户要求去掉秒数：
+ * 阶段文案本身随 tick 推进（正在梳理关键信息… → 正在拆解阶段… → 正在排布任务…），
+ * 已经说明「还在走」；一串一直在涨的秒数只增加焦虑、不增加信息。
+ *
+ * 本护栏锁两件事：
+ *  1) 等待态不再出现「已等待 Ns」这类计时读数（模板与脚本都不得残留）；
+ *  2) 阶段文案本身必须保留——去的是秒数，不是状态反馈。
+ */
+
+const here = dirname(fileURLToPath(import.meta.url));
+const source = readFileSync(resolve(here, '../V2GoalConversation.vue'), 'utf8');
+
+describe('等待态：报做什么，不报等了多久', () => {
+  it('「已等待 Ns」整层撤除（脚本与模板都不许残留）', () => {
+    /* 注释里会复述这条裁定（「去掉 已等待 11s」），所以先剥注释再断 */
+    const live = source
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(live).not.toContain('已等待');
+    expect(live, 'chatWaitMeta 这层间接已被撤除').not.toContain('chatWaitMeta');
+  });
+
+  it('阶段文案仍在（去掉的是秒数，不是状态反馈）', () => {
+    expect(source).toContain('正在梳理关键信息…');
+    expect(source).toContain('const chatWaitText = computed');
+    /* 两处等待渲染（首个 delta 前 / 流式进行中）都直接读阶段文案 */
+    const reads = source.match(/\{\{ chatWaitText \}\}/g) ?? [];
+    expect(reads.length, `等待文案渲染点应为 2 处，实际 ${reads.length}`).toBe(2);
+  });
+
+  it('三点气泡仍在（等待的首个视觉信号不能被一起删掉）', () => {
+    expect(source).toContain('msg__bubble--typing');
+  });
+});
+}
+suite_wait_copy_test();

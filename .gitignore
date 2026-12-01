@@ -76,6 +76,7 @@ var/uploads/
 
 # Test coverage
 coverage/
+.coverage-shards/
 *.lcov
 
 # OS files

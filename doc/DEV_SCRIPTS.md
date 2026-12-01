@@ -244,6 +244,14 @@ node scripts/<名字>.mjs [参数]
 - 要入库的正式工具，按 §5 的约定放对目录、写清头部。
 - 查某个脚本是否入库：`git ls-files --error-unmatch <路径>`。
 
+### 4.4 测试分层与新增约定
+
+- **行为 / mount 优先**：能挂组件或用真实 router 驱动的，不写源码字符串锁；静态源码断言只用于「无法挂载但必须钉住接线」的场景（如页面级 live 域依赖整套 mock）。
+- **一个页面一个 contract 套件**：同一页面的走查批次断言合并进 `<page>.contract.test.ts`，每个来源用独立函数作用域包住，避免 helper/常量重名；不再按批次新增碎片文件。
+- **退役 UI 只留一处**：删除的入口/页签/卡片在同一 contract 套件里用一条「不再渲染」断言收口，不在多个文件重复 `not.toContain`。
+- **门控测试必须可发现**：真实 DB / 真实模型的套件默认 `describe.skip`，同时提供 npm 入口——`npm --prefix backend run test:integration`（`RUN_DB_INTEGRATION_TESTS=1`）与 `test:llm`（`PROFILE_GOLDEN_LLM=1`）。新增门控套件必须复用 `scripts/run-jest-with-env.mjs`，不允许只写注释。
+- **覆盖率跑分片**：本地 `npm --prefix backend run test:coverage:sharded`，默认 3 片串行、逐片留 `coverage-final.json`，最后合并验阈值；单进程 `test:coverage` 只给 CI 单分片 job 用。
+
 ---
 
 ## 5. 二次开发约定（新增脚本往哪放）
@@ -266,6 +274,8 @@ node scripts/<名字>.mjs [参数]
 | `npm run ci:status [-- --branch=develop --runs=5 --logs]` | CI 状态回看 |
 | `npm run security:scan:current` / `:history` | 密钥扫描 |
 | `npm run check:quality` / `check:test` / `check:build` / `check` | 与 CI 三个 job 一一对应 |
+| `npm --prefix backend run test:coverage:sharded` | 本地后端覆盖率（默认 3 分片，避免单进程 OOM） |
+| `npm --prefix backend run test:integration` / `test:llm` | 门控测试：真实 DB / 真实模型 |
 | `npm run prompts:check` | = `prompts:check:all`（提示词门禁串） |
 | `npm run prompts:core:check` / `prompts:runtime-contract:check` | core hash / 运行时契约 |
 | `npm run prompts:sync` / `prompts:bootstrap` / `prompts:backfill-core` | 提示词入库（core.yaml → 内存编译 → DB） |

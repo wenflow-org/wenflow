@@ -40,44 +40,41 @@ describe('Admin 路由重定向', () => {
     expect(router.currentRoute.value.params.page).toBe('');
   });
 
-  it('/admin/console/:page → 新平级 URL（书签/外链兼容）', async () => {
-    await router.push('/admin/console/skills');
-    expect(router.currentRoute.value.path).toBe('/admin/skills');
-  });
-
-  it('/admin/console（无 page）→ /admin/overview', async () => {
-    await router.push('/admin/console');
-    expect(router.currentRoute.value.path).toBe('/admin/overview');
-  });
-
-  it('已下线页面重定向到执行日志', async () => {
-    await router.push('/admin/event-center');
-    expect(router.currentRoute.value.path).toBe('/admin/execution-logs');
-    await router.push('/admin/prompt-call-logs');
-    expect(router.currentRoute.value.path).toBe('/admin/execution-logs');
-  });
-
-  it('/admin/prompt-workbench → /admin/skill-workbench（阶段 2B N1 改名兼容重定向）', async () => {
-    await router.push('/admin/prompt-workbench');
-    expect(router.currentRoute.value.path).toBe('/admin/skill-workbench');
-  });
-
-  it('/admin/topology → /admin/orchestrator（旧拓扑页改投总览，不再带 ?tab=topology 掉进某阶段旅程）', async () => {
-    await router.push('/admin/topology');
-    expect(router.currentRoute.value.path).toBe('/admin/orchestrator');
-    expect(router.currentRoute.value.query.tab).toBeUndefined();
-  });
-
-  it('/admin/agent-registry/:id → /admin/orchestrator（旧注册表路由兼容，不带页签）', async () => {
-    await router.push('/admin/agent-registry/goal-agent');
-    expect(router.currentRoute.value.path).toBe('/admin/orchestrator');
-    expect(router.currentRoute.value.query.tab).toBeUndefined();
-  });
-
-  it('/admin/skill-workbench/:agentId → Skill 详情二级页（旧工作台详情深链兼容；设计页已平铺）', async () => {
-    await router.push('/admin/skill-workbench/goal-agent');
-    expect(router.currentRoute.value.path).toBe('/admin/skills');
-    expect(router.currentRoute.value.query).toMatchObject({ view: 'skill', id: 'goal-agent' });
+  it('旧 URL 重定向矩阵（控制台别名 / 已下线页 / 改名深链）', async () => {
+    const cases: Array<{
+      from: string;
+      path: string;
+      query?: Record<string, string>;
+      absentQuery?: string[];
+    }> = [
+      { from: '/admin/console/skills', path: '/admin/skills' },
+      { from: '/admin/console', path: '/admin/overview' },
+      { from: '/admin/event-center', path: '/admin/execution-logs' },
+      { from: '/admin/prompt-call-logs', path: '/admin/execution-logs' },
+      { from: '/admin/prompt-workbench', path: '/admin/skill-workbench' },
+      // 旧拓扑页改投总览，不再带 ?tab=topology 掉进某阶段旅程
+      { from: '/admin/topology', path: '/admin/orchestrator', absentQuery: ['tab'] },
+      // 旧注册表路由兼容，不带页签
+      { from: '/admin/agent-registry/goal-agent', path: '/admin/orchestrator', absentQuery: ['tab'] },
+      // 旧工作台详情深链兼容；设计页已平铺
+      {
+        from: '/admin/skill-workbench/goal-agent',
+        path: '/admin/skills',
+        query: { view: 'skill', id: 'goal-agent' },
+      },
+      { from: '/admin/prompt-eval', path: '/admin/skills' },
+    ];
+    for (const { from, path, query = {}, absentQuery = [] } of cases) {
+      await router.push(from);
+      const route = router.currentRoute.value;
+      expect(route.path, `${from} 未重定向到 ${path}`).toBe(path);
+      for (const [key, value] of Object.entries(query)) {
+        expect(route.query[key], `${from} query.${key}`).toBe(value);
+      }
+      for (const key of absentQuery) {
+        expect(route.query[key], `${from} 不应残留 query.${key}`).toBeUndefined();
+      }
+    }
   });
 
   it('导航收敛旧 URL 重定向（2026-09-04 合并 + 2026-09-29 学习会话拆回独立页 + 2026-10-04 学习状态拆出独立页）', async () => {
@@ -215,11 +212,6 @@ describe('Admin 路由重定向', () => {
     await router.push('/admin/ops-hub?tab=todo');
     expect(router.currentRoute.value.path).toBe('/admin/ops-hub');
     expect(router.currentRoute.value.query.tab).toBe('feedback');
-  });
-
-  it('已下线场景 /admin/prompt-eval 本身也改投 Skill 目录', async () => {
-    await router.push('/admin/prompt-eval');
-    expect(router.currentRoute.value.path).toBe('/admin/skills');
   });
 
   it('访问与注册独立页深链改投系统设置 access 页签', async () => {
