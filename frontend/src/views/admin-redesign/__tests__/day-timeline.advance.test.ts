@@ -65,6 +65,38 @@ describe('DayTimeline：写操作可直接使用（不再被 readonly 挡掉）'
   });
 });
 
+describe('DayTimeline：未来空日折叠与 0–100 读数', () => {
+  function mkDay(i: number) {
+    const future = i > 2;
+    return {
+      dayIndex: i,
+      simulatedDay: `2026-11-${String(9 + i).padStart(2, '0')}`,
+      pacing: 'moderate',
+      // 未来日即使带投影课量/信号/累计记忆，也不能撑开日程格
+      signals: future ? ['fatigue_high'] : [],
+      dayLoad: { lessons: 2, minutes: 90, fatigueBonus: 0 },
+      metrics: { lss: 2.5, ktl: 2.59, lf: 3.1, lsb: -1.2 },
+      perPath: [],
+      tasks: [],
+      difficultyAdjustments: [],
+      reviewQuota: { limitLoad: 8, usedLoad: 0, remainingLoad: 8, usedCount: 0 },
+      memory: { traceCount: future ? 12 : 3, dueCount: 0, fragileCount: 0, stableCount: 0, avgRetention: 0.72 },
+    };
+  }
+
+  it('未来日的投影读数不撑开格子，只留已推进日；读数按 0–100 展示', async () => {
+    const days = Array.from({ length: 30 }, (_, i) => mkDay(i));
+    api.getVirtualSessionDayTimeline.mockResolvedValue({ data: { data: { days } } });
+    const w = await mountTimeline();
+
+    expect(w.findAll('.schcell')).toHaveLength(3);
+    expect(w.text()).toContain('已折叠 27 个无读数空日');
+    expect(w.find('.dt-forecast').exists()).toBe(true);
+    expect(w.text()).toContain('第 1 天 → 第 30 天');
+    expect(w.text()).toContain('KTL 25.9');
+  });
+});
+
 describe('DayTimeline：推进回执', () => {
   it('推进 1 天：调接口（不跑课程）→ 成功回执含「现在在第 N 天」→ 通知宿主刷新', async () => {
     const w = await mountTimeline();

@@ -1523,7 +1523,15 @@ const {
     心跳年龄要读秒，所以随轮询节拍走一个时钟：refresh 成功时打点；终态不再轮询即不再打点，
     而此时驱动器行本身也不再渲染。 */
 const clockTick = ref(Date.now())
-const autopilotDriver = computed(() => autopilotDriverLine(autopilot.value, clockTick.value))
+const autopilotDriver = computed(() => autopilotDriverLine(
+  {
+    ...autopilot.value,
+    // 长步骤（一整节课十几分钟）心跳只在步骤边界刷新；会话行 updatedAt 随每次教学写入前进，
+    // 用它作为「还在动」的补充证据，避免把正常上课显示成「可能卡住」。
+    lastActivityAt: typeof session.value?.updatedAt === 'string' ? session.value.updatedAt : null
+  },
+  clockTick.value
+))
 
 /* 阶段分页：阶段条即 tab，默认跟随 currentStage；控制面板与日志常驻 */
 const activeTab = ref<StageKey>('goal')

@@ -83,6 +83,32 @@
         </div>
       </div>
 
+      <!-- 未来负荷推演：30 张日程格更适合看单日明细，跨日趋势收成一条紧凑折线，
+           避免未上课的未来日把读数墙拉成 30 格。三条线统一按 0–100 显示。 -->
+      <div v-if="days.length > 1" class="dt-forecast">
+        <div class="dt-forecast__head">
+          <strong class="dt-forecast__title">负荷与记忆走势</strong>
+          <span class="dt-forecast__legend">
+            <i class="dt-forecast__swatch is-ktl"></i>KTL
+            <i class="dt-forecast__swatch is-lf"></i>LF
+            <i class="dt-forecast__swatch is-retention"></i>记忆保留
+          </span>
+        </div>
+        <svg
+          class="dt-forecast__chart"
+          viewBox="0 0 100 32"
+          preserveAspectRatio="none"
+          role="img"
+          aria-label="KTL、LF 与记忆保留率走势（0–100）"
+        >
+          <line class="dt-forecast__grid" x1="0" y1="16" x2="100" y2="16" />
+          <polyline class="dt-forecast__line is-retention" :points="retentionPoints" />
+          <polyline class="dt-forecast__line is-lf" :points="lfPoints" />
+          <polyline class="dt-forecast__line is-ktl" :points="ktlPoints" />
+        </svg>
+        <span class="dt-forecast__axis">{{ forecastRange }}</span>
+      </div>
+
       <MkEmptyState
         v-if="!days.length"
         compact
@@ -265,18 +291,28 @@ function pageWindow(dir: -1 | 1) {
   load()
 }
 
-/** 空日折叠：一格算「有读数」的判据——节奏/信号/课量/指标/记忆/温故用量/任务/难度调整任一存在 */
+/** 空日折叠：一格算「有读数」的判据——有课量/任务/难度调整/温故用量任一存在。
+ *  2026-12-01：不再把 pacing / metrics / perPath / 信号 / 累计记忆算读数——未来日的
+ *  衰减指标与累计痕迹会让 30 天窗口里每一天都「有内容」，折叠失效、整屏平铺。
+ *  跨日趋势改由上方折线承载。 */
 function dayHasContent(day: DayEntry): boolean {
-  return !!(day.pacing || day.signals.length || day.dayLoad || day.metrics
-    || day.perPath.length > 1 || day.tasks.length || day.difficultyAdjustments.length
-    || day.memory.traceCount || day.reviewQuota.usedLoad > 0)
+  return !!((day.dayLoad?.lessons ?? 0) > 0 || day.tasks.length
+    || day.difficultyAdjustments.length || day.reviewQuota.usedLoad > 0)
 }
-/** 展示用天序：第 0 天恒显（起点锚）；时钟开启时已推进的天恒显（读数为 0 也是事实）；其余只显有读数的 */
+/** 未来日只认真实产出：任务完成、难度调整、当日温故用量。
+ *  未来日的课量/信号/累计记忆仍是投影值，不能当作「这一天发生过事」。 */
+function dayHasActualActivity(day: DayEntry): boolean {
+  return !!(day.tasks.length || day.difficultyAdjustments.length || day.reviewQuota.usedLoad > 0)
+}
+/** 展示用天序：第 0 天恒显（起点锚）；时钟开启时已推进的天恒显（读数为 0 也是事实）；
+ *  未来日只显真实产出；时钟关闭时退化为「有课量/产出」的历史日。 */
 const renderedDays = computed(() => {
   const c = clock.value
-  if (!c) return days.value
+  if (!c) return days.value.filter((day) => day.dayIndex === 0 || dayHasContent(day))
   return days.value.filter(
-    (day) => dayHasContent(day) || day.dayIndex === 0 || (c.enabled && day.dayIndex <= c.dayIndex),
+    (day) => day.dayIndex === 0
+      || (c.enabled && day.dayIndex <= c.dayIndex)
+      || (c.enabled ? dayHasActualActivity(day) : dayHasContent(day)),
   )
 })
 const foldedEntries = computed(() => days.value.filter((day) => !renderedDays.value.includes(day)))
@@ -393,8 +429,41 @@ async function resetClock() {
   }
 }
 
+/** 服务端学习读数内部为 0–10，概览/日程统一换算到 0–100 展示。
+ *  兼容历史数据里已是 0–100 的值（绝对值 >10 视为已是百分制）。 */
+function metricHundred(value: number | null | undefined): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null
+  const hundred = Math.abs(value) > 10 ? value : value * 10
+  return Math.max(-100, Math.min(100, hundred))
+}
+/** 折线点：x 按天序铺满 100 宽，y 把 0–100 映到 32 高（0 在底部）。缺值断开而非补 0。 */
+function linePoints(pick: (day: DayEntry) => number | null): string {
+  const last = Math.max(1, days.value.length - 1)
+  return days.value
+    .map((day, i) => {
+      const value = pick(day)
+      if (value === null) return ''
+      const y = 32 - (Math.max(0, Math.min(100, value)) / 100) * 32
+      return `${((i / last) * 100).toFixed(2)},${y.toFixed(2)}`
+    })
+    .filter(Boolean)
+    .join(' ')
+}
+const ktlPoints = computed(() => linePoints((day) => metricHundred(day.metrics?.ktl)))
+const lfPoints = computed(() => linePoints((day) => metricHundred(day.metrics?.lf)))
+const retentionPoints = computed(() =>
+  linePoints((day) => (day.memory.avgRetention === null ? null : day.memory.avgRetention * 100)),
+)
+const forecastRange = computed(() => {
+  const first = days.value[0]
+  const last = days.value[days.value.length - 1]
+  if (!first || !last) return ''
+  return `第 ${first.dayIndex + 1} 天 → 第 ${last.dayIndex + 1} 天`
+})
+
 function fmt(value: number | null | undefined): string {
-  return typeof value === 'number' ? String(Math.round(value * 100) / 100) : '—'
+  const hundred = metricHundred(value)
+  return hundred === null ? '—' : hundred.toFixed(1)
 }
 function pct(value: number): string {
   return `${Math.round(value * 100)}%`
@@ -501,6 +570,37 @@ watch(
 /* 控件行：次级按钮 + 主按钮（原型 .btn 191-206）的层级落在这里 */
 .dt-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: var(--mk-fs-micro); }
 .dt-auto { display: flex; align-items: center; gap: 4px; font-size: var(--mk-fs-micro); cursor: pointer; }
+
+/* 负荷走势：跨日趋势替代 30 张未来空卡；轴线/图例只做读图辅助，不抢日程格 */
+.dt-forecast {
+  display: grid;
+  gap: 6px;
+  padding: 10px 14px 8px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-xl);
+  background: var(--mk-surface);
+}
+.dt-forecast__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.dt-forecast__title { font-size: var(--mk-fs-micro); color: var(--mk-ink); }
+.dt-forecast__legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+  font-variant-numeric: tabular-nums;
+}
+.dt-forecast__swatch { width: 10px; height: 2px; border-radius: var(--mk-radius-xs); display: inline-block; }
+.dt-forecast__swatch.is-ktl { background: var(--mk-blue); }
+.dt-forecast__swatch.is-lf { background: var(--mk-green); }
+.dt-forecast__swatch.is-retention { background: var(--mk-muted); }
+.dt-forecast__chart { width: 100%; height: 72px; display: block; }
+.dt-forecast__grid { stroke: var(--mk-line); stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
+.dt-forecast__line { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.dt-forecast__line.is-ktl { stroke: var(--mk-blue); }
+.dt-forecast__line.is-lf { stroke: var(--mk-green); }
+.dt-forecast__line.is-retention { stroke: var(--mk-muted); stroke-dasharray: 3 3; }
+.dt-forecast__axis { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-variant-numeric: tabular-nums; }
 
 /* ===== 日程格：原型 .schgrid/.schcell（544-553）=====
    原型 116px 是「一周仿真日程」的窄格；本页每格承载课量/读数/任务明细，

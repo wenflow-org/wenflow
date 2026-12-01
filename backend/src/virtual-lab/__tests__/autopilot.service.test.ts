@@ -2,6 +2,8 @@
 const mockSessionFindUnique = jest.fn()
 const mockSessionFindMany = jest.fn()
 const mockSessionUpdate = jest.fn()
+const mockLeaseFindMany = jest.fn()
+const mockLeaseDeleteMany = jest.fn()
 const mockRunLeasedExclusive = jest.fn(async (_sessionId: string, work: () => Promise<unknown>) => work())
 const mockExecuteSingleStep = jest.fn()
 const mockWaitForPathReady = jest.fn()
@@ -28,6 +30,10 @@ jest.mock('../../config/database', () => ({
       findUnique: (...args: any[]) => mockSessionFindUnique(...args),
       findMany: (...args: any[]) => mockSessionFindMany(...args),
       update: (...args: any[]) => mockSessionUpdate(...args)
+    },
+    virtual_experiment_leases: {
+      findMany: (...args: any[]) => mockLeaseFindMany(...args),
+      deleteMany: (...args: any[]) => mockLeaseDeleteMany(...args)
     },
     $transaction: (fn: any, opts?: any) => mockTransaction(fn, opts)
   }
@@ -68,7 +74,7 @@ jest.mock('../../services/virtual-lab-settings.service', () => ({
   getRuntimeVirtualLabSettings: jest.fn(async () => ({ autopilotConcurrencyLimit: 10 })),
 }))
 
-import { AutopilotService, AutopilotConflictError, AutopilotTerminalError } from '../autopilot.service'
+import { AutopilotService, AutopilotConflictError, AutopilotTerminalError, isRecoverableLearnError } from '../autopilot.service'
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -777,6 +783,76 @@ describe('AutopilotService 全自动模式', () => {
     expect(seen.length).toBeGreaterThan(0)
     for (const asOf of seen) {
       expect(asOf).toBeNull()
+    }
+  })
+})
+describe('isRecoverableLearnError（单课失败的可恢复口径）', () => {
+  it('模拟学习者未返回 reply / learnerState 属瞬时失败，可续跑（与黑盒口径对齐）', () => {
+    expect(isRecoverableLearnError('missing reply')).toBe(true)
+    expect(isRecoverableLearnError('MISSING REPLY')).toBe(true)
+    expect(isRecoverableLearnError('missing learnerState')).toBe(true)
+  })
+
+  it('上游超时 / 网络 / 学习会话未绑定仍可恢复', () => {
+    expect(isRecoverableLearnError('API request timed out after 300000ms')).toBe(true)
+    expect(isRecoverableLearnError('fetch failed')).toBe(true)
+    expect(isRecoverableLearnError('LEARN_CLASSROOM_UNBOUND: 当前 Learn 没有绑定教学会话')).toBe(true)
+  })
+
+  it('非瞬时错误（内容/配置类）不可恢复，避免无限 restart-learning', () => {
+    expect(isRecoverableLearnError('指定任务不存在')).toBe(false)
+    expect(isRecoverableLearnError('学习路径不存在')).toBe(false)
+    expect(isRecoverableLearnError('')).toBe(false)
+  })
+})
+
+describe('clearOrphanedLeases（进程重启残留租约）', () => {
+  const service = new AutopilotService()
+  const staleHb = new Date(Date.now() - 11 * 60_000).toISOString()
+  const freshHb = new Date(Date.now() - 30_000).toISOString()
+  const session = (id: string, status: string, ap: Record<string, unknown>) => ({
+    id,
+    status,
+    stageResults: JSON.stringify({ autopilot: ap })
+  })
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    delete process.env.WENFLOW_ALLOW_MULTI_INSTANCE
+    mockLeaseFindMany.mockResolvedValue([
+      { sessionId: 'stale' }, { sessionId: 'live' }, { sessionId: 'done' }, { sessionId: 'missing' }
+    ])
+    mockSessionFindMany.mockResolvedValue([
+      session('stale', 'running', { status: 'running', heartbeatAt: staleHb }),
+      session('live', 'running', { status: 'running', heartbeatAt: freshHb }),
+      session('done', 'completed', { status: 'completed', heartbeatAt: freshHb })
+    ])
+    mockLeaseDeleteMany.mockResolvedValue({ count: 3 })
+  })
+
+  it('只清「已终态 / 心跳陈旧 / 会话已不存在」的租约，活循环保留', async () => {
+    const cleared = await service.clearOrphanedLeases()
+
+    expect(cleared).toBe(3)
+    expect(mockLeaseDeleteMany).toHaveBeenCalledWith({
+      where: { sessionId: { in: ['stale', 'done', 'missing'] } }
+    })
+  })
+
+  it('没有残留租约 → 零写入', async () => {
+    mockLeaseFindMany.mockResolvedValue([])
+    expect(await service.clearOrphanedLeases()).toBe(0)
+    expect(mockLeaseDeleteMany).not.toHaveBeenCalled()
+  })
+
+  it('多实例调试模式（WENFLOW_ALLOW_MULTI_INSTANCE=1）不清理：别的实例可能合法持有', async () => {
+    process.env.WENFLOW_ALLOW_MULTI_INSTANCE = '1'
+    try {
+      expect(await service.clearOrphanedLeases()).toBe(0)
+      expect(mockLeaseFindMany).not.toHaveBeenCalled()
+      expect(mockLeaseDeleteMany).not.toHaveBeenCalled()
+    } finally {
+      delete process.env.WENFLOW_ALLOW_MULTI_INSTANCE
     }
   })
 })

@@ -1846,13 +1846,25 @@ export async function refreshLiveVirtuals(): Promise<void> {
    「虚拟学习者」列表挂载不重拉——新实例要手动刷新才出现，第一眼读作「创建失败」。
    变更方（CardDeriveDialog）落成即打时间戳，列表挂载时据此单域重拉一次（无轮询）。 */
 const virtualsMutatedAt = ref(0)
+/** 进页软 TTL：列表+KPI 快照超过这个时长，挂载时单域重拉一次。
+ *  boot() 只拉列表不拉统计；页面停留期间自动驾驶仍在推进，太久不刷新会把旧 KPI 当现状。 */
+const VIRTUALS_ENTRY_TTL_MS = 60_000
 /** 变更方调用：虚拟学习者域刚发生过创建（列表数据从此过期） */
 export function markVirtualsMutated(): void {
   virtualsMutatedAt.value = Date.now()
 }
-/** 列表域数据是否早于最近一次变更（挂载方据此决定重拉一次） */
+/** 列表域是否需要重拉：本次变更晚于快照，或快照已超过进页软 TTL（挂载方据此决定重拉一次） */
+export function isVirtualsSnapshotStale(
+  fetchedAt: number,
+  mutatedAt: number,
+  now: number,
+  ttlMs = VIRTUALS_ENTRY_TTL_MS,
+): boolean {
+  const at = fetchedAt || 0
+  return mutatedAt > at || now - at > ttlMs
+}
 export function virtualsStaleAfterMutation(): boolean {
-  return virtualsMutatedAt.value > (liveFetchAt.virtuals || 0)
+  return isVirtualsSnapshotStale(liveFetchAt.virtuals || 0, virtualsMutatedAt.value, Date.now())
 }
 
 async function fetchLiveVirtuals(): Promise<void> {

@@ -162,9 +162,37 @@ describe('recordSessionOutcome：session:outcome 证据补齐（B2 第二步，�
     expect(JSON.parse(pending.payload).fsrsGrade).toBeNull() // 无证据项 grade=null（宁缺勿滥镜像）
   })
 
+  it('同会话已有 outcome 证据：后续回合只更新掌握度，不再累计 extractionCount、不重复落证据', async () => {
+    const createMany = jest.fn(async () => ({ count: 0 }))
+    const findMany = jest.fn(async () => [
+      { id: 'lev_out_sess-9_闭包', evidenceKey: 'session:outcome:闭包' },
+    ])
+    const db = (jest.requireMock('../../../config/database') as any).default
+    db.learner_evidence.createMany = createMany
+    db.learner_evidence.findMany = findMany
+    mockFindUnique.mockResolvedValue({
+      id: 'mt1', userId: 'u1', conceptKey: '闭包', masteryScore: 0.7, stability: 'developing',
+      lastSeenAt: new Date('2026-10-01T00:00:00.000Z'), extractionCount: 5,
+      fsrsStability: 12.5, fsrsDifficulty: 5, fsrsLapses: 0, fsrsReps: 5,
+    })
+    mockUpsert.mockResolvedValue({})
+
+    await memoryTraceService.recordSessionOutcome(
+      'u1',
+      [{ name: '闭包', status: 'mastered', progress: 100 }],
+      'derived', 'accurate', 'path-1', 'sess-9',
+    )
+
+    const args = mockUpsert.mock.calls[0][0]
+    expect(args.update).not.toHaveProperty('extractionCount')
+    expect(createMany).not.toHaveBeenCalled()
+  })
+
   it('已存在证据 id 跳过且不连坐整批（2026-10-13 真机实锤：一条冲突曾让 8 条全丢）', async () => {
     const createMany = jest.fn(async () => ({ count: 1 }))
-    const findMany = jest.fn(async (args: any) => [{ id: args.where.id.in[0] }]) // 第一行已存在
+    const findMany = jest.fn(async () => [
+      { id: 'lev_out_sess-9_闭包', evidenceKey: 'session:outcome:闭包' }, // 第一行已存在
+    ])
     const db = (jest.requireMock('../../../config/database') as any).default
     db.learner_evidence.createMany = createMany
     db.learner_evidence.findMany = findMany

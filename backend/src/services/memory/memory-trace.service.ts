@@ -195,6 +195,12 @@ export interface MemoryTraceInput {
   intervalFactor?: number;
   /** FSRS 复习成绩（Again/Hard/Good/Easy）；提供时走 FSRS-6 DSR 调度，否则走 legacy ACT-R */
   fsrsGrade?: FsrsGradeCode;
+  /**
+   * 是否把本次写入计入 extractionCount（默认 true）。
+   * 教学回合内每轮都会回写同一会话的看板状态；若每轮都 +1，提取次数会变成「回合数」而非
+   * 「被评估/复习过的次数」。按会话去重后的增量写传 false，只更新掌握度与到期时间。
+   */
+  countExtraction?: boolean;
 }
 
 export interface SessionKnowledgeOutcome {
@@ -346,6 +352,7 @@ class MemoryTraceService {
     // 解析成功 → conceptId 必填（create 落 / update 覆盖为最新解析，含增量补全与归并重锚）；
     // 解析失败 → create 落 null（=「未挂靠」，现有列表达）、update 不触碰既有值（不回退为 null）。
     const conceptId = await resolveConceptIdSafe(input.userId, conceptKey, input.pathId ?? null, input.kcId ?? null);
+    const countExtraction = input.countExtraction !== false;
 
     await prisma.memory_traces.upsert({
       where: {
@@ -361,7 +368,7 @@ class MemoryTraceService {
         masteryScore,
         stability,
         lastSeenAt: now,
-        extractionCount: 1,
+        extractionCount: countExtraction ? 1 : 0,
         source: input.source ?? 'derived',
         dueAt,
         fsrsStability,
@@ -376,7 +383,7 @@ class MemoryTraceService {
         masteryScore,
         stability,
         lastSeenAt: now,
-        extractionCount: { increment: 1 },
+        ...(countExtraction ? { extractionCount: { increment: 1 } } : {}),
         source: input.source ?? undefined,
         // 补齐身份：已解析出 conceptId 才覆盖（解析失败时保留原值，不回退为 null）
         ...(conceptId !== null ? { conceptId } : {}),
@@ -426,6 +433,37 @@ class MemoryTraceService {
     let count = 0;
     const at = simulatedNowOr();
     const outcomeEventId = `session-outcome:${userId}:${at.getTime()}:${Math.random().toString(36).slice(2, 8)}`;
+    /* 同一会话的逐回合回写：概念在本会话已有一条 outcome 证据后，后续回合只更新掌握度，
+       不再 +1 extractionCount。否则提取次数等于教学回合数（实测单概念 116 次），
+       与「被评估/复习过多少次」的列语义不符。 */
+    let existingOutcomeRows: Array<{ id: string; evidenceKey: string }> = [];
+    if (sessionId) {
+      const candidateKeys = Array.from(new Set(
+        items
+          .map((item) => (item?.name ? String(item.name).trim() : ''))
+          .filter((key) => key && !isPlaceholderConceptKey(normalizeConceptKey(key)))
+      ));
+      if (candidateKeys.length > 0) {
+        try {
+          existingOutcomeRows = await prisma.learner_evidence.findMany({
+            where: {
+              sessionId,
+              evidenceType: 'session:outcome',
+              evidenceKey: { in: candidateKeys.map((key) => `session:outcome:${key}`) },
+            },
+            select: { id: true, evidenceKey: true },
+          });
+        } catch (error) {
+          logger.warn('[memory-trace] session:outcome 既有证据预查失败（按首次写入处理）', {
+            userId,
+            sessionId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+    }
+    const existingOutcomeIds = new Set(existingOutcomeRows.map((row) => row.id));
+    const existingOutcomeKeys = new Set(existingOutcomeRows.map((row) => row.evidenceKey));
     // 同一调用内同名概念去重（recordExtraction 靠 upsert 幂等；证据的唯一键是 (eventId, evidenceKey)）
     const evidenceRows = new Map<string, {
       id: string; eventId: string; evidenceKey: string; userId: string;
@@ -440,6 +478,8 @@ class MemoryTraceService {
         continue;
       }
       const conceptKey = String(item.name).trim();
+      const evidenceKey = `session:outcome:${conceptKey}`;
+      const alreadyCountedInSession = !!sessionId && existingOutcomeKeys.has(evidenceKey);
       const { masteryScore, stability } = mapKnowledgeStatusToMastery(item.status, item.progress, calibrationBias);
       // 证据门：有证据 → 原生 FSRS 排程；无证据 → 不传 grade（走 recordExtraction 既有无 grade 路径）
       const fsrsGrade = fsrsGradeFromOutcome(item.status, item.progress);
@@ -451,6 +491,8 @@ class MemoryTraceService {
         stability,
         source,
         pathId,
+        // 同会话重复回合只更新掌握度/排程，不再累计“提取次数”
+        countExtraction: !alreadyCountedInSession,
         // #94 写入侧稳定键：看板项带的 kcId 一路带到记录提取（缺失即不写键，回落文本名）
         ...(typeof item.kcId === 'string' && item.kcId.trim() ? { kcId: item.kcId.trim() } : {}),
         // 键存在性即语义：无证据时不写 fsrsGrade 键（undefined 会走 legacy 分支）
@@ -458,9 +500,12 @@ class MemoryTraceService {
       });
       count += 1;
       evidenceRows.set(conceptKey, {
-        id: `lev_out_${at.getTime()}_${conceptKey.slice(0, 32)}_${evidenceRows.size}`,
+        // 有会话时用确定性 id：同一 (会话, 概念) 的后续回合命中已有行，不再堆重复证据
+        id: sessionId
+          ? `lev_out_${sessionId}_${conceptKey}`
+          : `lev_out_${at.getTime()}_${conceptKey.slice(0, 32)}_${evidenceRows.size}`,
         eventId: outcomeEventId,
-        evidenceKey: `session:outcome:${conceptKey}`,
+        evidenceKey,
         userId,
         pathId: pathId ?? null,
         sessionId: sessionId ?? null,
@@ -487,12 +532,18 @@ class MemoryTraceService {
         // createMany 整批失败**（8 条证据静默全丢，只留一条 warn），新概念的证据被旧冲突连坐。
         // 先剔除已存在的 id 再插，保住「已存在=跳过、新证据=落库」的语义。
         const rows = [...evidenceRows.values()];
-        const existing = await prisma.learner_evidence.findMany({
-          where: { id: { in: rows.map((row) => row.id) } },
-          select: { id: true },
-        });
-        const existingIds = new Set(existing.map((row) => row.id));
-        const fresh = rows.filter((row) => !existingIds.has(row.id));
+        let fresh = rows;
+        if (sessionId) {
+          // 预查已覆盖本会话；只保留尚未落过的证据
+          fresh = rows.filter((row) => !existingOutcomeIds.has(row.id) && !existingOutcomeKeys.has(row.evidenceKey));
+        } else {
+          const existing = await prisma.learner_evidence.findMany({
+            where: { id: { in: rows.map((row) => row.id) } },
+            select: { id: true },
+          });
+          const existingIds = new Set(existing.map((row) => row.id));
+          fresh = rows.filter((row) => !existingIds.has(row.id));
+        }
         if (fresh.length > 0) {
           await prisma.learner_evidence.createMany({ data: fresh });
         }

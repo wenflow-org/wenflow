@@ -48,6 +48,7 @@ import {
   parseStoryContextFromStageResults,
   mergeLearnerState,
   resolveStaleTaskRecovery,
+  findNextPendingMilestone,
 } from './simulation.helpers';
 import { decideControlledError } from '../skills/virtual-learner-shared/schemas';
 import { findMisconceptionFor } from '../config/misconception-corpus';
@@ -388,6 +389,81 @@ export async function finalizePathCompletion(ctx: SimulationOrchestrator, sessio
       }
     });
   }
+}
+
+const STAGE_DESIGN_POLL_MS = 15_000;
+const STAGE_DESIGN_MAX_WAIT_MS = 15 * 60_000;
+/** 设计失败后仍给自动重试留窗口（实证：失败后 ~2 分钟由重试 run 补上，故连续 8 次 ×15s 才判死） */
+const STAGE_DESIGN_FAILED_CHECKS = 8;
+
+/**
+ * 等下一阶段任务设计落地（渐进式阶段设计的完成判定配套，2026-12-01 虚拟学习者实证）。
+ *
+ * stage N 最后一个任务结算时，stage N+1 的里程碑只有骨架、任务由后台 stageDesign 异步生成。
+ * 此期间**不能**判路径完成：旧实现只看已落库 subtask，提前把会话写成 completed，后续任务
+ * 生成后再无人推进。本函数按与 path 阶段 waitForPathReady 同口径轮询：
+ *  - 下一个应学阶段已有任务（或已无未完成里程碑）→ ready；
+ *  - stageDesign 连续失败（含自动重试窗口）→ 带真实原因返回失败；
+ *  - 超时 → stage_design_timeout。
+ */
+async function waitForPendingStageTasks(
+  learningPathId: string,
+  sessionId: string,
+  options: { maxWaitMs?: number; pollMs?: number } = {}
+): Promise<{ ready: boolean; error?: string }> {
+  const maxWaitMs = options.maxWaitMs ?? STAGE_DESIGN_MAX_WAIT_MS;
+  const pollMs = options.pollMs ?? STAGE_DESIGN_POLL_MS;
+  const deadline = Date.now() + maxWaitMs;
+  let consecutiveFailures = 0;
+
+  while (Date.now() < deadline) {
+    const path = await prisma.learning_paths.findUnique({
+      where: { id: learningPathId },
+      include: {
+        milestones: {
+          orderBy: { stageNumber: 'asc' },
+          include: { subtasks: { orderBy: { order: 'asc' } } }
+        }
+      }
+    });
+    const pending = findNextPendingMilestone((path?.milestones || []) as SimulationMilestone[]);
+    if (!pending || pending.reason === 'tasks') return { ready: true };
+
+    let stageRun: { status?: string | null; errorMessage?: string | null; errorCode?: string | null } | null = null;
+    try {
+      stageRun = await prisma.path_generation_runs.findFirst({
+        where: { learningPathId, phase: 'stageDesign' },
+        orderBy: { createdAt: 'desc' },
+        select: { status: true, errorMessage: true, errorCode: true }
+      });
+    } catch {
+      stageRun = null;
+    }
+    if (stageRun?.status === 'failed') {
+      consecutiveFailures += 1;
+      if (consecutiveFailures >= STAGE_DESIGN_FAILED_CHECKS) {
+        return {
+          ready: false,
+          error: `stage_design_failed: 阶段 ${pending.milestone.stageNumber} 任务设计失败：${stageRun.errorMessage || stageRun.errorCode || '未知原因'}`
+        };
+      }
+    } else {
+      consecutiveFailures = 0;
+    }
+
+    logger.info('[simulation-coordinator] 等待阶段任务设计落地', {
+      sessionId,
+      learningPathId,
+      stage: pending.milestone.stageNumber,
+      consecutiveFailures
+    });
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
+
+  return {
+    ready: false,
+    error: `stage_design_timeout: 阶段任务在 ${Math.round(maxWaitMs / 60000)} 分钟内未生成`
+  };
 }
 
 /**
@@ -815,6 +891,45 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
           logs
         };
       }
+      // 任务已完成但指针为空（旧版阶段边界提前判完成留下的状态 / 结算后开课中断）：
+      // 必须自己接着开下一课。旧实现直接返回 taskCompleted=true，autopilot 每 1.5s 空转一轮
+      // （2026-12-01 实证：2 分钟推进 89 步、无任何课堂），无进展看门狗也拦不住。
+      if (!learningState.currentTaskId) {
+        const pending = findNextPendingMilestone(milestones);
+        if (pending?.reason === 'tasks') {
+          const nextTask = (pending.milestone.subtasks || []).find((task) => task.status !== 'completed');
+          if (nextTask) {
+            const recoveredStart = await ctx.startLearningPhase(sessionId, { taskId: nextTask.id });
+            if (!recoveredStart.success) {
+              return {
+                success: false,
+                currentTaskStopped: true,
+                logs,
+                error: recoveredStart.error || '恢复下一学习任务失败'
+              };
+            }
+            return {
+              success: true,
+              isPathCompleted: false,
+              taskCompleted: false,
+              currentTaskStopped: false,
+              milestoneProgress: {
+                currentMilestone: milestones.findIndex((m) => m.id === pending.milestone.id) + 1,
+                totalMilestones: milestones.length,
+                currentTask: nextTask.title || null
+              },
+              logs
+            };
+          }
+        }
+        if (pending?.reason === 'design') {
+          const wait = await waitForPendingStageTasks(String(session.learningPathId), sessionId);
+          if (!wait.ready) {
+            return { success: false, currentTaskStopped: true, logs, error: wait.error || '阶段任务设计未就绪' };
+          }
+          return await ctx.executeLearningStep(sessionId, options);
+        }
+      }
       const completedProgress = taskRuntime.taskId
         ? buildProgressAfterTaskCompletion(milestones, taskRuntime.taskId as string)
         : null;
@@ -858,6 +973,16 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
     if (!currentTask) {
       const nextMilestoneIdx = currentMilestoneIdx + 1;
       if (nextMilestoneIdx >= milestones.length) {
+        // 最后一个里程碑的当前任务为空：可能是任务全做完，也可能是下一阶段任务还在后台设计。
+        // 未落地的阶段不能判完成（2026-12-01 实证：提前 completed 后阶段任务再也无人上）。
+        const pending = findNextPendingMilestone(milestones);
+        if (pending?.reason === 'design') {
+          const wait = await waitForPendingStageTasks(String(session.learningPathId), sessionId);
+          if (!wait.ready) {
+            return { success: false, logs, error: wait.error || '阶段任务设计未就绪' };
+          }
+          return await ctx.executeLearningStep(sessionId, options);
+        }
         await ctx.finalizePathCompletion(sessionId, logs);
         await ctx.addSessionLogs(sessionId, logs).catch((logError: unknown) => {
           logger.warn('[simulation-coordinator] 记录学习完成日志失败', {

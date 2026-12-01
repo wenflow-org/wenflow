@@ -295,6 +295,30 @@ export function resolveStaleTaskRecovery(
   return { stale: true, taskId: next?.id ?? null };
 }
 
+/**
+ * 找到「下一个该学」的里程碑：跳过已完成里程碑，返回第一个任务未完成、或任务尚未设计落地的阶段。
+ *
+ * 渐进式阶段设计（task-completion.service 的 triggerNextStageDesign）是 fail-open 的后台任务：
+ * stage N 结算时只保证 stage N+1 的里程碑骨架在，任务会在几十秒后才落库。完成判定若只看
+ * 已落库的 subtask，就会把「骨架阶段、0 任务」当成路径完成——2026-12-01 虚拟学习者实证：
+ * 会话被提前写成 completed，阶段 2 任务生成后再无人推进。
+ * reason='design' 表示该阶段等待任务设计，不能据此判完成。
+ */
+export function findNextPendingMilestone(
+  milestones: SimulationMilestone[]
+): { milestone: SimulationMilestone; reason: 'tasks' | 'design' } | null {
+  const ordered = [...(milestones || [])].sort(
+    (a, b) => Number(a?.stageNumber ?? 0) - Number(b?.stageNumber ?? 0)
+  );
+  for (const milestone of ordered) {
+    if (milestone?.status === 'completed') continue;
+    const tasks = milestone?.subtasks || [];
+    if (tasks.length === 0) return { milestone, reason: 'design' };
+    if (tasks.some((task) => task?.status !== 'completed')) return { milestone, reason: 'tasks' };
+  }
+  return null;
+}
+
 export function buildProgressAfterTaskCompletion(milestones: SimulationMilestone[], completedTaskId: string) {
   const flattenedTasks = milestones.flatMap((milestone: SimulationMilestone, milestoneIdx: number) =>
     (milestone?.subtasks || []).map((task: SimulationTask) => ({ milestone, milestoneIdx, task }))

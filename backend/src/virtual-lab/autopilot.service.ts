@@ -157,6 +157,19 @@ function autopilotStatusForTerminalSession(sessionStatus: string): AutopilotStat
   return 'incomplete'
 }
 
+/**
+ * 单课失败是否属于「上游/模型瞬时问题」，可 restart-learning 续跑。
+ *
+ * 口径与 blackbox runner 的瞬态判定对齐（2026-12-01 虚拟学习者实证）：assisted 侧此前漏了
+ * `missing reply / missing learnerstate`——模拟学习者这一轮没吐出 reply 字段就把整场会话判
+ * `failed`，而同一类失败在黑盒路径是可恢复续跑的。
+ */
+export function isRecoverableLearnError(message: string): boolean {
+  return /provider|timeout|timed out|fetch failed|network|rate.?limit|503|502|budget|invalid json|does not contain valid json|retry|learn_classroom_unbound|missing reply|missing learnerstate/i.test(
+    String(message || '')
+  )
+}
+
 /** stageResults JSON 解析（带类型参数的 safeJsonParse，fallback 缺省空对象） */
 function parseStageResults(value: string | null | undefined): StageResults {
   return safeJsonParse<StageResults>(value, {})
@@ -456,6 +469,49 @@ await this.writeState(sessionId, {
       logger.info('[autopilot] 对账：收敛僵尸自动驾驶状态', { reconciled })
     }
     return reconciled
+  }
+
+  /**
+   * 进程重启后清理残留的会话写租约（2026-12-01 虚拟学习者实证）。
+   *
+   * 崩溃/硬重启不会走 releaseSessionLease：租约行会带着最长 10 分钟的 expiresAt 留在库里，
+   * 新进程拉起同一会话立刻被 409「正在执行其他写操作」挡住（实测重启后第一次 autopilot.start 失败）。
+   *
+   * 安全边界：
+   *  - `WENFLOW_ALLOW_MULTI_INSTANCE=1`（调试放宽单实例断言）时直接跳过——别的实例可能合法持有；
+   *  - 只删「本进程没有在跑」且（会话已终态 / autopilot 非 running / 心跳陈旧）的租约，
+   *    仍在正常推进的循环（心跳新鲜）不会被误抢。单实例模式下本进程启动时 runningSessions 为空，
+   *    上一进程的租约必然满足其中一条。
+   */
+  async clearOrphanedLeases(): Promise<number> {
+    if (process.env.WENFLOW_ALLOW_MULTI_INSTANCE === '1') return 0
+    const leases = await prisma.virtual_experiment_leases.findMany({ select: { sessionId: true } })
+    if (!leases.length) return 0
+    const sessionIds = leases.map((lease) => lease.sessionId)
+    const sessions = await prisma.virtual_sessions.findMany({
+      where: { id: { in: sessionIds } },
+      select: { id: true, status: true, stageResults: true }
+    })
+    const byId = new Map(sessions.map((session) => [session.id, session]))
+    const now = Date.now()
+    const orphaned: string[] = []
+    for (const sessionId of sessionIds) {
+      if (this.runningSessions.has(sessionId) || this.isQueued(sessionId)) continue
+      const session = byId.get(sessionId)
+      if (!session) {
+        orphaned.push(sessionId)
+        continue
+      }
+      const state = AutopilotService.readState(session)
+      const terminal = TERMINAL_STATUSES.has(String(session.status || ''))
+      if (terminal || state.status !== 'running' || isStaleAutopilotRun(state.heartbeatAt, now)) {
+        orphaned.push(sessionId)
+      }
+    }
+    if (!orphaned.length) return 0
+    await prisma.virtual_experiment_leases.deleteMany({ where: { sessionId: { in: orphaned } } })
+    logger.info('[autopilot] 清理进程重启残留的会话租约', { cleared: orphaned.length })
+    return orphaned.length
   }
 
   /** 周期对账（与启动对账同一实现；进程内活跃运行会被自动跳过）。 */
@@ -872,7 +928,7 @@ await this.writeState(sessionId, {
           })
           return
         }
-        const recoverable = /provider|timeout|timed out|fetch failed|network|rate.?limit|503|502|budget|invalid json|does not contain valid json|retry|learn_classroom_unbound/i.test(errMsg)
+        const recoverable = isRecoverableLearnError(errMsg)
         if (!recoverable) {
           await this.writeState(sessionId, {
             status: 'failed',
@@ -1250,7 +1306,7 @@ await this.writeState(sessionId, {
 
       if (!learnResult.success) {
         const errMsg = String(learnResult.error || '').toLowerCase()
-        const recoverable = /provider|timeout|timed out|fetch failed|network|rate.?limit|503|502|budget|invalid json|does not contain valid json|retry|learn_classroom_unbound/i.test(errMsg)
+        const recoverable = isRecoverableLearnError(errMsg)
         if (!recoverable || lessonRecoveries >= AUTOPILOT_LESSON_RECOVERY_LIMIT) {
           await this.writeState(sessionId, {
             status: 'failed',

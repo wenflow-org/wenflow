@@ -237,7 +237,10 @@ export function findTerminalSessions() {
   });
 }
 
-/** 今日虚拟/测试账号调用数（agent_call_logs）；仿真看板核心指标，与总览页真实口径互斥 */
+/** 今日虚拟/测试账号调用数：只计 api-gateway 模型调用行。
+ *  执行日志里一次模型请求会同时落 gateway 汇总行与 skill 明细行；直接 count 全表会把
+ *  同一请求算两遍（实测 914 次模型请求对应 1,715 行）。仿真看板说「调用」时应对齐前者；
+ *  path-agent 的阶段事件不是模型调用，也不计入。 */
 export async function countTodayVirtualAgentCalls(): Promise<number> {
   const virtualIds = (
     await prisma.users.findMany({
@@ -258,7 +261,8 @@ export async function countTodayVirtualAgentCalls(): Promise<number> {
   return prisma.agent_call_logs.count({
     where: {
       calledAt: { gte: today, lt: tomorrow },
-      userId: { in: virtualIds }
+      userId: { in: virtualIds },
+      executionLayer: 'api-gateway'
     }
   });
 }

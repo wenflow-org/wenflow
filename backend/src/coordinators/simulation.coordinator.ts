@@ -1075,6 +1075,7 @@ class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
     learningPathId?: string
   ) {
     await this.assertCurrentSessionLeaseOwned(sessionId);
+    const now = new Date();
     await prisma.virtual_sessions.update({
       where: { id: sessionId },
       data: {
@@ -1082,7 +1083,10 @@ class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
         currentStage: currentStage || undefined,
         goalConversationId: goalConversationId || undefined,
         learningPathId: learningPathId || undefined,
-        updatedAt: new Date()
+        // 终态时间与状态同写：旧实现只写 status，completed 会话的 completedAt 恒为 null
+        // （2026-12-01 虚拟学习者实证：路径已完成但驾驶舱/会话列表没有完成时间）。
+        ...(status === 'completed' ? { completedAt: now } : {}),
+        updatedAt: now
       }
     });
   }

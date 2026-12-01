@@ -99,11 +99,21 @@ export interface AutopilotDriverLine {
  * 运营分不出「在跑」与「在跑但卡住」，也不知道自己在队列第几位（那位信息只在顶栏的
  * 「取消排队（第 N 位）」按钮上，一点就取消了）。
  *
- * 判据全部来自已有字段（status / queuePosition / heartbeatAt），不新增后端契约；
+ * 判据全部来自已有字段（status / queuePosition / heartbeatAt / lastActivityAt），不新增后端契约；
  * `now` 由宿主按轮询节拍传入（纯函数，便于单测）。
+ *
+ * lastActivityAt（会话行 updatedAt）用于长步骤：learn 阶段一个推进步骤可跑十几分钟，心跳只在
+ * 步骤边界刷新，但教学回合的每次写入都会推进会话 updatedAt —— 只看心跳会把正常上课显示成
+ * 「可能卡住」（2026-12-01 虚拟学习者实证）。两者取较新者作为「还在动」的证据。
  */
 export function autopilotDriverLine(
-  ap: { status?: string; queuePosition?: number | null; heartbeatAt?: string | null; stopRequested?: boolean },
+  ap: {
+    status?: string
+    queuePosition?: number | null
+    heartbeatAt?: string | null
+    lastActivityAt?: string | null
+    stopRequested?: boolean
+  },
   now: number
 ): AutopilotDriverLine | null {
   const st = String(ap.status || '')
@@ -118,16 +128,21 @@ export function autopilotDriverLine(
   if (ap.stopRequested === true) {
     return { text: '已请求停止，等待当前回合收口', tone: 'muted', title: '后台会在当前回合结束后停止推进，学习进度保留' }
   }
-  const ageMs = heartbeatAgeMs(ap.heartbeatAt, now)
-  if (ageMs == null) {
+  const activityMs = parseTime(ap.lastActivityAt)
+  const heartbeatMs = parseTime(ap.heartbeatAt)
+  const useActivity = activityMs != null && (heartbeatMs == null || activityMs > heartbeatMs)
+  const reference = useActivity ? activityMs : heartbeatMs
+  if (reference == null) {
     return { text: '自动推进中', tone: 'ok', title: '会话正在被自动驾驶推进。这一轮还没有写回心跳时间' }
   }
-  const text = `自动推进中 · 最后心跳 ${ageText(ageMs)}前`
+  const ageMs = Math.max(0, now - reference)
+  const label = useActivity ? '最近活动' : '最后心跳'
+  const text = `自动推进中 · ${label} ${ageText(ageMs)}前`
   if (ageMs > AUTOPILOT_STALE_MS) {
     return {
       text,
       tone: 'warn',
-      title: `心跳已超过 ${Math.round(AUTOPILOT_STALE_MS / 60000)} 分钟（与后端僵尸阈值同值）：可能卡住，或进程重启后内存里的运行记录已丢，后台一致性核查会把这轮收口`
+      title: `${label}已超过 ${Math.round(AUTOPILOT_STALE_MS / 60000)} 分钟（与后端僵尸阈值同值）：可能卡住，或进程重启后内存里的运行记录已丢，后台一致性核查会把这轮收口`
     }
   }
   return {
@@ -137,10 +152,10 @@ export function autopilotDriverLine(
   }
 }
 
-function heartbeatAgeMs(hb: string | null | undefined, now: number): number | null {
-  if (!hb) return null
-  const t = new Date(hb).getTime()
-  return Number.isFinite(t) ? Math.max(0, now - t) : null
+function parseTime(value: string | null | undefined): number | null {
+  if (!value) return null
+  const t = new Date(value).getTime()
+  return Number.isFinite(t) ? t : null
 }
 
 function ageText(ms: number): string {
