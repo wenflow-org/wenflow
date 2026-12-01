@@ -910,9 +910,8 @@ const trendCols = computed(() => trend.value.map((d) => ({
     minmax(56px, 78px)
     minmax(76px, 100px)
     minmax(62px, 84px)
-    /* 成本表头「预估成本 (USD)」单行放下（下限 86px）：70px 时表头折成两行，
-       与同行其它单行表头高低不齐 */
-    minmax(86px, 104px)
+    /* 成本表头「预估成本 (USD)」单行放下（下限 114px，含排序三角） */
+    minmax(114px, 130px)
     minmax(105px, 1fr);
   align-items: center;
   gap: 10px;
@@ -928,7 +927,7 @@ const trendCols = computed(() => trend.value.map((d) => ({
 .tc-skilltable__head > span:not(:first-child) { text-align: right; }
 /* 2026-11-09 走查：数值列表头可点排序（默认成本降序），caret 紧跟文字右侧。
    用空 <i> 画三角，不向表头 .text() 注入字符，保证表头文案契约（成本 (USD)）不被破坏。 */
-.tc-th--sortable { cursor: pointer; user-select: none; }
+.tc-th--sortable { cursor: pointer; user-select: none; white-space: nowrap; }
 .tc-th--sortable:hover { color: var(--mk-faint); }
 .tc-th__caret {
   display: inline-block;

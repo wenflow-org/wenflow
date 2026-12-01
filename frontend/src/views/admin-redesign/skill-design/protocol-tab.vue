@@ -26,7 +26,7 @@
             <div v-for="(f, i) in readInputs" :key="`${f.ref}-${i}`" class="sdp-crow">
               <span class="mono sdp-crow__name" :title="f.name || f.ref">{{ f.name || '—' }}</span>
               <span class="mk-badge mk-badge--muted" :title="`来源声明：${f.ref || '—'}`">{{ refSourceLabel(f.ref) }}</span>
-              <span class="sdp-crow__desc" :title="f.desc || f.note || ''">{{ f.desc || f.note || f.ref || '—' }}</span>
+              <span class="sdp-crow__desc" :title="cleanDesc(f.desc || f.note || '')">{{ cleanDesc(f.desc || f.note || f.ref || '—') }}</span>
               <span class="mono sdp-crow__type" :title="f.type || '—'">{{ f.type || '—' }}</span>
             </div>
             <p v-if="!readInputs.length" class="mk-empty--line">core YAML 未声明输入（inputs）。</p>
@@ -158,6 +158,9 @@ let coreRequested = false
 
 /** core YAML 的 inputs 声明（来源前缀人话） */
 const readInputs = computed<CoreInput[]>(() => (coreSnap.value?.inputs ?? []) as CoreInput[])
+function cleanDesc(raw: string): string {
+  return raw.replace(/\*\*([^*]+)\*\*/g, '$1')
+}
 function refSourceLabel(ref?: string): string {
   const r = String(ref || '')
   if (r.startsWith('skill:')) return '上游 Skill'

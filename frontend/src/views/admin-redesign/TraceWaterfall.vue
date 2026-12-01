@@ -800,7 +800,7 @@ const ticks = computed(() => {
     非整时（90m）退分——原先 Math.round 会把 90s 与 120s 塌缩成同一个「2m」，
     刻度值与刻度位置失去一一对应。 */
 const fmtTick = (t: number) =>
-  t === 0 ? '0'
+  t === 0 ? '0ms'
     : t >= 3600000 ? (t % 3600000 === 0 ? `${t / 3600000}h` : `${Math.round(t / 60000)}m`)
     : t >= 60000 ? (t % 60000 === 0 ? `${t / 60000}m` : `${Math.round(t / 1000)}s`)
     : t >= 1000 ? `${Math.round(t / 1000)}s`

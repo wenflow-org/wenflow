@@ -171,6 +171,7 @@
             <!-- 入口降级为次要描边按钮（2026-11-07 用户「绿开关紧挨深蓝按钮撞色」）：
                  本页没有「唯一主操作」，实心主色留给真正的主按钮（保存 / 新建）。 -->
             <button v-if="p.id === 'mcp'" type="button" class="mk-btn mk-btn--sm" @click="openToolCreate">新建服务</button>
+            <button v-else-if="p.id === 'decision'" type="button" class="mk-btn mk-btn--sm" @click="goDecisionConfig">模型配置 →</button>
             <button v-else type="button" class="mk-btn mk-btn--sm" @click="openConfig(p)">配置</button>
           </div>
 
@@ -266,7 +267,7 @@
                     rows="3"
                     placeholder="./uploads&#10;./data"
                   ></textarea>
-                  <span class="mk-field__hint">一行一个目录（也可逗号分隔）；未配置白名单时不允许启用。</span>
+                  <span class="mk-field__hint">一行一个目录（也可逗号分隔）。未配置白名单时不允许启用。</span>
                   <span v-if="toolErrors.allowedPaths" class="mk-field__err">{{ toolErrors.allowedPaths }}</span>
                 </label>
                 <label class="mk-field">
@@ -439,6 +440,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch, type Component } from 'vue'
+import { useRouter } from 'vue-router'
 import { Globe, Image as ImageIcon, Scale, Wrench } from 'lucide-vue-next'
 import { dataSource, investigateAgent, liveSkillStatsMap } from './store'
 import { errMsg, liveRefreshSeq, liveSkillStatsRange } from './live'
@@ -454,6 +456,12 @@ import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkSelect from '@/components/mk/MkSelect.vue'
 import MkHint from './MkHint.vue'
 import { toast } from '@/utils/toast'
+
+const router = useRouter()
+
+function goDecisionConfig() {
+  void router?.push({ path: '/admin/system-settings', query: { tab: 'api' } })
+}
 
 /* 独立页（2026-10-19）：原 embedded prop 与 count 上报是给「模型与接入」宿主页签用的，
    页签撤除后一并删除——页头刷新直接调三个加载器。 */

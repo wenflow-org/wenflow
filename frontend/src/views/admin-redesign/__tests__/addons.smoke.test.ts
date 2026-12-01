@@ -13,7 +13,7 @@ import { dataSource } from '../store';
 import { liveRefreshSeq } from '../live';
 import { chooseMkSelect, mkSelectValue } from '@/components/mk/__tests__/mkSelect';
 
-const { mcpListMock, mcpUpdateMock, listMcpToolsMock, pluginListMock, pluginSetMock, pluginConfigMock, pluginSaveMock, pluginProbeMock } = vi.hoisted(() => ({
+const { mcpListMock, mcpUpdateMock, listMcpToolsMock, pluginListMock, pluginSetMock, pluginConfigMock, pluginSaveMock, pluginProbeMock, routerPushMock } = vi.hoisted(() => ({
   mcpListMock: vi.fn(),
   mcpUpdateMock: vi.fn(),
   listMcpToolsMock: vi.fn(),
@@ -21,8 +21,14 @@ const { mcpListMock, mcpUpdateMock, listMcpToolsMock, pluginListMock, pluginSetM
   pluginSetMock: vi.fn(),
   pluginConfigMock: vi.fn(),
   pluginSaveMock: vi.fn(),
-  pluginProbeMock: vi.fn()
+  pluginProbeMock: vi.fn(),
+  routerPushMock: vi.fn()
 }));
+
+vi.mock('vue-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vue-router')>();
+  return { ...actual, useRouter: () => ({ push: routerPushMock }) };
+});
 
 function apiObject(custom?: Record<string, unknown>): Record<string, unknown> {
   return new Proxy(custom || ({} as Record<string, unknown>), {
@@ -237,7 +243,7 @@ describe('Addons 插件页（2026-10-20 定名：原「外挂能力」）', () =
     /* 入口从卡头（与绿开关并排）下移到卡脚，并降为次要描边按钮——
        本页没有唯一主操作，实心主色不在这里和开关抢视觉。 */
     const entries = wrapper.findAll('.ac-cap__foot .mk-btn');
-    expect(entries.map((b) => b.text())).toEqual(['配置', '配置', '配置', '新建服务']);
+    expect(entries.map((b) => b.text())).toEqual(['配置', '模型配置 →', '配置', '新建服务']);
     expect(entries.every((b) => b.classes().includes('mk-btn'))).toBe(true);
     expect(entries.some((b) => b.classes().includes('mk-btn--primary'))).toBe(false);
     expect(wrapper.findAll('.ac-cap__head .mk-btn').length).toBe(0);
@@ -509,82 +515,93 @@ describe('Addons MCP 服务（transport 支持）', () => {
     wrapper.unmount();
   });
 
-  it('决策配置弹窗：字段只给链上 provider，链外的可「加入备用」再配置', async () => {
+  it('决策卡收口单入口：点击「模型配置 →」跳转到系统设置模型与接入页', async () => {
+    routerPushMock.mockClear();
+    const wrapper = await mountLive();
+    const decisionRow = wrapper.findAll('.ac-cap').find((r) => r.text().includes('决策'))!;
+    await decisionRow.find('.mk-btn').trigger('click');
+    await flushPromises();
+    expect(routerPushMock).toHaveBeenCalledWith({ path: '/admin/system-settings', query: { tab: 'api' } });
+    expect(wrapper.find('[role="dialog"][aria-label="插件服务配置"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('服务配置弹窗：字段只给链上 provider，链外的可「加入备用」再配置', async () => {
     pluginConfigMock.mockResolvedValue({
       data: {
         data: {
           plugins: [
             webConfig(),
+            { id: 'decision', label: '决策与核验', channels: [], providers: [] },
             {
-              id: 'decision',
-              label: '决策与核验',
-              channels: [{ id: 'judge', label: '判定', order: ['startlux'] }],
+              id: 'image',
+              label: '生图',
+              channels: [{ id: 'image', label: '生图', order: ['agnes'] }],
               providers: [
-                { id: 'startlux', label: 'StartLux Decision', configured: true, keySource: 'env', keyHint: null, fields: [] },
+                { id: 'agnes', label: 'Agnes', configured: true, keySource: 'env', keyHint: null, fields: [] },
                 { id: 'custom', label: '自建端点', configured: true, keySource: 'db', keyHint: null, fields: [] }
               ]
-            },
-            { id: 'image', label: '生图', channels: [], providers: [] }
+            }
           ]
         }
       }
     });
     const wrapper = await mountLive();
-    const decisionRow = wrapper.findAll('.ac-cap').find((r) => r.text().includes('决策'))!;
-    await decisionRow.find('.mk-btn').trigger('click');
+    const imageRow = wrapper.findAll('.ac-cap').find((r) => r.text().includes('生图'))!;
+    await imageRow.find('.mk-btn').trigger('click');
     await flushPromises();
     // 每次状态变化后重新取：Teleport 子树会重建，旧的 DOMWrapper 会指向已分离的节点
     const dialog = () => wrapper.find('[role="dialog"][aria-label="插件服务配置"]');
     // 链上只有主用：不再把目录里所有 provider 平铺成「都在用」，也不再有「未参与调用」这种负向徽标
     const cards = dialog().findAll('.ac-config-provider');
     expect(cards).toHaveLength(1);
-    expect(cards[0].text()).toContain('StartLux Decision');
+    expect(cards[0].text()).toContain('Agnes');
     expect(dialog().text()).toContain('主用');
     expect(dialog().text()).not.toContain('未参与调用');
     // 链外 provider 仍可加进备用链，加进来后才出现它的字段
     // 2026-10-27 原生 select → MkSelect：按 aria-label 展开并点选 provider
-    expect(mkSelectValue(wrapper as never, '把 provider 加入判定备用')).toBe('');
-    await chooseMkSelect(wrapper as never, '把 provider 加入判定备用', 'custom');
+    expect(mkSelectValue(wrapper as never, '把 provider 加入生图备用')).toBe('');
+    await chooseMkSelect(wrapper as never, '把 provider 加入生图备用', 'custom');
     await flushPromises();
     expect(dialog().findAll('.ac-config-provider')).toHaveLength(2);
     expect(dialog().text()).toContain('备用 1');
     wrapper.unmount();
   });
 
-  /* 联网的顺序 2026-11-04 起内置，这条改用决策通道验证同一套排序机制 */
+  /* 联网的顺序 2026-11-04 起内置，这条改用生图通道验证同一套排序机制 */
   it('优先级可调：上移 / 移出后保存把新顺序一起提交', async () => {
     pluginConfigMock.mockResolvedValue({
       data: {
         data: {
           plugins: [
             webConfig(),
+            { id: 'decision', label: '决策与核验', channels: [], providers: [] },
             {
-              id: 'decision',
-              label: '决策与核验',
-              channels: [{ id: 'judge', label: '判定', order: ['startlux', 'custom'], orderFixed: false }],
+              id: 'image',
+              label: '生图',
+              channels: [{ id: 'image', label: '生图', order: ['agnes', 'custom'], orderFixed: false }],
               providers: [
-                { id: 'startlux', label: 'StartLux Decision', configured: true, keySource: 'env', keyHint: null, fields: [] },
+                { id: 'agnes', label: 'Agnes', configured: true, keySource: 'env', keyHint: null, fields: [] },
                 { id: 'custom', label: '自建端点', configured: true, keySource: 'db', keyHint: null, fields: [] }
               ]
-            },
-            { id: 'image', label: '生图', channels: [], providers: [] }
+            }
           ]
         }
       }
     });
     const wrapper = await mountLive();
-    const decisionRow = wrapper.findAll('.ac-cap').find((r) => r.text().includes('决策'))!;
-    await decisionRow.find('.mk-btn').trigger('click');
+    const imageRow = wrapper.findAll('.ac-cap').find((r) => r.text().includes('生图'))!;
+    await imageRow.find('.mk-btn').trigger('click');
     await flushPromises();
     const dialog = () => wrapper.find('[role="dialog"][aria-label="插件服务配置"]');
     const chain = () => dialog().findAll('.ac-row')[0];
     const names = () => chain().findAll('.ac-prio__name').map((n) => n.text());
     const ops = (label: string) => chain().findAll('.ac-prio__op')
       .filter((b) => b.attributes('aria-label') === label);
-    expect(names()).toEqual(['StartLux Decision', '自建端点']);
+    expect(names()).toEqual(['Agnes', '自建端点']);
     await ops('上移')[1].trigger('click');
     await flushPromises();
-    expect(names()).toEqual(['自建端点', 'StartLux Decision']);
+    expect(names()).toEqual(['自建端点', 'Agnes']);
     await ops('移出链')[1].trigger('click');
     await flushPromises();
     expect(names()).toEqual(['自建端点']);
@@ -594,7 +611,7 @@ describe('Addons MCP 服务（transport 支持）', () => {
     // 只改顺序也要能保存，且把 orders 一起提交
     await dialog().findAll('button').find((b) => b.text() === '保存')!.trigger('click');
     await flushPromises();
-    expect(pluginSaveMock).toHaveBeenCalledWith('decision', {}, { judge: ['custom'] });
+    expect(pluginSaveMock).toHaveBeenCalledWith('image', {}, { image: ['custom'] });
     wrapper.unmount();
   });
 });

@@ -17,6 +17,7 @@ import {
   TooltipComponent,
   LegendComponent,
   TitleComponent,
+  VisualMapComponent,
 } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { EChartsCoreOption } from 'echarts/core'
@@ -24,7 +25,7 @@ import { useIsDark } from '@/composables/useIsDark'
 import { resolveVisualScale } from '@/utils/zoom'
 import { MK_CHART_PALETTES, MK_CHART_THEME, type MkChartPalette } from './chartPalette'
 
-echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, TitleComponent, CanvasRenderer])
+echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, TitleComponent, VisualMapComponent, CanvasRenderer])
 
 /* 注册 admin 图表默认主题：轴/系列未显式指定颜色时落到 palette（chartPalette.ts），
    三页散写的 #8492ab 轴色、#3d7cff 系列色由此收敛为单一来源。 */

@@ -427,7 +427,7 @@
         </div>
         <div>
           <dt>IP</dt>
-          <dd class="mono-id">{{ activeLog.ip || '—' }}</dd>
+          <dd class="mono-id" :title="activeLog.ip || undefined">{{ (activeLog.ip || '').trim() ? ipText(activeLog.ip) : '—' }}</dd>
         </div>
       </dl>
 

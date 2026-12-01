@@ -60,7 +60,7 @@ const props = withDefaults(defineProps<{
   minLength?: number
 }>(), {
   text: '',
-  label: '口径',
+  label: '指标',
   minLength: 24,
 })
 

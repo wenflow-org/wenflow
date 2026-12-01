@@ -44,7 +44,7 @@
                   <td class="mk-num" :title="VARIANT_METRIC_TITLE">{{ variantCallsText(variantBaseline.metrics.calls, fmtDur(variantBaseline.metrics.avgDurationMs)) }}</td>
                   <!-- 操作列留空（2026-10-31 外部评审）：「当前生效」是状态不是操作，
                        基线徽章已表达，不再在操作列复读 -->
-                  <td><span class="mk-na">—</span></td>
+                  <td class="mk-th--right"><span class="mk-na">—</span></td>
                 </tr>
                 <tr v-for="v in variantArms" :key="v.id">
                   <td><span class="mk-badge">{{ v.variant }}</span></td>
@@ -103,7 +103,7 @@
                  操作列空表头，行高 34px 低于 40px 下限）——同页三张表统一语汇 -->
             <table class="mk-table">
               <thead>
-                <tr><th scope="col">版本</th><th scope="col" title="核心文件哈希值">核心哈希</th><th scope="col" title="该版本编译自核心文件的第几个已发布内容。克隆 / 同源版本会同号">核心版本</th><th scope="col">状态</th><th scope="col">发布者</th><th scope="col" class="mk-th--right mk-col--actions-wide">操作</th></tr>
+                <tr><th scope="col">版本</th><th scope="col" title="核心文件哈希值">核心哈希</th><th scope="col" title="对应核心文件的发布版本号。克隆 / 同源版本会同号">核心版本</th><th scope="col">状态</th><th scope="col">发布者</th><th scope="col" class="mk-th--right mk-col--actions-wide">操作</th></tr>
               </thead>
               <tbody>
                 <tr v-for="v in coreVersions" :key="v.version" :class="{ 'sdp-pw__table-active': v.status === 'ACTIVE' }">

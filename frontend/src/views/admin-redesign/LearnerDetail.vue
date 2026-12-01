@@ -580,7 +580,7 @@
         </div>
         <div class="ld-sigbody">
           <div class="ld-sig-sec">
-            <h4 class="ld-sig-sec__h" :title="SIG_TIER_NOTE">概念信号<MkHint :text="SIG_TIER_NOTE" label="概念信号口径" /></h4>
+            <h4 class="ld-sig-sec__h" :title="SIG_TIER_NOTE">概念信号<MkHint :text="SIG_TIER_NOTE" label="概念信号" /></h4>
             <!-- 2026-11-11 走查 P1：原三列栅格把「已掌握 0 / 记忆偏弱 0」撑成两条空列，
                  12 枚「进行中」药丸挤在中间列。改为按状态分组：正在发生的「进行中」独占一行、
                  其余有内容的状态等宽并排；0 状态收成一枚紧凑读数（保留 0，不再占整列空位）。 -->
@@ -784,7 +784,7 @@
               :title="EVIDENCE_CONCLUSION_TITLE"
             >
               学习事件 {{ evidence.length }} 条（教学 + 目标 / 路径），其中
-              {{ evidence.filter((e) => evidenceLowConfidence(e.score) && !isDomainEvidence(e.title)).length }} 条置信度低于 50%。<MkHint :text="EVIDENCE_CONCLUSION_TITLE" label="学习事件口径" />
+              {{ evidence.filter((e) => evidenceLowConfidence(e.score) && !isDomainEvidence(e.title)).length }} 条置信度低于 50%。<MkHint :text="EVIDENCE_CONCLUSION_TITLE" label="学习事件" />
             </p>
             <div class="ld-ev-scroll">
               <!-- 明细常驻（2026-10-11 用户走查「折叠干嘛」）：监控窗改内滚后折叠失去职责——
@@ -796,7 +796,7 @@
                 <span
                   class="ld-calib__head ld-ev-listhead"
                   :title="EVIDENCE_LIST_TITLE"
-                >事件时间线 · 最近 {{ evidence.length }} 条<MkHint :text="EVIDENCE_LIST_TITLE" label="事件时间线口径" /></span>
+                >事件时间线 · 最近 {{ evidence.length }} 条<MkHint :text="EVIDENCE_LIST_TITLE" label="事件时间线" /></span>
                 <div class="ld-evidence">
                 <div
                   v-for="(e, i) in evidence"
@@ -900,7 +900,7 @@
         <section v-if="conceptStats.length" class="mk-card ld-ev-density">
           <div class="mk-card__head">
             <h3 class="mk-card__title">概念证据密度</h3>
-            <MkHint :text="MASTERY_TOOLTIP" label="概念证据密度口径" />
+            <MkHint :text="MASTERY_TOOLTIP" label="概念证据密度" />
             <!-- 2026-10-23 用户「这文案为什么还在」：条长/颜色的读法由图本身与行尾「N 条」表达，卡头不再写图例 -->
             <!-- 2026-11-11 P2：概念信号档位/概念 pill 点选后就地筛选本表，工具行给出当前筛选与清除入口 -->
           </div>
