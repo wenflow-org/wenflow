@@ -51,9 +51,9 @@ describe('A 项：产出与练习动作必须纯文本可完成、平台可观�
     expect(CORE_TEXT).not.toContain('做给我看');
   });
 
-  it('编译产物 md：规则 15 逐字携带新禁令', () => {
+  it('编译产物 md：文本为主规则逐字携带新禁令（编号随新增规则顺延，不锁死数字）', () => {
     const line = MD.split('\n').find((l) => l.includes('当前课堂以**文本为主**')) || '';
-    expect(line.trimStart().startsWith('18.')).toBe(true);
+    expect(/^\d+\./.test(line.trimStart())).toBe(true);
     expect(line).toContain('不得布置离线物理动作');
     expect(line).toContain('对着镜子念一遍');
     expect(line).toContain('平台观测不到');

@@ -21,10 +21,12 @@ describe('teaching-turn 契约收口', () => {
   const rules = rulesOf('teaching-turn');
 
   it('看图指代只由 boardContext 决定，不再保留“文本自足是有条件的”旧分叉', () => {
-    const rule15 = rules[17]; // 2026-11-23 再增 2 条条件规则（studentLinkMaterial/linkStatus）→ 编号 16→18，索引 15→17
-    expect(rule15).toContain('boardContext');
-    expect(rule15).toContain('文本自足与看图指代');
-    expect(rule15).not.toContain('文本自足是有条件的');
+    /* 按内容定位，不锁下标：2026-12-01 ce73ab07 在教学前置校验里新增 4 条条件规则，
+       原 rules[17] 从「文本为主」漂到「emotionalDistress」，按下标取会静默测错规则。 */
+    const rule = rules.find((r) => r.includes('文本自足与看图指代'));
+    expect(rule).toBeTruthy();
+    expect(rule).toContain('boardContext');
+    expect(rule).not.toContain('文本自足是有条件的');
   });
 
   it('完成候选不再要求“无提示独立完成”', () => {
