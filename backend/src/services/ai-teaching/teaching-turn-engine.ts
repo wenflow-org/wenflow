@@ -2167,9 +2167,13 @@ export async function processStudentMessage(
       });
     }
 
-    /* 学生可见图面最后一道硬闸：未揭晓遮答案/结论，揭晓回合放行；0ms，不调模型。 */
-    const answerSource: BoardAnswerSource | null = checkpointCandidate ?? pendingBeforeTurn ?? null;
-    const answersRevealed = !checkpointCandidate && options.checkpointJudgement?.passed === true;
+    /* 学生可见图面最后一道硬闸：未揭晓遮答案/结论，揭晓回合放行；0ms，不调模型。
+       以实际下发的检查点（抑制后）为准，避免被抑制的假检查点锁死本轮答对后的白板揭晓。 */
+    const emittedCheckpointSource: BoardAnswerSource | null = checkpointEmittedThisTurn
+      ? (teachingState.pendingCheckpoint ?? checkpointCandidate ?? null)
+      : null;
+    const answerSource: BoardAnswerSource | null = emittedCheckpointSource ?? pendingBeforeTurn ?? null;
+    const answersRevealed = !checkpointEmittedThisTurn && options.checkpointJudgement?.passed === true;
     if (answerSource && !answersRevealed) {
       const guarded = applyTurnFigureAnswerGate({
         board: boardForTurn,
@@ -2179,6 +2183,7 @@ export async function processStudentMessage(
       boardForTurn = guarded.board;
       if (guarded.figures) assistantMessage.figures = guarded.figures;
     }
+    const visibleBoard = studentVisibleBoard(boardForTurn, { answerSource, revealAnswers: answersRevealed });
     const baseResult = {
     analysis: teachingOutput.analysis,
     aiResponse: teachingOutput.reply,
@@ -2188,9 +2193,7 @@ export async function processStudentMessage(
     // 位置线图（Scope B）：结构化数值域下行，前端确定性渲染成 SVG
     ...(assistantMessage.figures?.length ? { figures: assistantMessage.figures } : {}),
     // 持久白板的学生可见面：本轮没重发 figure 时，学习者屏幕上仍然有这块板
-    ...(studentVisibleBoard(boardForTurn, { answerSource, revealAnswers: answersRevealed })
-      ? { board: studentVisibleBoard(boardForTurn, { answerSource, revealAnswers: answersRevealed }) }
-      : {}),
+    ...(visibleBoard ? { board: visibleBoard } : {}),
     // 教师补充材料卡片（批次 E）：本轮晋升成功时随消息下发（前端渲染卡片，点开看章节）；
     // 同轮同步复调成功时挂融合用的同一份 payload（2026-11-23——此前 sync 模式不发卡）
     ...(supplementPromotion.payload

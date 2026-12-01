@@ -42,6 +42,7 @@ export interface SessionMetricsInput {
   lssScore?: number;            // 可选：主观LSS评分
   subjectiveDifficulty?: number; // 1-10 主观难度
   completed: boolean;           // 是否完成任务
+  taskType?: string;            // 任务类型（可选，透传给 calculateLSS）
   notes?: string;
   timestamp?: Date;
 }
@@ -137,27 +138,23 @@ export async function updateLearningMetrics(
   input: SessionMetricsInput
 ): Promise<LearningStateMetrics> {
   try {
-    const lssScore = input.lssScore ??
-      calculateLSS(
-        input.completed,
-        input.subjectiveDifficulty,
-        input.durationMinutes
-      );
+    const calculatedLss = input.lssScore === undefined
+      ? calculateLSS(
+          input.completed,
+          input.subjectiveDifficulty,
+          input.durationMinutes,
+          input.taskType,
+        )
+      : null;
     const sourceKey = input.taskId ? `task-completion:${input.taskId}` : undefined;
     const asOf = input.timestamp || simulatedNowOr();
     const committedMetrics = await learningStateService.commitDerivedDisplayMetrics(input.userId, async previousMetrics => {
-      // 量纲修复（2026-09-16）：这个回调的输出契约是 **display 刻度**（commitDisplayMetrics 会
-      // 用 displayTenScaleToInternal 除以 10 落库）。此前这里同时混了两套刻度：
-      //   ① `lss10 = lssScore / 10`（0-100 私有公式时代的遗留除法，而 calculateLSS 已 clamp 0-10）
-      //   ② `prev = toDisplayMetrics(previousMetrics)`（0-100）却与 0-1 的 lss10 一起做 EWMA
-      // 结果线上出现 lss=0.4 / ktl≈1 / lf≈1 / lsb≈0 的"毫无压力"状态，而消费侧阈值按 0-10 写
-      // （lf≥6 判疲劳、ktl≥6 判可加速），导致 20 人中 17 人的难度/节奏自适应静默失效
-      // （审计：src/scripts/audit-learning-metrics-scale.ts）。
-      // 现在：入参用 toInternalTenScale 收敛到 0-10（兼容 0-10 / 0-100 两种 caller 口径），
-      // 再 ×10 进入 display 契约；EWMA 全程在 display 刻度上做。
-      const lss10 = toInternalTenScale(lssScore);
-      // 刻度转换只能走这两个命名函数（品牌类型保证：普通 number 塞不进 display 契约）
-      const lssDisplay = internalTenToDisplay(lss10);
+      // calculateLSS() 本身返回 0–100 display 刻度；若把它塞进 toInternalTenScale(>10 ? /10 : 原值)，
+      // 当 completed=true 且 subjectiveDifficulty=1 时返回 8（8 <= 10）会被误判为 0–10 刻度从而放大 10 倍成 80/100！
+      // 因此仅外部显式传入 input.lssScore 时走 toInternalTenScale 兼容，calculateLSS 结果直接作为 display 刻度。
+      const lssDisplay = input.lssScore !== undefined
+        ? internalTenToDisplay(toInternalTenScale(input.lssScore))
+        : asDisplayHundred(calculatedLss!);
       const prev = previousMetrics ? learningStateService.toDisplayMetrics(previousMetrics) : null;
       const ktl = asDisplayHundred(prev?.ktl != null ? prev.ktl * KTL_EWMA_LAMBDA + lssDisplay * (1 - KTL_EWMA_LAMBDA) : lssDisplay * 0.5);
       const lf = asDisplayHundred(prev?.lf != null ? prev.lf * LF_EWMA_LAMBDA + lssDisplay * (1 - LF_EWMA_LAMBDA) : lssDisplay * 0.3);

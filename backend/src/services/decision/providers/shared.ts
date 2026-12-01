@@ -20,6 +20,8 @@ export interface PostOptions {
   model?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
+  /** 自建决策端点常部署在 VPC/内网，允许放开私网策略（默认仍按 public-only 处理） */
+  allowPrivateNetwork?: boolean;
   /**
    * 问题文本的字段名。SystemOne 的常见实现用 `question`，StartLux 只接受
    * `instructions`（传 `question` 会 400 unknown field）；后者把 question 文案并入
@@ -80,7 +82,7 @@ export async function postDecision(
       },
       timeoutMs: options.timeoutMs,
       maxResponseBytes: MAX_RESPONSE_BYTES,
-      privateNetworkPolicy: 'public-only',
+      privateNetworkPolicy: options.allowPrivateNetwork ? 'runtime' : 'public-only',
       signal: options.signal,
     });
   } catch (error) {

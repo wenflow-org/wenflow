@@ -178,8 +178,9 @@ function getPromptFilePaths(promptsDir: string): string[] {
     .filter((entry) => entry.isFile()
       && /\.md$/i.test(entry.name)
       && !entry.name.startsWith('_')
-      // agent-snapshots.md 是自动生成的沙盘说明书（非 prompt 源），排除防止误入 agent_prompts
-      && entry.name !== 'agent-snapshots.md')
+      // agent-snapshots.md 与 AGENTS_SELF_INTRO.md 是自动生成的说明书/手册（非 prompt 源），排除防止误入 agent_prompts
+      && entry.name !== 'agent-snapshots.md'
+      && entry.name !== 'AGENTS_SELF_INTRO.md')
     .map((entry) => path.join(promptsDir, entry.name));
 }
 

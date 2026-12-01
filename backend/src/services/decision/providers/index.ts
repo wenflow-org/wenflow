@@ -30,9 +30,14 @@ export function createDecisionProviders(): Record<DecisionProviderId, DecisionPr
  * decision 不做链式降级：新配置可用时只返回选中的那一家。
  */
 export function resolveDecisionProviderOrder(): DecisionProviderId[] {
-  const infra = getInfraModelConfigSync().decision;
+  const runtime = getInfraModelConfigSync();
+  const infra = runtime.decision;
   if (infra.endpoint && (infra.provider === 'custom' || infra.apiKey)) {
     return [infra.provider === 'custom' ? 'custom' : 'startlux'];
+  }
+  // 一旦新配置已落库（source === 'db'），禁止回退读取旧 pluginProviders，避免清空新 key 后复活旧端点。
+  if (runtime.source === 'db') {
+    return [];
   }
   const configured = readPluginChannelOrder('decision', 'decision').filter(
     (id): id is DecisionProviderId => IMPLEMENTED_DECISION_PROVIDERS.includes(id as DecisionProviderId)

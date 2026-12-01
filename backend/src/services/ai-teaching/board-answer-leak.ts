@@ -144,15 +144,20 @@ export function protectFigureAgainstAnswers<T extends { spec?: unknown }>(
   options: ProtectOptions = {},
 ): ProtectedFigure<T> {
   const beforeReveal = options.beforeReveal !== false;
-  if (!beforeReveal) return { figure, masked: [] };
-  const fragments = collectAnswerFragments(source);
-  if (!fragments.length || !figure?.spec || typeof figure.spec !== 'object') {
+  if (!beforeReveal || !figure?.spec || typeof figure.spec !== 'object') {
     return { figure, masked: [] };
   }
-  const leaks = findAnswerLeaks(figure.spec, fragments);
-  if (!leaks.length) return { figure, masked: [] };
+  const baseSpec = stripConclusionFields(figure.spec as Record<string, unknown>);
+  const fragments = collectAnswerFragments(source);
+  const leaks = fragments.length ? findAnswerLeaks(baseSpec, fragments) : [];
+  if (!leaks.length) {
+    return {
+      figure: { ...figure, spec: baseSpec },
+      masked: [],
+    };
+  }
   const leaksByPath = new Map(leaks.map((leak) => [leak.path, leak]));
-  const spec = rebuildWithoutLeaks(figure.spec, leaksByPath) as Record<string, unknown>;
+  const spec = rebuildWithoutLeaks(baseSpec, leaksByPath) as Record<string, unknown>;
   return {
     figure: { ...figure, spec: stripConclusionFields(spec) },
     masked: leaks,

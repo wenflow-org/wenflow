@@ -79,6 +79,7 @@ export class CustomDecisionProvider implements DecisionProvider {
         model: request.model || this.config.model || undefined,
         timeoutMs: options.timeoutMs,
         signal: options.signal,
+        allowPrivateNetwork: true,
       },
       request
     );

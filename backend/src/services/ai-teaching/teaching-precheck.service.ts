@@ -333,9 +333,15 @@ export async function resolveTeachingPrecheckForTurn(input: {
   const inputChars = lastLearnerMessage ? String(lastLearnerMessage).length : 0;
   const pending = runTeachingPrecheckForTurn(input);
   if (mode === 'shadow') {
-    void pending.then((value) => {
-      if (value) recordPrecheckTelemetry(value, mode, inputChars);
-    });
+    void pending
+      .then((value) => {
+        if (value) recordPrecheckTelemetry(value, mode, inputChars);
+      })
+      .catch((error) => {
+        logger.warn('[teaching-precheck] shadow 判定异常', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
     return null;
   }
   const value = await pending;

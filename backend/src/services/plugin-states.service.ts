@@ -34,6 +34,11 @@ function normalize(raw: unknown): PluginStates {
 
 let cache: { at: number; states: PluginStates } | null = null;
 
+/** 同步读取最近一次缓存的插件开关状态（未水合时按默认启用处理）。 */
+export function isPluginEnabledSync(id: PluginId): boolean {
+  return cache?.states[id] ?? true;
+}
+
 export async function getPluginStates(): Promise<PluginStates> {
   if (cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.states;
   try {

@@ -109,6 +109,33 @@ describe('updateLearningMetrics：LSS 不再被多除一个 10', () => {
     expect(result.ktl).toBeCloseTo(50 * 0.95 + 40 * 0.05, 5);
     expect(result.lf).toBeCloseTo(50 * 0.7 + 40 * 0.30, 5);
   });
+
+  it('subjectiveDifficulty=1（计算值 8）不再被 toInternalTenScale 误放大 10 倍成 80，保持单调性', async () => {
+    const captureFor = async (subjectiveDifficulty: number) => {
+      jest.restoreAllMocks();
+      let captured: ((prev: any) => any) | null = null;
+      jest.spyOn(learningStateService, 'commitDerivedDisplayMetrics').mockImplementation((async (_uid: string, fn: any) => {
+        captured = fn;
+        return { lss: 1, ktl: 1, lf: 1, lsb: 0, timestamp: new Date() } as any;
+      }) as any);
+      await updateLearningMetrics({
+        userId: 'u1',
+        taskId: `t-diff-${subjectiveDifficulty}`,
+        durationMinutes: 10,
+        completed: true,
+        subjectiveDifficulty,
+      });
+      return (await captured!(null)).lss as number;
+    };
+    const lss1 = await captureFor(1);
+    const lss2 = await captureFor(2);
+    const lss9 = await captureFor(9);
+    expect(lss1).toBe(8);
+    expect(lss2).toBe(16);
+    expect(lss9).toBe(72);
+    expect(lss1).toBeLessThan(lss2);
+    expect(lss2).toBeLessThan(lss9);
+  });
 });
 
 describe('EWMA 前值按路径隔离（路径之间不互相污染）', () => {

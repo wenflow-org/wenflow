@@ -13,6 +13,7 @@
 
 import { logger } from '../../utils/logger';
 import { getInfraModelConfigSync } from '../embedding/infra-config.service';
+import { getPluginStates, isPluginEnabledSync } from '../plugin-states.service';
 import {
   DecisionError,
   type DecisionCallOptions,
@@ -23,7 +24,7 @@ import {
 import { createDecisionProviders, resolveDecisionProviderOrder } from './providers';
 
 export function isDecisionEnabled(): boolean {
-  return process.env.DECISION_DISABLED !== '1';
+  return process.env.DECISION_DISABLED !== '1' && isPluginEnabledSync('decision');
 }
 
 /** 至少有一个 provider 具备凭证；调用方可用它做「没配就跳过」的短路判断。 */
@@ -49,8 +50,12 @@ export async function decide(
   request: DecisionRequest,
   options: DecisionCallOptions = {}
 ): Promise<DecisionResponse> {
-  if (!isDecisionEnabled()) {
+  if (process.env.DECISION_DISABLED === '1') {
     throw new DecisionError('DECISION_DISABLED', '决策能力已停用（DECISION_DISABLED=1）');
+  }
+  const pluginStates = await getPluginStates();
+  if (!pluginStates.decision) {
+    throw new DecisionError('DECISION_DISABLED', '决策插件已停用');
   }
   const normalized = normalizeRequest(request);
   const providers = createDecisionProviders();

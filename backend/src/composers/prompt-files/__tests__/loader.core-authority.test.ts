@@ -80,9 +80,9 @@ describe('scanAuthoritativePromptFiles', () => {
       expect(agentIds).toContain(id);
     }
     expect(agentIds).toContain('skill:teaching-board-design');
-    // 删除产物后，权威集合 = core 编译 + 仅存的两份无 core 源静态文件；不接受其它成员
+    // 删除产物后，权威集合 = core 编译 + 仅存的无 core 源静态文件（排除 AGENTS_SELF_INTRO 手册）
     const nonCoreIds = agentIds.filter((id) => !coreIds.includes(id));
-    expect([...nonCoreIds].sort()).toEqual(['AGENTS_SELF_INTRO', 'skill:teaching-board-design']);
+    expect([...nonCoreIds].sort()).toEqual(['skill:teaching-board-design']);
     // 盘上已无 skill.*.md 产物（除 board-design 这份无 core 源的遗留文件）
     const leftoverArtifacts = scanPromptFiles(PROMPTS_DIR).files
       .map((file) => file.agentId)
