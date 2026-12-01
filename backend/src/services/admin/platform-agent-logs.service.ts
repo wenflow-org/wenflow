@@ -52,6 +52,8 @@ export async function fetchAgentLogRows(params: {
       // 错误类别列（2026-10-05）：/agents/logs 列表需回传派生的错误类别，供错误摘要条
       // 的类别 chip 聚合与下钻查询值同源（此前漏选，前端只能把整列兜底成「其他」）
       errorCategory: true,
+      // 决策模型分诊兜底（2026-10-21）：派生类别在启发式落 internal 时采用该列
+      triageCategory: true,
       traceId: true,
       durationMs: true,
       calledAt: true,

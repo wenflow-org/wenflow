@@ -27,12 +27,34 @@ export const isTimeoutLog = (log: { errorCode?: string | null; errorCategory?: s
  * - 现代 gateway 行带 errorCategory 列 → 直接采用；
  * - 老平台/skill 行 errorCategory 为空 → 由 errorCode/error 文本启发式归并
  *   （CALLER_ABORTED/取消 → caller_abort；超时信号 → provider_timeout；限流信号 → rate_limit；其余 → internal）。
+ * - 决策模型分诊兜底（2026-10-21，T5 补测 PASS 后落库）：启发式落到 internal 的行若带
+ *   triageCategory（log-triage.service 按签名批量过 jev 的产出），采用之——T5 实测 78 例
+ *   一致率 100%、把 internal 桶分出 rate_limit/provider_http/protocol（增量 29.2%）。
  * 与 buildErrorCategoryWhere（/agents/logs 筛选）同源，保证「归因计数 ↔ 日志列表」闭环一致。
+ *
+ * 优先级：网关 errorCategory（现代行，权威）→ 词面启发式（abort/timeout/rate 三类，
+ * T5 实测与 jev 全一致，不被分诊覆盖）→ triageCategory（合法词表内）→ internal。
  */
+export const TRIAGE_CATEGORIES = [
+  'caller_abort',
+  'security',
+  'configuration',
+  'authentication',
+  'quota',
+  'rate_limit',
+  'network',
+  'provider_timeout',
+  'provider_http',
+  'protocol',
+  'internal',
+] as const;
+
 export function classifyFailureCategory(row: {
   errorCategory: string | null;
   errorCode: string | null;
   error: string | null;
+  /** 决策模型分诊兜底类目（triageCategory 列）；仅当启发式落 internal 时被采用 */
+  triageCategory?: string | null;
 }): string {
   const category = String(row.errorCategory || '').toLowerCase();
   if (category) return category;
@@ -43,6 +65,8 @@ export function classifyFailureCategory(row: {
   if (code.includes('RATE') || code.includes('429') || text.includes('rate limit') || text.includes('throttl')) {
     return 'rate_limit';
   }
+  const triage = String(row.triageCategory || '').toLowerCase();
+  if (triage && (TRIAGE_CATEGORIES as readonly string[]).includes(triage)) return triage;
   return 'internal';
 }
 
@@ -75,7 +99,10 @@ const TIMEOUT_CONDITION = {
 /**
  * /agents/logs 的 errorCategory 筛选条件：列值精确匹配 + errorCategory 为空行的
  * 启发式归并（与 classifyFailureCategory 同口径，纯函数便于单测）。
- * 未知类别 → 仅精确匹配。
+ * 决策模型分诊兜底（2026-10-21）：triageCategory 臂与分类优先级逐字镜像——
+ * 词面启发式信号（abort/timeout/rate）优先于 triage，故 triage 臂必须排除三信号；
+ * internal 额外排除已被分诊改判的行（triage 有值且 ≠ internal）。
+ * 未知类别 → 仅精确匹配 + triage 臂（分诊可产出词表内任意类目，如 security/quota）。
  */
 export function buildErrorCategoryWhere(category: string): { OR: Record<string, unknown>[] } | null {
   const cat = String(category || '').toLowerCase();
@@ -87,9 +114,22 @@ export function buildErrorCategoryWhere(category: string): { OR: Record<string, 
     extra.push({ errorCategory: null, ...TIMEOUT_CONDITION });
   } else if (cat === 'rate_limit') {
     extra.push({ errorCategory: null, ...RATE_LIMIT_CONDITION });
-  } else if (cat === 'internal') {
+  }
+  // triage 兜底臂：启发式未接管的空类别行（镜像 classifyFailureCategory 的优先级）
+  if (cat === 'internal') {
     extra.push({
       errorCategory: null,
+      AND: [
+        { NOT: CALLER_ABORT_CONDITION },
+        { NOT: TIMEOUT_CONDITION },
+        { NOT: RATE_LIMIT_CONDITION },
+        { OR: [{ triageCategory: null }, { triageCategory: 'internal' }] },
+      ],
+    });
+  } else {
+    extra.push({
+      errorCategory: null,
+      triageCategory: cat,
       AND: [
         { NOT: CALLER_ABORT_CONDITION },
         { NOT: TIMEOUT_CONDITION },

@@ -153,6 +153,23 @@ describe('classifyFailureCategory（调用级失败归因分类）', () => {
     expect(classifyFailureCategory({ errorCategory: null, errorCode: 'SKILL_EXECUTION_FAILED', error: 'boom' })).toBe('internal');
     expect(classifyFailureCategory({ errorCategory: null, errorCode: null, error: null })).toBe('internal');
   });
+
+  it('triage 兜底（2026-10-21）：启发式落 internal 的行采用 triageCategory', () => {
+    expect(classifyFailureCategory({ errorCategory: null, errorCode: 'RETRY_BUDGET_EXHAUSTED', error: 'attempts exhausted', triageCategory: 'provider_http' })).toBe('provider_http');
+    expect(classifyFailureCategory({ errorCategory: null, errorCode: null, error: 'bad json', triageCategory: 'protocol' })).toBe('protocol');
+  });
+
+  it('triage 不覆盖启发式三类（T5 实测与 jev 全一致），也不覆盖网关列', () => {
+    expect(classifyFailureCategory({ errorCategory: null, errorCode: 'ETIMEDOUT', error: null, triageCategory: 'rate_limit' })).toBe('provider_timeout');
+    expect(classifyFailureCategory({ errorCategory: null, errorCode: 'CALLER_ABORTED', error: null, triageCategory: 'rate_limit' })).toBe('caller_abort');
+    expect(classifyFailureCategory({ errorCategory: 'network', errorCode: null, error: null, triageCategory: 'rate_limit' })).toBe('network');
+  });
+
+  it('triage 非法值/大小写归一：合法词表内小写采用，词表外忽略', () => {
+    expect(classifyFailureCategory({ errorCategory: null, errorCode: null, error: null, triageCategory: 'PROTOCOL' })).toBe('protocol');
+    expect(classifyFailureCategory({ errorCategory: null, errorCode: null, error: null, triageCategory: 'made_up' })).toBe('internal');
+    expect(classifyFailureCategory({ errorCategory: null, errorCode: null, error: null, triageCategory: null })).toBe('internal');
+  });
 });
 
 describe('buildErrorCategoryWhere（/agents/logs 类别筛选，与归因同口径）', () => {
@@ -161,14 +178,15 @@ describe('buildErrorCategoryWhere（/agents/logs 类别筛选，与归因同口�
     expect(buildErrorCategoryWhere(null as any)).toBeNull();
   });
 
-  it('caller_abort → 列值 OR 空类别启发式', () => {
+  it('caller_abort → 列值 OR 空类别启发式 OR triage 兜底臂', () => {
     const where = buildErrorCategoryWhere('caller_abort');
-    expect(where!.OR).toHaveLength(2);
+    expect(where!.OR).toHaveLength(3);
     expect(where!.OR[0]).toEqual({ errorCategory: 'caller_abort' });
     expect(where!.OR[1]).toEqual({
       errorCategory: null,
       OR: [{ errorCode: { contains: 'CALLER_ABORTED' } }, { error: { contains: 'cancel' } }],
     });
+    expect(where!.OR[2]).toMatchObject({ errorCategory: null, triageCategory: 'caller_abort' });
   });
 
   it('provider_timeout → 列值 OR 超时信号', () => {
@@ -178,17 +196,29 @@ describe('buildErrorCategoryWhere（/agents/logs 类别筛选，与归因同口�
     expect(where!.OR[1]).toHaveProperty('OR');
   });
 
-  it('internal → 列值 OR 排除 abort/timeout/rate 的空类别行', () => {
+  it('internal → 列值 OR 排除 abort/timeout/rate 的空类别行（且排除已被分诊改判的行）', () => {
     const where = buildErrorCategoryWhere('internal');
     expect(where!.OR[0]).toEqual({ errorCategory: 'internal' });
     const inner = where!.OR[1] as any;
-    expect(inner.AND).toHaveLength(3);
+    expect(inner.AND).toHaveLength(4);
     expect(inner.AND[0]).toEqual({ NOT: { OR: [{ errorCode: { contains: 'CALLER_ABORTED' } }, { error: { contains: 'cancel' } }] } });
+    expect(inner.AND[3]).toEqual({ OR: [{ triageCategory: null }, { triageCategory: 'internal' }] });
   });
 
-  it('未知类别 → 仅精确匹配', () => {
+  it('未知类别 → 列值精确匹配 OR triage 兜底臂（排除启发式三信号）', () => {
     const where = buildErrorCategoryWhere('quota');
-    expect(where!.OR).toEqual([{ errorCategory: 'quota' }]);
+    expect(where!.OR).toHaveLength(2);
+    expect(where!.OR[0]).toEqual({ errorCategory: 'quota' });
+    const triageArm = where!.OR[1] as any;
+    expect(triageArm).toMatchObject({ errorCategory: null, triageCategory: 'quota' });
+    expect(triageArm.AND).toHaveLength(3);
+  });
+
+  it('provider_http → 列值 OR triage 兜底臂（分诊改判行可下钻）', () => {
+    const where = buildErrorCategoryWhere('provider_http');
+    expect(where!.OR).toHaveLength(2);
+    expect(where!.OR[0]).toEqual({ errorCategory: 'provider_http' });
+    expect(where!.OR[1]).toMatchObject({ errorCategory: null, triageCategory: 'provider_http' });
   });
 });
 

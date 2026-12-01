@@ -340,7 +340,19 @@ async function resolveSemanticExcerpts(params: {
     // 真机抽样 40 份长文档自检，余弦 top3 命中 108/111 → rerank top3 命中 111/111（2026-10-16）
     rerank: true,
   });
-  logger.info('[teaching-context] 跨资料语义兜底', { userId: params.userId, hits: hits.length });
+  // 可观测性（2026-10-21 research 分支补分数/章节）：只记 hits 条数无法校准语义兜底
+  // 的 0.01 工作点，因此把候选块的余弦分/重排分/章节标题一起留痕。
+  logger.info('[teaching-context] 跨资料语义兜底', {
+    userId: params.userId,
+    hits: hits.length,
+    candidates: hits.map((hit) => ({
+      materialId: hit.materialId,
+      chunkId: hit.chunkId,
+      title: hit.title || null,
+      score: Number(hit.score.toFixed(4)),
+      ...(typeof hit.rerankScore === 'number' ? { rerankScore: Number(hit.rerankScore.toFixed(4)) } : {}),
+    })),
+  });
   if (!hits.length) return null;
 
   const excerpts: ActiveTaskMaterialExcerpt[] = [];

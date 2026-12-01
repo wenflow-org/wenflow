@@ -243,6 +243,7 @@ type AgentScanRow = {
   errorCategory: string | null;
   errorCode: string | null;
   error: string | null;
+  triageCategory: string | null;
 };
 type SevenDayScans = {
   agentScan7d: AgentScanRow[];
@@ -281,6 +282,7 @@ async function getSevenDayScans(
         errorCategory: true,
         errorCode: true,
         error: true,
+        triageCategory: true,
       },
     });
 
@@ -698,8 +700,7 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
     for (const row of realFailureRows) {
       const cat = classifyFailureCategory(row);
       failureCategoryCounts.set(cat, (failureCategoryCounts.get(cat) || 0) + 1);
-    }
-    const failures7d = [...failureCategoryCounts.entries()]
+    }    const failures7d = [...failureCategoryCounts.entries()]
       .map(([category, count]) => ({ category, count }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 5);

@@ -36,6 +36,9 @@ import { collectManifestDiagnostics } from '../../services/admin/platform-manife
 import { fetchAgentLogRows, fetchAgentLogStats, fetchAgentLogWithAttempts, type AgentLogStatsTuple } from '../../services/admin/platform-agent-logs.service';
 import { getPlatformActivityFeed } from '../../services/admin/platform-activity.service';
 import { listTeachingSessionsDebug } from '../../services/admin/platform-teaching-sessions.service';
+import { triageUnclassifiedFailuresAuto } from '../../services/admin/log-triage.service';
+import { runBackgroundTask } from '../../services/background-task-tracker.service';
+import { runManualLogTriage } from './platform-log-triage';
 
 // 兼容 re-export：实现已下沉 service 层，单测/既有引用仍从本模块导入。
 export { classifyFailureCategory, buildErrorCategoryWhere } from '../../services/admin/failure-classification';
@@ -466,6 +469,7 @@ router.get('/overview/stats', async (req: Request, res: Response) => {
       });
     overviewStatsInflight.set(cacheKey, computation);
     const data = await computation;
+    runBackgroundTask('admin-log-triage', () => triageUnclassifiedFailuresAuto().catch(() => undefined));
     res.json({ success: true, data });
   } catch (error: any) {
     logger.error('[admin-platform] 获取平台概览失败', { error });
@@ -1045,13 +1049,15 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
            由 errorCode/error 文本启发式归并（与 /agents/logs 的 errorCategory 筛选
            buildErrorCategoryWhere 同源），使「错误摘要条类别 chip 聚合 ↔ 下钻查询 ↔
            总览失败归因」三处闭环一致。缺此字段时前端把整列兜底成「其他」，下钻必空。
-           成功行不带失败类别（否则启发式兜底会把成功行也标成 internal）。 */
+           成功行不带失败类别（否则启发式兜底会把成功行也标成 internal）。
+           2026-10-21：启发式落 internal 的行采用决策模型分诊 triageCategory（T5 补测 PASS）。 */
         errorCategory: log.success
           ? null
           : classifyFailureCategory({
               errorCategory: log.errorCategory ?? null,
               errorCode: log.errorCode ?? null,
               error: log.error ?? null,
+              triageCategory: log.triageCategory ?? null,
             }),
         traceId: log.traceId,
         sessionId: extractSessionIdFromMetadata(log.metadata),
@@ -1082,6 +1088,8 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
         triggerSource: phaseInfo.triggerSource,
       };
     });
+
+    runBackgroundTask('admin-log-triage', () => triageUnclassifiedFailuresAuto().catch(() => undefined));
 
     res.json({
       success: true,
@@ -1115,6 +1123,9 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
     });
   }
 });
+
+// 手动补跑决策分诊：实现下沉到 platform-log-triage，避免主路由继续增长。
+router.post('/agents/logs/triage', runManualLogTriage);
 
 router.get('/settings/reliability', async (req: Request, res: Response) => {
   try {

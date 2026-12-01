@@ -64,6 +64,12 @@ model agent_call_logs {
   finishReason      String?
   completionId      String?
   errorCategory     String?
+  // 决策模型分诊兜底（2026-10-21，T5 补测通过后落库）：errorCategory 为空的失败行由
+  // log-triage.service 按错误签名批量过 jev，产出更细的根因类目（GatewayFailureCategory 词表）。
+  // 只兜底不覆盖：网关写过的 errorCategory 永远优先，读侧优先级见 failure-classification.ts。
+  triageCategory    String?
+  triageSource      String?
+  triageAt          DateTime?
   // 所属教学会话（2026-09-17 从 metadata JSON 升为真列）：用于按会话核算 token/成本
   sessionId         String?
 
