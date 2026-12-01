@@ -219,14 +219,12 @@
                   <span v-if="lsmRows.length" class="mk-card__meta" :title="loadCaliberNote.title">{{ loadCaliberNote.label }}</span>
                 </div>
                 <div class="vp-cardbody">
-                  <div v-if="lsmRows.length" class="lsm">
-                    <div v-for="row in lsmRows" :key="row.label" class="lsm__row">
+                  <div v-if="lsmRows.length" class="lsm lsm--grid">
+                    <div v-for="row in lsmRows" :key="row.label" class="lsm__cell">
                       <span class="lsm__label">{{ row.label }}</span>
+                      <span class="lsm__value">{{ row.value }}</span>
+                      <span class="mk-badge" :class="row.refCls" :title="row.refTitle">{{ row.ref }}</span>
                       <span class="lsm__track"><i :data-tone="row.tone" :style="{ width: row.pct + '%' }"></i></span>
-                      <span class="lsm__end">
-                        <span class="lsm__val">{{ row.value }}</span>
-                        <span class="mk-badge" :class="row.refCls" :title="row.refTitle">{{ row.ref }}</span>
-                      </span>
                     </div>
                   </div>
                   <MkEmptyState
@@ -241,7 +239,7 @@
 
             <div class="vp-overview__side">
               <!-- 概览不重复画像字段（画像页签有完整字段）：这里只回答「现在该做什么」 -->
-              <section v-if="!stories.length || allRuns.length" class="mk-card vp-next">
+              <section v-if="!allRuns.length" class="mk-card vp-next">
                 <div class="mk-card__head">
                   <h3 class="mk-card__title">下一步</h3>
                 </div>
@@ -722,7 +720,7 @@
                   block
                 />
               </span>
-              <span v-else class="mk-card__meta">{{ timelineSessionOptions[0].label }}</span>
+              <span v-else class="mk-card__meta" :title="timelineSessionOptions[0].label">{{ timelineSessionOptions[0].shortLabel }}</span>
             </div>
           </div>
           <template v-if="!timelineSessionOptions.length">
@@ -784,7 +782,20 @@
                 <div v-if="isLive && r.sessionId" class="vp-run-row__ops">
                   <button type="button" class="mk-link" title="进入该次运行的座舱：查看对话、推进/自动/暂停/终止等细粒度控制" @click="openSessionCockpit(r.sessionId)">打开座舱</button>
                   <button v-if="isAuditableRun(r)" type="button" class="mk-link" title="打开会话评审报告页：生成或查看这次运行的裁判评审与角色保真审计" @click="openSessionAudit(r.sessionId)">评审报告</button>
-                  <button type="button" class="mk-link mk-link--danger" :disabled="sessionBusy" title="删除该次运行（仅终态可删，不可恢复）" @click="removeSession(r.sessionId)">删除</button>
+                  <!-- 危险动作收进 ⋯：删除与「打开座舱」只隔 12px 时误点成本太高；
+                       运行中禁用（终态才可删），不再把红字常驻在行尾。 -->
+                  <details class="vp-run-more" @click.stop>
+                    <summary class="vp-run-more__btn" aria-label="更多运行操作" title="更多操作">⋯</summary>
+                    <div class="vp-run-more__pop">
+                      <button
+                        type="button"
+                        class="mk-link mk-link--danger"
+                        :disabled="sessionBusy || runInFlight(r)"
+                        :title="runInFlight(r) ? '运行中的会话不可删除，请先暂停或终止' : '删除该次运行（仅终态可删，不可恢复）'"
+                        @click="removeSession(r.sessionId)"
+                      >删除</button>
+                    </div>
+                  </details>
                 </div>
               </div>
             </div>
@@ -1134,7 +1145,7 @@ import { formatTime } from './cockpitFormat'
 import { personaDisplayName, knowledgeLevelText } from './cardDisplay'
 import { adminVirtualLearnersApi, adminLearnerModelsApi } from '@/api/adminApi'
 import { clearProjectionToken, setProjectionToken } from '@/utils/projection'
-import { LEARNER_METRICS } from '@/utils/learnerMetrics'
+import { LEARNER_METRICS, LEARNER_METRIC_BAND_HUNDRED, toneOfHundred } from '@/utils/learnerMetrics'
 import { loadCaliber } from './opsShared'
 import { useEscape } from './useEscape'
 import { useOverlay, useMaskClose } from './useOverlay'
@@ -2064,6 +2075,14 @@ async function loadDetail(id?: string, quiet = false) {
           teaching?: { paused?: boolean } | null
           experiment?: { mode?: string } | null
         }
+        /* 旧接口/缓存摘要可能没有 roundCount；logs 里 phase=teaching-reply / virtual-reply
+           才是「推进」的真实事件。缺失时按日志回算，不再把已完成运行读成 0 次推进。 */
+        const roundCount = Number(s.roundCount ?? 0)
+        const logs = Array.isArray(s.logs) ? s.logs as Array<Record<string, unknown>> : []
+        const fallbackRounds = logs.filter((log) => {
+          const phase = String(log?.phase || '')
+          return phase === 'teaching-reply' || phase === 'virtual-reply'
+        }).length
         return {
           time: runTimeText(String(s.createdAt || s.startedAt || '')),
           createdAt: String(s.createdAt || s.startedAt || ''),
@@ -2088,7 +2107,7 @@ async function loadDetail(id?: string, quiet = false) {
           pathId,
           taskDone: Number(s.completedTasks ?? 0),
           taskTotal: Number(s.totalTasks ?? 0),
-          rounds: Number(s.roundCount ?? 0),
+          rounds: roundCount || fallbackRounds,
           durationMs: (() => {
             const from = Date.parse(String(s.createdAt || s.startedAt || ''))
             /* 2026-10-31 五轮评审 P2：挂机不计时——推进中/停机的会话以自动驾驶最后心跳为
@@ -2732,7 +2751,7 @@ const tabs = computed(() => {
     // 角标取故事总数，不跟随筛选变化；筛选命中数在故事池的筛选 pills 里单独给
     { key: 'stories', label: '故事池', count: stories.value.length, title: '故事决定这一轮模拟的学习需求' },
     { key: 'runs', label: '运行记录', count: (d.value?.runs || []).length, title: '每次运行的阶段、结果与座舱入口' },
-    { key: 'timeline', label: '模拟日程', count: timelineSessionOptions.value.length, title: '按模拟日历推进并查看每日负荷' },
+    { key: 'timeline', label: '模拟日程', title: '按模拟日历推进并查看每日负荷' },
     // 与真用户侧「记忆与调度」同名同序（2026-12-01 走查）；角标与卡头同口径（#76）
     { key: 'memory', label: '记忆与调度', count: memoryPoolRows.value.length, title: '这个虚拟学习者记住了什么' },
     /* 运行预算（2026-10-21 用户「不放在画像里面，单独开一个 tab」）：配置是"下次跑用什么默认值"，
@@ -2781,6 +2800,10 @@ const allRuns = computed<RunItem[]>(() => (d.value?.runs || []).slice(0, RUNS_TA
 function runDisplayState(r: Pick<RunItem, 'result' | 'paused'>): string {
   if ((r.result === 'running' || r.result === 'created') && r.paused) return 'paused'
   return String(r.result || 'created')
+}
+/** 运行中态（含排队/暂停中/恢复中）：删除入口在这些状态下一律禁用，避免误删在跑会话。 */
+function runInFlight(r: Pick<RunItem, 'result' | 'paused'>): boolean {
+  return ['created', 'queued', 'running', 'active', 'pausing', 'resuming'].includes(runDisplayState(r))
 }
 /** 自动驾驶已停机的会话 id 集：故事池徽章（latestRun 无 stageResults）跨引用用 */
 const pausedSessionIds = computed(() => {
@@ -2992,21 +3015,31 @@ const lsmRows = computed<LsmRow[]>(() => {
     return typeof v === 'number' && Number.isFinite(v) && v !== 0
   })
   if (!hasSignal) return []
-  const width = (v: number) => Math.min(100, Math.round((v / 10) * 100))
+  /* 刻度兼容（2026-12-01）：同一条读数在不同响应里出现过 0–10（learning_metrics 内部）
+     与 0–100（display 契约）两种刻度。>10 视为已经换算；否则按内部 0–10 放大。
+     这样 2.59 显示 25.9、25.9 仍显示 25.9，不会把 25.9 再乘 10 画成满格。 */
+  const hundredOf = (v: number): number => {
+    const hundred = Math.abs(v) > 10 ? v : v * 10
+    return Math.max(-100, Math.min(100, hundred))
+  }
   const rows: LsmRow[] = []
   for (const def of LEARNER_METRICS) {
     const v = m[def.key]
-    if (v == null) continue
-    // 共享口径的 '' = 缺值/中性 → 本页条形无中性档，落 warn（徽章 'muted' 另有其色）
-    const raw = def.toneOf(v)
+    if (v == null || !Number.isFinite(v)) continue
+    const hundred = hundredOf(v)
+    const raw = toneOfHundred(def.key, hundred)
     const tone: LsmRow['tone'] = raw === '' || raw === 'warn' ? 'warn' : raw
+    const band = LEARNER_METRIC_BAND_HUNDRED[def.key]
     rows.push({
       label: def.label,
-      pct: def.key === 'lsb' ? Math.min(100, Math.round(Math.abs(v) * 8 + 10)) : width(v),
+      // LSB 是差值：条宽取绝对值，方向由色调与正负值表达；0 不画条。其余读数负值也不画负宽。
+      pct: Math.max(0, Math.min(100, def.key === 'lsb' ? Math.abs(hundred) : hundred)),
       tone,
-      value: def.key === 'lsb' ? `${v > 0 ? '+' : ''}${v.toFixed(1)}` : v.toFixed(1),
-      ref: def.band,
-      refTitle: def.bandTitle,
+      value: def.key === 'lsb'
+        ? `${hundred > 0 ? '+' : ''}${hundred.toFixed(1)}`
+        : hundred.toFixed(1),
+      ref: band.band,
+      refTitle: band.bandTitle,
       refCls: `mk-badge--${raw || 'muted'}`
     })
   }
@@ -3080,6 +3113,8 @@ const timelineSessionOptions = computed(() =>
       // 传原始时间 createdAt（RunItem 内 time 已是 timeAgo 文案，再喂 timeAgo 会二次格式化出 Invalid Date）
       /* 2026-10-31 五轮评审 P3：标签读展示态（已暂停），不再与页头徽章打架 */
       label: `${formatRunResult(runDisplayState(r))} · ${r.storyTitle || '未关联故事'} · ${runTimeText(String(r.createdAt || ''))}`,
+      // 单条运行卡头只留状态 + 时间：课名已在运行行/故事池，卡头再带一次会被截成「进行中 · 少了…」
+      shortLabel: `${formatRunResult(runDisplayState(r))} · ${runTimeText(String(r.createdAt || ''))}`,
     })),
 )
 /** MkSelect 形态：value = sessionId（v-model 仍是 timelineSessionId） */
@@ -3495,22 +3530,44 @@ async function quietReload(id: string) {
   font-variant-numeric: tabular-nums;
 }
 
-/* 学习状态读数 lsm（原型 learningState index.html:1723-1737）：label / 轨 / 值+参考 三列 */
-.lsm { display: grid; gap: 12px; }
-.lsm__row { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; gap: 10px; }
-.lsm__label { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+/* 学习状态读数：4 列紧凑指标格（2026-12-01 走查）。
+   原先每条一行超宽轨，4 条横条在宽屏拉成 4 条长线；收成与「学习总结」同档的 4 格，
+   数值、参考带与细轨同格读完。 */
+.lsm { display: grid; gap: 10px; }
+.lsm--grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.lsm__cell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-lg);
+  background: var(--mk-surface);
+  min-width: 0;
+}
+.lsm__label { font-size: var(--mk-fs-micro); color: var(--mk-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lsm__value { grid-row: 2; font-size: var(--mk-fs-emphasis); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--mk-ink); }
+.lsm__cell .mk-badge { grid-row: 1; justify-self: end; font-size: var(--mk-fs-micro); }
 .lsm__track {
-  display: block; height: 6px; border-radius: 999px;
+  grid-column: 1 / -1;
+  display: block; height: 4px; border-radius: 999px;
   background: var(--mk-minibar-bg); overflow: hidden;
 }
 .lsm__track i { display: block; height: 100%; border-radius: 999px; background: var(--mk-blue); }
 .lsm__track i[data-tone='ok'] { background: var(--mk-green); }
 .lsm__track i[data-tone='warn'] { background: var(--mk-amber); }
 .lsm__track i[data-tone='bad'] { background: var(--mk-red); }
-.lsm__end { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.lsm__val { font-size: var(--mk-fs-micro); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--mk-ink); }
+@media (max-width: 1100px) {
+  .lsm--grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 /* 记忆池 4 列表（原型 VL_MEMORYPOOL 表 index.html:2434-2437）：强度＝mk-minibar，来源列次要文字色 */
+.vp-tbl { width: 100%; table-layout: fixed; }
+.vp-tbl th:nth-child(1) { width: 38%; }
+.vp-tbl th:nth-child(2) { width: 28%; }
+.vp-tbl th:nth-child(3) { width: 16%; }
+.vp-tbl th:nth-child(4) { width: 18%; }
 .vp-tbl td, .vp-tbl th { vertical-align: middle; }
 .vp-td--strong { font-weight: 700; color: var(--mk-ink); }
 .vp-td--sub { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
@@ -3566,12 +3623,14 @@ async function quietReload(id: string) {
 .vp-profile__row span { color: var(--mk-muted); font-size: var(--mk-fs-micro); }
 .vp-profile__row strong { font-weight: 400; font-size: var(--mk-fs-body); line-height: 1.55; word-break: break-word; }
 
-/* 运行预算卡片：4 字段网格 + 底部保存操作条 */
+/* 运行预算卡片：4 字段网格 + 底部保存操作条。
+   2026-12-01 宽屏走查：四个两位数/短值在 4K 下被拉成近 1000px 输入框，表单区收窄到 760px。 */
 .vp-budget {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px 18px;
   padding: 16px 18px;
+  max-width: 760px;
 }
 /* 窄屏两栏堆叠（与 LearnerDetail 1100px 断点同档）：主内容在前，侧栏在后 */
 @media (max-width: 1100px) {
@@ -3794,6 +3853,36 @@ async function quietReload(id: string) {
 }
 .vp-run-row__ops { display: flex; align-items: center; gap: 12px; }
 .vp-run-row__ops .mk-link { font-size: var(--mk-fs-micro); }
+/* 行尾 ⋯：删除不再裸露 */
+.vp-run-more { position: relative; }
+.vp-run-more__btn {
+  list-style: none;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--mk-radius-sm);
+  color: var(--mk-muted);
+  cursor: pointer;
+  font-size: var(--mk-fs-emphasis);
+  line-height: 1;
+}
+.vp-run-more__btn::-webkit-details-marker { display: none; }
+.vp-run-more__btn:hover { background: var(--mk-hover-surface); color: var(--mk-ink); }
+.vp-run-more__pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 5;
+  min-width: 88px;
+  padding: 4px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface);
+  box-shadow: var(--mk-shadow-pop);
+}
+.vp-run-more__pop .mk-link { display: block; padding: 4px 6px; text-align: left; }
 
 /* 降级提示条已改用共享 .mk-alert--row（审核 2026-10-06 低 [97]）：原 .vp-fallback
    私有实现（含硬编码 rgba 边框）删除 */
@@ -3993,7 +4082,11 @@ async function quietReload(id: string) {
 }
 .vp-memory__completed {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+@media (max-width: 1100px) {
+  .vp-memory__completed { grid-template-columns: 1fr; }
 }
 .vp-memory__completed-item {
   display: flex;
@@ -4002,7 +4095,7 @@ async function quietReload(id: string) {
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-xl);
-  background: var(--mk-surface-2);
+  background: var(--mk-surface);
 }
 .vp-memory__completed-dot {
   width: 18px;

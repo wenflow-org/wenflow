@@ -55,6 +55,13 @@ export function startMaintenanceSchedulers(lifecycle: ApplicationLifecycle): voi
  * - 出站 RPM 限流配置对齐（平台全局 + 虚拟学习者专属两条通道）。
  */
 export async function runVirtualLabStartupRecovery(): Promise<void> {
+  // 先清进程重启残留的会话写租约：崩溃不会 release，10 分钟 TTL 内的残留会让
+  // 「重新拉起 autopilot」直接 409（2026-12-01 实证）。随后再对账僵尸自动驾驶状态。
+  await autopilotService.clearOrphanedLeases().catch((err) => {
+    logger.warn('[startup] 清理残留虚拟会话租约失败（不阻断启动）', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  });
   await autopilotService.reconcileStaleRuns().catch((err) => {
     logger.warn('[startup] 自动驾驶僵尸状态对账失败（不阻断启动）', {
       error: err instanceof Error ? err.message : String(err),

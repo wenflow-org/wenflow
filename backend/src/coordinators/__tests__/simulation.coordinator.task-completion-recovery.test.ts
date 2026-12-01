@@ -807,6 +807,119 @@ describe('SimulationOrchestrator durable task completion recovery', () => {
     expect(sessionRecord.status).toBe('abandoned')
     expect(stepCalls).toBe(loopLimit)
   }, 20000)
+
+  it('任务已完成但指针为空、下一阶段已有任务 → 直接开下一课，不再空转（2026-12-01 回归）', async () => {
+    // 旧版「阶段边界提前判完成」留下的状态：taskRuntime.status=completed、currentTaskId=null，
+    // 而下一阶段任务已生成。旧实现返回 taskCompleted=true 但不开课，autopilot 每 1.5s 空转一轮
+    // （实证：2 分钟推进 89 步、零课堂）。修复后必须自己开下一课。
+    learningPath = {
+      id: 'path-1',
+      milestones: [
+        { id: 'milestone-1', stageNumber: 1, title: '里程碑一', status: 'completed', subtasks: [task('task-1', '任务一', 'completed')] },
+        { id: 'milestone-2', stageNumber: 2, title: '里程碑二', status: 'active', subtasks: [task('task-2', '任务二', 'todo')] }
+      ]
+    }
+    setLearningState({
+      ...buildLearningState({
+        status: 'completed',
+        taskId: 'task-1',
+        taskTitle: '任务一',
+        teachingSessionId: 'teaching-1',
+        teachingRevision: 3
+      }),
+      currentTaskId: null,
+      currentTaskTitle: null
+    })
+    sessionRecord.currentTaskId = null
+    mockStartSession.mockResolvedValue({ sessionId: 'teaching-2', revision: 1, welcomeMessage: '任务二课堂已启动' })
+
+    const result = await coordinator.executeLearningStep('simulation-1')
+    const learning = getLearningState()
+
+    expect(result).toEqual(expect.objectContaining({
+      success: true,
+      isPathCompleted: false,
+      taskCompleted: false,
+      currentTaskStopped: false
+    }))
+    expect(mockStartSession).toHaveBeenCalledWith(expect.objectContaining({ taskId: 'task-2' }))
+    expect(learning.currentTaskId).toBe('task-2')
+    expect(sessionRecord.currentTaskId).toBe('task-2')
+  })
+
+  it('阶段边界：下一阶段只有骨架、任务未生成 → 不判路径完成、不写 completed（2026-12-01 回归）', async () => {
+    // 渐进式阶段设计：stage N 结算时 stage N+1 任务还在后台生成（milestone 已建、subtasks 为空）。
+    // 旧实现只看已落库 subtask → isPathCompleted=true，会话被提前写成 completed，后续任务无人推进。
+    learningPath = {
+      id: 'path-1',
+      milestones: [
+        { id: 'milestone-1', stageNumber: 1, title: '里程碑一', status: 'completed', subtasks: [task('task-1', '任务一', 'completed')] },
+        { id: 'milestone-2', stageNumber: 2, title: '里程碑二', status: 'active', subtasks: [] }
+      ]
+    }
+    setLearningState(buildLearningState({
+      status: 'task_completion_pending',
+      taskId: 'task-1',
+      taskTitle: '任务一',
+      teachingSessionId: 'teaching-1',
+      teachingRevision: 3,
+      closureDecision: { canCompleteTask: true, reason: '已收束' },
+      finalizedAt: '2026-12-01T00:00:00.000Z',
+      error: null,
+      updatedAt: '2026-12-01T00:00:01.000Z'
+    }))
+    mockCompleteTask.mockResolvedValue({
+      task: { id: 'task-1', status: 'completed', completedAt: '2026-12-01T00:00:02.000Z' }
+    })
+
+    const result = await coordinator.executeLearningStep('simulation-1')
+
+    expect(result).toEqual(expect.objectContaining({
+      success: true,
+      isPathCompleted: false,
+      taskCompleted: true
+    }))
+    expect(sessionRecord.status).toBe('running')
+    expect(mockVirtualSessionUpdate.mock.calls.some(([input]) => input.data.status === 'completed')).toBe(false)
+    expect(mockVirtualSessionUpdate.mock.calls.some(([input]) => input.data.completedAt instanceof Date)).toBe(false)
+    // 任务本身仍要结算（进度不丢），只是不判整条路径完成
+    expect(mockCompleteTask).toHaveBeenCalledTimes(1)
+  })
+
+  it('全部阶段任务完成 → 正常判完成并写 completedAt（终态时间与状态同写）', async () => {
+    learningPath = {
+      id: 'path-1',
+      milestones: [
+        { id: 'milestone-1', stageNumber: 1, title: '里程碑一', status: 'completed', subtasks: [task('task-1', '任务一', 'completed')] },
+        { id: 'milestone-2', stageNumber: 2, title: '里程碑二', status: 'completed', subtasks: [task('task-2', '任务二', 'completed')] }
+      ]
+    }
+    setLearningState(buildLearningState({
+      status: 'task_completion_pending',
+      taskId: 'task-1',
+      taskTitle: '任务一',
+      teachingSessionId: 'teaching-1',
+      teachingRevision: 3,
+      closureDecision: { canCompleteTask: true, reason: '已收束' },
+      finalizedAt: '2026-12-01T00:00:00.000Z',
+      error: null,
+      updatedAt: '2026-12-01T00:00:01.000Z'
+    }))
+    mockCompleteTask.mockResolvedValue({
+      task: { id: 'task-1', status: 'completed', completedAt: '2026-12-01T00:00:02.000Z' }
+    })
+
+    const result = await coordinator.executeLearningStep('simulation-1')
+
+    expect(result).toEqual(expect.objectContaining({
+      success: true,
+      isPathCompleted: true,
+      taskCompleted: true
+    }))
+    expect(sessionRecord.status).toBe('completed')
+    const completionWrite = mockVirtualSessionUpdate.mock.calls.find(([input]) => input.data.status === 'completed')
+    expect(completionWrite?.[0].data.completedAt).toBeInstanceOf(Date)
+  })
 })
 
 /**

@@ -87,7 +87,7 @@
         <MkKpi
           label="今日调用"
           :value="statsKpiValue(Number(runStats.todayCalls ?? 0).toLocaleString('zh-CN'))"
-          :hint="statsState === 'error' ? STATS_UNAVAILABLE_HINT : ''"
+          :hint="statsState === 'error' ? STATS_UNAVAILABLE_HINT : '只计模型请求，技能步骤不重复计数'"
           :clickable="statsState === 'error'"
           @click="onStatsRetry"
         />
@@ -110,9 +110,9 @@
 
     <!-- 学习者列表（「批量实验」2026-10-04 下线：批量发起与运行监控统一收在本页，
          资产输入归「学习者卡库」；旧 /admin/batch-experiments 深链重定向到本页） -->
-    <!-- 正在运行：列出有活跃会话的虚拟学习者（折叠：默认前 8 个，展开看全部） -->
+    <!-- 正在运行：仅在同时有多条活跃会话时才有「切换查看」价值；单条时行内状态已足够 -->
     <VirtualLearnerRunningBar
-      v-if="runningSamples.length && isLive"
+      v-if="runningSamples.length > 1 && isLive"
       :running-samples="runningSamples"
     />
 
@@ -193,7 +193,7 @@
               :aria-sort="vlSortState('name')"
               @click="toggleVlSort('name')"
             ><button type="button" class="mk-th__btn" @click.stop="toggleVlSort('name')">虚拟学习者<span class="mk-th__caret" aria-hidden="true"></span></button></th>
-            <th v-if="!isNarrow && !isCompact && !hiddenCols.has('tendency')" scope="col" class="vl-c-tendency">长期倾向</th>
+            <th v-if="!isNarrow && !isCompact && !hiddenCols.has('tendency')" scope="col" class="vl-c-tendency" :title="VL_TENDENCY_TITLE">故事倾向</th>
             <th
               v-if="!isNarrow && !hiddenCols.has('story')"
               scope="col"
@@ -950,9 +950,10 @@ runPollPolling.start()
    2026-10-18：勾选列进 colDefs 并默认隐藏（用户「多选还是不要先显示」，与 People 同判例）
    2026-10-19：默认隐藏保留，页头曾补「批量操作」按钮兜底；
    2026-10-21 逻辑重整：该按钮退回列菜单——它本质是列设置，页头只留新建与维护。 */
+const VL_TENDENCY_TITLE = '优先显示长期倾向。未设置时显示已绑定的首个故事。'
 const VL_COL_DEFS = [
   { key: 'check', label: '选择框' },
-  { key: 'tendency', label: '长期倾向' },
+  { key: 'tendency', label: '故事倾向', title: VL_TENDENCY_TITLE },
   { key: 'story', label: '故事 / 路径', title: '故事池条数 / 已生成路径条数（一个故事可衍生多条路径，同一路径的多次运行不重复计）' },
   /* 任务进度恒定贴在阶段条尾部（任务数只在「跑到哪一步」的上下文里有意义），不再单开列 */
   { key: 'sessions', label: '累计运行', title: SESSIONS_COL_TITLE },

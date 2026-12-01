@@ -68,4 +68,33 @@ describe('autopilotDriverLine', () => {
     const line = autopilotDriverLine({ status: 'running', heartbeatAt: ago(-5_000) }, NOW)!
     expect(line.text).toBe('自动推进中 · 最后心跳 0 秒前')
   })
+
+  it('长步骤：心跳停在步骤边界但会话仍在写 → 按最近活动判活着，不误报卡住', () => {
+    const line = autopilotDriverLine({
+      status: 'running',
+      heartbeatAt: ago(AUTOPILOT_STALE_MS + 60_000),
+      lastActivityAt: ago(20_000)
+    }, NOW)!
+    expect(line.tone).toBe('ok')
+    expect(line.text).toBe('自动推进中 · 最近活动 20 秒前')
+  })
+
+  it('心跳与最近活动都超过阈值 → 仍然 warn', () => {
+    const line = autopilotDriverLine({
+      status: 'running',
+      heartbeatAt: ago(AUTOPILOT_STALE_MS + 60_000),
+      lastActivityAt: ago(AUTOPILOT_STALE_MS + 30_000)
+    }, NOW)!
+    expect(line.tone).toBe('warn')
+    expect(line.text).toContain('最近活动')
+  })
+
+  it('最近活动比心跳旧 → 仍以心跳为准（不把旧写入当新鲜证据）', () => {
+    const line = autopilotDriverLine({
+      status: 'running',
+      heartbeatAt: ago(10_000),
+      lastActivityAt: ago(5 * 60_000)
+    }, NOW)!
+    expect(line.text).toBe('自动推进中 · 最后心跳 10 秒前')
+  })
 })

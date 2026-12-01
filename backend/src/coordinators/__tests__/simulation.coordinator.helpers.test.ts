@@ -10,6 +10,7 @@ import {
   countTaskProgress,
   findTaskInPath,
   resolveStaleTaskRecovery,
+  findNextPendingMilestone,
   buildProgressAfterTaskCompletion,
   buildDefaultLearnerState,
   buildStoryBehaviorBias,
@@ -211,6 +212,53 @@ describe('buildProgressAfterTaskCompletion', () => {
         totalMilestones: 1
       }
     })
+  })
+})
+
+describe('findNextPendingMilestone（渐进式阶段设计的完成判定）', () => {
+  const stage = (stageNumber: number, status: string, subtasks: Array<{ id: string; status: string }>) =>
+    ({ id: `m${stageNumber}`, stageNumber, status, title: `S${stageNumber}`, subtasks })
+
+  it('任务已全部完成、且无空阶段时返回 null（可判路径完成）', () => {
+    expect(findNextPendingMilestone([
+      stage(1, 'completed', [{ id: 'a', status: 'completed' }])
+    ] as never)).toBeNull()
+  })
+
+  it('下一阶段只有骨架（0 任务）→ reason=design，不得据此判完成', () => {
+    const pending = findNextPendingMilestone([
+      stage(1, 'completed', [{ id: 'a', status: 'completed' }]),
+      stage(2, 'active', [])
+    ] as never)
+    expect(pending?.reason).toBe('design')
+    expect(pending?.milestone.stageNumber).toBe(2)
+  })
+
+  it('阶段状态尚未回写（仍是 active）但任务全完成 + 后续空阶段 → 仍识别为 design', () => {
+    const pending = findNextPendingMilestone([
+      stage(1, 'active', [{ id: 'a', status: 'completed' }]),
+      stage(2, 'locked', [])
+    ] as never)
+    expect(pending?.reason).toBe('design')
+    expect(pending?.milestone.stageNumber).toBe(2)
+  })
+
+  it('下一阶段已有待上任务 → reason=tasks', () => {
+    const pending = findNextPendingMilestone([
+      stage(1, 'completed', [{ id: 'a', status: 'completed' }]),
+      stage(2, 'active', [{ id: 'b', status: 'todo' }])
+    ] as never)
+    expect(pending?.reason).toBe('tasks')
+    expect(pending?.milestone.stageNumber).toBe(2)
+  })
+
+  it('按 stageNumber 排序，乱序输入不影响判定', () => {
+    const pending = findNextPendingMilestone([
+      stage(2, 'active', [{ id: 'b', status: 'todo' }]),
+      stage(1, 'completed', [{ id: 'a', status: 'completed' }])
+    ] as never)
+    expect(pending?.reason).toBe('tasks')
+    expect(pending?.milestone.stageNumber).toBe(2)
   })
 })
 

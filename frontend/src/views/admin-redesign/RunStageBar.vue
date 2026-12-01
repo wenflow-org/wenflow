@@ -92,9 +92,10 @@ const LABEL: Record<RunStageName, string> = { goal: '目标', path: '路径', le
 }
 
 /* 节点状态着色（原型 .stagedots：done/cur/alert/bad 四态 + 基础态）
-   done → 原型 .done（品牌实心）；doing → 原型 .cur（品牌实心 + 品牌底环 + 脉冲）；
-   fail → 原型 .bad（红 + 红底环）；skip → 原型 .alert（琥珀 + 琥珀底环）。 */
-.rs-bar__dot--done { background: var(--mk-blue); }
+   2026-12-01：done 收敛为中性灰——已完成是「过去」，蓝只留给正在进行的 doing，
+   否则三个节点全蓝、当前步反而看不出来。doing 仍用品牌实心 + 品牌底环 + 脉冲；
+   fail → 红 + 红底环；skip → 琥珀 + 琥珀底环。 */
+.rs-bar__dot--done { background: var(--mk-muted); }
 .rs-bar__dot--doing {
   background: var(--mk-blue);
   animation: rsbar-pulse 1.4s infinite;
@@ -102,12 +103,12 @@ const LABEL: Record<RunStageName, string> = { goal: '目标', path: '路径', le
 .rs-bar__dot--todo { background: var(--mk-surface-3); }
 .rs-bar__dot--fail { background: var(--mk-red); box-shadow: 0 0 0 3px var(--mk-red-bg); }
 .rs-bar__dot--skip { background: var(--mk-amber); box-shadow: 0 0 0 3px var(--mk-amber-bg); }
-.rs-bar__node--done .rs-bar__label { color: var(--mk-blue-text); }
+.rs-bar__node--done .rs-bar__label { color: var(--mk-muted); }
 .rs-bar__node--doing .rs-bar__label { color: var(--mk-blue-text); }
 .rs-bar__node--fail .rs-bar__label { color: var(--mk-red); }
 .rs-bar__node--skip .rs-bar__label { color: var(--mk-amber); }
 
-.rs-bar__connector--done { background: var(--mk-blue); }
+.rs-bar__connector--done { background: var(--mk-muted); }
 .rs-bar__task { margin-left: 4px; color: var(--mk-muted); font-weight: 600; font-size: var(--mk-fs-micro); }
 .rs-bar__done { margin-left: 4px; color: var(--mk-blue-text); font-weight: 700; }
 

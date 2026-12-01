@@ -3,7 +3,7 @@
  * （数据拉取链路已被 AdminConsole 冒烟覆盖，此处只测纯函数与可推导 computed）
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { timeAgo, errMsg, shortId, liveNavBadges, alarmNavBadges, liveVirtuals, liveSkillProfiles, liveExtraProfiles, liveAnnouncements, totalPagesOf, mapLogsToSpans, gatewayPairWindowMs, mergeSpanPages, recentActivityText } from '../live';
+import { timeAgo, errMsg, shortId, liveNavBadges, alarmNavBadges, liveVirtuals, liveSkillProfiles, liveExtraProfiles, liveAnnouncements, totalPagesOf, mapLogsToSpans, gatewayPairWindowMs, mergeSpanPages, recentActivityText, isVirtualsSnapshotStale } from '../live';
 import { liveSpans } from '../store';
 import type { TraceSpan } from '../store';
 
@@ -318,5 +318,25 @@ describe('live.recentActivityText（P2 recency：由 24h 逐小时脉搏推「�
   it('24h 全空 / 空数组 → null（调用方不渲染，不拿「—」冒充时间）', () => {
     expect(recentActivityText(empty24())).toBeNull();
     expect(recentActivityText([])).toBeNull();
+  });
+});
+
+describe('live.isVirtualsSnapshotStale', () => {
+  const now = Date.parse('2026-12-01T12:00:00Z');
+
+  it('创建/变更时间晚于快照 → 必须重拉', () => {
+    expect(isVirtualsSnapshotStale(now - 5_000, now, now)).toBe(true);
+  });
+
+  it('快照在进页软 TTL 内 → 不重复请求', () => {
+    expect(isVirtualsSnapshotStale(now - 30_000, now - 60_000, now)).toBe(false);
+  });
+
+  it('快照超过 60 秒 → 进页重拉一次，避免旧 KPI 当现状', () => {
+    expect(isVirtualsSnapshotStale(now - 61_000, 0, now)).toBe(true);
+  });
+
+  it('从未拉过（fetchedAt=0）→ 必须重拉', () => {
+    expect(isVirtualsSnapshotStale(0, 0, now)).toBe(true);
   });
 });

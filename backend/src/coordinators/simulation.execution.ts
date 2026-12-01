@@ -41,6 +41,7 @@ import {
   inferDisclosedGoalConcerns,
   getSessionPromptOverrides,
   buildProgressAfterTaskCompletion,
+  findNextPendingMilestone,
   parseStageResultsPayload,
   resolveScenarioBudget,
   willEmitLessonCompletedOnEnd,
@@ -255,6 +256,12 @@ export async function completeCheckpointedSimulationTask(
 
   const completedAt = new Date().toISOString();
   const nextProgress = buildProgressAfterTaskCompletion(milestones, taskMatch.task.id);
+  // 渐进式阶段设计（2026-12-01 虚拟学习者实证）：stage N 结算会后台生成 stage N+1 任务，
+  // 任务落库前 subtask 为空。此处若把「骨架阶段、0 任务」判成路径完成，会话会被提前写成
+  // completed，后续阶段任务生成后再无人推进。等任务落地由 Learn 循环（等待 + 开下一课）负责。
+  const pendingStageDesign = nextProgress.isPathCompleted
+    && findNextPendingMilestone(milestones)?.reason === 'design';
+  const pathCompleted = nextProgress.isPathCompleted && !pendingStageDesign;
   const latestSession = await prisma.virtual_sessions.findUnique({ where: { id: sessionId } });
   const latestStageResults = parseStageResultsPayload(latestSession?.stageResults);
   const latestLearningState = (latestStageResults.teaching || learningState) as Record<string, unknown>;
@@ -292,8 +299,10 @@ export async function completeCheckpointedSimulationTask(
       currentTaskId: nextProgress.progress.currentTaskId,
       completedTasks: currentProgress.completedTasks,
       totalTasks: currentProgress.totalTasks,
-      status: nextProgress.isPathCompleted ? 'completed' : undefined,
-      currentStage: nextProgress.isPathCompleted ? 'teaching' : undefined,
+      status: pathCompleted ? 'completed' : undefined,
+      currentStage: pathCompleted ? 'teaching' : undefined,
+      // 终态时间与状态同写：旧实现只写 status，virtual_sessions.completedAt 永久为 null
+      completedAt: pathCompleted ? new Date() : undefined,
       updatedAt: new Date()
     }
   });
@@ -413,13 +422,15 @@ export async function completeCheckpointedSimulationTask(
   return {
     success: true,
     milestoneProgress: {
-      currentMilestone: nextProgress.isPathCompleted
+      currentMilestone: pathCompleted
         ? milestones.length
-        : nextProgress.progress.currentMilestone + 1,
+        : pendingStageDesign
+          ? taskMatch.milestoneIdx + 1
+          : nextProgress.progress.currentMilestone + 1,
       totalMilestones: milestones.length,
       currentTask: nextProgress.progress.currentTaskTitle
     },
-    isPathCompleted: nextProgress.isPathCompleted,
+    isPathCompleted: pathCompleted,
     taskCompleted: true,
     currentTaskStopped: !nextTaskStarted,
     logs
