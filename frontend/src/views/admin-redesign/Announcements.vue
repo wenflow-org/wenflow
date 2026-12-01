@@ -325,7 +325,7 @@ const liveRetrying = ref(false)
 /* 客户端筛选：关键词 + 级别 + 状态（与学习者域列表页同形态） */
 const keyword = ref('')
 const severityFilter = ref('')
-/* 深链预筛（2026-10-24）：运营待办「草稿公告 →」带 ?status=draft；无 router 上下文时降级为无筛选。
+/* 深链预筛（2026-10-24）：运营中心 KPI「草稿公告」卡带 ?status=draft；无 router 上下文时降级为无筛选。
    2026-10-26：只认本页状态枚举——别的页签留下的 ?status=（如反馈的 new）会让列表静默变成
    「没有匹配的公告」，读起来像公告全没了。 */
 const ANNOUNCE_STATUSES = new Set(['published', 'expired', 'draft', 'archived'])

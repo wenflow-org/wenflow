@@ -324,9 +324,14 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
     let parsed: any = null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
+        // 首试 60s；重试只给 30s（2026-12-01）：上游首字慢时两次都等满 60s 会把开课拖到
+        // 135s。第二次短窗只用来接住瞬时失败；仍失败则走确定性开场，不再让用户干等。
+        const attemptTimeoutMs = attempt === 0
+          ? OPENING_GENERATION_TIMEOUT_MS
+          : Math.min(OPENING_GENERATION_TIMEOUT_MS, 30_000);
         const result = await withTimeoutSignal(
           (signal) => executeSkillWithResult(auxSkillDefinitionMap['teaching-opening'], openingInput, { abortSignal: signal }),
-          OPENING_GENERATION_TIMEOUT_MS,
+          attemptTimeoutMs,
           'OPENING_GENERATION_TIMEOUT'
         );
         if (result.success && result.output) {

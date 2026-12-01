@@ -465,7 +465,8 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     // 与同卡 statstrip「已用回合」（只数 user）打架；现统一为只数学习者发言。
     expect(steps[0].find('.cp-stp__dot').text()).toBe('✓');
     expect(steps[0].find('.cp-stp__meta').text()).toBe('学习者发言 1');
-    expect(steps[1].find('.cp-stp__state').text()).toBe('已完成');
+    // 完成态不再挂绿胶囊：绿勾 + 步骤条已完成底色足够，避免满屏「已完成」
+    expect(steps[1].find('.cp-stp__state').exists()).toBe(false);
 
     // 2026-11-09 头部降噪：外层卡与整个卡头（标题 /「阶段已推进 N / 4」/ 下游直达按钮）撤除，
     // 阶段条压成一行 40px 的分段步骤条；完成口径改由本条 title 承担。
@@ -546,11 +547,11 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     // Goal 页不渲染
     await w.findAll('.cp-stp')[0].trigger('click');
     await settle();
-    expect(w.text()).not.toContain('知识状态更新');
+    expect(w.text()).not.toContain('本课知识状态');
 
     await w.findAll('.cp-stp')[2].trigger('click'); // Learn 页签
     await settle();
-    const card = w.find('.cp-learn-knowledge');
+    const card = w.find('.cp-learn-rail');
     expect(card.exists()).toBe(true);
     const rows = card.findAll('.cp-ranklist__row');
     // 2026-10-11 走查：进度与状态是两维，原先只显进度，100% + status=learning 被读成「已掌握」
@@ -558,13 +559,14 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     expect(rows[0].find('.cp-ranklist__state').text()).toBe('学习中');
     expect(rows[0].find('.cp-ranklist__state').attributes('data-tone')).toBe('info');
     expect(rows[1].find('.cp-ranklist__state').text()).toBe('已掌握');
-    // 2026-11-30：知识状态收进课堂正文尾部；当前课仍点名「最近一次课堂」
-    expect(card.find('.cp-learn-knowledge__meta').text()).toContain('最近一次课堂');
+    // 2026-12-01：右栏来源跟着选中课点名；没有课映射时回落「会话知识状态」，不再写死「最近一次课堂」
+    expect(card.find('.cp-rail-block__title').text()).toContain('本课知识状态');
+    expect(card.text()).not.toContain('最近一次课堂');
 
     // 切到 总结 页 → 整卡退场（课堂数据不进总结页）
     await w.findAll('.cp-stp')[3].trigger('click');
     await settle();
-    expect(w.text()).not.toContain('知识状态更新');
+    expect(w.text()).not.toContain('本课知识状态');
 
     w.unmount();
   });
@@ -575,7 +577,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     stableVirtualApi.getVirtualSession.mockResolvedValue(payload);
     const w = await mountCockpit('session', 'vs_1');
 
-    expect(w.text()).not.toContain('知识状态更新');
+    expect(w.text()).not.toContain('本课知识状态');
     // 2026-10-12 四页拆分：共享 .cp-detail-grid 退役（会话级卡片归位各阶段页）
     expect(w.find('.cp-detail-grid').exists()).toBe(false);
 

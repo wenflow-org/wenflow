@@ -84,7 +84,7 @@ npm run security:scan            # 当前工作区 + Git 历史的密钥扫描
 
 ### 类型安全：`any` 存量冻结
 
-`@typescript-eslint/no-explicit-any` 在前后端均设为 `error`。为不阻塞存量代码，仍有违规的旧文件列在 `backend/.eslintrc.json` / `frontend/.eslintrc.cjs` 的 `overrides` 白名单并临时关闭该规则：
+`@typescript-eslint/no-explicit-any` 在前后端均设为 `error`。为不阻塞存量代码，仍有违规的旧文件列在 `backend/.eslintrc.json` / `frontend/eslint.config.cjs` 的 `overrides` 白名单并临时关闭该规则：
 
 - **新增文件禁止使用 `any`**，否则 `npm run lint` 直接失败。
 - 修改白名单中的旧文件时，顺手把 `any` 换成具体类型；改干净后请把该文件从白名单中删掉（白名单只减不增）。

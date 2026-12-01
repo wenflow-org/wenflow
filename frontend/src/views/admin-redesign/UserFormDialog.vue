@@ -57,6 +57,14 @@
                  「必选」两个字星号已经说了，不必重复）。 -->
             <span class="mk-field__hint">决定该账号能否进入管理台</span>
           </label>
+          <!-- 登录锁定解除（2026-12-01）：连续输错触发 429 后，运营原先只能等窗口过期。 -->
+          <div v-if="user" class="mk-field">
+            <span class="mk-field__label">登录状态</span>
+            <button type="button" class="mk-btn" :disabled="unlocking" @click="unlockLogin">
+              {{ unlocking ? '解除中…' : '解除登录锁定' }}
+            </button>
+            <span class="mk-field__hint">连续输错被限时锁定后，可在这里立即恢复。</span>
+          </div>
         </div>
         <div class="mk-modal__foot">
           <button type="button" class="mk-btn" @click="close">取消</button>
@@ -104,6 +112,7 @@ const ROLE_OPTIONS: Array<{ value: boolean; label: string }> = [
 ]
 
 const saving = ref(false)
+const unlocking = ref(false)
 const form = ref({ name: '', email: '', password: '', confirmPassword: '', admin: false })
 /** 打开时的表单快照：关闭前据此判断有没有未保存改动（2026-11-11 可用性） */
 const initialForm = ref({ ...form.value })
@@ -163,6 +172,20 @@ function resetForm() {
 watch(() => [props.open, props.user?.id], () => {
   if (props.open) resetForm()
 }, { immediate: true })
+
+/** 解除登录锁定（2026-12-01）：只清该账号的失败桶，不改密码/角色，不影响当前登录态。 */
+async function unlockLogin() {
+  if (!props.user || unlocking.value) return
+  unlocking.value = true
+  try {
+    await adminUsersApi.unlockLogin(props.user.id)
+    toast.success(`已解除「${props.user.name}」的登录锁定`)
+  } catch (e) {
+    toast.error(errMsg(e))
+  } finally {
+    unlocking.value = false
+  }
+}
 
 async function save() {
   if (saving.value) return

@@ -292,8 +292,10 @@ describe('学习历史：Tab 栏、双栏与格子', () => {
     expect(live).not.toContain('loadStats');
     /* 全量口径出口只剩 /learning/stats 调用也随之撤除 */
     expect(live).not.toContain("/learning/stats'");
-    /* 日历卡内的「本月」口径保留（它是日历的注脚），且时长与学习状态页同口径切小时 */
-    expect(live).toContain('本月 <b>{{ monthTotalParts.value }}</b> {{ monthTotalParts.unit }}');
+    /* 日历卡内的月份限定词保留（当月写「本月」，翻到历史月写「N月」），
+       且时长与学习状态页同口径切小时 */
+    expect(live).toContain('{{ monthScopeLabel }} <b>{{ monthTotalParts.value }}</b> {{ monthTotalParts.unit }}');
+    expect(live).toContain("isCurrentMonth.value ? '本月'");
     expect(live).toContain('function fmtMinutes(');
   });
 

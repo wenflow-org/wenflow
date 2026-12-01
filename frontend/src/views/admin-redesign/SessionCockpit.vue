@@ -1,5 +1,5 @@
 <template>
-  <div class="mk-page cp">
+  <div class="mk-page mk-page--fill cp">
     <!-- ===== 顶部栏（sticky 寻路 + 刷新级必须项；身份详情在 hero，阶段轴收敛进「阶段推进」卡）。
          虚拟/黑盒会话保留：日期模拟进度、AI 调用预算护栏、自动驾驶指示只在这里有落点。
          真实会话不渲染（2026-10-11 走查「这俩是不是重叠了」）：条内会话 ID 与壳层面包屑 + hero 徽标
@@ -291,7 +291,8 @@
               <span class="cp-stp__name">{{ stageLabel(st) }}</span>
               <!-- 当前业务进度降为格内小徽标：蓝色边框/底色只留给「正在查看」的 Tab，
                    避免「进度在这」与「我在看这」共用同一套视觉。 -->
-              <span class="cp-stp__state" :data-tone="stepStatusTone(st)">{{ stepStatusLabel(st) }}</span>
+              <span v-if="stepStatusLabel(st) !== '已完成'" class="cp-stp__state" :data-tone="stepStatusTone(st)">{{ stepStatusLabel(st) }}</span>
+              <span v-else class="visually-hidden">已完成</span>
             </span>
             <span v-if="stepMeta(st)" class="cp-stp__meta">{{ stepMeta(st) }}</span>
           </span>
@@ -314,15 +315,9 @@
         <section v-if="!isBlackbox && activeTab === 'path'" role="tabpanel" :id="`cp-tabpanel-path`" :aria-labelledby="`cp-tab-path`" class="mk-card">
           <div class="mk-card__head">
             <h3 class="mk-card__title">关联学习路径</h3>
-            <!-- 右组：meta + 面板治理动作（⋯）的落点。动作逻辑留在面板里，位置收到卡头右缘，
-                 不在内容区另起一行——否则只剩一颗 ⋯ 会让卡头与首个阶段之间出现整条空白。 -->
+            <!-- 右组只留面板治理动作（⋯）。路径难度/体量/截止已收敛到「目标」页：
+                 难度 unknown 对运营没有信息量，体量与截止在目标确认方案里已有同源读数。 -->
             <span class="cp-path-head-right">
-              <!-- 截止日（2026-10-28 数据审计）：库里 17 条路径带 deadline/deadlineText，
-                   此前任何管理页都不显示，带截止与无截止的路径在界面上无法区分 -->
-              <span
-                class="mk-card__meta"
-                :title="pathDeadlineTitle"
-              >{{ pathHeadMeta }}</span>
               <span v-if="hasPath && pathId" class="cp-path-acts" data-path-acts></span>
             </span>
           </div>
@@ -410,12 +405,13 @@
 
               <!-- 其余时间口径压成一行次级信息，不丢数据也不和双格抢主位 -->
               <p
-                v-if="goalUnderstanding.timeDimensions?.objectiveScopeHours != null || goalUnderstanding.timeDimensions?.deadlineDate || goalUnderstanding.timeDimensions?.scopeAnchor || (goalUnderstanding.availableResources?.timeBudget && goalUnderstanding.availableResources?.timeHorizon)"
+                v-if="goalUnderstanding.timeDimensions?.objectiveScopeHours != null || goalUnderstanding.timeDimensions?.deadlineDate || goalUnderstanding.timeDimensions?.scopeAnchor || (goalUnderstanding.availableResources?.timeBudget && goalUnderstanding.availableResources?.timeHorizon) || pathDeadline.text"
                 class="cp-goal-panel__meta"
               >
                 <span v-if="goalUnderstanding.timeDimensions?.objectiveScopeHours != null">客观体量 {{ goalUnderstanding.timeDimensions.objectiveScopeHours }} 小时</span>
                 <span v-if="goalUnderstanding.availableResources?.timeBudget && goalUnderstanding.availableResources?.timeHorizon">时间预算 {{ goalUnderstanding.availableResources.timeBudget }}</span>
                 <span v-if="goalUnderstanding.timeDimensions?.deadlineDate">截止日 {{ goalUnderstanding.timeDimensions.deadlineDate }}</span>
+                <span v-else-if="pathDeadline.text">截止 目标对话原文「{{ pathDeadline.text }}」（无精确日期）</span>
                 <span v-if="goalUnderstanding.timeDimensions?.scopeAnchor">换算依据 {{ goalUnderstanding.timeDimensions.scopeAnchor }}</span>
               </p>
 
@@ -517,10 +513,6 @@
         <section v-if="!isBlackbox && activeTab === 'learning'" role="tabpanel" :id="`cp-tabpanel-learning`" :aria-labelledby="`cp-tab-learning`" class="mk-card">
           <div class="mk-card__head">
             <h3 class="mk-card__title">教学课堂</h3>
-            <span class="mk-card__meta">
-              <template v-if="learnLessons.length">{{ learnProgressText }}</template>
-              <template v-if="!learnLessons.length">暂无记录</template>
-            </span>
           </div>
           <!-- 无课程且无课堂数据时整卡收敛为单一空态（2026-10-31 三轮评审 P1：原左右两栏各渲染
                各的空态文字，左右错位并列读作两句话打架）。真实会话可能只有课堂转录/检查点而没有
@@ -553,12 +545,15 @@
                 </button>
               </div>
             </nav>
-            <!-- 右侧：对话区 -->
+            <!-- 右侧工作区：左侧对话为主，宽屏再挂 300px 常驻栏（本课状态 + 阶段进度）。
+                 窄屏由 CSS 回落成上下两段。 -->
+            <div class="cp-learn-work" :class="{ 'cp-learn-work--rail': viewedLesson || knowledgeRows.length }">
             <div class="cp-learn-chat" :class="{ 'cp-learn-chat--review': isRealMode }">
               <div v-if="viewedLesson" class="cp-lesson-head">
                 <div class="cp-lesson-head__main">
-                  <span class="cp-lesson-head__state" :data-state="viewedLesson.state">{{ lessonStateLabel(viewedLesson.state) }}</span>
+                  <span v-if="viewedLesson.state !== 'done'" class="cp-lesson-head__state" :data-state="viewedLesson.state">{{ lessonStateLabel(viewedLesson.state) }}</span>
                   <strong>第 {{ lessonNumber(viewedLesson.taskId) }} 课 · {{ viewedLesson.title }}</strong>
+                  <span v-if="viewedLesson.state === 'done'" class="visually-hidden">已完成</span>
                 </div>
                 <!-- 里程碑名独占一行（2026-10-31 外部评审）：原与标题同行 baseline 排列，
                      长里程碑名被挤成两行短字；作副标题独立成行读感正常 -->
@@ -661,22 +656,37 @@
               <p v-else-if="!viewedLesson" class="cp-none">尚未选择课程。</p>
               <p v-else-if="!learnTimeline.length" class="cp-none">{{ learnEmptyHint }}</p>
 
-              <!-- 知识状态更新（2026-11-30）：收进右侧课程正文滚动区，跟着当前查看的课一起滚；
-                   不再作为页面级独立卡片挂在双栏外面——此前它被内滚动课堂顶出视口，外层又难滚到位。
-                   数据源同步改为 teachingDetail.knowledgeState，左侧课表切课即联动。 -->
-              <section v-if="knowledgeRows.length" class="cp-learn-knowledge">
-                <div class="cp-learn-knowledge__head">
-                  <h4 class="cp-learn-knowledge__title">知识状态更新</h4>
-                  <span class="cp-learn-knowledge__meta">{{ knowledgeSourceLabel }}</span>
-                </div>
-                <div class="cp-ranklist">
+            </div>
+
+            <!-- 右侧常驻栏（2026-12-01）：当前选中课的知识状态 + 所属阶段累计进度。
+                 宽屏 ≥1440 时与对话并列（3 栏工作台），窄屏由 CSS 回落到对话流下方。 -->
+            <aside v-if="viewedLesson || knowledgeRows.length" class="cp-learn-rail" aria-label="本课状态与阶段进度">
+              <section class="cp-rail-block">
+                <header class="cp-rail-block__head">
+                  <h4 class="cp-rail-block__title">
+                    本课知识状态<template v-if="knowledgeRows.length"> · 已掌握 {{ knowledgeMasteredCount }}/{{ knowledgeRows.length }}</template>
+                  </h4>
+                </header>
+                <p v-if="!knowledgeRows.length" class="cp-none">本课暂无知识状态记录</p>
+                <div v-else class="cp-ranklist">
                   <div v-for="k in knowledgeRows" :key="k.name" class="cp-ranklist__row">
                     <span class="cp-ranklist__name">{{ k.name }}</span>
                     <span v-if="k.statusLabel" class="cp-ranklist__state" :data-tone="k.statusTone">{{ k.statusLabel }}</span>
-                    <span class="cp-ranklist__val mono">{{ k.value }}</span>
+                    <span class="cp-ranklist__val mono" :title="k.deltaText || undefined">{{ k.deltaText || k.value }}</span>
                   </div>
                 </div>
               </section>
+
+              <!-- 阶段概念汇总后端暂无投影：不再重复左栏分组标题与「本课概念 3/4」，
+                   收成一条底部操作栏，把右侧空间留给概念明细。 -->
+              <section v-if="viewedStage" class="cp-rail-block cp-rail-stage">
+                <div class="cp-rail-stage__bar">
+                  <span class="cp-rail-stage__label" :title="viewedStage.title">阶段 {{ viewedStage.stageNumber }} · {{ viewedStage.done }}/{{ viewedStage.total }} 课</span>
+                  <button v-if="viewedLesson?.hasSummary" type="button" class="mk-link cp-rail-stage__link" @click="openViewedLessonWrapup">查看本课总结 →</button>
+                </div>
+                <p v-if="viewedLesson && !viewedLesson.hasSummary" class="cp-rail-stage__note">本课尚未生成总结</p>
+              </section>
+            </aside>
             </div>
           </div>
         </section>
@@ -685,7 +695,6 @@
         <section v-if="!isBlackbox && activeTab === 'wrapup'" role="tabpanel" :id="`cp-tabpanel-wrapup`" :aria-labelledby="`cp-tab-wrapup`" class="mk-card">
           <div class="mk-card__head">
             <h3 class="mk-card__title">学习总结</h3>
-            <span class="mk-card__meta">{{ wrapupHeadMeta }}</span>
             <!-- 跨页指引（2026-10-12 走查「为啥资料看不到」）：四页拆分后资料归 Goal 页，
                  本页不留正文，给一颗确定性出口——点 stepper 也能到，这里免找 -->
             <button v-if="realMaterials.length" type="button" class="mk-link" @click="selectStageTab('goal')">学习者资料在目标页 →</button>
@@ -724,6 +733,9 @@
             </nav>
 
             <div class="cp-wrapup-pane">
+            <div v-if="selectedWrapupLesson" class="cp-wrapup-lesson">
+              第 {{ lessonNumber(selectedWrapupLesson.taskId) }} 课 · {{ selectedWrapupLesson.title }}
+            </div>
 
           <!-- 2026-11-30：顶部浅蓝读数条退役——全局课数已在步点右上角，本节轮次/理解率
                在下方卡片头；这里只保留「评估与控制态」这一块高信号信息。 -->
@@ -1260,7 +1272,7 @@ import { useCockpitLogs, LOG_WINDOW } from './useCockpitLogs'
 import { buildLessonWrapup, useCockpitWrapup } from './cockpitWrapup'
 import {
   collectPathMilestones, buildPathMilestonesView,
-  buildPathDetailTitle, buildPathDetailMeta,
+  buildPathDetailTitle,
   pathReviewDecisionLabelOf, pathReviewStatusLabelOf
 } from './cockpitPathViews'
 import {
@@ -2026,27 +2038,11 @@ const pathMilestones = computed(() => collectPathMilestones(pathStatusPath.value
 
 /* Path 内容展示：标题/元信息/里程碑/任务（读 path-status 的完整结构；真实模式读 stageResults.path）。
    2026-10-12 拍板：路径不再有独立详情页，Path 页签即路径内容本体（PathJourneyPanel 自取
-   getPathDetail 全量行）；本处只保留页签 meta（难度/预计/里程碑数）与 wrapup 卡引用的标题。 */
+   getPathDetail 全量行）；路径难度/体量/里程碑数不再在页签头复读，截止原文收敛到「目标」页。 */
 const pathDetailTitle = computed(() => buildPathDetailTitle(pathStatusPath.value, stageResults.value.path))
-const pathDetailMeta = computed(() => buildPathDetailMeta(hasPath.value, pathStatusPath.value, stageResults.value.path, pathMilestones.value.length))
-/* 路径截止日（2026-10-28 数据审计）：session-console 的 path 视图带出 deadline/deadlineText
-   （库里 17 条路径有值），拼进页签 meta——此前带截止与无截止的路径在界面上无法区分。
-   M-7（2026-10-29 夜审）：展示优先结构化 deadline 的格式化日期，deadlineText 原文
-   （同日期在库里并存互相矛盾的相对时长版本）降级进 title 悬停；结构化缺失回退原文。 */
+/* 路径截止日（2026-10-28 数据审计）：session-console 的 path 视图带出 deadline/deadlineText。
+   2026-12-01 起不再挂在路径页签头，只在「目标」页作为时间维度的补充（结构化截止日优先）。 */
 const pathDeadline = computed(() => pathDeadlineView(asRecord(session.value?.path).deadline, asRecord(session.value?.path).deadlineText))
-const pathHeadMeta = computed(() => {
-  const base = pathDetailMeta.value || '等待路径生成'
-  if (pathDeadline.value.dateText) return `${base} · 截止 ${pathDeadline.value.dateText}`
-  /* 2026-11-11（困惑测试 #24）：模糊原文（如「两个多月」）直接跟在「截止」后，读不出是到期日
-     还是剩余时长。原文没有硬日期（后端禁止把模糊表述推算成 deadline），这里标明出处。 */
-  return pathDeadline.value.text ? `${base} · 截止 目标对话原文「${pathDeadline.value.text}」（无精确日期）` : base
-})
-/** 截止日 title：结构化日期为主读数，原文留档；无结构化时不出 title（正文已是原文） */
-const pathDeadlineTitle = computed(() => {
-  const { dateText, text } = pathDeadline.value
-  if (!dateText) return undefined
-  return text ? `截止时间：${dateText}（原文：${text}）` : `截止时间：${dateText}`
-})
 const pathMilestonesView = computed(() => buildPathMilestonesView(pathMilestones.value, firstText(bindings.value.currentTaskId)))
 /* 路径自身生命周期状态（active/completed/…）：真实控制台由 session-console 的 resolvePathView
    带在 stageResults.path（顶层 path 同源），虚拟控制台走 path-status 接口。
@@ -2203,20 +2199,6 @@ const allLessonsDone = computed(() => {
   return total > 0 && doneLessonCount.value >= total
 })
 const lessonContentPending = computed(() => learnLessons.value.length > 0 && !allLessonsDone.value)
-/** 学习总结卡头：两条轴各自报数，且轴名写在读数里
- *  （2026-11-01 外部评审 P0：原先只报「N/M 课已完成」，与第 4 步「已生成 d/t 课」同屏时
- *   被读成「0 节 vs 1 节」打架——一个数的是已出总结的课次（课堂收尾即计入），
- *   一个数的是已学完的课（任务达标才算）。同一节课完全可以「已收尾但未学完」。） */
-const wrapupHeadMeta = computed(() => {
-  /* 2026-10-18 用户走查「这类文案」：读数行只报课数进度。「终局总结已生成」是状态位
-     不是读数，卡体正文与阶段状态已表达，并列在读数行会把课进度读成半句话。 */
-  const total = learnLessons.value.length
-  if (!total) return ''
-  const summarized = wrapupLessonStat.value.done
-  /* 2026-11-11（困惑测试 #28）：这里的总数是整条路径的课数；与列表「本阶段共 N 个」同屏时
-     必须自标口径，否则 4 与 21 被读成互相矛盾。 */
-  return `${summarized}/${total} 课已出总结 · ${doneLessonCount.value}/${total} 课已学完（全路径）`
-})
 const hasRunnablePathTask = computed(() => pathMilestones.value.some((milestone) => {
   const tasks = milestone.subtasks || milestone.tasks
   return Array.isArray(tasks) && tasks.some((task) => normalized(asRecord(task).status) !== 'completed')
@@ -2468,7 +2450,7 @@ const {
 
 const {
   effectiveStageIndex, stageDone, stageActive,
-  stageProgress, stageMiniStatus, learnProgressText, pathProgressText, wrapupLessonStat
+  stageProgress, stageMiniStatus, pathProgressText, wrapupLessonStat
 } = useCockpitStages({
   currentStage, bindings, stageStatus, stageResults,
   isTerminal, isFailedTerminal, isInterruptedTerminal, hasWrapup, lessonInterrupted,
@@ -2501,8 +2483,6 @@ const heroSub = computed(() => {
   if (learnerName) segments.push(`学习者 ${learnerName}`)
   const subject = firstText(String(asRecord(session.value?.teaching).subject || ''))
   if (subject && !(heroUsesPathTitle.value && subject === pathDetailTitle.value)) segments.push(subject)
-  const topic = firstText(String(asRecord(session.value?.teaching).topic || ''))
-  if (heroUsesPathTitle.value && topic && topic !== pathDetailTitle.value) segments.push(`当前课：${topic}`)
   const startedRaw = chainStartedAt.value
   const started = startedRaw ? formatTime(startedRaw) : ''
   if (started) segments.push(`开始于 ${started}`)
@@ -2899,7 +2879,7 @@ const lessonEvaluationParts = computed(() => {
   return { good, improve, unlabeled }
 })
 const KNOWLEDGE_STATUS_TEXT: Record<string, string> = { mastered: '已掌握', learning: '学习中', review: '待复习', pending: '未开始' }
-const knowledgeRows = computed<Array<{ name: string; value: string; statusLabel: string; statusTone: string }>>(() => {
+const knowledgeRows = computed<Array<{ name: string; value: string; statusLabel: string; statusTone: string; deltaText: string }>>(() => {
   /* 2026-11-30：优先读当前查看课的详情快照（teachingDetail.knowledgeState），
      让左侧课表切到哪节，底部知识状态就跟着哪节；详情未加载时回落到会话级当前课快照。 */
   const detailKnowledge = teachingDetail.value?.knowledgeState
@@ -2912,6 +2892,10 @@ const knowledgeRows = computed<Array<{ name: string; value: string; statusLabel:
     if (!name) return null
     // progress 缺失（null/undefined）不得经 Number(null)=0 误读为 0%，回退到状态词
     const progress = typeof item.progress === 'number' && Number.isFinite(item.progress) ? item.progress : null
+    // 后端若带本课前后快照（previousProgress/beforeProgress），右栏直接给「72% → 95%」；
+    // 当前投影尚无此字段时保持空串，只显示当前值，不臆造变化量。
+    const beforeRaw = item.previousProgress ?? item.beforeProgress
+    const before = typeof beforeRaw === 'number' && Number.isFinite(beforeRaw) ? beforeRaw : null
     const status = normalized(item.status)
     const statusLabel = KNOWLEDGE_STATUS_TEXT[status] || ''
     // 2026-10-11 走查：进度与状态是两维。原先「有 progress 就只显示百分比」，于是 100% + status=learning
@@ -2921,10 +2905,30 @@ const knowledgeRows = computed<Array<{ name: string; value: string; statusLabel:
       name,
       value,
       statusLabel: progress !== null ? statusLabel : '',
-      statusTone: status === 'mastered' ? 'ok' : status === 'learning' ? 'info' : status === 'review' ? 'warn' : 'muted'
+      statusTone: status === 'mastered' ? 'ok' : status === 'learning' ? 'info' : status === 'review' ? 'warn' : 'muted',
+      deltaText: progress !== null && before !== null ? `${Math.round(before)}% → ${Math.round(progress)}%` : ''
     }
-  }).filter((row): row is { name: string; value: string; statusLabel: string; statusTone: string } => !!row)
+  }).filter((row): row is { name: string; value: string; statusLabel: string; statusTone: string; deltaText: string } => !!row)
 })
+/** 右栏阶段摘要：当前课所在里程碑（阶段号 / 已完成课数 / 总课数）。 */
+const viewedStage = computed(() => {
+  const lesson = viewedLesson.value
+  if (!lesson) return null
+  const group = lessonTree.value.find((g) => g.milestone === lesson.milestone)
+  if (!group) return null
+  const msIndex = pathMilestonesView.value.findIndex((m) => m.title === lesson.milestone)
+  const stageNumber = msIndex >= 0 ? pathMilestonesView.value[msIndex].stageNumber : 1
+  const total = group.lessons.length
+  const done = group.doneCount
+  return {
+    stageNumber,
+    title: group.milestone,
+    done,
+    total,
+    pct: total ? Math.round((done / total) * 100) : 0,
+  }
+})
+const knowledgeMasteredCount = computed(() => knowledgeRows.value.filter((row) => row.statusLabel === '已掌握').length)
 /** 单课知识点的进度条色调：只有 mastered 给绿，学习中/待复习不再整条满格绿灯。 */
 function knowledgeBarTone(status: string) {
   if (status === 'mastered') return 'ok'
@@ -3044,30 +3048,17 @@ useOverlay(computed(() => !!materialView.value), materialPanelRef)
 useMaskClose(materialMaskRef, closeMaterialView)
 useEscape(() => !!materialView.value, closeMaterialView)
 
-/* 知识状态更新卡已归位 Learn 页（2026-10-12 四页拆分）；来源点名判据保留在 knowledgeSourceLabel */
-
-/** 卡头来源名（2026-10-11 走查）：原写「会话知识状态」里的"会话"指课堂会话，摆在目标对话控制台上
-    极易被读成"这条目标对话的知识状态"。点名它实际来自哪一节课。 */
-const knowledgeSourceLabel = computed(() => {
-  if (!isRealMode.value) return '知识点掌握度 · 当前课课时总结'
-  const currentTeachingId = firstText(bindings.value.teachingSessionId)
-  const viewingArchived = !!selectedTeachingSessionId.value
-    && displayedTeachingSessionId.value !== currentTeachingId
-  if (viewingArchived) {
-    const topic = firstText(teachingDetail.value?.topic, realTeachingBlock.value.topic)
-    return topic ? `本节课知识状态 · ${topic}` : '本节课知识状态'
-  }
-  const topic = firstText(teachingDetail.value?.topic, realTeachingBlock.value.topic)
-  if (!topic) return '知识点掌握度 · 会话知识状态'
-  // 当前课/刚落地的最近一节课：保留「最近一次课堂」的点名；中断时不写「课后」。
-  const interrupted = isInterruptedTerminal.value ? '（中断）' : ''
-  return `最近一次课堂${interrupted} · ${topic}`
-})
-
 /** 总结页课程切换：选中哪节就取哪节的评估与总结（不复用 Learn 的手风琴）。 */
 function selectWrapupLesson(lesson: LearnLesson) {
   selectedWrapupTaskId.value = lesson.taskId
   openLesson(lesson)
+}
+/** 右栏「查看本课总结」：把当前课带到总结页签，并预选为该课。 */
+function openViewedLessonWrapup() {
+  const lesson = viewedLesson.value
+  if (!lesson || !lesson.hasSummary) return
+  selectWrapupLesson(lesson)
+  selectStageTab('wrapup')
 }
 /* 首次进入总结页 / 课程列表到位：默认选最新一节有总结的课，并加载其课堂数据。 */
 watch([activeTab, wrapupLessonRows], ([tab, rows]) => {
@@ -4488,8 +4479,8 @@ async function copyRawJson() {
   max-width: 100%; margin-left: 0; flex-direction: row;
 }
 .cp-transcripts--review .cp-transcript__message.is-learner.is-real-learner {
-  background: rgba(45, 212, 191, 0.08);
-  border-left-color: var(--mk-teal);
+  background: var(--mk-surface);
+  border-left: 2px solid var(--mk-teal);
 }
 .cp-transcripts--review .cp-transcript__message.is-learner.is-real-learner .cp-msg__head {
   flex-direction: row;
@@ -4502,8 +4493,8 @@ async function copyRawJson() {
   display: flex; align-items: flex-start; gap: 8px;
   padding: 8px 10px; border-left: 3px solid var(--mk-line); border-radius: var(--mk-radius-sm); background: var(--mk-surface-2);
 }
-.cp-transcript__message.is-teacher { border-left-color: var(--mk-blue); background: var(--mk-blue-bg); }
-.cp-transcript__message.is-learner { border-left-color: var(--mk-teal); background: rgba(45, 212, 191, 0.1); }
+.cp-transcript__message.is-teacher { border-left: 2px solid var(--mk-blue); background: var(--mk-surface); }
+.cp-transcript__message.is-learner { border-left: 2px solid var(--mk-teal); background: var(--mk-surface); }
 /* 头像 + 气泡正文：头像固定在说话人一侧，正文列独立成网格，长文/表格不再顶破整行 */
 .cp-transcript__message .cp-msg__avatar {
   flex: 0 0 auto; width: 26px; height: 26px; margin-top: 15px; border-radius: 8px;
@@ -4770,31 +4761,6 @@ async function copyRawJson() {
   gap: 10px;
   align-content: start;
 }
-.cp-learn-knowledge {
-  display: grid;
-  gap: 8px;
-  margin-top: 4px;
-  padding-top: 12px;
-  border-top: 1px solid var(--mk-line);
-}
-.cp-learn-knowledge__head {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.cp-learn-knowledge__title {
-  margin: 0;
-  font-size: var(--mk-fs-micro);
-  font-weight: 800;
-  color: var(--mk-ink);
-}
-.cp-learn-knowledge__meta {
-  min-width: 0;
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-muted);
-  overflow-wrap: anywhere;
-}
 @media (max-width: 900px) {
   .cp-learn-grid { grid-template-columns: 1fr; }
   .cp-wrapup-layout { grid-template-columns: 1fr; }
@@ -4830,7 +4796,7 @@ async function copyRawJson() {
   gap: 10px;
   flex-wrap: wrap;
   padding: 10px 14px;
-  background: var(--mk-green-bg);
+  background: transparent;
   border-bottom: 1px solid var(--mk-line);
 }
 .cp-lesson-wrapup__badge {
@@ -4840,8 +4806,8 @@ async function copyRawJson() {
 }
 .cp-lesson-wrapup__badge.is-degraded { color: var(--mk-amber); }
 .cp-lesson-wrapup.is-degraded .cp-lesson-wrapup__head {
-  background: var(--mk-amber-bg);
-  border-bottom-color: var(--mk-amber-bg);
+  background: transparent;
+  border-bottom-color: var(--mk-line);
 }
 .cp-lesson-wrapup__notice {
   margin: 0;
@@ -4881,7 +4847,7 @@ async function copyRawJson() {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
   gap: 24px;
-  align-items: start;
+  align-items: stretch;
   /* 4K 下仍把阅读区锁在约 1.5 个笔记本屏宽：继续拉满会把左栏正文重新拉成百字长行。 */
   max-width: 1480px;
   margin-inline: auto;
@@ -4953,7 +4919,7 @@ async function copyRawJson() {
   color: var(--mk-muted);
   font-variant-numeric: tabular-nums;
 }
-.cp-lesson-wrapup__kp .mk-minibar { width: 100%; }
+.cp-lesson-wrapup__kp .mk-minibar { width: 100%; max-width: 220px; }
 .cp-lesson-wrapup__kp-status {
   font-size: var(--mk-fs-micro);
   font-weight: 700;
@@ -4978,18 +4944,11 @@ async function copyRawJson() {
   grid-template-columns: auto minmax(0, 1fr);
   gap: 8px;
   align-items: start;
-  padding: 8px 10px;
-  border-radius: var(--mk-radius-md);
-  border-left: 3px solid transparent;
+  padding: 2px 0;
+  background: transparent;
 }
-.cp-lesson-wrapup__eval-block--good {
-  border-left-color: var(--mk-green);
-  background: color-mix(in srgb, var(--mk-green-bg) 62%, var(--mk-surface));
-}
-.cp-lesson-wrapup__eval-block--warn {
-  border-left-color: var(--mk-amber);
-  background: color-mix(in srgb, var(--mk-amber-bg) 62%, var(--mk-surface));
-}
+.cp-lesson-wrapup__eval-block--good,
+.cp-lesson-wrapup__eval-block--warn { background: transparent; }
 .cp-lesson-wrapup__eval-label {
   font-size: var(--mk-fs-micro);
   font-weight: 700;
@@ -5053,6 +5012,13 @@ async function copyRawJson() {
   overscroll-behavior: contain;
 }
 .cp-wrapup-detail { padding: 12px 20px 16px; }
+/* 右侧正文顶部补一行课名：左侧课表选中项之外，总结正文自身也说明「看的是哪一课」 */
+.cp-wrapup-lesson {
+  padding: 12px 20px 0;
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  color: var(--mk-muted);
+}
 .cp-wrapup-detail .cp-lesson-wrapup { margin-bottom: 0; }
 /* 评估与控制态（2026-11-30）：四格核心指标 + 单行控制键值。
    主值放大加粗做视觉锚点；统计/偏差降为浅灰副行，不再把三个数写成一条长句。 */
@@ -5438,5 +5404,135 @@ html[data-theme='dark'] {
   .cp-trace-list__kv > span { background: #232325; }
   .cp-trace-list__flags > span { background: var(--mk-close-bg); }
   .cp-trace-list__flags > span.active { background: color-mix(in srgb, var(--wf-color-primary) 16%, transparent); color: var(--mk-ghost-fg); border-color: color-mix(in srgb, var(--wf-color-primary) 45%, transparent); }
+}
+
+/* ===== 2026-12-01 全链路复盘工作台：顶栏/步条固定，Tab 内容区吃满剩余视口 =====
+   四页签共用同一外壳：页面自身不滚，滚动只发生在各 Tab 的正文区内；
+   消灭「内容少留底灰、内容多把页头滚飞」两种极端。 */
+.cp.mk-page--fill { gap: 0; padding-bottom: 16px; }
+.cp.mk-page--fill > .cp-topbar,
+.cp.mk-page--fill > .cp-hero,
+.cp.mk-page--fill > .cp-advisory,
+.cp.mk-page--fill > .cp-console,
+.cp.mk-page--fill > .cp-stepper { flex: 0 0 auto; }
+.cp.mk-page--fill .cp-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 14px;
+  align-items: stretch;
+}
+.cp.mk-page--fill .cp-main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  overflow: hidden;
+}
+.cp.mk-page--fill .cp-main > .mk-card {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.cp.mk-page--fill .cp-main > .mk-card > .mk-card__head { flex: 0 0 auto; }
+.cp.mk-page--fill .cp-main > .mk-card > .pjp,
+.cp.mk-page--fill .cp-main > .mk-card > .cp-goal-grid,
+.cp.mk-page--fill .cp-main > .mk-card > .cp-wrapup-layout { flex: 1 1 auto; min-height: 0; }
+.cp.mk-page--fill .cp-main > .mk-card > .pjp { overflow-y: auto; }
+
+/* 目标：左对话独立滚动，右方案栏随视口停住 */
+.cp.mk-page--fill .cp-goal-grid { overflow: hidden; }
+.cp.mk-page--fill .cp-goal-convo { min-height: 0; overflow-y: auto; }
+.cp.mk-page--fill .cp-goal-panel { position: static; max-height: none; overflow-y: auto; }
+
+/* 右栏控制台：页内固定壳下不再 sticky / 撑出视口 */
+.cp.mk-page--fill .cp-sidebar { position: static; max-height: none; height: 100%; overflow-y: auto; }
+
+/* 教学：左课表 + 中对话 + 右常驻状态栏（≥1440 三栏；窄屏回落对话下方） */
+.cp.mk-page--fill .cp-main > .mk-card > .cp-learn-grid { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.cp.mk-page--fill .cp-learn-grid { grid-template-columns: 260px minmax(0, 1fr); }
+.cp.mk-page--fill .cp-learn-tree { max-height: none; height: 100%; overflow-y: auto; }
+.cp-learn-work { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
+.cp-learn-work--rail { grid-template-columns: minmax(0, 1fr) 300px; }
+.cp.mk-page--fill .cp-learn-work > .cp-learn-chat { max-height: none; height: 100%; overflow-y: auto; }
+.cp-learn-rail {
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+  padding: 12px 14px 16px;
+  border-left: 1px solid var(--mk-line);
+  background: var(--mk-surface-2);
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+.cp-rail-block { display: grid; gap: 8px; min-width: 0; }
+.cp-rail-block + .cp-rail-block { padding-top: 14px; border-top: 1px solid var(--mk-line); }
+.cp-rail-block__head { display: flex; flex-direction: column; gap: 2px; }
+.cp-rail-block__title { margin: 0; font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-ink); }
+.cp-rail-stage__bar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cp-rail-stage__label { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.cp-rail-stage__note { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.cp-rail-stage__link { justify-self: start; font-size: var(--mk-fs-micro); }
+/* 右栏只有 300px：行作为 grid 项默认 min-width:auto 会按 min-content 撑到 380px，
+   把状态/百分比顶出可视区（2026-12-01 1536 实测）。放开后概念名收缩换行，读数留在栏内。 */
+.cp-learn-rail .cp-rail-block,
+.cp-learn-rail .cp-ranklist { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.cp-learn-rail .cp-ranklist__row { min-width: 0; }
+.cp-learn-rail .cp-ranklist__name { overflow-wrap: anywhere; }
+
+/* 总结：左右两栏各自吃满卡片高度，底部不再留整片灰底 */
+.cp.mk-page--fill .cp-wrapup-layout { overflow: hidden; }
+.cp.mk-page--fill .cp-wrapup-tree { max-height: none; height: 100%; overflow-y: auto; }
+.cp.mk-page--fill .cp-wrapup-pane { max-height: none; height: 100%; overflow-y: auto; }
+/* 本课总结正文左对齐：原 margin-inline:auto 在宽屏把正文整体右推（顶栏徽标贴左、正文缩进 180px） */
+.cp-lesson-wrapup__grid { margin-inline: 0; }
+/* 控制态键值左对齐紧凑排布：flex:1 曾把 5 个短词甩开上千像素 */
+.cp-state__control { gap: 10px 28px; }
+.cp-state__kv { flex: 0 0 auto; min-width: 0; }
+
+@media (max-width: 1439px) {
+  .cp-learn-work--rail {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    overflow-y: auto;
+  }
+  .cp-learn-work--rail > .cp-learn-chat { height: auto; overflow: visible; }
+  .cp.mk-page--fill .cp-learn-rail {
+    height: auto;
+    overflow: visible;
+    border-left: 0;
+    border-top: 1px solid var(--mk-line);
+  }
+}
+
+@media (max-width: 900px) {
+  /* 窄屏退回整页滚动（与 .mk-page--fill 原语同策）：不再锁视口、不再内滚 */
+  .cp.mk-page--fill { height: auto; overflow: visible; }
+  .cp.mk-page--fill .cp-body { display: block; height: auto; }
+  .cp.mk-page--fill .cp-main { display: block; overflow: visible; }
+  .cp.mk-page--fill .cp-main > .mk-card { display: block; overflow: visible; }
+  /* 覆盖桌面三栏：窄屏单栏，否则 260px 课表会把对话/右栏压到 85px */
+  .cp.mk-page--fill .cp-learn-grid { grid-template-columns: 1fr; }
+  .cp.mk-page--fill .cp-main > .mk-card > .pjp,
+  .cp.mk-page--fill .cp-main > .mk-card > .cp-goal-grid,
+  .cp.mk-page--fill .cp-main > .mk-card > .cp-learn-grid,
+  .cp.mk-page--fill .cp-main > .mk-card > .cp-wrapup-layout { overflow: visible; }
+  .cp.mk-page--fill .cp-goal-convo,
+  .cp.mk-page--fill .cp-goal-panel { height: auto; overflow: visible; }
+  .cp.mk-page--fill .cp-learn-tree { height: auto; max-height: none; }
+  .cp-learn-work, .cp-learn-work--rail { display: block; overflow: visible; }
+  .cp.mk-page--fill .cp-learn-work > .cp-learn-chat { height: auto; overflow: visible; }
+  .cp.mk-page--fill .cp-learn-rail { height: auto; overflow: visible; }
+  .cp.mk-page--fill .cp-wrapup-tree,
+  .cp.mk-page--fill .cp-wrapup-pane { height: auto; max-height: none; overflow: visible; }
+  .cp.mk-page--fill .cp-sidebar { height: auto; overflow: visible; }
 }
 </style>

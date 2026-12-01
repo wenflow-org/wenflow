@@ -432,7 +432,7 @@ node scripts/vl-ai-audit.mjs --tag=builtin --story=first --phase=both --runs=3 -
 | 遥测写路径分流 | `services/telemetry-writer.service.ts`（后台写 vs await 语义 + flush） |
 | 缓存热生效 | `api-gateway/cache.ts`（TTL + 惰性清扫）；`gateway/api-gateway/index.ts#invalidateCache` |
 | 路由钉扎（实验） | `gateway/api-gateway/index.ts#applyRouteOverride`；`api-gateway/types.ts#RouteExecutionOverride` |
-| 管理台页面 | `frontend/src/views/admin-redesign/{ApiConfig.vue,ModelRegistryOverview.vue,ExecLogs.vue}`；`frontend/src/api/adminApi.ts` |
+| 管理台页面 | `frontend/src/views/admin-redesign/{ApiConfig.vue,ModelProvidersPanel.vue,ExecLogs.vue}`（ApiConfig 现为「系统设置」首屏页签）；`frontend/src/api/adminApi.ts` |
 
 ## 附录 B · 参考
 

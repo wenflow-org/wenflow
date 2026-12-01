@@ -97,15 +97,15 @@
 | B. 手动创建 | `POST /api/admin/virtual-learners` | 人设（必填 name） | `learningGoal` 可选 |
 | C. LLM 生成人设 | `POST /generate-persona`、`POST /:id/draft-profile` | personaSeed | skill `simulation-persona-designer`；**代码会为缺失字段填默认值**（保成功率，与 prompt"禁止兜底句"有意的契约差异） |
 | D. LLM 生成故事 | `POST /:id/draft-stories` | 1 个故事（追加进 storyPool） | skill `simulation-scenario-designer`；会注入"最近场景提示 + 该学习者记忆摘要"，`sampleType='student'` 时额外注入学生情境 |
-| E. 批量 | `POST /api/admin/batch-experiments`，body `{name, description, learners[]}`，每项 `{name, learningGoal?, frictionBudget?}`（默认 `normal`，**每实验上限 20 人**） | 批量人设+故事 + 定时推演 | 人设/故事仍由 persona-designer + scenario-designer 生成；附带**模拟日推进 / 记忆衰减 / 快照**；**这不是 A/B 对照设施** |
+| E. 批量（已下线） | 原 `POST /api/admin/batch-experiments`（2026-10-04 页面下线，2026-11 路由/调度器删除） | — | 批量时间推演不再提供；建号只在卡库，运行态用虚拟学习者逐会话运行 / autopilot |
 
 故事可改：`PUT /:id/stories/:storyIndex`（可不改代码注入自定义故事）；`DELETE /:id/stories/:storyIndex`。
 
 > 建号入口收敛到「学习者卡库」（导入卡 / 平台生产 / 预置一键加载）；「虚拟学习者」页只做
 > 「选角 → 派生」（`POST /api/admin/virtual-learners/cards/clone`）。
 > `POST /api/admin/virtual-learners/batch-create` 服务端队列已退役（端点与组件一并删除）。
-> `POST /api/admin/batch-experiments` 路由与调度器保留（`batch_experiments` 两表建页至今 0 行），
-> 供脚本/后续独立面板按需直连。
+> `POST /api/admin/batch-experiments` 路由与调度器已于 2026-11 删除；存量实例靠
+> `profile.origin` / `derivedFrom` 标记识别，不再有批量实验入口。
 
 ---
 
@@ -266,5 +266,5 @@ persona.availableTime / cognitiveLoadTolerance
 | 故事→诉求传递 | `backend/src/virtual-lab/story-demand.ts`（另见 `doc/VIRTUAL_LEARNER_CHAIN.md`） |
 | 会话模式/工厂/预算 | `backend/src/virtual-lab/session-{mode,factory,budget}.ts` |
 | 黑盒实验 | `backend/src/virtual-lab/blackbox-{runner,checkpoint}.ts` |
-| 批量（时间推演） | `backend/src/services/virtual-lab/batch-experiment.service.ts` |
+| 批量（时间推演，已下线） | 原 `backend/src/services/virtual-lab/batch-experiment.service.ts`（2026-11 删除） |
 | 体量收敛（受本页 §10 影响） | `backend/src/services/learning/path-planning-hints.ts` + `backend/src/skills/path-planning/index.ts` |

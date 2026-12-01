@@ -1,5 +1,5 @@
 import AchievementSystem, { ACHIEVEMENTS } from '../achievement-system';
-import { calculateCurrentStreak } from '../achievement.service';
+import { calculateCurrentStreak, calculateLearningEvidenceStreak } from '../achievement.service';
 import { parseDayKeyStart } from '../../time/day-boundary';
 
 /** 本地日 + 小时 → 绝对时刻（连击按应用时区本地日，测试数据须按本地日构造） */
@@ -37,6 +37,31 @@ describe('achievement statistics', () => {
 
   it('本地日界：本地 00:30 的学习算「今天」（UTC 切日会算成昨天）', () => {
     expect(calculateCurrentStreak([localAt('2026-07-18', 0.5)], now)).toBe(1);
+  });
+
+  /**
+   * 2026-12-01 全链走查 P0-4：成就连击与学习台/学习状态同口径——
+   * 当日有学习时长就算，不再要求 completed + wrapup。
+   * paused/超时但有真实学习时长的边界日必须计入，0 时长会话不得凑数。
+   */
+  it('学习证据连击：paused 但有学习时长计入，0 时长不计入', () => {
+    expect(calculateLearningEvidenceStreak([
+      { startTime: localAt('2026-07-18', 8), duration: 12 },
+      { startTime: localAt('2026-07-17', 20), duration: 8 },   // paused 边界日
+      { startTime: localAt('2026-07-16', 9), duration: 0 },    // 打开但没学，不计
+      { startTime: localAt('2026-07-15', 9), duration: 25 },
+    ], now)).toBe(2);
+
+    // 今天没学、昨天学了：从昨天起算（与展示口径一致）
+    expect(calculateLearningEvidenceStreak([
+      { startTime: localAt('2026-07-17', 8), duration: 10 },
+      { startTime: localAt('2026-07-16', 8), duration: 10 },
+    ], now)).toBe(2);
+
+    // duration 缺失不当作学习证据
+    expect(calculateLearningEvidenceStreak([
+      { startTime: localAt('2026-07-18', 8), duration: null },
+    ], now)).toBe(0);
   });
 
   it('路径完成成就展示真实进度', () => {

@@ -6,7 +6,7 @@
    admin-theme EP 覆写与 Teleport 到 body 的覆盖层全局可用。本文件只保留组件类。 */
 
 /* 页面容器内边距 token（唯一来源）：基础档 = 原型 .view 的 20/20/48；
-   响应式档位与密度档只覆写这四个 token，不再逐档重写 padding 简写——
+   响应式档位只覆写这四个 token，不再逐档重写 padding 简写——
    档位里的 padding 字面量既不单调、也让「页面留白」散成六份（设计门禁规则 9 棘轮）。
    fill 档单列：fill 页不随页面滚动，底部呼吸位从表格可视高度里白扣。 */
 :root {
@@ -24,7 +24,7 @@
   /* 左右 20px 与顶栏左右 20px 成同一条竖线；底部 48px 是滚动到底的呼吸位 */
   padding: var(--mk-page-pad-t) var(--mk-page-pad-x) var(--mk-page-pad-b);
   display: grid;
-  /* 区块堆叠节拍统一走 --mk-stack-gap（12px；紧凑密度 10 / 宽屏 16 两档覆盖见下），
+  /* 区块堆叠节拍统一走 --mk-stack-gap（12px 单一档；全局密度档 2026-12-01 下线），
      原 --mk-space-4(16) 与列表页私有栈的 12px 两套口径并存（布局细查 2026-10-03） */
   gap: var(--mk-stack-gap);
   align-content: start;
@@ -1264,7 +1264,7 @@ html[data-theme='dark'] .mk-link,
 /* 文案会在忙碌时变长的链接按钮（测试 → 测试中…）：
    用一条不可见的 ::after 把盒子撑到**最长文案**的宽度，两个状态同一尺寸，
    切换时不再把左边那颗「配置」推走（2026-11-05 用户「测试中的时候宽度就变了」）。
-   各调用处只给最长文案，不写死像素——字号 / 密度档变了也不用改。
+   各调用处只给最长文案，不写死像素——字号变了也不用改。
    用法：class="mk-link mk-link--hold"，再给 `--mk-link-hold: '测试中…';`；
    这一对文案（测试 / 测试中…）另有全局档 .mk-link--hold-test，四个页面共用，不必各写一遍。 */
 .mk-link--hold { display: inline-block; }

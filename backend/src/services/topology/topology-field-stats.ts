@@ -1,7 +1,8 @@
 /**
  * 字段级运行时命中率 → 逻辑图（字段数据旅程）join —— **纯函数**，不触库、不读盘。
  *
- * ⚠ 仅 CLI（scripts audit-handoff-edges 等）消费，生产路由已不调用——误接线前先核 routes/admin/platform.ts 注释。
+ * ⚠ 当前仅单测消费：生产路由未接线，audit-field-hit-rates CLI 也尚未调用本模块；
+ *   保留为拓扑 join 的纯函数与行为单测，误接线前先核 routes/admin/platform.ts 注释。
  *
  * 背景（Q9 后半程）：`field-hit-rates.ts` 已能把 `prompt_call_logs` 聚合成每个 skill
  * 的声明 / 观测字段命中率；本模块把该**已聚合**结果贴到 admin 逻辑图（DataFlowGraph）

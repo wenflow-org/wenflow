@@ -173,8 +173,9 @@ npm run dev</code></pre>
 └── …                        # 共 30+ 个 Skill 目录（含检索、网页、图片等插件）
 
 prompts/                     # 仓库根，与 backend/ 同级
-├── skill.&lt;skillId&gt;.md      # Prompt 源文件（以源文件为准）
-└── core/&lt;skillId&gt;.yaml      # v4 核心定义（业务 SSOT）</code></pre>
+├── core/&lt;skillId&gt;.yaml      # Prompt 唯一真源（v4 核心定义）
+├── manifests/&lt;skillId&gt;.yaml # promptContract / runtimeContract 声明
+└── skills.yaml              # Skill 户口簿（kind / stage / parentAgent / coreFile）</code></pre>
           </div>
 
           <div class="mini-grid">
@@ -197,7 +198,7 @@ prompts/                     # 仓库根，与 backend/ 同级
           <p class="docs-lead">Prompt 是一等工程资产，不是配置：源文件进 Git，DB 存生效版本。</p>
 
           <div class="flow">
-            <div class="flow__node">prompts/skill.*.md<br /><span class="flow__sub">Git 审核</span></div>
+            <div class="flow__node">prompts/core/{skillId}.yaml<br /><span class="flow__sub">Git 审核 · 唯一真源</span></div>
             <span class="flow__arrow">→</span>
             <div class="flow__node">同步<br /><span class="flow__sub">seed / 部署</span></div>
             <span class="flow__arrow">→</span>
@@ -240,7 +241,7 @@ prompts/                     # 仓库根，与 backend/ 同级
               <span class="steps__no">1</span>
               <div>
                 <strong>写 Prompt 源文件</strong>
-                <p>新建 <code>prompts/skill.my-skill.md</code>（v4：先写 <code>prompts/core/my-skill.yaml</code> 再编译）。跑 <code>npm run prompts:lint</code> 校验。</p>
+                <p>新建 <code>prompts/core/my-skill.yaml</code>（md 产物层已删除，core.yaml 是唯一真源），在 <code>prompts/skills.yaml</code> 登记后同步。跑 <code>npm run prompts:lint</code> 校验。</p>
               </div>
             </li>
             <li>

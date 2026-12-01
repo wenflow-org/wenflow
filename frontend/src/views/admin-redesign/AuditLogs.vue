@@ -133,7 +133,7 @@
           <!-- 筛选总出口（2026-11-11 二轮走查）：时间范围 + 状态 + 动作/失败动作 + 关键词
                任一非默认即出现；清空后由 applyFilters → syncFiltersToRoute 同步 URL。 -->
           <button v-if="isFiltered" type="button" class="mk-link" @click="clearFilters">清空筛选</button>
-          <!-- 失败 TOP 常驻主行：先看到「最近什么在失败」，再点 chip 下钻。
+          <!-- 失败统计失败提示（原「失败 TOP」常驻行已撤，统计入口收进 KPI 与失败动作下拉）。
                2026-11-09 审计（图 5）：列表本身也失败时，下方 MkEmptyState 的「重试」已经同时
                重取列表与统计（applyFilters），这里再挂一枚红「重试」就是同屏第二个入口。
                故列表失败时让位，只留下方那一枚；统计单独失败（列表仍在）时才显示本条。 -->
@@ -605,7 +605,7 @@ const actionOptions = computed<ActionOption[]>(() => {
   return [...map.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
 })
 /** 下拉选中态由 keyword 单源推导：keyword 恰好等于某动作的下钻词时高亮该动作，
-    手动改搜索框 / 点失败 TOP chip 后自动回落「全部动作」，不出现两处筛选各说各话 */
+    手动改搜索框 / 从失败动作下拉选一项后自动回落「全部动作」，不出现两处筛选各说各话 */
 const activeActionValue = computed(
   () => actionOptions.value.find((a) => a.keyword && keyword.value.trim() === a.keyword)?.value ?? ''
 )
@@ -662,10 +662,10 @@ function applyStatusFilter(v: string) {
 const failedAction = ref('')
 /** P2-16：失败按动作聚合 TOP（后端 /stats 返回），作为「失败动作」下拉的下钻入口 */
 const failureByAction = ref<Array<{ action: string; count: number }>>([])
-/** 窗口失败条数（后端 /stats 的 failed；与失败 TOP 同一次响应） */
+/** 窗口失败条数（后端 /stats 的 failed；与失败动作聚合同一次响应） */
 const failedCount = ref(0)
 /** /stats 失败时单独标记：空聚合既可能表示「没有失败动作」，也可能表示统计不可用，
-    不区分会让用户把请求故障误读为无失败；该状态在失败 TOP 区提供说明与重试 */
+    不区分会让用户把请求故障误读为无失败；该状态在卡头失败统计条提供说明与重试 */
 const statsError = ref('')
 const statsLoading = ref(false)
 /** KPI：失败率与失败动作读数（统计失败时模板显示 —，不把 0 冒充结论） */

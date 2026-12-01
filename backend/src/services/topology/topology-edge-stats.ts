@@ -1,7 +1,8 @@
 /**
  * 拓扑隶属边（`<stage>-agent → skill:<id>`）运行时用量 join —— **纯函数**，不触库、不读盘。
  *
- * ⚠ 仅 CLI（scripts audit-handoff-edges 等）消费，生产路由已不调用——误接线前先核 routes/admin/platform.ts 注释。
+ * ⚠ 当前仅单测消费：生产路由未接线，audit-handoff-edges CLI 也尚未调用本模块；
+ *   保留为拓扑 join 的纯函数与行为单测，误接线前先核 routes/admin/platform.ts 注释。
  *
  * 背景（Q9 后续）：`handoff-edge-usage.ts` 已能把 `agent_call_logs` 聚合成
  * (callerAgent → agentId) 的运行边用量；本模块把该**已聚合**结果按 caller→callee

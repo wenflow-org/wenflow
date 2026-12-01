@@ -144,7 +144,7 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     monitoringGroup: 'Goal',
     aliases: ['goal-conversation-agent', 'goal-conversation'],
     ioContractVersion: 'agent-output-v1',
-    // 与 prompts/skill.goal-conversation.md 及 handler codeDefaults 对齐（仅展示/兜底，权威在 ACTIVE prompt）
+    // 与 prompts/core/goal-conversation.yaml 及 handler codeDefaults 对齐（仅展示/兜底，权威在 ACTIVE prompt）
     defaultModelConfig: { temperature: 0.7, maxTokens: 64000 }
   },
 

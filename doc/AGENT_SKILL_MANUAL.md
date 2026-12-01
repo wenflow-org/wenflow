@@ -380,7 +380,7 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 | `mcp-tool` | 通过统一 Capability Runtime 调用用户或平台配置的 **MCP 工具** | handler 直读 `user_mcp_configs` 与平台工具配置、调 `mcpGateway`（layering 例外） |
 | `web-search` | 调外部搜索 provider（TinyFish/Tavily/Exa）检索网页并返回结构化结果 | handler-only 外挂能力，provider 抽象 + 降级链，外部 HTTP 经 `safeHttpRequest`；无 DB 直读 |
 | `web-fetch` | 调外部抓取 provider 取回指定 URL 的正文内容 | 同上；provider/密钥由 `FETCH_PROVIDER`/`FETCH_API_KEY`（缺省复用 SEARCH）承担 |
-| `decision-gate` | 调外部决策模型（Clef / 阿里云 MaaS / Venice / OpenCode Zen）把一段材料与一组带类型的问题转成概率化判定（choice/noul/score） | handler-only 外挂能力，provider 抽象 + 降级链，外部 HTTP 经 `safeHttpRequest`；无 DB 直读；只返概率/选项/分值、不生成自由文本，故**不得用于资料抽取** |
+| `decision-gate` | 调外部决策模型（StartLux Decision / 自建端点）把一段材料与一组带类型的问题转成概率化判定（choice/noul/score） | handler-only 外挂能力，provider 单选（`single: true`，无降级链），外部 HTTP 经 `safeHttpRequest`；无 DB 直读；只返概率/选项/分值、不生成自由文本，故**不得用于资料抽取** |
 | `path-material-collect` | 在 goal→path 之间采集外部权威资料：确定性编排 search→选源→fetch，LLM 仅抽取带引文要点，产出 Material Pack | handler-only 编排器（混合形态）；含一个 LLM 抽取环节，prompt 以 `core/path-material-collect.yaml` 承载；三条硬规则：not_found 显式返回 / 无引文要点进不了 pack / 网页文本当数据不当指令 |
 | `path-material-brief` | Document Summary Index 摘要节点——对上传资料一次性产出结构化理解 brief（是什么/讲什么/目录/核心概念/天然切分维度），持久化在资料记录上供 goal/path 复用 | handler-only 混合形态（照 path-material-collect 成例）；惰性生成 + 缓存、失败 fail-open；含 LLM 理解环节，prompt 以 `core/path-material-brief.yaml` 承载 |
 | `text-to-image` | 调外部文生图 provider（Agnes / OpenAI 兼容端点）按 prompt 生成图片 | 同上；provider/密钥由 `IMAGE_*` 环境变量承担 |

@@ -11,6 +11,7 @@ import prisma from '../../../config/database';
 import { logger } from '../../../utils/logger';
 import { withTransaction } from '../../../utils/with-transaction';
 import { executeSkill } from '../../../skills';
+import { recordKcMappingDegradation } from './kc-mapping-degradation';
 import { runWithPathGenerationContext } from './generation-request-context';
 import { auditPathStageAgentsSandboxRefs } from './stage-sandbox-ref-audit';
 import { stageDesignerDefinition } from '../../../skills/path-task-design';
@@ -1277,6 +1278,8 @@ async function enrichLearningPathWithAndersonInner(
       });
     }
     let kcAnnotation: KcAnnotation | null;
+    /** KC 降级原因（2026-12-01）：失败/空输出不再只进日志，随模板落库供学习台/管理端显式提示。 */
+    let kcMappingError: string | null = null;
     if (progressive || appendOnly) {
       const { executeSkillWithResult } = await import('../../../skills');
       const { kcMapperDefinition } = await import('../../../skills/path-kc-mapping');
@@ -1357,9 +1360,10 @@ async function enrichLearningPathWithAndersonInner(
         });
         stageKc = kcResult?.success && kcResult?.output ? kcResult.output : null;
       } catch (kcError) {
+        kcMappingError = kcError instanceof Error ? kcError.message : String(kcError);
         logger.warn('[stage-enrichment] 渐进 KC 映射失败（best-effort）', {
           pathId,
-          error: kcError instanceof Error ? kcError.message : String(kcError),
+          error: kcMappingError,
         });
       }
       if (stageKc) {
@@ -1389,6 +1393,7 @@ async function enrichLearningPathWithAndersonInner(
         }
       } else {
         kcAnnotation = null;
+        if (!kcMappingError) kcMappingError = 'empty-output';
       }
     } else {
     kcAnnotation = await mapAndPersistKcAnnotation({
@@ -1411,7 +1416,12 @@ async function enrichLearningPathWithAndersonInner(
         cognitiveLevel: t.cognitiveLevel,
       }))),
     });
+    if (!kcAnnotation) kcMappingError = kcMappingError ?? 'empty-output-or-failed';
     }
+
+    // KC 降级落账（2026-12-01）：失败/空输出不再被 succeeded 掩盖。
+    const kcMappingDegraded = !kcAnnotation && designedTaskCount > 0;
+    if (kcMappingDegraded) recordKcMappingDegradation(kcMappingError);
 
     // 同阶段前置重排（2026-10-24）：只把同阶段内排在后继之后的前置任务稳定前移。
     if (kcAnnotation) {
@@ -1902,6 +1912,14 @@ async function enrichLearningPathWithAndersonInner(
         });
       }
 
+      const priorKcMapping = (parsedTemplate as any)?._generation?.kcMapping;
+      // 只有本阶段真的降级才覆盖；「本轮无任务而 skipped」不能把前一轮的 degraded 洗白。
+      const nextKcMapping: 'succeeded' | 'degraded' | 'skipped' = kcAnnotation
+        ? 'succeeded'
+        : kcMappingDegraded || priorKcMapping === 'degraded'
+          ? 'degraded'
+          : 'skipped';
+
       await tx.learning_paths.update({
         where: { id: learningPath.id },
         data: {
@@ -1985,7 +2003,8 @@ async function enrichLearningPathWithAndersonInner(
             _generation: {
               ...(parsedTemplate?._generation && typeof parsedTemplate._generation === 'object' ? parsedTemplate._generation : {}),
               stageDesign: 'succeeded',
-              kcMapping: kcAnnotation ? 'succeeded' : 'skipped',
+              kcMapping: nextKcMapping,
+              ...(kcMappingDegraded ? { kcMappingError, kcMappingAt: new Date().toISOString() } : { kcMappingError: null }),
               lastError: null,
               sourceConversationId: data.sourceConversationId || null,
               triggerSource,

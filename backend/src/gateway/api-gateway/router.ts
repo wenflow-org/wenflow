@@ -8,6 +8,7 @@ import { endpointsMatch } from '../../utils/endpoint-identity';
 import { selectModelForAlias } from './model-alias';
 import { reloadLlmProvidersIfChanged, resolveModelRef, supportsVision, getModelGenerationDefaults } from '../../config/models.config';
 import { resolveProviderApiKey } from '../../services/provider-secrets.service';
+import { getSkillReliabilityProfile } from '../../config/skill-reliability-profiles';
 
 const PLATFORM_KEY_CONTEXT = 'system.platform_api_configs.apiKey';
 const SKILL_KEY_CONTEXT = 'system.skill_model_configs.apiKey';
@@ -194,6 +195,16 @@ export class APIRouter {
       // 守门 judge 必须关闭思考模式，避免审查调用因推理延长而拖慢发布链路。
       if (caller.skillId === 'semantic-freeze-judge') {
         route = { ...route, thinkingMode: 'disabled', reasoningEffort: 'default' };
+      }
+      // 技能级单次超时（2026-12-01）：KC 映射/评审这类 enrichment 不再等满平台 600s；
+      // 只向下收敛，skill_model_configs 显式更小时以更小者为准。
+      const reliability = getSkillReliabilityProfile(caller.skillId);
+      if (reliability?.requestTimeoutMs) {
+        route = {
+          ...route,
+          timeoutMs: Math.min(route.timeoutMs ?? reliability.requestTimeoutMs, reliability.requestTimeoutMs),
+          timeoutSource: 'skill-override'
+        };
       }
       return this.withRequestTimeout(await this.applyProviderEndpoint(route), caller.agentId);
     }

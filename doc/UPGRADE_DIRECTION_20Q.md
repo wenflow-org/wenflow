@@ -118,7 +118,7 @@
 #### Q2 虚拟学习者拆分 + 记忆看板
 - **分级**：**核心（该做）**。
 - **现行**：看板（`VirtualProfile` 记忆池 + 保留率曲线；API `GET /:id/memory`）；`VirtualLearners.vue` 拆成 7 个子组件；
-  独立成「虚拟实验」组（「批量实验」为独立页）。
+  独立成「虚拟实验」组（「批量实验」页 2026-10-04 下线，运行态并入「虚拟学习者」页）。
 
 #### Q5 给每个 agent 写自述
 - **分级**：**核心（该做）**。
@@ -351,7 +351,7 @@
 
 - 记忆/排期：`backend/src/services/memory/{fsrs,actr,memory-trace.service,retention-curve,review-plan.service,review-quota.service,probabilistic-recall}.ts`
 - 虚拟记忆：`backend/src/virtual-lab/learner-memory.ts`、`backend/src/coordinators/simulation.memory.ts`、`backend/src/skills/virtual-learner-shared/schemas.ts`
-- 模拟器：`backend/src/skills/virtual-learner-learn-turn-simulator/{index.ts,definition.ts}`、`prompts/core/virtual-learner-learn-turn-simulator.yaml`
+- 模拟器：`backend/src/skills/virtual-learner-learn-turn-simulator/{index.ts,definition.ts}`、`prompts/core/simulation-learn-turn.yaml`
 - 难度/公平：`backend/src/services/learner/{TaskDifficultyAdjustmentService,independent-success-band.service,anchor-probe,LearnerSnapshotService}.ts`、`backend/src/services/ai-teaching/AITeachingCoordinator.ts`
 - 降级/质量：`backend/src/skills/{outcome.ts,degradation-telemetry.ts}`、`backend/src/scripts/audit-degradation-rate.ts`、`backend/src/services/yaml-vocabulary.ts`
 - 安全/内容：`backend/src/services/ai-teaching/input-fence.ts`、`prompts/core/{teaching-turn,session-wrapup}.yaml`

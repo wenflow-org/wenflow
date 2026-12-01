@@ -38,12 +38,13 @@ import {
   readPluginChannelOrder,
   readPluginProviderField,
   readPluginProviderSecret,
+  readRawPluginChannelOrder,
   resetPluginProviderConfigCache,
   savePluginProviderConfig,
   PluginProviderConfigError,
 } from '../plugin-providers.service';
 
-const ENV_KEYS = ['SEARCH_API_KEY', 'FETCH_API_KEY', 'TAVILY_API_KEY', 'EXA_API_KEY', 'STARTLUX_DECISION_API_KEY', 'IMAGE_API_KEY', 'SEARCH_PROVIDER', 'FETCH_PROVIDER'];
+const ENV_KEYS = ['SEARCH_API_KEY', 'FETCH_API_KEY', 'TAVILY_API_KEY', 'EXA_API_KEY', 'STARTLUX_DECISION_API_KEY', 'IMAGE_API_KEY', 'SEARCH_PROVIDER', 'FETCH_PROVIDER', 'DECISION_PROVIDER'];
 const originalEnv: Record<string, string | undefined> = {};
 let storedValue: string | null = null;
 /** pluginProviderOrders 那一行（通道优先级）单独存，mock 按 key 分开 */
@@ -191,6 +192,16 @@ describe('plugin-providers（插件外部服务配置）', () => {
     await loadPluginProviderConfig();
     await savePluginProviderConfig('web', { orders: { fetch: ['exa', 'exa', 'tavily'] } });
     expect(readPluginChannelOrder('web', 'fetch')).toEqual(['exa', 'tavily']);
+  });
+
+  /* 迁移自检（P1-3）：旧版本把决策 provider 存成 alibaba，hydrate 会把它过滤掉。
+     运行时看起来像从未配置，但启动日志必须能看出「平台里还存着旧通道」。 */
+  it('保留平台原样顺序供迁移自检，运行时仍过滤未知 provider', async () => {
+    ordersValue = JSON.stringify({ decision: { decision: ['alibaba'] } });
+    await loadPluginProviderConfig();
+
+    expect(readPluginChannelOrder('decision', 'decision')).toEqual(['startlux']);
+    expect(readRawPluginChannelOrder('decision', 'decision')).toEqual(['alibaba']);
   });
 
   it('平台密文优先于环境变量，视图只回尾号', async () => {

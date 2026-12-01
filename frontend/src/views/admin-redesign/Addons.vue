@@ -249,8 +249,30 @@
               <div v-else class="mk-field mk-field--full">
                 <span class="mk-field__label">服务地址</span>
                 <input class="mk-field__input" value="平台后端进程内执行，无需地址" disabled />
-                <span class="mk-field__opt">本机进程 = 在平台后端服务器上执行（不是管理员本机）。文件类工具只能读取服务端白名单目录（由后端配置限定）</span>
+                <span class="mk-field__opt">本机进程 = 在平台后端服务器上执行（不是管理员本机）。文件类工具只能读取服务端白名单目录</span>
               </div>
+              <!-- 本机文件工具白名单/大小上限（2026-12-01）：此前只能后端配置，运营在表单里看不到实际值。 -->
+              <template v-if="toolForm.transport === 'local'">
+                <label class="mk-field mk-field--full" :class="{ 'mk-field--error': toolErrors.allowedPaths }">
+                  <span class="mk-field__label">
+                    允许读取的目录
+                    <em v-if="toolForm.enabled" class="mk-field__req">*</em>
+                  </span>
+                  <textarea
+                    v-model="toolForm.allowedPaths"
+                    class="mk-field__textarea"
+                    rows="3"
+                    placeholder="./uploads&#10;./data"
+                  ></textarea>
+                  <span class="mk-field__hint">一行一个目录（也可逗号分隔）；未配置白名单时不允许启用。</span>
+                  <span v-if="toolErrors.allowedPaths" class="mk-field__err">{{ toolErrors.allowedPaths }}</span>
+                </label>
+                <label class="mk-field">
+                  <span class="mk-field__label">单文件上限（MB）</span>
+                  <input v-model.number="toolForm.maxFileSizeMb" class="mk-field__input" type="number" min="1" />
+                  <span class="mk-field__hint">超过该大小的文件会被拒绝读取。</span>
+                </label>
+              </template>
             </div>
           </section>
 
@@ -709,6 +731,8 @@ interface McpTool {
   transport: string
   endpoint: string
   enabled: boolean
+  /** 本机文件工具的运行时约束（2026-12-01）：白名单与单文件上限 */
+  config?: { allowedPaths?: string[]; maxFileSize?: number | null }
 }
 
 const mcpTools = ref<McpTool[]>([])
@@ -746,7 +770,8 @@ async function loadMcpTools() {
       type: String(t.type || 'http'),
       transport: String(t.transport || 'http'),
       endpoint: String(t.endpoint || ''),
-      enabled: t.enabled !== false
+      enabled: t.enabled !== false,
+      config: t.config && typeof t.config === 'object' ? t.config as McpTool['config'] : undefined
     }))
   } catch (e) {
     mcpTools.value = []
@@ -775,8 +800,12 @@ defineExpose({ refresh: refreshAll })
 const toolOpen = ref(false)
 const toolEditingId = ref('')
 const toolSaving = ref(false)
-const toolForm = ref({ id: '', name: '', transport: 'http', type: 'http', endpoint: '', description: '', enabled: true })
-const toolErrors = ref<{ id?: string; name?: string; endpoint?: string }>({})
+const toolForm = ref({
+  id: '', name: '', transport: 'http', type: 'http', endpoint: '', description: '', enabled: true,
+  /** 本机文件工具白名单：一行一个路径（逗号/换行都接受） */
+  allowedPaths: '', maxFileSizeMb: 10
+})
+const toolErrors = ref<{ id?: string; name?: string; endpoint?: string; allowedPaths?: string }>({})
 /* 2026-10-27 原生 select → MkSelect：文案与原 <option> 逐字一致；
    类型选项从 MCP_TYPE_TEXT 派生，避免下拉与行内展示两套中文名。 */
 const TRANSPORT_OPTIONS = [
@@ -1073,7 +1102,10 @@ async function saveConfig() {
 
 function openToolCreate() {
   toolEditingId.value = ''
-  toolForm.value = { id: '', name: '', transport: 'http', type: 'http', endpoint: '', description: '', enabled: true }
+  toolForm.value = {
+    id: '', name: '', transport: 'http', type: 'http', endpoint: '', description: '', enabled: true,
+    allowedPaths: '', maxFileSizeMb: 10
+  }
   toolErrors.value = {}
   toolOpen.value = true
 }
@@ -1089,7 +1121,9 @@ function openToolEdit(t: McpTool) {
     type: t.type,
     endpoint: t.endpoint,
     description: t.description,
-    enabled: t.enabled
+    enabled: t.enabled,
+    allowedPaths: (t.config?.allowedPaths || []).join('\n'),
+    maxFileSizeMb: t.config?.maxFileSize ? Math.max(1, Math.round(t.config.maxFileSize / (1024 * 1024))) : 10
   }
   toolErrors.value = {}
   toolOpen.value = true
@@ -1098,9 +1132,19 @@ function openToolEdit(t: McpTool) {
 async function saveTool() {
   toolErrors.value = {}
   const isLocal = toolForm.value.transport === 'local'
+  const allowedPaths = toolForm.value.allowedPaths
+    .split(/[\n,]/)
+    .map((path) => path.trim())
+    .filter(Boolean)
   if (!toolForm.value.id.trim()) toolErrors.value.id = '请输入工具 ID'
   if (!toolForm.value.name.trim()) toolErrors.value.name = '请输入名称'
   if (!isLocal && !toolForm.value.endpoint.trim()) toolErrors.value.endpoint = '请输入 Endpoint 地址'
+  if (isLocal && toolForm.value.enabled && allowedPaths.length === 0) {
+    toolErrors.value.allowedPaths = '本机文件工具启用前必须配置至少一个白名单目录'
+  }
+  if (isLocal && (!Number.isFinite(toolForm.value.maxFileSizeMb) || toolForm.value.maxFileSizeMb <= 0)) {
+    toolErrors.value.allowedPaths = '单文件上限必须大于 0'
+  }
   if (Object.keys(toolErrors.value).length) {
     // 兜底：任何字段的校验失败都必须有可见反馈，不能静默 return（此前 endpoint 的错误
     // 没有渲染位，点保存既不提交也无提示，用户读作按钮坏了）
@@ -1112,9 +1156,22 @@ async function saveTool() {
     /* 「本机进程」落盘为 transport='http' + endpoint='local'（运行时按 endpoint 走
        executeLocalTool），与种子 config/mcp.json 的 file-reader 同形。 */
     const payload = {
-      ...toolForm.value,
+      id: toolForm.value.id,
+      name: toolForm.value.name,
+      type: toolForm.value.type,
       transport: isLocal ? 'http' : toolForm.value.transport,
       endpoint: isLocal ? 'local' : toolForm.value.endpoint,
+      description: toolForm.value.description,
+      enabled: toolForm.value.enabled,
+      // 本机文件工具把白名单/上限一并落 config；其它类型不动既有 config
+      ...(isLocal
+        ? {
+            config: {
+              allowedPaths,
+              maxFileSize: Math.max(1, Math.round(toolForm.value.maxFileSizeMb * 1024 * 1024)),
+            },
+          }
+        : {}),
     }
     if (toolEditingId.value) {
       await adminMcpApi.updateTool(toolEditingId.value, payload)

@@ -77,12 +77,13 @@
 - `skill_model_configs` 的生效字段：`model` / `thinkingMode` / `reasoningEffort` / `endpoint` / `apiKey` / `requestTimeoutMs` / `maxLogicalRetries` / `paramOverrides`；`fallbackChain` 列保留但不读写。
 - `model` 为空 = 继承平台默认；`runtime-tab.vue` 的模型行未单独指定时显示「跟随平台默认」。这就是「Skill 基本都跟平台默认」。
 
-### 2.8 插件：三组插件、四条「有序 provider 链 = 降级」通道
+### 2.8 插件：三组插件、三条降级链 + 决策单选
 
-- 目录 `plugin-providers.ts` 定义三组插件：**联网 web**（search / fetch 两通道，TinyFish / Tavily / Exa）、**决策 decision**（阿里云 / Cloudflare / Venice / OpenCode Zen / 自建）、**生图 image**（Agnes）。每个 provider 自带 `服务地址 + 模型 + 密钥`。
-- **配置面**：每个通道的 `defaultOrder` 给出默认链，实际顺序按通道存 `platform_settings`；`Addons.vue` 里拖 `主用 / 备用1 / 备用2` 即改这条链——**四条通道一视同仁**，不是只有联网能排。
-- **运行面**：`web-search` / `fetch` / `decision` / `image` 四处服务都是「按链逐个 provider 尝试，失败自动降级」，同一个形状。
-- **已知限制**：生图只有 `agnes` 一个已实现 provider（`image/providers/index.ts` 的 `KNOWN_PROVIDERS` 与 `IMPLEMENTED_PROVIDERS` 都只有它），链永远只有一项、**没有第二个可降级对象**。决策有 5 个已实现 provider，默认链只放 `alibaba` 一个——其余可以在界面上加进链。
+- 目录 `plugin-providers.ts` 定义三组插件：**联网 web**（search / fetch 两通道，TinyFish / Tavily / Exa）、**决策 decision**（StartLux Decision / 自建端点；2026-11-30 起旧阿里云 / Cloudflare / Venice / OpenCode 通道已删除）、**生图 image**（Agnes）。每个 provider 自带 `服务地址 + 模型 + 密钥`。
+- **配置面**：联网与生图通道的 `defaultOrder` 给出默认链，实际顺序按通道存 `platform_settings`；`decision` 通道 `single: true`，只能单选一个判定 provider，不排主备降级。`Addons.vue` 里联网/生图可拖 `主用 / 备用1 / 备用2`。
+- **运行面**：`web-search` / `fetch` / `image` 按链逐个 provider 尝试，失败自动降级；`decision` 只走当前选中的一个 provider，失败由调用方按 fail-open/降级处理。
+- **启动自检与迁移**：`initializeGateway` 启动时读一次决策配置（不触网）；未配置、`DECISION_DISABLED=1`、`DECISION_PROVIDER`/平台旧顺序仍含 alibaba/cloudflare/venice/opencode、旧 `DASHSCOPE_*`/`CF_*`/`VENICE_*`/`SYSTEMONE_*` 仍有值时，分别打 warn/info，并给出迁到 `startlux` 或 `custom` 的路径。`npm run decision:check` 复用同一提示，再做一次真实连通性冒烟。
+- **已知限制**：生图只有 `agnes` 一个已实现 provider（`image/providers/index.ts` 的 `KNOWN_PROVIDERS` 与 `IMPLEMENTED_PROVIDERS` 都只有它），链永远只有一项、**没有第二个可降级对象**；决策只保留 StartLux 与自建端点。
 
 ---
 
@@ -162,7 +163,7 @@
 │ 抓取   主用 TinyFish ▸ 备用1 Tavily                [配置] │
 └──────────────────────────────────────────────────┘
 ┌ 决策 ────────────────────────────────────────────┐
-│ 判定   主用 阿里云MaaS ▸ 备用1 Cloudflare ▸ …      [配置] │
+│ 判定   当前 StartLux Decision（单选）               [配置] │
 └──────────────────────────────────────────────────┘
 ┌ 生图 ────────────────────────────────────────────┐
 │ 生成   主用 Agnes                                 [配置] │
@@ -171,17 +172,17 @@
 
 **降级设计（两层，别混）：**
 
-1. **通道内 provider 降级（=「插件降级」用户所指）——现行机制**（§2.8）：一条链里按顺序尝试、失败自动下一个，`web / fetch / decision / image` 四处同构。每个 provider 自带地址 + 模型 + 密钥，换 provider 即换端点 / 密钥。它与对话侧**不同**：对话侧不做降级，失败就报错（`MODEL_GATEWAY_DESIGN.md` §4.5）。
-   - 两个必须向用户明说的事实：① 决策有 5 个已实现 provider，而默认链只放了一个（界面可加）；② 生图只有一个已实现的 provider（`agnes`），**它的链永远只有一项**——用户若以为「配了备用就会降级」，需要对这一条明说。
+1. **通道内 provider 降级（=「插件降级」用户所指）——现行机制**（§2.8）：联网/抓取/生图一条链里按顺序尝试、失败自动下一个，`web / fetch / image` 三处同构；决策通道是 `single: true` 单选，不走链式降级。每个 provider 自带地址 + 模型 + 密钥，换 provider 即换端点 / 密钥。它与对话侧**不同**：对话侧不做降级，失败就报错（`MODEL_GATEWAY_DESIGN.md` §4.5）。
+   - 两个必须向用户明说的事实：① 决策现在只有 StartLux Decision 与自建端点两个可选项，单选、没有主备链；② 生图只有一个已实现的 provider（`agnes`），**它的链永远只有一项**——用户若以为「配了备用就会降级」，需要对这一条明说。
 2. **能力降级（插件停用 / 缺失时整步降级）**：某插件关闭或失败时，依赖它的那一步走「各卡标注的降级路径」（如资料包标为未找到），流水线继续跑而不是整条挂掉。这层是**行为约定**，不是用户可编辑配置。
 
-**配置顺序与模型一致**：先填 provider 的地址 / 密钥 → 测连通 → 选 / 排链 → 保存。`Addons.vue` 提供 `主用 / 备用` 拖拽 + 逐 provider 字段，顺序持久化到 `platform_settings`。
+**配置顺序与模型一致**：先填 provider 的地址 / 密钥 → 测连通 → 选 / 排链 → 保存。`Addons.vue` 对联网/生图提供 `主用 / 备用` 拖拽，决策为单选；顺序持久化到 `platform_settings`。
 
 ---
 
 ## 8. 边界与风险
 
-- **对话侧不做降级**：主模型失败即报错，不换模型；对话卡挂多少模型都只按默认那一只用。插件侧（web / fetch / decision / image）的 provider 链是另一套机制（每个 provider 自带地址与密钥），不受影响。
+- **对话侧不做降级**：主模型失败即报错，不换模型；对话卡挂多少模型都只按默认那一只用。插件侧（web / fetch / image）的 provider 链是另一套机制（每个 provider 自带地址与密钥），决策通道为单选、不走链式降级，不受影响。
 - **模型 id 未注册时**：解析链对裸 id 原样返回、不静默回落；未注册的 id 等于没有能力声明（不发思考 / 推理强度字段，带图请求被拒），调用结果由上游决定。
 - **`skill_model_configs` 历史覆盖行**：已有库里的旧 `model` 覆盖不会自动清空，需用「批量模型配置 → 跟随平台默认」清（`MODEL_GATEWAY_DESIGN.md` §4.8）。
 - **验收标准**：全新库、只配管理员账号、UI 里填 Base URL + Key → 拉取 → 挂 1 个对话模型 → **无需碰 env 即可完成一次真实 LLM 调用**。

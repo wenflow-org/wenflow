@@ -2,7 +2,7 @@
  * 后台调度器与启动恢复装配（架构审计 §5 行动 #3：index.ts 拆分）
  *
  * 职责：
- * - 维护型调度器（日志保留 / 审计清理 / 会话回收 / 批量实验 / 日期模拟）；
+ * - 维护型调度器（日志保留 / 审计清理 / 会话回收 / 日期模拟）；
  * - 虚拟实验室启动恢复（自动驾驶僵尸态对账、短周期收敛、RPM 限流对齐）；
  * - outbox 事件消费（durable consumer 注册 + worker 启动）；
  * - 学习侧启动恢复与周期重试（generating 路径回收、失败准备重试轮询、首页引导回填）。
@@ -35,7 +35,7 @@ import type { AssertActive } from './seeds';
 
 const ENRICHMENT_RETRY_POLL_INTERVAL_MS = 60 * 1000;
 
-/** 维护型调度器：日志保留、审计清理、会话回收、批量实验、日期模拟自动推进 */
+/** 维护型调度器：日志保留、审计清理、会话回收、日期模拟自动推进 */
 export function startMaintenanceSchedulers(lifecycle: ApplicationLifecycle): void {
   logRetentionService.start(lifecycle);
   auditCleanupService.start(lifecycle);

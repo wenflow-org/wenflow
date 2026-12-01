@@ -79,6 +79,11 @@
         description="还没有阶段与任务。"
       />
       <div v-else class="pd-stack">
+        <div class="pd-toolbar">
+          <button type="button" class="mk-btn mk-btn--ghost mk-btn--sm" :aria-pressed="allCollapsed" @click="toggleAllStages">
+            {{ allCollapsed ? '展开全部' : '全部折叠' }}
+          </button>
+        </div>
         <section
           v-for="(m, i) in stages"
           :key="m.id"
@@ -87,15 +92,15 @@
         >
           <div
             class="pd-stage__head"
-            :class="{ 'pd-stage__head--toggle': m.status === 'locked' }"
-            :role="m.status === 'locked' ? 'button' : undefined"
-            :tabindex="m.status === 'locked' ? 0 : undefined"
-            :aria-expanded="m.status === 'locked' ? !stageCollapsed(m) : undefined"
-            @click="toggleLockedStage(m)"
-            @keydown.enter.prevent="toggleLockedStage(m)"
-            @keydown.space.prevent="toggleLockedStage(m)"
+            :class="{ 'pd-stage__head--toggle': allCollapsed || m.status === 'locked' }"
+            :role="allCollapsed || m.status === 'locked' ? 'button' : undefined"
+            :tabindex="allCollapsed || m.status === 'locked' ? 0 : undefined"
+            :aria-expanded="allCollapsed || m.status === 'locked' ? !stageCollapsed(m) : undefined"
+            @click="toggleStage(m)"
+            @keydown.enter.prevent="toggleStage(m)"
+            @keydown.space.prevent="toggleStage(m)"
           >
-            <span v-if="m.status === 'locked'" class="pd-stage__chevron" aria-hidden="true">{{ stageCollapsed(m) ? '▸' : '▾' }}</span>
+            <span v-if="allCollapsed || m.status === 'locked'" class="pd-stage__chevron" aria-hidden="true">{{ stageCollapsed(m) ? '▸' : '▾' }}</span>
             <span class="pd-stage__n" aria-hidden="true">{{ m.stageNumber || i + 1 }}</span>
             <strong class="pd-stage__title" :title="m.title">{{ m.title }}</strong>
             <span class="pd-stage__meta">{{ stageMeta(m) }}</span>
@@ -298,13 +303,29 @@ const doneTasks = (m: PathMilestone) => m.subtasks.filter((t) => t.status === 'c
 /* 未解锁阶段默认折叠（2026-11-30）：阶段 2/3 的「0/0 任务 + 该阶段暂无任务」占了半屏，
    读起来像生成漏课。锁定阶段只留阶段头与「待解锁后生成」，需要看说明时再展开。 */
 const expandedLocked = ref<Set<string>>(new Set())
-const stageCollapsed = (m: PathMilestone) => m.status === 'locked' && !expandedLocked.value.has(m.id)
-function toggleLockedStage(m: PathMilestone): void {
+/* 全部折叠（2026-12-01）：路径页 14 节课全展开时整页被拉长，先收成阶段骨架再按需点开。 */
+const allCollapsed = ref(false)
+const expandedUnderCollapse = ref<Set<string>>(new Set())
+const stageCollapsed = (m: PathMilestone) => allCollapsed.value
+  ? !expandedUnderCollapse.value.has(m.id)
+  : m.status === 'locked' && !expandedLocked.value.has(m.id)
+function toggleStage(m: PathMilestone): void {
+  if (allCollapsed.value) {
+    const next = new Set(expandedUnderCollapse.value)
+    if (next.has(m.id)) next.delete(m.id)
+    else next.add(m.id)
+    expandedUnderCollapse.value = next
+    return
+  }
   if (m.status !== 'locked') return
   const next = new Set(expandedLocked.value)
   if (next.has(m.id)) next.delete(m.id)
   else next.add(m.id)
   expandedLocked.value = next
+}
+function toggleAllStages(): void {
+  allCollapsed.value = !allCollapsed.value
+  expandedUnderCollapse.value = new Set()
 }
 const stageMeta = (m: PathMilestone) =>
   m.status === 'locked' && !m.subtasks.length
@@ -442,6 +463,8 @@ async function retryGeneration() {
 
 /* stagecard（原型 .stagecard：整卡描边、头浅底、体下沉任务行；2026-10-18 起常开不折叠） */
 .pd-stack { display: grid; gap: 12px; }
+/* 折叠开关（2026-12-01）：先看阶段骨架，再按需展开任务行。 */
+.pd-toolbar { display: flex; justify-content: flex-end; }
 .pd-stage {
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-xl);

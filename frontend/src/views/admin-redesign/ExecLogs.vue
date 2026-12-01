@@ -331,6 +331,7 @@
          无遮罩、固定右侧 54vw，左侧列表位置与滚动都不动；↑/↓ 切条时右侧直接换内容。 -->
     <ExecLogDetailDrawer
       v-if="selectedLog"
+      ref="detailDrawerRef"
       :log="selectedLog"
       :detail="detailCache[selectedLog.id] ?? null"
       :prompt="promptOf(selectedLog) ?? null"

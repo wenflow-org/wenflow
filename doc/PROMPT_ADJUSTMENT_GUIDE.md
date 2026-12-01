@@ -79,8 +79,9 @@ npm run prompts:snapshots
 
 1. **守门巡检**：`npm run prompts:lint`、`prompts:drift-check`、`prompts:snapshots:check`、`prompts:check:all`（均在 backend 下）；
 2. **单 skill 试跑**：设计页「试跑」页签，真实输入真模型执行，最近调用可一键重跑；
-3. **回归 eval**：管理台「Prompt 评估」（目前仅 goal-conversation / path-planning / stage-designer
-   有 evalAdapter，其余 skill 用试跑兜底）;
+3. **回归 eval**：原独立「Prompt 评估」页 2026-11-01 已下线；现用 Skill 详情「试跑」页签
+   （`skill-design/persona-trial.vue`）或直接调用 `POST /admin/prompt-ops/run-eval`（目前仅
+   goal-conversation / path-planning / stage-designer 有 evalAdapter，其余 skill 用试跑兜底）;
 4. **逐步真模型探针**：`backend/src/scripts/probe-*.ts` 系列；
 5. **长链路**：`verify-from-zero` E2E（跨日/收束类改动必跑）。
 

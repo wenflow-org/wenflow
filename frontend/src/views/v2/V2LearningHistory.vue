@@ -29,14 +29,14 @@
             v-if="selectedDate"
             type="button"
             class="month__clear"
-            @click="selectedDate = ''"
+            @click="setDayFilter('')"
           >查看全部</button>
         </div>
 
         <!-- P2-33（设计评审）：三统计全部加「本月」限定——与顶部「累计」口径分家，不再同词不同值。
              2026-11-24：月份已在卡头「2026年11月」写明，后两项不再复读「本月」。 -->
         <div class="month__meta">
-          <span>本月 <b>{{ monthTotalParts.value }}</b> {{ monthTotalParts.unit }}</span>
+          <span>{{ monthScopeLabel }} <b>{{ monthTotalParts.value }}</b> {{ monthTotalParts.unit }}</span>
           <span><b>{{ monthTotals.days }}</b> 天有学习</span>
           <span><b>{{ monthTotals.sessions }}</b> 次会话</span>
           <span class="month__legend" role="group" aria-label="每日学习时长色阶">
@@ -478,14 +478,21 @@ function dateFromQuery(): string {
   const raw = Array.isArray(route.query.date) ? route.query.date[0] : route.query.date;
   return typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : '';
 }
-const selectedDate = ref(dateFromQuery());
-watch(
-  () => route.query.date,
-  () => {
-    const next = dateFromQuery();
-    if (next && next !== selectedDate.value) selectedDate.value = next;
+/** 月历游标的 URL 口径：`?date=` 优先（深链最具体），其次 `?month=YYYY-MM`。 */
+function monthFromQuery(): { year: number; month: number } | null {
+  const date = dateFromQuery();
+  if (date) {
+    const [year, month] = date.split('-').map(Number);
+    return { year, month: month - 1 };
   }
-);
+  const raw = Array.isArray(route.query.month) ? route.query.month[0] : route.query.month;
+  if (typeof raw === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(raw)) {
+    const [year, month] = raw.split('-').map(Number);
+    return { year, month: month - 1 };
+  }
+  return null;
+}
+const selectedDate = ref(dateFromQuery());
 const visibleGroups = computed<DayGroup[]>(() => {
   if (!selectedDate.value) return groupedSessions.value;
   return groupSessions(monthSessions.value.filter((s) => dayKey(s.startTime || s.endTime) === selectedDate.value));
@@ -495,10 +502,29 @@ const visibleGroups = computed<DayGroup[]>(() => {
    数据独立于列表分页：/users/me/sessions 带 startDate/endDate + limit=500 拉整月。
    请求必须排在列表分页请求之后（回归测试锁 listCalls[0] = {page:1, limit:30}）。 */
 const monthSessions = ref<SessionRecord[]>([]);
-const monthCursor = ref({ year: new Date().getFullYear(), month: new Date().getMonth() });
+const initialMonth = monthFromQuery();
+const monthCursor = ref(initialMonth ?? { year: new Date().getFullYear(), month: new Date().getMonth() });
 const todayStr = localDateKey(new Date());
 /* 月历请求失败标记：失败清空格子≠该月真无记录，空月提示句须避让（不误导） */
 const monthFailed = ref(false);
+
+/**
+ * 筛选态与 URL 双向同步（2026-12-01 全链走查 P1-2）：
+ * 日期/月份/「查看全部」/浏览器后退/刷新必须是同一份状态。
+ * 此前「查看全部」直接清 selectedDate，URL 仍留着 ?date=；翻月只改内部游标，深链刷新又跳回旧月。
+ */
+watch(
+  () => [route.query.date, route.query.month],
+  () => {
+    const nextDate = dateFromQuery();
+    if (nextDate !== selectedDate.value) selectedDate.value = nextDate;
+    const nextMonth = monthFromQuery();
+    if (nextMonth && (nextMonth.year !== monthCursor.value.year || nextMonth.month !== monthCursor.value.month)) {
+      monthCursor.value = nextMonth;
+      void loadMonth();
+    }
+  }
+);
 
 const monthLabel = computed(() => `${monthCursor.value.year}年${monthCursor.value.month + 1}月`);
 /** 月标题的机器口径（title 悬停）：YYYY-MM，与列表 M月D日的展示规则互补 */
@@ -509,6 +535,8 @@ const isCurrentMonth = computed(() => {
   const now = new Date();
   return monthCursor.value.year === now.getFullYear() && monthCursor.value.month === now.getMonth();
 });
+/** 统计行的月份限定词：看当月写「本月」，翻到历史月就写“10月”，不再把历史月数据叫本月。 */
+const monthScopeLabel = computed(() => (isCurrentMonth.value ? '本月' : `${monthCursor.value.month + 1}月`));
 
 /** 热力等级 0-3：<0 / <30 / ≤60 / >60 分钟（与原型图例四档一致） */
 function heatLevel(m: number): 0 | 1 | 2 | 3 {
@@ -573,11 +601,24 @@ async function queryPrevMonthCount(cursor: { year: number; month: number }) {
   }
 }
 
+function monthKey(cursor: { year: number; month: number }): string {
+  return `${cursor.year}-${String(cursor.month + 1).padStart(2, '0')}`;
+}
+
+/** 翻月/深链统一入口：游标、URL、月历请求三者一起走，避免“页面在 10 月、URL 还在 11 月”。 */
+function setMonthCursor(cursor: { year: number; month: number }, syncQuery = true) {
+  const changed = cursor.year !== monthCursor.value.year || cursor.month !== monthCursor.value.month;
+  monthCursor.value = cursor;
+  if (syncQuery) {
+    void router.replace({ query: { ...route.query, month: monthKey(cursor) } });
+  }
+  if (changed) void loadMonth();
+}
+
 function shiftMonth(dir: number) {
   if (dir > 0 && isCurrentMonth.value) return;
   const d = new Date(monthCursor.value.year, monthCursor.value.month + dir, 1);
-  monthCursor.value = { year: d.getFullYear(), month: d.getMonth() };
-  void loadMonth();
+  setMonthCursor({ year: d.getFullYear(), month: d.getMonth() });
 }
 
 interface MonthCell {
@@ -649,10 +690,22 @@ function toggleDay(cell: MonthCell) {
   setDayFilter(selectedDate.value === cell.date ? '' : cell.date);
 }
 
-/** 筛选状态与 URL 同步：刷新/收藏后仍停在同一天，从学习台跳进来也能直接命中 */
+/** 筛选状态与 URL 同步：日期、月份、刷新/后退/「查看全部」必须是同一份状态 */
 function setDayFilter(date: string) {
   selectedDate.value = date;
-  void router.replace({ query: { ...route.query, date: date || undefined } });
+  const query: Record<string, string | string[] | undefined> = { ...route.query, date: date || undefined };
+  if (date) {
+    // 点选某天同时把月历游标带到该月：跨月深链/上月点选不会出现“右侧筛 10 月、左侧还停在 11 月”
+    const [year, month] = date.split('-').map(Number);
+    const cursor = { year, month: month - 1 };
+    if (cursor.year !== monthCursor.value.year || cursor.month !== monthCursor.value.month) {
+      monthCursor.value = cursor;
+      void loadMonth();
+    }
+  }
+  // 「查看全部」也要保留当前月份：只清日期，刷新后仍停在同一月的整月视图
+  query.month = monthKey(monthCursor.value);
+  void router.replace({ query });
 }
 
 async function load(reset = false) {
@@ -699,6 +752,8 @@ function loadMore() {
     首屏第一大卡是全灰空月，与下方「9月22日 N 项」脱节。取已加载会话的最新时间戳归月，
     无记录 / 时间戳不可解析时回落当前月 */
 function syncMonthCursorToLatestRecord() {
+  // URL 已指定日期/月份时，用户意图优先：不能因为“最近一条记录在 11 月”就把 10 月深链改回 11 月。
+  if (initialMonth) return;
   let latest = '';
   for (const s of sessions.value) {
     const t = String(s.startTime || s.endTime || '');

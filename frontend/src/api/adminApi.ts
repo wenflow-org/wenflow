@@ -314,22 +314,6 @@ export const adminUsersApi = {
     return adminAxios.get(`/admin/users/${userId}`);
   },
 
-  getProjectionGrant: async (userId: string) => {
-    return adminAxios.get('/admin/projection-access-grants', {
-      params: {
-        userId,
-        status: 'active'
-      }
-    });
-  },
-
-  createProjectionTokenFromGrant: async (
-    grantId: string,
-    data?: { scope?: 'dashboard' | 'full'; entry?: 'dashboard' | 'goal' | 'path' | 'learning' }
-  ) => {
-    return adminAxios.post(`/admin/projection-access-grants/${grantId}/projection-token`, data || {});
-  },
-
   createUser: async (data: {
     email: string;
     password: string;
@@ -362,6 +346,11 @@ export const adminUsersApi = {
     }
   ) => {
     return adminAxios.patch(`/admin/users/${userId}`, data);
+  },
+
+  /** 解除登录锁定（2026-12-01）：清账号失败桶并写 ADMIN_UNLOCK 审计标记。 */
+  unlockLogin: async (userId: string) => {
+    return adminAxios.post(`/admin/users/${userId}/unlock-login`);
   },
 
   /**
@@ -1377,61 +1366,7 @@ export const adminSkillsApi = {
   getReconciliation: async () => {
     return adminAxios.get<{ success: boolean; data: SkillReconciliationReport }>('/admin/skills/reconciliation');
   },
-
-  /**
-   * W1-W5 readiness 诊断（全 warn 不阻断 ready）；refresh=true 时总是重算。
-   */
-  getReadiness: async (refresh = false) => {
-    return adminAxios.get('/admin/skills/readiness', { params: refresh ? { refresh: 1 } : {} });
-  },
-
-  /**
-   * 新建 Skill 一条龙（P5 scaffold）：
-   * 确定性生成 core.yaml 骨架 + skills.yaml 条目 + 编排 contracts 追加（mainline）+ handler 占位，
-   * 注册/接线片段仅返回文本。幂等：条目与生成物齐备 → 409；条目在但缺生成物 → completed 补齐。
-   */
-  scaffold: async (payload: SkillScaffoldPayload) => {
-    return adminAxios.post<{ success: boolean; data: SkillScaffoldResult }>('/admin/skills/scaffold', payload);
-  },
-
-  /** scaffold 表单元数据：kind/stage 枚举 + manifest 顶层 agent（parentAgent 下拉数据源） */
-  getScaffoldMeta: async () => {
-    return adminAxios.get<{ success: boolean; data: SkillScaffoldMeta }>('/admin/skills/scaffold/meta');
-  },
 };
-
-export interface SkillScaffoldPayload {
-  skillId: string;
-  kind: 'mainline' | 'aux' | 'handler-only';
-  /** mainline 必填 */
-  stage?: string;
-  /** mainline 必填 */
-  parentAgent?: string;
-  displayName?: string;
-  description?: string;
-  aliases?: string[];
-}
-
-export interface SkillScaffoldSnippet {
-  title: string;
-  content: string;
-}
-
-export interface SkillScaffoldResult {
-  skillId: string;
-  kind: 'mainline' | 'aux' | 'handler-only';
-  status: 'created' | 'completed';
-  generated: string[];
-  completion: SkillCompletion;
-  snippets: SkillScaffoldSnippet[];
-  note: string;
-}
-
-export interface SkillScaffoldMeta {
-  kinds: Array<'mainline' | 'aux' | 'handler-only'>;
-  stages: string[];
-  agents: Array<{ id: string; name: string }>;
-}
 
 export interface SkillReconciliationRow {
   skillId: string;

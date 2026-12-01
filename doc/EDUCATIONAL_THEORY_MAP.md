@@ -49,19 +49,19 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 ### ④ 生成效应（Generation Effect）
 - **文献**：Slamecka & Graf (1978) *The generation effect*（[DOI 10.1037/0278-7393.4.6.592](https://doi.org/10.1037/0278-7393.4.6.592)）。✅ Crossref 核实
 - **核心观点**：自己生成的信息比被动阅读记忆更牢。
-- **Wenflow 落点**：**已实现未命名**——`teaching-turn.yaml`（"用自己的话讲给一个不懂的人听" / 交付物由学生自产 / "无提示下独立完成才算完成"）、`session-wrapup.yaml`（actionPlan 检索式自测）。
+- **Wenflow 落点**：**已实现未命名**——`teaching-turn.yaml`（"用自己的话讲给一个不懂的人听" / 交付物由学生自产 / "无提示下独立完成才算完成"）、`teaching-wrapup.yaml`（actionPlan 检索式自测）。
 - **建议**：补理论注释，防止后续"给答案"式回归。
 
 ### ⑤ ICAP 框架（Interactive-Constructive-Active-Passive）
 - **文献**：Chi & Wylie (2014) *The ICAP framework: Linking cognitive engagement to active learning outcomes*（[DOI 10.1080/00461520.2014.965823](https://doi.org/10.1080/00461520.2014.965823)）；Chi (2009) 前身（[DOI 10.1111/j.1756-8765.2008.01005.x](https://doi.org/10.1111/j.1756-8765.2008.01005.x)）。✅ Crossref 核实
 - **核心观点**：学习活动按认知参与度分四档：**交互 > 建构 > 主动 > 被动**；建构（自己解释/产出）与交互（对话协商）显著优于被动接受。
-- **Wenflow 落点**：**已实现（未显式挂理论名）**——`stage-designer.yaml`（subtask 7 类型 + "ICAP 档位映射（用于自检）"："acquire/execute 只做阅读→active、要求复述解释→constructive；deconstruct/diagnose/refine/model 默认 constructive；consolidate 整合或讨论→constructive/interactive"；"ICAP 递进约束：同一阶段 subtasks 的 icapLevel 非递减，首阶段首任务最低 active"）。teaching-turn 的产出请求实际是建构/交互驱动。
+- **Wenflow 落点**：**已实现（未显式挂理论名）**——`path-task-design.yaml`（subtask 7 类型 + "ICAP 档位映射（用于自检）"："acquire/execute 只做阅读→active、要求复述解释→constructive；deconstruct/diagnose/refine/model 默认 constructive；consolidate 整合或讨论→constructive/interactive"；"ICAP 递进约束：同一阶段 subtasks 的 icapLevel 非递减，首阶段首任务最低 active"）。teaching-turn 的产出请求实际是建构/交互驱动。
 - **建议**：为 teaching-turn 提问阶梯补 ICAP 档位标注；设计"ICAP 最低档门槛"（每轮至少 Active 以上）。
 
 ### ⑥ 心流理论（Flow Theory）
 - **文献**：Csikszentmihalyi (1975) *Beyond Boredom and Anxiety*；(1990) *Flow*。Schaffer (2013) 七条件。✅ Wikipedia 核实
 - **核心观点**：心流三条件——清晰目标、即时反馈、**挑战与技能平衡**；挑战过低→无聊，过高→焦虑；SAKI（Pask 1956）是"平衡难度"教学机器的早期先例。
-- **Wenflow 落点**：**缺失（命名）**。`services/learner/LearnerSnapshotService.ts`（`challengeLevelCap / paceMode` 推导）与 `stage-designer.yaml`"首任务低门槛 / 认知难度梯度"是近似实现。
+- **Wenflow 落点**：**缺失（命名）**。`services/learner/LearnerSnapshotService.ts`（`challengeLevelCap / paceMode` 推导）与 `path-task-design.yaml`"首任务低门槛 / 认知难度梯度"是近似实现。
 - **建议**：Teach 层"认知负荷三路由"（`teaching-turn.yaml`"三路由"条文，loadIndex 0.6-0.8 愤悱带）补心流理论注释（低压升维/高压降维 = 无聊/焦虑两端的回归心流通道）。
 
 ### ⑦ Yerkes-Dodson 唤醒度定律（Inverted-U）
@@ -77,18 +77,18 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 - **Wenflow 落点**：**已实现**——外在负荷管理：单焦点≤5 知识点（`teaching-turn.yaml`"knowledge.points 最多输出 5 个、单焦点主讲"）、回复形态预算（`teaching-turn.yaml`"形态预算：默认不超过 3 个短块"）、长对话压缩（`TeachingContextCompressionService.ts`）、conceptLoad=low 不引新概念（`teaching-turn.yaml`"conceptLoad=low 时不要引入新核心概念"）；内在负荷量测：loadIndex（前端交互特征，`TeachingContextBuilder.ts`"loadIndex 仅供 LLM 判断"）。
 - **缺口**：**生成负荷（desirable difficulty）未系统化**——只靠 `teaching-turn.yaml`"轻量升级条文"；"认知负荷三路由"的"低压升维"是生成负荷的正规化实现。
 - **interactionProfile 注入**：`AITeachingCoordinator.ts` scenario 组装含 `interactionProfile`，`teaching-turn/index.ts` 拆包并传入 KV 前缀缓存尾部；漏注入会让 loadIndex 的 4 条规则空转。
-- **相关落点**：`knowledgeStateSummary`（`lesson-knowledge-enricher.yaml` 第 6 输出字段）为 LBM 式文本化知识状态摘要，作为 loadIndex 之外的**会话级状态浓缩**通道，供预测器与教学决策直接读取（理论依据见第四节 LBM 行）。
+- **相关落点**：`knowledgeStateSummary`（`profile-lesson-enrich.yaml` 第 6 输出字段）为 LBM 式文本化知识状态摘要，作为 loadIndex 之外的**会话级状态浓缩**通道，供预测器与教学决策直接读取（理论依据见第四节 LBM 行）。
 
 ### ⑨ 测试效应 / 检索练习（Testing Effect / Retrieval Practice）
 - **文献**：Karpicke & Roediger (2007) *Expanding retrieval practice... equally spaced retrieval enhances long-term retention*（[DOI 10.1037/0278-7393.33.4.704](https://doi.org/10.1037/0278-7393.33.4.704)）；Karpicke & Roediger (2008) *The critical importance of retrieval for learning*（[DOI 10.1126/science.1152408](https://doi.org/10.1126/science.1152408)）；Smith, Roediger & Karpicke (2013)（[DOI 10.1037/a0033569](https://doi.org/10.1037/a0033569)）。✅ Crossref 核实
 - **核心观点**：检索 > 重读；**等距检索比递增检索更利于长期记忆**；无反馈的检索仍有收益但带反馈更强。
-- **Wenflow 落点**：**已实现**——`session-wrapup.yaml`"actionPlan 至少 1 条检索式自测"、`teaching-turn.yaml`"开场承接检索题"（priorLearningContext 承接）、费曼 reflect（"用自己的话讲给一个不懂的人听"）、checkpoint（`teaching-turn.yaml`"本轮流程控制信号"内 checkpoint 字段）。
+- **Wenflow 落点**：**已实现**——`teaching-wrapup.yaml`"actionPlan 至少 1 条检索式自测"、`teaching-turn.yaml`"开场承接检索题"（priorLearningContext 承接）、费曼 reflect（"用自己的话讲给一个不懂的人听"）、checkpoint（`teaching-turn.yaml`"本轮流程控制信号"内 checkpoint 字段）。
 - **复习闭环**：due API + 复习课已具备——`review:completed` 事件 + 复习课降级（`KnowledgeStateService.allowDegrade`）；间隔策略参考 Karpicke（等距 vs 递增的权衡，现状取目标保留期 15% 中间值）。
 
 ### ⑩ 交错学习（Interleaving）
 - **文献**：Rohrer & Taylor (2007) *The shuffling of mathematics problems improves learning*（[DOI 10.1007/s11251-007-9015-8](https://doi.org/10.1007/s11251-007-9015-8)）；Rohrer (2006) 分块 vs 混合。✅ Wikipedia 核实
 - **核心观点**：混合不同类型练习 > 分块练习（学会"何时用哪个方法"）；与间隔效应同为 desirable difficulty 家族。
-- **Wenflow 落点**：**部分**——`teaching-turn.yaml`「复习题的策略选择框架（交错学习）」已实现"不预告方法 + 对比式回捞"；跨里程碑 hub 回捞（`path-planning.yaml`"hub concept 必须被非首阶段 milestone 显式复用"）与 consolidate 任务（`stage-designer.yaml`"每阶段至少 1 个 consolidate 类型任务回捞前一阶段概念"）仍是间隔/检索而非交错；`teaching-turn.yaml`"knowledge.points 最多 5 个单焦点主讲"约束与回合内交错存在张力。
+- **Wenflow 落点**：**部分**——`teaching-turn.yaml`「复习题的策略选择框架（交错学习）」已实现"不预告方法 + 对比式回捞"；跨里程碑 hub 回捞（`path-planning.yaml`"hub concept 必须被非首阶段 milestone 显式复用"）与 consolidate 任务（`path-task-design.yaml`"每阶段至少 1 个 consolidate 类型任务回捞前一阶段概念"）仍是间隔/检索而非交错；`teaching-turn.yaml`"knowledge.points 最多 5 个单焦点主讲"约束与回合内交错存在张力。
 - **建议**：交错应在**任务/会话粒度**落地（学习预算台账的轮换编排、复习课混合概念），不破坏回合内单焦点。
 
 ### ⑪ 有效失败（Productive Failure）
@@ -121,7 +121,7 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 ### ⑮ 自我解释效应（Self-Explanation Effect）
 - **文献**：Chi, de Leeuw, Chiu & LaVancher (1994) *Eliciting self-explanations improves understanding*（Cognitive Science 18:439-477）。✅ 公认文献（Crossref 检索有噪声但该文为领域经典）
 - **核心观点**：要求学习者解释"为什么"显著提升理解与迁移。
-- **Wenflow 落点**：**已实现但未命名**——`teaching-turn.yaml`"用自己的话讲给一个不懂的人听"；`peer-reinforcement.yaml`（feynman 策略）。对外 README 的核心机制表只保留「教育理论映射」入口，具体理论条目以本文档为准。
+- **Wenflow 落点**：**已实现但未命名**——`teaching-turn.yaml`"用自己的话讲给一个不懂的人听"；`teaching-peer-reinforcement.yaml`（feynman 策略）。对外 README 的核心机制表只保留「教育理论映射」入口，具体理论条目以本文档为准。
 - **建议**：在费曼 reflect 条文旁补"自我解释效应"理论注释，与 §五 未命名表同步。
 
 ### ⑯ 预测校准方法论（可证伪置信度 / Empirical Calibration）
@@ -175,7 +175,7 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 ### 已实现且命名（理论条目 + 代码命名）
 现行 5 个教学理论条目（认知负荷 / 最近发展区+支架 / 费曼技巧+检索练习 / 有效失败 / 间隔效应与复习闭环）**全部有代码落点**；另已在代码中命名的：
 
-- **ICAP ⑤**：`stage-designer.yaml`（subtask 类型 ICAP 档位映射 + 阶段内非递减约束 + 首阶段首任务最低 active）
+- **ICAP ⑤**：`path-task-design.yaml`（subtask 类型 ICAP 档位映射 + 阶段内非递减约束 + 首阶段首任务最低 active）
 - **有效失败 ⑪**：`teaching-turn.yaml`「有效失败模式（Productive Failure）」（Phase 1 生成期 / Phase 2 整合期 / 逃生舱）
 - **预测校准 ⑯**：`learning-predictor` + `PredictionCalibrationService`
 - **测试效应复习闭环 ⑨**：`review:completed` + 复习课降级
@@ -183,9 +183,9 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 ### 已实现但未命名（需补注释）
 | 理论 | 落点 | 注释位置建议 |
 |---|---|---|
-| 生成效应 ④ | `teaching-turn.yaml`（"用自己的话讲给一个不懂的人听" / 交付物由学生自产）；`session-wrapup.yaml`（actionPlan 检索式自测） | teaching-turn.yaml 对应规则旁 |
+| 生成效应 ④ | `teaching-turn.yaml`（"用自己的话讲给一个不懂的人听" / 交付物由学生自产）；`teaching-wrapup.yaml`（actionPlan 检索式自测） | teaching-turn.yaml 对应规则旁 |
 | Yerkes-Dodson ⑦ | `services/learner/LearnerSnapshotService.ts`（paceMode / conceptLoad 推导）；LSS/LSB 阈值 | 服务头部注释 |
-| 自我解释 ⑮ | `teaching-turn.yaml`（"用自己的话讲给一个不懂的人听"）；`peer-reinforcement.yaml`（feynman 策略） | teaching-turn.yaml 费曼 reflect 条文旁 |
+| 自我解释 ⑮ | `teaching-turn.yaml`（"用自己的话讲给一个不懂的人听"）；`teaching-peer-reinforcement.yaml`（feynman 策略） | teaching-turn.yaml 费曼 reflect 条文旁 |
 
 ### 部分实现（机制已有落点，覆盖不全）
 

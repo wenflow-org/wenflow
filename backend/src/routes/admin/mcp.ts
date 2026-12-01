@@ -19,7 +19,51 @@ function sanitizeToolResponse(tool: IMcpToolConfig) {
     enabled: tool.enabled,
     userAccessible: !!tool.userAccessible,
     hasApiKey: !!tool.apiKey,
+    // 本机文件工具的运行时约束必须可回显（2026-12-01）：此前表单看不到实际白名单，
+    // 运营无法判断「能读哪些目录 / 单文件多大」，也无法修。
+    ...(tool.endpoint === 'local' || tool.type === 'filesystem'
+      ? { config: readLocalToolConfig(tool.config) }
+      : {}),
   };
+}
+
+function readLocalToolConfig(config: unknown): { allowedPaths: string[]; maxFileSize: number | null } {
+  const record = config && typeof config === 'object' && !Array.isArray(config)
+    ? config as Record<string, unknown>
+    : {};
+  const allowedPaths = Array.isArray(record.allowedPaths)
+    ? record.allowedPaths.map((item) => String(item || '').trim()).filter(Boolean).slice(0, 32)
+    : [];
+  const maxFileSize = Number(record.maxFileSize);
+  return {
+    allowedPaths,
+    maxFileSize: Number.isFinite(maxFileSize) && maxFileSize > 0 ? Math.floor(maxFileSize) : null,
+  };
+}
+
+/**
+ * 本机文件工具的安全底线（2026-12-01）：没有白名单就不允许启用。
+ * 运行时还有一层白名单校验，但配置入口必须先把明显危险的组合挡掉。
+ */
+function validateLocalToolConfig(input: {
+  type?: string;
+  endpoint?: string;
+  enabled?: boolean;
+  config?: unknown;
+}): string | null {
+  const isLocal = input.endpoint === 'local';
+  if (!isLocal || input.enabled === false) return null;
+  const { allowedPaths, maxFileSize } = readLocalToolConfig(input.config);
+  if (allowedPaths.length === 0) {
+    return '本机文件工具必须配置 allowedPaths 白名单后才能启用';
+  }
+  if (allowedPaths.some((path) => path === '/' || path === '.' || path === '..')) {
+    return 'allowedPaths 不允许根目录 / 当前目录 / 上级目录';
+  }
+  if (maxFileSize !== null && (maxFileSize < 1 || maxFileSize > 1024 * 1024 * 1024)) {
+    return 'maxFileSize 需在 1 字节到 1GB 之间';
+  }
+  return null;
 }
 
 /** GET / — 平台 MCP 工具与服务（外挂能力页 ② MCP 服务区）；apiKey 等敏感字段脱敏 */
@@ -30,17 +74,7 @@ router.get('/', async (_req: Request, res: Response) => {
     res.json({
       success: true,
       data: {
-        tools: cfg.tools.map((t) => ({
-          id: t.id,
-          name: t.name,
-          description: t.description,
-          type: t.type,
-          transport: t.transport || 'http',
-          endpoint: t.endpoint,
-          enabled: t.enabled,
-          userAccessible: !!t.userAccessible,
-          hasApiKey: !!t.apiKey,
-        })),
+        tools: cfg.tools.map((t) => sanitizeToolResponse(t)),
         // 外挂服务/供应商连接（展示 + 健康检查；不参与运行时模型路由）
         providers: status.providers,
         toolStatus: status.tools,
@@ -93,6 +127,15 @@ router.post('/tools', async (req: Request, res: Response) => {
     if (endpointError) {
       return res.status(400).json({ success: false, error: endpointError });
     }
+    const localConfigError = validateLocalToolConfig({
+      type: String(type),
+      endpoint: String(endpoint),
+      enabled: enabled !== false,
+      config,
+    });
+    if (localConfigError) {
+      return res.status(400).json({ success: false, error: localConfigError });
+    }
     const cfg = mcpGateway.getConfig();
     if (cfg.tools.some((t) => t.id === id)) {
       return res.status(400).json({ success: false, error: `工具 ${id} 已存在` });
@@ -141,6 +184,15 @@ router.put('/tools/:id', async (req: Request, res: Response) => {
       if (endpointError) {
         return res.status(400).json({ success: false, error: endpointError });
       }
+    }
+    const localConfigError = validateLocalToolConfig({
+      type: type !== undefined ? String(type) : cur.type,
+      endpoint: endpoint !== undefined ? String(endpoint) : cur.endpoint,
+      enabled: enabled !== undefined ? enabled !== false : cur.enabled,
+      config: config !== undefined ? config : cur.config,
+    });
+    if (localConfigError) {
+      return res.status(400).json({ success: false, error: localConfigError });
     }
     const next: IMcpToolConfig = {
       ...cur,

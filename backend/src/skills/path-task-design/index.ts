@@ -18,7 +18,7 @@ import { logger } from '../../utils/logger';
 const STAGE_DESIGNER_MAX_TOKENS = 64000;
 const STAGE_DESIGNER_TEMPERATURE = 0.3;
 
-// File-as-Truth：systemPrompt 以 prompts/skill.path-task-design.md 为唯一事实源（与其他 skill 一致），
+// File-as-Truth：systemPrompt 以 prompts/core/path-task-design.yaml 为唯一事实源（与其他 skill 一致），
 // 避免代码内嵌副本与文件/DB 漂移导致 drift 检测永久误报。
 export const STAGE_DESIGNER_PROMPT = loadPromptFile('skill:path-task-design')?.systemPrompt || '';
 

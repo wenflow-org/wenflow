@@ -102,6 +102,54 @@ describe('admin MCP routes', () => {
     expect(updated.apiKey).toBeUndefined();
   });
 
+  it('本机文件工具回显白名单与单文件上限', async () => {
+    mockGateway.getConfig.mockReturnValue({
+      tools: [{
+        id: 'file-reader', name: '文件读取', type: 'filesystem', endpoint: 'local',
+        description: '', enabled: true,
+        config: { allowedPaths: ['./uploads', './data'], maxFileSize: 10485760 },
+      }],
+    });
+    const handler = getRouteHandler('/', 'get');
+    const res = createResponse();
+    await handler({}, res);
+    const tool = res.json.mock.calls[0][0].data.tools[0];
+    expect(tool.config).toEqual({ allowedPaths: ['./uploads', './data'], maxFileSize: 10485760 });
+  });
+
+  it('本机文件工具没有白名单时拒绝启用', async () => {
+    const handler = getRouteHandler('/tools', 'post');
+    const res = createResponse();
+    await handler({
+      body: { id: 'file-x', name: '文件', type: 'filesystem', endpoint: 'local', enabled: true, config: { allowedPaths: [] } },
+    }, res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+      error: expect.stringContaining('allowedPaths'),
+    }));
+    expect(mockGateway.updateConfig).not.toHaveBeenCalled();
+  });
+
+  it('本机文件工具带白名单可创建，并拒绝根目录', async () => {
+    const handler = getRouteHandler('/tools', 'post');
+    let res = createResponse();
+    await handler({
+      body: { id: 'file-ok', name: '文件', type: 'filesystem', endpoint: 'local', config: { allowedPaths: ['/'], maxFileSize: 1024 } },
+    }, res);
+    expect(res.status).toHaveBeenCalledWith(400);
+
+    res = createResponse();
+    await handler({
+      body: { id: 'file-ok', name: '文件', type: 'filesystem', endpoint: 'local', config: { allowedPaths: ['./uploads'], maxFileSize: 1024 } },
+    }, res);
+    expect(mockGateway.updateConfig).toHaveBeenCalledWith(expect.objectContaining({
+      tools: expect.arrayContaining([expect.objectContaining({
+        id: 'file-ok',
+        config: { allowedPaths: ['./uploads'], maxFileSize: 1024 },
+      })]),
+    }));
+  });
+
   it('PUT /tools/:id 不存在返回 404', async () => {
     const handler = getRouteHandler('/tools/:id', 'put');
     const res = createResponse();

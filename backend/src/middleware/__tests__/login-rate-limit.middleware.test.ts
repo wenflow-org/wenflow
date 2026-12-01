@@ -5,7 +5,9 @@ jest.mock('../../config/database', () => ({
   default: {
     login_attempts: {
       count: jest.fn().mockResolvedValue(0),
-      create: jest.fn().mockResolvedValue({})
+      create: jest.fn().mockResolvedValue({}),
+      findFirst: jest.fn().mockResolvedValue(null),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 })
     }
   }
 }));
@@ -234,6 +236,37 @@ describe('loginRateLimitMiddleware', () => {
 
     expect(res.statusCode).toBe(429)
     expect(res.body.error.remainingTime).toBe(900)
+  })
+
+  it('管理员解除锁定后同一账号可立即再登录', async () => {
+    process.env.LOGIN_MAX_ATTEMPTS = '2'
+    jest.resetModules()
+    const {
+      loginRateLimitMiddleware,
+      recordLoginAttempt,
+      resetLoginAttemptsForTests,
+      clearLoginLockout
+    } = require('../login-rate-limit.middleware')
+
+    resetLoginAttemptsForTests()
+    jest.useFakeTimers()
+    jest.setSystemTime(new Date('2026-07-17T00:00:00.000Z'))
+    for (let i = 0; i < 2; i += 1) {
+      recordLoginAttempt('locked-user', '127.0.0.1', false)
+    }
+
+    const req: any = { body: { name: 'locked-user' }, ip: '127.0.0.1', headers: {} }
+    let res = createResponse()
+    await loginRateLimitMiddleware(req, res, jest.fn())
+    expect(res.statusCode).toBe(429)
+
+    await clearLoginLockout('locked-user')
+
+    res = createResponse()
+    const next = jest.fn()
+    await loginRateLimitMiddleware(req, res, next)
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(res.statusCode).toBe(200)
   })
 })
 

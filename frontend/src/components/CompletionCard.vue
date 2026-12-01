@@ -70,7 +70,7 @@
               <p class="metric-help__body">{{ item.desc }}</p>
             </details>
             <span class="metric-label">{{ item.label }}</span>
-            <span class="metric-value"><span class="metric-number">{{ sessionCounters.display[item.key] ?? item.value }}</span><span class="metric-badge">{{ item.level }}</span></span>
+            <span class="metric-value"><span class="metric-number">{{ item.missing ? item.value : (sessionCounters.display[item.key] ?? item.value) }}</span><span class="metric-badge">{{ item.level }}</span></span>
           </div>
         </div>
       </div>
@@ -85,7 +85,7 @@
               <p class="metric-help__body">{{ item.desc }}</p>
             </details>
             <span class="metric-label">{{ item.label }}</span>
-            <span class="metric-value"><span class="metric-number">{{ longTermCounters.display[item.key] ?? item.value }}</span><span class="metric-badge">{{ item.level }}</span></span>
+            <span class="metric-value"><span class="metric-number">{{ item.missing ? item.value : (longTermCounters.display[item.key] ?? item.value) }}</span><span class="metric-badge">{{ item.level }}</span></span>
           </div>
         </div>
       </div>
@@ -198,11 +198,28 @@ const advisoryKept = computed(() => advisory.value?.learnerResponse?.action === 
 const busy = computed(() => props.busy === true);
 const isAdjustmentAction = (action: string) => ['confirm', 'reinforce', 'slow_down', 'resequence', 'accelerate'].includes(action);
 
-const toFixed = (v: number | undefined) => Number(v || 0).toFixed(1);
+/**
+ * 评估指标的安全读数（2026-12-01 全链走查）：
+ * wrapup.evaluation 历史上出现过 `{ tier, evidence }` 档位对象、null、空串等形态。
+ * 旧实现直接 `Number(...)`，对象会变成 NaN 并原样渲染成字面量「NaN」。
+ * 展示层只接受有限数字；缺失/非法一律给 `—`，既不把 NaN 交给用户，也不把未知值伪装成 0。
+ */
+const METRIC_MISSING = '—';
+const readFiniteMetric = (value: unknown): number | null => {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+};
+const metricText = (value: number | null) => (value == null ? METRIC_MISSING : value.toFixed(1));
 const getSimpleLevel = (v: number, h: number, m: number) => (v >= h ? { level: '高', tone: 'good' } : v >= m ? { level: '中', tone: 'normal' } : { level: '低', tone: 'warn' });
 const getStress = (v: number) => (v >= 70 ? { level: '高', tone: 'warn' } : v >= 40 ? { level: '中', tone: 'normal' } : { level: '低', tone: 'good' });
 // display 0-100 刻度（与学习状态页 /state/current 一致）：阈值 10 / -20 对应内部 1 / -2。
 const getBalance = (v: number) => (v >= 10 ? { level: '平衡', tone: 'good' } : v >= -20 ? { level: '轻微失衡', tone: 'normal' } : { level: '失衡', tone: 'warn' });
+/** 缺失读数的统一卡片形态：值 —、档位 —、配色不表达倾向 */
+const missingLevel = { level: METRIC_MISSING, tone: 'normal' } as const;
 
 /* 数字计数动画：0 → 终值（rAF，reduced-motion 直接终值） */
 const prefersReducedMotion = typeof window !== 'undefined'
@@ -278,30 +295,35 @@ const knowledgeCountText = computed(() => {
 });
 const sessionCounters = useCountUpMap(() => {
   const out: Record<string, number> = {};
-  for (const card of sessionMetricCards.value) out[card.key] = Number(card.raw);
+  for (const card of sessionMetricCards.value) {
+    // 缺失读数不进计数动画：模板会回退到 item.value（—），不会闪出一个假的 0.0
+    if (card.raw != null) out[card.key] = card.raw;
+  }
   return out;
 });
 const longTermCounters = useCountUpMap(() => {
   const out: Record<string, number> = {};
-  for (const card of longTermMetricCards.value) out[card.key] = Number(card.raw);
+  for (const card of longTermMetricCards.value) {
+    if (card.raw != null) out[card.key] = card.raw;
+  }
   return out;
 });
 
 const sessionMetricCards = computed(() => {
   if (!evaluation.value) return [];
-  const k = Number(evaluation.value.sessionKtl ?? evaluation.value.ktl);
-  const s = Number(evaluation.value.sessionLss ?? evaluation.value.lss);
-  const f = Number(evaluation.value.sessionLf ?? evaluation.value.lf);
+  const k = readFiniteMetric(evaluation.value.sessionKtl ?? evaluation.value.ktl);
+  const s = readFiniteMetric(evaluation.value.sessionLss ?? evaluation.value.lss);
+  const f = readFiniteMetric(evaluation.value.sessionLf ?? evaluation.value.lf);
   // 会话级 KTL = 后端 evaluation.sessionKtl = **本节知识获得质量**（high = 学生能独立完成核心任务）。
   // 高=好在这里是对的，别照着下面「长期 KTL=学习负荷（高=坏）」把它一起反过来——
-  // 两者同名不同义，判据见 prompts/skill.teaching-wrapup.md 的「评分参考」。
-  const kl = getSimpleLevel(k, 7, 4);
-  const sl = getStress(s * 10);
-  const fl = getStress(f * 10);
+  // 两者同名不同义，判据见 prompts/core/teaching-wrapup.yaml 的「评分参考」。
+  const kl = k == null ? missingLevel : getSimpleLevel(k, 7, 4);
+  const sl = s == null ? missingLevel : getStress(s * 10);
+  const fl = f == null ? missingLevel : getStress(f * 10);
   return [
-    { key: 'k', label: '本节掌握增量', value: toFixed(k), raw: k, level: kl.level, tone: kl.tone, desc: '即时学习产出，越高说明本节吸收越充分。' },
-    { key: 's', label: '本节学习压力', value: toFixed(s), raw: s, level: sl.level, tone: sl.tone, desc: '当前课程负荷强度，偏高时建议先复盘。' },
-    { key: 'f', label: '本节疲劳累积', value: toFixed(f), raw: f, level: fl.level, tone: fl.tone, desc: '即时疲劳变化，偏高时适合切换轻任务。' },
+    { key: 'k', label: '本节掌握增量', value: metricText(k), raw: k, missing: k == null, level: kl.level, tone: kl.tone, desc: '即时学习产出，越高说明本节吸收越充分。' },
+    { key: 's', label: '本节学习压力', value: metricText(s), raw: s, missing: s == null, level: sl.level, tone: sl.tone, desc: '当前课程负荷强度，偏高时建议先复盘。' },
+    { key: 'f', label: '本节疲劳累积', value: metricText(f), raw: f, missing: f == null, level: fl.level, tone: fl.tone, desc: '即时疲劳变化，偏高时适合切换轻任务。' },
   ];
 });
 
@@ -310,7 +332,10 @@ const longTermMetricCards = computed(() => {
   const { ktl, lsb, lf, lss, mature } = stateUpdate.value;
   // 长期态内部刻度为 0-10（PMC），展示统一到 0-100——与学习状态页的 KTL/LF/LSS/LSB 同刻度，
   // 避免同一用户在两页看到 10 倍差（2026-10-23 走查：反馈 0.1 vs 状态页 1.2）。
-  const display = (v: number | undefined) => Number(v || 0) * 10;
+  const display = (v: unknown) => {
+    const parsed = readFiniteMetric(v);
+    return parsed == null ? null : parsed * 10;
+  };
   const ktlD = display(ktl);
   const lsbD = display(lsb);
   const lfD = display(lf);
@@ -318,16 +343,16 @@ const longTermMetricCards = computed(() => {
   // 长期态 KTL = 学习负荷（LearningStateMetrics.ktl，LSS 的慢 EWMA，高=负荷重）。
   // 此前用 getSimpleLevel(ktl,7,4)（高=好）并叫它「知识掌握」，与管理端（按后端语义判高=坏、
   // 显示为红）结论相反。现与 LSS/LF 同向走 getStress，标签取自 @/utils/learnerMetrics 单点。
-  const kl = getStress(ktlD);
+  const kl = ktlD == null ? missingLevel : getStress(ktlD);
   // 冷启动（PMC 基座未成熟）form<0 属正常爬升，不按「失衡」警示。
-  const bl = mature === false ? { level: '积累中', tone: 'normal' } : getBalance(lsbD);
-  const fl = getStress(lfD);
-  const sl = getStress(lssD);
+  const bl = lsbD == null ? missingLevel : mature === false ? { level: '积累中', tone: 'normal' } : getBalance(lsbD);
+  const fl = lfD == null ? missingLevel : getStress(lfD);
+  const sl = lssD == null ? missingLevel : getStress(lssD);
   return [
-    { key: 'ktl', label: learnerMetric('ktl').label, value: toFixed(ktlD), raw: ktlD, level: kl.level, tone: kl.tone, desc: '长期累积的学习负荷，偏高说明学习压力在堆积，宜适时降强度。' },
-    { key: 'lsb', label: '整体状态', value: toFixed(lsbD), raw: lsbD, level: bl.level, tone: bl.tone, desc: '掌握与疲劳差值，越接近正值越理想。' },
-    { key: 'lf', label: '学习疲劳', value: toFixed(lfD), raw: lfD, level: fl.level, tone: fl.tone, desc: '短期疲劳累计，偏高时建议降强度。' },
-    { key: 'lss', label: '学习压力', value: toFixed(lssD), raw: lssD, level: sl.level, tone: sl.tone, desc: '整体学习压力水平，持续偏高需节奏调整。' },
+    { key: 'ktl', label: learnerMetric('ktl').label, value: metricText(ktlD), raw: ktlD, missing: ktlD == null, level: kl.level, tone: kl.tone, desc: '长期累积的学习负荷，偏高说明学习压力在堆积，宜适时降强度。' },
+    { key: 'lsb', label: '整体状态', value: metricText(lsbD), raw: lsbD, missing: lsbD == null, level: bl.level, tone: bl.tone, desc: '掌握与疲劳差值，越接近正值越理想。' },
+    { key: 'lf', label: '学习疲劳', value: metricText(lfD), raw: lfD, missing: lfD == null, level: fl.level, tone: fl.tone, desc: '短期疲劳累计，偏高时建议降强度。' },
+    { key: 'lss', label: '学习压力', value: metricText(lssD), raw: lssD, missing: lssD == null, level: sl.level, tone: sl.tone, desc: '整体学习压力水平，持续偏高需节奏调整。' },
   ];
 });
 

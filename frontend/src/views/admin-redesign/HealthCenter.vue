@@ -112,6 +112,9 @@
       <section class="mk-card" id="hc-health">
         <div class="mk-card__head">
           <h3 class="mk-card__title">检查明细</h3>
+          <button type="button" class="mk-link" @click="toggleOnlyAbnormal">
+            {{ onlyAbnormal ? '显示全部检查项' : '只看异常' }}
+          </button>
         </div>
         <!-- 最近修复：修复后的证据就地留在本卡一行，不再整卡插到页签顶部 -->
         <div v-if="recentFixes.length" id="hc-fixlog" class="hc-fixlog">
@@ -136,6 +139,10 @@
         </div>
         <div class="hc-checks">
             <p v-if="!sortedHealthItems.length" :class="LINE_EMPTY">暂无检查项数据</p>
+            <p v-else-if="!healthGroups.length" :class="LINE_EMPTY">
+              当前没有异常检查项。
+              <button type="button" class="mk-link" @click="toggleOnlyAbnormal">显示全部检查项</button>
+            </p>
             <!-- 每个基准域一组：组头给域内状态分布，异常域默认展开 -->
             <details
               v-for="group in healthGroups"
@@ -376,6 +383,17 @@ const HC_TABS: Array<{ id: HcTab; label: string }> = [
   { id: 'recon', label: '技能核查' },
 ]
 const hcTab = ref<HcTab>('health')
+/**
+ * 健康页默认只看异常（2026-12-01）：全量检查项铺开时页面 5000+ 字、正常项把异常淹没。
+ * 但不是一刀切：异常少（<6）时全量也就一屏，保留完整清单更利于巡检；
+ * 只有异常多到会淹没重点时才默认收敛。用户点过开关后不再自动改。
+ */
+const onlyAbnormal = ref(false)
+const onlyAbnormalChosen = ref(false)
+function toggleOnlyAbnormal() {
+  onlyAbnormalChosen.value = true
+  onlyAbnormal.value = !onlyAbnormal.value
+}
 function switchTab(t: HcTab) {
   if (hcTab.value === t) return
   hcTab.value = t
@@ -463,6 +481,9 @@ const healthAbnormal = computed(() => {
      但页首「检查异常」不能因此报 0，否则与行内「未判定」互相矛盾。 */
   return (displayReport.value?.health.abnormal ?? 0) + items.filter((i) => i.status === 'unavailable').length
 })
+watch(healthAbnormal, (count) => {
+  if (!onlyAbnormalChosen.value) onlyAbnormal.value = count >= 6
+}, { immediate: true })
 /** 异常档位与 KPI / 卡头徽标共用：error→bad 红，warn→warn 琥珀，全正常→ok。
     2026-10-24 修复：KPI 此前固定 warn、卡头固定 bad，同一读数两套颜色。 */
 const healthAbnormalTone = computed<'ok' | 'warn' | 'bad'>(() => {
@@ -524,7 +545,9 @@ const healthGroups = computed(() => {
       return {
         base,
         name: SERVICE_GROUP_NAMES[base] || base,
-        items: list,
+        // 默认只看异常：组头计数仍按全量算（运营要知道这个域总共查了多少项），
+        // 行只渲染异常项；切到「显示全部」时恢复完整清单。
+        items: onlyAbnormal.value ? list.filter(isHealthAbnormal) : list,
         total: list.length,
         ok,
         error,
@@ -536,6 +559,7 @@ const healthGroups = computed(() => {
         tone: error > 0 ? 'error' : warn > 0 ? 'warn' : ok > 0 ? 'ok' : 'info',
       }
     })
+    .filter((group) => !onlyAbnormal.value || group.abnormal > 0)
     .sort((a, b) => (GROUP_TONE_ORDER[a.tone] ?? 9) - (GROUP_TONE_ORDER[b.tone] ?? 9))
 })
 /** 检查行的跨页入口：漂移项去对应面板，运行时告警项去执行日志 / 本页事件投递卡 */

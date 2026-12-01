@@ -99,4 +99,28 @@ describe('长期状态四维：KTL = 学习负荷（高=坏）', () => {
     expect(card(w, '整体状态')!.value).toBe('-6.0');
     expect(card(w, '整体状态')!.level).toBe('积累中');
   });
+
+  /**
+   * 2026-12-01 全链走查 P0-5：历史/异常数据里的 `{ tier }` 对象、null、非数字字符串，
+   * 旧实现会 `Number(...)` 成 NaN 并原样渲染。现在只认有限数字，其余给 —，
+   * 且不能把缺失值偷偷显示成 0.0。
+   */
+  it('非法或缺失指标显示 —，页面不出现字面量 NaN', () => {
+    const w = mountCard(wrapup({
+      evaluation: {
+        sessionKtl: { tier: 'high', evidence: '课堂表现稳定' },
+        sessionLss: null,
+        sessionLf: '未采集',
+      } as never,
+      stateUpdate: { ktl: undefined, lsb: null, lf: { tier: 'mid' }, lss: 'x' } as never,
+    }));
+
+    for (const label of ['本节掌握增量', '本节学习压力', '本节疲劳累积', 'KTL', '整体状态']) {
+      const item = card(w, label);
+      expect(item, `应含 ${label} 卡`).toBeTruthy();
+      expect(item!.value, `${label} 的非法值应显示 —`).toBe('—');
+      expect(item!.level).toBe('—');
+    }
+    expect(w.text()).not.toContain('NaN');
+  });
 });

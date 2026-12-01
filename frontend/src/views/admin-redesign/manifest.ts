@@ -7,16 +7,21 @@
  * 组内条目按运营日循环排列：总览看待办 → 运营中心处置 → 回到业务域核对。
  * 场景 id 与 URL 一律未改（改名只动 label/group），旧深链与书签继续可达。
  *
- * 分组归属：
- * - 运营：运营中心（tab 宿主：运营待办 · 反馈 · 成就 · 公告 · 站内通知 · 数据导出 · 会话安全 · 访问与注册）
- *   + 模型与接入 / 用户账号（2026-10-27 并入：接哪个上游、账号怎么管）
+ * 后续时间线（只列改变分组/页签归属的裁决）：
+ * - 2026-11-01：模型与接入 + 原运营中心系统运维页签合并为「系统设置」；Prompt 评估独立页下线。
+ * - 2026-11-09：运营中心「运营待办」空壳页签下线，反馈成为默认落点，四张读数卡兼作页签入口。
+ * - 2026-11-11：系统设置「运维工具」页签下线，事件投递处置并入健康中心。
+ *
+ * 当前分组归属：
+ * - 运营：运营中心（tab 宿主：反馈 · 成就 · 公告 · 站内通知）+ 系统设置 / 用户账号
  * - 学习：目标对话 / 学习路径 / 教学会话 / 学习状态 / 复习积压（跨用户待复习榜）
- * - 仿真：虚拟学习者（运行态）/ 学习者卡库（配置态）
- * - Skill：字段流转 / Skill 目录 / Prompt 评估 / 插件
+ * - 仿真：虚拟学习者（运行态）/ 会话评审报告 / 学习者卡库（配置态）
+ * - Skill：字段流转 / Skill 目录 / 插件
  * - 观测与排查：执行日志 / 审计日志 / 成本分析 / 健康中心
  *
  * 已下线场景（URL 由 router 改投，不占侧栏）：feedback / ops-achievements / messages /
- * session-security / access-control / ops-center / batch-experiments / skill-workbench（隐藏二级页）。
+ * session-security / access-control / ops-center / batch-experiments / prompt-eval /
+ * skill-workbench（隐藏二级页）。
  */
 
 import type { Component } from 'vue'
@@ -48,7 +53,7 @@ export const MOCK_SCENES: MockSceneDef[] = [
   { id: 'overview', label: '平台总览', group: '总览', glyph: '览', icon: LayoutDashboard, pinned: true, keywords: ['驾驶舱', '待办', '健康'] },
   // 隐藏场景：壳层帮助按钮（CircleHelp）跳 /admin/glossary，不占侧栏席位
   { id: 'glossary', label: '运营术语表', group: '帮助', glyph: '术', icon: BookOpen, hidden: true, keywords: ['术语', '名词'] },
-  // 运营组：内容运营 tab 宿主（运营待办 · 反馈 · 成就 · 公告 · 站内通知）
+  // 运营组：内容运营 tab 宿主（反馈 · 成就 · 公告 · 站内通知；运营待办 2026-11-09 下线）
   { id: 'ops-hub', label: '运营中心', group: '运营', glyph: '营', icon: Megaphone, keywords: ['待办', '反馈', '成就', '公告', '站内通知'] },
   // 学习组：排列＝学习流程（目标对话 → 学习路径 → 教学会话），工作台性质的学习状态收在流程尾
   { id: 'goal-conversations', label: '目标对话', group: '学习', glyph: '话', icon: Target, keywords: ['目标', '对话', '澄清'] },

@@ -15,6 +15,10 @@ import { validateManifest, listTopLevelAgents } from '../services/agent-manifest
 import { loadSkillsFile } from '../services/skill-registry/skills-file';
 import { loadInfraModelConfig } from '../services/embedding/infra-config.service';
 import { loadPluginProviderConfig } from '../services/plugin-providers.service';
+import {
+  collectDecisionStartupInspection,
+  decisionStartupLogMeta,
+} from '../services/decision/decision-startup-check';
 
 /**
  * 初始化 EduClaw Gateway
@@ -45,6 +49,19 @@ export async function initializeGateway(): Promise<EduClawGateway> {
     logger.info('[startup] 插件外部服务配置已加载');
   } catch (error) {
     logger.warn('[startup] 插件外部服务配置加载失败，按环境变量处理', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+
+  // 决策 provider 启动自检（2026-12-01 P1-3）：只读配置、不触网。
+  // decision-gate 缺配置时按 fail-open 放行，若启动不提示，运营只会看到质量闸门「好像没生效」。
+  try {
+    const decisionCheck = collectDecisionStartupInspection();
+    const meta = decisionStartupLogMeta(decisionCheck);
+    if (decisionCheck.level === 'warn') logger.warn(`[startup] ${decisionCheck.message}`, meta);
+    else logger.info(`[startup] ${decisionCheck.message}`, meta);
+  } catch (error) {
+    logger.warn('[startup] 决策 provider 自检失败（不影响启动）', {
       error: error instanceof Error ? error.message : String(error),
     });
   }

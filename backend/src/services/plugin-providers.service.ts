@@ -111,6 +111,13 @@ let runtime: RuntimeConfig | null = null;
 let hydration: Promise<RuntimeConfig> | null = null;
 /** 平台里保存的通道顺序（未水合时为空对象 → 各读取处回落环境变量/默认，行为与旧版一致） */
 let runtimeOrders: StoredOrders = {};
+/**
+ * 平台里原样保存的通道顺序（含已下线 provider）。
+ *
+ * 只给启动迁移自检用：hydrate 时 `normalizeOrder` 会把未知 provider 丢掉，
+ * 若只看 runtimeOrders，「旧版本保存过 alibaba」与「从未配置」长得一模一样。
+ */
+let runtimeRawOrders: StoredOrders = {};
 
 function envFirst(names: readonly string[]): string {
   for (const name of names) {
@@ -239,6 +246,7 @@ async function hydrate(): Promise<RuntimeConfig> {
   }
   runtime = next;
   runtimeOrders = nextOrders;
+  runtimeRawOrders = storedOrders;
   return next;
 }
 
@@ -327,6 +335,21 @@ export function readPluginChannelOrder(pluginId: PluginConfigId, channelId: stri
   const channel = plugin.channels.find((c) => c.id === channelId);
   if (!channel) return [];
   return resolveOrder(plugin, channel);
+}
+
+/**
+ * 读取平台里**原样保存**的通道顺序（不做已知 provider 过滤）。
+ *
+ * 启动迁移自检专用：旧版本可能把 alibaba / cloudflare 等已下线 provider 存在
+ * `pluginProviderOrders` 里；hydrate 会静默丢弃它们，运行时看起来像「从未配置」。
+ * 这里把原值取出来，让启动日志能明确提示「平台里还存着旧通道」。
+ */
+export function readRawPluginChannelOrder(pluginId: PluginConfigId, channelId: string): string[] {
+  const raw = runtimeRawOrders[pluginId]?.[channelId];
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((id) => String(id ?? '').trim().toLowerCase())
+    .filter(Boolean);
 }
 
 async function viewOf(plugin: PluginConfigDef): Promise<PluginConfigView> {
@@ -490,4 +513,5 @@ export async function savePluginProviderConfig(
 export function resetPluginProviderConfigCache(): void {
   runtime = null;
   runtimeOrders = {};
+  runtimeRawOrders = {};
 }

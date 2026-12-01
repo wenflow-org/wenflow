@@ -111,7 +111,14 @@ export interface ChatResponse {
     finish_reason: string;
   }>;
   model: string;
-  usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+  usage?: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+    /** DeepSeek/OpenAI 思考模型：思考 token 单列，不计入可见 completion 文本 */
+    completion_tokens_details?: { reasoning_tokens?: number };
+    prompt_tokens_details?: { cached_tokens?: number };
+  };
   _gatewayMetadata?: {
     llmRequestId: string;
     providerId: string;

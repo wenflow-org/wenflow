@@ -30,6 +30,7 @@ import {
   parsePromptTemplate,
 } from '../services/learning/path-regeneration.service';
 import { conceptGraphService } from '../services/learner/concept-graph.service';
+import { requestPathKcRetry } from '../services/learning/generation/kc-retry';
 import { setRequestContext, getRequestContext } from '../gateway/api-gateway/context';
 
 const router = express.Router();
@@ -591,6 +592,19 @@ router.get('/paths/:pathId', async (req, res, next) => {
     }
 
     next(error);
+  }
+});
+
+// 补全知识图谱（2026-12-01）：KC 映射失败后路径仍可学，但图/复习不完整。
+// 后台重跑，202 立即返回；前端轮询详情里的 kcStatus 观察结果。
+router.post('/paths/:pathId/kc-retry', async (req, res, next) => {
+  try {
+    await requestPathKcRetry(req.params.pathId, req.user.userId);
+    return res.status(202).json({ success: true, data: { accepted: true } });
+  } catch (error: any) {
+    const status = Number(error?.status) || 500;
+    if (status >= 500) return next(error);
+    return res.status(status).json({ success: false, error: { message: error.message, code: error.code } });
   }
 });
 

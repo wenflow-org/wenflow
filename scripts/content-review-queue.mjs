@@ -4,7 +4,7 @@
  *
  * 每天跑一次：拉取当前抽样批次里未标注的教师回合，落到
  * doc/local/content-review/QUEUE-YYYY-MM-DD.md，按 10 条/天的目标人工判分。
- * 判分请在运营中心→运维工具→内容抽检里点，或调用 POST /api/admin/content-review/label；
+ * 判分入口：内容抽检 UI 已退役（2026-11），请调用 POST /api/admin/content-review/label；
  * 与 CLI 同表同键，标注后 audit-content-review --metrics 立即可见。
  *
  * 用法：
@@ -76,7 +76,7 @@ async function main() {
     '| --- | --- | --- | --- | --- |',
     ...pick.map((item) => `| ${item.messageId} | ${item.messageId} | ${item.sessionId} | ${String(item.content || '').replace(/\s+/g, ' ').slice(0, 90)} | 正确 / 判错 / 存疑 |`),
     '',
-    '判分入口：运营中心 → 运维工具 → 内容抽检；或 POST /api/admin/content-review/label。',
+    '判分入口：内容抽检 UI 已退役；请调用 POST /api/admin/content-review/label。',
   ];
   fs.writeFileSync(file, lines.join('\n'));
   console.log(`[content-review] 待标注 ${pending.length} · 今日 ${data.todayLabeled ?? 0}/${target} · 队列 ${pick.length} 条`);

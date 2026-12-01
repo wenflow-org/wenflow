@@ -23,6 +23,7 @@ import { revokeAdminSessions } from '../../services/admin-session.service';
 import { revokeAllUserSessions } from '../../services/auth/user-session.service';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/audit-context';
+import { clearLoginLockout } from '../../middleware/login-rate-limit.middleware';
 import { randomUUID as uuidv4 } from 'crypto';
 import { logger } from '../../utils/logger';
 import { buildNonVirtualUserWhere, isTestAccountUser } from '../../utils/test-account';
@@ -354,6 +355,40 @@ router.patch('/:id', async (req, res, next) => {
     res.json({
       success: true,
       data: updated
+    });
+  } catch (error: any) {
+    next(error);
+  }
+});
+
+// 解除登录锁定（2026-12-01）：登录限速按 username+IP / username 累计，超限后只能等窗口过期。
+// 这里给运营一个带审计的一键出口：清内存桶 + 删除该账号失败审计 + 写 ADMIN_UNLOCK 成功标记。
+router.post('/:id/unlock-login', async (req, res, next) => {
+  try {
+    const operatorId = req.user?.userId;
+    const permission = await requireAdmin(operatorId);
+    if (!permission.ok) {
+      return res.status(403).json(permission.response);
+    }
+
+    const userId = req.params.id;
+    const user = await findUserDetailForAdmin(userId, true);
+    if (!user) {
+      return res.status(404).json({ success: false, error: { message: '用户不存在' } });
+    }
+
+    setAuditAction(res, 'user-unlock-login', { targetType: 'user', targetId: userId });
+    setAuditBefore(res, { id: user.id, name: user.name, email: user.email });
+    // 登录名可能是 name 或 email，两套 key 都清，避免“解了但还是登不上”。
+    await clearLoginLockout(user.name);
+    if (user.email && user.email !== user.name) {
+      await clearLoginLockout(user.email);
+    }
+    setAuditAfter(res, { unlocked: true });
+
+    res.json({
+      success: true,
+      data: { id: user.id, name: user.name, email: user.email }
     });
   } catch (error: any) {
     next(error);

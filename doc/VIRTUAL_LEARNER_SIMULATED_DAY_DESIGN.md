@@ -4,7 +4,7 @@
 
 > **定位**：定义"学习分散在各自然天"的仿真语义、系统层契约与页面落点；不改 Path 契约、不改 session/profile schema。
 > **粒度**：按自然日；推进方向：**过去锚点 + 向前推进（历史重放）**（§8.8）。
-> **现行实现**：日期重放脚手架、`advance-day` 写路径（`backend/src/routes/admin/virtual-learners.ts:3239`）、会话级 `simulationClock`、按天时间线与座舱徽章（`backend/src/services/virtual-lab/simulated-day.service.ts`）；技能层时间维度与部分页面未实现（§6.2、§8.5、§9.2）。
+> **现行实现**：日期重放脚手架、`advance-day` 写路径（`backend/src/routes/admin/virtual-learners.assisted-simulation.ts`）、会话级 `simulationClock`、按天时间线与座舱徽章（`backend/src/services/virtual-lab/simulated-day.service.ts`）；技能层时间维度与部分页面未实现（§6.2、§8.5、§9.2）。
 > **关联**：`doc/VIRTUAL_LEARNER_CHAIN.md`、`doc/LEARNER_STATE_REVIEW_DESIGN.md`。
 
 ---
@@ -20,7 +20,7 @@
 2. **不改 `virtual-learners/presets.yaml`**：14 条预制样本保持冻结。
 3. **仿真时钟只存 JSON**：`virtual_sessions.stageResults.simulationClock`（以及实验级 JSON），不新增必填列。
 4. **数据隔离**：模拟推进只作用于 `isVirtualLearner = 1` 的账号；任何跨日写入不得命中真实用户。
-5. **"一套"原则**：时间线/负担视图只做一个组件、一组接口，在列表页/画像页/座舱/批量实验复用，不各写一套。
+5. **"一套"原则**：时间线/负担视图只做一个组件、一组接口，在列表页/画像页/座舱复用，不各写一套（批量实验页 2026-10 已下线）。
 6. **区分两种预算**：`session-budget.ts` 的 `costCeiling/turnChunkPerLesson` 是 **AI 调用成本预算**；本稿的 `plannedMinutesPerDay/budgetMinutes` 是 **每日学习时长预算**。两者不可混用。
 
 ---
@@ -29,7 +29,7 @@
 
 | 概念 | 定义 | 依据/来源 |
 |---|---|---|
-| 模拟日（simulated day） | 一个自然日，`YYYY-MM-DD`（**本地时区日界**） | `getTodaySchedule` 本地日界（`learning.service.ts:1542`） |
+| 模拟日（simulated day） | 一个自然日，`YYYY-MM-DD`（**本地时区日界**） | `getTodaySchedule` 本地日界（`learning.service.ts`） |
 | `simulatedNow` | 该模拟日内的一个时间点（ISO），推进时锚定到 **09:00 active window** | `memory-trace.service.ts:150` `ACTIVE_START_HOUR = 9` |
 | `dayIndex` | 相对会话起点的**已推进天数**，0-based；`0` = 会话启动日（尚未推进），推进 N 个上课日后日历 = `baseDate + dayIndex`；页面显示「第 `dayIndex + 1` 天」 | 新增（JSON） |
 | 睡眠周期 | 23:00–07:00；**首次提取/首次复习必须跨 ≥1 个睡眠周期** | `memory-trace.service.ts:146-171`；Rasch & Born 2013 / Gais 2006 |
@@ -143,7 +143,7 @@ GET /api/admin/batch-experiments/:experimentId/day-timeline?metric=burden|interv
 
 - **课内干预（阶段路由）**：`AITeachingCoordinator.determineNextStage`（`:510-560`）进入 `stage='intervention'` 的事件，落在课堂事件历史（`buildClassroomEvent`，`:471`，含 `occurredAt`）。触发条件：`understanding<0.35 / emotion=frustrated / confusionPoints≥2 / (loadIndex>0.85 且 understanding<0.6) / (θ−d `ktStruggle` 且 understanding<0.6)`。
 - **课内降载（技能内三路由）**：`teaching-turn` 的 `analysis.loadIndex` 阈值（<0.3 加难度 / 0.6–0.8 最小提示 / >0.85 拆步降载）+ `loadBasis`。
-- **会话负荷聚合**：`commitSessionLoadMetric`（`AITeachingCoordinator.ts:964`）以 `metricType='session_load'`（`sourceKey=session-load:{sessionId}`）幂等写 `learning_metrics.metadata={max, basisDist, perTurnCount}`。
+- **会话负荷聚合**：`commitSessionLoadMetric`（`AITeachingCoordinator.ts`）以 `metricType='session_load'`（`sourceKey=session-load:{sessionId}`）幂等写 `learning_metrics.metadata={max, basisDist, perTurnCount}`。
 - **课后评估**：`teaching-wrapup` 的 `evaluation.sessionLss/sessionKtl/sessionLf` + `metricMetadata`（标注为间接推断）。
 - **动态调整（记忆侧）**：`review-plan.computeLoadBudget` 的 `budget` 序列（1.0/2.0/3.0，按成功率回校准）。
 - **动态调整（状态侧）**：KTL/LF 的**按天日负荷 EWMA**（`learning-load.pmc.ts`，权威时钟）——当日负荷 = 该日各节课 `lss` 之和，空闲日以 0 参与（即自然回落）。
@@ -181,7 +181,7 @@ GET /api/admin/batch-experiments/:experimentId/day-timeline?metric=burden|interv
 
 ### 3.1 复用原则
 
-- **一个时间线组件** `DayTimeline.vue`（草名）：接收 `days[]`，渲染"日历式按天卡片 + 负担条 + 干预标记"。在画像页/座舱/批量实验复用。
+- **一个时间线组件** `DayTimeline.vue`（草名）：接收 `days[]`，渲染"日历式按天卡片 + 负担条 + 干预标记"。在画像页/座舱复用（批量实验页 2026-10 已下线）。
 - **一个数据源**：C2③ 接口。列表页只取摘要（`dayCount` + 当前 `dayIndex`）。
 - **一套状态机**：不新增生命周期状态；"推进日"作为**动作**挂到现有 `vlab-controls.ts` 的 `VsControlKey`（新增 `'advanceDay'`），沿用现有 confirm/权限体系。
 
@@ -225,12 +225,12 @@ GET /api/admin/batch-experiments/:experimentId/day-timeline?metric=burden|interv
 
 ### 3.5 批量实验 `BatchExperiments.vue`
 
-无此页面：运行态在「虚拟学习者」页，按天时间线只有会话级（C2③）；「衰减 / 跨日推进 / 按天横向对比」不在页面范围内。
+**已下线（2026-10-04 页面 / 2026-11 后端服务与路由删除）**：无此页面；运行态在「虚拟学习者」页，按天时间线只有会话级（C2③）；「衰减 / 跨日推进 / 按天横向对比」不在页面范围内。
 
-### 3.6 运维中心 `OpsCenter.vue`（可选）
+### 3.6 运维中心 `OpsCenter.vue`（已下线）
 
-- 现有 **时间推进**（`adminDevtoolsApi.advanceTime`，只读预览，`OpsCenter.vue:234`）保留。
-- 可加"跳转到该虚拟学习者的日程页"，形成"预览 → 落到具体会话"的闭环。
+- `OpsCenter.vue` 与前端 `adminDevtoolsApi.advanceTime` 已随运维中心页面下线；时间推进改由虚拟学习者会话的 `advance-day` 承担。
+- 后端只读预览端点 `POST /api/admin/devtools/advance-time` 仍在，供脚本/调试使用，不再是管理台入口。
 
 ---
 
@@ -277,7 +277,7 @@ GET /api/admin/batch-experiments/:experimentId/day-timeline?metric=burden|interv
    `simulation.memory.ts:44 buildAssistedLearnerMemory` → `buildLearnerMemorySnapshot(userId,{limit})`（`learner-memory.ts:249`）**不传 `now`** → `memory-trace.service.ts:275 getDueTraces` 缺省走当前模拟时刻（无模拟上下文回落真实 now）。
    这是"跨日"进入模拟器的**唯一语义通道**，但当前只能表达"到期"，不能表达"几天前/隔了几天"。
 2. **`teaching-wrapup.reviewHints`**（FSRS 保持率百分比）
-   `AITeachingCoordinator.ts:2867 loadRetrievabilityHints` 经 `simulatedNowOr()` 取时（模拟上下文内即模拟日）。
+   `AITeachingCoordinator.ts loadRetrievabilityHints` 经 `simulatedNowOr()` 取时（模拟上下文内即模拟日）。
 3. **`teaching-turn.analysis.loadIndex / loadBasis` + `interactionProfile`**
    真实前端交互特征；虚拟学习者该 profile 为 `absent`（prompt 规则已明确处理）。
 4. **`profile-adaptive-copy` 的 `paceHint/warningCopy`**（负荷联动）
@@ -331,7 +331,7 @@ GET /api/admin/batch-experiments/:experimentId/day-timeline?metric=burden|interv
 
 ## 七、技能层契约
 
-> 原则：**能不加字段就不加**；字段全走既有 input 通道，不改 Path 契约、不改 presets。skill 契约改动走现有编译流程（`compile-core-files.ts` → `ensure-core-agent-prompts --sync`），并过 `check-prompt-runtime-contract-metadata-parity.ts`。
+> 原则：**能不加字段就不加**；字段全走既有 input 通道，不改 Path 契约、不改 presets。skill 契约改动走现有 `core.yaml` 真源流程（`ensure-core-agent-prompts --sync`），并过 `check-prompt-runtime-contract-metadata-parity.ts`（md 产物层 2026-12-01 已删除，`compile-core-files.ts` 不再存在）。
 
 ### 7.1 新增统一输入 `temporalContext`（可选，缺省不注入 = 现网不变）
 
@@ -533,7 +533,7 @@ dayLoadContext: {
 2. **默认读取可见性**：现存读路径都默认 `asOf = new Date()`（`ai-teaching.routes.ts:846 getCurrentState(userId)`、`state-tracking.routes.ts:27`；虚拟画像/记忆池同理）。
    - 写过去：仿真行 `calculatedAt <= now`，**立即被看到**（虚拟学习者的"历史"本就该可见）。
    - 写未来：仿真行 `calculatedAt > now`，默认读取**看不到** → 记忆池/聚合/画像全空，必须给每条读路径显式传未来 `asOf`。
-3. **时间倒挂**：写未来时 `createdAt/updatedAt`（Prisma 真墙钟）< 业务时间戳；`teaching_sessions.duration = Date.now() - startTime` 会为负；`streak`（`learning.service.ts:4292`）、`goal_scheduling_ledger.date`（`:1625`）、`ReviewQuotaService.quotaDateKey` 均按真实 now / UTC 日 → 语义错位。写过去则"真墙钟 ≥ 业务时间戳"，与真实数据同构。
+3. **时间倒挂**：写未来时 `createdAt/updatedAt`（Prisma 真墙钟）< 业务时间戳；`teaching_sessions.duration = Date.now() - startTime` 会为负；`streak`（`learning.service.ts`）、`goal_scheduling_ledger.date`（`:1625`）、`ReviewQuotaService.quotaDateKey` 均按真实 now / UTC 日 → 语义错位。写过去则"真墙钟 ≥ 业务时间戳"，与真实数据同构。
 4. **守卫不受影响**：`session-reclaim.service.ts` 按 `updatedAt`（真墙钟）判 stale，两向都不被业务时间戳影响；但写未来会与"未来日期"叠加出混乱。
 5. **实现选择过去日期**以实现封闭仿真；`getPreviousMetrics` 接受 `asOf`，`simulate-learner-days.test.ts` 覆盖该语义。
 6. **理论支持**：`doc/LEARNER_STATE_REVIEW_DESIGN.md` 引用的 EduClaw-Bench（2026）即"30 天长程、KT 驱动模拟学习者"——长程仿真标准做法是**回放**，不是写未来。
@@ -570,9 +570,9 @@ dayLoadContext: {
 - **4. "负担"口径** —— 页面同时给"时间口径"（分钟）与"认知口径"（load/档位），不混成一根线（C3 / §6.5 按此消费）。
 - **5. `simulatedNow` 与真实 `createdAt/updatedAt`** —— 业务时间戳走模拟日，Prisma 自动列保持真墙钟；实现为 `simulatedNowOr()`（见 §四）。
 - **6. 能力悖论（ESS）不得被时间注入放松** —— 硬约束：`simulation-epistemic-grounding` 保持无时间，时间只影响叙事与节奏（§6.3 / §7.5）。
-- **9. 双时钟源** —— 会话级是权威时钟，画像/全局只是配置；列表读取亦会话级优先（`virtual-learners.ts:1605`：`stageResults.simulationClock || profile.simulationClock`）。
-- **10. 设置越权** —— 进度字段服务端唯一写者；`PUT /sessions/:id/simulation-config` 只接收 `baseDate/enabled/autoAdvance`，`dayIndex/history` 不接收（`virtual-learners.ts:3072-3102`）。
-- **11. 重放方向** —— 「过去锚点 + 向前推进」（§8.8），实现为 `advance-day`（`virtual-learners.ts:3239`）。
+- **9. 双时钟源** —— 会话级是权威时钟，画像/全局只是配置；列表读取亦会话级优先（`virtual-learners.assisted-simulation.ts`：`stageResults.simulationClock || profile.simulationClock`）。
+- **10. 设置越权** —— 进度字段服务端唯一写者；`PUT /sessions/:id/simulation-config` 只接收 `baseDate/enabled/autoAdvance`，`dayIndex/history` 不接收（`virtual-learners.assisted-simulation.ts`）。
+- **11. 重放方向** —— 「过去锚点 + 向前推进」（§8.8），实现为 `advance-day`（`virtual-learners.assisted-simulation.ts`）。
 - **12. 不要重复造负担口径** —— 权威口径清单见 §6.5；页面只消费 `getAggregatedState` / `deriveReplanSignal` / `TaskDifficultyAdjustment*` / `ReviewQuotaService`。
 
 ### 9.2 未定项

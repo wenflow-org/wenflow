@@ -11,17 +11,25 @@
  */
 
 import 'dotenv/config';
-import { decide, isDecisionConfigured, resolveDecisionProviderOrder } from '../services/decision';
+import { decide, isDecisionEnabled } from '../services/decision';
+import { collectDecisionStartupInspection } from '../services/decision/decision-startup-check';
 import { loadPluginProviderConfig } from '../services/plugin-providers.service';
 
 async function main(): Promise<void> {
   // 插件页保存的密钥在 system.db 密文表里；独立脚本不会经过服务启动的预加载。
   await loadPluginProviderConfig();
-  if (!isDecisionConfigured()) {
-    console.error(
-      '[decision:check] 未配置任何 provider（需要 STARTLUX_DECISION_API_KEY；或 DECISION_CUSTOM_URL；' +
-        '当前顺序 ' + resolveDecisionProviderOrder().join(',') + '）'
-    );
+
+  // 与启动自检共用同一套迁移提示：旧 provider / 旧环境变量在这里也能看到。
+  const startup = collectDecisionStartupInspection();
+  if (startup.level === 'warn') console.warn(`[decision:check] ${startup.message}`);
+  else console.log(`[decision:check] ${startup.message}`);
+
+  if (!isDecisionEnabled()) {
+    console.error('[decision:check] 决策能力已停用（DECISION_DISABLED=1），跳过冒烟。');
+    process.exitCode = 1;
+    return;
+  }
+  if (!startup.configured) {
     process.exitCode = 1;
     return;
   }

@@ -71,7 +71,6 @@
 .mk-listbox-opt:has(.mk-listbox-opt__hint) { white-space: normal; align-items: start; }
 
 .mk-pillselect__menu { max-width: 320px; }
-/* 紧凑密度档：与 .mk-pill 同档收窄（内衬与字号一起收，不单独缩值） */
 
 /* ----- 表单/工具栏单选下拉（.mk-select，2026-10-27 自绘）-----
    原生 <select> 的替代品：闭合态是设计系统的描边框，展开后与 MkPillSelect 共用

@@ -25,7 +25,7 @@
   - 未登录访问受保护页 → 跳 `/admin/login?redirect=<原路径>`，登录后回到原深链（含二级页 query）；`safeRedirect` 只允许同源且以 `/admin/` 开头的地址，否则回落 `/admin/overview`（`Login.vue:180-204`）。
   - 登录失败：凭证错误进顶部横幅；429 提示「登录尝试过于频繁」；无状态码或 5xx 提示「服务暂时不可用」（`Login.vue:236-241`）。
 - 退出登录：右上角账户菜单 → 「退出登录」（`Shell.vue:247-253`）。
-- 顶栏全局工具：**运营术语表**整页（「这是什么」词条，数据源 `GET /admin/glossary`，`Shell.vue:205-212`；`adminApi.ts:1108-1112`）、**密度切换**（compact/standard，localStorage 记忆，`Shell.vue:500-517`）、主题、刷新。
+- 顶栏全局工具：**运营术语表**整页（「这是什么」词条，数据源 `GET /admin/glossary`，`Shell.vue:205-212`；`adminApi.ts:1108-1112`）、主题、刷新（密度切换已于 2026-12-01 下线）。
 - 新建/重置用户密码规则：**≥8 位且同时含字母与数字**（`UserFormDialog.vue:81-82`）。
 
 ### 1.2 页面地图（路由 → 一句话职责）
@@ -35,13 +35,13 @@
 | 组 | 路由 | 场景 label | 一句话职责 | 组件 |
 |---|---|---|---|---|
 | 总览 | `/admin/overview` | 平台总览 | 全站健康一屏：KPI + 教学闭环 + 待办 + 事件流 | `Overview.vue` |
-| 运营 | `/admin/ops-hub` | 运营中心 | 运营待办、反馈、成就、公告、站内通知 | `OpsHub.vue` |
+| 运营 | `/admin/ops-hub` | 运营中心 | 反馈、成就、公告、站内通知（运营待办页签 2026-11-09 下线） | `OpsHub.vue` |
 | 学习 | `/admin/goal-conversations` | 目标对话 | 目标澄清会话、路径生成源头、重建/删除 | `GoalConversations.vue` |
 | 学习 | `/admin/learning-paths` | 学习路径 | 路径治理：下线/恢复/删除、状态分布 | `OpsContent.vue` |
 | 学习 | `/admin/teaching-sessions` | 教学会话 | 会话状态实时监视、缺总结/异常/建议定位 | `TeachingSessions.vue` |
 | 学习 | `/admin/learner-state` | 学习状态 | 学习者状态分布、风险与低置信群体排查、重算 | `LearnerCenter.vue` |
 | 学习 | `/admin/memory-review` | 复习积压 | FSRS 到期积压、课内温故计划、概念归并审计 | `MemoryReviewOverview.vue` |
-| 仿真 | `/admin/virtual-learners` | 虚拟学习者 | 合成画像压测教学闭环、运行/批量新建/回收 | `VirtualLearners.vue` |
+| 仿真 | `/admin/virtual-learners` | 虚拟学习者 | 合成画像压测教学闭环、运行/回收 | `VirtualLearners.vue` |
 | 仿真 | `/admin/session-audit` | 会话评审报告 | 黑盒运行双评估（裁判终局评审 + 角色保真审计）的唯一查看面 | `SessionAudit.vue` |
 | 仿真 | `/admin/virtual-learner-cards` | 学习者卡库 | 角色卡（纯档案+故事池，不建账号）导入导出 | `VirtualLearnerCards.vue` |
 | Skill | `/admin/orchestrator` | 字段流转 | 顶层 Agent 数据流转、字段血缘、治理 | `Orchestrator.vue` |
@@ -59,7 +59,7 @@
 | `view` 取值 | 二级页 | 组件 |
 |---|---|---|
 | `learner` | 学习者详情 | `LearnerDetail.vue` |
-| `user` | `LearnerDetail.vue` 的别名（默认落「账号与许可」页签） | `LearnerDetail.vue` |
+| `user` | `LearnerDetail.vue` 的别名（默认落概览；账号信息已并入概览右栏） | `LearnerDetail.vue` |
 | `virtual` | 虚拟学习者画像 | `VirtualProfile.vue` |
 | `session` / `session-real` | 会话座舱（虚拟会话控制台 / 真实会话只读监控） | `SessionCockpit.vue` |
 | `path` | 路径详情 | `PathDetail.vue` |
@@ -407,18 +407,18 @@
 
 | 页面 | 路由 | 职责 | 关键口径（代码） |
 |---|---|---|---|
-| 虚拟学习者 | `/admin/virtual-learners` | 合成画像运行/批量新建/回收 | KPI：完成率、系统失败率、今日调用、无响应候选；并发/速率已并入「容量与实验环境」（`VirtualLearners.vue:58-110`）。「活动会话」= 进行中 + 创建中（含卡死），全库口径。「回收无响应（N）」先干跑确认清单再把卡死会话批量标失败（写操作）（`VirtualLearners.vue:24-40, 97-110`） |
+| 虚拟学习者 | `/admin/virtual-learners` | 合成画像运行/回收 | KPI：完成率、系统失败率、今日调用、无响应候选；并发/速率已并入「容量与实验环境」（`VirtualLearners.vue:58-110`）。「活动会话」= 进行中 + 创建中（含卡死），全库口径。「回收无响应（N）」先干跑确认清单再把卡死会话批量标失败（写操作）（`VirtualLearners.vue:24-40, 97-110`）。批量新建 2026-10-25 退役：建号只在卡库（导入卡 / 平台生产 / 预置一键加载），本页只做「选角 → 派生」 |
 | 会话评审报告 | `/admin/session-audit` | 黑盒运行双评估（裁判终局评审 + 角色保真审计）只读查看 | `?session=` 深链；虚拟学习者画像运行记录「评审报告」入口（`SessionAudit.vue`） |
 | 学习者卡库 | `/admin/virtual-learner-cards` | 角色卡导入/导出（纯档案+故事池，不建账号，不经编译链） | 卡库导出接口计数「当前自建卡 N 张」（`VirtualLearnerCards.vue:40-55`）；YAML/JSON 卡片表单在导入二级页（`CardImportPage.vue:5-58`） |
 | 字段流转 | `/admin/orchestrator` | 顶层 Agent 数据流转/字段血缘/治理 | 页签：总览 + 五个阶段；阶段内二级页签 字段旅程 / 字段路由 / 治理（`?tab=` 兼容）。无页级 KPI（阶段/Skill 进总览卡头 meta，治理信号在健康中心）（`Orchestrator.vue:12-32`） |
 | Skill 目录 | `/admin/skills` | Skill 目录 | 单视图，无页签。旧 `?tab=model-routing` 打开页头「批量模型配置」弹窗并收敛为 `?tab=run`；旧 `?tab=prompt-eval` 与 `/admin/prompt-eval` 一并落回本页。KPI：Skill、已上线、成功率、平均耗时、需关注 Skill（`Skills.vue:20-55`） |
 | 执行日志 | `/admin/execution-logs` | 日志 + Trace 链路排障 | 页签：日志 / Trace 链路。筛选：状态下拉(err/warn/ok)、来源(测试)、时间窗(15m/1h/today/yesterday/week/month/all/自定义)、节点(Skill)、关键词、Trace ID、sessionId、错误类别。URL 参数：`agent/status/cat/range/q/trace/session/test/from/to`（`ExecLogs.vue:66-127, 880-936`） |
 | 成本分析 | `/admin/token-cost` | Token 与成本透视 | 时间窗 7/30/90 天；KPI：调用成本、已定价调用、总 Token、失败。按 Skill / 按用户（支持搜索，单次上限 100，可「查看全部」）/ 按模型排行；CSV 导出（`TokenCost.vue:82-112, 155-260, 361-405, 485-530`） |
-| 审计日志 | `/admin/audit-logs` | 管理操作 + 管理员登录审计 | 页签：操作审计 / 登录审计（`?tab=login`）。时间窗 today/yesterday/week/month/all；「失败 TOP」chip 下钻。登录审计行可跳「会话安全」（`AuditLogs.vue:49-66, 105-115, 325-326, 948-951`） |
+| 审计日志 | `/admin/audit-logs` | 管理操作 + 管理员登录审计 | 页签：操作审计 / 登录审计（`?tab=login`）。时间窗 today/yesterday/week/month/all；失败下钻走 KPI「失败记录」与「失败动作」下拉（仅状态=仅失败时出现）。登录审计行可跳「会话安全」（`AuditLogs.vue:49-66, 105-115, 325-326, 948-951`） |
 | 系统设置 | `/admin/system-settings` | 模型与接入 / 数据导出 / 会话安全 / 访问与注册 | 页签 `api` / `export` / `security` / `access`（`?tab=`）；旧 `/admin/api-config`、`/admin/models` 落 `tab=api`，旧 `?tab=security` 落 `tab=access`，旧 `?tab=addons` 改投 `/admin/addons`（`SystemSettings.vue`）。模型与接入页签内：供应商面板（平台详情二级页签 = 模型 / 连接 / 基础设施 / 生成参数）+ 调用策略，无页首 KPI 带。**基础设施模型**：平台供应商详情二级页签「基础设施」与页内 InfraModelsPanel（`ApiConfig.vue`），管 Embedding / Reranker 端点·密钥·模型（默认 `BAAI/bge-m3` / `BAAI/bge-reranker-v2-m3`），管理端配置优先于 `EMBEDDING_*`/`RERANK_*` 环境变量；任一未配置则资料语义层 fail-open 回退关键词（不报错、功能降级） |
 | 插件 | `/admin/addons` | 插件（能力 Skill 与 MCP 服务）登记/测试 | 可选能力卡（联网 / 决策 / 生图）+ MCP 工具调用服务列表；启停/测试（写操作）；页头随顶栏刷新广播（`Addons.vue:1-35`） |
-| 运营中心 | `/admin/ops-hub` | 运营待办 / 反馈 / 成就 / 公告 / 站内通知 | 页签：`todo` / `feedback` / `achievements` / `announce` / `inapp`（`?tab=`）；子视图不向宿主上报计数，无「未访问」占位（`OpsHub.vue`） |
-| 学习者详情（二级页） | `?view=learner` 或 `?view=user` | 单学习者概览/画像/证据/图谱/会话/记忆与复习/记忆调度/账号 | 会话窗口「该学习者最近 20 条教学会话」；记忆页签空态「完成教学回合后自动生成」（`LearnerDetail.vue:757-758, 873-878, 943`） |
+| 运营中心 | `/admin/ops-hub` | 反馈 / 成就 / 公告 / 站内通知 | 页签：`feedback` / `achievements` / `announce` / `inapp`（`?tab=`；`todo` 2026-11-09 下线并改投 `feedback`）；子视图不向宿主上报计数，无「未访问」占位（`OpsHub.vue`） |
+| 学习者详情（二级页） | `?view=learner` 或 `?view=user` | 单学习者概览/画像/证据/图谱/会话/记忆与复习/记忆调度（账号信息在概览右栏） | 会话窗口「该学习者最近 20 条教学会话」；记忆页签空态「完成教学回合后自动生成」（`LearnerDetail.vue:757-758, 873-878, 943`） |
 | 会话座舱（二级页） | `?view=session` / `session-real` | 虚拟会话控制台 / 真实会话只读监控 | 虚拟侧动作：自动驾驶启停、推进一步、自动推进目标、生成路径、启动教学、重开本课、生成终局总结、评审/接受/按意见重规划、终止实验、按原输入重跑（`SessionCockpit.vue:165-216`）。真实会话为只读监控（`TeachingSessions.vue:969-977`） |
 | 虚拟学习者画像（二级页） | `?view=virtual` | 单虚拟人故事池/运行记录/会话控制 | 故事池可按样本类型生成/批量运行/批量启停/批量删除（写操作）；运行记录含正确率、教学闭环定位（`VirtualProfile.vue:95-100, 184-215, 526-570`） |
 | Skill 详情（二级页） | `?view=skill` | 单 Skill 契约/运行时/提示词/指标 | 页签制；Prompt 弹层**仅供查看与起草**，底部「前往核心文件编辑 →」就地切到本页「协议」页签（`goDesign('protocol')`），草稿保存与发布在那里完成（`SkillDetail.vue:330-360, 1081-1084, 1245-1247`） |
@@ -708,7 +708,7 @@ pages:
     scene: audit-logs
     purpose: 操作审计 + 登录审计
     tabs: [operation, login]
-    filters: {time_range: [today, yesterday, week, month, all], action_quick: 失败 TOP}
+    filters: {time_range: [today, yesterday, week, month, all], action: 失败动作（状态=仅失败时联动）}
     deep_link: "?tab=login"
   - id: system-settings
     route: /admin/system-settings
@@ -729,8 +729,8 @@ pages:
   - id: ops-hub
     route: /admin/ops-hub
     scene: ops-hub
-    purpose: 运营待办/反馈/成就/公告/站内通知
-    tabs: [todo, feedback, achievements, announce, inapp]
+    purpose: 反馈/成就/公告/站内通知
+    tabs: [feedback, achievements, announce, inapp]
     note: 数据导出/会话安全/访问与注册在「系统设置」；事件投递失败在健康中心；旧 URL 由 router 重定向
   - id: learner-detail
     subpage: [learner, user]

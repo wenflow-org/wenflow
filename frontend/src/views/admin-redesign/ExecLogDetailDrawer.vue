@@ -5,7 +5,7 @@
     role="region"
     :aria-label="`执行详情：${log.agent}`"
   >
-    <div class="exec-drawer__panel">
+    <div class="exec-drawer__panel" tabindex="-1">
       <header class="exec-drawer__head">
         <div class="exec-drawer__heading">
           <div class="exec-drawer__eyebrow">
@@ -146,6 +146,7 @@
                 <span :title="a.model || ''">模型 {{ a.model || '未知' }}</span>
                 <span v-if="a.statusCode">HTTP {{ a.statusCode }}</span>
                 <span v-if="a.promptTokens != null">输入 {{ a.promptTokens }} / 输出 {{ a.completionTokens ?? 0 }}</span>
+                <span v-if="a.reasoningTokens != null" title="上游返回的思考 token（不计入可见输出）">思考 {{ a.reasoningTokens }} token</span>
                 <span v-if="a.ttftMs != null" title="TTFT（首字节）">TTFT {{ a.ttftMs }}ms</span>
                 <span v-if="a.promptCacheHitTokens" class="exec-attempt__cache" title="DeepSeek 自动前缀缓存命中">缓存 {{ a.promptCacheHitTokens }} token</span>
                 <span v-if="a.routeSource" :title="a.routeSource">路由 {{ routeSourceLabel(a.routeSource) ?? a.routeSource }}</span>

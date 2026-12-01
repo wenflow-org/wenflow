@@ -7,7 +7,7 @@
  * - publish-flow.ts        发布互斥/版本号段/含义冻结入口/备份目录
  * - skill-field-{shared,add,edit,delete}.ts   字段原子编辑引擎（加/改/删）
  * - ../routes/prompt-lab-variants.ts          A/B 变体子路由（本文件末尾挂载）
- * 本文件只保留路由处理器与 HTTP 错误映射；引擎导出符号再导出以兼容既有引用。
+ * 本文件只保留路由处理器与 HTTP 错误映射。
  */
 
 import { Router, type Request } from 'express';
@@ -56,24 +56,6 @@ import { addSkillFieldToCoreAndOrchestration } from '../services/prompt-lab/skil
 import { updateSkillFieldInCoreAndOrchestration } from '../services/prompt-lab/skill-field-edit';
 import { deleteSkillFieldFromCoreAndOrchestration } from '../services/prompt-lab/skill-field-delete';
 import promptLabVariantsRouter from './prompt-lab-variants';
-
-// 兼容再导出：既有引用方（脚本/测试）继续从本文件取引擎符号
-export {
-  serializeFieldAdd,
-  SkillFieldAddError,
-  SkillFieldEditError,
-  addSkillFieldToCoreAndOrchestration,
-  updateSkillFieldInCoreAndOrchestration,
-  deleteSkillFieldFromCoreAndOrchestration,
-};
-export type {
-  SkillFieldAddRequest,
-  SkillFieldAddResult,
-  SkillFieldUpdateRequest,
-  SkillFieldUpdateResult,
-  SkillFieldDeleteResult,
-  SkillFieldSnapshot,
-} from '../services/prompt-lab/skill-field-shared';
 
 const router = Router();
 router.use(rejectPromptLabFileMutation);

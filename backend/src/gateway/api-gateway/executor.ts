@@ -568,8 +568,10 @@ export class APIExecutor {
           headers,
           body: requestBody,
           timeoutMs: effectiveTimeoutMs,
-          idleTimeoutMs: STREAM_IDLE_TIMEOUT_MS,
-          totalTimeoutMs: STREAM_TOTAL_TIMEOUT_MS,
+          // 2026-12-01：单次尝试的总时长不得超过技能级超时。此前 total 恒 300s、
+          // 与 KC 映射 120s 的单次预算脱节，一个慢流仍可占满 5 分钟。
+          idleTimeoutMs: Math.min(STREAM_IDLE_TIMEOUT_MS, effectiveTimeoutMs),
+          totalTimeoutMs: Math.min(STREAM_TOTAL_TIMEOUT_MS, effectiveTimeoutMs),
           maxResponseBytes: STREAM_MAX_RESPONSE_BYTES,
           privateNetworkPolicy,
           signal: context.abortSignal,
@@ -1001,6 +1003,11 @@ export class APIExecutor {
         cacheAffinityKey: resolveCacheSessionKey(context) || null,
         // 可观测增量（2026-08）：TTFT 与缓存命中（列已落、此处保留 JSON 冗余）
         ttftMs: (response as any)?.ttftMs ?? null,
+        // 思考 token（2026-12-01）：与 TTFT 并排落 metadata，排查慢调用时可直接区分
+        // 「上游排队/首字慢」与「思考预算爆掉」；该列不做 schema 变更，避免运行中库迁移。
+        reasoningTokens: (response as any)?.usage?.completion_tokens_details?.reasoning_tokens
+          ?? (response as any)?.usage?.reasoning_tokens
+          ?? null,
         promptCacheHitTokens: (response as any)?.usage?.prompt_tokens_details?.cached_tokens
           ?? (response as any)?.usage?.prompt_cache_hit_tokens
           ?? null,

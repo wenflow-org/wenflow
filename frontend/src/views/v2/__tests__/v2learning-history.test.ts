@@ -13,6 +13,8 @@ import { fileURLToPath } from 'node:url';
 
 const getMock = vi.hoisted(() => vi.fn());
 const routeQuery = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
+const routerReplace = vi.hoisted(() => vi.fn());
+const routerPush = vi.hoisted(() => vi.fn());
 
 vi.mock('@/utils/api', () => ({ default: { get: getMock } }));
 // 页面已收进个人中心壳：壳负责导航/页头/页脚，测试只关心页面内容，用透传 slot 的桩替掉
@@ -20,7 +22,7 @@ vi.mock('@/components/user/CapabilityShell.vue', () => ({ default: { template: '
 // 空态主行动走 useRouter().push('/dashboard')（2026-11-11）：裸驱动需给 router 桩，
 // 否则每次 mount 都会打印 injection "Symbol(router)" not found
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push: routerPush, replace: routerReplace }),
   useRoute: () => ({ query: routeQuery.value }),
 }));
 
@@ -79,6 +81,8 @@ async function mountHistory(sessions: unknown[] = SESSIONS) {
 describe('V2LearningHistory', () => {
   beforeEach(() => {
     getMock.mockReset();
+    routerReplace.mockReset();
+    routerPush.mockReset();
     routeQuery.value = {};
   });
 
@@ -91,6 +95,55 @@ describe('V2LearningHistory', () => {
     ]);
     expect(w.find('.month__filter').text()).toContain('只看');
     expect(w.text()).toContain('今天的任务');
+  });
+
+  /**
+   * 2026-12-01 全链走查 P1-2：跨月深链 ?date=2026-10-24 必须把月历、月份统计词、
+   * 整月请求一起带到 10 月；此前右侧筛 10 月、左侧月历还停在 11 月、统计还写「本月」。
+   */
+  it('跨月深链同步月历游标、统计词与整月请求区间', async () => {
+    routeQuery.value = { date: '2026-10-24' };
+    const w = await mountHistory([
+      { id: 'oct', taskId: 't-oct', taskTitle: '十月任务', status: 'completed', startTime: '2026-10-24T02:00:00Z', durationMinutes: 30 },
+      { id: 'nov', taskId: 't-nov', taskTitle: '十一月任务', status: 'completed', startTime: '2026-11-02T02:00:00Z', durationMinutes: 20 },
+    ]);
+
+    expect(w.find('.month__label').text()).toBe('2026年10月');
+    expect(w.find('.month__meta').text()).toContain('10月');
+    expect(w.find('.month__meta').text()).not.toContain('本月');
+    expect(w.text()).toContain('十月任务');
+    expect(w.text()).not.toContain('十一月任务');
+
+    const monthCall = getMock.mock.calls.find(([url, config]) =>
+      String(url).includes('/users/me/sessions') && config?.params?.limit === 500
+    );
+    expect(monthCall?.[1]?.params).toMatchObject({ startDate: '2026-10-01', endDate: '2026-10-31' });
+  });
+
+  it('「查看全部」清掉 URL 上的 date，但保留当前月份（刷新不会跳回默认筛选）', async () => {
+    routeQuery.value = { date: '2026-10-24' };
+    const w = await mountHistory();
+    await w.find('.month__clear').trigger('click');
+
+    const last = routerReplace.mock.calls.at(-1)?.[0] as { query: Record<string, unknown> } | undefined;
+    expect(last?.query.date).toBeUndefined();
+    expect(last?.query.month).toBe('2026-10');
+    expect(w.find('.month__clear').exists()).toBe(false);
+  });
+
+  it('翻月把月份写进 URL，统计词不再把历史月叫「本月」', async () => {
+    // 放一条本月记录：月历默认定位最近有记录的月份，这样起点是当月，翻一页才是上月
+    const w = await mountHistory([
+      { id: 'now', taskId: 't-now', taskTitle: '本月任务', status: 'completed', startTime: new Date().toISOString(), durationMinutes: 10 },
+    ]);
+    await w.findAll('.month__arrow')[0].trigger('click');
+
+    const prev = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1);
+    const ym = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`;
+    const last = routerReplace.mock.calls.at(-1)?.[0] as { query: Record<string, unknown> } | undefined;
+    expect(last?.query.month).toBe(ym);
+    expect(w.find('.month__label').text()).toContain(`${prev.getMonth() + 1}月`);
+    expect(w.find('.month__meta').text()).not.toContain('本月');
   });
 
   it('状态标签人话化（含「已超时→中断未完成」「paused→上次停在这里」）', async () => {

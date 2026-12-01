@@ -747,6 +747,8 @@ export interface LogAttempt {
   timeoutMs: number
   promptTokens: number | null
   completionTokens: number | null
+  /** 思考 token（2026-12-01）：与 TTFT 并读，区分“排队慢”与“思考多” */
+  reasoningTokens?: number | null
   finishReason: string
   ttftMs?: number | null
   promptCacheHitTokens?: number | null
@@ -784,6 +786,7 @@ function mapAttempt(a: Record<string, unknown>): LogAttempt {
     timeoutMs: Number(a.effectiveTimeoutMs || a.configuredTimeoutMs || 0),
     promptTokens: a.promptTokens != null ? Number(a.promptTokens) : null,
     completionTokens: a.completionTokens != null ? Number(a.completionTokens) : null,
+    reasoningTokens: a.reasoningTokens != null ? Number(a.reasoningTokens) : null,
     finishReason: String(a.finishReason || ''),
     ttftMs: a.ttftMs != null ? Number(a.ttftMs) : null,
     promptCacheHitTokens: a.promptCacheHitTokens != null ? Number(a.promptCacheHitTokens) : null,

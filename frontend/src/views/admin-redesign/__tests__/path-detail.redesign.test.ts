@@ -219,6 +219,45 @@ describe('PathJourneyPanel 中断与未解锁态（2026-11-30 口径对齐）', 
     expect(w.text()).toContain('按指标搭 SELECT')
     w.unmount()
   })
+
+  it('全部折叠：先收成阶段骨架，点阶段头可单独展开', async () => {
+    detailMock.mockResolvedValue({
+      data: {
+        data: {
+          title: '毛笔小楷入门',
+          status: 'active',
+          milestones: [
+            {
+              id: 'ms_1', stageNumber: 1, title: '执笔与运笔', status: 'active',
+              subtasks: [{ id: 't_1', title: '中锋线条练习', status: 'completed', taskType: 'practice', estimatedMinutes: 20 }]
+            },
+            {
+              id: 'ms_2', stageNumber: 2, title: '独立组装', status: 'active',
+              subtasks: [{ id: 't_2', title: '结构训练', status: 'todo', taskType: 'practice', estimatedMinutes: 30 }]
+            }
+          ]
+        }
+      }
+    })
+    const w = mount(PathJourneyPanel, { props: { pathId: 'lp_1' }, global: { stubs: { teleport: true } } })
+    await settle()
+    expect(w.findAll('.pd-stage__body')).toHaveLength(2)
+
+    const toggle = w.find('.pd-toolbar button')
+    expect(toggle.text()).toBe('全部折叠')
+    await toggle.trigger('click')
+    await nextTick()
+    expect(toggle.text()).toBe('展开全部')
+    expect(w.findAll('.pd-stage__body')).toHaveLength(0)
+    expect(w.findAll('.pd-stage__head')[0].attributes('aria-expanded')).toBe('false')
+
+    // 折叠态下点阶段头只展开该阶段，其余保持收起
+    await w.findAll('.pd-stage__head')[0].trigger('click')
+    await nextTick()
+    expect(w.findAll('.pd-stage__body')).toHaveLength(1)
+    expect(w.findAll('.pd-stage__head')[0].attributes('aria-expanded')).toBe('true')
+    w.unmount()
+  })
 })
 
 describe('PathJourneyPanel 任务行（2026-11-11 全站打磨）', () => {

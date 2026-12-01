@@ -197,13 +197,11 @@ const components: Record<string, unknown> = {
   'orchestrator': Orchestrator,
   // 外挂能力（2026-10-19 从 api-config 宿主拆回独立场景，侧栏 Skill 组）
   'addons': Addons,
-  // Prompt 评估 2026-11-01 下线：场景与侧栏项一并摘除，旧 URL 在 router 改投 /admin/skills
   'execution-logs': ExecLogs,
   'token-cost': TokenCost,
   'memory-review': MemoryReview,
   'audit-logs': AuditLogs,
   'system-settings': SystemSettings,
-  // 访问与注册 2026-11-01 随系统运维四页签迁入「系统设置」（此前 2026-10-27 曾并入运营中心 tab）
   // 隐藏场景（不在 manifest 侧栏）：PromptWorkbench 是「新建 Skill」骨架生成的唯一入口，
   // 健康中心 hash/yaml 跳转深链至此，勿删注册
   'skill-workbench': PromptWorkbench,
@@ -215,7 +213,7 @@ const components: Record<string, unknown> = {
 const detailComponents: Record<string, unknown> = {
   learner: LearnerDetail,
   virtual: VirtualProfile,
-  // 人员详情合并（2026-10-03）：?view=user 深链别名 = LearnerDetail（默认落「账号与许可」页签）
+  // 人员详情合并（2026-10-03）：?view=user 深链别名 = LearnerDetail（账号信息已并入概览右栏）
   user: LearnerDetail,
   session: SessionCockpit,
   'session-real': SessionCockpit,

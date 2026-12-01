@@ -580,7 +580,7 @@ query：
 
 ### Admin API
 
-- `backend/src/routes/admin/learner-models.ts`（列表/详情页路由现为 `/admin/learner-state`，`/admin/learner-models` 与 `/admin/learner-center` 重定向至此）
+- `backend/src/routes/admin/profile-learner-models.ts`（列表/详情页路由现为 `/admin/learner-state`，`/admin/learner-models` 与 `/admin/learner-center` 重定向至此）
 
 ### Admin 前端
 

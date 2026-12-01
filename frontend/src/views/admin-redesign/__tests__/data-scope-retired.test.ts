@@ -82,9 +82,7 @@ vi.mock('@/api/adminApi', () => ({
     deleteUser: vi.fn(async () => ({ data: {} })),
     updateUser: vi.fn(async () => ({ data: {} })),
     updateUserRole: vi.fn(async () => ({ data: {} })),
-    batchDeleteUsers: vi.fn(async () => ({ data: {} })),
-    getProjectionGrant: vi.fn(async () => ({ data: {} })),
-    createProjectionTokenFromGrant: vi.fn(async () => ({ data: {} }))
+    batchDeleteUsers: vi.fn(async () => ({ data: {} }))
   },
   getDeletedUsers: vi.fn(async () => ({ data: { data: { users: [] } } })),
   restoreUser: vi.fn(async () => ({ data: {} }))

@@ -14,7 +14,7 @@ import {
 
 export { PATH_REVIEW_PASS_THRESHOLD, computePathReviewNeedsReplan } from './contract';
 
-// File-as-Truth：systemPrompt 以 prompts/skill.path-reviewer.md 为唯一事实源
+// File-as-Truth：systemPrompt 以 prompts/core/path-reviewer.yaml 为唯一事实源
 export const PATH_REVIEWER_PROMPT = loadPromptFile('skill:path-reviewer')?.systemPrompt || '';
 
 export const pathReviewerDefinition: SkillDefinition = {

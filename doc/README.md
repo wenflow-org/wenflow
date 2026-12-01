@@ -32,6 +32,10 @@
 | UPGRADE_DIRECTION_20Q.md | 治理台账 | 20 问的逐条核验、分级结论与升级方向（状态以 §8 为准） |
 | EDUCATIONAL_THEORY_MAP.md | 参考资料 | 教育理论地图（文献已核实） |
 | DIAGRAM_PEDAGOGY_RESEARCH.md | 参考资料 | 教学图证据分级与图型盘点 |
+| MULTIMEDIA_LEARNING_FOUNDATIONS.md | 参考资料 | 教育多媒体学习机制、边界与设计判据 |
+| LEARN_STAGE_VISUAL_AIDS_RESEARCH.md | 参考资料 | learn 阶段配图位置与证据调研（2026-10） |
+| LEARN_STAGE_VISUAL_PRODUCT_SCAN.md | 参考资料 | learn 阶段配图同类产品实测与差距分析（2026-10） |
+| VISUAL_AID_ROUTER_REVIEW.md | 参考资料 | 视觉教具路由外部方案评估（2026-10） |
 | ADMIN_TERMINOLOGY_AUDIT.md | 活规范 | 管理端术语 SSOT |
 | ADMIN_OPERATIONS_MANUAL.md | 活规范 | 管理端运营操作手册 |
 | ADMIN_VISUAL_LAYER_SPEC.md | 活规范 | 管理端视觉规范 |
@@ -104,7 +108,7 @@ doc/                设计文档总索引（过程材料在 gitignored 的 doc/l
 
 管理后台在 `/admin`，数据全部来自真实 API：每次调用的 Token 成本、模型耗时、Agent 执行链路与重试时间线都能在这里查到。侧栏分五组，另有一个置顶的平台总览：
 
-- **运营**：运营中心（待办、反馈、成就、公告、站内通知）、系统设置（模型与接入、数据导出、会话安全、访问与注册）、用户账号
+- **运营**：运营中心（反馈、成就、公告、站内通知）、系统设置（模型与接入、数据导出、会话安全、访问与注册）、用户账号
 - **学习**：目标对话、学习路径、教学会话、学习状态、复习积压
 - **仿真**：虚拟学习者、会话评审报告、学习者卡库
 - **Skill**：字段流转、Skill 目录、插件

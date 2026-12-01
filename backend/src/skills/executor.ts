@@ -15,6 +15,7 @@ import {
   createRuntimeRetryBudget,
   getEffectiveLogicalRetryLimit
 } from '../services/reliability-settings.service';
+import { getSkillReliabilityProfile } from '../config/skill-reliability-profiles';
 import { isUpstreamFailureCategory } from '../gateway/api-gateway/upstream-failure';
 import {
   ToolApprovalRequiredError,
@@ -200,7 +201,31 @@ export async function executeSkillHandler(
   const parentAgent = getAgentOfSkill(`skill:${skillId}`)?.id;
   const userId = resolveExecutionUserId(input, parentContext.userId, options.contextEnvelope);
   const inheritedRetryBudget = parentContext.retryBudget;
-  const retryBudget = inheritedRetryBudget || await createRuntimeRetryBudget();
+  const baseRetryBudget = inheritedRetryBudget || await createRuntimeRetryBudget();
+  // 技能级可靠性预算（2026-12-01）：KC 映射/开场这类 enrichment 不再继承平台的 5 次上游重试，
+  // 避免一次上游抖动被放大成 20+ 分钟。只向下收敛，显式配置更小时以更小者为准。
+  const reliabilityProfile = getSkillReliabilityProfile(skillId);
+  const retryBudget = reliabilityProfile
+    ? {
+        ...baseRetryBudget,
+        limits: {
+          maxUpstreamAttempts: Math.min(
+            baseRetryBudget.limits.maxUpstreamAttempts,
+            reliabilityProfile.maxUpstreamAttempts ?? baseRetryBudget.limits.maxUpstreamAttempts
+          ),
+          maxTransportRetries: Math.min(
+            baseRetryBudget.limits.maxTransportRetries,
+            reliabilityProfile.maxTransportRetries ?? baseRetryBudget.limits.maxTransportRetries
+          ),
+          maxLogicalRetries: Math.min(
+            baseRetryBudget.limits.maxLogicalRetries,
+            reliabilityProfile.maxLogicalRetries ?? baseRetryBudget.limits.maxLogicalRetries
+          )
+        },
+        // 计数仍与父预算共享，避免嵌套调用各算各的
+        used: baseRetryBudget.used
+      }
+    : baseRetryBudget;
   const logicalRetryLimit = await getEffectiveLogicalRetryLimit(
     skillId,
     retryBudget.limits.maxLogicalRetries

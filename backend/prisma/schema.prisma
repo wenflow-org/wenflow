@@ -1373,9 +1373,8 @@ model user_sessions {
   @@index([previousTokenHash])
 }
 
-// 批量实验（admin 虚拟学习者页 · 系统级队列实验）
-// 由 batch-experiment.service 驱动：创建学习者 → goal → path → 学完任务 → 跨日衰减模拟，
-// 每任务快照 memory_traces/learner_evidence 供画像系统验证。
+// 批量实验（已下线：2026-10-04 页面停用、2026-11 服务与路由删除）
+// 表保留历史实验数据与迁移兼容；当前运行态统一走「虚拟学习者」单实例会话。
 model batch_experiments {
   id             String    @id @default(uuid())
   name           String

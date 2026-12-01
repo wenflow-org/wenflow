@@ -48,6 +48,28 @@
             </div>
           </template>
         </section>
+
+        <!-- KC 降级（2026-12-01）：课程可上，但图谱/复习/证据密度不完整。与生成中横幅互斥，
+             避免同一屏两条“准备中/失败”提示打架。 -->
+        <section
+          v-if="kcDegraded && (!lifecycle || lifecycle.phase === 'ready')"
+          class="genbar card genbar--muted"
+          role="status"
+        >
+          <div class="genbar__text">
+            <strong>知识图谱尚未完整生成</strong>
+            <p>课程已可学习，但知识点关联、复习安排与证据密度可能不完整。补全不会影响已完成的内容。</p>
+          </div>
+          <button
+            type="button"
+            class="btn-ghost"
+            :disabled="kcRetrying"
+            @click="retryKcMapping"
+          >
+            <span v-if="kcRetrying" class="spinner spinner--sm"></span>
+            {{ kcRetrying ? '正在补全…' : '补全知识图谱' }}
+          </button>
+        </section>
         <!-- 渐进式路径横幅已移除：lifecycle.progressive/designedStages/totalPathStages
            不在 GenerationLifecycleDTO（api/learning.ts:20-33）中，normalizeGenerationLifecycle
            从不产出，原分支为不可达死代码（2026-09-25 清理） -->
@@ -835,6 +857,40 @@ const retrying = ref(false);
 const openStages = ref<number[]>([]);
 
 const pathTitle = computed(() => path.value?.title || path.value?.name || '');
+/** KC 映射降级（2026-12-01）：任务已生成但图谱不完整，不能再当“一切正常”展示。 */
+const kcDegraded = computed(() => path.value?.kcStatus?.status === 'degraded');
+const kcRetrying = ref(false);
+let kcPollTimer = 0;
+
+/** 触发后台补全并轮询详情：最多看 3 分钟，成功后横幅自动消失。 */
+async function retryKcMapping() {
+  if (!path.value?.id || kcRetrying.value) return;
+  kcRetrying.value = true;
+  try {
+    await learningAPI.retryPathKc(String(path.value.id));
+    toast.info('已开始补全知识图谱，完成后会自动更新');
+  } catch (error) {
+    kcRetrying.value = false;
+    toast.error((error as { message?: string })?.message || '补全请求没有提交成功，请稍后再试');
+    return;
+  }
+  window.clearInterval(kcPollTimer);
+  const startedAt = Date.now();
+  kcPollTimer = window.setInterval(async () => {
+    if (Date.now() - startedAt > 180_000) {
+      window.clearInterval(kcPollTimer);
+      kcRetrying.value = false;
+      return;
+    }
+    await load(true);
+    if (path.value?.kcStatus?.status !== 'degraded') {
+      window.clearInterval(kcPollTimer);
+      kcRetrying.value = false;
+      toast.success('知识图谱已补全');
+    }
+  }, 5_000);
+}
+onBeforeUnmount(() => window.clearInterval(kcPollTimer));
 
 /* ---------- 长文本折叠：Hero 描述 / 设计意图标题（默认 line-clamp，溢出才给「展开全文」） ---------- */
 function isClampedOverflow(el: HTMLElement | null): boolean {

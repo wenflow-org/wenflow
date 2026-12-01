@@ -175,8 +175,18 @@ export interface LearningPath {
     scene?: ({ firstDeliverable?: string } & Record<string, unknown>) | null;
   } | null;
   generationLifecycle?: GenerationLifecycleDTO | null;
-  /** 后端权威学习进度（与 generationLifecycle.learningProgress 同源） */
+  /** 权威学习进度（与 generationLifecycle.learningProgress 同源） */
   learningProgress?: LearningProgressDTO | null;
+  /**
+   * 知识图谱生成状态（2026-12-01）：
+   * degraded = 任务已生成但 KC 映射失败/为空，图谱/复习/证据密度不完整。
+   */
+  kcStatus?: {
+    status: 'complete' | 'degraded' | 'skipped' | null;
+    declared?: 'succeeded' | 'degraded' | 'skipped' | 'pending' | null;
+    hasAnnotation?: boolean;
+    annotatedStages?: number;
+  } | null;
   sceneSummary?: {
     title?: string;
     /** 问题原文（realProblem）：标题用短目标后，卡内折叠展示的背景 */
@@ -803,6 +813,11 @@ export const learningAPI = {
       ...response.data,
       generationLifecycle: normalizeGenerationLifecycle(response.data)
     };
+  },
+
+  /** KC 图谱补全（2026-12-01）：后台重跑 path-kc-mapping，202 立即返回；结果看详情 kcStatus。 */
+  async retryPathKc(id: string): Promise<void> {
+    await api.post(`/learning/paths/${id}/kc-retry`);
   },
 
   async getPathGenerationStatus(id: string): Promise<GenerationLifecycleDTO> {

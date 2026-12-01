@@ -127,4 +127,47 @@ describe('#111 空 delta 不喂停滞看门狗', () => {
 
     w.unmount();
   });
+
+  /**
+   * 2026-12-01 P0-3：教学回合在后台已落库，但流在 final 前被看门狗掐断。
+   * 旧实现只落「回复超时」；现在先按数据库对账，把已完成的回复补拉出来。
+   */
+  it('看门狗超时但后台已落库：自动补拉回复，不落失败气泡', async () => {
+    const w = await mountPage();
+    api.getSessionDetail.mockResolvedValue({
+      revision: 2,
+      pendingCheckpoint: null,
+      knowledgePoints: [],
+      messages: [
+        { role: 'assistant', content: '我们开始吧。', timestamp: '2026-12-01T09:39:00.000Z' },
+        { role: 'user', content: '从背景和核心概念讲起', timestamp: '2026-12-01T09:43:04.000Z' },
+        { role: 'assistant', content: '后台已经写完的完整讲解。', timestamp: '2026-12-01T09:46:10.000Z' },
+      ],
+    });
+    api.streamSendMessage.mockImplementation((_sid: string, _text: string, _rev: number, handlers: { onDelta: (t: string) => void; signal?: AbortSignal }) => {
+      return new Promise((_resolve, reject) => {
+        handlers.signal?.addEventListener('abort', () => {
+          reject(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }));
+        }, { once: true });
+      });
+    });
+
+    await w.find('.composer__textarea').setValue('从背景和核心概念讲起');
+    vi.useFakeTimers();
+    try {
+      await w.find('.composer__textarea').trigger('keydown', { key: 'Enter' });
+      await flushPromises();
+      await vi.advanceTimersByTimeAsync(91_000);
+      await flushPromises();
+      await flushPromises();
+
+      expect(w.text()).toContain('后台已经写完的完整讲解。');
+      expect(w.findAll('.msg--ai').filter((m) => m.text().includes('回复超时'))).toHaveLength(0);
+      expect(w.find('.composer__send--stop').exists(), '补拉后发送键必须复位').toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    w.unmount();
+  });
 });

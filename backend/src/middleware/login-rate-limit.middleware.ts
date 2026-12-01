@@ -118,7 +118,17 @@ const checkDbLockout = async (
 ): Promise<number | null> => {
   const prisma = loadPrisma();
   const since = new Date(Date.now() - LOCK_DURATION_MS);
-  const baseWhere = { scope, success: false, createdAt: { gte: since } };
+  // 管理员解锁/正常登录成功会写一条 success 记录；只统计它之后的失败，
+  // 这样「解锁」不必删除审计历史，也不会被解锁前的失败再次锁回去。
+  const lastSuccess = await prisma.login_attempts.findFirst({
+    where: { scope, username: name, success: true, createdAt: { gte: since } },
+    orderBy: { createdAt: 'desc' },
+    select: { createdAt: true }
+  });
+  const failureSince = lastSuccess
+    ? new Date(Math.max(since.getTime(), lastSuccess.createdAt.getTime()))
+    : since;
+  const baseWhere = { scope, success: false, createdAt: { gte: failureSince } };
   const [nameIpCount, ipCount, accountCount] = await Promise.all([
     prisma.login_attempts.count({ where: { ...baseWhere, username: name, ip: clientIP } }),
     prisma.login_attempts.count({ where: { ...baseWhere, ip: clientIP } }),
@@ -265,6 +275,38 @@ export const recordLoginAttempt = (
   recordFailure(ipLoginAttempts, ipKey, MAX_RECORDED_IP_ATTEMPTS);
   recordFailure(accountLoginAttempts, accountKey, MAX_RECORDED_ACCOUNT_ATTEMPTS);
 };
+
+/**
+ * 管理员解除登录锁定（2026-12-01）：
+ * - 内存：清掉该账号在 user/admin 两个 scope 下的 key/account 失败桶（IP 桶属于来源级防刷，保留）；
+ * - DB：删除该账号的失败审计，并写一条 success + reason=ADMIN_UNLOCK 的解锁记录；
+ *   checkDbLockout 只看「最近一次成功之后」的失败，因此解锁立即生效且过程可追溯。
+ */
+export async function clearLoginLockout(username: string): Promise<void> {
+  const safeUsername = String(username || '').slice(0, 64).trim();
+  if (!safeUsername) throw new Error('缺少用户名');
+  for (const scope of ['user', 'admin'] as const) {
+    for (const key of [...loginAttempts.keys()]) {
+      if (key.startsWith(`${scope}:${safeUsername}:`)) loginAttempts.delete(key);
+    }
+    accountLoginAttempts.delete(`${scope}:account:${safeUsername}`);
+  }
+
+  const prisma = loadPrisma();
+  await prisma.login_attempts.deleteMany({
+    where: { username: safeUsername, success: false }
+  });
+  await Promise.all((['user', 'admin'] as const).map((scope) => prisma.login_attempts.create({
+    data: {
+      scope,
+      username: safeUsername,
+      ip: null,
+      success: true,
+      reason: 'ADMIN_UNLOCK',
+      userId: null
+    }
+  })));
+}
 
 export const resetLoginAttemptsForTests = () => {
   loginAttempts.clear();

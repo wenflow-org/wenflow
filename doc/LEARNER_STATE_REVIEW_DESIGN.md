@@ -189,7 +189,7 @@ model LearnerReviewPayloadDraft {
 
 ## 5. 投影层（`LearnerProjectionService`）
 
-投影层提供四个投影：`toTeachingProjection`（`TeachingContextBuilder.ts:739`）与 `toReplanProjection`（`AITeachingCoordinator.ts:2304`），以及两个面向诊断/呈现的投影：
+投影层提供四个投影：`toTeachingProjection`（`TeachingContextBuilder.ts:739`）与 `toReplanProjection`（`AITeachingCoordinator.ts`），以及两个面向诊断/呈现的投影：
 
 | 投影 | 消费者 | 关键裁剪 |
 |---|---|---|

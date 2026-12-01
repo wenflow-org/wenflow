@@ -47,6 +47,7 @@ import {
 } from '../learning.helpers';
 import { extractPromptMaterials, PATH_MATERIAL_LIMITS } from '../../materials/material-prompt-projection';
 import { readRecord } from '../../materials/material-store';
+import { resolvePathKcStatus } from '../path-kc-status';
 import type { PathSceneFraming, PathStageTraceItem } from '../learning.types';
 
 /** 路径详情里的资料章节数要和「资料库」同口径：
@@ -711,6 +712,8 @@ export async function getLearningPath(pathId: string) {
       estimatedHoursRaw: normalized.estimatedHoursRaw,
       // 权威学习进度（与 generationStatus/设计进度分离）：详情页可直接用，也能兜底旧前端。
       learningProgress: buildPathLearningProgress(path.milestones),
+      // KC 图谱生成状态（2026-12-01）：degraded 时学习台/路径详情显式提示，不再把残缺图谱当完整。
+      kcStatus: resolvePathKcStatus(pathTemplate, taskCount),
       summary: parsePathSummary(path.aiPromptTemplate),
       generationStatus: accessState.generationStatus,
       generationRun: buildGenerationRunStatus(activeRun),

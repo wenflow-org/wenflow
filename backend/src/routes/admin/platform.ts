@@ -87,6 +87,13 @@ const parseLogMetadata = (metadata: string | null): Record<string, any> => {
   }
 };
 
+/** attempt.metadata 里的思考 token（2026-12-01）：缺失/非法一律 null，前端显示为「未记录」。 */
+function readAttemptReasoningTokens(metadata: string | null): number | null {
+  const parsed = parseLogMetadata(metadata);
+  const value = parsed?.reasoningTokens;
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
 /**
  * 服务端截断日志详情大字段（input/output）。
  * 前端 live.ts fetchLogDetail 已按 4000 字符二次兜底截断；后端先截断避免全量传输。
@@ -1266,6 +1273,8 @@ router.get('/agents/logs/:id', async (req: Request, res: Response) => {
           effectiveTimeoutMs: attempt.effectiveTimeoutMs,
           promptTokens: attempt.promptTokens,
           completionTokens: attempt.completionTokens,
+          /** 思考 token（metadata 冗余落库；见 gateway executor 2026-12-01） */
+          reasoningTokens: readAttemptReasoningTokens(attempt.metadata),
           totalTokens: attempt.totalTokens,
           finishReason: attempt.finishReason,
           completionId: attempt.completionId,

@@ -47,6 +47,38 @@ export function calculateCurrentStreak(endTimes: Date[], now = new Date()): numb
   return streak;
 }
 
+/** 学习证据行：只要当日有真实学习时长就算；不要求这节课被“完成并结算”。 */
+export interface LearningEvidenceSession {
+  startTime?: Date | null;
+  endTime?: Date | null;
+  duration?: number | null;
+}
+
+/**
+ * 连续学习天数——与学习台/学习状态页 `views/v2/streak.ts` 同一口径（2026-12-01 统一）：
+ * 从今天（今天没学则从昨天）往前数「当日学习时长 > 0」的连续天数。
+ *
+ * 旧成就在这里只认 `status='completed' && wrapup != null`，于是同账号会出现
+ * 「学习台连续 10 天 / 成就 0/3 / users.streakDays=1」三套读数。
+ * paused 但当天有真实学习时长的边界日，本就应该算“学过”。
+ */
+export function learningEvidenceDates(sessions: LearningEvidenceSession[]): Date[] {
+  const dates: Date[] = [];
+  for (const session of sessions) {
+    if ((session.duration ?? 0) <= 0) continue;
+    const at = session.startTime ?? session.endTime;
+    if (at) dates.push(at);
+  }
+  return dates;
+}
+
+export function calculateLearningEvidenceStreak(
+  sessions: LearningEvidenceSession[],
+  now = new Date()
+): number {
+  return calculateCurrentStreak(learningEvidenceDates(sessions), now);
+}
+
 class AchievementService {
   /**
    * 检查并解锁成就
@@ -284,22 +316,22 @@ class AchievementService {
         }
       });
 
-      // streak 只需覆盖最长 30 天成就，按 UTC 自然日从今天或昨天连续回溯。
+      // streak 只需覆盖最长 30 天成就；口径与学习台一致：当日有学习时长 > 0。
+      // 不再只认「completed + wrapup」——那会把 paused/超时但有真实学习时长的边界日排除，
+      // 同一账号出现「展示 10 天 / 成就 0」。
       const streakWindowStart = new Date(Date.now() - 31 * DAY_MS);
       const sessions = await prisma.teaching_sessions.findMany({
         where: {
           userId,
-          status: 'completed',
-          wrapup: { not: null },
-          endTime: { gte: streakWindowStart }
+          status: { not: 'discarded' },
+          duration: { gt: 0 },
+          startTime: { gte: streakWindowStart }
         },
-        select: { endTime: true },
-        orderBy: { endTime: 'desc' }
+        select: { startTime: true, endTime: true, duration: true },
+        orderBy: { startTime: 'desc' }
       });
 
-      const currentStreak = calculateCurrentStreak(
-        sessions.flatMap((session) => session.endTime ? [session.endTime] : [])
-      );
+      const currentStreak = calculateLearningEvidenceStreak(sessions);
 
       return {
         completedTasks,

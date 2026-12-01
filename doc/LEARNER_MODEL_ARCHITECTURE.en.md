@@ -571,7 +571,7 @@ Responsibility:
 
 ### Admin API
 
-- `backend/src/routes/admin/learner-models.ts` (list/detail page routes are now `/admin/learner-state`; `/admin/learner-models` and `/admin/learner-center` redirect here)
+- `backend/src/routes/admin/profile-learner-models.ts` (list/detail page routes are now `/admin/learner-state`; `/admin/learner-models` and `/admin/learner-center` redirect here)
 
 ### Admin Frontend
 

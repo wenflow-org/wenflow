@@ -254,7 +254,7 @@ const gaps = upstream.filter((node) => isWeak(traceByConceptId.get(node.conceptI
 | 逐日推进（重放业务时间戳，不 mock 时钟） | `POST /api/admin/virtual-learners/sessions/:id/advance-day`（`virtual-learners.assisted-simulation.ts:178`） |
 | 模拟时钟读取 | `GET .../simulation-clock`（`virtual-learners.session-lifecycle.ts:913`） |
 | **每日只读聚合（核心观测量）** | `GET .../day-timeline`（`virtual-learners.session-lifecycle.ts:931`）→ `dayLoad` / `metrics{lss,ktl,lf,lsb}` / `pacing` / `tasks[]` / `difficultyAdjustments[]` / `reviewQuota` / `memory{traceCount,dueCount,fragileCount,stableCount,avgRetention}` |
-| 批量规模化 | `batch-experiment.service.ts`（多学习者 × 各自 Goal→Path→学完→跨日衰减） |
+| 批量规模化（已下线） | 原 `batch-experiment.service.ts`（2026-11 删除）；现按实例逐个运行，聚合各自 `day-timeline` |
 
 ### 6.2 两条验证轨道
 
@@ -309,7 +309,7 @@ E2E_ADMIN_NAME=admin E2E_ADMIN_PASSWORD=*** \
 
 ### 6.4 规模化
 
-单学习者对照只能看趋势；要"看到效果"的稳定性，用 `batch-experiment.service.ts` 跑 **N=6~10 个可丢弃学习者 × 14 天**（覆盖不同 `sampleType`：学生样本 / 自由生成），把 `day-timeline` 的 `memory.*` 与 `difficultyAdjustments` 按天聚合，看分布而非单点。
+单学习者对照只能看趋势；要"看到效果"的稳定性，建 **N=6~10 个可丢弃学习者**逐个运行（覆盖不同 `sampleType`：学生样本 / 自由生成），把各自 `day-timeline` 的 `memory.*` 与 `difficultyAdjustments` 按天聚合，看分布而非单点。原 `batch-experiment.service.ts` 批量入口已于 2026-11 下线。
 
 ### 6.5 前置条件
 

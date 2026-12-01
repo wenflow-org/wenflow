@@ -220,11 +220,12 @@
         <span class="spinner"></span>
         <h2>正在准备本节内容…</h2>
         <!-- 2026-11-24：标题已在顶栏（任务名 + 第 N / M 节），加载态不再复读一遍。 -->
-        <p>问流正在组织讲解和练习。</p>
+        <p v-if="initRetrying">课堂正在启动，系统会自动重试，请稍候。</p>
+        <p v-else>问流正在组织讲解和练习。</p>
         <div class="stage-card__skeleton"><i style="width: 82%"></i><i style="width: 64%"></i><i style="width: 74%"></i></div>
         <!-- 返回常驻（移动端头部返回键被隐藏）；长时间无响应再亮出重试，页面不无出口 -->
         <div class="stage-card__actions">
-          <button v-if="initStuck" type="button" class="btn-primary" @click="boot">重新尝试</button>
+          <button v-if="initStuck" type="button" class="btn-primary" @click="boot()">重新尝试</button>
           <button type="button" class="btn-ghost" @click="goBack">‹ 返回路径详情</button>
         </div>
       </div>
@@ -244,7 +245,7 @@
             <router-link to="/learning-paths" class="btn-ghost">查看路径列表</router-link>
           </template>
           <template v-else>
-            <button type="button" class="btn-primary" @click="boot">重新尝试</button>
+            <button type="button" class="btn-primary" @click="boot()">重新尝试</button>
             <button type="button" class="btn-ghost" @click="goBack">返回路径详情</button>
             <router-link to="/learning-paths" class="btn-ghost">查看路径列表</router-link>
           </template>
@@ -1324,6 +1325,10 @@ const pathId = ref('');
 const session = ref<{ sessionId: string; revision: number } | null>(null);
 const initing = ref(true);
 const initError = ref('');
+/** 409 TEACHING_SESSION_BUSY 的自动续试（2026-12-01）：后台还在启动/结束上一轮，
+    不再直接把用户丢进错误页；短暂退避后自动重开，最多 3 次。 */
+const initRetrying = ref(false);
+let bootRetryCount = 0;
 /** initing 卡死出口：开课请求可能长时间无响应（弱网/代理挂起），20s 后亮出「重新尝试」；
     「返回」入口常驻——移动端头部返回键 display:none，挂起时页面原本没有任何出口 */
 const initStuck = ref(false);
@@ -1331,6 +1336,8 @@ let initStuckTimer = 0;
 /** initing 收尾统一出口：清挂起计时器（try 正常完成与 catch 失败两条路都要走） */
 function finishInit() {
   window.clearTimeout(initStuckTimer);
+  initRetrying.value = false;
+  bootRetryCount = 0;
   initing.value = false;
 }
 const typing = ref(false);
@@ -2544,7 +2551,9 @@ function readInflight(sessionId: string): InflightMarker | null {
 }
 
 /* ---------- 启动 ---------- */
-async function boot() {
+async function boot(opts?: { auto?: boolean }) {
+  if (!opts?.auto) bootRetryCount = 0;
+  initRetrying.value = opts?.auto === true;
   cancelEvaluationRedirect();
   initing.value = true;
   initError.value = '';
@@ -2837,6 +2846,18 @@ async function boot() {
     }
     finishInit();
   } catch (e: any) {
+    const code = String(e?.response?.data?.error?.code || e?.response?.data?.error || e?.code || '');
+    const busy = e?.response?.status === 409 || code.includes('TEACHING_SESSION_BUSY');
+    // 409 BUSY 是可续跑的内部冲突：后台正在启动/结束上一轮，退避后自动重开，不把用户丢到错误页。
+    if (busy && bootRetryCount < 3) {
+      bootRetryCount += 1;
+      initRetrying.value = true;
+      initError.value = '';
+      window.clearTimeout(initStuckTimer);
+      window.setTimeout(() => { void boot({ auto: true }); }, 1500 * bootRetryCount);
+      return;
+    }
+    initRetrying.value = false;
     initError.value = e?.message || e?.response?.data?.error?.message || '开课失败，请重试';
     finishInit();
   }
@@ -2905,6 +2926,61 @@ async function syncRevisionFromServer(): Promise<void> {
       session.value.revision = detail.revision;
     }
   } catch { /* 拉取失败沿用本地值，由后端返回明确错误 */ }
+}
+
+/**
+ * 以数据库为准的对账（2026-12-01）：回合/开场可能在后台已经落库，但流在 final 前断开、
+ * 或被 409 BUSY/看门狗提前判失败，前端于是停在“停止生成/失败”。这里重新拉详情：
+ * 服务端消息确实多出 assistant 回复时，直接重建消息区并前移 revision，而不是让用户刷新。
+ */
+async function reconcileFromServer(): Promise<boolean> {
+  const s = session.value;
+  if (!s) return false;
+  try {
+    const detail = await aiTeachingAPI.getSessionDetail(s.sessionId);
+    if (!detail || !Array.isArray(detail.messages)) return false;
+    const serverMsgs = detail.messages.filter(
+      (m: Record<string, any>) => (m.role === 'user' || m.role === 'assistant') && !m.peer,
+    );
+    const nextRev = Number(detail.revision);
+    if (!Number.isFinite(nextRev)) return false;
+    if (serverMsgs.length <= msgs.value.length) {
+      // 没有新回复：只把 revision 追上（可能只是暂停/恢复推进），不重绘已有消息
+      if (nextRev > s.revision) s.revision = nextRev;
+      return false;
+    }
+    msgs.value = [];
+    for (const m of serverMsgs) {
+      pushMsg({
+        role: m.role === 'user' ? 'user' : 'ai',
+        text: String(m.content || ''),
+        time: formatMsgTime(m.timestamp),
+        ...(Array.isArray(m.images) && m.images.length ? { images: m.images } : {}),
+        ...(Array.isArray(m.diagrams) && m.diagrams.length ? { diagrams: m.diagrams } : {}),
+        ...(Array.isArray(m.figures) && m.figures.length ? { figures: m.figures } : {}),
+      });
+    }
+    s.revision = nextRev;
+    if (detail.pendingCheckpoint) {
+      checkpoint.value = detail.pendingCheckpoint;
+      checkpointFeedback.value = '';
+      selectedOptions.value = [];
+      answerText.value = '';
+      checkpointSubmitting.value = false;
+    } else {
+      checkpoint.value = null;
+    }
+    if (Array.isArray(detail.knowledgePoints) && detail.knowledgePoints.length) {
+      knowledgePoints.value = detail.knowledgePoints;
+    }
+    clearInflight(s.sessionId);
+    typing.value = false;
+    streamingBubbleIndex.value = -1;
+    scrollDown();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function stopGeneration() {
@@ -3123,12 +3199,22 @@ async function doSend(text: string, allowStaleRetry = true, skipUserPush = false
     if ((e as { cancelled?: boolean })?.cancelled || stopRequested && !turnTimedOut) return false;
     // 流式气泡可能已有部分内容：移除后展示统一失败气泡
     if (streamingBubbleIndex.value >= 0) msgs.value.splice(streamingBubbleIndex.value, 1);
+    const raw = e as any;
+    const status = Number(raw?.response?.status || 0);
+    /* 后台先落库、前端先失败（流断开/看门狗/409 BUSY）：先按数据库对账。
+       对上了就重建消息区，不再让用户看到“失败”再自己刷新。 */
+    if (!stopRequested || turnTimedOut) {
+      if (status === 409) await new Promise((resolve) => window.setTimeout(resolve, 1500));
+      if (await reconcileFromServer()) {
+        toast.info('已同步后台已完成的回复');
+        return true;
+      }
+    }
     if ((e as { turnTimedOut?: boolean })?.turnTimedOut) {
       pushMsg({ role: 'ai', text: '回复超时，已停止等待。你可以点重试或直接继续输入。', time: nowTime(), failed: true });
       return false;
     }
     // 陈旧 revision（多标签页/刷新竞态）：同步最新 revision 后重发一次，避免重试死循环
-    const raw = e as any;
     const staleCode = raw?.response?.data?.error?.code || raw?.response?.data?.error || raw?.code || '';
     if (String(staleCode).includes('TEACHING_SESSION_STALE') && session.value && allowStaleRetry) {
       try {
@@ -3693,6 +3779,8 @@ function onVisibilityChange() {
         } catch (resumeError) {
           await recoverSession(sid);
         }
+        // 回到前台：若后台在本标签不可见期间已落库了新回复/检查点，按数据库补拉一次
+        if (await reconcileFromServer()) toast.info('已补拉后台已完成的回复');
       }
     } catch {
       // pause 失败不致命：会话仍可交互，下次 visible 时由 resume/恢复逻辑兜底
