@@ -2,10 +2,13 @@
   <aside
     id="exec-detail-drawer"
     class="exec-drawer"
-    role="region"
-    :aria-label="`执行详情：${log.agent}`"
   >
-    <div class="exec-drawer__panel" tabindex="-1">
+    <div
+      class="exec-drawer__panel"
+      tabindex="-1"
+      role="region"
+      :aria-label="`执行详情：${log.agent}`"
+    >
       <header class="exec-drawer__head">
         <div class="exec-drawer__heading">
           <div class="exec-drawer__eyebrow">
