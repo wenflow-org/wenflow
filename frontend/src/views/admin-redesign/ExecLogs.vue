@@ -346,7 +346,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch, type ComponentPublicInstance } from 'vue'
 import { Copy, Filter } from 'lucide-vue-next'
 import { useEscape } from './useEscape'
 import { useRoute, useRouter } from 'vue-router'
@@ -530,6 +530,37 @@ function openLog(id: string) {
 function closeDetail() {
   openId.value = ''
 }
+
+/**
+ * 抽屉焦点管理（2026-12-01 P2）：
+ * - 打开时记录触发元素并聚焦 `.exec-drawer__panel`（容器 tabindex=-1）；
+ * - 关闭（含 Esc）后焦点回到触发元素；
+ * - 不做焦点陷阱：抽屉是无遮罩侧栏，列表行的 ↑/↓ 切条仍可共存。
+ */
+const detailDrawerRef = ref<ComponentPublicInstance | null>(null)
+let detailTriggerEl: HTMLElement | null = null
+watch(openId, async (id, previousId) => {
+  if (id) {
+    // 抽屉开着时点另一行「详情」也要把回焦目标换成新触发元素（不是首次打开时的旧按钮）；
+    // 若焦点已经在抽屉内，保留原触发元素，避免关闭后回焦到即将卸载的节点。
+    const active = document.activeElement
+    const drawerRoot = detailDrawerRef.value?.$el
+    if (active instanceof HTMLElement && !(drawerRoot instanceof HTMLElement && drawerRoot.contains(active))) {
+      detailTriggerEl = active
+    }
+    if (previousId) return
+    await nextTick()
+    const root = detailDrawerRef.value?.$el
+    const panel = root instanceof HTMLElement
+      ? root.querySelector<HTMLElement>('.exec-drawer__panel')
+      : null
+    panel?.focus({ preventScroll: true })
+    return
+  }
+  const target = detailTriggerEl
+  detailTriggerEl = null
+  if (target && document.contains(target)) target.focus({ preventScroll: true })
+})
 /** 行点击同时把焦点留在行上，随后 ↑/↓ 才能连续切条 */
 function openRow(e: MouseEvent, id: string) {
   openLog(id)

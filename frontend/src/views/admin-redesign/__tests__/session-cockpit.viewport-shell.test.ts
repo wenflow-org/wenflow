@@ -96,6 +96,15 @@ describe('B 端材质与去重复（2026-12-01 第二轮）', () => {
   })
 })
 
+describe('路径头信息收敛（2026-12-01）', () => {
+  it('路径卡头不再复读难度/体量/里程碑/截止，截止原文落到目标页', () => {
+    expect(cockpitTemplate).not.toContain('pathHeadMeta')
+    expect(cockpitTemplate).not.toContain('pathDeadlineTitle')
+    expect(cockpitTemplate).toContain('截止 目标对话原文')
+    expect(COCKPIT).not.toContain('buildPathDetailMeta')
+  })
+})
+
 describe('路径阶段全部折叠', () => {
   it('面板提供「全部折叠 / 展开全部」开关', () => {
     expect(PATH_PANEL).toContain('class="pd-toolbar"')

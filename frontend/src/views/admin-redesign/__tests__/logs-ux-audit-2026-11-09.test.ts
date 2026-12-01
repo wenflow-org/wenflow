@@ -144,14 +144,17 @@ async function mountAudit() {
   return w;
 }
 
-async function mountExec() {
+async function mountExec(options: { attachTo?: HTMLElement } = {}) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/admin/:page?', component: { template: '<div />' } }]
   });
   await router.push('/admin/execution-logs');
   await router.isReady();
-  const w = mount(ExecLogs, { global: { plugins: [router] } });
+  const w = mount(ExecLogs, {
+    global: { plugins: [router] },
+    ...(options.attachTo ? { attachTo: options.attachTo } : {})
+  });
   await flushPromises();
   await flushPromises();
   return w;
@@ -487,6 +490,37 @@ describe('D. 详情入口：AuditLogs 带「详情」表头 + 行内按钮；Exe
     await nextTick();
     expect(w.find('#exec-detail-drawer').exists()).toBe(true);
     w.unmount();
+  });
+
+  it('ExecLogs：抽屉打开聚焦面板，Esc 关闭后焦点回到触发按钮', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const w = await mountExec({ attachTo: host });
+    await nextTick();
+
+    const trigger = w.findAll('button.mk-link').find((b) => b.text() === '详情');
+    expect(trigger?.exists()).toBe(true);
+    const triggerEl = trigger!.element as HTMLButtonElement;
+    triggerEl.focus();
+    expect(document.activeElement).toBe(triggerEl);
+
+    await trigger!.trigger('click');
+    await flushPromises();
+    await nextTick();
+
+    const drawer = w.find('#exec-detail-drawer');
+    expect(drawer.exists()).toBe(true);
+    // 焦点应落在抽屉面板容器（tabindex=-1），不是留在背景按钮上
+    expect(document.activeElement).toBe(drawer.find('.exec-drawer__panel').element);
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await flushPromises();
+    await nextTick();
+
+    expect(w.find('#exec-detail-drawer').exists()).toBe(false);
+    expect(document.activeElement).toBe(triggerEl);
+    w.unmount();
+    host.remove();
   });
 
   it('详情不再占表格行：骨架列数保留，行内详情行与 colspan 一并退役', () => {
