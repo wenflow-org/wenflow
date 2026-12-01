@@ -500,31 +500,36 @@ export async function processStudentMessage(
       .join('\n') || null;
   }
 
-  // 独立锚题探针（Q13/B4）：只在"本轮会出检查点"时才可能投放（复用检查点槽位，纪律 3）。
-  // 目标由代码选定后注入本轮提示词（buildTeachingTurnInput → controls.anchorProbe），
-  // 并在落库 pendingCheckpoint 时打上 purpose='anchor'（见下方检查点产生分支）。
-  const anchorTarget = await resolveAnchorProbeTarget({
-    userId: session.userId,
-    teachingState: previousTeachingState,
-    emitCheckpoint: phaseView ? phaseView.emitCheckpoint : shouldEmitCheckpoint(session, previousTeachingState),
-    learnerProjection: context.learnerProjection,
-    // Q8 数据供给：全量已掌握 lastSeenAt（不被 recentConceptLedger 12 条截断）
-    masteredLastSeenAt: context.anchorMasteredLastSeenAt,
-    messageCount: updatedMessages.length,
-    now: simulatedNowOr(),
-  });
-  // 断线续讲（resume-continue）本轮无学生新输入，session-resumed 是驱动"自然接续"的唯一信号。
-  // 该事件必须在 buildTeachingTurnInput **之前**并入本轮可见事件——否则模型只从上一轮持久化的
-  // classroomEventHistory 派生 recentEvents，本轮提示词里根本不存在（issue #165）；回合结束后再
-  // 以同一对象 push 落库，保证本轮所见与下一轮历史逐字节一致。
+  const previousLinkReadCount = Number(sessionArtifacts.linkReadCount || 0);
+  const linkPlan = planStudentLinkRead(message, sessionArtifacts, previousLinkReadCount);
+  if (linkPlan.action === 'read') {
+    emitSupplementProgress('reading-link', linkPlan.url);
+  }
+  const [anchorTarget, precheck, studentLinkOutcome] = await Promise.all([
+    resolveAnchorProbeTarget({
+      userId: session.userId,
+      teachingState: previousTeachingState,
+      emitCheckpoint: phaseView ? phaseView.emitCheckpoint : shouldEmitCheckpoint(session, previousTeachingState),
+      learnerProjection: context.learnerProjection,
+      masteredLastSeenAt: context.anchorMasteredLastSeenAt,
+      messageCount: updatedMessages.length,
+      now: simulatedNowOr(),
+    }),
+    resolveTeachingPrecheckForTurn({
+      messages: updatedMessages,
+      taskTitle: context.taskTitle,
+      taskDescription: context.taskDescription,
+    }),
+    linkPlan.action === 'read'
+      ? readStudentLink(session.userId, linkPlan.url)
+      : Promise.resolve(null),
+  ]);
   const resumedEvent = isResumeContinue
     ? buildClassroomEvent('session-resumed', '学生刚刚恢复本课堂会话，无新输入', {
         instruction: '自然地接续上一轮的教学推进：先一句话承接上次进度，再继续当前焦点知识点。不要询问"你想做什么/从哪继续"，不要重新自我介绍或重复开场。',
       })
     : null;
 
-  // 给老师的正确答案文本（2026-11-26）：只在不会泄题的时点给——答对时，或这道题的重答次数已用完时。
-  // 还能重答时不给：否则「先给一条线索、请他在卡片上再答一次」会变成照抄答案。
   const submittedCheckpointAttempts = submittedCheckpoint
     ? previousCheckpointRows.filter((row: any) => row?.checkpointId === submittedCheckpoint.id).length + 1
     : 0;
@@ -532,13 +537,6 @@ export async function processStudentMessage(
   const exitTicketCorrectAnswer = exitTicketTurn.graded
     ? describeCorrectAnswer(exitTicketHistory[exitTicketHistory.length - 1])
     : null;
-  /* 课堂前置路由（TEACHING_PRECHECK_DECISION=1 时启用）：断线续讲无新学生消息不跑；
-     任何失败返回 null，行为与未接入时一致。 */
-  const precheck = await resolveTeachingPrecheckForTurn({
-    messages: updatedMessages,
-    taskTitle: context.taskTitle,
-    taskDescription: context.taskDescription,
-  });
   const turnInput = await buildTeachingTurnInput({
     ...session,
     // 断线续讲：把 session-resumed 追加进本轮可见事件（非续讲回合不带该键，行为不变）。
@@ -655,34 +653,27 @@ export async function processStudentMessage(
   let studentLinkPayload: { url: string; title: string; excerpt: string } | null = null;
   let studentLinkStatus: { status: string; url: string } | null = null;
   let studentLinkReadAttempted = false;
-  {
-    const previousLinkReadCount = Number(sessionArtifacts.linkReadCount || 0);
-    const plan = planStudentLinkRead(message, sessionArtifacts, previousLinkReadCount);
-    if (plan.action === 'read') {
-      emitSupplementProgress('reading-link', plan.url);
-      studentLinkReadAttempted = true;
-      const outcome = await readStudentLink(session.userId, plan.url);
-      if (outcome.ok && outcome.excerpt) {
-        studentLinkPayload = { url: outcome.url, title: outcome.title || '学生发来的链接', excerpt: outcome.excerpt };
-        logger.info('[AITeaching] 学生链接已读取并注入本轮', {
-          sessionId,
-          url: outcome.url,
-          durationMs: outcome.durationMs,
-          chars: outcome.excerpt.length,
-        });
-      } else {
-        studentLinkStatus = { status: outcome.code || 'unreadable', url: plan.url };
-        logger.info('[AITeaching] 学生链接读取失败，注入降级提示', {
-          sessionId,
-          url: plan.url,
-          code: outcome.code,
-          durationMs: outcome.durationMs,
-        });
-      }
-    } else if (plan.action === 'skip' && (plan.reason === 'closed-book' || plan.reason === 'unsafe-url') && plan.url) {
-      // 不抓但必须「看见」：注入 linkStatus 让老师明确说明（闭卷 → 请学生贴正文；可疑地址 → 同样引导贴正文，不提内部词）
-      studentLinkStatus = { status: plan.reason === 'closed-book' ? 'closed-mode' : 'unsafe', url: plan.url };
+  if (linkPlan.action === 'read' && studentLinkOutcome) {
+    studentLinkReadAttempted = true;
+    if (studentLinkOutcome.ok && studentLinkOutcome.excerpt) {
+      studentLinkPayload = { url: studentLinkOutcome.url, title: studentLinkOutcome.title || '学生发来的链接', excerpt: studentLinkOutcome.excerpt };
+      logger.info('[AITeaching] 学生链接已读取并注入本轮', {
+        sessionId,
+        url: studentLinkOutcome.url,
+        durationMs: studentLinkOutcome.durationMs,
+        chars: studentLinkOutcome.excerpt.length,
+      });
+    } else {
+      studentLinkStatus = { status: studentLinkOutcome.code || 'unreadable', url: linkPlan.url };
+      logger.info('[AITeaching] 学生链接读取失败，注入降级提示', {
+        sessionId,
+        url: linkPlan.url,
+        code: studentLinkOutcome.code,
+        durationMs: studentLinkOutcome.durationMs,
+      });
     }
+  } else if (linkPlan.action === 'skip' && (linkPlan.reason === 'closed-book' || linkPlan.reason === 'unsafe-url') && linkPlan.url) {
+    studentLinkStatus = { status: linkPlan.reason === 'closed-book' ? 'closed-mode' : 'unsafe', url: linkPlan.url };
   }
   if (studentLinkPayload) {
     (turnInput.scenario as Record<string, unknown>).studentLinkMaterial = studentLinkPayload;

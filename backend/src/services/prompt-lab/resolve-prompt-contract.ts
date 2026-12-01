@@ -10,6 +10,11 @@ import type { RuntimeContract } from './runtime-contract';
 
 // __dirname 锚定（收尾批 C8）：原 cwd 相对路径隐含 cwd=backend/，换 cwd 启动即断
 const MANIFESTS_DIR = path.resolve(__dirname, '../../../../prompts/manifests');
+const promptManifestParsedCache = new Map<string, Record<string, unknown> | null>();
+
+export function resetPromptContractCache(): void {
+  promptManifestParsedCache.clear();
+}
 
 function toSkillId(agentId: string): string {
   return String(agentId || '').replace(/^skill:/, '').trim();
@@ -102,9 +107,21 @@ export async function resolvePromptContract(
   const archetype = options.archetype || '';
   const filePath = path.join(MANIFESTS_DIR, `${skillId}.yaml`);
 
-  try {
-    const raw = await fs.readFile(filePath, 'utf-8');
-    const parsed = (yaml.load(raw) || {}) as Record<string, unknown>;
+  let parsed: Record<string, unknown> | null | undefined = promptManifestParsedCache.get(skillId);
+  if (parsed === undefined) {
+    try {
+      const raw = await fs.readFile(filePath, 'utf-8');
+      parsed = (yaml.load(raw) || {}) as Record<string, unknown>;
+      promptManifestParsedCache.set(skillId, parsed);
+    } catch (error: any) {
+      if (error?.code !== 'ENOENT') {
+        console.warn(`[resolvePromptContract] failed for ${skillId}:`, error?.message || error);
+      }
+      promptManifestParsedCache.set(skillId, null);
+      parsed = null;
+    }
+  }
+  if (parsed) {
     const manifestArchetype =
       typeof parsed.archetype === 'string' && parsed.archetype.trim()
         ? parsed.archetype.trim()
@@ -118,21 +135,16 @@ export async function resolvePromptContract(
         runtimeContract: options.runtimeContract ?? null,
       }),
     };
-  } catch (error: any) {
-    if (error?.code !== 'ENOENT') {
-      // 坏 yaml 时回退默认，避免调用链整页挂掉
-      console.warn(`[resolvePromptContract] failed for ${skillId}:`, error?.message || error);
-    }
-    return {
-      skillId,
-      source: 'default',
-      contract: buildDefaultSkillPromptContract({
-        skillId,
-        archetype,
-        runtimeContract: options.runtimeContract ?? null,
-      }),
-    };
   }
+  return {
+    skillId,
+    source: 'default',
+    contract: buildDefaultSkillPromptContract({
+      skillId,
+      archetype,
+      runtimeContract: options.runtimeContract ?? null,
+    }),
+  };
 }
 
 export async function resolvePromptContractsForAgents(

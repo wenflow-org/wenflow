@@ -9,6 +9,11 @@ import {
 
 // __dirname 锚定（收尾批 C8）：原 cwd 相对路径隐含 cwd=backend/，换 cwd 启动即断
 const MANIFESTS_DIR = path.resolve(__dirname, '../../../../prompts/manifests');
+const runtimeContractCache = new Map<string, { contract: RuntimeContract; source: 'manifest' | 'default'; skillId: string }>();
+
+export function resetRuntimeContractCache(): void {
+  runtimeContractCache.clear();
+}
 
 function toSkillId(agentId: string): string {
   return String(agentId || '').replace(/^skill:/, '').trim();
@@ -92,6 +97,9 @@ export async function resolveRuntimeContract(
 ): Promise<{ contract: RuntimeContract; source: 'manifest' | 'default'; skillId: string }> {
   const skillId = toSkillId(agentId);
   const archetype = options.archetype || '';
+  const cacheKey = `${skillId}::${archetype}`;
+  const cached = runtimeContractCache.get(cacheKey);
+  if (cached) return cached;
   const filePath = path.join(MANIFESTS_DIR, `${skillId}.yaml`);
 
   try {
@@ -101,24 +109,28 @@ export async function resolveRuntimeContract(
       typeof parsed.archetype === 'string' && parsed.archetype.trim()
         ? parsed.archetype.trim()
         : archetype;
-    return {
+    const resolved = {
       skillId,
-      source: 'manifest',
+      source: 'manifest' as const,
       contract: normalizeRuntimeContract(parsed.runtimeContract, {
         skillId,
         archetype: manifestArchetype,
       }),
     };
+    runtimeContractCache.set(cacheKey, resolved);
+    return resolved;
   } catch (error: any) {
     if (error?.code !== 'ENOENT') {
       // 坏 yaml 时回退默认，避免 overview 整页挂掉
       console.warn(`[resolveRuntimeContract] failed for ${skillId}:`, error?.message || error);
     }
-    return {
+    const resolved = {
       skillId,
-      source: 'default',
+      source: 'default' as const,
       contract: buildDefaultRuntimeContract(skillId, archetype),
     };
+    runtimeContractCache.set(cacheKey, resolved);
+    return resolved;
   }
 }
 
