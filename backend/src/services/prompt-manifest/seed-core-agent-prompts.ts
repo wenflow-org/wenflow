@@ -353,10 +353,22 @@ function stableStringifyForCompare(value: unknown): string {
  * metadata 是契约快照（JSON 字符串）。键序可能因写入路径不同而漂移，
  * 结构化比较避免误报；无法解析时按原文比较，宁可触发同步也不放过漂移。
  */
+// 启动 sync 的相等性判断只看「内容 + 契约」，不看审计/格式快照：
+// - coreSnapshot 是回滚用的原文副本，内容一致性已由 systemPrompt + coreHash 覆盖；
+// - developerApproval 是发布审计元数据，seed 侧无法从 yaml 还原。
+// 若把这两项算进比较，管理员回滚/晋级后重启会因 metadata 差异再生成一个 system-sync 版本，
+// 悄悄把刚回滚的 ACTIVE 行归档（内容仍是回滚后的，但版本指针被顶掉）。
+const SYNC_METADATA_IGNORED_KEYS = new Set(['coreSnapshot', 'developerApproval']);
+
 function normalizeMetadataForCompare(value: string | null | undefined): string {
   if (!value) return '';
   try {
-    return stableStringifyForCompare(JSON.parse(value));
+    const parsed = JSON.parse(value) as { promptLab?: Record<string, unknown> };
+    const promptLab = parsed?.promptLab;
+    if (promptLab && typeof promptLab === 'object' && !Array.isArray(promptLab)) {
+      for (const key of SYNC_METADATA_IGNORED_KEYS) delete promptLab[key];
+    }
+    return stableStringifyForCompare(parsed);
   } catch {
     return value;
   }

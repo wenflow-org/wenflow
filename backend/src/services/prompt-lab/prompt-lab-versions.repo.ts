@@ -65,19 +65,24 @@ export function findActivePromptBrief(agentId: string) {
   });
 }
 
-/** 回滚/晋级翻转：除目标版本外其余**基线**ACTIVE 置 ARCHIVED（A/B 变体行不受影响，继续服役） */
-export function archiveOtherActivePrompts(agentId: string, keepId: string) {
-  return systemPrisma.agent_prompts.updateMany({
-    where: { agentId, status: 'ACTIVE', variant: null, id: { not: keepId } },
+/**
+ * 回滚翻转（单事务）：目标版本置 ACTIVE 且以**基线**身份生效（变体行回滚 = 晋级语义，
+ * variant/trafficWeight 一并清空），其余基线 ACTIVE 置 ARCHIVED（A/B 变体行继续服役）。
+ *
+ * 2026-12-01：归档与激活必须在同一事务内完成。拆成两次独立写时，若激活失败会留下
+ * 「没有任何 ACTIVE 基线」的半状态——文件侧已回写、DB 侧无生效版本，只能等重启 sync 修复。
+ */
+export async function flipActivePromptToVersionTx(
+  tx: SystemTransactionClient,
+  agentId: string,
+  targetId: string
+): Promise<void> {
+  await tx.agent_prompts.updateMany({
+    where: { agentId, status: 'ACTIVE', variant: null, id: { not: targetId } },
     data: { status: 'ARCHIVED', updatedAt: new Date() },
   });
-}
-
-/** 回滚翻转：激活目标版本并确保它以**基线**身份生效——若目标是实验臂（变体行），
- *  variant/trafficWeight 一并清空（回滚到变体行 = 晋级语义），否则它会被继续当 arm 分流。 */
-export function activateAgentPrompt(id: string) {
-  return systemPrisma.agent_prompts.update({
-    where: { id },
+  await tx.agent_prompts.update({
+    where: { id: targetId },
     data: { status: 'ACTIVE', variant: null, trafficWeight: null, updatedAt: new Date() },
   });
 }

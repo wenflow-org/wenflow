@@ -39,8 +39,7 @@ import {
   listCoreVersionHistory,
   findPromptVersionRow,
   findActivePromptBrief,
-  archiveOtherActivePrompts,
-  activateAgentPrompt,
+  flipActivePromptToVersionTx,
   listActivePromptRows,
 } from '../services/prompt-lab/prompt-lab-versions.repo';
 import { assertValidSkillId, loadManifest, writeManifest } from '../services/prompt-lab/manifest';
@@ -200,8 +199,9 @@ router.post('/compile-core', async (req, res) => {
 /**
  * POST /api/prompt-lab/publish-core
  * v4：核心文件 → 确定性编译 → 守门检查 → 发布
- * 顺序（H1 原子性）：① 全部校验（含 manifest/哈希预检）→ ② 同一事务内 DB create + 旧 ACTIVE 归档 → ③ 最后写文件（temp + rename 原子替换）
+ * 顺序（H1 原子性）：① 全部校验（含 manifest/哈希预检）→ ② core.yaml 回写 coreVersion（SSOT 先落）→ ③ 同一事务内 DB create + 旧 ACTIVE 归档
  * 说明：v4 产物为确定性渲染，不经 compilePrompt LLM 改写；不回写 skill_model_configs（路由配置不动）
+ * 2026-12-01：产物层删除后不再写 md；② 失败即整体阻断，避免 DB 版本号领先 SSOT。
  */
 router.post('/publish-core', async (req, res) => {
   try {
@@ -340,6 +340,17 @@ router.post('/publish-core', async (req, res) => {
         }
       }
 
+      // 2026-12-01：SSOT 回写（core.yaml 的 coreVersion）放在 DB 提交之前。
+      // 若反过来（DB 已 ACTIVE、yaml 回写失败），DB 的核心版本号会领先 SSOT，
+      // 重启 sync 会因 metadata 版本差再生成一个 system-sync 版本；这里先写文件，
+      // 失败则整体阻断、数据库一个字节都不写，保持「文件 = 真源」。
+      if (!asVariant && !writeCoreVersionToCoreFile(skillId, compiled.coreVersion)) {
+        return res.status(500).json({
+          error: 'coreVersion 回写 core.yaml 失败，已阻断发布（未写入数据库）',
+          code: 'CORE_YAML_WRITE_FAILED',
+        });
+      }
+
       const { promptId, newVersion } = await withSystemTransaction(async (tx) => {
         const latest = await tx.agent_prompts.findFirst({
           where: { agentId },
@@ -400,16 +411,7 @@ router.post('/publish-core', async (req, res) => {
       });
 
       // 2026-12-01（第二步）：编译产物层已删除，发布只回写 SSOT —— core.yaml 的 coreVersion。
-      // 变体发布不动 SSOT（晋级时才写回）。
-      if (!asVariant) {
-        const wroteVersion = writeCoreVersionToCoreFile(skillId, compiled.coreVersion);
-        if (!wroteVersion) {
-          logger.warn('[prompt-lab] coreVersion 回写 core.yaml 失败（DB 已发布，yaml 待手工同步）', {
-            skillId,
-            coreVersion: compiled.coreVersion,
-          });
-        }
-      }
+      // 变体发布不动 SSOT（晋级时才写回）。回写在 DB 事务之前完成（见上）。
 
       try {
         promptCache.clearAgentCache(agentId);
@@ -738,21 +740,43 @@ router.post('/core/:skillId/rollback', async (req, res) => {
 
     // 1) SSOT 回写：恢复 core.yaml（快照原文），并把版本号对齐到目标版本；产物层已删除，不再重建 skill.md。
     const corePath = path.join(CORE_FILES_DIR, `${skillId}.yaml`);
+    let coreBackupPath: string | null = null;
     try {
       const backupsDir = path.join(BACKUPS_DIR, skillId);
       await fs.mkdir(backupsDir, { recursive: true });
       const ts = new Date().toISOString().replace(/[:.]/g, '-');
-      await fs.copyFile(corePath, path.join(backupsDir, `core-${ts}.yaml`));
-    } catch { /* 备份失败不阻塞 */ }
+      coreBackupPath = path.join(backupsDir, `core-${ts}.yaml`);
+      await fs.copyFile(corePath, coreBackupPath);
+    } catch { /* 备份失败不阻塞（DB 翻转失败时无法回补文件，仅记告警） */ }
     // #11：回滚沿用既有文件 EOL，避免写回 LF 造成「git diff 空、git status M」的行尾噪音
     await writeTextPreservingEol(corePath, snapshot.raw);
     if (typeof target.coreVersion === 'number') {
       writeCoreVersionToCoreFile(skillId, target.coreVersion);
     }
 
-    // 2) ACTIVE 翻转（其余置 ARCHIVED）
-    await archiveOtherActivePrompts(agentId, target.id);
-    await activateAgentPrompt(target.id);
+    // 2) ACTIVE 翻转（同事务：归档旧基线 + 激活目标，避免留下「无 ACTIVE」半状态）
+    // 文件已先写回；若 DB 翻转失败，必须把文件恢复成回滚前内容，否则重启 sync
+    // 会把这次「半回滚」当成新真源悄悄生效（文件与 DB 分叉）。
+    try {
+      await withSystemTransaction(async (tx) => {
+        await flipActivePromptToVersionTx(tx, agentId, target.id);
+      });
+    } catch (error) {
+      if (coreBackupPath) {
+        try {
+          await fs.copyFile(coreBackupPath, corePath);
+        } catch (restoreError) {
+          logger.error('[prompt-lab] 回滚 DB 翻转失败，且 core.yaml 恢复失败——文件与 DB 已分叉', {
+            skillId,
+            coreBackupPath,
+            error: (restoreError as Error).message,
+          });
+        }
+      } else {
+        logger.error('[prompt-lab] 回滚 DB 翻转失败，且没有可用的 core.yaml 备份——文件与 DB 已分叉', { skillId });
+      }
+      throw error;
+    }
 
     // 3) 缓存清理
     try {

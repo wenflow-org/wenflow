@@ -557,11 +557,22 @@ export function writeCoreVersionToCoreFile(skillId: string, version: number, dir
     if (base < 0) return false;
     lines.splice(base + 1, 0, `coreVersion: ${version}${withCr(lines[base])}`);
   }
+  // 原子替换：先写同目录临时文件再 rename，避免进程中断把 SSOT 截断成半截 yaml。
+  // Windows 上 rename 覆盖偶发 EPERM（杀软/句柄占用）时回退为直接写，保持旧行为可用。
+  const content = lines.join('\n');
+  const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
   try {
-    fs.writeFileSync(filePath, lines.join('\n'), 'utf-8');
+    fs.writeFileSync(tmpPath, content, 'utf-8');
+    fs.renameSync(tmpPath, filePath);
     return true;
   } catch {
-    return false;
+    try { fs.rmSync(tmpPath, { force: true }); } catch { /* ignore */ }
+    try {
+      fs.writeFileSync(filePath, content, 'utf-8');
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
 
