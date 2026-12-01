@@ -26,11 +26,22 @@ jest.mock('../../apiConfig.service', () => ({
   default: { getConfig: jest.fn(async () => ({ apiUrl: '', apiKey: '' })) },
 }))
 
+jest.mock('../../plugin-providers.service', () => ({
+  readPluginChannelOrder: jest.fn(() => ['startlux']),
+  readPluginProviderField: jest.fn((_plugin: string, _provider: string, key: string) => {
+    if (key === 'url') return 'https://legacy.example/v1/systemone'
+    if (key === 'model') return 'legacy-decision-model'
+    return ''
+  }),
+  readPluginProviderSecret: jest.fn(() => 'legacy-key'),
+}))
+
 import systemPrisma from '../../../config/system-database'
 import apiConfigService from '../../apiConfig.service'
-import { setProviderSecret } from '../../provider-secrets.service'
+import { resolveProviderApiKey, setProviderSecret } from '../../provider-secrets.service'
 import {
   getInfraModelsView,
+  migrateDecisionConfigFromPlugin,
   saveInfraModels,
   resetInfraModelConfigCacheForTests,
 } from '../infra-config.service'
@@ -40,6 +51,7 @@ const settings = systemPrisma.platform_settings as unknown as {
   upsert: jest.Mock
 }
 const getPlatformConfigMock = apiConfigService.getConfig as unknown as jest.Mock
+const resolveProviderApiKeyMock = resolveProviderApiKey as unknown as jest.Mock
 
 describe('saveInfraModels 部分配置', () => {
   const envSnapshot = { ...process.env }
@@ -87,6 +99,58 @@ describe('saveInfraModels 部分配置', () => {
     expect(persisted.embedding.endpoint).toBe('')
   })
 
+  it('只提交 decision：密钥按 provider 落库，required 仍只约束必需项', async () => {
+    await expect(saveInfraModels({
+      decision: {
+        provider: 'startlux',
+        endpoint: 'https://decision.startlux.com/v1/systemone',
+        model: 'startlux-decision-4b-autothink',
+        models: ['startlux-decision-4b-autothink'],
+        apiKey: 'decision-key',
+      },
+    })).resolves.toBeTruthy()
+
+    expect(setProviderSecret).toHaveBeenCalledWith(
+      'infra-decision:startlux',
+      'decision-key',
+      'STARTLUX_DECISION_API_KEY',
+    )
+    const persisted = JSON.parse(settings.upsert.mock.calls[0][0].update.value)
+    expect(persisted.decision).toMatchObject({
+      provider: 'startlux',
+      connectionMode: 'own',
+      endpoint: 'https://decision.startlux.com/v1/systemone',
+      model: 'startlux-decision-4b-autothink',
+      apiKeyEnv: 'STARTLUX_DECISION_API_KEY',
+      batchSize: null,
+      dimensions: null,
+    })
+    expect(persisted.required).toBe(true)
+  })
+
+  it('切到自建 decision：connectionMode 强制 own，鉴权方式与密钥环境名一起落库', async () => {
+    await saveInfraModels({
+      decision: {
+        provider: 'custom',
+        endpoint: 'http://127.0.0.1:9000/v1/systemone',
+        model: '',
+        models: [],
+        authStyle: 'header',
+      },
+    })
+
+    const persisted = JSON.parse(settings.upsert.mock.calls[0][0].update.value)
+    expect(persisted.decision).toMatchObject({
+      provider: 'custom',
+      connectionMode: 'own',
+      endpoint: 'http://127.0.0.1:9000/v1/systemone',
+      apiKeyEnv: 'DECISION_CUSTOM_API_KEY',
+      authStyle: 'header',
+      model: '',
+      models: [],
+    })
+  })
+
   it('inherit 模式允许不填服务地址，并原样落库', async () => {
     await expect(saveInfraModels({
       embedding: {
@@ -99,6 +163,55 @@ describe('saveInfraModels 部分配置', () => {
     expect(persisted.embedding.connectionMode).toBe('inherit')
     expect(persisted.embedding.endpoint).toBe('')
     expect(persisted.embedding.model).toBe('BAAI/bge-m3')
+  })
+
+  it('迁移旧 decision 插件配置：只复制已落库密钥，不把环境变量写进 DB', async () => {
+    resolveProviderApiKeyMock.mockResolvedValueOnce({
+      apiKey: 'legacy-db-key',
+      source: 'db',
+    })
+
+    await migrateDecisionConfigFromPlugin()
+
+    const persisted = JSON.parse(settings.upsert.mock.calls[0][0].update.value)
+    expect(persisted.decision).toMatchObject({
+      provider: 'startlux',
+      endpoint: 'https://legacy.example/v1/systemone',
+      model: 'legacy-decision-model',
+      models: ['legacy-decision-model'],
+      apiKeyEnv: 'STARTLUX_DECISION_API_KEY',
+    })
+    expect(setProviderSecret).toHaveBeenCalledWith(
+      'infra-decision:startlux',
+      'legacy-db-key',
+      'STARTLUX_DECISION_API_KEY',
+    )
+  })
+
+  it('迁移幂等：已有 decision 时不再覆盖，也不重复复制密钥', async () => {
+    settings.findUnique.mockResolvedValue({
+      value: JSON.stringify({
+        decision: {
+          provider: 'custom',
+          connectionMode: 'own',
+          endpoint: 'http://127.0.0.1:9000/v1/systemone',
+          model: '',
+          models: [],
+          labels: {},
+          apiKeyEnv: 'DECISION_CUSTOM_API_KEY',
+          timeoutMs: 8000,
+          batchSize: null,
+          dimensions: null,
+          authStyle: 'bearer',
+        },
+        required: true,
+      }),
+    })
+
+    await migrateDecisionConfigFromPlugin()
+
+    expect(settings.upsert).not.toHaveBeenCalled()
+    expect(setProviderSecret).not.toHaveBeenCalled()
   })
 
   it('inherit 模式：端点按平台 base URL 推导，密钥用平台连接', async () => {

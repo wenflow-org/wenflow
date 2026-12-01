@@ -20,6 +20,8 @@
  */
 import crypto from 'crypto';
 import { logger } from '../../utils/logger';
+import { getInfraModelConfigSync } from '../embedding/infra-config.service';
+import { gateVerdict, recordGateTelemetry } from '../gates';
 import type { MaterialRecord } from './material-store';
 import { materialSelectionText } from './material-selection.service';
 
@@ -67,9 +69,12 @@ function isDisabled(): boolean {
 }
 
 function rerankEndpoint(): { url: string; key: string; model: string } | null {
-  const url = (process.env.RERANK_API_URL || '').trim();
-  const key = (process.env.RERANK_API_KEY || process.env.EMBEDDING_API_KEY || '').trim();
-  const model = (process.env.RERANK_MODEL || 'BAAI/bge-reranker-v2-m3').trim();
+  // 2026-12-01：管理端的 `infraModels.rerank` 才是运行时真源，环境变量只作首次部署/兜底。
+  // 此前这里直接读 RERANK_API_URL，导致「管理端配好了、注入闸门仍走旧 env」的静默漂移。
+  const runtime = getInfraModelConfigSync().rerank;
+  const url = (runtime.endpoint || process.env.RERANK_API_URL || '').trim();
+  const key = (runtime.apiKey || process.env.RERANK_API_KEY || process.env.EMBEDDING_API_KEY || '').trim();
+  const model = (runtime.model || process.env.RERANK_MODEL || 'BAAI/bge-reranker-v2-m3').trim();
   if (!url || !key) return null;
   return { url, key, model };
 }
@@ -170,14 +175,33 @@ export async function applyMaterialRerankGate(
   options: MaterialRerankGateOptions
 ): Promise<MaterialRerankGateResult> {
   const records = options.records || [];
-  const empty = (reason: MaterialRerankGateReason): MaterialRerankGateResult => ({
-    kept: records,
-    dropped: [],
-    applied: false,
-    reason,
-    scores: {},
-    threshold: readGateThreshold(),
-  });
+  const telemetry = (
+    action: 'pass' | 'drop',
+    reason: string,
+    extra: { fallback?: 'disabled' | 'not-configured' | 'timeout' | 'error'; confidence?: number } = {},
+  ) => {
+    recordGateTelemetry(gateVerdict({
+      gate: 'material-rerank',
+      action,
+      confidence: extra.confidence ?? (extra.fallback ? 0 : 1),
+      reason,
+      ...(extra.fallback ? { fallback: extra.fallback } : {}),
+      evidence: { records: records.length },
+    }), { log: 'anomaly' });
+  };
+  const empty = (reason: MaterialRerankGateReason): MaterialRerankGateResult => {
+    telemetry('pass', reason, {
+      fallback: reason === 'disabled' ? 'disabled' : reason === 'not-configured' ? 'not-configured' : undefined,
+    });
+    return {
+      kept: records,
+      dropped: [],
+      applied: false,
+      reason,
+      scores: {},
+      threshold: readGateThreshold(),
+    };
+  };
   if (isDisabled()) return empty('disabled');
   if (!rerankEndpoint()) return empty('not-configured');
   if (records.length <= 1 || !String(options.query || '').trim()) return empty('insufficient');
@@ -192,6 +216,10 @@ export async function applyMaterialRerankGate(
       error: error instanceof Error ? error.message : String(error),
       count: records.length,
       dropped: records.map((record) => record.name),
+    });
+    telemetry('drop', 'rerank-error-fail-closed', {
+      fallback: /timeout|timed out|abort/i.test(String((error as Error)?.message || error)) ? 'timeout' : 'error',
+      confidence: 0,
     });
     return {
       kept: [],
@@ -221,6 +249,7 @@ export async function applyMaterialRerankGate(
     dropped: dropped.map((record) => ({ name: record.name, score: Number(scores[record.id]?.toFixed(4)) })),
     scoredCount: Object.keys(scores).length,
   });
+  telemetry(dropped.length > 0 ? 'drop' : 'pass', 'rerank-applied');
   return { kept, dropped, applied: true, reason: 'applied', scores, threshold };
 }
 

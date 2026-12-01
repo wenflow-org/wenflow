@@ -180,6 +180,12 @@ function infraView(): Record<string, unknown> {
       model: 'BAAI/bge-reranker-v2-m3', models: ['BAAI/bge-reranker-v2-m3'], apiKeyEnv: 'RERANK_API_KEY', timeoutMs: 20000,
       batchSize: null, dimensions: null, configured: true, configSource: 'env',
       keySource: 'platform', keyHint: null
+    },
+    decision: {
+      kind: 'decision', provider: 'startlux', connectionMode: 'own', endpoint: 'https://decision.startlux.com/v1/systemone',
+      model: 'startlux-decision-27b-autothink', models: ['startlux-decision-27b-autothink'], apiKeyEnv: 'STARTLUX_DECISION_API_KEY',
+      timeoutMs: 8000, batchSize: null, dimensions: null, authStyle: 'bearer', required: false,
+      configured: true, configSource: 'env', keySource: 'env', keyHint: '····test'
     }
   }
 }
@@ -472,9 +478,9 @@ describe('ApiConfig P1 修复批', () => {
        （连带的「配置来源：…」悬停说明一并撤除）。
        2026-11-09 用户走查：卡头多了一枚**连接归属**标签（独立连接 / 跟随全局）——
        它讲的是「这条能力接在哪」，不是「配没配好」，两者不冲突。 */
-    expect(wrapper.findAll('.mpp-eng .mk-card__head .mk-badge')).toHaveLength(2);
+    expect(wrapper.findAll('.mpp-eng .mk-card__head .mk-badge')).toHaveLength(4);
     expect(wrapper.findAll('.mpp-eng .mk-card__head .mk-badge').map((b) => b.text()))
-      .toEqual(['独立连接', '跟随全局']);
+      .toEqual(['独立连接', '跟随全局', '可选', '独立连接']);
     expect(wrapper.find('.mpp-eng').text()).not.toContain('配置来源');
     expect(wrapper.find('.mpp-eng .mk-card__head').text()).not.toContain('已配置');
     wrapper.unmount();
@@ -558,8 +564,9 @@ describe('ApiConfig P1 修复批', () => {
     expect(wrapper.findAll('.ac-policy__num')).toHaveLength(0);
     expect(wrapper.find('.ac-conn').exists()).toBe(true);
     expect(wrapper.find('#mpp-platform-panel-conn').exists()).toBe(false);
-    // 2026-10-28 用户「按能力角色拆成三个独立卡片」：连接 + 对话卡 + 向量卡 + 重排卡
-    expect(wrapper.findAll('#ac-panel-access .mk-card')).toHaveLength(4);
+    // 2026-10-28 用户「按能力角色拆成三个独立卡片」：连接 + 对话卡 + 向量卡 + 重排卡；
+    // 2026-12-01 决策模型作为可选平台能力加入同一组。
+    expect(wrapper.findAll('#ac-panel-access .mk-card')).toHaveLength(5);
     expect(wrapper.find('.mpp #mpp-platform-panel-models').exists()).toBe(true);
     expect(wrapper.find('.mpp-config').exists()).toBe(false);
     // 单列（2026-11-04 用户「还是不要左右结构了，把链接做到这个卡片右上角吧」）：
@@ -590,9 +597,10 @@ describe('ApiConfig P1 修复批', () => {
     expect(listText).toContain('deepseek-v4-flash');
     expect(listText).not.toContain('BAAI/bge-m3');
     const areas = wrapper.findAll('.mpp-eng');
-    expect(areas).toHaveLength(2);
+    expect(areas).toHaveLength(3);
     expect(areas[0].text()).toContain('BAAI/bge-m3');
     expect(areas[1].text()).toContain('BAAI/bge-reranker-v2-m3');
+    expect(areas[2].text()).toContain('startlux-decision-27b-autothink');
     // 2026-11-04「让布局自己说话」：模型行下不再有连接归属 / 维度这类次级说明行；
     // 同时复用的卡也不能把平台地址重复印在卡面上
     expect(areas[1].text()).not.toContain('复用对话模型的连接');

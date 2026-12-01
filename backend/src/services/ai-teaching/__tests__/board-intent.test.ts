@@ -479,14 +479,17 @@ describe('mergeCorrectionNotes 复发升级 / buildCorrectionDirective（修复�
 });
 
 describe('collectTurnBoardFaceText（修复批 10-D1：布题轮板面答案暴露扫描源）', () => {
-  it('抽取 figures 的 spec 文本；无 spec 时回退 maskedSpec/fullSpec', () => {
+  it('抽取 figures 的 spec 文本；无 spec 时回退 maskedSpec，但不读 fullSpec', () => {
     const text = collectTurnBoardFaceText([
       { kind: 'board', spec: { title: '四支现金流', rows: [{ label: '净占用现金', sub: '830 万元' }] } },
       { kind: 'board', maskedSpec: { rows: [{ label: '合同负债', sub: '占住' }] } },
+      { kind: 'board', fullSpec: { rows: [{ label: '教师侧完整答案', sub: '不该被扫描' }] } },
     ]);
     expect(text).toContain('净占用现金');
     expect(text).toContain('830');
     expect(text).toContain('合同负债');
+    // fullSpec 是教师侧完整板，可能含未揭晓答案；学生可见面扫描不得回退到它
+    expect(text).not.toContain('教师侧完整答案');
   });
 
   it('非数组/空数组/无文本 figure → 空串（不参与扫描）', () => {

@@ -100,10 +100,11 @@ describe('selectMaterialsRanked', () => {
     expect(result.total).toBe(3);
     expect(decideImpl).toHaveBeenCalledTimes(3);
     const firstCall = decideImpl.mock.calls[0][0] as unknown as {
-      model: string;
+      model?: string;
       questions: Record<string, { type: string; instructions?: string }>;
     };
-    expect(firstCall.model).toBe('jev-1.14.0');
+    // 不在调用侧写死旧供应商模型：未显式覆盖时交给当前 provider 的配置模型
+    expect(firstCall.model).toBeUndefined();
     expect(firstCall.questions.relevance.type).toBe('noul');
     expect(firstCall.questions.relevance.instructions).toContain('泛化词');
   });

@@ -15,9 +15,11 @@ import {
   buildPackFromMaterialAsync,
   MAX_UPLOAD_MATERIAL_PACKS,
 } from '../services/materials/material-pack.builder';
-import { readMaterial, readRecord, type MaterialRecord } from '../services/materials/material-store';
+import { listMaterials, readMaterial, readRecord, type MaterialRecord } from '../services/materials/material-store';
+import { ensureMaterialQualityVerdicts } from '../services/materials/material-quality-check.service';
 import { materialRecordHasPhraseHit, selectMaterialsRanked } from '../services/materials/material-selection.service';
 import { applyMaterialRerankGate } from '../services/materials/material-rerank.service';
+import { applyMaterialFitGate } from '../services/materials/material-fit.service';
 import { partitionMaterialNeeds } from '../services/materials/material-need-origin';
 import { findWebRecordByTitle, normalizeTitleForMatch } from '../services/materials/material-web-ingest.service';
 import { patchPathsWithAsyncMaterials, type AsyncMaterialPatch } from '../services/materials/material-async-collect.service';
@@ -1020,13 +1022,16 @@ class PathCoordinator {
         });
       }
     } else {
-      // 资料库选择：词面排序 + 决策模型重排（jev-1.14.0，AUC 0.908；未配置/失败退词面序）。
+      // 资料库选择：先排序（现有 quality=reject 已在 selectMaterials 里排除），再只给选中的
+      // 少数资料补离线质检——上传后的异步判定可能还没落盘；不能对所有库文件并发打模型。
+      const uploadRecords = uploadUserId ? listMaterials(uploadUserId) : [];
       const uploadSelection = uploadUserId
         ? await selectMaterialsRanked({
             userId: uploadUserId,
             query: materialSelectionQuery,
             limit: MAX_UPLOAD_MATERIAL_PACKS,
             includeWeb: false,
+            records: uploadRecords,
           })
         : {
             selected: [] as MaterialRecord[],
@@ -1035,13 +1040,27 @@ class PathCoordinator {
             strategy: 'recent' as const,
             hasPhraseHit: false,
           };
+      if (uploadSelection.selected.length > 0) {
+        const checked = await ensureMaterialQualityVerdicts(uploadUserId, uploadSelection.selected);
+        const byId = new Map(checked.map((record) => [record.id, record]));
+        uploadSelection.selected = uploadSelection.selected
+          .map((record) => byId.get(record.id) ?? record)
+          .filter((record) => record.quality?.action !== 'reject');
+      }
       // 注入 rerank 闸门（2026-10-21 评测：bge-reranker-v2-m3 误杀≤2% 时拦 57.1%；
       // 阈值 MATERIAL_RERANK_GATE_MIN_SCORE 缺省 0.29；未配置/失败 fail-open 全放行）。
       const rerankGate = await applyMaterialRerankGate({
         query: materialSelectionQuery,
         records: uploadSelection.selected,
       });
-      gatedSelected = rerankGate.kept;
+      // 绝对适配门（2026-12-01）：rerank 只做相对排序、单候选还会直接放行；这里用决策模型
+      // 判「这份资料是否真的服务目标」，把「库里只有一份无关资料 → 每条路径都注入」的洞补上。
+      // 只作用于自动选材；显式挂载（materialIds）不经过本分支。
+      const fitGate = await applyMaterialFitGate({
+        query: materialSelectionQuery,
+        records: rerankGate.kept,
+      });
+      gatedSelected = fitGate.kept;
       // 2026-10-21 离线对比裁决（doc/local/RESOURCE-LIBRARY-OPT-2026-10-20/INJECTION-GATE-COMPARISON.md）：
       // 片段闸门拿去过滤注入会误杀"学科相关但措辞无 4 字重叠"的真引用资料（60 条真实路径里 9/15），
       // 故这里只记录不过滤——无片段命中的名单进日志供观测。
@@ -1055,6 +1074,12 @@ class PathCoordinator {
           omitted: uploadSelection.omitted.map((record) => record.name),
           gateDropped: rerankGate.dropped.map((record) => record.name),
           gateApplied: rerankGate.applied,
+          fitDropped: fitGate.dropped.map((record) => ({
+            name: record.name,
+            score: Number(fitGate.scores[record.id]?.toFixed(3)),
+          })),
+          fitApplied: fitGate.applied,
+          fitReason: fitGate.reason,
           noPhraseHit: noPhraseHit.map((record) => record.name),
           strategy: uploadSelection.strategy,
           query: materialSelectionQuery.slice(0, 120),

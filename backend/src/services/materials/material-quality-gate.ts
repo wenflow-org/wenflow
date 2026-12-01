@@ -5,7 +5,8 @@
  * 2026-10-18 用 46 份真实抓取实测：15 份垃圾（拦截页/乱码/纯导航/无字幕视频页/整本 PDF 转储）
  * **全部放行**，且它们贡献了资料库 65.3% 的块。
  *
- * 一次决策模型调用问三个问题，按**缺陷类型**分流而不是卡单一可用性阈值。
+ * 一次决策模型调用判缺陷类型、体裁、可用性、主题一致性与成段正文，按**缺陷类型/体裁**分流，
+ * 而不是卡单一可用性阈值。
  * （2026-10-22 注释对齐：初版设想的「确定性规则层（长度/中文占比/控制字符/URL）」
  * 最终没有落在本文件——那套启发式活在评测脚本 eval-goal-material-gate.ts，作为
  * 评测参照标签；本文件只有空文本判断 + 决策模型，别按旧注释找不存在的代码。）
@@ -18,6 +19,7 @@
  * 策略（默认阈值可用 MATERIAL_GATE_* 覆盖）：
  *   defect ∈ {bot_wall, navigation_only, mojibake, video_page} → reject（不入库）
  *   defect = dump                                              → cap（入库但限量、标注「仅收录部分」）
+ *   genre ∈ {pedagogy_paper, meta_commentary}                  → reject（面向教师/研究者，默认可用 MATERIAL_GATE_REJECT_GENRES 覆盖）
  *   usable < 0.5                                               → reject
  *   topic_match < 0.3                                          → reject（版本错配 / 同名不同主题）
  *   其余                                                        → accept
@@ -28,6 +30,7 @@
 
 import { logger } from '../../utils/logger';
 import { decide, isDecisionConfigured, isDecisionEnabled, type DecisionAnswer } from '../decision';
+import { gateVerdict, recordGateTelemetry } from '../gates';
 
 /** 与 eval-goal-material-gate.ts 的启发式分类保持同一套口径，便于对账。 */
 export type MaterialDefect =
@@ -40,10 +43,37 @@ export type MaterialDefect =
 
 export type MaterialGateAction = 'accept' | 'reject' | 'cap';
 
+/**
+ * 资料体裁（2026-12-01）。
+ *
+ * `pedagogy_paper` / `meta_commentary` 是「写给老师/研究者看的教材对比、教学评论、教研论文」，
+ * 不是学生学习材料。此前它们很容易被归进 reference/notes 放行，是 P0 元凶；这里显式拆出来，
+ * 默认在自动选材链拒收（显式挂载仍可用，见 path.coordinator 的 explicit 分支）。
+ */
+export type MaterialGenre =
+  | 'textbook'
+  | 'exam'
+  | 'notes'
+  | 'slides'
+  | 'reference'
+  | 'exercise'
+  | 'pedagogy_paper'
+  | 'meta_commentary'
+  | 'other';
+
+export const MATERIAL_GENRES: readonly MaterialGenre[] = [
+  'textbook', 'exam', 'notes', 'slides', 'reference', 'exercise',
+  'pedagogy_paper', 'meta_commentary', 'other',
+];
+
+/** 默认拒收的体裁：面向教师/研究者的分析文章，不是学生学习材料。 */
+export const DEFAULT_REJECT_GENRES: readonly MaterialGenre[] = ['pedagogy_paper', 'meta_commentary'];
+
 export interface MaterialGateVerdict {
   action: MaterialGateAction;
   usable: number | null;
   defect: MaterialDefect | null;
+  genre: MaterialGenre | null;
   topicMatch: number | null;
   /** 是否存在成段连续正文（0~1）；阿里云部署上这是比 usable 更有区分度的信号 */
   hasProse: number | null;
@@ -69,6 +99,28 @@ const DEFECT_CRITERIA: Record<string, string> = {
   video_page: '视频播放页，正文只有标题与简介，没有字幕或讲稿',
   dump: '整本标准/手册/PDF 转储，体量远超单份学习材料所需',
 };
+
+const GENRE_CRITERIA: Record<MaterialGenre, string> = {
+  textbook: '教材/教科书正文，按章节系统讲解知识',
+  exam: '试卷、真题、题库或考试说明',
+  notes: '学习笔记、课堂笔记、知识点整理',
+  slides: '课件、讲义、演示稿',
+  reference: '工具书、规范、标准、百科式参考资料',
+  exercise: '练习册、习题集、作业题',
+  pedagogy_paper: '教研论文、教学研究、教材教法分析——读者是教师/研究者，不是学生',
+  meta_commentary: '教材对比、教学评论、课程综述、编者按——讨论“怎么教/怎么编”，不是学习内容本身',
+  other: '无法归入以上体裁',
+};
+
+/** 环境变量覆盖拒收体裁；显式设为空串/none 表示不按体裁拒收。 */
+function rejectGenresFromEnv(): readonly MaterialGenre[] {
+  const raw = process.env.MATERIAL_GATE_REJECT_GENRES;
+  if (raw === undefined) return DEFAULT_REJECT_GENRES;
+  const value = raw.trim();
+  if (!value || value.toLowerCase() === 'none') return [];
+  const allowed = new Set<string>(MATERIAL_GENRES);
+  return value.split(',').map((item) => item.trim()).filter((item): item is MaterialGenre => allowed.has(item));
+}
 
 function num(value: unknown, fallback: number): number {
   const parsed = Number(value);
@@ -115,12 +167,21 @@ export function sampleForGate(text: string, budget = 7000): string {
  */
 export function classifyMaterialVerdict(
   answers: Record<string, DecisionAnswer> | null | undefined,
-  options: { usableMin?: number; topicMin?: number; proseMin?: number } = {}
+  options: {
+    usableMin?: number;
+    topicMin?: number;
+    proseMin?: number;
+    rejectGenres?: readonly MaterialGenre[];
+  } = {}
 ): Omit<MaterialGateVerdict, 'provider'> {
   const usable = typeof answers?.usable?.noul === 'number' ? answers.usable.noul : null;
   const defectRaw = answers?.defect?.choice;
   const defect = typeof defectRaw === 'string' && defectRaw in DEFECT_CRITERIA
     ? (defectRaw as MaterialDefect)
+    : null;
+  const genreRaw = answers?.genre?.choice;
+  const genre = typeof genreRaw === 'string' && (MATERIAL_GENRES as readonly string[]).includes(genreRaw)
+    ? (genreRaw as MaterialGenre)
     : null;
   const topicMatch =
     typeof answers?.topic_match?.noul === 'number' ? answers.topic_match.noul : null;
@@ -129,13 +190,18 @@ export function classifyMaterialVerdict(
   const usableMin = options.usableMin ?? 0.5;
   const topicMin = options.topicMin ?? 0.3;
   const proseMin = options.proseMin ?? 0.5;
-  const base = { usable, defect, topicMatch, hasProse };
+  const rejectGenres = options.rejectGenres ?? DEFAULT_REJECT_GENRES;
+  const base = { usable, defect, genre, topicMatch, hasProse };
 
   if (defect && REJECT_DEFECTS.includes(defect)) {
     return { ...base, action: 'reject', reason: `缺陷类型 ${defect}` };
   }
   if (defect === 'dump') {
     return { ...base, action: 'cap', reason: '超大体量文档，限量收录' };
+  }
+  // 体裁优先于「有没有正文」：教材对比/教研论文正文再完整，也不是学生学习材料。
+  if (genre && rejectGenres.includes(genre)) {
+    return { ...base, action: 'reject', reason: `体裁 ${genre}（面向教师/研究者，不适合直接作为学生学习材料）` };
   }
   if (hasProse !== null && hasProse < proseMin) {
     return { ...base, action: 'reject', reason: `无成段正文 ${hasProse.toFixed(2)} < ${proseMin}` };
@@ -156,7 +222,7 @@ export async function gateMaterialDocument(
   if (!isMaterialQualityGateEnabled()) return null;
   const text = String(input?.text || '');
   if (!text.trim()) {
-    return { action: 'reject', usable: null, defect: null, topicMatch: null, hasProse: null, reason: '正文为空' };
+    return { action: 'reject', usable: null, defect: null, genre: null, topicMatch: null, hasProse: null, reason: '正文为空' };
   }
 
   try {
@@ -179,6 +245,12 @@ export async function gateMaterialDocument(
             instructions: '这份正文最主要的缺陷类型是什么？',
             criteria: DEFECT_CRITERIA,
           },
+          genre: {
+            type: 'choice',
+            instructions:
+              '这份材料的主要体裁是什么？如果它是写给教师/研究者看的教材对比、教学评论、课程综述或教研论文，必须选 pedagogy_paper / meta_commentary，不要归到 reference 或 notes。',
+            criteria: GENRE_CRITERIA,
+          },
           topic_match: {
             type: 'noul',
             instructions:
@@ -198,13 +270,36 @@ export async function gateMaterialDocument(
       usableMin: threshold('MATERIAL_GATE_USABLE_MIN', 0.5),
       topicMin: threshold('MATERIAL_GATE_TOPIC_MIN', 0.3),
       proseMin: threshold('MATERIAL_GATE_PROSE_MIN', 0.5),
+      rejectGenres: rejectGenresFromEnv(),
     });
+    recordGateTelemetry(gateVerdict({
+      gate: 'material-quality',
+      action: verdict.action === 'accept' ? 'pass' : verdict.action === 'cap' ? 'cap' : 'drop',
+      confidence: 1,
+      reason: verdict.reason,
+      provider: response.provider,
+      model: response.model,
+      evidence: {
+        genre: verdict.genre,
+        defect: verdict.defect,
+        usable: verdict.usable,
+        topicMatch: verdict.topicMatch,
+        hasProse: verdict.hasProse,
+      },
+    }), { log: 'anomaly' });
     return { ...verdict, provider: response.provider };
   } catch (error) {
     logger.warn('[material-quality-gate] 判定失败（fail-open，按放行处理）', {
       url: input?.url,
       error: error instanceof Error ? error.message : String(error),
     });
+    recordGateTelemetry(gateVerdict({
+      gate: 'material-quality',
+      action: 'pass',
+      confidence: 0,
+      reason: 'material-quality-error-fail-open',
+      fallback: /timeout|timed out|abort/i.test(String((error as Error)?.message || error)) ? 'timeout' : 'error',
+    }), { log: 'always' });
     return null;
   }
 }

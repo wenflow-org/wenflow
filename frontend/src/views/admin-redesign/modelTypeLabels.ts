@@ -5,7 +5,8 @@ export const MODEL_TYPE_LABEL = {
   chat: '对话模型',
   reasoning: '推理模型',
   embedding: '向量模型',
-  rerank: '重排模型'
+  rerank: '重排模型',
+  decision: '决策模型'
 } as const
 
 export type ModelTypeKey = keyof typeof MODEL_TYPE_LABEL

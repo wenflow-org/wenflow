@@ -13,7 +13,10 @@ import { allSkillDefinitions, skillHandlers } from '../skills';
 import { PURGED_SKILLS } from '../skills/retired-skills';
 import { validateManifest, listTopLevelAgents } from '../services/agent-manifest.service';
 import { loadSkillsFile } from '../services/skill-registry/skills-file';
-import { loadInfraModelConfig } from '../services/embedding/infra-config.service';
+import {
+  loadInfraModelConfig,
+  migrateDecisionConfigFromPlugin,
+} from '../services/embedding/infra-config.service';
 import { loadPluginProviderConfig } from '../services/plugin-providers.service';
 import {
   collectDecisionStartupInspection,
@@ -26,24 +29,8 @@ import {
 export async function initializeGateway(): Promise<EduClawGateway> {
   logger.info('Initializing EduClaw Gateway...');
 
-  // 基础设施模型（embedding/rerank）：平台配置水合进进程内快照。
-  // 失败不阻断启动：消费方全部 fail-open，缺失会在管理端与模型注册表告警。
-  try {
-    const infra = await loadInfraModelConfig();
-    logger.info('[startup] 基础设施模型配置已加载', {
-      source: infra.source,
-      required: infra.required,
-      embeddingConfigured: Boolean(infra.embedding.apiKey && infra.embedding.endpoint),
-      rerankConfigured: Boolean(infra.rerank.apiKey && infra.rerank.endpoint),
-    });
-  } catch (error) {
-    logger.warn('[startup] 基础设施模型配置加载失败，按环境变量兜底', {
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
-
   // 插件外部服务（联网 / 决策 / 生图）：provider 密钥与入口水合进同步快照。
-  // 失败不阻断：各 provider 读取时直接回落环境变量。
+  // 必须先于基础设施水合：旧 decision 配置的迁移要读这份快照。
   try {
     await loadPluginProviderConfig();
     logger.info('[startup] 插件外部服务配置已加载');
@@ -53,8 +40,29 @@ export async function initializeGateway(): Promise<EduClawGateway> {
     });
   }
 
+  // 一次性迁移：旧 decision 插件配置 → 可选平台模型能力 infraModels.decision。
+  // 幂等且不阻断启动；失败时运行时仍可按旧插件配置回退。
+  await migrateDecisionConfigFromPlugin();
+
+  // 基础设施模型（embedding/rerank/decision）：平台配置水合进进程内快照。
+  // 失败不阻断启动：消费方全部 fail-open，缺失会在管理端与模型注册表告警。
+  try {
+    const infra = await loadInfraModelConfig();
+    logger.info('[startup] 基础设施模型配置已加载', {
+      source: infra.source,
+      required: infra.required,
+      embeddingConfigured: Boolean(infra.embedding.apiKey && infra.embedding.endpoint),
+      rerankConfigured: Boolean(infra.rerank.apiKey && infra.rerank.endpoint),
+      decisionConfigured: Boolean(infra.decision.endpoint && (infra.decision.apiKey || infra.decision.provider === 'custom')),
+    });
+  } catch (error) {
+    logger.warn('[startup] 基础设施模型配置加载失败，按环境变量兜底', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+
   // 决策 provider 启动自检（2026-12-01 P1-3）：只读配置、不触网。
-  // decision-gate 缺配置时按 fail-open 放行，若启动不提示，运营只会看到质量闸门「好像没生效」。
+  // 放在 infraModels 水合之后：新平台模型能力才是运行时真源。
   try {
     const decisionCheck = collectDecisionStartupInspection();
     const meta = decisionStartupLogMeta(decisionCheck);

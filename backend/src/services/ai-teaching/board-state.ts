@@ -21,6 +21,7 @@
 import { maskFigureAnswers, stripInLessonAnnotations } from './teaching-visual.service';
 import { applyBoardIntent, describeIntentForTeacher, guardTitleAgainstContent, type BoardIntent } from './board-intent';
 import { describeMatrixRows, isDegenerateMatrixFigure } from './board-lesson';
+import { protectBoardAgainstAnswers, type BoardAnswerSource } from './board-answer-leak';
 
 /** 白板阶段：搭骨架（提问态）→ 等待学生（仍提问态）→ 揭晓（完整态） */
 export type BoardStage = 'setup' | 'awaiting' | 'revealed';
@@ -657,7 +658,10 @@ export function diffBoardStages(figure: BoardFigureState): Array<{ path: string;
  * 这里只返回**学生实际看到的板面**（maskedSpec），供 API 用户/虚拟学习者还原画面。
  * 未生成板书或首版空壳板（永不下发）返回 null。
  */
-export function studentVisibleBoard(board: BoardState | null | undefined): {
+export function studentVisibleBoard(
+  board: BoardState | null | undefined,
+  options: { answerSource?: BoardAnswerSource | null; revealAnswers?: boolean } = {},
+): {
   revision: number;
   kind: string;
   stage: BoardStage;
@@ -665,10 +669,16 @@ export function studentVisibleBoard(board: BoardState | null | undefined): {
   focusId: string | null;
   spec: Record<string, unknown>;
 } | null {
-  const figure = board?.figure;
-  if (!figure || isDegenerateFirstBoard(board!)) return null;
+  if (!board?.figure || isDegenerateFirstBoard(board)) return null;
+  // 下发前的最后一道确定性硬闸：答案键/未揭晓结论不得出现在学生可见面。
+  // 引擎已经持有 pending/新发检查点，传入 answerSource；其他调用方不传则行为不变。
+  const guardedBoard = options.answerSource
+    ? protectBoardAgainstAnswers(board, options.answerSource, { beforeReveal: !options.revealAnswers }).board
+    : board;
+  const figure = guardedBoard.figure;
+  if (!figure) return null;
   return {
-    revision: board!.revision,
+    revision: guardedBoard.revision,
     kind: figure.kind,
     stage: figure.stage,
     conceal: figure.conceal,

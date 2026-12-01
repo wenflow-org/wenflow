@@ -33,12 +33,18 @@ jest.mock('../../../services/apiConfig.service', () => ({
   default: { testConnection: jest.fn() },
 }));
 
+jest.mock('../../../services/decision', () => ({
+  decide: jest.fn(),
+}));
+
 import router from '../infra-models';
 import { loadInfraModelConfig } from '../../../services/embedding/infra-config.service';
 import apiConfigService from '../../../services/apiConfig.service';
+import { decide } from '../../../services/decision';
 
 const loadInfraModelConfigMock = loadInfraModelConfig as jest.Mock;
 const testConnectionMock = apiConfigService.testConnection as jest.Mock;
+const decideMock = decide as jest.Mock;
 
 interface PullBody {
   success?: boolean;
@@ -80,6 +86,7 @@ afterAll(async () => {
 beforeEach(() => {
   loadInfraModelConfigMock.mockReset();
   testConnectionMock.mockReset();
+  decideMock.mockReset();
 });
 
 async function pull(body: Record<string, unknown>): Promise<{ status: number; body: PullBody }> {
@@ -201,7 +208,9 @@ describe('POST /admin/infra-models/test', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-    return (await res.json()) as { data?: { ok?: boolean; model?: string } };
+    return (await res.json()) as {
+      data?: { ok?: boolean; kind?: string; model?: string; provider?: string; answers?: number };
+    };
   }
 
   it('带 model 就测那一行：请求里带的是池里指定的模型，不是启用项', async () => {
@@ -228,5 +237,32 @@ describe('POST /admin/infra-models/test', () => {
 
     const arg = embeddingMock.embedTexts.mock.calls[0][0] as Record<string, unknown>;
     expect(arg).not.toHaveProperty('model');
+  });
+
+  it('决策模型：走一次最小 SystemOne 判定，支持指定池内模型', async () => {
+    decideMock.mockResolvedValue({
+      provider: 'startlux',
+      model: 'startlux-decision-4b-autothink',
+      answers: { healthy: { type: 'noul', noul: 0.99 } },
+      attempts: ['startlux'],
+      latencyMs: 18,
+    });
+
+    const body = await testKind({ kind: 'decision', model: 'startlux-decision-4b-autothink' });
+
+    expect(decideMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'startlux-decision-4b-autothink',
+        questions: expect.objectContaining({ healthy: expect.objectContaining({ type: 'noul' }) }),
+      }),
+      { timeoutMs: 15_000 },
+    );
+    expect(body.data).toMatchObject({
+      ok: true,
+      kind: 'decision',
+      provider: 'startlux',
+      model: 'startlux-decision-4b-autothink',
+      answers: 1,
+    });
   });
 });

@@ -824,9 +824,12 @@ export const adminModelProvidersApi = {
     adminAxios.post(`/admin/model-providers/${encodeURIComponent(providerId)}/test`, data)
 };
 
+export type InfraModelKind = 'embedding' | 'rerank' | 'decision';
+export type InfraProviderView = 'bge' | 'startlux' | 'custom';
+
 export interface InfraModelEntryView {
-  kind: 'embedding' | 'rerank';
-  provider: 'bge';
+  kind: InfraModelKind;
+  provider: InfraProviderView;
   connectionMode: 'inherit' | 'own';
   endpoint: string;
   /** 当前启用的模型（运行时只认这一个）；空串 = 尚未选择 */
@@ -839,6 +842,10 @@ export interface InfraModelEntryView {
   timeoutMs: number;
   batchSize: number | null;
   dimensions: number | null;
+  /** 仅 decision 的自建 SystemOne 端点使用 */
+  authStyle?: 'bearer' | 'raw' | 'header';
+  /** decision 恒为 false（可选能力） */
+  required: boolean;
   configured: boolean;
   configSource: 'db' | 'env';
   keySource: 'db' | 'env' | 'inherit' | 'platform' | 'none';
@@ -851,15 +858,21 @@ export interface InfraModelsView {
   platformBaseUrl: string;
   embedding: InfraModelEntryView;
   rerank: InfraModelEntryView;
+  /** 可选：未配置不影响平台主链 */
+  decision: InfraModelEntryView;
   warnings: string[];
 }
 
 export interface InfraModelsUpdateInput {
-  embedding?: Partial<Omit<InfraModelEntryView, 'kind' | 'configured' | 'configSource' | 'keySource' | 'keyHint'>> & {
+  embedding?: Partial<Omit<InfraModelEntryView, 'kind' | 'required' | 'configured' | 'configSource' | 'keySource' | 'keyHint'>> & {
     apiKey?: string;
     clearKey?: boolean;
   };
-  rerank?: Partial<Omit<InfraModelEntryView, 'kind' | 'configured' | 'configSource' | 'keySource' | 'keyHint'>> & {
+  rerank?: Partial<Omit<InfraModelEntryView, 'kind' | 'required' | 'configured' | 'configSource' | 'keySource' | 'keyHint'>> & {
+    apiKey?: string;
+    clearKey?: boolean;
+  };
+  decision?: Partial<Omit<InfraModelEntryView, 'kind' | 'required' | 'configured' | 'configSource' | 'keySource' | 'keyHint'>> & {
     apiKey?: string;
     clearKey?: boolean;
   };
@@ -867,17 +880,18 @@ export interface InfraModelsUpdateInput {
 }
 
 /**
- * 基础设施模型（embedding / rerank）：平台必需配置，不随插件启停。
- * 配置落 platform_settings，密钥落 provider_secrets 密文；env 只作回落。
+ * 基础设施模型（embedding / rerank / decision）：平台模型能力，不随插件启停。
+ * embedding/rerank 必需，decision 可选；配置落 platform_settings，密钥落 provider_secrets 密文。
  */
 export const adminInfraModelsApi = {
   get: async () => adminAxios.get('/admin/infra-models'),
   update: async (data: InfraModelsUpdateInput) => adminAxios.put('/admin/infra-models', data),
   /** 测试连通性：传 model 就测那一行（模型池里逐行测），不传测当前启用项 */
-  test: async (kind: 'embedding' | 'rerank', model?: string) =>
+  test: async (kind: InfraModelKind, model?: string) =>
     adminAxios.post('/admin/infra-models/test', model ? { kind, model } : { kind }),
   /** 用这条能力的连接向上游拉模型清单（P1 2026-11-04）：向量 / 重排不必手打模型 ID。
-   *  独立服务可带草稿连接：填地址与密钥后直接拉，不必先保存一次。 */
+   *  独立服务可带草稿连接：填地址与密钥后直接拉，不必先保存一次。
+   *  决策端点是 SystemOne 协议，不走这里。 */
   pull: async (data: { kind: 'embedding' | 'rerank'; endpoint?: string; apiKey?: string }) =>
     adminAxios.post('/admin/infra-models/pull', data)
 };

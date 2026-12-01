@@ -1,5 +1,5 @@
 /**
- * 决策能力冒烟（外挂能力 decision-gate）。
+ * 决策能力冒烟（可选平台模型能力 infraModels.decision）。
  *
  * 用法：cd backend && npm run decision:check
  *
@@ -14,12 +14,16 @@ import 'dotenv/config';
 import { decide, isDecisionEnabled } from '../services/decision';
 import { collectDecisionStartupInspection } from '../services/decision/decision-startup-check';
 import { loadPluginProviderConfig } from '../services/plugin-providers.service';
+import { loadInfraModelConfig } from '../services/embedding/infra-config.service';
 
 async function main(): Promise<void> {
-  // 插件页保存的密钥在 system.db 密文表里；独立脚本不会经过服务启动的预加载。
+  // 平台模型能力（infraModels.decision）与旧插件配置的密钥都在 system.db；
+  // 独立脚本不会经过服务启动的预加载，这里按启动顺序水合两次。
   await loadPluginProviderConfig();
+  await loadInfraModelConfig();
 
-  // 与启动自检共用同一套迁移提示：旧 provider / 旧环境变量在这里也能看到。
+  // 与启动自检共用同一套迁移提示：旧 provider / 旧环境变量在这里也能看到；
+  // 同时会读取 infraModels.decision 作为当前运行时真源。
   const startup = collectDecisionStartupInspection();
   if (startup.level === 'warn') console.warn(`[decision:check] ${startup.message}`);
   else console.log(`[decision:check] ${startup.message}`);

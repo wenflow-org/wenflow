@@ -23,6 +23,7 @@ import { logger } from '../../utils/logger';
 import { parseDocument } from './document-parser';
 import { MAX_MATERIAL_CHUNKS, chunkMaterialMarkdown } from './material-chunker';
 import { listMaterials, updateRecord, writeMaterial, type MaterialRecord } from './material-store';
+import type { MaterialGateVerdict } from './material-quality-gate';
 import { warmMaterialVectorIndex } from './material-semantic.service';
 import { normalizeWebTextStructure } from './material-web-structure';
 import { sanitizeWebMaterialText } from './material-web-clean';
@@ -47,6 +48,8 @@ export interface IngestWebMaterialInput {
    * **绝不拿抓取时间冒充发布时间**。
    */
   publishedAt?: string | null;
+  /** 入库前质量门的判决（可选）：有则随记录持久化，供自动选材链复用。 */
+  quality?: MaterialGateVerdict | null;
 }
 
 export interface IngestWebMaterialResult {
@@ -117,7 +120,10 @@ export async function ingestWebMaterial(input: IngestWebMaterialInput): Promise<
     (record) => record.origin === 'web' && normalizeSourceUrl(String(record.sourceUrl || '')) === url
   );
   if (existing) {
-    const updated = updateRecord(userId, existing.id, { fetchedAt: new Date().toISOString() });
+    const updated = updateRecord(userId, existing.id, {
+      fetchedAt: new Date().toISOString(),
+      ...(input.quality && !existing.quality ? { quality: input.quality } : {}),
+    });
     return updated ? { record: updated, deduped: true } : null;
   }
 
@@ -185,6 +191,7 @@ export async function ingestWebMaterial(input: IngestWebMaterialInput): Promise<
     fetchedAt: new Date().toISOString(),
     // 发布时间与抓取时间严格分立（切口④）：Provider 没给就留空，不冒充
     publishedAt: input.publishedAt ?? null,
+    ...(input.quality ? { quality: input.quality } : {}),
   };
   writeMaterial(record, parsed.markdown);
   // 后台预热向量索引（失败静默；联网资料与附件同享语义召回）

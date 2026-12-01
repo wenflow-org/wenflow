@@ -1,13 +1,12 @@
 /**
- * 基础设施模型配置服务（embedding / rerank）。
+ * 基础设施模型配置服务（embedding / rerank / decision）。
  *
  * 真源：`platform_settings.infraModels`（JSON，非密钥字段）+ `provider_secrets`（密钥密文）。
  * 环境变量只作首次部署与回落。运行时读取是同步的（`readBgeConfig`），因此这里维护一份
  * 进程内快照：启动时 `loadInfraModelConfig()` 水合，管理端保存后再水合一次。
  *
- * 为什么不做成插件开关：embedding/rerank 是平台必需基础设施，缺失时消费方 fail-open
- * （语义召回退回结构化/余弦），不是流程节点。管理面只管理 provider/endpoint/key/model/
- * timeout/batch，和 LLM 模型配置同类。
+ * embedding/rerank 是平台必需基础设施；decision 是可选能力，缺失时调用方 fail-open。
+ * 三者都按平台模型能力管理（provider/endpoint/key/model/timeout），不是独立插件流程。
  */
 import systemPrisma from '../../config/system-database';
 import apiConfigService from '../apiConfig.service';
@@ -15,7 +14,9 @@ import { logger } from '../../utils/logger';
 import {
   INFRA_PROVIDER_IDS,
   INFRA_SETTING_KEY,
+  decisionApiKeyEnv,
   defaultInfraModelsConfig,
+  infraProviderSecretId,
   mergeInfraModelsConfig,
   migrateLegacyModelPool,
   resolveInfraEndpoint,
@@ -31,6 +32,10 @@ import {
   resolveProviderApiKey,
   setProviderSecret,
 } from '../provider-secrets.service';
+import {
+  readPluginChannelOrder,
+  readPluginProviderField,
+} from '../plugin-providers.service';
 
 export interface InfraModelRuntimeEntry extends InfraModelEntry {
   apiKey: string;
@@ -39,12 +44,15 @@ export interface InfraModelRuntimeEntry extends InfraModelEntry {
 export interface InfraModelsRuntimeConfig {
   embedding: InfraModelRuntimeEntry;
   rerank: InfraModelRuntimeEntry;
+  decision: InfraModelRuntimeEntry;
   required: boolean;
   source: 'db' | 'env';
 }
 
 export interface InfraModelView extends InfraModelEntry {
   kind: InfraModelKind;
+  /** decision 恒为 false：它是可选能力，缺失不触发健康告警。 */
+  required: boolean;
   configured: boolean;
   configSource: 'db' | 'env';
   keySource: 'db' | 'env' | 'inherit' | 'platform' | 'none';
@@ -57,6 +65,7 @@ export interface InfraModelsView {
   platformBaseUrl: string;
   embedding: InfraModelView;
   rerank: InfraModelView;
+  decision: InfraModelView;
   warnings: string[];
 }
 
@@ -65,11 +74,13 @@ export interface InfraModelStatus {
   source: 'db' | 'env';
   embedding: { configured: boolean; model: string; endpoint: string };
   rerank: { configured: boolean; model: string; endpoint: string };
+  decision: { configured: boolean; model: string; endpoint: string; provider: string };
 }
 
 export interface InfraModelsUpdateInput {
   embedding?: Partial<InfraModelEntry> & { apiKey?: string | null; clearKey?: boolean };
   rerank?: Partial<InfraModelEntry> & { apiKey?: string | null; clearKey?: boolean };
+  decision?: Partial<InfraModelEntry> & { apiKey?: string | null; clearKey?: boolean };
   required?: boolean;
 }
 
@@ -95,23 +106,28 @@ function buildRuntime(
   source: 'db' | 'env',
   embeddingKey: string,
   rerankKey: string,
+  decisionKey: string,
 ): InfraModelsRuntimeConfig {
   return {
     embedding: { ...config.embedding, apiKey: embeddingKey },
     rerank: { ...config.rerank, apiKey: rerankKey || embeddingKey },
+    decision: { ...config.decision, apiKey: decisionKey },
     required: config.required,
     source,
   };
 }
 
-function isConfigured(entry: InfraModelRuntimeEntry): boolean {
-  return Boolean(entry.apiKey && entry.endpoint);
+/** 自建 SystemOne 端点可以无鉴权；StartLux / embedding / rerank 仍要求 key。 */
+function isConfigured(kind: InfraModelKind, entry: InfraModelRuntimeEntry): boolean {
+  if (!entry.endpoint) return false;
+  if (kind === 'decision') return entry.provider === 'custom' || Boolean(entry.apiKey);
+  return Boolean(entry.apiKey);
 }
 
 function missingOf(runtime: InfraModelsRuntimeConfig): string[] {
   const missing: string[] = [];
-  if (!isConfigured(runtime.embedding)) missing.push('embedding（向量化）');
-  if (!isConfigured(runtime.rerank)) missing.push('rerank（重排）');
+  if (!isConfigured('embedding', runtime.embedding)) missing.push('embedding（向量化）');
+  if (!isConfigured('rerank', runtime.rerank)) missing.push('rerank（重排）');
   return missing;
 }
 
@@ -139,6 +155,89 @@ async function readStoredConfig(): Promise<{ config: InfraModelsConfig | null; e
       config: null,
       errors: [`平台设置暂时不可读，已回落环境变量：${error instanceof Error ? error.message : String(error)}`],
     };
+  }
+}
+
+/** 旧 decision 插件配置 → infraModels.decision 的字段补丁（只读，不落库）。 */
+function legacyDecisionPatch(): Partial<InfraModelEntry> {
+  const provider = readPluginChannelOrder('decision', 'decision')[0] === 'custom' ? 'custom' : 'startlux';
+  const isCustom = provider === 'custom';
+  const endpoint = readPluginProviderField('decision', provider, 'url');
+  const model = readPluginProviderField('decision', provider, 'model');
+  const authStyle = readPluginProviderField('decision', provider, 'authStyle');
+  return {
+    provider,
+    connectionMode: 'own',
+    apiKeyEnv: decisionApiKeyEnv(provider),
+    ...(endpoint ? { endpoint } : {}),
+    ...(model ? { model, models: [model] } : {}),
+    ...(isCustom
+      ? { authStyle: authStyle === 'raw' || authStyle === 'header' ? authStyle : 'bearer' }
+      : { authStyle: 'bearer' }),
+  };
+}
+
+/**
+ * 一次性迁移：旧 `pluginProviders.decision`（含 provider_secrets 里的旧密文）
+ * → 平台模型能力 `infraModels.decision`。
+ *
+ * 幂等：只在新配置里还没有 decision 时执行；已有 decision 就完全不动。
+ * 只复制**已落库**的旧密文，不把环境变量里的 key 写进数据库。任何失败只记日志，
+ * 因为 decision 始终是可选能力，迁移失败也不影响主链。
+ */
+export async function migrateDecisionConfigFromPlugin(): Promise<void> {
+  try {
+    const row = await systemPrisma.platform_settings.findUnique({ where: { key: INFRA_SETTING_KEY } });
+    let parsed: unknown = null;
+    if (row?.value) {
+      try {
+        parsed = JSON.parse(row.value);
+      } catch {
+        logger.warn('[infra-models] 现有基础设施配置不是合法 JSON，跳过决策模型迁移');
+        return;
+      }
+    }
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      && (parsed as Record<string, unknown>).decision) {
+      return;
+    }
+
+    const base = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? mergeInfraModelsConfig(
+          defaultInfraModelsConfig(),
+          migrateLegacyModelPool(parsed) as Parameters<typeof mergeInfraModelsConfig>[1],
+        )
+      : defaultInfraModelsConfig();
+    const merged = mergeInfraModelsConfig(base, { decision: legacyDecisionPatch() });
+    const errors = validateInfraModelsConfig(merged);
+    if (errors.length) {
+      logger.warn('[infra-models] 决策模型迁移配置非法，已跳过', { errors });
+      return;
+    }
+
+    await systemPrisma.platform_settings.upsert({
+      where: { key: INFRA_SETTING_KEY },
+      update: { value: JSON.stringify(toPersistedInfraModelsConfig(merged)) },
+      create: { key: INFRA_SETTING_KEY, value: JSON.stringify(toPersistedInfraModelsConfig(merged)) },
+    });
+
+    const provider = merged.decision.provider;
+    const legacySecret = await resolveProviderApiKey(`plugin:decision:${provider}`);
+    if (legacySecret?.source === 'db' && legacySecret.apiKey) {
+      await setProviderSecret(
+        infraProviderSecretId('decision', provider),
+        legacySecret.apiKey,
+        merged.decision.apiKeyEnv,
+      );
+    }
+    logger.info('[infra-models] 已迁移旧决策插件配置', {
+      provider,
+      keyMigrated: legacySecret?.source === 'db',
+    });
+  } catch (error) {
+    logger.warn('[infra-models] 决策模型迁移失败（可选能力，不阻断启动）', {
+      errorMessage: error instanceof Error ? error.message : String(error),
+    });
   }
 }
 
@@ -183,9 +282,13 @@ export async function loadInfraModelConfig(): Promise<InfraModelsRuntimeConfig> 
       : config.rerank,
   };
 
-  const [embeddingSecret, rerankSecret] = await Promise.all([
+  const [embeddingSecret, rerankSecret, decisionSecret] = await Promise.all([
     resolveProviderApiKey(INFRA_PROVIDER_IDS.embedding, config.embedding.apiKeyEnv),
     resolveProviderApiKey(INFRA_PROVIDER_IDS.rerank, config.rerank.apiKeyEnv),
+    resolveProviderApiKey(
+      infraProviderSecretId('decision', config.decision.provider),
+      config.decision.apiKeyEnv,
+    ),
   ]);
   const embeddingKey = embeddingInherit
     ? platformKey
@@ -194,8 +297,9 @@ export async function loadInfraModelConfig(): Promise<InfraModelsRuntimeConfig> 
   const rerankKey = rerankInherit
     ? (platformKey || embeddingKey)
     : (rerankSecret?.apiKey || envKey(config.rerank.apiKeyEnv) || embeddingKey);
+  const decisionKey = decisionSecret?.apiKey || envKey(config.decision.apiKeyEnv);
 
-  runtimeCache = buildRuntime(runtimeConfig, source, embeddingKey, rerankKey);
+  runtimeCache = buildRuntime(runtimeConfig, source, embeddingKey, rerankKey, decisionKey);
   if (config.required) {
     const missing = missingOf(runtimeCache);
     if (missing.length) {
@@ -215,7 +319,8 @@ export function getInfraModelConfigSync(): InfraModelsRuntimeConfig {
   const config = defaultInfraModelsConfig();
   const embeddingKey = envKey(config.embedding.apiKeyEnv);
   const rerankKey = envKey(config.rerank.apiKeyEnv) || embeddingKey;
-  return buildRuntime(config, 'env', embeddingKey, rerankKey);
+  const decisionKey = envKey(config.decision.apiKeyEnv);
+  return buildRuntime(config, 'env', embeddingKey, rerankKey, decisionKey);
 }
 
 /** 供模型注册表/健康面使用的同步状态（不查库） */
@@ -225,14 +330,20 @@ export function getInfraModelStatus(): InfraModelStatus {
     required: runtime.required,
     source: runtime.source,
     embedding: {
-      configured: isConfigured(runtime.embedding),
+      configured: isConfigured('embedding', runtime.embedding),
       model: runtime.embedding.model,
       endpoint: runtime.embedding.endpoint,
     },
     rerank: {
-      configured: isConfigured(runtime.rerank),
+      configured: isConfigured('rerank', runtime.rerank),
       model: runtime.rerank.model,
       endpoint: runtime.rerank.endpoint,
+    },
+    decision: {
+      configured: isConfigured('decision', runtime.decision),
+      model: runtime.decision.model,
+      endpoint: runtime.decision.endpoint,
+      provider: runtime.decision.provider,
     },
   };
 }
@@ -245,10 +356,14 @@ async function toView(
   const embeddingSummary = kind === 'rerank'
     ? await providerSecretSummary(INFRA_PROVIDER_IDS.embedding, runtime.embedding.apiKeyEnv)
     : null;
-  const ownSummary = await providerSecretSummary(INFRA_PROVIDER_IDS[kind], entry.apiKeyEnv);
+  const ownSummary = await providerSecretSummary(
+    infraProviderSecretId(kind, entry.provider),
+    entry.apiKeyEnv,
+  );
   const inherited = kind === 'rerank' && ownSummary.keySource === 'none' && embeddingSummary?.keySource !== 'none';
   return {
     kind,
+    required: kind !== 'decision' && runtime.required,
     provider: entry.provider,
     connectionMode: entry.connectionMode,
     endpoint: entry.endpoint,
@@ -259,7 +374,8 @@ async function toView(
     timeoutMs: entry.timeoutMs,
     batchSize: entry.batchSize,
     dimensions: entry.dimensions,
-    configured: isConfigured(entry),
+    ...(kind === 'decision' ? { authStyle: entry.authStyle ?? 'bearer' } : {}),
+    configured: isConfigured(kind, entry),
     configSource: runtime.source,
     keySource: entry.connectionMode === 'inherit'
       ? 'platform'
@@ -273,9 +389,10 @@ async function toView(
 /** 管理端 GET：配置 + 密钥来源 + 必需项缺口 */
 export async function getInfraModelsView(): Promise<InfraModelsView> {
   const runtime = await loadInfraModelConfig();
-  const [embedding, rerank, platform] = await Promise.all([
+  const [embedding, rerank, decision, platform] = await Promise.all([
     toView(runtime, 'embedding'),
     toView(runtime, 'rerank'),
+    toView(runtime, 'decision'),
     apiConfigService.getConfig().catch(() => null),
   ]);
   const warnings = [...lastConfigErrors];
@@ -288,6 +405,7 @@ export async function getInfraModelsView(): Promise<InfraModelsView> {
     platformBaseUrl: platform?.apiUrl ?? '',
     embedding,
     rerank,
+    decision,
     warnings,
   };
 }
@@ -298,6 +416,7 @@ export async function saveInfraModels(input: InfraModelsUpdateInput): Promise<In
   const merged = mergeInfraModelsConfig(base, {
     embedding: input.embedding,
     rerank: input.rerank,
+    decision: input.decision,
     required: input.required,
   });
   const errors = validateInfraModelsConfig(merged);
@@ -305,15 +424,16 @@ export async function saveInfraModels(input: InfraModelsUpdateInput): Promise<In
     throw new InfraConfigError(errors.join('；'));
   }
 
-  for (const kind of ['embedding', 'rerank'] as const) {
+  for (const kind of ['embedding', 'rerank', 'decision'] as const) {
     const patch = input[kind];
     if (!patch) continue;
+    const secretId = infraProviderSecretId(kind, merged[kind].provider);
     const apiKey = typeof patch.apiKey === 'string' ? patch.apiKey.trim() : '';
     if (apiKey) {
-      await setProviderSecret(INFRA_PROVIDER_IDS[kind], apiKey, merged[kind].apiKeyEnv);
+      await setProviderSecret(secretId, apiKey, merged[kind].apiKeyEnv);
     }
     if (patch.clearKey) {
-      await deleteProviderSecret(INFRA_PROVIDER_IDS[kind]);
+      await deleteProviderSecret(secretId);
     }
   }
 

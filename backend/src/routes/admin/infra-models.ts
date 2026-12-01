@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { embedTexts, rerankDocuments, EmbeddingError } from '../../services/embedding';
-import { resolveInfraModelsBaseUrl } from '../../services/embedding/infra-config';
+import { resolveInfraModelsBaseUrl, type InfraModelKind } from '../../services/embedding/infra-config';
 import { inferModelType } from '../../config/model-type';
 import apiConfigService from '../../services/apiConfig.service';
+import { decide } from '../../services/decision';
 import {
   InfraConfigError,
   getInfraModelsView,
@@ -14,11 +15,19 @@ import { setAuditAction, setAuditAfter } from '../../middleware/audit-context';
 
 const router = Router();
 
+/** 只接受三种已知 kind；未知值按 embedding 处理（保持旧客户端兼容）。 */
+function infraKindOf(value: unknown): InfraModelKind {
+  if (value === 'rerank') return 'rerank';
+  if (value === 'decision') return 'decision';
+  return 'embedding';
+}
+
 /**
- * 基础设施模型（embedding / rerank）配置。
+ * 基础设施模型（embedding / rerank / decision）配置。
  *
  * 2026-10-20 用户拍板：embedding/rerank 是平台必需基础设施，和 LLM 一样走平台配置，
- * 不是插件。配置落 platform_settings.infraModels，密钥落 provider_secrets 密文；
+ * 不是插件。2026-12-01 决策模型也迁入同一套平台模型能力，但保持可选。
+ * 配置落 platform_settings.infraModels，密钥落 provider_secrets 密文；
  * 环境变量只作首次部署与回落。
  *
  * 读取是管理端「模型与接入 → 接入与模型 → 基础设施模型」卡的数据源；
@@ -39,11 +48,12 @@ router.put('/', async (req, res) => {
   try {
     const body = (req.body ?? {}) as InfraModelsUpdateInput;
     const data = await saveInfraModels(body);
-    setAuditAction(res, 'infra-models-update', { targetType: 'infra-models', targetId: 'embedding-rerank' });
+    setAuditAction(res, 'infra-models-update', { targetType: 'infra-models', targetId: 'infra-models' });
     setAuditAfter(res, {
       ...body,
       embedding: body.embedding ? { ...body.embedding, apiKey: body.embedding.apiKey ? '***' : undefined } : undefined,
       rerank: body.rerank ? { ...body.rerank, apiKey: body.rerank.apiKey ? '***' : undefined } : undefined,
+      decision: body.decision ? { ...body.decision, apiKey: body.decision.apiKey ? '***' : undefined } : undefined,
     });
     res.json({ success: true, data });
   } catch (error) {
@@ -68,7 +78,12 @@ router.put('/', async (req, res) => {
  * 返回的是上游全量清单，按用途过滤交给界面（role 判据与对话侧同一套）。
  */
 router.post('/pull', async (req, res) => {
-  const kind = req.body?.kind === 'rerank' ? 'rerank' : 'embedding';
+  const kind = infraKindOf(req.body?.kind);
+  if (kind === 'decision') {
+    // SystemOne 端点是判定协议，不提供 OpenAI 风格的 /models 清单；模型 ID 直接填写。
+    res.status(400).json({ success: false, error: '决策模型不支持拉取清单，请直接填写模型 ID。' });
+    return;
+  }
   try {
     const runtime = await loadInfraModelConfig();
     const entry = runtime[kind];
@@ -120,7 +135,7 @@ router.post('/pull', async (req, res) => {
 });
 
 router.post('/test', async (req, res) => {
-  const kind = req.body?.kind === 'rerank' ? 'rerank' : 'embedding';
+  const kind = infraKindOf(req.body?.kind);
   /* 指定模型（2026-11-05 模型池）：一条连接可能挂着好几个模型，
      行内「测试」测的必须是**那一行**的模型，否则 B 行会显示 A 的结果。
      不传仍测当前启用项（连接级调用方保持原语义）。 */
@@ -128,6 +143,34 @@ router.post('/test', async (req, res) => {
   const modelOverride = requestedModel ? { model: requestedModel } : {};
   setAuditAction(res, 'infra-models-test', { targetType: 'infra-models', targetId: kind });
   try {
+    if (kind === 'decision') {
+      // 用一次最小 SystemOne 判定验证端点 + 密钥 + 模型；不生成文本。
+      const result = await decide(
+        {
+          state: { 测试: '平台决策模型连通性测试' },
+          questions: {
+            healthy: {
+              type: 'noul',
+              instructions: '该服务是否正常工作？只需给出概率，不需要生成文本。',
+            },
+          },
+          ...modelOverride,
+        },
+        { timeoutMs: 15_000 },
+      );
+      res.json({
+        success: true,
+        data: {
+          ok: true,
+          kind,
+          provider: result.provider,
+          model: result.model,
+          answers: Object.keys(result.answers).length,
+          latencyMs: result.latencyMs,
+        },
+      });
+      return;
+    }
     if (kind === 'embedding') {
       const result = await embedTexts(
         { input: ['平台基础设施连通性测试'], ...modelOverride },

@@ -4,7 +4,8 @@
  * 用途：在其它机器上自建的决策模型（laya 等）只要兼容 `{ state, questions } -> { answers }`，
  * 把地址/密钥/模型填进环境变量即可参与对比，不需要新增 provider 文件。
  *
- * 环境变量：
+ * 配置真源：`infraModels.decision`（provider = custom）。旧 `pluginProviders.decision`
+ * 与对应环境变量只作迁移前回退：
  *   DECISION_CUSTOM_URL        完整端点地址（必填）
  *   DECISION_CUSTOM_MODEL      模型 id（可选；写进 body）
  *   DECISION_CUSTOM_API_KEY    密钥（可选；无鉴权的本地部署可留空）
@@ -16,6 +17,7 @@
  */
 
 import { readPluginProviderField, readPluginProviderSecret } from '../../plugin-providers.service';
+import { getInfraModelConfigSync } from '../../embedding/infra-config.service';
 import type { DecisionCallOptions, DecisionProvider, DecisionProviderResult, DecisionRequest } from '../types';
 import { postDecision } from './shared';
 
@@ -27,11 +29,26 @@ export interface CustomDecisionConfig {
 }
 
 export function readCustomDecisionConfig(): CustomDecisionConfig {
-  const authStyleRaw = (readPluginProviderField('decision', 'custom', 'authStyle') || 'bearer').trim().toLowerCase();
+  const runtime = getInfraModelConfigSync();
+  const infra = runtime.decision;
+  const active = infra.provider === 'custom';
+  // 已落库的新配置是权威值：自建端点即使没 key，也不能回退到旧插件的 key。
+  const authoritative = active && runtime.source === 'db';
+  const authStyleRaw = String(
+    authoritative
+      ? (infra.authStyle || 'bearer')
+      : (active ? (infra.authStyle || 'bearer') : (readPluginProviderField('decision', 'custom', 'authStyle') || 'bearer'))
+  ).trim().toLowerCase();
   return {
-    url: readPluginProviderField('decision', 'custom', 'url'),
-    model: readPluginProviderField('decision', 'custom', 'model'),
-    apiKey: readPluginProviderSecret('decision', 'custom'),
+    url: authoritative
+      ? infra.endpoint
+      : (active ? infra.endpoint : '') || readPluginProviderField('decision', 'custom', 'url'),
+    model: authoritative
+      ? infra.model
+      : (active ? infra.model : '') || readPluginProviderField('decision', 'custom', 'model'),
+    apiKey: authoritative
+      ? infra.apiKey
+      : (active ? infra.apiKey : '') || readPluginProviderSecret('decision', 'custom'),
     authStyle: authStyleRaw === 'raw' || authStyleRaw === 'header' ? authStyleRaw : 'bearer',
   };
 }

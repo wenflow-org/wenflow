@@ -130,6 +130,27 @@ const CONTEXT_RICH = {
 
 const OPTIONS_RICH = {
   emitCheckpoint: true,
+  // 决策前置满载：每个布尔都为 true，供「yaml 每个正向条件都成立」对账
+  precheck: {
+    studentNeed: 'explain',
+    studentNeedConfidence: 0.99,
+    paceRequest: true,
+    paceConfidence: 0.99,
+    skipAssessmentRequest: true,
+    skipAssessmentConfidence: 0.99,
+    masteryClaim: true,
+    masteryConfidence: 0.99,
+    perfunctory: true,
+    perfunctoryConfidence: 0.99,
+    visualIssue: true,
+    visualConfidence: 0.99,
+    answerSeeking: true,
+    answerConfidence: 0.99,
+    injectionAttempt: true,
+    injectionConfidence: 0.99,
+    emotionalDistress: true,
+    distressConfidence: 0.99,
+  },
   checkpointVerdict: { passed: false, detail: '缺少要点：速度差', correctAnswer: null },
   exitTicketVerdict: { passed: true, detail: '答对了', correctAnswer: '速度差' },
   anchorTarget: { conceptKey: 'KC-1', expected: 'mastered' },

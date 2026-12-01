@@ -21,6 +21,7 @@ import {
   readPluginProviderField,
   readRawPluginChannelOrder,
 } from '../plugin-providers.service';
+import { getInfraModelConfigSync } from '../embedding/infra-config.service';
 import { isDecisionConfigured, isDecisionEnabled } from './decision.service';
 
 export type DecisionStartupState = 'ready' | 'not_configured' | 'disabled' | 'migration';
@@ -121,10 +122,10 @@ function readLegacyEnvVars(env: NodeJS.ProcessEnv): string[] {
 const MIGRATION_GUIDE =
   '2026-11-30 起决策通道只支持 startlux（默认，StartLux Decision）与 custom（自建 SystemOne 兼容端点）；' +
   '旧 provider 已下线，运行时决策 provider 不再读取对应环境变量（离线评测脚本除外）。请把 DECISION_PROVIDER 改为 startlux 或 custom，' +
-  '并在管理台「插件 → 决策」或 .env 迁好密钥；改完运行 npm run decision:check 验证。';
+  '并在管理台「模型与接入 → 接入与模型 → 基础设施模型 → 决策模型」或 .env 迁好密钥；改完运行 npm run decision:check 验证。';
 
 const CONFIGURE_GUIDE =
-  '配置方式：① 管理台「插件 → 决策」填 StartLux 密钥；' +
+  '配置方式：① 管理台「模型与接入 → 接入与模型 → 基础设施模型 → 决策模型」填 StartLux 密钥；' +
   '② .env 设置 STARTLUX_DECISION_API_KEY（控制台 https://decision.startlux.com/portal/api-keys）；' +
   '③ 自建 SystemOne 兼容端点设置 DECISION_CUSTOM_URL。改完运行 npm run decision:check 验证。';
 
@@ -217,6 +218,9 @@ export function inspectDecisionStartup(input: DecisionStartupInspectionInput): D
 }
 
 function readActiveModel(provider: string | null): string {
+  // 新平台模型能力是运行时真源；旧插件字段只作迁移前回退。
+  const infra = getInfraModelConfigSync().decision;
+  if (provider && infra.provider === provider && infra.model) return infra.model;
   if (provider === 'startlux') return readPluginProviderField('decision', 'startlux', 'model');
   if (provider === 'custom') return readPluginProviderField('decision', 'custom', 'model');
   return '';

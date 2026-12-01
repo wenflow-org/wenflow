@@ -347,7 +347,6 @@ export function collectTurnBoardFaceText(figures: unknown): string {
     if (!figure || typeof figure !== 'object') continue;
     const spec = (figure as { spec?: unknown }).spec
       ?? (figure as { maskedSpec?: unknown }).maskedSpec
-      ?? (figure as { fullSpec?: unknown }).fullSpec
       ?? null;
     const fragments = collectSpecTextFragments(spec);
     if (fragments.length > 0) parts.push(fragments.join(' '));

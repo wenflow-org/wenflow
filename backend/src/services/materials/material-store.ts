@@ -13,6 +13,7 @@ import fs from 'fs';
 import path from 'path';
 import type { DocumentAnchor, DocumentStructure } from './document-parser.types';
 import type { MaterialBrief } from '../../skills/path-material-brief/types';
+import type { MaterialGateVerdict } from './material-quality-gate';
 
 export interface MaterialRecord {
   id: string;
@@ -52,6 +53,11 @@ export interface MaterialRecord {
    * publishedDate）拿到才填，**可空、绝不拿 fetchedAt 冒充**——供时效判定与来源卡展示。
    */
   publishedAt?: string | null;
+  /**
+   * 入库/上传后的离线质量判决（2026-12-01）：异步写入，不阻塞上传/路径生成。
+   * 自动选材链只看 `action === 'reject'`；显式挂载不因它被删。
+   */
+  quality?: MaterialGateVerdict | null;
 }
 
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

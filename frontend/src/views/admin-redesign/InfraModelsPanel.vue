@@ -1,9 +1,10 @@
 <template>
   <!-- 2026-10-28 用户「向量与重排是全局单例引擎，不要套多模型卡片」：
-       两张卡只回答「配了哪些模型、哪个在用、健不健康」，不再铺表单。
+       两张必需卡 + 一张可选决策卡只回答「配了哪些模型、哪个在用、健不健康」，不再铺表单。
        2026-11-05 用户「对于向量模型，重排模型，为什么没有三个点的默认模型的操作了」：
        一条连接可以配多个模型，其中一个是启用态——卡面因此从「一行」变成「一池」，
-       行内动作与对话卡同序同形（配置 · 测试 · ⋯），⋯ 里是「设为启用 / 删除」。 -->
+       行内动作与对话卡同序同形（配置 · 测试 · ⋯），⋯ 里是「设为启用 / 删除」。
+       2026-12-01 决策模型从插件迁入同一组平台模型能力，标注「可选」，不参与必需项告警。 -->
   <div id="mpp-platform-panel-infra" class="mpp-infra">
     <p v-if="loading && !view" class="mpp-infra__state">模型配置读取中…</p>
     <p v-else-if="failed && !suppressError" class="mpp-infra__state">
@@ -11,11 +12,17 @@
       <button type="button" class="mk-link" @click="load">重试</button>
     </p>
     <template v-else-if="!failed && view">
-      <section v-for="g in groups" :key="g.kind" class="mk-card mpp-eng">
+      <section
+        v-for="g in groups"
+        :key="g.kind"
+        class="mk-card mpp-eng"
+        :class="{ 'mpp-eng--decision': g.kind === 'decision' }"
+      >
         <div class="mk-card__head">
           <div class="mpp-eng__id">
             <h3 class="mk-card__title">{{ g.label }}</h3>
-            <span class="mpp-type">{{ g.kind === 'embedding' ? 'Embedding' : 'Reranker' }}</span>
+            <span class="mpp-type">{{ typeBadge(g.kind) }}</span>
+            <span v-if="g.kind === 'decision'" class="mk-badge mk-badge--muted" title="决策模型是可选能力，未配置不影响平台主链">可选</span>
             <!-- 2026-11-05 用户「已配置这个 pill 不要了」：卡头不挂状态徽标——
                  「配没配好」由下面的模型行自己说。 -->
             <!-- 2026-11-09 用户「隐藏具体 URL」：这条能力接在哪收进一枚轻量标签，
@@ -25,8 +32,14 @@
           <!-- 每张卡自己的添加入口（2026-11-04 用户「每个区域单独可以添加模型吧」）：
                点它按这条能力拉一份上游清单，勾几个就加进这条连接的模型池。 -->
           <div class="mk-card__head-right">
-            <button type="button" class="mk-link" @click="openConnEditor(g.entry)">连接配置</button>
             <button
+              type="button"
+              class="mk-link"
+              :title="g.kind === 'decision' ? '修改 SystemOne 地址、模型与密钥' : '修改这条能力的地址与密钥'"
+              @click="openConnEditor(g.entry)"
+            >连接配置</button>
+            <button
+              v-if="g.kind !== 'decision'"
               type="button"
               class="mk-btn mk-btn--sm mk-btn--primary"
               title="按这条能力向上游拉模型清单，勾选要挂到这条连接的模型"
@@ -110,7 +123,11 @@
             <span class="mpp-eng__model mpp-eng__model--none">未选择模型</span>
           </div>
           <div class="mpp-eng__acts">
-            <button type="button" class="mk-link" @click="openEdit(g.entry, '')">配置</button>
+            <button
+              type="button"
+              class="mk-link"
+              @click="g.kind === 'decision' ? openConnEditor(g.entry) : openEdit(g.entry, '')"
+            >{{ g.kind === 'decision' ? '配置连接' : '配置' }}</button>
           </div>
         </div>
 
@@ -131,18 +148,42 @@
               <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeConnEditor">✕</button>
             </div>
             <div class="mk-modal__body">
-              <label class="infra-own">
-                <input v-model="addConn.mode" type="checkbox" true-value="own" false-value="inherit" />
-                <span>使用独立接口地址覆盖全局通道</span>
-              </label>
-              <p v-if="addConn.mode === 'inherit'" class="infra-inherit">
-                地址与密钥取对话卡：<span class="mono">{{ view?.platformBaseUrl || '对话卡的服务地址' }}</span>
-              </p>
-              <template v-else>
-                <div class="infra-conn" :class="{ 'infra-conn--rerank': connEditorKind === 'rerank' }">
+              <!-- 决策模型是可选平台能力：SystemOne 端点独立于对话通道，不提供 inherit。 -->
+              <template v-if="connEditorKind === 'decision'">
+                <div class="infra-conn infra-conn--decision">
+                  <label class="mk-field">
+                    <span class="mk-field__label">Provider</span>
+                    <select v-model="addConn.provider" class="mk-field__input">
+                      <option value="startlux">StartLux Decision</option>
+                      <option value="custom">自建 SystemOne</option>
+                    </select>
+                  </label>
                   <label class="mk-field">
                     <span class="mk-field__label">服务地址</span>
-                    <input v-model="addConn.endpoint" class="mk-field__input mono" :title="addConn.endpoint" placeholder="https://api.example.com" />
+                    <input
+                      v-model="addConn.endpoint"
+                      class="mk-field__input mono"
+                      :title="addConn.endpoint"
+                      :placeholder="addConn.provider === 'custom' ? 'https://decision.example/v1/systemone' : 'https://decision.startlux.com/v1/systemone'"
+                    />
+                  </label>
+                </div>
+                <div class="infra-conn infra-conn--decision">
+                  <label class="mk-field">
+                    <span class="mk-field__label">模型 ID</span>
+                    <input
+                      v-model="addConn.model"
+                      class="mk-field__input mono"
+                      :placeholder="addConn.provider === 'custom' ? '自建端点可留空' : 'startlux-decision-27b-autothink'"
+                    />
+                  </label>
+                  <label v-if="addConn.provider === 'custom'" class="mk-field">
+                    <span class="mk-field__label">鉴权方式</span>
+                    <select v-model="addConn.authStyle" class="mk-field__input">
+                      <option value="bearer">Bearer</option>
+                      <option value="raw">Authorization 原值</option>
+                      <option value="header">X-API-Key</option>
+                    </select>
                   </label>
                   <label class="mk-field">
                     <span class="mk-field__label">API Key</span>
@@ -162,6 +203,40 @@
                   <input v-model="addConn.clearKey" type="checkbox" />
                   <span>清除已保存的密钥</span>
                 </label>
+              </template>
+              <template v-else>
+                <label class="infra-own">
+                  <input v-model="addConn.mode" type="checkbox" true-value="own" false-value="inherit" />
+                  <span>使用独立接口地址覆盖全局通道</span>
+                </label>
+                <p v-if="addConn.mode === 'inherit'" class="infra-inherit">
+                  地址与密钥取对话卡：<span class="mono">{{ view?.platformBaseUrl || '对话卡的服务地址' }}</span>
+                </p>
+                <template v-else>
+                  <div class="infra-conn" :class="{ 'infra-conn--rerank': connEditorKind === 'rerank' }">
+                    <label class="mk-field">
+                      <span class="mk-field__label">服务地址</span>
+                      <input v-model="addConn.endpoint" class="mk-field__input mono" :title="addConn.endpoint" placeholder="https://api.example.com" />
+                    </label>
+                    <label class="mk-field">
+                      <span class="mk-field__label">API Key</span>
+                      <input
+                        v-model="addConn.apiKey"
+                        class="mk-field__input"
+                        type="password"
+                        autocomplete="new-password"
+                        :placeholder="addKeyPlaceholder"
+                      />
+                    </label>
+                  </div>
+                  <p class="infra-endpoint" :title="addResolvedEndpoint">
+                    实际请求 <span class="mono">{{ addResolvedEndpoint || '—' }}</span>
+                  </p>
+                  <label v-if="addEntry?.keySource === 'db' && !addConn.apiKey.trim()" class="infra-clearkey">
+                    <input v-model="addConn.clearKey" type="checkbox" />
+                    <span>清除已保存的密钥</span>
+                  </label>
+                </template>
               </template>
             </div>
             <div class="mk-modal__foot">
@@ -287,6 +362,7 @@ import {
   type InfraModelEntryView,
   type InfraModelsUpdateInput,
   type InfraModelsView,
+  type InfraProviderView,
 } from '@/api/adminApi'
 import { errMsg } from './live'
 import { MODEL_TYPE_LABEL } from './modelTypeLabels'
@@ -299,8 +375,9 @@ import { toast } from '@/utils/toast'
 /** 池子空着时的那句话：弹层里的空态与保存前的拦截说的是同一件事，收一处（文案守卫 R6） */
 const NO_MODEL_HINT = '这条能力还没有模型，先在卡头「＋ 添加模型」里挑一个'
 
-type InfraKind = 'embedding' | 'rerank'
+type InfraKind = 'embedding' | 'rerank' | 'decision'
 type ConnectionMode = 'inherit' | 'own'
+type DecisionAuthStyle = 'bearer' | 'raw' | 'header'
 
 withDefaults(defineProps<{
   /** 宿主已经用页面级错误态接管本次失败：子面板不再重复渲染自己的错误行 */
@@ -323,6 +400,7 @@ const groups = computed(() =>
     ? [
         { kind: 'embedding' as const, label: MODEL_TYPE_LABEL.embedding, entry: view.value.embedding },
         { kind: 'rerank' as const, label: MODEL_TYPE_LABEL.rerank, entry: view.value.rerank },
+        { kind: 'decision' as const, label: MODEL_TYPE_LABEL.decision, entry: view.value.decision },
       ]
     : [],
 )
@@ -342,7 +420,13 @@ function testOf(kind: InfraKind, model: string) {
 }
 
 function kindLabel(kind: InfraKind): string {
-  return kind === 'embedding' ? MODEL_TYPE_LABEL.embedding : MODEL_TYPE_LABEL.rerank
+  return MODEL_TYPE_LABEL[kind]
+}
+
+function typeBadge(kind: InfraKind): string {
+  if (kind === 'embedding') return 'Embedding'
+  if (kind === 'rerank') return 'Reranker'
+  return 'Decision'
 }
 
 async function load() {
@@ -472,12 +556,16 @@ const addConn = ref({
   endpoint: '',
   apiKey: '',
   clearKey: false,
+  /** 仅 decision：SystemOne provider / 启用模型 / 自建端点鉴权方式 */
+  provider: 'startlux' as InfraProviderView,
+  model: '',
+  authStyle: 'bearer' as DecisionAuthStyle,
 })
 /** 弹窗标题带上文（2026-11-09）：能力名本身已带「模型」（向量模型 / 重排模型），
     再补一枚类型标签，与对话卡「添加对话模型（LLM）」同一形态，一眼知道在给哪条能力挑模型。 */
 const addTitle = computed(() =>
   addKind.value
-    ? `添加${kindLabel(addKind.value)}（${addKind.value === 'embedding' ? 'Embedding' : 'Reranker'}）`
+    ? `添加${kindLabel(addKind.value)}（${typeBadge(addKind.value)}）`
     : '添加模型',
 )
 const addKindLabel = computed(() => (addKind.value ? kindLabel(addKind.value) : '模型'))
@@ -485,12 +573,14 @@ const addRegistered = computed(() => addEntry.value?.models ?? [])
 
 /** 这个能力的路径尾巴：与后端按类型拼路径同一口径 */
 function kindSuffix(kind: InfraKind): string {
+  if (kind === 'decision') return ''
   return kind === 'rerank' ? '/v1/rerank' : '/v1/embeddings'
 }
-/** 已经带类型路径的地址原样用（自建服务可能不是 /v1），否则拼上标准路径 */
+/** 已经带类型路径的地址原样用（自建服务可能不是 /v1），否则拼上标准路径；决策端点是完整 SystemOne 地址 */
 function resolveEndpoint(kind: InfraKind, root: string): string {
   const raw = String(root || '').trim().replace(/\/+$/, '')
   if (!raw) return ''
+  if (kind === 'decision') return raw
   if (/\/(embeddings|rerank)$/i.test(raw)) return raw
   return raw + kindSuffix(kind)
 }
@@ -528,23 +618,40 @@ const addEmptyText = computed(() => {
 })
 
 /** 当前连接草稿的指纹：拉取时记一份，勾选框一改就能看出清单过期 */
-const addConnSig = computed(() => `${addConn.value.mode}|${addConn.value.mode === 'own' ? addResolvedEndpoint.value : ''}`)
+const addConnSig = computed(() => {
+  if (addKind.value === 'decision') {
+    return `decision|${addConn.value.provider}|${addConn.value.model}|${addConn.value.authStyle}|${addResolvedEndpoint.value}`
+  }
+  return `${addConn.value.mode}|${addConn.value.mode === 'own' ? addResolvedEndpoint.value : ''}`
+})
 const addStale = computed(() => Boolean(addFetchedSig.value) && addFetchedSig.value !== addConnSig.value)
 /** 连接是否有未保存改动（收起按钮与「保存连接」都看它） */
 const addConnDirty = computed(() => {
   const entry = addEntry.value
   if (!entry) return false
-  if (addConn.value.mode !== entry.connectionMode) return true
   if (addConn.value.apiKey.trim() || addConn.value.clearKey) return true
+  if (entry.kind === 'decision') {
+    return addConn.value.provider !== entry.provider
+      || addConn.value.model.trim() !== entry.model
+      || addConn.value.authStyle !== (entry.authStyle ?? 'bearer')
+      || addConn.value.endpoint.trim() !== rootOf(entry.endpoint)
+  }
+  if (addConn.value.mode !== entry.connectionMode) return true
   return addConn.value.mode === 'own' && addConn.value.endpoint.trim() !== rootOf(entry.endpoint)
 })
 
 const addKeyPlaceholder = computed(() => {
   const entry = addEntry.value
+  const providerChanged = entry?.kind === 'decision' && addConn.value.provider !== entry.provider
+  // 换 provider 后旧密钥不属于新服务，不能再说「留空沿用」。
+  if (providerChanged) {
+    return addConn.value.provider === 'custom' ? '可留空（无鉴权的本地端点）' : '粘贴 API Key'
+  }
   /* 统一口径（2026-11-11 用户评审）：密钥存在哪是后端的事，用户只需要知道「留空不会清掉它」。
      db / env 两种来源都叫「已配置」，掩码跟在同一句里。 */
   const hint = entry?.keyHint ? `（${entry.keyHint}）` : ''
   if (entry?.keySource === 'db' || entry?.keySource === 'env') return `留空则沿用已配置${hint}`
+  if (entry?.kind === 'decision' && entry.provider === 'custom') return '可留空（无鉴权的本地端点）'
   return '粘贴 API Key'
 })
 
@@ -560,6 +667,7 @@ function connLineText(entry: InfraModelEntryView): string {
 }
 /** 卡头标签：这条能力接在哪（弹窗里改，卡面只留这一枚轻量标签） */
 function connBadgeText(entry: InfraModelEntryView): string {
+  if (entry.kind === 'decision') return '独立连接'
   return entry.connectionMode === 'own' ? '独立连接' : '跟随全局'
 }
 /** 连接弹窗的标题用哪张卡（一次只开一个） */
@@ -580,6 +688,9 @@ function openConnEditor(entry: InfraModelEntryView): void {
     endpoint: entry.connectionMode === 'own' ? rootOf(entry.endpoint) : '',
     apiKey: '',
     clearKey: false,
+    provider: entry.provider,
+    model: entry.model,
+    authStyle: entry.authStyle ?? 'bearer',
   }
 }
 /** 关窗：有未保存的连接改动先问一句（原内联态是「收起」——改动不能藏进一次关闭里） */
@@ -637,6 +748,7 @@ async function testPicked(modelId: string): Promise<{ latency: string; text: str
 async function pullUpstream(background = false): Promise<void> {
   const kind = addKind.value
   if (!kind || addLoading.value) return
+  if (kind === 'decision') return
   if (addConn.value.mode === 'own' && !addConn.value.endpoint.trim()) {
     addEmpty.value = '还没有服务地址：勾「使用独立接口地址覆盖全局通道」并填一条。'
     if (!background) toast.error('先填服务地址')
@@ -676,6 +788,20 @@ async function pullUpstream(background = false): Promise<void> {
 
 /** 连接草稿 → 写回字段：沿用对话卡时只写「用哪条」，独立地址才带地址与密钥 */
 function addConnPatch(): Record<string, unknown> {
+  if (addKind.value === 'decision') {
+    const model = addConn.value.model.trim()
+    const patch: Record<string, unknown> = {
+      provider: addConn.value.provider,
+      connectionMode: 'own',
+      endpoint: addResolvedEndpoint.value,
+      model,
+      models: model ? [model] : [],
+      authStyle: addConn.value.provider === 'custom' ? addConn.value.authStyle : 'bearer',
+    }
+    if (addConn.value.apiKey.trim()) patch.apiKey = addConn.value.apiKey.trim()
+    if (addConn.value.clearKey && !addConn.value.apiKey.trim()) patch.clearKey = true
+    return patch
+  }
   if (addConn.value.mode === 'inherit') return { connectionMode: 'inherit' }
   const patch: Record<string, unknown> = { connectionMode: 'own', endpoint: addResolvedEndpoint.value }
   if (addConn.value.apiKey.trim()) patch.apiKey = addConn.value.apiKey.trim()
@@ -688,7 +814,15 @@ async function saveAddConn(): Promise<void> {
   if (saving.value) return
   const kind = addKind.value
   if (!kind) return
-  if (addConn.value.mode === 'own' && !addConn.value.endpoint.trim()) {
+  if (kind === 'decision' && !addConn.value.endpoint.trim()) {
+    toast.error('决策模型需要填写完整 SystemOne 服务地址')
+    return
+  }
+  if (kind === 'decision' && addConn.value.provider === 'startlux' && !addConn.value.model.trim()) {
+    toast.error('StartLux 需要填写模型 ID')
+    return
+  }
+  if (kind !== 'decision' && addConn.value.mode === 'own' && !addConn.value.endpoint.trim()) {
     toast.error('独立服务需要填写服务地址')
     return
   }
@@ -698,6 +832,10 @@ async function saveAddConn(): Promise<void> {
   if (!ok) return
   addConn.value.apiKey = ''
   addConn.value.clearKey = false
+  if (kind === 'decision') {
+    toast.success(`${kindLabel(kind)}的连接已保存`)
+    return
+  }
   // 连接换了，手里这份清单就是旧连接拉的：清掉，等用户点「获取模型」
   addAll.value = []
   addTypes.value = {}
@@ -722,6 +860,9 @@ function onAddOpened(entry: InfraModelEntryView): void {
     endpoint: entry.connectionMode === 'own' ? rootOf(entry.endpoint) : '',
     apiKey: '',
     clearKey: false,
+    provider: entry.provider,
+    model: entry.model,
+    authStyle: entry.authStyle ?? 'bearer',
   }
 }
 
@@ -886,6 +1027,8 @@ defineExpose({ load })
 }
 .mpp-infra__state { margin: 0; color: var(--mk-muted); font-size: var(--mk-fs-micro); }
 .mpp-eng { display: block; flex: none; }
+/* 决策模型是可选能力：两张必需卡之后单独占一行，不挤进必需项的两栏。 */
+.mpp-eng--decision { grid-column: 1 / -1; }
 .mpp-eng__rows { display: grid; }
 .mpp-eng__row {
   display: flex;
@@ -961,8 +1104,10 @@ defineExpose({ load })
   align-items: end;
 }
 .infra-conn--rerank { grid-template-columns: minmax(0, 1.4fr) 140px minmax(0, 1fr); }
+.infra-conn--decision { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+.infra-conn--decision + .infra-conn--decision { margin-top: 12px; }
 @media (max-width: 760px) {
-  .infra-conn, .infra-conn--rerank { grid-template-columns: minmax(0, 1fr); }
+  .infra-conn, .infra-conn--rerank, .infra-conn--decision { grid-template-columns: minmax(0, 1fr); }
 }
 /* 拼出来的实际请求地址：一行读完，放不下省略（它是用来核对地址的，折行反而读不出全貌） */
 .infra-endpoint {

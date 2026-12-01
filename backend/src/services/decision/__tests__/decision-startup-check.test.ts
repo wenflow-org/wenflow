@@ -20,10 +20,14 @@ jest.mock('../../plugin-providers.service', () => ({
   readRawPluginChannelOrder: jest.fn(),
   readPluginProviderField: jest.fn(),
 }));
+jest.mock('../../embedding/infra-config.service', () => ({
+  getInfraModelConfigSync: jest.fn(),
+}));
 
 import { isDecisionConfigured, isDecisionEnabled } from '../decision.service';
 import { resolveDecisionProviderOrder } from '../providers';
 import { readPluginProviderField, readRawPluginChannelOrder } from '../../plugin-providers.service';
+import { getInfraModelConfigSync } from '../../embedding/infra-config.service';
 import { collectDecisionStartupInspection, inspectDecisionStartup } from '../decision-startup-check';
 
 const mockEnabled = isDecisionEnabled as jest.Mock;
@@ -31,6 +35,7 @@ const mockConfigured = isDecisionConfigured as jest.Mock;
 const mockOrder = resolveDecisionProviderOrder as jest.Mock;
 const mockRawOrder = readRawPluginChannelOrder as jest.Mock;
 const mockField = readPluginProviderField as jest.Mock;
+const mockInfra = getInfraModelConfigSync as jest.Mock;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -38,7 +43,11 @@ beforeEach(() => {
   mockConfigured.mockReturnValue(true);
   mockOrder.mockReturnValue(['startlux']);
   mockRawOrder.mockReturnValue([]);
-  mockField.mockReturnValue('startlux-decision-27b-autothink');
+  mockField.mockReturnValue('legacy-model');
+  mockInfra.mockReturnValue({
+    decision: { provider: 'startlux', model: 'startlux-decision-27b-autothink' },
+    source: 'db',
+  });
 });
 
 describe('inspectDecisionStartup', () => {
@@ -71,7 +80,7 @@ describe('inspectDecisionStartup', () => {
     expect(res.level).toBe('warn');
     expect(res.message).toContain('决策 provider 未配置');
     expect(res.message).toContain('fail-open');
-    expect(res.message).toContain('管理台「插件 → 决策」');
+    expect(res.message).toContain('基础设施模型 → 决策模型');
     expect(res.message).toContain('STARTLUX_DECISION_API_KEY');
     expect(res.message).toContain('DECISION_CUSTOM_URL');
     expect(res.message).toContain('npm run decision:check');
@@ -167,12 +176,14 @@ describe('collectDecisionStartupInspection', () => {
   it('从运行时顺序、平台原样顺序与当前模型汇总状态', () => {
     mockOrder.mockReturnValue(['custom']);
     mockRawOrder.mockReturnValue(['venice']);
-    mockField.mockReturnValue('laya-systemone');
+    mockInfra.mockReturnValue({
+      decision: { provider: 'custom', model: 'laya-systemone' },
+      source: 'db',
+    });
 
     const res = collectDecisionStartupInspection({ DECISION_PROVIDER: 'venice' });
 
     expect(mockRawOrder).toHaveBeenCalledWith('decision', 'decision');
-    expect(mockField).toHaveBeenCalledWith('decision', 'custom', 'model');
     expect(res.activeProvider).toBe('custom');
     expect(res.activeModel).toBe('laya-systemone');
     expect(res.savedLegacyProviders).toEqual(['venice']);

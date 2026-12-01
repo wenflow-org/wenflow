@@ -55,8 +55,13 @@ export interface MaterialCollectorProviderDeps {
    * 返回记录 id 回填 pack.materialId——此后引用走「库资料」通道（章节取回/brief/重建复用）。
    * deduped=true 表示命中 URL 去重复用了既有记录。返回 null = 入库失败（fail-open，不影响本次 pack）。
    */
-  ingestWebMaterial: (input: { userId: string; url: string; title: string; text: string })
-    => Promise<{ record: Pick<MaterialRecord, 'id' | 'name' | 'charCount'>; deduped: boolean } | null>;
+  ingestWebMaterial: (input: {
+    userId: string;
+    url: string;
+    title: string;
+    text: string;
+    quality?: MaterialGateVerdict | null;
+  }) => Promise<{ record: Pick<MaterialRecord, 'id' | 'name' | 'charCount'>; deduped: boolean } | null>;
   /**
    * 入库前质量闸门（决策模型判定缺陷类型/可用性/主题一致性）。
    * 返回 null = 未启用或判定失败（fail-open，按放行处理）。
@@ -590,6 +595,8 @@ export async function collectMaterialPack(
   // 这里按缺陷类型分流：reject 不入库不参与抽取；cap 保留但限量，避免 27 万字转储挤占块预算。
   // 未配置决策 provider、超时或异常 → gateMaterial 返回 null，按放行处理（绝不阻塞路径生成）。
   const cappedUrls = new Set<string>();
+  /** 质量判决随入库一起持久化，供后续自动选材链复用（不必重复判）。 */
+  const qualityByUrl = new Map<string, MaterialGateVerdict>();
   let gatedItems = usable;
   const gate = deps.gateMaterial;
   if (gate) {
@@ -607,6 +614,7 @@ export async function collectMaterialPack(
           kept.push(item);
           return;
         }
+        qualityByUrl.set(item.url, verdict);
         if (verdict.action === 'reject') {
           notes.push(`质量闸门拒收（${verdict.reason}）：${item.url}`);
           return;
@@ -707,6 +715,7 @@ export async function collectMaterialPack(
         url: sourceUrl,
         title: pack.title,
         text: ingestText,
+        quality: qualityByUrl.get(chosen.url) ?? qualityByUrl.get(sourceUrl) ?? null,
       });
       if (ingested?.record?.id) {
         pack.materialId = ingested.record.id;

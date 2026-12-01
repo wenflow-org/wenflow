@@ -19,6 +19,7 @@ import {
   type MaterialRecord,
 } from './material-store';
 import { warmMaterialVectorIndex } from './material-semantic.service';
+import { scheduleUploadedMaterialQualityCheck } from './material-quality-check.service';
 
 export { listMaterials, readMaterial, deleteMaterial, type MaterialRecord };
 
@@ -105,6 +106,10 @@ export async function saveUploadedMaterial(input: {
   );
   if (duplicate) {
     logger.info(`[materials] 内容重复，复用已有资料 ${duplicate.id}（${duplicate.name}）`);
+    // 旧记录可能还没跑过离线质检：补一次（异步，不阻塞本次上传）。
+    if (!duplicate.quality) {
+      scheduleUploadedMaterialQualityCheck(userId, duplicate.id, parsed.markdown);
+    }
     return { ok: true, record: duplicate, deduped: true };
   }
 
@@ -157,6 +162,8 @@ export async function saveUploadedMaterial(input: {
   writeMaterial(record, parsed.markdown);
   // 后台预热向量索引（失败静默；首次检索/采样无需等嵌入）
   warmMaterialVectorIndex(record, parsed.markdown);
+  // 离线质量检查（异步；不阻塞上传，不自动删文件；自动选材链据此过滤 reject）
+  scheduleUploadedMaterialQualityCheck(userId, record.id, parsed.markdown);
   logger.info(`[materials] 已保存资料 ${record.id}（${record.name}，${record.charCount} 字，${record.structure.chunkCount} 锚点）`);
   return { ok: true, record };
 }

@@ -24,7 +24,7 @@ import type { TeachingScenarioContext, TeachingTemporalGap } from './TeachingCon
 import type { TeachingTurnInput } from '../../skills/teaching-turn';
 import type { AnchorProbePlan } from '../learner/anchor-probe';
 import { buildAnchorPromptTarget, type AnchorPromptTarget } from './anchor-probe-emit';
-import type { TeachingTurnOutput } from '../../skills/teaching-turn';
+import type { TeachingPrecheck, TeachingTurnOutput } from '../../skills/teaching-turn';
 
 function toMessageRole(role: string): 'user' | 'assistant' | 'system' {
   if (role === 'assistant' || role === 'system') return role;
@@ -88,6 +88,8 @@ export async function buildTeachingTurnInput(
     emitCheckpoint?: boolean;
     /** 课堂阶段协议：本轮阶段视图（指令随载荷尾部注入）；存量课堂（协议未激活）为 null */
     lessonPhase?: LessonPhaseTurnView | null;
+    /** 决策模型前置信号（功能关闭/失败时为 null，不注入任何字段） */
+    precheck?: TeachingPrecheck | null;
   } = {},
 ): Promise<TeachingTurnInput> {
   const compression = teachingContextCompressionService.compress(session.messages);
@@ -251,6 +253,10 @@ export async function buildTeachingTurnInput(
       ? options.emitCheckpoint
       : shouldEmitCheckpoint(session, teachingState) || options.forceCheckpoint === true,
   };
+  // 前置决策信号：只有真正拿到高置信度结果才注入；缺省不出现该键，条件规则自然不成立。
+  if (options.precheck) {
+    controls.precheck = options.precheck;
+  }
   // 独立锚题探针（Q13/B4）：仅当本轮由代码选定目标时注入——提示词据此把本次检查点改成
   // 对该概念的独立复测（见 prompts/core/teaching-turn.yaml 的锚题约束）。目标为 null 时不注入任何字段。
   if (anchorTarget) {

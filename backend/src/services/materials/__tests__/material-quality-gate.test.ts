@@ -12,7 +12,7 @@ import { classifyMaterialVerdict, sampleForGate } from '../material-quality-gate
 import type { DecisionAnswer } from '../../decision';
 
 function answer(
-  partial: Partial<Record<'usable' | 'defect' | 'topic_match' | 'has_prose', DecisionAnswer>>
+  partial: Partial<Record<'usable' | 'defect' | 'genre' | 'topic_match' | 'has_prose', DecisionAnswer>>
 ): Record<string, DecisionAnswer> {
   return partial as Record<string, DecisionAnswer>;
 }
@@ -76,6 +76,46 @@ describe('classifyMaterialVerdict', () => {
     );
     expect(verdict.action).toBe('reject');
     expect(verdict.reason).toContain('无成段正文');
+  });
+
+  it('教研论文/教材评论：正文再完整也按体裁拒收，不折进 reference/notes', () => {
+    const pedagogy = classifyMaterialVerdict(answer({
+      usable: { type: 'noul', noul: 0.97 },
+      defect: { type: 'choice', choice: 'ok' },
+      genre: { type: 'choice', choice: 'pedagogy_paper' },
+      topic_match: { type: 'noul', noul: 0.95 },
+      has_prose: { type: 'noul', noul: 0.95 },
+    }));
+    expect(pedagogy.action).toBe('reject');
+    expect(pedagogy.reason).toContain('pedagogy_paper');
+
+    const commentary = classifyMaterialVerdict(answer({
+      usable: { type: 'noul', noul: 0.97 },
+      defect: { type: 'choice', choice: 'ok' },
+      genre: { type: 'choice', choice: 'meta_commentary' },
+      topic_match: { type: 'noul', noul: 0.95 },
+      has_prose: { type: 'noul', noul: 0.95 },
+    }));
+    expect(commentary.action).toBe('reject');
+    expect(commentary.reason).toContain('meta_commentary');
+  });
+
+  it('textbook 等学生学习体裁正常放行；拒收体裁可用 options 覆盖', () => {
+    const textbook = classifyMaterialVerdict(answer({
+      usable: { type: 'noul', noul: 0.9 },
+      defect: { type: 'choice', choice: 'ok' },
+      genre: { type: 'choice', choice: 'textbook' },
+      topic_match: { type: 'noul', noul: 0.9 },
+    }));
+    expect(textbook.action).toBe('accept');
+
+    const allow = classifyMaterialVerdict(answer({
+      usable: { type: 'noul', noul: 0.9 },
+      defect: { type: 'choice', choice: 'ok' },
+      genre: { type: 'choice', choice: 'pedagogy_paper' },
+      topic_match: { type: 'noul', noul: 0.9 },
+    }), { rejectGenres: [] });
+    expect(allow.action).toBe('accept');
   });
 
   it('正常正文 → 放行', () => {

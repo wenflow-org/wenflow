@@ -27,6 +27,8 @@ function makeRecord(input: {
   headings?: string[];
   origin?: 'upload' | 'web';
   userId?: string;
+  charCount?: number;
+  quality?: MaterialRecord['quality'];
 }): MaterialRecord {
   return {
     id: crypto.randomUUID(),
@@ -35,7 +37,7 @@ function makeRecord(input: {
     ext: '.md',
     format: 'md',
     size: 100,
-    charCount: 100,
+    charCount: input.charCount ?? 100,
     structure: {
       pageCount: null,
       slideCount: 0,
@@ -54,6 +56,7 @@ function makeRecord(input: {
     warnings: [],
     createdAt: input.createdAt,
     origin: input.origin,
+    quality: input.quality,
   };
 }
 
@@ -194,6 +197,64 @@ describe('selectMaterials', () => {
     expect(selection.selected).toEqual([]);
     expect(selection.omitted).toHaveLength(1);
     expect(selection.total).toBe(1);
+  });
+
+  it('离线质检判 reject 的资料不进入自动选材；显式挂载不受影响（direct readRecord）', () => {
+    const rejected = makeRecord({
+      name: '新旧教材对比论文.md',
+      createdAt: '2026-10-20T00:00:00.000Z',
+      quality: {
+        action: 'reject',
+        usable: 0.95,
+        defect: 'ok',
+        genre: 'pedagogy_paper',
+        topicMatch: 0.9,
+        hasProse: 0.9,
+        reason: '体裁 pedagogy_paper',
+      },
+    });
+    const usable = makeRecord({ name: 'Python 循环入门.md', createdAt: '2026-10-01T00:00:00.000Z' });
+    writeMaterial(rejected, '正文');
+    writeMaterial(usable, '正文');
+
+    const selection = selectMaterials({ userId: 'user-1', limit: 5 });
+    expect(selection.selected.map((record) => record.name)).toEqual(['Python 循环入门.md']);
+    expect(selection.total).toBe(1);
+  });
+
+  it('自动网抓资料占选中正文 >60% 时降到末位；用户上传的大教材不降权', () => {
+    const web = makeRecord({
+      name: '网页长文.md',
+      createdAt: '2026-10-20T00:00:00.000Z',
+      origin: 'web',
+      charCount: 900,
+    });
+    const upload = makeRecord({
+      name: '循环笔记.md',
+      createdAt: '2026-10-01T00:00:00.000Z',
+      charCount: 100,
+    });
+    writeMaterial(web, '正文');
+    writeMaterial(upload, '正文');
+    expect(selectMaterials({ userId: 'user-1', limit: 2, includeWeb: true }).selected.map((r) => r.name))
+      .toEqual(['循环笔记.md', '网页长文.md']);
+
+    const bigTextbook = makeRecord({
+      name: '完整教材.md',
+      createdAt: '2026-10-20T00:00:00.000Z',
+      charCount: 900,
+      userId: 'user-2',
+    });
+    const small = makeRecord({
+      name: '补充讲义.md',
+      createdAt: '2026-10-01T00:00:00.000Z',
+      charCount: 100,
+      userId: 'user-2',
+    });
+    writeMaterial(bigTextbook, '正文');
+    writeMaterial(small, '正文');
+    expect(selectMaterials({ userId: 'user-2', limit: 2 }).selected.map((r) => r.name))
+      .toEqual(['完整教材.md', '补充讲义.md']);
   });
 
   it('中文按字符 bigram 分词，能命中未连续出现的词', () => {

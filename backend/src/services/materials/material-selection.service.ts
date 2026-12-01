@@ -125,6 +125,31 @@ export function materialRecordHasPhraseHit(query: string, record: MaterialRecord
 }
 
 /**
+ * 自动选材的可用性：离线质量门判 reject 的资料不进入自动注入。
+ * 显式挂载走 path.coordinator 的 materialIds 分支，不经过这里。
+ */
+function autoSelectable(record: MaterialRecord): boolean {
+  return record.quality?.action !== 'reject';
+}
+
+/**
+ * 防「一份资料劫持整条路径」（2026-12-01）：
+ * 仅当主导资料是**系统自动网抓**或**dump 类低质转储**、且它占选中正文 >60% 时，降到末位。
+ * 用户显式上传的完整教材/规范不受此限——那时 100% 围绕它展开正是预期。
+ */
+function downrankDominantAutoMaterial(selected: MaterialRecord[]): MaterialRecord[] {
+  if (selected.length < 2) return selected;
+  const totalChars = selected.reduce((sum, record) => sum + Math.max(0, Number(record.charCount) || 0), 0);
+  if (totalChars <= 0) return selected;
+  const dominant = selected.find((record) => {
+    const autoSource = record.origin === 'web' || record.quality?.defect === 'dump';
+    return autoSource && (Math.max(0, Number(record.charCount) || 0) / totalChars) > 0.6;
+  });
+  if (!dominant) return selected;
+  return [...selected.filter((record) => record.id !== dominant.id), dominant];
+}
+
+/**
  * 选资料。返回的 selected 已按「片段命中 → bigram 相关性 → 新→旧」排好；omitted 保留其余资料，
  * 供调用方记账/提示「资料库还有 N 份未进入本次路径」。
  * strategy 沿用 bigram 口径：片段命中（hasPhraseHit）只是排序加权，不改变 relevance/recent 判定，
@@ -141,7 +166,9 @@ export function selectMaterials(options: MaterialSelectionOptions): MaterialSele
     return { selected: [], omitted: [], total: 0, strategy: 'recent', hasPhraseHit: false };
   }
 
-  const pool = (options.includeWeb ? records : records.filter((record) => record.origin !== 'web')).slice();
+  const pool = (options.includeWeb ? records : records.filter((record) => record.origin !== 'web'))
+    .filter(autoSelectable)
+    .slice();
   const queryText = String(options.query || '').trim();
   const queryTokens = materialSelectionTokens(queryText);
   const scored = pool.map((record) => ({
@@ -161,7 +188,7 @@ export function selectMaterials(options: MaterialSelectionOptions): MaterialSele
     return String(a.record.id).localeCompare(String(b.record.id));
   });
 
-  const selected = scored.slice(0, limit).map((item) => item.record);
+  const selected = downrankDominantAutoMaterial(scored.slice(0, limit).map((item) => item.record));
   const omitted = scored.slice(limit).map((item) => item.record);
   return {
     selected,
@@ -174,9 +201,11 @@ export function selectMaterials(options: MaterialSelectionOptions): MaterialSele
 
 /* ================= 决策模型排序增强（selectMaterialsRanked） =================
  * 2026-10-21 离线评测（doc/local/RESOURCE-LIBRARY-OPT-2026-10-20/
- * EMBEDDING-DECISION-EVAL.md）：网关 jev-1.14.0 以 noul 问法对「(目标, 资料)」
+ * EMBEDDING-DECISION-EVAL.md）：决策模型以 noul 问法对「(目标, 资料)」
  * 排序 AUC 0.908（词面/向量排序远不及）。这里作为词面排序之上的可选增强，
- * 不替代 selectMaterials 的确定性语义（strategy 仍记录词面口径）。 */
+ * 不替代 selectMaterials 的确定性语义（strategy 仍记录词面口径）。
+ * 2026-12-01 换供应商：模型由当前决策 provider 决定（默认 StartLux），
+ * 不再在调用侧写死 custom/jev。 */
 
 /** 判定口径写在 instructions（J 报告：决策模型 question 字段是惰性的）。 */
 const RANK_INSTRUCTIONS =
@@ -191,12 +220,14 @@ export type DecisionRankFn = (
 ) => Promise<Pick<DecisionResponse, 'answers' | 'model'>>;
 
 export interface MaterialSelectionRankedOptions extends MaterialSelectionOptions {
-  /** 测试注入；缺省 services/decision.decide（providerOrder=['custom']，网关 jev）。 */
+  /** 测试注入；缺省 services/decision.decide（按平台配置顺序，默认 StartLux）。 */
   decideImpl?: DecisionRankFn;
 }
 
-function rankModel(): string {
-  return (process.env.MATERIAL_RANK_DECISION_MODEL || 'jev-1.14.0').trim();
+/** 仅作显式覆盖；未设置时跟随决策 provider 自己的模型（默认 StartLux）。 */
+function rankModel(): string | undefined {
+  const model = (process.env.MATERIAL_RANK_DECISION_MODEL || '').trim();
+  return model || undefined;
 }
 
 function rankTimeoutMs(): number {
@@ -228,9 +259,11 @@ export async function selectMaterialsRanked(options: MaterialSelectionRankedOpti
   } else {
     // 惰性 require 等价物：静态 import 会拖 material-store 测试进 decision 依赖；
     // 这里用动态 import 保持 selectMaterials 纯同步路径零外部依赖。
+    // 走平台当前配置的 provider 顺序（默认 StartLux），不再写死 custom/jev：
+    // 换供应商后若继续指定 custom，重排会静默绕开新通道。
     try {
       const mod = await import('../decision');
-      if (!mod.isDecisionEnabled() || !mod.isDecisionConfigured({ providerOrder: ['custom'] })) return base;
+      if (!mod.isDecisionEnabled() || !mod.isDecisionConfigured()) return base;
       decide = (request, opts) => mod.decide(request, opts) as Promise<Pick<DecisionResponse, 'answers' | 'model'>>;
     } catch {
       return base;
@@ -248,15 +281,16 @@ export async function selectMaterialsRanked(options: MaterialSelectionRankedOpti
       cursor += 1;
       const record = shortlist[index];
       try {
+        const overrideModel = rankModel();
         const { answers } = await decide(
           {
-            model: rankModel(),
+            ...(overrideModel ? { model: overrideModel } : {}),
             state: `学习目标：${truncateRank(queryText, 500)}\n资料标题：${record.name}\n资料摘要：${truncateRank(materialSelectionText(record), 900)}`,
             questions: {
               relevance: { type: 'noul', question: '这份资料对学习目标的相关性有多高？', instructions: RANK_INSTRUCTIONS },
             },
           },
-          { timeoutMs: rankTimeoutMs(), providerOrder: ['custom'] }
+          { timeoutMs: rankTimeoutMs() }
         );
         const noul = answers?.relevance?.noul;
         if (typeof noul === 'number' && Number.isFinite(noul)) {

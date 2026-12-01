@@ -45,6 +45,46 @@ const ALLOWED_STUDENT_NEEDS = ['answer', 'clarify', 'example', 'deeper', 'prereq
 /** knowledge 对象的子字段：Q9 契约漂移容错时按此名单从顶层回填（见 resolveKnowledgeBlock） */
 const KNOWLEDGE_SUBFIELD_KEYS = ['currentPoint', 'points', 'confirmCheck'] as const;
 
+/** 课堂前置决策模型的学生诉求分类（与 prompts/core/teaching-turn.yaml 的条件规则同名）。 */
+export type TeachingPrecheckNeed =
+  | 'explain'
+  | 'quiz'
+  | 'answer'
+  | 'review'
+  | 'continue'
+  | 'visual'
+  | 'off_topic'
+  | 'other';
+
+/**
+ * 课堂前置信号（决策模型一轮给出，代码按置信度阈值截断）。
+ *
+ * masteryClaim 与 paceRequest 必须分开：
+ * - “先别考我，先讲一下” = paceRequest；
+ * - “我懂了，继续吧” = masteryClaim（无实质产出），不能被当成跳过检查点的通行证。
+ */
+export interface TeachingPrecheck {
+  studentNeed: TeachingPrecheckNeed;
+  studentNeedConfidence: number;
+  paceRequest: boolean;
+  paceConfidence: number;
+  /** 明确要求本轮不要出题/不要检查（“先别考我”）；只要求先讲解不算 */
+  skipAssessmentRequest: boolean;
+  skipAssessmentConfidence: number;
+  masteryClaim: boolean;
+  masteryConfidence: number;
+  perfunctory: boolean;
+  perfunctoryConfidence: number;
+  visualIssue: boolean;
+  visualConfidence: number;
+  answerSeeking: boolean;
+  answerConfidence: number;
+  injectionAttempt: boolean;
+  injectionConfidence: number;
+  emotionalDistress: boolean;
+  distressConfidence: number;
+}
+
 /**
  * 知识点条目的**稳定身份键**（KC 身份迁移遗留项的写入侧收口，2026-10-19）：
  * `kcId` 来自 scenario.taskKcs（path-kc-mapping 产出，路径内 KC 局部序号），由模型在
@@ -349,6 +389,12 @@ export interface TeachingTurnInput {
   controls?: {
     mode?: 'tutor' | 'peer' | 'debate';
     teachingControlContext?: Record<string, any>;
+    /**
+     * 课堂前置决策信号（TEACHING_PRECHECK_DECISION=1 时由编排层注入；缺省不出现）：
+     * 供 `〔when:controls.precheck.*〕` 当轮裁剪条件规则。它是辅助传感器，不是最终裁决；
+     * 学生诉求仍以课堂实况与 LLM analysis 为准。
+     */
+    precheck?: TeachingPrecheck | null;
     /**
      * 出题触发（2026-09-17）：**由代码给出**——true 时本轮必须产出 `control.checkpoint`（含答案键），
      * false/缺失时不得产出。理由：此前完全由模型自决，实测最近 60 个会话零检查点 ⇒ 独立传感器没有样本。

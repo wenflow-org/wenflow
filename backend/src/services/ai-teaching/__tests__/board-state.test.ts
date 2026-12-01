@@ -381,4 +381,20 @@ describe('studentVisibleBoard（全流程 VL）', () => {
     expect(studentVisibleBoard(null)).toBeNull();
     expect(studentVisibleBoard({ taskId: 't1', figure: null, revision: 0 })).toBeNull();
   });
+
+  it('传入答案源时，未揭晓先挖空；揭晓后放行', () => {
+    const board = openBoard('t1', conceptMap);
+    const hidden = studentVisibleBoard(board, {
+      answerSource: { expectedKeywords: ['光反应'] },
+      revealAnswers: false,
+    });
+    expect((hidden!.spec as any).nodes[0].label).toBe('?');
+    expect((hidden!.spec as any).nodes[1].label).toBe('暗反应');
+
+    const revealed = studentVisibleBoard(board, {
+      answerSource: { expectedKeywords: ['光反应'] },
+      revealAnswers: true,
+    });
+    expect((revealed!.spec as any).nodes[0].label).toBe('光反应');
+  });
 });

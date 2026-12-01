@@ -1,26 +1,44 @@
 /**
- * 基础设施模型配置（embedding / rerank）的纯数据层。
+ * 基础设施模型配置（embedding / rerank / decision）的纯数据层。
  *
- * 定位（2026-10-20 用户拍板）：embedding/rerank 不是插件，是平台必需的基础设施模型。
- * 它们和 LLM 一样需要 provider / endpoint / key / model / timeout / 批量，只是不参与
- * 对话路由。配置真源 = `platform_settings.infraModels`（JSON），密钥走
- * `provider_secrets` 密文；环境变量只作为首次部署与回落来源。
+ * 定位（2026-10-20 用户拍板，2026-12-01 扩展到 decision）：
+ * embedding/rerank 是平台必需的基础设施模型；decision 是可选的语义判定能力。
+ * 三者都像 LLM 一样需要 provider / endpoint / key / model / timeout，只是不参与对话路由。
+ * 配置真源 = `platform_settings.infraModels`（JSON），密钥走 `provider_secrets` 密文；
+ * 环境变量只作为首次部署与回落来源。
+ *
+ * decision 的 provider 是 StartLux / 自建 SystemOne 端点，不是 bge；它始终保持可选，
+ * `required` 只约束 embedding/rerank。
  *
  * 本文件不碰数据库，只负责默认值、合并与校验，便于单测。
  */
 
-export type InfraModelKind = 'embedding' | 'rerank';
-export type InfraProvider = 'bge';
+export type InfraModelKind = 'embedding' | 'rerank' | 'decision';
+export type InfraProvider = 'bge' | 'startlux' | 'custom';
+export type DecisionAuthStyle = 'bearer' | 'raw' | 'header';
 /** inherit = 沿用平台通道的 base URL 与密钥；own = 本条目独立配置地址与密钥 */
 export type InfraConnectionMode = 'inherit' | 'own';
 
 export const INFRA_SETTING_KEY = 'infraModels';
 
+/** 每种能力允许的 provider；decision 不走 bge，embedding/rerank 也不走 StartLux。 */
+export const INFRA_PROVIDERS: Record<InfraModelKind, readonly InfraProvider[]> = {
+  embedding: ['bge'],
+  rerank: ['bge'],
+  decision: ['startlux', 'custom'],
+};
+
 /** provider_secrets.providerId：与 LLM 供应商分开命名，避免未来同名冲突 */
 export const INFRA_PROVIDER_IDS: Record<InfraModelKind, string> = {
   embedding: 'infra-embedding',
   rerank: 'infra-rerank',
+  decision: 'infra-decision',
 };
+
+/** decision 有多个 provider，密文键按 provider 分开；其余能力仍是一条连接一把 key。 */
+export function infraProviderSecretId(kind: InfraModelKind, provider: InfraProvider): string {
+  return kind === 'decision' ? `${INFRA_PROVIDER_IDS.decision}:${provider}` : INFRA_PROVIDER_IDS[kind];
+}
 
 export interface InfraModelEntry {
   provider: InfraProvider;
@@ -47,22 +65,29 @@ export interface InfraModelEntry {
   labels: Record<string, string>;
   apiKeyEnv: string;
   timeoutMs: number;
-  /** 仅 embedding 使用；rerank 固定 null */
+  /** 仅 embedding 使用；rerank / decision 固定 null */
   batchSize: number | null;
-  /** 由上游返回值观测，不在配置时强制；仅作展示/索引失效辅助 */
+  /** 仅 embedding 有向量维度；其余固定 null */
   dimensions: number | null;
+  /** 仅 decision 的自建 SystemOne 端点使用；StartLux 固定 bearer */
+  authStyle?: DecisionAuthStyle;
 }
 
 export interface InfraModelsConfig {
   embedding: InfraModelEntry;
   rerank: InfraModelEntry;
-  /** 基建必需：缺失不阻断主流程（fail-open），但健康面必须告警 */
+  /** 可选能力：未配置时调用方 fail-open，不影响平台启动 */
+  decision: InfraModelEntry;
+  /** 基建必需：缺失不阻断主流程（fail-open），但健康面必须告警；不约束 decision */
   required: boolean;
 }
 
 export const DEFAULT_EMBEDDING_MODEL = 'BAAI/bge-m3';
 export const DEFAULT_RERANK_MODEL = 'BAAI/bge-reranker-v2-m3';
+export const DEFAULT_DECISION_MODEL = 'startlux-decision-27b-autothink';
+export const DEFAULT_DECISION_URL = 'https://decision.startlux.com/v1/systemone';
 export const DEFAULT_INFRA_TIMEOUT_MS = 20_000;
+export const DEFAULT_DECISION_TIMEOUT_MS = 8_000;
 export const DEFAULT_EMBEDDING_BATCH_SIZE = 32;
 export const MAX_INFRA_TIMEOUT_MS = 120_000;
 export const MAX_EMBEDDING_BATCH_SIZE = 128;
@@ -78,6 +103,8 @@ export const MAX_MODEL_LABEL_LENGTH = 64;
 export function resolveInfraEndpoint(baseUrl: string, kind: InfraModelKind): string {
   const base = String(baseUrl || '').trim().replace(/\/+$/, '');
   if (!base) return '';
+  // decision 是完整的 SystemOne 端点，不能按平台通道拼类型路径。
+  if (kind === 'decision') return base;
   const suffix = kind === 'embedding' ? '/embeddings' : '/rerank';
   return /\/v1$/i.test(base) ? `${base}${suffix}` : `${base}/v1${suffix}`;
 }
@@ -101,10 +128,30 @@ function positiveInt(value: unknown): number | null {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
 }
 
+/** decision 的默认密钥环境变量；切换 provider 时也用它校正 apiKeyEnv。 */
+export function decisionApiKeyEnv(provider: InfraProvider): string {
+  return provider === 'custom' ? 'DECISION_CUSTOM_API_KEY' : 'STARTLUX_DECISION_API_KEY';
+}
+
+function decisionAuthStyle(raw: unknown): DecisionAuthStyle {
+  const value = String(raw || '').trim().toLowerCase();
+  return value === 'raw' || value === 'header' ? value : 'bearer';
+}
+
 /** 首次部署/未落库时的默认配置：全部来自环境变量（历史行为） */
 export function defaultInfraModelsConfig(env: NodeJS.ProcessEnv = process.env): InfraModelsConfig {
   const embeddingModel = (env.EMBEDDING_MODEL || '').trim() || DEFAULT_EMBEDDING_MODEL;
   const rerankModel = (env.RERANK_MODEL || '').trim() || DEFAULT_RERANK_MODEL;
+  const decisionProvider: InfraProvider = String(env.DECISION_PROVIDER || '').trim().toLowerCase() === 'custom'
+    ? 'custom'
+    : 'startlux';
+  const customDecision = decisionProvider === 'custom';
+  const decisionEndpoint = customDecision
+    ? (env.DECISION_CUSTOM_URL || '').trim()
+    : (env.STARTLUX_DECISION_URL || '').trim() || DEFAULT_DECISION_URL;
+  const decisionModel = customDecision
+    ? (env.DECISION_CUSTOM_MODEL || '').trim()
+    : (env.STARTLUX_DECISION_MODEL || '').trim() || DEFAULT_DECISION_MODEL;
   return {
     embedding: {
       provider: 'bge',
@@ -130,6 +177,19 @@ export function defaultInfraModelsConfig(env: NodeJS.ProcessEnv = process.env): 
       timeoutMs: positiveInt(env.EMBEDDING_TIMEOUT_MS) ?? DEFAULT_INFRA_TIMEOUT_MS,
       batchSize: null,
       dimensions: null,
+    },
+    decision: {
+      provider: decisionProvider,
+      connectionMode: 'own',
+      endpoint: decisionEndpoint,
+      model: decisionModel,
+      models: decisionModel ? [decisionModel] : [],
+      labels: {},
+      apiKeyEnv: decisionApiKeyEnv(decisionProvider),
+      timeoutMs: positiveInt(env.DECISION_TIMEOUT_MS) ?? DEFAULT_DECISION_TIMEOUT_MS,
+      batchSize: null,
+      dimensions: null,
+      authStyle: customDecision ? decisionAuthStyle(env.DECISION_CUSTOM_AUTH_STYLE) : 'bearer',
     },
     required: true,
   };
@@ -171,7 +231,7 @@ export function normalizeModelPool(models: readonly unknown[], active: string): 
 export function migrateLegacyModelPool(raw: unknown): unknown {
   if (!raw || typeof raw !== 'object') return raw;
   const out: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
-  for (const kind of ['embedding', 'rerank'] as const) {
+  for (const kind of ['embedding', 'rerank', 'decision'] as const) {
     const entry = out[kind];
     if (!entry || typeof entry !== 'object') continue;
     const record = entry as Record<string, unknown>;
@@ -205,46 +265,73 @@ function mergeLabels(
 
 function mergeEntry(kind: InfraModelKind, base: InfraModelEntry, input: Partial<InfraModelEntry> | undefined): InfraModelEntry {
   if (!input) return base;
+  const allowed = INFRA_PROVIDERS[kind];
+  const provider = input.provider && allowed.includes(input.provider as InfraProvider)
+    ? input.provider as InfraProvider
+    : base.provider;
+  const providerChanged = provider !== base.provider;
   /* 池子与启用项一起解：两条更新路径都要能用——
      ① 界面提交 `{ models, model }`（加模型 / 切启用 / 删模型；models = [] 即清空池子）；
      ② 只提交 `{ model }`（旧客户端、只切模型）：池子沿用，新模型补进池里。
-     不变量：空池 ⟺ 未选择模型；启用项一定在池子里。 */
+     不变量：空池 ⟺ 未选择模型；启用项一定在池子里。
+     换 provider 时旧地址/模型属于上一家，未显式给出的一律清空，避免带着 StartLux
+     的端点去调自建 provider。 */
   const explicitPool = Array.isArray(input.models) ? input.models : null;
   // 空串等同于「没给」：与其他字段的合并口径一致（空值回落到已有值，不清空启用项）
   const requestedModel = typeof input.model === 'string' && input.model.trim() ? input.model.trim() : null;
-  let active = requestedModel ?? base.model;
-  let pool = normalizeModelPool(explicitPool ?? [...base.models], '');
+  let active = requestedModel ?? (providerChanged ? '' : base.model);
+  let pool = normalizeModelPool(explicitPool ?? (providerChanged ? [] : [...base.models]), '');
   if (active && !pool.includes(active)) {
     // 显式给了池子就以池子为准（切到一个池外 id = 落回池中第一个）；没给池子就把新模型补进池
     if (explicitPool) active = pool[0] ?? '';
     else pool = [...pool, active];
   }
   if (!pool.length) active = '';
-  return {
-    provider: input.provider === 'bge' ? 'bge' : base.provider,
-    connectionMode: input.connectionMode === 'inherit' || input.connectionMode === 'own'
+  const connectionMode = kind === 'decision'
+    ? 'own'
+    : (input.connectionMode === 'inherit' || input.connectionMode === 'own'
       ? input.connectionMode
-      : base.connectionMode,
-    endpoint: mergeText(base.endpoint, input.endpoint),
+      : base.connectionMode);
+  // decision 换 provider 时同步默认密钥环境变量名；显式传入的 apiKeyEnv 仍优先。
+  const apiKeyEnv = kind === 'decision' && providerChanged && !input.apiKeyEnv
+    ? decisionApiKeyEnv(provider)
+    : mergeText(base.apiKeyEnv, input.apiKeyEnv);
+  return {
+    provider,
+    connectionMode,
+    endpoint: providerChanged && typeof input.endpoint !== 'string'
+      ? ''
+      : mergeText(base.endpoint, input.endpoint),
     model: active,
     models: pool,
     labels: mergeLabels(pool, input.labels, base.labels),
-    apiKeyEnv: mergeText(base.apiKeyEnv, input.apiKeyEnv),
+    apiKeyEnv,
     timeoutMs: mergeInt(base.timeoutMs, input.timeoutMs) ?? base.timeoutMs,
     batchSize: kind === 'embedding' ? mergeInt(base.batchSize, input.batchSize) : null,
-    dimensions: input.dimensions === null ? null : mergeInt(base.dimensions, input.dimensions),
+    dimensions: kind === 'embedding'
+      ? (input.dimensions === null ? null : mergeInt(base.dimensions, input.dimensions))
+      : null,
+    ...(kind === 'decision'
+      ? { authStyle: input.authStyle ? decisionAuthStyle(input.authStyle) : (base.authStyle ?? 'bearer') }
+      : {}),
   };
 }
 
 /** 平台配置覆盖默认值；只覆盖显式给出的字段，空字符串/非法数字回落到默认 */
 export function mergeInfraModelsConfig(
   base: InfraModelsConfig,
-  input: Partial<{ embedding: Partial<InfraModelEntry>; rerank: Partial<InfraModelEntry>; required: boolean }> | null | undefined,
+  input: Partial<{
+    embedding: Partial<InfraModelEntry>;
+    rerank: Partial<InfraModelEntry>;
+    decision: Partial<InfraModelEntry>;
+    required: boolean;
+  }> | null | undefined,
 ): InfraModelsConfig {
   if (!input) return base;
   return {
     embedding: mergeEntry('embedding', base.embedding, input.embedding),
     rerank: mergeEntry('rerank', base.rerank, input.rerank),
+    decision: mergeEntry('decision', base.decision, input.decision),
     required: typeof input.required === 'boolean' ? input.required : base.required,
   };
 }
@@ -252,16 +339,19 @@ export function mergeInfraModelsConfig(
 /** 返回错误消息数组；空数组 = 合法 */
 export function validateInfraModelsConfig(config: InfraModelsConfig): string[] {
   const errors: string[] = [];
-  for (const kind of ['embedding', 'rerank'] as const) {
+  for (const kind of ['embedding', 'rerank', 'decision'] as const) {
     const entry = config[kind];
-    const where = kind === 'embedding' ? '向量化' : '重排';
-    if (entry.provider !== 'bge') {
-      errors.push(`${where}：当前只支持 bge provider`);
+    const where = kind === 'embedding' ? '向量化' : kind === 'rerank' ? '重排' : '决策';
+    if (!INFRA_PROVIDERS[kind].includes(entry.provider)) {
+      errors.push(`${where}：当前只支持 ${INFRA_PROVIDERS[kind].join(' / ')} provider`);
     }
-    /* 未填服务地址 = 尚未配置，是合法状态：两个基础设施模型各自独立可选，
-       允许先配向量化、之后再配重排（消费方对缺失项 fail-open）。
-       沿用平台连接时不要求地址；own 模式仍按原规则校验。 */
-    const inherit = entry.connectionMode === 'inherit';
+    /* 未填服务地址 = 尚未配置，是合法状态：三个模型各自独立可选，
+       允许先配向量化、之后再配重排 / 决策（消费方对缺失项 fail-open）。
+       decision 必须独立连接，不能沿用对话通道；own 模式仍按原规则校验。 */
+    const inherit = kind !== 'decision' && entry.connectionMode === 'inherit';
+    if (kind === 'decision' && entry.connectionMode !== 'own') {
+      errors.push('决策：必须使用独立服务地址，不能沿用对话模型连接');
+    }
     if (!inherit && !entry.endpoint) {
       continue;
     }
@@ -288,6 +378,10 @@ export function validateInfraModelsConfig(config: InfraModelsConfig): string[] {
     if (!Number.isInteger(entry.timeoutMs) || entry.timeoutMs < 1_000 || entry.timeoutMs > MAX_INFRA_TIMEOUT_MS) {
       errors.push(`${where}：超时必须是 1000-${MAX_INFRA_TIMEOUT_MS} 之间的整数毫秒`);
     }
+    if (kind === 'decision' && entry.authStyle !== undefined
+      && entry.authStyle !== 'bearer' && entry.authStyle !== 'raw' && entry.authStyle !== 'header') {
+      errors.push('决策：鉴权方式只能是 bearer / raw / header');
+    }
     if (kind === 'embedding') {
       if (entry.batchSize === null || !Number.isInteger(entry.batchSize) || entry.batchSize < 1 || entry.batchSize > MAX_EMBEDDING_BATCH_SIZE) {
         errors.push(`向量化：批量大小必须是 1-${MAX_EMBEDDING_BATCH_SIZE} 之间的整数`);
@@ -305,6 +399,7 @@ export function toPersistedInfraModelsConfig(config: InfraModelsConfig): InfraMo
   return {
     embedding: { ...config.embedding, models: [...config.embedding.models], labels: { ...config.embedding.labels } },
     rerank: { ...config.rerank, models: [...config.rerank.models], labels: { ...config.rerank.labels } },
+    decision: { ...config.decision, models: [...config.decision.models], labels: { ...config.decision.labels } },
     required: config.required,
   };
 }

@@ -8,9 +8,11 @@
  * 两者都不含存储，落盘/入库由消费方决定。
  *
  * 开关：DECISION_DISABLED=1 全局停用（调用方应 fail-open，不要阻塞主链路）。
+ * 连接真源：平台模型能力 `infraModels.decision`（可选）；旧插件配置只作迁移前回退。
  */
 
 import { logger } from '../../utils/logger';
+import { getInfraModelConfigSync } from '../embedding/infra-config.service';
 import {
   DecisionError,
   type DecisionCallOptions,
@@ -19,8 +21,6 @@ import {
   type DecisionResponse,
 } from './types';
 import { createDecisionProviders, resolveDecisionProviderOrder } from './providers';
-
-const DEFAULT_TIMEOUT_MS = 8_000;
 
 export function isDecisionEnabled(): boolean {
   return process.env.DECISION_DISABLED !== '1';
@@ -55,7 +55,8 @@ export async function decide(
   const normalized = normalizeRequest(request);
   const providers = createDecisionProviders();
   const order = options.providerOrder ?? resolveDecisionProviderOrder();
-  const timeoutMs = options.timeoutMs ?? Number(process.env.DECISION_TIMEOUT_MS || DEFAULT_TIMEOUT_MS);
+  // 管理端 `infraModels.decision.timeoutMs` 是运行时真源；环境变量已折进默认配置。
+  const timeoutMs = options.timeoutMs ?? getInfraModelConfigSync().decision.timeoutMs;
   const startedAt = Date.now();
   const attempts: DecisionProviderId[] = [];
   let lastError: unknown;

@@ -89,6 +89,7 @@ import {
 import { pickPeerStrategy, collectPeerHistory, ensureConfusionMaterialOnScreen } from './teaching-session-views';
 import { generateTeachingVisual, buildVisualOpportunity, detectExerciseLeakInReply, detectArgumentClassificationAsk, hasDanglingFigureReference, stripDanglingFigureReferences, paletteOfSubject, shouldEmitFigureAmong, figureRestatesReply, stripInLessonAnnotations, maskFigureForQuestion, resolveFigureMaxPerSession, collectFigureNumbers, collectReplyNumbers, figureNumbersFightReply } from './teaching-visual.service';
 import { isArgumentClassificationTask } from './teaching-argument-task';
+import { applyTurnFigureAnswerGate, type BoardAnswerSource } from './board-answer-leak';
 
 import type { ProcessStudentMessageOptions } from './AITeachingCoordinator';
 import { normalizeTaskTypeForMetrics } from './AITeachingCoordinator';
@@ -108,6 +109,7 @@ import { applyBoardOp } from './board-controller';
 import { BOARD_DESIGN_BASE_INSTRUCTION, boardPromptInputForTeacher, decideBoardAttachment, isDegenerateFirstBoard, openBoard, studentVisibleBoard, type BoardState } from './board-state';
 import { designBoard } from './teaching-board-design.service';
 import { enqueueTurnObservation } from './teaching-observer.service';
+import { resolveTeachingPrecheckForTurn } from './teaching-precheck.service';
 import {
   isLearnerConfusionSignal,
   lessonPhaseSummary,
@@ -530,6 +532,13 @@ export async function processStudentMessage(
   const exitTicketCorrectAnswer = exitTicketTurn.graded
     ? describeCorrectAnswer(exitTicketHistory[exitTicketHistory.length - 1])
     : null;
+  /* 课堂前置路由（TEACHING_PRECHECK_DECISION=1 时启用）：断线续讲无新学生消息不跑；
+     任何失败返回 null，行为与未接入时一致。 */
+  const precheck = await resolveTeachingPrecheckForTurn({
+    messages: updatedMessages,
+    taskTitle: context.taskTitle,
+    taskDescription: context.taskDescription,
+  });
   const turnInput = await buildTeachingTurnInput({
     ...session,
     // 断线续讲：把 session-resumed 追加进本轮可见事件（非续讲回合不带该键，行为不变）。
@@ -577,6 +586,7 @@ export async function processStudentMessage(
     // 契约缺证据时必须给一次落证据的机会：常规节奏闸门按「当前焦点已考过/已收口」关闭，
     // 真课里就出现「核心 KC 缺独立证据、老师只能在正文里口头提问、证据永不落账」的死结。
     // 阶段协议下出题时机只有阶段机一个权威：forceCheckpoint 旁路不参与（它正是「小测跑步机」的发动机）。
+    precheck,
     forceCheckpoint: !phaseView
       && previousLessonReport?.met === false
       && !previousTeachingState.pendingCheckpoint
@@ -2157,6 +2167,18 @@ export async function processStudentMessage(
       });
     }
 
+    /* 学生可见图面最后一道硬闸：未揭晓遮答案/结论，揭晓回合放行；0ms，不调模型。 */
+    const answerSource: BoardAnswerSource | null = checkpointCandidate ?? pendingBeforeTurn ?? null;
+    const answersRevealed = !checkpointCandidate && options.checkpointJudgement?.passed === true;
+    if (answerSource && !answersRevealed) {
+      const guarded = applyTurnFigureAnswerGate({
+        board: boardForTurn,
+        figures: assistantMessage.figures,
+        answerSource,
+      });
+      boardForTurn = guarded.board;
+      if (guarded.figures) assistantMessage.figures = guarded.figures;
+    }
     const baseResult = {
     analysis: teachingOutput.analysis,
     aiResponse: teachingOutput.reply,
@@ -2166,7 +2188,9 @@ export async function processStudentMessage(
     // 位置线图（Scope B）：结构化数值域下行，前端确定性渲染成 SVG
     ...(assistantMessage.figures?.length ? { figures: assistantMessage.figures } : {}),
     // 持久白板的学生可见面：本轮没重发 figure 时，学习者屏幕上仍然有这块板
-    ...(studentVisibleBoard(boardForTurn) ? { board: studentVisibleBoard(boardForTurn) } : {}),
+    ...(studentVisibleBoard(boardForTurn, { answerSource, revealAnswers: answersRevealed })
+      ? { board: studentVisibleBoard(boardForTurn, { answerSource, revealAnswers: answersRevealed }) }
+      : {}),
     // 教师补充材料卡片（批次 E）：本轮晋升成功时随消息下发（前端渲染卡片，点开看章节）；
     // 同轮同步复调成功时挂融合用的同一份 payload（2026-11-23——此前 sync 模式不发卡）
     ...(supplementPromotion.payload

@@ -7,6 +7,8 @@
  * 3. rerank 没有批量概念，任何输入都收敛为 null。
  */
 import {
+  DEFAULT_DECISION_MODEL,
+  DEFAULT_DECISION_TIMEOUT_MS,
   DEFAULT_EMBEDDING_BATCH_SIZE,
   DEFAULT_INFRA_TIMEOUT_MS,
   defaultInfraModelsConfig,
@@ -46,6 +48,38 @@ describe('infra-config 默认值与合并', () => {
     expect(config.embedding.batchSize).toBe(DEFAULT_EMBEDDING_BATCH_SIZE);
   });
 
+  it('decision 默认是可选 StartLux 能力，不参与 required 判定', () => {
+    const config = defaultInfraModelsConfig({} as NodeJS.ProcessEnv);
+    expect(config.decision).toMatchObject({
+      provider: 'startlux',
+      connectionMode: 'own',
+      model: DEFAULT_DECISION_MODEL,
+      models: [DEFAULT_DECISION_MODEL],
+      apiKeyEnv: 'STARTLUX_DECISION_API_KEY',
+      timeoutMs: DEFAULT_DECISION_TIMEOUT_MS,
+      batchSize: null,
+      dimensions: null,
+      authStyle: 'bearer',
+    });
+    expect(config.required).toBe(true);
+  });
+
+  it('decision 可用环境变量切到自建端点', () => {
+    const config = defaultInfraModelsConfig({
+      DECISION_PROVIDER: 'custom',
+      DECISION_CUSTOM_URL: 'http://127.0.0.1:9000/v1/systemone',
+      DECISION_CUSTOM_MODEL: 'laya',
+      DECISION_CUSTOM_AUTH_STYLE: 'header',
+    } as NodeJS.ProcessEnv);
+    expect(config.decision).toMatchObject({
+      provider: 'custom',
+      endpoint: 'http://127.0.0.1:9000/v1/systemone',
+      model: 'laya',
+      apiKeyEnv: 'DECISION_CUSTOM_API_KEY',
+      authStyle: 'header',
+    });
+  });
+
   it('平台配置只覆盖显式字段，空串/非法数字回落默认', () => {
     const base = defaultInfraModelsConfig(ENV);
     const merged = mergeInfraModelsConfig(base, {
@@ -59,6 +93,44 @@ describe('infra-config 默认值与合并', () => {
     expect(merged.embedding.batchSize).toBe(64);
     expect(merged.rerank.model).toBe('BAAI/bge-reranker-v3');
     expect(merged.rerank.batchSize).toBeNull();
+  });
+
+  it('decision 切 provider：强制独立连接，批量/维度收敛为 null', () => {
+    const merged = mergeInfraModelsConfig(defaultInfraModelsConfig(ENV), {
+      decision: {
+        provider: 'custom',
+        connectionMode: 'inherit',
+        endpoint: 'http://127.0.0.1:9000/v1/systemone',
+        model: 'laya',
+        models: ['laya'],
+        authStyle: 'raw',
+        batchSize: 8,
+        dimensions: 1024,
+      },
+    });
+    expect(merged.decision).toMatchObject({
+      provider: 'custom',
+      connectionMode: 'own',
+      endpoint: 'http://127.0.0.1:9000/v1/systemone',
+      model: 'laya',
+      apiKeyEnv: 'DECISION_CUSTOM_API_KEY',
+      authStyle: 'raw',
+      batchSize: null,
+      dimensions: null,
+    });
+  });
+
+  it('decision 只切 provider 时清掉上一家的地址与模型', () => {
+    const merged = mergeInfraModelsConfig(defaultInfraModelsConfig(ENV), {
+      decision: { provider: 'custom' },
+    });
+    expect(merged.decision).toMatchObject({
+      provider: 'custom',
+      endpoint: '',
+      model: '',
+      models: [],
+      apiKeyEnv: 'DECISION_CUSTOM_API_KEY',
+    });
   });
 });
 
@@ -107,6 +179,31 @@ describe('infra-config 校验', () => {
     const config = defaultInfraModelsConfig({} as NodeJS.ProcessEnv);
     config.embedding.connectionMode = 'inherit';
     config.embedding.endpoint = '';
+    expect(validateInfraModelsConfig(config)).toEqual([]);
+  });
+
+  it('decision：只接受 startlux / custom，且不允许沿用对话连接', () => {
+    const config = defaultInfraModelsConfig({} as NodeJS.ProcessEnv);
+    config.decision.provider = 'bge';
+    config.decision.connectionMode = 'inherit';
+    config.decision.authStyle = 'bad' as never;
+    const errors = validateInfraModelsConfig(config).join('\n');
+    expect(errors).toContain('startlux / custom');
+    expect(errors).toContain('必须使用独立服务地址');
+    expect(errors).toContain('bearer / raw / header');
+  });
+
+  it('decision 自建端点允许无鉴权（没有 key 也能配置）', () => {
+    const config = defaultInfraModelsConfig({} as NodeJS.ProcessEnv);
+    config.decision = {
+      ...config.decision,
+      provider: 'custom',
+      endpoint: 'http://127.0.0.1:9000/v1/systemone',
+      model: '',
+      models: [],
+      apiKeyEnv: 'DECISION_CUSTOM_API_KEY',
+      authStyle: 'bearer',
+    };
     expect(validateInfraModelsConfig(config)).toEqual([]);
   });
 });

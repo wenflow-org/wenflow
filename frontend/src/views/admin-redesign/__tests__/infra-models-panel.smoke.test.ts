@@ -71,7 +71,26 @@ function view(mode: { embedding?: 'inherit' | 'own'; rerank?: 'inherit' | 'own' 
       keySource: 'platform',
       keyHint: null,
     },
-  };
+    decision: {
+      kind: 'decision',
+      provider: 'startlux',
+      connectionMode: 'own',
+      endpoint: 'https://decision.startlux.com/v1/systemone',
+      model: 'startlux-decision-27b-autothink',
+      models: ['startlux-decision-27b-autothink'],
+      labels: {} as Record<string, string>,
+      apiKeyEnv: 'STARTLUX_DECISION_API_KEY',
+      timeoutMs: 8000,
+      batchSize: null,
+      dimensions: null,
+      authStyle: 'bearer',
+      required: false,
+      configured: true,
+      configSource: 'db',
+      keySource: 'db',
+      keyHint: '····test',
+    },
+  }
 }
 
 /** 一条连接挂多个模型的样子（用户「我拉去了四个，配置了四个」） */
@@ -143,20 +162,23 @@ describe('InfraModelsPanel', () => {
     updateMock.mockResolvedValue({ data: { data: view() } });
   });
 
-  it('两张卡各一行模型，卡面没有输入框，卡头只有连接归属标签', async () => {
+  it('两张必需卡 + 一张可选决策卡各一行模型，卡面没有输入框，卡头只有连接归属标签', async () => {
     const wrapper = mountPanel();
     await flushPromises();
 
     const list = cards(wrapper);
-    expect(list).toHaveLength(2);
-    expect(list.map((c) => c.find('.mk-card__title').text())).toEqual(['向量模型', '重排模型']);
+    expect(list).toHaveLength(3);
+    expect(list.map((c) => c.find('.mk-card__title').text())).toEqual(['向量模型', '重排模型', '决策模型']);
     expect(list[0].text()).toContain('Embedding');
     expect(list[1].text()).toContain('Reranker');
+    expect(list[2].text()).toContain('Decision');
+    expect(list[2].text()).toContain('可选');
     /* 2026-11-05 用户「已配置这个 pill 不要了」：卡头不挂**状态**徽标；
        2026-11-09 用户走查：卡头只多一枚**连接归属**标签（它讲的是「接在哪」）。
        （行内的「默认」徽标不算卡头徽标，故限定到 .mk-card__head） */
     expect(list[0].findAll('.mk-card__head .mk-badge').map((b) => b.text())).toEqual(['独立连接']);
     expect(list[1].findAll('.mk-card__head .mk-badge').map((b) => b.text())).toEqual(['跟随全局']);
+    expect(list[2].findAll('.mk-card__head .mk-badge').map((b) => b.text())).toEqual(['可选', '独立连接']);
     expect(list[0].find('.mk-card__head').text()).not.toContain('已配置');
     expect(rows(wrapper, 0)[0].find('.mpp-eng__model').text()).toBe('BAAI/bge-m3');
     // 2026-11-04「让布局自己说话」：模型行下没有维度 / 连接归属这类次级说明行
@@ -606,6 +628,40 @@ describe('InfraModelsPanel', () => {
     expect(patch).not.toHaveProperty('endpoint');
     expect(patch).not.toHaveProperty('apiKey');
     expect(patch).not.toHaveProperty('connectionMode');
+    wrapper.unmount();
+  });
+
+  it('决策卡连接：独立 SystemOne 端点 + provider + 模型一起写回，不出现 inherit', async () => {
+    const wrapper = mountPanel();
+    await flushPromises();
+    const modal = await openConn(wrapper, 2);
+
+    expect(modal.text()).not.toContain('覆盖全局通道');
+    expect((modal.find('select').element as HTMLSelectElement).value).toBe('startlux');
+    await modal.find('select').setValue('custom');
+    await flushPromises();
+
+    const inputs = modal.findAll('.infra-conn--decision input');
+    await inputs[0].setValue('http://127.0.0.1:9000/v1/systemone');
+    await inputs[1].setValue('laya');
+    await flushPromises();
+
+    // provider 切换会重渲染弹窗体，重新从当前 DOM 取保存按钮（旧 wrapper 可能指向已替换节点）。
+    const current = wrapper.find('.mpp-conn-dlg');
+    const save = current.findAll('.mk-modal__foot button').find((b) => b.text() === '保存连接')!;
+    await save.trigger('click');
+    await flushPromises();
+
+    expect(updateMock.mock.calls[0][0]).toEqual({
+      decision: {
+        provider: 'custom',
+        connectionMode: 'own',
+        endpoint: 'http://127.0.0.1:9000/v1/systemone',
+        model: 'laya',
+        models: ['laya'],
+        authStyle: 'bearer',
+      },
+    });
     wrapper.unmount();
   });
 
