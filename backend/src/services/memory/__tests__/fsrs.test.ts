@@ -7,7 +7,7 @@ import {
   fsrsRetrievability,
   FSRS_MIN_STABILITY,
 } from '../fsrs'
-import { Rating } from 'ts-fsrs'
+import { Rating, fsrs } from 'ts-fsrs'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -113,6 +113,60 @@ describe('fsrs 调度核心', () => {
     const loose = fsrsSchedule(null, Rating.Good, new Date(), 0.8)
     const strict = fsrsSchedule(null, Rating.Good, new Date(), 0.95)
     expect(strict.intervalDays).toBeLessThanOrEqual(loose.intervalDays)
+  })
+})
+
+/**
+ * 间隔与可提取率都必须跟 ts-fsrs 同一条口径（2026-11-30）。
+ * 背景：① 间隔此前直接取 round(stability)，只在目标保留率 0.9 下成立（0.95 排长约 2.5 倍、0.8 排短到约 1/3.3）；
+ *       ② fsrsRetrievability 内联的是 FSRS-5 常数（19/81、-0.5），而 ts-fsrs ≥ 5.4 的调度器是 FSRS-6
+ *          （decay = -0.1542），逾期项可提取率被系统性低估（t=6S：0.645 vs 0.743）。
+ */
+describe('与 ts-fsrs 同口径（间隔公式 / FSRS-6 遗忘曲线）', () => {
+  const schedulerFor = (retention: number) => fsrs({ request_retention: retention, enable_short_term: false })
+
+  it('默认目标 0.9：间隔 = round(stability)（与改造前逐日一致，生产行为不变）', () => {
+    let state = fsrsEmptyState()
+    const now = new Date()
+    for (let i = 0; i < 5; i++) {
+      const r = fsrsSchedule(state, i % 2 === 0 ? Rating.Good : Rating.Hard, new Date(now.getTime() + i * 3 * DAY_MS))
+      expect(r.intervalDays).toBe(Math.max(1, Math.round(r.state.stability)))
+      state = r.state
+    }
+  })
+
+  it('非 0.9 目标：间隔 = round(S × ts-fsrs intervalModifier)，不再恒等于 round(S)', () => {
+    const base = fsrsSchedule(
+      fsrsSchedule(null, Rating.Good, new Date()).state,
+      Rating.Good,
+      new Date(Date.now() + 3 * DAY_MS),
+    ).state
+    const reviewAt = new Date(Date.now() + 30 * DAY_MS)
+    const next = fsrsSchedule(base, Rating.Good, reviewAt, 0.9)
+    expect(next.state.stability).toBeGreaterThan(20) // 稳定性够大，0.9 与 0.95 的差异才落得到整数天上
+    const intervalAt = (retention: number) => fsrsSchedule(base, Rating.Good, reviewAt, retention).intervalDays
+    for (const retention of [0.95, 0.9, 0.8]) {
+      expect(intervalAt(retention))
+        .toBe(Math.max(1, Math.round(next.state.stability * schedulerFor(retention).calculate_interval_modifier(retention))))
+    }
+    // 方向：更高保留率 → 更短间隔（此前三种目标保留率给出同一个间隔，这条断言恒等通过）
+    expect(intervalAt(0.95)).toBeLessThan(intervalAt(0.9))
+    expect(intervalAt(0.8)).toBeGreaterThan(intervalAt(0.9))
+  })
+
+  it('可提取率 = ts-fsrs 遗忘曲线（FSRS-6），不再是衰减偏快的 FSRS-5 内联式', () => {
+    const scheduler = schedulerFor(0.9)
+    for (const stability of [2, 10, 37]) {
+      for (const mult of [0.5, 1, 3, 6]) {
+        const last = new Date('2026-11-01T00:00:00Z')
+        const state = { stability, difficulty: 5, reps: 3, lapses: 0, lastReviewAt: last }
+        const now = new Date(last.getTime() + stability * mult * DAY_MS)
+        expect(fsrsRetrievability(state, now)).toBeCloseTo(scheduler.forgetting_curve(stability * mult, stability), 8)
+      }
+    }
+    // 旧内联式（FSRS-5）在 t=6S 处给 0.645，比 FSRS-6 的 0.743 低约 10 个点——锁住不再回退
+    const overdue = { stability: 10, difficulty: 5, reps: 3, lapses: 0, lastReviewAt: new Date('2026-11-01T00:00:00Z') }
+    expect(fsrsRetrievability(overdue, new Date(overdue.lastReviewAt.getTime() + 60 * DAY_MS))).toBeGreaterThan(0.74)
   })
 })
 

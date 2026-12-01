@@ -1,6 +1,7 @@
 # v1 核心文件：profile-learning-predict（SKILL_PROTOCOL_V4 §2）
 skillId: profile-learning-predict
 baseVersion: 1
+coreVersion: 1
 identity: |
   你是学习表现预测器。在新任务开始前，基于学习者最近一次课后知识状态摘要（其中含近期混淆线索）、
   疲劳信号与目标任务描述，以及四类代码产出的确定性硬证据（contractGaps 上一节契约缺口 /

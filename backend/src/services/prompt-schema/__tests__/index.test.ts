@@ -1,13 +1,12 @@
 /**
  * Prompt Schema v2 解析器测试
  * ============================================================
- * 1. 保真往返护栏：对 prompts/*.md 全量做 parse → compose → parse，
+ * 1. 保真往返护栏：对权威 prompt 集合（2026-12-01 起 = core.yaml 内存编译结果 +
+ *    无 core 源遗留 md）全量做 parse → compose → parse，
  *    断言关键块内容稳定（归一化空白后），确保解析器不毁 prompt。
  * 2. 新协议特性单测：8 块归类、H3 状态机提升、wf-* 块解析、编号双兼容。
  */
 
-import * as fs from 'fs';
-import * as path from 'path';
 import {
   parsePromptSchema,
   composePromptSchema,
@@ -15,22 +14,14 @@ import {
   classifyHeading,
   nextRuleId,
 } from '../index';
-
-const PROMPTS_DIR = path.resolve(__dirname, '../../../../../prompts');
+import { scanAuthoritativePromptFiles } from '../../../composers/prompt-files/loader';
 
 function loadPromptBodies(): Array<{ name: string; body: string }> {
-  if (!fs.existsSync(PROMPTS_DIR)) return [];
-  return fs
-    .readdirSync(PROMPTS_DIR)
-    .filter((f) => /^skill\..*\.md$/.test(f))
-    .map((f) => {
-      const raw = fs.readFileSync(path.join(PROMPTS_DIR, f), 'utf-8')
-        .replace(/^\uFEFF/, '')
-        .replace(/\r\n/g, '\n');
-      // 去掉 frontmatter，只取正文
-      const m = /^---\n[\s\S]*?\n---\n?([\s\S]*)$/.exec(raw);
-      return { name: f, body: (m ? m[1] : raw).trim() };
-    })
+  return scanAuthoritativePromptFiles()
+    .files.map((file) => ({
+      name: file.agentId,
+      body: file.systemPrompt.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim(),
+    }))
     .filter((x) => x.body.length > 20); // 跳过 code-only 空壳
 }
 

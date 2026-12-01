@@ -144,7 +144,7 @@ describe('启动弹层：自动驾驶回执与模式说明', () => {
   });
 
   it('创建请求失败保留启动入口，不发出已创建事件', async () => {
-    vi.mocked(adminVirtualLearnersApi.startVirtualSession).mockRejectedValueOnce(new Error('请求失败'));
+    vi.mocked(adminVirtualLearnersApi.startBlackboxVirtualSession).mockRejectedValueOnce(new Error('请求失败'));
     const w = await openLaunch();
     await chooseMkSelect(w, '选择故事', 's1');
     await w.get('.mk-modal__foot .mk-btn--primary').trigger('click');
@@ -156,13 +156,15 @@ describe('启动弹层：自动驾驶回执与模式说明', () => {
     w.unmount();
   });
 
-  it('模式选择解释日期差异和独立评审入口，不暗示启动即评审', async () => {
+  it('默认全流程模式并解释两条运行范围，不暗示启动即评审', async () => {
     const w = await openLaunch();
-    expect(w.get('.mk-field__hint').text()).toContain('辅助模拟支持按模拟日期推进');
-    expect(w.get('.mk-field__hint').text()).toContain('独立评审不在启动时自动执行');
-    await chooseMkSelect(w, '运行模式', 'blackbox');
-    expect(w.get('.mk-field__hint').text()).toContain('真实日期，不支持日期模拟');
+    // 2026-11-30：默认改为全流程黑盒（回学习台再接着下一节）
+    expect(w.get('.mk-field__hint').text()).toContain('经真实用户接口跑完整流程');
+    expect(w.get('.mk-field__hint').text()).toContain('回学习台');
     expect(w.get('.mk-field__hint').text()).toContain('完成后可到会话审计发起独立评审');
+    await chooseMkSelect(w, '运行模式', 'assisted');
+    expect(w.get('.mk-field__hint').text()).toContain('进程内快速跑完');
+    expect(w.get('.mk-field__hint').text()).toContain('支持模拟日期推进');
     w.unmount();
   });
 });

@@ -7,6 +7,7 @@
 # 本声明保留以便回滚（恢复调用即恢复生成）。
 skillId: profile-progress-report
 baseVersion: 1
+coreVersion: 1
 identity: |
   你是学习进展报告生成器。基于任务学习数据、指标与学习信号，生成一段内部用于学习者状态中心的简短分析。
 channels: [task, learner, evidence, state]

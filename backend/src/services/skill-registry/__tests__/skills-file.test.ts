@@ -151,7 +151,8 @@ skills:
 `)).toThrow(/parentAgent=bogus-agent 非法/);
   });
 
-  it('F7：handler-only 禁填 coreFile、mainline/aux 禁 noPromptFile=true fail-fast', () => {
+  it('F7：handler-only 允许 coreFile；mainline/aux 禁 noPromptFile=true fail-fast', () => {
+    // 2026-12-01：handler-only 也可以有 core 源（v4 核心文件），不再禁填 coreFile
     expect(() => validateSkillsContent(`
 version: 1
 skills:
@@ -159,7 +160,17 @@ skills:
     kind: handler-only
     handlerRef: backend/src/skills/x-test/index.ts
     coreFile: prompts/core/x-test.yaml
-`)).toThrow(/coreFile 禁填/);
+`)).not.toThrow();
+    // coreFile 与 promptArtifact 二选一
+    expect(() => validateSkillsContent(`
+version: 1
+skills:
+  - skillId: x-test
+    kind: handler-only
+    handlerRef: backend/src/skills/x-test/index.ts
+    coreFile: prompts/core/x-test.yaml
+    promptArtifact: prompts/skill.x-test.md
+`)).toThrow(/同时声明 coreFile 与 promptArtifact/);
     expect(() => validateSkillsContent(`
 version: 1
 skills:
@@ -307,7 +318,7 @@ skills:
     stage: goal
     parentAgent: goal-agent
     handlerRef: backend/src/does-not-exist-xyz/index.ts
-    coreFile: prompts/core/goal-conversation.yaml
+    coreFile: prompts/core/temp-test-skill.yaml
 `);
     expect(() => parseSkillsFile(filePath)).toThrow(/handlerRef 文件不存在/);
   });
@@ -321,7 +332,7 @@ skills:
     stage: goal
     parentAgent: goal-agent
     handlerRef: backend/src/skills/goal-conversation/index.ts
-    coreFile: prompts/core/does-not-exist.yaml
+    coreFile: prompts/core/temp-test-skill.yaml
 `);
     expect(() => parseSkillsFile(filePath)).toThrow(/coreFile 文件不存在/);
   });

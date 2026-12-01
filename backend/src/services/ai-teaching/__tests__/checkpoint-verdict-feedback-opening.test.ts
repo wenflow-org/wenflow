@@ -9,16 +9,20 @@
  * 既有规则只约束了「不出现词」与「裁决一致」（probe 的 test 锁 generatedSystemPrompt
  * 不含「答得对」），但生成的答案不落库、事后给不出证据，所以这里把口径锁在**真源**上：
  * ① prompts/core/teaching-turn.yaml 的 checkpointVerdict 规则必须写明「第一句先给裁决结论」
- *    与「禁止认同式开头」；② 该改动必须真的编译进产物 prompts/skill.teaching-turn.md
- *    （只改 yaml 没编译 = 空改，DB ACTIVE 才是运行时第一读取源）。
+ *    与「禁止认同式开头」；② 该改动必须真的编译进运行时 prompt（2026-12-01 起编译在内存发生，
+ *    无 md 产物；这里直接调 compileCoreFile 取同一份输出，DB ACTIVE 才是运行时第一读取源）。
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { compileCoreFile } from '../../prompt-lab/core-compiler';
+import { loadCoreFile } from '../../prompt-lab/core-file-loader';
 
 // 本文件位于 backend/src/services/ai-teaching/__tests__/ → 仓库根上溯 5 层
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 const CORE = fs.readFileSync(path.join(REPO_ROOT, 'prompts/core/teaching-turn.yaml'), 'utf8');
-const MD = fs.readFileSync(path.join(REPO_ROOT, 'prompts/skill.teaching-turn.md'), 'utf8');
+const loadedCore = loadCoreFile('teaching-turn');
+if (!loadedCore?.core) throw new Error('无法加载 prompts/core/teaching-turn.yaml');
+const MD = compileCoreFile(loadedCore.core, { coreVersion: loadedCore.core.coreVersion }).prompt;
 
 /** 取源码里承载「检查点作答的代码裁决」的那一条（yaml `- ` 行 / md `- ` 行同形） */
 function verdictRule(text: string): string {
@@ -55,11 +59,11 @@ describe('检查点判错反馈：开头先给裁决结论（walkc-j17）', () =
     expect(coreRule).toContain('不要罗列答案键原文');
   });
 
-  it('规则真的编译进产物 md（同一行、同一口径）', () => {
+  it('规则真的编译进运行时 prompt（同一行、同一口径）', () => {
     expect(mdRule).toContain('reply 的第一句必须先给裁决结论');
     expect(mdRule).toContain('认同开头');
     expect(mdRule).toContain('把裁决放到后面');
-    // yaml 与 md 去壳（行首 `- ` 与行尾空白）后正文一致（防 md 被手工改回而 yaml 没跟上）
+    // yaml 与编译输出去壳（行首 `- ` 与行尾空白）后正文一致（防编译链丢规则）
     expect(mdRule.replace(/^\s*-\s*/, '').trimEnd()).toBe(coreRule.replace(/^\s*-\s*/, '').trimEnd());
   });
 

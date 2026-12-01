@@ -6,18 +6,20 @@
  * 改为文本可观测写法（"把刚才那步做给我看" → "把这一步用你自己的话写出来"）。
  *
  * 两个不变量（与 stage-filler-prompt-rule.test.ts 同构）：
- * ① 规则必须真的编译进 md 产物（core yaml → md 编译链回归护栏，改 yaml 不改产物 = 空改）；
+ * ① 规则必须真的编译进运行时 prompt（2026-12-01 起编译在内存发生，无 md 产物；这里取 loader
+ *    的编译结果，改 yaml 后忘同步 = 空改的护栏仍然成立）；
  * ② 文本为主规则必须点名叫停离线物理动作，且证据要求里不再出现"做给我看"这类演示型动作。
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import yaml from 'js-yaml';
+import { loadPromptFile } from '../../../composers/prompt-files/loader';
 
 // 本文件位于 backend/src/skills/teaching-turn/__tests__/ → 仓库根上溯 5 层
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 const read = (p: string) => fs.readFileSync(path.join(REPO_ROOT, p), 'utf8');
 const CORE_TEXT = read('prompts/core/teaching-turn.yaml');
-const MD = read('prompts/skill.teaching-turn.md');
+const MD = loadPromptFile('skill:teaching-turn')?.systemPrompt ?? '';
 const CORE = yaml.load(CORE_TEXT) as { rules: string[] };
 
 const TEXT_PRIMARY_RULE = CORE.rules.find((r) => r.includes('当前课堂以**文本为主**')) || '';

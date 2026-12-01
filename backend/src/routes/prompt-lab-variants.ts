@@ -38,8 +38,7 @@ import {
   variantCallMetrics,
 } from '../services/prompt-lab/prompt-lab-versions.repo';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../middleware/audit-context';
-import { PROMPTS_DIR } from '../composers/prompt-files/loader';
-import { CORE_FILES_DIR } from '../services/prompt-lab/core-file-loader';
+import { CORE_FILES_DIR, writeCoreVersionToCoreFile } from '../services/prompt-lab/core-file-loader';
 
 const router = Router();
 
@@ -213,18 +212,18 @@ router.post('/variants/:id/promote', async (req, res) => {
       setAuditAction(res, 'prompt-lab-variant-promote', { targetType: 'skill', targetId: skillId });
       setAuditBefore(res, activeBefore ?? null);
 
-      // 1) 文件回写（SSOT 恢复）
-      const prodPath = path.join(PROMPTS_DIR, `skill.${skillId}.md`);
+      // 1) SSOT 回写（2026-12-01 起不再写 skill.md 产物）：恢复 core.yaml 快照 + 对齐版本号
       const corePath = path.join(CORE_FILES_DIR, `${skillId}.yaml`);
       try {
         const backupsDir = path.join(BACKUPS_DIR, skillId);
         await fs.mkdir(backupsDir, { recursive: true });
         const ts = new Date().toISOString().replace(/[:.]/g, '-');
-        await fs.copyFile(prodPath, path.join(backupsDir, `${ts}.md`));
         await fs.copyFile(corePath, path.join(backupsDir, `core-${ts}.yaml`));
       } catch { /* 备份失败不阻塞 */ }
       await writeTextPreservingEol(corePath, snapshot.raw);
-      await writeTextPreservingEol(prodPath, compiled.prompt);
+      if (typeof row.coreVersion === 'number') {
+        writeCoreVersionToCoreFile(skillId, row.coreVersion);
+      }
 
       // 2) ACTIVE 翻转：变体转基线 → 旧基线归档
       await withSystemTransaction(async (tx) => {

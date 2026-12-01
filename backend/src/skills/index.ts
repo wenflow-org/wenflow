@@ -64,6 +64,11 @@ export { goalConfirmAdjudicatorDefinition, executeGoalConfirmAdjudicator, adjudi
 export { classroomQualityJudgeDefinition, executeClassroomQualityJudge, CLASSROOM_QUALITY_JUDGE_PROMPT } from './teaching-classroom-judge';
 import { classroomQualityJudgeDefinition } from './teaching-classroom-judge';
 import { executeClassroomQualityJudge as executeClassroomQualityJudgeFn } from './teaching-classroom-judge';
+
+// 课堂回合旁路观测（2026-11-30：只提取不参与当轮教学决策的 selfAssessmentSignal / rsmAttempts，回合提交后异步运行）
+export { teachingObserverDefinition, observeTurn, normalizeTurnObservation, buildObservationPayload, TEACHING_OBSERVER_PROMPT } from './teaching-observer';
+import { teachingObserverDefinition } from './teaching-observer';
+import { observeTurn as observeTurnFn } from './teaching-observer';
 import { goalConfirmAdjudicatorDefinition } from './goal-confirm-adjudicator';
 import { executeGoalConfirmAdjudicator as executeGoalConfirmAdjudicatorFn } from './goal-confirm-adjudicator';
 
@@ -178,6 +183,7 @@ export const allSkillDefinitions: SkillDefinition[] = [
   materialCollectorDefinition,
   goalConfirmAdjudicatorDefinition,
   classroomQualityJudgeDefinition,
+  teachingObserverDefinition,
   materialBriefDefinition,
   ...auxSkillDefinitions,
   // 核心 LLM 能力单元（注册为 Skill 以确保 agent-registry 可见）
@@ -268,6 +274,7 @@ export const skillHandlers: Record<string, (input: any) => Promise<any>> = {
   'path-material-collect': executeMaterialCollectorFn,
   'goal-confirm-adjudicator': executeGoalConfirmAdjudicatorFn,
   'teaching-classroom-judge': executeClassroomQualityJudgeFn,
+  'teaching-observer': (input: any) => observeTurnFn(input),
   'path-material-brief': (input: any) => generateMaterialBriefFn(input),
   ...auxSkillHandlers,
   // 核心 LLM 能力单元（原 agents/，已迁入 skills/）

@@ -649,3 +649,30 @@ export function diffBoardStages(figure: BoardFigureState): Array<{ path: string;
   if (figure.hiddenTakeaway) out.push({ path: 'takeaway', before: '（未揭晓）', after: figure.hiddenTakeaway });
   return out;
 }
+
+/**
+ * 学生屏幕上当前那块板（2026-11-30 全流程 VL）。
+ *
+ * 与 `describeBoardForTeacher` 的区别：后者面向教师，带「不要替学生补空槽」等教学规则；
+ * 这里只返回**学生实际看到的板面**（maskedSpec），供 API 用户/虚拟学习者还原画面。
+ * 未生成板书或首版空壳板（永不下发）返回 null。
+ */
+export function studentVisibleBoard(board: BoardState | null | undefined): {
+  revision: number;
+  kind: string;
+  stage: BoardStage;
+  conceal: BoardConcealMode;
+  focusId: string | null;
+  spec: Record<string, unknown>;
+} | null {
+  const figure = board?.figure;
+  if (!figure || isDegenerateFirstBoard(board!)) return null;
+  return {
+    revision: board!.revision,
+    kind: figure.kind,
+    stage: figure.stage,
+    conceal: figure.conceal,
+    focusId: figure.focusId ?? null,
+    spec: figure.maskedSpec,
+  };
+}

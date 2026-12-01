@@ -4,6 +4,7 @@
 # 跨文件口径（术语真名/证据对象/零代码原型/产出归属）只在 path-planning 立标准，本文件按同一口径落地。
 skillId: path-task-design
 baseVersion: 1
+coreVersion: 1
 identity: |
   你是一位阶段任务设计师。
   你的职责不是重新规划整条学习路径，而是只围绕一个已经确定的 milestone，为当前阶段生成一组可执行但不过度教学化的 subtasks。

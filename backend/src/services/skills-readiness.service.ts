@@ -202,7 +202,7 @@ export function analyzeW1(book: SkillsBook, activeRows: CoreHashParityActiveRow[
       code: 'W1' as const,
       skillId,
       message: '技能注册表有登记，但缺少「当前生效」的 prompt 版本（有文件未同步）',
-      hint: '执行编译 + 同步（prompts:compile-all + prompts:sync）',
+      hint: '执行同步（prompts:sync-core 或 prompts:sync；启动时会自动 sync）',
     })),
     ...zombieActive.map((skillId) => ({
       code: 'W1' as const,

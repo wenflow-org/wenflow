@@ -14,6 +14,22 @@ const ROUTE_RULES: RouteRule[] = [
   { method: 'POST', pattern: /^\/api\/goal-conversation\/[^/]+\/(reply|regenerate)\/?$/, capability: 'goal:write' },
   { method: 'GET', pattern: /^\/api\/goal-conversation\/[^/]+\/?$/, capability: 'goal:read' },
   { method: 'GET', pattern: /^\/api\/learning\/paths\/[^/]+\/?$/, capability: 'path:read' },
+  // 路径生成状态：真人页面轮询它决定「生成中 / 失败可重试」，VL 需要同一口径。
+  { method: 'GET', pattern: /^\/api\/learning\/paths\/[^/]+\/generation-status\/?$/, capability: 'path:read' },
+  // 失败恢复：与真人页面的「重试 / 补跑阶段设计」按钮同端点。
+  { method: 'PATCH', pattern: /^\/api\/learning\/paths\/[^/]+\/retry\/?$/, capability: 'path:write' },
+  { method: 'POST', pattern: /^\/api\/learning\/paths\/[^/]+\/retry-stage-design\/?$/, capability: 'path:write' },
+  // 全流程 VL（2026-11-30）：每课结算后按真实用户路径回学习台——
+  // 读今日统计 / 路径列表 / 学习状态 / 到期复习，再决定下一节。
+  { method: 'GET', pattern: /^\/api\/learning\/paths\/?$/, capability: 'dashboard:read' },
+  { method: 'GET', pattern: /^\/api\/learning\/(stats|schedule\/today)\/?$/, capability: 'dashboard:read' },
+  { method: 'GET', pattern: /^\/api\/users\/me\/sessions\/?$/, capability: 'dashboard:read' },
+  { method: 'GET', pattern: /^\/api\/state\/(current|trends|warnings)\/?$/, capability: 'dashboard:read' },
+  { method: 'GET', pattern: /^\/api\/adaptive-guidance\/copy\/?$/, capability: 'dashboard:read' },
+  { method: 'GET', pattern: /^\/api\/achievements\/all\/?$/, capability: 'dashboard:read' },
+  { method: 'GET', pattern: /^\/api\/ai-teaching\/(review\/(plan|due)|retention\/probes\/due)\/?$/, capability: 'dashboard:read' },
+  // 课后评价页（学生结算后会进入）
+  { method: 'GET', pattern: /^\/api\/ai-teaching\/tasks\/[^/]+\/evaluation\/latest\/?$/, capability: 'dashboard:read' },
   { method: 'POST', pattern: /^\/api\/learning\/tasks\/[^/]+\/complete\/?$/, capability: 'task:write' },
   { method: 'POST', pattern: /^\/api\/ai-teaching\/tasks\/[^/]+\/session\/?$/, capability: 'teaching:write' },
   // 延伸课（#124）：2026-11-13 u13 实证——本课收束后合成用户开延伸课被
@@ -21,6 +37,8 @@ const ROUTE_RULES: RouteRule[] = [
   { method: 'POST', pattern: /^\/api\/ai-teaching\/tasks\/[^/]+\/extension-session\/?$/, capability: 'teaching:write' },
   { method: 'POST', pattern: /^\/api\/ai-teaching\/sessions\/[^/]+\/(messages|end|finalize)\/?$/, capability: 'teaching:write' },
   { method: 'GET', pattern: /^\/api\/ai-teaching\/sessions\/[^/]+\/finalization\/?$/, capability: 'teaching:write' },
+  // 结算门禁后对齐课堂 revision（finalizeTask）
+  { method: 'GET', pattern: /^\/api\/ai-teaching\/sessions\/[^/]+\/detail\/?$/, capability: 'teaching:write' },
   { method: 'POST', pattern: /^\/api\/ai-teaching\/sessions\/[^/]+\/checkpoints\/[^/]+\/submit\/?$/, capability: 'teaching:write' },
 ]
 
@@ -89,8 +107,22 @@ export async function enforceSyntheticProjectionAccess(req: Request, res: Respon
     const learningPathId = resourceId(path, /^\/api\/learning\/paths\/([^/]+)/)
     const taskId = resourceId(path, /^\/api\/(?:learning|ai-teaching)\/tasks\/([^/]+)/)
     const teachingSessionId = resourceId(path, /^\/api\/ai-teaching\/sessions\/([^/]+)/)
+    /**
+     * 全流程 VL（2026-11-30）：当前路径学完后要回学习台切到另一条路径。
+     * 切换前先 `GET /learning/paths/<下一条>` 读就绪状态时，control 还停在旧路径，
+     * 严格相等会把合法切换 403 掉。只对**同目标用户自己的路径详情只读**放行，
+     * 写接口仍要求 control 精确匹配（任务/课堂切换发生在观测落库之后）。
+     */
+    let crossPathReadAllowed = false
+    if (req.method === 'GET' && learningPathId && learningPathId !== control.learningPathId) {
+      const ownedPath = await prisma.learning_paths.findUnique({
+        where: { id: learningPathId },
+        select: { userId: true }
+      })
+      crossPathReadAllowed = ownedPath?.userId === projection.targetUserId
+    }
     const mismatched = (goalId && goalId !== control.conversationId)
-      || (learningPathId && learningPathId !== control.learningPathId)
+      || (learningPathId && !crossPathReadAllowed && learningPathId !== control.learningPathId)
       || (taskId && taskId !== control.taskId)
       || (teachingSessionId && teachingSessionId !== control.teachingSessionId)
 

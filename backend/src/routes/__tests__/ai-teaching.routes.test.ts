@@ -341,6 +341,77 @@ describe('ai-teaching routes', () => {
     });
   });
 
+  it('合成用户载荷包含课堂可见内容（白板/检查点/契约/终检），但不含内部推理与答案键', async () => {
+    mockCoordinator.processStudentMessage.mockResolvedValue({
+      aiResponse: '先看这张图。',
+      analysis: { cognitiveLevel: 'apply', levelScore: 4, understanding: 0.8, confusionPoints: [], engagement: 0.9, emotionalState: 'focused' },
+      currentState: { lss: 8, ktl: 7, lf: 8, lsb: 7 },
+      strategies: [{ type: 'worked-example', content: '内部策略' }],
+      knowledgePoint: null,
+      knowledgePoints: [{ name: '条件类型', status: 'learning', progress: 40 }],
+      isCompletion: false,
+      shouldConfirmEnd: false,
+      endReason: null,
+      recovered: false,
+      advisory: { nextStep: '复习 infer' },
+      peerTriggered: true,
+      peerMessage: '我也刚理解这一点。',
+      peerStrategy: 'feynman',
+      peerFollowUpQuestions: ['你能用自己的话讲一遍吗？'],
+      checkpoint: { id: 'cp1', question: '何时使用 infer？', correctOptionIds: ['b'] },
+      images: [{ url: 'https://example.test/a.png', caption: '条件类型示意', prompt: '内部生成提示词', provider: 'x' }],
+      diagrams: [{ engine: 'mermaid', code: 'graph TD; A-->B', caption: '分支图' }],
+      figures: [{ kind: 'number-line', spec: { min: 0, max: 1 } }],
+      board: { revision: 3, kind: 'matrix', stage: 'awaiting', conceal: 'takeaway', focusId: null, spec: { rows: [['a', 'b']] } },
+      lessonContract: { coreKcs: [{ kcId: 'kc1', name: '条件类型' }], minIndependentEvidence: 1, minTurns: 3 },
+      lessonReport: { coveredKcs: [], missingKcs: ['条件类型'], met: false },
+      exitTicket: { id: 'et1', question: '独立写一个条件类型', status: 'pending', correctOptionIds: ['a'], expectedKeywords: ['infer'] },
+      branch: { active: 'deeper' },
+      lessonPhase: { phase: 'guided', label: '引导练习', index: 2, total: 4 },
+      supplementaryMaterial: { materialId: 'm1', title: 'TS 手册', topic: '条件类型', excerpt: 'extends 分发' },
+      promptDebug: { promptId: 'p1', systemPrompt: '内部提示词' },
+      peerDebug: { traceId: 't1' },
+      revision: 9,
+    });
+    const handler = getRouteHandler('/sessions/:sessionId/messages');
+    const res = createResponse();
+
+    await handler({
+      user: { userId: 'user-1', projection: { grantSource: 'synthetic' } },
+      params: { sessionId: 'session-1' },
+      body: { message: '我看到了', revision: 8 },
+    }, res);
+
+    const data = res.json.mock.calls[0][0].data;
+    expect(data).toMatchObject({
+      aiResponse: '先看这张图。',
+      checkpoint: { id: 'cp1', question: '何时使用 infer？' },
+      images: [{ url: 'https://example.test/a.png', caption: '条件类型示意', kind: null }],
+      diagrams: [{ engine: 'mermaid', code: 'graph TD; A-->B', caption: '分支图' }],
+      figures: [{ kind: 'number-line', spec: { min: 0, max: 1 } }],
+      board: { revision: 3, kind: 'matrix', stage: 'awaiting', conceal: 'takeaway', focusId: null, spec: { rows: [['a', 'b']] } },
+      knowledgePoints: [{ name: '条件类型', status: 'learning', progress: 40 }],
+      lessonContract: { coreKcs: [{ kcId: 'kc1', name: '条件类型' }], minIndependentEvidence: 1, minTurns: 3 },
+      lessonReport: { coveredKcs: [], missingKcs: ['条件类型'], met: false },
+      exitTicket: { id: 'et1', question: '独立写一个条件类型', status: 'pending' },
+      branch: { active: 'deeper' },
+      lessonPhase: { phase: 'guided', label: '引导练习', index: 2, total: 4 },
+      supplementaryMaterial: { materialId: 'm1', title: 'TS 手册', topic: '条件类型', excerpt: 'extends 分发' },
+      peerMessage: '我也刚理解这一点。',
+      advisory: { nextStep: '复习 infer' },
+      revision: 9,
+      schemaVersion: 'synthetic-user-v1',
+    });
+    // 内部推理/提示词不外泄；检查点与终检答案键剥离
+    expect(data.analysis).toBeUndefined();
+    expect(data.strategies).toBeUndefined();
+    expect(data.promptDebug).toBeUndefined();
+    expect(data.peerDebug).toBeUndefined();
+    expect(JSON.stringify(data)).not.toContain('correctOptionIds');
+    expect(JSON.stringify(data)).not.toContain('expectedKeywords');
+    expect(JSON.stringify(data)).not.toContain('内部生成提示词');
+  });
+
   it('promptDebug/peerDebug 默认不下发；PROMPT_DEBUG_ENVELOPE=1 时才带回（18 号报告衍生观察项）', async () => {
     mockCoordinator.processStudentMessage.mockResolvedValue({
       aiResponse: 'x',

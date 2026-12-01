@@ -158,7 +158,9 @@ function oneLine(text: unknown, max = 90): string {
   return s.length > max ? `${s.slice(0, max)}…` : s;
 }
 
-const CONDITIONAL_RULE_LEAD = /^(?:若输入提供|如果输入提供|若 classroomEventContext)/;
+// 条件规则两种写法：显式标记 〔when:<条件>〕（2026-11-30 起）与旧的「若输入提供…」开头（规则段仍兼容）。
+// 实现见 skills/teaching-turn（splitConditionalRules）；这里只做统计，口径必须跟它一致，否则计数归零。
+const CONDITIONAL_RULE_LEAD = /^(?:〔when:|若输入提供|如果输入提供|若 classroomEventContext)/;
 
 function identityLine(core: CoreDoc): string {
   const raw = String(core?.identity || '').trim();

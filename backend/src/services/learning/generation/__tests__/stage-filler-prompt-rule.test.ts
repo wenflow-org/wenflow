@@ -6,18 +6,20 @@
  * 新增「同动作复读禁令」规则；代码侧已有 detectStageFiller 观测（只观测不阻断）。
  *
  * 两个不变量：
- * ① 提示词规则必须真的编译进 md 产物（否则改 yaml 是空改）——这是 core yaml → md 编译链的回归护栏；
+ * ① 提示词规则必须真的编译进运行时 prompt（否则改 yaml 是空改）——这是 core yaml → 编译链的回归护栏
+ *    （2026-12-01 起编译在内存发生，无 md 产物，这里取 loader 的编译结果）；
  * ② 提示词禁令的边界与 detectStageFiller 的阈值一致：同对象成对课不误报、逐字复读要抓到。
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { loadPromptFile } from '../../../../composers/prompt-files/loader';
 import { detectStageFiller, titleSimilarity } from '../stage-filler';
 
 // 本文件位于 backend/src/services/learning/generation/__tests__/ → 仓库根上溯 6 层
 const REPO_ROOT = path.resolve(__dirname, '../../../../../..');
 const read = (p: string) => fs.readFileSync(path.join(REPO_ROOT, p), 'utf8');
 const CORE = read('prompts/core/path-task-design.yaml');
-const MD = read('prompts/skill.path-task-design.md');
+const MD = loadPromptFile('skill:path-task-design')?.systemPrompt ?? '';
 
 describe('R8-1 同动作复读禁令：提示词规则已编译进产物', () => {
   it('core yaml 含新规则', () => {

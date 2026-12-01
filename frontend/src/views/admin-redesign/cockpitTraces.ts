@@ -71,6 +71,7 @@ export function timelineKindLabel(kind: string): string {
   const map: Record<string, string> = {
     referee: '裁判',
     private: '角色内部状态',
+    dashboard: '学习台',
     log: '日志',
     goal: '目标对话',
     path: '路径',
@@ -121,6 +122,9 @@ export function useCockpitTraces(
   const refereeTraceCount = ref(0)
   const privateStateTrace = ref<PrivateStateTraceItem[]>([])
   const privateStateTraceCount = ref(0)
+  /** 全流程 VL：每节课后回学习台看到的数据（2026-11-30） */
+  const flowVisits = ref<Array<Record<string, unknown>>>([])
+  const flowVisitCount = ref(0)
 
   function parseBlackbox() {
     const bb = (stageResults.value.blackbox || {}) as Record<string, unknown>
@@ -135,6 +139,10 @@ export function useCockpitTraces(
     const rawPrivateTrace = Array.isArray(bb.learnerPrivateStateTrace) ? bb.learnerPrivateStateTrace : []
     privateStateTrace.value = rawPrivateTrace as PrivateStateTraceItem[]
     privateStateTraceCount.value = rawPrivateTrace.length
+    // 全流程：课后回学习台的观测（统计 / 状态 / 复习 / 下一节）
+    const rawFlowVisits = Array.isArray(bb.flowVisits) ? bb.flowVisits : []
+    flowVisits.value = rawFlowVisits as Array<Record<string, unknown>>
+    flowVisitCount.value = rawFlowVisits.length
   }
 
   /* 裁判轨迹视图：键值摘要行 + 原文 JSON（C3，展开不丢原始数据） */
@@ -147,7 +155,9 @@ export function useCockpitTraces(
   )
 
   /* 裁判/私有轨迹流任一存在才展示统一时间线（仅日志时与会话日志卡重复） */
-  const hasTraceFlows = computed(() => refereeTrace.value.length > 0 || privateStateTrace.value.length > 0)
+  const hasTraceFlows = computed(() => refereeTrace.value.length > 0
+    || privateStateTrace.value.length > 0
+    || flowVisits.value.length > 0)
 
   /* 统一时间线（遗留项 2）：三流合并（裁判诊断 / 私有状态 / 会话日志），按时间升序单轴 */
   const unifiedTimeline = computed<TimelineEntry[]>(() => {
@@ -176,6 +186,29 @@ export function useCockpitTraces(
           .join(' · ')
       })
     }
+    for (const visit of flowVisits.value) {
+      const stats = (visit.stats || {}) as Record<string, unknown>
+      const review = (visit.review || {}) as Record<string, unknown>
+      const nextTask = (visit.nextTask || null) as { title?: string } | null
+      const state = (visit.learningState || {}) as Record<string, unknown>
+      const detail = [
+        stats.totalMinutes != null ? `累计 ${stats.totalMinutes} 分钟` : '',
+        stats.completedTasks != null && stats.totalTasks != null
+          ? `任务 ${stats.completedTasks}/${stats.totalTasks}` : '',
+        state.verdict ? `状态 ${String(state.verdict)}` : '',
+        review.dueCount != null ? `到期复习 ${review.dueCount} 个` : '',
+        nextTask?.title ? `下一节「${nextTask.title}」` : '暂无下一节',
+        Array.isArray(visit.errors) && visit.errors.length ? `读取失败 ${visit.errors.length} 项` : ''
+      ].filter(Boolean).join(' · ')
+      entries.push({
+        time: String(visit.capturedAt || ''),
+        kind: 'dashboard',
+        kindLabel: timelineKindLabel('dashboard'),
+        stage: 'dashboard',
+        title: '回学习台',
+        detail
+      })
+    }
     for (const raw of rawLogs.value) {
       const ts = String(raw.timestamp || raw.createdAt || '')
       const view = parseLogEntry(raw)
@@ -201,11 +234,13 @@ export function useCockpitTraces(
     refereeTraceCount.value = 0
     privateStateTrace.value = []
     privateStateTraceCount.value = 0
+    flowVisits.value = []
+    flowVisitCount.value = 0
   }
 
   return {
     refereeReports, actorAuditReports, refereeTrace, refereeTraceCount,
-    privateStateTrace, privateStateTraceCount, parseBlackbox, refereeTraceViews,
-    hasTraceFlows, unifiedTimeline, resetTraces
+    privateStateTrace, privateStateTraceCount, flowVisits, flowVisitCount,
+    parseBlackbox, refereeTraceViews, hasTraceFlows, unifiedTimeline, resetTraces
   }
 }

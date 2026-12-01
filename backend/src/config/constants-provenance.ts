@@ -90,9 +90,6 @@ import {
   FRUSTRATION_DECREASE_MIN_STREAK,
 } from '../services/learner/TaskDifficultyAdjustmentService';
 import {
-  CHECKPOINT_MIN_TURNS,
-  CHECKPOINT_TRIGGER_MIN_UNDERSTANDING,
-  CHECKPOINT_LOW_UNDERSTANDING_MIN_TURNS,
   WARMUP_FUZZY_MIN_LENGTH,
   WARMUP_FUZZY_OVERLAP_MIN,
   RECOVERY_WINDOW_MS,
@@ -217,7 +214,7 @@ export const SCIENTIFIC_CONSTANTS: ScientificConstant[] = [
     value: 1.5,
     source: '文献',
     ref: '急性:慢性负荷比（ACWR）"危险区" ≥1.5，见 Gabbett 2016, doi:10.1136/bjsports-2015-095788',
-    note: 'ACWR = lf/ktl ≥ 1.5 → 高疲劳（急性负荷远超慢性适应基座）。尺度无关，取代绝对 lf≥6。',
+    note: 'ACWR = lf/ktl ≥ 1.5 → 高疲劳（急性负荷远超慢性适应基座）。尺度无关，取代绝对 lf≥6。⚠ 构念争议（2026-11-30 补）：ACWR 的"危险区"在运动科学内部已被系统性质疑——Impellizzeri et al. 2020（Sports Med，doi:10.1007/s40279-020-01378-6）指出"急性/随机负荷比"与伤病的关联和 ACWR 一样强，主张弃用其理论；且 1.5 是原域（运动负荷）的阈值，移植到学习负荷属类比。标"文献"只表示阈值在原域有出处，不表示构念在本平台成立。',
     resolve: () => LOAD_VERDICT_THRESHOLDS.fatigueHighAcwr,
   },
   {
@@ -241,7 +238,7 @@ export const SCIENTIFIC_CONSTANTS: ScientificConstant[] = [
     value: 0.8,
     source: '文献',
     ref: 'Wilson et al. 2019, "The Eighty Five Percent Rule for optimal learning"（desirable difficulty）；带宽取 0.80–0.90',
-    note: '低于带下沿 ⇒ 太难 ⇒ 降档。',
+    note: '低于带下沿 ⇒ 太难 ⇒ 降档。⚠ 外推边界（2026-11-30 补）：Wilson et al. 2019 的 15.87% 最优错误率来自二分类任务上基于随机梯度下降的学习算法（人工与生物合理神经网络）的理论与模拟，摘要未报告人类被试实验；用作检查点成功率带是类比假设，0.80–0.90 两个沿未经本项目数据拟合。',
     resolve: () => SUCCESS_BAND_LOW,
   },
   {
@@ -543,27 +540,9 @@ export const SCIENTIFIC_CONSTANTS: ScientificConstant[] = [
   },
 
   // ---------- 检查点：出题时机（代码给时机，模型给内容） ----------
-  {
-    key: 'checkpoint.minTurns',
-    value: 4,
-    source: '工程启发式',
-    note: '最小间隔（条消息）：太密会打断课堂节奏。',
-    resolve: () => CHECKPOINT_MIN_TURNS,
-  },
-  {
-    key: 'checkpoint.minUnderstanding',
-    value: 0.6,
-    source: '工程启发式',
-    note: '理解度节奏分档阈值（拍板 #10 后不再硬否决出题）：<0.6 用快节奏优先探测，≥0.6 用常规节奏。',
-    resolve: () => CHECKPOINT_TRIGGER_MIN_UNDERSTANDING,
-  },
-  {
-    key: 'checkpoint.lowUnderstandingMinTurns',
-    value: 2,
-    source: '工程启发式',
-    note: '拍板 #10（2026-10-08 出题时机与自评解耦）：理解度<0.6 时出题最小间隔缩至 2 条消息——0.6 硬闸曾致低理解度课堂候选率 0.71% vs 52.3% 的幸存者偏差。',
-    resolve: () => CHECKPOINT_LOW_UNDERSTANDING_MIN_TURNS,
-  },
+  // 2026-11-30：旧「出题节奏票」三项（checkpoint.minTurns / minUnderstanding / lowUnderstandingMinTurns）已删除。
+  // 出题时机与频次自 2026-11-11 起只有 shouldEmitCheckpoint 一个权威，节奏函数 checkpointRhythmMinTurns
+  // 已无任何调用方；登记指向已停用机制，会让「已登记」不等于「在学习者回路里生效」。
 
   // ---------- 课内温故：名称匹配与恢复窗口（AITeachingCoordinator） ----------
   {

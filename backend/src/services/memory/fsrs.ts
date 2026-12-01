@@ -10,11 +10,19 @@
  * 本模块是对官方 ts-fsrs（MIT，open-spaced-repetition）的薄封装：
  * - 屏蔽 ts-fsrs 的 learning-steps 短期记忆机制（Wenflow 是跨天复习，非闪卡）
  * - 提供与现有 MemoryTraceService 对齐的纯函数接口（可单测、零 IO）
- * - 下次到期时间 = lastReview + stability 天（desired retention 缺省 0.9）
+ * - 下次到期时间 = lastReview + I(R,S) 天（R=目标保留率；R=0.9 时 I=S，缺省 0.9）
  *
  * 注意：本文件不落库；持久化与读写由 MemoryTraceService 承担。
  */
-import { fsrs as createFsrsScheduler, createEmptyCard, Rating, State, S_MIN } from 'ts-fsrs';
+import {
+  fsrs as createFsrsScheduler,
+  createEmptyCard,
+  forgetting_curve as tsFsrsForgettingCurve,
+  FSRS6_DEFAULT_DECAY,
+  Rating,
+  State,
+  S_MIN,
+} from 'ts-fsrs';
 import type { Card } from 'ts-fsrs';
 
 /** FSRS 成绩码（与 ts-fsrs Rating 对齐：1=Again 2=Hard 3=Good 4=Easy） */
@@ -22,7 +30,10 @@ export type FsrsGradeCode = 1 | 2 | 3 | 4;
 
 /** 可持久化的 FSRS 记忆状态（存 memory_traces 的数值列，JSON 安全） */
 export interface FsrsMemoryState {
-  /** FSRS 稳定性（天）：回忆率从 100% 降到 desiredRetention 所需时间 */
+  /**
+   * FSRS 稳定性（天）：回忆率从 100% 降到 **90%** 所需时间（FSRS 定义，与目标保留率无关；
+   * 目标保留率只改变「隔多久复习」，即 intervalDays）。
+   */
   stability: number;
   /** FSRS 难度（1-10），均值回归 */
   difficulty: number;
@@ -158,7 +169,7 @@ function cardOf(state: FsrsMemoryState, now: Date): Card {
 
 export interface FsrsScheduleResult {
   state: FsrsMemoryState;
-  /** 下次复习间隔（天，向下取整到整数天，至少 FSRS_MIN_FIRST_INTERVAL_DAYS） */
+  /** 下次复习间隔（天）：按目标保留率反算后四舍五入到整数天，至少 FSRS_MIN_FIRST_INTERVAL_DAYS */
   intervalDays: number;
 }
 
@@ -168,10 +179,12 @@ export interface FsrsScheduleResult {
  * @param grade 本次复习成绩（Again/Hard/Good/Easy）
  * @param now 复习发生时间
  * @param desiredRetention 目标保留率（0-1，缺省 0.9）。
- *   ⚠️ 本实现用 `round(stability)` 当间隔，只在 **0.9** 目标下近似成立
- *   （实测与 ts-fsrs 的 scheduled_days 仍差约 1 天）；传入非 0.9 值会系统性偏离
- *   真实间隔（0.95 偏长约 2×、0.8 偏短），生产路径请保持默认。
- *   若确要支持其它目标保留率，应改用 `result.card.scheduled_days`。
+ *   间隔 = I(R,S) = (R^(1/DECAY) − 1) / FACTOR × S（ts-fsrs `calculate_interval_modifier` × S）：
+ *   R=0.9 时恰为 round(S)，与 2026-11-30 之前的实现逐日一致；其它目标保留率按同一公式反算
+ *   （此前直接取 round(S)，实测 0.95 会把间隔排长约 2.5 倍、0.8 排短到约 1/3.3）。
+ *   **刻意不取** ts-fsrs 的 `card.scheduled_days`：它在公式之上还叠了「Again<Hard<Good<Easy 至少
+ *   各差 1 天」的梯子（LongTermScheduler.next_interval），会把首次 Good 从 2 天推到 3 天、失误后的
+ *   Good 排到 3 天——那是另一套排期策略而不是公式修正；本平台的成绩由看板状态映射而来，不采用该梯子。
  */
 export function fsrsSchedule(
   prev: FsrsMemoryState | null,
@@ -187,8 +200,15 @@ export function fsrsSchedule(
   const stability = Number.isFinite(result.card.stability) && result.card.stability > 0
     ? Math.max(FSRS_MIN_STABILITY, result.card.stability)
     : 1;
-  // 下次复习 = lastReview + stability 天（desired retention 下 stability 即"降到阈值的天数"）
-  const intervalDays = Math.max(FSRS_MIN_FIRST_INTERVAL_DAYS, Math.round(stability));
+  // 下次复习 = lastReview + I(R,S)：R=0.9 时即 round(stability)（stability 是「降到 90% 的天数」）。
+  // 上下限与 ts-fsrs next_interval 同口径：至少 1 天、至多 maximum_interval。
+  const intervalDays = Math.max(
+    FSRS_MIN_FIRST_INTERVAL_DAYS,
+    Math.min(
+      Math.max(1, Math.round(stability * scheduler.calculate_interval_modifier(retention))),
+      scheduler.parameters.maximum_interval,
+    ),
+  );
 
   return {
     state: {
@@ -203,17 +223,18 @@ export function fsrsSchedule(
 }
 
 /**
- * 当前可提取率（FSRS-6 幂律遗忘曲线）。替代了早期 ACT-R 幂律实现
+ * 当前可提取率（FSRS-6 遗忘曲线）。替代了早期 ACT-R 幂律实现
  * （`actr.calculateRetention` 已于 2026-09-18 作为死代码删除）。
+ *
+ * 2026-11-30 更正：此前内联的 R(t,S) = (1 + 19/81·t/S)^(-0.5) 是 **FSRS-5** 的常数，而本项目用的
+ * ts-fsrs ≥ 5.4 是 FSRS-6（decay = -w[20] = -0.1542，factor = 0.9^(1/decay) − 1 ≈ 0.9803）。
+ * 两者在 t=S 处同为 0.9，之后旧式衰减明显偏快（实测 t=3S：0.766 vs 0.809；t=6S：0.645 vs 0.743）
+ * ——逾期项的可提取率被系统性低估。现直接调用 ts-fsrs 的曲线函数（纯函数、无 IO），
+ * 与调度器同一条曲线。若将来启用拟合参数 w，decay 必须改取 w[20]，不能沿用默认常数。
  */
 export function fsrsRetrievability(state: FsrsMemoryState, now: Date): number {
   if (!state || state.stability <= 0 || !state.lastReviewAt) return 0;
   const elapsed = Math.max(0, (now.getTime() - state.lastReviewAt.getTime()) / (24 * 60 * 60 * 1000));
-  // FSRS-6 幂律遗忘曲线：R(t,S) = (1 + FACTOR·t/S)^DECAY，FACTOR=19/81，DECAY=-0.5
-  // （等价于 ts-fsrs 内部 forgetting curve；内联公式以保持纯函数无 IO）
-  const FACTOR = 19 / 81;
-  const DECAY = -0.5;
-  const power = Math.pow(1 + (FACTOR * elapsed) / state.stability, DECAY);
-  const r = Number.isFinite(power) ? power : 0;
-  return Math.max(0, Math.min(1, r));
+  const r = tsFsrsForgettingCurve(FSRS6_DEFAULT_DECAY, elapsed, state.stability);
+  return Math.max(0, Math.min(1, Number.isFinite(r) ? r : 0));
 }

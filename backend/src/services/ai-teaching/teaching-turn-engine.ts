@@ -105,8 +105,9 @@ import {
 import { assessAdjacentRepetition, findPreviousAssistantReply } from './teaching-repetition-guard';
 import { decideBoardIntent, numbersOnBoard, shouldSkipExampleRefresh, mergeCorrectionNotes, buildCorrectionDirective, collectTurnBoardFaceText, type BoardCorrectionNote } from './board-intent';
 import { applyBoardOp } from './board-controller';
-import { BOARD_DESIGN_BASE_INSTRUCTION, boardPromptInputForTeacher, decideBoardAttachment, isDegenerateFirstBoard, openBoard, type BoardState } from './board-state';
+import { BOARD_DESIGN_BASE_INSTRUCTION, boardPromptInputForTeacher, decideBoardAttachment, isDegenerateFirstBoard, openBoard, studentVisibleBoard, type BoardState } from './board-state';
 import { designBoard } from './teaching-board-design.service';
+import { enqueueTurnObservation } from './teaching-observer.service';
 import {
   isLearnerConfusionSignal,
   lessonPhaseSummary,
@@ -169,6 +170,8 @@ export async function processStudentMessage(
   diagrams?: TeachingDiagram[];
   /** 位置线/白板等确定性 SVG 图——2026-11-11：模拟链路需要把它交给虚拟学习者，否则学员"看不见图" */
   figures?: TeachingFigure[];
+  /** 任务级持久白板的**学生可见面**（2026-11-30 全流程 VL）：未变化回合 figures 为空，但学生屏幕上板还在 */
+  board?: ReturnType<typeof studentVisibleBoard>;
   strategies: string[];
   knowledgePoint: string | null;
   knowledgePoints: KnowledgePointStatus[];
@@ -176,6 +179,9 @@ export async function processStudentMessage(
   currentState: LearningStateMetrics;
   peerTriggered: boolean;
   peerMessage?: string;
+  peerStrategy?: string | null;
+  lessonPhase?: Record<string, any> | null;
+  supplementaryMaterial?: Record<string, any> | null;
   promptDebug?: any;
   peerDebug?: any;
   shouldConfirmEnd?: boolean;
@@ -2159,6 +2165,8 @@ export async function processStudentMessage(
     ...(assistantMessage.diagrams?.length ? { diagrams: assistantMessage.diagrams } : {}),
     // 位置线图（Scope B）：结构化数值域下行，前端确定性渲染成 SVG
     ...(assistantMessage.figures?.length ? { figures: assistantMessage.figures } : {}),
+    // 持久白板的学生可见面：本轮没重发 figure 时，学习者屏幕上仍然有这块板
+    ...(studentVisibleBoard(boardForTurn) ? { board: studentVisibleBoard(boardForTurn) } : {}),
     // 教师补充材料卡片（批次 E）：本轮晋升成功时随消息下发（前端渲染卡片，点开看章节）；
     // 同轮同步复调成功时挂融合用的同一份 payload（2026-11-23——此前 sync 模式不发卡）
     ...(supplementPromotion.payload
@@ -2318,6 +2326,19 @@ export async function processStudentMessage(
       }
     }
 
+    // 课堂回合旁路观测（2026-11-30 teaching-observer shadow）：提交成功后才入队且不 await——
+    // 跳过判据/超时/幂等/落库全在服务内，失败只 warn；回合时延与教学行为不受影响，
+    // 结果另表落库、不写 teachingState（那是整包 JSON + operationId 门禁）。
+    enqueueTurnObservation({
+      sessionId,
+      revision: baseResult.revision,
+      learnerMessage: message,
+      teacherReply: baseResult.aiResponse,
+      priorMessages: session.messages,
+      taskMode: context.taskMode ?? null,
+      isResumeContinue,
+      isCheckpointSubmit: Boolean(options.checkpointId),
+    });
     return baseResult;
   } finally {
     operationLeaseGuard.stop();

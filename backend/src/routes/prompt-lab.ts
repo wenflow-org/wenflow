@@ -19,16 +19,15 @@ import { logger } from '../utils/logger';
 import { withSystemTransaction } from '../utils/with-transaction';
 import { getAPIGateway } from '../gateway/api-gateway';
 import { promptCache } from '../services/cache/prompt-cache.service';
-import { parsePromptFrontmatterMeta, PROMPTS_DIR } from '../composers/prompt-files/loader';
 import {
   compileCoreFile,
   checkFiveBlockStructure,
   checkFieldFreeze,
   buildV4CompileSpecText,
 } from '../services/prompt-lab/core-compiler';
-import { loadCoreFile, scanCoreFiles, computeCoreHash, parseCoreFile, CORE_FILES_DIR } from '../services/prompt-lab/core-file-loader';
+import { loadCoreFile, scanCoreFiles, computeCoreHash, parseCoreFile, CORE_FILES_DIR, writeCoreVersionToCoreFile } from '../services/prompt-lab/core-file-loader';
 import { normalizeCoreFormInput, serializeCoreFile, extractHeaderComment, coreFileSemanticallyEqual } from '../services/prompt-lab/core-yaml-writer';
-import { readFileEol, withEol, writeTextPreservingEol } from '../utils/write-text-preserving-eol';
+import { writeTextPreservingEol } from '../utils/write-text-preserving-eol';
 import { getFieldLineageWithDeclarations, classifyCoreEdit } from '../services/prompt-lab/field-lineage';
 import { decideSemanticGate } from '../services/prompt-lab/semantic-freeze-judge';
 import { buildV4CorePromptMetadata } from '../services/prompt-lab/core-prompt-metadata';
@@ -347,17 +346,6 @@ router.post('/publish-core', async (req, res) => {
         logger.warn(metadataWarning);
       }
 
-      // 备份当前生产文件（best-effort，不阻断）
-      const prodPath = path.join(PROMPTS_DIR, `skill.${skillId}.md`);
-      try {
-        const backupsDir = path.join(BACKUPS_DIR, skillId);
-        await fs.mkdir(backupsDir, { recursive: true });
-        const ts = new Date().toISOString().replace(/[:.]/g, '-');
-        await fs.copyFile(prodPath, path.join(backupsDir, `${ts}.md`));
-      } catch {
-        // 备份失败不阻塞
-      }
-
       // H1 ② 同一事务内完成 DB create + 旧 ACTIVE 归档：
       // 任一失败整体回滚，DB 内永远只有一个 ACTIVE 版本。
       if (asVariant) {
@@ -429,20 +417,16 @@ router.post('/publish-core', async (req, res) => {
         return { promptId: nextPromptId, newVersion: nextVersion };
       });
 
-      // 变体发布不写盘：skill.md 仍是基线编译产物（yaml 的「待编译」状态属预期，晋级时写回）
+      // 2026-12-01（第二步）：编译产物层已删除，发布只回写 SSOT —— core.yaml 的 coreVersion。
+      // 变体发布不动 SSOT（晋级时才写回）。
       if (!asVariant) {
-      // H1 ③ 最后写盘：temp 文件 + rename 原子替换，避免写一半留下半截文件；
-      // 与 PROMPTS_DIR 同目录保证 rename 不跨卷。
-      const tmpPath = path.join(PROMPTS_DIR, `.skill.${skillId}.md.${process.pid}.tmp`);
-      try {
-        // #11：沿用现有生产文件 EOL（Windows 检出为 CRLF），避免写回 LF 产生行尾噪音
-        const prodEol = await readFileEol(prodPath);
-        await fs.writeFile(tmpPath, withEol(compiled.prompt, prodEol), 'utf-8');
-        await fs.rename(tmpPath, prodPath);
-      } catch (fileError) {
-        await fs.unlink(tmpPath).catch(() => {});
-        throw fileError;
-      }
+        const wroteVersion = writeCoreVersionToCoreFile(skillId, compiled.coreVersion);
+        if (!wroteVersion) {
+          logger.warn('[prompt-lab] coreVersion 回写 core.yaml 失败（DB 已发布，yaml 待手工同步）', {
+            skillId,
+            coreVersion: compiled.coreVersion,
+          });
+        }
       }
 
       try {
@@ -492,14 +476,9 @@ router.get('/core-list', async (req, res) => {
     const scan = scanCoreFiles();
     const items = await Promise.all(scan.files.map(async (core) => {
       const coreHash = computeCoreHash(core);
-      let publishedHash: string | null = null;
-      try {
-        const raw = await fs.readFile(path.join(PROMPTS_DIR, `skill.${core.skillId}.md`), 'utf-8');
-        const meta = parsePromptFrontmatterMeta(raw);
-        publishedHash = typeof meta.coreHash === 'string' ? meta.coreHash : null;
-      } catch {
-        publishedHash = null;
-      }
+      // 2026-12-01：发布状态改读 DB 基线行（产物层已删除）；variant 行不参与基线对账
+      const activeRows = await listActivePromptRows(`skill:${core.skillId}`);
+      const publishedHash = activeRows.find((row) => row.variant === null)?.coreHash ?? null;
       return {
         skillId: core.skillId,
         fields: core.fields.length,
@@ -775,19 +754,19 @@ router.post('/core/:skillId/rollback', async (req, res) => {
     setAuditAction(res, 'prompt-lab-rollback', { targetType: 'skill', targetId: skillId });
     setAuditBefore(res, activeBefore ?? null);
 
-    // 1) 文件回写：先恢复 core SSOT，再由其确定性重建 Runtime Prompt。
-    const prodPath = path.join(PROMPTS_DIR, `skill.${skillId}.md`);
+    // 1) SSOT 回写：恢复 core.yaml（快照原文），并把版本号对齐到目标版本；产物层已删除，不再重建 skill.md。
     const corePath = path.join(CORE_FILES_DIR, `${skillId}.yaml`);
     try {
       const backupsDir = path.join(BACKUPS_DIR, skillId);
       await fs.mkdir(backupsDir, { recursive: true });
       const ts = new Date().toISOString().replace(/[:.]/g, '-');
-      await fs.copyFile(prodPath, path.join(backupsDir, `${ts}.md`));
       await fs.copyFile(corePath, path.join(backupsDir, `core-${ts}.yaml`));
     } catch { /* 备份失败不阻塞 */ }
     // #11：回滚沿用既有文件 EOL，避免写回 LF 造成「git diff 空、git status M」的行尾噪音
     await writeTextPreservingEol(corePath, snapshot.raw);
-    await writeTextPreservingEol(prodPath, compiled.prompt);
+    if (typeof target.coreVersion === 'number') {
+      writeCoreVersionToCoreFile(skillId, target.coreVersion);
+    }
 
     // 2) ACTIVE 翻转（其余置 ARCHIVED）
     await archiveOtherActivePrompts(agentId, target.id);

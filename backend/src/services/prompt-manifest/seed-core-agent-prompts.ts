@@ -2,10 +2,10 @@
  * Prompt 同步服务（File-as-Truth 架构）
  * 
  * 设计原则：
- * - prompts/*.md 文件是 prompt 的唯一权威源（进 git）
- * - 启动时/手动调用时，从文件 sync 到 DB
+ * - prompts/core/*.yaml 是 prompt 的内容真源（进 git）；本服务在内存编译后 sync 到 DB
+ * - 启动时/手动调用时，从 core.yaml 编译并 sync 到 DB
  * - DB 仅作运行时镜像与统计载体，可随时重建
- * - 不再从代码常量读取，改为扫描 prompts/ 目录
+ * - 不再从代码常量读取，改为扫描 prompts/core 目录
  */
 
 import type { PrismaClient } from '../../generated/system-client';

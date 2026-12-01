@@ -70,13 +70,63 @@ describe('decideTaskDifficulty：独立成功率带（§7 P1-1，2026-09-17）',
     expect(withBand.reasons).toContain('fragile_concepts'); // 理由仍留痕（模型据此给支架），只是不再一票否决
   });
 
-  it('带内 / 样本不足（hold）→ 行为与改造前一致（不因带而调整）', () => {
+  it('带内 / 样本不足（hold）→ 带本身不触发调整（不降档、不带理由码）', () => {
     const inside = decideTaskDifficulty({ ...normalInput(), successBand: { action: 'hold', rate: 0.85, sample: 20 } });
     expect(inside.direction).toBe('keep');
     expect(inside.reasons).toEqual([]);
 
     const tooFew = decideTaskDifficulty({ ...normalInput(), successBand: { action: 'hold', rate: 1.0, sample: 2 } });
     expect(tooFew.direction).toBe('keep');
+  });
+
+  /**
+   * 升档只认独立传感器（2026-11-30，外部评审风险 #1「升档支路自证回路」）。
+   * 背景：hold 过去会继续落入 canIncrease，而 canIncrease 的两个条件（cap=high、lss<=4）都派生自
+   * wrapup 模型对课堂的自评——样本不足的新学习者只有这一条升档路径，油门等于由自评派生。
+   */
+  describe('带了判定时升档只认带（自评不升档）', () => {
+    /** 自评口径下"有余力"的输入：cap=high 且课内低负荷——不带带裁决时走兼容路径会升档 */
+    const eligibleInput = () => ({
+      ...normalInput(),
+      lessonMetrics: metrics(3, 6, 2),
+      learningControlState: { paceMode: 'push', conceptLoad: 'high', challengeLevelCap: 'high' } as const,
+    });
+
+    it('基线自检：不提供带裁决（undefined / null）→ 兼容路径仍升档（离线脚本、不接传感器的调用方）', () => {
+      expect(decideTaskDifficulty({ ...eligibleInput() }).direction).toBe('increase');
+      expect(decideTaskDifficulty({ ...eligibleInput(), successBand: null }).direction).toBe('increase');
+      expect(decideTaskDifficulty({ ...eligibleInput(), successBand: undefined }).direction).toBe('increase');
+    });
+
+    it('样本不足（hold，sample 2/6）→ 即使自评"有余力"也不升档（先测量再控制）', () => {
+      const decision = decideTaskDifficulty({ ...eligibleInput(), successBand: { action: 'hold', rate: 1.0, sample: 2 } });
+      expect(decision.delta).toBe(0);
+      expect(decision.direction).toBe('keep');
+      expect(decision.reasons).not.toContain('ready_to_accelerate');
+      // 证据快照如实留痕：是带说了"不动"，不是没有余力信号
+      expect(decision.evidence.successBandAction).toBe('hold');
+      expect(decision.evidence.successBandSample).toBe(2);
+    });
+
+    it('带内（hold，0.85）→ 同样不走自评升档：带内是死区，避免「自评升档 → 成功率跌出带 → 降档」的极限环', () => {
+      const decision = decideTaskDifficulty({ ...eligibleInput(), successBand: { action: 'hold', rate: 0.85, sample: 20 } });
+      expect(decision.direction).toBe('keep');
+      expect(decision.reasons).not.toContain('ready_to_accelerate');
+    });
+
+    it('带读取失败口径（sample 0 的 hold）→ 不升档（fail-closed；生产调用方不再用 null 表示读失败）', () => {
+      const decision = decideTaskDifficulty({
+        ...eligibleInput(),
+        successBand: { action: 'hold', rate: null, sample: 0 },
+      });
+      expect(decision.direction).toBe('keep');
+    });
+
+    it('带了判定时，唯一的升档来源仍是带高于上沿（upgrade）', () => {
+      const decision = decideTaskDifficulty({ ...eligibleInput(), successBand: { action: 'upgrade', rate: 0.97, sample: 12 } });
+      expect(decision.delta).toBe(1);
+      expect(decision.reasons).toContain('success_rate_above_band');
+    });
   });
 
   it('升档仍受 challengeLevelCap 封顶（cap=medium 时升档被 ceiling 吃掉）', () => {

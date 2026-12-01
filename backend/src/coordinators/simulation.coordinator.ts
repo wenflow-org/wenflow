@@ -249,6 +249,17 @@ export interface NormalizedTeachingTurn {
    */
   diagrams?: Array<{ engine: string; code: string; caption: string | null }>;
   figures?: unknown[];
+  /** 任务级持久白板的学生可见面（本轮未重发 figure 时也在屏幕上） */
+  board?: Record<string, any> | null;
+  /** 课堂里学生能看到的契约/报告/终检/阶段/支线/补充材料/同伴策略 */
+  lessonContract?: Record<string, any> | null;
+  lessonReport?: Record<string, any> | null;
+  exitTicket?: Record<string, any> | null;
+  branch?: Record<string, any> | null;
+  lessonPhase?: Record<string, any> | null;
+  supplementaryMaterial?: Record<string, any> | null;
+  peerStrategy?: string | null;
+  advisory?: Record<string, any> | null;
   revision: number;
   knowledgePoints: any[];
   isCompletion: boolean;
@@ -296,6 +307,16 @@ export function normalizeProcessTeachingTurn(result: ProcessTeachingTurnResult):
     ...(Array.isArray(result.figures) && result.figures.length > 0
       ? { figures: result.figures }
       : {}),
+    // 持久白板与课堂可见状态（2026-11-30）：assisted 学习者也要看到「屏幕上一直有的东西」
+    ...(result.board ? { board: result.board } : {}),
+    ...(result.lessonContract ? { lessonContract: result.lessonContract } : {}),
+    ...(result.lessonReport ? { lessonReport: result.lessonReport } : {}),
+    ...(result.exitTicket ? { exitTicket: result.exitTicket } : {}),
+    ...(result.branch ? { branch: result.branch } : {}),
+    ...(result.lessonPhase ? { lessonPhase: result.lessonPhase } : {}),
+    ...(result.supplementaryMaterial ? { supplementaryMaterial: result.supplementaryMaterial } : {}),
+    ...(result.peerStrategy ? { peerStrategy: result.peerStrategy } : {}),
+    ...(result.advisory ? { advisory: result.advisory } : {}),
     revision: result.revision,
     knowledgePoints: result.knowledgePoints || [],
     isCompletion: result.isCompletion,
@@ -361,22 +382,37 @@ export function normalizeCheckpointSubmitTurn(
     simulatorReply?: string | null;
   }
 ): NormalizedTeachingTurn {
+  const feedback = [result.feedback || '', result.hint ? `提示：${result.hint}` : ''].filter(Boolean).join('\n')
   return {
-    aiResponse: result.feedback || '',
+    aiResponse: feedback,
     learnerVisibleMessage: buildCheckpointLearnerVisibleMessage(
       context?.checkpoint || null,
       context?.payload || null,
       context?.simulatorReply || ''
     ),
     revision: result.revision,
-    knowledgePoints: [],
-    isCompletion: false,
+    // 提交回合同样是完整课堂回合（2026-11-30）：新题、看板、契约、终检、白板都可能更新
+    ...(Array.isArray(result.knowledgePoints) ? { knowledgePoints: result.knowledgePoints } : { knowledgePoints: [] }),
+    ...(result.images?.length
+      ? { images: result.images.map((image) => ({ url: image.url, caption: image.caption ?? null })) }
+      : {}),
+    ...(result.diagrams?.length
+      ? { diagrams: result.diagrams.map((diagram) => ({ engine: diagram.engine, code: diagram.code, caption: diagram.caption ?? null })) }
+      : {}),
+    ...(result.figures?.length ? { figures: result.figures } : {}),
+    ...(result.lessonContract ? { lessonContract: result.lessonContract } : {}),
+    ...(result.lessonReport ? { lessonReport: result.lessonReport } : {}),
+    ...(result.exitTicket ? { exitTicket: result.exitTicket } : {}),
+    ...(result.branch ? { branch: result.branch } : {}),
+    ...(result.lessonPhase ? { lessonPhase: result.lessonPhase } : {}),
+    ...(result.peerStrategy ? { peerStrategy: result.peerStrategy } : {}),
+    isCompletion: result.isCompletion === true,
     autoEnded: false,
     cognitiveLevel: undefined,
     knowledgePoint: null,
     strategies: [],
-    peerTriggered: false,
-    peerMessage: null,
+    peerTriggered: result.peerTriggered === true,
+    peerMessage: result.peerMessage ?? null,
     currentState: null,
     promptDebug: {
       checkpoint: {
@@ -385,7 +421,7 @@ export function normalizeCheckpointSubmitTurn(
       }
     },
     closureSignal: {
-      isCompletion: false,
+      isCompletion: result.isCompletion === true,
       autoEnded: false,
       promptDebug: {
         checkpoint: {

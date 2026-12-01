@@ -174,10 +174,10 @@ async function main() {
   // ── 深检：prompts 三方对账 ────────────────────────────────
   if (deep) {
     const r = spawnSync('npm', ['run', 'prompts:core:check'], { cwd: backendDir, encoding: 'utf8', shell: process.platform === 'win32' });
-    if (r.status === 0) pass('prompts 三方对账一致（core/编译产物/DB）');
-    else warn('prompts 对账不一致', '', 'cd backend && npm run prompts:compile-all 后经管理台 publish，或 npm run prompts:sync-core');
+    if (r.status === 0) pass('prompts 两方对账一致（core.yaml / DB）');
+    else warn('prompts 对账不一致', '', 'cd backend && npm run prompts:sync-core（core.yaml → 内存编译 → DB，2026-12-01 起无产物层）');
   } else {
-    info('深检未启用', '加 --deep 可额外执行 prompts 三方对账（较慢）');
+    info('深检未启用', '加 --deep 可额外执行 prompts 两方对账（较慢）');
   }
 
   // ── 输出 ─────────────────────────────────────────────────

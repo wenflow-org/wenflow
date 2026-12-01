@@ -448,6 +448,24 @@ export const CONDITION_EQUALITY_FIELDS = Object.freeze([
   'judgeVersion',
 ]);
 
+/**
+ * 可选字段 `checkpointFallbackRate`（2026-11-30，外部评审风险 #5「测量污染」）：
+ * 黑盒学习者在「无草稿且不允许跳过」时由 harness 兜底选中第一个选项
+ * （backend/src/virtual-lab/blackbox-checkpoint.ts `resolveCheckpointDraft` 的 `fallback-*`）。
+ * 这类作答不是模拟器的判断，会系统性制造答错样本、抬高 wrongAnswerPassed 的基线。
+ *
+ * - 取值：0..1 的有限数；`null` = 未统计（真人语料，或当时没有这个计数）。**可选**——
+ *   设成必填会让存量条件清单全部失效；
+ * - 不参与「两臂是否可比」的硬判定；任一臂超过 `CHECKPOINT_FALLBACK_WARN_AT` 只标 WARN
+ *   （`compareConditionManifests().warnings`），读数必须连同这个比例一起解释；
+ * - 取数：虚拟学习者会话 `stageResults.checkpointAnswerStats`（submits / fallbacks），
+ *   臂级比例 = Σfallbacks / Σsubmits。
+ */
+export const CONDITION_OPTIONAL_FALLBACK_RATE = 'checkpointFallbackRate';
+
+/** 兜底作答率告警阈值（工程启发式：超过一成的检查点作答不是模拟器的判断，基线就不可直接比） */
+export const CHECKPOINT_FALLBACK_WARN_AT = 0.1;
+
 const NON_EMPTY = (v) => typeof v === 'string' && v.trim().length > 0;
 const FINITE = (v) => typeof v === 'number' && Number.isFinite(v);
 
@@ -481,6 +499,15 @@ export function normalizeConditionManifest(raw, label = 'conditions') {
     throw new FrozenExamError('CONDITION_SHAPE', `${label}.coverage 必须是 0..1 的有限数`);
   }
   if (!NON_EMPTY(raw.judgeVersion)) throw new FrozenExamError('CONDITION_SHAPE', `${label}.judgeVersion 必须是非空字符串`);
+  // 可选字段 checkpointFallbackRate：不补键（「没写」与「写了 null」是两种事实），写了就必须合法
+  const hasFallbackRate = Object.prototype.hasOwnProperty.call(raw, CONDITION_OPTIONAL_FALLBACK_RATE);
+  const fallbackRate = raw[CONDITION_OPTIONAL_FALLBACK_RATE];
+  if (hasFallbackRate && fallbackRate !== null && (!FINITE(fallbackRate) || fallbackRate < 0 || fallbackRate > 1)) {
+    throw new FrozenExamError(
+      'CONDITION_SHAPE',
+      `${label}.${CONDITION_OPTIONAL_FALLBACK_RATE} 必须是 null 或 0..1 的有限数`,
+    );
+  }
   return {
     modelSnapshot: raw.modelSnapshot.trim(),
     promptHash: raw.promptHash.trim(),
@@ -491,6 +518,7 @@ export function normalizeConditionManifest(raw, label = 'conditions') {
     k: raw.k,
     coverage: raw.coverage,
     judgeVersion: raw.judgeVersion.trim(),
+    ...(hasFallbackRate ? { [CONDITION_OPTIONAL_FALLBACK_RATE]: fallbackRate } : {}),
   };
 }
 
@@ -503,6 +531,10 @@ export function normalizeConditionManifest(raw, label = 'conditions') {
  * - COVERAGE_BELOW_FLOOR：任一臂覆盖率低于下限（聚合不可信）；
  * - COVERAGE_GAP：两臂覆盖率差超过容差；
  * - NO_TREATMENT：modelSnapshot 与 promptHash 完全相同——没有处理变量，对照无法归因。
+ *
+ * 软告警（不影响 ok，见返回值的 warnings）：
+ * - CHECKPOINT_FALLBACK_HIGH：任一臂兜底作答率超过 CHECKPOINT_FALLBACK_WARN_AT——错答放行基线被污染，
+ *   读数须连同比例解释（见 CONDITION_OPTIONAL_FALLBACK_RATE）。
  */
 export function compareConditionManifests(
   a,
@@ -537,5 +569,18 @@ export function compareConditionManifests(
   if (identical) {
     problems.push({ code: 'NO_TREATMENT', detail: '两臂 modelSnapshot 与 promptHash 完全相同，没有可归因的处理变量' });
   }
-  return { ok: problems.length === 0, problems, differing, identical };
+  // 软告警：兜底作答率过高 → 错答放行基线被污染。只标注、不拒绝（拒绝会让「有兜底」的对照直接消失，而不是被看见）
+  const warnings = [];
+  for (const [label, cond] of [['A', a], ['B', b]]) {
+    const rate = cond[CONDITION_OPTIONAL_FALLBACK_RATE];
+    if (typeof rate === 'number' && rate > CHECKPOINT_FALLBACK_WARN_AT) {
+      warnings.push({
+        code: 'CHECKPOINT_FALLBACK_HIGH',
+        detail:
+          `${label} 臂检查点兜底作答率 ${roundTo(rate, 3)} > ${CHECKPOINT_FALLBACK_WARN_AT}`
+          + '（兜底 = 黑盒学习者无草稿时被 harness 选中第一个选项，不是模拟器的判断，会系统性制造答错样本）',
+      });
+    }
+  }
+  return { ok: problems.length === 0, problems, warnings, differing, identical };
 }

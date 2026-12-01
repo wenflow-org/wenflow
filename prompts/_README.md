@@ -2,11 +2,11 @@
 
 这是 WenFlow 平台所有核心 skill prompt 的 **File-as-Truth** 目录（SKILL_PROTOCOL_V4，机制详见 `doc/SKILL_PROTOCOL_V4.md`）。
 
-## 两级模型
+## 两级模型（2026-12-01 起无产物层）
 
-- **真源（SSOT）**：`prompts/core/<skillId>.yaml` —— 业务逻辑唯一人工编辑入口，进 git。
-- **编译产物**：`prompts/skill.<skillId>.md` —— 由核心文件确定性编译生成（五块：身份/通道/规则/字段/产物），是模型唯一读取的文本，frontmatter 携带 `coreHash` / `coreVersion` 锚点。
-- **数据库**：`agent_prompts` 表只是运行时镜像（ACTIVE 版本），由启动或手动 sync 从编译产物刷新，可随时重建。
+- **真源（SSOT）**：`prompts/core/<skillId>.yaml` —— 业务逻辑唯一人工编辑入口，进 git。`coreVersion` 直接写在 yaml 里（发布流水号，不参与 `coreHash`）。
+- **数据库**：`agent_prompts` 表是运行时镜像（ACTIVE 版本），由启动或手动 sync 从 core.yaml **内存编译**后刷新，可随时重建。
+- **无编译产物**：`prompts/skill.<skillId>.md` 已随产物层删除；运行时默认实现、seed、门禁、对账全部直接读 core.yaml。唯一保留的 md 是 `skill.teaching-board-design.md`（v2 遗留能力，无 core 源，登记为例外）。
 
 ## 目录结构
 
@@ -17,7 +17,7 @@ prompts/
 ├── manifests/           # skill 契约（promptContract / runtimeContract），发布时写入 DB metadata
 ├── field-lineage.yaml   # 字段消费者血缘注册表（管理端编辑分级；失效时回退内置静态表）
 ├── skills.yaml          # skill 户口簿（跨阶段技能注册唯一声明源，F1–F12 门禁实现见 backend/src/scripts/check-skills-file.ts）
-├── skill.*.md           # 编译产物（由 compile 生成，勿手改；漂移会被 sync 跳过）
+├── skill.teaching-board-design.md  # 唯一遗留 md（无 core 源，技能登记 promptArtifact）
 ├── backups/             # 发布/回滚前的生产快照（按 skillId/时间戳归档）
 ├── _README.md           # 本说明
 ```
@@ -32,23 +32,23 @@ prompts/
 
 > 完整调整指引（管理台动线 / CLI 流 / 参数与模型 / 字段契约调整 / 验证清单 / 已知坑）见 **`doc/PROMPT_ADJUSTMENT_GUIDE.md`**。
 
-1. **编辑核心文件**：修改 `prompts/core/<skillId>.yaml`（不要在编译产物或 DB 上改）。
-2. **编译**：`cd backend && npm run prompts:compile-all`，或经管理端「Prompt 设计台」调用 compile-core（dry-run 预览 + 守门三查：结构合法 / 字段冻结 / 含义冻结）。
-3. **发布**：compile 守门通过后执行 publish-core，系统会自动备份当前产物到 `prompts/backups/`、写回 `prompts/skill.<skillId>.md`、并在 DB 创建新 ACTIVE 版本（旧版归档）。
+1. **编辑核心文件**：修改 `prompts/core/<skillId>.yaml`（这是唯一编辑入口；不再有编译产物可改）。
+2. **校验**：`cd backend && npm run prompts:lint`，或经管理端「Prompt 设计台」调用 compile-core（dry-run 预览 + 守门三查：结构合法 / 字段冻结 / 含义冻结）。编译是纯函数、内存执行，不落盘。
+3. **发布**：守门通过后执行 publish-core，系统会把 `coreVersion` 回写到 `prompts/core/<skillId>.yaml`、在 DB 创建新 ACTIVE 版本（旧版归档），不再生成任何 md 文件。
 4. **提交 git**：`git add prompts/ && git commit -m "update: xxx prompt"`。
-5. **回滚**：管理端或 `POST /api/admin/prompt-lab/core/:skillId/rollback`，会恢复历史 coreSnapshot 并重编译，无需手工处理。
+5. **回滚**：管理端或 `POST /api/admin/prompt-lab/core/:skillId/rollback`，会恢复历史 coreSnapshot（含 coreVersion）并同步 DB，无需手工处理。
 
 ## 同步到 DB
 
 - 自动：后端每次启动执行 `ensureCoreAgentPrompts(prisma, 'sync')`。
 - 手动：
-  - `npm run prompts:sync-core` —— 以编译产物为准对齐 ACTIVE（不一致则新建版本并切换）
+  - `npm run prompts:sync-core` —— 以 core.yaml 内存编译结果为准对齐 ACTIVE（不一致则新建版本并切换）
   - `npm run prompts:backfill-core` —— 只补缺失节点，不覆盖已有 ACTIVE
 
 ## 校验与对账
 
-- `npm run prompts:lint` —— 核心文件 schema 与编译产物五块结构校验
-- `npm run prompts:core:check` —— coreHash 三方对账（核心文件 / 编译产物 / DB ACTIVE）
+- `npm run prompts:lint` —— 核心文件 schema 与编译后五块结构校验（内存编译，不读盘上产物）
+- `npm run prompts:core:check` —— coreHash 两方对账（核心文件 ↔ DB ACTIVE；2026-12-01 起无产物层）
 - `npm run prompts:skills:check` —— skill 户口簿（`prompts/skills.yaml`）F1~F12 全量门禁：
   schema/唯一性/stage 归属/mainline contracts 铁律/parentAgent 合法性/handlerRef 与 coreFile
   存在性/退役互斥/alias 冲突/coordinator 挂接点/注册存在性/manifest 双向一致 + agentMembers
@@ -59,5 +59,5 @@ prompts/
 
 - 下划线开头的文件（如 `_README.md`）不会被 sync 脚本识别为 prompt。
 - `archetype=code-only` 的 skill（如 structured-output-parser）没有 core 文件，由代码内联，不参与编译。
-- 核心文件已改但未发布的漂移产物会被 sync 跳过并告警，提示先执行 publish-core。
-- 在线编辑（Admin UI 直接改 prompt 内容）已禁用；正式修改必须走 core.yaml → compile → publish 链路。
+- 核心文件已改但未发布时，健康中心的「W4 漂移」会报 coreHash 不一致；一键修复 = 从 core.yaml 重新 sync DB（不生成文件）。
+- 在线编辑（Admin UI 直接改 prompt 内容）已禁用；正式修改必须走 core.yaml → 校验 → publish 链路。

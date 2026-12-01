@@ -26,6 +26,7 @@ import { safeJsonParse } from '../utils/safe-json';
 import { asErrorLike } from '../virtual-lab/vlab-types';
 import { writeProfileConceptsAfterLesson } from '../virtual-lab/learner-memory';
 import { detectTeacherOverload } from '../virtual-lab/cognitive-load';
+import { buildClassroomArtifactsText } from '../virtual-lab/teacher-visible-content';
 import type { SimulationMilestone, StageResults, TeachingState } from '../virtual-lab/vlab-types';
 import type { SimulationContext, SimulationLogEntry, ConversationHistoryItem } from './simulation.types';
 import { LEARN_AUTO_TURN_CAP } from './simulation.constants';
@@ -1398,7 +1399,9 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
         teacherImages = Array.isArray(aiResult.images) && aiResult.images.length > 0
           ? aiResult.images.map((image) => ({ url: image.url, caption: image.caption ?? null }))
           : undefined;
-        teacherWhiteboard = buildTeacherWhiteboardText(aiResult) || undefined;
+        // 课堂可见内容（2026-11-30 全流程对齐）：白板之外，真人还能看到知识看板、
+        // 课堂契约/进度、课末终检、同伴发言与补充材料；assisted 与 blackbox 同源序列化。
+        teacherWhiteboard = `${buildTeacherWhiteboardText(aiResult)}${buildClassroomArtifactsText(aiResult)}` || undefined;
         
         // P1-6：看板 × 判决对账——判错轮里被 blockedConcept 命中的教师侧看板项若仍标 mastered，
         // 落库前降级为 learning（progress ≤40），避免教师看板与判决器自相矛盾（audit n=12 中 6 条）。

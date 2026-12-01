@@ -145,4 +145,17 @@ describe('renderSelfIntro', () => {
     const second = renderSelfIntro(buildSelfIntroSections(fixture()));
     expect(second).toBe(first);
   });
+
+  it('条件条款标记（〔when:…〕）不照搬进手册：正文在前、条件改写成后缀', () => {
+    const sources = fixture();
+    sources.cores[0].constraints.push(
+      '〔when:controls.checkpointVerdict〕检查点作答的代码裁决。',
+      '〔when:!lessonPhase〕主动提议收尾。',
+    );
+    const content = renderSelfIntro(buildSelfIntroSections(sources));
+    expect(content).toContain('- 不编造信息'); // 没有标记的条款原样渲染
+    expect(content).toContain('- 检查点作答的代码裁决。（条件条款：仅当 `controls.checkpointVerdict`）');
+    expect(content).toContain('- 主动提议收尾。（条件条款：仅当 `!lessonPhase`）');
+    expect(content).not.toContain('〔when:');
+  });
 });

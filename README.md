@@ -97,7 +97,7 @@ npm run dev
 | 路径生产与重排 | 定义阶段路径生成规则与动态重排触发条件 | [契约](doc/PATH_PRODUCTION_REPLAN_CONTRACT.md) |
 | 课堂白板 | 作为课堂多媒体辅助手段，随教学回合动态绘制结构化对照与因果图示，降低纯文本认知负荷 | [教学图研究](doc/DIAGRAM_PEDAGOGY_RESEARCH.md) |
 | 虚拟学习者实验室 | 基于角色卡派生虚拟学习者执行黑盒全链路仿真，由独立裁判评估教学质量（已知偏置详见设计文档） | [设计](doc/VIRTUAL_LEARNER_DESIGN.md) · [链路](doc/VIRTUAL_LEARNER_CHAIN.md) |
-| 提示词与 Skill | File-as-Truth 机制：YAML 真源 → 编译产物 → 数据库运行镜像，内置门禁校验与一键回滚 | [Skill 协议 v4](doc/SKILL_PROTOCOL_V4.md) · [开发指南](doc/SKILL_DEVELOPMENT_GUIDE.md) |
+| 提示词与 Skill | File-as-Truth 机制：YAML 真源 → 内存编译 → 数据库运行镜像（无 md 产物层），内置门禁校验与一键回滚 | [Skill 协议 v4](doc/SKILL_PROTOCOL_V4.md) · [开发指南](doc/SKILL_DEVELOPMENT_GUIDE.md) |
 | 模型网关 | OpenAI 兼容协议接入，支持按 Agent / Skill 路由模型、SSE 流式、重试预算与思考模式控制 | [网关设计](doc/MODEL_GATEWAY_DESIGN.md) |
 | 教育理论映射 | 为各项教学机制登记理论来源、参考文献与代码落点 | [教育理论地图](doc/EDUCATIONAL_THEORY_MAP.md) |
 | 管理后台 | 独立运营与可观测后台（`/admin`），涵盖成本、耗时、执行链路、仿真评审与运营面板，全量由真实 API 驱动 | [页面清单](frontend/src/views/admin-redesign/manifest.ts) |

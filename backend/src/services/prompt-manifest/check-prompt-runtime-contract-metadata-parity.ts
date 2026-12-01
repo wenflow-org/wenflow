@@ -4,7 +4,7 @@ import path from 'path';
 import yaml from 'js-yaml';
 import systemPrisma from '../../config/system-database';
 import {
-  scanPromptFiles,
+  scanAuthoritativePromptFiles,
   loadAllPromptFiles,
   type PromptFile,
   type PromptFileScanDiagnostic,
@@ -689,7 +689,8 @@ export function analyzePromptRuntimeContractMetadataParity(
 
 export async function checkPromptRuntimeContractMetadataParity(
   prisma: PromptRuntimeContractMetadataParityQueryAdapter,
-  scan: PromptFileScanResult = scanPromptFiles()
+  // 2026-11-30 权威源切到 core.yaml：默认扫内存编译结果
+  scan: PromptFileScanResult = scanAuthoritativePromptFiles()
 ): Promise<PromptRuntimeContractMetadataParityReport> {
   const activeRows = await queryActivePromptRuntimeContractMetadataRows(
     prisma,

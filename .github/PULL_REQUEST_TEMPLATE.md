@@ -56,8 +56,7 @@
 
 <!-- 仅当改动了 prompts/ 或 skill 相关内容时填写 -->
 
-- [ ] 只修改了 `prompts/core/*.yaml`，未手工编辑 `prompts/skill.*.md`
-- [ ] 已执行 `npm run prompts:compile-all`
+- [ ] 只修改了 `prompts/core/*.yaml`，未手工编辑任何遗留 md 产物
 - [ ] 已执行 `npm run prompts:sync-core`（或确认启动时会自动同步）
 - [ ] `npm run prompts:lint` 与 `npm run prompts:core:check` 通过
 - [ ] 已确认字段路由 / 契约校验（`prompts:check-handoff:strict`、`prompts:runtime-contract:check`）无新增问题

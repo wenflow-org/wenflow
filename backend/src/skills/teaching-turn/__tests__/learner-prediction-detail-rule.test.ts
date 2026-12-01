@@ -7,18 +7,20 @@
  * 开场也不得全速（混合描述按非乐观侧处理）。
  *
  * 两个不变量（与 text-observable-rules.test.ts 同构）：
- * ① 规则必须真的编译进 md 产物（core yaml → md 编译链回归护栏，改 yaml 不改产物 = 空改）；
+ * ① 规则必须真的编译进运行时 prompt（2026-12-01 起编译在内存发生，无 md 产物；这里取 loader
+ *    的编译结果，改 yaml 后忘同步 = 空改的护栏仍然成立）；
  * ② 规则必须点名 toneDetail/depthDetail 字段与「不得全速」的判定口径。
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import yaml from 'js-yaml';
+import { loadPromptFile } from '../../../composers/prompt-files/loader';
 
 // 本文件位于 backend/src/skills/teaching-turn/__tests__/ → 仓库根上溯 5 层
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 const read = (p: string) => fs.readFileSync(path.join(REPO_ROOT, p), 'utf8');
 const CORE_TEXT = read('prompts/core/teaching-turn.yaml');
-const MD = read('prompts/skill.teaching-turn.md');
+const MD = loadPromptFile('skill:teaching-turn')?.systemPrompt ?? '';
 const CORE = yaml.load(CORE_TEXT) as { rules: string[] };
 
 const RULE = CORE.rules.find((r) => r.includes('scenario.learnerPrediction')) || '';

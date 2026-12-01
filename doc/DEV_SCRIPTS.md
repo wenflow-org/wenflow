@@ -132,7 +132,7 @@ node scripts/<名字>.mjs [参数]
 | `check-prompt-runtime-contract-metadata-parity.ts` | 运行时契约元数据 parity | `prompts:runtime-contract:check` |
 | `check-route-db-boundary.mjs`（在 `backend/scripts/`） | 路由层不得直连 DB | `boundaries:check`（`--update` **只允许收缩**） |
 
-> ⚠️ 上表中若干门禁（constants / core-fields-sync / core-hash-parity / yaml-vocabulary / runtime-contract / agent-snapshots / compile-core-files）的**实现已迁到 `services/prompt-manifest/`**，脚本只是运维 CLI 入口。
+> ⚠️ 上表中若干门禁（constants / core-fields-sync / core-hash-parity / yaml-vocabulary / runtime-contract / agent-snapshots）的**实现已迁到 `services/prompt-manifest/`**，脚本只是运维 CLI 入口。`compile-core-files` 已随产物层（2026-12-01）删除。
 
 ### 3.2 只读审计（`audit-*`，安全，可对生产库跑）
 
@@ -180,15 +180,15 @@ node scripts/<名字>.mjs [参数]
 
 | 脚本 | 说明 |
 |---|---|
-| `compile-core-file.ts` | **单点编译**（并行开发必用）：默认 dry-run，`--write` 才落盘；避免 `compile-all` 盖掉别人 WIP |
-| `compile-core-files.ts` | 全量编译（= `prompts:compile-all`）⚠️ **并行开发期间慎用** |
-| `ensure-core-agent-prompts.ts` | `--sync` / `--bootstrap` / `--backfill`（= `prompts:sync` 等） |
+| `ensure-core-agent-prompts.ts` | `--sync` / `--bootstrap` / `--backfill`（= `prompts:sync` 等）；读 core.yaml 内存编译后写 DB，不落盘 |
 | `seed-field-routings.ts` | 字段路由三表 seed（CI / 手动） |
 | `field-routing-orchestration-sync.ts` | 编排文件 → 三表全量对账 upsert |
 | `generate-agent-snapshots.ts --check` / `generate-agents-self-intro.ts` | 生成 `prompts/agent-snapshots.md` / `AGENTS_SELF_INTRO.md` |
 | `check-material-collector.ts` | material-collector **真跑**冒烟（真 search / fetch / LLM） |
 | `export-material-demo.ts` | 附件→路径→任务→课堂 导成自包含 HTML（输出到 `doc/local/`） |
 | `verify-kv-prefix-cache.ts` | 连调 goal 3 次看 TTFT / 缓存命中 |
+
+> 2026-12-01 起产物层（`prompts/skill.*.md`）已删除：`compile-core-file(.ts)` 单点/全量编译脚本与 `prompts:compile-all` 一并移除。编译只在内存发生（loader / lint / seed / 发布守门）。
 
 ### 3.8 外挂能力冒烟
 
@@ -268,8 +268,7 @@ node scripts/<名字>.mjs [参数]
 | `npm run check:quality` / `check:test` / `check:build` / `check` | 与 CI 三个 job 一一对应 |
 | `npm run prompts:check` | = `prompts:check:all`（提示词门禁串） |
 | `npm run prompts:core:check` / `prompts:runtime-contract:check` | core hash / 运行时契约 |
-| `npm run prompts:sync` / `prompts:bootstrap` / `prompts:backfill-core` | 提示词入库 |
-| `npm run prompts:compile-all` | ⚠️ 全量编译（并行开发期间会盖别人 WIP） |
+| `npm run prompts:sync` / `prompts:bootstrap` / `prompts:backfill-core` | 提示词入库（core.yaml → 内存编译 → DB） |
 | `npm run prompts:snapshots` / `prompts:self-intro` | 重生成快照 / 自述手册 |
 | `npm run pipeline:map` / `pipeline:map:check` | 全管线索引 + 提示词汇编：生成 / 漂移校验 |
 | `npm run boundaries:check` | 路由层 DB 边界 |

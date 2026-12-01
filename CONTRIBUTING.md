@@ -97,15 +97,14 @@ npm run security:scan            # 当前工作区 + Git 历史的密钥扫描
 核心规则：
 
 1. **唯一人工编辑入口是 `prompts/core/*.yaml`**，它进 git，是事实源（SSOT）。
-2. **`prompts/skill.*.md` 是编译产物**，由 core.yaml 确定性生成，模型只读这份文本。不要手工编辑。
+2. **没有编译产物层**（2026-12-01 删除）：core.yaml 由 loader / seed / 门禁在内存确定性编译；唯一保留的 md 是 `prompts/skill.teaching-board-design.md`（v2 遗留、无 core 源）。
 3. **数据库 `agent_prompts` 只是运行时镜像**，不要直接改库，它以文件为准。
 
 标准链路：
 
 ```bash
 cd backend
-npm run prompts:compile-all    # 由 core.yaml 重新编译出 skill.*.md（不写库）
-npm run prompts:sync-core      # 把编译产物同步成数据库 ACTIVE 版本
+npm run prompts:sync-core      # core.yaml → 内存编译 → 数据库 ACTIVE 版本
 npm run prompts:backfill-core  # 升级后只补缺失节点，不覆盖已有 ACTIVE 配置
 
 npm run prompts:lint           # 校验

@@ -81,7 +81,6 @@
     "material:ab:path-pack": "ts-node src/scripts/ab-path-material-pack.ts",
     "material:ab:goal-path": "ts-node src/scripts/ab-goal-path-material.ts",
     "mcp:check": "ts-node src/scripts/check-mcp-client.ts",
-    "prompts:compile-all": "ts-node src/scripts/compile-core-files.ts",
     "verify:kv-prefix-cache": "ts-node src/scripts/verify-kv-prefix-cache.ts",
     "prisma:generate": "npm run prisma:generate:all",
     "prisma:generate:main": "prisma generate",

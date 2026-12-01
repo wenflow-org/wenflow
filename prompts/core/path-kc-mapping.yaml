@@ -4,6 +4,7 @@
 # 参考 LLMKT（LAK 2025）递归标注法：domain → cluster → specific KC。
 skillId: path-kc-mapping
 baseVersion: 1
+coreVersion: 1
 identity: |
   对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的结构标注：
   输出知识组件（KC）及其前置依赖引用（依赖图由下游按 prerequisiteKCs 自动派生）。

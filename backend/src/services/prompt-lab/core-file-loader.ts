@@ -145,6 +145,11 @@ export function parseInputRef(ref: string): ParsedInputRef | null {
 export interface CoreFile {
   skillId: string;
   baseVersion: number;
+  /**
+   * 已发布的核心版本号（发布流程递增；2026-12-01 起由 yaml 自描述，不再依赖编译产物 frontmatter）。
+   * 不参与 coreHash（见 computeCoreHash），缺省视为未发布。
+   */
+  coreVersion?: number;
   identity: string;
   channels: CoreChannel[];
   stateAdvance: boolean;
@@ -194,6 +199,7 @@ function asStringList(value: unknown): string[] | null {
 const KNOWN_TOP_LEVEL_KEYS = new Set([
   'skillId',
   'baseVersion',
+  'coreVersion',
   'identity',
   'channels',
   'stateAdvance',
@@ -233,6 +239,12 @@ export function validateCoreFileShape(raw: unknown): CoreFileIssue[] {
 
   if (typeof raw.baseVersion !== 'number' || !Number.isInteger(raw.baseVersion) || raw.baseVersion < 1) {
     issues.push({ code: 'baseVersion-invalid', message: 'baseVersion 必须是 >= 1 的整数' });
+  }
+
+  if (raw.coreVersion !== undefined) {
+    if (typeof raw.coreVersion !== 'number' || !Number.isInteger(raw.coreVersion) || raw.coreVersion < 1) {
+      issues.push({ code: 'coreVersion-invalid', message: 'coreVersion 若填写必须是 >= 1 的整数' });
+    }
   }
 
   if (asNonEmptyString(raw.identity) == null) {
@@ -433,6 +445,7 @@ export function normalizeCoreFile(raw: Record<string, unknown>): CoreFile {
   return {
     skillId: String(raw.skillId).trim(),
     baseVersion: raw.baseVersion as number,
+    ...(typeof raw.coreVersion === 'number' ? { coreVersion: raw.coreVersion } : {}),
     identity: String(raw.identity).trim(),
     channels: (raw.channels as string[]).map((c) => c.trim()) as CoreChannel[],
     stateAdvance: raw.stateAdvance === true,
@@ -519,6 +532,38 @@ export function parseCoreFile(
 
 /** skillId 字符白名单：与路由层 assertValidSkillId 同式；在加载器内复验，防新调用点绕过路由校验拼路径 */
 const SKILL_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/i;
+
+/**
+ * 把发布流水号写回 core.yaml（2026-12-01：版本号随 yaml 进 git，产物层已删除）。
+ * 行级替换/插入，保留注释、键序与行尾（CRLF 检出不会被改写）；失败返回 false 由调用方降级。
+ */
+export function writeCoreVersionToCoreFile(skillId: string, version: number, dir = CORE_FILES_DIR): boolean {
+  if (!SKILL_ID_PATTERN.test(String(skillId || '')) || !Number.isInteger(version) || version < 1) return false;
+  const filePath = path.join(dir, `${skillId}.yaml`);
+  let raw: string;
+  try {
+    raw = fs.readFileSync(filePath, 'utf-8');
+  } catch {
+    return false;
+  }
+  const lines = raw.split('\n');
+  const stripCr = (line: string) => line.replace(/\r$/, '');
+  const withCr = (line: string) => (line.endsWith('\r') ? '\r' : '');
+  const existing = lines.findIndex((line) => /^coreVersion:/.test(stripCr(line)));
+  if (existing >= 0) {
+    lines[existing] = `coreVersion: ${version}${withCr(lines[existing])}`;
+  } else {
+    const base = lines.findIndex((line) => /^baseVersion:/.test(stripCr(line)));
+    if (base < 0) return false;
+    lines.splice(base + 1, 0, `coreVersion: ${version}${withCr(lines[base])}`);
+  }
+  try {
+    fs.writeFileSync(filePath, lines.join('\n'), 'utf-8');
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** 按 skillId 加载单个核心文件；文件不存在返回 null，存在但非法时 core 为 null */
 export function loadCoreFile(
@@ -629,6 +674,9 @@ function stableStringify(value: unknown): string {
  * 基于规整后的结构做键序无关序列化，不受 YAML 排版/键顺序影响。
  */
 export function computeCoreHash(core: CoreFile): string {
-  const { filePath: _filePath, ...hashable } = core;
+  // coreVersion 是发布流水号（元数据），与内容无关：排除在哈希外，避免「只升版本号」导致全库漂移
+  const hashable: Record<string, unknown> = { ...core };
+  delete hashable.filePath;
+  delete hashable.coreVersion;
   return crypto.createHash('sha256').update(stableStringify(hashable), 'utf8').digest('hex');
 }

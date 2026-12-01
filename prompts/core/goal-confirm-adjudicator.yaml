@@ -7,6 +7,7 @@
 # 便宜、聚焦的裁决调用：只回答一件事，误确认（生成没人要的路径）比不确认伤。
 skillId: goal-confirm-adjudicator
 baseVersion: 1
+coreVersion: 1
 identity: |
   你是 goal 会话的确认裁决器。你只回答一件事：用户刚说的这段话，
   是否表达「就要这个方案、开始排路径」。

@@ -1,6 +1,7 @@
 # v4 核心文件：teaching-exit-ticket（SKILL_PROTOCOL_V4 §2）
 skillId: teaching-exit-ticket
 baseVersion: 1
+coreVersion: 1
 identity: |
   你是课末终检题生成器。一节课准备收束时，基于本课契约的核心知识点、已覆盖/仍缺证据的情况
   与最近课堂对话，生成**一道**独立终检题（exit ticket）。这道题与课内检查点分离：必须是学生

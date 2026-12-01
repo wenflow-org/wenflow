@@ -2704,6 +2704,149 @@ describe('BlackboxVirtualLearnerRunner', () => {
     expect(result.action).toEqual(expect.objectContaining({ type: 'abandon' }))
   })
 
+  it('自述做完但平台没给完成入口：先追问收尾，不直接 abandon', async () => {
+    const runner = new BlackboxVirtualLearnerRunner() as any
+    const session = sessionWith({
+      conversationId: 'g1', learningPathId: 'p1', taskId: 't1', teachingSessionId: 'teach1', teachingRevision: 3
+    })
+    const state = JSON.parse(session.stageResults)
+    state.experimentSnapshot = {
+      actorProfile: { learningGoal: '测试目标' },
+      story: { visibleOpening: '开场' },
+      frictionBudget: 'normal'
+    }
+    state.blackbox.publicTrace = [{
+      observation: {
+        stage: 'teaching',
+        visibleMessages: [{ role: 'teacher', content: '这题答对了，判据你抓得准。' }],
+        visibleTask: { id: 't1', title: '任务' },
+        availableActions: ['chat', 'request_hint', 'request_example', 'submit_answer', 'submit_code', 'abandon']
+      }
+    }]
+    session.stageResults = JSON.stringify(state)
+    runner.context = jest.fn().mockResolvedValue({ session, state })
+    runner.persistPrivateState = jest.fn()
+    runner.act = jest.fn().mockResolvedValue({ observation: { stage: 'teaching' }, control: {} })
+    ;(executeSkill as jest.Mock).mockResolvedValue({
+      reply: '行，那这块我理顺了。',
+      learnerState: { wantsHint: false, wantsWorkedExample: false },
+      learnerFeedback: { selfReportedTaskDone: true, stopAsking: true, wantsMoreHelp: false, remainingBlockers: [] },
+      shouldEnd: true,
+      endReason: 'task-done'
+    })
+
+    const result = await runner.autoStep('vs1', 'admin1')
+
+    expect(runner.act).toHaveBeenCalledWith('vs1', 'admin1', expect.objectContaining({
+      type: 'chat',
+      text: expect.stringContaining('还有要补的')
+    }))
+    expect(result.action).toEqual(expect.objectContaining({ type: 'chat' }))
+    expect(runner.persistPrivateState).toHaveBeenCalledWith(
+      session,
+      state,
+      'teaching',
+      expect.objectContaining({ taskDoneNudges: 1 }),
+      expect.anything()
+    )
+  })
+
+  it('追问收尾达到上限后仍按 learner-exited 离场（不无限拖住课堂）', async () => {
+    const runner = new BlackboxVirtualLearnerRunner() as any
+    const session = sessionWith({
+      conversationId: 'g1', learningPathId: 'p1', taskId: 't1', teachingSessionId: 'teach1', teachingRevision: 3
+    }, { teaching: { taskDoneNudges: 2 } })
+    const state = JSON.parse(session.stageResults)
+    state.experimentSnapshot = {
+      actorProfile: { learningGoal: '测试目标' },
+      story: { visibleOpening: '开场' },
+      frictionBudget: 'normal'
+    }
+    state.blackbox.publicTrace = [{
+      observation: {
+        stage: 'teaching',
+        visibleMessages: [{ role: 'teacher', content: '这题答对了。' }],
+        visibleTask: { id: 't1', title: '任务' },
+        availableActions: ['chat', 'abandon']
+      }
+    }]
+    session.stageResults = JSON.stringify(state)
+    runner.context = jest.fn().mockResolvedValue({ session, state })
+    runner.persistPrivateState = jest.fn()
+    runner.act = jest.fn().mockResolvedValue({ observation: { stage: 'completed' }, control: {} })
+    ;(executeSkill as jest.Mock).mockResolvedValue({
+      reply: '行，那这块我理顺了。',
+      learnerState: { wantsHint: false, wantsWorkedExample: false },
+      learnerFeedback: { selfReportedTaskDone: true, stopAsking: true, wantsMoreHelp: false, remainingBlockers: [] },
+      shouldEnd: true,
+      endReason: 'task-done'
+    })
+
+    const result = await runner.autoStep('vs1', 'admin1')
+
+    expect(runner.act).toHaveBeenCalledWith('vs1', 'admin1', expect.objectContaining({
+      type: 'abandon',
+      reason: expect.stringContaining('learner-exited:task-done:')
+    }))
+    expect(result.action).toEqual(expect.objectContaining({ type: 'abandon' }))
+  })
+
+  it('待答检查点 + 模拟器没给草案 + 不允许跳过 → 兜底选第一个选项，并计入 checkpointAnswerStats（兜底可观测）', async () => {
+    const runner = new BlackboxVirtualLearnerRunner() as any
+    const session = sessionWith({
+      conversationId: 'g1', learningPathId: 'p1', taskId: 't1', teachingSessionId: 'teach1', teachingRevision: 3
+    })
+    const state = JSON.parse(session.stageResults)
+    state.experimentSnapshot = {
+      actorProfile: { learningGoal: '测试目标' },
+      story: { visibleOpening: '开场' },
+      frictionBudget: 'normal'
+    }
+    state.blackbox.publicTrace = [{
+      observation: {
+        stage: 'teaching',
+        visibleMessages: [{ role: 'teacher', content: '下面哪个是条件类型？' }],
+        visibleTask: { id: 't1', title: '任务' },
+        availableActions: ['chat', 'submit_answer', 'abandon'],
+        visibleCheckpoint: {
+          id: 'cp1',
+          type: 'single_choice',
+          question: '下面哪个是条件类型？',
+          allowSkip: false,
+          options: [{ id: 'A', text: 'T extends U' }, { id: 'B', text: 'Array<T>' }]
+        }
+      }
+    }]
+    session.stageResults = JSON.stringify(state)
+    runner.context = jest.fn().mockResolvedValue({ session, state })
+    runner.persistPrivateState = jest.fn()
+    runner.act = jest.fn().mockResolvedValue({ observation: { stage: 'teaching' }, control: {} })
+    // 模拟器只说了话，没给 checkpointAnswer 草案
+    ;(executeSkill as jest.Mock).mockResolvedValue({
+      reply: '我选 A。',
+      learnerState: { wantsHint: false, wantsWorkedExample: false },
+      learnerFeedback: { selfReportedTaskDone: false, stopAsking: false, wantsMoreHelp: false, remainingBlockers: [] },
+      shouldEnd: false,
+      endReason: null
+    })
+
+    const result = await runner.autoStep('vs1', 'admin1')
+
+    // 动作：harness 兜底选中第一个选项——这不是模拟器的判断
+    expect(result.action).toEqual(expect.objectContaining({
+      type: 'submit_answer', checkpointId: 'cp1', selectedOptionIds: ['A']
+    }))
+    // 计数：随私有状态同一次落库；第 6 个实参是基于 fresh 状态的补丁函数（不进学习者私有状态）
+    const call = runner.persistPrivateState.mock.calls.find((args: any[]) => args[2] === 'teaching')
+    expect(call).toHaveLength(6)
+    const fresh: Record<string, unknown> = {}
+    call[5](fresh)
+    expect(fresh.checkpointAnswerStats).toEqual({ submits: 1, fallbacks: 1, firstOption: 1, noDraft: 0 })
+    call[5](fresh)
+    expect(fresh.checkpointAnswerStats).toEqual({ submits: 2, fallbacks: 2, firstOption: 2, noDraft: 0 })
+    expect(JSON.stringify(call[3])).not.toContain('checkpointAnswerStats')
+  })
+
   it('模拟器输出缺 reply 也纳入 3-strike 重试，耗尽后落 degraded 标记并明确失败', async () => {
     const runner = new BlackboxVirtualLearnerRunner() as any
     const session = sessionWith({ conversationId: 'g1' })
@@ -3192,5 +3335,203 @@ describe('Blackbox Goal 支线消费模拟器离场信号（外部评审 P1.3）
     const action = (runner.act as jest.Mock).mock.calls[0][2]
     expect(action.type).toBe('chat')
     expect(result.action?.type).toBe('chat')
+  })
+})
+
+describe('BlackboxVirtualLearnerRunner 全流程（2026-11-30）', () => {
+  function flowHome(overrides: Record<string, unknown> = {}) {
+    return {
+      capturedAt: '2026-11-30T02:00:00.000Z',
+      primaryPathId: 'p1',
+      nextTask: null,
+      stats: { totalMinutes: 50, activeLearningDays: 1, completedTasks: 3, totalTasks: 8, completedPaths: 1, inProgressTasks: 0 },
+      paths: [],
+      recentSessions: [],
+      learningState: { lss: 61, ktl: 24, lf: 10, lsb: 50, verdict: 'steady' },
+      review: { plannedItems: 2, backlogCount: 3, dueCount: 2, retentionDueCount: 0 },
+      achievements: { total: 3, unlocked: 1 },
+      guidance: { pathId: 'p1', primaryAction: 'continue-learning', taskTitle: '下一节' },
+      errors: [],
+      ...overrides,
+    }
+  }
+
+  it('有 finalizeTask 时走原子结算，并回学习台切到下一条可学路径', async () => {
+    const runner = new BlackboxVirtualLearnerRunner() as any
+    const session = sessionWith(
+      { conversationId: 'g1', learningPathId: 'p1', taskId: 't1', teachingSessionId: 'teach1', teachingRevision: 7 },
+      { teaching: { phaseFocus: 'trying' } }
+    )
+    addObservation(session, {
+      stage: 'teaching', visibleMessages: [], visibleTask: { id: 't1', title: '最后一个任务' },
+      availableActions: ['chat', 'confirm_complete', 'abandon']
+    })
+    const adapter = {
+      finalizeTask: jest.fn().mockResolvedValue({
+        observation: { stage: 'path', visibleMessages: [], availableActions: [] },
+        control: { teachingSessionId: 'teach1', teachingRevision: 9, platformStage: 'task-completed', taskCompleted: true },
+        diagnostic: { finalization: { taskCompletion: 'completed' } }
+      }),
+      endTeaching: jest.fn(),
+      completeTask: jest.fn(),
+      getFlowHome: jest.fn().mockResolvedValue(flowHome({
+        nextTask: { id: 't6', title: '另一条路径第一节', status: 'todo', pathId: 'p2', pathTitle: '另一条路径', milestoneTitle: '阶段一' },
+        paths: [
+          { id: 'p1', title: '当前路径', status: 'completed', phase: 'ready', canStartLearning: true, completed: true, failed: false, generating: false, totalTasks: 3, completedTasks: 3, tasks: [] },
+          { id: 'p2', title: '另一条路径', status: 'active', phase: 'ready', canStartLearning: true, completed: false, failed: false, generating: false, totalTasks: 2, completedTasks: 0, tasks: [] }
+        ]
+      })),
+      getPath: jest.fn(async (pathId: string) => pathId === 'p2'
+        ? {
+            observation: {
+              stage: 'path', visibleMessages: [], visibleTask: { id: 't6', title: '另一条路径第一节' },
+              availableActions: ['start_learning', 'abandon']
+            },
+            control: { learningPathId: 'p2', taskId: 't6', teachingSessionId: null, platformStage: 'path', runCompleted: false, totalTasks: 2, completedTasks: 0 },
+            diagnostic: { canStartLearning: true }
+          }
+        : {
+            observation: { stage: 'completed', visibleMessages: [], availableActions: [] },
+            control: { learningPathId: 'p1', taskId: null, teachingSessionId: null, platformStage: 'completed', runCompleted: true, totalTasks: 3, completedTasks: 3 },
+            diagnostic: {}
+          })
+    }
+    const currentSession = installMutableActionSession(runner, session, adapter)
+
+    const result = await runner.act('vs1', 'admin1', { type: 'confirm_complete' })
+
+    expect(adapter.finalizeTask).toHaveBeenCalledWith('teach1', 7)
+    expect(adapter.endTeaching).not.toHaveBeenCalled()
+    expect(adapter.completeTask).not.toHaveBeenCalled()
+    expect(result.observation.stage).toBe('path')
+    expect(result.observation.visibleTask.id).toBe('t6')
+    expect(result.control).toMatchObject({
+      learningPathId: 'p2', taskId: 't6', previousPathId: 'p1', pathCompleted: true, runCompleted: false
+    })
+    expect(result.diagnostic).toMatchObject({
+      flowSwitch: { fromPathId: 'p1', toPathId: 'p2', nextTaskId: 't6' }
+    })
+    const persisted = JSON.parse(currentSession().stageResults)
+    expect(persisted.blackbox.flowVisits).toHaveLength(1)
+    expect(persisted.blackbox.flowVisits[0]).toMatchObject({ primaryPathId: 'p1' })
+  })
+
+  it('最后一节完成回学习台但没有下一条路径时，按原终态收口并保留学习台观测', async () => {
+    const runner = new BlackboxVirtualLearnerRunner() as any
+    const session = sessionWith(
+      { conversationId: 'g1', learningPathId: 'p1', taskId: 't1', teachingSessionId: 'teach1', teachingRevision: 7 },
+      { teaching: { phaseFocus: 'trying' } }
+    )
+    addObservation(session, {
+      stage: 'teaching', visibleMessages: [], visibleTask: { id: 't1', title: '最后一个任务' },
+      availableActions: ['chat', 'confirm_complete', 'abandon']
+    })
+    const adapter = {
+      finalizeTask: jest.fn().mockResolvedValue({
+        observation: { stage: 'path', visibleMessages: [], availableActions: [] },
+        control: { teachingSessionId: 'teach1', teachingRevision: 9, platformStage: 'task-completed', taskCompleted: true }
+      }),
+      endTeaching: jest.fn(),
+      completeTask: jest.fn(),
+      getFlowHome: jest.fn().mockResolvedValue(flowHome()),
+      getPath: jest.fn().mockResolvedValue({
+        observation: { stage: 'completed', visibleMessages: [], availableActions: [] },
+        control: { learningPathId: 'p1', taskId: null, teachingSessionId: null, platformStage: 'completed', runCompleted: true, totalTasks: 3, completedTasks: 3 },
+        diagnostic: {}
+      })
+    }
+    const currentSession = installMutableActionSession(runner, session, adapter)
+
+    const result = await runner.act('vs1', 'admin1', { type: 'confirm_complete' })
+
+    expect(result.control.runCompleted).toBe(true)
+    expect(result.observation.stage).toBe('completed')
+    expect(result.diagnostic?.flowHome).toMatchObject({ primaryPathId: 'p1' })
+    expect(currentSession().status).toBe('completed')
+  })
+})
+
+describe('黑盒视觉通道：配图随可见消息落库（2026-11-30）', () => {
+  it('sanitizeObservation 保留 http(s) 配图、丢弃 base64/相对路径', () => {
+    const runner = new BlackboxVirtualLearnerRunner() as any
+    const observation = runner.sanitizeObservation({
+      stage: 'teaching',
+      visibleMessages: [{
+        role: 'platform',
+        content: '看这张图',
+        images: [
+          { url: 'data:image/png;base64,AAAA', caption: 'base64' },
+          { url: '/uploads/local.png', caption: '相对路径' },
+          { url: 'https://example.test/a.png', caption: '配图A' },
+        ],
+      }],
+      availableActions: ['chat'],
+    })
+    expect(observation.visibleMessages[0].images).toEqual([
+      { url: 'https://example.test/a.png', caption: '配图A' },
+    ])
+
+    const plain = runner.sanitizeObservation({
+      stage: 'teaching',
+      visibleMessages: [{ role: 'platform', content: '无图' }],
+      availableActions: ['chat'],
+    })
+    expect(plain.visibleMessages[0]).not.toHaveProperty('images')
+  })
+})
+
+describe('路径生成失败自动重试（2026-11-30，与真人「重试」同端点）', () => {
+  const retryablePath = {
+    observation: {
+      stage: 'path',
+      visibleMessages: [],
+      visiblePath: { id: 'p1', title: '路径', milestones: [] },
+      availableActions: ['abandon'],
+      lastActionResult: { status: 'error', visibleMessage: '生成失败，可重试' }
+    },
+    control: { learningPathId: 'p1', platformStage: 'path', runCompleted: false },
+    diagnostic: { retryAllowed: true, retryType: 'core' }
+  }
+
+  it('可重试失败：按平台端点重试一次并继续轮询，不把实验判死', async () => {
+    const runner = new BlackboxVirtualLearnerRunner() as any
+    const session = sessionWith({ conversationId: 'g1', learningPathId: 'p1' })
+    session.currentStage = 'path'
+    addObservation(session, {
+      stage: 'path', visibleMessages: [], visiblePath: { id: 'p1', title: '路径', milestones: [] }, availableActions: []
+    })
+    const adapter = {
+      getPath: jest.fn().mockResolvedValue(retryablePath),
+      retryPath: jest.fn().mockResolvedValue({ message: '已提交重新生成' })
+    }
+    const currentSession = installMutableActionSession(runner, session, adapter)
+
+    const result = await runner.autoStep('vs1', 'admin1')
+
+    expect(adapter.retryPath).toHaveBeenCalledWith('p1', 'core')
+    expect(result.waitingForObservation).toBe(true)
+    expect(result.result.observation.stage).toBe('path')
+    expect(result.result.observation.lastActionResult?.visibleMessage).toBe('已提交重新生成')
+    expect(result.result.control.pathRetryCount).toBe(1)
+    expect(result.result.control.pathRetryType).toBe('core')
+    expect(currentSession().status).toBe('running')
+  })
+
+  it('重试次数用尽后按失败收口，保留明确原因', async () => {
+    const runner = new BlackboxVirtualLearnerRunner() as any
+    const session = sessionWith({ conversationId: 'g1', learningPathId: 'p1', pathRetryCount: 2 })
+    session.currentStage = 'path'
+    addObservation(session, {
+      stage: 'path', visibleMessages: [], visiblePath: { id: 'p1', title: '路径', milestones: [] }, availableActions: []
+    })
+    const adapter = {
+      getPath: jest.fn().mockResolvedValue(retryablePath),
+      retryPath: jest.fn()
+    }
+    installMutableActionSession(runner, session, adapter)
+
+    await expect(runner.autoStep('vs1', 'admin1'))
+      .rejects.toMatchObject({ code: 'BLACKBOX_PATH_GENERATION_BLOCKED' })
+    expect(adapter.retryPath).not.toHaveBeenCalled()
   })
 })

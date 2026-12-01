@@ -9,8 +9,21 @@ export const SYNTHETIC_CAPABILITIES = [
   'goal:read',
   'goal:write',
   'path:read',
+  /**
+   * 路径失败恢复（2026-11-30）：真人遇到「生成失败」会在路径页点重试，
+   * 合成用户必须能走同一动作，否则一次 LLM 抖动就把整场实验判死，
+   * 与真实用户体验不符（也测不到平台的恢复路径）。
+   */
+  'path:write',
   'teaching:write',
   'task:write',
+  /**
+   * 学习台视角（2026-11-30 全流程 VL）：
+   * 真实用户每学完一节会回到学习台看今日进度、路径、学习状态与到期复习，
+   * 再从那里进入下一课。合成用户需要同一组只读接口，否则「回学习台」
+   * 只能直接读 DB，测不到真实页面口径。
+   */
+  'dashboard:read',
 ] as const
 
 export type SyntheticCapability = typeof SYNTHETIC_CAPABILITIES[number]

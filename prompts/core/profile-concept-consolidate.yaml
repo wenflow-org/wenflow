@@ -3,6 +3,7 @@
 # 纪律与 profile-state-review 一致：LLM 只出可证伪建议，合并由代码执行 + 审计可回滚。
 skillId: profile-concept-consolidate
 baseVersion: 1
+coreVersion: 1
 identity: |
   对给定的候选知识点名字做机器可读的**归并判定**：判断哪些其实是同一个概念的不同说法
   （换词、加解释从句、截断变体、加引号强调），输出可被代码执行、可被事后审计的结构化建议。

@@ -1,0 +1,46 @@
+version: prompt-lab-manifest/v1
+skillId: teaching-observer
+agentId: skill:teaching-observer
+
+name: default-skill-teaching-observer
+archetype: extractor
+description: 课堂回合旁路观测器——只从课堂对话里提取不参与当轮教学决策的观测信号（selfAssessmentSignal / rsmAttempts），shadow 双写阶段另表落库对账
+
+acceptableAgentIds:
+  - skill:teaching-observer
+
+publish:
+  enabled: true
+  exportTargets:
+    - platform-prompts
+
+promptContract:
+  version: skill-prompt-contract/v2
+  executionMode: llm
+  artifactKind: extraction
+  interactionMode: snapshot
+  input: { transport: json, schemaSource: skill-definition }
+  output: { media: json, schemaSource: runtime-validator, envelope: adapter }
+  context: { envelope: context-envelope/v1, delivery: sidecar }
+  failurePolicy: retry
+
+runtimeContract:
+  version: prompt-runtime-contract/v1
+  contextMode: snapshot-context
+  businessState:
+    domain: teaching-turn-observation
+    phases: [observed]
+    defaultPhase: observed
+    terminalPhases: [observed]
+    statusValues: [succeeded, partial, blocked, failed]
+  contextUpdate: { mode: none, stateOwner: none }
+  outputEnvelope: adapter
+
+ownership:
+  tier: production
+  visibility: internal
+
+tags:
+  - core-skill
+  - extractor
+  - handler-only

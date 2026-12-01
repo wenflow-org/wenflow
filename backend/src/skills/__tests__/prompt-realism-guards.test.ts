@@ -1,8 +1,17 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { loadPromptFile } from '../../composers/prompt-files/loader'
 
 const ROOT = path.resolve(__dirname, '../../../..')
-const read = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8')
+/**
+ * 2026-12-01 起无 md 产物：`prompts/skill.<id>.md` 的读取统一改走 core.yaml 内存编译，
+ * 其余路径仍读盘（便于将来测试引用 yaml / manifest 原文）。
+ */
+const read = (file: string): string => {
+  const match = /^prompts\/skill\.([^.]+)\.md$/.exec(file)
+  if (match) return loadPromptFile(`skill:${match[1]}`)?.systemPrompt ?? ''
+  return fs.readFileSync(path.join(ROOT, file), 'utf8')
+}
 
 /**
  * 2026-11-11 外评三处尾部瑕疵的提示词回归：
