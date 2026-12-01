@@ -154,7 +154,7 @@ export function buildClassroomArtifactsText(source: ClassroomArtifactsSource | n
    * 持久白板：本轮 figures 为空不代表屏幕是空的——任务级板书会一直挂在教室里。
    * 只在没有本轮新图时补一块，避免与 `buildTeacherWhiteboardText` 重复。
    */
-  const board = source.board as Record<string, any> | null
+  const board = source.board as Record<string, unknown> | null
   const hasNewFigures = Array.isArray(source.figures) && source.figures.length > 0
   if (board && typeof board === 'object' && !hasNewFigures) {
     const kind = textOf(board.kind, 60) || '示意图'
@@ -191,11 +191,11 @@ export function buildClassroomArtifactsText(source: ClassroomArtifactsSource | n
     }
   }
 
-  const contract = stripAnswerKeys(source.lessonContract) as Record<string, any> | null
+  const contract = stripAnswerKeys(source.lessonContract) as Record<string, unknown> | null
   const coreKcs = Array.isArray(contract?.coreKcs) ? contract!.coreKcs : []
   if (coreKcs.length) {
     const names = coreKcs
-      .map((item: any) => textOf(item?.name, 80))
+      .map((item) => textOf((item as Record<string, unknown> | null)?.name, 80))
       .filter(Boolean)
     const required = Number(contract?.minIndependentEvidence)
     const minTurns = Number(contract?.minTurns)
@@ -207,10 +207,10 @@ export function buildClassroomArtifactsText(source: ClassroomArtifactsSource | n
     ].join('\n'))
   }
 
-  const report = stripAnswerKeys(source.lessonReport) as Record<string, any> | null
+  const report = stripAnswerKeys(source.lessonReport) as Record<string, unknown> | null
   if (report && (Array.isArray(report.coveredKcs) || Array.isArray(report.missingKcs))) {
-    const covered = Array.isArray(report.coveredKcs) ? report.coveredKcs.map((item: any) => textOf(item, 80)).filter(Boolean) : []
-    const missing = Array.isArray(report.missingKcs) ? report.missingKcs.map((item: any) => textOf(item, 80)).filter(Boolean) : []
+    const covered = Array.isArray(report.coveredKcs) ? report.coveredKcs.map((item) => textOf(item, 80)).filter(Boolean) : []
+    const missing = Array.isArray(report.missingKcs) ? report.missingKcs.map((item) => textOf(item, 80)).filter(Boolean) : []
     sections.push([
       '【本课进度】',
       covered.length ? `- 已覆盖：${covered.join('、')}` : '',
@@ -218,20 +218,20 @@ export function buildClassroomArtifactsText(source: ClassroomArtifactsSource | n
     ].filter(Boolean).join('\n'))
   }
 
-  const exitTicket = stripAnswerKeys(source.exitTicket) as Record<string, any> | null
+  const exitTicket = stripAnswerKeys(source.exitTicket) as Record<string, unknown> | null
   if (exitTicket && typeof exitTicket.question === 'string' && exitTicket.question.trim()) {
     const status = textOf(exitTicket.status, 40)
     sections.push([
       `【课末独立题】${status === 'passed' ? '已通过' : status === 'failed' ? '还没通过' : '待你独立作答'}：`,
       `- ${textOf(exitTicket.question, 800)}`,
       ...(Array.isArray(exitTicket.options)
-        ? exitTicket.options.slice(0, 6).map((option: any) => `  ${textOf(option?.id, 20)}. ${textOf(option?.text, 200)}`)
+        ? exitTicket.options.slice(0, 6).map((option) => `  ${textOf((option as Record<string, unknown> | null)?.id, 20)}. ${textOf((option as Record<string, unknown> | null)?.text, 200)}`)
         : []),
       status === 'pending' ? '- 直接在对话里作答即可（不是在普通聊天里问老师要答案）' : '',
     ].filter(Boolean).join('\n'))
   }
 
-  const branch = stripAnswerKeys(source.branch) as Record<string, any> | null
+  const branch = stripAnswerKeys(source.branch) as Record<string, unknown> | null
   if (branch && typeof branch.active === 'string' && branch.active) {
     sections.push(`【课堂分支】当前处于「${textOf(branch.active, 60)}」支线，老师会按这个方向继续。`)
   }
@@ -242,7 +242,7 @@ export function buildClassroomArtifactsText(source: ClassroomArtifactsSource | n
     sections.push(`【同伴发言】${strategy ? `（${strategy}）` : ''}\n${peer}`)
   }
 
-  const material = source.supplementaryMaterial as Record<string, any> | null
+  const material = source.supplementaryMaterial as Record<string, unknown> | null
   if (material && typeof material === 'object') {
     const title = textOf(material.title, 200)
     const topic = textOf(material.topic, 100)
