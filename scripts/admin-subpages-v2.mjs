@@ -17,7 +17,7 @@ mkdirSync(OUT, { recursive: true });
 const pages = [
   {
     name: 'users',
-    url: '/admin/users',
+    url: '/admin/people',
     shots: [
       { label: 'users-list', selector: null },
       { label: 'users-new-user', selector: 'button:has-text("新建用户")', close: 'escape' },
@@ -28,7 +28,7 @@ const pages = [
   },
   {
     name: 'learner-center',
-    url: '/admin/learner-center',
+    url: '/admin/learner-state',
     shots: [
       { label: 'learner-list', selector: null },
       { label: 'learner-detail', selector: '.mk-icon-btn[title="详情"]', close: 'back' },
@@ -86,8 +86,8 @@ const pages = [
     ],
   },
   {
-    name: 'skill-workbench',
-    url: '/admin/skill-workbench',
+    name: 'skill-detail',
+    url: '/admin/skills?view=skill&id=teaching-turn',
     shots: [
       { label: 'workbench-list', selector: null },
       { label: 'workbench-design', selector: 'a.mk-link:has-text("协议")', close: 'back' },
@@ -111,8 +111,8 @@ const pages = [
     ],
   },
   {
-    name: 'trace-waterfall',
-    url: '/admin/trace-waterfall',
+    name: 'execution-trace',
+    url: '/admin/execution-logs?tab=trace',
     shots: [
       { label: 'trace-list', selector: null },
       { label: 'trace-session-view', selector: 'button.mk-pill:has-text("会话")', close: 'none' },
@@ -129,8 +129,8 @@ const pages = [
     ],
   },
   {
-    name: 'api-config',
-    url: '/admin/api-config',
+    name: 'system-settings-api',
+    url: '/admin/system-settings?tab=api',
     shots: [
       { label: 'config-list', selector: null },
       { label: 'config-key-visible', selector: '.ac-key-toggle', close: 'none' },
@@ -146,16 +146,16 @@ const pages = [
     ],
   },
   {
-    name: 'session-security',
-    url: '/admin/session-security',
+    name: 'system-settings-security',
+    url: '/admin/system-settings?tab=security',
     shots: [
       { label: 'security-list', selector: null },
       { label: 'security-expired-tab', selector: 'button.mk-pill:has-text("已过期")', close: 'none' },
     ],
   },
   {
-    name: 'announcements',
-    url: '/admin/announcements',
+    name: 'ops-hub-announce',
+    url: '/admin/ops-hub?tab=announce',
     shots: [
       { label: 'announce-list', selector: null },
       { label: 'announce-new', selector: 'button:has-text("新建公告")', close: 'escape' },

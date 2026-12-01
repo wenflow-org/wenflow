@@ -1,7 +1,7 @@
 <template>
   <div class="mk-page mk-page--fill">
     <!-- 页头：页名 + 时间窗 + 导出。时间窗放这里而不是卡头，日志 / Trace 两个页签下都可见 -->
-    <MkPageHead title="执行日志">
+    <AdminPageHeader title="执行日志">
       <template #actions>
         <div class="logs-window">
           <MkPillSelect
@@ -26,7 +26,7 @@
         </div>
         <button v-if="elTab === 'logs'" type="button" class="mk-btn mk-btn--sm" :disabled="!logs.length" @click="exportJson">导出日志本页</button>
       </template>
-    </MkPageHead>
+    </AdminPageHeader>
     <!-- 页级 KPI 带（2026-10-27 用户「执行日志的 kpi 设计和其他的都不一样」）：
          此前用 MkStatStrip layout=grid——那是详情页 hero 下面的一行读数条（无白面卡片、
          数值 18px 级），在本页既不成卡也不成带，与目标对话 / 教学会话 / 学习路径的 KPI
@@ -34,7 +34,7 @@
          失败数仍不在此重复（卡头「失败」pill 角标单源）。
          也不随 logs.length 隐藏：无行时读数是「—」（与目标对话同语义），
          整条消失会让下面的页签与明细卡整体上跳。 -->
-    <section class="mk-kpi-grid" aria-label="执行读数">
+    <AdminKpiStrip label="执行读数">
       <!-- 2026-11-07 用户「同组三页指标卡数量不齐」：执行日志此前只有 3 张（成功率/P50/P99），
            漏掉了最基础的总量与失败数；补成 4 张，与审计日志 / 健康中心同构。
            失败数在卡头「失败（N）」下拉里也有，但那是筛选入口的计数（同屏两处同一读数是
@@ -53,7 +53,7 @@
       <MkKpi label="成功率" :value="successRateText" :tone="successKpiTone" :title="successRateTitle" />
       <MkKpi label="耗时 P50" :value="latencyP50" :title="latencyTitle" />
       <MkKpi label="耗时 P99" :value="latencyP99" :title="latencyTitle" />
-    </section>
+    </AdminKpiStrip>
 
     <!-- 视图切换（2026-10-14 用户评审：此前贴在表格卡顶、通栏一条下划线，读起来像表格的表头）：
          移到页面级槽位——读数带之下、明细卡之上；卡片顶部回归「筛选头 + 表头」。
@@ -362,7 +362,8 @@ import Pagination from './Pagination.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkKpi from '@/components/mk/MkKpi.vue'
-import MkPageHead from '@/components/mk/MkPageHead.vue'
+import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminKpiStrip from '@/components/admin/AdminKpiStrip.vue'
 import TraceWaterfall from './TraceWaterfall.vue'
 import ExecLogDetailDrawer from './ExecLogDetailDrawer.vue'
 /* 文案单源（R6 复读单源化）：筛选项可见标签与其 aria-label 共用一份 */

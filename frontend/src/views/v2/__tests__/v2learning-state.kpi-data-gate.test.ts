@@ -166,7 +166,7 @@ describe('学习状态页数据门（#41）', () => {
     expect(w.find('.chart__empty').exists()).toBe(true);
   });
 
-  it('本周有真实分钟：正常渲染 skill 文案与自动处理块', async () => {
+  it('近 7 天有真实分钟：正常渲染 skill 文案与自动处理块', async () => {
     mockApi({
       sessions: [{ startTime: new Date().toISOString(), durationMinutes: 30 }],
       nodes: []

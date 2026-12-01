@@ -105,7 +105,7 @@
           <tr v-for="r in paged" :key="r.id">
             <td>
               <div class="mk-cell-main">
-                <strong :title="r.title">{{ r.title }}</strong>
+                <strong class="notice-title" :title="r.title">{{ r.title }}</strong>
                 <span class="mk-cell-sub an-body" :title="r.body">{{ r.body }}</span>
               </div>
             </td>
@@ -178,8 +178,8 @@
         <div class="mk-modal__body">
           <label class="mk-field" :class="{ 'mk-field--error': errors.title }">
             <span class="mk-field__label">标题 <em class="mk-field__req">*</em></span>
-            <input v-model="form.title" class="mk-field__input" placeholder="例如：系统维护通知" maxlength="100" />
-            <span class="mk-field__hint">{{ form.title.trim().length }} / 100 字</span>
+            <input v-model="form.title" class="mk-field__input" placeholder="例如：系统维护通知" :maxlength="NOTICE_TITLE_MAX" />
+            <span class="mk-field__hint">{{ form.title.length }} / {{ NOTICE_TITLE_MAX }} 字</span>
             <span v-if="errors.title" class="mk-field__err">{{ errors.title }}</span>
           </label>
           <label class="mk-field">
@@ -298,6 +298,7 @@ import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkDateTime from '@/components/mk/MkDateTime.vue'
 import Pagination from './Pagination.vue'
 import { Megaphone } from 'lucide-vue-next'
+import { NOTICE_TITLE_MAX } from '@/utils/noticeTitle'
 
 /** 嵌入模式：作为「通知与公告」页「公告」tab 渲染（仅去掉外层壳，状态条/新建/编辑弹窗保留）。 */
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })

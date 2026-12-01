@@ -176,6 +176,7 @@ describe('adminAuditMiddleware', () => {
       { method: 'PUT', baseUrl: '/api/admin/virtual-learners', path: '/p1', action: 'virtual-update', targetType: 'virtual-learner' },
       { method: 'DELETE', baseUrl: '/api/admin/virtual-learners', path: '/p1', action: 'virtual-delete', targetType: 'virtual-learner' },
       { method: 'POST', baseUrl: '/api/admin/virtual-learners', path: '/p1/draft-stories', action: 'virtual-story-generate', targetType: 'virtual-learner' },
+      { method: 'POST', baseUrl: '/api/admin/virtual-learners', path: '/p1/generate-story', action: 'virtual-story-generate', targetType: 'virtual-learner' },
       { method: 'PUT', baseUrl: '/api/admin/virtual-learners', path: '/p1/stories/0', action: 'virtual-story-update', targetType: 'virtual-learner' },
       { method: 'DELETE', baseUrl: '/api/admin/virtual-learners', path: '/p1/stories/0', action: 'virtual-story-delete', targetType: 'virtual-learner' },
       { method: 'POST', baseUrl: '/api/admin/virtual-learners', path: '/p1/start-session', action: 'virtual-session-start', targetType: 'virtual-session' },

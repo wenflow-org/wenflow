@@ -580,7 +580,7 @@
         </div>
         <div class="ld-sigbody">
           <div class="ld-sig-sec">
-            <h4 class="ld-sig-sec__h" :title="SIG_TIER_NOTE">概念信号</h4>
+            <h4 class="ld-sig-sec__h" :title="SIG_TIER_NOTE">概念信号<MkHint :text="SIG_TIER_NOTE" label="概念信号口径" /></h4>
             <!-- 2026-11-11 走查 P1：原三列栅格把「已掌握 0 / 记忆偏弱 0」撑成两条空列，
                  12 枚「进行中」药丸挤在中间列。改为按状态分组：正在发生的「进行中」独占一行、
                  其余有内容的状态等宽并排；0 状态收成一枚紧凑读数（保留 0，不再占整列空位）。 -->
@@ -781,10 +781,10 @@
             <p
               v-if="evidence.length"
               class="mk-section__conclusion"
-              title="学习事件＝教学类（课堂 / 任务 / 总结 / 评估）与目标·路径类事件合并后的时间线。接口教学类只取近 20 条、目标路径类全量并入，故是「最近」而非「共」。低置信计数仅供参考，不构成「证据不足」判定"
+              :title="EVIDENCE_CONCLUSION_TITLE"
             >
               学习事件 {{ evidence.length }} 条（教学 + 目标 / 路径），其中
-              {{ evidence.filter((e) => evidenceLowConfidence(e.score) && !isDomainEvidence(e.title)).length }} 条置信度低于 50%。
+              {{ evidence.filter((e) => evidenceLowConfidence(e.score) && !isDomainEvidence(e.title)).length }} 条置信度低于 50%。<MkHint :text="EVIDENCE_CONCLUSION_TITLE" label="学习事件口径" />
             </p>
             <div class="ld-ev-scroll">
               <!-- 明细常驻（2026-10-11 用户走查「折叠干嘛」）：监控窗改内滚后折叠失去职责——
@@ -795,8 +795,8 @@
               <div v-if="evidence.length" class="ld-ev-details">
                 <span
                   class="ld-calib__head ld-ev-listhead"
-                  title="教学类事件接口侧只取近 20 条，目标与路径类事件全量并入，带会话的行可进只读座舱"
-                >事件时间线 · 最近 {{ evidence.length }} 条</span>
+                  :title="EVIDENCE_LIST_TITLE"
+                >事件时间线 · 最近 {{ evidence.length }} 条<MkHint :text="EVIDENCE_LIST_TITLE" label="事件时间线口径" /></span>
                 <div class="ld-evidence">
                 <div
                   v-for="(e, i) in evidence"
@@ -821,6 +821,12 @@
                       <strong>{{ evidenceTypeZh(e.title) }}</strong>
                       <span class="ld-ev__signal" :class="`is-${evidenceRowTone(e)}`">{{ evidenceRowSignal(e) || '—' }}</span>
                       <span v-if="evidenceRowLowConfidence(e)" class="ld-ev__lack" title="置信度低于 50%，结论仅供参考">证据不足</span>
+                      <MkHint
+                        class="ld-ev__hint"
+                        :text="evidenceFullTooltip(e.title, e.signal, e.score, { sessionId: e.sessionId, taskId: e.taskId, happenedAt: e.happenedAt })"
+                        label="事件证据说明"
+                        @click.stop
+                      />
                     </div>
                     <span v-if="e.detail" class="ld-ev__detail">{{ e.detail }}</span>
                     <!-- 只有教学/评估类事件才有「掌握度置信」这条轴；路径创建/生成的过程完成度
@@ -894,6 +900,7 @@
         <section v-if="conceptStats.length" class="mk-card ld-ev-density">
           <div class="mk-card__head">
             <h3 class="mk-card__title">概念证据密度</h3>
+            <MkHint :text="MASTERY_TOOLTIP" label="概念证据密度口径" />
             <!-- 2026-10-23 用户「这文案为什么还在」：条长/颜色的读法由图本身与行尾「N 条」表达，卡头不再写图例 -->
             <!-- 2026-11-11 P2：概念信号档位/概念 pill 点选后就地筛选本表，工具行给出当前筛选与清除入口 -->
           </div>
@@ -1361,6 +1368,7 @@ import MkSkeleton from '@/components/mk/MkSkeleton.vue'
 import MkDetailHero from '@/components/mk/MkDetailHero.vue'
 import MkSubTabs from '@/components/mk/MkSubTabs.vue'
 import MemoryReview from './MemoryReview.vue'
+import MkHint from './MkHint.vue'
 import MkRowList from '@/components/mk/MkRowList.vue'
 import MkRow from '@/components/mk/MkRow.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
@@ -1398,6 +1406,12 @@ const SIG_TIER_NOTE = '概念信号按概念清单的掌握度分档（来自学
   + '\n与概览概念掌握、知识图谱共用同一组判据（45% / 80%）：同一概念在四处应是同一档。'
   + '\n图谱还会包含尚未进入教学的组成部分，那些节点不计入本卡的「已进入教学」概念清单。'
   + '\n「记忆与调度」里的记忆强度是按 FSRS 可提取率算的另一条轴：一个概念可以先在掌握度上仍是「进行中」，同时因为刚刚复习过而记忆强度回升。两条轴判据不同，可以同时出现，不是互相矛盾。'
+/* 证据时间线的口径原本只挂在结论行/列表头的 title 上，移动端不可达（2026-12-01 P2）；
+   抽成常量后桌面 title 与移动端「说明」入口共用同一句。 */
+const EVIDENCE_CONCLUSION_TITLE =
+  '学习事件＝教学类（课堂 / 任务 / 总结 / 评估）与目标·路径类事件合并后的时间线。' +
+  '接口教学类只取近 20 条、目标路径类全量并入，故是「最近」而非「共」。低置信计数仅供参考，不构成「证据不足」判定'
+const EVIDENCE_LIST_TITLE = '教学类事件接口侧只取近 20 条，目标与路径类事件全量并入，带会话的行可进只读座舱'
 const CALIB_META_TITLE = '预测与实际情况的吻合率（非学习者自评）'
 /** 概念数值掌握度的悬停说明（2026-11-09 补）：与图谱节点、画像台账同一口径（取业务时间最新的证据信号）。
     说明它是测量值而非三档标签，运营才能看出「0.9 掉到 0.35」这种退化。 */

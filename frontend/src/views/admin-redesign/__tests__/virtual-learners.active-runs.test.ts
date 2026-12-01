@@ -2,7 +2,7 @@
  * 虚拟学习者「运行状态」列（2026-10-21 晚定稿，2026-10-26 拆四档）：
  * - 一格里只有一个点 + 一个词，回答「这个人在跑还是不在跑」
  * - 阶段、路径、任务数、终态一律不进列表（要看细节进画像页）
- * - 判定：有在推进的会话=运行中；超阈值无写入=停滞（琥珀）；运营主动停=已暂停（中性灰）；其余=已停止
+ * - 判定：有在推进的会话=运行中；超阈值无写入=停滞（琥珀）；运营主动停=已暂停（中性灰）；其余=未运行
  * - 暂停与停滞分开：前者是主动操作、后者是故障，同词同色会让黄灯失去区分度
  * - 失败与无响应仍合并成一列「异常」，两枚标签各自带词、零值整格「—」
  */
@@ -177,11 +177,11 @@ describe('虚拟学习者：运行状态列只回答在不在跑', () => {
     await flushPromises();
     await nextTick();
     const cases: Array<[string, string, string]> = [
-      ['在跑的人', '进行中', 'vl-runstate--running'],
+      ['在跑的人', '运行中', 'vl-runstate--running'],
       ['停滞的人', '停滞', 'vl-runstate--stalled'],
       ['暂停的人', '已暂停', 'vl-runstate--paused'],
-      ['停过的人', '已停止', 'vl-runstate--stopped'],
-      ['没跑过的人', '已停止', 'vl-runstate--stopped']
+      ['停过的人', '未运行', 'vl-runstate--stopped'],
+      ['没跑过的人', '未运行', 'vl-runstate--stopped']
     ];
     for (const [name, label, cls] of cases) {
       const cell = stateOf(w, name);
@@ -210,7 +210,7 @@ describe('虚拟学习者：运行状态列只回答在不在跑', () => {
     await flushPromises();
     await nextTick();
     const row = rowByName(w, '在跑的人');
-    expect(row.find('.vl-state-cell').text()).toBe('进行中');
+    expect(row.find('.vl-state-cell').text()).toBe('运行中');
     // 路径名、阶段词、任务数、终态词都不该出现
     for (const word of ['函数与导数', '立体几何', '任务', '学习', '已放弃', '已完成']) {
       expect(row.text()).not.toContain(word);
@@ -222,7 +222,7 @@ describe('虚拟学习者：运行状态列只回答在不在跑', () => {
     w.unmount();
   });
 
-  it('行主操作随状态走：运行中→暂停、已暂停/停滞→继续、已停止→运行；终止不占行主位', async () => {
+  it('行主操作随状态走：运行中→暂停、已暂停/停滞→继续、未运行→运行；终止不占行主位', async () => {
     const w = mount(VirtualLearners);
     await flushPromises();
     await nextTick();

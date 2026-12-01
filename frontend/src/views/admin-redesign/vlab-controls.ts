@@ -54,11 +54,13 @@ export interface VsControlDef {
   confirm?: { title: string; message: string; confirmText: string }
 }
 
-/** 状态呈现元数据（唯一来源） */
+/** 状态呈现元数据（唯一来源）。
+ *  2026-12-01 术语收口：统一为「未运行 / 运行中 / 已暂停 / 已完成」——
+ *  此前列表写「已停止」、详情写「无活动会话」、卡面写「尚未运行」，同一个人三处三个词。 */
 export const VS_STATE_META: Record<VsLifecycleState, VsStateMeta> = {
-  idle:      { label: '无活动会话', hint: '尚无会话或全部会话已结束。可用「运行」启动新会话', tone: 'muted' },
+  idle:      { label: '未运行', hint: '尚无会话或全部会话已结束。可用「运行」启动新会话', tone: 'muted' },
   created:   { label: '创建中', hint: '会话已创建，尚未开始推进（目标阶段起点）', tone: 'warn' },
-  running:   { label: '进行中', hint: '学习推进中（目标 / 路径 / 教学）。可暂停或进入座舱', tone: 'ok' },
+  running:   { label: '运行中', hint: '学习推进中（目标 / 路径 / 教学）。可暂停或进入座舱', tone: 'ok' },
   paused:    { label: '已暂停', hint: '管理员冻结：自动推进已停止，暂停期间没有新记录属正常，可继续或终止', tone: 'warn' },
   failed:    { label: '已失败', hint: '可重试：从第一个未完成课程续传，已完成进度保留', tone: 'bad' },
   abandoned: { label: '已终止', hint: '已被终止或回收。可重试续传或删除', tone: 'bad' },

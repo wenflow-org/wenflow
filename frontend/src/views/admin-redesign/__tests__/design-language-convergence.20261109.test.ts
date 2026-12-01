@@ -37,14 +37,6 @@ describe('动作变体：命令 vs 行内操作', () => {
     expect(infra).not.toMatch(/class="mk-btn mk-btn--sm"[^>]*@click="openConnEditor/)
   })
 
-  it('字段路由同一格里「编辑 / 删除」同为行内文字操作', () => {
-    const routing = src('SkillFieldRouting.vue')
-    const start = routing.indexOf('class="sfr__ops"')
-    const ops = routing.slice(start, routing.indexOf('</td>', start))
-    expect(ops).toContain('class="mk-link"')
-    expect(ops).not.toContain('mk-btn--sm')
-  })
-
   it('「查看 →」是跳转不是命令：健康中心用 mk-link，紧邻的「修复」才是 mk-btn--sm', () => {
     const health = src('HealthCenter.vue')
     expect(health).toMatch(/class="mk-link"[^>]*@click="jump\(item\.id\)"/)

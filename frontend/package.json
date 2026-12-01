@@ -19,6 +19,7 @@
     "design:tokens:diff": "node scripts/wf-token-probe.mjs --diff",
     "design:dead-class": "node scripts/dead-class-scan.mjs",
     "design:fix-tokens": "node scripts/fix-bad-tokens.mjs",
+    "admin:ui:check": "node scripts/check-admin-ui-contract.mjs",
     "copy:check": "node scripts/check-ui-copy.mjs",
     "copy:list": "node scripts/check-ui-copy.mjs --list",
     "copy:baseline": "node scripts/check-ui-copy.mjs --update",

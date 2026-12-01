@@ -692,7 +692,15 @@ router.get('/:id/stories', async (req: Request, res) => {
           goalCount: runs.filter((item) => !!item.bindings?.goalConversationId).length,
           pathCount: runs.filter((item) => !!item.bindings?.learningPathId).length,
           learnCount: runs.filter((item) => !!item.bindings?.teachingSessionId || !!item.bindings?.currentTaskId).length,
-          runningCount: runs.filter((item) => item.status === 'running').length,
+          /* 2026-12-01：新会话在 goal/path 阶段 status 还是 created，但自动驾驶已经在推；
+             故事池的「进行中」筛选/计数此前只认 status=running，运行后立刻筛成 0 条。
+             与列表页 classifySessionRunPhase 同语义：created/queued/running 都算在跑，
+             autopilot=stopped 的算已暂停。 */
+          runningCount: runs.filter((item) => {
+            const st = String(item.status || '').toLowerCase();
+            if (!['running', 'created', 'queued'].includes(st)) return false;
+            return String(item.autopilotStatus || '') !== 'stopped';
+          }).length,
         },
         latestRun,
         projection: {

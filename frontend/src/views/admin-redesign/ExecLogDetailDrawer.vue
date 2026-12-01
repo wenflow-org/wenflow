@@ -83,10 +83,11 @@
           <template v-else-if="detail">
             <PayloadBlock v-if="detail.input" label="输入" :text="detail.input" />
             <PayloadBlock v-if="detail.output" label="输出" :text="detail.output" />
-            <div v-if="detail.error" class="exec-drawer__error">
-              <span>错误</span>
-              <pre>{{ detail.error }}</pre>
+            <div v-if="showErrorStack" class="exec-drawer__error">
+              <span>错误堆栈</span>
+              <pre class="code-block">{{ errorText }}</pre>
             </div>
+            <p v-else-if="showErrorLine" class="exec-drawer__error-line">{{ errorText }}</p>
             <p v-if="!detail.input && !detail.output && !detail.error" class="exec-drawer__empty">无请求内容记录。</p>
           </template>
           <p v-else class="exec-drawer__empty">详情不可用。</p>
@@ -228,6 +229,16 @@ const hasPromptPayload = computed(() => Boolean(
   || props.prompt?.extractedJson
   || props.prompt?.normalizedOutput
 ))
+/* 错误去重（2026-12-01 走查）：单行报错通常已在抽屉标题里原样出现，再铺一块黑底
+   预格式区只是重复。只有完整堆栈（多行）才用代码块；与标题不同且无堆栈时给一行纯文本。 */
+const errorText = computed(() => String(props.detail?.error || '').trim())
+const errorInTitle = computed(() => {
+  const title = String(props.log.title || '').trim()
+  if (!title || !errorText.value) return false
+  return title.includes(errorText.value) || errorText.value.includes(title)
+})
+const showErrorStack = computed(() => !!errorText.value && errorText.value.includes('\n'))
+const showErrorLine = computed(() => !!errorText.value && !showErrorStack.value && !errorInTitle.value)
 const tabs = computed(() => [
   { key: 'io', label: '输入与输出' },
   { key: 'prompt', label: 'Prompt / 消息' },
@@ -394,17 +405,15 @@ onBeforeUnmount(() => {
   letter-spacing: 0.04em;
   color: var(--mk-red);
 }
-.exec-drawer__error pre {
+.exec-drawer__error-line {
   margin: 0;
-  padding: 10px 12px;
+  padding: 8px 10px;
   border-radius: var(--mk-radius-sm);
-  background: var(--mk-code-bg);
-  color: var(--mk-code-fg);
-  font: 11px/1.65 var(--mk-mono);
-  max-height: 260px;
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
+  background: var(--mk-red-bg);
+  color: var(--mk-red);
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .exec-drawer__prompt-meta {
   display: flex;

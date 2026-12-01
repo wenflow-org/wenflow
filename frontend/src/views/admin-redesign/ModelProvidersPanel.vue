@@ -21,7 +21,9 @@
     <div class="mk-card__head">
       <div class="mpp-head__id">
         <h3 class="mk-card__title">对话模型</h3>
-        <span class="mpp-type mpp-type--platform" :title="registryPathTitle">LLM</span>
+        <MkHint :text="registryPathTitle" label="模型注册表文件">
+          <span class="mpp-type mpp-type--platform" :title="registryPathTitle">LLM</span>
+        </MkHint>
         <!-- 宿主注入的连接状态（「连接正常 · N 前」）：与通道身份同一行 -->
         <slot v-if="selected" name="head-status" />
         <span v-if="headBadge" class="mk-badge" :class="headBadge.cls">{{ headBadge.label }}</span>
@@ -140,11 +142,16 @@
                   class="mk-badge mk-badge--default"
                   title="平台当前默认，未单独配模型的 Skill 都继承它"
                 >默认</span>
-                <span
+                <MkHint
                   v-if="modelWarnings(m).length"
-                  class="mk-badge mk-badge--warn mpp-label"
-                  :title="modelWarnings(m).join('\n')"
-                >⚠ {{ warningLabel(m) }}</span>
+                  :text="modelWarnings(m).join('\n')"
+                  label="模型告警"
+                >
+                  <span
+                    class="mk-badge mk-badge--warn mpp-label"
+                    :title="modelWarnings(m).join('\n')"
+                  >⚠ {{ warningLabel(m) }}</span>
+                </MkHint>
               </div>
               <div class="mpp-rowacts">
                 <!-- 设为默认（2026-11-07 从 ⋯ 里提出来）：已停用的供应商不渲染——
@@ -218,6 +225,7 @@ import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import ModelEditorDialog, { type ModelLike } from './ModelEditorDialog.vue'
 import PullModelsDialog from './PullModelsDialog.vue'
+import MkHint from './MkHint.vue'
 import { inferModelCapabilities } from './modelCapabilityInference'
 import { testFailureReason } from './modelTestHints'
 import { askConfirm } from './useConfirm'

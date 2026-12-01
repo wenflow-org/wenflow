@@ -68,6 +68,13 @@ describe('V2LearningState 中文指标标签（P3-3）', () => {
     getMock.mockReset();
   });
 
+  it('会话窗口与学习台/个人中心一致：最近 500 条 + calendar，不带 90 天日期窗口', async () => {
+    await mountState();
+    expect(getMock).toHaveBeenCalledWith('/users/me/sessions', {
+      params: { limit: 500, fields: 'calendar' }
+    });
+  });
+
   it('状态四项全中文标签：整体状态/学习压力/学习负荷/学习疲劳（2026-11-05 改 2×2 网格）', async () => {
     const w = await mountState();
     const labels = w.findAll('.vitals__item small').map((n) => n.text());

@@ -350,16 +350,18 @@
 
         <!-- ===== ② 出口移交（跨阶段输出） ===== -->
         <div v-if="flow && flow.exit.length" class="dfg-col dfg-col--down">
-        <section v-if="flow && flow.exit.length" data-card-key="__exit__" class="dfg-gate dfg-gate--exit" :class="{ 'is-flash': flashKey === '__exit__' }" :style="{ '--hz': toneOf(flow.exitTo?.stageId || '').hue }">
+        <section v-if="flow && flow.exit.length" data-card-key="__exit__" class="dfg-gate dfg-gate--exit" :class="{ 'is-flash': flashKey === '__exit__' }" :style="{ '--hz': toneOf(flow.exitTo?.stageId || flow.stageId).hue }">
           <header class="dfg-gate__head">
             <span class="dfg-gate__icon">⇢</span>
             <div class="dfg-gate__title">
               <button
+                v-if="flow.exitTo"
                 type="button"
                 class="dfg-gate__src"
                 :title="`前往 ${flow.exitTo?.stageName}（${flow.exitTo?.stageId}-agent），看这些字段在那边是怎么被消费的`"
-                @click="switchStage(flow.exitTo!.stageId)"
-              >出口 · 交给 {{ flow.exitTo?.stageId }}<span class="dfg-gate__jump">↗</span></button>
+                @click="switchStage(flow.exitTo.stageId)"
+              >出口 · 交给 {{ flow.exitTo.stageId }}<span class="dfg-gate__jump">↗</span></button>
+              <strong v-else title="本阶段是链尾：字段最终写回学习者状态库，不再移交给下一阶段">出口 · 写回学习者状态</strong>
             </div>
             <span class="dfg-gate__count">{{ flow.exit.length }} 字段</span>
             <button type="button" v-for="p in farPorts['__exit__'] || []" :key="p.dir + p.peer" class="dfg-step__port" @click="focusCard(p.peer)">来自 {{ p.peerLabel }}<b>{{ p.count }}</b></button>
@@ -424,7 +426,7 @@
     </div>
     <!-- 芯片去向图例（2026-11-11 困惑测试 #57）2026-11-29 降噪：整段收进 .dfg-legend 的 title。 -->
 
-    <!-- 字段详情抽屉（含行级编辑，同步回写编排文件） -->
+    <!-- 字段详情抽屉（只读检视 + 复制字段定位，修改交给 AI / 仓库文件） -->
     <Teleport to="body">
       <div v-if="selected" class="mk-drawer">
         <!-- 遮罩关闭走 useMaskClose（按下-松开守卫）：防在抽屉内选中文本/拖动画布到遮罩松手误关 -->
@@ -454,6 +456,10 @@
 
             <!-- 事实清单（原型 dl.kv：96px 标签列不画线，值可嵌徽标；dfg- 保留字段着色块） -->
             <div class="mk-facts mk-facts--rows dfg-facts">
+              <div class="dfg-fact--wide">
+                <span>编排文件</span>
+                <strong class="mono">{{ locatorFile() }}</strong>
+              </div>
               <div>
                 <span>产出方</span>
                 <strong class="mono">{{ selected.agentId }}</strong>
@@ -501,65 +507,14 @@
               <p class="dfg-flow__hint">{{ journeyHint() }}</p>
             </section>
 
-            <!-- 行级编辑：嵌套无边框卡（原型 .card box-shadow:none + card__head/card__body，内为 field 式表单行） -->
-            <section v-if="!selected.locked && activeWritable" class="mk-card">
-              <div class="mk-card__head">
-                <h4 class="mk-card__title">行级编辑</h4>
-                <span
-                  class="mk-card__meta"
-                  :title="`保存后立即写回编排文件「${stageOfChip(selected.agentId) || '本阶段'}」并同步 DB，没有审核流。变更记录见「治理」页签的最近变更`"
-                >保存即生效 · 回写 {{ stageOfChip(selected.agentId) || '本阶段' }}.yaml</span>
-              </div>
-              <div class="dfg-edit">
-                <div class="dfg-field">
-                  <span class="dfg-field__label">可见性</span>
-                  <span class="dfg-edit__pills">
-                    <button type="button" class="dfg-pill" :class="{ 'is-on': editDraft.render === 'visible' }" @click="editDraft.render = 'visible'">可见</button>
-                    <button type="button" class="dfg-pill" :class="{ 'is-on': editDraft.render === 'hidden' }" @click="editDraft.render = 'hidden'">隐藏</button>
-                  </span>
-                </div>
-                <div class="dfg-field">
-                  <label class="dfg-field__label" for="dfg-handoff">移交</label>
-                  <input id="dfg-handoff" v-model="editDraft.handoffText" class="dfg-edit__input mono" placeholder="阶段名 / skill:id / agent，逗号分隔，留空则不转交" spellcheck="false" />
-                </div>
-                <div class="dfg-field">
-                  <span class="dfg-field__label">累积</span>
-                  <label class="dfg-check"><input type="checkbox" v-model="editDraft.accumulate" /><span>累积进学习者状态</span></label>
-                </div>
-                <div class="dfg-field">
-                  <span class="dfg-field__label">内部</span>
-                  <label class="dfg-check"><input type="checkbox" v-model="editDraft.internal" /><span>仅供平台内部使用</span></label>
-                </div>
-                <div class="dfg-field">
-                  <label class="dfg-field__label" for="dfg-edit-notes">备注</label>
-                  <!-- 占位符不复述标签，也不写「（可选）」：非必填由没有 * 表达 -->
-                  <input id="dfg-edit-notes" v-model="editDraft.notes" class="dfg-edit__input" spellcheck="false" />
-                </div>
-                <p v-if="editMsg" class="dfg-edit__msg" :class="{ 'is-error': editError }">{{ editMsg }}</p>
-              </div>
-            </section>
-            <!-- 只读部署：编排文件目录不可写时，行级保存必失败；直接说明原因，不让人白填一遍 -->
-            <p
-              v-else-if="!selected.locked"
-              class="dfg-note dfg-note--readonly"
-              title="后端检测到 prompts/orchestration 不可写"
-            >当前部署的编排文件目录只读（常见于 Docker 未挂载可写卷），行级编辑无法保存。请在宿主机修改编排文件后重启，或为该目录挂载可写卷。</p>
-            <!-- 锁定字段：原型 .note 语气（只读说明，不给编辑表单） -->
-            <p v-else class="dfg-note" title="属性由编排文件或平台自动生成，请在「编排文件」入口修改。">平台锁定字段，只读</p>
+            <!-- 2026-12-01 去编辑化：抽屉只做只读检视；契约变更交给 AI / 仓库文件。 -->
+            <p class="dfg-note">只读检视。需要改契约时，复制「字段定位」（页脚按钮）交给 AI 修改编排文件。</p>
           </div>
 
-          <!-- 底部动作（原型 .ovl__foot：取消在左、主钮右、常驻滚动区外）：编辑动作自表单尾部上提，
-               正文只滚内容、保存/还原不随长 kv 滚走 -->
+          <!-- 底部动作：复制定位（给 AI）+ 关闭 -->
           <footer class="mk-drawer__foot">
-            <button type="button" class="mk-btn" @click="selected = null">取消</button>
-            <template v-if="!selected.locked && activeWritable">
-              <!-- 2026-11-11（困惑测试 #59）：「还原」只是丢弃未保存草稿，不是回滚历史版本。
-                   2026-11-29：无改动时不出现第三颗钮，底栏常态只留「取消 + 保存修改」。 -->
-              <button v-if="dirty" type="button" class="mk-btn" :disabled="saving" title="放弃未保存的修改，恢复到当前已保存值（不是回滚历史版本）" @click="resetDraft">放弃修改</button>
-              <button type="button" class="mk-btn mk-btn--primary" :disabled="saving || !dirty" @click="saveEdit">
-                {{ saving ? '保存中…' : '保存修改' }}
-              </button>
-            </template>
+            <button type="button" class="mk-btn mk-btn--primary" @click="copyLocator">复制字段定位（供 AI 修改）</button>
+            <button type="button" class="mk-btn" @click="selected = null">关闭</button>
           </footer>
         </aside>
       </div>
@@ -568,7 +523,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { adminFieldRoutingsApi, adminRuntimeDefinitionsApi } from '@/api/adminApi'
 import { useEscape } from './useEscape'
 import { useOverlay, useMaskClose } from './useOverlay'
@@ -608,10 +563,6 @@ const showHidden = ref(false)
 const edgeFaded = ref(true) // 默认淡化连线（悬停/聚焦点亮）；关 = 不画步间连线（端口徽标仍可用）
 const query = ref('')
 const selected = ref<FlowChip | null>(null)
-const saving = ref(false)
-const editMsg = ref('')
-const editError = ref(false)
-const editDraft = reactive({ render: 'visible', handoffText: '', accumulate: false, internal: false, notes: '' })
 
 /** 旅程聚焦：悬停 / 搜索 / 数据族高亮（同字段链 + 同族字段不压暗） */
 const hoverChip = ref('')
@@ -684,10 +635,6 @@ defineExpose({
   reload: load,
   bump: () => { flowKey.value++; void load() },
 })
-function onRoutingChanged() {
-  emit('changed')
-  void load()
-}
 
 const flows = computed<Record<string, StageFlow>>(() => {
   void flowKey.value
@@ -1384,13 +1331,6 @@ function chipTitle(c: FlowChip) {
 function openField(c: FlowChip) {
   selected.value = c
   focusId.value = c.id
-  editMsg.value = ''
-  editError.value = false
-  editDraft.render = c.render
-  editDraft.handoffText = c.handoffTargets.join(', ')
-  editDraft.accumulate = c.accumulate
-  editDraft.internal = c.internal
-  editDraft.notes = c.notes || ''
 }
 useEscape(() => !!selected.value, () => { selected.value = null })
 /* 遮罩关闭守卫（useMaskClose：按下与松开都落在遮罩上才关）：防在抽屉内选中/拖动文本、
@@ -1449,74 +1389,64 @@ function stageOfChip(agentId: string): string | null {
   return null
 }
 
-/** 当前字段所属阶段的编排文件是否可写（阶段详情接口下发；缺省 true 兼容旧后端）。
-    用字段归属阶段而非 active：跨阶段引用进来的字段可能属于另一个只读阶段。 */
-const activeWritable = computed(() => {
-  const stage = selected.value ? (stageOfChip(selected.value.agentId) || active.value) : active.value
-  return detailByStage.value[stage]?.writable !== false
-})
-
-const dirty = computed(() => {
-  if (!selected.value) return false
-  return (
-    editDraft.render !== selected.value.render ||
-    editDraft.handoffText !== selected.value.handoffTargets.join(', ') ||
-    editDraft.accumulate !== selected.value.accumulate ||
-    editDraft.internal !== selected.value.internal ||
-    editDraft.notes !== (selected.value.notes || '')
-  )
-})
-function resetDraft() {
-  if (!selected.value) return
-  editDraft.render = selected.value.render
-  editDraft.handoffText = selected.value.handoffTargets.join(', ')
-  editDraft.accumulate = selected.value.accumulate
-  editDraft.internal = selected.value.internal
-  editDraft.notes = selected.value.notes || ''
-  editMsg.value = ''
-  editError.value = false
-}
-async function saveEdit() {
+/** 字段定位（复制给 AI）：编排文件路径 + 字段在 YAML 里的位置 + 当前契约。 */
+function locatorFile(): string {
   const c = selected.value
-  if (!c || saving.value) return
-  saving.value = true
-  editMsg.value = ''
-  editError.value = false
+  if (!c) return ''
+  const stage = stageOfChip(c.agentId) || active.value
+  return `prompts/orchestration/${stage}.yaml`
+}
+function locatorText(): string {
+  const c = selected.value
+  if (!c) return ''
+  const stage = stageOfChip(c.agentId) || active.value
+  const persistKey = c.persistKey || c.fieldId
+  return [
+    `# 文件：prompts/orchestration/${stage}.yaml`,
+    `# 字段声明：fields[fieldId=${c.fieldId}]`,
+    `# 路由行：routings[agentId=${c.agentId}, fieldId=${c.fieldId}]`,
+    `# 产出方：${c.agentId}`,
+    `# 可见性：${c.render}`,
+    `# 移交：${c.handoffTargets.length ? c.handoffTargets.join(', ') : '（空）'}`,
+    `# 内部：${c.internal}`,
+    `# 累积：${c.accumulate}`,
+    `# 存储：${persistKey}`,
+    c.pathInRawOutput ? `# 抽取路径：${c.pathInRawOutput}` : '',
+    c.notes ? `# 备注：${c.notes}` : ''
+  ].filter(Boolean).join('\n')
+}
+function legacyCopy(text: string): boolean {
   try {
-    const handoff = editDraft.handoffText.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean)
-    // #10：只发与当前值不同的键——未改动的 notes/handoff 不再随每次保存重新序列化写回
-    const patch: {
-      render?: 'visible' | 'hidden'
-      handoff?: string[]
-      internal?: boolean
-      accumulate?: boolean
-      notes?: string | null
-    } = {}
-    if (editDraft.render !== c.render) patch.render = editDraft.render as 'visible' | 'hidden'
-    if (
-      handoff.length !== c.handoffTargets.length ||
-      handoff.some((v, i) => v !== c.handoffTargets[i])
-    ) {
-      patch.handoff = handoff
-    }
-    if (editDraft.internal !== c.internal) patch.internal = editDraft.internal
-    if (editDraft.accumulate !== c.accumulate) patch.accumulate = editDraft.accumulate
-    const notes = editDraft.notes || null
-    if (notes !== (c.notes || null)) patch.notes = notes
-    if (Object.keys(patch).length === 0) {
-      editMsg.value = '没有需要保存的修改'
-      return
-    }
-    await adminFieldRoutingsApi.patchRouting(c.agentId, c.fieldId, patch)
-    editMsg.value = '已保存并生效：编排文件与 DB 已同步。变更记录见顶层「治理」页签的最近变更'
-    toast.success('字段路由已更新')
-    onRoutingChanged()
-  } catch (e: any) {
-    editError.value = true
-    editMsg.value = e?.response?.data?.error?.message || e?.message || '保存失败'
-  } finally {
-    saving.value = false
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.setAttribute('readonly', '')
+    ta.style.position = 'fixed'
+    ta.style.top = '0'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(ta)
+    return ok
+  } catch {
+    return false
   }
+}
+async function copyLocator() {
+  const text = locatorText()
+  if (!text) return
+  let ok = false
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      ok = true
+    }
+  } catch {
+    ok = false
+  }
+  if (!ok) ok = legacyCopy(text)
+  if (ok) toast.success('已复制字段定位（含文件、字段与契约）')
+  else toast.error('复制失败，请手动复制字段路径')
 }
 
 /** 步骤卡主题色：skill 用其 phase 色，跨阶段引用用目标阶段色 */
@@ -1945,23 +1875,8 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
 .dfg-flow__arrow { color: var(--mk-blue-text); font-weight: 800; }
 .dfg-flow__hint { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.5; }
 
-/* 行级编辑本体（卡体/卡头由共享 mk-card 提供，此处只留排列与 field 行） */
-.dfg-edit { padding: 12px 16px; display: grid; gap: 12px; }
-/* field 行（原型 .field：标签左置两列，标签轴 96px 与上方事实表同一条竖线） */
-.dfg-field { display: grid; gap: 6px; }
-.dfg-edit .dfg-field { grid-template-columns: 96px minmax(0, 1fr); column-gap: 12px; align-items: center; }
-.dfg-field__label { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-ink); }
 /* 只读说明（原型 .note 语气：浅底、muted、微字号） */
 .dfg-note { margin: 0; padding: 10px 12px; border-radius: var(--mk-radius-xl); background: var(--mk-surface-3); color: var(--mk-muted); font-size: var(--mk-fs-micro); line-height: 1.6; }
-.dfg-note--readonly { background: var(--mk-amber-bg); color: var(--mk-amber); }
-.dfg-edit__pills { display: inline-flex; gap: 4px; padding: 2px; background: var(--mk-graph-pills-bg); border-radius: var(--mk-radius-sm); width: fit-content; }
-.dfg-pill { padding: 4px 12px; border: 0; border-radius: 6px; background: transparent; font: inherit; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted); cursor: pointer; }
-.dfg-pill.is-on { background: var(--mk-graph-pill-on-bg); color: var(--mk-blue-text); }
-.dfg-edit__input { padding: 6px 10px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-sm); font: inherit; font-size: var(--mk-fs-micro); background: var(--mk-graph-field); outline: none; }
-.dfg-edit__input:focus { border-color: var(--mk-blue); }
-.dfg-check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--mk-fs-micro); color: var(--mk-muted); cursor: pointer; }
-.dfg-edit__msg { margin: 0; padding: 8px 10px; border-radius: var(--mk-radius-sm); background: var(--mk-graph-flow-bg); color: var(--mk-blue-text); font-size: var(--mk-fs-micro); font-weight: 600; }
-.dfg-edit__msg.is-error { background: var(--mk-red-bg); color: var(--mk-red); }
 
 /* ================= 暗色模式 ================= */
 html[data-theme='dark'] {
@@ -2016,13 +1931,6 @@ html[data-theme='dark'] {
   .dfg-drawer__body { background: var(--mk-graph-canvas); }
   .dfg-flow__chip--soft { background: var(--mk-graph-flow-soft-bg); color: var(--mk-graph-flow-soft-ink); }
   .dfg-flow__chip--out { background: var(--mk-graph-flow-out); }
-  .dfg-edit__pills { background: var(--mk-graph-pills-bg); color: var(--mk-muted); }
-  .dfg-pill { color: var(--mk-muted); }
-  .dfg-pill:hover { color: var(--mk-graph-node-ink); }
-  .dfg-pill.is-on { background: var(--mk-graph-pill-on-bg); color: var(--mk-graph-blue-ink); }
-  .dfg-edit__input { background: var(--mk-graph-field); border-color: var(--mk-line); color: var(--mk-ink); }
-  .dfg-edit__msg { background: var(--mk-graph-flow-bg); color: var(--mk-accent-deep); }
-  .dfg-edit__msg.is-error { background: var(--mk-red-bg); color: var(--mk-graph-err-strong-ink); }
   .dfg-badge--internal { background: var(--mk-graph-flag-purple-bg); color: var(--mk-graph-flag-purple-ink); }
   .dfg-badge--accum { background: var(--mk-amber-bg); color: var(--mk-graph-warn-ink); }
   .dfg-drawer { color: var(--mk-ink); }

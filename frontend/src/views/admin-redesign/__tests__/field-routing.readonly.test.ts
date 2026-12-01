@@ -22,21 +22,33 @@ describe('字段路由 / 编排弹窗收口', () => {
     expect(src).not.toContain('frt__itemspacer')
   })
 
-  it('编排弹窗：值域速查折叠 + 编辑区可只读 + 只读时禁保存', () => {
+  it('组内分页下线：字段路由改为紧凑表行（字段/角色/类型/流向/说明）', () => {
+    const src = read('FieldRoutingTable.vue')
+    expect(src).not.toContain('AGENT_PAGE_SIZE')
+    expect(src).not.toContain('<Pagination')
+    expect(src).toContain('frt__table')
+    expect(src).toContain('<th scope="col">流向</th>')
+  })
+
+  it('编排弹窗：只读源码预览 + 复制路径/契约片段（不再有保存与维护动作）', () => {
     const src = read('FieldRoutingTable.vue')
     expect(src).toContain('<details class="note note--info frt__orch-quick">')
-    expect(src).toContain(':readonly="orchReadOnly"')
-    expect(src).toContain('orchSaving || orchSyncing || orchPruning || orchReadOnly')
-    expect(src).toContain('当前部署的编排文件目录是只读的')
+    expect(src).toContain('复制路径')
+    expect(src).toContain('复制契约片段')
+    expect(src).toContain('文件内容（只读）')
+    expect(src).not.toContain('保存并编译文件')
+    expect(src).not.toContain('维护操作')
+    expect(src).not.toContain('frt__orch-textarea')
     expect(src).toContain('width: min(1100px, 96vw)')
     expect(src).toContain('height: min(90vh, 960px)')
   })
 
-  it('字段详情抽屉：取消 + 脏时才出现的放弃修改', () => {
+  it('字段详情抽屉：只读检视 + 复制字段定位（不再有行级编辑表单）', () => {
     const src = read('DataFlowGraph.vue')
-    expect(src).toContain('@click="selected = null">取消</button>')
-    expect(src).toContain('v-if="dirty" type="button" class="mk-btn"')
-    expect(src).toContain('!selected.locked && activeWritable')
-    expect(src).toContain('当前部署的编排文件目录只读')
+    expect(src).toContain('复制字段定位（供 AI 修改）')
+    expect(src).toContain('@click="selected = null">关闭</button>')
+    expect(src).not.toContain('保存即生效')
+    expect(src).not.toContain('行级编辑')
+    expect(src).not.toContain('保存修改')
   })
 })

@@ -9,6 +9,8 @@ export interface VirtualLearnerRow {
   id: string
   name: string
   goal: string
+  /** 首个故事名（长期倾向未填时列表用它代替「未设置目标」） */
+  firstStoryTitle?: string
   storyCount: number
   /** 已生成的路径数（distinct learningPathId）：故事是复杂情景、路径是情景里走出来的
       学习路线，一个故事可衍生多条路径（每次运行生成一条），故可能大于故事条数；

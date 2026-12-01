@@ -49,7 +49,7 @@
             @click="goCockpit()"
           >打开座舱</button>
           <button
-            v-if="displayStories.length"
+            v-if="stories.length"
             type="button"
             class="mk-btn"
             title="不影响当前会话：另选故事新开一套运行"
@@ -60,8 +60,8 @@
           v-else-if="isLive"
           type="button"
           class="mk-btn mk-btn--primary"
-          :disabled="!displayStories.length"
-          :title="displayStories.length
+          :disabled="!stories.length"
+          :title="stories.length
             ? '启动一次新的实验运行：选一个故事，建会话并立刻开跑（不影响已有 session）'
             : '先生成故事才能运行：到「故事池」生成或导入故事'"
           @click="openLaunch()"
@@ -145,7 +145,7 @@
          账号级低频操作在 tabs 行右端 ⋯。整行仅在有内容时渲染，无内容的 tab 不占位 -->
     <div v-if="isLive && hasToolbar" class="vp-toolbar">
       <!-- 视图筛选：当前 tab 的过滤器（故事池生命周期 / 运行流水状态） -->
-      <div v-if="activeTab === 'stories' && displayStories.length" class="vp-filters">
+      <div v-if="activeTab === 'stories' && stories.length" class="vp-filters">
         <button
           v-for="opt in storyFilterOptions"
           :key="opt.key"
@@ -173,14 +173,14 @@
       <span class="vp-toolbar__spacer" aria-hidden="true"></span>
 
       <template v-if="activeTab === 'stories'">
-        <button
-          type="button"
-          class="mk-status__action"
-          :class="{ 'mk-status__action--primary': !displayStories.length }"
-          :disabled="genBusy"
-          title="AI 生成故事：可选样本类型、生成方向与数量，生成后直接进入故事池"
-          @click="openGenerate"
-        >
+          <button
+            type="button"
+            class="mk-status__action"
+            :class="{ 'mk-status__action--primary': !stories.length }"
+            :disabled="genBusy"
+            title="AI 生成故事：可选样本类型、生成方向与数量，生成后直接进入故事池"
+            @click="openGenerate"
+          >
           {{ genBusy ? `生成中 ${genProgress.done}/${genProgress.total}…` : '生成故事' }}
         </button>
       </template>
@@ -197,8 +197,6 @@
               <section class="mk-card">
                 <div class="mk-card__head">
                   <h3 class="mk-card__title">教学闭环定位</h3>
-                  <!-- 零运行画像：五环全绿会读成「都已完成」，这里明说还没开始 -->
-                  <span v-if="!allRuns.length" class="mk-card__meta">尚未运行</span>
                 </div>
                 <div class="vp-cardbody">
                   <div class="loop" role="list" aria-label="教学闭环定位">
@@ -233,8 +231,8 @@
                   </div>
                   <MkEmptyState
                     v-else
+                    :class="LINE_EMPTY"
                     title="暂无学习状态读数"
-                    :description="lessonEmptyDesc"
                     compact
                   />
                 </div>
@@ -243,10 +241,9 @@
 
             <div class="vp-overview__side">
               <!-- 概览不重复画像字段（画像页签有完整字段）：这里只回答「现在该做什么」 -->
-              <section class="mk-card vp-next">
+              <section v-if="!stories.length || allRuns.length" class="mk-card vp-next">
                 <div class="mk-card__head">
                   <h3 class="mk-card__title">下一步</h3>
-                  <span class="mk-card__meta">{{ nextStep.state }}</span>
                 </div>
                 <div class="vp-cardbody vp-next__body">
                   <p class="vp-next__hint">{{ nextStep.hint }}</p>
@@ -269,7 +266,7 @@
                   <div v-if="latestRun" class="vp-lastrun">
                     <div class="vp-lastrun__row">
                       <span class="vp-lastrun__story" :title="latestRun.storyTitle || '未关联故事'">{{ latestRun.storyTitle || '未关联故事' }}</span>
-                      <RunStateBadge :status="runDisplayState(latestRun)" :hint="formatRunResult(runDisplayState(latestRun))" :pulse="false" />
+                      <RunStateBadge :status="runDisplayState(latestRun)" :label="vlabRunLabel(runDisplayState(latestRun))" :hint="formatRunResult(runDisplayState(latestRun))" :pulse="false" />
                     </div>
                     <span
                       v-if="runReadings(latestRun)"
@@ -289,8 +286,8 @@
                   </div>
                   <MkEmptyState
                     v-else
+                    :class="LINE_EMPTY"
                     title="暂无运行记录"
-                    description="到「故事池」选一个故事运行一次，这里会显示最近一次的任务进度、回合与时长。"
                     compact
                   />
                 </div>
@@ -417,7 +414,7 @@
         <!-- 记忆池：这个虚拟学习者"记住了什么"——4 列表（知识点/记忆强度/复习到期/来源）+ 记忆保持曲线 + 最近完成事项 -->
         <section v-if="activeTab === 'memory'" class="mk-card">
           <div class="mk-card__head">
-            <h3 class="mk-card__title">记忆池 · {{ memoryPoolRows.length }} 个概念<template v-if="memoryCount"> / 共 {{ memoryCount }} 条</template></h3>
+            <h3 class="mk-card__title">记忆与调度 · {{ memoryPoolRows.length }} 个概念<template v-if="memoryCount"> / 共 {{ memoryCount }} 条</template></h3>
             <div class="mk-card__head-right">
               <!-- 账号级记忆与复习（2026-10-24）：本页只列本档案的记忆痕迹，跨路径明细在账号详情。
                    2026-10-31 四轮评审 R8：刷新挪到行尾——插在中间会把「账号级记忆与复习 →」
@@ -433,7 +430,7 @@
                 type="button"
                 class="mk-btn mk-btn--sm"
                 :disabled="memoryLoading"
-                title="重新读取记忆池数据"
+                title="重新读取记忆与调度数据"
                 @click="loadMemory(true)"
               ><MkLoading v-if="memoryLoading" inline /><template v-else>刷新</template></button>
             </div>
@@ -444,7 +441,7 @@
           <MkEmptyState
             v-else-if="isLive && memoryLoadFailed"
             tone="error"
-            title="记忆池加载失败"
+            title="记忆与调度加载失败"
             description="暂时无法读取该虚拟学习者的记忆数据。"
             action-text="重试"
             compact
@@ -553,23 +550,26 @@
 
         <section v-if="activeTab === 'stories'" class="mk-card">
           <div class="mk-card__head">
-            <h3 class="mk-card__title">故事池 · {{ displayStories.length }}</h3>
-            <!-- 筛选/生成/样本类型已上移至统一操作台；卡头只留对象级条件操作（勾选后批量） -->
-            <div class="vp-stories-head">
-              <!-- 批量操作（对齐一级页：勾选后批量运行/删除） -->
-              <template v-if="isLive && displayStories.length">
-                <label class="vp-story-select-all" :title="allStoriesSelected ? '取消全选' : '全选所有故事'">
-                  <input type="checkbox" :checked="allStoriesSelected" @change="toggleAllStories" aria-label="全选故事" />
-                  <span>{{ selectedStoryKeys.size ? `已选 ${selectedStoryKeys.size}` : '全选' }}</span>
-                </label>
-                <button v-if="selectedStoryKeys.size" type="button" class="mk-btn mk-btn--sm mk-btn--primary" :disabled="running" title="为每个勾选的故事启动一次新的实验运行" @click="batchRunStories">批量运行</button>
-                <button v-if="selectedStoryKeys.size" type="button" class="mk-btn mk-btn--sm" :disabled="storyBusy" title="对勾选故事的最新运行开启自动驾驶（不新建运行，已运行的自动跳过）" @click="batchAutopilotStories('start')">批量启动</button>
-                <button v-if="selectedStoryKeys.size" type="button" class="mk-btn mk-btn--sm" :disabled="storyBusy" title="停止勾选故事最新运行的自动驾驶（学习进度保留）" @click="batchAutopilotStories('stop')">批量停止</button>
-                <button v-if="selectedStoryKeys.size" type="button" class="mk-btn mk-btn--sm mk-btn--danger" :disabled="storyBusy" title="删除勾选的故事（不可恢复）" @click="batchRemoveStories">批量删除</button>
-              </template>
-            </div>
+            <!-- 计数取池总数（tab 角标同源）；筛选命中数在筛选行与本卡 meta 里另给，
+                 避免筛 0 时标题读成「池子里 0 条」而与页签角标打架（2026-12-01 走查）。 -->
+            <h3 class="mk-card__title">故事池 · {{ stories.length }}
+              <span v-if="storyFilter" class="mk-card__meta">命中 {{ displayStories.length }}</span>
+            </h3>
           </div>
           <p class="vp-pane-hint">故事决定这一轮模拟的学习需求。跑起来后到「运行记录」看阶段与结果。</p>
+          <!-- 批量条（2026-12-01 走查）：全选与复选框同侧，不再甩到卡头最右端跨屏对齐 -->
+          <div v-if="isLive && displayStories.length" class="vp-stories__bulk">
+            <label class="vp-story-select-all" :title="allStoriesSelected ? '取消全选' : '全选所有故事'">
+              <input type="checkbox" :checked="allStoriesSelected" @change="toggleAllStories" aria-label="全选故事" />
+              <span>{{ selectedStoryKeys.size ? `已选 ${selectedStoryKeys.size}` : '全选' }}</span>
+            </label>
+            <template v-if="selectedStoryKeys.size">
+              <button type="button" class="mk-btn mk-btn--sm mk-btn--primary" :disabled="running" title="为每个勾选的故事启动一次新的实验运行" @click="batchRunStories">批量运行</button>
+              <button type="button" class="mk-btn mk-btn--sm" :disabled="storyBusy" title="对勾选故事的最新运行开启自动驾驶（不新建运行，已运行的自动跳过）" @click="batchAutopilotStories('start')">批量启动</button>
+              <button type="button" class="mk-btn mk-btn--sm" :disabled="storyBusy" title="停止勾选故事最新运行的自动驾驶（学习进度保留）" @click="batchAutopilotStories('stop')">批量停止</button>
+              <button type="button" class="mk-btn mk-btn--sm mk-btn--danger" :disabled="storyBusy" title="删除勾选的故事（不可恢复）" @click="batchRemoveStories">批量删除</button>
+            </template>
+          </div>
           <!-- 故事池三态：加载失败（接口挂了，不是没故事）/ 底层无故事 / 筛选无匹配 -->
           <MkEmptyState
             v-if="isLive && storiesLoadFailed"
@@ -588,13 +588,15 @@
           />
           <!-- 卡内列表筛选后 0 行 / 空列表：一行式内联空态（MkEmptyState + --line 修饰），
                不再用页私有 .vp-none（审核 2026-10-06 低 [97]） -->
-          <MkEmptyState
+          <!-- 筛选后 0 行：一行式内联提示（2026-12-01 走查：此前用块级空态承载文案+链接，
+               图标被拉去居中、文案贴左边，读作两个残块） -->
+          <p
             v-else-if="isLive && !displayStories.length && storyFilter"
-            :class="LINE_EMPTY"
-            title="当前筛选无匹配："
+            class="mk-empty--line vp-filter-empty"
           >
+            当前筛选无匹配
             <button type="button" class="mk-link" @click="storyFilter = ''">查看全部故事</button>
-          </MkEmptyState>
+          </p>
           <MkEmptyState v-else-if="!isLive && !displayStories.length" :class="LINE_EMPTY" title="还没有故事。" />
           <div v-if="displayStories.length" class="vp-stories">
             <div
@@ -630,7 +632,7 @@
                     <!-- 故事模板生命周期只在「还没有运行」时出：一旦有 latestRun，
                          下方 RunStateBadge 就是这一行唯一的状态，避免同一行出现两个
                          一模一样的「已完成」胶囊（走查 2026-11-12） -->
-                    <span v-if="!s.latestRun?.sessionId" class="mk-badge" :class="storyStatusMeta(s).cls">
+                    <span v-if="!s.latestRun?.sessionId && storyStatusMeta(s).text" class="mk-badge" :class="storyStatusMeta(s).cls">
                       {{ storyStatusMeta(s).text }}
                     </span>
                     <span v-if="storyBudgetBadge(s)" class="vp-story__budget-badge" :title="'故事级预算：' + storyBudgetBadge(s) + '。留空字段按角色级取值'">预算自定义</span>
@@ -649,7 +651,7 @@
                     <span v-if="stageCountsText(s)" class="vp-story__stats-item" title="运行进度：目标对话 / 路径规划 / 教学回合 的累计运行数（0 段省略）">{{ stageCountsText(s) }}</span>
                     <!-- 双轴状态：生命周期徽章（轴 A）+ 阶段条（轴 B）；与一级页同源组件 -->
                     <template v-if="s.latestRun?.sessionId">
-                      <RunStateBadge :status="storyRunState(s)" :hint="`${formatRunResult(s.latestRun?.status || '')} · ${runTimeTitle(s.latestRun)}`" :pulse="false" />
+                      <RunStateBadge :status="storyRunState(s)" :label="vlabRunLabel(storyRunState(s))" :hint="`${formatRunResult(s.latestRun?.status || '')} · ${runTimeTitle(s.latestRun)}`" :pulse="false" />
                       <RunStageBar
                         :stage="s.latestRun?.currentStage || null"
                         :status="storyRunState(s)"
@@ -657,7 +659,7 @@
                         :show-task-text="false"
                       />
                     </template>
-                    <span v-else class="vp-story__latest">尚未运行</span>
+                    <span v-else class="vp-story__latest">未运行</span>
                   </div>
                 </div>
                 <div class="vp-story__ops">
@@ -1468,10 +1470,18 @@ type ProfileTab = 'overview' | 'stories' | 'runs' | 'timeline' | 'profile' | 'me
 const activeTab = ref<ProfileTab>('overview')
 
 const storyFilter = ref('')
+/** 「进行中」统一判据（计数与筛选共用）：created/queued/running 都算在跑，
+ *  自动驾驶停机的算已暂停——与列表页 runPhaseOf 同语义（2026-12-01 走查）。 */
+function storyIsRunning(s: StoryItem): boolean {
+  if (s.latestRun?.sessionId && pausedSessionIds.value.has(s.latestRun.sessionId)) return false
+  const st = String(s.latestRun?.status || '').toLowerCase()
+  if (['running', 'created', 'queued'].includes(st)) return true
+  return (s.runningCount || 0) > 0
+}
 const storyFilterOptions = computed(() => {
   const base = stories.value
   const count = (pred: (s: StoryItem) => boolean) => base.filter(pred).length
-  const running = count((s) => (s.runningCount || 0) > 0 && !(s.latestRun?.sessionId && pausedSessionIds.value.has(s.latestRun.sessionId)))
+  const running = count(storyIsRunning)
   /* 2026-10-31 四轮评审 R1：已暂停计数与徽章同判据（autopilot 停机也算） */
   const paused = count((s) => (s.latestRun?.sessionId && pausedSessionIds.value.has(s.latestRun.sessionId))
     || ['paused'].includes(String(s.latestRun?.status || '').toLowerCase()))
@@ -1490,8 +1500,14 @@ const displayStories = computed<StoryItem[]>(() => {
   let list = stories.value
   const sf = storyFilter.value
   if (!sf) return list
-  if (sf === 'running') return list.filter((s) => (s.runningCount || 0) > 0)
-  if (sf === 'paused') return list.filter((s) => !!s.latestRun && String(s.latestRun.status || '').toLowerCase() === 'paused')
+  /* 谓词必须与 storyFilterOptions 的计数逐字同源（2026-12-01 走查）：
+     之前「进行中」计数排除了暂停、列表却按 runningCount 原样收，
+     会出现「胶囊写 0、点进去还有一条」的自相矛盾。 */
+  if (sf === 'running') return list.filter(storyIsRunning)
+  if (sf === 'paused') {
+    return list.filter((s) => (s.latestRun?.sessionId && pausedSessionIds.value.has(s.latestRun.sessionId))
+      || ['paused'].includes(String(s.latestRun?.status || '').toLowerCase()))
+  }
   if (sf === 'failed') return list.filter((s) => !!s.latestRun && ['failed', 'abandoned', 'timeout'].includes(String(s.latestRun.status || '').toLowerCase()))
   if (sf === 'completed') return list.filter((s) => !!s.latestRun && String(s.latestRun.status || '').toLowerCase() === 'completed')
   return list
@@ -2617,12 +2633,12 @@ const launchRef = ref<InstanceType<typeof VirtualLearnerLaunch> | null>(null)
 function openLaunch() {
   const cur = subPage.value
   if (!cur || !d.value) return
-  if (!displayStories.value.length) {
+  if (!stories.value.length) {
     // 按钮本身已禁用；保留兜底：没有故事时把用户送到能生成故事的地方
     activeTab.value = 'stories'
     return
   }
-  launchRef.value?.open({ id: cur.id, name: d.value.name, storyCount: displayStories.value.length })
+  launchRef.value?.open({ id: cur.id, name: d.value.name, storyCount: stories.value.length })
 }
 /** 启动成功 → 回刷本页（新会话要立刻出现在「运行」与概览；列表由弹窗自身刷新） */
 function onLaunched() {
@@ -2711,13 +2727,14 @@ function goSourceCard() {
 const tabs = computed(() => {
   const list: Array<{ key: ProfileTab; label: string; count?: number; title?: string }> = [
     { key: 'overview', label: '概览', title: '最近运行、教学闭环与下一步' },
+    // 画像紧随概览（2026-12-01 对齐真用户侧「概览 / 画像 / …」）：回答「这个人是谁」，是读故事前的第一层
+    { key: 'profile', label: '画像', title: '人物背景、长期倾向与画像字段' },
     // 角标取故事总数，不跟随筛选变化；筛选命中数在故事池的筛选 pills 里单独给
     { key: 'stories', label: '故事池', count: stories.value.length, title: '故事决定这一轮模拟的学习需求' },
     { key: 'runs', label: '运行记录', count: (d.value?.runs || []).length, title: '每次运行的阶段、结果与座舱入口' },
     { key: 'timeline', label: '模拟日程', count: timelineSessionOptions.value.length, title: '按模拟日历推进并查看每日负荷' },
-    // 角标与卡头同口径（#76）：表内实际渲染的概念行数，而不是四桶合计（上限 42 对不上 8）
-    { key: 'memory', label: '记忆池', count: memoryPoolRows.value.length, title: '这个虚拟学习者记住了什么' },
-    { key: 'profile', label: '画像', title: '人物背景、长期倾向与画像字段' },
+    // 与真用户侧「记忆与调度」同名同序（2026-12-01 走查）；角标与卡头同口径（#76）
+    { key: 'memory', label: '记忆与调度', count: memoryPoolRows.value.length, title: '这个虚拟学习者记住了什么' },
     /* 运行预算（2026-10-21 用户「不放在画像里面，单独开一个 tab」）：配置是"下次跑用什么默认值"，
        与画像（这个人是谁）不是一件事。已下线虚拟学习者没有可跑的会话，不显示该页签。 */
     ...(isLive.value ? [{ key: 'budget' as const, label: '运行预算', title: '新运行的默认重试、回合与难度' }] : [])
@@ -2861,8 +2878,8 @@ const nextStep = computed(() => {
   }
   if (!latest) {
     return {
-      state: '尚未运行',
-      hint: '故事已就绪；跑一次后，运行记录、模拟日程与记忆池会开始积累数据。',
+      state: '未运行',
+      hint: '故事已就绪；跑一次后，运行记录、模拟日程与记忆数据会开始积累。',
       label: '运行一个故事',
       action: () => openLaunch()
     }
@@ -2936,9 +2953,9 @@ const loopStages = computed<LoopStage[]>(() => {
   const currentIdx2 = currentIdx >= 2 && pathTotal === 0 ? 1 : currentIdx
   const toneOf = (i: number): LoopStage['tone'] => {
     if (i === 4 && (due ?? 0) > 0) return 'alert'
-    // 零运行：五环都还没走过。此前全部落 done（绿边），读起来像「闭环已完成」——
-    // 改为只有入口环 active、其余虚线待办，明确「从这里开始」。
-    if (!allRuns.value.length) return i === 0 ? 'active' : 'idle'
+    /* 零运行：五环都还没走过，全部中性（2026-12-01 走查：此前把阶段 1 点亮成 active，
+       0 运行画像第一眼被读成「已经卡在目标对话」）。真正进入某阶段后再亮蓝。 */
+    if (!allRuns.value.length) return 'idle'
     /* 指针前 = done、指针 = active、指针后 = idle（2026-10-31 五轮评审 P1：
        原来指针之后也全落 done 绿边，0 教学会话/0 成果被画成已完成） */
     return i < currentIdx2 ? 'done' : i === currentIdx2 ? 'active' : 'idle'
@@ -2947,8 +2964,8 @@ const loopStages = computed<LoopStage[]>(() => {
     { name: '目标对话', meta: '澄清目标与约束', val: `${goalTotal} 会话`, tone: toneOf(0), title: `来源：故事池目标会话合计 ${goalTotal}` },
     { name: '路径规划', meta: '生成阶段化路径', val: `${pathTotal} 路径`, tone: toneOf(1), title: `来源：故事池路径合计 ${pathTotal}` },
     { name: '教学回合', meta: '回合讲解与追问', val: `${learnTotal} 教学会话`, tone: toneOf(2), title: `来源：故事池教学会话合计 ${learnTotal}` },
-    { name: '课后评估', meta: '产出与掌握评估', val: completed == null ? '—' : `${completed} 成果`, tone: toneOf(3), title: completed == null ? '记忆池未加载，暂无完成事项读数' : `来源：记忆池最近完成事项（共 ${completed} 项）` },
-    { name: '记忆复习', meta: '遗忘曲线复习', val: due == null ? '—' : `${due} 待办`, tone: toneOf(4), title: due == null ? '记忆池未加载，暂无到期读数' : `来源：记忆池到期复习（共 ${due} 条）` }
+    { name: '课后评估', meta: '产出与掌握评估', val: completed == null ? '—' : `${completed} 成果`, tone: toneOf(3), title: completed == null ? '记忆数据未加载，暂无完成事项读数' : `来源：最近完成事项（共 ${completed} 项）` },
+    { name: '记忆复习', meta: '遗忘曲线复习', val: due == null ? '—' : `${due} 待办`, tone: toneOf(4), title: due == null ? '记忆数据未加载，暂无到期读数' : `来源：到期复习（共 ${due} 条）` }
   ]
 })
 
@@ -2998,13 +3015,6 @@ const lsmRows = computed<LsmRow[]>(() => {
 
 /** 四读数出处（单次会话运行时快照）：与「学习者详情」页的学习者级聚合态不同源，数值天然不同 */
 const loadCaliberNote = computed(() => loadCaliber('session-snapshot', learnerMetricsAt.value))
-
-/** 四读数空态文案：没跑过 vs 跑过但还没取样，是两种成因 */
-const lessonEmptyDesc = computed(() =>
-  allRuns.value.length
-    ? '还没有取得该账号的单次会话取样；跑完一次课程后即可读数。'
-    : '该画像还没有运行过课程；跑一次后才会产生学习状态取样。'
-)
 
 /** 能力维度评分（原型 portrait pane 的 ranklist/meterrow index.html:2416-2421；原型 VL_DIMENSIONS 为假数据）。
     画像接口只有身份/偏好枚举（知识水平、性格基线、personalityTraits），无数值化维度 → 恒为空数组渲染空态（红线）。 */
@@ -3102,8 +3112,21 @@ function storyStatusMeta(s: StoryItem): { text: string; cls: string } {
     case 'active': return { text: '进行中', cls: 'mk-badge--info' }
     case 'completed': return { text: '已完成', cls: 'mk-badge--ok' }
     case 'failed': return { text: '生成失败', cls: 'mk-badge--bad' }
-    default: return { text: '草稿', cls: 'mk-badge--muted' }
+    /* 没有模板生命周期的老故事不印「草稿」——列表下方已有「未运行」这一条真实状态，
+       再挂一个开发态默认词只会多一个同义词（2026-12-01 术语收口）。 */
+    default: return { text: '', cls: 'mk-badge--muted' }
   }
+}
+
+/** 虚拟学习者域的生命周期文案（2026-12-01 术语收口）：
+ *  同一状态在列表列/详情 hero/故事行必须是同一个词——running 统一「运行中」，
+ *  空状态统一「未运行」；其余状态仍回到 statusText 单源。 */
+function vlabRunLabel(status?: string | null): string {
+  const st = String(status || '').toLowerCase()
+  // created/queued 是目标/路径阶段还没翻 running 的同一段「在跑」，对运营不拆词
+  if (st === 'running' || st === 'active' || st === 'created' || st === 'queued') return '运行中'
+  if (!st) return '未运行'
+  return statusText(st)
 }
 
 /** 阶段会话数摘要：只显示有数的段（「路径 0 · 教学 0」是零值噪声，无会话阶段不占位） */
@@ -3572,13 +3595,16 @@ async function quietReload(id: string) {
   border-radius: var(--mk-radius-xl);
 }
 .vp-toolbar__spacer { flex: 1 1 auto; min-width: 0; }
-.vp-stories-head {
-  margin-left: auto;
+/* 批量条：全选与下面的行复选框同一条左基线（2026-12-01 走查） */
+.vp-stories__bulk {
   display: flex;
   align-items: center;
-  gap: 12px;
   flex-wrap: wrap;
+  gap: 10px;
+  padding: 0 16px 10px;
 }
+/* 筛选 0 行：一行内联提示 + 复位链接 */
+.vp-filter-empty { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 /* ===== 故事池：列表（选中 → 运行目标；展开 → 详情区） ===== */
 .vp-stories { display: grid; gap: 8px; padding: 12px; }
 /* 故事池状态过滤 chips（操作台「视图筛选」槽；对齐一级页 vl-filters） */
@@ -3678,6 +3704,8 @@ async function quietReload(id: string) {
 /* 简述：单行截断，次要文字色 */
 .vp-story__outline {
   margin: 0;
+  /* 宽屏（2K/4K）下故事概述不再横跨整屏：76ch 是中文约 38 个字的扫读上限 */
+  max-width: 76ch;
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
   line-height: 1.5;

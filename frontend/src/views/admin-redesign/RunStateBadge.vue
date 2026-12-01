@@ -16,6 +16,8 @@ const props = withDefaults(defineProps<{
   pulse?: boolean
   /** 紧凑模式（只显示点+图标，不显示文字） */
   compact?: boolean
+  /** 覆盖文案（虚拟学习者域把 running 统一读作「运行中」；其余域沿用 statusText） */
+  label?: string
   /** 挂点击语义（进会话座舱等）：根元素输出 role=button + tabindex=0，
       并监听 Enter/Space 激活（审核 #60：裸 span 挂点击键盘不可达） */
   clickable?: boolean
@@ -24,12 +26,13 @@ const props = withDefaults(defineProps<{
   hint: '',
   pulse: true,
   compact: false,
+  label: '',
   clickable: false,
 })
 
 const tone = computed<RunStateTone>(() => runStateTone(props.status))
 const icon = computed(() => runStateIcon(props.status))
-const text = computed(() => statusText(props.status))
+const text = computed(() => props.label || statusText(props.status))
 const isRunning = computed(() => props.status === 'running' || props.status === 'active')
 const isQueued = computed(() => props.status === 'queued')
 const animated = computed(() => props.pulse && (isRunning.value || isQueued.value))

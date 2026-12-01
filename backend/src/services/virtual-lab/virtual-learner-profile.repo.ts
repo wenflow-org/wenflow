@@ -133,6 +133,55 @@ export async function updateStoryPoolLocked(id: string, storyPool: unknown[]) {
   });
 }
 
+/**
+ * 后台故事生成状态（2026-12-01）：卡片入库后故事在服务端异步生成，前端轮询这个字段。
+ * 与 storyPool 共用同一把 profile 锁，锁内重新读取后只合并 storyGeneration，避免回滚
+ * 并发写入的 knownConcepts / recentCompleted / storyPool。
+ */
+export async function updateStoryGenerationState(
+  id: string,
+  state: {
+    status: 'idle' | 'generating' | 'failed';
+    error?: string | null;
+    startedAt?: string | null;
+    finishedAt?: string | null;
+  }
+) {
+  const row = await prisma.virtual_learner_profiles.findUnique({
+    where: { id },
+    select: { userId: true },
+  });
+  if (!row) throw new Error('虚拟用户不存在');
+
+  return withKeyedLock(`vlab-profile:${row.userId}`, async () => {
+    const fresh = await prisma.virtual_learner_profiles.findUnique({
+      where: { id },
+      select: { profile: true },
+    });
+    let profileData: Record<string, unknown> = {};
+    try {
+      profileData = JSON.parse(fresh?.profile || '{}') as Record<string, unknown>;
+    } catch {
+      profileData = {};
+    }
+    const prev = profileData.storyGeneration && typeof profileData.storyGeneration === 'object'
+      ? profileData.storyGeneration as Record<string, unknown>
+      : {};
+    const storyGeneration = {
+      ...prev,
+      ...state,
+      error: state.error ?? null,
+      updatedAt: new Date().toISOString(),
+    };
+    const next = { ...profileData, storyGeneration };
+    const updated = await prisma.virtual_learner_profiles.update({
+      where: { id },
+      data: { profile: JSON.stringify(next), updatedAt: new Date() },
+    });
+    return { ...updated, profileData: next };
+  });
+}
+
 /** 画像字段部分更新（PUT /:id） */
 export function updateProfileFields(id: string, data: Record<string, unknown>) {
   return prisma.virtual_learner_profiles.update({

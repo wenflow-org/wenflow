@@ -418,24 +418,30 @@ describe('P1#24：执行日志筛选（15m/1h 自定义窗 / 失败 pill 单源 
   });
 
   it('小时级自定义窗（15m/1h）：不传 timeRange（后端枚举会 400），换算 startTime 下发', async () => {
-    liveLogStats.value = { total: 5, success: 4, timeout: 0, error: 1, canary: 0 };
-    liveLogsTotal.value = 1;
-    liveLogsFiltered.value = [errSpan(1)];
-    const { w } = await mountExecAt('/admin/execution-logs');
-    await nextTick();
-    await chooseFilter(w as never, '时间范围', '近 1 小时');
-    await flushPromises();
-    const q = h.reload.mock.calls.at(-1)![0] as Record<string, unknown>;
-    expect(q.timeRange).toBeUndefined();
-    expect(typeof q.startTime).toBe('string');
-    expect(new Date(q.startTime as string).getTime()).toBeLessThan(Date.now());
-    // 起点取整到分钟：同档重复触发签名稳定，不绕过 applyServerQuery 去重
-    await chooseFilter(w as never, '时间范围', '今天');
-    await flushPromises();
-    await chooseFilter(w as never, '时间范围', '近 1 小时');
-    await flushPromises();
-    const q2 = h.reload.mock.calls.at(-1)![0] as Record<string, unknown>;
-    expect(q.startTime).toBe(q2.startTime);
+    // 起点按分钟取整；固定时钟，避免测试跨越分钟边界时两次选择得到不同 startTime。
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(new Date('2026-12-01T08:00:30.000Z').getTime());
+    try {
+      liveLogStats.value = { total: 5, success: 4, timeout: 0, error: 1, canary: 0 };
+      liveLogsTotal.value = 1;
+      liveLogsFiltered.value = [errSpan(1)];
+      const { w } = await mountExecAt('/admin/execution-logs');
+      await nextTick();
+      await chooseFilter(w as never, '时间范围', '近 1 小时');
+      await flushPromises();
+      const q = h.reload.mock.calls.at(-1)![0] as Record<string, unknown>;
+      expect(q.timeRange).toBeUndefined();
+      expect(typeof q.startTime).toBe('string');
+      expect(new Date(q.startTime as string).getTime()).toBeLessThan(Date.now());
+      // 起点取整到分钟：同档重复触发签名稳定，不绕过 applyServerQuery 去重
+      await chooseFilter(w as never, '时间范围', '今天');
+      await flushPromises();
+      await chooseFilter(w as never, '时间范围', '近 1 小时');
+      await flushPromises();
+      const q2 = h.reload.mock.calls.at(-1)![0] as Record<string, unknown>;
+      expect(q.startTime).toBe(q2.startTime);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   it('「只看失败」次按钮已撤（与失败 pill 同源重复）：失败 pill 承担 status=err 过滤，再点恢复', async () => {

@@ -2,10 +2,17 @@ import { reactive } from 'vue';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface ToastItem {
   id: number;
   type: ToastType;
   message: string;
+  /** 轻量快捷动作（如「查看卡片」）：点击后执行并关闭该条通知 */
+  action?: ToastAction;
 }
 
 interface ToastRuntime {
@@ -60,7 +67,7 @@ const resetToastTimer = (id: number, duration: number) => {
   scheduleToast(id);
 };
 
-const addToast = (type: ToastType, message: string, duration = 3000) => {
+const addToast = (type: ToastType, message: string, duration = 3000, action?: ToastAction) => {
   const now = Date.now();
   const dedupeKey = `${type}\u0000${message}`;
 
@@ -69,6 +76,7 @@ const addToast = (type: ToastType, message: string, duration = 3000) => {
   // 会堆起两三张一模一样的卡，右上角一片阴影；同一条信息重复出现本来也不该占位。
   const onScreen = toasts.find((item) => item.type === type && item.message === message);
   if (onScreen) {
+    if (action) onScreen.action = action;
     recentToasts.set(dedupeKey, { id: onScreen.id, shownAt: now });
     resetToastTimer(onScreen.id, duration);
     return onScreen.id;
@@ -80,6 +88,7 @@ const addToast = (type: ToastType, message: string, duration = 3000) => {
     : undefined;
 
   if (duplicate) {
+    if (action) duplicate.action = action;
     recentToasts.set(dedupeKey, { id: duplicate.id, shownAt: now });
     resetToastTimer(duplicate.id, duration);
     return duplicate.id;
@@ -90,7 +99,7 @@ const addToast = (type: ToastType, message: string, duration = 3000) => {
   }
 
   const id = ++nextId;
-  toasts.push({ id, type, message });
+  toasts.push({ id, type, message, ...(action ? { action } : {}) });
   recentToasts.set(dedupeKey, { id, shownAt: now });
 
   if (duration > 0) {
@@ -130,10 +139,10 @@ const resumeToast = (id: number) => {
 };
 
 export const toast = {
-  success: (message: string, duration?: number) => addToast('success', message, duration),
-  error: (message: string, duration?: number) => addToast('error', message, duration ?? 4000),
-  warning: (message: string, duration?: number) => addToast('warning', message, duration),
-  info: (message: string, duration?: number) => addToast('info', message, duration),
+  success: (message: string, duration?: number, action?: ToastAction) => addToast('success', message, duration, action),
+  error: (message: string, duration?: number, action?: ToastAction) => addToast('error', message, duration ?? 4000, action),
+  warning: (message: string, duration?: number, action?: ToastAction) => addToast('warning', message, duration, action),
+  info: (message: string, duration?: number, action?: ToastAction) => addToast('info', message, duration, action),
   close: removeToast,
   pause: pauseToast,
   resume: resumeToast,

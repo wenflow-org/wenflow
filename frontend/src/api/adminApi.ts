@@ -1446,6 +1446,14 @@ export const adminVirtualLearnersApi = {
     return adminAxios.post(`/admin/virtual-learners/${id}/draft-stories`, data || {}, { timeout: AI_REQUEST_TIMEOUT });
   },
 
+  /** 后台生成一条故事（2026-12-01）：立即 202，服务端跑 LLM；前端轮询卡片的 storyGenerationStatus */
+  startVirtualLearnerStoryGeneration: async (id: string, data?: {
+    sampleType?: string;
+    direction?: string;
+  }) => {
+    return adminAxios.post(`/admin/virtual-learners/${id}/generate-story`, data || {}, { timeout: 15000 });
+  },
+
   deleteStory: async (profileId: string, storyIndex: number) => {
     return adminAxios.delete(`/admin/virtual-learners/${profileId}/stories/${storyIndex}`);
   },

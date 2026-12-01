@@ -71,6 +71,7 @@ const row = {
   statusCode: 200,
   durationMs: 140300,
   userAgent: 'Python-urllib/3.10',
+  requestJson: '{"sessionId":"s1"}',
   success: true,
   createdAt: '2026-10-18T23:23:55'
 };
@@ -108,40 +109,40 @@ describe('审计日志展开行：箭头旋转与展开区口径行位置', () =
     expect(SRC).not.toContain('th:last-child { width: 36px');
   });
 
-  it('展开区口径行左对齐顺排（UA 不再被甩到块右缘）', () => {
-    const meta = block(SRC, '.log-payload-meta');
-    expect(meta).toContain('justify-content: flex-start');
-    expect(meta).not.toContain('space-between');
-    expect(meta).toContain('flex-wrap: wrap'); // 长请求行 + 长 UA 时 UA 折行，不撑破块
+  it('行内展开已退役：原始 JSON 只进右侧抽屉，表格里不再有 payload 行', () => {
+    expect(SRC).not.toContain('log-payload-row')
+    expect(SRC).not.toContain(':colspan="visibleAlCols"')
+    expect(SRC).toContain('AdminDetailDrawer')
+    expect(SRC).toContain('<pre class="code-block">')
   });
 
-  it('展开后：操作列有可见「详情」按钮（aria-expanded），口径行把 UA 紧跟在请求行后（带分隔点）', async () => {
+  it('点击行/详情按钮：右侧抽屉打开，请求元数据与目标 ID 都在抽屉内', async () => {
     const w = await mountAudit();
     const tr = w.find('tr.log-tr');
     await tr.trigger('click');
     await nextTick();
 
-    // 2026-11-09 审计（图 6）：末列从 aria-hidden 的深灰 ▸ 换成带「详情」表头、行内真按钮。
-    // 表头须是可读的「详情」，按钮 aria-expanded 指向本行详情区。
+    // 末列表头仍是可读的「详情」，按钮 aria-expanded 指向全局详情抽屉。
     const header = w.findAll('th').find((th) => th.text().trim() === '详情');
     expect(header?.exists()).toBe(true);
     const btn = w.find('.al-table .mk-actions button.mk-link');
     expect(btn.exists()).toBe(true);
-    expect(btn.text()).toBe('收起');
+    expect(btn.text()).toBe('详情');
     expect(btn.attributes('aria-expanded')).toBe('true');
-    expect(btn.attributes('aria-controls')).toBe('audit-payload-a1');
+    expect(btn.attributes('aria-controls')).toBe('audit-detail-drawer');
 
-    // 口径行：请求行 + 带分隔点的 UA + 目标 ID 复制（2026-11-11 二轮走查）
-    const meta = w.find('.log-payload-meta');
-    const kids = meta.element.children;
-    expect(kids).toHaveLength(3);
-    expect(kids[0].textContent).toContain('POST');
-    expect(kids[0].textContent).toContain('HTTP 200');
-    expect(kids[1].classList.contains('log-ua')).toBe(true);
-    expect(kids[1].textContent).toContain('Python-urllib/3.10');
-    expect(kids[1].querySelector('.log-meta-sep')?.textContent).toBe('·');
-    expect(kids[2].textContent).toContain('复制目标 ID');
-    expect(meta.attributes('title')).toBeUndefined();
+    // 抽屉：事实网格 + 可折叠请求元数据（UA 收在这里）+ 原始请求代码块
+    const drawer = w.find('#audit-detail-drawer');
+    expect(drawer.exists()).toBe(true);
+    expect(drawer.text()).toContain('admin@wenflow.local');
+    expect(drawer.text()).toContain('复制目标 ID');
+    const ua = drawer.find('.al-drawer__meta');
+    expect(ua.exists()).toBe(true);
+    expect(ua.text()).toContain('Python-urllib/3.10');
+    expect(drawer.find('pre.code-block').exists()).toBe(true);
+
+    // 表格主干不再出现 <pre>
+    expect(w.find('.al-table pre').exists()).toBe(false);
 
     w.unmount();
   });

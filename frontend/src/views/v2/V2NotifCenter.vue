@@ -66,7 +66,7 @@
                 <!-- 未读点在左（原型 wf-notif__dot 同位） -->
                 <span class="nc__item-dot" :class="{ 'nc__item-dot--off': n.isRead }" aria-hidden="true"></span>
                 <div class="nc__item-main">
-                  <strong>{{ n.title }}</strong>
+                  <strong class="notice-title" :title="n.title">{{ n.title }}</strong>
                   <span v-if="n.body" class="nc__item-body">{{ n.body }}</span>
                   <span class="nc__item-time" :title="absoluteTime(n.createdAt)">{{ timeAgo(n.createdAt) }}</span>
                 </div>

@@ -11,7 +11,7 @@
       <div v-if="!loadError" class="greet">
         <!-- 眉题行（2026-11-29 定稿）：只留日期。原先右上角挂「状态」与「连续 N 天」
              两颗彩色胶囊，与整页灰白+主蓝的克制配色相比反而成了视觉噪点：
-             连续天数并进「本周节奏」汇总行，状态收成卡片底部的浅灰文字链接。 -->
+             连续天数并进「近 7 天节奏」汇总行，状态收成卡片底部的浅灰文字链接。 -->
         <div class="greet__eyebrow">
           <span class="greet__date">{{ dateText }}</span>
         </div>
@@ -51,7 +51,7 @@
       <template v-else>
         <!-- 主区左栏：今日行动 + 路径进度 + 今日安排（2026-11-06 双栏重构：
              原来「今日行动」独占 2 等分栅格的一格、右半屏空着；现在左栏整栈放 60%，
-             右栏 40% 放「本周节奏」，PC 首屏一屏读完「今天做什么 + 这周节奏」。 -->
+             右栏 40% 放「近 7 天节奏」，PC 首屏一屏读完「近 7 天节奏」。 -->
         <div class="dash__left">
           <!-- 进行中：今日行动卡 -->
           <section v-if="pageState === 'active'" class="card action">
@@ -252,10 +252,10 @@
              且每个数字在各自页面重复展示。学习台的信息职责回归「今天做什么」。 -->
 
         <!-- 学习节奏常显（2026-09-27）：信噪比重设计后主区已收敛，折叠开关失去存在
-             意义——藏内容的成本（一次点击+预期管理）高于滚动成本，本周节奏直接展开。 -->
+             意义——藏内容的成本（一次点击+预期管理）高于滚动成本，近 7 天节奏直接展开。 -->
         <section class="card week">
             <div class="card-head">
-              <strong>本周节奏</strong>
+              <strong>{{ RECENT_WINDOW_LABEL }}节奏</strong>
               <!-- 全页唯一的历史入口（2026-11-29 定稿）：日期格与这里都只做
                    「跳去学习历史」，归档本身只在个人中心维护。 -->
               <router-link to="/user/learning-history" class="link-muted">全部历史 ›</router-link>
@@ -271,7 +271,7 @@
                  「学习历史」一处维护。点日期直接带 ?date= 跳过去。 -->
             <div v-else class="cal">
               <div class="cal__wks" aria-hidden="true">
-                <span v-for="w in ['一','二','三','四','五','六','日']" :key="w">{{ w }}</span>
+                <span v-for="d in weekCells" :key="d.date">{{ d.label }}</span>
               </div>
               <div class="cal__grid">
                 <button
@@ -286,11 +286,11 @@
                 ><b>{{ d.dayNum }}</b><span class="cal__min">{{ d.minutes ? d.minutes + '分' : (d.isToday ? '今天' : '—') }}</span></button>
               </div>
             </div>
-            <!-- 节奏汇总（2026-11-29 定稿）：连续天数从页头胶囊并进来，与本周分钟、
+            <!-- 节奏汇总（2026-11-29 定稿）：连续天数从页头胶囊并进来，与近 7 天分钟、
                  有学习天数同一行；三项都是同一组节奏指标，不再拆两颗彩色胶囊。 -->
             <div v-if="hasAnyMinutes || streakDays > 0" class="week__stats">
               <template v-if="hasAnyMinutes">
-                <span>本周 <b>{{ weekTotalParts.value }}</b> {{ weekTotalParts.unit }}</span>
+                <span>{{ RECENT_WINDOW_LABEL }} <b>{{ weekTotalParts.value }}</b> {{ weekTotalParts.unit }}</span>
                 <span><b>{{ weekActiveDays }}</b> 天有学习</span>
               </template>
               <span v-if="streakDays > 0">连续 <b>{{ streakDays }}</b> 天</span>
@@ -315,7 +315,7 @@
             >当前状态：{{ stateTag.label }} ›</router-link>
           </section>
 
-        <!-- 进行中路径（2026-11-29 用户定稿）：顶层只留「今日行动 + 本周节奏」两卡，
+        <!-- 进行中路径（2026-11-29 用户定稿）：顶层只留「今日行动 + 近 7 天节奏」两卡，
              多条并行路径收进底部全宽 3 列条；每条直接进各自当前任务。 -->
         <section v-if="pathRail.length > 1" class="card pathrail" :class="{ 'pathrail--fill': pathRail.length >= 12 }">
           <div class="card-head">
@@ -366,8 +366,10 @@ import AiContentNote from '@/components/AiContentNote.vue';
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue';
 import V2ResultState from '@/components/ui/V2ResultState.vue';
 import { localDateKey, localDateKeyFromIso } from '@/utils/date';
+import { RECENT_WINDOW_DAYS, RECENT_WINDOW_LABEL, recentDays } from '@/utils/recentWindow';
 import { describeRequestError } from '@/utils/httpError';
 import { computeStreakDays } from './streak';
+import { calendarSessionParams } from './sessionWindow';
 import { buildGenerationRetryCopy, isDesignPollingActive } from './learningPathProgress';
 import { pickCurrentTask, useCurrentTask } from '@/composables/useCurrentTask';
 import { useSafePolling } from '@/composables/useSafePolling';
@@ -496,7 +498,7 @@ async function loadAll() {
     achievements.value = snap.achievements;
     reviewDue.value = snap.reviewDue;
     reviewPlan.value = snap.reviewPlan;
-    // 会话窗口固定为「近 90 天」，快照与实时刷新同窗，复用不会闪现错窗数据
+    // 会话窗口固定为「最近 500 条」，快照与实时刷新同窗，复用不会闪现错窗数据
     sessions.value = snap.sessions;
   } else {
     loading.value = true;
@@ -504,11 +506,10 @@ async function loadAll() {
     sourceFailed.value = { week: false };
   }
   loadErrorDescription.value = NETWORK_FALLBACK;
-  const { start: winStart, end: winEnd } = sessionWindowDates();
   const fastGroup = await Promise.allSettled([
     learningAPI.getStats(),
     learningAPI.getPaths(),
-    fetchSessions(winStart, winEnd),
+    fetchSessions(),
     request.get('/achievements/all'),
     request.get('/ai-teaching/review/due'),
     request.get('/ai-teaching/review/plan')
@@ -532,7 +533,7 @@ async function loadAll() {
   if (statsR.status === 'fulfilled') stats.value = statsR.value as Record<string, any>;
   if (pathsR.status === 'fulfilled') paths.value = pathsR.value as unknown as Array<Record<string, any>>;
   if (sessionsR.status === 'fulfilled') sessions.value = sessionsR.value;
-  else sourceFailed.value.week = true; // 本周节奏依赖 sessions
+  else sourceFailed.value.week = true; // 近 7 天节奏依赖 sessions
   if (achR.status === 'fulfilled') achievements.value = unwrapArray(achR.value);
   /* 复习数据失败不再单区块报错：提醒已收成行动卡一行，取不到就安静地不显示 */
   if (dueR.status === 'fulfilled') {
@@ -551,23 +552,14 @@ async function loadAll() {
     .catch(() => { /* 引导缺失不影响首屏 */ });
 }
 
-/* 会话窗口：近 90 天（含今天）。原先只拉「当月」，导致：
-   ① 跨月那一周（周一~周日跨月）周首屏系统性低估——上月几天不在集合里；
-   ② 连续天数在月界假断档（streak.ts 遇空档即断）；
-   ③ 与学习状态页/账户页（limit=500 无日期窗）同指标不同值。
-   改为滚动窗口后，streak / 本周节奏 / 本月摘要共用同一份近期数据（2026-10-05 修复）。 */
-const SESSION_WINDOW_DAYS = 90;
-function sessionWindowDates(): { start: string; end: string } {
-  const end = new Date();
-  const start = new Date(end);
-  start.setDate(end.getDate() - (SESSION_WINDOW_DAYS - 1));
-  return { start: localDateKey(start), end: localDateKey(end) };
-}
-async function fetchSessions(startDate: string, endDate: string) {
-  // fields=calendar：本页只用 startTime/durationMinutes 聚合热力与时长，
-  // 不再拉课堂消息/教学状态（500 条时响应从 1.86MB 降到几十 KB）
+/* 会话窗口：最近 500 条（与学习状态页/账户页同一口径；2026-12-01 P2）。
+   原实现给学习台单独加「近 90 天」日期窗，超过 90 天的连续记录会被截断——
+   同一账号学习台显示 90 天、学习状态/个人中心（limit=500 无日期窗）可能更多。
+   现在三页都只传 limit=500 + fields=calendar：streak / 近 7 天节奏共用同一份近期数据，
+   响应仍是几十 KB（calendar 只取日期/时长/次数），不按日期再收窄。 */
+async function fetchSessions() {
   const response = await request.get('/users/me/sessions', {
-    params: { startDate, endDate, limit: 500, fields: 'calendar' }
+    params: calendarSessionParams()
   });
   const raw: unknown = response.data ?? response;
   return (Array.isArray(raw) ? raw : []) as Array<Record<string, any>>;
@@ -1113,22 +1105,14 @@ function openDayHistory(date: string) {
   void router.push({ path: '/user/learning-history', query: { date } });
 }
 
-/* 本周条 */
-const weekDays = computed(() => {
-  const now = new Date();
-  const monday = new Date(now);
-  monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
-  const labels = ['一', '二', '三', '四', '五', '六', '日'];
-  return labels.map((label, i) => {
-    const d = new Date(monday);
-    d.setDate(monday.getDate() + i);
-    // 用本地日期键：toISOString 是 UTC，UTC+8 凌晨会把整周前移一天，和 minutesByDate 口径对不上
-    const date = localDateKey(d);
+/* 近 7 天条——与学习状态/运营看板共用 rolling 窗口（含今天，不按自然周重置） */
+const weekDays = computed(() =>
+  recentDays(RECENT_WINDOW_DAYS).map(({ date, weekday, dayNum, isToday }) => {
     const minutes = minutesByDate.value.get(date) ?? 0;
     const count = sessionCountByDate.value.get(date) ?? 0;
-    return { label, weekLabel: label, dayNum: d.getDate(), date, minutes, count, isToday: date === todayStr, level: heatLevel(minutes) };
-  });
-});
+    return { label: weekday, dayNum, date, minutes, count, isToday, level: heatLevel(minutes) };
+  })
+);
 
 const hasAnyMinutes = computed(() => [...minutesByDate.value.values()].some((m) => m > 0));
 const weekTotal = computed(() => weekDays.value.reduce((s, d) => s + d.minutes, 0));
@@ -1138,7 +1122,7 @@ const weekActiveDays = computed(() => weekDays.value.filter((d) => d.minutes > 0
 const weekCells = computed(() => weekDays.value);
 
 /* 分钟 → 展示单位（2026-11-29 用户走查）：≥120 分钟改用小时，与学习状态页
-   「18.4 本周小时」同口径；否则满屏「1102 分钟」要读者自己心算。 */
+   「18.4 近 7 天小时」同口径；否则满屏「1102 分钟」要读者自己心算。 */
 function minutesParts(minutes: number): { value: string; unit: string } {
   return minutes >= 120
     ? { value: (minutes / 60).toFixed(1), unit: '小时' }
@@ -1182,7 +1166,7 @@ onMounted(() => {
 /* 问候行：两行结构（12.5px 日期行 + 21px 页名），右侧不再挂状态/连续天数胶囊。
    2026-11-24 全站对齐：去掉左右 2px 内衬，标题与下方卡片同一条左轨（390 实测 16 vs 14）。 */
 .greet { display: grid; gap: 3px; padding: 2px 0 0; }
-/* 眉题行：2026-11-29 起只放日期（状态与连续天数已收进「本周节奏」卡） */
+/* 眉题行：2026-11-29 起只放日期（状态与连续天数已收进「近 7 天节奏」卡） */
 .greet__eyebrow { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .greet__main { display: grid; gap: 3px; min-width: 0; }
 /* 页面主标题（P3-39 升 h1）：h1 默认 margin 清零，字号字重沿用原 21px/800。
@@ -1316,7 +1300,7 @@ onMounted(() => {
 .link-muted:hover { color: var(--blue-deep); }
 
 /* ---------- 主区 ----------
-   2026-11-29 定稿：顶层只留「今日行动（左）+ 本周节奏（右）」1 对 1 两卡，
+   2026-11-29 定稿：顶层只留「今日行动（左）+ 近 7 天节奏（右）」1 对 1 两卡，
    两卡在 ≥1024 档拉伸到同高；「今日安排」已并入行动卡一行提示，「最近学习」整块删除
    （同一节课在行动卡与路径条里都已出现，历史归个人中心）。
    窄屏退化为单列：行动 → 周节奏 → 路径条。 */
@@ -1530,11 +1514,11 @@ onMounted(() => {
 </style>
 
 <style scoped>
-/* ---------- 本周节奏 ---------- */
+/* ---------- 近 7 天节奏 ---------- */
 /* 基础卡样式必须在 ≥1024 的等高规则之前声明：媒体块里同优先级的 align-content
    若被后面的基础规则覆盖，周节奏会贴顶、卡底留一大块空白。 */
 .week { padding: 16px 20px; display: grid; gap: 12px; align-content: start; }
-/* PC 双栏一屏（2026-11-29 定稿）：≥1024 左 61% = 今日行动，右 39% = 本周节奏，
+/* PC 双栏一屏（2026-11-29 定稿）：≥1024 左 61% = 今日行动，右 39% = 近 7 天节奏，
    两卡拉伸到同高——行动卡靠 foot 的 margin-top:auto 把动作区沉底，周节奏用
    space-between 把成就提示压到卡底，中段不再出现某一列提前结束的空白。
    窄屏（≤1023）一列全宽流：行动 → 周节奏 → 路径条。 */
@@ -1743,7 +1727,7 @@ a.btn-primary { text-decoration: none; }
 </style>
 
 <style scoped>
-/* 移动端：本周条 7 列收缩适配窄屏
+/* 移动端：近 7 天条 7 列收缩适配窄屏
    节奏区改常显（2026-09-27）后 .day 进入 mobile:spec 口径：375 下 7 列每格
    只有 ~44px 宽，格子高度不足 44——按「日历格子属次级交互」的分级口径补
    min-height ≥44 并垂直铺满（手势目标=整格），格子视觉（28px 数字块）不变。 */

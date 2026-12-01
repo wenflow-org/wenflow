@@ -10,6 +10,7 @@ import {
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/audit-context';
 import { logger } from '../../utils/logger';
+import { normalizeNoticeTitle, noticeTitleError } from '../../utils/notice-title';
 
 /**
  * Admin · 平台公告管理
@@ -82,8 +83,10 @@ router.get('/', async (_req: Request, res: Response) => {
 router.post('/', async (req: Request, res: Response) => {
   try {
     const { title, body, severity = 'info', audience = 'all', expiresAt = null, publishNow = false } = req.body || {};
-    if (!title || !String(title).trim()) {
-      return res.status(400).json({ success: false, error: '标题必填' });
+    // 标题长度契约（50 字，与站内通知共用 utils/notice-title）：超限直接 400，不静默截断
+    const titleIssue = noticeTitleError(title);
+    if (titleIssue) {
+      return res.status(400).json({ success: false, error: titleIssue });
     }
     if (!body || !String(body).trim()) {
       return res.status(400).json({ success: false, error: '正文必填' });
@@ -108,7 +111,7 @@ router.post('/', async (req: Request, res: Response) => {
     }
     const created = await createAnnouncement({
       data: {
-        title: String(title).trim(),
+        title: normalizeNoticeTitle(title),
         body: String(body).trim(),
         severity,
         audience,
@@ -180,8 +183,9 @@ router.put('/:id/archive', async (req: Request, res: Response) => {
 router.put('/:id', async (req: Request, res: Response) => {
   try {
     const { title, body, severity, expiresAt, audience } = req.body || {};
-    if (!title || !String(title).trim()) {
-      return res.status(400).json({ success: false, error: '标题必填' });
+    const titleIssue = noticeTitleError(title);
+    if (titleIssue) {
+      return res.status(400).json({ success: false, error: titleIssue });
     }
     if (!body || !String(body).trim()) {
       return res.status(400).json({ success: false, error: '正文必填' });
@@ -201,7 +205,7 @@ router.put('/:id', async (req: Request, res: Response) => {
     const updated = await updateAnnouncement({
       where: { id: req.params.id },
       data: {
-        title: String(title).trim(),
+        title: normalizeNoticeTitle(title),
         body: String(body).trim(),
         severity,
         ...(audience !== undefined ? { audience } : {}),

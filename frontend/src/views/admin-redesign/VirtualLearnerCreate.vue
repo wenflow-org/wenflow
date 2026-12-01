@@ -1,7 +1,7 @@
 <template>
   <!-- 平台生产角色卡（卡库的第二个入卡口；2026-10-25 起这是本组件的唯一语境）。
        卡 = 身份模板，落库进身份池；虚拟学习者由卡库「选角 → 派生」产生，不在本表单里建。
-       提交分两段：建卡入库（秒回）→ 备好第一个故事（单次 AI 调用），完成后留在卡库。 -->
+       提交分两段：建卡入库（秒回、立即关窗）→ 服务端后台生成第一个故事（卡墙/详情轮询状态）。 -->
   <Teleport v-if="render" to="body">
   <div v-if="createOpen" ref="maskRef" class="mk-modal">
     <div ref="panelRef" class="mk-modal__panel" role="dialog" :aria-label="dialogTitle">
@@ -10,13 +10,8 @@
         <button type="button" class="mk-modal__close" aria-label="关闭" @click="createOpen = false">✕</button>
       </div>
       <div class="mk-modal__body">
-        <!-- 生产两阶段进度：建卡秒回即入库，故事是单次 AI 调用，可能要等一会儿。
-             故事阶段允许先关弹窗——卡已在库，服务端继续生成，完成后仍会刷新卡墙。 -->
-        <p v-if="creating" class="mk-alert mk-alert--info" role="status">
-          {{ phase === 'card'
-            ? '正在建卡入库…'
-            : '卡已入库。正在用 AI 备好第一个故事，可先关闭，故事会在服务端继续生成' }}
-        </p>
+        <!-- 生产只等建卡入库（秒回）；故事由服务端后台生成，弹窗在卡入库后立即关闭 -->
+        <p v-if="creating" class="mk-alert mk-alert--info" role="status">正在建卡入库…</p>
         <label class="mk-field" :class="{ 'mk-field--error': errors.name }">
           <span class="mk-field__label">称呼 / 样本名 <em class="mk-field__req">必填</em></span>
           <input v-model="form.name" class="mk-field__input" placeholder="例如：焦虑的转行者 / 自由职业写作者" />
@@ -27,7 +22,7 @@
           <textarea
             v-model="form.story"
             class="mk-field__textarea"
-            placeholder="稳定身份：职业处境、性格与长期底色（不写某次学习事件）"
+            placeholder="一句关键词也行：职业处境、性格与长期底色（不写某次学习事件）"
           ></textarea>
           <span class="mk-field__hint">{{ form.story.length }} {{ STORY_HINT_LIBRARY }}</span>
           <span v-if="errors.story" class="mk-field__err">{{ errors.story }}</span>
@@ -74,7 +69,7 @@
       <div class="mk-modal__foot">
         <button type="button" class="mk-btn" @click="createOpen = false">取消</button>
         <button type="button" class="mk-btn mk-btn--primary" :disabled="creating" @click="createSample">
-          {{ creating ? (phase === 'card' ? '建卡中…' : '故事生成中…') : '生产入库' }}
+          {{ creating ? '建卡中…' : '生产入库' }}
         </button>
       </div>
     </div>
@@ -86,13 +81,13 @@
 import { computed, ref } from 'vue'
 import { adminVirtualLearnersApi } from '@/api/adminApi'
 import { liveCreateVirtual, errMsg } from './live'
-import { isLive } from './store'
+import { isLive, openSubPage } from './store'
 import { useEscape } from './useEscape'
 import { useOverlay, useMaskClose } from './useOverlay'
 import { toast } from '@/utils/toast'
 
 /* ---------- 文案单源（R6 同文件复读治理）：同一句用户可见文案只在此定义一次，模板就地引用 ---------- */
-const STORY_HINT_LIBRARY = '字 · 建议 ≥ 40 字 · 学习需求由入库后自动生成的故事定义'
+const STORY_HINT_LIBRARY = '字 · 一句关键词也行 · 学习需求由入库后自动生成的故事定义'
 const PERSONA_BACKFILLED_NOTE = '已回填人设，可改称呼/背景后创建'
 const ASPIRATION_SUMMARY = '长期学习倾向'
 
@@ -106,8 +101,6 @@ const dialogTitle = '平台生产 · 角色卡'
 /* 生产：人设优先（学习需求由故事产生，不在创建时必填） */
 const createOpen = ref(false)
 const creating = ref(false)
-/** 生产阶段：card=建卡中（入库前失败＝整体失败）/ story=备故事中（卡已在库，可先关窗） */
-const phase = ref<'idle' | 'card' | 'story'>('idle')
 const form = ref({ name: '', story: '', aspiration: '' })
 const errors = ref<{ name?: string; story?: string }>({})
 
@@ -115,39 +108,20 @@ function open() {
   form.value = { name: '', story: '', aspiration: '' }
   errors.value = {}
   personaSeed.value = null
-  phase.value = 'idle'
   createOpen.value = true
 }
 
-/** 平台生产：① 建卡入库（秒回）→ ② 备好第一个故事（单次 AI 调用，与「导入卡」一张卡一个故事同形状） */
-async function produceCard(name: string, createdId: string) {
-  // 建卡即入库 → 先刷一次卡墙（此时关窗也能在库里看到）
-  emit('produced', createdId)
-  phase.value = 'story'
-  try {
-    await adminVirtualLearnersApi.draftVirtualLearnerStories(
-      createdId,
-      sampleType.value === 'student' ? { sampleType: 'student' } : undefined
-    )
-    toast.success(`已生产「${name}」：卡已入库，第一个故事已备好`)
-  } catch (e) {
-    // 卡已在库：生产算半成，按实情说，别让用户以为整单失败
-    toast.error(`角色卡「${name}」已入库，但故事生成失败：${errMsg(e)}（可在卡详情/画像页重试）`)
-  }
-  createOpen.value = false
-  // 故事落库后再刷一次：卡墙的「开场白」取自故事，需要新数据
-  emit('produced', createdId)
-}
-
+/** 平台生产：只等建卡入库（秒回）；故事改为服务端后台生成，入库后立刻关窗交还页面。 */
 async function createSample() {
   errors.value = {}
   if (!form.value.name.trim()) errors.value.name = '请输入称呼 / 样本名'
-  if (form.value.story.trim().length < 20) errors.value.story = '人物背景至少 20 字，稳定人设才有依据'
+  // 2026-12-01：不再要求先凑满 20 字——建卡秒回、故事由后台生成，
+  // 一句关键词也能先入库（人设细节可以之后再「AI 生成身份」补全）。
+  if (form.value.story.trim().length < 6) errors.value.story = '至少 6 字：一句处境或关键词即可'
   if (Object.keys(errors.value).length) return
 
   const name = form.value.name.trim()
   creating.value = true
-  phase.value = 'card'
   try {
     const createdId = await liveCreateVirtual({
       name,
@@ -155,17 +129,37 @@ async function createSample() {
       story: form.value.story.trim(),
       personaSeed: personaSeed.value || undefined
     })
-    if (createdId) {
-      await produceCard(name, createdId)
-    } else {
+    if (!createdId) {
       createOpen.value = false
       toast.success('角色卡已创建，但列表刷新失败——请手动刷新卡库查看')
+      return
+    }
+
+    // 卡已入库：立即关闭弹窗并把状态交还页面；首故事由服务端后台生成
+    createOpen.value = false
+    // 建卡这一段已结束：起故事任务可能还要等一会儿（最长 15s），不能让「建卡中」跟着挂到下一次开窗
+    creating.value = false
+    emit('produced', createdId)
+    toast.success(`「${name}」已入库，正在后台生成首个故事`, 6000, {
+      label: '查看卡片',
+      onClick: () => openSubPage('card', createdId)
+    })
+
+    try {
+      await adminVirtualLearnersApi.startVirtualLearnerStoryGeneration(
+        createdId,
+        sampleType.value === 'student' ? { sampleType: 'student' } : undefined
+      )
+      // 让卡墙立刻拿到 generating 状态，进入轮询
+      emit('produced', createdId)
+    } catch (e) {
+      toast.error(`卡片已入库，但后台故事启动失败：${errMsg(e)}（可在卡详情重试）`)
+      emit('produced', createdId)
     }
   } catch (e) {
     toast.error(`生产失败：${errMsg(e)}`)
   } finally {
     creating.value = false
-    phase.value = 'idle'
   }
 }
 
@@ -180,11 +174,12 @@ async function generatePersona() {
   try {
     const res = await adminVirtualLearnersApi.generatePersona({
       ...(sampleType.value === 'student' ? { sampleType: 'student' } : {}),
+      // 只把称呼与备注交给生成器；不能把当前「人物背景」当 background 传——
+      // 后端的身份锚定会把模型生成的长背景覆盖回这行短文本（2026-12-01 实测）。
       existingPersonaSeed: {
         name: form.value.name.trim() || undefined,
         nameHint: form.value.name.trim() || undefined,
-        notes: form.value.story.trim() || undefined,
-        background: form.value.story.trim() || undefined
+        notes: form.value.story.trim() || undefined
       }
     })
     const d = res.data?.data ?? res.data ?? {}
@@ -196,7 +191,12 @@ async function generatePersona() {
     personaSeed.value = seed
     const nameFromSeed = String(seed.name || seed.nameHint || seed.occupation || '').trim()
     if (nameFromSeed) form.value.name = nameFromSeed
-    const background = String(seed.background || seed.corePersonality || seed.behavioralProfileSummary || '').trim()
+    const scenarioCard = seed.scenarioCard && typeof seed.scenarioCard === 'object'
+      ? seed.scenarioCard as Record<string, unknown>
+      : {}
+    const background = String(
+      seed.background || scenarioCard.background || seed.corePersonality || seed.behavioralProfileSummary || ''
+    ).trim()
     if (background) form.value.story = background
     toast.success('人设已回填')
   } catch (e) {
@@ -208,8 +208,8 @@ async function generatePersona() {
 
 const panelRef = ref<HTMLElement | null>(null)
 const maskRef = ref<HTMLElement | null>(null)
-/** 只有「建卡中」不可关（入库结果未知）；故事阶段卡已在库，允许先关窗（服务端继续生成） */
-const closable = () => phase.value !== 'card'
+/** 只有「建卡中」不可关（入库结果未知）；卡入库后弹窗会立即自动关闭 */
+const closable = () => !creating.value
 useOverlay(computed(() => createOpen.value), panelRef)
 useMaskClose(maskRef, () => { if (closable()) createOpen.value = false })
 useEscape(() => createOpen.value, () => { if (closable()) createOpen.value = false })

@@ -331,7 +331,11 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
     const today = startOfDay(new Date());
     const tomorrow = new Date(today.getTime() + 86400000);
     const nowTs = Date.now();
-    const sevenDaysAgo = new Date(nowTs - 7 * 86400000);
+    /* 「近 7 天」= 含今天的滚动窗口（now - 7d），不按自然周重置。
+       与前端 utils/recentWindow.ts 的 RECENT_WINDOW_DAYS / RECENT_WINDOW_LABEL 对齐，
+       学习台 / 学习状态 / 运营看板不再各写一套周窗口。 */
+    const RECENT_WINDOW_DAYS = 7;
+    const sevenDaysAgo = new Date(nowTs - RECENT_WINDOW_DAYS * 86400000);
     const rolling24hStart = new Date(nowTs - 24 * 3600000);
 
     // 脉搏窗口与桶窗口同源：当前整点 - 23h（[start, now] 恰好 24 个整点桶），

@@ -1,11 +1,12 @@
 /**
- * 跨日「周期边界」回归（2026-10-07，2026-11-29 收口）：
- * 学习台只保留 7 天横条（整月热力已撤，归档归个人中心「学习历史」），
- * 所以这里锁定的是：7 天横条按本地日归桶后只含本周一~周日、跨月/跨年/闰日不错格、
- * 以及连续天数与当日聚合的口径。
+ * 学习台「近 7 天」滚动窗口回归（2026-12-01，P2 周口径统一）。
  *
- * 与既有护栏同手法：日期一律用本地时间构造，实现里若混进 UTC 切日（toISOString），
- * 「跨周不计入上周」「凌晨算当天」两组会失败。
+ * 此前学习台叫「本周」并按自然周（周一→周日）切；学习状态与运营看板的
+ * 「近 7 天」是含今天的滚动窗口。同一份学习记录在两页会有不同分母
+ * （周一早上学习台几乎从 0 开始，学习状态仍显示完整 7 天）。
+ *
+ * 现统一为 recentWindow.ts：今天 + 前 6 个本地日，按本地日期归桶。
+ * 这里锁定：窗口边界、跨月/跨年、本地凌晨、同一天多次会话与 >90 天连续不截断。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -33,15 +34,18 @@ vi.mock('../V2Footer.vue', () => ({ default: { template: '<footer class="stub-fo
 
 import V2Dashboard from '../V2Dashboard.vue';
 
-/** 把「现在」钉在某天某点（本地）；必须在 mount 之前调用，todayStr 是挂载期算的 */
+/** 把「现在」钉在某天某点（本地）；必须在 mount 之前调用 */
 function freezeAt(y: number, m: number, d: number, h = 12, min = 0) {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.setSystemTime(new Date(y, m - 1, d, h, min, 0, 0));
 }
 
-/** 本地某天某点的 ISO 串（startTime 用绝对时刻，页面再转回本地日） */
-function at(y: number, m: number, d: number, h = 12, min = 0): string {
-  return new Date(y, m - 1, d, h, min, 0, 0).toISOString();
+/** 相对「现在」往回第 n 天的本地 ISO 串（n=0 今天） */
+function atDaysAgo(n: number, h = 20, min = 0): string {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  d.setHours(h, min, 0, 0);
+  return d.toISOString();
 }
 function session(id: string, startTime: string, durationMinutes: number) {
   return { id, taskId: `t-${id}`, taskTitle: `任务${id}`, status: 'completed', startTime, durationMinutes };
@@ -64,9 +68,10 @@ async function mountDash(sessions: unknown[]) {
   return w;
 }
 
-/** 周条 7 格的分钟文本（周一→周日） */
+/** 7 格分钟文本（6 天前 → 今天） */
 const weekCells = (w: Awaited<ReturnType<typeof mountDash>>) =>
   w.findAll('.cal__grid .cal__min').map((e) => e.text());
+const statsText = (w: Awaited<ReturnType<typeof mountDash>>) => w.find('.week__stats').text();
 
 beforeEach(() => {
   setActivePinia(createPinia());
@@ -77,115 +82,85 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-describe('跨周边界：本周条只含本周一~周日', () => {
-  it('周一：上周日的学习不计入「本周」', async () => {
-    freezeAt(2026, 10, 5, 12); // 周一
-    const w = await mountDash([
-      session('sun', at(2026, 10, 4, 20), 40), // 上周日
-      session('mon', at(2026, 10, 5, 9), 25), // 本周一
-    ]);
-    const cells = weekCells(w);
+describe('学习台近 7 天：含今天的滚动窗口', () => {
+  it('7 格 = 今天 + 前 6 天，周几表头跟着实际日期轮转', async () => {
+    freezeAt(2026, 10, 7, 12); // 周三
+    const w = await mountDash([]);
+    const cells = w.findAll('.cal__grid .cal__cell');
     expect(cells).toHaveLength(7);
-    expect(cells[0]).toBe('25分'); // 周一
-    expect(cells[6]).toBe('—'); // 上周日不在本行
-    expect(w.find('.cal__sum').exists()).toBe(false);
-    // 本周合计 = 25（上周日的 40 不算进来）
-    expect(w.text()).toContain('本周 25 分钟');
+    expect(cells[6].classes()).toContain('cal__cell--today');
+    expect(cells[6].find('b').text()).toBe('7');
+
+    const expected = Array.from({ length: 7 }, (_, i) => {
+      const d = new Date();
+      d.setDate(d.getDate() - (6 - i));
+      return ['日', '一', '二', '三', '四', '五', '六'][d.getDay()];
+    });
+    expect(w.findAll('.cal__wks span').map((n) => n.text())).toEqual(expected);
   });
 
-  it('周日：本周从周一开始算满 7 天，下周的会话不混入', async () => {
-    freezeAt(2026, 10, 11, 20); // 周日
+  it('6 天前计入、7 天前不计入', async () => {
+    freezeAt(2026, 10, 7, 12);
     const w = await mountDash([
-      session('mon', at(2026, 10, 5, 10), 30), // 本周一
-      session('sun', at(2026, 10, 11, 10), 20), // 今天（周日）
-      session('next', at(2026, 10, 12, 10), 99), // 下周一（未来，不该出现）
+      session('old', atDaysAgo(7), 40),
+      session('edge', atDaysAgo(6), 20),
     ]);
-    const cells = weekCells(w);
-    expect(cells[0]).toBe('30分'); // 周一
-    expect(cells[6]).toBe('20分'); // 周日 = 今天
-    expect(cells).not.toContain('99分');
-    expect(w.text()).toContain('本周 50 分钟');
+    expect(weekCells(w)[0]).toBe('20分');
+    expect(statsText(w)).toContain('近 7 天 20 分钟');
+    expect(statsText(w)).not.toContain('60');
   });
 
-  it('跨年那一周：本周一在去年 12/29，周条仍按周一对齐', async () => {
-    freezeAt(2026, 1, 1, 12); // 2026-01-01 周四，本周一 = 2025-12-29
-    const w = await mountDash([
-      session('dec', at(2025, 12, 29, 10), 15), // 上周一（去年的）
-      session('jan', at(2026, 1, 1, 10), 45), // 今天
-    ]);
-    const cells = weekCells(w);
-    expect(cells[0]).toBe('15分'); // 周一 = 2025-12-29
-    expect(cells[3]).toBe('45分'); // 周四 = 今天
-    expect(w.text()).toContain('本周 60 分钟');
-  });
-
-  it('本地凌晨的学习算当天那一格（UTC 切日会把它挪到前一天）', async () => {
+  it('本地凌晨的学习算今天那一格（UTC 切日会把它挪到前一天）', async () => {
     freezeAt(2026, 10, 5, 12); // 周一中午
-    const w = await mountDash([session('dawn', at(2026, 10, 5, 0, 30), 20)]);
-    expect(weekCells(w)[0]).toBe('20分'); // 周一凌晨 → 周一格
-    expect(w.find('.cal__cell--today').exists()).toBe(true);
+    const dawn = new Date(2026, 9, 5, 0, 30).toISOString();
+    const w = await mountDash([session('dawn', dawn, 20)]);
+    expect(weekCells(w)[6]).toBe('20分');
     expect(w.find('.cal__cell--today').find('.cal__min').text()).toBe('20分');
   });
-});
 
-describe('跨月边界：7 天横条按本地日归桶，不受自然月切分影响', () => {
-  it('跨月同一周：上月月末与会话照常落在本周条里，本周合计含两天', async () => {
-    freezeAt(2026, 11, 1, 12); // 11/1 周日，本周一 = 10/26
+  it('跨年：窗口从去年 12/27 开始，两天都归在各自格子里', async () => {
+    freezeAt(2026, 1, 2, 12); // 2026-01-02
     const w = await mountDash([
-      session('oct', at(2026, 10, 31, 20), 50), // 上周六（上月）
-      session('nov', at(2026, 11, 1, 10), 25), // 今天（本月）
+      session('dec', atDaysAgo(6), 30), // 2025-12-27
+      session('jan', atDaysAgo(0), 30), // 2026-01-02
     ]);
-    const cells = weekCells(w);
-    expect(cells[5]).toBe('50分'); // 周六 = 10/31
-    expect(cells[6]).toBe('25分'); // 周日 = 11/1
-    expect(w.text()).toContain('本周 75 分钟');
-    // 整月热力/摘要已撤：学习台不再维护第二套月度归档
-    expect(w.find('.cal__sum').exists()).toBe(false);
+    expect(weekCells(w)[0]).toBe('30分');
+    expect(weekCells(w)[6]).toBe('30分');
+    expect(statsText(w)).toContain('近 7 天 60 分钟');
   });
 
-  it('同一天内多次会话：格子提示累加分钟、次数按会话数', async () => {
+  it('同一天内多次会话：格子累加分钟、次数按会话数', async () => {
     freezeAt(2026, 10, 7, 21);
     const w = await mountDash([
-      session('a', at(2026, 10, 7, 9), 20),
-      session('b', at(2026, 10, 7, 14), 15),
-      session('c', at(2026, 10, 7, 20), 10),
+      session('a', atDaysAgo(0, 9), 20),
+      session('b', atDaysAgo(0, 14), 15),
+      session('c', atDaysAgo(0, 20), 10),
     ]);
     const today = w.find('.cal__cell--today');
     expect(today.find('.cal__min').text()).toBe('45分');
     expect(today.attributes('aria-label')).toContain('45 分钟');
     expect(today.attributes('aria-label')).toContain('3 次');
-    expect(w.text()).toContain('本周 45 分钟');
-  });
-
-  it('跨月连续两天都学：连续天数从今天往前数 2 天', async () => {
-    freezeAt(2026, 11, 1, 12);
-    const w = await mountDash([
-      session('d1', at(2026, 10, 31, 20), 30),
-      session('d2', at(2026, 11, 1, 10), 30),
-    ]);
-    expect(weekCells(w)[5]).toBe('30分');
-    expect(weekCells(w)[6]).toBe('30分');
-    // 连续天数唯一出处：周节奏汇总行（2026-11-29 起不再挂页头胶囊）
-    expect(w.find('.week__stats').text()).toContain('连续 2 天');
-  });
-
-  it('闰年 2/29 的学习归到周二格，不落到 3 月或周一', async () => {
-    freezeAt(2028, 3, 1, 12); // 3/1 周三，本周一 = 2/28
-    const w = await mountDash([
-      session('leap', at(2028, 2, 29, 10), 35), // 闰日 = 周二
-      session('mar', at(2028, 3, 1, 10), 25), // 今天 = 周三
-    ]);
-    const cells = weekCells(w);
-    expect(cells[1]).toBe('35分');
-    expect(cells[2]).toBe('25分');
-    expect(w.text()).toContain('本周 60 分钟');
+    expect(statsText(w)).toContain('近 7 天 45 分钟');
   });
 
   it('今天没学、昨天学了：连续天数仍显示（当天宽限），不显示 0', async () => {
     freezeAt(2026, 10, 7, 12);
-    const w = await mountDash([session('y', at(2026, 10, 6, 20), 30)]);
-    // 今天 0 分钟，但连续不断（周节奏汇总行仍显示连续天数）
-    expect(w.find('.week__stats').text()).toContain('连续 1 天');
+    const w = await mountDash([session('y', atDaysAgo(1), 30)]);
+    expect(statsText(w)).toContain('连续 1 天');
     expect(w.text()).toContain('今日已学 0 分钟');
+  });
+
+  it('120 天连续：请求仍是最近 500 条，连续天数不因 7 天窗口截断', async () => {
+    freezeAt(2026, 12, 1, 12);
+    const sessions = [];
+    for (let i = 119; i >= 0; i -= 1) sessions.push(session(`d${i}`, atDaysAgo(i), 10));
+    const w = await mountDash(sessions);
+
+    expect(getMock).toHaveBeenCalledWith('/users/me/sessions', {
+      params: { limit: 500, fields: 'calendar' },
+    });
+    // 横条只画 7 天，但连续天数仍按完整会话记录推算
+    expect(statsText(w)).toContain('近 7 天 70 分钟');
+    expect(statsText(w)).toContain('连续 120 天');
   });
 });

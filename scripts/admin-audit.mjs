@@ -26,6 +26,7 @@
 
 import { chromium } from 'playwright';
 import { mkdirSync, writeFileSync } from 'fs';
+import { auditPages } from './lib/audit-route-matrix.mjs';
 
 const BASE = 'http://localhost:5173';
 const CREDS = { name: 'admin', password: 'ChangeMe_2026_Admin' };
@@ -33,39 +34,8 @@ const DATE = new Date().toISOString().slice(0, 10);
 const SHOT_DIR = `.ui-audit/admin-audit-${DATE}`;
 const RESULT_DIR = 'scripts/admin-audit-results';
 
-/** 全部场景 × tab（URL 来自 router 的重定向表与各宿主页的 TABS 常量） */
-const PAGES = [
-  { name: 'overview', url: '/admin/overview', tier: true },
-  { name: 'people-account', url: '/admin/people?tab=account', tier: true },
-  { name: 'people-state', url: '/admin/people?tab=state' },
-  { name: 'sessions-teaching', url: '/admin/sessions?tab=teaching', tier: true },
-  { name: 'sessions-conversations', url: '/admin/sessions?tab=conversations' },
-  { name: 'sessions-paths', url: '/admin/sessions?tab=paths' },
-  { name: 'memory-review', url: '/admin/memory-review' },
-  { name: 'virtual-learners', url: '/admin/virtual-learners' },
-  { name: 'orchestrator', url: '/admin/orchestrator' },
-  { name: 'skills-run', url: '/admin/skills?tab=run', tier: true },
-  { name: 'skills-health', url: '/admin/skills?tab=health' },
-  { name: 'skills-drift', url: '/admin/skills?tab=drift' },
-  { name: 'skills-recon', url: '/admin/skills?tab=recon' },
-  { name: 'prompt-eval', url: '/admin/prompt-eval' },
-  { name: 'execution-logs', url: '/admin/execution-logs?tab=logs', tier: true },
-  { name: 'execution-trace', url: '/admin/execution-logs?tab=trace' },
-  { name: 'execution-cost', url: '/admin/execution-logs?tab=cost' },
-  { name: 'audit-logs', url: '/admin/audit-logs', tier: true },
-  { name: 'api-config-model', url: '/admin/api-config?tab=model' },
-  { name: 'api-config-overview', url: '/admin/api-config?tab=overview' },
-  { name: 'api-config-addons', url: '/admin/api-config?tab=addons' },
-  { name: 'ops-center-tools', url: '/admin/ops-center?tab=tools' },
-  { name: 'ops-center-export', url: '/admin/ops-center?tab=export' },
-  { name: 'ops-center-security', url: '/admin/ops-center?tab=security' },
-  { name: 'ops-hub-todo', url: '/admin/ops-hub?tab=todo' },
-  { name: 'ops-hub-feedback', url: '/admin/ops-hub?tab=feedback' },
-  { name: 'ops-hub-achievements', url: '/admin/ops-hub?tab=achievements' },
-  { name: 'ops-hub-announce', url: '/admin/ops-hub?tab=announce' },
-  { name: 'ops-hub-inapp', url: '/admin/ops-hub?tab=inapp' },
-  { name: 'skill-workbench', url: '/admin/skill-workbench' },
-];
+/** 全部场景 × 页签：scripts/audit-route-matrix.json（重定向别名不再入表；无详情节 ID 时自动跳过详情页） */
+const PAGES = auditPages('admin', {}).map(([name, url, , tier]) => ({ name, url, tier }));
 
 /** 宽度集：1440/3840 覆盖两端（窄屏溢出 + 4K 过宽），档位子集跑全部五档 */
 const WIDTHS = [1440, 3840];
@@ -397,10 +367,10 @@ async function run() {
   const details = [];
   if (!ONLY) {
     const found = [
-      await discoverDetail(page, '/admin/people?tab=account', 'detail-user'),
-      await discoverDetail(page, '/admin/people?tab=state', 'detail-learner'),
+      await discoverDetail(page, '/admin/people', 'detail-user'),
+      await discoverDetail(page, '/admin/learner-state', 'detail-learner'),
       await discoverDetail(page, '/admin/virtual-learners', 'detail-virtual'),
-      await discoverDetail(page, '/admin/sessions?tab=teaching', 'detail-session'),
+      await discoverDetail(page, '/admin/teaching-sessions', 'detail-session'),
     ].filter(Boolean);
     for (const d of found) {
       curTag = d.name;

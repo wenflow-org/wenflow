@@ -93,6 +93,18 @@ describe('V2NotifCenter 通知行与默认页签', () => {
     expect(w.text()).toContain('学习路径已生成');
   });
 
+  it('通知标题统一单行省略，完整标题仍在文本与 title 里', async () => {
+    const w = await mountCenter();
+    await w.find('.nc__bell').trigger('click');
+    await flushPromises();
+
+    const row = w.findAll('.nc__item').find((r) => r.text().includes('学习路径已生成'))!;
+    const title = row.find('.nc__item-main strong');
+    expect(title.classes()).toContain('notice-title');
+    expect(title.attributes('title')).toBe('学习路径已生成');
+    expect(title.text()).toBe('学习路径已生成');
+  });
+
   it('有链接的通知行是 button 语义并带 ›；无链接行不进焦点序列', async () => {
     const w = await mountCenter();
     await w.find('.nc__bell').trigger('click');

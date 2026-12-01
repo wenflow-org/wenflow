@@ -147,6 +147,12 @@ describe('computeStreakDays 跨日口径', () => {
     expect(computeStreakDays(minutes(...days))).toBe(90);
   });
 
+  it('超过 90 天的连续不封顶（120 天仍逐日累加）', () => {
+    const days: number[] = [];
+    for (let i = 0; i < 120; i++) days.push(i);
+    expect(computeStreakDays(minutes(...days))).toBe(120);
+  });
+
   it('未来日期不参与计数（时钟偏差不虚增连续天数）', () => {
     freezeAt(2026, 10, 7, 12);
     const m = new Map<string, number>([

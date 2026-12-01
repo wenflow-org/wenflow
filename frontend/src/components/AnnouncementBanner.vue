@@ -3,7 +3,7 @@
     <div v-if="current" ref="bannerEl" class="anb" :class="`anb--${current.severity}`" role="alert">
       <span class="anb__dot"></span>
       <div class="anb__main">
-        <strong class="anb__title">{{ current.title }}</strong>
+        <strong class="anb__title notice-title" :title="current.title">{{ current.title }}</strong>
         <span class="anb__body">{{ current.body }}</span>
       </div>
       <button type="button" class="anb__close" aria-label="关闭公告" @click="dismiss">×</button>
@@ -213,7 +213,10 @@ watch([current, bannerEl], () => void nextTick(watchBannerHeight), { immediate: 
   align-items: baseline;
   min-width: 0;
 }
-.anb__title { font-weight: 700; }
+.anb__title { font-weight: 700; max-width: min(560px, 60vw); }
+@media (max-width: 640px) {
+  .anb__title { max-width: 68vw; }
+}
 .anb__body { opacity: 0.92; line-height: 1.5; }
 .anb__close {
   border: 0;

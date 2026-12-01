@@ -1,7 +1,7 @@
 <template>
   <div class="mk-page tc-page">
     <!-- 页头：页名 + 动作区（时间窗 / 读数时刻 / 导出）。读数归下方 KPI 卡，页头不复述 -->
-    <MkPageHead title="成本分析">
+    <AdminPageHeader title="成本分析">
       <template #actions>
         <!-- 时间窗口（2026-10-16 用户走查「这个地方不应该这么设计」）：
              原为独立一张通栏描边筛选条——1300px 宽只放 337px 控件，读作一张空卡，
@@ -24,7 +24,7 @@
         <!-- 2026-10-23：刷新走顶栏广播（liveRefreshSeq → refreshAll，summary/趋势/三表一起重拉），
              页头不再出第二颗；金额卡恢复同样由它兜住 -->
       </template>
-    </MkPageHead>
+    </AdminPageHeader>
 
     <!-- 调用成本 2026-09-29 收编进概览区（原私有 cost-strip 金额条与全站 KPI 语言不一致；
          单价未配置/加载失败态由 KPI 卡 hint + tone 承担）。2026-10-01 成本批：成本升为第一张卡 -->
@@ -48,9 +48,9 @@
       <!-- 冷载反馈（F8-3）：全表聚合冷载可达 20s+，8s 后给一句「仍在计算」，避免长时间只有
            骨架被读成卡死（热载命中 5min TTL 缓存 <1s，不会触发） -->
       <p v-if="slowLoad" class="mk-card__note" role="status">正在统计近 {{ days }} 天调用记录，首次可能需数十秒…</p>
-      <section class="mk-kpi-grid">
+      <AdminKpiStrip label="成本读数（加载中）">
         <div v-for="i in 4" :key="i" class="mk-kpi tc-skel-kpi"><MkSkeleton w="60%" :h="26" /><MkSkeleton w="40%" :h="12" /></div>
-      </section>
+      </AdminKpiStrip>
       <section class="mk-card">
         <div class="mk-card__head"><MkSkeleton w="180" :h="14" /></div>
         <MkSkeleton class="tc-skel-pad" variant="bars" :count="7" :h="150" :radius="4" />
@@ -79,7 +79,7 @@
       </div>
       <!-- 概览卡（共享 .mk-kpi-grid + MkKpi）：调用成本 / 已定价调用 / 总 Token / 失败。
            失败卡在卡面给分母（共 N 次调用），失败率不再另开一张卡。 -->
-      <section class="mk-kpi-grid">
+      <AdminKpiStrip label="成本读数">
         <MkKpi
           label="调用成本"
           :value="costLoading ? '…' : costFailed ? '加载失败' : costUsd !== null ? `≈ $${fmtCostUsd(costUsd)}` : '—'"
@@ -109,7 +109,7 @@
           :clickable="!(loadFailed && !summary) && failedCalls > 0"
           @click="failedCalls > 0 && goFailedLogs()"
         />
-      </section>
+      </AdminKpiStrip>
 
       <!-- 趋势图（原型 renderCost 1773-1777：近 7 天成本趋势 · barchart + sub「单位：元」）。
            数据源核查：/admin/token-cost/summary 的 trend 只有 {date,tokens,calls,failed}，**无分日金额**，
@@ -128,7 +128,6 @@
             <span class="mk-card__meta" title="窗口含起点整日，柱数 = 天数 + 1（后端按本地日聚合）">单位：Token · 含窗口起点当日</span>
           </div>
           <div class="tc-head-links">
-            <button type="button" class="mk-link" @click="goOverview">前往平台总览 →</button>
             <button type="button" class="mk-link" @click="goExecLogs()">逐调用明细 →</button>
           </div>
         </div>
@@ -212,16 +211,16 @@
             <!-- Skill 列用**英文原名**（注册表 id，2026-11-10 用户要求）：
                  这列是「哪条链」的对号入座，执行日志、字段路由、Prompt 文件里都是这个 id；
                  中文显示名退到 title（需要认读时再看）。 -->
-            <span class="tc-st__name" role="cell"><strong :title="r.display || r.key">{{ r.key }}</strong></span>
-            <span class="tc-st__num" role="cell">{{ r.calls.toLocaleString() }}</span>
-            <span class="tc-st__num" role="cell">{{ fmtTokens(r.tokens) }}</span>
-            <span class="tc-st__num tc-st__num--dim" role="cell">{{ fmtTokens(r.promptTokens ?? 0) }}</span>
-            <span class="tc-st__num tc-st__num--dim" role="cell">{{ fmtTokens(r.completionTokens ?? 0) }}</span>
-            <span class="tc-st__num tc-st__num--dim" role="cell">{{ perCallTokens(r) }}</span>
-            <span class="tc-st__cost" :class="{ 'tc-st__cost--none': !hasCost(r) }" role="cell">{{ skillRowCost(r) }}</span>
+            <span class="tc-st__name" role="cell"><strong class="mono-id" :title="r.display || r.key">{{ r.key }}</strong></span>
+            <span class="tc-st__num num-tabular" role="cell">{{ r.calls.toLocaleString() }}</span>
+            <span class="tc-st__num num-tabular" role="cell">{{ fmtTokens(r.tokens) }}</span>
+            <span class="tc-st__num tc-st__num--dim num-tabular" role="cell">{{ fmtTokens(r.promptTokens ?? 0) }}</span>
+            <span class="tc-st__num tc-st__num--dim num-tabular" role="cell">{{ fmtTokens(r.completionTokens ?? 0) }}</span>
+            <span class="tc-st__num tc-st__num--dim num-tabular" role="cell">{{ perCallTokens(r) }}</span>
+            <span class="tc-st__cost num-tabular" :class="{ 'tc-st__cost--none': !hasCost(r) }" role="cell">{{ skillRowCost(r) }}</span>
             <span class="tc-st__share" role="cell">
               <span class="mk-minibar"><span class="mk-minibar__fill" :style="{ width: skillShareW(r) }"></span></span>
-              <span class="tc-st__pct">{{ skillSharePct(r) }}</span>
+              <span class="tc-st__pct num-tabular">{{ skillSharePct(r) }}</span>
             </span>
           </div>
         </div>
@@ -286,7 +285,8 @@ import OvBars from './OvBars.vue'
 import TcRankTable, { type RankRow } from './TcRankTable.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
-import MkPageHead from '@/components/mk/MkPageHead.vue'
+import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminKpiStrip from '@/components/admin/AdminKpiStrip.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkSkeleton from '@/components/mk/MkSkeleton.vue'
 import { toast } from '@/utils/toast'
@@ -601,9 +601,6 @@ function goFailedLogs() {
   goExecLogs()
   intent.statusFilter = 'err'
 }
-function goOverview() {
-  intent.scene = 'overview'
-}
 /** P1#25：单价未配置 → 直达「系统设置」的模型与接入页签补单价（决策就近） */
 function goModelConfig() {
   intent.scene = 'system-settings'
@@ -903,10 +900,11 @@ const trendCols = computed(() => trend.value.map((d) => ({
      八列在 ~1024 视口（表宽 ~712）仍不成行溢出（溢出=最右列被 .mk-card overflow:clip 静默裁掉）。
      各列下限不低于表头文字宽（表头右对齐，窄列会让「均次 Token」折行；「调用次数」四字
      下限 70px，2026-10-24 用户「调用次数就写调用次数就可以了」由 44px 上调）。 */
-  /* 余量归 Skill 名称列（唯一文本列）：占比列上限 150px，不再吃光一行宽度的四分之一。
-     七列固定上限合计 692 + 7×10 间隙 = 762，996px 卡里名称列拿 ~206px。 */
+  /* 2026-12-01 宽屏白洞收口：Skill 名是唯一文本列，给上限 320px；
+     剩余宽度全部交给末列占比（progress track 是量表，越宽越好读），
+     不再让名称列用 1fr 吃满、把数字推到远离名称的右缘。 */
   grid-template-columns:
-    minmax(130px, 1fr)
+    minmax(120px, 320px)
     minmax(70px, 88px)
     minmax(70px, 100px)
     minmax(56px, 78px)
@@ -915,7 +913,7 @@ const trendCols = computed(() => trend.value.map((d) => ({
     /* 成本表头「预估成本 (USD)」单行放下（下限 86px）：70px 时表头折成两行，
        与同行其它单行表头高低不齐 */
     minmax(86px, 104px)
-    minmax(105px, 150px);
+    minmax(105px, 1fr);
   align-items: center;
   gap: 10px;
 }

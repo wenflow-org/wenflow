@@ -4,7 +4,7 @@
 
     <main class="state__main">
       <!-- 页头：2026-11-30 走查撤掉右上角三合一 KPI 胶囊——
-           连续天数/本周分钟在学习台「本周节奏」已有，已掌握知识点就在本页掌握分布；
+           连续天数/近 7 天分钟在学习台「近 7 天节奏」已有，已掌握知识点就在本页掌握分布；
            重复展示只会让页头头重脚轻。页头只留页名，页面聚焦趋势 + 建议 + 复习与掌握。 -->
       <header class="state__head">
         <div>
@@ -74,7 +74,7 @@
               <div v-if="showRangeSeg && hasAnyLoad" class="band__extra">
                 <!-- role+aria-pressed（2026-09-27 a11y）：纯视觉的选中底色读屏听不出，与图谱页层级分段同口径 -->
                 <div class="seg" role="group" aria-label="趋势时间窗口">
-                  <button type="button" class="seg__item" :class="{ 'seg__item--on': effectiveRange === 7 }" :aria-pressed="effectiveRange === 7" @click="setRange(7)">近 7 天</button>
+                  <button type="button" class="seg__item" :class="{ 'seg__item--on': effectiveRange === RECENT_WINDOW_DAYS }" :aria-pressed="effectiveRange === RECENT_WINDOW_DAYS" @click="setRange(RECENT_WINDOW_DAYS)">{{ RECENT_WINDOW_LABEL }}</button>
                   <button type="button" class="seg__item" :class="{ 'seg__item--on': effectiveRange === 30 }" :aria-pressed="effectiveRange === 30" @click="setRange(30)">近 30 天</button>
                   <button v-if="historyDays > 42" type="button" class="seg__item" :class="{ 'seg__item--on': effectiveRange === 90 }" :aria-pressed="effectiveRange === 90" @click="setRange(90)">近 90 天</button>
                 </div>
@@ -89,7 +89,7 @@
             <!-- 空态（无任何学习状态数据）：不渲染「当前状态四项」与图例——它们是为一张还没画出来的图
                  准备的注脚，先摆出来只会让人以为下面有图（2026-10-15 走查）。空态只留一块说明。
                  当前状态四项（原体检卡 vitals：整体状态主指标 + 学习压力/学习负荷/疲劳程度）：
-                 原型该屏只认三张 KPI 卡（连续天数/本周分钟/已掌握知识点），这四项不删、
+                 原型该屏只认三张 KPI 卡（连续天数/近 7 天分钟/已掌握知识点），这四项不删、
                  降级为趋势卡内的状态 meta 行——图里画的就是这四个指标，放这里口径自洽 -->
             <!-- 当前状态四项（2026-11-05 屏效比「指标即图例」）：原「主指标 + 行内条」加下方
                  独立图例行，同一组指标名在一张卡里出现两遍；现改为 2×2 网格，图例圆点直接
@@ -584,8 +584,10 @@ import AiContentNote from '@/components/AiContentNote.vue';
 import V2Footer from './V2Footer.vue';
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue';
 import V2ResultState from '@/components/ui/V2ResultState.vue';
-import { localDateKey, localDateKeyFromIso } from '@/utils/date';
+import { localDateKeyFromIso } from '@/utils/date';
+import { RECENT_WINDOW_DAYS, RECENT_WINDOW_LABEL, recentDays } from '@/utils/recentWindow';
 import { computeStreakDays } from './streak';
+import { LEARNING_SESSION_LIMIT, calendarSessionParams } from './sessionWindow';
 import { unwrap, unwrapArray } from './unwrap';
 
 type MetricKey = 'lsb' | 'lss' | 'ktl' | 'lf';
@@ -672,7 +674,7 @@ const trendError = ref(false);
    用户点过切换器后就固定住不再自动跳。
    2026-11-11：窗口写进 ?days=，刷新/收藏/分享后仍是用户选的那一档；
    rangeChoice 的初始值因此优先读 URL，读不到才走「跟随历史」的默认。 */
-const VALID_RANGES = [7, 30, 90] as const;
+const VALID_RANGES = [RECENT_WINDOW_DAYS, 30, 90] as const;
 type RangeDays = typeof VALID_RANGES[number];
 function parseRangeQuery(raw: unknown): RangeDays | null {
   const v = Number(Array.isArray(raw) ? raw[0] : raw);
@@ -828,7 +830,6 @@ function zoneOfDay(ktl: number | null, lf: number | null, lsb: number | null, ma
    旧版给今天右侧留 2 天「余量」，x 轴因此画出未来日期的空槽（11/06、11/07 实证），
    回看型标题「近 N 天」把两天没有曲线/柱的未来也算进跨度，读起来像数据丢了。
    右缘留白交给 SVG 自身 chartPad 承担，不再用未来的日期格子凑。 */
-const RIGHT_MARGIN = 0;
 
 const earliestDataOffset = computed(() => {
   let earliest = 0;
@@ -870,7 +871,7 @@ const windowStartOffset = computed(() => {
      「横轴已按实际范围收紧」提示，避免把收紧后的横轴误读成窗口选错。 */
   const buffer = rangeChoice.value === null ? 2 : 0;
   const base = Math.min(effectiveRange.value - 1, earliestDataOffset.value + buffer);
-  return Math.max(base, 6);
+  return Math.max(base, RECENT_WINDOW_DAYS - 1);
 });
 
 /** 用户选了长窗口、但实际观测不足以铺满时的提示（只对显式 30/90 出现） */
@@ -884,20 +885,18 @@ const series = computed<Array<Omit<TrendPoint, 'x' | 'ky' | 'ly' | 'sy' | 'bx' |
   const loadMap = new Map(dailyLoad.value.map((d) => [d.date, d.minutes]));
   const trendMap = new Map(stateTrends.value.map((t) => [t.date, t]));
   const days: Array<Omit<TrendPoint, 'x' | 'ky' | 'ly' | 'sy' | 'bx' | 'by' | 'bh'>> = [];
-  for (let i = windowStartOffset.value; i >= -RIGHT_MARGIN; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const t = trendMap.get(key) ?? null;
+  for (const day of recentDays(effectiveRange.value)) {
+    if (day.offset > windowStartOffset.value) continue;
+    const t = trendMap.get(day.date) ?? null;
     const lsb = t?.lsb ?? null;
     days.push({
-      date: key,
-      label: `${d.getMonth() + 1}月${d.getDate()}日`,
+      date: day.date,
+      label: day.label,
       ktl: t?.ktl ?? null,
       lf: t?.lf ?? null,
       lsb,
       mature: t?.mature,
-      minutes: loadMap.get(key) ?? 0,
+      minutes: loadMap.get(day.date) ?? 0,
       zone: zoneOfDay(t?.ktl ?? null, t?.lf ?? null, lsb, t?.mature)
     });
   }
@@ -1165,9 +1164,10 @@ function moveHover(dir: -1 | 1) {
   moveHoverTo(base + dir);
 }
 
-/** 时长背景柱（仅展示不参与状态计算）：与 42/90 窗口无关，进页拉一次即可——
- *  切窗口只重拉 trends，省一次 500 条全量请求（2026-09-27 从 loadTrends 拆出） */
-const SESSIONS_LIMIT = 500;
+/** 时长背景柱（仅展示不参与状态计算）：与 42/90 趋势窗口无关，进页拉一次即可——
+ *  切窗口只重拉 trends，省一次 500 条全量请求（2026-09-27 从 loadTrends 拆出）。
+ *  窗口与学习台/个人中心同源：最近 500 条，不另加日期窗（2026-12-01 P2）。 */
+const SESSIONS_LIMIT = LEARNING_SESSION_LIMIT;
 const sessionsTruncated = ref(false);
 /* KPI 依赖会话汇总：成功与失败都要把 loading 收掉——失败显示「—」，不拿 0 冒充「没学过」 */
 const sessionsLoaded = ref(false);
@@ -1177,7 +1177,7 @@ async function loadSessions() {
   try {
     // fields=calendar：只做「日期 × 时长」聚合，不需要课堂消息/教学状态
     const sessionRes = await request.get('/users/me/sessions', {
-      params: { limit: SESSIONS_LIMIT, fields: 'calendar' }
+      params: calendarSessionParams()
     });
     const list = unwrapArray(sessionRes);
     // 正好顶到上限 → 大概率被截断，图上给出口径说明（见模板 ff-trunc）
@@ -1198,12 +1198,13 @@ async function loadSessions() {
   }
 }
 
-/* ---------- 顶部三张 KPI（原型 wf-kpis 三等权卡：连续天数 / 本周分钟 / 已掌握知识点） ----------
+/* ---------- 顶部三张 KPI（原型 wf-kpis 三等权卡：连续天数 / 近 7 天分钟 / 已掌握知识点） ----------
    三张卡全部由本页已有数据推导，不新增后端接口：
    · 连续天数 = /users/me/sessions 按天汇总后走全站唯一口径 computeStreakDays
      （views/v2/streak.ts，P1-1 2026-10-04：学习台/账户页的 users.streakDays 库字段
      快照已统一到本算法，三页同源不再跨页打架）；
-   · 本周分钟 = 同一份按天汇总里「本周一 ~ 今天」的分钟和（与学习台「本周条」同口径）；
+   · 近 7 天分钟 = 同一份按天汇总里「含今天的前 7 个本地日」的分钟和
+     （与学习台「近 7 天条」、运营看板同走 utils/recentWindow.ts）；
    · 已掌握知识点 = /learning/concept-graph 里 stability=stable 的节点数（与个人中心 KPI 同源）。 */
 const minutesByDate = computed(() => {
   const map = new Map<string, number>();
@@ -1216,16 +1217,12 @@ const kpiStreak = computed<number | null>(() => {
   return computeStreakDays(minutesByDate.value);
 });
 
-const kpiWeekMinutes = computed<number | null>(() => {
+const kpiRecentMinutes = computed<number | null>(() => {
   if (!sessionsOk.value) return null;
-  const now = new Date();
-  const monday = new Date(now);
-  monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
-  const start = localDateKey(monday);
-  const end = localDateKey(now);
+  const windowDates = new Set(recentDays(RECENT_WINDOW_DAYS).map((d) => d.date));
   let sum = 0;
   for (const d of dailyLoad.value) {
-    if (d.date >= start && d.date <= end) sum += d.minutes;
+    if (windowDates.has(d.date)) sum += d.minutes;
   }
   return sum;
 });
@@ -1298,7 +1295,7 @@ const kpiLoading = computed(() => !sessionsLoaded.value || !masteryLoaded.value)
    否则「KPI 全 0」的新用户也会看到「你已投入时间、有点疲劳」这类派生文案。 */
 const hasKpiData = computed(
   () => sessionsOk.value && masteryOk.value
-    && ((kpiStreak.value ?? 0) > 0 || (kpiWeekMinutes.value ?? 0) > 0 || (kpiMastered.value ?? 0) > 0)
+    && ((kpiStreak.value ?? 0) > 0 || (kpiRecentMinutes.value ?? 0) > 0 || (kpiMastered.value ?? 0) > 0)
 );
 /* 只有读取成功后才判断全空；任一个来源有记录就保留各区块。 */
 const hasStateRecords = computed(() =>
@@ -1948,7 +1945,7 @@ function loadGuidance() {
 .state__head p { margin: 3px 0 0; font-size: 13px; color: var(--muted); }
 .kicker { font-size: 12px; font-weight: 800; letter-spacing: .06em; color: var(--blue-deep); }
 
-/* 原页头三合一 KPI 胶囊（连续天数 / 本周分钟 / 已掌握知识点）已删除：
+/* 原页头三合一 KPI 胶囊（连续天数 / 近 7 天分钟 / 已掌握知识点）已删除：
    2026-11-30 走查确认三个数字都在别处有唯一出处，页头不再重复。 */
 
 .card {
@@ -1964,7 +1961,7 @@ function loadGuidance() {
    删除后由全局统一定档，本页只留自己的变体（如 .proposal__foot 的定宽比例）。 */
 
 /* ---------- 状态四项 meta（原体检卡 vitals 的去向） ----------
-   原型该屏只认三张 KPI 卡（连续天数 / 本周分钟 / 已掌握知识点），原 1.25fr+3×1fr 的体检卡撤掉：
+   原型该屏只认三张 KPI 卡（连续天数 / 近 7 天分钟 / 已掌握知识点），原 1.25fr+3×1fr 的体检卡撤掉：
    整体状态 / 学习压力 / 学习负荷 / 疲劳程度不删，降级成趋势卡内的单行状态条（卡内 meta）——
    图里画的就是这四个指标，放这张卡里口径自洽；分档胶囊与失败态沿用原 .metric__note 语言。 */
 /* ---------- 状态四项（原体检卡 vitals，2026-11-05 改 2×2 网格 + 图例圆点内联） ----------

@@ -33,6 +33,7 @@ import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
+import { auditPages } from './lib/audit-route-matrix.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..');
@@ -80,78 +81,14 @@ const USER_TOKEN = sign(
   'wenflow:user'
 );
 
-// ── 页面清单 ──
-const ADMIN_PAGES = [
-  ['overview', '/admin/overview'],
-  ['people-account', '/admin/people?tab=account'],
-  ['people-state', '/admin/people?tab=state'],
-  ['learner-state', '/admin/learner-state'],
-  ['teaching-sessions', '/admin/teaching-sessions'],
-  ['goal-conversations', '/admin/goal-conversations'],
-  ['learning-paths', '/admin/learning-paths'],
-  ['memory-review', '/admin/memory-review'],
-  ['virtual-learners', '/admin/virtual-learners'],
-  ['virtual-learner-cards', '/admin/virtual-learner-cards'],
-  ['orchestrator', '/admin/orchestrator'],
-  // 编排图四面板：?tab= 语义 = overview/journey/routing/governance（旧表用 ?tab=flow，
-  // 实测回落总览，于是 DataFlowGraph / FieldRoutingTable / DriftAuditPanel 从未被渲染审计）
-  ['orchestrator-journey', '/admin/orchestrator?tab=journey&stage=teaching'],
-  ['orchestrator-routing', '/admin/orchestrator?tab=routing&stage=teaching'],
-  ['orchestrator-governance', '/admin/orchestrator?tab=governance&stage=teaching'],
-  ['skills-run', '/admin/skills?tab=run'],
-  ['skills-model-routing', '/admin/skills?tab=model-routing'],
-  ['skills-health', '/admin/skills?tab=health'],
-  ['skills-drift', '/admin/skills?tab=drift'],
-  // Prompt 评估 2026-10-25 拆回独立页（侧栏 Skill 组）；旧 /admin/skills?tab=prompt-eval 由 Skills 页改投
-  ['prompt-eval', '/admin/prompt-eval?peTab=cases'],
-  ['prompt-workbench', '/admin/prompt-workbench'],
-  ['exec-logs', '/admin/execution-logs?tab=logs'],
-  ['exec-trace', '/admin/execution-logs?tab=trace'],
-  ['exec-cost', '/admin/execution-logs?tab=cost'],
-  ['audit-logs', '/admin/audit-logs'],
-  // api-config 真实页签 = connection/routing/runtime/security/overview/addons（旧表用 ?tab=model，
-  // 该键不存在，静默回落默认页签）；模型总览表在 ?tab=overview，不是 ?tab=registry
-  ['api-config-connection', '/admin/api-config?tab=connection'],
-  ['api-config-overview', '/admin/api-config?tab=overview'],
-  ['api-config-addons', '/admin/api-config?tab=addons'],
-  ['ops-center-tools', '/admin/ops-center?tab=tools'],
-  ['ops-center-export', '/admin/ops-center?tab=export'],
-  ['ops-center-security', '/admin/ops-center?tab=security'],
-  ['ops-hub-todo', '/admin/ops-hub?tab=todo'],
-  ['ops-hub-feedback', '/admin/ops-hub?tab=feedback'],
-  ['ops-hub-achievements', '/admin/ops-hub?tab=achievements'],
-  ['ops-hub-announce', '/admin/ops-hub?tab=announce'],
-  ['ops-hub-inapp', '/admin/ops-hub?tab=inapp'],
-  ['health-center', '/admin/health-center'],
-  ['token-cost', '/admin/token-cost'],
-  // 二级页必须带 ?view=&id=（旧表 skill-detail 用 /admin/skills/teaching-turn，那条路由是
-  // SkillDesignPage，量到的从来不是 SkillDetail；user-detail 用裸 /admin/people/，量的是列表页）
-  ['skill-detail', '/admin/skills?view=skill&id=teaching-turn'],
-  // SkillDesignPage 单列一条（审核 #137）：它与 skill-detail 是两个不同页面，
-  // 旧表用同一个 URL 混在一起，于是设计页的问题一直被记在详情页账上。
-  ['skill-design', '/admin/skills/teaching-turn'],
-  ['user-detail', `/admin/people?view=learner&id=${RICH_USER.id}`],
-  ['path-detail', `/admin/learning-paths?view=path&id=${RICH_USER.pathId}`],
-];
-
-const USER_PAGES = [
-  ['home', '/next'],
-  ['vision', '/next/vision'],
-  ['login', '/login'],
-  ['register', '/register'],
-  ['dashboard', '/dashboard'],
-  ['learning-paths', '/learning-paths'],
-  ['learning-state', '/learning-state'],
-  ['knowledge-map', '/knowledge-map'],
-  ['path-detail', `/learning-path/${RICH_USER.pathId}`],
-  ['learn', `/learn/${RICH_USER.taskId}`],
-  ['goal-conversation', '/goal-conversation'],
-  ['user-account', '/user/account'],
-  ['user-agent-logs', '/user/agent-logs'],
-  ['user-settings', '/user/settings'],
-  ['user-achievements', '/user/achievements'],
-  ['user-learning-history', '/user/learning-history'],
-];
+// ── 页面清单：scripts/audit-route-matrix.json（与 overnight / screenshot / admin 共用） ──
+const AUDIT_CONTEXT = {
+  learnerId: RICH_USER.id,
+  pathId: RICH_USER.pathId,
+  taskId: RICH_USER.taskId,
+};
+const ADMIN_PAGES = auditPages('admin', AUDIT_CONTEXT);
+const USER_PAGES = auditPages('user', AUDIT_CONTEXT);
 
 // ── 参数 ──
 const args = process.argv.slice(2);

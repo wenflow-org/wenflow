@@ -310,26 +310,37 @@
         </section>
 
         <!-- 学习路径（Path 页签 = 路径内容本体，2026-10-12 拍板）：独立路径详情页已退役，
-             路径内容（阶段全展开/任务弹层/治理动作）长在座舱这一页（PathJourneyPanel）。
-             页签 meta 仍按会话侧 pathStatus 给「难度 / 预计 / 里程碑数」速读。 -->
+             路径内容（阶段折叠/任务行/资料引用/治理动作）长在座舱这一页（PathJourneyPanel）。
+             卡头右缘只留「全部折叠」与治理动作；难度/体量/截止已收敛到右栏概览与目标页。 -->
         <section v-if="!isBlackbox && activeTab === 'path'" role="tabpanel" :id="`cp-tabpanel-path`" :aria-labelledby="`cp-tab-path`" class="mk-card">
           <div class="mk-card__head">
             <h3 class="mk-card__title">关联学习路径</h3>
             <!-- 右组只留面板治理动作（⋯）。路径难度/体量/截止已收敛到「目标」页：
                  难度 unknown 对运营没有信息量，体量与截止在目标确认方案里已有同源读数。 -->
             <span class="cp-path-head-right">
+              <span class="cp-path-tools" data-path-tools></span>
               <span v-if="hasPath && pathId" class="cp-path-acts" data-path-acts></span>
             </span>
           </div>
-          <div class="cp-cardbody">
-            <MkSkeleton v-if="!session" variant="rows" :count="2" :h="40" :radius="8" />
-            <template v-else>
-              <PathJourneyPanel v-if="hasPath && pathId" :path-id="pathId" :readonly="isRealMode" :task-sessions="taskSessionStates" @changed="loadPathStatus" />
-              <p v-if="!hasPath && pathStatusFailed" class="cp-degrade">路径状态获取失败 <button type="button" class="mk-link" @click="loadPathStatus">重试</button></p>
-              <p v-else-if="!hasPath && pathGenerationInProgress" class="cp-none">路径课程仍在生成，稍后自动刷新。</p>
-              <p v-else-if="!hasPath" class="cp-none">{{ pathEmptyHint }}</p>
-            </template>
+          <div v-if="!session" class="cp-cardbody">
+            <MkSkeleton variant="rows" :count="2" :h="40" :radius="8" />
           </div>
+          <template v-else>
+            <PathJourneyPanel
+              v-if="hasPath && pathId"
+              :path-id="pathId"
+              :readonly="isRealMode"
+              :task-sessions="taskSessionStates"
+              @changed="loadPathStatus"
+              @select-task="openPathLesson"
+              @open-material="openPathMaterial"
+            />
+            <div v-else class="cp-cardbody">
+              <p v-if="pathStatusFailed" class="cp-degrade">路径状态获取失败 <button type="button" class="mk-link" @click="loadPathStatus">重试</button></p>
+              <p v-else-if="pathGenerationInProgress" class="cp-none">路径课程仍在生成，稍后自动刷新。</p>
+              <p v-else class="cp-none">{{ pathEmptyHint }}</p>
+            </div>
+          </template>
         </section>
 
         <!-- Goal 对话 -->
@@ -405,13 +416,13 @@
 
               <!-- 其余时间口径压成一行次级信息，不丢数据也不和双格抢主位 -->
               <p
-                v-if="goalUnderstanding.timeDimensions?.objectiveScopeHours != null || goalUnderstanding.timeDimensions?.deadlineDate || goalUnderstanding.timeDimensions?.scopeAnchor || (goalUnderstanding.availableResources?.timeBudget && goalUnderstanding.availableResources?.timeHorizon) || pathDeadline.text"
+                v-if="goalUnderstanding.timeDimensions?.objectiveScopeHours != null || goalUnderstanding.timeDimensions?.deadlineDate || goalUnderstanding.timeDimensions?.scopeAnchor || (goalUnderstanding.availableResources?.timeBudget && goalUnderstanding.availableResources?.timeHorizon) || (pathDeadline.text && !goalUnderstanding.availableResources?.timeHorizon)"
                 class="cp-goal-panel__meta"
               >
                 <span v-if="goalUnderstanding.timeDimensions?.objectiveScopeHours != null">客观体量 {{ goalUnderstanding.timeDimensions.objectiveScopeHours }} 小时</span>
                 <span v-if="goalUnderstanding.availableResources?.timeBudget && goalUnderstanding.availableResources?.timeHorizon">时间预算 {{ goalUnderstanding.availableResources.timeBudget }}</span>
                 <span v-if="goalUnderstanding.timeDimensions?.deadlineDate">截止日 {{ goalUnderstanding.timeDimensions.deadlineDate }}</span>
-                <span v-else-if="pathDeadline.text">截止 目标对话原文「{{ pathDeadline.text }}」（无精确日期）</span>
+                <span v-else-if="pathDeadline.text && !goalUnderstanding.availableResources?.timeHorizon">截止 {{ pathDeadline.text }}</span>
                 <span v-if="goalUnderstanding.timeDimensions?.scopeAnchor">换算依据 {{ goalUnderstanding.timeDimensions.scopeAnchor }}</span>
               </p>
 
@@ -790,8 +801,8 @@
                     >
                       本节总结为降级版（未完整结束）
                     </p>
-                    <!-- 桌面双栏（2026-11-30）：左栏只读长文本，行宽压回舒适区；
-                         右栏只放可扫描的知识点掌握度，概念名与百分比/进度条同框。 -->
+                    <!-- 桌面双栏（2026-12-01）：左栏只读长文本；右栏放知识点掌握度与练习建议，
+                         两栏高度/密度持平，右缘不再留死白。 -->
                     <div class="cp-lesson-wrapup__grid">
                       <div class="cp-lesson-wrapup__col">
                         <!-- 主题摘要 / 学习评估（2026-10-12 走查）：门槛读这两个字段、卡身却从未渲染——
@@ -822,33 +833,27 @@
                             <li v-for="(t, i) in summaryLessonWrapup.keyTakeaways" :key="i">{{ t }}</li>
                           </ul>
                         </div>
-
-                        <!-- 练习建议 -->
-                        <div v-if="summaryLessonWrapup.practiceAdvice" class="cp-lesson-wrapup__section">
-                          <span class="cp-lesson-wrapup__section-title">练习建议</span>
-                          <p class="cp-lesson-wrapup__text">{{ summaryLessonWrapup.practiceAdvice }}</p>
-                        </div>
                       </div>
 
                       <aside class="cp-lesson-wrapup__col cp-lesson-wrapup__col--side">
-                        <!-- 知识点掌握 -->
+                        <!-- 知识点掌握：概念名居左，状态 / 120px 进度条 / 百分比贴右缘单行排，
+                             条不再整行铺开后在右栏留下大片死白 -->
                         <div v-if="summaryLessonWrapup.knowledgeItems.length" class="cp-lesson-wrapup__section">
                           <span class="cp-lesson-wrapup__section-title">知识点掌握</span>
-                          <div v-for="k in summaryLessonWrapup.knowledgeItems" :key="k.name" class="cp-lesson-wrapup__kp">
-                            <div class="cp-lesson-wrapup__kp-head">
-                              <span class="cp-lesson-wrapup__kp-name">{{ k.name }}</span>
-                              <span class="cp-lesson-wrapup__kp-meta">
-                                <span class="cp-lesson-wrapup__kp-status" :class="`is-${k.status}`">{{ KNOWLEDGE_STATUS_TEXT[k.status] || k.status }}</span>
-                                <!-- 进度数值与状态并列：状态词 + 百分比一起读，条只做辅助。 -->
-                                <span class="cp-lesson-wrapup__kp-val mono">{{ Math.round(k.progress || 0) }}%</span>
-                              </span>
-                            </div>
-                            <!-- 单值进度条走共享原语 .mk-minibar（原 .cp-lesson-wrapup__kp-bar 是它的逐字重写：
-                                 同 6px / 999px / --mk-minibar-bg，只是没挂原语类） -->
-                            <span class="mk-minibar"><i class="mk-minibar__fill" :data-tone="knowledgeBarTone(k.status)" :style="{ width: Math.min(100, Math.max(0, k.progress || 0)) + '%' }"></i></span>
+                          <div v-for="k in summaryLessonWrapup.knowledgeItems" :key="k.name" class="cp-lesson-wrapup__kp" :class="{ 'is-unverified': k.evidenceUnverified }">
+                            <span class="cp-lesson-wrapup__kp-name">{{ k.name }}</span>
                             <!-- #134：wrapup skill 未找到回链证据时打的标记，首次有读取方（此前全库零消费） -->
                             <span v-if="k.evidenceUnverified" class="cp-lesson-wrapup__kp-unverified" title="完成时未找到该点的课内回链证据，掌握结论未经核实">证据未核实</span>
+                            <span class="cp-lesson-wrapup__kp-status" :class="`is-${k.status}`">{{ KNOWLEDGE_STATUS_TEXT[k.status] || k.status }}</span>
+                            <span class="mk-minibar cp-lesson-wrapup__kp-bar"><i class="mk-minibar__fill" :data-tone="knowledgeBarTone(k.status)" :style="{ width: Math.min(100, Math.max(0, k.progress || 0)) + '%' }"></i></span>
+                            <span class="cp-lesson-wrapup__kp-val mono">{{ Math.round(k.progress || 0) }}%</span>
                           </div>
+                        </div>
+
+                        <!-- 练习建议：从长文本左栏挪到知识点下方，让右栏密度与左栏持平 -->
+                        <div v-if="summaryLessonWrapup.practiceAdvice" class="cp-lesson-wrapup__section">
+                          <span class="cp-lesson-wrapup__section-title">练习建议</span>
+                          <p class="cp-lesson-wrapup__text">{{ summaryLessonWrapup.practiceAdvice }}</p>
                         </div>
 
                         <!-- 困惑点 -->
@@ -1180,12 +1185,13 @@
          （单份可达 10 万字），全文点开才取。外壳走共享 .mk-modal 原语，开合四件套
          （Esc/遮罩/焦点陷阱/滚动锁）同 PathJourneyPanel 任务弹层。 -->
     <Teleport to="body">
-      <div v-if="materialView" ref="materialMaskRef" class="mk-modal">
-        <div ref="materialPanelRef" class="mk-modal__panel cp-matview" role="dialog" aria-modal="true" aria-label="资料全文">
+      <div v-if="materialView" ref="materialMaskRef" class="mk-modal" :class="{ 'cp-matview-mask--drawer': materialView.drawer }">
+        <div ref="materialPanelRef" class="mk-modal__panel cp-matview" :class="{ 'cp-matview--drawer': materialView.drawer }" role="dialog" aria-modal="true" aria-label="资料全文">
           <div class="mk-modal__head">
             <div class="cp-matview__head">
               <h2 class="mk-modal__title" :title="materialView.name">{{ materialView.name }}</h2>
-              <span class="cp-matview__meta mono">{{ materialView.sizeText }}</span>
+              <span v-if="materialView.sectionTitle" class="cp-matview__meta">命中章节：{{ materialView.sectionTitle }}</span>
+              <span v-if="materialView.sizeText" class="cp-matview__meta mono">{{ materialView.sizeText }}</span>
             </div>
             <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeMaterialView">✕</button>
           </div>
@@ -1728,6 +1734,17 @@ function selectStageTab(st: StageKey) {
     subPage.value = { ...subPage.value, stage: st }
   }
   syncStageQuery(st)
+}
+
+/** 路径任务行 → 学习页签：有课堂会话就选中该课（当前/历史走同一套），再切页签。 */
+function openPathLesson(taskId: string) {
+  const lesson = learnLessons.value.find((l) => l.taskId === taskId)
+  const teachingId = lesson?.teachingSessionId || ''
+  if (teachingId) {
+    if (teachingId === firstText(bindings.value.teachingSessionId)) showCurrentTeaching()
+    else showArchivedTeaching(teachingId)
+  }
+  selectStageTab('learning')
 }
 
 /* URL 阶段 ↔ 页签（刷新/深链/前进后退）：stage 合法就落该阶段；显式传了非法值（?stage=xxx）
@@ -3011,6 +3028,8 @@ const materialView = ref<{
   id: string
   name: string
   sizeText: string
+  sectionTitle: string
+  drawer: boolean
   loading: boolean
   error: string
   markdown: string
@@ -3021,10 +3040,23 @@ const materialPanelRef = ref<HTMLElement | null>(null)
 function closeMaterialView() {
   materialView.value = null
 }
-async function openMaterialView(m: RealMaterial) {
+async function openMaterialView(
+  m: { id: string; name: string; sizeText?: string },
+  opts: { drawer?: boolean; sectionTitle?: string | null } = {}
+) {
   const sid = sessionId.value
   if (!sid) return
-  materialView.value = { id: m.id, name: m.name, sizeText: m.sizeText, loading: true, error: '', markdown: '', truncated: false }
+  materialView.value = {
+    id: m.id,
+    name: m.name,
+    sizeText: m.sizeText || '',
+    sectionTitle: opts.sectionTitle || '',
+    drawer: opts.drawer === true,
+    loading: true,
+    error: '',
+    markdown: '',
+    truncated: false
+  }
   try {
     const res = await adminVirtualLearnersApi.getRealSessionMaterial(sid, m.id)
     if (materialView.value?.id !== m.id) return
@@ -3040,8 +3072,19 @@ async function openMaterialView(m: RealMaterial) {
 }
 function retryMaterialView() {
   const view = materialView.value
-  const m = view ? realMaterials.value.find((x) => x.id === view.id) : null
-  if (m) void openMaterialView(m)
+  if (!view) return
+  void openMaterialView(
+    { id: view.id, name: view.name, sizeText: view.sizeText },
+    { drawer: view.drawer, sectionTitle: view.sectionTitle }
+  )
+}
+/** 路径页资料/引用 → 右侧抽屉预览；资料 id 交给既有全文接口，不再单独维护一份取数。 */
+function openPathMaterial(payload: { id: string; name: string; sectionTitle?: string | null }) {
+  if (!payload.id) return
+  void openMaterialView(
+    { id: payload.id, name: payload.name, sizeText: '' },
+    { drawer: true, sectionTitle: payload.sectionTitle || '' }
+  )
 }
 /* 开合行为四件套：Esc/遮罩/焦点陷阱/滚动锁（同 PathJourneyPanel 任务弹层） */
 useOverlay(computed(() => !!materialView.value), materialPanelRef)
@@ -3969,6 +4012,8 @@ async function copyRawJson() {
 .cp-cardbody { padding: 12px 14px 16px; }
 /* 路径卡头右组：meta 与面板治理动作同排；面板 Teleport 进来的 ⋯ 就落在这里 */
 .cp-path-head-right { display: inline-flex; align-items: center; gap: 8px; }
+.cp-path-tools { display: inline-flex; align-items: center; }
+.cp-path-tools:empty { display: none; }
 .cp-path-acts { display: inline-flex; align-items: center; }
 
 /* .cp-loop 一族 2026-10-19 随「教学闭环定位」卡下线（用户走查「这不重复吗」→ 拍板删卡）：
@@ -4074,6 +4119,16 @@ async function copyRawJson() {
 
 /* ===== 资料全文弹层：宽面板读长文（共享 .mk-modal 外壳，只调宽度变量与正文排版） ===== */
 .cp-matview { --mk-modal-w: min(880px, 94vw); }
+/* 路径页资料预览走右侧抽屉：不打断阶段树/引用列表的上下文 */
+.cp-matview-mask--drawer { place-items: stretch end; padding: 0; }
+.cp-matview--drawer {
+  width: min(620px, 94vw);
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+  animation: mk-drawer-in var(--mk-dur) var(--mk-ease-out);
+}
 .cp-matview__head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .cp-matview__head .mk-modal__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-matview__meta { flex: none; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
@@ -4546,7 +4601,7 @@ async function copyRawJson() {
   margin-left: 0;
   max-width: 100%;
   flex-direction: row;
-  background: rgba(45, 212, 191, 0.08);
+  background: var(--mk-surface);
   border-left-color: var(--mk-teal);
 }
 .cp-learn-chat--review .cp-transcript__message.is-learner.is-real-learner .cp-msg__head { flex-direction: row; }
@@ -4785,7 +4840,7 @@ async function copyRawJson() {
 .cp-lesson-wrapup {
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-xl);
-  background: var(--mk-surface-2);
+  background: var(--mk-surface);
   overflow: hidden;
   margin-bottom: 10px;
 }
@@ -4802,7 +4857,7 @@ async function copyRawJson() {
 .cp-lesson-wrapup__badge {
   font-size: var(--mk-fs-body);
   font-weight: 800;
-  color: var(--mk-green);
+  color: var(--mk-ink);
 }
 .cp-lesson-wrapup__badge.is-degraded { color: var(--mk-amber); }
 .cp-lesson-wrapup.is-degraded .cp-lesson-wrapup__head {
@@ -4842,19 +4897,17 @@ async function copyRawJson() {
   display: grid;
   gap: 14px;
 }
-/* 桌面双栏：左读文字（行宽自然收在 1.5fr），右看掌握度（概念名与百分比同框）。 */
+/* 桌面双栏：左读长文本（1.35fr），右放知识点 + 练习建议（至少 380px）。
+   两栏都吃满卡宽，不再用 max-width 锁阅读区而在右缘留白。 */
 .cp-lesson-wrapup__grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
-  gap: 24px;
+  grid-template-columns: minmax(0, 1.35fr) minmax(380px, 1fr);
+  gap: 32px;
   align-items: stretch;
-  /* 4K 下仍把阅读区锁在约 1.5 个笔记本屏宽：继续拉满会把左栏正文重新拉成百字长行。 */
-  max-width: 1480px;
-  margin-inline: auto;
 }
 .cp-lesson-wrapup__col { display: grid; gap: 14px; min-width: 0; }
 .cp-lesson-wrapup__col--side {
-  padding-left: 20px;
+  padding-left: 24px;
   border-left: 1px solid var(--mk-line);
 }
 .cp-lesson-wrapup__section {
@@ -4890,37 +4943,42 @@ async function copyRawJson() {
   line-height: 1.5;
 }
 
-/* 知识点：名称 + 状态/百分比同一行、进度条整行铺在下方。
-   旧版名称 flex:1 把百分比和 80px 条甩到最右，宽屏中间隔出上千像素。 */
+/* 知识点：概念名居左，状态 / 120px 条 / 百分比贴右缘排成单行。
+   旧版条整行铺在名字下方，右栏宽 492px 时条只占 220px，右侧空出近三分之一屏。 */
 .cp-lesson-wrapup__kp {
-  display: grid;
-  gap: 6px;
-  padding: 8px 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 0;
 }
 .cp-lesson-wrapup__kp + .cp-lesson-wrapup__kp { border-top: 1px solid var(--mk-line); }
-.cp-lesson-wrapup__kp-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 8px;
-  min-width: 0;
+/* 带「证据未核实」的行比常规行多一枚 79px 徽标：宽屏（右栏 ≥446px）仍单行；
+   1536 等窄桌面若继续挤一行会把概念名压成 4 行，改概念名独占首行、徽标与读数排第二行。 */
+@media (max-width: 1700px) {
+  .cp-lesson-wrapup__kp.is-unverified { flex-wrap: wrap; row-gap: 6px; }
+  .cp-lesson-wrapup__kp.is-unverified > .cp-lesson-wrapup__kp-name { flex: 1 1 100%; }
 }
 .cp-lesson-wrapup__kp-name {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-width: 0;
   font-size: var(--mk-fs-micro);
   color: var(--mk-ink);
   font-weight: 600;
   line-height: 1.5;
 }
-.cp-lesson-wrapup__kp-meta { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .cp-lesson-wrapup__kp-val {
+  flex: none;
+  min-width: 36px;
+  text-align: right;
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
   font-variant-numeric: tabular-nums;
 }
-.cp-lesson-wrapup__kp .mk-minibar { width: 100%; max-width: 220px; }
+.cp-lesson-wrapup__kp-bar { flex: 0 0 120px; width: 120px; }
 .cp-lesson-wrapup__kp-status {
+  flex: none;
+  white-space: nowrap;
   font-size: var(--mk-fs-micro);
   font-weight: 700;
   padding: 1px 8px;
@@ -4930,6 +4988,8 @@ async function copyRawJson() {
 .cp-lesson-wrapup__kp-status.is-learning { background: var(--mk-blue-bg); color: var(--mk-blue-text); }
 .cp-lesson-wrapup__kp-status.is-review { background: var(--mk-amber-bg); color: var(--mk-amber); }
 .cp-lesson-wrapup__kp-unverified {
+  flex: none;
+  white-space: nowrap;
   font-size: var(--mk-fs-micro);
   padding: 1px 8px;
   border-radius: var(--mk-radius-xs);
@@ -5439,7 +5499,8 @@ html[data-theme='dark'] {
 .cp.mk-page--fill .cp-main > .mk-card > .pjp,
 .cp.mk-page--fill .cp-main > .mk-card > .cp-goal-grid,
 .cp.mk-page--fill .cp-main > .mk-card > .cp-wrapup-layout { flex: 1 1 auto; min-height: 0; }
-.cp.mk-page--fill .cp-main > .mk-card > .pjp { overflow-y: auto; }
+/* 路径页滚动发生在 PathJourneyPanel 的左/右两栏内部；卡片与 .pjp 本身不再滚动 */
+.cp.mk-page--fill .cp-main > .mk-card > .pjp { overflow: hidden; }
 
 /* 目标：左对话独立滚动，右方案栏随视口停住 */
 .cp.mk-page--fill .cp-goal-grid { overflow: hidden; }
@@ -5533,6 +5594,24 @@ html[data-theme='dark'] {
   .cp.mk-page--fill .cp-learn-rail { height: auto; overflow: visible; }
   .cp.mk-page--fill .cp-wrapup-tree,
   .cp.mk-page--fill .cp-wrapup-pane { height: auto; max-height: none; overflow: visible; }
+  /* 总结页 320px 左课表在窄屏必须落成单列：基础 .cp-wrapup-layout 写在旧 media 之后，
+     旧 media 的 1fr 被后写规则压回 320px + 1fr，正文只剩 25px。 */
+  .cp.mk-page--fill .cp-main > .mk-card > .cp-wrapup-layout { grid-template-columns: minmax(0, 1fr); }
+  .cp.mk-page--fill .cp-wrapup-tree {
+    height: auto;
+    max-height: 240px;
+    overflow-y: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--mk-line);
+  }
   .cp.mk-page--fill .cp-sidebar { height: auto; overflow: visible; }
+}
+
+@media (max-width: 640px) {
+  /* 手机上单行横排会把概念名压成 3 行：概念名独占首行，状态/条/百分比右排第二行 */
+  .cp-lesson-wrapup__kp { flex-wrap: wrap; row-gap: 6px; }
+  .cp-lesson-wrapup__kp-name { flex: 1 1 100%; }
+  .cp-lesson-wrapup__kp-status { margin-left: auto; }
+  .cp-lesson-wrapup__kp-bar { flex: 0 0 96px; width: 96px; }
 }
 </style>

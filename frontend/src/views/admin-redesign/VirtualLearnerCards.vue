@@ -127,7 +127,7 @@
         :description="indexError"
         action-text="重试"
         :action-busy="indexLoading"
-        @action="loadIndex"
+        @action="loadIndex()"
       />
       <!-- 池子被派空 ≠ 卡库是空的：卡片还在，只是都变成实例了 -->
       <!-- 判据用 wallCards（身份卡底册），不是 filtered：档位/关键词筛空是「没有命中的卡」，
@@ -161,7 +161,7 @@
           :class="{ 'mk-choice--on': selected.includes(c.profileId) }"
           role="button"
           tabindex="0"
-          :title="cardName(c)"
+          :title="cardTitle(c)"
           @click="openCard(c)"
           @keydown.enter.prevent="openCard(c)"
           @keydown.space.prevent="openCard(c)"
@@ -177,7 +177,7 @@
               <input
                 type="checkbox"
                 :checked="selected.includes(c.profileId)"
-                :aria-label="`选择 ${cardName(c)}`"
+                :aria-label="`选择 ${cardTitle(c)}`"
                 @change="togglePick(c.profileId)"
               />
             </label>
@@ -186,10 +186,22 @@
                  既没有区分度，又白吃 34px 横向宽度，把标题挤成两行半。
                  色彩区分改由卡脚的来源 / 档位徽标承担。 -->
             <strong class="vlc-card__name" :title="cardTitle(c)">{{ cardTitle(c) }}</strong>
+            <!-- 后台故事生成状态（2026-12-01）：卡已入库、故事还在跑时卡面不能只有一句空开场白。
+                 生成中/失败都是持久状态（profile.storyGeneration），刷新页面仍然成立。 -->
+            <span
+              v-if="c.storyGenerationStatus === 'generating'"
+              class="mk-badge mk-badge--info"
+              title="首个故事正在后台生成，完成后卡面会自动刷新"
+            >故事生成中…</span>
+            <span
+              v-else-if="c.storyGenerationStatus === 'failed'"
+              class="mk-badge mk-badge--bad"
+              :title="c.storyGenerationError || '故事生成失败，打开卡详情可以重试'"
+            >故事生成失败</span>
             <!-- 已派生标识（2026-10-31 三轮评审 P3）：派生实例归虚拟学习者列表，卡面只报数 -->
             <span v-if="(c.derivedCount || 0) > 0" class="mk-badge mk-badge--ok" title="该卡已派生出虚拟学习者实例（实例在虚拟学习者列表）">已派生 {{ c.derivedCount }}</span>
           </header>
-          <p v-if="showGoal(c)" class="vlc-card__goal" :title="c.goal">{{ c.goal }}</p>
+          <p v-if="showGoal(c)" class="vlc-card__goal" :title="goalText(c)">{{ goalText(c) }}</p>
           <!-- 首个任务标题（2026-10-27 密度收口）：目标是抽象的（「回本，或者至少别再亏」），
                真正会被开的那节课叫「亏了三万的那只基金」——创建时要勾的就是它，卡面直接给。
                整面墙都是一张一任务的卡时不再重复「1 个任务」，只留标题。
@@ -197,10 +209,10 @@
                name 又常是「想解决+目标」——三行同义复述；showGoal/showTask 去重。 -->
           <!-- 2026-11-04 修复：v-if 改成函数调用后丢失 firstTaskTitle 的 string|null 窄化，
                :title 需 string|undefined；空值兜底为 undefined（null 渲染为空，等价）。 -->
-          <p v-if="showTask(c)" class="vlc-card__task" :title="c.firstTaskTitle ?? undefined">
-            <span class="vlc-card__task-k">场景</span>{{ c.firstTaskTitle }}
+          <p v-if="showTask(c)" class="vlc-card__task" :title="firstTaskText(c) || undefined">
+            <span class="vlc-card__task-k">场景</span>{{ firstTaskText(c) }}
           </p>
-          <p v-if="c.opening" class="vlc-card__opening" :title="c.opening">{{ c.opening }}</p>
+          <p v-if="c.opening" class="vlc-card__opening" :title="openingText(c)">{{ openingText(c) }}</p>
           <!-- 底栏一行到底（2026-11-07 用户「标签一行、编号一行、按钮一行，三层台阶占高 56px」）：
                左 = 来源 + 标签 + 卡号 + 读数（有区分度的才印），右 = 卡的唯一动作。
                卡号只有自定义卡才有区分度，「builtin」这类占位值不上卡面（同 internal tag 判例）。 -->
@@ -257,7 +269,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { Plus } from 'lucide-vue-next'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
@@ -270,7 +282,8 @@ import Pagination from './Pagination.vue'
 import VirtualLearnerCreate from './VirtualLearnerCreate.vue'
 import CardDeriveDialog from './CardDeriveDialog.vue'
 import { cardDisplayTitle, shortCardKey, cardTier, compareTier, isWallHiddenTag, tierLabel, TIER_RE, knowledgeLevelText } from './cardDisplay'
-import { isInternalTag, isPlaceholderCardKey } from './cardTags'
+import { isInternalTag, isPlaceholderCardKey, tagDisplayText } from './cardTags'
+import { plainMathText } from './plainText'
 import { openSubPage } from './store'
 import { errMsg, liveRefreshSeq } from './live'
 import { adminVirtualLearnersApi } from '@/api/adminApi'
@@ -313,6 +326,9 @@ interface CardWallEntry {
   firstTaskTitle?: string | null
   /** 已派生实例数（2026-10-31 三轮评审 P3）：>0 时卡面标「已派生 N」，与从未用过的卡区分 */
   derivedCount?: number
+  /** 后台首个故事生成状态（2026-12-01）：入库秒回后由服务端异步生成 */
+  storyGenerationStatus?: 'idle' | 'generating' | 'failed'
+  storyGenerationError?: string | null
 }
 
 /* ===== 卡墙 ===== */
@@ -387,22 +403,71 @@ watch([filtered, pageSize], () => {
   if (page.value > max) page.value = max
 })
 
-async function loadIndex() {
-  indexLoading.value = true
-  indexError.value = ''
+/** 索引请求互斥：后台轮询与手动刷新不叠请求（先到的那个说了算）；
+ *  互斥期间又来了一次手动刷新（如建卡后「先回刷、再起故事任务、再回刷」），
+ *  在当前请求结束后补一次，避免第二次刷新被丢掉、卡墙错过 generating 状态。 */
+let indexFetching = false
+let pendingIndexRefresh = false
+/**
+ * 拉卡库索引。
+ * @param quiet 后台轮询：不切骨架、不清错误提示、失败也不弹 toast（避免 4s 一条错误刷屏）
+ */
+async function loadIndex(quiet = false) {
+  if (indexFetching) {
+    if (!quiet) pendingIndexRefresh = true
+    return
+  }
+  indexFetching = true
+  if (!quiet) {
+    indexLoading.value = true
+    indexError.value = ''
+  }
   try {
     const res = await adminVirtualLearnersApi.cardsIndex()
     const d = (res.data?.data ?? res.data) as { cards: CardWallEntry[]; summary: { total: number; builtin: number; custom: number; derived: number } }
     cards.value = d?.cards ?? []
     summary.value = d?.summary ?? null
   } catch (e) {
-    const msg = errMsg(e) || '卡库加载失败'
-    indexError.value = msg
-    toast.error(msg)
+    if (!quiet) {
+      const msg = errMsg(e) || '卡库加载失败'
+      indexError.value = msg
+      toast.error(msg)
+    }
   } finally {
-    indexLoading.value = false
+    indexFetching = false
+    if (!quiet) indexLoading.value = false
+    if (pendingIndexRefresh) {
+      pendingIndexRefresh = false
+      void loadIndex()
+    }
   }
 }
+
+/* ===== 后台故事生成态轮询（2026-12-01）=====
+   卡入库是秒回的，首个故事在服务端后台生成。卡墙上有任何一张卡处于 generating 时，
+   每 4s 静默回刷一次索引，故事落库后卡面开场白/场景自动出现、徽标自动消失；
+   没有生成中的卡就停表。轮询只在页面挂载期间存在，组件卸载即清理。 */
+const STORY_POLL_MS = 4000
+let storyPollTimer: ReturnType<typeof setInterval> | null = null
+const hasGeneratingStory = computed(() =>
+  cards.value.some((c) => c.storyGenerationStatus === 'generating')
+)
+function stopStoryPoll() {
+  if (!storyPollTimer) return
+  clearInterval(storyPollTimer)
+  storyPollTimer = null
+}
+function ensureStoryPoll() {
+  if (!hasGeneratingStory.value || storyPollTimer) return
+  storyPollTimer = setInterval(() => { void loadIndex(true) }, STORY_POLL_MS)
+}
+watch(hasGeneratingStory, (on) => {
+  if (on) ensureStoryPoll()
+  else stopStoryPoll()
+})
+onUnmounted(stopStoryPoll)
+/* 首次挂载拿到的索引里就可能已有 generating：ensure 在 load 之后由 watch 触发；
+   另外，若静默刷新期间状态收敛，watch 会停表。 */
 
 /** 点卡 → 卡详情二级页（?view=card&id=<profileId>；detailComponents 全局渲染，跨 scene 可用。
     2026-10-06 抽屉退役：详情/导入两个 mk-drawer 迁标准二级页 CardDetailPage/CardImportPage） */
@@ -514,9 +579,20 @@ function cardName(c: CardWallEntry): string {
   return c.name || c.cardKey || c.email || '未命名卡'
 }
 /** 卡面标题（2026-11-07）：name 常是「想解决 + 目标」，goal 是「领域：具体场景」——
-  两者取信息更全的一条，避免上下两行同一句话印两遍。 */
+  两者取信息更全的一条，避免上下两行同一句话印两遍。
+  2026-12-01：先做 LaTeX 纯文本化——卡文档里 `$lg p-h$` / `$phi$` 这类源码会裸露在标题上。 */
 function cardTitle(c: CardWallEntry): string {
-  return cardDisplayTitle(cardName(c), c.goal || '')
+  return cardDisplayTitle(plainMathText(cardName(c)), plainMathText(c.goal || ''))
+}
+/** 卡面正文三行（目标/场景/开场白）统一走纯文本化，模板与 show* 判定用同一份值 */
+function goalText(c: CardWallEntry): string {
+  return plainMathText(c.goal || '')
+}
+function openingText(c: CardWallEntry): string {
+  return plainMathText(c.opening || '')
+}
+function firstTaskText(c: CardWallEntry): string {
+  return plainMathText(c.firstTaskTitle || '')
 }
 function sourceText(c: Pick<CardWallEntry, 'preset' | 'sourceKind'>): string {
   if (c.preset) return '预置'
@@ -542,23 +618,11 @@ function levelText(level: string): string {
 
 /**
  * 卡面标签（2026-10-24 用户「preset:… 是无意义信息，要加就换点数据」）：
- * 预置卡 tags 里的 sourceType / goalType 是英文枚举，转成运营看得懂的中文短标签；
+ * 预置卡 tags 里的 sourceType / goalType 是英文枚举，转成运营看得懂的中文短标签
+ * （词表单源在 cardTags.tagDisplayText，与卡详情页共用）；
  * preset: / hash: / builtin / vN / in_scope 属于内部标记，一律不上卡面。
  * 自定义卡上的其它标签按原样显示（最多两枚），不编造没有的数据。
  */
-const SOURCE_TAG_LABELS: Record<string, string> = {
-  study: '学习',
-  work: '工作',
-  life: '生活',
-  self_management: '自我管理'
-}
-const GOAL_TAG_LABELS: Record<string, string> = {
-  exam_prep: '考试备战',
-  foundation_building: '打基础',
-  project_based: '项目实战',
-  problem_driven: '问题驱动',
-  interest_exploration: '兴趣探索'
-}
 interface WallTag {
   text: string
   title?: string
@@ -571,7 +635,7 @@ function wallTags(c: CardWallEntry): WallTag[] {
     // 档位码（A–E / F1–F5B）单独一档：码本身没有语义，印成「F5B · 分诊负样本」
     const tier = String(tag).trim()
     const isTier = TIER_RE.test(tier)
-    const text = isTier ? tierLabel(tier) : (SOURCE_TAG_LABELS[tag] || GOAL_TAG_LABELS[tag] || tag)
+    const text = isTier ? tierLabel(tier) : tagDisplayText(tag)
     if (!out.some((x) => x.text === text)) out.push({ text, title: isTier ? `卡库档位：${tierLabel(tier)}` : undefined })
     if (out.length === 2) break
   }
@@ -584,6 +648,9 @@ function showCardKey(c: CardWallEntry): boolean {
   const key = (c.cardKey || '').trim()
   if (!key) return false
   if (isPlaceholderCardKey(key)) return false
+  // 卡号位不该出现 preset:… / hash:… 这类内部串（2026-12-01：旧卡把内部标记写进 cardKey 时，
+  // 长串会横穿卡脚把相邻卡盖住）
+  if (isInternalTag(key)) return false
   if (key === c.profileId || key === c.userId) return false
   const wall = cards.value
   return !(wall.length > 1 && wall.every((x) => (x.cardKey || '').trim() === key))
@@ -607,17 +674,17 @@ function normText(s: string): string {
 }
 /** 目标行：卡名里已含目标（如「想解决」+goal）时不重复印 */
 function showGoal(c: CardWallEntry): boolean {
-  const g = normText(c.goal || '')
+  const g = normText(goalText(c))
   if (!g) return false
   return !normText(cardTitle(c)).includes(g)
 }
 /** 任务行：与卡名 / 目标行同值（story.title 恒等于 goalSeed.domain）时不再复述 */
 function showTask(c: CardWallEntry): boolean {
-  const t = normText(c.firstTaskTitle || '')
+  const t = normText(firstTaskText(c))
   if (!t) return false
   const n = normText(cardTitle(c))
   if (t === n || n.includes(t)) return false
-  const g = normText(c.goal || '')
+  const g = normText(goalText(c))
   return !(g && (t === g || g.includes(t) || t.includes(g)))
 }
 

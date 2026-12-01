@@ -1,8 +1,7 @@
 /**
  * 虚拟学习者概览的针对性调整（2026-10-24 用户「概览也要针对性的优化调整一下」）：
- *  1. 零运行画像：五环不再全绿（此前 toneOf 全部落 done），只有入口环 active、其余虚线待办，
- *     卡头标「尚未运行」；
- *  2. 零运行画像：四读数全 0 不冒充「取样过」，按无读数渲染空态；
+ *  1. 零运行画像：五环全部中性待办（2026-12-01 起不再点亮入口环），卡头不重复状态；
+ *  2. 零运行画像：四读数全 0 不冒充「取样过」，按单行紧凑空态渲染；
  *  3. 概览新增「最近运行」卡（故事 / 终态 / 任务 / 回合 / 时长），运行次数不再在画像 kv 里复读。
  * 数据来源：详情接口 sessions + 绑定账号学习者模型 dynamicState.lessonMetrics。
  */
@@ -73,16 +72,18 @@ describe('VirtualProfile 概览 · 零运行画像', () => {
     expect(w.findAll('.lsm__row')).toHaveLength(0)
     const lesson = w.findAllComponents(MkEmptyState).find((c) => c.props('title') === '暂无学习状态读数')
     expect(lesson, '全 0 读数应渲染空态').toBeTruthy()
-    expect(lesson!.props('description')).toContain('还没有运行过课程')
+    // 2026-12-01：空态收成单行（compact + --line），不再带整段说明撑高卡片
+    expect(lesson!.props('compact')).toBe(true)
+    expect(lesson!.props('description')).toBe('')
     w.unmount()
   })
 
-  it('五环只有入口环 active，其余虚线待办，卡头标「尚未运行」', async () => {
+  it('零运行：五环全部中性待办，不再误点亮入口环，也不再重复「尚未运行」', async () => {
     const w = await mountOverview()
-    expect(w.findAll('.loop__step--active')).toHaveLength(1)
-    expect(w.findAll('.loop__step--idle')).toHaveLength(4)
+    expect(w.findAll('.loop__step--active')).toHaveLength(0)
+    expect(w.findAll('.loop__step--idle')).toHaveLength(5)
     expect(w.findAll('.loop__step--done')).toHaveLength(0)
-    expect(w.text()).toContain('尚未运行')
+    expect(w.text()).not.toContain('尚未运行')
     const empties = w.findAllComponents(MkEmptyState).map((c) => c.props('title'))
     expect(empties).toContain('暂无运行记录')
     w.unmount()

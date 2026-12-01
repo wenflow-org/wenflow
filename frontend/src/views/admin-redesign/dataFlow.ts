@@ -274,8 +274,11 @@ export function buildStageFlow(
     exit.push(c)
     if (!exitTo) exitTo = { stageId: cross, stageName: stageNames[cross] || STAGE_LABELS[cross] || cross }
   }
-  // 链尾阶段：桥接 agent 只吸收不转交（累积进学习者状态），「出口闸口」标签改为「链尾累积」
+  // 链尾阶段：桥接 agent 只吸收不转交（累积进学习者状态）——右侧仍给一个出口节点，
+  // 说明「数据到这里写回状态库」，不再让画布右半边空着。
   if (!exitTo) {
+    const stateChips = bridgeChips.filter((c) => c.accumulate || c.persistKey)
+    if (stateChips.length) exit.push(...stateChips)
     for (const c of allRoutings) {
       for (const t of c.toTags) {
         if (t.kind === 'bridge') t.label = '累积到学习者状态'

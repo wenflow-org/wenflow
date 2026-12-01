@@ -128,6 +128,55 @@ describe('生成故事弹窗', () => {
     w.unmount()
   })
 
+  /* 2026-12-01 走查 Bug：点「运行」后筛选胶囊整排消失、标题变「故事池 · 0」、
+     又出现「当前筛选无匹配」——筛选行被 displayStories（筛选结果）而不是池总数控制。
+     锁住：筛到 0 时筛选条仍在、标题仍是池总数、空提示是一行内联并能复位。 */
+  it('筛选命中 0 时：筛选条不消失，标题仍显示池总数，内联提示可复位', async () => {
+    const w = await mountStories()
+    const filterRow = w.find('.vp-filters')
+    expect(filterRow.exists()).toBe(true)
+
+    const runningPill = filterRow.findAll('button').find((b) => b.text().startsWith('进行中'))
+    expect(runningPill, '缺少「进行中」筛选胶囊').toBeTruthy()
+    await runningPill!.trigger('click')
+    await nextTick()
+
+    expect(w.findAll('.vp-story')).toHaveLength(0)
+    // 筛选条还在：用户可以切回「全部」
+    expect(w.find('.vp-filters').exists()).toBe(true)
+    expect(w.find('.vp-filters').text()).toContain('全部')
+    // 标题读池总数，不读筛选结果
+    const title = w.findAll('.mk-card__title').find((t) => t.text().startsWith('故事池'))
+    expect(title!.text()).toContain('故事池 · 2')
+    // 一行内联提示 + 复位链接（不是图标居中的块级空态）
+    const empty = w.find('.vp-filter-empty')
+    expect(empty.exists()).toBe(true)
+    expect(empty.text()).toContain('当前筛选无匹配')
+    await empty.find('button').trigger('click')
+    await nextTick()
+    expect(w.findAll('.vp-story')).toHaveLength(2)
+    w.unmount()
+  })
+
+  /* 2026-12-01 根因补齐：新会话在 goal/path 阶段 status=created，仍属于「在跑」。
+     此前「进行中」只认 status=running，点完运行再筛「进行中」立刻变成 0 条。 */
+  it('created 阶段的新会话算「进行中」：计数 1、筛选后仍在列表里', async () => {
+    h.stories = [{
+      storyId: 's1',
+      storyTitle: '刚启动的故事',
+      status: 'pending',
+      latestRun: { sessionId: 'sess-created', status: 'created', currentStage: 'goal' },
+    }]
+    const w = await mountStories()
+    const runningPill = w.find('.vp-filters').findAll('button').find((b) => b.text().startsWith('进行中'))
+    expect(runningPill!.text()).toContain('1')
+    await runningPill!.trigger('click')
+    await nextTick()
+    expect(w.findAll('.vp-story')).toHaveLength(1)
+    expect(w.find('.vp-filter-empty').exists()).toBe(false)
+    w.unmount()
+  })
+
   it('默认「通用 / 1 个」，可切传统学生、填方向、选 2 个后依次生成', async () => {
     const w = await mountStories()
     await buttonByText(w, '生成故事').trigger('click')

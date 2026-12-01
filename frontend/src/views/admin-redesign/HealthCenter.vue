@@ -1,11 +1,29 @@
 <template>
   <div class="mk-page">
     <!-- 页头只留页名 + 报告新鲜度（轮询页不放刷新钮，强制复检走失败态重试与修复后 refresh(true)） -->
-    <MkPageHead title="健康中心">
+    <AdminPageHeader title="健康中心">
       <template #actions>
         <span v-if="refreshNote" class="hc-refresh-note" role="status" :title="refreshNoteTitle">{{ refreshNote }}</span>
       </template>
-    </MkPageHead>
+    </AdminPageHeader>
+
+    <!-- 运行时降级的原始来源（source/category × 次数）默认不进列表：
+         列表只留人话摘要，开发排查时再点开这张抽屉逐字核对。 -->
+    <AdminDetailDrawer
+      v-if="rawDetailItem"
+      id="hc-raw-detail-drawer"
+      title="降级事件原始来源"
+      aria-label="降级事件原始来源"
+      @close="rawDetailItem = null"
+    >
+      <p class="mk-card__note">来源 / 类别 × 次数（原始记录）</p>
+      <ul class="hc-raw-list">
+        <li v-for="(line, i) in rawDetailItem.detail" :key="i" class="mono-id">{{ line }}</li>
+      </ul>
+      <template #footer>
+        <button type="button" class="mk-btn mk-btn--ghost mk-btn--sm" @click="rawDetailItem = null">关闭</button>
+      </template>
+    </AdminDetailDrawer>
 
     <MkEmptyState
       v-if="failed && !displayReport"
@@ -23,12 +41,12 @@
          「健康报告检测中…」说明由页头注记承担），内容区用共享 MkSkeleton 版式占位，避免数秒空白。
          版式与真实内容一致：KPI 行 + 健康检查卡（原首块是引导卡骨架，随引导卡一并撤除） -->
     <div v-else-if="loading && !displayReport" class="hc-skel" aria-hidden="true">
-      <div class="mk-kpi-grid">
+      <AdminKpiStrip label="健康概要（加载中）">
         <div v-for="i in 4" :key="i" class="mk-kpi hc-skel__kpi">
           <MkSkeleton w="48%" :h="12" />
           <MkSkeleton w="64%" :h="26" :radius="8" />
         </div>
-      </div>
+      </AdminKpiStrip>
       <section class="mk-card">
         <div class="mk-card__head"><MkSkeleton w="140" :h="14" /></div>
         <MkSkeleton class="hc-skel__rows" variant="rows" :count="7" :h="22" :radius="8" />
@@ -48,7 +66,7 @@
            下面删掉 kpi 前的引导卡后，概要 KPI 上移到首屏。 -->
 
       <!-- 概要 KPI（共享 MkKpi：标签 + 需处理数，0 = 好；点击落到具体项） -->
-      <div class="mk-kpi-grid">
+      <AdminKpiStrip label="健康概要">
         <MkKpi
           label="检查异常"
           :value="healthAbnormal"
@@ -81,7 +99,7 @@
           :title="completionCardTitle"
           @click="goReconUnmet"
         />
-      </div>
+      </AdminKpiStrip>
 
       <!-- 四域页签（2026-10-04 用户拍板：区块平铺改页签）——与概要 KPI 四卡一一对应：
            卡=各域「需处理数」裁决且常驻页首（不因切页签消失，规避 2026-09-29 tab 时代
@@ -202,6 +220,12 @@
                       :title="isTechnicalDetail(d) ? d : undefined"
                     >{{ d }}</p>
                     <p v-if="detailTruncated(item)" class="hc-check__detail-more">{{ detailMoreText(item) }}</p>
+                    <button
+                      v-if="item.id === 'runtime-degradation'"
+                      type="button"
+                      class="mk-link hc-check__raw"
+                      @click="rawDetailItem = item"
+                    >查看原始来源</button>
                   </div>
                 </div>
               </div>
@@ -210,10 +234,10 @@
       </section>
 
       <!-- 事件投递失败处置（2026-11-11 从「系统设置 → 运维工具」并回健康中心）：
-           这页只剩一张死信表，却独占一个设置页签，健康时永远是绿卡；它本质是运行时故障的
-           处置入口，与上面的检查项同域。运营中心待办与检查行的入口都落到这里。
-           健康态只占一行摘要；有积压才展开清单与重发动作。 -->
-      <ServerToolsPanel id="hc-outbox" />
+           2026-12-01 去重：上方「检查明细 → 事件投递死信」已经给出 0 正常，
+           健康时不再重复一张「事件投递 / 没有投递失败的事件」底卡。
+           只有死信数 > 0 时才挂处置面板；列表位置不变，异常出现即就位。 -->
+      <ServerToolsPanel v-if="outboxDeadCount > 0" id="hc-outbox" />
       </div>
 
       <!-- 技能核查 + 完成度：完成度即对账 completion 列的汇总，与对账表同页 -->
@@ -250,7 +274,10 @@ import { EXTRA_CAPABILITY_SKILLS } from './capabilityCatalog'
 import MkKpi from '@/components/mk/MkKpi.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkSkeleton from '@/components/mk/MkSkeleton.vue'
-import MkPageHead from '@/components/mk/MkPageHead.vue'
+import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminKpiStrip from '@/components/admin/AdminKpiStrip.vue'
+import AdminDetailDrawer from '@/components/admin/AdminDetailDrawer.vue'
+import { useEscape } from './useEscape'
 import SkillReconciliation from './SkillReconciliation.vue'
 import ServerToolsPanel from './ServerToolsPanel.vue'
 
@@ -449,8 +476,15 @@ const loading = ref(false)
 const failed = ref(false)
 const errorText = ref('')
 const fixingId = ref<HealthCenterItemId | null>(null)
+/** 降级事件原始来源抽屉（列表只留人话摘要） */
+const rawDetailItem = ref<HealthCenterItem | null>(null)
+useEscape(() => !!rawDetailItem.value, () => { rawDetailItem.value = null })
 
 const displayReport = computed(() => report.value)
+/** 死信数（与检查明细 runtime-outbox-dead 同源）：0 时不再重复渲染处置卡 */
+const outboxDeadCount = computed(() =>
+  displayReport.value?.health?.items?.find((item) => item.id === 'runtime-outbox-dead')?.count ?? 0
+)
 /** 健康检查项按 severity 降序（error→warn→ok），异常优先视觉 */
 const severityOrder: Record<string, number> = { error: 0, warn: 1, ok: 2 }
 const sortedHealthItems = computed(() => {
@@ -673,7 +707,8 @@ function degradationLines(item: HealthCenterItem): string[] {
   return item.detail.map((line) => {
     const m = /^(.*)\/([A-Z_]+) × (\d+)$/.exec(line)
     if (!m) return line
-    return `${DEGRADATION_FAULT_LABELS[m[2]] || m[2]} × ${m[3]}（${m[1]}）`
+    // 列表只留可读摘要；source/category 原始串在「查看原始来源」抽屉里逐字保留。
+    return `${DEGRADATION_FAULT_LABELS[m[2]] || m[2]} × ${m[3]}`
   })
 }
 /** 运行时遥测明细本地化：后端 `agent ×N @ ISO` → `agent ×N｜最近 9月6日 10:14` */
@@ -1052,6 +1087,22 @@ defineExpose({ refresh })
 /* 检查明细是中文说明 + 数值混排，走正文无衬线（等宽只给 id/代码类机器串） */
 .hc-check__detail p { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); overflow-wrap: anywhere; }
 .hc-check__detail p.hc-check__detail-more { color: var(--mk-amber); }
+.hc-check__raw { justify-self: start; font-size: var(--mk-fs-micro); }
+.hc-raw-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.hc-raw-list li {
+  padding: 6px 8px;
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface-2);
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-ink);
+  overflow-wrap: anywhere;
+}
 /* 技术差异行：等宽 + 浅底，与中文说明分色分体。
    2026-11-11：字段声明单行可达数百字符，原先 white-space: pre + 不可见的横滚
    在 1280 下表现为「右侧被硬切且无从发现」；改为 pre-wrap + anywhere——

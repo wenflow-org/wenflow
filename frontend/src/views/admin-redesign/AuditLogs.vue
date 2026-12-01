@@ -3,7 +3,7 @@
     <!-- 页头（newui/admin pagehead）：页名随 tab（审计日志/登录审计）+ 导出/刷新上移。
          2026-10-27 用户「这里还有很多 pill，可以加上 KPI 面板」：失败 TOP 胶囊行退役，
          页头之下补 4 卡 KPI 带（记录总数 / 失败记录 / 失败率 / 失败动作）。 -->
-    <MkPageHead title="审计日志">
+    <AdminPageHeader title="审计日志">
       <template #actions>
         <!-- 2026-11-07 用户「时间范围在执行日志里在页头，到审计日志却掉到表格下方工具栏」：
              它同时管顶部 4 张统计卡与下方表格，位置必须与执行日志一致（页头，导出左侧）。 -->
@@ -19,7 +19,7 @@
         </div>
         <button type="button" class="mk-btn mk-btn--sm" @click="goExport">导出</button>
       </template>
-    </MkPageHead>
+    </AdminPageHeader>
 
     <!-- KPI 带（2026-10-27 用户「这里还有很多 pill，可以加上 KPI 面板」）：
          原「失败 25 + 各失败动作」常驻胶囊行改成读数面板。计数只在这里出现一次，
@@ -30,10 +30,9 @@
          2026-11-02 评审：三张与失败同源的卡（失败记录 / 失败率 / 失败动作）同一套着色，
          此前「失败动作」是白字，同排三个读数用两种强调方式。 -->
     <!-- 2026-11-22 审计 P2：stats 随筛选同口径变化。2026-11-29 降噪：披露行收进 KPI 区 title。 -->
-    <section
-      class="mk-kpi-grid"
-      aria-label="审计日志统计"
-      :aria-busy="statsLoading || undefined"
+    <AdminKpiStrip
+      label="审计日志统计"
+      :busy="statsLoading"
       :title="statsFilterActive ? `统计跟随当前筛选（${statsFilterSummary}），清空筛选后统计全部记录` : undefined"
     >
       <MkKpi
@@ -60,7 +59,7 @@
         :value="statsLoading || statsError ? '—' : failureByAction.length"
         :tone="failureByAction.length && !statsError ? 'bad' : ''"
       />
-    </section>
+    </AdminKpiStrip>
 
     <!-- 视图切换（2026-10-14 用户评审，与执行日志同批：此前贴在表格卡顶、通栏一条下划线，读起来像
          表格的表头）：移到页面级槽位——明细卡之上；卡片顶部回归「筛选头 + 表头」。页签为原型 .tabs
@@ -215,7 +214,8 @@
                 class="log-tr"
                 :class="[log.success ? 'log-tr--ok' : 'log-tr--err', { 'log-tr--open': openId === log.id }]"
                 :aria-expanded="openId === log.id"
-                :aria-controls="`audit-payload-${log.id}`"
+                :aria-controls="'audit-detail-drawer'"
+                aria-haspopup="dialog"
                 tabindex="0"
                 @click="openId = openId === log.id ? '' : log.id"
                 @keydown.enter.prevent="openId = openId === log.id ? '' : log.id"
@@ -227,21 +227,10 @@
                   <template v-else-if="log.adminId">{{ shortId(log.adminId) }}</template>
                   <span v-else class="mk-na">—</span>
                 </td>
-                <!-- 动作格两段式（2026-10-24 视觉修复）：方法徽章紧贴动作名（8px）。
-                     2026-10-18 曾用两端对齐把徽章固定到格右缘，实测读成「名字」与「方法」
-                     两段无关信息（徽章与动作名之间隔出整格空白）；改回同行紧贴，
-                     flex-wrap 保留 1280 窄档的换行能力。 -->
+                <!-- 动作列只给可读语义名；HTTP 方法与原始路径是开发态信息，
+                     收进右侧详情抽屉的「请求元数据」，列表不承担接口文档职责。 -->
                 <td v-if="colVisible('action')" :title="log.action">
-                  <div class="log-act-line">
-                    <span v-if="methodOf(log)" class="log-path" :title="`${methodOf(log)} ${log.path || ''}`">{{ actionLabelOf(log) }}</span>
-                    <span v-else class="log-action">{{ actionText(log.action) }}</span>
-                    <!-- 方法徽章紧贴动作名（2026-10-24）：原两端对齐把徽章推到格右缘，
-                         名字与方法读成两段无关信息。 -->
-                    <span v-if="methodOf(log)" class="log-act-method">
-                      <span class="log-action-sep" aria-hidden="true">·</span>
-                      <span class="log-method">{{ methodOf(log) }}</span>
-                    </span>
-                  </div>
+                  <span class="log-action">{{ actionLabelOf(log) || actionText(log.action) }}</span>
                 </td>
                 <td v-if="!noTargetTypes && colVisible('tt')" class="log-tt">
                   <template v-if="log.targetType">{{ targetTypeText(log.targetType) }}</template>
@@ -267,7 +256,7 @@
                      做到一行」：这两项原先压在动作格第二行，把整行撑到 65px）。 -->
                 <td v-if="colVisible('result')">
                   <div class="log-result-line">
-                    <span class="mk-badge" :class="log.success ? 'mk-badge--ok' : 'mk-badge--bad'">{{ log.success ? '成功' : '失败' }}</span>
+                    <AdminStatusBadge :tone="log.success ? 'success' : 'danger'" :label="log.success ? '成功' : '失败'" />
                     <span v-if="log.statusCode || log.durationMs != null" class="log-result-meta mono" :title="resultMetaTitle(log)">
                       <!-- 2026-11-07 用户「200 240ms 粘在一起像六位数」：状态码深色、耗时浅灰，中间一个圆点 -->
                       <span v-if="log.statusCode" class="log-result-code">{{ log.statusCode }}</span>
@@ -286,45 +275,10 @@
                       type="button"
                       class="mk-link"
                       :aria-expanded="openId === log.id"
-                      :aria-controls="`audit-payload-${log.id}`"
+                      aria-controls="audit-detail-drawer"
                       :aria-label="`查看这条审计记录的详情（${fmtTime(log.createdAt)}）`"
                       @click.stop="openId = openId === log.id ? '' : log.id"
-                    >{{ openId === log.id ? '收起' : '详情' }}</button>
-                  </div>
-                </td>
-              </tr>
-              <tr v-if="openId === log.id" class="log-payload-row">
-                <td :colspan="visibleAlCols">
-                  <div :id="`audit-payload-${log.id}`" class="log-payload">
-                    <div class="log-payload-meta">
-                      <span>{{ log.method }} {{ log.path }} · HTTP {{ log.statusCode }}<template v-if="log.durationMs != null"> · {{ fmtMs(log.durationMs) }}</template></span>
-                      <span v-if="log.userAgent" class="log-ua" :title="log.userAgent"><span class="log-meta-sep" aria-hidden="true">·</span>{{ log.userAgent }}</span>
-                      <!-- 目标 ID 复制（2026-11-11 二轮走查）：行内只显截断 id，完整值在展开区一键复制 -->
-                      <button v-if="log.targetId" type="button" class="mk-link" @click.stop="copyText(String(log.targetId), '目标 ID')">复制目标 ID</button>
-                    </div>
-                    <div v-if="log.requestJson" class="log-section">
-                      <div class="log-label-row">
-                        <span class="log-label">请求</span>
-                        <button type="button" class="mk-link" @click.stop="copyText(prettyPayload(log.requestJson), '请求内容')">复制</button>
-                      </div>
-                      <!-- 负载美化（2026-10-05 与执行日志同批）：紧凑单行 JSON 两格缩进，非 JSON 原样 -->
-                      <pre>{{ prettyPayload(log.requestJson) }}</pre>
-                    </div>
-                    <div v-if="log.beforeJson" class="log-section">
-                      <div class="log-label-row">
-                        <span class="log-label">变更前</span>
-                        <button type="button" class="mk-link" @click.stop="copyText(prettyPayload(log.beforeJson), '变更前内容')">复制</button>
-                      </div>
-                      <pre>{{ prettyPayload(log.beforeJson) }}</pre>
-                    </div>
-                    <div v-if="log.afterJson" class="log-section">
-                      <div class="log-label-row">
-                        <span class="log-label">变更后</span>
-                        <button type="button" class="mk-link" @click.stop="copyText(prettyPayload(log.afterJson), '变更后内容')">复制</button>
-                      </div>
-                      <pre>{{ prettyPayload(log.afterJson) }}</pre>
-                    </div>
-                    <p v-if="!log.requestJson && !log.beforeJson && !log.afterJson" class="log-none">无请求内容记录</p>
+                    >详情</button>
                   </div>
                 </td>
               </tr>
@@ -382,7 +336,7 @@
                 <span v-if="(a.ip || '').trim()" class="al-ellipsis">{{ ipText(a.ip) }}</span>
                 <span v-else class="mk-na">—</span>
               </td>
-              <td><span class="mk-badge" :class="a.success ? 'mk-badge--ok' : 'mk-badge--bad'">{{ a.success ? '成功' : '失败' }}</span></td>
+              <td><AdminStatusBadge :tone="a.success ? 'success' : 'danger'" :label="a.success ? '成功' : '失败'" /></td>
               <td class="log-reason" :title="a.reason || ''">{{ reasonText(a.reason) }}</td>
               <td class="mk-th--right al-act">
                 <button
@@ -430,6 +384,96 @@
       </template>
     </MkEmptyState>
     </div>
+
+    <!-- 详情统一右侧抽屉（2026-12-01）：不再在表格里展开整行原始 JSON。
+         原始请求 / 变更前后都在抽屉内，表格主干保持一行一条记录。 -->
+    <AdminDetailDrawer
+      v-if="activeLog"
+      id="audit-detail-drawer"
+      :title="drawerTitle"
+      :aria-label="`审计记录详情：${drawerTitle}`"
+      @close="openId = ''"
+    >
+      <template #eyebrow>
+        <AdminStatusBadge
+          :tone="activeLog.success ? 'success' : 'danger'"
+          :label="activeLog.success ? '成功' : '失败'"
+          dot
+        />
+        <span class="al-drawer__kind">{{ activeLog.targetType ? targetTypeText(activeLog.targetType) : '审计记录' }}</span>
+      </template>
+      <template #subtitle>
+        <span class="mono-id">{{ activeLog.id }}</span>
+        <span aria-hidden="true">·</span>
+        <span>{{ fmtFull(activeLog.createdAt) }}</span>
+      </template>
+
+      <dl class="al-drawer__facts">
+        <div>
+          <dt>操作者</dt>
+          <dd>{{ activeLog.adminName || (activeLog.adminId ? shortId(activeLog.adminId) : '—') }}</dd>
+        </div>
+        <div>
+          <dt>目标</dt>
+          <dd class="mono-id">{{ activeLog.targetId ? shortId(activeLog.targetId) : '—' }}</dd>
+        </div>
+        <div>
+          <dt>HTTP</dt>
+          <dd class="mono-id">{{ activeLog.statusCode || '—' }}</dd>
+        </div>
+        <div>
+          <dt>耗时</dt>
+          <dd class="num-tabular">{{ activeLog.durationMs != null ? fmtMs(activeLog.durationMs) : '—' }}</dd>
+        </div>
+        <div>
+          <dt>IP</dt>
+          <dd class="mono-id">{{ activeLog.ip || '—' }}</dd>
+        </div>
+      </dl>
+
+      <details class="al-drawer__meta">
+        <summary>请求元数据</summary>
+        <dl>
+          <dt>接口</dt>
+          <dd class="mono-id">{{ activeLog.method }} {{ activeLog.path }}</dd>
+          <dt>User-Agent</dt>
+          <dd class="mono-id">{{ activeLog.userAgent || '—' }}</dd>
+        </dl>
+      </details>
+
+      <section v-if="activeLog.requestJson" class="al-drawer__section">
+        <div class="al-drawer__label-row">
+          <span class="al-drawer__label">请求</span>
+          <button type="button" class="mk-link" @click="copyText(prettyPayload(activeLog.requestJson), '请求内容')">复制</button>
+        </div>
+        <pre class="code-block">{{ prettyPayload(activeLog.requestJson) }}</pre>
+      </section>
+      <section v-if="activeLog.beforeJson" class="al-drawer__section">
+        <div class="al-drawer__label-row">
+          <span class="al-drawer__label">变更前</span>
+          <button type="button" class="mk-link" @click="copyText(prettyPayload(activeLog.beforeJson), '变更前内容')">复制</button>
+        </div>
+        <pre class="code-block">{{ prettyPayload(activeLog.beforeJson) }}</pre>
+      </section>
+      <section v-if="activeLog.afterJson" class="al-drawer__section">
+        <div class="al-drawer__label-row">
+          <span class="al-drawer__label">变更后</span>
+          <button type="button" class="mk-link" @click="copyText(prettyPayload(activeLog.afterJson), '变更后内容')">复制</button>
+        </div>
+        <pre class="code-block">{{ prettyPayload(activeLog.afterJson) }}</pre>
+      </section>
+      <p v-if="!activeLog.requestJson && !activeLog.beforeJson && !activeLog.afterJson" class="al-drawer__empty">无请求内容记录。</p>
+
+      <template #footer>
+        <button
+          v-if="activeLog.targetId"
+          type="button"
+          class="mk-btn mk-btn--ghost mk-btn--sm"
+          @click="copyText(String(activeLog.targetId), '目标 ID')"
+        >复制目标 ID</button>
+        <button type="button" class="mk-btn mk-btn--ghost mk-btn--sm" @click="openId = ''">关闭</button>
+      </template>
+    </AdminDetailDrawer>
   </div>
 </template>
 
@@ -440,7 +484,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { adminAuditApi, type AuditLogQuery } from '@/api/adminApi'
 import { errMsg, shortId, liveRefreshSeq } from './live'
 import { prettyPayload } from './payload-format'
-import MkPageHead from '@/components/mk/MkPageHead.vue'
+import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminKpiStrip from '@/components/admin/AdminKpiStrip.vue'
+import AdminStatusBadge from '@/components/admin/AdminStatusBadge.vue'
+import AdminDetailDrawer from '@/components/admin/AdminDetailDrawer.vue'
+import { useEscape } from './useEscape'
 import Pagination from './Pagination.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
@@ -689,6 +737,10 @@ const pageSize = ref(30)
 const loading = ref(false)
 const loadError = ref('')
 const openId = ref('')
+/** 当前详情记录：只从操作审计行取；登录审计没有请求负载，不参与抽屉 */
+const activeLog = computed(() => logs.value.find((log) => log.id === openId.value) || null)
+const drawerTitle = computed(() => (activeLog.value ? actionLabelOf(activeLog.value) : '审计记录详情'))
+useEscape(() => !!activeLog.value, () => { openId.value = '' })
 /** 表格纵向滚动体（.mk-card--fill 的直接子元素）；翻页后回顶要滚它而非 window */
 const scrollEl = ref<HTMLElement | null>(null)
 
@@ -729,11 +781,6 @@ const hiddenCols = ref<Set<string>>(new Set())
 const isNarrow = useIsNarrow()
 const MOBILE_HIDDEN_AL = new Set(['tt', 'target', 'ip'])
 const colVisible = (key: string) => !hiddenCols.value.has(key) && !(isNarrow.value && MOBILE_HIDDEN_AL.has(key))
-const visibleAlCols = computed(() => {
-  let n = alColDefs.filter((c) => colVisible(c.key)).length
-  if (noTargetTypes.value) n -= 1 // 目标类型列自动隐藏
-  return n + 1 // + 箭头列
-})
 
 /* 传统分页（方案 A）：页码器 v-model 桥接；翻页 = 整页替换（replace） */
 const currentPage = computed({
@@ -1231,20 +1278,10 @@ function goExport() {
    2026-10-06：.log-body 包裹层已拆（#139/#140），th nowrap 由 mk-primitives.css 的
    .mk-table th 承担，纵向滚动与表头 sticky 交给 .mk-card--fill > .mk-table-scroll。 */
 
-/* 行状态：失败行语义红底 + 展开行高亮。失败语义由结果徽章与红底共同承载 */
+/* 行状态：失败行语义红底 + 抽屉打开行高亮。失败语义由结果徽章与红底共同承载 */
 .log-tr { cursor: pointer; }
 .log-tr--err { background: var(--mk-red-bg); }
 .log-tr--open td { background: var(--mk-blue-bg); }
-
-/* 展开的 payload 行：整行铺开，不参与行点击 */
-.log-payload-row { cursor: default; }
-.mk-table .log-payload-row td {
-  padding: 4px 14px 14px 62px;
-  /* 变量化后暗色自动适配，无需再写 dark 覆盖 */
-  background: var(--mk-surface-2);
-  border-bottom: 1px solid var(--mk-line);
-}
-.log-payload-row:hover td { background: var(--mk-surface-2); }
 
 /* 单元格 */
 .log-time {
@@ -1262,11 +1299,6 @@ function goExport() {
   text-overflow: ellipsis;
   max-width: 220px;
 }
-/* 动作格单行：动作名 + 方法徽章。2026-10-27 用户「尽量不换行，做到一行」：
-   原先把 HTTP 状态/耗时放在同一格第二行，1280 档每行高 65px；现在这两项归结果列。
-   flex-wrap 改 nowrap，长动作名由 .log-path 截断（title 保留全文）。 */
-.log-act-line { display: flex; flex-wrap: nowrap; align-items: center; column-gap: 8px; min-width: 0; }
-.log-act-method { display: inline-flex; align-items: center; flex: none; }
 /* 结果列：结果徽章 + HTTP 状态码/耗时，同排单行 */
 .log-result-line { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
 .log-result-meta {
@@ -1277,66 +1309,8 @@ function goExport() {
   font-size: var(--mk-fs-micro);
   font-variant-numeric: tabular-nums;
 }
-/* HTTP 方法徽标：中性单色。语义色只留给结果列——按方法上绿/琥珀/红会被读成执行结果 */
-.log-method {
-  display: inline-block;
-  font-family: var(--mk-mono);
-  font-size: var(--mk-fs-micro);
-  font-weight: 800;
-  border-radius: var(--mk-radius-sm);
-  padding: 1px 7px;
-  /* 最小宽：POST 与 DELETE 字样宽窄不同，收一个下限让左缘对齐 */
-  min-width: 46px;
-  text-align: center;
-  vertical-align: middle;
-  background: var(--mk-surface-3);
-  color: var(--mk-muted);
-}
-/* 动作名与方法之间的分隔符：两段之间隔着空白，仍留一个点，复制文本时不至于「推进虚拟会话POST」黏成一体 */
-.log-action-sep {
-  display: inline-block;
-  margin-right: 6px;
-  color: var(--mk-faint);
-  font-weight: 700;
-}
-/* API 路径：mono 省略号 + title 全值。
-   max-width 用固定值（非 100%）：表格 auto 布局按单元格 max-content 定列宽，
-   百分比 max-width 在列宽计算时视为 auto → 长路径会把整列撑宽（1440 下 654px、4K 下 1543px），
-   固定上限让列宽有界（与 .mk-cell-main strong 的 --mk-cell-main-max 同一机制），4K 档由媒体查询放大 */
-.log-path {
-  /* inline-block（非 inline）：max-width/text-overflow 只对块级盒生效 */
-  display: inline-block;
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  /* 上限只为让「一条超长路径」不把动作列撑开（auto 布局按 max-content 定列宽）；
-     方法徽章紧跟在本行文本之后，不靠这里的宽度定位。 */
-  max-width: 200px;
-  min-width: 0;
-  vertical-align: middle;
-}
-/* 非 API 动作（中文标签）：中性蓝 chip */
-/* UI 复查 #11：操作列是末列，贴表格右缘过紧，补右留白 */
-.al-act { padding-right: 16px; }
-/* LY9：1280 档动作列折行致近半数行高 46→70px —— 收紧路径 max-width、锁方法徽标单行，
-   内容保持一行不折。2026-10-18 方法徽章拆列后本档不再需要 150px 那么紧，
-   但保持收起一档：1280 内容区宽度不变，动作列多让出的宽要还给其余长列。 */
-@media (max-width: 1439px) {
-  /* 1280 档动作列 205px：动作名留 120px + 方法徽章约 60px + 间距，单行放得下；
-     更长的动作名省略，完整值在行 title / 展开区。 */
-  .log-path { max-width: 120px; }
-  .log-action { max-width: 180px; }
-}
-/* 窄屏（≤720，次要列已随 useIsNarrow 隐藏）：操作者/动作列收为弹性宽 + 单行截断
-   （全文在 title），长值不撑列 → 免横向滚动。
-   （原 colgroup 固定列宽的 .al-col-* width:auto 覆盖随 fixed 布局一并退役） */
-@media (max-width: 720px) {
-  td.log-admin { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  td .log-path { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
-}
-
+/* 动作列：只读语义名，单行截断（完整动作与 HTTP 方法在详情抽屉）。
+   2026-12-01：方法徽章移入抽屉，列表不再混入开发态接口信息。 */
 .log-action {
   display: inline-block;
   font-size: var(--mk-fs-micro);
@@ -1351,6 +1325,13 @@ function goExport() {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 240px;
+}
+@media (max-width: 1439px) {
+  .log-action { max-width: 180px; }
+}
+@media (max-width: 720px) {
+  td.log-admin { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  td .log-action { max-width: 100%; }
 }
 /* 失败域 KPI 激活态：与教学组 .ts-kpi--on 同构（只改描边，不做位移） */
 .al-kpi--on { border-color: var(--mk-blue); }
@@ -1387,104 +1368,79 @@ function goExport() {
    （.mk-actions > .mk-link）同形。宽度由 .al-c-expand 给出（见上方列宽组），
    按钮文案「详情 / 收起」两字宽一致，列宽不随展开态跳动。 */
 
-.log-payload { display: grid; gap: 8px; }
-/* 请求行与客户端一行读；2026-10-19 用户走查「文案位置不对」：原先 space-between 把 UA 甩到
-   块右缘（实测请求行止于 x=1211、UA 起于 x=1748，中间空 536px），悬在 1500px 宽的展开区右端
-   与它描述的请求行脱开。改左对齐顺排，长请求行 + 长 UA 时 UA 折到第二行，不撑破块。 */
-.log-payload-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: flex-start;
-  gap: 12px;
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-faint);
-  font-family: var(--mk-mono);
+/* 详情抽屉（2026-12-01）：事实网格 + 可折叠请求元数据 + 代码负载。
+   表格主干不再出现 <pre>；原始 JSON 只在抽屉里读。 */
+.al-drawer__kind { font-size: var(--mk-fs-micro); color: var(--mk-muted); font-weight: 600; }
+.al-drawer__facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px 14px;
 }
-.log-meta-sep {
-  display: inline-block;
-  margin-right: 6px;
-  color: var(--mk-faint);
-  font-weight: 700;
-}
-.log-ua {
-  white-space: nowrap;
+.al-drawer__facts div { display: grid; gap: 2px; min-width: 0; }
+.al-drawer__facts dt { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.al-drawer__facts dd {
+  margin: 0;
+  font-size: var(--mk-fs-body);
+  font-weight: 600;
+  color: var(--mk-ink);
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 45%;
+  white-space: nowrap;
 }
-.log-payload pre {
-  margin: 0;
-  padding: 10px 12px;
+.al-drawer__meta {
+  border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-sm);
-  /* 2026-10-05 token 化（原硬编码 #0d1420/#8ba3c7 恰为亮色值）：亮色零视觉差，
-     暗色自动归队 token 暗档，与执行日志页展开区同一套 code 表面 */
-  background: var(--mk-code-bg);
-  color: var(--mk-code-fg);
-  font: 11px/1.6 var(--mk-mono);
-  overflow: auto;
-  max-height: 240px;
-  white-space: pre-wrap;
-  word-break: break-all;
+  padding: 8px 10px;
+  background: var(--mk-surface-2);
 }
-.log-none { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.log-section { display: grid; gap: 4px; }
-.log-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.log-label { font-size: var(--mk-fs-micro); font-weight: 700; letter-spacing: 0.06em; color: var(--mk-faint); }
+.al-drawer__meta summary {
+  cursor: pointer;
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+  color: var(--mk-muted);
+}
+.al-drawer__meta dl {
+  margin: 8px 0 0;
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 4px 10px;
+  font-size: var(--mk-fs-micro);
+}
+.al-drawer__meta dt { color: var(--mk-faint); }
+.al-drawer__meta dd { margin: 0; color: var(--mk-ink); overflow-wrap: anywhere; }
+.al-drawer__section { display: grid; gap: 5px; }
+.al-drawer__label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.al-drawer__label { font-size: var(--mk-fs-micro); font-weight: 700; letter-spacing: 0.06em; color: var(--mk-faint); }
+.al-drawer__empty { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 
 /* 大屏/4K 适配（全站 mk 体系档位；表格由 shared.css 档位覆盖） */
 @media (min-width: 2000px) {
   .log-time,
   .log-target,
   .log-ip { font-size: var(--mk-fs-micro); }
-  .log-admin { font-size: var(--mk-fs-body); }
-  .log-method { font-size: var(--mk-fs-micro); padding: 2px 9px; }
-  .log-path { font-size: var(--mk-fs-micro); max-width: 520px; }
+  .log-admin { font-size: var(--mk-fs-body); max-width: 300px; }
   .log-action { font-size: var(--mk-fs-micro); max-width: 520px; }
-  .log-admin { max-width: 300px; }
   .log-tt,
-  .log-reason,
-  .log-none { font-size: var(--mk-fs-micro); }
-  .log-payload-meta,
-  .log-ua { font-size: var(--mk-fs-micro); }
-  .log-label { font-size: var(--mk-fs-micro); }
-  .log-payload pre { font-size: var(--mk-fs-micro); }
-  .mk-table .log-payload-row td { padding-left: 84px; }
+  .log-reason { font-size: var(--mk-fs-micro); }
 }
 @media (min-width: 2800px) {
   .log-time,
   .log-target,
   .log-ip { font-size: var(--mk-fs-micro); }
-  .log-admin { font-size: var(--mk-fs-body); }
-  .log-method { font-size: var(--mk-fs-micro); }
-  .log-path { font-size: var(--mk-fs-micro); max-width: 640px; }
+  .log-admin { font-size: var(--mk-fs-body); max-width: 360px; }
   .log-action { font-size: var(--mk-fs-micro); max-width: 640px; }
-  .log-admin { max-width: 360px; }
   .log-tt,
-  .log-reason,
-  .log-none { font-size: var(--mk-fs-micro); }
-  .log-payload-meta,
-  .log-ua { font-size: var(--mk-fs-micro); }
-  .log-label { font-size: var(--mk-fs-micro); }
-  .log-payload pre { font-size: var(--mk-fs-micro); }
+  .log-reason { font-size: var(--mk-fs-micro); }
 }
 @media (min-width: 3600px) {
   .log-time,
   .log-target,
   .log-ip { font-size: var(--mk-fs-body); }
-  .log-admin { font-size: var(--mk-fs-emphasis); }
-  .log-method { font-size: var(--mk-fs-micro); padding: 3px 11px; }
-  .log-path { font-size: var(--mk-fs-body); max-width: 760px; }
+  .log-admin { font-size: var(--mk-fs-emphasis); max-width: 420px; }
   .log-action { font-size: var(--mk-fs-body); max-width: 760px; }
-  .log-admin { max-width: 420px; }
   .log-tt,
-  .log-reason,
-  .log-none { font-size: var(--mk-fs-body); }
-  .log-payload-meta,
-  .log-ua { font-size: var(--mk-fs-body); }
-  .log-label { font-size: var(--mk-fs-body); }
-  .log-payload pre { font-size: var(--mk-fs-body); }
-  .mk-table .log-payload-row td { padding-left: 100px; }
+  .log-reason { font-size: var(--mk-fs-body); }
 }
 
 /* 本页空态撑满主区剩余高度的覆写（P1-1「空态利用」→ 审核 #156 改为 flex:1 + min-height:0）

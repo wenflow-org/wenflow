@@ -35,20 +35,31 @@ import {
   updatePromptVariantWeight,
   archivePromptRow,
   promoteVariantToBaselineTx,
-  variantCallMetrics,
+  variantCallMetricSince,
 } from '../services/prompt-lab/prompt-lab-versions.repo';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../middleware/audit-context';
 import { CORE_FILES_DIR, writeCoreVersionToCoreFile } from '../services/prompt-lab/core-file-loader';
 
 const router = Router();
 
-/** GET /api/prompt-lab/variants/:skillId —— 基线 + 变体臂 + 近 7 天指标 */
+/** GET /api/prompt-lab/variants/:skillId —— 基线 + 变体臂 + 当前版本生效后指标 */
 router.get('/variants/:skillId', async (req, res) => {
   try {
     const skillId = assertValidSkillId(req.params.skillId);
     const agentId = `skill:${skillId}`;
     const rows = await listActivePromptRows(agentId);
-    const metrics = await variantCallMetrics(agentId, skillId, Date.now() - 7 * 24 * 3600 * 1000);
+    /* 2026-12-01：指标窗口 = 该版本发布（生效）之后，与运行概览的「近 7 天」口径分开。
+       缺 publishedAt 的旧行回落到近 7 天，避免把「不知道何时发布」读成全量。 */
+    const fallbackSince = Date.now() - 7 * 24 * 3600 * 1000;
+    const metricsEntries = await Promise.all(
+      rows.map(async (r) => {
+        const publishedAt = r.publishedAt ? new Date(r.publishedAt).getTime() : NaN;
+        const since = Number.isFinite(publishedAt) ? publishedAt : fallbackSince;
+        const metric = await variantCallMetricSince(agentId, skillId, Number(r.version), since);
+        return [String(r.version), metric] as const;
+      }),
+    );
+    const metrics = Object.fromEntries(metricsEntries);
     const brief = (r: (typeof rows)[number]) => ({
       id: r.id,
       version: r.version,

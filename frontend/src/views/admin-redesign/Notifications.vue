@@ -95,7 +95,7 @@
             <tr v-for="n in visibleItems" :key="n.id">
               <td>
                 <div class="mk-cell-main">
-                  <strong :title="n.title">{{ n.title }}</strong>
+                  <strong class="notice-title" :title="n.title">{{ n.title }}</strong>
                   <span class="mk-cell-sub" :title="n.body || ''">{{ n.body || '—' }}</span>
                 </div>
               </td>
@@ -205,8 +205,8 @@
                  计数与标签分属两行（公告弹窗同款）：塞进标签里会与必填星号同行挤在一起。 -->
             <label class="mk-field" :class="{ 'mk-field--error': errors.title }">
               <span class="mk-field__label">标题 <em class="mk-field__req">*</em></span>
-              <input v-model="form.title" class="mk-field__input" :maxlength="TITLE_MAX" placeholder="通知标题" />
-              <span class="mk-field__hint">{{ form.title.length }} / {{ TITLE_MAX }} 字</span>
+              <input v-model="form.title" class="mk-field__input" :maxlength="NOTICE_TITLE_MAX" placeholder="通知标题" />
+              <span class="mk-field__hint">{{ form.title.length }} / {{ NOTICE_TITLE_MAX }} 字</span>
               <span v-if="errors.title" class="mk-field__err">{{ errors.title }}</span>
             </label>
             <label class="mk-field">
@@ -295,6 +295,7 @@ import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkSelect from '@/components/mk/MkSelect.vue'
 import Pagination from './Pagination.vue'
+import { NOTICE_TITLE_MAX } from '@/utils/noticeTitle'
 
 /** 嵌入模式：作为「通知与公告」页「站内通知」tab 渲染（仅去掉外层壳，状态条/发送弹窗保留）。 */
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
@@ -553,8 +554,7 @@ const maskRef = ref<HTMLElement | null>(null)
 useOverlay(computed(() => sendOpen.value), panelRef)
 useMaskClose(maskRef, closeSend)
 
-/** 通知长度上限（与端侧气泡/浮窗的可显示长度对齐；公告弹窗同款计数形态） */
-const TITLE_MAX = 50
+/** 通知 / 公告共用标题上限（utils/noticeTitle.ts；后端同口径校验）。正文上限仍按端侧气泡。 */
 const BODY_MAX = 500
 const form = ref({ title: '', body: '', kind: 'system', scope: 'all' as 'all' | 'user' })
 /** 打开时的表单快照（含定向用户）：关闭前据此判断有没有未发送内容 */

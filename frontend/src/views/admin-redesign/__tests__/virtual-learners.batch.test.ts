@@ -112,6 +112,7 @@ function makeVirtual(i: number, overrides: Record<string, unknown> = {}) {
     id: `vl-${i}`,
     name: `虚拟学习者${i}`,
     goal: '目标',
+    firstStoryTitle: '',
     level: 'L1',
     story: '背景',
     sessions: 2,
@@ -240,10 +241,10 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
     expect(completion!.attributes('title')).toContain('活动会话 5');
     // 生命周期是维度下拉（2026-10-27 统一），计数在 option 文案里，与「运行状态」列同源
     const countOf = (label: string) => filterOption(w as never, '状态', label).text()
-    expect(countOf('进行中')).toBe('进行中（1）')
+    expect(countOf('运行中')).toBe('运行中（1）')
     expect(countOf('已暂停')).toBe('已暂停（1）')
     expect(countOf('停滞')).toBe('停滞（1）')
-    expect(countOf('已停止')).toBe('已停止（0）')
+    expect(countOf('未运行')).toBe('未运行（0）')
     expect(w.find('.mk-card--fill .mk-card__head .mk-pills').exists()).toBe(false)
     expect(w.text()).not.toContain('需关注');
     // 截断提示迁卡头 meta（与行数同格）；单位与分页器同词（位学习者），并说明「本次载入」而非再报一个「共」
@@ -404,14 +405,14 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
     many.unmount();
   });
 
-  it('没有会话数据时完成率/系统失败率显示「暂无」（0% 会被读成跑过但全没完成；破折号在 26px 下像进度条）', async () => {
+  it('没有会话数据时完成率/系统失败率显示「—」（0% 会被读成跑过但全没完成；真用户侧空值统一用静默破折号）', async () => {
     liveVirtuals.value = [makeVirtual(1)];
     const w = await mountPage();
     // 按卡片结构断言而非拼接文本（MkKpi 里 label 与数字是相邻元素，text() 无空格）
     const kpiNum = (label: string) =>
       w.findAll('.mk-kpi').find((c) => c.find('.mk-kpi__label').text() === label)?.find('.mk-kpi__num').text();
-    expect(kpiNum('完成率（全部会话）')).toBe('暂无');
-    expect(kpiNum('系统失败率（全部会话）')).toBe('暂无');
+    expect(kpiNum('完成率（全部会话）')).toBe('—');
+    expect(kpiNum('系统失败率（全部会话）')).toBe('—');
     // 防回归：这一页的运行指标必须挂在共享 .mk-kpi-grid 下（2026-09-29 归一，原 MkStatStrip 自由条）
     expect(w.find('.vl-kpi .mk-kpi-grid').exists()).toBe(true);
     expect(w.findAll('.mk-kpi')).toHaveLength(4);
@@ -814,9 +815,9 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
     expect(cell.text().replace(/\s+/g, '')).toBe('2/5');
     // 两个读数并置；title 只说两个数，不再解释「一个故事可衍生多条路径」这类设计语义
     expect(cell.attributes('title')).toContain('已生成路径 5 条');
-    // 2026-10-21 晚：状态列不再逐条展开运行，只出「运行中 / 停滞 / 已停止」
+    // 2026-10-21 晚：状态列不再逐条展开运行，只出「运行中 / 停滞 / 未运行」
     expect(w.find('.vl-histline').exists()).toBe(false);
-    expect(w.find('.vl-state-cell').text()).toBe('已停止');
+    expect(w.find('.vl-state-cell').text()).toBe('未运行');
     w.unmount();
   });
 });

@@ -2,8 +2,11 @@
  * 卡详情二级页（2026-10-06 抽屉退役）：?view=card&id=<profileId> 标准二级页，
  * 全字段可视（概览事实/人设/故事池/随卡资料/标签）；卡=静态身份模板，只提供「创建虚拟学习者」。
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
+
+// 轮询测试用假定时器；失败中断时也要还原，避免影响同文件其余用例
+afterEach(() => { vi.useRealTimers(); });
 
 const { openSubPageMock, setSubPageLabelMock } = vi.hoisted(() => ({
   openSubPageMock: vi.fn(),
@@ -20,9 +23,11 @@ vi.mock('../store', async () => {
   };
 });
 
-const { cardsTasksMock, cardsCloneMock, getVirtualsMock } = vi.hoisted(() => ({
+const { cardsTasksMock, cardsCloneMock, getVirtualsMock, startStoryMock } = vi.hoisted(() => ({
   cardsTasksMock: vi.fn(),
   cardsCloneMock: vi.fn(),
+  /* 后台故事生成（2026-12-01）：POST 只起任务，状态走轮询 */
+  startStoryMock: vi.fn(async () => ({ data: { data: { status: 'generating' } } })),
   /* 本卡派生出的实例数：列表接口每行的 profile.derivedFrom.profileId 指向来源卡 */
   getVirtualsMock: vi.fn(async () => ({
     data: {
@@ -42,6 +47,7 @@ vi.mock('@/api/adminApi', () => ({
     /* 创建面板（CardDeriveDialog）走这两个端点 */
     cardsTasks: cardsTasksMock,
     cardsClone: cardsCloneMock,
+    startVirtualLearnerStoryGeneration: startStoryMock,
     getVirtualLearners: getVirtualsMock,
     cardsDetail: vi.fn(async () => ({
       data: {
@@ -251,6 +257,124 @@ describe('CardDetailPage（卡详情二级页）', () => {
     expect(openSubPageMock).toHaveBeenCalledWith('virtual', 'new-1', {
       from: { view: 'card', id: 'p1', label: expect.any(String) }
     });
+    w.unmount();
+  });
+
+  /* ===== 2026-12-01：后台故事生成态（入库秒回后故事异步生成） ===== */
+  const detailFixture = (over: Record<string, unknown> = {}) => ({
+    profileId: 'p1', userId: 'u1', cardKey: 'w6-math-01', name: '高一学生小陈', goal: '高中数学·函数补差',
+    knowledgeLevel: 'beginner', tags: [], preset: false, sourceKind: 'web', sourceRef: null,
+    email: null, notes: null, createdAt: '2026-10-05T00:00:00Z',
+    personaFacts: [], nickname: null, nameHint: null, background: null,
+    stories: [], materials: [], derivedFrom: null, ...over,
+  });
+  const setDetail = async (over: Record<string, unknown>) => {
+    const { adminVirtualLearnersApi } = await import('@/api/adminApi');
+    vi.mocked(adminVirtualLearnersApi.cardsDetail).mockResolvedValueOnce({ data: { data: detailFixture(over) } } as never);
+  };
+
+  it('idle 且无故事：给「生成首个故事」出口，不再显示「无故事池。」', async () => {
+    await setDetail({ stories: [] });
+    const w = mount(CardDetailPage);
+    await flushPromises();
+    expect(w.text()).toContain('还没有故事');
+    expect(w.text()).not.toContain('无故事池');
+    const btn = w.findAll('button').find((b) => b.text() === '生成首个故事')!;
+    expect(btn).toBeTruthy();
+    startStoryMock.mockClear();
+    await btn.trigger('click');
+    await flushPromises();
+    expect(startStoryMock).toHaveBeenCalledWith('p1');
+    // 起任务后立刻进入生成态（202 秒回），不用等下一次轮询
+    expect(w.text()).toContain('故事生成中…');
+    w.unmount();
+  });
+
+  it('failed：显示失败原因 + 重试入口，点击重试重新起任务', async () => {
+    await setDetail({
+      stories: [],
+      storyGenerationStatus: 'failed',
+      storyGenerationError: '模型超时',
+    });
+    const w = mount(CardDetailPage);
+    await flushPromises();
+    expect(w.text()).toContain('故事生成失败');
+    expect(w.text()).toContain('模型超时');
+    startStoryMock.mockClear();
+    const retry = w.findAll('button').find((b) => b.text() === '重试生成')!;
+    expect(retry).toBeTruthy();
+    await retry.trigger('click');
+    await flushPromises();
+    expect(startStoryMock).toHaveBeenCalledWith('p1');
+    expect(w.text()).toContain('故事生成中…');
+    w.unmount();
+  });
+
+  it('generating：显示生成中骨架并轮询，故事落库后自动出现并停表', async () => {
+    vi.useFakeTimers();
+    const { adminVirtualLearnersApi } = await import('@/api/adminApi');
+    vi.mocked(adminVirtualLearnersApi.cardsDetail).mockResolvedValueOnce({
+      data: { data: detailFixture({ stories: [], storyGenerationStatus: 'generating' }) },
+    } as never);
+    vi.mocked(adminVirtualLearnersApi.cardsDetail).mockResolvedValueOnce({
+      data: { data: detailFixture({
+        stories: [{
+          title: '函数补差第一课', opening: '函数又只考了 58 分。', followUps: [],
+          domain: '高中数学·函数', intentType: null, schoolAnchor: null, budget: {},
+        }],
+        storyGenerationStatus: 'idle',
+      }) },
+    } as never);
+
+    const w = mount(CardDetailPage);
+    await flushPromises();
+    expect(w.text()).toContain('故事生成中…');
+
+    const before = vi.mocked(adminVirtualLearnersApi.cardsDetail).mock.calls.length;
+    await vi.advanceTimersByTimeAsync(4000);
+    await flushPromises();
+    expect(vi.mocked(adminVirtualLearnersApi.cardsDetail).mock.calls.length).toBeGreaterThan(before);
+    expect(w.text()).not.toContain('故事生成中…');
+    expect(w.text()).toContain('函数补差第一课');
+    expect(w.text()).toContain('函数又只考了 58 分');
+
+    // 已收敛到 idle：轮询停止
+    const settled = vi.mocked(adminVirtualLearnersApi.cardsDetail).mock.calls.length;
+    await vi.advanceTimersByTimeAsync(8000);
+    await flushPromises();
+    expect(vi.mocked(adminVirtualLearnersApi.cardsDetail).mock.calls.length).toBe(settled);
+    vi.useRealTimers();
+    w.unmount();
+  });
+
+  it('开发态外露：LaTeX 源码转纯文本、doing / study / exam_prep 等英文枚举转中文', async () => {
+    await setDetail({
+      tags: ['study', 'exam_prep'],
+      personaFacts: [
+        { label: '学习风格', value: 'doing' },
+        { label: '背景', value: '跑贝叶斯模型总是报 $hat{R} > 1.05$，不会看迹图。' },
+      ],
+      stories: [{
+        title: '制冷系统压焓图（$lg p-h$ 图）', opening: '现场调回路全靠瞎凑 $K_p, K_i, K_d$。',
+        followUps: ['阈值是 $<0.4$ 吗？'], domain: '制冷系统压焓图（$lg p-h$ 图）',
+        intentType: null, schoolAnchor: null, budget: {},
+      }],
+    });
+    const w = mount(CardDetailPage);
+    await flushPromises();
+    const t = w.text();
+    // 卡墙/详情标题与正文不再出现公式定界符与命令源码
+    expect(t).not.toContain('$');
+    expect(t).not.toContain('hat{R}');
+    expect(t).toContain('R\u0302 > 1.05');
+    expect(t).toContain('lg p-h');
+    expect(t).toContain('Kp, Ki, Kd');
+    // 英文枚举转中文
+    expect(t).toContain('实践型');
+    expect(t).not.toContain('doing');
+    expect(w.text()).toContain('学习');
+    expect(w.text()).toContain('考试备战');
+    expect(t).not.toContain('exam_prep');
     w.unmount();
   });
 });

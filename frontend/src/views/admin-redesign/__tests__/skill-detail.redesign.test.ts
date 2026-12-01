@@ -26,7 +26,7 @@ import { DETAIL_COMPONENTS } from '../AdminConsole.vue'
 import SkillDetail from '../SkillDetail.vue'
 import Skills from '../Skills.vue'
 import { subPage, closeSubPage, dataSource, liveSkillStatsMap, intent } from '../store'
-import { confirmState, settleConfirm } from '../useConfirm'
+import { confirmState } from '../useConfirm'
 import { liveSkillProfiles } from '../live'
 
 const { apiObject, metaMock, promptMock, cfgMock, routingsMock, versionsMock, overviewMock, coreMock, testSkillMock, probeMock } =
@@ -154,7 +154,7 @@ routingsMock.mockResolvedValue({
         { id: 'proposal-output', label: '方案产出' },
         { id: 'hidden-inference', label: '隐式推断' }
       ],
-      // 平铺后 RoutingTab 内嵌 SkillFieldRouting 也读本接口（需 core.fields/core.sync）
+      // 字段路由页读本接口（需 core.fields/core.sync）
       core: { exists: true, fields: [], sync: null }
     }
   }
@@ -476,7 +476,7 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
     /* 2026-11-08 用户「图 4 右边塞了一堵 20 行纯英文变量墙，根本没法读」：
        「输出契约」卡整张删除——逐字段中英对照改由同页签下方的字段流向表承载。 */
     const cards = bloc.findAll('.mk-card__title').map((t) => t.text())
-    expect(cards).toEqual(['输入契约', '流程', 'System Prompt'])
+    expect(cards).toEqual(['输入契约', '流程', 'System Prompt', '核心文件'])
 
     // 输入契约 = core YAML 的 inputs 声明（ref 前缀标来源：sandbox: → 编排注入 / user: → 用户 / 平台）
     const inCard = bloc.findAll('.mk-card')[0]
@@ -499,12 +499,12 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
     expect(bloc.text()).not.toContain('保存并编译')
     expect(bloc.text()).not.toContain('编译预览')
 
-    // 切到编辑态：核心文件表单与发布动作才出现
-    const editBtn = bloc.findAll('.mk-seg__item').find((b) => b.text() === '编辑')!
-    await editBtn.trigger('click')
-    await nextTick()
+    // 2026-12-01 去编辑化：核心文件只读预览 + 复制路径；没有「编辑」档与保存/发布动作
     expect(bloc.text()).toContain('核心文件')
-    expect(bloc.text()).toContain('保存并编译')
+    expect(bloc.text()).toContain('复制路径')
+    expect(bloc.text()).not.toContain('保存并编译')
+    expect(bloc.text()).not.toContain('发布')
+    expect(bloc.findAll('.mk-seg__item').some((b) => b.text() === '编辑')).toBe(false)
 
     w.unmount()
   })
@@ -532,7 +532,7 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
     w.unmount()
   })
 
-  it('Prompt 编辑弹层（原型 openPromptModal：modal--wide）：预填生效内容，关闭/Esc 可收', async () => {
+  it('Prompt 查看弹层（modal--wide）：只读展示生效内容，关闭/Esc 可收', async () => {
     const w = mountDetail()
     await settle()
     await w.findAll('.mk-subtab')[1].trigger('click') // 协议页签（运行时置首后非默认）
@@ -542,14 +542,14 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
     await nextTick()
     const modal = document.body.querySelector('.mk-modal')
     expect(modal).not.toBeNull()
-    expect(modal!.querySelector('.mk-modal__title')!.textContent).toContain('编辑 Prompt · 教学回合')
+    expect(modal!.querySelector('.mk-modal__title')!.textContent).toContain('查看 Prompt · 教学回合')
     const ta = modal!.querySelector('textarea') as HTMLTextAreaElement
     expect(ta.value).toBe('SYSTEM PROMPT BODY')
-    // 2026-11-02 评审：底排此前只有「复制内容 / 取消 / 前往核心文件编辑」，读起来像没有保存动作。
-    // 草稿本来就落在本机浏览器（关闭时 persistPromptDraft → sessionStorage，下次打开自动恢复），
-    // 这颗钮只是把已有的持久化显式化，不是假保存（后端仍无草稿接口）。
-    expect(modal!.textContent).toContain('保存草稿')
-    expect(modal!.textContent).toContain('前往核心文件编辑')
+    expect(ta.readOnly).toBe(true)
+    // 2026-12-01 去编辑化：只保留复制 / 关闭，不再有草稿与「前往核心文件编辑」
+    expect(modal!.textContent).toContain('复制内容')
+    expect(modal!.textContent).not.toContain('保存草稿')
+    expect(modal!.textContent).not.toContain('前往核心文件编辑')
 
     // 关闭钮收起；再开 → Esc 收起（弹层在 Esc 栈顶，先于页面关闭）
     ;(modal!.querySelector('.mk-modal__close') as HTMLButtonElement).click()
@@ -714,7 +714,7 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
     // 文案 2026-10-04 P3-21（设计评审）人话化：人话领句「该 Skill 未声明…」，schema 细节挪 title
     expect(w.text()).toContain('依赖与发布')
     expect(w.text()).toContain('该 Skill 未声明输入依赖')
-    expect(w.text()).toContain('发布链：保存并编译 → 发布')
+    expect(w.text()).toContain('发布链由仓库 / 流水线完成')
     expect(w.text()).not.toContain('代码仓库')
     expect(w.text()).not.toContain('值班')
     expect(w.text()).not.toContain('SLI / SLO')
@@ -722,42 +722,36 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
     w.unmount()
   })
 
-  it('指令与字段：字段流向表默认流向视图；「契约编辑」切设计区块——两套大表不再同屏堆叠', async () => {
+  it('指令与字段：字段流向表为唯一视图；契约编辑已下线', async () => {
     const w = mountDetail()
     await settle()
     await w.findAll('.mk-subtab')[1].trigger('click') // 指令与字段（原「协议」+「字段路由」）
     await nextTick()
 
-    // 2026-10-31 外部评审拍板：页签内加「流向视图 / 契约编辑」切换器，默认流向。
-    // 2026-11-06：分段控件改用共享 .mk-seg（原 .skd-rswitch 是本页第三套分段方言）
-    const vSwitch = w.findAll('.mk-seg').find((s) => s.text().includes('流向视图'))
-    expect(vSwitch, '字段路由页签应有流向/契约分段').toBeTruthy()
-    expect(vSwitch!.findAll('.mk-seg__item').map((b) => b.text())).toEqual(['流向视图', '契约编辑'])
-    expect(w.text()).toContain('契约编辑')
+    // 2026-12-01 去编辑化：不再有「流向视图 / 契约编辑」切换，契约编辑区块不挂载
+    expect(w.findAll('.mk-seg').some((s) => s.text().includes('流向视图'))).toBe(false)
+    expect(w.text()).not.toContain('契约编辑')
 
-    // 默认流向视图：只读概览表（角色人话/流向/渲染/属性）
+    // 只读流向表（角色人话/流向/渲染/属性）
     const rows = w.find('.mk-table').findAll('tbody tr')
     expect(rows.length).toBe(2)
     expect(rows[0].text()).toContain('learner_state')
     expect(rows[0].text()).toContain('必填入参')
-    expect(rows[0].text()).toContain('state-agent')
-    expect(rows[1].text()).toContain('内部')
+    // 2026-12-01：流向列不再复读本阶段 agent（teaching-agent），显示真实下游消费者
+    expect(rows[0].text()).toContain('state 阶段')
+    expect(rows[0].text()).not.toContain('teaching-agent')
+    expect(rows[1].text()).toContain('仅内部')
     // 原型「脱敏」列后端无对应字段：不出现该列
     expect(w.find('.mk-table thead').text()).not.toContain('脱敏')
-    // 设计区块默认不挂载（切到契约编辑才拉数据）
+    // 契约编辑区块不再挂载
     expect(w.find('.sdp-routing').exists()).toBe(false)
-
-    await vSwitch!.findAll('.mk-seg__item')[1].trigger('click')
-    await nextTick()
-    expect(w.find('.sdp-routing').exists()).toBe(true)
 
     w.unmount()
   })
 
-  /* 2026-11-11 走查（profile-lesson-enrich）：6 个产出字段的「流向」全是 —、
-     「渲染」全是隐藏、「内部/累积」全空——三列逐行复读同一个空值，说明列被挤窄。
-     与「脱敏列无数据就不出列」同一判例：整列没有信息量就省略。 */
-  it('字段流向表：全表同值时省略空列（流向 / 渲染 / 属性），渲染全隐藏只在卡头说一次', async () => {
+  /* 2026-12-01：整列没有真实去向时，「流向」不再退化成 —；按可见性/内部属性收成
+     「仅内部 / 直接交付」。渲染全隐藏仍只在卡头说一次。 */
+  it('字段流向表：去向收敛为「仅内部」；渲染全隐藏只在卡头说一次', async () => {
     routingsMock.mockResolvedValueOnce({
       data: {
         data: {
@@ -784,7 +778,8 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
 
     const table = w.find('.mk-table')
     const heads = table.findAll('thead th').map((t) => t.text())
-    expect(heads).toEqual(['字段', '角色', '说明'])
+    expect(heads).toEqual(['字段', '角色', '说明', '流向'])
+    expect(table.findAll('tbody tr').every((r) => r.text().includes('仅内部'))).toBe(true)
     // 卡头一句替代 2 行「隐藏」徽章；文案明确「列已省略」，避免读者以为列丢了
     expect(w.text()).toContain('渲染全部隐藏（列已省略）')
     const hiddenHint = w.findAll('.mk-card__meta').find((m) => m.text().includes('渲染全部隐藏'))
@@ -879,10 +874,8 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
     intent.statusFilter = ''
   })
 
-  /* 2026-11-11 第二轮：Prompt 弹层的正文改动此前不在 anyDirty 里——
-     编辑后点面包屑返回 / 关浏览器不会拦（弹层「已关闭」时草稿会落 sessionStorage，
-     但「没关就离开」这条路是静默丢弃）。现在纳入离开守卫，且关闭弹层后不再重复拦。 */
-  it('Prompt 弹层有未保存改动：离开被确认框拦下；关闭弹层落草稿后不再拦', async () => {
+  /* 2026-12-01 去编辑化：Prompt 弹层是只读检视，不再产生「未保存改动」离开确认。 */
+  it('Prompt 弹层只读：不产生未保存改动的离开确认', async () => {
     confirmState.open = false
     confirmState.busy = false
     confirmState.busyMode = false
@@ -896,31 +889,17 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
 
     const ta = document.querySelector('.mk-modal textarea') as HTMLTextAreaElement
     expect(ta).toBeTruthy()
-    ta.value = 'CHANGED PROMPT BODY'
-    ta.dispatchEvent(new Event('input'))
-    await nextTick()
+    expect(ta.readOnly).toBe(true)
 
-    // 关浏览器同样要拦（beforeunload 与 anyDirty 同源）
+    // 关浏览器不应被拦（只读，无 dirty）
     const unload = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(unload)
-    expect(unload.defaultPrevented).toBe(true)
+    expect(unload.defaultPrevented).toBe(false)
 
-    closeSubPage()
-    await settle()
-    expect(confirmState.open, '未保存的 Prompt 应触发离开确认').toBe(true)
-    settleConfirm(false)
-    await settle()
-    expect(subPage.value?.view).toBe('skill')
-
-    // 显式关闭弹层 → 草稿落 sessionStorage，dirty 清零；再离开不再拦
-    ;(document.querySelector('.mk-modal__close') as HTMLButtonElement).click()
-    await nextTick()
-    confirmState.open = false
     closeSubPage()
     await settle()
     expect(confirmState.open).toBe(false)
     w.unmount()
-    sessionStorage.removeItem('skd-prompt-draft:skill-a')
     intent.scene = ''
     intent.agentFilter = ''
   })

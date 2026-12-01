@@ -19,3 +19,29 @@ const PLACEHOLDER_CARD_KEYS = new Set(['builtin'])
 export function isPlaceholderCardKey(key: string | null | undefined): boolean {
   return !!key && PLACEHOLDER_CARD_KEYS.has(key.trim())
 }
+
+/**
+ * 卡面标签的运营词表（卡墙与卡详情共用一份）：
+ * 预置卡 tags 里的 sourceType / goalType / 样本意图是英文枚举，明细页此前只译了
+ * repair/negative/mastery，`study`、`exam_prep` 会裸出英文（2026-12-01 走查）。
+ * 词表同源放在这里，两个页面不再各写一份。
+ */
+const TAG_LABELS: Record<string, string> = {
+  study: '学习',
+  work: '工作',
+  life: '生活',
+  self_management: '自我管理',
+  exam_prep: '考试备战',
+  foundation_building: '打基础',
+  project_based: '项目实战',
+  problem_driven: '问题驱动',
+  interest_exploration: '兴趣探索',
+  repair: '修复型',
+  negative: '负样本',
+  mastery: '掌握型',
+}
+
+export function tagDisplayText(tag: string): string {
+  const t = String(tag || '').trim()
+  return TAG_LABELS[t] || t
+}

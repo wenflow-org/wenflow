@@ -684,7 +684,7 @@ describe('SessionCockpit 双模式', () => {
     legacy.unmount();
   });
 
-  it('本课总结双栏：学习评估拆亮点/改进，知识点与百分比同框，底部重复「评估」不再出现', async () => {
+  it('本课总结双栏：学习评估拆亮点/改进，知识点单行贴右，练习建议归右栏', async () => {
     const payload = realTeachingPayload();
     const wrapup = {
       status: 'complete',
@@ -714,7 +714,7 @@ describe('SessionCockpit 双模式', () => {
     expect(grid.exists()).toBe(true);
     const readCol = grid.find('.cp-lesson-wrapup__col');
     const sideCol = grid.find('.cp-lesson-wrapup__col--side');
-    // 左栏：主题摘要 → 学习评估（亮点/改进两条）→ 关键收获 → 练习建议
+    // 左栏：主题摘要 → 学习评估（亮点/改进两条）→ 关键收获
     expect(readCol.text()).toContain('主题摘要');
     const evalBlocks = readCol.findAll('.cp-lesson-wrapup__eval-block');
     expect(evalBlocks).toHaveLength(2);
@@ -723,14 +723,18 @@ describe('SessionCockpit 双模式', () => {
     expect(evalBlocks[1].find('.cp-lesson-wrapup__eval-label').text()).toBe('改进');
     expect(evalBlocks[1].text()).toContain('反应式还没独立默写');
     expect(readCol.text()).toContain('关键收获');
-    expect(readCol.text()).toContain('练习建议');
-    // 右栏：知识点名、状态和百分比在同一个 head 里，条在下方
+    expect(readCol.text()).not.toContain('练习建议');
+    // 右栏：知识点名、状态、120px 条、百分比在同一条横排；练习建议跟在下方
     expect(sideCol.text()).toContain('知识点掌握');
     const kp = sideCol.findAll('.cp-lesson-wrapup__kp');
     expect(kp).toHaveLength(2);
-    expect(kp[0].find('.cp-lesson-wrapup__kp-head').text()).toContain('比较三条途径的能量分配');
-    expect(kp[0].find('.cp-lesson-wrapup__kp-head').text()).toContain('已掌握');
-    expect(kp[0].find('.cp-lesson-wrapup__kp-head').text()).toContain('89%');
+    expect(kp[0].find('.cp-lesson-wrapup__kp-name').text()).toContain('比较三条途径的能量分配');
+    expect(kp[0].find('.cp-lesson-wrapup__kp-status').text()).toContain('已掌握');
+    expect(kp[0].find('.cp-lesson-wrapup__kp-val').text()).toContain('89%');
+    expect(kp[0].find('.cp-lesson-wrapup__kp-bar').exists()).toBe(true);
+    expect(sideCol.findAll('.cp-lesson-wrapup__section-title').map((n) => n.text())).toEqual(['知识点掌握', '练习建议']);
+    expect(sideCol.text()).toContain('练习建议');
+    expect(sideCol.text()).toContain('用三个新情境各判一次途径。');
     // 底部不再多出一块「评估 / 优势 / 改进」：同一份评价只说一次
     expect(wrapper.findAll('.cp-lesson-wrapup__section-title').map((n) => n.text())).not.toContain('评估');
     expect(wrapper.text()).not.toContain('优势');
@@ -992,7 +996,12 @@ describe('SessionCockpit 双模式', () => {
     // 里程碑状态词汇（2026-10-14 修）：生产真值 'active' 必须翻译且给 info 档——
     // 此前只认 in_progress，active 裸出英文徽章、且被判成 idle，当前阶段与未解锁阶段视觉全同
     const stageCards = pane.findAll('.pd-stage');
-    expect(stageCards.map((s) => s.find('.pd-stage__head .mk-badge').text())).toEqual(['已完成', '进行中', '未解锁']);
+    // 已完成阶段不再挂绿徽标（左侧步点/页头已表达），只留 sr-only；进行中/未解锁仍显形
+    expect(stageCards.map((s) => {
+      const badge = s.find('.pd-stage__head .mk-badge');
+      return badge.exists() ? badge.text() : '';
+    })).toEqual(['', '进行中', '未解锁']);
+    expect(stageCards[0].find('.pd-stage__head .visually-hidden').text()).toBe('已完成');
     expect(pane.text()).not.toContain('active');
     // --idle（压淡编号）只给未解锁：当前阶段与已完成阶段都不压
     expect(stageCards.map((s) => s.classes().includes('pd-stage--idle'))).toEqual([false, false, true]);
@@ -1008,11 +1017,11 @@ describe('SessionCockpit 双模式', () => {
       .toEqual(['2 / 2 任务', '0 / 1 任务', '0 / 1 任务']);
     expect(pane.text()).toContain('核心概念：作用域');
     expect(pane.text()).toContain('2 / 2 任务'); // 阶段头自带完成数
-    // 未锁定阶段仍是分区标题（div）；锁定阶段头才带按钮语义与展开箭头。
-    expect(pane.find('.pd-stage__head').element.tagName).toBe('DIV');
-    expect(pane.find('.pd-stage__head').attributes('aria-expanded')).toBeUndefined();
+    // 2026-12-01：所有阶段头都是可折叠按钮，箭头常驻，aria-expanded 同步
+    expect(pane.find('.pd-stage__head').element.tagName).toBe('BUTTON');
+    expect(pane.find('.pd-stage__head').attributes('aria-expanded')).toBe('true');
+    expect(pane.find('.pd-stage__chevron').text()).toBe('▾');
     const lockedHead = pane.findAll('.pd-stage__head')[2];
-    expect(lockedHead.attributes('role')).toBe('button');
     expect(lockedHead.attributes('aria-expanded')).toBe('false');
     await lockedHead.trigger('click');
     await nextTick();

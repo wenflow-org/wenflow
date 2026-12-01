@@ -739,6 +739,9 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
 
 .mk-cell-main { display: grid; gap: 1px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .mk-cell-main strong { display: block; max-width: var(--mk-cell-main-max); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 通知 / 公告标题：管理表、用户端横幅、通知中心统一单行省略。
+   完整标题仍在 DOM 文本里（读屏可读），调用方再挂 title 供鼠标悬停查看。 */
+.notice-title { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk-cell-sub { color: var(--mk-faint); font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 副行 = 次级标识（邮箱 / 短 id）+ 行内备注（如「测试」）。
    备注放副行而不放姓名行：窄身份列里它会吃掉 50px 姓名宽度（2026-10-24 用户走查
@@ -950,7 +953,7 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
 .sbl--on .sbl__name { color: var(--mk-ink); font-weight: 700; }
 
 /* ----- 业务徽章档位（mk-badge 扩展：字段路由角色 / render / 流转 / 锁定 / core / 完成度五档） -----
-   SkillFieldRouting / FieldRoutingTable / Skills 三处收敛共用；色值全部走 token */
+   FieldRoutingTable / Skills 两处收敛共用；色值全部走 token */
 .mk-badge--role-hard-required { background: var(--mk-red-bg); color: var(--mk-red-strong); }
 .mk-badge--role-soft-info { background: var(--mk-blue-bg); color: var(--mk-blue-text); }
 .mk-badge--role-hidden-inference { background: var(--mk-badge-hidden-bg); color: var(--mk-badge-hidden-fg); }
@@ -972,12 +975,14 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
 .mk-badge--core-declared { background: var(--mk-green-bg); color: var(--mk-green); }
 .mk-badge--core-missing { background: var(--mk-red-bg); color: var(--mk-red); }
 .mk-badge--core-mismatch, .mk-badge--core-orphan { background: var(--mk-amber-bg); color: var(--mk-amber); }
-/* 完成度五档（draft → live）：实心白字徽章 */
-.mk-badge--rec-draft { background: var(--mk-rec-draft); color: var(--mk-on-fill); }
-.mk-badge--rec-handler-ready { background: var(--mk-rec-handler); color: var(--mk-on-fill); }
-.mk-badge--rec-core-ready { background: var(--mk-rec-core); color: var(--mk-on-fill); }
-.mk-badge--rec-fields-synced { background: var(--mk-rec-synced); color: var(--mk-on-fill); }
-.mk-badge--rec-live { background: var(--mk-rec-live); color: var(--mk-on-fill); }
+/* 完成度五档（draft → live）：Quiet UI 轻量徽章。
+   2026-12-01 收敛：原先五档全是实心白字，41 颗深绿「已上线」把正常态画成主操作按钮；
+   正常/进行中一律浅底，实心高饱和只留给错误与主按钮。 */
+.mk-badge--rec-draft { background: var(--mk-surface-3); color: var(--mk-muted); }
+.mk-badge--rec-handler-ready { background: var(--mk-surface-3); color: var(--mk-muted); }
+.mk-badge--rec-core-ready { background: var(--mk-blue-bg); color: var(--mk-blue-text); }
+.mk-badge--rec-fields-synced { background: var(--mk-amber-bg); color: var(--mk-amber); }
+.mk-badge--rec-live { background: var(--mk-green-bg); color: var(--mk-green); }
 
 /* ----- 筛选行 ----- */
 .mk-filter {
@@ -1336,6 +1341,26 @@ html[data-theme='dark'] .mk-link,
 
 /* ----- 通用工具类 ----- */
 .mono { font-family: var(--mk-mono); }
+/* 技术标识（Skill ID / Trace / UUID / IP / 路径）：等宽是语义，不是装饰。
+   页面不要再给这些值单独写 font-family，统一挂 .mono-id。 */
+.mono-id { font-family: var(--mk-mono); font-variant-numeric: tabular-nums; }
+/* 所有 KPI / 表格数值 / 金额 / 百分比 / 耗时：等宽数字保证上下行对齐。
+   MkKpi 与 .mk-table 已内置；自定义数字格必须补这个类。 */
+.num-tabular { font-variant-numeric: tabular-nums; }
+/* 深色代码区只在详情抽屉 / 试跑台内部使用；禁止出现在表格主干里（见 admin:ui:check）。 */
+.code-block {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--mk-code-border);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-code-bg);
+  color: var(--mk-code-fg);
+  font: 11px/1.6 var(--mk-mono);
+  overflow: auto;
+  max-height: 240px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
 .mk-th--right { text-align: right; }
 .mk-table th.mk-th--right { text-align: right; }
 /* 可排序表头的 caret 一律跟在文字右侧（2026-11-09 用户走查）：此前右对齐列把 caret
@@ -1690,7 +1715,7 @@ html[data-theme='dark'] .mk-link,
 .mk-field--error .mk-filter__select { border-color: var(--mk-red, #dc2626); }
 .mk-field__err { font-size: var(--mk-fs-micro); color: var(--mk-red, #dc2626); font-weight: 600; }
 
-/* 通用输入框（input/select/textarea 三合一）：FieldAddWizard 等 Teleport/子组件场景必须用全局类，
+/* 通用输入框（input/select/textarea 三合一）：Teleport/子组件场景必须用全局类，
    页面级 scoped 输入类不作用于子组件内部元素（原 sdp-input 缺陷的替代方案） */
 .mk-input {
   width: 100%;

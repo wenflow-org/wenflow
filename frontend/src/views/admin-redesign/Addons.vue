@@ -51,12 +51,14 @@
               <!-- 2026-11-11（困惑测试 #91）：开关只回答「开没开」，不回答「跑不跑得起来」。
                    决策卡曾经显示「启用」而主用 provider 缺密钥，要自己点进配置弹层才发现
                    调用必失败。主用服务未配置时卡面直接挂同款警示徽标。 -->
-              <span
-                v-if="capHealth(p).bad"
-                class="mk-badge mk-badge--sm mk-badge--warn"
-                :title="capHealth(p).title"
-              >缺少密钥</span>
+              <MkHint v-if="capHealth(p).bad" :text="capHealth(p).title" label="插件可用性">
+                <span
+                  class="mk-badge mk-badge--sm mk-badge--warn"
+                  :title="capHealth(p).title"
+                >缺少密钥</span>
+              </MkHint>
               <button v-if="p.errorCount > 0" type="button" class="mk-link ac-cap__fail" :title="failedTitle(p)" @click="goLogs(failedTarget(p))">查失败</button>
+              <MkHint v-if="p.errorCount > 0" :text="failedTitle(p)" label="失败来源" />
             </div>
             <MkSwitch
               :model-value="pluginEnabled(p.id)"
@@ -450,6 +452,7 @@ import MkSkeleton from '@/components/mk/MkSkeleton.vue'
 import MkSwitch from '@/components/mk/MkSwitch.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkSelect from '@/components/mk/MkSelect.vue'
+import MkHint from './MkHint.vue'
 import { toast } from '@/utils/toast'
 
 /* 独立页（2026-10-19）：原 embedded prop 与 count 上报是给「模型与接入」宿主页签用的，

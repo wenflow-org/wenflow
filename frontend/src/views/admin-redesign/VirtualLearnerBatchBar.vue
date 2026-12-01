@@ -18,7 +18,15 @@
     <button type="button" class="mk-batchbar__btn" :disabled="batchActionBusy" :title="'对选中虚拟人全部故事的最新会话开启自动驾驶（不新建会话，已运行的自动跳过）'" @click="batchAutopilotStart">
       开启自动驾驶
     </button>
-    <button type="button" class="mk-batchbar__btn" :disabled="batchActionBusy" :title="'停止选中虚拟人全部故事最新会话的自动驾驶（学习进度保留，可随时再启动）'" @click="batchAutopilotStop">
+    <button
+      type="button"
+      class="mk-batchbar__btn"
+      :disabled="batchActionBusy || !hasRunningSession"
+      :title="hasRunningSession
+        ? '停止选中虚拟人全部故事最新会话的自动驾驶（学习进度保留，可随时再启动）'
+        : '选中项没有正在推进的会话，无需停止自动驾驶'"
+      @click="batchAutopilotStop"
+    >
       停止自动驾驶
     </button>
     <!-- 全局维护性质的「清理无响应」只在勾选行里真有卡死会话时才出现（2026-11-08 用户：
@@ -34,7 +42,15 @@
       清理无响应（{{ stalledSelectedCount }}）
     </button>
     <span class="mk-batchbar__sep" aria-hidden="true"></span>
-    <button type="button" class="mk-batchbar__danger-ghost" :disabled="batchActionBusy" title="终止选中虚拟人的全部未结束会话（标记为已放弃，数据保留，不可撤销）" @click="batchTerminate">
+    <button
+      type="button"
+      class="mk-batchbar__danger-ghost"
+      :disabled="batchActionBusy || !hasUnfinishedSession"
+      :title="hasUnfinishedSession
+        ? '终止选中虚拟人的全部未结束会话（标记为已放弃，数据保留，不可撤销）'
+        : '选中项没有未结束的会话，无需终止'"
+      @click="batchTerminate"
+    >
       终止
     </button>
     <button type="button" class="mk-batchbar__danger" :disabled="batchActionBusy" title="删除选中虚拟学习者及其全部会话 / 学习数据（不可撤销）" @click="batchDelete">
@@ -85,6 +101,18 @@ function reportSummary(tone: 'ok' | 'warn' | 'bad', text: string) {
 /** 选中行里含「无响应」卡死会话的人数——只有这时才给「清理无响应」入口（避免对静止行点了没反应的按钮） */
 const stalledSelectedCount = computed(() =>
   props.selected.filter((id) => (props.samples.find((x) => x.id === id)?.stalledCount ?? 0) > 0).length
+)
+
+/* 按选中项的**实际状态**决定批量动作是否可用（2026-12-01 走查）：
+   选中 1 条从没跑过的记录时，「停止自动驾驶 / 终止」此前也亮着可点，点了什么都不会发生。
+   - 停止自动驾驶：至少一条有在推进的会话（runningCount > 0）
+   - 终止会话：至少一条还有未结束会话（运行 + 暂停 + 停滞） */
+const selectedSamples = computed(() => props.samples.filter((s) => props.selected.includes(s.id)))
+const hasRunningSession = computed(() => selectedSamples.value.some((s) => (Number(s.runningCount) || 0) > 0))
+const hasUnfinishedSession = computed(() =>
+  selectedSamples.value.some(
+    (s) => (Number(s.runningCount) || 0) + (Number(s.pausedCount) || 0) + (Number(s.stalledCount) || 0) > 0
+  )
 )
 
 /** 批量启动全部故事：为每个选中的虚拟学习者启动其全部故事的实验会话（一个故事一个会话），

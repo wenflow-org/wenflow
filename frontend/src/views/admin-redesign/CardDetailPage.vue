@@ -130,10 +130,10 @@
       </div>
       <div class="cd-pad cd-sec">
         <article v-for="(s, i) in d.stories" :key="i" class="cd-story">
-          <div class="cd-story__title">{{ s.title || `故事 ${i + 1}` }}</div>
-          <p v-if="s.opening" class="cd-story__opening">「{{ cleanAuthoringText(s.opening) }}」</p>
+          <div class="cd-story__title">{{ plainMathText(s.title || '') || `故事 ${i + 1}` }}</div>
+          <p v-if="s.opening" class="cd-story__opening">「{{ cleanAuthoringText(plainMathText(s.opening)) }}」</p>
           <ul v-if="s.followUps.length" class="cd-story__hooks">
-            <li v-for="(h, hi) in s.followUps" :key="hi">{{ cleanAuthoringText(h) }}</li>
+            <li v-for="(h, hi) in s.followUps" :key="hi">{{ plainMathText(cleanAuthoringText(h)) }}</li>
           </ul>
           <!-- 标签行（2026-11-07 用户「故事池底部标签与正文重复」）：
                领域与故事标题同值是卡库常态，不再把标题原样再印一枚胶囊；
@@ -142,7 +142,47 @@
             <span v-for="b in storyMeta(s)" :key="b.text" class="mk-badge mk-badge--muted" :title="b.title">{{ b.text }}</span>
           </div>
         </article>
-        <p v-if="!d.stories.length" class="mk-empty--line">无故事池。</p>
+        <!-- 后台生成态（2026-12-01）：入库秒回后故事在服务端异步生成。
+             三种状态各有明确出口，不再用「无故事池。」把「还没生成」读成「没有」。 -->
+        <div
+          v-if="storyStatus === 'generating'"
+          class="cd-story cd-story--state"
+          role="status"
+          aria-live="polite"
+        >
+          <div class="cd-story__title">故事生成中…</div>
+          <p class="cd-story__hint">首个故事正在后台生成，完成后这里会自动刷新，不用留在本页等待。</p>
+          <MkSkeleton variant="rows" :count="3" :h="12" />
+        </div>
+        <div
+          v-else-if="storyStatus === 'failed'"
+          class="cd-story cd-story--state cd-story--failed"
+          role="alert"
+        >
+          <div class="cd-story__title">故事生成失败</div>
+          <p class="cd-story__hint">{{ d.storyGenerationError || '本次没生成出故事，可以直接重试。' }}</p>
+          <div class="cd-story__acts">
+            <button type="button" class="mk-btn mk-btn--sm" :disabled="storyStarting" @click="startStory">
+              {{ storyStarting ? '重试中…' : '重试生成' }}
+            </button>
+          </div>
+        </div>
+        <div v-else-if="!d.stories.length" class="cd-story cd-story--state">
+          <div class="cd-story__title">还没有故事</div>
+          <p class="cd-story__hint">故事决定这张卡的开场白与学习需求，生成后可以直接用来创建学习者。</p>
+          <div class="cd-story__acts">
+            <button type="button" class="mk-btn mk-btn--sm mk-btn--primary" :disabled="storyStarting" @click="startStory">
+              {{ storyStarting ? '启动中…' : '生成首个故事' }}
+            </button>
+          </div>
+        </div>
+        <button
+          v-if="d.stories.length && storyStatus === 'idle'"
+          type="button"
+          class="mk-btn mk-btn--sm cd-story__add"
+          :disabled="storyStarting"
+          @click="startStory"
+        >{{ storyStarting ? '启动中…' : '+ 新增故事' }}</button>
       </div>
     </section>
 
@@ -187,7 +227,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import MkDetailHero from '@/components/mk/MkDetailHero.vue'
 import CardDeriveDialog from './CardDeriveDialog.vue'
 import MkSkeleton from '@/components/mk/MkSkeleton.vue'
@@ -197,8 +237,9 @@ import { adminVirtualLearnersApi } from '@/api/adminApi'
 import { errMsg, liveRefreshSeq } from './live'
 import { formatTime } from './cockpitFormat'
 import { toast } from '@/utils/toast'
-import { isInternalTag, isPlaceholderCardKey } from './cardTags'
+import { isInternalTag, isPlaceholderCardKey, tagDisplayText } from './cardTags'
 import { cardDisplayTitle, isWallHiddenTag, tierLabel, TIER_RE, knowledgeLevelText } from './cardDisplay'
+import { plainMathText } from './plainText'
 
 /* 文案单源（R6 复读单源化）：hero 副文与来源徽章悬停释共用一份 */
 const PRESET_SYNC_NOTE = '平台预置角色（卡库内「一键加载」同步）'
@@ -235,11 +276,18 @@ interface CardDetail {
   }>
   materials: Array<{ kind: string; title: string }>
   derivedFrom: { profileId: string; cardKey: string | null; name: string } | null
+  /** 后台首个故事生成状态（2026-12-01）：idle / generating / failed，存于 profile.storyGeneration */
+  storyGenerationStatus?: 'idle' | 'generating' | 'failed'
+  storyGenerationError?: string | null
+  storyGenerationStartedAt?: string | null
 }
 
 const d = ref<CardDetail | null>(null)
-/** 页头标题：与卡墙同一口径（「想解决并发编程」+「并发编程：…」合成一句） */
-const pageTitle = computed(() => (d.value ? cardDisplayTitle(d.value.name, d.value.goal) : ''))
+/** 页头标题：与卡墙同一口径（「想解决并发编程」+「并发编程：…」合成一句），
+ *  并做 LaTeX 纯文本化（2026-12-01：`$lg p-h$` 这类源码不该出现在标题上） */
+const pageTitle = computed(() => (
+  d.value ? cardDisplayTitle(plainMathText(d.value.name), plainMathText(d.value.goal)) : ''
+))
 const loading = ref(true)
 /** 取数失败原因：网络/500 与「卡不存在」是两件事，此前 catch 只弹 toast，
     页面仍渲染「卡不存在或已删除」，把「没拉到」说成「没有」。 */
@@ -264,27 +312,76 @@ async function loadDerivedCount(pid: string) {
   }
 }
 
-async function load() {
+async function load(silent = false) {
   const pid = profileId.value
   if (!pid) return
-  loading.value = true
-  loadError.value = ''
+  if (!silent) {
+    loading.value = true
+    loadError.value = ''
+  }
   try {
     const res = await adminVirtualLearnersApi.cardsDetail(pid)
     d.value = (res.data?.data ?? res.data) as CardDetail
     // 深链/刷新/从卡墙进入时 subPage 只有 id（面包屑退化成裸 ID），加载出名字后回填。
     // id 守卫：慢响应返回时用户可能已切到别的实体详情，不能把别家的面包屑改名。
-    if (d.value?.name && subPage.value?.id === pid) setSubPageLabel(d.value.name)
+    if (d.value?.name && subPage.value?.id === pid) setSubPageLabel(plainMathText(d.value.name))
     /* 同源读数优先：后端 cardsDetail 直接给全表聚合，前端不再拉 1000 条自己数
        （超过 1000 或该请求失败时，旧路径会让详情与卡墙「已派生 N」对不上） */
     if (typeof d.value?.derivedCount === 'number') derivedCount.value = d.value.derivedCount
     else void loadDerivedCount(pid)
   } catch (e) {
-    const msg = errMsg(e) || '卡详情加载失败'
-    toast.error(msg)
-    loadError.value = msg
+    // 后台轮询失败不弹 toast、不清掉页面：保持当前故事/生成态，下一次轮询再试
+    if (!silent) {
+      const msg = errMsg(e) || '卡详情加载失败'
+      toast.error(msg)
+      loadError.value = msg
+    }
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
+  }
+}
+
+/* ===== 后台故事生成（2026-12-01）=====
+   卡详情轮询 profile.storyGeneration：generating 时每 4s 静默重取详情，
+   完成后故事池/开场白自动出现并停表；失败则给出原因与重试入口。
+   状态存在 profile JSON 上，刷新页面 / 换设备仍然成立（不是前端临时开关）。 */
+const storyStatus = computed<'idle' | 'generating' | 'failed'>(
+  () => d.value?.storyGenerationStatus || 'idle'
+)
+const storyStarting = ref(false)
+const STORY_POLL_MS = 4000
+let storyPollTimer: ReturnType<typeof setInterval> | null = null
+function stopStoryPoll() {
+  if (!storyPollTimer) return
+  clearInterval(storyPollTimer)
+  storyPollTimer = null
+}
+function ensureStoryPoll() {
+  if (storyStatus.value !== 'generating' || storyPollTimer) return
+  storyPollTimer = setInterval(() => { void load(true) }, STORY_POLL_MS)
+}
+watch(storyStatus, (status) => {
+  if (status === 'generating') ensureStoryPoll()
+  else stopStoryPoll()
+})
+onUnmounted(stopStoryPoll)
+
+/** 生成/重试：POST 只负责起后台任务（202 秒回），状态由轮询接管 */
+async function startStory() {
+  const pid = d.value?.profileId
+  if (!pid || storyStarting.value) return
+  storyStarting.value = true
+  try {
+    await adminVirtualLearnersApi.startVirtualLearnerStoryGeneration(pid)
+    if (d.value) {
+      d.value.storyGenerationStatus = 'generating'
+      d.value.storyGenerationError = null
+    }
+    ensureStoryPoll()
+  } catch (e) {
+    toast.error(`启动故事生成失败：${errMsg(e)}`)
+  } finally {
+    storyStarting.value = false
   }
 }
 
@@ -300,20 +397,21 @@ function goTemplate(sourceCardId: string) {
 const backgroundLead = computed(() => {
   const bg = (d.value?.background || '').trim()
   if (!bg) return ''
-  return (d.value?.personaFacts || []).some((f) => f.label === '背景') ? '' : cleanAuthoringText(bg)
+  return (d.value?.personaFacts || []).some((f) => f.label === '背景') ? '' : cleanAuthoringText(plainMathText(bg))
 })
 /**
  * 徽标行只放运营标签：内部标记（preset: / hash: / vN）改到概览「标识」一行全值展示；
  * 批次标签（frontier-100）与卡号 frontier-F100 是同一件事，样本意图（repair / negative）
  * 属于故事池的意图字段——三者都不再在这一行重复（2026-11-07 用户「中英混杂、和标题重复」）。
+ * 2026-12-01：sourceType / goalType（study / exam_prep）与样本意图统一走 cardTags.tagDisplayText，
+ * 此前这里只译了 repair/negative/mastery，预置卡的英文枚举会裸出到徽标行。
  */
-const TAG_ZH: Record<string, string> = { repair: '修复型', negative: '负样本', mastery: '掌握型' }
 const visibleTags = computed(() => {
   const out: string[] = []
   for (const t of d.value?.tags || []) {
     if (isInternalTag(t) || isWallHiddenTag(t)) continue
     // 档位码单独一档：A–E / F1–F5B 印成「F5B · 分诊负样本」（与卡墙、筛选下拉同口径）
-    const text = TIER_RE.test(String(t).trim()) ? tierLabel(String(t)) : (TAG_ZH[t] || t)
+    const text = TIER_RE.test(String(t).trim()) ? tierLabel(String(t)) : tagDisplayText(t)
     if (!out.includes(text)) out.push(text)
   }
   return out
@@ -367,7 +465,13 @@ function isHttpUrl(v: string): boolean {
 /** 人设字段的枚举值 → 运营词（后端原样下发 reading / necessity / minimal / high；
     2026-10-23 走查「卡片详情人设表在写英文码」，同页等级/预算都已中文化，这里补齐） */
 const PERSONA_ENUM_ZH: Record<string, Record<string, string>> = {
-  学习风格: { reading: '阅读型', video: '视频型', practice: '实践型', project: '项目型', quiz: '测验型', study: '系统学习', mixed: '混合型' },
+  // doing / watching / thinking / feeling 是 Kolb 学习风格枚举，预置卡里成规模出现；
+  // 此前只映射到 reading/video/practice 等十种，`doing` 会裸出英文（2026-12-01 走查）。
+  学习风格: {
+    reading: '阅读型', video: '视频型', practice: '实践型', project: '项目型', quiz: '测验型',
+    study: '系统学习', mixed: '混合型',
+    doing: '实践型', watching: '观察型', thinking: '思考型', feeling: '体验型'
+  },
   动机类型: { necessity: '必要型', interest: '兴趣型', curiosity: '好奇型', 'external-pressure': '外部压力', career: '职业目标', achievement: '成就型', 'problem-solving': '问题驱动' },
   可用时间: { minimal: '碎片时间', moderate: '适中', abundant: '充裕', short: '短', long: '长' },
   技术熟练度: { high: '高', medium: '中', low: '低' },
@@ -376,7 +480,7 @@ const PERSONA_ENUM_ZH: Record<string, Record<string, string>> = {
   认知风格: { intuitive: '直觉型', logical: '逻辑型', visual: '视觉型', practical: '实践型', mixed: '混合型' }
 }
 function personaValue(label: string, value: string): string {
-  return cleanAuthoringText(PERSONA_ENUM_ZH[label]?.[value] || value)
+  return cleanAuthoringText(plainMathText(PERSONA_ENUM_ZH[label]?.[value] || value))
 }
 
 /* 作者/评测元数据漏进人设（2026-11-11 困惑测试 #50）：8/200 张卡的 background / followUps
@@ -410,8 +514,8 @@ function isLongFact(f: { label: string; value: string }): boolean {
 /** 故事池的元信息胶囊：同标题的领域、中文意图、去重后的预算 */
 function storyMeta(s: CardDetail['stories'][number]): Array<{ text: string; title: string }> {
   const out: Array<{ text: string; title: string }> = []
-  const title = String(s.title || '').replace(/\s+/g, '')
-  const domain = String(s.domain || '').trim()
+  const title = plainMathText(String(s.title || '')).replace(/\s+/g, '')
+  const domain = plainMathText(String(s.domain || '').trim())
   if (domain && domain.replace(/\s+/g, '') !== title) out.push({ text: domain, title: domain })
   if (s.intentType) {
     const zh = INTENT_ZH[s.intentType] || s.intentType
@@ -501,12 +605,28 @@ watch(liveRefreshSeq, () => { void load() })
 .cd-story__opening { margin: 0; font-size: var(--mk-fs-body); line-height: 1.6; color: var(--mk-ink); }
 .cd-story__hooks { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
 .cd-story__hooks li { font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); }
+/* 生成态 / 空态 / 失败态：同一个故事卡壳，虚线表示「还不是一条故事」 */
+.cd-story--state { border-style: dashed; background: var(--mk-surface); }
+.cd-story--failed { border-color: color-mix(in srgb, var(--mk-red) 34%, var(--mk-line)); }
+.cd-story__hint { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-muted); }
+.cd-story__acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.cd-story__add { justify-self: start; }
 /* min-width:0 让 flex/grid 子项可收缩；徽章全局 nowrap 且无上限，长 domain 会在 349px 容器里撑到 483px 溢出。 */
 .cd-story__meta { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .cd-story__meta :deep(.mk-badge) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cd-mats { display: flex; flex-wrap: wrap; gap: 4px; }
-/* 标识行：hash 是 64 位十六进制长串。单行 + 横向滚动，保持「一个标识一行」可核对；
-   完整值同时在 title 里，悬停即可读全，不再折成两三行把卡撑高。 */
-.cd-ident { display: block; max-width: 100%; font-family: var(--mk-mono); white-space: nowrap; overflow-x: auto; }
+/* 标识行：hash 是 64 位十六进制长串，预设卡还会追加 `preset:…`。
+   2026-12-01 用户走查：`white-space:nowrap + overflow-x:auto` 在详情双栏里仍把卡片顶出边界
+   （mk-facts 的 strong 是 grid 子项，min-width:auto 不会让内部滚动条生效）。
+   改为可在任意字符处换行：长串折成两行，完整值仍全文可读，不再越出卡框。 */
+.cd-ident {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+  font-family: var(--mk-mono);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
 .mono { font-family: var(--mk-mono); }
 </style>

@@ -242,12 +242,27 @@ describe('PathJourneyPanel 中断与未解锁态（2026-11-30 口径对齐）', 
     const w = mount(PathJourneyPanel, { props: { pathId: 'lp_1' }, global: { stubs: { teleport: true } } })
     await settle()
     expect(w.findAll('.pd-stage__body')).toHaveLength(2)
-
-    const toggle = w.find('.pd-toolbar button')
-    expect(toggle.text()).toBe('全部折叠')
-    await toggle.trigger('click')
+    // 每个阶段头都带箭头，可单独收起/展开
+    const firstHead = w.findAll('.pd-stage__head')[0]
+    expect(firstHead.attributes('aria-expanded')).toBe('true')
+    expect(w.findAll('.pd-stage__chevron')[0].text()).toBe('▾')
+    await firstHead.trigger('click')
     await nextTick()
-    expect(toggle.text()).toBe('展开全部')
+    expect(w.findAll('.pd-stage__body')).toHaveLength(1)
+    expect(firstHead.attributes('aria-expanded')).toBe('false')
+    await firstHead.trigger('click')
+    await nextTick()
+
+    // 已完成任务不再挂右侧绿徽标，只留左侧勾 + sr-only
+    expect(w.find('.pd-task--done .mk-badge').exists()).toBe(false)
+    expect(w.find('.pd-task--done .visually-hidden').text()).toBe('已完成')
+
+    const toggleAll = () => w.findAll('button').find((btn) => ['全部折叠', '展开全部'].includes(btn.text()))
+    const toggle = toggleAll()
+    expect(toggle?.text()).toBe('全部折叠')
+    await toggle!.trigger('click')
+    await nextTick()
+    expect(toggleAll()?.text()).toBe('展开全部')
     expect(w.findAll('.pd-stage__body')).toHaveLength(0)
     expect(w.findAll('.pd-stage__head')[0].attributes('aria-expanded')).toBe('false')
 
@@ -256,6 +271,74 @@ describe('PathJourneyPanel 中断与未解锁态（2026-11-30 口径对齐）', 
     await nextTick()
     expect(w.findAll('.pd-stage__body')).toHaveLength(1)
     expect(w.findAll('.pd-stage__head')[0].attributes('aria-expanded')).toBe('true')
+    w.unmount()
+  })
+
+  it('右栏资料/概览：资料名+格式+章节+课次引用，任务行带引用胶囊，点击可定位', async () => {
+    detailMock.mockResolvedValue({
+      data: {
+        data: {
+          title: '细胞呼吸三途径',
+          status: 'completed',
+          estimatedHours: 7.1,
+          deadlineText: '期末前',
+          aiPromptTemplate: JSON.stringify({
+            sceneFraming: {
+              normalizedInput: {
+                resources: {
+                  materials: [{
+                    pack: {
+                      materialId: 'm1',
+                      title: '细胞呼吸讲义.pdf',
+                      origin: 'upload',
+                      sections: [
+                        { id: 's-1', title: '第1章' },
+                        { id: 's-2', title: '第2章' },
+                        { id: 's-3', title: '第3章' }
+                      ]
+                    }
+                  }]
+                }
+              }
+            },
+            materialRefs: {
+              byTask: { t_1: [{ materialId: 'm1', sectionTitle: '第2章', quote: '有氧呼吸分三阶段' }] }
+            }
+          }),
+          milestones: [{
+            id: 'ms_1', stageNumber: 1, title: '定位场所与产物', status: 'completed',
+            subtasks: [{ id: 't_1', title: '重排三阶段流程图', status: 'completed', taskType: 'practice', estimatedMinutes: 25 }]
+          }]
+        }
+      }
+    })
+    const w = mount(PathJourneyPanel, { props: { pathId: 'lp_1' }, global: { stubs: { teleport: true } } })
+    await settle()
+
+    expect(w.text()).toContain('引用资料')
+    expect(w.text()).toContain('细胞呼吸讲义')
+    expect(w.text()).toContain('PDF')
+    expect(w.text()).toContain('3 章 · 被 1 课引用')
+    expect(w.text()).toContain('路径概览')
+    expect(w.text()).toContain('约 7.1 小时')
+    expect(w.text()).toContain('1 个里程碑 · 1 节课')
+    expect(w.text()).toContain('期末前')
+    expect(w.text()).not.toContain('难度')
+    expect(w.text()).not.toContain('（无')
+    // 路径已完成：卡头不再挂蓝色「已完成」徽标
+    expect(w.find('.pjp-acts .mk-badge').exists()).toBe(false)
+
+    const cite = w.find('.pd-task__cite')
+    expect(cite.text()).toContain('细胞呼吸讲义 · 第2章')
+    await cite.trigger('click')
+    expect(w.emitted('open-material')?.[0]?.[0]).toEqual({ id: 'm1', name: '细胞呼吸讲义.pdf', sectionTitle: '第2章' })
+
+    // 任务行点击 → 宿主切学习页签并定位该课
+    await w.find('.pd-task').trigger('click')
+    expect(w.emitted('select-task')?.[0]).toEqual(['t_1'])
+
+    await w.find('.pjp-mat').trigger('click')
+    expect(w.emitted('open-material')?.[1]?.[0]).toEqual({ id: 'm1', name: '细胞呼吸讲义.pdf', sectionTitle: null })
     w.unmount()
   })
 })
@@ -292,6 +375,9 @@ describe('PathJourneyPanel 任务行（2026-11-11 全站打磨）', () => {
     expect(subs[0]).toBe('练习 · 20 分钟')
     expect(subs[1]).toBe('阅读')
     expect(subs[1]).not.toContain('0 分钟')
+    // 只有「进行中 / 中断」才挂状态徽标；todo 的「未开始」不再占一枚绿/灰胶囊
+    expect(w.findAll('.pd-task .mk-badge').map((b) => b.text())).toEqual(['进行中'])
+    expect(w.text()).toContain('未引用外部资料')
     w.unmount()
   })
 })

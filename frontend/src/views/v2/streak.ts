@@ -10,6 +10,9 @@ import { localDateKey } from '@/utils/date';
  * 此前学习台/账户页优先读 `users.streakDays` 库字段快照，该字段无实时刷新机制
  * （stale 快照），与本页实时推算跨页打架——同账号同天一处显 0 一处显 1。
  * 现统一为客户端推算单一口径，库字段不再参与展示。
+ *
+ * 输入窗口：三个消费方统一使用「最近 500 条学习会话」（见 sessionWindow.ts）；
+ * 本函数不假设 90 天，也不对连续天数封顶（仅保留 3650 的防呆上限）。
  */
 export function computeStreakDays(minutesByDate: Map<string, number>): number {
   let streak = 0;

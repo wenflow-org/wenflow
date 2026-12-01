@@ -2,8 +2,8 @@
   <!-- ===== 路径内容面板（嵌在会话座舱 Path 页签内） =====
        2026-10-12 用户拍板：路径不再有独立详情页（?view=path 退役为深链适配层），
        路径内容统一长在座舱的阶段页签里。本组件 = 原 PathDetail.vue 的内容体
-       （阶段全展开的分区 + 治理动作），去 hero / 学习者下钻（座舱本身就是
-       该学习者的上下文）；「总体进度」「技术细节」随拍板一并撤（同日走查），
+       （阶段折叠分区 + 任务行 + 资料引用 + 治理动作），去 hero / 学习者下钻
+       （座舱本身就是该学习者的上下文）；「总体进度」「技术细节」随拍板一并撤，
        类名沿用 pd- 域。 -->
   <div class="pjp">
     <!-- 首载失败：错误态 + 重试（MkEmptyState tone=error，判例 UserDetail） -->
@@ -30,7 +30,7 @@
            动作位置收到卡头右缘（SessionCockpit 的 data-path-acts 落点），不占内容区一行。 -->
       <Teleport to="[data-path-acts]">
         <div class="pjp-acts">
-        <span v-if="d.status !== 'active'" class="mk-badge" :class="statusBadge(d.status)">{{ statusText(d.status) }}</span>
+        <span v-if="d.status !== 'active' && d.status !== 'completed'" class="mk-badge" :class="statusBadge(d.status)">{{ statusText(d.status) }}</span>
         <!-- 2026-11-11（困惑测试 #20）：真实会话座舱声明只读（不可推进阶段 / 不可改会话状态），
              却在本面板挂「下线路径」红色动作且真实生效。只读模式下整个治理菜单不渲染，
              路径治理留在学习路径列表页（能力不丢）。 -->
@@ -68,44 +68,44 @@
         </div>
       </Teleport>
 
-      <!-- 阶段全展开（2026-10-18 用户走查：后台运营要「一眼看到信息」，不接受点开一个就把
-           别的阶段收起）。原单开手风琴退役：阶段头只作分区标题、不再可点；所有阶段的说明与
-           任务行始终渲染，长度由分区层级承担（可折叠的只有任务详情弹层，那层是补充信息）。
-           2026-10-12 用户拍板撤「总体进度」与「技术细节」两块：各阶段头自带「N / M 任务」，
-           总进度 % 与双分母口径注释是重复噪音；工程标识（路径 id / 生成运行 id）不进运营页面。 -->
+      <!-- 阶段树（2026-12-01 二轮）：每个阶段头都是独立折叠按钮（▾/▸），默认展开；
+           锁定阶段仍默认收起。所有任务行常驻在展开的阶段体内，任务本身可点进「学习」定位。
+           2026-10-12 拍板撤「总体进度」与「技术细节」：阶段头自带「N / M 任务」，
+           工程标识（路径 id / 生成运行 id）不进运营页面。 -->
+      <!-- 全部折叠收进卡片顶栏（2026-12-01）：不再单独占一整行，和路径状态/⋯ 动作同排 -->
+      <Teleport to="[data-path-tools]">
+        <button v-if="stages.length" type="button" class="mk-btn mk-btn--ghost mk-btn--sm" :aria-pressed="allCollapsed" @click="toggleAllStages">
+          {{ allCollapsed ? '展开全部' : '全部折叠' }}
+        </button>
+      </Teleport>
+
       <MkEmptyState
         v-if="!stages.length"
         title="该路径尚未拆解出阶段"
         description="还没有阶段与任务。"
       />
-      <div v-else class="pd-stack">
-        <div class="pd-toolbar">
-          <button type="button" class="mk-btn mk-btn--ghost mk-btn--sm" :aria-pressed="allCollapsed" @click="toggleAllStages">
-            {{ allCollapsed ? '展开全部' : '全部折叠' }}
-          </button>
-        </div>
+      <div v-else class="pjp-body">
+        <div class="pjp-main">
+        <div class="pd-stack">
         <section
           v-for="(m, i) in stages"
           :key="m.id"
           class="pd-stage"
           :class="{ 'pd-stage--idle': m.status !== 'active' && m.status !== 'completed' }"
         >
-          <div
-            class="pd-stage__head"
-            :class="{ 'pd-stage__head--toggle': allCollapsed || m.status === 'locked' }"
-            :role="allCollapsed || m.status === 'locked' ? 'button' : undefined"
-            :tabindex="allCollapsed || m.status === 'locked' ? 0 : undefined"
-            :aria-expanded="allCollapsed || m.status === 'locked' ? !stageCollapsed(m) : undefined"
+          <button
+            type="button"
+            class="pd-stage__head pd-stage__head--toggle"
+            :aria-expanded="!stageCollapsed(m)"
             @click="toggleStage(m)"
-            @keydown.enter.prevent="toggleStage(m)"
-            @keydown.space.prevent="toggleStage(m)"
           >
-            <span v-if="allCollapsed || m.status === 'locked'" class="pd-stage__chevron" aria-hidden="true">{{ stageCollapsed(m) ? '▸' : '▾' }}</span>
             <span class="pd-stage__n" aria-hidden="true">{{ m.stageNumber || i + 1 }}</span>
             <strong class="pd-stage__title" :title="m.title">{{ m.title }}</strong>
             <span class="pd-stage__meta">{{ stageMeta(m) }}</span>
-            <span class="mk-badge" :class="stageStatusBadge(m.status)">{{ stageStatusText(m.status) }}</span>
-          </div>
+            <span v-if="m.status !== 'completed'" class="mk-badge" :class="stageStatusBadge(m.status)">{{ stageStatusText(m.status) }}</span>
+            <span v-else class="visually-hidden">已完成</span>
+            <span class="pd-stage__chevron" aria-hidden="true">{{ stageCollapsed(m) ? '▸' : '▾' }}</span>
+          </button>
           <div v-if="!stageCollapsed(m)" class="pd-stage__body">
             <!-- 阶段内容层（2026-10-06 审核 #54）：描述/目标/核心概念/预计学时，无值不渲染、不硬造。
                  2026-11-02 文案清理：核心概念徽章原挂 title「该阶段的核心概念」——与可见前缀
@@ -133,20 +133,38 @@
                 'pd-task--done': t.status === 'completed',
                 'pd-task--active': t.status === 'in_progress',
                 'pd-task--interrupted': taskInterrupted(t),
-                'pd-task--locked': m.status === 'locked'
+                'pd-task--locked': m.status === 'locked',
+                'pd-task--clickable': m.status !== 'locked'
               }"
+              :role="m.status !== 'locked' ? 'button' : undefined"
+              :tabindex="m.status !== 'locked' ? 0 : undefined"
+              @click="activateTask(t, m)"
+              @keydown.enter.prevent="activateTaskKey($event, t, m)"
+              @keydown.space.prevent="activateTaskKey($event, t, m)"
             >
               <span v-if="m.status !== 'locked'" class="pd-task__box" aria-hidden="true">✓</span>
               <span class="pd-task__main">
                 <strong class="pd-task__title" :title="t.title">{{ t.title }}</strong>
-                <span class="pd-task__sub" :title="taskSubTitle(t)">{{ taskSub(t) }}</span>
+                <span class="pd-task__subline">
+                  <span class="pd-task__sub" :title="taskSubTitle(t)">{{ taskSub(t) }}</span>
+                  <button
+                    v-if="firstTaskRef(t.id)"
+                    type="button"
+                    class="pd-task__cite"
+                    :title="taskRefTitle(firstTaskRef(t.id)!)"
+                    @click.stop="openMaterialRef(firstTaskRef(t.id)!)"
+                    @keydown.enter.stop.prevent="openMaterialRef(firstTaskRef(t.id)!)"
+                    @keydown.space.stop.prevent="openMaterialRef(firstTaskRef(t.id)!)"
+                  >📎 {{ taskRefLabel(firstTaskRef(t.id)!) }}</button>
+                </span>
               </span>
               <span
-                v-if="m.status !== 'locked'"
+                v-if="m.status !== 'locked' && (t.status === 'in_progress' || taskInterrupted(t))"
                 class="mk-badge"
                 :class="taskBadge(t.status, t)"
                 :title="taskTitle(t)"
               >{{ taskLabel(t) }}</span>
+              <span v-else-if="m.status !== 'locked'" class="visually-hidden">{{ taskLabel(t) }}</span>
             </div>
             <!-- .pd-none 仅作既有单测钩子保留（样式由共享 .mk-empty--line 承担，审核 #76）
                  锁定阶段的「待解锁后生成」已写在阶段头 meta，展开后不再重复一行。 -->
@@ -155,6 +173,33 @@
             </p>
           </div>
         </section>
+        </div>
+        </div>
+
+        <aside class="pjp-side" aria-label="路径资料与概览">
+          <section class="pjp-side__block">
+            <h4 class="pjp-side__title">引用资料</h4>
+            <div v-if="pathMaterials.length" class="pjp-mats">
+              <button v-for="mat in pathMaterials" :key="mat.key" type="button" class="pjp-mat" @click="openMaterial(mat)">
+                <span class="pjp-mat__row">
+                  <strong class="pjp-mat__name" :title="mat.name">{{ mat.displayName }}</strong>
+                  <span class="mk-badge mk-badge--sm mk-badge--muted">{{ mat.format }}</span>
+                </span>
+                <span class="pjp-mat__meta">{{ mat.sectionText }} · 被 {{ mat.lessonCount }} 课引用</span>
+              </button>
+            </div>
+            <p v-else class="pjp-side__empty">未引用外部资料</p>
+          </section>
+
+          <section class="pjp-side__block">
+            <h4 class="pjp-side__title">路径概览</h4>
+            <dl class="pjp-overview">
+              <div v-if="overview.hours"><dt>预计耗时</dt><dd>{{ overview.hours }}</dd></div>
+              <div><dt>规模</dt><dd>{{ overview.scale }}</dd></div>
+              <div v-if="overview.deadline"><dt>目标时间</dt><dd>{{ overview.deadline }}</dd></div>
+            </dl>
+          </section>
+        </aside>
       </div>
     </template>
   </div>
@@ -191,7 +236,13 @@ const props = defineProps<{
       与 Learn 页的课节状态同一口径（2026-11-30）。 */
   taskSessions?: Record<string, string>
 }>()
-const emit = defineEmits<{ (e: 'changed'): void }>()
+const emit = defineEmits<{
+  (e: 'changed'): void
+  /** 点击任务行：宿主切到「学习」页签并定位该课 */
+  (e: 'select-task', taskId: string): void
+  /** 点击资料/引用：宿主打开资料预览（右侧抽屉） */
+  (e: 'open-material', payload: { id: string; name: string; sectionTitle?: string | null }): void
+}>()
 
 /* 契约与 PathDetail 时代一致（详情接口返回 prisma 原行） */
 interface PathSubtask {
@@ -220,8 +271,13 @@ interface PathDetailData {
   updatedAt?: string | null
   /** 真墙钟「最近活动」（后端派生；updatedAt 会被虚拟学习者的模拟钟写成未来日期） */
   lastActivityAt?: string | null
+  estimatedHours?: number | null
+  deadline?: string | null
+  deadlineText?: string | null
   milestones: PathMilestone[]
   activeGenerationRunId?: string | null
+  /** 生成快照：资料包 + materialRefs（byStage/byTask）都在这里；解析失败按无资料处理 */
+  aiPromptTemplate?: string | null
 }
 
 const d = ref<PathDetailData | null>(null)
@@ -233,6 +289,223 @@ const busy = ref(false)
 const stages = computed<PathMilestone[]>(() =>
   (d.value?.milestones ?? []).map((m) => ({ ...m, subtasks: Array.isArray(m.subtasks) ? m.subtasks : [] }))
 )
+
+/* ===== 路径资料与引用（2026-12-01） =====
+   资料包与 materialRefs 都在路径生成快照 aiPromptTemplate 里：
+   - 资料包：sceneFraming.normalizedInput.resources.materials（新旧快照层级略有差异，逐层兜底）
+   - 引用：materialRefs.byStage（阶段号）/ byTask（subtaskId），生成期已逐字核对
+   接口不单独返回资料清单；这里解析失败只回退「未引用外部资料」，不硬造。 */
+type JsonRecord = Record<string, unknown>
+interface MaterialRefView {
+  materialId: string
+  sectionTitle: string
+  quote: string
+  sourceUrl: string
+  sourceTitle: string
+}
+interface MaterialPack {
+  key: string
+  id: string
+  name: string
+  displayName: string
+  format: string
+  sectionCount: number
+  sectionText: string
+  sourceUrl: string
+  origin: 'upload' | 'web'
+}
+interface MaterialRow extends MaterialPack {
+  lessonCount: number
+}
+function asRecord(value: unknown): JsonRecord {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as JsonRecord : {}
+}
+function readText(...values: unknown[]): string {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) return value.trim()
+  }
+  return ''
+}
+function materialKeyFor(source: { materialId?: string; sourceUrl?: string; sourceTitle?: string }): string {
+  if (source.materialId) return `id:${source.materialId}`
+  if (source.sourceUrl) return `url:${source.sourceUrl}`
+  if (source.sourceTitle) return `title:${source.sourceTitle}`
+  return ''
+}
+function parseMaterialRefs(value: unknown): MaterialRefView[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .map((item) => asRecord(item))
+    .map((item) => ({
+      materialId: readText(item.materialId),
+      sectionTitle: readText(item.sectionTitle, item.section),
+      quote: readText(item.quote, item.cite, item.text),
+      sourceUrl: readText(item.sourceUrl),
+      sourceTitle: readText(item.sourceTitle),
+    }))
+    .filter((item) => !!(item.materialId || item.sourceUrl || item.sourceTitle || item.quote))
+}
+const pathTemplate = computed<JsonRecord>(() => {
+  const raw = d.value?.aiPromptTemplate
+  if (typeof raw !== 'string' || !raw.trim()) return {}
+  try { return asRecord(JSON.parse(raw)) } catch { return {} }
+})
+const materialRefs = computed(() => {
+  const raw = asRecord(pathTemplate.value.materialRefs)
+  const byStage: Record<string, MaterialRefView[]> = {}
+  const byTask: Record<string, MaterialRefView[]> = {}
+  for (const [key, value] of Object.entries(asRecord(raw.byStage))) byStage[key] = parseMaterialRefs(value)
+  for (const [key, value] of Object.entries(asRecord(raw.byTask))) byTask[key] = parseMaterialRefs(value)
+  return { byStage, byTask }
+})
+const allMaterialRefs = computed<MaterialRefView[]>(() => [
+  ...Object.values(materialRefs.value.byStage).flat(),
+  ...Object.values(materialRefs.value.byTask).flat(),
+])
+const rawMaterialPacks = computed<unknown[]>(() => {
+  const t = pathTemplate.value
+  const scene = asRecord(t.sceneFraming)
+  const containers = [
+    scene,
+    asRecord(scene.normalizedInput),
+    asRecord(asRecord(scene.normalizedInput).normalizedInput),
+    t,
+    asRecord(t.normalizedInput),
+    asRecord(asRecord(t.normalizedInput).normalizedInput),
+    asRecord(t.normalizedInputSnapshot),
+    asRecord(asRecord(t.normalizedInputSnapshot).normalizedInput),
+  ]
+  for (const container of containers) {
+    const direct = asRecord(container.resources).materials
+    if (Array.isArray(direct) && direct.length) return direct
+    const nested = asRecord(container.normalizedInput)
+    const nestedMaterials = asRecord(nested.resources).materials
+    if (Array.isArray(nestedMaterials) && nestedMaterials.length) return nestedMaterials
+  }
+  return []
+})
+function materialFromPack(item: unknown): MaterialPack | null {
+  const outer = asRecord(item)
+  const pack = Object.keys(asRecord(outer.pack)).length ? asRecord(outer.pack) : outer
+  const id = readText(pack.materialId, outer.materialId)
+  const name = readText(pack.title, pack.name, outer.title, outer.name)
+  const sourceUrl = readText(pack.sourceUrl, outer.sourceUrl)
+  if (!id && !name && !sourceUrl) return null
+  const sections = Array.isArray(pack.sections) ? pack.sections : []
+  const toc = Array.isArray(pack.toc) ? pack.toc : []
+  const sectionCount = sections.length || toc.length
+  const extMatch = name.match(/\.([A-Za-z0-9]{1,8})$/)
+  const ext = extMatch?.[1]?.toUpperCase() || ''
+  const origin: 'upload' | 'web' = readText(pack.origin) === 'web' || (!id && !!sourceUrl) ? 'web' : 'upload'
+  const format = ext === 'MARKDOWN' ? 'MD' : ext || (origin === 'web' ? 'WEB' : '资料')
+  return {
+    key: materialKeyFor({ materialId: id, sourceUrl, sourceTitle: name }),
+    id,
+    name: name || '未命名资料',
+    displayName: extMatch ? name.slice(0, -extMatch[0].length) : name || '未命名资料',
+    format,
+    sectionCount,
+    sectionText: sectionCount ? `${sectionCount} 章` : '章节数未知',
+    sourceUrl,
+    origin,
+  }
+}
+const materialPacks = computed<MaterialPack[]>(() => {
+  const map = new Map<string, MaterialPack>()
+  for (const item of rawMaterialPacks.value) {
+    const pack = materialFromPack(item)
+    if (pack?.key && !map.has(pack.key)) map.set(pack.key, pack)
+  }
+  // 旧快照只留 refs、没留资料包：按引用补一行，避免「有引用却显示未引用资料」
+  for (const ref of allMaterialRefs.value) {
+    const key = materialKeyFor(ref)
+    if (!key || map.has(key)) continue
+    const name = ref.sourceTitle || '外部资料'
+    const origin: 'upload' | 'web' = ref.materialId ? 'upload' : 'web'
+    const extMatch = name.match(/\.([A-Za-z0-9]{1,8})$/)
+    const ext = extMatch?.[1]?.toUpperCase() || ''
+    map.set(key, {
+      key,
+      id: ref.materialId,
+      name,
+      displayName: extMatch ? name.slice(0, -extMatch[0].length) : name,
+      format: ext === 'MARKDOWN' ? 'MD' : ext || (origin === 'web' ? 'WEB' : '资料'),
+      sectionCount: 0,
+      sectionText: '章节数未知',
+      sourceUrl: ref.sourceUrl,
+      origin,
+    })
+  }
+  return [...map.values()]
+})
+const taskRefCount = computed(() => {
+  const map = new Map<string, Set<string>>()
+  for (const [taskId, refs] of Object.entries(materialRefs.value.byTask)) {
+    for (const ref of refs) {
+      const key = materialKeyFor(ref)
+      if (!key) continue
+      const set = map.get(key) || new Set<string>()
+      set.add(taskId)
+      map.set(key, set)
+    }
+  }
+  return map
+})
+const pathMaterials = computed<MaterialRow[]>(() =>
+  materialPacks.value.map((pack) => ({ ...pack, lessonCount: taskRefCount.value.get(pack.key)?.size || 0 }))
+)
+const materialByKey = computed(() => new Map(pathMaterials.value.map((pack) => [pack.key, pack])))
+function firstTaskRef(taskId: string): MaterialRefView | null {
+  return materialRefs.value.byTask[taskId]?.[0] || null
+}
+function taskRefLabel(ref: MaterialRefView): string {
+  const pack = materialByKey.value.get(materialKeyFor(ref))
+  return [pack?.displayName || ref.sourceTitle || '资料', ref.sectionTitle].filter(Boolean).join(' · ')
+}
+function taskRefTitle(ref: MaterialRefView): string {
+  return ref.quote || ref.sectionTitle || '查看引用资料'
+}
+function openMaterialRef(ref: MaterialRefView) {
+  const pack = materialByKey.value.get(materialKeyFor(ref))
+  if (pack?.id) {
+    emit('open-material', { id: pack.id, name: pack.name, sectionTitle: ref.sectionTitle || null })
+    return
+  }
+  const url = ref.sourceUrl || pack?.sourceUrl
+  if (url && typeof window !== 'undefined') window.open(url, '_blank', 'noopener,noreferrer')
+}
+function openMaterial(pack: MaterialRow) {
+  if (pack.id) {
+    emit('open-material', { id: pack.id, name: pack.name, sectionTitle: null })
+    return
+  }
+  if (pack.sourceUrl && typeof window !== 'undefined') window.open(pack.sourceUrl, '_blank', 'noopener,noreferrer')
+}
+function activateTask(task: PathSubtask, milestone: PathMilestone) {
+  if (milestone.status === 'locked') return
+  emit('select-task', task.id)
+}
+function activateTaskKey(event: KeyboardEvent, task: PathSubtask, milestone: PathMilestone) {
+  if (event.target !== event.currentTarget) return
+  activateTask(task, milestone)
+}
+function dateText(value: unknown): string {
+  const raw = readText(value)
+  if (!raw) return ''
+  const date = new Date(raw)
+  if (Number.isNaN(date.getTime())) return raw
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+const overview = computed(() => {
+  const hours = Number(d.value?.estimatedHours)
+  const lessonCount = stages.value.reduce((sum, stage) => sum + stage.subtasks.length, 0)
+  return {
+    hours: Number.isFinite(hours) && hours > 0 ? `约 ${Number(hours.toFixed(1))} 小时` : '',
+    scale: `${stages.value.length} 个里程碑 · ${lessonCount} 节课`,
+    deadline: readText(d.value?.deadlineText) || dateText(d.value?.deadline),
+  }
+})
 
 /* 加载序号：刷新/换路径时旧响应丢弃（判例 UserDetail last-wins 守卫） */
 let loadSeq = 0
@@ -303,12 +576,14 @@ const doneTasks = (m: PathMilestone) => m.subtasks.filter((t) => t.status === 'c
 /* 未解锁阶段默认折叠（2026-11-30）：阶段 2/3 的「0/0 任务 + 该阶段暂无任务」占了半屏，
    读起来像生成漏课。锁定阶段只留阶段头与「待解锁后生成」，需要看说明时再展开。 */
 const expandedLocked = ref<Set<string>>(new Set())
-/* 全部折叠（2026-12-01）：路径页 14 节课全展开时整页被拉长，先收成阶段骨架再按需点开。 */
+/* 全部折叠（2026-12-01）：路径页 14 节课全展开时整页被拉长，先收成阶段骨架再按需点开。
+   2026-12-01 二轮：每个阶段头都带 ▾/▸，支持单阶段收起；锁定阶段仍默认折叠。 */
 const allCollapsed = ref(false)
 const expandedUnderCollapse = ref<Set<string>>(new Set())
+const collapsedStages = ref<Set<string>>(new Set())
 const stageCollapsed = (m: PathMilestone) => allCollapsed.value
   ? !expandedUnderCollapse.value.has(m.id)
-  : m.status === 'locked' && !expandedLocked.value.has(m.id)
+  : m.status === 'locked' ? !expandedLocked.value.has(m.id) : collapsedStages.value.has(m.id)
 function toggleStage(m: PathMilestone): void {
   if (allCollapsed.value) {
     const next = new Set(expandedUnderCollapse.value)
@@ -317,15 +592,22 @@ function toggleStage(m: PathMilestone): void {
     expandedUnderCollapse.value = next
     return
   }
-  if (m.status !== 'locked') return
-  const next = new Set(expandedLocked.value)
+  if (m.status === 'locked') {
+    const next = new Set(expandedLocked.value)
+    if (next.has(m.id)) next.delete(m.id)
+    else next.add(m.id)
+    expandedLocked.value = next
+    return
+  }
+  const next = new Set(collapsedStages.value)
   if (next.has(m.id)) next.delete(m.id)
   else next.add(m.id)
-  expandedLocked.value = next
+  collapsedStages.value = next
 }
 function toggleAllStages(): void {
   allCollapsed.value = !allCollapsed.value
   expandedUnderCollapse.value = new Set()
+  if (!allCollapsed.value) collapsedStages.value = new Set()
 }
 const stageMeta = (m: PathMilestone) =>
   m.status === 'locked' && !m.subtasks.length
@@ -452,9 +734,66 @@ async function retryGeneration() {
 </script>
 
 <style scoped>
-.pjp { display: grid; gap: 12px; }
+.pjp { display: flex; flex-direction: column; min-height: 0; height: 100%; }
 /* 骨架版式（形状）走 MkSkeleton；本类只管外层堆叠 */
 .pd-skel { display: grid; gap: 14px; }
+/* 宽屏：左阶段树独立滚动 / 右资料与概览独立滚动；<1280 右栏折到顶部 */
+.pjp-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; }
+.pjp-main { min-width: 0; min-height: 0; overflow-y: auto; padding: 12px 20px 16px; }
+.pjp-side {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px 16px;
+  border-left: 1px solid var(--mk-line);
+  background: var(--mk-surface-2);
+}
+.pjp-side__block { display: grid; gap: 8px; }
+.pjp-side__block + .pjp-side__block { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--mk-line); }
+.pjp-side__title {
+  margin: 0;
+  font-size: var(--mk-fs-micro);
+  font-weight: 800;
+  color: var(--mk-faint);
+  letter-spacing: 0.04em;
+}
+.pjp-mats { display: grid; gap: 8px; }
+.pjp-mat {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface);
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pjp-mat:hover { border-color: rgba(47, 106, 224, 0.3); background: var(--mk-surface-2); }
+.pjp-mat:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
+.pjp-mat__row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pjp-mat__name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pjp-mat__meta { font-size: var(--mk-fs-micro); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
+.pjp-side__empty { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.pjp-overview { margin: 0; display: grid; gap: 8px; }
+.pjp-overview > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.pjp-overview dt { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.pjp-overview dd { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-ink); font-weight: 600; text-align: right; }
+@media (max-width: 1280px) {
+  .pjp-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .pjp-side { order: -1; max-height: 42vh; border-left: 0; border-bottom: 1px solid var(--mk-line); }
+  .pjp-main { padding: 12px 14px 16px; }
+}
 
 /* 动作行（原 hero actions 收敛成一行；弱化不与页签头抢层级） */
 .pjp-acts { display: inline-flex; align-items: center; gap: 8px; }
@@ -463,8 +802,6 @@ async function retryGeneration() {
 
 /* stagecard（原型 .stagecard：整卡描边、头浅底、体下沉任务行；2026-10-18 起常开不折叠） */
 .pd-stack { display: grid; gap: 12px; }
-/* 折叠开关（2026-12-01）：先看阶段骨架，再按需展开任务行。 */
-.pd-toolbar { display: flex; justify-content: flex-end; }
 .pd-stage {
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-xl);
@@ -486,7 +823,7 @@ async function retryGeneration() {
 .pd-stage__head--toggle { cursor: pointer; }
 .pd-stage__head--toggle:hover { background: var(--mk-surface-3); }
 .pd-stage__head--toggle:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: -2px; }
-.pd-stage__chevron { flex: none; width: 10px; color: var(--mk-muted); font-size: var(--mk-fs-micro); }
+.pd-stage__chevron { flex: none; width: 14px; text-align: center; color: var(--mk-muted); font-size: var(--mk-fs-body); }
 .pd-stage__n {
   width: 22px; height: 22px; border-radius: 50%;
   display: grid; place-items: center; flex: none;
@@ -494,8 +831,6 @@ async function retryGeneration() {
   background: var(--mk-blue); color: var(--mk-on-fill, #ffffff);
 }
 .pd-stage--idle .pd-stage__n { background: var(--mk-surface-3); color: var(--mk-muted); }
-/* 阶段头是分区标题而非可点控件（2026-10-18 全展开）：不给 hover/pointer 反馈，
-   避免把运营读「点开会收起别的阶段」 */
 .pd-stage__title {
   flex: 1; min-width: 0;
   font-size: var(--mk-fs-body);
@@ -509,8 +844,9 @@ async function retryGeneration() {
 }
 /* 阶段内容层（#54）：描述/目标/核心概念/预计学时；与任务行同栏，底部分隔开 */
 .pd-stage__brief { display: grid; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--mk-line); }
-.pd-stage__desc { margin: 0; color: var(--mk-muted); font-size: var(--mk-fs-body); }
-.pd-stage__goal { margin: 0; color: var(--mk-ink); font-size: var(--mk-fs-body); }
+/* 宽屏阅读区：阶段说明/目标限 64em，右栏 320px 之外再多出来的宽度也不把正文拉成百字长行 */
+.pd-stage__desc { margin: 0; max-width: 64em; color: var(--mk-muted); font-size: var(--mk-fs-body); }
+.pd-stage__goal { margin: 0; max-width: 64em; color: var(--mk-ink); font-size: var(--mk-fs-body); }
 .pd-stage__brief-label { margin-right: 6px; color: var(--mk-faint); font-size: var(--mk-fs-micro); font-weight: 600; }
 .pd-stage__brief-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pd-stage__hours { color: var(--mk-faint); font-size: var(--mk-fs-micro); font-family: var(--mk-mono); }
@@ -543,9 +879,32 @@ async function retryGeneration() {
 .pd-task--locked .pd-task__title { font-weight: 500; color: var(--mk-muted); }
 /* 有课堂会话但任务未完成（timeout 等）：路径页与学习页同标「中断」，不再显示「未开始」 */
 .pd-task--interrupted .pd-task__box { border-color: var(--mk-amber); color: var(--mk-amber); }
+.pd-task--clickable { cursor: pointer; }
+.pd-task--clickable:hover { border-color: rgba(47, 106, 224, 0.3); background: var(--mk-surface-2); }
+.pd-task--clickable:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
 .pd-task__main { display: grid; gap: 2px; flex: 1; min-width: 0; }
 .pd-task__title { font-size: var(--mk-fs-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-task__subline { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
 .pd-task__sub { color: var(--mk-muted); font-size: var(--mk-fs-micro); }
+/* 任务级资料引用：浅灰胶囊跟在「拆解 · 25 分钟」后，点开直接看命中资料 */
+.pd-task__cite {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 1px 7px;
+  border: 1px solid var(--mk-line);
+  border-radius: 999px;
+  background: var(--mk-surface-2);
+  color: var(--mk-muted);
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.pd-task__cite:hover { color: var(--mk-ink); border-color: rgba(47, 106, 224, 0.3); }
+.pd-task__cite:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
 /* .pd-none 仅作单测钩子保留（样式由共享 .mk-empty--line 承担，审核 #76） */
 
 /* ===== 大屏/4K 适配（全站 mk 体系档位：≥2000px 字号放大；zoom 档 ≥2800px→1.15、≥3600px→1.3） ===== */

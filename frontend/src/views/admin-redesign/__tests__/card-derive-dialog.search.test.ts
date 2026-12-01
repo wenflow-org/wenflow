@@ -79,4 +79,29 @@ describe('CardDeriveDialog 选卡搜索（M-4）', () => {
     expect(w.findAll('.cdd-cards li')).toHaveLength(3);
     w.unmount();
   });
+
+  /* ===== 2026-12-01 走查：选卡列表不能再透出开发态 ===== */
+  it('隐藏 builtin / vl- 内部卡号，显示运营可读的来源 + 档位，并给出来源/档位筛选', async () => {
+    const w = mountDialog();
+    (w.vm as unknown as { openPicker: (c: unknown) => void }).openPicker([
+      { profileId: 'p1', name: '陈默', goal: '地理综合题', cardKey: 'builtin', tags: ['F4', 'golden-100'], preset: true },
+      { profileId: 'p2', name: '老周', goal: '记线上账', cardKey: 'vl-08aed895', tags: ['A'], preset: false },
+      { profileId: 'p3', name: '合成样本', goal: '情绪沟通', cardKey: 'frontier-F10', tags: ['F5B'], preset: false, sourceKind: 'synthetic' }
+    ]);
+    await nextTick();
+    const text = w.text();
+    expect(text).not.toContain('builtin');
+    expect(text).not.toContain('vl-08aed895');
+    // 来源 + 档位徽标（卡库页同口径）
+    expect(text).toContain('预置');
+    expect(text).toContain('F4 · 专业深水区');
+    expect(text).toContain('合成');
+    expect(text).toContain('F5B · 分诊负样本');
+    // 卡号本身有识别度时仍显示短号
+    expect(text).toContain('#F10');
+    // 来源 / 档位两个下拉（选项来自墙上真实值，不维护固定词表）
+    expect(w.find('[aria-label="按来源筛选"]').exists()).toBe(true);
+    expect(w.find('[aria-label="按档位筛选"]').exists()).toBe(true);
+    w.unmount();
+  });
 });

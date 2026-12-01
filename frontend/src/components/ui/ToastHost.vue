@@ -21,6 +21,12 @@
           </span>
           <p class="toast-message">{{ item.message }}</p>
           <button
+            v-if="item.action"
+            type="button"
+            class="toast-action"
+            @click="runAction(item)"
+          >{{ item.action.label }}</button>
+          <button
             type="button"
             class="toast-close"
             aria-label="关闭通知"
@@ -44,6 +50,11 @@ const resumeToast = (item: ToastItem) => {
 };
 
 const dismissToast = (item: ToastItem) => {
+  toast.close(item.id);
+};
+
+const runAction = (item: ToastItem) => {
+  item.action?.onClick();
   toast.close(item.id);
 };
 </script>
@@ -150,6 +161,21 @@ const dismissToast = (item: ToastItem) => {
   color: inherit;
   word-break: break-word;
 }
+
+.toast-action {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-xs);
+  background: var(--mk-surface-2);
+  color: var(--mk-blue-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.toast-action:hover { border-color: color-mix(in srgb, var(--mk-blue) 32%, var(--mk-line)); }
+.toast-action:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
 
 .toast-close {
   flex-shrink: 0;

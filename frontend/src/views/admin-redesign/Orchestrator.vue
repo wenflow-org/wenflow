@@ -354,7 +354,7 @@ function applyStageQuery() {
   const qTab = typeof route.query.tab === 'string' ? route.query.tab.trim() : ''
   if (qStage) active.value = qStage
   // ?tab= 语义:overview(缺省)/journey/routing/governance;legacy:drift→治理,topology→旅程,
-  // field-routings→字段路由（SkillFieldRouting 的「→ 编排图页」用这个值）,
+  // field-routings→字段路由（历史深链仍可用）,
   // sandbox→总览（2026-10-05 沙盘契约下线,内容已被 总览/字段旅程/字段路由 覆盖）
   const knownTab = qTab === '' || qTab === 'routing' || qTab === 'governance' || qTab === 'drift' || qTab === 'journey' || qTab === 'topology' || qTab === 'field-routings'
   if (qTab === 'routing' || qTab === 'field-routings') pane.value = 'routing'

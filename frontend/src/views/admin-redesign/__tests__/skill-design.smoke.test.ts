@@ -16,7 +16,7 @@ import { nextTick } from 'vue';
 import SkillDetail from '../SkillDetail.vue';
 import { coreEditorState } from '../skill-design/sdp-shared';
 import { intent, subPage } from '../store';
-import { confirmState, settleConfirm } from '../useConfirm';
+import { confirmState } from '../useConfirm';
 
 const { apiMocks } = vi.hoisted(() => {
   const fn = (val?: unknown) => vi.fn(async () => (val === undefined ? { data: {} } : val));
@@ -239,14 +239,7 @@ function tabButtons(wrapper: ReturnType<typeof mount>) {
   return wrapper.findAll('button.mk-subtab');
 }
 
-/** 协议页签默认「查看」态（只读契约 + 流程 + 生效 Prompt）；
- *  保存并编译 / 发布 / 源码 / 预览 都在「编辑」态里，2026-11-06 起要先切档。 */
-async function openProtocolEdit(wrapper: ReturnType<typeof mount>) {
-  const btn = wrapper.findAll('.mk-seg__item').find((b) => b.text() === '编辑');
-  expect(btn, '协议页签应有「编辑」档').toBeTruthy();
-  await btn!.trigger('click');
-  await settle();
-}
+/** 协议页签 2026-12-01 起是只读 Inspector：不再有「编辑」档 / 保存 / 发布。 */
 
 describe('Skill 详情页·设计能力平铺冒烟', () => {
   beforeEach(() => {
@@ -276,13 +269,13 @@ describe('Skill 详情页·设计能力平铺冒烟', () => {
     const protocolBlock = wrapper.find('.sdp-pw');
     expect(protocolBlock.text()).not.toContain('版本历史');
     expect(protocolBlock.text()).not.toContain('字段血缘');
-    // 编译预览与两个发布动作都在「编辑」态里（查看态只有契约 / 流程 / 生效 Prompt）
-    await openProtocolEdit(wrapper);
-    expect(protocolBlock.text()).toContain('编译预览');
-    expect(protocolBlock.text()).toContain('保存并编译');
-    expect(protocolBlock.text()).toContain('发布');
-    // 独立「编译预览」按钮已合并进「保存并编译」
-    expect(wrapper.findAll('button').some((b) => b.text() === '编译预览')).toBe(false);
+    // 2026-12-01 去编辑化：核心文件只读预览 + 复制路径；不再有编辑档 / 保存 / 发布
+    expect(protocolBlock.text()).toContain('只读');
+    expect(protocolBlock.text()).toContain('复制路径');
+    expect(protocolBlock.text()).toContain('核心文件');
+    expect(protocolBlock.text()).not.toContain('保存并编译');
+    expect(protocolBlock.text()).not.toContain('编译预览');
+    expect(wrapper.findAll('.mk-seg__item').some((b) => b.text() === '编辑')).toBe(false);
     wrapper.unmount();
   });
 
@@ -310,99 +303,28 @@ describe('Skill 详情页·设计能力平铺冒烟', () => {
     wrapper.unmount();
   });
 
-  it('字段路由 tab：切「契约编辑」后血缘折叠块 + 向导组件同页', async () => {
+  it('字段路由：只保留只读流向表；契约编辑视图（11 列表 / 图例 / 加字段）已下线', async () => {
     const { wrapper } = await mountPage();
     await tabButtons(wrapper).find((b) => b.text() === '指令与字段')!.trigger('click');
     await settle();
-    await wrapper.findAll('.mk-seg__item').find((b) => b.text() === '契约编辑')!.trigger('click');
-    await settle();
-    // 2026-10-31 外部评审：契约设计区块改为「契约编辑」视图按需挂载（默认流向视图）
-    const contractBtn = wrapper.findAll('.mk-seg__item').find((b) => b.text() === '契约编辑')!;
-    expect(contractBtn).toBeTruthy();
-    await contractBtn.trigger('click');
-    await settle();
-    const lineage = wrapper.find('.sdp-routing__lineage');
-    expect(lineage.exists()).toBe(true);
-    expect(lineage.find('summary').text()).toContain('影响范围');
-    // 懒加载：展开后拉血缘并渲染消费者
-    lineage.element.setAttribute('open', '');
-    await lineage.trigger('toggle');
-    await settle();
-    expect(wrapper.text()).toContain('milestones');
-    expect(wrapper.text()).toContain('skill:next-skill');
+    expect(wrapper.findAll('.mk-seg__item').some((b) => b.text() === '契约编辑')).toBe(false);
+    expect(wrapper.find('.sfr').exists()).toBe(false);
+    expect(wrapper.find('.sdp-routing__lineage').exists()).toBe(false);
+    expect(wrapper.text()).toContain('字段流向');
     wrapper.unmount();
   });
 
-  it('发布链第 1 步：保存并编译 = 一次保存 + 一次编译（无独立编译预览步）', async () => {
+  it('核心文件只读预览：不再暴露保存 / 编译 / 发布动作', async () => {
     const { wrapper } = await mountPage();
     await tabButtons(wrapper).find((b) => b.text() === '指令与字段')!.trigger('click');
     await settle();
-    await openProtocolEdit(wrapper);
-    const saveBtn = wrapper.findAll('button').find((b) => b.text() === '保存并编译')!;
-    await saveBtn.trigger('click');
-    await settle();
-    expect(apiMocks.saveCoreForm).toHaveBeenCalledTimes(1);
-    expect(apiMocks.compileCore).toHaveBeenCalledTimes(1);
-    expect((apiMocks.compileCore.mock.calls[0] as unknown[])[0]).toEqual({ skillId: 'test-skill', semanticJudge: false });
-    wrapper.unmount();
-  });
-
-  it('发布链第 2 步：safe 分类先过确认框，确认后才发布（无开发确认步），发布后刷新 overview', async () => {
-    const { wrapper } = await mountPage();
-    await tabButtons(wrapper).find((b) => b.text() === '指令与字段')!.trigger('click');
-    await settle();
-    await openProtocolEdit(wrapper);
-    await wrapper.findAll('button').find((b) => b.text() === '发布')!.trigger('click');
-    await settle();
-    // B17：单击先弹确认框，未确认不发 POST
+    expect(wrapper.text()).toContain('核心文件');
+    expect(wrapper.text()).toContain('复制路径');
+    expect(wrapper.text()).not.toContain('保存并编译');
+    expect(wrapper.findAll('button').some((b) => b.text() === '发布')).toBe(false);
+    expect(apiMocks.saveCoreForm).not.toHaveBeenCalled();
+    expect(apiMocks.compileCore).not.toHaveBeenCalled();
     expect(apiMocks.publishCore).not.toHaveBeenCalled();
-    expect(confirmState.open).toBe(true);
-    settleConfirm(true);
-    await settle();
-    expect(apiMocks.publishCore).toHaveBeenCalledTimes(1);
-    const payload = (apiMocks.publishCore.mock.calls[0] as unknown[])[0] as { skillId?: string; confirmUncertain?: boolean; developerApproval?: unknown };
-    expect(payload.skillId).toBe('test-skill');
-    expect(payload.confirmUncertain).toBeUndefined();
-    expect(payload.developerApproval).toBeUndefined();
-    expect(wrapper.text()).toContain('已发布：skill:test-skill v3');
-    wrapper.unmount();
-  });
-
-  it('发布链第 2 步：确认框取消 → 不发布', async () => {
-    const { wrapper } = await mountPage();
-    await tabButtons(wrapper).find((b) => b.text() === '指令与字段')!.trigger('click');
-    await settle();
-    await openProtocolEdit(wrapper);
-    await wrapper.findAll('button').find((b) => b.text() === '发布')!.trigger('click');
-    await settle();
-    expect(confirmState.open).toBe(true);
-    settleConfirm(false);
-    await settle();
-    expect(apiMocks.publishCore).not.toHaveBeenCalled();
-    wrapper.unmount();
-  });
-
-  it('发布链第 3 步：409 语义不确定 → 人工确认强制发布（confirmUncertain=true）', async () => {
-    apiMocks.publishCore
-      .mockRejectedValueOnce((() => {
-        const err = new Error('semantic uncertain') as Error & { response?: unknown };
-        err.response = { status: 409, data: { code: 'SEMANTIC_UNCERTAIN', judgement: { rationale: 'judge 无法确定', findings: [{ severity: 'warn', aspect: 'x', issue: 'y' }] } } };
-        return err;
-      })());
-    const { wrapper } = await mountPage();
-    await tabButtons(wrapper).find((b) => b.text() === '指令与字段')!.trigger('click');
-    await settle();
-    await openProtocolEdit(wrapper);
-    await wrapper.findAll('button').find((b) => b.text() === '发布')!.trigger('click');
-    await settle();
-    settleConfirm(true);
-    await settle();
-    expect(wrapper.text()).toContain('含义冻结判定不确定');
-    const forceBtn = wrapper.findAll('button').find((b) => b.text().includes('强制发布'))!;
-    await forceBtn.trigger('click');
-    await settle();
-    expect(apiMocks.publishCore).toHaveBeenCalledTimes(2);
-    expect(((apiMocks.publishCore.mock.calls[1] as unknown[])[0] as { confirmUncertain?: boolean }).confirmUncertain).toBe(true);
     wrapper.unmount();
   });
 

@@ -20,6 +20,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
+import { auditPages } from './lib/audit-route-matrix.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..');
@@ -74,6 +75,7 @@ const adminRow = (await all(db, "select id,name,email from users where role='adm
 const richRow = (await all(db, "select u.id,u.name,count(lp.id) c from users u join learning_paths lp on lp.\"userId\"=u.id group by u.id order by c desc limit 1"))[0];
 const pathRow = (await all(db, 'select id,title from learning_paths where "userId"=? order by createdAt desc limit 1', [richRow.id]))[0];
 const taskRow = (await all(db, 'select id,title from subtasks where "userId"=? order by "order" asc limit 1', [richRow.id]))[0];
+const sessionRow = (await all(db, 'select id from teaching_sessions where "userId"=? order by "createdAt" desc limit 1', [richRow.id]))[0];
 db.close();
 if (!adminRow || !richRow || !pathRow) throw new Error('审计库夹具不足');
 
@@ -83,67 +85,15 @@ const sign = (payload, aud) => jwt.sign(payload, JWT_SECRET, {
 const ADMIN_TOKEN = sign({ userId: adminRow.id, email: adminRow.email, isAdmin: true, type: 'admin' }, 'wenflow:admin');
 const USER_TOKEN = sign({ userId: richRow.id, name: richRow.name, purpose: 'access', type: 'user' }, 'wenflow:user');
 
-/* ── 路由表（来自 v4 巡检，按真实页签修正） ── */
-const ADMIN_PAGES = [
-  ['overview', '/admin/overview'],
-  ['people-account', '/admin/people?tab=account'],
-  ['people-state', '/admin/people?tab=state'],
-  ['learner-state', '/admin/learner-state', true],
-  ['teaching-sessions', '/admin/teaching-sessions'],
-  ['goal-conversations', '/admin/goal-conversations'],
-  ['learning-paths', '/admin/learning-paths'],
-  ['memory-review', '/admin/memory-review'],
-  ['virtual-learners', '/admin/virtual-learners'],
-  ['virtual-learner-cards', '/admin/virtual-learner-cards'],
-  ['orchestrator', '/admin/orchestrator'],
-  ['orchestrator-journey', '/admin/orchestrator?tab=journey&stage=teaching'],
-  ['orchestrator-routing', '/admin/orchestrator?tab=routing&stage=teaching'],
-  ['orchestrator-governance', '/admin/orchestrator?tab=governance&stage=teaching'],
-  ['skills-run', '/admin/skills?tab=run'],
-  ['skills-model-routing', '/admin/skills?tab=model-routing'],
-  ['skills-health', '/admin/skills?tab=health'],
-  ['skills-drift', '/admin/skills?tab=drift'],
-  ['prompt-eval', '/admin/prompt-eval?peTab=cases'],
-  ['prompt-workbench', '/admin/prompt-workbench'],
-  ['exec-logs', '/admin/execution-logs?tab=logs'],
-  ['exec-trace', '/admin/execution-logs?tab=trace'],
-  ['exec-cost', '/admin/execution-logs?tab=cost'],
-  ['audit-logs', '/admin/audit-logs'],
-  ['api-config-connection', '/admin/api-config?tab=connection'],
-  ['api-config-overview', '/admin/api-config?tab=overview'],
-  ['api-config-addons', '/admin/api-config?tab=addons', true],
-  ['ops-center-tools', '/admin/ops-center?tab=tools'],
-  ['ops-center-export', '/admin/ops-center?tab=export'],
-  ['ops-center-security', '/admin/ops-center?tab=security'],
-  ['ops-hub-todo', '/admin/ops-hub?tab=todo'],
-  ['ops-hub-feedback', '/admin/ops-hub?tab=feedback'],
-  ['ops-hub-achievements', '/admin/ops-hub?tab=achievements'],
-  ['ops-hub-announce', '/admin/ops-hub?tab=announce'],
-  ['ops-hub-inapp', '/admin/ops-hub?tab=inapp'],
-  ['health-center', '/admin/health-center', true],
-  ['token-cost', '/admin/token-cost'],
-  ['skill-detail', '/admin/skills?view=skill&id=teaching-turn'],
-  ['skill-design', '/admin/skills/teaching-turn'],
-  ['user-detail', `/admin/people?view=learner&id=${richRow.id}`],
-  ['path-detail', `/admin/learning-paths?view=path&id=${pathRow.id}`],
-];
-
-const USER_PAGES = [
-  ['home', '/next'],
-  ['vision', '/next/vision'],
-  ['dashboard', '/dashboard', true],
-  ['learning-paths', '/learning-paths'],
-  ['learning-state', '/learning-state', true],
-  ['knowledge-map', '/knowledge-map'],
-  ['path-detail', `/learning-path/${pathRow.id}`],
-  ['learn', `/learn/${taskRow.id}`],
-  ['goal-conversation', '/goal-conversation'],
-  ['user-account', '/user/account'],
-  ['user-agent-logs', '/user/agent-logs'],
-  ['user-settings', '/user/settings', true],
-  ['user-achievements', '/user/achievements'],
-  ['user-learning-history', '/user/learning-history'],
-];
+/* ── 路由矩阵：scripts/audit-route-matrix.json（四套审计脚本共用；重定向别名不再入表） ── */
+const AUDIT_CONTEXT = {
+  learnerId: richRow.id,
+  pathId: pathRow.id,
+  taskId: taskRow?.id,
+  sessionId: sessionRow?.id,
+};
+const ADMIN_PAGES = auditPages('admin', AUDIT_CONTEXT);
+const USER_PAGES = auditPages('user', AUDIT_CONTEXT);
 
 const VIEWPORTS = [
   { key: 'mobile', width: 390, height: 844, dpr: 3 },
@@ -173,7 +123,7 @@ function mutate(value, mode) {
 const FILTERABLE = [
   '/admin/people', '/admin/teaching-sessions', '/admin/goal-conversations', '/admin/learning-paths',
   '/admin/memory-review', '/admin/virtual-learners', '/admin/execution-logs', '/admin/audit-logs',
-  '/admin/skills', '/admin/prompt-eval', '/admin/ops-hub', '/admin/ops-center', '/admin/token-cost',
+  '/admin/skills', '/admin/ops-hub', '/admin/token-cost',
   '/learning-paths', '/user/agent-logs', '/user/learning-history',
 ];
 function stateUrl(url, state) {

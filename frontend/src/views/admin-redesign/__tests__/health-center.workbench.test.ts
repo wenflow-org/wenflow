@@ -316,33 +316,61 @@ describe('健康中心（G1）', () => {
     }
   });
 
-  it('事件投递处置卡只在健康检查页签里（2026-11-11 从系统设置运维工具并回）', async () => {
-    getSummaryMock.mockResolvedValue({ data: { success: true, data: makeReport() } });
-    dataSource.value = 'live';
+  it('事件投递处置卡只在有死信时出现，健康态不重复底卡（2026-12-01 去重）', async () => {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/admin/:page?', component: { template: '<div />' } }],
     });
     await router.push('/admin/health-center');
     await router.isReady();
-    const wrapper = mount(HealthCenter, { global: { plugins: [router] } });
+
+    // 健康态：检查明细里的「事件投递死信 0 正常」已说明，不再重复一张底卡
+    getSummaryMock.mockResolvedValue({ data: { success: true, data: makeReport() } });
+    dataSource.value = 'live';
+    const healthy = mount(HealthCenter, { global: { plugins: [router] } });
     await flushPromises();
     await nextTick();
-    expect(wrapper.find('#hc-outbox').exists()).toBe(true);
-    // 健康态是摘要，不是一张空表
-    expect(wrapper.find('#hc-outbox').text()).toContain('事件投递');
-    expect(wrapper.find('#hc-outbox').text()).toContain('没有投递失败的事件');
+    expect(healthy.find('#hc-outbox').exists()).toBe(false);
+    healthy.unmount();
 
-    await router.push('/admin/health-center?tab=recon');
+    // 有死信：处置面板与检查行同页出现
+    const report = makeReport();
+    report.health.items.push({ ...makeItem('runtime-outbox-dead', 'warn', 3, ['event.x｜boom']), base: 'runtime' });
+    getSummaryMock.mockResolvedValue({ data: { success: true, data: report } });
+    const withDead = mount(HealthCenter, { global: { plugins: [router] } });
     await flushPromises();
-    expect(wrapper.find('#hc-outbox').exists()).toBe(false);
+    await nextTick();
+    expect(withDead.find('#hc-outbox').exists()).toBe(true);
+    expect(withDead.find('#hc-outbox').text()).toContain('事件投递');
+    withDead.unmount();
+  });
+
+  it('运行时降级：列表只留人话摘要，原始 source/category 收进明细抽屉', async () => {
+    const report = makeReport();
+    report.health.items.push(
+      { ...makeItem('runtime-degradation', 'warn', 9, ['goal/SCHEMA_VIOLATION × 5']), base: 'runtime' },
+    );
+    getSummaryMock.mockResolvedValue({ data: { success: true, data: report } });
+    const wrapper = await mountWorkbench();
+
+    const row = wrapper.find('#hc-check-runtime-degradation');
+    expect(row.text()).toContain('返回的数据结构不符合约定 × 5');
+    expect(row.text()).not.toContain('goal/schema');
+
+    const raw = wrapper.findAll('button').find((b) => b.text() === '查看原始来源');
+    expect(raw?.exists()).toBe(true);
+    await raw!.trigger('click');
+    await nextTick();
+    const drawer = wrapper.find('#hc-raw-detail-drawer');
+    expect(drawer.exists()).toBe(true);
+    expect(drawer.text()).toContain('goal/SCHEMA_VIOLATION × 5');
     wrapper.unmount();
   });
 
   it('分域组按 tone 排序（error→warn→ok）；运行时告警行给出跳转，不再常驻修复说明', async () => {
     const report = makeReport();
     report.health.items.push(
-      { ...makeItem('runtime-degradation', 'warn', 9, ['goal/schema × 5']), base: 'runtime' },
+      { ...makeItem('runtime-degradation', 'warn', 9, ['goal/SCHEMA_VIOLATION × 5']), base: 'runtime' },
       { ...makeItem('runtime-outbox-dead', 'warn', 2, ['session.wrapup｜timeout']), base: 'runtime' },
     );
     getSummaryMock.mockResolvedValue({ data: { success: true, data: report } });

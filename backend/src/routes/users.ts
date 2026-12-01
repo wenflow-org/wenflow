@@ -315,9 +315,9 @@ router.get('/me/achievements', async (req, res, next) => {
 router.get('/me/sessions', async (req, res, next) => {
   try {
     const userId = req.user.userId;
-    // limit 钳制（1-500），防止无上限分页拉全表；上限对齐调用方——V2Dashboard 近 90 天
-    // streak/节奏窗口与 Profile 均按 500 拉取，旧 100 上限会静默截断重度用户（>100 条会话）
-    // 导致跨月窗口缺数（2026-10-05 评审收敛）
+    // limit 钳制（1-500），防止无上限分页拉全表；上限对齐调用方——学习台 / 学习状态 /
+    // 个人中心统一按「最近 500 条」拉取（不再给学习台单独加 90 天日期窗）。
+    // 旧 100 上限与学习台 90 天窗会静默截断重度用户 / 超过 90 天的连续记录（2026-12-01 P2 收口）
     const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 100, 1), 500);
     const startDate = req.query.startDate as string;
     const endDate = req.query.endDate as string;

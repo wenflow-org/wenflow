@@ -4,7 +4,9 @@
        原先手搓的 .sdp-kv 表（自带灰底列与硬编码色值）整套下线；
        与宿主「工程信息」那张 kv 卡合并成一份（宿主那份已删）。 -->
   <div class="sdp-pane">
-    <section class="mk-card">
+    <!-- 2026-12-01 用户：基础信息 / 依赖与发布 / 运行时契约 收成三列紧凑属性卡（宽屏并列，窄屏堆叠）。 -->
+    <div class="sdp-eng__grid">
+    <section class="mk-card sdp-eng__card">
       <div class="mk-card__head"><h3 class="mk-card__title">基础信息</h3></div>
       <div class="sdp-eng__body">
         <div class="mk-facts mk-facts--rows">
@@ -60,7 +62,7 @@
       </div>
     </section>
 
-    <section class="mk-card">
+    <section class="mk-card sdp-eng__card">
       <div class="mk-card__head">
         <h3 class="mk-card__title">依赖与发布</h3>
         <span class="mk-card__meta">{{ coreDeps.length ? `${coreDeps.length} 项上游依赖` : '无依赖声明' }}</span>
@@ -74,12 +76,12 @@
           <span class="mk-alert__msg">核心文件读取失败，依赖清单不可得。</span>
         </div>
         <p v-else class="mk-empty--line" title="core YAML 未声明 inputs 的 skill: / sandbox: 引用">该 Skill 未声明输入依赖。</p>
-        <!-- 四段发布流（草稿/评审/灰度/回滚）后端无阶段状态接口 → 只说明真实存在的两步 -->
-        <p class="mk-card__note" title="草稿 / 评审 / 灰度 / 回滚状态暂未提供">发布链：保存并编译 → 发布（暂无草稿 / 评审 / 灰度阶段状态）。</p>
+        <!-- 发布链在仓库 / 流水线完成；本页只读检视，不再提供保存与发布入口 -->
+        <p class="mk-card__note" title="草稿 / 评审 / 灰度 / 回滚状态暂未提供">发布链由仓库 / 流水线完成（本页只读）。</p>
       </div>
     </section>
 
-    <section v-if="overview.runtimeContract" class="mk-card">
+    <section v-if="overview.runtimeContract" class="mk-card sdp-eng__card">
       <div class="mk-card__head">
         <h3 class="mk-card__title">运行时契约</h3>
         <span class="mk-card__meta mono">{{ overview.runtimeContractSource === 'manifest' ? 'prompts/manifests' : 'buildDefaultRuntimeContract' }}</span>
@@ -103,6 +105,7 @@
         </div>
       </div>
     </section>
+    </div><!-- /三列紧凑属性卡 -->
 
     <section class="mk-card">
       <div class="mk-card__head">
@@ -306,6 +309,17 @@ const fmtTime = (v: string) => (v ? formatTime(v) || '—' : '—')
 
 <style scoped>
 .sdp-pane { display: grid; gap: 14px; align-content: start; }
+/* 三列紧凑属性卡：宽屏并列，每张卡只留属性读数 */
+.sdp-eng__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.sdp-eng__card { min-width: 0; }
+.sdp-eng__card .sdp-eng__body { gap: 8px; padding: 10px 14px; }
+.sdp-eng__card .mk-facts--rows > div { gap: 6px; }
+@media (max-width: 1280px) {
+  .sdp-eng__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+  .sdp-eng__grid { grid-template-columns: minmax(0, 1fr); }
+}
 .sdp-ok { color: var(--mk-green); }
 .sdp-warn { color: var(--mk-amber); }
 /* 卡身：与协议页签、运行时页签同一档内边距 */

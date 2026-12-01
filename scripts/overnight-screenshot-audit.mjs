@@ -6,6 +6,7 @@ import { readFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { auditPages } from './lib/audit-route-matrix.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..');
@@ -59,24 +60,20 @@ const VIEWPORTS = [
   { key: 'large', width: 2560, height: 1300, dpr: 1.5 },
 ];
 
-const ADMIN = [
-  ['overview', '/admin/overview'],
-  ['people-account', '/admin/people?tab=account'],
-  ['learner-state', '/admin/learner-state'],
-  ['exec-logs', '/admin/execution-logs?tab=logs'],
-  ['exec-trace', '/admin/execution-logs?tab=trace'],
-  ['health-center', '/admin/health-center'],
-  ['ops-hub-announce', '/admin/ops-hub?tab=announce'],
-  ['api-config-connection', '/admin/api-config?tab=connection'],
-];
-const USER = [
-  ['dashboard', '/dashboard'],
-  ['learning-state', '/learning-state'],
-  ['knowledge-map', '/knowledge-map'],
-  ['classroom', `/learn/${task.id}`],
-  ['goal-conversation', '/goal-conversation'],
-  ['user-settings', '/user/settings'],
-];
+const AUDIT_CONTEXT = { learnerId: rich.id, pathId: path.id, taskId: task.id };
+/** 定点截图只取关键页（全量矩阵由 overnight-ui-audit 跑）；名字仍从共享矩阵解析，避免旧重定向进截图。 */
+const ADMIN = auditPages('admin', AUDIT_CONTEXT)
+  .filter(([name]) => [
+    'overview', 'people', 'learner-state', 'exec-logs', 'exec-trace',
+    'health-center', 'ops-hub-announce', 'system-settings-api', 'session-audit',
+  ].includes(name))
+  .map(([name, url]) => [name, url]);
+const USER = auditPages('user', AUDIT_CONTEXT)
+  .filter(([name]) => [
+    'dashboard', 'learning-state', 'knowledge-map', 'learn',
+    'goal-conversation', 'user-settings', 'library',
+  ].includes(name))
+  .map(([name, url]) => [name, url]);
 
 const browser = await chromium.launch();
 const capture = async (items, side, theme, viewports) => {

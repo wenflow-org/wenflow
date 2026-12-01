@@ -256,7 +256,7 @@
               </div>
             </td>
             <td v-if="!isNarrow && !isCompact && !hiddenCols.has('tendency')">
-              <span class="mk-cell-text--wrap" :class="{ 'mk-na': !s.goal || s.goal === '—' }" :title="s.goal || undefined">{{ s.goal || '未设置' }}</span>
+              <span class="mk-cell-text--wrap" :class="{ 'mk-na': !tendencyText(s) }" :title="tendencyTitle(s)">{{ tendencyText(s) || '—' }}</span>
             </td>
             <td v-if="!isNarrow && !hiddenCols.has('story')" class="mk-num" :title="storyPathTitle(s)" :aria-label="storyPathTitle(s)">
               <template v-if="s.storyCount > 0">
@@ -444,8 +444,8 @@ import MkCols from '@/components/mk/MkCols.vue'
 import MkKpi from '@/components/mk/MkKpi.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import { useTableSort } from './useTableSort'
-import { statusText } from './statusText'
 import { useListQueryState } from './learner-profile'
+import { TERMS } from './terms'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import VirtualLearnerRunningBar from './VirtualLearnerRunningBar.vue'
 import VirtualLearnerReclaim from './VirtualLearnerReclaim.vue'
@@ -477,6 +477,7 @@ const samples = computed<Sample[]>(() =>
     id: v.id,
     name: v.name,
     goal: v.goal,
+    firstStoryTitle: v.firstStoryTitle || '',
     storyCount: Number(v.storyCount || 0),
     pathCount: Number(v.pathCount || 0),
     sessions: v.sessions,
@@ -595,15 +596,31 @@ function runPhaseOf(s: Sample): RunPhase {
 }
 
 const RUN_PHASE_LABEL: Record<RunPhase, string> = {
-  /* running 统一走 statusText 单源（「进行中」）；本页的「运行」是启动动作，不是状态译名 */
-  running: statusText('running'),
-  paused: '已暂停',
-  stalled: '停滞',
-  stopped: '已停止'
+  /* 2026-12-01 术语收口（与详情 hero / 卡面同词）：运行中 / 已暂停 / 停滞 / 未运行。
+     列表此前叫「已停止」，详情叫「无活动会话」，同一个人两屏两个词。
+     注意这是 autopilot 运行相位，不等同 statusText 的会话状态「进行中」。 */
+  running: TERMS.runPhaseRunning,
+  paused: TERMS.runPhasePaused,
+  stalled: TERMS.runPhaseStalled,
+  stopped: TERMS.runPhaseStopped
 }
 
 function runPhaseLabel(s: Sample): string {
   return RUN_PHASE_LABEL[runPhaseOf(s)]
+}
+
+/* 长期倾向列：未填时不留「未设置目标」（把「倾向」和「目标」混用），
+   改为展示已绑定的首个故事名——它更能回答「这个人准备学什么」（2026-12-01 走查）。 */
+function tendencyText(s: Sample): string {
+  const g = String(s.goal || '').trim()
+  if (g && g !== '未设置目标' && g !== '未设置') return g
+  return String(s.firstStoryTitle || '').trim()
+}
+function tendencyTitle(s: Sample): string {
+  const g = String(s.goal || '').trim()
+  if (g && g !== '未设置目标' && g !== '未设置') return g
+  const story = String(s.firstStoryTitle || '').trim()
+  return story ? `长期倾向未设置 · 首个故事：${story}` : '未设置长期倾向，也还没有故事'
 }
 
 /** 这一档的读数（条数 + 阈值），不写「去哪看」 */
@@ -671,9 +688,9 @@ const stateFilterOptions = computed(() => {
   return [
     { key: 'all', label: '全部', count: n(samples.value.length) },
     { key: 'running', label: RUN_PHASE_LABEL.running, count: n(byPhase('running')) },
-    { key: 'paused', label: '已暂停', count: n(byPhase('paused')) },
-    { key: 'stalled', label: '停滞', count: n(byPhase('stalled')) },
-    { key: 'stopped', label: '已停止', count: n(byPhase('stopped')) },
+    { key: 'paused', label: RUN_PHASE_LABEL.paused, count: n(byPhase('paused')) },
+    { key: 'stalled', label: RUN_PHASE_LABEL.stalled, count: n(byPhase('stalled')) },
+    { key: 'stopped', label: RUN_PHASE_LABEL.stopped, count: n(byPhase('stopped')) },
   ]
 })
 /** 生命周期维度（2026-10-27 统一）：计数只在 option 文案里；「全部」不显（总数单源=分页器）。 */
@@ -715,7 +732,7 @@ const { toggle: toggleVlSort, sortState: vlSortState, sortRows: sortVlRows } = u
 const filtered = computed(() => {
   const q = keyword.value.trim().toLowerCase()
   let list = samples.value
-  if (q) list = list.filter((s) => `${s.name} ${s.goal} ${s.id}`.toLowerCase().includes(q))
+  if (q) list = list.filter((s) => `${s.name} ${s.goal} ${s.firstStoryTitle || ''} ${s.id}`.toLowerCase().includes(q))
   /* 与状态列同源：pill 与「运行状态」列都走 runPhaseOf，不另写一套谓词 */
   const sf = stateFilter.value
   if (sf === 'running' || sf === 'paused' || sf === 'stalled' || sf === 'stopped') {
@@ -858,7 +875,7 @@ const isCompact = useIsNarrow(1279)
    原实现跳 /admin/virtual-learner-cards：创建完人停在卡墙，实例不在那面墙上，
    还得自己想到回本页、也认不出刚建的是哪一条。 ===== */
 const deriveRef = ref<InstanceType<typeof CardDeriveDialog> | null>(null)
-const deriveCards = ref<Array<{ profileId: string; name: string; goal?: string; summary?: string; cardKey?: string }>>([])
+const deriveCards = ref<Array<{ profileId: string; name: string; goal?: string; summary?: string; cardKey?: string; tags?: string[]; preset?: boolean; sourceKind?: string | null }>>([])
 /** 刚创建的实例 id（短暂高亮） */
 const freshIds = ref<string[]>([])
 
@@ -866,12 +883,22 @@ async function openDerivePicker() {
   headMenu.value = ''
   try {
     const res = await adminVirtualLearnersApi.cardsIndex()
-    const d = (res.data?.data ?? res.data) as { cards?: Array<{ profileId: string; name: string; goal?: string; cardKey?: string }> }
+    const d = (res.data?.data ?? res.data) as { cards?: Array<{ profileId: string; name: string; goal?: string; cardKey?: string; tags?: string[]; preset?: boolean; sourceKind?: string | null }> }
     /* goal 随卡带出：弹窗选卡搜索要按目标命中（M-4），与卡库页搜索同一组字段；
        summary 跟人名一起进选卡列表（2026-10-31 二轮评审 P1）：2 字人名没法区分 9 张卡，
        卡面目标就是评审建议的「行测做得完、申论敢下笔」那句。同源两字段，一个供搜一个供展示。 */
     /* 2026-11-11（困惑测试 #43）：卡号是选卡的关键识别符（搜索承诺「卡号」），后端返回了却在这里丢掉。 */
-    deriveCards.value = (d?.cards ?? []).map((c) => ({ profileId: c.profileId, name: c.name, goal: c.goal || '', summary: c.goal || '', cardKey: c.cardKey || '' }))
+    deriveCards.value = (d?.cards ?? []).map((c) => ({
+      profileId: c.profileId,
+      name: c.name,
+      goal: c.goal || '',
+      summary: c.goal || '',
+      cardKey: c.cardKey || '',
+      // 选卡弹窗要像卡库一样按来源 / 档位收范围（2026-12-01 走查）
+      tags: c.tags || [],
+      preset: !!c.preset,
+      sourceKind: c.sourceKind || null
+    }))
   } catch (e) {
     toast.error(errMsg(e) || '卡库加载失败')
     return
@@ -1037,11 +1064,11 @@ const completionPct = computed(() => {
   const s = runStats.value
   return s.totalSessions > 0 ? (s.completed / s.totalSessions) * 100 : 0
 })
-/* 无会话时显「暂无」而不是 0%：0% 会被读成「跑过但全没完成」。
-   也不能用「—」：KPI 数字是 26px/700，一枚长破折号在卡里就是一根 40×6 的横条，
-   手机截图里被读成「进度条坏了、没有数字」（2026-11-26 AM-11）。 */
-const completionKpiText = computed(() => (runStats.value.totalSessions > 0 ? statsKpiPct(completionPct.value) : '暂无'))
-const failureKpiText = computed(() => (runStats.value.totalSessions > 0 ? statsKpiPct(runStats.value.systemFailureRate) : '暂无'))
+/* 无会话时显「—」而不是 0%：0% 会被读成「跑过但全没完成」。
+   2026-12-01 用户走查：真用户侧空值一律是安静的「—」；「暂无」两字在 26px/700 的
+   数字位里比破折号更抢眼，已统一改为「—」。 */
+const completionKpiText = computed(() => (runStats.value.totalSessions > 0 ? statsKpiPct(completionPct.value) : '—'))
+const failureKpiText = computed(() => (runStats.value.totalSessions > 0 ? statsKpiPct(runStats.value.systemFailureRate) : '—'))
 
 /* ===== P1#19 运行统计三态（2026-10-02 人类可读性）：
      live.ts 导出 liveVirtualStatsLoading/liveVirtualStatsError（stats 拉取失败不再被静默吞掉），

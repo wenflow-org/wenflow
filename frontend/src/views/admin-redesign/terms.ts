@@ -46,6 +46,12 @@ export const TERMS = {
   healthScore: '今日成功率',
   healthScoreTitle: '今日调用成功率',
 
+  // ---- 虚拟学习者运行相位（autopilot；与 statusText 的会话状态是两维） ----
+  runPhaseRunning: '运行中',
+  runPhasePaused: '已暂停',
+  runPhaseStalled: '停滞',
+  runPhaseStopped: '未运行',
+
   // ---- 对账族（W1-W5 编码人话；与 backend glossary-content.ts 词条同语义） ----
   /** W1：户口簿活跃技能 ↔ ACTIVE prompt 双向核对 */
   reconActive: '生效版本一致性核查',

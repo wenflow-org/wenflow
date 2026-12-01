@@ -16,6 +16,7 @@ import { authMiddleware } from '../../middleware/auth.middleware';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/audit-context';
 import { randomUUID as uuidv4 } from 'crypto';
 import { logger } from '../../utils/logger';
+import { normalizeNoticeTitle, noticeTitleError } from '../../utils/notice-title';
 
 const router = express.Router();
 
@@ -95,8 +96,10 @@ router.post('/', async (req: Request, res: Response) => {
     if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
 
     const { title, body, scope, userId, kind, link } = req.body || {};
-    if (!title || typeof title !== 'string' || !title.trim()) {
-      return res.status(400).json({ success: false, error: { message: 'title 必填' } });
+    // 标题长度契约（50 字，与公告共用 utils/notice-title）：超限直接 400，不再静默 slice 到 200
+    const titleIssue = noticeTitleError(title);
+    if (titleIssue) {
+      return res.status(400).json({ success: false, error: { message: titleIssue } });
     }
     if (scope !== 'all' && scope !== 'user') {
       return res.status(400).json({ success: false, error: { message: 'scope 必须是 all 或 user' } });
@@ -123,7 +126,7 @@ router.post('/', async (req: Request, res: Response) => {
       data: targetIds.map((id) => ({
         id: uuidv4(),
         userId: id,
-        title: String(title).slice(0, 200),
+        title: normalizeNoticeTitle(title),
         body: body ? String(body).slice(0, 2000) : null,
         kind: ['system', 'announcement', 'achievement'].includes(kind) ? kind : 'system',
         link: link ? String(link).slice(0, 500) : null,

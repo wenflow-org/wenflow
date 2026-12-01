@@ -426,6 +426,9 @@ router.get('/', async (req: Request, res) => {
         })),
         sessionCount: p._count?.sessions ?? sessionSample.length,
         storyCount: storyPool.length,
+        /* 首个故事名（2026-12-01）：列表「长期倾向」为空时用它回答「准备学什么」，
+           不再显示「未设置目标」这类把倾向与目标混用的占位。 */
+        firstStoryTitle: String((storyPool[0] as Record<string, unknown> | undefined)?.title || ''),
         /* 已生成的路径数（distinct learningPathId）：故事是复杂情景、路径是走出来的学习路线，
            一个故事可衍生多条路径，故与故事条数不等是正常状态 */
         pathCount: pathCountByProfile.get(p.id) ?? 0,

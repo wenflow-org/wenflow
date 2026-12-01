@@ -83,6 +83,8 @@ const ACTION_RULES: ActionRule[] = [
   // 否则审计动作列只能显示原始 HTTP 串（批量新建端点已退役）。
   { method: 'POST', pattern: /^\/api\/admin\/virtual-learners\/cards\/clone$/, action: 'virtual-card-clone', targetType: 'virtual-learner' },
   { method: 'POST', pattern: /^\/api\/admin\/virtual-learners\/[^/]+\/draft-stories$/, action: 'virtual-story-generate', targetType: 'virtual-learner' },
+  // 2026-12-01：卡入库后的后台故事生成（202 秒回 + 轮询）与草稿生成是同一个语义动作
+  { method: 'POST', pattern: /^\/api\/admin\/virtual-learners\/[^/]+\/generate-story$/, action: 'virtual-story-generate', targetType: 'virtual-learner' },
   { method: 'PUT', pattern: /^\/api\/admin\/virtual-learners\/[^/]+\/stories\/[^/]+$/, action: 'virtual-story-update', targetType: 'virtual-learner' },
   { method: 'DELETE', pattern: /^\/api\/admin\/virtual-learners\/[^/]+\/stories\/[^/]+$/, action: 'virtual-story-delete', targetType: 'virtual-learner' },
   { method: 'POST', pattern: /^\/api\/admin\/virtual-learners\/[^/]+\/start-session$/, action: 'virtual-session-start', targetType: 'virtual-session' },

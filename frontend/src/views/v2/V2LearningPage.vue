@@ -428,7 +428,15 @@
                         @click="openingMaterialExpanded = false"
                       >收起</button>
                     </div>
-                    <pre class="msg__material-body">{{ openingMaterial.text }}</pre>
+                    <div
+                      class="msg__material-scroll"
+                      :tabindex="isLongOpeningMaterial ? 0 : undefined"
+                      :role="isLongOpeningMaterial ? 'region' : undefined"
+                      :aria-label="isLongOpeningMaterial ? `${openingMaterial.title || '本课材料'}正文，可滚动阅读` : undefined"
+                    >
+                      <pre class="msg__material-body">{{ openingMaterial.text }}</pre>
+                    </div>
+                    <p v-if="isLongOpeningMaterial" class="msg__material-scrollhint">材料较长，可在框内滚动阅读</p>
                   </div>
                   <button
                     v-else
@@ -925,12 +933,19 @@
           <span v-if="!currentBoard && openingMaterial" class="boardrail__focus">对照阅读</span>
           <span v-else-if="boardTab === 'board' && boardFocusLabel" class="boardrail__focus">{{ boardFocusLabel }}</span>
         </div>
-        <p v-if="(boardTab === 'material' || !currentBoard) && openingMaterial" class="boardrail__hint">随讲解对照查看，不必一口气读完</p>
+          <p v-if="(boardTab === 'material' || !currentBoard) && openingMaterial" class="boardrail__hint">{{ isLongOpeningMaterial ? '材料较长，可在框内滚动阅读；随讲解对照查看，不必一口气读完' : '随讲解对照查看，不必一口气读完' }}</p>
         <p v-else-if="boardTab === 'board' && boardPhaseHint" class="boardrail__hint">{{ boardPhaseHint }}</p>
         <div class="boardrail__body">
           <div v-if="(boardTab === 'material' || !currentBoard) && openingMaterial" class="boardrail__material">
             <div v-if="openingMaterial.title" class="boardrail__material-head">{{ openingMaterial.title }}</div>
-            <pre class="boardrail__material-body">{{ openingMaterial.text }}</pre>
+            <div
+              class="boardrail__material-scroll"
+              :tabindex="isLongOpeningMaterial ? 0 : undefined"
+              :role="isLongOpeningMaterial ? 'region' : undefined"
+              :aria-label="isLongOpeningMaterial ? `${openingMaterial.title || '本课材料'}正文，可滚动阅读` : undefined"
+            >
+              <pre class="boardrail__material-body">{{ openingMaterial.text }}</pre>
+            </div>
           </div>
           <TeachingFigure v-else-if="currentBoard" :figure="currentBoard" :focus-segment="boardFocusSegment" />
         </div>
@@ -1815,6 +1830,9 @@ const currentBoard = computed(() => {
 });
 const openingMaterialExpanded = ref(false);
 const isShortOpeningMaterial = computed(() => (openingMaterial.value?.text.length ?? 0) <= 320);
+/* 旧资料正文（开场材料）可能是整章教材：>320 字时给限高滚动容器 + 可聚焦区域，
+   不再在气泡/左栏里无限铺成一面文字墙。 */
+const isLongOpeningMaterial = computed(() => !isShortOpeningMaterial.value);
 const hasSideRail = computed(() => !!(currentBoard.value || openingMaterial.value));
 const boardTab = ref<'board' | 'material'>('board');
 watch([openingMaterial, currentBoard], ([mat, board], [prevMat, prevBoard]) => {
@@ -4049,6 +4067,15 @@ onBeforeUnmount(() => {
 .boardrail__body :deep(.teaching-figure__canvas svg) { width: 100%; max-width: 100%; height: auto; }
 .boardrail__material { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--mk-radius-modal); background: color-mix(in srgb, var(--ink) 3%, var(--surface)); border: 1px solid var(--line); }
 .boardrail__material-head { font-size: 12px; font-weight: 700; color: var(--ink); }
+/* 旧资料正文限高滚动：左栏不再被整章材料拉成一整面文字墙 */
+.boardrail__material-scroll {
+  max-height: min(46vh, 520px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  scrollbar-width: thin;
+}
+.boardrail__material-scroll:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .boardrail__material-body { margin: 0; font-family: inherit; font-size: 13px; line-height: 1.65; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
 .boardrail__anchors { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--line); }
 .boardrail__anchors-label { font-size: var(--mk-fs-micro); color: var(--muted); font-weight: 600; }
@@ -5778,6 +5805,21 @@ onBeforeUnmount(() => {
   font-size: 13px;
   line-height: 1.65;
   white-space: pre-wrap;
+}
+/* 旧资料正文限高滚动：展开后也不再无限拉长气泡（触屏/键盘都能在框内读） */
+.msg__material-scroll {
+  max-height: min(42vh, 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  scrollbar-width: thin;
+}
+.msg__material-scroll:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.msg__material-scrollhint {
+  margin: 6px 0 0;
+  color: var(--faint);
+  font-size: var(--mk-fs-micro);
+  line-height: 1.4;
 }
 .msg__bubble--html :deep(p) { margin: 0 0 10px; }
 .msg__bubble--html :deep(p:last-child) { margin-bottom: 0; }

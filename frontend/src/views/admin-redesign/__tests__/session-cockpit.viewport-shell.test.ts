@@ -26,12 +26,15 @@ describe('复盘页视口壳', () => {
 
   it('主区卡片吃满高度，滚动只发生在各 Tab 正文内', () => {
     expect(COCKPIT).toMatch(/\.cp\.mk-page--fill \.cp-main > \.mk-card \{[\s\S]{0,160}?flex: 1 1 auto;[\s\S]{0,120}?overflow: hidden;/)
-    expect(COCKPIT).toMatch(/\.cp\.mk-page--fill \.cp-main > \.mk-card > \.pjp \{ overflow-y: auto; \}/)
+    expect(COCKPIT).toMatch(/\.cp\.mk-page--fill \.cp-main > \.mk-card > \.pjp \{ overflow: hidden; \}/)
     expect(COCKPIT).toMatch(/\.cp\.mk-page--fill \.cp-wrapup-pane \{[\s\S]{0,120}?height: 100%;[\s\S]{0,60}?overflow-y: auto;/)
   })
 
   it('窄屏退回整页滚动，不留下 0 高内滚窗口', () => {
     expect(COCKPIT).toMatch(/@media \(max-width: 900px\) \{[\s\S]{0,900}?\.cp\.mk-page--fill \{ height: auto; overflow: visible; \}/)
+    // 总结页 320px 课表也要落单列，否则手机正文只剩 25px
+    expect(COCKPIT).toContain('.cp.mk-page--fill .cp-main > .mk-card > .cp-wrapup-layout { grid-template-columns: minmax(0, 1fr); }')
+    expect(COCKPIT).toMatch(/@media \(max-width: 640px\) \{[\s\S]{0,240}?\.cp-lesson-wrapup__kp-bar \{ flex: 0 0 96px; width: 96px; \}/)
   })
 })
 
@@ -75,6 +78,8 @@ describe('B 端材质与去重复（2026-12-01 第二轮）', () => {
   it('对话流白底 + 2px 左色条，不再整行铺蓝/绿底', () => {
     expect(COCKPIT).toContain('.cp-transcript__message.is-teacher { border-left: 2px solid var(--mk-blue); background: var(--mk-surface); }')
     expect(COCKPIT).toContain('.cp-transcript__message.is-learner { border-left: 2px solid var(--mk-teal); background: var(--mk-surface); }')
+    // 教学复盘的学习者卡曾被 --review 覆盖回浅青底，同样回到白底
+    expect(COCKPIT).toMatch(/\.cp-learn-chat--review \.cp-transcript__message\.is-learner\.is-real-learner \{[\s\S]{0,220}?background: var\(--mk-surface\);/)
   })
 
   it('本课总结撤浅绿通栏底；亮点/改进只留胶囊标签', () => {
@@ -89,10 +94,14 @@ describe('B 端材质与去重复（2026-12-01 第二轮）', () => {
     expect(COCKPIT).not.toContain('当前课：${topic}')
   })
 
-  it('总结正文顶部补课名；两栏有极淡竖线，进度条限宽', () => {
+  it('总结正文顶部补课名；两栏有极淡竖线，知识点收成单行 120px 条', () => {
     expect(cockpitTemplate).toContain('class="cp-wrapup-lesson"')
     expect(COCKPIT).toMatch(/\.cp-lesson-wrapup__grid \{[\s\S]{0,300}?align-items: stretch;/)
-    expect(COCKPIT).toContain('.cp-lesson-wrapup__kp .mk-minibar { width: 100%; max-width: 220px; }')
+    expect(COCKPIT).toMatch(/\.cp-lesson-wrapup__grid \{[\s\S]{0,160}?grid-template-columns: minmax\(0, 1\.35fr\) minmax\(380px, 1fr\);/)
+    expect(COCKPIT).toContain('.cp-lesson-wrapup__kp-bar { flex: 0 0 120px; width: 120px; }')
+    // 卡片回到白底：撤掉整卡浅蓝/浅绿通栏，只留 1px 分隔线
+    expect(COCKPIT).toMatch(/\.cp-lesson-wrapup \{[\s\S]{0,120}?background: var\(--mk-surface\);/)
+    expect(COCKPIT).toMatch(/\.cp-lesson-wrapup__badge \{[\s\S]{0,120}?color: var\(--mk-ink\);/)
   })
 })
 
@@ -100,21 +109,44 @@ describe('路径头信息收敛（2026-12-01）', () => {
   it('路径卡头不再复读难度/体量/里程碑/截止，截止原文落到目标页', () => {
     expect(cockpitTemplate).not.toContain('pathHeadMeta')
     expect(cockpitTemplate).not.toContain('pathDeadlineTitle')
-    expect(cockpitTemplate).toContain('截止 目标对话原文')
+    expect(cockpitTemplate).toContain('截止 {{ pathDeadline.text }}')
+    expect(cockpitTemplate).not.toContain('无精确日期')
     expect(COCKPIT).not.toContain('buildPathDetailMeta')
   })
 })
 
-describe('路径阶段全部折叠', () => {
-  it('面板提供「全部折叠 / 展开全部」开关', () => {
-    expect(PATH_PANEL).toContain('class="pd-toolbar"')
+describe('路径阶段折叠与宽屏双栏（2026-12-01）', () => {
+  it('「全部折叠」收进卡片顶栏，不再独占一行', () => {
+    expect(cockpitTemplate).toContain('data-path-tools')
+    expect(PATH_PANEL).toContain('to="[data-path-tools]"')
     expect(PATH_PANEL).toContain('@click="toggleAllStages"')
     expect(PATH_PANEL).toMatch(/\{\{ allCollapsed \? '展开全部' : '全部折叠' \}\}/)
+    expect(PATH_PANEL).not.toContain('class="pd-toolbar"')
   })
 
-  it('折叠后阶段头可单独再展开（aria-expanded 同步）', () => {
+  it('每个阶段头都可单独收起，箭头与 aria-expanded 同步', () => {
     expect(PATH_PANEL).toContain('const allCollapsed = ref(false)')
-    expect(PATH_PANEL).toMatch(/const stageCollapsed = \(m: PathMilestone\) => allCollapsed\.value/)
-    expect(PATH_PANEL).toMatch(/:aria-expanded="allCollapsed \|\| m\.status === 'locked' \? !stageCollapsed\(m\) : undefined"/)
+    expect(PATH_PANEL).toContain('const collapsedStages = ref<Set<string>>(new Set())')
+    expect(PATH_PANEL).toContain(':aria-expanded="!stageCollapsed(m)"')
+    expect(PATH_PANEL).toContain('{{ stageCollapsed(m) ? \'▸\' : \'▾\' }}')
+  })
+
+  it('卡片内左阶段树 / 右资料栏，两栏各自滚动；<1280 右栏折到顶部', () => {
+    expect(PATH_PANEL).toContain('class="pjp-body"')
+    expect(PATH_PANEL).toContain('class="pjp-main"')
+    expect(PATH_PANEL).toContain('class="pjp-side"')
+    expect(PATH_PANEL).toMatch(/\.pjp-body \{ flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax\(0, 1fr\) 320px; \}/)
+    expect(PATH_PANEL).toMatch(/\.pjp-main \{[^}]*overflow-y: auto;/)
+    expect(PATH_PANEL).toMatch(/\.pjp-side \{[^}]*overflow-y: auto;/)
+    expect(PATH_PANEL).toContain('@media (max-width: 1280px)')
+    expect(PATH_PANEL).toContain('max-width: 64em')
+    expect(COCKPIT).toMatch(/\.cp\.mk-page--fill \.cp-main > \.mk-card > \.pjp \{ overflow: hidden; \}/)
+  })
+
+  it('任务行与资料引用接回宿主：切学习页签 / 打开资料抽屉', () => {
+    expect(cockpitTemplate).toContain('@select-task="openPathLesson"')
+    expect(cockpitTemplate).toContain('@open-material="openPathMaterial"')
+    expect(COCKPIT).toContain('function openPathLesson')
+    expect(COCKPIT).toContain('function openPathMaterial')
   })
 })

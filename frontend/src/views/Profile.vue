@@ -132,6 +132,7 @@ import { learningAPI } from '@/api/learning'
 import { unwrapArray } from '@/views/v2/unwrap'
 import { conceptBandOf } from '@/utils/graphSemantics'
 import { computeStreakDays } from '@/views/v2/streak'
+import { calendarSessionParams } from '@/views/v2/sessionWindow'
 import { localDateKeyFromIso } from '@/utils/date'
 import { useUserStore } from '../stores/user'
 import '@/components/user/uc.css'
@@ -154,7 +155,7 @@ async function loadKpis() {
   kpiFailed.value = false
   try {
     const [sessionsRes, achievementsRes, graphRes] = await Promise.allSettled([
-      request.get('/users/me/sessions', { params: { limit: 500, fields: 'calendar' } }),
+      request.get('/users/me/sessions', { params: calendarSessionParams() }),
       request.get('/achievements/all'),
       learningAPI.getConceptGraph(),
     ])

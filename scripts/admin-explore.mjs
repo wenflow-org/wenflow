@@ -6,30 +6,13 @@
  */
 
 import { chromium } from 'playwright';
+import { auditPages } from './lib/audit-route-matrix.mjs';
 
 const BASE = 'http://localhost:5173';
 const CREDS = { name: 'admin', password: 'ChangeMe_2026_Admin' };
 
-const pageUrls = [
-  { name: 'overview', url: '/admin/overview' },
-  { name: 'users', url: '/admin/users' },
-  { name: 'learner-center', url: '/admin/learner-center' },
-  { name: 'teaching-sessions', url: '/admin/teaching-sessions' },
-  { name: 'goal-conversations', url: '/admin/goal-conversations' },
-  { name: 'feedback', url: '/admin/feedback' },
-  { name: 'virtual-learners', url: '/admin/virtual-learners' },
-  { name: 'skills', url: '/admin/skills' },
-  { name: 'orchestrator', url: '/admin/orchestrator' },
-  { name: 'skill-workbench', url: '/admin/skill-workbench' },
-  { name: 'health-center', url: '/admin/health-center' },
-  { name: 'execution-logs', url: '/admin/execution-logs' },
-  { name: 'trace-waterfall', url: '/admin/trace-waterfall' },
-  { name: 'audit-logs', url: '/admin/audit-logs' },
-  { name: 'api-config', url: '/admin/api-config' },
-  { name: 'addons', url: '/admin/addons' },
-  { name: 'session-security', url: '/admin/session-security' },
-  { name: 'announcements', url: '/admin/announcements' },
-];
+/** 与全量巡检共用 scripts/audit-route-matrix.json；无详情上下文的二级页自动跳过。 */
+const pageUrls = auditPages('admin', {}).map(([name, url]) => ({ name, url }));
 
 async function login(page) {
   await page.goto(`${BASE}/admin/login`, { waitUntil: 'networkidle' });

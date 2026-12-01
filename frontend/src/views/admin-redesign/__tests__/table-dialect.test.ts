@@ -41,11 +41,9 @@ const PAGES = [
   'FieldRoutingTable.vue',
   'PromptWorkbench.vue',
   'ServerToolsPanel.vue',
-  'SkillFieldRouting.vue',
   'ExecLogs.vue',
   'ModelProvidersPanel.vue',
   'SessionSecurity.vue',
-  'skill-design/routing-tab.vue',
   'LearnerDetail.vue',
   'GoalConversations.vue',
   'TeachingSessions.vue',
@@ -117,13 +115,13 @@ describe('表格方言回归门禁', () => {
     ).toEqual([])
   })
 
-  /* 2026-10-28 用户「既然是个列表，就遵守列表的设计」：字段路由是字段条目清单，
-     不是需要横向对齐的宽表。锁死列表形态，防止下一次改动又退回列头 + 横向滚动。 */
-  it('字段路由保持列表形态，不回退成宽表', () => {
+  /* 2026-12-01 用户「字段路由改成单行横向表（字段名 / 角色 / 类型 / 流向 / 说明）」：
+     字段路由从「每字段三行」的列表收回紧凑表；组内分页同时下线。 */
+  it('字段路由使用紧凑表行，不再回退三行列表', () => {
     const src = stripComments(readFileSync(join(dir, 'FieldRoutingTable.vue'), 'utf8'))
-    expect(src).not.toMatch(/<table[\s>]/)
-    expect(src).toMatch(/<ul class="frt__list"/)
-    expect(src).toMatch(/<li[^>]*class="frt__item"/)
+    expect(src).toMatch(/<table[^>]*class="mk-table mk-table--dense mk-table--nowrap frt__table"/)
+    expect(src).not.toMatch(/<ul class="frt__list"/)
+    expect(src).not.toContain('AGENT_PAGE_SIZE')
   })
 
   /* Skill 目录 2026-11-09 起为固定列宽表（图 3 走查：列表形态下中区留 1000px 空白、

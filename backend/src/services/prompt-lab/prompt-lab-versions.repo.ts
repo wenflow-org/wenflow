@@ -182,3 +182,35 @@ export async function variantCallMetrics(agentId: string, skillId: string, since
   }
   return map;
 }
+
+/**
+ * 单个版本「生效后」的调用指标（2026-12-01）：变体表的指标口径改为「当前版本发布后」，
+ * 不再与运行概览的「近 7 天」混读。sinceMs = 该版本 publishedAt。
+ */
+export async function variantCallMetricSince(
+  agentId: string,
+  skillId: string,
+  version: number,
+  sinceMs: number,
+) {
+  try {
+    const rows: Array<{ n: bigint | number; ok: bigint | number; dur: number | null }> =
+      await prismaMain.$queryRawUnsafe(
+        `SELECT COUNT(*) AS n,
+                SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) AS ok,
+                AVG(durationMs) AS dur
+         FROM prompt_call_logs
+         WHERE agentId IN (?, ?) AND systemPromptVersion = ? AND createdAt >= ?`,
+        agentId, skillId, version, sinceMs,
+      );
+    const r = rows[0];
+    const calls = Number(r?.n) || 0;
+    return {
+      calls,
+      successRate: calls ? Number(r.ok) / calls : null,
+      avgDurationMs: r?.dur == null ? null : Math.round(Number(r.dur)),
+    };
+  } catch {
+    return { calls: 0, successRate: null, avgDurationMs: null };
+  }
+}

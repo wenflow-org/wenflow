@@ -446,7 +446,7 @@ describe('AuditLogs 动作快筛 + 负载美化（2026-10-05 重设计）', () =
     expect(filterValue(w as never, '动作')).toBe('');
   });
 
-  it('展开行负载美化：紧凑 JSON 两格缩进（与执行日志同款 prettyPayload）', async () => {
+  it('详情抽屉负载美化：紧凑 JSON 两格缩进（与执行日志同款 prettyPayload）', async () => {
     h.getLogs.mockImplementation(async () => ({
       data: {
         data: {
@@ -463,7 +463,7 @@ describe('AuditLogs 动作快筛 + 负载美化（2026-10-05 重设计）', () =
     const w = await mountAudit();
     await w.find('.log-tr').trigger('click');
     await nextTick();
-    const pre = w.find('.log-payload pre');
+    const pre = w.find('#audit-detail-drawer pre.code-block');
     expect(pre.exists()).toBe(true);
     expect(pre.text()).toBe('{\n  "a": 1,\n  "b": {\n    "c": 2\n  }\n}');
   });

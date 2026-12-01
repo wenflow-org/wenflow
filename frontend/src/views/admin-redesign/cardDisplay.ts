@@ -175,10 +175,11 @@ export function knowledgeLevelText(level?: string | null): string {
 /**
  * 成规模出现的「批次 / 样本设计」标签（不区分任何两张卡的都按内部标记处理）：
  * - `frontier-100` / `golden-100`：整批卡共用，卡号 `frontier-F100` 已带同一信息；
- * - `repair` / `negative` / `mastery`：样本意图，属于故事池的 `intentType`，详情页有专属位置。
+ * - `repair` / `negative` / `mastery`：样本意图，属于故事池的 `intentType`，详情页有专属位置；
+ * - `private-material`：F3 档位的同一件事，档位徽章已写「F3 · 私有材料」。
  * 卡面只留来源、档位与卡号（2026-11-07 用户「三级台阶占高太大」）。
  */
-const WALL_HIDDEN_TAG_RE = /^(?:frontier-\d+|golden-\d+|repair|negative|mastery)$/i
+const WALL_HIDDEN_TAG_RE = /^(?:frontier-\d+|golden-\d+|repair|negative|mastery|private-material)$/i
 
 export function isWallHiddenTag(tag: string): boolean {
   return WALL_HIDDEN_TAG_RE.test(String(tag || '').trim())

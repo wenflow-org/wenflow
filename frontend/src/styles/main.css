@@ -1,7 +1,7 @@
 ﻿/* ========================================
    mk- 设计 token（admin-redesign 唯一 token 源）
    --mk-* 全局定义（不限于 admin 页）：admin-surface 兼容映射 /
-   admin-theme EP 覆写 / FieldAddWizard 等 Teleport 组件均依赖全局可用
+   admin-theme EP 覆写 / Teleport 组件均依赖全局可用
    ======================================== */
 
 /* ---- @import 集中置于文件顶部（CSS 规范要求先于其他规则） ---- */

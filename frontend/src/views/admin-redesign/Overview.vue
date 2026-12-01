@@ -142,7 +142,7 @@
           <span
             class="mk-card__meta"
             title="按发起账号统计：虚拟学习者账号发起的调用不计入。Skill 名里带 virtual-learner 的调用若由普通 / 演示账号发起，照常计入。"
-          >近 7 天 · 按发起账号计，不含虚拟学习者</span>
+          >{{ RECENT_WINDOW_LABEL }} · 按发起账号计，不含虚拟学习者</span>
         </div>
         <div class="ov-card__body">
           <div class="ranklist">
@@ -187,7 +187,7 @@
           </div>
           <!-- 0 行空态（2026-10-24 用户「最近事件设计有问题」同页同律）：不落在卡底，
                改为在卡内剩余高度居中，与同页另两张卡的 0 行态同一形态 -->
-          <MkEmptyState v-if="!data.topSkills.length" class="ov-card__empty" title="近 7 天暂无调用" description="窗口内没有任何 Skill 调用记录。" />
+          <MkEmptyState v-if="!data.topSkills.length" class="ov-card__empty" :title="`${RECENT_WINDOW_LABEL}暂无调用`" description="窗口内没有任何 Skill 调用记录。" />
         </div>
       </div>
 
@@ -251,7 +251,7 @@
     <div class="row2">
       <div class="mk-card ov-card--chart">
         <div class="mk-card__head">
-          <span class="mk-card__title">近 7 天活跃学习者</span>
+          <span class="mk-card__title">{{ RECENT_WINDOW_LABEL }}活跃学习者</span>
           <!-- 2026-11-11（困惑测试 #12）：与用户账号页「近 7 天活跃」同名不同量法，卡头补口径。 -->
           <span class="mk-card__meta" title="按当日发起教学会话的学习者去重（仅登录不算）。用户账号页的「近 7 天活跃」按最后登录时间统计（含管理员 / 测试账号），两数统计方式不同">单位：人 · 按教学会话去重</span>
           <span class="mk-card__head-right">
@@ -274,7 +274,7 @@
             :bar-width="40"
             :min-bars-height="120"
           />
-          <MkEmptyState v-else class="ov-card__empty" title="近 7 天暂无活跃数据" description="窗口内没有活跃学习者记录。" />
+          <MkEmptyState v-else class="ov-card__empty" :title="`${RECENT_WINDOW_LABEL}暂无活跃数据`" description="窗口内没有活跃学习者记录。" />
         </div>
       </div>
       <div class="mk-card ov-card--feed">
@@ -378,6 +378,7 @@ import MkEmptyState from '@/components/mk/MkEmptyState.vue';
 import MkLoading from '@/components/mk/MkLoading.vue';
 import { useSafePolling } from '@/composables/useSafePolling';
 import { failureRateTone } from './rate-utils'
+import { RECENT_WINDOW_LABEL } from '@/utils/recentWindow'
 
 type Tone = 'ok' | 'warn' | 'bad' | 'muted';
 
@@ -1153,12 +1154,12 @@ const todoItems = computed<TodoItem[]>(() => {
      原顶部状态条的信息（真实学习者近 7 天失败 / 今日失败 / 仿真实时状态）并入本卡，
      每条都带动作，页面只保留这一处告警面。 */
   if (failed7d.value > 0) {
-    const failed7dText = `真实学习者近 7 天失败 ${failed7d.value} 次`;
+    const failed7dText = `真实学习者${RECENT_WINDOW_LABEL}失败 ${failed7d.value} 次`;
     items.push({
       key: 'failed7d',
       text: failed7dText,
       main: failed7dText,
-      title: `近 7 天真实学习者失败的调用共 ${failed7d.value} 次，落到执行日志的失败筛选（日志含虚拟学习者 / 测试账号，总数会更多）`,
+      title: `${RECENT_WINDOW_LABEL}真实学习者失败的调用共 ${failed7d.value} 次，落到执行日志的失败筛选（日志含虚拟学习者 / 测试账号，总数会更多）`,
       tone: 'warn',
       actLabel: '查看失败明细',
       action: () => jumpToFailures(''),
@@ -1196,8 +1197,8 @@ const todoItems = computed<TodoItem[]>(() => {
     const failed = failed7dBySkill.value.get(skillIdOf(a.agentId)) ?? 0
     const text = label
       ? failed > 0
-        ? `${label} 近 7 天失败 ${failed} 次`
-        : `${label} 近 7 天有失败调用`
+        ? `${label} ${RECENT_WINDOW_LABEL}失败 ${failed} 次`
+        : `${label} ${RECENT_WINDOW_LABEL}有失败调用`
       : a.text
     items.push({
       key: `a-${a.agentId}-${a.text}`,

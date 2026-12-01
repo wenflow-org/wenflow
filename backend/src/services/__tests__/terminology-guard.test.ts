@@ -77,8 +77,6 @@ describe('前端术语单源守卫（阶段 1D）', () => {
 
   it('不一致/同步族关键页面必须引用 terms.ts（文案单源）', () => {
     const mustImport = [
-      'FieldRoutingTable.vue',
-      'SkillFieldRouting.vue',
       'ExecLogs.vue',
       'TraceWaterfall.vue',
       'HealthCenter.vue',
@@ -86,7 +84,8 @@ describe('前端术语单源守卫（阶段 1D）', () => {
       // Overview.vue → live.ts（2026-10-01）：总览的健康族文案单源消费点移至数据组装层
       'live.ts',
       'Orchestrator.vue',
-      'FieldAddWizard.vue',
+      // 2026-12-01：FieldRoutingTable 只保留只读流向表（不再展示同步/不一致族文案）；
+      // SkillFieldRouting / FieldAddWizard 已随契约编辑视图一起下线，不再登记。
     ];
     for (const file of mustImport) {
       expect(read(file)).toContain("from './terms'");

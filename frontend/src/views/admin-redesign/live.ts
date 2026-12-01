@@ -1656,6 +1656,8 @@ export interface LiveVirtual {
   id: string
   name: string
   goal: string
+  /** 首个故事名（长期倾向为空时列表用它回答「准备学什么」）；旧缓存缺省 */
+  firstStoryTitle?: string
   level: string
   story: string
   sessions: number
@@ -1917,6 +1919,9 @@ async function fetchLiveVirtuals(): Promise<void> {
         )
       ),
       goal: String(p.learningGoal || '未设置目标'),
+      /* 长期倾向没填时，列表不空着也不写「未设置目标」：首个故事名更能回答
+         「这个人准备学什么」（2026-12-01 走查）。 */
+      firstStoryTitle: String(p.firstStoryTitle || (pool[0] as Record<string, unknown> | undefined)?.title || ''),
       level: String(p.knowledgeLevel || ''),
       story: String(profile.background || profile.corePersonality || p.notes || ''),
       sessions: Number(p.sessionCount || (p._count as Record<string, number>)?.sessions || 0),

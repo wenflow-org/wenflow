@@ -21,7 +21,7 @@ mkdirSync(OUT, { recursive: true });
 const pages = [
   {
     name: 'users',
-    url: '/admin/users',
+    url: '/admin/people',
     clicks: [
       { selector: '.mk-icon-btn[title="详情"]', label: 'user-detail', close: 'back' },
       { selector: '.mk-menu__btn', label: 'user-menu', close: 'escape' },
@@ -29,7 +29,7 @@ const pages = [
   },
   {
     name: 'learner-center',
-    url: '/admin/learner-center',
+    url: '/admin/learner-state',
     clicks: [
       { selector: '.mk-icon-btn[title="详情"]', label: 'learner-detail', close: 'back' },
     ],
@@ -78,14 +78,14 @@ const pages = [
   },
   {
     name: 'announcements',
-    url: '/admin/announcements',
+    url: '/admin/ops-hub?tab=announce',
     clicks: [
       { selector: 'button.mk-link', label: 'announce-edit', close: 'escape' },
     ],
   },
   {
     name: 'feedback',
-    url: '/admin/feedback',
+    url: '/admin/ops-hub?tab=feedback',
     clicks: [
       { selector: 'button.mk-link', label: 'feedback-handle', close: 'escape' },
     ],

@@ -247,13 +247,13 @@ describe('字段旅程画布缩放接线（2026-10-13 用户：这里也要支�
     // 唯一不能丢的能力=切到对端，收进卡题（.dfg-gate__src 按钮）。
     expect(DataFlowGraphSource).toContain('class="dfg-gate__src"')
     expect(DataFlowGraphSource).toContain('@click="switchStage(flow.entryFrom!.stageId)"')
-    expect(DataFlowGraphSource).toContain('@click="switchStage(flow.exitTo!.stageId)"')
+    expect(DataFlowGraphSource).toContain('@click="switchStage(flow.exitTo.stageId)"')
     // 对端是谁：title 里带 stageName + `<stageId>-agent`
     expect(DataFlowGraphSource).toContain('${flow.entryFrom?.stageId}-agent')
     expect(DataFlowGraphSource).toContain('${flow.exitTo?.stageId}-agent')
-    // 同色调配对：卡身 --hz = 对端阶段色（与对面那张卡同源）
+    // 同色调配对：卡身 --hz = 对端阶段色（与对面那张卡同源）；链尾出口沿用本阶段色
     expect(DataFlowGraphSource).toContain("'--hz': toneOf(flow.entryFrom?.stageId || '').hue")
-    expect(DataFlowGraphSource).toContain("'--hz': toneOf(flow.exitTo?.stageId || '').hue")
+    expect(DataFlowGraphSource).toContain("'--hz': toneOf(flow.exitTo?.stageId || flow.stageId).hue")
     // 顶部概览条整套（模板 + 样式 + 暗色档 border 覆盖）彻底退役
     expect(DataFlowGraphSource).not.toContain('dfg-journey')
   })

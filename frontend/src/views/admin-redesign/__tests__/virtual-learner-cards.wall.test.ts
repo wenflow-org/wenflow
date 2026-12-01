@@ -6,15 +6,19 @@
  * 2026-10-08 平台生产（用户「卡库用来选角色……卡库可以外部导入，可以平台生产」）：
  * 卡库的第二个入卡口 = 同一份新建表单的 library 语境（建卡入库 + 备好第一个故事，留库不跳画像）。
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 
-const { openSubPageMock, cardsIndexMock, liveCreateVirtualMock, draftStoriesMock, cardsTasksMock, cardsCloneMock } = vi.hoisted(() => ({
+// 轮询测试用假定时器；失败中断时也要还原
+afterEach(() => { vi.useRealTimers(); });
+
+const { openSubPageMock, cardsIndexMock, liveCreateVirtualMock, startStoryMock, generatePersonaMock, cardsTasksMock, cardsCloneMock } = vi.hoisted(() => ({
   openSubPageMock: vi.fn(),
   cardsIndexMock: vi.fn(),
   liveCreateVirtualMock: vi.fn(),
-  draftStoriesMock: vi.fn(),
+  startStoryMock: vi.fn(),
+  generatePersonaMock: vi.fn(),
   cardsTasksMock: vi.fn(),
   cardsCloneMock: vi.fn(),
 }));
@@ -43,9 +47,9 @@ vi.mock('@/api/adminApi', () => ({
     cardsDetail: vi.fn(),
     cardsValidate: vi.fn(),
     cardsImport: vi.fn(),
-    /* 平台生产：人设生成（可选）+ 备好第一个故事 */
-    generatePersona: vi.fn(async () => ({ data: { data: { personaSeed: { name: '开面馆的老周' } } } })),
-    draftVirtualLearnerStories: draftStoriesMock,
+    /* 平台生产：人设生成（可选）+ 起后台故事任务 */
+    generatePersona: generatePersonaMock,
+    startVirtualLearnerStoryGeneration: startStoryMock,
     /* 卡→虚拟学习者（身份池主操作） */
     cardsTasks: cardsTasksMock,
     cardsClone: cardsCloneMock,
@@ -102,8 +106,10 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     }));
     liveCreateVirtualMock.mockReset();
     liveCreateVirtualMock.mockImplementation(async () => 'p-new');
-    draftStoriesMock.mockReset();
-    draftStoriesMock.mockImplementation(async () => ({ data: {} }));
+    generatePersonaMock.mockReset();
+    generatePersonaMock.mockImplementation(async () => ({ data: { data: { personaSeed: { name: '开面馆的老周' } } } }));
+    startStoryMock.mockReset();
+    startStoryMock.mockImplementation(async () => ({ data: {} }));
     cardsTasksMock.mockReset();
     cardsTasksMock.mockImplementation(async () => ({
       data: {
@@ -463,7 +469,7 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     w.unmount();
   });
 
-  it('提交生产：建卡 → 备好第一个故事 → 回刷卡墙两次，且不跳画像页', async () => {
+  it('提交生产：建卡秒回关窗 → 启动后台故事生成 → 回刷卡墙，且不跳画像页', async () => {
     const w = await mountPage();
     await w.findAll('button').find((b) => b.text() === '平台生产')!.trigger('click');
     await nextTick();
@@ -476,17 +482,23 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     expect(liveCreateVirtualMock).toHaveBeenCalledWith(
       expect.objectContaining({ name: '开面馆的老周', story: expect.stringContaining('开了家小面馆') })
     );
-    // 建卡后与故事落库后各刷一次（卡墙开场白取自故事，必须拿新数据）
-    expect(draftStoriesMock).toHaveBeenCalledWith('p-new', undefined);
+    // 2026-12-01 改成真正的后台流：建卡成功即关窗，故事生成只负责起任务（202 秒回）
+    expect(startStoryMock).toHaveBeenCalledWith('p-new', undefined);
     expect(cardsIndexMock.mock.calls.length).toBeGreaterThanOrEqual(2);
-    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('第一个故事已备好'));
+    expect(toast.success).toHaveBeenCalledWith(
+      expect.stringContaining('已入库，正在后台生成首个故事'),
+      6000,
+      expect.objectContaining({ label: '查看卡片' })
+    );
+    // 弹窗立刻关闭，不再等故事生成
+    expect(document.body.textContent || '').not.toContain('平台生产 · 角色卡');
     // 关键差异：生产留在卡库（learners 语境才跳画像页）
     expect(openSubPageMock).not.toHaveBeenCalled();
     w.unmount();
   });
 
-  it('故事生成失败：卡已入库照样回刷卡墙，报错口径说明卡在库里而非整单失败', async () => {
-    draftStoriesMock.mockImplementationOnce(async () => {
+  it('故事生成启动失败：卡已入库照样回刷卡墙，报错口径说明卡在库里而非整单失败', async () => {
+    startStoryMock.mockImplementationOnce(async () => {
       throw new Error('skill 超时');
     });
     const w = await mountPage();
@@ -498,9 +510,143 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     cardsIndexMock.mockClear();
     bodyButton('生产入库')!.dispatchEvent(new Event('click'));
     await flushPromises();
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('已入库'));
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('卡片已入库'));
     expect(cardsIndexMock.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(openSubPageMock).not.toHaveBeenCalled();
+    w.unmount();
+  });
+
+  it('AI 生成身份：长背景回填到「人物背景」输入框，且不把当前短背景当锚点回传', async () => {
+    const LONG_BG = '四十五岁，在城南开了二十年面馆，记账全靠手写小本，性子慢但认死理，怕麻烦也怕欠人情。';
+    generatePersonaMock.mockResolvedValueOnce({
+      data: { data: { personaSeed: { name: '开面馆的老周', background: LONG_BG } } },
+    });
+    const w = await mountPage();
+    await w.findAll('button').find((b) => b.text() === '平台生产')!.trigger('click');
+    await nextTick();
+    setField('.mk-modal__panel input.mk-field__input', '老周');
+    setField('.mk-modal__panel textarea.mk-field__textarea', '短背景一句话');
+    await nextTick();
+
+    bodyButton('AI 生成身份')!.dispatchEvent(new Event('click'));
+    await flushPromises();
+
+    expect(generatePersonaMock).toHaveBeenCalledTimes(1);
+    const payload = generatePersonaMock.mock.calls[0][0] as {
+      existingPersonaSeed: { background?: string; notes?: string }
+    };
+    // 关键回归：当前短文本不能再作为 background 传给后端——身份锚定会把它覆盖回模型生成的长背景
+    expect(payload.existingPersonaSeed.background).toBeUndefined();
+    expect(payload.existingPersonaSeed.notes).toContain('短背景一句话');
+
+    const textarea = document.body.querySelector('.mk-modal__panel textarea') as HTMLTextAreaElement;
+    expect(textarea.value).toBe(LONG_BG);
+    expect((document.body.querySelector('.mk-modal__panel input.mk-field__input') as HTMLInputElement).value).toBe('开面馆的老周');
+    // 回填后可以正常提交（校验以回填后的长背景为准）
+    const submit = bodyButton('生产入库') as HTMLButtonElement;
+    expect(submit.disabled).toBe(false);
+    bodyButton('取消')?.dispatchEvent(new Event('click'));
+    await flushPromises();
+    w.unmount();
+  });
+
+  it('只填名称 + 一句关键词也能生产（不再先凑满 20 字）', async () => {
+    const w = await mountPage();
+    await w.findAll('button').find((b) => b.text() === '平台生产')!.trigger('click');
+    await nextTick();
+    setField('.mk-modal__panel input.mk-field__input', '开面馆的老周');
+    setField('.mk-modal__panel textarea.mk-field__textarea', '开面馆的老板');
+    await nextTick();
+    liveCreateVirtualMock.mockClear();
+    bodyButton('生产入库')!.dispatchEvent(new Event('click'));
+    await flushPromises();
+    expect(liveCreateVirtualMock).toHaveBeenCalledWith(
+      expect.objectContaining({ name: '开面馆的老周', story: '开面馆的老板' })
+    );
+    expect(document.body.textContent || '').not.toContain('至少 6 字');
+    expect(startStoryMock).toHaveBeenCalledWith('p-new', undefined);
+    w.unmount();
+  });
+
+  /* ===== 2026-12-01：后台故事生成态 + 卡面开发态外露 ===== */
+
+  const baseCard = (over: Record<string, unknown> = {}) => ({
+    profileId: 'p1', userId: 'u1', cardKey: 'w6-math-01', name: '高一学生小陈', goal: '高中数学·函数补差',
+    opening: null, knowledgeLevel: 'beginner', tags: [], preset: false, sourceKind: 'web', email: null,
+    derivedFrom: null, ...over,
+  })
+
+  it('卡面徽标：generating 显示「故事生成中…」，failed 显示「故事生成失败」并带原因', async () => {
+    cardsIndexMock.mockImplementation(async () => ({
+      data: { data: {
+        cards: [
+          baseCard({ profileId: 'p1', name: '生成中的卡', storyGenerationStatus: 'generating' }),
+          baseCard({ profileId: 'p2', name: '失败的卡', storyGenerationStatus: 'failed', storyGenerationError: '模型超时' }),
+        ],
+        summary: { total: 2, builtin: 0, custom: 2, derived: 0 },
+      } },
+    }));
+    const w = await mountPage();
+    expect(w.findAll('.vlc-card')[0].text()).toContain('故事生成中…');
+    const failed = w.findAll('.vlc-card')[1];
+    expect(failed.text()).toContain('故事生成失败');
+    expect(failed.find('.mk-badge--bad').attributes('title')).toContain('模型超时');
+    w.unmount();
+  });
+
+  it('生成中的卡会静默轮询卡库：故事落库后徽标消失、开场白出现，并停止轮询', async () => {
+    vi.useFakeTimers();
+    cardsIndexMock.mockImplementationOnce(async () => ({
+      data: { data: {
+        cards: [baseCard({ storyGenerationStatus: 'generating' })],
+        summary: { total: 1, builtin: 0, custom: 1, derived: 0 },
+      } },
+    }));
+    const w = mount(VirtualLearnerCards);
+    await flushPromises();
+    expect(w.text()).toContain('故事生成中…');
+
+    cardsIndexMock.mockImplementation(async () => ({
+      data: { data: {
+        cards: [baseCard({ storyGenerationStatus: 'idle', opening: '函数又只考了 58 分。', firstTaskTitle: '函数补差第一课' })],
+        summary: { total: 1, builtin: 0, custom: 1, derived: 0 },
+      } },
+    }));
+    const before = cardsIndexMock.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(4000);
+    await flushPromises();
+    expect(cardsIndexMock.mock.calls.length).toBeGreaterThan(before);
+    expect(w.text()).not.toContain('故事生成中…');
+    expect(w.text()).toContain('函数又只考了 58 分');
+
+    // 已无 generating：表停掉，再走 8s 不再请求
+    const settled = cardsIndexMock.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(8000);
+    await flushPromises();
+    expect(cardsIndexMock.mock.calls.length).toBe(settled);
+    vi.useRealTimers();
+    w.unmount();
+  });
+
+  it('卡面开发态外露收口：LaTeX 源码转纯文本、英文枚举标签转中文', async () => {
+    cardsIndexMock.mockImplementation(async () => ({
+      data: { data: {
+        cards: [baseCard({
+          name: '想搞懂制冷系统压焓图（$lg p-h$ 图）热力循环故障诊断',
+          goal: '制冷系统压焓图（$lg p-h$ 图）热力循环故障诊断',
+          tags: ['study', 'exam_prep'],
+        })],
+        summary: { total: 1, builtin: 0, custom: 1, derived: 0 },
+      } },
+    }));
+    const w = await mountPage();
+    const card = w.find('.vlc-card');
+    expect(card.find('.vlc-card__name').text()).toContain('lg p-h');
+    expect(card.text()).not.toContain('$');
+    expect(card.text()).toContain('学习');
+    expect(card.text()).toContain('考试备战');
+    expect(card.text()).not.toContain('study');
+    expect(card.text()).not.toContain('exam_prep');
     w.unmount();
   });
 });

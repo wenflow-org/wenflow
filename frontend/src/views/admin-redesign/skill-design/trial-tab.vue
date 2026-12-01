@@ -36,60 +36,73 @@
           </template>
         </div>
       </div>
-      <div v-if="trialMode === 'manual'" class="sdp-trial__body">
-        <!-- 试跑输入（JSON 语法高亮覆盖层） -->
-        <div class="sdp-codehl sdp-codehl--json">
-          <pre class="sdp-codehl__pre mono" aria-hidden="true"><code v-html="trialHighlighted"></code></pre>
-          <textarea
-            ref="trialTextareaRef"
-            v-model="trialInput"
-            class="sdp-json mono sdp-codehl__ta"
-            rows="7"
-            wrap="off"
-            spellcheck="false"
-            placeholder='{}'
-            @input="syncTrialHlScroll()"
-            @scroll="syncTrialHlScroll"
-          ></textarea>
-        </div>
-        <!-- 默认载荷是按输入契约生成的骨架（值为类型示例），此前只有空白 JSON，读者不知道该填什么
-             （2026-11-02 评审）。这里把契约里的输入字段列出来，并说明骨架各值的来处。 -->
-        <p v-if="inputDecls.length" class="sdp-trial__decl">
-          输入字段（仅含必填 {{ inputDecls.length }} 项，骨架只注入必填字段<template v-if="optionalInputCount > 0">。其余 {{ optionalInputCount }} 个可选字段见「输入契约」页签，可按契约自行添加</template>。值为类型示例）：
-          <code v-for="d in inputDecls" :key="d.name" class="mono">{{ d.name }}{{ d.type ? `: ${d.type}` : '' }}</code>
-        </p>
-        <p v-else class="sdp-trial__decl">该 Skill 的输入契约没有声明必填输入，可直接在编辑器里写任意 JSON。</p>
-        <div v-if="trialResult" class="sdp-trial__meta">
-          <span class="mk-badge" :class="trialResult.success ? 'mk-badge--ok' : 'mk-badge--bad'">
-            {{ trialResult.success ? '成功' : '失败' }}
-          </span>
-          <span class="mk-badge mk-badge--muted">耗时 <b class="mono">{{ trialResult.duration ?? '—' }}ms</b></span>
-          <span class="mk-badge mk-badge--muted">{{ trialResult.cached ? '缓存' : '实时' }}</span>
-          <button type="button" class="mk-link" title="保留已填输入，仅清除本次运行结果" @click="clearTrial">清除结果</button>
-        </div>
-        <div v-if="trialError" class="mk-alert mk-alert--row" role="alert">
-          <span class="mk-alert__msg">{{ trialError }}</span>
-          <!-- P0 错误态：可读原因 + 重试入口（输入仍保留，重试即按同一载荷再跑一次） -->
-          <button type="button" class="mk-alert__btn" :disabled="trialRunning" @click="runTrial">重试</button>
-        </div>
-        <pre v-if="trialOutputText" class="sdp-output mono">{{ trialOutputText }}</pre>
-        <!-- 执行链路（原型 renderSkillDetail 2332-2335：OK/ERR pill + 步骤名 + ms）。
-             真实试跑只回最终输出，无逐步链路 → 跑过显「仅返回最终输出」，未跑显占位 -->
-        <div class="sdp-steps">
-          <div class="mk-section__head">
-            <h4>执行链路</h4>
-            <span class="mk-card__meta">{{ trialSteps.length ? `${trialSteps.length} 步` : '—' }}</span>
+      <div v-if="trialMode === 'manual'" class="sdp-trial__body sdp-trial__grid">
+        <div class="sdp-trial__col">
+          <div class="sdp-trial__colhead">
+            <h4>输入</h4>
+            <span class="mk-card__meta">JSON · 按输入契约</span>
           </div>
-          <div v-for="(s, i) in trialSteps" :key="`${s.label}-${i}`" class="sdp-step">
-            <span class="mk-badge" :class="s.ok ? 'mk-badge--ok' : 'mk-badge--bad'">{{ s.ok ? 'OK' : 'ERR' }}</span>
-            <span class="sdp-step__label" :title="s.label">{{ s.label }}</span>
-            <span class="mono sdp-step__ms">{{ s.ms != null ? `${s.ms} ms` : '—' }}</span>
+          <!-- 试跑输入（JSON 语法高亮覆盖层） -->
+          <div class="sdp-codehl sdp-codehl--json">
+            <pre class="sdp-codehl__pre mono" aria-hidden="true"><code v-html="trialHighlighted"></code></pre>
+            <textarea
+              ref="trialTextareaRef"
+              v-model="trialInput"
+              class="sdp-json mono sdp-codehl__ta"
+              rows="7"
+              wrap="off"
+              spellcheck="false"
+              placeholder='{}'
+              @input="syncTrialHlScroll()"
+              @scroll="syncTrialHlScroll"
+            ></textarea>
           </div>
-          <p v-if="!trialSteps.length" class="mk-empty--line" :title="trialResult ? '本次试跑仅返回最终输出' : '尚未试跑'">
-            <!-- 2026-11-04 文案口径修复：原句「点「运行预览」后这里显示每一步的耗时。」是教用法式句式，
-                 按既定口径只报状态（未运行过、无逐步明细），不教操作。 -->
-            {{ trialResult ? '本次试跑仅返回最终输出，暂无逐步明细。' : '尚未运行过，暂无逐步明细。' }}
+          <!-- 默认载荷是按输入契约生成的骨架（值为类型示例），此前只有空白 JSON，读者不知道该填什么
+               （2026-11-02 评审）。这里把契约里的输入字段列出来，并说明骨架各值的来处。 -->
+          <p v-if="inputDecls.length" class="sdp-trial__decl">
+            输入字段（仅含必填 {{ inputDecls.length }} 项，骨架只注入必填字段<template v-if="optionalInputCount > 0">。其余 {{ optionalInputCount }} 个可选字段见「输入契约」页签，可按契约自行添加</template>。值为类型示例）：
+            <code v-for="d in inputDecls" :key="d.name" class="mono">{{ d.name }}{{ d.type ? `: ${d.type}` : '' }}</code>
           </p>
+          <p v-else class="sdp-trial__decl">该 Skill 的输入契约没有声明必填输入，可直接在编辑器里写任意 JSON。</p>
+        </div>
+
+        <div class="sdp-trial__col">
+          <div class="sdp-trial__colhead">
+            <h4>运行结果</h4>
+            <span class="mk-card__meta">{{ trialResult ? (trialResult.success ? '成功' : '失败') : '尚未运行' }}</span>
+          </div>
+          <div v-if="trialResult" class="sdp-trial__meta">
+            <span class="mk-badge" :class="trialResult.success ? 'mk-badge--ok' : 'mk-badge--bad'">
+              {{ trialResult.success ? '成功' : '失败' }}
+            </span>
+            <span class="mk-badge mk-badge--muted">耗时 <b class="mono">{{ trialResult.duration ?? '—' }}ms</b></span>
+            <span class="mk-badge mk-badge--muted">{{ trialResult.cached ? '缓存' : '实时' }}</span>
+            <button type="button" class="mk-link" title="保留已填输入，仅清除本次运行结果" @click="clearTrial">清除结果</button>
+          </div>
+          <div v-if="trialError" class="mk-alert mk-alert--row" role="alert">
+            <span class="mk-alert__msg">{{ trialError }}</span>
+            <!-- P0 错误态：可读原因 + 重试入口（输入仍保留，重试即按同一载荷再跑一次） -->
+            <button type="button" class="mk-alert__btn" :disabled="trialRunning" @click="runTrial">重试</button>
+          </div>
+          <pre v-if="trialOutputText" class="sdp-output mono">{{ trialOutputText }}</pre>
+          <!-- 执行链路（原型 renderSkillDetail 2332-2335：OK/ERR pill + 步骤名 + ms）。
+               真实试跑只回最终输出，无逐步链路 → 跑过显「仅返回最终输出」，未跑显占位 -->
+          <div class="sdp-steps">
+            <div class="mk-section__head">
+              <h4>执行链路</h4>
+              <span class="mk-card__meta">{{ trialSteps.length ? `${trialSteps.length} 步` : '—' }}</span>
+            </div>
+            <div v-for="(s, i) in trialSteps" :key="`${s.label}-${i}`" class="sdp-step">
+              <span class="mk-badge" :class="s.ok ? 'mk-badge--ok' : 'mk-badge--bad'">{{ s.ok ? 'OK' : 'ERR' }}</span>
+              <span class="sdp-step__label" :title="s.label">{{ s.label }}</span>
+              <span class="mono sdp-step__ms">{{ s.ms != null ? `${s.ms} ms` : '—' }}</span>
+            </div>
+            <p v-if="!trialSteps.length" class="mk-empty--line" :title="trialResult ? '本次试跑仅返回最终输出' : '尚未试跑'">
+              <!-- 2026-11-04 文案口径修复：原句「点「运行预览」后这里显示每一步的耗时。」是教用法式句式，
+                   按既定口径只报状态（未运行过、无逐步明细），不教操作。 -->
+              {{ trialResult ? '本次试跑仅返回最终输出，暂无逐步明细。' : '尚未运行过，暂无逐步明细。' }}
+            </p>
+          </div>
         </div>
       </div>
       <PersonaTrial v-else :skill-id="skillId" />
@@ -300,6 +313,18 @@ watch(() => props.skillId, (id) => { void loadTrialDefault(id) }, { immediate: t
 .sdp-pane { display: grid; gap: 14px; align-content: start; }
 /* 卡身：与协议 / 工程页签同一档内边距 */
 .sdp-trial__body { display: grid; gap: 10px; align-content: start; padding: 12px 16px; }
+/* 2026-12-01 用户：桌面端输入 / 结果 50:50；窄屏回落单列。 */
+.sdp-trial__grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+.sdp-trial__col { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.sdp-trial__colhead { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.sdp-trial__colhead h4 { margin: 0; font-size: var(--mk-fs-body); color: var(--mk-ink); }
+@media (max-width: 1100px) {
+  .sdp-trial__grid { grid-template-columns: minmax(0, 1fr); }
+}
 /* 输入契约字段清单（编辑器下方）：一行小字 + 等宽字段名，避免再开一块表格占版面 */
 .sdp-trial__decl { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); line-height: 1.9; }
 .sdp-trial__decl code { margin-right: 8px; padding: 1px 6px; border-radius: var(--mk-radius-sm); background: var(--mk-surface-2); color: var(--mk-muted); }

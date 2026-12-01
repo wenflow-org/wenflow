@@ -425,7 +425,7 @@ describe('D. 详情入口：AuditLogs 带「详情」表头 + 行内按钮；Exe
     window.scrollTo = vi.fn();
   });
 
-  it('AuditLogs：末列表头是可读的「详情」，行内按钮可展开/收起同一详情区', async () => {
+  it('AuditLogs：末列表头是可读的「详情」，按钮/行点击都打开右侧抽屉', async () => {
     const w = await mountAudit();
     await nextTick();
     const headers = w.findAll('thead th').map((th) => th.text().trim());
@@ -441,18 +441,18 @@ describe('D. 详情入口：AuditLogs 带「详情」表头 + 行内按钮；Exe
     expect(btn.attributes('aria-expanded')).toBe('false');
     await btn.trigger('click');
     await nextTick();
-    expect(w.find(`#audit-payload-${AUDIT_ROW.id}`).exists()).toBe(true);
-    expect(w.find('.al-table .mk-actions button.mk-link').text()).toBe('收起');
+    expect(w.find('#audit-detail-drawer').exists()).toBe(true);
+    expect(w.find(`#audit-payload-${AUDIT_ROW.id}`).exists()).toBe(false);
     expect(w.find('.al-table .mk-actions button.mk-link').attributes('aria-expanded')).toBe('true');
     w.unmount();
   });
 
-  it('AuditLogs：行点击仍可展开（按钮只是把同一能力写出来）', async () => {
+  it('AuditLogs：行点击打开同一右侧抽屉（按钮只是把同一能力写出来）', async () => {
     const w = await mountAudit();
     await nextTick();
     await w.find('tr.log-tr').trigger('click');
     await nextTick();
-    expect(w.find(`#audit-payload-${AUDIT_ROW.id}`).exists()).toBe(true);
+    expect(w.find('#audit-detail-drawer').exists()).toBe(true);
     w.unmount();
   });
 

@@ -137,10 +137,10 @@ describe('画像页 · 账号级记忆入口', () => {
     w.unmount()
   })
 
-  it('记忆池卡头有账号级入口（同一落点）', async () => {
+  it('记忆与调度卡头有账号级入口（同一落点）', async () => {
     const w = await mountProfile()
-    // 切到记忆池页签
-    const tab = w.findAll('button').find((b) => b.text().startsWith('记忆池'))
+    // 切到记忆与调度页签（2026-12-01 与真用户侧统一命名）
+    const tab = w.findAll('button').find((b) => b.text().startsWith('记忆与调度'))
     await tab!.trigger('click')
     await nextTick()
     const link = w.find('.mk-card__head-right .mk-link')

@@ -166,7 +166,7 @@ describe('页级读数形态归属', () => {
 
   it('执行日志页头读数是四张 MkKpi（调用总数 / 成功率 / P50 / P99），且不随行数隐藏', () => {
     const src = readFileSync(resolve(DIR, 'ExecLogs.vue'), 'utf8');
-    expect(src).toContain('<section class="mk-kpi-grid" aria-label="执行读数">');
+    expect(src).toContain('<AdminKpiStrip label="执行读数">');
     /* 2026-11-07 用户「同组三页指标卡数量不齐」：执行日志此前缺最基础的调用总数与失败数，
        补成 4 张与审计日志 / 健康中心同构。
        2026-11-11：首卡改为多行写法（class/value-note/title 分行），按 `<MkKpi ` 字面量切

@@ -25,7 +25,7 @@
                   <th scope="col" title="占在线流量百分比，基线=各对照臂之外的剩余流量">权重</th>
                   <!-- 2026-11-11（困惑测试 #86）：指标口径原先只在「近7天调用」一列表头里有半句，
                        基线行「0」与运行概览「80」同屏被读成矛盾——0 只是「没有按版本归因的调用」。 -->
-                  <th scope="col" class="mk-num" :title="VARIANT_METRIC_TITLE">近7天调用</th>
+                  <th scope="col" class="mk-num" :title="VARIANT_METRIC_TITLE">生效后调用</th>
                   <th scope="col" class="mk-num" :title="VARIANT_METRIC_TITLE">成功率</th>
                   <th scope="col" class="mk-num" title="按版本归因的调用平均耗时">均耗时</th>
                   <th scope="col" class="mk-th--right mk-col--actions-wide">操作</th>
@@ -89,56 +89,10 @@
             </table>
           </div>
 
-          <!-- 建变体：源版本默认为当前基线；新内容必须先经协议发布成为版本。
-               2026-11-02 评审：这一行把「变体键 / 权重% / 源版本 / 创建」和一句说明全挤在同一行，
-               标签对不齐、也看不出新建后基线会剩多少——拆成字段栅格，说明另起一行。 -->
-          <div v-if="variantBaseline" class="sdp-var__create">
-            <div class="mk-section__head">
-              <h4>建对照臂</h4>
-            </div>
-            <!-- 2026-11-11（困惑测试 #88）：区块没有一句流量语义，读者不知道权重是否作用于线上 -->
-            <p class="sdp-var__intro">
-              对照臂承接线上真实流量：新臂按权重 % 对在线请求按用户分桶，基线吃各对照臂之外的剩余流量。评测时也可以指定虚拟学习者按某个变体试跑。
-            </p>
-            <div class="sdp-var__create-grid">
-              <label class="sdp-var__field">
-                <span>变体键</span>
-                <input v-model.trim="variantNewKey" class="sdp-var__key" placeholder="B" maxlength="8" />
-              </label>
-              <label class="sdp-var__field">
-                <span>权重%</span>
-                <input v-model.number="variantNewWeight" class="sdp-var__w" type="number" min="1" max="99" />
-                <em class="sdp-var__field-hint">建好后基线剩余 {{ remainderAfterCreate }}%</em>
-              </label>
-              <label class="sdp-var__field">
-                <span>源版本</span>
-                <MkSelect
-                  v-model="variantNewSource"
-                  :options="variantSourceSelectOptions"
-                  aria-label="源版本"
-                />
-              </label>
-              <div class="sdp-var__create-actions">
-                <button
-                  type="button"
-                  class="mk-btn mk-btn--sm"
-                  :disabled="variantCreating"
-                  title="把所选源版本克隆为一个实验臂（不产生新内容），按权重参与线上分流"
-                  @click="createVariant"
-                >
-                  {{ variantCreating ? '创建中…' : '创建变体' }}
-                </button>
-                <button
-                  type="button"
-                  class="mk-btn mk-btn--sm"
-                  :disabled="variantCorePublishing || !variantNewKey"
-                  :title="!variantNewKey ? '先填变体键。再把协议页签未发布的核心文件改动编译发布为新版本并挂为实验臂（走发布守门，基线不变）' : '把协议页签未发布的核心文件改动编译发布为新版本并挂为实验臂（走发布守门，基线不变）'"
-                  @click="publishCoreAsVariant"
-                >
-                  {{ variantCorePublishing ? '发布中…' : '把当前核心文件改动发布为变体' }}
-                </button>
-              </div>
-            </div>
+          <!-- 建变体：2026-12-01 用户「收成一颗次按钮 / 弹窗」——不再把表单常驻在变体表下方。 -->
+          <div v-if="variantBaseline" class="sdp-var__createbar">
+            <button type="button" class="mk-btn mk-btn--sm" @click="openVariantCreate">＋ 新建变体</button>
+            <span class="sdp-var__createhint">克隆既有版本为实验臂，按权重参与线上分流</span>
           </div>
         </template>
 
@@ -259,6 +213,54 @@
         </template>
       </div>
     </section>
+
+    <!-- 新建变体（次按钮触发；不常驻占版面） -->
+    <Teleport to="body">
+      <div v-if="variantCreateOpen" ref="variantMaskRef" class="mk-modal">
+        <div ref="variantPanelRef" class="mk-modal__panel" role="dialog" aria-modal="true" aria-label="新建变体">
+          <div class="mk-modal__head">
+            <h2 class="mk-modal__title">新建变体</h2>
+            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeVariantCreate">✕</button>
+          </div>
+          <div class="mk-modal__body sdp-var__dialog">
+            <p class="sdp-var__intro">
+              对照臂承接线上真实流量：新臂按权重 % 对在线请求按用户分桶，基线吃各对照臂之外的剩余流量。
+            </p>
+            <div class="sdp-var__create-grid">
+              <label class="sdp-var__field">
+                <span>变体键</span>
+                <input ref="variantKeyRef" v-model.trim="variantNewKey" class="sdp-var__key" placeholder="B" maxlength="8" />
+              </label>
+              <label class="sdp-var__field">
+                <span>权重%</span>
+                <input v-model.number="variantNewWeight" class="sdp-var__w" type="number" min="1" max="99" />
+                <em class="sdp-var__field-hint">建好后基线剩余 {{ remainderAfterCreate }}%</em>
+              </label>
+              <label class="sdp-var__field">
+                <span>源版本</span>
+                <MkSelect
+                  v-model="variantNewSource"
+                  :options="variantSourceSelectOptions"
+                  aria-label="源版本"
+                />
+              </label>
+            </div>
+            <p v-if="variantMsg" class="sdp-versions-msg" :class="{ 'is-err': variantErr }">{{ variantMsg }}</p>
+          </div>
+          <div class="mk-modal__foot">
+            <button type="button" class="mk-btn" @click="closeVariantCreate">取消</button>
+            <button
+              type="button"
+              class="mk-btn mk-btn--primary"
+              :disabled="variantCreating || !variantNewKey"
+              @click="createVariant"
+            >
+              {{ variantCreating ? '创建中…' : '创建变体' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -268,9 +270,11 @@
  * 三段数据（在线变体 / 核心文件版本 / Prompt 版本）2026-11-06 收进一张卡 + 卡头分段：
  * 此前三张同构表竖堆，列几乎一样、各有各的段头，同一个 v2 在三张表里各写一遍。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { adminAgentPromptsApi, adminPromptWorkbenchApi } from '@/api/adminApi'
 import { askConfirm } from '../useConfirm'
+import { useEscape } from '../useEscape'
+import { useMaskClose, useOverlay } from '../useOverlay'
 import { toast } from '@/utils/toast'
 import { coreShortHash, errText } from './sdp-shared'
 import { formatRate } from '../rate-utils'
@@ -285,7 +289,7 @@ const emit = defineEmits<{ (e: 'core-rolled-back'): void; (e: 'dirty', p: { dirt
 const seg = ref<'variant' | 'core' | 'prompt'>('variant')
 /** 卡头读数随分段走（原来每段自己一行段头 + 一句口径） */
 const segMeta = computed(() => {
-  if (seg.value === 'variant') return '指标为近 7 天'
+  if (seg.value === 'variant') return '指标为当前版本生效后'
   if (seg.value === 'core') return `${coreVersions.value.length} 个 · 回滚会替换磁盘文件与线上生效版本`
   return `共 ${promptVersionTotal.value} 个 · 显示最近 ${promptVersions.value.length} 个`
 })
@@ -310,6 +314,11 @@ const variantWeightEdit = ref<Record<string, number>>({})
 const variantNewKey = ref('B')
 const variantNewWeight = ref(10)
 const variantNewSource = ref<number | null>(null)
+/* 新建变体弹窗（2026-12-01：表单收进次按钮 + 弹窗） */
+const variantCreateOpen = ref(false)
+const variantMaskRef = ref<HTMLElement | null>(null)
+const variantPanelRef = ref<HTMLElement | null>(null)
+const variantKeyRef = ref<HTMLInputElement | null>(null)
 
 const baselineRemainder = computed(() => Math.max(0, 100 - variantArms.value.reduce((a, v) => a + (Number(v.trafficWeight) || 0), 0)))
 /** 按当前表单里的权重把臂建出来之后，基线会剩多少：让「剩余 100%」与默认权重 10% 的关系
@@ -347,11 +356,11 @@ function fmtDur(ms: number | null) {
   if (ms == null) return '—'
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`
 }
-/** 变体指标口径（2026-11-11 困惑测试 #86）：本表按 prompt_call_logs.systemPromptVersion 归因，
- *  与运行概览的调用数（agent_call_logs 执行行）不同源；未归因 / composer 覆盖路径的调用
- *  不属于任何一行。0 调用显示「—」（不是实测的 0 次），避免与「没有归因数据」混读。 */
+/** 变体指标口径（2026-12-01 用户）：按 prompt_call_logs.systemPromptVersion 归因，
+ *  统计窗口 = 该版本发布（生效）之后；与运行概览的「近 7 天 · 仅线上执行」不同源。
+ *  未归因 / composer 覆盖路径的调用不属于任何一行。0 显示「—」（不是实测的 0 次）。 */
 const VARIANT_METRIC_TITLE =
-  '仅统计按版本归因的调用。未归因、composer 覆盖路径与演示种子行不归入任何变体，所以与运行概览的调用数不同源。0 表示窗口内没有按本版本归因的调用，不是「没跑过」'
+  '仅统计当前版本生效后、按版本归因的调用（自该版本发布时间起）。未归因、composer 覆盖路径与演示种子行不归入任何变体，所以与运行概览的调用数不同源。0 表示该版本生效后没有归因调用，不是「没跑过」'
 function variantCallsText(calls: number, value: unknown = calls) {
   return calls === 0 ? '—' : String(value)
 }
@@ -400,41 +409,30 @@ function reportVariantDirty() {
   emit('dirty', { dirty: variantSnapshot() !== variantDirtyBase, label: VARIANT_DIRTY_LABEL })
 }
 
-const variantCorePublishing = ref(false)
-
-/** A/B：把协议页签保存的 core.yaml 未发布改动，直接编译发布为实验臂（基线不动、md 不写） */
-async function publishCoreAsVariant() {
-  if (variantCorePublishing.value) return
-  const ok = await askConfirm({
-    title: '发布为变体',
-    message: [
-      '把当前核心文件的未发布改动编译发布为变体 ' + variantNewKey.value + '（' + variantNewWeight.value + '% 流量）？',
-      '基线与线上文件保持不变。发布守门检查照常执行。'
-    ].join('\n'),
-    confirmText: '发布',
-    /* 发布/停止/晋级都是可逆的实验臂操作（版本行保留为历史，可再克隆/再晋级），
-       非销毁动作不该吃默认红底（doc/ADMIN_VISUAL_LAYER_SPEC.md §0.5「危险确认」）。 */
-    danger: false
-  })
-  if (!ok) return
-  variantCorePublishing.value = true
+/* 新建变体弹窗开合：打开时把草稿复位到「下一个可用键 / 10% / 当前基线」 */
+async function openVariantCreate() {
+  variantNewKey.value = nextAvailableKey.value
+  variantNewWeight.value = 10
+  variantNewSource.value = variantBaseline.value?.version ?? null
   variantMsg.value = ''
   variantErr.value = false
-  try {
-    await adminPromptWorkbenchApi.publishCore({
-      skillId: props.skillId,
-      asVariant: { variant: variantNewKey.value, weight: Number(variantNewWeight.value) }
-    })
-    toast.success('变体 ' + variantNewKey.value + ' 已发布（' + variantNewWeight.value + '% 流量）')
-    await loadVariants()
-  } catch (e) {
-    const data = (e as { response?: { data?: { error?: string } } })?.response?.data
-    variantMsg.value = data?.error || `发布失败：${errText(e)}`
-    variantErr.value = true
-  } finally {
-    variantCorePublishing.value = false
-  }
+  reportVariantDirty()
+  variantCreateOpen.value = true
+  await nextTick()
+  variantKeyRef.value?.focus()
+  variantKeyRef.value?.select()
 }
+function closeVariantCreate() {
+  variantCreateOpen.value = false
+  variantNewKey.value = nextAvailableKey.value
+  variantNewWeight.value = 10
+  variantNewSource.value = variantBaseline.value?.version ?? null
+  reportVariantDirty()
+}
+useOverlay(computed(() => variantCreateOpen.value), variantPanelRef)
+useMaskClose(variantMaskRef, closeVariantCreate)
+useEscape(() => variantCreateOpen.value, closeVariantCreate)
+
 async function createVariant() {
   if (variantCreating.value) return
   variantCreating.value = true
@@ -448,6 +446,7 @@ async function createVariant() {
     })
     toast.success(`变体 ${variantNewKey.value} 已创建（${variantNewWeight.value}% 流量）`)
     await loadVariants()
+    variantCreateOpen.value = false
   } catch (e) {
     const data = (e as { response?: { data?: { error?: string } } })?.response?.data
     variantMsg.value = data?.error || `创建失败：${errText(e)}`
@@ -786,19 +785,10 @@ watch(() => props.skillId, () => {
 .sdp-var__key { width: 56px; padding: 2px 6px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); }
 /* 建对照臂：标题 + 字段栅格 + 说明（2026-11-02 评审：原为一行 flex，标签与控件全挤在一起，
    字段名对不齐，说明也混在按钮之间） */
-.sdp-var__create { display: grid; gap: 10px; padding: 10px 12px; border: 1px dashed var(--mk-line); border-radius: 12px; background: var(--mk-surface-2); }
+.sdp-var__createbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 4px 0 2px; }
+.sdp-var__createhint { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.sdp-var__dialog { display: grid; gap: 14px; }
 .sdp-var__create-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 14px; align-items: start; }
-/* 动作独占一行、右对齐（2026-11-11）：原先动作与三个字段同处 auto-fit 栅格，
-   「把当前核心文件改动发布为变体」这颗长按钮把最后一列撑到 ~260px，1280 下字段被挤窄、
-   两个按钮还上下堆成两行。现在字段一行、动作一行，按钮单行排开不挤。 */
-.sdp-var__create-actions {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-  align-items: center;
-}
 /* 对照臂流量语义（2026-11-11 困惑测试 #88） */
 .sdp-var__intro { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-muted); }
 /* 字段：标签在上、控件在下（原为同行，标签与输入框对不齐） */

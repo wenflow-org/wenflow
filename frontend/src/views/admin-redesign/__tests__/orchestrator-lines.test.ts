@@ -62,7 +62,7 @@ describe('编排图连线', () => {
     expect(OrchestratorSource).toContain("{ id: 'journey', label: '字段旅程' }")
     // 回程特殊分支已删：点当前阶段页签与点别的阶段同一条路径
     expect(OrchestratorSource).not.toContain("pane.value !== 'overview' && active.value === id")
-    // SkillFieldRouting 的「→ 编排图页」用 ?tab=routing，与白名单同词
+    // 历史深链 ?tab=field-routings 与白名单同词
     expect(OrchestratorSource).toContain("qTab === 'field-routings'")
   })
 })

@@ -8,8 +8,10 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
+
+const getMock = vi.hoisted(() => vi.fn(async () => ({ data: [] })));
 
 const user = vi.hoisted(() => ({
   name: '潘澈',
@@ -28,7 +30,7 @@ vi.mock('../../stores/user', () => ({
     updateProfile: vi.fn(async () => user)
   })
 }));
-vi.mock('@/utils/api', () => ({ default: { get: vi.fn(async () => ({ data: [] })) } }));
+vi.mock('@/utils/api', () => ({ default: { get: getMock } }));
 vi.mock('@/api/learning', () => ({ learningAPI: { getConceptGraph: vi.fn(async () => ({ nodes: [] })) } }));
 vi.mock('@/components/user/CapabilityShell.vue', () => ({ default: { template: '<div><slot /></div>' } }));
 
@@ -39,6 +41,20 @@ const source = readFileSync(resolve(here, '../Profile.vue'), 'utf8');
 const css = source.slice(source.indexOf('<style'));
 
 describe('账户页：空值与入口', () => {
+  beforeEach(() => {
+    getMock.mockClear();
+  });
+
+  it('连续天数与会话窗口共用最近 500 条口径，不带 90 天日期窗口', async () => {
+    const w = mount(Profile);
+    await flushPromises();
+
+    expect(getMock).toHaveBeenCalledWith('/users/me/sessions', {
+      params: { limit: 500, fields: 'calendar' }
+    });
+    w.unmount();
+  });
+
   it('最近登录没有记录时写「暂无记录」，不是句尾一个 —', async () => {
     const w = mount(Profile);
     await flushPromises();

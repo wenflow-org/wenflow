@@ -43,7 +43,6 @@
             :prompt-state="promptStateText"
             :prompt-error="promptError"
             :runtime-contract="overviewItem?.runtimeContract ?? null"
-            @published="onPublished"
             @reload="load(true)"
             @open-prompt="openPromptModal"
           />
@@ -127,9 +126,16 @@
               </div>
             </div>
             <div class="skd-pad skd-rows">
-              <button v-for="s in recent" :key="s.id" type="button" class="skd-call" :title="recentRowTitle(s)" @click="goTrace(s.traceId)">
+              <button v-for="s in recent" :key="s.id" type="button" class="skd-call" :title="recentRowTitle(s)" @click="openRecent(s)">
                 <span class="skd-dot" :class="`is-${s.status}`" role="img" :aria-label="statusDotLabel(s.status)" :title="statusDotLabel(s.status)"></span>
-                <span class="skd-call__title">{{ recentRowText(s) }}</span>
+                <span class="skd-call__main">
+                  <span class="skd-call__title">{{ recentRowText(s) }}</span>
+                  <!-- 2026-12-01 用户：行内补「触发目标 / 会话 / 模型 / token」，
+                       让最近调用本身就能判断是哪条链路的哪次调用，而不是只剩状态 + 耗时。 -->
+                  <span v-if="recentMeta(s).length" class="skd-call__meta">
+                    <span v-for="(m, i) in recentMeta(s)" :key="`${s.id}-m${i}`" class="skd-call__meta-item">{{ m }}</span>
+                  </span>
+                </span>
                 <!-- 发生时间（2026-10-24 用户「最近调用可以加上调用时间」）：同日只给时:分，
                      跨天带月-日；完整时刻在 title -->
                 <span v-if="s.ts" class="mono skd-call__time" :title="absDateTime(s.ts)">{{ callTimeLabel(s.ts) }}</span>
@@ -160,34 +166,11 @@
           </div>
         </div>
 
-        <!-- ========== 字段路由（原独立页签，2026-11-08 并入「指令与字段」）
-             列形差异：原型 5 列 = 字段/来源/目标/转换规则/脱敏（index.html 2374-2377）；
-             本表 6 列把「来源+目标」并在「流向」、把脱敏并进属性 badges；仅当后端下发 masked 布尔才补「脱敏」列。 ========== -->
+        <!-- ========== 字段路由（只读流向视图）
+             2026-12-01 用户「系统内只读检视、契约变更交给 AI」：撤掉页签内的「契约编辑」视图
+             （11 列编辑表 / 图例 / 加字段 / 字段流转页跳转），只保留这张逐字段流向表。 ========== -->
         <div v-if="designTabShown('protocol')" v-show="tab === 'protocol'" class="skd-bloc">
-          <!-- 2026-10-31 外部评审拍板：本页签原有两套 26 行大表同屏堆叠（只读流向表 +
-               设计区块契约表）。两者语义不同不合并，改为页签内视图切换：默认流向视图（只读），
-               「契约编辑」进设计区块（字段血缘 + 加字段向导）。 -->
-          <!-- 2026-11-06：分段控件改用共享 .mk-seg（原 .skd-rswitch 是本页第三套分段方言）。
-               2026-11-11（困惑测试 #79）：同页签三组同款分段，控制对象原先只在 aria-label 里——
-               对象名提为可见标签。 -->
-          <div class="skd-segrow">
-            <span class="skd-seglabel">字段路由</span>
-            <div class="mk-seg sdp-seg" role="group" aria-label="字段路由流向 / 契约编辑切换">
-              <button
-                type="button"
-                class="mk-seg__item"
-                :class="{ 'mk-seg__item--active': routingView === 'flow' }"
-                @click="routingView = 'flow'"
-              >流向视图</button>
-              <button
-                type="button"
-                class="mk-seg__item"
-                :class="{ 'mk-seg__item--active': routingView === 'contract' }"
-                @click="routingView = 'contract'"
-              >契约编辑</button>
-            </div>
-          </div>
-          <section v-if="routingView === 'flow'" class="mk-card">
+          <section class="mk-card">
             <div class="mk-card__head">
               <h3 class="mk-card__title">字段流向</h3>
               <div class="mk-card__head-right">
@@ -272,48 +255,44 @@
               </div>
             </div>
           </section>
-          <!-- 设计页「字段路由」内容（字段影响范围血缘 + 加字段向导）：
-               v-if 按需挂载——契约区块自拉接口，默认流向视图不再拖这次请求 -->
-          <RoutingTab v-if="routingView === 'contract'" :skill-id="skillId" />
         </div>
       </div>
     </section>
 
-    <!-- ===== Prompt 弹层（原型 openPromptModal：modal modal--wide；草稿保存/发布在设计页完成） ===== -->
+    <!-- ===== Prompt 弹层（只读查看；修改走仓库 / AI 工作流） ===== -->
     <Teleport to="body">
       <div v-if="pmOpen" ref="pmMaskRef" class="mk-modal">
-        <div ref="pmPanelRef" class="mk-modal__panel mk-modal__panel--wide skd-pm" role="dialog" aria-modal="true" aria-label="编辑 Prompt">
+        <div ref="pmPanelRef" class="mk-modal__panel mk-modal__panel--wide skd-pm" role="dialog" aria-modal="true" aria-label="查看 Prompt">
           <div class="mk-modal__head">
-            <h2 class="mk-modal__title">编辑 Prompt · {{ view?.name }}</h2>
+            <h2 class="mk-modal__title">查看 Prompt · {{ view?.name }}</h2>
             <button type="button" class="mk-modal__close" aria-label="关闭" @click="closePromptModal">✕</button>
           </div>
           <div class="mk-modal__body skd-pm__body">
-            <!-- #135：此处是「起草」区，草稿不再随关闭/跳转静默丢弃——关闭或跳设计页前写
-                 sessionStorage（skd-prompt-draft:<skillId>），下次打开自动恢复并提示；另给「复制」带走 -->
-            <p v-if="pmDraftRestored" class="skd-draft-note" role="status">
-              已恢复上次未提交的草稿（{{ pmDraftSavedAt }}）。
-            </p>
+            <p class="skd-pm__region">只读检视。修改请落到核心文件 / AI 工作流，本页不写回。</p>
             <label class="skd-field">
               <span>system</span>
-              <textarea ref="pmTextRef" v-model="pmText" class="mk-input mono skd-ta" rows="12" spellcheck="false"></textarea>
-            </label>
-            <label class="skd-field">
-              <span>变更说明</span>
-              <input v-model="pmNote" class="mk-input" placeholder="例如：优化诊断追问策略" />
-
+              <textarea ref="pmTextRef" :value="pmText" class="mk-input mono skd-ta" rows="12" spellcheck="false" readonly></textarea>
             </label>
           </div>
           <div class="mk-modal__foot">
             <button type="button" class="mk-btn" @click="copyPromptDraft">复制内容</button>
-            <!-- 2026-11-02 评审：底排只有「复制内容 / 取消 / 前往核心文件编辑」，
-                 读起来像没有保存动作。这里明写一颗「保存草稿」（落本机浏览器，见 persistPromptDraft） -->
-            <button type="button" class="mk-btn" @click="savePromptDraft">保存草稿</button>
-            <button type="button" class="mk-btn" @click="closePromptModal">取消</button>
-            <button type="button" class="mk-btn mk-btn--primary" @click="goDesignWithDraft()">前往核心文件编辑 →</button>
+            <button type="button" class="mk-btn mk-btn--primary" @click="closePromptModal">关闭</button>
           </div>
         </div>
       </div>
     </Teleport>
+
+    <!-- 最近调用 → 执行详情抽屉（不离开本页，保留 Skill 上下文） -->
+    <ExecLogDetailDrawer
+      v-if="recentDrawer"
+      :log="recentDrawer"
+      :detail="recentDetail[recentDrawer.id] ?? null"
+      :loading="recentDetailLoading === recentDrawer.id"
+      :failed="!!recentDetailFailed[recentDrawer.id]"
+      @close="recentDrawer = null"
+      @retry="retryRecentDetail"
+      @trace="openDrawerTrace"
+    />
   </div>
 
   <!-- ===== 未找到：ID 未注册或 live/meta 均不可得 ===== -->
@@ -365,7 +344,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { subPage, closeSubPage, setSubPageLabel, skillStatOf, recentSpansOf, openTrace, investigateAgent, intent, type TraceSpan } from './store'
-import { liveSkillProfiles, liveExtraProfiles, liveSkillStatsRange, liveRefreshSeq, mapLogsToSpans, errMsg, type RawLog } from './live'
+import { liveSkillProfiles, liveExtraProfiles, liveSkillStatsRange, liveRefreshSeq, mapLogsToSpans, fetchLogDetail, errMsg, type RawLog, type LogDetail } from './live'
 /* P2-15（设计评审）：版本状态走共享字典（与设计页 versions-tab 同域同词：ARCHIVED→已归档），
    删本页本地 versionStatusText（只映射 ACTIVE/DRAFT，ARCHIVED 直出英文） */
 import { categoryText } from './statusText'
@@ -375,7 +354,6 @@ import {
   adminSkillsApi,
   adminSkillWorkbenchApi,
   adminFieldRoutingsApi,
-  adminAgentPromptsApi,
   adminPromptOpsApi,
   adminAgentsApi
 } from '@/api/adminApi'
@@ -399,7 +377,7 @@ import TrialTab from './skill-design/trial-tab.vue'
 import VersionsTab from './skill-design/versions-tab.vue'
 import RuntimeTab from './skill-design/runtime-tab.vue'
 import EngineeringTab from './skill-design/engineering-tab.vue'
-import RoutingTab from './skill-design/routing-tab.vue'
+import ExecLogDetailDrawer from './ExecLogDetailDrawer.vue'
 
 
 /* ===== 4 页签（2026-11-08 用户「6 个重叠晦涩的页签合并为 4 个」）=====
@@ -421,9 +399,6 @@ const TABS: Array<{ key: string; label: string }> = [
 ]
 const DEFAULT_TAB = 'runtime'
 const tab = ref(DEFAULT_TAB)
-/* 「指令与字段」页签内视图：流向（只读）/ 契约编辑（设计区块）。默认流向——
-   评审判例：两套大表不再同屏堆叠（2026-10-31 外部评审拍板） */
-const routingView = ref<'flow' | 'contract'>('flow')
 /* 字段流向表的角色筛选（2026-11-08 用户「把 [全部 48] [必填 4] [方案产出 5]… 做成表格顶部的
    点击筛选按钮，默认只看核心的必填与公开回复，不用一次看 48 行」）：'' = 全部 */
 const routingRoleFilter = ref('')
@@ -548,12 +523,7 @@ function dirtyParts(): string[] {
 const anyDirty = () => dirtyParts().length > 0
 const dirtySummary = () => dirtyParts().join('、')
 
-/** 发布核心文件后：编辑态已落库 → 复位协议脏标记 + 触发各 tab 重拉 */
-function onPublished() {
-  coreEditorState.dirty = false
-  refreshTick.value++
-}
-/** 核心文件回滚后：同上重拉（回滚本身已改库） */
+/** 核心文件回滚后：重拉（回滚本身已改库） */
 function onCoreRolledBack() {
   refreshTick.value++
   coreReloadTick.value++
@@ -790,7 +760,7 @@ const successRate = computed(() => successRateText(stat.value.calls, stat.value.
 const fmtMs = (ms: number | null | undefined) => (ms == null || ms === undefined ? '—' : ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`)
 
 /* ===== 字段路由（协议页签输入/输出契约 + 字段路由页签表格） ===== */
-interface FieldRow { fieldId: string; promptRole?: string; valueType?: string; description?: string; masked?: boolean }
+interface FieldRow { fieldId: string; promptRole?: string; valueType?: string; description?: string; masked?: boolean; persistKey?: string }
 interface RoutingRow { agentId: string; fieldId: string; render: string; handoff: string[]; internal: boolean; accumulate: boolean; notes?: string }
 interface RoleMeta { id: string; label: string; hint?: string }
 interface RoutingsData {
@@ -818,10 +788,30 @@ const roleCls = (roleId?: string) => (roleId ? `mk-badge--role-${roleId}` : 'mk-
 /** 字段路由表格行（routings 产出行 ∪ fields 段详情） */
 const routingRows = computed(() => {
     const fieldMap = new Map((routings.value?.fields || []).map((f) => [f.fieldId, f]))
+    /* 2026-12-01 用户走查：goal 阶段 46 行的「流向」全是 goal-agent（产出 Skill 的本阶段
+       聚合 agent），整列复读同一个名字，读不出这个字段到底去了哪。
+       本列只回答「消费者 / 落点」：
+        - 真正的跨阶段 / 跨 Skill 消费者 → 列出去向；
+        - 否则给字段自己的存储目标（persistKey 与字段名不同时）；
+        - 再否则按可见性收成「直接交付 / 仅内部」。
+       本阶段聚合 agent 不单列（它就是本 Skill 的宿主，不构成额外信息）。 */
+    const stageAgent = routings.value?.stage ? `${routings.value.stage}-agent` : ''
+    const handoffLabel = (target: string) => {
+      if (target.startsWith('skill:')) return `Skill ${target.slice(6)}`
+      if (target.endsWith('-agent')) return `${target.slice(0, -6)} 阶段`
+      return target
+    }
     return (routings.value?.routings || []).map((r) => {
       const f = fieldMap.get(r.fieldId)
-      // 流向用有向箭头（2026-10-31 四轮评审）：「 · 」读不出数据流动方向感
-      const handoffText = (r.handoff || []).length ? r.handoff.join(' → ') : r.internal ? '内部' : '—'
+      const targets = [...new Set((r.handoff || []).map(String).filter(Boolean))]
+        .filter((t) => t !== r.agentId && t !== stageAgent)
+      const persistKey = String(f?.persistKey || '')
+      let handoffText: string
+      if (targets.length) handoffText = targets.map(handoffLabel).join(' → ')
+      else if (persistKey && persistKey !== r.fieldId) handoffText = `存储 → ${persistKey}`
+      else if (r.internal) handoffText = '仅内部'
+      else if (r.render === 'hidden') handoffText = '仅内部'
+      else handoffText = '直接交付'
     return {
       agentId: r.agentId,
       fieldId: r.fieldId,
@@ -892,24 +882,7 @@ const routingRowsStateText = computed(() => {
   return `${routingRows.value.length} 行`
 })
 
-/* ===== Prompt 版本（版本页签；日期/作者/变更说明取自 agent-prompts 列表真实字段，有才补列） ===== */
-interface VersionItem {
-  id: string
-  version: string | number
-  status: string
-  name: string
-  createdAt: string
-  createdBy: string
-  description: string
-}
-const versions = ref<VersionItem[]>([])
-const versionsLoading = ref(false)
-const versionsFailed = ref(false)
-
-/* ===== core 文件路径（工程页签；prompt-ops agent-overview 真实字段） ===== */
-const coreFilePath = ref('')
-/* 上游依赖（原型 chips，index.html 2368）现由 EngineeringTab 单点渲染；
-   2026-10-23 撤掉本页重复的卡片版后，这里不再自己算一份。 */
+/* ===== 工程 overview 条目（版本与信息页签的 EngineeringTab 需要 file/db/drift/runtimeContract） ===== */
 
 /* ===== 总加载（各域独立容错：单域失败不拖垮整页，页签内给出局部错误态） ===== */
 let loadSeq = 0
@@ -971,47 +944,17 @@ async function load(force = false) {
         if (guard(true)) routingsLoading.value = false
       }
     })(),
-    // Prompt 版本（版本页签）
-    (async () => {
-      versionsLoading.value = true
-      versionsFailed.value = false
-      try {
-        const res = await adminAgentPromptsApi.getPromptVersions({ agentId: `skill:${id}` })
-        if (!guard(true)) return
-        const body = res.data?.data ?? res.data ?? []
-        const items = Array.isArray(body) ? body : body.list || body.items || body.versions || []
-        // ACTIVE 优先排前（布尔直转数字；勿写 Number(String(bool))——'true' → NaN 等于不排序）
-        const sorted = [...(items as Array<Record<string, unknown>>)].sort(
-          (a, b) => Number(b.status === 'ACTIVE') - Number(a.status === 'ACTIVE')
-        )
-        versions.value = sorted.slice(0, 12).map((v: Record<string, unknown>) => ({
-          id: String(v.id || ''),
-          version: (v.version as string | number) ?? '—',
-          status: String(v.status || '—'),
-          name: String(v.name || ''),
-          createdAt: v.createdAt ? String(v.createdAt) : '',
-          createdBy: v.createdBy ? String(v.createdBy) : '',
-          description: v.description ? String(v.description) : ''
-        }))
-      } catch {
-        if (guard(true)) { versions.value = []; versionsFailed.value = true }
-      } finally {
-        if (guard(true)) versionsLoading.value = false
-      }
-    })(),
     // core 文件路径（工程页签）+ 完整 overview 条目（工程页签子组件 EngineeringTab 需要 file/db/drift/runtimeContract）
     (async () => {
-      coreFilePath.value = ''
       overviewItem.value = null
       try {
         const res = await adminPromptOpsApi.getAgentOverview()
         if (!guard(true)) return
         const items = (res.data?.data?.items || []) as OverviewItem[]
         const found = items.find((x) => x.agentId === `skill:${id}` || x.agentId === id) || null
-        coreFilePath.value = String(found?.file?.path || '')
         overviewItem.value = found
       } catch {
-        if (guard(true)) { coreFilePath.value = ''; overviewItem.value = null }
+        if (guard(true)) { overviewItem.value = null }
       }
     })(),
   ]
@@ -1034,16 +977,7 @@ async function load(force = false) {
 /* ===== 换技能（含深链 / 关闭）的复位 watch 统一放在文件尾：
    immediate 回调在 setup 期同步执行，必须排在全部状态声明之后（const 无提升）。 ===== */
 
-/* ===== 治理动作：切到对应设计页签（2026-10-15 设计页退役并平铺进本页后）=====
-   原先 goDesign 是「push ?view=skill-design 跳独立页」；现设计能力已在本页各页签就地铺开，
-   跳转改为**就地切页签**（visited.add 保证其子组件挂载），不再有跨页路由跳转。 */
-function goDesign(tabKey?: string) {
-  const key = tabKey && TAB_KEYS.has(tabKey) ? tabKey : DEFAULT_TAB
-  visited.add(key)
-  tab.value = key as typeof tab.value
-}
-
-/** 最近调用行 → 执行日志 Trace（动线与 SkillDrawer goTrace 一致：先收详情再跳） */
+/* ===== 最近调用 → 执行日志 */
 function goTrace(traceId: string) {
   closeSubPage()
   openTrace(traceId)
@@ -1099,6 +1033,78 @@ const recent = computed(() => {
   return server.length ? server : local
 })
 const statusDotLabel = (s: string) => (s === 'ok' ? '成功' : s === 'err' ? '失败' : '超时')
+/** 来源入口人话（platform / system-canary / simulation / admin / user） */
+function sourceEntryLabel(source?: string): string {
+  if (source === 'user') return '用户端'
+  if (source === 'admin') return '管理端'
+  if (source === 'platform') return '平台调度'
+  if (source === 'simulation') return '虚拟学习者'
+  if (source === 'system-canary') return '连通性测试'
+  return ''
+}
+function shortId(id?: string): string {
+  const v = String(id || '')
+  if (!v) return ''
+  return v.length <= 10 ? v : `${v.slice(0, 8)}…`
+}
+/** 最近调用副行：触发目标 / 会话 / 模型 / token（没有的项不占位） */
+function recentMeta(s: TraceSpan): string[] {
+  const out: string[] = []
+  const source = sourceEntryLabel(s.sourceEntry)
+  if (source) out.push(source)
+  if (s.sessionId) out.push(`会话 ${shortId(s.sessionId)}`)
+  if (s.model) out.push(s.model)
+  if (s.promptTokens != null || s.completionTokens != null) {
+    out.push(`↑${s.promptTokens ?? 0} ↓${s.completionTokens ?? 0}`)
+  }
+  return out
+}
+
+/* ===== 最近调用执行详情抽屉（行点击留在本页看内容；完整 Trace 仍可跳执行日志） ===== */
+const recentDrawer = ref<TraceSpan | null>(null)
+const recentDetail = ref<Record<string, LogDetail>>({})
+const recentDetailLoading = ref('')
+const recentDetailFailed = ref<Record<string, boolean>>({})
+const RECENT_DETAIL_CACHE_MAX = 30
+
+function setRecentDetail(id: string, d: LogDetail) {
+  const next = { ...recentDetail.value, [id]: d }
+  const keys = Object.keys(next)
+  if (keys.length > RECENT_DETAIL_CACHE_MAX) {
+    for (const k of keys.slice(0, keys.length - RECENT_DETAIL_CACHE_MAX)) delete next[k]
+  }
+  recentDetail.value = next
+}
+async function loadRecentDetail(span: TraceSpan) {
+  if (!span || recentDetail.value[span.id]) return
+  recentDetailLoading.value = span.id
+  try {
+    const d = await fetchLogDetail(span.id)
+    setRecentDetail(span.id, d)
+    const f = { ...recentDetailFailed.value }
+    delete f[span.id]
+    recentDetailFailed.value = f
+  } catch {
+    recentDetailFailed.value = { ...recentDetailFailed.value, [span.id]: true }
+  } finally {
+    if (recentDetailLoading.value === span.id) recentDetailLoading.value = ''
+  }
+}
+function openRecent(span: TraceSpan) {
+  recentDrawer.value = span
+  void loadRecentDetail(span)
+}
+function retryRecentDetail() {
+  const span = recentDrawer.value
+  if (!span) return
+  recentDetailFailed.value = { ...recentDetailFailed.value, [span.id]: false }
+  void loadRecentDetail(span)
+}
+function openDrawerTrace(traceId: string) {
+  recentDrawer.value = null
+  goTrace(traceId)
+}
+useEscape(() => !!recentDrawer.value, () => { recentDrawer.value = null })
 /** F7-4：失败行的行标题此前直出 span.title（live.ts:193 把引擎异常原文 slice(0,40) 塞进标题），
     列表里读到的是一串截断代码异常，既不可读也不指向动作。现失败行标题 = 人话文案
     （failureText 单源，category → 错误码字典 → 「执行失败」），
@@ -1126,16 +1132,6 @@ function absDateTime(ts: number): string {
   // 时间格式化单源 = cockpitFormat.formatTime（YYYY-MM-DD HH:mm，本地时区）
   return formatTime(new Date(ts).toISOString())
 }
-/** Prompt 草稿的保存时刻：新草稿存 epoch，旧草稿（sessionStorage 里已有）是 zh-CN 串，
- *  能解析就归一成 YYYY-MM-DD HH:mm，解析不了原样回显（不丢信息）。 */
-function draftAtText(at: unknown): string {
-  if (typeof at === 'number') return absDateTime(at)
-  if (typeof at === 'string' && at) {
-    const t = Date.parse(at)
-    return Number.isNaN(t) ? at : absDateTime(t)
-  }
-  return ''
-}
 
 /* 模型配置 / 模型测试的状态与动作 2026-10-19 迁出本页：
    宿主原本自己维护一份 rtForm/probeForm 并渲染同名的两张卡，与设计区块 RuntimeTab 构成
@@ -1156,10 +1152,6 @@ watch(
     routingsLoading.value = false
     routingsFailed.value = false
     routingsNotApplicable.value = false
-    versions.value = []
-    versionsLoading.value = false
-    versionsFailed.value = false
-    coreFilePath.value = ''
     overviewItem.value = null
     notFound.value = false
     // 深链保持：URL 明确带合法 ?tab= 时尊重它，否则回落运行时（健康+证据先于配置）
@@ -1170,47 +1162,18 @@ watch(
   { immediate: true }
 )
 
-/* ===== Prompt 弹层（原型 openPromptModal；外壳走共享 .mk-modal 原语，wide 档）。
-   #135：这是「起草 + 查看」区，唯一前进动作是跳设计页（不携带草稿）——
-   草稿按 skill 写 sessionStorage（skd-prompt-draft:<skillId>），下次打开自动恢复并提示，
-   再给「复制内容」把草稿带走；不再让输入随关闭/跳转静默丢弃 */
+/* ===== Prompt 弹层（只读查看；外壳走共享 .mk-modal 原语，wide 档）。
+   2026-12-01 去编辑化：不再提供草稿 / 保存 / 前往核心文件编辑，只保留全文与复制。 ===== */
 const pmOpen = ref(false)
 const pmText = ref('')
-const pmNote = ref('')
-const pmDraftRestored = ref(false)
-const pmDraftSavedAt = ref('')
-/** Prompt 弹层的未保存基线（打开时的正文 + 变更说明）：
- *  2026-11-11 第二轮：此前 pmText/pmNote 不在 anyDirty 里——编辑后点面包屑返回 / 关浏览器
- *  不会拦（虽然关闭弹层本身会落 sessionStorage 草稿，但「未关闭就离开」那条路是静默丢弃）。
- *  现在纳入 tabDirty，走既有 useConfirm 守卫；不自动保存。 */
-const pmBaseline = ref({ text: '', note: '' })
 const pmMaskRef = ref<HTMLElement | null>(null)
 const pmPanelRef = ref<HTMLElement | null>(null)
 const pmTextRef = ref<HTMLTextAreaElement | null>(null)
 
-const pmDraftKey = () => `skd-prompt-draft:${skillId.value}`
-
 async function openPromptModal() {
-  pmDraftRestored.value = false
-  pmDraftSavedAt.value = ''
-  let draft: { text?: string; note?: string; at?: string | number } | null = null
-  try {
-    const raw = sessionStorage.getItem(pmDraftKey())
-    if (raw) draft = JSON.parse(raw) as { text?: string; note?: string; at?: string | number }
-  } catch { /* 隐私模式忽略 */ }
-  if (draft && typeof draft.text === 'string' && draft.text !== systemPromptText.value) {
-    pmText.value = draft.text
-    pmNote.value = draft.note || ''
-    pmDraftRestored.value = true
-    pmDraftSavedAt.value = draftAtText(draft.at)
-  } else {
-    pmText.value = systemPromptText.value
-    pmNote.value = ''
-  }
-  pmBaseline.value = { text: pmText.value, note: pmNote.value }
-  onTabDirty('prompt', { dirty: false, label: 'Prompt 草稿' })
+  pmText.value = systemPromptText.value
   pmOpen.value = true
-  /* 2026-11-02 评审：文本框打开时停在正文中段（写入长文本后浏览器把插入点留在了末尾，
+  /* 文本框打开时停在正文中段（写入长文本后浏览器把插入点留在了末尾，
      顺带把滚动位带到后半截），读者看不到提示词开头。挂载后把插入点与滚动位复位到首行。 */
   await nextTick()
   const ta = pmTextRef.value
@@ -1219,34 +1182,8 @@ async function openPromptModal() {
     ta.scrollTop = 0
   }
 }
-/** 关闭时保留草稿（与生效内容一致则清掉，避免残留过期草稿） */
-function persistPromptDraft() {
-  try {
-    if (pmText.value && pmText.value !== systemPromptText.value || pmNote.value.trim()) {
-      // 存 epoch 毫秒（展示时统一 YYYY-MM-DD HH:mm），不再存 zh-CN 的 2026/11/11 18:32:59
-      sessionStorage.setItem(pmDraftKey(), JSON.stringify({ text: pmText.value, note: pmNote.value, at: Date.now() }))
-    } else {
-      sessionStorage.removeItem(pmDraftKey())
-    }
-  } catch { /* 隐私模式忽略 */ }
-  /* 草稿已落到本机浏览器（或确认无内容）→ 不再算「未保存」：显式关闭/保存/跳转后
-     不应再拦一次离开确认。 */
-  onTabDirty('prompt', { dirty: false, label: 'Prompt 草稿' })
-}
 function closePromptModal() {
-  persistPromptDraft()
   pmOpen.value = false
-}
-/** 显式保存草稿（2026-11-02 评审：底排没有任何保存类动作）：
- *  草稿落在本机浏览器会话里，关闭或跳转后下次打开本弹层会自动恢复，不写库、也不发布。 */
-function savePromptDraft() {
-  persistPromptDraft()
-  toast.success('草稿已保存（本机浏览器），下次打开自动恢复')
-}
-/** 跳设计页：先落草稿（设计页无接收通道，草稿留在本页下次可恢复），再走既有跳转 */
-function goDesignWithDraft() {
-  persistPromptDraft()
-  void goDesign('protocol')
 }
 async function copyPromptDraft() {
   if (!pmText.value) return
@@ -1261,18 +1198,11 @@ async function copyPromptDraft() {
 useOverlay(computed(() => pmOpen.value), pmPanelRef)
 useMaskClose(pmMaskRef, closePromptModal)
 useEscape(() => pmOpen.value, closePromptModal)
-/* 弹层正文 / 变更说明的未保存态 → 宿主 anyDirty（离开守卫与关浏览器 beforeunload 共用）。
-   只在弹层打开时计脏；显式关闭 / 保存草稿会经 persistPromptDraft 清零。 */
-watch([pmText, pmNote], () => {
-  if (!pmOpen.value) return
-  const dirty = pmText.value !== pmBaseline.value.text || pmNote.value !== pmBaseline.value.note
-  onTabDirty('prompt', { dirty, label: 'Prompt 草稿' })
-})
 /* 页面级 Esc：弹层未开时 Esc 关详情页（关闭 = 清 ?view=&id= 回列表，判例二级页范式）。
    #136：焦点在输入框/文本域/下拉等编辑态时不关页——此前在试跑输入里按 Esc 会直接关掉整个详情页、
    未保存输入静默丢失（表单未保存改动的同类风险同源：模型配置表单/试跑输入均无离开守卫）。 */
 useEscape(
-  () => !pmOpen.value,
+  () => !pmOpen.value && !recentDrawer.value,
   () => {
     const ae = document.activeElement as HTMLElement | null
     const tag = ae?.tagName
@@ -1336,7 +1266,7 @@ useEscape(
 /* ===== 运行时：最近调用行（SkillDrawer msk__row 迁入：状态点 + 标题 + 耗时） ===== */
 .skd-call {
   display: grid;
-  grid-template-columns: 8px 1fr auto auto;
+  grid-template-columns: 8px minmax(0, 1fr) auto auto;
   gap: 10px;
   align-items: center;
   padding: 8px 0;
@@ -1355,7 +1285,11 @@ useEscape(
 .skd-dot.is-ok { background: var(--mk-green); }
 .skd-dot.is-warn { background: var(--mk-amber); }
 .skd-dot.is-err { background: var(--mk-red); }
+.skd-call__main { display: grid; gap: 2px; min-width: 0; }
 .skd-call__title { font-weight: 500; color: var(--mk-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skd-call__meta { display: flex; flex-wrap: wrap; gap: 2px 8px; min-width: 0; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
+.skd-call__meta-item { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skd-call__meta-item + .skd-call__meta-item::before { content: '·'; margin-right: 8px; color: var(--mk-faint); }
 .skd-call__time { color: var(--mk-faint); font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .skd-call__ms { color: var(--mk-muted); font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; }
 
@@ -1367,18 +1301,9 @@ useEscape(
    若产品确认保留，需在 ADMIN_VISUAL_LAYER_SPEC §6 词汇表登记。 */
 
 
-/* ===== Prompt 弹层（原型 modal--wide；面板宽走 .mk-modal__panel--wide 原语） ===== */
+/* ===== Prompt 弹层（宽版；面板宽走 .mk-modal__panel--wide 原语） ===== */
 .skd-pm__body { display: grid; gap: 14px; }
-/* 草稿恢复提示（#135）：中性信息条 */
-.skd-draft-note {
-  margin: 0;
-  padding: 8px 12px;
-  border-radius: var(--mk-radius-sm);
-  background: var(--mk-blue-bg);
-  color: var(--mk-blue-text);
-  font-size: var(--mk-fs-micro);
-  font-weight: 600;
-}
+.skd-pm__region { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); line-height: 1.6; }
 
 /* ===== 大屏/4K 适配（全站 mk 体系档位） ===== */
 @media (min-width: 2000px) {

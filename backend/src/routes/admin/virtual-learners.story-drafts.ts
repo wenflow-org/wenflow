@@ -8,7 +8,7 @@
  */
 
 import { type Router, type Request } from 'express';
-import { findRecentProfilesForHints, findProfileById, updateStoryPoolLocked } from '../../services/virtual-lab/virtual-learner-profile.repo';
+import { findRecentProfilesForHints, findProfileById, updateStoryPoolLocked, updateStoryGenerationState } from '../../services/virtual-lab/virtual-learner-profile.repo';
 import { findSessionsForStoryUsage } from '../../services/virtual-lab/virtual-session.repo';
 import { logger } from '../../utils/logger';
 import { virtualLearnerPersonaDesignerDefinition } from '../../skills/simulation-persona-designer';
@@ -137,12 +137,76 @@ async function buildRecentScenarioHints() {
  * 而不是每次都是全新的人。best-effort：读取失败返回空数组。
  */
 async function buildLearnerMemoryStoryHints(profile: {
-  userId: string;
+  userId: string | null;
   profile: string;
 }): Promise<string[]> {
+  if (!profile.userId) return [];
   // 单一来源：与「完课自动续章」共用同一份学习史→故事 hints（services/virtual-lab/story-chapter.service.ts），
   // 消除手动补生成 / 自动续章两处各写一份的漂移风险。
   return buildLearnerStoryHints(profile.userId);
+}
+
+/**
+ * 为一张卡生成一条故事（同步核心，供手动「AI 生成故事」与后台首故事共用）。
+ * 返回本次模型结果与落库后的完整故事池；失败抛错由调用方决定如何呈现。
+ */
+export async function generateStoryForProfile(
+  profile: { id: string; userId: string | null; profile: string; learningGoal: string },
+  options: { sampleType?: string; direction?: unknown } = {}
+): Promise<{ result: Record<string, unknown> | null; storyPool: Array<Record<string, unknown>>; storyCreated: boolean }> {
+  const { profileData } = await ensureProfileStoryPool(profile as any);
+  const existingStoryPool = Array.isArray(profileData.storyPool)
+    ? (profileData.storyPool as Array<Record<string, unknown>>)
+    : [];
+  const recentScenarioHints = await buildRecentScenarioHints();
+  // 跨故事记忆：注入该虚拟学习者最近完成的事项（成果物），让新故事可以延续"他做过什么"
+  const learnerMemoryHints = await buildLearnerMemoryStoryHints(profile);
+  // 显式样本类型：'student' 时注入传统学生故事指令（考试节点/课纲压力/作业情境/家长同伴环境）
+  const studentHints = options.sampleType === 'student'
+    ? ['本次明确生成传统学生样本的故事：sourceType 取 study 或 goalType 取 exam_prep，必须写清考试节点与时间压力（月考/期中/期末/模考/倒计时）、课纲既定的学习内容、老师布置的作业情境、家长与老师的期望、同学比较环境；pressurePoints/behaviorHooks 写学生真实卡点（如"很努力但方法不对""一到考试就发挥失常""假期计划崩塌"）。']
+    : [];
+  // 生成方向（可选，前端弹窗填写）：用户指定的学科/情境优先于自由发挥，但仍受画像约束
+  const directionHints = buildStoryDirectionHints(options.direction);
+  const storyHints = [...recentScenarioHints, ...learnerMemoryHints, ...studentHints, ...directionHints];
+
+  // existingPersonaSeed 兜底补全：批量创建时身份可能尚未生成成功（profile 只有 background），
+  // 但 scenario designer 校验缺 education/learningStyle/knownConcepts 等必填字段会直接失败。
+  const personaSeedForStory: Record<string, unknown> = { ...(profileData || {}) };
+  if (!String(personaSeedForStory.education || '').trim()) personaSeedForStory.education = profile.learningGoal ? '在职学习' : '自学';
+  if (!['reading', 'watching', 'doing', 'listening'].includes(String(personaSeedForStory.learningStyle || ''))) personaSeedForStory.learningStyle = 'doing';
+  if (!Number.isFinite(Number(personaSeedForStory.age))) personaSeedForStory.age = 28;
+  if (!Array.isArray(personaSeedForStory.knownConcepts) || !personaSeedForStory.knownConcepts.length) personaSeedForStory.knownConcepts = ['基础概念'];
+  if (!Array.isArray(personaSeedForStory.struggleConcepts) || !personaSeedForStory.struggleConcepts.length) personaSeedForStory.struggleConcepts = ['方法不清晰'];
+  if (!Array.isArray(personaSeedForStory.emotionalTriggers) || !personaSeedForStory.emotionalTriggers.length) personaSeedForStory.emotionalTriggers = ['遇到挫折'];
+  if (!Array.isArray(personaSeedForStory.failurePatterns) || !personaSeedForStory.failurePatterns.length) personaSeedForStory.failurePatterns = ['半途而废'];
+  if (!['career', 'interest', 'necessity', 'social'].includes(String(personaSeedForStory.motivationType || ''))) personaSeedForStory.motivationType = 'career';
+  if (!['minimal', 'moderate', 'abundant'].includes(String(personaSeedForStory.availableTime || ''))) personaSeedForStory.availableTime = 'moderate';
+
+  const result = await executeSkill(virtualLearnerScenarioDesignerDefinition, {
+    preferredMotivations: profileData?.motivationType ? [profileData.motivationType] : undefined,
+    // 不注入固定候选域/候选画像池 → 自由生成（消除职业与领域天花板）
+    recentScenarioHints: storyHints,
+    existingPersonaSeed: personaSeedForStory,
+    existingStoryPool,
+    targetStoryCount: 1,
+  });
+
+  const newStory = result?.story;
+  let storyPool = existingStoryPool;
+  if (newStory) {
+    const storyWithStatus = { ...newStory, createdAt: new Date().toISOString() };
+    const normalizedUpdated = normalizeStoryPoolData({
+      ...profileData,
+      storyPool: [...existingStoryPool, storyWithStatus],
+    });
+    storyPool = normalizedUpdated.storyPool as Array<Record<string, unknown>>;
+    await updateStoryPoolLocked(profile.id, storyPool);
+  }
+  return {
+    result: (result || null) as Record<string, unknown> | null,
+    storyPool,
+    storyCreated: !!newStory,
+  };
 }
 
 export function registerStoryDraftRoutes(router: Router): void {
@@ -280,90 +344,88 @@ router.post('/:id/draft-stories', async (req: Request, res) => {
       return res.status(404).json({ success: false, error: '虚拟用户不存在' });
     }
 
-    const { profileData } = await ensureProfileStoryPool(profile);
-    const existingStoryPool = Array.isArray(profileData.storyPool) ? profileData.storyPool : [];
-    const recentScenarioHints = await buildRecentScenarioHints();
-    // 跨故事记忆：注入该虚拟学习者最近完成的事项（成果物），让新故事可以延续"他做过什么"
-    const learnerMemoryHints = await buildLearnerMemoryStoryHints(profile);
-    // 显式样本类型：'student' 时注入传统学生故事指令（考试节点/课纲压力/作业情境/家长同伴环境）
     const { sampleType, direction } = req.body || {};
-    const studentHints = sampleType === 'student'
-      ? ['本次明确生成传统学生样本的故事：sourceType 取 study 或 goalType 取 exam_prep，必须写清考试节点与时间压力（月考/期中/期末/模考/倒计时）、课纲既定的学习内容、老师布置的作业情境、家长与老师的期望、同学比较环境；pressurePoints/behaviorHooks 写学生真实卡点（如"很努力但方法不对""一到考试就发挥失常""假期计划崩塌"）。']
-      : [];
-    // 生成方向（可选，前端弹窗填写）：用户指定的学科/情境优先于自由发挥，但仍受画像约束
-    const directionHints = buildStoryDirectionHints(direction);
-    const storyHints = [...recentScenarioHints, ...learnerMemoryHints, ...studentHints, ...directionHints];
-
-    logger.info('[admin-generate-stories] 开始生成故事', {
-      virtualProfileId: id,
-      profileUserId: profile.userId,
-      existingStoryPoolCount: existingStoryPool.length,
-      hasExistingPersonaSeed: !!profileData && Object.keys(profileData).length > 0,
-      requestedStoryCount: 3,
-    });
-
-    // existingPersonaSeed 兜底补全：批量创建时身份可能尚未生成成功（profile 只有 background），
-    // 但 scenario designer 校验缺 education/learningStyle/knownConcepts 等必填字段会直接失败。
-    // 用合理默认值补全，保证故事生成不因身份不完整而失败（身份后续仍可补生成）。
-    const personaSeedForStory: Record<string, unknown> = { ...(profileData || {}) };
-    if (!String(personaSeedForStory.education || '').trim()) personaSeedForStory.education = profile.learningGoal ? '在职学习' : '自学';
-    if (!['reading', 'watching', 'doing', 'listening'].includes(String(personaSeedForStory.learningStyle || ''))) personaSeedForStory.learningStyle = 'doing';
-    if (!Number.isFinite(Number(personaSeedForStory.age))) personaSeedForStory.age = 28;
-    if (!Array.isArray(personaSeedForStory.knownConcepts) || !personaSeedForStory.knownConcepts.length) personaSeedForStory.knownConcepts = ['基础概念'];
-    if (!Array.isArray(personaSeedForStory.struggleConcepts) || !personaSeedForStory.struggleConcepts.length) personaSeedForStory.struggleConcepts = ['方法不清晰'];
-    if (!Array.isArray(personaSeedForStory.emotionalTriggers) || !personaSeedForStory.emotionalTriggers.length) personaSeedForStory.emotionalTriggers = ['遇到挫折'];
-    if (!Array.isArray(personaSeedForStory.failurePatterns) || !personaSeedForStory.failurePatterns.length) personaSeedForStory.failurePatterns = ['半途而废'];
-    if (!['career', 'interest', 'necessity', 'social'].includes(String(personaSeedForStory.motivationType || ''))) personaSeedForStory.motivationType = 'career';
-    if (!['minimal', 'moderate', 'abundant'].includes(String(personaSeedForStory.availableTime || ''))) personaSeedForStory.availableTime = 'moderate';
-
-    const result = await executeSkill(virtualLearnerScenarioDesignerDefinition, {
-      preferredMotivations: profileData?.motivationType ? [profileData.motivationType] : undefined,
-      // 不注入固定候选域/候选画像池 → 自由生成（消除职业与领域天花板）
-      recentScenarioHints: storyHints,
-      existingPersonaSeed: personaSeedForStory,
-      existingStoryPool,
-      targetStoryCount: 1,
-    });
-
+    const { result, storyPool, storyCreated } = await generateStoryForProfile(profile, { sampleType, direction });
     logger.info('[admin-generate-stories] 故事生成完成', {
       virtualProfileId: id,
-      generatedStoryTitle: result?.story?.title || null,
-      systemPromptVersion: result?._debug?.systemPromptVersion || null,
+      generatedStoryTitle: (result?.story as Record<string, unknown> | undefined)?.title || null,
+      storyCreated,
+      storyPoolCount: storyPool.length,
     });
-
-    const newStory = result?.story;
-    if (newStory) {
-      const storyWithStatus = {
-        ...newStory,
-        createdAt: new Date().toISOString(),
-      };
-      const normalizedUpdated = normalizeStoryPoolData({
-        ...profileData,
-        storyPool: [...existingStoryPool, storyWithStatus],
-      });
-      const updatedStoryPool = normalizedUpdated.storyPool;
-
-      await updateStoryPoolLocked(id, updatedStoryPool);
-
-      logger.info('[admin-generate-stories] 故事已自动持久化', {
-        virtualProfileId: id,
-        storyPoolCount: updatedStoryPool.length,
-      });
-
+    if (storyCreated) {
       return res.json({
         success: true,
         data: {
           ...result,
           persisted: true,
-          storyPoolCount: updatedStoryPool.length,
+          storyPoolCount: storyPool.length,
         },
       });
     }
-
     res.json({ success: true, data: result });
   } catch (error) {
     logger.error('增强故事生成失败:', error);
     res.status(500).json({ success: false, error: error.message || '增强故事生成失败' });
+  }
+});
+
+/**
+ * 后台生成一条故事（2026-12-01）：建卡后前端立即关弹窗，服务端在后台跑 LLM。
+ * 立即 202 返回，状态落 profile.storyGeneration；卡墙/卡详情轮询该字段。
+ * 已在生成中（10 分钟内）时复用现有任务，不重复发起模型调用。
+ */
+router.post('/:id/generate-story', async (req: Request, res) => {
+  try {
+    const { id } = req.params;
+    const profile = await findProfileById(id);
+    if (!profile) {
+      return res.status(404).json({ success: false, error: '虚拟用户不存在' });
+    }
+    const { profileData } = await ensureProfileStoryPool(profile);
+    const rawState = profileData.storyGeneration && typeof profileData.storyGeneration === 'object'
+      ? profileData.storyGeneration as Record<string, unknown>
+      : {};
+    const startedAt = Date.parse(String(rawState.startedAt || ''));
+    if (rawState.status === 'generating' && Number.isFinite(startedAt) && Date.now() - startedAt < 10 * 60_000) {
+      return res.status(202).json({ success: true, data: { status: 'generating', reused: true } });
+    }
+
+    await updateStoryGenerationState(id, {
+      status: 'generating',
+      error: null,
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+    });
+    res.status(202).json({ success: true, data: { status: 'generating' } });
+
+    const { sampleType, direction } = req.body || {};
+    void generateStoryForProfile(profile, { sampleType, direction })
+      .then(async ({ storyCreated }) => {
+        await updateStoryGenerationState(id, {
+          status: storyCreated ? 'idle' : 'failed',
+          error: storyCreated ? null : '本次未生成故事，可重试',
+          finishedAt: new Date().toISOString(),
+        });
+        logger.info('[admin-generate-story] 后台故事生成完成', {
+          virtualProfileId: id,
+          storyCreated,
+        });
+      })
+      .catch(async (error) => {
+        logger.error('[admin-generate-story] 后台故事生成失败', { virtualProfileId: id, error });
+        try {
+          await updateStoryGenerationState(id, {
+            status: 'failed',
+            error: (error as Error)?.message || '故事生成失败',
+            finishedAt: new Date().toISOString(),
+          });
+        } catch (stateError) {
+          logger.error('[admin-generate-story] 状态回写失败', { virtualProfileId: id, error: stateError });
+        }
+      });
+  } catch (error: any) {
+    logger.error('后台故事生成启动失败:', error);
+    res.status(500).json({ success: false, error: error?.message || '后台故事生成启动失败' });
   }
 });
 
