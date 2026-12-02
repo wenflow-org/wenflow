@@ -470,19 +470,23 @@ class MemoryTraceService {
       pathId: string | null; sessionId: string | null; evidenceType: string;
       payload: string; confidence: number; occurredAt: Date;
     }>();
+    const seenInCall = new Set<string>();
     for (const item of items) {
       if (!item?.name || !String(item.name).trim()) continue;
+      const normKey = normalizeConceptKey(item.name);
       // #109：占位键连证据行也不落（证据的 conceptKey 会被下游当作概念身份回源）。
-      if (isPlaceholderConceptKey(normalizeConceptKey(item.name))) {
+      if (isPlaceholderConceptKey(normKey)) {
         logger.warn('[memory-trace] 占位概念键被丢弃（不落证据行）', { site: 'recordSessionOutcome', conceptKey: String(item.name).slice(0, 60) });
         continue;
       }
       const conceptKey = String(item.name).trim();
       const evidenceKey = `session:outcome:${conceptKey}`;
-      const alreadyCountedInSession = !!sessionId && existingOutcomeKeys.has(evidenceKey);
+      const alreadyCountedInSession = (!!sessionId && existingOutcomeKeys.has(evidenceKey)) || seenInCall.has(normKey);
+      seenInCall.add(normKey);
       const { masteryScore, stability } = mapKnowledgeStatusToMastery(item.status, item.progress, calibrationBias);
-      // 证据门：有证据 → 原生 FSRS 排程；无证据 → 不传 grade（走 recordExtraction 既有无 grade 路径）
-      const fsrsGrade = fsrsGradeFromOutcome(item.status, item.progress);
+      // 证据门 + 会话内 FSRS 幂等：同一会话（含同批同名概念）重复 outcome 不再重复推进 FSRS（保留 dueAt/stability/reps），
+      // 仅首次且有证据时走原生 FSRS 排程。
+      const fsrsGrade = alreadyCountedInSession ? null : fsrsGradeFromOutcome(item.status, item.progress);
       await this.recordExtraction({
         userId,
         conceptKey,
@@ -491,15 +495,16 @@ class MemoryTraceService {
         stability,
         source,
         pathId,
-        // 同会话重复回合只更新掌握度/排程，不再累计“提取次数”
+        // 同会话重复回合只更新掌握度，不再累计“提取次数”或重复推进 FSRS
         countExtraction: !alreadyCountedInSession,
         // #94 写入侧稳定键：看板项带的 kcId 一路带到记录提取（缺失即不写键，回落文本名）
         ...(typeof item.kcId === 'string' && item.kcId.trim() ? { kcId: item.kcId.trim() } : {}),
-        // 键存在性即语义：无证据时不写 fsrsGrade 键（undefined 会走 legacy 分支）
-        ...(fsrsGrade !== null ? { fsrsGrade } : {}),
+        // 键存在性即语义：无证据或重复 outcome 时不写 fsrsGrade 键（preserveDueAt=true）
+        ...(fsrsGrade !== null ? { fsrsGrade } : { preserveDueAt: true }),
       });
       count += 1;
-      evidenceRows.set(conceptKey, {
+      if (!evidenceRows.has(conceptKey)) {
+        evidenceRows.set(conceptKey, {
         // 有会话时用确定性 id：同一 (会话, 概念) 的后续回合命中已有行，不再堆重复证据
         id: sessionId
           ? `lev_out_${sessionId}_${conceptKey}`
@@ -523,7 +528,8 @@ class MemoryTraceService {
         }),
         confidence: 0.6,
         occurredAt: at,
-      });
+        });
+      }
     }
     if (evidenceRows.size > 0) {
       try {

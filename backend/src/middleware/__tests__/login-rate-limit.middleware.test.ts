@@ -261,6 +261,12 @@ describe('loginRateLimitMiddleware', () => {
     expect(res.statusCode).toBe(429)
 
     await clearLoginLockout('locked-user')
+    const mockDb = jest.requireMock('../../config/database').default
+    // 审计保留：不再删除历史失败记录，仅写入 ADMIN_UNLOCK 水位线
+    expect(mockDb.login_attempts.deleteMany).not.toHaveBeenCalled()
+    expect(mockDb.login_attempts.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ username: 'locked-user', success: true, reason: 'ADMIN_UNLOCK' }),
+    }))
 
     res = createResponse()
     const next = jest.fn()

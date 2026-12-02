@@ -4,6 +4,7 @@
 // - 响应对齐虚拟会话 stageResults/runtime/stageStatus/bindings 契约，前端双模式共用渲染
 // - 无 stageResults 字段（blackbox/simulationConfig/评审）给 null → 前端优雅降级隐藏
 import { Router } from 'express';
+import prisma from '../../config/database';
 import {
   findLearningPathById,
   findMilestonesByPathId,
@@ -967,15 +968,16 @@ async function buildGoalConsole(conversation: any) {
 router.get('/material/:sessionId/:materialId', async (req: any, res) => {
   try {
     const { sessionId, materialId } = req.params;
-    const [teachingSession, goalConversation] = await Promise.all([
+    const [teachingSession, goalConversation, virtualSession] = await Promise.all([
       findTeachingSessionWithUser(sessionId),
       findGoalConversationWithUser(sessionId),
+      prisma.virtual_sessions?.findUnique({ where: { id: sessionId }, select: { userId: true } }),
     ]);
-    const owner = teachingSession || goalConversation;
+    const owner = teachingSession || goalConversation || virtualSession;
     if (!owner) {
       return res.status(404).json({
         success: false,
-        error: { message: '会话不存在（非教学会话或目标对话）', status: 404 },
+        error: { message: '会话不存在（非教学会话、目标对话或虚拟会话）', status: 404 },
       });
     }
     const found = readMaterial(String(owner.userId || ''), String(materialId || ''));

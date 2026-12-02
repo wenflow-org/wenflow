@@ -7,6 +7,7 @@ import { dayKeyOf, addDaysToDayKey } from '../time/day-boundary';
 import type { Prisma } from '@prisma/client';
 import { logger } from '../../utils/logger';
 import AchievementSystem, { ACHIEVEMENTS, type AchievementDefinition } from './achievement-system';
+import { computeEffectiveDurationMinutes } from '../ai-teaching/teaching-session-views';
 
 interface UserStats {
   completedTasks: number;
@@ -320,16 +321,32 @@ class AchievementService {
       // 不再只认「completed + wrapup」——那会把 paused/超时但有真实学习时长的边界日排除，
       // 同一账号出现「展示 10 天 / 成就 0」。
       const streakWindowStart = new Date(Date.now() - 31 * DAY_MS);
-      const sessions = await prisma.teaching_sessions.findMany({
+      const rawSessions = await prisma.teaching_sessions.findMany({
         where: {
           userId,
           status: { not: 'discarded' },
-          duration: { gt: 0 },
           startTime: { gte: streakWindowStart }
         },
-        select: { startTime: true, endTime: true, duration: true },
+        select: {
+          status: true,
+          teachingState: true,
+          messages: true,
+          updatedAt: true,
+          startTime: true,
+          endTime: true,
+          duration: true,
+        },
         orderBy: { startTime: 'desc' }
       });
+
+      const sessions = rawSessions.map((session) => ({
+        startTime: session.startTime,
+        endTime: session.endTime,
+        duration:
+          session.duration != null && session.duration > 0
+            ? session.duration
+            : computeEffectiveDurationMinutes(session as unknown as Parameters<typeof computeEffectiveDurationMinutes>[0]),
+      }));
 
       const currentStreak = calculateLearningEvidenceStreak(sessions);
 

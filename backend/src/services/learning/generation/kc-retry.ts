@@ -144,6 +144,10 @@ export async function retryPathKcMapping(input: {
       annotation,
       new Map(subtasks.map((task) => [task.taskKey, task.taskKey]))
     ) as KcAnnotation;
+    if ((bound.conceptKcs?.length || 0) === 0 || (bound.taskKcLinks?.length || 0) === 0) {
+      await markKcDegraded(pathId, template, 'kc-retry-empty-links');
+      return { status: 'degraded', kcCount: bound.conceptKcs?.length || 0, taskLinkCount: bound.taskKcLinks?.length || 0 };
+    }
     const nextTemplate = {
       ...template,
       kcAnnotation: bound,
@@ -167,11 +171,13 @@ export async function retryPathKcMapping(input: {
         cognitiveCore: template?.cognitiveCore || template?.cognitiveDesign || null,
       });
     } catch (error) {
-      // 图物化失败不推翻已落库的标注；下次补全仍可重跑。
-      logger.warn('[path-kc-retry] 概念图物化失败（标注已落库）', {
+      const msg = error instanceof Error ? error.message : String(error);
+      logger.warn('[path-kc-retry] 概念图物化失败，回退为可重试降级态', {
         pathId,
-        error: error instanceof Error ? error.message : String(error),
+        error: msg,
       });
+      await markKcDegraded(pathId, nextTemplate, `kc-retry-materialize-failed:${msg.slice(0, 120)}`);
+      return { status: 'degraded', kcCount: bound.conceptKcs?.length || 0, taskLinkCount: bound.taskKcLinks?.length || 0 };
     }
 
     const view = resolvePathKcStatus(nextTemplate, subtasks.length);

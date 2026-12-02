@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { Router, type Request, type Response } from 'express';
 import { mcpGateway, type IMcpToolConfig } from '../../core/mcp/McpGateway';
 import { logger } from '../../utils/logger';
@@ -27,13 +28,39 @@ function sanitizeToolResponse(tool: IMcpToolConfig) {
   };
 }
 
+const MAX_ALLOWED_PATHS = 32;
+
+function extractRawAllowedPaths(config: unknown): string[] {
+  const record = config && typeof config === 'object' && !Array.isArray(config)
+    ? config as Record<string, unknown>
+    : {};
+  return Array.isArray(record.allowedPaths)
+    ? record.allowedPaths.map((item) => String(item || '').trim()).filter(Boolean)
+    : [];
+}
+
+function isUnsafeAllowedPath(raw: string): boolean {
+  if (!raw || raw.includes('\0')) return true;
+  if (/^(\\\\|\/\/)/.test(raw)) return true; // UNC / network root
+  if (/^[a-zA-Z]:[\\/]*$/.test(raw)) return true; // Windows drive root (C:, C:\, C:/)
+  if (/^\/+$/.test(raw)) return true; // Unix root
+  const segments = raw.split(/[\\/]+/).filter(Boolean);
+  if (segments.length === 0) return true;
+  if (segments.some((seg) => seg === '..')) return true;
+  const nonDotSegments = segments.filter((seg) => seg !== '.');
+  if (nonDotSegments.length === 0) return true;
+  const baseDir = path.resolve(process.cwd());
+  const resolved = path.resolve(baseDir, raw);
+  if (resolved === baseDir) return true;
+  if (path.parse(resolved).root === resolved) return true;
+  return false;
+}
+
 function readLocalToolConfig(config: unknown): { allowedPaths: string[]; maxFileSize: number | null } {
   const record = config && typeof config === 'object' && !Array.isArray(config)
     ? config as Record<string, unknown>
     : {};
-  const allowedPaths = Array.isArray(record.allowedPaths)
-    ? record.allowedPaths.map((item) => String(item || '').trim()).filter(Boolean).slice(0, 32)
-    : [];
+  const allowedPaths = extractRawAllowedPaths(config).slice(0, MAX_ALLOWED_PATHS);
   const maxFileSize = Number(record.maxFileSize);
   return {
     allowedPaths,
@@ -43,27 +70,48 @@ function readLocalToolConfig(config: unknown): { allowedPaths: string[]; maxFile
 
 /**
  * 本机文件工具的安全底线（2026-12-01）：没有白名单就不允许启用。
- * 运行时还有一层白名单校验，但配置入口必须先把明显危险的组合挡掉。
+ * 运行时还有一层白名单校验，但配置入口必须先把明显危险的组合挡掉，且全量校验后落盘。
  */
-function validateLocalToolConfig(input: {
+function validateAndSanitizeLocalToolConfig(input: {
   type?: string;
   endpoint?: string;
   enabled?: boolean;
   config?: unknown;
-}): string | null {
+}): { error: string | null; sanitizedConfig?: Record<string, unknown> } {
   const isLocal = input.endpoint === 'local';
-  if (!isLocal || input.enabled === false) return null;
-  const { allowedPaths, maxFileSize } = readLocalToolConfig(input.config);
-  if (allowedPaths.length === 0) {
-    return '本机文件工具必须配置 allowedPaths 白名单后才能启用';
+  if (!isLocal) {
+    return {
+      error: null,
+      ...(input.config && typeof input.config === 'object' && !Array.isArray(input.config)
+        ? { sanitizedConfig: input.config as Record<string, unknown> }
+        : {}),
+    };
   }
-  if (allowedPaths.some((path) => path === '/' || path === '.' || path === '..')) {
-    return 'allowedPaths 不允许根目录 / 当前目录 / 上级目录';
+  const rawPaths = extractRawAllowedPaths(input.config);
+  if (rawPaths.length > MAX_ALLOWED_PATHS) {
+    return { error: `allowedPaths 最多配置 ${MAX_ALLOWED_PATHS} 条路径` };
+  }
+  if (rawPaths.some((p) => isUnsafeAllowedPath(p))) {
+    return { error: 'allowedPaths 不允许根目录、当前目录、UNC 路径或包含 .. 的路径' };
+  }
+  const { allowedPaths, maxFileSize } = readLocalToolConfig(input.config);
+  if (input.enabled !== false && allowedPaths.length === 0) {
+    return { error: '本机文件工具必须配置 allowedPaths 白名单后才能启用' };
   }
   if (maxFileSize !== null && (maxFileSize < 1 || maxFileSize > 1024 * 1024 * 1024)) {
-    return 'maxFileSize 需在 1 字节到 1GB 之间';
+    return { error: 'maxFileSize 需在 1 字节到 1GB 之间' };
   }
-  return null;
+  const rawObj = input.config && typeof input.config === 'object' && !Array.isArray(input.config)
+    ? (input.config as Record<string, unknown>)
+    : {};
+  return {
+    error: null,
+    sanitizedConfig: {
+      ...rawObj,
+      allowedPaths,
+      ...(maxFileSize !== null ? { maxFileSize } : {}),
+    },
+  };
 }
 
 /** GET / — 平台 MCP 工具与服务（外挂能力页 ② MCP 服务区）；apiKey 等敏感字段脱敏 */
@@ -127,7 +175,7 @@ router.post('/tools', async (req: Request, res: Response) => {
     if (endpointError) {
       return res.status(400).json({ success: false, error: endpointError });
     }
-    const localConfigError = validateLocalToolConfig({
+    const { error: localConfigError, sanitizedConfig } = validateAndSanitizeLocalToolConfig({
       type: String(type),
       endpoint: String(endpoint),
       enabled: enabled !== false,
@@ -153,7 +201,7 @@ router.post('/tools', async (req: Request, res: Response) => {
       ...(apiKey ? { apiKey: String(apiKey) } : {}),
       enabled: enabled !== false,
       ...(userAccessible ? { userAccessible: true } : {}),
-      ...(config && typeof config === 'object' ? { config } : {}),
+      ...(sanitizedConfig ? { config: sanitizedConfig } : {}),
     };
     await mcpGateway.updateConfig({ tools: [...cfg.tools, next] });
     // 操作审计：新建快照新工具（apiKey 等敏感字段由审计中间件统一脱敏）
@@ -185,7 +233,7 @@ router.put('/tools/:id', async (req: Request, res: Response) => {
         return res.status(400).json({ success: false, error: endpointError });
       }
     }
-    const localConfigError = validateLocalToolConfig({
+    const { error: localConfigError, sanitizedConfig } = validateAndSanitizeLocalToolConfig({
       type: type !== undefined ? String(type) : cur.type,
       endpoint: endpoint !== undefined ? String(endpoint) : cur.endpoint,
       enabled: enabled !== undefined ? enabled !== false : cur.enabled,
@@ -204,7 +252,11 @@ router.put('/tools/:id', async (req: Request, res: Response) => {
       ...(enabled !== undefined ? { enabled: enabled !== false } : {}),
       ...(userAccessible !== undefined ? { userAccessible: !!userAccessible } : {}),
       ...(apiKey ? { apiKey: String(apiKey) } : apiKey === '' ? { apiKey: undefined as unknown as string } : {}),
-      ...(config && typeof config === 'object' ? { config } : config === null ? { config: undefined as unknown as Record<string, unknown> } : {}),
+      ...(config === null
+        ? { config: undefined as unknown as Record<string, unknown> }
+        : sanitizedConfig
+          ? { config: sanitizedConfig }
+          : {}),
     };
     const tools = [...cfg.tools];
     tools[idx] = next;

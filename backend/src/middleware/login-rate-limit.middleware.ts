@@ -115,7 +115,12 @@ const checkDbLockout = async (
   scope: LoginRateLimitScope,
   name: string,
   clientIP: string
-): Promise<number | null> => {
+): Promise<{
+  remainingTime: number;
+  nameIpBlocked: boolean;
+  ipBlocked: boolean;
+  accountBlocked: boolean;
+} | null> => {
   const prisma = loadPrisma();
   const since = new Date(Date.now() - LOCK_DURATION_MS);
   // 管理员解锁/正常登录成功会写一条 success 记录；只统计它之后的失败，
@@ -134,20 +139,35 @@ const checkDbLockout = async (
     prisma.login_attempts.count({ where: { ...baseWhere, ip: clientIP } }),
     prisma.login_attempts.count({ where: { ...baseWhere, username: name } }),
   ]);
-  const dimensions: Array<[number, number]> = [
-    [nameIpCount, MAX_ATTEMPTS],
-    [ipCount, IP_MAX_ATTEMPTS],
-    [accountCount, ACCOUNT_MAX_ATTEMPTS],
-  ];
-  return dimensions.some(([count, max]) => count >= max) ? LOCK_DURATION_SECONDS : null;
+  const nameIpBlocked = nameIpCount >= MAX_ATTEMPTS;
+  const ipBlocked = ipCount >= IP_MAX_ATTEMPTS;
+  const accountBlocked = accountCount >= ACCOUNT_MAX_ATTEMPTS;
+  if (!nameIpBlocked && !ipBlocked && !accountBlocked) return null;
+  return {
+    remainingTime: LOCK_DURATION_SECONDS,
+    nameIpBlocked,
+    ipBlocked,
+    accountBlocked,
+  };
 };
 
-/** DB 命中锁定后把满额失败记录写回内存三张 Map，让后续请求直接走内存快路径 */
-const seedMemoryLockout = (mKey: string, mIpKey: string, mAccountKey: string) => {
+/** DB 命中锁定后仅按实际超限维度写回对应内存 Map，避免单账号超限误伤共享 IP */
+const seedMemoryLockout = (
+  mKey: string,
+  mIpKey: string,
+  mAccountKey: string,
+  flags: { nameIpBlocked: boolean; ipBlocked: boolean; accountBlocked: boolean }
+) => {
   const now = new Date();
-  loginAttempts.set(mKey, Array.from({ length: MAX_ATTEMPTS }, () => ({ timestamp: now })));
-  ipLoginAttempts.set(mIpKey, Array.from({ length: IP_MAX_ATTEMPTS }, () => ({ timestamp: now })));
-  accountLoginAttempts.set(mAccountKey, Array.from({ length: ACCOUNT_MAX_ATTEMPTS }, () => ({ timestamp: now })));
+  if (flags.nameIpBlocked) {
+    loginAttempts.set(mKey, Array.from({ length: MAX_ATTEMPTS }, () => ({ timestamp: now })));
+  }
+  if (flags.ipBlocked) {
+    ipLoginAttempts.set(mIpKey, Array.from({ length: IP_MAX_ATTEMPTS }, () => ({ timestamp: now })));
+  }
+  if (flags.accountBlocked) {
+    accountLoginAttempts.set(mAccountKey, Array.from({ length: ACCOUNT_MAX_ATTEMPTS }, () => ({ timestamp: now })));
+  }
 };
 
 const createLoginRateLimitMiddleware = (scope: LoginRateLimitScope) => async (
@@ -171,16 +191,16 @@ const createLoginRateLimitMiddleware = (scope: LoginRateLimitScope) => async (
 
     if (blocking.length === 0) {
       try {
-        const dbRemainingTime = await checkDbLockout(scope, name, clientIP);
-        if (dbRemainingTime !== null) {
-          seedMemoryLockout(key, ipKey, accountKey);
+        const dbLock = await checkDbLockout(scope, name, clientIP);
+        if (dbLock !== null) {
+          seedMemoryLockout(key, ipKey, accountKey, dbLock);
           persistLoginAttempt(name, clientIP, false, scope, 'ACCOUNT_LOCKED');
           return res.status(429).json({
             success: false,
             error: {
-              message: `登录失败次数过多，请 ${dbRemainingTime} 秒后重试`,
+              message: `登录失败次数过多，请 ${dbLock.remainingTime} 秒后重试`,
               code: 'ACCOUNT_LOCKED',
-              remainingTime: dbRemainingTime
+              remainingTime: dbLock.remainingTime
             }
           });
         }
@@ -277,25 +297,27 @@ export const recordLoginAttempt = (
 };
 
 /**
- * 管理员解除登录锁定（2026-12-01）：
- * - 内存：清掉该账号在 user/admin 两个 scope 下的 key/account 失败桶（IP 桶属于来源级防刷，保留）；
- * - DB：删除该账号的失败审计，并写一条 success + reason=ADMIN_UNLOCK 的解锁记录；
- *   checkDbLockout 只看「最近一次成功之后」的失败，因此解锁立即生效且过程可追溯。
+ * 管理员解除登录锁定（2026-12-01 / 2026-12-02 审计加固）：
+ * - 内存：清掉该账号在 user/admin 两个 scope 下的 key/account 失败桶，并同步清理关联的 IP 桶；
+ * - DB：保留失败审计记录不删除，仅写入一条 success + reason=ADMIN_UNLOCK 的解锁水位线记录；
+ *   checkDbLockout 只看「最近一次成功之后」的失败，因此解锁立即生效且审计完整可追溯。
  */
 export async function clearLoginLockout(username: string): Promise<void> {
   const safeUsername = String(username || '').slice(0, 64).trim();
   if (!safeUsername) throw new Error('缺少用户名');
   for (const scope of ['user', 'admin'] as const) {
+    const prefix = `${scope}:${safeUsername}:`;
     for (const key of [...loginAttempts.keys()]) {
-      if (key.startsWith(`${scope}:${safeUsername}:`)) loginAttempts.delete(key);
+      if (key.startsWith(prefix)) {
+        const ip = key.slice(prefix.length);
+        if (ip) ipLoginAttempts.delete(`${scope}:ip:${ip}`);
+        loginAttempts.delete(key);
+      }
     }
     accountLoginAttempts.delete(`${scope}:account:${safeUsername}`);
   }
 
   const prisma = loadPrisma();
-  await prisma.login_attempts.deleteMany({
-    where: { username: safeUsername, success: false }
-  });
   await Promise.all((['user', 'admin'] as const).map((scope) => prisma.login_attempts.create({
     data: {
       scope,

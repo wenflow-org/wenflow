@@ -8,6 +8,7 @@
 
 const mockPrisma = {
   teaching_sessions: { findUnique: jest.fn(), findMany: jest.fn() },
+  virtual_sessions: { findUnique: jest.fn().mockResolvedValue(null) },
   // 消息子表（水合）：侧表无行 → 旧会话回退读列，测试用列数据不受影响
   teaching_session_messages: { findMany: jest.fn().mockResolvedValue([]) },
   goal_conversations: { findUnique: jest.fn(), findFirst: jest.fn() },
@@ -698,6 +699,20 @@ describe('GET /api/admin/session-console/material/:sessionId/:materialId（资�
     const data = res.json.mock.calls[0][0].data;
     expect(data.truncated).toBe(true);
     expect(data.markdown).toHaveLength(200_000);
+  });
+
+  it('virtual_sessions 同样可按会话归属读取资料', async () => {
+    mockPrisma.virtual_sessions.findUnique.mockResolvedValue({ userId: 'vl_user_1' });
+    mockReadMaterial.mockReturnValue({
+      record: { id: 'mat_vl', userId: 'vl_user_1', name: '虚拟资料.md', origin: 'upload', charCount: 4, structure: {}, anchors: [], warnings: [], createdAt: '2026-10-01T00:00:00.000Z' },
+      markdown: '虚拟正文',
+    });
+    const handler = getRouteHandler('/material/:sessionId/:materialId', 'get');
+    const res = createResponse();
+    await handler({ params: { sessionId: 'vls_1', materialId: 'mat_vl' } }, res);
+
+    expect(mockReadMaterial).toHaveBeenCalledWith('vl_user_1', 'mat_vl');
+    expect(res.json.mock.calls[0][0].data.markdown).toBe('虚拟正文');
   });
 });
 

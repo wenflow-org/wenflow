@@ -185,6 +185,10 @@ describe('recordSessionOutcome：session:outcome 证据补齐（B2 第二步，�
 
     const args = mockUpsert.mock.calls[0][0]
     expect(args.update).not.toHaveProperty('extractionCount')
+    // 重复 outcome 不应重复推进 FSRS（fsrsStability / fsrsReps / dueAt 保持不变）
+    expect(args.update).not.toHaveProperty('dueAt')
+    expect(args.update).not.toHaveProperty('fsrsReps')
+    expect(args.update).not.toHaveProperty('fsrsStability')
     expect(createMany).not.toHaveBeenCalled()
   })
 

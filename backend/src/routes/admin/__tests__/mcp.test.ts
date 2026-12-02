@@ -150,6 +150,26 @@ describe('admin MCP routes', () => {
     }));
   });
 
+  it('本机文件工具拒绝超过 32 条白名单及 Windows 根 / .. 路径变体', async () => {
+    const handler = getRouteHandler('/tools', 'post');
+    for (const badPath of ['C:\\', 'C:/', '\\\\host\\share', '../secret', 'uploads/..', '.\\']) {
+      const res = createResponse();
+      await handler({
+        body: { id: 'file-bad', name: '文件', type: 'filesystem', endpoint: 'local', config: { allowedPaths: [badPath] } },
+      }, res);
+      expect(res.status).toHaveBeenCalledWith(400);
+    }
+
+    const tooManyPaths = Array.from({ length: 33 }, (_, i) => `./dir-${i}`);
+    tooManyPaths[32] = '../escape';
+    const res33 = createResponse();
+    await handler({
+      body: { id: 'file-33', name: '文件', type: 'filesystem', endpoint: 'local', config: { allowedPaths: tooManyPaths } },
+    }, res33);
+    expect(res33.status).toHaveBeenCalledWith(400);
+    expect(mockGateway.updateConfig).not.toHaveBeenCalled();
+  });
+
   it('PUT /tools/:id 不存在返回 404', async () => {
     const handler = getRouteHandler('/tools/:id', 'put');
     const res = createResponse();
