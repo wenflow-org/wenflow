@@ -155,7 +155,12 @@ describe('reconcileDeliveryConservation', () => {
 });
 
 describe('#55 写入链接线（源码守卫）', () => {
-  const source = readFileSync('src/services/learning/generation/stage-enrichment.ts', 'utf8');
+  const source =
+    readFileSync('src/services/learning/generation/stage-enrichment.ts', 'utf8') +
+    '\n' +
+    readFileSync('src/services/learning/generation/stage-enrichment.design-worker.ts', 'utf8') +
+    '\n' +
+    readFileSync('src/services/learning/generation/stage-enrichment.persist.ts', 'utf8');
 
   it('回写阶段调用 buildPathFillNote，用回写后的实际学时对账骨架锚/守恒层计划', () => {
     expect(source).toContain('buildPathFillNote({');

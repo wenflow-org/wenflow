@@ -108,7 +108,11 @@ describe('源码守卫：默认值/解析不得回流到调用点', () => {
   const SRC = path.resolve(__dirname, '../../..');
 
   function read(rel: string): string {
-    return fs.readFileSync(path.join(SRC, rel), 'utf-8');
+    const primary = fs.readFileSync(path.join(SRC, rel), 'utf-8');
+    if (rel === 'coordinators/path.coordinator.ts') {
+      return primary + '\n' + fs.readFileSync(path.join(SRC, 'coordinators/path.coordinator.materials.ts'), 'utf-8');
+    }
+    return primary;
   }
 
   /** 去掉注释后再断言，避免注释里的历史说明造成假阳性 */

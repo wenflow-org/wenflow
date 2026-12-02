@@ -76,9 +76,12 @@ describe('模拟时钟接线审计（防退化）', () => {
     // 课堂结束时间：不得再出现真墙钟 endTime（含 finalize / timeout / fail / discard）
     for (const rel of [
       'services/ai-teaching/TeachingSessionRepository.ts',
+      'services/ai-teaching/teaching-session-repository.finalization.ts',
       'services/ai-teaching/teaching-turn-engine.ts',
-  'services/ai-teaching/teaching-session-lifecycle.ts',
-  'services/ai-teaching/teaching-session-ops.ts',
+      'services/ai-teaching/teaching-turn-engine.commit.ts',
+      'services/ai-teaching/teaching-session-lifecycle.ts',
+      'services/ai-teaching/teaching-session-end.ts',
+      'services/ai-teaching/teaching-session-ops.ts',
     ]) {
       expect(read(rel)).not.toMatch(/endTime: new Date\(\)/);
     }
@@ -92,7 +95,10 @@ describe('模拟时钟接线审计（防退化）', () => {
     // M-18：完课续章是课后即发即忘的后台语义，必须经 runBackgroundTask 剥离请求级
     // abortSignal（acp-context 把 res('close') 接到 abort，响应一结束 scenario-designer
     // 调用即被连带取消）；不得退回裸 `void import(...)` 派发。
-    const lifecycle = read('services/ai-teaching/teaching-session-lifecycle.ts');
+    const lifecycle =
+      read('services/ai-teaching/teaching-session-lifecycle.ts') +
+      '\n' +
+      read('services/ai-teaching/teaching-session-end.ts');
     expect(lifecycle).toMatch(/runBackgroundTask\('story-chapter\.on-session-completed'/);
     expect(lifecycle).not.toMatch(/void import\('\.\.\/virtual-lab\/story-chapter\.service'\)/);
 

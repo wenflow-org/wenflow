@@ -453,7 +453,12 @@ describe('零引用补课 · 判据纯函数', () => {
 });
 
 describe('#119 优化项 1 接线（源码守卫）', () => {
-  const source = readFileSync('src/services/learning/generation/stage-enrichment.ts', 'utf8');
+  const source =
+    readFileSync('src/services/learning/generation/stage-enrichment.ts', 'utf8') +
+    '\n' +
+    readFileSync('src/services/learning/generation/stage-enrichment.design-worker.ts', 'utf8') +
+    '\n' +
+    readFileSync('src/services/learning/generation/stage-enrichment.persist.ts', 'utf8');
   const moduleSource = readFileSync('src/services/learning/generation/stage-material-supplement.ts', 'utf8');
 
   it('零引用阶段接线补课调用：路径级闸共享 + 与首轮同一条 skill 调用链', () => {

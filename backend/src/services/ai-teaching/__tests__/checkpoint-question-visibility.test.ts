@@ -35,7 +35,10 @@ describe('ensureCheckpointQuestionVisible（检查点题面可见性）', () => 
   });
 
   it('接线守卫：新出题与答错重出题两条路径共用同一可见性写入', () => {
-    const source = fs.readFileSync(path.join(__dirname, '..', 'teaching-turn-engine.ts'), 'utf-8');
+    const source =
+      fs.readFileSync(path.join(__dirname, '..', 'teaching-turn-engine.ts'), 'utf-8') +
+      '\n' +
+      fs.readFileSync(path.join(__dirname, '..', 'teaching-turn-engine.commit.ts'), 'utf-8');
     const calls = source.match(/applyCheckpointQuestionVisibility\(checkpointCandidate\.question\)/g) || [];
     // 新出题 + 答错重出题（旧实现只覆盖新出题）
     expect(calls.length).toBe(2);
