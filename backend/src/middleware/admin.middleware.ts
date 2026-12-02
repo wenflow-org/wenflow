@@ -98,27 +98,30 @@ export const adminMiddleware = async (
       sessionType: 'admin'
     };
 
-    // P2 会话校验：带 jti 的新格式 Token 需命中 admin_sessions 且未吊销未过期。
-    // legacy Token（无 jti）放行保持兼容；查表失败（DB 错误）fail-closed 拒绝，
-    // 否则 DB 异常窗口内已吊销/过期会话会被放行，与"吊销立即生效"语义冲突。
+    // P2 会话校验：Admin Token 必须携带 jti 且命中 admin_sessions（未吊销、未过期）；
+    // 禁止 legacy 无 jti Token 绕过吊销检查。查表失败（DB 错误）fail-closed 拒绝。
     const sessionJti = extractSessionJti(req);
-    if (sessionJti) {
-      try {
-        const session = await prisma.admin_sessions.findUnique({ where: { jti: sessionJti } });
-        if (!session || session.revokedAt !== null || session.expiresAt.getTime() <= Date.now()) {
-          return res.status(403).json({
-            success: false,
-            error: { message: '会话已吊销或过期' }
-          });
-        }
-        touchLastSeen(sessionJti);
-      } catch (sessionError) {
-        logger.error('管理员会话校验查询失败（fail-closed 拒绝）:', sessionError);
-        return res.status(503).json({
+    if (!sessionJti) {
+      return res.status(401).json({
+        success: false,
+        error: { message: '会话已失效，请重新登录' }
+      });
+    }
+    try {
+      const session = await prisma.admin_sessions.findUnique({ where: { jti: sessionJti } });
+      if (!session || session.revokedAt !== null || session.expiresAt.getTime() <= Date.now()) {
+        return res.status(403).json({
           success: false,
-          error: { message: '会话校验暂时不可用，请稍后重试' }
+          error: { message: '会话已吊销或过期' }
         });
       }
+      touchLastSeen(sessionJti);
+    } catch (sessionError) {
+      logger.error('管理员会话校验查询失败（fail-closed 拒绝）:', sessionError);
+      return res.status(503).json({
+        success: false,
+        error: { message: '会话校验暂时不可用，请稍后重试' }
+      });
     }
 
     next();

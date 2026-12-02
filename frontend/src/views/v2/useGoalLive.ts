@@ -486,17 +486,20 @@ async function run(
     if (abort.signal.aborted) onAbort();
     request.then(resolve, reject).finally(() => abort.signal.removeEventListener('abort', onAbort));
   });
+  const idempotencyKey = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `goal-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   try {
     let env: GoalConversationEnvelope | null = null;
     try {
       if (action === 'start') {
-        env = await streamStartGoalConversation(text, { meta, materialIds: attachedMaterialIds.value }, { onDelta, onActivity: armWatchdog, signal: abort.signal });
+        env = await streamStartGoalConversation(text, { meta, materialIds: attachedMaterialIds.value }, { onDelta, onActivity: armWatchdog, signal: abort.signal, idempotencyKey });
       } else if (action === 'confirm') {
-        env = await streamReplyGoalConversation(conversationId.value, text, { confirmProposal: true, probeAnswers: turnOptions?.probeAnswers, materialIds: attachedMaterialIds.value }, { onDelta, onActivity: armWatchdog, signal: abort.signal });
+        env = await streamReplyGoalConversation(conversationId.value, text, { confirmProposal: true, probeAnswers: turnOptions?.probeAnswers, materialIds: attachedMaterialIds.value }, { onDelta, onActivity: armWatchdog, signal: abort.signal, idempotencyKey });
       } else if (action === 'supplement') {
-        env = await streamRegenerateGoalConversation(conversationId.value, text, { onDelta, onActivity: armWatchdog, signal: abort.signal });
+        env = await streamRegenerateGoalConversation(conversationId.value, text, { onDelta, onActivity: armWatchdog, signal: abort.signal, idempotencyKey });
       } else {
-        env = await streamReplyGoalConversation(conversationId.value, text, { meta, materialIds: attachedMaterialIds.value }, { onDelta, onActivity: armWatchdog, signal: abort.signal });
+        env = await streamReplyGoalConversation(conversationId.value, text, { meta, materialIds: attachedMaterialIds.value }, { onDelta, onActivity: armWatchdog, signal: abort.signal, idempotencyKey });
       }
     } catch (streamError) {
       const e = streamError as { cancelled?: boolean; transport?: boolean; recoveryEnvelope?: GoalConversationEnvelope };
@@ -514,17 +517,17 @@ async function run(
       } else if (!e.transport) {
         throw streamError;
       } else {
-        // 传输层失败且未收到任何内容：回退非流式重发
+        // 传输层失败且未收到任何内容：回退非流式重发（复用同一 idempotencyKey 避免重复调模型）
         if (action === 'start') {
-          env = await waitForFallback(startGoalConversation(text, { meta, materialIds: attachedMaterialIds.value }));
+          env = await waitForFallback(startGoalConversation(text, { meta, materialIds: attachedMaterialIds.value, idempotencyKey }));
         } else if (action === 'confirm') {
           // 传输层失败回退到非流式：probeAnswers 必须与流式路径（上方）同权携带——
           // 回退路径丢题会让「确认前自测」作答静默蒸发，后端确定性判分键缺失
-          env = await waitForFallback(replyGoalConversation(conversationId.value, text, { confirmProposal: true, probeAnswers: turnOptions?.probeAnswers, materialIds: attachedMaterialIds.value }));
+          env = await waitForFallback(replyGoalConversation(conversationId.value, text, { confirmProposal: true, probeAnswers: turnOptions?.probeAnswers, materialIds: attachedMaterialIds.value, idempotencyKey }));
         } else if (action === 'supplement') {
-          env = await waitForFallback(regenerateGoalConversation(conversationId.value, text));
+          env = await waitForFallback(regenerateGoalConversation(conversationId.value, text, { idempotencyKey }));
         } else {
-          env = await waitForFallback(replyGoalConversation(conversationId.value, text, { meta, materialIds: attachedMaterialIds.value }));
+          env = await waitForFallback(replyGoalConversation(conversationId.value, text, { meta, materialIds: attachedMaterialIds.value, idempotencyKey }));
         }
       }
     }

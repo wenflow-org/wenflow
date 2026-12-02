@@ -1,0 +1,125 @@
+jest.mock('../../../middleware/auth.middleware', () => ({
+  authMiddleware: (req: any, _res: any, next: any) => {
+    req.user = { userId: 'admin-1', email: 'admin@example.com', isAdmin: true, sessionType: 'admin' };
+    next();
+  },
+}));
+
+jest.mock('../../../services/admin-access.service', () => ({
+  checkIsAdmin: jest.fn(async () => true),
+}));
+
+jest.mock('../../../services/audit-log.service', () => ({
+  createAuditLog: jest.fn(async () => undefined),
+}));
+
+jest.mock('../../../utils/logger', () => ({
+  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
+
+jest.mock('../../../utils/test-account', () => ({
+  buildNonVirtualUserWhere: jest.fn(async (extra: any) => ({ ...extra })),
+}));
+
+jest.mock('../../../services/admin/export.repo', () => ({
+  listExportUsers: jest.fn(async () => []),
+  listExportAgentLogs: jest.fn(async () => []),
+  listExportTeachingSessions: jest.fn(async () => []),
+  listExportFeedback: jest.fn(async () => []),
+  listExportGoalConversations: jest.fn(async () => []),
+  listExportAuditLogs: jest.fn(async () => []),
+}));
+
+import express from 'express';
+import exportRouter from '../export';
+import { createAuditLog } from '../../../services/audit-log.service';
+
+function getRouteHandler(path: string) {
+  const layer = (exportRouter as any).stack.find(
+    (item: any) => item.route?.path === path && item.route?.methods?.get
+  );
+  if (!layer) throw new Error(`Route not found: GET ${path}`);
+  const handlers = layer.route.stack.map((s: any) => s.handle);
+  return handlers[handlers.length - 1];
+}
+
+function createMockRes() {
+  return {
+    statusCode: 200,
+    headers: {} as Record<string, string>,
+    body: undefined as unknown,
+    setHeader(name: string, value: string) {
+      this.headers[name] = value;
+    },
+    status(code: number) {
+      this.statusCode = code;
+      return this;
+    },
+    json(payload: unknown) {
+      this.body = payload;
+      return this;
+    },
+    send(payload: unknown) {
+      this.body = payload;
+      return this;
+    },
+  };
+}
+
+describe('admin export 敏感导出审计闭环', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it.each([
+    ['/users', 'user'],
+    ['/agent-logs', 'agent-log'],
+    ['/teaching-sessions', 'teaching-session'],
+    ['/feedback', 'feedback'],
+    ['/goal-conversations', 'goal-conversation'],
+  ])('GET %s 写入 export-data 审计日志（targetType=%s）', async (routePath, expectedTargetType) => {
+    const handler = getRouteHandler(routePath);
+    const req: any = {
+      method: 'GET',
+      originalUrl: `/api/admin/export${routePath}`,
+      query: {},
+      headers: { 'user-agent': 'jest-test' },
+      ip: '127.0.0.1',
+      user: { userId: 'admin-1', email: 'admin@example.com' },
+    };
+    const res = createMockRes();
+
+    await handler(req, res as unknown as express.Response);
+
+    expect(res.statusCode).toBe(200);
+    expect(createAuditLog).toHaveBeenCalledTimes(1);
+    expect(createAuditLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        adminId: 'admin-1',
+        action: 'export-data',
+        targetType: expectedTargetType,
+        method: 'GET',
+        statusCode: 200,
+        success: true,
+      })
+    );
+  });
+
+  it('GET /audit-logs 豁免导出审计以避免自激循环', async () => {
+    const handler = getRouteHandler('/audit-logs');
+    const req: any = {
+      method: 'GET',
+      originalUrl: '/api/admin/export/audit-logs',
+      query: {},
+      headers: {},
+      ip: '127.0.0.1',
+      user: { userId: 'admin-1', email: 'admin@example.com' },
+    };
+    const res = createMockRes();
+
+    await handler(req, res as unknown as express.Response);
+
+    expect(res.statusCode).toBe(200);
+    expect(createAuditLog).not.toHaveBeenCalled();
+  });
+});

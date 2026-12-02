@@ -517,6 +517,7 @@ class MemoryTraceService {
         const conceptKey = String(item.name).trim();
         const evidenceKey = `session:outcome:${conceptKey}`;
         let alreadyCountedInSession = (!!sessionId && existingOutcomeKeys.has(evidenceKey)) || seenInCall.has(normKey);
+        let evidenceWriteFailed = false;
         seenInCall.add(normKey);
         const { masteryScore, stability } = mapKnowledgeStatusToMastery(item.status, item.progress, calibrationBias);
         // 证据门 + 会话内 FSRS 幂等：只有「本会话首次落证据」的那次写入推进 FSRS。
@@ -555,8 +556,10 @@ class MemoryTraceService {
               if ((error as { code?: string })?.code === 'P2002') {
                 alreadyCountedInSession = true;
               } else {
-                // 证据落库失败不阻断痕迹回写（旧行为）：照常计数，仅少一条证据
-                logger.warn('[memory-trace] session:outcome 证据落库失败（不阻断痕迹回写）', {
+                // 普通写库失败时跳过 FSRS 推进与提取计数：否则事务提交后没有证据，
+                // 串行重试会再次进入分支并重复推进 FSRS。
+                evidenceWriteFailed = true;
+                logger.warn('[memory-trace] session:outcome 证据落库失败，跳过本次 FSRS 推进与提取计数', {
                   userId,
                   sessionId,
                   conceptKey,
@@ -588,7 +591,8 @@ class MemoryTraceService {
             occurredAt: at,
           });
         }
-        const fsrsGrade = alreadyCountedInSession ? null : provisionalGrade;
+        const shouldAdvanceFsrs = !alreadyCountedInSession && !evidenceWriteFailed;
+        const fsrsGrade = shouldAdvanceFsrs ? provisionalGrade : null;
         await this.recordExtraction({
           userId,
           conceptKey,
@@ -597,8 +601,8 @@ class MemoryTraceService {
           stability,
           source,
           pathId,
-          // 同会话重复回合只更新掌握度，不再累计“提取次数”或重复推进 FSRS
-          countExtraction: !alreadyCountedInSession,
+          // 同会话重复回合或证据落库失败时，只更新掌握度，不再累计“提取次数”或重复推进 FSRS
+          countExtraction: shouldAdvanceFsrs,
           // #94 写入侧稳定键：看板项带的 kcId 一路带到记录提取（缺失即不写键，回落文本名）
           ...(typeof item.kcId === 'string' && item.kcId.trim() ? { kcId: item.kcId.trim() } : {}),
           // 事务内已预解析身份，直接复用（避免事务里再写注册表）

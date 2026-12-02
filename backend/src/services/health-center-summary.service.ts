@@ -259,7 +259,7 @@ export async function buildHealthCenterSummaryReport(
     health: {
       summary: healthSummary,
       items,
-      abnormal: items.filter((item) => item.severity === 'error' || item.severity === 'warn').length,
+      abnormal: items.filter((item) => item.severity === 'error' || item.severity === 'warn' || item.status === 'unavailable').length,
     },
     drift,
     reconciliation,

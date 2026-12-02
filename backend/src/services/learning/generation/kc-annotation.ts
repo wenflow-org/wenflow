@@ -446,11 +446,12 @@ export async function mapAndPersistKcAnnotation(params: KcAnnotationParams): Pro
       logger.warn('[path-kc-mapping] 缺 userId，跳过概念图物化', { pathId });
     }
   } catch (persistError) {
-    logger.warn('[path-kc-mapping] KC 映射持久化失败（best-effort，不阻断路径生成）', {
+    logger.warn('[path-kc-mapping] KC 映射持久化失败，返回 null 以避免下游误报成功', {
       userId,
       pathId,
       error: persistError instanceof Error ? persistError.message : String(persistError),
     });
+    return null;
   }
 
   return kcAnnotation;

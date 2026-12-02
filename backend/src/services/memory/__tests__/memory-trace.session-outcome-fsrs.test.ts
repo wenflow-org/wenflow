@@ -310,4 +310,47 @@ describe('最小模拟调度：derived 源开始产 fsrsStability 的代码路�
     expect(afterPending.fsrsStability).toBe(scheduled.fsrsStability)
     expect(afterPending.dueAt).toEqual(scheduled.dueAt)
   })
+
+  it('证据普通写库失败（非 P2002）时不推进 FSRS，串行重试成功时只推进一次', async () => {
+    const dbMock = jest.requireMock('../../../config/database').default as any
+    const createMock = dbMock.learner_evidence.create as jest.Mock
+    const findManyMock = dbMock.learner_evidence.findMany as jest.Mock
+    const getRow = installStatefulStore(null)
+
+    findManyMock.mockResolvedValue([])
+    createMock
+      .mockRejectedValueOnce(new Error('SQLITE_BUSY'))
+      .mockImplementationOnce(async (args: any) => args?.data ?? {})
+
+    // 第 1 次：证据写库普通失败 → 不得推进 FSRS，也不得累计 extractionCount
+    await memoryTraceService.recordSessionOutcome(
+      'u-fsrs',
+      [{ name: '线性回归', status: 'learning', progress: 0.6 }],
+      'derived',
+      'accurate',
+      'path-1',
+      'sess-retry-1'
+    )
+
+    const afterFailedEvidence = getRow()
+    expect(afterFailedEvidence).toBeTruthy()
+    expect(afterFailedEvidence.extractionCount).toBe(0)
+    expect(afterFailedEvidence.fsrsReps).toBeNull()
+    expect(afterFailedEvidence.fsrsStability).toBeNull()
+
+    // 第 2 次（串行重试，同一 sessionId）：证据写库成功 → 仅推进这一次 FSRS
+    await memoryTraceService.recordSessionOutcome(
+      'u-fsrs',
+      [{ name: '线性回归', status: 'learning', progress: 0.6 }],
+      'derived',
+      'accurate',
+      'path-1',
+      'sess-retry-1'
+    )
+
+    const afterRetry = getRow()
+    expect(afterRetry.extractionCount).toBe(1)
+    expect(afterRetry.fsrsReps).toBe(1)
+    expect(afterRetry.fsrsStability).toBeGreaterThan(0)
+  })
 })

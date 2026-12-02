@@ -219,7 +219,12 @@
                       :class="{ 'hc-check__code': isTechnicalDetail(d) }"
                       :title="isTechnicalDetail(d) ? d : undefined"
                     >{{ d }}</p>
-                    <p v-if="detailTruncated(item)" class="hc-check__detail-more">{{ detailMoreText(item) }}</p>
+                    <p v-if="detailTruncated(item)" class="hc-check__detail-more">
+                      <span>{{ detailMoreText(item) }}</span>
+                      <button type="button" class="mk-link" @click="toggleDetailAll(item.id)">
+                        {{ detailAllOpenIds.has(item.id) ? '收起' : `展开全部（共 ${item.detail.length} 条）` }}
+                      </button>
+                    </p>
                     <button
                       v-if="item.id === 'runtime-degradation'"
                       type="button"
@@ -510,10 +515,7 @@ const reconciliation = computed<HealthReconciliationSummary>(
     },
 )
 const healthAbnormal = computed(() => {
-  const items = displayReport.value?.health.items || []
-  /* 读不到也是需要处理的异常：unavailable 的 severity 是 info（不进后端 abnormal），
-     但页首「检查异常」不能因此报 0，否则与行内「未判定」互相矛盾。 */
-  return (displayReport.value?.health.abnormal ?? 0) + items.filter((i) => i.status === 'unavailable').length
+  return displayReport.value?.health.abnormal ?? 0
 })
 watch(healthAbnormal, (count) => {
   if (!onlyAbnormalChosen.value) onlyAbnormal.value = count >= 6
@@ -538,7 +540,7 @@ const healthAbnormalTitle = computed(() => {
    D17：谓词须与后端 abnormal 口径一致——info 是「只读观测项」，不计入异常（告警流同样只收
    warn/error）。此前 info 且 count>0 也进高亮组，致高亮行数 > KPI「检查异常」数（同屏双口径）。 */
 function isHealthAbnormal(item: HealthCenterItem): boolean {
-  return item.severity === 'error' || item.severity === 'warn' || (item.severity !== 'info' && item.count > 0)
+  return item.severity === 'error' || item.severity === 'warn' || item.status === 'unavailable' || (item.severity !== 'info' && item.count > 0)
 }
 
 /* ---------- 检查明细分域（2026-10-21 用户拍板：服务瓦片退役，分组并进明细列表） ----------
@@ -677,13 +679,21 @@ function toggleDetail(id: string) {
   detailOpenIds.value = s
 }
 
-/** 明细截断：防止几十条遥测把页面拉爆 */
+/** 明细截断：默认展示前 20 条，支持点击展开全部 */
 const DETAIL_LIMIT = 20
+const detailAllOpenIds = ref<Set<string>>(new Set())
+function toggleDetailAll(id: string) {
+  const s = new Set(detailAllOpenIds.value)
+  if (s.has(id)) s.delete(id); else s.add(id)
+  detailAllOpenIds.value = s
+}
 function visibleDetail(item: HealthCenterItem): string[] {
-  // 运行时遥测：后端按 Skill 归并 + 带最近时间 → 先本地化再截断（归并后行数通常很少）
-  if (item.id === 'runtime-prompt') return runtimePromptLines(item).slice(0, DETAIL_LIMIT)
-  if (item.id === 'runtime-degradation') return degradationLines(item).slice(0, DETAIL_LIMIT)
-  return item.detail.slice(0, DETAIL_LIMIT)
+  const lines = item.id === 'runtime-prompt'
+    ? runtimePromptLines(item)
+    : item.id === 'runtime-degradation'
+      ? degradationLines(item)
+      : item.detail
+  return detailAllOpenIds.value.has(item.id) ? lines : lines.slice(0, DETAIL_LIMIT)
 }
 /* 降级事件的故障类别 → 人话。后端按 `来源/类别 × 次数` 聚合（health-center-summary.service.ts），
    类别是内部英文码（枚举与释义见 backend/src/skills/degradation-telemetry.ts）——
@@ -727,7 +737,9 @@ function formatLocalTime(ts: number): string {
 function detailTruncated(item: HealthCenterItem): boolean { return item.detail.length > DETAIL_LIMIT }
 /** 截断提示单源（R6 复读单源化）：异常区与折叠区两处明细尾注共用一份 */
 function detailMoreText(item: HealthCenterItem): string {
-  return `共 ${item.detail.length} 条明细，仅显示前 ${DETAIL_LIMIT} 条`
+  return detailAllOpenIds.value.has(item.id)
+    ? `已展示全部 ${item.detail.length} 条明细`
+    : `共 ${item.detail.length} 条明细，仅显示前 ${DETAIL_LIMIT} 条`
 }
 
 /* ---------- 正常态说明 ---------- */

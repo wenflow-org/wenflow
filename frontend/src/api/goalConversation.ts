@@ -145,18 +145,26 @@ interface GoalConversationRequestOptions {
    * ——路径生成只使用这些资料，[] 表示零注入。整包覆盖会话挂载列表。
    */
   materialIds?: string[];
+  /** 回合幂等键：SSE 断线回退非流式时复用同一 key，避免服务端重复调用模型 */
+  idempotencyKey?: string;
+}
+
+function idempotencyHeaders(idempotencyKey?: string): Record<string, string> | undefined {
+  const key = idempotencyKey?.trim();
+  return key ? { 'Idempotency-Key': key } : undefined;
 }
 
 export async function startGoalConversation(
   text: string,
   options: GoalConversationRequestOptions = {}
 ): Promise<GoalConversationEnvelope> {
+  const headers = idempotencyHeaders(options.idempotencyKey);
   const response = await api.post('/goal-conversation/start', {
     input: { text },
     contextMode: options.contextMode || 'recent',
     ...(options.materialIds !== undefined ? { materialIds: options.materialIds } : {}),
     ...(options.meta ? { meta: options.meta } : {})
-  }, { timeout: AI_REQUEST_TIMEOUT }) as GoalConversationApiResponse;
+  }, { timeout: AI_REQUEST_TIMEOUT, ...(headers ? { headers } : {}) }) as GoalConversationApiResponse;
 
   return response.data;
 }
@@ -166,6 +174,7 @@ export async function replyGoalConversation(
   text: string,
   options: GoalConversationRequestOptions = {}
 ): Promise<GoalConversationEnvelope> {
+  const headers = idempotencyHeaders(options.idempotencyKey);
   const response = await api.post(`/goal-conversation/${conversationId}/reply`, {
     input: { text },
     contextMode: options.contextMode || 'recent',
@@ -175,7 +184,7 @@ export async function replyGoalConversation(
     ...(options.probeAnswers?.length ? { probeAnswers: options.probeAnswers } : {}),
     ...(options.materialIds !== undefined ? { materialIds: options.materialIds } : {}),
     ...(options.meta ? { meta: options.meta } : {})
-  }, { timeout: AI_REQUEST_TIMEOUT }) as GoalConversationApiResponse;
+  }, { timeout: AI_REQUEST_TIMEOUT, ...(headers ? { headers } : {}) }) as GoalConversationApiResponse;
 
   return response.data;
 }
@@ -186,11 +195,16 @@ export async function getGoalConversation(conversationId: string): Promise<GoalC
   return response.data;
 }
 
-export async function regenerateGoalConversation(conversationId: string, adjustments?: string): Promise<GoalConversationEnvelope> {
+export async function regenerateGoalConversation(
+  conversationId: string,
+  adjustments?: string,
+  options: { idempotencyKey?: string } = {}
+): Promise<GoalConversationEnvelope> {
+  const headers = idempotencyHeaders(options.idempotencyKey);
   const response = await api.post(`/goal-conversation/${conversationId}/regenerate`, {
     input: { text: adjustments || '' },
     adjustments
-  }, { timeout: AI_REQUEST_TIMEOUT }) as GoalConversationApiResponse;
+  }, { timeout: AI_REQUEST_TIMEOUT, ...(headers ? { headers } : {}) }) as GoalConversationApiResponse;
 
   return response.data;
 }
@@ -210,6 +224,7 @@ export interface GoalStreamHandlers {
   /** 服务端心跳注释行到达（传输层活动，喂上层停滞看门狗） */
   onActivity?: () => void;
   signal?: AbortSignal;
+  idempotencyKey?: string;
 }
 
 async function streamGoalRequest(
@@ -218,7 +233,7 @@ async function streamGoalRequest(
   payload: { text?: string; contextMode?: GoalConversationContextMode; confirmProposal?: boolean; probeAnswers?: GoalProbeAnswer[]; adjustments?: string; meta?: InteractionMeta; materialIds?: string[] },
   handlers: GoalStreamHandlers = {}
 ): Promise<GoalConversationEnvelope> {
-  const { onDelta, onActivity, signal } = handlers;
+  const { onDelta, onActivity, signal, idempotencyKey } = handlers;
   const url = action === 'start'
     ? '/goal-conversation/start'
     : `/goal-conversation/${conversationId}/${action === 'reply' ? 'reply' : 'regenerate'}`;
@@ -243,9 +258,11 @@ async function streamGoalRequest(
       settled = true;
       reject(error);
     };
+    const headers = idempotencyHeaders(idempotencyKey);
     streamSsePost(url, body, {
       signal,
       onActivity,
+      ...(headers ? { headers } : {}),
       // 空闲窗放宽到 5 分钟：sse.ts 的空闲超时修复接线后此参数首次真实生效，而目标回合
       // （尤其首条消息触发规划）出首个字节可以远超 60s——按默认会误杀慢回合。服务端 15s
       // 心跳注释行经 onActivity 喂上层看门狗后，此处只兜「连心跳都断了」的真死连接；
@@ -292,9 +309,9 @@ async function streamGoalRequest(
         }
       },
       (error) => {
-        const e = error as { partialStream?: boolean; transport?: boolean };
+        const e = error as { partialStream?: boolean; transport?: boolean; serverError?: boolean; cancelled?: boolean };
         if (receivedAnything) e.partialStream = true;
-        else e.transport = true;
+        else if (!e.serverError && !e.cancelled) e.transport = true;
         settleReject(error);
       }
     );

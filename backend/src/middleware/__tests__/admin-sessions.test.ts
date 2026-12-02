@@ -144,14 +144,15 @@ describe('adminMiddleware 会话校验（P2）', () => {
     expect(sessionsUpdate).toHaveBeenCalledTimes(1);
   });
 
-  it('legacy Token（无 jti）→ 放行且不查会话表', async () => {
+  it('legacy Token（无 jti）→ 拒绝（401）且不放行', async () => {
     const req: any = adminReq();
     const res = createResponse();
     const next = jest.fn();
 
     await adminMiddleware(req, res, next);
 
-    expect(next).toHaveBeenCalledTimes(1);
+    expect(next).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(401);
     expect(sessionsFindUnique).not.toHaveBeenCalled();
   });
 

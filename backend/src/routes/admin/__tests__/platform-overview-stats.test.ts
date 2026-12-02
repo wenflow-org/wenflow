@@ -395,7 +395,9 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
     )?.[0].where;
     expect(agentScanWhere.calledAt).toBeDefined();
     expect(agentScanWhere.userId).toBeUndefined();
-    const llmScan = mockPrisma.llm_execution_attempts.groupBy.mock.calls[0]?.[0]
+    const llmScan = mockPrisma.llm_execution_attempts.groupBy.mock.calls.find(
+      (c: any) => !c[0]?.where?.promptCacheHitTokens
+    )?.[0]
       ?? mockPrisma.llm_execution_attempts.findMany.mock.calls[0]?.[0];
     expect(llmScan.where.startedAt).toBeDefined();
     expect(llmScan.where.userId).toBeUndefined();
@@ -467,6 +469,35 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
     expect(resA.json.mock.calls[0][0]).toEqual(resB.json.mock.calls[0][0]);
 
     // 清理：不把本用例写入的缓存留给后续用例
+    clearOverviewStatsCache();
+  });
+
+  it('todayCostUsd 仅计真实用户，虚拟学习者/无归属调用只进 todayCostUsdAll', async () => {
+    clearOverviewStatsCache();
+    mockPrisma.users.findMany.mockResolvedValue([{ id: 'real-1' }]);
+    mockAgentCallLogs.groupBy.mockImplementation(async (args: any) => {
+      // 有 userId 过滤的是真实用户主口径（今日无真实用户调用 → 0）
+      if (args?.where?.userId) return [];
+      // 无 userId 过滤的是全量副口径（虚拟学习者产生了成本）
+      return [
+        {
+          model: 'deepseek-v4.1-flash',
+          _sum: { promptTokens: 1_000_000, completionTokens: 500_000 },
+          _count: { _all: 3 },
+        },
+      ];
+    });
+
+    const handler = getRouteHandler('/overview/stats', 'get');
+    const res = createResponse();
+    await handler({}, res);
+
+    const payload = res.json.mock.calls[0][0].data;
+    expect(payload.agents.todayCalls).toBe(0);
+    expect(payload.usage.todayCostUsd).toBe(0);
+    expect(payload.usage.todayCostCalls).toBe(0);
+    expect(payload.usage.todayCostUsdAll).toBeGreaterThan(0);
+
     clearOverviewStatsCache();
   });
 });

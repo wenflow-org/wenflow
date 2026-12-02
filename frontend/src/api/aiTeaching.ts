@@ -765,9 +765,9 @@ export const aiTeachingAPI = {
           }
         },
         (error) => {
-          const e = error as { partialStream?: boolean; transport?: boolean };
+          const e = error as { partialStream?: boolean; transport?: boolean; serverError?: boolean; cancelled?: boolean };
           if (receivedAnything) e.partialStream = true;
-          else e.transport = true;
+          else if (!e.serverError && !e.cancelled) e.transport = true;
           settleReject(error);
         }
       );
@@ -833,9 +833,9 @@ export const aiTeachingAPI = {
           }
         },
         (error) => {
-          const e = error as { partialStream?: boolean; transport?: boolean };
+          const e = error as { partialStream?: boolean; transport?: boolean; serverError?: boolean; cancelled?: boolean };
           if (receivedAnything) e.partialStream = true;
-          else e.transport = true;
+          else if (!e.serverError && !e.cancelled) e.transport = true;
           settleReject(error);
         }
       );
@@ -898,9 +898,9 @@ export const aiTeachingAPI = {
           }
         },
         (error) => {
-          const e = error as { partialStream?: boolean; transport?: boolean };
+          const e = error as { partialStream?: boolean; transport?: boolean; serverError?: boolean; cancelled?: boolean };
           if (receivedAnything) e.partialStream = true;
-          else e.transport = true;
+          else if (!e.serverError && !e.cancelled) e.transport = true;
           settleReject(error);
         }
       );

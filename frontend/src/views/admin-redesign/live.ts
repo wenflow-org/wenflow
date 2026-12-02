@@ -958,11 +958,12 @@ export interface LiveOverviewFull {
     /** 全量副口径（含虚拟/测试账号，供标注对比） */
     calls7dAll?: number
     totalTokens7dAll?: number
-    /** 今日预估成本（USD）：无 token 行为 0；有调用但全部未定价为 null */
+    /** 今日预估成本（USD，真实用户）：无 token 行为 0；有调用但全部未定价为 null */
     todayCostUsd?: number | null
     todayCostPricingKnown?: boolean
     todayCostCalls?: number
     todayCostMissingCalls?: number
+    todayCostUsdAll?: number | null
   }
   trend: { date: string; total: number; completed: number }[]
   /** G1：近 7 天每日调用/失败趋势（总览新增卡） */
@@ -1300,6 +1301,7 @@ async function fetchLiveOverview(): Promise<OverviewHead> {
     todayCostPricingKnown?: boolean
     todayCostCalls?: number
     todayCostMissingCalls?: number
+    todayCostUsdAll?: number | null
   }
   const usage = {
     calls7d: Number(usageRaw.calls7d || 0),
@@ -1316,6 +1318,9 @@ async function fetchLiveOverview(): Promise<OverviewHead> {
     todayCostPricingKnown: usageRaw.todayCostPricingKnown !== false,
     todayCostCalls: Number(usageRaw.todayCostCalls || 0),
     todayCostMissingCalls: Number(usageRaw.todayCostMissingCalls || 0),
+    todayCostUsdAll: usageRaw.todayCostUsdAll === null
+      ? null
+      : Number.isFinite(Number(usageRaw.todayCostUsdAll)) ? Number(usageRaw.todayCostUsdAll) : undefined,
   }
 
   /* 近 7 天目标对话趋势（目标澄清量，含完成数） */

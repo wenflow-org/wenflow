@@ -605,10 +605,16 @@ const todayCostKpi = computed<KpiCard>(() => {
     if (typeof usd === 'number') value = `≈ $${formatUsd(usd)}`;
     else if (usd === null) value = '—';
   }
-  const foot = missing > 0 ? `${missing} 次调用未配置单价` : '';
+  const allUsd = u?.todayCostUsdAll;
+  const hasVirtualDiff = typeof allUsd === 'number' && typeof usd === 'number' && allUsd - usd >= 0.0001;
+  const foot = missing > 0
+    ? `${missing} 次调用未配置单价`
+    : hasVirtualDiff
+      ? `含虚拟/测试 ≈ $${formatUsd(allUsd)}`
+      : '';
   const hint = usd === null
     ? '今日有调用，但涉及的模型都没有配置单价，金额无法估算'
-    : '今日 00:00 至今 · 按模型单价估算 · 含虚拟学习者';
+    : '今日 00:00 至今 · 真实用户 · 按模型单价估算';
   return {
     key: 'todayCost',
     label: '今日预估成本',
@@ -808,7 +814,7 @@ async function loadHealth() {
     }
     healthCheck.value = {
       total: items.length,
-      warn: items.filter((i) => i.severity === 'warn').length,
+      warn: items.filter((i) => i.severity === 'warn' || i.status === 'unavailable').length,
       error: items.filter((i) => i.severity === 'error').length,
     }
     healthState.value = 'ready'

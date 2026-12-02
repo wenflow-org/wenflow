@@ -44,8 +44,8 @@ function createRequest(token: string) {
 }
 
 describe('auth middleware session domains', () => {
-  it('普通认证接受用户 Token 并建立用户会话上下文', async () => {
-    const token = signSessionToken({ userId: 'user-1', email: 'user@example.com' }, 'user', '1h')
+  it('普通认证接受带 tokenVersion 的用户 Token 并建立用户会话上下文', async () => {
+    const token = signSessionToken({ userId: 'user-1', email: 'user@example.com', tokenVersion: 0 }, 'user', '1h')
     const req = createRequest(token)
     const res = createResponse()
     const next = jest.fn()
@@ -59,6 +59,18 @@ describe('auth middleware session domains', () => {
       isAdmin: false,
       sessionType: 'user'
     })
+  })
+
+  it('普通认证拒绝无 tokenVersion 的 legacy 用户 Token（401）', async () => {
+    const token = signSessionToken({ userId: 'user-1', email: 'user@example.com' }, 'user', '1h')
+    const req = createRequest(token)
+    const res = createResponse()
+    const next = jest.fn()
+
+    await authMiddleware(req, res as any, next)
+
+    expect(res.statusCode).toBe(401)
+    expect(next).not.toHaveBeenCalled()
   })
 
   it('普通认证拒绝 Admin Bearer Token', async () => {

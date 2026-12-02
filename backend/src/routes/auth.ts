@@ -386,8 +386,8 @@ router.post('/refresh', async (req, res, next) => {
       });
     }
 
-    if (typeof payload.tokenVersion === 'number'
-      && (userRecord.tokenVersion ?? 0) !== payload.tokenVersion) {
+    if (typeof payload.tokenVersion !== 'number'
+      || (userRecord.tokenVersion ?? 0) !== payload.tokenVersion) {
       logRefreshFailure(req, 'token_version_mismatch', {
         userId: userRecord.id,
         tokenVersion: payload.tokenVersion,

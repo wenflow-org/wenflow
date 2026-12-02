@@ -29,6 +29,7 @@
  *     ]
  *   }
  */
+import { createHash } from 'crypto';
 import prisma from '../../config/database';
 import { withTransaction } from '../../utils/with-transaction';
 import type { DurableDomainEvent } from '../../events/contracts';
@@ -296,9 +297,10 @@ export class ReviewCompletedConsumer {
 
         // 1) 复习观测 → learner_evidence（可追溯、可重放；消费方为复习调度与管理端
         //    画像明细，未来 BKT 亦复用）
+        const conceptHash = createHash('sha256').update(conceptKey).digest('hex').slice(0, 12);
         await tx.learner_evidence.create({
           data: {
-            id: `lev_${event.id}_${conceptKey.slice(0, 40)}`,
+            id: `lev_${event.id}_${conceptKey.slice(0, 24)}_${conceptHash}`,
             eventId: event.id,
             evidenceKey,
             userId: event.userId,

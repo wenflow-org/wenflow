@@ -8,6 +8,10 @@ import { isPathMutationConflictError } from '../services/learning/path-mutation-
 import { sanitizeMaterialIdsInput } from '../services/learning/goal-conversation.service';
 import { reconcileGoalConversationOutput } from '../skills/goal-conversation/output-consistency';
 import { PromptStreamEvent, setRequestContext } from '../gateway/api-gateway/context';
+import {
+  readGoalIdempotencyKey,
+  runIdempotentGoalTask
+} from './goal-conversation.idempotency';
 
 const router = express.Router();
 
@@ -271,22 +275,25 @@ router.post('/start', authMiddleware, goalConversationUserLimiter, async (req: R
       return res.status(400).json({ success: false, error: `学习目标不能超过 ${GOAL_INPUT_MAX_CHARS} 字符` });
     }
 
+    const idempotencyKey = readGoalIdempotencyKey(req.headers?.['idempotency-key']);
+    const runStart = () => runIdempotentGoalTask(
+      { userId, action: 'start', idempotencyKey },
+      () => requirementOrchestrator.start(userId, goal, {
+        contextMode: getContextMode(req.body),
+        materialIds: getMaterialIds(req.body)
+      })
+    );
+
     if (String(req.headers?.accept || '').includes('text/event-stream')) {
       return handleStreamingGoal(
         req,
         res,
-        () => requirementOrchestrator.start(userId, goal, {
-          contextMode: getContextMode(req.body),
-          materialIds: getMaterialIds(req.body)
-        }),
+        runStart,
         (result) => goalEnvelopeForRequest(req, result)
       );
     }
 
-    const result = await requirementOrchestrator.start(userId, goal, {
-      contextMode: getContextMode(req.body),
-      materialIds: getMaterialIds(req.body)
-    });
+    const result = await runStart();
     return res.json({
       success: true,
       data: goalEnvelopeForRequest(req, result)
@@ -326,28 +333,28 @@ router.post('/:conversationId/reply', authMiddleware, goalConversationUserLimite
       return res.status(400).json({ success: false, error: `回复内容不能超过 ${GOAL_INPUT_MAX_CHARS} 字符` });
     }
 
+    const idempotencyKey = readGoalIdempotencyKey(req.headers?.['idempotency-key']);
+    const runReply = () => runIdempotentGoalTask(
+      { userId, action: 'reply', conversationId, idempotencyKey },
+      () => requirementOrchestrator.step(conversationId, reply, userId, {
+        contextMode: getContextMode(req.body),
+        confirmProposal: getConfirmProposal(req.body),
+        probeAnswers: getProbeAnswers(req.body),
+        materialIds: getMaterialIds(req.body),
+        meta: sanitizeMeta(req.body?.meta)
+      })
+    );
+
     if (String(req.headers?.accept || '').includes('text/event-stream')) {
       return handleStreamingGoal(
         req,
         res,
-        () => requirementOrchestrator.step(conversationId, reply, userId, {
-          contextMode: getContextMode(req.body),
-          confirmProposal: getConfirmProposal(req.body),
-          probeAnswers: getProbeAnswers(req.body),
-          materialIds: getMaterialIds(req.body),
-          meta: sanitizeMeta(req.body?.meta)
-        }),
+        runReply,
         (result) => goalEnvelopeForRequest(req, result, conversationId)
       );
     }
 
-    const result = await requirementOrchestrator.step(conversationId, reply, userId, {
-      contextMode: getContextMode(req.body),
-      confirmProposal: getConfirmProposal(req.body),
-      probeAnswers: getProbeAnswers(req.body),
-      materialIds: getMaterialIds(req.body),
-      meta: sanitizeMeta(req.body?.meta)
-    });
+    const result = await runReply();
     return res.json({
       success: true,
       data: goalEnvelopeForRequest(req, result, conversationId)
@@ -406,22 +413,25 @@ router.post('/:conversationId/regenerate', authMiddleware, goalConversationUserL
     // 说明（审计 §1.1）：`regeneratePath` 有两个消费方——真实用户（本入口）与虚拟学习者的
     // path-review→replan（`simulation.coordinator` 直调 service）。同步生成是**虚拟侧**所需
     // （它紧接着要读 learningPath.id），因此按**入口分流**：本入口走 step()，虚拟侧保持直调不变。
+    const idempotencyKey = readGoalIdempotencyKey(req.headers?.['idempotency-key']);
+    const runRegenerate = () => runIdempotentGoalTask(
+      { userId, action: 'regenerate', conversationId, idempotencyKey },
+      () => requirementOrchestrator.step(conversationId, adjustments, userId, {
+        contextMode: getContextMode(req.body),
+        meta: sanitizeMeta(req.body?.meta)
+      })
+    );
+
     if (String(req.headers?.accept || '').includes('text/event-stream')) {
       return handleStreamingGoal(
         req,
         res,
-        () => requirementOrchestrator.step(conversationId, adjustments, userId, {
-          contextMode: getContextMode(req.body),
-          meta: sanitizeMeta(req.body?.meta)
-        }),
+        runRegenerate,
         (result) => goalEnvelopeForRequest(req, result, conversationId)
       );
     }
 
-    const result = await requirementOrchestrator.step(conversationId, adjustments, userId, {
-      contextMode: getContextMode(req.body),
-      meta: sanitizeMeta(req.body?.meta)
-    });
+    const result = await runRegenerate();
     return res.json({
       success: true,
       data: goalEnvelopeForRequest(req, result, conversationId)

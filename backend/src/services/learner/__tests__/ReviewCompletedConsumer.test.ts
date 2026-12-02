@@ -781,4 +781,22 @@ describe('ReviewCompletedConsumer · 复习 stability 映射（#158）', () => {
     expect(mastered.create.stability).toBe('stable')
     expect(again.create.stability).toBe('fragile')
   })
+
+  it('同一事件内前 40 字符相同的两个长 conceptKey 生成不碰撞的证据 id', async () => {
+    const tx = buildTx()
+    transaction.mockImplementation(async (callback: (client: Tx) => Promise<unknown>) => callback(tx))
+    const sharedPrefix = 'A'.repeat(45)
+    const key1 = `${sharedPrefix}-variant-one`
+    const key2 = `${sharedPrefix}-variant-two`
+
+    await new ReviewCompletedConsumer().handle(eventWith([
+      { conceptKey: key1, label: key1, status: 'mastered', progress: 100, masteryScore: 0.9, rating: 'good' },
+      { conceptKey: key2, label: key2, status: 'mastered', progress: 100, masteryScore: 0.9, rating: 'good' },
+    ]))
+
+    expect(tx.learner_evidence.create).toHaveBeenCalledTimes(2)
+    const id1 = tx.learner_evidence.create.mock.calls[0][0].data.id
+    const id2 = tx.learner_evidence.create.mock.calls[1][0].data.id
+    expect(id1).not.toBe(id2)
+  })
 })

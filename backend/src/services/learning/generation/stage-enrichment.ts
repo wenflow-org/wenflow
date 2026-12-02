@@ -601,6 +601,7 @@ async function enrichLearningPathWithAndersonInner(
     let kcAnnotation: KcAnnotation | null;
     /** KC 降级原因（2026-12-01）：失败/空输出不再只进日志，随模板落库供学习台/管理端显式提示。 */
     let kcMappingError: string | null = null;
+    let graphMaterializeFailed = false;
     if (progressive || appendOnly) {
       const { executeSkillWithResult } = await import('../../../skills');
       const { kcMapperDefinition } = await import('../../../skills/path-kc-mapping');
@@ -713,6 +714,8 @@ async function enrichLearningPathWithAndersonInner(
             cognitiveCore: parsedTemplate?.cognitiveCore || parsedTemplate?.cognitiveDesign || null,
           });
         } catch (graphError) {
+          graphMaterializeFailed = true;
+          kcMappingError = kcMappingError ?? 'graph-materialize-failed';
           logger.warn('[stage-enrichment] 渐进概念图物化失败（best-effort）', {
             pathId,
             error: graphError instanceof Error ? graphError.message : String(graphError),
@@ -748,8 +751,8 @@ async function enrichLearningPathWithAndersonInner(
     if (!kcAnnotation) kcMappingError = kcMappingError ?? 'empty-output-or-failed';
     }
 
-    // KC 降级落账（2026-12-01）：失败/空输出不再被 succeeded 掩盖。
-    const kcMappingDegraded = !kcAnnotation && designedTaskCount > 0;
+    // KC 降级落账（2026-12-01）：失败/空输出/图物化失败不再被 succeeded 掩盖。
+    const kcMappingDegraded = (!kcAnnotation && designedTaskCount > 0) || graphMaterializeFailed;
     if (kcMappingDegraded) recordKcMappingDegradation(kcMappingError);
 
     // 同阶段前置重排（2026-10-24）：只把同阶段内排在后继之后的前置任务稳定前移。

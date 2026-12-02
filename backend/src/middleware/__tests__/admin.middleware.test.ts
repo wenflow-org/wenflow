@@ -1,9 +1,18 @@
+import jwt from 'jsonwebtoken';
 import { adminMiddleware } from '../admin.middleware';
 
 jest.mock('../../config/database', () => ({
   __esModule: true,
   default: {
-    users: { findFirst: jest.fn() }
+    users: { findFirst: jest.fn() },
+    admin_sessions: {
+      findUnique: jest.fn(async () => ({
+        jti: 'jti-valid',
+        revokedAt: null,
+        expiresAt: new Date(Date.now() + 3600_000)
+      })),
+      update: jest.fn(async () => ({}))
+    }
   }
 }));
 
@@ -114,7 +123,9 @@ describe('adminMiddleware', () => {
       email: 'current-admin@example.com',
       isAdmin: true
     });
+    const token = jwt.sign({ userId: 'admin-1', jti: 'jti-valid' }, 'unused-secret');
     const req: any = {
+      headers: { authorization: `Bearer ${token}` },
       user: { userId: 'admin-1', email: 'stale-email@example.com', isAdmin: true, sessionType: 'admin' }
     };
     const res = createResponse();

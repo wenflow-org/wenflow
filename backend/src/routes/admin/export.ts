@@ -65,6 +65,7 @@ const EXPORT_AUDIT_USER_AGENT_MAX_CHARS = 300;
 function writeExportAudit(
   req: Request,
   table: string,
+  targetType: string,
   filters: Record<string, unknown>,
   rowCount: number,
   startedAt: number
@@ -73,7 +74,7 @@ function writeExportAudit(
     adminId: req.user?.userId ?? null,
     adminName: req.user?.email ?? null,
     action: 'export-data',
-    targetType: 'user',
+    targetType,
     targetId: null,
     method: req.method,
     path: req.originalUrl,
@@ -111,7 +112,7 @@ router.get('/users', async (req: Request, res: Response) => {
     const users = await listExportUsers(where, MAX_ROWS);
 
     // 含姓名/邮箱等 PII 的全量用户导出：成功响应前落一条审计（含 PII 导出必须有痕迹）
-    writeExportAudit(req, 'users', { includeTest }, users.length, startedAt);
+    writeExportAudit(req, 'users', 'user', { includeTest }, users.length, startedAt);
 
     const csv = toCsv(
       ['ID', '姓名', '邮箱', '角色', '管理员', '虚拟学习者', 'XP', '等级', '注册时间', '最近登录'],
@@ -125,12 +126,14 @@ router.get('/users', async (req: Request, res: Response) => {
 });
 
 router.get('/agent-logs', async (req: Request, res: Response) => {
+  const startedAt = Date.now();
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
 
     const limit = Math.min(MAX_ROWS, Math.max(1, Number(req.query.limit) || 1000));
     const logs = await listExportAgentLogs(limit);
+    writeExportAudit(req, 'agent-logs', 'agent-log', { limit }, logs.length, startedAt);
 
     const csv = toCsv(
       ['ID', 'Agent', '用户', '入口', 'Trace', '成功', '耗时ms', '错误码', '错误类', '错误', '模型', '输入Token', '输出Token', '时间'],
@@ -144,11 +147,13 @@ router.get('/agent-logs', async (req: Request, res: Response) => {
 });
 
 router.get('/teaching-sessions', async (req: Request, res: Response) => {
+  const startedAt = Date.now();
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
 
     const sessions = await listExportTeachingSessions(MAX_ROWS);
+    writeExportAudit(req, 'teaching-sessions', 'teaching-session', {}, sessions.length, startedAt);
 
     const csv = toCsv(
       ['ID', '用户', '任务', '学科', '主题', '任务类型', '模式', '状态', '时长s', '开始', '结束'],
@@ -162,11 +167,13 @@ router.get('/teaching-sessions', async (req: Request, res: Response) => {
 });
 
 router.get('/feedback', async (req: Request, res: Response) => {
+  const startedAt = Date.now();
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
 
     const items = await listExportFeedback(MAX_ROWS);
+    writeExportAudit(req, 'feedback', 'feedback', {}, items.length, startedAt);
 
     const csv = toCsv(
       ['ID', '用户', '会话', 'Agent', '评分', '难度', '评论', '状态', '时间'],
@@ -180,11 +187,13 @@ router.get('/feedback', async (req: Request, res: Response) => {
 });
 
 router.get('/goal-conversations', async (req: Request, res: Response) => {
+  const startedAt = Date.now();
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
 
     const items = await listExportGoalConversations(MAX_ROWS);
+    writeExportAudit(req, 'goal-conversations', 'goal-conversation', {}, items.length, startedAt);
 
     const csv = toCsv(
       ['ID', '用户', '状态', '阶段', '描述', '创建', '更新'],

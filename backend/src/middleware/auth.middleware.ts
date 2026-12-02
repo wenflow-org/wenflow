@@ -73,9 +73,9 @@ const validateUserRecord = async (
     return null;
   }
 
-  // 兼容存量旧 token（payload 无 tokenVersion 时不做版本校验，随过期自然失效）
-  if (typeof tokenVersion === 'number'
-    && (userRecord.tokenVersion ?? 0) !== tokenVersion) {
+  // 强制要求 tokenVersion，禁止无 tokenVersion 的 legacy Token 绕过密码修改/吊销失效
+  if (typeof tokenVersion !== 'number'
+    || (userRecord.tokenVersion ?? 0) !== tokenVersion) {
     return null;
   }
 

@@ -427,13 +427,20 @@ export function assembleHealthCenterItems(data: HealthCenterScanData): HealthCen
     runtimeDriftRows,
   } = data;
 
+  const truncateDetailWithNote = (lines: string[], limit: number): string[] => (
+    lines.length <= limit
+      ? lines
+      : [...lines.slice(0, limit), `…… 其余 ${lines.length - limit} 条已省略（共 ${lines.length} 条）`]
+  );
+
   // ---- 字段路由漂移拆两维度（P4 名实不符：contract 维度真实基准为 manifest） ----
   const contractDrift = driftReport.items.filter((item) => item.kind === 'contract');
   const fieldRoutingDrift = driftReport.items.filter((item) => item.kind !== 'contract');
   const formatDrift = (items: typeof driftReport.items): string[] =>
-    items
-      .slice(0, 20)
-      .map((d) => `${d.kind} ${d.key} .${d.field}：声明=${JSON.stringify(d.seedValue)} ≠ DB=${JSON.stringify(d.dbValue)}`);
+    truncateDetailWithNote(
+      items.map((d) => `${d.kind} ${d.key} .${d.field}：声明=${JSON.stringify(d.seedValue)} ≠ DB=${JSON.stringify(d.dbValue)}`),
+      20
+    );
 
   // ---- 逐项组装 ----
   const w1 = readiness.checks.W1;
@@ -451,16 +458,19 @@ export function assembleHealthCenterItems(data: HealthCenterScanData): HealthCen
   const fieldsSyncTypeMismatch = fieldsSyncReports.flatMap((r) => r.typeMismatch);
 
   const overrideRowsAll = [...overrideRows[0], ...overrideRows[1], ...overrideRows[2]];
-  const overrideDetail = overrideRowsAll.slice(0, 30).map((row) => {
-    const key = row.agentId ?? `${row.stage ?? ''}/${row.fieldId ?? ''}`;
-    const table =
-      row.agentId !== undefined && row.displayName !== undefined
-        ? 'agent_contracts'
-        : row.stage !== undefined && row.fieldId !== undefined
-          ? 'field_definitions'
-          : 'agent_field_routings';
-    return `${table} ${String(key)}`;
-  });
+  const overrideDetail = truncateDetailWithNote(
+    overrideRowsAll.map((row) => {
+      const key = row.agentId ?? `${row.stage ?? ''}/${row.fieldId ?? ''}`;
+      const table =
+        row.agentId !== undefined && row.displayName !== undefined
+          ? 'agent_contracts'
+          : row.stage !== undefined && row.fieldId !== undefined
+            ? 'field_definitions'
+            : 'agent_field_routings';
+      return `${table} ${String(key)}`;
+    }),
+    30
+  );
 
   // 编排步骤解析（编排定义 steps → Agent manifest，单一实现见 orchestration-steps.service.ts）
   const unresolvedSteps = collectUnresolvedOrchestrationSteps();
@@ -516,10 +526,12 @@ export function assembleHealthCenterItems(data: HealthCenterScanData): HealthCen
       severity: contractParity.hasErrors ? 'error' : 'ok',
       status: contractParity.hasErrors ? 'drifted' : 'clean',
       count: contractParity.summary.errorCount,
-      detail: contractParity.results
-        .filter((r) => r.status !== 'in-sync')
-        .slice(0, 20)
-        .map((r) => `${r.agentId} status=${r.status}${r.detail ? `：${r.detail}` : ''}`)
+      detail: truncateDetailWithNote(
+        contractParity.results
+          .filter((r) => r.status !== 'in-sync')
+          .map((r) => `${r.agentId} status=${r.status}${r.detail ? `：${r.detail}` : ''}`),
+        20
+      )
         // D2（2026-10-22 拍板 A）：差异行可能来自 admin 手工编辑（覆盖行），契约同步会跳过它们；
         // 不加说明时这类红点会永久存在，且页面看不出「为什么修了还在」。
         .concat(contractParity.hasErrors
@@ -538,9 +550,10 @@ export function assembleHealthCenterItems(data: HealthCenterScanData): HealthCen
       severity: unresolvedSteps.length > 0 ? 'error' : 'ok',
       status: unresolvedSteps.length > 0 ? 'unresolved' : 'clean',
       count: unresolvedSteps.length,
-      detail: unresolvedSteps
-        .slice(0, 20)
-        .map((s) => `${s.orchestratorName} 第 ${s.step} 步 agentId=${s.agentId}${s.role ? `（${s.role}）` : ''}`),
+      detail: truncateDetailWithNote(
+        unresolvedSteps.map((s) => `${s.orchestratorName} 第 ${s.step} 步 agentId=${s.agentId}${s.role ? `（${s.role}）` : ''}`),
+        20
+      ),
       cause: '编排定义里的步骤引用的 agent 或技能，在 Agent 名册与辅助技能表里都查不到：该步骤运行时不可路由——通常是引用了未注册的 agent，或 agent 改名后编排没同步（服务类步骤与 v4 辅助技能按约定不计入本项）',
       okNote: '编排里每个步骤引用的 agent 与技能，在名册里都查得到（运行时都可路由）',
       action: 'manual',
@@ -568,7 +581,7 @@ export function assembleHealthCenterItems(data: HealthCenterScanData): HealthCen
       severity: yamlCheck.ok ? 'ok' : 'error',
       status: yamlCheck.ok ? 'clean' : 'drifted',
       count: yamlCheck.errors.length,
-      detail: yamlCheck.errors.slice(0, 20),
+      detail: truncateDetailWithNote(yamlCheck.errors, 20),
       cause: '核心文件的运行参数（温度/token/失败策略）与契约文件的镜像声明不一致：同一参数写了两份',
       okNote: '核心文件与契约文件的运行参数镜像一致',
       action: 'manual',
@@ -591,10 +604,16 @@ export function assembleHealthCenterItems(data: HealthCenterScanData): HealthCen
           : 'clean',
       count: paramsCheck.mismatches.length > 0 ? paramsCheck.mismatches.length : paramsCheck.missingDeclarations.length,
       detail: [
-        ...paramsCheck.mismatches.slice(0, 20).map((m) =>
-          `${m.skillId} ${m.field}：core=${m.core} definition.ts=${m.definition ?? '—'}`,
+        ...truncateDetailWithNote(
+          paramsCheck.mismatches.map((m) =>
+            `${m.skillId} ${m.field}：core=${m.core} definition.ts=${m.definition ?? '—'}`,
+          ),
+          20
         ),
-        ...paramsCheck.missingDeclarations.slice(0, 20).map((n) => `[提示] ${n}`),
+        ...truncateDetailWithNote(
+          paramsCheck.missingDeclarations.map((n) => `[提示] ${n}`),
+          20
+        ),
       ],
       cause: '模型参数（temperature/maxTokens）在核心文件与代码声明（definition.ts）两处不一致：同一条参数有两个值',
       okNote: '模型参数在核心文件与代码声明两处逐条一致',
@@ -620,11 +639,11 @@ export function assembleHealthCenterItems(data: HealthCenterScanData): HealthCen
             ? 'type-mismatch'
             : 'clean',
       count: fieldsSyncMissing.length + fieldsSyncOrphans.length + fieldsSyncTypeMismatch.length,
-      detail: [
+      detail: truncateDetailWithNote([
         ...fieldsSyncMissing.map((m) => `[错误] 缺项 ${m.fieldId}：${m.detail}`),
         ...fieldsSyncOrphans.map((o) => `[警告] 孤儿 ${o.coreField}：${o.detail}`),
         ...fieldsSyncTypeMismatch.map((t) => `[警告] 类型不一致 ${t.fieldId}：core=${t.coreType} → 期望 ${t.expectedValueType}，编排=${t.routingValueType}`),
-      ].slice(0, 30),
+      ], 30),
       cause: 'core 声明的字段与编排产出的字段对不上（缺项/孤儿/类型不一致）：两边分别维护，漏改了一方',
       okNote: 'core 声明的字段与编排产出的字段逐条对齐（无缺项、无孤儿、类型一致）',
       action: 'manual',

@@ -378,8 +378,10 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
       activeConversations,
       allTimeStats,
       sevenDayScans,
-      todayCostGroups,
-      todayCachedGroups
+      todayCostGroupsReal,
+      todayCachedGroupsReal,
+      todayCostGroupsAll,
+      todayCachedGroupsAll
     ] = await Promise.all([
       // 总用户数（不含虚拟学习者）
       prisma.users.count({
@@ -478,9 +480,36 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
       // 近 7 天两次大扫描（长缓存子层：10 分钟 TTL，见 getSevenDayScans）
       getSevenDayScans(sevenDaysAgo, force, statRealUserWhere),
 
-      /* 今日预估成本（2026-12-02 总览 KPI）：当日网关层 token 行按 model 分组，
-         用与成本分析页同一套 accumulateCost 计价。只扫今日（calledAt 索引），
-         不含 KV 缓存折扣（agent_call_logs 无缓存命中列）——口径上是保守高估的估算值。 */
+      /* 今日预估成本（真实用户主口径，与今日调用/成功率同源）：
+         仅统计 realUserSet 内的网关层 token 行，避免「今日调用 0、成功率 —、成本 ≈ $0.4959」。 */
+      realUserSet.size > 0
+        ? telemetryPrisma.agent_call_logs.groupBy({
+            by: ['model'],
+            where: {
+              executionLayer: 'api-gateway',
+              tokensUsed: { gt: 0 },
+              calledAt: { gte: today, lt: tomorrow },
+              userId: { in: [...realUserSet] },
+            },
+            _sum: { promptTokens: true, completionTokens: true },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
+
+      realUserSet.size > 0
+        ? telemetryPrisma.llm_execution_attempts.groupBy({
+            by: ['resolvedModel'],
+            where: {
+              startedAt: { gte: today, lt: tomorrow },
+              success: true,
+              promptCacheHitTokens: { gt: 0 },
+              userId: { in: [...realUserSet] },
+            },
+            _sum: { promptCacheHitTokens: true },
+          })
+        : Promise.resolve([]),
+
+      /* 今日预估成本（全量副口径，含虚拟学习者与无归属调用） */
       telemetryPrisma.agent_call_logs.groupBy({
         by: ['model'],
         where: {
@@ -492,8 +521,6 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
         _count: { _all: true },
       }),
 
-      /* 今日 KV 缓存命中（按 model）：让「今日预估成本」与成本分析页的当日金额同一算法
-         （缓存命中部分按折扣价计），避免两页同一天出现两个金额。 */
       telemetryPrisma.llm_execution_attempts.groupBy({
         by: ['resolvedModel'],
         where: {
@@ -743,40 +770,49 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
       .map(([category, count]) => ({ category, count }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 5);
-    /* 今日预估成本：同一批 token 行按 model 分组后逐组累加（组级一次舍入，差异仅在 1e-6 级）。
-       无 token 行时给 0（今日确实没花钱），有行但全部未定价时保持 null（不拿 0 冒充）。 */
-    const todayCostBucket = createCostBucket();
-    const todayCachedByModel = new Map<string, number>();
-    for (const g of todayCachedGroups) {
-      todayCachedByModel.set(String(g.resolvedModel ?? ''), Number(g._sum?.promptCacheHitTokens ?? 0));
-    }
-    for (const g of todayCostGroups) {
-      accumulateCost(
-        todayCostBucket,
-        {
-          model: g.model ?? '',
-          promptTokens: Number(g._sum?.promptTokens ?? 0),
-          completionTokens: Number(g._sum?.completionTokens ?? 0),
-          cachedTokens: todayCachedByModel.get(String(g.model ?? '')) ?? 0,
-        },
-        undefined,
-        Number(g._count?._all ?? 1),
-      );
-    }
+    /* 今日预估成本：主口径只计真实用户（与今日调用/成功率同源），副口径 todayCostUsdAll 保留全量（含虚拟/测试）。 */
+    const accumulateTodayCostBucket = (
+      costGroups: typeof todayCostGroupsReal,
+      cachedGroups: typeof todayCachedGroupsReal,
+    ) => {
+      const bucket = createCostBucket();
+      const cachedByModel = new Map<string, number>();
+      for (const g of cachedGroups) {
+        cachedByModel.set(String(g.resolvedModel ?? ''), Number(g._sum?.promptCacheHitTokens ?? 0));
+      }
+      for (const g of costGroups) {
+        accumulateCost(
+          bucket,
+          {
+            model: g.model ?? '',
+            promptTokens: Number(g._sum?.promptTokens ?? 0),
+            completionTokens: Number(g._sum?.completionTokens ?? 0),
+            cachedTokens: cachedByModel.get(String(g.model ?? '')) ?? 0,
+          },
+          undefined,
+          Number(g._count?._all ?? 1),
+        );
+      }
+      return bucket;
+    };
+    const todayCostBucket = accumulateTodayCostBucket(todayCostGroupsReal, todayCachedGroupsReal);
+    const todayCostBucketAll = accumulateTodayCostBucket(todayCostGroupsAll, todayCachedGroupsAll);
     const usage = {
       calls7d: agent7dTotal,
       failed7d: realFailureRows.length,
       totalTokens7d: usageTokens7d,
       models7d,
       failures7d,
-      // 全量副口径（含虚拟/测试账号）：totalTokens7dAll / calls7dAll 供前端标注「含虚拟/测试」
+      // 全量副口径（含虚拟/测试账号）：totalTokens7dAll / calls7dAll / todayCostUsdAll 供前端标注「含虚拟/测试」
       totalTokens7dAll: usageTokens7dAll,
       calls7dAll: agent7dAllTotal,
-      /** 今日预估成本（USD）：无 token 行为 0；全部未定价为 null */
+      /** 今日预估成本（USD，真实用户）：无 token 行为 0；全部未定价为 null */
       todayCostUsd: todayCostBucket.calls === 0 ? 0 : todayCostBucket.usd,
       todayCostPricingKnown: todayCostBucket.pricingKnown,
       todayCostCalls: todayCostBucket.calls,
       todayCostMissingCalls: todayCostBucket.callsMissingPricing,
+      /** 今日预估成本（USD，全量含虚拟/测试）：无 token 行为 0；全部未定价为 null */
+      todayCostUsdAll: todayCostBucketAll.calls === 0 ? 0 : todayCostBucketAll.usd,
     };
 
     return {
