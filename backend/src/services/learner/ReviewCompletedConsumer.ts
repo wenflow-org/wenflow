@@ -41,6 +41,7 @@ import { getActiveForConcepts } from './misconception-ledger.service';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import { getSimulatedAsOf, runWithSimulatedClock } from '../virtual-lab/simulation-clock-context';
 import { resolveUserSimulatedNow } from '../virtual-lab/simulation-clock-resolver';
+import { inferReviewProvenance, resolveActorTypeForUser } from './evidence-provenance';
 
 const CONSUMER_ID = 'review-completed-consumer-v1';
 
@@ -179,6 +180,8 @@ export class ReviewCompletedConsumer {
     const conceptAnchors = anchorPath.known
       ? await this.resolveConceptAnchors(event.userId, items, anchorPath.pathId)
       : new Map<string, string | null>();
+    const actorType = await resolveActorTypeForUser(event.userId);
+    const reviewProvenance = inferReviewProvenance(event, data);
 
     /* 2026-11-22 E2E 实证修复：这里原来是 `await`（无 return）——withTransaction 的回调
        返回值被整段丢弃，applyReview 恒为 undefined，retention-probe 的
@@ -301,12 +304,18 @@ export class ReviewCompletedConsumer {
             userId: event.userId,
             sessionId: data.sessionId || null,
             evidenceType: 'review:completed',
+            actorType,
+            sourceType: reviewProvenance.sourceType,
+            scorerType: reviewProvenance.scorerType,
+            measurementType: reviewProvenance.measurementType,
             payload: JSON.stringify({
               conceptKey,
               // #94：稳定键随证据留痕（可回溯"这条复习是按哪个 KC 锚定的"）
               ...(typeof item.kcId === 'string' && item.kcId.trim() ? { kcId: item.kcId.trim() } : {}),
               // 独立作答身份随行（外部评审 P1.1）：同一 evidenceKey 家族里区分课堂温故与探针作答
               ...(attemptId ? { reviewAttemptId: attemptId } : {}),
+              ...(typeof event.source === 'string' && event.source ? { source: event.source } : {}),
+              ...(typeof data.mode === 'string' && data.mode ? { mode: data.mode } : {}),
               rating: item.rating,
               status: item.status,
               progress: item.progress,

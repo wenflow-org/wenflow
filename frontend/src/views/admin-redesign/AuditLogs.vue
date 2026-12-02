@@ -17,7 +17,12 @@
             @update:model-value="applyFilters"
           />
         </div>
-        <button type="button" class="mk-btn mk-btn--sm" @click="goExport">导出</button>
+        <button
+          type="button"
+          class="mk-btn mk-btn--sm"
+          title="前往系统设置「数据导出」导出审计 CSV（最近 2000 条）"
+          @click="goExport"
+        >导出</button>
       </template>
     </AdminPageHeader>
 
@@ -100,6 +105,17 @@
             :options="statusFilterOptions"
             :active="!!statusFilter"
             @update:model-value="applyStatusFilter"
+          />
+          <!-- 动作大类（2026-12-02）：仿真操控高频刷屏，先把「系统与安全变更」与
+               「仿真操控」分开，避免权限/密钥/账号变更被推进会话挤出首页。 -->
+          <MkPillSelect
+            v-if="tab === 'operation'"
+            :model-value="categoryFilter"
+            label="类别"
+            aria-label="按动作类别筛选"
+            :options="categoryOptions"
+            :active="!!categoryFilter"
+            @update:model-value="applyCategoryFilter"
           />
           <!-- 动作快筛（2026-10-27 从「筛选」弹层提到主栏）：Carbon 的筛选模式禁止把类别
                收进菜单/下拉——这里原本是一个只装单项的弹层，收起后只剩数字角标。选项仍是
@@ -337,14 +353,17 @@
                 <span v-else class="mk-na">—</span>
               </td>
               <td><AdminStatusBadge :tone="a.success ? 'success' : 'danger'" :label="a.success ? '成功' : '失败'" /></td>
-              <td class="log-reason" :title="a.reason || ''">{{ reasonText(a.reason) }}</td>
+              <td class="log-reason" :title="a.success ? '' : a.reason || ''">
+                <span v-if="a.success" class="mk-na">—</span>
+                <template v-else>{{ reasonText(a.reason) }}</template>
+              </td>
               <td class="mk-th--right al-act">
                 <button
                   v-if="a.success && a.username"
                   type="button"
                   class="mk-link"
                   @click="goSessions(a.username)"
-                >查看会话 →</button>
+                >查看会话</button>
                 <button
                   v-else-if="a.username"
                   type="button"
@@ -429,6 +448,10 @@
           <dt>IP</dt>
           <dd class="mono-id" :title="activeLog.ip || undefined">{{ (activeLog.ip || '').trim() ? ipText(activeLog.ip) : '—' }}</dd>
         </div>
+        <div v-if="activeLog.traceId">
+          <dt>Trace</dt>
+          <dd class="mono-id">{{ activeLog.traceId }}</dd>
+        </div>
       </dl>
 
       <details class="al-drawer__meta">
@@ -465,6 +488,13 @@
       <p v-if="!activeLog.requestJson && !activeLog.beforeJson && !activeLog.afterJson" class="al-drawer__empty">无请求内容记录。</p>
 
       <template #footer>
+        <button
+          v-if="execLogHref"
+          type="button"
+          class="mk-btn mk-btn--ghost mk-btn--sm"
+          :title="activeLog.traceId ? '按同一次请求的 trace 跳到执行日志' : '按该虚拟会话跳到执行日志'"
+          @click="router.push(execLogHref)"
+        >查看关联执行日志 →</button>
         <button
           v-if="activeLog.targetId"
           type="button"
@@ -520,6 +550,8 @@ interface AuditLogRow {
   ip?: string | null
   userAgent?: string | null
   durationMs?: number | null
+  /** 请求级 trace（ACP X-Trace-Id）：跳执行日志同一次调用 */
+  traceId?: string | null
   createdAt: string
 }
 
@@ -707,6 +739,17 @@ function applyStatusFilter(v: string) {
   keyword.value = ''
   void applyFilters()
 }
+/** 动作大类：系统/安全变更与仿真操控分开（后端 category 过滤 path 前缀） */
+const categoryFilter = ref<'' | 'system' | 'simulation'>('')
+const categoryOptions = [
+  { value: '', label: '全部类别' },
+  { value: 'system', label: '系统与安全' },
+  { value: 'simulation', label: '仿真操控' },
+] as const
+function applyCategoryFilter(v: string) {
+  categoryFilter.value = v === 'system' || v === 'simulation' ? v : ''
+  void applyFilters()
+}
 const failedAction = ref('')
 /** P2-16：失败按动作聚合 TOP（后端 /stats 返回），作为「失败动作」下拉的下钻入口 */
 const failureByAction = ref<Array<{ action: string; count: number }>>([])
@@ -740,6 +783,16 @@ const openId = ref('')
 /** 当前详情记录：只从操作审计行取；登录审计没有请求负载，不参与抽屉 */
 const activeLog = computed(() => logs.value.find((log) => log.id === openId.value) || null)
 const drawerTitle = computed(() => (activeLog.value ? actionLabelOf(activeLog.value) : '审计记录详情'))
+/** 审计 → 执行日志：优先 trace（同一次请求），无 trace 时用会话 id（虚拟会话推进类动作） */
+const execLogHref = computed(() => {
+  const log = activeLog.value
+  if (!log) return ''
+  if (log.traceId) return `/admin/execution-logs?trace=${encodeURIComponent(log.traceId)}`
+  if (log.targetType === 'virtual-session' && log.targetId) {
+    return `/admin/execution-logs?session=${encodeURIComponent(log.targetId)}`
+  }
+  return ''
+})
 useEscape(() => !!activeLog.value, () => { openId.value = '' })
 /** 表格纵向滚动体（.mk-card--fill 的直接子元素）；翻页后回顶要滚它而非 window */
 const scrollEl = ref<HTMLElement | null>(null)
@@ -810,6 +863,7 @@ function buildParams(nextPage: number, scopeOverride?: typeof tab.value): AuditL
     order: alSortDir.value,
     /* 状态筛选（全部 / 仅成功 / 仅失败）：后端 parseSuccess 白名单 true/false */
     success: statusFilter.value === 'err' ? false : statusFilter.value === 'ok' ? true : undefined,
+    category: categoryFilter.value || undefined,
   }
 }
 
@@ -1007,7 +1061,9 @@ watch([alSortKey, alSortDir], () => {
 watch(liveRefreshSeq, () => { void refreshPage() })
 
 const appliedKeyword = ref('')
-const isFiltered = computed(() => !!appliedKeyword.value || timeRange.value !== 'all' || !!statusFilter.value)
+const isFiltered = computed(
+  () => !!appliedKeyword.value || timeRange.value !== 'all' || !!statusFilter.value || !!categoryFilter.value
+)
 /** KPI 带口径披露（2026-11-22 审计 P2）：stats 与列表同走筛选参数，有筛选时披露口径 */
 const statsFilterActive = isFiltered
 const statsFilterSummary = computed(() => {
@@ -1016,12 +1072,15 @@ const statsFilterSummary = computed(() => {
   if (timeRange.value !== 'all') parts.push(timeRangeLabels[timeRange.value])
   if (statusFilter.value === 'ok') parts.push('仅成功')
   if (statusFilter.value === 'err') parts.push('仅失败')
+  if (categoryFilter.value === 'system') parts.push('系统与安全')
+  if (categoryFilter.value === 'simulation') parts.push('仿真操控')
   return parts.join(' · ') || '当前筛选'
 })
 function clearFilters() {
   keyword.value = ''
   timeRange.value = 'all'
   statusFilter.value = ''
+  categoryFilter.value = ''
   failedAction.value = ''
   void applyFilters()
 }
@@ -1063,7 +1122,7 @@ const timeRangeOptions = (['all', 'today', 'yesterday', 'week', 'month'] as cons
    缺省值不写（today / 无关键词 / 第 1 页 / 30 条）。 */
 /** 本场景的规范路径（侧栏 id → URL 的唯一映射，见 AdminConsole 的 `scene → /admin/${s}`） */
 const AUDIT_SCENE_PATH = '/admin/audit-logs'
-const AUDIT_FILTER_KEYS = ['q', 'range', 'failed', 'status', 'action', 'page', 'size'] as const
+const AUDIT_FILTER_KEYS = ['q', 'range', 'failed', 'status', 'action', 'category', 'page', 'size'] as const
 const AUDIT_SIZES = [15, 30, 50, 100] as const
 function readFiltersFromRoute() {
   keyword.value = typeof route.query.q === 'string' ? route.query.q : ''
@@ -1072,6 +1131,8 @@ function readFiltersFromRoute() {
   const st = typeof route.query.status === 'string' ? route.query.status : ''
   /* 老的 ?failed=1 仍认（深链/收藏）；新写法 ?status=ok|err */
   statusFilter.value = st === 'ok' || st === 'err' ? st : route.query.failed === '1' ? 'err' : ''
+  const cat = typeof route.query.category === 'string' ? route.query.category : ''
+  categoryFilter.value = cat === 'system' || cat === 'simulation' ? cat : ''
   failedAction.value = typeof route.query.action === 'string' ? route.query.action : ''
   const p = Number(route.query.page)
   page.value = Number.isInteger(p) && p > 0 ? p : 1
@@ -1079,7 +1140,7 @@ function readFiltersFromRoute() {
   pageSize.value = (AUDIT_SIZES as readonly number[]).includes(sz) ? sz : 30
 }
 function auditFilterSig(): string {
-  return [keyword.value.trim(), timeRange.value, statusFilter.value, failedAction.value, page.value, pageSize.value].join('|')
+  return [keyword.value.trim(), timeRange.value, statusFilter.value, categoryFilter.value, failedAction.value, page.value, pageSize.value].join('|')
 }
 function syncFiltersToRoute() {
   /* 2026-11-09 走查修复（地址栏停在上一页，必现）：场景切换由 AdminConsole 的 scene watch 异步 push，
@@ -1094,6 +1155,7 @@ function syncFiltersToRoute() {
   if (timeRange.value !== 'all') q.range = timeRange.value
   if (statusFilter.value === 'err') q.failed = '1'
   if (statusFilter.value === 'ok') q.status = 'ok'
+  if (categoryFilter.value) q.category = categoryFilter.value
   if (failedAction.value) q.action = failedAction.value
   if (page.value > 1) q.page = String(page.value)
   if (pageSize.value !== 30) q.size = String(pageSize.value)

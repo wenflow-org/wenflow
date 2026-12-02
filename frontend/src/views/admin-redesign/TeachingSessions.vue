@@ -239,26 +239,16 @@
                 </div>
               </td>
               <td v-if="!tsHiddenCols.has('user')">
-                <!-- 2026-11-09 跨页一致性：用户格统一「姓名 + 副行（邮箱 / 截断 ID）」双行结构
-                     （对齐图 1/2/3/5）。重名用户（如两个「林见微」）靠邮箱区分；
-                     uxcheck 这类无邮箱账号退化为截断后的用户 ID，副行不再空白。 -->
-                <div class="ts-user">
-                  <MkCellAvatar :name="r.userName" :tone="avatarTone(r)" />
-                  <div class="mk-cell-main">
-                    <!-- 2026-10-18：姓名即学习者详情入口（行点击仍是进座舱，stop 冒泡） -->
-                    <button
-                      type="button"
-                      class="mk-user-link"
-                      :title="userMetaTitle(r)"
-                      @click.stop="openLearner(r.userId)"
-                      @keydown.enter.stop.prevent="openLearner(r.userId)"
-                    >{{ r.userName }}</button>
-                    <span v-if="userSubline(r) || r.isTestAccount" class="mk-cell-subline">
-                      <span v-if="userSubline(r)" class="mk-cell-sub" :title="userSublineFull(r)">{{ userSubline(r) }}</span>
-                      <span v-if="r.isTestAccount" class="mk-badge mk-badge--sm mk-badge--test">测试</span>
-                    </span>
-                  </div>
-                </div>
+                <!-- 学习者格五页共用（2026-12-02）：姓名作为第 2 列统一 400 字重；
+                     邮箱不再占一行副文本，只进 title（重名仍可悬停核对） -->
+                <MkLearnerCell
+                  :name="r.userName"
+                  :email="r.email"
+                  :is-test-account="r.isTestAccount"
+                  :is-virtual-learner="r.isVirtualLearner"
+                  :interactive="!!r.userId"
+                  @select="openLearner(r.userId)"
+                />
               </td>
               <td v-if="!tsHiddenCols.has('status')">
                 <!-- 2026-10-27 用户「还是太多数据了，为什么放那么多」：状态列只留一枚状态徽章。
@@ -279,7 +269,7 @@
               </td>
               <td v-if="!tsHiddenCols.has('duration')">
                 <div class="ts-ia ts-ia--dur" :title="interactTitle(r)">
-                  <b v-if="r.duration" class="ts-ia__dur">{{ fmtDuration(r.duration) }}</b>
+                  <span v-if="r.duration" class="ts-ia__dur">{{ fmtDuration(r.duration) }}</span>
                   <span v-else class="mk-na">—</span>
                 </div>
               </td>
@@ -408,7 +398,7 @@ import { useSessionDrill } from './useSessionDrill'
 import { useRowMenu } from './useRowMenu'
 import { useIsNarrow } from './useIsNarrow'
 import { useListQueryState } from './learner-profile'
-import { timeAgo, isPageCacheFresh, liveRefreshSeq, markPageFetched, shortId, errMsg } from './live'
+import { timeAgo, isPageCacheFresh, liveRefreshSeq, markPageFetched, errMsg } from './live'
 import { statusText, sessionProgressTitle, taskTypeText, taskTypeTitle, sessionStatusBadgeCls as statusBadge, closureSourceText, sessionModeText, advisoryOpsTitle, advisoryOpsBadgeCls } from './statusText'
 import type { SessionProgress, OpsAdvisoryLike } from './statusText'
 import { adminTeachingSessionsApi } from '@/api/adminApi'
@@ -422,7 +412,7 @@ import MkCols from '@/components/mk/MkCols.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
-import MkCellAvatar from '@/components/mk/MkCellAvatar.vue'
+import MkLearnerCell from '@/components/mk/MkLearnerCell.vue'
 import MkKpi from '@/components/mk/MkKpi.vue'
 
 import { X } from 'lucide-vue-next'
@@ -631,10 +621,6 @@ function openLearner(userId: string) {
 /** 空态出口：教学会话由学习者在端内发起，平台侧只能去看学习者 */
 function goLearners() {
   if (router) void router.push('/admin/people')
-}
-/** 头像 tone（同 GoalConversations 判例；与全站身份色一致：虚拟=紫 / 测试=琥珀 / 真实=默认蓝） */
-function avatarTone(r: Pick<Row, 'isVirtualLearner' | 'isTestAccount'>): 'virtual' | 'test' | 'default' {
-  return r.isVirtualLearner ? 'virtual' : r.isTestAccount ? 'test' : 'default'
 }
 
 /* ===== 完成方式列（#105 读侧接入）=====
@@ -1033,14 +1019,7 @@ const statusNote = (r: Row): string => {
 /* 状态格悬停：结果由徽章承担，进度定位与结束方式在这里补全，行内不再复述。 */
 const statusTitle = (r: Row): string => [statusNote(r), progressTitle(r)].filter(Boolean).join(' · ')
 
-/* 用户格悬停：邮箱 / 用户 ID 只留一处可查，不再每行铺一条副行。 */
-const userMetaTitle = (r: Row): string | undefined => [r.email, r.userId].filter(Boolean).join(' · ') || undefined
-
-/* 用户格副行（2026-11-09 跨页一致性）：统一「姓名 + 副行（邮箱 / 截断 ID）」双行结构。
-   有邮箱显示邮箱（重名用户如两个「林见微」靠邮箱区分）；无邮箱退化为截断后的用户 ID
-   （uxcheck 这类特殊账号也能落到可读副行，不再空白）。 */
-const userSubline = (r: Row): string => (r.email ? r.email : (r.userId ? shortId(r.userId) : ''))
-const userSublineFull = (r: Row): string => r.email || r.userId || ''
+/* 用户格悬停：邮箱 / 用户 ID 只留一处可查，不再每行铺一条副行（同 MkLearnerCell）。 */
 
 /* P3（设计评审 4.3-9）：异常态（失败/收尾失败/超时）会话列副行是后端降级模板句
    「本次会话未正常结束，为你保留了基础学习记录。」——与状态徽章同事实且首屏多行同文。
@@ -1248,9 +1227,6 @@ defineExpose({ refreshNow })
   -webkit-mask-image: linear-gradient(to bottom, var(--mk-ink) 0, var(--mk-ink) calc(100% - 12px), transparent 100%);
   mask-image: linear-gradient(to bottom, var(--mk-ink) 0, var(--mk-ink) calc(100% - 12px), transparent 100%);
 }
-/* 用户格（对齐 Users.ul-user / GoalConversations.gc-user 头像判例）：头像 + 主副行 */
-.ts-user { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.ts-user .mk-cell-main { min-width: 0; flex: 1; }
 /* 筛选弹层里的字段（标签在上、控件在下；外壳 .mk-adv* 是共享原语） */
 /* 会话列副行上限 300px（原 387px 由 sub 行撑开；主行 260px 由 --mk-cell-main-max 兜底） */
 .ts-row td:first-child .mk-cell-sub { max-width: 300px; }
@@ -1267,7 +1243,7 @@ defineExpose({ refreshNow })
 .ts-ia { display: grid; gap: 2px; justify-items: start; max-width: 100%; min-width: 0; overflow: hidden; }.ts-ia > * { min-width: 0; max-width: 100%; }/* 时长格：容器别再裁主值（2026-10-21 用户「时长被截断」：td 81px / 内容盒 49px /「27 分钟」53px，
    被 overflow:hidden 切掉 4px）。.ts-ia 的 min-width:0 + overflow:hidden 本是给副行省略号用的，
    主值只有 4~6 个字，让回 max-content，auto 布局才会按字宽给这列留位 */
-.ts-ia--dur { overflow: visible; }.ts-ia--dur > .ts-ia__dur { min-width: max-content; max-width: none; white-space: nowrap; }.ts-ia__dur { font-variant-numeric: tabular-nums; font-weight: 700; }/* 可点 KPI 的选中态（2026-10-27）：与同组 gc-/oc-/lc-/mr- 同一判例，蓝只给可交互与选中 */
+.ts-ia--dur { overflow: visible; }.ts-ia--dur > .ts-ia__dur { min-width: max-content; max-width: none; white-space: nowrap; }.ts-ia__dur { font-variant-numeric: tabular-nums; font-weight: 400; }/* 可点 KPI 的选中态（2026-10-27）：与同组 gc-/oc-/lc-/mr- 同一判例，蓝只给可交互与选中 */
 .ts-kpi--on { border-color: var(--mk-blue); }
 /* 分布带已退役（2026-10-17）：原页面级 .ts-distband 与类名一并下线，状态筛选在卡头下拉；
    页面级间距仍由 .mk-page 的 --mk-stack-gap 统一供 *//* 状态徽章：固定最小宽度，筛选不同状态时列宽不跳动（"已被替代"最长 4 字）。

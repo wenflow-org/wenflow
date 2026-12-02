@@ -1,6 +1,6 @@
 <template>
   <div class="mk-page mk-page--fill">
-    <!-- 页头：页名 + 时间窗 + 导出。时间窗放这里而不是卡头，日志 / Trace 两个页签下都可见 -->
+    <!-- 页头：页名 + 时间窗 + 导出。 -->
     <AdminPageHeader title="执行日志">
       <template #actions>
         <div class="logs-window">
@@ -24,7 +24,13 @@
             </label>
           </div>
         </div>
-        <button v-if="elTab === 'logs'" type="button" class="mk-btn mk-btn--sm" :disabled="!logs.length" @click="exportJson">导出日志本页</button>
+        <button
+          type="button"
+          class="mk-btn mk-btn--sm"
+          :disabled="!logs.length"
+          title="导出当前页日志 JSON（保留当前筛选）"
+          @click="exportJson"
+        >导出</button>
       </template>
     </AdminPageHeader>
     <!-- 页级 KPI 带（2026-10-27 用户「执行日志的 kpi 设计和其他的都不一样」）：
@@ -55,30 +61,14 @@
       <MkKpi label="耗时 P99" :value="latencyP99" :title="latencyTitle" />
     </AdminKpiStrip>
 
-    <!-- 视图切换（2026-10-14 用户评审：此前贴在表格卡顶、通栏一条下划线，读起来像表格的表头）：
-         移到页面级槽位——读数带之下、明细卡之上；卡片顶部回归「筛选头 + 表头」。
-         与 Skills / Orchestrator / OpsHub / OpsAchievements 的页面级页签同形（原型 renderObserve 的
-         card > .tabs 是卡内做法，本页不再沿用）。页签 2026-10-01 由 mk-pills 胶囊迁入下划线页签 -->
-    <!-- 审核 #122：ARIA tabs 补全关联——页签有 id/aria-controls，两个页签体各有
-         role=tabpanel + aria-labelledby（方向键切换留待后续，roving 未承诺） -->
-    <div class="tabs" role="tablist" aria-label="执行日志视图切换" @keydown="onTabKeydown">
-      <button type="button" role="tab" id="el-tab-logs" :ref="(el) => setTabRef(el, 0)" aria-controls="el-panel-logs" class="tab" :aria-selected="elTab === 'logs'" :tabindex="elTab === 'logs' ? 0 : -1" @click="switchElTab('logs')">日志</button>
-      <button type="button" role="tab" id="el-tab-trace" :ref="(el) => setTabRef(el, 1)" aria-controls="el-panel-trace" class="tab" :aria-selected="elTab === 'trace'" :tabindex="elTab === 'trace' ? 0 : -1" @click="switchElTab('trace')">Trace 链路</button>
-    </div>
-
-    <!-- 单卡容器（原型 renderObserve：筛选头 + 页签体同卡）：日志 / Trace 链路（Trace 为执行日志
-         下钻视图）两个页签体共用一张卡；成本分析 2026-09-29 拆回独立页 /admin/token-cost -->
+    <!-- 单卡容器：筛选头 + 日志主表同卡。Trace 不再是顶层浏览 Tab——同一链路的全部
+         span 聚合在行详情抽屉的「调用时间线」里，点表格蓝色 Trace ID 直接落到那里。 -->
     <div class="mk-card mk-card--fill">
-      <!-- ===== Tab2: Trace 链路（嵌入 TraceWaterfall 组件；embedded 根节点 display:contents，
-           子元素直接成为本卡的 flex 子项，与日志页签体同卡）。id/role/aria-labelledby 经
-           属性透传落到组件根节点（未设 inheritAttrs:false），display:contents 不影响 aria 属性 ===== -->
-      <TraceWaterfall v-if="elTab === 'trace'" v-model:failures-only="traceFailuresOnly" embedded id="el-panel-trace" role="tabpanel" aria-labelledby="el-tab-trace" />
-
-      <!-- ===== Tab1: 日志流（默认） ===== -->
-      <!-- 卡片常驻（对齐 Users.vue：页签 + 常驻筛选头同卡，骨架/错误/空态/表格/分页都在卡片内）。
+      <!-- ===== 日志流（唯一主视图） ===== -->
+      <!-- 卡片常驻（对齐 Users.vue：常驻筛选头同卡，骨架/错误/空态/表格/分页都在卡片内）。
            旧实现把渲染条件挂在卡片外壳（v-else-if="filtered.length"），空列表时状态 pills / 搜索 /
            筛选 / 列设置 / 页码器整组消失，只剩一页没有任何筛选出口的死路空态 -->
-      <div v-if="elTab === 'logs'" id="el-panel-logs" role="tabpanel" aria-labelledby="el-tab-logs" class="exec-tabpanel">
+      <div id="el-panel-logs" class="exec-tabpanel">
       <div class="mk-card__head">
         <!-- 左侧筛选组（对齐 Users：pills + 搜索框） -->
         <div class="mk-filter">
@@ -239,7 +229,7 @@
                 <td v-if="!hiddenCols.has('agent')"><span class="mono exec-stage" :title="log.agent" role="button" tabindex="0" :aria-label="`查看 ${log.agent} 详情`" @click.stop="openSkillDrawer(log.agent)" @keydown.enter.stop.prevent="openSkillDrawer(log.agent)" @keydown.space.stop.prevent="openSkillDrawer(log.agent)">{{ log.agent }}</span></td>
                 <td v-if="!hiddenCols.has('trace')">
                   <span class="exec-tracecell">
-                    <span class="mono exec-trace" :title="log.traceId" role="button" tabindex="0" :aria-label="`查看链路 ${shortTrace(log.traceId)}`" @click.stop="showTrace(log.traceId)" @keydown.enter.stop.prevent="showTrace(log.traceId)" @keydown.space.stop.prevent="showTrace(log.traceId)">{{ shortTrace(log.traceId) }}</span>
+                    <span class="mono exec-trace" :title="log.traceId" role="button" tabindex="0" :aria-label="`打开链路 ${shortTrace(log.traceId)} 的调用时间线`" @click.stop="openTraceFor(log)" @keydown.enter.stop.prevent="openTraceFor(log)" @keydown.space.stop.prevent="openTraceFor(log)">{{ shortTrace(log.traceId) }}</span>
                     <button
                       type="button"
                       class="exec-copy-btn"
@@ -268,7 +258,7 @@
                       <span v-if="log.statusCode && log.statusCode >= 400" class="tline__http mono">HTTP {{ log.statusCode }}</span>
                       <span v-if="log.recoveredByRetry" class="tline__recovered">重试 {{ (log.attempts || 1) - 1 }} 次后成功</span>
                       <span v-if="promptOf(log)?.drift" class="tline__drift">{{ TERMS.driftRuntime }}</span>
-                      <span v-if="log.sessionId" class="tline__session mono" :class="{ 'tline__session--lead': msgBare(log) }" role="button" tabindex="0" :aria-label="`查看会话 ${log.sessionId} 链路`" @click.stop="showTrace(undefined, log.sessionId)" @keydown.enter.stop.prevent="showTrace(undefined, log.sessionId)" @keydown.space.stop.prevent="showTrace(undefined, log.sessionId)">会话 {{ shortTrace(log.sessionId) }}</span>
+                      <span v-if="log.sessionId" class="tline__session mono" :class="{ 'tline__session--lead': msgBare(log) }" role="button" tabindex="0" :aria-label="`按会话 ${log.sessionId} 筛选`" @click.stop="filterBySession(log.sessionId)" @keydown.enter.stop.prevent="filterBySession(log.sessionId)" @keydown.space.stop.prevent="filterBySession(log.sessionId)">会话 {{ shortTrace(log.sessionId) }}</span>
                     </div>
                   </div>
                 </td>
@@ -327,8 +317,8 @@
       </div>
     </div>
 
-    <!-- 右侧详情抽屉（2026-11-29 走查）：不再把输入/输出/Prompt/时间线四块塞进表格行内。
-         无遮罩、固定右侧 54vw，左侧列表位置与滚动都不动；↑/↓ 切条时右侧直接换内容。 -->
+    <!-- 右侧详情抽屉：无遮罩，左侧列表位置与滚动都不动；↑/↓ 切条时右侧直接换内容。
+         点行默认「输入与输出」，点表格蓝色 Trace ID 默认「调用时间线」并聚合整条链路。 -->
     <ExecLogDetailDrawer
       v-if="selectedLog"
       ref="detailDrawerRef"
@@ -337,10 +327,10 @@
       :prompt="promptOf(selectedLog) ?? null"
       :loading="detailLoading === selectedLog.id"
       :failed="!!detailFailed[selectedLog.id]"
+      :initial-tab="detailTab"
+      :open-seq="detailOpenSeq"
       @close="closeDetail"
       @retry="retryDetail(selectedLog.id)"
-      @trace="showTrace($event)"
-      @session="showTrace(undefined, $event)"
     />
   </div>
 </template>
@@ -350,7 +340,6 @@ import { computed, nextTick, onMounted, ref, watch, type ComponentPublicInstance
 import { Copy, Filter } from 'lucide-vue-next'
 import { useEscape } from './useEscape'
 import { useRoute, useRouter } from 'vue-router'
-import { useTablistKeyboard } from '@/composables/useTablistKeyboard'
 import { toast } from '@/utils/toast'
 import { intent, openSkillDrawer, clearInvestigation, dataSource, liveSkillStatsMap } from './store'
 import { fetchLogDetail, reloadLiveSpans, liveRefreshSeq, liveLoading, liveLogsLoading, liveLogsError, liveLogsTotal, liveLogsPage, liveLogsPageSize, liveLogStats, livePromptIndex, liveLogsFiltered, liveLogsRowsMerged, loadPromptIndex, type LogDetail, type PromptMetaRow, type SpanQuery } from './live'
@@ -364,65 +353,42 @@ import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkKpi from '@/components/mk/MkKpi.vue'
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
 import AdminKpiStrip from '@/components/admin/AdminKpiStrip.vue'
-import TraceWaterfall from './TraceWaterfall.vue'
 import ExecLogDetailDrawer from './ExecLogDetailDrawer.vue'
+type ExecDrawerTab = 'io' | 'prompt' | 'timeline'
 /* 文案单源（R6 复读单源化）：筛选项可见标签与其 aria-label 共用一份 */
 const TRACE_FIELD_LABEL = '链路 ID'
-/* shortTrace 单源自 terms.ts（2026-10-06 审核 #121）：Trace 页签（TraceWaterfall）同规则，
-   同一 traceId/sessionId 跨页签形态一致 */
+/* shortTrace 单源自 terms.ts（2026-10-06 审核 #121）：表格 Trace 列与抽屉链路瀑布同规则，
+   同一 traceId/sessionId 跨视图形态一致 */
 import { TERMS, errorCodeLabel, shortTrace } from './terms'
 import { useTableSort } from './useTableSort'
 
-/* 日志 / Trace 链路 tab（Trace 为执行日志下钻视图） */
-const EL_TABS = ['logs', 'trace'] as const
-type ElTab = (typeof EL_TABS)[number]
-const elTab = ref<ElTab>('logs')
 const route = useRoute()
 const router = useRouter()
-/* URL ↔ tab 双向同步：?tab=logs|trace|cost（深链/刷新可寻址；合并宿主页统一约定） */
+/* 成本分析 2026-09-29 已拆回独立页：旧深链 ?tab=cost 转投 /admin/token-cost；
+   其余遗留 ?tab=trace 只剥掉键，trace/session 筛选参数仍由下方 URL 同步还原。 */
 watch(
   () => route.query.tab,
   (t) => {
-    const v = typeof t === 'string' && (EL_TABS as readonly string[]).includes(t) ? (t as ElTab) : null
-    if (t === 'cost') {  // 成本分析 2026-09-29 拆回独立页：深链转投 /admin/token-cost
+    if (t === 'cost') {
       const q = { ...route.query }
       delete q.tab
       void router.replace({ path: '/admin/token-cost', query: q })
       return
     }
-    if (v && v !== elTab.value) elTab.value = v
-    else if (!v && elTab.value !== 'logs') elTab.value = 'logs'
-  },
-  { immediate: true }
-)
-/** 切 tab（同步 ?tab= URL，深链/刷新可寻址） */
-function switchElTab(t: ElTab) {
-  elTab.value = t
-  if (route.query.tab !== t) void router.replace({ query: { ...route.query, tab: t } })
-}
-/* 页签 ARIA 契约（#75）：roving tabindex + 方向键/Home/End */
-const { setTabRef, onTabKeydown } = useTablistKeyboard(EL_TABS, elTab, switchElTab)
-
-/** 切到 Trace tab 并让瀑布聚焦指定链路/会话（openTrace/openSession 深链接入） */
-function showTrace(traceId?: string, sessionId?: string) {
-  elTab.value = 'trace'
-  if (sessionId) intent.sessionId = sessionId
-  else if (traceId) intent.traceId = traceId
-  if (route.query.tab !== 'trace') void router.replace({ query: { ...route.query, tab: 'trace' } })
-}
-/* 深链：openTrace/openSession 设置 intent.traceFocus 后导航到本页 → 自动切 Trace tab */
-watch(
-  () => intent.traceFocus,
-  (focus) => {
-    if (focus) {
-      intent.traceFocus = false
-      elTab.value = 'trace'
+    if (typeof t === 'string' && t) {
+      const q = { ...route.query }
+      delete q.tab
+      void router.replace({ query: q })
     }
   },
   { immediate: true }
 )
 
 const openId = ref('')
+/** 详情抽屉打开时的默认页签：点行 = 输入输出，点 Trace ID = 调用时间线 */
+const detailTab = ref<ExecDrawerTab>('io')
+/** 每次打开/切换详情自增：同一行重复点 Trace 也能重新落到时间线 */
+const detailOpenSeq = ref(0)
 const statusFilter = ref('')
 const agentFilter = ref('')
 /* 时间档：快捷枚举（today/yesterday/week/month/all）+ 小时级自定义窗（15m/1h，排障最常用
@@ -524,12 +490,24 @@ useEscape(() => advOpen.value, () => { advOpen.value = false })
 /* 详情抽屉同样走 Esc；列表行的 ↑/↓ 与抽屉共存，不抢焦点 */
 useEscape(() => !!openId.value, closeDetail)
 
-/** 选中一条日志：右侧抽屉切换内容，左侧列表不滚动/不重排；Prompt 契约按需懒加载。 */
-function openLog(id: string) {
+/** 选中一条日志：右侧抽屉切换内容，左侧列表不滚动/不重排；Prompt 契约按需懒加载。
+ *  tab 默认输入输出；从表格蓝色 Trace ID 进入时直接落调用时间线。 */
+function openLog(id: string, tab: ExecDrawerTab = 'io') {
+  detailTab.value = tab
+  detailOpenSeq.value += 1
   openId.value = id
   if (!Object.keys(livePromptIndex.value).length) {
     void loadPromptIndex()
   }
+}
+/** 表格 Trace ID → 抽屉时间线并聚合该 Trace 下全部 span */
+function openTraceFor(log: { id: string }) {
+  openLog(log.id, 'timeline')
+}
+/** 消息列会话链接：按会话精确筛选列表（不再有独立 Trace 浏览页签） */
+function filterBySession(id: string) {
+  sessionId.value = id
+  void applyServerQuery()
 }
 function closeDetail() {
   openId.value = ''
@@ -537,7 +515,7 @@ function closeDetail() {
 
 /**
  * 抽屉焦点管理（2026-12-01 P2）：
- * - 打开时记录触发元素并聚焦 `.exec-drawer__panel`（容器 tabindex=-1）；
+ * - 打开时记录触发元素并聚焦 `.admin-drawer__panel`（容器 tabindex=-1）；
  * - 关闭（含 Esc）后焦点回到触发元素；
  * - 不做焦点陷阱：抽屉是无遮罩侧栏，列表行的 ↑/↓ 切条仍可共存。
  */
@@ -556,7 +534,7 @@ watch(openId, async (id, previousId) => {
     await nextTick()
     const root = detailDrawerRef.value?.$el
     const panel = root instanceof HTMLElement
-      ? root.querySelector<HTMLElement>('.exec-drawer__panel')
+      ? root.querySelector<HTMLElement>('.admin-drawer__panel')
       : null
     panel?.focus({ preventScroll: true })
     return
@@ -1013,8 +991,9 @@ watch(
     const sig = vals.map(queryVal).join('\u0001')
     if (sig === lastUrlSig) return
     lastUrlSig = sig
-    /* 仅回车查询三键变化：ref 已同步为 URL 值（上方赋值），此处不再触发服务端重查 */
-    if (oldVals) {
+    /* 仅回车查询三键变化：ref 已同步为 URL 值（上方赋值），此处不再触发服务端重查。
+       例外：跨页 openTrace/openSession（intent.traceFocus）必须真正重查，否则停在上一页数据。 */
+    if (oldVals && !intent.traceFocus) {
       const changed = FILTER_QUERY_KEYS.filter((_, i) => queryVal(vals[i]) !== queryVal(oldVals[i]))
       if (changed.length > 0 && changed.every((k) => INPUT_ONLY_QUERY_KEYS.has(k))) return
     }
@@ -1056,11 +1035,26 @@ watch(
 )
 
 const logs = computed(() => liveLogsFiltered.value)
-/** 失败状态跨页签同源：日志页签的 status=err 与 Trace 页签的「仅失败」是同一个开关 */
-const traceFailuresOnly = computed({
-  get: () => statusFilter.value === 'err',
-  set: (v: boolean) => { statusFilter.value = v ? 'err' : '' }
-})
+/** 跨页 openTrace 深链：筛选结果到达后，直接打开首条的调用时间线抽屉。
+ *  以前这里切的是顶层 Trace 页签；页签退役后同一动线落在抽屉时间线。 */
+watch(
+  () => [intent.traceFocus, logs.value.length] as const,
+  ([focus, count]) => {
+    if (!focus || !count) return
+    const wantedTrace = traceId.value.trim()
+    const wantedSession = sessionId.value.trim()
+    const target = wantedTrace
+      ? logs.value.find((l) => l.traceId === wantedTrace)
+      : wantedSession
+        ? logs.value.find((l) => l.sessionId === wantedSession)
+        : logs.value[0]
+    // 深链目标还没出现在当前结果里（旧页数据/查询在途）：保持 focus，等目标到达再开
+    if (!target) return
+    intent.traceFocus = false
+    openLog(target.id, 'timeline')
+  },
+  { immediate: true }
+)
 /** 首载骨架：查询在途且还没有行 */
 const skeletonVisible = computed(() => (liveLoading.value || liveLogsLoading.value) && !logs.value.length)
 /* 列表可见加载态（EG7）：已有数据时的重查（排序/筛选/翻页）此前无任何反馈，
@@ -1112,7 +1106,7 @@ watch(shown, (list) => {
 
 /* 口径与 AuditLogs 一致：时间范围非默认值也计入筛选态，空态才显示「当前筛选无日志」而非「暂无日志」 */
 const isFiltered = computed(() => !!(testFilter.value || agentFilter.value || statusFilter.value || keyword.value.trim() || traceId.value.trim() || sessionId.value.trim() || errorCategory.value || timeRangeActive.value))
-/* traceId/sessionId 服务端查询未命中时的空态提示（与 TraceWaterfall 的 wf-notice「样本截断」兜底互补：
+/* traceId/sessionId 服务端查询未命中时的空态提示（与抽屉链路瀑布的空态互补：
    此处是服务端精确查询的直接未命中）。返回裸值，展示层做 shortTrace 截断 + 完整值回显 */
 const traceMiss = computed(() => {
   if (filtered.value.length) return ''
@@ -1228,10 +1222,12 @@ const successRateTitle = computed(
 /** KPI 显示值：数字档补 %；未就绪档直接「—」（不出现「—%」这种残缺读数） */
 const successRateText = computed(() => (successRate.value === '—' ? '—' : `${successRate.value}%`))
 
-/* B3 观测深度：延迟分位（P50/P99，仅成功日志；对标 Langfuse 观测台核心指标）。
+/* B3 观测深度：延迟分位（P50/P99，全量已结束调用；对标 Langfuse 观测台核心指标）。
    M-3（2026-10-29 夜审）：与全窗口成功率并排的读数必须同窗——stats 带 latencyPercentiles
    （全窗聚合、毫秒，空窗时为 null）时优先服务端值；stats 未带该字段或字段为 null 时
-   才回退当前页样本估算，此时卡面 title 注明「按当前页样本估算」，不冒充全窗读数。 */
+   才回退当前页样本估算，此时卡面 title 注明「按当前页样本估算」，不冒充全窗读数。
+   2026-12-02：失败/超时调用的耗时正是排查上游卡顿的依据，分位不再只取成功行——
+   筛成「仅失败」时仍统计同窗口全部已结束调用，不再把 P50/P99 置空。 */
 const backendP50 = computed(() => liveStats.value?.latencyPercentiles?.p50 ?? null)
 const backendP99 = computed(() => liveStats.value?.latencyPercentiles?.p99 ?? null)
 /** 当前展示的 P50/P99 是否为当前页样本估算（决定 KPI title 的口径披露） */
@@ -1239,23 +1235,23 @@ const latencyEstimated = computed(() =>
   backendP50.value == null
   && backendP99.value == null
   && !statsPending.value
-  && logs.value.some((l) => l.status === 'ok')
+  && logs.value.some((l) => typeof l.durationMs === 'number' && l.durationMs >= 0)
 )
 const latencyTitle = computed(() => (latencyEstimated.value
-  ? '按当前页样本估算，翻页或筛选后随之变化。只读读数'
-  : '按当前筛选的整窗成功调用统计，与成功率同一窗口。只读读数'))
+  ? '按当前页样本估算，翻页或筛选后随之变化。统计全部已结束调用（含成功 / 超时 / 失败）。只读读数'
+  : '按当前筛选的整窗全部已结束调用统计（含成功 / 超时 / 失败），与成功率同一窗口。只读读数'))
 const latencyP50 = computed(() => {
   const v = backendP50.value
   if (v != null) return fmtMs(v)
   // 读数作废在途与成功率同纪律：不用上一窗口的表格样本冒充当前窗口读数（B22/F8-1）
   if (statsPending.value) return '—'
-  return percentileOf(logs.value.filter((l) => l.status === 'ok').map((l) => l.durationMs), 0.5)
+  return percentileOf(logs.value.map((l) => l.durationMs), 0.5)
 })
 const latencyP99 = computed(() => {
   const v = backendP99.value
   if (v != null) return fmtMs(v)
   if (statsPending.value) return '—'
-  return percentileOf(logs.value.filter((l) => l.status === 'ok').map((l) => l.durationMs), 0.99)
+  return percentileOf(logs.value.map((l) => l.durationMs), 0.99)
 })
 function percentileOf(durations: number[], q: number): string {
   const arr = durations.filter((d) => typeof d === 'number' && d >= 0).sort((a, b) => a - b)
@@ -1275,19 +1271,19 @@ function percentileMsOf(durations: unknown[], q: number): number | null {
 const latencyP99Ms = computed(() => {
   const st = liveStats.value
   if (st && st.latencyPercentiles?.p99 != null) return st.latencyPercentiles.p99
-  return percentileMsOf(logs.value.filter((l) => l.status === 'ok').map((l) => l.durationMs), 0.99)
+  return percentileMsOf(logs.value.map((l) => l.durationMs), 0.99)
 })
 const latencyP90Ms = computed(() => {
   const st = liveStats.value
   const backendP90 = st?.latencyPercentiles?.p90
   if (backendP90 != null) return backendP90
-  return percentileMsOf(logs.value.filter((l) => l.status === 'ok').map((l) => l.durationMs), 0.9)
+  return percentileMsOf(logs.value.map((l) => l.durationMs), 0.9)
 })
 const latencyP90 = computed(() => {
   const st = liveStats.value
   const backendP90 = st?.latencyPercentiles?.p90
   if (backendP90 != null) return fmtMs(backendP90)
-  return percentileOf(logs.value.filter((l) => l.status === 'ok').map((l) => l.durationMs), 0.9)
+  return percentileOf(logs.value.map((l) => l.durationMs), 0.9)
 })
 function latencyTone(durationMs: unknown): string {
   const d = typeof durationMs === 'number' ? durationMs : -1
@@ -1445,8 +1441,8 @@ const statusText = { ok: '成功', warn: '超时', err: '失败' } as const
 
 /* 视图切换（原型 .tabs 下划线页签）：样式 2026-10-05 CM1 收敛到全局 .tabs/.tab
    （mk-primitives.css），本页不再私持拷贝。 */
-/* 日志页签体（审核 #122 补 role=tabpanel 的容器）：display:contents 保持原布局
-   （其子元素仍是 .mk-card--fill 的 flex 子项，与嵌入态 TraceWaterfall 根节点同法） */
+/* 日志主表容器：display:contents 保持原布局
+   （其子元素仍是 .mk-card--fill 的 flex 子项） */
 .exec-tabpanel { display: contents; }
 /* display:contents 的包装器不影响布局，但**选择器仍按 DOM 结构匹配**——共享规则
    `.mk-card--fill > .mk-empty--min` 匹配不到这一层，空态会退回视口常量（实测比卡高多 47px、

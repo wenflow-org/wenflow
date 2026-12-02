@@ -1,192 +1,235 @@
 <template>
-  <aside
+  <AdminDetailDrawer
     id="exec-detail-drawer"
-    class="exec-drawer"
+    :title="log.title || log.agent"
+    :aria-label="`执行详情：${log.agent}`"
+    close-label="关闭执行详情"
+    @close="emit('close')"
   >
-    <div
-      ref="panelEl"
-      class="exec-drawer__panel"
-      tabindex="-1"
-      role="region"
-      :aria-label="`执行详情：${log.agent}`"
-    >
-      <header class="exec-drawer__head">
-        <div class="exec-drawer__heading">
-          <div class="exec-drawer__eyebrow">
-            <span class="exec-status" :class="`exec-status--${log.status}`">{{ statusLabel }}</span>
-            <span class="exec-drawer__kind">{{ kindLabel }}</span>
-            <span v-if="log.sourceEntry === 'system-canary'" class="exec-drawer__test">测试</span>
-          </div>
-          <h3 class="exec-drawer__title" :title="log.title || log.agent">{{ log.title || log.agent }}</h3>
-          <p class="exec-drawer__sub">
-            <span>{{ fmtFull(log.ts) }}</span>
-            <span aria-hidden="true">·</span>
-            <span class="mono">{{ log.agent }}</span>
-            <span aria-hidden="true">·</span>
-            <span>{{ fmtMs(log.durationMs) }}</span>
-          </p>
-        </div>
-        <button type="button" class="exec-drawer__close" aria-label="关闭执行详情" @click="emit('close')">✕</button>
-      </header>
+    <template #eyebrow>
+      <AdminStatusBadge :tone="statusTone" :label="statusLabel" dot />
+      <span class="exec-drawer__kind">{{ kindLabel }}</span>
+      <span v-if="log.sourceEntry === 'system-canary'" class="exec-drawer__test">测试</span>
+    </template>
+    <template #subtitle>
+      <span>{{ fmtFull(log.ts) }}</span>
+      <span aria-hidden="true">·</span>
+      <span class="mono">{{ log.agent }}</span>
+      <span aria-hidden="true">·</span>
+      <span>{{ fmtMs(log.durationMs) }}</span>
+    </template>
 
-      <!-- 定位信息：一条链路 / 一个会话 / 模型与错误码，先给「这是哪次调用」，再进页签读详情 -->
-      <div class="exec-drawer__facts">
-        <div v-if="log.traceId">
-          <span>Trace</span>
-          <strong class="mono">
-            <button type="button" class="mk-link" @click="emit('trace', log.traceId)">{{ shortTrace(log.traceId) }}</button>
-            <button type="button" class="mk-link exec-drawer__copy" @click="copy(log.traceId, 'trace', 'Trace ID')">{{ copiedKey === 'trace' ? '已复制' : '复制' }}</button>
-          </strong>
-        </div>
-        <div v-if="log.sessionId">
-          <span>关联会话</span>
-          <strong class="mono">
-            <button type="button" class="mk-link" @click="openSession">{{ shortTrace(log.sessionId) }}</button>
-            <button type="button" class="mk-link exec-drawer__copy" @click="copy(log.sessionId, 'session', '会话 ID')">{{ copiedKey === 'session' ? '已复制' : '复制' }}</button>
-          </strong>
-        </div>
-        <div v-if="log.model">
-          <span>模型</span>
-          <strong class="mono" :title="log.model">{{ log.model }}</strong>
-        </div>
-        <div v-if="tokenText">
-          <span>Token</span>
-          <strong class="mono">{{ tokenText }}</strong>
-        </div>
-        <div v-if="log.statusCode">
-          <span>HTTP</span>
-          <strong class="mono">{{ log.statusCode }}</strong>
-        </div>
-        <div v-if="log.errorCode">
-          <span>错误码</span>
-          <strong class="mono">{{ errorCodeLabel(log.errorCode) ?? log.errorCode }}</strong>
-        </div>
+    <!-- 事实条：先回答「这是哪次调用」，再进页签读详情 -->
+    <dl class="exec-drawer__facts">
+      <div>
+        <dt>模型</dt>
+        <dd class="mono" :title="modelText">{{ modelText }}</dd>
       </div>
-
-      <div class="exec-drawer__tabs">
-        <MkSubTabs v-model="tab" :tabs="tabs" id-base="exec-detail" />
+      <div>
+        <dt>错误码</dt>
+        <dd class="mono" :title="errorCodeText">{{ errorCodeText }}</dd>
       </div>
-
-      <div class="exec-drawer__body">
-        <!-- 1. 输入与输出：只放本次调用的 request / response，错误文本也在这里 -->
-        <section
-          v-if="tab === 'io'"
-          id="exec-detail-panel-io"
-          role="tabpanel"
-          aria-labelledby="exec-detail-tab-io"
-          class="exec-drawer__section"
-        >
-          <MkLoading v-if="loading" inline text="拉取日志详情中…" />
-          <div v-else-if="failed" class="exec-drawer__state">
-            <span>详情拉取失败，请稍后重试。</span>
-            <button type="button" class="mk-btn mk-btn--ghost mk-btn--sm" @click="emit('retry')">重试拉取</button>
-          </div>
-          <template v-else-if="detail">
-            <PayloadBlock v-if="detail.input" label="输入" :text="detail.input" />
-            <PayloadBlock v-if="detail.output" label="输出" :text="detail.output" />
-            <div v-if="showErrorStack" class="exec-drawer__error">
-              <span>错误堆栈</span>
-              <pre class="code-block">{{ errorText }}</pre>
-            </div>
-            <p v-else-if="showErrorLine" class="exec-drawer__error-line">{{ errorText }}</p>
-            <p v-if="!detail.input && !detail.output && !detail.error" class="exec-drawer__empty">无请求内容记录。</p>
-          </template>
-          <p v-else class="exec-drawer__empty">详情不可用。</p>
-        </section>
-
-        <!-- 2. Prompt / 消息：契约版本的请求消息、模型原文、抽取 JSON、归一化结果 -->
-        <section
-          v-else-if="tab === 'prompt'"
-          id="exec-detail-panel-prompt"
-          role="tabpanel"
-          aria-labelledby="exec-detail-tab-prompt"
-          class="exec-drawer__section"
-        >
-          <template v-if="prompt">
-            <div class="exec-drawer__prompt-meta mono">
-              <span>版本 v{{ prompt.version || '—' }}</span>
-              <span v-if="prompt.drift" class="exec-drawer__drift">{{ TERMS.driftRuntime }}</span>
-              <span v-if="prompt.tokens">{{ prompt.tokens }}</span>
-              <span v-if="prompt.errorCode">
-                {{ errorCodeLabel(prompt.errorCode) ?? `[${prompt.errorCode}]` }} {{ prompt.errorMessage }}
-              </span>
-            </div>
-            <PayloadBlock v-if="prompt.userPayload" label="请求消息" :text="prompt.userPayload" />
-            <PayloadBlock v-if="prompt.rawModelOutput" label="模型原文" :text="prompt.rawModelOutput" />
-            <PayloadBlock v-if="prompt.extractedJson" label="抽取 JSON" :text="prompt.extractedJson" />
-            <PayloadBlock v-if="prompt.normalizedOutput" label="归一化结果" :text="prompt.normalizedOutput" />
-            <p v-if="!hasPromptPayload" class="exec-drawer__empty">这条调用没有记录 Prompt 内容。</p>
-          </template>
-          <p v-else class="exec-drawer__empty">这条调用没有关联 Prompt 记录。</p>
-        </section>
-
-        <!-- 3. 调用时间线：逐次 provider 尝试、重试与网关合并耗时 -->
-        <section
-          v-else
-          id="exec-detail-panel-timeline"
-          role="tabpanel"
-          aria-labelledby="exec-detail-tab-timeline"
-          class="exec-drawer__section"
-        >
-          <MkLoading v-if="loading" inline text="拉取调用时间线…" />
-          <div v-else-if="failed" class="exec-drawer__state">
-            <span>调用时间线拉取失败。</span>
-            <button type="button" class="mk-btn mk-btn--ghost mk-btn--sm" @click="emit('retry')">重试拉取</button>
-          </div>
-          <template v-else-if="detail?.attempts.length">
-            <div
-              v-for="(a, i) in detail.attempts"
-              :key="i"
-              class="exec-attempt"
-              :class="{ 'exec-attempt--fail': !a.success, 'exec-attempt--retry': a.willRetry }"
-            >
-              <div class="exec-attempt__head">
-                <span class="exec-attempt__no">第 {{ a.promptAttemptNo }} 次调用 · 第 {{ a.transportAttemptNo }} 次发送</span>
-                <span class="mk-badge" :class="a.success ? 'mk-badge--ok' : 'mk-badge--bad'">{{ a.success ? '成功' : '失败' }}</span>
-                <span v-if="a.willRetry" class="exec-attempt__retry">将在 {{ a.backoffMs ?? '—' }}ms 后自动重试</span>
-                <span class="exec-attempt__dur mono">{{ fmtMs(a.durationMs) }}</span>
-              </div>
-              <div class="exec-attempt__meta mono">
-                <span :title="a.provider || ''">供应商 {{ a.provider || '未知' }}</span>
-                <span :title="a.model || ''">模型 {{ a.model || '未知' }}</span>
-                <span v-if="a.statusCode">HTTP {{ a.statusCode }}</span>
-                <span v-if="a.promptTokens != null">输入 {{ a.promptTokens }} / 输出 {{ a.completionTokens ?? 0 }}</span>
-                <span v-if="a.reasoningTokens != null" title="上游返回的思考 token（不计入可见输出）">思考 {{ a.reasoningTokens }} token</span>
-                <span v-if="a.ttftMs != null" title="TTFT（首字节）">TTFT {{ a.ttftMs }}ms</span>
-                <span v-if="a.promptCacheHitTokens" class="exec-attempt__cache" title="DeepSeek 自动前缀缓存命中">缓存 {{ a.promptCacheHitTokens }} token</span>
-                <span v-if="a.routeSource" :title="a.routeSource">路由 {{ routeSourceLabel(a.routeSource) ?? a.routeSource }}</span>
-                <span v-if="a.endpointHost" title="请求发往的上游域名">{{ a.endpointHost }}</span>
-              </div>
-              <p v-if="a.errorMessage" class="exec-attempt__err">{{ a.errorCode ? `${errorCodeLabel(a.errorCode) ?? a.errorCode} · ` : '' }}{{ a.errorMessage }}</p>
-            </div>
-          </template>
-          <div v-if="log.gatewayDurMs" class="exec-drawer__gateway">
-            <span>网关合并</span>
-            <p>同链路网关调用耗时 {{ fmtMs(log.gatewayDurMs) }}</p>
-          </div>
-          <p v-if="!detail?.attempts.length && !log.gatewayDurMs" class="exec-drawer__empty">无重试时间线记录。</p>
-        </section>
+      <div>
+        <dt>Trace ID</dt>
+        <dd class="mono exec-drawer__id" :title="log.traceId || undefined">
+          <span>{{ log.traceId ? shortTrace(log.traceId) : '—' }}</span>
+          <button
+            v-if="log.traceId"
+            type="button"
+            class="exec-drawer__copy"
+            :aria-label="`复制 Trace ID ${log.traceId}`"
+            :title="copiedKey === 'trace' ? '已复制' : '复制 Trace ID'"
+            @click="copy(log.traceId, 'trace', 'Trace ID')"
+          >
+            <Check v-if="copiedKey === 'trace'" :size="14" :stroke-width="1.75" />
+            <Copy v-else :size="14" :stroke-width="1.75" />
+          </button>
+        </dd>
       </div>
+      <div>
+        <dt>关联会话</dt>
+        <dd class="mono exec-drawer__id" :title="log.sessionId || undefined">
+          <span>{{ log.sessionId ? shortTrace(log.sessionId) : '—' }}</span>
+          <button
+            v-if="log.sessionId"
+            type="button"
+            class="exec-drawer__copy"
+            :aria-label="`复制会话 ID ${log.sessionId}`"
+            :title="copiedKey === 'session' ? '已复制' : '复制会话 ID'"
+            @click="copy(log.sessionId, 'session', '会话 ID')"
+          >
+            <Check v-if="copiedKey === 'session'" :size="14" :stroke-width="1.75" />
+            <Copy v-else :size="14" :stroke-width="1.75" />
+          </button>
+        </dd>
+      </div>
+      <div>
+        <dt>耗时</dt>
+        <dd class="num-tabular">{{ fmtMs(log.durationMs) }}</dd>
+      </div>
+      <div v-if="log.statusCode">
+        <dt>HTTP</dt>
+        <dd class="mono">{{ log.statusCode }}</dd>
+      </div>
+    </dl>
+
+    <div class="exec-drawer__tabs">
+      <MkSubTabs v-model="tab" :tabs="tabs" id-base="exec-detail" />
     </div>
-  </aside>
+
+    <div class="exec-drawer__body">
+      <!-- 1. 输入与输出：只放本次调用的 request / response，错误文本也在这里 -->
+      <section
+        v-if="tab === 'io'"
+        id="exec-detail-panel-io"
+        role="tabpanel"
+        aria-labelledby="exec-detail-tab-io"
+        class="exec-drawer__section"
+      >
+        <MkLoading v-if="loading" inline text="拉取日志详情中…" />
+        <div v-else-if="failed" class="exec-drawer__state">
+          <span>详情拉取失败，请稍后重试。</span>
+          <button type="button" class="mk-btn mk-btn--ghost mk-btn--sm" @click="emit('retry')">重试拉取</button>
+        </div>
+        <template v-else-if="detail">
+          <PayloadBlock v-if="detail.input" label="输入" :text="detail.input" />
+          <PayloadBlock v-if="detail.output" label="输出" :text="detail.output" />
+          <div v-if="showErrorStack" class="exec-drawer__error">
+            <span>错误堆栈</span>
+            <pre class="code-block">{{ errorText }}</pre>
+          </div>
+          <p v-else-if="showErrorLine" class="exec-drawer__error-line">{{ errorText }}</p>
+          <p v-if="!detail.input && !detail.output && !detail.error" class="exec-drawer__empty">无请求内容记录。</p>
+        </template>
+        <p v-else class="exec-drawer__empty">详情不可用。</p>
+      </section>
+
+      <!-- 2. Prompt / 消息：契约版本的请求消息、模型原文、抽取 JSON、归一化结果 -->
+      <section
+        v-else-if="tab === 'prompt'"
+        id="exec-detail-panel-prompt"
+        role="tabpanel"
+        aria-labelledby="exec-detail-tab-prompt"
+        class="exec-drawer__section"
+      >
+        <template v-if="prompt">
+          <div class="exec-drawer__prompt-meta mono">
+            <span>版本 v{{ prompt.version || '—' }}</span>
+            <span v-if="prompt.drift" class="exec-drawer__drift">{{ TERMS.driftRuntime }}</span>
+            <span v-if="prompt.tokens">{{ prompt.tokens }}</span>
+            <span v-if="prompt.errorCode">
+              {{ errorCodeLabel(prompt.errorCode) ?? `[${prompt.errorCode}]` }} {{ prompt.errorMessage }}
+            </span>
+          </div>
+          <PayloadBlock v-if="prompt.userPayload" label="请求消息" :text="prompt.userPayload" />
+          <PayloadBlock v-if="prompt.rawModelOutput" label="模型原文" :text="prompt.rawModelOutput" />
+          <PayloadBlock v-if="prompt.extractedJson" label="抽取 JSON" :text="prompt.extractedJson" />
+          <PayloadBlock v-if="prompt.normalizedOutput" label="归一化结果" :text="prompt.normalizedOutput" />
+          <p v-if="!hasPromptPayload" class="exec-drawer__empty">这条调用没有记录 Prompt 内容。</p>
+        </template>
+        <p v-else class="exec-drawer__empty">这条调用没有关联 Prompt 记录。</p>
+      </section>
+
+      <!-- 3. 调用时间线：同 Trace 全部 span 的瀑布 + 本次调用的逐次 provider 尝试 -->
+      <section
+        v-else
+        id="exec-detail-panel-timeline"
+        role="tabpanel"
+        aria-labelledby="exec-detail-tab-timeline"
+        class="exec-drawer__section"
+      >
+        <TraceChain
+          v-if="log.traceId"
+          :trace-id="log.traceId"
+          :current-span-id="log.id"
+          :current-log="log"
+          @loaded="chainSpanCount = $event"
+        />
+        <MkLoading v-if="loading" inline text="拉取调用时间线…" />
+        <div v-else-if="failed" class="exec-drawer__state">
+          <span>调用时间线拉取失败。</span>
+          <button type="button" class="mk-btn mk-btn--ghost mk-btn--sm" @click="emit('retry')">重试拉取</button>
+        </div>
+        <template v-else-if="detail?.attempts.length">
+          <div class="exec-drawer__label-row">
+            <span class="exec-drawer__label">本次调用尝试</span>
+          </div>
+          <div
+            v-for="(a, i) in detail.attempts"
+            :key="i"
+            class="exec-attempt"
+            :class="{ 'exec-attempt--fail': !a.success, 'exec-attempt--retry': a.willRetry }"
+          >
+            <div class="exec-attempt__head">
+              <span class="exec-attempt__no">第 {{ a.promptAttemptNo }} 次调用 · 第 {{ a.transportAttemptNo }} 次发送</span>
+              <span class="mk-badge" :class="a.success ? 'mk-badge--ok' : 'mk-badge--bad'">{{ a.success ? '成功' : '失败' }}</span>
+              <span v-if="a.willRetry" class="exec-attempt__retry">将在 {{ a.backoffMs ?? '—' }}ms 后自动重试</span>
+              <span class="exec-attempt__dur mono">{{ fmtMs(a.durationMs) }}</span>
+            </div>
+            <div class="exec-attempt__meta mono">
+              <span :title="a.provider || ''">供应商 {{ a.provider || '未知' }}</span>
+              <span :title="a.model || ''">模型 {{ a.model || '未知' }}</span>
+              <span v-if="a.statusCode">HTTP {{ a.statusCode }}</span>
+              <span v-if="a.promptTokens != null">输入 {{ a.promptTokens }} / 输出 {{ a.completionTokens ?? 0 }}</span>
+              <span v-if="a.reasoningTokens != null" title="上游返回的思考 token（不计入可见输出）">思考 {{ a.reasoningTokens }} token</span>
+              <span v-if="a.ttftMs != null" title="TTFT（首字节）">TTFT {{ a.ttftMs }}ms</span>
+              <span v-if="a.promptCacheHitTokens" class="exec-attempt__cache" title="DeepSeek 自动前缀缓存命中">缓存 {{ a.promptCacheHitTokens }} token</span>
+              <span v-if="a.routeSource" :title="a.routeSource">路由 {{ routeSourceLabel(a.routeSource) ?? a.routeSource }}</span>
+              <span v-if="a.endpointHost" title="请求发往的上游域名">{{ a.endpointHost }}</span>
+            </div>
+            <p v-if="a.errorMessage" class="exec-attempt__err">{{ a.errorCode ? `${errorCodeLabel(a.errorCode) ?? a.errorCode} · ` : '' }}{{ a.errorMessage }}</p>
+          </div>
+        </template>
+        <div v-if="log.gatewayDurMs" class="exec-drawer__gateway">
+          <span>网关合并</span>
+          <p>同链路网关调用耗时 {{ fmtMs(log.gatewayDurMs) }}</p>
+        </div>
+        <p v-if="!detail?.attempts.length && !log.gatewayDurMs" class="exec-drawer__empty">
+          {{ log.traceId ? '本次调用没有重试记录，链路瀑布见上。' : '无重试时间线记录。' }}
+        </p>
+      </section>
+    </div>
+
+    <template #footer>
+      <button
+        v-if="log.traceId && tab !== 'timeline'"
+        type="button"
+        class="mk-btn mk-btn--ghost mk-btn--sm"
+        @click="tab = 'timeline'"
+      >{{ chainSpanCount > 1 ? `调用时间线（${chainSpanCount} span）` : '调用时间线' }}</button>
+      <button
+        v-if="log.traceId"
+        type="button"
+        class="mk-btn mk-btn--ghost mk-btn--sm"
+        @click="copy(log.traceId, 'footer', 'Trace ID')"
+      >{{ copiedKey === 'footer' ? '已复制 Trace ID' : '复制 Trace ID' }}</button>
+      <button type="button" class="mk-btn mk-btn--ghost mk-btn--sm" @click="emit('close')">关闭</button>
+    </template>
+  </AdminDetailDrawer>
 </template>
 
 <script setup lang="ts">
 /**
- * 执行日志右侧详情抽屉（2026-11-29 走查）：
- * - 行内展开会把十几行日志顶出视野；改成无遮罩右侧栏，列表位置不动；
- * - 三个页签把「输入输出 / Prompt / 调用时间线」拆开，一屏只读一件事；
- * - 负载统一走 PayloadBlock（自动解包 __slim，head 正常换行）。
+ * 执行日志右侧详情抽屉（2026-12-02 对齐审计抽屉母版）：
+ * - 头部/事实条/底栏与审计日志同一套 AdminDetailDrawer + AdminStatusBadge；
+ * - 「调用时间线」内聚合同 Trace 全部 span（TraceChain 瀑布），再列本次调用的 provider 尝试；
+ * - 点表格蓝色 Trace ID 打开本抽屉并直接落在这条时间线上。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { Check, Copy } from 'lucide-vue-next'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkSubTabs from '@/components/mk/MkSubTabs.vue'
+import AdminDetailDrawer from '@/components/admin/AdminDetailDrawer.vue'
+import AdminStatusBadge from '@/components/admin/AdminStatusBadge.vue'
 import type { TraceSpan } from './store'
 import type { LogDetail, PromptMetaRow } from './live'
 import { errorCodeLabel, routeSourceLabel, shortTrace, TERMS } from './terms'
 import { copyText } from './clipboard'
 import { toast } from '@/utils/toast'
 import PayloadBlock from './PayloadBlock.vue'
+import TraceChain from './TraceChain.vue'
+
+type ExecDrawerTab = 'io' | 'prompt' | 'timeline'
 
 const props = defineProps<{
   log: TraceSpan
@@ -194,26 +237,37 @@ const props = defineProps<{
   prompt?: PromptMetaRow | null
   loading?: boolean
   failed?: boolean
+  /** 打开时默认页签：点行 = io，点 Trace ID = timeline */
+  initialTab?: ExecDrawerTab
+  /** 每次打开/切换详情时自增，用于同一行再次点击也能重置到指定页签 */
+  openSeq?: number
 }>()
 
 const emit = defineEmits<{
   close: []
   retry: []
-  trace: [traceId: string]
-  session: [sessionId: string]
 }>()
 
-const tab = ref<string>('io')
+const tab = ref<ExecDrawerTab>(props.initialTab ?? 'io')
 const copiedKey = ref('')
-const panelEl = ref<HTMLElement | null>(null)
+const chainSpanCount = ref(0)
 let copyTimer: ReturnType<typeof setTimeout> | null = null
-let previousFocus: HTMLElement | null = null
 
-onMounted(() => {
-  previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
-  panelEl.value?.focus({ preventScroll: true })
+watch(
+  () => [props.openSeq, props.initialTab, props.log.id],
+  () => {
+    tab.value = props.initialTab ?? 'io'
+    chainSpanCount.value = 0
+    copiedKey.value = ''
+  },
+  { immediate: true }
+)
+
+const statusTone = computed<'success' | 'warning' | 'danger'>(() => {
+  if (props.log.status === 'err') return 'danger'
+  if (props.log.status === 'warn') return 'warning'
+  return 'success'
 })
-
 const statusLabel = computed(() => {
   if (props.log.status === 'err') return '失败'
   if (props.log.status === 'warn') return '超时'
@@ -225,11 +279,10 @@ const kindLabel = computed(() => {
   if (props.log.execLayer === 'api-gateway') return '网关'
   return '调用'
 })
-const tokenText = computed(() => {
-  if (props.log.promptTokens != null || props.log.completionTokens != null) {
-    return `输入 ${props.log.promptTokens ?? 0} · 输出 ${props.log.completionTokens ?? 0}`
-  }
-  return props.prompt?.tokens || ''
+const modelText = computed(() => props.log.model || '—')
+const errorCodeText = computed(() => {
+  if (!props.log.errorCode) return '—'
+  return errorCodeLabel(props.log.errorCode) ?? props.log.errorCode
 })
 const hasPromptPayload = computed(() => Boolean(
   props.prompt?.userPayload
@@ -250,7 +303,7 @@ const showErrorLine = computed(() => !!errorText.value && !showErrorStack.value 
 const tabs = computed(() => [
   { key: 'io', label: '输入与输出' },
   { key: 'prompt', label: 'Prompt / 消息' },
-  { key: 'timeline', label: '调用时间线', count: props.detail?.attempts.length || undefined }
+  { key: 'timeline', label: '调用时间线', count: chainSpanCount.value || props.detail?.attempts.length || undefined }
 ])
 
 function fmtMs(ms: number): string {
@@ -264,10 +317,6 @@ function fmtFull(ts?: number): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
 }
 
-function openSession() {
-  if (props.log.sessionId) emit('session', props.log.sessionId)
-}
-
 async function copy(value: string | null | undefined, key: string, label: string) {
   const ok = await copyText(String(value ?? ''))
   if (!ok) {
@@ -278,55 +327,9 @@ async function copy(value: string | null | undefined, key: string, label: string
   if (copyTimer) clearTimeout(copyTimer)
   copyTimer = setTimeout(() => { copiedKey.value = '' }, 1600)
 }
-
-onBeforeUnmount(() => {
-  if (copyTimer) clearTimeout(copyTimer)
-  if (previousFocus && document.contains(previousFocus)) {
-    previousFocus.focus({ preventScroll: true })
-  }
-  previousFocus = null
-})
 </script>
 
 <style scoped>
-/* 无遮罩右侧栏：容器只负责定位，pointer-events 放空，左侧列表仍可点/滚 */
-.exec-drawer {
-  position: fixed;
-  inset: 0;
-  z-index: var(--mk-z-drawer);
-  display: flex;
-  justify-content: flex-end;
-  padding: 12px;
-  pointer-events: none;
-}
-.exec-drawer__panel {
-  pointer-events: auto;
-  width: clamp(560px, 54vw, 1040px);
-  max-width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  overflow: hidden;
-  background: var(--mk-surface);
-  border-radius: var(--mk-radius-xl);
-  box-shadow: var(--mk-shadow-drawer);
-  animation: exec-drawer-in var(--mk-dur) var(--mk-ease-out);
-}
-@keyframes exec-drawer-in {
-  from { transform: translateX(28px); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-.exec-drawer__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 18px 12px;
-  border-bottom: 1px solid var(--mk-line);
-}
-.exec-drawer__heading { min-width: 0; display: grid; gap: 4px; }
-.exec-drawer__eyebrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .exec-drawer__kind,
 .exec-drawer__test {
   font-size: var(--mk-fs-micro);
@@ -338,68 +341,42 @@ onBeforeUnmount(() => {
   border-radius: var(--mk-radius-sm);
   background: var(--mk-surface-3);
 }
-.exec-drawer__title {
-  margin: 0;
-  font-size: var(--mk-fs-emphasis);
-  font-weight: 700;
-  color: var(--mk-ink);
-  overflow-wrap: anywhere;
-}
-.exec-drawer__sub {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-faint);
-}
-.exec-drawer__close {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: var(--mk-radius-sm);
-  background: var(--mk-drawer-close-bg);
-  color: var(--mk-muted);
-  cursor: pointer;
-  font-size: var(--mk-fs-emphasis);
-  line-height: 1;
-}
-.exec-drawer__close:hover { background: var(--mk-drawer-close-hover-bg); color: var(--mk-ink); }
-
 .exec-drawer__facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 22px;
-  padding: 10px 18px;
-  border-bottom: 1px solid var(--mk-line);
-  background: var(--mk-surface-2);
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 10px 14px;
 }
-.exec-drawer__facts > div { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.exec-drawer__facts span { font-size: var(--mk-fs-micro); color: var(--mk-faint); white-space: nowrap; }
-.exec-drawer__facts strong {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  font-size: var(--mk-fs-micro);
+.exec-drawer__facts div { display: grid; gap: 2px; min-width: 0; }
+.exec-drawer__facts dt { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.exec-drawer__facts dd {
+  margin: 0;
+  font-size: var(--mk-fs-body);
   font-weight: 600;
   color: var(--mk-ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.exec-drawer__copy { font-size: var(--mk-fs-micro); white-space: nowrap; }
-.exec-drawer__tabs { padding: 0 18px; }
-.exec-drawer__body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 14px 18px 22px;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
+.exec-drawer__id { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.exec-drawer__id > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exec-drawer__copy {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--mk-radius-sm);
+  background: transparent;
+  color: var(--mk-muted);
+  cursor: pointer;
 }
+.exec-drawer__copy:hover { background: var(--mk-surface-3); color: var(--mk-ink); }
+.exec-drawer__tabs { padding: 0; }
+.exec-drawer__body { display: grid; gap: 12px; align-content: start; }
 .exec-drawer__section { display: grid; gap: 12px; align-content: start; }
 .exec-drawer__state {
   display: flex;
@@ -435,6 +412,13 @@ onBeforeUnmount(() => {
   color: var(--mk-faint);
 }
 .exec-drawer__drift { color: var(--mk-amber); font-weight: 700; }
+.exec-drawer__label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.exec-drawer__label {
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--mk-faint);
+}
 
 .exec-attempt {
   display: grid;
@@ -457,16 +441,4 @@ onBeforeUnmount(() => {
 .exec-drawer__gateway { display: grid; gap: 4px; }
 .exec-drawer__gateway > span { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-faint); }
 .exec-drawer__gateway p { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-
-/* 窄屏：50% 分栏会把左列表压到不可用，直接满宽（仍是同一抽屉，不另做一套） */
-@media (max-width: 1100px) {
-  .exec-drawer { padding: 0; }
-  .exec-drawer__panel { width: 100%; border-radius: 0; }
-}
-@media (max-width: 720px) {
-  .exec-drawer__head { padding: 14px 14px 10px; }
-  .exec-drawer__facts { padding: 8px 14px; }
-  .exec-drawer__tabs { padding: 0 14px; }
-  .exec-drawer__body { padding: 12px 14px 18px; }
-}
 </style>

@@ -133,6 +133,22 @@ describe('执行日志缓存读路径（2026-10-04 性能批四段）', () => {
     expect(res2.body.data.logs[0].id).toBe('log-1')
   })
 
+  it('状态筛选只收窄列表：耗时窄列查询剔除 success/timeout 子句（失败态 P50/P99 不清空）', async () => {
+    findMany.mockResolvedValue([makeRow('log-fail')] as any)
+    await run(getRouteHandler(platformRouter, '/agents/logs', 'get'), {
+      query: { timeRange: 'week', status: 'failed' },
+    })
+
+    const durationCall = findMany.mock.calls.find(([args]: any[]) => {
+      const keys = Object.keys(args?.select ?? {})
+      return keys.length === 1 && keys[0] === 'durationMs'
+    })
+    expect(durationCall).toBeTruthy()
+    const where = durationCall![0].where
+    expect(where.success).toBeUndefined()
+    expect(where.AND).toEqual([{ NOT: { agentId: 'path-agent' } }, { sourceEntry: { not: 'system-canary' } }])
+  })
+
   it('过期但有旧值：SWR 立即返回旧值（不等重算），重算落地后下一次命中新值', async () => {
     findMany.mockResolvedValue([makeRow('log-old')] as any)
     await run(getRouteHandler(platformRouter, '/agents/logs', 'get'), { query: { ...WARM_SHAPE_QUERY } })

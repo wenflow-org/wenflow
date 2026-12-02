@@ -64,7 +64,11 @@ export interface KcGraphLike {
 }
 export interface KcAnnotationLike {
   kcGraph?: KcGraphLike | null;
-  conceptKcs?: Array<{ conceptId?: unknown; kcs?: Array<{ kcId?: unknown; name?: unknown; taxonomy?: unknown }> }>;
+  conceptKcs?: Array<{
+    conceptId?: unknown;
+    kcs?: Array<{ kcId?: unknown; name?: unknown; taxonomy?: unknown; prerequisiteKCs?: unknown[] }>;
+  }>;
+  taskKcLinks?: Array<{ taskKey?: unknown; linkedKCs?: unknown[] }>;
   [key: string]: unknown;
 }
 export interface CognitiveCoreLike {
@@ -118,6 +122,10 @@ export interface ConceptGraphDeps {
    * 可选依赖：缺省时不清边（旧测试 fake 零改动）；生产 defaultDeps 已实现。
    */
   deletePathEdges?(userId: string, pathId: string): Promise<number>;
+  /**
+   * 清掉该路径此前预登记的 `kc:<pathId>:*` 别名，防止重跑/重排后旧 kcId 残留。
+   */
+  deletePathAliases?(userId: string, pathId: string): Promise<number>;
 }
 
 const defaultDeps: ConceptGraphDeps = {
@@ -176,6 +184,16 @@ const defaultDeps: ConceptGraphDeps = {
   deletePathEdges: async (userId, pathId) => {
     const deleted = await prisma.concept_edges.deleteMany({
       where: { userId, pathId, scope: SCOPE_PATH },
+    });
+    return deleted.count;
+  },
+  deletePathAliases: async (userId, pathId) => {
+    const deleteMany = (prisma as unknown as {
+      concept_aliases?: { deleteMany?: (args: unknown) => Promise<{ count: number }> };
+    })?.concept_aliases?.deleteMany;
+    if (typeof deleteMany !== 'function') return 0;
+    const deleted = await deleteMany({
+      where: { userId, aliasNorm: { startsWith: `kc:${pathId}:` } },
     });
     return deleted.count;
   },
@@ -313,8 +331,57 @@ export class ConceptGraphService {
     if (this.deps.deletePathEdges) {
       await this.deps.deletePathEdges(userId, pathId);
     }
+    if (this.deps.deletePathAliases) {
+      await this.deps.deletePathAliases(userId, pathId);
+    }
 
     const conceptKcs = Array.isArray(kcAnnotation.conceptKcs) ? kcAnnotation.conceptKcs! : [];
+
+    // 活跃 KC 闭包（2026-12-02）：当 taskKcLinks 非空时，只物化被任务引用或其上游前置闭包内的 KC，
+    // 防止未关联任务的孤岛 KC 混入图谱造成“图谱多出路径没有的节点”。
+    const taskKcLinks = Array.isArray((kcAnnotation as { taskKcLinks?: unknown[] }).taskKcLinks)
+      ? ((kcAnnotation as { taskKcLinks?: Array<{ linkedKCs?: unknown[] }> }).taskKcLinks ?? [])
+      : [];
+    const linkedSeeds = new Set<string>();
+    for (const link of taskKcLinks) {
+      for (const id of Array.isArray(link?.linkedKCs) ? link.linkedKCs : []) {
+        const s = str(id);
+        if (s) linkedSeeds.add(s);
+      }
+    }
+    let activeKcIds: Set<string> | null = null;
+    if (linkedSeeds.size > 0) {
+      const prereqMap = new Map<string, string[]>();
+      for (const item of conceptKcs) {
+        for (const kc of Array.isArray(item?.kcs) ? item.kcs! : []) {
+          const id = str(kc?.kcId);
+          if (!id) continue;
+          const prereqs = Array.isArray((kc as { prerequisiteKCs?: unknown[] }).prerequisiteKCs)
+            ? (kc as { prerequisiteKCs?: unknown[] }).prerequisiteKCs!.map(str).filter(Boolean)
+            : [];
+          prereqMap.set(id, prereqs);
+        }
+      }
+      for (const edge of Array.isArray(kcAnnotation.kcGraph?.edges) ? kcAnnotation.kcGraph!.edges! : []) {
+        const from = str(edge?.from);
+        const to = str(edge?.to);
+        if (from && to) {
+          const list = prereqMap.get(to) ?? [];
+          if (!list.includes(from)) list.push(from);
+          prereqMap.set(to, list);
+        }
+      }
+      activeKcIds = new Set<string>();
+      const queue = [...linkedSeeds];
+      while (queue.length > 0) {
+        const cur = queue.pop()!;
+        if (activeKcIds.has(cur)) continue;
+        activeKcIds.add(cur);
+        for (const pre of prereqMap.get(cur) ?? []) {
+          if (!activeKcIds.has(pre)) queue.push(pre);
+        }
+      }
+    }
 
     const nodes = Array.isArray(kcAnnotation.kcGraph?.nodes) ? kcAnnotation.kcGraph!.nodes! : [];
     const nameByKcId = new Map<string, string>();
@@ -426,12 +493,13 @@ export class ConceptGraphService {
       const parent = await resolveCached(parentName, 'concept');
       if (!parent) { result.skipped += 1; continue; }
       for (const kc of Array.isArray(item?.kcs) ? item.kcs! : []) {
+        const kcId = str(kc?.kcId);
+        if (activeKcIds && kcId && !activeKcIds.has(kcId)) continue;
         const childName = str(kc?.name);
         if (!childName) continue;
         const child = await resolveCached(childName, 'kc');
         if (!child) { result.skipped += 1; continue; }
         // #94：计划侧先登记 kcId 稳定键，痕迹侧按同一锚键解析（best-effort，不影响边物化）
-        const kcId = str(kc?.kcId);
         if (kcId && this.deps.registerKcAnchor) {
           try {
             await this.deps.registerKcAnchor({ userId, pathId, kcId, conceptId: child });
@@ -563,7 +631,8 @@ export class ConceptGraphService {
     }
     const edges = [...edgeByKey.values()];
 
-    // 路径收敛：有 pathId 时只保留"这条路径的概念"（边两端 + 首次出现于该路径）
+    // 路径收敛：有 pathId 且存在有效边时，严格只保留当前路径有效边的端点（避免重跑残留节点）；
+    // 仅当该路径完全无边时回退到 originPathId。
     let concepts = allConcepts;
     if (options.pathId) {
       const inPath = new Set<string>();
@@ -571,7 +640,9 @@ export class ConceptGraphService {
         inPath.add(edge.fromConceptId);
         inPath.add(edge.toConceptId);
       }
-      concepts = allConcepts.filter((c) => inPath.has(c.id) || c.originPathId === options.pathId);
+      concepts = inPath.size > 0
+        ? allConcepts.filter((c) => inPath.has(c.id))
+        : allConcepts.filter((c) => c.originPathId === options.pathId);
     }
 
     const masteryByConcept = new Map(masteryRows.map((row) => [row.conceptId, row]));

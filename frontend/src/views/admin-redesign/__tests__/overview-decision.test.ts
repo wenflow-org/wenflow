@@ -1,0 +1,106 @@
+/**
+ * 总览 · 面向决策者的信息设计（2026-12-02）
+ *
+ * 锁三件容易被改回去的事：
+ *  1) Top 5 的失败率必须显性（41/48 = 85% 与 0 失败行扫读可区分）；
+ *  2) 待处理事项最多 3 条（失败 / 运行健康 / 总结质量），不再逐 Skill 展开成五行；
+ *  3) 告警档位用整行左侧红/琥珀边框表达。
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushPromises, mount } from '@vue/test-utils';
+import { nextTick } from 'vue';
+import Overview from '../Overview.vue';
+import { liveOverviewFull } from '../live';
+
+const { apiObject } = vi.hoisted(() => ({
+  apiObject: () =>
+    new Proxy({} as Record<string, unknown>, {
+      get: (target, prop) => {
+        if (typeof prop !== 'string' || prop === 'then') return undefined;
+        if (Object.prototype.hasOwnProperty.call(target, prop)) return target[prop];
+        return vi.fn(async () => ({ data: {} }));
+      }
+    })
+}));
+
+vi.mock('@/api/adminApi', () => ({
+  adminDashboardApi: apiObject(),
+  adminHealthCenterApi: apiObject(),
+  adminMemoryReviewApi: apiObject(),
+  adminTeachingSessionsApi: apiObject(),
+  adminSkillsApi: apiObject(),
+  adminUsersApi: apiObject(),
+  adminLearnerModelsApi: apiObject(),
+  adminMemoryTracesApi: apiObject(),
+  adminVirtualLearnersApi: apiObject(),
+  adminApiConfigApi: apiObject(),
+  adminAgentsApi: apiObject(),
+  adminPromptOpsApi: apiObject(),
+  adminAgentTopologyApi: apiObject(),
+  adminPlatformSettingsApi: apiObject(),
+  adminAnnouncementsApi: apiObject(),
+  adminGoalConversationsApi: apiObject(),
+  adminRuntimeDefinitionsApi: apiObject()
+}));
+
+async function mountOverview() {
+  liveOverviewFull.value = null;
+  const wrapper = mount(Overview);
+  await flushPromises();
+  await nextTick();
+  await flushPromises();
+  return wrapper;
+}
+
+describe('总览 · 决策信息设计（2026-12-02）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('Top 5 失败率显性：41/48 显示 85.4% 并进入高危档；0 失败显示 0%', async () => {
+    const w = await mountOverview();
+    const base = liveOverviewFull.value!;
+    liveOverviewFull.value = {
+      ...base,
+      topSkills: [
+        { agentId: 'skill:profile-learning-predict', calls: 48, failed: 41 },
+        { agentId: 'skill:teaching-turn', calls: 100, failed: 0 },
+      ],
+    };
+    await nextTick();
+
+    const rows = w.findAll('.rankrow--link');
+    expect(rows[0].find('.rankrow__rate').text()).toBe('85.4%');
+    expect(rows[0].find('.rankrow__rate').classes()).toContain('rankrow__rate--severe');
+    expect(rows[0].find('.rankrow__failed').classes()).toContain('rankrow__failed--hot');
+    expect(rows[1].find('.rankrow__rate').text()).toBe('0%');
+    expect(rows[1].find('.rankrow__rate').classes()).toContain('rankrow__rate--zero');
+    w.unmount();
+  });
+
+  it('待处理事项最多 3 条，失败/总结合并，且按档位挂整行左边框', async () => {
+    const w = await mountOverview();
+    const base = liveOverviewFull.value!;
+    liveOverviewFull.value = {
+      ...base,
+      usage: { ...base.usage, failed7d: 8 },
+      actions: [
+        { text: 'goal-conversation 近 7 天失败 6 次', link: '', tone: 'bad', agentId: 'goal-conversation' },
+        { text: 'path-planning 近 7 天失败 2 次', link: '', tone: 'bad', agentId: 'path-planning' },
+      ],
+      wrapup: { ...base.wrapup, sampleSize: 5, summaryFallback: 2 },
+    };
+    await nextTick();
+
+    const todos = w.findAll('.rankrow--todo');
+    expect(todos.length).toBeLessThanOrEqual(3);
+    // 两个 Skill 失败 + 7 天失败汇成「失败排查」一条（不再一个 Skill 一行）
+    expect(todos[0].text()).toContain('近 7 天 8 次');
+    expect(todos[0].classes().some((c) => c === 'rankrow--todo--bad' || c === 'rankrow--todo--warn')).toBe(true);
+    // 总结质量仍是独立一条，动作落到教学会话
+    const wrap = todos.find((t) => t.text().includes('课后总结'));
+    expect(wrap).toBeTruthy();
+    expect(wrap!.text()).toContain('教学会话');
+    w.unmount();
+  });
+});

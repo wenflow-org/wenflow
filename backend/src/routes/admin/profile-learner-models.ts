@@ -3,7 +3,7 @@ import express from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { learnerSnapshotRefreshService } from '../../services/learner/LearnerSnapshotRefreshService';
 import { predictionCalibrationService } from '../../services/learner/PredictionCalibrationService';
-import { findCalibrationEvidence, findDisplayPathFallback, findPathHistory } from '../../services/admin/profile-learner-models.repo';
+import { findCalibrationEvidence, findDisplayPathFallback, findPathHistory, findSubtaskTitlesByIds } from '../../services/admin/profile-learner-models.repo';
 import { profileAggregator } from '../../agents/profile-learner-model-agent/profile-aggregator';
 import learningStateService from '../../services/learning/learning-state.service';
 import { dayKeyOf } from '../../services/time/day-boundary';
@@ -367,6 +367,14 @@ router.get('/:userId/predictions', async (req, res) => {
     const stats = await predictionCalibrationService.empiricalStats(req.params.userId);
     // 最近预测记录（含回写结果），供前端展示"预测 vs 实际"
     const recentRows = await predictionCalibrationService.listRecentRecords(req.params.userId, 10);
+    /* 2026-12-02：明细行此前只下发内部 taskId，界面被迫贴原始 ID（st_179450566…）。
+       这里按 taskId 一次联表补可读课名；任务已删/历史记录缺失时前端回落短 ID。 */
+    const recentTaskIds = [...new Set(recentRows.map((r) => r.taskId).filter((id): id is string => !!id))];
+    const taskTitleById = new Map<string, string>();
+    if (recentTaskIds.length > 0) {
+      const taskRows = await findSubtaskTitlesByIds(recentTaskIds);
+      for (const task of taskRows) taskTitleById.set(task.id, task.title);
+    }
 
     return res.json({
       success: true,
@@ -375,6 +383,7 @@ router.get('/:userId/predictions', async (req, res) => {
         recent: recentRows.map((r) => ({
           id: r.id,
           taskId: r.taskId,
+          taskTitle: (r.taskId && taskTitleById.get(r.taskId)) || null,
           stallRisk: r.stallRisk,
           predictedTone: r.predictedTone,
           suggestedDepth: r.suggestedDepth,

@@ -61,6 +61,7 @@ import {
   composeWelcome,
   computeEffectiveDurationMinutes,
   computeSessionEvidence,
+  hasLearnerTurn,
 } from './teaching-session-views';
 import { generateOpening } from './teaching-turn-engine';
 import { buildLessonContract, type LessonContract, type LessonReport } from './lesson-contract';
@@ -718,7 +719,9 @@ export async function endSession(
   const leaseGuard = new FinalizationLeaseGuard(sessionId, operationId, leaseOwner);
   leaseGuard.start();
   try {
-  const durationMinutes = computeEffectiveDurationMinutes(session);
+  // 无学生回合（空会话/只有开场白/超时收束）= 没有学习证据：写 0，避免学习台/成就按
+  // 「当日时长 > 0」把它算成学习日（2026-12-02 连续记录修复）。
+  const durationMinutes = hasLearnerTurn(session) ? computeEffectiveDurationMinutes(session) : 0;
   const sessionArtifacts = {
     ...parseSessionArtifacts(session.teachingState),
     endReason,

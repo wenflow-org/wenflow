@@ -230,15 +230,30 @@ async function main(): Promise<void> {
           sessionId: { in: Array.from(predictionBySession.keys()) },
           occurredAt: { gte: since },
         },
-        select: { sessionId: true, payload: true },
+        select: { sessionId: true, payload: true, sourceType: true, eventId: true },
       });
 
   const pairs: CalibrationPair[] = [];
   let evidenceRows = 0;
+  let excludedNonReview = 0;
   let unpredicted = 0;
   for (const row of evidence) {
-    evidenceRows += 1;
     const payload = asRecord(row.payload);
+    const mode = typeof payload?.mode === 'string' ? payload.mode : '';
+    const sourceTag = typeof row.sourceType === 'string' ? row.sourceType : '';
+    const eventId = typeof row.eventId === 'string' ? row.eventId : '';
+    if (
+      sourceTag === 'retention-probe'
+      || sourceTag === 'simulation-recall'
+      || mode === 'retention-probe'
+      || mode === 'simulation-recall'
+      || eventId.startsWith('retention-probe:')
+      || eventId.startsWith('sim-recall:')
+    ) {
+      excludedNonReview += 1;
+      continue;
+    }
+    evidenceRows += 1;
     const source = row.sessionId ? predictionBySession.get(row.sessionId) : undefined;
     const conceptKey = typeof payload?.conceptKey === 'string' ? payload.conceptKey.trim() : '';
     if (!source || !conceptKey) {
@@ -263,6 +278,10 @@ async function main(): Promise<void> {
       elapsedDays: Number.isFinite(elapsed) ? elapsed : null,
       source: source.source,
     });
+  }
+
+  if (excludedNonReview > 0) {
+    console.log(`[calibration] 已排除非调度复习来源（retention-probe / simulation-recall）：${excludedNonReview} 条`);
   }
 
   const buckets = bucketPairs(pairs);

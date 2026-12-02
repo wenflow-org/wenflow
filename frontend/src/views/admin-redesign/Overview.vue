@@ -182,7 +182,26 @@
                    原先渲染「–」，与 Skill 详情同一事实的 0、全站「—=无数据」惯例都不一致，
                    淡色样式已经能弱化零值，不需要换字符。 -->
               <span class="rankrow__val mono rankrow__calls">{{ s.calls }}</span>
-              <span class="rankrow__val mono rankrow__failed" :class="{ 'rankrow__failed--zero': !s.failed }">{{ s.failed }}</span>
+              <!-- 失败次数 + 失败率（2026-12-02）：只给次数时 41/48（85%）与 0 失败
+                   都显示为两个右对齐数字，扫读无法区分。失败率作副行常驻，≥20% 转红底；
+                   0 失败仍是 0%（不换「–」，与全站零值写法一致）。 -->
+              <span class="rankrow__val rankrow__failed-cell">
+                <b
+                  class="mono rankrow__failed"
+                  :class="{
+                    'rankrow__failed--hot': skillFailRateNum(s) >= 20,
+                    'rankrow__failed--zero': !s.failed,
+                  }"
+                >{{ s.failed }}</b>
+                <em
+                  class="rankrow__rate"
+                  :class="{
+                    'rankrow__rate--hot': skillFailRateNum(s) >= 20,
+                    'rankrow__rate--severe': skillFailRateNum(s) >= 50,
+                    'rankrow__rate--zero': !s.failed,
+                  }"
+                >{{ skillFailRate(s) }}</em>
+              </span>
             </div>
           </div>
           <!-- 0 行空态（2026-10-24 用户「最近事件设计有问题」同页同律）：不落在卡底，
@@ -204,13 +223,16 @@
         </div>
         <div class="ov-card__body">
           <div class="ranklist">
-            <div v-for="t in todoItems" :key="t.key" class="rankrow rankrow--todo">
+            <div
+              v-for="t in todoItems"
+              :key="t.key"
+              class="rankrow rankrow--todo"
+              :class="`rankrow--todo--${t.tone === 'bad' ? 'bad' : t.tone === 'warn' ? 'warn' : 'muted'}`"
+            >
               <!-- 只留主句：口径副行（健康中心 · 全量检查清单 / 按最近 200 条调用统计）
-                   2026-10-22 用户「不要这种」已删，完整口径仍在 title -->
+                   2026-10-22 用户「不要这种」已删，完整口径仍在 title。
+                   2026-12-02：行首圆点换成左侧 3px 红/琥珀边框，告警档位在整行高度上可见。 -->
               <div class="todo-main">
-                <!-- 待办行首复用状态条 bad/warn 圆点（2026-10-24 视觉修复）：
-                     此前一行异常只靠文字，扫读时读不出「这条和状态条同一档告警」 -->
-                <span class="todo-dot" :class="`todo-dot--${t.tone === 'bad' ? 'bad' : t.tone === 'warn' ? 'warn' : 'muted'}`" aria-hidden="true"></span>
                 <span class="todo-text" :title="t.title || t.text">{{ t.main }}</span>
               </div>
               <!-- 动作默认文字链态（评审 2026-10-10）：整排同款胶囊按钮是视觉噪声，
@@ -259,6 +281,18 @@
           </span>
         </div>
         <div class="ov-card__body">
+          <!-- 图表上方的周活结论（2026-12-02）：补常用读数，也把画布左上空白托住。
+               “去重”来自后端跨天 userId 并集；日均按逐日去重值求平均，单位是人次。 -->
+          <div
+            v-if="weekActiveSummary"
+            class="ov-active-summary"
+            :title="`7 日去重 = 跨天同一学习者只计一次；日均 = 逐日去重人数之和 ÷ 7（人次）；峰值 ${weekActiveSummary.peak} 人`"
+          >
+            <span v-if="weekActiveSummary.unique != null">7 日去重 <b>{{ weekActiveSummary.unique }}</b> 人</span>
+            <span v-else>7 日累计 <b>{{ weekActiveSummary.total }}</b> 人次</span>
+            <span class="ov-active-summary__dot" aria-hidden="true">·</span>
+            <span>日均 <b>{{ weekActiveSummary.avg }}</b> 人次</span>
+          </div>
           <!-- P1#2：手写 .barchart 无「今日进行中」语义（清晨当日累计尚小 → 柱高塌陷读成活跃崩塌），
                换全站统一 OvBars：零值「·」+ 今日列高亮内建；今日列 title 补「截至现在」防误读。
                审核 #1（2026-10-06）：本卡补空态——四张列表/图表卡中唯一没有空态文案，
@@ -271,8 +305,9 @@
           <OvBars
             v-else-if="barchartCols.length && !allZeroActive"
             :cols="barchartCols"
-            :bar-width="40"
+            :bar-width="28"
             :min-bars-height="120"
+            :gridlines="3"
           />
           <MkEmptyState v-else class="ov-card__empty" :title="`${RECENT_WINDOW_LABEL}暂无活跃数据`" description="窗口内没有活跃学习者记录。" />
         </div>
@@ -358,7 +393,7 @@
 <script setup lang="ts">
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, watch, nextTick } from 'vue';
 import { Inbox } from 'lucide-vue-next';
-import { overviewHealth, investigateAgent, investigateTodayFailures, intent, dataSource, openSubPage } from './store';
+import { investigateTodayFailures, intent, dataSource, openSubPage } from './store';
 import {
   liveOverviewFull, overviewHideTest, refreshLiveOverview, liveLoading, liveRefreshing,
   liveVirtualRunStats, liveVirtualStatsError, liveVirtualStatsLoaded, liveVirtualStatsLoading,
@@ -379,27 +414,12 @@ import MkLoading from '@/components/mk/MkLoading.vue';
 import { useSafePolling } from '@/composables/useSafePolling';
 import { failureRateTone } from './rate-utils'
 import { RECENT_WINDOW_LABEL } from '@/utils/recentWindow'
+import { formatPct, formatUsd } from './costFormat'
 
 type Tone = 'ok' | 'warn' | 'bad' | 'muted';
 
 // 简报数据即 live.ts 的总览全量类型（单一事实源）
 type BriefData = LiveOverviewFull;
-
-const health = computed(() => overviewHealth.value);
-
-// 健康结论与行动项同源：health 提示异常时即使静态 actions 为空也要给出排查入口
-// （2026-10-06 审核 #5）：原只认 warn，tone='bad'（成功率<80 且失败≥3）时红结论与
-// 「没有待处理的事项」同屏。放宽为 warn/bad——muted（空闲/未就绪）不伪造失败结论。
-const effectiveActions = computed(() => {
-  if (!data.value) return [];
-  if (data.value.actions.length) return data.value.actions;
-  const tone = health.value.tone;
-  if (tone === 'warn' || tone === 'bad') {
-    // 兜底动作不伪造 agentId：空串让 investigateAgent 只带失败状态筛选
-    return [{ text: '教学流程出现失败，检查模型服务与限流配置', tone: 'bad' as Tone, agentId: '', link: '' }];
-  }
-  return [];
-});
 
 const data = computed<BriefData | null>(() => liveOverviewFull.value);
 
@@ -571,17 +591,51 @@ interface KpiCard { key?: string; label: string; value: string; valueNote?: stri
    后端冷启动 0），首帧直接渲染会先出 0/旧值、1-2s 后被本轮刷新跳成真实值。数值卡在本次
    挂载内完成首次成功刷新前不渲染数值（与完课量卡三态同一纪律），不显示假 0。 */
 const kpisSettled = ref(false);
-const kpiCards = computed<KpiCard[]>(() =>
-  (data.value?.kpis ?? []).map((k) => ({
-    key: k.key,
-    label: k.key === 'goalConversations' ? '累计目标对话' : k.label,
-    value: kpisSettled.value ? k.value : '—',
-    foot: k.foot,
-    hint: k.hint,
-    note: k.note,
-    trend: k.trend,
-  }))
-);
+/* 今日预估成本（2026-12-02）：顶栏「累计目标对话」对日常巡检价值低（闭环首环已有同量），
+   换成每天都会变化的钱——点卡直达成本分析。金额来自 overview/stats 的今日网关 token 行，
+   按模型单价估算（不含 KV 缓存折扣，属保守高估）；有调用但全部未定价时显「—」，
+   不拿 $0 冒充。 */
+const todayCostKpi = computed<KpiCard>(() => {
+  const u = data.value?.usage;
+  const usd = u?.todayCostUsd;
+  const missing = Number(u?.todayCostMissingCalls ?? 0);
+  const priced = u?.todayCostPricingKnown !== false;
+  let value = '—';
+  if (kpisSettled.value) {
+    if (typeof usd === 'number') value = `≈ $${formatUsd(usd)}`;
+    else if (usd === null) value = '—';
+  }
+  const foot = missing > 0 ? `${missing} 次调用未配置单价` : '';
+  const hint = usd === null
+    ? '今日有调用，但涉及的模型都没有配置单价，金额无法估算'
+    : '今日 00:00 至今 · 按模型单价估算 · 含虚拟学习者';
+  return {
+    key: 'todayCost',
+    label: '今日预估成本',
+    value,
+    foot,
+    hint,
+    note: priced || !foot ? '' : foot,
+  };
+});
+const kpiCards = computed<KpiCard[]>(() => {
+  const src = data.value?.kpis ?? [];
+  const removedAt = src.findIndex((k) => k.key === 'goalConversations');
+  const cards = src
+    .filter((k) => k.key !== 'goalConversations')
+    .map((k): KpiCard => ({
+      key: k.key,
+      label: k.label,
+      value: kpisSettled.value ? k.value : '—',
+      foot: k.foot,
+      hint: k.hint,
+      note: k.note,
+      trend: k.trend,
+    }));
+  const at = removedAt < 0 ? cards.length : Math.min(removedAt, cards.length);
+  cards.splice(at, 0, todayCostKpi.value);
+  return cards;
+});
 
 /* ===== 完课量（#105 读侧接入，2026-10-19；2026-11-04 口径对齐 #186）=====
    数据源：learner_evidence 已投影的 task:completed 行（口径单点 closure-observability.ts）。
@@ -708,6 +762,19 @@ const sparseActiveDay = computed(() => {
 const allZeroActive = computed(
   () => barchartCols.value.length > 0 && barchartCols.value.every((c) => c.num === '0')
 );
+/** 周活结论：去重人数由后端跨天 userId 并集给出；日均 = 逐日去重人数均值（人次） */
+const weekActiveSummary = computed(() => {
+  const days = data.value?.growth7d || [];
+  if (!days.length) return null;
+  const total = days.reduce((sum, g) => sum + (g.activeUsers || 0), 0);
+  const unique = data.value?.activeUsers7d;
+  return {
+    unique: typeof unique === 'number' && Number.isFinite(unique) ? unique : null,
+    total,
+    avg: (total / days.length).toFixed(1),
+    peak: Math.max(0, ...days.map((g) => g.activeUsers || 0)),
+  };
+});
 
 /* 系统健康摘要：拉巡检聚合的健康清单（/health-center/summary，60s 缓存），只取 warn/error 计数。
    P1#3 三态纪律：加载中 / 加载失败 / 空清单 / 有数据是四种不同事实，
@@ -905,15 +972,14 @@ const KPI_TARGETS: Record<string, KpiJump> = {
   todayCalls: { scene: 'execution-logs', timeRange: 'today' },
   todaySuccessRate: { scene: 'execution-logs', statusFilter: 'err', timeRange: 'today' },
   activeUsers: { scene: 'people', query: { pill: 'online' } },
-  goalConversations: { scene: 'goal-conversations' }
+  todayCost: { scene: 'token-cost' }
 }
 /** 旧夹具/旧缓存可能没有 key：按展示名兜底，仍不退回数组下标 */
 const KPI_TARGET_BY_LABEL: Record<string, KpiJump> = {
   今日调用: KPI_TARGETS.todayCalls,
   今日成功率: KPI_TARGETS.todaySuccessRate,
   用户活跃: KPI_TARGETS.activeUsers,
-  目标对话: KPI_TARGETS.goalConversations,
-  累计目标对话: KPI_TARGETS.goalConversations
+  今日预估成本: KPI_TARGETS.todayCost
 }
 function jumpToKpi(k: KpiCard) {
   const t = (k.key ? KPI_TARGETS[k.key] : undefined) ?? KPI_TARGET_BY_LABEL[k.label] ?? { scene: 'execution-logs' }
@@ -943,7 +1009,7 @@ function kpiDestination(k: KpiCard): string {
   const scene = kpiJumpOf(k).scene
   if (scene === 'execution-logs') return '点击前往执行日志'
   if (scene === 'people') return '点击前往用户账号'
-  if (scene === 'goal-conversations') return '点击前往目标对话'
+  if (scene === 'token-cost') return '点击前往成本分析'
   return ''
 }
 function kpiAria(k: KpiCard): string {
@@ -1096,6 +1162,16 @@ watch(feedRows, () => { void nextTick(measureFeedOverflow) })
 
 /* 待处理事项（原型 Row B 第二卡）：与状态条同源，不另起口径。 */
 const topMaxCalls = computed(() => Math.max(1, ...(data.value?.topSkills || []).map((s) => Number(s.calls) || 0)));
+/** 失败率 = failed / calls；无调用不给率（—），不拿 0 冒充 */
+function skillFailRateNum(s: { calls: number; failed: number }): number {
+  const calls = Number(s.calls) || 0;
+  if (calls <= 0) return 0;
+  return ((Number(s.failed) || 0) / calls) * 100;
+}
+function skillFailRate(s: { calls: number; failed: number }): string {
+  if (!Number(s.calls)) return '—';
+  return formatPct(skillFailRateNum(s));
+}
 /** Top5 占比条：以榜首调用量为分母，下限 4% 保证末名可见（数字仍为唯一精确口径） */
 const topBarPct = (calls: number) => `${Math.max(Math.round((calls / topMaxCalls.value) * 100), 4)}%`;
 /** Top5 行 agentId 形如 "skill:goal-conversation"（agent_call_logs 口径）；Skill 详情二级页
@@ -1108,112 +1184,82 @@ interface TodoItem { key: string; text: string; main: string; tone: Tone; actLab
     待办清单本身来自 live.ts 的「最近 200 条调用」采样，采样数不能加「近 7 天」的标签：
     同一 Skill 在同屏 Top 5 里是 7 次、在待办里是 1 次（2026-11-02 评审 R1）。
     这里只认全量聚合里的读数；不在聚合里（Top 5 按调用量截断）的 Skill 不给数。 */
-const failed7dBySkill = computed(() => {
-  const map = new Map<string, number>();
-  for (const s of data.value?.topSkills || []) map.set(skillIdOf(s.agentId), Number(s.failed) || 0);
-  return map;
-});
+const failingTopSkillCount = computed(
+  () => (data.value?.topSkills || []).filter((s) => Number(s.failed) > 0).length
+);
 const todoItems = computed<TodoItem[]>(() => {
   const items: TodoItem[] = [];
-  // 健康检查异常（#5）：状态条已红/琥珀报「N 项异常」，此处必须有对应条目，
-  // 否则同屏红结论配「没有待处理的事项」（healthTone 由 healthCheck error/warn 计数派生）
+
+  /* 1) 失败排查（最高信号）：把「今日失败 / 近 7 天失败 / 多 Skill 失败」合成一条，
+     红/琥珀由「今天是否仍在发生」决定，动作直达执行日志失败视图。 */
+  if (failed7d.value > 0 || todayFailed.value > 0) {
+    const parts: string[] = [];
+    if (todayFailed.value > 0) parts.push(`今日失败 ${todayFailed.value} 次`);
+    if (failed7d.value > 0) parts.push(`近 7 天 ${failed7d.value} 次`);
+    if (failingTopSkillCount.value > 0) parts.push(`Top 5 中 ${failingTopSkillCount.value} 个 Skill 有失败`);
+    const text = parts.join(' · ');
+    items.push({
+      key: 'failures',
+      text,
+      main: text,
+      title: `真实学习者口径：${text}。点击落到执行日志的失败筛选（日志含虚拟学习者 / 测试账号，总数会更多）`,
+      tone: todayFailed.value > 0 ? 'bad' : 'warn',
+      actLabel: '去排查',
+      action: todayFailed.value > 0 ? investigateTodayFailures : () => jumpToFailures(''),
+    });
+  }
+
+  /* 2) 运行与健康：健康检查异常与仿真系统失败率同属「系统是否稳」，合成一条。
+     两处都有时优先去健康中心（检查清单能定位到具体项）。 */
+  let healthPart = '';
+  let healthHasError = false;
   if (healthState.value === 'error') {
-    items.push({
-      key: 'health-error',
-      text: '健康检查读数不可用',
-      main: '健康检查读数不可用',
-      title: '健康检查摘要请求失败，当前无法判断是否存在异常',
-      tone: 'warn',
-      actLabel: '重试',
-      action: () => { void loadHealth() },
-    });
+    healthPart = '健康检查读数不可用';
+  } else if (healthState.value === 'ready' && healthCheck.value) {
+    const hc = healthCheck.value;
+    const bits: string[] = [];
+    if (hc.error > 0) { bits.push(`${hc.error} 项异常`); healthHasError = true; }
+    if (hc.warn > 0) bits.push(`${hc.warn} 项需关注`);
+    if (bits.length) healthPart = `健康检查 ${bits.join('、')}`;
   }
-  const hc = healthCheck.value;
-  if (healthState.value === 'ready' && hc && (hc.error > 0 || hc.warn > 0)) {
-    /* 2026-11-04：行文案与悬停说明必须给同一组数。原写法行内只报一档（error>0 报 error，
-       否则报 warn），悬停却报 error+warn 合计，两档并存时同一行自相矛盾（行「1 项异常」、
-       悬停「共 3 项」）。改为行内两档分别报数，合计与悬停、健康中心「检查异常」KPI 对齐 */
-    const counted: string[] = []
-    if (hc.error > 0) counted.push(`${hc.error} 项异常`)
-    if (hc.warn > 0) counted.push(`${hc.warn} 项需关注`)
-    const text = `健康检查 ${counted.join('、')}`
+  const simPart = !liveVirtualStatsError.value && (simTone.value === 'bad' || simTone.value === 'warn')
+    ? (runStats.value.systemFailureRate >= 20
+      ? `仿真系统失败率 ${runStats.value.systemFailureRate}%`
+      : simHeadline.value)
+    : '';
+  if (healthPart || simPart) {
+    const text = [healthPart, simPart].filter(Boolean).join(' · ');
+    const tone: Tone = healthHasError || simTone.value === 'bad' ? 'bad' : 'warn';
     items.push({
-      key: 'health',
+      key: 'health-run',
       text,
       main: text,
-      /* 2026-11-04：loadHealth 已改读 /health-center/summary，本节数与健康中心 KPI「检查异常」
-         同源同口径；原「本行只数 error 档 / 健康中心另含 warn 档」的说明已不成立（error=0 时
-         会渲染成把「需关注」硬配「（error）」），改为如实说明两档均计入 */
-      title: `含「异常」与「需关注」两档，与健康中心「检查异常」同一统计方式，共 ${hc.error + hc.warn} 项`,
-      tone: (hc.error > 0 ? 'bad' : 'warn') as Tone,
-      actLabel: '健康中心',
-      action: () => jump('health-center'),
+      title: simPart
+        ? `${simTitle.value}${healthPart ? ` · 健康检查：${healthPart}` : ''}`
+        : `含「异常」与「需关注」两档，与健康中心「检查异常」同一统计方式，共 ${(healthCheck.value?.error ?? 0) + (healthCheck.value?.warn ?? 0)} 项`,
+      tone,
+      actLabel: healthPart ? '健康中心' : '虚拟学习者',
+      action: () => jump(healthPart ? 'health-center' : 'virtual-learners'),
     });
   }
-  /* 2026-11-11 用户「功能重叠了，上方的就不要了，放到下面的待处理卡片里面吧」：
-     原顶部状态条的信息（真实学习者近 7 天失败 / 今日失败 / 仿真实时状态）并入本卡，
-     每条都带动作，页面只保留这一处告警面。 */
-  if (failed7d.value > 0) {
-    const failed7dText = `真实学习者${RECENT_WINDOW_LABEL}失败 ${failed7d.value} 次`;
-    items.push({
-      key: 'failed7d',
-      text: failed7dText,
-      main: failed7dText,
-      title: `${RECENT_WINDOW_LABEL}真实学习者失败的调用共 ${failed7d.value} 次，落到执行日志的失败筛选（日志含虚拟学习者 / 测试账号，总数会更多）`,
-      tone: 'warn',
-      actLabel: '查看失败明细',
-      action: () => jumpToFailures(''),
-    });
-  }
-  if (todayFailed.value > 0) {
-    const todayText = `今日失败 ${todayFailed.value} 次调用`;
-    items.push({
-      key: 'today-failed',
-      text: todayText,
-      main: todayText,
-      title: '今日失败的调用落到执行日志的失败筛选（含虚拟学习者 / 测试账号）',
-      tone: 'warn',
-      actLabel: '去排查',
-      action: investigateTodayFailures,
-    });
-  }
-  /* 统计失败由虚拟学习者卡内的错误块 + 重试承担；待办行不再复读同一失败 */
-  if (!liveVirtualStatsError.value && (simTone.value === 'bad' || simTone.value === 'warn')) {
-    const simText = `仿真 · ${simHeadline.value}`;
-    items.push({
-      key: 'sim',
-      text: simText,
-      main: simText,
-      title: simTitle.value,
-      tone: simTone.value,
-      actLabel: '虚拟学习者',
-      action: () => jump('virtual-learners'),
-    });
-  }
-  for (const a of effectiveActions.value) {
-    // 事项标题里带内部 Skill id（live.ts 原文 `${agentId} 近 7 天失败…`）：换成「id · 中文别名」
-    // （2026-10-25 英文为主；别名缺失时只剩 id，不再替换成纯中文名）
-    const label = a.agentId ? skillLabelOf(a.agentId) : ''
-    const failed = failed7dBySkill.value.get(skillIdOf(a.agentId)) ?? 0
-    const text = label
-      ? failed > 0
-        ? `${label} ${RECENT_WINDOW_LABEL}失败 ${failed} 次`
-        : `${label} ${RECENT_WINDOW_LABEL}有失败调用`
-      : a.text
-    items.push({
-      key: `a-${a.agentId}-${a.text}`,
-      text,
-      main: text,
-      tone: a.tone,
-      actLabel: '去排查',
-      action: () => investigateAgent(a.agentId),
-    });
-  }
+
+  /* 3) 课后总结质量：降级 / 评估失败，动作落到教学会话的降级筛选。 */
   const w = wrapupIssue.value;
   if (w) {
-    items.push({ key: 'wrapup', text: w.text, main: w.text, tone: w.tone as Tone, actLabel: '教学会话', action: () => openSceneWith('teaching-sessions', { wrap: 'degraded' }) });
+    items.push({
+      key: 'wrapup',
+      text: w.text,
+      main: w.text,
+      tone: w.tone as Tone,
+      actLabel: '教学会话',
+      action: () => openSceneWith('teaching-sessions', {
+        wrap: w.tone === 'bad' ? 'eval-failed' : 'degraded',
+      }),
+    });
   }
-  return items;
+
+  /* 高信噪比：最多 3 条（失败 / 运行健康 / 总结质量），不再把同一件事拆成五行。 */
+  return items.slice(0, 3);
 });
 
 /* R6：10s 自动刷新（setTimeout 链 + 并发守卫 + 指数退避 10s→60s + 熔断停止）。
@@ -1324,6 +1370,22 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
 .ov-card--feed .ov-card__body { display: flex; flex-direction: column; }
 .ov-card__empty { flex: 1; place-content: center; }
 /* 稀疏活跃窗口的一行读数（7 天只有 1 天有值时不画柱图）：数字与单位同行、垂直居中 */
+/* 图表上方周活结论：数字深黑、标签浅灰；与柱图同一 tabular 数字基线 */
+.ov-active-summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  padding: 0 0 8px;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+}
+.ov-active-summary b {
+  color: var(--mk-ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ov-active-summary__dot { color: var(--mk-line); }
 .ov-active-line {
   flex: 1;
   display: flex;
@@ -1410,7 +1472,9 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
    两卡由 grid 拉齐到同一行高；差值给柱图消化（ov-card--chart 的卡体转 flex 列，
    OvBars 自带 flex:1 自适应长高），不再留中空。
    gap 16 → 18（评审 2026-10-10「过度紧凑」） */
-.row2 { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 18px; align-items: stretch; }
+/* 2026-12-02：底栏按决策优先级反转为「38% 活跃图 : 62% 最近事件」——
+   事件流是排查入口，给更宽的可读区；图仍保留 7 天趋势。 */
+.row2 { display: grid; grid-template-columns: minmax(0, 38fr) minmax(0, 62fr); gap: 18px; align-items: stretch; }
 /* 图卡也转 flex 列（补齐 2026-10-03「差值给柱图消化」的缺失一环）：.mk-card 原语是块布局，
    grid 拉高卡壳后卡体不跟随——事件卡（feed 两行折行后自然更高）把整行撑高时，
    柱图下方漏出大片卡片底空白（2026-10-10 实拍）。卡体 flex:1 后 OvBars 自身 flex:1 才有母高可撑 */
@@ -1463,8 +1527,14 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
   overflow-wrap: anywhere;
 }
 
-/* ---- Row B：auto-fit 280 三小卡（gap 同页级 18，评审 2026-10-10 呼吸感）---- */
-.row3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
+/* ---- Row B：三小卡（gap 同页级 18，评审 2026-10-10 呼吸感）----
+   2026-12-02：不再三卡等分。虚拟学习者卡 6 项里有 4 项长期为 0，占 1/3 宽只会放大空读数；
+   收窄到 ~22–25%，前两张动作卡各 ~38%。 */
+.row3 {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) minmax(240px, 0.8fr);
+  gap: 18px;
+}
 /* Row B 第三卡（虚拟学习者看板，2026-10-19）：
    本卡内容天然比另两卡矮（它们各是 5 行清单），三卡等高下会漏出半张卡的空底——
    卡体转 flex 列，读数条 flex:1 吃满剩余高度（另两卡同款的「差值给内容消化」做法）。 */
@@ -1477,7 +1547,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
      第一列数字与第二列标签只隔 18px，扫视容易串行——回到「上标签、下数字」的 2×3 网格，
      行列分隔沿用本卡自己的线，3 列媒体查询保留。 */
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-rows: minmax(52px, 1fr);
+  grid-auto-rows: minmax(44px, 1fr);
   column-gap: 18px;
   row-gap: 0;
 }
@@ -1486,7 +1556,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
   gap: 2px;
   align-content: center;
   justify-items: start;
-  padding: 8px 0;
+  padding: 6px 0;
   border-right: 0;
   border-bottom: 1px solid var(--mk-line);
 }
@@ -1496,7 +1566,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 .ov-vl__strip :deep(.mk-stat:nth-child(odd)) { padding-right: 14px; }
 .ov-vl__strip :deep(.mk-stat:first-child) { padding-left: 0; }
 .ov-vl__strip :deep(.mk-stat__label) { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.ov-vl__strip :deep(.mk-stat__value) { font-size: 18px; white-space: nowrap; }
+.ov-vl__strip :deep(.mk-stat__value) { font-size: 16px; white-space: nowrap; }
 /* 4K：卡宽 ≈1100，两列会让标签与数值隔 500px；改三列两行，仍保持键值行形态 */
 @media (min-width: 3300px) {
   .ov-vl__strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1518,8 +1588,9 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 /* 待处理事项：与左卡等高时把 4 行均分卡高，避免底部堆一块空白 */
 .mk-card.ov-card--todo { display: flex; flex-direction: column; }
 .ov-card--todo .ov-card__body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.ov-card--todo .ranklist { flex: 1; display: flex; flex-direction: column; gap: 0; }
-.ov-card--todo .rankrow--todo { flex: 1; }
+.ov-card--todo .ranklist { flex: 1; display: flex; flex-direction: column; gap: 0; justify-content: flex-start; }
+/* 2026-12-02：待办从五行收敛到最多三行后，不再让每行均分卡高——
+   三行各撑 150px 会把「同一件事」拉成一整屏，行距也失去清单感。行高按内容。 */
 .rankrow { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--mk-line); }
 .rankrow:last-child { border-bottom: 0; }
 /* 列头行（评审 2026-10-10）：调用/失败拆列后补表头，列语义一眼可读。
@@ -1529,30 +1600,59 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 .rankrow--head .rankrow__val--col { color: var(--mk-faint); font-weight: 600; }
 .rankrow__idx { width: 20px; flex: none; color: var(--mk-faint); font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; }
 .rankrow__grow {
-  flex: 1; min-width: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted);
+  /* 2026-12-02：名称列固定 200px（可缩到 96px）——所有行的进度条从同一条竖线起跑，
+     才能横向比较梯队；名称与条之间只隔 10px，不再出现短名后面拖一大段空白。
+     剩余宽度全部给进度条（最长 280px）。 */
+  flex: 0 1 200px; min-width: 96px; font-size: var(--mk-fs-micro); color: var(--mk-muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .rankrow--link { cursor: pointer; }
 .rankrow--link:hover .rankrow__grow { color: var(--mk-blue-text); }
-.rankrow__bar { width: 48px; flex: none; }
+.rankrow__bar { flex: 1 1 72px; min-width: 56px; max-width: 280px; width: auto; }
 .rankrow__val { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; font-size: var(--mk-fs-micro); color: var(--mk-ink); }
 /* 调用/失败两列（评审 2026-10-10）：右对齐定宽成列；失败非零红字提示，零给「–」保列形。
    宽度按「调用次数 / 失败次数」四字表头定（2026-10-24 用户「调用次数就写调用次数就可以了」）：
    表头复用数据列的类，改宽必须两处同改，否则表头与数字对不齐 */
 .rankrow__calls { width: 76px; text-align: right; }
-.rankrow__failed { width: 64px; text-align: right; }
+/* 失败列：次数 + 失败率两行（2026-12-02）——只给次数时 41/48 与 0 失败无法扫读区分 */
+.rankrow__failed-cell { width: 64px; display: grid; justify-items: end; gap: 1px; }
+.rankrow__failed { font-variant-numeric: tabular-nums; text-align: right; }
 .rankrow__failed:not(.rankrow__failed--zero) { color: var(--mk-red); }
 .rankrow__failed--zero { color: var(--mk-faint); font-weight: 500; }
+.rankrow__failed--hot { color: var(--mk-red); font-weight: 800; }
+.rankrow__rate {
+  font-style: normal;
+  font-size: var(--mk-fs-micro);
+  font-variant-numeric: tabular-nums;
+  color: var(--mk-muted);
+  white-space: nowrap;
+}
+.rankrow__rate--zero { color: var(--mk-faint); }
+.rankrow__rate--hot { color: var(--mk-red); font-weight: 700; }
+.rankrow__rate--severe {
+  color: var(--mk-red);
+  font-weight: 800;
+  background: var(--mk-red-bg);
+  border-radius: var(--mk-radius-xs);
+  padding: 0 4px;
+}
 /* 列头「失败」用独立类：不挂 .rankrow__failed 以免吃红字规则（表头保持中性 faint） */
 .rankrow__col-failed { width: 64px; text-align: right; color: var(--mk-faint); font-weight: 600; }
-/* 待处理事项行：单行主句，动作钮右对齐（口径副行 2026-10-22 已删） */
-.rankrow--todo { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 12px; }
+/* 待处理事项行：单行主句，动作钮右对齐（口径副行 2026-10-22 已删）。
+   2026-12-02：行首圆点改为左侧 3px 告警边框——整行高度上都能看到档位，
+   不再是一颗 7px 的点（扫读时容易漏）。 */
+.rankrow--todo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 12px;
+  border-left: 3px solid transparent;
+  padding-left: 10px;
+}
+.rankrow--todo--bad { border-left-color: var(--mk-red); }
+.rankrow--todo--warn { border-left-color: var(--mk-amber); }
+.rankrow--todo--muted { border-left-color: var(--mk-line); }
 .todo-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
-/* 待办行首状态点：与状态条 __dot 同色词汇（bad 红 / warn 琥珀 / 其余灰），
-   只为让「这一条属哪一档」与明细行一眼同源，不新增色值 */
-.todo-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--mk-faint); }
-.todo-dot--bad { background: var(--mk-red); }
-.todo-dot--warn { background: var(--mk-amber); }
 .todo-text {
   min-width: 0;
   font-size: var(--mk-fs-micro); color: var(--mk-muted);
@@ -1597,7 +1697,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 @media (max-width: 700px) {
   .rankrow__bar { display: none; }
   .rankrow__calls { width: 60px; }
-  .rankrow__failed,
+  .rankrow__failed-cell,
   .rankrow__col-failed { width: 48px; }
 }
 </style>

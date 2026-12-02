@@ -3,10 +3,12 @@
  * 验证「入口 / 出口 / 步骤 / 内部边」推导与编排文件语义一致（File-as-Truth 投影）。
  */
 import { describe, expect, it } from 'vitest'
-import { buildStageFlow, familyOf, familyHue } from '../dataFlow'
+import { buildFieldLineage, buildStageFlow, driftFieldIdsOf, familyOf, familyHue, groupChips } from '../dataFlow'
 import { fixtureDetails } from './fixture-details'
 // ?raw 读源码：缩放接线断言（视口/内容层分工、量测坐标基准）对源文本做白盒校验
 import DataFlowGraphSource from '../DataFlowGraph.vue?raw'
+import FlowChipGroupsSource from '../FlowChipGroups.vue?raw'
+import FieldLineageBarSource from '../FieldLineageBar.vue?raw'
 
 const detailsById = fixtureDetails as Record<string, unknown>
 const stageNames = { goal: 'Goal 阶段', path: 'Path 阶段', teaching: '教学阶段' }
@@ -34,6 +36,35 @@ describe('familyOf / familyHue', () => {
   it('同一数据族颜色稳定', () => {
     expect(familyHue('cognitiveCore')).toBe(familyHue('cognitiveCore'))
     expect(familyHue('milestones')).toBe(familyHue('milestones'))
+  })
+})
+
+describe('groupChips（画布默认分组）', () => {
+  it('按数据族聚合、计数守恒、按字段数降序', () => {
+    const f = flowOf('path')
+    const chips = [...f.entry, ...f.steps.flatMap((s) => [...s.inputs, ...s.outputs]), ...f.exit]
+    const groups = groupChips(chips)
+    expect(groups.reduce((n, g) => n + g.count, 0)).toBe(chips.length)
+    expect(groups.map((g) => g.family)).toEqual([...new Set(groups.map((g) => g.family))])
+    expect(groups.length).toBeLessThanOrEqual(chips.length)
+    for (let i = 1; i < groups.length; i++) expect(groups[i - 1].count).toBeGreaterThanOrEqual(groups[i].count)
+  })
+  it('组内标记：有移交 / 累积 / 内部字段都要透出到组头', () => {
+    const goalGroups = groupChips(flowOf('goal').exit)
+    expect(goalGroups.some((g) => g.hasHandoff)).toBe(true)
+    const teaching = flowOf('teaching')
+    const teachingGroups = groupChips([
+      ...teaching.entry,
+      ...teaching.steps.flatMap((s) => [...s.inputs, ...s.outputs]),
+      ...teaching.exit,
+    ])
+    expect(teachingGroups.some((g) => g.hasAccumulate || g.hasInternal)).toBe(true)
+  })
+  it('画布不再平铺叶子字段：默认走分组组件，芯片内重复路由文字已移除', () => {
+    expect(DataFlowGraphSource).toContain('<FlowChipGroups')
+    expect(DataFlowGraphSource).not.toContain('dfg-chip__to')
+    expect(FlowChipGroupsSource).toContain('groupChips(props.chips)')
+    expect(FlowChipGroupsSource).toContain('data-group-key')
   })
 })
 
@@ -81,6 +112,9 @@ describe('path 阶段（入口 24 字段；闸口分发 normalizedInput；内部
     expect(pp.outputs.some((c) => c.fieldId === 'cognitiveCore.cognitiveDomain')).toBe(true)
     const internal = f.edges.filter((e) => e.kind === 'internal')
     expect(internal.length).toBeGreaterThan(0)
+    // 每条内部边都带目标卡：同一字段流向多个 Skill 时各自保留一条（组级连线据此连到多张卡）
+    expect(internal.every((e) => !!e.toAgent)).toBe(true)
+    expect(internal.some((e) => e.id.includes('@'))).toBe(true)
   })
   it('path-task-design 的输入包含 path-planning 移交字段（里程碑/认知核心）', () => {
     const sd = f.steps.find((s) => s.agentId === 'skill:path-task-design')!
@@ -114,8 +148,8 @@ describe('path 阶段（入口 24 字段；闸口分发 normalizedInput；内部
      离字段还有 20–30px 内边距，看着像没连上。两处都钉住，别再退回去。 */
   it('跨列箭头落在目标字段左缘；静态连线足够可见', () => {
     expect(DataFlowGraphSource).toContain('const x2 = dstAnchorLeft ? dstChip.left - 3 : dstCard.right')
-    expect(DataFlowGraphSource).toContain('edgeFaded.value ? 0.55 : 0')
-    expect(DataFlowGraphSource).toContain("e.highlight ? 2.4 : 1.6")
+    expect(DataFlowGraphSource).toContain('edgeFaded.value ? (quiet ? 0.9 : 0.55) : 0')
+    expect(DataFlowGraphSource).toContain('e.highlight ? 2.4 : e.quiet ? 1.2 : 1.6')
   })
   /* 2026-11-10 用户「4k显示器缩放，这根线的位置就不对」：
      ① 量测原点改为连线层自身矩形（内边距/缩放/设备像素比下内容层边框盒不再等同绘制面）；
@@ -210,11 +244,11 @@ describe('字段旅程画布缩放接线（2026-10-13 用户：这里也要支�
     expect(DataFlowGraphSource).toContain('width: 100%;')
   })
 
-  it('内容整体居中（2026-10-13 用户：默认在左上角，希望视觉居中）：视口 flex + 内容层 margin:auto', () => {
-    // 视口 flex 化，内容层用 margin:auto 吃余量：居中与「溢出时从左上角起滚」两者都要成立
-    // （justify-content:center 会把溢出内容的开头裁掉，故不用）
+  it('内容横向居中、纵向贴顶：视口 flex + 内容层 margin:0 auto', () => {
+    // 分组折叠后画布变矮，margin:auto 会把整块内容悬在视口正中、上下各留一大片空白；
+    // 横向仍居中，纵向从工具条下沿开始（2026-12-02）
     expect(DataFlowGraphSource).toContain('display: flex;')
-    expect(DataFlowGraphSource).toContain('margin: auto;')
+    expect(DataFlowGraphSource).toContain('margin: 0 auto;')
     // flex 子项默认 flex-shrink:1 会为塞进视口而压缩内容层 → 放大压不出滚动条，必须 flex:none
     expect(DataFlowGraphSource).toContain('flex: none;')
   })
@@ -324,5 +358,101 @@ describe('画布内的跳转是原生按钮（2026-10-21 交互走查）', () =>
     expect(portLines.length).toBe(5)
     expect(portLines.filter((l) => l.trimEnd().endsWith('</span>'))).toEqual([])
     expect(DataFlowGraphSource).toMatch(/<button[^>]*class="dfg-step__stage"[^>]*@click="switchStage/)
+  })
+})
+
+describe('buildFieldLineage 跨阶段字段血缘（2026-12-02）', () => {
+  const defs = {
+    'path-agent': [
+      {
+        step: 1,
+        agentId: 'PathCoordinator.buildFramedNormalizedInput',
+        role: 'input-framing',
+        summary: '输入定帧：把 goal 的理解结果整理成 path-planning 的输入，不调模型',
+      },
+    ],
+  }
+
+  it('goal understanding → goal-agent 转交 → path-agent 归一化 → path-planning 消费', () => {
+    const nodes = buildFieldLineage(
+      'goal',
+      ['understanding.surface_goal'],
+      detailsById as any,
+      defs as any,
+      stageNames,
+    )
+    expect(nodes.map((n) => `${n.stageId}:${n.agentId}:${n.role}`)).toEqual([
+      'goal:skill:goal-conversation:produce',
+      'goal:goal-agent:transit',
+      'path:path-agent:normalize',
+      'path:skill:path-planning:consume',
+    ])
+    const norm = nodes.find((n) => n.role === 'normalize')!
+    // 归一化节点用桥接层真实产物代表（normalizedInput.*），不是把原字段硬改个名字
+    expect(norm.fields).toContain('normalizedInput.learnerProfile.backgroundExperience')
+    expect(norm.note).toContain('PathCoordinator')
+  })
+
+  it('path milestones → path-agent 转交 → teaching-agent 归一化 → teaching-turn 消费', () => {
+    const nodes = buildFieldLineage(
+      'path',
+      ['milestones.title'],
+      detailsById as any,
+      defs as any,
+      stageNames,
+    )
+    expect(nodes.map((n) => `${n.stageId}:${n.agentId}:${n.role}`)).toEqual([
+      'path:skill:path-planning:produce',
+      'path:path-agent:transit',
+      'teaching:teaching-agent:normalize',
+      'teaching:skill:teaching-turn:consume',
+    ])
+    expect(nodes[nodes.length - 1].fields).toContain('classroomContext')
+  })
+
+  it('字段不存在时如实空链，不脑补节点', () => {
+    expect(buildFieldLineage('goal', ['not.existed'], detailsById as any, {}, stageNames)).toEqual([])
+  })
+})
+
+describe('跨阶段追踪接线（2026-12-02）', () => {
+  it('字段抽屉与画布上方都挂同一条血缘条', () => {
+    expect(DataFlowGraphSource).toContain("import FieldLineageBar from './FieldLineageBar.vue'")
+    // 抽屉内：字段级
+    expect(DataFlowGraphSource).toContain('<h4>跨阶段追踪</h4>')
+    // 画布上方：分组「踪」/ 搜索「追踪命中」共用同一面板
+    expect(DataFlowGraphSource).toContain('class="dfg-lineage"')
+    expect(DataFlowGraphSource).toContain('跨阶段追踪 ·')
+    expect(DataFlowGraphSource).toContain('traceFamily($event)')
+    expect(DataFlowGraphSource).toContain('function traceFromQuery')
+  })
+
+  it('分组行有独立「踪」入口，不触发展开', () => {
+    expect(FlowChipGroupsSource).toContain('class="dfg-group__trace"')
+    expect(FlowChipGroupsSource).toContain('@click.stop="$emit(\'trace\', g.family)"')
+    expect(FlowChipGroupsSource).toContain('trace: [family: string]')
+  })
+
+  it('血缘条只渲染推导出的跳，角色词表固定', () => {
+    expect(FieldLineageBarSource).toContain('buildFieldLineage')
+    expect(FieldLineageBarSource).toContain("produce: '产出'")
+    expect(FieldLineageBarSource).toContain("transit: '转交'")
+    expect(FieldLineageBarSource).toContain("normalize: '归一化'")
+    expect(FieldLineageBarSource).toContain("consume: '消费'")
+  })
+})
+
+describe('driftFieldIdsOf 声明漂移 → 画布字段', () => {
+  it('field 条取 stage/ 后的字段名；routing 条取 NUL 后的字段名；contract 不产字段', () => {
+    expect(driftFieldIdsOf([
+      { kind: 'field', key: 'path/milestones.title' },
+      { kind: 'routing', key: `skill:teaching-turn\u0000analysis.confusionPoints` },
+      { kind: 'contract', key: 'goal-agent' },
+      { kind: 'field', key: 'core.confidence' },
+    ])).toEqual(['milestones.title', 'analysis.confusionPoints', 'core.confidence'])
+  })
+
+  it('空 / 缺 key 不产生空字符串', () => {
+    expect(driftFieldIdsOf([{}, { kind: 'field', key: '' }, { kind: 'routing', key: 'no-sep' }])).toEqual([])
   })
 })

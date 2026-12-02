@@ -139,14 +139,23 @@ export async function prepareReplanKcSync(input: {
       description: m.description,
       goal: m.goal,
     })),
-    subtasks: input.newTasks.map((taskData, index) => ({
-      taskKey: taskKeyOf(index),
-      title: taskData.title,
-      type: taskData.type,
-      linkedConcept: taskData.linkedConcept,
-      knowledgeType: taskData.knowledgeType,
-      cognitiveLevel: taskData.cognitiveLevel,
-    })),
+    subtasks: input.newTasks.map((taskData, index) => {
+      const extra = taskData as { description?: unknown; acceptanceCriteria?: unknown };
+      return {
+        taskKey: taskKeyOf(index),
+        title: taskData.title,
+        type: taskData.type,
+        linkedConcept: taskData.linkedConcept,
+        knowledgeType: taskData.knowledgeType,
+        cognitiveLevel: taskData.cognitiveLevel,
+        ...(typeof extra.description === 'string' && extra.description.trim()
+          ? { description: extra.description.trim().slice(0, 160) }
+          : {}),
+        ...(typeof extra.acceptanceCriteria === 'string' && extra.acceptanceCriteria.trim()
+          ? { acceptanceHint: extra.acceptanceCriteria.trim().slice(0, 120) }
+          : {}),
+      };
+    }),
     prerequisiteTree: replanCognitiveCore?.prerequisiteTree || null,
   };
   try {

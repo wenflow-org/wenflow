@@ -1301,6 +1301,12 @@ async function enrichLearningPathWithAndersonInner(
           linkedConcept: t.linkedConcept,
           knowledgeType: t.knowledgeType,
           cognitiveLevel: t.cognitiveLevel,
+          ...(typeof t.description === 'string' && t.description.trim()
+            ? { description: t.description.trim().slice(0, 160) }
+            : {}),
+          ...(typeof t.acceptanceHint === 'string' && t.acceptanceHint.trim()
+            ? { acceptanceHint: t.acceptanceHint.trim().slice(0, 120) }
+            : {}),
         }))),
       };
       let stageKc: KcAnnotation | null = null;
@@ -1414,6 +1420,8 @@ async function enrichLearningPathWithAndersonInner(
         linkedConcept: t.linkedConcept,
         knowledgeType: t.knowledgeType,
         cognitiveLevel: t.cognitiveLevel,
+        description: t.description,
+        acceptanceHint: t.acceptanceHint,
       }))),
     });
     if (!kcAnnotation) kcMappingError = kcMappingError ?? 'empty-output-or-failed';

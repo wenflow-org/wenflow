@@ -52,6 +52,29 @@ describe('coerceKcMapperParsed', () => {
     expect(out.kcGraph.nodes.some((n: any) => n.kcId === 'kc-legacy')).toBe(true);
     expect(out.kcGraph.edges).toHaveLength(2);
   });
+
+  it('过滤 taskKcLinks 中的悬空 kcId，并裁剪未被任务关联且非上游前置的孤岛 KC', () => {
+    const out = coerceKcMapperParsed({
+      conceptKcs: [
+        {
+          conceptId: 'c1',
+          kcs: [
+            { kcId: 'kc-pre', name: '巴甫洛夫经典条件化', taxonomy: 'conceptual' },
+            { kcId: 'kc-main', name: '小艾伯特情绪条件化迁移', taxonomy: 'conceptual', prerequisiteKCs: ['kc-pre'] },
+            { kcId: 'kc-orphan', name: '孤岛步骤', taxonomy: 'procedural' },
+          ],
+        },
+      ],
+      taskKcLinks: [
+        { taskKey: 'task-1-0', taskTitle: 't', linkedKCs: ['kc-main', 'kc-missing'] },
+      ],
+    });
+    expect(out.taskKcLinks[0].linkedKCs).toEqual(['kc-main']);
+    const nodeIds = out.kcGraph.nodes.map((n: any) => n.kcId);
+    expect(nodeIds).toContain('kc-pre');
+    expect(nodeIds).toContain('kc-main');
+    expect(nodeIds).not.toContain('kc-orphan');
+  });
 });
 
 describe('悬空前置', () => {

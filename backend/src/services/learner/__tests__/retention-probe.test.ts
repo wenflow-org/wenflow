@@ -206,9 +206,30 @@ describe('RetentionProbeService.answer', () => {
     expect(failed).toEqual([]);
   });
 
-  it('答错 → failed、写 retention:probe:result 证据并触发 canonical 降级', async () => {
-    const { service, probe, dueAt, evidence, failed } = await dueProbe();
+  it('默认 observation 模式：答错只写 retention:probe:result，不触发 FSRS 降级或写 review:completed', async () => {
+    const { service, probe, dueAt, evidence, failed, passedReviews } = await dueProbe();
     const result = await service.answer('u1', probe.id, 'B', { now: dueAt });
+    expect(result.passed).toBe(false);
+    expect(result.judgedBy).toBe('code');
+    expect(result.downgraded).toBe(false);
+    expect(evidence).toEqual([{ passed: false, judgedBy: 'code', conceptKey: probe.conceptKey }]);
+    expect(failed).toEqual([]);
+    expect(passedReviews).toEqual([]);
+  });
+
+  it('默认 observation 模式：答对只写 retention:probe:result，不推进 FSRS', async () => {
+    const { service, probe, dueAt, evidence, failed, passedReviews } = await dueProbe();
+    const result = await service.answer('u1', probe.id, 'A', { now: dueAt });
+    expect(result.passed).toBe(true);
+    expect(result.downgraded).toBe(false);
+    expect(evidence).toEqual([{ passed: true, judgedBy: 'code', conceptKey: probe.conceptKey }]);
+    expect(failed).toEqual([]);
+    expect(passedReviews).toEqual([]);
+  });
+
+  it('intervention 模式：答错 → failed、写 retention:probe:result 证据并触发 canonical 降级', async () => {
+    const { service, probe, dueAt, evidence, failed } = await dueProbe();
+    const result = await service.answer('u1', probe.id, 'B', { now: dueAt, mode: 'intervention' });
     expect(result.passed).toBe(false);
     expect(result.judgedBy).toBe('code');
     expect(result.downgraded).toBe(true);
@@ -217,31 +238,30 @@ describe('RetentionProbeService.answer', () => {
     expect(failed[0].conceptKey).toBe(probe.conceptKey);
   });
 
-  it('答对 → passed、不降级', async () => {
+  it('intervention 模式：答对 → passed、推进 FSRS', async () => {
     const { service, probe, dueAt, evidence, failed, passedReviews } = await dueProbe();
-    const result = await service.answer('u1', probe.id, 'A', { now: dueAt });
+    const result = await service.answer('u1', probe.id, 'A', { now: dueAt, mode: 'intervention' });
     expect(result.passed).toBe(true);
     expect(result.downgraded).toBe(false);
     expect(evidence).toEqual([{ passed: true, judgedBy: 'code', conceptKey: probe.conceptKey }]);
     expect(failed).toEqual([]);
-    // 通过也要推进 FSRS（否则 dueAt 不动，探针会无限重复到期）
     expect(passedReviews).toEqual([probe.conceptKey]);
   });
 
-  it('降级事件被去重吞掉（appliedItems=0）→ downgraded=false，不假报已降级（外部评审 P1.1）', async () => {
+  it('intervention 模式：降级事件被去重吞掉（appliedItems=0）→ downgraded=false，不假报已降级（外部评审 P1.1）', async () => {
     const { service, probe, dueAt } = await dueProbe({
       applyFailedProbe: async () => ({ totalItems: 1, appliedItems: 0, skippedDuplicateItems: 1, skippedNegativeInterval: 0 }),
     });
-    const result = await service.answer('u1', probe.id, 'B', { now: dueAt });
+    const result = await service.answer('u1', probe.id, 'B', { now: dueAt, mode: 'intervention' });
     expect(result.passed).toBe(false);
     expect(result.downgraded).toBe(false);
   });
 
-  it('答对但 FSRS 推进被去重（appliedItems=0）不炸：仍返回 passed，只是留痕', async () => {
+  it('intervention 模式：答对但 FSRS 推进被去重（appliedItems=0）不炸：仍返回 passed，只是留痕', async () => {
     const { service, probe, dueAt, evidence } = await dueProbe({
       applyPassedProbe: async () => ({ totalItems: 1, appliedItems: 0, skippedDuplicateItems: 1, skippedNegativeInterval: 0 }),
     });
-    const result = await service.answer('u1', probe.id, 'A', { now: dueAt });
+    const result = await service.answer('u1', probe.id, 'A', { now: dueAt, mode: 'intervention' });
     expect(result.passed).toBe(true);
     expect(result.downgraded).toBe(false);
     expect(evidence).toHaveLength(1);

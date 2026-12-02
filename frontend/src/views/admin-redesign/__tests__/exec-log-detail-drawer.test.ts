@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
 import ExecLogDetailDrawer from '../ExecLogDetailDrawer.vue'
 import type { TraceSpan } from '../store'
 import type { LogDetail, PromptMetaRow } from '../live'
+
+vi.mock('@/api/adminApi', () => ({
+  adminAgentsApi: { getLogs: vi.fn(async () => ({ data: { data: { logs: [] } } })) }
+}))
 
 const log: TraceSpan = {
   id: 's1',
@@ -129,7 +133,32 @@ describe('执行日志详情抽屉', () => {
     w.unmount()
   })
 
-  it('打开时聚焦抽屉面板，卸载时回焦原触发元素', () => {
+  it('对齐审计抽屉模板：状态徽标 + 事实条 + 固定底栏', () => {
+    const w = mount(ExecLogDetailDrawer, { props: { log, detail, prompt } })
+    expect(w.find('.admin-drawer').exists()).toBe(true)
+    const badge = w.find('.admin-status-badge')
+    expect(badge.text()).toContain('失败')
+    expect(badge.find('.admin-status-badge__dot').exists()).toBe(true)
+    const facts = w.findAll('.exec-drawer__facts dt').map((n) => n.text())
+    expect(facts.slice(0, 5)).toEqual(['模型', '错误码', 'Trace ID', '关联会话', '耗时'])
+    const footer = w.find('.admin-drawer__foot').text()
+    expect(footer).toContain('调用时间线')
+    expect(footer).toContain('复制 Trace ID')
+    expect(footer).toContain('关闭')
+    w.unmount()
+  })
+
+  it('initialTab=timeline：打开即落在调用时间线并聚合链路', async () => {
+    const w = mount(ExecLogDetailDrawer, {
+      props: { log, detail, prompt, initialTab: 'timeline', openSeq: 1 },
+    })
+    await flushPromises()
+    expect(w.find('#exec-detail-panel-timeline').exists()).toBe(true)
+    expect(w.find('.trace-chain').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('打开时聚焦抽屉面板（关闭后回焦由宿主列表负责）', () => {
     const trigger = document.createElement('button')
     document.body.appendChild(trigger)
     trigger.focus()
@@ -139,10 +168,9 @@ describe('执行日志详情抽屉', () => {
       attachTo: document.body,
       props: { log, detail, prompt },
     })
-    expect(document.activeElement).toBe(w.find('.exec-drawer__panel').element)
+    expect(document.activeElement).toBe(w.find('.admin-drawer__panel').element)
 
     w.unmount()
-    expect(document.activeElement).toBe(trigger)
     trigger.remove()
   })
 })

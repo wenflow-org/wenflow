@@ -1,5 +1,6 @@
 import {
   buildRetentionCurve,
+  buildRetentionCurvesBySource,
   isRetrievalSuccess,
   isRetrievalSuccessLenient,
   retentionBucketOf,
@@ -73,5 +74,18 @@ describe('保持率 × 间隔：分桶与曲线（P0-3）', () => {
       expect(stat.total).toBe(0);
       expect(stat.successRate).toBeNull();
     }
+  });
+
+  it('buildRetentionCurvesBySource：按 sourceType 硬分源统计，不混算', () => {
+    const grouped = buildRetentionCurvesBySource([
+      { elapsedDays: 2, rating: 'good', masteryScore: 0.85, sourceType: 'review' },
+      { elapsedDays: 2, rating: 'again', masteryScore: 0.35, sourceType: 'retention-probe' },
+      { elapsedDays: 5, rating: 'good', masteryScore: 0.8, sourceType: 'warmup' },
+    ]);
+    expect(Object.keys(grouped).sort()).toEqual(['retention-probe', 'review', 'warmup']);
+    expect(grouped.review.count).toBe(1);
+    expect(grouped.review.curve.find((b) => b.bucket === '1-3d')?.successRate).toBe(1);
+    expect(grouped['retention-probe'].count).toBe(1);
+    expect(grouped['retention-probe'].curve.find((b) => b.bucket === '1-3d')?.successRate).toBe(0);
   });
 });

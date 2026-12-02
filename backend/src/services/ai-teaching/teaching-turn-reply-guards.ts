@@ -286,20 +286,43 @@ export async function runTeachingReplyGuards(params: TeachingReplyGuardParams): 
       }
     }
 
-    const allVerified = Boolean(candidateOutput && issues.every((item) => item.verify(candidateOutput!)));
-    const partiallyAccepted = !allVerified && Boolean(candidateOutput);
+    const countVerified = (output: TeachingTurnOutput | null) =>
+      output ? issues.filter((item) => item.verify(output)).length : 0;
+    const rawVerified = countVerified(rawTeachingOutput);
+    const candidateVerified = countVerified(candidateOutput);
+    const candidateUsable = Boolean(candidateOutput?.reply);
+    // 2026-12-02：只有两种情况允许用修复候选替换原回复——
+    // ① 原回复为空（模型没给出回复），候选至少有内容；
+    // ② 候选通过的检查项**严格多于**原回复（修复确实变好）。
+    // 此前只要候选有 reply 就整体替换：候选把 1 个问题修成 4 个也会被采纳，
+    // 等于让"未通过任何 guard 的候选"覆盖问题更少的原回复。持平也保留原回复，
+    // 避免修复顺带引入新问题却无收益。
+    const acceptCandidate = candidateUsable && (
+      !rawTeachingOutput?.reply ? true : candidateVerified > rawVerified
+    );
+    if (candidateUsable && !acceptCandidate) {
+      logger.warn('[AITeaching] 回复守卫修复候选未优于原回复，保留原回复', {
+        sessionId: session.id,
+        taskId: context.taskId,
+        rawVerified,
+        candidateVerified,
+        issueCount: issues.length,
+      });
+    }
+    const keptOutput = acceptCandidate ? candidateOutput : rawTeachingOutput;
     for (const item of issues) {
-      const itemVerified = Boolean(candidateOutput && item.verify(candidateOutput));
+      const itemVerified = Boolean(keptOutput && item.verify(keptOutput));
       recordDegradation({
         source: 'ai-teaching/teaching-turn-engine',
         faultCategory: item.faultCategory,
         severity: 'P2_DEGRADED',
         impactedDimensions: item.impactedDimensions,
-        mitigationApplied: itemVerified ? item.mitigationOnRepair : item.mitigationOnFallback,
+        // 拒绝了候选时不能记「已修复」：实际生效的是原回复的兜底口径。
+        mitigationApplied: acceptCandidate && itemVerified ? item.mitigationOnRepair : item.mitigationOnFallback,
         rootCauseMessage: item.rootCauseMessage,
       });
     }
-    if (allVerified || (partiallyAccepted && candidateOutput?.reply)) {
+    if (acceptCandidate) {
       rawTeachingOutput = candidateOutput;
     }
     for (const item of issues) {

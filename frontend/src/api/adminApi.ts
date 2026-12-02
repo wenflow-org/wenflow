@@ -1137,32 +1137,35 @@ export const adminFeedbackApi = {
 /**
  * Token 成本统计（LLM 用量与成本透视）
  */
+/** 成本页账号口径（2026-12-02）：all=全部 / real=仅非虚拟账号 / virtual=仅虚拟学习者 */
+export type TokenCostScope = 'all' | 'real' | 'virtual'
+
 export const adminTokenCostApi = {
-  /** 总览：总量 / 调用数 / 失败数 / prompt·completion 拆分 / 按天趋势 */
-  getSummary: async (params?: { days?: number; includeTest?: boolean }) => {
+  /** 总览：总量 / 调用数 / 失败数 / prompt·completion 拆分 / 按天趋势（含逐日金额） */
+  getSummary: async (params?: { days?: number; scope?: TokenCostScope }) => {
     return adminAxios.get('/admin/token-cost/summary', {
-      params: { ...params, includeTest: params?.includeTest ? '1' : undefined },
+      params,
       timeout: TOKEN_COST_REQUEST_TIMEOUT_MS,
     });
   },
   /** per-agent（skill）token 排行 */
-  getBySkill: async (params?: { days?: number; includeTest?: boolean }) => {
+  getBySkill: async (params?: { days?: number; scope?: TokenCostScope }) => {
     return adminAxios.get('/admin/token-cost/by-skill', {
-      params: { ...params, includeTest: params?.includeTest ? '1' : undefined },
+      params,
       timeout: TOKEN_COST_REQUEST_TIMEOUT_MS,
     });
   },
   /** per-user token 排行（q=按 用户ID/昵称/邮箱 服务端搜索） */
-  getByUser: async (params?: { days?: number; includeTest?: boolean; limit?: number; q?: string }) => {
+  getByUser: async (params?: { days?: number; scope?: TokenCostScope; limit?: number; q?: string }) => {
     return adminAxios.get('/admin/token-cost/by-user', {
-      params: { ...params, includeTest: params?.includeTest ? '1' : undefined },
+      params,
       timeout: TOKEN_COST_REQUEST_TIMEOUT_MS,
     });
   },
   /** per-model token 排行 */
-  getByModel: async (params?: { days?: number; includeTest?: boolean }) => {
+  getByModel: async (params?: { days?: number; scope?: TokenCostScope }) => {
     return adminAxios.get('/admin/token-cost/by-model', {
-      params: { ...params, includeTest: params?.includeTest ? '1' : undefined },
+      params,
       timeout: TOKEN_COST_REQUEST_TIMEOUT_MS,
     });
   },
@@ -2060,6 +2063,8 @@ export interface AuditLogQuery {
   targetType?: string;
   keyword?: string;
   success?: boolean;
+  /** 动作大类：system=系统/安全变更（排除仿真路径）；simulation=仿真操控 */
+  category?: 'system' | 'simulation';
   timeRange?: 'today' | 'yesterday' | 'week' | 'month' | 'all';
   startTime?: string;
   endTime?: string;

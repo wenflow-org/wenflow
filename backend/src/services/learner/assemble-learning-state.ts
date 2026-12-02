@@ -150,7 +150,7 @@ export async function assembleLearningState(
   // messages 大列侧表化：store 批量权威读水合（无侧表行 → []，与「无消息=0」口径一致）。
   // 消息的消费者是 timeSessions（normalizeSessionDurationMinutes 的活跃时长估算分支）。
   const messagesById = await loadTeachingMessagesForIds(timeSessions.map((s) => s.id));
-  const timeSessionsHydrated = timeSessions.map((s) => ({ ...s, messages: messagesById.get(s.id) ?? s.messages }));
+  const timeSessionsHydrated = timeSessions.map((s) => ({ ...s, messages: messagesById.get(s.id) ?? s.messages ?? [] }));
 
   let primaryPath = pickPrimaryPath(paths) || paths[0] || null;
   // paths 查询已带 status:'active'，故 primaryPath 非空 ⇔ 存在 active 路径。
@@ -252,8 +252,14 @@ export async function assembleLearningState(
     ? Number((primaryCompleted.length / primaryTotal * 100).toFixed(1))
     : 0;
   const totalEstimatedMinutes = primarySubtasks.reduce((sum: number, task: any) => sum + (task.estimatedMinutes || 0), 0);
-  const totalMinutes = timeSessionsHydrated.reduce((sum: number, session: any) => sum + normalizeSessionDurationMinutes(session), 0);
-  const activeLearningDays = new Set(timeSessions.map((session: any) => dayKeyOf(session.startTime))).size;
+  const sessionMinutes = timeSessionsHydrated.map((session: any) => normalizeSessionDurationMinutes(session));
+  const totalMinutes = sessionMinutes.reduce((sum: number, minutes: number) => sum + minutes, 0);
+  // 学习日只算真正有时长的会话：空会话（无学生回合）不再凭 startTime 占一天（2026-12-02）
+  const activeLearningDays = new Set(
+    timeSessionsHydrated
+      .filter((_: any, index: number) => sessionMinutes[index] > 0)
+      .map((session: any) => dayKeyOf(session.startTime))
+  ).size;
   const avgDailyMinutes = activeLearningDays > 0 ? Number((totalMinutes / activeLearningDays).toFixed(1)) : 0;
 
   const learningState = {

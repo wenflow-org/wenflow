@@ -19,6 +19,7 @@ import {
   anchorResultEvidenceKey,
 } from './anchor-probe-emit';
 import { simulatedNowOr } from '../../services/virtual-lab/simulation-clock-context';
+import { buildEvidenceProvenance } from '../learner/evidence-provenance';
 import {
   CHECKPOINT_MAX_ATTEMPTS,
   normalizeForKeywordMatch,
@@ -779,6 +780,12 @@ export async function recordCheckpointResultEvidence(
         : {}),
     });
     const confidence = result.judgedBy === 'code' ? 0.95 : result.judgedBy === 'model-rubric' ? 0.85 : 0.6;
+    const prov = await buildEvidenceProvenance(
+      session.userId,
+      'checkpoint',
+      result.judgedBy === 'code' ? 'code' : result.judgedBy === 'model-rubric' ? 'model-rubric' : 'model-reference',
+      'observation',
+    );
     await prisma.learner_evidence.upsert({
       where: { eventId_evidenceKey: { eventId, evidenceKey } },
       create: {
@@ -791,12 +798,13 @@ export async function recordCheckpointResultEvidence(
         taskId: session.taskId ?? null,
         sessionId: session.id,
         evidenceType: 'checkpoint:result',
+        ...prov,
         payload,
         confidence,
         occurredAt: at,
       },
       // 答错重答 = 同一道题的下一次观测，按最新一次结果覆盖（唯一行，不叠加）
-      update: { payload, confidence, occurredAt: at },
+      update: { ...prov, payload, confidence, occurredAt: at },
     });
     logger.info('[AITeaching] 检查点结果留痕', {
       sessionId: session.id,
@@ -900,6 +908,7 @@ export async function recordCheckpointAttemptEvidence(
       });
       return;
     }
+    const prov = await buildEvidenceProvenance(session.userId, 'checkpoint', 'system', 'process');
     await prisma.learner_evidence.upsert({
       where: { eventId_evidenceKey: { eventId, evidenceKey } },
       create: {
@@ -911,12 +920,13 @@ export async function recordCheckpointAttemptEvidence(
         taskId: session.taskId ?? null,
         sessionId: session.id,
         evidenceType: 'checkpoint:attempt',
+        ...prov,
         payload,
         confidence: 1,
         occurredAt: at,
       },
       // 终局可升级（#173-1③）：unresolved → skipped/attempts_exhausted 就地更正同一行。
-      update: { payload, confidence: 1, occurredAt: at },
+      update: { ...prov, payload, confidence: 1, occurredAt: at },
     });
     if (priorOutcome) {
       logger.info('[AITeaching] 检查点尝试留痕终局升级', {
@@ -1083,14 +1093,11 @@ export async function recordAnchorProbeResult(
       occurredAt: simulatedNowOr(),
     });
     const { eventId, evidenceKey } = anchorResultEvidenceKey(checkpoint.id);
+    const prov = await buildEvidenceProvenance(session.userId, 'anchor', 'code', 'observation');
     await prisma.learner_evidence.upsert({
       where: { eventId_evidenceKey: { eventId, evidenceKey } },
-      create: row,
-      update: {
-        payload: row.payload,
-        confidence: row.confidence,
-        occurredAt: row.occurredAt,
-      },
+      create: { ...row, ...prov },
+      update: { ...prov, payload: row.payload, confidence: row.confidence, occurredAt: row.occurredAt },
     });
     if (outcome.falsified) {
       logger.warn('[anchor-probe] 独立锚题证伪既有信念（仅标记待复核，不改写掌握/难度/BKT）', {

@@ -121,8 +121,8 @@ describe('当前进度主标题规则（审计 QW4）', () => {
   });
 });
 
-describe('学习者格副行（2026-11-30 去 UUID）', () => {
-  it('有邮箱显邮箱；无邮箱不再退回截断 user id，也不留空副行', async () => {
+describe('学习者格（2026-12-02 五页统一：头像 + 昵称，邮箱只进 title）', () => {
+  it('有邮箱进 title；无邮箱不退回截断 user id，也不留副行', async () => {
     liveLearners.value = [
       lr({ userId: 'u1', name: '张三', email: 'zh@x.com', currentTask: '任务A', pathTitle: '路径A' }),
       lr({ userId: 'user_b9c9a08abcdefghijklmn8dd77f', name: 'uxcheck', email: '', currentTask: '任务B', pathTitle: '路径B' })
@@ -130,10 +130,13 @@ describe('学习者格副行（2026-11-30 去 UUID）', () => {
     const w = mount(LearnerCenter);
     await settle();
     const emailRow = w.findAll('tbody tr').find((r) => r.text().includes('张三'))!;
-    expect(emailRow.find('.lc-celluser .mk-cell-sub').text()).toContain('zh@x.com');
+    const emailName = emailRow.find('.mk-learner-cell__name');
+    expect(emailName.text()).toBe('张三');
+    expect(emailName.attributes('title')).toContain('zh@x.com');
+    expect(emailRow.find('.mk-learner-cell .mk-cell-subline').exists()).toBe(false);
     const noEmailRow = w.findAll('tbody tr').find((r) => r.text().includes('uxcheck'))!;
-    expect(noEmailRow.find('.lc-celluser .mk-cell-subline').exists()).toBe(false);
-    expect(noEmailRow.find('.lc-celluser').text()).not.toContain('user_b9c9');
+    expect(noEmailRow.find('.mk-learner-cell .mk-cell-subline').exists()).toBe(false);
+    expect(noEmailRow.find('.mk-learner-cell').text()).not.toContain('user_b9c9');
     w.unmount();
   });
 });

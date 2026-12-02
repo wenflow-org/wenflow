@@ -1,7 +1,9 @@
 import prisma from '../../config/database';
+import telemetryPrisma from '../../config/telemetry-database';
 import { hourKeyOf, startOfHour, dayKeyOf, addDaysToDayKey, startOfDay } from '../time/day-boundary';
 import { buildNonVirtualUserWhere, findNonVirtualUserIds } from '../../utils/test-account';
 import { classifyFailureCategory, isTimeoutLog } from './failure-classification';
+import { accumulateCost, createCostBucket } from '../cost/call-cost-aggregation';
 import {
   parseClosureObservation,
   summarizeClosureObservations,
@@ -197,12 +199,12 @@ async function computeAllTimeCallStats(realUserIds: string[], force = false): Pr
        注意 gateway 侧计数必须按 success 拆两笔（success 混合时计划退化为 gateway 侧扫描，1-15s）。 */
     const [realAllTotal, realAllSuccess, gatewayOwnedSuccess, gatewayOwnedFailed, allTotal, gatewayTotal] =
       await Promise.all([
-        prisma.agent_call_logs.count({ where: { userId: { in: realUserIds } } }),
-        prisma.agent_call_logs.count({ where: { userId: { in: realUserIds }, success: true } }),
-        prisma.agent_call_logs.count({ where: { userId: { in: realUserIds }, success: true, executionLayer: 'api-gateway' } }),
-        prisma.agent_call_logs.count({ where: { userId: { in: realUserIds }, success: false, executionLayer: 'api-gateway' } }),
-        prisma.agent_call_logs.count(),
-        prisma.agent_call_logs.count({ where: { executionLayer: 'api-gateway' } }),
+        telemetryPrisma.agent_call_logs.count({ where: { userId: { in: realUserIds } } }),
+        telemetryPrisma.agent_call_logs.count({ where: { userId: { in: realUserIds }, success: true } }),
+        telemetryPrisma.agent_call_logs.count({ where: { userId: { in: realUserIds }, success: true, executionLayer: 'api-gateway' } }),
+        telemetryPrisma.agent_call_logs.count({ where: { userId: { in: realUserIds }, success: false, executionLayer: 'api-gateway' } }),
+        telemetryPrisma.agent_call_logs.count(),
+        telemetryPrisma.agent_call_logs.count({ where: { executionLayer: 'api-gateway' } }),
       ]);
     const gatewayOwned = gatewayOwnedSuccess + gatewayOwnedFailed;
     return {
@@ -249,7 +251,7 @@ type SevenDayScans = {
   agentScan7d: AgentScanRow[];
   llmScan7d: Array<{ userId: string | null; resolvedModel: string | null; _count: { _all: number }; _sum: { totalTokens: number | null } }>;
   wrapupRows: Array<{ wrapup: string | null }>;
-  newUsers7dRows: Array<{ createdAt: Date }>;
+  newUsers7dRows: Array<{ id: string; createdAt: Date }>;
   activeUsers7dRows: Array<{ startTime: Date; userId: string }>;
 };
 let sevenDayScanCache: { payload: SevenDayScans; cachedAt: number } | null = null;
@@ -272,7 +274,7 @@ async function getSevenDayScans(
     // 消费方：今日 5 计数 / activeAgents24h / trend7d / topSkills / last24h 脉搏（含超时覆盖）/
     // calls7d 与 calls7dAll / 失败归因行。select 按消费方并集取最小列集；
     // 不 orderBy——所有消费方都按时间键分桶，与行序无关（省一次排序）。
-    const agentScan7d = await prisma.agent_call_logs.findMany({
+    const agentScan7d = await telemetryPrisma.agent_call_logs.findMany({
       where: { ...BUSINESS_EXECUTION_WHERE, calledAt: { gte: sevenDaysAgo } },
       select: {
         calledAt: true,
@@ -287,7 +289,7 @@ async function getSevenDayScans(
     });
 
     // 单扫 2：llm_execution_attempts 近 7 天 SQL GROUP BY 聚合（替代全量行拉取进 JS）
-    const llmScan7d = await prisma.llm_execution_attempts.groupBy({
+    const llmScan7d = await telemetryPrisma.llm_execution_attempts.groupBy({
       by: ['userId', 'resolvedModel'],
       where: { startedAt: { gte: sevenDaysAgo } },
       _count: { _all: true },
@@ -308,7 +310,7 @@ async function getSevenDayScans(
     // G2 总览「用户增长」：近 7 天新增注册（真实用户）
     const newUsers7dRows = await prisma.users.findMany({
       where: { ...realUserWhere, createdAt: { gte: sevenDaysAgo } },
-      select: { createdAt: true },
+      select: { id: true, createdAt: true },
     });
 
     // G3 总览「用户增长」：近 7 天活跃用户（教学会话 startTime 按天去重）
@@ -375,7 +377,9 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
       completedConversations,
       activeConversations,
       allTimeStats,
-      sevenDayScans
+      sevenDayScans,
+      todayCostGroups,
+      todayCachedGroups
     ] = await Promise.all([
       // 总用户数（不含虚拟学习者）
       prisma.users.count({
@@ -472,10 +476,41 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
       computeAllTimeCallStats([...realUserSet], force),
 
       // 近 7 天两次大扫描（长缓存子层：10 分钟 TTL，见 getSevenDayScans）
-      getSevenDayScans(sevenDaysAgo, force, statRealUserWhere)
+      getSevenDayScans(sevenDaysAgo, force, statRealUserWhere),
+
+      /* 今日预估成本（2026-12-02 总览 KPI）：当日网关层 token 行按 model 分组，
+         用与成本分析页同一套 accumulateCost 计价。只扫今日（calledAt 索引），
+         不含 KV 缓存折扣（agent_call_logs 无缓存命中列）——口径上是保守高估的估算值。 */
+      telemetryPrisma.agent_call_logs.groupBy({
+        by: ['model'],
+        where: {
+          executionLayer: 'api-gateway',
+          tokensUsed: { gt: 0 },
+          calledAt: { gte: today, lt: tomorrow },
+        },
+        _sum: { promptTokens: true, completionTokens: true },
+        _count: { _all: true },
+      }),
+
+      /* 今日 KV 缓存命中（按 model）：让「今日预估成本」与成本分析页的当日金额同一算法
+         （缓存命中部分按折扣价计），避免两页同一天出现两个金额。 */
+      telemetryPrisma.llm_execution_attempts.groupBy({
+        by: ['resolvedModel'],
+        where: {
+          startedAt: { gte: today, lt: tomorrow },
+          success: true,
+          promptCacheHitTokens: { gt: 0 },
+        },
+        _sum: { promptCacheHitTokens: true },
+      })
     ]);
 
-    const { agentScan7d, llmScan7d, wrapupRows, newUsers7dRows, activeUsers7dRows } = sevenDayScans;
+    const { agentScan7d, llmScan7d, wrapupRows, newUsers7dRows, activeUsers7dRows: rawActiveUsers7dRows } = sevenDayScans;
+    /* 口径防御（2026-12-02）：getSevenDayScans 有 10 分钟缓存，账号 flag 变更后缓存可能短暂
+       仍含已转虚拟的账号，导致「7 天活跃」大于「总用户数」。这里再按当前 realUserSet 过滤一次，
+       保证 7 天活跃 ⊆ 总用户（非虚拟），两处 KPI 不再一个像含测试、一个像只算真实。 */
+    const activeUsers7dRows = rawActiveUsers7dRows.filter((s) => realUserSet.has(s.userId));
+    const newUsers7dRowsScoped = newUsers7dRows.filter((u) => realUserSet.has(u.id));
 
     const wrapupSourceStats = {
       sampleSize: 0,
@@ -588,7 +623,7 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
       .slice(0, 5);
 
     const newUsersMap = new Map<string, number>();
-    for (const u of newUsers7dRows) {
+    for (const u of newUsers7dRowsScoped) {
       const k = dayKey(u.createdAt);
       newUsersMap.set(k, (newUsersMap.get(k) || 0) + 1);
     }
@@ -603,11 +638,13 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
       newUsers: newUsersMap.get(date) || 0,
       activeUsers: activeMap.get(date)?.size || 0,
     }));
+    // 7 日去重活跃（跨天同一 userId 只计一次）：总览图表上方的周活结论
+    const activeUsers7d = new Set(activeUsers7dRows.map((s) => s.userId)).size;
 
     // KPI 趋势基线（昨日同时刻窗口）：新增注册 / 活跃用户（去重）
     let newTodayBaseline = 0;
     const activeBaselineSet = new Set<string>();
-    for (const u of newUsers7dRows) {
+    for (const u of newUsers7dRowsScoped) {
       const ts = new Date(u.createdAt).getTime();
       if (ts >= baselineStartTs && ts < baselineEndTs) newTodayBaseline += 1;
     }
@@ -706,6 +743,26 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
       .map(([category, count]) => ({ category, count }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 5);
+    /* 今日预估成本：同一批 token 行按 model 分组后逐组累加（组级一次舍入，差异仅在 1e-6 级）。
+       无 token 行时给 0（今日确实没花钱），有行但全部未定价时保持 null（不拿 0 冒充）。 */
+    const todayCostBucket = createCostBucket();
+    const todayCachedByModel = new Map<string, number>();
+    for (const g of todayCachedGroups) {
+      todayCachedByModel.set(String(g.resolvedModel ?? ''), Number(g._sum?.promptCacheHitTokens ?? 0));
+    }
+    for (const g of todayCostGroups) {
+      accumulateCost(
+        todayCostBucket,
+        {
+          model: g.model ?? '',
+          promptTokens: Number(g._sum?.promptTokens ?? 0),
+          completionTokens: Number(g._sum?.completionTokens ?? 0),
+          cachedTokens: todayCachedByModel.get(String(g.model ?? '')) ?? 0,
+        },
+        undefined,
+        Number(g._count?._all ?? 1),
+      );
+    }
     const usage = {
       calls7d: agent7dTotal,
       failed7d: realFailureRows.length,
@@ -715,6 +772,11 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
       // 全量副口径（含虚拟/测试账号）：totalTokens7dAll / calls7dAll 供前端标注「含虚拟/测试」
       totalTokens7dAll: usageTokens7dAll,
       calls7dAll: agent7dAllTotal,
+      /** 今日预估成本（USD）：无 token 行为 0；全部未定价为 null */
+      todayCostUsd: todayCostBucket.calls === 0 ? 0 : todayCostBucket.usd,
+      todayCostPricingKnown: todayCostBucket.pricingKnown,
+      todayCostCalls: todayCostBucket.calls,
+      todayCostMissingCalls: todayCostBucket.callsMissingPricing,
     };
 
     return {
@@ -728,6 +790,8 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
           activeTodayBaseline,
           // G2/G3：近 7 天每日新增注册 / 活跃用户（总览「用户增长」卡）
           growth7d,
+          /** 7 日去重活跃人数（跨天同一学习者只计一次） */
+          activeUsers7d,
         },
         learning: {
           totalPaths,

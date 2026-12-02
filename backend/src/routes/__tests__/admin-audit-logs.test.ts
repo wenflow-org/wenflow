@@ -173,6 +173,43 @@ describe('GET /api/admin/audit-logs（scope=operation 默认）', () => {
     }))
   })
 
+  it('category=simulation 只查虚拟学习者 / 仿真路径；system 取反', async () => {
+    await run('GET', '/', adminReq({ category: 'simulation' }))
+    expect(auditFindMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: {
+        AND: [{ OR: [
+          { path: { contains: '/virtual-learners' } },
+          { path: { contains: '/simulation' } }
+        ] }]
+      }
+    }))
+
+    await run('GET', '/', adminReq({ category: 'system', keyword: '密钥' }))
+    expect(auditFindMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: {
+        AND: [
+          { NOT: { OR: [
+            { path: { contains: '/virtual-learners' } },
+            { path: { contains: '/simulation' } }
+          ] } },
+          { OR: [
+            { adminName: { contains: '密钥' } },
+            { action: { contains: '密钥' } },
+            { path: { contains: '密钥' } },
+            { targetId: { contains: '密钥' } },
+            { ip: { contains: '密钥' } }
+          ] }
+        ]
+      }
+    }))
+  })
+
+  it('非法 category → 400', async () => {
+    const { res } = await run('GET', '/', adminReq({ category: 'other' }))
+    expect(res.statusCode).toBe(400)
+    expect(res.body.error.message).toContain('非法 category 参数')
+  })
+
   it('success=true/false 字符串解析为布尔', async () => {
     await run('GET', '/', adminReq({ success: 'true' }))
     expect(auditFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { success: true } }))

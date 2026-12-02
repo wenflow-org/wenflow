@@ -14,18 +14,47 @@ import 'dotenv/config';
 import prisma from '../config/database';
 import {
   buildRetentionCurve,
+  buildRetentionCurvesBySource,
   RETENTION_BUCKET_EXPLANATION,
   type RetentionObservation,
 } from '../services/memory/retention-curve';
+import { classifyActorType } from '../services/learner/evidence-provenance';
 
 function arg(name: string): string | null {
   const hit = process.argv.find((item) => item.startsWith(`--${name}=`));
   return hit ? hit.slice(name.length + 3) : null;
 }
 
-function parseObservation(payload: unknown): RetentionObservation | null {
+function inferSourceType(row: {
+  sourceType?: string | null;
+  eventId?: string | null;
+  payload?: unknown;
+}): string {
+  if (typeof row.sourceType === 'string' && row.sourceType.trim()) return row.sourceType.trim();
+  const parsed = typeof row.payload === 'string'
+    ? (() => {
+        try { return JSON.parse(row.payload) as Record<string, unknown>; } catch { return null; }
+      })()
+    : (row.payload as Record<string, unknown> | null);
+  const mode = typeof parsed?.mode === 'string' ? parsed.mode.trim() : '';
+  const source = typeof parsed?.source === 'string' ? parsed.source.trim() : '';
+  const eventId = typeof row.eventId === 'string' ? row.eventId : '';
+  if (mode === 'retention-probe' || source === 'retention-probe' || eventId.startsWith('retention-probe:')) {
+    return 'retention-probe';
+  }
+  if (mode === 'simulation-recall' || source === 'simulation-recall' || eventId.startsWith('sim-recall:')) {
+    return 'simulation-recall';
+  }
+  if (mode === 'tutor' || source === 'warmup-writeback') return 'warmup';
+  return 'review';
+}
+
+function parseObservation(
+  row: { payload: unknown; sourceType?: string | null; actorType?: string | null; eventId?: string | null },
+  fallbackActorType: string,
+): RetentionObservation | null {
   try {
-    const parsed = typeof payload === 'string' ? JSON.parse(payload) : payload;
+    const parsed = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload;
     if (!parsed || typeof parsed !== 'object') return null;
     const rating = String((parsed as Record<string, unknown>).rating || '');
     if (!rating) return null;
@@ -34,6 +63,8 @@ function parseObservation(payload: unknown): RetentionObservation | null {
       elapsedDays: rawDays === null || rawDays === undefined ? null : Number(rawDays),
       rating,
       masteryScore: Number((parsed as Record<string, unknown>).masteryScore) || null,
+      sourceType: inferSourceType(row),
+      actorType: row.actorType || fallbackActorType,
     };
   } catch {
     return null;
@@ -69,40 +100,74 @@ function printCurve(title: string, observations: RetentionObservation[]): void {
   }
 }
 
+function printGroupedCurves(title: string, observations: RetentionObservation[]): void {
+  if (observations.length === 0) {
+    printCurve(title, observations);
+    return;
+  }
+  const byActor = new Map<string, RetentionObservation[]>();
+  for (const obs of observations) {
+    const actor = obs.actorType || 'unknown';
+    const list = byActor.get(actor) ?? [];
+    list.push(obs);
+    byActor.set(actor, list);
+  }
+  for (const [actor, actorObs] of byActor.entries()) {
+    const bySource = buildRetentionCurvesBySource(actorObs);
+    for (const [sourceType] of Object.entries(bySource)) {
+      const subset = actorObs.filter((obs) => (obs.sourceType || 'unknown') === sourceType);
+      printCurve(`${title}｜actor=${actor}｜source=${sourceType}`, subset);
+    }
+  }
+}
+
 async function main(): Promise<void> {
   const requested = arg('user');
+  const sourceFilter = arg('source') || 'all';
+  const actorFilter = arg('actor') || 'all';
   const days = Number(arg('days')) || 90;
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
-  console.log('口径提醒：观测性数据，非随机实验——不要把"间隔越长成功率越低"直接读成因果。');
+  console.log('口径提醒：观测性数据，非随机实验——已按 actorType × sourceType 硬分源，不再混算。');
+
+  const users = await prisma.users.findMany({
+    select: { id: true, isVirtualLearner: true, email: true },
+  });
+  const actorByUserId = new Map(users.map((u) => [u.id, classifyActorType(u)]));
+
+  const filterObservations = (list: RetentionObservation[]) =>
+    list.filter((obs) => {
+      if (sourceFilter !== 'all' && obs.sourceType !== sourceFilter) return false;
+      if (actorFilter !== 'all' && obs.actorType !== actorFilter) return false;
+      return true;
+    });
 
   if (requested) {
     const rows = await prisma.learner_evidence.findMany({
       where: { userId: requested, evidenceType: 'review:completed', occurredAt: { gte: since } },
-      select: { payload: true, occurredAt: true },
+      select: { payload: true, occurredAt: true, sourceType: true, actorType: true, eventId: true, userId: true },
     });
-    printCurve(`学习者 ${requested.slice(0, 8)}（近 ${days} 天）`, rows.map((row) => parseObservation(row.payload)).filter(Boolean) as RetentionObservation[]);
+    const fallbackActor = actorByUserId.get(requested) ?? 'human';
+    const observations = filterObservations(
+      rows.map((row) => parseObservation(row, fallbackActor)).filter(Boolean) as RetentionObservation[],
+    );
+    printGroupedCurves(`学习者 ${requested.slice(0, 8)}（近 ${days} 天）`, observations);
     return;
   }
 
-  const learnerIds = (await prisma.users.findMany({
-    where: { isVirtualLearner: true },
-    select: { id: true },
-  })).map((learner) => learner.id);
-  if (learnerIds.length === 0) {
-    console.log('没有虚拟学习者');
-    return;
-  }
   const rows = await prisma.learner_evidence.findMany({
     where: {
       evidenceType: 'review:completed',
       occurredAt: { gte: since },
-      userId: { in: learnerIds },
     },
-    select: { payload: true, userId: true },
+    select: { payload: true, userId: true, sourceType: true, actorType: true, eventId: true },
   });
-  const observations = rows.map((row) => parseObservation(row.payload)).filter(Boolean) as RetentionObservation[];
-  printCurve(`全部虚拟学习者（近 ${days} 天）`, observations);
+  const observations = filterObservations(
+    rows
+      .map((row) => parseObservation(row, actorByUserId.get(row.userId) ?? 'human'))
+      .filter(Boolean) as RetentionObservation[],
+  );
+  printGroupedCurves(`全量分源保持曲线（近 ${days} 天）`, observations);
 }
 
 main()

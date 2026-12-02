@@ -27,7 +27,7 @@ import { buildTeachingScenarioContext } from './TeachingContextBuilder';
 import { parseSessionArtifacts } from './checkpoint-shared';
 import { deriveTeachingRuntimeSignals } from './teaching-classroom-flow';
 import { computeKnowledgeDelta } from './teaching-knowledge-state';
-import { computeEffectiveDurationMinutes, computeSessionEvidence } from './teaching-session-views';
+import { computeEffectiveDurationMinutes, computeSessionEvidence, hasLearnerTurn } from './teaching-session-views';
 import { aggregateSessionEvaluationFromMessages, buildSessionEvaluationShadow } from '../learning/session-evaluation-aggregate';
 import { hasReliableSessionEvaluation } from './SessionFinalizationPolicy';
 import { learningStateService, type LearningStateMetrics } from '../learning/learning-state.service';
@@ -88,7 +88,8 @@ async function runWrapupRegeneration(
     const sessionEvidence = computeSessionEvidence(session);
     const context = await buildTeachingScenarioContext(session.userId, session.taskId, session);
     const reviewHints = await loadRetrievabilityHints(session.userId);
-    const durationMinutes = computeEffectiveDurationMinutes(session);
+    // 与收束写入口径一致：无学生回合 → 0（空会话不产生学习时长）
+    const durationMinutes = hasLearnerTurn(session) ? computeEffectiveDurationMinutes(session) : 0;
 
     // 与 endSession 同形的技能调用（首试 480s + 重试 240s）
     const runAttempt = (timeoutMs: number) => Promise.race([

@@ -1,68 +1,94 @@
 /**
- * 编排图连线几何（2026-10-21 用户「线的位置不对 错位 1080视觉检查」）：
- * 真因不是坐标算错，而是 main.css 给所有 svg 的全局 `max-width: 100%`——窄档画布容器
- * 只有 770px，连线层语言宽 1172，整张 SVG 被等比缩到 65.7% 并按 preserveAspectRatio
- * 垂直居中（实测 y=19 被画到 415.5），四条线整体上移、端点落在卡片之间的空白里。
- * 另一条：锚点原本取整列垂直中点，列高随 Skill 条数 148→852 不等，箭头会停在两张卡之间。
- * 这里用源码断言锁两件事，几何本身由浏览器脚本 verify-orch-lines.mjs 复核。
+ * 字段流转总览：真实拓扑（2026-12-02 用户「套了画布壳的静态清单」走查）。
+ *
+ * 锁定四件事：
+ * 1. 主干 goal → path → teaching；profile 是共享状态层，simulation 是外围驱动层；
+ * 2. 五列均分目录墙（阶段头 + Skill 节点平铺）不再回潮；
+ * 3. 边上的数据包按上游数据族聚合，点击进入该阶段字段旅程并聚焦该族；
+ * 4. 悬停只点亮直接收发对象，其余降到 20%。
  */
 import { describe, expect, it } from 'vitest'
 import OrchestratorSource from '../Orchestrator.vue?raw'
 import DataFlowGraphSource from '../DataFlowGraph.vue?raw'
+import FlowChipGroupsSource from '../FlowChipGroups.vue?raw'
 
-describe('编排图连线', () => {
-  it('连线层不吃全局 max-width：画布溢出交给滚动区，SVG 不能被容器夹窄', () => {
-    expect(OrchestratorSource).toMatch(/\.orch-odg-svg\s*\{[^}]*max-width:\s*none/)
+describe('字段流转总览拓扑', () => {
+  it('主干三 Agent + profile 共享状态层 + simulation 外围驱动层', () => {
+    expect(OrchestratorSource).toContain('orch-topo__trunk')
+    expect(OrchestratorSource).toContain("const trunkStageIds = ['goal', 'path', 'teaching']")
+    expect(OrchestratorSource).toContain('orch-agent--profile')
+    expect(OrchestratorSource).toContain('共享状态层')
+    expect(OrchestratorSource).toContain('orch-agent--sim')
+    expect(OrchestratorSource).toContain('外围驱动层')
+    expect(OrchestratorSource).toContain('orch-shared-rail')
+  })
+
+  it('不再把五阶段画成等距列目录（知识墙）', () => {
+    expect(OrchestratorSource).not.toContain('orch-odg-colhead')
+    expect(OrchestratorSource).not.toContain('orch-odg-node')
+    expect(OrchestratorSource).not.toContain('v-for="(s, i) in stages"')
+  })
+
+  it('画布居中撑开，simulation 收进右侧独立虚线栏（2026-12-02 用户走查）', () => {
+    // 拓扑不再按内容宽缩在左上角：宽度吃满 + 上限居中
+    expect(OrchestratorSource).toMatch(/\.orch-topo\s*\{[^}]*width:\s*100%/)
+    expect(OrchestratorSource).toMatch(/\.orch-topo\s*\{[^}]*max-width:\s*1480px/)
+    expect(OrchestratorSource).toMatch(/\.orch-topo\s*\{[^}]*margin:\s*0 auto/)
+    // simulation 独占右栏、纵向贯穿主干与共享层，不再吊在右下角
+    expect(OrchestratorSource).toContain('grid-template-columns: minmax(0, 1fr) 300px')
+    expect(OrchestratorSource).toContain('grid-column: 2; grid-row: 1 / span 2')
+  })
+
+  it('编排文件入口明确只读（查看 + 复制路径，不在本页编辑）', () => {
+    expect(OrchestratorSource).toContain('查看编排文件')
+    expect(OrchestratorSource).toContain('弹窗内可复制路径')
+    expect(OrchestratorSource).not.toContain('编辑文件')
+  })
+
+  it('边上的数据包：上游数据族计数 + 实际移交数', () => {
+    expect(OrchestratorSource).toContain('function edgePackets')
+    expect(OrchestratorSource).toContain('handoffByFamily')
+    expect(OrchestratorSource).toContain('class="orch-packet"')
+    expect(OrchestratorSource).toContain('共产出')
+  })
+
+  it('点击数据包进入上游阶段字段旅程并聚焦该数据族', () => {
+    expect(OrchestratorSource).toContain('function openPacket')
+    expect(OrchestratorSource).toContain('pane.value = \'journey\'')
+    expect(OrchestratorSource).toContain(':focus-family="pendingFocusFamily"')
+    expect(DataFlowGraphSource).toContain('focusFamily')
+  })
+
+  it('悬停聚光灯：直接收发对象满亮，其余 20%', () => {
+    expect(OrchestratorSource).toContain('TOPO_HOT')
+    expect(OrchestratorSource).toContain('.orch-topo.is-focus .orch-link:not(.is-hot)')
+    expect(OrchestratorSource).toContain('opacity: 0.2;')
+  })
+
+  it('缩放/平移画布仍保留（拓扑放不下时横向滚动）', () => {
+    expect(OrchestratorSource).toContain('orch-odg-scroll')
+    expect(OrchestratorSource).toContain('odgCanvasStyle')
     expect(DataFlowGraphSource).toMatch(/\.dfg-edges\s*\{[^}]*max-width:\s*none/)
   })
 
-  it('两端锚点都落在列头标题框：本列标题出发，汇入下一列标题框（不随内容带拉伸）', () => {
-    // 2026-10-31 外部评审拍板：原「汇入下一组内容带中点」在末列很长时把曲线拽成大斜线；
-    // 起止固定连向每列顶部的标题框后，各列头等高、连线平行（取代 2026-10-24 的组中点方案）
-    expect(OrchestratorSource).not.toContain('const groupMidY')
-    expect(OrchestratorSource).toContain('const y1 = headMidY(a)')
-    expect(OrchestratorSource).toContain('const y2 = headMidY(b)')
-    // 旧实现（拉伸后的列中点）不得回潮：中点会落在列底空白里
-    expect(OrchestratorSource).not.toContain('a.offsetTop + Math.round(a.offsetHeight / 2)')
+  it('治理页签撤除：漂移并回健康中心，本页只留「异常才亮」的页头哨兵', () => {
+    expect(OrchestratorSource).not.toContain('orch-tab-governance')
+    expect(OrchestratorSource).not.toContain('DriftAuditPanel')
+    expect(OrchestratorSource).not.toContain('最近变更')
+    // 正常态：一句极淡口径；异常态：琥珀胶囊 → 健康中心对应检查项
+    expect(OrchestratorSource).toContain('orch-head-meta')
+    expect(OrchestratorSource).toContain('orch-drift-pill')
+    expect(OrchestratorSource).toContain('loadDrift')
+    expect(OrchestratorSource).toContain("path: '/admin/health-center'")
+    expect(OrchestratorSource).toContain("check: hasContract ? 'field-routing-contract' : 'field-routing'")
   })
 
-  it('连线是曲线而不是横杠（2026-10-24 用户「箭头之前是曲线，更好看」）', () => {
-    // 三次贝塞尔：两端控制点都在水平切线上，起止都不歪，纵向落差在跨列间隙里完成
-    expect(OrchestratorSource).not.toMatch(/orch-odg-edge[\s\S]{0,80}`M\$\{x1\} \$\{y1\} L\$\{x2\} \$\{y2\}`/)
-    expect(OrchestratorSource).toContain('`M${x1} ${y1} C${x1 + dx} ${y1} ${x2 - dx} ${y2} ${x2} ${y2}`')
-  })
-
-  it('阶段头单行：名称不折、agent id 省略，避免各列头高不一致把锚点拉斜', () => {
-    expect(OrchestratorSource).toMatch(/\.orch-odg-colname\s*\{[^}]*white-space:\s*nowrap/)
-    expect(OrchestratorSource).toMatch(/\.orch-odg-agent\s*\{[^}]*text-overflow:\s*ellipsis/)
-    expect(OrchestratorSource).toContain(':title="s.agentId"')
-  })
-
-  it('列脚跟着本组走：不压到列底（2026-10-24 用户「怎么固定底部了」）', () => {
-    // margin-top:auto + body flex-grow 会把字段行推到整屏下方，和所属阶段脱开
-    expect(OrchestratorSource).not.toMatch(/\.orch-odg-foot\s*\{[^}]*margin-top:\s*auto/)
-    expect(OrchestratorSource).not.toMatch(/\.orch-odg-body\s*\{[^}]*flex:\s*1 1 auto/)
-  })
-
-  /* 2026-11-10 用户「那就去掉吧，入出，必填产出」：列脚两行数字全部撤除。
-     总览只回答「有哪些阶段、每阶段有哪些 Skill」，字段数量交给「字段路由」页签逐条看。
-     连带撤掉：每阶段 5 个 /stages/:id 契约请求、交接统计、卡头重试按钮。 */
-  it('总览列不再挂字段读数（入/出、必填/产出都撤）', () => {
-    expect(OrchestratorSource).not.toContain('orch-odg-chip')
-    expect(OrchestratorSource).not.toContain('orch-odg-foot')
-    expect(OrchestratorSource).not.toContain('stageFieldContract')
-    expect(OrchestratorSource).not.toContain('computeStageFlow')
-    expect(OrchestratorSource).not.toContain('字段契约重试')
-    // 画布仍是五阶段全貌：阶段头 + Skill 节点保留
-    expect(OrchestratorSource).toContain('orch-odg-colname')
-    expect(OrchestratorSource).toContain('orch-odg-node')
-  })
-
-  it('阶段内三枚页签并列：字段旅程不再靠「再点一次阶段页签」回程（2026-10-26 评审）', () => {
-    expect(OrchestratorSource).toContain("{ id: 'journey', label: '字段旅程' }")
-    // 回程特殊分支已删：点当前阶段页签与点别的阶段同一条路径
-    expect(OrchestratorSource).not.toContain("pane.value !== 'overview' && active.value === id")
-    // 历史深链 ?tab=field-routings 与白名单同词
-    expect(OrchestratorSource).toContain("qTab === 'field-routings'")
+  it('漂移字段在画布上直接标出（芯片/分组琥珀「漂」）', () => {
+    expect(OrchestratorSource).toContain(':drift-fields="driftFieldIds"')
+    expect(DataFlowGraphSource).toContain('driftFieldSet')
+    expect(DataFlowGraphSource).toContain('声明漂移')
+    expect(FlowChipGroupsSource).toContain('dfg-chip__flag--drift')
+    expect(FlowChipGroupsSource).toContain('groupHasDrift')
+    expect(FlowChipGroupsSource).toContain("'has-drift': groupHasDrift(g)")
   })
 })

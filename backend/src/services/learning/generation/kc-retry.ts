@@ -112,6 +112,8 @@ export async function retryPathKcMapping(input: {
       linkedConcept: task.linkedConceptName,
       knowledgeType: task.knowledgeType,
       cognitiveLevel: task.cognitiveLevel,
+      description: task.description,
+      acceptanceHint: task.acceptanceCriteria,
     })));
     if (subtasks.length === 0) {
       return { status: 'skipped', kcCount: 0, taskLinkCount: 0 };

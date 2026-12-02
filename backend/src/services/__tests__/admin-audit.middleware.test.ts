@@ -42,6 +42,9 @@ function createResponse(statusCode = 200) {
     },
     emit(event: string) {
       listeners[event]?.();
+    },
+    getHeader() {
+      return undefined;
     }
   };
   return res;
@@ -78,6 +81,17 @@ describe('adminAuditMiddleware', () => {
       requestJson: JSON.stringify({ email: 'a@b.com', name: 'alice' })
     });
     expect(data.durationMs).toEqual(expect.any(Number));
+  });
+
+  it('记录 ACP 响应头 X-Trace-Id（审计 → 执行日志关联键）', () => {
+    const req = createRequest();
+    const res = createResponse();
+    res.getHeader = (name: string) => (name === 'X-Trace-Id' ? 'trace-123' : undefined);
+    adminAuditMiddleware(req, res, jest.fn());
+    res.emit('finish');
+
+    const data = create.mock.calls[0][0].data;
+    expect(data.traceId).toBe('trace-123');
   });
 
   it('query 的 token/key/secret 参数与 body 密码字段脱敏', () => {

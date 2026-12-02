@@ -166,25 +166,15 @@
               @keydown.enter.self.prevent="openLearner(row.userId)"
             >
               <td v-if="!mrHiddenCols.has('user')">
-                <div class="mr__user">
-                  <MkCellAvatar :name="row.name" :tone="row.isVirtualLearner ? 'virtual' : 'default'" />
-                  <div class="mk-cell-main">
-                    <strong :title="row.email ? `${row.name || '未命名'}
-${row.email}` : (row.name || '未命名')">{{ row.name || '未命名' }}</strong>
-                    <!-- 2026-10-23 走查：副行原为截断的内部 userId（user_9f559a6…abf073），
-                         既不可读也不能检索；改与其它列表同口径显示邮箱，无邮箱才退回短 id -->
-                    <!-- 备注在副行：姓名行保持全额宽度（2026-10-24 压字回归） -->
-                    <!-- 副行去重（2026-10-24）：邮箱 local part 与姓名同值时跳过。
-                         但整条副行不能因此消失：三行里两行有邮箱、一行直接少一行，
-                         读起来像这一行渲染坏了（2026-11-02 评审 R66）。去重后同样退回短 id，
-                         结构与他人一致、也不复读同一串字。 -->
-                    <span class="mk-cell-subline">
-                      <span v-if="emailSubline(row.email, row.name)" class="mk-cell-sub" :title="row.email || undefined">{{ row.email }}</span>
-                      <span v-else class="mk-cell-sub mono" :title="row.userId">{{ shortId(row.userId) }}</span>
-                      <span v-if="row.isTestAccount" class="mk-badge mk-badge--sm mk-badge--test">测试</span>
-                    </span>
-                  </div>
-                </div>
+                <!-- 学习者格五页共用（2026-12-02）：本表第 1 列，姓名 600；
+                     邮箱/用户 ID 只进 title，不再把内部 UUID 当副行漏出来 -->
+                <MkLearnerCell
+                  :name="row.name"
+                  :email="row.email"
+                  :is-test-account="row.isTestAccount"
+                  :is-virtual-learner="row.isVirtualLearner"
+                  primary
+                />
               </td>
               <!-- 2026-11-01 外部评审 P1：「记忆痕迹 4」与「记忆强度 83%」并排时，
                    83% 其实是 3 条的平均（未初始化的痕迹没有强度、不计入平均），
@@ -195,7 +185,7 @@ ${row.email}` : (row.name || '未命名')">{{ row.name || '未命名' }}</strong
                    又与相邻左对齐列挤在一起（「9」紧贴「待确认 4」、「66%」紧贴「9 天前」）。 -->
               <td v-if="!mrHiddenCols.has('due')">
                 <!-- 只留数字：比例条移到「记忆强度」列，避免与相邻列的另一条并排读成一条 -->
-                <b class="mr__due-num" :class="`mr__due-num--${dueTone(row)}`">{{ fmtCount(row.due) }}</b>
+                <span class="mr__due-num" :class="`mr__due-num--${dueTone(row)}`">{{ fmtCount(row.due) }}</span>
               </td>
               <!-- 2026-11-09 走查 P2：需关注 状态列（含「无」单字），去掉 mk-num 左对齐 -->
               <td v-if="!mrHiddenCols.has('weak')">
@@ -218,7 +208,7 @@ ${row.email}` : (row.name || '未命名')">{{ row.name || '未命名' }}</strong
                 <span v-else class="mr__none">无</span>
               </td>
               <td v-if="!mrHiddenCols.has('traces')">
-                <b>{{ fmtCount(row.traces) }}</b>
+                <span class="mr__num">{{ fmtCount(row.traces) }}</span>
                 <span
                   v-if="uninitializedTraces(row) > 0"
                   class="mk-cell-sub mr__traces-sub"
@@ -319,11 +309,10 @@ import { adminMemoryReviewApi } from '@/api/adminApi'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkKpi from '@/components/mk/MkKpi.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
-import MkCellAvatar from '@/components/mk/MkCellAvatar.vue'
+import MkLearnerCell from '@/components/mk/MkLearnerCell.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkCols from '@/components/mk/MkCols.vue'
-import { emailSubline } from '@/components/mk/avatarName'
 import MockSkeletonTable from './SkeletonTable.vue'
 import Pagination from './Pagination.vue'
 import { useTableSort } from './useTableSort'
@@ -829,16 +818,20 @@ onMounted(async () => {
 .mr { display: flex; flex-direction: column; }
 
 /* ===== 用户列表（2026-09-28：表头回归——行列表没有表头，右侧裸数字无从解读）===== */
-.mr__user { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.mr__user .mk-cell-main { min-width: 0; flex: 1; }
 
 /* 待复习：只出数字，颜色表达压力（0=弱化 / 琥珀=提醒 / 琥珀加粗=重压）；占比口径进 title。
    2026-11-09 走查 P3 色彩语义闭环：到期压力统一琥珀系，与 KPI「当前到期」的琥珀警示同族
    （红色是「失败」语义，会读成两回事）；重压档用加粗与提醒档区分，不引入第二种色。 */
-.mr__due-num { font-variant-numeric: tabular-nums; }
-.mr__due-num--none { color: var(--mk-faint); font-weight: 400; }
+/* 待复习：只出数字，颜色表达压力（0=弱化 / 琥珀=提醒 / 琥珀重压）。字重一律 400——
+   2026-12-02 用户走查：本表曾连续四列加粗（姓名 / 待复习 / 痕迹 / 强度），
+   中间的 0 与「无」反显细虚；重压只靠琥珀色区分，不再飙粗。
+   占比口径进 title。 */
+.mr__due-num { font-variant-numeric: tabular-nums; font-weight: 400; }
+.mr__due-num--none { color: var(--mk-faint); }
 .mr__due-num--warn { color: var(--mk-amber); }
-.mr__due-num--high { color: var(--mk-amber); font-weight: 700; }
+.mr__due-num--high { color: var(--mk-amber); }
+/* 记忆痕迹计数：同属数值列，与待复习/强度同一字重档 */
+.mr__num { font-variant-numeric: tabular-nums; font-weight: 400; }
 
 /* 需关注：薄弱徽章 + 待确认入口（后者可点直达「记忆调度」）；无事项出一行「无」，不留空列 */
 .mr__focus { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -863,8 +856,5 @@ onMounted(async () => {
    媒体查询必须留在文件末尾：桌面 fill 规则在上面，插在前面会被盖回死代码。 */
 @media (max-width: 900px) {
   .mr .mk-card--fill { flex: none; }
-  /* 窄屏表格宽度不够分时，学习者格的 flex:1 + min-width:0 会把姓名压成 0 宽（只剩头像）。
-     给身份格一个下限，表格横向滚动由 .mk-table-scroll 承担。 */
-  .mr__user { min-width: 156px; }
 }
 </style>

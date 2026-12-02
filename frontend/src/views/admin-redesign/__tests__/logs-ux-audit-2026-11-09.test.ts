@@ -359,7 +359,7 @@ describe('C. AuditLogs 筛选栏：动作 / 失败动作 条件联动', () => {
   it('默认态只有一枚「动作」下拉，无「失败动作」', async () => {
     const w = await mountAudit();
     await nextTick();
-    expect(dims(w)).toEqual(['时间范围', '状态', '动作']);
+    expect(dims(w)).toEqual(['时间范围', '状态', '类别', '动作']);
     expect(w.findAll('.mk-pillselect__k').filter((x) => x.text() === '失败动作')).toHaveLength(0);
     // 两枚同默认值的下拉不再并列：全页只有一枚「全部动作」选项源
     expect(filterOptions(w as never, '动作')[0]).toBe('全部动作');
@@ -372,7 +372,7 @@ describe('C. AuditLogs 筛选栏：动作 / 失败动作 条件联动', () => {
     await chooseFilter(w as never, '状态', '仅失败');
     await flushPromises();
     await nextTick();
-    expect(dims(w)).toEqual(['时间范围', '状态', '失败动作']);
+    expect(dims(w)).toEqual(['时间范围', '状态', '类别', '失败动作']);
     expect(filterOptions(w as never, '失败动作')[0]).toBe('全部失败动作');
     w.unmount();
   });
@@ -385,7 +385,7 @@ describe('C. AuditLogs 筛选栏：动作 / 失败动作 条件联动', () => {
     await chooseFilter(w as never, '状态', '全部');
     await flushPromises();
     await nextTick();
-    expect(dims(w)).toEqual(['时间范围', '状态', '动作']);
+    expect(dims(w)).toEqual(['时间范围', '状态', '类别', '动作']);
     w.unmount();
   });
 
@@ -511,7 +511,7 @@ describe('D. 详情入口：AuditLogs 带「详情」表头 + 行内按钮；Exe
     const drawer = w.find('#exec-detail-drawer');
     expect(drawer.exists()).toBe(true);
     // 焦点应落在抽屉面板容器（tabindex=-1），不是留在背景按钮上
-    expect(document.activeElement).toBe(drawer.find('.exec-drawer__panel').element);
+    expect(document.activeElement).toBe(drawer.find('.admin-drawer__panel').element);
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await flushPromises();

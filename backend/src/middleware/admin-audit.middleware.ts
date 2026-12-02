@@ -222,6 +222,10 @@ export const adminAuditMiddleware = (req: Request, res: Response, next: NextFunc
       const context = getAuditContext(res);
       const inferred = inferAction(req, effectivePath);
       const targetId = context.targetId || resolveAuditTargetId(req);
+      const rawTrace = typeof res.getHeader === 'function' ? res.getHeader('X-Trace-Id') : undefined;
+      const traceId = (Array.isArray(rawTrace) ? rawTrace[0] : rawTrace) != null
+        ? String(Array.isArray(rawTrace) ? rawTrace[0] : rawTrace).slice(0, 128)
+        : null;
 
       const record = {
         adminId: req.user?.userId ?? null,
@@ -240,6 +244,7 @@ export const adminAuditMiddleware = (req: Request, res: Response, next: NextFunc
         userAgent: typeof req.headers['user-agent'] === 'string'
           ? req.headers['user-agent'].slice(0, USER_AGENT_MAX_CHARS)
           : null,
+        traceId,
         durationMs: Date.now() - startedAt
       };
 

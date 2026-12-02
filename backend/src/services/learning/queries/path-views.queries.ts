@@ -6,6 +6,7 @@
  * 场景摘要 / 实际投入分钟等视图组装件。行为与拆分前 learning.service 同名方法逐一等价。
  */
 import prisma from '../../../config/database';
+import telemetryPrisma from '../../../config/telemetry-database';
 import { resolvePathTopologyPolicy } from '../path-topology-policy';
 import { loadTeachingMessagesForIds } from '../../ai-teaching/teaching-session-message-store';
 import { logger } from '../../../utils/logger';
@@ -258,7 +259,7 @@ export function buildPathProcessDetail(path: any) {
 }
 
 export async function getPathStageTraces(pathId: string, sourceConversationId?: string | null): Promise<PathStageTraceItem[]> {
-  const logs = await prisma.agent_call_logs.findMany({
+  const logs = await telemetryPrisma.agent_call_logs.findMany({
     where: {
       agentId: 'path-agent',
       sourceEntry: 'platform',
@@ -1281,13 +1282,17 @@ export async function getLearningStats(userId: string) {
       const legacy = estimateById.get(session.id);
       return {
         ...session,
-        messages: messagesById.get(session.id) ?? legacy?.messages ?? null,
+        messages: messagesById.get(session.id) ?? legacy?.messages ?? [],
         teachingState: legacy?.teachingState ?? null,
       };
     });
-    const totalMinutes = hydrated.reduce((sum, session) => sum + normalizeSessionDurationMinutes(session), 0);
+    const sessionMinutes = hydrated.map((session) => normalizeSessionDurationMinutes(session));
+    const totalMinutes = sessionMinutes.reduce((sum, minutes) => sum + minutes, 0);
+    // 学习日只算有时长的会话：无学生回合的空会话不再凭 startTime 占一天（2026-12-02）
     const activeLearningDays = new Set(
-      sessions.map((session) => dayKeyOf(session.startTime))
+      hydrated
+        .filter((_, index) => sessionMinutes[index] > 0)
+        .map((session) => dayKeyOf(session.startTime))
     ).size;
     const avgDailyMinutes = activeLearningDays > 0
       ? Number((totalMinutes / activeLearningDays).toFixed(1))

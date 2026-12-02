@@ -298,9 +298,9 @@ describe('OpsContent 学习路径 tab 重设计骨架', () => {
     await nextTick();
 
     // 行序随状态/时间排序变，按姓名定位「张三」那一行（user u1）
-    const row = w.findAll('tbody tr').find((tr) => tr.find('.mk-user-link').exists() && tr.find('.mk-user-link').text() === '张三');
+    const row = w.findAll('tbody tr').find((tr) => tr.find('.mk-learner-cell__name--link').exists() && tr.find('.mk-learner-cell__name--link').text() === '张三');
     expect(row).toBeTruthy();
-    const nameBtn = row!.find('.mk-user-link');
+    const nameBtn = row!.find('.mk-learner-cell__name--link');
     await nameBtn.trigger('click');
     await nextTick();
     expect(subPage.value).toMatchObject({ view: 'learner', id: 'u1' });

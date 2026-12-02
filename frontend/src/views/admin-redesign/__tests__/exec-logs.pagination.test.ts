@@ -61,6 +61,10 @@ vi.mock('../live', async () => {
   };
 });
 
+vi.mock('@/api/adminApi', () => ({
+  adminAgentsApi: { getLogs: vi.fn(async () => ({ data: { data: { logs: [] } } })) }
+}));
+
 vi.mock('../traceCost', () => ({
   loadModelPrices: vi.fn(async () => null),
   estimateTraceCostUsd: vi.fn(() => ({ usd: null, priced: 0, unpriced: 0, pricedModels: [], unpricedModels: [] }))
@@ -706,21 +710,23 @@ describe('批次 1：EG7 / EG17 / D19', () => {
     liveLogsLoading.value = false;
   });
 
-  it('失败状态跨页签同源：日志页签的「失败」= Trace 页签的「结果=仅失败」，切页签不丢也不各持一套', async () => {
-    liveLogsTotal.value = 10;
+  it('Trace 不再是顶层页签：点表格蓝色 Trace ID → 抽屉直接落在调用时间线并聚合整条链路', async () => {
+    liveLogsTotal.value = 1;
     liveLogsFiltered.value = [fakeSpan(1)];
-    const w = await mountExecAt('/admin/execution-logs?status=err');
+    const w = await mountExecAt('/admin/execution-logs');
     await nextTick();
-    await w.findAll('.tab').find((t) => t.text() === 'Trace 链路')!.trigger('click');
+    // 顶层只有日志主表，没有独立 Trace 浏览 Tab
+    expect(w.find('#el-tab-trace').exists()).toBe(false);
+    expect(w.text()).not.toContain('Trace 链路');
+
+    await w.find('.exec-trace').trigger('click');
     await flushPromises();
-    // Trace 的「结果」下拉与日志的 status 筛选同源（v-model:failures-only）
-    expect(filterValue(w as never, '结果')).toBe('failed');
-    // 在 Trace 侧选回「全部 span」→ 日志页签的 status 筛选一并清掉
-    await chooseFilter(w as never, '结果', '全部 span');
-    await flushPromises();
-    await w.findAll('.tab').find((t) => t.text() === '日志')!.trigger('click');
-    await flushPromises();
-    expect((h.reload.mock.calls.at(-1)![0] as Record<string, unknown>).status).toBeUndefined();
+    await nextTick();
+
+    expect(w.find('#exec-detail-drawer').exists()).toBe(true);
+    expect(w.find('#exec-detail-panel-timeline').exists()).toBe(true);
+    expect(w.find('.trace-chain').exists()).toBe(true);
+    expect(w.find('.trace-chain').text()).toContain('链路瀑布');
   });
 
   it('列菜单不再逐条给字段解释；类型列默认可见（合并行的来源线索）', async () => {

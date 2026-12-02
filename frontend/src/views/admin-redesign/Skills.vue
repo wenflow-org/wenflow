@@ -224,10 +224,10 @@
               <td class="sk-c-calls mk-num">
                 <b :title="`${rangeLabel}内调用 ${s.calls} 次`">{{ s.calls }}</b>
               </td>
-              <!-- 成功率（D 项：色点承载档位色，数字恒为 --mk-ink，不再对文字着色） -->
+              <!-- 成功率：只保留数字。档位色已由首列健康点承载（同一阈值），
+                   两处各画一颗圆点会让人以为是两个不同指标。 -->
               <td class="sk-c-rate mk-num">
                 <span class="sk-rate">
-                  <span class="sk-dot sk-dot--sm" :class="rateDotClass(s)" aria-hidden="true"></span>
                   <span :title="rowRateTitle(s)">{{ successRateText(s.calls, s.errors) || '—' }}</span>
                 </span>
               </td>
@@ -516,13 +516,6 @@ function failLinkTitle(s: { id: string; errors: number }): string {
   return `在执行日志里查看 ${s.id} 的 ${s.errors} 条失败调用（${rangeLabel.value}）`
 }
 
-/** 成功率档位 → 色点类名（D 项统一规则：**色点承载档位色，百分比数字恒为 --mk-ink**）。
- *  此前三种状态三种写法（绿点白字 / 黄点黄字 / 红点红字），读者无法从「文字有没有变色」
- *  判断档位；现在文字一律常态墨色，只有点着色——与行首健康点同一套语义色。 */
-function rateDotClass(s: { calls: number; errors: number }): string {
-  const tone = successRateTone(s.calls, s.errors)
-  return tone === 'bad' ? 'sk-dot--error' : tone === 'warn' ? 'sk-dot--warn' : tone === 'ok' ? 'sk-dot--ok' : 'sk-dot--idle'
-}
 // 时间窗口切换 → 按新窗口重新拉取统计；期间状态条展示局部 loading，摘掉旧窗口数字
 const rangeRefreshing = ref(false)
 /* 已生效窗口（只有成功拉到新窗口数据才推进）：切换失败时 KPI 数字仍是旧窗口的，
@@ -1157,8 +1150,6 @@ const primaryCoverageText = computed(() =>
 /* 图例是静态说明：红点不闪（闪动只用于表格行，提醒当下有异常） */
 .sk-health-legend .sk-dot--error { animation: none; }
 .sk-health-legend__note { margin-left: auto; color: var(--mk-faint); }
-/* 成功率列的小色点（D 项：色点承载档位色，数字恒为 --mk-ink） */
-.sk-dot--sm { display: inline-block; width: 6px; height: 6px; margin-right: 6px; vertical-align: middle; }
 .sk-dot--ok { background: var(--mk-green); }
 .sk-dot--idle { background: var(--mk-faint); }
 /* P2（2026-10-04 全站评审）：琥珀「有失败」中间档（errors>0 但成功率 ≥90%）；

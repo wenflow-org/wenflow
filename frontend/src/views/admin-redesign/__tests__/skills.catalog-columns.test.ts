@@ -257,18 +257,19 @@ describe('Skill 目录 · 成功率着色规则（图 3 走查 D）', () => {
     getReconciliationMock.mockResolvedValue({ data: { data: { items: [] } } });
   });
 
-  it('D：三档都用色点表达，百分比文字恒为 --mk-ink（不再对文字着色）', async () => {
+  it('D：档位色只在首列健康点表达，成功率列不再重复画点；百分比文字恒为 --mk-ink', async () => {
     const w = await mountSkills();
     const rows = w.findAll('.sk-catalog tbody tr');
-    const dotOf = (id: string) => {
+    const healthDotOf = (id: string) => {
       const row = rows.find((r) => r.attributes('aria-label')?.includes(id))!;
-      return row.find('.sk-c-rate .sk-dot');
+      return row.find('.sk-info .sk-dot');
     };
-    expect(dotOf('skill:healthy').classes()).toContain('sk-dot--ok');
-    expect(dotOf('skill:warn').classes()).toContain('sk-dot--warn');
-    expect(dotOf('skill:bad').classes()).toContain('sk-dot--error');
-    // 文字不再带档位类（旧 sk-rate--warn / sk-rate--bad 已退役）
+    expect(healthDotOf('skill:healthy').classes()).toContain('sk-dot--ok');
+    expect(healthDotOf('skill:warn').classes()).toContain('sk-dot--warn');
+    expect(healthDotOf('skill:bad').classes()).toContain('sk-dot--error');
+    // 2026-12-02 用户走查：首列健康点与成功率列的小色点语义重复，只保留首列一处。
     for (const r of rows) {
+      expect(r.find('.sk-c-rate .sk-dot').exists()).toBe(false);
       const rate = r.find('.sk-c-rate .sk-rate');
       expect(rate.classes()).not.toContain('sk-rate--warn');
       expect(rate.classes()).not.toContain('sk-rate--bad');

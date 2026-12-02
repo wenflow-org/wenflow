@@ -34,6 +34,10 @@ export interface RetentionObservation {
   /** FSRS 语义评分 */
   rating: 'again' | 'hard' | 'good' | 'easy' | string;
   masteryScore?: number | null;
+  /** 来源分类（review / warmup / retention-probe / simulation-recall 等） */
+  sourceType?: string | null;
+  /** 行为主体分类（human / virtual / synthetic） */
+  actorType?: string | null;
 }
 
 export interface RetentionBucketStat {
@@ -107,4 +111,21 @@ export function buildRetentionCurve(observations: RetentionObservation[]): Reten
       avgMastery: entry.masteryN > 0 ? Math.round((entry.masterySum / entry.masteryN) * 1000) / 1000 : null,
     };
   });
+}
+
+export function buildRetentionCurvesBySource(
+  observations: RetentionObservation[],
+): Record<string, { count: number; curve: RetentionBucketStat[] }> {
+  const grouped = new Map<string, RetentionObservation[]>();
+  for (const obs of observations) {
+    const key = typeof obs.sourceType === 'string' && obs.sourceType.trim() ? obs.sourceType.trim() : 'unknown';
+    const list = grouped.get(key) ?? [];
+    list.push(obs);
+    grouped.set(key, list);
+  }
+  const out: Record<string, { count: number; curve: RetentionBucketStat[] }> = {};
+  for (const [sourceType, list] of grouped.entries()) {
+    out[sourceType] = { count: list.length, curve: buildRetentionCurve(list) };
+  }
+  return out;
 }

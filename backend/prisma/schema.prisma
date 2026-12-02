@@ -733,25 +733,30 @@ model domain_event_inbox {
 }
 
 model learner_evidence {
-  id           String   @id
-  eventId      String
-  evidenceKey  String
-  userId       String
-  pathId       String?
-  milestoneId  String?
-  taskId       String?
-  sessionId    String?
-  evidenceType String
-  payload      String
-  confidence   Float    @default(1)
-  occurredAt   DateTime
-  createdAt    DateTime @default(now())
+  id              String   @id
+  eventId         String
+  evidenceKey     String
+  userId          String
+  pathId          String?
+  milestoneId     String?
+  taskId          String?
+  sessionId       String?
+  evidenceType    String
+  actorType       String?
+  sourceType      String?
+  scorerType      String?
+  measurementType String?
+  payload         String
+  confidence      Float    @default(1)
+  occurredAt      DateTime
+  createdAt       DateTime @default(now())
 
   @@unique([eventId, evidenceKey])
   @@index([userId, occurredAt])
   @@index([pathId, occurredAt])
   @@index([sessionId])
   @@index([taskId])
+  @@index([evidenceType, actorType, sourceType, occurredAt])
 }
 
 // 误解台账（G-R-R Phase 2）：跨会话追踪结构化误解的生命周期
@@ -1276,9 +1281,12 @@ model admin_audit_logs {
   ip          String?
   userAgent   String?
   durationMs  Int?
+  // 请求级 trace（ACP 上下文 X-Trace-Id）：审计 → 执行日志的同一次调用关联键
+  traceId     String?
   createdAt   DateTime @default(now())
 
   @@index([createdAt])
+  @@index([traceId])
   @@index([adminId, createdAt])
   @@index([action, createdAt])
   @@index([targetType, targetId, createdAt])

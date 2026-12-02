@@ -29,7 +29,7 @@ import { subPage, closeSubPage, dataSource, liveSkillStatsMap, intent } from '..
 import { confirmState } from '../useConfirm'
 import { liveSkillProfiles } from '../live'
 
-const { apiObject, metaMock, promptMock, cfgMock, routingsMock, versionsMock, overviewMock, coreMock, testSkillMock, probeMock } =
+const { apiObject, metaMock, promptMock, cfgMock, routingsMock, versionsMock, overviewMock, coreMock, testSkillMock, probeMock, logsMock } =
   vi.hoisted(() => ({
     // skills.smoke 同款：custom 里给到的走真 mock，其余方法兜底成 { data: {} } 成功响应
     apiObject: (custom?: Record<string, unknown>): Record<string, unknown> =>
@@ -48,7 +48,8 @@ const { apiObject, metaMock, promptMock, cfgMock, routingsMock, versionsMock, ov
     overviewMock: vi.fn(async () => ({ data: { data: { items: [] as Array<Record<string, unknown>> } } })),
     coreMock: vi.fn(async () => ({ data: {} as Record<string, unknown> })),
     testSkillMock: vi.fn(async () => ({ data: { data: {} as Record<string, unknown> } })),
-    probeMock: vi.fn(async () => ({ data: { data: {} as Record<string, unknown> } }))
+    probeMock: vi.fn(async () => ({ data: { data: {} as Record<string, unknown> } })),
+    logsMock: vi.fn(async () => ({ data: { data: { logs: [] as Array<Record<string, unknown>> } } }))
   }))
 
 vi.mock('@/api/adminApi', () => ({
@@ -84,7 +85,7 @@ vi.mock('@/api/adminApi', () => ({
   adminDashboardApi: apiObject(),
   adminLearnerModelsApi: apiObject(),
   adminApiConfigApi: apiObject(),
-  adminAgentsApi: apiObject(),
+  adminAgentsApi: apiObject({ getLogs: logsMock }),
   adminAgentTopologyApi: apiObject(),
   adminAchievementsApi: apiObject(),
   adminLearningContentApi: apiObject(),
@@ -273,14 +274,15 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
     w.unmount()
   })
 
-  it('Orchestrator.vue 编排图节点点击 openSubPage("skill")，且不再引用 SkillDrawer', () => {
+  it('Orchestrator.vue 总览点 Agent 进入阶段字段旅程，且不再引用 SkillDrawer', () => {
     expect(OrchestratorSource).not.toContain('SkillDrawer')
-    expect(OrchestratorSource).toContain("openSubPage('skill'")
-    // 节点定位参数 = 真实 skill id（与 Skills 目录 / 抽屉同一id 口径）
-    expect(OrchestratorSource).toContain('openSkillFromOverview(sk.id)')
-    // 节点同时显示中文显示名与 Skill id（2026-10-13 用户：现在用的还是中文，希望加上 skill 名称）
-    expect(OrchestratorSource).toContain('class="orch-odg-nodename"')
-    expect(OrchestratorSource).toContain('class="orch-odg-slug mono">{{ sk.id }}')
+    // 2026-12-02 拓扑改版：总览不再平铺 Skill 节点，点 Agent 卡进入该阶段字段旅程
+    expect(OrchestratorSource).toContain('function openStageOverview')
+    expect(OrchestratorSource).toContain('@click="openStageOverview(id)"')
+    // Agent 卡同时显示技术 id（{{ id }}-agent）与业务名
+    expect(OrchestratorSource).toContain('class="orch-agent"')
+    expect(OrchestratorSource).toContain('{{ id }}-agent')
+    expect(OrchestratorSource).toContain('stageOf(id)?.name || STAGE_LABELS[id]')
   })
 
   it('编排图页首 KPI 带与告警条已撤（2026-10-12 用户走查）：读数进卡头 meta，页级告警迁健康中心', () => {
@@ -339,10 +341,11 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
     expect(OrchestratorSource).toContain("const SUB_PANES: Array<{ id: OrchSubPane; label: string }> = [")
     expect(OrchestratorSource).toContain("{ id: 'journey', label: '字段旅程' }")
     expect(OrchestratorSource).toContain("{ id: 'routing', label: '字段路由' }")
-    // 2026-11-29：治理上提为一级页签（全局口径），不再挂在阶段内
-    expect(OrchestratorSource).not.toContain("{ id: 'governance', label: '治理' }")
-    expect(OrchestratorSource).toContain('id="orch-tab-governance"')
-    expect(OrchestratorSource).toContain('@click="goGovernance"')
+    // 2026-12-02：治理页签撤除——漂移并回健康中心检查项，变更记录归审计日志
+    expect(OrchestratorSource).not.toContain('orch-tab-governance')
+    expect(OrchestratorSource).not.toContain('goGovernance')
+    expect(OrchestratorSource).not.toContain('DriftAuditPanel')
+    expect(OrchestratorSource).not.toContain('>治理</button>')
     // 回程逻辑已删：再点当前阶段页签不再有特殊分支
     expect(OrchestratorSource).not.toContain('pane.value !== \'overview\' && active.value === id')
     // 二级页签与阶段内容同壳（一级页签 aria-controls 指向它）
@@ -359,8 +362,9 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
   it('编排图阶段名用英文 id，中文全名退到悬停', () => {
     expect(OrchestratorSource).toContain('{{ stageTabLabel(s) }}')
     expect(OrchestratorSource).toContain('const stageTabLabel = (s: Stage) => s.id')
-    // 列头：可见文本 = s.id，title 仍给中文全名
-    expect(OrchestratorSource).toContain('class="orch-odg-colname" :title="s.name">{{ s.id }}')
+    // 2026-12-02 拓扑改版：Agent 卡可见文本 = 技术 id，业务名单独一行
+    expect(OrchestratorSource).toContain('class="orch-agent__id mono">{{ id }}-agent')
+    expect(OrchestratorSource).toContain('class="orch-agent__name">{{ stageOf(id)?.name || STAGE_LABELS[id] }}')
     // 悬停仍是业务名（中文）在先
     expect(OrchestratorSource).toContain('function stageTabTitle(s: Stage): string')
     expect(OrchestratorSource).toContain('return [s.name,')
@@ -371,10 +375,9 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
     expect(OrchestratorSource).toContain('function stageTabTitle(s: Stage): string')
     expect(OrchestratorSource).toContain('Agent: ${s.agentId}')
     expect(OrchestratorSource).toContain('Skill: ${s.skills.length} 个')
-    // 总览 Skill 节点：中文名 / Skill id / Agent / 产出数 / 点击提示
-    expect(OrchestratorSource).toContain(':title="skillNodeTitle(sk, s)"')
-    expect(OrchestratorSource).toContain('Skill: ${sk.id}')
-    expect(OrchestratorSource).toContain('产出字段: ${sk.produces.length} 个')
+    // 总览 Agent 卡：技术 id / 业务名 / Skill 数 / 点击提示
+    expect(OrchestratorSource).toContain(':title="`进入 ${id} 阶段字段旅程`"')
+    expect(OrchestratorSource).toContain('{{ stageOf(id)?.skills.length || 0 }} 个 Skill')
     // 2026-11-10 用户「入出、必填产出 都去掉」：总览不再挂字段读数
   })
 })
@@ -627,18 +630,21 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
     coreMock.mockResolvedValue(CORE_MOCK)
   })
 
-  it('版本页签：只保留 VersionsTab 单一入口，不再重复渲染 Prompt 版本表', async () => {
+  it('版本页签：只保留在线变体，核心文件 / Prompt 子 Tab 不再重复出现', async () => {
     const w = mountDetail()
     await settle()
     await w.findAll('.mk-subtab')[3].trigger('click') // 版本（第 4 个）
     await nextTick()
 
-    // 2026-11-06 整合：三段（变体 / 核心文件 / Prompt）同处一张卡，卡头分段切换
-    const versionsBloc = w.findAll('.skd-bloc').find((b) => b.find('.mk-seg').exists())
+    // 2026-12-02 用户走查：核心文件全文 + System Prompt 已在「指令与字段」只读呈现，
+    // Prompt 版本历史由核心文件版本覆盖；版本页签只留在线变体。
+    const versionsBloc = w.findAll('.skd-bloc').find((b) => !!b.find('.sdp-vers__body'))
     expect(versionsBloc, '版本页签应已渲染').toBeTruthy()
-    expect(versionsBloc!.findAll('.mk-seg__item').map((b) => b.text())).toEqual(['变体', '核心文件', 'Prompt'])
-    // 只有一个版本入口：卡内不出现第二个「Prompt 版本」标题
-    expect(versionsBloc!.findAll('.mk-card__title').length).toBe(0)
+    expect(versionsBloc!.find('.mk-card__title').text()).toBe('在线版本与变体')
+    expect(versionsBloc!.findAll('.mk-seg__item')).toHaveLength(0)
+    // 只有一个版本入口：卡内不再出现「核心文件 / Prompt」子页签，也不重复 Prompt 版本表
+    expect(versionsBloc!.text()).not.toContain('回滚')
+    expect(versionsBloc!.text()).not.toContain('对比生效版')
 
     w.unmount()
   })
@@ -695,6 +701,45 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
     w.unmount()
   })
 
+  /* 2026-12-02 用户走查：来源 / 会话 / 模型 / token 原先挤在标题下方，右侧时间贴边，
+     2000px 宽屏中间大片空白；现拆成同一条紧凑表格行的独立列。 */
+  it('最近调用：来源 / 会话 / 模型 / token 拆成独立列横向摊开', async () => {
+    logsMock.mockResolvedValueOnce({
+      data: {
+        data: {
+          logs: [
+            {
+              id: 'log-1',
+              agentId: 'skill:skill-a',
+              status: 'success',
+              durationMs: 1200,
+              createdAt: '2026-12-02T03:04:05Z',
+              traceId: 'tr-1',
+              sessionId: 'se:2026_abcdef',
+              sourceEntry: 'user',
+              executionLayer: 'skill',
+              model: 'deepseek-v4.1-flash',
+              promptTokens: 620,
+              completionTokens: 80
+            }
+          ]
+        }
+      }
+    })
+    const w = mountDetail()
+    await settle()
+
+    const row = w.find('button.skd-call')
+    expect(row.exists()).toBe(true)
+    expect(row.find('.skd-call__src').text()).toBe('用户端')
+    expect(row.find('.skd-call__session').text()).toBe('会话 se:2026_…')
+    expect(row.find('.skd-call__model').text()).toBe('deepseek-v4.1-flash')
+    expect(row.find('.skd-call__tokens').text()).toBe('↑620 ↓80')
+    expect(row.find('.skd-call__time').text()).toBeTruthy()
+    expect(row.find('.skd-call__ms').text()).toBe('1.2s')
+    w.unmount()
+  })
+
   it('版本与信息：工程信息事实区（真实 meta/overview 字段），仓库/值班/SLO 无源不渲染', async () => {
     const w = mountDetail()
     await settle()
@@ -746,6 +791,34 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
     // 契约编辑区块不再挂载
     expect(w.find('.sdp-routing').exists()).toBe(false)
 
+    w.unmount()
+  })
+
+  /* 2026-12-02 用户走查：profile-learning-predict 的「字段流向 0 行」不是加载失败——
+     它登记在阶段里，但编排文件没有为它声明产出行（服务层直接调用）。空态要说清原因。 */
+  it('字段流向 0 行：已归属阶段但无编排产出 → 解释为服务层直接调用', async () => {
+    routingsMock.mockResolvedValueOnce({
+      data: {
+        data: {
+          skillId: 'skill-a',
+          stage: 'profile',
+          agentId: 'profile-agent',
+          routings: [],
+          fields: [],
+          promptRoleMeta: [],
+          core: { exists: true, fields: [], sync: null }
+        }
+      }
+    })
+    const w = mountDetail()
+    await settle()
+    await w.findAll('.mk-subtab')[1].trigger('click') // 指令与字段
+    await nextTick()
+
+    const empty = w.findAll('.mk-empty--line').find((n) => n.text().includes('登记在 profile 阶段'))
+    expect(empty, '字段流向 0 行应给出归因说明').toBeTruthy()
+    expect(empty!.text()).toContain('服务层直接调用')
+    expect(empty!.text()).not.toContain('暂无产出行')
     w.unmount()
   })
 

@@ -166,33 +166,16 @@
               <td v-if="!hiddenCols.has('user')">
                 <!-- 原型学习者格 .celluser = 首字母头像 + 姓名；tone 与行内虚拟/测试标记同语义
                      （MkCellAvatar 共享原语，同 GoalConversations 用户格） -->
-                <div class="oc-user">
-                  <MkCellAvatar
-                    :name="p.user?.name"
-                    :tone="p.user?.isVirtualLearner ? 'virtual' : p.isTestAccount ? 'test' : 'default'"
-                  />
-                  <div class="mk-cell-main">
-                    <!-- 2026-10-18：姓名即学习者详情入口（行点击仍进路径座舱，stop 冒泡）；
-                         没有 user.id 时退回纯文本（不拿路径 id 冒充） -->
-                    <button
-                      v-if="p.user?.id"
-                      type="button"
-                      class="mk-user-link"
-                      :title="p.user?.email ? `${p.user?.name || '—'}
-${p.user?.email}` : (p.user?.name || '—')"
-                      @click.stop="openLearnerOf(p)"
-                      @keydown.enter.stop.prevent="openLearnerOf(p)"
-                    >{{ p.user?.name || '—' }}</button>
-                    <strong v-else :title="p.user?.email ? `${p.user?.name || '—'}
-${p.user?.email}` : (p.user?.name || '—')">{{ p.user?.name || '—' }}</strong>
-                    <!-- 备注在副行：姓名行保持全额宽度（2026-10-24 压字回归） -->
-                    <!-- 副行去重（2026-10-24）：邮箱 local part 与姓名同值时不再复读 -->
-                    <span v-if="emailSubline(p.user?.email, p.user?.name) || p.isTestAccount" class="mk-cell-subline">
-                      <span v-if="emailSubline(p.user?.email, p.user?.name)" class="mk-cell-sub" :title="p.user?.email || ''">{{ p.user?.email || '' }}</span>
-                      <span v-if="p.isTestAccount" class="mk-badge mk-badge--sm mk-badge--test">测试</span>
-                    </span>
-                  </div>
-                </div>
+                <!-- 学习者格五页共用（2026-12-02）：姓名作为第 2 列统一 400 字重，
+                     邮箱只进 title；name 即详情入口（行点击仍进路径座舱，组件内部 stop 冒泡） -->
+                <MkLearnerCell
+                  :name="p.user?.name"
+                  :email="p.user?.email"
+                  :is-test-account="p.isTestAccount"
+                  :is-virtual-learner="!!p.user?.isVirtualLearner"
+                  :interactive="!!p.user?.id"
+                  @select="openLearnerOf(p)"
+                />
               </td>
               <td v-if="!hiddenCols.has('status')"><span class="mk-badge" :class="statusBadge(p.status)">{{ statusText(p.status) }}</span></td>
               <td v-if="!hiddenCols.has('hours')">
@@ -301,8 +284,7 @@ import { toast } from '@/utils/toast'
 import MockSkeletonTable from './SkeletonTable.vue'
 import Pagination from './Pagination.vue'
 import MkCols from '@/components/mk/MkCols.vue'
-import MkCellAvatar from '@/components/mk/MkCellAvatar.vue'
-import { emailSubline } from '@/components/mk/avatarName'
+import MkLearnerCell from '@/components/mk/MkLearnerCell.vue'
 import MkKpi from '@/components/mk/MkKpi.vue'
 import { statusText, statusBadge, pathRetryTypeText } from './opsShared'
 import { isTestAccountUser, useListQueryState } from './learner-profile'
@@ -810,9 +792,6 @@ defineExpose({ reload: () => void reload(true) })
 /* 操作列宽度由全局 .mk-c-act 统一（2026-10-27） */
 /* fixed 档里列宽即契约：进度条的 120px 最小宽会把内容顶出单元格，归零后由 flex 吸收 */
 .oc-table .oc-progress { min-width: 0; }
-/* 用户格（原型 .celluser = 头像 + 姓名；同 GoalConversations .gc-user 组合） */
-.oc-user { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.oc-user .mk-cell-main { min-width: 0; flex: 1; }
 /* 行点击已升共享契约（table.mk-table--click + tr:focus-visible 原语，2026-10-03） */
 /* 主题列：subject 字段或为学科或为生成路径时写入的目标文本（可能很长），单行省略 + hover 全文。
    fixed 布局下列宽由表头定死，文本仍必须有显式截断上限（由共享 .mk-cell-text 承担） */

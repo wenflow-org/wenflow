@@ -104,4 +104,33 @@ describe('mergeKcStageAnnotation 增量合并契约（批次 D3）', () => {
     expect(kcs.map((kc) => kc.kcId)).toEqual(['kc-1a', 'kc-1b']);
     expect(kcs.find((kc) => kc.kcId === 'kc-1a')?.name).toContain('阶段 2');
   });
+
+  it('跨阶段 kcId 碰撞但名字完全不同：自动重命名为 sN-kcId，互不覆盖', () => {
+    const a = mergeKcStageAnnotation(null, 1, {
+      conceptKcs: [{
+        conceptId: 'c-1',
+        kcs: [{ kcId: 'kc-1a', name: '经典条件化（巴甫洛夫）反驳本能假设', taxonomy: 'conceptual' }],
+      }],
+      taskKcLinks: [{ taskKey: 'task-1-0', taskTitle: '读巴甫洛夫的狗', linkedKCs: ['kc-1a'] }],
+      kcGraph: {
+        nodes: [{ kcId: 'kc-1a', name: '经典条件化（巴甫洛夫）反驳本能假设', taxonomy: 'conceptual' }],
+        edges: [],
+      },
+    });
+    const b = mergeKcStageAnnotation(a, 2, {
+      conceptKcs: [{
+        conceptId: 'c-2',
+        kcs: [{ kcId: 'kc-1a', name: '行为主义将内省逐出实验边界', taxonomy: 'conceptual' }],
+      }],
+      taskKcLinks: [{ taskKey: 'task-2-0', taskTitle: '站在行为主义门口', linkedKCs: ['kc-1a'] }],
+      kcGraph: {
+        nodes: [{ kcId: 'kc-1a', name: '行为主义将内省逐出实验边界', taxonomy: 'conceptual' }],
+        edges: [],
+      },
+    });
+    const nodeIds = nodesOf(b).map((n) => String((n as Record<string, unknown>).kcId ?? ''));
+    expect(nodeIds).toEqual(['kc-1a', 's2-kc-1a']);
+    const stage2Link = (b.taskKcLinks || []).find((l) => l.taskKey === 'task-2-0');
+    expect(stage2Link?.linkedKCs).toEqual(['s2-kc-1a']);
+  });
 });

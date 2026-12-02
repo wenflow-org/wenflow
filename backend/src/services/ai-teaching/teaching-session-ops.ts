@@ -29,7 +29,7 @@ import {
 } from './teaching-checkpoint';
 import { buildTeachingStateWithArtifacts } from './teaching-classroom-flow';
 import { cloneKnowledgePoints } from './teaching-knowledge-state';
-import { computeEffectiveDurationMinutes, pickPeerStrategy, projectWrapupForStudent } from './teaching-session-views';
+import { computeEffectiveDurationMinutes, hasLearnerTurn, pickPeerStrategy, projectWrapupForStudent } from './teaching-session-views';
 import { requireTeachingRevision } from './teaching-turn-shared';
 import { processStudentMessage } from './teaching-turn-engine';
 import learningStateService from '../learning/learning-state.service';
@@ -680,7 +680,7 @@ export async function getLatestTaskEvaluation(taskId: string, userId: string): P
     // 反馈页/任务评估的有效时长：优先读收束写入的 duration 列；历史会话缺列时用同一
     // 纯函数按 endTime 补算（computeEffectiveDurationMinutes 已对已收束会话封口，
     // 不会因阅读时间变晚而膨胀）。这样报告、课后概要、结算台账是同一个数。
-    duration: target.duration || computeEffectiveDurationMinutes(target),
+    duration: target.duration || (hasLearnerTurn(target) ? computeEffectiveDurationMinutes(target) : 0),
     messageCount: target.messages.filter((message) => message.role === 'user').length,
     knowledgePoints: target.knowledgeState,
     wrapup,

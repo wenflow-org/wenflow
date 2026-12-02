@@ -393,4 +393,54 @@ describe('buildGraphView（图视图 + 路径筛选）', () => {
     expect(view.nodes.some((node) => node.id === 'cpt_204')).toBe(true);
     expect(view.meta.totalConcepts).toBe(205);
   });
+
+  it('按 pathId 筛选且存在有效边时，剔除仅靠 originPathId 残留的旧节点（防两张皮）', async () => {
+    const { deps } = makeDeps();
+    const deletePathAliases = jest.fn(async () => 1);
+    deps.deletePathAliases = deletePathAliases;
+    const svc = new ConceptGraphService(deps);
+
+    await svc.materializePathGraph({
+      userId: 'u1',
+      pathId: 'p1',
+      kcAnnotation: {
+        kcGraph: {
+          nodes: [
+            { kcId: 'k1', name: '经典条件化（巴甫洛夫）' },
+            { kcId: 'k2', name: '行为主义拒斥内省' },
+            { kcId: 'k-orphan', name: '孤岛流程动作' },
+          ],
+          edges: [{ from: 'k1', to: 'k2', relation: 'prerequisite' }],
+        },
+        conceptKcs: [
+          {
+            conceptId: 'c1',
+            kcs: [
+              { kcId: 'k1', name: '经典条件化（巴甫洛夫）' },
+              { kcId: 'k2', name: '行为主义拒斥内省', prerequisiteKCs: ['k1'] },
+              { kcId: 'k-orphan', name: '孤岛流程动作' },
+            ],
+          },
+        ],
+        taskKcLinks: [{ taskKey: 't1', linkedKCs: ['k2'] }],
+      },
+      cognitiveCore: { coreConcepts: [{ id: 'c1', name: '行为主义与认知分歧' }] },
+    });
+
+    expect(deletePathAliases).toHaveBeenCalledWith('u1', 'p1');
+
+    // 额外注入一个历史残留概念（originPathId='p1' 但已无有效边）
+    const origListConcepts = deps.listConcepts;
+    deps.listConcepts = async (uid: string) => [
+      ...(await origListConcepts(uid)),
+      { id: 'cpt_stale', canonicalLabel: '旧版残留节点', level: 'kc', taxonomy: null, originPathId: 'p1' },
+    ];
+
+    const view = await svc.buildGraphView('u1', { pathId: 'p1' });
+    const labels = view.nodes.map((n) => n.label);
+    expect(labels).toContain('经典条件化（巴甫洛夫）');
+    expect(labels).toContain('行为主义拒斥内省');
+    expect(labels).not.toContain('孤岛流程动作');
+    expect(labels).not.toContain('旧版残留节点');
+  });
 });

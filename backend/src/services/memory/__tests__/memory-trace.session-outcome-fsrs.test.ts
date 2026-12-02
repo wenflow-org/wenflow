@@ -15,7 +15,20 @@ let nowIso = '2026-10-07T02:00:00.000Z'
 jest.mock('../../../config/database', () => ({
   __esModule: true,
   // findMany：证据幂等预查（2026-10-13 修「一条冲突整批丢」）默认无已存在行
-  default: { memory_traces: { findUnique: mockFindUnique, upsert: mockUpsert }, learner_evidence: { findMany: jest.fn(async () => []), createMany: jest.fn(async () => ({ count: 0 })) } },
+  // create：有 sessionId 时逐行落证据（确定性 id 即并发幂等门，2026-12-02）；
+  // $transaction：生产实现把证据插入与痕迹更新放在同一事务里，测试直接以同一 client 回调执行。
+  default: (() => {
+    const client: any = {
+      memory_traces: { findUnique: mockFindUnique, upsert: mockUpsert },
+      learner_evidence: {
+        findMany: jest.fn(async () => []),
+        create: jest.fn(async (args: any) => args?.data ?? {}),
+        createMany: jest.fn(async () => ({ count: 0 })),
+      },
+    };
+    client.$transaction = (fn: any) => fn(client);
+    return client;
+  })(),
 }))
 jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -128,9 +141,9 @@ describe('recordSessionOutcome：session:outcome 证据补齐（B2 第二步，�
   })
 
   it('逐项落证据（去重同名、confidence 0.6、挂 sessionId/pathId、payload 带 grade）', async () => {
-    const createMany = jest.fn(async () => ({ count: 2 }))
+    const create = jest.fn(async (args: any) => args?.data ?? {})
     const db = (jest.requireMock('../../../config/database') as any).default
-    db.learner_evidence.createMany = createMany
+    db.learner_evidence.create = create
     mockFindUnique.mockResolvedValue(null)
     mockUpsert.mockResolvedValue({})
 
@@ -144,9 +157,8 @@ describe('recordSessionOutcome：session:outcome 证据补齐（B2 第二步，�
       'derived', 'accurate', 'path-1', 'sess-9',
     )
     expect(count).toBe(3)
-    expect(createMany).toHaveBeenCalledTimes(1)
-    const firstCall = createMany.mock.calls[0] as unknown as [{ data: any[] }] | undefined
-    const rows = firstCall![0].data
+    expect(create).toHaveBeenCalledTimes(2)
+    const rows = create.mock.calls.map((call: any[]) => call[0].data)
     expect(rows).toHaveLength(2) // 同名概念只留一行
     const closure = rows.find((r: any) => r.evidenceKey === 'session:outcome:闭包')
     expect(closure).toEqual(expect.objectContaining({
@@ -163,12 +175,12 @@ describe('recordSessionOutcome：session:outcome 证据补齐（B2 第二步，�
   })
 
   it('同会话已有 outcome 证据：后续回合只更新掌握度，不再累计 extractionCount、不重复落证据', async () => {
-    const createMany = jest.fn(async () => ({ count: 0 }))
+    const create = jest.fn(async (args: any) => args?.data ?? {})
     const findMany = jest.fn(async () => [
       { id: 'lev_out_sess-9_闭包', evidenceKey: 'session:outcome:闭包' },
     ])
     const db = (jest.requireMock('../../../config/database') as any).default
-    db.learner_evidence.createMany = createMany
+    db.learner_evidence.create = create
     db.learner_evidence.findMany = findMany
     mockFindUnique.mockResolvedValue({
       id: 'mt1', userId: 'u1', conceptKey: '闭包', masteryScore: 0.7, stability: 'developing',
@@ -189,17 +201,21 @@ describe('recordSessionOutcome：session:outcome 证据补齐（B2 第二步，�
     expect(args.update).not.toHaveProperty('dueAt')
     expect(args.update).not.toHaveProperty('fsrsReps')
     expect(args.update).not.toHaveProperty('fsrsStability')
-    expect(createMany).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
   })
 
-  it('已存在证据 id 跳过且不连坐整批（2026-10-13 真机实锤：一条冲突曾让 8 条全丢）', async () => {
-    const createMany = jest.fn(async () => ({ count: 1 }))
-    const findMany = jest.fn(async () => [
-      { id: 'lev_out_sess-9_闭包', evidenceKey: 'session:outcome:闭包' }, // 第一行已存在
-    ])
+  it('并发写入者已落证据（P2002）→ 本次不计数、不推进 FSRS，证据插入失败不连坐其它概念', async () => {
+    const create = jest.fn(async (args: any) => {
+      if (args?.data?.evidenceKey === 'session:outcome:闭包') {
+        const error: any = new Error('Unique constraint failed')
+        error.code = 'P2002'
+        throw error
+      }
+      return args?.data ?? {}
+    })
     const db = (jest.requireMock('../../../config/database') as any).default
-    db.learner_evidence.createMany = createMany
-    db.learner_evidence.findMany = findMany
+    db.learner_evidence.create = create
+    db.learner_evidence.findMany = jest.fn(async () => [])
     mockFindUnique.mockResolvedValue(null)
     mockUpsert.mockResolvedValue({})
 
@@ -211,11 +227,16 @@ describe('recordSessionOutcome：session:outcome 证据补齐（B2 第二步，�
       ],
       'derived', 'accurate', 'path-1', 'sess-9',
     )
-    expect(findMany).toHaveBeenCalledTimes(1)
-    expect(createMany).toHaveBeenCalledTimes(1)
-    const rows = (createMany.mock.calls[0] as unknown as [{ data: any[] }])[0].data
-    expect(rows).toHaveLength(1) // 已存在的跳过，新证据仍落库（旧行为：整批失败）
-    expect(rows[0].evidenceKey).toBe('session:outcome:词法作用域')
+    expect(create).toHaveBeenCalledTimes(2)
+    const closureArgs = mockUpsert.mock.calls.find((call: any[]) =>
+      call[0].where.userId_conceptKey.conceptKey === '闭包')[0]
+    // 输掉唯一键竞争的一次：只更新掌握度
+    expect(closureArgs.update).not.toHaveProperty('extractionCount')
+    expect(closureArgs.update).not.toHaveProperty('fsrsStability')
+    // 另一个概念照常落库/计数（不被 P2002 连坐）
+    const otherArgs = mockUpsert.mock.calls.find((call: any[]) =>
+      call[0].where.userId_conceptKey.conceptKey === '词法作用域')[0]
+    expect(otherArgs.update).toHaveProperty('extractionCount')
   })
 
   it('证据落库失败不阻断痕迹回写（返回 count 照常）', async () => {

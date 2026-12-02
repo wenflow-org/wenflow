@@ -112,14 +112,14 @@
         <!-- 2026-11-11（困惑测试 #90）：本卡是 Goal→Path / Path→Learn 的跨服务调用协议，
              与「指令与字段」页签的「核心文件查看/编辑」重名不同物，改名避撞。 -->
         <h3 class="mk-card__title">上下游调用协议</h3>
-        <span class="mk-card__meta">{{ protocols.length ? `${protocols.length} 组协议` : '' }}</span>
+        <span class="mk-card__meta">{{ relatedProtocols.length ? `${relatedProtocols.length} 组与当前 Skill 相关` : '无直接相关协议' }}</span>
       </div>
       <div class="sdp-eng__body">
         <!-- #116 三态互斥：加载中 / 失败 / 空。此前 engLoaded 只是普通变量、无 loading ref，
              「暂无协议数据」在数据到达前就渲染，把「加载中」当「没有」呈现给用户 -->
         <MkLoading v-if="engLoading" inline text="协议数据加载中…" />
-        <div v-else-if="protocols.length" class="sdp-protocols">
-          <article v-for="p in protocols" :key="p.id" class="sdp-protocol">
+        <div v-else-if="relatedProtocols.length" class="sdp-protocols">
+          <article v-for="p in relatedProtocols" :key="p.id" class="sdp-protocol">
             <header>
               <strong>{{ p.title }}</strong>
               <span class="mk-badge mk-badge--muted">{{ p.statusLabel }}</span>
@@ -132,7 +132,9 @@
           <span class="mk-alert__msg">协议数据加载失败。</span>
           <button type="button" class="mk-alert__btn" @click="retryEngineering">重试</button>
         </div>
-        <p v-else class="mk-empty--line">暂无协议数据。</p>
+        <p v-else class="mk-empty--line" title="Goal → Path 与 Path → Learn 是跨服务的全局协议；只有直接落在调用链路上的 Skill 才在这里列出">
+          该 Skill 不在 Goal → Path / Path → Learn 两条跨服务协议的直接调用链路上。
+        </p>
       </div>
     </section>
 
@@ -206,9 +208,11 @@ interface Overview {
   runtimeContractSource?: 'manifest' | 'default' | null
 }
 
-interface Protocol { id: string; title: string; statusLabel: string; summary: string; callSites: string }
+interface Protocol { id: string; title: string; statusLabel: string; summary: string; callSites: string; relatedSkillIds: string[] }
 interface RuleItem { ruleId: string; text: string; agentId: string }
 const protocols = ref<Protocol[]>([])
+/** 只展示直接落在当前 Skill 调用链路上的协议；全局协议在无关 Skill 上不再复读 */
+const relatedProtocols = computed(() => protocols.value.filter((p) => p.relatedSkillIds.includes(props.skillId)))
 const rulesOverview = ref<{ summary: { totalRules: number; totalPrefixes: number; conflictPrefixCount: number }; conflictPrefixes: Array<{ prefix: string; agentIds: string[] }>; byPrefix: Record<string, RuleItem[]> } | null>(null)
 let engLoaded = false
 const engLoading = ref(false)
@@ -270,7 +274,8 @@ async function loadEngineering() {
       title: String(p.title || p.id || ''),
       statusLabel: String(p.statusLabel || p.status || ''),
       summary: String(p.summary || ''),
-      callSites: String(p.callSites || '')
+      callSites: String(p.callSites || ''),
+      relatedSkillIds: Array.isArray(p.relatedSkillIds) ? p.relatedSkillIds.map(String) : []
     }))
     rulesOverview.value = (ro?.data?.data ?? ro?.data ?? null) as typeof rulesOverview.value
   } finally {
@@ -314,6 +319,8 @@ const fmtTime = (v: string) => (v ? formatTime(v) || '—' : '—')
 .sdp-eng__card { min-width: 0; }
 .sdp-eng__card .sdp-eng__body { gap: 8px; padding: 10px 14px; }
 .sdp-eng__card .mk-facts--rows > div { gap: 6px; }
+/* 标签列放宽 20px（96 → 116）：「上下文更新模式」在 96px 下会被挤成「上下文更新模 / 式」 */
+.sdp-eng__card .mk-facts--rows > div { grid-template-columns: 116px minmax(0, 1fr); }
 @media (max-width: 1280px) {
   .sdp-eng__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

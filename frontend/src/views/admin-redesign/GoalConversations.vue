@@ -193,37 +193,24 @@
                    列序统一（2026-10-03）：主体列恒在首（同 TS 会话/OC 路径/MR 学习者），用户列随后。
                    摘要改两行档 .mk-cell-text--wrap（2026-10-03 用户反馈「截断到看不清含义」）：
                    单行 320px 只露出 ~24 字，两行档保留语义骨架（同虚拟学习者倾向列判例） -->
+              <!-- 目标摘要 = 多行自然语言长句：正文 400 + 主文本色，不整段加粗。
+                   2026-12-02 用户走查「目标对话 左半边像一排黑砖」：首列是长句不是标题，
+                   600 只留给第 1 列的短标题型表格；本列靠颜色（主文本色 vs 次级灰）分层。 -->
               <div class="mk-cell-main">
-                <strong class="mk-cell-text--wrap" :title="r.summary">{{ r.summary }}</strong>
+                <span class="mk-cell-text--wrap" :title="r.summary">{{ r.summary }}</span>
               </div>
             </td>
             <td v-if="showCol('user')">
-              <div class="gc-user">
-                <MkCellAvatar :name="r.userName" :tone="avatarTone(r)" />
-                <div class="mk-cell-main">
-                  <!-- 全表唯一截断后无 title 的文本格（2026-10-06 审核 #46）：该格有
-                       200px（≤1599 收 176px）强制最小宽，长名字/长邮箱被省略号截断后
-                       看不到全值——同表其余格均有 title -->
-                  <!-- 2026-10-18：姓名即学习者详情入口（行点击仍是进会话，这里 stop 冒泡） -->
-                  <!-- 2026-11-01 外部评审 P2：副行邮箱在「local part 与昵称同值」时按设计不复读
-                       （副行渲染规则），于是同一列有的行有副行、有的没有，被读成排版不一致。
-                       默认规则不动，但邮箱改为姓名格上始终可查——同名用户核对不再依赖副行。 -->
-                  <button
-                    type="button"
-                    class="mk-user-link"
-                    :title="r.userEmail ? `${r.userName}
-${r.userEmail}` : r.userName"
-                    @click.stop="openLearner(r.userId)"
-                    @keydown.enter.stop.prevent="openLearner(r.userId)"
-                  >{{ r.userName }}</button>
-                  <!-- 备注在副行：姓名行保持全额宽度（2026-10-24 压字回归） -->
-                  <!-- 副行去重（2026-10-24）：邮箱 local part 与姓名同值时不再复读 -->
-                  <span v-if="emailSubline(r.userEmail, r.userName) || r.isTestAccount" class="mk-cell-subline">
-                    <span v-if="emailSubline(r.userEmail, r.userName)" class="mk-cell-sub" :title="r.userEmail">{{ r.userEmail }}</span>
-                    <span v-if="r.isTestAccount" class="mk-badge mk-badge--sm mk-badge--test">测试</span>
-                  </span>
-                </div>
-              </div>
+              <!-- 学习者格五页共用（2026-12-02）：姓名作为第 2 列统一 400 字重，
+                   邮箱只进 title，不再占一行副文本 -->
+              <MkLearnerCell
+                :name="r.userName"
+                :email="r.userEmail"
+                :is-test-account="r.isTestAccount"
+                :is-virtual-learner="r.isVirtualLearner"
+                :interactive="!!r.userId"
+                @select="openLearner(r.userId)"
+              />
             </td>
             <td v-if="showCol('status')">
               <!-- 2026-10-22 用户「目标对话怎么会有阶段这一说？不应是完成未完成吗」：
@@ -345,8 +332,7 @@ import MkKpi from '@/components/mk/MkKpi.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import { useTableSort } from './useTableSort'
 import MkCols from '@/components/mk/MkCols.vue'
-import MkCellAvatar from '@/components/mk/MkCellAvatar.vue'
-import { emailSubline } from '@/components/mk/avatarName'
+import MkLearnerCell from '@/components/mk/MkLearnerCell.vue'
 import { adminGoalConversationsApi } from '@/api/adminApi'
 import { toast } from '@/utils/toast'
 
@@ -610,11 +596,6 @@ const statusLabel = (s: string) => statusText(s) || '—'
 /* spec 语义色：失败 = 需立即行动（红）；取消 / 放弃 = 不适用（灰）；已完成 = ok */
 const statusBadge = (s: string) =>
   s === 'completed' ? 'mk-badge--ok' : s === 'failed' ? 'mk-badge--bad' : s === 'active' ? 'mk-badge--info' : 'mk-badge--muted'
-
-/** 头像 tone（列表行与抽屉头共用；与全站身份色一致：虚拟=紫 / 测试=琥珀 / 真实=默认蓝） */
-function avatarTone(r: Pick<Row, 'isVirtualLearner' | 'isTestAccount'>): 'virtual' | 'test' | 'default' {
-  return r.isVirtualLearner ? 'virtual' : r.isTestAccount ? 'test' : 'default'
-}
 
 /** 状态列出词口径（2026-10-15 用户拍板）：状态列只说「阶段列说不出的话」——
     进行中族（active 等）必然落在澄清/方案某个阶段上，与阶段列同出两枚同色蓝胶囊属复读，
@@ -1020,13 +1001,14 @@ onMounted(() => {
 .gc-c-stage-date { width: 92px; }
 .gc-c-created { width: 84px; }
 /* 操作列宽度由全局 .mk-c-act 统一（2026-10-27） */
-/* fixed 档里列宽即契约：行内 min-width 会把内容顶出单元格，统一归零由截断兜底 */
-.gc-table .gc-user { min-width: 0; }
-.gc-table .gc-c-summary .mk-cell-text--wrap { min-width: 0; max-width: 100%; }
-/* 用户格布局：列宽由 fixed 表头契约决定（.gc-c-user），行内不再设 min-width——
-   2026-10-22 之前给过 200/176px 兜底，是为自动布局下防被长摘要挤扁；fixed 后
-   min-width 只会把内容顶出单元格，已由上方 .gc-table .gc-user 归零 */
-.gc-user { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.gc-table .gc-c-summary .mk-cell-text--wrap {
+  min-width: 0;
+  max-width: 100%;
+  /* 目标摘要 = 多行自然语言（2026-12-02）：正文 400 + 主文本色，靠颜色分层；
+     整段 600 会让首列读成一排黑砖。 */
+  font-weight: 400;
+  color: var(--mk-ink);
+}
 .gc-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 /* 澄清轮次（2026-11-09 用户走查图 1）：「7 轮」是短读数，右对齐会让表头与数据分站两侧、
    并与左侧「最近活动」只隔 200px 空白却被读成黏在一起。改跟表头一起左对齐
@@ -1034,8 +1016,7 @@ onMounted(() => {
 .gc-turns { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* 分布条已退役（2026-10-17）：原页面级分布带连同 .gc-distband 类一起下线，
    卡头状态 pills 与「未生成路径」快筛并列；页面级间距仍由 .mk-page 的 --mk-stack-gap 统一供 */
-.gc-user .mk-cell-main { min-width: 0; flex: 1; }
-.gc-user > .mk-badge { flex: none; }/* 约束条件列：mute 徽章多枚 wrap（原型 .wrap 格内 pill--mute 判例） */
+/* 约束条件列：mute 徽章多枚 wrap（原型 .wrap 格内 pill--mute 判例） */
 .gc-constraints { display: flex; flex-wrap: wrap; gap: 5px; max-width: 220px; }/* 原型 .tbl td：nowrap（表格为 fixed，列宽由表头决定；
    长摘要 .mk-cell-text 与 .mk-cell-main/.mk-cell-sub 的 max-width 截断兜底）。
    2026-10-05 CM6：裸 `.mk-table td { white-space: nowrap }` 收敛为全局修饰类
@@ -1046,8 +1027,6 @@ onMounted(() => {
    单元格 padding 16→12 + 三处 min-width 各收一档；「约束条件」列默认不进表（showCol 同源）。
    状态/阶段合并列含四点过程条（4×6px + gap ≈ 45px）保留：min-width 120px 已容得下点条 */
 @media (max-width: 1599px) {
-  /* fixed 表里列宽即契约（.gc-c-user），行内再设 min-width 会把内容顶出单元格 */
-  .gc-user { min-width: 0; }
   .mk-cell-main .mk-cell-text--wrap { min-width: 0; }
 }
 

@@ -30,11 +30,13 @@ describe('列表单元格方言', () => {
     expect(rule('.mk-table .mk-na')).toContain('font-weight: 400')
   })
 
-  it('教学会话时长空值不再渲染成 <b> 粗体横线', () => {
+  it('教学会话时长空值不再渲染成粗体横线，且时长与消息/知识点同为 400 字重', () => {
     const src = read('TeachingSessions.vue')
-    expect(src).toMatch(/<b v-if="r\.duration" class="ts-ia__dur"/)
+    expect(src).toMatch(/<span v-if="r\.duration" class="ts-ia__dur"/)
     expect(src).toMatch(/<span v-else class="mk-na">—<\/span>/)
     expect(src).not.toMatch(/fmtDuration\(r\.duration\) : '—'/)
+    // 2026-12-02 用户走查：同一格里「时长」比「消息 / 知识点」更深更重
+    expect(src).toContain('.ts-ia__dur { font-variant-numeric: tabular-nums; font-weight: 400; }')
   })
 
   it('表格单元格不再内联裸横线：占位必须落在 .mk-na 上', () => {

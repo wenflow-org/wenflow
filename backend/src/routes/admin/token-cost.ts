@@ -13,11 +13,11 @@
  *   无 skillId 的（金丝雀探活等）归入「未归因」。
  * - 调用/失败计数：全量行（skill 层 + gateway 层），真实用户/全量双口径。
  *
- * 端点：
- *   GET /api/admin/token-cost/summary?days=7&includeTest=0|1
- *   GET /api/admin/token-cost/by-skill?days=7&includeTest=0|1
- *   GET /api/admin/token-cost/by-user?days=7&includeTest=0|1&limit=20&q=<关键词>
- *   GET /api/admin/token-cost/by-model?days=7&includeTest=0|1
+ * 端点（口径 2026-12-02：scope=all|real|virtual）：
+ *   GET /api/admin/token-cost/summary?days=7&scope=all
+ *   GET /api/admin/token-cost/by-skill?days=7&scope=all
+ *   GET /api/admin/token-cost/by-user?days=7&scope=all&limit=20&q=<关键词>
+ *   GET /api/admin/token-cost/by-model?days=7&scope=all
  */
 
 import express, { Request, Response } from 'express';
@@ -34,7 +34,11 @@ import {
   aggregateWindow,
   aggregateTokenGroups,
   aggregateCachedTokensByUserModel,
+  aggregateDailyTokenGroups,
+  aggregateDailyCachedByModel,
   listUsersBasicInfo,
+  listUserIdsByScope,
+  type CostScope,
 } from '../../services/cost/token-cost.service';
 import { logger } from '../../utils/logger';
 import { dayKeyOf, addDaysToDayKey, parseDayKeyStart, startOfDay } from '../../services/time/day-boundary';
@@ -74,8 +78,12 @@ function parseDays(raw: unknown): number {
   return Math.min(Math.floor(n), 90);
 }
 
-function parseIncludeTest(raw: unknown): boolean {
-  return raw === '1' || raw === 'true';
+/**
+ * 解析账号口径（2026-12-02）：默认 all；非法值回落 all，不静默变成某个子集。
+ * real = 非虚拟账号（含测试/审计，与总览「真实口径」一致），virtual = 虚拟学习者。
+ */
+function parseScope(raw: unknown): CostScope {
+  return raw === 'real' || raw === 'virtual' ? raw : 'all';
 }
 
 export function parseMetadataSkillId(metadata: string | null): string | null {
@@ -99,7 +107,7 @@ interface RankEntry extends CostBucket {
 
 /* 计算结果缓存：4 个端点共用的 loadTokenData 是全量聚合（全表扫 agent_call_logs），
    页面并发请求 summary/by-skill/by-user/by-model 会把它重复执行 4 遍（实测 3.7 万行 ×4 ≈ 10s）。
-   加 5min TTL 内存缓存（key = days + includeTest）：并发 4 请求只计算 1 次，其余秒回。
+   加 5min TTL 内存缓存（key = days + scope）：并发 4 请求只计算 1 次，其余秒回。
    数据的写入路径不在本路由（api-gateway 落库），TTL 内新调用延迟 5min 可见属可接受口径延迟（分析页非操作面）。 */
 /* 2026-10-01 性能批次：TTL 30s→5min。全表聚合冷载实测 3.9s（4 万+ 行物化+解析），
    页面 4 端点并发共享本缓存；分析页非操作面，5min 口径延迟可接受（与 spans 300s 同先例），
@@ -108,7 +116,16 @@ const TOKEN_CACHE_TTL_MS = 300_000;
 
 interface TokenDataResult {
   totals: CostBucket & { tokens: number; failed: number; cachedPromptTokens?: number };
-  trend: Array<{ date: string; tokens: number; calls: number; failed: number }>;
+  trend: Array<{
+    date: string;
+    tokens: number;
+    calls: number;
+    failed: number;
+    /** 当日已定价调用金额合计（USD）；无已定价调用为 null（不用 0 冒充） */
+    usd: number | null;
+    /** 当日是否所有产生 Token 的调用都有单价 */
+    pricingKnown: boolean;
+  }>;
   bySkill: RankEntry[];
   byUser: RankEntry[];
   byModel: RankEntry[];
@@ -122,16 +139,16 @@ const tokenInflight = new Map<string, Promise<TokenDataResult>>();
 
 /**
  * 缓存键带上注册表版本（mtime）：单价在「模型与接入」里改，改完系统承诺即时生效；
- * 而这里的金额依赖注册表 pricing。只按 days+includeTest 做键会让配价后最多 5 分钟
+ * 而这里的金额依赖注册表 pricing。只按 days+scope 做键会让配价后最多 5 分钟
  * 仍显示「金额未知」，把刚做完的动作读成没生效。
  */
-function cacheKey(days: number, includeTest: boolean): string {
+function cacheKey(days: number, scope: CostScope): string {
   const version = getLlmRegistryStatus().mtimeMs ?? 0;
-  return `${days}:${includeTest ? 1 : 0}:${version}`;
+  return `${days}:${scope}:${version}`;
 }
 
-async function loadTokenDataCached(days: number, includeTest: boolean): Promise<TokenDataResult> {
-  const key = cacheKey(days, includeTest);
+async function loadTokenDataCached(days: number, scope: CostScope): Promise<TokenDataResult> {
+  const key = cacheKey(days, scope);
   const hit = tokenCache.get(key);
   if (hit && hit.expires > Date.now()) return hit.data;
 
@@ -139,7 +156,7 @@ async function loadTokenDataCached(days: number, includeTest: boolean): Promise<
   const inflight = tokenInflight.get(key);
   if (inflight) return inflight;
 
-  const promise = loadTokenData(days, includeTest).then((data) => {
+  const promise = loadTokenData(days, scope).then((data) => {
     tokenCache.set(key, { expires: Date.now() + TOKEN_CACHE_TTL_MS, data });
     // 防堆积：仅清理过期项（数量级极小，无需定时器）
     for (const [k, v] of tokenCache) {
@@ -168,7 +185,7 @@ export function __clearTokenCacheForTests(): void {
  * 失败静默：用户访问时自然重算（口径/新鲜度约束不变）。
  */
 export function warmTokenCostCache(): Promise<TokenDataResult> {
-  return loadTokenDataCached(7, false);
+  return loadTokenDataCached(7, 'all');
 }
 
 /**
@@ -179,39 +196,47 @@ export function warmTokenCostCache(): Promise<TokenDataResult> {
  * - aggregateWindow：总量一次 + 每个本地日一个小窗（calledAt 索引），一次扫出 调用/失败/token；
  * JS 侧只做装配（组级合计经 accumulateCost(rowCount) 累加，语义与逐行一致，见该函数注释）。
  */
-async function loadTokenData(days: number, _includeTest: boolean) {
-  /* 2026-11-04 窗口边界同源（/admin/token-cost ↔ /admin/execution-logs）：执行日志 timeRange=week/month
-     从本地日 00:00 起算 N×24h（platform.ts startOfDay 基准），本页原用 Date.now() 回溯 days×24h，
-     同「近 N 天」窗口起点相差约半天（数据无失败行时两页同值是巧合）。改为同样以 startOfDay(new Date())
-     为基准回溯，两页窗口对齐；起点落在某个本地日 00:00，故窗口跨 days+1 个本地日（见下方日标签）。 */
-  const since = new Date(startOfDay(new Date()).getTime() - days * 86400000);
-  /* 2026-10-21 用户拍板「撤开关，全部混在一起」：仿真跑课花的是真钱，成本页不再按
-     账号类型切口径——realUserIds 恒为 null（不过滤），虚拟学习者的消耗也在总额里，
-     按用户排行用紫色头像/虚拟徽章标出。参数保留只为旧调用兼容。 */
-  const realUserIds: string[] | null = null;
-  const sinceMs = since.getTime();
+async function loadTokenData(days: number, scope: CostScope) {
+  /* 2026-12-02：窗口改为**恰好 days 个本地日**（含今天），修复「近 7 天」画 8 个刻度
+     （原 = 今日 00:00 − days×24h，起点那天整日也进窗口，故 days+1 个标签）。
+     起点 = 今天 00:00 − (days − 1)×24h；7 天 = 今天 + 前 6 天，柱数 = 天数。 */
+  const todayStart = startOfDay(new Date());
+  const sinceMs = todayStart.getTime() - (days - 1) * 86400000;
+  // 主库解析口径 → 遥测查询只按 userId 过滤（兼容遥测分库，不做跨库 users 子查询）
+  const scopedUserIds = await listUserIdsByScope(scope);
 
   // 日标签按**应用时区本地日**（day-boundary），与学习侧日界/前端 localDateKey 同口径。
-  /* 2026-11-04 日标签覆盖窗口触及的**每个整本地日**：窗口 = [今日 00:00 − days×24h, now]，
-     起点那天整日都在窗口内——只画 days 个标签会让首日只进 KPI 总量、不进趋势
-     （KPI 总 Token ≠ 各柱之和，同页两个「近 N 天」差一整天）。故从窗口起点那天画到今天，
-     共 days+1 个标签。 */
   const todayKey = dayKeyOf(new Date());
   const dayLabels: string[] = [];
-  for (let i = days; i >= 0; i -= 1) {
+  for (let i = days - 1; i >= 0; i -= 1) {
     dayLabels.push(addDaysToDayKey(todayKey, -i));
   }
 
-  const [windowTotals, tokenGroups, cachedGroups, ...dayAggregates] = await Promise.all([
-    aggregateWindow(sinceMs, null, realUserIds),
-    aggregateTokenGroups(sinceMs, realUserIds),
+  const [
+    windowTotals,
+    tokenGroups,
+    cachedGroups,
+    dailyGroups,
+    dailyCachedGroups,
+    ...dayAggregates
+  ] = await Promise.all([
+    aggregateWindow(sinceMs, null, scopedUserIds),
+    aggregateTokenGroups(sinceMs, scopedUserIds),
     typeof aggregateCachedTokensByUserModel === 'function'
-      ? aggregateCachedTokensByUserModel(sinceMs, realUserIds).catch(() => [])
+      ? aggregateCachedTokensByUserModel(sinceMs, scopedUserIds).catch(() => [])
+      : Promise.resolve([]),
+    /* 逐日金额（2026-12-02 趋势「按成本」）：同一批 token 行按「本地日 × model」再聚合一次，
+       单条 SQL 扫窗口；逐日缓存命中另查 attempts（同一窗口，索引走 startedAt）。 */
+    typeof aggregateDailyTokenGroups === 'function'
+      ? aggregateDailyTokenGroups(sinceMs, scopedUserIds).catch(() => [])
+      : Promise.resolve([]),
+    typeof aggregateDailyCachedByModel === 'function'
+      ? aggregateDailyCachedByModel(sinceMs, scopedUserIds).catch(() => [])
       : Promise.resolve([]),
     ...dayLabels.map((label) => {
       const fromMs = parseDayKeyStart(label).getTime();
       const toMs = parseDayKeyStart(addDaysToDayKey(label, 1)).getTime();
-      return aggregateWindow(fromMs, toMs, realUserIds);
+      return aggregateWindow(fromMs, toMs, scopedUserIds);
     }),
   ]);
 
@@ -270,6 +295,31 @@ async function loadTokenData(days: number, _includeTest: boolean) {
     accumulateCost(costTotals, costRow, undefined, g.calls);
   }
 
+  /* —— 逐日金额装配：日 × model 的 prompt/completion 用同一套 accumulateCost，
+     缓存命中按当天同模型占比分摊（与窗口总额同一算法，避免趋势与 KPI 两套口径）。 —— */
+  const dailyCached = new Map<string, number>();
+  for (const c of dailyCachedGroups) {
+    dailyCached.set(`${c.day}\0${c.model ?? ''}`, c.cachedTokens);
+  }
+  const dailyCost = new Map<string, CostBucket>();
+  for (const g of dailyGroups) {
+    const key = g.day;
+    const bucket = dailyCost.get(key) || createCostBucket();
+    const cached = dailyCached.get(`${g.day}\0${g.model ?? ''}`) ?? 0;
+    accumulateCost(
+      bucket,
+      {
+        model: g.model ?? '',
+        promptTokens: g.promptTokens,
+        completionTokens: g.completionTokens,
+        cachedTokens: cached,
+      },
+      undefined,
+      g.calls,
+    );
+    dailyCost.set(key, bucket);
+  }
+
   // 单价配置状态：已出现模型（组级去重同口径）
   const pricingStatus = describePricingStatus(tokenGroups.map((g) => g.model));
 
@@ -290,12 +340,18 @@ async function loadTokenData(days: number, _includeTest: boolean) {
       callsMissingPricing: costTotals.callsMissingPricing,
       pricedCalls: costTotals.pricedCalls,
     },
-    trend: dayLabels.map((label, i) => ({
-      date: label,
-      tokens: dayAggregates[i]?.tokens ?? 0,
-      calls: dayAggregates[i]?.calls ?? 0,
-      failed: dayAggregates[i]?.failed ?? 0,
-    })),
+    trend: dayLabels.map((label, i) => {
+      const cost = dailyCost.get(label);
+      return {
+        date: label,
+        tokens: dayAggregates[i]?.tokens ?? 0,
+        calls: dayAggregates[i]?.calls ?? 0,
+        failed: dayAggregates[i]?.failed ?? 0,
+        // 无 Token 行的一天是真实 0 金额；有行但全未定价则 null（不拿 0 冒充）
+        usd: cost ? cost.usd : 0,
+        pricingKnown: cost ? cost.pricingKnown : true,
+      };
+    }),
     bySkill: sortByTokens(skillMap),
     byUser: sortByTokens(userMap),
     byModel: sortByTokens(modelMap),
@@ -304,20 +360,20 @@ async function loadTokenData(days: number, _includeTest: boolean) {
 }
 
 /**
- * GET /api/admin/token-cost/summary?days=7&includeTest=0|1
+ * GET /api/admin/token-cost/summary?days=7&scope=all|real|virtual
  */
 router.get('/summary', async (req: Request, res: Response) => {
   try {
     const days = parseDays(req.query.days);
-    const includeTest = parseIncludeTest(req.query.includeTest);
-    const data = await loadTokenDataCached(days, includeTest);
+    const scope = parseScope(req.query.scope);
+    const data = await loadTokenDataCached(days, scope);
     res.json({
       success: true,
       // 响应顶层：运维据此定位待补单价的模型（configuredModels / missingPricingModels）
       pricingStatus: data.pricingStatus,
       data: {
         days,
-        includeTest,
+        scope,
         totals: data.totals,
         trend: data.trend,
       },
@@ -329,14 +385,14 @@ router.get('/summary', async (req: Request, res: Response) => {
 });
 
 /**
- * GET /api/admin/token-cost/by-skill?days=7&includeTest=0|1
+ * GET /api/admin/token-cost/by-skill?days=7&scope=all|real|virtual
  */
 router.get('/by-skill', async (req: Request, res: Response) => {
   try {
     const days = parseDays(req.query.days);
-    const includeTest = parseIncludeTest(req.query.includeTest);
-    const data = await loadTokenDataCached(days, includeTest);
-    res.json({ success: true, pricingStatus: data.pricingStatus, data: { days, includeTest, items: data.bySkill } });
+    const scope = parseScope(req.query.scope);
+    const data = await loadTokenDataCached(days, scope);
+    res.json({ success: true, pricingStatus: data.pricingStatus, data: { days, scope, items: data.bySkill } });
   } catch (error: any) {
     logger.error('token-cost by-skill 失败:', error);
     res.status(500).json({ success: false, error: error.message });
@@ -344,17 +400,17 @@ router.get('/by-skill', async (req: Request, res: Response) => {
 });
 
 /**
- * GET /api/admin/token-cost/by-user?days=7&includeTest=0|1&limit=20&q=<关键词>
+ * GET /api/admin/token-cost/by-user?days=7&scope=all|real|virtual&limit=20&q=<关键词>
  * q（D13，2026-10-05）：按 用户ID / 昵称 / 邮箱 过滤（大小写不敏感），先在全量 byUser 上过滤再取 limit；
  * 无 q 时保持原行为（只 enrich Top-limit，避免无谓的全量用户信息查询）。
  */
 router.get('/by-user', async (req: Request, res: Response) => {
   try {
     const days = parseDays(req.query.days);
-    const includeTest = parseIncludeTest(req.query.includeTest);
+    const scope = parseScope(req.query.scope);
     const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100);
     const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
-    const data = await loadTokenDataCached(days, includeTest);
+    const data = await loadTokenDataCached(days, scope);
 
     // D13：搜索需覆盖全量用户（只 enrich Top-N 会让中小用户按昵称/邮箱搜不到）
     const pool = q ? data.byUser : data.byUser.slice(0, limit);
@@ -382,7 +438,7 @@ router.get('/by-user', async (req: Request, res: Response) => {
       : enriched;
     const items = matched.slice(0, limit);
 
-    res.json({ success: true, pricingStatus: data.pricingStatus, data: { days, includeTest, items } });
+    res.json({ success: true, pricingStatus: data.pricingStatus, data: { days, scope, items } });
   } catch (error: any) {
     logger.error('token-cost by-user 失败:', error);
     res.status(500).json({ success: false, error: error.message });
@@ -390,14 +446,14 @@ router.get('/by-user', async (req: Request, res: Response) => {
 });
 
 /**
- * GET /api/admin/token-cost/by-model?days=7&includeTest=0|1
+ * GET /api/admin/token-cost/by-model?days=7&scope=all|real|virtual
  */
 router.get('/by-model', async (req: Request, res: Response) => {
   try {
     const days = parseDays(req.query.days);
-    const includeTest = parseIncludeTest(req.query.includeTest);
-    const data = await loadTokenDataCached(days, includeTest);
-    res.json({ success: true, pricingStatus: data.pricingStatus, data: { days, includeTest, items: data.byModel } });
+    const scope = parseScope(req.query.scope);
+    const data = await loadTokenDataCached(days, scope);
+    res.json({ success: true, pricingStatus: data.pricingStatus, data: { days, scope, items: data.byModel } });
   } catch (error: any) {
     logger.error('token-cost by-model 失败:', error);
     res.status(500).json({ success: false, error: error.message });

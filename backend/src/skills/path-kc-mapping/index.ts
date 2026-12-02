@@ -58,6 +58,57 @@ export function coerceKcMapperParsed(parsed: any): any {
     });
   }
 
+  // 2026-12-02 双向引用收口：
+  // 1) 过滤 taskKcLinks[].linkedKCs 里未在 conceptKcs 定义的悬空 kcId；
+  // 2) 当 taskKcLinks 存在有效链接时，按「linkedKCs + 上游 prerequisiteKCs 闭包」裁剪孤岛 KC，
+  //    避免未关联任务的节点流入知识图谱造成“图谱与路径两张皮”。
+  if (Array.isArray(out.conceptKcs) && Array.isArray(out.taskKcLinks)) {
+    const definedKcs = new Map<string, string[]>();
+    for (const item of out.conceptKcs) {
+      for (const kc of Array.isArray(item?.kcs) ? item.kcs : []) {
+        if (!kc || typeof kc !== 'object' || typeof kc.kcId !== 'string') continue;
+        const id = kc.kcId.trim();
+        if (!id) continue;
+        const prereqs = Array.isArray(kc.prerequisiteKCs)
+          ? kc.prerequisiteKCs.filter((p: unknown): p is string => typeof p === 'string' && p.trim().length > 0).map((p: string) => p.trim())
+          : [];
+        definedKcs.set(id, prereqs);
+      }
+    }
+
+    const activeSeeds = new Set<string>();
+    if (definedKcs.size > 0) {
+      out.taskKcLinks = out.taskKcLinks.map((link: any) => {
+        if (!link || typeof link !== 'object' || !Array.isArray(link.linkedKCs)) return link;
+        const validIds = link.linkedKCs
+          .filter((id: unknown): id is string => typeof id === 'string' && definedKcs.has(id.trim()))
+          .map((id: string) => id.trim());
+        for (const id of validIds) activeSeeds.add(id);
+        return { ...link, linkedKCs: validIds };
+      });
+    }
+
+    if (activeSeeds.size > 0) {
+      const closure = new Set<string>();
+      const queue = [...activeSeeds];
+      while (queue.length > 0) {
+        const cur = queue.pop()!;
+        if (closure.has(cur)) continue;
+        closure.add(cur);
+        for (const pre of definedKcs.get(cur) ?? []) {
+          if (definedKcs.has(pre) && !closure.has(pre)) queue.push(pre);
+        }
+      }
+      out.conceptKcs = out.conceptKcs.map((item: any) => {
+        if (!item || typeof item !== 'object' || !Array.isArray(item.kcs)) return item;
+        return {
+          ...item,
+          kcs: item.kcs.filter((kc: any) => kc && typeof kc.kcId === 'string' && closure.has(kc.kcId.trim())),
+        };
+      });
+    }
+  }
+
   const derived = deriveKcGraph(out.conceptKcs, parsed?.kcGraph);
   out.kcGraph = { nodes: derived.nodes, edges: derived.edges };
   return out;
@@ -167,18 +218,23 @@ export function auditKcGranularity(parsed: any, input: any): string[] {
     ? input.cognitiveCore.coreConcepts
     : [];
   const kcByConcept = new Map<string, number>();
+  let totalKcs = 0;
   for (const item of conceptKcs) {
     if (!item || typeof item !== 'object') continue;
     const conceptId = item.conceptId;
     const kcs = Array.isArray(item.kcs) ? item.kcs.filter(Boolean) : [];
     kcByConcept.set(conceptId, kcs.length);
+    totalKcs += kcs.length;
   }
   for (const concept of concepts) {
     if (!concept || typeof concept !== 'object') continue;
     const count = kcByConcept.get(concept.id) ?? 0;
-    if (count < 2 || count > 5) {
-      warnings.push(`KC_GRANULARITY_OUT_OF_RANGE(concept=${concept.id}, kcCount=${count}, expected 2-5)`);
+    if (count < 1 || count > 4) {
+      warnings.push(`KC_GRANULARITY_OUT_OF_RANGE(concept=${concept.id}, kcCount=${count}, expected 1-4)`);
     }
+  }
+  if (totalKcs > 16) {
+    warnings.push(`KC_TOTAL_OVER_BUDGET(totalKcs=${totalKcs}, recommended <=16)`);
   }
 
   // 每个 subtask 关联 ≥1 KC（2026-11-19：优先按 taskKey 对齐；标题只作无 key 时的回退，

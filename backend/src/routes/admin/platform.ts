@@ -777,22 +777,35 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
       where.AND.push({ sourceEntry: { not: 'system-canary' } });
     }
 
+    /* 延迟分位的「已结束调用」口径（2026-12-02）：状态筛选只收窄列表，不参与耗时统计。
+       失败/超时调用的耗时正是排查上游卡顿的依据；筛成「仅失败」时 P50/P99 仍按同窗口
+       全部已结束调用计算，不能因为 where 里带了 success:false 就变成空集。 */
+    const statusWhereClauses: any[] = [];
+
     if (status) {
       if (status === 'success') {
-        where.AND.push({ success: true });
+        const clause = { success: true };
+        statusWhereClauses.push(clause);
+        where.AND.push(clause);
       } else if (status === 'failed') {
         /* 未成功（含超时）：平台口径里「失败」= 没成功，超时是它的一个**原因分类**
            （失败归因的 provider_timeout 桶），不是并列的第三档——总览 usage.failed7d
            与归因之和恒等这条不变式就建立在此（platform-overview-stats.test.ts）。
            执行日志的「仅失败」档必须用它：总览「今日/近 7 天失败 N 次」下钻过来时，
            旧写法（status=error 排除超时）会少掉超时那几行（2026-11-08 审计）。 */
-        where.AND.push({ success: false });
+        const clause = { success: false };
+        statusWhereClauses.push(clause);
+        where.AND.push(clause);
       } else if (status === 'error') {
-        where.AND.push({ success: false });
-        where.AND.push({ NOT: buildTimeoutCondition() });
+        const successClause = { success: false };
+        const timeoutClause = { NOT: buildTimeoutCondition() };
+        statusWhereClauses.push(successClause, timeoutClause);
+        where.AND.push(successClause, timeoutClause);
       } else if (status === 'timeout') {
-        where.AND.push({ success: false });
-        where.AND.push(buildTimeoutCondition());
+        const successClause = { success: false };
+        const timeoutClause = buildTimeoutCondition();
+        statusWhereClauses.push(successClause, timeoutClause);
+        where.AND.push(successClause, timeoutClause);
       }
     }
 
@@ -859,6 +872,18 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
 
     if (!where.AND.length) {
       delete where.AND;
+    }
+
+    /* 耗时统计口径：从最终 where 中剔除状态筛选子句（成功/失败/超时），
+       保留时间窗、节点、来源、关键词、错误类别等其他收窄条件。 */
+    const latencyWhere: any = {
+      ...where,
+      AND: Array.isArray(where.AND)
+        ? (where.AND as any[]).filter((clause) => !statusWhereClauses.includes(clause))
+        : where.AND,
+    };
+    if (Array.isArray(latencyWhere.AND) && !latencyWhere.AND.length) {
+      delete latencyWhere.AND;
     }
 
     /* 测试（金丝雀）日志计数：默认视图已排除 canary 行，前端「测试 N」入口从结果里
@@ -1019,7 +1044,7 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
         fetchAgentLogRows({ where, skip, limitNum, logOrderBy })
       ),
       getExecLogsStatsCached(execLogsStatsKey(req.query as Record<string, unknown>), () =>
-        fetchAgentLogStats({ where, canaryWhere, statsWhere, canarySourceEntry })
+        fetchAgentLogStats({ where, canaryWhere, statsWhere, canarySourceEntry, latencyWhere })
       ),
     ]);
 

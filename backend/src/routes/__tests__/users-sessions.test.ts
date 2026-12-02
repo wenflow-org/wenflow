@@ -185,6 +185,29 @@ describe('GET /me/sessions（学习历史：分页 + 内部会话过滤）', () 
     expect(subtaskMocks.findMany).not.toHaveBeenCalled();
     expect((res.body as any).total).toBe(1);
   });
+
+  it('fields=calendar：无 duration 且无任何消息的会话 → 0 分钟（空会话不计学习日）', async () => {
+    teachingSessionMocks.findMany.mockResolvedValue([
+      {
+        id: 'empty',
+        userId: 'user-1',
+        taskId: null,
+        status: 'timeout',
+        duration: 0,
+        // 30 秒墙钟：旧兜底会 round 成 1 分钟并计入连续学习天数
+        startTime: new Date('2026-11-02T03:00:00Z'),
+        endTime: new Date('2026-11-02T03:00:30Z'),
+        messages: null,
+        teachingState: null,
+        updatedAt: new Date('2026-11-02T03:00:30Z'),
+      },
+    ]);
+    teachingSessionMocks.count.mockResolvedValue(1);
+    mockLoadMessages.mockResolvedValue(new Map([['empty', null]]));
+
+    const res = await callSessions({ limit: '500', fields: 'calendar' });
+    expect(((res.body as any).data as Array<{ durationMinutes: number }>)[0].durationMinutes).toBe(0);
+  });
 });
 
 /**

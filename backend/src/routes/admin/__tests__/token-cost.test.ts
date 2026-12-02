@@ -10,10 +10,13 @@
 
 jest.mock('../../../services/cost/token-cost.service', () => ({
   __esModule: true,
-  resolveRealUserIds: jest.fn(),
   listUsersBasicInfo: jest.fn(),
   aggregateWindow: jest.fn(),
   aggregateTokenGroups: jest.fn(),
+  aggregateCachedTokensByUserModel: jest.fn(),
+  aggregateDailyTokenGroups: jest.fn(),
+  aggregateDailyCachedByModel: jest.fn(),
+  listUserIdsByScope: jest.fn(),
 }));
 
 import { agentDisplayName, parseMetadataSkillId, __clearTokenCacheForTests } from '../token-cost';
@@ -22,6 +25,10 @@ import {
   listUsersBasicInfo,
   aggregateWindow,
   aggregateTokenGroups,
+  aggregateCachedTokensByUserModel,
+  aggregateDailyTokenGroups,
+  aggregateDailyCachedByModel,
+  listUserIdsByScope,
 } from '../../../services/cost/token-cost.service';
 import { dayKeyOf, addDaysToDayKey } from '../../../services/time/day-boundary';
 import * as modelsConfig from '../../../config/models.config';
@@ -29,6 +36,10 @@ import * as modelsConfig from '../../../config/models.config';
 const mockListUsersBasicInfo = listUsersBasicInfo as jest.Mock;
 const mockAggregateWindow = aggregateWindow as jest.Mock;
 const mockAggregateTokenGroups = aggregateTokenGroups as jest.Mock;
+const mockAggregateCached = aggregateCachedTokensByUserModel as jest.Mock;
+const mockDailyGroups = aggregateDailyTokenGroups as jest.Mock;
+const mockDailyCached = aggregateDailyCachedByModel as jest.Mock;
+const mockListUserIds = listUserIdsByScope as jest.Mock;
 
 function getRouteHandler(path: string, method: 'get' | 'post') {
   const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.[method]);
@@ -82,6 +93,15 @@ function mockWindow(totals: { calls: number; failed: number; tokens: number } = 
 function mockEmptyTokenGroups() {
   mockAggregateTokenGroups.mockResolvedValue([]);
 }
+
+beforeEach(() => {
+  mockAggregateCached.mockResolvedValue([]);
+  mockDailyGroups.mockResolvedValue([]);
+  mockDailyCached.mockResolvedValue([]);
+  mockListUserIds.mockImplementation(async (scope: string) =>
+    scope === 'real' ? ['u-real'] : scope === 'virtual' ? ['u-virtual'] : null
+  );
+});
 
 describe('agentDisplayName（manifest 名称映射）', () => {
   it('manifest 收录的 agentId 返回可读名', () => {
@@ -180,10 +200,10 @@ describe('GET /token-cost/summary', () => {
     expect(body.data.totals.completionTokens).toBe(60);
     expect(body.data.totals.calls).toBe(3);
     expect(body.data.totals.failed).toBe(1);
-    /* 2026-11-04 日标签覆盖窗口触及的每个整本地日：窗口 = [今日 00:00 − days×24h, now]
-       跨 days+1 个本地日（首日整日在窗口内），否则首日只进 KPI 总量、不进趋势 */
-    expect(body.data.trend).toHaveLength(8);
-    expect(body.data.trend[0].date).toBe(addDaysToDayKey(dayKeyOf(new Date()), -7));
+    /* 2026-12-02：「近 7 天」= 恰好 7 个本地日（含今天），柱数不再多画一天。
+       窗口 = [今天 00:00 − 6×24h, now] */
+    expect(body.data.trend).toHaveLength(7);
+    expect(body.data.trend[0].date).toBe(addDaysToDayKey(dayKeyOf(new Date()), -6));
     expect(body.data.trend[body.data.trend.length - 1].date).toBe(dayKeyOf(new Date()));
     const sum = body.data.trend.reduce((s: number, t: any) => s + t.tokens, 0);
     expect(sum).toBe(300);
@@ -191,18 +211,62 @@ describe('GET /token-cost/summary', () => {
     expect(failedDay).toBeDefined();
   });
 
-  it('不按账号类型过滤：成本页统计全部账号（含虚拟学习者）', async () => {
+  it('账号口径三档：默认 all；real/virtual 原样下传聚合层；非法值回落 all', async () => {
     mockWindow();
     mockEmptyTokenGroups();
     const handler = getRouteHandler('/summary', 'get');
-    const res = createResponse();
-    await handler(createRequest({ days: '7', includeTest: '1' }), res);
-    // 2026-10-21 拍板「撤开关，全部混在一起」：聚合查询的 userId 过滤源恒为 null
+
+    await handler(createRequest({ days: '7' }), createResponse());
     for (const call of mockAggregateWindow.mock.calls) {
       expect(call[2]).toBeNull();
     }
     expect(mockAggregateTokenGroups.mock.calls[0][1]).toBeNull();
-    expect(res.json.mock.calls[0][0].data.includeTest).toBe(true);
+
+    mockAggregateWindow.mockClear();
+    mockAggregateTokenGroups.mockClear();
+    const realRes = createResponse();
+    await handler(createRequest({ days: '7', scope: 'real' }), realRes);
+    expect(mockAggregateWindow.mock.calls[0][2]).toEqual(['u-real']);
+    expect(mockAggregateTokenGroups.mock.calls[0][1]).toEqual(['u-real']);
+    expect(realRes.json.mock.calls[0][0].data.scope).toBe('real');
+
+    mockAggregateWindow.mockClear();
+    mockAggregateTokenGroups.mockClear();
+    const virtualRes = createResponse();
+    await handler(createRequest({ days: '7', scope: 'virtual' }), virtualRes);
+    expect(mockAggregateWindow.mock.calls[0][2]).toEqual(['u-virtual']);
+    expect(mockAggregateTokenGroups.mock.calls[0][1]).toEqual(['u-virtual']);
+    expect(virtualRes.json.mock.calls[0][0].data.scope).toBe('virtual');
+
+    mockAggregateWindow.mockClear();
+    mockAggregateTokenGroups.mockClear();
+    __clearTokenCacheForTests(); // 默认 all 与非法值同键：清掉首轮缓存才会真正重算
+    const invalidRes = createResponse();
+    await handler(createRequest({ days: '7', scope: 'nope' }), invalidRes);
+    expect(mockAggregateWindow.mock.calls[0][2]).toBeNull();
+    expect(invalidRes.json.mock.calls[0][0].data.scope).toBe('all');
+  });
+
+  it('趋势带逐日成本：按当天 model 行计价的 usd 随 trend 下发', async () => {
+    mockWindow();
+    mockAggregateTokenGroups.mockResolvedValue([
+      group('teaching-turn', 'u1', 'deepseek-v4.1-flash', { tokens: 1000 }),
+    ]);
+    const today = dayKeyOf(new Date());
+    mockDailyGroups.mockResolvedValue([
+      { day: today, model: 'deepseek-v4.1-flash', calls: 1, promptTokens: 800, completionTokens: 200 },
+    ]);
+
+    const handler = getRouteHandler('/summary', 'get');
+    const res = createResponse();
+    await handler(createRequest({ days: '7' }), res);
+
+    const body = res.json.mock.calls[0][0];
+    const todayRow = body.data.trend.find((t: any) => t.date === today);
+    expect(todayRow).toBeTruthy();
+    // deepseek-v4-flash 在仓库单价表里有配置 → 当天金额是数字而非 null
+    expect(typeof todayRow.usd).toBe('number');
+    expect(todayRow.pricingKnown).toBe(true);
   });
 });
 

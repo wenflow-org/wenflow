@@ -17,16 +17,25 @@ const mockUpsert = jest.fn()
 const mockUpdateMany = jest.fn()
 const mockCreate = jest.fn()
 const mockEvidenceFindMany = jest.fn()
+const mockEvidenceCreate = jest.fn()
 const mockEvidenceCreateMany = jest.fn()
 const mockResolveConcept = jest.fn()
 const mockRegisterAlias = jest.fn()
 
 jest.mock('../../../config/database', () => ({
   __esModule: true,
-  default: {
-    memory_traces: { findUnique: mockFindUnique, upsert: mockUpsert, updateMany: mockUpdateMany, create: mockCreate },
-    learner_evidence: { findMany: mockEvidenceFindMany, createMany: mockEvidenceCreateMany },
-  },
+  default: (() => {
+    const client: any = {
+      memory_traces: { findUnique: mockFindUnique, upsert: mockUpsert, updateMany: mockUpdateMany, create: mockCreate },
+      learner_evidence: {
+        findMany: mockEvidenceFindMany,
+        create: mockEvidenceCreate,
+        createMany: mockEvidenceCreateMany,
+      },
+    };
+    client.$transaction = (fn: any) => fn(client);
+    return client;
+  })(),
 }))
 jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -217,8 +226,8 @@ describe('结算链两径（recordSessionOutcome / applyKtEstimate 透传）', (
       { name: '识别对齐关系', kcId: 'kc-1a', status: 'mastered', progress: 100 },
     ], 'derived', 'accurate', 'lp_1', 'sess-1')
 
-    expect(mockEvidenceCreateMany).toHaveBeenCalledTimes(1)
-    const payload = JSON.parse(mockEvidenceCreateMany.mock.calls[0][0].data[0].payload)
+    expect(mockEvidenceCreate).toHaveBeenCalledTimes(1)
+    const payload = JSON.parse(mockEvidenceCreate.mock.calls[0][0].data.payload)
     expect(payload.kcId).toBe('kc-1a')
   })
 

@@ -25,6 +25,7 @@ import TokenCost from '../TokenCost.vue';
 import { liveRefreshSeq } from '../live';
 import TcRankTable from '../TcRankTable.vue';
 import OvBars from '../OvBars.vue';
+import { tokenCostFilters } from '../store';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (name: string) => readFileSync(resolve(here, '..', name), 'utf8');
@@ -187,13 +188,12 @@ describe('成本页 · 布局数值契约', () => {
     const tmpl = read('TcRankTable.vue')
       .match(/\.tc-table--user \.tc-table__row,[\s\S]{0,120}?grid-template-columns:\s*([^;]+);/)?.[1];
     expect(tmpl, '找不到排行表列模板（双列档）').toBeTruthy();
-    // 26+140+74+68+180+96+100 = 684，+6 个 10px 间隙 = 744
-    // （2026-10-24「调用次数 / 失败次数」四字表头把 52/46 两列加宽到 74/68）
+    // 2026-12-02 删除全为 0 的「失败次数」列后：26+140+62+180+96+100 = 604，+5 个 10px 间隙 = 654
     const tokens = tmpl!.replace(/,\s+/g, ',').trim().split(/\s+/);
     const need = tokens.reduce((sum, tk) => sum + Number(tk.match(/^(?:minmax\()?(\d+)px/)?.[1] ?? 0), 0)
       + (tokens.length - 1) * 10;
-    expect(need).toBe(744);
-    // 每卡需要 need + 表左右内衬 28 = 772 → 内容列 ≥ 1544 → 视口 ≥ 1842（内容列 = 视口 − 284）
+    expect(need).toBe(654);
+    // 每卡需要 need + 表左右内衬 28 = 682 → 内容列 ≥ 1364 → 视口 ≥ 1662（内容列 = 视口 − 284）
     const vpFloor = (need + 28) * 2 + 14 + 284;
     const mq = read('TokenCost.vue').match(/@media \(max-width: (\d+)px\) \{\s*\.tc-ranks/);
     expect(mq, '找不到 .tc-ranks 单列回落断点').toBeTruthy();
@@ -205,6 +205,11 @@ describe('成本页 · 布局数值契约', () => {
     // 语义钩子仍在（label/title 走 c.today），但不得有整列 background 规则
     expect(css).toContain("'ovbars__col--today': c.today");
     expect(css).not.toMatch(/\.ovbars__col--today[^{]*\{[^}]*background/);
+    // 2026-12-02：浅灰满高轨道槽 + 历史浅灰蓝 / 今日主蓝（走变量，不整列染底）
+    expect(css).toContain('.ovbars__track')
+    expect(css).toContain('background: var(--mk-surface-3)')
+    expect(css).toContain('--ovbars-bar-bg: var(--mk-blue)')
+    expect(css).toContain('color-mix(in srgb, var(--mk-blue) 55%, var(--mk-surface-3))')
   });
 });
 
@@ -279,30 +284,58 @@ describe('成本页 · 下钻口径（2026-10-26 评审）', () => {
   });
 });
 
-describe('排行表 · 失败次数列（2026-11-10 用户「失败次数的字体大小不对」）', () => {
-  const rows = [
-    { key: 'u1', display: 'u1', name: '甲', tokens: 60, calls: 21, failed: 2, usd: 2, pricedCalls: 21, callsMissingPricing: 0 },
-    { key: 'u2', display: 'u2', name: '乙', tokens: 30, calls: 3, failed: 0, usd: 1, pricedCalls: 3, callsMissingPricing: 0 },
-    { key: 'u3', display: 'u3', name: '丙', tokens: 10, calls: 400, failed: 1, usd: 1, pricedCalls: 400, callsMissingPricing: 0 }
-  ]
-  const mountTable = () => mount(TcRankTable, { props: { variant: 'user', totalTokens: 100, items: rows } })
+describe('成本页 · 账号口径与图表可读性（2026-12-02）', () => {
+  it('模型名走等宽字体（机器串，与 Skill 明细表同一身份口径）', () => {
+    const w = mount(TcRankTable, {
+      props: {
+        variant: 'model',
+        totalTokens: 100,
+        items: [{ key: 'deepseek-v4.1-flash', display: 'deepseek-v4.1-flash', tokens: 100, calls: 5, failed: 0 }]
+      }
+    });
+    expect(w.find('.tc-table__row .tc-c__main strong').classes()).toContain('mono-id');
+    w.unmount();
+  });
 
-  it('次数走数值档、失败率走副行：不再把两个字号拼成「210%」', () => {
-    const w = mountTable()
-    const bad = w.findAll('.tc-fail')[0]
-    // 次数 = 值；失败率 = 副行（与 Token 用量同一套「值 + 副读数」结构）
-    expect(bad.find('.tc-fail__count').text()).toBe('2')
-    // 2/21 = 9.5%（2026-11-11 全站百分比口径：1 位小数，不再四舍五入成整数 10%）
-    expect(bad.find('.tc-c__sub').text()).toBe('失败率 9.5%')
-    expect(bad.text().replace(/\s+/g, '')).not.toContain('210')
-    // 0 失败只留一个 0，不占副行
-    expect(w.findAll('.tc-fail')[1].find('.tc-c__sub').exists()).toBe(false)
-    w.unmount()
-  })
+  it('Skill 成本占比条轨道最长 160px，不再拉满半张卡', () => {
+    const css = read('TokenCost.vue');
+    expect(block(css, '.tc-st__share')).toContain('grid-template-columns: minmax(0, 160px) 44px');
+    expect(block(css, '.tc-st__share')).toContain('justify-content: end');
+  });
 
-  it('有失败但不足 1%：写 <1%，不写 0%（红字次数旁边挂 0% 自相矛盾）', () => {
-    const w = mountTable()
-    expect(w.findAll('.tc-fail')[2].find('.tc-c__sub').text()).toBe('失败率 <1%')
+  it('切到「仅真实用户」时四个成本请求都带 scope=real', async () => {
+    tokenCostFilters.scope = 'real';
+    try {
+      const { adminTokenCostApi } = await import('@/api/adminApi');
+      const w = await mountTokenCost();
+      for (const fn of [
+        vi.mocked(adminTokenCostApi.getSummary),
+        vi.mocked(adminTokenCostApi.getBySkill),
+        vi.mocked(adminTokenCostApi.getByUser),
+        vi.mocked(adminTokenCostApi.getByModel)
+      ]) {
+        expect(fn).toHaveBeenCalledWith(expect.objectContaining({ scope: 'real' }));
+      }
+      w.unmount();
+    } finally {
+      tokenCostFilters.scope = 'all';
+    }
+  });
+});
+
+describe('排行表 · 失败列已移除（2026-12-02）', () => {
+  it('用户 / 模型排行不再渲染全为 0 的「失败次数」列（口径只覆盖有 Token 的网关行）', () => {
+    const w = mount(TcRankTable, {
+      props: {
+        variant: 'user',
+        totalTokens: 100,
+        items: [{ key: 'u1', display: 'u1', name: '甲', tokens: 60, calls: 21, failed: 2 }]
+      }
+    })
+    expect(w.text()).not.toContain('失败次数')
+    expect(w.find('.tc-fail').exists()).toBe(false)
+    // 行 title 也不再复读一个没有出处的失败数
+    expect(w.find('.tc-table__row').attributes('title')).not.toContain('失败')
     w.unmount()
   })
 })
@@ -310,6 +343,8 @@ describe('排行表 · 失败次数列（2026-11-10 用户「失败次数的字�
 describe('成本页 · 失败三态（#72 P-47）', () => {
   it('刷新失败不保留半旧半新的读数：整页错误态接管，KPI/表格不再画旧数', async () => {
     const { adminTokenCostApi } = await import('@/api/adminApi');
+    tokenCostFilters.scope = 'all';
+    tokenCostFilters.days = 7;
     const w = await mountTokenCost();
     expect(w.find('.tc-error').exists()).toBe(false);
 

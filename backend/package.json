@@ -14,6 +14,7 @@
     "lint:fix": "eslint src --ext .ts --fix",
     "boundaries:check": "node scripts/check-route-db-boundary.mjs",
     "boundaries:update": "node scripts/check-route-db-boundary.mjs --update",
+    "telemetry:boundary:check": "node scripts/check-telemetry-db-boundary.mjs",
     "layering:check": "node scripts/check-services-layering.mjs",
     "layering:update": "node scripts/check-services-layering.mjs --update",
     "layering:selftest": "node scripts/check-services-layering.mjs --selftest",

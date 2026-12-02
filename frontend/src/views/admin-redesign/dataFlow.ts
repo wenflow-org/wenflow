@@ -92,6 +92,53 @@ export function familyHue(family: string): string {
   return PALETTE[h % PALETTE.length]
 }
 
+/* ================= 分组（画布默认视觉单元） ================= */
+
+/**
+ * 字段分组：按 fieldId 首段（数据族 / namespace）聚合。
+ *
+ * 2026-12-02 用户走查：单阶段画布把 29 条叶子字段全平铺，右栏被拉成一根细条，
+ * 画布被迫缩到 74%。默认只出 4–6 行分组，点开某组才展开叶子字段。
+ */
+export interface FlowChipGroup {
+  family: string
+  hue: string
+  chips: FlowChip[]
+  count: number
+  /** 组内是否有字段向其它 Skill / 阶段移交（组头标 ↗） */
+  hasHandoff: boolean
+  /** 组内是否有累积进学习者状态的字段（组头标「累」） */
+  hasAccumulate: boolean
+  /** 组内是否含内部字段（组头标「内」） */
+  hasInternal: boolean
+}
+
+/** 按数据族分组；组序按字段数降序（大族先读），同数按族名稳定排序。 */
+export function groupChips(chips: FlowChip[]): FlowChipGroup[] {
+  const map = new Map<string, FlowChipGroup>()
+  for (const c of chips) {
+    let g = map.get(c.family)
+    if (!g) {
+      g = {
+        family: c.family,
+        hue: c.hue,
+        chips: [],
+        count: 0,
+        hasHandoff: false,
+        hasAccumulate: false,
+        hasInternal: false,
+      }
+      map.set(c.family, g)
+    }
+    g.chips.push(c)
+    g.count += 1
+    if (c.handoffTargets.length) g.hasHandoff = true
+    if (c.accumulate) g.hasAccumulate = true
+    if (c.internal) g.hasInternal = true
+  }
+  return [...map.values()].sort((a, b) => (b.count - a.count) || a.family.localeCompare(b.family))
+}
+
 /* ================= 类型 ================= */
 
 /** 字段卡 = 一条 routing 行的投影（产出方 + 去向）；同一条卡可在多个槽位渲染（产出/输入/出口） */
@@ -139,6 +186,8 @@ export interface FlowEdge {
   id: string
   from: string               // 源 chipId
   to: string                 // 目标 chipId（exit/entry 虚拟槽用固定 id）
+  /** 内部边的目标步骤 agentId：同一字段流向多个 Skill 时，每条边各自保留目标卡 */
+  toAgent?: string
   fieldId: string
   hue: string
   kind: 'internal' | 'exit' | 'entry'
@@ -366,18 +415,20 @@ export function buildStageFlow(
   /* ----- 边：内部流转（产出 chip → 消费 chip 副本）+ 出口聚合（产出 chip → 出口 chip） ----- */
   const edges: FlowEdge[] = []
   const edgeSeen = new Set<string>()
-  const addEdge = (from: string, to: string, fieldId: string, hue: string, kind: FlowEdge['kind']) => {
-    const id = `${from}→${to}`
+  const addEdge = (from: string, to: string, fieldId: string, hue: string, kind: FlowEdge['kind'], toAgent?: string) => {
+    // 同一字段流向多个 Skill 时 id 必须带目标卡，否则第二条边会被去重吞掉
+    const id = `${from}→${to}${toAgent ? `@${toAgent}` : ''}`
     if (edgeSeen.has(id)) return
     edgeSeen.add(id)
-    edges.push({ id, from, to, fieldId, hue, kind })
+    edges.push({ id, from, to, toAgent, fieldId, hue, kind })
   }
   for (const c of allRoutings) {
     if (c.agentId === agentId) continue // 桥接分发边由入口/步骤槽位表达，不画
     const exitChip = exit.find((x) => x.fieldId === c.fieldId)
     const targets = new Set(c.handoffTargets)
     for (const t of targets) {
-      if (stepAgents.has(t)) addEdge(c.id, c.id, c.fieldId, c.hue, 'internal') // 同 chip 槽位间连线
+      // 同 chip 槽位间连线：一个字段流向几个 Skill 就画几条，目标卡由 toAgent 指定
+      if (stepAgents.has(t)) addEdge(c.id, c.id, c.fieldId, c.hue, 'internal', t)
     }
     if (targets.has(agentId) && exitChip) {
       addEdge(c.id, exitChip.id, c.fieldId, c.hue, 'exit')
@@ -445,4 +496,177 @@ const LOOP_TEXT: Record<string, string> = { 'teaching-turns': '按教学回合' 
 export function loopText(raw: string | null | undefined): string {
   const key = String(raw || '')
   return LOOP_TEXT[key] || key
+}
+
+/* ================= 跨阶段字段追踪（2026-12-02 用户「按字段跨 Agent 追踪」） =================
+   链路只按编排文件的 handoff 声明推导：
+   产出 Skill → 同阶段桥接 agent（转交）→ 下一阶段桥接 agent（归一化）→ 本阶段消费 Skill。
+   桥接层若没有「同名字段」路由，则用它的分发给本阶段 Skill 的产物代表归一化结果
+   （path-agent 的 normalizedInput.* 即此类），不脑补不存在的字段映射。 */
+
+export type LineageRole = 'produce' | 'transit' | 'normalize' | 'consume'
+
+export interface LineageNode {
+  stageId: string
+  agentId: string
+  role: LineageRole
+  /** 该跳实际承载的字段（归一化节点 = 桥接层产物） */
+  fields: string[]
+  /** 桥接层的运行定义说明（如 PathCoordinator 输入定帧） */
+  note?: string
+}
+
+const handoffsOf = (r: StageDetailLike['routings'][number]): string[] =>
+  Array.isArray(r.handoff) ? r.handoff : r.handoff ? [r.handoff] : []
+
+const isStageId = (id: string): id is (typeof STAGE_ORDER)[number] =>
+  (STAGE_ORDER as readonly string[]).includes(id)
+
+export function buildFieldLineage(
+  preferredStageId: string,
+  fieldIds: string[],
+  details: Record<string, StageDetailLike | null>,
+  defs: Record<string, DefStepLike[]>,
+  stageNames: Record<string, string> = {},
+): LineageNode[] {
+  void stageNames
+  const requested = [...new Set(fieldIds.filter(Boolean))]
+  if (!requested.length) return []
+
+  const nodes: LineageNode[] = []
+  const seenHops = new Set<string>()
+  const routingsOf = (stage: string) => details[stage]?.routings || []
+
+  /** 字段的首个非桥接产出阶段：优先当前阶段（组追踪），否则按阶段序找 */
+  const stageOfField = (fieldId: string): string => {
+    const produced = (stage: string) =>
+      routingsOf(stage).some((r) => r.fieldId === fieldId && !r.agentId.endsWith('-agent'))
+    if (produced(preferredStageId)) return preferredStageId
+    for (const sid of STAGE_ORDER) if (produced(sid)) return sid
+    for (const sid of STAGE_ORDER) if (routingsOf(sid).some((r) => r.fieldId === fieldId)) return sid
+    return preferredStageId
+  }
+
+  const skillsOf = (stage: string) =>
+    new Set((details[stage]?.agents || []).map((a) => a.agentId).filter((a) => a.startsWith('skill:')))
+
+  const routingAt = (stage: string, agentId: string, fieldId: string) =>
+    routingsOf(stage).find((r) => r.agentId === agentId && r.fieldId === fieldId)
+
+  const addNode = (stageId: string, agentId: string, role: LineageRole, fields: string[], note?: string) => {
+    const uniq = [...new Set(fields.filter(Boolean))]
+    if (!uniq.length) return
+    const hit = nodes.find((n) => n.stageId === stageId && n.agentId === agentId && n.role === role)
+    if (hit) {
+      for (const f of uniq) if (!hit.fields.includes(f)) hit.fields.push(f)
+      if (!hit.note && note) hit.note = note
+      return
+    }
+    nodes.push({ stageId, agentId, role, fields: uniq, note })
+  }
+
+  /** 桥接 agent 的人话：优先取运行定义里的 input-framing 服务步（PathCoordinator 定帧） */
+  const bridgeNoteOf = (stageId: string, agentId: string): string | undefined => {
+    const steps = defs[`${stageId}-agent`] || []
+    const step = steps.find((s) => s.role === 'input-framing')
+      || steps.find((s) => (s.agentId || '').toLowerCase().includes(agentId.replace(/-agent$/, '').toLowerCase()))
+    if (!step) return undefined
+    return [step.agentId, step.summary].filter(Boolean).join(' · ')
+  }
+
+  /** 桥接层没有逐字段路由时：用「分发给本阶段 Skill 的产物」代表归一化输出 */
+  const bridgeOutputsFor = (stageId: string, bridge: string) => {
+    const skills = skillsOf(stageId)
+    return routingsOf(stageId).filter((r) => r.agentId === bridge && handoffsOf(r).some((t) => skills.has(t)))
+  }
+
+  const enterStage = (stageId: string, fieldId: string, depth: number): void => {
+    if (depth > 10) return
+    const bridge = `${stageId}-agent`
+    const bridgeRouting = routingAt(stageId, bridge, fieldId)
+    if (bridgeRouting) {
+      follow(stageId, bridgeRouting, 'normalize', depth + 1)
+      return
+    }
+    const outputs = bridgeOutputsFor(stageId, bridge)
+    addNode(stageId, bridge, 'normalize', outputs.map((r) => r.fieldId), bridgeNoteOf(stageId, bridge))
+    // 血缘条画主链：归一化产物可能分发给多个 Skill，只沿第一条「→ Skill」的 handoff 往下走
+    const primary = outputs[0]
+    if (!primary) return
+    const target = handoffsOf(primary).find((t) => skillsOf(stageId).has(t))
+    if (!target) return
+    // 消费节点承载桥接层分给它的全部产物（不止主链那一条），字段数才对得上
+    const consumed = outputs.filter((o) => handoffsOf(o).includes(target)).map((o) => o.fieldId)
+    addNode(stageId, target, 'consume', consumed)
+    const downstream = routingAt(stageId, target, primary.fieldId)
+    if (downstream) follow(stageId, downstream, 'consume', depth + 1)
+  }
+
+  const follow = (stageId: string, routing: StageDetailLike['routings'][number], role: LineageRole, depth: number): void => {
+    if (depth > 10) return
+    const key = `${stageId}|${routing.agentId}|${routing.fieldId}|${role}`
+    if (seenHops.has(key)) return
+    seenHops.add(key)
+    // 只有跨阶段归一化节点挂「输入定帧」说明；同阶段转交不挂（那是另一层语义）
+    const note = role === 'normalize' ? bridgeNoteOf(stageId, routing.agentId) : undefined
+    addNode(stageId, routing.agentId, role, [routing.fieldId], note)
+
+    /* 主链优先级：本阶段桥接（汇入出口）> 下一阶段 > 阶段内 Skill > 其它实现步。
+       字段同时 handoff 给多个目标时，血缘条只画第一条主链，分支留给下方画布。 */
+    const targets = handoffsOf(routing)
+    const bridge = `${stageId}-agent`
+    const target = targets.find((t) => t === bridge)
+      || targets.find((t) => isStageId(t) && t !== stageId)
+      || targets.find((t) => t.startsWith('skill:'))
+      || targets[0]
+    if (!target) return
+
+    if (isStageId(target)) {
+      enterStage(target, routing.fieldId, depth + 1)
+      return
+    }
+    if (target === bridge) {
+      const bridgeRouting = routingAt(stageId, target, routing.fieldId)
+      // 同阶段转交不挂「输入定帧」说明：那是跨阶段归一化节点的语义
+      addNode(stageId, target, 'transit', [routing.fieldId])
+      if (bridgeRouting) follow(stageId, bridgeRouting, 'transit', depth + 1)
+      return
+    }
+    if (target.startsWith('skill:')) {
+      addNode(stageId, target, 'consume', [routing.fieldId])
+      const downstream = routingAt(stageId, target, routing.fieldId)
+      if (downstream) follow(stageId, downstream, 'consume', depth + 1)
+      return
+    }
+    // 非 skill 的实现步（如 PathCoordinator.buildFramedNormalizedInput）：如实标为归一化
+    addNode(stageId, target, 'normalize', [routing.fieldId], bridgeNoteOf(stageId, target))
+  }
+
+  for (const fieldId of requested) {
+    const origin = stageOfField(fieldId)
+    const candidates = routingsOf(origin).filter((r) => r.fieldId === fieldId)
+    const producer = candidates.find((r) => !r.agentId.endsWith('-agent')) || candidates[0]
+    if (producer) follow(origin, producer, 'produce', 0)
+  }
+
+  return nodes
+}
+
+/** 声明漂移条目的字段 id 提取（2026-12-02）：
+ *  - field 条：key = `<stage>/<fieldId>`（历史响应也可能是裸 fieldId）
+ *  - routing 条：key = `<agentId>\0<fieldId>`
+ *  contract 条是 agent 级元数据（displayName/description），没有对应字段。 */
+export function driftFieldIdsOf(items: Array<{ kind?: string; key?: string }>): string[] {
+  const out = new Set<string>()
+  for (const d of items) {
+    const key = String(d.key || '')
+    if (d.kind === 'field') {
+      const slash = key.lastIndexOf('/')
+      out.add(slash >= 0 ? key.slice(slash + 1) : key)
+    } else if (d.kind === 'routing') {
+      const sep = key.indexOf('\u0000')
+      if (sep >= 0) out.add(key.slice(sep + 1))
+    }
+  }
+  return [...out].filter(Boolean)
 }

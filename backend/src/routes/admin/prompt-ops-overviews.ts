@@ -372,6 +372,8 @@ router.get('/protocol-view', (_req: Request, res: Response) => {
             'routes/learning.ts:484',
             'routes/learning.ts:554',
           ],
+          // 直接相关的 Skill（前端「上下游调用协议」按当前 Skill 过滤；不是全局协议清单）
+          relatedSkillIds: ['goal-conversation', 'path-planning'],
           schema: {
             interface: 'GoalPathRequest',
             file: 'orchestrators/path.orchestrator.ts:76-89',
@@ -425,6 +427,8 @@ router.get('/protocol-view', (_req: Request, res: Response) => {
             'services/ai-teaching/TeachingContextBuilder.ts:122,434,448',
             'services/learner/LearnerSnapshotService.ts:396',
           ],
+          // 直接读取 path 投影的教学 / 画像链路 Skill；不含只在 path 阶段写路径的 Skill
+          relatedSkillIds: ['teaching-turn', 'teaching-wrapup', 'profile-learning-predict'],
           schema: {
             interface: 'aiPromptTemplate (JSON String)',
             file: 'prisma/schema.prisma:511 · learning_paths.aiPromptTemplate',

@@ -29,13 +29,16 @@
     <MkDetailHero :avatar="d.name.charAt(0)" :title="d.name" :sub="d.email">
       <template #pills>
         <!-- 稀疏详情（虚拟学习者常态：无路径/无概念/无课堂）不展示趋势与疲劳：
-             这两项在没有学习数据时是默认值（稳定 / 低），画出来等于把「没数据」说成读数 -->
-        <template v-if="!sparseAccount">
+             这两项在没有学习数据时是默认值（稳定 / 低），画出来等于把「没数据」说成读数。
+             2026-12-02：0 课量账号连「档案置信」也不展示——先验置信度同样不是实测；
+             页头只留一条安静的「尚未开始学习」。 -->
+        <span v-if="sparseAccount" class="mk-badge mk-badge--muted">尚未开始学习</span>
+        <template v-else>
           <span class="mk-badge" :class="trendBadge">趋势：{{ trendText }}</span>
           <span class="mk-badge" :class="fatigueBadge">疲劳：{{ d.fatigue }}</span>
+          <!-- 「档案 置信 100%」会读成两个并列词；snapshotLabel 已以「置信」开头，直接拼成「档案置信」 -->
+          <span class="mk-badge" :class="snapshotBadge" :title="snapshotHint">档案{{ snapshotLabel }}</span>
         </template>
-        <!-- 「档案 置信 100%」会读成两个并列词；snapshotLabel 已以「置信」开头，直接拼成「档案置信」 -->
-        <span class="mk-badge" :class="snapshotBadge" :title="snapshotHint">档案{{ snapshotLabel }}</span>
       </template>
       <template #actions>
         <button v-if="linkedVirtualProfile" type="button" class="mk-btn" title="同一账号的仿真档案视图（故事池 / 运行 / 运行预算）" @click="openVirtualProfile">
@@ -126,7 +129,7 @@
               :title="`里程碑完成 ${pathInfo.done}/${pathInfo.total}`"
             >里程碑 {{ pathInfo.done }}/{{ pathInfo.total }}</span>
             <span
-              v-if="pathInfo"
+              v-if="currentPathId && pathInfo"
               class="mk-badge"
               :class="`mk-badge--${pathStatus.tone}`"
               :title="`路径状态：${pathStatus.text}`"
@@ -135,7 +138,7 @@
                  已逐项承载同三个事实（0% / 阶段 / 任务），卡内只留增量：路径名 + 里程碑分母 + 进度条 -->
             <button v-if="currentPathId" type="button" class="mk-link" @click="openPathDetail">查看路径结构 →</button>
           </div>
-          <div class="ld-progress">
+          <div v-if="currentPathId" class="ld-progress">
             <strong>{{ d.path }}</strong>
             <!-- 2026-11-09 走查：进度条光秃秃一根蓝条，没有百分比也没有任务数。
                  根因是 2026-10-04 那次「卡头 0% badge 撤除」的理由写的是「正上方 statstrip
@@ -155,6 +158,8 @@
             </div>
             <p v-if="milestoneTasks" class="ld-progress__task">当前里程碑：已完成 {{ milestoneTasks.done }}/{{ milestoneTasks.total }} 个任务</p>
           </div>
+          <!-- 无路径时不画 0% 进度条（2026-12-02）：全宽空进度条会被读成「有一个刚开始的路径」 -->
+          <p v-else class="ld-none">{{ '尚未开始学习' }}</p>
 
           <!-- 学习路径卡片组（2026-11-11 P1）：原先路径切换只藏在页签行的下拉里，
                读者看不见名下还有别的路径、也读不到各自的里程碑/任务/最近活动。
@@ -163,11 +168,22 @@
           <div v-if="pathCardRows.length > 1" class="ld-pathcards" role="group" aria-label="学习路径">
             <div class="ld-pathcards__head">
               <span class="ld-pathcards__title">学习路径</span>
-              <span class="ld-pathcards__meta">{{ pathCardRows.length }} 条</span>
+              <span class="ld-pathcards__actions">
+                <span class="ld-pathcards__meta">{{ pathCardRows.length }} 条</span>
+                <!-- 2026-12-02：几十条路径全量平铺会把单卡挤到折行、顶飞下方路径详情。
+                     默认只露最近活跃的一行（4 张），其余按需展开；页签行的「路径范围」下拉仍是完整清单。 -->
+                <button
+                  v-if="pathCardRows.length > PATH_CARD_ROW_LIMIT"
+                  type="button"
+                  class="mk-link"
+                  :aria-expanded="pathCardsExpanded"
+                  @click="pathCardsExpanded = !pathCardsExpanded"
+                >{{ pathCardsExpanded ? '收起' : `展开全部 ${pathCardRows.length} 条` }} ▾</button>
+              </span>
             </div>
             <div class="ld-pathcards__grid">
               <button
-                v-for="p in pathCardRows"
+                v-for="p in visiblePathCards"
                 :key="p.id"
                 type="button"
                 class="ld-pathcard"
@@ -244,13 +260,15 @@
               <MkLoading v-if="ldSessLoading" inline min text="加载中…" />
               <template v-else-if="ldSessError">加载失败 <button type="button" class="mk-link" @click="retryLdSessions">重试</button></template>
               <!-- 「最近」语义恒在：左栏只取有效会话窗口前 5 条，裸「N 条」会被读成总量 -->
-              <template v-else>{{ sessionPreviewMeta }}</template>
+              <!-- 0 条时不写「最近 0 节」：条数为零的事实由下面的单行空态承担 -->
+              <template v-else-if="recentSessionRows.length">{{ sessionPreviewMeta }}</template>
             </span>
           </div>
           <!-- 审核 #23（2026-10-06）：原卡头 MkLoading + MkRowList :loading 同时出两个转圈——
                卡头文案保留为全卡唯一加载信号，列表 loading 撤；同时把空态挂起条件补上
                ldSessLoading，避免加载中先闪「暂无教学会话」 -->
-          <MkRowList :empty="!recentSessionRows.length && !ldSessLoading && !ldSessError" :empty-text="discardedHiddenCount ? '暂无有效课堂' : '暂无课堂'" empty-hint="该学习者上课后，这里会出现课堂记录。">
+          <!-- 2026-12-02：空态收敛为单行（原「暂无课堂」+ 副行说明 + 卡头「最近 0 节」三处重复） -->
+          <MkRowList :empty="!recentSessionRows.length && !ldSessLoading && !ldSessError" :empty-text="discardedHiddenCount ? '暂无有效课堂' : '暂无课堂记录'">
             <MkRow
               v-for="s in recentSessionRows"
               :key="s.id"
@@ -279,13 +297,13 @@
             <span class="mk-card__meta">
               <MkLoading v-if="ldGoalLoading" inline min text="加载中…" />
               <template v-else-if="ldGoalError">加载失败 <button type="button" class="mk-link" @click="retryLdGoals">重试</button></template>
-              <template v-else>{{ goalPreviewMeta }}</template>
+              <template v-else-if="recentGoalRows.length">{{ goalPreviewMeta }}</template>
             </span>
           </div>
+          <!-- 2026-12-02：空态同「最近课堂」收敛为单行，不再卡头「最近 0 条」+ 正文双行重复 -->
           <MkRowList
             :empty="!recentGoalRows.length && !ldGoalLoading && !ldGoalError"
             :empty-text="scopePathId ? '该路径下暂无目标对话' : '暂无目标对话'"
-            empty-hint="学习者发起目标对话后，这里会出现记录。"
           >
             <MkRow
               v-for="g in recentGoalRows"
@@ -341,7 +359,7 @@
              与「账号与许可」页签三重覆盖。左栏只放随路径切换的「分」视图。 -->
       </div>
 
-      <div class="ld-col">
+      <div class="ld-col ld-col--sticky">
         <!-- （原「7 天活跃趋势」卡已移除：trend7d 无任何数据来源，恒为 0 的假卡只会渲染
              「学习者产生会话后将自动生成」的误导空态；后端 profile-learner-models 无按日活跃接口） -->
 
@@ -375,7 +393,7 @@
             </div>
             <!-- 2026-11-11（困惑测试 #11）：四值全「—」而卡头写「取样 刚刚」，读者以为漏数；
                  缺观测是真状态，要说出来。 -->
-            <p v-if="!metricsObserved" class="ld-lsm__empty" title="四项指标需要学习任务观测数据。快照本身已生成，不影响其它页签。">
+            <p v-if="!metricsScored" class="ld-lsm__empty" title="四项指标需要学习任务观测数据。快照本身已生成，不影响其它页签。">
               暂无足够课量，四项指标暂不出分
             </p>
           </div>
@@ -699,7 +717,8 @@
                 <strong :class="calHitCls(predictionCalib?.stats.toneHitRate)">
                   {{ predictionCalib?.stats.toneHitRate != null ? `${Math.round(predictionCalib.stats.toneHitRate * 100)}%` : '—' }}
                 </strong>
-                <em>&nbsp;</em>
+                <!-- 2026-12-02：三格样本量口径一致（此前中间格是空 &nbsp;，两侧有 n=） -->
+                <em>n={{ predictionCalib?.stats.total ?? 0 }}{{ (predictionCalib?.stats.total ?? 0) < 5 ? ' · 样本不足' : '' }}</em>
               </div>
               <!-- 建议归因可靠性（2026-10-21）：可证伪断言（replan_attribution）的命中率，
                    此前只在 insight-calibration 服务里，管理端无读数 -->
@@ -722,7 +741,8 @@
             </div>
             <div v-if="predictionCalib?.recent?.length" class="ld-cal__recent">
               <div v-for="p in predictionCalib.recent.slice(0, 5)" :key="p.id" class="ld-cal__row">
-                <span class="ld-cal__task" :title="p.rationale">{{ shortId(p.taskId) || '任务' }}</span>
+                <!-- 2026-12-02：可读课名优先；任务已删/历史记录缺失时不再暴露内部 ID，悬停 title 里留 ID 排查 -->
+                <span class="ld-cal__task" :title="[p.rationale, p.taskId ? `任务 ID：${p.taskId}` : ''].filter(Boolean).join('\n')">{{ p.taskTitle || '任务已删除' }}</span>
                 <span class="ld-cal__risk">风险 {{ Math.round(p.stallRisk * 100) }}%</span>
                 <span class="ld-cal__outcome" :class="calOutcomeCls(p.outcome)">
                   {{ calOutcomeZh(p.outcome) }}
@@ -1719,6 +1739,13 @@ const pathCardRows = computed<LdPathCard[]>(() =>
     }
   })
 )
+/** 卡片组默认一行：桌面 4 列时正好 4 张；路径更多时其余按需展开（2026-12-02 26 条压测）。
+    页签行的「路径范围」下拉始终是完整清单，限行不影响切换任何一条路径。 */
+const PATH_CARD_ROW_LIMIT = 4
+const pathCardsExpanded = ref(false)
+const visiblePathCards = computed(() =>
+  pathCardsExpanded.value ? pathCardRows.value : pathCardRows.value.slice(0, PATH_CARD_ROW_LIMIT)
+)
 /** 点卡片即切页级路径范围：走既有 watch(scopePathId) 重读，不另造数据流 */
 function selectScopePath(id: string) {
   if (!id) return
@@ -1895,6 +1922,10 @@ function resetDerivedState(id: string) {
   liveEvidence.value = []
   calibrationDetails.value = []
   expandedCalib.value = null
+  /* 换人时证据时间线回到默认「事件时间线」：此前该 ref 不重置，从有校准记录的账号切到
+     只验证过事件（校准 0 条）的账号，会停在空 Tab 显示「暂无校准记录」，与「事件时间线 2」打架。 */
+  timelineView.value = 'events'
+  pathCardsExpanded.value = false
   memoryTraces.value = []
   loadCurveRaw.value = []
   predictionCalib.value = null
@@ -2477,16 +2508,34 @@ async function loadDetail(id: string | undefined, opts: { soft?: boolean } = {})
         happenedAt: raw.happenedAt ? String(raw.happenedAt) : undefined
       }
     }
-    // 教学域 4 类 + 目标/路径域（learner_evidence 表持久化事件）合并为完整时间线，按时间倒序
+    // 教学域 4 类 + 目标/路径域（learner_evidence 表持久化事件）合并为完整时间线，按时间倒序。
+    // 2026-12-02：同一事件的重复行（历史脚本重复落库/生成链重放）在页面上完全无法区分——
+    // 后端已在 listDomainEvidence 按「类型+路径+时刻+payload」去重，这里再做一层同签名防御
+    // （标题+正文+来源+时刻全同才折叠），保证「路径与目标事件」不再出现两条一模一样的记录。
+    const seenEvidence = new Set<string>()
     const merged = [
       ...evidenceRes.items.map(mapEvidence),
       ...evidenceRes.domain.map(mapEvidence)
-    ].sort((a, b) => {
+    ].filter((e) => {
+      const key = [e.title, e.detail, e.signal, e.happenedAt || '', e.sessionId || '', e.taskId || '', e.concepts.join(',')].join('|')
+      if (seenEvidence.has(key)) return false
+      seenEvidence.add(key)
+      return true
+    }).sort((a, b) => {
       const ta = a.happenedAt ? new Date(a.happenedAt).getTime() : 0
       const tb = b.happenedAt ? new Date(b.happenedAt).getTime() : 0
       return tb - ta
     })
     liveEvidence.value = merged
+    /* 切换路径范围后只剩事件、没有校准记录时，不把「校准记录」空 Tab 留在前台
+       （2026-12-02：上一条路径停在「校准记录 30」，切到 verify_probe_1123 这类
+       校准 0 条、事件 2 条的路径，卡片会只显示「暂无校准记录」）。换人时的复位见
+       resetDerivedState；这里补同一学习者换路径作用域的落点。 */
+    if (timelineView.value === 'calibration'
+      && !(evidenceRes.calibrationDetails || []).length
+      && merged.length > 0) {
+      timelineView.value = 'events'
+    }
     evidenceFailed.value = false
     calibrationDetails.value = evidenceRes.calibrationDetails || []
     loadCurveRaw.value = evidenceRes.loadCurve || []
@@ -2515,7 +2564,9 @@ async function loadDetail(id: string | undefined, opts: { soft?: boolean } = {})
         if (stale()) return
         memoryTraces.value = []
       })
-    sparseAccount.value = accountIsVirtual && !totalTasks && !String(currentPath.pathTitle || model.pathTitle || '') && conceptStates.length === 0
+    // 2026-12-02：判据从「仅虚拟账号」放宽到「没有任何学习骨架」——真实测试号 0 路径时
+    // 页头此前仍标 疲劳: 低 / 趋势: 稳定 / 档案置信 30%，都是先验默认值，等于给空号套结论。
+    sparseAccount.value = !totalTasks && !String(currentPath.pathTitle || model.pathTitle || '') && conceptStates.length === 0
     liveDetail.value = {
       name: base?.name || String(model.userName || accountName || id),
       email: base?.email || String((userRow as Record<string, unknown> | null)?.email || ''),
@@ -2963,6 +3014,16 @@ const metricsObserved = computed(() => {
   return (sources.learning || []).length > 0
 })
 
+/** 是否有「可出分」的指标观测（2026-12-02）：sources.learning 有记录，或日记录里存在非零读数。
+    全 0 的日记录（0 课量账号也会生成一行默认值）不算观测——否则右栏一边写
+    「暂无足够课量，四项指标暂不出分」、四格一边显示 0.0 与「持平」，同屏自相矛盾。 */
+const metricsScored = computed(() => {
+  if (metricsObserved.value) return true
+  const point = latestLoadPoint.value as Record<string, unknown> | null
+  if (!point) return false
+  return ['lss', 'ktl', 'lf', 'lsb'].some((key) => Number(point[key] ?? 0) !== 0)
+})
+
 /** 画像 KV 的一行：value 已按画像口径翻译，hint 是量纲说明。
     prior=这一格是「初始默认值」；derived=这一格由已观测输入按固定规则推导（不是直接测量）。 */
 interface ProfileKvRow { label: string; value: string; hint: string; prior: boolean; derived?: boolean }
@@ -3314,8 +3375,8 @@ const metricCards = computed(() => {
     const hundred = currentHundred(key)
     /* 2026-11-09 画像链路核查：原先用 `hundred === 0` 判「暂无数据」，但 0 是合法读数
        （LSB=0 就是 ktl==lf；新账号四读数全 0 是「没有 metrics 行」）。两种 0 只能靠来源区分：
-       `sources.learning` 为空且没有日记录 → 没观测过 → 显示 —；有观测 → 0.0 是真实读数。 */
-    const missing = (!metricsObserved.value && !latestLoadPoint.value) || hundred == null
+       sources.learning 为空且日记录全 0 → 没观测过 → 显示 —；有观测 → 0.0 是真实读数。 */
+    const missing = !metricsScored.value || hundred == null
     const bandText = LEARNER_METRIC_BAND_HUNDRED[key]
     return {
       label: def.label,
@@ -4101,9 +4162,9 @@ const LSM_BAND_LABEL: Record<LearnerMetricKey, Record<'ok' | 'warn' | 'bad', str
 }
 const learningStateRows = computed(() => {
   const m = (dynamicState.value?.metrics || {}) as Record<string, number>
-  /* 2026-11-09 口径统一：与同页 metricCards 用同一「缺值」判据（sources.learning）。
-     没有观测 → —；有观测 → 0 是真实读数，照常显示。 */
-  const observed = metricsObserved.value || !!latestLoadPoint.value
+  /* 2026-12-02 口径统一：与「暂无足够课量」提示同一判据（metricsScored）——
+     全 0 日记录不算观测，四格显示 —，不再出现 0.0 / 持平。 */
+  const observed = metricsScored.value
   const missingOf = (hundred: number | null) => !observed || hundred == null
   const row = (key: LearnerMetricKey) => {
     const def = learnerMetric(key)
@@ -4478,6 +4539,11 @@ const snapshotHint = computed(() => {
   align-items: start;
 }
 .ld-col { display: grid; gap: 14px; align-content: start; }
+/* 2026-12-02：右栏是「用户全局（总）」区，左栏再长也要跟着视线走——桌面双栏时吸顶。
+   单栏堆叠（≤1100）不启用，否则右侧会钉在视口里压住左栏内容。 */
+@media (min-width: 1101px) {
+  .ld-col--sticky { position: sticky; top: 16px; align-self: start; }
+}
 /* 画像 tab 栅格（2026-10-11 走查再设计）：上排三张参数卡三列收成等高水平带，
    叙述洞察 .ld-pf-narr 通栏独占一行——长文本不再把同行参数卡拉出半屏空洞。
    不设 align-items:start——同行卡拉伸等高，矮卡不留洞 */
@@ -4536,6 +4602,7 @@ const snapshotHint = computed(() => {
   border-top: 1px solid var(--mk-line);
 }
 .ld-pathcards__head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.ld-pathcards__actions { display: inline-flex; align-items: baseline; gap: 10px; }
 .ld-pathcards__title {
   font-size: var(--mk-fs-micro);
   font-weight: 700;
@@ -4544,7 +4611,9 @@ const snapshotHint = computed(() => {
   opacity: 0.88;
 }
 .ld-pathcards__meta { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.ld-pathcards__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+/* 4 列等宽：单卡不再被 auto-fit 挤到 6 列（220px 下限 × 26 条 → 单卡过窄、标题折行）。
+   默认只渲染前 4 张（PATH_CARD_ROW_LIMIT），正好一行；更多路径由卡头「展开全部」控制。 */
+.ld-pathcards__grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .ld-pathcard {
   display: grid;
   gap: 6px;
@@ -4579,7 +4648,17 @@ const snapshotHint = computed(() => {
   border-radius: 999px;
 }
 .ld-pathcard__top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
-.ld-pathcard__title { min-width: 0; font-size: var(--mk-fs-micro); font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
+.ld-pathcard__title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 .ld-pathcard__badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ld-pathcard__on { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-blue-text); }
 .ld-pathcard__stats { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
@@ -4600,7 +4679,7 @@ const snapshotHint = computed(() => {
 .ld-conceptbar__seg.is-stable { background: var(--mk-green); }
 .ld-conceptbar__seg.is-learning { background: var(--mk-amber); }
 .ld-conceptbar__seg.is-fragile { background: var(--mk-red); }
-.ld-conceptbar__seg.is-unknown { background: var(--mk-faint); }
+.ld-conceptbar__seg.is-unknown { background: var(--wf-neutral-200); }
 
 .ld-concept-label { font-size: var(--mk-fs-micro); font-weight: 700; letter-spacing: 0.04em; }
 .ld-concept-label--ok { color: var(--mk-green); }
@@ -5327,16 +5406,21 @@ const snapshotHint = computed(() => {
 .ld-cal__range { color: var(--mk-faint); font-variant-numeric: tabular-nums; }
 /* 校准分布条走 .mk-minibar + data-tone（原为琥珀渐变） */
 .ld-cal__val { color: var(--mk-muted); font-variant-numeric: tabular-nums; text-align: right; }
-.ld-cal__recent { display: grid; gap: 0; border-top: 1px dashed var(--mk-line); padding-top: 8px; }
-.ld-cal__row { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: var(--mk-fs-micro); border-bottom: 1px solid var(--mk-line); }
+.ld-cal__recent { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; column-gap: 24px; border-top: 1px dashed var(--mk-line); padding-top: 8px; }
+/* 2026-12-02：单行收窄为「课名 + 风险 + 结果」三列紧凑格，宽屏两列并排；
+   原 flex + flex:1 会把课名和风险拉到卡片两端，中间整屏空白。 */
+.ld-cal__row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 5px 0; font-size: var(--mk-fs-micro); border-bottom: 1px solid var(--mk-line); }
 .ld-cal__row:last-child { border-bottom: none; }
-.ld-cal__task { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mk-ink); cursor: help; }
+.ld-cal__task { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mk-ink); cursor: help; }
 .ld-cal__risk { color: var(--mk-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ld-cal__outcome { font-size: var(--mk-fs-micro); font-weight: 700; padding: 1px 7px; border-radius: var(--mk-radius-xs); white-space: nowrap; }
 .ld-cal__outcome.is-smooth { color: var(--mk-green); background: var(--mk-green-bg); }
 .ld-cal__outcome.is-hard { color: var(--mk-red); background: var(--mk-red-bg); }
 .ld-cal__outcome.is-pending { color: var(--mk-faint); background: var(--mk-surface-2); }
 
+@media (max-width: 1400px) {
+  .ld-pathcards__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @media (max-width: 1100px) {
   .ld-grid { grid-template-columns: 1fr; }
   .ld-pf-grid { grid-template-columns: 1fr; }
@@ -5352,10 +5436,12 @@ const snapshotHint = computed(() => {
   .ld-ev-density { height: auto; }
   .ld-ev-main .ld-ev-scroll,
   .ld-density__scroll { max-height: 440px; }
-  .ld-pathcards__grid { grid-template-columns: 1fr; }
+  .ld-pathcards__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* 手机宽度下两列 kv 仍会压邮箱，落单列 */
 @media (max-width: 560px) {
+  .ld-pathcards__grid { grid-template-columns: 1fr; }
+  .ld-cal__recent { grid-template-columns: 1fr; }
   .ld-account { grid-template-columns: 1fr; }
   .ld-kv--grid2 { grid-template-columns: var(--kv-label) minmax(0, 1fr); }
   .ld-cal__hits { grid-template-columns: 1fr; }

@@ -1784,7 +1784,14 @@ function enterStructuralEdit() {
     .map((_, i) => i)
     .filter((i) => stageTasks(stages.value[i]).length > 0);
   nextTick(() => {
-    document.querySelector<HTMLElement>('.stages')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    const stagesEl = document.querySelector<HTMLElement>('.stages');
+    if (!stagesEl) return;
+    // 吸顶导航会盖住 .stages 顶部：提示条与「完成」按钮在公告横幅展示时（--wf-anb-h=40）
+    // 实测被裁掉 25px（固定 scroll-margin 76px < 导航下缘 101px）。按实测下缘留 8px 余量，
+    // 无横幅时仍退回 61px 左右，不依赖写死高度。
+    const chromeBottom = document.querySelector<HTMLElement>('.v2nav-bar')?.getBoundingClientRect().bottom ?? 0;
+    if (chromeBottom > 0) stagesEl.style.scrollMarginTop = `${Math.round(chromeBottom) + 8}px`;
+    stagesEl.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   });
 }
 

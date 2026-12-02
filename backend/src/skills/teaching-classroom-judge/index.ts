@@ -197,8 +197,10 @@ export function normalizeClassroomJudgeOutput(parsed: any, input: ClassroomQuali
 
 /** 经 callPrompt 调用 skill:teaching-classroom-judge 的 ACTIVE prompt；单测经依赖注入替换本层。 */
 export async function executeClassroomQualityJudge(
-  input: ClassroomQualityJudgeInput
+  input: ClassroomQualityJudgeInput,
+  options: { judgeModel?: string } = {},
 ): Promise<SkillExecutionResult<ClassroomQualityJudgeOutput>> {
+  const judgeModel = (options.judgeModel || process.env.EVAL_JUDGE_MODEL || '').trim() || undefined;
   const result = await callPrompt<ClassroomQualityJudgeInput, ClassroomQualityJudgeOutput>({
     agentId: 'skill:teaching-classroom-judge',
     defaultSystemPrompt: CLASSROOM_QUALITY_JUDGE_PROMPT,
@@ -236,7 +238,7 @@ export async function executeClassroomQualityJudge(
         '证据不足时降低对应分数并输出 verdict=inconclusive，不要编造证据。',
       ].join('\n'),
     },
-  }, input);
+  }, input, judgeModel ? { generationOverride: { model: judgeModel } } : {});
 
   if (!result.success || !result.output) {
     const message = result.error?.message || 'CLASSROOM_QUALITY_JUDGE_FAILED';

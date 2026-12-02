@@ -490,8 +490,9 @@ export interface LiveLogStats {
   /** 延迟分位（毫秒）：后端 stats 提供时优先（P50/P99 对标 Langfuse 观测台核心指标）。
       p90 供延迟分级（琥珀档）用——后端给则优先，缺则样本内取 0.9 分位（2026-10-06 审核 #105）。
       M-3（2026-10-29 夜审）：P50/P99 与全窗口成功率必须同窗——后端为全窗聚合，可能对
-      空窗/无成功样本回 null，字段值放宽为可空，消费方判 null 后才回退样本估算，
-      且此时须在卡面注明「按当前页样本估算」。 */
+      空窗回 null，字段值放宽为可空，消费方判 null 后才回退样本估算，
+      且此时须在卡面注明「按当前页样本估算」。
+      2026-12-02：统计全部已结束调用（含成功/超时/失败），状态筛选不再把分位置空。 */
   latencyPercentiles?: { p50?: number | null; p90?: number | null; p99?: number | null }
 }
 /**
@@ -509,6 +510,19 @@ export const liveLogStats = ref<LiveLogStats | null>(null)
  *  by-agent 失败与失败总数（2026-10-28 数据审计 P1，替代采样数）。
  *  不写 liveLogStats——壳层周数字不得冒充执行日志页的当前窗口读数（B22/F8-1） */
 const liveBootLogStats = ref<LiveLogStats | null>(null)
+
+/** 侧栏「执行日志」角标的单一读数（近 7 天默认口径）。
+ *  boot 采样与页面默认查询都写这里；页面带筛选时不写，避免角标跟着筛选掉数。
+ *  原先角标只读 boot 的 60s 缓存，页面 KPI 读实时查询，同屏会出现 196 vs 200。 */
+export const liveExecWeekStats = ref<LiveLogStats | null>(null)
+
+/** 页面查询是否仍是「近 7 天 + 无筛选」的默认口径（决定能否回写侧栏角标） */
+function isDefaultExecQuery(query: SpanQuery): boolean {
+  return query.timeRange === 'week'
+    && !query.keyword && !query.status && !query.agentId
+    && !query.traceId && !query.sessionId && !query.errorCategory
+    && !query.sourceEntry && !query.startTime && !query.endTime
+}
 
 /* ---------- Prompt 契约维度（prompt_call_logs）----------
  * 与执行日志同 traceId 关联：同一次调用的传输层（agent_call_logs）与契约层（版本/漂移/tokens/JSON） */
@@ -580,7 +594,10 @@ async function fetchLiveSpans(): Promise<TraceSpan[]> {
   const stats = body.stats as LiveLogStats | undefined
   /* B22/F8-1：壳层采样的 stats 是「近 7 天 · 200 行」窗口口径，只喂瀑布的全量分母，
      绝不写 liveLogStats（页面读数 ref）——否则 Shell 刷新会把执行日志页读数翻成周数字 */
-  if (stats) liveBootLogStats.value = stats
+  if (stats) {
+    liveBootLogStats.value = stats
+    liveExecWeekStats.value = stats
+  }
   return mapLogsToSpans(items)
 }
 
@@ -590,6 +607,7 @@ export interface SpanQuery {
   /** 精确窗口起点（ISO）：小时级自定义档（15m/1h）走这里——后端精确时间优先于 timeRange，
       且 statsWhere 与行查询共享同一窗口，计数与列表口径一致 */
   startTime?: string
+  endTime?: string
   keyword?: string
   agentName?: string
   /** 节点过滤走 agentId（服务端做 skill:/agent: 前缀规范化，兼容裸名）；agentName 保留给分组名场景 */
@@ -689,7 +707,11 @@ export async function reloadLiveSpans(query: SpanQuery, page = 1): Promise<void>
        页首 pills/成功率/告警条/「测试 N」入口与表格同源。后端必返 stats（platform.ts
        日志端点恒带），缺字段时置 null 而非保留旧窗口数字，页首回落「—」。
        仅在本次响应仍是最新口径时回填：已被更晚口径取代的旧响应不回填（等重拉）。 */
-    if (statsKey === lastLogStatsKey) liveLogStats.value = stats ?? null
+    if (statsKey === lastLogStatsKey) {
+      liveLogStats.value = stats ?? null
+      // 默认口径回写侧栏角标：角标与页面 KPI 读同一份 stats，不再一旧一新
+      if (stats && isDefaultExecQuery(query)) liveExecWeekStats.value = stats
+    }
     const rawTotal = body.pagination?.total ?? stats?.total ?? items.length
     const total = Number(rawTotal)
     if (Number.isFinite(total)) liveLogsTotal.value = total
@@ -936,6 +958,11 @@ export interface LiveOverviewFull {
     /** 全量副口径（含虚拟/测试账号，供标注对比） */
     calls7dAll?: number
     totalTokens7dAll?: number
+    /** 今日预估成本（USD）：无 token 行为 0；有调用但全部未定价为 null */
+    todayCostUsd?: number | null
+    todayCostPricingKnown?: boolean
+    todayCostCalls?: number
+    todayCostMissingCalls?: number
   }
   trend: { date: string; total: number; completed: number }[]
   /** G1：近 7 天每日调用/失败趋势（总览新增卡） */
@@ -944,6 +971,8 @@ export interface LiveOverviewFull {
   topSkills: { agentId: string; calls: number; failed: number }[]
   /** G2/G3：近 7 天每日新增注册 / 活跃用户 */
   growth7d: { date: string; newUsers: number; activeUsers: number }[]
+  /** 7 日去重活跃人数（跨天同一学习者只计一次）；后端未下发时缺省 */
+  activeUsers7d?: number
   feed: { text: string; time: string; tone: 'ok' | 'warn' | 'bad' | 'muted'; ts?: number; errorCategory?: string; agentId?: string }[]
   /** 动态域取数失败标记（2026-11-22 审计 P2）：catch(() => null) 曾把失败吞成空 feed，
    *  页面渲染「近 24h 暂无动态」假空态，与待办卡的失败数同屏矛盾。 */
@@ -1267,6 +1296,10 @@ async function fetchLiveOverview(): Promise<OverviewHead> {
     failures7d?: { category: string; count: number }[]
     calls7dAll?: number
     totalTokens7dAll?: number
+    todayCostUsd?: number | null
+    todayCostPricingKnown?: boolean
+    todayCostCalls?: number
+    todayCostMissingCalls?: number
   }
   const usage = {
     calls7d: Number(usageRaw.calls7d || 0),
@@ -1276,6 +1309,13 @@ async function fetchLiveOverview(): Promise<OverviewHead> {
     failures7d: (usageRaw.failures7d || []).slice(0, 5),
     calls7dAll: Number(usageRaw.calls7dAll || 0),
     totalTokens7dAll: Number(usageRaw.totalTokens7dAll || 0),
+    // 成本三态：number=已定价金额，null=有调用但单价未配置，undefined=旧快照未下发
+    todayCostUsd: usageRaw.todayCostUsd === null
+      ? null
+      : Number.isFinite(Number(usageRaw.todayCostUsd)) ? Number(usageRaw.todayCostUsd) : undefined,
+    todayCostPricingKnown: usageRaw.todayCostPricingKnown !== false,
+    todayCostCalls: Number(usageRaw.todayCostCalls || 0),
+    todayCostMissingCalls: Number(usageRaw.todayCostMissingCalls || 0),
   }
 
   /* 近 7 天目标对话趋势（目标澄清量，含完成数） */
@@ -1299,6 +1339,9 @@ async function fetchLiveOverview(): Promise<OverviewHead> {
     trend7d: (stats.agents?.trend7d || []).slice(0, 7),
     topSkills: (stats.agents?.topSkills || []).slice(0, 5),
     growth7d: (stats.users?.growth7d || []).slice(0, 7),
+    activeUsers7d: Number.isFinite(Number(stats.users?.activeUsers7d))
+      ? Number(stats.users.activeUsers7d)
+      : undefined,
     feed: [...feedDeduped.values()].slice(0, 12),
     feedFailed: !activityRes,
     /* 统计不可用（成功率缺字段）时不给数字：undefined 让消费方走「没有已发布读数」分支，
@@ -1592,6 +1635,8 @@ export interface PredictionCalibration {
   recent: Array<{
     id: string
     taskId?: string
+    /** 任务标题（后端按 taskId 联表补齐；历史/已删任务缺失时前端回落短 ID） */
+    taskTitle?: string | null
     stallRisk: number
     predictedTone: string
     suggestedDepth: string
@@ -2473,7 +2518,7 @@ export const liveNavBadges = computed<Record<string, string>>(() => {
   // 2026-11-08 口径：失败 = 未成功（error + timeout）——落地页的「仅失败」发 status=failed，
   // 只数 error 会让角标比落地页少一批超时行。（并集：远程分支未见过本地这条修，
   // 不得随徽标口径一起退回 spans 采样）
-  const bootStats = liveBootLogStats.value
+  const bootStats = liveExecWeekStats.value
   const bootFailed = bootStats ? Number(bootStats.error || 0) + Number(bootStats.timeout || 0) : NaN
   const failed = Number.isFinite(bootFailed) && bootFailed > 0
     ? bootFailed

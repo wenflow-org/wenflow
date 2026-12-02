@@ -110,6 +110,30 @@ describe('normalizeSessionDurationMinutes（会话时长统一口径）', () => 
     expect(normalizeSessionDurationMinutes({ duration: 3600, startTime: null, endTime: null })).toBe(60);
   });
 
+  it('已水合但无学生回合（空会话/只有开场白）→ 0：不把误点开课算成学习日', () => {
+    const startTime = new Date('2026-01-01T00:00:00Z');
+    const endTime = new Date('2026-01-01T00:10:00Z');
+    expect(normalizeSessionDurationMinutes({
+      duration: 1,
+      startTime,
+      endTime,
+      messages: JSON.stringify([{ role: 'assistant', content: '开场白' }]),
+    })).toBe(0);
+    expect(normalizeSessionDurationMinutes({
+      duration: 0,
+      startTime,
+      endTime,
+      messages: '[]',
+    })).toBe(0);
+    // 有真实学生回合 → 照常按起止时间计
+    expect(normalizeSessionDurationMinutes({
+      duration: 0,
+      startTime,
+      endTime,
+      messages: JSON.stringify([{ role: 'assistant' }, { role: 'user', content: '答' }]),
+    })).toBe(10);
+  });
+
   it('无 duration 时用 endTime−startTime 兜底，封顶 30 分钟', () => {
     expect(normalizeSessionDurationMinutes({
       duration: null,

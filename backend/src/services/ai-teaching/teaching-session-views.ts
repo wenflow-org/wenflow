@@ -110,6 +110,20 @@ export function computeEffectiveDurationMinutes(session: TeachingSessionRecord) 
   return rawDuration;
 }
 
+/**
+ * 会话里是否有真实学生回合（role='user'；检查点提交也是 user）。
+ *
+ * 2026-12-02 连续记录修复：空会话、只发出开场白就离开、超时被系统收束的会话没有任何
+ * 学生回合，不应计学习时长/学习日——否则学习台与成就按「当日时长 > 0」就能被一次误点
+ * 开课续上连续记录。时长本身的数学仍由 computeEffectiveDurationMinutes 负责；
+ * 调用方在写入/统计前用本函数把「无证据会话」判 0，避免把纯时长函数塞进业务口径。
+ * messages 未水合（非数组）时返回 false，调用方应先水合再判定。
+ */
+export function hasLearnerTurn(session: { messages?: unknown }): boolean {
+  const messages = Array.isArray(session.messages) ? session.messages : [];
+  return messages.some((message) => (message as { role?: string })?.role === 'user');
+}
+
 export function buildRecoveredOpening(session: TeachingSessionRecord): TeachingOpening {
   return {
     message: `已为你恢复这节关于 **${session.topic}** 的课程进度，我们从你上次离开的地方继续。`,

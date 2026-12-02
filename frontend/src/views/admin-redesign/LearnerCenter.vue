@@ -198,26 +198,22 @@
                聚焦「详情/干预/重算」等行内按钮时回车走按钮自身动作（EG1） -->
           <tr v-for="r in paged" :key="r.id" class="lc-row" tabindex="0" @click="openDetail(r)" @keydown.enter="($event.target === $event.currentTarget) && openDetail(r)">
             <td v-if="!lcHiddenCols.has('learner')">
-              <div class="lc-celluser">
-                <MkCellAvatar :name="r.name" :tone="isVirtualRow(r) ? 'virtual' : r.isTestAccount ? 'test' : 'default'" />
-              <div class="mk-cell-main">
-                <strong :title="r.email ? `${r.name}
-${r.email}` : r.name">{{ r.name }}</strong>
-                <!-- 副行只放可读身份：邮箱（与姓名不同值时）与「测试」标记。
-                     2026-11-30：无邮箱时不再退回截断 user id——UUID 对运营不可读，只是噪点；
-                     邮箱 local part 与姓名同值时不复读（沿用 emailSubline）。 -->
-                <span v-if="emailSubline(r.email, r.name) || r.isTestAccount" class="mk-cell-subline">
-                  <span v-if="emailSubline(r.email, r.name)" class="mk-cell-sub" :title="r.email">{{ r.email }}</span>
-                  <span v-if="r.isTestAccount" class="mk-badge mk-badge--sm mk-badge--test">测试</span>
-                </span>
-              </div>
-              </div>
+              <!-- 学习者格五页共用（2026-12-02）：本表第 1 列，姓名 600；
+                   邮箱只进 title，不再逐行铺副文本 -->
+              <MkLearnerCell
+                :name="r.name"
+                :email="r.email"
+                :is-test-account="r.isTestAccount"
+                :is-virtual-learner="isVirtualRow(r)"
+                primary
+              />
             </td>
             <td v-if="!lcHiddenCols.has('progress')">
               <!-- 审核 #18（2026-10-06）：任务/路径（与邮箱同理）被 max-width 截断，
                    补 title 全值——被截掉的部分不再无处可查 -->
               <div class="mk-cell-main lc-task">
-                <strong class="progress-title" :title="progressCellTitle(r)">{{ progressMainTitle(r) }}</strong>
+                <!-- 「单主列原则」：本表只有第 1 列 600；当前进度是第 2 列，正文 400 -->
+                <span class="progress-title" :title="progressCellTitle(r)">{{ progressMainTitle(r) }}</span>
                 <!-- 副行只放路径真值：任务为空时主行已写「未开始」，副行再补一句「尚未开始学习」
                      等于同一状态写两遍（2026-10-29 冗余副文审计）。
                      路径与「共 N 条路径」角标同一行（2026-11-02 P1-7）：角标原先独占第三行，
@@ -406,8 +402,7 @@ import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkCols from '@/components/mk/MkCols.vue'
 import MkKpi from '@/components/mk/MkKpi.vue'
-import MkCellAvatar from '@/components/mk/MkCellAvatar.vue'
-import { emailSubline } from '@/components/mk/avatarName'
+import MkLearnerCell from '@/components/mk/MkLearnerCell.vue'
 import { useOverlay, useMaskClose } from './useOverlay'
 import { useEscape } from './useEscape'
 import { useRowMenu } from './useRowMenu'
@@ -1001,19 +996,15 @@ defineExpose({ progressMainTitle, progressNote })
   -webkit-mask-image: linear-gradient(to bottom, black 0, black calc(100% - 12px), transparent 100%);
   mask-image: linear-gradient(to bottom, black 0, black calc(100% - 12px), transparent 100%);
 }
-/* 学习者单元格（原型 celluser：头像 + 主行/副行 + 身份徽章，Users.vue ul-user 同款判例） */
-.lc-celluser { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.lc-celluser .mk-cell-main { min-width: 0; flex: 1; }
 /* 固定列宽下单元格自身就是截断边界，行内 max-width 再收一档只会更早截断 */
-.lc-celluser .mk-cell-sub { max-width: 100%; }
 .lc-task .mk-cell-sub { max-width: 100%; }
 /* 原型 .tbl td：nowrap（表自动布局判例见 Users.vue；长内容由上方 max-width 截断兜底）。
    2026-10-05 CM6：收敛为全局修饰类 .mk-table--nowrap（表元素已挂该 class）。 */
 /* （原页头计数锚点 .mk-status__meta-link 的暗色覆盖随死状态条删除；
    该暗色规则早已提升为 shared.css 全局，其余页面的计数锚点不受影响） */
 /* 趋势列（2026-11-30）：纯文字，正常态弱化；只有「下降」是异常，才着红。 */
-.lc-trend { font-size: var(--mk-fs-micro); font-weight: 500; color: var(--mk-muted); white-space: nowrap; }
-.lc-trend--down { color: var(--mk-red); font-weight: 700; }
+.lc-trend { font-size: var(--mk-fs-micro); font-weight: 400; color: var(--mk-muted); white-space: nowrap; }
+.lc-trend--down { color: var(--mk-red); font-weight: 400; }
 /* 疲劳列：低疲劳是常态，不挂徽章不抢色；中 / 高由共享徽章承担琥珀 / 红。 */
 .lc-fatigue { font-size: var(--mk-fs-micro); white-space: nowrap; }
 .lc-fatigue--low { color: var(--mk-muted); }
@@ -1026,7 +1017,7 @@ defineExpose({ progressMainTitle, progressNote })
    （裁剪不报错，所以一直没人发现）。行高的边界交给下面的主行 clamp 就够：最多两行主任务
    + 一行路径/角标，不会被当页最长的那条任务撑高，也不再裁掉信息。 */
 .lc-table .lc-task .progress-title {
-  font-weight: 600;
+  font-weight: 400;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -1071,7 +1062,7 @@ defineExpose({ progressMainTitle, progressNote })
 .lc-fresh { white-space: nowrap; color: var(--mk-muted); font-size: var(--mk-fs-micro); }
 /* 测试账号的 disabled 占位：只占宽保证「详情」竖线对齐，不再像一个可点动作 */
 .lc-act-ghost { opacity: 0.4; cursor: default; }
-.conf { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; font-weight: 700; color: var(--mk-muted); cursor: help; }
+.conf { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; font-weight: 400; color: var(--mk-muted); cursor: help; }
 .conf__lack { font-style: normal; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-amber); background: var(--mk-amber-bg); border-radius: 6px; padding: 1px 6px; margin-left: 6px; }
 .conf--low { color: var(--mk-amber); }
 /* 置信格左对齐：百分比 + 「证据不足」徽章左缘起排，各行读数同起点；

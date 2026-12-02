@@ -86,7 +86,12 @@
             </div>
             <section class="mk-kpi-grid" aria-label="运行指标">
               <MkKpi label="调用次数" :value="stat.calls" />
-              <MkKpi label="失败" :value="stat.calls ? stat.errors : '—'" :tone="stat.calls > 0 && stat.errors > 0 ? 'bad' : ''" />
+              <MkKpi
+                label="失败"
+                :value="stat.calls ? stat.errors : '—'"
+                :tone="stat.calls > 0 && stat.errors > 0 ? 'bad' : ''"
+                :hint="`${statsRangeLabel}窗口内失败 ${stat.errors} 次；下方「最近调用」只展示最新 5 条，最近几次成功不代表窗口内没有失败`"
+              />
               <MkKpi label="成功率" :value="successRate" :tone="rateTone" />
               <MkKpi label="平均耗时" :value="stat.calls ? fmtMs(stat.avgMs) : '—'" />
             </section>
@@ -113,7 +118,10 @@
               <div class="mk-card__head-right">
                 <!-- #150：有数据时也带窗口口径——列表是日志采样窗口内的最近 5 条（store.recentSpansOf
                      默认 limit=5），裸「N 条」会被读成全量（同屏指标卡可能显示 27852 次调用） -->
-                <span class="mk-card__meta">{{ recent.length ? `最近 ${recent.length} 条（近 7 天）` : '近 7 天记录' }}</span>
+                <span
+                  class="mk-card__meta"
+                  title="只展示最新 5 条调用，用于看最近链路；窗口内失败统计见上方「失败」指标，最近 5 条全绿不代表窗口内没有失败"
+                >{{ recent.length ? `最近 ${recent.length} 条（近 7 天采样）` : '近 7 天记录' }}</span>
                 <!-- 排查最常用的一跳（2026-11-11 第二轮）：列表只到单条 Trace，看「全部调用 / 为什么失败」
                      需要按该 Skill 过滤的执行日志。复用 ExecLogs 的 URL 契约（?agent=&range=，AdminConsole
                      由 intent 落 URL），不改后端；单条「看 Trace」仍保留在行上。 -->
@@ -126,19 +134,31 @@
               </div>
             </div>
             <div class="skd-pad skd-rows">
+              <!-- 列头：无表头的 8 列在宽屏上读不出「用户端 / 会话 / —」各是什么 -->
+              <div v-if="recent.length" class="skd-call skd-call--head" aria-hidden="true">
+                <span></span>
+                <span class="skd-call__title">调用结果</span>
+                <span class="skd-call__src">来源</span>
+                <span class="skd-call__session">会话</span>
+                <span class="skd-call__model">模型</span>
+                <span class="skd-call__tokens">Token</span>
+                <span class="skd-call__time">时间</span>
+                <span class="skd-call__ms">耗时</span>
+              </div>
               <button v-for="s in recent" :key="s.id" type="button" class="skd-call" :title="recentRowTitle(s)" @click="openRecent(s)">
                 <span class="skd-dot" :class="`is-${s.status}`" role="img" :aria-label="statusDotLabel(s.status)" :title="statusDotLabel(s.status)"></span>
-                <span class="skd-call__main">
-                  <span class="skd-call__title">{{ recentRowText(s) }}</span>
-                  <!-- 2026-12-01 用户：行内补「触发目标 / 会话 / 模型 / token」，
-                       让最近调用本身就能判断是哪条链路的哪次调用，而不是只剩状态 + 耗时。 -->
-                  <span v-if="recentMeta(s).length" class="skd-call__meta">
-                    <span v-for="(m, i) in recentMeta(s)" :key="`${s.id}-m${i}`" class="skd-call__meta-item">{{ m }}</span>
-                  </span>
-                </span>
+                <span class="skd-call__title">{{ recentRowText(s) }}</span>
+                <!-- 2026-12-02 用户：来源 / 会话 / 模型 / token 拆成独立列横向摊开。
+                     原先四项塞在标题下方、右侧时间与耗时贴边，2000px 宽屏中间留出大片空白；
+                     现在同一条紧凑表格行，扫读时各列对得齐。 -->
+                <span class="skd-call__src" :title="`触发入口：${s.sourceEntry || '未记录'}`">{{ sourceEntryLabel(s.sourceEntry) || '—' }}</span>
+                <span class="skd-call__session mono" :title="s.sessionId || '未记录关联会话'">{{ s.sessionId ? `会话 ${shortId(s.sessionId)}` : '—' }}</span>
+                <span class="skd-call__model mono" :title="s.model || '未记录模型'">{{ s.model || '—' }}</span>
+                <span class="skd-call__tokens mono" :title="`Prompt ${s.promptTokens ?? '—'} / Completion ${s.completionTokens ?? '—'}`">{{ tokenText(s) }}</span>
                 <!-- 发生时间（2026-10-24 用户「最近调用可以加上调用时间」）：同日只给时:分，
                      跨天带月-日；完整时刻在 title -->
                 <span v-if="s.ts" class="mono skd-call__time" :title="absDateTime(s.ts)">{{ callTimeLabel(s.ts) }}</span>
+                <span v-else class="skd-call__time mk-na">—</span>
                 <span class="mono skd-call__ms">{{ fmtMs(s.durationMs) }}</span>
               </button>
               <MkLoading v-if="!recent.length && recentServer === null && !recentServerError" inline text="最近调用加载中…" />
@@ -251,7 +271,9 @@
                   <span class="mk-alert__msg">字段路由加载失败。</span>
                   <button type="button" class="mk-alert__btn" @click="load(true)">重试</button>
                 </div>
-                <p v-else class="mk-empty--line">该 Skill 暂无产出行。</p>
+                <p v-else class="mk-empty--line" title="编排产出行来自 prompts/orchestration/<stage>.yaml 中 agentId=skill:<id> 的 routings；服务层直接调用的 Skill 没有这一段">
+                  {{ routingEmptyText }}
+                </p>
               </div>
             </div>
           </section>
@@ -881,6 +903,16 @@ const routingRowsStateText = computed(() => {
   if (routingsFailed.value) return '加载失败'
   return `${routingRows.value.length} 行`
 })
+/** 0 行不是加载失败：该 Skill 已归属阶段、但编排文件没有为它声明产出行时，
+    多半是服务层直接调用（如 profile-learning-predict 由 TeachingContextBuilder 调用），
+    不再用「暂无产出行」让读者怀疑数据没加载出来。 */
+const routingEmptyText = computed(() => {
+  const stage = routings.value?.stage
+  if (stage) {
+    return `该 Skill 登记在 ${stage} 阶段，但编排文件没有为它声明产出行——通常表示它由服务层直接调用，不在主干协调步骤里。`
+  }
+  return '该 Skill 未登记编排产出行：可能由服务层直接调用，或尚未接入编排。'
+})
 
 /* ===== 工程 overview 条目（版本与信息页签的 EngineeringTab 需要 file/db/drift/runtimeContract） ===== */
 
@@ -1047,17 +1079,10 @@ function shortId(id?: string): string {
   if (!v) return ''
   return v.length <= 10 ? v : `${v.slice(0, 8)}…`
 }
-/** 最近调用副行：触发目标 / 会话 / 模型 / token（没有的项不占位） */
-function recentMeta(s: TraceSpan): string[] {
-  const out: string[] = []
-  const source = sourceEntryLabel(s.sourceEntry)
-  if (source) out.push(source)
-  if (s.sessionId) out.push(`会话 ${shortId(s.sessionId)}`)
-  if (s.model) out.push(s.model)
-  if (s.promptTokens != null || s.completionTokens != null) {
-    out.push(`↑${s.promptTokens ?? 0} ↓${s.completionTokens ?? 0}`)
-  }
-  return out
+/** 最近调用 token 列：两端都缺时给「—」，不把未知写成 0 */
+function tokenText(s: TraceSpan): string {
+  if (s.promptTokens == null && s.completionTokens == null) return '—'
+  return `↑${s.promptTokens ?? 0} ↓${s.completionTokens ?? 0}`
 }
 
 /* ===== 最近调用执行详情抽屉（行点击留在本页看内容；完整 Trace 仍可跳执行日志） ===== */
@@ -1246,8 +1271,6 @@ useEscape(
 .skd-tablewrap .mk-table th.skd-th-wrap { white-space: normal; }
 
 /* 字段路由页签内视图切换（2026-10-31 外部评审）：与协议页 sdp-pw__viewswitch 同语汇 */
-/* 字段路由页签内的分段：位置归位（与协议 / 版本 / 试跑同一套 .mk-seg） */
-.sdp-seg { width: fit-content; }
 /* 角色筛选条（2026-11-08；2026-11-12 改全站筛选胶囊）：贴在字段流向表上方，窄屏可换行 */
 .skd-rolefilter { max-width: 100%; margin: 0 16px 12px; }
 /* 分段控件的可见对象名（2026-11-11 困惑测试 #79） */
@@ -1263,13 +1286,15 @@ useEscape(
 .skd-field > span { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 600; }
 .skd-field > span em { font-style: normal; font-weight: 400; color: var(--mk-faint); margin-left: 5px; }
 
-/* ===== 运行时：最近调用行（SkillDrawer msk__row 迁入：状态点 + 标题 + 耗时） ===== */
+/* ===== 运行时：最近调用行（2026-12-02 改成紧凑表格行：状态点 + 标题 + 来源 + 会话 + 模型 + token + 时间 + 耗时） ===== */
 .skd-call {
   display: grid;
-  grid-template-columns: 8px minmax(0, 1fr) auto auto;
-  gap: 10px;
+  grid-template-columns:
+    8px minmax(0, 1.2fr) minmax(72px, 0.35fr) minmax(110px, 0.45fr)
+    minmax(110px, 0.7fr) minmax(80px, 0.35fr) auto 56px;
+  gap: 10px 14px;
   align-items: center;
-  padding: 8px 0;
+  padding: 8px 4px;
   border: 0;
   border-bottom: 1px solid var(--mk-line);
   background: transparent;
@@ -1281,17 +1306,36 @@ useEscape(
 }
 .skd-call:last-child { border-bottom: 0; }
 .skd-call:hover { background: var(--mk-surface-2); }
+/* 列头行：只做对齐说明，不可点、不参与 hover */
+.skd-call--head {
+  padding-top: 0; padding-bottom: 4px;
+  border-bottom: 1px solid var(--mk-line);
+  cursor: default;
+  color: var(--mk-faint);
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+}
+.skd-call--head:hover { background: transparent; }
+.skd-call--head .skd-call__title { color: var(--mk-faint); font-weight: 600; }
 .skd-dot { width: 7px; height: 7px; border-radius: 50%; }
 .skd-dot.is-ok { background: var(--mk-green); }
 .skd-dot.is-warn { background: var(--mk-amber); }
 .skd-dot.is-err { background: var(--mk-red); }
-.skd-call__main { display: grid; gap: 2px; min-width: 0; }
 .skd-call__title { font-weight: 500; color: var(--mk-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.skd-call__meta { display: flex; flex-wrap: wrap; gap: 2px 8px; min-width: 0; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
-.skd-call__meta-item { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.skd-call__meta-item + .skd-call__meta-item::before { content: '·'; margin-right: 8px; color: var(--mk-faint); }
+.skd-call__src { color: var(--mk-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skd-call__session,
+.skd-call__model,
+.skd-call__tokens { color: var(--mk-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .skd-call__time { color: var(--mk-faint); font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.skd-call__ms { color: var(--mk-muted); font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; }
+.skd-call__ms { color: var(--mk-muted); font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; text-align: right; }
+/* 窄屏：会话 / token 先让位，标题与模型、时间保留 */
+@media (max-width: 1180px) {
+  .skd-call {
+    grid-template-columns: 8px minmax(0, 1fr) 72px minmax(100px, 0.6fr) auto 56px;
+  }
+  .skd-call__session,
+  .skd-call__tokens { display: none; }
+}
 
 /* ===== 说明行 / 卡内空态：复用共享原语（.mk-card__note / .mk-empty--line），
    不再私持 .skd-none / .skd-note（#147）===== */

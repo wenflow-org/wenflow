@@ -5,7 +5,6 @@
       <span class="tc-c tc-c--rk" role="columnheader">#</span>
       <span class="tc-c tc-c--name" role="columnheader">{{ nameLabel }}</span>
       <span class="tc-c tc-c--num" role="columnheader">调用次数</span>
-      <span class="tc-c tc-c--num" role="columnheader">失败次数</span>
       <span class="tc-c tc-c--tok" role="columnheader">Token 用量</span>
       <!-- 成本列（审核 #112）：接口 RankEntry 已带成本桶，此前 user/model 排行未渲染，与页头
            「按模型、Skill 与时间维度追踪模型调用成本」承诺不符。2026-11-09 走查：币种与 ≈
@@ -43,22 +42,14 @@
         </template>
         <template v-else>
           <span class="tc-c__main">
-            <strong :title="r.display || r.key">{{ r.display || r.key }}</strong>
+            <!-- 模型名是机器串（deepseek-v4-flash / gpt-4o）：全站等宽口径，与 Skill 明细表一致 -->
+            <strong class="mono-id" :title="r.display || r.key">{{ r.display || r.key }}</strong>
             <em v-if="r.key && r.display && r.key !== r.display" class="tc-c__sub" :title="r.key">{{ r.key }}</em>
           </span>
         </template>
       </div>
 
       <span class="tc-c tc-c--num tc-num" role="cell">{{ r.calls.toLocaleString() }}</span>
-
-      <!-- 失败：次数为值，失败率作副行（与 Token 用量同一套「值 + 副读数」结构）。
-           2026-11-10 用户「失败次数的字体大小不对」：此前次数与失败率挤在同一行，
-           次数按 4K 档放大、失败率仍是 micro，两个字号并排读成「210%」——
-           现在失败率独占副行，字号关系与 Token 列一致。 -->
-      <div class="tc-c tc-c--num tc-fail" :class="r.failed > 0 ? 'tc-fail--bad' : 'tc-fail--ok'" role="cell">
-        <strong class="tc-num tc-fail__count">{{ r.failed.toLocaleString() }}</strong>
-        <em v-if="r.failed > 0" class="tc-c__sub">失败率 {{ failRate(r) }}</em>
-      </div>
 
       <!-- Token 用量：主值 + 输入·输出拆分 -->
       <div class="tc-c tc-c--tok" role="cell">
@@ -138,12 +129,6 @@ function sharePctNum(tokens: number): number {
   return (tokens / props.totalTokens) * 100
 }
 
-function failRate(r: RankRow): string {
-  if (!r.calls || r.failed <= 0) return ''
-  // 有失败但占比不足 1%：写 0% 会和旁边那枚红字次数读作矛盾（1 次失败 · 失败率 0%）
-  return formatPct((r.failed / r.calls) * 100)
-}
-
 /* 成本取值口径（审核 #112）：只有已定价金额才显金额，其余暗灰 — 占位。
    2026-10-14 用户评审：未定价行原显「单价未配置」五个字（亮白、挤在 140px 列里接着占比条），
    现在是占位符——原因走行 title 与页顶卡 hint（同一状态不在三张表里各念一遍）。 */
@@ -170,9 +155,9 @@ function costTitle(r: RankRow): string {
 
 function rowTitle(r: RankRow): string {
   const label = props.variant === 'user' ? (r.name || r.key) : (r.display || r.key)
-  /* 2026-10-18 用户走查「这类文案」：行 title 只留调用/失败/成本三项，
+  /* 2026-10-18 用户走查「这类文案」：行 title 只留调用/成本两项，
      输入/输出两列就在同一行里，悬停复读一遍只会让长串里更难找关心的那一项 */
-  return [label, `${r.calls.toLocaleString()} 次调用`, `失败 ${r.failed.toLocaleString()}`, `成本 ${costDesc(r)}`].join(' · ')
+  return [label, `${r.calls.toLocaleString()} 次调用`, `成本 ${costDesc(r)}`].join(' · ')
 }
 </script>
 
@@ -183,7 +168,7 @@ function rowTitle(r: RankRow): string {
   flex-direction: column;
   padding: 2px 14px 0;
   /* 2026-11-04：390×844 窄屏七列最小内容宽实测 786px > 卡内容宽 305px，整表溢出卡右缘
-     被 .mk-card 的 overflow:clip 静默裁掉「失败次数 / Token 用量 / 成本 / Token 占比」列，
+     被 .mk-card 的 overflow:clip 静默裁掉「Token 用量 / 成本 / Token 占比」列，
      且祖先链无滚动容器、末列不可达（同页 .tc-skilltable 已按同判例接管横滚）。
      由表格自身接管横滚，列宽契约不删、数据不删。 */
   overflow-x: auto;
@@ -198,27 +183,26 @@ function rowTitle(r: RankRow): string {
   min-width: min-content;
 }
 /* user/model 半宽侧表：原「名称 1fr 独吃 + Token 固定 112px」——Token 副行
-   （prompt X · completion Y）实测宽 ~227px，溢出列宽会压到「失败」列上（用户实测「挤着」）。
+   （prompt X · completion Y）实测宽 ~227px，溢出列宽会压到「调用次数」列上（用户实测「挤着」）。
    名称与 Token 双 fr 摊分：名称足够放邮箱（~178px），Token 放得下 ~227px 副行。
    审核 #112：Token 与占比之间插成本列（minmax 保证「单价未配置」可读）。 */
 .tc-table--user .tc-table__head,
 .tc-table--user .tc-table__row,
 .tc-table--model .tc-table__head,
 .tc-table--model .tc-table__row {
-  grid-template-columns: 26px minmax(140px, 1fr) 62px 80px minmax(180px, 1fr) minmax(96px, 0.7fr) 100px;
+  grid-template-columns: 26px minmax(140px, 1fr) 62px minmax(180px, 1fr) minmax(96px, 0.7fr) 100px;
 }
 /* 审核 #129：≤1599 时 TokenCost 的 .tc-ranks 回落单列全宽（卡内 ~1110px），而上面的双 fr 模板
    把 836px 余量平摊给名称/Token 两列（各 ~418px），数据列仅 52/46px——文本列大片空转。
    单列档改用带上限的列模板（合计 ~1100px 贴合卡宽），两文本列不再无限膨胀。
-   2026-10-24「调用次数 / 失败次数」四字表头把两数字列加宽 30px，从 Token 列上限扣回；
-   2026-11-10 失败率副行「失败率 <1%」在 68px 里被省略号截断，从调用次数借 16px
-   （64+80 不变），合计仍 ~1100px：26+300+64+80+330+140+100 + 6×10 = 1100 */
+   2026-12-02 删除全为 0 的失败列后，合计 ~1020px：
+   26+300+64+330+140+100 + 5×10 = 1020 */
 @media (max-width: 1599px) {
   .tc-table--user .tc-table__head,
   .tc-table--user .tc-table__row,
   .tc-table--model .tc-table__head,
   .tc-table--model .tc-table__row {
-    grid-template-columns: 26px minmax(160px, 300px) 64px 80px minmax(200px, 330px) minmax(96px, 140px) 100px;
+    grid-template-columns: 26px minmax(160px, 300px) 64px minmax(200px, 330px) minmax(96px, 140px) 100px;
   }
 }
 
@@ -310,7 +294,7 @@ function rowTitle(r: RankRow): string {
   text-overflow: ellipsis;
   /* max-width 必须显式给：作为 grid/flex 子项时 auto 宽度取 min-content，
      长于列宽的元素会溢出列（overflow:hidden 对自身超宽的元素无效），
-     2026-09-29 实测 Token 副行 183px 在 112px 列里压到「失败」列 */
+     2026-09-29 实测 Token 副行 183px 在 112px 列里压到「调用次数」列 */
   max-width: 100%;
 }
 
@@ -335,13 +319,6 @@ function rowTitle(r: RankRow): string {
   white-space: nowrap;
 }
 .tc-cost--none { color: var(--mk-faint); }
-
-/* 失败列：次数为值、失败率为副行；两行都右对齐（与调用次数同一右缘） */
-.tc-fail { display: grid; justify-items: end; gap: 1px; }
-.tc-fail__count { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.tc-fail--bad .tc-fail__count { color: var(--mk-red); font-weight: 800; }
-.tc-fail--ok .tc-fail__count { color: var(--mk-faint); font-weight: 600; }
-.tc-fail--bad .tc-c__sub { color: var(--mk-red); opacity: 0.75; }
 
 /* 占比条：走 mk-minibar 原语（轨道底/品牌蓝填充/暗色档由原语 token 接管），
    原页内渐变条（.tc-share__track/__bar 自搓 + 双暗色补丁）已删 */

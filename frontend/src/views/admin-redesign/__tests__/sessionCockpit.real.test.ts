@@ -293,11 +293,12 @@ describe('SessionCockpit 双模式', () => {
     expect(intent.scene).toBe('execution-logs');
     expect(intent.sessionId).toBe('ts_real_1');
     expect(intent.timeRange).toBe('');
-    // ExecLogs 的 URL 契约：?session= 精确定位 + ?tab=trace 落到 Trace 归组
+    // ExecLogs 的 URL 契约：?session= 精确定位；到达后由 traceFocus 打开抽屉时间线
+    expect(intent.traceFocus).toBe(true)
     expect(intentQueryParams('execution-logs')).toMatchObject({
-      session: 'ts_real_1',
-      tab: 'trace'
+      session: 'ts_real_1'
     });
+    expect(intentQueryParams('execution-logs').tab).toBeUndefined()
     wrapper.unmount();
   });
 

@@ -76,31 +76,33 @@ afterEach(() => {
   closeSubPage();
 });
 
-describe('用户格双行（2026-11-09 跨页一致性）', () => {
-  it('有邮箱 → 副行渲染邮箱', async () => {
+describe('学习者格（2026-12-02 五页统一：头像 + 昵称，邮箱只进 title）', () => {
+  it('有邮箱 → title 可核对邮箱，行内不再铺副文本', async () => {
     const wrapper = await mountLive([makeItem('a', { email: 'sim29@sim.local' })]);
-    const user = wrapper.find('tbody tr .ts-user');
-    expect(user.find('.mk-cell-sub').text()).toBe('sim29@sim.local');
-    expect(user.find('.mk-cell-sub').attributes('title')).toBe('sim29@sim.local');
+    const user = wrapper.find('tbody tr .mk-learner-cell');
+    const name = user.find('.mk-learner-cell__name');
+    expect(name.text()).toBe('用户a');
+    expect(name.attributes('title')).toContain('sim29@sim.local');
+    expect(user.find('.mk-cell-subline').exists()).toBe(false);
     wrapper.unmount();
   });
 
-  it('重名用户靠邮箱区分（两个「林见微」副行各不相同）', async () => {
+  it('重名用户靠 title 里的邮箱区分（两个「林见微」）', async () => {
     const wrapper = await mountLive([
       makeItem('a', { userName: '林见微', email: 'sim29@sim.local' }),
       makeItem('b', { userName: '林见微', email: 'sim30@sim.local' })
     ]);
-    const subs = wrapper.findAll('tbody tr .ts-user .mk-cell-sub').map((s) => s.text());
-    expect(subs).toEqual(['sim29@sim.local', 'sim30@sim.local']);
+    const titles = wrapper.findAll('tbody tr .mk-learner-cell__name').map((n) => n.attributes('title'));
+    expect(titles).toEqual(['林见微\nsim29@sim.local', '林见微\nsim30@sim.local']);
     wrapper.unmount();
   });
 
-  it('缺邮箱 → 副行退化为截断后的用户 ID（不空白、不泄裸 cuid）', async () => {
+  it('缺邮箱 → 行内不泄露用户 ID（title 仅昵称）', async () => {
     const wrapper = await mountLive([makeItem('a', { email: '', userId: 'uxcheck_1234567890abcdefghij' })]);
-    const sub = wrapper.find('tbody tr .ts-user .mk-cell-sub');
-    expect(sub.exists()).toBe(true);
-    expect(sub.text()).toBe('uxcheck_1234…efghij');
-    expect(sub.attributes('title')).toBe('uxcheck_1234567890abcdefghij');
+    const name = wrapper.find('tbody tr .mk-learner-cell__name');
+    expect(name.text()).toBe('用户a');
+    expect(name.attributes('title')).not.toContain('uxcheck_1234');
+    expect(wrapper.find('tbody tr .mk-learner-cell').text()).not.toContain('uxcheck');
     wrapper.unmount();
   });
 });

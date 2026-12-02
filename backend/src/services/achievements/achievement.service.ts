@@ -7,7 +7,8 @@ import { dayKeyOf, addDaysToDayKey } from '../time/day-boundary';
 import type { Prisma } from '@prisma/client';
 import { logger } from '../../utils/logger';
 import AchievementSystem, { ACHIEVEMENTS, type AchievementDefinition } from './achievement-system';
-import { computeEffectiveDurationMinutes } from '../ai-teaching/teaching-session-views';
+import { computeEffectiveDurationMinutes, hasLearnerTurn } from '../ai-teaching/teaching-session-views';
+import { loadTeachingMessagesForIds } from '../ai-teaching/teaching-session-message-store';
 
 interface UserStats {
   completedTasks: number;
@@ -328,6 +329,7 @@ class AchievementService {
           startTime: { gte: streakWindowStart }
         },
         select: {
+          id: true,
           status: true,
           teachingState: true,
           messages: true,
@@ -339,14 +341,34 @@ class AchievementService {
         orderBy: { startTime: 'desc' }
       });
 
-      const sessions = rawSessions.map((session) => ({
-        startTime: session.startTime,
-        endTime: session.endTime,
-        duration:
-          session.duration != null && session.duration > 0
-            ? session.duration
-            : computeEffectiveDurationMinutes(session as unknown as Parameters<typeof computeEffectiveDurationMinutes>[0]),
-      }));
+      // 2026-12-02：缺 duration 的行按消息重算时必须水合侧表消息，否则 computeEffectiveDurationMinutes
+      // 拿不到消息、只能按墙上时间兜出 ≥1 分钟——空会话（开了就关/超时）会被算成学习日，
+      // 成就连击与学习台再次分叉。侧表无行且旧列也无消息 → 空会话，按 0 处理。
+      const needMessageIds = rawSessions
+        .filter((session) => !(Number(session.duration) > 0))
+        .map((session) => session.id);
+      const messagesById = needMessageIds.length
+        ? await loadTeachingMessagesForIds(needMessageIds)
+        : new Map<string, Array<Record<string, unknown>> | null>();
+
+      const sessions = rawSessions.map((session) => {
+        const hydratedMessages = messagesById.get(session.id) ?? session.messages ?? [];
+        // 没有学生回合 = 没有学习证据（空会话/只有开场白/超时收束）→ 0，不计学习日。
+        const hasTurn = hasLearnerTurn({ messages: hydratedMessages });
+        return {
+          startTime: session.startTime,
+          endTime: session.endTime,
+          duration:
+            session.duration != null && session.duration > 0
+              ? session.duration
+              : hasTurn
+                ? computeEffectiveDurationMinutes({
+                    ...session,
+                    messages: hydratedMessages,
+                  } as unknown as Parameters<typeof computeEffectiveDurationMinutes>[0])
+                : 0,
+        };
+      });
 
       const currentStreak = calculateLearningEvidenceStreak(sessions);
 

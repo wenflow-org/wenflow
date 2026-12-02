@@ -136,8 +136,7 @@ function parseJsonColumn(value: unknown): any {
 }
 
 /** 消息时间戳（升序，毫秒） */
-function readMessageTimestamps(messages: unknown): number[] {
-  const list = parseJsonColumn(messages);
+function readMessageTimestamps(messages: unknown): number[] {  const list = parseJsonColumn(messages);
   if (!Array.isArray(list)) return [];
   return list
     .map((m: any) => (m?.timestamp ? new Date(m.timestamp).getTime() : NaN))
@@ -217,6 +216,17 @@ export function normalizeSessionDurationMinutes(session: {
   teachingState?: unknown;
   updatedAt?: Date | string | null;
 }): number {
+  // 2026-12-02 连续记录修复：已水合消息里没有 role='user' 的回合（空会话 / 只发了开场白）
+  // 不算学习证据，时长归零。此前这类会话在 duration>0 分支被兜成 1 分钟，学习台与成就
+  // 按「当日时长 > 0」计连续天数，一次误点开课就能续上连续记录。
+  // 空数组 = 调用方明确水合到「没有任何消息」；无 role 字段的历史夹具保持原口径。
+  const messageList = parseJsonColumn(session.messages);
+  if (Array.isArray(messageList)
+    && (messageList.length === 0
+      || (messageList.some((m: any) => typeof m?.role === 'string')
+        && !messageList.some((m: any) => m?.role === 'user')))) {
+    return 0;
+  }
   const rawDuration = session.duration ?? 0;
   if (rawDuration > 0) {
     // 历史兼容：部分会话把秒写入 duration；同时封顶 24 小时（防脏数据污染累计口径）

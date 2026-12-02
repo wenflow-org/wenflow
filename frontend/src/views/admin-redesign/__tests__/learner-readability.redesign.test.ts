@@ -345,8 +345,8 @@ describe('LearnerCenter 当前进度格：路径与路径数角标不被裁（P1
     expect(subline.exists(), '副行要包住路径与角标').toBe(true);
     expect(subline.find('.mk-cell-sub').text()).toBe('运营周报自动合并清洗出表');
     expect(subline.find('.mk-badge').text()).toBe('共 2 条路径');
-    // 副行只占一格：主任务 + 副行；第三行不存在，也就没有可裁掉的东西
-    expect(Array.from(cell.element.children).map((el) => el.tagName.toLowerCase())).toEqual(['strong', 'span']);
+    // 副行只占一格：主任务（第 2 列正文 400，用 span）+ 副行；第三行不存在
+    expect(Array.from(cell.element.children).map((el) => el.tagName.toLowerCase())).toEqual(['span', 'span']);
     w.unmount();
   });
 

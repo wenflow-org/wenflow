@@ -15,6 +15,8 @@ import {
   type SkillPromptContract,
 } from '../skill-prompt-contract';
 import { parsePromptFrontmatterMeta, PROMPTS_DIR } from '../../composers/prompt-files/loader';
+import { resetPromptContractCache } from './resolve-prompt-contract';
+import { resetRuntimeContractCache } from './resolve-runtime-contract';
 
 // M3：prompts 目录复用 loader 的 PROMPTS_DIR 解析（支持 PROMPTS_DIR 环境变量覆盖），
 // prompts/manifests 与 prompts 同级存放于仓库根，避免 process.cwd() 双轨不一致。
@@ -286,6 +288,11 @@ export async function writeManifest(skillId: string, manifestInput: any, sourceC
   const filePath = path.join(MANIFESTS_DIR, `${skillId}.yaml`);
   await fs.mkdir(MANIFESTS_DIR, { recursive: true });
   await fs.writeFile(filePath, serializeManifest(manifest), 'utf-8');
+  // 写盘后立即失效契约解析缓存（2026-12-02）：resolve-prompt-contract / resolve-runtime-contract
+  // 的模块级缓存此前没有调用方，prompt-lab 保存 manifest 后同进程仍读旧契约（overview/详情
+  // 一直显示旧字段），要等重启才生效。这里统一在唯一写入口失效，避免逐调用点补。
+  resetPromptContractCache();
+  resetRuntimeContractCache();
     return manifest;
 }
 

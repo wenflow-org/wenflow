@@ -20,7 +20,7 @@ import { applyWarmupExtractionForSession, enqueueReviewCompletedEvent } from './
 import { isAbnormalSessionClosure } from './teaching-session-lifecycle';
 import { recordDistressAbandonEvidence } from '../learner/distress-signal';
 import { evaluateSessionClosable } from './teaching-closure';
-import { computeEffectiveDurationMinutes } from './teaching-session-views';
+import { computeEffectiveDurationMinutes, hasLearnerTurn } from './teaching-session-views';
 import { parseSessionArtifacts } from './checkpoint-shared';
 import { mapKnowledgeStatusToMastery } from '../memory/memory-trace.service';
 import { validateTaskTerminalConsistency } from './terminal-consistency';
@@ -97,8 +97,13 @@ function resolveEffectiveDurationMinutes(
 ): number | undefined {
   const stored = Number(session.duration);
   if (Number.isFinite(stored) && stored > 0) return stored;
+  // 无学生回合 = 无学习证据：空会话/只有开场白的收束不产生学习时长（2026-12-02 连续记录修复）。
+  // 只在消息已水合且有 startTime 时判定——缺 startTime 的异常/历史记录仍走下面的兜底与
+  // 客户端 actualMinutes 回落，避免把「没带消息」误判成「空会话」。
+  const startValid = session.startTime instanceof Date && Number.isFinite(session.startTime.getTime());
+  if (Array.isArray(session.messages) && startValid && !hasLearnerTurn(session)) return 0;
   // 历史夹具/异常记录可能缺 startTime（纯时长计算无法成立）：不因重算让结算整体失败。
-  if (session.startTime instanceof Date && Number.isFinite(session.startTime.getTime())) {
+  if (startValid) {
     try {
       const computed = computeEffectiveDurationMinutes(session);
       if (Number.isFinite(computed) && computed > 0) return computed;

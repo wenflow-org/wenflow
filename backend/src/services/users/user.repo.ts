@@ -1,4 +1,5 @@
 import prisma from '../../config/database';
+import telemetryPrisma from '../../config/telemetry-database';
 import type { Prisma } from '@prisma/client';
 import { findRealUserIds, isTestAccountUser } from '../../utils/test-account';
 
@@ -116,7 +117,7 @@ export function findSubtasksByIds(taskIds: string[]) {
  * 上限防止无界扫描；超出上限时按调用时间倒序截断，与列表最终排序方向一致。
  */
 export function listUserAgentLogsForGrouping(where: Prisma.agent_call_logsWhereInput) {
-  return prisma.agent_call_logs.findMany({
+  return telemetryPrisma.agent_call_logs.findMany({
     where,
     orderBy: { calledAt: 'desc' },
     take: 5000,
@@ -138,7 +139,7 @@ export function listUserAgentLogsForGrouping(where: Prisma.agent_call_logsWhereI
 }
 
 export function listUserAgentLogsForExport(where: Prisma.agent_call_logsWhereInput) {
-  return prisma.agent_call_logs.findMany({
+  return telemetryPrisma.agent_call_logs.findMany({
     where,
     orderBy: { calledAt: 'desc' },
     take: 1000
@@ -158,7 +159,7 @@ export function findUserAgentLogById(
   userId: string,
   scope?: Prisma.agent_call_logsWhereInput
 ) {
-  return prisma.agent_call_logs.findFirst({
+  return telemetryPrisma.agent_call_logs.findFirst({
     where: { ...(scope || {}), id: logId, userId }
   });
 }
@@ -172,7 +173,7 @@ export function findUserAgentLogById(
  */
 export function listAgentLogModelRowsByTraceIds(userId: string, traceIds: string[]) {
   if (!traceIds.length) return Promise.resolve([] as Array<{ traceId: string | null; metadata: string | null }>);
-  return prisma.agent_call_logs.findMany({
+  return telemetryPrisma.agent_call_logs.findMany({
     where: { userId, agentId: 'api-gateway', traceId: { in: traceIds } },
     select: { traceId: true, metadata: true }
   });
@@ -188,7 +189,7 @@ export function listAgentLogModelRowsByTraceIds(userId: string, traceIds: string
 export function listAgentLogModelRowsByPathIds(userId: string, pathIds: string[]) {
   const ids = [...new Set(pathIds.map((id) => String(id || '').trim()).filter(Boolean))];
   if (!ids.length) return Promise.resolve([] as Array<{ traceId: string | null; metadata: string | null }>);
-  return prisma.agent_call_logs.findMany({
+  return telemetryPrisma.agent_call_logs.findMany({
     where: {
       userId,
       agentId: 'api-gateway',

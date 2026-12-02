@@ -570,13 +570,26 @@ export class LearnerSnapshotRefreshService {
        而且都没有可区分的信息。这里在读侧把指向已不存在路径的行滤掉（不删数据，
        保留排查余地）；没有 pathId 的行（目标域证据）不受影响。 */
     const pathIds = [...new Set(rows.map((r) => r.pathId).filter((id): id is string => !!id))];
-    if (!pathIds.length) return rows;
-    const alive = await prisma.learning_paths.findMany({
-      where: { id: { in: pathIds } },
-      select: { id: true },
+    const aliveSet = new Set<string>();
+    if (pathIds.length) {
+      const alive = await prisma.learning_paths.findMany({
+        where: { id: { in: pathIds } },
+        select: { id: true },
+      });
+      for (const p of alive) aliveSet.add(p.id);
+    }
+    /* 2026-12-02：同一事件的重复行（历史测试脚本重复落库 / 生成链重放）在时间线上完全无法区分，
+       原样展示就是两条「路径创建 + 路径生成」。读侧按「类型 + 路径 + 发生时刻(ms) + payload」
+       去重（不删数据）；同秒但 payload 不同的事件仍各占一行。 */
+    const seen = new Set<string>();
+    return rows.filter((r) => {
+      if (r.pathId && !aliveSet.has(r.pathId)) return false;
+      const occurredAtMs = r.occurredAt instanceof Date ? r.occurredAt.getTime() : String(r.occurredAt ?? '');
+      const key = [r.evidenceType, r.pathId ?? '', occurredAtMs, r.payload ?? ''].join('|');
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
     });
-    const aliveSet = new Set(alive.map((p) => p.id));
-    return rows.filter((r) => !r.pathId || aliveSet.has(r.pathId));
   }
 
   /** 目标用户是否虚拟学习者（profile-learner-models 默认视图准入判断） */

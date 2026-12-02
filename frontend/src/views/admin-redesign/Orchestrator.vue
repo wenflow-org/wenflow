@@ -6,7 +6,24 @@
          三张纯读数卡撤（阶段/Skill 进总览卡头 meta），无警时页头直接接页签（详见下方告警条注释） -->
     <!-- 2026-11-12 用户走查：页名下方不允许出现解释文案。2026-11-11 加的那行自述已删，
          页面信息只由页签与卡头承担（阶段分工在总览、逐字段契约在阶段内「字段路由」）。 -->
-    <MkPageHead title="字段流转" />
+    <MkPageHead title="字段流转">
+      <!-- 正常态安静：只在页头留一句极淡的口径；真检测到文件 ↔ 线上漂移时，
+           换成琥珀胶囊，一跳进健康中心对应检查项。 -->
+      <template #actions>
+        <button
+          v-if="driftCount > 0"
+          type="button"
+          class="orch-drift-pill"
+          :title="`编排文件 / 契约声明与数据库登记有 ${driftCount} 项不一致，点击去健康中心查看具体 diff`"
+          @click="goHealthDrift"
+        >⚠ {{ driftCount }} 项声明漂移 → 去健康中心</button>
+        <span
+          v-else-if="!driftFailed && (orchCount || skillDefCount)"
+          class="orch-head-meta"
+          :title="defsFailed ? '运行时定义读取失败，读数不可用' : '编排文件份数 · 运行时定义条数（与总览的编排节点数不同源）'"
+        >编排 {{ orchCount }} 份 · 定义 {{ defsFailed ? '—' : skillDefCount }} 条</span>
+      </template>
+    </MkPageHead>
     <!-- 页头刷新已撤（2026-10-16 用户走查「这个刷新是不是重了，有一个固定的刷新了」）：
          本页原先另有一颗页头「刷新」，实测与顶栏固定刷新各打一半数据——页头打运行时定义/
          阶段清单/对账，顶栏打拓扑/目录/其余全域，用户按任一颗都会以为整页刷了。
@@ -21,11 +38,11 @@
          原告警条的实现历史：2026-10-04 状态条退役 → 页首 KPI 带（阶段/Skill/交接 + 两枚红卡）
          → 2026-10-12 三张纯读数卡撤、红卡改行式告警条 → 同日告警整体迁健康中心。 -->
 
-    <!-- 一级页签（2026-10-13 用户拍板，2026-11-29 补治理）：总览 + 五个阶段 + 治理。
+    <!-- 一级页签（2026-10-13 用户拍板；2026-12-02 移除「治理」）：总览 + 五个阶段。
          阶段此前是与页签并排的**第二条**控制条（「阶段选择」胶囊行），一屏两套导航重复；
          现合成一条：阶段升为一级页签，点开即该阶段的「字段旅程」内容，
-         「字段路由」降为该阶段内的二级页签（见下方 orch-stage-view）；
-         治理是全局口径，单独作为一级页签，不随阶段切换。
+         「字段路由」降为该阶段内的二级页签（见下方 orch-stage-view）。
+         声明漂移 / 变更审计不在本页：前者并回健康中心检查项，后者归审计日志。
          键盘契约（审核 #97）：role=tablist/tab 兑现 roving tabindex + 左右方向键循环切换。 -->
     <div class="tabs orch-top-tabs" role="tablist" aria-label="字段流转视图" @keydown="onTopTabKeydown">
       <button
@@ -41,24 +58,13 @@
         :key="s.id"
         :id="`orch-tab-${s.id}`"
         type="button" role="tab" class="tab"
-        :aria-selected="pane !== 'overview' && pane !== 'governance' && active === s.id"
+        :aria-selected="pane !== 'overview' && active === s.id"
         aria-controls="orch-stage-view"
-        :tabindex="pane !== 'overview' && pane !== 'governance' && active === s.id ? 0 : -1"
+        :tabindex="pane !== 'overview' && active === s.id ? 0 : -1"
         :title="stageTabTitle(s)"
         @click="selectStageTab(s.id)"
       >{{ stageTabLabel(s) }}<span class="tab__count" :title="`本阶段挂载 ${s.skills.length} 个编排 Skill（名册数，与字段旅程的步数不同源）`">{{ s.skills.length }} 个</span></button>
-      <!-- 治理是全局视图：原先藏在每个阶段内，读者要先选一个阶段才看得到全局对账。
-           2026-11-29 上提为一级页签，与「总览」并列；不再随阶段切换。 -->
-      <button
-        id="orch-tab-governance"
-        type="button" role="tab" class="tab"
-        :aria-selected="pane === 'governance'"
-        aria-controls="orch-pane-governance"
-        :tabindex="pane === 'governance' ? 0 : -1"
-        title="全局：编排文件与数据库的一致性与变更审计"
-        @click="goGovernance"
-      >治理</button>
-    </div>
+      </div>
 
     <!-- ===== 总览：全旅程 odg 画布（newui/admin odg-canvas 形态）=====
          五阶段并列列（阶段头 + Skill 节点 + 入/出参 chip + 产出字段），
@@ -109,30 +115,93 @@
         @click.capture="onOdgClickCapture"
         @wheel.prevent="onOdgWheelZoom"
       >
-        <div ref="odgCanvasEl" class="orch-odg-canvas" :style="odgCanvasStyle">
-          <svg ref="odgSvgEl" class="orch-odg-svg" aria-hidden="true" />
-          <div v-for="(s, i) in stages" :key="s.id" class="orch-odg-col">
-            <header class="orch-odg-colhead">
-              <span class="orch-odg-no">{{ i + 1 }}</span>
-              <!-- 2026-11-10 用户「阶段换成英文名，和 agent 一样」：列头用阶段 id（goal/path/…），
-                   中文全名退到悬停 title；与右侧 goal-agent 同一语言，读起来是一对。 -->
-              <span class="orch-odg-colname" :title="s.name">{{ s.id }}</span>
-              <span class="orch-odg-agent mono" :title="s.agentId">{{ s.agentId }}</span>
-            </header>
-            <div class="orch-odg-body">
+        <div ref="odgCanvasEl" class="orch-odg-canvas orch-topo-canvas" :style="odgCanvasStyle">
+          <!-- 真实拓扑（2026-12-02）：主干 goal → path → teaching；profile 是横跨主干的
+               共享状态层（不是第 4 步）；simulation 是外围仿真驱动层（不是第 5 步）。
+               边上的数据包 = 上游 exit 字段按数据族分组，点击进入该阶段字段旅程并聚焦该族。
+               悬停任一 Agent / 数据包只点亮直接收发对象，其余降到 20%。 -->
+          <div class="orch-topo" :class="{ 'is-focus': !!topoHover }" @mouseleave="topoHover = ''">
+            <div class="orch-topo__trunk">
+              <template v-for="(id, idx) in trunkStageIds" :key="id">
+                <button
+                  type="button"
+                  class="orch-agent"
+                  :class="{ 'is-hot': topoHot(id) }"
+                  :title="`进入 ${id} 阶段字段旅程`"
+                  @mouseenter="topoHover = id"
+                  @click="openStageOverview(id)"
+                >
+                  <span class="orch-agent__role">主干 {{ idx + 1 }}</span>
+                  <strong class="orch-agent__id mono">{{ id }}-agent</strong>
+                  <span class="orch-agent__name">{{ stageOf(id)?.name || STAGE_LABELS[id] }}</span>
+                  <span class="orch-agent__meta">{{ stageOf(id)?.skills.length || 0 }} 个 Skill</span>
+                  <span class="orch-agent__hint">进入阶段 →</span>
+                </button>
+                <div
+                  v-if="idx < trunkStageIds.length - 1"
+                  class="orch-link"
+                  :class="{ 'is-hot': topoHot(`edge:${id}-${trunkStageIds[idx + 1]}`) }"
+                  @mouseenter="topoHover = `edge:${id}-${trunkStageIds[idx + 1]}`"
+                >
+                  <span class="orch-link__line" aria-hidden="true"></span>
+                  <div class="orch-link__packets">
+                    <button
+                      v-for="p in edgePackets(id, trunkStageIds[idx + 1])"
+                      :key="p.family"
+                      type="button"
+                      class="orch-packet"
+                      :style="{ '--hz': p.hue }"
+                      :title="`${p.family} · ${id} 共产出 ${p.count} 个字段，其中 ${p.handoff} 个移交给 ${trunkStageIds[idx + 1]}；点击查看 ${id} 阶段字段旅程`"
+                      @click.stop="openPacket(id, p.family)"
+                      @mouseenter.stop="topoHover = `edge:${id}-${trunkStageIds[idx + 1]}`"
+                    >
+                      <i class="orch-packet__dot" :style="{ background: p.hue }"></i>
+                      <span class="orch-packet__name mono">{{ p.family }}</span>
+                      <b class="orch-packet__count">{{ p.count }}</b>
+                    </button>
+                  </div>
+                </div>
+              </template>
+            </div>
+
+            <div
+              class="orch-topo__shared"
+              :class="{ 'is-hot': topoHot('shared') }"
+              @mouseenter="topoHover = 'shared'"
+            >
+              <span class="orch-shared-rail" aria-hidden="true"></span>
+              <span class="orch-shared-conn orch-shared-conn--path" aria-hidden="true"></span>
+              <span class="orch-shared-conn orch-shared-conn--teaching" aria-hidden="true"></span>
               <button
-                v-for="(sk, j) in s.skills"
-                :key="sk.id"
                 type="button"
-                class="orch-odg-node"
-                :title="skillNodeTitle(sk, s)"
-                @click="openSkillFromOverview(sk.id)"
+                class="orch-agent orch-agent--profile"
+                :class="{ 'is-hot': topoHot('profile') }"
+                title="profile-agent：贯穿全程的共享画像 / 负荷状态中枢，不是主干第 4 步"
+                @mouseenter.stop="topoHover = 'profile'"
+                @click="openStageOverview('profile')"
               >
-                <span class="orch-odg-idx mono">{{ i + 1 }}.{{ j + 1 }}</span>
-                <span class="orch-odg-nodename">{{ sk.name }}</span>
-                <!-- Skill 名称（id）：中文是平台显示名，运营要拿它去对 Skill 目录 / 执行日志，
-                     少了对不上号（2026-10-13 用户：现在用的还是中文，希望加上 skill 名称） -->
-                <span class="orch-odg-slug mono">{{ sk.id }}</span>
+                <span class="orch-agent__role">共享状态层</span>
+                <strong class="orch-agent__id mono">profile-agent</strong>
+                <span class="orch-agent__name">贯穿 path / teaching</span>
+                <span class="orch-agent__meta">读写共享画像 · 负荷 · {{ profileStage?.skills.length || 0 }} 个 Skill</span>
+                <span class="orch-agent__hint">不是主干第 4 步</span>
+              </button>
+            </div>
+
+            <div class="orch-topo__sim" :class="{ 'is-hot': topoHot('simulation') }">
+              <button
+                type="button"
+                class="orch-agent orch-agent--sim"
+                :class="{ 'is-hot': topoHot('simulation') }"
+                title="simulation-agent：在外侧调用与评测主干的仿真驱动层，不是主干第 5 步"
+                @mouseenter.stop="topoHover = 'simulation'"
+                @click="openStageOverview('simulation')"
+              >
+                <span class="orch-agent__role">外围驱动层</span>
+                <strong class="orch-agent__id mono">simulation-agent</strong>
+                <span class="orch-agent__name">调用 / 评测主干</span>
+                <span class="orch-agent__meta">{{ simulationStage?.skills.length || 0 }} 个 Skill</span>
+                <span class="orch-agent__hint">独立于业务链路</span>
               </button>
             </div>
           </div>
@@ -143,17 +212,18 @@
     </div>
 
     <!-- 阶段工作区：占满剩余视高（fill 布局，底部不再有空白）。
-         旅程图 = 卡内画布滚动（工具条/旅程条吸顶）；路由/治理 = 面板内滚；页面本身不滚。
+         旅程图 = 卡内画布滚动（工具条/旅程条吸顶）；路由 = 面板内滚；页面本身不滚。
 
          2026-10-13 页签保活（修「切页签重复请求」）：原先四页签是 v-else-if 互斥，
-         每次切回都重新挂载 → 旅程 7 个请求 / 路由 2 个 / 治理 2 个各发一遍（实测）。
+         每次切回都重新挂载 → 旅程 7 个请求 / 路由 2 个各发一遍（实测）。
          现改「首访挂载 + v-show 切换」：visited 里的页签挂载后常驻，切回零请求；
          未访问过的页签仍不挂载（不在首屏白拉数据）。阶段切换仍按原契约重取
          （DataFlowGraph 的 :key 与 FieldRoutingTable 的 watch(stage)）。 -->
-    <div v-if="pane !== 'overview' && pane !== 'governance'" id="orch-stage-view" role="tabpanel" :aria-labelledby="`orch-tab-${active}`" class="orch-stage-view">
+    <div v-if="pane !== 'overview'" id="orch-stage-view" role="tabpanel" :aria-labelledby="`orch-tab-${active}`" class="orch-stage-view">
     <!-- 二级页签（阶段内）：字段旅程 / 字段路由 两枚并列，阶段页签点开默认落字段旅程。
-         治理已是全局一级页签（2026-11-29），不再随阶段切换。
-         右端「编排文件」是字段路由的唯一声明源入口。 -->
+         声明漂移不在这两枚页签里：并回健康中心检查项（field-routing / field-routing-contract）。
+         右端「查看编排文件」是字段路由的唯一声明源入口：只读查看 + 复制路径，
+         修改仍走仓库 / AI 工作流。 -->
     <div class="orch-subtabs-row">
       <div class="tabs orch-subtabs" role="tablist" aria-label="阶段视图" @keydown="onSubTabKeydown">
         <button
@@ -171,8 +241,9 @@
         v-if="current"
         type="button"
         class="mk-btn mk-btn--sm orch-subtabs__action"
+        title="只读查看本阶段编排文件；弹窗内可复制路径。修改请走仓库 / AI 工作流"
         @click="openOrchestrationFile"
-      >编排文件</button>
+      >查看编排文件</button>
     </div>
     <DataFlowGraph
       v-if="current && visitedPanes.has('journey')"
@@ -183,6 +254,8 @@
       class="orch-pane orch-pane--journey"
       :key="`${active}-${flowKey}`"
       :stage="active"
+      :focus-family="pendingFocusFamily"
+      :drift-fields="driftFieldIds"
       @changed="onRoutingChanged"
       @stage="onStageChange"
     />
@@ -194,30 +267,11 @@
     </section>
     </div><!-- /orch-stage-view -->
 
-    <!-- 全局治理：漂移报告 + 变更审计（2026-11-29 从阶段内上提）。
-         不再传 stage：接口不传 stage 即全平台口径；「打开编排文件」仍落到当前阶段的路由入口。 -->
-    <section v-if="visitedPanes.has('governance')" v-show="pane === 'governance'" id="orch-pane-governance" role="tabpanel" aria-labelledby="orch-tab-governance" class="mk-card mk-card--fill orch-pane orch-pane--scroll">
-      <div class="mk-card__head">
-        <h3 class="mk-card__title">治理：{{ TERMS.driftContract }}报告 + 变更审计</h3>
-        <!-- 口径摆面上（2026-10-05）：原「对账已上线 37/37」与「Skill 定义 32」表面打架——
-             37 含插件（skill-catalog 口径）、32 是运行时 Skill 定义数，两数不同源不冲突，
-             但必须自解释才不像「数字对不上」 -->
-        <span class="mk-card__meta" :title="govMetaTitle">
-          <template v-if="defsFailed">定义加载失败</template>
-          <template v-else>全局 · 编排文件 {{ orchCount }} 份 · 运行时定义 {{ skillDefCount }} 条</template>
-        </span>
-      </div>
-      <!-- 定义明细（definitionNotes 调试转储）2026-10-05 撤：Skill 行名称字段全空
-           （API 无 name/title 字段）、编排行与总览/字段路由信息重复，且双定义接口
-           为此白拉——治理回归三折叠本体（新建字段/漂移报告/最近变更） -->
-      <DriftAuditPanel @open-orchestration="fixDriftFromGovernance" />
-    </section>
-
     <!-- 无阶段数据兜底：id/aria-label 随当前 pane 动态给出，保证各页签的
          aria-controls 在此状态下仍指向真实面板（与上面各页签互斥：stages 为空才渲染）。
          2026-10-13 两级页签改造后「字段旅程」不再有自己的 tab 元素，故这里由 aria-labelledby
          改为 aria-label（不再是「指向某枚页签」，而是面板自报其名） -->
-    <div v-if="!stages.length && pane !== 'governance'" :id="`orch-pane-${pane}`" role="tabpanel" :aria-label="paneLabel" class="orch-pane orch-pane--center">
+    <div v-if="!stages.length" :id="`orch-pane-${pane}`" role="tabpanel" :aria-label="paneLabel" class="orch-pane orch-pane--center">
       <!-- 首屏骨架：此前是居中小 spinner，4K 下整页空白只挂一行字 -->
       <template v-if="pageLoading">
         <MockSkeletonTable :cols="6" :rows="8" />
@@ -244,30 +298,31 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { dataSource, openSubPage } from './store'
+import { dataSource } from './store'
 import { liveTopoNodes, liveSkillCatalog, liveSkillProfiles, liveLoading, liveFailures, reloadLiveTopology, liveRefreshSeq } from './live'
-import { TERMS } from './terms'
-import { adminRuntimeDefinitionsApi, adminFieldRoutingsApi, adminSkillsApi, type SkillReconciliationReport } from '@/api/adminApi'
+import { adminRuntimeDefinitionsApi, adminFieldRoutingsApi } from '@/api/adminApi'
 import FieldRoutingTable from './FieldRoutingTable.vue'
 import DataFlowGraph from './DataFlowGraph.vue'
 import { resolveVisualScale } from '@/utils/zoom'
-import DriftAuditPanel from './DriftAuditPanel.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MockSkeletonTable from './SkeletonTable.vue'
-import { STAGE_LABELS } from './dataFlow'
+import { STAGE_LABELS, buildStageFlow, driftFieldIdsOf, groupChips, type DefStepLike, type StageFlow } from './dataFlow'
+import type { StageDetailLike } from './fieldFlowLayout'
 import { onTabRowKeydown } from '@/utils/rovingTablist'
 
-/** 页面面板：总览（五阶段全貌，缺省）+ 阶段内两枚子视图（字段旅程 / 字段路由）
-      + 全局治理（2026-11-29 从阶段内上提为一级页签）。
+/** 页面面板：总览（五阶段全貌，缺省）+ 阶段内两枚子视图（字段旅程 / 字段路由）。
+     2026-12-02 用户走查：全局「治理」页签撤除——声明漂移并回健康中心检查项
+     （field-routing / field-routing-contract），变更记录归审计日志；本页只展示
+     Agent 拓扑与字段血缘，正常态不占一个白板页签。
      沙盘契约 2026-10-05 下线（内容被 总览列脚 + 字段旅程 + 字段路由 三处覆盖，
      自我定位即「深链次要入口」）；旧深链 ?tab=sandbox 落总览。
      2026-10-13 两级页签改造（用户拍板）：阶段升为一级页签、点开即该阶段的「字段旅程」；
      2026-10-26 字段旅程补回自己的页签：此前只能靠「再点一次当前阶段页签」回程，
      进了路由后页签行两枚都不是选中态，使用者会以为卡住。 */
 type OrchSubPane = 'journey' | 'routing'
-type OrchPane = 'overview' | OrchSubPane | 'governance'
+type OrchPane = 'overview' | OrchSubPane
 const SUB_PANES: Array<{ id: OrchSubPane; label: string }> = [
   { id: 'journey', label: '字段旅程' },
   { id: 'routing', label: '字段路由' },
@@ -276,7 +331,6 @@ const pane = ref<OrchPane>('overview')
 /** 当前 pane 的可读名（无阶段数据兜底面板的 aria-label 用） */
 const paneLabel = computed(() => {
   if (pane.value === 'overview') return '总览'
-  if (pane.value === 'governance') return '治理'
   return SUB_PANES.find((p) => p.id === pane.value)?.label ?? ''
 })
 /* 页签键盘契约（审核 #97）：roving tabindex（仅选中项可 Tab 进入）+ 左右方向键循环切换并移动焦点，
@@ -285,7 +339,6 @@ const paneLabel = computed(() => {
 function onTopTabKeydown(e: KeyboardEvent) {
   onTabRowKeydown(e, (i) => {
     if (i === 0) goOverview()
-    else if (i === stages.value.length + 1) goGovernance()
     else {
       const s = stages.value[i - 1]
       if (s) selectStageTab(s.id)
@@ -300,9 +353,6 @@ function onSubTabKeydown(e: KeyboardEvent) {
 }
 function goOverview() {
   pane.value = 'overview'
-}
-function goGovernance() {
-  pane.value = 'governance'
 }
 /** 阶段页签：切过去并落在该阶段默认视图（字段旅程）。 */
 function selectStageTab(id: string) {
@@ -332,11 +382,6 @@ function openOrchestrationFile() {
   }
   void nextTick(() => routingRef.value?.openOrchestration())
 }
-/** 治理里看到不一致 → 落到当前阶段的字段路由并直接开编排文件（修复入口与证据同屏） */
-function fixDriftFromGovernance() {
-  pane.value = 'routing'
-  openOrchestrationFile()
-}
 /** 图内锚点跳转切阶段：同步 active（tab 高亮跟随） */
 function onStageChange(s: string) {
   active.value = s
@@ -353,12 +398,12 @@ function applyStageQuery() {
   const qStage = typeof route.query.stage === 'string' && route.query.stage.trim() ? route.query.stage.trim() : ''
   const qTab = typeof route.query.tab === 'string' ? route.query.tab.trim() : ''
   if (qStage) active.value = qStage
-  // ?tab= 语义:overview(缺省)/journey/routing/governance;legacy:drift→治理,topology→旅程,
+  // ?tab= 语义:overview(缺省)/journey/routing;legacy:topology→旅程,
   // field-routings→字段路由（历史深链仍可用）,
-  // sandbox→总览（2026-10-05 沙盘契约下线,内容已被 总览/字段旅程/字段路由 覆盖）
-  const knownTab = qTab === '' || qTab === 'routing' || qTab === 'governance' || qTab === 'drift' || qTab === 'journey' || qTab === 'topology' || qTab === 'field-routings'
+  // sandbox→总览（2026-10-05 沙盘契约下线,内容已被 总览/字段旅程/字段路由 覆盖）。
+  // 2026-12-02 治理页签撤除：旧 ?tab=governance / drift 深链落总览并清掉脏参数。
+  const knownTab = qTab === '' || qTab === 'routing' || qTab === 'journey' || qTab === 'topology' || qTab === 'field-routings'
   if (qTab === 'routing' || qTab === 'field-routings') pane.value = 'routing'
-  else if (qTab === 'governance' || qTab === 'drift') pane.value = 'governance'
   else if (qTab === 'journey' || qTab === 'topology') pane.value = 'journey'
   else pane.value = 'overview'
   if (!knownTab) {
@@ -371,39 +416,48 @@ function applyStageQuery() {
 
 
 
-const defsLoading = ref(false)
 const defsLoaded = ref(false)
-/** 定义清单取数失败：卡头不再把 0 当读数（2026-11-22 审计） */
+/** 定义清单取数失败：页头 quiet 读数不再把 0 当真实条数（2026-11-22 审计） */
 const defsFailed = ref(false)
-/** 阶段清单端点拉取中（与 defsLoading / recLoading 共同驱动页头「刷新」忙碌态） */
-const stagesLoading = ref(false)
 const orchCount = ref(0)
 const skillDefCount = ref(0)
 const orchDefs = ref<Array<Record<string, any>>>([])
 
-/* ================= 完成度对账（reconciliation，live-only） =================
-   注：原 /readiness W4 拉取随「阶段交接明细」的哈希漂移徽章一并删除（2026-10-13）——
-   该请求此前只为那一列徽章供数。W4 coreHash 名单与检查项仍在健康中心 w4-corehash。 */
-const recReport = ref<SkillReconciliationReport | null>(null)
-/** 对账拉取中（供「刷新」按钮统一忙碌态） */
-const recLoading = ref(false)
+/* ================= 声明漂移哨兵（正常安静，异常亮胶囊） =================
+   2026-12-02 用户走查：「治理」页签撤除后，漂移报告并回健康中心
+   （field-routing / field-routing-contract 检查项）。本页只保留一条哨兵：
+   正常态不占版面；检测到文件 ↔ 线上不一致时，页头亮琥珀胶囊并一跳进健康中心。
+   画布上按 drift 条目的 fieldId 标出具体字段，避免只给一个总数。 */
+interface DriftItem { kind?: string; key?: string; field?: string }
+const driftReport = ref<{ items: DriftItem[]; driftCount?: number; totalDriftCount?: number }>({
+  items: [],
+  totalDriftCount: 0,
+})
+const driftFailed = ref(false)
 
-async function loadReconciliation() {
-  recLoading.value = true
+async function loadDrift() {
   try {
-    const rec = await adminSkillsApi.getReconciliation().catch(() => null)
-    recReport.value = rec?.data?.data ?? null
-  } finally {
-    recLoading.value = false
+    const res = await adminFieldRoutingsApi.getDrift()
+    driftReport.value = res.data?.data || { items: [], totalDriftCount: 0 }
+    driftFailed.value = false
+  } catch {
+    driftFailed.value = true
+    driftReport.value = { items: [], totalDriftCount: 0 }
   }
 }
 
-/** 对账口径（治理面板）：已上线 = status=live 的行数 / 登记总数 */
-const recLiveCount = computed(() => recReport.value?.summary.byStatus?.live ?? 0)
-const recTotalCount = computed(() => recReport.value?.summary.total ?? 0)
+const driftCount = computed(() => driftReport.value.totalDriftCount ?? driftReport.value.items.length)
+/** drift 条目 → 画布字段 id（field: stage/fieldId；routing: agentId\0fieldId） */
+const driftFieldIds = computed(() => driftFieldIdsOf(driftReport.value.items))
+function goHealthDrift() {
+  const hasContract = driftReport.value.items.some((d) => d.kind === 'contract')
+  void router.push({
+    path: '/admin/health-center',
+    query: { tab: 'health', check: hasContract ? 'field-routing-contract' : 'field-routing' },
+  })
+}
 
 async function loadDefinitions() {
-  defsLoading.value = true
   try {
     const [orchRes, agentRes] = await Promise.all([
       adminRuntimeDefinitionsApi.getOrchestratorDefinitions(),
@@ -424,28 +478,26 @@ async function loadDefinitions() {
        卡头把「编排定义 0 · Skill 定义 0」当真实读数展示（失败渲染成 0）。置失败位后
        卡头改显「定义加载失败」，不再冒充读数。 */
     defsFailed.value = true
-  } finally {
-    defsLoading.value = false
   }
 }
 
 onMounted(() => {
   void loadDefinitions()
-  void loadReconciliation()
+  void loadDrift()
   void loadStages()
 })
 // 阶段清单与运行时定义按真实源拉取（初始 onMounted 时后端可能尚未就绪，切换后重试）
 watch(dataSource, () => {
   void loadStages()
   if (!defsLoaded.value) void loadDefinitions()
-  if (!recReport.value) void loadReconciliation()
+  if (!driftReport.value.items.length) void loadDrift()
 })
 
 /* 顶栏固定「刷新」驱动本页自有域（2026-10-16）：这三个域不在 boot 域内，原先靠本页
    页头的第二颗刷新钮重拉；现在页头钮已撤，改为 watch 顶栏刷新广播（liveRefreshSeq 在
    loadLiveData(true) 里自增）。拓扑/目录本就是 boot 域，顶栏那次已一并刷新。 */
 watch(liveRefreshSeq, () => {
-  void Promise.all([loadDefinitions(), loadStages(), loadReconciliation()])
+  void Promise.all([loadDefinitions(), loadStages(), loadDrift()])
 })
 
 interface SkillNode { id: string; name: string; produces: string[] }
@@ -478,7 +530,6 @@ const defById = computed(() => new Map(orchDefs.value.map((d) => [d.id, d])))// 
 const stageList = ref<Array<{ id: string; displayName: string }>>([])
 
 async function loadStages() {
-  stagesLoading.value = true
   try {
     const res = await adminFieldRoutingsApi.getStages()
     const stages = res.data?.data?.stages || []
@@ -492,7 +543,8 @@ async function loadStages() {
     // 端点不可用：stageList 置空（由拓扑 Agent 节点派生，仍为真实数据）
     stageList.value = []
   } finally {
-    stagesLoading.value = false
+    // 阶段清单就位后再拉主干三阶段的字段路由（边上的数据包依赖 exit 分组）
+    void loadStageFlows()
   }
 }
 
@@ -539,61 +591,90 @@ const stages = computed<Stage[]>(() => {
   })
 })
 
-/* ===== 总览 odg 画布（newui/admin odg-canvas）：列间贝塞尔连线 + 下一阶段入参标签 ===== */
+/* ===== 总览拓扑：边上的数据包 =====
+   数据包 = 上游阶段 exit 字段按数据族分组（与单阶段画布同一 groupChips 口径）。
+   只拉主干三阶段（goal/path/teaching）；profile 是共享状态层、simulation 是外围驱动层，
+   不在这条主干上，不需要逐字段契约。接口失败时退化为只有箭头、不造包。 */
+const stageFlowById = ref<Record<string, StageFlow>>({})
+async function loadStageFlows() {
+  const ids = ['goal', 'path', 'teaching']
+  const details: Record<string, StageDetailLike | null> = {}
+  await Promise.allSettled(ids.map(async (id) => {
+    const res = await adminFieldRoutingsApi.getStageDetail(id)
+    details[id] = (res.data?.data as StageDetailLike) || null
+  }))
+  const names = Object.fromEntries(stages.value.map((s) => [s.id, s.name]))
+  const out: Record<string, StageFlow> = {}
+  for (const id of ids) {
+    const detail = details[id]
+    if (!detail) continue
+    const def = defById.value.get(`${id}-agent`) as { steps?: unknown[] } | undefined
+    out[id] = buildStageFlow(id, detail, details, (def?.steps || []) as DefStepLike[], names)
+  }
+  stageFlowById.value = out
+}
+
+/** 主干三阶段（拓扑固定序；stages 缺失某阶段时不硬造） */
+const trunkStageIds = ['goal', 'path', 'teaching'] as const
+function stageOf(id: string) {
+  return stages.value.find((s) => s.id === id)
+}
+const profileStage = computed(() => stageOf('profile'))
+const simulationStage = computed(() => stageOf('simulation'))
+
+/** 边上的数据包：上游阶段产出的数据族（计数与单阶段图例同源）；
+    只保留确有字段移交给下游的族。count = 该族产出字段数，handoff = 实际移交数。 */
+interface TopoPacket { family: string; hue: string; count: number; handoff: number }
+function edgePackets(fromId: string, toId: string): TopoPacket[] {
+  const flow = stageFlowById.value[fromId]
+  if (!flow || flow.exitTo?.stageId !== toId) return []
+  const handoffByFamily = new Map(groupChips(flow.exit).map((g) => [g.family, g.count]))
+  return flow.families
+    .filter((f) => (handoffByFamily.get(f.name) || 0) > 0)
+    .slice(0, 4)
+    .map((f) => ({ family: f.name, hue: f.hue, count: f.count, handoff: handoffByFamily.get(f.name) || 0 }))
+}
+
+/** 悬停/点击某枚数据包 → 切到上游阶段的字段旅程并聚焦该数据族 */
+const pendingFocusFamily = ref('')
+function openPacket(fromId: string, family: string) {
+  pendingFocusFamily.value = family
+  active.value = fromId
+  pane.value = 'journey'
+}
+
+/* 拓扑悬停聚光灯：只点亮直接收发对象，其余降透明（不靠静态图把几十条线同时画清） */
+const topoHover = ref('')
+const TOPO_HOT: Record<string, string[]> = {
+  goal: ['goal', 'edge:goal-path', 'path'],
+  path: ['path', 'edge:goal-path', 'edge:path-teaching', 'goal', 'teaching', 'shared'],
+  teaching: ['teaching', 'edge:path-teaching', 'path', 'shared'],
+  profile: ['profile', 'shared', 'path', 'teaching'],
+  simulation: ['simulation', 'teaching'],
+  'edge:goal-path': ['edge:goal-path', 'goal', 'path'],
+  'edge:path-teaching': ['edge:path-teaching', 'path', 'teaching'],
+  shared: ['shared', 'profile', 'path', 'teaching'],
+}
+function topoHot(key: string) {
+  const hot = TOPO_HOT[topoHover.value]
+  return !hot || hot.includes(key)
+}
+
+/** 总览拓扑节点点击：进入该阶段的字段旅程（比列目录更直接；Skill 详情仍从旅程卡头进入） */
+function openStageOverview(id: string) {
+  pendingFocusFamily.value = ''
+  active.value = id
+  pane.value = 'journey'
+}
+
+/* ===== 总览 odg 画布（2026-10-13 缩放 / 平移沿用） =====
+   拓扑节点与数据包是 DOM 绘制，不再需要按列量测 SVG 连线；保留缩放/平移与溢出提示。 */
 const odgCanvasEl = ref<HTMLElement | null>(null)
 const odgSvgEl = ref<SVGSVGElement | null>(null)
 
-/** 画布重算：列位置量出后画三次贝塞尔连线（仅箭头；字段明细不在边上渲染，
-     见总览卡头注释——边标签曾压住相邻列节点文字，2026-10-04 撤） */
-/** 画布重算：列位置量出后画连线（仅箭头；字段明细不在边上渲染，
-     见总览卡头注释——边标签曾压住相邻列节点文字，2026-10-04 撤） */
+/** 历史连线测量入口：拓扑改为 DOM 绘制后不再注入 SVG，保留空实现供缩放/宽度调度复用。 */
 function layoutOrch() {
-  const svg = odgSvgEl.value
-  const canvas = odgCanvasEl.value
-  if (!svg || !canvas) return
-  /* 隐藏态（v-show → display:none）尺寸为 0：跳过，待可见时由 ResizeObserver 重算，
-     避免把 SVG 宽高写成 0 后不再自愈 */
-  if (!odgScrollEl.value?.clientWidth) return
-  const cols = Array.from(canvas.querySelectorAll<HTMLElement>('.orch-odg-col'))
-  if (cols.length < 2) return
-  const W = canvas.scrollWidth
-  const H = canvas.scrollHeight
-  svg.setAttribute('width', String(W))
-  svg.setAttribute('height', String(H))
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`)
-  let out = '<defs><marker id="orchOdgArrow" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0 0 L7 3 L0 6 z"/></marker></defs>'
-  /**
-   * 两端锚点都取列头（标题框）中线（2026-10-31 外部评审拍板）：曲线起止固定连向每列
-   * 顶部的标题框，不再随内容带拉伸。此前的「汇入下一组内容带中点」在末列 Skill 很多时
-   * （组带 800px+）会把曲线拽出一条大斜线，末列越长越歪；锚到标题框后曲线落差只由
-   * 相邻列头的高差决定，各列等高、连线平行整齐。
-   * 坐标用 offset*：列的定位祖先是 .orch-odg-canvas，头/脚的 offsetTop 已是画布坐标，
-   * 且不随 zoom 变，SVG 因此不用重算。
-   */
-  const headMidY = (col: HTMLElement): number => {
-    const head = col.querySelector<HTMLElement>('.orch-odg-colhead')
-    return head ? head.offsetTop + Math.round(head.offsetHeight / 2) : col.offsetTop
-  }
-  for (let i = 0; i < cols.length - 1; i++) {
-    const a = cols[i]
-    const b = cols[i + 1]
-    const x1 = a.offsetLeft + a.offsetWidth + 2
-    const y1 = headMidY(a)
-    const x2 = b.offsetLeft - 6
-    const y2 = headMidY(b)
-    /* 曲线在两列标题框之间平走过河：两端切线都水平——离开时不斜切标题行，
-       到达时箭头水平扎进下一列标题框；纵向落差全部在跨列间隙里完成，不压卡片。 */
-    const dx = Math.max(26, Math.round((x2 - x1) / 2))
-    const d = `M${x1} ${y1} C${x1 + dx} ${y1} ${x2 - dx} ${y2} ${x2} ${y2}`
-    out += `<path class="orch-odg-edge" d="${d}" marker-end="url(#orchOdgArrow)"/>`
-  }
-  svg.innerHTML = out
-}
-
-/** 总览 odg 节点点击：进该 Skill 详情二级页（原型 odg-node data-action="open-skill" → go("skill")；
-    节点携带真实 skill id（拓扑 skill: 前缀已剥），与 Skills API / 抽屉同一定位参数） */
-function openSkillFromOverview(id: string) {
-  openSubPage('skill', id)
+  void odgSvgEl.value
 }
 
 /* ===== 总览画布缩放（2026-10-13 用户：居中 / 可拖动 / 可放大）=====
@@ -806,7 +887,7 @@ watch([odgZoom, odgBaseW], () => {
 
 const totalSkills = computed(() => stages.value.reduce((sum, stage) => sum + stage.skills.length, 0))
 /** Skill KPI tooltip（F8-4 走查）：本页三处 Skill 总数各有域，本卡须自报口径——
-    本卡 = 编排拓扑内挂载的 Skill 节点数（Σ 各阶段）；治理卡「运行时定义」= 注册
+    本卡 = 编排拓扑内挂载的 Skill 节点数（Σ 各阶段）；页头 quiet 读数「运行时定义」= 注册
     定义条目数（GET /admin/runtime-definitions）；侧栏「Skill 目录」徽章 = Skill
     目录档案数（不含插件）。三数不必相等，问「平台共多少 Skill」先确认口径。
     2026-10-31 四轮评审：本页 21 与目录 29 并排出现时要能自解释——补上「目录侧是哪个数」。 */
@@ -854,28 +935,34 @@ function stageTabTitle(s: Stage): string {
   return [s.name, `Agent: ${s.agentId}`, `Skill: ${s.skills.length} 个`].join('\n')
 }
 
-/** 总览 Skill 节点的悬停信息：中文名 / Skill id / Agent / 产出数 */
-function skillNodeTitle(sk: Stage['skills'][number], s: Stage): string {
-  const lines = [sk.name, `Skill: ${sk.id}`, `Agent: ${s.agentId}`]
-  if (sk.produces.length) lines.push(`产出字段: ${sk.produces.length} 个`)
-  return lines.join('\n')
-}
-
-/** 治理卡头读数：运行时定义条数 + 一致性核查已上线数。
- *  2026-11-11（困惑测试 #53/#64）：光标下是「编排定义 5 · Skill 定义 36」，title 却只解释
- *  一致性核查——三个 Skill 计数（总览挂载 21 / 运行时定义 36 / 目录档案 30）无处对照。 */
-const govMetaTitle = computed(() => {
-  if (defsFailed.value) return '运行时定义读取失败，读数不可用。可刷新页面重试。'
-  const scope = `三种 Skill 计数统计不同：本页总览「编排节点」= 各阶段挂载节点（${totalSkills.value} 个）· 这里「运行时定义」= 注册定义条数 · 「Skill 目录」页签 = 目录档案数。`
-  return recReport.value
-    ? `${scope}一致性核查：已上线 ${recLiveCount.value} / 登记 ${recTotalCount.value}`
-    : `${scope}一致性核查报告不可用`
-})
 </script><style scoped>
+/* 页头哨兵（2026-12-02）：正常态只留一句极淡口径；漂移时换成琥珀胶囊。
+   不在页名下方加解释文案（2026-11-12 走查约定），读数与告警都走页头 actions 区。 */
+.orch-head-meta {
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+  font-variant-numeric: tabular-nums;
+}
+.orch-drift-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--mk-amber) 45%, var(--mk-line));
+  border-radius: 999px;
+  background: var(--mk-amber-bg);
+  color: var(--mk-amber);
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+  cursor: pointer;
+}
+.orch-drift-pill:hover { border-color: var(--mk-amber); }
+
 /* 一级页签（原型 .tabs 下划线页签）：样式 2026-10-05 CM1 收敛到全局
    .tabs/.tab（mk-primitives.css），本页只留容器间距修饰。 */
 .orch-top-tabs { margin-bottom: 2px; }
-/* 二级页签（阶段内：字段旅程 / 字段路由 / 治理）：与一级同语言、弱一档（字号更小 + 不占满行宽）。
+/* 二级页签（阶段内：字段旅程 / 字段路由）：与一级同语言、弱一档（字号更小 + 不占满行宽）。
    右端挂「编排文件」入口（字段路由的唯一声明源）。 */
 .orch-subtabs-row { display: flex; align-items: center; gap: 12px; margin-bottom: 2px; }
 .orch-subtabs { flex: 1 1 auto; min-width: 0; }
@@ -888,7 +975,6 @@ const govMetaTitle = computed(() => {
 .orch-stage-view { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 /* ===== 阶段工作区（fill 布局：占满剩余视高，底部不再留空白；面板各自内滚，页面不滚） ===== */
 .orch-pane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.orch-pane--scroll { overflow-y: auto; }
 .orch-pane--center { justify-content: center; }
 /* 总览单卡（2026-10-13）：画布独占一屏。阶段交接明细（含折叠区与治理徽章）当日整体删除
    （与「字段旅程」页签同源重复且字段数打架），.orch-odg-handoff* / .orch-handoff__* 样式随之退役。 */
@@ -901,7 +987,7 @@ const govMetaTitle = computed(() => {
 .orch-routing .frt__scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 /* 阶段选择：2026-10-13 胶囊行并入一级页签（用户拍板），.orch-stage-pills 随之退役 */
 
-/* 折叠层（字段路由 / 治理）：阶段工作区的查阅层，默认收起 */
+/* 折叠层（字段路由）：阶段工作区的查阅层，默认收起 */
 /* 折叠头走 .mk-section__summary（shared.css） */
 
 /* 沙盘（深链次要入口）顶部条 */
@@ -913,7 +999,7 @@ html[data-theme='dark'] {
 
   /* 阶段选择 chips：mk-pill 暗色基调由全局原语承接，无页面私有限定 */
 
-  /* 折叠层（字段路由 / 治理） */
+  /* 折叠层（字段路由） */
   /* 折叠头基调由 .mk-section__summary--muted / :hover 提供（原 #afb1b6 即 --mk-muted 暗色值） */
 
   /* 沙盘顶部条返回按钮 */
@@ -938,7 +1024,7 @@ html[data-theme='dark'] {
    阶段头 + Skill 节点）。 */
 .orch-odg-scroll { align-items: stretch; }
 .orch-odg-scroll.is-panning,
-.orch-odg-scroll.is-panning .orch-odg-node { cursor: grabbing; }
+.orch-odg-scroll.is-panning .orch-agent { cursor: grabbing; }
 .orch-odg-canvas {
   position: relative; display: flex; align-items: stretch; gap: 100px;
   /* 2026-10-13 宽屏舒展：原「width: max-content + margin-inline: auto」在 4K 上五列只占
@@ -954,81 +1040,132 @@ html[data-theme='dark'] {
   flex: none; margin: auto;
   width: 100%;
 }
-/* 只保留水平居中：纵向 auto 边距会吃掉 stretch，列高回到内容高（等高列脚见下） */
 .orch-odg-canvas { margin: 0 auto; }
-.orch-odg-svg {
-  position: absolute; top: 0; left: 0; pointer-events: none; overflow: visible;
-  /* 覆盖 main.css 里 img/svg/video/canvas 的全局 max-width:100%（2026-10-21 用户「线的位置
-     不对 错位」的真因）：窄档画布容器只有 770px 宽，而连线 SVG 的语言宽是 1172（= 五列最小宽），
-     max-width 把整张 SVG 等比缩到 65.7% 并按 preserveAspectRatio 垂直居中 → 4 条线整体上移、
-     端点落在卡片之间的空白里。画布本来就靠滚动区承接溢出，SVG 不该被容器夹窄。 */
-  max-width: none;
+/* ===== 拓扑节点 / 连线 / 数据包（2026-12-02 重排）=====
+   主干三 Agent 横排；数据包挂在连线上；profile 以共享状态层横在主干下方；
+   simulation 收进右侧独立虚线栏（不再吊在右下角，避开中部大片空白）。
+   悬停任一对象只点亮直接收发对象，其余降 20%。 */
+.orch-topo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-rows: auto auto;
+  column-gap: 36px;
+  width: 100%;
+  max-width: 1480px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 4px 8px 20px;
 }
-/* 连线走图专用前景蓝（--mk-graph-blue-ink）：浅色档与 --mk-blue 同值 #2f6ae0，
-   深色档提亮成 #9db8f5——1.6px 细线压在深卡面上仍可辨（2026-11-11 深色对比度）。 */
-.orch-odg-edge { fill: none; stroke: var(--mk-graph-blue-ink, #2f6ae0); stroke-width: 1.6; opacity: 0.85; }
-.orch-odg-svg marker path { fill: var(--mk-graph-blue-ink, #2f6ae0); }
-/* 列宽地板必须显式：flex 项默认 min-width:auto 的内容地板会被列内长串顶开——2026-10-04
-   的注入实验里（当时列脚挂着 outs 字段名）五列被顶到 411–1066px、画布总宽 4457px，
-   1920 档只见 2/5 列。现在列内是 Skill 中文名 + 长 id，同样会撑内容地板。
-   固定地板 232px 后 flex-grow 才敢分富余宽度；不设 max-width——flex 只摊「可用」宽度，
-   天然不会超出容器（设上限反而在 4K 顶出横滚）。 */
-.orch-odg-col { flex: 1 1 232px; min-width: 232px; display: flex; flex-direction: column; gap: 8px; }
-.orch-odg-colhead {
-  display: flex; align-items: center; gap: 8px; padding: 8px 10px;
-  border: 1px solid var(--mk-line, #e6ebf4); border-radius: var(--mk-radius-lg, 10px);
-  background: var(--mk-surface-2, #eef2fa);
+.orch-topo__trunk { grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: 0; min-width: 0; }
+.orch-agent {
+  flex: 1 1 236px; min-width: 200px; max-width: 300px;
+  display: grid; gap: 2px; padding: 12px 14px; text-align: left;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-lg);
+  background: var(--mk-surface);
+  font: inherit; color: var(--mk-ink); cursor: pointer;
+  transition: opacity 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.orch-odg-no {
-  width: 20px; height: 20px; flex: none; display: grid; place-items: center;
-  border-radius: var(--mk-radius-sm, 6px);
-  background: color-mix(in srgb, var(--mk-blue, #2f6ae0) 10%, transparent);
-  color: var(--mk-accent-deep, #1f57cc);
-  font-size: var(--mk-fs-micro, 12px); font-weight: 700;
+.orch-agent:hover { border-color: var(--mk-blue); }
+.orch-agent.is-hot { border-color: var(--mk-blue); box-shadow: var(--mk-shadow-sm); }
+.orch-agent__role { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.orch-agent__id { font-size: var(--mk-fs-body); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orch-agent__name { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.orch-agent__meta { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-variant-numeric: tabular-nums; }
+.orch-agent__hint { margin-top: 2px; font-size: var(--mk-fs-micro); color: var(--mk-blue-text); }
+.orch-link {
+  position: relative; flex: 1 1 180px; min-width: 150px;
+  align-self: stretch; display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  padding: 26px 6px 6px;
 }
-/* 阶段头必须单行：1440/1080 档 196px 列宽下 agent id 会折成第二行（实测头高 39→59），
-   各列头高不一致 → 连线锚点高低不齐。名称固定、agent id 吃剩余宽度并省略（hover 看全量）。 */
-.orch-odg-colname {
-  font-weight: 700; font-size: var(--mk-fs-micro, 12px); color: var(--mk-ink);
-  flex: 0 0 auto; white-space: nowrap;
+.orch-link__line {
+  position: absolute; left: 6px; right: 6px; top: 34px; height: 0;
+  border-top: 2px solid var(--mk-line);
 }
-.orch-odg-agent {
-  margin-left: auto; font-size: var(--mk-fs-micro, 12px); color: var(--mk-faint);
-  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.orch-link__line::after {
+  content: ''; position: absolute; right: -2px; top: -5px;
+  border-left: 7px solid var(--mk-line);
+  border-top: 4px solid transparent; border-bottom: 4px solid transparent;
 }
-.orch-odg-body { display: flex; flex-direction: column; gap: 6px; }
-.orch-odg-node {
-  display: grid; gap: 1px; width: 100%; padding: 8px 10px; text-align: left;
-  border: 1px solid var(--mk-line, #e6ebf4); border-radius: var(--mk-radius-lg, 10px);
-  background: var(--mk-surface, #fff); cursor: pointer;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+.orch-link__packets { position: relative; z-index: 1; display: grid; gap: 5px; justify-items: center; margin-top: 24px; }
+.orch-packet {
+  display: inline-flex; align-items: center; gap: 5px; height: 24px; max-width: 100%;
+  padding: 0 8px; box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--hz) 30%, var(--mk-line));
+  border-left: 3px solid var(--hz);
+  border-radius: var(--mk-radius-sm);
+  background: color-mix(in srgb, var(--hz) 6%, var(--mk-surface));
+  font: inherit; cursor: pointer; white-space: nowrap;
 }
-.orch-odg-node:hover { border-color: var(--mk-blue, #2f6ae0); box-shadow: var(--mk-shadow-sm, 0 1px 3px rgba(15, 23, 42, 0.1)); }
-.orch-odg-idx { font-family: var(--mk-mono); font-size: var(--mk-fs-micro, 12px); color: var(--mk-faint); }
-/* 节点名允许折行（中文长名如「虚拟学习者教学回合模拟」会占两行）：列宽 196px 下不硬切，
-   也不撑破列地板；完整名称另有 skillNodeTitle 悬停。 */
-.orch-odg-nodename { font-size: var(--mk-fs-micro, 12px); font-weight: 600; color: var(--mk-blue-text, #1f57cc); overflow-wrap: anywhere; }
-/* 2026-11-11（困惑测试 #54）：节点可点，但静止态与纯展示卡同外观，靠误触才发现入口。
-   沿用字段旅程卡题的可点击语言（蓝字 = 可交互），悬停再给下划线。 */
-.orch-odg-node:hover .orch-odg-nodename { text-decoration: underline; }
-/* Skill id（英文名）：与中文显示名分行。允许折行而不是省略号——运营要照着这枚 id
-   去对 Skill 目录 / 执行日志，截断了反而对不上（长 id 如 virtual-learner-* 会占两行）。 */
-.orch-odg-slug {
-  font-family: var(--mk-mono);
-  font-size: var(--mk-fs-micro, 12px); color: var(--mk-faint);
-  overflow-wrap: anywhere;
+.orch-packet:hover { border-color: var(--hz); }
+.orch-packet__dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+.orch-packet__name { font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-ink); overflow: hidden; text-overflow: ellipsis; }
+.orch-packet__count { font-size: var(--mk-fs-micro); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
+/* 共享状态层：profile 居中挂在主干 path 下方，虚线横梁连到 teaching 中心。
+   主干 Agent 宽度随画布伸缩（200–300px），teaching 中心离右缘 ≈ 半张卡宽，
+   用 clamp 跟随，避免写死百分比后虚线落进卡片内部。 */
+.orch-topo__shared { grid-column: 1; grid-row: 2; position: relative; height: 148px; margin-top: 20px; transition: opacity 0.15s ease; }
+.orch-shared-rail {
+  position: absolute; top: 0; left: 50%; right: clamp(100px, 10.5%, 150px);
+  border-top: 2px dashed var(--mk-line);
 }
-/* 审核 #117：.orch-odg-nodemeta 规则随节点内重复 agentId 一起删（列头已承接，类无消费者） */
-/* 审核 #110：1440 档卡内可用宽约 1136px，而 5×232 + 4×100 = 1560 必横滚约 448px 才见第 4-5 列，
-   卡题「管线总览 · 五阶段字段血缘」的全貌在标准视野内不成立。1599 档收窄列宽与列间距
-   （5×196 + 4×48 + 24 ≈ 1196，接近卡宽；仍略超则保留少量内横滚）。1920 起沿用原全展开档。
-   必须放在 .orch-odg-col 基规则之后：同特异性下按源序后者胜，否则 flex-basis 被 232px 覆盖 */
-@media (max-width: 1599px) {
-  /* 画布级 min-width 随缩放改动撤（见上方注释），本档只收窄列间距与列地板 */
-  .orch-odg-canvas { gap: 48px; }
-  /* min 同步收窄（2026-10-13）：基规则的地板 232 会把本档的 flex-basis 架空，
-     列在 1280–1599 反而放不下仍要横滚；收窄后列按可用宽度摊（不溢出、不截断） */
-  .orch-odg-col { flex-basis: 196px; min-width: 196px; }
+.orch-shared-rail::before,
+.orch-shared-rail::after {
+  position: absolute; top: -9px; font-size: var(--mk-fs-micro); color: var(--mk-faint);
 }
+.orch-shared-rail::before { content: '◀'; left: -12px; }
+.orch-shared-rail::after { content: '▶'; right: -12px; }
+.orch-shared-conn {
+  position: absolute; top: -20px; height: 20px;
+  border-left: 2px dashed var(--mk-line);
+}
+.orch-shared-conn::before,
+.orch-shared-conn::after {
+  position: absolute; left: -5px; font-size: var(--mk-fs-micro); line-height: 1; color: var(--mk-faint);
+}
+.orch-shared-conn::before { content: '▲'; top: -9px; }
+.orch-shared-conn::after { content: '▼'; bottom: -9px; }
+.orch-shared-conn--path { left: 50%; }
+.orch-shared-conn--teaching { left: auto; right: clamp(100px, 10.5%, 150px); }
+.orch-agent--profile {
+  position: absolute; left: 50%; top: 36px; transform: translateX(-50%);
+  width: 300px; flex: none; border-style: dashed;
+}
+.orch-agent--profile::before {
+  content: ''; position: absolute; left: 50%; top: -36px; height: 36px;
+  border-left: 2px dashed var(--mk-line);
+}
+/* 外围仿真驱动层：右侧独立虚线栏，纵向贯穿主干与共享层；
+   卡内「外围驱动层 / 调用评测主干」自述定位。 */
+.orch-topo__sim {
+  grid-column: 2; grid-row: 1 / span 2;
+  position: relative;
+  display: flex; align-items: center; justify-content: center;
+  padding-left: 36px;
+  border-left: 2px dashed var(--mk-line);
+  transition: opacity 0.15s ease;
+}
+.orch-topo__sim::before {
+  content: '外围 · 独立链路';
+  position: absolute; top: 2px; left: 36px;
+  font-size: var(--mk-fs-micro); color: var(--mk-faint); letter-spacing: 0.02em;
+}
+.orch-agent--sim { width: 100%; max-width: 300px; flex: none; border-style: dashed; }
+/* 窄档（画布可视宽不足 1500）把仿真层收回主干下方右对齐，避免右侧栏挤扁主干 Agent */
+@media (max-width: 1500px) {
+  .orch-topo { grid-template-columns: minmax(0, 1fr); }
+  .orch-topo__sim {
+    grid-column: 1; grid-row: 3;
+    border-left: 0; padding-left: 0; padding-top: 10px;
+    justify-content: flex-end;
+  }
+  .orch-topo__sim::before { display: none; }
+}
+/* 聚光灯：无关对象退到 20%，被悬停对象及其直连边保持满亮 */
+.orch-topo.is-focus .orch-agent:not(.is-hot),
+.orch-topo.is-focus .orch-link:not(.is-hot),
+.orch-topo.is-focus .orch-topo__shared:not(.is-hot),
+.orch-topo.is-focus .orch-topo__sim:not(.is-hot) { opacity: 0.2; }
 </style>
 

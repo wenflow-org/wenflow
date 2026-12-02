@@ -113,7 +113,7 @@ export interface InvestigationIntent {
   errorCategory: string
   /** 执行日志时间范围快捷筛选（'' = 页面默认） */
   timeRange: string
-  /** 跳转执行日志后聚焦 Trace tab（openTrace/openSession 深链标志） */
+  /** 跳转执行日志后打开详情抽屉的调用时间线（openTrace/openSession 深链标志） */
   traceFocus: boolean
   /** 合并宿主页 tab 深链（people/sessions/messages/execution-logs 等页面内 tab），页面消费后清空 */
   tab: string
@@ -187,7 +187,7 @@ export function mergeStatusHeadline(input: { base: string; reasons: string[]; ha
   return `${head}（${reasons.join(' · ')}）`
 }
 
-/** 任意位置点 Trace → 执行日志页的 Trace tab（预填该链路） */
+/** 任意位置点 Trace → 执行日志页按该链路筛选，并打开详情抽屉的调用时间线 */
 export function openTrace(traceId: string) {
   intent.traceId = traceId
   intent.sessionId = ''
@@ -197,7 +197,7 @@ export function openTrace(traceId: string) {
   intent.scene = 'execution-logs'
 }
 
-/** 任意位置点会话 → 执行日志页的 Trace tab（优先会话分组视图） */
+/** 任意位置点会话 → 执行日志页按会话筛选，并打开详情抽屉的调用时间线 */
 export function openSession(sessionId: string) {
   intent.traceId = ''
   intent.sessionId = sessionId
@@ -236,11 +236,9 @@ export function intentQueryParams(scene: string): Record<string, string> {
   if (intent.timeRange) q.range = intent.timeRange
   /* 2026-11-11（困惑测试 #78）：从「最近调用」点进执行日志时只带内存里的 traceId，
      URL 是裸的 /admin/execution-logs——刷新或分享就丢定位。ExecLogs 已支持
-     ?trace=&session=&tab=trace 双向还原（FILTER_QUERY_KEYS / TraceWaterfall），
-     这里补上快照键；缺 tab=trace 会落回日志页签，故一并写。 */
+     ?trace=&session= 双向还原，这里补上快照键；到达后由 intent.traceFocus 打开抽屉时间线。 */
   if (intent.traceId) q.trace = intent.traceId
   if (intent.sessionId) q.session = intent.sessionId
-  if (intent.traceFocus || intent.traceId) q.tab = 'trace'
   return q
 }
 
@@ -383,8 +381,14 @@ export const overviewHealth = computed(() => {
    金额条（ExecLogs 成本 tab）与成本聚合卡（TokenCost）共用同一份筛选，
    修复「金额条硬编码 7 天、下方可切 30/90 天」的口径漂移；缓存 key 携带
    筛选参数，修复「切换时间窗 60s 内仍显示旧窗口数据」。 */
-export const tokenCostFilters = reactive({ days: 7 })
+export type TokenCostScope = 'all' | 'real' | 'virtual'
+
+/** 成本页账号口径（2026-12-02）：全部 / 仅真实用户（非虚拟）/ 仅仿真（虚拟学习者） */
+export const tokenCostFilters = reactive({
+  days: 7,
+  scope: 'all' as TokenCostScope,
+})
 
 export function tokenCostCacheKey(): string {
-  return `token-cost:${tokenCostFilters.days}`
+  return `token-cost:${tokenCostFilters.days}:${tokenCostFilters.scope}`
 }

@@ -88,6 +88,12 @@ function timeZoneOffsetMs(tz: string, at: Date): number {
   return asUtc - at.getTime();
 }
 
+/** 对外暴露「应用时区在该时刻的 UTC 偏移」：SQL 侧按本地日分组时用它替代服务器 localtime
+ *  （2026-12-02 成本趋势逐日金额）。默认时区 Asia/Shanghai 无 DST；跨 DST 的窗口取窗口起点偏移。 */
+export function appTimeZoneOffsetMs(at: Date = new Date()): number {
+  return timeZoneOffsetMs(appTimeZone, at);
+}
+
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** 非法日期（脏数据）→ 返回空串，调用方按"落不进任何桶"处理；**不抛错**（时区名非法才抛）。 */

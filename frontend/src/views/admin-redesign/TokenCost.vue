@@ -6,7 +6,22 @@
         <!-- 时间窗口（2026-10-16 用户走查「这个地方不应该这么设计」）：
              原为独立一张通栏描边筛选条——1300px 宽只放 337px 控件，读作一张空卡，
              且全站仅此一处用「自己的卡装筛选」。现已收进页头动作区；
-             数据视角开关于 2026-10-21 退役（成本统计全部账号，仿真花费也在总额里）。 -->
+             账号口径 2026-12-02 重新做成三档（全部 / 仅真实 / 仅仿真）：
+             仿真花费要能单独看，也要能和真实消耗合成总额。 -->
+        <!-- 账号口径（2026-12-02）：三档常驻分段，不藏进下拉——「谁在花钱」是第一决策维度。
+             仿真跑课花的是真钱，但必须能与真实用户消耗分开看。 -->
+        <div class="mk-seg tc-scope" role="group" aria-label="账号范围">
+          <button
+            v-for="o in scopeOptions"
+            :key="o.value"
+            type="button"
+            class="mk-seg__item"
+            :class="{ 'mk-seg__item--active': scope === o.value }"
+            :aria-pressed="scope === o.value"
+            :title="o.hint || o.label"
+            @click="setScope(o.value)"
+          >{{ o.label }}</button>
+        </div>
         <!-- 时间窗口（2026-10-16 收进页头；2026-10-27 用户「需要统一调整」：
              与执行日志同一控件——维度下拉，不再用一排常驻 chip） -->
         <MkPillSelect
@@ -14,7 +29,7 @@
           label="时间范围"
           aria-label="时间范围"
           :options="rangeOptions"
-          :active="days !== 30"
+          :active="days !== 7"
         />
         <span v-if="statsAt" class="mk-card__meta tc-stats-at">统计截至 {{ statsAt }}</span>
         <!-- 导出报表：当前窗口三张明细表合一个 CSV，客户端生成 -->
@@ -111,10 +126,8 @@
         />
       </AdminKpiStrip>
 
-      <!-- 趋势图（原型 renderCost 1773-1777：近 7 天成本趋势 · barchart + sub「单位：元」）。
-           数据源核查：/admin/token-cost/summary 的 trend 只有 {date,tokens,calls,failed}，**无分日金额**，
-           无法画「元」柱；故如实画 Token 单柱并在卡头写明单位（不假装是钱），同时淘汰原双柱的 failed
-           系列（失败数移入卡尾 note 与柱 title，不再与用量混读）。 -->
+      <!-- 趋势图（2026-12-02）：`summary.trend` 已带逐日 usd（按本地日 × model 计价），
+           卡头给「按 Token / 按成本 ($)」切换；失败数只进柱 title，不再与用量混读。 -->
       <section class="mk-card">
         <div class="mk-card__head">
           <!-- 卡头 = 标题 + 单位；右侧只留跨页跳转。
@@ -124,30 +137,42 @@
                就在哪根上得到答案，卡头不必替图表说话。 -->
           <div class="tc-card-head__main">
             <h3 class="mk-card__title">近 {{ days }} 天用量趋势</h3>
-            <!-- 窗口含起点整日，柱数 = 天数 + 1（后端按本地日聚合，2026-11-22 审计 P3 披露） -->
-            <span class="mk-card__meta" title="窗口含起点整日，柱数 = 天数 + 1（后端按本地日聚合）">单位：Token · 含窗口起点当日</span>
+            <span class="mk-card__meta">
+              {{ trendMetric === 'cost'
+                ? '单位：USD · 按模型单价估算'
+                : '单位：Token · 柱数 = 天数（含今天）' }}
+            </span>
           </div>
           <div class="tc-head-links">
+            <MkPillSelect
+              v-model="trendMetricSelect"
+              label="指标"
+              aria-label="趋势指标"
+              :options="trendMetricOptions"
+              :active="trendMetric !== 'tokens'"
+            />
             <button type="button" class="mk-link" @click="goExecLogs()">逐调用明细 →</button>
           </div>
         </div>
         <!-- 无逐日数据时给一句事实（逐日合计与 KPI 总 Token 同源，不再重复念） -->
         <p v-if="!trend.length" class="mk-card__note tc-card__note">近 {{ days }} 天暂无调用记录。</p>
         <!-- 趋势柱：走全 admin 统一图表语言 OvBars（2026-09-29 自 MkChart/ECharts 换入）。
-             2026-10-01 成本批：原 Token+failed 双柱改为单柱序列（金额缺失，单位=Token）。
-             2026-10-06 审核修复：此前写死 bar-width=44 且不传 labelEvery/showNums，
-             90 天时 90 列各带柱顶数字与日期标签互相压印（实测 70 对重叠、柱宽被压到 4.7px）。
-             按窗口收口：柱宽随列数收窄，>30 天隐藏柱顶数字、日期按 12 列稀显。 -->
+             2026-12-02：7 天档柱宽加到 64（原 36 读起来像细线）；柱数 = 天数（含今天），
+             >30 天隐藏柱顶数字、日期按 12 列稀显，避免标签互相压印。 -->
         <!-- 图表区内衬（审核 #130）：OvBars 原直挂 .mk-card 无左右内边距，柱带与「今日」高亮列
              贴到卡片圆角边缘（1px），与同卡卡头 16px / 下方明细表 14px 不同档；包一层与明细表同档内衬 -->
-        <div class="tc-trendbody">
+        <p v-if="trendMetric === 'cost' && trendCostAllUnknown" class="mk-card__note tc-card__note">
+          这个窗口的调用都还没有模型单价，无法按成本展示。
+          <button type="button" class="mk-link" @click="goModelConfig">去配置单价 →</button>
+        </p>
+        <div v-else class="tc-trendbody">
           <OvBars
             v-if="trend.length"
             :cols="trendCols"
-            :bar-width="days <= 7 ? 36 : days <= 30 ? 16 : 8"
+            :bar-width="days <= 7 ? 64 : days <= 30 ? 18 : 8"
             :show-nums="days <= 30"
             :label-every="days <= 7 ? 1 : days <= 30 ? 4 : 12"
-            :min-bars-height="150"
+            :min-bars-height="days <= 7 ? 168 : 150"
             :gridlines="4"
           />
         </div>
@@ -235,7 +260,7 @@
               <!-- 2026-11-11（困惑测试 #98）：本页不按账号类型过滤（2026-10-21 裁决「撤开关，
                    全部混在一起」），但范围原先只在导出 CSV 首行可见——照总览 R2 判例把
                    「含虚拟学习者」写回可见位；虚拟账号行头像转紫并标「虚拟学习者」。 -->
-              <span class="mk-card__meta">全部账号 · 含虚拟学习者</span>
+              <span class="mk-card__meta" :title="scopeHint">{{ scopeMeta }}</span>
               <!-- D13：中小用户此前不可见——加按 用户ID/昵称/邮箱 的服务端搜索（不改动 summary/趋势） -->
               <MkFilterSearch v-model="userQuery" placeholder="搜索用户 ID / 昵称 / 邮箱" />
               <!-- 2026-11-22 审计 P3：服务端 100 条封顶，命中满额时「匹配 100」会被读成
@@ -303,7 +328,12 @@ interface Summary {
     /* 成本桶（审核 #110：与 summary 同响应下发，不再单发一次请求；后端 totals 原样携带） */
     usd?: number | null; pricingKnown?: boolean; pricedCalls?: number; callsMissingPricing?: number
   }
-  trend: Array<{ date: string; tokens: number; calls: number; failed: number }>
+  trend: Array<{
+    date: string; tokens: number; calls: number; failed: number
+    /** 当日已定价金额（USD）；有调用但全部未定价为 null */
+    usd?: number | null
+    pricingKnown?: boolean
+  }>
 }
 
 // 筛选状态存于 store（与金额条同源）；此处以可写计算属性保持既有模板绑定
@@ -312,8 +342,24 @@ const days = computed({
   set: (v: number) => { tokenCostFilters.days = v }
 })
 
+type CostScope = 'all' | 'real' | 'virtual'
+/** 账号口径（2026-12-02）：三表与趋势共用一个口径，默认全部 */
+const scope = computed<CostScope>({
+  get: () => tokenCostFilters.scope ?? 'all',
+  set: (v: CostScope) => { tokenCostFilters.scope = v },
+})
+const scopeOptions: Array<{ value: CostScope; label: string; hint?: string }> = [
+  { value: 'all', label: '全部', hint: '虚拟学习者与真实账号的调用都计入' },
+  { value: 'real', label: '仅真实用户', hint: '非虚拟学习者账号（含测试 / 审计账号）' },
+  { value: 'virtual', label: '仅仿真', hint: '虚拟学习者账号发起的调用' },
+]
+function setScope(v: string) {
+  if (v === 'all' || v === 'real' || v === 'virtual') scope.value = v
+}
+
 /* 时间窗口 URL 化（2026-10-24）：此前窗口只存在 store，刷新/分享/返回都回默认 7 天；
-   执行日志转投过来的旧链接也带着筛选条件。只同步 days（三表共用），默认 7 不写 URL。 */
+   执行日志转投过来的旧链接也带着筛选条件。同步 days + scope（三表与趋势共用），
+   默认值（7 天 / 全部账号）不写 URL。 */
 const route = useRoute()
 const router = useRouter()
 const COST_DAYS = [7, 30, 90] as const
@@ -321,8 +367,13 @@ function readDaysFromQuery(v: unknown): number | null {
   const n = Number(v)
   return (COST_DAYS as readonly number[]).includes(n) ? n : null
 }
+function readScopeFromQuery(v: unknown): CostScope | null {
+  return v === 'real' || v === 'virtual' ? v : null
+}
 const qDays = readDaysFromQuery(route.query.days)
 if (qDays) days.value = qDays
+const qScope = readScopeFromQuery(route.query.scope)
+if (qScope) scope.value = qScope
 watch(
   () => route.query.days,
   (v) => {
@@ -330,10 +381,20 @@ watch(
     if (n && n !== days.value) days.value = n
   }
 )
-watch(days, (d) => {
+watch(
+  () => route.query.scope,
+  (v) => {
+    const n = readScopeFromQuery(v)
+    if (n && n !== scope.value) scope.value = n
+  }
+)
+/* 窗口 / 口径都写 URL（默认值不写），保证刷新、分享、返回后仍是同一读数。 */
+watch([days, scope], ([d, sc]) => {
   const q = { ...route.query }
   if (d === 7) delete q.days
   else q.days = String(d)
+  if (sc === 'all') delete q.scope
+  else q.scope = sc
   if (String(q.tab || '') === 'cost') delete q.tab
   void router.replace({ query: q })
 })
@@ -388,8 +449,9 @@ const byUserSource = ref('')
 
 /** by-user 参数装配：q 仅在有关键词时带出（避免空串污染后端过滤） */
 function fetchByUser() {
-  const params: { days?: number; limit?: number; q?: string } = {
+  const params: { days?: number; scope?: CostScope; limit?: number; q?: string } = {
     days: days.value,
+    scope: scope.value,
     limit: userFetchLimit,
   }
   const q = userQuery.value.trim()
@@ -436,9 +498,38 @@ const rangeSelect = computed<string>({
 
 const trend = computed(() => summary.value?.trend || [])
 const totalTokens = computed(() => summary.value?.totals.tokens || 0)
+/** 趋势指标（2026-12-02）：Token 是原始用量，成本是决策值；默认 Token，切换不重新请求。 */
+type TrendMetric = 'tokens' | 'cost'
+const trendMetric = ref<TrendMetric>('tokens')
+const trendMetricSelect = computed<string>({
+  get: () => trendMetric.value,
+  set: (v) => { trendMetric.value = v === 'cost' ? 'cost' : 'tokens' },
+})
+const trendMetricOptions = [
+  { value: 'tokens', label: '按 Token' },
+  { value: 'cost', label: '按成本 ($)' },
+]
 /* 空窗口判据：后端 getSummary 恒返回对象（totals 全 0），「!summary」整页空态不可达；
    以 calls === 0 判空，筛选项（时间窗/测试流量）切换后用户仍可换窗自救 */
 const summaryEmpty = computed(() => !!summary.value && summary.value.totals.calls === 0)
+/** 口径文案单源：卡头、导出、空态共用，避免同一页三种叫法 */
+const scopeLabel = computed(() =>
+  scope.value === 'real' ? '仅真实用户' : scope.value === 'virtual' ? '仅仿真' : '全部账号'
+)
+const scopeHint = computed(() =>
+  scope.value === 'real'
+    ? '仅统计非虚拟学习者账号（含测试 / 审计账号）的调用'
+    : scope.value === 'virtual'
+      ? '仅统计虚拟学习者账号发起的调用（仿真跑课）'
+      : '虚拟学习者与真实账号的调用都计入'
+)
+const scopeMeta = computed(() =>
+  scope.value === 'real'
+    ? '仅真实用户 · 不含虚拟学习者'
+    : scope.value === 'virtual'
+      ? '仅仿真 · 虚拟学习者账号'
+      : '全部账号 · 含虚拟学习者'
+)
 /* 2026-11-09 走查：表名叫「按 Skill 成本明细」，行序却是按调用次数——第 5 行金额高于第 4 行、
    却排在后面，且表头无任何排序指示。改为默认按成本降序，三个数值列表头可点切换（aria-sort 同步）。 */
 type SkillSortKey = 'calls' | 'tokens' | 'usd'
@@ -546,7 +637,7 @@ function exportCsv() {
   const costSharePct = (usd: number | null | undefined) =>
     skillCostTotal.value > 0 && typeof usd === 'number' ? ((usd / skillCostTotal.value) * 100).toFixed(1) : '—'
   const lines: string[] = [
-    `成本分析 · 近 ${days.value} 天 · 全部账号 · 导出于 ${new Date().toLocaleString('zh-CN', { hour12: false })}`,
+    `成本分析 · 近 ${days.value} 天 · ${scopeLabel.value} · 导出于 ${new Date().toLocaleString('zh-CN', { hour12: false })}`,
     '',
     '[按 Skill 成本明细]',
     'Skill,调用,Token,输入,输出,成本USD,Token占比%,成本占比%',
@@ -561,15 +652,15 @@ function exportCsv() {
     ...(byUserStale.value
       ? [`# 注：用户搜索失败，本段为默认 Top ${byUser.value.length} 榜（非搜索结果）`]
       : []),
-    '用户,邮箱,调用,失败,Token,成本USD,Token占比%',
+    '用户,邮箱,调用,Token,成本USD,Token占比%',
     ...byUser.value.map((r) =>
-      [esc(r.display), esc(r.email || ''), r.calls, r.failed, r.tokens,
+      [esc(r.display), esc(r.email || ''), r.calls, r.tokens,
         typeof r.usd === 'number' ? r.usd.toFixed(4) : '单价未配置', sharePct(r.tokens)].join(',')),
     '',
     '[模型用量排行]',
-    '模型,调用,失败,Token,成本USD,Token占比%',
+    '模型,调用,Token,成本USD,Token占比%',
     ...byModel.value.map((r) =>
-      [esc(r.display), r.calls, r.failed, r.tokens,
+      [esc(r.display), r.calls, r.tokens,
         typeof r.usd === 'number' ? r.usd.toFixed(4) : '单价未配置', sharePct(r.tokens)].join(',')),
   ]
   const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' })
@@ -664,7 +755,7 @@ const loadedKey = ref<string | null>(null)
     审核 #110：金额字段已并入 load() 的同一 summary 响应，原独立的 loadCostSummary/costSeq 删除。 */
 let loadSeq = 0
 
-watch([days], () => {
+watch([days, scope], () => {
   const key = tokenCostCacheKey()
   // 切窗：清旧窗口数据进骨架态（loading 由 load 置真）——保证 pills 高亮与卡片数值同一响应驱动
   if (loadedKey.value && loadedKey.value !== key) {
@@ -710,7 +801,7 @@ async function load(force = false) {
   clearSlowTimer()
   slowTimer = setTimeout(() => { slowLoad.value = true }, SLOW_LOAD_HINT_MS)
   try {
-    const params = { days: days.value }
+    const params = { days: days.value, scope: scope.value }
     const [sumRes, skillRes, userRes, modelRes] = await Promise.all([
       adminTokenCostApi.getSummary(params),
       adminTokenCostApi.getBySkill(params),
@@ -763,11 +854,13 @@ function dayLabel(date: string): string {
 }
 
 /* 趋势柱数据映射（OvBars 列式结构）：
-   单柱 Token（蓝）—— 原型为「近 7 天成本趋势 · 单位：元」，但接口 trend 无分日金额，
-   故不画金额/双柱系列；数值行给 Token，调用/失败数进 title 与卡尾 note。
-   2026-11-11（困惑测试 #100）：原注释称「与总览 trend7dCols 同构」，总览已无该趋势卡，
-   依据失效；本页趋势是唯一实现，不再声称同构。 */
-const trendMax = computed(() => Math.max(1, ...trend.value.map((d) => d.tokens)))
+   2026-12-02 起同一组 `trend` 可按 Token 或逐日 USD 渲染；数值行随指标切换，
+   成本口径未配价的天写「—」，零值走 OvBars 的「·」，调用/失败数始终进 title。 */
+const trendMetricValue = (d: Summary['trend'][number]): number => {
+  if (trendMetric.value === 'cost') return typeof d.usd === 'number' ? d.usd : 0
+  return d.tokens
+}
+const trendMax = computed(() => Math.max(1, ...trend.value.map((d) => trendMetricValue(d))))
 /* 2026-10-24：去掉 6% 最小柱高（极小值会被读成有量），零值归零；
    1% 仅保证非零值在像素取整后仍有一丝可见高度。 */
 const barPct = (v: number, max: number) => (v > 0 ? `${Math.max(Math.round((v / max) * 100), 1)}%` : '0%')
@@ -776,19 +869,38 @@ const todayKey = computed(() => {
   const p = (x: number) => String(x).padStart(2, '0')
   return `${n.getFullYear()}-${p(n.getMonth() + 1)}-${p(n.getDate())}`
 })
-const trendCols = computed(() => trend.value.map((d) => ({
-  key: d.date,
-  label: d.date === todayKey.value ? '今日' : dayLabel(d.date),
-  today: d.date === todayKey.value,
-  num: fmtTokens(d.tokens),
-  title: d.tokens > 0
-    ? `${d.date}：Token ${fmtTokens(d.tokens)} · ${d.calls.toLocaleString()} 次调用 · 失败 ${d.failed.toLocaleString()} 次`
-    /* 零值柱柱顶渲染「·」：说清它是「没有用量」而不是「有 0 条」（2026-11-03 从卡头图例移入） */
-    : `${d.date}：当天没有 Token 用量 · ${d.calls.toLocaleString()} 次调用 · 失败 ${d.failed.toLocaleString()} 次`,
-  bars: [
-    { pct: barPct(d.tokens, trendMax.value), tone: 'blue' as const },
-  ],
-})))
+/** 成本柱顶短标签：4 位小数在 7 列宽柱上会互相压印，图上取量级，精确值进 title */
+function trendCostNum(v: number | null | undefined): string {
+  if (v == null) return '—'
+  // 零值交给 OvBars 的「·」写法（'0' 是它的零值约定），不要排一排 $0 当噪声
+  if (v <= 0) return '0'
+  if (v < 0.01) return '<$0.01'
+  if (v < 1) return `$${v.toFixed(2)}`
+  if (v < 100) return `$${v.toFixed(1)}`
+  return `$${Math.round(v)}`
+}
+/** 全部有调用日都未配置单价：成本口径无法成图，给出配置入口而不是画一排「—」 */
+const trendCostAllUnknown = computed(() => {
+  if (trendMetric.value !== 'cost') return false
+  // 只看真正有调用的天：空白天是合法 $0，不应把「全未定价」的提示压掉
+  const activeDays = trend.value.filter((d) => d.calls > 0 || d.tokens > 0)
+  return activeDays.length > 0 && activeDays.every((d) => d.usd == null)
+})
+const trendCols = computed(() => trend.value.map((d) => {
+  const isCost = trendMetric.value === 'cost'
+  const num = isCost ? trendCostNum(d.usd) : fmtTokens(d.tokens)
+  const costText = d.usd == null ? '单价未配置' : `≈ $${formatUsd(d.usd)}`
+  return {
+    key: d.date,
+    label: d.date === todayKey.value ? '今日' : dayLabel(d.date),
+    today: d.date === todayKey.value,
+    num,
+    title: `${d.date}：Token ${fmtTokens(d.tokens)} · 成本 ${costText} · ${d.calls.toLocaleString()} 次调用 · 失败 ${d.failed.toLocaleString()} 次`,
+    bars: [
+      { pct: barPct(trendMetricValue(d), trendMax.value), tone: 'blue' as const },
+    ],
+  }
+}))
 </script>
 
 <style scoped>
@@ -800,6 +912,8 @@ const trendCols = computed(() => trend.value.map((d) => ({
    MkPageHead__actions 的 flex-wrap 自动折行；不再有独立的描边筛选条。 */
 /* 读数时刻：后端 5 分钟缓存，金额不是实时值 */
 .tc-stats-at { white-space: nowrap; }
+/* 账号口径分段：页头动作区里常驻三档，窄屏随 actions 折行 */
+.tc-scope { flex: none; }
 /* 未配置单价是可点动作（与「调用成本」卡同落点），徽章外观 + 手型 */
 .tc-unpriced { border: 0; font-family: inherit; cursor: pointer; }
 .tc-unpriced:hover { color: var(--mk-blue-text); }
@@ -984,7 +1098,10 @@ const trendCols = computed(() => trend.value.map((d) => ({
 .tc-st__cost--none { color: var(--mk-faint); font-weight: 600; }
 .tc-st__share {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px;
+  /* 2026-12-02：蓝条不再拉满剩余宽度（宽屏曾横跨半张卡）。
+     轨道最长 160px，百分比数字槽固定 44px，整组贴右与金额列对齐。 */
+  grid-template-columns: minmax(0, 160px) 44px;
+  justify-content: end;
   align-items: center;
   gap: 8px;
   /* 与左侧金额列的分隔 = 列间距 10 + 14 = 24px（同一诉求：金额文字不要贴着占比条） */

@@ -1,6 +1,7 @@
 import prisma from '../../config/database';
 import telemetryPrisma from '../../config/telemetry-database';
 import { Prisma } from '@prisma/client';
+import { appTimeZoneOffsetMs } from '../time/day-boundary';
 
 /**
  * Admin · Token 成本统计 DB 查询单点。
@@ -30,18 +31,27 @@ export interface WindowAggregate {
 }
 
 /**
- * 账号口径 SQL 片段：用 users 子查询而不是把 id 全量塞进 IN——
- * 管理端用户规模可达数千，`IN (数千 id)` 会触碰 SQLite 参数上限；
- * 子查询只扫 users 的布尔列，语义与 `realUserSet` 精确一致。
+ * 账号口径 → 用户 id 清单（从**主库** users 读，不把 users 子查询带进遥测库）：
+ * 遥测分库后 agent_call_logs / llm_execution_attempts 在独立库，跨库子查询不可用；
+ * 先在主库解析口径，再把 id 清单传进遥测查询。all 返回 null（不过滤）。
  */
-function scopeSql(scope: CostScope): Prisma.Sql {
-  if (scope === 'real') {
-    return Prisma.sql`AND userId IN (SELECT id FROM users WHERE isVirtualLearner = 0)`;
-  }
-  if (scope === 'virtual') {
-    return Prisma.sql`AND userId IN (SELECT id FROM users WHERE isVirtualLearner = 1)`;
-  }
-  return Prisma.empty;
+export async function listUserIdsByScope(scope: CostScope): Promise<string[] | null> {
+  if (scope === 'all') return null;
+  const rows = await prisma.users.findMany({
+    where: { isVirtualLearner: scope === 'virtual' },
+    select: { id: true },
+  });
+  return rows.map((r) => r.id);
+}
+
+/**
+ * 用户范围 SQL 片段：`null` = 不过滤；空数组 = 明确无匹配（AND 1=0），
+ * 不能退化成「不加条件」——那会把全部账号放回来。
+ */
+function userScopeSql(userIds: string[] | null): Prisma.Sql {
+  if (userIds === null) return Prisma.empty;
+  if (!userIds.length) return Prisma.sql`AND 1 = 0`;
+  return Prisma.sql`AND userId IN (${Prisma.join(userIds)})`;
 }
 
 /* 2026-11-11 口径对齐（管理台困惑测试 #97）：平台「失败」已统一为「没成功，含超时」
@@ -60,7 +70,7 @@ const toNum = (v: number | bigint | null | undefined): number => Number(v ?? 0);
 export async function aggregateWindow(
   fromMs: number,
   toMs: number | null,
-  scope: CostScope,
+  userIds: string[] | null,
 ): Promise<WindowAggregate> {
   const upper = toMs == null ? Prisma.empty : Prisma.sql`AND calledAt < ${toMs}`;
   const rows = await telemetryPrisma.$queryRaw<Array<{ calls: number | bigint; failed: number | bigint | null; tokens: number | bigint | null }>>(Prisma.sql`
@@ -68,7 +78,7 @@ export async function aggregateWindow(
            SUM(CASE WHEN success = 0 THEN 1 ELSE 0 END) AS failed,
            SUM(CASE WHEN executionLayer = 'api-gateway' AND tokensUsed > 0 THEN tokensUsed ELSE 0 END) AS tokens
     FROM agent_call_logs
-    WHERE calledAt >= ${fromMs} ${upper} ${scopeSql(scope)}
+    WHERE calledAt >= ${fromMs} ${upper} ${userScopeSql(userIds)}
   `);
   const r = rows[0];
   return { calls: toNum(r?.calls), failed: toNum(r?.failed), tokens: toNum(r?.tokens) };
@@ -93,7 +103,7 @@ export interface TokenGroupAggregate {
  */
 export async function aggregateTokenGroups(
   sinceMs: number,
-  scope: CostScope,
+  userIds: string[] | null,
 ): Promise<TokenGroupAggregate[]> {
   const rows = await telemetryPrisma.$queryRaw<Array<{
     skillId: string | null;
@@ -113,7 +123,7 @@ export async function aggregateTokenGroups(
            SUM(promptTokens) AS promptTokens,
            SUM(completionTokens) AS completionTokens
     FROM agent_call_logs
-    WHERE executionLayer = 'api-gateway' AND tokensUsed > 0 AND calledAt >= ${sinceMs} ${scopeSql(scope)}
+    WHERE executionLayer = 'api-gateway' AND tokensUsed > 0 AND calledAt >= ${sinceMs} ${userScopeSql(userIds)}
     GROUP BY skillId, userId, model
   `);
   return rows.map((r) => ({
@@ -143,22 +153,24 @@ export interface DailyTokenGroupAggregate {
 
 export async function aggregateDailyTokenGroups(
   sinceMs: number,
-  scope: CostScope,
+  userIds: string[] | null,
 ): Promise<DailyTokenGroupAggregate[]> {
-  const rows = await prisma.$queryRaw<Array<{
+  // 应用时区偏移（不用 SQLite localtime：那取服务器机器时区，与应用日界不是同一真理源）
+  const offsetMs = appTimeZoneOffsetMs(new Date(sinceMs));
+  const rows = await telemetryPrisma.$queryRaw<Array<{
     day: string;
     model: string | null;
     calls: number | bigint;
     promptTokens: number | bigint | null;
     completionTokens: number | bigint | null;
   }>>(Prisma.sql`
-    SELECT strftime('%Y-%m-%d', calledAt / 1000, 'unixepoch', 'localtime') AS day,
+    SELECT strftime('%Y-%m-%d', (calledAt + ${offsetMs}) / 1000, 'unixepoch') AS day,
            model,
            COUNT(*) AS calls,
            SUM(promptTokens) AS promptTokens,
            SUM(completionTokens) AS completionTokens
     FROM agent_call_logs
-    WHERE executionLayer = 'api-gateway' AND tokensUsed > 0 AND calledAt >= ${sinceMs} ${scopeSql(scope)}
+    WHERE executionLayer = 'api-gateway' AND tokensUsed > 0 AND calledAt >= ${sinceMs} ${userScopeSql(userIds)}
     GROUP BY day, model
   `);
   return rows.map((r) => ({
@@ -183,19 +195,20 @@ export interface DailyCachedAggregate {
  */
 export async function aggregateDailyCachedByModel(
   sinceMs: number,
-  scope: CostScope,
+  userIds: string[] | null,
 ): Promise<DailyCachedAggregate[]> {
   const sinceDate = new Date(sinceMs);
-  const rows = await prisma.$queryRaw<Array<{
+  const offsetMs = appTimeZoneOffsetMs(sinceDate);
+  const rows = await telemetryPrisma.$queryRaw<Array<{
     day: string;
     model: string | null;
     cachedTokens: number | bigint | null;
   }>>(Prisma.sql`
-    SELECT strftime('%Y-%m-%d', startedAt / 1000, 'unixepoch', 'localtime') AS day,
+    SELECT strftime('%Y-%m-%d', (startedAt + ${offsetMs}) / 1000, 'unixepoch') AS day,
            resolvedModel AS model,
            SUM(promptCacheHitTokens) AS cachedTokens
     FROM llm_execution_attempts
-    WHERE startedAt >= ${sinceDate} AND success = 1 AND promptCacheHitTokens > 0 ${scopeSql(scope)}
+    WHERE startedAt >= ${sinceDate} AND success = 1 AND promptCacheHitTokens > 0 ${userScopeSql(userIds)}
     GROUP BY day, resolvedModel
   `);
   return rows.map((r) => ({
@@ -225,7 +238,7 @@ export interface CachedTokenUserModelAggregate {
  */
 export async function aggregateCachedTokensByUserModel(
   sinceMs: number,
-  scope: CostScope,
+  userIds: string[] | null,
 ): Promise<CachedTokenUserModelAggregate[]> {
   const sinceDate = new Date(sinceMs);
   const rows = await telemetryPrisma.$queryRaw<Array<{
@@ -237,7 +250,7 @@ export async function aggregateCachedTokensByUserModel(
            resolvedModel AS model,
            SUM(promptCacheHitTokens) AS cachedTokens
     FROM llm_execution_attempts
-    WHERE startedAt >= ${sinceDate} AND success = 1 AND promptCacheHitTokens > 0 ${scopeSql(scope)}
+    WHERE startedAt >= ${sinceDate} AND success = 1 AND promptCacheHitTokens > 0 ${userScopeSql(userIds)}
     GROUP BY userId, resolvedModel
   `);
   return rows.map((r) => ({

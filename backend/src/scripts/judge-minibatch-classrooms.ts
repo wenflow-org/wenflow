@@ -49,6 +49,7 @@ const runRoot = path.resolve(backendRoot, arg('run-dir', path.join('.runtime', '
 const casesFilter = arg('cases').split(',').map(s => s.trim()).filter(Boolean);
 const force = process.argv.includes('--force');
 const concurrency = Math.max(1, Number(arg('concurrency', '2')) || 2);
+const judgeModel = (arg('judge-model') || process.env.EVAL_JUDGE_MODEL || '').trim() || undefined;
 const CONTENT_CLIP = Math.max(200, Number(arg('content-clip', '900')) || 900);
 const BOARD_CLIP = Math.max(100, Number(arg('board-clip', '700')) || 700);
 
@@ -271,7 +272,7 @@ async function judgeClassroom(job: ClassroomJob, ts: any, outDir: string): Promi
     userId: job.userId,
     sourceEntry: 'platform',
     callerAgent: 'classroom-judge',
-  }, () => executeClassroomQualityJudge(input as any));
+  }, () => executeClassroomQualityJudge(input as any, { judgeModel }));
 
   const record = {
     caseId: job.caseId,
@@ -279,6 +280,7 @@ async function judgeClassroom(job: ClassroomJob, ts: any, outDir: string): Promi
     teachingSessionId: ts.id,
     taskTitle: input.classroom.taskTitle,
     mode: ts.mode,
+    judgeModel: judgeModel ?? 'default',
     turnCount: transcript.length,
     boardPayloadTurns: transcript.filter(t => t.board || t.figure).length,
     boardSnapshotPresent: board.present,

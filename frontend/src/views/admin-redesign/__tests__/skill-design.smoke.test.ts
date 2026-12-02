@@ -279,27 +279,21 @@ describe('Skill 详情页·设计能力平铺冒烟', () => {
     wrapper.unmount();
   });
 
-  it('版本 tab = 单一入口：变体 / 核心文件 / Prompt 三段同卡分段切换', async () => {
+  it('版本 tab = 单一入口：只保留在线变体，核心文件 / Prompt 子 Tab 已删除', async () => {
     const { wrapper } = await mountPage();
     await tabButtons(wrapper).find((b) => b.text() === '版本与信息')!.trigger('click');
     await settle();
-    /* 2026-11-06 整合：三张同构表竖堆（页高 1020）收成一张卡 + 卡头分段。
-       默认「变体」段；核心文件与 Prompt 各自切换后渲染，回滚 / 对比生效版仍在各段内。 */
-    const versionsBloc = wrapper.findAll('.skd-bloc').find((b) => !!b.find('.mk-seg__item'));
+    /* 2026-12-02 用户走查：核心文件全文与 System Prompt 已在「指令与字段」只读呈现，
+       Prompt 版本历史也由核心文件版本覆盖；版本页签只保留在线变体 A/B。 */
+    const versionsBloc = wrapper.findAll('.skd-bloc').find((b) => !!b.find('.sdp-vers__body'));
     expect(versionsBloc, '版本页签应已渲染').toBeTruthy();
-    const segItems = versionsBloc!.findAll('.mk-seg__item').map((b) => b.text());
-    expect(segItems).toEqual(['变体', '核心文件', 'Prompt']);
-    // 默认段 = 变体（权重列 + 无基线时的明确空态；建对照臂依赖线上基线，mock 里没有）
+    expect(versionsBloc!.find('.mk-card__title').text()).toBe('在线版本与变体');
+    expect(versionsBloc!.findAll('.mk-seg__item')).toHaveLength(0);
+    // 只剩变体段（权重列 + 无基线时的明确空态；建对照臂依赖线上基线，mock 里没有）
     expect(versionsBloc!.text()).toContain('权重');
     expect(versionsBloc!.text()).toContain('该 skill 暂无线上生效版本');
-    // 切「核心文件」：版本表含回滚
-    await versionsBloc!.findAll('.mk-seg__item').find((b) => b.text() === '核心文件')!.trigger('click');
-    await settle();
-    expect(versionsBloc!.text()).toContain('回滚');
-    // 切「Prompt」：版本表含对比生效版
-    await versionsBloc!.findAll('.mk-seg__item').find((b) => b.text() === 'Prompt')!.trigger('click');
-    await settle();
-    expect(versionsBloc!.text()).toContain('对比生效版');
+    expect(versionsBloc!.text()).not.toContain('回滚');
+    expect(versionsBloc!.text()).not.toContain('对比生效版');
     wrapper.unmount();
   });
 

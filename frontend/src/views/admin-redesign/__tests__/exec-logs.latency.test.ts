@@ -120,6 +120,20 @@ describe('ExecLogs 耗时 P50/P99 口径（M-3）', () => {
     w.unmount();
   });
 
+  it('仅失败筛选下后端未带分位：回退仍统计全部已结束调用（含失败/超时），不置空', async () => {
+    liveLogStats.value = { total: 3, success: 0, timeout: 1, error: 2 };
+    liveLogsFiltered.value = [
+      { ...fakeSpan(0, 1200), status: 'err' },
+      { ...fakeSpan(1, 2400), status: 'err' },
+      { ...fakeSpan(2, 600), status: 'warn' },
+    ];
+    const w = await mountExec();
+    expect(kpiByLabel(w, '耗时 P50').find('.mk-kpi__num').text()).toContain('1.2s');
+    expect(kpiByLabel(w, '耗时 P99').find('.mk-kpi__num').text()).toContain('2.4s');
+    expect(kpiByLabel(w, '耗时 P50').attributes('title')).toContain('全部已结束调用');
+    w.unmount();
+  });
+
   it('stats 带字段但为 null（空窗）→ 不冒充读数，走样本估算披露', async () => {
     liveLogStats.value = {
       total: 0,

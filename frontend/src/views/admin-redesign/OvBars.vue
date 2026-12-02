@@ -28,6 +28,8 @@
       :title="c.title"
     >
       <div class="ovbars__bars">
+        <!-- 满高轨道槽：即使某天为 0/1，也留下 7 道整齐刻度，不再是一颗孤零零的矮钉子 -->
+        <span class="ovbars__track" :style="{ width: `${barWidth}px` }" aria-hidden="true"></span>
         <i
           v-for="(b, bi) in c.bars"
           :key="bi"
@@ -152,7 +154,7 @@ const colsSummary = computed(() => {
   position: absolute;
   left: 0;
   right: 0;
-  border-top: 1px dashed var(--mk-line);
+  border-top: 1px dashed color-mix(in srgb, var(--mk-line) 70%, transparent);
 }
 .ovbars__col {
   display: flex;
@@ -216,10 +218,25 @@ const colsSummary = computed(() => {
   inset: var(--ovbars-num-band) 0 0;
   pointer-events: none;
 }
-.ovbars__bar {
+/* 轨道槽：与柱同宽、满高、顶部轻圆角；浅灰底让「矮柱」仍有完整刻度可读 */
+.ovbars__track {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
   border-radius: var(--mk-radius-xs) var(--mk-radius-xs) 0 0;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--mk-blue) 72%, white), var(--mk-blue));
-  opacity: 0.85;
+  background: var(--mk-surface-3);
+}
+/* 历史日 = 克制的浅灰蓝；今日 / 悬停列 = 主蓝。颜色走变量，避免整列染底 */
+.ovbars__col--today { --ovbars-bar-bg: var(--mk-blue); }
+.ovbars__col:hover { --ovbars-bar-bg: var(--mk-blue); }
+.ovbars__col--today .ovbars__num { color: var(--mk-ink); }
+.ovbars__bar {
+  position: relative;
+  z-index: 1;
+  border-radius: var(--mk-radius-xs) var(--mk-radius-xs) 0 0;
+  background: var(--ovbars-bar-bg, color-mix(in srgb, var(--mk-blue) 55%, var(--mk-surface-3)));
 }
 .ovbars__bar--green { background: linear-gradient(180deg, color-mix(in srgb, var(--mk-green) 72%, white), var(--mk-green)); opacity: 1; }
 .ovbars__bar--amber { background: linear-gradient(180deg, color-mix(in srgb, var(--mk-amber) 72%, white), var(--mk-amber)); }

@@ -31,6 +31,13 @@
           <span v-if="query.trim()" class="dfg-meta dfg-hitnote" :class="{ 'dfg-hitnote--none': !queryHitCount }">
             {{ queryHitCount ? `${queryHitCount} 个字段命中` : '无匹配字段' }}
           </span>
+          <button
+            v-if="query.trim() && queryHitCount"
+            type="button"
+            class="mk-btn mk-btn--sm dfg-trace-btn"
+            title="按当前搜索命中的字段展开跨阶段血缘条"
+            @click="traceFromQuery"
+          >追踪命中</button>
         </div>
         <div class="dfg-toolbar__controls">
           <div class="dfg-search">
@@ -65,6 +72,24 @@
       <p class="dfg-caption">
         <strong>字段路由与流转</strong>
       </p>
+
+      <!-- 跨阶段血缘条（2026-12-02）：分组「踪」或搜索「追踪命中」后在画布上方展开，
+           按 handoff 声明展示 产出 → 转交 → 归一化 → 消费 / 读取。 -->
+      <section v-if="traceTarget" class="dfg-lineage" aria-label="跨阶段字段追踪">
+        <header class="dfg-lineage__head">
+          <strong>跨阶段追踪 · <span class="mono">{{ traceTarget.family }}</span></strong>
+          <span class="dfg-meta">{{ traceTarget.fieldIds.length }} 个字段 · 按 handoff 声明推导</span>
+          <button type="button" class="mk-btn mk-btn--sm" @click="traceTarget = null">收起</button>
+        </header>
+        <FieldLineageBar
+          :stage-id="traceTarget.stageId"
+          :field-ids="traceTarget.fieldIds"
+          :family="traceTarget.family"
+          :details="detailByStage"
+          :defs="orchDefs"
+          :stage-names="stageNames"
+        />
+      </section>
 
 
       <!-- 缩放视口 + 内容层（2026-10-13 用户：字段旅程也要支持缩放）：
@@ -107,7 +132,7 @@
                 :d="e.d"
                 fill="none"
                 :style="{ stroke: e.hue, opacity: e.op }"
-                :stroke-width="e.highlight ? 2.4 : 1.6"
+                :stroke-width="e.highlight ? 2.4 : e.quiet ? 1.2 : 1.6"
                 :class="{ 'is-hot': e.highlight }"
                 stroke-linecap="round"
               />
@@ -124,7 +149,7 @@
         <div class="dfg-cols">
         <div v-if="entryVisible.length" class="dfg-col dfg-col--up">
         <!-- ===== ① 入口交接（跨阶段输入） ===== -->
-        <section v-if="flow && entryVisible.length" data-card-key="__entry__" class="dfg-gate dfg-gate--entry" :class="{ 'is-flash': flashKey === '__entry__' }" :style="{ '--hz': toneOf(flow.entryFrom?.stageId || '').hue }">
+        <section v-if="flow && entryVisible.length" data-card-key="__entry__" class="dfg-gate dfg-gate--entry" :class="{ 'is-flash': flashKey === '__entry__' }" :style="{ '--hz': toneOf(flow.entryFrom?.stageId || '').hue }" @mouseenter="hoverCard = '__entry__'" @mouseleave="hoverCard = ''">
           <header class="dfg-gate__head">
             <span class="dfg-gate__icon">⇣</span>
             <div class="dfg-gate__title">
@@ -143,31 +168,24 @@
             <span class="dfg-gate__count">{{ entryVisible.length }} 字段</span>
             <button type="button" v-for="p in farPorts['__entry__'] || []" :key="p.dir + p.peer" class="dfg-step__port" @click="focusCard(p.peer)">{{ p.dir === 'out' ? '↳' : '来自' }} {{ p.peerLabel }}<b>{{ p.count }}</b></button>
           </header>
-          <div class="dfg-chips">
-            <button
-              v-for="c in entryShown"
-              :key="`e-${c.id}`"
-              type="button"
-              class="dfg-chip"
-              :class="chipClass(c, 'entry')"
-              :style="{ '--hz': c.hue }"
-              :data-chip-id="c.id"
-              data-chip-role="entry"
-              :title="chipTitle(c)"
-              @click="openField(c)"
-              @mouseenter="hoverChip = c.id"
-              @mouseleave="hoverChip = ''"
-            >
-              <i class="dfg-chip__dot" :style="{ background: c.hue }"></i>
-              <span class="dfg-chip__name mono">{{ c.short }}</span>
-              <span v-if="c.valueType" class="dfg-chip__type">{{ c.valueType }}</span>
-              <span v-if="c.accumulate" class="dfg-chip__flag dfg-chip__flag--accum" title="累积进学习者状态">累</span>
-            </button>
-            <!-- 折叠开关常显（审核 #99）：此前 v-if 只在折叠中渲染，展开后按钮消失 → 无法收起 -->
-            <button v-if="entryVisible.length > ENTRY_LIMIT" type="button" class="dfg-chip dfg-chip--more" @click="expandedEntry = !expandedEntry">
-              {{ expandedEntry ? '收起' : `+${entryVisible.length - ENTRY_LIMIT} 更多` }}
-            </button>
-          </div>
+          <!-- 默认按数据族折叠（2026-12-02）：组行承担「读到哪一族、多少字段」，
+               点开才出叶子；连线锚点取组行（见 renderEdges 的 group 回退） -->
+          <FlowChipGroups
+            :chips="entryVisible"
+            role="entry"
+            card-key="__entry__"
+            :chip-title="chipTitle"
+            :focus-id="focusId"
+            :related-ids="relatedIds"
+            :family-focus="familyFocus"
+            :hover-family="hoverFamily"
+            :hover-chip="hoverChip"
+            :hover-card="hoverCard" :drift-field-ids="driftFieldSet"
+            @open="openField"
+            @hover-chip="hoverChip = $event"
+            @hover-family="hoverFamily = $event"
+            @trace="traceFamily($event)"
+          />
         </section>
         </div><!-- /上游列 -->
 
@@ -175,7 +193,7 @@
         <div v-if="flowSteps.length" class="dfg-col dfg-col--main">
         <template v-for="step in flowSteps" :key="step.index">
           <!-- 桥接闸口（入口整装 / 分发） -->
-          <section v-if="step.kind === 'bridge-entry' && step.outputChips.length" :data-card-key="step.agentId" class="dfg-step dfg-step--gate" :class="{ 'is-flash': flashKey === step.agentId }" :style="{ '--hz': toneOf(flow!.stageId).hue }">
+          <section v-if="step.kind === 'bridge-entry' && step.outputChips.length" :data-card-key="step.agentId" class="dfg-step dfg-step--gate" :class="{ 'is-flash': flashKey === step.agentId }" :style="{ '--hz': toneOf(flow!.stageId).hue }" @mouseenter="hoverCard = step.agentId" @mouseleave="hoverCard = ''">
             <header class="dfg-step__head">
               <!-- 闸口也占一个步号（2026-11-02 评审）：桥接分发在 defSteps 里就是第 1 步，
                    原先这里画的是 ⇡ 图标，页面上可见编号从 2 起，与页头「N 步」对不上。
@@ -189,35 +207,29 @@
               <button type="button" v-for="p in farPorts[step.agentId] || []" :key="p.dir + p.peer" class="dfg-step__port" @click="focusCard(p.peer)">{{ p.dir === 'out' ? '↳' : '来自' }} {{ p.peerLabel }}<b>{{ p.count }}</b></button>
             </header>
             <div class="dfg-step__body">
-              <div class="dfg-chips" :data-gate-anchor="step.agentId">
-                <button
-                  v-for="c in stepShown(step, 'out')"
-                  :key="`g-${c.id}`"
-                  type="button"
-                  class="dfg-chip"
-                  :class="chipClass(c, 'gate')"
-                  :style="{ '--hz': c.hue }"
-                  :data-chip-id="c.id"
-                  data-chip-role="gate"
-                  :title="chipTitle(c)"
-                  @click="openField(c)"
-                  @mouseenter="hoverChip = c.id"
-                  @mouseleave="hoverChip = ''"
-                >
-                  <i class="dfg-chip__dot" :style="{ background: c.hue }"></i>
-                  <span class="dfg-chip__name mono">{{ c.short }}</span>
-                  <span v-if="c.internal" class="dfg-chip__flag" title="内部字段">内</span>
-                  <span v-if="c.handoffTargets.length" class="dfg-chip__to mono">{{ c.toTags.length ? c.toTags[0].label : c.handoffTargets[0] }}<template v-if="c.handoffTargets.length > 1"> +{{ c.handoffTargets.length - 1 }}</template></span>
-                </button>
-                <button v-if="stepOverflow(step, 'out')" type="button" class="dfg-chip dfg-chip--more" @click="toggleStep(step)">
-                  {{ expandedSteps.has(step.agentId) ? '收起' : `+${stepFolded(step, 'out')} 更多` }}
-                </button>
+              <div class="dfg-gate-anchor" :data-gate-anchor="step.agentId">
+                <FlowChipGroups
+                  :chips="step.outputChips"
+                  role="gate"
+                  :card-key="step.agentId"
+                  :chip-title="chipTitle"
+                  :focus-id="focusId"
+                  :related-ids="relatedIds"
+                  :family-focus="familyFocus"
+                  :hover-family="hoverFamily"
+                  :hover-chip="hoverChip"
+                  :hover-card="hoverCard" :drift-field-ids="driftFieldSet"
+                  @open="openField"
+                  @hover-chip="hoverChip = $event"
+                  @hover-family="hoverFamily = $event"
+                  @trace="traceFamily($event)"
+                />
               </div>
             </div>
           </section>
 
           <!-- 服务 / 跨阶段 / 无契约 Skill 步骤（无字段契约，如实展示） -->
-          <section v-else-if="step.kind === 'service' || step.kind === 'cross-agent' || step.kind === 'orphan'" :data-card-key="step.agentId" class="dfg-step dfg-step--bare" :class="{ 'is-unresolved': step.unresolved, 'is-orphan': step.kind === 'orphan', 'is-flash': flashKey === step.agentId }">
+          <section v-else-if="step.kind === 'service' || step.kind === 'cross-agent' || step.kind === 'orphan'" :data-card-key="step.agentId" class="dfg-step dfg-step--bare" :class="{ 'is-unresolved': step.unresolved, 'is-orphan': step.kind === 'orphan', 'is-flash': flashKey === step.agentId }" @mouseenter="hoverCard = step.agentId" @mouseleave="hoverCard = ''">
             <header class="dfg-step__head">
               <span class="dfg-step__idx">{{ step.index }}</span>
               <strong class="dfg-step__name">{{ step.name }}</strong>
@@ -245,7 +257,7 @@
           </section>
 
           <!-- Skill 步骤卡 -->
-          <section v-else :data-card-key="step.agentId" class="dfg-step" :class="{ 'has-inputs': step.inputChips.length, 'is-flash': flashKey === step.agentId }" :style="{ '--hz': stepHue(step) }">
+          <section v-else :data-card-key="step.agentId" class="dfg-step" :class="{ 'has-inputs': step.inputChips.length, 'is-flash': flashKey === step.agentId }" :style="{ '--hz': stepHue(step) }" @mouseenter="hoverCard = step.agentId" @mouseleave="hoverCard = ''">
             <header class="dfg-step__head">
               <span class="dfg-step__idx">{{ step.index }}</span>
               <!-- 卡题即「打开该 Skill 详情」：旅程里看到某步未解析/异常，入口必须和总览节点同一落点 -->
@@ -271,76 +283,44 @@
               <div v-if="step.inputChips.length" class="dfg-step__rows">
                 <div class="dfg-step__row">
                   <span class="dfg-step__rowlabel">流入</span>
-                  <div class="dfg-chips">
-                    <button
-                      v-for="c in stepShown(step, 'in')"
-                      :key="`in-${c.id}`"
-                      type="button"
-                      class="dfg-chip dfg-chip--in"
-                      :class="chipClass(c, 'in')"
-                      :style="{ '--hz': c.hue }"
-                      :data-chip-id="c.id"
-                      data-chip-role="in"
-                      :title="`${chipTitle(c)}\n来源：${c.agentId}`"
-                      @click="openField(c)"
-                      @mouseenter="hoverChip = c.id"
-                      @mouseleave="hoverChip = ''"
-                    >
-                      <i class="dfg-chip__dot" :style="{ background: c.hue }"></i>
-                      <span class="dfg-chip__name mono">{{ c.short }}</span>
-                      <span v-if="c.internal" class="dfg-chip__flag" title="内部字段">内</span>
-                      <span v-if="c.accumulate" class="dfg-chip__flag dfg-chip__flag--accum" title="累积进学习者状态">累</span>
-                    </button>
-                    <button v-if="stepOverflow(step, 'in')" type="button" class="dfg-chip dfg-chip--more" @click="toggleStep(step)">
-                      {{ expandedSteps.has(step.agentId) ? '收起' : `+${stepFolded(step, 'in')} 更多` }}
-                    </button>
-                  </div>
+                  <FlowChipGroups
+                    :chips="step.inputChips"
+                    role="in"
+                    :card-key="step.agentId"
+                    :chip-title="chipTitle"
+                    :focus-id="focusId"
+                    :related-ids="relatedIds"
+                    :family-focus="familyFocus"
+                    :hover-family="hoverFamily"
+                    :hover-chip="hoverChip"
+                    :hover-card="hoverCard" :drift-field-ids="driftFieldSet"
+                    @open="openField"
+                    @hover-chip="hoverChip = $event"
+                    @hover-family="hoverFamily = $event"
+                    @trace="traceFamily($event)"
+                  />
                 </div>
               </div>
               <!-- 产出 -->
               <div v-if="step.outputChips.length" class="dfg-step__rows">
                 <div class="dfg-step__row">
                   <span class="dfg-step__rowlabel">产出</span>
-                  <div class="dfg-chips">
-                    <button
-                      v-for="c in stepShown(step, 'out')"
-                      :key="`out-${c.id}`"
-                      type="button"
-                      class="dfg-chip"
-                      :class="chipClass(c, 'out')"
-                      :style="{ '--hz': c.hue }"
-                      :data-chip-id="c.id"
-                      data-chip-role="out"
-                      :title="chipTitle(c)"
-                      @click="openField(c)"
-                      @mouseenter="hoverChip = c.id"
-                      @mouseleave="hoverChip = ''"
-                    >
-                      <i class="dfg-chip__dot" :style="{ background: c.hue }"></i>
-                      <span class="dfg-chip__name mono">{{ c.short }}</span>
-                      <span v-if="c.internal" class="dfg-chip__flag" title="内部字段">内</span>
-                      <span v-if="c.accumulate" class="dfg-chip__flag dfg-chip__flag--accum" title="累积进学习者状态">累</span>
-                      <template v-if="c.toTags.length">
-                        <span
-                          v-for="t in c.toTags.slice(0, 2)"
-                          :key="t.target"
-                          class="dfg-chip__to mono"
-                          :class="{ 'dfg-chip__to--stage': t.kind === 'stage' }"
-                          :title="t.kind === 'stage' ? `移交到下一阶段：${t.label}` : `汇入本阶段出口（${t.label}），随跨阶段移交进入下游`"
-                        >→ {{ t.label }}</span>
-                        <!-- 多于两个去向时给余量（2026-11-02 评审后补）：原实现 slice(0,2) 静默丢掉其余去向，
-                             一个字段交给 3 个目标时读者会以为只交了 2 个 -->
-                        <span
-                          v-if="c.toTags.length > 2"
-                          class="dfg-chip__to dfg-chip__to--more mono"
-                          :title="`去向：${c.toTags.map((t) => t.label).join('、')}`"
-                        >+{{ c.toTags.length - 2 }}</span>
-                      </template>
-                    </button>
-                    <button v-if="stepOverflow(step, 'out')" type="button" class="dfg-chip dfg-chip--more" @click="toggleStep(step)">
-                      {{ expandedSteps.has(step.agentId) ? '收起' : `+${stepFolded(step, 'out')} 更多` }}
-                    </button>
-                  </div>
+                  <FlowChipGroups
+                    :chips="step.outputChips"
+                    role="out"
+                    :card-key="step.agentId"
+                    :chip-title="chipTitle"
+                    :focus-id="focusId"
+                    :related-ids="relatedIds"
+                    :family-focus="familyFocus"
+                    :hover-family="hoverFamily"
+                    :hover-chip="hoverChip"
+                    :hover-card="hoverCard" :drift-field-ids="driftFieldSet"
+                    @open="openField"
+                    @hover-chip="hoverChip = $event"
+                    @hover-family="hoverFamily = $event"
+                    @trace="traceFamily($event)"
+                  />
                 </div>
               </div>
             </div>
@@ -350,7 +330,7 @@
 
         <!-- ===== ② 出口移交（跨阶段输出） ===== -->
         <div v-if="flow && flow.exit.length" class="dfg-col dfg-col--down">
-        <section v-if="flow && flow.exit.length" data-card-key="__exit__" class="dfg-gate dfg-gate--exit" :class="{ 'is-flash': flashKey === '__exit__' }" :style="{ '--hz': toneOf(flow.exitTo?.stageId || flow.stageId).hue }">
+        <section v-if="flow && flow.exit.length" data-card-key="__exit__" class="dfg-gate dfg-gate--exit" :class="{ 'is-flash': flashKey === '__exit__' }" :style="{ '--hz': toneOf(flow.exitTo?.stageId || flow.stageId).hue }" @mouseenter="hoverCard = '__exit__'" @mouseleave="hoverCard = ''">
           <header class="dfg-gate__head">
             <span class="dfg-gate__icon">⇢</span>
             <div class="dfg-gate__title">
@@ -366,32 +346,22 @@
             <span class="dfg-gate__count">{{ flow.exit.length }} 字段</span>
             <button type="button" v-for="p in farPorts['__exit__'] || []" :key="p.dir + p.peer" class="dfg-step__port" @click="focusCard(p.peer)">来自 {{ p.peerLabel }}<b>{{ p.count }}</b></button>
           </header>
-          <div class="dfg-chips">
-            <button
-              v-for="c in exitShown"
-              :key="`x-${c.id}`"
-              type="button"
-              class="dfg-chip"
-              :class="chipClass(c, 'exit')"
-              :style="{ '--hz': c.hue }"
-              :data-chip-id="c.id"
-              data-chip-role="exit"
-              :title="chipTitle(c)"
-              @click="openField(c)"
-              @mouseenter="hoverChip = c.id"
-              @mouseleave="hoverChip = ''"
-            >
-              <i class="dfg-chip__dot" :style="{ background: c.hue }"></i>
-              <span class="dfg-chip__name mono">{{ c.short }}</span>
-              <span v-if="c.valueType" class="dfg-chip__type">{{ c.valueType }}</span>
-              <span v-if="c.internal" class="dfg-chip__flag" title="内部字段">内</span>
-              <span v-if="c.accumulate" class="dfg-chip__flag dfg-chip__flag--accum" title="累积进学习者状态">累</span>
-            </button>
-            <!-- 折叠开关常显（审核 #99）：此前 v-if 只在折叠中渲染，展开后按钮消失 → 无法收起 -->
-            <button v-if="(flow?.exit.length || 0) > ENTRY_LIMIT" type="button" class="dfg-chip dfg-chip--more" @click="expandedExit = !expandedExit">
-              {{ expandedExit ? '收起' : `+${(flow?.exit.length || 0) - ENTRY_LIMIT} 更多` }}
-            </button>
-          </div>
+          <FlowChipGroups
+            :chips="flow.exit"
+            role="exit"
+            card-key="__exit__"
+            :chip-title="chipTitle"
+            :focus-id="focusId"
+            :related-ids="relatedIds"
+            :family-focus="familyFocus"
+            :hover-family="hoverFamily"
+            :hover-chip="hoverChip"
+            :hover-card="hoverCard" :drift-field-ids="driftFieldSet"
+            @open="openField"
+            @hover-chip="hoverChip = $event"
+            @hover-family="hoverFamily = $event"
+            @trace="traceFamily($event)"
+          />
         </section>
         </div><!-- /下游列 -->
         </div><!-- /三段并列 -->
@@ -452,6 +422,7 @@
               <span class="mk-badge" :class="`mk-badge--lock-${selected.lockLevel}`">{{ lockLabel(selected.lockLevel) }}</span>
               <span v-if="selected.internal" class="mk-badge dfg-badge--internal">内部字段</span>
               <span v-if="selected.accumulate" class="mk-badge dfg-badge--accum">累积进学习者状态</span>
+              <span v-if="driftFieldSet.has(selected.fieldId)" class="mk-badge mk-badge--warn" title="编排文件 / 契约声明与数据库登记不一致，见健康中心 field-routing / field-routing-contract">声明漂移</span>
             </div>
 
             <!-- 事实清单（原型 dl.kv：96px 标签列不画线，值可嵌徽标；dfg- 保留字段着色块） -->
@@ -490,6 +461,19 @@
                 <strong>{{ selected.notes }}</strong>
               </div>
             </div>
+
+            <!-- 跨阶段追踪（2026-12-02）：字段级血缘，先于阶段内数据旅程 -->
+            <section class="dfg-section">
+              <header class="mk-section__head"><h4>跨阶段追踪</h4></header>
+              <FieldLineageBar
+                :stage-id="active"
+                :field-ids="[selected.fieldId]"
+                :family="selected.family"
+                :details="detailByStage"
+                :defs="orchDefs"
+                :stage-names="stageNames"
+              />
+            </section>
 
             <!-- 数据旅程：裸分组改走区块文法（原型 section = 区块头 + 内容，不再自绘虚线框） -->
             <section class="dfg-section">
@@ -531,16 +515,20 @@ import { toast } from '@/utils/toast'
 import { resolveVisualScale } from '@/utils/zoom'
 import { ensureLiveTopologyRaw } from './live'
 import {
-  buildStageFlow, familyHue, type FlowChip, type FlowStep, type StageFlow, type DefStepLike,
+  buildStageFlow, familyHue, familyOf, type FlowChip, type FlowStep, type StageFlow, type DefStepLike,
   STAGE_ORDER, STAGE_LABELS, conditionText, loopText,
 } from './dataFlow'
 import type { StageDetailLike } from './fieldFlowLayout'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
+import FlowChipGroups from './FlowChipGroups.vue'
+import FieldLineageBar from './FieldLineageBar.vue'
 import { AGENT_TONES, openSubPage } from './store'
 
 /* ================= props / emits（与 FieldFlowGraph 同接口，Orchestrator 无缝替换） ================= */
-const props = defineProps<{ stage: string }>()
+const props = defineProps<{ stage: string; focusFamily?: string; driftFields?: string[] }>()
+/** 声明漂移字段（编排文件 ↔ DB 不一致）：画布芯片/分组挂琥珀「漂」标记 */
+const driftFieldSet = computed(() => new Set(props.driftFields || []))
 const emit = defineEmits<{ changed: []; stage: [string] }>()
 
 /* 文案单源（R6 复读单源化）：工具步骤卡与 Skill 步骤卡的「未解析」悬停释共用一份 */
@@ -563,12 +551,18 @@ const showHidden = ref(false)
 const edgeFaded = ref(true) // 默认淡化连线（悬停/聚焦点亮）；关 = 不画步间连线（端口徽标仍可用）
 const query = ref('')
 const selected = ref<FlowChip | null>(null)
+/** 跨阶段血缘条：分组「踪」/ 搜索「追踪命中」后展开；stageId = 当前画布阶段（用于找字段产出方） */
+const traceTarget = ref<{ stageId: string; family: string; fieldIds: string[] } | null>(null)
 
-/** 旅程聚焦：悬停 / 搜索 / 数据族高亮（同字段链 + 同族字段不压暗） */
+/** 旅程聚焦：悬停 / 搜索 / 数据族高亮（同字段链 + 同族字段不压暗）
+    hoverCard = 悬停某张 Agent 卡：只点亮与它直接收发的连线与字段组 */
 const hoverChip = ref('')
 const hoverFamily = ref('')
+const hoverCard = ref('')
 const familyFocus = ref('')
-const focusKey = computed(() => query.value.trim() || hoverChip.value || familyFocus.value)
+const focusKey = computed(() => query.value.trim() || hoverChip.value || hoverFamily.value || hoverCard.value || familyFocus.value)
+/* 总览边上的数据包点击后带进来的数据族：进入本页即聚焦该族（同一族跨卡高亮，见 familyFocus） */
+watch(() => props.focusFamily, (f) => { if (f) familyFocus.value = f }, { immediate: true })
 
 /* ================= 数据加载 ================= */
 async function load() {
@@ -627,7 +621,7 @@ async function load() {
     loading.value = false
   }
 }
-watch(() => props.stage, () => { selected.value = null; void load() }, { immediate: true })
+watch(() => props.stage, () => { selected.value = null; traceTarget.value = null; void load() }, { immediate: true })
 
 /* ================= 组装（flow 重算由 computed 驱动，保存后 +1 触发刷新） ================= */
 const flowKey = ref(0)
@@ -660,6 +654,7 @@ function switchStage(id: string) {
   query.value = ''
   focusId.value = ''
   selected.value = null
+  traceTarget.value = null
 }
 
 /** Skill 步骤卡头 → 该 Skill 详情二级页：与总览节点同一落点（skill: 前缀剥掉） */
@@ -723,53 +718,17 @@ const semanticVars: Record<string, string> = {
 }
 
 /* ================= 可见性与折叠 ================= */
-/** 步骤卡 + 可见芯片副本（flowSteps 元素类型；模板 / 折叠 / 轨道线共用） */
-type WalkStep = FlowStep & {
-  inputChips: FlowChip[]
-  outputChips: FlowChip[]
-  chips: FlowChip[]
-}
 function visibleChips(chips: FlowChip[]) {
   /* 2026-11-11（困惑测试 #56）：原实现保留「有移交或累积」的隐藏字段，勾选框只会增加芯片，
      对现网数据近乎零差异。现按 render 严格收窄：未勾选 = 不显示隐藏字段，勾选 = 全显示。
-     字段旅程的完整性由产出卡上的芯片与「+M 更多」表达，不靠把内部字段强行铺满。 */
+     字段旅程的完整性由分组行与展开后的叶子芯片表达，不靠把内部字段强行铺满。 */
   return showHidden.value ? chips : chips.filter((c) => c.render !== 'hidden')
 }
-const ENTRY_LIMIT = 8
-const OUTPUT_LIMIT = 8
-const INPUT_LIMIT = 6
-/* 入口/出口折叠状态各自独立（审核 #99）：此前两处共用 expandedEntry，点任一处会同时展开另一处 */
-const expandedEntry = ref(false)
-const expandedExit = ref(false)
-const expandedSteps = ref<Set<string>>(new Set())
-function toggleStep(step: WalkStep) {
-  const next = new Set(expandedSteps.value)
-  if (next.has(step.agentId)) next.delete(step.agentId)
-  else next.add(step.agentId)
-  expandedSteps.value = next
-}
-/** 卡内输入/输出截断：展开返回全量，否则保留前 N + 「+M 更多」 */
-function stepShown(step: WalkStep, which: 'in' | 'out') {
-  const chips = which === 'in' ? step.inputChips : step.outputChips
-  if (expandedSteps.value.has(step.agentId)) return chips
-  return chips.slice(0, which === 'in' ? INPUT_LIMIT : OUTPUT_LIMIT)
-}
-function stepFolded(step: WalkStep, which: 'in' | 'out') {
-  if (expandedSteps.value.has(step.agentId)) return 0
-  const chips = which === 'in' ? step.inputChips : step.outputChips
-  return Math.max(0, chips.length - (which === 'in' ? INPUT_LIMIT : OUTPUT_LIMIT))
-}
-/** 是否超过折叠阈值（与展开态无关）：折叠开关的显示条件，保证展开后按钮仍在、可收起（审核 #99） */
-function stepOverflow(step: WalkStep, which: 'in' | 'out') {
-  const chips = which === 'in' ? step.inputChips : step.outputChips
-  return chips.length > (which === 'in' ? INPUT_LIMIT : OUTPUT_LIMIT)
-}
 
+/* 分组折叠状态在 FlowChipGroups 内部维护（每张卡独立）；父组件只负责可见字段过滤与连线锚点 */
 const entryVisible = computed(() => visibleChips(flow.value?.entry || []))
-const entryShown = computed(() => (expandedEntry.value ? entryVisible.value : entryVisible.value.slice(0, ENTRY_LIMIT)))
-const exitShown = computed(() => (expandedExit.value ? flow.value?.exit || [] : (flow.value?.exit || []).slice(0, ENTRY_LIMIT)))
 
-/* ================= 步骤卡芯片（过滤 + 折叠后） ================= */
+/* ================= 步骤卡芯片（过滤后） ================= */
 
 /** 步骤 + 可见芯片副本（模板直接使用；filter 与折叠状态驱动轨道线重算） */
 const flowSteps = computed(() => {
@@ -802,30 +761,14 @@ function relatedOf(c: FlowChip | null): Set<string> {
   return set
 }
 const relatedIds = computed(() => {
-  if (familyFocus.value) return new Set<string>()
+  /* 数据族 / 卡片级聚光灯下不按单字段收窄：高亮范围由 familyFocus / hoverFamily / hoverCard 表达 */
+  if (familyFocus.value || hoverFamily.value || hoverCard.value) return new Set<string>()
   const c = flowSteps.value.flatMap((s) => [...s.inputChips, ...s.outputChips]).find((x) => x.id === focusId.value)
     || entryVisible.value.find((x) => x.id === focusId.value)
     || flow.value?.exit.find((x) => x.id === focusId.value)
     || null
   return relatedOf(c)
 })
-function chipClass(c: FlowChip, role: string) {
-  const focused = focusId.value && focusId.value === c.id
-  const sameField = focusId.value && relatedIds.value.has(c.id)
-  const famHit = familyFocus.value && c.family === familyFocus.value
-  const hoverHit = hoverChip.value && hoverChip.value === c.id
-  return {
-    'is-family': famHit,
-    'is-focused': focused || hoverHit,
-    'is-related': sameField || famHit || hoverHit,
-    'is-dimmed': (!!focusId.value && !sameField && !focused)
-      || (!!familyFocus.value && !famHit)
-      || (!!hoverChip.value && hoverChip.value !== c.id && !sameField),
-    'is-inner': role === 'in',
-    'is-exit': role === 'exit',
-    'is-entry': role === 'entry',
-  }
-}
 function chipMatchesQuery(c: FlowChip, q: string): boolean {
   return c.fieldId.toLowerCase().includes(q) ||
     c.family.toLowerCase().includes(q) ||
@@ -844,17 +787,8 @@ function onQueryInput() {
   if (!q) { focusId.value = ''; return }
   const all = flowSteps.value.flatMap((s) => [...s.inputChips, ...s.outputChips])
   const hit = all.find((c) => chipMatchesQuery(c, q))
-  if (hit) {
-    focusId.value = hit.id
-    const step = flowSteps.value.find((s) => [...s.inputChips, ...s.outputChips].some((x) => x.id === hit.id))
-    if (step) {
-      const next = new Set(expandedSteps.value)
-      next.add(step.agentId)
-      expandedSteps.value = next
-    }
-  } else {
-    focusId.value = ''
-  }
+  /* 命中字段所在分组由 FlowChipGroups 监听 focusId 自动展开，父组件不再维护展开集合 */
+  focusId.value = hit ? hit.id : ''
 }
 function clearQuery() {
   query.value = ''
@@ -863,6 +797,36 @@ function clearQuery() {
 function toggleFamily(name: string) {
   familyFocus.value = familyFocus.value === name ? '' : name
   focusId.value = ''
+}
+
+/* ================= 跨阶段追踪（字段血缘） ================= */
+/** 当前阶段可见的全部芯片（入口 / 步骤输入产出 / 出口）：按族或搜索命中收集字段 */
+function currentChips(): FlowChip[] {
+  return [
+    ...entryVisible.value,
+    ...flowSteps.value.flatMap((s) => [...s.inputChips, ...s.outputChips]),
+    ...(flow.value?.exit || []),
+  ]
+}
+/** 分组行「踪」：该数据族在当前阶段可见字段的跨阶段链路 */
+function traceFamily(family: string) {
+  const fieldIds = [...new Set(currentChips().filter((c) => c.family === family).map((c) => c.fieldId))]
+  if (!fieldIds.length) return
+  traceTarget.value = { stageId: active.value, family, fieldIds }
+}
+/** 搜索命中后追踪：查询可能命中字段/族/Skill/描述，取命中的字段集合（最多 12 个） */
+function traceFromQuery() {
+  const q = query.value.trim().toLowerCase()
+  if (!q) return
+  const hits = currentChips().filter((c) => chipMatchesQuery(c, q))
+  if (!hits.length) return
+  const fieldIds = [...new Set(hits.map((c) => c.fieldId))].slice(0, 12)
+  const families = [...new Set(hits.map((c) => c.family))]
+  traceTarget.value = {
+    stageId: active.value,
+    family: families.length === 1 ? families[0] : `${families.length} 个数据族`,
+    fieldIds,
+  }
 }
 
 /* ================= 轨道线（SVG：实测 DOM 位置，Bus 总线端口路由） ================= */
@@ -985,6 +949,8 @@ function onDfgClickCapture(e: MouseEvent) {
     dotOp: number
     highlight: boolean
     dimmed: boolean
+    /** 组级锚点（折叠分组）：默认走浅灰静默线，展开后才回到族色叶子线 */
+    quiet: boolean
     mode: EdgeMode
     fieldId: string
     from: string
@@ -998,6 +964,8 @@ const nodeRects = ref(new Map<string, DOMRect>())
 // 槽位 → 所属卡片 key；卡片 key → 管道局部矩形（端口总线锚点用）
 let slotCard = new Map<string, string>()
 let cardRects = new Map<string, DOMRect>()
+/** 折叠分组的组头矩形：key = `group|<cardKey>|<role>|<family>`，叶子未渲染时连线回退到组行 */
+let groupRects = new Map<string, DOMRect>()
 
 function measure(attempt = 0) {
   const root = pipeRef.value
@@ -1049,9 +1017,14 @@ function measure(attempt = 0) {
     const card = el.closest<HTMLElement>('[data-card-key]')
     if (card) slotMap.set(id, card.getAttribute('data-card-key') || '')
   }
+  const groupMap = new Map<string, DOMRect>()
+  for (const el of root.querySelectorAll<HTMLElement>('[data-group-key]')) {
+    groupMap.set(`group|${el.getAttribute('data-group-key') || ''}`, rect(el.getBoundingClientRect()))
+  }
   nodeRects.value = map
   slotCard = slotMap
   cardRects = cardMap
+  groupRects = groupMap
   renderEdges()
 }
 
@@ -1070,6 +1043,42 @@ const edgeSet = computed(() => {
   return f.edges.filter((e) => visibleFields.has(e.fieldId))
 })
 
+/* 折叠分组后叶子芯片不在 DOM 里，连线要用「芯片 → 所属卡片」映射回退到组头锚点。
+   out/in 分开记：同一芯片既可能是 A 的产出、又是 B 的输入，卡片不同。 */
+const chipOutCard = computed(() => {
+  const m = new Map<string, string>()
+  for (const s of flowSteps.value) for (const c of s.outputChips) if (!m.has(c.id)) m.set(c.id, s.agentId)
+  return m
+})
+const chipInCard = computed(() => {
+  const m = new Map<string, string>()
+  for (const s of flowSteps.value) for (const c of s.inputChips) if (!m.has(c.id)) m.set(c.id, s.agentId)
+  return m
+})
+const chipAgent = computed(() => {
+  const m = new Map<string, string>()
+  for (const s of flowSteps.value) for (const c of [...s.inputChips, ...s.outputChips]) m.set(c.id, c.agentId)
+  for (const c of entryVisible.value) m.set(c.id, c.agentId)
+  for (const c of flow.value?.exit || []) m.set(c.id, c.agentId)
+  return m
+})
+/** 卡片级聚光灯：判断某条边的任一端是否落在悬停卡片里 */
+const chipCardHit = computed(() => {
+  const m = new Map<string, Set<string>>()
+  const add = (id: string, card: string) => {
+    const set = m.get(id) || new Set<string>()
+    set.add(card)
+    m.set(id, set)
+  }
+  for (const s of flowSteps.value) {
+    for (const c of s.outputChips) add(c.id, s.agentId)
+    for (const c of s.inputChips) add(c.id, s.agentId)
+  }
+  for (const c of entryVisible.value) add(c.id, '__entry__')
+  for (const c of flow.value?.exit || []) add(c.id, '__exit__')
+  return m
+})
+
 /** 长程端口徽标：跨多卡不画线 → 卡头显示「↳ N 下游 / N 上游」，点击滚动聚焦 */
 const farPorts = ref<Record<string, Array<{ dir: 'out' | 'in'; count: number; peer: string; peerLabel: string }>>>({})
 const flashKey = ref('')
@@ -1085,7 +1094,9 @@ function cardLabelOf(key: string) {
 
 function renderEdges() {
   const f = flow.value
-  if (!f || !nodeRects.value.size) return
+  /* 折叠分组后叶子芯片可能一个都没渲染（默认态只剩组头），nodeRects 为空；
+     此时组级连线仍然成立，不能按「没有芯片」提前退出。 */
+  if (!f || (!nodeRects.value.size && !groupRects.size)) return
   // 走廊：所有卡同宽同右缘，busX 在卡片右缘与管道右缘之间（lane 分散防叠）
   const outs: EdgeGeom[] = []
   const farAgg = new Map<string, Map<string, 'out' | 'in'>>()
@@ -1105,20 +1116,50 @@ function renderEdges() {
     return best || null
   }
   let lane = 0
+  /** 组级连线去重：折叠后同族多个字段共享一对组锚点，只画一根 */
+  const seenGroupPairs = new Set<string>()
   for (const e of edgeSet.value) {
-    const fromSlot = e.kind === 'entry' ? `${e.from}|entry` : `${e.from}|out`
-    let dstSlot = `${e.to}|in`
-    let dstChip = rectOf('in', e.to)
-    if (!dstChip && e.kind === 'internal') { dstSlot = `gate|${e.to}`; dstChip = rectOf('gate', e.to) }
-    if (e.kind === 'exit') { dstSlot = `${e.to}|exit`; dstChip = rectOf('exit', e.to) }
-    if (e.kind === 'entry') { dstSlot = `gate|${f.agentId}`; dstChip = nodeRects.value.get(dstSlot) }
-    const srcChip = rectOf(e.kind === 'entry' ? 'entry' : 'out', e.from)
-    if (!srcChip || !dstChip) continue
-    const srcCardKey = slotCard.get(fromSlot)
-    const dstCardKey = slotCard.get(dstSlot)
-    const srcCard = srcCardKey ? cardRects.get(srcCardKey) : undefined
-    const dstCard = dstCardKey ? cardRects.get(dstCardKey) : undefined
+    const family = familyOf(e.fieldId)
+    const srcRole: 'entry' | 'out' = e.kind === 'entry' ? 'entry' : 'out'
+    let dstRole: 'in' | 'gate' | 'exit' = e.kind === 'exit' ? 'exit' : 'in'
+    const srcCardKey = srcRole === 'entry'
+      ? '__entry__'
+      : (chipOutCard.value.get(e.from) || chipAgent.value.get(e.from) || '')
+    let dstCardKey = dstRole === 'exit'
+      ? '__exit__'
+      : (e.kind === 'internal' && e.toAgent
+        ? e.toAgent
+        : (chipInCard.value.get(e.to) || chipAgent.value.get(e.to) || ''))
+    if (e.kind === 'entry') { dstRole = 'gate'; dstCardKey = f.agentId }
+
+    /* 叶子芯片可能因分组折叠不在 DOM 里：回退到同卡、同角色、同数据族的组头。
+       两条锚点统一返回 rect + 稳定 key（组级连线按 key 去重）。 */
+    const anchorOf = (role: 'entry' | 'out' | 'in' | 'gate' | 'exit', chipId: string, cardKey: string) => {
+      const chip = rectOf(role, chipId)
+      if (chip) return { rect: chip, key: `chip|${role}|${chipId}`, group: false }
+      const group = groupRects.get(`group|${cardKey}|${role}|${family}`)
+      return group ? { rect: group, key: `group|${cardKey}|${role}|${family}`, group: true } : null
+    }
+    const src = anchorOf(srcRole, e.from, srcCardKey)
+    let dst = anchorOf(dstRole, e.to, dstCardKey)
+    // 内部边：输入叶子/组都没命中时，回退到闸口卡（桥接分发字段在闸口里）
+    if (!dst && e.kind === 'internal') {
+      dstRole = 'gate'
+      dstCardKey = chipAgent.value.get(e.to) || dstCardKey
+      dst = anchorOf('gate', e.to, dstCardKey)
+    }
+    if (!src || !dst) continue
+    const srcCard = cardRects.get(srcCardKey)
+    const dstCard = cardRects.get(dstCardKey)
     if (!srcCard || !dstCard) continue
+    const quiet = src.group || dst.group
+    if (quiet) {
+      const pair = `${src.key}→${dst.key}`
+      if (seenGroupPairs.has(pair)) continue
+      seenGroupPairs.add(pair)
+    }
+    const srcChip = src.rect
+    const dstChip = dst.rect
     /* 锚点与走线按「两卡是不是同一列」分派（2026-10-13 三段并列后新增）：
        - 同列（本阶段列内部的步骤间/闸口→步骤）：源右缘 → 列右走廊竖走 → 目标右缘（原 Bus 折线）
        - 跨列（上游→本阶段 / 本阶段→下游）：源右缘 → 目标左缘的水平三次贝塞尔（与总览画布同一语汇）。
@@ -1131,9 +1172,14 @@ function renderEdges() {
     /* 源的锚点也贴回字段：同一行里排在最右的那枚芯片的右缘 +3。
        整卡取卡片右缘时，宽卡（同一行并排两三枚芯片）的点会落在离字段很远的空白里，
        同样读成「没连上」。只取行内最右芯片，横线才不会从同排其它芯片身上穿过去；
-       同列仍走右侧走廊，锚点保持卡片右缘（busX 依赖它，挪进来会插进卡内）。 */
-    const rowRight = sameCol ? null : rowRightOf(srcCardKey!, srcChip.top + srcChip.height / 2)
-    const x1 = rowRight ? Math.min(srcCard.right, rowRight + 3) : srcCard.right
+       同列仍走右侧走廊，锚点保持卡片右缘（busX 依赖它，挪进来会插进卡内）。
+       组级锚点本身已是一行，不再按行内芯片取右缘。 */
+    const rowRight = sameCol || src.group ? null : rowRightOf(srcCardKey, srcChip.top + srcChip.height / 2)
+    /* 跨列的组级线从组行右缘出发（而不是卡片右缘），线才像从「数据包」长出来；
+       同列仍走右侧走廊，锚点保持卡片右缘。 */
+    const x1 = !sameCol && src.group
+      ? Math.min(srcCard.right, srcChip.right + 3)
+      : rowRight ? Math.min(srcCard.right, rowRight + 3) : srcCard.right
     /* 跨列箭头落在目标芯片的左缘，而不是卡片边界：卡片内边距 20–30px，锚在边界上箭头
        就悬在留白里，看着像没连到字段（2026-11-10 用户「位置对不上」）。
        同列走右侧走廊，本来就贴着卡片右缘进出，仍以卡片右缘为锚——改到芯片会在卡内横穿
@@ -1141,25 +1187,33 @@ function renderEdges() {
     const x2 = dstAnchorLeft ? dstChip.left - 3 : dstCard.right
     const y2 = clamp(dstChip.top + dstChip.height / 2, dstCard.top + 4, dstCard.bottom - 4)
     const linked = relatedIds.value.has(e.from) && relatedIds.value.has(e.to)
+    const cardHit = !!hoverCard.value && (
+      (chipCardHit.value.get(e.from)?.has(hoverCard.value) ?? false)
+      || (chipCardHit.value.get(e.to)?.has(hoverCard.value) ?? false)
+    )
+    const famHover = (hoverFamily.value && family === hoverFamily.value)
+      || (familyFocus.value && family === familyFocus.value)
     const highlight = linked
+      || cardHit
       || (!!hoverChip.value && hoverChip.value === e.from)
-      || (!!familyFocus.value && e.fieldId.startsWith(`${familyFocus.value}.`))
-    const dimmed = (!!focusId.value || !!familyFocus.value || !!hoverChip.value) && !linked
+      || !!famHover
+    const dimmed = (!!focusId.value || !!familyFocus.value || !!hoverChip.value || !!hoverFamily.value || !!hoverCard.value)
+      && !linked && !cardHit && !famHover && hoverChip.value !== e.from
     const spanY = Math.abs(y2 - y1)
     /* far 只对同列成立：跨列边线是横向贝塞尔（永远贴着走廊横向走，不沿卡片栈竖排），
        不该被「纵向跨度大」降级成端口徽标——那是把「交给下游」这条主线藏起来。 */
     const mode: EdgeMode = sameCol && spanY > FAR_SPAN ? 'far' : 'near'
-    /* 静态连线是这个页面的主体（字段从哪来到哪去），不能淡到看不见：
-       原 0.22 / 1.2px 在浅色底上几乎断成虚影（2026-11-10 用户「箭头几乎不可见」）。 */
-    const baseOp = edgeFaded.value ? 0.55 : 0
+    /* 折叠态默认是「静默底线」：组级连线走浅灰、细一点（#e2e8f0 系 token），
+       悬停/搜索时才点亮成族色并加粗、带流动虚线。叶子展开后的单字段线保留族色。 */
+    const baseOp = edgeFaded.value ? (quiet ? 0.9 : 0.55) : 0
     const op = highlight ? 0.95 : dimmed ? 0.12 : baseOp
-    const dotOp = highlight ? 0.95 : dimmed ? 0.15 : edgeFaded.value ? 0.75 : 0.35
+    const dotOp = highlight ? 0.95 : dimmed ? 0.15 : edgeFaded.value ? (quiet ? 0.9 : 0.75) : 0.35
     if (mode === 'far') {
       // 不画线：登记端口徽标（双向：源卡「下游」，目标卡「上游」）
-      if (!farAgg.has(srcCardKey!)) farAgg.set(srcCardKey!, new Map())
-      farAgg.get(srcCardKey!)!.set(dstCardKey!, 'out')
-      if (!farAgg.has(dstCardKey!)) farAgg.set(dstCardKey!, new Map())
-      farAgg.get(dstCardKey!)!.set(srcCardKey!, 'in')
+      if (!farAgg.has(srcCardKey)) farAgg.set(srcCardKey, new Map())
+      farAgg.get(srcCardKey)!.set(dstCardKey, 'out')
+      if (!farAgg.has(dstCardKey)) farAgg.set(dstCardKey, new Map())
+      farAgg.get(dstCardKey)!.set(srcCardKey, 'in')
       continue
     }
     let d: string
@@ -1207,7 +1261,7 @@ function renderEdges() {
     }
     outs.push({
       d,
-      hue: e.hue,
+      hue: quiet && !highlight ? 'var(--dfg-edge-quiet)' : e.hue,
       x1, y1, x2, y2,
       arrow: dstAnchorLeft
         ? `M ${x2 - 7} ${y2 - 4.2} L ${x2} ${y2} L ${x2 - 7} ${y2 + 4.2} Z`
@@ -1216,6 +1270,7 @@ function renderEdges() {
       dotOp,
       highlight,
       dimmed,
+      quiet,
       mode,
       fieldId: e.fieldId, from: e.from, to: e.to,
     })
@@ -1291,9 +1346,8 @@ watch(flowSteps, scheduleMeasure, { deep: true })
 watch(edgeSet, scheduleMeasure)
 watch(showHidden, scheduleMeasure)
 watch(focusId, scheduleMeasure)
-watch(expandedEntry, scheduleMeasure)
-watch(expandedExit, scheduleMeasure)
-watch(expandedSteps, scheduleMeasure, { deep: true })
+watch(hoverFamily, () => { if (nodeRects.value.size || groupRects.size) renderEdges() })
+watch(hoverCard, () => { if (nodeRects.value.size || groupRects.size) renderEdges() })
 watch(() => flow.value?.stageId, scheduleMeasure)
 /* 缩放变化：内容层宽度与整套坐标基准都变（measure 里有 ÷zoom），必须重测；
    先 sampleDfgBaseW 是兜底——视口滚动条随缩放出现/消失会改 clientWidth */
@@ -1302,9 +1356,9 @@ watch(dfgZoom, () => {
   scheduleMeasure()
 })
 // hover / 数据族聚焦只影响边的高亮态（无需重测 DOM），轻量重算几何
-watch(hoverChip, () => { if (nodeRects.value.size) renderEdges() })
-watch(familyFocus, () => { if (nodeRects.value.size) renderEdges() })
-watch(edgeFaded, () => { if (nodeRects.value.size) renderEdges() })
+watch(hoverChip, () => { if (nodeRects.value.size || groupRects.size) renderEdges() })
+watch(familyFocus, () => { if (nodeRects.value.size || groupRects.size) renderEdges() })
+watch(edgeFaded, () => { if (nodeRects.value.size || groupRects.size) renderEdges() })
 
 /* ================= 抽屉 ================= */
 /** 字段芯片的悬停信息：**双层结构**（2026-10-14 用户：兼顾业务与技术查验）——
@@ -1325,6 +1379,7 @@ function chipTitle(c: FlowChip) {
   if (c.handoffTargets.length) lines.push(`移交: ${c.handoffTargets.join(', ')}`)
   if (c.pathInRawOutput) lines.push(`抽取路径: ${c.pathInRawOutput}`)
   if (c.persistKey && c.persistKey !== c.fieldId) lines.push(`存储字段名: ${c.persistKey}`)
+  if (driftFieldSet.value.has(c.fieldId)) lines.push('声明漂移: 编排文件 / 契约声明与数据库登记不一致，见健康中心')
   return lines.join('\n')
 }
 
@@ -1472,6 +1527,8 @@ function stepHue(step: FlowStep): string {
   --dfg-hue-teaching: var(--mk-graph-blue-ink);
   --dfg-hue-profile: var(--mk-amber);
   --dfg-hue-simulation: var(--mk-graph-accent-purple-ink);
+  /* 折叠分组的静默底线：浅灰轨道色（走 --mk-line，暗色档自动提亮） */
+  --dfg-edge-quiet: var(--mk-line);
 }
 .dfg-frame {
   border: 1px solid var(--mk-line);
@@ -1484,9 +1541,10 @@ function stepHue(step: FlowStep): string {
   display: flex;
   flex-direction: column;
 }
-/* frame 内吸顶元素：工具条 / 图性质说明，不参与高度压缩 */
+/* frame 内吸顶元素：工具条 / 图性质说明 / 跨阶段血缘条，不参与高度压缩 */
 .dfg-toolbar,
-.dfg-caption { flex: none; }
+.dfg-caption,
+.dfg-lineage { flex: none; }
 .dfg-toolbar {
   display: flex;
   align-items: center;
@@ -1539,6 +1597,23 @@ function stepHue(step: FlowStep): string {
 }
 .dfg-caption strong { color: var(--mk-muted); font-weight: 800; }
 
+/* 跨阶段血缘条：画布上方一条横向带，不抢画布高度（内容可换行） */
+.dfg-lineage {
+  display: grid;
+  gap: 8px;
+  padding: 9px 14px 10px;
+  background: var(--mk-graph-canvas-2);
+  border-bottom: 1px solid var(--mk-line);
+}
+.dfg-lineage__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.dfg-lineage__head strong { font-size: var(--mk-fs-micro); color: var(--mk-ink); }
+.dfg-lineage__head .mk-btn { margin-left: auto; }
+
 /* 流水线画布（2026-10-13 拆成两层：视口 + 内容层，见模板注释）：
    视口 = 滚动 + 满宽 + 画布底；内容层 = 网格排版 + zoom（缩放）。 */
 .dfg-view {
@@ -1559,11 +1634,10 @@ function stepHue(step: FlowStep): string {
   scrollbar-gutter: stable;
   overflow: auto; /* 放大后两轴都要能滚（原先 overflow-x: hidden，因为 100% 时内容不超栏宽） */
   cursor: grab;
-  /* 内容整体居中（2026-10-13 用户：默认以左上角为原点，希望整体视觉居中）：
-     视口改 flex，内容层 .dfg-pipe 用 margin:auto 吃两侧/上下余量——
-     margin:auto 同时解决两件事：① 余量存在时居中；② 内容超出视口时 auto 边距塌成 0、
-     回到左上角起点，滚动条能从第一格开始滚（在**滚动容器**上用 justify-content:center
-     做不到后者，会把开头裁掉）。 */
+  /* 内容横向居中、纵向贴顶（2026-12-02 分组折叠后画布变矮）：
+     原先 margin:auto 会同时吃上下余量，29 字段收成 6 行后整块卡悬在画面正中、
+     上下各空一大片，读成「白板中央漂着两张卡」。横向仍居中；纵向从工具条下沿开始，
+     内容超高时 auto 边距照旧塌成 0，滚动从第一格开始。 */
   display: flex;
 }
 .dfg-view.is-panning, .dfg-view.is-panning * { cursor: grabbing; }
@@ -1573,9 +1647,9 @@ function stepHue(step: FlowStep): string {
   /* 三段并列的排布在 .dfg-cols；本层只管内边距 + 定位（SVG/量测都以本层为基准） */
   transition: opacity 0.15s ease;
   /* flex:none 必给：视口已是 flex，默认 flex-shrink:1 会为塞进视口而压缩内容层，
-     放大（zoom>1）就压不出滚动条、缩没；margin:auto 见 .dfg-view 上的注释 */
+     放大（zoom>1）就压不出滚动条、缩没 */
   flex: none;
-  margin: auto;
+  margin: 0 auto;
 }
 /* 三段并列：上游 | 本阶段 | 下游（2026-10-13 用户：核心是让运营可视化看到配合关系）。
    列间距 96 = 连线走廊（同列 Bus 与跨列贝塞尔都走这里，busX 最远到卡右缘 +40）。
@@ -1670,7 +1744,7 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
   flex-shrink: 0; font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-muted);
   background: var(--mk-graph-badge-bg); padding: 2px 9px; border-radius: var(--mk-radius-xs); font-variant-numeric: tabular-nums;
 }
-.dfg-gate .dfg-chips { margin-top: 9px; }
+.dfg-gate .dfg-groups { margin-top: 9px; }
 
 /* 步骤卡 */
 .dfg-step {
@@ -1764,60 +1838,12 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
   font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-faint); letter-spacing: 0.04em;
   }
 
-/* 字段卡 */
-.dfg-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
-.dfg-chip {
-  display: inline-flex; align-items: center; gap: 6px;
-  height: 28px; max-width: 100%;
-  padding: 0 9px 0 7px;
-  box-sizing: border-box;
-  border: 1px solid color-mix(in srgb, var(--hz) 32%, var(--mk-line));
-  border-left: 3px solid var(--hz);
-  border-radius: var(--mk-radius-sm);
-  background: var(--mk-graph-node-bg);
-  font: inherit; color: var(--mk-ink); text-align: left;
-  cursor: pointer;
-  transition: border-color 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease, filter 0.12s ease;
-}
-.dfg-chip:hover { border-color: var(--hz); }
-.dfg-chip--in { background: color-mix(in srgb, var(--hz) 5%, var(--mk-graph-inset)); }
-.dfg-chip--more {
-  border-style: dashed; border-color: var(--mk-line); border-left-width: 3px;
-  background: var(--mk-graph-node-bg); color: var(--mk-blue-text); font-weight: 700;
-}
-.dfg-chip--more:hover { border-color: var(--mk-blue); background: var(--mk-blue-bg); }
-.dfg-chip.is-dimmed { opacity: 0.3; filter: saturate(0.35); }
-.dfg-chip.is-related { opacity: 1; filter: none; }
-.dfg-chip.is-focused {
-  border-color: var(--hz);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--hz) 24%, transparent);
-  z-index: 4;
-}
-.dfg-chip__dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
-.dfg-chip__name {
-  font-size: var(--mk-fs-micro); font-weight: 700;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.dfg-chip__type {
-  flex-shrink: 0; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-faint);
-  background: var(--mk-graph-tag-bg); border-radius: var(--mk-radius-sm); padding: 0 5px; line-height: 1.7;
-}
-.dfg-chip__flag {
-  flex-shrink: 0; font-size: var(--mk-fs-micro); font-weight: 800; color: var(--fam-classroom);
-  background: var(--mk-graph-flag-purple-bg); border-radius: var(--mk-radius-sm); padding: 0 5px; line-height: 1.8;
-}
-.dfg-chip__flag--accum { color: var(--fam-knowledge); background: var(--mk-amber-bg); }
-.dfg-chip__to {
-  flex-shrink: 0; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-blue-text);
-  background: var(--mk-blue-bg); border-radius: 6px; padding: 0 6px; line-height: 1.8;
-  /* 上限 160px（2026-11-02 评审）：原 110px 把最常见的目的地都截了
-       （「→ path-task-design」实测 134px →「stage-des…」，chip 上的去向等于没写）。
-       再长的 skill id 仍省略，全文在 title */
-  max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.dfg-chip__to--stage { background: color-mix(in srgb, var(--hz) 12%, var(--mk-graph-node-bg)); color: var(--mk-ink); font-weight: 800; }
-/* 余量计数：陈述而不是另一个去向，弱一档（与「+N 更多」同一语气） */
-.dfg-chip__to--more { background: var(--mk-graph-tag-bg); color: var(--mk-faint); }
+/* 字段分组（2026-12-02）：芯片与分组行的视觉随模板迁入 FlowChipGroups.vue
+   （Vue scoped 不穿透子组件）；父组件只保留分组根与闸口锚点的布局。
+   闸口锚点必须留在父级 DOM：entry 边仍以 gate|<agentId> 量测。 */
+.dfg-gate-anchor { min-width: 0; width: 100%; }
+.dfg-gate .dfg-groups { margin-top: 9px; }
+.dfg-step__row > .dfg-groups { flex: 1; }
 
 /* 图例（数据族） */
 .dfg-legend {
@@ -1884,7 +1910,6 @@ html[data-theme='dark'] {
      深色档统一提亮，避免细线与芯片点在深底上失去对比。
      阶段色已在 .dfg 上走 --mk-* token，深色档由 token 自身覆写，这里不再重复。 */
   .dfg-edges { filter: brightness(1.35) saturate(1.05); }
-  .dfg-chip__dot,
   .dfg-legend__item i { filter: brightness(1.3); }
   .dfg-frame { background: var(--mk-graph-canvas); border-color: var(--mk-graph-line); }
   .dfg-toolbar { background: var(--mk-graph-toolbar-b); border-bottom-color: var(--mk-graph-line); }
@@ -1915,15 +1940,6 @@ html[data-theme='dark'] {
   .dfg-step__cond { background: var(--mk-amber-bg); color: var(--mk-graph-warn-ink); }
   .dfg-step__stage { background: var(--mk-blue-bg); color: var(--mk-graph-blue-ink); }
   .dfg-step__stage:hover { background: var(--mk-graph-stage-hover-bg); color: var(--mk-graph-blue-ink-hover); }
-  .dfg-chip { background: var(--mk-surface); border-color: color-mix(in srgb, var(--hz) 32%, var(--mk-line)); color: var(--mk-graph-node-ink); }
-  .dfg-chip--in { background: color-mix(in srgb, var(--hz) 9%, var(--mk-graph-inset)); }
-  .dfg-chip--more { background: var(--mk-surface); }
-  .dfg-chip--more:hover { background: var(--mk-graph-chip-blue-bg); }
-  .dfg-chip__type { background: var(--mk-graph-tag-bg); color: var(--mk-muted); }
-  .dfg-chip__flag { background: var(--mk-graph-flag-purple-bg); color: var(--mk-graph-flag-purple-ink); }
-  .dfg-chip__flag--accum { background: var(--mk-amber-bg); color: var(--mk-graph-warn-ink); }
-  .dfg-chip__to { background: var(--mk-graph-chip-blue-bg); color: var(--mk-accent-deep); }
-  .dfg-chip__to--stage { background: color-mix(in srgb, var(--hz) 16%, var(--mk-surface)); color: var(--mk-graph-node-ink); }
   .dfg-legend { background: var(--mk-graph-canvas); }
   .dfg-legend__item:hover { background: var(--mk-graph-hover-bg); }
   .dfg-legend__item.is-on { background: color-mix(in srgb, var(--mk-blue) 18%, transparent); border-color: color-mix(in srgb, var(--mk-blue) 45%, transparent); color: var(--mk-graph-blue-ink); }

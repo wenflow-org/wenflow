@@ -158,9 +158,27 @@ function buildFilter(query: Record<string, unknown>): AuditFilter {
   if (query.success !== undefined && query.success !== null) {
     where.success = parseSuccess(query.success);
   }
+  /* 动作大类（2026-12-02）：高频仿真操控会把系统/安全变更冲出首页。
+     category=simulation → /virtual-learners 与 /simulation 路径；category=system → 其余。 */
+  const category = optionalString(query.category);
   const keyword = optionalString(query.keyword);
-  if (keyword) {
-    where.OR = OPERATION_KEYWORD_FIELDS.map((field) => ({ [field]: { contains: keyword } }));
+  const keywordWhere = keyword
+    ? { OR: OPERATION_KEYWORD_FIELDS.map((field) => ({ [field]: { contains: keyword } })) }
+    : null;
+  if (category) {
+    if (category !== 'system' && category !== 'simulation') {
+      throw new FilterError(`非法 category 参数: ${category}（可选值: system/simulation）`);
+    }
+    const simulationPaths = [
+      { path: { contains: '/virtual-learners' } },
+      { path: { contains: '/simulation' } },
+    ];
+    where.AND = [
+      category === 'simulation' ? { OR: simulationPaths } : { NOT: { OR: simulationPaths } },
+      ...(keywordWhere ? [keywordWhere] : []),
+    ];
+  } else if (keywordWhere) {
+    where.OR = keywordWhere.OR;
   }
   return { scope, where };
 }

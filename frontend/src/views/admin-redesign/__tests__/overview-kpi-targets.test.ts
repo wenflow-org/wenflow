@@ -98,15 +98,14 @@ describe('总览 KPI 跳转目标', () => {
     expect(intent.timeRange).toBe('today');
   });
 
-  it('用户活跃 / 累计目标对话 → 各自域（总量卡与闭环阶段 1 同名不同量，卡名标出「累计」）', async () => {
+  it('用户活跃 → 用户账号；今日预估成本 → 成本分析（替代低巡检价值的累计目标对话）', async () => {
     const w = await mountOverview();
     await kpiCard(w, '用户活跃').trigger('click');
     expect(intent.scene).toBe('people');
-    await kpiCard(w, '累计目标对话').trigger('click');
-    expect(intent.scene).toBe('goal-conversations');
-    /* 2026-10-29 全站副文审计：卡名「累计」已标出总量口径，数值行不再补「总量」——
-       同一张卡上「累计…总量」是把同一口径说两遍。闭环阶段 1 的区分仍由卡名承担。 */
-    expect(kpiCard(w, '累计目标对话').find('.mk-kpi__num-note').exists()).toBe(false);
+    await kpiCard(w, '今日预估成本').trigger('click');
+    expect(intent.scene).toBe('token-cost');
+    // 累计目标对话已撤（闭环首环已有同量），不再占顶栏一张卡
+    expect(w.findAll('button.mk-kpi').some((x) => x.find('.mk-kpi__label').text() === '累计目标对话')).toBe(false);
   });
 });
 
@@ -136,9 +135,10 @@ describe('状态条结论取最差子项（今日 0 调用不得输出「系统�
     // 2026-11-11 用户「功能重叠了，上方的就不要了，放到下面的待处理卡片里面吧」
     expect(w.find('.mk-status').exists()).toBe(false);
     const todo = w.find('.ov-card--todo');
-    expect(todo.text()).toContain('真实学习者近 7 天失败 8 次');
-    expect(todo.text()).toContain('查看失败明细');
-    expect(todo.text()).toContain('goal-conversation');
+    /* 2026-12-02：失败行不再逐 Skill 展开（同一件事会变成五行），合并成一条 7 天失败汇总 */
+    expect(todo.text()).toContain('近 7 天 8 次');
+    expect(todo.text()).toContain('去排查');
+    expect(todo.text()).not.toContain('goal-conversation');
   });
 
   it('今日无调用且无待办 → 不伪造任何告警面（状态条与待办行都不出现）', async () => {
@@ -174,6 +174,20 @@ describe('总览：7 天只有 1 天有值时改一行读数（2026-10-26）', (
     expect(w.find('.ov-active-line').text()).toContain('3');
     expect(w.find('.ov-active-line').text()).toContain('2026-10-25');
     expect(w.find('.ovbars').exists()).toBe(false);
+    // 上方周活结论仍在：后端未下发去重人数时退回「累计人次」，不冒充去重
+    const summary = w.find('.ov-active-summary');
+    expect(summary.exists()).toBe(true);
+    expect(summary.text()).toContain('7 日累计');
+    expect(summary.text()).toContain('日均');
+  });
+
+  it('后端下发 7 日去重人数 → 汇总行读「7 日去重 N 人」', async () => {
+    const w = await mountOverview();
+    seedSparseGrowth();
+    liveOverviewFull.value = { ...liveOverviewFull.value!, activeUsers7d: 2 };
+    await nextTick();
+    expect(w.find('.ov-active-summary').text()).toContain('7 日去重');
+    expect(w.find('.ov-active-summary').text()).toContain('2');
   });
 
   it('≥2 天有值 → 仍画柱图', async () => {

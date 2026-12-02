@@ -72,6 +72,7 @@ const row = {
   durationMs: 140300,
   userAgent: 'Python-urllib/3.10',
   requestJson: '{"sessionId":"s1"}',
+  traceId: 'trace-abc-123',
   success: true,
   createdAt: '2026-10-18T23:23:55'
 };
@@ -136,6 +137,9 @@ describe('审计日志展开行：箭头旋转与展开区口径行位置', () =
     expect(drawer.exists()).toBe(true);
     expect(drawer.text()).toContain('admin@wenflow.local');
     expect(drawer.text()).toContain('复制目标 ID');
+    // 2026-12-02：审计详情挂执行日志入口（trace 优先；无 trace 时落到会话 id）
+    expect(drawer.text()).toContain('查看关联执行日志 →');
+    expect(drawer.text()).toContain('trace-abc-123');
     const ua = drawer.find('.al-drawer__meta');
     expect(ua.exists()).toBe(true);
     expect(ua.text()).toContain('Python-urllib/3.10');
@@ -145,5 +149,41 @@ describe('审计日志展开行：箭头旋转与展开区口径行位置', () =
     expect(w.find('.al-table pre').exists()).toBe(false);
 
     w.unmount();
+  });
+
+  it('登录审计：成功行原因留 —，操作列不加箭头', async () => {
+    h.getLogs.mockImplementation(async () => ({
+      data: {
+        data: {
+          logs: [],
+          attempts: [{
+            id: 'l1', scope: 'admin', username: 'admin@wenflow.local', ip: '127.0.0.1',
+            success: true, reason: '登录成功', createdAt: '2026-12-02T10:00:00'
+          }],
+          pagination: { total: 1, page: 1, limit: 30 }
+        }
+      }
+    }));
+    const w = await mountAudit();
+    const loginTab = w.findAll('.tab').find((t) => t.text() === '登录审计')!;
+    await loginTab.trigger('click');
+    await flushPromises();
+    await nextTick();
+
+    const tr = w.find('.al-login-table tr.log-tr');
+    expect(tr.exists()).toBe(true);
+    expect(tr.text()).not.toContain('登录成功');
+    expect(tr.findAll('td')[4].text().trim()).toBe('—');
+    expect(tr.find('.mk-actions, .al-act').text()).toContain('查看会话');
+    expect(tr.find('.al-act').text()).not.toContain('→');
+
+    w.unmount();
+  });
+
+  it('动作类别快筛：系统与安全 / 仿真操控（source 锁）', () => {
+    expect(SRC).toContain('categoryOptions')
+    expect(SRC).toContain("{ value: 'system', label: '系统与安全' }")
+    expect(SRC).toContain("{ value: 'simulation', label: '仿真操控' }")
+    expect(SRC).toContain('category: categoryFilter.value || undefined')
   });
 });

@@ -87,3 +87,11 @@ export async function findDisplayPathFallback(userId: string) {
     },
   });
 }
+
+export async function findSubtaskTitlesByIds(ids: string[]) {
+  if (ids.length === 0) return [];
+  return prisma.subtasks.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, title: true },
+  });
+}

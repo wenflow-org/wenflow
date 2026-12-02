@@ -372,11 +372,19 @@ router.get('/me/sessions', async (req, res, next) => {
       const legacyById = new Map(legacyRows.map((row) => [row.id, row]));
       const calendarSessions = sessions.map((session) => {
         const legacy = legacyById.get(session.id);
+        const hydratedMessages = messagesById.get(session.id) ?? legacy?.messages ?? null;
         const hydrated = {
           ...session,
-          messages: messagesById.get(session.id) ?? legacy?.messages ?? null,
+          messages: hydratedMessages,
           teachingState: legacy?.teachingState ?? null
         };
+        // 2026-12-02：无 duration 列、且没有任何消息的会话 = 空会话（开了就关/超时收束），
+        // durationMinutes 记 0，不再让 startTime/endTime 的兜底把它算成 1 分钟并计入
+        // 当日学习时长与连续学习天数。有 duration 列（>0）的历史行保持原口径。
+        const hasMessageData = hydratedMessages !== null
+          && hydratedMessages !== undefined
+          && !(Array.isArray(hydratedMessages) && hydratedMessages.length === 0);
+        const durationKnown = Number(session.duration) > 0;
         return {
           id: session.id,
           taskId: session.taskId,
@@ -384,7 +392,9 @@ router.get('/me/sessions', async (req, res, next) => {
           endTime: session.endTime,
           duration: session.duration,
           status: session.status,
-          durationMinutes: normalizeSessionDurationMinutes(hydrated)
+          durationMinutes: !durationKnown && !hasMessageData
+            ? 0
+            : normalizeSessionDurationMinutes(hydrated)
         };
       });
       return res.json({ success: true, data: calendarSessions, total });

@@ -1,20 +1,15 @@
 <template>
-  <!-- 版本：变体 / 核心文件 / Prompt 三段同处一张卡（2026-11-06 整合）。
-       此前三段是三张同构表竖着堆：列几乎一样、各有各的段头，页高 1020 且同一个 v2 在三张表里各写一遍。
-       现在一段一屏，切换在卡头；建对照臂收进「变体」段内。 -->
+  <!-- 版本：只保留「在线变体 A/B」。
+       核心文件全文与 System Prompt 已在「指令与字段」页签只读呈现，Prompt 版本历史也由核心文件
+       版本覆盖；此处再放「核心文件 / Prompt」子 Tab 会把同一份内容读第二遍（2026-12-02 用户走查）。 -->
   <div class="sdp-pane">
     <section class="mk-card">
       <div class="mk-card__head">
-        <div class="mk-seg sdp-seg" role="group" aria-label="版本视图">
-          <button type="button" class="mk-seg__item" :class="{ 'mk-seg__item--active': seg === 'variant' }" @click="seg = 'variant'">变体</button>
-          <button type="button" class="mk-seg__item" :class="{ 'mk-seg__item--active': seg === 'core' }" @click="seg = 'core'">核心文件</button>
-          <button type="button" class="mk-seg__item" :class="{ 'mk-seg__item--active': seg === 'prompt' }" @click="seg = 'prompt'">Prompt</button>
-        </div>
-        <span class="mk-card__meta">{{ segMeta }}</span>
+        <h3 class="mk-card__title">在线版本与变体</h3>
+        <span class="mk-card__meta">指标为当前版本生效后</span>
       </div>
       <div class="sdp-vers__body">
         <!-- ===== 变体（A/B 实验）：活着的版本，分流按 userId 分桶，指标近 7 天 ===== -->
-        <template v-if="seg === 'variant'">
           <p v-if="variantMsg" class="sdp-versions-msg" :class="{ 'is-err': variantErr }">{{ variantMsg }}</p>
           <div class="sdp-table-wrap">
             <table class="mk-table">
@@ -94,123 +89,7 @@
             <button type="button" class="mk-btn mk-btn--sm" @click="openVariantCreate">＋ 新建变体</button>
             <span class="sdp-var__createhint">克隆既有版本为实验臂，按权重参与线上分流</span>
           </div>
-        </template>
 
-        <!-- ===== 核心文件版本（协议发布） ===== -->
-        <template v-else-if="seg === 'core'">
-          <div class="sdp-table-wrap">
-            <!-- #121：改用共享 .mk-table（原私有 .sdp-pw__table padding 6px 8px 无 hover、
-                 操作列空表头，行高 34px 低于 40px 下限）——同页三张表统一语汇 -->
-            <table class="mk-table">
-              <thead>
-                <tr><th scope="col">版本</th><th scope="col" title="核心文件哈希值">核心哈希</th><th scope="col" title="对应核心文件的发布版本号。克隆 / 同源版本会同号">核心版本</th><th scope="col">状态</th><th scope="col">发布者</th><th scope="col" class="mk-th--right mk-col--actions-wide">操作</th></tr>
-              </thead>
-              <tbody>
-                <tr v-for="v in coreVersions" :key="v.version" :class="{ 'sdp-pw__table-active': v.status === 'ACTIVE' }">
-                  <td class="mono">v{{ v.version }}</td>
-                  <td class="mono" :title="v.coreHash ?? undefined">{{ coreShortHash(v.coreHash) }}</td>
-                  <td class="mono">{{ v.coreVersion ?? '—' }}</td>
-                  <!-- 状态列走胶囊（2026-10-31 外部评审）：与 Prompt 版本表同一语汇，
-                       纯文字「当前生效」读不出主次 -->
-                  <td>
-                    <span class="mk-badge" :class="v.status === 'ACTIVE' ? 'mk-badge--ok' : 'mk-badge--muted'">{{ versionStatusText(v.status) }}</span>
-                  </td>
-                  <td>{{ v.createdBy }}</td>
-                  <td>
-                    <div class="mk-actions">
-                      <button
-                        v-if="v.status !== 'ACTIVE' && v.rollbackable"
-                        type="button"
-                        class="mk-link"
-                        :disabled="coreRollbacking"
-                        @click="rollbackCore(v.version)"
-                      >回滚</button>
-                      <span v-else-if="v.status !== 'ACTIVE'" class="sdp-just-audit" title="该历史版本没有可验证的源文件快照，只保留审计用途">仅审计</span>
-                      <!-- 无可操作项的行给一个「—」（2026-11-02 评审：当前生效版本占满整列时，
-                           操作列只剩表头，看着像按钮没渲染出来） -->
-                      <span v-else class="mk-na">—</span>
-                    </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <p v-if="!coreVersionsLoading && !coreVersions.length" class="mk-empty--line">暂无核心文件版本记录</p>
-        </template>
-
-        <!-- ===== Prompt 版本 ===== -->
-        <template v-else>
-          <p v-if="versionMsg" class="sdp-versions-msg" :class="{ 'is-err': versionErr }">{{ versionMsg }}</p>
-          <div class="sdp-table-wrap">
-            <table class="mk-table">
-              <thead>
-                <tr>
-                  <th scope="col">版本</th>
-                  <th scope="col">状态</th>
-                  <th scope="col">名称</th>
-                  <th scope="col" class="mk-th--right mk-col--actions-wide">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="v in promptVersions" :key="v.id">
-                  <td><span class="mono">v{{ v.version }}</span></td>
-                  <td>
-                    <span class="mk-badge" :class="v.status === 'ACTIVE' ? 'mk-badge--ok' : 'mk-badge--muted'">{{ versionStatusText(v.status) }}</span>
-                  </td>
-                  <td><span class="sdp-vname" :title="v.name">{{ v.name || '—' }}</span></td>
-                  <td>
-                    <!-- 不可操作行留空（2026-10-31 外部评审）：ACTIVE 的状态词只住状态列胶囊，
-                         不再在操作列复读一遍。
-                         2026-11-02 评审：整列都是 ACTIVE 时操作列只剩表头，补一个「—」表明
-                         「这行确实没有可做的动作」，而不是按钮没渲染。 -->
-                    <div class="mk-actions">
-                      <button
-                        v-if="v.status !== 'ACTIVE'"
-                        type="button"
-                        class="mk-link"
-                        :disabled="versionBusy === v.id"
-                        @click="compareWithActive(v)"
-                      >
-                        {{ compareLoading === v.id ? '对比中…' : '对比生效版' }}
-                      </button>
-                      <span v-else class="mk-na">—</span>
-                    </div>
-                  </td>
-                </tr>
-                <tr v-if="!promptVersions.length">
-                  <td colspan="4"><span class="mk-na">暂无版本记录</span></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <!-- #122：第 13 条起的版本此前完全不可见（无分页/加载更多）→ 补「加载更多」 -->
-          <div v-if="promptVersions.length < promptVersionTotal" class="sdp-versions-more">
-            <button type="button" class="mk-btn mk-btn--sm" @click="loadMorePromptVersions">
-              加载更多（剩余 {{ promptVersionTotal - promptVersions.length }} 个）
-            </button>
-          </div>
-
-          <!-- 对比结果 -->
-          <div v-if="compareResult" class="sdp-diff">
-            <div class="sdp-diff__head">
-              <span class="mono">{{ compareResult.aLabel }} ↔ {{ compareResult.bLabel }}</span>
-              <span class="sdp-diff__count" :class="{ 'is-clean': compareResult.changedLines === 0 }">
-                {{ compareResult.changedLines ? `${compareResult.changedLines} 行变更` : '内容一致' }}
-              </span>
-              <button type="button" class="mk-link" @click="compareResult = null">收起</button>
-            </div>
-            <div class="sdp-diff__body mono">
-              <template v-for="(grp, gi) in compareResult.groups" :key="gi">
-                <div v-if="grp.gap" class="sdp-diff__gap">…</div>
-                <div v-for="(line, li) in grp.lines" :key="li" class="sdp-diff__line" :class="`is-${line.type}`">
-                  <span class="sdp-diff__no">{{ line.no }}</span>
-                  <span class="sdp-diff__text">{{ line.text }}</span>
-                </div>
-              </template>
-              <p v-if="!compareResult.groups.length && compareResult.changedLines === 0" class="sdp-diff__same">两版本内容完全一致。</p>
-            </div>
-          </div>
-        </template>
       </div>
     </section>
 
@@ -276,23 +155,13 @@ import { askConfirm } from '../useConfirm'
 import { useEscape } from '../useEscape'
 import { useMaskClose, useOverlay } from '../useOverlay'
 import { toast } from '@/utils/toast'
-import { coreShortHash, errText } from './sdp-shared'
+import { errText } from './sdp-shared'
 import { formatRate } from '../rate-utils'
-import { versionStatusText } from '../statusText'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkSelect from '@/components/mk/MkSelect.vue'
 
 const props = defineProps<{ skillId: string; refreshTick: number }>()
 const emit = defineEmits<{ (e: 'core-rolled-back'): void; (e: 'dirty', p: { dirty: boolean; label: string }): void }>()
-
-/** 三段互斥（变体 / 核心文件 / Prompt）：三种版本仍是三份数据、各自的操作不混，页高收在一屏 */
-const seg = ref<'variant' | 'core' | 'prompt'>('variant')
-/** 卡头读数随分段走（原来每段自己一行段头 + 一句口径） */
-const segMeta = computed(() => {
-  if (seg.value === 'variant') return '指标为当前版本生效后'
-  if (seg.value === 'core') return `${coreVersions.value.length} 个 · 回滚会替换磁盘文件与线上生效版本`
-  return `共 ${promptVersionTotal.value} 个 · 显示最近 ${promptVersions.value.length} 个`
-})
 
 /* 文案单源（R6 复读单源化）：A/B 变体表单上报宿主脏态的标签，多处 emit 共用一份 */
 const VARIANT_DIRTY_LABEL = '变体权重/建变体表单'
@@ -537,21 +406,9 @@ async function promoteVariant(v: VariantRow) {
   }
 }
 
-/* ---------- Prompt 版本 ---------- */
+/* ---------- Prompt 版本（只作为建变体时的「源版本」选项；版本历史已在核心文件只读区） ---------- */
 interface VersionItem { id: string; version: string | number; status: string; name: string }
-const PROMPT_VERSIONS_PAGE = 12
 const promptVersions = ref<VersionItem[]>([])
-/** 接口总数（后端 data.total；缺失时回退当前列表长度）——区头口径与「加载更多」判据（#122） */
-const promptVersionTotal = ref(0)
-/** 全量版本（已排序）在内存缓存：加载更多是客户端切片，不再重复打接口 */
-let allPromptVersions: VersionItem[] = []
-const versionBusy = ref('')
-const compareLoading = ref('')
-const versionMsg = ref('')
-const versionErr = ref(false)
-interface DiffLine { type: 'added' | 'removed'; no: number | string; text: string }
-interface DiffGroup { gap: boolean; lines: DiffLine[] }
-const compareResult = ref<{ aLabel: string; bLabel: string; changedLines: number; groups: DiffGroup[] } | null>(null)
 
 async function loadVersions() {
   const id = props.skillId
@@ -559,134 +416,19 @@ async function loadVersions() {
   if (id !== props.skillId) return
   const body = res?.data?.data ?? res?.data ?? []
   const items = Array.isArray(body) ? body : body.list || body.items || body.versions || []
-  // 接口总数（#122）：后端返回 data.total 时保留，否则回退列表长度
-  const total = Number((Array.isArray(body) ? null : body?.total) ?? items.length)
-  promptVersionTotal.value = Number.isFinite(total) ? total : items.length
-  // ACTIVE 优先排前，避免切片后「对比生效版」误报没有生效版本
-  const sorted = [...(items as Array<Record<string, unknown>>)].sort(
-    (a, b) => Number(String(b.status === 'ACTIVE')) - Number(String(a.status === 'ACTIVE'))
-  )
-  allPromptVersions = sorted.map((v: Record<string, unknown>) => ({
+  promptVersions.value = (items as Array<Record<string, unknown>>).map((v) => ({
     id: String(v.id || ''),
     version: (v.version as string | number) ?? '—',
     status: String(v.status || '—'),
     name: String(v.name || '')
   }))
-  promptVersions.value = allPromptVersions.slice(0, PROMPT_VERSIONS_PAGE)
 }
 
-/** 「加载更多」：客户端再放一页（全量已在内存，不重复打接口） */
-function loadMorePromptVersions() {
-  promptVersions.value = allPromptVersions.slice(0, promptVersions.value.length + PROMPT_VERSIONS_PAGE)
-}
-
-async function compareWithActive(v: VersionItem) {
-  const active = promptVersions.value.find((x) => x.status === 'ACTIVE')
-  if (!active) {
-    versionMsg.value = '当前没有生效版本可作对比基准'
-    versionErr.value = true
-    return
-  }
-  if (compareLoading.value) return
-  compareLoading.value = v.id
-  versionMsg.value = ''
-  versionErr.value = false
-  try {
-    const res = await adminAgentPromptsApi.comparePrompts(active.id, v.id)
-    const d = res.data?.data ?? res.data ?? {}
-    const diffs = (d.diffs || []) as Array<Record<string, unknown>>
-    const groups: DiffGroup[] = []
-    let current: DiffLine[] = []
-    const flush = () => {
-      if (current.length) {
-        groups.push({ gap: groups.length > 0, lines: current })
-        current = []
-      }
-    }
-    for (const row of diffs) {
-      const type = String(row.type)
-      if (type === 'same') {
-        flush()
-        continue
-      }
-      if (type === 'added') current.push({ type: 'added', no: Number(row.bLine || 0), text: String(row.bText ?? '') })
-      else if (type === 'removed') current.push({ type: 'removed', no: Number(row.aLine || 0), text: String(row.aText ?? '') })
-      else if (type === 'modified') {
-        current.push({ type: 'removed', no: Number(row.aLine || 0), text: String(row.aText ?? '') })
-        current.push({ type: 'added', no: Number(row.bLine || 0), text: String(row.bText ?? '') })
-      }
-      if (current.length >= 300) {
-        flush()
-        break
-      }
-    }
-    flush()
-    compareResult.value = {
-      aLabel: `v${active.version}（生效）`,
-      bLabel: `v${v.version}`,
-      changedLines: Number(d.changedLines || 0),
-      groups
-    }
-  } catch (e) {
-    versionMsg.value = `对比失败：${errText(e)}`
-    versionErr.value = true
-  } finally {
-    compareLoading.value = ''
-  }
-}
-
-/* ---------- 核心文件版本（原协议·版本历史 pill，并入顶层版本 tab） ---------- */
-interface CoreVersionRow {
-  version: number; status: string; coreHash: string | null; coreVersion: number | null
-  createdBy: string; publishedAt: string | null; rollbackable: boolean
-}
-const coreVersions = ref<CoreVersionRow[]>([])
-const coreVersionsLoading = ref(false)
-const coreRollbacking = ref(false)
-
-async function loadCoreVersions() {
-  const id = props.skillId
-  coreVersionsLoading.value = true
-  try {
-    const res = await adminPromptWorkbenchApi.getCoreVersions(id)
-    if (id !== props.skillId) return
-    coreVersions.value = res.data?.versions || []
-  } catch (e) {
-    if (id !== props.skillId) return
-    toast.error(`版本加载失败：${errText(e)}`)
-  } finally {
-    if (id === props.skillId) coreVersionsLoading.value = false
-  }
-}
-
-async function rollbackCore(version: number) {
-  if (coreRollbacking.value) return
-  const ok = await askConfirm({
-    title: '回滚版本',
-    message: `确认回滚 ${props.skillId} 到 v${version}？\n现行文件与线上生效版本将被替换。`,
-    confirmText: '回滚'
-  })
-  if (!ok) return
-  coreRollbacking.value = true
-  try {
-    await adminPromptWorkbenchApi.rollbackCore(props.skillId, version)
-    toast.success(`已回滚到 v${version}`)
-    // 回滚替换了磁盘文件：通知主页面重拉协议编辑器与 overview
-    emit('core-rolled-back')
-  } catch (e) {
-    const data = (e as { response?: { data?: { error?: string } } })?.response?.data
-    toast.error(data?.error || `回滚失败：${errText(e)}`)
-  } finally {
-    coreRollbacking.value = false
-  }
-}
-
-/* 切换 skill / 发布 / 回滚后刷新 */
+/* 切换 skill / 发布后刷新 */
 watch(
   [() => props.skillId, () => props.refreshTick],
   () => {
-    compareResult.value = null
-    void Promise.all([loadVersions(), loadCoreVersions(), loadVariants()])
+    void Promise.all([loadVersions(), loadVariants()])
   },
   { immediate: true }
 )
@@ -709,8 +451,6 @@ watch(() => props.skillId, () => {
 .sdp-pane { display: grid; gap: 14px; align-content: start; }
 /* 卡身：与协议 / 工程 / 试跑同一档内边距 */
 .sdp-vers__body { display: grid; gap: 12px; align-content: start; padding: 12px 16px; }
-/* 卡头里的分段只占自己那么宽（mk-card__head 的子项会被拉满，分段拉成一条通栏） */
-.sdp-seg { flex: 0 0 auto; width: fit-content; }
 .sdp-versions-msg { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-green); font-weight: 600; display: flex; gap: 8px; align-items: center; }
 .sdp-versions-msg.is-err { color: var(--mk-red); }
 .sdp-table-wrap {
@@ -719,65 +459,6 @@ watch(() => props.skillId, () => {
   overflow-x: auto;
   background: var(--mk-surface);
 }
-/* Prompt 版本名称列：上限 420px（原 656px 占半屏无上限）+ ellipsis + title 全值 */
-.sdp-vname {
-  display: inline-block;
-  max-width: 420px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  vertical-align: bottom;
-  color: var(--mk-muted);
-}
-.sdp-diff {
-  border: 1px solid var(--mk-line);
-  border-radius: 12px;
-  overflow: hidden;
-  background: var(--mk-surface);
-}
-.sdp-diff__head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  background: var(--mk-surface-2);
-  border-bottom: 1px solid var(--mk-line);
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-muted);
-}
-.sdp-diff__count { font-weight: 700; color: var(--mk-amber); }
-.sdp-diff__count.is-clean { color: var(--mk-green); }
-.sdp-diff__head .mk-link { margin-left: auto; }
-.sdp-diff__body {
-  max-height: 380px;
-  overflow-y: auto;
-  padding: 6px 0;
-  font-size: var(--mk-fs-micro);
-  line-height: 1.6;
-}
-.sdp-diff__line {
-  display: grid;
-  grid-template-columns: 40px 1fr;
-  gap: 8px;
-  padding: 1px 12px;
-}
-.sdp-diff__line.is-added { background: var(--mk-green-bg); }
-.sdp-diff__line.is-added .sdp-diff__text { color: var(--mk-green); }
-.sdp-diff__line.is-added .sdp-diff__no::after { content: '+'; color: var(--mk-green); margin-left: 3px; }
-.sdp-diff__line.is-removed { background: var(--mk-red-bg); }
-.sdp-diff__line.is-removed .sdp-diff__text { color: var(--mk-red-strong); }
-.sdp-diff__line.is-removed .sdp-diff__no::after { content: '−'; color: var(--mk-red-strong); margin-left: 3px; }
-.sdp-diff__no { color: var(--mk-faint); text-align: right; user-select: none; }
-.sdp-diff__text { white-space: pre-wrap; word-break: break-word; color: var(--mk-muted); }
-.sdp-diff__gap { padding: 2px 12px; color: var(--mk-faint); user-select: none; }
-.sdp-diff__same { margin: 8px 12px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-/* Prompt 版本「加载更多」（#122） */
-.sdp-versions-more { display: flex; justify-content: center; padding-top: 4px; }
-
-/* 核心文件版本表（#121）：改用共享 .mk-table 语汇；只保留 ACTIVE 行高亮与「仅审计」微字 */
-.sdp-pw__table-active { background: var(--mk-green-bg); }
-.sdp-just-audit { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-
 /* A/B 变体区：行内权重输入 + 建变体表单 */
 .sdp-var__w { width: 56px; padding: 2px 6px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); }
 /* 权重非法（空/越界）：字段级红边提示（#117） */
@@ -798,14 +479,9 @@ watch(() => props.skillId, () => {
 /* 4K：字号跟随壳层放大 */
 @media (min-width: 3600px) {
   .sdp-versions-msg { font-size: var(--mk-fs-body); }
-  .sdp-diff__head { font-size: var(--mk-fs-body); padding: 12px 16px; }
-  .sdp-diff__body { font-size: var(--mk-fs-body); max-height: 460px; }
-  .sdp-diff__same { font-size: var(--mk-fs-body); }
-  .sdp-just-audit { font-size: var(--mk-fs-body); }
 }
 
 /* 暗色模式 */
 [data-theme='dark'] .sdp-table-wrap { background: var(--wf-bg-subtle); }
-[data-theme='dark'] .sdp-diff { background: var(--wf-bg-subtle); }
 
 </style>

@@ -1,4 +1,4 @@
-import prisma from '../../config/database';
+import telemetryPrisma from '../../config/telemetry-database';
 import { timeoutErrorSignals } from './failure-classification';
 
 /**
@@ -23,7 +23,7 @@ import { timeoutErrorSignals } from './failure-classification';
 
 /** 统计八件套：[total, success, timeout, error, bySource, canary, byAgentErrors, latencyPercentiles] */
 export type AgentLogErrorByAgent = { agentId: string; count: number };
-/** 全窗口延迟分位（毫秒；窗口内无成功样本时为 null） */
+/** 全窗口延迟分位（毫秒；窗口内无已结束调用时为 null） */
 export type AgentLogLatencyPercentiles = { p50: number | null; p99: number | null };
 export type AgentLogStatsTuple = [number, number, number, number, any[], number, AgentLogErrorByAgent[], AgentLogLatencyPercentiles];
 
@@ -36,7 +36,7 @@ export async function fetchAgentLogRows(params: {
 }): Promise<any[]> {
   const { where, skip, limitNum, logOrderBy } = params;
   // select 裁剪：列表仅消费下列字段（input/output 由详情接口按需拉取，不在列表传输）
-  return prisma.agent_call_logs.findMany({
+  return telemetryPrisma.agent_call_logs.findMany({
     where,
     skip,
     take: limitNum,
@@ -82,25 +82,27 @@ export async function fetchAgentLogStats(params: {
    *  显式 sourceEntry 筛选时两者均为缺省（统计不过滤、canary 计 0，与原语义一致）。 */
   statsWhere?: any;
   canarySourceEntry?: string | null;
+  /** 延迟分位专用 where（2026-12-02）：路由层剔除状态筛选后的同窗口口径。
+   *  不传时沿用 where（兼容预热/测试调用）。 */
+  latencyWhere?: any;
 }): Promise<AgentLogStatsTuple> {
-  const { where, canaryWhere, statsWhere, canarySourceEntry } = params;
+  const { where, canaryWhere, statsWhere, canarySourceEntry, latencyWhere } = params;
   const canaryFiltered = canaryWhere != null && canarySourceEntry != null;
-  /* 延迟分位取数（2026-10-29 审计 M-3）：与 total/success 同窗口同口径（仅成功行、默认视图
-     剔除 canary）的全窗 durationMs——前端 KPI 的 P50/P99 此前只能拿当前页 ≤30 行样本冒充
-     全窗口，与并排的全窗口成功率互相矛盾。窄列（仅 durationMs）一扫，与下方两查询并行；
-     结果随 stats 进程内缓存，代价被 SWR 摊平。取 where（canaryFiltered 时显式补 canary 排除）
-     与下方失败行拉取同构：两种调用形态（路由默认视图/预热）下 where 均已含排除子句，
-     与 statsWhere 的主口径逐行等价。 */
+  /* 延迟分位取数（2026-10-29 审计 M-3，2026-12-02 扩为全量已结束调用）：
+     前端 KPI 的 P50/P99 此前只能拿当前页 ≤30 行样本冒充全窗口，与并排的全窗口成功率
+     互相矛盾。窄列（仅 durationMs）一扫，与下方两查询并行；结果随 stats 进程内缓存。
+     状态维度（仅失败/仅超时）只收窄列表，不参与耗时统计——失败/超时耗时正是排查上游
+     卡顿的关键依据，筛成「仅失败」时 P50/P99 不能变成空集。 */
   // durationMs 是非空列（schema: Int @default(0)）——不能用 `not: null`（真实 Prisma 会抛
   // Argument `not` must not be null，整条 stats 500）；gte: 0 与前端样本口径的「非负」一致。
-  const latencyWhere: any = { ...where, success: true, durationMs: { gte: 0 } };
-  if (canaryFiltered) {
-    latencyWhere.AND = [...(Array.isArray(latencyWhere.AND) ? latencyWhere.AND : []), { sourceEntry: { not: canarySourceEntry } }];
+  const durationWhere: any = { ...(latencyWhere ?? where), durationMs: { gte: 0 } };
+  if (canaryFiltered && !latencyWhere) {
+    durationWhere.AND = [...(Array.isArray(durationWhere.AND) ? durationWhere.AND : []), { sourceEntry: { not: canarySourceEntry } }];
   }
   const [sourceSuccessGroups, failedRows, durationRows] = await Promise.all([
     // total（组计数之和）/ success / bySource / canaryCount 同来自这一次扫描：
     // 默认视图扫 statsWhere（含 canary 行），JS 侧把 canary 分组从主口径剔除、单独计数
-    prisma.agent_call_logs.groupBy({
+    telemetryPrisma.agent_call_logs.groupBy({
       by: ['sourceEntry', 'success'],
       where: statsWhere ?? where,
       _count: { _all: true },
@@ -108,12 +110,12 @@ export async function fetchAgentLogStats(params: {
     // 失败行小拉取（周窗 ~7k 行）：timeout/error 拆分在端内按 buildTimeoutCondition 同口径分类；
     // agentId 一并选出（2026-10-28 数据审计）：总览待办/侧栏角标此前只能拿 200 行采样数
     // 「近 7 天失败 18 次」当全量讲（实际 66/1789），改为由统计侧给全量 by-agent 失败数
-    prisma.agent_call_logs.findMany({
+    telemetryPrisma.agent_call_logs.findMany({
       where: { ...where, success: false },
       select: { agentId: true, errorCode: true, errorCategory: true, error: true },
     }),
-    prisma.agent_call_logs.findMany({
-      where: latencyWhere,
+    telemetryPrisma.agent_call_logs.findMany({
+      where: durationWhere,
       select: { durationMs: true },
     }),
   ]);
@@ -145,7 +147,7 @@ export async function fetchAgentLogStats(params: {
     .sort((a, b) => b.count - a.count || a.agentId.localeCompare(b.agentId))
     .slice(0, 5);
   // 全窗延迟分位：算法与前端 fallback 样本口径逐字对齐（ExecLogs.vue percentileMsOf——
-  // 仅成功行、durationMs 为非负数、升序后取 round((n-1)*q) 下标）；空窗返回 null（前端回退样本计算）
+  // 全部已结束调用、durationMs 为非负数、升序后取 round((n-1)*q) 下标）；空窗返回 null（前端回退样本计算）
   const durations = durationRows
     .map((row) => row.durationMs)
     .filter((d): d is number => typeof d === 'number' && d >= 0)
@@ -206,12 +208,12 @@ function matchesTimeoutCondition(log: { errorCode: string | null; errorCategory?
 }
 
 export async function fetchAgentLogWithAttempts(id: string): Promise<{ log: any; attempts: any[] } | null> {
-  const log = await prisma.agent_call_logs.findUnique({ where: { id } });
+  const log = await telemetryPrisma.agent_call_logs.findUnique({ where: { id } });
   if (!log) {
     return null;
   }
 
-  const attempts = await prisma.llm_execution_attempts.findMany({
+  const attempts = await telemetryPrisma.llm_execution_attempts.findMany({
     where: log.executionLayer === 'api-gateway'
       ? { llmRequestId: id }
       : {

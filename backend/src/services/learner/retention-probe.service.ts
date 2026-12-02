@@ -7,9 +7,9 @@
  *   - 排期：课后 24–72h 之间（按 session+concept 确定性散开，避免全堆在同一时刻）；
  *   - 出题：到期时用 aux skill `teaching-retention-probe` 生成一道新情境单点题；
  *   - 判分：服务端答案键 + `judgeCheckpointAnswer` 确定性裁决（不把答案键下发）；
- *   - 失败：走与复习事件同一条 canonical 口径降级 `memory_traces`
- *     （rating=again → mastery 0.35 / stability=fragile / FSRS 稳定性塌缩 / 到期提前），
- *     并写 `retention:probe:result` 证据；通过只记证据，不额外抬掌握度。
+ *   - 观测模式（默认 `observation`）：只写 `retention:probe:result` 证据，**不回写**
+ *     `review:completed` 也不修改 FSRS `memory_traces`，保证延迟观测不污染被测状态；
+ *   - 干预模式（显式 `mode: 'intervention'`）：额外走 canonical 复习事件口径更新 FSRS。
  *
  * 持久化复用 `learner_projections`（scope='retention-probe'），不新增表：
  * 探针是「课后派生的待办状态」，不是新的领域实体；答案键只存在服务端 payload 里。
@@ -26,7 +26,11 @@ import { parseExitTicketSubmission } from '../ai-teaching/lesson-contract';
 import { isDuplicateCheckpointQuestion, judgeCheckpointAnswer } from '../ai-teaching/teaching-checkpoint';
 import { parseAssessmentQuestion, type AssessmentQuestion } from '../../utils/assessment-question';
 import { reviewCompletedConsumer, type ReviewApplySummary } from './ReviewCompletedConsumer';
+import { resolveActorTypeForUser } from './evidence-provenance';
 import type { DurableDomainEvent } from '../../events/contracts';
+
+export type RetentionProbeMode = 'observation' | 'intervention';
+export const DEFAULT_RETENTION_PROBE_MODE: RetentionProbeMode = 'observation';
 
 export const RETENTION_PROBE_MIN_HOURS = 24;
 export const RETENTION_PROBE_MAX_HOURS = 72;
@@ -333,6 +337,26 @@ const defaultDeps: RetentionProbeDeps = {
   },
   writeEvidence: async ({ probe, passed, judgedBy, detail, occurredAt }) => {
     const eventId = `retention-probe:${probe.id}`;
+    const actorType = await resolveActorTypeForUser(probe.userId);
+    const scorerType = judgedBy === 'code'
+      ? 'code'
+      : judgedBy === 'model-rubric'
+        ? 'model-rubric'
+        : 'model-reference';
+    const payload = JSON.stringify({
+      probeId: probe.id,
+      conceptKey: probe.conceptKey,
+      label: probe.label,
+      passed,
+      judgedBy,
+      detail,
+      scheduledAt: probe.scheduledAt,
+      windowEndsAt: probe.windowEndsAt,
+      lessonAt: probe.lessonAt,
+      answeredAt: occurredAt.toISOString(),
+      attempts: probe.attempts,
+    });
+    const confidence = passed ? 0.9 : 0.6;
     await prisma.learner_evidence.upsert({
       where: { eventId_evidenceKey: { eventId, evidenceKey: 'retention:probe:result' } },
       create: {
@@ -344,37 +368,21 @@ const defaultDeps: RetentionProbeDeps = {
         taskId: probe.taskId ?? null,
         sessionId: probe.sessionId,
         evidenceType: 'retention:probe:result',
-        payload: JSON.stringify({
-          probeId: probe.id,
-          conceptKey: probe.conceptKey,
-          label: probe.label,
-          passed,
-          judgedBy,
-          detail,
-          scheduledAt: probe.scheduledAt,
-          windowEndsAt: probe.windowEndsAt,
-          lessonAt: probe.lessonAt,
-          answeredAt: occurredAt.toISOString(),
-          attempts: probe.attempts,
-        }),
-        confidence: passed ? 0.9 : 0.6,
+        actorType,
+        sourceType: 'retention-probe',
+        scorerType,
+        measurementType: 'observation',
+        payload,
+        confidence,
         occurredAt,
       },
       update: {
-        payload: JSON.stringify({
-          probeId: probe.id,
-          conceptKey: probe.conceptKey,
-          label: probe.label,
-          passed,
-          judgedBy,
-          detail,
-          scheduledAt: probe.scheduledAt,
-          windowEndsAt: probe.windowEndsAt,
-          lessonAt: probe.lessonAt,
-          answeredAt: occurredAt.toISOString(),
-          attempts: probe.attempts,
-        }),
-        confidence: passed ? 0.9 : 0.6,
+        actorType,
+        sourceType: 'retention-probe',
+        scorerType,
+        measurementType: 'observation',
+        payload,
+        confidence,
         occurredAt,
       },
     });
@@ -609,13 +617,14 @@ export class RetentionProbeService {
 
   /**
    * 作答与判分：服务端答案键裁决。
-   * 通过 → 只记证据；未通过 → 证据 + canonical 复习降级（掌握度/稳定性/FSRS 到期）。
+   * 默认 `mode = 'observation'`：只写 `retention:probe:result` 观测证据，不回写 `review:completed` / FSRS；
+   * 显式传入 `mode = 'intervention'` 时才走 canonical 复习回写（失败降级 / 通过推进 FSRS）。
    */
   async answer(
     userId: string,
     probeId: string,
     rawAnswer: string,
-    options: { now?: Date } = {},
+    options: { now?: Date; mode?: RetentionProbeMode } = {},
   ): Promise<{
     probe: RetentionProbeRecord;
     passed: boolean;
@@ -623,6 +632,7 @@ export class RetentionProbeService {
     detail: string;
     downgraded: boolean;
   }> {
+    const mode = options.mode ?? DEFAULT_RETENTION_PROBE_MODE;
     const now = options.now ?? await this.resolveNow(userId);
     const projectionKey = projectionKeyFor(probeId);
     const row = await this.deps.findProjection(projectionKey, userId);
@@ -671,45 +681,47 @@ export class RetentionProbeService {
       occurredAt: now,
     });
     let downgraded = false;
-    if (!judgement.passed) {
-      try {
-        const summary = await this.deps.applyFailedProbe(answered, now);
-        // 状态口径（外部评审 P1.1）：事件被课堂稳定键去重或无条目 ≠ 已降级。
-        // 只有真的驱动了记忆台账（appliedItems>0）才报 downgraded=true；
-        // 证据行总是已留痕（writeEvidence），这里只如实反映记忆侧是否被改写。
-        downgraded = summary.appliedItems > 0;
-        if (!downgraded) {
-          logger.warn('[retention-probe] 未通过但降级未应用任何记忆条目（被去重或为空）', {
+    if (mode === 'intervention') {
+      if (!judgement.passed) {
+        try {
+          const summary = await this.deps.applyFailedProbe(answered, now);
+          // 状态口径（外部评审 P1.1）：事件被课堂稳定键去重或无条目 ≠ 已降级。
+          // 只有真的驱动了记忆台账（appliedItems>0）才报 downgraded=true；
+          // 证据行总是已留痕（writeEvidence），这里只如实反映记忆侧是否被改写。
+          downgraded = summary.appliedItems > 0;
+          if (!downgraded) {
+            logger.warn('[retention-probe] 未通过但降级未应用任何记忆条目（被去重或为空）', {
+              probeId: answered.id,
+              conceptKey: answered.conceptKey,
+              appliedItems: summary.appliedItems,
+              skippedDuplicateItems: summary.skippedDuplicateItems,
+              skippedNegativeInterval: summary.skippedNegativeInterval,
+            });
+          }
+        } catch (error) {
+          logger.warn('[retention-probe] 未通过但降级写回失败（证据已留痕）', {
             probeId: answered.id,
             conceptKey: answered.conceptKey,
-            appliedItems: summary.appliedItems,
-            skippedDuplicateItems: summary.skippedDuplicateItems,
-            skippedNegativeInterval: summary.skippedNegativeInterval,
+            error: error instanceof Error ? error.message : String(error),
           });
         }
-      } catch (error) {
-        logger.warn('[retention-probe] 未通过但降级写回失败（证据已留痕）', {
-          probeId: answered.id,
-          conceptKey: answered.conceptKey,
-          error: error instanceof Error ? error.message : String(error),
+      } else {
+        // 干预模式下通过同样推进记忆调度。
+        const summary = await this.deps.applyPassedProbe(answered, now).catch((error: unknown) => {
+          logger.warn('[retention-probe] 通过后推进 FSRS 失败（证据已留痕）', {
+            probeId: answered.id,
+            conceptKey: answered.conceptKey,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          return null;
         });
-      }
-    } else {
-      // 通过同样要推进记忆调度，否则探针到期状态会一直挂着、反复被取出来问。
-      const summary = await this.deps.applyPassedProbe(answered, now).catch((error: unknown) => {
-        logger.warn('[retention-probe] 通过后推进 FSRS 失败（证据已留痕）', {
-          probeId: answered.id,
-          conceptKey: answered.conceptKey,
-          error: error instanceof Error ? error.message : String(error),
-        });
-        return null;
-      });
-      if (summary && summary.appliedItems === 0) {
-        logger.warn('[retention-probe] 通过但 FSRS 推进未应用任何条目（被去重或为空）', {
-          probeId: answered.id,
-          conceptKey: answered.conceptKey,
-          skippedDuplicateItems: summary.skippedDuplicateItems,
-        });
+        if (summary && summary.appliedItems === 0) {
+          logger.warn('[retention-probe] 通过但 FSRS 推进未应用任何条目（被去重或为空）', {
+            probeId: answered.id,
+            conceptKey: answered.conceptKey,
+            skippedDuplicateItems: summary.skippedDuplicateItems,
+          });
+        }
       }
     }
     await this.deps.updateProjection(projectionKey, JSON.stringify(answered));

@@ -36,9 +36,20 @@ export interface KcAnnotationSubtask {
   linkedConcept?: string | null;
   knowledgeType?: string | null;
   cognitiveLevel?: string | null;
+  /** 精简任务描述（供 KC 标注识别具体学科实体/实验/流派） */
+  description?: string | null;
+  /** 精简验收线索（供 KC 标注区分学科能力与一次性步骤） */
+  acceptanceHint?: string | null;
   /** 稳定键（issue #179）：随输入下发、要求模型逐字回显，落库时据它绑 subtasks.id。 */
   taskKey?: string;
 }
+
+const clipKcText = (val: unknown, max: number): string | undefined => {
+  if (typeof val !== 'string') return undefined;
+  const trimmed = val.trim().replace(/\s+/g, ' ');
+  if (!trimmed) return undefined;
+  return trimmed.length > max ? `${trimmed.slice(0, max)}…` : trimmed;
+};
 
 /** cognitiveCore / cognitiveDesign 均可作映射输入（模块只取 prerequisiteTree 与整体透传） */
 export interface KcCognitiveCoreLike {
@@ -116,12 +127,125 @@ function mergeConceptKcs(
  * 首次合并时整体快照进 `byStage.legacy`，避免阶段归属不明的内容被静默丢弃。
  * 合并是纯函数：幂等（同输入重复合并结果不变）、不丢其他阶段的条目。
  */
+function normKcLabel(name: unknown): string {
+  return typeof name === 'string' ? name.trim().replace(/\s+/g, '').toLowerCase() : '';
+}
+
+function remapCollidingStageKcs(
+  previous: KcAnnotation,
+  stageNumber: number,
+  stageOutput: KcAnnotation,
+): KcAnnotation {
+  const prevNames = new Map<string, string>();
+  const prevNodes = (previous.kcGraph as { nodes?: Array<{ kcId?: unknown; name?: unknown }> } | undefined)?.nodes;
+  for (const node of Array.isArray(prevNodes) ? prevNodes : []) {
+    const id = typeof node?.kcId === 'string' ? node.kcId.trim() : '';
+    const norm = normKcLabel(node?.name);
+    if (id && norm) prevNames.set(id, norm);
+  }
+  for (const item of Array.isArray(previous.conceptKcs) ? previous.conceptKcs : []) {
+    for (const kc of Array.isArray((item as { kcs?: unknown[] })?.kcs) ? (item as { kcs: Array<{ kcId?: unknown; name?: unknown }> }).kcs : []) {
+      const id = typeof kc?.kcId === 'string' ? kc.kcId.trim() : '';
+      const norm = normKcLabel(kc?.name);
+      if (id && norm && !prevNames.has(id)) prevNames.set(id, norm);
+    }
+  }
+
+  const remap = new Map<string, string>();
+  const checkCandidate = (idRaw: unknown, nameRaw: unknown) => {
+    const id = typeof idRaw === 'string' ? idRaw.trim() : '';
+    const norm = normKcLabel(nameRaw);
+    if (!id || !norm) return;
+    const prevNorm = prevNames.get(id);
+    if (!prevNorm) return;
+    if (prevNorm === norm || prevNorm.includes(norm) || norm.includes(prevNorm)) return;
+    remap.set(id, `s${stageNumber}-${id}`);
+  };
+
+  for (const item of Array.isArray(stageOutput.conceptKcs) ? stageOutput.conceptKcs : []) {
+    for (const kc of Array.isArray((item as { kcs?: unknown[] })?.kcs) ? (item as { kcs: Array<{ kcId?: unknown; name?: unknown }> }).kcs : []) {
+      checkCandidate(kc?.kcId, kc?.name);
+    }
+  }
+  const incNodes = (stageOutput.kcGraph as { nodes?: Array<{ kcId?: unknown; name?: unknown }> } | undefined)?.nodes;
+  for (const node of Array.isArray(incNodes) ? incNodes : []) {
+    checkCandidate(node?.kcId, node?.name);
+  }
+  if (remap.size === 0) return stageOutput;
+
+  const mapId = (id: unknown) => (typeof id === 'string' && remap.has(id.trim()) ? remap.get(id.trim())! : id);
+  const nextConceptKcs = Array.isArray(stageOutput.conceptKcs)
+    ? stageOutput.conceptKcs.map((item) => {
+        if (!item || typeof item !== 'object') return item;
+        const rawKcs = (item as { kcs?: unknown[] }).kcs;
+        if (!Array.isArray(rawKcs)) return item;
+        return {
+          ...item,
+          kcs: rawKcs.map((kc) => {
+            if (!kc || typeof kc !== 'object') return kc;
+            const rec = kc as Record<string, unknown>;
+            return {
+              ...rec,
+              kcId: mapId(rec.kcId),
+              ...(Array.isArray(rec.prerequisiteKCs)
+                ? { prerequisiteKCs: rec.prerequisiteKCs.map(mapId) }
+                : {}),
+            };
+          }),
+        };
+      })
+    : stageOutput.conceptKcs;
+  const nextTaskKcLinks = Array.isArray(stageOutput.taskKcLinks)
+    ? stageOutput.taskKcLinks.map((link) => {
+        if (!link || typeof link !== 'object') return link;
+        const linkedKCs = (link as { linkedKCs?: unknown[] }).linkedKCs;
+        return Array.isArray(linkedKCs) ? { ...link, linkedKCs: linkedKCs.map(mapId) } : link;
+      })
+    : stageOutput.taskKcLinks;
+  const incGraph = stageOutput.kcGraph && typeof stageOutput.kcGraph === 'object'
+    ? (stageOutput.kcGraph as Record<string, unknown>)
+    : null;
+  const nextGraph = incGraph
+    ? {
+        ...incGraph,
+        ...(Array.isArray(incGraph.nodes)
+          ? {
+              nodes: incGraph.nodes.map((n) =>
+                n && typeof n === 'object' ? { ...(n as Record<string, unknown>), kcId: mapId((n as Record<string, unknown>).kcId) } : n,
+              ),
+            }
+          : {}),
+        ...(Array.isArray(incGraph.edges)
+          ? {
+              edges: incGraph.edges.map((e) =>
+                e && typeof e === 'object'
+                  ? {
+                      ...(e as Record<string, unknown>),
+                      from: mapId((e as Record<string, unknown>).from),
+                      to: mapId((e as Record<string, unknown>).to),
+                    }
+                  : e,
+              ),
+            }
+          : {}),
+      }
+    : stageOutput.kcGraph;
+
+  return {
+    ...stageOutput,
+    conceptKcs: nextConceptKcs,
+    taskKcLinks: nextTaskKcLinks,
+    kcGraph: nextGraph,
+  };
+}
+
 export function mergeKcStageAnnotation(
   current: KcAnnotation | null | undefined,
   stageNumber: number,
   stageOutput: KcAnnotation
 ): KcAnnotation {
   const previous: KcAnnotation = current && typeof current === 'object' ? current : {};
+  const resolvedStageOutput = remapCollidingStageKcs(previous, stageNumber, stageOutput);
   const previousByStage = previous.byStage && typeof previous.byStage === 'object'
     ? (previous.byStage as Record<string, KcAnnotation>)
     : {};
@@ -130,13 +254,13 @@ export function mergeKcStageAnnotation(
     // v1 → v2 升级：旧整包无阶段归属，快照为 legacy 供追溯（读侧并集仍含其条目）
     byStage.legacy = previous;
   }
-  byStage[String(stageNumber)] = stageOutput;
+  byStage[String(stageNumber)] = resolvedStageOutput;
 
   const previousGraph = previous.kcGraph && typeof previous.kcGraph === 'object'
     ? (previous.kcGraph as Record<string, unknown>)
     : {};
-  const incomingGraph = stageOutput.kcGraph && typeof stageOutput.kcGraph === 'object'
-    ? (stageOutput.kcGraph as Record<string, unknown>)
+  const incomingGraph = resolvedStageOutput.kcGraph && typeof resolvedStageOutput.kcGraph === 'object'
+    ? (resolvedStageOutput.kcGraph as Record<string, unknown>)
     : {};
   const previousNodes = Array.isArray(previousGraph.nodes) ? previousGraph.nodes as Array<Record<string, unknown>> : [];
   const incomingNodes = Array.isArray(incomingGraph.nodes) ? incomingGraph.nodes as Array<Record<string, unknown>> : [];
@@ -147,8 +271,8 @@ export function mergeKcStageAnnotation(
     ...previous,
     version: 2,
     byStage,
-    conceptKcs: mergeConceptKcs(previous.conceptKcs, stageOutput.conceptKcs),
-    taskKcLinks: unionByKey(previous.taskKcLinks || [], stageOutput.taskKcLinks || [], (item) =>
+    conceptKcs: mergeConceptKcs(previous.conceptKcs, resolvedStageOutput.conceptKcs),
+    taskKcLinks: unionByKey(previous.taskKcLinks || [], resolvedStageOutput.taskKcLinks || [], (item) =>
       `${stableKeyOf(item)}::${Array.isArray(item?.linkedKCs) ? (item.linkedKCs as unknown[]).map(String).sort().join(',') : ''}`),
     kcGraph: {
       ...previousGraph,
@@ -268,6 +392,8 @@ export async function mapAndPersistKcAnnotation(params: KcAnnotationParams): Pro
         linkedConcept: t.linkedConcept,
         knowledgeType: t.knowledgeType,
         cognitiveLevel: t.cognitiveLevel,
+        ...(clipKcText(t.description, 160) ? { description: clipKcText(t.description, 160) } : {}),
+        ...(clipKcText(t.acceptanceHint, 120) ? { acceptanceHint: clipKcText(t.acceptanceHint, 120) } : {}),
       })),
       prerequisiteTree: cognitiveCore?.prerequisiteTree || null,
     });
