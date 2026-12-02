@@ -223,7 +223,16 @@ router.post('/variants/:id/promote', async (req, res) => {
       setAuditAction(res, 'prompt-lab-variant-promote', { targetType: 'skill', targetId: skillId });
       setAuditBefore(res, activeBefore ?? null);
 
-      // 1) SSOT 回写（2026-12-01 起不再写 skill.md 产物）：恢复 core.yaml 快照 + 对齐版本号
+      // 1) ACTIVE 翻转：事务内先将变体转正并归档旧基线，DB 失败绝不先污染磁盘
+      await withSystemTransaction(async (tx) => {
+        await promoteVariantToBaselineTx(tx, id);
+        await tx.agent_prompts.updateMany({
+          where: { agentId, status: 'ACTIVE', variant: null, id: { not: id } },
+          data: { status: 'ARCHIVED', updatedAt: new Date() },
+        });
+      });
+
+      // 2) SSOT 回写（2026-12-01 起不再写 skill.md 产物）：恢复 core.yaml 快照 + 对齐版本号
       const corePath = path.join(CORE_FILES_DIR, `${skillId}.yaml`);
       try {
         const backupsDir = path.join(BACKUPS_DIR, skillId);
@@ -235,15 +244,6 @@ router.post('/variants/:id/promote', async (req, res) => {
       if (typeof row.coreVersion === 'number') {
         writeCoreVersionToCoreFile(skillId, row.coreVersion);
       }
-
-      // 2) ACTIVE 翻转：变体转基线 → 旧基线归档
-      await withSystemTransaction(async (tx) => {
-        await promoteVariantToBaselineTx(tx, id);
-        await tx.agent_prompts.updateMany({
-          where: { agentId, status: 'ACTIVE', variant: null, id: { not: id } },
-          data: { status: 'ARCHIVED', updatedAt: new Date() },
-        });
-      });
 
       // 3) 缓存清理
       try {

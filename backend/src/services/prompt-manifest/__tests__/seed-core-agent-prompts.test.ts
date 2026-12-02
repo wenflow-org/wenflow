@@ -1,5 +1,6 @@
 import {
   buildPromptFileRuntimeContractMetadata,
+  checkCoreSyncFreezeGuard,
   mapPromptFileToCoreAgentPromptSeed,
   matchesSeedConfig,
 } from '../seed-core-agent-prompts';
@@ -216,5 +217,28 @@ describe('matchesSeedConfig metadata drift detection', () => {
   it('still matches when neither side carries metadata', () => {
     expect(matchesSeedConfig(makeActivePrompt(null), makeSeed(), 'deepseek-chat')).toBe(true);
     expect(matchesSeedConfig(makeActivePrompt(), makeSeed(), 'deepseek-chat')).toBe(true);
+  });
+});
+
+describe('checkCoreSyncFreezeGuard', () => {
+  it('正常核心文件通过冻结守卫，无违例', () => {
+    expect(checkCoreSyncFreezeGuard('skill:teaching-turn')).toEqual([]);
+  });
+
+  it('缺少必需字段或输出结构违例时返回守卫阻断原因', () => {
+    const base = loadCoreFile('teaching-turn')!.core!;
+    const brokenCore = {
+      ...base,
+      fields: [
+        ...base.fields,
+        { name: 'bad field!', type: 'string', role: 'required', description: 'invalid name' },
+      ],
+    };
+    const issues = checkCoreSyncFreezeGuard('skill:teaching-turn', () => ({
+      core: brokenCore as any,
+      diagnostics: [],
+    }));
+    expect(issues.length).toBeGreaterThan(0);
+    expect(issues.some((msg) => msg.includes('field-missing'))).toBe(true);
   });
 });

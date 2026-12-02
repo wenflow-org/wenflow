@@ -731,48 +731,58 @@ router.post('/core/:skillId/rollback', async (req, res) => {
       });
     }
 
-    // 操作审计：回滚前快照当前 ACTIVE 版本（旧版本），回滚后快照目标版本（新版本）
-    const activeBefore = await findActivePromptBrief(agentId);
-    setAuditAction(res, 'prompt-lab-rollback', { targetType: 'skill', targetId: skillId });
-    setAuditBefore(res, activeBefore ?? null);
+    await serializePublish(agentId, async () => {
+      // 操作审计：回滚前快照当前 ACTIVE 版本（旧版本），回滚后快照目标版本（新版本）
+      const activeBefore = await findActivePromptBrief(agentId);
+      setAuditAction(res, 'prompt-lab-rollback', { targetType: 'skill', targetId: skillId });
+      setAuditBefore(res, activeBefore ?? null);
 
-    // 1) SSOT 回写：恢复 core.yaml（快照原文），并把版本号对齐到目标版本；产物层已删除，不再重建 skill.md。
-    const corePath = path.join(CORE_FILES_DIR, `${skillId}.yaml`);
-    try {
-      const backupsDir = path.join(BACKUPS_DIR, skillId);
-      await fs.mkdir(backupsDir, { recursive: true });
-      const ts = new Date().toISOString().replace(/[:.]/g, '-');
-      await fs.copyFile(corePath, path.join(backupsDir, `core-${ts}.yaml`));
-    } catch { /* 备份失败不阻塞 */ }
-    // #11：回滚沿用既有文件 EOL，避免写回 LF 造成「git diff 空、git status M」的行尾噪音
-    await writeTextPreservingEol(corePath, snapshot.raw);
-    if (typeof target.coreVersion === 'number') {
-      writeCoreVersionToCoreFile(skillId, target.coreVersion);
-    }
+      // 1) 事务内先完成 ACTIVE 翻转（其余置 ARCHIVED），DB 失败绝不先污染磁盘或留下 0 个 ACTIVE
+      await withSystemTransaction(async (tx) => {
+        await tx.agent_prompts.updateMany({
+          where: { agentId, status: 'ACTIVE', id: { not: target.id } },
+          data: { status: 'ARCHIVED', updatedAt: new Date() },
+        });
+        await tx.agent_prompts.update({
+          where: { id: target.id },
+          data: { status: 'ACTIVE', updatedAt: new Date() },
+        });
+      });
 
-    // 2) ACTIVE 翻转（其余置 ARCHIVED）
-    await archiveOtherActivePrompts(agentId, target.id);
-    await activateAgentPrompt(target.id);
+      // 2) SSOT 回写：恢复 core.yaml（快照原文），并把版本号对齐到目标版本；产物层已删除，不再重建 skill.md。
+      const corePath = path.join(CORE_FILES_DIR, `${skillId}.yaml`);
+      try {
+        const backupsDir = path.join(BACKUPS_DIR, skillId);
+        await fs.mkdir(backupsDir, { recursive: true });
+        const ts = new Date().toISOString().replace(/[:.]/g, '-');
+        await fs.copyFile(corePath, path.join(backupsDir, `core-${ts}.yaml`));
+      } catch { /* 备份失败不阻塞 */ }
+      // #11：回滚沿用既有文件 EOL，避免写回 LF 造成「git diff 空、git status M」的行尾噪音
+      await writeTextPreservingEol(corePath, snapshot.raw);
+      if (typeof target.coreVersion === 'number') {
+        writeCoreVersionToCoreFile(skillId, target.coreVersion);
+      }
 
-    // 3) 缓存清理
-    try {
-      promptCache.clearAgentCache(agentId);
-      promptCache.clearAgentCache(skillId);
-      getAPIGateway().invalidateCache(undefined, undefined, skillId);
-      getAPIGateway().invalidateCache(undefined, agentId);
-    } catch (cacheErr: any) {
-      logger.warn('Failed to invalidate prompt/gateway cache:', { error: cacheErr?.message || String(cacheErr) });
-    }
+      // 3) 缓存清理
+      try {
+        promptCache.clearAgentCache(agentId);
+        promptCache.clearAgentCache(skillId);
+        getAPIGateway().invalidateCache(undefined, undefined, skillId);
+        getAPIGateway().invalidateCache(undefined, agentId);
+      } catch (cacheErr: any) {
+        logger.warn('Failed to invalidate prompt/gateway cache:', { error: cacheErr?.message || String(cacheErr) });
+      }
 
-    setAuditAfter(res, {
-      id: target.id,
-      version: target.version,
-      status: 'ACTIVE',
-      coreHash: target.coreHash,
-      coreVersion: target.coreVersion,
+      setAuditAfter(res, {
+        id: target.id,
+        version: target.version,
+        status: 'ACTIVE',
+        coreHash: target.coreHash,
+        coreVersion: target.coreVersion,
+      });
+
+      res.json({ success: true, skillId, agentId, version, rolledBack: true });
     });
-
-    res.json({ success: true, skillId, agentId, version, rolledBack: true });
   } catch (error) {
     console.error('Rollback error:', error);
     res.status(500).json({ error: '回滚失败', details: (error as Error).message });

@@ -13,6 +13,11 @@ import { runWithTransaction } from '../../utils/with-transaction';
 import { loadAllPromptFiles, type PromptFile } from '../../composers/prompt-files/loader';
 import { computeCoreHash, loadCoreFile } from '../../services/prompt-lab/core-file-loader';
 import {
+  checkFieldFreeze,
+  checkFiveBlockStructure,
+  compileCoreFile,
+} from '../../services/prompt-lab/core-compiler';
+import {
   normalizeRuntimeContract,
   type RuntimeContract,
 } from '../../services/prompt-lab/runtime-contract';
@@ -385,6 +390,25 @@ async function resolveDefaultModel(prisma: PrismaClient): Promise<string> {
   return String(config?.defaultModel || process.env.AI_MODEL || '').trim();
 }
 
+/**
+ * 启动 sync 发布冻结守卫：当 DB 已有 ACTIVE 基线且核心文件发生变更时，
+ * 校验五块结构与字段冻结（避免重启 sync 静默覆盖已冻结基线）。
+ */
+export function checkCoreSyncFreezeGuard(
+  agentId: string,
+  loader: typeof loadCoreFile = loadCoreFile
+): string[] {
+  const skillId = agentId.replace(/^skill:/, '');
+  const loaded = loader(skillId);
+  if (!loaded?.core) return [];
+  const compiled = compileCoreFile(loaded.core, { coreVersion: loaded.core.coreVersion ?? 1 });
+  const issues = [
+    ...checkFiveBlockStructure(compiled.prompt),
+    ...checkFieldFreeze(loaded.core, compiled.prompt),
+  ];
+  return issues.map((issue) => `${issue.code}: ${issue.message}`);
+}
+
 async function syncCoreAgentPrompts(prisma: PrismaClient): Promise<{
   created: string[];
   updated: string[];
@@ -435,6 +459,15 @@ async function syncCoreAgentPrompts(prisma: PrismaClient): Promise<{
     }
 
     if (matchesSeedConfig(activePrompt, seed, defaultModel)) {
+      skipped.push(seed.agentId);
+      continue;
+    }
+
+    const freezeIssues = checkCoreSyncFreezeGuard(seed.agentId);
+    if (freezeIssues.length > 0) {
+      console.warn(
+        `[prompt-sync] ${seed.agentId} 触发发布冻结守卫，跳过覆盖现有 ACTIVE 基线：${freezeIssues.join('; ')}`
+      );
       skipped.push(seed.agentId);
       continue;
     }

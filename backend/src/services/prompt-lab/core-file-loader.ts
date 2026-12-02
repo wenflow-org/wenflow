@@ -557,10 +557,15 @@ export function writeCoreVersionToCoreFile(skillId: string, version: number, dir
     if (base < 0) return false;
     lines.splice(base + 1, 0, `coreVersion: ${version}${withCr(lines[base])}`);
   }
+  const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
   try {
-    fs.writeFileSync(filePath, lines.join('\n'), 'utf-8');
+    fs.writeFileSync(tmpPath, lines.join('\n'), 'utf-8');
+    fs.renameSync(tmpPath, filePath);
     return true;
   } catch {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch { /* ignore cleanup */ }
     return false;
   }
 }
