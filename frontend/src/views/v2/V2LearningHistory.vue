@@ -609,8 +609,14 @@ function monthKey(cursor: { year: number; month: number }): string {
 function setMonthCursor(cursor: { year: number; month: number }, syncQuery = true) {
   const changed = cursor.year !== monthCursor.value.year || cursor.month !== monthCursor.value.month;
   monthCursor.value = cursor;
+  const nextMonth = monthKey(cursor);
+  if (changed && selectedDate.value && !selectedDate.value.startsWith(nextMonth)) {
+    selectedDate.value = '';
+  }
   if (syncQuery) {
-    void router.replace({ query: { ...route.query, month: monthKey(cursor) } });
+    const nextQuery: Record<string, any> = { ...route.query, month: nextMonth };
+    if (changed || !selectedDate.value) delete nextQuery.date;
+    void router.replace({ query: nextQuery });
   }
   if (changed) void loadMonth();
 }

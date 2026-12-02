@@ -128,4 +128,21 @@ describe('执行日志详情抽屉', () => {
     expect(w.emitted('close')).toHaveLength(1)
     w.unmount()
   })
+
+  it('打开时聚焦抽屉面板，卸载时回焦原触发元素', () => {
+    const trigger = document.createElement('button')
+    document.body.appendChild(trigger)
+    trigger.focus()
+    expect(document.activeElement).toBe(trigger)
+
+    const w = mount(ExecLogDetailDrawer, {
+      attachTo: document.body,
+      props: { log, detail, prompt },
+    })
+    expect(document.activeElement).toBe(w.find('.exec-drawer__panel').element)
+
+    w.unmount()
+    expect(document.activeElement).toBe(trigger)
+    trigger.remove()
+  })
 })

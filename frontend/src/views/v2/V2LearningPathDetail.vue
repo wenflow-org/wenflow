@@ -880,10 +880,13 @@ async function retryKcMapping() {
     if (Date.now() - startedAt > 180_000) {
       window.clearInterval(kcPollTimer);
       kcRetrying.value = false;
+      if (path.value?.kcStatus?.status === 'degraded') {
+        toast.info('知识图谱补全耗时较长，请稍后刷新查看结果');
+      }
       return;
     }
     await load(true);
-    if (path.value?.kcStatus?.status !== 'degraded') {
+    if (path.value?.kcStatus?.status === 'complete') {
       window.clearInterval(kcPollTimer);
       kcRetrying.value = false;
       toast.success('知识图谱已补全');

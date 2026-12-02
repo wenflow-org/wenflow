@@ -131,6 +131,19 @@ describe('V2LearningHistory', () => {
     expect(w.find('.month__clear').exists()).toBe(false);
   });
 
+  it('带 ?date= 深链进入后直接翻月，清掉旧 date 且不被拉回原月', async () => {
+    routeQuery.value = { date: '2026-10-24' };
+    const w = await mountHistory();
+    expect(w.find('.month__label').text()).toBe('2026年10月');
+
+    await w.find('button[aria-label="上一月"]').trigger('click');
+    await Promise.resolve();
+    const last = routerReplace.mock.calls.at(-1)?.[0] as { query: Record<string, unknown> } | undefined;
+    expect(last?.query.month).toBe('2026-09');
+    expect(last?.query.date).toBeUndefined();
+    expect(w.find('.month__label').text()).toBe('2026年9月');
+  });
+
   it('翻月把月份写进 URL，统计词不再把历史月叫「本月」', async () => {
     // 放一条本月记录：月历默认定位最近有记录的月份，这样起点是当月，翻一页才是上月
     const w = await mountHistory([

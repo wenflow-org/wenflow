@@ -4,6 +4,7 @@
     class="exec-drawer"
   >
     <div
+      ref="panelEl"
       class="exec-drawer__panel"
       tabindex="-1"
       role="region"
@@ -177,7 +178,7 @@
  * - 三个页签把「输入输出 / Prompt / 调用时间线」拆开，一屏只读一件事；
  * - 负载统一走 PayloadBlock（自动解包 __slim，head 正常换行）。
  */
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkSubTabs from '@/components/mk/MkSubTabs.vue'
 import type { TraceSpan } from './store'
@@ -204,7 +205,14 @@ const emit = defineEmits<{
 
 const tab = ref<string>('io')
 const copiedKey = ref('')
+const panelEl = ref<HTMLElement | null>(null)
 let copyTimer: ReturnType<typeof setTimeout> | null = null
+let previousFocus: HTMLElement | null = null
+
+onMounted(() => {
+  previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  panelEl.value?.focus({ preventScroll: true })
+})
 
 const statusLabel = computed(() => {
   if (props.log.status === 'err') return '失败'
@@ -273,6 +281,10 @@ async function copy(value: string | null | undefined, key: string, label: string
 
 onBeforeUnmount(() => {
   if (copyTimer) clearTimeout(copyTimer)
+  if (previousFocus && document.contains(previousFocus)) {
+    previousFocus.focus({ preventScroll: true })
+  }
+  previousFocus = null
 })
 </script>
 

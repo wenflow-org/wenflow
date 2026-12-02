@@ -933,7 +933,7 @@
           <span v-if="!currentBoard && openingMaterial" class="boardrail__focus">对照阅读</span>
           <span v-else-if="boardTab === 'board' && boardFocusLabel" class="boardrail__focus">{{ boardFocusLabel }}</span>
         </div>
-          <p v-if="(boardTab === 'material' || !currentBoard) && openingMaterial" class="boardrail__hint">{{ isLongOpeningMaterial ? '材料较长，可在框内滚动阅读；随讲解对照查看，不必一口气读完' : '随讲解对照查看，不必一口气读完' }}</p>
+          <p v-if="(boardTab === 'material' || !currentBoard) && openingMaterial" class="boardrail__hint">{{ isLongOpeningMaterial ? '材料较长，可在框内滚动阅读，随讲解对照查看，不必一口气读完' : '随讲解对照查看，不必一口气读完' }}</p>
         <p v-else-if="boardTab === 'board' && boardPhaseHint" class="boardrail__hint">{{ boardPhaseHint }}</p>
         <div class="boardrail__body">
           <div v-if="(boardTab === 'material' || !currentBoard) && openingMaterial" class="boardrail__material">
