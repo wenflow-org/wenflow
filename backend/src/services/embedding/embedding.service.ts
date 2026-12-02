@@ -227,6 +227,8 @@ export async function embedTexts(
       const promise = new Promise<CachedEmbeddingEntry>((res, rej) => {
         resolvers.set(key, { resolve: res, reject: rej });
       });
+      // Prevent unhandledRejection when no concurrent caller awaits this in-flight entry
+      promise.catch(() => {});
       embeddingInFlight.set(key, promise);
     }
 

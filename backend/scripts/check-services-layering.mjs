@@ -212,11 +212,20 @@ function main() {
   const routeFiles = walkSources(join(SRC, 'routes'))
   const skillFiles = walkSources(join(SRC, 'skills'))
   const agentFiles = walkSources(join(SRC, 'agents'))
+  const coordinatorFiles = walkSources(join(SRC, 'coordinators'))
+  const virtualLabFiles = walkSources(join(SRC, 'virtual-lab'))
   const directionViolations = findDirectionViolations(serviceFiles)
 
   const baseline = loadBaseline()
   const budget = baseline.lineBudget || LINE_BUDGET
-  const currentOversize = findOversize([...serviceFiles, ...routeFiles, ...skillFiles, ...agentFiles], budget)
+  const currentOversize = findOversize([
+    ...serviceFiles,
+    ...routeFiles,
+    ...skillFiles,
+    ...agentFiles,
+    ...coordinatorFiles,
+    ...virtualLabFiles,
+  ], budget)
   const previous = baseline.oversize || {}
 
   const sizeViolations = []
@@ -257,10 +266,10 @@ function main() {
     return
   }
 
-  const totals = [...serviceFiles, ...routeFiles, ...skillFiles, ...agentFiles]
+  const totals = [...serviceFiles, ...routeFiles, ...skillFiles, ...agentFiles, ...coordinatorFiles, ...virtualLabFiles]
   const totalLines = totals.reduce((sum, file) => sum + countLines(readFileSync(file, 'utf8')), 0)
   console.log(
-    `[layering] services ${serviceFiles.length} / routes ${routeFiles.length} / skills ${skillFiles.length} / agents ${agentFiles.length} 文件；` +
+    `[layering] services ${serviceFiles.length} / routes ${routeFiles.length} / skills ${skillFiles.length} / agents ${agentFiles.length} / coordinators ${coordinatorFiles.length} / virtual-lab ${virtualLabFiles.length} 文件；` +
       `合计 ${totalLines} 行；>${budget} 行文件 ${Object.keys(currentOversize).length} 个（基线 ${Object.keys(previous).length} 个）；硬顶 ${HARD_CAP} 行`
   )
 

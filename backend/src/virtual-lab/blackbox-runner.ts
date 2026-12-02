@@ -107,205 +107,42 @@ import type {
   VirtualSessionWithProfile
 } from './vlab-types'
 
-/** stageResults JSON 解析（带类型参数的 safeJsonParse，fallback 缺省空对象） */
-function parseStageResults(value: string | null | undefined, fallback: StageResults = {}): StageResults {
-  return safeJsonParse<StageResults>(value, fallback)
-}
 
-/** 安全读取深层字段（unknown 中间层不报错，返回 undefined 表示路径缺失） */
-function deepValue(value: Record<string, unknown>, path: string[]): unknown {
-  let cursor: unknown = value
-  for (const key of path) {
-    if (typeof cursor !== 'object' || cursor === null) return undefined
-    cursor = (cursor as Record<string, unknown>)[key]
-  }
-  return cursor
-}
+export * from './blackbox-runner.errors';
+import {
+  parseStageResults,
+  deepValue,
+  TERMINAL_SESSION_STATUSES,
+  CRASH_STALE_COMMAND_MS,
+  BLACKBOX_SIMULATOR_RETRY_ATTEMPTS,
+  BLACKBOX_SIMULATOR_RETRY_DELAY_MS,
+  DEFAULT_BLACKBOX_STAGE_RESULTS_MAX_BYTES,
+  resolveBlackboxStageResultsMaxBytes,
+  isTransientLlMFailure,
+  MAX_PATH_RETRIES,
+  MAX_EXTENSION_TURNS,
+  MAX_EXTENSION_REQUESTS,
+  MAX_TASK_DONE_NUDGES,
+  BLACKBOX_TRACE_ENTRY_LIMIT,
+  BLACKBOX_TRACE_HEAD_KEEP,
+  BLACKBOX_TRACE_SHRINK_PLANS,
+  MAX_FINALIZE_GATE_RETRIES,
+  MAX_FLOW_PATH_SWITCHES,
+  type PendingProjectionReceipt,
+  type CommandContext,
+  type LeaseContext,
+  BlackboxRunStateError,
+  BlackboxReconciliationPendingError,
+  BlackboxLeaseLostError,
+  BlackboxSessionBusyError,
+  BlackboxDatabaseBusyError,
+} from './blackbox-runner.errors';
+import { degradedFlowHome as degradedFlowHomeImpl, compactTaskEvaluation as compactTaskEvaluationImpl, numberOrNull as numberOrNullImpl, compactFlowHome as compactFlowHomeImpl, currentTaskCompletionCheckpoint as currentTaskCompletionCheckpointImpl, checkpointTeachingRevision as checkpointTeachingRevisionImpl, persistLearnerMemoryAfterTask as persistLearnerMemoryAfterTaskImpl, runMemoryCurator as runMemoryCuratorImpl, buildFallbackTurnSequence as buildFallbackTurnSequenceImpl, buildLearnerKnowledgeSnapshot as buildLearnerKnowledgeSnapshotImpl, buildLearnerMemoryForSimulator as buildLearnerMemoryForSimulatorImpl, buildLearnerMemoryContextForSimulator as buildLearnerMemoryContextForSimulatorImpl, persistTaskCompletionCheckpoint as persistTaskCompletionCheckpointImpl, persistTaskCompletionCheckpointAfterExternal as persistTaskCompletionCheckpointAfterExternalImpl, taskCompletionRetryResult as taskCompletionRetryResultImpl, retryPathGeneration as retryPathGenerationImpl, completedTaskPathResult as completedTaskPathResultImpl, executeWithFailurePersistence as executeWithFailurePersistenceImpl, persistUnexpectedFailure as persistUnexpectedFailureImpl } from './blackbox-runner.memory';
+import { visibleHistory as visibleHistoryImpl, visibleLessonHistory as visibleLessonHistoryImpl, latestRefereeReport as latestRefereeReportImpl, latestActorAuditReport as latestActorAuditReportImpl, teachingSessionIds as teachingSessionIdsImpl, assertSyntheticUserBinding as assertSyntheticUserBindingImpl, displayPlatformMetrics as displayPlatformMetricsImpl, actorStateTimeline as actorStateTimelineImpl, displayActorMetric as displayActorMetricImpl, timelineText as timelineTextImpl, buildRefereeInput as buildRefereeInputImpl, buildRefereeStoryMeta as buildRefereeStoryMetaImpl, buildRefereeMetricCompleteness as buildRefereeMetricCompletenessImpl, buildActorAuditInput as buildActorAuditInputImpl, buildSharedAuditTrace as buildSharedAuditTraceImpl, compactTrace as compactTraceImpl, compactLearnerPrivateStateTrace as compactLearnerPrivateStateTraceImpl, resolveEvaluatorFingerprintMeta as resolveEvaluatorFingerprintMetaImpl, experimentFingerprintMeta as experimentFingerprintMetaImpl, reportFingerprint as reportFingerprintImpl, valueFingerprint as valueFingerprintImpl, sanitizeObservation as sanitizeObservationImpl, sanitizeDiagnostic as sanitizeDiagnosticImpl, sanitizeAuditValue as sanitizeAuditValueImpl } from './blackbox-runner.audit';
+import { getExperimentSnapshot as getExperimentSnapshotImpl, captureCurrentExperimentSnapshot as captureCurrentExperimentSnapshotImpl, captureSimulatorExperimentSnapshot as captureSimulatorExperimentSnapshotImpl, resolveSimulatorPrompts as resolveSimulatorPromptsImpl, sanitizeSimulatorRoute as sanitizeSimulatorRouteImpl, replaySafeEndpoint as replaySafeEndpointImpl, cloneExperimentSnapshot as cloneExperimentSnapshotImpl, assertReplayableExperimentSnapshot as assertReplayableExperimentSnapshotImpl, simulatorRuntime as simulatorRuntimeImpl, executeSimulatorSkill as executeSimulatorSkillImpl, executeSimulatorSkillWithRetry as executeSimulatorSkillWithRetryImpl, isRetryableSimulatorError as isRetryableSimulatorErrorImpl, isRecoverableExecutionFailure as isRecoverableExecutionFailureImpl, markSimulatorDegraded as markSimulatorDegradedImpl } from './blackbox-runner.snapshot';
 
-const TERMINAL_SESSION_STATUSES = new Set(['completed', 'failed', 'abandoned'])
 const COMMAND_LEASE_MS = VIRTUAL_SESSION_LEASE_TTL_MS
 const COMMAND_LEASE_RENEW_MS = VIRTUAL_SESSION_LEASE_RENEW_MS
-// 崩溃残留命令自愈阈值（报告 #39）：processing 命令无平台回执且静默超过该时长，视为持有进程已死亡
-// （命令租约 TTL=10min，能进入 barrier 逻辑即代表旧租约已过期），允许后续命令将其命令级落 failed 放行
-const CRASH_STALE_COMMAND_MS = (() => {
-  const raw = Number(process.env.BLACKBOX_STALE_COMMAND_MS)
-  return Number.isFinite(raw) && raw > 0 ? raw : 10 * 60 * 1000
-})()
-/** 模拟器 LLM 调用重试次数（3-strike：瞬态失败/空回复可重试） */
-const BLACKBOX_SIMULATOR_RETRY_ATTEMPTS = 3
-const BLACKBOX_SIMULATOR_RETRY_DELAY_MS = 750
-/**
- * 黑盒 stageResults 单行字节护栏（#176-1）。
- *
- * stageResults 是追加式 JSON：每条命令都把整个 publicTrace/refereeTrace 重新 stringify 写回，
- * 单行实测可达数十 MB（写放大 O(n²)，且 VACUUM 收不回仍存活的大字段）。
- * 阈值口径对齐模拟日志写入期预算（2 MB），可用 BLACKBOX_STAGE_RESULTS_MAX_BYTES 覆盖。
- */
-export const DEFAULT_BLACKBOX_STAGE_RESULTS_MAX_BYTES = 2 * 1024 * 1024
-
-export function resolveBlackboxStageResultsMaxBytes(
-  env: Record<string, string | undefined> = process.env
-): number {
-  const raw = env.BLACKBOX_STAGE_RESULTS_MAX_BYTES
-  if (!raw || raw.trim() === '') return DEFAULT_BLACKBOX_STAGE_RESULTS_MAX_BYTES
-  const parsed = Number(raw)
-  if (!Number.isFinite(parsed) || parsed < 64 * 1024) return DEFAULT_BLACKBOX_STAGE_RESULTS_MAX_BYTES
-  return Math.floor(parsed)
-}
-
-/**
- * 轨迹首尾保留的默认配比：头部 20 条 + 尾部 180 条。
- *
- * 为什么不能只留尾部：Goal/Path 阶段的起步观测只在头部（goal→path 迁移证据），
- * 审计输入（buildSharedAuditTrace）与当前课历史（visibleLessonHistory）都依赖这段头部；
- * 纯 slice(-n) 会让"这段实验怎么开始的"从状态里消失。
- */
-const BLACKBOX_TRACE_HEAD_KEEP = 20
-const BLACKBOX_TRACE_TAIL_KEEP = 180
-const BLACKBOX_TRACE_ENTRY_LIMIT = BLACKBOX_TRACE_HEAD_KEEP + BLACKBOX_TRACE_TAIL_KEEP
-/** 字节护栏逐级收紧的备选配比（head, tail 总数由 head+tail 决定） */
-const BLACKBOX_TRACE_SHRINK_PLANS: ReadonlyArray<readonly [number, number]> = [
-  [BLACKBOX_TRACE_HEAD_KEEP, BLACKBOX_TRACE_TAIL_KEEP],
-  [12, 80],
-  [8, 40],
-  [4, 16],
-  [2, 6]
-]
-// TODO(#176-1)：轨迹封顶后，乐观并发令牌 `expectedTraceCount`（前端 SessionCockpit 与
-// autopilot 都从 `publicTrace.length` 推导）在达到上限后退化为常量，不再能识别"中途被并发追加"。
-// 是否把该令牌改读 `publicTraceSequence`（需同步 routes/admin + frontend）属产品口径，未在本次拍板。
-/**
- * 延伸意愿（#124）每会话最多放行次数：达标后 VL 可表示「还想深入」，平台继续陪学；
- * 有上限才能防止把收束点拖成无限轮（#46 的 40 轮空转教训）。
- */
-const MAX_EXTENSION_REQUESTS = 2
-/**
- * 延伸课（#124）轮次上限：本课结算后开一节 extension 课堂，最多陪学这么多轮，
- * 到上限即 end_only 收束回路径——防止延伸课把整场实验拖成无限轮。
- */
-const MAX_EXTENSION_TURNS = 4
-/**
- * 全流程 VL 每场最多跨路径切换次数（2026-11-30）。
- * 合成用户可能带着历史运行留下的多条 active 路径；没有上限时「回学习台继续下一节」
- * 会把一场实验拖成无限长跑。默认最多再学 2 条路径，够覆盖「多路径并行」流程。
- */
-const MAX_FLOW_PATH_SWITCHES = (() => {
-  const raw = Number(process.env.BLACKBOX_FLOW_MAX_PATH_SWITCHES)
-  return Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 2
-})()
-/**
- * 同一节课 finalize(complete_task) 被课堂契约/检查点门禁拒绝的上限。
- * 门禁本身是真实流程（不是故障），但 VL 若反复补不上证据，不能无限打转；
- * 到上限按失败收口并留下门禁原文，让运营看到「这节课为什么结不了」。
- */
-const MAX_FINALIZE_GATE_RETRIES = 4
-/**
- * 路径生成失败后自动重试的次数上限（2026-11-30）。
- * 真人遇到「生成失败」会点重试；一次 LLM 抖动不该把整场实验判死。
- * 但重试不是无限重生成——两次仍失败按失败收口，留平台原文。
- */
-const MAX_PATH_RETRIES = (() => {
-  const raw = Number(process.env.BLACKBOX_PATH_MAX_RETRIES)
-  return Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 2
-})()
-/**
- * 「自述做完但平台还没给完成入口」时，学习者最多追问几次收尾（2026-11-30 实测）。
- * 真实学生在自认为学完、页面上又没有「完成本节」时会问一句「还有要补的吗」，
- * 老师据此补终检/收尾；直接 abandon 会把一节本该结算的课留成 abandoned。
- */
-const MAX_TASK_DONE_NUDGES = 2
-
-/**
- * LLM/Provider 瞬时失败识别（黑盒可恢复失败判定）：
- * 超时、网络、上游 5xx、限流、空回复、JSON 结构非法等——这类失败发生时
- * 平台副作用尚未发生，命令可用相同 Idempotency-Key 安全重试。
- */
-function isTransientLlMFailure(error: unknown): boolean {
-  const message = String(asErrorLike(error).message || error || '').toLowerCase()
-  if (!message.trim()) return true
-  return /structured_output_invalid|invalid chat completion|finish_reason|empty content|api request canceled|fetch failed|timeout|timed out|econnreset|socket|network|rate.?limit|\b429\b|\b5\d\d\b|does not contain valid json|invalid json response|response does not contain|response is empty|missing reply|missing learnerstate/i.test(message)
-}
-
-type PendingProjectionReceipt = {
-  projectionPending: true
-  projectionKey: string
-  finalProjection: boolean
-} & ({
-  receiptKind: 'result'
-  platformResult: PlatformInteractionResult
-  commandResult: unknown
-} | {
-  receiptKind: 'checkpoint'
-  checkpoint: TaskCompletionCheckpoint
-})
-
-type CommandContext = {
-  commandRowId: string
-  kind: 'action' | 'step' | 'observe'
-  projectionSequence: number
-}
-
-type LeaseContext = {
-  sessionId: string
-  ownerId: string
-  expiresAt: number
-  renewal: Promise<void>
-  failureError: unknown | null
-  timer?: NodeJS.Timeout
-}
-
-export class BlackboxRunStateError extends Error {
-  readonly retryable = false
-
-  constructor(message: string, readonly code: string, readonly statusCode = 409) {
-    super(message)
-    this.name = 'BlackboxRunStateError'
-  }
-}
-
-export class BlackboxReconciliationPendingError extends Error {
-  readonly code = 'BLACKBOX_RECONCILIATION_PENDING'
-  readonly statusCode = 503
-  readonly retryable = true
-
-  constructor(message: string, readonly originalError?: unknown) {
-    super(message)
-    this.name = 'BlackboxReconciliationPendingError'
-  }
-}
-
-export class BlackboxLeaseLostError extends Error {
-  readonly code = 'BLACKBOX_LEASE_LOST'
-  readonly statusCode = 503
-  readonly retryable = true
-
-  constructor(message = '黑盒实验执行租约已丢失，请使用相同 Idempotency-Key 重试') {
-    super(message)
-    this.name = 'BlackboxLeaseLostError'
-  }
-}
-
-export class BlackboxSessionBusyError extends Error {
-  readonly code = 'BLACKBOX_SESSION_BUSY'
-  readonly statusCode = 409
-  readonly retryable = true
-
-  constructor() {
-    super('当前实验正在由另一实例执行，请稍后重试')
-    this.name = 'BlackboxSessionBusyError'
-  }
-}
-
-export class BlackboxDatabaseBusyError extends Error {
-  readonly code = 'DB_BUSY'
-  readonly statusCode = 503
-  readonly retryable = true
-
-  constructor(readonly originalError?: unknown) {
-    super('租约数据库暂时繁忙，请稍后重试')
-    this.name = 'BlackboxDatabaseBusyError'
-  }
-}
 
 export class BlackboxVirtualLearnerRunner {
   private readonly sessionLocks = new Map<string, Promise<void>>()
@@ -2402,161 +2239,21 @@ export class BlackboxVirtualLearnerRunner {
   }
 
   /** 学习台快照读取失败时的降级结构（不阻断完课主链） */
-  private degradedFlowHome(message: string): FlowHomeSnapshot {
-    return {
-      capturedAt: new Date().toISOString(),
-      primaryPathId: null,
-      nextTask: null,
-      stats: null,
-      paths: [],
-      recentSessions: [],
-      learningState: null,
-      review: null,
-      achievements: null,
-      guidance: null,
-      errors: [{ endpoint: 'flow-home', message }]
-    }
-  }
 
-  /** 课后评价页摘要（只留反馈正文与关键读数，不落整页原始载荷） */
-  private compactTaskEvaluation(evaluation: Record<string, any> | null): Record<string, unknown> | null {
-    if (!evaluation) return null
-    const wrapup = (evaluation.wrapup || {}) as Record<string, any>
-    const summary = (wrapup.summary || {}) as Record<string, any>
-    const points = Array.isArray(evaluation.knowledgePoints) ? evaluation.knowledgePoints : []
-    return {
-      available: true,
-      sessionId: evaluation.sessionId ?? null,
-      duration: this.numberOrNull(evaluation.duration),
-      messageCount: this.numberOrNull(evaluation.messageCount),
-      knowledgePoints: points.slice(0, 10).map((item: Record<string, any>) => ({
-        name: typeof item?.name === 'string' ? item.name : null,
-        status: typeof item?.status === 'string' ? item.status : null,
-        progress: this.numberOrNull(item?.progress),
-      })),
-      feedback: {
-        topicSummary: this.timelineText(summary.topicSummary, 400),
-        learningEvaluation: this.timelineText(summary.learningEvaluation, 400),
-        practiceAdvice: this.timelineText(summary.practiceAdvice, 400),
-        knowledgeSummary: this.timelineText(summary.knowledgeSummary, 400),
-      },
-      advisoryPresent: !!evaluation.advisory,
-    }
-  }
-
-  private numberOrNull(value: unknown): number | null {
-    const parsed = Number(value)
-    return Number.isFinite(parsed) ? parsed : null
-  }
-
-  /** 落库/裁判用的学习台快照（去掉逐任务明细，只留选课所需摘要） */
+  private degradedFlowHome(message: string): FlowHomeSnapshot { return degradedFlowHomeImpl(this, message) }
+  private compactTaskEvaluation(evaluation: Record<string, any> | null): Record<string, unknown> | null { return compactTaskEvaluationImpl(this, evaluation) }
+  private numberOrNull(value: unknown): number | null { return numberOrNullImpl(this, value) }
   private compactFlowHome(home: FlowHomeSnapshot): Record<string, unknown> & {
     errors: Array<{ endpoint: string; message: string }>
-  } {
-    return {
-      capturedAt: home.capturedAt,
-      primaryPathId: home.primaryPathId,
-      nextTask: home.nextTask,
-      stats: home.stats,
-      paths: home.paths.map(({ tasks, ...rest }) => ({ ...rest, taskCount: tasks.length })),
-      recentSessions: home.recentSessions.slice(0, 3),
-      learningState: home.learningState,
-      review: home.review,
-      achievements: home.achievements,
-      guidance: home.guidance,
-      errors: home.errors,
-    }
-  }
-
-  private currentTaskCompletionCheckpoint(control: PlatformControlReceipt): TaskCompletionCheckpoint | null {
-    const checkpoint = control.taskCompletionCheckpoint
-    if (!checkpoint || typeof checkpoint !== 'object') return null
-    if (checkpoint.taskId !== control.taskId || checkpoint.teachingSessionId !== control.teachingSessionId) return null
-    if (!['teaching_finalized', 'task_completed'].includes(checkpoint.status)) return null
-    return checkpoint
-  }
-
-  private checkpointTeachingRevision(primary: unknown, fallback: unknown): number | null {
-    if (Number.isInteger(primary) && Number(primary) >= 0) return Number(primary)
-    if (Number.isInteger(fallback) && Number(fallback) >= 0) return Number(fallback)
-    return null
-  }
-
-  /**
-   * 黑盒任务结算后的记忆回写：
-   * - 从 teaching session 的 knowledgeState（课堂知识看板）回写画像概念
-   * - 登记「做完的事」（成果物，含验收标准 / 课堂掌握概念）
-   * best-effort：失败不阻断任务完成主流程。
-   */
+  } { return compactFlowHomeImpl(this, home) }
+  private currentTaskCompletionCheckpoint(control: PlatformControlReceipt): TaskCompletionCheckpoint | null { return currentTaskCompletionCheckpointImpl(this, control) }
+  private checkpointTeachingRevision(primary: unknown, fallback: unknown): number | null { return checkpointTeachingRevisionImpl(this, primary, fallback) }
   private async persistLearnerMemoryAfterTask(
     session: VirtualSessionRow,
     taskId: string,
     teachingSessionId: string,
     state: StageResults
-  ): Promise<void> {
-    try {
-      const [teaching, task] = await Promise.all([
-        prisma.teaching_sessions.findUnique({ where: { id: teachingSessionId } }).catch(() => null),
-        prisma.subtasks.findUnique({ where: { id: taskId } }).catch(() => null),
-      ]);
-      const knowledgePoints: LessonKnowledgePoint[] = Array.isArray(teaching?.knowledgeState)
-        ? (teaching.knowledgeState as LessonKnowledgePoint[]).filter(
-            (kp) => kp && typeof kp.name === 'string' && kp.name.trim()
-          )
-        : [];
-      // 内部提炼：从私有状态轨迹（模拟器自己的收束轮自述）提取，而非抄老师侧看板
-      const trace = Array.isArray(state.blackbox?.learnerPrivateStateTrace)
-        ? state.blackbox.learnerPrivateStateTrace
-        : null;
-      const selfState = extractSelfStateFromTrace(trace, taskId);
-      // 记忆提炼 skill（LLM 主路径，失败走确定性 fallback）
-      const curated = await this.runMemoryCurator(session, state, teachingSessionId, task, trace);
-      // P1-2：mastery 取 curator confidence（不再写死 0.85）；taskDone 尊重学习者原话
-      const effectiveSelfState: SelfReportedLearnerState | null = curated
-        ? deriveCuratedSelfState(selfState, {
-            mastered: curated.masteredConcepts,
-            struggle: curated.struggleConcepts,
-            fallbackConcept: task?.linkedConcept || null,
-          })
-        : selfState;
-      await writeProfileConceptsAfterLesson(session.userId, knowledgePoints, {
-        source: 'blackbox',
-        selfState: effectiveSelfState,
-        curatedConcepts: curated
-          ? { mastered: curated.masteredConcepts, struggling: curated.struggleConcepts.map((s) => s.name), transferEvidence: curated.transferEvidence }
-          : null,
-      });
-      await recordCompletedArtifact({
-        userId: session.userId,
-        taskId,
-        taskTitle: task?.title || '当前任务',
-        artifactType: task?.taskType || null,
-        deliverable: task?.acceptanceCriteria || null,
-        knowledgePoints,
-        selfState: effectiveSelfState,
-        milestoneTitle: (task as any)?.milestones?.title || null,
-        memoryDelta: curated?.memoryDelta || null,
-        memoryCurated: curated ? {
-          // P2-32：evidence/confidence/severity 随名单落库（不再只留 name）
-          mastered: curated.masteredConcepts,
-          struggling: curated.struggleConcepts,
-          selfCalibration: curated.selfCalibration,
-          selfCalibrationBias: curated.selfCalibrationBias,
-        } : undefined,
-      });
-    } catch (error) {
-      logger.warn('[Blackbox] 虚拟学习者记忆回写失败（不影响任务完成）', {
-        sessionId: session.id,
-        taskId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
-
-  /**
-   * 调用记忆提炼 skill（LLM 主路径；失败返回 null，由确定性 fallback 兜底）。
-   * 输入：画像 + 本课回合压缩序列 + 当前任务 + 旧记忆。
-   */
+  ): Promise<void> { return persistLearnerMemoryAfterTaskImpl(this, session, taskId, teachingSessionId, state) }
   private async runMemoryCurator(
     session: VirtualSessionRow,
     state: StageResults,
@@ -2570,141 +2267,11 @@ export class BlackboxVirtualLearnerRunner {
     selfCalibrationBias: 'accurate' | 'overestimate' | 'underestimate' | 'unknown';
     memoryDelta: string;
     transferEvidence: import('../skills/simulation-memory-curate').TransferEvidence[];
-  } | null> {
-    try {
-      const profile = await prisma.virtual_learner_profiles.findUnique({ where: { id: session.virtualProfileId } });
-      if (!profile) return null;
-      const persona = {
-        ...safeJsonParse<Record<string, unknown>>(profile.profile, {}),
-        learningGoal: profile.learningGoal,
-      };
-      // 从私有轨迹构建回合压缩序列（只取 teaching 阶段）
-      const teachingEntries = (trace || []).filter((entry) => entry?.stage === 'teaching');
-      // P2-32：turn 用轨迹里的**绝对序号**（sequence），slice 窗口内序号落库会误导回溯
-      const absoluteStart = Math.max(0, teachingEntries.length - 24);
-      const turnSequence = teachingEntries
-        .slice(-24)
-        .map((entry, index) => {
-          const s = (entry?.state && typeof entry.state === 'object' ? entry.state : {}) as Record<string, any>;
-          const f = (s.learnerFeedback && typeof s.learnerFeedback === 'object' ? s.learnerFeedback : {}) as Record<string, any>;
-          const absoluteTurn = Number.isFinite(Number(entry?.sequence))
-            ? Number(entry.sequence)
-            : absoluteStart + index + 1;
-          return {
-            turn: absoluteTurn,
-            reply: typeof s.reply === 'string' ? s.reply : '',
-            emotion: typeof s.emotion === 'string' ? s.emotion : null,
-            learnerState: {
-              phaseFocus: typeof s.phaseFocus === 'string' ? s.phaseFocus : undefined,
-              conceptualMastery: typeof s.conceptualMastery === 'number' ? s.conceptualMastery : undefined,
-              taskUnderstanding: typeof s.taskUnderstanding === 'number' ? s.taskUnderstanding : undefined,
-              wantsHint: typeof s.wantsHint === 'boolean' ? s.wantsHint : undefined,
-            },
-            learnerFeedback: {
-              selfReportedTaskDone: typeof f.selfReportedTaskDone === 'boolean' ? f.selfReportedTaskDone : undefined,
-              confidence: typeof f.confidence === 'number' ? f.confidence : undefined,
-              wantsMoreHelp: typeof f.wantsMoreHelp === 'boolean' ? f.wantsMoreHelp : undefined,
-              remainingBlockers: Array.isArray(f.remainingBlockers) ? f.remainingBlockers : undefined,
-            },
-          };
-        });
-      // 若轨迹无 teaching 回合（异常），回退 teaching session 消息
-      // （buildFallbackTurnSequence 是 async——必须 await，否则传下去的是 Promise 而非数组，
-      //  projectSimulatorPayload 的 Array.isArray 守卫会把它当空序列，回退路径静默失效）
-      const effectiveTurns = turnSequence.length > 0
-        ? turnSequence
-        : await this.buildFallbackTurnSequence(teachingSessionId);
-      const existing = await buildLearnerMemorySnapshot(session.userId, { limit: 30 }).catch(() => null);
-      const result = await executeSkill(virtualLearnerMemoryCuratorDefinition, {
-        persona,
-        turnSequence: effectiveTurns,
-        currentTask: {
-          title: task?.title || null,
-          linkedConcept: task?.linkedConcept || null,
-          acceptanceCriteria: task?.acceptanceCriteria || null,
-        },
-        existingKnown: existing?.mastered.map((m) => m.name) || [],
-        existingStruggle: existing?.struggling.map((m) => m.name) || [],
-      });
-      // P1-1：executeSkill 已解包（skills/index.ts:296-301 return result.output），
-      // 返回值就是 output 本身——不能再检查 result.success（恒 undefined → 恒 return null）。
-      const output = result as any;
-      if (!output || typeof output !== 'object') return null;
-      return {
-        masteredConcepts: Array.isArray(output.masteredConcepts) ? output.masteredConcepts : [],
-        struggleConcepts: Array.isArray(output.struggleConcepts) ? output.struggleConcepts : [],
-        transferEvidence: Array.isArray(output.transferEvidence) ? output.transferEvidence : [],
-        selfCalibration: typeof output.selfCalibration === 'string' ? output.selfCalibration : '',
-        selfCalibrationBias: output.selfCalibrationBias === 'accurate'
-          || output.selfCalibrationBias === 'overestimate'
-          || output.selfCalibrationBias === 'underestimate'
-          || output.selfCalibrationBias === 'unknown'
-          ? output.selfCalibrationBias
-          : 'unknown',
-        memoryDelta: typeof output.memoryDelta === 'string' ? output.memoryDelta : '',
-      };
-    } catch (error) {
-      logger.warn('[Blackbox] 记忆提炼 skill 调用失败，走确定性 fallback', {
-        sessionId: session.id,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return null;
-    }
-  }
-
-  /** 回退：从 teaching session 消息构建回合序列（轨迹缺失时） */
-  private async buildFallbackTurnSequence(teachingSessionId: string): Promise<Array<Record<string, any>>> {
-    try {
-      const teaching = await prisma.teaching_sessions.findUnique({ where: { id: teachingSessionId } });
-      const raw = teaching?.messages ?? null;
-      const messages = typeof raw === 'string'
-        ? safeJsonParse<any[]>(raw, [])
-        : Array.isArray(raw)
-          ? raw
-          : [];
-      // P2-32：与主路径同口径，turn 用 messages 里的绝对序号（不是 slice 窗口内序号）。
-      // 只取学习者自己的发言：把 assistant/teacher 消息当 reply 送进提炼器，等于用老师的嘴
-      // 给学习者做自评，curator 会从教师讲解里"提炼"出虚假掌握证据（独立评审 P2）。
-      const learnerMessages = messages.filter((m: any) => m?.role === 'user' || m?.role === 'learner');
-      const fallbackWindow = learnerMessages.slice(-24);
-      const fallbackOffset = Math.max(0, learnerMessages.length - fallbackWindow.length);
-      return fallbackWindow.map((m: any, index: number) => ({
-        turn: fallbackOffset + index + 1,
-        reply: typeof m.content === 'string' ? m.content : '',
-        emotion: null,
-        learnerState: undefined,
-        learnerFeedback: undefined,
-        role: 'learner',
-      }));
-    } catch {
-      return [];
-    }
-  }
-
-  /**
-   * 组装学习者记忆快照（knowledgeSnapshot 用）：
-   * - 画像 knownConcepts（历次课后沉淀的已掌握概念）
-   * - memory_traces 到期复习点（旧知唤醒：记得学过、但快忘了）
-   * - 画像 struggleConcepts（仍在学/易混淆）
-   * - 最近完成事项（成果物标题）
-   * 当前任务概念固定附加在首位（保持「当前在看什么」）。
-   */
-  /**
-   * 学习者页面可见的本节知识看板：只放当前任务锚点。
-   * 画像长期记忆（mastered/dueReview/struggling）走 learnerMemory；混进看板会让
-   * 模拟器自评过度贴合教师后台判定（2026-11-21 黑盒边界审计）。
-   */
+  } | null> { return runMemoryCuratorImpl(this, session, state, teachingSessionId, task, trace) }
+  private async buildFallbackTurnSequence(teachingSessionId: string): Promise<Array<Record<string, any>>> { return buildFallbackTurnSequenceImpl(this, teachingSessionId) }
   private buildLearnerKnowledgeSnapshot(
     visibleTask: LearnerObservation['visibleTask'] | undefined
-  ): Array<{ name: string; status: string; progress: number }> {
-    const currentName = visibleTask?.linkedConcept || visibleTask?.title || null;
-    return currentName ? [{ name: String(currentName), status: 'learning', progress: 40 }] : [];
-  }
-
-  /**
-   * 组装学习者记忆（learnerMemory 用，供模拟器自然引用）：
-   * 已掌握 / 到期复习 / 易混淆 + 最近完成事项（成果物标题）。
-   */
+  ): Array<{ name: string; status: string; progress: number }> { return buildLearnerKnowledgeSnapshotImpl(this, visibleTask) }
   private async buildLearnerMemoryForSimulator(
     userId: string
   ): Promise<{
@@ -2712,93 +2279,23 @@ export class BlackboxVirtualLearnerRunner {
     dueReview: string[];
     struggling: string[];
     recentCompleted: string[];
-  } | null> {
-    const memory = await buildLearnerMemorySnapshot(userId, { limit: 8 }).catch(() => null);
-    if (!memory) return null;
-    return {
-      mastered: memory.mastered.map((item) => item.name),
-      dueReview: memory.dueReview.map((item) => item.name),
-      struggling: memory.struggling.map((item) => item.name),
-      recentCompleted: memory.recentTaskTitles,
-    };
-  }
-
-  /**
-   * Q4：组装 learnerMemory + 到期旧知的概率化提取提示（确定性，可回放）。
-   * 只读、不改状态；按 (会话, stepIndex, 概念) 派生随机流。
-   */
+  } | null> { return buildLearnerMemoryForSimulatorImpl(this, userId) }
   private async buildLearnerMemoryContextForSimulator(
     userId: string,
     sessionId: string,
     stepIndex: number
-  ): Promise<{ learnerMemory: { mastered: string[]; dueReview: string[]; struggling: string[]; recentCompleted: string[] } | null; memoryRecall: MemoryRecallHint[] }> {
-    const memory = await buildLearnerMemorySnapshot(userId, { limit: 8 }).catch(() => null);
-    if (!memory) return { learnerMemory: null, memoryRecall: [] };
-    return {
-      learnerMemory: {
-        mastered: memory.mastered.map((item) => item.name),
-        dueReview: memory.dueReview.map((item) => item.name),
-        struggling: memory.struggling.map((item) => item.name),
-        recentCompleted: memory.recentTaskTitles,
-      },
-      memoryRecall: buildMemoryRecallHints({
-        memory,
-        experimentRunSeed: sessionId,
-        virtualLearnerId: userId,
-        sessionId,
-        stepIndex: Number.isFinite(stepIndex) ? stepIndex : 0,
-      }),
-    };
-  }
-
+  ): Promise<{ learnerMemory: { mastered: string[]; dueReview: string[]; struggling: string[]; recentCompleted: string[] } | null; memoryRecall: MemoryRecallHint[] }> { return buildLearnerMemoryContextForSimulatorImpl(this, userId, sessionId, stepIndex) }
   private async persistTaskCompletionCheckpoint(
     sessionId: string,
     state: StageResults,
     checkpoint: TaskCompletionCheckpoint,
     projectionKey?: string
-  ) {    const fresh = await this.getSession(sessionId)
-    this.assertMutableSession(fresh)
-    const latestState = parseStageResults(fresh.stageResults, state)
-    const projectedCommandIds = Array.isArray(latestState.blackbox?.projectedCommandIds)
-      ? latestState.blackbox.projectedCommandIds : []
-    if (projectionKey && projectedCommandIds.includes(projectionKey)) return
-    const control = {
-      ...(latestState.blackbox?.control || {}),
-      taskCompletionCheckpoint: checkpoint
-    }
-    if (control.terminalReason === 'completed' && control.runCompleted !== true) delete control.terminalReason
-    const nextState = {
-      ...latestState,
-      blackbox: {
-        ...(latestState.blackbox || {}),
-        control,
-        ...(projectionKey
-          ? { projectedCommandIds: [...projectedCommandIds, projectionKey].slice(-200) }
-          : {})
-      }
-    }
-    await this.assertCurrentLease(sessionId)
-    await prisma.virtual_sessions.update({
-      where: { id: sessionId },
-      data: { stageResults: JSON.stringify(nextState), updatedAt: new Date() }
-    })
-  }
-
+  ) { return persistTaskCompletionCheckpointImpl(this, sessionId, state, checkpoint, projectionKey) }
   private async persistTaskCompletionCheckpointAfterExternal(
     sessionId: string,
     state: StageResults,
     checkpoint: TaskCompletionCheckpoint
-  ) {
-    try {
-      const receipt = await this.journalCheckpointReceipt(sessionId, checkpoint)
-      await this.persistTaskCompletionCheckpoint(sessionId, state, checkpoint, receipt?.projectionKey)
-    } catch (error: unknown) {
-      if (error instanceof BlackboxReconciliationPendingError) throw error
-      if (error instanceof BlackboxLeaseLostError || error instanceof BlackboxDatabaseBusyError) throw error
-      throw this.reconciliationPendingError(error)
-    }
-  }
-
+  ) { return persistTaskCompletionCheckpointAfterExternalImpl(this, sessionId, state, checkpoint) }
   private taskCompletionRetryResult(
     control: PlatformControlReceipt,
     checkpoint: TaskCompletionCheckpoint,
@@ -2806,49 +2303,7 @@ export class BlackboxVirtualLearnerRunner {
     teachingEndResult: PlatformInteractionResult | null,
     error: unknown,
     taskCompleted = false
-  ): PlatformInteractionResult {
-    const errorMessage = String(asErrorLike(error).message || '任务完成同步失败').slice(0, 300)
-    const visibleMessage = taskCompleted
-      ? `任务已完成，但学习路径刷新失败：${errorMessage}。请重试刷新学习路径。`
-      : `课堂已结束，但任务完成同步失败：${errorMessage}。请重试完成任务。`
-    return {
-      observation: {
-        stage: 'teaching',
-        visibleMessages: [
-          ...(teachingEndResult?.observation?.visibleMessages || []),
-          { role: 'platform', content: visibleMessage }
-        ],
-        visibleTask: latestObservation?.visibleTask,
-        availableActions: ['confirm_complete', 'abandon'],
-        lastActionResult: { status: 'error', visibleMessage }
-      },
-      control: {
-        learningPathId: control.learningPathId,
-        teachingSessionId: checkpoint.teachingSessionId,
-        teachingRevision: checkpoint.teachingRevision,
-        taskId: checkpoint.taskId,
-        taskCompleted,
-        platformStage: taskCompleted ? 'path-refresh-pending' : 'task-completion-pending',
-        taskCompletionCheckpoint: checkpoint
-      },
-      diagnostic: {
-        teachingEnd: teachingEndResult?.diagnostic || null,
-        completedTask: {
-          status: taskCompleted ? 'completed_path_refresh_pending' : 'pending_retry',
-          error: {
-            name: String(asErrorLike(error).name || 'Error'),
-            message: errorMessage,
-            status: typeof asErrorLike(error).status === 'number' ? asErrorLike(error).status : null
-          }
-        }
-      }
-    }
-  }
-
-  /**
-   * 路径生成失败后的自动重试（与真人「重试 / 补跑阶段设计」按钮同端点）。
-   * 返回一条**非错误**的路径观察：会话保持 running，下一轮 autoStep 继续轮询生成状态。
-   */
+  ): PlatformInteractionResult { return taskCompletionRetryResultImpl(this, control, checkpoint, latestObservation, teachingEndResult, error, taskCompleted) }
   private async retryPathGeneration(
     session: VirtualSessionRow,
     state: StageResults,
@@ -2856,457 +2311,34 @@ export class BlackboxVirtualLearnerRunner {
     observed: PlatformInteractionResult,
     attempt: number,
     retryType: string | null
-  ): Promise<PlatformInteractionResult> {
-    const pathId = observed.control.learningPathId || observed.observation.visiblePath?.id
-    if (!pathId) {
-      throw new BlackboxRunStateError('缺少学习路径，无法重试生成', 'BLACKBOX_PATH_NOT_AVAILABLE')
-    }
-    const { message } = await adapter.retryPath(pathId, retryType)
-    logger.info('[Blackbox] 路径生成失败，自动重试（与真人页面同端点）', {
-      sessionId: session.id,
-      pathId,
-      retryType,
-      attempt
-    })
-    return this.projectPlatformResult(session, state, {
-      observation: {
-        ...observed.observation,
-        lastActionResult: { status: 'success', visibleMessage: message || '已提交重新生成' }
-      },
-      control: {
-        ...observed.control,
-        platformStage: 'path',
-        runCompleted: false,
-        terminalReason: undefined,
-        pathRetryCount: attempt,
-        pathRetryType: retryType
-      },
-      diagnostic: {
-        ...(observed.diagnostic || {}),
-        pathRetry: { attempt, retryType, message }
-      }
-    })
-  }
-
+  ): Promise<PlatformInteractionResult> { return retryPathGenerationImpl(this, session, state, adapter, observed, attempt, retryType) }
   private completedTaskPathResult(
     pathResult: PlatformInteractionResult,
     taskResult: PlatformInteractionResult | null,
     teachingEndResult: PlatformInteractionResult | null,
     checkpoint: TaskCompletionCheckpoint,
     flowHome?: Record<string, unknown>
-  ): PlatformInteractionResult {
-    return {
-      ...pathResult,
-      control: { ...pathResult.control, taskCompleted: true, taskCompletionCheckpoint: checkpoint },
-      diagnostic: {
-        ...(pathResult.diagnostic || {}),
-        completedTask: taskResult?.diagnostic || null,
-        teachingEnd: teachingEndResult?.diagnostic || null,
-        ...(flowHome ? { flowHome } : {}),
-        resetLearningPrivateState: pathResult.control.runCompleted !== true
-      }
-    }
-  }
+  ): PlatformInteractionResult { return completedTaskPathResultImpl(this, pathResult, taskResult, teachingEndResult, checkpoint, flowHome) }
+  private async executeWithFailurePersistence<T>(sessionId: string, code: string, work: () => Promise<T>): Promise<T> { return executeWithFailurePersistenceImpl(this, sessionId, code, work) }
+  private async persistUnexpectedFailure(sessionId: string, code: string, error: unknown) { return persistUnexpectedFailureImpl(this, sessionId, code, error) }
 
-  private async executeWithFailurePersistence<T>(sessionId: string, code: string, work: () => Promise<T>): Promise<T> {
-    try {
-      return await work()
-    } catch (error: unknown) {
-      if (!(error instanceof BlackboxRunStateError)
-        && !(error instanceof VirtualSessionModeError)
-        && !(error instanceof BlackboxReconciliationPendingError)
-        && !(error instanceof BlackboxLeaseLostError)
-        && !(error instanceof BlackboxDatabaseBusyError)
-        && !(error instanceof BlackboxSessionBusyError)) {
-        if (this.isRecoverableExecutionFailure(error)) {
-          // 可恢复瞬时失败（LLM 超时/上游 5xx/结构非法等）：不终局化整场实验，
-          // 命令已由 runCommand 标记 failed + retryable，前端可用相同 Idempotency-Key 续跑。
-          // 平台副作用未发生（这类错误发生在平台调用或模拟器生成阶段），重放是安全的。
-          logger.warn('[Blackbox] 可恢复瞬时失败，实验保持 running，可用相同 Idempotency-Key 重试', {
-            sessionId,
-            code,
-            error: error instanceof Error ? error.message : String(error)
-          })
-        } else {
-          await this.persistUnexpectedFailure(sessionId, code, error)
-        }
-      }
-      throw error
-    }
-  }
-
-  private async persistUnexpectedFailure(sessionId: string, code: string, error: unknown) {
-    try {
-      const session = await this.getSession(sessionId)
-      if (TERMINAL_SESSION_STATUSES.has(session.status)) return
-      const state = parseStageResults(session.stageResults)
-      assertBlackboxSessionMode(state)
-      const message = String(asErrorLike(error).message || '黑盒实验执行失败').slice(0, 1000)
-      await this.persist(session, state, {
-        observation: {
-          stage: 'error',
-          visibleMessages: [],
-          availableActions: [],
-          lastActionResult: { status: 'error', visibleMessage: message }
-        },
-        control: {
-          platformStage: state.blackbox?.control?.platformStage || session.currentStage,
-          terminalReason: 'failed',
-          terminalCode: code,
-          terminalDetail: message
-        },
-        diagnostic: {
-          error: {
-            name: String(asErrorLike(error).name || 'Error'),
-            message,
-            status: typeof asErrorLike(error).status === 'number' ? asErrorLike(error).status : null
-          }
-        }
-      })
-    } catch {
-      // 保留原始异常，失败记录不能掩盖调用方真正收到的错误。
-    }
-  }
-
-  private visibleHistory(state: StageResults): VisibleMessage[] {
-    return (state.blackbox?.publicTrace || []).flatMap((entry) => entry?.observation?.visibleMessages || [])
-  }
-
-  /**
-   * 当前这一课的学习者可见历史：从最近一次进入 teaching 的观测开始。
-   * publicTrace 是整个实验的累积轨迹（含 Goal/Path/上一课），直接喂给模拟器会让
-   * 学习者"记得"前几节课和 Goal 对话原文，且上下文无界增长（独立评审 P1）。
-   */
-  private visibleLessonHistory(state: StageResults): VisibleMessage[] {
-    const trace = state.blackbox?.publicTrace || []
-    let startIdx = 0
-    for (let i = trace.length - 1; i >= 0; i -= 1) {
-      const stage = trace[i]?.observation?.stage
-      const prevStage = i > 0 ? trace[i - 1]?.observation?.stage : null
-      if (stage === 'teaching' && prevStage !== 'teaching') {
-        startIdx = i
-        break
-      }
-    }
-    return trace.slice(startIdx).flatMap((entry) => entry?.observation?.visibleMessages || [])
-  }
-
-  private latestRefereeReport(state: StageResults) {
-    const reports = Array.isArray(state.blackbox?.refereeReports) ? state.blackbox.refereeReports : []
-    const latestId = state.blackbox?.latestRefereeReportId
-    return reports.find((item) => item.id === latestId) || reports[reports.length - 1] || null
-  }
-
-  private latestActorAuditReport(state: StageResults) {
-    const reports = Array.isArray(state.blackbox?.actorAuditReports) ? state.blackbox.actorAuditReports : []
-    const latestId = state.blackbox?.latestActorAuditReportId
-    return reports.find((item) => item.id === latestId) || reports[reports.length - 1] || null
-  }
-
-  private teachingSessionIds(state: StageResults): string[] {
-    const ids = new Set<string>()
-    const trace = Array.isArray(state.blackbox?.publicTrace) ? state.blackbox.publicTrace : []
-    for (const entry of trace) {
-      const sessionId = entry?.control?.teachingSessionId
-      if (typeof sessionId === 'string' && sessionId.trim()) ids.add(sessionId.trim())
-    }
-    const currentSessionId = state.blackbox?.control?.teachingSessionId
-    if (typeof currentSessionId === 'string' && currentSessionId.trim()) ids.add(currentSessionId.trim())
-    return [...ids]
-  }
-
-  private async assertSyntheticUserBinding(session: VirtualSessionRow) {
-    const profile = await prisma.virtual_learner_profiles.findUnique({
-      where: { id: session.virtualProfileId },
-      select: { userId: true }
-    })
-    if (!profile) {
-      throw new BlackboxRunStateError('虚拟学习者画像不存在', 'BLACKBOX_PROFILE_NOT_FOUND', 404)
-    }
-    if (profile.userId !== session.userId) {
-      throw new BlackboxRunStateError('虚拟会话与合成用户绑定不一致', 'BLACKBOX_SYNTHETIC_USER_MISMATCH')
-    }
-  }
-
-  private displayPlatformMetrics(metrics: { lss: number; ktl: number; lf: number; lsb: number }) {
-    return {
-      lss: Number((metrics.lss * 10).toFixed(2)),
-      ktl: Number((metrics.ktl * 10).toFixed(2)),
-      lf: Number((metrics.lf * 10).toFixed(2)),
-      lsb: Number((metrics.lsb * 10).toFixed(2))
-    }
-  }
-
-  private actorStateTimeline(state: StageResults) {
-    const trace = Array.isArray(state.blackbox?.learnerPrivateStateTrace)
-      ? state.blackbox.learnerPrivateStateTrace.slice(-120) : []
-    return trace.map((entry: LearnerPrivateStateTraceEntry, index: number) => {
-      const stage = entry?.stage === 'teaching' ? 'teaching' : 'goal'
-      const actorState = (entry?.state && typeof entry.state === 'object' ? entry.state : {}) as Record<string, unknown>
-      const feedback = (actorState.learnerFeedback && typeof actorState.learnerFeedback === 'object'
-        ? actorState.learnerFeedback : {}) as Record<string, unknown>
-      const metricKeys = stage === 'goal'
-        ? ['feltUnderstood', 'problemClarity', 'proposalFit', 'taskRelevance', 'executionConcern', 'goalReadiness']
-        : ['taskUnderstanding', 'conceptualMastery', 'proceduralMastery', 'misconceptionRisk', 'helpSeekingReadiness', 'cognitiveLoad']
-      const feedbackKeys = stage === 'teaching' ? ['satisfaction', 'confidence'] : []
-      const metrics = Object.fromEntries([
-        ...metricKeys.map((key) => [key, this.displayActorMetric(actorState[key])]),
-        ...feedbackKeys.map((key) => [key, this.displayActorMetric(feedback[key])])
-      ].filter(([, value]) => value !== null))
-      const flagKeys = stage === 'goal'
-        ? ['willingToTry', 'readyToProceed', 'wantsClarification', 'readyToAdvance']
-        : ['wantsHint', 'wantsWorkedExample', 'readyForNextTask']
-      const feedbackFlagKeys = stage === 'teaching'
-        ? ['selfReportedTaskDone', 'wantsMoreHelp', 'stopAsking'] : []
-      const flags = Object.fromEntries([
-        ...flagKeys.map((key) => [key, actorState[key]]),
-        ...feedbackFlagKeys.map((key) => [key, feedback[key]])
-      ].filter(([, value]) => typeof value === 'boolean'))
-      const blockers = stage === 'goal'
-        ? actorState.remainingUnknowns
-        : Array.isArray(feedback.remainingBlockers) && feedback.remainingBlockers.length
-          ? feedback.remainingBlockers : actorState.remainingBlockers
-      const visibleSignal = this.timelineText(entry?.visibleSignal || deepValue(actorState, ['debug', 'visibleSignal']), 240)
-
-      return {
-        sequence: Number.isInteger(entry?.sequence) ? entry.sequence : index,
-        stage,
-        taskId: typeof entry?.taskId === 'string' ? entry.taskId : null,
-        phaseFocus: this.timelineText(actorState.phaseFocus, 64),
-        emotion: this.timelineText(entry?.emotion || actorState.emotion, 64),
-        degraded: entry?.degraded === true || actorState.degraded === true || visibleSignal === 'fallback',
-        transition: this.timelineText(entry?.transition, 64),
-        stateChangeReason: this.timelineText(entry?.stateChangeReason || deepValue(actorState, ['debug', 'stateChangeReason']), 320),
-        visibleSignal,
-        metrics,
-        flags,
-        blockers: Array.isArray(blockers)
-          ? blockers.map((item: unknown) => this.timelineText(item, 240)).filter(Boolean).slice(0, 5) : [],
-        generatedAt: this.timelineText(entry?.generatedAt, 64)
-      }
-    })
-  }
-
-  private displayActorMetric(value: unknown): number | null {
-    if (value === null || value === undefined || value === '' || typeof value === 'boolean') return null
-    const numeric = typeof value === 'number' ? value : Number(value)
-    if (!Number.isFinite(numeric)) return null
-    return Number((Math.max(0, Math.min(1, numeric)) * 100).toFixed(2))
-  }
-
-  private timelineText(value: unknown, limit: number): string | null {
-    if (typeof value !== 'string') return null
-    const normalized = value.trim()
-    return normalized ? normalized.slice(0, limit) : null
-  }
-
-  private async buildRefereeInput(session: VirtualSessionRow, state: StageResults): Promise<VirtualLearnerRefereeInput> {
-    const { publicTrace, summary } = this.buildSharedAuditTrace(session, state)
-    const rawReferee = Array.isArray(state.blackbox?.refereeTrace) ? state.blackbox.refereeTrace : []
-    const refereeTrace = this.compactTrace(rawReferee, 120).map((entry: BlackboxRefereeTraceEntry) => ({
-      timestamp: String(entry?.timestamp || ''),
-      traceId: typeof entry?.traceId === 'string' ? entry.traceId : null,
-      diagnostic: this.sanitizeDiagnostic(entry?.diagnostic)
-    })) as BlackboxRefereeTraceEntry[]
-    const control = state.blackbox?.control && typeof state.blackbox.control === 'object' ? state.blackbox.control : {}
-    summary.refereeTraceCount = rawReferee.length
-    summary.inputCoverage.originalRefereeTraceCount = rawReferee.length
-    summary.inputCoverage.includedRefereeTraceCount = refereeTrace.length
-    summary.inputCoverage.truncated = summary.inputCoverage.truncated || rawReferee.length !== refereeTrace.length
-    return {
-      publicTrace,
-      refereeTrace,
-      control,
-      experimentSummary: summary,
-      storyMeta: await this.buildRefereeStoryMeta(session, state),
-      metricCompleteness: await this.buildRefereeMetricCompleteness(session, state)
-    }
-  }
-
-  /** 平行通道：故事元数据 + 当次诉求（不进入 Goal/Path 主链，只给裁判评估「目标理解」） */
-  private async buildRefereeStoryMeta(session: VirtualSessionRow, state: StageResults): Promise<RefereeStoryMeta | null> {
-    const snapshot = await this.getExperimentSnapshot(session, state)
-    const story = snapshot.story && typeof snapshot.story === 'object' ? snapshot.story : null
-    const learner = snapshot.actorProfile && typeof snapshot.actorProfile === 'object' ? snapshot.actorProfile : {}
-    const demand = resolveStorySessionDemand({
-      story,
-      profileLearningGoal: learner?.learningGoal,
-    })
-    if (!story && !demand.text) return null
-    const goalSeed = (story?.goalSeed && typeof story.goalSeed === 'object' ? story.goalSeed : {}) as Record<string, unknown>
-    return {
-      personaSummary: typeof learner?.profile?.occupation === 'string'
-        ? `${learner?.learningGoal || ''}｜${learner.profile.occupation}`
-        : learner?.learningGoal || null,
-      storyId: demand.storyId,
-      storyTitle: this.timelineText(story?.title, 200),
-      surfaceGoal: this.timelineText(goalSeed.surfaceGoal, 500),
-      realProblem: this.timelineText(goalSeed.realProblem, 500),
-      triggerEvent: this.timelineText(story?.triggerEvent || story?.storyTriggerEvent, 500),
-      demandText: demand.text ? demand.text.slice(0, 800) : null,
-      demandSource: demand.source === 'none' ? null : demand.source
-    }
-  }
-
-  /** 数据完整性：平台侧教学指标 / wrapup 产出情况（供裁判 evidenceSufficiency 判断） */
-  private async buildRefereeMetricCompleteness(session: VirtualSessionRow, state: StageResults): Promise<RefereeMetricCompleteness> {
-    const base = { available: true, teachingSessions: 0, wrapupPresent: 0, metricsPresent: 0, lssPresent: 0, degraded: false, error: null as string | null }
-    try {
-      const teachingSessionIds = this.teachingSessionIds(state)
-      if (!teachingSessionIds.length) return base
-      const timeline = await learningStateService.getSessionStateTimeline(session.userId, teachingSessionIds)
-      base.teachingSessions = timeline.length
-      for (const entry of timeline) {
-        if (entry.summarySource || entry.evaluationSource || entry.source !== 'missing') base.wrapupPresent += 1
-        if (entry.metrics) {
-          base.metricsPresent += 1
-          if (typeof entry.metrics.lss === 'number') base.lssPresent += 1
-        }
-        if (entry.degraded) base.degraded = true
-      }
-      return base
-    } catch (error) {
-      return {
-        ...base,
-        available: false,
-        error: String(error instanceof Error ? error.message : error).slice(0, 300)
-      }
-    }
-  }
-
-  private async buildActorAuditInput(session: VirtualSessionRow, state: StageResults): Promise<VirtualLearnerActorAuditInput> {
-    const snapshot = await this.getExperimentSnapshot(session, state)
-    const { publicTrace, summary } = this.buildSharedAuditTrace(session, state)
-    return {
-      actorProfile: this.sanitizeAuditValue(snapshot.actorProfile, 0) as VirtualLearnerActorAuditInput['actorProfile'],
-      story: (snapshot.story && typeof snapshot.story === 'object' ? this.sanitizeAuditValue(snapshot.story, 0) : null) as Record<string, unknown> | null,
-      frictionBudget: snapshot.frictionBudget as VirtualLearnerActorAuditInput['frictionBudget'],
-      learnerPrivateState: this.sanitizeAuditValue({
-        latest: state.blackbox?.learnerPrivateState || {},
-        trace: state.blackbox?.learnerPrivateStateTrace || []
-      }, 0) as Record<string, unknown>,
-      publicTrace: publicTrace.map(entry => ({ timestamp: entry.timestamp, observation: entry.observation })),
-      experimentSummary: summary
-    }
-  }
-
-  private buildSharedAuditTrace(session: VirtualSessionRow, state: StageResults) {
-    const rawPublic = Array.isArray(state.blackbox?.publicTrace) ? state.blackbox.publicTrace : []
-    const publicTrace = this.compactTrace(rawPublic, 120).map((entry: BlackboxPublicTraceEntry) => ({
-      timestamp: String(entry?.timestamp || ''),
-      observation: this.sanitizeObservation(entry?.observation),
-      control: entry?.control && typeof entry.control === 'object' ? entry.control : {}
-    })) as BlackboxPublicTraceEntry[]
-    const control = state.blackbox?.control && typeof state.blackbox.control === 'object' ? state.blackbox.control : {}
-    const retainedCoverage = computeStageCoverage(rawPublic)
-    const observedCounts = state.blackbox?.stageObservationCounts ?? retainedCoverage.observedCounts
-    const coverageSource = state.blackbox?.stageObservationSource ?? 'retained-window'
-    const stageCoverage = { ...retainedCoverage.stageCoverage }
-    for (const stage of Object.keys(stageCoverage) as Array<keyof typeof stageCoverage>) {
-      stageCoverage[stage] = observedCounts[stage] > 0
-    }
-    const originalPublicTraceCount = Math.max(rawPublic.length, this.currentTraceSequence(state))
-    const declaredStageScope = state.experiment.declaredStageScope
-    const startedAt = state.experiment?.createdAt || session.createdAt?.toISOString?.() || null
-    const completedAt = session.completedAt?.toISOString?.() || null
-    const summary: BlackboxExperimentSummary = {
-      experimentId: state.experiment.experimentId,
-      runId: state.experiment.runId,
-      virtualSessionId: session.id,
-      mode: 'blackbox-api',
-      status: session.status,
-      currentStage: session.currentStage,
-      terminalReason: control.terminalReason
-        || (session.status === 'abandoned' ? 'abandoned'
-          : session.status === 'completed' ? 'completed'
-            : session.status === 'failed' ? 'failed' : null),
-      startedAt,
-      completedAt,
-      durationMs: startedAt && completedAt ? Math.max(0, new Date(completedAt).getTime() - new Date(startedAt).getTime()) : null,
-      goalCompleted: control.goalCompleted === true,
-      taskCompleted: control.taskCompleted === true,
-      runCompleted: control.runCompleted === true,
-      publicTraceCount: originalPublicTraceCount,
-      refereeTraceCount: 0,
-      stageCoverage,
-      stageCoverageSource: coverageSource,
-      observedStageCounts: observedCounts,
-      ...(Array.isArray(declaredStageScope) ? { declaredStageScope } : {}),
-      inputCoverage: {
-        originalPublicTraceCount,
-        includedPublicTraceCount: publicTrace.length,
-        originalRefereeTraceCount: 0,
-        includedRefereeTraceCount: 0,
-        truncated: originalPublicTraceCount !== publicTrace.length,
-        coverageComputedBeforeTruncation: coverageSource === 'full-trace'
-      }
-    }
-    return { rawPublic, publicTrace, control, summary }
-  }
-
-  /**
-   * 首尾保留压缩：头部保 `head` 条、尾部保 `limit - head` 条。
-   * 默认 head = limit/2（保持历史调用方「上下各半」的口径不变）。
-   */
-  private compactTrace<T>(items: T[], limit: number, head = Math.floor(limit / 2)): T[] {
-    if (!Array.isArray(items)) return []
-    if (items.length <= limit) return items
-    const headCount = Math.max(0, Math.min(head, limit))
-    const tailCount = Math.max(0, limit - headCount)
-    return [...items.slice(0, headCount), ...items.slice(-tailCount)]
-  }
-
-  // 私有状态轨迹（learnerPrivateStateTrace）的展示序列化：去掉 state 内部的大对象重影，
-  // 只保留前端"私有状态时间线"需要的索引字段与精简 metrics/flags。
-  private compactLearnerPrivateStateTrace(raw: unknown): Array<Record<string, unknown>> {
-    const trace = Array.isArray(raw) ? (raw as LearnerPrivateStateTraceEntry[]).slice(-120) : []
-    return trace.map((entry: LearnerPrivateStateTraceEntry, index: number) => {
-      const stage = entry?.stage === 'teaching' ? 'teaching' : 'goal'
-      const actorState = (entry?.state && typeof entry.state === 'object' ? entry.state : {}) as Record<string, unknown>
-      const feedback = (actorState.learnerFeedback && typeof actorState.learnerFeedback === 'object'
-        ? actorState.learnerFeedback : {}) as Record<string, unknown>
-      const metricKeys = stage === 'goal'
-        ? ['feltUnderstood', 'problemClarity', 'proposalFit', 'taskRelevance', 'executionConcern', 'goalReadiness']
-        : ['taskUnderstanding', 'conceptualMastery', 'proceduralMastery', 'misconceptionRisk', 'helpSeekingReadiness', 'cognitiveLoad']
-      const feedbackKeys = stage === 'teaching' ? ['satisfaction', 'confidence'] : []
-      const metrics = Object.fromEntries([
-        ...metricKeys.map((key) => [key, this.displayActorMetric(actorState[key])]),
-        ...feedbackKeys.map((key) => [key, this.displayActorMetric(feedback[key])])
-      ].filter(([, value]) => value !== null))
-      const flagKeys = stage === 'goal'
-        ? ['willingToTry', 'readyToProceed', 'wantsClarification', 'readyToAdvance']
-        : ['wantsHint', 'wantsWorkedExample', 'readyForNextTask']
-      const feedbackFlagKeys = stage === 'teaching' ? ['selfReportedTaskDone', 'wantsMoreHelp', 'stopAsking'] : []
-      const flags = Object.fromEntries([
-        ...flagKeys.map((key) => [key, actorState[key]]),
-        ...feedbackFlagKeys.map((key) => [key, feedback[key]])
-      ].filter(([, value]) => typeof value === 'boolean'))
-      const blockers = stage === 'goal'
-        ? actorState.remainingUnknowns
-        : Array.isArray(feedback.remainingBlockers) && feedback.remainingBlockers.length
-          ? feedback.remainingBlockers : actorState.remainingBlockers
-      return {
-        sequence: Number.isInteger(entry?.sequence) ? entry.sequence : index,
-        stage,
-        taskId: typeof entry?.taskId === 'string' ? entry.taskId : null,
-        transition: this.timelineText(entry?.transition, 64),
-        emotion: this.timelineText(entry?.emotion || actorState.emotion, 64),
-        phaseFocus: this.timelineText(actorState.phaseFocus, 64),
-        degraded: entry?.degraded === true || actorState.degraded === true,
-        visibleSignal: this.timelineText(entry?.visibleSignal, 240),
-        stateChangeReason: this.timelineText(entry?.stateChangeReason, 320),
-        metrics,
-        flags,
-        blockers: Array.isArray(blockers) ? blockers.map((item: unknown) => this.timelineText(item, 240)).filter(Boolean).slice(0, 5) : [],
-        generatedAt: this.timelineText(entry?.generatedAt, 64)
-      }
-    })
-  }
-
-  /**
-   * 实际生效的评审身份：ACTIVE prompt 版本/指纹 + 路由模型。
-   * 解析失败不阻断报告生成，但会显式把对应字段置 null（指纹仍稳定）。
-   */
+  private visibleHistory(state: StageResults): VisibleMessage[] { return visibleHistoryImpl(this, state) }
+  private visibleLessonHistory(state: StageResults): VisibleMessage[] { return visibleLessonHistoryImpl(this, state) }
+  private latestRefereeReport(state: StageResults) { return latestRefereeReportImpl(this, state) }
+  private latestActorAuditReport(state: StageResults) { return latestActorAuditReportImpl(this, state) }
+  private teachingSessionIds(state: StageResults): string[] { return teachingSessionIdsImpl(this, state) }
+  private async assertSyntheticUserBinding(session: VirtualSessionRow) { return assertSyntheticUserBindingImpl(this, session) }
+  private displayPlatformMetrics(metrics: { lss: number; ktl: number; lf: number; lsb: number }) { return displayPlatformMetricsImpl(this, metrics) }
+  private actorStateTimeline(state: StageResults) { return actorStateTimelineImpl(this, state) }
+  private displayActorMetric(value: unknown): number | null { return displayActorMetricImpl(this, value) }
+  private timelineText(value: unknown, limit: number): string | null { return timelineTextImpl(this, value, limit) }
+  private async buildRefereeInput(session: VirtualSessionRow, state: StageResults): Promise<VirtualLearnerRefereeInput> { return buildRefereeInputImpl(this, session, state) }
+  private async buildRefereeStoryMeta(session: VirtualSessionRow, state: StageResults): Promise<RefereeStoryMeta | null> { return buildRefereeStoryMetaImpl(this, session, state) }
+  private async buildRefereeMetricCompleteness(session: VirtualSessionRow, state: StageResults): Promise<RefereeMetricCompleteness> { return buildRefereeMetricCompletenessImpl(this, session, state) }
+  private async buildActorAuditInput(session: VirtualSessionRow, state: StageResults): Promise<VirtualLearnerActorAuditInput> { return buildActorAuditInputImpl(this, session, state) }
+  private buildSharedAuditTrace(session: VirtualSessionRow, state: StageResults) { return buildSharedAuditTraceImpl(this, session, state) }
+  private compactTrace<T>(items: T[], limit: number, head = Math.floor(limit / 2)): T[] { return compactTraceImpl(this, items, limit, head) }
+  private compactLearnerPrivateStateTrace(raw: unknown): Array<Record<string, unknown>> { return compactLearnerPrivateStateTraceImpl(this, raw) }
   private async resolveEvaluatorFingerprintMeta(
     userId: string,
     agentId: string,
@@ -3314,190 +2346,13 @@ export class BlackboxVirtualLearnerRunner {
     fallbackPrompt: string,
     fallbackTemperature: number,
     fallbackMaxTokens: number
-  ) {
-    const active = await agentConfigService.getActivePrompt(agentId).catch(() => null)
-    const route: ResolvedRoute | null = await (async () => {
-      try {
-        return await getAPIGateway().resolveRoute({ skillId: definition.name }, userId)
-      } catch {
-        return null
-      }
-    })()
-    const activePrompt = typeof active?.systemPrompt === 'string' && active.systemPrompt.trim()
-      ? active.systemPrompt.trim()
-      : null
-    const activeTemperature = Number(active?.temperature)
-    const activeMaxTokens = Number(active?.maxTokens)
-    return {
-      skillId: definition.name,
-      version: definition.version,
-      agentId,
-      promptVersion: active?.version ?? null,
-      promptFingerprint: this.valueFingerprint(activePrompt || fallbackPrompt),
-      temperature: Number.isFinite(activeTemperature) ? activeTemperature : fallbackTemperature,
-      maxTokens: activeMaxTokens > 0 ? activeMaxTokens : fallbackMaxTokens,
-      model: route?.model ?? null,
-      providerId: route?.providerId ?? null,
-      providerType: route?.providerType ?? null,
-      thinkingMode: route?.thinkingMode ?? null,
-      reasoningEffort: route?.reasoningEffort ?? null,
-    }
-  }
-
-  /** 产生本实验的 Simulator 配置（模型/prompt 版本）；配置变化必须使旧评审指纹失效。 */
-  private experimentFingerprintMeta(state: StageResults) {
-    const simulators = state.experimentSnapshot?.simulators || null
-    const pick = (stage: 'goal' | 'teaching') => {
-      const item = simulators?.[stage]
-      if (!item) return null
-      return {
-        version: item.version ?? null,
-        promptVersion: item.promptVersion ?? null,
-        promptFingerprint: item.promptFingerprint ?? null,
-        model: item.route?.model ?? null,
-        providerId: item.route?.providerId ?? null,
-        temperature: Number.isFinite(item.temperature) ? item.temperature : null,
-        maxTokens: Number.isFinite(item.maxTokens) ? item.maxTokens : null,
-      }
-    }
-    return {
-      capturedAt: state.experimentSnapshot?.capturedAt ?? null,
-      frictionBudget: state.simulationConfig?.frictionBudget ?? null,
-      goal: pick('goal'),
-      teaching: pick('teaching'),
-    }
-  }
-
-  private reportFingerprint(input: unknown, evaluator: Record<string, unknown>) {
-    return createHash('sha256').update(JSON.stringify({ evidenceContract: 2, evaluator, input })).digest('hex')
-  }
-
-  private valueFingerprint(value: unknown) {
-    return createHash('sha256').update(JSON.stringify(value) ?? String(value)).digest('hex')
-  }
-
-  /**
-   * 观测面归一化：既用于读侧展示，也用于**写入侧落库**（#176-1）。
-   *
-   * 写入侧复用的前提是「不许丢下游要用的字段」——`visibleCheckpoint` 是 autoStep
-   * 出题作答动作的唯一来源（buildCheckpointAction），这里必须原样保留（只是裁长度）。
-   * 其余字段按上限裁剪，保证单条观测字节有界。
-   */
-  private sanitizeObservation(value: unknown): LearnerObservation {
-    const v = (value ?? {}) as {
-      stage?: string
-      visibleMessages?: Array<{
-        role?: string
-        content?: unknown
-        images?: Array<{ url?: unknown; caption?: unknown }>
-      }>
-      visibleChoices?: unknown[]
-      visiblePath?: LearnerObservation['visiblePath']
-      visibleTask?: LearnerObservation['visibleTask']
-      visibleCheckpoint?: LearnerObservation['visibleCheckpoint']
-      availableActions?: string[]
-      lastActionResult?: LearnerObservation['lastActionResult']
-    }
-    const stage = ['goal', 'path', 'teaching', 'completed', 'error'].includes(v?.stage || '') ? v.stage : 'error'
-    const path = v?.visiblePath
-    const task = v?.visibleTask
-    const checkpoint = v?.visibleCheckpoint
-    const lastAction = v?.lastActionResult
-    return {
-      stage: stage as LearnerObservation['stage'],
-      visibleMessages: (Array.isArray(v?.visibleMessages) ? v.visibleMessages : []).slice(0, 30).map((item) => {
-        // 视觉附件落库有界：只保留 http(s) 且最多 2 张——base64/相对路径既不进公开轨迹
-        // 也不进模拟器请求（网关只认 http(s)/data:image），持久化时更会撑爆 stageResults。
-        const images = sanitizeVisibleImages(item?.images)
-        return {
-          role: item?.role === 'learner' ? 'learner' as const : 'platform' as const,
-          content: String(item?.content || '').slice(0, 1200),
-          ...(images.length ? { images } : {})
-        }
-      }),
-      visibleChoices: Array.isArray(v?.visibleChoices) ? v.visibleChoices.map((item) => String(item).slice(0, 160)).slice(0, 12) : undefined,
-      visiblePath: path
-        ? {
-            id: String(path.id || '').slice(0, 120),
-            title: String(path.title || '').slice(0, 200),
-            description: path.description == null ? path.description : String(path.description).slice(0, 600),
-            status: path.status == null ? path.status : String(path.status).slice(0, 64),
-            milestones: (Array.isArray(path.milestones) ? path.milestones : []).slice(0, 20).map((item) => ({
-              title: String(item?.title || '').slice(0, 200),
-              description: item?.description == null ? item.description : String(item.description).slice(0, 600)
-            }))
-          }
-        : undefined,
-      visibleTask: task
-        ? {
-            id: String(task.id || '').slice(0, 120),
-            title: String(task.title || '').slice(0, 200),
-            description: task.description == null ? task.description : String(task.description).slice(0, 600),
-            linkedConcept: task.linkedConcept == null ? task.linkedConcept : String(task.linkedConcept).slice(0, 200)
-          }
-        : undefined,
-      visibleCheckpoint: checkpoint
-        ? {
-            id: String(checkpoint.id || '').slice(0, 120),
-            type: checkpoint.type,
-            question: String(checkpoint.question || '').slice(0, 1200),
-            options: Array.isArray(checkpoint.options)
-              ? checkpoint.options.slice(0, 12).map((item) => ({
-                  id: String(item?.id || '').slice(0, 120),
-                  text: String(item?.text || '').slice(0, 300)
-                }))
-              : undefined,
-            allowSkip: checkpoint.allowSkip === true
-          }
-        : undefined,
-      availableActions: (Array.isArray(v?.availableActions) ? v.availableActions : [])
-        .filter((item): item is LearnerAction['type'] => typeof item === 'string')
-        .slice(0, 20) as LearnerAction['type'][],
-      lastActionResult: lastAction
-        ? {
-            status: lastAction.status === 'error' ? 'error' : 'success',
-            visibleMessage: String(lastAction.visibleMessage || '').slice(0, 1200)
-          }
-        : undefined
-    }
-  }
-
-  private sanitizeDiagnostic(value: unknown): Record<string, unknown> | null {
-    if (!value || typeof value !== 'object') return null
-    const allowedKeys = [
-      'schemaVersion', 'renderHints', 'generationStatus', 'canStartLearning', 'replan',
-      'analysis', 'state', 'strategies', 'completionCandidate', 'endResult', 'completedTask', 'task',
-      // 全流程 VL：裁判需要看到「课后回学习台」的页面口径与跨路径切换，才能判断平台流程是否连贯
-      'flowHome', 'flowSwitch', 'finalizeGate', 'finalizeGateCount', 'finalizeGateMessage', 'finalization',
-      // 路径生成失败恢复：与真人页面同口径（lifecycle/重试类型/重试次数）
-      'generation', 'retryAllowed', 'retryType', 'pathRetry',
-      // C1：前置自测题（含判分键）只留在旁路诊断，供 runner 生成作答计划
-      'probePrompts'
-    ]
-    const sanitize = (item: unknown, depth = 0): unknown => {
-      if (depth > 3) return '[truncated]'
-      if (item === null || typeof item === 'number' || typeof item === 'boolean') return item
-      if (typeof item === 'string') return item.slice(0, 1000)
-      if (Array.isArray(item)) return item.slice(0, 20).map(child => sanitize(child, depth + 1))
-      if (typeof item === 'object') {
-        return Object.fromEntries(Object.entries(item).slice(0, 24).map(([key, child]) => [key, sanitize(child, depth + 1)]))
-      }
-      return String(item)
-    }
-    const v = (value ?? {}) as Record<string, unknown>
-    return Object.fromEntries(allowedKeys.filter(key => key in v).map(key => [key, sanitize(v[key])]))
-  }
-
-  private sanitizeAuditValue(value: unknown, depth: number): unknown {
-    if (depth > 4) return '[truncated]'
-    if (value === null || typeof value === 'number' || typeof value === 'boolean') return value
-    if (typeof value === 'string') return value.slice(0, 1200)
-    if (Array.isArray(value)) return value.slice(0, 30).map(item => this.sanitizeAuditValue(item, depth + 1))
-    if (typeof value === 'object') {
-      return Object.fromEntries(Object.entries(value).slice(0, 40).map(([key, item]) => [key, this.sanitizeAuditValue(item, depth + 1)]))
-    }
-    return String(value)
-  }
+  ) { return resolveEvaluatorFingerprintMetaImpl(this, userId, agentId, definition, fallbackPrompt, fallbackTemperature, fallbackMaxTokens) }
+  private experimentFingerprintMeta(state: StageResults) { return experimentFingerprintMetaImpl(this, state) }
+  private reportFingerprint(input: unknown, evaluator: Record<string, unknown>) { return reportFingerprintImpl(this, input, evaluator) }
+  private valueFingerprint(value: unknown) { return valueFingerprintImpl(this, value) }
+  private sanitizeObservation(value: unknown): LearnerObservation { return sanitizeObservationImpl(this, value) }
+  private sanitizeDiagnostic(value: unknown): Record<string, unknown> | null { return sanitizeDiagnosticImpl(this, value) }
+  private sanitizeAuditValue(value: unknown, depth: number): unknown { return sanitizeAuditValueImpl(this, value, depth) }
 
   private async persistPrivateState(
     session: VirtualSessionRow,
@@ -3543,317 +2398,35 @@ export class BlackboxVirtualLearnerRunner {
     })
   }
 
-  private async getExperimentSnapshot(session: VirtualSessionRow, state: StageResults): Promise<ExperimentSnapshot> {
-    const snapshot = state.experimentSnapshot
-    if (snapshot?.actorProfile && snapshot?.frictionBudget) {
-      return {
-        actorProfile: snapshot.actorProfile,
-        story: snapshot.story || null,
-        frictionBudget: snapshot.frictionBudget,
-        simulatorPrompts: snapshot.simulatorPrompts || null,
-        simulators: snapshot.simulators || null,
-        routingUserId: snapshot.routingUserId || null
-      }
-    }
 
-    const current = await this.captureCurrentExperimentSnapshot(session, state)
-    return {
-      actorProfile: current.actorProfile,
-      story: current.story,
-      frictionBudget: current.frictionBudget,
-      simulatorPrompts: current.simulatorPrompts,
-      simulators: current.simulators,
-      routingUserId: current.routingUserId
-    }
-  }
-
-  private async captureCurrentExperimentSnapshot(session: VirtualSessionRow, state: StageResults): Promise<ExperimentSnapshot> {
-    const profileRecord = await prisma.virtual_learner_profiles.findUnique({ where: { id: session.virtualProfileId } })
-    if (!profileRecord) throw new Error('虚拟学习者画像不存在')
-    const capturedAt = new Date().toISOString()
-    const actorProfile: ActorProfileSnapshot = {
-      profile: safeJsonParse<Record<string, unknown>>(profileRecord.profile, {}),
-      learningGoal: profileRecord.learningGoal,
-      knownConcepts: safeJsonParse<unknown[]>(profileRecord.knownConcepts, []),
-      struggleConcepts: safeJsonParse<unknown[]>(profileRecord.struggleConcepts, []),
-      personalityTraits: safeJsonParse<Record<string, unknown>>(profileRecord.personalityTraits, {})
-    }
-    return this.captureSimulatorExperimentSnapshot(
-      state.experiment?.operatorId || getRequestContext().userId,
-      capturedAt,
-      {
-        actorProfile,
-        story: state.story || null,
-        frictionBudget: ['none', 'low', 'normal', 'high', 'stress_test'].includes(state.simulationConfig?.frictionBudget)
-          ? state.simulationConfig.frictionBudget : 'normal',
-        modelOverride: typeof state.simulationConfig?.model === 'string' && state.simulationConfig.model.trim()
-          ? state.simulationConfig.model.trim() : null
-      }
-    )
-  }
-
+  private async getExperimentSnapshot(session: VirtualSessionRow, state: StageResults): Promise<ExperimentSnapshot> { return getExperimentSnapshotImpl(this, session, state) }
+  private async captureCurrentExperimentSnapshot(session: VirtualSessionRow, state: StageResults): Promise<ExperimentSnapshot> { return captureCurrentExperimentSnapshotImpl(this, session, state) }
   private async captureSimulatorExperimentSnapshot(
     routingUserId: string | undefined,
     capturedAt: string,
     input: { actorProfile: Record<string, unknown>; story: Record<string, unknown> | null; frictionBudget: string; modelOverride?: string | null }
-  ): Promise<ExperimentSnapshot> {
-    const prompts = await this.resolveSimulatorPrompts()
-    const gateway = getAPIGateway()
-    const [goalRoute, teachingRoute] = await Promise.all([
-      gateway.resolveRoute({ skillId: virtualLearnerGoalDialogueSimulatorDefinition.name }, routingUserId),
-      gateway.resolveRoute({ skillId: virtualLearnerLearnTurnSimulatorDefinition.name }, routingUserId)
-    ])
-    return {
-      capturedAt,
-      routingUserId: routingUserId || null,
-      actorProfile: {
-        ...input.actorProfile
-      },
-      story: input.story,
-      frictionBudget: input.frictionBudget,
-      simulatorPrompts: prompts.values,
-      simulators: {
-        goal: {
-          skillId: virtualLearnerGoalDialogueSimulatorDefinition.name,
-          version: virtualLearnerGoalDialogueSimulatorDefinition.version,
-          promptVersion: prompts.goal.version,
-          promptFingerprint: this.valueFingerprint(prompts.values.goal),
-          temperature: prompts.goal.temperature,
-          maxTokens: prompts.goal.maxTokens,
-          route: this.sanitizeSimulatorRoute(goalRoute, input.modelOverride)
-        },
-        teaching: {
-          skillId: virtualLearnerLearnTurnSimulatorDefinition.name,
-          version: virtualLearnerLearnTurnSimulatorDefinition.version,
-          promptVersion: prompts.teaching.version,
-          promptFingerprint: this.valueFingerprint(prompts.values.teaching),
-          temperature: prompts.teaching.temperature,
-          maxTokens: prompts.teaching.maxTokens,
-          route: this.sanitizeSimulatorRoute(teachingRoute, input.modelOverride)
-        }
-      }
-    }
-  }
-
-  private async resolveSimulatorPrompts() {
-    const [goal, teaching] = await Promise.all([
-      agentConfigService.getActivePrompt('skill:simulation-goal-dialogue'),
-      agentConfigService.getActivePrompt('skill:simulation-learn-turn')
-    ])
-    const goalPrompt = goal?.systemPrompt?.trim()
-    const teachingPrompt = teaching?.systemPrompt?.trim()
-    if (!goalPrompt || !teachingPrompt) {
-      throw new BlackboxRunStateError('虚拟学习者 Simulator 缺少 ACTIVE Prompt，不能创建可复现实验', 'BLACKBOX_SIMULATOR_PROMPT_MISSING', 503)
-    }
-    return {
-      goal: {
-        version: goal?.version || null,
-        temperature: goal?.temperature ?? VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_TEMPERATURE,
-        maxTokens: Number(goal?.maxTokens) > 0
-          ? Number(goal.maxTokens) : VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_MAX_TOKENS
-      },
-      teaching: {
-        version: teaching?.version || null,
-        temperature: teaching?.temperature ?? VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_TEMPERATURE,
-        maxTokens: Math.max(
-          Number(teaching?.maxTokens) > 0 ? Number(teaching.maxTokens) : VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_MAX_TOKENS,
-          VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_MAX_TOKENS
-        )
-      },
-      values: { goal: goalPrompt, teaching: teachingPrompt }
-    }
-  }
-
-  private sanitizeSimulatorRoute(route: ResolvedRoute, modelOverride?: string | null) {
-    return {
-      providerType: route.providerType,
-      providerId: route.providerId,
-      source: route.source,
-      endpoint: this.replaySafeEndpoint(route.endpoint),
-      model: typeof modelOverride === 'string' && modelOverride.trim() ? modelOverride.trim() : route.model,
-      privateNetworkPolicy: route.privateNetworkPolicy || 'runtime',
-      thinkingMode: route.thinkingMode || 'default',
-      reasoningEffort: route.reasoningEffort || 'default',
-      timeoutMs: route.timeoutMs ?? null,
-      credentialFingerprint: this.valueFingerprint(route.apiKey || '')
-    }
-  }
-
-  private replaySafeEndpoint(rawEndpoint: string) {
-    const endpoint = new URL(rawEndpoint)
-    const sensitiveQuery = [...endpoint.searchParams.keys()].find(key => /key|token|secret|signature|credential|password|auth/i.test(key))
-    if (endpoint.username || endpoint.password || sensitiveQuery) {
-      throw new BlackboxRunStateError('模型 Endpoint 包含不能写入实验快照的凭据', 'BLACKBOX_RUNTIME_ENDPOINT_UNSAFE', 500)
-    }
-    endpoint.hash = ''
-    return endpoint.toString()
-  }
-
+  ): Promise<ExperimentSnapshot> { return captureSimulatorExperimentSnapshotImpl(this, routingUserId, capturedAt, input) }
+  private async resolveSimulatorPrompts() { return resolveSimulatorPromptsImpl(this) }
+  private sanitizeSimulatorRoute(route: ResolvedRoute, modelOverride?: string | null) { return sanitizeSimulatorRouteImpl(this, route, modelOverride) }
+  private replaySafeEndpoint(rawEndpoint: string) { return replaySafeEndpointImpl(this, rawEndpoint) }
   private cloneExperimentSnapshot(snapshot: ExperimentSnapshot, capturedAt: string, input: {
     actorProfile: Record<string, unknown>
     story: Record<string, unknown> | null
     frictionBudget: string
-  }) {
-    this.assertReplayableExperimentSnapshot(snapshot)
-    return JSON.parse(JSON.stringify({
-      ...snapshot,
-      capturedAt,
-      actorProfile: input.actorProfile,
-      story: input.story,
-      frictionBudget: input.frictionBudget
-    }))
-  }
-
-  private assertReplayableExperimentSnapshot(snapshot: ExperimentSnapshot) {
-    const simulators = [snapshot?.simulators?.goal, snapshot?.simulators?.teaching]
-    const complete = snapshot?.actorProfile
-      && snapshot?.frictionBudget
-      && typeof snapshot?.simulatorPrompts?.goal === 'string'
-      && typeof snapshot?.simulatorPrompts?.teaching === 'string'
-      && simulators.every((item: SimulatorConfig | undefined) => item?.route?.providerId
-        && item?.route?.credentialFingerprint
-        && item?.route?.endpoint
-        && item?.route?.model
-        && Number.isFinite(item?.temperature)
-        && Number.isFinite(item?.maxTokens))
-    if (!complete) {
-      throw new BlackboxRunStateError('实验缺少完整运行时快照，不能按同配置创建新 Run', 'BLACKBOX_RERUN_SNAPSHOT_INCOMPLETE')
-    }
-  }
-
-  private simulatorRuntime(snapshot: ExperimentSnapshot, stage: 'goal' | 'teaching') {
-    const simulator = snapshot.simulators?.[stage] || null
-    const route = simulator?.route || null
-    return {
-      systemPromptOverride: snapshot.simulatorPrompts?.[stage] || undefined,
-      routingUserIdOverride: snapshot.routingUserId || undefined,
-      modelOverride: route?.model || undefined,
-      temperatureOverride: Number.isFinite(simulator?.temperature) ? simulator.temperature : undefined,
-      maxTokensOverride: Number.isFinite(simulator?.maxTokens) ? simulator.maxTokens : undefined,
-      routeOverride: route ? {
-        expectedProviderId: route.providerId || undefined,
-        expectedCredentialFingerprint: route.credentialFingerprint || undefined,
-        endpoint: route.endpoint || undefined,
-        model: route.model || undefined,
-        thinkingMode: route.thinkingMode || undefined,
-        reasoningEffort: route.reasoningEffort || undefined,
-        timeoutMs: Number.isFinite(route.timeoutMs) ? route.timeoutMs : undefined,
-        ...(route.privateNetworkPolicy ? { privateNetworkPolicy: route.privateNetworkPolicy } : {})
-      } : undefined
-    }
-  }
-
-  private async executeSimulatorSkill(definition: SkillDefinition, input: Record<string, unknown>, snapshot: ExperimentSnapshot, stage: 'goal' | 'teaching'): Promise<SimulatorSkillOutput> {
-    const parentContext = getRequestContext()
-    // L2 声明化装配（只读对账）：仿真 skill 的输入字段即 simulation 状态池，
-    // 校验对应 core yaml 声明的 sandbox refs（实验链，仅运行时可见性，不阻断）
-    void (async () => {
-      try {
-        const { checkAgentSandboxRefsFromContext } = await import('../services/sandbox-resolver.service');
-        const skillId = String(definition?.id || '').replace(/^skill:/, '');
-        if (!skillId) return;
-        await checkAgentSandboxRefsFromContext(skillId, 'simulation', { input });
-      } catch {
-        // 对账失败不影响主流程
-      }
-    })();
-    // 只给本阶段的主模拟器套冻结路由；epistemic-grounding 等旁路 skill 走平台正常路由。
-    // 全部套用会让认知判决每次都被 provider 校验打回并静默降级（2026-11-13 7/7 实证）。
-    const promptRuntimeOverride = shouldFreezeSimulatorRoute(definition.name, stage)
-      ? this.simulatorRuntime(snapshot, stage)
-      : undefined
-    return runWithContext({
-      ...parentContext,
-      promptRuntimeOverride
-    }, () => executeSkill(definition, input))
-  }
-
-  /**
-   * 模拟器 LLM 调用重试（S1，3-strike 语义）：
-   * 瞬态 provider 失败（网络/超时/限流/5xx）与「输出缺 reply」的语义失败最多重试
-   * BLACKBOX_SIMULATOR_RETRY_ATTEMPTS 次（指数退避）；耗尽后落 degraded 标记并明确失败
-   * （不再单次失败即报废整场实验）。
-   */
+  }) { return cloneExperimentSnapshotImpl(this, snapshot, capturedAt, input) }
+  private assertReplayableExperimentSnapshot(snapshot: ExperimentSnapshot) { return assertReplayableExperimentSnapshotImpl(this, snapshot) }
+  private simulatorRuntime(snapshot: ExperimentSnapshot, stage: 'goal' | 'teaching') { return simulatorRuntimeImpl(this, snapshot, stage) }
+  private async executeSimulatorSkill(definition: SkillDefinition, input: Record<string, unknown>, snapshot: ExperimentSnapshot, stage: 'goal' | 'teaching'): Promise<SimulatorSkillOutput> { return executeSimulatorSkillImpl(this, definition, input, snapshot, stage) }
   private async executeSimulatorSkillWithRetry(
     sessionId: string,
     definition: SkillDefinition,
     input: Record<string, unknown>,
     snapshot: ExperimentSnapshot,
     stage: 'goal' | 'teaching'
-  ): Promise<SimulatorSkillOutput> {
-    let lastError: unknown = new Error(`虚拟学习者${stage === 'goal' ? 'Goal' : 'Learn'}动作生成失败`)
-    for (let attempt = 1; attempt <= BLACKBOX_SIMULATOR_RETRY_ATTEMPTS; attempt += 1) {
-      try {
-        const output = await this.executeSimulatorSkill(definition, input, snapshot, stage)
-        if (output?.reply) return output
-        lastError = new Error(`虚拟学习者${stage === 'goal' ? 'Goal' : 'Learn'}动作生成失败`)
-      } catch (error: unknown) {
-        lastError = error
-        if (!this.isRetryableSimulatorError(error)) break
-      }
-      if (attempt < BLACKBOX_SIMULATOR_RETRY_ATTEMPTS) {
-        logger.warn('[Blackbox] 模拟器调用失败，准备重试', {
-          sessionId,
-          stage,
-          attempt,
-          error: lastError instanceof Error ? lastError.message : String(lastError)
-        })
-        await new Promise(resolve => setTimeout(resolve, BLACKBOX_SIMULATOR_RETRY_DELAY_MS * attempt))
-      }
-    }
-    await this.markSimulatorDegraded(sessionId, stage, lastError)
-    // 标记可恢复：模拟器生成失败时平台副作用尚未发生，黑盒命令可用相同 key 重试续跑（不终局化实验）
-    const retryableError = lastError instanceof Error
-      ? Object.assign(lastError, { retryable: true } as { retryable: boolean })
-      : Object.assign(new Error(String(lastError || '虚拟学习者模拟失败')), { retryable: true })
-    throw retryableError
-  }
-
-  private isRetryableSimulatorError(error: unknown): boolean {
-    // 空消息按瞬态处理（超时/连接重置等在上层已归一化）
-    const raw = error instanceof Error ? error.message : error ?? ''
-    if (typeof raw === 'string' && !raw.trim()) return true
-    return isTransientLlMFailure(error)
-  }
-
-  /**
-   * 会话级可恢复瞬时失败：LLM/Provider 瞬态错误（超时、网络、5xx、限流、
-   * 响应结构非法等）。此类失败发生时平台副作用尚未发生，命令可安全地用
-   * 相同 Idempotency-Key 重试；实验保持 running，不终局化整场实验。
-   */
-  private isRecoverableExecutionFailure(error: unknown): boolean {
-    const err = asErrorLike(error)
-    if (typeof err.retryable === 'boolean') return err.retryable
-    return isTransientLlMFailure(error)
-  }
-
-  /** 重试耗尽时的降级标记：写入 stageResults.blackbox.simulatorDegraded（供裁判/审计降权评估），不删除任何数据 */
-  private async markSimulatorDegraded(sessionId: string, stage: 'goal' | 'teaching', error: unknown) {
-    try {
-      const session = await this.getSession(sessionId)
-      if (TERMINAL_SESSION_STATUSES.has(session.status)) return
-      const state = parseStageResults(session.stageResults)
-      const record = {
-        stage,
-        retryAttempts: BLACKBOX_SIMULATOR_RETRY_ATTEMPTS,
-        degradedAt: new Date().toISOString(),
-        error: String(error instanceof Error ? error.message : error).slice(0, 500)
-      }
-      const history = Array.isArray(state.blackbox?.simulatorDegradedHistory)
-        ? state.blackbox.simulatorDegradedHistory : []
-      state.blackbox = {
-        ...(state.blackbox || {}),
-        simulatorDegraded: record,
-        simulatorDegradedHistory: [...history, record].slice(-20)
-      }
-      await prisma.virtual_sessions.update({
-        where: { id: sessionId },
-        data: { stageResults: JSON.stringify(state), updatedAt: new Date() }
-      })
-    } catch {
-      // 降级标记失败不影响主流程（原始异常继续上抛）
-    }
-  }
+  ): Promise<SimulatorSkillOutput> { return executeSimulatorSkillWithRetryImpl(this, sessionId, definition, input, snapshot, stage) }
+  private isRetryableSimulatorError(error: unknown): boolean { return isRetryableSimulatorErrorImpl(this, error) }
+  private isRecoverableExecutionFailure(error: unknown): boolean { return isRecoverableExecutionFailureImpl(this, error) }
+  private async markSimulatorDegraded(sessionId: string, stage: 'goal' | 'teaching', error: unknown) { return markSimulatorDegradedImpl(this, sessionId, stage, error) }
 
   private async getSession(sessionId: string) {
     const session = await prisma.virtual_sessions.findUnique({ where: { id: sessionId } })
