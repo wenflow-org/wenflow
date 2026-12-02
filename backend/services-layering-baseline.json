@@ -17,7 +17,6 @@
     "src/services/ai-teaching/teaching-checkpoint.ts": 1275,
     "src/services/ai-teaching/teaching-session-lifecycle.ts": 1473,
     "src/services/ai-teaching/teaching-turn-engine.ts": 2368,
-    "src/services/ai-teaching/teaching-visual.service.ts": 1212,
     "src/services/learner/ConceptConsolidatorService.ts": 1848,
     "src/services/learner/LearnerKnowledgeMemoryService.ts": 1321,
     "src/services/learning/generation/path-generation.core.ts": 1318,
@@ -26,10 +25,7 @@
     "src/services/learning/path-planning-hints.ts": 1140,
     "src/services/learning/queries/path-views.queries.ts": 1346,
     "src/services/learning/replan/path-replan.service.ts": 1229,
-    "src/services/skill-registry/skill-scaffold.service.ts": 1161,
-    "src/services/virtual-lab/card-import.service.ts": 1104,
     "src/virtual-lab/autopilot.service.ts": 1463,
-    "src/virtual-lab/blackbox-runner.ts": 2440,
-    "src/virtual-lab/platform-user-adapter.ts": 1091
+    "src/virtual-lab/blackbox-runner.ts": 2440
   }
 }

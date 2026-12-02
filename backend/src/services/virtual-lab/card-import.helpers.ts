@@ -1,0 +1,325 @@
+import { createHash } from 'node:crypto';
+import yaml from 'js-yaml';
+import { findProfileUserIdById, findProfileJsonById, updateProfileFields } from './virtual-learner-profile.repo';
+import { writeMaterial, listMaterials, readMaterial, type MaterialRecord } from '../materials/material-store';
+import { cardOwnerKey } from './card-owner-key';
+import { CARD_KEY_RE, cleanDisplayName } from './card-display-name';
+import type { DocumentAnchor } from '../materials/document-parser.types';
+import { logger } from '../../utils/logger';
+
+export interface LearnerCardMaterial {
+  /** book=某本书 / course=某门课 / syllabus=考纲大纲 / note=笔记资料 */
+  kind?: 'book' | 'course' | 'syllabus' | 'note';
+  title: string;
+  /** 资料来源链接（可选，溯源用） */
+  sourceRef?: string;
+  /** 完整 markdown 正文（与 outline 二选一；书/课的目录、讲义、笔记原文） */
+  content?: string;
+  /** 章节清单（无正文时按此渲染 markdown 标题，供路径里程碑引用锚点） */
+  outline?: string[];
+}
+
+export interface LearnerCard {
+  cardKey: string;
+  version?: number;
+  enabled?: boolean;
+  /**
+   * 昵称（2026-10-05 卡库 demo 化）：卡面主名——人设化短语（如「想啃西瓜书的研究生」），
+   * 与 cardKey（稳定 ID，可含批次代号）分离。
+   * 展示链以 buildCardWallEntries 为准：nickname → persona.nameHint → users.name 清理版 →
+   * cardKey → email（富化路径 enrichProfile 同样保留显式 nickname——2026-10-14 #14 修正，
+   * 此前注释误写 story.title 进链、且富化会丢 nickname）。导入写 personaSeed.nickname，
+   * 导出带回，YAML demo 面貌完整。
+   */
+  nickname?: string;
+  account?: { displayName?: string; emailPrefix?: string };
+  persona?: Record<string, unknown>;
+  story?: {
+    visibleOpening?: string;
+    followUps?: string[];
+    goalSeed?: Record<string, unknown>;
+    title?: string;
+  };
+  source?: { kind?: 'web' | 'synthetic'; ref?: string; note?: string };
+  tags?: string[];
+  knowledgeLevel?: string;
+  notes?: string;
+  /**
+   * 自带资料（2026-10-02）：「学某课/学某书」的学习者随卡携带的教材/大纲/笔记。
+   * 导入时写入卡归属键（`card-<profileId>`）的资料目录（origin='upload'）——派生实例时
+   * 再搬到新账号目录；路径生成的「附件主线」、库优先跳采集、材料 brief 零改造复用现网管线。
+   */
+  materials?: LearnerCardMaterial[];
+}
+
+export interface CardReport {
+  cardKey: string | null;
+  status: 'ok' | 'error' | 'exists' | 'warn';
+  errors: string[];
+  warnings: string[];
+  existingProfileId?: string;
+}
+
+
+export function parseCardDocument(content: string, format: 'yaml' | 'json'): { cards: LearnerCard[]; parseError?: string } {
+  let doc: unknown;
+  try {
+    doc = format === 'json' ? JSON.parse(content) : yaml.load(content);
+  } catch (e) {
+    return { cards: [], parseError: `解析失败：${e instanceof Error ? e.message : String(e)}` };
+  }
+  const cards = (doc as { cards?: unknown })?.cards;
+  if (!Array.isArray(cards)) return { cards: [], parseError: '文档缺少 cards 数组（格式：{cards: [...]}）' };
+  return { cards: cards as LearnerCard[] };
+}
+
+/** 确定性校验（不做语义判重）。existing: 库内已存在卡的 cardKey→profileId 与同源引用集合 */
+export function validateCard(card: LearnerCard, existing: { byKey: Map<string, string>; refs: Map<string, string[]>; seenInDoc: Set<string> }): CardReport {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const key = typeof card.cardKey === 'string' ? card.cardKey.trim() : '';
+  if (!key) errors.push('cardKey 必填');
+  else if (!CARD_KEY_RE.test(key)) errors.push('cardKey 需匹配 [a-z0-9._-]，2-64 字符');
+  else if (existing.seenInDoc.has(key)) errors.push('文件内 cardKey 重复');
+  if (key) existing.seenInDoc.add(key);
+
+  const persona = (card.persona || {}) as Record<string, unknown>;
+  if (!persona.nameHint) warnings.push('persona.nameHint 缺失（显示名将回退 cardKey）');
+  if (!persona.background) errors.push('persona.background 必填（此人是谁）');
+
+  const story = card.story || {};
+  const opening = String(story.visibleOpening || '').trim();
+  if (!opening) errors.push('story.visibleOpening 必填（开场原话）');
+  else if (opening.length < 30 || opening.length > 600) warnings.push(`story.visibleOpening 长度 ${opening.length}（建议 30-600）`);
+  const fus = story.followUps || [];
+  if (!Array.isArray(fus) || fus.length !== 3 || fus.some((t) => typeof t !== 'string' || !t.trim())) {
+    warnings.push('story.followUps 建议恰好 3 条非空（当前 ' + (Array.isArray(fus) ? fus.length : 0) + '）');
+  }
+
+  const budget = (story.goalSeed?.budget || {}) as Record<string, unknown>;
+  const daily = Number(budget.dailyMinutes);
+  const days = Number(budget.horizonDays);
+  const hours = Number(budget.expectedHours);
+  if (daily > 0 && days > 0 && hours > 0) {
+    const expected = (daily * days) / 60;
+    const drift = Math.abs(hours - expected) / Math.max(hours, expected);
+    if (drift > 0.5) warnings.push(`预算不自洽：expectedHours=${hours} 与 daily×days=${expected.toFixed(1)} 偏差 ${(drift * 100).toFixed(0)}%`);
+  } else if (daily || days || hours) {
+    warnings.push('预算字段不完整（dailyMinutes/horizonDays/expectedHours 建议同时给）');
+  }
+
+  const src = card.source || {};
+  if (!src.kind) errors.push('source.kind 必填（web | synthetic）');
+  else if (src.kind === 'web') {
+    if (!src.ref || !/^https?:\/\//.test(String(src.ref))) errors.push('source.kind=web 时 ref 必填且为 http(s) 链接');
+  } else if (src.kind === 'synthetic') {
+    if (src.ref && /^https?:/.test(String(src.ref))) warnings.push('source.kind=synthetic 但给了 URL，确认标注是否正确');
+    warnings.push('合成来源将标记 isSynthetic（不得伪造真实链接）');
+  } else {
+    errors.push(`source.kind 非法：${String(src.kind)}（仅 web | synthetic）`);
+  }
+
+  if (src.kind === 'web' && src.ref) {
+    const dup = existing.refs.get(String(src.ref));
+    if (dup && dup.length) warnings.push(`同源预警：${String(src.ref)} 已被 ${dup.slice(0, 3).join('、')} 使用（跨波重渲染高发，导入前建议 LLM 判读是否同场景）`);
+  }
+
+  // 自带资料（可选增强）：有段就必须完整；「学某课/学某书」的锚点全靠它
+  const materials = Array.isArray(card.materials) ? card.materials : [];
+  materials.forEach((m, i) => {
+    const label = `materials[${i}]`;
+    if (!m || !String(m.title || '').trim()) { errors.push(`${label}.title 必填（资料名）`); return; }
+    const hasBody = String(m.content || '').trim().length > 0 || (Array.isArray(m.outline) && m.outline.some((s) => String(s || '').trim()));
+    if (!hasBody) errors.push(`${label}（${String(m.title).slice(0, 24)}）缺正文：content 与 outline 至少给一个`);
+    if (m.kind && !['book', 'course', 'syllabus', 'note'].includes(m.kind)) {
+      errors.push(`${label}.kind 非法（book | course | syllabus | note）`);
+    }
+  });
+
+  const exists = key ? existing.byKey.get(key) : undefined;
+  if (exists) return { cardKey: key || null, status: 'exists', errors, warnings, existingProfileId: exists };
+  if (errors.length) return { cardKey: key || null, status: 'error', errors, warnings };
+  return { cardKey: key || null, status: warnings.length ? 'warn' : 'ok', errors, warnings };
+}
+
+export function normalizeProfileShape(profile: Record<string, unknown>): Record<string, unknown> {
+  // 与创建路由同款：把 personaSeed 里的 availableTime/cognitiveLoadTolerance 抬到顶层（下游读顶层）
+  const normalized: Record<string, unknown> = { ...profile };
+  const seed = (profile.personaSeed || {}) as Record<string, unknown>;
+  for (const field of ['availableTime', 'cognitiveLoadTolerance'] as const) {
+    if (normalized[field] === undefined && seed[field] !== undefined) normalized[field] = seed[field];
+  }
+  return normalized;
+}
+
+export function cardToProfile(card: LearnerCard): Record<string, unknown> {
+  const persona = (card.persona || {}) as Record<string, unknown>;
+  const story = card.story || {};
+  const goalSeed = (story.goalSeed || {}) as Record<string, unknown>;
+  const budget = (goalSeed.budget || {}) as Record<string, unknown>;
+  const domain = String(goalSeed.domain || persona.background || card.cardKey);
+  const materials = (card.materials || []).map((m) => ({ kind: m.kind || 'note', title: m.title }));
+  const scenarioCard = {
+    cardKey: card.cardKey,
+    domain,
+    opening: story.visibleOpening,
+    followUps: story.followUps || [],
+    budget,
+    schoolAnchor: goalSeed.schoolAnchor || null,
+    intentType: goalSeed.intentType || null,
+    sourceRef: card.source?.ref || null,
+    sourceKind: card.source?.kind || null,
+    // 自带资料（2026-10-02）：goal 对话/教师据此知道「学习者在学这本书/这门课」
+    ...(materials.length ? { materials } : {}),
+  };
+  return normalizeProfileShape({
+    personaSeed: { ...(card.nickname ? { nickname: String(card.nickname).trim() } : {}), ...persona, scenarioCard },
+    storyPool: [{
+      id: 'story-1',
+      title: story.title || domain,
+      visibleOpening: story.visibleOpening,
+      behaviorHooks: story.followUps || [],
+      goalSeed: materials.length ? { ...goalSeed, materials } : goalSeed,
+      budget,
+    }],
+    cardKey: card.cardKey,
+    cardVersion: card.version || 1,
+    isSyntheticSource: card.source?.kind === 'synthetic',
+    importedAt: new Date().toISOString(),
+  });
+}
+
+/* ---------- 自带资料（卡 → 资料目录，复用现网上传资料管线） ---------- */
+
+/** 确定性资料 id：重导入覆盖同一条而非堆积（id 需匹配 UUID 形态的存储校验） */
+export function materialId(cardKey: string, title: string): string {
+  const hash = createHash('md5').update(`${cardKey}::${title.trim()}`).digest('hex');
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}-${hash.slice(16, 20)}-${hash.slice(20, 32)}`;
+}
+
+export function renderMaterialMarkdown(card: LearnerCard, m: LearnerCardMaterial): string {
+  const kind = m.kind || 'note';
+  const head = [
+    `# ${m.title}`,
+    '',
+    `- 类型：${kind}`,
+    m.sourceRef ? `- 来源：${m.sourceRef}` : null,
+    `- 随卡资料：${card.cardKey}`,
+    '',
+  ].filter((x): x is string => x !== null).join('\n');
+  const body = String(m.content || '').trim();
+  if (body) return `${head}${body}\n`;
+  const outline = (m.outline || []).map((s) => String(s || '').trim()).filter(Boolean);
+  return `${head}${outline.map((s) => `## ${s}`).join('\n')}\n`;
+}
+
+/** 从 markdown 标题抽章节锚点（供路径里程碑直接引用核对，同上传资料口径） */
+export function markdownAnchors(markdown: string): DocumentAnchor[] {
+  const anchors: DocumentAnchor[] = [];
+  for (const match of markdown.matchAll(/^##\s+(.+)$/gm)) {
+    const heading = match[1].trim();
+    if (!heading) continue;
+    const rest = markdown.slice((match.index ?? 0) + match[0].length).trim();
+    anchors.push({ heading, location: 'md', preview: rest.slice(0, 80) });
+    if (anchors.length >= 500) break;
+  }
+  return anchors;
+}
+
+/** 导出回程兜底：确定性 id 未命中时按标题归一匹配（兼容手工改过名的资料） */
+export function findMaterialByTitle(ownerKey: string, title: string): { record: MaterialRecord; markdown: string } | null {
+  const target = title.trim().toLowerCase();
+  for (const record of listMaterials(ownerKey)) {
+    if (record.origin === 'web') continue;
+    if (record.name.replace(/\.md$/i, '').trim().toLowerCase() !== target) continue;
+    return readMaterial(ownerKey, record.id);
+  }
+  return null;
+}
+
+/**
+ * 把卡的资料写进归属目录（origin='upload'，路径生成的「附件主线」自动消费）。
+ * ownerKey 可以是账号 userId（派生实例/老卡），也可以是卡归属键 `card-<profileId>`（纯档案模板卡）。
+ * 幂等：同卡同名覆盖。
+ */
+export function writeCardMaterials(cardKey: string, ownerKey: string, materials: LearnerCardMaterial[]): number {
+  let written = 0;
+  for (const m of materials) {
+    const title = String(m.title || '').trim();
+    if (!title) continue;
+    try {
+      const markdown = renderMaterialMarkdown({ cardKey } as LearnerCard, m);
+      const headingCount = (markdown.match(/^#{1,3}\s+/gm) || []).length;
+      const record: MaterialRecord = {
+        id: materialId(cardKey, title),
+        userId: ownerKey,
+        name: `${title}.md`,
+        ext: '.md',
+        format: 'markdown',
+        size: Buffer.byteLength(markdown, 'utf8'),
+        charCount: markdown.length,
+        structure: {
+          pageCount: null,
+          slideCount: 0,
+          sheetCount: 0,
+          headingCount,
+          tableCount: 0,
+          listCount: 0,
+          paragraphCount: markdown.split(/\n{2,}/).filter((s) => s.trim()).length,
+          chunkCount: 0,
+        },
+        anchors: markdownAnchors(markdown),
+        warnings: [],
+        createdAt: new Date().toISOString(),
+        origin: 'upload',
+        sourceUrl: m.sourceRef || null,
+      };
+      writeMaterial(record, markdown);
+      written++;
+    } catch (error) {
+      logger.warn('[card-import] 随卡资料写入失败（不影响卡本身）', { cardKey, title, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  return written;
+}
+
+/**
+ * 给已有虚拟学习者挂资料（2026-10-02「筛一批配上资料」）：
+ * 资料写库（同卡导入口径）+ profile 外科手术式锚定。**不整包覆盖 profile**——
+ * 存量 VL 的 enriched 人设（persona-designer 富化产物）必须原样保留，
+ * 只注入 scenarioCard.materials 与 storyPool[0].goalSeed.materials 两个锚点。
+ * @returns 实际写入的资料份数
+ */
+export async function attachMaterialsToLearner(profileId: string, materials: LearnerCardMaterial[]): Promise<number> {
+  if (!materials.length) return 0;
+  for (const m of materials) {
+    if (!m || !String(m.title || '').trim()) throw new Error('materials[].title 必填');
+    const hasBody = String(m.content || '').trim().length > 0 || (Array.isArray(m.outline) && m.outline.some((s) => String(s || '').trim()));
+    if (!hasBody) throw new Error(`资料「${String(m.title).slice(0, 24)}」缺正文：content 与 outline 至少给一个`);
+  }
+  const row = await findProfileJsonById(profileId);
+  if (!row) throw new Error('虚拟学习者不存在');
+  // 归属键：实例/老卡按账号 userId；纯档案模板卡按卡归属键（2026-10-29）
+  const userId = await findProfileUserIdById(profileId);
+  const ownerKey = userId ?? cardOwnerKey(profileId);
+
+  // 1) 资料本体落库（路径主线消费的实体）
+  const cardKey = `vl-${profileId.slice(0, 8)}`;
+  const written = writeCardMaterials(cardKey, ownerKey, materials);
+
+  // 2) profile 锚定：读-改-写，只动两个锚点位
+  let profile: Record<string, unknown> = {};
+  try { profile = JSON.parse(row.profile || '{}'); } catch { /* 空 profile 视为全新 */ }
+  const anchorList = materials.map((m) => ({ kind: m.kind || 'note', title: String(m.title).trim() }));
+  const seed = (profile.personaSeed || {}) as Record<string, unknown>;
+  const scenario = { ...(seed.scenarioCard as Record<string, unknown> | undefined), materials: anchorList };
+  profile.personaSeed = { ...seed, scenarioCard: scenario };
+  const pool = Array.isArray(profile.storyPool) ? [...(profile.storyPool as Array<Record<string, unknown>>)] : [];
+  if (pool[0]) {
+    pool[0] = { ...pool[0], goalSeed: { ...((pool[0].goalSeed as Record<string, unknown>) || {}), materials: anchorList } };
+    profile.storyPool = pool;
+  }
+  await updateProfileFields(profileId, { profile: JSON.stringify(profile) });
+  return written;
+}
+
