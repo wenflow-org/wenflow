@@ -131,7 +131,9 @@ function buildPrompt(input: AdaptiveGuidanceCopyInput): string {
         wrapup: input.sessionWrapup,
         advisory: input.advisory,
       };
-  return JSON.stringify(ordered, null, 2);
+  return process.env.PAYLOAD_COMPACT_JSON === '0'
+    ? JSON.stringify(ordered, null, 2)
+    : JSON.stringify(ordered);
 }
 
 function isEmptyState(input: AdaptiveGuidanceCopyInput): boolean {

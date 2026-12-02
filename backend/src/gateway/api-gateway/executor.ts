@@ -44,11 +44,20 @@ const STREAM_MAX_RESPONSE_BYTES = 20 * 1024 * 1024;
  */
 export function resolveCacheSessionKey(context: ExecutionContext): string {
   if (!process.env.AI_CACHE_SESSION_HEADER) return '';
-  let key = context.conversationId || context.agentId || '';
+  let key = context.conversationId || (context.pathId ? `path:${context.pathId}` : '') || context.agentId || '';
   if (context.sourceEntry === 'simulation' && context.sessionId) {
     key = `vlsess:${context.sessionId}`;
   }
   return key || 'wenflow-global';
+}
+
+export function resolveConcurrencyKey(
+  route: Pick<ResolvedRoute, 'providerId' | 'endpoint' | 'model'>,
+  model?: string | null
+): string {
+  const targetModel = String(model || route.model || '');
+  const canonicalProvider = (targetModel ? resolveModelRef(targetModel)?.providerId : undefined) || route.providerId || '-';
+  return `${canonicalProvider}|${route.endpoint || '-'}|${targetModel || '-'}`;
 }
 
 /**
@@ -181,6 +190,7 @@ export class APIExecutor {
     }
 
     const primaryModel = String(request.model || route.model || '');
+    const requestBytes = Buffer.byteLength(JSON.stringify(request), 'utf8');
     /** 定向重试时替换的请求体（如关闭思考）；默认即调用方请求 */
     let currentRequest: ChatRequest = request;
 
@@ -194,9 +204,8 @@ export class APIExecutor {
       try {
         // 本地 per-模型 并发闸门（未配置上限时不生效，零行为变化）：
         // 超限与上游 429 同构，交回统一退避链路（见 doc/MODEL_GATEWAY_DESIGN.md §4.6）。
-        // 部署键（provider + endpoint + model）此前由 deployment-health 提供；随降级功能下线，
-        // 那里只剩并发闸门这一个消费者，于是就地拼键。
-        const concurrencyKey = `${route.providerId || '-'}|${route.endpoint || '-'}|${currentRequest.model || route.model || '-'}`;
+        // 按模型真实归属的 canonical provider 拼键，避免 skill:<id> 覆盖导致每技能各占一份并发额。
+        const concurrencyKey = resolveConcurrencyKey(route, currentRequest.model);
         const concurrencyLimit = getModelMaxParallelRequests(currentRequest.model || route.model);
         if (!tryAcquireSlot(concurrencyKey, concurrencyLimit)) {
           throw new GatewayExecutionError(
@@ -234,7 +243,7 @@ export class APIExecutor {
         };
         attempts.push(record);
         attemptTelemetryComplete = await this.persistAttempt(
-          route, request, normalizedContext, llmRequestId, record, maxAttempts
+          route, request, normalizedContext, llmRequestId, record, maxAttempts, requestBytes
         ) && attemptTelemetryComplete;
         this.attachGatewayMetadata(result.response, route, request, llmRequestId, attempt, streamRequested);
         await this.logExecution(
@@ -321,7 +330,7 @@ export class APIExecutor {
         };
         attempts.push(record);
         attemptTelemetryComplete = await this.persistAttempt(
-          route, request, normalizedContext, llmRequestId, record, maxAttempts
+          route, request, normalizedContext, llmRequestId, record, maxAttempts, requestBytes
         ) && attemptTelemetryComplete;
         logger.warn('[api-gateway] execution attempt failed', {
           traceId,
@@ -420,10 +429,7 @@ export class APIExecutor {
 
       const response = await safeHttpRequest<string>(requestUrl, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${route.apiKey}`
-        },
+        headers: this.buildUpstreamHeaders(route, context),
         body: requestBody,
         timeoutMs: effectiveTimeoutMs,
         maxResponseBytes: 10 * 1024 * 1024,
@@ -519,21 +525,7 @@ export class APIExecutor {
       requestUrl,
       requestPath: context.requestPath
     });
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${route.apiKey}`
-    };
-    // 前缀缓存会话亲和（2026-09-28）：上游（如 opencode 类通道）支持按会话头粘实例时，
-    // 设置 AI_CACHE_SESSION_HEADER=<头名> 即注入。会话键取 conversationId（同会话轮次
-    // 稳定→轮次间共享前缀命中；不同会话散开不挤占），无会话的调用回落 agentId（同 skill
-    // 批跑共享暖前缀）。未设置该 env 时零行为变化。
-    // 虚拟学习者（simulation，2026-10-02）：改用虚拟会话 id（跨任务稳定）。一条路径的
-    // goal+全部任务共用一个暖实例——此前键随每任务的授课会话变化，任务 2..N 首轮全价
-    // （实测 teaching-turn 0% 冷启动占 35%）。
-    const cacheSessionHeader = process.env.AI_CACHE_SESSION_HEADER;
-    if (cacheSessionHeader) {
-      headers[cacheSessionHeader] = resolveCacheSessionKey(context);
-    }
+    const headers = this.buildUpstreamHeaders(route, context);
     const privateNetworkPolicy = route.privateNetworkPolicy
       || (route.source === 'user-provider' || route.source === 'user-agent-override'
         ? 'public-only'
@@ -544,6 +536,12 @@ export class APIExecutor {
       const withUsage = pass === 0;
       const state = {
         chunks: [] as Buffer[],
+        previewChunks: [] as Buffer[],
+        previewBytes: 0,
+        responseBytes: 0,
+        isSse: false,
+        isJson: false,
+        bufferFullBody: true,
         parser: new SseParser(),
         id: '',
         model: '',
@@ -557,6 +555,31 @@ export class APIExecutor {
       let statusCode = 0;
       let contentType = '';
       let responseHeaders: Record<string, string> = {};
+      const processSseEvent = (event: { data: string }) => {
+        state.sawSseEvent = true;
+        if (event.data === '[DONE]') return;
+        let parsed: any;
+        try {
+          parsed = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        const choice = parsed?.choices?.[0];
+        const delta = typeof choice?.delta?.content === 'string' ? choice.delta.content : undefined;
+        if (delta !== undefined) {
+          if (state.ttftMs === undefined) state.ttftMs = Date.now() - streamStartAt;
+          state.content += delta;
+          if (delta) onStreamChunk?.(delta);
+        }
+        if (typeof choice?.finish_reason === 'string' && choice.finish_reason) {
+          state.finishReason = choice.finish_reason;
+        }
+        if (parsed?.usage && typeof parsed.usage === 'object') {
+          state.usage = parsed.usage;
+        }
+        if (!state.id && typeof parsed?.id === 'string') state.id = parsed.id;
+        if (!state.model && typeof parsed?.model === 'string') state.model = parsed.model;
+      };
       const requestBody: ChatRequest = {
         ...baseBody,
         stream: true,
@@ -579,38 +602,32 @@ export class APIExecutor {
             statusCode = status;
             contentType = responseHeadersValue['content-type'] || '';
             responseHeaders = responseHeadersValue;
+            state.isSse = /text\/event-stream/i.test(contentType);
+            state.isJson = this.isJsonContentType(contentType);
+            state.bufferFullBody = statusCode < 200 || statusCode >= 300 || !state.isSse;
           },
           onChunk: (chunk) => {
-            state.chunks.push(chunk);
+            state.responseBytes += chunk.length;
+            if (state.bufferFullBody) {
+              state.chunks.push(chunk);
+            } else if (state.previewBytes < 4096) {
+              const remaining = 4096 - state.previewBytes;
+              const slice = chunk.length <= remaining ? chunk : chunk.subarray(0, remaining);
+              state.previewChunks.push(slice);
+              state.previewBytes += slice.length;
+            }
             for (const event of state.parser.push(chunk)) {
-              state.sawSseEvent = true;
-              if (event.data === '[DONE]') continue;
-              let parsed: any;
-              try {
-                parsed = JSON.parse(event.data);
-              } catch {
-                continue;
-              }
-              const choice = parsed?.choices?.[0];
-              const delta = typeof choice?.delta?.content === 'string' ? choice.delta.content : undefined;
-              if (delta !== undefined) {
-                if (state.ttftMs === undefined) state.ttftMs = Date.now() - streamStartAt;
-                state.content += delta;
-                if (delta) onStreamChunk?.(delta);
-              }
-              if (typeof choice?.finish_reason === 'string' && choice.finish_reason) {
-                state.finishReason = choice.finish_reason;
-              }
-              if (parsed?.usage && typeof parsed.usage === 'object') {
-                state.usage = parsed.usage;
-              }
-              if (!state.id && typeof parsed?.id === 'string') state.id = parsed.id;
-              if (!state.model && typeof parsed?.model === 'string') state.model = parsed.model;
+              processSseEvent(event);
             }
           }
         });
+        for (const event of state.parser.finish()) {
+          processSseEvent(event);
+        }
         const retryAfterMs = parseRetryAfterMs(responseHeaders['retry-after']);
-        const fullText = Buffer.concat(state.chunks).toString('utf8');
+        const fullText = state.bufferFullBody
+          ? Buffer.concat(state.chunks).toString('utf8')
+          : Buffer.concat(state.previewChunks).toString('utf8');
 
         if (statusCode < 200 || statusCode >= 300) {
           const quota = this.isQuotaOrBalanceError(statusCode, fullText);
@@ -691,7 +708,7 @@ export class APIExecutor {
           response: parsedResponse,
           statusCode,
           providerRequestId: this.resolveProviderRequestId(responseHeaders),
-          responseBytes: state.chunks.reduce((total, chunk) => total + chunk.length, 0),
+          responseBytes: state.responseBytes,
           resolvedModel: String(requestBody.model || route.model)
         };
       } catch (error: any) {
@@ -925,13 +942,28 @@ export class APIExecutor {
     });
   }
 
+  private buildUpstreamHeaders(route: ResolvedRoute, context: ExecutionContext): Record<string, string> {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${route.apiKey}`
+    };
+    // 前缀缓存会话亲和（2026-09-28）：上游（如 opencode 类通道）支持按会话头粘实例时，
+    // 设置 AI_CACHE_SESSION_HEADER=<头名> 即注入。同时覆盖缓冲与流式请求。
+    const cacheSessionHeader = process.env.AI_CACHE_SESSION_HEADER;
+    if (cacheSessionHeader) {
+      headers[cacheSessionHeader] = resolveCacheSessionKey(context);
+    }
+    return headers;
+  }
+
   private async persistAttempt(
     route: ResolvedRoute,
     request: ChatRequest,
     context: ExecutionContext,
     llmRequestId: string,
     attempt: AttemptRecord,
-    maxAttempts: number
+    maxAttempts: number,
+    requestBytes?: number
   ): Promise<boolean> {
     const response = attempt.response;
     const configuredTimeoutMs = route.timeoutSource === 'environment-default'
@@ -978,7 +1010,7 @@ export class APIExecutor {
       completionId: response?.id || null,
       providerRequestId: attempt.providerRequestId || null,
       messageCount: request.messages?.length || 0,
-      requestBytes: Buffer.byteLength(JSON.stringify(request), 'utf8'),
+      requestBytes: requestBytes ?? Buffer.byteLength(JSON.stringify(request), 'utf8'),
       responseBytes: attempt.responseBytes || null,
       // KV 前缀缓存可观测列（2026-08）：TTFT 与缓存命中
       // 兼容两种 usage 形态：DeepSeek 新版 prompt_tokens_details.cached_tokens / OpenAI 旧版 prompt_cache_hit_tokens

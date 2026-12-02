@@ -9,6 +9,14 @@ import { getAgentOfSkill } from '../../services/agent-manifest.service';
 import { createRuntimeRetryBudget } from '../../services/reliability-settings.service';
 import { platformRpmLimiter, virtualLearnerRpmLimiter, getSimulationModelLimiter } from './rpm-limiter';
 import { GatewayExecutionError } from './failure-classification';
+import { reloadLlmProvidersIfChanged } from '../../config/models.config';
+
+const INTERACTIVE_SKILLS = new Set([
+  'teaching-turn',
+  'teaching-opening',
+  'goal-conversation',
+  'teaching-wrapup',
+]);
 
 export class APIGateway {
   private router: APIRouter;
@@ -77,6 +85,11 @@ export class APIGateway {
     executionContext.retryBudget = inheritedRetryBudget
       || await createRuntimeRetryBudget();
 
+    const reload = reloadLlmProvidersIfChanged();
+    if (reload.reloaded) {
+      this.cache.invalidate?.();
+    }
+
     let route = this.cache.getRoute(normalizedCaller, executionContext.userId);
     
     if (!route) {
@@ -109,8 +122,21 @@ export class APIGateway {
         : getSimulationModelLimiter(route.model);
     }
     const queueWaitMs = Number(process.env.RPM_QUEUE_WAIT_MS) > 0 ? Number(process.env.RPM_QUEUE_WAIT_MS) : 0;
-    const releaseRpm = await rpmLimiter.acquire({ maxWaitMs: queueWaitMs });
+    const priority = normalizedCaller.skillId && INTERACTIVE_SKILLS.has(normalizedCaller.skillId)
+      ? 'high'
+      : 'normal';
+    const releaseRpm = await rpmLimiter.acquire({
+      maxWaitMs: queueWaitMs,
+      priority,
+      signal: executionContext.abortSignal,
+    });
     if (releaseRpm === null) {
+      if (executionContext.abortSignal?.aborted) {
+        throw new GatewayExecutionError(
+          '请求已取消，放弃出站限流排队',
+          { category: 'caller_abort', code: 'CALLER_ABORTED', retryable: false }
+        );
+      }
       logger.warn('[api-gateway] RPM 排队超时，按 rate_limit 快速失败', {
         channel: rpmLimiter.name,
         queueWaitMs,
@@ -160,6 +186,10 @@ export class APIGateway {
   }
 
   async resolveRoute(caller: CallerInfo, userId?: string): Promise<ResolvedRoute> {
+    const reload = reloadLlmProvidersIfChanged();
+    if (reload.reloaded) {
+      this.cache.invalidate?.();
+    }
     const routingUserId = userId || caller.userId;
     const normalizedCaller = this.normalizeCaller(caller, routingUserId);
     const cachedRoute = this.cache.getRoute(normalizedCaller, routingUserId);

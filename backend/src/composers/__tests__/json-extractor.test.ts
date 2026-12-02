@@ -69,4 +69,19 @@ describe('extractJsonObject 容错链（2026-08-30 加入）', () => {
     expect(extractJsonObject('  ').parsed).toBeNull();
     expect(extractJsonObject(null as unknown as string).parsed).toBeNull();
   });
+
+  it('字符串内含花括号（如 LaTeX 或代码片段）时不破坏括号配对', () => {
+    const raw = '结果如下：{"formula":"\\\\frac{a}{b}","code":"if (x) { return 1; }"} 补充说明';
+    const result = extractJsonObject(raw);
+    expect(result.parsed).toEqual({
+      formula: '\\frac{a}{b}',
+      code: 'if (x) { return 1; }',
+    });
+  });
+
+  it('截断在字符串字面量内部时先闭合引号再补外层括号', () => {
+    const raw = '{"reply":"这是一段被截断的回复';
+    const result = extractJsonObject(raw);
+    expect(result.parsed).toEqual({ reply: '这是一段被截断的回复' });
+  });
 });

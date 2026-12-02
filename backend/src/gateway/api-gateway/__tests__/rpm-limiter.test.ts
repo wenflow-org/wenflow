@@ -85,6 +85,35 @@ describe('RpmLimiter 令牌桶', () => {
     release1();
     release2();
   });
+
+  it('priority=high 优先于 normal 排队者出队', async () => {
+    jest.useFakeTimers();
+    const limiter = new RpmLimiter('t', 60);
+    const release1 = await limiter.acquire();
+    const order: string[] = [];
+    const normalP = limiter.acquire({ priority: 'normal' }).then((r) => { order.push('normal'); return r; });
+    const highP = limiter.acquire({ priority: 'high' }).then((r) => { order.push('high'); return r; });
+    await jest.advanceTimersByTimeAsync(2200);
+    const [rNormal, rHigh] = await Promise.all([normalP, highP]);
+    expect(order).toEqual(['high', 'normal']);
+    rNormal?.();
+    rHigh?.();
+    release1?.();
+  });
+
+  it('AbortSignal 取消排队者立即返回 null 并移出队列', async () => {
+    jest.useFakeTimers();
+    const limiter = new RpmLimiter('t', 60);
+    const release1 = await limiter.acquire();
+    const ac = new AbortController();
+    const pending = limiter.acquire({ signal: ac.signal });
+    await Promise.resolve();
+    expect(limiter.stats().queued).toBe(1);
+    ac.abort();
+    expect(await pending).toBeNull();
+    expect(limiter.stats().queued).toBe(0);
+    release1?.();
+  });
 });
 
 describe('RPM 设置归一化', () => {

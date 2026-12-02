@@ -27,7 +27,8 @@ export class RpmLimiter {
   private tokens: number;
   private lastRefillMs: number;
   private inFlight = 0;
-  private waiters: Array<(release: () => void) => void> = [];
+  private highWaiters: Array<(release: () => void) => void> = [];
+  private normalWaiters: Array<(release: () => void) => void> = [];
   private timer: NodeJS.Timeout | null = null;
 
   constructor(public readonly name: string, rpm = 0) {
@@ -67,8 +68,17 @@ export class RpmLimiter {
    * opts.maxWaitMs > 0 时排队超时返回 null（调用方按 rate_limit 处理）——
    * 防止饱和时无界排队把延迟越叠越高（调用方重试 → 队列更长 的放大回路）。
    */
-  async acquire(opts?: { maxWaitMs?: number }): Promise<(() => void) | null> {
+  async acquire(opts?: {
+    maxWaitMs?: number;
+    priority?: 'high' | 'normal';
+    signal?: AbortSignal;
+  }): Promise<(() => void) | null> {
+    if (opts?.signal?.aborted) {
+      return null;
+    }
     const maxWaitMs = opts?.maxWaitMs ?? 0;
+    const priority = opts?.priority ?? 'normal';
+    const signal = opts?.signal;
     if (this.rpm <= 0) {
       this.inFlight += 1;
       return () => { this.inFlight = Math.max(0, this.inFlight - 1); };
@@ -82,26 +92,59 @@ export class RpmLimiter {
     return new Promise<(() => void) | null>((resolve) => {
       let settled = false;
       let timer: NodeJS.Timeout | null = null;
+      const queue = priority === 'high' ? this.highWaiters : this.normalWaiters;
+      const cleanup = () => {
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        if (signal) {
+          signal.removeEventListener('abort', onAbort);
+        }
+      };
+      const removeWaiter = () => {
+        const i = queue.indexOf(waiter);
+        if (i >= 0) queue.splice(i, 1);
+      };
+      const onAbort = () => {
+        removeWaiter();
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(null);
+      };
       const waiter = (release: () => void) => {
         if (settled) return;
         settled = true;
-        if (timer !== null) { clearTimeout(timer); timer = null; }
+        cleanup();
         resolve(release);
       };
+      if (signal) {
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
       if (maxWaitMs > 0) {
         timer = setTimeout(() => {
           timer = null;
-          const i = this.waiters.indexOf(waiter);
-          if (i >= 0) this.waiters.splice(i, 1);
+          removeWaiter();
           if (settled) return;
           settled = true;
+          cleanup();
           resolve(null);
         }, maxWaitMs);
         if (typeof timer.unref === 'function') timer.unref();
       }
-      this.waiters.push(waiter);
+      queue.push(waiter);
       this.schedule();
     });
+  }
+
+  private nextWaiter(): ((release: () => void) => void) | undefined {
+    if (this.highWaiters.length > 0) return this.highWaiters.shift();
+    return this.normalWaiters.shift();
+  }
+
+  private totalQueued(): number {
+    return this.highWaiters.length + this.normalWaiters.length;
   }
 
   private schedule(): void {
@@ -117,21 +160,21 @@ export class RpmLimiter {
   private drain(): void {
     // 放宽为「不限」：立即放行所有排队者
     if (this.rpm <= 0) {
-      while (this.waiters.length > 0) {
-        const waiter = this.waiters.shift() as (release: () => void) => void;
+      while (this.totalQueued() > 0) {
+        const waiter = this.nextWaiter() as (release: () => void) => void;
         this.inFlight += 1;
         waiter(() => { this.inFlight = Math.max(0, this.inFlight - 1); });
       }
       return;
     }
     this.refill(Date.now());
-    while (this.tokens >= 1 && this.waiters.length > 0) {
-      const waiter = this.waiters.shift() as (release: () => void) => void;
+    while (this.tokens >= 1 && this.totalQueued() > 0) {
+      const waiter = this.nextWaiter() as (release: () => void) => void;
       this.tokens -= 1;
       this.inFlight += 1;
       waiter(() => { this.inFlight = Math.max(0, this.inFlight - 1); });
     }
-    if (this.waiters.length > 0) this.schedule();
+    if (this.totalQueued() > 0) this.schedule();
   }
 
   stats(): RpmLimiterStats {
@@ -140,7 +183,7 @@ export class RpmLimiter {
       rpm: this.rpm,
       available: this.rpm > 0 ? Math.floor(this.tokens) : -1,
       inFlight: this.inFlight,
-      queued: this.waiters.length,
+      queued: this.totalQueued(),
     };
   }
 }

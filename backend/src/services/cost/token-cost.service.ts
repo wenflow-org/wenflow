@@ -115,3 +115,37 @@ export function listUsersBasicInfo(ids: string[]) {
     select: { id: true, name: true, email: true, isVirtualLearner: true },
   });
 }
+
+export interface CachedTokenUserModelAggregate {
+  userId: string | null;
+  model: string | null;
+  cachedTokens: number;
+}
+
+/**
+ * 窗口内按 (userId, resolvedModel) 聚合 KV 前缀缓存命中 token（llm_execution_attempts.promptCacheHitTokens）。
+ * 走 startedAt 索引，避免全表扫。
+ */
+export async function aggregateCachedTokensByUserModel(
+  sinceMs: number,
+  realUserIds: string[] | null,
+): Promise<CachedTokenUserModelAggregate[]> {
+  const sinceDate = new Date(sinceMs);
+  const rows = await prisma.$queryRaw<Array<{
+    userId: string | null;
+    model: string | null;
+    cachedTokens: number | bigint | null;
+  }>>(Prisma.sql`
+    SELECT userId,
+           resolvedModel AS model,
+           SUM(promptCacheHitTokens) AS cachedTokens
+    FROM llm_execution_attempts
+    WHERE startedAt >= ${sinceDate} AND success = 1 AND promptCacheHitTokens > 0 ${userScopeSql(realUserIds)}
+    GROUP BY userId, resolvedModel
+  `);
+  return rows.map((r) => ({
+    userId: r.userId ?? null,
+    model: r.model ?? null,
+    cachedTokens: toNum(r.cachedTokens),
+  }));
+}

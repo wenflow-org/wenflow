@@ -32,13 +32,13 @@ jest.mock('../../../utils/safe-http', () => ({
   SafeHttpBodyLimitError: class SafeHttpBodyLimitError extends Error {}
 }))
 
-import { APIExecutor } from '../executor'
+import { APIExecutor, resolveConcurrencyKey } from '../executor'
 import type { ResolvedRoute } from '../types'
 import type { RetryBudget } from '../retry-budget'
 import { createRetryBudget } from '../retry-budget'
 import { logger } from '../../../utils/logger'
 import { safeHttpRequest, safeHttpStreamRequest } from '../../../utils/safe-http'
-import { getModelDefinition, providerSupportsSystemRole } from '../../../config/models.config'
+import { getModelDefinition, providerSupportsSystemRole, resolveModelRef } from '../../../config/models.config'
 import { getInFlight, resetModelConcurrency } from '../model-concurrency'
 
 const safeHttpRequestMock = safeHttpRequest as jest.Mock
@@ -902,5 +902,40 @@ describe('前缀缓存 miss 推导（#缓存口径）', () => {
   it('hit 大于 prompt_tokens 的异常值不产生负数 miss', async () => {
     const data = await run({ prompt_tokens: 100, prompt_tokens_details: { cached_tokens: 200 } });
     expect(data.promptCacheMissTokens).toBeNull();
+  });
+});
+
+describe('resolveConcurrencyKey & SSE trailing flush', () => {
+  beforeEach(() => {
+    jest.restoreAllMocks();
+    safeHttpRequestMock.mockReset();
+    streamRequestMock.mockReset();
+    agentLogCreate.mockReset().mockResolvedValue({});
+    attemptCreate.mockReset().mockResolvedValue({});
+  });
+
+  it('skill:* 覆盖 route.providerId 时仍按模型归属 canonical provider 合并并发键', () => {
+    (resolveModelRef as jest.Mock).mockReturnValue({ providerId: 'platform' });
+    const k1 = resolveConcurrencyKey({ providerId: 'skill:teaching-turn', endpoint: 'https://api.example/v1', model: 'deepseek-v4.1-flash' });
+    const k2 = resolveConcurrencyKey({ providerId: 'skill:path-planning', endpoint: 'https://api.example/v1', model: 'deepseek-v4.1-flash' });
+    expect(k1).toBe('platform|https://api.example/v1|deepseek-v4.1-flash');
+    expect(k2).toBe(k1);
+  });
+
+  it('SSE 流末尾缺少空行时仍通过 parser.finish() 刷出最后的 usage 帧', async () => {
+    streamRequestMock.mockImplementation(async (_url: string, opts: any) => {
+      opts.onHeaders(200, { 'content-type': 'text/event-stream' });
+      opts.onChunk(Buffer.from('data: {"id":"s1","model":"test-model","choices":[{"delta":{"content":"hello"}}]}\n\n'));
+      // 最后一帧没有尾部空行
+      opts.onChunk(Buffer.from('data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}'));
+    });
+
+    const response = await new APIExecutor().execute(
+      route,
+      { messages: [{ role: 'user', content: 'hi' }], stream: true },
+      { traceId: 'trace-sse-finish' }
+    );
+    expect(response.choices[0].message.content).toBe('hello');
+    expect(response.usage?.total_tokens).toBe(12);
   });
 });

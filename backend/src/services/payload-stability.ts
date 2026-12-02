@@ -37,8 +37,9 @@ export const PAYLOAD_STABILITY: Readonly<Record<string, PayloadStabilitySpec>> =
     note: 'scenario(洁)/learner 跨回合稳定；controls/knowledge/对话等逐回合变化后置',
   },
   'path-task-design': {
-    stable: ['cognitiveCore', 'normalizedInput', 'materials'],
-    note: '跨里程碑不变；milestone/previousMilestone/repairHints 后置（materials 是整条路径的投影，同样逐里程碑不变）',
+    stable: ['cognitiveCore', 'normalizedInput', 'materials', 'pathStageMap', 'schoolAnchor', 'firstDeliverable', 'successCriteria', 'pathTopology'],
+    retiredStable: ['cognitiveCore', 'normalizedInput', 'materials'],
+    note: '整条路径级常量前置跨里程碑共享 KV 前缀；milestone/previousMilestone/repairHints 等逐里程碑变化项后置',
   },
   'path-reviewer': {
     stable: ['prerequisiteTree', 'goalContext'],

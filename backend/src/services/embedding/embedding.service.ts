@@ -8,6 +8,7 @@
  * 见 providers/shared.normalizeVectors），因此不设 lastPartial 分支，与 image 同构。
  */
 
+import { createHash } from 'crypto';
 import { logger } from '../../utils/logger';
 import { createEmbeddingProviders, asRerankProvider, resolveEmbeddingProviderOrder } from './providers';
 import { getInfraModelConfigSync } from './infra-config.service';
@@ -33,15 +34,68 @@ export interface EmbedCallOptions {
   providers?: Partial<Record<EmbeddingProviderId, EmbeddingProvider & Partial<RerankProvider>>>;
 }
 
-/**
- * 批量分组的**偏好**大小（平台配置 `infraModels.embedding.batchSize`，默认 32，上限 MAX_BATCH_SIZE）。
- * 为什么不是直接用 128 上限：真机实测把整篇文档一次发出去（最多 128 块 × ~900 字 ≈ 11 万字）
- * 会让上游 20s 预算扛不住 —— `EMBEDDING_UPSTREAM_TIMEOUT` 出现过 5 次，每次整篇索引全废。
- * 小批多次对上游更友好，也给了「超时对半拆」足够的降级空间。
- */
+/** 批量分组的**偏好**大小（平台配置 `infraModels.embedding.batchSize`，默认 32，上限 MAX_BATCH_SIZE）。 */
 const DEFAULT_EMBEDDING_BATCH_SIZE = 32;
 /** 超时对半拆的重试深度上限（128 → 64 → 32 → 16，最多 4 轮）。 */
 const MAX_TIMEOUT_SPLIT_DEPTH = 3;
+
+const EMBEDDING_CACHE_MAX_ENTRIES = 2000;
+const EMBEDDING_CACHE_TTL_MS = 30 * 60 * 1000;
+
+interface CachedEmbeddingEntry {
+  embedding: number[];
+  model: string;
+  dimensions: number;
+  provider: EmbeddingProviderId;
+  expiresAt: number;
+}
+
+const embeddingLruCache = new Map<string, CachedEmbeddingEntry>();
+const embeddingInFlight = new Map<string, Promise<CachedEmbeddingEntry>>();
+
+export function clearEmbeddingCache(): void {
+  embeddingLruCache.clear();
+  embeddingInFlight.clear();
+}
+
+export function getEmbeddingCacheStats(): { size: number; inFlight: number } {
+  return {
+    size: embeddingLruCache.size,
+    inFlight: embeddingInFlight.size,
+  };
+}
+
+function buildEmbeddingCacheKey(
+  text: string,
+  order: EmbeddingProviderId[],
+  model?: string
+): string {
+  const digest = createHash('sha256').update(text).digest('hex');
+  return `${order.join(',')}|${model || ''}|${digest}`;
+}
+
+function getCachedEmbedding(key: string): CachedEmbeddingEntry | null {
+  const entry = embeddingLruCache.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    embeddingLruCache.delete(key);
+    return null;
+  }
+  // O(1) LRU refresh via Map insertion order
+  embeddingLruCache.delete(key);
+  embeddingLruCache.set(key, entry);
+  return entry;
+}
+
+function setCachedEmbedding(key: string, entry: CachedEmbeddingEntry): void {
+  if (embeddingLruCache.has(key)) {
+    embeddingLruCache.delete(key);
+  } else if (embeddingLruCache.size >= EMBEDDING_CACHE_MAX_ENTRIES) {
+    const oldestKey = embeddingLruCache.keys().next().value;
+    if (oldestKey !== undefined) embeddingLruCache.delete(oldestKey);
+  }
+  embeddingLruCache.set(key, entry);
+}
 
 function preferredEmbeddingBatchSize(): number {
   const configured = Number(getInfraModelConfigSync().embedding.batchSize);
@@ -105,27 +159,145 @@ export async function embedTexts(
   const inputs = toInputArray(request?.input);
   const batchSize = preferredEmbeddingBatchSize();
   const startedAt = Date.now();
-  const vectors: EmbeddedVector[] = [];
+  const useCache = process.env.EMBEDDING_CACHE_DISABLED !== '1' && !options.providers;
+
+  if (!useCache) {
+    const vectors: EmbeddedVector[] = [];
+    const attempts: EmbeddingProviderId[] = [];
+    let model = '';
+    let dimensions = 0;
+    let provider: EmbeddingProviderId | null = null;
+
+    for (let offset = 0; offset < inputs.length; offset += batchSize) {
+      const group = inputs.slice(offset, offset + batchSize);
+      const part = await embedWithSplit({ ...request, input: group }, options, 0);
+      for (const item of part.vectors) vectors.push({ index: offset + item.index, embedding: item.embedding });
+      model = part.model || model;
+      dimensions = part.dimensions || dimensions;
+      provider = part.provider;
+      for (const id of part.attempts) if (!attempts.includes(id)) attempts.push(id);
+    }
+
+    return {
+      vectors,
+      model,
+      dimensions,
+      provider: provider ?? resolveEmbeddingProviderOrder()[0],
+      attempts,
+      latencyMs: Date.now() - startedAt,
+    };
+  }
+
+  const order = options.providerOrder ?? resolveEmbeddingProviderOrder();
+  const resolved: Array<CachedEmbeddingEntry | null> = new Array(inputs.length).fill(null);
+  const inFlightPromises = new Map<number, Promise<CachedEmbeddingEntry>>();
+  const missIndexesByKey = new Map<string, { text: string; indexes: number[] }>();
+
+  for (let i = 0; i < inputs.length; i += 1) {
+    const text = inputs[i];
+    const key = buildEmbeddingCacheKey(text, order, request.model);
+    const hit = getCachedEmbedding(key);
+    if (hit) {
+      resolved[i] = hit;
+      continue;
+    }
+    const existingFlight = embeddingInFlight.get(key);
+    if (existingFlight) {
+      inFlightPromises.set(i, existingFlight);
+      continue;
+    }
+    let group = missIndexesByKey.get(key);
+    if (!group) {
+      group = { text, indexes: [] };
+      missIndexesByKey.set(key, group);
+    }
+    group.indexes.push(i);
+  }
+
   const attempts: EmbeddingProviderId[] = [];
   let model = '';
   let dimensions = 0;
   let provider: EmbeddingProviderId | null = null;
 
-  for (let offset = 0; offset < inputs.length; offset += batchSize) {
-    const group = inputs.slice(offset, offset + batchSize);
-    const part = await embedWithSplit({ ...request, input: group }, options, 0);
-    for (const item of part.vectors) vectors.push({ index: offset + item.index, embedding: item.embedding });
-    model = part.model || model;
-    dimensions = part.dimensions || dimensions;
-    provider = part.provider;
-    for (const id of part.attempts) if (!attempts.includes(id)) attempts.push(id);
+  const uniqueMisses = Array.from(missIndexesByKey.entries());
+  if (uniqueMisses.length > 0) {
+    // 为本批未命中文本注册 single-flight promise，并发同文本调用共享同一批请求结果
+    const resolvers = new Map<string, { resolve: (e: CachedEmbeddingEntry) => void; reject: (err: unknown) => void }>();
+    for (const [key] of uniqueMisses) {
+      const promise = new Promise<CachedEmbeddingEntry>((res, rej) => {
+        resolvers.set(key, { resolve: res, reject: rej });
+      });
+      embeddingInFlight.set(key, promise);
+    }
+
+    try {
+      for (let offset = 0; offset < uniqueMisses.length; offset += batchSize) {
+        const chunk = uniqueMisses.slice(offset, offset + batchSize);
+        const part = await embedWithSplit(
+          { ...request, input: chunk.map(([, item]) => item.text) },
+          options,
+          0
+        );
+        model = part.model || model;
+        dimensions = part.dimensions || dimensions;
+        provider = part.provider;
+        for (const id of part.attempts) if (!attempts.includes(id)) attempts.push(id);
+
+        const expiresAt = Date.now() + EMBEDDING_CACHE_TTL_MS;
+        for (let idx = 0; idx < chunk.length; idx += 1) {
+          const [key, item] = chunk[idx];
+          const vec = part.vectors.find((v) => v.index === idx) ?? part.vectors[idx];
+          const entry: CachedEmbeddingEntry = {
+            embedding: vec.embedding,
+            model: part.model,
+            dimensions: part.dimensions,
+            provider: part.provider,
+            expiresAt,
+          };
+          setCachedEmbedding(key, entry);
+          for (const targetIdx of item.indexes) {
+            resolved[targetIdx] = entry;
+          }
+          resolvers.get(key)?.resolve(entry);
+          embeddingInFlight.delete(key);
+        }
+      }
+    } catch (error) {
+      for (const [key] of uniqueMisses) {
+        if (embeddingInFlight.has(key)) {
+          embeddingInFlight.delete(key);
+          resolvers.get(key)?.reject(error);
+        }
+      }
+      throw error;
+    }
   }
+
+  if (inFlightPromises.size > 0) {
+    const entries = await Promise.all(
+      Array.from(inFlightPromises.entries()).map(async ([idx, promise]) => [idx, await promise] as const)
+    );
+    for (const [idx, entry] of entries) {
+      resolved[idx] = entry;
+      model = model || entry.model;
+      dimensions = dimensions || entry.dimensions;
+      provider = provider ?? entry.provider;
+    }
+  }
+
+  const vectors: EmbeddedVector[] = resolved.map((entry, index) => {
+    const item = entry!;
+    model = model || item.model;
+    dimensions = dimensions || item.dimensions;
+    provider = provider ?? item.provider;
+    return { index, embedding: item.embedding };
+  });
 
   return {
     vectors,
     model,
     dimensions,
-    provider: provider ?? resolveEmbeddingProviderOrder()[0],
+    provider: provider ?? order[0],
     attempts,
     latencyMs: Date.now() - startedAt,
   };

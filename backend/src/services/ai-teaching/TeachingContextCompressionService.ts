@@ -5,6 +5,7 @@ import type { TeachingImage, TeachingSessionMessage } from './TeachingSessionRep
 const DEFAULT_CONTEXT_WINDOW_TOKENS = Number(process.env.TEACHING_CONTEXT_WINDOW_TOKENS || 40_000);
 const DEFAULT_COMPRESSION_TRIGGER_RATIO = Number(process.env.TEACHING_CONTEXT_COMPRESSION_RATIO || 0.7);
 const DEFAULT_RECENT_MESSAGES_TO_KEEP = Number(process.env.TEACHING_CONTEXT_RECENT_MESSAGES || 12);
+const DEFAULT_COMPACTION_BLOCK_SIZE = Math.max(1, Number(process.env.TEACHING_CONTEXT_COMPACTION_BLOCK_SIZE || 8));
 /**
  * 单张课堂配图的 token 估算（#123）。**不能按 base64 字符数算**：data URL 动辄几十万字符
  * （÷4 ≈ 数万 token），会让估计值一步顶穿压缩阈值、把每节课都逼进压缩路径。
@@ -38,9 +39,9 @@ function estimateMessagesTokens(messages: Array<{ content: string; images?: Teac
   return messages.reduce((sum, message) => sum + estimateMessageTokens(message) + 6, 0);
 }
 
-function buildRecap(messages: TeachingSessionMessage[]): string {
-  const userMessages = messages.filter((message) => message.role === 'user');
-  const assistantMessages = messages.filter((message) => message.role === 'assistant');
+function buildRecap(historicalMessages: TeachingSessionMessage[]): string {
+  const userMessages = historicalMessages.filter((message) => message.role === 'user');
+  const assistantMessages = historicalMessages.filter((message) => message.role === 'assistant');
   const recentAnalyses = assistantMessages
     .map((message) => message.analysis as Record<string, any> | undefined)
     .filter(Boolean)
@@ -51,14 +52,13 @@ function buildRecap(messages: TeachingSessionMessage[]): string {
   )).slice(0, 5);
 
   const summaryParts = [
-    `此前课堂已进行 ${Math.max(0, messages.length - DEFAULT_RECENT_MESSAGES_TO_KEEP)} 条历史消息。`,
+    `此前课堂已进行 ${historicalMessages.length} 条历史消息。`,
     userMessages.length > 0 ? `学生已表达 ${userMessages.length} 次观点或问题。` : null,
     assistantMessages.length > 0 ? `教师已进行 ${assistantMessages.length} 次讲解或反馈。` : null,
     confusionPoints.length > 0 ? `历史高频困惑点：${confusionPoints.join('；')}。` : null,
   ].filter(Boolean);
 
-  const highlights = messages
-    .slice(0, Math.max(0, messages.length - DEFAULT_RECENT_MESSAGES_TO_KEEP))
+  const highlights = historicalMessages
     .filter((message) => message.role !== 'system')
     .slice(-6)
     .map((message) => `${message.role === 'user' ? '学生' : '教师'}：${message.content.replace(/\s+/g, ' ').slice(0, 120)}`);
@@ -95,8 +95,14 @@ export class TeachingContextCompressionService {
       };
     }
 
-    const historicalMessages = messages.slice(0, Math.max(0, messages.length - DEFAULT_RECENT_MESSAGES_TO_KEEP));
-    const recentMessages = normalized.slice(-DEFAULT_RECENT_MESSAGES_TO_KEEP);
+    // 分块对齐压缩：archiveCount 向下对齐到 DEFAULT_COMPACTION_BLOCK_SIZE 的整数倍，
+    // 使历史摘要与前缀消息在连续 N 轮内保持逐字节稳定，避免每轮滑窗击穿 KV 前缀缓存。
+    const rawArchiveCount = Math.max(0, messages.length - DEFAULT_RECENT_MESSAGES_TO_KEEP);
+    const archiveCount = rawArchiveCount >= DEFAULT_COMPACTION_BLOCK_SIZE
+      ? Math.floor(rawArchiveCount / DEFAULT_COMPACTION_BLOCK_SIZE) * DEFAULT_COMPACTION_BLOCK_SIZE
+      : rawArchiveCount;
+    const historicalMessages = messages.slice(0, archiveCount);
+    const recentMessages = normalized.slice(archiveCount);
     const recap = buildRecap(historicalMessages);
 
     return {

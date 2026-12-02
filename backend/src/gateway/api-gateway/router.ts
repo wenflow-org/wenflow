@@ -188,9 +188,11 @@ export class APIRouter {
       logger.info('[api-gateway] llm-providers.json 已恢复并热重载成功');
     }
 
+    const platformCache: { loaded: boolean; value: any } = { loaded: false, value: null };
+
     if (caller.skillId) {
-      const inheritedRoute = await this.resolveBaseRoute(caller, userId);
-      const skillRoute = await this.getSkillConfig(caller.skillId, inheritedRoute);
+      const inheritedRoute = await this.resolveBaseRoute(caller, userId, platformCache);
+      const skillRoute = await this.getSkillConfig(caller.skillId, inheritedRoute, platformCache);
       let route = skillRoute || inheritedRoute;
       // 守门 judge 必须关闭思考模式，避免审查调用因推理延长而拖慢发布链路。
       if (caller.skillId === 'semantic-freeze-judge') {
@@ -209,10 +211,14 @@ export class APIRouter {
       return this.withRequestTimeout(await this.applyProviderEndpoint(route), caller.agentId);
     }
 
-    return this.withRequestTimeout(await this.applyProviderEndpoint(await this.resolveBaseRoute(caller, userId)), caller.agentId);
+    return this.withRequestTimeout(await this.applyProviderEndpoint(await this.resolveBaseRoute(caller, userId, platformCache)), caller.agentId);
   }
 
-  private async resolveBaseRoute(caller: CallerInfo, userId?: string): Promise<ResolvedRoute> {
+  private async resolveBaseRoute(
+    caller: CallerInfo,
+    userId?: string,
+    platformCache?: { loaded: boolean; value: any }
+  ): Promise<ResolvedRoute> {
     if (userId && caller.agentId) {
       const userOverride = await this.getUserOverride(userId, caller.agentId);
       if (userOverride) {
@@ -238,11 +244,15 @@ export class APIRouter {
     // agent_model_configs 幽灵优先级已于 2026-10-08 摘除（决定 2026-09-24 落笔，
     // doc/MODEL_GATEWAY_DESIGN.md §422）：全库无业务写入方（仅历史迁移脚本），
     // 该 hop 让路由冷路径多一次查询且语义误导。表与迁移脚本保留，仅摘解析链。
-    const platformDefault = await this.getPlatformDefault();
+    const platformDefault = await this.getPlatformDefault(platformCache);
     return this.withRequestTimeout(platformDefault, caller.agentId);
   }
 
-  private async getSkillConfig(skillId: string, inheritedRoute: ResolvedRoute): Promise<ResolvedRoute | null> {
+  private async getSkillConfig(
+    skillId: string,
+    inheritedRoute: ResolvedRoute,
+    platformCache?: { loaded: boolean; value: any }
+  ): Promise<ResolvedRoute | null> {
     try {
       const config = await systemPrisma.skill_model_configs.findFirst({
         where: {
@@ -281,7 +291,13 @@ export class APIRouter {
       // 用户自有 provider（user-provider/public-only）分层归属（2026-10-02 A/B 拍板）：
       //   学习对话链技能 → 用户自己的模型（agnes A/B 靶面）；
       //   其余技能（goal/path/评估/收尾链）→ skill 绑定照常生效（ds 好 key，质量锚定）。
-      const platformRecord = await this.getPlatformConfigRecord();
+      const platformRecord = platformCache?.loaded
+        ? platformCache.value
+        : await this.getPlatformConfigRecord();
+      if (platformCache && !platformCache.loaded) {
+        platformCache.loaded = true;
+        platformCache.value = platformRecord;
+      }
       const overrides = platformRecord ? this.platformAliasOverrides(platformRecord) : null;
       const userModelWins = inheritedUserEndpoint && LEARN_DIALOGUE_SKILLS.has(skillId);
       /* 2026-11-04：模型选择不再分档。Skill 自己写了模型就用它，没写就沿用基础路由
@@ -532,13 +548,19 @@ export class APIRouter {
     return normalized || 'default';
   }
 
-  private async getPlatformDefault(): Promise<ResolvedRoute> {
+  private async getPlatformDefault(platformCache?: { loaded: boolean; value: any }): Promise<ResolvedRoute> {
     try {
-      const config = await systemPrisma.platform_api_configs.findFirst({
-        where: {
-          id: 'platform'
-        }
-      });
+      const config = platformCache?.loaded
+        ? platformCache.value
+        : await systemPrisma.platform_api_configs.findFirst({
+            where: {
+              id: 'platform'
+            }
+          });
+      if (platformCache && !platformCache.loaded) {
+        platformCache.loaded = true;
+        platformCache.value = config;
+      }
 
       if (!config) {
         return this.getFallbackConfig();

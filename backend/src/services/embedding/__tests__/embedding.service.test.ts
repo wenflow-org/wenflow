@@ -6,7 +6,14 @@ jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
-import { embedTexts, rerankDocuments, cosineSimilarity } from '../embedding.service';
+import {
+  embedTexts,
+  rerankDocuments,
+  cosineSimilarity,
+  clearEmbeddingCache,
+  getEmbeddingCacheStats,
+} from '../embedding.service';
+import * as providersModule from '../providers';
 import { normalizeEmbeddingRequest, normalizeRerankRequest, MAX_TEXT_CHARS } from '../validate';
 import { resolveEmbeddingProviderOrder } from '../providers';
 import { EmbeddingError } from '../types';
@@ -232,5 +239,46 @@ describe('cosineSimilarity', () => {
 
   it('维度不一致抛错', () => {
     expect(() => cosineSimilarity([1, 0], [1, 0, 0])).toThrow(/同维向量/);
+  });
+});
+
+describe('embedTexts LRU 缓存与并发 single-flight', () => {
+  beforeEach(() => {
+    clearEmbeddingCache();
+    delete process.env.EMBEDDING_CACHE_DISABLED;
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    clearEmbeddingCache();
+  });
+
+  it('相同文本命中 LRU 缓存，且并发相同请求仅触发一次上游调用', async () => {
+    const provider = fakeEmbed('bge', async (req) => {
+      const list = Array.isArray(req.input) ? req.input : [req.input];
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      return {
+        vectors: list.map((text, i) => ({ index: i, embedding: [text.length, 1] })),
+        model: 'BAAI/bge-m3',
+        dimensions: 2,
+      };
+    });
+    jest.spyOn(providersModule, 'createEmbeddingProviders').mockReturnValue({ bge: provider });
+
+    const [r1, r2] = await Promise.all([
+      embedTexts({ input: ['alpha', 'beta'] }, { providerOrder: ['bge'] }),
+      embedTexts({ input: ['beta', 'gamma'] }, { providerOrder: ['bge'] }),
+    ]);
+
+    expect(r1.vectors.map((v) => v.embedding)).toEqual([[5, 1], [4, 1]]);
+    expect(r2.vectors.map((v) => v.embedding)).toEqual([[4, 1], [5, 1]]);
+    // r1 发出 ['alpha', 'beta']，r2 复用 'beta' 的 in-flight 只发 ['gamma']
+    expect(provider.embed).toHaveBeenCalledTimes(2);
+    expect(getEmbeddingCacheStats().size).toBe(3);
+
+    // 再次请求全部命中缓存，不触达 provider
+    const r3 = await embedTexts({ input: ['alpha', 'beta', 'gamma'] }, { providerOrder: ['bge'] });
+    expect(r3.vectors.map((v) => v.embedding)).toEqual([[5, 1], [4, 1], [5, 1]]);
+    expect(provider.embed).toHaveBeenCalledTimes(2);
   });
 });

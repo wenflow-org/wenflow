@@ -358,23 +358,23 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
       defaultSystemPrompt: STAGE_DESIGNER_PROMPT,
       requireActivePrompt: true,
       caller: { skillId: 'path-task-design' },
-      // 稳定前缀（默认启用；PAYLOAD_STABLE_PREFIX=0 回退旧序）：cognitiveCore/normalizedInput 跨里程碑稳定，前置；
-      // milestone/previousMilestone/repairHints 逐次变化，后置。
+      // 稳定前缀（默认启用；PAYLOAD_STABLE_PREFIX=0 回退旧序）：整条路径级常量前置，
+      // milestone/previousMilestone/repairHints 等逐里程碑变化项后置。
       buildUserPayload: (payload) => (process.env.PAYLOAD_STABLE_PREFIX !== '0'
         ? {
             cognitiveCore: payload.cognitiveCore,
             normalizedInput: stripNestedMaterials(payload.normalizedInput),
             materials: payload.materials || null,
-            milestone: withLoadTargetForMilestone(payload.milestone, payload.cognitiveCore),
-            previousMilestone: payload.previousMilestone || null,
             pathStageMap: payload.pathStageMap || null,
             schoolAnchor: payload.schoolAnchor || null,
             firstDeliverable: payload.firstDeliverable || null,
             successCriteria: payload.successCriteria || null,
-            repairHints: payload.repairHints || null,
             // 拓扑（2026-11-18 引入，2026-11-19 审计修复）：yaml 声明 sandbox:path.pathTopology，
             // 规则「按拓扑定任务形态」直接读它；本白名单漏带 ⇒ 编排层传了也在边界被裁掉。
             pathTopology: payload.pathTopology || null,
+            milestone: withLoadTargetForMilestone(payload.milestone, payload.cognitiveCore),
+            previousMilestone: payload.previousMilestone || null,
+            repairHints: payload.repairHints || null,
             // 动态规划信号（2026-10-17）：上一阶段真实学习结果。此前 progressive 模式在
             // stage-enrichment 里算出了 previousStageOutcome，但 skill 的载荷白名单没带它 →
             // 信号在边界被静默丢弃（提示词侧从未见过）。同理补上 supplementRequest——

@@ -33,6 +33,7 @@ import {
 import {
   aggregateWindow,
   aggregateTokenGroups,
+  aggregateCachedTokensByUserModel,
   listUsersBasicInfo,
 } from '../../services/cost/token-cost.service';
 import { logger } from '../../utils/logger';
@@ -106,7 +107,7 @@ interface RankEntry extends CostBucket {
 const TOKEN_CACHE_TTL_MS = 300_000;
 
 interface TokenDataResult {
-  totals: CostBucket & { tokens: number; failed: number };
+  totals: CostBucket & { tokens: number; failed: number; cachedPromptTokens?: number };
   trend: Array<{ date: string; tokens: number; calls: number; failed: number }>;
   bySkill: RankEntry[];
   byUser: RankEntry[];
@@ -201,15 +202,29 @@ async function loadTokenData(days: number, _includeTest: boolean) {
     dayLabels.push(addDaysToDayKey(todayKey, -i));
   }
 
-  const [windowTotals, tokenGroups, ...dayAggregates] = await Promise.all([
+  const [windowTotals, tokenGroups, cachedGroups, ...dayAggregates] = await Promise.all([
     aggregateWindow(sinceMs, null, realUserIds),
     aggregateTokenGroups(sinceMs, realUserIds),
+    typeof aggregateCachedTokensByUserModel === 'function'
+      ? aggregateCachedTokensByUserModel(sinceMs, realUserIds).catch(() => [])
+      : Promise.resolve([]),
     ...dayLabels.map((label) => {
       const fromMs = parseDayKeyStart(label).getTime();
       const toMs = parseDayKeyStart(addDaysToDayKey(label, 1)).getTime();
       return aggregateWindow(fromMs, toMs, realUserIds);
     }),
   ]);
+
+  const userModelCached = new Map<string, number>();
+  for (const c of cachedGroups) {
+    const k = `${c.userId ?? ''}\0${c.model ?? ''}`;
+    userModelCached.set(k, (userModelCached.get(k) ?? 0) + c.cachedTokens);
+  }
+  const userModelPromptTotals = new Map<string, number>();
+  for (const g of tokenGroups) {
+    const k = `${g.userId ?? ''}\0${g.model ?? ''}`;
+    userModelPromptTotals.set(k, (userModelPromptTotals.get(k) ?? 0) + g.promptTokens);
+  }
 
   // —— token 维度排行（组级装配：每组合计视作一行、行数 = calls）——
   const skillMap = new Map<string, RankEntry>();
@@ -218,6 +233,7 @@ async function loadTokenData(days: number, _includeTest: boolean) {
   let totalTokens = 0;
   let totalPrompt = 0;
   let totalCompletion = 0;
+  let totalCachedPromptTokens = 0;
   const costTotals = createCostBucket();
 
   for (const g of tokenGroups) {
@@ -225,8 +241,20 @@ async function loadTokenData(days: number, _includeTest: boolean) {
     totalPrompt += g.promptTokens;
     totalCompletion += g.completionTokens;
 
-    // 成本输入只有 model/prompt/completion（无缓存明细 → cachedTokens 恒 0，与原实现一致）
-    const costRow = { model: g.model ?? '', promptTokens: g.promptTokens, completionTokens: g.completionTokens };
+    const umKey = `${g.userId ?? ''}\0${g.model ?? ''}`;
+    const bucketCached = userModelCached.get(umKey) ?? 0;
+    const bucketPromptTotal = userModelPromptTotals.get(umKey) ?? 0;
+    const groupCached = bucketCached > 0 && bucketPromptTotal > 0 && g.promptTokens > 0
+      ? Math.min(g.promptTokens, Math.round((bucketCached * g.promptTokens) / bucketPromptTotal))
+      : 0;
+    totalCachedPromptTokens += groupCached;
+
+    const costRow = {
+      model: g.model ?? '',
+      promptTokens: g.promptTokens,
+      completionTokens: g.completionTokens,
+      cachedTokens: groupCached,
+    };
     const triples: Array<[Map<string, RankEntry>, string, string]> = [
       [skillMap, g.skillId || '未归因', agentDisplayName(g.skillId || '未归因')],
       [userMap, g.userId || '未归因', g.userId || '未归因'],
@@ -252,6 +280,7 @@ async function loadTokenData(days: number, _includeTest: boolean) {
       tokens: totalTokens,
       promptTokens: totalPrompt,
       completionTokens: totalCompletion,
+      cachedPromptTokens: totalCachedPromptTokens,
       // 调用/失败：窗口全量行口径（含 skill 层），与改造前 callRows.length 一致
       calls: windowTotals.calls,
       failed: windowTotals.failed,

@@ -74,6 +74,40 @@ function unwrapStringifiedJson(parsed: any): any {
   return value;
 }
 
+function findBalancedJsonObjectBounds(text: string): { start: number; end: number } | null {
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      if (start !== -1) inString = true;
+      continue;
+    }
+    if (ch === '{') {
+      if (start === -1) start = i;
+      depth += 1;
+    } else if (ch === '}' && start !== -1) {
+      depth -= 1;
+      if (depth === 0) {
+        return { start, end: i + 1 };
+      }
+    }
+  }
+  return null;
+}
+
 function parseJsonLooseRaw(raw: string): { json: string; parsed: any } | null {
   if (typeof raw !== 'string' || !raw.trim()) return null;
   // 1) 直接 parse
@@ -104,29 +138,18 @@ function parseJsonLooseRaw(raw: string): { json: string; parsed: any } | null {
       }
     } catch { /* fall through */ }
   }
-  // 4) 截取首个完整 JSON 对象（跨层括号配对，丢弃尾部截断/多余文本）
-  let depth = 0;
-  let start = -1;
-  for (let i = 0; i < raw.length; i += 1) {
-    const ch = raw[i];
-    if (ch === '{') {
-      if (start === -1) start = i;
-      depth += 1;
-    } else if (ch === '}' && start !== -1) {
-      depth -= 1;
-      if (depth === 0) {
-        try {
-          const slice = raw.slice(start, i + 1);
-          return { json: slice, parsed: JSON.parse(slice) };
-        } catch { /* fall through */ }
-        // 4b) 括号配对截取 + 内嵌引号修复（组合拳）
-        try {
-          const slice = raw.slice(start, i + 1);
-          const escaped = escapeInnerQuotes(slice);
-          return { json: escaped, parsed: safeJsonParse(escaped) };
-        } catch { /* fall through */ }
-      }
-    }
+  // 4) 截取首个完整 JSON 对象（字符串感知跨层括号配对，丢弃尾部截断/多余文本）
+  const bounds = findBalancedJsonObjectBounds(raw);
+  if (bounds) {
+    const slice = raw.slice(bounds.start, bounds.end);
+    try {
+      return { json: slice, parsed: JSON.parse(slice) };
+    } catch { /* fall through */ }
+    // 4b) 括号配对截取 + 内嵌引号修复（组合拳）
+    try {
+      const escaped = escapeInnerQuotes(slice);
+      return { json: escaped, parsed: safeJsonParse(escaped) };
+    } catch { /* fall through */ }
   }
   return null;
 }
@@ -166,21 +189,45 @@ export interface StructuredPayloadParseResult {
  */
 function fixIncompleteJson(jsonStr: string): string {
   let fixed = jsonStr.trim();
-  const openBraces = (fixed.match(/\{/g) || []).length;
-  const closeBraces = (fixed.match(/\}/g) || []).length;
-  const openBrackets = (fixed.match(/\[/g) || []).length;
-  const closeBrackets = (fixed.match(/\]/g) || []).length;
+  const stack: Array<'{' | '['> = [];
+  let inString = false;
+  let escaped = false;
 
-  // 先补内层方括号，再补外层大括号：若顺序相反，`[1,2,3,` 会补成 `[1,2,3,}]`，
-  // 尾逗号清理后变成 `[1,2,3}]`——右方括号被挤到大括号外，JSON 依旧非法。
-  if (openBrackets > closeBrackets) fixed += ']'.repeat(openBrackets - closeBrackets);
-  if (openBraces > closeBraces) fixed += '}'.repeat(openBraces - closeBraces);
+  for (let i = 0; i < fixed.length; i += 1) {
+    const ch = fixed[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{' || ch === '[') {
+      stack.push(ch);
+    } else if (ch === '}' && stack[stack.length - 1] === '{') {
+      stack.pop();
+    } else if (ch === ']' && stack[stack.length - 1] === '[') {
+      stack.pop();
+    }
+  }
 
-  const quoteCount = (fixed.match(/(?<!\\)"/g) || []).length;
-  if (quoteCount % 2 !== 0) fixed += '"';
-
-  fixed = fixed.replace(/,\s*([}\]])/g, '$1');
+  // 先闭合未结束的字符串，再清理尾部逗号/冒号并按 LIFO 栈补齐外层容器
+  if (inString) {
+    if (escaped) fixed = fixed.slice(0, -1);
+    fixed += '"';
+  }
+  fixed = fixed.replace(/,\s*$/, '');
   fixed = fixed.replace(/:\s*$/, ': null');
+  while (stack.length > 0) {
+    const opener = stack.pop();
+    fixed += opener === '{' ? '}' : ']';
+  }
+  fixed = fixed.replace(/,\s*([}\]])/g, '$1');
   return fixed;
 }
 
@@ -197,26 +244,14 @@ function extractJsonFromJsonMarker(content: string): { parsedJson: any | null; d
   if (jsonIndex === -1) return { parsedJson: null, dialogueText: content, parseError: false };
 
   const afterJson = content.substring(jsonIndex + 5).trim();
-  let braceCount = 0;
-  let jsonStart = -1;
-  let jsonEnd = -1;
+  const bounds = findBalancedJsonObjectBounds(afterJson);
 
-  for (let i = 0; i < afterJson.length; i += 1) {
-    if (afterJson[i] === '{') {
-      if (jsonStart === -1) jsonStart = i;
-      braceCount += 1;
-    } else if (afterJson[i] === '}') {
-      braceCount -= 1;
-      if (braceCount === 0) {
-        jsonEnd = i + 1;
-        break;
-      }
-    }
-  }
-
-  if (jsonStart === -1 || jsonEnd === -1) {
+  if (!bounds) {
     return { parsedJson: null, dialogueText: content, parseError: false };
   }
+
+  const jsonStart = bounds.start;
+  const jsonEnd = bounds.end;
 
   try {
     const parsedJson = safeJsonParse(afterJson.substring(jsonStart, jsonEnd));

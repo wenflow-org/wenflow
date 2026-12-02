@@ -18,6 +18,57 @@ export const SAFE_HTTP_MAX_TIMEOUT_MS = 600_000
 const DEFAULT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 const DEFAULT_MAX_REDIRECTS = 3
 const SENSITIVE_REDIRECT_HEADERS = new Set(['authorization', 'cookie', 'proxy-authorization', 'x-api-key'])
+const DNS_CACHE_TTL_MS = 20_000
+const DNS_CACHE_MAX_ENTRIES = 256
+
+type DnsLookupAddress = { address: string; family: number }
+const dnsLookupCache = new Map<string, { addresses: DnsLookupAddress[]; expiresAt: number }>()
+
+function isDnsCacheEnabled(): boolean {
+  if (process.env.SAFE_HTTP_DNS_CACHE === '0') return false
+  if (process.env.NODE_ENV === 'test' && process.env.SAFE_HTTP_DNS_CACHE !== '1') return false
+  return true
+}
+
+export function clearSafeHttpDnsCache(): void {
+  dnsLookupCache.clear()
+}
+
+async function resolveHostnameAddresses(
+  hostname: string,
+  signal?: AbortSignal
+): Promise<DnsLookupAddress[]> {
+  if (isDnsCacheEnabled()) {
+    const key = hostname.toLowerCase()
+    const cached = dnsLookupCache.get(key)
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.addresses
+    }
+    if (cached) {
+      dnsLookupCache.delete(key)
+    }
+    const addresses = await waitForAbortable(
+      lookup(hostname, { all: true, verbatim: true }),
+      signal
+    )
+    if (addresses.length > 0) {
+      if (dnsLookupCache.size >= DNS_CACHE_MAX_ENTRIES) {
+        const oldestKey = dnsLookupCache.keys().next().value
+        if (oldestKey !== undefined) dnsLookupCache.delete(oldestKey)
+      }
+      dnsLookupCache.set(key, {
+        addresses,
+        expiresAt: Date.now() + DNS_CACHE_TTL_MS,
+      })
+    }
+    return addresses
+  }
+
+  return waitForAbortable(
+    lookup(hostname, { all: true, verbatim: true }),
+    signal
+  )
+}
 
 /**
  * 显式信任的域名白名单（SAFE_HTTP_TRUSTED_HOSTS，逗号分隔；精确匹配，不支持通配）。
@@ -464,10 +515,7 @@ export async function validateExternalUrl(
     return { url, address: hostname, family: literalVersion as 4 | 6 }
   }
 
-  const addresses = await waitForAbortable(
-    lookup(hostname, { all: true, verbatim: true }),
-    options.signal
-  )
+  const addresses = await resolveHostnameAddresses(hostname, options.signal)
   if (!addresses.length) {
     throw new UnsafeUrlError('域名未解析到可用地址')
   }

@@ -356,7 +356,7 @@ export async function callPrompt<TInput, TOutput>(
     agentId: spec.caller?.agentId,
     // 与网关主链路同源的用户维度：user-provider（用户自有模型）路由身份才能进 route 回退，
     // 否则 request.model 会带平台默认模型覆盖掉用户路由（2026-10-02 VL 分组 A/B 实测）
-    userId: context.userId || requestContext.userId,
+    userId: runtimeOverride.routingUserIdOverride || context.userId || requestContext.userId,
     promptConfig,
     runtimeOverride: {
       model: runtimeOverride.modelOverride,
@@ -379,9 +379,12 @@ export async function callPrompt<TInput, TOutput>(
   // 网关标记 retryable 的传输类错误整请求重试 N 次。缺省 0 = 行为与历史完全一致。
   const transportMaxRetries = Math.max(0, Math.min(Number(spec.retryStrategy?.transportMaxRetries) || 0, 2));
   const totalAttempts = maxAttempts + transportMaxRetries;
+  let lastAttemptWasTransportRetry = false;
 
   for (let attempt = 1; attempt <= totalAttempts; attempt++) {
-    if (attempt > 1) {
+    const isTransportRetry = lastAttemptWasTransportRetry;
+    lastAttemptWasTransportRetry = false;
+    if (attempt > 1 && !isTransportRetry) {
       if (localLogicalRetries >= logicalRetryLimit) {
         retryBudget.exhaustedBy = 'logical-retries';
         lastFailureReason = 'Prompt logical retry budget exhausted';
@@ -511,7 +514,7 @@ export async function callPrompt<TInput, TOutput>(
       const transportRetryable = (error as any)?.retryable === true
         && String((error as any)?.category || '') !== 'caller_abort';
       const transportFailuresUsed = attempts.filter((entry) => entry.status === 'transport_failed').length;
-      if (transportRetryable && transportFailuresUsed <= transportMaxRetries && attempt < totalAttempts) {
+      if (transportRetryable && transportFailuresUsed <= transportMaxRetries && attempt < totalAttempts && !requestContext.abortSignal?.aborted) {
         logger.warn('[callPrompt] 传输层可重试失败，按 transportMaxRetries 预算重试', {
           agentId: spec.agentId,
           attempt,
@@ -520,8 +523,26 @@ export async function callPrompt<TInput, TOutput>(
           errorCode,
           failureReason: failureReason.slice(0, 200),
         });
-        await new Promise((resolve) => setTimeout(resolve, 1500 * transportFailuresUsed));
-        continue;
+        const abortedDuringWait = await new Promise<boolean>((resolve) => {
+          const signal = requestContext.abortSignal;
+          if (signal?.aborted) {
+            resolve(true);
+            return;
+          }
+          const timer = setTimeout(() => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve(false);
+          }, 1500 * transportFailuresUsed);
+          const onAbort = () => {
+            clearTimeout(timer);
+            resolve(true);
+          };
+          signal?.addEventListener('abort', onAbort, { once: true });
+        });
+        if (!abortedDuringWait) {
+          lastAttemptWasTransportRetry = true;
+          continue;
+        }
       }
       await telemetryWriter.createPromptCall({
         id: promptCallId,
