@@ -80,10 +80,9 @@ describe('前端术语单源守卫（阶段 1D）', () => {
       'ExecLogs.vue',
       'TraceWaterfall.vue',
       'HealthCenter.vue',
-      'DriftAuditPanel.vue',
       // Overview.vue → live.ts（2026-10-01）：总览的健康族文案单源消费点移至数据组装层
       'live.ts',
-      'Orchestrator.vue',
+      // 2026-12-02：Orchestrator.vue 不再直接渲染同步/不一致族按钮，改为跳转健康中心查看漂移
       // 2026-12-01：FieldRoutingTable 只保留只读流向表（不再展示同步/不一致族文案）；
       // SkillFieldRouting / FieldAddWizard 已随契约编辑视图一起下线，不再登记。
     ];

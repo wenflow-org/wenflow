@@ -1,0 +1,358 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- 动态对话状态与 AI 响应载荷 */
+import { createHash } from 'crypto';
+import { logger } from '../../utils/logger';
+import { derivePlannedOutline } from './path-planning-hints';
+import { resolveAuthoritativeGoalStage } from './goal-conversation.stage-authority';
+import {
+  RESPONSE_TRIAGE_KEY,
+  RESPONSE_TRIAGE_PENDING_KEY,
+  triageGoalResponse,
+} from './response-triage';
+import type { GoalTerminalKind } from './goal-conversation.exit';
+import { buildClarificationShadowObservation } from './goal-clarification-contract';
+
+/** 显式挂载上限：与 path 层 MAX_UPLOAD_MATERIAL_PACKS / GOAL_PATH_MATERIAL_LIMIT 同一数字。 */
+export const GOAL_MATERIAL_ATTACH_LIMIT = 3;
+
+export const GOAL_STAGES = ['understanding', 'proposing', 'ready', 'completed'] as const;
+
+/**
+ * 挂载列表输入净化：只留非空字符串、去重保序、截到上限。
+ * 输入不是数组时返回 undefined（调用方未声明）；是数组时恒返回数组（可能为空 = 显式不挂载）。
+ */
+export function sanitizeMaterialIdsInput(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const id = typeof item === 'string' ? item.trim() : '';
+    if (id && !seen.has(id)) seen.add(id);
+    if (seen.size >= GOAL_MATERIAL_ATTACH_LIMIT) break;
+  }
+  return [...seen];
+}
+
+/**
+ * goal_conversations.materialIds 列（JSON 文本）→ string[] | null。
+ * null=存量语义（列缺失/损坏 → 自动扫库兜底）；[] 与非空数组=显式口径。
+ */
+export function parseConversationMaterialIds(raw: string | null | undefined): string[] | null {
+  if (raw === null || raw === undefined) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    return parsed.map((id) => String(id || '').trim()).filter(Boolean);
+  } catch {
+    return null;
+  }
+}
+
+export function sanitizeVisibleContent(text: string): string {
+  if (!text) return '';
+
+  return text
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\r\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * S2 数据质量修复：判断会话是否"开始未完成"（collectedData.messages 中尚无任何 AI 回复）。
+ * start 流程先建行再调 AI，AI 失败/超时后重试会堆出多条同 description 的 active 空会话；
+ * 这类会话可安全复用（没有沉淀任何真实对话），而有 AI 回复的会话代表已完成过一次 start，
+ * 后续 start 属于用户显式"规划新目标"，必须新建，保留前端新对话语义。
+ */
+export function hasAiReplyInCollectedData(conversation: { collectedData: string | null }): boolean {
+  try {
+    const data = JSON.parse(conversation.collectedData || '{}');
+    const messages = Array.isArray(data.messages) ? data.messages : [];
+    return messages.some((m: any) => m?.role === 'ai' || m?.role === 'assistant');
+  } catch {
+    return false;
+  }
+}
+
+export function hasContinueDiscussIntent(text: string): boolean {
+  return /(不过|但是|但我|但还是|我担心|还是担心|还有个问题|还有一个问题|我还想问|我还想补充|能先说一下|能不能先说一下|具体怎么|要是|如果到时候|万一)/.test(text || '');
+}
+
+export function getCore(internal: any): { stage: string; confidence: number; isCompleted: boolean; conversationId?: string | null; learningPath?: any } {
+  const core = internal?.core || {};
+  return {
+    stage: core.stage || 'understanding',
+    confidence: typeof core.confidence === 'number' ? core.confidence : 0,
+    isCompleted: !!core.isCompleted,
+    conversationId: core.conversationId ?? null,
+    learningPath: core.learningPath || null,
+  };
+}
+
+/**
+ * 预览口径修正（走查 P7）：给 confirmedProposal 附加生成口径的
+ * `plannedMilestones` 与清洗后的 `previewStages`。
+ */
+export function withPlannedOutline(confirmedProposal: any): any {
+  if (!confirmedProposal || typeof confirmedProposal !== 'object') return confirmedProposal;
+  const { plannedMilestones, milestoneRange, stages } = derivePlannedOutline(confirmedProposal);
+  return { ...confirmedProposal, plannedMilestones, milestoneRange, previewStages: stages };
+}
+
+export function getGoalExt(internal: any): {
+  understanding: any;
+  nextQuestions: string[];
+  quickReplies?: any[];
+  collected: any;
+  structuredData?: any;
+  confirmedProposal?: any;
+  confidenceScores?: any;
+  motivationSignal?: any;
+  miFrames?: any;
+  clarification?: any;
+  nextAction?: 'ask' | 'propose' | 'close';
+} {
+  const ext = internal?.ext?.goalConversation || {};
+  return {
+    understanding: ext.understanding || {},
+    nextQuestions: Array.isArray(ext.nextQuestions) ? ext.nextQuestions : [],
+    quickReplies: Array.isArray(ext.quickReplies) ? ext.quickReplies : undefined,
+    collected: ext.collected || {},
+    structuredData: ext.structuredData,
+    confirmedProposal: withPlannedOutline(ext.confirmedProposal),
+    confidenceScores: ext.confidenceScores,
+    motivationSignal: ext.motivationSignal,
+    miFrames: ext.miFrames,
+    clarification: ext.clarification,
+    nextAction: ext.nextAction,
+  };
+}
+
+/**
+ * 澄清契约 shadow（2026-11-20 Phase 1）：只记录「模型给了提案、但契约说还缺
+ * 第一站/停机条件级信息」的轮次，不改写回复、不改阶段、不改持久化。
+ */
+export function logClarificationShadow(
+  conversationId: string,
+  stage: string,
+  goalExt: { clarification?: any; nextAction?: string; confirmedProposal?: any }
+): void {
+  const observation = buildClarificationShadowObservation({
+    conversationId,
+    stage,
+    clarification: goalExt?.clarification,
+    nextAction: goalExt?.nextAction,
+    confirmedProposal: goalExt?.confirmedProposal,
+  });
+  if (!observation) return;
+  logger.warn('[goal-clarification-shadow] 本应拦截的提案（未改变用户可见行为）', observation);
+}
+
+export function getStructuredOutputValid(aiResponse: any): boolean {
+  return aiResponse?.debug?.structuredOutputValid === true;
+}
+
+/** 优先 runtimeEnvelope.businessState.phase，否则 internal.core.stage */
+export function resolveStageFromResponse(aiResponse: any): string {
+  const phase = aiResponse?.runtimeEnvelope?.businessState?.phase;
+  if (typeof phase === 'string' && (GOAL_STAGES as readonly string[]).includes(phase)) {
+    return phase;
+  }
+  return getCore(aiResponse?.internal).stage;
+}
+
+export function resolveConfidenceFromResponse(aiResponse: any): number {
+  const envelopeConf = aiResponse?.runtimeEnvelope?.businessState?.confidence;
+  if (typeof envelopeConf === 'number' && Number.isFinite(envelopeConf)) return envelopeConf;
+  return getCore(aiResponse?.internal).confidence;
+}
+
+export function buildPreviousState(data: any, fallbackStage: string) {
+  const next = data?.runtimeNextState && typeof data.runtimeNextState === 'object'
+    ? data.runtimeNextState
+    : (data?.runtimeEnvelope?.contextUpdate?.nextState && typeof data.runtimeEnvelope.contextUpdate.nextState === 'object'
+      ? data.runtimeEnvelope.contextUpdate.nextState
+      : null);
+
+  if (next) {
+    return {
+      // 172-1：stage 只认持久化权威源；runtimeNextState.stage 是模型自报值副本，不能反向覆盖降级结果
+      stage: resolveAuthoritativeGoalStage(data, fallbackStage),
+      confidence: typeof next.confidence === 'number' ? next.confidence : (typeof data?.confidence === 'number' ? data.confidence : 0),
+      understanding: next.understanding || data?.understanding || {},
+      collected: next.collected || data?.collected || {},
+      structuredData: next.structuredData !== undefined ? next.structuredData : (data?.structuredData ?? null),
+      confirmedProposal: next.confirmedProposal !== undefined ? next.confirmedProposal : (data?.confirmedProposal ?? null),
+      confidenceScores: next.confidenceScores !== undefined ? next.confidenceScores : (data?.confidenceScores ?? null),
+      motivationSignal: data?.motivationSignal ?? data?.motivation_signal ?? null,
+      miFrames: data?.miFrames ?? data?.mi_frames ?? null,
+      motivation_signal: data?.motivation_signal ?? data?.motivationSignal ?? null,
+      mi_frames: data?.mi_frames ?? data?.miFrames ?? null,
+    };
+  }
+
+  return {
+    stage: data?.stage || fallbackStage || 'understanding',
+    confidence: typeof data?.confidence === 'number' ? data.confidence : 0,
+    understanding: data?.understanding || {},
+    collected: data?.collected || {},
+    structuredData: data?.structuredData ?? null,
+    confirmedProposal: data?.confirmedProposal ?? null,
+    confidenceScores: data?.confidenceScores ?? null,
+    motivationSignal: data?.motivationSignal ?? data?.motivation_signal ?? null,
+    miFrames: data?.miFrames ?? data?.mi_frames ?? null,
+    motivation_signal: data?.motivation_signal ?? data?.motivationSignal ?? null,
+    mi_frames: data?.mi_frames ?? data?.miFrames ?? null,
+  };
+}
+
+export function withConversationId(result: any, conversationId: string) {
+  return {
+    ...result,
+    runtimeEnvelope: result?.runtimeEnvelope || null,
+    internal: {
+      ...(result?.internal || {}),
+      core: {
+        ...(result?.internal?.core || {}),
+        conversationId,
+      },
+      ext: result?.internal?.ext || {
+        goalConversation: {
+          understanding: {},
+          nextQuestions: [],
+          collected: {},
+        },
+      },
+    },
+  };
+}
+
+export function toServiceResult(aiResponse: any, conversationId: string, overrides?: {
+  stage?: string;
+  confidence?: number;
+  isCompleted?: boolean;
+  learningPath?: any;
+  userVisible?: string;
+  /** 显式终局类型（answer_only / no_path / hard_blocked / path_bound） */
+  terminalKind?: GoalTerminalKind;
+  /** 持久化快照回填（#159） */
+  fallbackGoalExt?: { confirmedProposal?: any; structuredData?: any; confidenceScores?: any } | null;
+}) {
+  const stage = overrides?.stage || resolveStageFromResponse(aiResponse);
+  const confidence = typeof overrides?.confidence === 'number' ? overrides.confidence : resolveConfidenceFromResponse(aiResponse);
+  const goalExt = getGoalExt(aiResponse?.internal);
+  const fallback = overrides?.fallbackGoalExt || null;
+  const resolvedGoalExt = {
+    ...goalExt,
+    confirmedProposal: goalExt.confirmedProposal !== undefined ? goalExt.confirmedProposal : (fallback?.confirmedProposal ?? undefined),
+    structuredData: goalExt.structuredData !== undefined ? goalExt.structuredData : (fallback?.structuredData ?? undefined),
+    confidenceScores: goalExt.confidenceScores !== undefined ? goalExt.confidenceScores : (fallback?.confidenceScores ?? undefined),
+  };
+  logClarificationShadow(conversationId, stage, resolvedGoalExt);
+  return {
+    userVisible: overrides?.userVisible ?? aiResponse?.userVisible ?? '',
+    runtimeEnvelope: aiResponse?.runtimeEnvelope || null,
+    internal: {
+      core: {
+        conversationId,
+        stage,
+        confidence,
+        isCompleted: overrides?.isCompleted ?? (stage === 'ready' || stage === 'completed'),
+        ...(overrides?.learningPath !== undefined ? { learningPath: overrides.learningPath } : {}),
+        ...(overrides?.terminalKind ? { terminalKind: overrides.terminalKind } : {}),
+      },
+      ext: {
+        goalConversation: {
+          ...resolvedGoalExt,
+          // 分诊结论（纯函数）：随结果透出，供虚拟会话遥测统计「分诊命中率」
+          responseTriage: triageGoalResponse({
+            ...resolvedGoalExt.understanding,
+            clarification: resolvedGoalExt.clarification,
+          }),
+        },
+      },
+    },
+  };
+}
+
+/** 导师上一条回复的尾部摘录（确认裁决输入）：取 collectedData.messages 最后一条 ai 的内容尾段。 */
+export function lastAssistantExcerpt(data: any): string {
+  const messages = Array.isArray(data?.messages) ? data.messages : [];
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (m?.role === 'ai' && typeof m.content === 'string' && m.content.trim()) {
+      return m.content.slice(-300);
+    }
+  }
+  return '';
+}
+
+/**
+ * 剔除历史末尾那条与「本轮即将发送的输入」完全相同的用户消息（#160 落库/调用解耦的配套）。
+ * 只认最后一条、且必须同角色同（清洗后）内容；不匹配时原样返回，不复制数组。
+ */
+export function stripTrailingUserInput(history: any[], userInput: string): any[] {
+  const last = history[history.length - 1];
+  if (last && last.role === 'user' && String(last.content ?? '') === sanitizeVisibleContent(userInput)) {
+    return history.slice(0, -1);
+  }
+  return history;
+}
+
+/** 快捷补充归一化：兼容 string[] 与 {text,icon?}[]，去空去重、最多 4 条（与前端渲染一致） */
+export function normalizeQuickReplies(input: unknown): Array<{ text: string; icon?: string }> {
+  if (!Array.isArray(input)) return [];
+  const out: Array<{ text: string; icon?: string }> = [];
+  const seen = new Set<string>();
+  for (const raw of input) {
+    const rawText = typeof raw === 'string'
+      ? raw
+      : (raw && typeof raw === 'object' && typeof (raw as { text?: unknown }).text === 'string'
+        ? String((raw as { text: string }).text)
+        : '');
+    const text = rawText.trim();
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    const icon = raw && typeof raw === 'object' && typeof (raw as { icon?: unknown }).icon === 'string'
+      ? (raw as { icon: string }).icon
+      : undefined;
+    out.push(icon ? { text, icon } : { text });
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
+/** 回合幂等标记用：只存哈希，避免把整句用户原文在 collectedData 里再存一份 */
+export function hashTurnReply(content: string): string {
+  return createHash('sha256').update(content).digest('hex').slice(0, 16);
+}
+
+/**
+ * 回合级幂等（#160）：判定本次用户消息要不要追加；返回 false 表示本回合的用户消息此前已落库。
+ */
+export function resolveUserTurnAppend(data: Record<string, any>, sanitizedContent: string): boolean {
+  const replyHash = hashTurnReply(sanitizedContent);
+  const pending = data.pendingUserTurn as { replyHash?: string } | undefined;
+  if (pending && pending.replyHash === replyHash) {
+    const last = data.messages[data.messages.length - 1];
+    if (last && (last.role === 'ai' || last.role === 'assistant')) data.messages.pop();
+    return false;
+  }
+  data.pendingUserTurn = { replyHash };
+  return true;
+}
+
+/**
+ * 确认轮的硬阻断读 storedTriage（快照）而非重新分诊。
+ */
+export function writeProposalTriageSnapshot(
+  stage: 'understanding' | 'proposing' | 'ready' | 'completed',
+  data: Record<string, any>
+): void {
+  if (stage !== 'proposing') return;
+  if (data[RESPONSE_TRIAGE_KEY] || data[RESPONSE_TRIAGE_PENDING_KEY]) return;
+  const proposalTriage = triageGoalResponse({
+    ...data.understanding,
+    clarification: (data as Record<string, unknown>).clarification,
+  });
+  if (proposalTriage) data[RESPONSE_TRIAGE_KEY] = proposalTriage;
+}

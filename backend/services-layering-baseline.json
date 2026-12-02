@@ -24,7 +24,7 @@
     "src/services/learner/LearnerKnowledgeMemoryService.ts": 1595,
     "src/services/learning/generation/path-generation.core.ts": 1318,
     "src/services/learning/generation/stage-enrichment.ts": 2222,
-    "src/services/learning/goal-conversation.service.ts": 2242,
+    "src/services/learning/goal-conversation.service.ts": 1896,
     "src/services/learning/path-planning-hints.ts": 1701,
     "src/services/learning/queries/path-views.queries.ts": 1346,
     "src/services/learning/replan/path-replan.service.ts": 1229,
