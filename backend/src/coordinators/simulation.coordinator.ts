@@ -152,286 +152,27 @@ type ProcessTeachingTurnResult = Awaited<ReturnType<typeof aiTeachingOrchestrato
 type CheckpointSubmitOutcome = Awaited<ReturnType<typeof aiTeachingOrchestrator.submitCheckpoint>>;
 
 /** getSessionDetail 返回的待答检查点（答案键已被教学协调器剥离）。 */
-export interface PendingTeachingCheckpoint {
-  id: string;
-  type?: 'single_choice' | 'multi_choice' | 'short_answer' | string;
-  question?: string;
-  options?: Array<{ id: string; text: string }>;
-  allowSkip?: boolean;
-  [key: string]: unknown;
-}
-
-/** 模拟器返回的检查点作答草案。 */
-export interface SimulatorCheckpointAnswer {
-  selectedOptionIds?: string[];
-  answerText?: string;
-  confidence?: number;
-}
-
-/** 提交检查点的载荷（与 CheckpointSubmitPayload 的字段一致）。 */
-export interface CheckpointSubmitPayloadLike {
-  selectedOptionIds?: string[];
-  answerText?: string;
-}
-
-export type CheckpointSubmitDecision =
-  | { kind: 'submit'; checkpointId: string; payload: CheckpointSubmitPayloadLike }
-  | { kind: 'process-message' };
-
-/**
- * 纯决策：本轮该「提交检查点」还是「走普通聊天回合」。
- *
- * 仅当同时满足「存在待答检查点」且「模拟器给出可用作答」时才提交；否则一律走原路径，
- * 保证无检查点时的行为与改动前一致。作答归一化对齐 `submitCheckpoint` 的校验：
- * - 选择题：只保留题目里真实存在的选项 id（非法 id 丢弃）；单选只取一个；
- * - 简答题：只认 `answerText`（选择题答案键对简答无效）；
- * - 无有效载荷（空选项/空文本）→ 退回聊天，避免提交必然失败的 payload。
- */
-export function resolveCheckpointSubmitAction(params: {
-  pendingCheckpoint?: PendingTeachingCheckpoint | null;
-  checkpointAnswer?: SimulatorCheckpointAnswer | null;
-}): CheckpointSubmitDecision {
-  const checkpoint = params.pendingCheckpoint;
-  const answer = params.checkpointAnswer;
-  if (!checkpoint || typeof checkpoint.id !== 'string' || checkpoint.id.length === 0) {
-    return { kind: 'process-message' };
-  }
-  if (!answer || typeof answer !== 'object') {
-    return { kind: 'process-message' };
-  }
-
-  const answerText = typeof answer.answerText === 'string' && answer.answerText.trim().length > 0
-    ? answer.answerText.trim()
-    : undefined;
-
-  if (checkpoint.type === 'short_answer') {
-    return answerText
-      ? { kind: 'submit', checkpointId: checkpoint.id, payload: { answerText } }
-      : { kind: 'process-message' };
-  }
-
-  const optionIds = new Set(
-    (Array.isArray(checkpoint.options) ? checkpoint.options : [])
-      .map((option) => option?.id)
-      .filter((id): id is string => typeof id === 'string')
-  );
-  const validSelected = (Array.isArray(answer.selectedOptionIds) ? answer.selectedOptionIds : [])
-    .filter((id): id is string => typeof id === 'string' && id.length > 0 && (optionIds.size === 0 || optionIds.has(id)));
-  const selectedOptionIds = checkpoint.type === 'single_choice' ? validSelected.slice(0, 1) : validSelected;
-
-  if (selectedOptionIds.length > 0) {
-    return { kind: 'submit', checkpointId: checkpoint.id, payload: { selectedOptionIds } };
-  }
-  if (answerText) {
-    return { kind: 'submit', checkpointId: checkpoint.id, payload: { answerText } };
-  }
-  return { kind: 'process-message' };
-}
-
-/**
- * 教学回合结果的归一化形状：普通聊天回合与检查点提交回合共用同一套字段读取，
- * 避免调用方为两条路径各写一份日志/收束逻辑。
- */
-export interface NormalizedTeachingTurn {
-  aiResponse: string;
-  /**
-   * 本轮写入学习者可见历史的用户消息。普通聊天 = 模拟器原话；检查点提交 = 与实际提交
-   * payload 对齐的作答（外部审计 P0-4：旧实现把模拟器 reply 写进历史，老师收到的却是
-   * checkpointAnswer，两条轨道的作答可能不一致）。
-   */
-  learnerVisibleMessage?: string;
-  /** 本轮教师配图（#123）：随学习者可见上下文回流，模拟学习者"看得见"课堂配图 */
-  images?: Array<{ url: string; caption?: string | null }>;
-  /**
-   * 本轮课堂结构图（Mermaid）与位置线/白板图（2026-11-11 外部评审隐患 3）：
-   * 虚拟学习者看不到前端渲染，必须随消息带回模拟会话，由 learn-phase 文本化后进
-   * visibleContext；否则教师按「图文互锁」说「看图」时学员会回「图在哪」。
-   */
-  diagrams?: Array<{ engine: string; code: string; caption: string | null }>;
-  figures?: unknown[];
-  /** 任务级持久白板的学生可见面（本轮未重发 figure 时也在屏幕上） */
-  board?: Record<string, any> | null;
-  /** 课堂里学生能看到的契约/报告/终检/阶段/支线/补充材料/同伴策略 */
-  lessonContract?: Record<string, any> | null;
-  lessonReport?: Record<string, any> | null;
-  exitTicket?: Record<string, any> | null;
-  branch?: Record<string, any> | null;
-  lessonPhase?: Record<string, any> | null;
-  supplementaryMaterial?: Record<string, any> | null;
-  peerStrategy?: string | null;
-  advisory?: Record<string, any> | null;
-  revision: number;
-  knowledgePoints: any[];
-  isCompletion: boolean;
-  autoEnded: boolean;
-  cognitiveLevel: unknown;
-  knowledgePoint: unknown;
-  strategies: string[];
-  peerTriggered: boolean;
-  peerMessage: unknown;
-  currentState: unknown;
-  promptDebug: unknown;
-  /** 供 computeClosureDecision 使用的教师侧信号（字段与 processStudentMessage 结果一致）。 */
-  closureSignal: {
-    isCompletion: boolean;
-    autoEnded: boolean;
-    promptDebug?: any;
-  };
-}
-
-/** runTeachingTurn 及其步骤级重试包装共用的入参。 */
-interface RunTeachingTurnParams {
-  sessionId: string;
-  /** 会话归属用户（#153：revision 过期时按此现读课堂当前 revision） */
-  userId: string;
-  teachingSessionId: string;
-  learnerMessage: string;
-  teachingRevision: number | undefined;
-  pendingCheckpoint: PendingTeachingCheckpoint | null;
-  checkpointAnswer: SimulatorCheckpointAnswer | null;
-  /** #85 双臂协议 A 臂：关闭失败检查点概念的后续肯定语护栏（缺省开启） */
-  failedConceptFollowupGuard?: boolean;
-}
-
-/** 普通聊天回合 → 归一化结果（字段与改动前逐字一致）。 */
-export function normalizeProcessTeachingTurn(result: ProcessTeachingTurnResult): NormalizedTeachingTurn {
-  return {
-    aiResponse: result.aiResponse || '',
-    ...(Array.isArray(result.images) && result.images.length > 0
-      ? { images: result.images.map((image) => ({ url: image.url, caption: image.caption ?? null })) }
-      : {}),
-    // 课堂结构图/白板图随回合结果透传（此前只透传 images，学习者在模拟链路里"看不见图"）
-    ...(Array.isArray(result.diagrams) && result.diagrams.length > 0
-      ? { diagrams: result.diagrams.map((diagram) => ({ engine: diagram.engine, code: diagram.code, caption: diagram.caption ?? null })) }
-      : {}),
-    ...(Array.isArray(result.figures) && result.figures.length > 0
-      ? { figures: result.figures }
-      : {}),
-    // 持久白板与课堂可见状态（2026-11-30）：assisted 学习者也要看到「屏幕上一直有的东西」
-    ...(result.board ? { board: result.board } : {}),
-    ...(result.lessonContract ? { lessonContract: result.lessonContract } : {}),
-    ...(result.lessonReport ? { lessonReport: result.lessonReport } : {}),
-    ...(result.exitTicket ? { exitTicket: result.exitTicket } : {}),
-    ...(result.branch ? { branch: result.branch } : {}),
-    ...(result.lessonPhase ? { lessonPhase: result.lessonPhase } : {}),
-    ...(result.supplementaryMaterial ? { supplementaryMaterial: result.supplementaryMaterial } : {}),
-    ...(result.peerStrategy ? { peerStrategy: result.peerStrategy } : {}),
-    ...(result.advisory ? { advisory: result.advisory } : {}),
-    revision: result.revision,
-    knowledgePoints: result.knowledgePoints || [],
-    isCompletion: result.isCompletion,
-    autoEnded: result.autoEnded || false,
-    cognitiveLevel: result.analysis?.cognitiveLevel,
-    knowledgePoint: result.knowledgePoint || null,
-    strategies: result.strategies || [],
-    peerTriggered: result.peerTriggered || false,
-    peerMessage: result.peerMessage || null,
-    currentState: result.currentState || null,
-    promptDebug: result.promptDebug || null,
-    closureSignal: {
-      isCompletion: result.isCompletion,
-      autoEnded: result.autoEnded || false,
-      promptDebug: result.promptDebug,
-    }
-  };
-}
-
-/**
- * 把检查点提交 payload 反写成学习者可见的一句作答，作为写入 conversationHistory 的用户消息。
- * 优先沿用模拟器原话（如果它已经提到所选选项/答案文本），否则用提交 payload 生成，
- * 保证「历史里写的」= 「老师实际批改的」。
- */
-export function buildCheckpointLearnerVisibleMessage(
-  checkpoint: PendingTeachingCheckpoint | null,
-  payload: CheckpointSubmitPayloadLike | null,
-  simulatorReply: string
-): string {
-  const selected = Array.isArray(payload?.selectedOptionIds) ? payload!.selectedOptionIds! : [];
-  const labels = selected.map((id) => {
-    const option = (checkpoint?.options || []).find((item) => item.id === id);
-    return option ? `${id}. ${option.text}` : id;
-  });
-  const answerText = typeof payload?.answerText === 'string' ? payload.answerText.trim() : '';
-  const canonical = labels.length
-    ? `我的答案：${labels.join('、')}`
-    : answerText
-      ? `我的答案：${answerText}`
-      : '';
-  if (!canonical) return simulatorReply;
-  const reply = String(simulatorReply || '').trim();
-  if (!reply) return canonical;
-  const mentionsSelection = labels.some((label) => reply.includes(label))
-    || selected.some((id) => new RegExp(`(^|[^A-Za-z0-9])${id}([^A-Za-z0-9]|$)`).test(reply))
-    || (answerText.length >= 2 && reply.includes(answerText));
-  return mentionsSelection ? reply : canonical;
-}
-
-/**
- * 检查点提交结果 → 归一化结果。
- *
- * `CheckpointSubmitResult` 只暴露 `{ passed, feedback, hint, revision }`，
- * 没有聊天回合的 `isCompletion` / `autoEnded` / `analysis` 等字段（内部教学回合的这些信号
- * 未透出）。这里如实降为「未收束」并只带代码裁决诊断，绝不伪造教师收束信号——
- * 宁可不在本回合结束 task，也不让检查点提交误触发收束。
- */
-export function normalizeCheckpointSubmitTurn(
-  result: CheckpointSubmitOutcome,
-  context?: {
-    checkpoint?: PendingTeachingCheckpoint | null;
-    payload?: CheckpointSubmitPayloadLike | null;
-    simulatorReply?: string | null;
-  }
-): NormalizedTeachingTurn {
-  const feedback = [result.feedback || '', result.hint ? `提示：${result.hint}` : ''].filter(Boolean).join('\n')
-  return {
-    aiResponse: feedback,
-    learnerVisibleMessage: buildCheckpointLearnerVisibleMessage(
-      context?.checkpoint || null,
-      context?.payload || null,
-      context?.simulatorReply || ''
-    ),
-    revision: result.revision,
-    // 提交回合同样是完整课堂回合（2026-11-30）：新题、看板、契约、终检、白板都可能更新
-    ...(Array.isArray(result.knowledgePoints) ? { knowledgePoints: result.knowledgePoints } : { knowledgePoints: [] }),
-    ...(result.images?.length
-      ? { images: result.images.map((image) => ({ url: image.url, caption: image.caption ?? null })) }
-      : {}),
-    ...(result.diagrams?.length
-      ? { diagrams: result.diagrams.map((diagram) => ({ engine: diagram.engine, code: diagram.code, caption: diagram.caption ?? null })) }
-      : {}),
-    ...(result.figures?.length ? { figures: result.figures } : {}),
-    ...(result.lessonContract ? { lessonContract: result.lessonContract } : {}),
-    ...(result.lessonReport ? { lessonReport: result.lessonReport } : {}),
-    ...(result.exitTicket ? { exitTicket: result.exitTicket } : {}),
-    ...(result.branch ? { branch: result.branch } : {}),
-    ...(result.lessonPhase ? { lessonPhase: result.lessonPhase } : {}),
-    ...(result.peerStrategy ? { peerStrategy: result.peerStrategy } : {}),
-    isCompletion: result.isCompletion === true,
-    autoEnded: false,
-    cognitiveLevel: undefined,
-    knowledgePoint: null,
-    strategies: [],
-    peerTriggered: result.peerTriggered === true,
-    peerMessage: result.peerMessage ?? null,
-    currentState: null,
-    promptDebug: {
-      checkpoint: {
-        passed: result.passed === true,
-        hint: result.hint || null,
-      }
-    },
-    closureSignal: {
-      isCompletion: result.isCompletion === true,
-      autoEnded: false,
-      promptDebug: {
-        checkpoint: {
-          passed: result.passed === true,
-          hint: result.hint || null,
-        }
-      }
-    }
-  };
-}
+export * from './simulation.checkpoint-helpers';
+import {
+  resolveCheckpointSubmitAction,
+  normalizeCheckpointSubmitTurn,
+  normalizeProcessTeachingTurn,
+  type NormalizedTeachingTurn,
+  type RunTeachingTurnParams,
+} from './simulation.checkpoint-helpers';
+import {
+  addSessionLogImpl,
+  countSessionLogsByPhaseImpl,
+  addSessionLogsImpl,
+  updateSessionStatusImpl,
+  updateStageResultsImpl,
+  appendStuckAttributionImpl,
+  updateTeachingStatePreservingControlFlagsImpl,
+  persistLearningFailureImpl,
+  persistTeachingPauseMarkerImpl,
+  clearTeachingPauseMarkerImpl,
+  resetSessionRuntimeImpl,
+} from './simulation.session-persistence';
 
 class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
   private readonly sessionLocks = new Map<string, Promise<void>>();
@@ -588,6 +329,7 @@ class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
     context.renewal = renewal;
     await renewal;
   }
+
 
   async assertCurrentSessionLeaseOwned(sessionId: string) {
     const context = this.sessionLeaseContext.getStore();
@@ -1026,273 +768,16 @@ class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
     };
   }
 
-  async addSessionLog(sessionId: string, log: SimulationLogEntry) {
-    // 只取 id：确认会话存在即可（日志追加进子表，不再读/写 logs 大列）
-    const session = await prisma.virtual_sessions.findUnique({
-      where: { id: sessionId },
-      select: { id: true }
-    });
-
-    if (!session) return;
-
-    await this.assertCurrentSessionLeaseOwned(sessionId);
-    // 子表追加（O(新增)）：首写惰性播种旧列，字节预算裁最旧行
-    await appendSessionLogs(sessionId, [log]);
-  }
-
-  /**
-   * 统计会话日志里某个 phase 的条数。
-   * 用于收敛护栏：`path-replan`（重规划次数）。
-   */
-  async countSessionLogsByPhase(sessionId: string, phase: string): Promise<number> {
-    const logs = await loadSessionLogs(sessionId);
-    return logs.filter((entry) => entry?.phase === phase).length;
-  }
-
-  /**
-   * 批量追加日志：一次落多条。
-   * 背景：调用方曾普遍 `for (const log of logs) await addSessionLog(...)`，叠加旧列
-   * 整包重写形成 O(n²) 写放大（单会话累计冗余写可达 MB 级）。
-   * 子表化后每批 = 一次 INSERT，天然 O(新增)。
-   */
-  async addSessionLogs(sessionId: string, entries: SimulationLogEntry[]) {
-    if (!entries.length) return;
-    const session = await prisma.virtual_sessions.findUnique({
-      where: { id: sessionId },
-      select: { id: true }
-    });
-    if (!session) return;
-
-    await this.assertCurrentSessionLeaseOwned(sessionId);
-    await appendSessionLogs(sessionId, entries);
-  }
-  
-  async updateSessionStatus(
-    sessionId: string,
-    status: string,
-    currentStage?: string,
-    goalConversationId?: string,
-    learningPathId?: string
-  ) {
-    await this.assertCurrentSessionLeaseOwned(sessionId);
-    const now = new Date();
-    await prisma.virtual_sessions.update({
-      where: { id: sessionId },
-      data: {
-        status,
-        currentStage: currentStage || undefined,
-        goalConversationId: goalConversationId || undefined,
-        learningPathId: learningPathId || undefined,
-        // 终态时间与状态同写：旧实现只写 status，completed 会话的 completedAt 恒为 null
-        // （2026-12-01 虚拟学习者实证：路径已完成但驾驶舱/会话列表没有完成时间）。
-        ...(status === 'completed' ? { completedAt: now } : {}),
-        updatedAt: now
-      }
-    });
-  }
-  
-  async updateStageResults(sessionId: string, stage: string, result: Record<string, unknown>) {
-    await this.assertCurrentSessionLeaseOwned(sessionId);
-    // 事务内原子读-改-写，防止并发覆盖（step 更新 goal 与 advanceToPathGeneration 更新 path 同时写入）
-    await withTransaction(async (tx) => {
-      const session = await tx.virtual_sessions.findUnique({
-        where: { id: sessionId },
-        select: { stageResults: true }
-      });
-      if (!session) return;
-      const stageResults: StageResults = safeJsonParse<StageResults>(session.stageResults, {});
-      stageResults[stage] = result;
-      await tx.virtual_sessions.update({
-        where: { id: sessionId },
-        data: {
-          stageResults: JSON.stringify(stageResults),
-          updatedAt: new Date()
-        }
-      });
-    });
-  }
-
-  /**
-   * 卡死探针归因的 append-only 落点（stageResults.stuckAttributions）。
-   * 为什么不放 teaching：restart-learning 整包重写 teaching，归因会被覆盖；
-   * resetSessionRuntime 只删显式列出的键，根部数组能活下来。
-   */
-  async appendStuckAttribution(sessionId: string, entry: StuckClosureAttributionRecord) {
-    await this.assertCurrentSessionLeaseOwned(sessionId);
-    await withTransaction(async (tx) => {
-      const session = await tx.virtual_sessions.findUnique({
-        where: { id: sessionId },
-        select: { stageResults: true }
-      });
-      if (!session) return;
-      const stageResults: StageResults = safeJsonParse<StageResults>(session.stageResults, {});
-      stageResults.stuckAttributions = appendStuckAttributionEntry(stageResults.stuckAttributions, entry);
-      await tx.virtual_sessions.update({
-        where: { id: sessionId },
-        data: { stageResults: JSON.stringify(stageResults), updatedAt: new Date() }
-      });
-    });
-  }
-
-  /**
-   * 步骤回写专用：teaching 状态整包写回前，用 DB 最新值覆盖控制标志（paused/manualStop*）。
-   * 背景：executeLearningStep 用步骤开始时的快照整体回写，管理员在步骤执行期间经 pause/stop
-   * 旁路写入的标志会被旧快照静默抹掉（丢失更新）。此处让「最新写入的控制标志」获胜；
-   * 读取失败时退回直接写入（与旧行为一致）。非原子，但窗口从「整个步骤时长」缩到毫秒级。
-   */
-  async updateTeachingStatePreservingControlFlags(sessionId: string, incoming: Record<string, unknown>) {
-    try {
-      const session = await this.getVirtualSession(sessionId);
-      const latestTeaching = parseStageResultsPayload(session.stageResults).teaching || {};
-      const merged: Record<string, unknown> = { ...incoming };
-      for (const key of ['paused', 'manualStop', 'stoppedAt', 'stoppedReason'] as const) {
-        if ((latestTeaching as Record<string, unknown>)[key] !== undefined) {
-          merged[key] = (latestTeaching as Record<string, unknown>)[key];
-        }
-      }
-      await this.updateStageResults(sessionId, 'teaching', merged);
-    } catch {
-      await this.updateStageResults(sessionId, 'teaching', incoming);
-    }
-  }
-
-  /** 上游 Learn 调用耗尽重试后的终态记录；checkpoint 恢复分支不会走这里。 */
-  async persistLearningFailure(sessionId: string, error: unknown, _logs: SimulationLogEntry[]) {
-    // #137 最后防线：中止类错误（客户端断开 / 请求级取消 in-flight 上游）在任何调用点都不是
-    // 「这节课坏了」，而是「这一段被打断了」。内层教学回合 catch 与最外层步骤 catch 已各自
-    // 识别 abort-like，但「本课已结算、开下一课时中断」等路径由别的 catch 直接调本方法——
-    // 一旦某个调用点漏判就会重演 2026-10-25 夜批的终态 failed（整节课不可续）。
-    // 因此在**终态唯一写入口**统一兜底：abort-like 改写为可续跑暂停标记，不写 failed。
-    if (isAbortLikeLearnError(error)) {
-      logger.warn('[simulation-coordinator] Learn 失败被判定为中止类，改写为可续跑暂停标记（不终局化）', {
-        sessionId,
-        error: boundTaskCompletionError(error)
-      });
-      await this.persistTeachingPauseMarker(sessionId, error, { code: 'LEARN_REQUEST_ABORTED_PAUSED' });
-      return;
-    }
-    const message = boundTaskCompletionError(error);
-    try {
-      const session = await this.getVirtualSession(sessionId);
-      const stageResults = parseStageResultsPayload(session.stageResults);
-      const learning = (stageResults.teaching || {}) as Record<string, unknown>;
-      const now = new Date().toISOString();
-      const failedLearning: Record<string, unknown> = {
-        ...learning,
-        taskRuntime: {
-          ...((learning.taskRuntime ?? {}) as Record<string, unknown>),
-          status: 'error',
-          error: message,
-          failedAt: now,
-          updatedAt: now
-        }
-      };
-
-      await this.updateStageResults(sessionId, 'teaching', failedLearning);
-      await this.updateSessionStatus(sessionId, 'failed', 'teaching');
-      const failureLog: SimulationLogEntry = {
-        timestamp: now,
-        phase: 'error',
-        details: {
-          error: message,
-          output: {
-            action: 'learn-upstream-retries-exhausted',
-            currentTaskId: failedLearning.currentTaskId || session.currentTaskId || null
-          }
-        }
-      };
-      // 只写库、不推入 logs 数组：调用方随后会批量 flush logs，
-      // 若这里也 push 会导致同一条失败日志重复落库
-      await this.addSessionLog(sessionId, failureLog);
-    } catch (persistError: unknown) {
-      logger.error('[simulation-coordinator] 持久化 Learn 失败状态失败（failed 标记可能静默丢失）', {
-        sessionId,
-        error: asErrorLike(persistError).message || String(persistError),
-        stack: persistError instanceof Error ? persistError.stack : undefined,
-        sourceError: asErrorLike(error).message || String(error)
-      });
-    }
-  }
-
-  /**
-   * 教学回合因「模型抖动」暂停（新发现问题 #3）：落可重试标记，**不把会话打成 failed**。
-   *
-   * 会话 status 枚举（created/running/completed/failed/abandoned）**无法表达 paused**，
-   * 且 `teaching.paused` 已被管理员手动暂停占用（语义完全不同，误用会让 UI 显示"已暂停"）。
-   * 因此这里保持 `running`，以 `runtimeStats.lastError`（`retryable:true`）作为可续跑暂停的
-   * 权威标记：下一次 `advance-day runTasks` 见到同一 task 会重新推进该回合。
-   *
-   * 边界：**不写入任何教师 reply**，本方法只记录错误标记。
-   */
-  async persistTeachingPauseMarker(sessionId: string, error: unknown, options: { code?: string } = {}): Promise<void> {
-    const message = boundTaskCompletionError(error);
-    const at = new Date().toISOString();
-    try {
-      await withTransaction(async (tx) => {
-        const session = await tx.virtual_sessions.findUnique({
-          where: { id: sessionId },
-          select: { stageResults: true }
-        });
-        if (!session) return;
-        const stageResults: StageResults = safeJsonParse<StageResults>(session.stageResults, {});
-        const stats = (stageResults.runtimeStats || {}) as Record<string, unknown>;
-        stageResults.runtimeStats = {
-          ...stats,
-          lastError: {
-            // 默认是"教学回合模型抖动"；上游突发暂停用调用方传入的 code（I-1），便于分诊
-            code: options.code || 'TEACHING_TURN_STEP_PAUSED',
-            message,
-            stage: 'teaching',
-            retryable: true,
-            at
-          }
-        };
-        await tx.virtual_sessions.update({
-          where: { id: sessionId },
-          data: { stageResults: JSON.stringify(stageResults), updatedAt: new Date() }
-        });
-      });
-    } catch (markError: unknown) {
-      logger.warn('[simulation-coordinator] 写入教学暂停标记失败（会话仍为 running，可续跑）', {
-        sessionId,
-        error: asErrorLike(markError).message || String(markError)
-      });
-    }
-  }
-
-  /**
-   * 清除上一次教学暂停标记（仅当存在时写库）。
-   *
-   * 无标记时**零写入**，保证正常成功路径与改动前逐字节一致；有标记时在本次步骤开始时清除，
-   * 若本回合再次抖动则由 `persistTeachingPauseMarker` 重新写入，避免陈旧标记污染 harness 判定。
-   */
-  async clearTeachingPauseMarker(sessionId: string): Promise<void> {
-    try {
-      await withTransaction(async (tx) => {
-        const session = await tx.virtual_sessions.findUnique({
-          where: { id: sessionId },
-          select: { stageResults: true }
-        });
-        if (!session) return;
-        const stageResults: StageResults = safeJsonParse<StageResults>(session.stageResults, {});
-        const stats = (stageResults.runtimeStats || {}) as Record<string, unknown>;
-        if (!stats.lastError) return;
-        const nextStats = { ...stats };
-        delete nextStats.lastError;
-        stageResults.runtimeStats = nextStats;
-        await tx.virtual_sessions.update({
-          where: { id: sessionId },
-          data: { stageResults: JSON.stringify(stageResults), updatedAt: new Date() }
-        });
-      });
-    } catch (clearError: unknown) {
-      logger.warn('[simulation-coordinator] 清除教学暂停标记失败（不阻断主流程）', {
-        sessionId,
-        error: asErrorLike(clearError).message || String(clearError)
-      });
-    }
-  }
-
+  async addSessionLog(sessionId: string, log: SimulationLogEntry) { return addSessionLogImpl.call(this, sessionId, log); }
+  async countSessionLogsByPhase(sessionId: string, phase: string): Promise<number> { return countSessionLogsByPhaseImpl.call(this, sessionId, phase); }
+  async addSessionLogs(sessionId: string, entries: SimulationLogEntry[]) { return addSessionLogsImpl.call(this, sessionId, entries); }
+  async updateSessionStatus(sessionId: string, status: string, currentStage?: string, goalConversationId?: string, learningPathId?: string) { return updateSessionStatusImpl.call(this, sessionId, status, currentStage, goalConversationId, learningPathId); }
+  async updateStageResults(sessionId: string, stage: string, result: Record<string, unknown>) { return updateStageResultsImpl.call(this, sessionId, stage, result); }
+  async appendStuckAttribution(sessionId: string, entry: StuckClosureAttributionRecord) { return appendStuckAttributionImpl.call(this, sessionId, entry); }
+  async updateTeachingStatePreservingControlFlags(sessionId: string, incoming: Record<string, unknown>) { return updateTeachingStatePreservingControlFlagsImpl.call(this, sessionId, incoming); }
+  async persistLearningFailure(sessionId: string, error: unknown, _logs: SimulationLogEntry[]) { return persistLearningFailureImpl.call(this, sessionId, error, _logs); }
+  async persistTeachingPauseMarker(sessionId: string, error: unknown, options: { code?: string } = {}): Promise<void> { return persistTeachingPauseMarkerImpl.call(this, sessionId, error, options); }
+  async clearTeachingPauseMarker(sessionId: string): Promise<void> { return clearTeachingPauseMarkerImpl.call(this, sessionId); }
   async resetSessionRuntime(
     sessionId: string,
     options: {
@@ -1305,48 +790,7 @@ class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
       resetTaskProgress?: boolean;
       clearCompletedAt?: boolean;
     }
-  ) {
-    const session = await prisma.virtual_sessions.findUnique({
-      where: { id: sessionId }
-    })
-
-    if (!session) {
-      throw new Error('模拟会话不存在')
-    }
-
-    const stageResults: StageResults = safeJsonParse<StageResults>(session.stageResults, {})
-
-    for (const key of options.removeStageResults || []) {
-      delete stageResults[key]
-    }
-
-    const logs = await loadSessionLogs(sessionId)
-
-    const logPhasesToRemove = new Set(options.logPhasesToRemove || [])
-    const nextLogs = logPhasesToRemove.size
-      ? logs.filter((entry) => !logPhasesToRemove.has(String(entry?.phase || '')))
-      : logs
-
-    await this.assertCurrentSessionLeaseOwned(sessionId)
-    // 日志重建进子表（过滤 phase 后落行，旧列置 null 冻结）
-    await replaceSessionLogs(sessionId, boundSimulationLog(nextLogs))
-    await prisma.virtual_sessions.update({
-      where: { id: sessionId },
-      data: {
-        status: options.nextStatus || 'running',
-        currentStage: options.nextStage,
-        goalConversationId: options.keepGoalConversation ? session.goalConversationId || undefined : null,
-        learningPathId: options.keepLearningPath ? session.learningPathId || undefined : null,
-        currentTaskId: null,
-        completedTasks: options.resetTaskProgress ? 0 : session.completedTasks,
-        totalTasks: options.resetTaskProgress ? 0 : session.totalTasks,
-        stageResults: JSON.stringify(stageResults),
-        completedAt: options.clearCompletedAt ? null : session.completedAt,
-        updatedAt: new Date()
-      }
-    })
-  }
-
+  ) { return resetSessionRuntimeImpl.call(this, sessionId, options); }
   async completeCheckpointedSimulationTask(
     sessionId: string,
     session: VirtualSessionWithProfile,
@@ -1516,3 +960,4 @@ const simulationOrchestrator = new SimulationOrchestrator();
 
 export default simulationOrchestrator;
 export { SimulationOrchestrator };
+
