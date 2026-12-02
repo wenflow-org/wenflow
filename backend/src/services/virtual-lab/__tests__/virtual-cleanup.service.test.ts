@@ -115,7 +115,6 @@ describe('VirtualCleanupService.cascadeDeleteProfile', () => {
     expect(db.memory_traces.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
     expect(db.prediction_records.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
     expect(db.misconception_ledger.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
-    expect(db.virtual_quick_learn_runs.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
     expect(db.agent_call_logs.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
     expect(db.prompt_call_logs.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
     expect(db.llm_execution_attempts.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })

@@ -40,7 +40,8 @@ import {
   LogRetentionService,
   isLogRetentionDryRun,
   resolveLogRetentionDays,
-  resolveLogRetentionIntervalMs
+  resolveLogRetentionIntervalMs,
+  resolveTableRetentionDays
 } from '../log-retention.service'
 
 const MILLIS_PER_DAY = 24 * 60 * 60 * 1000
@@ -388,5 +389,16 @@ describe('LogRetentionService · 旧虚拟会话 logs 裁剪', () => {
 
     expect(result!.virtualSessions).toMatchObject({ scanned: 1, trimmed: 0 })
     expect(mockVirtualSessionsUpdate).not.toHaveBeenCalled()
+  })
+})
+
+describe('按表保留天数覆盖', () => {
+  it('未配置或非法时回退全局保留天数，合法正整数时按表覆盖', () => {
+    expect(resolveTableRetentionDays('agent_call_logs', 90, {})).toBe(90)
+    expect(resolveTableRetentionDays('llm_execution_attempts', 90, { LOG_RETENTION_DAYS_LLM_ATTEMPTS: '0' })).toBe(90)
+    expect(resolveTableRetentionDays('prompt_call_logs', 90, { LOG_RETENTION_DAYS_PROMPT_CALLS: 'abc' })).toBe(90)
+    expect(resolveTableRetentionDays('agent_call_logs', 90, { LOG_RETENTION_DAYS_AGENT_CALLS: '30' })).toBe(30)
+    expect(resolveTableRetentionDays('llm_execution_attempts', 90, { LOG_RETENTION_DAYS_LLM_ATTEMPTS: '14' })).toBe(14)
+    expect(resolveTableRetentionDays('login_attempts', 90, { LOG_RETENTION_DAYS_LOGIN_ATTEMPTS: '60' })).toBe(60)
   })
 })

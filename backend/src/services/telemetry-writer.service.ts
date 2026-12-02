@@ -1,4 +1,4 @@
-import prisma from '../config/database';
+import telemetryPrisma from '../config/telemetry-database';
 import { createHash } from 'crypto';
 import { logger } from '../utils/logger';
 
@@ -61,7 +61,7 @@ class TelemetryWriter {
   private drops = new Map<string, number>();
 
   async createAgentCall(data: any): Promise<boolean> {
-    return this.safeCreate('agent_call_logs', (prisma as any).agent_call_logs, data, { background: true });
+    return this.safeCreate('agent_call_logs', (telemetryPrisma as any).agent_call_logs, data, { background: true });
   }
 
   async createPromptCall(data: any): Promise<boolean> {
@@ -69,11 +69,11 @@ class TelemetryWriter {
     // raw/extracted 双冗余 0.57GB，90 天稳态预期 25GB+（12GB 主库的下一波翻倍主犯）。
     // 失败行保留全量（排障价值高、占比低）；成功行留 normalizedOutput + 瘦身标记
     // （bytes/sha256/head 仍可对账前缀稳定性），raw 全文走 llm_execution_attempts 侧证。
-    return this.safeCreate('prompt_call_logs', (prisma as any).prompt_call_logs, slimPromptCallRow(data), { background: true });
+    return this.safeCreate('prompt_call_logs', (telemetryPrisma as any).prompt_call_logs, slimPromptCallRow(data), { background: true });
   }
 
   async createLlmAttempt(data: any): Promise<boolean> {
-    return this.safeCreate('llm_execution_attempts', (prisma as any).llm_execution_attempts, data);
+    return this.safeCreate('llm_execution_attempts', (telemetryPrisma as any).llm_execution_attempts, data);
   }
 
   /** 等待全部在途后台写完成（优雅关闭 / 测试） */

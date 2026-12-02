@@ -1213,39 +1213,6 @@ model virtual_experiment_commands {
   @@index([runId, status])
 }
 
-/// quick-learn 支路已于 2026-10-18 下线（入口/服务/API 已移除）。表保留用于存量数据与
-/// 用户删除清理（virtual-cleanup / prune-virtual-learners），确认生产零数据后再单独迁移删除。
-model virtual_quick_learn_runs {
-  id                String    @id @default(uuid())
-  profileId         String
-  userId            String
-  pathId            String
-  taskId            String
-  fixtureOfPathId   String?
-  mode              String    @default("fast_forward")
-  status            String    @default("queued")
-  maxTurns          Int       @default(25)
-  turns             Int       @default(0)
-  teachingSessionId String?
-  // 单课上下文：所属故事（JSON，含 visibleOpening/goalSeed/pressurePoints 等），null 表示无故事（V1 兼容）
-  story             String?
-  // 行为摩擦预算档位：none|low|normal|high|stress_test（V1 默认 none 保持兼容）
-  frictionBudget    String    @default("none")
-  progress          String?
-  transcript        String?
-  report            String?
-  error             String?
-  abortRequestedAt  DateTime?
-  startedAt         DateTime?
-  completedAt       DateTime?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
-
-  @@index([profileId, createdAt])
-  @@index([status])
-  @@index([userId])
-}
-
 model announcements {
   id          String    @id @default(uuid())
   title       String
@@ -1377,70 +1344,6 @@ model user_sessions {
   @@index([userId])
   @@index([familyId])
   @@index([previousTokenHash])
-}
-
-// 批量实验（已下线：2026-10-04 页面停用、2026-11 服务与路由删除）
-// 表保留历史实验数据与迁移兼容；当前运行态统一走「虚拟学习者」单实例会话。
-model batch_experiments {
-  id             String    @id @default(uuid())
-  name           String
-  description    String?
-  status         String    @default("running") // running | paused | stopped | done
-  createdBy      String
-  learnersConfig String // JSON: [{name, learningGoal, frictionBudget}]
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
-  runs           batch_experiment_runs[]
-
-  @@index([status, createdAt])
-}
-
-model batch_experiment_runs {
-  id              String   @id @default(uuid())
-  experimentId    String
-  profileId       String?
-  sessionId       String?
-  learnerName     String
-  /// 实验配置里声明的学习目标（此前只写 learnersConfig JSON，建号时被丢弃）
-  learningGoal    String?
-  /// 样本类型 student|general（分层采样显式坐标；此前只靠 [student] 名称前缀推断）
-  sampleType      String?
-  /// 案例声明的预期终态：true = 预期平台不排课（no-path）
-  expectedNoPath  Boolean  @default(false)
-  frictionBudget  String   @default("normal")
-  phase           String   @default("setup") // setup|goal|path|learn|learn-done|decay|done|failed
-  status          String   @default("active") // active|stalled|done|failed
-  /// 初始化进度：created|persona|story|session（持久化，重启后从断点继续，不重复生成）
-  setupStage      String?
-  /// 初始化尝试次数（每个 setup tick 未推进即 +1；达到预算直接 failed，避免无限空转）
-  setupAttempts   Int      @default(0)
-  completedTasks  Int      @default(0)
-  totalTasks      Int?
-  currentTask     String?
-  stallCount      Int      @default(0)
-  lastError       String?
-  advanceCalled   Boolean  @default(false)
-  learningStarted Boolean  @default(false)
-  /// 终态分类：completed|no-path|learner-ended|max-observed|failed
-  outcome         String?
-  /// 实际终态是否命中实验声明的预期（expectedNoPath）
-  outcomeMatched  Boolean?
-  checkpoints     String? // JSON: [{at, task, milestone, totalMilestones, traceCount, mastered, evidence}]
-  /// 最后一个任务结算后的最终快照（衰减基线之前的确定性产物）
-  finalSnapshot   String?
-  /// 衰减基线：learn-done 时冻结的时刻与记忆摘要；3/7/14 天均从这一份基线推导
-  decayBaselineAt DateTime?
-  decayBaseline   String? // JSON: frozen baseline summary
-  decaySims       String? // JSON: [{days, at, asOf, baselineAt, traceCount, avgRetention, retained}]
-  /// 跨进程推进入口锁（durable busy；stale 后允许接管）
-  advanceLockOwner String?
-  advanceLockAt    DateTime?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-  experiment      batch_experiments @relation(fields: [experimentId], references: [id], onDelete: Cascade)
-
-  @@index([experimentId])
-  @@index([status])
 }
 
 /// 虚拟运行面的持久化幂等回执（批量推进 / assisted advance-day）。

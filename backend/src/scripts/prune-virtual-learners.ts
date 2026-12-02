@@ -49,7 +49,6 @@ const CHILD_TABLES_BY_USER = [
   'llm_execution_attempts',
   'goal_scheduling_ledger',
   'login_attempts',
-  'virtual_quick_learn_runs',
   'prediction_records',
   'memory_traces',
   'misconception_ledger',

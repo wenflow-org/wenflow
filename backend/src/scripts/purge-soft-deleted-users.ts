@@ -4,8 +4,8 @@
  * 软删除只做标记（deletedAt/deletedBy），历史数据长期保留；本脚本用于
  * 满足合规/存储清理需求时的彻底清除。流程：
  *   ① 查目标软删用户（deletedAt 非空，按 --before / --ids 过滤）
- *   ② 清 11 张无 FK 表（memory_traces / learner_evidence / learner_projections /
- *      virtual_quick_learn_runs / goal_scheduling_ledger / agent_call_logs /
+ *   ② 清 10 张无 FK 表（memory_traces / learner_evidence / learner_projections /
+ *      goal_scheduling_ledger / agent_call_logs /
  *      prompt_call_logs / llm_execution_attempts / domain_event_outbox /
  *      prediction_records / misconception_ledger 的 userId 匹配行）——
  *      这些表没有外键，users 级联不会波及
@@ -28,12 +28,11 @@
 import 'dotenv/config';
 import prisma from '../config/database';
 
-/** 11 张无 FK 表：无外键约束，users 级联删除不会波及，必须先手动清 userId 行 */
+/** 10 张无 FK 表：无外键约束，users 级联删除不会波及，必须先手动清 userId 行 */
 const FK_LESS_TABLES = [
   'memory_traces',
   'learner_evidence',
   'learner_projections',
-  'virtual_quick_learn_runs',
   'goal_scheduling_ledger',
   'agent_call_logs',
   'prompt_call_logs',

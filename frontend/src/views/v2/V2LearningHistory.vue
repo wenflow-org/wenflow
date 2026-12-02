@@ -614,7 +614,7 @@ function setMonthCursor(cursor: { year: number; month: number }, syncQuery = tru
     selectedDate.value = '';
   }
   if (syncQuery) {
-    const nextQuery: Record<string, any> = { ...route.query, month: nextMonth };
+    const nextQuery: Record<string, string | null | (string | null)[] | undefined> = { ...route.query, month: nextMonth };
     if (changed || !selectedDate.value) delete nextQuery.date;
     void router.replace({ query: nextQuery });
   }

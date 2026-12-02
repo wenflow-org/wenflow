@@ -89,7 +89,6 @@ type CleanupDatabase = Pick<
   | 'memory_traces'
   | 'prediction_records'
   | 'misconception_ledger'
-  | 'virtual_quick_learn_runs'
   | 'goal_scheduling_ledger'
   | 'domain_event_outbox'
   | 'agent_call_logs'
@@ -191,7 +190,6 @@ export class VirtualCleanupService {
         result.memoryTraces = (await tx.memory_traces.deleteMany({ where: { userId } })).count;
         result.predictionRecords = (await tx.prediction_records.deleteMany({ where: { userId } })).count;
         result.misconceptionLedger = (await tx.misconception_ledger.deleteMany({ where: { userId } })).count;
-        result.quickLearnRuns = (await tx.virtual_quick_learn_runs.deleteMany({ where: { userId } })).count;
         result.goalSchedulingLedger = (await tx.goal_scheduling_ledger.deleteMany({ where: { userId } })).count;
         result.domainEventOutbox = (await tx.domain_event_outbox.deleteMany({ where: { userId } })).count;
         result.agentCallLogs = (await tx.agent_call_logs.deleteMany({ where: { userId } })).count;

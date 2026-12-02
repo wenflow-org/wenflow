@@ -1,4 +1,5 @@
 import prisma from '../config/database';
+import telemetryPrisma, { isTelemetryDatabaseSplit } from '../config/telemetry-database';
 import type { PrismaClient } from '@prisma/client';
 import { logger } from '../utils/logger';
 import { runBackgroundTask } from './background-task-tracker.service';
@@ -34,6 +35,28 @@ export const LOG_RETENTION_TABLES: readonly LogRetentionTableSpec[] = [
   // 登录尝试遥测：安全调查窗口 90 天足够，且该表增速高于业务表（数据实证 4.6k 行）
   { table: 'login_attempts', timeField: 'createdAt' }
 ];
+
+const TABLE_RETENTION_ENV_KEYS: Record<LogRetentionTableSpec['table'], string> = {
+  agent_call_logs: 'LOG_RETENTION_DAYS_AGENT_CALLS',
+  llm_execution_attempts: 'LOG_RETENTION_DAYS_LLM_ATTEMPTS',
+  prompt_call_logs: 'LOG_RETENTION_DAYS_PROMPT_CALLS',
+  login_attempts: 'LOG_RETENTION_DAYS_LOGIN_ATTEMPTS'
+};
+
+/** 按表解析保留天数；未配置或非法时回退全局 `fallbackDays` */
+export function resolveTableRetentionDays(
+  table: LogRetentionTableSpec['table'],
+  fallbackDays: number,
+  env: NodeJS.ProcessEnv = process.env
+): number {
+  const raw = env[TABLE_RETENTION_ENV_KEYS[table]];
+  if (!raw) return fallbackDays;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return fallbackDays;
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) return fallbackDays;
+  return parsed;
+}
 
 export interface LogRetentionTableResult {
   table: string;
@@ -151,6 +174,7 @@ export class LogRetentionService {
   private inFlight = false;
   private inFlightRun: Promise<LogRetentionRunResult | null> | null = null;
   private readonly database: LogRetentionDatabase;
+  private readonly telemetryDatabase: LogRetentionDatabase;
   private readonly retentionDays: number;
   private readonly intervalMs: number;
   private readonly dryRun: boolean;
@@ -160,6 +184,7 @@ export class LogRetentionService {
 
   constructor(options: LogRetentionServiceOptions = {}) {
     this.database = options.database ?? prisma;
+    this.telemetryDatabase = options.database ?? telemetryPrisma;
     this.retentionDays = options.retentionDays ?? resolveLogRetentionDays(process.env.LOG_RETENTION_DAYS);
     this.intervalMs = options.intervalMs ?? resolveLogRetentionIntervalMs(process.env.LOG_RETENTION_INTERVAL_HOURS);
     this.dryRun = options.dryRun ?? isLogRetentionDryRun(process.env.LOG_RETENTION_DRY_RUN);
@@ -259,14 +284,19 @@ export class LogRetentionService {
 
     for (const spec of LOG_RETENTION_TABLES) {
       const tableStartedAt = Date.now();
-      const deletedRows = await this.cleanupTable(spec, cutoff);
+      const tableRetentionDays = resolveTableRetentionDays(spec.table, this.retentionDays);
+      const tableCutoff = tableRetentionDays === this.retentionDays
+        ? cutoff
+        : new Date(startedAt - tableRetentionDays * MILLIS_PER_DAY - LOG_RETENTION_CUTOFF_BUFFER_MS);
+      const deletedRows = await this.cleanupTable(spec, tableCutoff);
       const durationMs = Date.now() - tableStartedAt;
       tables.push({ table: spec.table, deletedRows, durationMs });
       logger.info('[log-retention] 清理完成', {
         table: spec.table,
         deletedRows,
         durationMs,
-        cutoff: cutoff.toISOString(),
+        retentionDays: tableRetentionDays,
+        cutoff: tableCutoff.toISOString(),
         dryRun: this.dryRun
       });
     }
@@ -441,7 +471,12 @@ export class LogRetentionService {
     }
   }
 
-  private async cleanupTable(spec: LogRetentionTableSpec, cutoff: Date): Promise<number> {    const model = this.database[spec.table] as unknown as LogRetentionModel;
+  private getDatabaseForTable(table: LogRetentionTableSpec['table']): LogRetentionDatabase {
+    return table === 'login_attempts' ? this.database : this.telemetryDatabase;
+  }
+
+  private async cleanupTable(spec: LogRetentionTableSpec, cutoff: Date): Promise<number> {
+    const model = this.getDatabaseForTable(spec.table)[spec.table] as unknown as LogRetentionModel;
     let deletedRows = 0;
     for (;;) {
       const batch = await model.findMany({
@@ -465,13 +500,27 @@ export class LogRetentionService {
 
   /** 收尾触发 SQLite WAL checkpoint，回收 WAL 空间；非 SQLite 或无 WAL 时静默跳过 */
   private async checkpoint(): Promise<void> {
-    if (!isSqliteDatabaseUrl(process.env.DATABASE_URL)) return;
-    try {
-      await this.database.$queryRawUnsafe('PRAGMA wal_checkpoint(TRUNCATE)');
-    } catch (error) {
-      logger.warn('[log-retention] WAL checkpoint 失败（忽略，不影响清理结果）', {
-        error: error instanceof Error ? error.message : String(error)
-      });
+    if (isSqliteDatabaseUrl(process.env.DATABASE_URL)) {
+      try {
+        await this.database.$queryRawUnsafe('PRAGMA wal_checkpoint(TRUNCATE)');
+      } catch (error) {
+        logger.warn('[log-retention] WAL checkpoint 失败（忽略，不影响清理结果）', {
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+    }
+    if (
+      isTelemetryDatabaseSplit() &&
+      this.telemetryDatabase !== this.database &&
+      isSqliteDatabaseUrl(process.env.TELEMETRY_DATABASE_URL)
+    ) {
+      try {
+        await this.telemetryDatabase.$queryRawUnsafe('PRAGMA wal_checkpoint(TRUNCATE)');
+      } catch (error) {
+        logger.warn('[log-retention] 遥测库 WAL checkpoint 失败（忽略，不影响清理结果）', {
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
     }
   }
 }
