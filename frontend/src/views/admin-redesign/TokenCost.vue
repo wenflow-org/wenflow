@@ -140,7 +140,7 @@
             <span class="mk-card__meta">
               {{ trendMetric === 'cost'
                 ? '单位：USD · 按模型单价估算'
-                : '单位：Token · 柱数 = 天数（含今天）' }}
+                : '单位：Token · 每日用量（含今天）' }}
             </span>
           </div>
           <div class="tc-head-links">

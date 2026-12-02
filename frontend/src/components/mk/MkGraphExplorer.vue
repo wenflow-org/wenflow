@@ -1291,6 +1291,13 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   .mk-ge__body {
     grid-template-columns: minmax(0, 1fr);
   }
+  /* 2026-12-02 手机走查：摘要条原来让建议 chip 内部横向滚动、统计靠右 flex:none，
+     390 档第二个 chip 右缘到 446px、被卡片 overflow:hidden 裁掉，统计的「待学习 2」
+     也整段消失。窄屏改为纵向堆叠 + chip 换行，统计单独一行，全部内容都留在视口内。 */
+  .mk-ge__summary { flex-direction: column; align-items: stretch; }
+  .mk-ge__suggest { flex-wrap: wrap; overflow-x: visible; width: 100%; }
+  .mk-ge__suggest-chip { max-width: 100%; white-space: normal; }
+  .mk-ge__summary .mk-ge__stats { margin-left: 0; }
   /* 窄屏画布底部留 32px，避免详情卡/下一张卡贴死画布底边。 */
   .mk-ge__canvas { padding-bottom: calc(var(--mk-space-2) + 24px); }
   /* 窄屏原本在此把 .mk-ge__side 的 height 覆回 auto（对抗桌面 100%）；桌面 100% 已删

@@ -28,8 +28,14 @@
       :title="c.title"
     >
       <div class="ovbars__bars">
-        <!-- 满高轨道槽：即使某天为 0/1，也留下 7 道整齐刻度，不再是一颗孤零零的矮钉子 -->
-        <span class="ovbars__track" :style="{ width: `${barWidth}px` }" aria-hidden="true"></span>
+        <!-- 满高轨道槽：即使某天为 0/1，也留下 7 道整齐刻度，不再是一颗孤零零的矮钉子。
+             2026-12-02 视觉走查：轨道原先与数据柱同宽（7 天档 64px），深色档 7 根满高灰柱
+             比数据柱更抢眼，零值日像「满量」。收成 2px 中轴线即可保留刻度，不再冒充数据。 -->
+        <span
+          class="ovbars__track"
+          :style="{ width: `${Math.max(2, Math.round(barWidth * 0.08))}px` }"
+          aria-hidden="true"
+        ></span>
         <i
           v-for="(b, bi) in c.bars"
           :key="bi"
@@ -218,15 +224,17 @@ const colsSummary = computed(() => {
   inset: var(--ovbars-num-band) 0 0;
   pointer-events: none;
 }
-/* 轨道槽：与柱同宽、满高、顶部轻圆角；浅灰底让「矮柱」仍有完整刻度可读 */
+/* 轨道槽：与柱同宽、满高、顶部轻圆角；浅灰底让「矮柱」仍有完整刻度可读。
+   2026-12-02 视觉走查：原与数据柱同宽（7 天档 64px）的满高灰条在深色档比数据柱更抢眼，
+   零值日读成「满量」；收成 2px 中轴线并降对比，只保留刻度感。 */
 .ovbars__track {
   position: absolute;
   top: 0;
   bottom: 0;
   left: 50%;
   transform: translateX(-50%);
-  border-radius: var(--mk-radius-xs) var(--mk-radius-xs) 0 0;
-  background: var(--mk-surface-3);
+  border-radius: 0;
+  background: color-mix(in srgb, var(--mk-line) 70%, transparent);
 }
 /* 历史日 = 克制的浅灰蓝；今日 / 悬停列 = 主蓝。颜色走变量，避免整列染底 */
 .ovbars__col--today { --ovbars-bar-bg: var(--mk-blue); }

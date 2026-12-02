@@ -937,7 +937,10 @@
         <p v-else-if="boardTab === 'board' && boardPhaseHint" class="boardrail__hint">{{ boardPhaseHint }}</p>
         <div class="boardrail__body">
           <div v-if="(boardTab === 'material' || !currentBoard) && openingMaterial" class="boardrail__material">
-            <div v-if="openingMaterial.title" class="boardrail__material-head">{{ openingMaterial.title }}</div>
+            <div
+              v-if="openingMaterial.title && openingMaterial.title !== '本课材料'"
+              class="boardrail__material-head"
+            >{{ openingMaterial.title }}</div>
             <div
               class="boardrail__material-scroll"
               :tabindex="isLongOpeningMaterial ? 0 : undefined"
@@ -4261,7 +4264,8 @@ onBeforeUnmount(() => {
   padding: 8px 14px;
   border: 1px solid color-mix(in srgb, var(--amber, #d97706) 35%, transparent);
   border-radius: var(--mk-radius-xl);
-  background: color-mix(in srgb, var(--amber, #d97706) 8%, transparent);
+  /* 2026-12-02 走查：原 transparent 底在消息滚过时会透出正文；吸顶提示条必须不透明。 */
+  background: color-mix(in srgb, var(--amber, #d97706) 8%, var(--surface));
   color: var(--amber-ink, #92400e);
   font-size: 12.5px;
   font-weight: 600;
@@ -4278,7 +4282,9 @@ onBeforeUnmount(() => {
   padding: 8px 10px 8px 14px;
   border: 1px solid color-mix(in srgb, var(--blue) 30%, transparent);
   border-radius: var(--mk-radius-xl);
-  background: color-mix(in srgb, var(--blue) 6%, transparent);
+  /* 2026-12-02 走查：恢复条是吸顶提示，原 transparent 底会让下滚消息从条内透出来
+     （手机上首段正文看起来像被横幅压住）。混入不透明 surface 才真正遮盖。 */
+  background: color-mix(in srgb, var(--blue) 6%, var(--surface));
   color: var(--blue-deep);
   font-size: 12.5px;
   flex: 0 0 auto;

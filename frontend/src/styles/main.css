@@ -369,6 +369,17 @@
   }
 }
 
+/* 3400px+（4K@100%）：再抬一档。退除 zoom 后 4K 只落到 2560 档，
+   14/16px 在 3840 宽画布上明显偏小；这里用同一套单轴 token 放大，
+   不重新引入 zoom（避免坐标漂移与 1.2dppx 断崖）。 */
+@media (min-width: 3400px) {
+  :root {
+    --mk-fs-micro: 16px;
+    --mk-fs-body: 18px;
+    --mk-fs-emphasis: 20px;
+  }
+}
+
 :root {
   /* 间距阶梯 token（A 组设计改进）：替代散落 10/12/14/16/18px 硬编码。
      改指 --wf-space-*（原为同值字面量双写）；--mk-space-7 零消费已删，

@@ -38,6 +38,10 @@ export interface LayeredLayoutOptions {
   layerGap?: number
   /** 同层相邻节点的固定纵向间距，默认 150 */
   rowGap?: number
+  /** 可用区最小宽/高：低于该值回退力导向。窄屏标签每行只有 6 字，可用区可以比
+   *  桌面 280/160 的保守阈值更窄，否则手机永远走不到分层布局、力导向会把节点团成一团。 */
+  minInnerWidth?: number
+  minInnerHeight?: number
 }
 
 export interface LayeredPoint {
@@ -167,8 +171,8 @@ export function layeredGraphPositions(
   const innerW = box.width - left - right
   const innerH = box.height - top - bottom
   /* 可用区太窄/太矮时分层没有意义：节点与右侧标签会叠在一起（课堂浮窗、手机单栏）。
-     此时回退力导向，交由它按容器收拢。 */
-  if (innerW < 280 || innerH < 160) return null
+     此时回退力导向，交由它按容器收拢。窄屏标签每行 6 字，阈值可放宽（见 options 注释）。 */
+  if (innerW < (options.minInnerWidth ?? 280) || innerH < (options.minInnerHeight ?? 160)) return null
 
   const layers = assignLayers(order, preds, succs)
   const groups = orderLayers(layers, preds, succs)

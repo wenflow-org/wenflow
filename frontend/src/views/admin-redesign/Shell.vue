@@ -1375,6 +1375,22 @@ watch(
   .mshell__user-avatar { width: 28px; height: 28px; }
 }
 
+/* 4K@100%（3400+）：侧栏与顶栏随全局 4K 字级一起抬一档。
+   退除 CSS zoom 后，.ac 内只剩 token 放大；导航/顶栏仍是 2560 档的
+   56px 高与 200~256px 轨宽，在 3840 宽画布上显得过细。 */
+@media (min-width: 3400px) {
+  .mshell { --mshell-side-w: clamp(260px, 8vw, 300px); }
+  .mshell__side { padding: 20px 18px 16px; gap: 14px; }
+  .mshell__logo-full { height: 48px; }
+  .mshell__item { padding: 12px 16px; gap: 12px; }
+  .mshell__item-badge { padding: 3px 10px; }
+  .mshell__user-avatar { width: 34px; height: 34px; }
+  .mshell__top { height: 68px; padding: 0 26px; }
+  .mshell__top-title { font-size: var(--mk-fs-emphasis); }
+  .mshell__top-btn { width: 38px; height: 38px; }
+  .mshell__search { flex: 0 1 440px; max-width: 440px; }
+}
+
 /* 侧栏折叠（D5）：用户切换 data-collapsed 驱动 icon-only 模式；
    与 <860px 媒体查询兜底共用同一套隐藏规则 */
 .mshell[data-collapsed='true'] { grid-template-columns: 64px minmax(0, 1fr); --mk-batchbar-inset: 64px; }

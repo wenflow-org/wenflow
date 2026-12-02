@@ -229,6 +229,9 @@
               <!-- 500 条上限的口径说明（2026-09-27）：凑满上限说明大概率被截断，
                    早段日子没有背景柱不是故障，先说清楚 -->
               <p v-if="sessionsTruncated" class="ff-trunc">时长柱只统计最近 {{ SESSIONS_LIMIT }} 次学习记录，更早的日子未计入。</p>
+              <!-- 2026-12-02 走查：背景柱只在 hover 浮层/读屏口径里说明，图上没有任何常驻
+                   图例，第一次看会把那根亮蓝柱误读成第四条指标线。补一句常驻说明。 -->
+              <p class="ff-barhint">柱＝当日学习时长</p>
               <!-- 读屏出口：SVG 本体 aria-hidden，切日时 polite 播报（视觉读数走 .ff-tip） -->
               <p class="visually-hidden" aria-live="polite">{{ srDayText }}</p>
             </template>
@@ -2572,6 +2575,8 @@ function loadGuidance() {
 }
 /* 背景柱 500 条上限的口径说明（见模板 ff-trunc） */
 .ff-trunc { margin: 8px 0 0; font-size: 12px; color: var(--faint); }
+/* 背景柱常驻图例（2026-12-02）：柱只在 hover 浮层讲过，图上没有常驻说明 */
+.ff-barhint { margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--faint); }
 /* 时长柱可见度（state/iphone/3）：14% 透明在 402px 视口（柱宽 ≈4.3px）下目检不可见，
    图例声称的「柱为当日学习时长」通道形同虚设——提到 40%，与 100% 描边的曲线仍分层 */
 .ff-bar { fill: color-mix(in srgb, var(--blue) 40%, transparent); }

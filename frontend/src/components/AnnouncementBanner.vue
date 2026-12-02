@@ -167,8 +167,10 @@ watch([current, bannerEl], () => void nextTick(watchBannerHeight), { immediate: 
   /* 吸顶横幅 → 悬浮阴影档（0 4px 14px 自写档退役） */
   box-shadow: var(--mk-shadow-sm);
 }
+/* 2026-12-03 视觉走查：浅色档 --brand-soft(#eef5ff) 与页面底(#f7f9fc) 几乎同色，
+   吸顶信息条读成一行悬空文字。与暗色档同法，用画布底混 10% 主蓝，保留「浅蓝条」语义。 */
 .anb--info {
-  background: var(--brand-soft);
+  background: color-mix(in srgb, var(--mk-blue) 10%, var(--canvas));
   border-color: color-mix(in srgb, var(--mk-blue) 25%, transparent);
   color: var(--wf-color-primary-dark);
 }
@@ -182,18 +184,22 @@ watch([current, bannerEl], () => void nextTick(watchBannerHeight), { immediate: 
   border-color: color-mix(in srgb, var(--mk-red-fill) 28%, transparent);
   color: var(--mk-red-strong);
 }
-/* 暗色模式：公告语义条（在用户端学习应用顶部展示，随主题翻转） */
+/* 暗色模式：公告语义条（在用户端学习应用顶部展示，随主题翻转）
+   2026-12-02 视觉走查：横幅是吸顶层，暗色档原先把底色混到 transparent 上，
+   页面内容滚到横幅下方时会透过横幅继续可见（学习状态页顶部统计卡最明显）。
+   这里改用不透明画布底混色，保证吸顶区域完全遮盖滚动内容。 */
 [data-theme='dark'] .anb--info {
+  background: color-mix(in srgb, var(--mk-blue) 16%, var(--canvas));
   border-color: color-mix(in srgb, var(--mk-blue) 30%, transparent);
   color: var(--mk-ghost-fg);
 }
 [data-theme='dark'] .anb--warning {
-  background: color-mix(in srgb, var(--mk-amber) 12%, transparent);
+  background: color-mix(in srgb, var(--mk-amber) 14%, var(--canvas));
   border-color: color-mix(in srgb, var(--mk-amber) 30%, transparent);
   color: #f6bb63;
 }
 [data-theme='dark'] .anb--critical {
-  background: color-mix(in srgb, var(--mk-red) 12%, transparent);
+  background: color-mix(in srgb, var(--mk-red) 14%, var(--canvas));
   border-color: color-mix(in srgb, var(--mk-red) 30%, transparent);
   color: #fca5a5;
 }

@@ -606,12 +606,19 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
      最下一行标签之下（720 高画布实测标签底与弹层顶只差 3px，再小就会压字）。
      手机画布只有 312，140 会把分层区压到 132px（<160 会回退力导向），
      所以矮画布退回 96，优先保住分层布局。 */
-  const baseInsets = {
-    left: 96,
-    top: 40,
-    right: 112 + Math.max(0, props.reserveRight),
-    bottom: canvasH >= 360 ? 140 : 96
-  }
+  const baseInsets = narrow
+    ? {
+        left: 56,
+        top: 28,
+        right: 56 + Math.max(0, props.reserveRight),
+        bottom: canvasH >= 340 ? 104 : 88
+      }
+    : {
+        left: 96,
+        top: 40,
+        right: 112 + Math.max(0, props.reserveRight),
+        bottom: canvasH >= 360 ? 140 : 96
+      }
   const availW = Math.max(0, canvasW - baseInsets.left - baseInsets.right)
   const availH = Math.max(0, canvasH - baseInsets.top - baseInsets.bottom)
   /* 先按固定间距排出自然尺寸，再量节点包围盒。ECharts layout:'none' 会把包围盒
@@ -622,7 +629,13 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
         nodes,
         edges,
         { width: canvasW, height: canvasH },
-        baseInsets
+        {
+          ...baseInsets,
+          /* 窄屏标签每行 6 字（约 72px），206px 可用宽已能容下两层标签，
+             不必再套用桌面的 280px 保守阈值（否则手机永远回退力导向）。 */
+          minInnerWidth: narrow ? 190 : 280,
+          minInnerHeight: narrow ? 140 : 160
+        }
       )
     : null
   let layeredInsets = baseInsets
@@ -1261,8 +1274,10 @@ defineExpose({
 @media (max-width: 720px) {
   .mk-graph {
     /* 原先是「砍半」，24 概念的全景图只剩 260px 高，节点和标签挤成一团；
-       0.7 倍并保底 280px，课堂 320px 小图也不会小到看不清。 */
-    height: max(260px, calc(var(--mkg-h, 520px) * 0.6));
+       0.7 倍并保底 280px，课堂 320px 小图也不会小到看不清。
+       2026-12-02 手机走查：6 节点路径图在 312px 高中仍被压成中间一小团、
+       标签互压；抬到 0.78 倍 / 保底 340px，给分层布局留出纵向间距。 */
+    height: max(340px, calc(var(--mkg-h, 520px) * 0.78));
   }
 }
 </style>

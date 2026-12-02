@@ -861,6 +861,10 @@ onBeforeUnmount(() => {
 .pcard__title {
   margin: 0; font-size: 15px; font-weight: 700; line-height: 1.4;
   min-width: 0;
+  /* 2026-12-02 走查：三栏网格下 295px 标题盒会把 18 字路径名切成
+     「…违约金判 / 读」——第二行只剩一个字，且首行右缘贴住 ⋯ 菜单。
+     balance 让两行长度接近，消除单字孤行。 */
+  text-wrap: balance;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .pcard__title a {

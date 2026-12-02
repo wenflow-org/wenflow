@@ -2503,6 +2503,11 @@ function onWindowResize() {
   overflow: hidden;
   white-space: normal;
 }
+/* 2026-12-02 手机走查：「走完会拿到」是整页最关键的结果承诺，390 档两行仍被截成
+   「…逐条作出可签、超限需…」——手机上放宽到三行，先让结果读完。 */
+@media (max-width: 640px) {
+  .hero__deliverable-line { -webkit-line-clamp: 3; }
+}
 .badge--topology { background: transparent; border: 1px dashed color-mix(in srgb, var(--blue) 35%, transparent); color: var(--blue-deep); }
 /* 手动微调模式的顶部条：明确「这不是常规学习态」，并给唯一出口 */
 .structural-edit-bar {
