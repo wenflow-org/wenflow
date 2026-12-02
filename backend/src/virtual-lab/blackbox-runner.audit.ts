@@ -23,11 +23,11 @@ import {
   type VirtualLearnerRefereeInput,
 } from './contracts';
 import type { LearnerPrivateStateTraceEntry, StageResults, VirtualSessionRow } from './vlab-types';
-import { BlackboxRunStateError, deepValue } from './blackbox-runner.errors';
+import { BlackboxRunStateError, deepValue, type BlackboxRunnerHost } from './blackbox-runner.errors';
 
 type VisibleMessage = LearnerObservation['visibleMessages'][number];
 
-export function visibleHistory(runner: any, state: StageResults): VisibleMessage[] {
+export function visibleHistory(runner: BlackboxRunnerHost, state: StageResults): VisibleMessage[] {
     return (state.blackbox?.publicTrace || []).flatMap((entry) => entry?.observation?.visibleMessages || [])
   }
 
@@ -36,7 +36,7 @@ export function visibleHistory(runner: any, state: StageResults): VisibleMessage
    * publicTrace 是整个实验的累积轨迹（含 Goal/Path/上一课），直接喂给模拟器会让
    * 学习者"记得"前几节课和 Goal 对话原文，且上下文无界增长（独立评审 P1）。
    */
-export function visibleLessonHistory(runner: any, state: StageResults): VisibleMessage[] {
+export function visibleLessonHistory(runner: BlackboxRunnerHost, state: StageResults): VisibleMessage[] {
     const trace = state.blackbox?.publicTrace || []
     let startIdx = 0
     for (let i = trace.length - 1; i >= 0; i -= 1) {
@@ -50,19 +50,19 @@ export function visibleLessonHistory(runner: any, state: StageResults): VisibleM
     return trace.slice(startIdx).flatMap((entry) => entry?.observation?.visibleMessages || [])
   }
 
-export function latestRefereeReport(runner: any, state: StageResults) {
+export function latestRefereeReport(runner: BlackboxRunnerHost, state: StageResults) {
     const reports = Array.isArray(state.blackbox?.refereeReports) ? state.blackbox.refereeReports : []
     const latestId = state.blackbox?.latestRefereeReportId
     return reports.find((item) => item.id === latestId) || reports[reports.length - 1] || null
   }
 
-export function latestActorAuditReport(runner: any, state: StageResults) {
+export function latestActorAuditReport(runner: BlackboxRunnerHost, state: StageResults) {
     const reports = Array.isArray(state.blackbox?.actorAuditReports) ? state.blackbox.actorAuditReports : []
     const latestId = state.blackbox?.latestActorAuditReportId
     return reports.find((item) => item.id === latestId) || reports[reports.length - 1] || null
   }
 
-export function teachingSessionIds(runner: any, state: StageResults): string[] {
+export function teachingSessionIds(runner: BlackboxRunnerHost, state: StageResults): string[] {
     const ids = new Set<string>()
     const trace = Array.isArray(state.blackbox?.publicTrace) ? state.blackbox.publicTrace : []
     for (const entry of trace) {
@@ -74,7 +74,7 @@ export function teachingSessionIds(runner: any, state: StageResults): string[] {
     return [...ids]
   }
 
-export async function assertSyntheticUserBinding(runner: any, session: VirtualSessionRow) {
+export async function assertSyntheticUserBinding(runner: BlackboxRunnerHost, session: VirtualSessionRow) {
     const profile = await prisma.virtual_learner_profiles.findUnique({
       where: { id: session.virtualProfileId },
       select: { userId: true }
@@ -87,7 +87,7 @@ export async function assertSyntheticUserBinding(runner: any, session: VirtualSe
     }
   }
 
-export function displayPlatformMetrics(runner: any, metrics: { lss: number; ktl: number; lf: number; lsb: number }) {
+export function displayPlatformMetrics(runner: BlackboxRunnerHost, metrics: { lss: number; ktl: number; lf: number; lsb: number }) {
     return {
       lss: Number((metrics.lss * 10).toFixed(2)),
       ktl: Number((metrics.ktl * 10).toFixed(2)),
@@ -96,7 +96,7 @@ export function displayPlatformMetrics(runner: any, metrics: { lss: number; ktl:
     }
   }
 
-export function actorStateTimeline(runner: any, state: StageResults) {
+export function actorStateTimeline(runner: BlackboxRunnerHost, state: StageResults) {
     const trace = Array.isArray(state.blackbox?.learnerPrivateStateTrace)
       ? state.blackbox.learnerPrivateStateTrace.slice(-120) : []
     return trace.map((entry: LearnerPrivateStateTraceEntry, index: number) => {
@@ -146,20 +146,20 @@ export function actorStateTimeline(runner: any, state: StageResults) {
     })
   }
 
-export function displayActorMetric(runner: any, value: unknown): number | null {
+export function displayActorMetric(runner: BlackboxRunnerHost, value: unknown): number | null {
     if (value === null || value === undefined || value === '' || typeof value === 'boolean') return null
     const numeric = typeof value === 'number' ? value : Number(value)
     if (!Number.isFinite(numeric)) return null
     return Number((Math.max(0, Math.min(1, numeric)) * 100).toFixed(2))
   }
 
-export function timelineText(runner: any, value: unknown, limit: number): string | null {
+export function timelineText(runner: BlackboxRunnerHost, value: unknown, limit: number): string | null {
     if (typeof value !== 'string') return null
     const normalized = value.trim()
     return normalized ? normalized.slice(0, limit) : null
   }
 
-export async function buildRefereeInput(runner: any, session: VirtualSessionRow, state: StageResults): Promise<VirtualLearnerRefereeInput> {
+export async function buildRefereeInput(runner: BlackboxRunnerHost, session: VirtualSessionRow, state: StageResults): Promise<VirtualLearnerRefereeInput> {
     const { publicTrace, summary } = runner.buildSharedAuditTrace(session, state)
     const rawReferee = Array.isArray(state.blackbox?.refereeTrace) ? state.blackbox.refereeTrace : []
     const refereeTrace = runner.compactTrace(rawReferee, 120).map((entry: BlackboxRefereeTraceEntry) => ({
@@ -183,7 +183,7 @@ export async function buildRefereeInput(runner: any, session: VirtualSessionRow,
   }
 
   /** 平行通道：故事元数据 + 当次诉求（不进入 Goal/Path 主链，只给裁判评估「目标理解」） */
-export async function buildRefereeStoryMeta(runner: any, session: VirtualSessionRow, state: StageResults): Promise<RefereeStoryMeta | null> {
+export async function buildRefereeStoryMeta(runner: BlackboxRunnerHost, session: VirtualSessionRow, state: StageResults): Promise<RefereeStoryMeta | null> {
     const snapshot = await runner.getExperimentSnapshot(session, state)
     const story = snapshot.story && typeof snapshot.story === 'object' ? snapshot.story : null
     const learner = snapshot.actorProfile && typeof snapshot.actorProfile === 'object' ? snapshot.actorProfile : {}
@@ -208,7 +208,7 @@ export async function buildRefereeStoryMeta(runner: any, session: VirtualSession
   }
 
   /** 数据完整性：平台侧教学指标 / wrapup 产出情况（供裁判 evidenceSufficiency 判断） */
-export async function buildRefereeMetricCompleteness(runner: any, session: VirtualSessionRow, state: StageResults): Promise<RefereeMetricCompleteness> {
+export async function buildRefereeMetricCompleteness(runner: BlackboxRunnerHost, session: VirtualSessionRow, state: StageResults): Promise<RefereeMetricCompleteness> {
     const base = { available: true, teachingSessions: 0, wrapupPresent: 0, metricsPresent: 0, lssPresent: 0, degraded: false, error: null as string | null }
     try {
       const teachingSessionIds = runner.teachingSessionIds(state)
@@ -233,7 +233,7 @@ export async function buildRefereeMetricCompleteness(runner: any, session: Virtu
     }
   }
 
-export async function buildActorAuditInput(runner: any, session: VirtualSessionRow, state: StageResults): Promise<VirtualLearnerActorAuditInput> {
+export async function buildActorAuditInput(runner: BlackboxRunnerHost, session: VirtualSessionRow, state: StageResults): Promise<VirtualLearnerActorAuditInput> {
     const snapshot = await runner.getExperimentSnapshot(session, state)
     const { publicTrace, summary } = runner.buildSharedAuditTrace(session, state)
     return {
@@ -249,7 +249,7 @@ export async function buildActorAuditInput(runner: any, session: VirtualSessionR
     }
   }
 
-export function buildSharedAuditTrace(runner: any, session: VirtualSessionRow, state: StageResults) {
+export function buildSharedAuditTrace(runner: BlackboxRunnerHost, session: VirtualSessionRow, state: StageResults) {
     const rawPublic = Array.isArray(state.blackbox?.publicTrace) ? state.blackbox.publicTrace : []
     const publicTrace = runner.compactTrace(rawPublic, 120).map((entry: BlackboxPublicTraceEntry) => ({
       timestamp: String(entry?.timestamp || ''),
@@ -307,7 +307,7 @@ export function buildSharedAuditTrace(runner: any, session: VirtualSessionRow, s
    * 首尾保留压缩：头部保 `head` 条、尾部保 `limit - head` 条。
    * 默认 head = limit/2（保持历史调用方「上下各半」的口径不变）。
    */
-export function compactTrace<T>(runner: any, items: T[], limit: number, head = Math.floor(limit / 2)): T[] {
+export function compactTrace<T>(runner: BlackboxRunnerHost, items: T[], limit: number, head = Math.floor(limit / 2)): T[] {
     if (!Array.isArray(items)) return []
     if (items.length <= limit) return items
     const headCount = Math.max(0, Math.min(head, limit))
@@ -317,7 +317,7 @@ export function compactTrace<T>(runner: any, items: T[], limit: number, head = M
 
   // 私有状态轨迹（learnerPrivateStateTrace）的展示序列化：去掉 state 内部的大对象重影，
   // 只保留前端"私有状态时间线"需要的索引字段与精简 metrics/flags。
-export function compactLearnerPrivateStateTrace(runner: any, raw: unknown): Array<Record<string, unknown>> {
+export function compactLearnerPrivateStateTrace(runner: BlackboxRunnerHost, raw: unknown): Array<Record<string, unknown>> {
     const trace = Array.isArray(raw) ? (raw as LearnerPrivateStateTraceEntry[]).slice(-120) : []
     return trace.map((entry: LearnerPrivateStateTraceEntry, index: number) => {
       const stage = entry?.stage === 'teaching' ? 'teaching' : 'goal'
@@ -366,7 +366,7 @@ export function compactLearnerPrivateStateTrace(runner: any, raw: unknown): Arra
    * 实际生效的评审身份：ACTIVE prompt 版本/指纹 + 路由模型。
    * 解析失败不阻断报告生成，但会显式把对应字段置 null（指纹仍稳定）。
    */
-export async function resolveEvaluatorFingerprintMeta(runner: any, userId: string,
+export async function resolveEvaluatorFingerprintMeta(runner: BlackboxRunnerHost, userId: string,
     agentId: string,
     definition: Pick<SkillDefinition, 'name' | 'version'>,
     fallbackPrompt: string,
@@ -402,7 +402,7 @@ export async function resolveEvaluatorFingerprintMeta(runner: any, userId: strin
   }
 
   /** 产生本实验的 Simulator 配置（模型/prompt 版本）；配置变化必须使旧评审指纹失效。 */
-export function experimentFingerprintMeta(runner: any, state: StageResults) {
+export function experimentFingerprintMeta(runner: BlackboxRunnerHost, state: StageResults) {
     const simulators = state.experimentSnapshot?.simulators || null
     const pick = (stage: 'goal' | 'teaching') => {
       const item = simulators?.[stage]
@@ -425,11 +425,11 @@ export function experimentFingerprintMeta(runner: any, state: StageResults) {
     }
   }
 
-export function reportFingerprint(runner: any, input: unknown, evaluator: Record<string, unknown>) {
+export function reportFingerprint(runner: BlackboxRunnerHost, input: unknown, evaluator: Record<string, unknown>) {
     return createHash('sha256').update(JSON.stringify({ evidenceContract: 2, evaluator, input })).digest('hex')
   }
 
-export function valueFingerprint(runner: any, value: unknown) {
+export function valueFingerprint(runner: BlackboxRunnerHost, value: unknown) {
     return createHash('sha256').update(JSON.stringify(value) ?? String(value)).digest('hex')
   }
 
@@ -440,7 +440,7 @@ export function valueFingerprint(runner: any, value: unknown) {
    * 出题作答动作的唯一来源（buildCheckpointAction），这里必须原样保留（只是裁长度）。
    * 其余字段按上限裁剪，保证单条观测字节有界。
    */
-export function sanitizeObservation(runner: any, value: unknown): LearnerObservation {
+export function sanitizeObservation(runner: BlackboxRunnerHost, value: unknown): LearnerObservation {
     const v = (value ?? {}) as {
       stage?: string
       visibleMessages?: Array<{
@@ -519,7 +519,7 @@ export function sanitizeObservation(runner: any, value: unknown): LearnerObserva
     }
   }
 
-export function sanitizeDiagnostic(runner: any, value: unknown): Record<string, unknown> | null {
+export function sanitizeDiagnostic(runner: BlackboxRunnerHost, value: unknown): Record<string, unknown> | null {
     if (!value || typeof value !== 'object') return null
     const allowedKeys = [
       'schemaVersion', 'renderHints', 'generationStatus', 'canStartLearning', 'replan',
@@ -545,7 +545,7 @@ export function sanitizeDiagnostic(runner: any, value: unknown): Record<string, 
     return Object.fromEntries(allowedKeys.filter(key => key in v).map(key => [key, sanitize(v[key])]))
   }
 
-export function sanitizeAuditValue(runner: any, value: unknown, depth: number): unknown {
+export function sanitizeAuditValue(runner: BlackboxRunnerHost, value: unknown, depth: number): unknown {
     if (depth > 4) return '[truncated]'
     if (value === null || typeof value === 'number' || typeof value === 'boolean') return value
     if (typeof value === 'string') return value.slice(0, 1200)

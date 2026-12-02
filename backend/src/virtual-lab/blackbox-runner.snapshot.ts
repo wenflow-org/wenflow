@@ -9,9 +9,9 @@ import { executeSkill, VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_MAX_TOKENS, VIRTU
 import type { SkillDefinition } from '../skills/protocol';
 import { shouldFreezeSimulatorRoute } from './simulator-route-policy';
 import { asErrorLike, type ActorProfileSnapshot, type ExperimentSnapshot, type SimulatorConfig, type SimulatorRoute, type SimulatorSkillOutput, type StageResults, type VirtualSessionRow } from './vlab-types';
-import { BLACKBOX_SIMULATOR_RETRY_ATTEMPTS, BLACKBOX_SIMULATOR_RETRY_DELAY_MS, BlackboxRunStateError, TERMINAL_SESSION_STATUSES, isTransientLlMFailure, parseStageResults } from './blackbox-runner.errors';
+import { BLACKBOX_SIMULATOR_RETRY_ATTEMPTS, BLACKBOX_SIMULATOR_RETRY_DELAY_MS, BlackboxRunStateError, TERMINAL_SESSION_STATUSES, isTransientLlMFailure, parseStageResults, type BlackboxRunnerHost } from './blackbox-runner.errors';
 
-export async function getExperimentSnapshot(runner: any, session: VirtualSessionRow, state: StageResults): Promise<ExperimentSnapshot> {
+export async function getExperimentSnapshot(runner: BlackboxRunnerHost, session: VirtualSessionRow, state: StageResults): Promise<ExperimentSnapshot> {
     const snapshot = state.experimentSnapshot
     if (snapshot?.actorProfile && snapshot?.frictionBudget) {
       return {
@@ -35,7 +35,7 @@ export async function getExperimentSnapshot(runner: any, session: VirtualSession
     }
   }
 
-export async function captureCurrentExperimentSnapshot(runner: any, session: VirtualSessionRow, state: StageResults): Promise<ExperimentSnapshot> {
+export async function captureCurrentExperimentSnapshot(runner: BlackboxRunnerHost, session: VirtualSessionRow, state: StageResults): Promise<ExperimentSnapshot> {
     const profileRecord = await prisma.virtual_learner_profiles.findUnique({ where: { id: session.virtualProfileId } })
     if (!profileRecord) throw new Error('虚拟学习者画像不存在')
     const capturedAt = new Date().toISOString()
@@ -60,7 +60,7 @@ export async function captureCurrentExperimentSnapshot(runner: any, session: Vir
     )
   }
 
-export async function captureSimulatorExperimentSnapshot(runner: any, routingUserId: string | undefined,
+export async function captureSimulatorExperimentSnapshot(runner: BlackboxRunnerHost, routingUserId: string | undefined,
     capturedAt: string,
     input: { actorProfile: Record<string, unknown>; story: Record<string, unknown> | null; frictionBudget: string; modelOverride?: string | null }): Promise<ExperimentSnapshot> {
     const prompts = await runner.resolveSimulatorPrompts()
@@ -101,7 +101,7 @@ export async function captureSimulatorExperimentSnapshot(runner: any, routingUse
     }
   }
 
-export async function resolveSimulatorPrompts(runner: any) {
+export async function resolveSimulatorPrompts(runner: BlackboxRunnerHost) {
     const [goal, teaching] = await Promise.all([
       agentConfigService.getActivePrompt('skill:simulation-goal-dialogue'),
       agentConfigService.getActivePrompt('skill:simulation-learn-turn')
@@ -130,7 +130,7 @@ export async function resolveSimulatorPrompts(runner: any) {
     }
   }
 
-export function sanitizeSimulatorRoute(runner: any, route: ResolvedRoute, modelOverride?: string | null) {
+export function sanitizeSimulatorRoute(runner: BlackboxRunnerHost, route: ResolvedRoute, modelOverride?: string | null) {
     return {
       providerType: route.providerType,
       providerId: route.providerId,
@@ -145,7 +145,7 @@ export function sanitizeSimulatorRoute(runner: any, route: ResolvedRoute, modelO
     }
   }
 
-export function replaySafeEndpoint(runner: any, rawEndpoint: string) {
+export function replaySafeEndpoint(runner: BlackboxRunnerHost, rawEndpoint: string) {
     const endpoint = new URL(rawEndpoint)
     const sensitiveQuery = [...endpoint.searchParams.keys()].find(key => /key|token|secret|signature|credential|password|auth/i.test(key))
     if (endpoint.username || endpoint.password || sensitiveQuery) {
@@ -155,7 +155,7 @@ export function replaySafeEndpoint(runner: any, rawEndpoint: string) {
     return endpoint.toString()
   }
 
-export function cloneExperimentSnapshot(runner: any, snapshot: ExperimentSnapshot, capturedAt: string, input: {
+export function cloneExperimentSnapshot(runner: BlackboxRunnerHost, snapshot: ExperimentSnapshot, capturedAt: string, input: {
     actorProfile: Record<string, unknown>
     story: Record<string, unknown> | null
     frictionBudget: string
@@ -171,7 +171,7 @@ export function cloneExperimentSnapshot(runner: any, snapshot: ExperimentSnapsho
     }))
   }
 
-export function assertReplayableExperimentSnapshot(runner: any, snapshot: ExperimentSnapshot) {
+export function assertReplayableExperimentSnapshot(runner: BlackboxRunnerHost, snapshot: ExperimentSnapshot) {
     const simulators = [snapshot?.simulators?.goal, snapshot?.simulators?.teaching]
     const complete = snapshot?.actorProfile
       && snapshot?.frictionBudget
@@ -188,7 +188,7 @@ export function assertReplayableExperimentSnapshot(runner: any, snapshot: Experi
     }
   }
 
-export function simulatorRuntime(runner: any, snapshot: ExperimentSnapshot, stage: 'goal' | 'teaching') {
+export function simulatorRuntime(runner: BlackboxRunnerHost, snapshot: ExperimentSnapshot, stage: 'goal' | 'teaching') {
     const simulator = snapshot.simulators?.[stage] || null
     const route = simulator?.route || null
     return {
@@ -210,7 +210,7 @@ export function simulatorRuntime(runner: any, snapshot: ExperimentSnapshot, stag
     }
   }
 
-export async function executeSimulatorSkill(runner: any, definition: SkillDefinition, input: Record<string, unknown>, snapshot: ExperimentSnapshot, stage: 'goal' | 'teaching'): Promise<SimulatorSkillOutput> {
+export async function executeSimulatorSkill(runner: BlackboxRunnerHost, definition: SkillDefinition, input: Record<string, unknown>, snapshot: ExperimentSnapshot, stage: 'goal' | 'teaching'): Promise<SimulatorSkillOutput> {
     const parentContext = getRequestContext()
     // L2 声明化装配（只读对账）：仿真 skill 的输入字段即 simulation 状态池，
     // 校验对应 core yaml 声明的 sandbox refs（实验链，仅运行时可见性，不阻断）
@@ -241,7 +241,7 @@ export async function executeSimulatorSkill(runner: any, definition: SkillDefini
    * BLACKBOX_SIMULATOR_RETRY_ATTEMPTS 次（指数退避）；耗尽后落 degraded 标记并明确失败
    * （不再单次失败即报废整场实验）。
    */
-export async function executeSimulatorSkillWithRetry(runner: any, sessionId: string,
+export async function executeSimulatorSkillWithRetry(runner: BlackboxRunnerHost, sessionId: string,
     definition: SkillDefinition,
     input: Record<string, unknown>,
     snapshot: ExperimentSnapshot,
@@ -274,7 +274,7 @@ export async function executeSimulatorSkillWithRetry(runner: any, sessionId: str
     throw retryableError
   }
 
-export function isRetryableSimulatorError(runner: any, error: unknown): boolean {
+export function isRetryableSimulatorError(runner: BlackboxRunnerHost, error: unknown): boolean {
     // 空消息按瞬态处理（超时/连接重置等在上层已归一化）
     const raw = error instanceof Error ? error.message : error ?? ''
     if (typeof raw === 'string' && !raw.trim()) return true
@@ -286,14 +286,14 @@ export function isRetryableSimulatorError(runner: any, error: unknown): boolean 
    * 响应结构非法等）。此类失败发生时平台副作用尚未发生，命令可安全地用
    * 相同 Idempotency-Key 重试；实验保持 running，不终局化整场实验。
    */
-export function isRecoverableExecutionFailure(runner: any, error: unknown): boolean {
+export function isRecoverableExecutionFailure(runner: BlackboxRunnerHost, error: unknown): boolean {
     const err = asErrorLike(error)
     if (typeof err.retryable === 'boolean') return err.retryable
     return isTransientLlMFailure(error)
   }
 
   /** 重试耗尽时的降级标记：写入 stageResults.blackbox.simulatorDegraded（供裁判/审计降权评估），不删除任何数据 */
-export async function markSimulatorDegraded(runner: any, sessionId: string, stage: 'goal' | 'teaching', error: unknown) {
+export async function markSimulatorDegraded(runner: BlackboxRunnerHost, sessionId: string, stage: 'goal' | 'teaching', error: unknown) {
     try {
       const session = await runner.getSession(sessionId)
       if (TERMINAL_SESSION_STATUSES.has(session.status)) return

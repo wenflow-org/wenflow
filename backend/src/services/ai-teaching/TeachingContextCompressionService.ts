@@ -5,7 +5,7 @@ import type { TeachingImage, TeachingSessionMessage } from './TeachingSessionRep
 const DEFAULT_CONTEXT_WINDOW_TOKENS = Number(process.env.TEACHING_CONTEXT_WINDOW_TOKENS || 40_000);
 const DEFAULT_COMPRESSION_TRIGGER_RATIO = Number(process.env.TEACHING_CONTEXT_COMPRESSION_RATIO || 0.7);
 const DEFAULT_RECENT_MESSAGES_TO_KEEP = Number(process.env.TEACHING_CONTEXT_RECENT_MESSAGES || 12);
-const DEFAULT_COMPACTION_BLOCK_SIZE = Math.max(1, Number(process.env.TEACHING_CONTEXT_COMPACTION_BLOCK_SIZE || 8));
+const DEFAULT_COMPACTION_BLOCK_SIZE = Math.max(1, Number(process.env.TEACHING_CONTEXT_COMPACTION_BLOCK_SIZE || 4));
 /**
  * 单张课堂配图的 token 估算（#123）。**不能按 base64 字符数算**：data URL 动辄几十万字符
  * （÷4 ≈ 数万 token），会让估计值一步顶穿压缩阈值、把每节课都逼进压缩路径。

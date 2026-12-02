@@ -136,7 +136,7 @@ export function isFirstKeyStable(skillId: string, firstKey: string | undefined):
 export function isStablePrefix(skillId: string, keys: readonly string[]): boolean {
   const spec = PAYLOAD_STABILITY[skillId];
   if (!spec) return true;
-  if (!Array.isArray(keys) || keys.length < spec.stable.length) return false;
+  if (!Array.isArray(keys)) return false;
   const matches = (declared: readonly string[]) =>
     keys.length >= declared.length && declared.every((key, index) => keys[index] === key);
   if (matches(spec.stable)) return true;

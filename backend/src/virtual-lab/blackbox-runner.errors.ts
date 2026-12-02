@@ -1,7 +1,21 @@
 import { safeJsonParse } from '../utils/safe-json';
 import { VIRTUAL_SESSION_LEASE_TTL_MS, VIRTUAL_SESSION_LEASE_RENEW_MS } from './lease-protocol';
-import type { LearnerAction, PlatformControlReceipt, PlatformInteractionResult, TaskCompletionCheckpoint } from './contracts';
-import { asErrorLike, type StageResults } from './vlab-types';
+import type { ResolvedRoute } from '../gateway/api-gateway';
+import type { SkillDefinition } from '../skills/protocol';
+import type {
+  BlackboxExperimentSummary,
+  BlackboxPublicTraceEntry,
+  LearnerAction,
+  LearnerObservation,
+  PlatformControlReceipt,
+  PlatformInteractionResult,
+  RefereeMetricCompleteness,
+  RefereeStoryMeta,
+  TaskCompletionCheckpoint,
+} from './contracts';
+import type { FlowHomeSnapshot } from './platform-user-adapter';
+import { asErrorLike, type ExperimentSnapshot, type SimulatorRoute, type SimulatorSkillOutput, type StageResults, type VirtualSessionRow } from './vlab-types';
+import type { MemoryCuratedMasteredItem, MemoryCuratedStruggleItem } from './learner-memory';
 
 /** stageResults JSON 解析（带类型参数的 safeJsonParse，fallback 缺省空对象） */
 export function parseStageResults(value: string | null | undefined, fallback: StageResults = {}): StageResults {
@@ -202,4 +216,70 @@ export class BlackboxDatabaseBusyError extends Error {
     this.name = 'BlackboxDatabaseBusyError'
   }
 }
+
+export interface BlackboxRunnerHost {
+  assertCurrentLease(sessionId: string): Promise<void>;
+  assertMutableSession(session: VirtualSessionRow): void;
+  assertReplayableExperimentSnapshot(snapshot: ExperimentSnapshot): void;
+  buildFallbackTurnSequence(teachingSessionId: string): Promise<Array<Record<string, unknown>>>;
+  buildRefereeMetricCompleteness(session: VirtualSessionRow, state: StageResults): Promise<RefereeMetricCompleteness>;
+  buildRefereeStoryMeta(session: VirtualSessionRow, state: StageResults): Promise<RefereeStoryMeta | null>;
+  buildSharedAuditTrace(session: VirtualSessionRow, state: StageResults): {
+    rawPublic: BlackboxPublicTraceEntry[];
+    publicTrace: BlackboxPublicTraceEntry[];
+    control: Record<string, unknown>;
+    summary: BlackboxExperimentSummary;
+  };
+  captureCurrentExperimentSnapshot(session: VirtualSessionRow, state: StageResults): Promise<ExperimentSnapshot>;
+  captureSimulatorExperimentSnapshot(
+    routingUserId: string | undefined,
+    capturedAt: string,
+    input: { actorProfile: Record<string, unknown>; story: Record<string, unknown> | null; frictionBudget: string; modelOverride?: string | null }
+  ): Promise<ExperimentSnapshot>;
+  compactTrace<T>(items: T[], limit: number, head?: number): T[];
+  currentTraceSequence(state: StageResults): number;
+  displayActorMetric(value: unknown): number | null;
+  executeSimulatorSkill(definition: SkillDefinition, input: Record<string, unknown>, snapshot: ExperimentSnapshot, stage: 'goal' | 'teaching'): Promise<SimulatorSkillOutput>;
+  getExperimentSnapshot(session: VirtualSessionRow, state: StageResults): Promise<ExperimentSnapshot>;
+  getSession(sessionId: string): Promise<VirtualSessionRow>;
+  isRecoverableExecutionFailure(error: unknown): boolean;
+  isRetryableSimulatorError(error: unknown): boolean;
+  journalCheckpointReceipt(sessionId: string, checkpoint: TaskCompletionCheckpoint): Promise<{ projectionKey?: string } | null>;
+  markSimulatorDegraded(sessionId: string, stage: 'goal' | 'teaching', error: unknown): Promise<void>;
+  numberOrNull(value: unknown): number | null;
+  persist(session: VirtualSessionRow, state: StageResults, result: PlatformInteractionResult, projectionKey?: string, commandResult?: unknown): Promise<void>;
+  persistTaskCompletionCheckpoint(sessionId: string, state: StageResults, checkpoint: TaskCompletionCheckpoint, projectionKey?: string): Promise<void>;
+  persistUnexpectedFailure(sessionId: string, code: string, error: unknown): Promise<void>;
+  projectPlatformResult(session: VirtualSessionRow, state: StageResults, result: PlatformInteractionResult, projectionKey?: string): Promise<PlatformInteractionResult>;
+  reconciliationPendingError(error: unknown): BlackboxReconciliationPendingError;
+  replaySafeEndpoint(rawEndpoint: string): string | null;
+  resolveSimulatorPrompts(): Promise<{
+    goal: { version: string | null; temperature: number; maxTokens: number };
+    teaching: { version: string | null; temperature: number; maxTokens: number };
+    values: { goal?: string; teaching?: string };
+  }>;
+  runMemoryCurator(
+    session: VirtualSessionRow,
+    state: StageResults,
+    teachingSessionId: string,
+    task: { title: string; linkedConcept?: string | null; acceptanceCriteria?: string | null } | null,
+    trace: Array<Record<string, unknown>> | null
+  ): Promise<{
+    masteredConcepts: MemoryCuratedMasteredItem[];
+    struggleConcepts: MemoryCuratedStruggleItem[];
+    transferEvidence: Array<{ concept: string; kind: string }>;
+    selfCalibration: string;
+    selfCalibrationBias: 'accurate' | 'overestimate' | 'underestimate' | 'unknown';
+    memoryDelta: string;
+  } | null>;
+  sanitizeAuditValue(value: unknown, depth: number): unknown;
+  sanitizeDiagnostic(value: unknown): Record<string, unknown> | null;
+  sanitizeObservation(value: unknown): LearnerObservation;
+  sanitizeSimulatorRoute(route: ResolvedRoute, modelOverride?: string | null): SimulatorRoute;
+  simulatorRuntime(snapshot: ExperimentSnapshot, stage: 'goal' | 'teaching'): Record<string, unknown>;
+  teachingSessionIds(state: StageResults): string[];
+  timelineText(value: unknown, limit: number): string | null;
+  valueFingerprint(value: unknown): string;
+}
+
 

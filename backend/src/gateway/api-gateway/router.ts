@@ -90,6 +90,11 @@ function parseSkillParamOverrides(raw: unknown): ResolvedRoute['skillParamOverri
 }
 
 
+type PlatformConfigCache = {
+  loaded: boolean;
+  value: Awaited<ReturnType<APIRouter['getPlatformConfigRecord']>> | null;
+};
+
 export class APIRouter {
   /** 热重载错误只在该报错文本变化时记一次，避免每次 resolve 刷日志 */
   private lastLoggedReloadError: string | null = null;
@@ -188,7 +193,7 @@ export class APIRouter {
       logger.info('[api-gateway] llm-providers.json 已恢复并热重载成功');
     }
 
-    const platformCache: { loaded: boolean; value: any } = { loaded: false, value: null };
+    const platformCache: PlatformConfigCache = { loaded: false, value: null };
 
     if (caller.skillId) {
       const inheritedRoute = await this.resolveBaseRoute(caller, userId, platformCache);
@@ -217,7 +222,7 @@ export class APIRouter {
   private async resolveBaseRoute(
     caller: CallerInfo,
     userId?: string,
-    platformCache?: { loaded: boolean; value: any }
+    platformCache?: PlatformConfigCache
   ): Promise<ResolvedRoute> {
     if (userId && caller.agentId) {
       const userOverride = await this.getUserOverride(userId, caller.agentId);
@@ -251,7 +256,7 @@ export class APIRouter {
   private async getSkillConfig(
     skillId: string,
     inheritedRoute: ResolvedRoute,
-    platformCache?: { loaded: boolean; value: any }
+    platformCache?: PlatformConfigCache
   ): Promise<ResolvedRoute | null> {
     try {
       const config = await systemPrisma.skill_model_configs.findFirst({
@@ -548,7 +553,7 @@ export class APIRouter {
     return normalized || 'default';
   }
 
-  private async getPlatformDefault(platformCache?: { loaded: boolean; value: any }): Promise<ResolvedRoute> {
+  private async getPlatformDefault(platformCache?: PlatformConfigCache): Promise<ResolvedRoute> {
     try {
       const config = platformCache?.loaded
         ? platformCache.value

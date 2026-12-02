@@ -44,7 +44,7 @@ const CONDITIONAL_SECTIONS: ReadonlyArray<{ heading: string; kind: ConditionalIt
 
 /** 值条件（字段常在、但值通常不满足）：不能只判"字段存在" */
 const CONDITIONAL_RULE_OVERRIDES: Record<string, (input: TeachingTurnInput) => boolean> = {
-  'controls.temporalGap': (input) => (input?.controls as any)?.temporalGap?.isLongGap === true,
+  'controls.temporalGap': (input) => (input?.controls as { temporalGap?: { isLongGap?: boolean } } | undefined)?.temporalGap?.isLongGap === true,
   // 规则 74 原文写「若输入提供 behavioralProfile」（抽键得顶层 `behavioralProfile`），但字段的**装配位置**
   // 是 `scenario.behavioralProfile`（teaching-turn-shared.ts 组 scenario 时在该键下）——缺这条覆盖时
   // hasPathValue 走顶层恒 false，规则被静默剥离，模型看不到"怎么用行为投影"（2026-10-17 实测）。
@@ -67,10 +67,10 @@ function extractRuleField(ruleText: string): string {
 /** 路径取值（非空即存在）：数组看长度、字符串看 trim、boolean 只认 true。 */
 function hasPathValue(root: unknown, path: string): boolean {
   if (!path) return false;
-  let current: any = root;
+  let current: unknown = root;
   for (const segment of path.split('.')) {
-    if (current == null) return false;
-    current = current[segment];
+    if (current == null || typeof current !== 'object') return false;
+    current = (current as Record<string, unknown>)[segment];
   }
   if (current == null || current === false) return false;
   if (Array.isArray(current)) return current.length > 0;
@@ -93,10 +93,10 @@ type ConditionToken =
 
 /** 路径原始取值（不判存在性） */
 function readPath(root: unknown, path: string): unknown {
-  let current: any = root;
+  let current: unknown = root;
   for (const segment of path.split('.')) {
-    if (current == null) return undefined;
-    current = current[segment];
+    if (current == null || typeof current !== 'object') return undefined;
+    current = (current as Record<string, unknown>)[segment];
   }
   return current;
 }

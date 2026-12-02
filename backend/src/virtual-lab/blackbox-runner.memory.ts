@@ -19,9 +19,10 @@ import {
   BlackboxSessionBusyError,
   TERMINAL_SESSION_STATUSES,
   parseStageResults,
+  type BlackboxRunnerHost,
 } from './blackbox-runner.errors';
 
-export function degradedFlowHome(runner: any, message: string): FlowHomeSnapshot {
+export function degradedFlowHome(runner: BlackboxRunnerHost, message: string): FlowHomeSnapshot {
     return {
       capturedAt: new Date().toISOString(),
       primaryPathId: null,
@@ -38,17 +39,17 @@ export function degradedFlowHome(runner: any, message: string): FlowHomeSnapshot
   }
 
   /** 课后评价页摘要（只留反馈正文与关键读数，不落整页原始载荷） */
-export function compactTaskEvaluation(runner: any, evaluation: Record<string, any> | null): Record<string, unknown> | null {
+export function compactTaskEvaluation(runner: BlackboxRunnerHost, evaluation: Record<string, unknown> | null): Record<string, unknown> | null {
     if (!evaluation) return null
-    const wrapup = (evaluation.wrapup || {}) as Record<string, any>
-    const summary = (wrapup.summary || {}) as Record<string, any>
+    const wrapup = (evaluation.wrapup || {}) as Record<string, unknown>
+    const summary = (wrapup.summary || {}) as Record<string, unknown>
     const points = Array.isArray(evaluation.knowledgePoints) ? evaluation.knowledgePoints : []
     return {
       available: true,
       sessionId: evaluation.sessionId ?? null,
       duration: runner.numberOrNull(evaluation.duration),
       messageCount: runner.numberOrNull(evaluation.messageCount),
-      knowledgePoints: points.slice(0, 10).map((item: Record<string, any>) => ({
+      knowledgePoints: points.slice(0, 10).map((item: Record<string, unknown>) => ({
         name: typeof item?.name === 'string' ? item.name : null,
         status: typeof item?.status === 'string' ? item.status : null,
         progress: runner.numberOrNull(item?.progress),
@@ -63,13 +64,13 @@ export function compactTaskEvaluation(runner: any, evaluation: Record<string, an
     }
   }
 
-export function numberOrNull(runner: any, value: unknown): number | null {
+export function numberOrNull(runner: BlackboxRunnerHost, value: unknown): number | null {
     const parsed = Number(value)
     return Number.isFinite(parsed) ? parsed : null
   }
 
   /** 落库/裁判用的学习台快照（去掉逐任务明细，只留选课所需摘要） */
-export function compactFlowHome(runner: any, home: FlowHomeSnapshot): Record<string, unknown> & {
+export function compactFlowHome(runner: BlackboxRunnerHost, home: FlowHomeSnapshot): Record<string, unknown> & {
     errors: Array<{ endpoint: string; message: string }>
   } {
 
@@ -88,7 +89,7 @@ export function compactFlowHome(runner: any, home: FlowHomeSnapshot): Record<str
     }
   }
 
-export function currentTaskCompletionCheckpoint(runner: any, control: PlatformControlReceipt): TaskCompletionCheckpoint | null {
+export function currentTaskCompletionCheckpoint(runner: BlackboxRunnerHost, control: PlatformControlReceipt): TaskCompletionCheckpoint | null {
     const checkpoint = control.taskCompletionCheckpoint
     if (!checkpoint || typeof checkpoint !== 'object') return null
     if (checkpoint.taskId !== control.taskId || checkpoint.teachingSessionId !== control.teachingSessionId) return null
@@ -96,7 +97,7 @@ export function currentTaskCompletionCheckpoint(runner: any, control: PlatformCo
     return checkpoint
   }
 
-export function checkpointTeachingRevision(runner: any, primary: unknown, fallback: unknown): number | null {
+export function checkpointTeachingRevision(runner: BlackboxRunnerHost, primary: unknown, fallback: unknown): number | null {
     if (Number.isInteger(primary) && Number(primary) >= 0) return Number(primary)
     if (Number.isInteger(fallback) && Number(fallback) >= 0) return Number(fallback)
     return null
@@ -108,7 +109,7 @@ export function checkpointTeachingRevision(runner: any, primary: unknown, fallba
    * - 登记「做完的事」（成果物，含验收标准 / 课堂掌握概念）
    * best-effort：失败不阻断任务完成主流程。
    */
-export async function persistLearnerMemoryAfterTask(runner: any, session: VirtualSessionRow,
+export async function persistLearnerMemoryAfterTask(runner: BlackboxRunnerHost, session: VirtualSessionRow,
     taskId: string,
     teachingSessionId: string,
     state: StageResults): Promise<void> {
@@ -152,7 +153,7 @@ export async function persistLearnerMemoryAfterTask(runner: any, session: Virtua
         deliverable: task?.acceptanceCriteria || null,
         knowledgePoints,
         selfState: effectiveSelfState,
-        milestoneTitle: (task as any)?.milestones?.title || null,
+        milestoneTitle: (task as { milestones?: { title?: string | null } } | null)?.milestones?.title || null,
         memoryDelta: curated?.memoryDelta || null,
         memoryCurated: curated ? {
           // P2-32：evidence/confidence/severity 随名单落库（不再只留 name）
@@ -175,11 +176,11 @@ export async function persistLearnerMemoryAfterTask(runner: any, session: Virtua
    * 调用记忆提炼 skill（LLM 主路径；失败返回 null，由确定性 fallback 兜底）。
    * 输入：画像 + 本课回合压缩序列 + 当前任务 + 旧记忆。
    */
-export async function runMemoryCurator(runner: any, session: VirtualSessionRow,
+export async function runMemoryCurator(runner: BlackboxRunnerHost, session: VirtualSessionRow,
     state: StageResults,
     teachingSessionId: string,
     task: { title: string; linkedConcept?: string | null; acceptanceCriteria?: string | null } | null,
-    trace: Array<Record<string, any>> | null): Promise<{
+    trace: Array<Record<string, unknown>> | null): Promise<{
     masteredConcepts: Array<{ name: string; evidence: string; confidence: number }>;
     struggleConcepts: Array<{ name: string; blocker: string; severity: string }>;
     selfCalibration: string;
@@ -202,8 +203,8 @@ export async function runMemoryCurator(runner: any, session: VirtualSessionRow,
       const turnSequence = teachingEntries
         .slice(-24)
         .map((entry, index) => {
-          const s = (entry?.state && typeof entry.state === 'object' ? entry.state : {}) as Record<string, any>;
-          const f = (s.learnerFeedback && typeof s.learnerFeedback === 'object' ? s.learnerFeedback : {}) as Record<string, any>;
+          const s = (entry?.state && typeof entry.state === 'object' ? entry.state : {}) as Record<string, unknown>;
+          const f = (s.learnerFeedback && typeof s.learnerFeedback === 'object' ? s.learnerFeedback : {}) as Record<string, unknown>;
           const absoluteTurn = Number.isFinite(Number(entry?.sequence))
             ? Number(entry.sequence)
             : absoluteStart + index + 1;
@@ -245,7 +246,7 @@ export async function runMemoryCurator(runner: any, session: VirtualSessionRow,
       });
       // P1-1：executeSkill 已解包（skills/index.ts:296-301 return result.output），
       // 返回值就是 output 本身——不能再检查 result.success（恒 undefined → 恒 return null）。
-      const output = result as any;
+      const output = result as Record<string, unknown> | null;
       if (!output || typeof output !== 'object') return null;
       return {
         masteredConcepts: Array.isArray(output.masteredConcepts) ? output.masteredConcepts : [],
@@ -270,22 +271,22 @@ export async function runMemoryCurator(runner: any, session: VirtualSessionRow,
   }
 
   /** 回退：从 teaching session 消息构建回合序列（轨迹缺失时） */
-export async function buildFallbackTurnSequence(runner: any, teachingSessionId: string): Promise<Array<Record<string, any>>> {
+export async function buildFallbackTurnSequence(runner: BlackboxRunnerHost, teachingSessionId: string): Promise<Array<Record<string, unknown>>> {
     try {
       const teaching = await prisma.teaching_sessions.findUnique({ where: { id: teachingSessionId } });
       const raw = teaching?.messages ?? null;
       const messages = typeof raw === 'string'
-        ? safeJsonParse<any[]>(raw, [])
+        ? safeJsonParse<Array<Record<string, unknown>>>(raw, [])
         : Array.isArray(raw)
           ? raw
           : [];
       // P2-32：与主路径同口径，turn 用 messages 里的绝对序号（不是 slice 窗口内序号）。
       // 只取学习者自己的发言：把 assistant/teacher 消息当 reply 送进提炼器，等于用老师的嘴
       // 给学习者做自评，curator 会从教师讲解里"提炼"出虚假掌握证据（独立评审 P2）。
-      const learnerMessages = messages.filter((m: any) => m?.role === 'user' || m?.role === 'learner');
+      const learnerMessages = messages.filter((m: Record<string, unknown>) => m?.role === 'user' || m?.role === 'learner');
       const fallbackWindow = learnerMessages.slice(-24);
       const fallbackOffset = Math.max(0, learnerMessages.length - fallbackWindow.length);
-      return fallbackWindow.map((m: any, index: number) => ({
+      return fallbackWindow.map((m: Record<string, unknown>, index: number) => ({
         turn: fallbackOffset + index + 1,
         reply: typeof m.content === 'string' ? m.content : '',
         emotion: null,
@@ -311,7 +312,7 @@ export async function buildFallbackTurnSequence(runner: any, teachingSessionId: 
    * 画像长期记忆（mastered/dueReview/struggling）走 learnerMemory；混进看板会让
    * 模拟器自评过度贴合教师后台判定（2026-11-21 黑盒边界审计）。
    */
-export function buildLearnerKnowledgeSnapshot(runner: any, visibleTask: LearnerObservation['visibleTask'] | undefined): Array<{ name: string; status: string; progress: number }> {
+export function buildLearnerKnowledgeSnapshot(runner: BlackboxRunnerHost, visibleTask: LearnerObservation['visibleTask'] | undefined): Array<{ name: string; status: string; progress: number }> {
     const currentName = visibleTask?.linkedConcept || visibleTask?.title || null;
     return currentName ? [{ name: String(currentName), status: 'learning', progress: 40 }] : [];
   }
@@ -320,7 +321,7 @@ export function buildLearnerKnowledgeSnapshot(runner: any, visibleTask: LearnerO
    * 组装学习者记忆（learnerMemory 用，供模拟器自然引用）：
    * 已掌握 / 到期复习 / 易混淆 + 最近完成事项（成果物标题）。
    */
-export async function buildLearnerMemoryForSimulator(runner: any, userId: string): Promise<{
+export async function buildLearnerMemoryForSimulator(runner: BlackboxRunnerHost, userId: string): Promise<{
     mastered: string[];
     dueReview: string[];
     struggling: string[];
@@ -341,7 +342,7 @@ export async function buildLearnerMemoryForSimulator(runner: any, userId: string
    * Q4：组装 learnerMemory + 到期旧知的概率化提取提示（确定性，可回放）。
    * 只读、不改状态；按 (会话, stepIndex, 概念) 派生随机流。
    */
-export async function buildLearnerMemoryContextForSimulator(runner: any, userId: string,
+export async function buildLearnerMemoryContextForSimulator(runner: BlackboxRunnerHost, userId: string,
     sessionId: string,
     stepIndex: number): Promise<{ learnerMemory: { mastered: string[]; dueReview: string[]; struggling: string[]; recentCompleted: string[] } | null; memoryRecall: MemoryRecallHint[] }> {
     const memory = await buildLearnerMemorySnapshot(userId, { limit: 8 }).catch(() => null);
@@ -363,7 +364,7 @@ export async function buildLearnerMemoryContextForSimulator(runner: any, userId:
     };
   }
 
-export async function persistTaskCompletionCheckpoint(runner: any, sessionId: string,
+export async function persistTaskCompletionCheckpoint(runner: BlackboxRunnerHost, sessionId: string,
     state: StageResults,
     checkpoint: TaskCompletionCheckpoint,
     projectionKey?: string
@@ -396,7 +397,7 @@ export async function persistTaskCompletionCheckpoint(runner: any, sessionId: st
     })
   }
 
-export async function persistTaskCompletionCheckpointAfterExternal(runner: any, sessionId: string,
+export async function persistTaskCompletionCheckpointAfterExternal(runner: BlackboxRunnerHost, sessionId: string,
     state: StageResults,
     checkpoint: TaskCompletionCheckpoint) {
     try {
@@ -409,7 +410,7 @@ export async function persistTaskCompletionCheckpointAfterExternal(runner: any, 
     }
   }
 
-export function taskCompletionRetryResult(runner: any, control: PlatformControlReceipt,
+export function taskCompletionRetryResult(runner: BlackboxRunnerHost, control: PlatformControlReceipt,
     checkpoint: TaskCompletionCheckpoint,
     latestObservation: LearnerObservation | undefined,
     teachingEndResult: PlatformInteractionResult | null,
@@ -457,7 +458,7 @@ export function taskCompletionRetryResult(runner: any, control: PlatformControlR
    * 路径生成失败后的自动重试（与真人「重试 / 补跑阶段设计」按钮同端点）。
    * 返回一条**非错误**的路径观察：会话保持 running，下一轮 autoStep 继续轮询生成状态。
    */
-export async function retryPathGeneration(runner: any, session: VirtualSessionRow,
+export async function retryPathGeneration(runner: BlackboxRunnerHost, session: VirtualSessionRow,
     state: StageResults,
     adapter: PlatformUserAdapter,
     observed: PlatformInteractionResult,
@@ -494,7 +495,7 @@ export async function retryPathGeneration(runner: any, session: VirtualSessionRo
     })
   }
 
-export function completedTaskPathResult(runner: any, pathResult: PlatformInteractionResult,
+export function completedTaskPathResult(runner: BlackboxRunnerHost, pathResult: PlatformInteractionResult,
     taskResult: PlatformInteractionResult | null,
     teachingEndResult: PlatformInteractionResult | null,
     checkpoint: TaskCompletionCheckpoint,
@@ -512,7 +513,7 @@ export function completedTaskPathResult(runner: any, pathResult: PlatformInterac
     }
   }
 
-export async function executeWithFailurePersistence<T>(runner: any, sessionId: string, code: string, work: () => Promise<T>): Promise<T> {
+export async function executeWithFailurePersistence<T>(runner: BlackboxRunnerHost, sessionId: string, code: string, work: () => Promise<T>): Promise<T> {
     try {
       return await work()
     } catch (error: unknown) {
@@ -539,7 +540,7 @@ export async function executeWithFailurePersistence<T>(runner: any, sessionId: s
     }
   }
 
-export async function persistUnexpectedFailure(runner: any, sessionId: string, code: string, error: unknown) {
+export async function persistUnexpectedFailure(runner: BlackboxRunnerHost, sessionId: string, code: string, error: unknown) {
     try {
       const session = await runner.getSession(sessionId)
       if (TERMINAL_SESSION_STATUSES.has(session.status)) return

@@ -131,6 +131,7 @@ import {
   type PendingProjectionReceipt,
   type CommandContext,
   type LeaseContext,
+  type BlackboxRunnerHost,
   BlackboxRunStateError,
   BlackboxReconciliationPendingError,
   BlackboxLeaseLostError,
@@ -2240,20 +2241,20 @@ export class BlackboxVirtualLearnerRunner {
 
   /** 学习台快照读取失败时的降级结构（不阻断完课主链） */
 
-  private degradedFlowHome(message: string): FlowHomeSnapshot { return degradedFlowHomeImpl(this, message) }
-  private compactTaskEvaluation(evaluation: Record<string, any> | null): Record<string, unknown> | null { return compactTaskEvaluationImpl(this, evaluation) }
-  private numberOrNull(value: unknown): number | null { return numberOrNullImpl(this, value) }
+  private degradedFlowHome(message: string): FlowHomeSnapshot { return degradedFlowHomeImpl(this as unknown as BlackboxRunnerHost, message) }
+  private compactTaskEvaluation(evaluation: Record<string, any> | null): Record<string, unknown> | null { return compactTaskEvaluationImpl(this as unknown as BlackboxRunnerHost, evaluation) }
+  private numberOrNull(value: unknown): number | null { return numberOrNullImpl(this as unknown as BlackboxRunnerHost, value) }
   private compactFlowHome(home: FlowHomeSnapshot): Record<string, unknown> & {
     errors: Array<{ endpoint: string; message: string }>
-  } { return compactFlowHomeImpl(this, home) }
-  private currentTaskCompletionCheckpoint(control: PlatformControlReceipt): TaskCompletionCheckpoint | null { return currentTaskCompletionCheckpointImpl(this, control) }
-  private checkpointTeachingRevision(primary: unknown, fallback: unknown): number | null { return checkpointTeachingRevisionImpl(this, primary, fallback) }
+  } { return compactFlowHomeImpl(this as unknown as BlackboxRunnerHost, home) }
+  private currentTaskCompletionCheckpoint(control: PlatformControlReceipt): TaskCompletionCheckpoint | null { return currentTaskCompletionCheckpointImpl(this as unknown as BlackboxRunnerHost, control) }
+  private checkpointTeachingRevision(primary: unknown, fallback: unknown): number | null { return checkpointTeachingRevisionImpl(this as unknown as BlackboxRunnerHost, primary, fallback) }
   private async persistLearnerMemoryAfterTask(
     session: VirtualSessionRow,
     taskId: string,
     teachingSessionId: string,
     state: StageResults
-  ): Promise<void> { return persistLearnerMemoryAfterTaskImpl(this, session, taskId, teachingSessionId, state) }
+  ): Promise<void> { return persistLearnerMemoryAfterTaskImpl(this as unknown as BlackboxRunnerHost, session, taskId, teachingSessionId, state) }
   private async runMemoryCurator(
     session: VirtualSessionRow,
     state: StageResults,
@@ -2267,11 +2268,11 @@ export class BlackboxVirtualLearnerRunner {
     selfCalibrationBias: 'accurate' | 'overestimate' | 'underestimate' | 'unknown';
     memoryDelta: string;
     transferEvidence: import('../skills/simulation-memory-curate').TransferEvidence[];
-  } | null> { return runMemoryCuratorImpl(this, session, state, teachingSessionId, task, trace) }
-  private async buildFallbackTurnSequence(teachingSessionId: string): Promise<Array<Record<string, any>>> { return buildFallbackTurnSequenceImpl(this, teachingSessionId) }
+  } | null> { return runMemoryCuratorImpl(this as unknown as BlackboxRunnerHost, session, state, teachingSessionId, task, trace) }
+  private async buildFallbackTurnSequence(teachingSessionId: string): Promise<Array<Record<string, any>>> { return buildFallbackTurnSequenceImpl(this as unknown as BlackboxRunnerHost, teachingSessionId) }
   private buildLearnerKnowledgeSnapshot(
     visibleTask: LearnerObservation['visibleTask'] | undefined
-  ): Array<{ name: string; status: string; progress: number }> { return buildLearnerKnowledgeSnapshotImpl(this, visibleTask) }
+  ): Array<{ name: string; status: string; progress: number }> { return buildLearnerKnowledgeSnapshotImpl(this as unknown as BlackboxRunnerHost, visibleTask) }
   private async buildLearnerMemoryForSimulator(
     userId: string
   ): Promise<{
@@ -2279,23 +2280,23 @@ export class BlackboxVirtualLearnerRunner {
     dueReview: string[];
     struggling: string[];
     recentCompleted: string[];
-  } | null> { return buildLearnerMemoryForSimulatorImpl(this, userId) }
+  } | null> { return buildLearnerMemoryForSimulatorImpl(this as unknown as BlackboxRunnerHost, userId) }
   private async buildLearnerMemoryContextForSimulator(
     userId: string,
     sessionId: string,
     stepIndex: number
-  ): Promise<{ learnerMemory: { mastered: string[]; dueReview: string[]; struggling: string[]; recentCompleted: string[] } | null; memoryRecall: MemoryRecallHint[] }> { return buildLearnerMemoryContextForSimulatorImpl(this, userId, sessionId, stepIndex) }
+  ): Promise<{ learnerMemory: { mastered: string[]; dueReview: string[]; struggling: string[]; recentCompleted: string[] } | null; memoryRecall: MemoryRecallHint[] }> { return buildLearnerMemoryContextForSimulatorImpl(this as unknown as BlackboxRunnerHost, userId, sessionId, stepIndex) }
   private async persistTaskCompletionCheckpoint(
     sessionId: string,
     state: StageResults,
     checkpoint: TaskCompletionCheckpoint,
     projectionKey?: string
-  ) { return persistTaskCompletionCheckpointImpl(this, sessionId, state, checkpoint, projectionKey) }
+  ) { return persistTaskCompletionCheckpointImpl(this as unknown as BlackboxRunnerHost, sessionId, state, checkpoint, projectionKey) }
   private async persistTaskCompletionCheckpointAfterExternal(
     sessionId: string,
     state: StageResults,
     checkpoint: TaskCompletionCheckpoint
-  ) { return persistTaskCompletionCheckpointAfterExternalImpl(this, sessionId, state, checkpoint) }
+  ) { return persistTaskCompletionCheckpointAfterExternalImpl(this as unknown as BlackboxRunnerHost, sessionId, state, checkpoint) }
   private taskCompletionRetryResult(
     control: PlatformControlReceipt,
     checkpoint: TaskCompletionCheckpoint,
@@ -2303,7 +2304,7 @@ export class BlackboxVirtualLearnerRunner {
     teachingEndResult: PlatformInteractionResult | null,
     error: unknown,
     taskCompleted = false
-  ): PlatformInteractionResult { return taskCompletionRetryResultImpl(this, control, checkpoint, latestObservation, teachingEndResult, error, taskCompleted) }
+  ): PlatformInteractionResult { return taskCompletionRetryResultImpl(this as unknown as BlackboxRunnerHost, control, checkpoint, latestObservation, teachingEndResult, error, taskCompleted) }
   private async retryPathGeneration(
     session: VirtualSessionRow,
     state: StageResults,
@@ -2311,34 +2312,34 @@ export class BlackboxVirtualLearnerRunner {
     observed: PlatformInteractionResult,
     attempt: number,
     retryType: string | null
-  ): Promise<PlatformInteractionResult> { return retryPathGenerationImpl(this, session, state, adapter, observed, attempt, retryType) }
+  ): Promise<PlatformInteractionResult> { return retryPathGenerationImpl(this as unknown as BlackboxRunnerHost, session, state, adapter, observed, attempt, retryType) }
   private completedTaskPathResult(
     pathResult: PlatformInteractionResult,
     taskResult: PlatformInteractionResult | null,
     teachingEndResult: PlatformInteractionResult | null,
     checkpoint: TaskCompletionCheckpoint,
     flowHome?: Record<string, unknown>
-  ): PlatformInteractionResult { return completedTaskPathResultImpl(this, pathResult, taskResult, teachingEndResult, checkpoint, flowHome) }
-  private async executeWithFailurePersistence<T>(sessionId: string, code: string, work: () => Promise<T>): Promise<T> { return executeWithFailurePersistenceImpl(this, sessionId, code, work) }
-  private async persistUnexpectedFailure(sessionId: string, code: string, error: unknown) { return persistUnexpectedFailureImpl(this, sessionId, code, error) }
+  ): PlatformInteractionResult { return completedTaskPathResultImpl(this as unknown as BlackboxRunnerHost, pathResult, taskResult, teachingEndResult, checkpoint, flowHome) }
+  private async executeWithFailurePersistence<T>(sessionId: string, code: string, work: () => Promise<T>): Promise<T> { return executeWithFailurePersistenceImpl(this as unknown as BlackboxRunnerHost, sessionId, code, work) }
+  private async persistUnexpectedFailure(sessionId: string, code: string, error: unknown) { return persistUnexpectedFailureImpl(this as unknown as BlackboxRunnerHost, sessionId, code, error) }
 
-  private visibleHistory(state: StageResults): VisibleMessage[] { return visibleHistoryImpl(this, state) }
-  private visibleLessonHistory(state: StageResults): VisibleMessage[] { return visibleLessonHistoryImpl(this, state) }
-  private latestRefereeReport(state: StageResults) { return latestRefereeReportImpl(this, state) }
-  private latestActorAuditReport(state: StageResults) { return latestActorAuditReportImpl(this, state) }
-  private teachingSessionIds(state: StageResults): string[] { return teachingSessionIdsImpl(this, state) }
-  private async assertSyntheticUserBinding(session: VirtualSessionRow) { return assertSyntheticUserBindingImpl(this, session) }
-  private displayPlatformMetrics(metrics: { lss: number; ktl: number; lf: number; lsb: number }) { return displayPlatformMetricsImpl(this, metrics) }
-  private actorStateTimeline(state: StageResults) { return actorStateTimelineImpl(this, state) }
-  private displayActorMetric(value: unknown): number | null { return displayActorMetricImpl(this, value) }
-  private timelineText(value: unknown, limit: number): string | null { return timelineTextImpl(this, value, limit) }
-  private async buildRefereeInput(session: VirtualSessionRow, state: StageResults): Promise<VirtualLearnerRefereeInput> { return buildRefereeInputImpl(this, session, state) }
-  private async buildRefereeStoryMeta(session: VirtualSessionRow, state: StageResults): Promise<RefereeStoryMeta | null> { return buildRefereeStoryMetaImpl(this, session, state) }
-  private async buildRefereeMetricCompleteness(session: VirtualSessionRow, state: StageResults): Promise<RefereeMetricCompleteness> { return buildRefereeMetricCompletenessImpl(this, session, state) }
-  private async buildActorAuditInput(session: VirtualSessionRow, state: StageResults): Promise<VirtualLearnerActorAuditInput> { return buildActorAuditInputImpl(this, session, state) }
-  private buildSharedAuditTrace(session: VirtualSessionRow, state: StageResults) { return buildSharedAuditTraceImpl(this, session, state) }
-  private compactTrace<T>(items: T[], limit: number, head = Math.floor(limit / 2)): T[] { return compactTraceImpl(this, items, limit, head) }
-  private compactLearnerPrivateStateTrace(raw: unknown): Array<Record<string, unknown>> { return compactLearnerPrivateStateTraceImpl(this, raw) }
+  private visibleHistory(state: StageResults): VisibleMessage[] { return visibleHistoryImpl(this as unknown as BlackboxRunnerHost, state) }
+  private visibleLessonHistory(state: StageResults): VisibleMessage[] { return visibleLessonHistoryImpl(this as unknown as BlackboxRunnerHost, state) }
+  private latestRefereeReport(state: StageResults) { return latestRefereeReportImpl(this as unknown as BlackboxRunnerHost, state) }
+  private latestActorAuditReport(state: StageResults) { return latestActorAuditReportImpl(this as unknown as BlackboxRunnerHost, state) }
+  private teachingSessionIds(state: StageResults): string[] { return teachingSessionIdsImpl(this as unknown as BlackboxRunnerHost, state) }
+  private async assertSyntheticUserBinding(session: VirtualSessionRow) { return assertSyntheticUserBindingImpl(this as unknown as BlackboxRunnerHost, session) }
+  private displayPlatformMetrics(metrics: { lss: number; ktl: number; lf: number; lsb: number }) { return displayPlatformMetricsImpl(this as unknown as BlackboxRunnerHost, metrics) }
+  private actorStateTimeline(state: StageResults) { return actorStateTimelineImpl(this as unknown as BlackboxRunnerHost, state) }
+  private displayActorMetric(value: unknown): number | null { return displayActorMetricImpl(this as unknown as BlackboxRunnerHost, value) }
+  private timelineText(value: unknown, limit: number): string | null { return timelineTextImpl(this as unknown as BlackboxRunnerHost, value, limit) }
+  private async buildRefereeInput(session: VirtualSessionRow, state: StageResults): Promise<VirtualLearnerRefereeInput> { return buildRefereeInputImpl(this as unknown as BlackboxRunnerHost, session, state) }
+  private async buildRefereeStoryMeta(session: VirtualSessionRow, state: StageResults): Promise<RefereeStoryMeta | null> { return buildRefereeStoryMetaImpl(this as unknown as BlackboxRunnerHost, session, state) }
+  private async buildRefereeMetricCompleteness(session: VirtualSessionRow, state: StageResults): Promise<RefereeMetricCompleteness> { return buildRefereeMetricCompletenessImpl(this as unknown as BlackboxRunnerHost, session, state) }
+  private async buildActorAuditInput(session: VirtualSessionRow, state: StageResults): Promise<VirtualLearnerActorAuditInput> { return buildActorAuditInputImpl(this as unknown as BlackboxRunnerHost, session, state) }
+  private buildSharedAuditTrace(session: VirtualSessionRow, state: StageResults) { return buildSharedAuditTraceImpl(this as unknown as BlackboxRunnerHost, session, state) }
+  private compactTrace<T>(items: T[], limit: number, head = Math.floor(limit / 2)): T[] { return compactTraceImpl(this as unknown as BlackboxRunnerHost, items, limit, head) }
+  private compactLearnerPrivateStateTrace(raw: unknown): Array<Record<string, unknown>> { return compactLearnerPrivateStateTraceImpl(this as unknown as BlackboxRunnerHost, raw) }
   private async resolveEvaluatorFingerprintMeta(
     userId: string,
     agentId: string,
@@ -2346,13 +2347,13 @@ export class BlackboxVirtualLearnerRunner {
     fallbackPrompt: string,
     fallbackTemperature: number,
     fallbackMaxTokens: number
-  ) { return resolveEvaluatorFingerprintMetaImpl(this, userId, agentId, definition, fallbackPrompt, fallbackTemperature, fallbackMaxTokens) }
-  private experimentFingerprintMeta(state: StageResults) { return experimentFingerprintMetaImpl(this, state) }
-  private reportFingerprint(input: unknown, evaluator: Record<string, unknown>) { return reportFingerprintImpl(this, input, evaluator) }
-  private valueFingerprint(value: unknown) { return valueFingerprintImpl(this, value) }
-  private sanitizeObservation(value: unknown): LearnerObservation { return sanitizeObservationImpl(this, value) }
-  private sanitizeDiagnostic(value: unknown): Record<string, unknown> | null { return sanitizeDiagnosticImpl(this, value) }
-  private sanitizeAuditValue(value: unknown, depth: number): unknown { return sanitizeAuditValueImpl(this, value, depth) }
+  ) { return resolveEvaluatorFingerprintMetaImpl(this as unknown as BlackboxRunnerHost, userId, agentId, definition, fallbackPrompt, fallbackTemperature, fallbackMaxTokens) }
+  private experimentFingerprintMeta(state: StageResults) { return experimentFingerprintMetaImpl(this as unknown as BlackboxRunnerHost, state) }
+  private reportFingerprint(input: unknown, evaluator: Record<string, unknown>) { return reportFingerprintImpl(this as unknown as BlackboxRunnerHost, input, evaluator) }
+  private valueFingerprint(value: unknown) { return valueFingerprintImpl(this as unknown as BlackboxRunnerHost, value) }
+  private sanitizeObservation(value: unknown): LearnerObservation { return sanitizeObservationImpl(this as unknown as BlackboxRunnerHost, value) }
+  private sanitizeDiagnostic(value: unknown): Record<string, unknown> | null { return sanitizeDiagnosticImpl(this as unknown as BlackboxRunnerHost, value) }
+  private sanitizeAuditValue(value: unknown, depth: number): unknown { return sanitizeAuditValueImpl(this as unknown as BlackboxRunnerHost, value, depth) }
 
   private async persistPrivateState(
     session: VirtualSessionRow,
@@ -2399,34 +2400,34 @@ export class BlackboxVirtualLearnerRunner {
   }
 
 
-  private async getExperimentSnapshot(session: VirtualSessionRow, state: StageResults): Promise<ExperimentSnapshot> { return getExperimentSnapshotImpl(this, session, state) }
-  private async captureCurrentExperimentSnapshot(session: VirtualSessionRow, state: StageResults): Promise<ExperimentSnapshot> { return captureCurrentExperimentSnapshotImpl(this, session, state) }
+  private async getExperimentSnapshot(session: VirtualSessionRow, state: StageResults): Promise<ExperimentSnapshot> { return getExperimentSnapshotImpl(this as unknown as BlackboxRunnerHost, session, state) }
+  private async captureCurrentExperimentSnapshot(session: VirtualSessionRow, state: StageResults): Promise<ExperimentSnapshot> { return captureCurrentExperimentSnapshotImpl(this as unknown as BlackboxRunnerHost, session, state) }
   private async captureSimulatorExperimentSnapshot(
     routingUserId: string | undefined,
     capturedAt: string,
     input: { actorProfile: Record<string, unknown>; story: Record<string, unknown> | null; frictionBudget: string; modelOverride?: string | null }
-  ): Promise<ExperimentSnapshot> { return captureSimulatorExperimentSnapshotImpl(this, routingUserId, capturedAt, input) }
-  private async resolveSimulatorPrompts() { return resolveSimulatorPromptsImpl(this) }
-  private sanitizeSimulatorRoute(route: ResolvedRoute, modelOverride?: string | null) { return sanitizeSimulatorRouteImpl(this, route, modelOverride) }
-  private replaySafeEndpoint(rawEndpoint: string) { return replaySafeEndpointImpl(this, rawEndpoint) }
+  ): Promise<ExperimentSnapshot> { return captureSimulatorExperimentSnapshotImpl(this as unknown as BlackboxRunnerHost, routingUserId, capturedAt, input) }
+  private async resolveSimulatorPrompts() { return resolveSimulatorPromptsImpl(this as unknown as BlackboxRunnerHost) }
+  private sanitizeSimulatorRoute(route: ResolvedRoute, modelOverride?: string | null) { return sanitizeSimulatorRouteImpl(this as unknown as BlackboxRunnerHost, route, modelOverride) }
+  private replaySafeEndpoint(rawEndpoint: string) { return replaySafeEndpointImpl(this as unknown as BlackboxRunnerHost, rawEndpoint) }
   private cloneExperimentSnapshot(snapshot: ExperimentSnapshot, capturedAt: string, input: {
     actorProfile: Record<string, unknown>
     story: Record<string, unknown> | null
     frictionBudget: string
-  }) { return cloneExperimentSnapshotImpl(this, snapshot, capturedAt, input) }
-  private assertReplayableExperimentSnapshot(snapshot: ExperimentSnapshot) { return assertReplayableExperimentSnapshotImpl(this, snapshot) }
-  private simulatorRuntime(snapshot: ExperimentSnapshot, stage: 'goal' | 'teaching') { return simulatorRuntimeImpl(this, snapshot, stage) }
-  private async executeSimulatorSkill(definition: SkillDefinition, input: Record<string, unknown>, snapshot: ExperimentSnapshot, stage: 'goal' | 'teaching'): Promise<SimulatorSkillOutput> { return executeSimulatorSkillImpl(this, definition, input, snapshot, stage) }
+  }) { return cloneExperimentSnapshotImpl(this as unknown as BlackboxRunnerHost, snapshot, capturedAt, input) }
+  private assertReplayableExperimentSnapshot(snapshot: ExperimentSnapshot) { return assertReplayableExperimentSnapshotImpl(this as unknown as BlackboxRunnerHost, snapshot) }
+  private simulatorRuntime(snapshot: ExperimentSnapshot, stage: 'goal' | 'teaching') { return simulatorRuntimeImpl(this as unknown as BlackboxRunnerHost, snapshot, stage) }
+  private async executeSimulatorSkill(definition: SkillDefinition, input: Record<string, unknown>, snapshot: ExperimentSnapshot, stage: 'goal' | 'teaching'): Promise<SimulatorSkillOutput> { return executeSimulatorSkillImpl(this as unknown as BlackboxRunnerHost, definition, input, snapshot, stage) }
   private async executeSimulatorSkillWithRetry(
     sessionId: string,
     definition: SkillDefinition,
     input: Record<string, unknown>,
     snapshot: ExperimentSnapshot,
     stage: 'goal' | 'teaching'
-  ): Promise<SimulatorSkillOutput> { return executeSimulatorSkillWithRetryImpl(this, sessionId, definition, input, snapshot, stage) }
-  private isRetryableSimulatorError(error: unknown): boolean { return isRetryableSimulatorErrorImpl(this, error) }
-  private isRecoverableExecutionFailure(error: unknown): boolean { return isRecoverableExecutionFailureImpl(this, error) }
-  private async markSimulatorDegraded(sessionId: string, stage: 'goal' | 'teaching', error: unknown) { return markSimulatorDegradedImpl(this, sessionId, stage, error) }
+  ): Promise<SimulatorSkillOutput> { return executeSimulatorSkillWithRetryImpl(this as unknown as BlackboxRunnerHost, sessionId, definition, input, snapshot, stage) }
+  private isRetryableSimulatorError(error: unknown): boolean { return isRetryableSimulatorErrorImpl(this as unknown as BlackboxRunnerHost, error) }
+  private isRecoverableExecutionFailure(error: unknown): boolean { return isRecoverableExecutionFailureImpl(this as unknown as BlackboxRunnerHost, error) }
+  private async markSimulatorDegraded(sessionId: string, stage: 'goal' | 'teaching', error: unknown) { return markSimulatorDegradedImpl(this as unknown as BlackboxRunnerHost, sessionId, stage, error) }
 
   private async getSession(sessionId: string) {
     const session = await prisma.virtual_sessions.findUnique({ where: { id: sessionId } })

@@ -215,7 +215,7 @@ const ANSWER_BEARING_MARK_RE = /(峰|最高|最低|谷底|顶不住|答案|交�
  * 只处理 cartesian-plot 的 marks：曲线与数据点保留，学生仍要自己读图；
  * 峰位/最高/落点这类 marks 等于把答案印在题干下方，检查点会退化成送分题。
  */
-export function scrubAnswerBearingFigure<T extends { kind?: string; spec?: any } | null | undefined>(
+export function scrubAnswerBearingFigure<T extends { kind?: string; spec?: Record<string, unknown> } | null | undefined>(
   figure: T,
   hasCheckpoint: boolean,
 ): T {
@@ -223,7 +223,10 @@ export function scrubAnswerBearingFigure<T extends { kind?: string; spec?: any }
   const spec = figure.spec && typeof figure.spec === 'object' ? figure.spec : null;
   const marks = Array.isArray(spec?.marks) ? spec.marks : null;
   if (!marks) return figure;
-  const kept = marks.filter((mark: any) => !ANSWER_BEARING_MARK_RE.test(String(mark?.label ?? '')));
+  const kept = marks.filter((mark: unknown) => {
+    const label = mark && typeof mark === 'object' ? (mark as Record<string, unknown>).label : '';
+    return !ANSWER_BEARING_MARK_RE.test(String(label ?? ''));
+  });
   if (kept.length === marks.length) return figure;
   return { ...figure, spec: { ...spec, marks: kept } } as T;
 }

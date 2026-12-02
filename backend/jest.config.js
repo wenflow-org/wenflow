@@ -9,7 +9,9 @@ module.exports = {
   roots: ['<rootDir>/src'],
   testMatch: ['**/__tests__/**/*.test.ts'],
   transform: {
-    '^.+\\.tsx?$': 'ts-jest'
+    '^.+\\.tsx?$': process.env.JEST_FAST_TRANSFORM === '1'
+      ? ['ts-jest', { isolatedModules: true, diagnostics: false }]
+      : 'ts-jest'
   },
   collectCoverageFrom: [
     'src/**/*.ts',

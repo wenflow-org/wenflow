@@ -370,6 +370,10 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
       ...Array.from({ length: 12 }, (_, i) => ({ userId: 'real1', resolvedModel: 'm1', totalTokens: 25000, startedAt: now, id: `lr-${i}` })),
       ...Array.from({ length: 12 }, (_, i) => ({ userId: 'virt1', resolvedModel: 'm1', totalTokens: 75000, startedAt: now, id: `lv-${i}` })),
     ]);
+    mockPrisma.llm_execution_attempts.groupBy.mockResolvedValue([
+      { userId: 'real1', resolvedModel: 'm1', _count: { _all: 12 }, _sum: { totalTokens: 300000 } },
+      { userId: 'virt1', resolvedModel: 'm1', _count: { _all: 12 }, _sum: { totalTokens: 900000 } },
+    ]);
 
     const handler = getRouteHandler('/overview/stats', 'get');
     const res = createResponse();
@@ -391,7 +395,8 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
     )?.[0].where;
     expect(agentScanWhere.calledAt).toBeDefined();
     expect(agentScanWhere.userId).toBeUndefined();
-    const llmScan = mockPrisma.llm_execution_attempts.findMany.mock.calls[0]?.[0];
+    const llmScan = mockPrisma.llm_execution_attempts.groupBy.mock.calls[0]?.[0]
+      ?? mockPrisma.llm_execution_attempts.findMany.mock.calls[0]?.[0];
     expect(llmScan.where.startedAt).toBeDefined();
     expect(llmScan.where.userId).toBeUndefined();
 

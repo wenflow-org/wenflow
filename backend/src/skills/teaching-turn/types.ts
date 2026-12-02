@@ -205,7 +205,7 @@ export interface TeachingTurnInput {
       triggerTokens: number;
       recap: string | null;
     };
-    pathBackgroundContext?: Record<string, any>;
+    pathBackgroundContext?: Record<string, unknown>;
     learningSignal?: string | null;
     lastLessonRecap?: {
       sourceTopic?: string | null;
@@ -349,7 +349,7 @@ export interface TeachingTurnInput {
   };
   controls?: {
     mode?: 'tutor' | 'peer' | 'debate';
-    teachingControlContext?: Record<string, any>;
+    teachingControlContext?: Record<string, unknown>;
     /**
      * 课堂前置决策信号（TEACHING_PRECHECK_DECISION=1 时由编排层注入；缺省不出现）：
      * 供 `〔when:controls.precheck.*〕` 当轮裁剪条件规则。它是辅助传感器，不是最终裁决；
@@ -385,10 +385,10 @@ export interface TeachingTurnInput {
       correctAnswer?: string | null;
     };
   };
-  classroomContext?: Record<string, any>;
-  classroomEventContext?: Record<string, any>;
+  classroomContext?: Record<string, unknown>;
+  classroomEventContext?: Record<string, unknown>;
   /** 双引擎试点（内部透传）：第一段 analysis-only 的产出，注入第二段作为约束 */
-  _analysisStage?: Record<string, any> | null;
+  _analysisStage?: Record<string, unknown> | null;
   /**
    * 教学配图时机信号（**代码裁决**后显式送进来的，见 `teaching-visual.service.ts#buildVisualOpportunity`）。
    *
