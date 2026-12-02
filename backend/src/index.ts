@@ -8,6 +8,7 @@
 import type { Server } from 'http';
 import prisma from './config/database';
 import systemPrisma from './config/system-database';
+import telemetryPrisma, { isTelemetryDatabaseSplit } from './config/telemetry-database';
 import { logger } from './utils/logger';
 import { isBenignConnectionError } from './utils/connection-errors';
 import { ReadinessService } from './services/readiness.service';
@@ -162,7 +163,7 @@ export async function shutdown(signal: string) {
     backgroundTaskTracker,
     outbox: handles.outboxWorker,
     gateway: handles.gateway,
-    databases: [systemPrisma, prisma]
+    databases: isTelemetryDatabaseSplit() ? [systemPrisma, telemetryPrisma, prisma] : [systemPrisma, prisma]
   }, shutdownDeadlineMs);
   handles.instanceLock?.release();
   handles.instanceLock = null;

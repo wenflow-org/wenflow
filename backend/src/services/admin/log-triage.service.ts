@@ -16,7 +16,7 @@
  *   state 只喂生产日志行字段，**不喂 errorCategory/success**（那是考题答案）；
  * - 触发：管理端日志/总览路由访问即暖（内部节流）+ POST /agents/logs/triage 手动补跑。
  */
-import prisma from '../../config/database';
+import telemetryPrisma from '../../config/telemetry-database';
 import { logger } from '../../utils/logger';
 import { decide } from '../decision';
 import { getInfraModelConfigSync } from '../embedding/infra-config.service';
@@ -99,7 +99,7 @@ export interface TriageDeps {
   /** 决策调用注入（测试用）；缺省走 services/decision（custom provider → jev） */
   decideImpl?: typeof decide;
   /** DB 注入（测试用） */
-  db?: typeof prisma;
+  db?: typeof telemetryPrisma;
 }
 
 let lastAutoTriggerAt = 0;
@@ -132,7 +132,7 @@ export async function triageUnclassifiedFailures(
   if (process.env.LOG_TRIAGE_DISABLED === '1') {
     return { ...outcome, skipped: true, reason: 'LOG_TRIAGE_DISABLED=1' };
   }
-  const db = deps.db ?? prisma;
+  const db = deps.db ?? telemetryPrisma;
   const decideImpl = deps.decideImpl ?? decide;
   // 注入 decideImpl 的调用方（测试 / 离线脚本）自行保证 provider；生产路径只认新平台能力。
   if (!deps.decideImpl && !isTriageDecisionReady()) {

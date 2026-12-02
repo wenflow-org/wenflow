@@ -1,4 +1,4 @@
-import prisma from '../../config/database';
+import telemetryPrisma from '../../config/telemetry-database';
 import systemPrisma from '../../config/system-database';
 import { getAgentCatalog } from '../agent-catalog.service';
 import { listAgentManifest, getCanonicalAgentId } from '../agent-manifest.service';
@@ -87,12 +87,12 @@ export async function collectManifestDiagnostics(): Promise<unknown> {
         updatedAt: true
       }
     }),
-    prisma.agent_call_logs.groupBy({
+    telemetryPrisma.agent_call_logs.groupBy({
       by: ['agentId'],
       _count: { _all: true }
     }),
     getAgentCatalog(),
-    prisma.agent_call_logs.findMany({
+    telemetryPrisma.agent_call_logs.findMany({
       where: { output: { not: null } },
       orderBy: { calledAt: 'desc' },
       take: 500,

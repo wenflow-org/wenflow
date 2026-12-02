@@ -1,4 +1,5 @@
 import prisma from '../../config/database';
+import telemetryPrisma from '../../config/telemetry-database';
 import type { Prisma } from '@prisma/client';
 import { INSTANCE_SESSION_WHERE } from './instance-scope';
 
@@ -258,7 +259,7 @@ export async function countTodayVirtualAgentCalls(): Promise<number> {
   today.setHours(0, 0, 0, 0);
   const tomorrow = new Date(today);
   tomorrow.setDate(tomorrow.getDate() + 1);
-  return prisma.agent_call_logs.count({
+  return telemetryPrisma.agent_call_logs.count({
     where: {
       calledAt: { gte: today, lt: tomorrow },
       userId: { in: virtualIds },

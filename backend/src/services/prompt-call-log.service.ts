@@ -1,7 +1,7 @@
-import prisma from '../config/database';
+import telemetryPrisma from '../config/telemetry-database';
 
 /**
- * Prompt 调用日志查询（主库 `prompt_call_logs`）。
+ * Prompt 调用日志查询（遥测库 `prompt_call_logs`）。
  *
  * 供管理端 runtime-definitions 的只读列表消费；此处只负责按筛选条件取数，
  * 大文本列裁剪与响应整形仍由路由层完成（行为不变）。
@@ -19,7 +19,7 @@ export interface PromptCallLogFilter {
 }
 
 export function listPromptCallLogs(filter: PromptCallLogFilter) {
-  return prisma.prompt_call_logs.findMany({
+  return telemetryPrisma.prompt_call_logs.findMany({
     where: {
       ...(filter.agentId ? { agentId: filter.agentId } : {}),
       ...(filter.pathId ? { pathId: filter.pathId } : {}),

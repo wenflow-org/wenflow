@@ -1,4 +1,5 @@
 import prisma from '../../config/database';
+import telemetryPrisma from '../../config/telemetry-database';
 import type { Prisma } from '@prisma/client';
 
 /**
@@ -32,7 +33,7 @@ export function createUserAgentConfig(args: { data: Prisma.user_agent_configsCre
 
 /** 该用户对指定 Agent 的最近调用日志（limit 已在路由层钳制） */
 export function listUserAgentCallLogs(userId: string, agentId: string, limit: number) {
-  return prisma.agent_call_logs.findMany({
+  return telemetryPrisma.agent_call_logs.findMany({
     where: {
       userId,
       agentId

@@ -2,11 +2,12 @@
  * 运营可观测读写（管理端路由的数据库边界，2026-10-22 架构审计）。
  */
 import prisma from '../../config/database';
+import telemetryPrisma from '../../config/telemetry-database';
 import { ACTIVE_SESSION_STALE_MINUTES, BATCH_HEARTBEAT_STALE_MINUTES } from './throughput';
 
 export async function loadThroughputSnapshot(since: Date, now: Date) {
   return Promise.all([
-    prisma.llm_execution_attempts.findMany({
+    telemetryPrisma.llm_execution_attempts.findMany({
       where: { startedAt: { gte: since } },
       select: { startedAt: true, success: true, errorCategory: true },
     }),

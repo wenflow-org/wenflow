@@ -65,7 +65,7 @@ import {
 } from './prompt-manifest/generate-agent-snapshots';
 import { ensureCoreAgentPrompts } from './prompt-manifest/seed-core-agent-prompts';
 import systemPrisma from '../config/system-database';
-import prisma from '../config/database';
+import telemetryPrisma from '../config/telemetry-database';
 import {
   loadOrchestrationFiles,
   type OrchestrationStage,
@@ -802,7 +802,7 @@ export function createHealthCenterDbAdapter(): HealthCenterDbAdapter {
   return Object.assign(
     Object.create(systemPrisma),
     systemPrisma,
-    { prompt_call_logs: prisma.prompt_call_logs },
+    { prompt_call_logs: telemetryPrisma.prompt_call_logs },
   ) as unknown as HealthCenterDbAdapter;
 }
 

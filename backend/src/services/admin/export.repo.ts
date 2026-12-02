@@ -1,4 +1,5 @@
 import prisma from '../../config/database';
+import telemetryPrisma from '../../config/telemetry-database';
 import type { Prisma } from '@prisma/client';
 
 /**
@@ -19,7 +20,7 @@ export function listExportUsers(where: Prisma.usersWhereInput, take: number) {
 }
 
 export function listExportAgentLogs(limit: number) {
-  return prisma.agent_call_logs.findMany({
+  return telemetryPrisma.agent_call_logs.findMany({
     orderBy: { calledAt: 'desc' },
     take: limit,
     select: {

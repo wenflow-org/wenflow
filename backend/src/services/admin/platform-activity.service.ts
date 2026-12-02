@@ -1,4 +1,5 @@
 import prisma from '../../config/database';
+import telemetryPrisma from '../../config/telemetry-database';
 import { buildRealUserWhere } from '../../utils/test-account';
 import { classifyFailureCategory } from './failure-classification';
 
@@ -81,7 +82,7 @@ export async function getPlatformActivityFeed(params: {
         },
       },
     }),
-    prisma.agent_call_logs.findMany({
+    telemetryPrisma.agent_call_logs.findMany({
       take: 10,
       where: {
         calledAt: { gte: activityWindowStart, lte: activityWindowEnd },

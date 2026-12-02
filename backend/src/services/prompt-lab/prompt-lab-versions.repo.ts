@@ -1,5 +1,5 @@
 import systemPrisma from '../../config/system-database';
-import prismaMain from '../../config/database';
+import telemetryPrisma from '../../config/telemetry-database';
 import type { SystemTransactionClient } from '../../utils/with-transaction';
 
 
@@ -165,7 +165,7 @@ export async function variantCallMetrics(agentId: string, skillId: string, since
   const map: Record<string, { calls: number; successRate: number | null; avgDurationMs: number | null }> = {};
   try {
     const rows: Array<{ v: number | null; n: bigint | number; ok: bigint | number; dur: number | null }> =
-      await prismaMain.$queryRawUnsafe(
+      await telemetryPrisma.$queryRawUnsafe(
         `SELECT systemPromptVersion AS v, COUNT(*) AS n,
                 SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) AS ok,
                 AVG(durationMs) AS dur
@@ -200,7 +200,7 @@ export async function variantCallMetricSince(
 ) {
   try {
     const rows: Array<{ n: bigint | number; ok: bigint | number; dur: number | null }> =
-      await prismaMain.$queryRawUnsafe(
+      await telemetryPrisma.$queryRawUnsafe(
         `SELECT COUNT(*) AS n,
                 SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) AS ok,
                 AVG(durationMs) AS dur

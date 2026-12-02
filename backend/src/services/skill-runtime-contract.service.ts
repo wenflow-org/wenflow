@@ -1,4 +1,4 @@
-import prisma from '../config/database';
+import telemetryPrisma from '../config/telemetry-database';
 import systemPrisma from '../config/system-database';
 import { Prisma } from '@prisma/client';
 import { getAPIGateway } from '../gateway/api-gateway';
@@ -161,7 +161,7 @@ async function hasNonPrefixedMetadataSkillId(): Promise<boolean> {
   if (metadataSkillIdSniff && Date.now() - metadataSkillIdSniff.checkedAt < METADATA_SKILL_ID_SNIFF_TTL_MS) {
     return metadataSkillIdSniff.present;
   }
-  const rows = await prisma.$queryRaw<Array<{ one: number }>>`
+  const rows = await telemetryPrisma.$queryRaw<Array<{ one: number }>>`
     SELECT 1 AS "one"
     FROM "agent_call_logs"
     WHERE ("executionLayer" IS NULL OR "executionLayer" != 'api-gateway')
@@ -200,7 +200,7 @@ async function resolveMetadataFallbackRows(
   since: Date | null
 ): Promise<Array<{ agentId: string; skillId: string | null; success: boolean | number; durationMs: number | null; calledAt: Date | string | number | bigint | null }>> {
   if (!(await hasNonPrefixedMetadataSkillId())) return [];
-  return prisma.$queryRaw<Array<{ agentId: string; skillId: string | null; success: boolean | number; durationMs: number | null; calledAt: Date | string | number | bigint | null }>>`
+  return telemetryPrisma.$queryRaw<Array<{ agentId: string; skillId: string | null; success: boolean | number; durationMs: number | null; calledAt: Date | string | number | bigint | null }>>`
     SELECT "agentId",
            CASE WHEN "metadata" IS NOT NULL AND json_valid("metadata")
                 THEN json_extract("metadata", '$.skillId') END AS "skillId",
@@ -287,20 +287,20 @@ export async function getUnifiedSkillStats(
   if (since) promptWhere.createdAt = { gte: since };
 
   const [promptGroups, promptSuccessGroups, prefixedGroups, metadataFallbackRows] = await Promise.all([
-    prisma.prompt_call_logs.groupBy({
+    telemetryPrisma.prompt_call_logs.groupBy({
       by: ['agentId'],
       where: promptWhere,
       _count: { _all: true },
       _avg: { durationMs: true },
       _max: { createdAt: true },
     }),
-    prisma.prompt_call_logs.groupBy({
+    telemetryPrisma.prompt_call_logs.groupBy({
       by: ['agentId', 'success'],
       where: promptWhere,
       _count: { _all: true },
     }),
     /* ① 前缀行聚合：agentId IN（skill:xxx…）精确命中，走 agentId 索引，不读 metadata 大列 */
-    prisma.$queryRaw<Array<{ agentId: string; success: number | boolean; n: number | bigint; durSum: number | bigint | null; lastAt: Date | string | number | bigint | null }>>`
+    telemetryPrisma.$queryRaw<Array<{ agentId: string; success: number | boolean; n: number | bigint; durSum: number | bigint | null; lastAt: Date | string | number | bigint | null }>>`
       SELECT "agentId",
              "success",
              COUNT(*) AS "n",
@@ -508,7 +508,7 @@ export async function getSkillSampleInput(skillId: string): Promise<SkillSampleI
   const agentIds = [`skill:${short}`, short];
   const declared = declaredInputNames(short);
   try {
-    const rows = await prisma.prompt_call_logs.findMany({
+    const rows = await telemetryPrisma.prompt_call_logs.findMany({
       // 只取成功调用；userPayload 在 schema 里是必填 String，不需要（也不能）再写 { not: null } ——
       // Prisma 对必填字段的 not 过滤会直接抛错，曾被外层 catch 静默吞成「无示例」。
       where: { agentId: { in: agentIds }, success: true },

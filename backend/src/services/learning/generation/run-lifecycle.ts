@@ -8,6 +8,7 @@
  * replan 域复用；行为与拆分前 learning.service 同名私有方法逐一等价。
  */
 import prisma from '../../../config/database';
+import telemetryPrisma from '../../../config/telemetry-database';
 import { logger } from '../../../utils/logger';
 import { withTransaction } from '../../../utils/with-transaction';
 import {
@@ -332,7 +333,7 @@ export async function updatePathGenerationStatus(
 
 export async function recordPathGenerationStageLog(payload: PathGenerationLogPayload): Promise<void> {
   try {
-    await prisma.agent_call_logs.create({
+    await telemetryPrisma.agent_call_logs.create({
       data: {
         id: `acl_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
         agentId: 'path-agent',
