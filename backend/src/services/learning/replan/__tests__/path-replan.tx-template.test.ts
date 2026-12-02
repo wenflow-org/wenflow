@@ -13,10 +13,16 @@ import * as path from 'node:path';
 
 // 本文件位于 backend/src/services/learning/replan/__tests__/ → 仓库根上溯 6 层
 const REPO_ROOT = path.resolve(__dirname, '../../../../../..');
-const SOURCE = fs.readFileSync(
-  path.join(REPO_ROOT, 'backend/src/services/learning/replan/path-replan.service.ts'),
-  'utf8',
-);
+const SOURCE =
+  fs.readFileSync(
+    path.join(REPO_ROOT, 'backend/src/services/learning/replan/path-replan.service.ts'),
+    'utf8',
+  ) +
+  '\n' +
+  fs.readFileSync(
+    path.join(REPO_ROOT, 'backend/src/services/learning/replan/path-replan.redesign.ts'),
+    'utf8',
+  );
 
 describe('多阶段重排事务内模板基准', () => {
   it('每次都从事务内读到的 txCurrentTemplate 出发，而不是循环外 parsedTemplate', () => {
