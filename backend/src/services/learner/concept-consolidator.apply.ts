@@ -1,0 +1,592 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { createHash } from 'crypto';
+import prisma from '../../config/database';
+import { logger } from '../../utils/logger';
+import { runBackgroundTask } from '../background-task-tracker.service';
+import { executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
+import { normalizeConceptKey } from '../memory/memory-trace.service';
+import { conceptRegistryService } from './concept-registry.service';
+import {
+  ALIAS_RECORD_EVIDENCE_KEY,
+  ALIAS_RECORD_EVIDENCE_TYPE,
+  buildAliasMergeId,
+  buildMergeId,
+  CONSOLIDATION_AUDIT_KEY_PREFIX,
+  CONSOLIDATION_AUDIT_PROJECTION_SCOPE,
+  consolidationAuditKey,
+  KEY_DROP_EVIDENCE_TYPE,
+  KEY_MERGE_EVIDENCE_TYPE,
+  MAX_ALIAS_ROLLBACK_ROWS,
+  MAX_AUDIT_PROPOSALS,
+  MAX_CANDIDATES,
+  MERGE_RECORD_EVIDENCE_KEY,
+  MERGE_RECORD_EVIDENCE_TYPE,
+  parseMergeRecord,
+  THROTTLE_HOURS,
+  type AppliedConceptAliasMerge,
+  type AppliedConceptMerge,
+  type AppliedKeyDrop,
+  type ConceptCandidate,
+  type ConceptConsolidationAudit,
+  type ConceptMergeProposal,
+  type RejectedConsolidationItem,
+} from './concept-consolidator.types';
+import {
+  buildKeyMergeFields,
+  candidateFingerprint,
+  classifyProposals,
+  conceptFormKey,
+  findSameFormGroups,
+  maxDateOf,
+  mergeBeliefEntries,
+  minDateOf,
+  MISCONCEPTION_STATUS_RANK,
+  pickDeterministicWinner,
+  planMerge,
+  validateConsolidation,
+  type ProposalTrack,
+  type TraceRow,
+} from './concept-consolidator.rules';
+
+
+export interface ConsolidationTx {
+  findTraces: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
+  updateTrace: (args: Record<string, unknown>) => Promise<unknown>;
+  deleteTraces: (args: Record<string, unknown>) => Promise<unknown>;
+  findEvidence: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
+  updateEvidence: (args: Record<string, unknown>) => Promise<unknown>;
+  findMisconceptionRows: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
+  updateMisconceptionMany: (args: Record<string, unknown>) => Promise<unknown>;
+  deleteMisconceptionRows: (args: Record<string, unknown>) => Promise<unknown>;
+  /** scope='beliefs' 的信念投影（payload.beliefs 按概念键分条） */
+  findBeliefProjections: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
+  writeProjection: (args: Record<string, unknown>) => Promise<unknown>;
+  readAudit: (projectionKey: string) => Promise<{ payload: string } | null>;
+  writeAudit: (args: Record<string, unknown>) => Promise<unknown>;
+  /** 幂等凭据：先查（重放检测）后 create（@@unique([eventId, evidenceKey]) 兜并发） */
+  findEvidenceCredential: (args: Record<string, unknown>) => Promise<Record<string, any> | null>;
+  createEvidence: (args: Record<string, unknown>) => Promise<unknown>;
+}
+
+export type RunTransaction = <T>(work: (tx: ConsolidationTx) => Promise<T>) => Promise<T>;
+
+/** 把 prisma 交互式事务 client 绑定成 ConsolidationTx（缺省实现） */
+function consolidationTxFrom(client: any): ConsolidationTx {
+  return {
+    findTraces: (args) => client.memory_traces.findMany(args),
+    updateTrace: (args) => client.memory_traces.update(args),
+    deleteTraces: (args) => client.memory_traces.deleteMany(args),
+    findEvidence: (args) => client.learner_evidence.findMany(args),
+    updateEvidence: (args) => client.learner_evidence.update(args),
+    findMisconceptionRows: (args) => client.misconception_ledger.findMany(args),
+    updateMisconceptionMany: (args) => client.misconception_ledger.updateMany(args),
+    deleteMisconceptionRows: (args) => client.misconception_ledger.deleteMany(args),
+    findBeliefProjections: (args) => client.learner_projections.findMany(args),
+    writeProjection: (args) => client.learner_projections.upsert(args),
+    readAudit: (projectionKey) => client.learner_projections.findUnique({ where: { projectionKey }, select: { payload: true } }),
+    writeAudit: (args) => client.learner_projections.upsert(args),
+    findEvidenceCredential: (args) => client.learner_evidence.findFirst(args),
+    createEvidence: (args) => client.learner_evidence.create(args),
+  };
+}
+
+import { ConceptConsolidatorService } from './ConceptConsolidatorService';
+
+export async function applyKeyMergeImpl(this: any, 
+    userId: string,
+    fromKeyRaw: string,
+    toKeyRaw: string,
+    options: { source?: string } = {},
+  ): Promise<{ status: 'applied' | 'already_applied' | 'no_rows' | 'from_key_absent' | 'invalid' | 'error'; applied: boolean; mergeId?: string; error?: string }> {
+    const fromKey = String(fromKeyRaw || '').trim();
+    const toKey = String(toKeyRaw || '').trim();
+    if (!fromKey || !toKey || fromKey === toKey) {
+      return { status: 'invalid', applied: false };
+    }
+    const eventId = ConceptConsolidatorService.keyMergeEventId(userId, fromKey, toKey);
+    try {
+      const result = await this.txRunner()(async (tx: ConsolidationTx) => {
+        // ① 执行前快照：memory_traces 双行整行（回滚凭据），随后迁移
+        const rows = await tx.findTraces({ where: { userId, conceptKey: { in: [fromKey, toKey] } } });
+        const fromRow = rows.find((row: TraceRow) => String(row.conceptKey) === fromKey);
+        const toRow = rows.find((row: TraceRow) => String(row.conceptKey) === toKey);
+
+        // ② 重放检测（幂等闸）：同一对已有**仍生效**（未 rolledBackAt）的凭据且 fromKey 行已不在
+        //    → 直接返回已执行（忠实重放：合并后 fromKey 行必然已并掉）。
+        //    两类例外**允许重走迁移并覆写凭据**（否则回滚后重新 apply 被永久阻断、残余永久挡 LLM）：
+        //    a) 凭据已标记 rolledBackAt——回滚已把数据还原，残余真实存在，重新 apply 是正当出口；
+        //    b) 凭据仍在但 fromKey 行复现——数据在凭据之外被还原的失配态，放行自愈
+        //       （忠实重放绝不会带着 fromRow 走到迁移，幂等不受影响）。
+        const evidenceKey = `${MERGE_RECORD_EVIDENCE_KEY}:${toKey}`;
+        const existing = await tx.findEvidenceCredential({
+          where: { eventId_evidenceKey: { eventId, evidenceKey } },
+          select: { id: true, payload: true },
+        });
+        const existingRecord = existing?.payload ? parseMergeRecord(existing.payload) : null;
+        const credentialLive = !!existingRecord && !existingRecord.rolledBackAt;
+        if (existing && credentialLive && !fromRow) {
+          return { status: 'already_applied' as const, applied: false, mergeId: existingRecord!.mergeId };
+        }
+        if (!fromRow && !toRow) return { status: 'no_rows' as const, applied: false };
+
+        const appliedAt = new Date().toISOString();
+        let winnerId = '';
+        let winnerBefore: TraceRow | null = null;
+        let deletedRows: TraceRow[] = [];
+        let mergedFields: TraceRow = {};
+
+        if (fromRow && toRow) {
+          mergedFields = buildKeyMergeFields(fromRow, toRow, toKey);
+          winnerId = String(toRow.id);
+          winnerBefore = { ...toRow };
+          deletedRows = [{ ...fromRow }];
+          await tx.updateTrace({ where: { id: winnerId }, data: mergedFields });
+          await tx.deleteTraces({ where: { id: { in: [String(fromRow.id)] } } });
+        } else if (fromRow) {
+          // 仅 fromKey 有行：原行改名（不删行，保留该行全部历史）
+          mergedFields = { conceptKey: toKey };
+          winnerId = String(fromRow.id);
+          winnerBefore = { ...fromRow };
+          await tx.updateTrace({ where: { id: winnerId }, data: mergedFields });
+        } else {
+          // 仅 toKey 有行：fromKey 行此前已被并掉，无事可迁移（不留凭据）
+          return { status: 'from_key_absent' as const, applied: false };
+        }
+
+        // ③ 证据改指（learner_evidence 的 review:result: family——唯一含概念键的 evidenceKey 族）：
+        //    保留双方、不删任何证据行；同 eventId 已有 toKey 行 → 该行跳过（唯一约束，toKey 行已代表该事件）
+        const touchedEvidence: Array<{ id: string; previousEvidenceKey: string; previousPayload: string | null }> = [];
+        const evidenceFrom = await tx.findEvidence({
+          where: { userId, evidenceKey: `review:result:${fromKey}` },
+          select: { id: true, eventId: true, evidenceKey: true, payload: true },
+        });
+        if (evidenceFrom.length > 0) {
+          const targetRows = await tx.findEvidence({
+            where: { userId, evidenceKey: `review:result:${toKey}` },
+            select: { eventId: true },
+          });
+          const takenEvents = new Set(targetRows.map((row: Record<string, any>) => String(row.eventId)));
+          for (const row of evidenceFrom) {
+            if (takenEvents.has(String(row.eventId))) continue;
+            // 先快照后写入：回滚凭据必须记录改指**前**的 evidenceKey/payload
+            const previousEvidenceKey = String(row.evidenceKey);
+            const previousPayload: string | null = (row.payload as string | null) ?? null;
+            let nextPayload: string | null = previousPayload;
+            try {
+              const parsedPayload = JSON.parse(String(row.payload ?? '{}'));
+              if (parsedPayload && typeof parsedPayload === 'object' && parsedPayload.conceptKey === fromKey) {
+                parsedPayload.conceptKey = toKey;
+                nextPayload = JSON.stringify(parsedPayload);
+              }
+            } catch {
+              // payload 不可解析：只归 evidenceKey，payload 原样保留
+            }
+            touchedEvidence.push({ id: String(row.id), previousEvidenceKey, previousPayload });
+            await tx.updateEvidence({
+              where: { id: String(row.id) },
+              data: { evidenceKey: `review:result:${toKey}`, ...(nextPayload !== null ? { payload: nextPayload } : {}) },
+            });
+          }
+        }
+
+        // ④ 误解台账：无冲突行改指（conceptId 显式落到目标行的 canonical，缺则置 null 待重解析）；
+        //    同 hypothesisHash 冲突行并入目标行（次数累加/边界时间/更重状态/更高置信）后删除
+        const toConceptId = ((toRow?.conceptId ?? fromRow?.conceptId) as string | null | undefined) ?? null;
+        const fromMisconceptions = await tx.findMisconceptionRows({ where: { userId, conceptKey: fromKey } });
+        const toMisconceptions = await tx.findMisconceptionRows({ where: { userId, conceptKey: toKey } });
+        const toByHash = new Map(toMisconceptions.map((row: Record<string, any>) => [String(row.hypothesisHash), row]));
+        const misconceptionMerges: Array<{ targetId: string; fromRowId: string; previous: Record<string, unknown>; deletedRow: TraceRow }> = [];
+        const directRepointIds: string[] = [];
+        for (const row of fromMisconceptions) {
+          const target = toByHash.get(String(row.hypothesisHash));
+          if (!target) {
+            directRepointIds.push(String(row.id));
+            continue;
+          }
+          // 先快照后写入：回滚凭据必须记录并入**前**的目标行字段与被删行整行
+          const previous = {
+            occurrenceCount: target.occurrenceCount,
+            firstSeenAt: target.firstSeenAt,
+            lastSeenAt: target.lastSeenAt,
+            status: target.status,
+            confidence: target.confidence,
+          };
+          const deletedRow: TraceRow = { ...row };
+          await tx.updateMisconceptionMany({
+            where: { id: String(target.id) },
+            data: {
+              occurrenceCount: { increment: Number(row.occurrenceCount || 0) },
+              firstSeenAt: minDateOf([row.firstSeenAt, target.firstSeenAt]) ?? target.firstSeenAt,
+              lastSeenAt: maxDateOf([row.lastSeenAt, target.lastSeenAt]) ?? target.lastSeenAt,
+              status: (MISCONCEPTION_STATUS_RANK[String(row.status)] ?? 0) > (MISCONCEPTION_STATUS_RANK[String(target.status)] ?? 0)
+                ? row.status
+                : target.status,
+              confidence: Math.max(Number(row.confidence || 0), Number(target.confidence || 0)),
+            },
+          });
+          await tx.deleteMisconceptionRows({ where: { id: String(row.id) } });
+          misconceptionMerges.push({
+            targetId: String(target.id),
+            fromRowId: String(row.id),
+            previous,
+            deletedRow,
+          });
+        }
+        if (directRepointIds.length > 0) {
+          await tx.updateMisconceptionMany({
+            where: { id: { in: directRepointIds } },
+            data: { conceptKey: toKey, conceptId: toConceptId },
+          });
+        }
+
+        // ⑤ 信念投影（scope='beliefs'）：beliefs[fromKey] 并入 beliefs[toKey]（观测数加权）后移除 fromKey 条目
+        const beliefEdits: Array<{ projectionKey: string; previousRow: Record<string, unknown> }> = [];
+        const beliefRows = await tx.findBeliefProjections({ where: { userId, scope: 'beliefs' } });
+        for (const row of beliefRows) {
+          let payload: any;
+          try { payload = JSON.parse(String(row.payload || '{}')); } catch { continue; }
+          const beliefs = payload?.beliefs;
+          if (!beliefs || typeof beliefs !== 'object' || !beliefs[fromKey]) continue;
+          beliefEdits.push({ projectionKey: String(row.projectionKey), previousRow: { ...row } });
+          const fromEntry = beliefs[fromKey];
+          beliefs[toKey] = beliefs[toKey] ? mergeBeliefEntries(fromEntry, beliefs[toKey]) : fromEntry;
+          delete beliefs[fromKey];
+          payload.beliefs = beliefs;
+          await tx.writeProjection({
+            where: { projectionKey: String(row.projectionKey) },
+            create: {
+              id: String(row.id),
+              projectionKey: String(row.projectionKey),
+              userId,
+              scope: String(row.scope ?? 'beliefs'),
+              pathId: (row.pathId as string | null) ?? null,
+              version: Number(row.version || 1),
+              payload: JSON.stringify(payload),
+              generatedAt: new Date(),
+            },
+            update: { payload: JSON.stringify(payload), version: { increment: 1 }, generatedAt: new Date() },
+          });
+        }
+
+        // ⑥ 按次凭据（防重放闸）+ 审计快照（mode=apply）——与迁移同事务，要么全成要么全不动。
+        //    重执行场景（回滚后重 apply / 失配自愈）：凭据行保留（eventId/evidenceKey/id 不变），覆写 payload
+        //    （rolledBackAt 随新凭据归零，重新可回滚）。
+        const credential = {
+          mergeId: eventId,
+          kind: 'key-merge',
+          canonical: toKey,
+          aliases: [fromKey],
+          winnerId,
+          mergedFields,
+          winnerBefore,
+          deletedRows,
+          // 回滚凭据（引擎扩展，parseMergeRecord 挂 extras）：证据改指 / 误解并入 / 信念投影改写的还原点
+          touchedEvidence,
+          misconceptionMerges,
+          beliefEdits,
+          userId,
+          source: options.source ?? 'apply-engine',
+          appliedAt,
+          rolledBackAt: null,
+        };
+        if (existing) {
+          await tx.updateEvidence({
+            where: { id: String(existing.id) },
+            data: { payload: JSON.stringify(credential), occurredAt: new Date(appliedAt) },
+          });
+        } else {
+          await tx.createEvidence({
+            data: {
+              id: `ev_${eventId}`,
+              eventId,
+              evidenceKey,
+              userId,
+              pathId: null,
+              taskId: null,
+              evidenceType: KEY_MERGE_EVIDENCE_TYPE,
+              payload: JSON.stringify(credential),
+              confidence: 1,
+              occurredAt: new Date(appliedAt),
+            },
+          });
+        }
+        await this.appendAppliedToAuditIn(tx, userId, (audit) => ({
+          ...audit,
+          mode: 'apply',
+          generatedAt: appliedAt,
+          appliedMerges: [{
+            mergeId: eventId,
+            canonical: toKey,
+            aliases: [fromKey],
+            winnerId,
+            mergedFields,
+            winnerBefore,
+            deletedRows,
+            appliedAt,
+            rolledBackAt: null,
+          }, ...audit.appliedMerges].slice(0, 100),
+          stats: { ...audit.stats, applied: (audit.stats?.applied ?? 0) + 1 },
+        }));
+        return { status: 'applied' as const, applied: true, mergeId: eventId };
+      });
+
+      // ⑦ 事务提交后 best-effort：登记别名（fromKey → toKey 的 canonical 身份），防同名文本立即再碎片化。
+      //    失败不回滚合并（数据已收敛）；即便再碎片化，预闸门会在下次 observe 时确定性兜住。
+      if (result.status === 'applied') {
+        try {
+          const resolved = await this.deps.resolveConcept(userId, toKey, { createIfMissing: true });
+          if (resolved) {
+            await this.deps.registerAlias({ userId, conceptId: resolved.conceptId, aliasRaw: fromKey, source: 'consolidator' });
+          }
+        } catch (aliasError) {
+          logger.warn('[profile-concept-consolidate] 合并后别名登记失败（合并不回滚）', {
+            userId, fromKey, toKey,
+            error: aliasError instanceof Error ? aliasError.message : String(aliasError),
+          });
+        }
+      }
+      return result;
+    } catch (error) {
+      // 并发重放：凭据唯一约束冲突 → 事务整体回滚 → 按已执行返回
+      if (ConceptConsolidatorService.isUniqueViolation(error)) {
+        return { status: 'already_applied', applied: false, mergeId: eventId };
+      }
+      logger.warn('[profile-concept-consolidate] key 级归并执行失败（事务回滚，未改动数据）', {
+        userId, fromKey, toKey,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return { status: 'error', applied: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  /**
+   * key 级散键清理（outlet B）：该键不再该是独立概念（dropCandidates 被人审确认）。
+   * 事务内：memory_traces 行删除（整行快照入凭据）→ misconception_ledger 行删除（整行快照）
+   * → beliefs 条目移除 → concept:drop:applied 凭据（evidenceKey 带该键）→ 审计 appliedDrops。
+   * **learner_evidence 证据行保留**——复习观测真实发生过，不因概念清理而灭失。
+   * 幂等：eventId=(userId,key) 确定性哈希，重复 drop 直接返回 already_applied。
+   */
+export async function applyKeyDropImpl(this: any, 
+    userId: string,
+    keyRaw: string,
+    options: { reason?: string } = {},
+  ): Promise<{ status: 'applied' | 'already_applied' | 'no_rows' | 'invalid' | 'error'; applied: boolean; dropId?: string; error?: string }> {
+    const key = String(keyRaw || '').trim();
+    if (!key) return { status: 'invalid', applied: false };
+    const eventId = ConceptConsolidatorService.keyDropEventId(userId, key);
+    const evidenceKey = `concept-drop:${key}`;
+    try {
+      return await this.txRunner()(async (tx: ConsolidationTx) => {
+        const appliedAt = new Date().toISOString();
+        const traceRows = await tx.findTraces({ where: { userId, conceptKey: key } });
+        const misconRows = await tx.findMisconceptionRows({ where: { userId, conceptKey: key } });
+        // 幂等闸：仍生效凭据且行已清空 → 已执行（忠实重放）。两类例外允许重走清理并覆写凭据：
+        // a) 凭据已 rolledBackAt（回滚已把行重建，残余真实存在，重新 drop 是正当出口）；
+        // b) 凭据仍在但行复现（失配态自愈；忠实重放行必然已清空）。
+        const existing = await tx.findEvidenceCredential({
+          where: { eventId_evidenceKey: { eventId, evidenceKey } },
+          select: { id: true, payload: true },
+        });
+        const existingRecord = existing?.payload ? parseMergeRecord(existing.payload) : null;
+        const credentialLive = !!existingRecord && !existingRecord.rolledBackAt;
+        if (existing && credentialLive && traceRows.length === 0 && misconRows.length === 0) {
+          return { status: 'already_applied' as const, applied: false, dropId: eventId };
+        }
+        if (traceRows.length === 0 && misconRows.length === 0) {
+          return { status: 'no_rows' as const, applied: false };
+        }
+
+        const traceIds = traceRows.map((row: Record<string, any>) => String(row.id));
+        if (traceIds.length > 0) await tx.deleteTraces({ where: { id: { in: traceIds } } });
+        const misconIds = misconRows.map((row: Record<string, any>) => String(row.id));
+        if (misconIds.length > 0) await tx.deleteMisconceptionRows({ where: { id: { in: misconIds } } });
+
+        // 信念条目移除（整行快照入凭据，供回滚还原）
+        const beliefEdits: Array<{ projectionKey: string; previousRow: Record<string, unknown> }> = [];
+        const beliefRows = await tx.findBeliefProjections({ where: { userId, scope: 'beliefs' } });
+        for (const row of beliefRows) {
+          let payload: any;
+          try { payload = JSON.parse(String(row.payload || '{}')); } catch { continue; }
+          const beliefs = payload?.beliefs;
+          if (!beliefs || typeof beliefs !== 'object' || !beliefs[key]) continue;
+          beliefEdits.push({ projectionKey: String(row.projectionKey), previousRow: { ...row } });
+          delete beliefs[key];
+          payload.beliefs = beliefs;
+          await tx.writeProjection({
+            where: { projectionKey: String(row.projectionKey) },
+            create: {
+              id: String(row.id),
+              projectionKey: String(row.projectionKey),
+              userId,
+              scope: String(row.scope ?? 'beliefs'),
+              pathId: (row.pathId as string | null) ?? null,
+              version: Number(row.version || 1),
+              payload: JSON.stringify(payload),
+              generatedAt: new Date(),
+            },
+            update: { payload: JSON.stringify(payload), version: { increment: 1 }, generatedAt: new Date() },
+          });
+        }
+
+        // 凭据兼容 parseMergeRecord（mergeId+canonical+deletedRows）→ 回滚路径与 merge 凭据统一
+        const credential = {
+          mergeId: eventId,
+          kind: 'drop',
+          canonical: key,
+          conceptKey: key,
+          aliases: [] as string[],
+          winnerId: '',
+          mergedFields: {},
+          winnerBefore: null,
+          deletedRows: traceRows,
+          deletedMisconceptions: misconRows,
+          beliefEdits,
+          reason: options.reason ?? '',
+          userId,
+          appliedAt,
+          rolledBackAt: null,
+        };
+        if (existing) {
+          // 重执行（回滚后重 drop / 失配自愈）：凭据行保留，覆写 payload（rolledBackAt 归零）
+          await tx.updateEvidence({
+            where: { id: String(existing.id) },
+            data: { payload: JSON.stringify(credential), occurredAt: new Date(appliedAt) },
+          });
+        } else {
+          await tx.createEvidence({
+            data: {
+              id: `evd_${eventId}`,
+              eventId,
+              evidenceKey,
+              userId,
+              pathId: null,
+              taskId: null,
+              evidenceType: KEY_DROP_EVIDENCE_TYPE,
+              payload: JSON.stringify(credential),
+              confidence: 1,
+              occurredAt: new Date(appliedAt),
+            },
+          });
+        }
+        await this.appendAppliedToAuditIn(tx, userId, (audit) => ({
+          ...audit,
+          mode: 'apply',
+          generatedAt: appliedAt,
+          appliedDrops: [{
+            dropId: eventId,
+            canonical: key,
+            conceptKey: key,
+            reason: options.reason ?? '',
+            deletedRows: traceRows as Array<Record<string, unknown>>,
+            deletedMisconceptions: misconRows as Array<Record<string, unknown>>,
+            beliefEdits,
+            appliedAt,
+            rolledBackAt: null,
+          }, ...(audit.appliedDrops ?? [])].slice(0, 100),
+          stats: { ...audit.stats, dropped: (audit.stats?.dropped ?? 0) + 1 },
+        }));
+        return { status: 'applied' as const, applied: true, dropId: eventId };
+      });
+    } catch (error) {
+      if (ConceptConsolidatorService.isUniqueViolation(error)) {
+        return { status: 'already_applied', applied: false, dropId: eventId };
+      }
+      logger.warn('[profile-concept-consolidate] 散键清理执行失败（事务回滚，未改动数据）', {
+        userId, conceptKey: key,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return { status: 'error', applied: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  /**
+   * 人审确认执行（outlet C：POST apply 的服务端落点，批量）。
+   * 纪律与 applyProposals 一致：只执行审计里真实存在的建议（名单由前端勾选，服务端再校验一次）——
+   * proposals 按 canonical 匹配（逐别名成对归并）、ambiguous 按 (a,b) 同形匹配（b 并入 a）、
+   * dropCandidates 按 conceptKey 匹配。名单之外的项一律 skipped，绝不顺手动其它数据。
+   */
+export async function applyConfirmedImpl(this: any, 
+    userId: string,
+    items: { canonicals?: string[]; ambiguous?: Array<{ a: string; b: string }>; drops?: string[] } = {},
+  ): Promise<{
+    applied: number;
+    skipped: string[];
+    merges: Array<{ fromKey: string; toKey: string; status: string; applied: boolean }>;
+    drops: Array<{ conceptKey: string; status: string; applied: boolean }>;
+    audit: ConceptConsolidationAudit | null;
+  }> {
+    const audit = await this.getAudit(userId);
+    const skipped: string[] = [];
+    const pairs: Array<{ fromKey: string; toKey: string }> = [];
+    const dropKeys: Array<{ conceptKey: string; reason: string }> = [];
+
+    for (const canonical of (items.canonicals ?? []).map((item) => String(item || '').trim()).filter(Boolean)) {
+      const proposal = (audit?.proposals ?? []).find((item) => item.canonical === canonical);
+      if (!proposal) {
+        skipped.push(canonical);
+        continue;
+      }
+      for (const alias of proposal.aliases) pairs.push({ fromKey: alias, toKey: proposal.canonical });
+    }
+    for (const pair of (items.ambiguous ?? [])
+      .map((item) => ({ a: String(item?.a || '').trim(), b: String(item?.b || '').trim() }))
+      .filter((item) => item.a && item.b)) {
+      const match = (audit?.ambiguous ?? []).find((item) =>
+        conceptFormKey(item.a) === conceptFormKey(pair.a) && conceptFormKey(item.b) === conceptFormKey(pair.b));
+      if (!match) {
+        skipped.push(`${pair.b} → ${pair.a}`);
+        continue;
+      }
+      // ambiguous 语义：a 是更规范的写法（目标键），b 并入 a
+      pairs.push({ fromKey: pair.b, toKey: pair.a });
+    }
+    for (const key of (items.drops ?? []).map((item) => String(item || '').trim()).filter(Boolean)) {
+      const match = (audit?.dropCandidates ?? []).find((item) => item.conceptKey === key);
+      if (!match) {
+        skipped.push(key);
+        continue;
+      }
+      dropKeys.push({ conceptKey: key, reason: match.reason });
+    }
+
+    const merges: Array<{ fromKey: string; toKey: string; status: string; applied: boolean }> = [];
+    const drops: Array<{ conceptKey: string; status: string; applied: boolean }> = [];
+    const terminal = new Set(['applied', 'already_applied', 'from_key_absent', 'no_rows']);
+    let applied = 0;
+    for (const pair of pairs) {
+      const result = await this.applyKeyMerge(userId, pair.fromKey, pair.toKey, { source: 'admin-confirm' });
+      merges.push({ ...pair, status: result.status, applied: result.applied });
+      if (result.applied) applied += 1;
+    }
+    for (const drop of dropKeys) {
+      const result = await this.applyKeyDrop(userId, drop.conceptKey, { reason: drop.reason });
+      drops.push({ conceptKey: drop.conceptKey, status: result.status, applied: result.applied });
+      if (result.applied) applied += 1;
+    }
+
+    // 从待办清单移除已到终态的建议/对/散键（部分完成的建议只移除完成的别名）
+    const latest = await this.getAudit(userId);
+    if (latest && (merges.length > 0 || drops.length > 0)) {
+      const donePairs = new Set(merges.filter((item) => terminal.has(item.status)).map((item) => `${item.fromKey}\u0001${item.toKey}`));
+      const doneDrops = new Set(drops.filter((item) => terminal.has(item.status)).map((item) => item.conceptKey));
+      const proposals = latest.proposals
+        .map((proposal) => ({
+          ...proposal,
+          aliases: proposal.aliases.filter((alias) => !donePairs.has(`${alias}\u0001${proposal.canonical}`)),
+        }))
+        .filter((proposal) => proposal.aliases.length > 0);
+      const ambiguous = latest.ambiguous.filter((item) =>
+        !donePairs.has(`${item.b}\u0001${item.a}`));
+      const dropCandidates = latest.dropCandidates.filter((item) => !doneDrops.has(item.conceptKey));
+      const next: ConceptConsolidationAudit = { ...latest, generatedAt: new Date().toISOString(), proposals, ambiguous, dropCandidates };
+      await this.writeAudit(userId, next);
+      return { applied, skipped, merges, drops, audit: next };
+    }
+    return { applied, skipped, merges, drops, audit: latest };
+  }
+
+  /**
+   * 人审驳回（outlet C：POST reject 的服务端落点）。
+   * 驳回 = 留痕（audit.rejected）+ 移出待办 + 下轮 observe 不再重复建议
+   * （validateConsolidation 的 rejectedCanonicals / rejectedDrops 抑制）。
+   */
