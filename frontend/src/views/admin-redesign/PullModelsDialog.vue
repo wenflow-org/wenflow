@@ -304,7 +304,9 @@ const viewOptions = computed<Array<{ key: PickerView; label: string }>>(() => {
   return [
     { key: 'missing', label: `未添加 (${scope.length - added})` },
     { key: 'added', label: `已添加 (${added})` },
-    { key: 'all', label: `全部 (${scope.length})` },
+    /* 2026-12-03 视觉走查：与左侧「全部模型」并排时两个「全部」同字不同义，
+       读起来像互斥页签。改名「全部状态」，与「未添加 / 已添加」成组。 */
+    { key: 'all', label: `全部状态 (${scope.length})` },
   ]
 })
 
@@ -511,7 +513,14 @@ defineExpose({ openWith, isOpen: () => open.value })
 /* 搜索框：撤掉浏览器原生那圈粗蓝 outline（与外层输入框边框叠成双层框），
    焦点改用本站口径——描边变蓝（2026-11-07 用户「把搜索框那圈粗大的原生蓝色 outline 焦点框去掉」） */
 .pmd-filter:focus-visible { outline: none; border-color: var(--mk-blue); }
-.pmd-view { flex: none; }
+.pmd-view {
+  flex: none;
+  /* 与「推荐对话 / 全部模型」之间加一道竖分隔：两组是不同类型×状态的筛选，
+     不加分隔时五枚胶囊并排，容易被读成一组互斥页签。 */
+  padding-left: 10px;
+  margin-left: -2px;
+  border-left: 1px solid var(--mk-line);
+}
 .pmd-kind { flex: none; }
 /* 拉取按钮靠右（分段与搜索留在左半：它们是同一次挑选的两步） */
 .pmd-refetch { margin-left: auto; flex: none; }
