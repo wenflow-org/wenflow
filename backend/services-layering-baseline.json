@@ -20,7 +20,7 @@
     "src/services/ai-teaching/teaching-session-views.ts": 1007,
     "src/services/ai-teaching/teaching-turn-engine.ts": 2368,
     "src/services/ai-teaching/teaching-visual.service.ts": 1212,
-    "src/services/learner/ConceptConsolidatorService.ts": 2461,
+    "src/services/learner/ConceptConsolidatorService.ts": 1848,
     "src/services/learner/LearnerKnowledgeMemoryService.ts": 1595,
     "src/services/learning/generation/path-generation.core.ts": 1318,
     "src/services/learning/generation/stage-enrichment.ts": 2222,
