@@ -1,0 +1,577 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { Router } from 'express';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import aiTeachingCoordinator from '../services/ai-teaching/AITeachingCoordinator';
+import learningStateService from '../services/learning/learning-state.service';
+import { authMiddleware } from '../middleware/auth.middleware';
+import { logger } from '../utils/logger';
+import learningService from '../services/learning/learning.service';
+import {
+  isTeachingSessionConflictError,
+  teachingSessionRepository
+} from '../services/ai-teaching/TeachingSessionRepository';
+import { sessionFinalizationService } from '../services/ai-teaching/SessionFinalizationService';
+import { startWrapupRegeneration } from '../services/ai-teaching/teaching-wrapup-regen';
+import { projectActiveSession } from '../services/ai-teaching/session-activity';
+import { listSessionEvents, recordSessionEvent, type SessionEventKind } from '../services/ai-teaching/session-events.service';
+import { buildTurnAnalysisView } from '../services/ai-teaching/teaching-session-views';
+import { stripCheckpointAnswerKeys } from '../services/ai-teaching/teaching-checkpoint';
+import { reviewPlanService } from '../services/memory/review-plan.service';
+import { learnerExitService } from '../services/learner/LearnerExitService';
+import { retentionProbeService } from '../services/learner/retention-probe.service';
+import { PromptStreamEvent, setRequestContext, getRequestContext } from '../gateway/api-gateway/context';
+import type { InteractionMetaRecord } from '../services/ai-teaching/TeachingContextBuilder';
+import {
+  completeTeachingOperation,
+  failTeachingOperation,
+  reserveTeachingOperation,
+  teachingOperationRequestHash,
+} from '../services/ai-teaching/TeachingMessageIdempotencyService';
+import { dashboardGuidanceSnapshotService } from '../services/learner/DashboardGuidanceSnapshotService';
+import {
+  ADVISORY_RESPONSE_ACTIONS,
+  type AdvisoryResponseAction,
+} from '../services/ai-teaching/ReplanAdvisoryService';
+
+import {
+  TEACHING_MESSAGE_MAX_CHARS,
+  teachingMessagesUserLimiter,
+  requireExpectedRevision,
+  sanitizeInteractionMeta,
+  sanitizeLearnerImages,
+  requireIdempotencyKey,
+  resolveIdempotentReservation,
+  settleIdempotentOperation,
+  sendTeachingError,
+  recordTurnFailed,
+  sendUnauthorized,
+  sendValidationError,
+  safeParseJson,
+  buildMessageResultData,
+  handleStreamingSession,
+} from './ai-teaching.routes.helpers';
+
+export function registerAiTeachingReviewRoutes(router: Router): void {
+router.get('/review/plan', async (req: any, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      return sendUnauthorized(res);
+    }
+    const plan = await reviewPlanService.buildReviewPlan(userId);
+    res.json({ success: true, data: plan });
+  } catch (error: any) {
+    logger.error('[review] 课内温故计划生成失败:', error);
+    return sendTeachingError(res, error, '获取温故计划失败');
+  }
+});
+
+/**
+ * 到期复习清单（复习闭环 · learn agent 出口）
+ * GET /api/ai-teaching/review/due
+ */
+router.get('/review/due', async (req: any, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      return sendUnauthorized(res);
+    }
+    const due = await learnerExitService.getDueReview(userId, 20);
+    res.json({
+      success: true,
+      data: {
+        items: due.map((item) => ({
+          conceptKey: item.conceptKey,
+          label: item.label || item.conceptKey,
+          retention: item.retention,
+          reason: item.reason,
+          masteryScore: item.masteryScore,
+          estimatedMinutes: Math.max(5, Math.round(item.retention * 20)),
+        })),
+      },
+    });
+  } catch (error: any) {
+    logger.error('[review] 到期复习清单获取失败:', error);
+    return sendTeachingError(res, error, '获取复习清单失败');
+  }
+});
+
+/**
+ * 延迟保持探针：到期清单（课后 24–72h）
+ * GET /api/ai-teaching/retention/probes/due
+ * 只下发题面与选项，答案键永远留在服务端。
+ */
+router.get('/retention/probes/due', async (req: any, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      return sendUnauthorized(res);
+    }
+    const items = await retentionProbeService.listDue(userId, { limit: 3 });
+    res.json({ success: true, data: { items } });
+  } catch (error: any) {
+    logger.error('[retention-probe] 到期探针获取失败:', error);
+    return sendTeachingError(res, error, '获取延迟保持探针失败');
+  }
+});
+
+/**
+ * 延迟保持探针：作答
+ * POST /api/ai-teaching/retention/probes/:probeId/answer  body: { answer }
+ */
+router.post('/retention/probes/:probeId/answer', async (req: any, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      return sendUnauthorized(res);
+    }
+    const probeId = typeof req.params?.probeId === 'string' ? req.params.probeId.trim() : '';
+    const answer = typeof req.body?.answer === 'string' ? req.body.answer : '';
+    if (!probeId) return sendValidationError(res, '缺少 probeId');
+    if (!answer.trim()) return sendValidationError(res, '缺少 answer');
+    const result = await retentionProbeService.answer(userId, probeId, answer);
+    res.json({
+      success: true,
+      data: {
+        probeId: result.probe.id,
+        conceptKey: result.probe.conceptKey,
+        label: result.probe.label,
+        passed: result.passed,
+        judgedBy: result.judgedBy,
+        detail: result.detail,
+        downgraded: result.downgraded,
+        attempts: result.probe.attempts,
+      },
+    });
+  } catch (error: any) {
+    const code = typeof error?.message === 'string' ? error.message : '';
+    if (code === 'RETENTION_PROBE_NOT_FOUND') {
+      return res.status(404).json({ success: false, error: '探针不存在', code });
+    }
+    if (code === 'RETENTION_PROBE_NOT_PENDING' || code === 'RETENTION_PROBE_EXPIRED' || code === 'RETENTION_PROBE_NOT_DUE') {
+      return res.status(409).json({
+        success: false,
+        error: code === 'RETENTION_PROBE_EXPIRED'
+          ? '探针已过 72 小时窗口'
+          : code === 'RETENTION_PROBE_NOT_DUE' ? '探针还未到 24 小时窗口' : '探针已作答',
+        code,
+      });
+    }
+    if (code === 'RETENTION_PROBE_QUESTION_NOT_READY' || code === 'RETENTION_PROBE_NOT_JUDGEABLE') {
+      return res.status(503).json({ success: false, error: '探针题目尚未就绪，请稍后重试', code });
+    }
+    logger.error('[retention-probe] 作答失败:', error);
+    return sendTeachingError(res, error, '提交延迟保持探针失败');
+  }
+});
+
+/**
+ * 开始复习课（复习闭环 · mode=review 会话，knowledgeState 注入到期复习点）
+ * POST /api/ai-teaching/review/sessions  body: { taskId }
+ */
+router.post('/review/sessions', async (req: any, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      return sendUnauthorized(res);
+    }
+    const taskId = req.body?.taskId;
+    if (!taskId || typeof taskId !== 'string') {
+      return sendValidationError(res, '缺少 taskId');
+    }
+    await learningService.assertTaskReadyForLearning(taskId, userId);
+    const session = await aiTeachingCoordinator.startSession({ userId, taskId, mode: 'review' });
+    res.json({
+      success: true,
+      data: {
+        sessionId: session.sessionId,
+        subject: session.subject,
+        topic: session.topic,
+        startTime: session.startTime,
+        welcomeMessage: session.welcomeMessage,
+        opening: session.opening,
+        mode: session.mode,
+        revision: session.revision,
+        knowledgePoints: session.knowledgePoints,
+        scene: session.scene,
+      },
+    });
+  } catch (error: any) {
+    logger.error('[review] 复习课创建失败:', error);
+    return sendTeachingError(res, error, '创建复习课失败');
+  }
+});
+
+/**
+ * 开始延伸课（延伸学一期 · mode=extension，#124）
+ * POST /api/ai-teaching/tasks/:taskId/extension-session
+ *
+ * 语义（2026-10-19 拍板）：基于**已完成**的本课做额外学习——
+ * - 只允许在任务完成过一节常规课堂后开（复习课/延伸课不算「本课」）；
+ * - 不结算任务：finalize 仅允许 end_only（complete_task 会被 409 拒绝）；
+ * - 学到的新概念照常进记忆/画像与负载指标，wrapup 内留 extensionObservability；
+ * - 一期只观测：不产生路径调整建议（与后续路径的比对待观测样本积累后另开）。
+ */
+router.post('/tasks/:taskId/extension-session', async (req: any, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      return sendUnauthorized(res);
+    }
+    const { taskId } = req.params;
+    let completedLessons = await teachingSessionRepository.countCompletedLessonSessions(userId, taskId);
+    if (completedLessons === 0) {
+      // 跨任务回退（修复批 17-②）：当前任务尚无完成课但同路径已有完成课时放行——延伸意图
+      // 指向前序任务案例是合法延伸（u17 EXTENSION_STATE_CONFLICT 实证）。计数失败按严格
+      // 规则拒绝（fail-closed），不 500。
+      try {
+        completedLessons = await teachingSessionRepository.countCompletedLessonSessionsOnPath(userId, taskId);
+      } catch (pathCountError) {
+        logger.warn('[ai-teaching] 延伸回退计数失败，按本任务严格规则拒绝', {
+          taskId,
+          error: pathCountError instanceof Error ? pathCountError.message : String(pathCountError),
+        });
+        completedLessons = 0;
+      }
+    }
+    if (completedLessons === 0) {
+      return sendValidationError(res, '该任务还没有完成过课堂，先完成本课再来延伸学习');
+    }
+    // 路径可能已因最后一个任务完成而变为 completed —— 延伸学据此放行（归属/阶段锁仍校验）
+    await learningService.assertTaskReadyForLearning(taskId, userId, { allowCompletedPath: true });
+    const session = await aiTeachingCoordinator.startSession({ userId, taskId, mode: 'extension' });
+    res.json({
+      success: true,
+      data: {
+        sessionId: session.sessionId,
+        subject: session.subject,
+        topic: session.topic,
+        startTime: session.startTime,
+        welcomeMessage: session.welcomeMessage,
+        opening: session.opening,
+        mode: 'extension',
+        revision: session.revision,
+        knowledgePoints: session.knowledgePoints,
+        scene: session.scene,
+      },
+    });
+  } catch (error: any) {
+    logger.error('[extension] 延伸课创建失败:', error);
+    return sendTeachingError(res, error, '创建延伸课失败');
+  }
+});
+
+}
+
+export function registerAiTeachingQueryRoutes(router: Router): void {
+router.post('/sessions/:sessionId/wrapup/regenerate', async (req: any, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) return sendUnauthorized(res);
+
+    const { sessionId } = req.params;
+    await teachingSessionRepository.assertOwnership(sessionId, userId);
+
+    const result = await startWrapupRegeneration(sessionId, { adminId: null, adminName: `learner:${userId}` });
+    if (result.error) {
+      return res.status(409).json({ success: false, error: result.error });
+    }
+    return res.json({ success: true, data: result });
+  } catch (error: any) {
+    logger.error('触发 wrapup 重生成失败:', error);
+    return sendTeachingError(res, error, '触发总结重生成失败');
+  }
+});
+
+/**
+ * 获取当前学习状态
+ * GET /api/ai-teaching/state
+ */
+router.get('/state', async (req: any, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      return sendUnauthorized(res);
+    }
+
+    const state = await learningStateService.getCurrentState(userId);
+
+    if (!state) {
+      return res.json({
+        success: true,
+        data: null,
+        message: '暂无学习状态数据',
+      });
+    }
+
+    // 生成建议
+    const suggestion = learningStateService.generateSuggestion(state);
+    // 统一输出 0-100 展示尺度（与 /api/state/current 一致）
+    const displayState = learningStateService.toDisplayMetrics(state);
+
+    res.json({
+      success: true,
+      data: {
+        lss: displayState.lss,
+        ktl: displayState.ktl,
+        lf: displayState.lf,
+        lsb: displayState.lsb,
+        suggestion,
+      },
+    });
+  } catch (error: any) {
+    logger.error('获取学习状态失败:', error);
+    return sendTeachingError(res, error, '获取状态失败');
+  }
+});
+
+/**
+ * 获取学习状态趋势
+ * GET /api/ai-teaching/trends
+ */
+router.get('/trends', async (req: any, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      return sendUnauthorized(res);
+    }
+
+    const days = parseInt(req.query.days as string) || 7;
+    const trends = await learningStateService.getTrends(userId, days);
+
+    res.json({
+      success: true,
+      data: trends.map(t => ({
+        timestamp: t.timestamp,
+        lss: Number((t.lss * 10).toFixed(2)),
+        ktl: Number((t.ktl * 10).toFixed(2)),
+        lf: Number((t.lf * 10).toFixed(2)),
+        lsb: Number((t.lsb * 10).toFixed(2)),
+      })),
+    });
+  } catch (error: any) {
+    logger.error('获取趋势失败:', error);
+    return sendTeachingError(res, error, '获取趋势失败');
+  }
+});
+
+/**
+ * 处理学习伙伴消息
+ * POST /api/ai-teaching/sessions/:sessionId/peer/messages
+ */
+router.post('/sessions/:sessionId/peer/messages', async (req: any, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      return sendUnauthorized(res);
+    }
+
+    const { sessionId } = req.params;
+    
+    await teachingSessionRepository.assertOwnership(sessionId, userId);
+
+    const { message } = req.body;
+
+    // #210：伴学端点与主消息端点同口径——纯空白不是一次真实回合，
+    // 裸判空会让 '' / '   ' / '\n\t ' 落库空消息并触发一次付费模型调用。
+    if (typeof message !== 'string' || message.trim().length === 0) {
+      return sendValidationError(res, '缺少消息内容');
+    }
+
+    if (String(req.headers?.accept || '').includes('text/event-stream')) {
+      return handleStreamingSession(req, res, async () => {
+        const result = await aiTeachingCoordinator.processPeerMessage(sessionId, message);
+        return {
+          peerResponse: result.peerResponse,
+          peerStrategy: result.strategy || null,
+          peerFollowUpQuestions: Array.isArray(result.followUpQuestions) ? result.followUpQuestions : [],
+        };
+      }, sessionId);
+    }
+
+    const result = await aiTeachingCoordinator.processPeerMessage(
+      sessionId,
+      message
+    );
+
+    res.json({
+      success: true,
+      data: {
+        peerResponse: result.peerResponse,
+        peerStrategy: result.strategy || null,
+        peerFollowUpQuestions: Array.isArray(result.followUpQuestions) ? result.followUpQuestions : [],
+      },
+    });
+  } catch (error: any) {
+    logger.error('处理学习伙伴消息失败:', error);
+    return sendTeachingError(res, error, '伴学消息处理失败，请稍后重试');
+  }
+});
+
+/**
+ * 获取活跃会话列表
+ * GET /api/ai-teaching/sessions/active
+ * 支持查询参数：taskId（可选）
+ */
+router.get('/sessions/active', async (req: any, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      return sendUnauthorized(res);
+    }
+
+    const { taskId } = req.query;
+
+    const sessions = await aiTeachingCoordinator.getSessionHistory(userId);
+    // 2026-11-04：可继续的课堂不止 active——离开课堂即 paused、超时待恢复为 timeout，
+    // 三者都是 startSession 可恢复的状态；只认 active 会让「继续当前任务」进入的课堂在面板两档整体缺席。
+    const activeSessions = sessions.filter(s => ['active', 'paused', 'timeout'].includes(s.status));
+
+    // 活跃度分档（2026-11-03）：lastActiveAt = 每会话最近一条消息时间；activity 与断线恢复窗口同源。
+    // 投影逻辑在 session-activity.ts（本文件受超大文件棘轮约束，只许缩短）。
+    if (taskId) {
+      const filtered = activeSessions
+        .filter(s => s.taskId === taskId)
+        .map(s => projectActiveSession(s));
+      return res.json({ success: true, data: filtered });
+    }
+
+    res.json({
+      success: true,
+      data: activeSessions.map(s => projectActiveSession(s)),
+    });
+  } catch (error: any) {
+    logger.error('获取活跃会话失败:', error);
+    return sendTeachingError(res, error, '获取会话失败');
+  }
+});
+
+/**
+ * 获取历史授课会话列表
+ * GET /api/ai-teaching/sessions/history
+ */
+router.get('/sessions/history', async (req: any, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      return sendUnauthorized(res);
+    }
+
+    const sessions = await aiTeachingCoordinator.getSessionHistory(userId);
+
+    res.json({
+      success: true,
+      data: sessions,
+    });
+  } catch (error: any) {
+    logger.error('获取历史会话失败:', error);
+    return sendTeachingError(res, error, '获取历史会话失败');
+  }
+});
+
+/**
+ * 获取授课会话详情
+ * GET /api/ai-teaching/sessions/:sessionId/detail
+ */
+router.get('/sessions/:sessionId/detail', async (req: any, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      return sendUnauthorized(res);
+    }
+
+    const { sessionId } = req.params;
+    
+    await teachingSessionRepository.assertOwnership(sessionId, userId);
+    
+    const session = await aiTeachingCoordinator.getSessionDetail(sessionId, userId);
+
+    if (!session) {
+      return sendTeachingError(res, new Error('会话不存在'), '获取会话详情失败');
+    }
+
+    res.json({
+      success: true,
+      data: session,
+    });
+  } catch (error: any) {
+    logger.error('获取会话详情失败:', error);
+    return sendTeachingError(res, error, '获取会话详情失败');
+  }
+});
+
+/**
+ * 会话事件时间线（2026-10-21）
+ * GET /api/ai-teaching/sessions/:sessionId/events?limit=&sinceId=
+ *
+ * 统一事件日志的读侧：开课 / 回合提交 / 暂停 / 完成 / 检查点 / 工具 / 错误。
+ * 旧的 `teachingState.classroomEventHistory` 只保留最近 40 条且只服务课堂 UI，
+ * 本端点面向排障与审计（支持增量拉取：传上次最后一条的 id 作 sinceId）。
+ */
+router.get('/sessions/:sessionId/events', async (req: any, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      return sendUnauthorized(res);
+    }
+    const { sessionId } = req.params;
+    await teachingSessionRepository.assertOwnership(sessionId, userId);
+
+    const limit = Number.parseInt(String(req.query?.limit ?? ''), 10);
+    const sinceId = Number.parseInt(String(req.query?.sinceId ?? ''), 10);
+    const kinds = String(req.query?.kinds ?? '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean) as SessionEventKind[];
+
+    const events = await listSessionEvents(sessionId, {
+      limit: Number.isFinite(limit) && limit > 0 ? limit : undefined,
+      sinceId: Number.isFinite(sinceId) && sinceId > 0 ? sinceId : undefined,
+      kinds: kinds.length > 0 ? kinds : undefined,
+    });
+
+    res.json({
+      success: true,
+      data: {
+        events: events.map((event) => ({
+          ...event,
+          payload: event.payload ? safeParseJson(event.payload) : null,
+        })),
+        nextSinceId: events.length > 0 ? events[events.length - 1].id : null,
+      },
+    });
+  } catch (error: any) {
+    logger.error('获取会话事件失败:', error);
+    return sendTeachingError(res, error, '获取会话事件失败');
+  }
+});
+
+/**
+ * 获取指定任务最近一次授课评估
+ * GET /api/ai-teaching/tasks/:taskId/evaluation/latest
+ */
+router.get('/tasks/:taskId/evaluation/latest', async (req: any, res) => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      return sendUnauthorized(res);
+    }
+
+    const { taskId } = req.params;
+    const evaluation = await aiTeachingCoordinator.getLatestTaskEvaluation(taskId, userId);
+
+    if (!evaluation) {
+      return res.json({ success: true, data: null, message: '暂无当堂评估记录' });
+    }
+
+    res.json({
+      success: true,
+      data: evaluation,
+    });
+  } catch (error: any) {
+    logger.error('获取任务评估失败:', error);
+    return sendTeachingError(res, error, '获取任务评估失败');
+  }
+});
+
+}

@@ -1,0 +1,294 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import express from 'express';
+import { z } from 'zod';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import {
+  findOwnedLearningPathById,
+  findLearningPathById,
+  findLearningPathWithMilestones,
+  findLearningPathOwner,
+  listMilestonesWithTaskIds,
+} from '../services/learning/learning-routes.repo';
+import learningService from '../services/learning/learning.service';
+import { teachingSessionRepository } from '../services/ai-teaching/TeachingSessionRepository';
+import { evaluateLessonContractGate } from '../services/ai-teaching/lesson-contract';
+import { authMiddleware } from '../middleware/auth.middleware';
+import { learningPathsPollingLimiter } from '../middleware/api-rate-limit.middleware';
+import { logger } from '../utils/logger';
+import pathOrchestrator from '../coordinators/path.coordinator';
+import { isPathMutationConflictError } from '../services/learning/path-mutation-safety';
+import { openSessionClearanceService } from '../services/learning/open-session-clearance.service';
+import { applyPathStructuralEdit, type PathStructuralEditInput } from '../services/learning/path-structural-edit.service';
+import {
+  assertExistingPathGoalTriageAllowed,
+  resolveGoalTriageEvidenceForUser,
+} from '../services/learning/goal-triage-evidence';
+import {
+  buildGoalPathRequestFromConversation,
+  buildStoredGoalPathRequest,
+  extractStoredSourceConversationId,
+  parsePromptTemplate,
+} from '../services/learning/path-regeneration.service';
+import { conceptGraphService } from '../services/learner/concept-graph.service';
+import { requestPathKcRetry } from '../services/learning/generation/kc-retry';
+import { setRequestContext, getRequestContext } from '../gateway/api-gateway/context';
+
+
+// ---- G5：LLM 计费端点按用户维度限速（额度可经环境变量调整）----
+export const parseRateLimitEnvValue = (value: string | undefined, fallback: number): number => {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+};
+export const llmGenerateUserLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: parseRateLimitEnvValue(process.env.LLM_GENERATE_MAX_PER_HOUR, 20),
+  message: { success: false, error: { message: '生成请求过于频繁，请稍后再试' } },
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.userId || ipKeyGenerator(req.ip, 56),
+});
+
+// G7：deadline 需为 ISO 日期格式（日期或带时间的完整 ISO 8601）
+export const ISO_DEADLINE_REGEX = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})?)?$/;
+
+/** 在 LLM 触发链路前注入业务上下文（pathId 归组，执行日志/瀑布可追溯） */
+export const withPathContext = (req: express.Request, pathId?: string | null, conversationId?: string | null) => {
+  setRequestContext({
+    ...getRequestContext(),
+    userId: req.user?.userId || undefined,
+    pathId: pathId || undefined,
+    conversationId: conversationId || undefined,
+    sourceEntry: 'platform',
+  });
+};
+
+export const sendPathMutationConflict = (res: express.Response, error: unknown) => {
+  if (!isPathMutationConflictError(error)) return false;
+
+  const conflict = error as { message: string; code: string; details?: unknown };
+  res.status(409).json({
+    success: false,
+    error: {
+      message: conflict.message,
+      code: conflict.code,
+      status: 409,
+      ...(conflict.details ? { details: conflict.details } : {})
+    }
+  });
+  return true;
+};
+
+/** goal 层闸门的两种拒绝（#217/#222/#227）：均 422（语义错误而非服务端故障），文案原样透出。 */
+export const sendGoalTriageRejection = (res: express.Response, error: any): boolean => {
+  if (error?.code !== 'GOAL_TRIAGE_REQUIRED' && error?.code !== 'GOAL_NOT_JUDGEABLE') return false;
+  res.status(422).json({
+    success: false,
+    error: {
+      message: error.message,
+      code: error.code,
+      ...(error.triage ? { responseTriage: error.triage } : {})
+    }
+  });
+  return true;
+};
+
+export const stripPathGenerationInternals = (path: any) => {
+  if (!path || typeof path !== 'object') return path;
+  const {
+    aiPromptTemplate: _aiPromptTemplate,
+    processDetail: _processDetail,
+    activeGenerationRun: _activeGenerationRun,
+    activeGenerationRunId: _activeGenerationRunId,
+    generationRun: _generationRun,
+    ...safePath
+  } = path;
+  if (safePath.generationStatus && typeof safePath.generationStatus === 'object') {
+    const { core, stageDesign, updatedAt } = safePath.generationStatus;
+    safePath.generationStatus = { core, stageDesign, updatedAt };
+  }
+  // 保留 generationRun 的轻量子集（含阶段进度/重试信息），供前端 normalizeGenerationLifecycle 首帧准确推断；
+  // 剔除 lease/heartbeat 等运行态内部字段
+  // 注：generationRun 已被解构为 _generationRun（safePath 上不存在该键），此处基于 _generationRun 重建；
+  // 仅当存在任一轻量子集字段时才输出该键（避免对无进度信息的历史路径产生空对象）
+  if (_generationRun && typeof _generationRun === 'object') {
+    const {
+      runId, phase, status, progress, completedItems, totalItems,
+      error, errorCode, retryType, retryAllowed,
+    } = _generationRun;
+    const subset: Record<string, unknown> = {
+      runId, phase, status, progress, completedItems, totalItems,
+      error, errorCode, retryType, retryAllowed,
+    };
+    const filtered = Object.fromEntries(
+      Object.entries(subset).filter(([, v]) => v !== undefined)
+    );
+    if (Object.keys(filtered).length > 0) {
+      safePath.generationRun = filtered;
+    }
+  }
+  return safePath;
+};
+
+// 所有学习路由都需要认证
+
+export const createGoalSchema = z.object({
+  description: z.string().min(1, '学习目标不能为空').max(4096, '学习目标不能超过 4096 字符'),
+  subject: z.string().max(200).optional()
+});
+
+// 生成学习路径schema
+export const generatePathSchema = z.object({
+  description: z.string().min(1, '学习目标不能为空').max(4096, '学习目标不能超过 4096 字符'),
+  subject: z.string().max(200).optional(),
+  deadline: z.string().regex(ISO_DEADLINE_REGEX, 'deadline 必须是 ISO 日期格式').optional(),
+  deadlineText: z.string().max(500).optional(),
+  /**
+   * goal 层判定凭证（#217 / #222）：**只接受服务端已落库的结论**——提交目标会话 id，
+   * 由服务端读 `goal_conversations.collectedData` 里的 understanding / responseTriage。
+   * 请求体不再接受 `understanding`（客户端自断言不能作为放行依据）；
+   * 会话不存在/不属于该用户/没有判定结论 → 422 `GOAL_TRIAGE_REQUIRED`。
+   */
+  sourceConversationId: z.string().max(200).optional(),
+  userProfile: z.object({
+    skillLevel: z.string().optional(),
+    currentSkillLevel: z.string().optional(),
+    timePerDay: z.string().optional(),
+    totalWeeks: z.number().optional(),
+    learningGoal: z.string().max(4096).optional(),
+    deadline: z.string().optional(),
+    deadlineText: z.string().optional(),
+    problemContext: z.any().optional(),
+    priorKnowledge: z.array(z.any()).optional(),
+    daysPerWeek: z.number().min(1).max(7).optional(),
+    confirmedProposal: z.record(z.any()).optional(),
+    conversationHistory: z.array(z.object({ role: z.string(), content: z.string() })).optional()
+  }).optional()
+});
+
+// 创建学习路径schema
+export const createPathSchema = z.object({
+  name: z.string().min(1, '路径名称不能为空'),
+  title: z.string().optional(),
+  description: z.string().optional(),
+  deadline: z.string().optional(),
+  deadlineText: z.string().optional(),
+  estimatedHours: z.number().min(1).max(1000).optional()
+});
+
+// 完成任务schema
+export const completeTaskSchema = z.object({
+  actualMinutes: z.number().optional(),
+  subjectiveDifficulty: z.number().min(1).max(10).optional(),
+  notes: z.string().optional(),
+  // VL blackbox 通道：任务完成后补记课堂 finalization 台账（P1-3）。
+  teachingSessionId: z.string().min(1).optional(),
+  teachingRevision: z.number().int().nonnegative().optional(),
+});
+
+export const replanPathSchema = z.object({
+  triggerSource: z.enum(['goal-conversation', 'profile-learner-model-agent', 'ai-teaching', 'admin', 'system', 'api']).optional(),
+  reason: z.string().optional(),
+  // compress（2026-10-15 双向化）：把目标阶段压到更少任务；overwrite = 等量/按建议重排
+  mode: z.enum(['new_version', 'overwrite', 'compress']).optional(),
+  stageNumber: z.number().int().positive().optional(),
+  fromStageNumber: z.number().int().positive().optional(),
+  evidence: z.record(z.any()).optional(),
+  requireConfirmation: z.boolean().optional(),
+  previewOnly: z.boolean().optional(),
+  clearedSessionIds: z.array(z.string()).optional()
+});
+
+// #64 P-39：手动结构编辑（插任务 / 延长 / 缩短 / 删除未开始任务）。
+// 顺序权威 = subtasks.order（同阶段内 0..n-1），执行器在事务内重排。
+export const structuralEditSchema = z.discriminatedUnion('op', [
+  z.object({
+    op: z.literal('insert_task'),
+    milestoneId: z.string().min(1),
+    afterTaskId: z.string().min(1).optional(),
+    title: z.string().trim().min(1).max(120),
+    description: z.string().max(2000).optional(),
+    taskType: z.string().max(40).optional(),
+    estimatedMinutes: z.number().int().min(5).max(600).optional(),
+    cognitiveLoad: z.enum(['low', 'medium', 'high']).optional(),
+    learningObjectives: z.array(z.string().max(200)).max(12).optional()
+  }),
+  z.object({
+    op: z.literal('extend_task'),
+    taskId: z.string().min(1),
+    deltaMinutes: z.number().int().min(1).max(600)
+  }),
+  z.object({
+    op: z.literal('shrink_task'),
+    taskId: z.string().min(1),
+    deltaMinutes: z.number().int().min(1).max(600)
+  }),
+  z.object({
+    op: z.literal('delete_task'),
+    taskId: z.string().min(1)
+  })
+]);
+
+// 创建学习目标
+
+/** #105 观测统一：任务结算通道（learning.types.ts `completionSource` union 的三个入口子集） */
+export type TaskCompletionSource = 'human-ui' | 'learning-api' | 'vl-blackbox';
+
+/**
+ * #105 观测统一：按调用方身份解析任务结算通道（只此一处口径；读侧接入与历史回填不在范围）。
+ * - vl-blackbox：blackbox VL 投影通道。synthetic 投影 token 只由黑盒实验会话签发
+ *   （`virtual-lab/blackbox-runner.ts:1019-1033`），本路由对 synthetic 会话的能力门为 task:write
+ *   （`middleware/synthetic-projection.middleware.ts:16`）。
+ * - learning-api：走公开学习 API 的程序化调用方——以 API 凭证（`Authorization: Bearer`）或
+ *   显式调用方标记（`X-Caller-Agent`，如 `virtual-lab/platform-user-adapter.ts:81-91`）自报身份。
+ *   真人 UI 走 HttpOnly Cookie，注入器只加投影 Token（`frontend/src/utils/http.ts:30-38`、
+ *   `frontend/src/utils/api.ts:77-86`），故无这两个标记时回落 human-ui。
+ * - human-ui：浏览器会话（含管理员前台投影的 UI 操作）。
+ * 注：未采用 `X-Source-Entry`——acp-context 中间件对非管理员会话一律忽略客户端来源头
+ * （`middleware/acp-context.middleware.ts:28-38`），普通用户/投影请求恒为 'platform'，不可判别。
+ */
+export const resolveTaskCompletionSource = (req: express.Request): TaskCompletionSource => {
+  if (req.user?.projection?.grantSource === 'synthetic') return 'vl-blackbox';
+
+  const authorization = req.headers?.authorization;
+  if (typeof authorization === 'string' && /^Bearer\s+\S+/i.test(authorization)) return 'learning-api';
+
+  const callerAgent = req.headers?.['x-caller-agent'];
+  if (typeof callerAgent === 'string' && callerAgent.trim()) return 'learning-api';
+
+  return 'human-ui';
+};
+
+/**
+ * 任务结算的课堂契约门（2026-11-19）：与 `SessionFinalizationService.finalize(complete_task)`
+ * **同源同口径**——都走 `evaluateLessonContractGate`。
+ *
+ * 背景：本端点原先直接 `completeTask`，程序化调用方（learning-api / 脚本 / blackbox）可以在
+ * 契约未达成时把任务刷成完成，绕开课堂里的 409 门。完成权威必须只有一个：未达成 → 409。
+ *
+ * 判定对象：
+ * - 请求带 `teachingSessionId`（blackbox 补记通道）→ 用该课堂；
+ * - 未带 → 用本任务最近一节**正课**（tutor）；复习/延伸课不是任务完成课，不参与判定。
+ * - 无课堂（纯路径任务）或旧会话无持久化契约 → 不阻断（enforced=false）。
+ */
+export async function assertLessonContractMetForTaskCompletion(input: {
+  userId: string;
+  taskId: string;
+  teachingSessionId?: string | null;
+}): Promise<void> {
+  const session = input.teachingSessionId
+    ? await teachingSessionRepository.getById(input.teachingSessionId)
+    : await teachingSessionRepository.findLatestTutorSession(input.userId, input.taskId);
+  if (!session) return;
+  if (session.userId !== input.userId) return;
+  if (session.mode === 'review' || session.mode === 'extension') return;
+  const gate = evaluateLessonContractGate(session.teachingState as Record<string, any> | null);
+  if (!gate.enforced || gate.met) return;
+  const error = new Error(
+    `本课还有契约目标未达成：${gate.reasons.join('；') || '尚无课堂证据'}。可以继续作答/检查点，或选择「结束学习（不计入完成）」。`
+  );
+  (error as { code?: string; status?: number }).code = 'LESSON_CONTRACT_NOT_MET';
+  (error as { status?: number }).status = 409;
+  throw error;
+}
+
+// 完成任务

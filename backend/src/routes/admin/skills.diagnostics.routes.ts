@@ -1,0 +1,471 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { Router, Request, Response } from 'express';
+import { getGateway } from '../../gateway';
+import { APIRouter } from '../../gateway/api-gateway/router';
+import { resolveChatCompletionsUrl } from '../../gateway/api-gateway/chat-protocol-adapter';
+import { AgentConfigService } from '../../services/agentConfig.service';
+import { getAgentManifest, getAgentOfSkill, getCanonicalAgentId } from '../../services/agent-manifest.service';
+import {
+  getUnifiedSkillStats,
+  getSkillSampleInput,
+  resolveEffectiveSkillRuntimeConfig,
+  toLegacySkillRuntimeStats,
+  type SkillStatsRange,
+} from '../../services/skill-runtime-contract.service';
+import { STAGE_DESIGNER_PROMPT } from '../../skills/path-task-design';
+import { buildThinkingPolicy, type ReasoningEffort, type ThinkingMode } from '../../gateway/api-gateway/thinking-policy';
+import { validateExternalUrl } from '../../utils/safe-http';
+import { GLOBAL_DEFAULT_MAX_TOKENS } from '../../services/resolve-llm-call-params';
+import { ADAPTIVE_GUIDANCE_COPY_PROMPT } from '../../skills/profile-adaptive-copy';
+import { VIRTUAL_LEARNER_PERSONA_DESIGNER_PROMPT } from '../../skills/simulation-persona-designer';
+import { VIRTUAL_LEARNER_SCENARIO_DESIGNER_PROMPT } from '../../skills/simulation-scenario-designer';
+import { VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_PROMPT } from '../../skills/simulation-goal-dialogue';
+import { VIRTUAL_LEARNER_PATH_EVALUATOR_PROMPT } from '../../skills/simulation-path-evaluate';
+import { VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_PROMPT } from '../../skills/simulation-learn-turn';
+import { VIRTUAL_LEARNER_REFEREE_PROMPT } from '../../skills/simulation-referee';
+import { VIRTUAL_LEARNER_ACTOR_AUDITOR_PROMPT } from '../../skills/simulation-actor-audit';
+import { GOAL_UNDERSTANDING_COMPOSER_PROMPT } from '../../skills/goal-understanding-composer';
+import { ACCEPTANCE_EVIDENCE_EVALUATOR_PROMPT } from '../../skills/acceptance-evidence-evaluator';
+import { checkSkillsReadinessFromSystemDb } from '../../services/skills-readiness.service';
+import { analyzeW2, isRetiredSkill } from '../../services/skills-readiness.service';
+import { loadSkillsBookRaw } from '../../services/skill-registry/skills-file';
+import { getSkillCompletion } from '../../services/skill-registry/skill-completion.service';
+import { listSkillRegistrationNames } from '../../services/skill-registry/skill-registration.service';
+import {
+  listAgentPromptVersions,
+  findAgentContract,
+  listActiveAgentPromptAgentIds,
+  listActiveAgentPrompts,
+  pickActivePromptPerAgent,
+} from '../../services/agent-prompt.service';
+import {
+  scaffoldSkill,
+  getScaffoldMeta,
+  ScaffoldInputError,
+  ScaffoldConflictError,
+} from '../../services/skill-registry/skill-scaffold.service';
+import { listRawManifestEntries } from '../../services/agent-manifest.service';
+import { loadOrchestrationFiles } from '../../services/field-routing/orchestration-file';
+import { writeNodeConfigChangeToSystemDb } from '../../services/node-config-change-audit';
+
+import {
+  SKILL_FALLBACK_PROMPTS,
+  normalizePromptText,
+  buildGeneratedSkillPrompt,
+} from './skills.helpers';
+
+export function registerSkillDiagnosticRoutes(router: Router): void {
+/**
+ * POST /:name/model-probe — 模型延迟探测（不执行 handler，直发上游）
+ *
+ * 用该 skill 的 resolve 路由（model/thinking/effort/endpoint）+ ACTIVE prompt，按
+ * 指定思考档发一次流式请求，返回延迟与质量指标。admin 改为表单里的思考档后，
+ * 点「试测」即可看新档位真实表现，不落库、不改配置。
+ *
+ * body（均可覆盖 resolve 后的生效值）:
+ * - thinkingMode: 'default' | 'enabled' | 'disabled'（不传=跟随 resolve）
+ * - reasoningEffort: 'default' | 'low' | 'high' | 'max'
+ * - testInput: 附加的 user 消息（默认给个最小探测指令）
+ * - timeoutMs: 覆盖超时（默认 180s）
+ */
+router.post('/:name/model-probe', async (req: Request, res: Response) => {
+  const startedAt = Date.now();
+  try {
+    const { name } = req.params;
+    const body = (req.body || {}) as {
+      thinkingMode?: string;
+      reasoningEffort?: string;
+      testInput?: string;
+      timeoutMs?: number;
+    };
+
+    // 1) resolve 真实路由（继承 skill_model_configs / agent / platform）
+    const routerInstance = new APIRouter();
+    const route = await routerInstance.resolve({ skillId: name }, (req as any).user?.userId);
+
+    // 2) 加载 ACTIVE prompt（与 gateway 同源，编译产物优先）
+    const agentId = `skill:${name}`;
+    const agentConfig = new AgentConfigService();
+    const active = await agentConfig.getActivePrompt(agentId);
+    const systemPrompt = active?.systemPrompt || '';
+    if (!systemPrompt) {
+      return res.status(400).json({ success: false, error: `Skill「${name}」无 ACTIVE prompt` });
+    }
+
+    // 3) 档位覆盖（低层已支持 low 透传；提 max 收敛 high）
+    const thinkingMode = body.thinkingMode || route.thinkingMode || 'default';
+    const reasoningEffort = body.reasoningEffort || route.reasoningEffort || 'default';
+    const effectiveEffort = thinkingMode === 'disabled' ? 'default' : reasoningEffort;
+
+    // 4) 发流式请求（与 executor 同协议：stream + include_usage）
+    const endpoint = resolveChatCompletionsUrl(route.endpoint);
+
+    // 4.5) SSRF 防护（安全审计 M3，与运行时执行器同源）：探测目标必须通过 safe-http 地址校验
+    // （拒绝私网/本机/链路本地/元数据地址，生产强制 HTTPS）。此前这里是全站唯一绕过 safe-http
+    // 的裸 fetch 点，且解密后的 apiKey 会随请求外发，endpoint 可被配置指到任意地址。
+    const probePrivateNetworkPolicy = route.privateNetworkPolicy
+      || (route.source === 'user-provider' || route.source === 'user-agent-override'
+        ? 'public-only'
+        : 'runtime');
+    try {
+      await validateExternalUrl(endpoint, { privateNetworkPolicy: probePrivateNetworkPolicy });
+    } catch (error) {
+      return res.status(400).json({
+        success: false,
+        error: `探测目标地址被拒绝：${error instanceof Error ? error.message : String(error)}`,
+      });
+    }
+
+    const userMsg = body.testInput?.trim() || '请用一句简短的中文说明你接到的指令并输出一个最小 JSON 示例。';
+    const timeoutMs = Math.min(180_000, Math.max(10_000, Number(body.timeoutMs) || 180_000));
+
+    // 与运行时同源：输出预算取 ACTIVE prompt 声明值（不再硬编码 131072），
+    // 思考字段按模型能力 + 预算分离构造（见 doc/MODEL_GATEWAY_DESIGN.md §4.3/§4.4）。
+    const declaredMaxTokens = typeof active?.maxTokens === 'number' ? active.maxTokens : undefined;
+    const thinkingPolicy = buildThinkingPolicy({
+      modelId: route.model,
+      thinkingMode: thinkingMode as ThinkingMode,
+      reasoningEffort: effectiveEffort as ReasoningEffort,
+      maxTokens: declaredMaxTokens,
+    });
+
+    const requestBody: Record<string, any> = {
+      model: route.model,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userMsg },
+      ],
+      max_tokens: thinkingPolicy.maxTokens ?? declaredMaxTokens ?? GLOBAL_DEFAULT_MAX_TOKENS,
+      stream: true,
+      stream_options: { include_usage: true },
+      ...(thinkingPolicy.thinking ? { thinking: thinkingPolicy.thinking } : {}),
+      ...(thinkingPolicy.reasoningEffort ? { reasoning_effort: thinkingPolicy.reasoningEffort } : {}),
+    };
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    let upstreamFetch: Awaited<ReturnType<typeof fetch>>;
+    try {
+      upstreamFetch = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${route.apiKey}`,
+        },
+        body: JSON.stringify(requestBody),
+        signal: ctrl.signal,
+        // 禁止重定向：原生 fetch 跟随重定向时不会重新做 safe-http 校验，可能被 302 绕过
+        redirect: 'error',
+      });
+    } catch (error: any) {
+      clearTimeout(timer);
+      const aborted = error?.name === 'AbortError';
+      return res.status(aborted ? 504 : 502).json({
+        success: false,
+        data: {
+          durationMs: Date.now() - startedAt,
+          resolved: {
+            model: route.model,
+            thinkingMode,
+            reasoningEffort: effectiveEffort,
+            source: route.source,
+            endpoint,
+          },
+          aborted,
+        },
+        error: aborted ? `上游 ${timeoutMs}ms 内未响应（超时）` : error?.message || '上游请求失败',
+      });
+    }
+    clearTimeout(timer);
+
+    const upstream = upstreamFetch;
+    if (upstream.status !== 200) {
+      const errText = (await upstream.text()).slice(0, 300);
+      return res.status(502).json({
+        success: false,
+        data: {
+          durationMs: Date.now() - startedAt,
+          upstreamStatus: upstream.status,
+          resolved: {
+            model: route.model,
+            thinkingMode,
+            reasoningEffort: effectiveEffort,
+            source: route.source,
+            endpoint,
+          },
+          errText,
+        },
+        error: `上游返回 ${upstream.status}`,
+      });
+    }
+
+    // 5) 流式解析：区分 content / reasoning，统计 TTFT 与 usage
+    const reader = upstream.body?.getReader();
+    if (!reader) return res.status(502).json({ success: false, error: '上游流式响应不可读' });
+
+    const decoder = new TextDecoder();
+    let buf = '';
+    let content = '';
+    let reasoning = '';
+    let finish = '';
+    let usage: any = null;
+    let firstContentAt: number | null = null;
+    let firstReasonAt: number | null = null;
+    let done = false;
+
+    const readTimer = setTimeout(() => ctrl.abort(), timeoutMs);
+    while (!done) {
+      let value: Uint8Array | undefined;
+      let streamDone = false;
+      try {
+        ({ value, done: streamDone } = await reader.read());
+      } catch {
+        break;
+      }
+      done = streamDone;
+      if (!value) break;
+      buf += decoder.decode(value, { stream: true });
+      let idx: number;
+      while ((idx = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 1);
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (data === '[DONE]') { done = true; break; }
+        try {
+          const evt = JSON.parse(data);
+          const delta = evt.choices?.[0]?.delta;
+          if (delta) {
+            if (typeof delta.content === 'string' && delta.content) {
+              if (firstContentAt === null) firstContentAt = Date.now() - startedAt;
+              content += delta.content;
+            }
+            if (typeof delta.reasoning_content === 'string' && delta.reasoning_content) {
+              if (firstReasonAt === null) firstReasonAt = Date.now() - startedAt;
+              reasoning += delta.reasoning_content;
+            }
+          }
+          if (typeof evt.choices?.[0]?.finish_reason === 'string' && evt.choices[0].finish_reason) {
+            finish = evt.choices[0].finish_reason;
+          }
+          if (evt?.usage) usage = evt.usage;
+        } catch { /* partial chunk */ }
+      }
+    }
+    clearTimeout(readTimer);
+
+    const durationMs = Date.now() - startedAt;
+    const opens = (content.match(/\{/g) || []).length;
+    const closes = (content.match(/\}/g) || []).length;
+    let jsonOk = 'bad';
+    try {
+      const parsed = JSON.parse(content.replace(/^```(?:json)?\s*|```$/g, '').trim());
+      jsonOk = parsed && typeof parsed === 'object' ? 'ok' : 'bad';
+    } catch { jsonOk = 'bad'; }
+
+    return res.json({
+      success: true,
+      data: {
+        durationMs,
+        ttftContentMs: firstContentAt,
+        ttftReasoningMs: firstReasonAt,
+        contentChars: content.length,
+        reasoningChars: reasoning.length,
+        completionTokens: usage?.completion_tokens ?? null,
+        reasoningTokens: usage?.completion_tokens_details?.reasoning_tokens ?? null,
+        promptTokens: usage?.prompt_tokens ?? null,
+        finish,
+        jsonOk,
+        bracesBalanced: opens === closes,
+        resolved: {
+          model: route.model,
+          thinkingMode,
+          reasoningEffort: effectiveEffort,
+          source: route.source,
+          endpoint,
+        },
+        contentPreview: content.slice(0, 400),
+      },
+    });
+  } catch (error: any) {
+    return res.status(500).json({
+      success: false,
+      data: { durationMs: Date.now() - startedAt },
+      error: error?.message || '模型延迟探测失败',
+    });
+  }
+});
+
+/**
+ * 获取 Skill 当前生效 Prompt
+ */
+router.get('/:name/effective-prompt', async (req: Request, res: Response) => {
+  try {
+    const { name } = req.params;
+    const gateway = getGateway();
+    const skill = gateway.getSkill(name);
+
+    if (!skill) {
+      // 兜底：teaching-peer-reinforcement 等以 skill: 前缀注册到 agent 体系的节点
+      // 不在 SkillRegistry 中，但仍然有 active prompt 可读
+      const promptService = new AgentConfigService();
+      const agentId = `skill:${name}`;
+      const activePrompt = await promptService.getActivePrompt(agentId);
+      const fallbackPrompt = SKILL_FALLBACK_PROMPTS[name] || null;
+
+      if (activePrompt) {
+        const fallbackNormalized = normalizePromptText(fallbackPrompt);
+        const activeNormalized = normalizePromptText(activePrompt.systemPrompt);
+        const promptDrift = !!fallbackPrompt && activeNormalized !== fallbackNormalized;
+        return res.json({
+          success: true,
+          data: {
+            source: 'db-active',
+            editable: true,
+            agentId,
+            prompt: activePrompt,
+            fallbackPrompt,
+            promptDrift,
+            driftDetail: fallbackPrompt ? {
+              activeVersion: activePrompt.version,
+              fallbackAvailable: true,
+              activeMatchesCode: !promptDrift,
+            } : null,
+          },
+        });
+      }
+
+      if (fallbackPrompt) {
+        return res.json({
+          success: true,
+          data: {
+            source: 'code-fallback',
+            promptMode: 'code-fallback',
+            editable: true,
+            agentId,
+            prompt: {
+              id: null,
+              agentId,
+              version: null,
+              name: `${name} fallback prompt`,
+              description: '代码内置默认 Prompt',
+              systemPrompt: fallbackPrompt,
+              model: null,
+              temperature: null,
+              maxTokens: null,
+              status: 'FALLBACK',
+            },
+            fallbackPrompt,
+            promptDrift: false,
+            driftDetail: {
+              activeVersion: null,
+              fallbackAvailable: true,
+              activeMatchesCode: true,
+            },
+          },
+        });
+      }
+
+      return res.status(404).json({
+        success: false,
+        error: 'Skill not found',
+      });
+    }
+
+    const promptService = new AgentConfigService();
+    const agentId = `skill:${name}`;
+    const activePrompt = await promptService.getActivePrompt(agentId);
+    const fallbackPrompt = SKILL_FALLBACK_PROMPTS[name] || null;
+    const fallbackNormalized = normalizePromptText(fallbackPrompt);
+
+    if (activePrompt) {
+      const activeNormalized = normalizePromptText(activePrompt.systemPrompt);
+      const promptDrift = !!fallbackPrompt && activeNormalized !== fallbackNormalized;
+
+      return res.json({
+        success: true,
+        data: {
+          source: 'db-active',
+          editable: true,
+          agentId,
+          prompt: activePrompt,
+          fallbackPrompt,
+          promptDrift,
+          driftDetail: fallbackPrompt ? {
+            activeVersion: activePrompt.version,
+            fallbackAvailable: true,
+            activeMatchesCode: !promptDrift,
+          } : null,
+        },
+      });
+    }
+
+    if (fallbackPrompt) {
+      return res.json({
+        success: true,
+        data: {
+          source: 'code-fallback',
+          promptMode: 'code-fallback',
+          editable: true,
+          agentId,
+          prompt: {
+            id: null,
+            agentId,
+            version: null,
+            name: `${name} fallback prompt`,
+            description: '代码内置默认 Prompt',
+            systemPrompt: fallbackPrompt,
+            model: null,
+            temperature: null,
+            maxTokens: null,
+            status: 'FALLBACK',
+          },
+          fallbackPrompt,
+          promptDrift: false,
+          driftDetail: {
+            activeVersion: null,
+            fallbackAvailable: true,
+            activeMatchesCode: true,
+          },
+        },
+      });
+    }
+
+    const generatedPrompt = buildGeneratedSkillPrompt(skill, name);
+    return res.json({
+      success: true,
+      data: {
+        source: 'generated-default',
+        promptMode: 'generated-default',
+        editable: true,
+        agentId,
+        prompt: {
+          id: null,
+          agentId,
+          version: null,
+          name: `${name} generated default prompt`,
+          description: '根据 Skill 定义生成的默认 Prompt 草案',
+          systemPrompt: generatedPrompt,
+          model: null,
+          temperature: null,
+          maxTokens: null,
+          status: 'GENERATED',
+        },
+        fallbackPrompt: generatedPrompt,
+        promptDrift: false,
+        driftDetail: {
+          activeVersion: null,
+          fallbackAvailable: true,
+          activeMatchesCode: true,
+        },
+      },
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error',
+    });
+  }
+});
+
+}

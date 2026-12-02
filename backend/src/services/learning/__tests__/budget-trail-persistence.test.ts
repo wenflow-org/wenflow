@@ -17,7 +17,7 @@ const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 const read = (p: string) => fs.readFileSync(path.join(REPO_ROOT, p), 'utf8');
 
 const HINTS = read('backend/src/services/learning/path-planning-hints.ts');
-const SKILL = read('backend/src/skills/path-planning/index.ts');
+const SKILL = read('backend/src/skills/path-planning/index.ts') + '\n' + read('backend/src/skills/path-planning/path-planning.helpers.ts');
 const CORE = read('backend/src/services/learning/generation/path-generation.core.ts');
 
 describe('I6-3 预算派生链：hints 产出且随 hints 落库', () => {
