@@ -4,7 +4,6 @@
 // - 响应对齐虚拟会话 stageResults/runtime/stageStatus/bindings 契约，前端双模式共用渲染
 // - 无 stageResults 字段（blackbox/simulationConfig/评审）给 null → 前端优雅降级隐藏
 import { Router } from 'express';
-import prisma from '../../config/database';
 import {
   findLearningPathById,
   findMilestonesByPathId,
@@ -16,6 +15,7 @@ import {
   findPathEvidence,
   findTeachingSessionWithUser,
   findGoalConversationWithUser,
+  findVirtualSessionOwner,
 } from '../../services/admin/session-console.repo';
 import { logger } from '../../utils/logger';
 import { hydrateTeachingSessionMessages } from '../../services/ai-teaching/teaching-session-message-store';
@@ -971,7 +971,7 @@ router.get('/material/:sessionId/:materialId', async (req: any, res) => {
     const [teachingSession, goalConversation, virtualSession] = await Promise.all([
       findTeachingSessionWithUser(sessionId),
       findGoalConversationWithUser(sessionId),
-      prisma.virtual_sessions?.findUnique({ where: { id: sessionId }, select: { userId: true } }),
+      findVirtualSessionOwner(sessionId),
     ]);
     const owner = teachingSession || goalConversation || virtualSession;
     if (!owner) {

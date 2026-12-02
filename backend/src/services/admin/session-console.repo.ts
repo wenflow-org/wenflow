@@ -79,3 +79,10 @@ export function findGoalConversationWithUser(sessionId: string) {
     include: { users: { select: { id: true, name: true, email: true } } },
   });
 }
+
+export function findVirtualSessionOwner(sessionId: string) {
+  return prisma.virtual_sessions?.findUnique({
+    where: { id: sessionId },
+    select: { userId: true },
+  });
+}
