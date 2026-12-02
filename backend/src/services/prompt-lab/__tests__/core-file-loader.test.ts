@@ -8,6 +8,7 @@ import {
   parseCoreFile,
   scanCoreFiles,
   validateCoreFileShape,
+  writeCoreVersionToCoreFile,
 } from '../core-file-loader';
 
 const VALID_CORE_YAML = `
@@ -249,5 +250,44 @@ params: { temperature: 0.7, maxTokens: 8000, failurePolicy: retry }
       fields: [{ name: 'a', type: 'object', desc: 'd', properties: [] }],
     });
     expect(emptyProps.some((issue) => issue.code === 'field-properties-invalid')).toBe(true);
+  });
+});
+
+describe('writeCoreVersionToCoreFile：版本号回写保留格式', () => {
+  let dir = '';
+  beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'core-version-')); });
+  afterEach(() => { if (dir) fs.rmSync(dir, { recursive: true, force: true }); });
+
+  it('无 coreVersion 时插到 baseVersion 之后，且不动其它行', () => {
+    const file = path.join(dir, 'demo.yaml');
+    const raw = 'skillId: demo\nbaseVersion: 1\nidentity: |\n  角色\n';
+    fs.writeFileSync(file, raw, 'utf8');
+
+    expect(writeCoreVersionToCoreFile('demo', 7, dir)).toBe(true);
+
+    expect(fs.readFileSync(file, 'utf8')).toBe('skillId: demo\nbaseVersion: 1\ncoreVersion: 7\nidentity: |\n  角色\n');
+  });
+
+  it('已有 coreVersion 时原位替换；CRLF 行尾保持不变', () => {
+    const file = path.join(dir, 'demo.yaml');
+    fs.writeFileSync(file, 'skillId: demo\r\nbaseVersion: 1\r\ncoreVersion: 3\r\nidentity: |\r\n  角色\r\n', 'utf8');
+
+    expect(writeCoreVersionToCoreFile('demo', 9, dir)).toBe(true);
+
+    const text = fs.readFileSync(file, 'utf8');
+    expect(text).toContain('coreVersion: 9');
+    expect(text).not.toContain('coreVersion: 3');
+    expect(text.replace(/\r\n/g, '')).not.toContain('\n'); // 全部仍为 CRLF（无裸 LF）
+  });
+
+  it('非法 skillId / 版本号 / 缺 baseVersion 返回 false 且不写文件', () => {
+    const file = path.join(dir, 'demo.yaml');
+    const raw = 'skillId: demo\nidentity: x\n';
+    fs.writeFileSync(file, raw, 'utf8');
+
+    expect(writeCoreVersionToCoreFile('../demo', 1, dir)).toBe(false);
+    expect(writeCoreVersionToCoreFile('demo', 0, dir)).toBe(false);
+    expect(writeCoreVersionToCoreFile('demo', 2, dir)).toBe(false);
+    expect(fs.readFileSync(file, 'utf8')).toBe(raw);
   });
 });

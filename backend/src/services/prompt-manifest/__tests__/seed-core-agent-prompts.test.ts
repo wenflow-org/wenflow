@@ -214,6 +214,39 @@ describe('matchesSeedConfig metadata drift detection', () => {
     expect(matchesSeedConfig(active, seed, 'deepseek-chat')).toBe(false);
   });
 
+  it('忽略 coreSnapshot：回滚恢复的原文副本不同不触发重启重发', () => {
+    const base = { source: 'core-file', coreHash: 'same-hash', coreVersion: 5 };
+    const active = makeActivePrompt(JSON.stringify({
+      promptLab: { ...base, coreSnapshot: 'skillId: teaching-turn\r\ncoreVersion: 5\r\n' },
+    }));
+    const seed = makeSeed(JSON.stringify({
+      promptLab: { ...base, coreSnapshot: 'skillId: teaching-turn\ncoreVersion: 5\n' },
+    }));
+
+    expect(matchesSeedConfig(active, seed, 'deepseek-chat')).toBe(true);
+  });
+
+  it('忽略 developerApproval：发布审计元数据不被启动 sync 当成内容漂移', () => {
+    const base = { source: 'core-file', coreHash: 'same-hash', coreVersion: 5 };
+    const active = makeActivePrompt(JSON.stringify({
+      promptLab: { ...base, developerApproval: { reference: 'cr-123' } },
+    }));
+    const seed = makeSeed(JSON.stringify({ promptLab: base }));
+
+    expect(matchesSeedConfig(active, seed, 'deepseek-chat')).toBe(true);
+  });
+
+  it('coreHash/coreVersion/契约差异仍然触发同步（只放过审计与原文副本）', () => {
+    const active = makeActivePrompt(JSON.stringify({
+      promptLab: { source: 'core-file', coreHash: 'aaa', coreVersion: 5, coreSnapshot: 'x' },
+    }));
+    const seed = makeSeed(JSON.stringify({
+      promptLab: { source: 'core-file', coreHash: 'bbb', coreVersion: 6, coreSnapshot: 'y' },
+    }));
+
+    expect(matchesSeedConfig(active, seed, 'deepseek-chat')).toBe(false);
+  });
+
   it('still matches when neither side carries metadata', () => {
     expect(matchesSeedConfig(makeActivePrompt(null), makeSeed(), 'deepseek-chat')).toBe(true);
     expect(matchesSeedConfig(makeActivePrompt(), makeSeed(), 'deepseek-chat')).toBe(true);
