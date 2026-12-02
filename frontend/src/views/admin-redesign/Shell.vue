@@ -870,16 +870,17 @@ watch(
   padding: 0 8px;
   margin-bottom: 2px;
   font-size: var(--mk-fs-micro);
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--mk-faint);
+  opacity: 0.78;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   user-select: none;
 }
-.mshell__caption--active { color: var(--mk-accent-deep, var(--mk-accent-deep)); }
+.mshell__caption--active { color: var(--mk-accent-deep, var(--mk-accent-deep)); opacity: 1; }
 .mshell__group-body { display: grid; gap: 1px; }
 /* 子项不再缩进：原型里分组标签与导航项共用同一左起点，层级由标签的小字/大写/字距承担，
    缩进会把「组内从属」重复表达一次并把标签+计数挤到折行 */
@@ -931,18 +932,25 @@ watch(
 /* 子项角标紧跟标签（不右推）：短标签 + 右对齐计数会在行中间拉出一条空洞。
    规格对齐原型 .nav__badge（中性灰底 / 选中蓝底） */
 .mshell__item-badge {
-  padding: 1px 6px;
+  margin-left: auto;
+  padding: 0 2px;
   border-radius: var(--mk-radius-xs);
-  background: var(--mk-surface-3);
-  color: var(--mk-muted);
+  background: transparent;
+  color: var(--mk-faint);
   font-size: var(--mk-fs-micro);
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.mshell__item--active .mshell__item-badge { background: var(--mk-blue-bg-strong); color: var(--mk-accent-deep); }
+.mshell__item--active .mshell__item-badge {
+  background: transparent;
+  color: var(--mk-blue-text);
+  font-weight: 600;
+}
 .mshell__item-badge--alarm {
+  padding: 1px 6px;
   background: var(--mk-red-bg-strong);
   color: var(--mk-red-strong);
+  font-weight: 600;
   /* 2026-10-22 用户：不要闪烁特效；告警只靠红底/红字表达 */
 }
 

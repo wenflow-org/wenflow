@@ -1511,7 +1511,6 @@ const statusText = { ok: '成功', warn: '超时', err: '失败' } as const
 /* 失败行层级（2026-10-24）：同一屏里失败行原先与成功行只差一枚红色状态词；
    左缘 2px 红条给出扫读锚点，悬停/展开仍回常态底。 */
 .exec-row--err td:first-child { box-shadow: inset 2px 0 0 var(--mk-red); }
-.exec-row--err:not(.exec-row--open) { background: color-mix(in srgb, var(--mk-red) 3%, transparent); }
 /* 副行错误码降一档：错误摘要已在主行用红字说清，副行不再用同档红字与主行抢层级 */
 .exec-cell__sub .tline__errcode,
 .exec-cell__sub .tline__http { color: var(--mk-muted); font-weight: 500; }
@@ -1522,15 +1521,15 @@ const statusText = { ok: '成功', warn: '超时', err: '失败' } as const
 .exec-row--test:not(:hover):not(.exec-row--open) .exec-title:not(.exec-title--err),
 .exec-row--test:not(:hover):not(.exec-row--open) .exec-trace { color: var(--mk-faint-soft); }
 .exec-kind-group { display: inline-flex; align-items: center; gap: 5px; }
-/* 类型徽章（流程/Skill/网关/调用）：中性浅灰 pill，与审计动作 chip 同风格——低调可读不抢色 */
+/* 类型列降噪：去掉整列重复灰底胶囊，收敛为安静的裸文本 */
 .exec-kind-group .mk-badge {
-  background: var(--mk-surface-3);
-  color: var(--mk-muted, #5b6577);
+  background: transparent;
+  border-color: transparent;
+  color: var(--mk-muted);
   font-size: var(--mk-fs-micro);
-  font-weight: 600;
-  padding: 1px 7px;
+  font-weight: 500;
+  padding: 0;
 }
-html[data-theme='dark'] .exec-kind-group .mk-badge { background: #2d2d2f; color: var(--mk-muted); }
 /* 测试标签：灰底小徽章（与类型徽章并排，业务日志不出现） */
 .exec-test-tag {
   font-size: var(--mk-fs-micro);
@@ -1560,7 +1559,7 @@ html[data-theme='dark'] .exec-test-tag { background: #313235; color: var(--mk-mu
   text-overflow: ellipsis;
 }
 /* 消息列语义变体：错误摘要(红) / 内容预览(灰蓝) / 无内容(弱化占位)——告别恒显「执行完成」与状态列重复 */
-.exec-title--err { color: var(--mk-red, #dc2626); font-weight: 650; }
+.exec-title--err { color: var(--mk-red, #dc2626); font-weight: 600; }
 .exec-title--err:hover { text-decoration: underline; }
 .exec-title--preview { color: var(--mk-muted, #5b6577); font-weight: 550; }
 .exec-title--ok { color: var(--mk-faint, #5f6f8c); font-weight: 500; }

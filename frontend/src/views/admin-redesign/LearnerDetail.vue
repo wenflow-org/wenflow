@@ -4553,16 +4553,21 @@ const snapshotHint = computed(() => {
   text-align: left;
   font: inherit;
   color: var(--mk-ink);
-  background: var(--mk-surface);
-  border: 1px solid var(--mk-card-line);
+  background: var(--mk-surface-2);
+  border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-lg);
   cursor: pointer;
 }
-.ld-pathcard:hover { background: var(--mk-surface-2); }
+.ld-pathcard:hover { background: var(--mk-hover-surface); }
 .ld-pathcard:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
 /* 2026-11-30：实心蓝框/蓝底只属于「正在查看」的路径；「最近活跃」是浅灰轻标签，
    不再和页级选中态抢同一个视觉信号。 */
 .ld-pathcard--selected { background: var(--mk-blue-bg); border-color: var(--mk-blue); }
+.ld-pathcard:not(.ld-pathcard--selected) .mk-badge--ok {
+  background: transparent;
+  padding-inline: 0;
+  font-weight: 500;
+}
 .ld-pathcard__recent {
   flex: none;
   padding: 1px 6px;

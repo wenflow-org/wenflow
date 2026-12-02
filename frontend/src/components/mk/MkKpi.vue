@@ -85,8 +85,8 @@ const cardTitle = computed(() => {
      且 hint 行数不同的卡会把整排撑到不同高度。顶对齐后标签/数字/口径三行始终同位，
      卡高差异只体现为卡底留白。 */
   align-content: start;
-  gap: 4px;
-  padding: 12px 14px;
+  gap: 3px;
+  padding: 10px 14px;
   /* KPI 瓦片 = 卡片·弹层档 16（§0.5；批次 C 抬 xl 时此字面量漏改） */
   border-radius: var(--mk-radius-xl);
   border: 1px solid var(--mk-line);

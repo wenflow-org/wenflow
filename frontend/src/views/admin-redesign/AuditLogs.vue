@@ -1278,9 +1278,9 @@ function goExport() {
    2026-10-06：.log-body 包裹层已拆（#139/#140），th nowrap 由 mk-primitives.css 的
    .mk-table th 承担，纵向滚动与表头 sticky 交给 .mk-card--fill > .mk-table-scroll。 */
 
-/* 行状态：失败行语义红底 + 抽屉打开行高亮。失败语义由结果徽章与红底共同承载 */
+/* 行状态：失败行左缘 2px 红条 + 结果徽章承担语义，移除整行红底以降低列表视觉噪声 */
 .log-tr { cursor: pointer; }
-.log-tr--err { background: var(--mk-red-bg); }
+.log-tr--err td:first-child { box-shadow: inset 2px 0 0 var(--mk-red); }
 .log-tr--open td { background: var(--mk-blue-bg); }
 
 /* 单元格 */
@@ -1314,12 +1314,9 @@ function goExport() {
 .log-action {
   display: inline-block;
   font-size: var(--mk-fs-micro);
-  font-weight: 700;
-  border-radius: var(--mk-radius-sm);
-  padding: 1px 8px;
-  /* 动作列 = 「操作类型」，中性色与 HTTP 方法徽章同一族；
-     语义色只留给结果列（红/绿），避免同一列里一半蓝 chip、一半裸文本。 */
-  background: var(--mk-surface-3);
+  font-weight: 500;
+  padding: 0;
+  background: transparent;
   color: var(--mk-ink);
   white-space: nowrap;
   overflow: hidden;

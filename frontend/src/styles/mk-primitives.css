@@ -273,7 +273,7 @@ html[data-theme='dark'] .mk-status__meta-link:hover { background: rgba(91, 141, 
      基准 180px 只决定换行点（5 卡带在 1280 内容宽 ~996 仍单行）；宽屏由 flex-grow 均摊。 */
   display: flex;
   flex-wrap: wrap;
-  gap: var(--mk-space-4);
+  gap: 10px;
   flex: none;
 }
 .mk-kpi-grid > * { flex: 1 1 180px; min-width: 0; }
@@ -877,7 +877,12 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
   padding: 1px 8px;
 }
 .mk-badge--bad { background: var(--mk-red-bg); color: var(--mk-red); }
-.mk-badge--muted { background: var(--mk-surface-3); color: var(--mk-muted); }
+.mk-badge--muted {
+  background: transparent;
+  border-color: var(--mk-line);
+  color: var(--mk-muted);
+  font-weight: 500;
+}
 .mk-badge--info { background: var(--mk-badge-info-bg); color: var(--mk-badge-info-fg, var(--mk-blue)); }
 /* 紧凑变体：行内小标签（10.5px / 1px 8px），替代各页面散落的 gc-tag/ts-tag/ul-tag */
 .mk-badge--sm { font-size: var(--mk-fs-micro); padding: 1px 8px; letter-spacing: 0.03em; }

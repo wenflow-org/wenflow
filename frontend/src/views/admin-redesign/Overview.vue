@@ -1380,14 +1380,17 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
 .loop__step:hover { border-color: color-mix(in srgb, var(--mk-blue) 50%, transparent); background: var(--mk-btn-hover-bg); }
 .loop__step:active { transform: scale(0.98); }
 .loop__step:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; }
-.loop__step--done { border-color: color-mix(in srgb, var(--mk-green) 34%, var(--mk-line)); }
-.loop__step--alert { border-color: color-mix(in srgb, var(--mk-amber) 42%, var(--mk-line)); background: var(--mk-amber-bg); }
+.loop__step--done {
+  border-color: var(--mk-line);
+  box-shadow: inset 3px 0 0 var(--mk-green);
+}
+.loop__step--alert {
+  background: var(--mk-surface);
+  border-color: var(--mk-line);
+  box-shadow: inset 3px 0 0 var(--mk-amber);
+}
 /* 阶段号是人话标签（「阶段 1」），不与等宽字体混排 */
 .loop__no { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-/* 对比度（2026-11-11）：告警阶段（琥珀底）的「阶段 N」在深色下原用 --mk-muted，
-   压在 14% 琥珀合成底（#3f3724）实测 5.49:1——过 AA，但仍是整张告警卡里最弱的一行。
-   改为 --mk-amber（同底 7.05:1），既抬高对比也让「这一环有失败」在标签层就自证。
-   亮色档保持 --mk-muted（5.77:1；亮色 --mk-amber 在同底仅 4.84:1，反而更弱）。 */
 html[data-theme='dark'] .loop__step--alert .loop__no { color: var(--mk-amber); }
 .loop__name { font-weight: 700; font-size: var(--mk-fs-emphasis); color: var(--mk-ink); }
 .loop__val { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--mk-ink); }
