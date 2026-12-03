@@ -362,7 +362,7 @@ onMounted(() => {
 
 .head :is(h1, h2) {
   margin: 0;
-  font-size: 22px;
+  font-size: var(--mk-fs-display);
 }
 
 .form {

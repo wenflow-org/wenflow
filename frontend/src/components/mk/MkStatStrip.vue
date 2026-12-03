@@ -131,6 +131,6 @@ withDefaults(defineProps<{ items: MkStatItem[]; layout?: 'inline' | 'grid'; aria
 @media (min-width: 3600px) {
   .mk-stat__label { font-size: var(--mk-fs-micro); }
   .mk-stat__value,
-  .mk-stat-strip--grid .mk-stat__value { font-size: 24px; }
+  .mk-stat-strip--grid .mk-stat__value { font-size: calc(var(--mk-fs-emphasis) * 1.2); }
 }
 </style>

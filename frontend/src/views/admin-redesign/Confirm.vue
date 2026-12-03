@@ -172,7 +172,7 @@ function confirm() {
 @media (min-width: 3600px) {
   /* 4K（确认框 Teleport 到 body，无 zoom）：加宽 + 字号继续放大 */
   .mk-confirm { width: min(var(--mk-modal-w-xxl, 900px), 100%); }
-  .mk-confirm__title { font-size: 23px; }
+  .mk-confirm__title { font-size: var(--mk-fs-display); }
   .mk-confirm__msg { font-size: var(--mk-fs-emphasis); }
   .mk-confirm__input span { font-size: var(--mk-fs-emphasis); }
 }

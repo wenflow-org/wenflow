@@ -5124,7 +5124,7 @@ async function copyRawJson() {
   background: var(--mk-blue-bg);
 }
 .cp-metric__value {
-  font-size: 28px;
+  font-size: var(--mk-fs-metric);
   line-height: 1;
   font-weight: 800;
   color: var(--mk-ink);

@@ -64,7 +64,7 @@ defineProps<{ avatar?: string; title: string; sub?: string; desc?: string; tone?
 .mk-hero__title {
   margin: 0;
   /* 与 MkPageHead 同一档（24px = 原型 .hero__meta h1），字重 700 */
-  font-size: 24px;
+  font-size: var(--mk-fs-display);
   font-weight: 700;
   letter-spacing: -0.01em;
   color: var(--mk-ink);

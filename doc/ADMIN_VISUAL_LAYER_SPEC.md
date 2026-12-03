@@ -279,12 +279,15 @@
 
 ## 1. 层级（Typography hierarchy）
 
-文本只有**三个角色 token**（micro 12 / body 14 / emphasis 15；档位覆写在 `styles/main.css` 的 `:root`（全局加载）—— 1440 档 12.5/14.5/15.5、1920 档 13/15/16；`mk-primitives.css` 只被 admin 壳懒加载，内只剩 2800 档）。
+文本只有**三个角色 token**（micro 12 / body 14 / emphasis 15；档位覆写在 `styles/main.css` 的 `:root`（全局加载）—— 1440 档 12.5/14.5/15.5、1920 档 13/15/16，2800/3600 档见同名文件；`mk-primitives.css` 只被 admin 壳懒加载，内不再自造字号）。
+展示型字号另有两条 token，不占文本档、不参与「≤3 档」计数：
+`--mk-fs-display`（页头 / hero / 登录标题 / 确认框标题，基准 24）与 `--mk-fs-metric`（KPI 数值，基准 26）。
 两条规则：
 
 1. **卡片标题升到 emphasis 档**：`mk-card__title` 15/700 墨色（原型 .card__title = --fs-emp）。
-   页头与 hero 标题用**展示档 24px**（原型 --fs-24，`MkPageHead` / `MkDetailHero`），
-   KPI 数值 28px/700——两者都是展示型字号，不占文本档。
+   页头与 hero 标题用 `var(--mk-fs-display)`（`MkPageHead` / `MkDetailHero`），
+   KPI 数值用 `var(--mk-fs-metric)`——两者都是展示型字号，不占文本档。
+   页面私有 CSS 不再写 `font-size: 22px/24px/26px/28px` 这类展示档字面量。
 2. **卡头规格**：`mk-card__head` padding **12×16**、gap 8；
    `mk-card__sub/meta` 12px faint。
 
@@ -299,7 +302,7 @@
 | 卡间距 | 16 | 固定 |
 | `.mk-card__head` | **12×16** | 见上 |
 | `.mk-status` | 9×14 / min-h 48 | 与原型 .statusbar 同款 |
-| `.mk-table` th/td | **10×16**（≥1600）；**≤1599 中宽档 padding-inline 12** | 对齐原型 .tbl；表头与单元格左右必须同档。中宽档收窄为各页 scoped 判例（Skills / VirtualLearners），密集表在 ≤1599 回收列宽 |
+| `.mk-table` th/td | 标准档 **10×16**（≥1600）；**≤1599 中宽档 padding-inline 12**；≥2800 档 **13/14×20**（密集表 12×19） | 全部由 `--mk-list-*` 令牌驱动（`--mk-list-head-py/row-py/cell-x/dense-*`），规则里不再写字面量；表头与单元格左右必须同档。中宽档收窄为各页 scoped 判例（Skills / VirtualLearners），密集表在 ≤1599 回收列宽 |
 
 **页面骨架节奏（每页按此排）**：
 列表页 = 页头 → KPI → 状态条 →（本页招牌块：分布条/桶组）→ 主表卡（toolbar+table+pager）。
@@ -309,7 +312,9 @@
 
 - comfortable 档：总览类页面**一张大图 + 少量小卡**，不做四张同构趋势图并排
   （总览重排实证：四图并排是"节奏不对"的主因）。
-- 表格行高不低于 40px（全局紧凑密度档 2026-12-01 下线，不再登记行高例外）。
+- 表格行高由 `--mk-list-row-h`（标准档 64，表头 `--mk-list-head-h` 44）兜底：单行表与
+  主副行表同一基线；内容更多时允许撑高，但页面不得用 `height:auto` 把下限抹掉。
+  全局紧凑密度档 2026-12-01 下线，不再登记行高例外。
 - 新页面禁止把 KPI、筛选、表格塞进同一张卡。
 
 ## 4. 质感（Material）

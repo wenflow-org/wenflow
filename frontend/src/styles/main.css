@@ -336,6 +336,12 @@
   --mk-fs-micro: var(--wf-fs-micro);
   --mk-fs-body: var(--wf-fs-body);
   --mk-fs-emphasis: var(--wf-fs-emphasis);
+  /* 展示档（2026-12-03）：不属于三级文本角色，但必须有同一把尺。
+       display  页头 / hero / 对话框标题（原 22/22.5/23/24/26 各自为政）
+       metric   KPI / 大读数（原 26/27/28/29/31/35 焊死在 MkKpi 媒体查询里）
+     与文本档同档位放大，4K 下页名不再比 KPI 小一大截。 */
+  --mk-fs-display: 24px;
+  --mk-fs-metric: 26px;
   /* 字级档位倍率（双端共用，2026-12-03）：与 micro 档 12→12.5→13→14→16 逐档同比，
      给尚未收敛到三个角色 token 的用户侧字号用——views/v2 等处的写死字号写作
      `font-size: calc(Npx * var(--mk-fs-scale))`：基准档（<1440）恒为原值，之上随档放大。
@@ -353,6 +359,7 @@
     --mk-fs-micro: 12.5px;
     --mk-fs-body: 14.5px;
     --mk-fs-emphasis: 15.5px;
+    --mk-fs-metric: 27px;
     --mk-fs-scale: calc(12.5 / 12);
   }
 }
@@ -363,6 +370,7 @@
     --mk-fs-micro: 13px;
     --mk-fs-body: 15px;
     --mk-fs-emphasis: 16px;
+    --mk-fs-metric: 28px;
     --mk-fs-scale: calc(13 / 12);
   }
 }
@@ -373,6 +381,8 @@
     --mk-fs-micro: 14px;
     --mk-fs-body: 16px;
     --mk-fs-emphasis: 17.5px;
+    --mk-fs-display: 26px;
+    --mk-fs-metric: 30px;
     --mk-fs-scale: calc(14 / 12);
   }
 }
@@ -385,6 +395,8 @@
     --mk-fs-micro: 16px;
     --mk-fs-body: 18px;
     --mk-fs-emphasis: 20px;
+    --mk-fs-display: 30px;
+    --mk-fs-metric: 35px;
     --mk-fs-scale: calc(16 / 12);
   }
 }
@@ -400,6 +412,17 @@
   --mk-space-5: var(--wf-space-5);
   --mk-space-6: var(--wf-space-6);
   --mk-space-8: var(--wf-space-12);
+
+  /* 列表尺度（2026-12-03）：表头/行高/单元格内衬单一来源。
+     标准档：44 表头 / 64 行 / 16×10 内衬；紧凑档：12×8（仅日志类密集表）。
+     ≥2800 档在 mk-primitives 里覆写为 20px 横衬与 13/14 纵衬。 */
+  --mk-list-head-h: 44px;
+  --mk-list-row-h: 64px;
+  --mk-list-cell-x: 16px;
+  --mk-list-head-py: 10px;
+  --mk-list-row-py: 10px;
+  --mk-list-dense-x: 12px;
+  --mk-list-dense-py: 8px;
 
   /* 区块堆叠节拍（2026-10-03 布局细查收敛）：.mk-page 的纵向 gap 单一来源。
      12px = 既有大多数列表页的私有栈 gap 事实值；全局密度档 2026-12-01 下线后

@@ -4855,7 +4855,7 @@ const snapshotHint = computed(() => {
 .ld-lsm__cell-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
 .ld-lsm__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .ld-lsm__band { flex: none; font-size: var(--mk-fs-micro); line-height: 1; color: var(--mk-faint); }
-.ld-lsm__val { font-size: 24px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ld-lsm__val { font-size: var(--mk-fs-display); line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; }
 /* 正常态不上色，只有异常才提亮；LSB 的「负向」同样走红/琥珀，不靠条形方向 */
 .ld-lsm__cell[data-tone='bad'] .ld-lsm__val,
 .ld-lsm__cell[data-tone='bad'] .ld-lsm__band { color: var(--mk-red); }
@@ -5515,7 +5515,7 @@ const snapshotHint = computed(() => {
 @media (min-width: 3600px) {
   /* zoom 1.3 档：4K 屏幕字号继续放大（≈2800 档的 1.17×，对齐 19-20px 级） */
   .ld-none { font-size: var(--mk-fs-emphasis); }
-  .ld-progress strong { font-size: 24px; }
+  .ld-progress strong { font-size: var(--mk-fs-display); }
   .ld-progress__task { font-size: var(--mk-fs-emphasis); }
   .ld-concept-label { font-size: var(--mk-fs-body); }
   .ld-bar__head strong { font-size: var(--mk-fs-emphasis); }

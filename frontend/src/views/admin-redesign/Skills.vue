@@ -1073,8 +1073,9 @@ const primaryCoverageText = computed(() =>
 .sk-c-calls { width: 8%; min-width: 88px; }
 .sk-c-rate { width: 9%; min-width: 96px; }
 .sk-c-act { width: 14%; min-width: 168px; }
-/* 表格单元格不再撑 64px 行高：本表是单行 + 副行，行高由内容决定（与列表页一致） */
-.sk-catalog tbody td { height: auto; }
+/* 2026-12-03 列表尺度收敛：此前这里写 height:auto 抹掉全站 64px 行高下限，
+   导致本表单行行高 60px、与其余列表页差 4px，切页时行基线肉眼可见地跳。
+   现统一由 .mk-table tbody td 的 --mk-list-row-h 兜底，单行也保持 64px。 */
 /* Skill 信息格：健康点 + 主副行 */
 .sk-info { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .sk-info .mk-cell-main { min-width: 0; }

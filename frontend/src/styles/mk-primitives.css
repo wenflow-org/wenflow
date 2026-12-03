@@ -537,9 +537,10 @@ details[open] > .mk-section__summary::before { transform: rotate(90deg); }
 .mk-table { width: 100%; border-collapse: collapse; }
 .mk-table th {
   text-align: left;
-  /* 10px 16px = 原型 .tbl th（原 8px 12px 是「能塞下就行」的密度值，
-     单元格文字贴边导致整表读起来发紧） */
-  padding: 10px 16px;
+  /* 10×16 标准档，改引 --mk-list-* 列表尺度（2026-12-03）：表头/行/内衬此前是
+     各层级散落的字面量，同一宽度下不同页会出现 10/12/13/14 四种纵衬与 16/19/20 三种横衬。
+     现在唯一来源是 main.css 的 :root 列表令牌，2800 档只覆写令牌值。 */
+  padding: var(--mk-list-head-py) var(--mk-list-cell-x);
   font-size: var(--mk-fs-micro);
   /* 原型 .tbl thead th：白面（surface）、faint 灰、700、.02em——表头只靠底线分层，
      不自带底色（原 #fafbfc 近白底 + muted 600 是中间态，2026-10-01 代码审计对齐） */
@@ -555,7 +556,7 @@ details[open] > .mk-section__summary::before { transform: rotate(90deg); }
 /* 表头行高统一 44px（2026-10-27 表头复核）：可排序列里含 24px 的排序按钮，
    非排序列只有文字行盒——同一批页面量出 41 / 45 / 46 三档，切页时表头一跳一跳。
    固定高度后，有没有排序列都是同一条基线，40px 行盒 + 上下 2px 由内容居中承担。 */
-.mk-table thead th { height: 44px; }
+.mk-table thead th { height: var(--mk-list-head-h); }
 /* 中宽档统一收单元格内衬（原先目标对话 / 虚拟学习者 / Skill 三页各写一份同样的
    @media(max-width:1599px) 覆盖，其余页 16px）——表格页同一宽度下左右内衬必须一致，
    否则同样的列数在不同页里疏密不同。 */
@@ -617,7 +618,7 @@ details[open] > .mk-section__summary::before { transform: rotate(90deg); }
 .mk-table td {
   /* 与表头同档（原型 .tbl td 10px 16px）：头与体的左右内边距必须一致，
      否则每列的表头文字与单元格文字错开 4px，整表像没对齐 */
-  padding: 10px 16px;
+  padding: var(--mk-list-row-py) var(--mk-list-cell-x);
   border-bottom: 1px solid var(--mk-table-row-line);
   vertical-align: middle;
   /* 等宽数字：数字列即使宽度不一，各位也对齐成一条竖线，扫读时不再左右跳。
@@ -631,7 +632,7 @@ details[open] > .mk-section__summary::before { transform: rotate(90deg); }
    但副行按数据条件渲染——短标题没有副行时整行只剩一行文字，同一张表里相邻行
    高低差 15px（2026-10-26 有数据走查：目标对话 4 行 49px、11 行 64px，看起来像排版坏了）。
    给行一个下限，内容多少都不塌；真实多行内容仍可把行撑高。 */
-.mk-table tbody td { height: 64px; }
+.mk-table tbody td { height: var(--mk-list-row-h); }
 .mk-table tbody tr:hover { background: var(--mk-table-row-hover-bg); }
 .mk-table--click tbody tr { cursor: pointer; }
 /* 行点击契约的键盘半边（此前 GC 页私有 focus-visible 拷贝，2026-10-03 并入）：
@@ -643,7 +644,7 @@ details[open] > .mk-section__summary::before { transform: rotate(90deg); }
 .mk-table--fixed { table-layout: fixed; }
 /* dense 档：字段配置类密集表（12/10 列）——原 sfr__table / frt__table 独立类并入（表统一批次，行高 ≈28px） */
 .mk-table--dense th,
-.mk-table--dense td { padding: 8px 12px; }
+.mk-table--dense td { padding: var(--mk-list-dense-py) var(--mk-list-dense-x); }
 .mk-table--dense td { font-size: var(--mk-fs-micro); }
 
 /* 单元格不换行档（原型 .tbl td nowrap）：自动布局下整表按内容自然分宽、单行呈现。
@@ -2264,8 +2265,14 @@ html[data-theme='dark'] {
   .mk-menu__btn { width: 36px; height: 36px; }
   .mk-modal__close { width: 40px; height: 40px; }
   /* —— 间距 / 尺寸（本档的另一半职责） —— */
-  /* 页面留白：只覆写 token（档内不再出现 padding 字面量） */
-  :root { --mk-page-pad-t: 26px; --mk-page-pad-x: 32px; --mk-page-pad-b: 56px; --mk-page-pad-b-fill: 26px; }
+  /* 页面留白：只覆写 token（档内不再出现 padding 字面量）。
+     列表尺度同理：本档把标准档 10×16 / 8×12 放大到 13/14×20、12×19，
+     仅改令牌值，表头/行高仍沿用 44/64 的同一条基线。 */
+  :root {
+    --mk-page-pad-t: 26px; --mk-page-pad-x: 32px; --mk-page-pad-b: 56px; --mk-page-pad-b-fill: 26px;
+    --mk-list-head-py: 13px; --mk-list-row-py: 14px; --mk-list-cell-x: 20px;
+    --mk-list-dense-py: 12px; --mk-list-dense-x: 19px;
+  }
   .mk-page { gap: 16px; }
   /* 本档原写 `border-radius: 14px`，2026-10-02 删除：基础档 .mk-status 已是
      var(--mk-radius-xl)=16px（批次 C 把 xl 从 12 抬到 16）。那句 14px 当年是

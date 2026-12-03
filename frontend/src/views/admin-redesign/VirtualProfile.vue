@@ -4004,10 +4004,10 @@ async function quietReload(id: string) {
 @media (min-width: 3600px) {
   /* zoom 1.3 档：4K 屏幕字号继续放大（≈2800 档的 1.17×，对齐 19-20px 级） */
   .vp-top__level { font-size: var(--mk-fs-emphasis); }
-  .vp-hero__story { font-size: 22.5px; }
+  .vp-hero__story { font-size: calc(var(--mk-fs-body) * 1.25); }
   .vp-trait { font-size: var(--mk-fs-emphasis); }
   .vp-goal span { font-size: var(--mk-fs-emphasis); }
-  .vp-goal strong { font-size: 22.5px; }
+  .vp-goal strong { font-size: calc(var(--mk-fs-body) * 1.25); }
   .vp-story__title { font-size: var(--mk-fs-emphasis); }
   .vp-story__outline { font-size: var(--mk-fs-emphasis); }
   .vp-story__stats-item { font-size: var(--mk-fs-emphasis); }

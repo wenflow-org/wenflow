@@ -94,7 +94,7 @@ const cardTitle = computed(() => {
 }
 .mk-kpi__label { font-size: var(--mk-fs-micro); font-weight: 400; color: var(--mk-muted); line-height: 1.35; }
 .mk-kpi__num {
-  font-size: 26px;
+  font-size: var(--mk-fs-metric);
   font-weight: 700;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
@@ -163,28 +163,23 @@ html[data-theme='dark'] .mk-kpi { border-color: var(--mk-line); }
 @media (min-width: 1440px) {
   .mk-kpi { padding: 12px 15px; }
   .mk-kpi__label { font-size: var(--mk-fs-micro); }
-  .mk-kpi__num { font-size: 27px; }
   }
 
 /* 1920px 档（最低标准 1080p 全屏） */
 @media (min-width: 1920px) {
   .mk-kpi { padding: 13px 16px; }
-  .mk-kpi__num { font-size: 28px; }
 }
 
 /* 4K 三档（对齐全站 mk 体系） */
 @media (min-width: 2000px) {
   .mk-kpi { padding: 14px 17px; border-radius: var(--mk-radius-xl); gap: 5px; }
   .mk-kpi__label { font-size: var(--mk-fs-micro); }
-  .mk-kpi__num { font-size: 29px; }
   }
 @media (min-width: 2800px) {
   .mk-kpi { padding: 15px 19px; gap: 6px; }
   .mk-kpi__label { font-size: var(--mk-fs-micro); }
-  .mk-kpi__num { font-size: 31px; }
   }
 @media (min-width: 3600px) {
   .mk-kpi__label { font-size: var(--mk-fs-body); }
-  .mk-kpi__num { font-size: 35px; }
   }
 </style>

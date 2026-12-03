@@ -1412,7 +1412,7 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
   gap: 8px;
 }
 .ov-active-line__num {
-  font-size: 26px;
+  font-size: var(--mk-fs-metric);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--mk-ink);

@@ -273,8 +273,11 @@ describe('卡头工具条几何', () => {
     expect(num(b, 'max-width')).toBeGreaterThanOrEqual(280)
   })
 
-  it('表头行高 44px：有没有排序列都是同一条基线', () => {
-    expect(num(block('.mk-table thead th'), 'height')).toBe(44)
+  it('表头行高走 --mk-list-head-h（44px）：有没有排序列都是同一条基线', () => {
+    // 2026-12-03：行高从字面量收敛到列表尺度令牌，断言令牌引用 + 令牌基准值
+    expect(block('.mk-table thead th')).toContain('height: var(--mk-list-head-h)')
+    const main = readFileSync(resolve(__dirname, '../../../styles/main.css'), 'utf8')
+    expect(main).toMatch(/--mk-list-head-h:\s*44px/)
   })
 
   it('可排序列常驻淡指示器（静止可见、悬停加重、激活满显）', () => {
