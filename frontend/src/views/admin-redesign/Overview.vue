@@ -1638,6 +1638,11 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 .rankrow--link { cursor: pointer; }
 .rankrow--link:hover .rankrow__grow { color: var(--mk-blue-text); }
 .rankrow__bar { flex: 1 1 72px; min-width: 56px; max-width: 280px; width: auto; }
+/* 2026-12-03 宽屏走查：280 上限在 1920 刚好，4K 下卡宽 1258、右侧空出 500+。
+   宽屏放开上限，让占比条填满可用列，行尾读数仍贴右。 */
+@media (min-width: 2200px) {
+  .rankrow__bar { max-width: none; }
+}
 .rankrow__val { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; font-size: var(--mk-fs-micro); color: var(--mk-ink); }
 /* 调用/失败两列（评审 2026-10-10）：右对齐定宽成列；失败非零红字提示，零给「–」保列形。
    宽度按「调用次数 / 失败次数」四字表头定（2026-10-24 用户「调用次数就写调用次数就可以了」）：

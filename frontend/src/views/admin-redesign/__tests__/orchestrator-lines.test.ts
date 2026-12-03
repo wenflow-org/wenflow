@@ -30,9 +30,9 @@ describe('字段流转总览拓扑', () => {
   })
 
   it('画布居中撑开，simulation 收进右侧独立虚线栏（2026-12-02 用户走查）', () => {
-    // 拓扑不再按内容宽缩在左上角：宽度吃满 + 上限居中
+    // 拓扑不再按内容宽缩在左上角：宽度吃满 + 宽屏上限居中（4K 不再只占 45%）
     expect(OrchestratorSource).toMatch(/\.orch-topo\s*\{[^}]*width:\s*100%/)
-    expect(OrchestratorSource).toMatch(/\.orch-topo\s*\{[^}]*max-width:\s*1480px/)
+    expect(OrchestratorSource).toMatch(/\.orch-topo\s*\{[^}]*max-width:\s*clamp\(1480px,\s*78%,\s*2400px\)/)
     expect(OrchestratorSource).toMatch(/\.orch-topo\s*\{[^}]*margin:\s*0 auto/)
     // simulation 独占右栏、纵向贯穿主干与共享层，不再吊在右下角
     expect(OrchestratorSource).toContain('grid-template-columns: minmax(0, 1fr) 300px')

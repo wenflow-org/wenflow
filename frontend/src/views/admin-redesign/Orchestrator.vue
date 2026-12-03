@@ -296,7 +296,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { dataSource } from './store'
 import { liveTopoNodes, liveSkillCatalog, liveSkillProfiles, liveLoading, liveFailures, reloadLiveTopology, liveRefreshSeq } from './live'
@@ -706,10 +706,17 @@ function sampleOdgOverflow() {
    于是给「基准宽」的定值即可，任何缩放比例的列自有坐标都等于 100% 那套（连线因此不用重算）。 */
 const odgCanvasStyle = computed(() => ({
   zoom: String(odgZoom.value),
-  width: odgBaseW.value ? `${odgBaseW.value}px` : undefined,
+  /* 2026-12-03 宽屏走查：100% 时不再写死量到的基准宽——首帧/后台标签页量到的
+     1695px 会被缓存到下次 resize，4K 下画布只占半屏、窄屏又超出可视区。
+     100% 直接用容器宽（CSS width:100%），只有真正缩放后才用 px 基准宽。 */
+  width: odgZoom.value === 1 ? '100%' : odgBaseW.value ? `${odgBaseW.value}px` : '100%',
 }))
 /** 缩放比例安全夹逼（滚轮连续缩放，只夹上下限、不吸附档位） */
 function setOdgZoom(z: number) {
+  /* 2026-12-03 走查：组件被 KeepAlive 缓存、窗口在其它页时改过尺寸，
+     odgBaseW 可能还是旧视口的宽（实测 1600 下残留 3600 的 3247px，
+     一滚轮就把画布放大到 4066px）。起缩前先按当前容器重测。 */
+  sampleOdgBaseW()
   odgZoom.value = Math.min(ODG_ZOOM_MAX, Math.max(ODG_ZOOM_MIN, z))
 }
 /** 基准宽从容器算（自动扣掉 scoped 样式里的左右内边距，不留魔法数），
@@ -862,6 +869,12 @@ onMounted(() => {
     odgRo = new ResizeObserver(onOdgBoxResize)
     odgRo.observe(odgScrollEl.value)
   }
+})
+/* KeepAlive 场景：切走再回来时容器宽可能已变（窗口在别的页被缩放），
+   onMounted 不会重跑，RO 也不一定补发 0→可见的回调；激活时主动重测一次。 */
+onActivated(() => {
+  sampleOdgBaseW()
+  scheduleOdgLayout()
 })
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onOdgResize)
@@ -1051,7 +1064,10 @@ html[data-theme='dark'] {
   grid-template-rows: auto auto;
   column-gap: 36px;
   width: 100%;
-  max-width: 1480px;
+  /* 2026-12-03 视觉走查：原 max-width 1480 在 4K 下只占内容区约 45%，
+     两侧各留近 900px 空白；改为随内容区舒展，同时给超宽屏封顶 2400，
+     避免主干连线被拉成一整屏的空跑道。 */
+  max-width: clamp(1480px, 78%, 2400px);
   box-sizing: border-box;
   margin: 0 auto;
   padding: 4px 8px 20px;
