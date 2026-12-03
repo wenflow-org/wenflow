@@ -1032,14 +1032,10 @@ html[data-theme='dark'] {
   flex: 1 1 auto; min-height: 0; overflow: auto; padding: 12px; cursor: grab;
   display: flex; align-items: flex-start;
 }
-/* 2026-10-24：画布纵向拉伸到滚动区高度，五列等高（原先各列按 Skill 条数自然高）。
-   等高只用于列头/列宽的稳定，不改变内容流向（2026-11-10 列脚读数撤除后，列内只剩
-   阶段头 + Skill 节点）。 */
-.orch-odg-scroll { align-items: stretch; }
 .orch-odg-scroll.is-panning,
 .orch-odg-scroll.is-panning .orch-agent { cursor: grabbing; }
 .orch-odg-canvas {
-  position: relative; display: flex; align-items: stretch; gap: 100px;
+  position: relative; display: flex; align-items: center; gap: 100px;
   /* 2026-10-13 宽屏舒展：原「width: max-content + margin-inline: auto」在 4K 上五列只占
      ~1560（卡宽实测 3440 视觉 px），两侧各空约 700px。改为撑满滚动区，富余宽度由
      .orch-odg-col 的 flex-grow 摊给各列，节点与字段行随之变宽、更好读。
@@ -1053,7 +1049,6 @@ html[data-theme='dark'] {
   flex: none; margin: auto;
   width: 100%;
 }
-.orch-odg-canvas { margin: 0 auto; }
 /* ===== 拓扑节点 / 连线 / 数据包（2026-12-02 重排）=====
    主干三 Agent 横排；数据包挂在连线上；profile 以共享状态层横在主干下方；
    simulation 收进右侧独立虚线栏（不再吊在右下角，避开中部大片空白）。
@@ -1091,12 +1086,12 @@ html[data-theme='dark'] {
 .orch-agent__hint { margin-top: 2px; font-size: var(--mk-fs-micro); color: var(--mk-blue-text); }
 .orch-link {
   position: relative; flex: 1 1 180px; min-width: 150px;
-  align-self: stretch; display: flex; flex-direction: column;
-  align-items: center; justify-content: center;
-  padding: 26px 6px 6px;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 8px;
+  padding: 6px;
 }
 .orch-link__line {
-  position: absolute; left: 6px; right: 6px; top: 34px; height: 0;
+  position: relative; width: 100%; height: 0;
   border-top: 2px solid var(--mk-line);
 }
 .orch-link__line::after {
@@ -1104,7 +1099,7 @@ html[data-theme='dark'] {
   border-left: 7px solid var(--mk-line);
   border-top: 4px solid transparent; border-bottom: 4px solid transparent;
 }
-.orch-link__packets { position: relative; z-index: 1; display: grid; gap: 5px; justify-items: center; margin-top: 24px; }
+.orch-link__packets { position: relative; z-index: 1; display: grid; gap: 5px; justify-items: center; }
 .orch-packet {
   display: inline-flex; align-items: center; gap: 5px; height: 24px; max-width: 100%;
   padding: 0 8px; box-sizing: border-box;
