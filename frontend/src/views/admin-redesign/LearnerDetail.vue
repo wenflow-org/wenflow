@@ -1018,8 +1018,10 @@
             <!-- 当前读数行：本行是当前快照，下方曲线是日记录；两者各自留一位小数。 -->
             <div v-if="metricCards.some((m) => m.value !== '—')" class="ld-load__hits">
               <div v-for="m in metricCards" :key="m.label" class="ld-load__hit" :title="m.title">
-                <span>{{ m.label }}</span>
-                <strong :class="{ 'is-good': m.tone === 'ok', 'is-mid': m.tone === 'warn', 'is-bad': m.tone === 'bad' }">{{ m.value }}</strong>
+                <!-- 2026-12-03：读数统一墨色，只看左侧与折线同色的圆点对应；
+                     四个数全刷成绿会让人以为四条线都是绿线。 -->
+                <span><i class="ld-load__dot" :class="m.dot"></i>{{ m.label }}</span>
+                <strong>{{ m.value }}</strong>
               </div>
             </div>
             <div v-if="hasLoad" class="ld-load__body">
@@ -1247,7 +1249,7 @@
                   @click="toggleMemSort('concept')"
                 ><button type="button" class="mk-th__btn" @click.stop="toggleMemSort('concept')">知识点<span class="mk-th__caret" aria-hidden="true"></span></button></th>
                 <th scope="col" class="mk-th--sortable" :aria-sort="memSortState('mastery')"
-                  title="点列头排序：升序 = 掌握度最弱的在前（没有掌握读数的行恒排末尾）"
+                  title="与证据 / 图谱同一概念台账口径；点列头排序：升序 = 掌握度最弱的在前（没有掌握读数的行恒排末尾）"
                   @click="toggleMemSort('mastery')"
                 ><button type="button" class="mk-th__btn" @click.stop="toggleMemSort('mastery')">掌握度<span class="mk-th__caret" aria-hidden="true"></span></button></th>
                 <th scope="col" class="mk-th--sortable" :aria-sort="memSortState('strength')"
@@ -3378,6 +3380,7 @@ const metricCards = computed(() => {
     const bandText = LEARNER_METRIC_BAND_HUNDRED[key]
     return {
       label: def.label,
+      dot: key === 'lss' ? 'is-lss' : key === 'ktl' ? 'is-ktl' : key === 'lf' ? 'is-lf' : 'is-lsb',
       value: missing ? '—' : key === 'lsb' ? `${hundred! > 0 ? '+' : ''}${fmt(hundred)}` : fmt(hundred),
       band: bandText.band,
       title: missing ? '暂无数据' : `${bandText.band}\n${bandText.bandTitle}`,
@@ -3759,6 +3762,19 @@ const ledgerByLabel = computed(() => {
   }
   return map
 })
+/** 记忆表「掌握度」列与证据 / 图谱同源（2026-12-03 用户跨 Tab 巡检）：
+   此前该列直读 memory_traces.masteryScore（FSRS 遗留掌握度，复习后会停在 0.85），
+   与同页概念台账的 20-60% 并排出现，同一词两个数。台账有该概念时一律用台账值；
+   台账整体缺失（旧快照）才回退 traces，并且表头 tooltip 会说明来源。 */
+const ledgerMasteryByLabel = computed(() => {
+  const map = new Map<string, number>()
+  for (const item of conceptLedgerScoped.value) {
+    const key = graphLabelKey(item.label || item.conceptKey)
+    const score = Number(item.masteryScore)
+    if (key && Number.isFinite(score) && score > 0) map.set(key, score)
+  }
+  return map
+})
 const graphViewNodes = computed<MkGraphNode[]>(() => {
   const map = ledgerByLabel.value
   return graphNodes.value.map((node) => {
@@ -3951,9 +3967,9 @@ const loadSeries = computed<LoadPoint[]>(() => {
 })
 const hasLoad = computed(() => loadSeries.value.some((p) => p.lss != null || p.ktl != null || p.lf != null || p.lsb != null))
 
-/* ECharts option：四条读数共用 −100…100 等距轴（步长 50）。
-   2026-12-01 用户走查：原 max 自适应到 100 后默认步长 30，顶部 90 与硬塞的 100 重叠；
-   改固定 −100/50/0/50/100 五档，所有指标同一把尺。
+/* ECharts option：四条读数共用一把尺，但尺子按当前窗口极值自适应（下限 0，上限保底 50）。
+   2026-12-03 用户走查：固定 −100…100 把 20~40 的常态读数压成贴地线，下半区整片浪费；
+   改为 25 的整数倍收敛，窄幅数据也能占满图高，有负值（LSB）时才向下扩。
    配色语义与上方 KPI 一致：LSS/KTL 按阈值分段（绿/琥珀/红），LF 高=红，LSB 正=绿、负=红；
    visualMap 按 y 值给折线逐段上色，不再让「LSB −62.5」整条画成健康绿。 */
 const loadChartOption = computed<EChartsCoreOption>(() => {
@@ -4000,14 +4016,20 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
         formatter: (value: string, index: number) => loadSeries.value[index]?.dateText || value
       },
     },
-    yAxis: {
-      type: 'value',
-      // 固定等距五档：LSB 可为负，LSS/KTL/LF 为 0-100；顶格 100 与 90 不再挤在一起
-      min: -100,
-      max: 100,
-      interval: 50,
-      axisLabel: { fontSize: 11 },
-    },
+    yAxis: (() => {
+      /* 2026-12-03 用户走查：原先硬锁 -100~100，四条曲线全挤在 0~30 的窄缝里，
+         下半区整片死黑。改为按当前窗口极值自适应：有负值才向下扩，上限保底 50。 */
+      const vals = [...lss, ...ktl, ...lf, ...lsb].filter((v): v is number => v != null && Number.isFinite(v))
+      const lo = Math.min(0, ...(vals.length ? vals : [0]))
+      const hi = Math.max(50, ...(vals.length ? vals : [0]))
+      return {
+        type: 'value' as const,
+        min: Math.floor(lo / 25) * 25,
+        max: Math.ceil(hi / 25) * 25,
+        splitNumber: 4,
+        axisLabel: { fontSize: 11 },
+      }
+    })(),
     visualMap: [
       { show: false, seriesIndex: 0, dimension: 1, pieces: [
         { lte: 40, color: pal.success }, { gt: 40, lte: 70, color: pal.warn }, { gt: 70, color: pal.danger },
@@ -4235,6 +4257,7 @@ function dueText(dueAt: string): string {
     「稳固」与「未初始化」。徽章悬停给出判据；未初始化用中性灰（不是蓝色「进行中」语义）。 */
 const MEM_STATE_HINT: Record<string, string> = {
   due: '已到复习期（含此前回忆过、还没算出记忆强度的点）',
+  today: '今天到期但尚未逾期的复习点；与「稳固」不同，它需要在今天内完成复习',
   ok: '可提取率 ≥ 80% 且未到复习期',
   learning: '可提取率 50-79%，仍在形成期',
   weak: '可提取率 < 50%，临近遗忘',
@@ -4266,12 +4289,22 @@ interface MemoryRow {
 const memoryPaneRows = computed<MemoryRow[]>(() => {
   const rows = memoryTraces.value.map((t) => {
     const strength = t.retrievability != null ? Math.round(t.retrievability * 100) : null
-    const mastery = t.masteryScore != null ? Math.round(t.masteryScore * 100) : null
+    /* 掌握度：台账优先（与证据/图谱同源）；台账整体缺失的旧快照才回退 traces 的 FSRS 值 */
+    const ledgerKey = graphLabelKey(t.label || t.conceptKey)
+    const ledgerMastery = ledgerMasteryByLabel.value.get(ledgerKey)
+    const mastery = conceptLedgerScoped.value.length
+      ? (ledgerMastery != null ? Math.round(ledgerMastery * 100) : null)
+      : (t.masteryScore != null ? Math.round(t.masteryScore * 100) : null)
     const masteryTone: 'ok' | 'warn' | 'bad' | undefined =
       mastery == null ? undefined : mastery < 40 ? 'bad' : mastery < 80 ? 'warn' : 'ok'
-    const overdue = !!t.dueAt && new Date(t.dueAt).getTime() <= Date.now()
+    const dueTs = t.dueAt ? new Date(t.dueAt).getTime() : null
+    const overdue = dueTs != null && dueTs <= Date.now()
+    /* 今日到期 ≠ 稳固（2026-12-03）：同为「今天到期」的两行，一行绿「稳固」一行黄「待复习」，
+       差异只取决于到期时刻是否已过，读起来像状态判定错了。今日内到期统一报「今日到期」 */
+    const dueToday = !overdue && dueTs != null && new Date(dueTs).toDateString() === new Date().toDateString()
     let state: { text: string; tone: 'ok' | 'warn' | 'bad' | 'info' | 'muted' }
     if (overdue) state = { text: '待复习', tone: 'warn' }
+    else if (dueToday) state = { text: '今日到期', tone: 'warn' }
     else if (strength == null) state = { text: '未初始化', tone: 'muted' }
     else if (strength < 50) state = { text: '薄弱', tone: 'bad' }
     else if (strength < 80) state = { text: '学习中', tone: 'info' }
@@ -4293,7 +4326,7 @@ const memoryPaneRows = computed<MemoryRow[]>(() => {
       : t.lastSeenAt
         ? `最近 ${timeAgo(t.lastSeenAt)}`
         : '—'
-    const stateKey = overdue ? 'due' : strength == null ? 'uninit' : strength < 50 ? 'weak' : strength < 80 ? 'learning' : 'ok'
+    const stateKey = overdue ? 'due' : dueToday ? 'today' : strength == null ? 'uninit' : strength < 50 ? 'weak' : strength < 80 ? 'learning' : 'ok'
     return {
       key: t.conceptKey,
       label: t.label || t.conceptKey,
@@ -4337,9 +4370,10 @@ const memorySortedRows = computed(() =>
   })
 )
 /* 视角：分档计数从行派生；只有出现的档位才给 chips（+ 全部） */
-const memView = ref<'all' | 'due' | 'ok' | 'weak' | 'learning' | 'uninit'>('all')
+const memView = ref<'all' | 'due' | 'today' | 'ok' | 'weak' | 'learning' | 'uninit'>('all')
 const MEM_STATE_ORDER: Array<{ key: Exclude<typeof memView.value, 'all'>; label: string; title: string }> = [
   { key: 'due', label: '待复习', title: MEM_STATE_HINT.due },
+  { key: 'today', label: '今日到期', title: MEM_STATE_HINT.today },
   { key: 'ok', label: '稳固', title: MEM_STATE_HINT.ok },
   { key: 'learning', label: '学习中', title: MEM_STATE_HINT.learning },
   { key: 'weak', label: '薄弱', title: MEM_STATE_HINT.weak },
@@ -4359,7 +4393,7 @@ const memViews = computed(() => {
    状态档位与上方「视角」pills 同序（MEM_STATE_ORDER：待复习 → 稳固 → 学习中 → 薄弱 →
    未初始化）：同一屏上同一根轴只有一种顺序——pills 按强弱梯子读，列头排序却按需关注度
    排，用户点完列头会以为点错了。 */
-const MEM_STATE_RANK: Record<string, number> = { due: 0, ok: 1, learning: 2, weak: 3, uninit: 4 }
+const MEM_STATE_RANK: Record<string, number> = { due: 0, today: 1, ok: 2, learning: 3, weak: 4, uninit: 5 }
 const {
   toggle: toggleMemSort,
   sortState: memSortState,
@@ -4998,10 +5032,8 @@ const snapshotHint = computed(() => {
 }
 .ld-load__hit { display: grid; gap: 2px; min-width: 0; }
 .ld-load__hit span { font-size: var(--mk-fs-micro); color: var(--mk-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ld-load__hit strong { font-size: var(--mk-fs-emphasis); font-variant-numeric: tabular-nums; }
-.ld-load__hit strong.is-good { color: var(--mk-green); }
-.ld-load__hit strong.is-mid { color: var(--mk-amber); }
-.ld-load__hit strong.is-bad { color: var(--mk-red); }
+.ld-load__hit strong { font-size: var(--mk-fs-emphasis); font-variant-numeric: tabular-nums; color: var(--mk-ink); }
+.ld-load__hit span { display: inline-flex; align-items: center; }
 
 .ld-insights { padding: 12px 16px; display: grid; gap: 8px; }
 /* 路径作用域说明（2026-11-11）：该路径没有目标对话叙述时的可见说明。

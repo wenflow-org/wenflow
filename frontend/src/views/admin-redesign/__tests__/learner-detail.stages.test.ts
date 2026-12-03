@@ -365,6 +365,37 @@ describe('LearnerDetail 记忆与复习 pane（2026-10-11 深设计）', () => {
     expect(w.find('#ld-panel-memory .mr-panels').text()).toContain('暂无可复盘的记忆数据');
   });
 
+  it('掌握度列与证据 / 图谱同源：台账 35% 覆盖 traces 的 FSRS 85%（2026-12-03）', async () => {
+    const detailMock = vi.mocked(liveGetLearnerDetail as unknown as ReturnType<typeof vi.fn>);
+    const original = detailMock.getMockImplementation();
+    detailMock.mockImplementation(async () => ({
+      model: { name: '测试学习者' },
+      // rawDetail 直接读顶层 knowledgeMemory（loadDetail 里的 model 回落只服务 currentPath）
+      knowledgeMemory: {
+        globalBackground: {
+          conceptLedger: [{ conceptKey: 'kc-x', label: '知识点', masteryScore: 0.35, evidenceCount: 2 }],
+        },
+        currentPath: {
+          learningPathId: 'lp1',
+          pathTitle: '测试路径',
+          progress: { totalTasks: 10, completedTasks: 3, totalMilestones: 3, completedMilestones: 1 },
+          conceptStates: [],
+        },
+        globalSignals: {},
+      },
+    }));
+    try {
+      const w = await mountMemory([trace({ label: '知识点', masteryScore: 0.85 })]);
+      const row = w.find('#ld-panel-memory tbody tr');
+      const cells = row.findAll('td').map((td) => td.text());
+      expect(cells[1]).toBe('35%');
+      // 记忆强度仍是 FSRS 可提取率，不跟着台账走
+      expect(cells[2]).toBe('90%');
+    } finally {
+      if (original) detailMock.mockImplementation(original);
+    }
+  });
+
   it('旧深链 ?tab=memory-ops 回落到合并后的「记忆」页签（normalizeLdTab 别名）', async () => {
     routeQuery.tab = 'memory-ops';
     const ops = await mountMemory([trace({})]);
@@ -623,7 +654,7 @@ describe('LearnerDetail 压力曲线 x 轴（B 案固定跨度：42/90 档真正
     expect(w.text()).toContain('暂无压力记录');
   });
 
-  it('四读数共用 −100…100 等距轴，KTL 入图，LSB 按正负分段着色', async () => {
+  it('四读数共用自适应纵轴（2026-12-03 替换固定 −100…100），KTL 入图，LSB 按正负分段着色', async () => {
     getLearnerEvidence.mockResolvedValue({
       items: [],
       domain: [],
@@ -634,11 +665,12 @@ describe('LearnerDetail 压力曲线 x 轴（B 案固定跨度：42/90 档真正
     });
     const w = await mountLd([]);
     const option = w.findComponent({ name: 'MkChart' }).props('option') as {
-      yAxis: { min: number; max: number; interval: number }
+      yAxis: { min: number; max: number; splitNumber: number }
       series: Array<{ name: string; data: Array<number | null> }>
       visualMap: Array<{ seriesIndex: number; pieces: Array<{ gte?: number; lt?: number }> }>
     };
-    expect(option.yAxis).toMatchObject({ min: -100, max: 100, interval: 50 });
+    // 纵轴按当前窗口极值收敛到 25 的整数倍：LSB=-62.5 下探到 -75，LF=100 顶到 100
+    expect(option.yAxis).toMatchObject({ min: -75, max: 100, splitNumber: 4 });
     const names = option.series.map((s) => s.name);
     expect(names.some((n) => n.includes('KTL'))).toBe(true);
     expect(names.some((n) => n.includes('LSS'))).toBe(true);
@@ -648,6 +680,35 @@ describe('LearnerDetail 压力曲线 x 轴（B 案固定跨度：42/90 档真正
     const lsbMap = option.visualMap.find((v) => v.seriesIndex === 3)!;
     expect(lsbMap.pieces.some((p) => p.gte === 0)).toBe(true);
     expect(lsbMap.pieces.some((p) => p.lt === 0)).toBe(true);
+  });
+
+  it('90 天档真正拉满 90 个横轴刻度（2026-12-03 用户反馈「90 天不延伸」的回归）', async () => {
+    getLearnerEvidence.mockResolvedValue({
+      items: [],
+      domain: [],
+      loadCurve: [10, 9, 8].map((o) => ({ date: dayKey(o), lss: 30, ktl: 40, lf: 20, lsb: 5 })),
+    });
+    const w = await mountLd([]);
+    await w.findAll('.mk-seg__item').find((b) => b.text() === '90 天')!.trigger('click');
+    await nextTick();
+    const labels = (w.findComponent({ name: 'MkChart' }).props('option') as { xAxis: { data: string[] } }).xAxis.data;
+    expect(labels).toHaveLength(90);
+    expect(labels[0]).toBe(labelOf(dayKey(89)));
+    expect(labels[89]).toBe(labelOf(dayKey(0)));
+  });
+
+  it('窄幅数据（20~30）纵轴收到 0~50，不再被固定轴压成贴地线', async () => {
+    getLearnerEvidence.mockResolvedValue({
+      items: [],
+      domain: [],
+      loadCurve: [
+        { date: dayKey(1), lss: 30, ktl: 25, lf: 22, lsb: 3 },
+        { date: dayKey(0), lss: 31, ktl: 26, lf: 23, lsb: 4 },
+      ],
+    });
+    const w = await mountLd([]);
+    const option = w.findComponent({ name: 'MkChart' }).props('option') as { yAxis: { min: number; max: number } };
+    expect(option.yAxis).toEqual(expect.objectContaining({ min: 0, max: 50 }));
   });
 
   it('近 7 天默认贴合最早有值日，不再左侧留 5 天空档', async () => {
