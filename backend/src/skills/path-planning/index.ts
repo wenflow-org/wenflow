@@ -22,6 +22,10 @@ import { loadPromptFile } from '../../composers/prompt-files/loader';
 import { adaptToRuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
 import { assessPlanningSourceHonesty } from '../../services/learning/generation/stage-subtask-quality';
 import { resolvePathTopologyPolicy } from '../../services/learning/path-topology-policy';
+import type { PathTopology } from '../../services/learning/learning.types';
+import { decide, isDecisionConfigured, isDecisionEnabled } from '../../services/decision';
+import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../../services/decision/types';
+import { fallbackOf, gateVerdict, recordGateTelemetry } from '../../services/gates';
 import {
   auditMilestoneRationales,
   isClarificationEnforceEnabled,
@@ -150,6 +154,105 @@ export const pathAgentDefinition: AgentDefinition = {
     avgLatency: 0
   }
 };
+
+const PATH_TOPOLOGIES: readonly PathTopology[] = ['exploratory', 'builder', 'exam', 'diagnostic', 'subject'];
+const TOPOLOGY_CONFIDENCE_MIN = 0.75;
+
+/**
+ * 可选决策模型前置拓扑分类（System One）：
+ * 在 path-planning 生成路径之前独立判定 topology（exploratory|builder|exam|diagnostic|subject），
+ * 防止规划 LLM 随意自报 `subject` 以自我豁免交付物与核心概念复用契约。
+ * 未启用、未配置、置信度 < 0.75 或异常一律返回 null，完全不影响原有规划链。
+ */
+export async function classifyPathTopologyByDecisionModel(
+  input: { goal: string; subject?: string; context?: string; level?: string },
+  options: {
+    timeoutMs?: number;
+    decideImpl?: (
+      request: DecisionRequest,
+      callOptions?: DecisionCallOptions,
+    ) => Promise<Pick<DecisionResponse, 'answers' | 'model' | 'provider'>>;
+  } = {},
+): Promise<PathTopology | null> {
+  if (!options.decideImpl && (!isDecisionEnabled() || !isDecisionConfigured())) {
+    const fb = !isDecisionEnabled() ? 'disabled' : 'not-configured';
+    recordGateTelemetry(
+      gateVerdict({ gate: 'path-planning-topology-decision', action: 'pass', confidence: 0, reason: fb, fallback: fb }),
+    );
+    return null;
+  }
+
+  const startedAt = Date.now();
+  const callDecide = options.decideImpl
+    ?? ((req: DecisionRequest, callOpts?: DecisionCallOptions) => decide(req, callOpts));
+  const state = [
+    `原始目标=${String(input.goal || '').slice(0, 400)}`,
+    input.subject ? `学科主题=${input.subject}` : '',
+    input.level ? `目标水平=${input.level}` : '',
+    input.context ? `应用场景=${input.context.slice(0, 200)}` : '',
+  ].filter(Boolean).join('\n');
+
+  try {
+    const response = await callDecide(
+      {
+        state,
+        questions: {
+          topology: {
+            type: 'choice',
+            question: '这个学习目标最符合哪一种路径拓扑类型？',
+            criteria: {
+              exploratory: '探索认知/建立视角/概念图谱型学习，无固定工程产物或考试大纲',
+              builder: '动手构建/项目产出/实操交付型学习，以可运行作品或实操交付为终点',
+              exam: '备考/考证/刷题提分型学习，有明确考纲与题型验收',
+              diagnostic: '排障/复盘/解决具体卡点或真实问题型学习',
+              subject: '完整学科体系/教材章节系统学习（非单点目标）',
+            },
+          },
+        },
+      },
+      options.timeoutMs ? { timeoutMs: options.timeoutMs } : undefined,
+    );
+    const ans = response?.answers?.topology;
+    const choice = ans?.choice;
+    const confidence = typeof ans?.confidence === 'number' && Number.isFinite(ans.confidence) ? ans.confidence : 0;
+    const valid = typeof choice === 'string' && (PATH_TOPOLOGIES as readonly string[]).includes(choice);
+    if (!valid || confidence < TOPOLOGY_CONFIDENCE_MIN) {
+      recordGateTelemetry({
+        ...gateVerdict({
+          gate: 'path-planning-topology-decision',
+          action: 'pass',
+          confidence,
+          reason: valid ? 'below-confidence-threshold' : 'invalid-topology-choice',
+        }),
+        latencyMs: Date.now() - startedAt,
+      });
+      return null;
+    }
+
+    recordGateTelemetry({
+      ...gateVerdict({
+        gate: 'path-planning-topology-decision',
+        action: 'pass',
+        confidence,
+        reason: `topology:${choice}`,
+      }),
+      latencyMs: Date.now() - startedAt,
+    });
+    return choice as PathTopology;
+  } catch (error) {
+    recordGateTelemetry({
+      ...gateVerdict({
+        gate: 'path-planning-topology-decision',
+        action: 'pass',
+        confidence: 0,
+        fallback: fallbackOf(error),
+        reason: error instanceof Error ? error.message.slice(0, 120) : String(error),
+      }),
+      latencyMs: Date.now() - startedAt,
+    });
+    return null;
+  }
+}
 
 /**
  * Path Agent 处理函数
@@ -404,6 +507,16 @@ async function generatePath(
   const scopeSection = learningScope ? String.fromCharCode(10, 10) + formatScopeForPrompt(learningScope) + String.fromCharCode(10) : '';
   logger.info('[path-planning] 学习范围', { scope: learningScope ? learningScope.name : null, scopeChars: scopeSection.length, examScope: (input as any)?.metadata?.normalizedInput?.schoolAnchor?.examScope ?? null, subject: analysis.subject ?? null, goal: String(input.goal || '').slice(0, 40) });
 
+  const explicitTopologyHint = (framingNormalizedInput as any)?.pathTopologyHint;
+  const decisionTopologyHint = !explicitTopologyHint
+    ? await classifyPathTopologyByDecisionModel({
+        goal: input.goal,
+        subject: analysis.subject,
+        context: analysis.context,
+        level: analysis.level,
+      })
+    : null;
+
   const userPayload = `原始学习目标：${input.goal}
 学习主题：${analysis.subject}
 目标水平：${analysis.level}
@@ -479,12 +592,14 @@ ${replan ? renderReplanSection(replan) : ''}
     label: `里程碑 ${index + 1}「${normalizePromptString(milestone?.title) || '未命名'}」`,
     refs: milestone?.materialRefs,
   }));
-  const result = await callPrompt<any, PathOutput>({
+    const result = await callPrompt<any, PathOutput>({
     agentId: 'skill:path-planning',
     defaultSystemPrompt: PATH_PLANNING_PROMPT,
     requireActivePrompt: true,
     caller: { agentId: 'path-agent', skillId: 'path-planning' },
-        buildUserPayload: () => userPayload,
+        buildUserPayload: () => decisionTopologyHint
+          ? `${userPayload}\n\n【前置拓扑判定参考】独立判定建议 topology="${decisionTopologyHint}"；如无充分反证请优先采用，不要随意改报 subject 以豁免交付物与核心概念复用约束。`
+          : userPayload,
     normalizeOutput: (pathData) => {
       // estimatedHours/estimatedWeeks 合法性钳制：非有限/负值/超合理上限 → 置 null（让下游 0 兜底）
       const clampHours = (v: any): number | null => {

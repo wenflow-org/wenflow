@@ -4,12 +4,22 @@ import {
 } from '../protocol';
 import { callPrompt } from '../../composers/prompt-composer';
 import { adaptToRuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
+import { buildDefaultRuntimeContract } from '../../services/prompt-lab/runtime-contract';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
+import { decide, isDecisionConfigured, isDecisionEnabled } from '../../services/decision';
+import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../../services/decision/types';
+import { fallbackOf, gateVerdict, recordGateTelemetry } from '../../services/gates';
 import {
   PATH_REVIEW_DIMENSION_KEYS,
+  PATH_REVIEW_PASS_THRESHOLD,
+  PATH_REVIEW_TIER_KEYS,
+  PATH_REVIEW_TIER_SCORES,
+  computePathReviewNeedsReplan,
   computePathReviewScore,
   validatePathReviewOutput,
+  type PathReviewDimensionKey,
   type PathReviewDimensions,
+  type PathReviewTier,
 } from './contract';
 
 export { PATH_REVIEW_PASS_THRESHOLD, computePathReviewNeedsReplan } from './contract';
@@ -74,11 +84,175 @@ export function validatePathReviewerOutput(parsed: any) {
   return { valid: true as const };
 }
 
+const TIER_CRITERIA: Record<PathReviewTier, string> = {
+  strong: '优秀：结构清晰、无硬伤、可直接高质量教学执行',
+  adequate: '合格：核心链路成立，偶有小瑕疵但不影响整体推进',
+  weak: '偏弱：存在明显缺口、跨度过大或贴合度不足，建议局部调整',
+  fail: '不合格：存在终点前置/概念偷跑/与目标脱节等结构性红线',
+};
+
+const DIMENSION_PROMPTS: Record<PathReviewDimensionKey, string> = {
+  clarity: '路径结构与阶段命名是否清晰（无功能模块名、阶段目标明确）？',
+  integrity: '认知递进与前置依赖是否完整（无终点前置/概念偷跑/断层）？',
+  depth: '深度与节奏分配是否合理（不过浅也不过载）？',
+  practicality: '各阶段是否可落地、有可验证产出与真实应用场景？',
+  pertinence: '是否紧扣用户真实学习目标与确认方案，不跑题？',
+};
+
+export interface PathReviewDecisionResult {
+  dimensions: PathReviewDimensions;
+  tiers: Record<PathReviewDimensionKey, PathReviewTier>;
+  score: number;
+  passed: boolean;
+  confidence: number;
+}
+
+/**
+ * 可选决策模型异构评审（System One）：
+ * 对 CIDDP 五维用 5×choice（strong|adequate|weak|fail）独立定档，消除同族模型自评偏差。
+ * 全部通过时可直接短路跳过 chat LLM；未启用/异常返回 null，无缝回退 `callPrompt('skill:path-reviewer')`。
+ */
+export async function judgePathReviewDimensionsByDecisionModel(
+  input: { pathPlan: any; goalContext?: any; prerequisiteTree?: any },
+  options: {
+    timeoutMs?: number;
+    decideImpl?: (
+      request: DecisionRequest,
+      callOptions?: DecisionCallOptions,
+    ) => Promise<Pick<DecisionResponse, 'answers' | 'model' | 'provider'>>;
+  } = {},
+): Promise<PathReviewDecisionResult | null> {
+  if (!options.decideImpl && (!isDecisionEnabled() || !isDecisionConfigured())) {
+    const fb = !isDecisionEnabled() ? 'disabled' : 'not-configured';
+    recordGateTelemetry(
+      gateVerdict({ gate: 'path-reviewer-dimensions-decision', action: 'pass', confidence: 0, reason: fb, fallback: fb }),
+    );
+    return null;
+  }
+
+  const startedAt = Date.now();
+  const callDecide = options.decideImpl
+    ?? ((req: DecisionRequest, callOpts?: DecisionCallOptions) => decide(req, callOpts));
+  const plan = input.pathPlan || {};
+  const milestones = Array.isArray(plan.milestones)
+    ? plan.milestones.slice(0, 12).map((m: any, idx: number) => ({
+        idx: idx + 1,
+        title: String(m?.title || ''),
+        goal: String(m?.goal || '').slice(0, 160),
+        rationale: m?.rationale || null,
+      }))
+    : [];
+  const state = JSON.stringify({
+    goalContext: input.goalContext ?? null,
+    pathPlan: {
+      title: plan.title || null,
+      summary: String(plan.summary || '').slice(0, 240),
+      topology: plan.topology || null,
+      estimatedHours: plan.estimatedHours ?? null,
+      coreConcepts: Array.isArray(plan.cognitiveCore?.coreConcepts)
+        ? plan.cognitiveCore.coreConcepts.slice(0, 10)
+        : undefined,
+      milestones,
+    },
+  });
+
+  const questions: DecisionRequest['questions'] = {};
+  for (const key of PATH_REVIEW_DIMENSION_KEYS) {
+    questions[key] = {
+      type: 'choice',
+      question: DIMENSION_PROMPTS[key],
+      criteria: TIER_CRITERIA,
+    };
+  }
+
+  try {
+    const response = await callDecide({ state, questions }, options.timeoutMs ? { timeoutMs: options.timeoutMs } : undefined);
+    const tiers = {} as Record<PathReviewDimensionKey, PathReviewTier>;
+    const dimensions = {} as PathReviewDimensions;
+    const confs: number[] = [];
+
+    for (const key of PATH_REVIEW_DIMENSION_KEYS) {
+      const ans = response?.answers?.[key];
+      const choice = ans?.choice;
+      if (typeof choice !== 'string' || !(PATH_REVIEW_TIER_KEYS as readonly string[]).includes(choice)) {
+        recordGateTelemetry({
+          ...gateVerdict({ gate: 'path-reviewer-dimensions-decision', action: 'pass', confidence: 0, fallback: 'error', reason: `invalid-tier-${key}` }),
+          latencyMs: Date.now() - startedAt,
+        });
+        return null;
+      }
+      const tier = choice as PathReviewTier;
+      tiers[key] = tier;
+      dimensions[key] = PATH_REVIEW_TIER_SCORES[tier];
+      if (typeof ans?.confidence === 'number' && Number.isFinite(ans.confidence)) {
+        confs.push(ans.confidence);
+      }
+    }
+
+    const score = computePathReviewScore(dimensions);
+    const hasFail = Object.values(tiers).includes('fail');
+    const passed = score >= PATH_REVIEW_PASS_THRESHOLD && !hasFail;
+    const confidence = confs.length > 0 ? confs.reduce((s, v) => s + v, 0) / confs.length : 0.75;
+
+    recordGateTelemetry({
+      ...gateVerdict({
+        gate: 'path-reviewer-dimensions-decision',
+        action: passed ? 'pass' : 'escalate',
+        confidence,
+        reason: passed ? 'decision-passed' : 'decision-flagged-replan',
+      }),
+      latencyMs: Date.now() - startedAt,
+    });
+    return { dimensions, tiers, score, passed, confidence };
+  } catch (error) {
+    recordGateTelemetry({
+      ...gateVerdict({
+        gate: 'path-reviewer-dimensions-decision',
+        action: 'pass',
+        confidence: 0,
+        fallback: fallbackOf(error),
+        reason: error instanceof Error ? error.message.slice(0, 120) : String(error),
+      }),
+      latencyMs: Date.now() - startedAt,
+    });
+    return null;
+  }
+}
+
 export async function pathReviewer(input: any): Promise<SkillExecutionResult<any>> {
+  const startedAt = Date.now();
   try {
     const pathPlan = input?.pathPlan && typeof input.pathPlan === 'object' ? input.pathPlan : null;
     if (!pathPlan) {
       throw new Error('PATH_REVIEWER_INVALID_INPUT: pathPlan is required');
+    }
+    const decisionReview = await judgePathReviewDimensionsByDecisionModel({
+      pathPlan,
+      goalContext: input?.goalContext,
+      prerequisiteTree: input?.prerequisiteTree,
+    });
+    if (decisionReview && decisionReview.passed) {
+      const artifact = {
+        score: decisionReview.score,
+        dimensions: decisionReview.dimensions,
+        issues: [] as any[],
+        passed: true,
+        replanInstructions: null as string | null,
+      };
+      const runtimeEnvelope = adaptToRuntimeEnvelope({
+        contract: buildDefaultRuntimeContract('path-reviewer'),
+        artifact,
+        phase: 'path-reviewed',
+        status: 'succeeded',
+        isTerminal: true,
+        nextAction: null,
+        nextState: null,
+      });
+      return {
+        success: true,
+        output: { ...artifact, runtimeEnvelope },
+        duration: Date.now() - startedAt,
+      };
     }
     const result = await callPrompt<any, { score: number; dimensions: any; issues: any[]; passed: boolean; replanInstructions?: string }>({
       agentId: 'skill:path-reviewer',
@@ -136,9 +310,20 @@ export async function pathReviewer(input: any): Promise<SkillExecutionResult<any
     }
 
     // 总分与 dimensions 加权一致性（确定性兜底，防 LLM 自报总分与分项不一致）：
-    // normalizeOutput 已按同一公式重算；这里再算一次，保证 skill 直调也同一口径。
-    const dimensions = result.output.dimensions as PathReviewDimensions;
+    // 若异构决策模型已给出 5 维档位但未通过，则锚定决策模型的 dimensions/score，并用 chat LLM 补充 issues/replanInstructions。
+    const dimensions = decisionReview
+      ? decisionReview.dimensions
+      : (result.output.dimensions as PathReviewDimensions);
     const finalScore = computePathReviewScore(dimensions);
+    const failTiers = new Set<PathReviewDimensionKey>();
+    if (decisionReview) {
+      for (const key of PATH_REVIEW_DIMENSION_KEYS) {
+        if (decisionReview.tiers[key] === 'fail') failTiers.add(key);
+      }
+    }
+    const passed = decisionReview
+      ? !(finalScore < PATH_REVIEW_PASS_THRESHOLD || computePathReviewNeedsReplan(result.output.issues, failTiers))
+      : result.output.passed;
 
     return {
       success: true,
@@ -146,10 +331,7 @@ export async function pathReviewer(input: any): Promise<SkillExecutionResult<any
         score: finalScore,
         dimensions,
         issues: result.output.issues,
-        // #172-6① + 2026-11-22 合取闸：passed 沿用 normalizeOutput 的确定性判定
-        // （加权分 ∨ severity=high ∨ fail 档）——分数可复算，fail 档信息只在归一化层可得，
-        // 这里不再用纯阈值重判，否则合取闸会被稀释。
-        passed: result.output.passed,
+        passed,
         replanInstructions: result.output.replanInstructions,
         runtimeEnvelope: result.runtimeEnvelope,
         _debug: {

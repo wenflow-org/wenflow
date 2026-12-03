@@ -156,19 +156,23 @@ async function readStoredConfig(): Promise<{ config: InfraModelsConfig | null; e
 
 /** 旧 decision 插件配置 → infraModels.decision 的字段补丁（直接读原始 JSON，不依赖插件目录）。 */
 function legacyDecisionPatch(legacyPluginProvidersRaw?: string | null): Partial<InfraModelEntry> {
-  let decisionEntry: any = null;
+  const asRecord = (val: unknown): Record<string, unknown> | null =>
+    val && typeof val === 'object' && !Array.isArray(val) ? (val as Record<string, unknown>) : null;
+  let decisionEntry: Record<string, unknown> | null = null;
   if (legacyPluginProvidersRaw) {
     try {
-      const parsed = JSON.parse(legacyPluginProvidersRaw);
-      decisionEntry = parsed?.decision && typeof parsed.decision === 'object' ? parsed.decision : null;
+      const parsed = asRecord(JSON.parse(legacyPluginProvidersRaw));
+      decisionEntry = asRecord(parsed?.decision);
     } catch {
       decisionEntry = null;
     }
   }
-  const order = Array.isArray(decisionEntry?.orders?.decision) ? decisionEntry.orders.decision : [];
+  const orders = asRecord(decisionEntry?.orders);
+  const order = Array.isArray(orders?.decision) ? orders.decision : [];
   const provider = order[0] === 'custom' ? 'custom' : 'startlux';
   const isCustom = provider === 'custom';
-  const fields = decisionEntry?.[provider]?.fields ?? {};
+  const providerBlock = asRecord(decisionEntry?.[provider]);
+  const fields = asRecord(providerBlock?.fields) ?? {};
   const endpoint = typeof fields.url === 'string' ? fields.url.trim() : '';
   const model = typeof fields.model === 'string' ? fields.model.trim() : '';
   const authStyle = typeof fields.authStyle === 'string' ? fields.authStyle.trim() : '';

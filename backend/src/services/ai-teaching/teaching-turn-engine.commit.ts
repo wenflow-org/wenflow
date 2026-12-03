@@ -19,6 +19,7 @@ import {
 } from './lesson-contract';
 import { fenceLearnerMessagesForModel } from './input-fence';
 import { memoryTraceService } from '../memory/memory-trace.service';
+import { judgeWarmupRecallByDecisionModel } from './teaching-turn-decision.service';
 import { recordMisconceptions, rerouteMisconceptionConceptKey } from '../learner/misconception-ledger.service';
 import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
 import { parseSessionArtifacts, resolveCheckpointConceptAttribution, resolveUnderstandingReading } from './checkpoint-shared';
@@ -171,7 +172,37 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
     taskType: normalizedTaskType,
   });
 
-    const turnState: Record<string, any> = {
+  const persistedWarmupPlan =
+    parseSessionArtifacts(session.teachingState).memoryWarmup || context.memoryWarmup;
+  let effectiveWarmupOutcomes = warmupOutcomes;
+  if (persistedWarmupPlan && warmupOutcomes.length === 0 && pendingItems > 0) {
+    const askedEarlier = (persistedWarmupPlan.items || []).filter((item: any) => item?.askedAt && !item?.outcome?.status);
+    const answeredCandidates = askedEarlier.filter((item: any) => (session.messages || []).some((msg: any) => {
+      if (msg?.role !== 'user') return false;
+      const at = Date.parse(String(msg.timestamp || ''));
+      return Number.isFinite(at) && at > Date.parse(String(item.askedAt));
+    }));
+    const targetItem = answeredCandidates[0];
+    const learnerReplyText = String(effectiveLearnerMessage || message || '').trim();
+    if (targetItem?.conceptKey && learnerReplyText) {
+      const lastAssistant = [...(session.messages || [])].reverse().find((m: any) => m?.role === 'assistant');
+      const recoveredRecall = await judgeWarmupRecallByDecisionModel({
+        conceptName: String(targetItem.label || targetItem.conceptKey),
+        teacherPrompt: String(lastAssistant?.content || ''),
+        learnerReply: learnerReplyText,
+      }).catch(() => null);
+      if (recoveredRecall) {
+        effectiveWarmupOutcomes = [{ conceptKey: targetItem.conceptKey, recall: recoveredRecall }];
+        logger.info('[AITeaching] 决策模型补回丢失的温故结果', {
+          sessionId,
+          conceptKey: targetItem.conceptKey,
+          recall: recoveredRecall,
+        });
+      }
+    }
+  }
+
+  const turnState: Record<string, any> = {
     ...currentState,
     analysis: effectiveTeachingOutput.analysis,
     strategies: effectiveTeachingOutput.pedagogy.strategies,
@@ -229,12 +260,10 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
       // 课内温故：① 标记"模型真的问出来了"（含 review/pending——问过 ≠ 有结果）
       // ② 合并实测结果；计划其余部分原样保留（含负担预算与积压计数）
       ...(() => {
-        const persistedPlan =
-          parseSessionArtifacts(session.teachingState).memoryWarmup || context.memoryWarmup;
-        if (!persistedPlan) return {};
-        const asked = markWarmupAsked(persistedPlan, rawPoints, new Date().toISOString());
-        const merged = warmupOutcomes.length > 0
-          ? mergeWarmupOutcomes(asked, warmupOutcomes, new Date().toISOString())
+        if (!persistedWarmupPlan) return {};
+        const asked = markWarmupAsked(persistedWarmupPlan, rawPoints, new Date().toISOString());
+        const merged = effectiveWarmupOutcomes.length > 0
+          ? mergeWarmupOutcomes(asked, effectiveWarmupOutcomes, new Date().toISOString())
           : asked;
         // 采样率可观测（2026-09-17）：结构化通道是温故结果的唯一可靠来源，
         // 因此"模型报了几条 / 代码落地几条 / 丢弃几条"必须留痕——否则丢样本只能靠事后猜。
@@ -249,10 +278,10 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
             dropped: reported - warmupOutcomes.length,
             recalls: rawTeachingOutput.control.warmupOutcomes.map((entry: any) => entry?.recall ?? null),
           });
-        } else if (pendingItems > 0) {
+        } else if (pendingItems > 0 && effectiveWarmupOutcomes.length === 0) {
           // 有待回捞点却没报结构化结果 → 可能是"这轮刚问、学生还没答"（正常），也可能是真丢样本。
           // 只在**学生确有机会作答**时告警：该点此前已被问过（askedAt）且其后有学生发言。
-          const askedEarlier = (persistedPlan.items || []).filter((item) => item?.askedAt && !item?.outcome?.status);
+          const askedEarlier = (persistedWarmupPlan.items || []).filter((item: any) => item?.askedAt && !item?.outcome?.status);
           const hadAnswerChance = askedEarlier.some((item) => (session.messages || []).some((message) => {
             if (message?.role !== 'user') return false;
             const at = Date.parse(String(message.timestamp || ''));

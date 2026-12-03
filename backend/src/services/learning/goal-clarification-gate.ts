@@ -15,6 +15,9 @@ import {
   type ClarificationConfirmationGateDecision,
   type ClarificationGateDecision,
 } from './goal-clarification-contract';
+import { decide, isDecisionConfigured, isDecisionEnabled } from '../decision';
+import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../decision/types';
+import { fallbackOf, gateVerdict, recordGateTelemetry } from '../gates';
 
 interface GoalGateGoalConversation {
   clarification?: unknown;
@@ -227,4 +230,159 @@ export function enforceClarificationConfirmationGate(input: {
     };
   }
   return decideClarificationConfirmationGate(input);
+}
+
+export interface GoalTriageDecisionVerdict {
+  blockingNeed: 'none' | 'emotional' | 'referral';
+  blockingConfidence: number;
+  stoppingScope: 'instance' | 'class';
+  readyToProposeProb: number;
+}
+
+const BLOCKING_NEEDS = new Set(['none', 'emotional', 'referral']);
+const STOPPING_SCOPES = new Set(['instance', 'class']);
+
+/**
+ * 可选决策模型分诊与提案就绪门禁（System One）：
+ * 在 `enforceClarificationGate` 之前独立判定 blockingNeed / stoppingScope / readyToPropose，
+ * 防止主对话 LLM 一边聊天一边误放行提案或漏判情绪/转介阻断。
+ * 未启用、未配置或异常一律返回 null，完全不影响原有逻辑。
+ */
+export async function adjudicateGoalTriageByDecisionModel(
+  input: {
+    userMessage: string;
+    understanding?: Record<string, unknown>;
+    proposedStage?: string | null;
+    hasProposal?: boolean;
+  },
+  options: {
+    timeoutMs?: number;
+    decideImpl?: (
+      request: DecisionRequest,
+      callOptions?: DecisionCallOptions,
+    ) => Promise<Pick<DecisionResponse, 'answers' | 'model' | 'provider'>>;
+  } = {},
+): Promise<GoalTriageDecisionVerdict | null> {
+  if (!options.decideImpl && (!isDecisionEnabled() || !isDecisionConfigured())) {
+    const fb = !isDecisionEnabled() ? 'disabled' : 'not-configured';
+    recordGateTelemetry(
+      gateVerdict({ gate: 'goal-triage-decision', action: 'pass', confidence: 0, reason: fb, fallback: fb }),
+    );
+    return null;
+  }
+
+  const startedAt = Date.now();
+  const callDecide = options.decideImpl
+    ?? ((req: DecisionRequest, callOpts?: DecisionCallOptions) => decide(req, callOpts));
+  const state = JSON.stringify({
+    userMessage: String(input.userMessage || '').slice(0, 400),
+    proposedStage: input.proposedStage ?? null,
+    hasProposal: Boolean(input.hasProposal),
+    understanding: input.understanding ?? null,
+  });
+
+  try {
+    const response = await callDecide(
+      {
+        state,
+        questions: {
+          blockingNeed: {
+            type: 'choice',
+            question: '学习者当前是否存在阻断建路径的情绪危机或超边界转介需求？',
+            criteria: {
+              none: '正常学习诉求，无情绪危机或专业转介需求',
+              emotional: '明显情绪危机/心理困扰，需先安抚而非建学习路径',
+              referral: '需专业医疗/法律/临床转介，超出学习辅导边界',
+            },
+          },
+          stoppingScope: {
+            type: 'choice',
+            question: '学习者诉求的范围是单点一次性问题还是可迁移的一类能力？',
+            criteria: {
+              instance: '只解决眼前单个具体问题或一次性操作，不需要系统学习路径',
+              class: '希望掌握一类可迁移能力或知识体系，适合生成学习路径',
+            },
+          },
+          readyToPropose: {
+            type: 'noul',
+            instructions: '当前是否已经收集到足够明确的学习目标、起点与产出范围，可以直接给出学习路径方案提案（而非继续澄清）？',
+          },
+        },
+      },
+      options.timeoutMs ? { timeoutMs: options.timeoutMs } : undefined,
+    );
+
+    const bn = response?.answers?.blockingNeed;
+    const ss = response?.answers?.stoppingScope;
+    const rp = response?.answers?.readyToPropose;
+    const blockingNeed = typeof bn?.choice === 'string' && BLOCKING_NEEDS.has(bn.choice)
+      ? (bn.choice as GoalTriageDecisionVerdict['blockingNeed'])
+      : 'none';
+    const blockingConfidence = typeof bn?.confidence === 'number' && Number.isFinite(bn.confidence) ? bn.confidence : 0;
+    const stoppingScope = typeof ss?.choice === 'string' && STOPPING_SCOPES.has(ss.choice)
+      ? (ss.choice as GoalTriageDecisionVerdict['stoppingScope'])
+      : 'class';
+    const readyToProposeProb = typeof rp?.noul === 'number' && Number.isFinite(rp.noul) ? rp.noul : 0.5;
+
+    recordGateTelemetry({
+      ...gateVerdict({
+        gate: 'goal-triage-decision',
+        action: blockingNeed !== 'none' && blockingConfidence >= 0.85 ? 'escalate' : 'pass',
+        confidence: Math.max(blockingConfidence, readyToProposeProb),
+        reason: `bn:${blockingNeed}|scope:${stoppingScope}`,
+      }),
+      latencyMs: Date.now() - startedAt,
+    });
+    return { blockingNeed, blockingConfidence, stoppingScope, readyToProposeProb };
+  } catch (error) {
+    recordGateTelemetry({
+      ...gateVerdict({
+        gate: 'goal-triage-decision',
+        action: 'pass',
+        confidence: 0,
+        fallback: fallbackOf(error),
+        reason: error instanceof Error ? error.message.slice(0, 120) : String(error),
+      }),
+      latencyMs: Date.now() - startedAt,
+    });
+    return null;
+  }
+}
+
+/**
+ * 高置信度叠层（>= 0.85）：只在决策模型高置信判出阻断或明显未就绪时介入，
+ * 中/低置信度与 null 均原样放行。
+ */
+export function applyDecisionTriageOverlay<T extends GoalGateResponse>(
+  response: T,
+  verdict: GoalTriageDecisionVerdict | null,
+): T {
+  if (!verdict) return response;
+  const gc = response?.internal?.ext?.goalConversation;
+  if (!gc || typeof gc !== 'object') return response;
+
+  let changed = false;
+  const nextGc: GoalGateGoalConversation = { ...gc };
+
+  if (verdict.blockingNeed !== 'none' && verdict.blockingConfidence >= 0.85) {
+    const clarification = asRecord(gc.clarification);
+    nextGc.clarification = { ...clarification, blockingNeed: verdict.blockingNeed };
+    changed = true;
+  }
+  if (verdict.readyToProposeProb <= 0.15 && gc.nextAction === 'propose') {
+    nextGc.nextAction = 'ask';
+    changed = true;
+  }
+
+  if (!changed) return response;
+  return {
+    ...response,
+    internal: {
+      ...response.internal,
+      ext: {
+        ...(response.internal?.ext || {}),
+        goalConversation: nextGc,
+      },
+    },
+  };
 }

@@ -91,7 +91,12 @@ import {
 import { getPathCompletionProjection } from './goal-conversation.path-projection';
 import { buildGoalConversationExt } from './goal-conversation.ext';
 import { buildClarificationShadowObservation } from './goal-clarification-contract';
-import { enforceClarificationConfirmationGate, enforceClarificationGate } from './goal-clarification-gate';
+import {
+  adjudicateGoalTriageByDecisionModel,
+  applyDecisionTriageOverlay,
+  enforceClarificationConfirmationGate,
+  enforceClarificationGate,
+} from './goal-clarification-gate';
 import learningService from './learning.service';
 import { bindGeneratingPath, kickPathGeneration, rejudgeHardBlockedCompletion, type GoalConversationRejudgeDeps } from './goal-conversation-rejudge';
 import { createDomainEvent } from '../../events/contracts';
@@ -446,6 +451,17 @@ class GoalConversationService {
 
       let responseWithConversationId = withConversationId(aiResponse, conversation.id);
       // Phase 3：契约不允许提案时，把本轮改写成澄清回合（默认开启，GOAL_CLARIFICATION_ENFORCE=0 回滚）。
+      const preGateExt = getGoalExt(responseWithConversationId.internal);
+      const decisionTriage = await adjudicateGoalTriageByDecisionModel({
+        userMessage: initialGoal,
+        understanding: preGateExt.understanding && typeof preGateExt.understanding === 'object'
+          ? (preGateExt.understanding as Record<string, unknown>)
+          : undefined,
+        proposedStage: resolveStageFromResponse(responseWithConversationId),
+        hasProposal: Boolean(preGateExt.confirmedProposal),
+      });
+      responseWithConversationId = applyDecisionTriageOverlay(responseWithConversationId, decisionTriage);
+
       responseWithConversationId = enforceClarificationGate(responseWithConversationId, {
         conversationId: conversation.id,
         requireContract: true,
@@ -632,6 +648,17 @@ async continueConversation(
         });
         this.throwStructuredOutputInvalid(responseWithConversationId);
       }
+
+      const preGateExt = getGoalExt(responseWithConversationId.internal);
+      const decisionTriage = await adjudicateGoalTriageByDecisionModel({
+        userMessage: userReply,
+        understanding: preGateExt.understanding && typeof preGateExt.understanding === 'object'
+          ? (preGateExt.understanding as Record<string, unknown>)
+          : undefined,
+        proposedStage: resolveStageFromResponse(responseWithConversationId),
+        hasProposal: Boolean(preGateExt.confirmedProposal),
+      });
+      responseWithConversationId = applyDecisionTriageOverlay(responseWithConversationId, decisionTriage);
 
       responseWithConversationId = enforceClarificationGate(responseWithConversationId, {
         conversationId,

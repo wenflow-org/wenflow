@@ -10,6 +10,7 @@
  */
 import {
   assessStageMaterialCompleteness,
+  assessStageMaterialCompletenessByDecisionModel,
   assessStageMaterialCompletenessByModel,
   assessSubtaskMaterialCompleteness,
   collectSubtaskMaterialFacts,
@@ -225,5 +226,38 @@ describe('assessStageMaterialCompletenessByModel：语义判断交给模型（mo
     ]);
     expect(facts[0].materialPayloadChars).toBe(200);
     expect(facts[0].materialPayloadPreview).toHaveLength(120);
+  });
+
+  it('决策模型快路径：高概率缺失时拦下，低概率放行，异常返回 null', async () => {
+    const facts = collectSubtaskMaterialFacts([
+      { title: '拆解三件事', description: '给你三件 AI 教育事件，逐一分析' },
+      { title: '思考题', description: '结合你的经验总结一条原则' },
+    ]);
+    const flagged = await assessStageMaterialCompletenessByDecisionModel(facts, {
+      decideImpl: jest.fn().mockResolvedValue({
+        answers: {
+          t0_missing: { type: 'noul', noul: 0.91 },
+          t1_missing: { type: 'noul', noul: 0.12 },
+        },
+      }),
+    });
+    expect(flagged?.valid).toBe(false);
+    expect(flagged?.violations).toHaveLength(1);
+    expect(flagged?.violations?.[0]).toContain('拆解三件事');
+
+    const passed = await assessStageMaterialCompletenessByDecisionModel(facts, {
+      decideImpl: jest.fn().mockResolvedValue({
+        answers: {
+          t0_missing: { type: 'noul', noul: 0.2 },
+          t1_missing: { type: 'noul', noul: 0.1 },
+        },
+      }),
+    });
+    expect(passed).toEqual({ valid: true });
+
+    const errored = await assessStageMaterialCompletenessByDecisionModel(facts, {
+      decideImpl: jest.fn().mockRejectedValue(new Error('decision timeout')),
+    });
+    expect(errored).toBeNull();
   });
 });
