@@ -601,12 +601,15 @@ export function judgeCheckpointAnswer(
 /* ───────────── 简答分级判分（2026-11-08）───────────── */
 
 const SHORT_ANSWER_RUBRIC_JUDGE_SYSTEM_PROMPT = [
-  '你是检查点简答的语义判分器。给一道简答题、它的要点评分标准（rubric，每条要点可用「|」分隔同义写法）和学生的作答，判断学生作答是否**在语义上覆盖了全部要点**。',
+  '你是检查点简答的语义与事实判分器。给一道简答题、它的要点评分标准（rubric，每条要点可用「|」分隔同义写法）和学生的作答，判断学生作答是否**同时满足**：',
+  '1. 在语义上覆盖了全部要点；',
+  '2. 没有明显事实错误、因果倒置、条件反转或核心机制否定。',
   '判定口径：',
   '- 逐条要点判断：学生用自己的话、同义改写表达了该要点的意思即算覆盖，不要求逐字出现 rubric 写法；',
-  '- 全部要点都覆盖 → passed=true；任一要点没覆盖（答错、跑题、空泛套话、只复述题目）→ passed=false；',
-  '- 你只做语义覆盖判定，不评价文笔、不补充知识、不新增要点。',
-  '只输出一个 JSON 对象：{"passed": true或false, "reason": "一句话依据（≤60字，点出哪些要点已覆盖/缺失）"}',
+  '- 事实与反证一票否决：即使学生作答字面上提到了 rubric 里的关键词，只要给出了相反结论或错误前提（例如「边界条件写反也没有影响」「不需要终止条件」「因果颠倒」），必须判 passed=false，并在 reason 中点明错误结论；',
+  '- 全部要点都覆盖且无明显事实/逻辑错误 → passed=true；任一要点缺失、答错、跑题、空泛套话或只复述题目 → passed=false；',
+  '- 你只做语义与事实判定，不评价文笔、不补充额外要求。',
+  '只输出一个 JSON 对象：{"passed": true或false, "reason": "一句话依据（≤60字，点出覆盖/缺失或错误结论）"}',
 ].join('\n');
 
 function defaultRubricJudgeCall(messages: ChatMessage[]): Promise<string> {
@@ -658,10 +661,13 @@ export async function judgeShortAnswerByRubricModel(
     const parsed = JSON.parse(jsonText.slice(start, end + 1)) as { passed?: unknown; reason?: unknown };
     if (typeof parsed.passed !== 'boolean') throw new Error('RUBRIC_JUDGE_OUTPUT_INVALID');
     const reason = typeof parsed.reason === 'string' ? parsed.reason.slice(0, 120) : '';
+    const detail = codeJudgement.passed === true && !parsed.passed
+      ? `要点词面虽命中，但语义与事实复核未通过${reason ? `（${reason}）` : ''}`
+      : `要点词面未全命中，模型语义复核：${parsed.passed ? '同义改写已覆盖要点' : '要点确有缺失'}${reason ? `（${reason}）` : ''}`;
     return {
       judgedBy: 'model-rubric',
       passed: parsed.passed,
-      detail: `要点词面未全命中，模型语义复核：${parsed.passed ? '同义改写已覆盖要点' : '要点确有缺失'}${reason ? `（${reason}）` : ''}`,
+      detail,
     };
   } catch (error) {
     recordDegradation({
@@ -677,10 +683,11 @@ export async function judgeShortAnswerByRubricModel(
 }
 
 /**
- * 分级判分入口（2026-11-08）：
+ * 分级判分入口（2026-11-08；2026-12-03 补齐简答事实反证复核）：
  * - 选择题：correctOption 确定性比对（不变，仍是独立传感器）；
- * - 简答：要点词面**全命中** = 确定性正证据，直接采纳；**未全命中**不再当场判负
- *   （同义改写 15/15 判负的根因），升级一次模型 rubric 语义复核；复核失败保守回退 code 负裁决。
+ * - 简答：
+ *   - 词面全命中时，也经一次语义与事实复核防「关键词命中但结论写反」误判（复核判负一票否决，复核通过或异常回退时保留 code 正裁决）；
+ *   - 词面未全命中时，升级一次模型 rubric 语义复核（同义改写不再误杀；复核失败保守回退 code 负裁决）。
  */
 export async function resolveCheckpointJudgement(
   checkpoint: Pick<TeachingCheckpoint, 'type' | 'question' | 'options' | 'correctOptionIds' | 'expectedKeywords'>,
@@ -688,9 +695,13 @@ export async function resolveCheckpointJudgement(
   base: CheckpointCodeJudgement | null,
   judgeCall?: (messages: ChatMessage[]) => Promise<string>,
 ): Promise<CheckpointCodeJudgement | null> {
-  if (!base || base.judgedBy !== 'code' || base.passed !== false) return base;
+  if (!base || base.judgedBy !== 'code') return base;
   if (checkpoint.type !== 'short_answer') return base;
   const modelVerdict = await judgeShortAnswerByRubricModel(checkpoint, submission, base, judgeCall);
+  if (base.passed === true) {
+    if (modelVerdict && modelVerdict.passed === false) return modelVerdict;
+    return base;
+  }
   // 复核缺席（失败/输出非法/无作答）→ 保守保留 code 负裁决（与升级前行为一致），不退回 model-reference
   return modelVerdict ?? base;
 }

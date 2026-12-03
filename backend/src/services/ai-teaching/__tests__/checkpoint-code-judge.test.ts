@@ -445,8 +445,8 @@ const shortAnswerCheckpoint = {
 };
 
 describe('resolveCheckpointJudgement：简答分级判分', () => {
-  it('code 词面全命中 → 直接采纳确定性正证据，不调模型', async () => {
-    const judgeCall = jest.fn();
+  it('code 词面全命中 + 语义/事实复核通过 → 保留 code 正证据', async () => {
+    const judgeCall = jest.fn().mockResolvedValue('{"passed": true, "reason": "覆盖全部要点且无事实错误"}');
     const base = {
       judgedBy: 'code' as const,
       passed: true,
@@ -459,7 +459,29 @@ describe('resolveCheckpointJudgement：简答分级判分', () => {
       judgeCall,
     );
     expect(result).toBe(base);
-    expect(judgeCall).not.toHaveBeenCalled();
+    expect(judgeCall).toHaveBeenCalledTimes(1);
+  });
+
+  it('code 词面全命中但结论写反（事实反证）→ 模型复核一票否决（passed=false）', async () => {
+    const judgeCall = jest.fn().mockResolvedValue('{"passed": false, "reason": "边界条件写反会导致无法正确终止与错误复用"}');
+    const base = {
+      judgedBy: 'code' as const,
+      passed: true,
+      detail: '作答包含全部要点',
+    };
+    const result = await resolveCheckpointJudgement(
+      {
+        type: 'short_answer',
+        question: '为什么记忆化优化斐波那契递归时边界条件不能写反？',
+        expectedKeywords: ['缓存|存表', '结果|复用', '边界条件'],
+      },
+      { answerText: '缓存会自动保存所有结果，所以边界条件写反也没有影响。' },
+      base,
+      judgeCall,
+    );
+    expect(result?.judgedBy).toBe('model-rubric');
+    expect(result?.passed).toBe(false);
+    expect(result?.detail).toContain('语义与事实复核未通过');
   });
 
   it('code 判负 + 模型复核 pass → judgedBy=model-rubric、passed=true（同义改写不再误杀）', async () => {

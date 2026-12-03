@@ -345,7 +345,7 @@
                 <span v-if="step.current && step.detail" class="lessonbar__detail">{{ step.detail }}</span>
               </li>
             </ol>
-            <span v-if="currentSegmentTitle" class="lessonbar__seg">当前段：{{ currentSegmentTitle }}</span>
+            <span v-if="currentSegmentTitle" class="lessonbar__seg" :title="`当前段：${currentSegmentTitle}`">当前段：{{ currentSegmentTitle }}</span>
             <button
               v-if="sessionMistakes.length"
               type="button"
@@ -492,15 +492,24 @@
                   :code="d.code"
                   :caption="d.caption"
                 />
-                <!-- 位置线图（Scope B）——空间位置关系的确定性渲染（追及/相遇这类"摆成一条线"的内容）。
-                     板书只内联最新的一块：旧消息里的板是同一块板的旧版本，逐条摆出来就是整屏重复。 -->
+                <!-- 位置线图（Scope B）：非板书图直接内联；板书图在宽屏下固定走左栏，
+                     手机/窄屏内联位置收成轻量入口卡（点击开全屏弹层完整查看，避免 316px 气泡裁切 583px 白板）。 -->
                 <TeachingFigure
-                  v-for="(f, fi) in inlineFigures(m, mi)"
+                  v-for="(f, fi) in inlineFigures(m, mi).filter((item) => !item.board)"
                   :key="'f' + fi"
                   :figure="f"
-                  :focus-segment="f.board ? boardFocusSegment : null"
-                  :class="{ 'board-inline': f.board }"
+                  :focus-segment="null"
                 />
+                <button
+                  v-if="inlineFigures(m, mi).some((item) => item.board)"
+                  type="button"
+                  class="board-inline board-inline-card"
+                  @click="boardOpen = true"
+                >
+                  <span class="board-inline-card__badge">本课板书</span>
+                  <span class="board-inline-card__title">{{ currentSegmentTitle || inlineFigures(m, mi).find((item) => item.board)?.caption || '查看结构板书' }}</span>
+                  <span class="board-inline-card__cta">打开完整板书 ›</span>
+                </button>
                 <!-- 教师补充材料卡片（批次 E）：主线之外的公开网络资料，点开看原文窗口 -->
                 <button
                   v-if="m.supplement?.materialId"
@@ -940,8 +949,8 @@
           <span class="boardrail__title">{{ currentBoard ? (openingMaterial ? '板书与材料' : '本课板书') : '本课材料' }}</span>
           <div class="boardrail__head-right">
             <span v-if="!currentBoard && openingMaterial" class="boardrail__focus">对照阅读</span>
-            <span v-else-if="currentSegmentTitle" class="boardrail__focus">当前段：{{ currentSegmentTitle }}</span>
-            <span v-else-if="boardFocusLabel" class="boardrail__focus">{{ boardFocusLabel }}</span>
+            <span v-else-if="currentSegmentTitle" class="boardrail__focus" :title="`当前段：${currentSegmentTitle}`">当前段：{{ currentSegmentTitle }}</span>
+            <span v-else-if="boardFocusLabel" class="boardrail__focus" :title="boardFocusLabel">{{ boardFocusLabel }}</span>
             <button
               v-if="currentBoard"
               type="button"
@@ -4174,10 +4183,11 @@ onBeforeUnmount(() => {
   .learn__body--with-board .msg__material,
   .learn__body--with-board .msg__material-toggle { display: none; }
 }
-.boardrail__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: calc(12px * var(--mk-fs-scale)); }
-.boardrail__head-right { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-.boardrail__title { font-weight: 700; color: var(--muted); letter-spacing: .02em; }
+.boardrail__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; font-size: calc(12px * var(--mk-fs-scale)); }
+.boardrail__head-right { display: inline-flex; align-items: flex-start; gap: 8px; min-width: 0; flex: 1 1 auto; justify-content: flex-end; }
+.boardrail__title { font-weight: 700; color: var(--muted); letter-spacing: .02em; flex: none; padding-top: 2px; }
 .boardrail__expand-btn {
+  flex: none;
   padding: 2px 8px;
   border-radius: 6px;
   border: 1px solid var(--line);
@@ -4189,7 +4199,17 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 .boardrail__expand-btn:hover { background: color-mix(in srgb, var(--blue) 8%, var(--surface)); }
-.boardrail__focus { color: var(--blue-deep); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.boardrail__focus {
+  color: var(--blue-deep);
+  font-weight: 700;
+  white-space: normal;
+  line-height: 1.35;
+  text-align: right;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .boardrail__hint { margin: 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.45; color: var(--muted); }
 .boardrail__body { min-height: 0; }
 .boardrail__body :deep(.teaching-figure) { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; overflow-x: auto; scrollbar-width: thin; }
@@ -6567,12 +6587,51 @@ onBeforeUnmount(() => {
   font-weight: 600;
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 8%, var(--surface));
-  padding: 2px 8px;
+  padding: 3px 8px;
   border-radius: 6px;
-  max-width: 200px;
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.board-inline-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
+  background: color-mix(in srgb, var(--blue) 6%, var(--surface));
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.board-inline-card__badge {
+  flex: none;
+  font-size: calc(11.5px * var(--mk-fs-scale));
+  font-weight: 700;
+  color: var(--blue-deep);
+}
+.board-inline-card__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: calc(12.5px * var(--mk-fs-scale));
+  color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.board-inline-card__cta {
+  flex: none;
+  font-size: calc(12px * var(--mk-fs-scale));
+  font-weight: 600;
+  color: var(--blue-deep);
 }
 .lessonbar__mistakes {
   height: 26px;

@@ -409,9 +409,8 @@ export async function judgeCheckpointSubmission(
   if (!checkpoint || checkpoint.id !== checkpointId) return null;
   const judgement = judgeCheckpointAnswer(checkpoint, payload);
   if (!judgement) return null;
-  // 简答词面未全命中时不提前下结论（2026-11-08 分级判分）：模型 rubric 语义复核在主流程
-  // 做一次即可，这里返回 null ⇒ 客户端照旧等 final，避免同一作答两次裁决调用。
-  if (judgement.passed === false && checkpoint.type === 'short_answer') return null;
+  // 简答需经语义与事实复核（未全命中防误杀、全命中防反证误判），这里返回 null ⇒ 客户端照旧等 final，避免提前广播错判。
+  if (checkpoint.type === 'short_answer') return null;
   return {
     passed: judgement.passed === true,
     judgedBy: judgement.judgedBy,
