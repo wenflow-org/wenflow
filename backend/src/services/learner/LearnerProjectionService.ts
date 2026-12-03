@@ -225,8 +225,6 @@ export class LearnerProjectionService {
 
     return {
       stableProfile: {
-        thinkingStyle: snapshot.profile.cognitive.thinkingStyle,
-        preferredStyle: snapshot.profile.preferences.preferredStyle,
         theoryVsPractice: snapshot.profile.preferences.theoryVsPractice,
         sessionLength: snapshot.profile.preferences.sessionLength,
         confidenceLevel: snapshot.profile.emotional.confidenceLevel,

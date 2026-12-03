@@ -36,12 +36,6 @@ const apiMock = vi.hoisted(() => ({
 }));
 
 vi.mock('@/api/goalConversation', () => apiMock);
-vi.mock('@/composables/useInteractionMeta', () => ({
-  useInteractionMeta: () => ({
-    collect: () => ({ draftMs: 0, idleMsBefore: 0, lastIdleMs: 0, editingCount: 0, deleteCount: 0, charsPerSentence: 0 }),
-    markAssistantLanded: () => undefined
-  })
-}));
 
 import { useGoalLive } from '../useGoalLive';
 import type { GoalConversationEnvelope } from '@/api/goalConversation';

@@ -31,12 +31,11 @@ export type LooseJson = Record<string, unknown>;
 export interface GoalUnderstandingPayload {
   cognitive_profile?: {
     metacognition_level?: string;
-    thinking_style?: string;
     confusion_pattern?: string;
     prior_knowledge_structure?: string;
     self_assessment_accuracy?: string;
   };
-  learning_style?: { preferred_format?: string; theory_vs_practice?: string };
+  learning_style?: { theory_vs_practice?: string };
   emotional_profile?: { motivation_trigger?: string; urgency_level?: string; confidence_level?: string };
   available_resources?: { time_budget?: string; time_horizon?: string };
   background?: { current_level?: string; available_time?: string };
@@ -73,7 +72,6 @@ export function legacyMessageCount(raw: string | null | undefined): number {
 
 export const DEFAULT_COGNITIVE: CognitiveProfile = {
   metacognitionLevel: 'medium',
-  thinkingStyle: 'mixed',
   confusionPattern: 'none',
   priorKnowledgeStructure: 'blank',
   selfAssessmentAccuracy: 'accurate'
@@ -98,7 +96,6 @@ export const DEFAULT_LEARNING_STATE: LearningState = {
 };
 
 export const DEFAULT_PREFERENCES: LearningPreferences = {
-  preferredStyle: 'mixed',
   theoryVsPractice: 'balanced',
   sessionLength: 'medium',
   preferredDifficulty: 'medium',

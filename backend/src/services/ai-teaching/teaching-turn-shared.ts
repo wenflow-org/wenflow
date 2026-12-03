@@ -188,18 +188,6 @@ export async function buildTeachingTurnInput(
     memoryWarmup: pendingWarmupForModel(context.memoryWarmup),
     // P1-13：含 toneDetail/depthDetail 的完整预测载荷（枚举仅作机器判定，原文供开场策略读语义）
     learnerPrediction: learnerPredictionPayload,
-    interactionProfile: context.interactionProfile
-      ? {
-          current: (context.interactionProfile.current ?? null) as Record<string, number> | null,
-          history: (context.interactionProfile.history ?? []).map((h) => ({
-            role: h.role,
-            timestamp: h.timestamp,
-            meta: (h.meta ?? null) as Record<string, number> | null,
-            textLength: h.textLength,
-          })),
-          absent: context.interactionProfile.absent,
-        }
-      : undefined,
     contextCompression: compression.compressed ? {
       enabled: true,
       estimatedTokens: compression.estimatedTokens,
@@ -229,7 +217,6 @@ export async function buildTeachingTurnInput(
         teachingControlContext,
         classroomEventContext,
         scenario: scenario as Record<string, unknown>,
-        interactionProfile: (context as any).interactionProfile,
       },
       { warnContext: { sessionId: session.id } }
     );

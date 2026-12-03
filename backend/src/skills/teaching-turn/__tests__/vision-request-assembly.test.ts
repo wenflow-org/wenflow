@@ -45,7 +45,7 @@ function baseInput(images?: Array<{ url: string; caption?: string | null }>) {
       { role: 'user' as const, content: '图上哪个色块最宽？' },
     ],
     learner: {
-      stableProfile: { thinkingStyle: '实例驱动', preferredStyle: '先例后理', theoryVsPractice: '实践优先', sessionLength: '40 分钟', confidenceLevel: '中等' },
+      stableProfile: { theoryVsPractice: '实践优先', sessionLength: '40 分钟', confidenceLevel: '中等' },
       liveState: { lss: 4, ktl: 5, lf: 3, lsb: 2, recentTrend: '平稳', recommendedPacing: '标准' },
       pathContext: { pathTitle: 'P', currentMilestoneTitle: 'M', currentStageNumber: 1, currentTaskOrder: 1, totalTasksInMilestone: 1, completedPrerequisiteTasks: [] },
       relevantKnowledge: { mastered: [], fragile: [], struggling: [] },

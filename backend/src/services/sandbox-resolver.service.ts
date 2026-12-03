@@ -236,7 +236,6 @@ export function buildTeachingSandboxPool(options: {
   classroomEventContext?: Record<string, unknown>;
   teachingControlContext?: unknown;
   scenario?: Record<string, unknown>;
-  interactionProfile?: unknown;
 }): Record<string, Record<string, unknown>> {
   return {
     teaching: {
@@ -251,10 +250,8 @@ export function buildTeachingSandboxPool(options: {
       classroomContext: options.classroomContext || {},
       classroomEventContext: options.classroomEventContext || {},
       controls: { teachingControlContext: options.teachingControlContext },
-      interactionProfile: options.interactionProfile,
       scenario: {
         ...(options.scenario || {}),
-        interactionProfile: options.interactionProfile,
       },
     },
   };
@@ -328,7 +325,6 @@ registerSandboxPoolProvider('teaching', (context) =>
     classroomEventContext: context?.classroomEventContext,
     teachingControlContext: context?.teachingControlContext,
     scenario: context?.scenario,
-    interactionProfile: context?.interactionProfile,
   })
 );
 

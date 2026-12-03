@@ -113,7 +113,6 @@ describe('sandbox-resolver', () => {
         classroomEventContext: { recentEvents: [] },
         teachingControlContext: { mode: 'normal' },
         scenario: { subject: 's' },
-        interactionProfile: { engagement: 'high' },
       });
       const refs = [
         'session.messages',
@@ -123,7 +122,6 @@ describe('sandbox-resolver', () => {
         'classroomEventContext',
         'controls.teachingControlContext',
         'scenario',
-        'scenario.interactionProfile',
       ];
       const result = checkSandboxRefs('teaching', refs, pools);
       expect(result.missingCount).toBe(0);
@@ -310,7 +308,6 @@ describe('sandbox-resolver', () => {
           classroomEventContext: { recentEvents: [] },
           teachingControlContext: { mode: 'normal' },
           scenario: { subject: 's' },
-          interactionProfile: { engagement: 'high' },
         }
       );
       expect(result!.missingCount).toBe(0);

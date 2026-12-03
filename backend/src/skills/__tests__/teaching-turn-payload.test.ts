@@ -81,13 +81,11 @@ describe('teaching-turn payload snapshot parity', () => {
       // 自由流课（没有 lessonPhase）每回合都带：完成判定 / 收尾等条款是模式互斥的（!lessonPhase），2026-11-30
       'conditionalRules',
       'controls',
-      'interactionProfile',
       'knowledge',
       'latestLearnerMessage',
       'learner',
       'scenario',
     ])
-    expect(payload.interactionProfile).toBeNull()
     // promptDirectives 已于 2026-11-08 作为零引用键从载荷删除（见载荷审计注释）
     expect(payload).not.toHaveProperty('promptDirectives')
     // conditionalRules 的正文随 core 条款变，不进快照（逐条注入与否见 teaching-turn/__tests__/conditional-rules.test.ts）
@@ -147,7 +145,6 @@ describe('teaching-turn payload snapshot parity', () => {
     expect(declaredInputs.sort()).toEqual([
       'conditionalRules',
       'controls',
-      'interactionProfile',
       'latestLearnerMessage',
       'scenario',
     ])
@@ -263,40 +260,10 @@ describe('teaching-turn payload snapshot parity', () => {
   })
 })
 
-describe('teaching-turn interactionProfile（认知负荷量测 · 前端情报层）', () => {
+describe('teaching-turn normalizeOutput（负荷档位与默认值）', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockCallPrompt.mockResolvedValue(SUCCESS_RESULT)
-  })
-
-  const WITH_PROFILE = {
-    ...MINIMAL_INPUT,
-    scenario: {
-      ...MINIMAL_INPUT.scenario,
-      interactionProfile: {
-        current: { draftMs: 24000, idleMsBefore: 90000, lastIdleMs: 6000, editingCount: 14, deleteCount: 38, charsPerSentence: 12 },
-        history: [
-          { role: 'assistant' as const, timestamp: '2026-08-07T10:00:00.000Z', meta: null, textLength: 200 },
-          { role: 'user' as const, timestamp: '2026-08-07T10:01:00.000Z', meta: { draftMs: 5000, charsPerSentence: 28 }, textLength: 60 },
-        ],
-        absent: false,
-      },
-    },
-  }
-
-  it('payload carries interactionProfile when provided', async () => {
-    await teachingTurnAgentHandler(WITH_PROFILE as any)
-
-    const [spec, input] = mockCallPrompt.mock.calls[0]
-    const payload = spec.buildUserPayload(input, {})
-
-    expect(payload.interactionProfile).toMatchObject({
-      absent: false,
-      current: expect.objectContaining({ draftMs: 24000, charsPerSentence: 12 }),
-      history: expect.arrayContaining([
-        expect.objectContaining({ role: 'user', textLength: 60, meta: expect.objectContaining({ charsPerSentence: 28 }) }),
-      ]),
-    })
   })
 
   it('normalizeOutput defaults loadIndex 0.5 / loadBasis absent when model omits them', async () => {

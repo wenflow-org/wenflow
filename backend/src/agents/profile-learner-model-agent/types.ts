@@ -3,9 +3,7 @@
  */
 
 export type MetacognitionLevel = 'high' | 'medium' | 'low';
-export type ThinkingStyle = 'intuitive' | 'logical' | 'visual' | 'practical' | 'mixed';
 export type ConfusionPattern = 'concept-confusion' | 'application-difficulty' | 'principle-misunderstanding' | 'none';
-export type PreferredStyle = 'video' | 'reading' | 'practice' | 'mixed';
 export type TheoryVsPractice = 'theory-first' | 'practice-first' | 'balanced';
 export type SessionLength = 'short' | 'medium' | 'long';
 export type MotivationTrigger = 'interest' | 'problem-solving' | 'external-pressure' | 'career';
@@ -14,7 +12,6 @@ export type ConfidenceLevel = 'confident' | 'moderate' | 'anxious';
 
 export interface CognitiveProfile {
   metacognitionLevel: MetacognitionLevel;
-  thinkingStyle: ThinkingStyle;
   confusionPattern: ConfusionPattern;
   priorKnowledgeStructure: 'scattered' | 'systematic' | 'blank';
   selfAssessmentAccuracy: 'overconfident' | 'accurate' | 'underconfident';
@@ -39,7 +36,6 @@ export interface LearningState {
 }
 
 export interface LearningPreferences {
-  preferredStyle: PreferredStyle;
   theoryVsPractice: TheoryVsPractice;
   sessionLength: SessionLength;
   preferredDifficulty: 'easy' | 'medium' | 'hard';
@@ -475,8 +471,6 @@ export interface LearnerSnapshot {
 
 export interface TeachingLearnerProjection {
   stableProfile: {
-    thinkingStyle: string;
-    preferredStyle: string;
     theoryVsPractice: string;
     sessionLength: string;
     confidenceLevel: string;

@@ -351,7 +351,6 @@ export async function quickGeneratePathImpl(this: any, userId: string, params: {
         strengths: []
       },
       learning_style: {
-        preferred_format: params.learningStyle === 'project-based' ? '动手' : '混合',
         theory_vs_practice: params.learningStyle === 'project-based' ? '实践优先' : '理论与实践结合'
       }
     };

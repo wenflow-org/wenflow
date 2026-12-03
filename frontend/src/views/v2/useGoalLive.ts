@@ -23,7 +23,6 @@ import {
   type GoalUnderstanding,
   type GoalTerminalKind
 } from '@/api/goalConversation';
-import { useInteractionMeta, type InteractionMeta } from '@/composables/useInteractionMeta';
 // 气泡时间标签单一实现（nowTime / formatMsgTime 同源），见 learningChat.ts 注释
 import { nowTime, formatMsgTime } from './learningChat';
 
@@ -106,8 +105,6 @@ const pushMessage = (m: LiveMessage): LiveMessage => {
   messages.value.push(withId);
   return withId;
 };
-/** 交互特征采集器（认知负荷量测 · 前端情报层），暴露给页面做输入埋点 */
-const metaTracker = useInteractionMeta();
 const stage = ref<'understanding' | 'proposing' | 'ready' | 'completed' | ''>('');
 const isCompleted = ref(false);
 /** 分诊硬阻断终局（completed 且不会生成路径）：视图据此展示阻断说明而非「路径已创建」假成功 */
@@ -323,9 +320,6 @@ function applyEnvelope(env: GoalConversationEnvelope, opts: { userText?: string;
   const core = env.internal?.core;
   const ext = env.internal?.ext?.goalConversation;
 
-  // AI 回复落地：更新交互特征采集的"上一条回复时间"锚点
-  metaTracker.markAssistantLanded();
-
   if (core?.conversationId) {
     conversationId.value = core.conversationId;
     setGoalConversationCid(core.conversationId);
@@ -442,7 +436,6 @@ const GOAL_SEND_TOTAL_TIMEOUT_MS = 600_000;
 async function run(
   action: 'start' | 'reply' | 'confirm' | 'supplement',
   text: string,
-  meta?: InteractionMeta,
   turnOptions?: { probeAnswers?: GoalProbeAnswer[] },
 ) {
   const gen = generation;
@@ -493,13 +486,13 @@ async function run(
     let env: GoalConversationEnvelope | null = null;
     try {
       if (action === 'start') {
-        env = await streamStartGoalConversation(text, { meta, materialIds: attachedMaterialIds.value }, { onDelta, onActivity: armWatchdog, signal: abort.signal, idempotencyKey });
+        env = await streamStartGoalConversation(text, { materialIds: attachedMaterialIds.value }, { onDelta, onActivity: armWatchdog, signal: abort.signal, idempotencyKey });
       } else if (action === 'confirm') {
         env = await streamReplyGoalConversation(conversationId.value, text, { confirmProposal: true, probeAnswers: turnOptions?.probeAnswers, materialIds: attachedMaterialIds.value }, { onDelta, onActivity: armWatchdog, signal: abort.signal, idempotencyKey });
       } else if (action === 'supplement') {
         env = await streamRegenerateGoalConversation(conversationId.value, text, { onDelta, onActivity: armWatchdog, signal: abort.signal, idempotencyKey });
       } else {
-        env = await streamReplyGoalConversation(conversationId.value, text, { meta, materialIds: attachedMaterialIds.value }, { onDelta, onActivity: armWatchdog, signal: abort.signal, idempotencyKey });
+        env = await streamReplyGoalConversation(conversationId.value, text, { materialIds: attachedMaterialIds.value }, { onDelta, onActivity: armWatchdog, signal: abort.signal, idempotencyKey });
       }
     } catch (streamError) {
       const e = streamError as { cancelled?: boolean; transport?: boolean; recoveryEnvelope?: GoalConversationEnvelope };
@@ -519,7 +512,7 @@ async function run(
       } else {
         // 传输层失败且未收到任何内容：回退非流式重发（复用同一 idempotencyKey 避免重复调模型）
         if (action === 'start') {
-          env = await waitForFallback(startGoalConversation(text, { meta, materialIds: attachedMaterialIds.value, idempotencyKey }));
+          env = await waitForFallback(startGoalConversation(text, { materialIds: attachedMaterialIds.value, idempotencyKey }));
         } else if (action === 'confirm') {
           // 传输层失败回退到非流式：probeAnswers 必须与流式路径（上方）同权携带——
           // 回退路径丢题会让「确认前自测」作答静默蒸发，后端确定性判分键缺失
@@ -527,7 +520,7 @@ async function run(
         } else if (action === 'supplement') {
           env = await waitForFallback(regenerateGoalConversation(conversationId.value, text, { idempotencyKey }));
         } else {
-          env = await waitForFallback(replyGoalConversation(conversationId.value, text, { meta, materialIds: attachedMaterialIds.value, idempotencyKey }));
+          env = await waitForFallback(replyGoalConversation(conversationId.value, text, { materialIds: attachedMaterialIds.value, idempotencyKey }));
         }
       }
     }
@@ -603,12 +596,11 @@ async function send(text: string, skipUserPush = false) {
   if (!skipUserPush) pushMessage({ role: 'user', content: t, time: nowTime() });
   started.value = true;
   setGoalConversationMsgs(JSON.stringify(messages.value.slice(-60)));
-  const meta = metaTracker.collect(t);
   if (!conversationId.value) {
-    await run('start', t, meta);
+    await run('start', t);
   } else {
     // 打字一律走普通 reply（仅 UI「查看并确认」按钮走 confirm 触发建路）
-    await run('reply', t, meta);
+    await run('reply', t);
   }
 }
 
@@ -617,7 +609,7 @@ async function confirm() {
   const label = '确认并生成路径';
   pushMessage({ role: 'user', content: label, time: nowTime() });
   setGoalConversationMsgs(JSON.stringify(messages.value.slice(-60)));
-  await run('confirm', label, undefined, { probeAnswers: pendingProbeAnswers() });
+  await run('confirm', label, { probeAnswers: pendingProbeAnswers() });
 }
 
 /**
@@ -711,7 +703,6 @@ async function retry() {
   await run(
     action === 'start' ? 'start' : action === 'confirm' ? 'confirm' : action === 'supplement' ? 'supplement' : 'reply',
     lastPayload.value,
-    undefined,
     turnOptions,
   );
 }
@@ -845,7 +836,6 @@ export function useGoalLive() {
     resumeErrorStatus,
     stopped,
     started,
-    meta: metaTracker,
     attachedMaterialIds,
     setAttachedMaterials,
     send,

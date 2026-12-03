@@ -21,7 +21,6 @@ export type ProfileSection =
 /** 枚举字段 → 中文分档（键就是画像字段名；同名枚举值在不同字段里含义不同，故按字段分表） */
 const ENUM_ZH: Record<string, Record<string, string>> = {
   metacognitionLevel: { high: '高', medium: '中', low: '低' },
-  thinkingStyle: { intuitive: '直觉型', logical: '逻辑型', visual: '视觉型', practical: '实践型', mixed: '混合型' },
   confusionPattern: {
     'concept-confusion': '概念混淆',
     'application-difficulty': '应用困难',
@@ -30,7 +29,6 @@ const ENUM_ZH: Record<string, Record<string, string>> = {
   },
   priorKnowledgeStructure: { scattered: '零散', systematic: '系统', blank: '接近空白' },
   selfAssessmentAccuracy: { overconfident: '自评偏高', accurate: '准确', underconfident: '自评偏低' },
-  preferredStyle: { video: '视频', reading: '阅读', practice: '动手练习', mixed: '混合' },
   theoryVsPractice: { 'theory-first': '先理论后实践', 'practice-first': '先实践后理论', balanced: '理论实践均衡' },
   sessionLength: { short: '短（约 20 分钟）', medium: '中（约 30 分钟）', long: '长（约 60 分钟）' },
   preferredDifficulty: { easy: '偏易', medium: '适中', hard: '偏难' },

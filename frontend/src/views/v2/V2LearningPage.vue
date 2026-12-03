@@ -865,7 +865,6 @@
               maxlength="800"
               :disabled="completed || finalizing"
               :placeholder="checkpoint && !completed ? '小测请在题目卡作答…' : exitTicket?.status === 'pending' ? '在这里独立作答课末题…' : '写下你的答案或卡点…'"
-              @input="interactionMeta.onInput(input.length)"
               @keydown.enter.exact.prevent="send"
               @paste="onComposerPaste"
             ></textarea>
@@ -1205,7 +1204,6 @@ import TeachingDiagram from '@/components/TeachingDiagram.vue';
 import TeachingFigure from '@/components/TeachingFigure.vue';
 import { toast } from '@/utils/toast';
 import { resolveVisualScale } from '@/utils/zoom';
-import { useInteractionMeta } from '@/composables/useInteractionMeta';
 import { cachedMessageHtmlWithMermaid, plainMessageHtmlWithMermaid } from '@/utils/messageMarkdown';
 /* 代码块语法高亮（原型 .wf-code）：本页 AI 气泡走 htmlFor → renderAiMessageHtml（markdown-it），
    与 MarkdownRenderer 同一套 highlight.js，按需注册教学常用语言（避免全量语言包 ~1MB）。
@@ -1283,7 +1281,6 @@ function toggleWebSupplement(): void {
   localStorage.setItem(WEB_SUPPLEMENT_KEY, webSupplementAllowed.value ? '1' : '0');
   toast.info(webSupplementAllowed.value ? '已开启联网查资料（下节课生效）' : '已关闭联网查资料，切为闭卷模式（下节课生效）');
 }
-const interactionMeta = useInteractionMeta();
 
 /* 知识点面板：原型是单列 880 无侧栏 → 头部入口打开非模态浮窗
    （列表/图谱、掌握度、进度条保留；浮窗独立滚动，不压缩消息区） */
@@ -3187,7 +3184,6 @@ async function sendDirect(text: string) {
  */
 async function sendTurnOnce(
   text: string,
-  meta: ReturnType<typeof interactionMeta.collect>,
   onActivity: () => void,
   idempotencyKey: string,
   images: TeachingMessageImage[] = []
@@ -3233,7 +3229,7 @@ async function sendTurnOnce(
         if (stage === 'searching' || stage === 'fusing') supplementSearching.value = topic;
         else if (stage === 'reading-link') supplementSearching.value = '你发来的链接';
       },
-    }, meta) as unknown as Record<string, any>;
+    }) as unknown as Record<string, any>;
     supplementSearching.value = '';
     return result;
   } catch (streamError) {
@@ -3249,7 +3245,7 @@ async function sendTurnOnce(
     // 回退请求单独持控制器：停止键在回退阶段也必须有效
     streamAbort = new AbortController();
     const fallbackCtrl = streamAbort;
-    return await aiTeachingAPI.sendMessage(session.value.sessionId, text, session.value.revision, meta, {
+    return await aiTeachingAPI.sendMessage(session.value.sessionId, text, session.value.revision, {
       timeout: SEND_FALLBACK_TIMEOUT_MS,
       signal: fallbackCtrl.signal,
       idempotencyKey,
@@ -3285,7 +3281,6 @@ async function doSend(text: string, allowStaleRetry = true, skipUserPush = false
   typing.value = true;
   stopRequested = false;
   scrollDown();
-  const meta = interactionMeta.collect(text);
   let autoRetries = 0;
   try {
     let r: Record<string, any> | null = null;
@@ -3316,7 +3311,7 @@ async function doSend(text: string, allowStaleRetry = true, skipUserPush = false
         streamAbort = null;
       }, SEND_TOTAL_TIMEOUT_MS);
       try {
-        r = await sendTurnOnce(text, meta, armWatchdog, sendKey, images);
+        r = await sendTurnOnce(text, armWatchdog, sendKey, images);
       } catch (err) {
         if (turnTimedOut) throw Object.assign(new Error('回复超时'), { turnTimedOut: true });
         if (stopRequested || (err as { cancelled?: boolean })?.cancelled) throw err;
@@ -3340,7 +3335,6 @@ async function doSend(text: string, allowStaleRetry = true, skipUserPush = false
     // 收到 final 即代表服务端已原子落库本轮用户消息（commitTurnState 在 final 前完成）
     // → 送达确认，清除在途留痕，避免下次刷新误报未送达。
     clearInflight(session.value.sessionId);
-    interactionMeta.markAssistantLanded();
     const aiMsg = streamingBubbleIndex.value >= 0 ? msgs.value[streamingBubbleIndex.value] : undefined;
     await applyTurnResult(r, aiMsg);
     // 本轮回复已送达：老师末问的结算门禁已回应，常驻提示撤掉（否则用户会以为还没回应）

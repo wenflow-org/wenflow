@@ -1,45 +1,12 @@
 /**
  * 教学上下文 · 知识结构助手（2026-10-24 架构优化批 1 自 TeachingContextBuilder.ts 迁出，逐字未改）。
  */
-import type { TeachingKnowledgePointState, TeachingSessionRecord } from './TeachingSessionRepository';
+import type { TeachingKnowledgePointState } from './TeachingSessionRepository';
 import { logger } from '../../utils/logger';
 import { conceptRegistryService } from '../learner/concept-registry.service';
 import { conceptGraphService, RELATION_PREREQUISITE, RELATION_PART_OF } from '../learner/concept-graph.service';
 import { sanitizeUserFacingText } from '../learning/user-facing-text';
-import type { InteractionMetaRecord, InteractionHistoryEntry, TeachingScenarioContext } from './teaching-context-types';
-
-/** 仅提取每条消息中可用的数值特征（meta 中的合法数字字段） */
-function extractInteractionMeta(message: { meta?: InteractionMetaRecord | null }): InteractionMetaRecord | null {
-  if (!message.meta || typeof message.meta !== 'object') return null;
-  const meta: InteractionMetaRecord = {};
-  let hasAny = false;
-  for (const [key, value] of Object.entries(message.meta)) {
-    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
-      (meta as Record<string, number>)[key] = value;
-      hasAny = true;
-    }
-  }
-  return hasAny ? meta : null;
-}
-
-/** 组装 interactionProfile：本轮特征 + 近 5 轮特征对比（供 LLM 判断相对异动，替代统计基线） */
-export function buildInteractionProfile(
-  interactionMeta: InteractionMetaRecord | null | undefined,
-  messages: TeachingSessionRecord['messages']
-): TeachingScenarioContext['interactionProfile'] {
-  const history: InteractionHistoryEntry[] = [];
-  const recent = messages.slice(-6);
-  for (const message of recent) {
-    history.push({
-      role: message.role === 'assistant' ? 'assistant' : 'user',
-      timestamp: message.timestamp,
-      meta: extractInteractionMeta(message as { meta?: InteractionMetaRecord | null }),
-      textLength: typeof message.content === 'string' ? message.content.length : 0,
-    });
-  }
-  const current = extractInteractionMeta({ meta: interactionMeta ?? null });
-  return { current, history, absent: current === null };
-}
+import type { TeachingScenarioContext } from './teaching-context-types';
 
 export function parseJsonSafe(raw: string | null | undefined): any {
   if (!raw) return null;

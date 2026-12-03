@@ -61,12 +61,6 @@ export class PersonalizationEngine {
     
     const { cognitive, preferences, emotional, derivedInsights, narrativeInsights, curriculumControls } = profile;
     
-    if (cognitive.thinkingStyle === 'visual') {
-      parts.push('学习者偏好可视化内容，请多使用图表、流程图说明');
-    }
-    if (cognitive.thinkingStyle === 'practical') {
-      parts.push('学习者偏好实践，请先给出示例再解释原理');
-    }
     if (cognitive.metacognitionLevel === 'low') {
       parts.push('学习者元认知能力较弱，请给出明确的学习步骤');
     }
@@ -104,24 +98,7 @@ export class PersonalizationEngine {
     const avoidFormats: string[] = [];
     const emphasisAreas: string[] = [];
     
-    const { cognitive, preferences, narrativeInsights } = profile;
-    
-    switch (preferences.preferredStyle) {
-      case 'video':
-        preferredFormats.push('视频教程', '动画演示');
-        avoidFormats.push('长篇文字');
-        break;
-      case 'reading':
-        preferredFormats.push('文章', '文档');
-        break;
-      case 'practice':
-        preferredFormats.push('代码练习', '项目实战');
-        avoidFormats.push('纯理论讲解');
-        break;
-      case 'mixed':
-      default:
-        preferredFormats.push('图文结合', '交互式教程');
-    }
+    const { cognitive, narrativeInsights } = profile;
     
     if (cognitive.confusionPattern === 'application-difficulty') {
       emphasisAreas.push('实际应用案例');

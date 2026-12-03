@@ -29,7 +29,6 @@ import { conceptRegistryService } from '../learner/concept-registry.service';
 import { conceptGraphService, RELATION_PREREQUISITE, RELATION_PART_OF } from '../learner/concept-graph.service';
 // 2026-10-24 架构优化批 1 拆分：类型与纯助手迁至 teaching-context-* 四模块；此处再导出保持既有导入路径
 import {
-  buildInteractionProfile,
   buildCognitiveFrame,
   buildTaskKnowledgeSeeds,
   dedupeConcepts,
@@ -123,7 +122,7 @@ async function buildTeachingScenarioContextImpl(
   userId: string,
   taskId: string,
   previousSession?: TeachingSessionRecord | null,
-  interactionMeta?: InteractionMetaRecord | null,
+  _interactionMeta?: InteractionMetaRecord | null,
   options?: {
     /**
      * #52 P-26 ①：终评（wrapup/收束）必须用**收束时刻重算**的快照，
@@ -491,7 +490,6 @@ async function buildTeachingScenarioContextImpl(
     temporalGap,
     priorLearningContext,
     learnerInsights,
-    interactionProfile: buildInteractionProfile(interactionMeta, previousSession?.messages ?? []),
     learnerPrediction: null,
     priorMisconceptions,
     taskMode: determineTaskMode(task, cognitiveFrame),

@@ -420,7 +420,6 @@ export interface ContentAdjustmentRequest {
   adjustment: 'easier' | 'harder' | 'different-style';
   reason: string;
   userProfile?: {
-    preferredStyle: string;
     currentLevel: string;
   };
 }

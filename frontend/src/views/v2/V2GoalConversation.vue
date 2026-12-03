@@ -69,7 +69,6 @@
             rows="1"
             :maxlength="INPUT_MAX"
             :placeholder="entryPlaceholder"
-            @input="live.meta.onInput(input.length)"
             @keydown.enter.exact.prevent="doSend"
           ></textarea>
           <span v-if="boxDropping" class="composer__drop-hint">松开上传到资料</span>

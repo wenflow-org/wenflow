@@ -46,7 +46,6 @@ export const teachingTurnRuntimeDefinition: RuntimeDefinitionRecord = {
       'scenario.teachingStrategyGuidance',
       'scenario.currentMilestoneTitle',
       'scenario.currentStageNumber',
-      'scenario.interactionProfile',
       'knowledge.points[]',
       'controls.mode',
     ],

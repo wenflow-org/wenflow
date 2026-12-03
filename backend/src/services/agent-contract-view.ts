@@ -124,8 +124,6 @@ export const SANDBOX_EXTRA_KEYS: Record<string, string[]> = {
     // `sandbox:teaching.task.material`（与 teaching-turn 的 scenario.taskMaterial 同源，
     // 由 generateOpening / generateExitTicketForLesson 直接注入扁平 taskMaterial 键）。
     'task.material',
-    'scenario.interactionProfile',
-    'interactionProfile',
     'teachingState.classroomContext',
     'teachingState.teachingControlContext',
     'teachingState.classroomEventHistory',

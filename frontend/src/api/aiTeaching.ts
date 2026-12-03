@@ -1,6 +1,5 @@
 import api, { AI_REQUEST_TIMEOUT } from '../utils/api';
 import { streamSsePost } from '../utils/sse';
-import type { InteractionMeta } from '../composables/useInteractionMeta';
 
 /**
  * 回合写入幂等键（2026-10-20）。
@@ -698,12 +697,11 @@ export const aiTeachingAPI = {
     sessionId: string,
     message: string,
     revision: number,
-    meta?: InteractionMeta,
     options?: { timeout?: number; signal?: AbortSignal; idempotencyKey?: string; images?: TeachingMessageImage[] }
   ): Promise<MessageResult> {
     const result = await api.post(
       `/ai-teaching/sessions/${sessionId}/messages`,
-      { message, revision, ...(meta ? { meta } : {}), ...(options?.images?.length ? { images: options.images } : {}) },
+      { message, revision, ...(options?.images?.length ? { images: options.images } : {}) },
       {
         timeout: options?.timeout ?? AI_REQUEST_TIMEOUT,
         ...(options?.signal ? { signal: options.signal } : {}),
@@ -724,8 +722,7 @@ export const aiTeachingAPI = {
     sessionId: string,
     message: string,
     revision: number,
-    handlers: { onDelta: (text: string) => void; onRestart?: () => void; onProgress?: (stage: string, topic: string) => void; onActivity?: () => void; signal?: AbortSignal; idempotencyKey?: string; images?: TeachingMessageImage[] },
-    meta?: InteractionMeta
+    handlers: { onDelta: (text: string) => void; onRestart?: () => void; onProgress?: (stage: string, topic: string) => void; onActivity?: () => void; signal?: AbortSignal; idempotencyKey?: string; images?: TeachingMessageImage[] }
   ): Promise<MessageResult> {
     return new Promise<MessageResult>((resolve, reject) => {
       let result: MessageResult | null = null;
@@ -737,7 +734,7 @@ export const aiTeachingAPI = {
         settled = true;
         reject(error);
       };
-      streamSsePost(`/ai-teaching/sessions/${sessionId}/messages`, { message, revision, ...(meta ? { meta } : {}), ...(handlers.images?.length ? { images: handlers.images } : {}) }, {
+      streamSsePost(`/ai-teaching/sessions/${sessionId}/messages`, { message, revision, ...(handlers.images?.length ? { images: handlers.images } : {}) }, {
         signal: handlers.signal,
         onActivity: handlers.onActivity,
         // 教学回合为 JSON 输出、final 前可以整段无字节（实测 2~3 分钟），60s 空闲默认会把

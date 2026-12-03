@@ -765,6 +765,5 @@ export function normalizeHelpSeekingType(value: any): { helpSeekingType?: string
  * 因此不受此处影响。
  * 收益：逐条 analysis 让单轮 prompt 多出约 1–2k tokens（首轮实测 ~14.5k），
  * 裁掉可降 TTFT；不影响模型可见的对话文本。
- * 时间戳同样不发：skill 的输入契约就是 `{ role, content }`，且 prompt 未引用
- * 消息时间（节奏信息走 `interactionProfile` 的 idleMsBefore 等更精确的字段）。
+ * 时间戳同样不发：skill 的输入契约就是 `{ role, content }`，且 prompt 未引用消息时间。
  */

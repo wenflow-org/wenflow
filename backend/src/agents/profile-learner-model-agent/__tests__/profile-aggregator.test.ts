@@ -307,19 +307,18 @@ describe('画像字段来源 profileSources', () => {
   it('只有目标对话：认知/偏好/情绪按对话字段记来源；行为基线与其派生读数仍算默认', async () => {
     mockGoalFindFirst.mockResolvedValue(
       conv({
-        cognitive_profile: { thinking_style: 'practical', metacognition_level: 'high' },
-        learning_style: { preferred_format: 'practice', theory_vs_practice: 'practice-first' },
+        cognitive_profile: { metacognition_level: 'high' },
+        learning_style: { theory_vs_practice: 'practice-first' },
         emotional_profile: { confidence_level: 'anxious' },
       })
     );
 
     const { sources } = await new ProfileAggregator().aggregateProfile('u1');
 
-    expect(sources.cognitive).toContain('thinkingStyle');
     expect(sources.cognitive).toContain('metacognitionLevel');
     expect(sources.cognitive).not.toContain('confusionPattern');
     // 对话里没给时间预算时 sessionLength 是 inferSessionLength 的兜底值，不算实测
-    expect(sources.preferences).toEqual(['preferredStyle', 'theoryVsPractice']);
+    expect(sources.preferences).toEqual(['theoryVsPractice']);
     expect(sources.emotional).toEqual(['confidenceLevel']);
     expect(sources.behavioral).toEqual([]);
     expect(sources.learning).toEqual([]);
@@ -344,7 +343,6 @@ describe('默认值合并：目标对话缺子字段时不得变成 undefined（
     const { profile } = await new ProfileAggregator().aggregateProfile('u1');
 
     // 旧实现用 spread 合并：undefined 会覆盖默认值，类型承诺非空的字段实际变成 undefined
-    expect(profile.preferences.preferredStyle).toBe('mixed');
     expect(profile.preferences.theoryVsPractice).toBe('balanced');
     expect(profile.preferences.sessionLength).toBe('medium');
     expect(profile.emotional.motivationTrigger).toBe('interest');
@@ -359,7 +357,7 @@ describe('默认值合并：目标对话缺子字段时不得变成 undefined（
     mockEvidenceFindFirst.mockResolvedValue({
       payload: JSON.stringify({
         understanding: {
-          learning_style: { preferred_format: 'visual' }, // 只给风格，theory_vs_practice 缺失
+          learning_style: { theory_vs_practice: 'practice-first' }, // 只给理论实践偏好，其余缺失
           emotional_profile: { confidence_level: 'anxious' }, // 只给自信水平
         },
       }),
@@ -368,8 +366,8 @@ describe('默认值合并：目标对话缺子字段时不得变成 undefined（
 
     const { profile } = await new ProfileAggregator().aggregateProfile('u1');
 
-    expect(profile.preferences.preferredStyle).toBe('visual');
-    expect(profile.preferences.theoryVsPractice).toBe('balanced');
+    expect(profile.preferences.theoryVsPractice).toBe('practice-first');
+    expect(profile.preferences.sessionLength).toBe('medium');
     expect(profile.emotional.confidenceLevel).toBe('anxious');
     expect(profile.emotional.motivationTrigger).toBe('interest');
   });

@@ -1571,7 +1571,7 @@ describe('LearnerDetail 画像 KV：分档词表 / 量纲 / 逐格来源（P1-8�
       },
       profile: {
         cognitive: {
-          metacognitionLevel: 'high', thinkingStyle: 'practical', confusionPattern: 'none',
+          metacognitionLevel: 'high', confusionPattern: 'none',
           priorKnowledgeStructure: 'blank', selfAssessmentAccuracy: 'accurate',
         },
         behavioral: {
@@ -1579,7 +1579,7 @@ describe('LearnerDetail 画像 KV：分档词表 / 量纲 / 逐格来源（P1-8�
           engagementLevel: 0.5, consistencyScore: 0.5,
         },
         preferences: {
-          preferredStyle: 'practice', theoryVsPractice: 'practice-first', sessionLength: 'medium',
+          theoryVsPractice: 'practice-first', sessionLength: 'medium',
           preferredDifficulty: 'medium', prefersHints: true,
         },
         emotional: {
@@ -1593,12 +1593,12 @@ describe('LearnerDetail 画像 KV：分档词表 / 量纲 / 逐格来源（P1-8�
           suggestedApproach: '采用平衡的学习方式',
         },
       },
-      /* 只有认知两项/偏好两项/情绪一项来自对话；行为基线、课程控制与派生数值仍是默认常量 */
+      /* 只有认知一项/偏好一项/情绪一项来自对话；行为基线、课程控制与派生数值仍是默认常量 */
       profileSources: {
-        cognitive: ['metacognitionLevel', 'thinkingStyle'],
+        cognitive: ['metacognitionLevel'],
         behavioral: [],
         learning: [],
-        preferences: ['preferredStyle', 'theoryVsPractice'],
+        preferences: ['theoryVsPractice'],
         emotional: ['confidenceLevel'],
         history: [],
         curriculumControls: [],

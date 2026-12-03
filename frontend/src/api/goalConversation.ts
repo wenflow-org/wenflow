@@ -1,6 +1,5 @@
 import api, { AI_REQUEST_TIMEOUT } from '@/utils/api';
 import { streamSsePost } from '@/utils/sse';
-import type { InteractionMeta } from '@/composables/useInteractionMeta';
 
 export interface GoalUnderstanding {
   surface_goal?: string;
@@ -138,8 +137,6 @@ interface GoalConversationRequestOptions {
   confirmProposal?: boolean;
   /** 前置自测作答（仅确认时携带） */
   probeAnswers?: GoalProbeAnswer[];
-  /** 前端交互特征（认知负荷量测 · 可选，缺失走 absent 路径） */
-  meta?: InteractionMeta;
   /**
    * 显式挂载资料 id 列表（资料跟路径生成走）：undefined=未声明；数组（含 []）=显式口径
    * ——路径生成只使用这些资料，[] 表示零注入。整包覆盖会话挂载列表。
@@ -163,7 +160,6 @@ export async function startGoalConversation(
     input: { text },
     contextMode: options.contextMode || 'recent',
     ...(options.materialIds !== undefined ? { materialIds: options.materialIds } : {}),
-    ...(options.meta ? { meta: options.meta } : {})
   }, { timeout: AI_REQUEST_TIMEOUT, ...(headers ? { headers } : {}) }) as GoalConversationApiResponse;
 
   return response.data;
@@ -183,7 +179,6 @@ export async function replyGoalConversation(
     // 此前只带 confirmProposal，作答会在无提示的情况下丢失，后端判分键随之缺失。
     ...(options.probeAnswers?.length ? { probeAnswers: options.probeAnswers } : {}),
     ...(options.materialIds !== undefined ? { materialIds: options.materialIds } : {}),
-    ...(options.meta ? { meta: options.meta } : {})
   }, { timeout: AI_REQUEST_TIMEOUT, ...(headers ? { headers } : {}) }) as GoalConversationApiResponse;
 
   return response.data;
@@ -230,7 +225,7 @@ export interface GoalStreamHandlers {
 async function streamGoalRequest(
   action: GoalStreamAction,
   conversationId: string | null,
-  payload: { text?: string; contextMode?: GoalConversationContextMode; confirmProposal?: boolean; probeAnswers?: GoalProbeAnswer[]; adjustments?: string; meta?: InteractionMeta; materialIds?: string[] },
+  payload: { text?: string; contextMode?: GoalConversationContextMode; confirmProposal?: boolean; probeAnswers?: GoalProbeAnswer[]; adjustments?: string; materialIds?: string[] },
   handlers: GoalStreamHandlers = {}
 ): Promise<GoalConversationEnvelope> {
   const { onDelta, onActivity, signal, idempotencyKey } = handlers;
@@ -246,7 +241,6 @@ async function streamGoalRequest(
   if (payload.probeAnswers?.length) body.probeAnswers = payload.probeAnswers;
   if (payload.materialIds !== undefined) body.materialIds = payload.materialIds;
   if (payload.adjustments !== undefined) body.adjustments = payload.adjustments;
-  if (payload.meta !== undefined) body.meta = payload.meta;
 
   return new Promise<GoalConversationEnvelope>((resolve, reject) => {
     let envelope: GoalConversationEnvelope | null = null;
@@ -326,7 +320,6 @@ export async function streamStartGoalConversation(
   return streamGoalRequest('start', null, {
     text,
     contextMode: options.contextMode,
-    meta: options.meta,
     materialIds: options.materialIds
   }, handlers);
 }
@@ -342,7 +335,6 @@ export async function streamReplyGoalConversation(
     contextMode: options.contextMode,
     confirmProposal: options.confirmProposal,
     probeAnswers: options.probeAnswers,
-    meta: options.meta,
     materialIds: options.materialIds
   }, handlers);
 }

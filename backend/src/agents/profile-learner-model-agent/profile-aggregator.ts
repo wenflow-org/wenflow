@@ -23,9 +23,7 @@ import {
   ProfileAggregationResult,
   ProfileFieldSources,
   MetacognitionLevel,
-  ThinkingStyle,
   ConfusionPattern,
-  PreferredStyle,
   TheoryVsPractice,
   SessionLength,
   MotivationTrigger,
@@ -265,13 +263,11 @@ export class ProfileAggregator {
       return {
         cognitive: {
           metacognitionLevel: understanding.cognitive_profile?.metacognition_level as MetacognitionLevel,
-          thinkingStyle: understanding.cognitive_profile?.thinking_style as ThinkingStyle,
           confusionPattern: understanding.cognitive_profile?.confusion_pattern as ConfusionPattern,
           priorKnowledgeStructure: understanding.cognitive_profile?.prior_knowledge_structure as CognitiveProfile['priorKnowledgeStructure'],
           selfAssessmentAccuracy: understanding.cognitive_profile?.self_assessment_accuracy as CognitiveProfile['selfAssessmentAccuracy']
         },
         preferences: {
-          preferredStyle: understanding.learning_style?.preferred_format as PreferredStyle,
           theoryVsPractice: understanding.learning_style?.theory_vs_practice as TheoryVsPractice,
           sessionLength: this.inferSessionLength(
             understanding.available_resources?.time_budget
@@ -500,9 +496,9 @@ export class ProfileAggregator {
   }
   
   /* 2026-11-09 画像链路核查：这两个合并原先用对象 spread，而 fetchGoalConversationData 返回的对象
-     **显式带有值为 undefined 的键**（例如目标对话没填 learning_style 时的 preferredStyle）。
+     **显式带有值为 undefined 的键**（例如目标对话没填 learning_style 时的 theoryVsPractice）。
      spread 会把 undefined 一起展开、覆盖 DEFAULT_*，于是类型承诺非空的字段实际变成 undefined，
-     下游 `preferences.preferredStyle === 'visual'` 之类的判断会静默落到兜底分支。
+     下游 `preferences.theoryVsPractice === 'practice-first'` 之类的判断会静默落到兜底分支。
      改为与 mergeCognitive 相同的逐键判空口径：undefined / null / '' 一律保留默认值。 */
   private mergePreferences(
     data: Partial<LearningPreferences> | undefined,
@@ -595,12 +591,6 @@ export class ProfileAggregator {
   private suggestApproach(profile: Partial<LearnerModelProfile>): string {
     const parts: string[] = [];
     
-    if (profile.cognitive?.thinkingStyle === 'visual') {
-      parts.push('多使用图表和可视化示例');
-    }
-    if (profile.cognitive?.thinkingStyle === 'practical') {
-      parts.push('优先动手实践，理论后置');
-    }
     if (profile.preferences?.theoryVsPractice === 'practice-first') {
       parts.push('采用"先练后讲"模式');
     }
@@ -653,8 +643,6 @@ export class ProfileAggregator {
     // 的学员仍收到按默认偏好拼出的断言。
     const has = (list: readonly string[], key: string) => list.includes(key);
     const hasConfusionPattern = has(profile.observed.cognitive, 'confusionPattern');
-    const hasThinkingStyle = has(profile.observed.cognitive, 'thinkingStyle');
-    const hasPreferredStyle = has(profile.observed.preferences, 'preferredStyle');
     const hasTheoryVsPractice = has(profile.observed.preferences, 'theoryVsPractice');
     const hasSessionLength = has(profile.observed.preferences, 'sessionLength');
     const hasConfidenceLevel = has(profile.observed.emotional, 'confidenceLevel');
@@ -689,13 +677,7 @@ export class ProfileAggregator {
       ? `学习者当前自述水平为 ${levelZh(goal.currentLevel)}，需要持续对比真实任务表现修正难度。`
       : '';
 
-    const contentReceptionPattern = !(hasPreferredStyle || hasThinkingStyle)
-      ? ''
-      : profile.preferences.preferredStyle === 'practice'
-        ? '边学边做更容易进入状态，纯讲解不宜过长。'
-        : profile.cognitive.thinkingStyle === 'visual'
-          ? '更容易通过可视化示例和结构图进入理解。'
-          : '先建立概念，再配合例子验证，整体更稳。';
+    const contentReceptionPattern = '';
     const practicePreferenceNote = !hasTheoryVsPractice
       ? ''
       : profile.preferences.theoryVsPractice === 'practice-first'
@@ -862,8 +844,7 @@ export class ProfileAggregator {
       count++;
     }
     
-    if (profile.cognitive.metacognitionLevel !== 'medium' || 
-        profile.cognitive.thinkingStyle !== 'mixed') {
+    if (profile.cognitive.metacognitionLevel !== 'medium') {
       score += 0.5;
       count++;
     }

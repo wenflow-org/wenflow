@@ -71,7 +71,7 @@ jest.mock('../TeachingContextBuilder', () => ({
     // 本用例只关心 reply 的守卫链路，画像内容取中性值。
     learnerProjection: {
       stableProfile: {
-        thinkingStyle: '分析型', preferredStyle: '对话', theoryVsPractice: '偏实践',
+        theoryVsPractice: '偏实践',
         sessionLength: '20-30 分钟', confidenceLevel: '中等',
       },
       liveState: { lss: 5, ktl: 5, lf: 5, lsb: 5, recentTrend: 'stable', recommendedPacing: 'standard', fatigueRisk: 'low' },

@@ -244,9 +244,9 @@
 
 - **材料通道（channels）**：`path`、`task`
 - **输入声明**：
-  - `cognitiveCore`（`object`；来源 `skill:path-planning.cognitiveCore`）：认知核心（coreConcepts + cognitiveDomain）
+  - `cognitiveCore`（`object`；来源 `skill:path-planning.cognitiveCore`）：认知核心（coreConcepts + cognitiveDomain + domainAnchors 学科锚点）
   - `milestones`（`object[]`；来源 `skill:path-planning.milestones`）：里程碑骨架（title/coreConcept/description/goal）
-  - `subtasks`（`object[]`；来源 `sandbox:path.subtasks`）：阶段子任务列表（taskKey/title/type/linkedConcept/knowledgeType/cognitiveLevel）。 taskKey 是该任务的**稳定键**（形如 task-1-0），只用于把 KC 链接对回任务，不参与语义判断。
+  - `subtasks`（`object[]`；来源 `sandbox:path.subtasks`）：阶段子任务列表（taskKey/title/type/linkedConcept/knowledgeType/cognitiveLevel/description/acceptanceHint）。 taskKey 是该任务的**稳定键**（形如 task-1-0），只用于把 KC 链接对回任务，不参与语义判断；description/acceptanceHint 提供具体学科实体与实验/流派上下文。
   - `prerequisiteTree`（`object?`；来源 `sandbox:path.prerequisiteTree`）：RPKT 前提知识缺口链（可选，用于校验 KC 依赖是否覆盖已知缺口）
 
 ### 我写什么
@@ -260,7 +260,7 @@
 
 ### 我的边界
 
-- KC 命名必须是动词+可观测对象，不超过 12 字；不得含并列动作连接（并/且/还/同时）或引号包裹的规则原文/口诀（「区分/对比/辨别/比较 A 与 B」作为整体能力时允许保留单个「与」字）
+- KC 命名必须包含具体学科锚点（实体/理论/实验/流派真名）+ 可观测判断，不超过 16 字；不得输出纯方法论空壳，不得含并列动作连接（并/且/还/同时）或引号包裹的规则原文/口诀（「区分/对比/辨别/比较 A 与 B」作为整体能力时允许保留单个「与」字）
 - taxonomy 必须是 factual|conceptual|procedural|metacognitive 之一
 - 严格输出单个 JSON 对象（conceptKcs 与 taskKcLinks 字段名逐字一致），禁止代码块围栏、前言结语或任何解释文字
 
@@ -287,7 +287,6 @@
   - `classroomEventContext`（`object`；来源 `sandbox:teaching.classroomEventContext`）：近期课堂事件（recentEvents 最近 5 条；如 session-resumed 断线恢复），平台由 classroomEventHistory 派生
   - `controls`（`object`；来源 `sandbox:teaching.controls.teachingControlContext`）：教学控制上下文（priority/allow* 标志）+ 回合模式
   - `scenario`（`object`；来源 `sandbox:teaching.scenario`）：任务与路径上下文（taskProfile/cognitiveFrame/pathProgress 等，编排层组装）
-  - `interactionProfile`（`object`；来源 `sandbox:teaching.interactionProfile`）：本轮学生输入的前端交互特征情报（**交互困难/迟滞线索，不是认知负荷量测**）：current（本轮统计值）+ history（近 6 条消息含 timestamps 的特征对比）。 字段含义：draftMs 输入总时长、idleMsBefore 上条回复到首次输入的间隔、lastIdleMs 输入中最大停顿、editingCount 编辑次数、 deleteCount 回退字符数、charsPerSentence 每句平均字符数。缺失字段/whole profile 为 absent（旧客户端/虚拟学习者）， 仅作为辅助情报，与 messages 同权、低于 classroomContext 的语义真相优先级；该字段不得等同于认知负荷或心理测量，响应时与负荷关系非单调，只能作「可能需要放慢/确认」的线索。
 
 ### 我写什么
 

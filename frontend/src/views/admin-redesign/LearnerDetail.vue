@@ -3089,7 +3089,6 @@ function kvRows(
 const cognitiveRows = computed(() =>
   kvRows((profile.value?.cognitive || null) as Record<string, unknown> | null, {
     metacognitionLevel: '元认知水平',
-    thinkingStyle: '思维风格',
     confusionPattern: '困惑模式',
     priorKnowledgeStructure: '先备知识结构',
     selfAssessmentAccuracy: '自评准确度'
@@ -3098,7 +3097,6 @@ const cognitiveRows = computed(() =>
 
 const preferenceRows = computed(() => [
   ...kvRows((profile.value?.preferences || null) as Record<string, unknown> | null, {
-    preferredStyle: '偏好风格',
     theoryVsPractice: '理论 vs 实践',
     sessionLength: '单次时长',
     preferredDifficulty: '难度偏好',

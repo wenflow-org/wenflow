@@ -7,7 +7,7 @@ function heavySnapshot() {
     snapshotVersion: 'learner-snapshot-v1',
     scope: { userId: 'u1', mode: 'path' },
     freshness: { generatedAt: '2026-09-12T00:00:00.000Z', confidence: 0.8, basedOn: {} },
-    profile: { userId: 'u1', cognitive: { thinkingStyle: 'logical' }, preferences: {}, emotional: {} },
+    profile: { userId: 'u1', cognitive: { metacognitionLevel: 'high' }, preferences: {}, emotional: {} },
     dynamicState: { metrics: { lss: 4, ktl: 5, lf: 3, lsb: 1 }, recentTrend: 'stable', fatigueRisk: 'low', recommendedPacing: 'moderate' },
     learningControlState: { paceMode: 'steady' },
     replanSignal: { shouldSuggest: false, recommendation: 'keep' },

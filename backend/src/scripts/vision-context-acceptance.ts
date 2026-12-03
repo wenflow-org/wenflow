@@ -81,8 +81,6 @@ async function runTeacherArm(withImage: boolean): Promise<ArmResult> {
     messages: compressed.messages,
     learner: {
       stableProfile: {
-        thinkingStyle: '实例驱动',
-        preferredStyle: '先看例子再总结',
         theoryVsPractice: '实践优先',
         sessionLength: '40 分钟',
         confidenceLevel: '中等',

@@ -202,16 +202,6 @@ export interface TeachingScenarioContext {
     }>;
   } | null;
   /**
-   * 交互特征情报（认知负荷量测 · 前端情报层）：
-   * 本轮学生输入的打字节奏统计 + 近 5 轮学生消息特征对比，缺失字段为 undefined（absent）。
-   * 仅供 LLM 结合文本语义判断 loadBand，不参与任何规则计算。
-   */
-  interactionProfile: {
-    current: InteractionMetaRecord | null;
-    history: InteractionHistoryEntry[];
-    absent: boolean;
-  } | null;
-  /**
    * 学习表现预测（任务前，profile-learning-predict 产出 + 校准实证可靠性）。
    * 超时/失败/低样本时为 null——教学照常，不得因预测缺失改变行为。
    */

@@ -238,10 +238,9 @@ export function partitionTurnImages(messages: TeachingTurnInput['messages']): Pa
 const CONDITIONAL_RULES = splitConditionalRules(TEACHING_TURN_PROMPT).rules;
 
 function buildPromptInput(input: TeachingTurnInput) {
-  // KV 前缀缓存友好化：scenario 内动态子键（contextCompression/interactionProfile）挪到尾部，
+  // KV 前缀缓存友好化：scenario 内动态子键（contextCompression 等）挪到尾部，
   // 稳定主体（任务/路径/策略上下文）保持前置，最大化 user 内前缀命中
   const {
-    interactionProfile: scenarioInteractionProfile,
     contextCompression: scenarioCompression,
     // 载荷审计（2026-09-25）：这些子键是 scenario 里的逐回合变化项（其余整课恒定），
     // 留在 scenario 体内会把稳定主体打断 → 提取到载荷尾部（见 buildTeachingTurnMessages 的分流注释）。
@@ -288,7 +287,7 @@ function buildPromptInput(input: TeachingTurnInput) {
     : {};
 
   // 试飞改造（默认启用；PAYLOAD_STABLE_PREFIX=0 回退旧序）：
-  // 真实遥测显示 scenario 每回合必变（因子键 interactionProfile/contextCompression 逐回合变化）。
+  // 真实遥测显示 scenario 每回合必变（因子键 contextCompression 等逐回合变化）。
   // 稳定前缀版：scenario(洁) → learner 前置，其余逐回合变化的键全部后置。
   // 2026-11-08 载荷审计（全 skill 缓存调查）：删掉零引用键 promptDirectives——它是
   // scenario.teachingStrategyGuidance 的散文重述 + taskProfile/currentTaskContext 的锚点重述，
@@ -318,7 +317,6 @@ function buildPromptInput(input: TeachingTurnInput) {
       ...(scenarioCheckpointHistory ? { checkpointHistory: scenarioCheckpointHistory } : {}),
       ...(scenarioBehavioralProfile ? { behavioralProfile: scenarioBehavioralProfile } : {}),
       ...(scenarioPriorMisconceptions ? { priorMisconceptions: scenarioPriorMisconceptions } : {}),
-      interactionProfile: scenarioInteractionProfile ?? null,
       ...(scenarioCompression ? { contextCompression: scenarioCompression } : {}),
       latestLearnerMessage,
       ...(input._analysisStage ? { analysisStage: input._analysisStage } : {}),
@@ -347,7 +345,6 @@ function buildPromptInput(input: TeachingTurnInput) {
     scenario: {
       ...stableScenario,
       ...(scenarioCompression ? { contextCompression: scenarioCompression } : {}),
-      interactionProfile: scenarioInteractionProfile,
       ...(scenarioMemoryWarmup ? { memoryWarmup: scenarioMemoryWarmup } : {}),
       ...(scenarioBranchState ? { branchState: scenarioBranchState } : {}),
       ...(scenarioBranchDirective ? { branchDirective: scenarioBranchDirective } : {}),
@@ -360,7 +357,6 @@ function buildPromptInput(input: TeachingTurnInput) {
     controls: input.controls,
     classroomContext: input.classroomContext,
     classroomEventContext: input.classroomEventContext,
-    interactionProfile: scenarioInteractionProfile ?? null,
     // 对话历史外移为真 message（见 buildTeachingTurnMessages），载荷不再重复携带
     latestLearnerMessage,
     // 双引擎试点：第一段（推理模型）产出的 analysis 作为第二段的既定认知判定

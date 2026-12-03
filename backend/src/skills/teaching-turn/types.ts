@@ -291,17 +291,6 @@ export interface TeachingTurnInput {
       successRate?: number | null;
       relearnSuggestions?: Array<{ conceptKey?: string; label?: string; consecutiveAgain?: number; reason?: string }>;
     } | null;
-    /** 前端交互特征情报（认知负荷量测）：本轮统计 + 近轮对比，仅供判断 loadBand */
-    interactionProfile?: {
-      current?: Record<string, number> | null;
-      history?: Array<{
-        role: string;
-        timestamp: string;
-        meta?: Record<string, number> | null;
-        textLength: number;
-      }>;
-      absent?: boolean;
-    } | null;
     /** 学习表现预测（任务前 profile-learning-predict 产出）：参考信号，非命令；可靠性双轨口径见 teaching-turn.yaml */
     learnerPrediction?: {
       stallRisk: number;
