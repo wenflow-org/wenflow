@@ -597,91 +597,103 @@
           <span class="mk-card__meta" :title="conceptScopeTitle">{{ sigHeadMeta }} · {{ conceptScopeMeta }}</span>
         </div>
         <div class="ld-sigbody">
-          <div class="ld-sig-sec">
-            <h4 class="ld-sig-sec__h" :title="SIG_TIER_NOTE">概念信号<MkHint :text="SIG_TIER_NOTE" label="概念信号" /></h4>
-            <!-- 2026-11-11 走查 P1：原三列栅格把「已掌握 0 / 记忆偏弱 0」撑成两条空列，
-                 12 枚「进行中」药丸挤在中间列。改为按状态分组：正在发生的「进行中」独占一行、
-                 其余有内容的状态等宽并排；0 状态收成一枚紧凑读数（保留 0，不再占整列空位）。 -->
-            <div class="ld-sig-tiers">
-              <div
-                v-for="t in signalTierRowsVisible"
+          <!-- 概念与证据轻表格（2026-12-03 用户走查）：一张表回答「谁弱、掌握多少、几条证据」，
+               不再用四色胶囊墙占掉首屏；证据数可点，直接筛下方时间线。 -->
+          <div v-if="conceptEvidenceRows.length" class="ld-ce">
+            <div class="ld-ce__head">
+              <span class="ld-ce__title" :title="SIG_TIER_NOTE">概念与证据</span>
+              <span class="ld-ce__note">按风险排序 · 点证据条数筛时间线</span>
+            </div>
+            <table class="mk-table mk-table--dense ld-ce__table">
+              <thead>
+                <tr>
+                  <th scope="col">概念</th>
+                  <th scope="col">状态</th>
+                  <th scope="col" class="mk-num">掌握度</th>
+                  <th scope="col" class="mk-num">证据</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="c in conceptRowsVisible" :key="c.label">
+                  <td><strong :title="c.label">{{ c.label }}</strong></td>
+                  <td>
+                    <span class="ld-cstatus" :class="conceptStatusCls(c.statusKey)">{{ c.statusLabel }}</span>
+                  </td>
+                  <td class="mk-num" :title="masteryTitle(c)">
+                    <span v-if="c.masteryPct === null" class="mk-na">—</span>
+                    <span v-else>{{ c.masteryPct }}%</span>
+                  </td>
+                  <td class="mk-num">
+                    <button
+                      v-if="c.count > 0"
+                      type="button"
+                      class="mk-link ld-ce__ev"
+                      :title="evidenceDensityTooltip(c.label, c.count)"
+                      @click="filterEvidenceByConcept(c.label)"
+                    >{{ c.count }} 条 →</button>
+                    <span v-else class="mk-na">{{ '0 条' }}</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <button
+              v-if="conceptEvidenceRows.length > CONCEPT_ROW_PREVIEW"
+              type="button"
+              class="mk-link ld-ce__more"
+              @click="conceptRowsExpanded = !conceptRowsExpanded"
+            >{{ conceptRowsExpanded ? '收起' : `展开全部 ${conceptEvidenceRows.length} 个概念` }}</button>
+          </div>
+
+          <!-- 单列 Tab（2026-12-03）：三列窄栏平铺 → 一次只看一组，默认按排查优先级落位。 -->
+          <div v-if="foundations.reusable.length || foundations.blocked.length || recurringConfusions.length" class="ld-sig-block">
+            <div class="mk-seg ld-sig-tabs" role="tablist" aria-label="教学基础与反复出现" @keydown="onSigTabKeydown">
+              <button
+                v-for="t in sigTabItems"
                 :key="t.key"
-                class="ld-sig-tier"
-                :class="{ 'ld-sig-tier--wide': t.key === 'struggling' && t.n > 0 }"
-              >
-                <button
-                  type="button"
-                  class="ld-sig-tier__head"
-                  :class="{ 'is-active': densityFilter?.tier === t.key && !densityFilter?.label }"
-                  :aria-pressed="densityFilter?.tier === t.key && !densityFilter?.label"
-                  :title="`只看「${t.label}」档的概念证据密度`"
-                  @click="setDensityFilter(t.key)"
-                >
-                  <i class="ld-sig-tier__dot" :class="`is-${t.key}`" aria-hidden="true"></i>
-                  <strong>{{ t.label }} {{ t.n }}</strong>
-                </button>
-                <span v-if="t.names.length" class="ld-sig-tier__names">
-                  <button
-                    v-for="n in t.names"
-                    :key="n"
-                    type="button"
-                    class="ld-sig-chip mk-badge"
-                    :class="[tierPillCls(t.key), { 'ld-sig-chip--on': densityFilter?.label === n }]"
-                    :aria-pressed="densityFilter?.label === n"
-                    :title="`${n}\n只看该概念的证据密度`"
-                    @click="setDensityFilter(t.key, n)"
-                  >{{ n }}</button>
+                type="button"
+                role="tab"
+                class="mk-seg__item"
+                :class="{ 'mk-seg__item--active': activeSigTab === t.key }"
+                :aria-selected="activeSigTab === t.key"
+                :tabindex="activeSigTab === t.key ? 0 : -1"
+                @click="selectSigTab(t.key)"
+              >{{ t.label }} ({{ t.count }})</button>
+            </div>
+            <ul
+              v-if="activeSigTab === 'confusion'"
+              class="ld-fnd ld-fnd--rc ld-sig-list"
+              :class="{ 'ld-sig-list--expanded': sigTabExpanded }"
+            >
+              <li v-for="rc in sigTabSlice(recurringConfusions)" :key="rc.label" class="ld-fnd__item ld-fnd__item--warn">
+                <span class="ld-rc__main">
+                  <strong class="ld-rc__label">{{ rc.label }}</strong>
+                  <span class="ld-rc__pattern">{{ rc.pattern }}</span>
                 </span>
-              </div>
-            </div>
-            <p v-if="signalTierFoot" class="ld-sig-sec__foot">{{ signalTierFoot }}</p>
+                <em class="ld-rc__count">{{ rc.count }} 次</em>
+              </li>
+            </ul>
+            <ul
+              v-else
+              class="ld-fnd ld-sig-list"
+              :class="{ 'ld-sig-list--expanded': sigTabExpanded }"
+            >
+              <li
+                v-for="c in sigTabSlice(activeSigList)"
+                :key="c"
+                class="ld-fnd__item"
+                :class="activeSigTab === 'blocked' ? 'ld-fnd__item--bad' : 'ld-fnd__item--ok'"
+              >{{ c }}</li>
+            </ul>
+            <p v-if="activeSigCount === 0" class="ld-sig-empty ld-sig-empty--inline">该分组暂无记录</p>
+            <button
+              v-if="activeSigCount > SIG_COL_PREVIEW"
+              type="button"
+              class="mk-link ld-sig-list__more"
+              @click="toggleSigTab"
+            >{{ sigTabExpanded ? '收起' : `展开全部 ${activeSigCount} 条` }}</button>
           </div>
-          <!-- 三列诊断：全 0 时折成一行浅灰空态；有数据时每列默认只露 5 条，避免长句墙。 -->
-          <div v-if="foundations.reusable.length || foundations.blocked.length || recurringConfusions.length" class="ld-sig-cols">
-            <div v-if="foundations.reusable.length" class="ld-sig-col">
-              <span class="ld-concept-label ld-concept-label--ok">可复用基础 {{ foundations.reusable.length }}</span>
-              <ul class="ld-fnd ld-sig-col__list" :class="{ 'ld-sig-col__list--expanded': sigColExpanded.reusable }">
-                <li v-for="c in sigColSlice(foundations.reusable, 'reusable')" :key="c" class="ld-fnd__item ld-fnd__item--ok">{{ c }}</li>
-              </ul>
-              <button
-                v-if="foundations.reusable.length > SIG_COL_PREVIEW"
-                type="button"
-                class="mk-link ld-sig-col__more"
-                @click="toggleSigCol('reusable')"
-              >{{ sigColExpanded.reusable ? '收起' : `展开全部 ${foundations.reusable.length} 条` }}</button>
-            </div>
-            <div v-if="foundations.blocked.length" class="ld-sig-col">
-              <span class="ld-concept-label ld-concept-label--bad">被阻塞基础 {{ foundations.blocked.length }}</span>
-              <ul class="ld-fnd ld-sig-col__list" :class="{ 'ld-sig-col__list--expanded': sigColExpanded.blocked }">
-                <li v-for="c in sigColSlice(foundations.blocked, 'blocked')" :key="c" class="ld-fnd__item ld-fnd__item--bad">{{ c }}</li>
-              </ul>
-              <button
-                v-if="foundations.blocked.length > SIG_COL_PREVIEW"
-                type="button"
-                class="mk-link ld-sig-col__more"
-                @click="toggleSigCol('blocked')"
-              >{{ sigColExpanded.blocked ? '收起' : `展开全部 ${foundations.blocked.length} 条` }}</button>
-            </div>
-            <div v-if="recurringConfusions.length" class="ld-sig-col">
-              <span class="ld-concept-label">反复困惑 {{ recurringConfusions.length }}</span>
-              <ul class="ld-fnd ld-fnd--rc ld-sig-col__list" :class="{ 'ld-sig-col__list--expanded': sigColExpanded.confusion }">
-                <li v-for="rc in sigColSlice(recurringConfusions, 'confusion')" :key="rc.label" class="ld-fnd__item ld-fnd__item--warn">
-                  <span class="ld-rc__main">
-                    <strong class="ld-rc__label">{{ rc.label }}</strong>
-                    <span class="ld-rc__pattern">{{ rc.pattern }}</span>
-                  </span>
-                  <em class="ld-rc__count">{{ rc.count }} 次</em>
-                </li>
-              </ul>
-              <button
-                v-if="recurringConfusions.length > SIG_COL_PREVIEW"
-                type="button"
-                class="mk-link ld-sig-col__more"
-                @click="toggleSigCol('confusion')"
-              >{{ sigColExpanded.confusion ? '收起' : `展开全部 ${recurringConfusions.length} 条` }}</button>
-            </div>
-          </div>
-          <p v-else class="ld-sig-empty">暂无可复用基础、被阻塞基础或反复困惑记录</p>
+          <p v-if="signalTierFoot" class="ld-sig-sec__foot">{{ signalTierFoot }}</p>
+          <p v-else-if="!conceptEvidenceRows.length && !foundations.reusable.length && !foundations.blocked.length && !recurringConfusions.length" class="ld-sig-empty">暂无可复用基础、被驳基础或反复出现记录</p>
         </div>
       </section>
 
@@ -763,9 +775,22 @@
       </div>
       <div class="ld-ev-grid">
         <!-- 左栏：证据时间线（主内容） -->
-        <section class="mk-card ld-ev-main">
+        <section ref="evidenceMainEl" class="mk-card ld-ev-main">
           <div class="mk-card__head">
             <h3 class="mk-card__title">证据时间线</h3>
+            <!-- 概念筛选（2026-12-03）：与上方概念表的「N 条 →」同一状态；选项带掌握度与条数，
+                 选中后只留与该概念关联的事件，不再让右侧密度表成为断链孤岛。 -->
+            <div class="mk-card__head-right ld-ev-tools">
+              <MkSelect
+                v-model="evidenceConcept"
+                :options="evidenceConceptOptions"
+                size="sm"
+                borderless
+                placeholder="按概念筛选"
+                aria-label="按概念筛选证据时间线"
+              />
+              <button v-if="evidenceConcept" type="button" class="mk-link" @click="clearEvidenceConcept">清除</button>
+            </div>
             <!-- 教学域 items 接口侧 limit=20，learner_evidence 域事件全量并入（见 loadDetail 合并处）
                  ——渲染条数=响应条数，口径写「教学域仅近 20 条」防「共 N 条」误读（2026-10-11 走查修正：
                  域合并后「仅最近 20 条」已失实） -->
@@ -803,8 +828,10 @@
               class="mk-section__conclusion"
               :title="EVIDENCE_CONCLUSION_TITLE"
             >
-              学习事件 {{ evidence.length }} 条（教学 + 目标 / 路径），其中
-              {{ evidence.filter((e) => evidenceLowConfidence(e.score) && !isDomainEvidence(e.title)).length }} 条置信度低于 50%。<MkHint :text="EVIDENCE_CONCLUSION_TITLE" label="学习事件" />
+              <template v-if="evidenceConcept">概念「{{ evidenceConcept }}」关联 {{ evidenceFiltered.length }} / {{ evidence.length }} 条</template>
+              <template v-else>学习事件 {{ evidence.length }} 条（教学 + 目标 / 路径）</template>
+              ，其中
+              {{ evidenceFiltered.filter((e) => evidenceLowConfidence(e.score) && !isDomainEvidence(e.title)).length }} 条置信度低于 50%。<MkHint :text="EVIDENCE_CONCLUSION_TITLE" label="学习事件" />
             </p>
             <div class="ld-ev-scroll">
               <!-- 明细常驻（2026-10-11 用户走查「折叠干嘛」）：监控窗改内滚后折叠失去职责——
@@ -812,14 +839,14 @@
                    P2：带 sessionId 的行可点下钻只读预览（与教学会话 pane 同一抽屉，可再展开全屏监控）
                    2026-10-31 外部评审 P2-6：校准明细块与事件列表之间原无小标题，校准块只有一两条时
                    下方首行读成「孤立悬空行」——列表补小节标题（同 ld-calib__head 层级）。 -->
-              <div v-if="evidence.length" class="ld-ev-details">
+              <div v-if="evidenceFiltered.length" class="ld-ev-details">
                 <span
                   class="ld-calib__head ld-ev-listhead"
                   :title="EVIDENCE_LIST_TITLE"
-                >事件时间线 · 最近 {{ evidence.length }} 条<MkHint :text="EVIDENCE_LIST_TITLE" label="事件时间线" /></span>
+                >事件时间线 · 最近 {{ evidenceFiltered.length }} 条<MkHint :text="EVIDENCE_LIST_TITLE" label="事件时间线" /></span>
                 <div class="ld-evidence">
                 <div
-                  v-for="(e, i) in evidence"
+                  v-for="(e, i) in evidenceFiltered"
                   :key="i"
                   class="ld-ev"
                   :class="{ 'ld-ev--link': !!e.sessionId }"
@@ -874,6 +901,10 @@
                 </div>
               </div>
               </div>
+              <p v-else-if="evidence.length" class="ld-none ld-ev-filterempty">
+                没有与「{{ evidenceConcept }}」关联的证据
+                <button type="button" class="mk-link" @click="clearEvidenceConcept">查看全部事件</button>
+              </p>
               <p v-else class="ld-none">
                 {{ '暂无证据记录' }}
               </p>
@@ -915,70 +946,6 @@
               </p>
             </div>
           </template>
-        </section>
-        <!-- 概念证据密度：概念名 + 证据条 + 计数；有证据置顶、无证据折叠 -->
-        <section v-if="conceptStats.length" class="mk-card ld-ev-density">
-          <div class="mk-card__head">
-            <h3 class="mk-card__title">概念证据密度</h3>
-            <MkHint :text="MASTERY_TOOLTIP" label="概念证据密度" />
-            <!-- 2026-10-23 用户「这文案为什么还在」：条长/颜色的读法由图本身与行尾「N 条」表达，卡头不再写图例 -->
-            <!-- 2026-11-11 P2：概念信号档位/概念 pill 点选后就地筛选本表，工具行给出当前筛选与清除入口 -->
-          </div>
-          <!-- 2026-11-11 第二轮：16 个概念只能逐行扫。补一条独立工具行（纯客户端按名过滤），
-               不塞进卡头右组——右组搜索框有 200px 下限，半宽卡（证据页右栏）会被裁切。 -->
-          <div class="ld-density__tools">
-            <MkFilterSearch
-              v-model="conceptSearch"
-              class="ld-density__search"
-              placeholder="按概念名过滤"
-              aria-label="按概念名过滤概念证据密度"
-            />
-            <span v-if="densityFilter || conceptSearch.trim()" class="mk-card__meta ld-density__filter">
-              <template v-if="densityFilter">筛选：{{ densityFilterText }} · </template>{{ conceptStatsFiltered.length }}/{{ conceptStats.length }} 条
-              <button type="button" class="mk-link" @click="clearConceptFilters">清除筛选</button>
-            </span>
-          </div>
-          <!-- 2026-11-09 压缩：由「上文字 + 下粗进度条」双行改为单行——左侧概念名（约 60%），
-               右侧细进度条与条数（约 40%），固定行高 28px，卡片高度减半。 -->
-          <!-- 2026-11-11 用户「这个地方设计不对 UI」：原先是「名字 60% + 右侧 40% 自由排」，
-               掌握胶囊只在有值时出现 → 每行的条形起点都不一样、条长不可比；且「掌握 65%」
-               与「暂无」并排，读起来自相矛盾。改为固定列宽的小表：概念 / 掌握 / 证据（条），
-               掌握列无值显示「—」，证据列固定「条 + 计数」，所有行共用同一基线。 -->
-          <div class="ld-density__scroll">
-            <div class="ld-bars ld-bars--dense">
-              <div class="ld-bar ld-bar--head" aria-hidden="true">
-                <div class="ld-bar__head">
-                  <span class="ld-bar__col">概念</span>
-                  <span class="ld-bar__col ld-bar__col--num">掌握</span>
-                  <span class="ld-bar__col ld-bar__col--num">证据（条）</span>
-                </div>
-              </div>
-              <div v-for="c in conceptStatsFiltered" :key="c.label" class="ld-bar" :class="{ 'ld-bar--empty': c.count === 0 }">
-                <div class="ld-bar__head">
-                  <strong :title="`${c.label}\n${evidenceDensityTooltip(c.label, c.count)}`">{{ c.label }}</strong>
-                  <span
-                    class="ld-bar__mastery"
-                    :class="{ 'ld-bar__mastery--none': c.masteryPct === null }"
-                    :title="masteryTitle(c)"
-                  >{{ c.masteryPct === null ? '—' : `${c.masteryPct}%` }}</span>
-                  <span class="ld-bar__evidence">
-                    <span class="mk-minibar ld-bar__track" :title="evidenceDensityTooltip(c.label, c.count)">
-                      <!-- 2026-12-01：证据条数与掌握度是两条轴；这里固定中性灰蓝，
-                           避免「掌握 —」的行也挂一条看起来像掌握度的实心绿条。 -->
-                      <i class="mk-minibar__fill ld-bar__fill--evidence" :style="{ width: c.width + '%' }"></i>
-                    </span>
-                    <span class="ld-bar__ev" :class="{ 'ld-bar__ev--zero': c.count === 0 }" :title="evidenceDensityTooltip(c.label, c.count)">
-                      {{ c.count }}
-                    </span>
-                  </span>
-                </div>
-              </div>
-            </div>
-            <p v-if="!conceptStatsFiltered.length" class="ld-none ld-density__empty">
-              {{ conceptSearch.trim() ? `没有名称包含「${conceptSearch.trim()}」的概念` : '该筛选下暂无概念证据' }}
-              <button v-if="densityFilter || conceptSearch.trim()" type="button" class="mk-link" @click="clearConceptFilters">清除筛选</button>
-            </p>
-          </div>
         </section>
       </div>
 
@@ -1337,7 +1304,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Inbox } from 'lucide-vue-next'
 import { subPage, openSubPage, setSubPageLabel } from './store'
@@ -1381,6 +1348,7 @@ import { toast } from '@/utils/toast'
 import type { EChartsCoreOption } from 'echarts/core'
 import MkChart from '@/components/mk/MkChart.vue'
 import MkSelect from '@/components/mk/MkSelect.vue'
+import { onTabRowKeydown } from '@/utils/rovingTablist'
 import MkGraphExplorer from '@/components/mk/MkGraphExplorer.vue'
 import type { MkGraphConceptFacts } from '@/components/mk/MkGraph.vue'
 import type { MkGraphNode, MkGraphEdge } from '@/components/mk/MkGraph.vue'
@@ -1393,7 +1361,6 @@ import MemoryReview from './MemoryReview.vue'
 import MkHint from './MkHint.vue'
 import MkRowList from '@/components/mk/MkRowList.vue'
 import MkRow from '@/components/mk/MkRow.vue'
-import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import { copyText } from '@/utils/clipboard'
 import LearnerSessionPreviewDrawer from './LearnerSessionPreviewDrawer.vue'
 import { useIsDark } from '@/composables/useIsDark'
@@ -3458,7 +3425,7 @@ const signalTiers = computed<Record<'mastered' | 'struggling' | 'fragile', strin
  *  2026-11-29 跨 Tab 口径统一：原先四档由后端 globalSignals 三组（非穷尽、55% 卡点线）反推，
  *  台账里 0.79 / 0.70 / 0.62 的三颗概念全被归进「待学习」，而图谱同一批节点按 80% 线显示
  *  「已掌握」或「进行中」，概览结论又是第三套「待巩固」。现在统一从 conceptBars 的 band 计数，
- *  概览结论、本卡四档、证据密度、图谱节点四处同档；图谱多出的未教学概念由卡头单独披露。
+ *  概览结论、本卡四档、概念与证据表、图谱节点四处同档；图谱多出的未教学概念由卡头单独披露。
  *
  *  清单外标签仍单独列 `outside`，不静默丢掉。 */
 const signalTierRows = computed(() => {
@@ -3480,19 +3447,44 @@ const signalTierRows = computed(() => {
     { key: 'outside', label: '不在概念清单', n: outside.length, names: outside }
   ]
 })
-/** 2026-12-01：0 档不再占列（此前「进行中 0 · 记忆偏弱 0 · 不在清单 0」三颗胶囊常驻）；
- *  只展示当前有概念的三档，全 0 时由脚注/空态说明。 */
-const signalTierRowsVisible = computed(() => signalTierRows.value.filter((t) => t.n > 0))
-
-/* 三列诊断默认各露前 5 条，避免 20/19/15 条长句一次铺成文字墙；展开状态按列独立。 */
-type SigColKey = 'reusable' | 'blocked' | 'confusion'
+/* 三组诊断收进单列 Tab（2026-12-03 用户走查）：三列窄栏把每条长诊断折成 2-3 行，
+   默认顺序按排查优先级「反复出现 → 被驳基础 → 可复用基础」，一次只展开一组。
+   每组默认前 5 条，展开后组内限高内滚。 */
+type SigTabKey = 'confusion' | 'blocked' | 'reusable'
 const SIG_COL_PREVIEW = 5
-const sigColExpanded = ref<Record<SigColKey, boolean>>({ reusable: false, blocked: false, confusion: false })
-function sigColSlice<T>(list: T[], key: SigColKey): T[] {
-  return sigColExpanded.value[key] ? list : list.slice(0, SIG_COL_PREVIEW)
+const sigTabChoice = ref<SigTabKey | null>(null)
+const sigTabExpanded = ref(false)
+const sigTabItems = computed<Array<{ key: SigTabKey; label: string; count: number }>>(() => [
+  { key: 'confusion', label: '反复出现', count: recurringConfusions.value.length },
+  { key: 'blocked', label: '被驳基础', count: foundations.value.blocked.length },
+  { key: 'reusable', label: '可复用基础', count: foundations.value.reusable.length },
+])
+/** 用户没点过时按排查优先级落到第一个有数据的分组；点过之后尊重用户选择（含空组）。 */
+const activeSigTab = computed<SigTabKey>(() => {
+  if (sigTabChoice.value) return sigTabChoice.value
+  if (recurringConfusions.value.length) return 'confusion'
+  if (foundations.value.blocked.length) return 'blocked'
+  return 'reusable'
+})
+const activeSigCount = computed(() => sigTabItems.value.find((t) => t.key === activeSigTab.value)?.count ?? 0)
+const activeSigList = computed<string[]>(() =>
+  activeSigTab.value === 'blocked' ? foundations.value.blocked : foundations.value.reusable
+)
+function selectSigTab(key: SigTabKey) {
+  sigTabChoice.value = key
+  sigTabExpanded.value = false
 }
-function toggleSigCol(key: SigColKey) {
-  sigColExpanded.value = { ...sigColExpanded.value, [key]: !sigColExpanded.value[key] }
+function onSigTabKeydown(e: KeyboardEvent) {
+  onTabRowKeydown(e, (i) => {
+    const key = sigTabItems.value[i]?.key
+    if (key) selectSigTab(key)
+  })
+}
+function sigTabSlice<T>(list: T[]): T[] {
+  return sigTabExpanded.value ? list : list.slice(0, SIG_COL_PREVIEW)
+}
+function toggleSigTab() {
+  sigTabExpanded.value = !sigTabExpanded.value
 }
 
 /** 概念信号脚注：只披露读者需要知道的那一件异常——有标签不在卡头的概念清单里时点名它们
@@ -3505,43 +3497,68 @@ const signalTierFoot = computed(() => {
   return `另有 ${outside.n} 个标签不在当前概念清单里、未计入：${outside.names.join('、')}`
 })
 
-/* ---------- 概念证据密度筛选（2026-11-11 P2）----------
-   概念信号原先是三档长文字墙（`names.join('、')`），既难扫读也不能下钻。改为 pill 流后，
-   点档位 = 筛该档全部概念，点单个 pill = 只筛该概念；筛选只作用于下方「概念证据密度」表，
-   档位计数与信号数据本身不变。清除入口在密度卡头。 */
-type DensityFilter = { tier: string; label: string }
-const densityFilter = ref<DensityFilter | null>(null)
-function setDensityFilter(tier: string, label = '') {
-  const cur = densityFilter.value
-  if (cur && cur.tier === tier && cur.label === label) {
-    densityFilter.value = null
-    return
+/* 概念与证据轻表格（2026-12-03）：
+   顶部不再铺四色胶囊墙，也不在右下角重复一份概念表——一张 4 列表把「状态 / 掌握度 /
+   证据条数」放在同一行，按风险（记忆薄弱 → 证据最少）排序，点「N 条 →」直接筛时间线。 */
+const conceptStatusByLabel = computed(() => {
+  const map = new Map<string, { key: string; label: string }>()
+  for (const t of signalTierRows.value) {
+    for (const n of t.names) map.set(n.trim(), { key: t.key, label: t.label })
   }
-  densityFilter.value = { tier, label }
-}
-/* 2026-11-11 第二轮：16 个概念药丸只能按档位筛，找某个概念仍要逐行扫。
-   加一个纯客户端的概念名过滤（只作用于下方密度表，不改信号档位计数与任何读数）。
-   空态时给出「清除」入口，避免搜索词留在框里、表格却空着说不清。 */
-const conceptSearch = ref('')
-function clearConceptFilters() {
-  densityFilter.value = null
-  conceptSearch.value = ''
-}
-function tierPillCls(key: string): string {
-  if (key === 'mastered') return 'mk-badge--ok'
-  if (key === 'struggling') return 'mk-badge--warn'
-  if (key === 'fragile') return 'mk-badge--bad'
-  return 'mk-badge--muted'
-}
-const densityFilterText = computed(() => {
-  const f = densityFilter.value
-  if (!f) return ''
-  if (f.label) return f.label
-  return signalTierRows.value.find((t) => t.key === f.tier)?.label || ''
+  return map
 })
-// 换路径后概念集合已变，旧档位/概念筛选不再有参照物：直接清空（不清空会筛出空表且说不清为什么）
+const conceptEvidenceRows = computed(() => conceptStats.value
+  .map((c) => {
+    const st = conceptStatusByLabel.value.get(c.label.trim())
+    return { ...c, statusKey: st?.key ?? 'untouched', statusLabel: st?.label ?? CONCEPT_BAND_LABEL.unknown }
+  })
+  .sort((a, b) => {
+    const rank = (k: string) => k === 'fragile' ? 0 : k === 'struggling' ? 1 : k === 'untouched' ? 2 : 3
+    return rank(a.statusKey) - rank(b.statusKey)
+      || a.count - b.count
+      || (a.masteryPct ?? 101) - (b.masteryPct ?? 101)
+      || a.label.localeCompare(b.label, 'zh')
+  }))
+const CONCEPT_ROW_PREVIEW = 6
+const conceptRowsExpanded = ref(false)
+const conceptRowsVisible = computed(() =>
+  conceptRowsExpanded.value ? conceptEvidenceRows.value : conceptEvidenceRows.value.slice(0, CONCEPT_ROW_PREVIEW)
+)
+/** 只有「记忆薄弱」保留警示色；已掌握/进行中/待学习都压成低饱和中性胶囊。 */
+function conceptStatusCls(key: string): string {
+  if (key === 'fragile') return 'is-fragile'
+  if (key === 'mastered') return 'is-mastered'
+  if (key === 'struggling') return 'is-learning'
+  return ''
+}
+/** 时间线概念筛选：点概念行的「N 条」或卡头下拉都能改它。 */
+const evidenceConcept = ref('')
+const evidenceConceptOptions = computed(() => [
+  { value: '', label: '全部概念' },
+  ...conceptStats.value.map((c) => ({
+    value: c.label,
+    label: `${c.label} · ${c.masteryPct === null ? '—' : `${c.masteryPct}%`} · ${c.count} 条`
+  }))
+])
+const evidenceFiltered = computed(() => {
+  const label = evidenceConcept.value.trim()
+  if (!label) return evidence.value
+  return evidence.value.filter((e) => e.concepts.some((c) => c.trim() === label))
+})
+const evidenceMainEl = ref<HTMLElement | null>(null)
+function filterEvidenceByConcept(label: string) {
+  evidenceConcept.value = label
+  timelineView.value = 'events'
+  void nextTick(() => {
+    const el = evidenceMainEl.value
+    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  })
+}
+function clearEvidenceConcept() {
+  evidenceConcept.value = ''
+}
 watch(scopePathId, () => {
-  clearConceptFilters()
+  evidenceConcept.value = ''
 })
 
 /** 概念台账（原始，用户级快照）。 */
@@ -3709,7 +3726,7 @@ const conceptBars = computed<ConceptBar[]>(() => {
 })
 
 /** 概览结论与证据四档共用的计数：直接取 conceptBars 的 band，
- *  同一批概念在概览结论、概念信号、证据密度、图谱统计四处同档。 */
+ *  同一批概念在概览结论、概念信号、概念与证据表、图谱统计四处同档。 */
 const conceptBandCounts = computed<Record<ConceptBand, number>>(() => {
   const counts: Record<ConceptBand, number> = { stable: 0, learning: 0, fragile: 0, unknown: 0 }
   for (const c of conceptBars.value) counts[c.band]++
@@ -3832,11 +3849,11 @@ function masteryTitle(stat: { masteryPct: number | null; count: number }): strin
   return MASTERY_TOOLTIP
 }
 
-/** 证据页「概念证据密度」：优先 ledger（evidenceCount），回退 conceptStates（masteryScore 归一化）。
+/** 证据页「概念与证据表」：优先 ledger（evidenceCount），回退 conceptStates（masteryScore 归一化）。
  *  排序：有证据的概念置顶（按条数降序），无证据的沉底折叠，避免 14 行「0 证据」刷屏 */
 const conceptStats = computed<{ label: string; count: number; tone: ConceptBarTone; width: number; masteryPct: number | null }[]>(() => {
   const km = knowledgeMemory.value as Record<string, unknown> | null
-  // 2026-11-11：证据密度与概念信号口径一致，按当前路径的 sourcePaths 收窄。
+  // 2026-11-11：与概念信号口径一致，按当前路径的 sourcePaths 收窄。
   const ledger = conceptLedgerScoped.value
   if (ledger.length) {
     const max = Math.max(1, ...ledger.map((i) => Number(i.evidenceCount || 0)))
@@ -3871,22 +3888,6 @@ const conceptStats = computed<{ label: string; count: number; tone: ConceptBarTo
       .slice(0, 16)
   }
   return []
-})
-
-/** 概念证据密度表的本地筛选视图：档位筛选取该档全部概念名，单概念筛选只留一行。
- *  数据仍来自 conceptStats（同一路径收窄口径），筛选不改变任何读数。 */
-const conceptStatsFiltered = computed(() => {
-  let rows = conceptStats.value
-  const f = densityFilter.value
-  if (f) {
-    if (f.label) rows = rows.filter((c) => c.label === f.label)
-    else {
-      const names = new Set(signalTierRows.value.find((t) => t.key === f.tier)?.names ?? [])
-      rows = rows.filter((c) => names.has(c.label))
-    }
-  }
-  const q = conceptSearch.value.trim().toLowerCase()
-  return q ? rows.filter((c) => c.label.toLowerCase().includes(q)) : rows
 })
 
 const milestoneTasks = computed<{ done: number; total: number } | null>(() => {
@@ -4713,61 +4714,11 @@ const snapshotHint = computed(() => {
 .ld-conceptbar__seg.is-fragile { background: var(--mk-red); }
 .ld-conceptbar__seg.is-unknown { background: var(--wf-neutral-200); }
 
-.ld-concept-label { font-size: var(--mk-fs-micro); font-weight: 700; letter-spacing: 0.04em; }
-.ld-concept-label--ok { color: var(--mk-green); }
-.ld-concept-label--bad { color: var(--mk-red); }
 /* （.ld-concept / .ld-concept-list 徽章随「建议行动」卡的强调/避免列表一并移除，2026-11-09） */
 
-/* 概念证据密度：单行紧凑行（2026-11-09 压缩）——左概念名约 60%、右细条与条数约 40%，
-   固定行高 28px，卡片高度较双行结构减半 */
-.ld-bars { padding: 14px 16px 16px; display: grid; gap: 0; }
 /* 概念掌握卡的图谱入口：与结论行共用 14px 左缘；卡内最后一个元素由它补底边距 */
 .ld-concepts__more { margin: 0 14px 12px; }
-.ld-bars--dense { padding-top: 12px; }
-.ld-bar { display: flex; align-items: center; height: 28px; min-width: 0; }
-/* 表头行：与数据行共用同一套列宽，列名才压得住下面的数字（2026-11-11） */
-.ld-bar--head { height: 22px; }
-.ld-bar--head:hover { opacity: 1; }
-/* 无证据概念：折叠态——半透明降低「14 行 0 证据」的刷屏感；悬停恢复不透明度便于阅读 */
-.ld-bar--empty { opacity: 0.6; }
-.ld-bar--empty:hover { opacity: 1; }
-/* 固定三列：概念（吃剩余）/ 掌握（60px）/ 证据（条 + 计数，132px）。
-   掌握列即使无值也占位，条形因此每一行都从同一 x 起、长度可直接横向比较。 */
-.ld-bar__head { display: grid; grid-template-columns: minmax(0, 1fr) 60px 132px; align-items: center; gap: 10px; min-width: 0; width: 100%; }
-.ld-bar__head strong { min-width: 0; font-size: var(--mk-fs-micro); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: help; }
-.ld-bar__col { font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-faint); letter-spacing: 0.02em; }
-.ld-bar__col--num { text-align: right; }
-/* 数值掌握度（2026-11-09 补，2026-11-11 收成固定列）：纯数字右对齐，无值「—」，
-   不再用「掌握 X%」胶囊——它会挤走条形起点，且与「暂无」并排读作自相矛盾。 */
-.ld-bar__mastery {
-  font-size: var(--mk-fs-micro);
-  font-weight: 700;
-  color: var(--mk-muted);
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  cursor: help;
-}
-.ld-bar__mastery--none { color: var(--mk-faint); font-weight: 600; cursor: default; }
-/* 证据列：细条占剩余、计数固定 40px 右对齐（tabular），行与行、表头与单元格同一基线 */
-.ld-bar__evidence { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.ld-bar__ev {
-  flex: none;
-  width: 40px;
-  text-align: right;
-  font-size: var(--mk-fs-micro);
-  font-weight: 700;
-  color: var(--mk-muted);
-  font-variant-numeric: tabular-nums;
-  cursor: help;
-}
-.ld-bar__ev--zero { color: var(--mk-faint); }
-/* 分布条统一走 .mk-minibar + data-tone（原为 4 套渐变，属 §4 点名的违规）；
-   muted 档原语没有，保留本页一个色调类 */
-/* 概念证据密度：条数轴固定中性灰蓝，与绿/琥珀/红的掌握档位脱钩 */
-.ld-bar__fill--evidence { background: color-mix(in srgb, var(--mk-blue) 48%, var(--mk-surface-2)); }
-/* 单行结构里细条占证据列剩余宽度，条高收细到 5px；--mk-line 描边由原语承担 */
-.ld-bar__track { flex: 1 1 auto; min-width: 24px; height: 5px; }
+
 
 /* （.ld-trend* 柱图样式已随「7 天活跃趋势」假卡移除） */
 /* 最近动态行（原型 .feedrow 词汇：行间 1px line 分隔 + mono 时间列） */
@@ -5057,96 +5008,55 @@ const snapshotHint = computed(() => {
 .ld-sigbody { padding: 14px 16px 16px; display: grid; gap: 14px; }
 /* 三组常驻（2026-10-11 用户走查：撤堆条与折叠）——组标题沿用分区头语法（细线衬底） */
 .ld-sig-sec { display: grid; gap: 8px; }
-.ld-sig-sec__h {
-  margin: 0;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--mk-line);
-  font-size: var(--mk-fs-micro);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--mk-ink);
-  opacity: 0.88;
+/* 概念与证据轻表格（2026-12-03）：四列一行读完，取代顶部四色胶囊墙；
+   默认 6 条、按风险排序，证据数可点下钻。 */
+.ld-ce { display: grid; gap: 8px; }
+.ld-ce__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ld-ce__title { font-size: var(--mk-fs-micro); font-weight: 700; letter-spacing: 0.06em; color: var(--mk-ink); }
+.ld-ce__note { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.ld-ce__table { margin: 0; width: 100%; max-width: 1120px; --mk-list-row-h: 40px; }
+/* 宽屏把三列读数收紧，概念列吃剩余宽度；6 行预览保持一屏内的紧凑节奏。 */
+@media (min-width: 2400px) { .ld-ce__table { max-width: 1600px; } }
+@media (min-width: 3400px) { .ld-ce__table { max-width: 2000px; } }
+@media (min-width: 900px) {
+  .ld-ce__table { table-layout: fixed; }
+  .ld-ce__table th:first-child { width: 55%; }
+  .ld-ce__table th:nth-child(2) { width: 120px; }
+  .ld-ce__table th:nth-child(3) { width: 110px; }
+  .ld-ce__table th:nth-child(4) { width: 110px; }
 }
-/* 信号分组（2026-11-11 走查 P1）：不再是三列栅格。正在进行的「进行中」独占一行（视觉第一），
-   其余有内容的状态按可用宽度等分；0 状态收成一枚紧凑读数（flex 0 0 auto + order 2），
-   排在活跃档之后，不再用空列把左/右撑出大片留白。
-   DOM 顺序保持 mastered→struggling→fragile→untouched→outside，仅用 order/宽度控制视觉，
-   屏幕阅读器与测试读到的档位顺序不漂移。 */
-.ld-sig-tiers { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 20px; }
-.ld-sig-tier { flex: 1 1 220px; min-width: 0; display: grid; gap: 5px; font-size: var(--mk-fs-micro); }
-.ld-sig-tier--wide { flex-basis: 100%; order: -1; }
-.ld-sig-tier__head {
+.ld-ce__ev { font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ld-ce__more { justify-self: start; font-size: var(--mk-fs-micro); }
+/* 状态胶囊：只有「记忆薄弱」保留警示色，其余压成低饱和中性底（2026-12-03）。 */
+.ld-cstatus {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  border-radius: var(--mk-radius-sm);
-}
-.ld-sig-tier__head:hover strong,
-.ld-sig-tier__head.is-active strong { color: var(--mk-blue-text); }
-.ld-sig-tier__head.is-active { outline: 2px solid var(--mk-blue); outline-offset: 2px; }
-.ld-sig-tier__head:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; }
-.ld-sig-tier__dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-.ld-sig-tier__dot.is-mastered { background: var(--mk-green); }
-.ld-sig-tier__dot.is-struggling { background: var(--mk-amber); }
-.ld-sig-tier__dot.is-fragile { background: var(--mk-red); }
-/* 第四档「待学习」（2026-11-01 外部评审 P0）：中性灰，与前两档的正/负色区分开，
-   避免读成第三种「学会程度」 */
-.ld-sig-tier__dot.is-untouched { background: var(--mk-muted); }
-.ld-sig-tier strong { font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; }
-/* 概念名从长文字墙（`names.join('、')`）改为 pill 流：每个概念一颗可点标签，
-   点档位筛整档、点概念只筛该概念；长概念名允许换行，不撑破三列栅格。 */
-.ld-sig-tier__names { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
-.ld-sig-chip {
-  border: 1px solid transparent;
-  cursor: pointer;
-  font: inherit;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mk-ink) 6%, transparent);
+  color: var(--mk-muted);
   font-size: var(--mk-fs-micro);
   font-weight: 600;
-  line-height: 1.4;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  white-space: normal;
-  text-align: left;
+  line-height: 1.6;
+  white-space: nowrap;
 }
-.ld-sig-chip:hover { border-color: var(--mk-blue); }
-.ld-sig-chip--on { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
-/* 三列诊断（可复用基础 / 被阻塞基础 / 反复困惑）：等宽三列，窄屏堆叠为单列；
-   每列内部限高 260px 内滚，避免长诊断文本一次平铺占满两屏 */
-.ld-sig-cols {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 16px;
-  padding: 4px 16px 16px;
-}
-.ld-sig-col { display: grid; gap: 8px; min-width: 0; }
-.ld-sig-col__more { justify-self: start; font-size: var(--mk-fs-micro); }
-/* 预览态（5 条）不截断：4K/zoom 放大后 5 条可能超过旧 260px，最后一条会被切半；
-   只有「展开全部」后才启用内滚。 */
-.ld-sig-col__list { max-height: none; overflow: visible; padding-right: 6px; }
-.ld-sig-col__list--expanded { max-height: 260px; overflow-y: auto; }
-/* 三列各自的滚动条显式声明 4px + 主题滑块（2026-11-09 走查「三列滚动条长得不一样」）：
-   全站的 4px 规则挂在 `:is(.mshell, .mshell *)` 上，一旦某列落在检测之外（或宿主换了壳），
-   该列就回落成 Windows 原生 15px 亮槽。这里就地声明，三列同宽同色、亮暗两档自动跟随。
-   只写 ::-webkit-*，**不写 scrollbar-width/scrollbar-color**：这两个属性一写，Chromium
-   会关掉自绘、改回原生槽（design-system.css 里同一判例）。 */
-.ld-sig-col__list::-webkit-scrollbar { width: 4px; }
-.ld-sig-col__list::-webkit-scrollbar-track { background: transparent; }
-.ld-sig-col__list::-webkit-scrollbar-thumb {
+.ld-cstatus.is-mastered { background: color-mix(in srgb, var(--mk-green) 10%, transparent); }
+.ld-cstatus.is-learning { background: color-mix(in srgb, var(--mk-blue) 8%, transparent); }
+.ld-cstatus.is-fragile { background: var(--mk-amber-bg); color: var(--mk-amber); }
+/* 单列诊断 Tab：一次只展开一组，默认前 5 条；展开后组内限高内滚。 */
+.ld-sig-block { display: grid; gap: 8px; border-top: 1px solid var(--mk-line); padding-top: 12px; }
+.ld-sig-tabs { justify-self: start; }
+.ld-sig-list { max-height: none; overflow: visible; padding-right: 6px; }
+.ld-sig-list--expanded { max-height: 300px; overflow-y: auto; }
+.ld-sig-list__more { justify-self: start; font-size: var(--mk-fs-micro); }
+.ld-sig-empty--inline { margin: 0; }
+.ld-sig-list::-webkit-scrollbar { width: 4px; }
+.ld-sig-list::-webkit-scrollbar-track { background: transparent; }
+.ld-sig-list::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--mk-muted) 45%, transparent);
   border-radius: 999px;
 }
-.ld-sig-col__list::-webkit-scrollbar-thumb:hover { background: var(--mk-muted); }
-@media (max-width: 900px) {
-  .ld-sig-cols { grid-template-columns: minmax(0, 1fr); }
-}
+.ld-sig-list::-webkit-scrollbar-thumb:hover { background: var(--mk-muted); }
 /* 脚注（2026-11-02 P1-6）：只在有标签落在卡头概念清单外时出现，点名它们去哪儿了。
    四档加总自检已不印给用户（实现侧的验证，不是读者要的信息） */
 .ld-sig-sec__foot { margin: 6px 0 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
@@ -5294,13 +5204,14 @@ const snapshotHint = computed(() => {
 .ld-ev__time { font-size: var(--mk-fs-micro); color: var(--mk-faint); white-space: nowrap; margin-top: 3px; }
 
 /* ---------- 证据页布局（2026-12-01 总/分边界重排）----------
-   上半屏只放当前路径切片：概念信号 → 预测校准 → 证据时间线 / 概念证据密度。
+   上半屏只放当前路径切片：概念与证据表 → 预测校准 → 全宽证据时间线。
    学习压力与趋势建议是跨路径的「总」，移到页面最底部独立分组，不再夹在中间；
    切换路径时上半屏整块联动刷新，中段不会出现「毫无反应」的黑洞。 */
 .ld-ev-calib { display: grid; gap: 14px; }
+/* 时间线独占全宽（2026-12-03 撤右下角密度孤岛） */
 .ld-ev-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   align-items: stretch;
 }
@@ -5324,18 +5235,12 @@ const snapshotHint = computed(() => {
 .ld-kv--grid2 { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); }
 /* 两栏等高：视口给一个稳定上限，卡内各自滚动；短内容也不会把另一栏拉出黑洞 */
 @media (min-width: 1101px) {
-  .ld-ev-main,
-  .ld-ev-density { height: clamp(420px, 54vh, 640px); }
+  .ld-ev-main { height: clamp(420px, 54vh, 640px); }
 }
 .ld-ev-main { min-width: 0; display: flex; flex-direction: column; }
 .ld-ev-main .ld-ev-scroll { flex: 1 1 auto; min-height: 0; max-height: none; }
-.ld-ev-density { min-width: 0; display: flex; flex-direction: column; }
-.ld-density__scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-.ld-density__tools { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; padding: 10px 16px 0; }
-/* 宽度挂在子组件内部的 input 上（MkFilterSearch 透传 attrs），需 :deep 才能命中 */
-.ld-density__tools :deep(.ld-density__search) { width: 220px; max-width: 100%; }
-.ld-density__empty { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.ld-density__filter { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ld-ev-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ld-ev-filterempty { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 /* 图谱画布高度（2026-10-11 走查：固定 560px 在 4K 下卡下方留大块空 → 视口锚定；
    zoom 档 ÷zoom 换算：壳内 100vh 会被 zoom 等比放大，且页头/hero/
@@ -5457,15 +5362,12 @@ const snapshotHint = computed(() => {
   .ld-pf-sub { grid-template-columns: 1fr; gap: 12px; }
   .ld-pf-sub > div + div { border-left: 0; padding-left: 0; }
   .ld-insights--cols { columns: 1; }
-  .ld-sig-tiers { grid-template-columns: 1fr; }
 .ld-load__hits { grid-template-columns: repeat(2, 1fr); }
   .ld-global-grid { grid-template-columns: 1fr; }
   .ld-ev-grid { grid-template-columns: 1fr; }
-  /* 窄屏两栏堆叠：不再锁定视口高，各自限高内滚 */
-  .ld-ev-main,
-  .ld-ev-density { height: auto; }
-  .ld-ev-main .ld-ev-scroll,
-  .ld-density__scroll { max-height: 440px; }
+  /* 窄屏不再锁定视口高，列表限高内滚 */
+  .ld-ev-main { height: auto; }
+  .ld-ev-main .ld-ev-scroll { max-height: 440px; }
   .ld-pathcards__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* 手机宽度下两列 kv 仍会压邮箱，落单列 */
@@ -5487,9 +5389,6 @@ const snapshotHint = computed(() => {
   .mk-row__sub { font-size: var(--mk-fs-body); }
   .ld-progress strong { font-size: var(--mk-fs-emphasis); }
   .ld-progress__task { font-size: var(--mk-fs-body); }
-  .ld-concept-label { font-size: var(--mk-fs-micro); }
-  .ld-bar__head strong { font-size: var(--mk-fs-body); }
-  .ld-bar__ev { font-size: var(--mk-fs-micro); }
   .ld-chip { font-size: var(--mk-fs-micro); }
   .ld-session__main strong { font-size: var(--mk-fs-body); }
   .ld-session__main span, .ld-session__time { font-size: var(--mk-fs-micro); }
@@ -5504,7 +5403,6 @@ const snapshotHint = computed(() => {
   .ld-none { padding: 21px 19px; }
   .ld-none__hint { font-size: var(--mk-fs-micro); }
   .ld-progress { padding: 18px; gap: 9px; }
-  .ld-bars { padding: 16px 18px 18px; }
   .ld-session { padding: 13px 18px; gap: 14px; }
   .ld-session__dot { width: 9px; height: 9px; }
   .ld-kv { --kv-label: 112px; padding: 16px 18px; }
@@ -5517,9 +5415,6 @@ const snapshotHint = computed(() => {
   .ld-none { font-size: var(--mk-fs-body); }
   .ld-progress strong { font-size: var(--mk-fs-emphasis); }
   .ld-progress__task { font-size: var(--mk-fs-body); }
-  .ld-concept-label { font-size: var(--mk-fs-micro); }
-  .ld-bar__head strong { font-size: var(--mk-fs-body); }
-  .ld-bar__ev { font-size: var(--mk-fs-micro); }
   .ld-chip { font-size: var(--mk-fs-micro); }
   .ld-session__main strong { font-size: var(--mk-fs-body); }
   .ld-session__main span, .ld-session__time { font-size: var(--mk-fs-micro); }
@@ -5534,7 +5429,6 @@ const snapshotHint = computed(() => {
   .ld-none { padding: 25px 22px; }
   .ld-none__hint { font-size: var(--mk-fs-micro); }
   .ld-progress { padding: 21px; gap: 10px; }
-  .ld-bars { padding: 19px 21px 21px; }
   .ld-session { padding: 15px 21px; gap: 16px; }
   .ld-session__dot { width: 11px; height: 11px; }
   .ld-kv { --kv-label: 128px; padding: 18px 21px; }
@@ -5547,9 +5441,6 @@ const snapshotHint = computed(() => {
   .ld-none { font-size: var(--mk-fs-emphasis); }
   .ld-progress strong { font-size: var(--mk-fs-display); }
   .ld-progress__task { font-size: var(--mk-fs-emphasis); }
-  .ld-concept-label { font-size: var(--mk-fs-body); }
-  .ld-bar__head strong { font-size: var(--mk-fs-emphasis); }
-  .ld-bar__ev { font-size: var(--mk-fs-body); }
   .ld-chip { font-size: var(--mk-fs-body); }
   .ld-session__main strong { font-size: var(--mk-fs-emphasis); }
   .ld-session__main span, .ld-session__time { font-size: var(--mk-fs-emphasis); }
@@ -5564,7 +5455,6 @@ const snapshotHint = computed(() => {
   .ld-none { padding: 29px 26px; }
   .ld-none__hint { font-size: var(--mk-fs-emphasis); }
   .ld-progress { padding: 25px; gap: 12px; }
-  .ld-bars { padding: 22px 25px 25px; }
   .ld-session { padding: 17px 25px; gap: 19px; }
   .ld-session__dot { width: 13px; height: 13px; }
   .ld-kv { --kv-label: 152px; padding: 21px 25px; }
@@ -5577,13 +5467,9 @@ const snapshotHint = computed(() => {
 html[data-theme='dark'] {
   /* 进度条/概念账本/校准行 深底（行分隔线已走 --mk-line token，随主题自适应，不再需要覆写） */
   .ld-progress__bar,
-  .ld-bar__track,
-  .ld-bar__ev--zero,
   .ld-cal__bar,
   .ld-cal__outcome.is-pending,
-  .ld-ev__signal.is-muted,
-  .ld-bar__ev { border-bottom-color: var(--wf-border-light); }
-  .ld-bar__ev { background: var(--wf-bg-hover); }
+  .ld-ev__signal.is-muted { border-bottom-color: var(--wf-border-light); }
   /* 补漏：置信条（已 token 化） */
   .ld-ev__confbar { background: var(--wf-bg-hover); }
 }

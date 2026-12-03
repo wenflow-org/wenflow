@@ -106,13 +106,14 @@ describe('三页长口径接线', () => {
     expect(s).toContain(':text="failedTitle(p)"')
   })
 
-  it('证据页：概念信号、事件时间线、证据行与证据密度接了 MkHint', () => {
+  it('证据页：概念表、事件时间线与证据行都保留口径入口', () => {
     const s = src('LearnerDetail.vue')
     expect(s).toContain('MkHint')
-    expect(s).toContain(':text="SIG_TIER_NOTE"')
+    // 2026-12-03：四色胶囊墙改轻表格后，概念信号口径挂在表头 title；掌握度口径走单元格 title
+    expect(s).toContain(':title="SIG_TIER_NOTE"')
+    expect(s).toContain(':title="masteryTitle(c)"')
     expect(s).toContain(':text="EVIDENCE_CONCLUSION_TITLE"')
     expect(s).toContain(':text="EVIDENCE_LIST_TITLE"')
     expect(s).toContain(':text="evidenceFullTooltip(')
-    expect(s).toContain(':text="MASTERY_TOOLTIP"')
   })
 })

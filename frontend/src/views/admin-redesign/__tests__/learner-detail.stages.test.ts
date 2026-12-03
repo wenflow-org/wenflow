@@ -1479,16 +1479,12 @@ describe('LearnerDetail 概念卡作用域与分档名（P1-2）', () => {
       expect(meta).toContain('跨全部路径');
       // 2026-11-29 文案重设计：口径解释（按学习者统计）移到 title 悬停
       expect(card!.find('.mk-card__meta').attributes('title')).toContain('按学习者统计');
-      // 2026-12-01：0 档不再占列，只渲染有概念的四档
-      expect(card!.findAll('.ld-sig-tier strong').map((s) => s.text())).toEqual([
-        '已掌握 1',
-        '进行中 1',
-        '记忆偏弱 1',
-        '待学习 1',
+      // 2026-12-03：四色胶囊墙改为概念与证据表；按风险排序（记忆偏弱 → 进行中 → 待学习 → 已掌握）
+      expect(card!.findAll('.ld-cstatus').map((s) => s.text())).toEqual([
+        '记忆偏弱', '进行中', '待学习', '已掌握',
       ]);
-      // 2026-11-11 P1：进行中独占一行；0 状态整档隐藏。
-      expect(card!.findAll('.ld-sig-tier--wide').map((t) => t.find('strong').text())).toEqual(['进行中 1']);
-      expect(card!.findAll('.ld-sig-tier--zero').length).toBe(0);
+      expect(card!.find('.ld-ce__table').exists()).toBe(true);
+      expect(card!.find('.ld-sig-tier').exists()).toBe(false);
       w.unmount();
     } finally {
       if (origDetail) detailMock.mockImplementation(origDetail);
@@ -1981,12 +1977,10 @@ describe('LearnerDetail 多路径作用域：概念与叙述按路径收窄', ()
       expect(text).not.toContain('仅统计该路径概念');
       expect(card!.find('.mk-card__meta').attributes('title')).toContain('只统计已进入教学的概念');
       expect(text).not.toContain('闭包');
-      // 四档：变量→已掌握、递归→进行中、另一条路径的闭包被排除
-      expect(card!.findAll('.ld-sig-tier strong').map((s) => s.text())).toEqual([
-        '已掌握 1', '进行中 1',
-      ]);
-      // 概念密度表同样只剩 2 行
-      expect(w.findAll('#ld-panel-evidence .ld-bar:not(.ld-bar--head)').length).toBe(2);
+      // 概念表同样按 sourcePaths 收窄：变量→已掌握、递归→进行中，另一条路径的闭包被排除
+      const rows = card!.findAll('.ld-ce__table tbody tr');
+      expect(rows.length).toBe(2);
+      expect(rows.map((r) => r.find('strong').text())).toEqual(['递归', '变量']);
       w.unmount();
     } finally {
       if (origDetail) detailMock.mockImplementation(origDetail);
@@ -2282,7 +2276,7 @@ describe('LearnerDetail 概览：学习路径卡片组', () => {
   });
 });
 
-describe('LearnerDetail 证据页：概念信号 pill 筛选概念证据密度', () => {
+describe('LearnerDetail 证据页：概念与证据表联动时间线', () => {
   function scopedDetail() {
     const knowledgeMemory = {
       currentPath: {
@@ -2308,6 +2302,7 @@ describe('LearnerDetail 证据页：概念信号 pill 筛选概念证据密度',
     routeQuery.tab = 'evidence';
     listSessions.mockReset().mockResolvedValue({ data: { data: { items: [] } } });
     getMemoryTraces.mockReset().mockResolvedValue([]);
+    getLearnerEvidence.mockReset();
     listPaths.mockReset().mockResolvedValue({
       data: { data: { paths: [{ id: 'lp1', title: '心理学路径', status: 'active', updatedAt: new Date().toISOString() }] } },
     });
@@ -2316,74 +2311,125 @@ describe('LearnerDetail 证据页：概念信号 pill 筛选概念证据密度',
     routeQuery.tab = 'sessions';
   });
 
-  it('概念名渲染为 pill，点单个概念只筛该行，清除后恢复全表', async () => {
+  it('三组诊断收进单列 Tab：默认反复出现，切换查看被驳 / 可复用基础', async () => {
     const detailMock = vi.mocked(liveGetLearnerDetail);
     const origDetail = detailMock.getMockImplementation();
-    detailMock.mockResolvedValue(scopedDetail() as never);
+    const knowledgeMemory = {
+      currentPath: {
+        learningPathId: 'lp1',
+        pathTitle: '心理学路径',
+        progress: { totalTasks: 20, completedTasks: 10, totalMilestones: 5, completedMilestones: 2 },
+        conceptStates: [],
+        // 新快照由后端按 pathId 收窄；这里给 scopedBackground，避免自由文本被概念台账标签再次过滤
+        scopedBackground: {
+          recurringConfusions: [{ label: '递归', count: 3, pattern: '边界条件未收敛' }],
+          blockedFoundations: ['循环不变量'],
+          reusableFoundations: ['变量'],
+        },
+      },
+      globalSignals: { masteredConcepts: ['变量'], strugglingConcepts: ['递归'], fragileConcepts: [] },
+      globalBackground: {
+        conceptLedger: [
+          { label: '变量', sourcePaths: ['lp1'], evidenceCount: 3, masteryScore: 0.9 },
+          { label: '递归', sourcePaths: ['lp1'], evidenceCount: 1, masteryScore: 0.6 },
+        ],
+      },
+    };
+    detailMock.mockResolvedValue({ userName: '测试学习者', knowledgeMemory, model: { name: '测试学习者', knowledgeMemory } } as never);
+    getLearnerEvidence.mockResolvedValue({ items: [], domain: [], loadCurve: [] });
     try {
       const w = await mountLd([]);
-      const chips = w.findAll('.ld-sig-chip');
-      expect(chips.length).toBe(2);
-      const variable = chips.find((c) => c.text() === '变量');
-      expect(variable, '变量 pill 应存在').toBeTruthy();
-      await variable!.trigger('click');
-      await flushPromises();
-      expect(w.findAll('#ld-panel-evidence .ld-bar:not(.ld-bar--head)').length).toBe(1);
-      expect(w.find('.ld-density__filter').text()).toContain('筛选：变量');
+      const tabs = w.findAll('.ld-sig-tabs [role="tab"]');
+      expect(tabs.map((t) => t.text())).toEqual(['反复出现 (1)', '被驳基础 (1)', '可复用基础 (1)']);
+      expect(tabs[0].attributes('aria-selected')).toBe('true');
+      expect(w.find('.ld-sig-list').text()).toContain('边界条件未收敛');
 
-      await w.find('.ld-density__filter button').trigger('click');
+      await tabs[1].trigger('click');
       await flushPromises();
-      expect(w.findAll('#ld-panel-evidence .ld-bar:not(.ld-bar--head)').length).toBe(2);
-      expect(w.find('.ld-density__filter').exists()).toBe(false);
+      expect(w.find('.ld-sig-list').text()).toContain('循环不变量');
+      expect(w.findAll('.ld-sig-tabs [role="tab"]')[1].attributes('aria-selected')).toBe('true');
+
+      await w.findAll('.ld-sig-tabs [role="tab"]')[2].trigger('click');
+      await flushPromises();
+      expect(w.find('.ld-sig-list').text()).toContain('变量');
       w.unmount();
     } finally {
       if (origDetail) detailMock.mockImplementation(origDetail);
     }
   });
 
-  it('点档位筛选整档概念，档位计数本身不变', async () => {
+  it('概念表按风险排序：记忆薄弱在首行，状态 / 掌握度 / 证据同表', async () => {
     const detailMock = vi.mocked(liveGetLearnerDetail);
     const origDetail = detailMock.getMockImplementation();
     detailMock.mockResolvedValue(scopedDetail() as never);
+    getLearnerEvidence.mockResolvedValue({ items: [], domain: [], loadCurve: [] });
     try {
       const w = await mountLd([]);
-      const head = w.findAll('.ld-sig-tier__head').find((b) => b.text().includes('已掌握'));
-      expect(head, '已掌握档位应存在').toBeTruthy();
-      await head!.trigger('click');
-      await flushPromises();
-      expect(w.findAll('#ld-panel-evidence .ld-bar:not(.ld-bar--head)').length).toBe(1);
-      // 档位计数仍保留（不因筛选而变）
-      expect(head!.text()).toContain('已掌握 1');
+      const rows = w.findAll('.ld-ce__table tbody tr');
+      expect(rows.length).toBe(2);
+      // 进行中（递归）排已掌握（变量）之前，闭包属于另一条路径不出现
+      expect(rows.map((r) => r.find('strong').text())).toEqual(['递归', '变量']);
+      expect(rows[0].findAll('td').map((td) => td.text())).toEqual(['递归', '进行中', '60%', '1 条 →']);
+      expect(w.find('.ld-ce__table thead').text()).toContain('掌握度');
+      expect(w.find('.ld-ce__table thead').text()).toContain('证据');
       w.unmount();
     } finally {
       if (origDetail) detailMock.mockImplementation(origDetail);
     }
   });
 
-  it('按概念名过滤（2026-11-11 第二轮）：客户端筛行、空态可一键清除', async () => {
+  it('点概念行证据条数筛时间线，清除后恢复全部事件', async () => {
     const detailMock = vi.mocked(liveGetLearnerDetail);
     const origDetail = detailMock.getMockImplementation();
     detailMock.mockResolvedValue(scopedDetail() as never);
+    getLearnerEvidence.mockResolvedValue({
+      items: [
+        { type: 'task-completed', detail: '变量练习', signal: 'mastery', score: 0.8, happenedAt: '2026-10-01T08:00:00Z', conceptKeys: ['变量'] },
+        { type: 'task-completed', detail: '递归练习', signal: 'mastery', score: 0.7, happenedAt: '2026-10-02T08:00:00Z', conceptKeys: ['递归'] },
+      ],
+      domain: [],
+      loadCurve: [],
+    });
     try {
       const w = await mountLd([]);
-      const rows = () => w.findAll('#ld-panel-evidence .ld-bar:not(.ld-bar--head)');
-      expect(rows().length).toBe(2);
+      expect(w.findAll('#ld-panel-evidence .ld-evidence .ld-ev').length).toBe(2);
+      const variableRow = w.findAll('.ld-ce__table tbody tr').find((r) => r.text().includes('变量'))!;
+      await variableRow.find('.ld-ce__ev').trigger('click');
+      await flushPromises();
 
-      const input = w.find('.ld-density__search');
-      expect(input.exists(), '按概念名过滤输入框应存在').toBe(true);
-      await input.setValue('递');
-      await nextTick();
-      expect(rows().length).toBe(1);
-      expect(rows()[0].text()).toContain('递归');
+      // 时间线只留与「变量」相关的 1 条，结论行给出 1 / 2
+      expect(w.findAll('#ld-panel-evidence .ld-evidence .ld-ev').length).toBe(1);
+      expect(w.find('#ld-panel-evidence .mk-section__conclusion').text()).toContain('关联 1 / 2 条');
 
-      await input.setValue('不存在的概念');
-      await nextTick();
-      expect(rows().length).toBe(0);
-      expect(w.find('.ld-density__empty').text()).toContain('没有名称包含「不存在的概念」的概念');
-      await w.find('.ld-density__empty button').trigger('click');
-      await nextTick();
-      expect((w.find('.ld-density__search').element as HTMLInputElement).value).toBe('');
-      expect(rows().length).toBe(2);
+      await w.find('.ld-ev-tools .mk-link').trigger('click');
+      await flushPromises();
+      expect(w.findAll('#ld-panel-evidence .ld-evidence .ld-ev').length).toBe(2);
+      w.unmount();
+    } finally {
+      if (origDetail) detailMock.mockImplementation(origDetail);
+    }
+  });
+
+  it('概念筛选无可关联事件时给出清除入口，不留下空白黑洞', async () => {
+    const detailMock = vi.mocked(liveGetLearnerDetail);
+    const origDetail = detailMock.getMockImplementation();
+    detailMock.mockResolvedValue(scopedDetail() as never);
+    getLearnerEvidence.mockResolvedValue({
+      items: [
+        { type: 'task-completed', detail: '其他事件', signal: 'mastery', score: 0.8, happenedAt: '2026-10-01T08:00:00Z', conceptKeys: ['概念甲'] },
+      ],
+      domain: [],
+      loadCurve: [],
+    });
+    try {
+      const w = await mountLd([]);
+      const variableRow = w.findAll('.ld-ce__table tbody tr').find((r) => r.text().includes('变量'))!;
+      await variableRow.find('.ld-ce__ev').trigger('click');
+      await flushPromises();
+      expect(w.find('.ld-ev-filterempty').text()).toContain('没有与「变量」关联的证据');
+      await w.find('.ld-ev-filterempty button').trigger('click');
+      await flushPromises();
+      expect(w.findAll('#ld-panel-evidence .ld-evidence .ld-ev').length).toBe(1);
       w.unmount();
     } finally {
       if (origDetail) detailMock.mockImplementation(origDetail);

@@ -69,26 +69,27 @@ describe('证据页 · 时间线不再憋在小盒子里', () => {
     expect(LD).toMatch(/\.ld-ev-scroll \{[^}]*max-height: min\(80vh, 900px\)/)
   })
 
-  it('上半屏是路径切片两栏，全路径压力/趋势沉到页面底部独立分组', () => {
-    // 2026-12-01 总/分边界：概念信号 → 预测校准 → 时间线/密度在上，压力曲线与趋势建议在底部。
-    expect(LD).toMatch(/\.ld-ev-grid \{[\s\S]{0,400}?grid-template-columns: minmax\(0, 1\.6fr\) minmax\(0, 1fr\)/)
-    expect(LD).toMatch(/\.ld-ev-grid \{[\s\S]{0,400}?align-items: stretch/)
+  it('证据时间线独占全宽，全路径压力/趋势沉到页面底部独立分组', () => {
+    // 2026-12-03：右下角「概念证据密度」孤岛撤除，时间线不再和它并排。
+    expect(LD).toMatch(/\.ld-ev-grid \{[\s\S]{0,250}?grid-template-columns: minmax\(0, 1fr\)/)
+    expect(LD).toMatch(/\.ld-ev-grid \{[\s\S]{0,250}?align-items: stretch/)
     expect(LD).toMatch(/\.ld-global-grid \{[\s\S]{0,300}?grid-template-columns: minmax\(0, 1\.5fr\) minmax\(0, 1fr\)/)
-    expect(LD).toMatch(/\.ld-ev-main,\s*\n\s*\.ld-ev-density \{ height: clamp\(420px, 54vh, 640px\)/)
+    expect(LD).toMatch(/\.ld-ev-main \{ height: clamp\(420px, 54vh, 640px\)/)
     expect(LD.indexOf('<section class="ld-global-group">')).toBeGreaterThan(LD.indexOf('<div class="ld-ev-grid">'))
   })
 
-  it('预测校准 3 列、趋势 4×2、证据密度条用中性灰蓝', () => {
+  it('预测校准 3 列、趋势 4×2；概念状态只给记忆薄弱留警示色', () => {
     expect(LD).toContain('.ld-cal__hits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));')
     expect(LD).toContain('.ld-kv--grid2 { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); }')
-    expect(LD).toContain('ld-bar__fill--evidence')
-    expect(LD).toContain('color-mix(in srgb, var(--mk-blue) 48%, var(--mk-surface-2))')
+    expect(LD).toMatch(/\.ld-cstatus\.is-fragile \{[^}]*var\(--mk-amber-bg\)/)
+    expect(LD).toMatch(/\.ld-cstatus\.is-mastered \{[^}]*color-mix/)
+    expect(LD).not.toContain('ld-bar__fill--evidence')
   })
 
-  it('三列诊断的滚动条就地声明成 4px 主题滑块（不回落 Windows 原生亮槽）', () => {
-    expect(LD).toMatch(/\.ld-sig-col__list::-webkit-scrollbar \{ width: 4px; \}/)
+  it('单列诊断的滚动条就地声明成 4px 主题滑块（不回落 Windows 原生亮槽）', () => {
+    expect(LD).toMatch(/\.ld-sig-list::-webkit-scrollbar \{ width: 4px; \}/)
     // 不写 scrollbar-width/scrollbar-color：一写 Chromium 就关掉自绘、改回原生槽
-    const block = LD.slice(LD.indexOf('.ld-sig-col__list {'), LD.indexOf('.ld-sig-col__list::-webkit-scrollbar-thumb:hover'))
+    const block = LD.slice(LD.indexOf('.ld-sig-list {'), LD.indexOf('.ld-sig-list::-webkit-scrollbar-thumb:hover'))
     // 只看真实声明（注释里会提到这两个属性名，说明为什么不能用它们）
     const decls = block.split(String.fromCharCode(10)).map((x) => x.trim())
     expect(decls.some((l) => /^scrollbar-(width|color)\s*:/.test(l))).toBe(false)
@@ -292,7 +293,7 @@ describe('概念证据密度：数值掌握度与三档标签同屏', () => {
     expect(Source).toContain('function masteryPctOf(item: ConceptLedgerItem): number | null')
     expect(Source).toContain('if (!Number.isFinite(score) || score <= 0) return null')
     // 模板侧按 null 渲染占位「—」，保证掌握列宽度稳定
-    expect(Source).toContain('{{ c.masteryPct === null ? \'—\' :')
+    expect(Source).toContain('v-if="c.masteryPct === null" class="mk-na">—</span>')
   })
 
   /* 2026-11-09 真数据核对（隔离实例 6 个虚拟人 / 10 条台账）：8 条是「0 证据 + 掌握度 0」，
@@ -411,17 +412,23 @@ describe('记忆与调度：合并为单一页签', () => {
 })
 
 describe('证据页纵向压缩', () => {
-  it('可复用基础 / 被阻塞基础 / 反复困惑 三列自适应，空列不再占位', () => {
-    expect(template).toMatch(/class="ld-sig-cols"/)
-    expect(Source).toMatch(/\.ld-sig-cols \{[^}]*grid-template-columns: repeat\(auto-fit, minmax\(220px, 1fr\)\)/)
+  it('反复出现 / 被驳基础 / 可复用基础收进单列 Tab，按排查优先级排序', () => {
+    expect(template).toMatch(/class="mk-seg ld-sig-tabs" role="tablist"/)
+    expect(Source).toMatch(/\{ key: 'confusion', label: '反复出现'/)
+    expect(Source).toMatch(/\{ key: 'blocked', label: '被驳基础'/)
+    expect(Source).toMatch(/\{ key: 'reusable', label: '可复用基础'/)
+    // 默认落位：反复出现有数据 → 被驳 → 可复用
+    expect(Source).toMatch(/if \(recurringConfusions\.value\.length\) return 'confusion'/)
+    expect(Source).toMatch(/if \(foundations\.value\.blocked\.length\) return 'blocked'/)
+    expect(template).not.toContain('ld-sig-cols')
   })
 
-  it('三项诊断预览 5 条不截断，展开全部后才 260px 内滚', () => {
-    expect(Source).toMatch(/\.ld-sig-col__list \{[^}]*max-height: none;[^}]*overflow: visible/)
-    expect(Source).toMatch(/\.ld-sig-col__list--expanded \{[^}]*max-height: 260px;[^}]*overflow-y: auto/)
-    // 三列都挂了预览/展开类
-    expect((template.match(/ld-sig-col__list/g) || []).length).toBeGreaterThanOrEqual(3)
-    expect((template.match(/ld-sig-col__list--expanded/g) || []).length).toBe(3)
+  it('单列诊断默认 5 条，展开全部后才 300px 内滚', () => {
+    expect(Source).toMatch(/\.ld-sig-list \{[^}]*max-height: none;[^}]*overflow: visible/)
+    expect(Source).toMatch(/\.ld-sig-list--expanded \{[^}]*max-height: 300px;[^}]*overflow-y: auto/)
+    expect(Source).toContain('const SIG_COL_PREVIEW = 5')
+    expect(template).toContain('sigTabSlice(recurringConfusions)')
+    expect(template).toContain('sigTabSlice(activeSigList)')
   })
 
   it('证据时间线卡顶为 .mk-seg 分段切换，默认事件时间线，切换看校准记录', () => {
@@ -441,34 +448,30 @@ describe('证据页纵向压缩', () => {
     expect(template).toContain('class="ld-ev-scroll"')
   })
 
-  it('证据页上方是路径切片两栏，全路径汇总沉到页底', () => {
-    // 2026-12-01 总/分边界：概念信号 → 预测校准 → 时间线/密度在上；
-    // 学习压力与趋势建议（跨路径）移到最底部独立分组。
+  it('证据页时间线独占全宽，全路径汇总沉到页底', () => {
+    // 2026-12-03：撤右下角密度孤岛；时间线全宽，全路径压力/趋势仍在最底部。
     expect(Source).toMatch(/\.ld-ev-grid \{[^}]*align-items: stretch/)
-    expect(Source).toMatch(/\.ld-ev-main,\s*\n\s*\.ld-ev-density \{ height: clamp\(420px, 54vh, 640px\)/)
+    expect(Source).toMatch(/\.ld-ev-main \{ height: clamp\(420px, 54vh, 640px\)/)
     expect(Source).toMatch(/\.ld-global-grid \{[^}]*grid-template-columns: minmax\(0, 1\.5fr\) minmax\(0, 1fr\)/)
     expect(template).toContain('class="ld-global-group"')
     expect(template.indexOf('class="ld-global-group"')).toBeGreaterThan(template.indexOf('class="ld-ev-grid"'))
-    expect(template).toContain('class="mk-card ld-ev-density"')
-    expect(template).toContain('class="ld-density__scroll"')
+    expect(template).not.toContain('mk-card ld-ev-density')
+    expect(template).not.toContain('ld-density__scroll')
   })
 
-  it('概念证据密度为单行固定列结构（28px 行高，概念 / 掌握 / 证据三列同一基线）', () => {
-    expect(Source).toMatch(/\.ld-bar \{[^}]*display: flex;[^}]*height: 28px/)
-    // 三列定宽：掌握列无值也占位，否则条形起点会随胶囊有无左右跳（2026-11-11 用户截图）
-    expect(Source).toMatch(/\.ld-bar__head \{[^}]*grid-template-columns: minmax\(0, 1fr\) 60px 132px/)
-    const anchor = template.indexOf('<h3 class="mk-card__title">概念证据密度</h3>')
-    const density = template.slice(anchor, template.indexOf('</section>', anchor))
-    // 表头三列：概念 / 掌握 / 证据（条）
-    expect(density).toContain('>概念<')
-    expect(density).toContain('>掌握<')
-    expect(density).toContain('>证据（条）<')
-    expect(density).toContain('ld-bar__track')
-    expect(density).toContain('ld-bar__ev')
-    expect(density).toContain('ld-bar__evidence')
-    expect(density).not.toContain('ld-bar__badges')
-    // 0 条不再写「暂无」：表头已给单位，行内只留数字，避免与掌握度并排读成矛盾
-    expect(density).not.toContain("'暂无'")
+  it('概念与证据表：概念 / 状态 / 掌握度 / 证据四列，点证据条数可下钻时间线', () => {
+    expect(template).toContain('class="mk-table mk-table--dense ld-ce__table"')
+    const anchor = template.indexOf('ld-ce__table')
+    const table = template.slice(anchor, template.indexOf('</table>', anchor))
+    expect(table).toContain('>概念<')
+    expect(table).toContain('>状态<')
+    expect(table).toContain('>掌握度<')
+    expect(table).toContain('>证据<')
+    expect(table).toContain('class="ld-cstatus"')
+    expect(table).toContain('class="mk-link ld-ce__ev"')
+    expect(table).toContain('filterEvidenceByConcept(c.label)')
+    expect(table).not.toContain('mk-minibar')
+    expect(table).not.toContain('ld-bar__track')
   })
 })
 
