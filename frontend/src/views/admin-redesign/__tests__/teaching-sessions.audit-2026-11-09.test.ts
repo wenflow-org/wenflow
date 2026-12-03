@@ -293,7 +293,9 @@ describe('课后总结列的信号徽章（对齐顶部 KPI）', () => {
       const row = wrapper.findAll('tbody tr').find((r) => r.text().includes('主题 ' + id))!;
       return row.findAll('.ts-out .mk-badge').map((b) => b.text());
     };
-    expect(badges('ok-1')).toEqual(['有总结']);
+    // 2026-12-04 视觉降噪：「有总结」由正向胶囊改为弱化文字，不再计入 ts-out 徽章
+    expect(badges('ok-1')).toEqual([]);
+    expect(wrapper.findAll('tbody tr')[0].find('.ts-out__ok').text()).toBe('有总结');
     expect(badges('abn-1')).toContain('异常');
     expect(badges('adv-1')).toContain('有建议');
     expect(badges('both-1')).toEqual(['缺总结', '异常', '有建议']);

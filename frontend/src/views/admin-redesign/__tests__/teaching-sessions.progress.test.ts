@@ -479,7 +479,7 @@ describe('TeachingSessions 页层次（newui renderSessions / openTurnDetail 对
     wrapper.unmount();
   });
 
-  it('课后总结：有总结 / 缺总结都用徽章（绿实心 / 琥珀虚线），未生成按空值', async () => {
+  it('课后总结：有总结走弱化文字、缺总结才用琥珀徽章，未生成按空值', async () => {
     listMock.mockResolvedValue({
       data: {
         success: true,
@@ -494,15 +494,14 @@ describe('TeachingSessions 页层次（newui renderSessions / openTurnDetail 对
     });
     const wrapper = await mountLive();
     const rows = wrapper.findAll('tbody tr');
-    const ok = rows[0].find('.ts-out .mk-badge');
+    const ok = rows[0].find('.ts-out .ts-out__ok');
     expect(ok.text()).toBe('有总结');
-    expect(ok.classes()).toContain('mk-badge--ok');
+    // 2026-12-04 视觉降噪：正常结论不再叠第二颗正向胶囊，只有异常（缺总结）发徽章
+    expect(rows[0].find('.ts-out .mk-badge').exists()).toBe(false);
     const missing = rows[1].find('.ts-out .mk-badge');
     expect(missing.text()).toBe('缺总结');
     expect(missing.classes()).toContain('mk-badge--warn');
     expect(rows[2].find('.ts-out .mk-na').text()).toBe('—');
-    // 旧的灰色文字档位下线，两档统一走徽章
-    expect(wrapper.find('.ts-out__text').exists()).toBe(false);
     wrapper.unmount();
   });
 

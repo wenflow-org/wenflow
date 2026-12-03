@@ -201,7 +201,7 @@
                 :aria-sort="tsSortState('interact')"
                 @click="toggleTsSort('interact')"
               ><button type="button" class="mk-th__btn" @click.stop="toggleTsSort('interact')">时长<span class="mk-th__caret" aria-hidden="true"></span></button></th>
-              <th v-if="!tsHiddenCols.has('messages')" scope="col" class="ts-c-msg">消息</th>
+              <th v-if="!tsHiddenCols.has('messages')" scope="col" class="ts-c-msg">学习者发言</th>
               <th v-if="!tsHiddenCols.has('knowledge')" scope="col" class="ts-c-kp">知识点</th>
               <th v-if="!tsHiddenCols.has('output')" scope="col" class="ts-c-out">课后总结</th>
               <th v-if="!tsHiddenCols.has('attention')" scope="col" class="ts-c-att">关注</th>
@@ -290,9 +290,9 @@
                   <!-- 2026-10-27 用户「总结那边还有四类，简化一下」：行内只留两档——
                        有总结（文字）/ 缺总结（徽章，含降级总结，与 KPI、筛选同一口径）；
                        未生成是过程态，按空值占位；降级与建议细节留在 title。 -->
-                  <!-- 2026-10-27 用户「有总结可以设计 pill」：总结结果成对用徽章——
-                       有总结=绿色实心，缺总结=琥珀虚线；两者是同一列的两个结论档。 -->
-                  <span v-if="wrapupTier(r) === 'complete'" class="mk-badge mk-badge--ok">有总结</span>
+                  <!-- 2026-12-04 视觉降噪：正向结论不再发绿胶囊——已完成行已有「已完成」状态胶囊，
+                       再叠一颗绿「有总结」是同一屏第二个正向色块。改为弱化文字，只有缺总结才用琥珀徽章发声。 -->
+                  <span v-if="wrapupTier(r) === 'complete'" class="ts-out__ok">有总结</span>
                   <span v-else-if="wrapupTier(r) === 'missing'" class="mk-badge mk-badge--warn">缺总结</span>
                   <span v-else class="mk-na">—</span>
                   <!-- 2026-11-09 用户走查（图 3）：顶部「异常 2 / 有建议 14」在列里找不到落点——
@@ -728,7 +728,7 @@ const tsColDefs = [
   { key: 'mode', label: '课型' },
   { key: 'track', label: '完成方式' },
   { key: 'duration', label: '时长' },
-  { key: 'messages', label: '消息' },
+  { key: 'messages', label: '学习者发言' },
   { key: 'knowledge', label: '知识点' },
   { key: 'output', label: '课后总结' },
   { key: 'attention', label: '关注' },
@@ -1195,7 +1195,7 @@ function startAbsTitle(r: Row): string | undefined {
 /** 时长 / 消息 / 知识点共用的悬停读数：拆列后知识点在窄档不占列宽，读数仍可查 */
 function interactTitle(r: Row): string | undefined {
   if (!r.duration) return undefined
-  const parts = [`时长 ${fmtDuration(r.duration)}`, `${fmtCount(r.messageCount)} 条消息`]
+  const parts = [`时长 ${fmtDuration(r.duration)}`, `${fmtCount(r.messageCount)} 次学习者发言`]
   if (r.knowledgePointCount) parts.push(`${fmtCount(r.knowledgePointCount)} 个知识点`)
   return parts.join(' · ')
 }
@@ -1295,8 +1295,9 @@ defineExpose({ refreshNow })
 .ts-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 100%; }.ts-status .ts-status__main { min-width: 64px; justify-content: center; }/* 可点异常徽章已迁工具条右组「异常」chip（2026-10-04 分布卡退役后两度搬家，ts-badge-toggle 随撤） */
 /* 课型去胶囊（2026-10-27）：分类值直接用正文文本，不为「正课」这类常态值着色；默认收起，列菜单可开。 */
 .ts-mode { white-space: nowrap; }
-/* 产物格：有总结 / 缺总结两档都用徽章，在固定列宽内换行；建议处置并入 title，不再占行内位置。 */
-.ts-out { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }/* 加载失败错误条：形态回归共享 .mk-alert--row（红底/字号/按钮形态），页私有只留外边距 */
+/* 产物格：有总结弱化文字、缺总结琥珀徽章；建议处置并入 title，不再占行内位置。 */
+.ts-out { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ts-out__ok { color: var(--mk-muted); font-size: var(--mk-admin-fs-aux); white-space: nowrap; }/* 加载失败错误条：形态回归共享 .mk-alert--row（红底/字号/按钮形态），页私有只留外边距 */
 .ts-error { margin: 0 16px 10px; }
 .ts-stale-note { margin: 0 16px 6px; color: var(--mk-muted); font-size: var(--mk-admin-fs-aux); }/* 状态分布卡已退役改 buckets 构成带（2026-10-04；原语 MkBuckets 已随无引用下线）。
    4K：抽屉加宽 + 字号跟随壳层放大（置于基础样式之后确保覆盖） */

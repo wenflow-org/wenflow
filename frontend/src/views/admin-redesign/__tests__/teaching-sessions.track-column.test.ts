@@ -130,25 +130,25 @@ describe('教学会话完成方式列（#105，2026-10-21 只留通道）', () =
   });
 });
 
-describe('教学会话「互动」拆成时长 / 消息 / 知识点三列（2026-10-19 用户走查）', () => {
-  it('默认只留「时长」；「消息」「知识点」进列菜单，没有叠词的「互动」', async () => {
+describe('教学会话「互动」拆成时长 / 学习者发言 / 知识点三列（2026-10-19 用户走查）', () => {
+  it('默认只留「时长」；「学习者发言」「知识点」进列菜单，没有叠词的「互动」', async () => {
     listMock.mockResolvedValue({ data: { data: { items: [makeItem('a')], total: 1 } } });
     const wrapper = await mountTs();
 
     const headers = wrapper.findAll('thead th').map((th) => th.text());
     expect(headers).toContain('时长');
-    expect(headers).not.toContain('消息');
+    expect(headers).not.toContain('学习者发言');
     expect(headers).not.toContain('知识点');
     expect(headers).not.toContain('互动');
-    await showColumn(wrapper, '消息');
+    await showColumn(wrapper, '学习者发言');
     await showColumn(wrapper, '知识点');
     const after = wrapper.findAll('thead th').map((th) => th.text());
-    expect(after).toContain('消息');
+    expect(after).toContain('学习者发言');
     expect(after).toContain('知识点');
     expect(after).not.toContain('互动');
   });
 
-  it('三个读数各占一格：时长按分钟格式化、消息带「条」、知识点带「个」', async () => {
+  it('三个读数各占一格：时长按分钟格式化、学习者发言带「条」、知识点带「个」', async () => {
     listMock.mockResolvedValue({
       data: {
         data: {
@@ -158,7 +158,7 @@ describe('教学会话「互动」拆成时长 / 消息 / 知识点三列（2026
       }
     });
     const wrapper = await mountTs();
-    await showColumn(wrapper, '消息');
+    await showColumn(wrapper, '学习者发言');
     await showColumn(wrapper, '知识点');
 
     const cells = wrapper.findAll('.ts-ia');

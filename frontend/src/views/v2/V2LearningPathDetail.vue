@@ -306,12 +306,13 @@
                   <button type="button" v-else-if="task.status === 'completed'" class="task__done-label" @click="viewFeedback(task)">查看反馈</button>
                   <span v-else-if="taskCls(task) === 'locked'" class="task__lock-label">{{ taskLockReason(task) }}</span>
                   <!-- 未锁且未完成的课次都得有入口（2026-11-03 真人走查根因修复）：
-                       此前只给「当前任务」一颗 CTA，其余未完成课次落到不可点的「待开始」文案上——
-                       一门已解锁、待开始的课在路径页没有任何进入方式。 -->
+                       此前只给「当前任务」一颗 CTA，其余未完成课次落到不可点的「未开始」文案上——
+                       一门已解锁、未开始的课在路径页没有任何进入方式。
+                       2026-12-04 名词一致：与 B 端任务状态「未开始」同词，不再写「待开始」。 -->
                   <button v-else-if="canLearn" type="button" class="task__cta" @click="goLearn(task.id)">
                     {{ task.status === 'in_progress' ? '继续学习' : '开始学习' }}
                   </button>
-                  <span v-else class="task__todo-label">待开始</span>
+                  <span v-else class="task__todo-label">未开始</span>
                   <button
                     v-if="canEditTask(task) && structuralEditMode"
                     type="button"
