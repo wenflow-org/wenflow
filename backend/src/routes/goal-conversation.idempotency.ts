@@ -21,7 +21,7 @@ const GOAL_IDEMPOTENCY_TTL_MS = 5 * 60 * 1000;
 const GOAL_IDEMPOTENCY_MAX_ENTRIES = 2000;
 const GOAL_IDEMPOTENCY_KEY_MAX_CHARS = 128;
 
-const goalIdempotencyStore = new Map<string, IdempotencyEntry<any>>();
+const goalIdempotencyStore = new Map<string, IdempotencyEntry<unknown>>();
 
 export function readGoalIdempotencyKey(rawHeader: unknown): string | undefined {
   if (typeof rawHeader !== 'string') return undefined;

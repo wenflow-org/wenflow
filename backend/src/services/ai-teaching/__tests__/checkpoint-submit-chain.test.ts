@@ -36,7 +36,13 @@ jest.mock('../../../skills', () => ({
   auxSkillDefinitionMap: {},
   peerAgentDefinition: {},
 }))
-jest.mock('../../../skills/teaching-turn', () => ({ teachingTurnAgentDefinition: {} }))
+jest.mock('../../../skills/teaching-turn', () => {
+  const actual = jest.requireActual('../../../skills/teaching-turn')
+  return {
+    ...actual,
+    teachingTurnAgentDefinition: {},
+  }
+})
 // 降级遥测：同题复问抑制必须打遥测（source='ai-teaching/teaching-turn-checkpoint'），此处只断言调用
 jest.mock('../../../skills/degradation-telemetry', () => ({
   recordDegradation: (...args: unknown[]) => mockRecordDegradation(...args),

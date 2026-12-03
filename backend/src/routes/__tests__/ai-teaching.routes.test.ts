@@ -330,6 +330,7 @@ describe('ai-teaching routes', () => {
         lessonContract: null,
         lessonReport: null,
         exitTicket: null,
+        board: null,
         branch: null,
         // 课堂阶段摘要（2026-11-26）：字段恒在；协议未生效/旧课堂为 null，前端据此保持原读数
         lessonPhase: null,

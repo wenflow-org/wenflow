@@ -513,7 +513,6 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
       milestones
     });
     
-  return null;
     const virtualReplyStart = Date.now();
     const { knowledgeSnapshot, learnerMemoryForSimulator } = await loadTeachTurnKnowledgeAssets(
       session.userId,

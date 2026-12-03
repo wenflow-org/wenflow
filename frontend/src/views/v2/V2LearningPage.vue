@@ -6604,7 +6604,7 @@ onBeforeUnmount(() => {
   width: 100%;
   margin-top: 8px;
   padding: 9px 12px;
-  border-radius: 10px;
+  border-radius: var(--mk-radius-lg);
   border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
   background: color-mix(in srgb, var(--blue) 6%, var(--surface));
   color: var(--ink);
