@@ -22,7 +22,8 @@ import {
   adminRuntimeDefinitionsApi,
   adminFeedbackApi,
   adminLearningContentApi,
-  adminDevtoolsApi
+  adminDevtoolsApi,
+  adminHealthCenterApi
 } from '@/api/adminApi'
 import {
   dataSource,
@@ -1257,7 +1258,9 @@ async function fetchLiveOverview(): Promise<OverviewHead> {
       trend: activeTrend,
       foot: `今日新增 ${fmt(Number(users.newToday || 0))} · ${baseNote(!!activeTrend)}`,
       hint: '',
-      note: `总用户 ${users.total ?? 0}`,
+      /* 口径注（2026-12-03）：后端 total 只排除虚拟学习者账号；
+         不写清范围时，与下方教学会话去重读数并排会被读成同一口径。 */
+      note: `总用户 ${users.total ?? 0} · 不含虚拟学习者`,
     },
     {
       // P2 文案纠偏：原「系统活跃」与值错位（值=进行中目标对话数快照），名实相符改为「进行中对话」。
@@ -2504,25 +2507,33 @@ export function setLiveOpsPendingCounts(part: Partial<{ feedback: number | null;
   liveOpsPending.value = { ...next, loaded: true }
 }
 
-/** 侧栏导航徽章：live 真实计数（无数据时不显示） */
+/** 健康中心异常项数（error / warn，不含 info）：侧栏角标唯一来源；null = 未读到，不显示 0。 */
+export const liveHealthAbnormal = ref<number | null>(null)
+
+async function fetchLiveHealthAbnormal(): Promise<void> {
+  const res = await adminHealthCenterApi.getSummary()
+  const body = (res.data?.data ?? res.data) as { health?: { abnormal?: number } } | null
+  const n = Number(body?.health?.abnormal)
+  if (Number.isFinite(n)) liveHealthAbnormal.value = Math.max(0, n)
+}
+
+/** 侧栏导航徽章：只保留动态异常（待办 / 健康异常 / 近 7 天失败），0 与未读数不挂。 */
 export const liveNavBadges = computed<Record<string, string>>(() => {
   const out: Record<string, string> = {}
-  const virtuals = liveVirtuals.value.length
-  if (virtuals > 0) out['virtual-learners'] = String(virtuals)
-  const skills = liveSkillProfiles.value.length
-  if (skills > 0) out.skills = String(skills)
   // 运营中心角标 = 待办件数（反馈 / 失败路径 / 死信 / 草稿公告），与落地页读数带同一口径
   // （2026-11-01 评审口径取代本地此前的 published 计数；公告已折入运营中心 tab）
   const drafts = liveAnnouncements.value.filter((a) => a.status === 'draft').length
   const p = liveOpsPending.value
   const pending = p.feedback + p.paths + p.dead + drafts
   if (pending > 0) out['ops-hub'] = String(pending)
+  // 健康异常：health.abnormal（error/warn，不含 info）。null = 未读到，不冒充 0。
+  const healthAbnormal = liveHealthAbnormal.value
+  if (healthAbnormal != null && healthAbnormal > 0) out['health-center'] = String(healthAbnormal)
   // 事故信号：近 7 天失败数（>0 时侧栏亮红）。2026-10-28 数据审计 P1：用后端全量
   // stats.error（与角标落地页 ?range=week&status=err 的「失败（N）」同源）；旧后端
   // 无 stats 时回退 200 行采样（Shell 的 title 会如实标注）。
   // 2026-11-08 口径：失败 = 未成功（error + timeout）——落地页的「仅失败」发 status=failed，
-  // 只数 error 会让角标比落地页少一批超时行。（并集：远程分支未见过本地这条修，
-  // 不得随徽标口径一起退回 spans 采样）
+  // 只数 error 会让角标比落地页少一批超时行。
   const bootStats = liveExecWeekStats.value
   const bootFailed = bootStats ? Number(bootStats.error || 0) + Number(bootStats.timeout || 0) : NaN
   const failed = Number.isFinite(bootFailed) && bootFailed > 0
@@ -2532,7 +2543,17 @@ export const liveNavBadges = computed<Record<string, string>>(() => {
   return out
 })
 
-/** 红色告警徽章场景（事故信号，区别于普通计数徽章） */
+/** 实时运行态（绿点）：虚拟学习者当前有会话在跑时才亮，不显示总数。 */
+export const liveNavDots = computed<Record<string, string>>(() => {
+  const out: Record<string, string> = {}
+  const running = Number(liveVirtualRunStats.value.running || 0)
+  if (running > 0) out['virtual-learners'] = String(running)
+  return out
+})
+
+/** 浅红异常角标场景（待办 / 健康 / 失败），与绿色运行点区分。 */
+export const exceptionNavBadges = new Set(['ops-hub', 'health-center', 'execution-logs'])
+/** 历史报警集合：执行日志现由 exceptionNavBadges 统一控制浅红；保留导出供兼容。 */
 export const alarmNavBadges = new Set(['execution-logs'])
 
 async function fetchLiveAnnouncements(): Promise<void> {
@@ -2660,7 +2681,9 @@ const liveDomainReady: Record<string, () => boolean> = {
   catalog: () => liveSkillCatalog.value.length > 0,
   registration: () => registrationEnabled.value !== null,
   announcements: () => liveAnnouncements.value.length > 0,
-  opsPending: () => liveOpsPending.value.loaded
+  opsPending: () => liveOpsPending.value.loaded,
+  healthSummary: () => liveHealthAbnormal.value !== null,
+  virtualStats: () => liveVirtualStatsLoaded.value
 }
 
 const liveDomainFresh = (key: string): boolean => {
@@ -2675,7 +2698,8 @@ const liveDomainSkippable = (key: string, force: boolean): boolean =>
 /* ================= 总入口 ================= */
 /**
  * 渐进式加载：首屏只等 spans + overview（落地页所需），
- * 其余 10 个域后台并行，页面响应式填充；liveLoading 到全部结束才复位。
+ * 其余域（含侧栏角标所需的健康异常 / 虚拟运行中计数）后台并行，页面响应式填充；
+ * liveLoading 到全部结束才复位。
  * @param force 显式刷新（Shell 刷新按钮）：true 时绕过域级 TTL 缓存全量重拉
  */
 export async function loadLiveData(force = false) {
@@ -2699,7 +2723,12 @@ export async function loadLiveData(force = false) {
     catalog: fetchLiveSkillCatalog,
     registration: fetchRegistrationSetting,
     announcements: fetchLiveAnnouncements,
-    opsPending: fetchLiveOpsPending
+    opsPending: fetchLiveOpsPending,
+    healthSummary: fetchLiveHealthAbnormal,
+    virtualStats: async () => {
+      await fetchLiveVirtualStats()
+      liveVirtualStatsLoaded.value = true
+    }
   }
 
   // 首屏门闩两笔并行（性能批 2026-09-30）：spans 与 overview 是两个独立 GET，

@@ -210,7 +210,7 @@ function rowTitle(r: RankRow): string {
 .tc-table__head {
   padding: 7px 0 6px;
   border-bottom: 1px solid var(--mk-line);
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-aux);
   font-weight: 600;
   letter-spacing: 0.05em;
   color: var(--mk-faint);
@@ -260,32 +260,32 @@ function rowTitle(r: RankRow): string {
   justify-content: center;
   width: 20px;
   height: 20px;
-  border-radius: 6px;
-  font-size: var(--mk-fs-micro);
-  font-weight: 700;
+  font-size: var(--mk-admin-fs-aux);
+  font-weight: 400;
   font-style: normal;
-  color: var(--mk-muted);
-  background: var(--mk-surface-3);
+  color: var(--mk-table-secondary);
+  background: transparent;
   font-variant-numeric: tabular-nums;
 }
 /* 前三名徽章：文字用 accent-deep（暗色 #7aa2ff），--mk-blue 在暗色浅蓝底上仅 3.96:1 */
-.tc-rank__no--top { background: var(--mk-blue-bg); color: var(--mk-accent-deep); }
+/* 2026-12-03：不再用蓝底方块 / 暗色圆圈区分名次，两张排行卡统一纯数字。 */
+.tc-rank__no--top { background: transparent; color: var(--mk-table-secondary); }
 
 /* 名称列 */
 .tc-c--name { display: flex; align-items: center; gap: 9px; }
 .tc-c__main { display: grid; gap: 1px; min-width: 0; }
 .tc-c__main strong {
   display: block;
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-body);
   font-weight: 600;
-  color: var(--mk-ink);
+  color: var(--mk-table-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .tc-c__sub {
   font-style: normal;
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-aux);
   color: var(--mk-faint);
   /* 副行是「输入 7.1M · 输出 201.0K」这类中文标签 + 数字，走正文；对齐交给 tabular-nums */
   font-variant-numeric: tabular-nums;
@@ -302,19 +302,19 @@ function rowTitle(r: RankRow): string {
 /* 数字：对齐靠 tabular-nums，字体跟正文（等宽只给 id / 代码） */
 .tc-num {
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
-  color: var(--mk-ink);
+  font-weight: 400;
+  color: var(--mk-table-primary);
   white-space: nowrap;
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-body);
 }
 /* 成本列（审核 #112）：等宽数字右对齐，未定价走暗灰占位（2026-10-14 用户评审：
    占位符不该是亮白字——那是「有值」的着装） */
 .tc-cost {
   font-family: var(--mk-mono);
   font-variant-numeric: tabular-nums;
-  font-size: var(--mk-fs-micro);
-  font-weight: 600;
-  color: var(--mk-ink);
+  font-size: var(--mk-admin-fs-body);
+  font-weight: 400;
+  color: var(--mk-table-primary);
   text-align: right;
   white-space: nowrap;
 }
@@ -324,38 +324,38 @@ function rowTitle(r: RankRow): string {
    原页内渐变条（.tc-share__track/__bar 自搓 + 双暗色补丁）已删 */
 .tc-share__num {
   text-align: right;
-  font-size: var(--mk-fs-micro);
-  font-weight: 700;
-  color: var(--mk-muted);
+  font-size: var(--mk-admin-fs-body);
+  font-weight: 400;
+  color: var(--mk-table-secondary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-/* 4K 档：跟随全站节奏 */
+/* 4K 档：跟随全站节奏（字号四档 token 已随视口自抬，这里只调密度） */
 @media (min-width: 2000px) {
   .tc-table { padding: 2px 16px 0; }
-  .tc-c__main strong, .tc-num { font-size: var(--mk-fs-body); }
-  .tc-c__sub { font-size: var(--mk-fs-micro); }
-  .tc-rank__no { width: 22px; height: 22px; font-size: var(--mk-fs-micro); }
+  .tc-c__main strong, .tc-num { font-size: var(--mk-admin-fs-body); }
+  .tc-c__sub { font-size: var(--mk-admin-fs-aux); }
+  .tc-rank__no { width: 22px; height: 22px; font-size: var(--mk-admin-fs-aux); }
   .tc-share__bar { height: 7px; }
-  .tc-share__num { font-size: var(--mk-fs-micro); }
+  .tc-share__num { font-size: var(--mk-admin-fs-body); }
   /* MkCellAvatar 根节点（scoped 可命中子组件根）：排行表紧凑尺寸 + 大屏三档缩放 */
-  .mk-ava { width: 22px; height: 22px; font-size: var(--mk-fs-micro); }
+  .mk-ava { width: 22px; height: 22px; font-size: var(--mk-admin-fs-aux); }
 }
 @media (min-width: 2800px) {
-  .tc-c__main strong, .tc-num { font-size: var(--mk-fs-micro); }
-  .tc-c__sub { font-size: var(--mk-fs-micro); }
-  .tc-rank__no { width: 26px; height: 26px; font-size: var(--mk-fs-micro); border-radius: var(--mk-radius-sm); }
+  .tc-c__main strong, .tc-num { font-size: var(--mk-admin-fs-body); }
+  .tc-c__sub { font-size: var(--mk-admin-fs-aux); }
+  .tc-rank__no { width: 26px; height: 26px; font-size: var(--mk-admin-fs-aux); border-radius: var(--mk-radius-sm); }
   .tc-share__bar { height: 8px; }
-  .tc-share__num { font-size: var(--mk-fs-micro); }
-  .mk-ava { width: 28px; height: 28px; font-size: var(--mk-fs-micro); }
+  .tc-share__num { font-size: var(--mk-admin-fs-body); }
+  .mk-ava { width: 28px; height: 28px; font-size: var(--mk-admin-fs-aux); }
 }
 @media (min-width: 3600px) {
-  .tc-c__main strong, .tc-num { font-size: var(--mk-fs-emphasis); }
-  .tc-c__sub { font-size: var(--mk-fs-body); }
-  .tc-rank__no { width: 30px; height: 30px; font-size: var(--mk-fs-micro); }
+  .tc-c__main strong, .tc-num { font-size: var(--mk-admin-fs-body); }
+  .tc-c__sub { font-size: var(--mk-admin-fs-aux); }
+  .tc-rank__no { width: 30px; height: 30px; font-size: var(--mk-admin-fs-aux); }
   .tc-share__bar { height: 10px; }
-  .tc-share__num { font-size: var(--mk-fs-body); }
-  .mk-ava { width: 32px; height: 32px; font-size: var(--mk-fs-micro); }
+  .tc-share__num { font-size: var(--mk-admin-fs-body); }
+  .mk-ava { width: 32px; height: 32px; font-size: var(--mk-admin-fs-aux); }
 }
 </style>

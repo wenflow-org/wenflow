@@ -195,7 +195,7 @@
                 </div>
               </td>
               <td v-if="!hiddenCols.has('updated')" :title="fmtDate(activityAt(p))">
-                <span class="mk-cell-sub">{{ timeAgo(activityAt(p)) }}</span>
+                <span class="mk-cell-sub mk-cell-value">{{ timeAgo(activityAt(p)) }}</span>
               </td>
               <td>
                 <!-- 操作列（2026-10-27 统一）：每行一枚一级文字动作 + ⋯ 菜单。
@@ -754,7 +754,7 @@ defineExpose({ reload: () => void reload(true) })
   border: 1px solid color-mix(in srgb, var(--mk-red) 35%, var(--mk-line));
   background: var(--mk-surface);
 }
-.oc-stats-error__msg { font-size: var(--mk-fs-micro); color: var(--mk-red); }
+.oc-stats-error__msg { font-size: var(--mk-admin-fs-aux); color: var(--mk-red); }
 /* 可点 KPI 的选中态（2026-10-26）：蓝只给可交互与选中，与 .lc-kpi--on / .mr-kpi--on 同一判例 */
 .oc-kpi--on { border-color: var(--mk-blue); }
 /* 行菜单打开中的所属行：浮层 fixed 脱离行盒，不加底色时看不出它属于哪条路径 */
@@ -770,7 +770,7 @@ defineExpose({ reload: () => void reload(true) })
 .oc-progress { display: grid; gap: 4px; min-width: 0; }
 .oc-progress__top { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .oc-progress__top .mk-minibar { flex: 1; min-width: 0; }
-.oc-progress__num { flex: none; min-width: 34px; text-align: right; font-family: var(--mk-mono); font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.oc-progress__num { flex: none; min-width: 34px; text-align: right; font-family: var(--mk-mono); font-size: var(--mk-admin-fs-body); color: var(--mk-muted); }
 /* 课程 / 阶段读数直出（#54）：等宽数字、不抢主值 */
 .oc-progress__count { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* 固定列宽（2026-10-22 与教学会话/目标对话同判例）：auto 布局下路径/用户两列按当页最长
@@ -810,6 +810,6 @@ defineExpose({ reload: () => void reload(true) })
    2026-10-06 审核 #57：≥2000 / ≥2800 两档原先把 .oc-progress__num 覆写成与基准相同的
    var(--mk-fs-micro)（token 本身已随档位变化），属零效果空转，随撤；仅保留 ≥3600 真升档 */
 @media (min-width: 3600px) {
-  .oc-progress__num { font-size: var(--mk-fs-body); }
+  .oc-progress__num { font-size: var(--mk-admin-fs-body); }
 }
 </style>

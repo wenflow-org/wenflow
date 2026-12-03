@@ -123,8 +123,8 @@ describe('审计日志展开行：箭头旋转与展开区口径行位置', () =
     await tr.trigger('click');
     await nextTick();
 
-    // 末列表头仍是可读的「详情」，按钮 aria-expanded 指向全局详情抽屉。
-    const header = w.findAll('th').find((th) => th.text().trim() === '详情');
+    // 末列表头恢复全站统一的「操作」（2026-12-03），按钮 aria-expanded 指向全局详情抽屉。
+    const header = w.findAll('th').find((th) => th.text().trim() === '操作');
     expect(header?.exists()).toBe(true);
     const btn = w.find('.al-table .mk-actions button.mk-link');
     expect(btn.exists()).toBe(true);

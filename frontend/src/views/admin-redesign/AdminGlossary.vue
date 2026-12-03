@@ -414,7 +414,7 @@ onMounted(() => {
 
 <style scoped>
 .mg__head { margin-bottom: 14px; }
-.mg__title { margin: 0 0 2px; font-size: var(--mk-fs-20); font-weight: 800; color: var(--mk-ink); }
+.mg__title { margin: 0 0 2px; font-size: var(--mk-admin-fs-page); font-weight: 600; color: var(--mk-ink); }
 
 /* 吸顶工具条：整页下滚时搜索/分类常驻（顶栏高度由壳层内容区决定，top:0 即内容区顶） */
 .mg__toolbar {
@@ -500,7 +500,7 @@ onMounted(() => {
 }
 
 @media (min-width: 2000px) {
-  .mg__title { font-size: var(--mk-fs-emphasis); }
+  .mg__title { font-size: var(--mk-admin-fs-page); }
   .mg__grid { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
 }
 </style>

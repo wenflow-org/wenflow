@@ -900,7 +900,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: var(--mk-shadow-sm);
+  box-shadow: none;
 }
 .mk-ge__legend-btn::-webkit-details-marker { display: none; }
 .mk-ge__legend-btn:hover { color: var(--mk-ink); border-color: color-mix(in srgb, var(--mk-blue) 40%, var(--mk-line)); }
@@ -960,7 +960,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   background: var(--mk-surface);
   color: var(--mk-muted);
   cursor: pointer;
-  box-shadow: var(--mk-shadow-sm);
+  box-shadow: none;
 }
 .mk-ge__zoom-btn:hover { color: var(--mk-ink); border-color: color-mix(in srgb, var(--mk-blue) 40%, var(--mk-line)); }
 /* 收起态：画布右上角的展开钮 */
@@ -978,7 +978,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   font: inherit;
   font-size: var(--mk-fs-micro);
   cursor: pointer;
-  box-shadow: var(--mk-shadow-sm);
+  box-shadow: none;
 }
 .mk-ge__side-reopen:hover { color: var(--mk-ink); border-color: color-mix(in srgb, var(--mk-blue) 40%, var(--mk-line)); }
 /* 侧栏标题行（2026-11-07 走查）：标题占弹性宽、按钮固定宽——长标题在自己的轨道里
@@ -1022,7 +1022,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   align-self: start;
   max-height: 100%;
   overflow-y: auto;
-  box-shadow: var(--mk-shadow-sm);
+  box-shadow: none;
   display: flex; flex-direction: column;
   min-height: 0;
   box-sizing: border-box;

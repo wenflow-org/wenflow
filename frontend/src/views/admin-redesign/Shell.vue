@@ -36,9 +36,15 @@
             <span class="mshell__item-glyph" aria-hidden="true"><component :is="item.icon" :size="17" :stroke-width="1.75" /></span>
             <span class="mshell__item-label">{{ item.label }}</span>
             <span
+              v-if="dotOf(item)"
+              class="mshell__item-dot"
+              :title="dotTitle(item)"
+              @click.stop="goBadge(item)"
+            ></span>
+            <span
               v-if="badgeOf(item)"
               class="mshell__item-badge"
-              :class="{ 'mshell__item-badge--alarm': isAlarmBadge(item) }"
+              :class="{ 'mshell__item-badge--alarm': isExceptionBadge(item) }"
               :title="badgeTitle(item)"
               @click.stop="goBadge(item)"
             >{{ badgeOf(item) }}</span>
@@ -48,12 +54,7 @@
              原组头=可点按钮+图标+徽章+箭头，视觉比组内页面项还重，层级倒置。
              现改为纯文字小标签、分组恒展开，页面项成为导航唯一主体） -->
         <section v-for="group in groupedScenes" :key="group.title" class="mshell__group">
-          <div
-            class="mshell__caption"
-            :class="{ 'mshell__caption--active': groupContainsCurrent(group.title) }"
-          >
-            {{ group.title }}
-          </div>
+          <div class="mshell__caption">{{ group.title }}</div>
           <div class="mshell__group-body">
             <button
               v-for="item in group.items"
@@ -68,9 +69,15 @@
               <span class="mshell__item-glyph" aria-hidden="true"><component :is="item.icon" :size="17" :stroke-width="1.75" /></span>
               <span class="mshell__item-label">{{ item.label }}</span>
               <span
+                v-if="dotOf(item)"
+                class="mshell__item-dot"
+                :title="dotTitle(item)"
+                @click.stop="goBadge(item)"
+              ></span>
+              <span
                 v-if="badgeOf(item)"
                 class="mshell__item-badge"
-                :class="{ 'mshell__item-badge--alarm': isAlarmBadge(item) }"
+                :class="{ 'mshell__item-badge--alarm': isExceptionBadge(item) }"
                 :title="badgeTitle(item)"
                 @click.stop="goBadge(item)"
               >{{ badgeOf(item) }}</span>
@@ -303,7 +310,7 @@ import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, watch } 
 import { ChevronLeft, CircleHelp, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, RotateCw, Search, Sun } from 'lucide-vue-next'
 import { MOCK_SCENES, type MockSceneDef } from './manifest'
 import type { Router } from 'vue-router'
-import { liveNavBadges, alarmNavBadges, loadLiveData, liveLoading } from './live'
+import { liveNavBadges, liveNavDots, exceptionNavBadges, loadLiveData, liveLoading } from './live'
 import { adminAuthApi, clearAdminSession } from '@/api/adminApi'
 import { askConfirm } from './useConfirm'
 import { useEscape, hasActiveEscapeLayer } from './useEscape'
@@ -640,61 +647,40 @@ function badgeOf(item: MockSceneDef): string {
   return liveNavBadges.value[item.id] || ''
 }
 
-/* 角标语义说明：红色=告警（近 7 天执行失败数，点击进入执行日志后自动平息）；
-   其余=数据量计数。角标语义 =「数据量」；页面数只在分组悬浮里以「页」表达，两者不混用。
-   2026-11-01 外部评审：「运营中心」角标原写「已发布公告数量」——发布越多角标越大，
-   与落地页顶部「待处理反馈 3」同屏打架；已改为待办件数（见 live.ts liveOpsPending）。 */
-const BADGE_MEANING: Record<string, string> = {
-  'virtual-learners': '虚拟学习者数量',
-  skills: 'Skill 数量',
-  'ops-hub': '待办件数（待处理反馈 / 生成失败路径 / 事件投递失败 / 草稿公告）',
-  'execution-logs': '近 7 天执行失败次数（采样窗口）',
+function dotOf(item: MockSceneDef): string {
+  return liveNavDots.value[item.id] || ''
 }
+function dotTitle(item: MockSceneDef): string {
+  return `${dotOf(item)} 个仿真会话进行中`
+}
+
+/* 角标只保留三类动态异常：运营待办 / 健康异常 / 近 7 天执行失败。
+   静态总数（Skill 数量、虚拟学习者总数）不再挂角标——那是每次进页都一样的噪音。
+   2026-11-01：「运营中心」角标曾写「已发布公告数量」，发布越多角标越大，与页内待办读
+   数打架；现统一为待办件数（见 live.ts liveOpsPending）。 */
 function badgeTitle(item: MockSceneDef): string {
   const count = badgeOf(item)
   if (!count) return ''
-  if (alarmNavBadges.has(item.id)) {
-    /* 2026-10-28 数据审计 P1：角标改读全量 stats.error，与落地页 ?range=week&status=err 的
-       「失败（N）」同源（旧口径是 200 行采样，28 vs 3662 同屏打架） */
+  if (item.id === 'ops-hub') {
+    return `运营待办 ${count} 件（待处理反馈 / 生成失败路径 / 事件投递失败 / 草稿公告）`
+  }
+  if (item.id === 'health-center') {
+    return `健康检查异常 ${count} 项（error / warn，不含 info 观测项）`
+  }
+  if (item.id === 'execution-logs') {
+    /* 2026-10-28 数据审计 P1：角标读全量 stats.error + stats.timeout，与落地页
+       ?range=week&status=err 的「失败（N）」同源（旧口径是 200 行采样）。 */
     return `近 7 天执行失败 ${count} 次（与执行日志页同源）`
   }
-  return `${BADGE_MEANING[item.id] || item.label}：${count}`
+  return `${item.label}：${count}`
 }
 
-/* 报警徽章可平息：已读数存 localStorage，只有失败数超过已读数才脉冲 */
-const ALARM_READ_KEY = 'wf_admin_alarm_read'
-const alarmRead = ref<Record<string, number>>(loadAlarmRead())
-
-function loadAlarmRead(): Record<string, number> {
-  try {
-    return JSON.parse(localStorage.getItem(ALARM_READ_KEY) || '{}') as Record<string, number>
-  } catch {
-    return {}
-  }
-}
-function persistAlarmRead() {
-  try {
-    localStorage.setItem(ALARM_READ_KEY, JSON.stringify(alarmRead.value))
-  } catch {
-    /* 隐私模式等场景忽略 */
-  }
-}
-function markAlarmRead(item: MockSceneDef) {
-  const count = Number(liveNavBadges.value[item.id] || 0)
-  if (alarmNavBadges.has(item.id) && count > 0 && alarmRead.value[item.id] !== count) {
-    alarmRead.value = { ...alarmRead.value, [item.id]: count }
-    persistAlarmRead()
-  }
-}
-
-function isAlarmBadge(item: MockSceneDef): boolean {
-  const cur = Number(liveNavBadges.value[item.id] || 0)
-  const read = Number(alarmRead.value[item.id] || 0)
-  return alarmNavBadges.has(item.id) && cur > 0 && cur > read
+/* 动态异常角标一律浅红；不再按「已读」转灰——待办/异常只有真正清零才消失。 */
+function isExceptionBadge(item: MockSceneDef): boolean {
+  return exceptionNavBadges.has(item.id)
 }
 
 function go(item: MockSceneDef) {
-  markAlarmRead(item)
   emit('navigate', item.id)
 }
 
@@ -702,11 +688,12 @@ function go(item: MockSceneDef) {
    点角标即带 ?range=week&status=err，看到的数与角标是同一批。 */
 const BADGE_LANDING_QUERY: Record<string, Record<string, string>> = {
   'execution-logs': { range: 'week', status: 'err' },
+  // 绿点 = 有仿真会话在跑；点进列表直接筛「进行中」，与点的信号同义。
+  'virtual-learners': { pill: 'running' },
 }
 function goBadge(item: MockSceneDef) {
   const query = BADGE_LANDING_QUERY[item.id]
   if (item.id === props.current && !query) return
-  markAlarmRead(item)
   if (query) emit('navigate', item.id, query)
   else emit('navigate', item.id)
 }
@@ -790,23 +777,10 @@ const groupedScenes = computed(() => {
   return groups
 })
 
-/* 当前页所在组：仅用于给所在组的「标签」上强调色（分组已恒展开，不再有折叠状态机
-   —— 走查 2026-09-27 用户反馈「组名比组大」：组头降级为纯文字标签，见模板注释） */
-const groupContainsCurrent = (title: string) => groupedScenes.value.find((g) => g.title === title)?.items.some((i) => i.id === props.current) ?? false
-/* 告警平息口径：进入告警场景即视为已读（侧栏 go() 之外，TabBar/深链直达也应平息）。
-   组合监听 [current, liveNavBadges]：冷启动深链时 props.current 先到而 spans 未到，
-   只看 current 会漏掉「boot 完成后计数才就绪」的瞬间 → 红徽章亮在用户正站着的页面；
-   计数源变化时补判一次。markAlarmRead 内部只在新计数时写入，「计数增长才再脉冲」语义不变。 */
-watch(
-  [() => props.current, liveNavBadges],
-  ([cur]) => {
-    const item = MOCK_SCENES.find((s) => s.id === cur)
-    if (item && alarmNavBadges.has(item.id)) markAlarmRead(item)
-  },
-  { immediate: true }
-)
-/* 组级徽章聚合已随「组头降级为标签」移除：计数仍显示在具体页面项上
-   （虚拟学习者/Skill 目录/执行日志…），告警脉冲由 mshell__item-badge--alarm 承担 */
+/* 分组标题恒为沉默灰：不再跟随当前页上强调色（2026-12-03 用户「分组名永远别变蓝」）。
+   分组已恒展开，当前页定位只由页面项的选中胶囊承担。
+   异常角标也不按「已读」平息：待办 / 健康异常 / 失败数只有清零才消失，避免把未处理项
+   读成已解决。 */
 </script>
 
 <style scoped>
@@ -914,7 +888,6 @@ watch(
   text-overflow: ellipsis;
   user-select: none;
 }
-.mshell__caption--active { color: var(--mk-accent-deep, var(--mk-accent-deep)); opacity: 1; }
 .mshell__group-body { display: grid; gap: 1px; }
 /* 子项不再缩进：原型里分组标签与导航项共用同一左起点，层级由标签的小字/大写/字距承担，
    缩进会把「组内从属」重复表达一次并把标签+计数挤到折行 */
@@ -963,6 +936,16 @@ watch(
   flex-shrink: 0;
 }
 .mshell__item-glyph svg { display: block; }
+/* 实时运行绿点：只表达「有仿真会话在跑」，不显示总数；点它进入列表并筛「进行中」 */
+.mshell__item-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--mk-green);
+}
+.mshell__item-dot + .mshell__item-badge { margin-left: 2px; }
 /* 子项角标紧跟标签（不右推）：短标签 + 右对齐计数会在行中间拉出一条空洞。
    规格对齐原型 .nav__badge（中性灰底 / 选中蓝底） */
 .mshell__item-badge {
@@ -1209,6 +1192,8 @@ watch(
 }
 .mshell__search-input::placeholder { color: var(--mk-faint); }
 .mshell__search-input:focus {
+  /* 输入族统一：蓝边 + ring 是唯一一圈，屏蔽全局 :focus-visible 的 2px outline */
+  outline: none;
   border-color: color-mix(in srgb, var(--mk-blue, #2f6ae0) 45%, transparent);
   box-shadow: var(--mk-focus-ring);
 }
@@ -1455,6 +1440,7 @@ watch(
 .mshell[data-collapsed='true'] { grid-template-columns: 64px minmax(0, 1fr); --mk-batchbar-inset: 64px; }
 .mshell[data-collapsed='true'] .mshell__item-label,
 .mshell[data-collapsed='true'] .mshell__item-badge,
+.mshell[data-collapsed='true'] .mshell__item-dot,
 .mshell[data-collapsed='true'] .mshell__caption { display: none; }
 /* 折叠轨里「收起导航」只剩图标（文字会撑破 64px 轨道） */
 .mshell[data-collapsed='true'] .mshell__foot { padding: 8px 0 0; }
@@ -1479,6 +1465,7 @@ watch(
   .mshell { grid-template-columns: 64px minmax(0, 1fr); --mk-batchbar-inset: 64px; }
   .mshell__item-label,
   .mshell__item-badge,
+  .mshell__item-dot,
   .mshell__caption { display: none; }
   .mshell__foot { padding: 8px 0 0; }
   .mshell__collapse { justify-content: center; padding: 8px 0; }
@@ -1505,7 +1492,6 @@ html[data-theme='dark'] {
   /* 分组标签（次级文字）：走查实测 #808389 在侧栏底 --mk-side-bg(#1b1c1f) 上对比度 4.43:1，
      未达 WCAG 4.5:1。同色相等量提亮为 #898d94（WCAG 公式复算 5.11:1），达标且不明显破坏次级层级。 */
   .mshell__caption { color: #898d94; }
-  .mshell__caption--active { color: var(--mk-accent-deep); }
   .mshell__item-badge--alarm { background: color-mix(in srgb, var(--mk-red-fill) 18%, transparent); color: var(--wf-color-danger); }
   .mshell__item:hover { background: var(--mk-side-hover); color: var(--mk-ink); }
   /* 选中态与亮色同构：整行浅蓝胶囊 + 主色字（左条/图标芯片已随扁平导航撤除） */
@@ -1544,6 +1530,7 @@ html[data-theme='dark'] {
   .mshell[data-collapsed='true'] { grid-template-columns: minmax(0, 1fr); }
   .mshell[data-collapsed='true'] .mshell__item-label,
   .mshell[data-collapsed='true'] .mshell__item-badge,
+  .mshell[data-collapsed='true'] .mshell__item-dot,
   .mshell[data-collapsed='true'] .mshell__caption { display: block; }
   .mshell[data-collapsed='true'] .mshell__item { justify-content: flex-start; padding: 8px 10px; }
   .mshell[data-collapsed='true'] .mshell__group-body .mshell__item { padding-left: 10px; }

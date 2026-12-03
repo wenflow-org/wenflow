@@ -12,142 +12,194 @@
       <button type="button" class="mk-link" @click="load">重试</button>
     </p>
     <template v-else-if="!failed && view">
+      <!-- 2026-12-03 用户「按主推理引擎 + 3 列辅助运行时收口」：
+           三张卡等宽，卡面只回答四件事——接在哪、是什么状态、当前用哪个模型、下一步点哪。
+           模型池（切换 / 删除 / 添加）收进右侧管理抽屉，卡面不再铺开整池。 -->
       <section
         v-for="g in groups"
         :key="g.kind"
         class="mk-card mpp-eng"
-        :class="{ 'mpp-eng--decision': g.kind === 'decision' }"
       >
-        <div class="mk-card__head">
+        <div class="mk-card__head mpp-eng__head">
           <div class="mpp-eng__id">
             <h3 class="mk-card__title">{{ g.label }}</h3>
             <span class="mpp-type">{{ typeBadge(g.kind) }}</span>
             <span v-if="g.kind === 'decision'" class="mk-badge mk-badge--muted" title="决策模型是可选能力，未配置不影响平台主链">可选</span>
-            <!-- 2026-11-05 用户「已配置这个 pill 不要了」：卡头不挂状态徽标——
-                 「配没配好」由下面的模型行自己说。 -->
-            <!-- 2026-11-09 用户「隐藏具体 URL」：这条能力接在哪收进一枚轻量标签，
-                 完整地址进 title 与「连接配置」弹窗，卡面不再拖一条尾栏。 -->
-            <span class="mk-badge mk-badge--muted" :title="connLineText(g.entry)">{{ connBadgeText(g.entry) }}</span>
           </div>
-          <!-- 每张卡自己的添加入口（2026-11-04 用户「每个区域单独可以添加模型吧」）：
-               点它按这条能力拉一份上游清单，勾几个就加进这条连接的模型池。 -->
-          <div class="mk-card__head-right">
-            <button
-              type="button"
-              class="mk-link"
-              :title="g.kind === 'decision' ? '修改 SystemOne 地址、模型与密钥' : '修改这条能力的地址与密钥'"
-              @click="openConnEditor(g.entry)"
-            >连接配置</button>
-            <button
-              v-if="g.kind !== 'decision'"
-              type="button"
-              class="mk-btn mk-btn--sm mk-btn--primary"
-              title="按这条能力向上游拉模型清单，勾选要挂到这条连接的模型"
-              @click="openAdd(g.entry)"
-            >＋ 添加模型</button>
-          </div>
+          <span class="mk-badge" :class="statusOf(g.entry).cls" :title="statusOf(g.entry).title">{{ statusOf(g.entry).label }}</span>
         </div>
 
-        <!-- 模型池：一行一个已配置的模型。启用中的那个挂「启用」徽标，
-             其余是在池子里等着的备选（运行时不调用它们）。 -->
-        <div v-if="g.entry.models.length" class="mpp-eng__rows">
+        <div class="mpp-eng__face">
+          <div class="mpp-eng__connline">
+            <span class="mpp-eng__dot" :class="`mpp-eng__dot--${statusOf(g.entry).tone}`" aria-hidden="true"></span>
+            <span class="mono mpp-eng__host" :title="endpointOf(g.entry) || '未配置地址'">{{ hostOf(g.entry) }}</span>
+            <span class="mpp-eng__mode">{{ connBadgeText(g.entry) }}</span>
+          </div>
+
+          <p class="mpp-eng__purpose">{{ purposeOf(g.kind) }}</p>
+
+          <div class="mpp-eng__current">
+            <span class="mpp-eng__current-label">当前模型</span>
+            <span v-if="g.entry.model" class="mono mpp-eng__model" :title="g.entry.model">{{ g.entry.model }}</span>
+            <span v-else class="mpp-eng__model mpp-eng__model--none">未选择模型</span>
+            <span
+              v-if="g.entry.model"
+              class="mk-badge mk-badge--default-soft"
+              :title="`${g.label}当前调用的模型，池内其余模型仅备用`"
+            >默认</span>
+            <span v-if="g.entry.models.length > 1" class="mpp-eng__pool">池内 {{ g.entry.models.length }} 个</span>
+          </div>
+
+          <span
+            v-if="g.entry.model && testOf(g.kind, g.entry.model)"
+            class="mk-rowres"
+            :class="{ 'mk-rowres--bad': !testOf(g.kind, g.entry.model)!.ok }"
+            :title="testOf(g.kind, g.entry.model)!.text"
+          ><span class="mk-rowres__verdict">{{ testOf(g.kind, g.entry.model)!.ok ? '调用通过' : '调用失败' }}</span><span
+            v-if="testOf(g.kind, g.entry.model)!.detail"
+            class="mk-rowres__meta"
+          >· {{ testOf(g.kind, g.entry.model)!.detail }}</span></span>
+
+          <div class="mpp-eng__acts mpp-eng__acts--face">
+            <button type="button" class="mk-link" @click="openCardConfig(g)">配置</button>
+            <button
+              v-if="g.entry.model && g.entry.configured"
+              type="button"
+              class="mk-link"
+              :disabled="testing === rowKey(g.kind, g.entry.model)"
+              @click="test(g.kind, g.entry.model)"
+            >{{ testing === rowKey(g.kind, g.entry.model) ? '测试中…' : '测试' }}</button>
+            <button type="button" class="mk-link" @click="openManage(g)">管理</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 模型池管理（2026-12-03）：切换默认、增删、连接编辑都进右侧抽屉。 -->
+      <AdminDetailDrawer
+        v-if="manageEntry"
+        :title="`${kindLabel(manageEntry.kind)} · 模型池`"
+        :aria-label="`${kindLabel(manageEntry.kind)}模型池`"
+        width="min(560px, 100vw)"
+        @close="closeManage"
+      >
+        <template #eyebrow>
+          <span class="mk-badge" :class="statusOf(manageEntry).cls" :title="statusOf(manageEntry).title">{{ statusOf(manageEntry).label }}</span>
+          <span class="mpp-eng__mode">{{ connBadgeText(manageEntry) }}</span>
+        </template>
+        <template #subtitle>
+          <span class="mono mpp-eng__host" :title="endpointOf(manageEntry) || '未配置地址'">{{ hostOf(manageEntry) }}</span>
+        </template>
+
+        <div class="mpp-pool-conn">
+          <span class="mpp-pool-conn__label">连接</span>
+          <span class="mono mpp-eng__host" :title="endpointOf(manageEntry) || '未配置地址'">{{ hostOf(manageEntry) }}</span>
+          <button type="button" class="mk-link" @click="openConnEditor(manageEntry)">编辑连接</button>
+        </div>
+
+        <div v-if="manageEntry.models.length" class="mpp-pool">
           <div
-            v-for="m in g.entry.models"
+            v-for="m in manageEntry.models"
             :key="m"
-            class="mpp-eng__row"
+            class="mpp-pool__row"
           >
-            <div class="mpp-eng__main">
-              <div class="mpp-eng__idline">
+            <div class="mpp-pool__main">
+              <div class="mpp-pool__idline">
                 <span class="mono mpp-eng__model" :title="m">{{ m }}</span>
-                <!-- 「启用」徽标只在池子里不止一个模型时出现：只有一个模型时它恒等于
-                     「这一行存在」，属于用布局就能读懂的事，不必再挂一枚标（2026-11-05）。 -->
-                <!-- 与对话卡同一枚「默认」（2026-11-07 用户「向量/重排没标默认」）：
-                     它讲的是「这条能力运行时调用谁」。池子里只有一个模型时也要标——
-                     恰好只有一个不等于没有默认。 -->
                 <span
-                  v-if="m === g.entry.model"
-                  class="mk-badge mk-badge--default mpp-eng__on"
-                  :title="`${g.label}当前调用的模型，池内其余模型仅备用`"
+                  v-if="m === manageEntry.model"
+                  class="mk-badge mk-badge--default-soft"
+                  :title="`${kindLabel(manageEntry.kind)}当前调用的模型，池内其余模型仅备用`"
                 >默认</span>
               </div>
+              <span v-if="labelOf(manageEntry.kind, m)" class="mpp-eng__label" :title="labelOf(manageEntry.kind, m)">{{ labelOf(manageEntry.kind, m) }}</span>
               <span
-                v-if="labelOf(g.kind, m)"
-                class="mpp-eng__label"
-                :title="labelOf(g.kind, m)"
-              >{{ labelOf(g.kind, m) }}</span>
-              <!-- 与对话卡同一条读数解剖（2026-11-05 用户「调用通过确实还是换行好看一些」）：
-                   判词带色加粗，时延 / 维度退成弱色。 -->
-              <span
-                v-if="testOf(g.kind, m)"
+                v-if="testOf(manageEntry.kind, m)"
                 class="mk-rowres"
-                :class="{ 'mk-rowres--bad': !testOf(g.kind, m)!.ok }"
-                :title="testOf(g.kind, m)!.text"
-              ><span class="mk-rowres__verdict">{{ testOf(g.kind, m)!.ok ? '调用通过' : '调用失败' }}</span><span
-                v-if="testOf(g.kind, m)!.detail"
+                :class="{ 'mk-rowres--bad': !testOf(manageEntry.kind, m)!.ok }"
+                :title="testOf(manageEntry.kind, m)!.text"
+              ><span class="mk-rowres__verdict">{{ testOf(manageEntry.kind, m)!.ok ? '调用通过' : '调用失败' }}</span><span
+                v-if="testOf(manageEntry.kind, m)!.detail"
                 class="mk-rowres__meta"
-              >· {{ testOf(g.kind, m)!.detail }}</span></span>
+              >· {{ testOf(manageEntry.kind, m)!.detail }}</span></span>
             </div>
-            <!-- 动作集与对话卡完全一致（2026-11-07 用户「向量/重排没和上面对齐」）：
-                 设为默认（非默认行）/ 配置 / 测试 / 删除；默认行的删除置灰。 -->
-            <div class="mpp-eng__acts">
+            <div class="mpp-pool__acts">
               <button
-                v-if="m !== g.entry.model"
+                v-if="m !== manageEntry.model"
                 type="button"
                 class="mk-link"
                 :disabled="saving"
-                :title="`${g.label}运行时改用这个模型，其余模型留在池子里备用`"
-                @click="activate(g.kind, m)"
+                :title="`${kindLabel(manageEntry.kind)}运行时改用这个模型，其余模型留在池子里备用`"
+                @click="activate(manageEntry.kind, m)"
               >设为默认</button>
-              <button type="button" class="mk-link" @click="openEdit(g.entry, m)">配置</button>
+              <button type="button" class="mk-link" @click="openEdit(manageEntry, m)">配置</button>
               <button
-                v-if="g.entry.configured"
+                v-if="manageEntry.configured"
                 type="button"
                 class="mk-link mk-link--hold mk-link--hold-test"
-                :disabled="testing === `${g.kind}|${m}`"
-                @click="test(g.kind, m)"
-              >{{ testing === `${g.kind}|${m}` ? '测试中…' : '测试' }}</button>
-              <button
-                type="button"
-                class="mk-link mk-link--danger mpp-eng__danger"
-                :disabled="saving || m === g.entry.model"
-                :title="m === g.entry.model ? '当前为默认模型，请先将其他模型设为默认后再删除' : '删除这个模型'"
-                :aria-label="m === g.entry.model ? `删除 ${m}（当前为默认模型，需先改默认）` : `删除 ${m}`"
-                @click="removeModel(g.kind, m)"
-              >删除</button>
+                :disabled="testing === rowKey(manageEntry.kind, m)"
+                @click="test(manageEntry.kind, m)"
+              >{{ testing === rowKey(manageEntry.kind, m) ? '测试中…' : '测试' }}</button>
+              <div class="mk-menu">
+                <button
+                  type="button"
+                  class="mk-menu__btn"
+                  aria-label="更多操作"
+                  aria-haspopup="menu"
+                  :aria-expanded="openMenu === rowKey(manageEntry.kind, m)"
+                  @click.stop="toggleMenu(rowKey(manageEntry.kind, m))"
+                >⋯</button>
+                <div
+                  v-if="openMenu === rowKey(manageEntry.kind, m)"
+                  class="mk-menu__pop"
+                  role="menu"
+                  aria-label="更多操作"
+                  :style="popStyle"
+                  @click.stop
+                >
+                  <button
+                    type="button"
+                    class="mk-menu__item mk-menu__item--danger"
+                    role="menuitem"
+                    :disabled="saving || m === manageEntry.model"
+                    :title="m === manageEntry.model ? '当前为默认模型，请先将其他模型设为默认后再删除' : '删除这个模型'"
+                    @click="removeFromMenu(manageEntry.kind, m)"
+                  >删除</button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
-        <!-- 池子空着：给一句「还没配」+ 唯一能做的下一步，不摆一张空表 -->
-        <div v-else class="mpp-eng__row">
-          <div class="mpp-eng__main">
-            <span class="mpp-eng__model mpp-eng__model--none">未选择模型</span>
-          </div>
-          <div class="mpp-eng__acts">
-            <button
-              type="button"
-              class="mk-link"
-              @click="g.kind === 'decision' ? openConnEditor(g.entry) : openEdit(g.entry, '')"
-            >{{ g.kind === 'decision' ? '配置连接' : '配置' }}</button>
-          </div>
+        <div v-else class="mpp-pool__empty">
+          <span class="mpp-eng__model mpp-eng__model--none">未选择模型</span>
+          <span class="mpp-pool__empty-hint">先配置连接，再从上游清单添加模型。</span>
         </div>
 
-        <!-- 这条能力接在哪（2026-11-07 用户「弹窗里别再塞连接」）：
-             默认沿用对话卡那条通道；只有自建向量 / 重排服务才需要独立地址。
-             2026-11-09 用户「隐藏具体 URL 和参数细节」：连接状态收进卡头标签，
-             编辑搬到「连接配置」弹窗（原先在卡片底部原地展开表单 + 一条常驻地址尾栏）。 -->
+        <template #footer>
+          <button
+            v-if="manageEntry.kind !== 'decision'"
+            type="button"
+            class="mk-btn"
+            title="按这条能力向上游拉模型清单，勾选要挂到这条连接的模型"
+            @click="openAdd(manageEntry)"
+          >＋ 添加模型</button>
+          <button type="button" class="mk-btn" @click="closeManage">关闭</button>
+        </template>
+      </AdminDetailDrawer>
 
-      </section>
-
-      <!-- 配置这条能力的连接（2026-11-09）：与页顶「配置服务连接」同族的小号弹窗，
-           落在卡片外部（Teleport），卡面不再被表单撑高。 -->
-      <Teleport to="body">
-        <div v-if="connEditorKind" ref="connMaskRef" class="mk-modal">
-          <div ref="connPanelRef" class="mk-modal__panel mpp-conn-dlg" role="dialog" aria-modal="true" :aria-label="`配置${connKindLabel}连接`">
-            <div class="mk-modal__head">
-              <h3 class="mk-modal__title">配置{{ connKindLabel }}连接</h3>
-              <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeConnEditor">✕</button>
-            </div>
-            <div class="mk-modal__body">
+      <!-- 配置这条能力的连接（2026-12-03）：与页顶连接配置同一套右侧抽屉；
+           管理抽屉打开时它叠在上层，关闭后回到模型池。 -->
+      <AdminDetailDrawer
+        v-if="connEditorKind"
+        :title="`配置${connKindLabel}连接`"
+        :aria-label="`配置${connKindLabel}连接`"
+        width="min(560px, 100vw)"
+        @close="closeConnEditor"
+      >
+        <template #eyebrow>
+          <span class="mk-badge" :class="statusOf(addEntry).cls">{{ statusOf(addEntry).label }}</span>
+          <span class="mpp-eng__mode">{{ connBadgeText(addEntry) }}</span>
+        </template>
+        <div class="mpp-conn-body">
               <!-- 决策模型是可选平台能力：SystemOne 端点独立于对话通道，不提供 inherit。 -->
               <template v-if="connEditorKind === 'decision'">
                 <div class="infra-conn infra-conn--decision">
@@ -238,20 +290,19 @@
                   </label>
                 </template>
               </template>
-            </div>
-            <div class="mk-modal__foot">
-              <button type="button" class="mk-btn" @click="closeConnEditor">取消</button>
-              <button
-                type="button"
-                class="mk-btn mk-btn--primary"
-                :disabled="saving || !addConnDirty"
-                :title="addConnDirty ? '保存这条能力的连接' : '没有未保存的改动'"
-                @click="saveCardConn"
-              >{{ saving ? '保存中…' : '保存连接' }}</button>
-            </div>
-          </div>
         </div>
-      </Teleport>
+
+        <template #footer>
+          <button type="button" class="mk-btn" @click="closeConnEditor">取消</button>
+          <button
+            type="button"
+            class="mk-btn mk-btn--primary"
+            :disabled="saving || !addConnDirty"
+            :title="addConnDirty ? '保存这条能力的连接' : '没有未保存的改动'"
+            @click="saveCardConn"
+          >{{ saving ? '保存中…' : '保存连接' }}</button>
+        </template>
+      </AdminDetailDrawer>
     </template>
 
     <Teleport to="body">
@@ -370,6 +421,8 @@ import { inferModelCapabilities } from './modelCapabilityInference'
 import { askConfirm } from './useConfirm'
 import { useEscape } from './useEscape'
 import { useOverlay, useMaskClose } from './useOverlay'
+import { useRowMenu } from './useRowMenu'
+import AdminDetailDrawer from '@/components/admin/AdminDetailDrawer.vue'
 import { toast } from '@/utils/toast'
 
 /** 池子空着时的那句话：弹层里的空态与保存前的拦截说的是同一件事，收一处（文案守卫 R6） */
@@ -394,6 +447,10 @@ const failed = ref('')
 watch(failed, (v) => emit('error-change', !!v), { immediate: true })
 const view = ref<InfraModelsView | null>(null)
 const saving = ref(false)
+/** 模型池抽屉：一次只开一张卡；连接抽屉可叠在它上层。 */
+const manageKind = ref<InfraKind | null>(null)
+const manageEntry = computed(() => (manageKind.value && view.value ? view.value[manageKind.value] : null))
+const { openMenu, toggleMenu, closeMenu, popStyle } = useRowMenu()
 
 const groups = computed(() =>
   view.value
@@ -655,28 +712,86 @@ const addKeyPlaceholder = computed(() => {
   return '粘贴 API Key'
 })
 
-/** 卡片里的连接行文案：一句话说清这条能力接在哪（现在挂在卡头标签的 title 上） */
-function connLineText(entry: InfraModelEntryView): string {
-  if (entry.connectionMode === 'own') {
-    return entry.endpoint ? `独立地址 ${entry.endpoint}` : '独立地址未配置'
-  }
-  /* 不把平台地址再写一遍：页顶「服务连接」卡上就是同一个地址，
-     同屏两处同一串只会让人疑心它们是不是两条连接。弹窗里那句
-     「地址与密钥取对话卡：…」才是需要看到具体值的地方。 */
-  return '沿用对话模型'
+/** 这条能力实际连接的完整地址：独立连接用自身端点，跟随全局用平台地址。 */
+function endpointOf(entry: InfraModelEntryView | null | undefined): string {
+  if (!entry) return ''
+  if (entry.connectionMode === 'own') return entry.endpoint || ''
+  return view.value?.platformBaseUrl || entry.endpoint || ''
 }
-/** 卡头标签：这条能力接在哪（弹窗里改，卡面只留这一枚轻量标签） */
-function connBadgeText(entry: InfraModelEntryView): string {
+/** 卡面只留主机：完整地址进 title / 抽屉副标题。 */
+function hostOf(entry: InfraModelEntryView | null | undefined): string {
+  const raw = endpointOf(entry).trim()
+  if (!raw) return '未配置地址'
+  try {
+    return new URL(raw).host
+  } catch {
+    return raw.replace(/^https?:\/\//, '').replace(/\/.*$/, '')
+  }
+}
+/** 一句用途：三张卡各说清楚「运行时拿它做什么」。 */
+function purposeOf(kind: InfraKind): string {
+  if (kind === 'embedding') return '语义召回与相似度检索的向量化入口'
+  if (kind === 'rerank') return '召回结果的二次排序'
+  return '守门与判定类调用的轻量推理'
+}
+/** 鉴权 / 配置状态：已就绪（地址 + 密钥齐）、缺密钥、未配置。 */
+function statusOf(entry: InfraModelEntryView | null | undefined): {
+  label: string
+  cls: string
+  tone: 'ok' | 'warn' | 'muted'
+  title: string
+} {
+  if (!entry) return { label: '读取中', cls: 'mk-badge--muted', tone: 'muted', title: '配置读取中' }
+  if (entry.configured) {
+    return {
+      label: '已就绪',
+      cls: 'mk-badge--ok',
+      tone: 'ok',
+      title: '地址与密钥齐全；连通性以「测试」结果为准',
+    }
+  }
+  if (!endpointOf(entry)) {
+    return {
+      label: '未配置',
+      cls: 'mk-badge--muted',
+      tone: 'muted',
+      title: entry.kind === 'decision' ? '决策模型是可选能力，未配置不影响平台主链' : '还没有配置服务地址',
+    }
+  }
+  return {
+    label: '缺密钥',
+    cls: 'mk-badge--warn',
+    tone: 'warn',
+    title: '地址已填，但缺少可用的 API Key',
+  }
+}
+/** 连接标签：这条能力接在哪（弹窗里改，卡面只留这一枚轻量标签） */
+function connBadgeText(entry: InfraModelEntryView | null | undefined): string {
+  if (!entry) return ''
   if (entry.kind === 'decision') return '独立连接'
   return entry.connectionMode === 'own' ? '独立连接' : '跟随全局'
 }
-/** 连接弹窗的标题用哪张卡（一次只开一个） */
+/** 连接抽屉的标题用哪张卡（一次只开一个） */
 const connKindLabel = computed(() => (connEditorKind.value ? kindLabel(connEditorKind.value) : '模型'))
-const connMaskRef = ref<HTMLElement | null>(null)
-const connPanelRef = ref<HTMLElement | null>(null)
 useEscape(() => Boolean(connEditorKind.value), closeConnEditor)
-useOverlay(computed(() => Boolean(connEditorKind.value)), connPanelRef)
-useMaskClose(connMaskRef, closeConnEditor)
+
+function openManage(g: { kind: InfraKind; entry: InfraModelEntryView }): void {
+  manageKind.value = g.kind
+}
+function closeManage(): void {
+  manageKind.value = null
+  closeMenu()
+}
+useEscape(() => Boolean(manageKind.value), closeManage)
+/** 卡面「配置」：有启用模型就编辑它；没有就先把连接配好。 */
+function openCardConfig(g: { kind: InfraKind; entry: InfraModelEntryView }): void {
+  if (g.entry.model) openEdit(g.entry, g.entry.model)
+  else openConnEditor(g.entry)
+}
+function removeFromMenu(kind: InfraKind, model: string): void {
+  closeMenu()
+  void removeModel(kind, model)
+}
 
 /** 打开连接弹窗：种子直接复用弹窗时代那套（模式 / 根地址 / 密钥） */
 function openConnEditor(entry: InfraModelEntryView): void {
@@ -1021,38 +1136,102 @@ defineExpose({ load })
    2026-11-05 模型池上线后不再有「单例只有一行」的前提，行与行之间给发丝线。
    2026-11-07 曾按用户要求宽屏并排；2026-11-29 因整页收窄改回纵向堆叠；
    2026-11-29 晚些恢复全宽后再次左右并排（用户明确要求），窄屏才退回单列。 */
-.mpp-infra { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
-@media (max-width: 1100px) {
+/* 2026-12-03：主推理引擎 + 3 列辅助运行时。三张卡等宽，窄屏单列；
+   决策模型不再是「2+1」里的那一行，和两张必需卡同级。 */
+.mpp-infra { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
+@media (max-width: 1180px) {
   .mpp-infra { grid-template-columns: minmax(0, 1fr); }
 }
 .mpp-infra__state { margin: 0; color: var(--mk-muted); font-size: var(--mk-fs-micro); }
-.mpp-eng { display: block; flex: none; }
-/* 决策模型是可选能力：两张必需卡之后单独占一行，不挤进必需项的两栏。 */
-.mpp-eng--decision { grid-column: 1 / -1; }
-.mpp-eng__rows { display: grid; }
-.mpp-eng__row {
+.mpp-eng { display: flex; flex-direction: column; flex: none; height: 100%; }
+.mpp-eng__head { align-items: center; }
+.mpp-eng__face { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 14px; border-top: 1px solid var(--mk-line); flex: 1 1 auto; }
+.mpp-eng__acts--face { margin-top: auto; }
+.mpp-eng__connline { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.mpp-eng__dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--mk-faint);
+}
+.mpp-eng__dot--ok { background: var(--mk-green); }
+.mpp-eng__dot--warn { background: var(--mk-amber); }
+.mpp-eng__dot--muted { background: var(--mk-faint); }
+.mpp-eng__host {
+  flex: 1 1 120px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mk-ink);
+  font-size: var(--mk-fs-micro);
+}
+.mpp-eng__mode {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-xs);
+  color: var(--mk-muted);
+  font-size: var(--mk-fs-micro);
+  font-weight: 500;
+}
+.mpp-eng__purpose {
+  margin: 0;
+  color: var(--mk-muted);
+  font-size: var(--mk-fs-micro);
+  line-height: 1.5;
+  min-height: 2.9em;
+}
+/* 当前模型：用上下两道 1px 线把卡面分成「通道 / 当前模型 / 操作」三段。
+   不再用灰底盒子——白卡里套灰块会形成第三层材质，视觉发闷。 */
+.mpp-eng__current {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 10px 16px 12px;
-  border-top: 1px solid var(--mk-line);
+  gap: 8px;
   flex-wrap: wrap;
-  transition: background 0.12s var(--mk-ease-out);
+  margin: 0 -16px;
+  padding: 8px 16px;
+  border: 0;
+  border-top: 1px solid var(--mk-line);
+  border-bottom: 1px solid var(--mk-line);
+  border-radius: 0;
+  background: transparent;
 }
-/* 行悬停整行高亮：行内左侧是模型名、右端是动作，通栏后中间隔着大片空白，
-   鼠标不跟着走就极易串行点错（与对话卡同一处理）。 */
-.mpp-eng__row:hover { background: var(--mk-table-row-hover-bg); }
-/* 菜单打开时给所属行留底（菜单浮在行与行之间，没有行底分不清从哪一行打开） */
-.mpp-eng__main { display: grid; gap: 3px; min-width: 0; flex: 1 1 auto; }
-.mpp-eng__idline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.mpp-eng__current-label { flex: none; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
+.mpp-eng__current .mpp-eng__model { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mpp-eng__pool { margin-left: auto; color: var(--mk-faint); font-size: var(--mk-fs-micro); white-space: nowrap; }
+.mpp-eng__acts--face { margin: 0; justify-content: flex-start; gap: 12px; }
 .mpp-eng__id { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; flex: 0 0 auto; }
 .mpp-eng__acts { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
-/* 删除与前三枚拉开距离（与对话卡同一口径） */
-.mpp-eng__danger { margin-left: 12px; }
-/* 卡片级连接（2026-11-09）：卡头一枚轻量标签 [独立连接] / [跟随全局]，
-   完整地址进标签 title 与「连接配置」弹窗——卡面不再拖尾栏。
-   配置弹窗与页顶「配置服务连接」同宽（小号窗，不随全站断点长到半屏）。 */
-.mpp-conn-dlg.mk-modal__panel { width: min(560px, 100%); max-width: none; }
+.mpp-conn-body { display: grid; gap: 12px; }
+.mpp-pool-conn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-md);
+  background: var(--mk-surface-2);
+}
+.mpp-pool-conn__label { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
+.mpp-pool-conn .mk-link { margin-left: auto; }
+.mpp-pool { display: grid; }
+.mpp-pool__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--mk-line);
+}
+.mpp-pool__row:last-child { border-bottom: 0; }
+.mpp-pool__main { display: grid; gap: 3px; min-width: 0; flex: 1 1 auto; }
+.mpp-pool__idline { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.mpp-pool__acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.mpp-pool__empty { display: grid; gap: 4px; padding: 12px 0; }
+.mpp-pool__empty-hint { color: var(--mk-muted); font-size: var(--mk-fs-micro); }
 /* 类型标识（Embedding / Reranker）：与对话卡那枚 LLM 徽标同一套蓝调（2026-11-05 用户
    「不喜欢这个灰色」）——三张卡同处一层，一个是蓝底、两个是灰底，读起来像两种来历。
    这里不引 .mpp-type--platform（那是对话卡局部的修饰类），直接给出同一组值。 */
@@ -1076,8 +1255,6 @@ defineExpose({ load })
   white-space: nowrap;
 }
 .mpp-eng__model--none { color: var(--mk-muted); }
-/* 启用徽标：与对话卡的「默认」徽标同形（它讲的是「选了它」，不是「它有什么能力」） */
-.mpp-eng__on { flex: none; }
 
 /* 弹层分区（2026-11-05）：与模型设置弹层同一套「分区标题 + 两列栅格」解剖。 */
 .infra-sec { display: grid; gap: 10px; align-content: start; }

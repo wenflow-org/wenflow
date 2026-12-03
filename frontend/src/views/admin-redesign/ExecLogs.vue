@@ -115,7 +115,7 @@
           <div class="exec-search">
             <MkFilterSearch
               v-model="keyword"
-              placeholder="搜索内容、错误、Trace 或会话 ID…"
+              placeholder="搜索内容 / Trace / 会话 ID"
               aria-label="搜索内容、错误、Trace 或会话 ID（回车查询）"
               @keydown.enter="onSearchEnter"
             />
@@ -446,7 +446,7 @@ function presetToRange(r: ExecTimeRange): { start: string; end: string } {
       const e = new Date(y.getFullYear(), y.getMonth(), y.getDate(), 23, 59)
       return { start: `${s.getFullYear()}-${pad(s.getMonth() + 1)}-${pad(s.getDate())}T00:00`, end: `${e.getFullYear()}-${pad(e.getMonth() + 1)}-${pad(e.getDate())}T23:59` }
     }
-    case 'week': return { start: toLocalInput(new Date(dayStart(now).getTime() - 7 * 86_400_000).toISOString()), end: '' }
+    case 'week': return { start: toLocalInput(new Date(dayStart(now).getTime() - 6 * 86_400_000).toISOString()), end: '' }
     case 'month': return { start: toLocalInput(new Date(dayStart(now).getTime() - 30 * 86_400_000).toISOString()), end: '' }
     case 'all': return { start: '', end: '' }
     case 'custom': return { start: '', end: '' }
@@ -1420,13 +1420,20 @@ const statusText = { ok: '成功', warn: '超时', err: '失败' } as const
 /* 时间列宽按 YYYY-MM-DD HH:mm:ss（19 字符等宽）校准，避免新口径折行 */
 .ex-c-time { width: 150px; }
 .ex-c-level { width: 68px; }
-.ex-c-kind { width: 70px; }
-.ex-c-agent { width: 160px; }
+.ex-c-kind { width: 64px; }
+.ex-c-agent { width: 220px; }
 .ex-c-trace { width: 120px; }
+/* 消息列不能写 auto：fixed 布局里唯一 auto 列会独吞全部余量——1920 下消息列 818px，
+   而时间/状态/类型/Skill/Trace 仍按 1280 的窄值排，左半区挤成一团、长 Skill 名截断。
+   写成固定宽后余量按权重摊回每一列（fixed 布局的既有行为），左半区自然松开。 */
 .ex-c-msg { width: 200px; }
 .ex-c-model { width: 120px; }
 .ex-c-tokens { width: 100px; }
 .ex-c-dur { width: 68px; }
+/* 宽屏给消息列多留一档（1920 下 437px），长错误摘要不至于过早省略。 */
+@media (min-width: 1600px) {
+  .ex-c-msg { width: 300px; }
+}
 /* 操作列（2026-11-09 审计，图 4）：恒在的最右列，宽度走全局 .mk-c-act（列表页统一档），
    本页不再另写私有列宽。 */
 /* fixed 档里行内 max-width（260/220px）会超出本列把内容顶到邻列：统一改成随单元格收缩，
@@ -1500,6 +1507,8 @@ const statusText = { ok: '成功', warn: '超时', err: '失败' } as const
    失败行不再整行红底（错误语义交给红标题 + 状态 pill），整体更清爽易扫。 */
 .exec-table th.right,
 .exec-table td.right { text-align: right; }
+/* 三页收口（2026-12-03）：本表主列是 Skill，第一列时间不再享受全局 td:first-child 的 600。 */
+.exec-table tbody td:first-child { font-weight: 400; }
 /* 行高对齐审计日志节奏（2026-09 统一：td 8px 13px ≈ 43px 行高）：
    双行消息列因副行略高，但主行 12.5px 后整体与审计页同密度 */
 
@@ -1521,9 +1530,9 @@ const statusText = { ok: '成功', warn: '超时', err: '失败' } as const
 .exec-kind-group .mk-badge {
   background: transparent;
   border-color: transparent;
-  color: var(--mk-muted);
-  font-size: var(--mk-fs-micro);
-  font-weight: 500;
+  color: var(--mk-table-secondary);
+  font-size: var(--mk-admin-fs-body);
+  font-weight: 400;
   padding: 0;
 }
 /* 测试标签：灰底小徽章（与类型徽章并排，业务日志不出现） */
@@ -1546,8 +1555,8 @@ html[data-theme='dark'] .exec-test-tag { background: #313235; color: var(--mk-mu
    用字重/颜色表达语义差异（红=错误摘要，灰蓝=内容预览，弱化=成功），
    不再用更大字号抢视觉——整表更清爽、可扫性更强 */
 .exec-title {
-  font-size: var(--mk-fs-micro);
-  font-weight: 600;
+  font-size: var(--mk-admin-fs-body);
+  font-weight: 400;
   min-width: 0;
   flex: 1 1 auto;
   white-space: nowrap;
@@ -1555,10 +1564,10 @@ html[data-theme='dark'] .exec-test-tag { background: #313235; color: var(--mk-mu
   text-overflow: ellipsis;
 }
 /* 消息列语义变体：错误摘要(红) / 内容预览(灰蓝) / 无内容(弱化占位)——告别恒显「执行完成」与状态列重复 */
-.exec-title--err { color: var(--mk-red, #dc2626); font-weight: 600; }
+.exec-title--err { color: var(--mk-red, #dc2626); font-weight: 400; }
 .exec-title--err:hover { text-decoration: underline; }
-.exec-title--preview { color: var(--mk-muted, #5b6577); font-weight: 550; }
-.exec-title--ok { color: var(--mk-faint, #5f6f8c); font-weight: 500; }
+.exec-title--preview { color: var(--mk-table-secondary); font-weight: 400; }
+.exec-title--ok { color: var(--mk-table-secondary); font-weight: 400; }
 /* 复制 trace 图标按钮：Trace 列内与短 ID 并排（28px 可点），失败/非安全上下文由 copyTrace 走兜底 + toast */
 .exec-copy-btn {
   display: inline-flex;
@@ -1581,7 +1590,7 @@ html[data-theme='dark'] .exec-test-tag { background: #313235; color: var(--mk-mu
 /* 无主行的成功行：副行升为主行——会话 ID 用主行字号与字重，普通行仍是副行小字 */
 .exec-cell--bare { display: flex; align-items: center; }
 .exec-cell--bare .exec-cell__sub { margin-top: 0; }
-.tline__session--lead { font-size: var(--mk-fs-micro); color: var(--mk-blue, #2f6ae0); }
+.tline__session--lead { font-size: var(--mk-admin-fs-body); color: var(--mk-blue, #2f6ae0); }
 /* 搜索 + 精确 ID 入口（2026-11-07 工具栏收口）：浮层锚在搜索框这一组里，不再单独占一枚触发钮 */
 .exec-search { position: relative; display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .exec-search__adv { display: inline-flex; align-items: center; gap: 4px; font-size: var(--mk-fs-micro); white-space: nowrap; }
@@ -1594,21 +1603,22 @@ html[data-theme='dark'] .exec-test-tag { background: #313235; color: var(--mk-mu
    不给显；更长名字（46 字符级）仍截断由 title 兜底。 */
 .exec-stage {
   display: inline-block;
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-blue-text);
+  font-size: var(--mk-admin-fs-body);
+  font-weight: 600;
+  color: var(--mk-table-primary);
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 260px;
 }
-.exec-stage:hover { text-decoration: underline; }
+.exec-stage:hover { color: var(--mk-blue-text); text-decoration: underline; }
 /* 模型 / Tokens 独立列：单行截断（同为 inline span，需 inline-block 让截断生效；
    自动布局下同样给固定上限，模型名过长不撑列） */
 .exec-model__name {
   display: inline-block;
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-faint);
+  font-size: var(--mk-admin-fs-body);
+  color: var(--mk-table-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1630,25 +1640,28 @@ html[data-theme='dark'] .exec-test-tag { background: #313235; color: var(--mk-mu
 .exec-status--err { background: var(--mk-red-bg); color: var(--mk-red); }
 /* 时间/耗时/Trace 等宽数字列 */
 .exec-time {
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-faint);
+  font-size: var(--mk-admin-fs-body);
+  font-weight: 400;
+  color: var(--mk-table-secondary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 /* tokens 列主副行（批B） */
 .exec-tok { display: grid; gap: 2px; justify-items: start; }
-.exec-tok__num { font-variant-numeric: tabular-nums; font-weight: 600; }
+.exec-tok__num { font-variant-numeric: tabular-nums; font-weight: 400; color: var(--mk-table-primary); }
 /* 耗时不在这里定颜色：.mk-latency--warn/--slow 的阈值色阶必须能生效
    （2026-10-24 修复：本规则与 .mk-latency--* 同特异性且后加载，把琥珀/红压回灰） */
 .exec-dur {
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-body);
+  font-weight: 400;
+  color: var(--mk-table-primary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .exec-trace {
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-body);
   color: var(--mk-blue-text);
-  font-weight: 600;
+  font-weight: 400;
   white-space: nowrap;
   cursor: pointer;
 }

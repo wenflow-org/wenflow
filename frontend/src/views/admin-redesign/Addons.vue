@@ -1,14 +1,15 @@
 <template>
   <!-- 插件（2026-10-20 用户拍板：原「外挂能力」统一叫「插件」）：
-       2026-10-19 从「模型与接入」宿主拆为独立页并归入侧栏 Skill 组。插件是能力 bundle，
+       2026-12-03 从侧栏 Skill 组并入「系统设置」第二页签。插件是全局能力 bundle，
        成员是运行时 Skill；停用插件不改变主流程结构，缺的那一步走各卡标注的降级路径。
-       旧深链 ?tab=addons / /admin/addons / /admin/external-capabilities 由路由改投到本页。 -->
-  <div class="mk-page">
+       旧深链 ?tab=addons / /admin/addons / /admin/external-capabilities 由路由改投到
+       /admin/system-settings?tab=addons。 -->
+  <div :class="embedded ? 'ac-host ac-host--embedded' : 'mk-page ac-host'">
     <!-- 2026-10-23 用户「已经有刷新，为什么还有独立刷新」：本页数据（能力配置 / MCP 服务）
          跟随顶栏刷新广播 liveRefreshSeq，页头不再出第二颗刷新钮。
          2026-10-27 用户「mcp 和可选能力有什么不一样」：MCP 服务是 MCP 工具调用的子资源，
          不再另起一张同权卡；新建入口跟着 MCP 能力行走，页头不再挂全局「新建 MCP 服务」。 -->
-    <MkPageHead title="插件" />
+    <MkPageHead v-if="!embedded" title="插件" />
 
     <!-- 可选能力（2026-11-05 用户「布局不采取分栏了吧 先保持一致」）：
          单列堆叠，每张能力一张全宽卡，解剖与「系统设置」里的对话 / 向量 / 重排卡一致——
@@ -298,7 +299,9 @@
     </Teleport>
 
     <!-- 插件服务配置（2026-10-24 用户「联网是配置模型吗」）：
-         联网 = 搜索/抓取 provider 的密钥与入口；决策 = 判定模型端点；生图 = 生图端点与模型。
+         联网 = 搜索/抓取 provider 的密钥与入口；生图 = 生图端点与模型。
+         决策模型 2026-12-01 已迁到「系统设置 → 模型与接入 → 基础模型」，此处不再维护，
+         避免两处各存一份判定端点/密钥。
          这里不碰 Skill 的 LLM 模型绑定（那在 Skill 运行时的模型面板里）。 -->
     <Teleport to="body">
       <div v-if="configOpen" ref="configMaskRef" class="mk-modal">
@@ -316,7 +319,7 @@
               <h4 class="mk-section__title">服务</h4>
               <div v-for="channel in configTarget?.channels ?? []" :key="channel.id" class="ac-row">
                 <span class="ac-row__k">{{ channel.label }}</span>
-                <!-- 不做链式降级的通道（搜索 / 决策）：只有一个「用哪一家」的选择位，
+                <!-- 不做链式降级的通道（当前只有搜索）：只有一个「用哪一家」的选择位，
                      没有备用、没有排序——运行时也只取这一家，失败即报错（2026-11-10 用户裁决）。
                      选择器本身已经写着这家服务名，左侧再挂一枚同名胶囊是复读。 -->
                 <div class="ac-row__ctrl">
@@ -455,8 +458,11 @@ import MkSelect from '@/components/mk/MkSelect.vue'
 import MkHint from './MkHint.vue'
 import { toast } from '@/utils/toast'
 
-/* 独立页（2026-10-19）：原 embedded prop 与 count 上报是给「模型与接入」宿主页签用的，
-   页签撤除后一并删除——页头刷新直接调三个加载器。 */
+/* 嵌入「系统设置」时页头 / 页面底色 / 内边距归宿主；本组件只做页签面板并自管滚动。
+   独立挂载（旧深链兜底）仍保留原页头。 */
+withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+
+/* 顶栏刷新广播与宿主页签刷新共用同一入口。 */
 async function refreshAll() {
   await Promise.all([loadPluginConfigs(), loadMcpTools(), loadPluginStates()])
 }
@@ -517,8 +523,8 @@ function endpointTitle(endpoint: string): string {
  * 卡面配置摘要（2026-11-07 用户「四张卡只有名字，得点进『配置』才知道在用谁」）：
  * 只读已保存的服务配置，不读弹窗草稿——卡面说「现在生效的是什么」。
  *   联网：主用 / 备选（搜索链，抓取链与它同源；不同源时第二个键名写「抓取」）
- *   决策与核验：引擎 / 模型
  *   生图：主用（模型）/ 地址
+ *   （决策模型已迁入模型与接入，不在本页摘要里）
  * 没有配置数据（未加载/加载失败）时返回空数组，卡面整块不渲染——不拿空行冒充「未配置」。
  */
 function capSummary(id: PluginId): Array<{ k: string; v: string }> {
@@ -615,7 +621,7 @@ const MCP_TYPE_TEXT: Record<string, string> = {
 }
 const mcpTypeText = (t: string) => MCP_TYPE_TEXT[t] || t
 
-/* ---------- 插件外部服务配置（联网 / 决策 / 生图） ---------- */
+/* ---------- 插件外部服务配置（联网 / 生图） ---------- */
 interface PluginProviderField {
   key: string
   label: string
@@ -636,7 +642,7 @@ interface PluginConfig {
   id: string
   label: string
   /** orderFixed = 顺序由代码固定（联网），界面不给排；
-      single = 不做链式降级（搜索 / 决策），界面只给「用哪一家」 */
+      single = 不做链式降级（搜索），界面只给「用哪一家」 */
   channels: Array<{ id: string; label: string; order: string[]; orderFixed?: boolean; single?: boolean }>
   providers: PluginProvider[]
 }
@@ -861,11 +867,11 @@ async function togglePlugin(id: string, enabled: boolean) {
   }
 }
 
-/* ---------- 插件服务配置（联网 / 决策 / 生图的 provider 密钥、入口与模型） ---------- */
+/* ---------- 插件服务配置（联网 / 生图的 provider 密钥、入口与模型） ---------- */
 const configOpen = ref(false)
 const configTarget = ref<PluginConfig | null>(null)
-/** 弹窗标题用卡面上的组名（目录里的 name），不用服务端的 config label——
-    后端 label 还是「决策」，改名后如果直接拼 configTarget.label，卡面与弹窗会各叫一个名字。 */
+/** 弹窗标题用卡面上的组名（目录里的 name），不拼服务端的 config label——
+    两者一旦改名不同步，卡面与弹窗会各叫一个名字；决策模型已不在此页。 */
 const configTitle = ref('')
 const configSaving = ref(false)
 /** providerId → fieldKey → 草稿值。密钥字段留空 = 不修改 */
@@ -1268,9 +1274,24 @@ function goLogs(skillId: string) {
 </script>
 
 <style scoped>
-/* 独立页（2026-10-19 从「模型与接入」页签拆出）：正文按页滚动（.mk-page 自带内衬，
-   与成本分析 / 健康中心同款），不再需要宿主 flex 列里的内滚容器。 */
+/* 独立页：正文按页滚动（.mk-page 自带内衬）。
+   嵌入系统设置时不再套 .mk-page：去掉页面底色与四周内衬，直接作为宿主页签面板，
+   与 ApiConfig / AccessControl 的 embedded 形态一致。 */
+.ac-host--embedded {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  background: transparent;
+}
+@media (max-width: 900px) {
+  .ac-host--embedded { flex: none; overflow: visible; }
+}
 .mono { font-family: var(--mk-mono); font-size: var(--mk-fs-micro); }
+/* 卡片面保持零阴影（全站规范）：这里显式兜底，避免旧宿主样式把投影带进来。 */
+.ac-host .mk-card { box-shadow: none; }
 
 /* 可选能力（2026-11-07 用户「四根拉长的扁担」）：
    三种内置能力 1 行 3 列、等高；MCP 是带子资源的容器，独占整行。
@@ -1443,9 +1464,8 @@ function goLogs(skillId: string) {
   gap: 10px 14px;
   margin-top: 10px;
 }
-/* 焦点环只留设计系统那一圈（:root :focus-visible 的 2px outline 特异度高于 .mk-field__input
-   的 outline:none，输入框聚焦时会叠出「描边 + 光圈」两道，2026-11-07 用户「原生焦点框」） */
-.ac-config-fields .mk-field__input:focus-visible { outline: none; }
+/* 焦点环由 .mk-field__input:focus 统一关掉全局 outline（2026-12-03 输入族收敛），
+   本页不再保留局部补丁。 */
 .ac-config-provider__foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 8px; }
 .ac-config-provider__foot .mk-link { font-size: var(--mk-fs-micro); }
 

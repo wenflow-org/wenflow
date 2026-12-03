@@ -97,10 +97,42 @@ const recon = fileOf('SkillReconciliation.vue')
 if (!has(recon, 'registryScope')) fail(recon, '对账页必须拆出登记册构成（主线/插件/纯函数），解释与 Skill 目录的计数差')
 if (!has(recon, 'sk-rec__scope')) fail(recon, '对账页必须把插件口径写在可见位置')
 
+/* 7) 焦点圈只留一圈：用 --mk-focus-ring 的控件必须在同一选择器族声明 outline: none，
+   否则全局 `:root :focus-visible` 的 2px outline 会叠成「描边 + 光圈」双环
+   （2026-12-03 搜索框走查：蓝边外再多一道 2px 蓝圈，中间留缝）。 */
+const focusFiles = [
+  ...allViews,
+  ...vueFiles(join(root, 'src/components/mk')),
+  join(root, 'src/styles/mk-primitives.css'),
+  join(root, 'src/styles/mk-select.css'),
+]
+const cssOf = (file) => {
+  const src = read(file)
+  if (!file.endsWith('.vue')) return src
+  return [...src.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n')
+}
+const baseSelectors = (sel) =>
+  sel.split(',').map((s) => s.trim().replace(/:focus(-visible)?/g, '')).filter(Boolean)
+for (const file of focusFiles) {
+  const css = cssOf(file).replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }))
+  for (const rule of rules) {
+    if (!/var\(--mk-focus-ring\)/.test(rule.body)) continue
+    for (const sel of rule.sel.split(',')) {
+      if (!/:focus/.test(sel) || sel.includes(':focus-within')) continue
+      const base = sel.trim().replace(/:focus(-visible)?/g, '')
+      const guarded = rules.some(
+        (r) => /:focus/.test(r.sel) && /outline\s*:\s*none/.test(r.body) && baseSelectors(r.sel).includes(base),
+      )
+      if (!guarded) fail(file, `焦点双环：${sel.trim()} 使用 --mk-focus-ring 但未关掉全局 outline`)
+    }
+  }
+}
+
 if (problems.length) {
   console.error(`✖ 后台 UI 契约检查失败（${problems.length} 处）\n`)
   for (const problem of problems) console.error(`  ${problem}`)
-  console.error('\n规则：详情走右侧抽屉；表格主干不出现代码块；正常态徽章用浅底；页头/KPI 走统一基元。')
+  console.error('\n规则：详情走右侧抽屉；表格主干不出现代码块；正常态徽章用浅底；页头/KPI 走统一基元；焦点环不得与全局 outline 叠成双环。')
   process.exit(1)
 }
 

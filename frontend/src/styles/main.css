@@ -78,14 +78,22 @@
      映射全表见 tokens.css 末尾「别名层映射表」。 */
   --mk-ink: var(--wf-text-primary);
   --mk-muted: var(--wf-text-muted);
+  /* 表格数值/百分比的中性深灰（2026-12-03 用户走查「复习积压 95% 不要发虚」）：
+     比 --mk-muted 深半档，保证 13px 数字在白底上仍是正文级读数，而非说明文字。 */
+  --mk-ink-soft: #475569;
+  /* 日志类表格的两级文字色（2026-12-03 三页收口）：每张表只有一个主语列用 primary + 600，
+     其余列一律 400；辅助列（时间 / 类型 / Trace / IP / 操作者）只降亮度、不缩字号。 */
+  --mk-table-primary: var(--mk-ink);
+  --mk-table-secondary: var(--mk-muted);
   --mk-faint: #5f6f8c;              /* 弱化文字：规范无对应物（--wf-text-disabled #adb5bd
                                        对比度过低），保留待规范补「弱化文字」档 */
   --mk-faint-soft: #5b6572;         /* 弱化文字更浅档（详情页元信息/表格说明等零星硬编码收敛） */
   --mk-line: var(--wf-border-default);
   --mk-bg: var(--wf-bg-body);
   --mk-surface: var(--wf-bg-surface);
-  --mk-surface-2: #eef2fa;          /* 次级表面。规范 --wf-bg-subtle 为 #f1f4f9，
-                                       值不同故暂不转接 → 批次 D 收口 */
+  --mk-surface-2: #fafbfc;          /* 次级表面（2026-12-03 材质收口）：从 #eef2fa 提到
+                                       接近白面，避免白卡内大面积灰块形成「第三层材质」。
+                                       胶囊 / hover / 进度轨另用专用 token，不靠这一档。 */
   --mk-blue: var(--wf-color-primary);
   /* 2026-11-09 全站巡检 准则5：--mk-blue 在暗色档被「主按钮蓝底白字」钉死在 #2f6ae0，
      而它同时被大量文字/链接前景色复用——深底上仅 3.26:1（AA 需 4.5）。
@@ -342,6 +350,17 @@
      与文本档同档位放大，4K 下页名不再比 KPI 小一大截。 */
   --mk-fs-display: 24px;
   --mk-fs-metric: 26px;
+  /* 后台四档排版（2026-12-03 用户拍板）：列表/表格不再各自混用 11/12/13/14px。
+        kpi    KPI 大数字        24 / 600 / tabular-nums
+        page   页面标题           20 / 600
+        body   表格主行 / 正文 / 卡片标题 / 操作 / 时间 / 百分比 / 空值   13
+        aux    表头 / KPI 标签 / 第二行副文 / 筛选胶囊 / 搜索框 / 微徽章 / 分页   12
+     1440 / 1920 两档保持窄字号带（不放大），只在 2560 / 3400 两档按比例抬，
+     避免同一张表在 1080p 与 2K 上出现 13 / 14 / 15 三种主行字号。 */
+  --mk-admin-fs-kpi: 24px;
+  --mk-admin-fs-page: 20px;
+  --mk-admin-fs-body: 13px;
+  --mk-admin-fs-aux: 12px;
   /* 字级档位倍率（双端共用，2026-12-03）：与 micro 档 12→12.5→13→14→16 逐档同比，
      给尚未收敛到三个角色 token 的用户侧字号用——views/v2 等处的写死字号写作
      `font-size: calc(Npx * var(--mk-fs-scale))`：基准档（<1440）恒为原值，之上随档放大。
@@ -384,6 +403,10 @@
     --mk-fs-display: 26px;
     --mk-fs-metric: 30px;
     --mk-fs-scale: calc(14 / 12);
+    --mk-admin-fs-kpi: 28px;
+    --mk-admin-fs-page: 23px;
+    --mk-admin-fs-body: 14px;
+    --mk-admin-fs-aux: 13px;
   }
 }
 
@@ -398,6 +421,10 @@
     --mk-fs-display: 30px;
     --mk-fs-metric: 35px;
     --mk-fs-scale: calc(16 / 12);
+    --mk-admin-fs-kpi: 34px;
+    --mk-admin-fs-page: 28px;
+    --mk-admin-fs-body: 16px;
+    --mk-admin-fs-aux: 14px;
   }
 }
 
@@ -560,6 +587,10 @@ html[data-theme='dark'] {
      深色下没跟着翻 → 记忆/复习表 mk-meter 读数（20-35%）只有 2.1:1，整列几乎看不见。
      暗色取 #b4b7bd：卡面 7.7:1，仍比 --mk-ink(#efeff0) 低一档，保持次级语义。 */
   --mk-ink-soft: #b4b7bd;
+  /* 日志表两级文字（2026-12-03）：深底上不再靠缩字号区分主次，只靠亮度 + 单主列 600。
+     这两个值同时保证 13px 正文级 / 辅助级都过 AA（对 #202124 分别 ≈14:1 / 6.4:1）。 */
+  --mk-table-primary: #f1f5f9;
+  --mk-table-secondary: #94a3b8;
   --mk-surface-2: #27282c;      /* 次级表面（亮色 #eef2fa 的暗色等价物）。与规范的
                                    --wf-bg-subtle(#1b1c1f) 值不同 → batch D 收口 */
   /* ---- 交互蓝派生：规范暗色 primary-dark 为 #3f74d6，本仓 hover 实测为更亮的 #6a9cf3。

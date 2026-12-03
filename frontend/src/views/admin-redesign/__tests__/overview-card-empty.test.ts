@@ -53,12 +53,15 @@ describe('总览小卡 0 行空态与列名', () => {
     expect(src).not.toContain('有动静就会出现在这里');
   });
 
-  it('列名用可数的全名：调用次数 / 失败次数（表头与定宽同改，保像素级对齐）', () => {
+  it('列名用可数的全名：调用次数 / 失败次数 / 失败率（三列单行，表头与定宽同改）', () => {
     expect(src).toContain('>调用次数</span>');
     expect(src).toContain('>失败次数</span>');
-    expect(src).toContain('.rankrow__calls { width: 76px;');
-    expect(src).toContain('.rankrow__failed-cell { width: 64px;');
-    expect(src).toContain('.rankrow__col-failed { width: 64px;');
+    expect(src).toContain('>失败率</span>');
+    expect(src).toContain('.rankrow__calls { width: 68px;');
+    expect(src).toMatch(/\.rankrow__failed \{\r?\n  width: 56px;/);
+    expect(src).toContain('.rankrow__col-failed { width: 56px;');
+    expect(src).toContain('.rankrow__col-rate { width: 56px;');
+    expect(src).not.toContain('rankrow__failed-cell');
   });
 
   it('整窗零活跃：不画一排「·」的空柱图，走同一张空态卡（2026-11-20 走查）', () => {

@@ -425,7 +425,7 @@
                 <td class="mr__sub">{{ merge.canonical }}</td>
                 <td class="mr__sub">{{ merge.aliases.join(' / ') }}</td>
                 <td class="mk-num">{{ merge.deletedRows }}</td>
-                <td><span class="mk-cell-sub mono" :title="merge.appliedAt">{{ fmtDateTime(merge.appliedAt) }}</span></td>
+                <td><span class="mk-cell-sub mk-cell-value mono" :title="merge.appliedAt">{{ fmtDateTime(merge.appliedAt) }}</span></td>
                 <td>
                   <button type="button" class="mk-btn mk-btn--sm" :disabled="busy" @click="rollbackOne(merge.canonical)">回滚</button>
                 </td>
@@ -453,7 +453,7 @@
                 <td class="mr__sub">{{ merge.canonical }}</td>
                 <td class="mr__sub">{{ merge.aliases.join(' / ') }}</td>
                 <td class="mk-num">{{ merge.repointedRows }}</td>
-                <td><span class="mk-cell-sub mono" :title="merge.appliedAt">{{ fmtDateTime(merge.appliedAt) }}</span></td>
+                <td><span class="mk-cell-sub mk-cell-value mono" :title="merge.appliedAt">{{ fmtDateTime(merge.appliedAt) }}</span></td>
                 <td>
                   <button type="button" class="mk-btn mk-btn--sm" :disabled="busy" title="回滚该归并：删除别名并还原记录指向" @click="rollbackOne(merge.canonical)">回滚</button>
                 </td>

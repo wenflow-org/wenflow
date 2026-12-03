@@ -221,7 +221,7 @@
               <!-- 2026-11-09 审计（图 6）：此前是 aria-hidden 的空表头 + 一枚缩小深灰 ▸，
                    看不出这一列是什么、也没有可读名。改为带「详情」表头的操作列，
                    行内一枚真按钮（aria-expanded 指向本行详情区），行点击仍可展开。 -->
-              <th scope="col" class="mk-th--right mk-c-act al-c-expand">详情</th>
+              <th scope="col" class="mk-th--right mk-c-act al-c-expand">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -575,15 +575,29 @@ function methodOf(log: AuditLogRow): string {
 /**
  * 动作列展示（P2-16）：语义名优先；老数据（action 存原始串）按 path 兜底映射。
  * 2026-10-24 用户走查：规则没覆盖的接口会把 `/api/admin/...` 整条印在列表里（如卡库 clone）。
- * 仍未命中的接口统一显示「管理操作」——完整方法与路径留在单元格悬停和展开区的请求原文里，
+ * 未命中的接口按「HTTP 方法 + 模块名」兜底（新增 / 修改 / 删除 / 查看 + 模块），
+ * 仍无法反推模块时才写「管理操作」——完整方法与路径留在单元格悬停和展开区的请求原文里，
  * 列表不承担接口文档的职责。
  */
 const RAW_ACTION_FALLBACK = '管理操作'
+const VERB_BY_METHOD: Record<string, string> = {
+  POST: '新增',
+  PUT: '修改',
+  PATCH: '修改',
+  DELETE: '删除',
+  GET: '查看'
+}
 function actionLabelOf(log: AuditLogRow): string {
   const mapped = actionText(log.action)
   if (mapped !== log.action) return mapped
   const byPath = pathActionText(log.path, log.method)
   if (byPath) return byPath
+  /* 2026-12-03 用户走查：未收录的接口此前一律写「管理操作」，同一列表里几十行看不出
+     是新增、修改还是删除。规则没覆盖时按「HTTP 方法 + 模块名」给出最小可读语义；
+     模块名仍反推不出（/mystery 这类）才回退「管理操作」，不编造对象。 */
+  const verb = VERB_BY_METHOD[methodOf(log)]
+  const module = moduleOf(log)
+  if (verb && module) return `${verb}${module}`
   const raw = `${log.action || ''} ${log.path || ''}`
   return /\/api\//.test(raw) || String(log.action || '').startsWith('/') ? RAW_ACTION_FALLBACK : log.action || log.path || mapped
 }
@@ -616,12 +630,13 @@ const PATH_MODULE_TEXT: Record<string, string> = {
   'virtual-learners': '虚拟学习者',
   'goal-conversations': '目标对话',
   'learning-content': '学习内容',
+  'profile-learner-models': '学习者模型',
   'token-cost': '成本分析',
   'memory-review': '复习积压',
   'memory-traces': '记忆链路',
   'content-review': '内容审核',
   presets: '预置库',
-  'session-audits': '会话审计',
+  'session-audits': '会话评审',
   'model-registry': '模型目录',
   achievements: '成就',
   feedback: '反馈',
@@ -1310,7 +1325,7 @@ function goExport() {
 /* fixed 档列宽即契约：行内 max-width 会顶出单元格，改成随列收缩 + 省略号 */
 .al-table .log-target, .al-table .log-ip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 /* 目标列回退的模块名：中文说明，走正文无衬线（父格是 mono） */
-.log-target-module { font-family: inherit; color: var(--mk-muted); }
+.log-target-module { font-family: inherit; color: var(--mk-table-secondary); }
 /* td 上的 text-overflow 在表格单元里不生效（2026-10-22 实测仍切字）：内层 span 承担截断 */
 .al-ellipsis { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 目标可点（用户 / 会话）：继承单元格字号，只染字色，不撑行高 */
@@ -1321,7 +1336,8 @@ function goExport() {
   background: transparent;
   color: var(--mk-blue-text);
   font: inherit;
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-body);
+  font-weight: 400;
   text-align: left;
   cursor: pointer;
 }
@@ -1342,20 +1358,23 @@ function goExport() {
 
 /* 行状态：失败行左缘 2px 红条 + 结果徽章承担语义，移除整行红底以降低列表视觉噪声 */
 .log-tr { cursor: pointer; }
+/* 三页收口（2026-12-03）：本表主列是「动作」，第一列时间不再走全局 600。 */
+.al-table tbody td:first-child { font-weight: 400; }
 .log-tr--err td:first-child { box-shadow: inset 2px 0 0 var(--mk-red); }
 .log-tr--open td { background: var(--mk-blue-bg); }
 
 /* 单元格 */
 .log-time {
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-faint);
+  font-size: var(--mk-admin-fs-body);
+  font-weight: 400;
+  color: var(--mk-table-secondary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .log-admin {
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-ink);
-  font-weight: 600;
+  font-size: var(--mk-admin-fs-body);
+  color: var(--mk-table-secondary);
+  font-weight: 400;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1367,19 +1386,19 @@ function goExport() {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: var(--mk-faint);
-  font-size: var(--mk-fs-micro);
+  color: var(--mk-table-secondary);
+  font-size: var(--mk-admin-fs-body);
   font-variant-numeric: tabular-nums;
 }
 /* 动作列：只读语义名，单行截断（完整动作与 HTTP 方法在详情抽屉）。
    2026-12-01：方法徽章移入抽屉，列表不再混入开发态接口信息。 */
 .log-action {
   display: inline-block;
-  font-size: var(--mk-fs-micro);
-  font-weight: 500;
+  font-size: var(--mk-admin-fs-body);
+  font-weight: 600;
   padding: 0;
   background: transparent;
-  color: var(--mk-ink);
+  color: var(--mk-table-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1396,27 +1415,31 @@ function goExport() {
 .al-kpi--on { border-color: var(--mk-blue); }
 .al-stats-error { padding: 2px 8px; }
 .log-tt {
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-muted);
+  font-size: var(--mk-admin-fs-body);
+  font-weight: 400;
+  color: var(--mk-table-secondary);
   white-space: nowrap;
 }
 .log-target {
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-faint);
+  font-size: var(--mk-admin-fs-body);
+  font-weight: 400;
+  color: var(--mk-table-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .log-ip {
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-muted);
+  font-size: var(--mk-admin-fs-body);
+  font-weight: 400;
+  color: var(--mk-table-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .log-reason {
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-muted);
+  font-size: var(--mk-admin-fs-body);
+  font-weight: 400;
+  color: var(--mk-table-secondary);
   /* 登录失败原因可能是上游返回的整句英文：允许换行，不再一行硬切（完整值仍在 title） */
   white-space: normal;
   overflow-wrap: anywhere;
@@ -1477,29 +1500,29 @@ function goExport() {
 @media (min-width: 2000px) {
   .log-time,
   .log-target,
-  .log-ip { font-size: var(--mk-fs-micro); }
-  .log-admin { font-size: var(--mk-fs-body); max-width: 300px; }
-  .log-action { font-size: var(--mk-fs-micro); max-width: 520px; }
+  .log-ip { font-size: var(--mk-admin-fs-body); }
+  .log-admin { font-size: var(--mk-admin-fs-body); max-width: 300px; }
+  .log-action { font-size: var(--mk-admin-fs-body); max-width: 520px; }
   .log-tt,
-  .log-reason { font-size: var(--mk-fs-micro); }
+  .log-reason { font-size: var(--mk-admin-fs-body); }
 }
 @media (min-width: 2800px) {
   .log-time,
   .log-target,
-  .log-ip { font-size: var(--mk-fs-micro); }
-  .log-admin { font-size: var(--mk-fs-body); max-width: 360px; }
-  .log-action { font-size: var(--mk-fs-micro); max-width: 640px; }
+  .log-ip { font-size: var(--mk-admin-fs-body); }
+  .log-admin { font-size: var(--mk-admin-fs-body); max-width: 360px; }
+  .log-action { font-size: var(--mk-admin-fs-body); max-width: 640px; }
   .log-tt,
-  .log-reason { font-size: var(--mk-fs-micro); }
+  .log-reason { font-size: var(--mk-admin-fs-body); }
 }
 @media (min-width: 3600px) {
   .log-time,
   .log-target,
-  .log-ip { font-size: var(--mk-fs-body); }
-  .log-admin { font-size: var(--mk-fs-emphasis); max-width: 420px; }
-  .log-action { font-size: var(--mk-fs-body); max-width: 760px; }
+  .log-ip { font-size: var(--mk-admin-fs-body); }
+  .log-admin { font-size: var(--mk-admin-fs-body); max-width: 420px; }
+  .log-action { font-size: var(--mk-admin-fs-body); max-width: 760px; }
   .log-tt,
-  .log-reason { font-size: var(--mk-fs-body); }
+  .log-reason { font-size: var(--mk-admin-fs-body); }
 }
 
 /* 本页空态撑满主区剩余高度的覆写（P1-1「空态利用」→ 审核 #156 改为 flex:1 + min-height:0）

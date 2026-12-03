@@ -285,14 +285,16 @@
           :disabled="isBlackbox"
           @click="selectStageTab(st)"
         >
-          <span class="cp-stp__dot" aria-hidden="true">{{ stepState(st) === 'done' ? '✓' : i + 1 }}</span>
+          <!-- 步骤编号：去掉「完成 = 实心绿圆对勾」——四张卡里三颗绿勾与蓝框互相抢，
+               完成态改由右上角静默「已完成」承担；编号用等宽淡灰，和下方课程序号同一套结构。 -->
+          <span class="cp-stp__dot" aria-hidden="true">{{ String(i + 1).padStart(2, '0') }}</span>
           <span class="cp-stp__body">
             <span class="cp-stp__line">
               <span class="cp-stp__name">{{ stageLabel(st) }}</span>
               <!-- 当前业务进度降为格内小徽标：蓝色边框/底色只留给「正在查看」的 Tab，
                    避免「进度在这」与「我在看这」共用同一套视觉。 -->
-              <span v-if="stepStatusLabel(st) !== '已完成'" class="cp-stp__state" :data-tone="stepStatusTone(st)">{{ stepStatusLabel(st) }}</span>
-              <span v-else class="visually-hidden">已完成</span>
+              <span v-if="stepStatusLabel(st) === '已完成'" class="cp-stp__done">已完成</span>
+              <span v-else class="cp-stp__state" :data-tone="stepStatusTone(st)">{{ stepStatusLabel(st) }}</span>
             </span>
             <span v-if="stepMeta(st)" class="cp-stp__meta">{{ stepMeta(st) }}</span>
           </span>
@@ -533,32 +535,21 @@
           </div>
           <!-- 双栏：左侧课程树 + 右侧对话；无树有数据时对话独占整行 -->
           <div v-else class="cp-learn-grid" :class="{ 'cp-learn-grid--notree': !lessonTree.length }">
-            <!-- 左侧：里程碑 → 课程树 -->
-            <nav class="cp-learn-tree" v-if="lessonTree.length">
-              <div v-for="group in lessonTree" :key="group.milestone" class="cp-learn-tree__group">
-                <div class="cp-learn-tree__ms">
-                  <span class="cp-learn-tree__ms-text">{{ group.milestone }}</span>
-                  <span class="cp-learn-tree__ms-count">{{ group.doneCount }}/{{ group.lessons.length }}</span>
-                </div>
-                <button
-                  v-for="l in group.lessons"
-                  :key="l.taskId"
-                  type="button"
-                  class="cp-learn-tree__lesson"
-                  :class="{ 'is-active': viewedLesson?.taskId === l.taskId, [`is-${l.state}`]: true, 'is-readonly': isLessonReadonly(l) }"
-                  :disabled="busy || isLessonReadonly(l)"
-                  :title="lessonActionTitle(l)"
-                  @click="onLessonClick(l)"
-                >
-                  <span class="cp-learn-tree__mark">{{ lessonMark(l.state) }}</span>
-                  <span class="cp-learn-tree__num">第{{ lessonNumber(l.taskId) }}课</span>
-                  <span class="cp-learn-tree__title">{{ l.title }}</span>
-                </button>
-              </div>
-            </nav>
-            <!-- 右侧工作区：左侧对话为主，宽屏再挂 300px 常驻栏（本课状态 + 阶段进度）。
-                 窄屏由 CSS 回落成上下两段。 -->
-            <div class="cp-learn-work" :class="{ 'cp-learn-work--rail': viewedLesson || knowledgeRows.length }">
+            <!-- 左侧：里程碑 → 课程树（与总结页共用同一组件，2026-12-03） -->
+            <CockpitLessonTree
+              v-if="lessonTree.length"
+              :groups="lessonTree"
+              :active-task-id="viewedLesson?.taskId"
+              label="选择课程"
+              variant="learn"
+              :number-of="lessonNumber"
+              :is-disabled="learnLessonDisabled"
+              :title-of="lessonActionTitle"
+              @select="onLessonSelect"
+            />
+            <!-- 右侧工作区：左目录 + 对话。本课状态/阶段进度收成标题下的横向摘要条，
+                 不再单开第 3 栏（2026-12-03：与总结页共用 240px + 1fr 双栏骨架）。 -->
+            <div class="cp-learn-work">
             <div class="cp-learn-chat" :class="{ 'cp-learn-chat--review': isRealMode }">
               <div v-if="viewedLesson" class="cp-lesson-head">
                 <div class="cp-lesson-head__main">
@@ -570,6 +561,24 @@
                      长里程碑名被挤成两行短字；作副标题独立成行读感正常 -->
                 <span v-if="viewedLesson.milestone" class="cp-lesson-head__ms">{{ viewedLesson.milestone }}</span>
                 <span v-if="learnTimeline.length" class="cp-lesson-head__count">完整对话 · {{ learnTimeline.length }} 条</span>
+              </div>
+              <!-- 本课状态横条（2026-12-03）：知识点 + 阶段进度 + 总结入口压成标题下一行，
+                   把原第 3 栏的 300px 还给对话与白板。 -->
+              <div v-if="viewedLesson || knowledgeRows.length" class="cp-lesson-bar" aria-label="本课状态与阶段进度">
+                <span class="cp-lesson-bar__label">本课知识状态</span>
+                <span v-if="knowledgeRows.length" class="cp-lesson-bar__count">已掌握 {{ knowledgeMasteredCount }}/{{ knowledgeRows.length }}</span>
+                <div v-if="knowledgeRows.length" class="cp-know-list">
+                  <span v-for="k in knowledgeRows" :key="k.name" class="cp-know-pill" :title="k.name">
+                    <span class="cp-know-pill__name">{{ k.name }}</span>
+                    <span class="cp-know-state" :data-tone="k.statusTone">{{ k.statusLabel || k.value }}</span>
+                    <b v-if="k.statusLabel" class="cp-know-pill__val mono">{{ k.deltaText || k.value }}</b>
+                  </span>
+                </div>
+                <span v-else class="cp-lesson-bar__note">本课暂无知识状态记录</span>
+                <span class="cp-lesson-bar__spacer" aria-hidden="true"></span>
+                <span v-if="viewedStage" class="cp-lesson-bar__stage" :title="viewedStage.title">阶段 {{ viewedStage.stageNumber }} · {{ viewedStage.done }}/{{ viewedStage.total }} 课</span>
+                <button v-if="viewedLesson?.hasSummary" type="button" class="mk-link cp-lesson-bar__link" @click="openViewedLessonWrapup">查看本课总结 →</button>
+                <span v-else-if="viewedLesson" class="cp-lesson-bar__note">本课尚未生成总结</span>
               </div>
               <!-- 加载态用骨架，禁止纯文字（T2 硬约束；2026-10-06 审核 #47） -->
               <MkSkeleton v-if="teachingDetailLoading" variant="rows" :count="3" :h="12" :radius="4" />
@@ -668,36 +677,6 @@
               <p v-else-if="!learnTimeline.length" class="cp-none">{{ learnEmptyHint }}</p>
 
             </div>
-
-            <!-- 右侧常驻栏（2026-12-01）：当前选中课的知识状态 + 所属阶段累计进度。
-                 宽屏 ≥1440 时与对话并列（3 栏工作台），窄屏由 CSS 回落到对话流下方。 -->
-            <aside v-if="viewedLesson || knowledgeRows.length" class="cp-learn-rail" aria-label="本课状态与阶段进度">
-              <section class="cp-rail-block">
-                <header class="cp-rail-block__head">
-                  <h4 class="cp-rail-block__title">
-                    本课知识状态<template v-if="knowledgeRows.length"> · 已掌握 {{ knowledgeMasteredCount }}/{{ knowledgeRows.length }}</template>
-                  </h4>
-                </header>
-                <p v-if="!knowledgeRows.length" class="cp-none">本课暂无知识状态记录</p>
-                <div v-else class="cp-ranklist">
-                  <div v-for="k in knowledgeRows" :key="k.name" class="cp-ranklist__row">
-                    <span class="cp-ranklist__name">{{ k.name }}</span>
-                    <span v-if="k.statusLabel" class="cp-ranklist__state" :data-tone="k.statusTone">{{ k.statusLabel }}</span>
-                    <span class="cp-ranklist__val mono" :title="k.deltaText || undefined">{{ k.deltaText || k.value }}</span>
-                  </div>
-                </div>
-              </section>
-
-              <!-- 阶段概念汇总后端暂无投影：不再重复左栏分组标题与「本课概念 3/4」，
-                   收成一条底部操作栏，把右侧空间留给概念明细。 -->
-              <section v-if="viewedStage" class="cp-rail-block cp-rail-stage">
-                <div class="cp-rail-stage__bar">
-                  <span class="cp-rail-stage__label" :title="viewedStage.title">阶段 {{ viewedStage.stageNumber }} · {{ viewedStage.done }}/{{ viewedStage.total }} 课</span>
-                  <button v-if="viewedLesson?.hasSummary" type="button" class="mk-link cp-rail-stage__link" @click="openViewedLessonWrapup">查看本课总结 →</button>
-                </div>
-                <p v-if="viewedLesson && !viewedLesson.hasSummary" class="cp-rail-stage__note">本课尚未生成总结</p>
-              </section>
-            </aside>
             </div>
           </div>
         </section>
@@ -714,34 +693,18 @@
           <!-- 2026-11-30 用户「顶部横排课表撑不住多课」：复用「学习」页签的左课表 / 右正文双栏。
                左侧列全路径课程（有总结的可点、没有的置灰），右侧只展示选中课的评估与总结。 -->
           <div class="cp-wrapup-layout" :class="{ 'cp-wrapup-layout--notree': !lessonTree.length }">
-            <nav v-if="lessonTree.length" class="cp-learn-tree cp-wrapup-tree" aria-label="选择课程总结">
-              <div v-for="group in lessonTree" :key="group.milestone" class="cp-learn-tree__group">
-                <div class="cp-learn-tree__ms">
-                  <span class="cp-learn-tree__ms-text">{{ group.milestone }}</span>
-                  <span class="cp-learn-tree__ms-count">{{ group.doneCount }}/{{ group.lessons.length }}</span>
-                </div>
-                <button
-                  v-for="l in group.lessons"
-                  :key="l.taskId"
-                  type="button"
-                  class="cp-learn-tree__lesson cp-wrapup-lessons__item"
-                  :class="{
-                    'is-active': selectedWrapupLesson?.taskId === l.taskId,
-                    'is-summary': lessonHasSummary(l),
-                    'is-unavailable': !lessonHasSummary(l),
-                    [`is-${l.state}`]: true
-                  }"
-                  :disabled="!lessonHasSummary(l)"
-                  :aria-pressed="selectedWrapupLesson?.taskId === l.taskId"
-                  :title="lessonHasSummary(l) ? '查看该课总结' : '该课尚未生成总结'"
-                  @click="selectWrapupLesson(l)"
-                >
-                  <span class="cp-learn-tree__mark">{{ lessonMark(l.state) }}</span>
-                  <span class="cp-learn-tree__num">第{{ lessonNumber(l.taskId) }}课</span>
-                  <span class="cp-learn-tree__title">{{ l.title }}</span>
-                </button>
-              </div>
-            </nav>
+            <CockpitLessonTree
+              v-if="lessonTree.length"
+              class="cp-wrapup-tree"
+              :groups="lessonTree"
+              :active-task-id="selectedWrapupLesson?.taskId"
+              label="选择课程总结"
+              variant="wrapup"
+              :number-of="lessonNumber"
+              :is-disabled="wrapupLessonDisabled"
+              :title-of="wrapupLessonTitle"
+              @select="onWrapupSelect"
+            />
 
             <div class="cp-wrapup-pane">
             <div v-if="selectedWrapupLesson" class="cp-wrapup-lesson">
@@ -844,7 +807,7 @@
                             <span class="cp-lesson-wrapup__kp-name">{{ k.name }}</span>
                             <!-- #134：wrapup skill 未找到回链证据时打的标记，首次有读取方（此前全库零消费） -->
                             <span v-if="k.evidenceUnverified" class="cp-lesson-wrapup__kp-unverified" title="完成时未找到该点的课内回链证据，掌握结论未经核实">证据未核实</span>
-                            <span class="cp-lesson-wrapup__kp-status" :class="`is-${k.status}`">{{ KNOWLEDGE_STATUS_TEXT[k.status] || k.status }}</span>
+                            <span class="cp-lesson-wrapup__kp-status cp-know-state" :data-tone="knowledgeStateTone(k.status)">{{ KNOWLEDGE_STATUS_TEXT[k.status] || k.status }}</span>
                             <span class="mk-minibar cp-lesson-wrapup__kp-bar"><i class="mk-minibar__fill" :data-tone="knowledgeBarTone(k.status)" :style="{ width: Math.min(100, Math.max(0, k.progress || 0)) + '%' }"></i></span>
                             <span class="cp-lesson-wrapup__kp-val mono">{{ Math.round(k.progress || 0) }}%</span>
                           </div>
@@ -1282,12 +1245,13 @@ import {
   pathReviewDecisionLabelOf, pathReviewStatusLabelOf
 } from './cockpitPathViews'
 import {
-  buildLearnLessons, buildLessonTree, lessonMark, lessonStateLabel, lessonNumberOf,
+  buildLearnLessons, buildLessonTree, lessonStateLabel, lessonNumberOf,
   countDoneLessons, type LearnLesson
 } from './cockpitLessons'
 import { useCockpitStages, stageFlow, type StageKey } from './cockpitStages'
 import RunStatusPanel from './session-cockpit/RunStatusPanel.vue'
 import PathJourneyPanel from './PathJourneyPanel.vue'
+import CockpitLessonTree from './CockpitLessonTree.vue'
 import { useCockpitAutopilot, autopilotDriverLine } from './cockpitAutopilot'
 
 /* ---------- 文案单源（R6 同文件复读治理）：同一句用户可见文案只在此定义一次，模板/脚本就地引用 ---------- */
@@ -2440,6 +2404,24 @@ function lessonHasSummary(l: LearnLesson) {
     && Object.keys(currentWrapupObject.value).length > 0
 }
 const wrapupLessonRows = computed(() => learnLessons.value.filter(lessonHasSummary))
+/** 共用课次目录（CockpitLessonTree）的业务口径：两页只差「可点条件 + title」。 */
+function learnLessonDisabled(l: LearnLesson) {
+  return busy.value || isLessonReadonly(l)
+}
+function onLessonSelect(taskId: string) {
+  const lesson = learnLessons.value.find((l) => l.taskId === taskId)
+  if (lesson) onLessonClick(lesson)
+}
+function wrapupLessonDisabled(l: LearnLesson) {
+  return !lessonHasSummary(l)
+}
+function wrapupLessonTitle(l: LearnLesson) {
+  return lessonHasSummary(l) ? '查看该课总结' : '该课尚未生成总结'
+}
+function onWrapupSelect(taskId: string) {
+  const lesson = learnLessons.value.find((l) => l.taskId === taskId)
+  if (lesson) selectWrapupLesson(lesson)
+}
 const selectedWrapupTaskId = ref<string | null>(null)
 const selectedWrapupLesson = computed(() => {
   const rows = wrapupLessonRows.value
@@ -2959,6 +2941,13 @@ function knowledgeBarTone(status: string) {
   if (status === 'mastered') return 'ok'
   if (status === 'review') return 'warn'
   return 'info'
+}
+/** 知识点状态色阶（与学习页本课状态胶囊共用同一套 data-tone 软胶囊）。 */
+function knowledgeStateTone(status: string) {
+  if (status === 'mastered') return 'ok'
+  if (status === 'review') return 'warn'
+  if (status === 'learning') return 'info'
+  return 'muted'
 }
 /* ===== 学习者资料（上传附件 + 联网采集入库，2026-10-11 走查）=====
    数据只在真实目标对话控制台载荷里（后端 materialSummaries 投影：列表级字段 + brief 理解摘要，正文不进载荷）。
@@ -4002,7 +3991,7 @@ async function copyRawJson() {
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-xl);
   background: var(--mk-surface);
-  box-shadow: var(--mk-shadow-sm);
+  box-shadow: none;
   margin-top: 12px;
 }
 .cp-console__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -4043,14 +4032,14 @@ async function copyRawJson() {
   border: 1px solid var(--mk-line); border-radius: var(--mk-radius-md);
   background: var(--mk-surface); font: inherit; cursor: pointer; overflow: hidden;
 }
-/* 顶轨只承载完成度（done 绿 / 其余灰）；蓝色边框与底色唯一留给「正在查看的 Tab」。 */
+/* 顶轨不再承载完成度（2026-12-03：完成态改由右上角静默文字表达）——未选中卡只留中性线，
+   蓝色顶轨仍唯一属于「正在查看的 Tab」。 */
 .cp-stp::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--mk-line); }
-.cp-stp--done::before { background: var(--mk-green); }
 .cp-stp:disabled { cursor: default; }
 .cp-stp:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; }
 .cp-stp:not(:disabled):hover { border-color: var(--mk-blue); }
-/* 当前查看阶段：唯一使用蓝框蓝底的瓦片（2026-11-30 选中态与进度态分离） */
-.cp-stp--current { background: var(--mk-blue-bg); border-color: var(--mk-blue); box-shadow: inset 0 0 0 1px var(--mk-blue); }
+/* 当前查看阶段：白底 + 1.5px 蓝框，不再整块铺浅蓝（2026-12-03 材质收口）。 */
+.cp-stp--current { background: var(--mk-surface); border: 1.5px solid var(--mk-blue); box-shadow: none; }
 .cp-stp--current::before { background: var(--mk-blue); }
 .cp-stp--current .cp-stp__name { color: var(--mk-ink); }
 .cp-stp__body { display: grid; gap: 2px; flex: 1 1 auto; min-width: 0; }
@@ -4064,13 +4053,19 @@ async function copyRawJson() {
 .cp-stp__state[data-tone='ok'] { background: var(--mk-green-bg); color: var(--mk-green); }
 .cp-stp__state[data-tone='info'] { background: var(--mk-blue-bg); color: var(--mk-blue-text); }
 .cp-stp__state[data-tone='warn'] { background: var(--mk-amber-bg); color: var(--mk-amber); }
-.cp-stp__dot {
-  flex: none; box-sizing: border-box; width: 18px; height: 18px; border-radius: 50%;
-  display: grid; place-items: center; background: var(--mk-surface); border: 2px solid var(--mk-faint);
-  color: var(--mk-faint); font-size: var(--mk-fs-micro); line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums;
+/* 完成态：低饱和文字标签（右上角），不再用绿底胶囊或绿勾抢视线 */
+.cp-stp__done {
+  flex: none; color: var(--mk-faint);
+  font-size: var(--mk-fs-micro); font-weight: 500; line-height: 16px; white-space: nowrap;
 }
-.cp-stp--done .cp-stp__dot { background: var(--mk-green-fill); border-color: var(--mk-green-fill); color: var(--mk-on-fill); }
-.cp-stp--active .cp-stp__dot { background: var(--mk-blue-fill); border-color: var(--mk-blue-fill); color: var(--mk-on-fill); }
+.cp-stp__dot {
+  flex: none; min-width: 16px;
+  color: var(--mk-faint);
+  font-family: var(--mk-mono);
+  font-size: var(--mk-fs-micro); font-weight: 500;
+  letter-spacing: 0.04em; font-variant-numeric: tabular-nums; line-height: 18px;
+}
+.cp-stp--current .cp-stp__dot { color: var(--mk-blue-text); }
 /* 阶段名与读数同一行：名字吃剩余宽度可省略号，读数不换行（读数才是「推进到哪了」的信号） */
 .cp-stp__name {
   flex: 1 1 auto; min-width: 0; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-ink);
@@ -4081,7 +4076,7 @@ async function copyRawJson() {
   font-size: var(--mk-fs-micro); color: var(--mk-faint); line-height: 1.4;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.cp-stp--done .cp-stp__meta { color: var(--mk-green); font-weight: 600; }
+.cp-stp--done .cp-stp__meta { color: var(--mk-muted); font-weight: 500; }
 .cp-stp--active .cp-stp__meta { color: var(--mk-muted); font-weight: 600; }
 
 /* 会话级卡片已归位各阶段页（2026-10-12 四页拆分），原 .cp-detail-grid 双栏栅格退役 */
@@ -4090,19 +4085,6 @@ async function copyRawJson() {
 .cp-turns__wrap { white-space: pre-wrap; min-width: 220px; word-break: break-word; }
 .cp-turns__time { white-space: nowrap; color: var(--mk-faint); }
 .cp-turns-empty { padding: 14px 16px; }
-
-/* 知识状态更新 ranklist（原型 .rankrow 词表：名称 + mono 数值） */
-.cp-ranklist { display: grid; gap: 2px; }
-.cp-ranklist__row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--mk-line); }
-.cp-ranklist__row:last-child { border-bottom: 0; }
-.cp-ranklist__name { flex: 1 1 auto; min-width: 0; font-size: var(--mk-fs-micro); color: var(--mk-ink); overflow-wrap: anywhere; text-align: left; }
-.cp-ranklist__val { font-variant-numeric: tabular-nums; font-weight: 600; font-size: var(--mk-fs-micro); color: var(--mk-muted); flex: none; }
-/* 知识点状态词（与进度并列）：进度是「推了多远」，状态是「平台认不认已掌握」，两维并列防 100% 误读 */
-.cp-ranklist__state { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.cp-ranklist__state::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--mk-faint); }
-.cp-ranklist__state[data-tone='ok']::before { background: var(--mk-green); }
-.cp-ranklist__state[data-tone='info']::before { background: var(--mk-blue); }
-.cp-ranklist__state[data-tone='warn']::before { background: var(--mk-amber); }
 
 /* ===== 学习者资料（上传 / 联网采集）：一行一资料，理解摘要为主体 ===== */
 .cp-mat { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--mk-line); }
@@ -4422,30 +4404,32 @@ async function copyRawJson() {
 
 /* 目标页两栏（2026-11-30 宽屏留白）：左对话 1.5fr / 右方案 1fr（最小 360px）。
    对话单行过长不好读，靠 1.5fr 收在舒适区；右侧 sticky，复盘时结论始终在侧。 */
+/* 全局组（目标 / 路径）共用同一副骨架：1fr 主内容 + 320px 固定右栏（2026-12-03 收口），
+   与 PathJourneyPanel 的 .pjp-body 同宽同线，切 Tab 时右侧竖线不移动。 */
 .cp-goal-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(360px, 1fr);
-  gap: 24px;
-  padding: 16px 20px 20px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 0;
+  padding: 0;
+  align-items: stretch;
 }
 .cp-goal-grid--solo { grid-template-columns: minmax(0, 1fr); }
-.cp-goal-convo { min-width: 0; }
+.cp-goal-convo { min-width: 0; padding: 16px 20px 20px; }
 .cp-goal-convo .cp-transcripts--free { padding: 0; }
+/* 右栏与「路径概览」同材质：铺满列高、只留左侧 1px 分界线，不再套第二层卡片框 */
 .cp-goal-panel {
   display: grid;
   align-content: start;
   gap: 14px;
   min-width: 0;
   padding: 14px 16px 16px;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border: 0;
+  border-left: 1px solid var(--mk-line);
+  border-radius: 0;
   background: var(--mk-surface-2);
-  position: sticky;
-  top: 16px;
-  max-height: calc(100dvh - 48px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  position: static;
+  max-height: none;
+  overflow: visible;
 }
 .cp-goal-panel__head {
   display: flex;
@@ -4465,14 +4449,14 @@ async function copyRawJson() {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
+/* 时间指标与「路径概览」同语法：无框键值行，不再给单次时长套一层内框 */
 .cp-goal-panel__stat {
   display: grid;
   gap: 2px;
   min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
-  background: var(--mk-surface);
+  padding: 0;
+  border: 0;
+  background: none;
 }
 .cp-goal-panel__stat span {
   font-size: var(--mk-fs-micro);
@@ -4517,8 +4501,12 @@ async function copyRawJson() {
   overflow-wrap: anywhere;
 }
 @media (max-width: 1023px) {
-  .cp-goal-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .cp-goal-panel { position: static; max-height: none; overflow: visible; order: 2; }
+  .cp-goal-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .cp-goal-convo { padding: 14px; }
+  .cp-goal-panel {
+    position: static; max-height: none; overflow: visible; order: 2;
+    border-left: 0; border-top: 1px solid var(--mk-line);
+  }
 }
 
 /* Transcripts */
@@ -4729,85 +4717,13 @@ async function copyRawJson() {
 .cp-learn-empty .cp-none { margin: 0; }
 .cp-learn-grid {
   display: grid;
-  /* 右侧日志栏撤除后把释放的宽度分给课表：260 → 320，课名不再被过早截断 */
-  grid-template-columns: 320px minmax(0, 1fr);
+  /* 分课组（学习 / 总结）共用同一副骨架：240px 固定左目录 + 1fr 主区（2026-12-03 收口） */
+  grid-template-columns: 240px minmax(0, 1fr);
   gap: 0;
   min-height: 300px;
 }
-/* 无建课树但有课堂转录/检查点（真实会话）：左栏空缺，对话独占整行，不挤进 260px 窄列 */
+/* 无建课树但有课堂转录/检查点（真实会话）：左栏空缺，对话独占整行，不挤进 240px 窄列 */
 .cp-learn-grid--notree { grid-template-columns: minmax(0, 1fr); }
-.cp-learn-tree {
-  border-right: 1px solid var(--mk-line);
-  padding: 6px 0;
-  overflow-y: auto;
-  max-height: min(var(--cp-class-h), 68vh);
-  /* 嵌套滚动隔离（#72）：滚到底不把滚动链传给外层侧栏/页面 */
-  overscroll-behavior: contain;
-}
-.cp-learn-tree__group {
-  padding: 0;
-}
-.cp-learn-tree__group + .cp-learn-tree__group {
-  border-top: 1px solid var(--mk-line);
-}
-.cp-learn-tree__ms {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 12px 6px;
-  font-size: var(--mk-fs-micro);
-  font-weight: 800;
-  color: var(--mk-ink);
-  background: var(--mk-surface-2);
-  letter-spacing: 0.02em;
-}
-.cp-learn-tree__ms-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  margin-right: 6px;
-}
-.cp-learn-tree__ms-count {
-  flex-shrink: 0;
-  white-space: nowrap;
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-muted);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  background: var(--mk-surface);
-  padding: 1px 6px;
-  border-radius: var(--mk-radius-xs);
-}
-.cp-learn-tree__lesson {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  padding: 7px 12px 7px 24px;
-  border: none;
-  background: transparent;
-  font: inherit;
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-muted);
-  cursor: pointer;
-  text-align: left;
-  transition: background 0.1s ease, color 0.1s ease;
-  border-left: 3px solid transparent;
-}
-.cp-learn-tree__lesson:hover:not(:disabled) { background: rgba(0,0,0,0.02); color: var(--mk-ink); }
-.cp-learn-tree__lesson:disabled { opacity: 0.45; cursor: default; }
-.cp-learn-tree__lesson.is-active { background: var(--mk-blue-bg); color: var(--mk-blue-text); border-left-color: var(--mk-blue); font-weight: 700; }
-.cp-learn-tree__lesson.is-done { color: var(--mk-green); }
-.cp-learn-tree__lesson.is-active.is-done { color: var(--mk-blue-text); }
-/* pending（未开始）也可点击：悬停时提示可从此课开始 */
-.cp-learn-tree__lesson.is-pending:hover { background: var(--mk-amber-bg); color: var(--mk-amber); }
-.cp-learn-tree__mark { font-size: var(--mk-fs-micro); width: 14px; text-align: center; flex-shrink: 0; }
-.cp-learn-tree__lesson.is-done .cp-learn-tree__mark { color: var(--mk-green); }
-.cp-learn-tree__lesson.is-active .cp-learn-tree__mark { color: var(--mk-blue-text); }
-.cp-learn-tree__num { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 600; flex-shrink: 0; }
-.cp-learn-tree__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-learn-chat {
   padding: 12px 16px 16px;
   overflow-y: auto;
@@ -4827,9 +4743,7 @@ async function copyRawJson() {
 @media (max-width: 900px) {
   .cp-learn-grid { grid-template-columns: 1fr; }
   .cp-wrapup-layout { grid-template-columns: 1fr; }
-  .cp-wrapup-tree { border-right: none; border-bottom: 1px solid var(--mk-line); max-height: 240px; }
   .cp-wrapup-pane { max-height: 65vh; }
-  .cp-learn-tree { border-right: none; border-bottom: 1px solid var(--mk-line); max-height: 200px; }
   .cp-learn-chat { max-height: 560px; }
   /* 阶段瓦片窄屏折行：4 枚并排会压字，改两行两列；chevron 是横向流水线语义，折行后撤掉 */
   .cp-stepper { flex-wrap: wrap; }
@@ -4843,6 +4757,74 @@ async function copyRawJson() {
   padding: 10px 12px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-xl); background: var(--mk-surface-2);
   margin-bottom: 10px;
 }
+/* 本课状态横条（2026-12-03）：原第 3 栏压成标题下一行；状态胶囊与总结页「知识点掌握」
+   同一套软胶囊（等宽读数 + data-tone 色阶），不再一处圆点一处进度条。 */
+.cp-lesson-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface-2);
+  margin-bottom: 10px;
+}
+.cp-lesson-bar__label {
+  flex: none;
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  color: var(--mk-muted);
+  white-space: nowrap;
+}
+.cp-lesson-bar__count {
+  flex: none;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cp-lesson-bar__spacer { flex: 1 1 0; min-width: 0; }
+.cp-lesson-bar__stage,
+.cp-lesson-bar__note {
+  flex: none;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+  white-space: nowrap;
+}
+.cp-lesson-bar__stage { font-variant-numeric: tabular-nums; }
+.cp-lesson-bar__link { flex: none; font-size: var(--mk-fs-micro); }
+.cp-know-list { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.cp-know-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 360px;
+  padding: 2px 8px;
+  border: 1px solid var(--mk-line);
+  border-radius: 999px;
+  background: var(--mk-surface);
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-ink);
+}
+.cp-know-pill__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-know-pill__val { flex: none; color: var(--mk-faint); font-weight: 500; }
+/* 与 .cp-lesson-wrapup__kp-status 同一套软胶囊（绿/蓝/琥珀浅底 + 同色字） */
+.cp-know-state {
+  flex: none;
+  padding: 0 7px;
+  border-radius: var(--mk-radius-xs);
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
+  background: var(--mk-surface-2);
+  color: var(--mk-muted);
+}
+.cp-know-state[data-tone='ok'] { background: var(--mk-green-bg); color: var(--mk-green); }
+.cp-know-state[data-tone='info'] { background: var(--mk-blue-bg); color: var(--mk-blue-text); }
+.cp-know-state[data-tone='warn'] { background: var(--mk-amber-bg); color: var(--mk-amber); }
 
 /* ===== 课时总结卡片 ===== */
 .cp-lesson-wrapup {
@@ -4992,9 +4974,7 @@ async function copyRawJson() {
   padding: 1px 8px;
   border-radius: var(--mk-radius-xs);
 }
-.cp-lesson-wrapup__kp-status.is-mastered { background: var(--mk-green-bg); color: var(--mk-green); }
-.cp-lesson-wrapup__kp-status.is-learning { background: var(--mk-blue-bg); color: var(--mk-blue-text); }
-.cp-lesson-wrapup__kp-status.is-review { background: var(--mk-amber-bg); color: var(--mk-amber); }
+/* 颜色由 .cp-know-state[data-tone] 统一给出（与学习页本课状态胶囊同一套软胶囊） */
 .cp-lesson-wrapup__kp-unverified {
   flex: none;
   white-space: nowrap;
@@ -5063,14 +5043,13 @@ async function copyRawJson() {
    不再用顶部横排标签：3 节课标题就开始截断，7 节课只能折行或横向溢出。 */
 .cp-wrapup-layout {
   display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
+  grid-template-columns: 240px minmax(0, 1fr);
   gap: 0;
   min-height: 320px;
 }
 .cp-wrapup-layout--notree { grid-template-columns: minmax(0, 1fr); }
-.cp-wrapup-tree { background: var(--mk-surface-2); }
-.cp-wrapup-tree .cp-learn-tree__lesson.is-unavailable { opacity: 0.42; cursor: default; }
-.cp-wrapup-tree .cp-learn-tree__lesson.is-summary:not(.is-active) { color: var(--mk-ink); }
+/* 课次栏（CockpitLessonTree）的选中/完成语法与学习页共用，本页不再覆写。 */
+.cp-wrapup-tree { background: transparent; }
 .cp-wrapup-pane {
   min-width: 0;
   display: grid;
@@ -5098,20 +5077,28 @@ async function copyRawJson() {
 }
 .cp-state__head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .cp-state__title { font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-faint); letter-spacing: 0.04em; }
+/* 四格指标收成一条白底读数带：外框 1px，内部仅用 3 条竖线均分。
+   单格不再各自套灰底小卡（2026-12-03 材质收口：白卡内不铺大面积灰块）。 */
 .cp-state__metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: 0;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-xl);
+  background: var(--mk-surface);
+  overflow: hidden;
 }
 .cp-metric {
   display: grid;
   gap: 6px;
   min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
-  background: var(--mk-surface-2);
+  padding: 12px 16px;
+  border: 0;
+  border-left: 1px solid var(--mk-line);
+  border-radius: 0;
+  background: transparent;
 }
+.cp-metric:first-child { border-left: 0; }
 .cp-metric__head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cp-metric__label { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted); }
 .cp-metric__tier {
@@ -5139,21 +5126,27 @@ async function copyRawJson() {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* 控制键值：白底文本行，项间用 1px 竖线分隔；不再整条铺灰底。 */
 .cp-state__control {
   display: flex;
   align-items: center;
-  gap: 10px 16px;
+  gap: 0;
   flex-wrap: wrap;
-  padding: 10px 12px;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
-  background: var(--mk-surface-2);
+  padding: 9px 0;
+  border: 0;
+  border-top: 1px solid var(--mk-line);
+  border-bottom: 1px solid var(--mk-line);
+  border-radius: 0;
+  background: transparent;
 }
-.cp-state__kv { display: inline-flex; align-items: baseline; gap: 6px; flex: 1 1 0; min-width: 96px; }
+.cp-state__kv { display: inline-flex; align-items: baseline; gap: 6px; flex: 1 1 0; min-width: 96px; padding: 0 16px; }
+.cp-state__kv:first-child { padding-left: 0; }
+.cp-state__kv + .cp-state__kv { border-left: 1px solid var(--mk-line); }
 .cp-state__k { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .cp-state__v { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-ink); }
 .cp-state__flag {
   flex: none;
+  margin-left: auto;
   padding: 1px 8px;
   border-radius: var(--mk-radius-xs);
   font-size: var(--mk-fs-micro);
@@ -5163,6 +5156,8 @@ async function copyRawJson() {
 }
 @media (max-width: 900px) {
   .cp-state__metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cp-metric:nth-child(3) { border-left: 0; }
+  .cp-metric:nth-child(n + 3) { border-top: 1px solid var(--mk-line); }
 }
 
 .cp-wrapup-cards {
@@ -5416,11 +5411,9 @@ async function copyRawJson() {
 html[data-theme='dark'] {
   /* hover 补漏：rgba(0,0,0,0.02) 叠在暗色底上不可见，用与阶段步点同档的实色 */
   .cp-sidebar__toggle:hover { background: #252627; }
-  .cp-learn-tree__lesson:hover:not(:disabled) { background: #252627; }
   /* 2026-11-30：非选中瓦片不再铺蓝底——蓝色边框/底色只给 activeTab（.cp-stp--current）。
-     active 的业务进度由格内徽标与实心步点表达。 */
+     业务进度由格内徽标与右上角「已完成」文字表达（2026-12-03 撤实心步点）。 */
   .cp-stp--active:not(.cp-stp--current) { background: var(--mk-surface); }
-  .cp-stp--idle .cp-stp__dot { background: #19191a; }
   .cp-transcript__message { background: #19191a; border-left-color: #313235; }
   .cp-transcript__message.is-teacher { background: color-mix(in srgb, var(--wf-color-primary) 12%, transparent); border-left-color: var(--mk-blue); }
   .cp-transcript__message.is-learner { background: rgba(45, 212, 191, 0.1); border-left-color: var(--mk-teal); }
@@ -5429,9 +5422,6 @@ html[data-theme='dark'] {
   .cp-review { background: #19191a; }
   .cp-review__badge, .cp-lesson-head__state { background: var(--mk-close-bg); }
   .cp-lesson-head__state[data-state='active'] { background: color-mix(in srgb, var(--wf-color-primary) 18%, transparent); color: var(--mk-accent-deep); }
-  .cp-learn-tree__lesson.is-active { background: color-mix(in srgb, var(--wf-color-primary) 16%, transparent); color: var(--mk-accent-deep); border-left-color: var(--mk-blue); }
-  .cp-learn-tree__lesson.is-pending:hover { background: rgba(251, 191, 36, 0.12); color: #fcd34d; }
-  .cp-lesson-wrapup__kp-status.is-learning { background: color-mix(in srgb, var(--wf-color-primary) 16%, transparent); color: var(--mk-accent-deep); }
 
 
 
@@ -5455,7 +5445,6 @@ html[data-theme='dark'] {
   .cp-timeline__stage[data-stage='goal'] { background: color-mix(in srgb, var(--mk-purple) 16%, transparent); color: var(--wf-color-accent-light); }
   .cp-timeline__stage[data-stage='path'] { background: rgba(251, 191, 36, 0.14); color: #fcd34d; }
 
-  .cp-learn-tree__ms { background: #19191a; }
   .cp-lesson-head { background: #19191a; }
   .cp-wrapup-card__icon { background: #252627; }
   /* 补漏 2：课时总结渐变底/stats/骨架屏/eval/trace 徽章/预算条文字 */
@@ -5518,44 +5507,11 @@ html[data-theme='dark'] {
 /* 右栏控制台：页内固定壳下不再 sticky / 撑出视口 */
 .cp.mk-page--fill .cp-sidebar { position: static; max-height: none; height: 100%; overflow-y: auto; }
 
-/* 教学：左课表 + 中对话 + 右常驻状态栏（≥1440 三栏；窄屏回落对话下方） */
+/* 教学：240px 左目录 + 对话（2026-12-03 与总结页同一副双栏骨架；第 3 栏已撤） */
 .cp.mk-page--fill .cp-main > .mk-card > .cp-learn-grid { flex: 1 1 auto; min-height: 0; overflow: hidden; }
-.cp.mk-page--fill .cp-learn-grid { grid-template-columns: 260px minmax(0, 1fr); }
-.cp.mk-page--fill .cp-learn-tree { max-height: none; height: 100%; overflow-y: auto; }
+.cp.mk-page--fill .cp-learn-grid { grid-template-columns: 240px minmax(0, 1fr); }
 .cp-learn-work { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
-.cp-learn-work--rail { grid-template-columns: minmax(0, 1fr) 300px; }
 .cp.mk-page--fill .cp-learn-work > .cp-learn-chat { max-height: none; height: 100%; overflow-y: auto; }
-.cp-learn-rail {
-  min-width: 0;
-  height: 100%;
-  overflow-y: auto;
-  padding: 12px 14px 16px;
-  border-left: 1px solid var(--mk-line);
-  background: var(--mk-surface-2);
-  display: grid;
-  gap: 16px;
-  align-content: start;
-}
-.cp-rail-block { display: grid; gap: 8px; min-width: 0; }
-.cp-rail-block + .cp-rail-block { padding-top: 14px; border-top: 1px solid var(--mk-line); }
-.cp-rail-block__head { display: flex; flex-direction: column; gap: 2px; }
-.cp-rail-block__title { margin: 0; font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-ink); }
-.cp-rail-stage__bar {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.cp-rail-stage__label { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.cp-rail-stage__note { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.cp-rail-stage__link { justify-self: start; font-size: var(--mk-fs-micro); }
-/* 右栏只有 300px：行作为 grid 项默认 min-width:auto 会按 min-content 撑到 380px，
-   把状态/百分比顶出可视区（2026-12-01 1536 实测）。放开后概念名收缩换行，读数留在栏内。 */
-.cp-learn-rail .cp-rail-block,
-.cp-learn-rail .cp-ranklist { grid-template-columns: minmax(0, 1fr); min-width: 0; }
-.cp-learn-rail .cp-ranklist__row { min-width: 0; }
-.cp-learn-rail .cp-ranklist__name { overflow-wrap: anywhere; }
 
 /* 总结：左右两栏各自吃满卡片高度，底部不再留整片灰底 */
 .cp.mk-page--fill .cp-wrapup-layout { overflow: hidden; }
@@ -5567,28 +5523,13 @@ html[data-theme='dark'] {
 .cp-state__control { gap: 10px 28px; }
 .cp-state__kv { flex: 0 0 auto; min-width: 0; }
 
-@media (max-width: 1439px) {
-  .cp-learn-work--rail {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
-    overflow-y: auto;
-  }
-  .cp-learn-work--rail > .cp-learn-chat { height: auto; overflow: visible; }
-  .cp.mk-page--fill .cp-learn-rail {
-    height: auto;
-    overflow: visible;
-    border-left: 0;
-    border-top: 1px solid var(--mk-line);
-  }
-}
-
 @media (max-width: 900px) {
   /* 窄屏退回整页滚动（与 .mk-page--fill 原语同策）：不再锁视口、不再内滚 */
   .cp.mk-page--fill { height: auto; overflow: visible; }
   .cp.mk-page--fill .cp-body { display: block; height: auto; }
   .cp.mk-page--fill .cp-main { display: block; overflow: visible; }
   .cp.mk-page--fill .cp-main > .mk-card { display: block; overflow: visible; }
-  /* 覆盖桌面三栏：窄屏单栏，否则 260px 课表会把对话/右栏压到 85px */
+  /* 覆盖桌面双栏：窄屏单栏，否则 240px 课表会把对话压成细条 */
   .cp.mk-page--fill .cp-learn-grid { grid-template-columns: 1fr; }
   .cp.mk-page--fill .cp-main > .mk-card > .pjp,
   .cp.mk-page--fill .cp-main > .mk-card > .cp-goal-grid,
@@ -5597,22 +5538,13 @@ html[data-theme='dark'] {
   .cp.mk-page--fill .cp-goal-convo,
   .cp.mk-page--fill .cp-goal-panel { height: auto; overflow: visible; }
   .cp.mk-page--fill .cp-learn-tree { height: auto; max-height: none; }
-  .cp-learn-work, .cp-learn-work--rail { display: block; overflow: visible; }
+  .cp-learn-work { display: block; overflow: visible; }
   .cp.mk-page--fill .cp-learn-work > .cp-learn-chat { height: auto; overflow: visible; }
-  .cp.mk-page--fill .cp-learn-rail { height: auto; overflow: visible; }
   .cp.mk-page--fill .cp-wrapup-tree,
   .cp.mk-page--fill .cp-wrapup-pane { height: auto; max-height: none; overflow: visible; }
-  /* 总结页 320px 左课表在窄屏必须落成单列：基础 .cp-wrapup-layout 写在旧 media 之后，
-     旧 media 的 1fr 被后写规则压回 320px + 1fr，正文只剩 25px。 */
+  /* 总结页 240px 左课表在窄屏必须落成单列：基础 .cp-wrapup-layout 写在旧 media 之后，
+     旧 media 的 1fr 被后写规则压回 240px + 1fr，正文只剩 25px。 */
   .cp.mk-page--fill .cp-main > .mk-card > .cp-wrapup-layout { grid-template-columns: minmax(0, 1fr); }
-  .cp.mk-page--fill .cp-wrapup-tree {
-    height: auto;
-    max-height: 240px;
-    overflow-y: auto;
-    border-right: 0;
-    border-bottom: 1px solid var(--mk-line);
-  }
-  .cp.mk-page--fill .cp-sidebar { height: auto; overflow: visible; }
 }
 
 @media (max-width: 640px) {

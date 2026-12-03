@@ -248,7 +248,7 @@
               <span v-else class="mk-na">—</span>
             </td>
             <!-- 相对时间是人话（「3 天前」），走正文无衬线；等宽只留给 id/代码类机器串 -->
-            <td v-if="showCol('created')"><span class="mk-cell-sub" :title="absDateTime(r.createdAtAbs)">{{ r.createdAt }}</span></td>
+            <td v-if="showCol('created')"><span class="mk-cell-sub mk-cell-value" :title="absDateTime(r.createdAtAbs)">{{ r.createdAt }}</span></td>
             <td>
               <div class="mk-actions">
                 <!-- 2026-11-09 用户走查「只有孤零零一个 ⋯，最常用的详情被藏进二级菜单」：

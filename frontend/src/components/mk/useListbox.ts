@@ -23,7 +23,8 @@ export type SelectValue = string | number | boolean | null | undefined
 export function useListbox<O>(
   options: () => readonly O[],
   isSelected: (o: O) => boolean,
-  onPick: (o: O) => void
+  onPick: (o: O) => void,
+  layout?: { minMenuWidth?: number }
 ) {
   const menuId = `mk-listbox-${++seq}-${Math.random().toString(36).slice(2, 7)}`
   const optionId = (i: number) => `${menuId}-opt-${i}`
@@ -85,7 +86,7 @@ export function useListbox<O>(
       left: `${Math.round(rect.left / scale)}px`,
       top: up ? 'auto' : `${Math.round(rect.bottom / scale + 4)}px`,
       bottom: up ? `${Math.round(below + 4)}px` : 'auto',
-      minWidth: `${Math.round(rect.width / scale)}px`,
+      minWidth: `${Math.max(Math.round(rect.width / scale), layout?.minMenuWidth ?? 0)}px`,
       /* 弹层已 Teleport 到 body（脱离缩放子树），用自身 zoom 还原页面视觉比例：
          left 先按 scale 换算，再由 zoom 放大回触发框的视觉坐标。 */
       zoom: String(scale),

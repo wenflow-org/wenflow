@@ -338,11 +338,19 @@ describe('卡头工具条几何', () => {
  * 与页面其它浮层（列设置、行菜单）两套语言。现在触发器是 button[role=combobox]，
  * 弹层是 ul[role=listbox]，参数与 MkCols 菜单同源（surface / line / shadow-pop / z-menu）。
  */
-describe('MkPillSelect：自绘 listbox 而非原生弹层', () => {
-  const src = readFileSync(
+describe('筛选下拉：自绘 listbox 而非原生弹层', () => {
+  const wrapper = readFileSync(
     resolve(__dirname, '../../../components/mk/MkPillSelect.vue'),
     'utf8'
   )
+  const src = readFileSync(
+    resolve(__dirname, '../../../components/mk/AdminFilterSelect.vue'),
+    'utf8'
+  )
+
+  it('MkPillSelect 保留旧调用名，实现统一到 AdminFilterSelect', () => {
+    expect(wrapper).toContain('<AdminFilterSelect')
+  })
 
   it('不再渲染 <select>，触发器带 combobox 语义', () => {
     // 只看模板且去掉模板内注释：注释里会引用「原生 <select>」，不能算实现

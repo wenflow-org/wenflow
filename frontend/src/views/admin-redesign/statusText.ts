@@ -537,6 +537,14 @@ const ACTION_TEXT: Record<string, string> = {
 const PATH_ACTION_RULES: Array<[RegExp, string]> = [
   // 配置/观测
   [/\/system\/capabilities\/probe$/, '探测模型能力'],
+  /* 2026-12-03 审计扫读：这几个高频写接口原先落成「管理操作」或误读成「新增 X」，
+     按稳定尾段给动作名（不编造对象，只把路径说成人话）。 */
+  [/\/sessions\/cleanup$/, '清理会话'],
+  [/\/session-audits\/sessions\/[^/]+\/evaluations$/, '生成会话评审'],
+  [/\/profile-learner-models\/[^/]+\/recompute$/, '重算学习者模型'],
+  [/\/learning-content\/[^/]+\/[^/]+\/archive$/, '归档学习内容'],
+  [/\/users\/[^/]+\/restore$/, '恢复用户'],
+  [/\/notifications\/[^/]+\/read$/, '标记通知已读'],
   [/\/settings\/reliability$/, '修改可靠性配置'],
   [/\/settings\/capability-probe$/, '修改能力探针设置'],
   [/\/settings\/registration$/, '修改注册设置'],
@@ -594,7 +602,9 @@ const METHOD_PATH_ACTION_RULES: Array<{ method: string; re: RegExp; name: string
   { method: 'PATCH', re: /\/field-routings\/routings\//, name: '修改字段路由' },
   { method: 'PATCH', re: /\/prompt-lab\/core\//, name: '修改 Prompt 字段' },
   { method: 'POST', re: /\/skills\/[^/]+\/test$/, name: '测试 Skill' },
-  { method: 'POST', re: /\/api-config\/test(-model)?$/, name: '测试模型连通性' }
+  { method: 'POST', re: /\/api-config\/test(-model)?$/, name: '测试模型连通性' },
+  { method: 'POST', re: /\/mcp\/tools$/, name: '新增 MCP 工具' },
+  { method: 'DELETE', re: /\/mcp\/tools\/[^/]+$/, name: '删除 MCP 工具' }
 ]
 
 export function pathActionText(path: string | null | undefined, method?: string | null): string {

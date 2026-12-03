@@ -205,9 +205,10 @@ describe('成本页 · 布局数值契约', () => {
     // 语义钩子仍在（label/title 走 c.today），但不得有整列 background 规则
     expect(css).toContain("'ovbars__col--today': c.today");
     expect(css).not.toMatch(/\.ovbars__col--today[^{]*\{[^}]*background/);
-    // 2026-12-02：浅灰满高轨道槽 + 历史浅灰蓝 / 今日主蓝（走变量，不整列染底）
+    // 2026-12-03：7 天档轨道槽加宽到 24–28px（与柱同宽），灰底降到 42% 不抢数据
     expect(css).toContain('.ovbars__track')
-    expect(css).toContain('background: color-mix(in srgb, var(--mk-line) 70%, transparent)')
+    expect(css).toContain('background: color-mix(in srgb, var(--mk-line) 42%, transparent)')
+    expect(css).toContain('props.barWidth >= 24 ? props.barWidth')
     expect(css).toContain('--ovbars-bar-bg: var(--mk-blue)')
     expect(css).toContain('color-mix(in srgb, var(--mk-blue) 55%, var(--mk-surface-3))')
   });

@@ -135,7 +135,7 @@
                 <span v-else class="mk-na">—</span>
               </td>
               <td><span class="mk-badge" :class="statusBadge(r.status)">{{ statusLabel(r.status) }}</span></td>
-              <td><span class="mk-cell-sub" :title="fmtDateTime(r.createdAtRaw)">{{ r.createdAt }}</span></td>
+              <td><span class="mk-cell-sub mk-cell-value" :title="fmtDateTime(r.createdAtRaw)">{{ r.createdAt }}</span></td>
               <td>
                 <div class="mk-actions">
                   <button type="button" class="mk-link" @click.stop="openDetail(r)">处理</button>

@@ -261,8 +261,6 @@
                    全部混在一起」），但范围原先只在导出 CSV 首行可见——照总览 R2 判例把
                    「含虚拟学习者」写回可见位；虚拟账号行头像转紫并标「虚拟学习者」。 -->
               <span class="mk-card__meta" :title="scopeHint">{{ scopeMeta }}</span>
-              <!-- D13：中小用户此前不可见——加按 用户ID/昵称/邮箱 的服务端搜索（不改动 summary/趋势） -->
-              <MkFilterSearch v-model="userQuery" placeholder="搜索用户 ID / 昵称 / 邮箱" />
               <!-- 2026-11-22 审计 P3：服务端 100 条封顶，命中满额时「匹配 100」会被读成
                    精确总数，改「匹配 100+」 -->
               <span class="mk-card__meta">{{ byUserStale ? `上次结果 ${byUser.length}` : userQuery ? (byUser.length >= userFetchLimit ? `匹配 ${byUser.length}+` : `匹配 ${byUser.length}`) : `Top ${byUser.length}` }}</span>
@@ -281,6 +279,11 @@
                 {{ userAll ? '收起' : '查看全部' }}
               </button>
             </div>
+          </div>
+          <!-- 2026-12-03 用户走查：范围说明 / 搜索 / Top N / 查看全部四组挤在一行，搜索框只剩
+               极窄一截。搜索单独落到卡内次行，卡头只留范围与计数。 -->
+          <div class="tc-rank-search">
+            <MkFilterSearch v-model="userQuery" placeholder="搜索用户 ID / 昵称 / 邮箱" />
           </div>
           <TcRankTable v-if="byUser.length" :items="userRows" variant="user" :total-tokens="totalTokens" />
           <p v-else class="mk-card__note">{{ userQuery ? `没有匹配「${userQuery}」的用户` : '暂无数据。' }}</p>
@@ -724,7 +727,7 @@ const failedCallsText = computed(() =>
     2026-11-11（困惑测试 #97）：平台口径已统一为「失败 = 没成功（含超时）」，
     这里原先的「不含超时」是被取代的旧口径，后端聚合同步放开超时后两页数字自然对齐。 */
 const failedHintShort = computed(
-  () => `共 ${totalCalls.value} 次调用 · ${failedPct.value} · 失败含超时 · 三张明细排行只统计产生 Token 用量的网关调用，其余失败不在明细行里 · ${failedCalls.value > 0 ? '卡片可打开执行日志的失败视图' : '只读读数，当前无失败'}`
+  () => `近 ${days.value} 天（今天 + 前 ${days.value - 1} 个本地日）· 共 ${totalCalls.value} 次调用 · ${failedPct.value} · 失败 = 未成功（含超时），与执行日志 / 侧栏同口径 · 三张明细排行只统计产生 Token 用量的网关调用 · ${failedCalls.value > 0 ? '卡片可打开执行日志的失败视图' : '只读读数，当前无失败'}`
 )
 
 /** 已定价调用卡口径（2026-11-11 困惑测试 #96）：同一页三种「调用次数」同屏不同义——
@@ -994,6 +997,10 @@ const trendCols = computed(() => trend.value.map((d) => {
 /* 卡内释义行（2026-10-16）：卡头下方的口径说明与 .tc-trendbody/.tc-skilltable 同左内衬（14px），
    不再用 .mk-card__note 默认的 2px——否则贴卡左缘、与标题/表格对不齐，读作掉在卡外 */
 .tc-card__note { padding: 2px 14px 8px; }
+/* 用户排行：搜索独立次行，卡头不再被四组元素挤成一团 */
+.tc-rank-search { padding: 0 14px 8px; }
+.tc-rank-search :deep(.mk-search) { width: 100%; }
+.tc-rank-search :deep(.mk-filter__input) { width: 100%; max-width: 360px; }
 
 /* —— 按 Skill 成本明细（原型 renderCost 1778-1784 .tbl 五列）—— */
 .tc-skilltable {
@@ -1022,26 +1029,26 @@ const trendCols = computed(() => trend.value.map((d) => {
      八列在 ~1024 视口（表宽 ~712）仍不成行溢出（溢出=最右列被 .mk-card overflow:clip 静默裁掉）。
      各列下限不低于表头文字宽（表头右对齐，窄列会让「均次 Token」折行；「调用次数」四字
      下限 70px，2026-10-24 用户「调用次数就写调用次数就可以了」由 44px 上调）。 */
-  /* 2026-12-01 宽屏白洞收口：Skill 名是唯一文本列，给上限 320px；
-     剩余宽度全部交给末列占比（progress track 是量表，越宽越好读），
-     不再让名称列用 1fr 吃满、把数字推到远离名称的右缘。 */
-  grid-template-columns:
-    minmax(120px, 320px)
-    minmax(70px, 88px)
-    minmax(70px, 100px)
-    minmax(56px, 78px)
-    minmax(76px, 100px)
-    minmax(62px, 84px)
-    /* 成本表头「预估成本 (USD)」单行放下（下限 114px，含排序三角） */
-    minmax(114px, 130px)
-    minmax(105px, 1fr);
+  /* 2026-12-03 宽屏白洞收口：Skill 名是唯一文本列，吸收全部余量；
+     占比列按内容定宽，空白不再堆在「成本 → 占比」之间。 */
+  /* 2026-12-03 三页收口：整表按内容定宽、左对齐，空白只落在表尾，不再钻进
+     「成本 → 占比」或「Skill → 调用」中间。>1599 宽屏 Skill 320，1280 档收一档。 */
+  grid-template-columns: 320px 88px 100px 78px 100px 84px 130px 226px;
+  justify-content: start;
   align-items: center;
   gap: 10px;
+}
+
+@media (max-width: 1599px) {
+  .tc-skilltable__head,
+  .tc-skilltable__row {
+    grid-template-columns: 182px 76px 84px 60px 84px 76px 114px 210px;
+  }
 }
 .tc-skilltable__head {
   padding: 7px 0 6px;
   border-bottom: 1px solid var(--mk-line);
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-aux);
   font-weight: 600;
   letter-spacing: 0.05em;
   color: var(--mk-faint);
@@ -1082,9 +1089,9 @@ const trendCols = computed(() => trend.value.map((d) => {
 .tc-st__name { min-width: 0; }
 .tc-st__name strong {
   display: block;
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-body);
   font-weight: 600;
-  color: var(--mk-ink);
+  color: var(--mk-table-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1094,16 +1101,16 @@ const trendCols = computed(() => trend.value.map((d) => {
 .tc-st__pct {
   font-family: var(--mk-mono);
   font-variant-numeric: tabular-nums;
-  font-size: var(--mk-fs-micro);
-  font-weight: 700;
-  color: var(--mk-ink);
+  font-size: var(--mk-admin-fs-body);
+  font-weight: 400;
+  color: var(--mk-table-primary);
   text-align: right;
   white-space: nowrap;
 }
 /* 输入 / 输出 / 均次 Token 是 Token 总量的拆分与派生，弱一档避免与三个主数值抢层级 */
-.tc-st__num--dim { color: var(--mk-muted); font-weight: 600; }
+.tc-st__num--dim { color: var(--mk-table-secondary); font-weight: 400; }
 /* 未定价占位：暗灰（2026-10-14 用户评审——此前「单价未配置」五个亮白字逐行复读） */
-.tc-st__cost--none { color: var(--mk-faint); font-weight: 600; }
+.tc-st__cost--none { color: var(--mk-table-secondary); font-weight: 400; }
 .tc-st__share {
   display: grid;
   /* 2026-12-02：蓝条不再拉满剩余宽度（宽屏曾横跨半张卡）。
@@ -1115,7 +1122,7 @@ const trendCols = computed(() => trend.value.map((d) => {
   /* 与左侧金额列的分隔 = 列间距 10 + 14 = 24px（同一诉求：金额文字不要贴着占比条） */
   padding-left: 14px;
 }
-.tc-st__pct { color: var(--mk-muted); }
+.tc-st__pct { color: var(--mk-table-secondary); font-weight: 400; }
 
 /* 4K 档 tc-trend 规则随 MkChart 迁移移除（批D）；MkChart 高度如需 4K 放大走其组件内档位 */
 

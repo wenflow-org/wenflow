@@ -20,7 +20,9 @@ vi.mock('../live', () => ({
   loadLiveData: vi.fn(async () => undefined),
   liveLoading: ref(false),
   liveNavBadges: ref<Record<string, string>>({}),
-  alarmNavBadges: new Set<string>([])
+  liveNavDots: ref<Record<string, string>>({}),
+  alarmNavBadges: new Set<string>([]),
+  exceptionNavBadges: new Set<string>([])
 }));
 
 async function mountShellAt(path: string) {

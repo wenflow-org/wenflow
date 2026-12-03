@@ -27,6 +27,17 @@ const apiObject = vi.hoisted(() => {
     adminAxios: { get: vi.fn(async () => ({ headers: {}, data: new Blob(['x']) })) },
     adminFeedbackApi: { list: vi.fn(async () => ({ data: { data: { pagination: { total: 0 } } } })) },
     adminLearningContentApi: { getStats: vi.fn(async () => ok({ byStatus: {} })) },
+    adminPluginsApi: {
+      list: vi.fn(async () => ok({ states: {}, groups: [] })),
+      getConfig: vi.fn(async () => ok({ plugins: [] })),
+      setEnabled: vi.fn(async () => ok({ states: {} })),
+      saveConfig: vi.fn(async () => ok({ plugin: {} })),
+      testProvider: vi.fn(async () => ok({ ok: true })),
+    },
+    adminMcpApi: {
+      list: vi.fn(async () => ok({ tools: [] })),
+      listMcpTools: vi.fn(async () => ok({ tools: [] })),
+    },
   }
 })
 
@@ -38,6 +49,8 @@ vi.mock('@/api/adminApi', async (importOriginal) => {
     adminAxios: apiObject.adminAxios,
     adminFeedbackApi: apiObject.adminFeedbackApi,
     adminLearningContentApi: apiObject.adminLearningContentApi,
+    adminPluginsApi: apiObject.adminPluginsApi,
+    adminMcpApi: apiObject.adminMcpApi,
   }
 })
 vi.mock('../live', async () => {
@@ -47,6 +60,7 @@ vi.mock('../live', async () => {
     liveAnnouncements: ref([]),
     liveFailures: ref({}),
     liveRefreshSeq: ref(0),
+    liveSkillStatsRange: ref('7d'),
     loadLiveData: vi.fn(async () => {}),
     errMsg: (e: unknown) => String(e),
     shortId: (s: string) => s,
@@ -66,7 +80,13 @@ vi.mock('../live', async () => {
 })
 vi.mock('../store', async () => {
   const { ref } = await import('vue')
-  return { intent: {}, isLive: ref(false), dataSource: ref('mock') }
+  return {
+    intent: {},
+    isLive: ref(false),
+    dataSource: ref('mock'),
+    liveSkillStatsMap: ref({}),
+    investigateAgent: vi.fn(),
+  }
 })
 vi.mock('../useConfirm', () => ({ askConfirm: vi.fn(async () => true) }))
 vi.mock('@/api/auth', () => ({
@@ -78,6 +98,7 @@ vi.mock('@/utils/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } })
 
 import SystemSettings from '../SystemSettings.vue'
 import ApiConfig from '../ApiConfig.vue'
+import Addons from '../Addons.vue'
 import DataExportPanel from '../DataExportPanel.vue'
 import SessionSecurity from '../SessionSecurity.vue'
 import AccessControl from '../AccessControl.vue'
@@ -96,13 +117,13 @@ async function mountHost(route = '/admin/system-settings') {
   return { wrapper, router }
 }
 
-describe('系统设置宿主：四个页签', () => {
+describe('系统设置宿主：五个页签', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
-  it('页签依次是 模型与接入 / 数据导出 / 会话安全 / 访问与安全，且不挂计数角标', async () => {
+  it('页签依次是 模型与接入 / 插件 / 数据导出 / 会话安全 / 访问与安全，且不挂计数角标', async () => {
     const { wrapper } = await mountHost()
     const tabs = wrapper.findAll('.tabs .tab').map((t) => t.text())
-    expect(tabs).toEqual(['模型与接入', '数据导出', '会话安全', '访问与安全'])
+    expect(tabs).toEqual(['模型与接入', '插件', '数据导出', '会话安全', '访问与安全'])
     expect(wrapper.findAll('.tab__count')).toHaveLength(0)
     wrapper.unmount()
   })
@@ -116,6 +137,7 @@ describe('系统设置宿主：四个页签', () => {
   })
 
   it.each([
+    ['addons', Addons, '#ss-panel-addons'],
     ['export', DataExportPanel, '#ss-panel-export'],
     ['security', SessionSecurity, '#ss-panel-security'],
     ['access', AccessControl, '#ss-panel-access'],
@@ -144,7 +166,7 @@ describe('系统设置宿主：四个页签', () => {
       wrapper.unmount()
       return has
     }
-    for (const t of ['api', 'export', 'security', 'access']) {
+    for (const t of ['api', 'addons', 'export', 'security', 'access']) {
       expect(await at(t), `tab=${t} 不该出现页面级刷新注册表`).toBe(false)
     }
   })
@@ -192,7 +214,8 @@ describe('切页签不得丢掉未保存的接入配置', () => {
     const { wrapper, router } = await mountHost('/admin/system-settings?tab=api')
     expect(wrapper.findComponent(ApiConfig).exists()).toBe(true)
     const cases = [
-        ['export', DataExportPanel, '#ss-panel-export'],
+      ['addons', Addons, '#ss-panel-addons'],
+      ['export', DataExportPanel, '#ss-panel-export'],
       ['security', SessionSecurity, '#ss-panel-security'],
       ['access', AccessControl, '#ss-panel-access'],
     ] as const

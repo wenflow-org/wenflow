@@ -1003,10 +1003,10 @@ defineExpose({ progressMainTitle, progressNote })
 /* （原页头计数锚点 .mk-status__meta-link 的暗色覆盖随死状态条删除；
    该暗色规则早已提升为 shared.css 全局，其余页面的计数锚点不受影响） */
 /* 趋势列（2026-11-30）：纯文字，正常态弱化；只有「下降」是异常，才着红。 */
-.lc-trend { font-size: var(--mk-fs-micro); font-weight: 400; color: var(--mk-muted); white-space: nowrap; }
+.lc-trend { font-size: var(--mk-admin-fs-body); font-weight: 400; color: var(--mk-muted); white-space: nowrap; }
 .lc-trend--down { color: var(--mk-red); font-weight: 400; }
 /* 疲劳列：低疲劳是常态，不挂徽章不抢色；中 / 高由共享徽章承担琥珀 / 红。 */
-.lc-fatigue { font-size: var(--mk-fs-micro); white-space: nowrap; }
+.lc-fatigue { font-size: var(--mk-admin-fs-body); white-space: nowrap; }
 .lc-fatigue--low { color: var(--mk-muted); }
 
 /* 主任务与风险摘要都是「一眼要读完」的句子：两行截断（title 仍有全文），
@@ -1030,7 +1030,7 @@ defineExpose({ progressMainTitle, progressNote })
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   color: var(--mk-amber);
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-body);
   max-width: 100%;
   overflow: hidden;
   white-space: normal;
@@ -1058,12 +1058,12 @@ defineExpose({ progressMainTitle, progressNote })
 /* fixed 档里列宽即契约：换行格 min-width 会把短内容顶出单元格 */
 .lc-table .mk-cell-text--wrap, .lc-table .mk-cell-main .mk-cell-text--wrap { min-width: 0; max-width: 100%; }
 /* 更新列：相对时间不换行（"4 分钟前"拆行问题）；2026-11-30 去掉绿点，只留安静文本 */
-.lc-updated { white-space: nowrap; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
-.lc-fresh { white-space: nowrap; color: var(--mk-muted); font-size: var(--mk-fs-micro); }
+.lc-updated { white-space: nowrap; color: var(--mk-faint); font-size: var(--mk-admin-fs-body); }
+.lc-fresh { white-space: nowrap; color: var(--mk-muted); font-size: var(--mk-admin-fs-body); }
 /* 测试账号的 disabled 占位：只占宽保证「详情」竖线对齐，不再像一个可点动作 */
 .lc-act-ghost { opacity: 0.4; cursor: default; }
 .conf { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; font-weight: 400; color: var(--mk-muted); cursor: help; }
-.conf__lack { font-style: normal; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-amber); background: var(--mk-amber-bg); border-radius: 6px; padding: 1px 6px; margin-left: 6px; }
+.conf__lack { font-style: normal; font-size: var(--mk-admin-fs-aux); font-weight: 700; color: var(--mk-amber); background: var(--mk-amber-bg); border-radius: 6px; padding: 1px 6px; margin-left: 6px; }
 .conf--low { color: var(--mk-amber); }
 /* 置信格左对齐：百分比 + 「证据不足」徽章左缘起排，各行读数同起点；
    原 56px 迷你条已撤（2026-10-22 用户「信息密度比较高」）——数值本身已带两位有效数字，
@@ -1071,7 +1071,7 @@ defineExpose({ progressMainTitle, progressNote })
 .lc-conf-cell { text-align: left; }
 
 @media (min-width: 2000px) {
-  .risk-text { font-size: var(--mk-fs-body); }
+  .risk-text { font-size: var(--mk-admin-fs-body); }
 }
 
 /* ================= C2 站内提醒动线 ================= */

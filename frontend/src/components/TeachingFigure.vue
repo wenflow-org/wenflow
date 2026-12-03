@@ -1,5 +1,5 @@
 <template>
-  <figure ref="rootEl" class="teaching-figure" :class="{ 'teaching-figure--spec': !isPositionLine }" :style="cardStyle">
+  <figure ref="rootEl" class="teaching-figure" :class="{ 'teaching-figure--spec': !isPositionLine, 'teaching-figure--dark': isDark }" :style="cardStyle">
     <button
       v-if="isPositionLine"
       type="button"
@@ -81,7 +81,7 @@
     <span class="teaching-figure__hint" aria-hidden="true">点击放大</span>
     <!-- 放大层：窄卡里位置线按比例缩小后标签会挤，点开满屏按 1:1 看 -->
     <Teleport to="body">
-      <div v-if="zoomed" class="figure-zoom" role="dialog" aria-modal="true" aria-label="教学图放大" @click="zoomed = false">
+      <div v-if="zoomed" class="figure-zoom" :class="{ 'figure-zoom--dark': isDark }" role="dialog" aria-modal="true" aria-label="教学图放大" @click="zoomed = false">
         <div v-if="!isPositionLine && zoomRendered" class="figure-zoom__canvas" @click.stop v-html="zoomRendered.svg" />
         <div v-else class="figure-zoom__canvas" @click.stop>
           <svg :viewBox="`0 0 ${W} ${height}`" :width="W" :height="height" role="img" :aria-label="ariaLabel" :style="tfVars">
@@ -149,10 +149,12 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { TeachingFigure } from '@/views/v2/learningChat';
+import { useIsDark } from '@/composables/useIsDark';
 import { renderSpecFigure } from './teaching-figure/render';
 import { materialForPalette, resolveTheme } from './teaching-figure/style';
 
 const props = defineProps<{ figure: TeachingFigure; focusSegment?: number | null }>();
+const isDark = useIsDark();
 
 /**
  * 当前段正在讲的板书行（课堂阶段协议 · 信号化）：阶段读数里的 segment 是 1 基段号，
@@ -186,6 +188,8 @@ const specRendered = computed(() => {
     // 宿主卡片实测宽度（2026-11-08 外评 #2）：写死 620 的看板在宽卡里右侧留白、
     // 左侧列宽不够 CJK 一行。实测前为 0 → 渲染器按自然宽出图，ResizeObserver 回来后重排。
     targetWidth: hostWidth.value || undefined,
+    // 暗色课堂：画布/文字反白由渲染器生成，不靠 CSS filter 压白纸
+    dark: isDark.value,
   });
 });
 /**
@@ -194,7 +198,7 @@ const specRendered = computed(() => {
  */
 const zoomRendered = computed(() => {
   if (isPositionLine.value || props.figure?.kind !== 'matrix') return specRendered.value;
-  return renderSpecFigure('matrix', renderSpec.value, { palette: props.figure?.palette as never });
+  return renderSpecFigure('matrix', renderSpec.value, { palette: props.figure?.palette as never, dark: isDark.value });
 });
 
 /**
@@ -227,7 +231,7 @@ onBeforeUnmount(() => {
  * 不注入令牌就会出现「纸纹暖色的 bins + 冷灰的位置线」并排在一节课里。
  * 只换色，不动几何与字号。
  */
-const theme = computed(() => resolveTheme(props.figure?.palette as never));
+const theme = computed(() => resolveTheme(props.figure?.palette as never, undefined, isDark.value));
 const tfVars = computed(() => {
   // 老消息没有 palette：不注入任何变量（CSS 的 var 回落值就是改动前的颜色，画面零变化）
   if (!props.figure?.palette) return {};
@@ -414,15 +418,10 @@ const ariaLabel = computed(() => {
   text-align: left;
   cursor: zoom-in;
 }
-/* 暗色课堂：纯白纸面在 #141415 底上是全页最亮元素，夜间刺眼（2026-11-26 视觉审查 P1 · LD-04）。
-   纸面本身是有意不翻转的（教具纸），这里只把整张图压一档亮度，不动几何、不动文字层级；
-   亮色主题不受影响。放大层同一处理。 */
-:global([data-theme='dark']) .teaching-figure,
-:global(.dark) .teaching-figure,
-:global([data-theme='dark']) .figure-zoom__canvas,
-:global(.dark) .figure-zoom__canvas {
-  filter: brightness(0.86) saturate(0.96);
-}
+/* 暗色课堂（2026-12-03）：白板不再压亮度，直接换深灰面板 + 1px 细灰框；
+   SVG 的墨色/描边/底色由渲染器按 dark 主题生成（见 teaching-figure/style.ts）。 */
+.teaching-figure--dark { background: #161b22; border-color: #30363d; }
+.figure-zoom--dark .figure-zoom__canvas { background: #161b22; }
 .teaching-figure__hint {
   position: absolute;
   top: 8px;

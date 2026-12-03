@@ -48,7 +48,7 @@
   gap: 10px;
   padding: 6px 8px;
   border-radius: var(--mk-radius-sm);
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-aux);
   color: var(--mk-muted);
   cursor: pointer;
   white-space: nowrap;
@@ -67,7 +67,7 @@
 .mk-listbox-opt__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* 选项释义（2026-11-11 困惑测试 #27）：只在调用方显式给 hint 时出现，随行灰色小字；
    选项行因此从 nowrap 单行变为可两行——行高按内容自然增长，列表仍逐行对齐。 */
-.mk-listbox-opt__hint { font-size: var(--mk-fs-micro); font-weight: 400; color: var(--mk-faint); overflow: hidden; text-overflow: ellipsis; }
+.mk-listbox-opt__hint { font-size: var(--mk-admin-fs-aux); font-weight: 400; color: var(--mk-faint); overflow: hidden; text-overflow: ellipsis; }
 .mk-listbox-opt:has(.mk-listbox-opt__hint) { white-space: normal; align-items: start; }
 
 .mk-pillselect__menu { max-width: 320px; }
@@ -94,20 +94,20 @@
   background: var(--mk-surface);
   color: var(--mk-ink);
   font: inherit;
-  font-size: var(--mk-fs-body);
+  font-size: var(--mk-admin-fs-body);
   line-height: 1.4;
   text-align: left;
   cursor: pointer;
   transition: border-color 0.12s ease, color 0.12s ease;
 }
 .mk-select--block .mk-select__trigger { width: 100%; min-width: 0; }
-.mk-select--sm .mk-select__trigger { height: 30px; min-width: 0; padding: 0 7px 0 9px; font-size: var(--mk-fs-micro); }
+.mk-select--sm .mk-select__trigger { height: 30px; min-width: 0; padding: 0 7px 0 9px; font-size: var(--mk-admin-fs-aux); }
 /* 无边框轻量档（2026-11-05 去肥胖化）：工具条里的筛选/排序与旁边文字行同权重；
    高度保 36（mobile:spec lt36 硬下沿），只撤描边与底色，hover 浮出浅底 */
 .mk-select--borderless .mk-select__trigger {
   height: 36px; min-width: 0; padding: 0 4px 0 6px;
   border-color: transparent; background: transparent;
-  color: var(--mk-muted); font-size: var(--mk-fs-micro); font-weight: 600;
+  color: var(--mk-muted); font-size: var(--mk-admin-fs-aux); font-weight: 600;
 }
 .mk-select--borderless .mk-select__trigger:hover:not(:disabled) {
   background: color-mix(in srgb, var(--mk-ink) 6%, transparent);

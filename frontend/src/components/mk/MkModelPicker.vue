@@ -416,7 +416,8 @@ onBeforeUnmount(() => {
   font-size: var(--mk-fs-body);
   outline: none;
 }
-.mk-mp__search:focus { border-color: var(--mk-blue); }
+/* 输入族统一：蓝边 + ring 是唯一一圈，屏蔽全局 :focus-visible outline 的双环 */
+.mk-mp__search:focus { outline: none; border-color: var(--mk-blue); box-shadow: var(--mk-focus-ring); }
 .mk-mp__list { max-height: 320px; overflow-y: auto; display: grid; gap: 2px; }
 .mk-mp__group {
   padding: 6px 8px 2px;

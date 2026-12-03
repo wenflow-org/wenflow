@@ -41,20 +41,23 @@ describe('阶段推进 · 从「大卡套大卡」压成单行步骤条', () => 
 
   it('瓦片两层：阶段名 + 进度徽标 / 第二行读数；蓝色选中态与进度分离', () => {
     expect(CP).toMatch(/\.cp-stp \{[\s\S]{0,400}?min-height: 52px/)
-    expect(CP).toMatch(/\.cp-stp__dot \{[\s\S]{0,300}?width: 18px; height: 18px/)
+    // 2026-12-03：步点不再是实心圆/绿勾，改为等宽淡灰序号；完成态由右上角静默文字承担
+    expect(CP).toMatch(/\.cp-stp__dot \{[\s\S]{0,300}?font-family: var\(--mk-mono\)/)
+    expect(CP).not.toMatch(/\.cp-stp--done::before/)
+    expect(CP).toContain('cp-stp__done')
     expect(CP).toMatch(/\.cp-stp__name \{[\s\S]{0,200}?text-overflow: ellipsis/)
     expect(CP).toContain('cp-stp__body')
     expect(CP).toContain('cp-stp__state')
-    // 非选中进度瓦片不再使用蓝底蓝框；蓝框只由 --current（activeTab）承担
+    // 非选中进度瓦片不再使用蓝底蓝框；选中态只靠白底 + 1.5px 蓝框，不铺蓝底
     expect(CP).not.toMatch(/\.cp-stp--active \{ background: var\(--mk-blue-bg\)/)
-    expect(CP).toMatch(/\.cp-stp--current \{ background: var\(--mk-blue-bg\)/)
+    expect(CP).toMatch(/\.cp-stp--current \{ background: var\(--mk-surface\); border: 1\.5px solid var\(--mk-blue\)/)
   })
 })
 
 describe('宽屏布局', () => {
   it('真实会话撤掉右栏后，宽屏媒体查询不再把主区压回 80%', () => {
     expect(CP).toContain('.cp-body:not(.cp-body--solo)')
-    expect(CP).toContain('grid-template-columns: 320px minmax(0, 1fr)')
+    expect(CP).toContain('grid-template-columns: 240px minmax(0, 1fr)')
   })
 })
 
@@ -101,7 +104,7 @@ describe('教学建议条 · 可收起', () => {
 
 describe('正文排版两处瑕疵', () => {
   it('目标页宽屏两栏，对话不再锁在 760px 窄列', () => {
-    expect(CP).toMatch(/\.cp-goal-grid\s*\{[\s\S]{0,200}?grid-template-columns:\s*minmax\(0,\s*1\.5fr\)\s+minmax\(360px,\s*1fr\)/)
+    expect(CP).toMatch(/\.cp-goal-grid\s*\{[\s\S]{0,200}?grid-template-columns:\s*minmax\(0,\s*1fr\)\s+320px/)
     expect(CP).not.toContain('max-width: 760px')
   })
 
@@ -119,7 +122,7 @@ function suite_viewport_shell_test(): void {
 /**
  * 全链路复盘工作台壳体（2026-12-01 用户拍板）：
  *  - 四个页签共用「顶栏/步条固定 + 内容区吃满剩余视口」的弹性壳；
- *  - 教学页 ≥1440 三栏：左课表 260 + 中对话 + 右 300 常驻栏（本课状态 / 阶段进度）；
+ *  - 教学页 240px 左目录 + 对话双栏（2026-12-03 撤掉第 3 栏，本课状态收成标题下横条）；
  *  - 总结页正文左对齐，控制态键值紧凑左排，不再被 space-between 甩开；
  *  - 路径阶段可一键全部折叠，先看骨架再点开。
  * 断言以源码契约为准；交互行为在 sessionCockpit.real / path-detail 的 DOM 测试覆盖。
@@ -152,15 +155,16 @@ describe('复盘页视口壳', () => {
   })
 })
 
-describe('教学页三栏工作台', () => {
-  it('≥1440 左课表 260 / 中对话 / 右 300 常驻栏', () => {
-    expect(COCKPIT).toMatch(/\.cp\.mk-page--fill \.cp-learn-grid \{ grid-template-columns: 260px minmax\(0, 1fr\); \}/)
-    expect(COCKPIT).toMatch(/\.cp-learn-work--rail \{ grid-template-columns: minmax\(0, 1fr\) 300px; \}/)
-    expect(cockpitTemplate).toContain('class="cp-learn-work"')
-    expect(cockpitTemplate).toContain('class="cp-learn-rail"')
+describe('分课组双栏工作台', () => {
+  it('学习 / 总结共用 240px 左目录 + 1fr 主区，学习页不再有第 3 栏', () => {
+    expect(COCKPIT).toMatch(/\.cp\.mk-page--fill \.cp-learn-grid \{ grid-template-columns: 240px minmax\(0, 1fr\); \}/)
+    expect(COCKPIT).toMatch(/\.cp-wrapup-layout \{[\s\S]{0,120}?grid-template-columns: 240px minmax\(0, 1fr\);/)
+    expect(cockpitTemplate).toContain('<CockpitLessonTree')
+    expect(cockpitTemplate).not.toContain('cp-learn-rail')
   })
 
-  it('右栏合并掌握数、阶段收成操作栏，并给本课总结入口', () => {
+  it('本课状态压缩成标题下的横向摘要条，保留掌握数/阶段/总结入口', () => {
+    expect(cockpitTemplate).toContain('class="cp-lesson-bar"')
     expect(cockpitTemplate).toContain('本课知识状态')
     expect(cockpitTemplate).toContain('已掌握 {{ knowledgeMasteredCount }}/{{ knowledgeRows.length }}')
     expect(cockpitTemplate).not.toContain('所属阶段进度')
@@ -171,9 +175,8 @@ describe('教学页三栏工作台', () => {
     expect(COCKPIT).toContain('function openViewedLessonWrapup()')
   })
 
-  it('窄屏右栏回落到对话下方，不并排挤压', () => {
-    expect(COCKPIT).toMatch(/@media \(max-width: 1439px\) \{[\s\S]{0,220}?\.cp-learn-work--rail \{[\s\S]{0,120}?grid-template-columns: minmax\(0, 1fr\);/)
-    expect(COCKPIT).toMatch(/@media \(max-width: 1439px\) \{[\s\S]{0,600}?\.cp\.mk-page--fill \.cp-learn-rail \{[\s\S]{0,120}?border-left: 0;/)
+  it('窄屏双栏落单列，不并排挤压', () => {
+    expect(COCKPIT).toMatch(/@media \(max-width: 900px\) \{[\s\S]{0,400}?\.cp\.mk-page--fill \.cp-learn-grid \{ grid-template-columns: 1fr; \}/)
   })
 })
 
@@ -202,7 +205,9 @@ describe('B 端材质与去重复（2026-12-01 第二轮）', () => {
   })
 
   it('步骤条完成态不挂绿胶囊；卡头与 hero 不再复读课名/全路径统计', () => {
-    expect(cockpitTemplate).toContain("v-if=\"stepStatusLabel(st) !== '已完成'\"")
+    expect(cockpitTemplate).toContain("v-if=\"stepStatusLabel(st) === '已完成'\"")
+    expect(cockpitTemplate).toContain('class="cp-stp__done"')
+    expect(cockpitTemplate).not.toContain("stepState(st) === 'done' ? '✓'")
     expect(cockpitTemplate).not.toContain('learnProgressText')
     expect(cockpitTemplate).not.toContain('wrapupHeadMeta')
     expect(COCKPIT).not.toContain('当前课：${topic}')
@@ -245,14 +250,14 @@ describe('路径阶段折叠与宽屏双栏（2026-12-01）', () => {
     expect(PATH_PANEL).toContain('{{ stageCollapsed(m) ? \'▸\' : \'▾\' }}')
   })
 
-  it('卡片内左阶段树 / 右资料栏，两栏各自滚动；<1280 右栏折到顶部', () => {
+  it('卡片内左阶段树 / 右资料栏，两栏各自滚动；<1024 右栏折到正文下方（与目标页同一断点）', () => {
     expect(PATH_PANEL).toContain('class="pjp-body"')
     expect(PATH_PANEL).toContain('class="pjp-main"')
     expect(PATH_PANEL).toContain('class="pjp-side"')
     expect(PATH_PANEL).toMatch(/\.pjp-body \{ flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax\(0, 1fr\) 320px; \}/)
     expect(PATH_PANEL).toMatch(/\.pjp-main \{[^}]*overflow-y: auto;/)
     expect(PATH_PANEL).toMatch(/\.pjp-side \{[^}]*overflow-y: auto;/)
-    expect(PATH_PANEL).toContain('@media (max-width: 1280px)')
+    expect(PATH_PANEL).toContain('@media (max-width: 1023px)')
     expect(PATH_PANEL).toContain('max-width: 64em')
     expect(COCKPIT).toMatch(/\.cp\.mk-page--fill \.cp-main > \.mk-card > \.pjp \{ overflow: hidden; \}/)
   })

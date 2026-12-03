@@ -1003,7 +1003,7 @@ const verdictText = computed(() => {
   background: var(--mk-graph-notice-bg);
   color: var(--mk-graph-notice-ink);
   font-size: var(--mk-fs-micro);
-  box-shadow: var(--mk-shadow-sm);
+  box-shadow: none;
 }
 .wf-notice__close {
   margin-left: auto;
@@ -1078,7 +1078,9 @@ const verdictText = computed(() => {
   color: var(--mk-ink);
   outline: none;
 }
-.wf-tracepick__search:focus { border-color: var(--mk-blue); }
+/* 输入族统一：蓝边 + ring 是唯一一圈（此前只有描边变色，靠全局 outline 补光圈，
+   键盘聚焦会叠成双环）。 */
+.wf-tracepick__search:focus { outline: none; border-color: var(--mk-blue); box-shadow: var(--mk-focus-ring); }
 /* 包裹层只限宽，按钮视觉由 MkSelect 承担（2026-10-27 自绘下拉）。
    max-width 320 收紧曾把「23:59:49 · 2 span · 20.1s · …1…」截到只剩一个 1 字
    （2026-10-31 三轮评审）：放宽到 460 容纳完整 traceLabel，窄屏仍可被压缩 */

@@ -92,10 +92,12 @@ const cardTitle = computed(() => {
   border: 1px solid var(--mk-line);
   background: var(--mk-surface);
 }
-.mk-kpi__label { font-size: var(--mk-fs-micro); font-weight: 400; color: var(--mk-muted); line-height: 1.35; }
+.mk-kpi__label { font-size: var(--mk-admin-fs-aux); font-weight: 400; color: var(--mk-muted); line-height: 1.35; }
 .mk-kpi__num {
-  font-size: var(--mk-fs-metric);
-  font-weight: 700;
+  /* 四档排版：KPI 大数字固定 24 / 600 / tabular-nums（1440/1920 不再放大，
+     2560/3400 由 token 抬档）。原 26/700 比页名还大，读数抢标题。 */
+  font-size: var(--mk-admin-fs-kpi);
+  font-weight: 600;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   color: var(--mk-ink);
@@ -103,7 +105,7 @@ const cardTitle = computed(() => {
 }
 .mk-kpi__num-note {
   margin-left: 8px;
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-aux);
   font-weight: 400;
   letter-spacing: 0;
   font-variant-numeric: tabular-nums;
@@ -149,7 +151,7 @@ button.mk-kpi:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
 
 /* 紧凑模式（列表页顶部 KPI）：压高度 */
 .mk-kpi--compact { padding: 6px 10px; gap: 1px; border-radius: var(--mk-radius-sm); }
-.mk-kpi--compact .mk-kpi__label { font-size: var(--mk-fs-micro); }
+.mk-kpi--compact .mk-kpi__label { font-size: var(--mk-admin-fs-aux); }
 .mk-kpi--compact .mk-kpi__num { font-size: var(--mk-fs-emphasis); line-height: 1.2; }
 
 /* 横向紧凑形态（低分辨率区间媒体查询触发）已删（2026-10-06 审核 §主题 3）：
@@ -162,7 +164,7 @@ html[data-theme='dark'] .mk-kpi { border-color: var(--mk-line); }
 /* 1440px 中间档（档位只放大数字，不再回到蓝灰底） */
 @media (min-width: 1440px) {
   .mk-kpi { padding: 12px 15px; }
-  .mk-kpi__label { font-size: var(--mk-fs-micro); }
+  .mk-kpi__label { font-size: var(--mk-admin-fs-aux); }
   }
 
 /* 1920px 档（最低标准 1080p 全屏） */
@@ -173,13 +175,13 @@ html[data-theme='dark'] .mk-kpi { border-color: var(--mk-line); }
 /* 4K 三档（对齐全站 mk 体系） */
 @media (min-width: 2000px) {
   .mk-kpi { padding: 14px 17px; border-radius: var(--mk-radius-xl); gap: 5px; }
-  .mk-kpi__label { font-size: var(--mk-fs-micro); }
+  .mk-kpi__label { font-size: var(--mk-admin-fs-aux); }
   }
 @media (min-width: 2800px) {
   .mk-kpi { padding: 15px 19px; gap: 6px; }
-  .mk-kpi__label { font-size: var(--mk-fs-micro); }
+  .mk-kpi__label { font-size: var(--mk-admin-fs-aux); }
   }
 @media (min-width: 3600px) {
-  .mk-kpi__label { font-size: var(--mk-fs-body); }
+  .mk-kpi__label { font-size: var(--mk-admin-fs-aux); }
   }
 </style>

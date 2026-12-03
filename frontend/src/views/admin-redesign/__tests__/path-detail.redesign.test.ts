@@ -253,9 +253,10 @@ describe('PathJourneyPanel 中断与未解锁态（2026-11-30 口径对齐）', 
     await firstHead.trigger('click')
     await nextTick()
 
-    // 已完成任务不再挂右侧绿徽标，只留左侧勾 + sr-only
+    // 已完成任务不再挂右侧绿徽标；左侧是等宽子序号（1.1），完成态收去行尾静默文字
     expect(w.find('.pd-task--done .mk-badge').exists()).toBe(false)
-    expect(w.find('.pd-task--done .visually-hidden').text()).toBe('已完成')
+    expect(w.find('.pd-task--done .pd-task__done').text()).toBe('已完成')
+    expect(w.find('.pd-task--done .pd-task__no').text()).toBe('1.1')
 
     const toggleAll = () => w.findAll('button').find((btn) => ['全部折叠', '展开全部'].includes(btn.text()))
     const toggle = toggleAll()

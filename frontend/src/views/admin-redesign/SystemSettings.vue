@@ -7,12 +7,14 @@
          有读数的面板；数据导出页签无自动读数，广播为空操作（2026-11-22 审计核对后如实标注）。 -->
     <MkPageHead title="系统设置" />
 
-    <!-- 四个页签由两类东西合并而来（2026-11-01 用户「这四个拆出来，和模型与接入作为一个页面」）：
+    <!-- 五个页签由两类东西合并而来（2026-11-01 用户「这四个拆出来，和模型与接入作为一个页面」）：
          模型与接入原为独立场景，数据导出 / 会话安全 / 访问与注册原为运营中心的
          第二组页签。合并的由头是那个宿主把两类后果完全不同的动作放在一起——
          改文案 vs 导全库/踢会话，且旧页名「模型与接入」装不下后三项。
          2026-11-11 用户「运维工具，这一个孤零零的是干什么的」：事件投递失败处置已并回健康中心，
-         本页不再留一个只装死信表的设置页签。 -->
+         本页不再留一个只装死信表的设置页签。
+         2026-12-03：插件从侧栏 Skill 组并入第二页签（模型与接入 → 插件 → 数据导出 →
+         会话安全 → 访问与安全）——插件是全局能力/密钥，不是 Skill 目录的下级。 -->
     <div class="ss-tabbar">
       <div class="tabs" role="tablist" aria-label="系统设置视图切换" @keydown="onTabKeydown">
         <button
@@ -51,6 +53,17 @@
       aria-labelledby="ss-tab-api"
       ref="apiRef"
       :active="tab === 'api'"
+      embedded
+    />
+
+    <!-- 插件 2026-12-03 从侧栏 Skill 组并入本页第二页签：全局能力 / MCP 密钥属于系统配置，
+         不再和「Skill 目录」混在同一组。独立挂载能力保留给旧深链兜底。 -->
+    <Addons
+      v-if="tab === 'addons'"
+      id="ss-panel-addons"
+      role="tabpanel"
+      aria-labelledby="ss-tab-addons"
+      ref="addonsRef"
       embedded
     />
 
@@ -101,6 +114,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useTablistKeyboard } from '@/composables/useTablistKeyboard'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import ApiConfig from './ApiConfig.vue'
+import Addons from './Addons.vue'
 import DataExportPanel from './DataExportPanel.vue'
 import SessionSecurity from './SessionSecurity.vue'
 import AccessControl from './AccessControl.vue'
@@ -109,6 +123,8 @@ import { liveRefreshSeq } from './live'
 /** 页签顺序即渲染顺序：接入配置在前（本页最常来的目的），运维三件在后 */
 const SS_TABS = [
   { key: 'api', label: '模型与接入' },
+  // 2026-12-03：插件从侧栏 Skill 组并入，紧跟模型与接入（同属「能力怎么接」）。
+  { key: 'addons', label: '插件' },
   { key: 'export', label: '数据导出' },
   { key: 'security', label: '会话安全' },
   // 2026-11-29：注册限制并入本页，页签从「网络与安全」扩为「访问与安全」——
@@ -126,6 +142,7 @@ const router = useRouter()
 const tab = ref<SsTab>(DEFAULT_TAB)
 
 const apiRef = ref<{ refresh?: () => void; openConfigText?: () => void } | null>(null)
+const addonsRef = ref<{ refresh?: () => void } | null>(null)
 const securityRef = ref<{ refresh?: () => void } | null>(null)
 const accessRef = ref<{ reload?: () => void } | null>(null)
 /* 模型与接入懒挂载：首次进入才挂载，之后常驻（v-show）以保留未保存的接入配置编辑 */
@@ -163,6 +180,7 @@ async function refreshActive() {
   refreshing.value = true
   try {
     if (tab.value === 'api') apiRef.value?.refresh?.()
+    else if (tab.value === 'addons') addonsRef.value?.refresh?.()
     else if (tab.value === 'security') securityRef.value?.refresh?.()
     else if (tab.value === 'access') accessRef.value?.reload?.()
   } finally {

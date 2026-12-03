@@ -26,7 +26,6 @@
         </MkHint>
         <!-- 宿主注入的连接状态（「连接正常 · N 前」）：与通道身份同一行 -->
         <slot v-if="selected" name="head-status" />
-        <span v-if="headBadge" class="mk-badge" :class="headBadge.cls">{{ headBadge.label }}</span>
       </div>
       <div class="mk-card__head-right mpp-head__conn">
         <span v-if="registry?.readOnly" class="mk-badge mk-badge--warn" title="当前为只读状态，无法在本页修改，请让部署人员开放写权限">只读</span>
@@ -41,7 +40,7 @@
           :disabled="busy || registry?.readOnly"
           :title="pullAddTitle"
           @click="onPullAdd"
-        >＋ 添加模型</button>
+        >＋ 添加对话模型</button>
       </div>
     </div>
 
@@ -70,6 +69,28 @@
            不再出现「地址与密钥沿用服务连接」这类补丁式说明。多供应商能力仍留在注册表文件里，
            运行时照常解析，只是不在这页做切换入口。 -->
       <template v-if="selected">
+        <!-- 服务连接（2026-12-03）：从页顶独立卡并入主推理引擎卡。
+             一条浅灰通道条只回答「接在哪 / 通不通 / 最近什么时候测过」，
+             编辑与测试仍在宿主抽屉里；卡面不再让连接和模型抢同一层视觉。 -->
+        <div class="mpp-channel" :class="`mpp-channel--${connectionState}`">
+          <span class="mpp-channel__dot" aria-hidden="true"></span>
+          <span class="mpp-channel__label">服务连接</span>
+          <span class="mono mpp-channel__host" :title="connectionHost">{{ connectionHost }}</span>
+          <span class="mpp-channel__state">{{ connectionStateLabel }}</span>
+          <span v-if="connectionMeta" class="mpp-channel__meta">{{ connectionMeta }}</span>
+          <div class="mpp-channel__acts">
+            <button
+              type="button"
+              class="mk-link"
+              :disabled="connectionTesting || connectionState === 'unknown' || connectionState === 'missing'"
+              :title="connectionState === 'missing' ? '先补服务地址与密钥' : '探活一次，不写库'"
+              @click="emit('test-connection')"
+            >{{ connectionTesting ? '测试中…' : '测试连接' }}</button>
+            <button type="button" class="mk-link" @click="emit('config-connection')">连接配置</button>
+            <button v-if="showYaml" type="button" class="mk-link" @click="emit('open-yaml')">YAML</button>
+          </div>
+        </div>
+
         <section id="mpp-platform-panel-models" class="mpp-models">
           <!-- 上游拉取失败（清单状态不再单独上屏）与卡头徽标同源，跟着列表一起看 -->
           <slot name="models-meta" />
@@ -80,7 +101,7 @@
           <div v-if="selected.enabled && !selected.models.length && !pullError" class="mpp-setup">
             <div class="mpp-setup__text">
               <strong>还没有挂载模型</strong>
-              <span>点「＋ 添加模型」向上游拉取清单，勾选要挂的模型。手动录入在弹窗底部。</span>
+              <span>点「＋ 添加对话模型」向上游拉取清单，勾选要挂的模型。手动录入在弹窗底部。</span>
             </div>
             <button
               type="button"
@@ -101,6 +122,7 @@
             <div class="mpp-models__head">
               <span>模型 ID</span>
               <span>能力标签</span>
+              <span>路由使用</span>
               <span>状态</span>
               <span class="mpp-models__head-act">操作</span>
             </div>
@@ -135,11 +157,31 @@
                 <span v-for="tag in functionTags(m)" :key="tag" class="mk-badge mk-badge--muted mpp-fn__chip" :title="functionTagTitle(tag)">{{ tag }}</span>
                 <span v-if="!functionTags(m).length" class="mpp-cell-empty">—</span>
               </div>
+              <!-- 路由使用（2026-12-03）：覆盖表口径，默认与指定分开数；点击带 ?model= 下钻。 -->
+              <div class="mpp-model-row__usage">
+                <button
+                  v-if="usageState === 'ready' && usageOf(m).total"
+                  type="button"
+                  class="mk-link mpp-usage"
+                  :title="usageTitle(m)"
+                  :aria-label="`查看使用 ${m.id} 的 Skill`"
+                  @click="openSkills(m)"
+                >
+                  <span class="mpp-usage__line">
+                    <template v-if="usageOf(m).inherited">默认 {{ usageOf(m).inherited }}</template>
+                    <template v-if="usageOf(m).inherited && usageOf(m).explicit"> · </template>
+                    <template v-if="usageOf(m).explicit">指定 {{ usageOf(m).explicit }}</template>
+                  </span>
+                </button>
+                <span v-else-if="usageState === 'loading'" class="mpp-cell-empty" title="路由覆盖读取中">…</span>
+                <span v-else-if="usageState === 'failed'" class="mpp-cell-empty" title="路由覆盖读取失败">—</span>
+                <span v-else class="mpp-cell-empty" title="没有 Skill 使用这个模型">未使用</span>
+              </div>
               <div class="mpp-model-row__status">
                 <span v-if="!selected.enabled" class="mk-badge mk-badge--muted">已停用</span>
                 <span
                   v-if="isDefaultModel(m)"
-                  class="mk-badge mk-badge--default"
+                  class="mk-badge mk-badge--default-soft"
                   title="平台当前默认，未单独配模型的 Skill 都继承它"
                 >默认</span>
                 <MkHint
@@ -172,17 +214,35 @@
                   @click="modelEditor?.openWith({ providerId: selected.id, model: m })"
                 >配置</button>
                 <button type="button" class="mk-link mk-link--hold mk-link--hold-test" :disabled="testingId === m.id" @click="testModel(selected, m.id)">{{ testingId === m.id ? '测试中…' : '测试' }}</button>
-                <!-- 删除（不可撤销）与上面三枚拉开一段距离（准则 2 防误触）。
-                     被任一「默认模型」写源引用就置灰：后端必然会拒绝（默认指向已删模型 =
-                     对应路由落空），不该让用户在确认弹窗里走完一遍才被告知。 -->
-                <button
-                  type="button"
-                  class="mk-link mk-link--danger mpp-rowacts__danger"
-                  :disabled="busy || registry?.readOnly || !!defaultRefOf(m)"
-                  :title="defaultRefOf(m) ? `${defaultRefOf(m)}，请先把那一处默认模型改到别的模型再删除` : '删除这个模型'"
-                  :aria-label="defaultRefOf(m) ? `删除 ${m.id}（正被${defaultRefOf(m)}引用，需先改默认）` : `删除 ${m.id}`"
-                  @click="removeModel(m)"
-                >删除</button>
+                <!-- 删除收进 ⋯（2026-12-03 用户「删除塞进菜单里」）：
+                     默认模型不可删，先切默认；文件默认同样置灰。 -->
+                <div class="mk-menu mpp-rowacts__menu">
+                  <button
+                    type="button"
+                    class="mk-menu__btn"
+                    aria-label="更多操作"
+                    aria-haspopup="menu"
+                    :aria-expanded="openMenu === m.id"
+                    @click.stop="toggleMenu(m.id)"
+                  >⋯</button>
+                  <div
+                    v-if="openMenu === m.id"
+                    class="mk-menu__pop"
+                    role="menu"
+                    aria-label="更多操作"
+                    :style="popStyle"
+                    @click.stop
+                  >
+                    <button
+                      type="button"
+                      class="mk-menu__item mk-menu__item--danger"
+                      role="menuitem"
+                      :disabled="deleteBlocked(m)"
+                      :title="deleteTitle(m)"
+                      @click="removeFromMenu(m)"
+                    >删除</button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -220,7 +280,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { adminApiConfigApi, adminModelProvidersApi } from '@/api/adminApi'
+import { adminApiConfigApi, adminModelProvidersApi, adminSkillsApi } from '@/api/adminApi'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import ModelEditorDialog, { type ModelLike } from './ModelEditorDialog.vue'
@@ -230,6 +290,8 @@ import { inferModelCapabilities } from './modelCapabilityInference'
 import { testFailureReason } from './modelTestHints'
 import { askConfirm } from './useConfirm'
 import { errMsg } from './live'
+import { useRowMenu } from './useRowMenu'
+import { aggregateModelUsage, type ModelUsage } from './modelRoutingUsage'
 import { toast } from '@/utils/toast'
 
 /** 注册表编辑视图（后端 services/admin/model-providers.service.ts 的 ProviderRegistryView） */
@@ -275,6 +337,13 @@ const props = withDefaults(defineProps<{
   pullStale?: boolean
   /** 宿主已经用页面级错误态接管本次失败：子面板不再重复渲染自己的错误块 */
   suppressError?: boolean
+  /** 服务连接摘要（宿主持有地址 / 密钥 / 最近测试状态） */
+  connectionHost?: string
+  connectionState?: 'ready' | 'missing' | 'failed' | 'unknown'
+  connectionMeta?: string
+  connectionTesting?: boolean
+  /** 独立页才给 YAML 入口；嵌入系统设置时宿主页签已有 */
+  showYaml?: boolean
 }>(), {
   upstream: () => [],
   upstreamTypes: () => ({}),
@@ -282,6 +351,11 @@ const props = withDefaults(defineProps<{
   pullLoading: false,
   pullError: '',
   pullStale: false,
+  connectionHost: '未配置服务地址',
+  connectionState: 'unknown',
+  connectionMeta: '',
+  connectionTesting: false,
+  showYaml: false,
 })
 
 const emit = defineEmits<{
@@ -304,6 +378,12 @@ const emit = defineEmits<{
   removeModel: [modelId: string]
   /** 本面板读取失败状态变化：宿主据此决定是否用页面级错误态接管，避免同屏两套错误 */
   'error-change': [failed: boolean]
+  /** 服务连接动作（宿主持有连接表单 / 测试状态） */
+  'test-connection': []
+  'config-connection': []
+  'open-yaml': []
+  /** 路由使用下钻：宿主负责带 ?model= 跳到 Skill 目录 */
+  openSkills: [modelId: string]
 }>()
 
 const view = ref<ProvidersView | null>(null)
@@ -320,6 +400,11 @@ const testingId = ref('')
     reason：失败时的短判词（401 / 超时 / 连不上）——行内先给结论，完整报文进 title */
 const testResults = ref<Record<string, { ok: boolean; latency: string; text: string; reason?: string }>>({})
 /** 行内 ⋯ 菜单（低频/危险操作）：与公告、账号、虚拟学习者同一套实现 */
+const { openMenu, toggleMenu, closeMenu, popStyle } = useRowMenu()
+/** 路由使用：覆盖表单独拉取，失败只让这一列显示「—」，不拖垮整张模型卡 */
+type UsageState = 'loading' | 'ready' | 'failed'
+const usageState = ref<UsageState>('loading')
+const usageByModel = ref<Map<string, ModelUsage>>(new Map())
 
 const modelEditor = ref<InstanceType<typeof ModelEditorDialog> | null>(null)
 const pullDialog = ref<InstanceType<typeof PullModelsDialog> | null>(null)
@@ -342,7 +427,68 @@ const registryPathTitle = computed(() => {
 
 const registeredIds = computed(() => new Set(selected.value?.models.map((m) => m.id) ?? []))
 /** 添加入口的悬停全文：它自带「先拉清单」这一步（这条暗规则写在按钮上，不藏） */
-const pullAddTitle = '按页顶连接的服务地址与密钥向上游拉取模型清单，拉到后勾选要挂载的模型'
+const pullAddTitle = '按上方服务连接的服务地址与密钥向上游拉取模型清单，拉到后勾选要挂载的模型'
+
+/* ---------- 服务连接条（2026-12-03 从独立卡并入本卡） ---------- */
+const connectionStateLabel = computed(() => {
+  if (props.connectionState === 'unknown') return '读取失败'
+  if (props.connectionState === 'failed') return '连接失败'
+  if (props.connectionState === 'missing') return '缺密钥'
+  return '已就绪'
+})
+
+/* ---------- 路由使用（2026-12-03） ---------- */
+const EMPTY_USAGE: ModelUsage = { inherited: 0, explicit: 0, total: 0 }
+function usageOf(m: ModelLike): ModelUsage {
+  return usageByModel.value.get(m.id) ?? EMPTY_USAGE
+}
+function usageTitle(m: ModelLike): string {
+  const u = usageOf(m)
+  const parts: string[] = []
+  if (u.inherited) parts.push(`${u.inherited} 个 Skill 未单独配置，跟随平台默认`)
+  if (u.explicit) parts.push(`${u.explicit} 个 Skill 单独指定这个模型`)
+  parts.push('口径：覆盖表与 Skill 目录的交集；点击可下钻查看明细')
+  return parts.join('；')
+}
+function openSkills(m: ModelLike): void {
+  emit('openSkills', m.id)
+}
+async function loadUsage(): Promise<void> {
+  usageState.value = 'loading'
+  try {
+    const [coverageRes, skillsRes] = await Promise.all([
+      adminSkillsApi.getSkillModelCoverage(),
+      // 目录是点击下钻后的可见集合：计数与下钻结果保持同一口径。
+      adminSkillsApi.getSkills().catch(() => null),
+    ])
+    const body = (coverageRes?.data?.data ?? coverageRes?.data ?? {}) as {
+      skills?: Array<{ skillId?: string; effectiveModel?: string | null; inherited?: boolean }>
+    }
+    const catalogRaw = skillsRes?.data?.data ?? skillsRes?.data
+    const catalog = Array.isArray(catalogRaw)
+      ? catalogRaw
+      : Array.isArray((catalogRaw as { skills?: unknown[] } | null)?.skills)
+        ? (catalogRaw as { skills: unknown[] }).skills
+        : []
+    const catalogIds = new Set<string>()
+    for (const entry of catalog) {
+      if (!entry || typeof entry !== 'object') continue
+      const row = entry as { id?: unknown; name?: unknown }
+      const id = String(row.id ?? row.name ?? '').trim()
+      if (id) catalogIds.add(id)
+    }
+    const skills = (body.skills ?? []).filter((row) => {
+      // 目录读不到时退回覆盖表全量，不把整列清空。
+      if (!catalogIds.size) return true
+      return row.skillId ? catalogIds.has(row.skillId) : false
+    })
+    usageByModel.value = aggregateModelUsage(skills, selected.value?.id ?? 'platform')
+    usageState.value = 'ready'
+  } catch {
+    usageByModel.value = new Map()
+    usageState.value = 'failed'
+  }
+}
 
 /* ---------- 平台默认模型（P0 2026-11-04） ---------- */
 /**
@@ -375,6 +521,21 @@ function isDefaultModel(m: ModelLike): boolean {
 function requestDefault(m: ModelLike): void {
   emit('setDefault', m.id)
 }
+/** 删除守卫（2026-12-03 用户拍板）：默认模型先置灰，先切默认再删。
+    文件默认与 DB 默认两处都挡——后者虽可在删后改指，但让用户先切默认更安全、也更少一次隐式写入。 */
+function deleteBlocked(m: ModelLike): boolean {
+  return busy.value || !!registry.value?.readOnly || !!defaultRefOf(m) || isDefaultModel(m)
+}
+function deleteTitle(m: ModelLike): string {
+  const fileRef = defaultRefOf(m)
+  if (fileRef) return `${fileRef}，请先把那一处默认模型改到别的模型再删除`
+  if (isDefaultModel(m)) return '平台当前默认模型，请先把其他模型设为默认再删除'
+  return '删除这个模型'
+}
+function removeFromMenu(m: ModelLike): void {
+  closeMenu()
+  void removeModel(m)
+}
 
 /** 已登记模型 id 回传宿主（上游清单的关系句由宿主渲染，数据同源一次算） */
 function emitRegistered(): void {
@@ -382,15 +543,6 @@ function emitRegistered(): void {
   // 默认候选 = 本页可见的对话模型（平台通道）；停用通道不参与
   emit('defaultCandidates', selected.value?.enabled ? selected.value.models.map((m) => m.id) : [])
 }
-
-/** 详情头徽标：只出「能不能用」。「用连接设置」这一档返回 null——那句话由页顶服务连接卡回答 */
-function statusBadge(p: ProviderView): { cls: string; label: string } | null {
-  if (p.status === 'inherit') return null
-  if (p.status === 'disabled') return { cls: 'mk-badge--muted', label: '已停用' }
-  if (p.status === 'unconfigured') return { cls: 'mk-badge--warn', label: '待配置密钥' }
-  return { cls: 'mk-badge--ok', label: '可用' }
-}
-const headBadge = computed(() => (selected.value ? statusBadge(selected.value) : null))
 
 function modelWarnings(m: ModelLike): string[] {
   return (health.value?.warnings ?? []).filter((w) => w.includes(`模型「${m.id}」`))
@@ -630,6 +782,7 @@ function addSelectedAndConfigure(ids: string[]): void {
 
 onMounted(() => {
   void refresh()
+  void loadUsage()
 })
 
 defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd })
@@ -658,6 +811,68 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd })
    连接整段搬进了那张弹窗，右组只负责不被压扁、窄屏可折行。 */
 .mpp-head__conn { flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 
+/* 服务连接条（2026-12-03）：纯白元信息条，只用下方 1px 线与模型表分界。
+   不再用灰底通栏——白卡里套灰盒会读成第二层卡片，与全站「纯白 + 细线」材质冲突。 */
+.mpp-channel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 2px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--mk-line);
+  border-radius: 0;
+  background: transparent;
+}
+.mpp-channel__dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--mk-faint);
+}
+.mpp-channel--ready .mpp-channel__dot { background: var(--mk-green); }
+.mpp-channel--missing .mpp-channel__dot { background: var(--mk-amber); }
+.mpp-channel--failed .mpp-channel__dot,
+.mpp-channel--unknown .mpp-channel__dot { background: var(--mk-red); }
+.mpp-channel__label {
+  flex: none;
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+  color: var(--mk-muted);
+}
+.mpp-channel__host {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mk-ink);
+  font-size: var(--mk-fs-micro);
+}
+.mpp-channel__state {
+  flex: none;
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+  color: var(--mk-muted);
+}
+.mpp-channel--ready .mpp-channel__state { color: var(--mk-green); }
+.mpp-channel--missing .mpp-channel__state { color: var(--mk-amber); }
+.mpp-channel--failed .mpp-channel__state,
+.mpp-channel--unknown .mpp-channel__state { color: var(--mk-red); }
+.mpp-channel__meta {
+  flex: none;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+  font-variant-numeric: tabular-nums;
+}
+.mpp-channel__acts {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  flex: none;
+}
+
 .mpp-models { display: grid; gap: 10px; min-width: 0; }
 /* 卡头左组：通道名 + 类型 + 连接状态（2026-10-27 由详情头并入卡头） */
 .mpp-head__id { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
@@ -685,7 +900,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd })
 .mpp-models__list { display: grid; margin: 0 -16px; }
 .mpp-models__head {
   display: grid;
-  grid-template-columns: minmax(200px, 1.3fr) minmax(220px, 1.5fr) minmax(100px, 0.6fr) 190px;
+  grid-template-columns: minmax(200px, 1.3fr) minmax(180px, 1.2fr) 124px minmax(90px, 0.55fr) 190px;
   gap: 18px;
   align-items: center;
   padding: 0 16px 6px;
@@ -697,7 +912,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd })
 .mpp-models__head-act { text-align: right; }
 .mpp-model-row {
   display: grid;
-  grid-template-columns: minmax(200px, 1.3fr) minmax(220px, 1.5fr) minmax(100px, 0.6fr) 190px;
+  grid-template-columns: minmax(200px, 1.3fr) minmax(180px, 1.2fr) 124px minmax(90px, 0.55fr) 190px;
   align-items: center;
   gap: 18px;
   min-height: 52px;
@@ -724,6 +939,19 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd })
   line-height: 1.35;
 }
 .mpp-model-row__caps { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+/* 路由使用：单行读数（默认 29 · 指定 4），不把行高撑成两行。 */
+.mpp-model-row__usage { min-width: 0; }
+.mpp-usage {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0;
+  text-align: left;
+  font-size: var(--mk-fs-micro);
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.mpp-usage__line { color: var(--mk-muted); }
+.mpp-usage:hover .mpp-usage__line { color: var(--mk-blue-text); }
 .mpp-model-row__status { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .mpp-cell-empty { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 /* 空模型时的下一步：一句话 + 一个动作，不丢一张只有表头的空表 */
@@ -751,8 +979,8 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd })
    不用 --mk-blue 当底：它在暗色档被有意提亮成 #5b8def，白字只有 3.23:1
    （与 .mk-btn--primary 同款坑，见 mk-primitives.css:1631）。 */
 .mpp-rowacts { display: flex; align-items: center; gap: 8px; white-space: nowrap; justify-self: end; }
-/* 删除与上面三枚之间多留一段空白：不可撤销动作不贴着高频正向动作放（准则 2 防误触） */
-.mpp-rowacts__danger { margin-left: 12px; }
+/* ⋯ 与左侧高频动作留一点距离：菜单里的删除不可撤销（准则 2 防误触）。 */
+.mpp-rowacts__menu { margin-left: 4px; }
 .mpp-empty { color: var(--mk-muted); font-size: var(--mk-fs-micro); }
 
 /* 窄屏（≤1023）两行重排（2026-11-26 管理端手机走查 AM-02）：
@@ -768,6 +996,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd })
   }
   .mpp-model-row__main,
   .mpp-model-row__caps,
+  .mpp-model-row__usage,
   .mpp-model-row__status,
   .mpp-rowacts { grid-column: 1; }
   .mpp-model-row__id { width: auto; }
@@ -776,5 +1005,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd })
     justify-content: flex-start;
     row-gap: 4px;
   }
+  .mpp-channel { flex-wrap: wrap; }
+  .mpp-channel__acts { margin-left: 0; width: 100%; }
 }
 </style>

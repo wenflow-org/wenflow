@@ -1535,7 +1535,7 @@ function stepHue(step: FlowStep): string {
   border-radius: 12px;
   background: var(--mk-graph-canvas);
   overflow: hidden;
-  box-shadow: var(--mk-shadow-sm);
+  box-shadow: none;
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
@@ -1578,7 +1578,7 @@ function stepHue(step: FlowStep): string {
   outline: none;
   transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
-.dfg-search__input:focus { border-color: var(--mk-blue); box-shadow: var(--mk-focus-ring); }
+.dfg-search__input:focus { outline: none; border-color: var(--mk-blue); box-shadow: var(--mk-focus-ring); }
 .dfg-search__clear {
   position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
   width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; /* 16→24：WCAG 2.5.8 */

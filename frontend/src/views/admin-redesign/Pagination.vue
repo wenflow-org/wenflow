@@ -245,12 +245,12 @@ watch(
   gap: 8px;
   padding: 8px 16px;
   border-top: 1px solid var(--mk-line);
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-aux);
   color: var(--mk-muted);
 }
 .mk-pagination__total {
   color: var(--mk-muted);
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-aux);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -264,7 +264,7 @@ watch(
 }
 .pagination-note {
   color: var(--mk-faint);
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-aux);
   white-space: nowrap;
 }
 .mk-pagination__right {
@@ -294,7 +294,7 @@ watch(
   background: var(--mk-surface);
   color: var(--mk-ink);
   font: inherit;
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-aux);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   white-space: nowrap;
@@ -340,13 +340,13 @@ watch(
 
 /* 大屏/4K 适配（全站 mk 体系档位） */
 @media (min-width: 2000px) {
-  .mk-pagination { font-size: var(--mk-fs-micro); gap: 12px; padding: 10px 18px; }
-  .mk-pagination__total { font-size: var(--mk-fs-micro); }
-  .mk-pagination__btn, .mk-pagination__num { font-size: var(--mk-fs-micro); min-width: 32px; height: 32px; padding: 0 10px; }
+  .mk-pagination { font-size: var(--mk-admin-fs-aux); gap: 12px; padding: 10px 18px; }
+  .mk-pagination__total { font-size: var(--mk-admin-fs-aux); }
+  .mk-pagination__btn, .mk-pagination__num { font-size: var(--mk-admin-fs-aux); min-width: 32px; height: 32px; padding: 0 10px; }
 }
 @media (min-width: 3600px) {
-  .mk-pagination { font-size: var(--mk-fs-micro); }
-  .mk-pagination__total { font-size: var(--mk-fs-micro); }
-  .mk-pagination__btn { font-size: var(--mk-fs-micro); }
+  .mk-pagination { font-size: var(--mk-admin-fs-aux); }
+  .mk-pagination__total { font-size: var(--mk-admin-fs-aux); }
+  .mk-pagination__btn { font-size: var(--mk-admin-fs-aux); }
 }
 </style>

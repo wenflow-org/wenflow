@@ -57,7 +57,7 @@ describe('总览 · 决策信息设计（2026-12-02）', () => {
     vi.clearAllMocks();
   });
 
-  it('Top 5 失败率显性：41/48 显示 85.4% 并进入高危档；0 失败显示 0%', async () => {
+  it('Top 5 失败率显性：41/48 显示 85.4% 并进入高危档；0 失败显示 —（三列单行）', async () => {
     const w = await mountOverview();
     const base = liveOverviewFull.value!;
     liveOverviewFull.value = {
@@ -70,10 +70,13 @@ describe('总览 · 决策信息设计（2026-12-02）', () => {
     await nextTick();
 
     const rows = w.findAll('.rankrow--link');
+    expect(rows[0].find('.rankrow__failed').text()).toBe('41');
     expect(rows[0].find('.rankrow__rate').text()).toBe('85.4%');
     expect(rows[0].find('.rankrow__rate').classes()).toContain('rankrow__rate--severe');
     expect(rows[0].find('.rankrow__failed').classes()).toContain('rankrow__failed--hot');
-    expect(rows[1].find('.rankrow__rate').text()).toBe('0%');
+    expect(rows[0].find('.rankrow__failed-cell').exists()).toBe(false);
+    expect(rows[1].find('.rankrow__failed').text()).toBe('0');
+    expect(rows[1].find('.rankrow__rate').text()).toBe('—');
     expect(rows[1].find('.rankrow__rate').classes()).toContain('rankrow__rate--zero');
     w.unmount();
   });

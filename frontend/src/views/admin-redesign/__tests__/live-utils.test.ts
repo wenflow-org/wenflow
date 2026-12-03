@@ -3,7 +3,7 @@
  * （数据拉取链路已被 AdminConsole 冒烟覆盖，此处只测纯函数与可推导 computed）
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { timeAgo, errMsg, shortId, liveNavBadges, alarmNavBadges, liveVirtuals, liveSkillProfiles, liveExtraProfiles, liveAnnouncements, totalPagesOf, mapLogsToSpans, gatewayPairWindowMs, mergeSpanPages, recentActivityText, isVirtualsSnapshotStale } from '../live';
+import { timeAgo, errMsg, shortId, liveNavBadges, liveNavDots, alarmNavBadges, exceptionNavBadges, liveHealthAbnormal, liveOpsPending, liveVirtualRunStats, liveVirtuals, liveSkillProfiles, liveExtraProfiles, liveAnnouncements, totalPagesOf, mapLogsToSpans, gatewayPairWindowMs, mergeSpanPages, recentActivityText, isVirtualsSnapshotStale } from '../live';
 import { liveSpans } from '../store';
 import type { TraceSpan } from '../store';
 
@@ -100,16 +100,18 @@ describe('live.liveNavBadges（侧栏徽章推导）', () => {
     liveExtraProfiles.value = [];
     liveAnnouncements.value = [];
     liveSpans.value = [];
+    liveOpsPending.value = { feedback: 0, paths: 0, dead: 0, loaded: false };
+    liveHealthAbnormal.value = null;
+    liveVirtualRunStats.value = { ...liveVirtualRunStats.value, running: 0 };
   });
 
-  it('无动态数据时不产生任何侧栏徽章（外挂能力徽章随 addons 场景下线而移除）', () => {
+  it('无动态异常时不产生任何侧栏徽章', () => {
     expect(liveNavBadges.value).toEqual({});
   });
 
-  it('按域填充计数徽章', () => {
-    liveVirtuals.value = [{ id: 'v1' } as never, { id: 'v2' } as never];
-    liveSkillProfiles.value = [{ id: 's1' } as never, { id: 's2' } as never, { id: 's3' } as never];
-    liveExtraProfiles.value = [{ id: 'e1' } as never];
+  it('只保留待办 / 健康异常 / 执行失败三类动态角标', () => {
+    liveOpsPending.value = { feedback: 2, paths: 1, dead: 0, loaded: true };
+    liveHealthAbnormal.value = 6;
     liveAnnouncements.value = [
       { status: 'published' } as never,
       { status: 'draft' } as never
@@ -120,15 +122,31 @@ describe('live.liveNavBadges（侧栏徽章推导）', () => {
       { status: 'err' } as TraceSpan
     ];
     expect(liveNavBadges.value).toEqual({
-      'virtual-learners': '2',
-      skills: '3',
-      // 公告徽章挂到运营中心（阶段 1：messages 场景下线，公告折入 ops-hub tab）
-      'ops-hub': '1',
+      // 2 反馈 + 1 失败路径 + 0 死信 + 1 草稿公告
+      'ops-hub': '4',
+      'health-center': '6',
       'execution-logs': '2'
     });
   });
 
-  it('执行日志是报警徽章场景', () => {
+  it('静态总数不再挂角标：虚拟学习者总数 / Skill 数量都不产生 badge', () => {
+    liveVirtuals.value = [{ id: 'v1' } as never, { id: 'v2' } as never];
+    liveSkillProfiles.value = [{ id: 's1' } as never, { id: 's2' } as never, { id: 's3' } as never];
+    expect(liveNavBadges.value).toEqual({});
+  });
+
+  it('虚拟学习者的运行态走绿点：running > 0 才亮，值只进 title 不进角标', () => {
+    liveVirtualRunStats.value = { ...liveVirtualRunStats.value, running: 3 };
+    expect(liveNavDots.value).toEqual({ 'virtual-learners': '3' });
+    expect(liveNavBadges.value).toEqual({});
+    liveVirtualRunStats.value = { ...liveVirtualRunStats.value, running: 0 };
+    expect(liveNavDots.value).toEqual({});
+  });
+
+  it('异常角标集合覆盖待办 / 健康 / 执行失败；执行日志仍保留报警语义', () => {
+    expect(exceptionNavBadges.has('ops-hub')).toBe(true);
+    expect(exceptionNavBadges.has('health-center')).toBe(true);
+    expect(exceptionNavBadges.has('execution-logs')).toBe(true);
     expect(alarmNavBadges.has('execution-logs')).toBe(true);
   });
 });

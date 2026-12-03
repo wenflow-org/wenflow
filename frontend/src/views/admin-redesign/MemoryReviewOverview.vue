@@ -256,7 +256,7 @@
                 <span v-else class="mr__none">0</span>
               </td>
               <td :title="row.lastReviewedAt ? fullTime(row.lastReviewedAt) : undefined" v-if="!mrHiddenCols.has('last')">
-                <span v-if="row.lastReviewedAt" class="mk-cell-sub">{{ relTime(row.lastReviewedAt) }}</span>
+                <span v-if="row.lastReviewedAt" class="mk-cell-sub mk-cell-value">{{ relTime(row.lastReviewedAt) }}</span>
                 <span v-else class="mr__none">未复习</span>
               </td>
               <td>
@@ -835,9 +835,9 @@ onMounted(async () => {
 
 /* 需关注：薄弱徽章 + 待确认入口（后者可点直达「记忆调度」）；无事项出一行「无」，不留空列 */
 .mr__focus { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.mr__none { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
+.mr__none { color: var(--mk-faint); font-size: var(--mk-admin-fs-body); }
 /* 行内数字按钮：读数是可点的入口，样式仍按数字（tabular-nums），只借 .mk-link 的交互语义 */
-.mr__act { padding: 0; font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; }
+.mr__act { padding: 0; font-size: var(--mk-admin-fs-body); font-variant-numeric: tabular-nums; }
 /* 待确认徽章按钮：借 .mk-badge--warn 的底/边/色（字号字重由它给），只补原生 button 缺的指针；
    font-family / color 已由 main.css 的 button 归一承接，不再重复写 font:inherit（会把徽章字号盖掉） */
 .mr__act-badge { cursor: pointer; }
@@ -858,7 +858,7 @@ onMounted(async () => {
    私有 .mr__strength / .mr__strength-pct / .mr__bar 三件套随之退役——
    与「记忆调度」页的同一字段不再各写一套读法。 */
 /* 未初始化痕迹的角标（2026-11-01 外部评审 P1）：弱色小字，压在痕迹数下面，不与数字抢视线 */
-.mr__traces-sub { display: block; font-size: var(--mk-fs-micro); }
+.mr__traces-sub { display: block; font-size: var(--mk-admin-fs-aux); }
 
 
 /* 窄屏（2026-10-17 实测）：八张 KPI 卡竖排后高于视口，fill 布局把列表卡压成 1px 高，

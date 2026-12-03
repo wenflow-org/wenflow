@@ -425,11 +425,11 @@ describe('D. 详情入口：AuditLogs 带「详情」表头 + 行内按钮；Exe
     window.scrollTo = vi.fn();
   });
 
-  it('AuditLogs：末列表头是可读的「详情」，按钮/行点击都打开右侧抽屉', async () => {
+  it('AuditLogs：末列表头是全站统一的「操作」，按钮/行点击都打开右侧抽屉', async () => {
     const w = await mountAudit();
     await nextTick();
     const headers = w.findAll('thead th').map((th) => th.text().trim());
-    expect(headers.at(-1)).toBe('详情');
+    expect(headers.at(-1)).toBe('操作');
     // 表头不再是 aria-hidden 的空列
     const lastTh = w.findAll('thead th').at(-1)!;
     expect(lastTh.attributes('aria-hidden')).toBeUndefined();

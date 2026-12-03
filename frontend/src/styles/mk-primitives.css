@@ -293,11 +293,19 @@ html[data-theme='dark'] .mk-status__meta-link:hover { background: rgba(91, 141, 
 /* ----- 卡片 -----
    面是平的：0 阴影 + 1px 发丝线。elevation 只有三档——面=平、悬浮条=shadow-sm、
    弹层=shadow-pop。此前卡片边框+阴影叠加，暗色下阴影不可见、亮色靠阴影撑质感，
-   明暗两套皮肤各自生长，是"每页各像各的"的主要来源。 */
+   明暗两套皮肤各自生长，是"每页各像各的"的主要来源。
+
+   材质铁律（2026-12-03 全站收口）：
+   1. 页面主区静态卡片 / KPI 格 / 按钮零投影，只用 1px 细线定边界；
+      仅下拉、弹窗、抽屉等跨层浮窗保留投影。
+   2. 白卡内禁止大面积灰底铺块；分区用 1px 极浅线或白底细线框。
+   3. 浅色底纹只留给状态胶囊与表格 / 菜单 hover。
+   4. 画布与卡片只保留一层反差，不再出现「灰页 → 白卡 → 灰子块」三层套娃。 */
 .mk-card {
   border: 1px solid var(--mk-card-line);
   border-radius: var(--mk-radius-xl);
   background: var(--mk-surface);
+  box-shadow: none;
   /* overflow: clip（而非 hidden）：同样裁圆角溢出，但不产生滚动容器，
      卡内 sticky 表头/操作条才能相对视口吸顶（滚动修复 #1/#9 依赖） */
   overflow: clip;
@@ -483,13 +491,13 @@ details[open] > .mk-section__summary::before { transform: rotate(90deg); }
    时不能被上面的 flex:1 拉伸——否则右组吃满整行、内部搜索/控件退成左对齐（内容贴左，
    与「右组贴右缘」的语义相反）。改为不伸张 + margin-left:auto 顶到右缘。 */
 .mk-card__head > .mk-card__head-right:first-child { flex: 0 0 auto; margin-left: auto; }
-/* 卡题 15px = 原型 .card__title（--fs-emp）。原与正文同为 14px，卡题只靠字重区分，
-   页名 24px 之下直接掉到 14px 落差过陡；15px 是页名与正文之间的那一级。 */
-.mk-card__title { margin: 0; font-size: var(--mk-fs-emphasis); font-weight: 700; }
-.mk-card__meta { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
+/* 卡题 13px / 600（2026-12-03 四档排版）：与表格主行、正文同档，层级靠位置与 600。
+   原 15px / 700 让卡题比行内读数大两档，整页「大大小小」。 */
+.mk-card__title { margin: 0; font-size: var(--mk-admin-fs-body); font-weight: 600; }
+.mk-card__meta { color: var(--mk-faint); font-size: var(--mk-admin-fs-aux); }
 /* 卡内小字注解（图表/排行无数据时的说明行）。
    此前 TokenCost.vue 4 处使用但全局零定义，渲染成无样式裸 <p>（视觉审计 附 A #7）。 */
-.mk-card__note { margin: 0; padding: 8px 2px; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
+.mk-card__note { margin: 0; padding: 8px 2px; color: var(--mk-faint); font-size: var(--mk-admin-fs-aux); }
 .mk-card__head-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; margin-left: auto; }
 /* 2026-11-04 390 宽走查：右组 flex-shrink:0 且自身不折行，控件多的页（Skill 目录的
    归属/窗口/排序/方向）整组宽于卡头，溢出卡右缘后被 .mk-card 的 overflow:clip 裁掉——
@@ -541,12 +549,13 @@ details[open] > .mk-section__summary::before { transform: rotate(90deg); }
      各层级散落的字面量，同一宽度下不同页会出现 10/12/13/14 四种纵衬与 16/19/20 三种横衬。
      现在唯一来源是 main.css 的 :root 列表令牌，2800 档只覆写令牌值。 */
   padding: var(--mk-list-head-py) var(--mk-list-cell-x);
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-aux);
   /* 原型 .tbl thead th：白面（surface）、faint 灰、700、.02em——表头只靠底线分层，
-     不自带底色（原 #fafbfc 近白底 + muted 600 是中间态，2026-10-01 代码审计对齐） */
-  font-weight: 700;
+     不自带底色（原 #fafbfc 近白底 + muted 600 是中间态，2026-10-01 代码审计对齐）。
+     2026-12-03 四档排版：表头回落到 12px / 500 / 深灰，不再比行内读数更黑更粗。 */
+  font-weight: 500;
   letter-spacing: 0.02em;
-  color: var(--mk-faint);
+  color: var(--mk-muted);
   background: var(--mk-table-head-bg);
   border-bottom: 1px solid var(--mk-line);
   white-space: nowrap;
@@ -574,7 +583,7 @@ details[open] > .mk-section__summary::before { transform: rotate(90deg); }
    「复习积压」的 `待复习 ▾` 单独涂黑，与其余四页的浅灰表头不一致）。
    排序状态由右侧蓝色三角表达，不再靠文字变黑。 */
 .mk-table th.mk-th--sortable[aria-sort='ascending'],
-.mk-table th.mk-th--sortable[aria-sort='descending'] { color: var(--mk-faint); }
+.mk-table th.mk-th--sortable[aria-sort='descending'] { color: var(--mk-muted); }
 .mk-th__btn {
   display: inline-flex;
   align-items: center;
@@ -621,11 +630,18 @@ details[open] > .mk-section__summary::before { transform: rotate(90deg); }
   padding: var(--mk-list-row-py) var(--mk-list-cell-x);
   border-bottom: 1px solid var(--mk-table-row-line);
   vertical-align: middle;
+  /* 四档排版：表格主行统一 13px / 400，第一列给 600 作整表唯一锚点。
+     此前 td 不写字号、继承页面正文（14/15px），页面再各自给时间/百分比/空值写
+     micro（12px），同一行就出现 14/13/12/11 四档。 */
+  font-size: var(--mk-admin-fs-body);
+  font-weight: 400;
   /* 等宽数字：数字列即使宽度不一，各位也对齐成一条竖线，扫读时不再左右跳。
      这是表格的默认值（不是可选修饰），原先只有 .mk-num 单元格有，于是
      未包 .mk-num 的数字列（余额/耗时/条数）退出等宽，整列看起来"歪"。 */
   font-variant-numeric: tabular-nums;
 }
+/* 主列锚点：第一列 600，其余列 400（四档排版）。 */
+.mk-table tbody td:first-child { font-weight: 600; }
 .mk-table tr:last-child td { border-bottom: none; }
 .mk-table tbody tr { transition: background 0.12s; }
 /* 行高下限：主行 + 副行（.mk-cell-main + .mk-cell-sub）是多数表的标准形态，
@@ -645,7 +661,7 @@ details[open] > .mk-section__summary::before { transform: rotate(90deg); }
 /* dense 档：字段配置类密集表（12/10 列）——原 sfr__table / frt__table 独立类并入（表统一批次，行高 ≈28px） */
 .mk-table--dense th,
 .mk-table--dense td { padding: var(--mk-list-dense-py) var(--mk-list-dense-x); }
-.mk-table--dense td { font-size: var(--mk-fs-micro); }
+.mk-table--dense td { font-size: var(--mk-admin-fs-body); }
 
 /* 单元格不换行档（原型 .tbl td nowrap）：自动布局下整表按内容自然分宽、单行呈现。
    2026-10-05 CM6：GoalConversations / LearnerCenter / TeachingSessions / OpsAchievements / Users
@@ -700,7 +716,7 @@ details[open] > .mk-section__summary::before { transform: rotate(90deg); }
   background: transparent;
   color: var(--mk-muted);
   font: inherit;
-  font-size: var(--mk-fs-body);
+  font-size: var(--mk-admin-fs-body);
   font-weight: 600;
   text-align: left;
   cursor: pointer;
@@ -826,7 +842,10 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
 /* 通知 / 公告标题：管理表、用户端横幅、通知中心统一单行省略。
    完整标题仍在 DOM 文本里（读屏可读），调用方再挂 title 供鼠标悬停查看。 */
 .notice-title { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mk-cell-sub { color: var(--mk-faint); font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-cell-sub { color: var(--mk-faint); font-size: var(--mk-admin-fs-aux); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 表格主行单值（时间 / 相对时间 / 百分比 / 条数）：13px 正文档。
+   与 .mk-cell-sub（第二行副文 12px）分开，避免「时间 12px、旁边姓名 13px」的同排落差。 */
+.mk-cell-value { color: var(--mk-muted); font-size: var(--mk-admin-fs-body); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* 副行 = 次级标识（邮箱 / 短 id）+ 行内备注（如「测试」）。
    备注放副行而不放姓名行：窄身份列里它会吃掉 50px 姓名宽度（2026-10-24 用户走查
    「几个页面的 pill 都把字体压住了」的修法）。 */
@@ -836,7 +855,7 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
 /* 数字列：不换行、右对齐、不被挤压（固定列宽规范）。
    字体跟页面正文走——数字对齐由 tabular-nums 保证，不需要第二套等宽字体；
    等宽只留给 id / 代码 / HTTP 方法这类机器串（2026-10-23 用户走查「整那么多不一样字体」）。 */
-.mk-num { font-size: var(--mk-fs-body); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; min-width: 48px; }
+.mk-num { font-size: var(--mk-admin-fs-body); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; min-width: 48px; }
 /* 数字列表头必须显式右对齐：.mk-table th 的 text-align:left（特异性 0,1,1）压过 .mk-num（0,1,0），
    否则表头靠左、数字靠右各站一边——全站所有 <th class="mk-num"> 都受影响。 */
 .mk-table th.mk-num { text-align: right; }
@@ -857,9 +876,13 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
   text-align: right;
   /* 数值列统一 400 + tabular-nums（2026-12-02 用户走查）：原 700 让「记忆强度 95%」
      比相邻的待复习/痕迹更黑；颜色与「学习路径」等表内百分比同档（次级灰），
-     条子承担强弱表达，数值不再靠加粗/变黑抢视线。 */
+     条子承担强弱表达，数值不再靠加粗/变黑抢视线。
+     2026-12-03 再收：`<em>` 的斜体撤掉，字号从 12 抬到 13，颜色用中性深灰
+     （--mk-ink-soft），与「记忆痕迹」等主行读数同一档。 */
+  font-size: var(--mk-admin-fs-body);
+  font-style: normal;
   font-weight: 400;
-  color: var(--mk-muted);
+  color: var(--mk-ink-soft);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -878,10 +901,14 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
   color: var(--mk-faint);
   font-weight: 400;
   font-style: normal;
+  font-size: var(--mk-admin-fs-body);
   font-variant-numeric: tabular-nums;
 }
-/* 表格里可能落在 <b> / .ul-ps b 内：提高一级特异性，保证空值永远是常态字重 */
+/* 表格里可能落在 <b> / .ul-ps b 内：提高一级特异性，保证空值永远是常态字重。
+   选择器落到 td 内，压过 `tbody td:first-child` 的 600（空值不参与主列加粗）。 */
 .mk-table .mk-na { font-weight: 400; }
+.mk-table td .mk-na { font-weight: 400; }
+.mk-table tbody td:first-child .mk-na { font-weight: 400; }
 /* 操作列：全站同一列宽 / 右对齐 / 控件间距（2026-10-27 用户「操作列各自为战」）。
    页面不再各写 gc-/oc-/lc-/mr-c-act 宽度。 */
 .mk-c-act { width: 140px; }
@@ -951,7 +978,7 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
   padding: 2px 8px;
   border-radius: var(--mk-radius-xs);
   border: 1px solid transparent;
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-aux);
   font-weight: 600;
   line-height: 1.4;
   white-space: nowrap;
@@ -972,8 +999,8 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
   font-weight: 500;
 }
 .mk-badge--info { background: var(--mk-badge-info-bg); color: var(--mk-badge-info-fg, var(--mk-blue)); }
-/* 紧凑变体：行内小标签（10.5px / 1px 8px），替代各页面散落的 gc-tag/ts-tag/ul-tag */
-.mk-badge--sm { font-size: var(--mk-fs-micro); padding: 1px 8px; letter-spacing: 0.03em; }
+/* 紧凑变体：行内小标签（12px / 1px 8px），替代各页面散落的 gc-tag/ts-tag/ul-tag */
+.mk-badge--sm { font-size: var(--mk-admin-fs-aux); padding: 1px 8px; letter-spacing: 0.03em; }
 /* 测试/审计账号备注：中性 slate（2026-10-24 语义统一——「测试只是备注」不是告警，
    原先 amber 与「需关注」同色，列表里整列像在报错；与虚拟学习者的虚线灰用实线边框区分） */
 .mk-badge--test { background: var(--mk-surface-3); color: var(--mk-muted); border: 1px solid var(--mk-line); }
@@ -990,6 +1017,13 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
    统一收进原语：凡「默认 / 当前 / 推荐」这类「被选中」语义，一律用 --default，
    不再允许各页自造同义 class。 */
 .mk-badge--default { background: var(--mk-blue-fill, #2f6ae0); color: var(--mk-on-fill); }
+/* 静音版「默认」（2026-12-03 模型与接入页收口）：同义语义，但不抢主操作。
+   只换底色/前景，形状与 .mk-badge 一致；用在模型清单这类一行多枚状态徽章的密集表里。 */
+.mk-badge--default-soft {
+  background: var(--mk-blue-bg);
+  border-color: color-mix(in srgb, var(--mk-blue) 24%, transparent);
+  color: var(--mk-blue-text);
+}
 
 /* ----- 可选卡片（2026-11-09 设计语言收敛）-----
    全站「点一下选中这张卡」的统一语法：默认描边 = 卡线；选中 = 蓝描边 + 淡蓝底。
@@ -1086,7 +1120,7 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
 }
 .mk-filter__input,
 .mk-filter__select {
-  /* 上下内衬 5px（原 7px）：32 - 2×(5+1) = 20 ≥ 14px 字号 × 1.4 行高（19.6）。
+  /* 上下内衬 5px（原 7px）：32 - 2×(5+1) = 20 ≥ 12px 字号 × 1.4 行高（16.8）。
      7px 时内容盒只剩 16px，比行盒矮 3.6px，Chrome 对 select 的原生文本渲染会
      裁掉字形下缘——2026-10-22 用户截图「筛选里面的字体显示不全」即此。 */
   padding: 5px 11px;
@@ -1095,7 +1129,7 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
   background: var(--mk-surface);
   color: var(--mk-ink);
   font: inherit;
-  font-size: var(--mk-fs-body);
+  font-size: var(--mk-admin-fs-aux);
   outline: none;
   height: 32px;
   box-sizing: border-box;
@@ -1110,8 +1144,12 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
   width: auto;
   padding-right: 1.75em;
 }
+/* 输入族焦点只留「蓝边 + 3px ring」一圈：全局 `:root :focus-visible` 的 2px outline
+   特异度 (0,2,0) 压过输入类基础的 outline:none，键盘/点击聚焦时会在蓝边外再画一道
+   2px 蓝圈（中间留缝）——2026-12-03 用户走查搜索框「这么粗一圈」即此。
+   在 :focus 同档关掉 outline（本源规则位于全局规则之后，同特异度后者生效）。 */
 .mk-filter__input:focus,
-.mk-filter__select:focus { border-color: var(--mk-blue); box-shadow: var(--mk-focus-ring); }
+.mk-filter__select:focus { outline: none; border-color: var(--mk-blue); box-shadow: var(--mk-focus-ring); }
 /* 180px 下限只服务「筛选工具条」语境：.mk-filter（全站列表页筛选行）与
    .log-advpanel（执行日志高级面板）。此前为全局规则，会泄漏到表单输入框：
    撑破 ApiConfig 两列/三列栅格（服务地址挤掉 API Key）、并压过 VL RPM 的内联
@@ -1165,7 +1203,7 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
   padding: 0 12px;
   border-radius: var(--mk-radius-md);
   font: inherit;
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-aux);
   font-weight: 600;
   color: var(--mk-muted);
   cursor: pointer;
@@ -1205,7 +1243,7 @@ html[data-theme='dark'] .mk-pill--active {
   border-radius: var(--mk-radius-xs);
   background: var(--mk-surface-3);
   color: var(--mk-muted);
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-aux);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -1250,7 +1288,7 @@ html[data-theme='dark'] .mk-pill__count { background: var(--mk-surface-3); }
 /* 可见文本层：宽度只由当前值决定，超长值 ellipsis + title 全值。
    右内衬 16px 给 ▾ 让位。 */
 .mk-pillselect__txt {
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-aux);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--mk-ink);
@@ -1344,7 +1382,7 @@ html[data-theme='dark'] .mk-card__note { color: var(--mk-muted); }
   color: var(--mk-blue-text);
   font: inherit;
   font-weight: 700;
-  font-size: var(--mk-fs-body);
+  font-size: var(--mk-admin-fs-body);
   cursor: pointer;
   padding: 4px 8px;
   border-radius: var(--mk-radius-sm);
@@ -1381,7 +1419,7 @@ html[data-theme='dark'] .mk-link,
    判词带色并加粗（通过绿 / 失败红），时延与维度这类附加读数退到弱色，
    免得整行同色同重、全都在喊。它自带一行：与 id 行同一左缘，不占动作列
    （2026-11-05 用户「调用通过确实还是换行好看一些」）。 */
-.mk-rowres { display: inline-flex; align-items: baseline; gap: 5px; font-size: var(--mk-fs-micro); white-space: nowrap; }
+.mk-rowres { display: inline-flex; align-items: baseline; gap: 5px; font-size: var(--mk-admin-fs-aux); white-space: nowrap; }
 .mk-rowres__verdict { color: var(--mk-green); font-weight: 600; }
 .mk-rowres--bad .mk-rowres__verdict { color: var(--mk-red); }
 .mk-rowres__meta { color: var(--mk-muted); }
@@ -1518,14 +1556,14 @@ html[data-theme='dark'] .mk-link,
   padding: 14px 16px;
   margin: 0;
   color: var(--mk-faint);
-  font-size: var(--mk-fs-body);
+  font-size: var(--mk-admin-fs-body);
   text-align: left;
 }
-.mk-empty strong { color: var(--mk-ink); font-size: 16px; font-weight: 800; }
+.mk-empty strong { color: var(--mk-ink); font-size: var(--mk-admin-fs-body); font-weight: 600; }
 /* 说明行：排除图标盘（它也是 <span>，纯元素选择器会连图标一起改字号/颜色） */
 .mk-empty > span:not(.mk-empty__icon) {
   max-width: 40ch;
-  font-size: var(--mk-fs-body);
+  font-size: var(--mk-admin-fs-body);
   line-height: 1.6;
   color: var(--mk-muted);
   /* 中文断行均衡：40ch 按 0 宽算，中文实际一行只放得下 23 个字，
@@ -1798,9 +1836,11 @@ html[data-theme='dark'] .mk-link,
   outline: none;
   transition: border-color var(--mk-dur-fast) var(--mk-ease-out), box-shadow var(--mk-dur-fast) var(--mk-ease-out);
 }
+/* 与 .mk-filter__input 同一口径：蓝边 + ring 是唯一一圈，focus 时关掉全局 outline
+   （否则键盘聚焦叠出「描边 + 光圈」两道，2026-12-03 输入族统一）。 */
 .mk-field__input:focus,
 .mk-field__select:focus,
-.mk-field__textarea:focus { border-color: var(--mk-blue, #2f6ae0); box-shadow: var(--mk-focus-ring); }
+.mk-field__textarea:focus { outline: none; border-color: var(--mk-blue, #2f6ae0); box-shadow: var(--mk-focus-ring); }
 .mk-field__textarea { min-height: 96px; resize: vertical; line-height: 1.6; }
 .mk-field--error .mk-field__input,
 .mk-field--error .mk-field__textarea,
@@ -1823,7 +1863,7 @@ html[data-theme='dark'] .mk-link,
   box-sizing: border-box;
   transition: border-color var(--mk-dur-fast) var(--mk-ease-out), box-shadow var(--mk-dur-fast) var(--mk-ease-out);
 }
-.mk-input:focus { border-color: var(--mk-blue, #2f6ae0); box-shadow: var(--mk-focus-ring); }
+.mk-input:focus { outline: none; border-color: var(--mk-blue, #2f6ae0); box-shadow: var(--mk-focus-ring); }
 .mk-input:disabled { background: var(--mk-input-disabled-bg); color: var(--mk-faint, #5f6f8c); cursor: not-allowed; }
 /* 字段输入禁用态与 .mk-input:disabled 同基调（原只给了暗色值，亮色下无底色） */
 /* 禁用态必须一眼可辨（2026-10-31 四轮评审 P0-3）：底色暗一档 + 字淡 + 光标 not-allowed，
@@ -2142,6 +2182,7 @@ textarea.mk-input { line-height: 1.6; resize: vertical; }
    新代码应优先引用 --mk-* token，此段只兜底存量硬编码。 */
 html[data-theme='dark'] {
   .mk-badge--self { background: rgba(91, 141, 239, 0.22); }
+  /* 「当前」徽章压 22% 蓝 tint：沿用 accent-deep 已提到 #9db8f5（5.2:1），不再单独覆写前景 */
   .mk-empty__action {
     /* 暗色对比度（2026-10-06 审核）：原为透明底 + --mk-blue 文字压 16% 蓝 wash = 3.96:1
        （小字 AA 要求 4.5:1），实心蓝底 + 白字实算 4.93:1。 */

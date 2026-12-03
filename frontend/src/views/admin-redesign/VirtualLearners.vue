@@ -78,7 +78,7 @@
         <MkKpi
           label="系统失败率（全部会话）"
           :value="statsKpiValue(failureKpiText)"
-          :tone="statsState === 'error' ? 'bad' : runStats.totalSessions > 0 ? failureRateTone(runStats.systemFailureRate, runStats.failed) : 'muted'"
+          :tone="statsState === 'error' ? 'bad' : failureKpiTone"
           :hint="statsState === 'error' ? STATS_UNAVAILABLE_HINT : statsState === 'loading' ? '统计加载中…' : ''"
           :title="statsState === 'error' ? STATS_RETRY_TITLE : failureTitle"
           :clickable="statsState === 'error'"
@@ -301,7 +301,7 @@
               </template>
               <span v-else class="mk-na">—</span>
             </td>
-            <td v-if="!isNarrow && !isCompact && !hiddenCols.has('created')"><span class="mk-cell-sub" :title="s.createdAt ? `创建于 ${fmtDateTime(s.createdAt)}` : undefined">{{ s.created }}</span></td>
+            <td v-if="!isNarrow && !isCompact && !hiddenCols.has('created')"><span class="mk-cell-sub mk-cell-value" :title="s.createdAt ? `创建于 ${fmtDateTime(s.createdAt)}` : undefined">{{ s.created }}</span></td>
             <td>
               <div class="mk-actions">
                 <!-- 行内只留「这个状态下的下一步」：运行中→暂停、已暂停/停滞→继续、已停止→运行。
@@ -1070,6 +1070,13 @@ const completionPct = computed(() => {
    数字位里比破折号更抢眼，已统一改为「—」。 */
 const completionKpiText = computed(() => (runStats.value.totalSessions > 0 ? statsKpiPct(completionPct.value) : '—'))
 const failureKpiText = computed(() => (runStats.value.totalSessions > 0 ? statsKpiPct(runStats.value.systemFailureRate) : '—'))
+/* 2026-12-03 用户走查：系统失败率 0% 不能再染绿——「0 失败」不是健康度达标，
+   只是没有异常；绿只留给明确的正向完成信号。零失败回到中性墨色（MkKpi 默认 tone）。 */
+const failureKpiTone = computed(() => {
+  if (runStats.value.totalSessions <= 0) return 'muted'
+  if (Number(runStats.value.systemFailureRate) === 0 && Number(runStats.value.failed) === 0) return ''
+  return failureRateTone(runStats.value.systemFailureRate, runStats.value.failed)
+})
 
 /* ===== P1#19 运行统计三态（2026-10-02 人类可读性）：
      live.ts 导出 liveVirtualStatsLoading/liveVirtualStatsError（stats 拉取失败不再被静默吞掉），
@@ -1257,7 +1264,7 @@ function onBatchReclaim(ids: string[]) {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: var(--mk-fs-body);
+  font-size: var(--mk-admin-fs-body);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1287,7 +1294,7 @@ function onBatchReclaim(ids: string[]) {
   margin-left: 6px;
   padding: 1px 7px;
   border-radius: var(--mk-radius-xs);
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-aux);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1.6;

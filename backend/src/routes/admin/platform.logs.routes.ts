@@ -241,7 +241,10 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
           break;
         }
         case 'week': {
-          const weekAgo = new Date(today.getTime() - 7 * 86400000);
+          /* 2026-12-03 口径对齐：近 7 天 = 今天 + 前 6 个本地日（7 个日桶）。
+             原 −7 天实际含 8 个日桶，与成本分析 / 侧栏同名的「近 7 天」对不上账；
+             失败口径统一为 success=false（含超时），与成本 summary、执行日志列表同判据。 */
+          const weekAgo = new Date(today.getTime() - 6 * 86400000);
           where.calledAt = { gte: weekAgo };
           break;
         }

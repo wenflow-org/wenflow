@@ -108,7 +108,7 @@
             :options="statusSelectOptions"
             :active="!!statusFilter"
           />
-          <MkPillSelect
+          <AdminFilterSelect
             v-model="wrapFilter"
             label="总结"
             aria-label="按总结筛选"
@@ -323,7 +323,7 @@
                 >{{ r.attention === 'high' ? '高' : r.attention === 'medium' ? '中' : '低' }}</span>
               </td>
               <td v-if="!isTableCompact && !tsHiddenCols.has('start')">
-                <span v-if="r.startAt" class="mk-cell-sub" :title="startAbsTitle(r)">{{ r.startAt }}</span>
+                <span v-if="r.startAt" class="mk-cell-sub mk-cell-value" :title="startAbsTitle(r)">{{ r.startAt }}</span>
                 <span v-else class="mk-na">—</span>
               </td>
               <!-- 操作列（课堂 / 操作为 MkCols 固定列）：主操作「详情」与行点击进同一个只读座舱。
@@ -407,6 +407,7 @@ import MockSkeletonTable from './SkeletonTable.vue'
 import Pagination from './Pagination.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
+import AdminFilterSelect from '@/components/mk/AdminFilterSelect.vue'
 import { useTableSort } from './useTableSort'
 import MkCols from '@/components/mk/MkCols.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
@@ -806,15 +807,52 @@ const statusSelectOptions = computed(() => {
 /* 空值项一律写「全部」（2026-11-09 走查）：此前是「全部总结 / 全部课型 / 全部时间」，
    而触发器本身已经带维度前缀（「总结 全部总结」），读出来是结巴；三个下拉的「不筛选」
    语义也本该同名——同一枚控件（MkPillSelect）里只有「状态」写的是「全部」。 */
-/* 总结筛选（2026-11-11 困惑测试 #27）：原先只有三档异常，想筛「有总结的正常课」无路可走；
-   页内分类本来就是两档结论「有总结 / 缺总结」，下拉补上正向档。两档异常术语给行内释义。 */
-const wrapSelectOptions = [
-  { value: '', label: '全部' },
-  { value: 'complete', label: '有总结', hint: '会话结束后成功生成了总结' },
-  { value: 'degraded', label: '降级总结', hint: '生成走了兜底来源，内容不完整' },
-  { value: 'eval-failed', label: '评估失败', hint: '总结有产出，但评估模型调用失败或回退' },
-  { value: 'missing', label: '缺总结', hint: '已结束的会话没有生成总结' },
-]
+/* 总结筛选（2026-12-03）：四档异常/正向用统一 AdminFilterSelect：
+   有总结绿点、降级琥珀点、评估失败/缺总结红点；计数取「除总结维以外」的当前结果，
+   选中一档后其它档仍可读。副文案压到 10 字左右并去开发黑话。 */
+const WRAP_FILTER_KEYS = ['complete', 'degraded', 'eval-failed', 'missing'] as const
+const wrapCountBase = computed(() => filterTeachingRows(rows.value, { includeWrap: false }))
+const wrapOptionCounts = computed<Record<string, number>>(() => {
+  const out: Record<string, number> = {}
+  for (const key of WRAP_FILTER_KEYS) out[key] = 0
+  for (const row of wrapCountBase.value) {
+    for (const key of WRAP_FILTER_KEYS) {
+      if (matchesWrapFilter(row, key)) out[key] += 1
+    }
+  }
+  return out
+})
+const wrapSelectOptions = computed(() => {
+  const showCounts = rows.value.length > 0
+  const count = (n: number) => (showCounts ? n : undefined)
+  const counts = wrapOptionCounts.value
+  return [
+    { value: '', label: '全部', count: count(wrapCountBase.value.length) },
+    { value: 'complete', label: '有总结', count: count(counts.complete), tone: 'ok' as const, dividerBefore: true },
+    {
+      value: 'degraded',
+      label: '降级总结',
+      hint: '保底生成，内容不完整',
+      count: count(counts.degraded),
+      tone: 'warn' as const,
+      dividerBefore: true,
+    },
+    {
+      value: 'eval-failed',
+      label: '评估失败',
+      hint: '总结已出，评估调用失败',
+      count: count(counts['eval-failed']),
+      tone: 'bad' as const,
+    },
+    {
+      value: 'missing',
+      label: '缺总结',
+      hint: '会话结束但未产出总结',
+      count: count(counts.missing),
+      tone: 'bad' as const,
+    },
+  ]
+})
 const modeSelectOptions = [
   { value: '', label: '全部' },
   { value: 'tutor', label: '正课' },
@@ -865,8 +903,8 @@ const {
   storageKey: 'wf_teaching_sessions_sort'
 })
 
-const filtered = computed(() => {
-  let list = rows.value
+function filterTeachingRows(source: Row[], opts: { includeWrap?: boolean } = {}): Row[] {
+  let list = source
   if (pill.value === 'active') list = list.filter((r) => r.status === 'active')
   if (pill.value === 'attention') list = list.filter((r) => r.attention !== 'low')
   if (pill.value === 'missing') list = list.filter(isMissingWrapup)
@@ -875,7 +913,7 @@ const filtered = computed(() => {
   } else if (statusFilter.value) {
     list = list.filter((r) => r.status === statusFilter.value)
   }
-  if (wrapFilter.value) {
+  if (opts.includeWrap !== false && wrapFilter.value) {
     list = list.filter((r) => matchesWrapFilter(r, wrapFilter.value))
   }
   if (modeFilter.value) {
@@ -893,8 +931,10 @@ const filtered = computed(() => {
   }
   const q = keyword.value.trim().toLowerCase()
   if (q) list = list.filter((r) => `${r.topic} ${r.userName} ${r.email} ${r.id}`.toLowerCase().includes(q))
-  return sortTsRows(list)
-})
+  return list
+}
+
+const filtered = computed(() => sortTsRows(filterTeachingRows(rows.value)))
 
 /** 状态下拉与「异常」KPI 卡共用：再点同一档 = 取消（与 KPI 卡的按下态同一语法） */
 function toggleStatusFilter(value: string) {
@@ -1182,7 +1222,7 @@ defineExpose({ refreshNow })
 .ts-summary { cursor: help; }
 /* 行首关注度色条已撤（2026-10-03 用户拍板：与「关注」列同源冗余、语义不可发现）；
    关注度由「关注」列（高/中/低 色字 + title）单源承载 *//* 关注度列：小色点 + 文字（从徽章降级，不占徽章位） */
-.ts-att { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-faint); white-space: nowrap; }.ts-att--high { color: var(--mk-red); }.ts-att--medium { color: var(--mk-amber); }.ts-att--low { color: var(--mk-faint); }
+.ts-att { font-size: var(--mk-admin-fs-body); font-weight: 600; color: var(--mk-faint); white-space: nowrap; }.ts-att--high { color: var(--mk-red); }.ts-att--medium { color: var(--mk-amber); }.ts-att--low { color: var(--mk-faint); }
 /* 固定列宽（2026-10-22 用户「翻页不同页码时候，列宽怎么还在变呢」）：auto 布局下
    课堂/用户两列按当页最长内容分宽（课堂 135→340px、用户 169→256px），翻页整表跳动。
    fixed 档下按表头宽度定死，余量按各列宽度权重摊开；隐藏列（显隐集 / 窄档 unavailable）
@@ -1258,7 +1298,7 @@ defineExpose({ refreshNow })
 /* 产物格：有总结 / 缺总结两档都用徽章，在固定列宽内换行；建议处置并入 title，不再占行内位置。 */
 .ts-out { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }/* 加载失败错误条：形态回归共享 .mk-alert--row（红底/字号/按钮形态），页私有只留外边距 */
 .ts-error { margin: 0 16px 10px; }
-.ts-stale-note { margin: 0 16px 6px; color: var(--mk-muted); font-size: var(--mk-fs-micro); }/* 状态分布卡已退役改 buckets 构成带（2026-10-04；原语 MkBuckets 已随无引用下线）。
+.ts-stale-note { margin: 0 16px 6px; color: var(--mk-muted); font-size: var(--mk-admin-fs-aux); }/* 状态分布卡已退役改 buckets 构成带（2026-10-04；原语 MkBuckets 已随无引用下线）。
    4K：抽屉加宽 + 字号跟随壳层放大（置于基础样式之后确保覆盖） */
 @media (min-width: 2000px) {
 }/* 3600+（zoom 1.3 档）：抽屉在 2800 基础上再放大一档 */

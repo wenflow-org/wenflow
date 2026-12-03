@@ -15,6 +15,8 @@ import { resolveTheme, materialForPalette, type FigurePalette, type FigureTheme 
 /* 当前主题：渲染入口设置、结束后复位。渲染全程同步（组件 computed 内调用），不存在交叉执行。 */
 let T: FigureTheme = resolveTheme('indigo');
 let MAT: RenderOptions['material'] = 'none';
+/** 当前渲染是否为暗色课堂：决定画布底色与文字描边色（SVG 内联样式，CSS 令牌进不去）。 */
+let DARK = false;
 let uid = 0;
 
 export interface RenderedFigure {
@@ -39,6 +41,8 @@ export interface RenderOptions {
    * （旧调用方与测试的快照宽度不变）。
    */
   targetWidth?: number;
+  /** 暗色课堂：画布/卡片换深灰底，SVG 文字描边与底色同色（2026-12-03 白板暗色适配） */
+  dark?: boolean;
 }
 
 /**
@@ -139,9 +143,12 @@ function shadowDef(id: string): string {
  * 作用域用 `.tfx`，同一页多张图不互相染样式；font-family 只作用于本图。
  */
 function wrap(body: string, w: number, h: number, material: RenderOptions['material'] = MAT): string {
-  const base = material === 'paper' ? '#fdfaf4' : '#ffffff';
+  const base = DARK ? '#161b22' : material === 'paper' ? '#fdfaf4' : '#ffffff';
   let materialLayer = '';
-  if (material === 'paper') {
+  if (DARK) {
+    // 暗色下不再叠纸纹/网格：深灰面板本身就是材质，纹理只会让板书发脏
+    materialLayer = `<rect x="0" y="0" width="${w}" height="${h}" fill="${base}"/>`;
+  } else if (material === 'paper') {
     // 纸纹：极低透明度的分形噪声 + 边缘轻微暖晕；只影响观感，不影响对比度（文字仍在 7:1 以上）
     materialLayer = `<defs>
   <filter id="tfx-grain"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="11"/><feColorMatrix type="saturate" values="0"/></filter>
@@ -165,7 +172,7 @@ function wrap(body: string, w: number, h: number, material: RenderOptions['mater
     material !== 'none' ? `data-material="${material}"` : ''
   }>
 <style>
-  .tfx text{font-family:"PingFang SC","Microsoft YaHei","Segoe UI",system-ui,sans-serif;fill:${T.ink};paint-order:stroke;stroke:#ffffff;stroke-width:3px;stroke-linejoin:round}
+  .tfx text{font-family:"PingFang SC","Microsoft YaHei","Segoe UI",system-ui,sans-serif;fill:${T.ink};paint-order:stroke;stroke:${DARK ? '#161b22' : '#ffffff'};stroke-width:3px;stroke-linejoin:round}
   .tfx .t-hero{font-size:${T.fontHero}px;font-weight:700;letter-spacing:-0.2px}
   .tfx .t-title{font-size:${T.fontTitle}px;font-weight:650}
   .tfx .t-key{font-size:${T.fontKey}px;font-weight:650}
@@ -3383,7 +3390,9 @@ export function renderSpecFigure(
   if (!spec || typeof spec !== 'object') return null;
   const previous = T;
   const previousMat = MAT;
-  T = resolveTheme(options.palette);
+  const previousDark = DARK;
+  DARK = !!options.dark;
+  T = resolveTheme(options.palette, undefined, DARK);
   MAT = options.material ?? materialForPalette(options.palette);
   uid = 0;
   try {
@@ -3433,5 +3442,6 @@ export function renderSpecFigure(
   } finally {
     T = previous;
     MAT = previousMat;
+    DARK = previousDark;
   }
 }

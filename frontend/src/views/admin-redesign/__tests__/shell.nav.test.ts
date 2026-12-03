@@ -18,7 +18,9 @@ vi.mock('../live', () => ({
   loadLiveData: vi.fn(async () => undefined),
   liveLoading: ref(false),
   liveNavBadges: ref<Record<string, string>>({}),
-  alarmNavBadges: new Set<string>([])
+  liveNavDots: ref<Record<string, string>>({}),
+  alarmNavBadges: new Set<string>(['execution-logs']),
+  exceptionNavBadges: new Set<string>(['ops-hub', 'health-center', 'execution-logs'])
 }));
 
 function mountShell(props: { current: string; crumb?: string; release?: boolean } = { current: 'overview' }) {
@@ -36,12 +38,14 @@ describe('Shell 导航', () => {
     }
   });
 
-  it('导航分组齐全且顺序稳定（总览为置顶入口，不进分组）', () => {
+  it('导航分组齐全且顺序稳定（总览/运营中心为置顶入口，不进分组）', () => {
     const wrapper = mountShell();
     // 分组标题自 2026-09-27 起降级为纯文字标签（.mshell__caption），不再是可折叠按钮
-    // 2026-10-27：账号与接入组撤销，组内页面并入运营
+    // 2026-12-03：按日常使用频率重排；运营中心置顶、插件并入系统设置
     const groups = wrapper.findAll('.mshell__caption').map((n) => n.text());
-    expect(groups).toEqual(['运营', '学习', '仿真', 'Skill', '观测与排查']);
+    expect(groups).toEqual(['学习业务', '仿真评测', '引擎编排', '观测排查', '系统与安全']);
+    // 分组标题恒为沉默灰：当前页所在组也不加 active 类（2026-12-03）
+    expect(wrapper.findAll('.mshell__caption--active')).toHaveLength(0);
   });
 
   it('置顶入口（pinned）渲染在分组上方且无组标题', () => {
@@ -72,12 +76,13 @@ describe('Shell 导航', () => {
     expect(wrapper.emitted('navigate')?.[0]).toEqual(['skills']);
   });
 
-  it('页面搜索匹配检索词（keywords）：搜「密钥」命中插件与系统设置', async () => {
+  it('页面搜索匹配检索词（keywords）：搜「密钥」「插件」都命中系统设置', async () => {
     const wrapper = mountShell();
-    await wrapper.find('.mshell__search-input').setValue('密钥');
-    const hits = wrapper.findAll('.mshell__search-hit-label').map((n) => n.text());
-    expect(hits).toContain('插件');
-    expect(hits).toContain('系统设置');
+    for (const q of ['密钥', '插件']) {
+      await wrapper.find('.mshell__search-input').setValue(q);
+      const hits = wrapper.findAll('.mshell__search-hit-label').map((n) => n.text());
+      expect(hits, `搜「${q}」`).toContain('系统设置');
+    }
   });
 
   it('执行日志角标点进带落地筛选（角标口径=近 7 天失败，落地页默认是今天）', async () => {
@@ -91,6 +96,34 @@ describe('Shell 导航', () => {
     await badge.trigger('click');
     expect(wrapper.emitted('navigate')?.[0]).toEqual(['execution-logs', { range: 'week', status: 'err' }]);
     badges.value = {};
+  });
+
+  it('健康异常 / 运营待办使用浅红角标，自定义 title 不再复读执行日志文案', async () => {
+    const { liveNavBadges } = await import('../live');
+    const badges = liveNavBadges as unknown as { value: Record<string, string> };
+    badges.value = { 'health-center': '6', 'ops-hub': '2' };
+    const wrapper = mountShell({ current: 'overview' });
+    const alerts = wrapper.findAll('.mshell__item-badge--alarm');
+    expect(alerts).toHaveLength(2);
+    expect(alerts.map((n) => n.text()).sort()).toEqual(['2', '6']);
+    const health = alerts.find((n) => n.text() === '6')!;
+    expect(health.attributes('title')).toContain('健康检查异常 6 项');
+    expect(health.attributes('title')).not.toContain('执行失败');
+    badges.value = {};
+  });
+
+  it('虚拟学习者有运行中会话时只亮绿点，不显示总数；点绿点筛「进行中」', async () => {
+    const { liveNavDots } = await import('../live');
+    const dots = liveNavDots as unknown as { value: Record<string, string> };
+    dots.value = { 'virtual-learners': '3' };
+    const wrapper = mountShell({ current: 'overview' });
+    const dot = wrapper.find('.mshell__item-dot');
+    expect(dot.exists()).toBe(true);
+    expect(dot.attributes('title')).toBe('3 个仿真会话进行中');
+    expect(wrapper.find('.mshell__item-badge').exists()).toBe(false);
+    await dot.trigger('click');
+    expect(wrapper.emitted('navigate')?.[0]).toEqual(['virtual-learners', { pill: 'running' }]);
+    dots.value = {};
   });
 
   it('release 模式下展示账户区（userchip + 退出菜单）', async () => {

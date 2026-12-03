@@ -187,9 +187,31 @@ export function paletteOfSubject(subject?: string | null): FigurePalette {
   return 'indigo';
 }
 
-export function resolveTheme(palette: FigurePalette | undefined, id?: string): FigureTheme {
+/**
+ * 暗色课堂的主题覆盖（2026-12-03）：SVG 颜色是渲染时写死的，不能靠 CSS 翻转；
+ * 暗色下给整套「墨色 / 描边 / 画布 / 软底」换一档中灰，保留原有色相（蓝/琥珀/绿），
+ * 让白板与座舱深色底同一材质，而不是一块高亮白纸。
+ */
+const DARK_OVERRIDES: Omit<FigureTheme, keyof typeof BASE | 'id'> = {
+  ink: '#e7e9ec',
+  muted: '#a7aeb8',
+  faint: '#7e8793',
+  line: '#343a42',
+  lineStrong: '#4b545f',
+  surface: '#161b22',
+  soft: '#1d232b',
+  accent: '#7aa2f7',
+  accentSoft: 'rgba(122, 162, 247, 0.16)',
+  accentInk: '#a8c2ff',
+  warn: '#e3b341',
+  warnSoft: 'rgba(227, 179, 65, 0.16)',
+  ok: '#56c596',
+  okSoft: 'rgba(86, 197, 150, 0.16)',
+};
+
+export function resolveTheme(palette: FigurePalette | undefined, id?: string, dark = false): FigureTheme {
   const key = palette && PALETTES[palette] ? palette : 'indigo';
-  return { id: id || key, ...BASE, ...PALETTES[key] };
+  return { id: id || key, ...BASE, ...PALETTES[key], ...(dark ? DARK_OVERRIDES : {}) };
 }
 
 /**

@@ -1,5 +1,5 @@
 <template>
-  <div v-if="data" class="mk-page">
+  <div v-if="data" class="mk-page ov-page">
     <!-- 页头（原型 pageTitle）：面包屑管「我在哪」，页头管「这页是什么 + 主操作」 -->
     <MkPageHead title="平台总览" :sub="headSub">
       <template #actions>
@@ -46,8 +46,10 @@
            2026-10-21 用户「五个就一个有，也不要了，直接把这个做到上面」：五卡里只有本卡
            带副行，整排被抬高一档——分解移到数值行内（valueNote），副行只留给取数三态。
            失败态卡不可点（卡内放重试钮），读数失败不能靠点卡跳去别处兜底。 -->
+      <!-- 灰色分解注记默认与数值同行（2026-12-03 用户「不要单独做一行」）；
+           只有残桶 + 未标记等长分解才启用 note-wrap，避免窄卡溢出。 -->
       <MkKpi
-        note-wrap
+        :note-wrap="closureKpi.note.length > 24"
         :clickable="closureState === 'ready'"
         :label="closureKpi.label"
         :value="closureKpi.value"
@@ -146,7 +148,7 @@
         </div>
         <div class="ov-card__body">
           <div class="ranklist">
-            <!-- 列头（评审 2026-10-10）：调用/失败拆成右对齐两列后补表头，
+            <!-- 列头（评审 2026-10-10）：调用/失败/失败率拆成三个右对齐单行列，
                  用户不用再靠 meta 文案猜「4497 · 683」哪段是哪口径 -->
             <div v-if="data.topSkills.length" class="rankrow rankrow--head" aria-hidden="true">
               <span class="rankrow__idx"></span>
@@ -154,6 +156,7 @@
               <span class="rankrow__bar"></span>
               <span class="rankrow__val rankrow__calls rankrow__val--col">调用次数</span>
               <span class="rankrow__val rankrow__col-failed">失败次数</span>
+              <span class="rankrow__val rankrow__col-rate">失败率</span>
             </div>
             <div
               v-for="(s, i) in data.topSkills"
@@ -175,33 +178,35 @@
                 {{ skillIdOf(s.agentId) }}<template v-if="skillAliasOf(s.agentId) && skillIdOf(s.agentId).length <= 22"> · {{ skillAliasOf(s.agentId) }}</template>
               </span>
               <!-- 占比条（mk-minibar 共享原语）：名次数字只给序，条给「梯队差距」一眼可读；
-                   无金银铜——排序徽章是装饰不编码信息 -->
-              <span class="mk-minibar rankrow__bar" aria-hidden="true"><i class="mk-minibar__fill" :style="{ width: topBarPct(Number(s.calls)) }"></i></span>
+                   无金银铜——排序徽章是装饰不编码信息。
+                   2026-12-03：失败率高的 Skill 仍是纯蓝条，会把「大部分调用失败」读成健康；
+                   改为成功蓝 + 失败红堆叠，红段长度 = 该行失败次数占比。 -->
+              <span class="mk-minibar rankrow__bar rankrow__bar--stack" aria-hidden="true">
+                <i class="mk-minibar__fill" :style="{ width: topBarWidths(s).success }"></i>
+                <i class="mk-minibar__fill rankrow__bar__fail" :style="{ width: topBarWidths(s).failed }"></i>
+              </span>
               <!-- 调用/失败拆两列右对齐（评审 2026-10-10）：原先「4497 · 683」挤一格，
                    无列对齐也无表头，分不清哪段是失败数。零失败写 0（2026-11-11 困惑测试 #1）：
                    原先渲染「–」，与 Skill 详情同一事实的 0、全站「—=无数据」惯例都不一致，
                    淡色样式已经能弱化零值，不需要换字符。 -->
               <span class="rankrow__val mono rankrow__calls">{{ s.calls }}</span>
-              <!-- 失败次数 + 失败率（2026-12-02）：只给次数时 41/48（85%）与 0 失败
-                   都显示为两个右对齐数字，扫读无法区分。失败率作副行常驻，≥20% 转红底；
-                   0 失败仍是 0%（不换「–」，与全站零值写法一致）。 -->
-              <span class="rankrow__val rankrow__failed-cell">
-                <b
-                  class="mono rankrow__failed"
-                  :class="{
-                    'rankrow__failed--hot': skillFailRateNum(s) >= 20,
-                    'rankrow__failed--zero': !s.failed,
-                  }"
-                >{{ s.failed }}</b>
-                <em
-                  class="rankrow__rate"
-                  :class="{
-                    'rankrow__rate--hot': skillFailRateNum(s) >= 20,
-                    'rankrow__rate--severe': skillFailRateNum(s) >= 50,
-                    'rankrow__rate--zero': !s.failed,
-                  }"
-                >{{ skillFailRate(s) }}</em>
-              </span>
+              <!-- 失败次数 / 失败率（2026-12-03）：两列各自单行右对齐，和左侧调用次数
+                   同一扫读基线；零失败安静显示浅灰「0」与「—」，不再上下叠两行。 -->
+              <span
+                class="rankrow__val mono rankrow__failed"
+                :class="{
+                  'rankrow__failed--hot': skillFailRateNum(s) >= 20,
+                  'rankrow__failed--zero': !s.failed,
+                }"
+              >{{ s.failed }}</span>
+              <span
+                class="rankrow__val rankrow__rate"
+                :class="{
+                  'rankrow__rate--hot': skillFailRateNum(s) >= 20,
+                  'rankrow__rate--severe': skillFailRateNum(s) >= 50,
+                  'rankrow__rate--zero': !s.failed,
+                }"
+              >{{ skillFailRate(s) }}</span>
             </div>
           </div>
           <!-- 0 行空态（2026-10-24 用户「最近事件设计有问题」同页同律）：不落在卡底，
@@ -275,7 +280,7 @@
         <div class="mk-card__head">
           <span class="mk-card__title">{{ RECENT_WINDOW_LABEL }}活跃学习者</span>
           <!-- 2026-11-11（困惑测试 #12）：与用户账号页「近 7 天活跃」同名不同量法，卡头补口径。 -->
-          <span class="mk-card__meta" title="按当日发起教学会话的学习者去重（仅登录不算）。用户账号页的「近 7 天活跃」按最后登录时间统计（含管理员 / 测试账号），两数统计方式不同">单位：人 · 按教学会话去重</span>
+          <span class="mk-card__meta" title="按当日发起教学会话的非虚拟学习者去重（仅登录不算；虚拟学习者账号不计入）。用户账号页的「近 7 天活跃」按最后登录时间统计（含管理员 / 测试账号），两数统计方式不同">单位：人 · 按教学会话去重 · 不含虚拟学习者</span>
           <span class="mk-card__head-right">
             <button type="button" class="mk-btn mk-btn--sm" @click="jump('people')">用户账号 →</button>
           </span>
@@ -355,7 +360,7 @@
               <span class="feedrow__time">{{ f.time }}</span>
               <div class="feedrow__grow">
                 <span class="t">{{ f.text }}</span>
-                <span v-if="showFeedDesc(f)" class="d">{{ f.desc }}</span>
+                <span v-if="showFeedDesc(f)" class="d">{{ feedDescShown(f) }}</span>
               </div>
             </div>
           </div>
@@ -498,7 +503,9 @@ const loopStages = computed<LoopStage[]>(() => {
         : memState.value === 'failed'
           ? '读数获取失败'
           : `${memDue.value ?? 0} 待办`,
-      tone: memState.value === 'failed' || (memDue.value ?? 0) > 0 ? 'alert' : 'done',
+      /* 2026-12-03：到期复习是待办量，不是异常；阶段卡只有「失败」才亮琥珀左条，
+         否则正常积压也会被读成与课后评估失败同级。 */
+      tone: memState.value === 'failed' ? 'alert' : 'done',
       ringFailed: memState.value === 'failed',
       /* 失败态不再附「点「重试」重新获取」（2026-11-02 文案清理）：同一状态下本卡指标行就渲染着
          「重试」钮（ringFailed），这句是对那个控件的复述；失败事实与到期口径保留。 */
@@ -1134,6 +1141,15 @@ function showFeedDesc(f: { text: string; desc: string }): boolean {
   const source = f.desc.replace(/^Skill · /, '').trim()
   return !source || !f.text.includes(source)
 }
+/** 折叠后的 Skill 清单可长达十余个：卡面只留前 2 个 + 「等 N 个 Skill」，
+ *  完整清单仍在行 title（feedTitle 用原 desc）里可读。 */
+function feedDescShown(f: { desc: string }): string {
+  const prefix = 'Skill · '
+  if (!f.desc.startsWith(prefix)) return f.desc
+  const names = f.desc.slice(prefix.length).split('、').map((s) => s.trim()).filter(Boolean)
+  if (names.length <= 2) return f.desc
+  return `${prefix}${names.slice(0, 2).join('、')} 等 ${names.length} 个 Skill`
+}
 function feedJump(f: { tone: string; errorCategory?: string }) {
   if (f.tone !== 'bad' && f.tone !== 'warn') return
   jumpToFailures(f.errorCategory || '')
@@ -1175,11 +1191,20 @@ function skillFailRateNum(s: { calls: number; failed: number }): number {
   return ((Number(s.failed) || 0) / calls) * 100;
 }
 function skillFailRate(s: { calls: number; failed: number }): string {
-  if (!Number(s.calls)) return '—';
+  if (!Number(s.calls) || !Number(s.failed)) return '—';
   return formatPct(skillFailRateNum(s));
 }
-/** Top5 占比条：以榜首调用量为分母，下限 4% 保证末名可见（数字仍为唯一精确口径） */
-const topBarPct = (calls: number) => `${Math.max(Math.round((calls / topMaxCalls.value) * 100), 4)}%`;
+/** Top5 堆叠条：总长以榜首调用量为分母（下限 4% 保证末名可见），
+    其中失败段占该行调用数的比例；剩余部分为成功蓝。 */
+function topBarWidths(s: { calls: number; failed: number }) {
+  const calls = Number(s.calls) || 0;
+  const failed = Math.min(calls, Number(s.failed) || 0);
+  const totalPct = calls > 0
+    ? Math.max((calls / (topMaxCalls.value || 1)) * 100, 4)
+    : 0;
+  const failedPct = calls > 0 ? (failed / calls) * totalPct : 0;
+  return { success: `${totalPct - failedPct}%`, failed: `${failedPct}%` };
+}
 /** Top5 行 agentId 形如 "skill:goal-conversation"（agent_call_logs 口径）；Skill 详情二级页
     与四个只读端点（effective-prompt / skill-model-configs / field-routings / prompt-lab-core）
     都按注册表裸 id 取数——直接透传前缀会让子视图全线 404/400/500、指标恒 0（FN8）。
@@ -1377,8 +1402,11 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
    可点 KPI 缺 :active、role=button 只绑 Enter。现由共享原语承担（MkKpi clickable=真 button）。 */
 
 /* ---- 卡片体（共享 .mk-card 无 .mk-card__body 原语，衬距用本页局部类，SessionCockpit 同判例）----
-   16 → 18（评审 2026-10-10「整体过度紧凑」）：卡内呼吸感加半档，页 grid gap 同步 16 → 18 */
-.ov-card__body { padding: 18px; }
+   历史：16 → 18（评审 2026-10-10「整体过度紧凑」）。2026-12-03 为锁一屏收回 14，见下。 */
+/* 2026-12-03：总览要锁进一屏。底部 48px 是长页滚动到底的呼吸位，本页内容已满高，
+   留 20px 即可（与 fill 页同一 token）；卡片体同步 18 → 14，三行各收 12px。 */
+.ov-page { padding-bottom: var(--mk-page-pad-b-fill); }
+.ov-card__body { padding: 14px; }
 /* 卡内 0 行空态（2026-10-24 用户「最近事件设计有问题」）：卡体转 flex 列，空态吃掉剩余高度并居中——
    此前「暂无动态」这类小字被 flex:1 的列表容器顶到卡底，卡头之下两百多像素空白。
    同页三张卡（调用量 Top 5 / 待处理事项 / 最近事件）同一形态，不再一处一样。 */
@@ -1429,7 +1457,7 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
 }
 
 /* ---- 闭环条（原型 .loop）---- */
-.loop { display: flex; align-items: stretch; gap: 10px; overflow-x: auto; padding: 4px 0; }
+.loop { display: flex; align-items: stretch; gap: 10px; overflow-x: auto; padding: 2px 0; }
 /* 流程指向增强（评审 2026-10-10「箭头微弱」）：文字箭头 → 线段 + 实心三角，
    线贯通两卡间隙、颜色提到 muted 级，指向性一眼可读 */
 .loop__arrow { position: relative; width: 22px; flex: none; }
@@ -1448,9 +1476,14 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
   border-bottom: 4px solid transparent;
 }
 .loop__step {
-  flex: 1 1 0; min-width: 138px; display: grid; gap: 5px;
-  padding: 12px 14px; border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-lg); background: var(--mk-surface);
+  position: relative;
+  overflow: hidden;
+  flex: 1 1 0; min-width: 138px; display: grid; gap: 4px;
+  padding: 7px 12px; border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-lg);
+  /* 完整细框 + 极淡底：只靠左描边会把圆角切成两道「半括号」；
+     正常阶段不再用绿色左条，异常阶段才由 --alert 单独亮琥珀细条。 */
+  background: color-mix(in srgb, var(--mk-surface-2) 55%, var(--mk-surface));
   /* P2：五环可点穿（携 intent 深链跳目标页），交互 affordance 与 .card--kpi 同语言 */
   cursor: pointer;
   transition: border-color 0.12s var(--mk-ease-out), background 0.12s var(--mk-ease-out);
@@ -1460,14 +1493,21 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
 .loop__step:hover { border-color: color-mix(in srgb, var(--mk-blue) 50%, transparent); background: var(--mk-btn-hover-bg); }
 .loop__step:active { transform: scale(0.98); }
 .loop__step:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; }
-.loop__step--done {
-  border-color: var(--mk-line);
-  box-shadow: inset 3px 0 0 var(--mk-green);
-}
+/* 异常左条（2026-12-03 用户「圆角两端残留弯钩」）：不再用 inset box-shadow
+   （阴影会沿圆角内弯），改为容器 overflow:hidden + 左侧 3px 伪元素；
+   竖条在圆角处被直接裁掉，两端保持平直。 */
 .loop__step--alert {
-  background: var(--mk-surface);
   border-color: var(--mk-line);
-  box-shadow: inset 3px 0 0 var(--mk-amber);
+}
+.loop__step--alert::before {
+  content: '';
+  position: absolute;
+  /* 上下各让出圆角半径，竖条只落在左边直段：不会被圆角裁出弧形端头。 */
+  top: var(--mk-radius-lg);
+  bottom: var(--mk-radius-lg);
+  left: 0;
+  width: 3px;
+  background: var(--mk-amber);
 }
 /* 阶段号是人话标签（「阶段 1」），不与等宽字体混排 */
 .loop__no { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
@@ -1538,9 +1578,11 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 .feedrow--link { cursor: pointer; border-radius: var(--mk-radius-sm); transition: background var(--mk-dur-fast) var(--mk-ease-out); }
 .feedrow--link:hover { background: var(--mk-btn-hover-bg); }
 .feedrow__time {
-  width: 62px; flex: none; color: var(--mk-faint);
+  /* 68px + nowrap：「17 小时前」在 62px 里会被硬折成两行（2026-12-03 走查）。 */
+  width: 68px; flex: none; color: var(--mk-faint);
   font-size: var(--mk-fs-micro);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .feedrow__grow { min-width: 0; display: grid; gap: 2px; align-content: start; }
 .feedrow__grow .t {
@@ -1577,33 +1619,25 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
      行列分隔沿用本卡自己的线，3 列媒体查询保留。 */
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: minmax(44px, 1fr);
-  column-gap: 18px;
-  row-gap: 0;
+  gap: 6px;
 }
+/* 六格读数各铺一块极浅灰底格：右侧卡不再像一张空表；格与格之间留 6px，
+   不再用贯穿全宽的细线切分（线越多，卡面越像未完成的表格）。 */
 .ov-vl__strip :deep(.mk-stat) {
   display: grid;
   gap: 2px;
   align-content: center;
   justify-items: start;
-  padding: 6px 0;
-  border-right: 0;
-  border-bottom: 1px solid var(--mk-line);
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--mk-radius-sm);
+  background: color-mix(in srgb, var(--mk-surface-2) 55%, var(--mk-surface));
 }
-/* 末行两格不留底边；奇偶列用一条竖线分开 */
-.ov-vl__strip :deep(.mk-stat:nth-last-child(-n + 2)) { border-bottom: 0; }
-.ov-vl__strip :deep(.mk-stat:nth-child(even)) { border-left: 1px solid var(--mk-line); padding-left: 14px; }
-.ov-vl__strip :deep(.mk-stat:nth-child(odd)) { padding-right: 14px; }
-.ov-vl__strip :deep(.mk-stat:first-child) { padding-left: 0; }
 .ov-vl__strip :deep(.mk-stat__label) { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .ov-vl__strip :deep(.mk-stat__value) { font-size: 16px; white-space: nowrap; }
 /* 4K：卡宽 ≈1100，两列会让标签与数值隔 500px；改三列两行，仍保持键值行形态 */
 @media (min-width: 3300px) {
   .ov-vl__strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .ov-vl__strip :deep(.mk-stat:nth-child(even)) { border-left: 0; padding-left: 0; }
-  .ov-vl__strip :deep(.mk-stat:nth-child(3n + 2)),
-  .ov-vl__strip :deep(.mk-stat:nth-child(3n)) { border-left: 1px solid var(--mk-line); padding-left: 14px; }
-  .ov-vl__strip :deep(.mk-stat:nth-last-child(-n + 2)) { border-bottom: 1px solid var(--mk-line); }
-  .ov-vl__strip :deep(.mk-stat:nth-child(n + 4)) { border-bottom: 0; }
 }
 /* 卡底一行状态：加载中/失败/当日读数三态同占位，不因状态不同让卡高抖动 */
 .ov-vl__state {
@@ -1617,14 +1651,18 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 /* 待处理事项：与左卡等高时把 4 行均分卡高，避免底部堆一块空白 */
 .mk-card.ov-card--todo { display: flex; flex-direction: column; }
 .ov-card--todo .ov-card__body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.ov-card--todo .ranklist { flex: 1; display: flex; flex-direction: column; gap: 0; justify-content: flex-start; }
+.ov-card--todo .ranklist { flex: 1; display: flex; flex-direction: column; gap: 0; justify-content: space-evenly; }
 /* 2026-12-02：待办从五行收敛到最多三行后，不再让每行均分卡高——
-   三行各撑 150px 会把「同一件事」拉成一整屏，行距也失去清单感。行高按内容。 */
-.rankrow { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--mk-line); }
+   三行各撑 150px 会把「同一件事」拉成一整屏，行距也失去清单感。
+   2026-12-03：三行顶对齐会在卡底留下百余像素白洞；改为在卡体高度内均匀分布，
+   行本身仍按内容高（约 38px），只把剩余空间摊到行间。 */
+/* 2026-12-03：行高收到 38px。三列单行后内容更矮，min-height 保住清单节奏；
+   5 行清单不再把整页顶出首屏。 */
+.rankrow { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 4px 0; border-bottom: 1px solid var(--mk-line); box-sizing: border-box; }
 .rankrow:last-child { border-bottom: 0; }
 /* 列头行（评审 2026-10-10）：调用/失败拆列后补表头，列语义一眼可读。
    列头复用数据列的定宽类（calls/failed）保证像素级对齐，仅覆字色 */
-.rankrow--head { padding: 0 0 6px; border-bottom: 0; }
+.rankrow--head { min-height: 0; padding: 0 0 6px; border-bottom: 0; }
 .rankrow--head .rankrow__grow { color: var(--mk-faint); }
 .rankrow--head .rankrow__val--col { color: var(--mk-faint); font-weight: 600; }
 .rankrow__idx { width: 20px; flex: none; color: var(--mk-faint); font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; }
@@ -1638,27 +1676,36 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 .rankrow--link { cursor: pointer; }
 .rankrow--link:hover .rankrow__grow { color: var(--mk-blue-text); }
 .rankrow__bar { flex: 1 1 72px; min-width: 56px; max-width: 280px; width: auto; }
+/* 成功后失败堆叠：父级 .mk-minibar 已有圆角与 overflow:hidden，子段不再各自圆角；
+   失败段用红，0 失败时宽度为 0，不留红边。 */
+.rankrow__bar--stack { display: flex; height: 8px; }
+.rankrow__bar--stack .mk-minibar__fill { border-radius: 0; }
+.rankrow__bar__fail { background: var(--mk-red); }
 /* 2026-12-03 宽屏走查：280 上限在 1920 刚好，4K 下卡宽 1258、右侧空出 500+。
    宽屏放开上限，让占比条填满可用列，行尾读数仍贴右。 */
 @media (min-width: 2200px) {
   .rankrow__bar { max-width: none; }
 }
 .rankrow__val { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; font-size: var(--mk-fs-micro); color: var(--mk-ink); }
-/* 调用/失败两列（评审 2026-10-10）：右对齐定宽成列；失败非零红字提示，零给「–」保列形。
-   宽度按「调用次数 / 失败次数」四字表头定（2026-10-24 用户「调用次数就写调用次数就可以了」）：
-   表头复用数据列的类，改宽必须两处同改，否则表头与数字对不齐 */
-.rankrow__calls { width: 76px; text-align: right; }
-/* 失败列：次数 + 失败率两行（2026-12-02）——只给次数时 41/48 与 0 失败无法扫读区分 */
-.rankrow__failed-cell { width: 64px; display: grid; justify-items: end; gap: 1px; }
-.rankrow__failed { font-variant-numeric: tabular-nums; text-align: right; }
+/* 调用 / 失败次数 / 失败率三列（2026-12-03 用户「纯单行」）：全部右对齐定宽，
+   与左中单行读数共用一条扫读基线。宽度按「调用次数 / 失败次数 / 失败率」表头定，
+   表头复用数据列的类，改宽必须两处同改。 */
+.rankrow__calls { width: 68px; text-align: right; }
+.rankrow__failed {
+  width: 56px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
 .rankrow__failed:not(.rankrow__failed--zero) { color: var(--mk-red); }
 .rankrow__failed--zero { color: var(--mk-faint); font-weight: 500; }
 .rankrow__failed--hot { color: var(--mk-red); font-weight: 800; }
 .rankrow__rate {
-  font-style: normal;
+  width: 56px;
   font-size: var(--mk-fs-micro);
   font-variant-numeric: tabular-nums;
   color: var(--mk-muted);
+  text-align: right;
   white-space: nowrap;
 }
 .rankrow__rate--zero { color: var(--mk-faint); }
@@ -1666,12 +1713,10 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 .rankrow__rate--severe {
   color: var(--mk-red);
   font-weight: 800;
-  background: var(--mk-red-bg);
-  border-radius: var(--mk-radius-xs);
-  padding: 0 4px;
 }
-/* 列头「失败」用独立类：不挂 .rankrow__failed 以免吃红字规则（表头保持中性 faint） */
-.rankrow__col-failed { width: 64px; text-align: right; color: var(--mk-faint); font-weight: 600; }
+/* 列头用独立类：不挂 .rankrow__failed 以免吃红字规则（表头保持中性 faint） */
+.rankrow__col-failed { width: 56px; text-align: right; color: var(--mk-faint); font-weight: 600; }
+.rankrow__col-rate { width: 56px; text-align: right; color: var(--mk-faint); font-weight: 600; }
 /* 待处理事项行：单行主句，动作钮右对齐（口径副行 2026-10-22 已删）。
    2026-12-02：行首圆点改为左侧 3px 告警边框——整行高度上都能看到档位，
    不再是一颗 7px 的点（扫读时容易漏）。 */
@@ -1731,8 +1776,10 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 @media (max-width: 700px) {
   .rankrow__bar { display: none; }
   .rankrow__calls { width: 60px; }
-  .rankrow__failed-cell,
-  .rankrow__col-failed { width: 48px; }
+  .rankrow__failed,
+  .rankrow__rate,
+  .rankrow__col-failed,
+  .rankrow__col-rate { width: 48px; }
   /* 教学闭环改竖向（2026-12-03 多分辨率走查 P3-5）：三张阶段卡 min-width 138px + 两个 22px
      箭头在 390 宽下共 ~510px，横向被裁掉「阶段 2」，而横滚没有提示（卡内不是表格，没有
      渐变遮罩）。竖向后三阶段全部可见，指向箭头转 90° 继续表达「下一环」。 */

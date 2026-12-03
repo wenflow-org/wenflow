@@ -83,6 +83,15 @@
             :options="agentSelectOptions"
             :active="!!agentFilter"
           />
+          <AdminFilterSelect
+            v-if="modelOptions.length > 1 || modelFilter"
+            v-model="modelFilter"
+            label="模型"
+            aria-label="按生效模型筛选"
+            :options="modelOptions"
+            :active="!!modelFilter"
+            mono
+          />
           <MkPillSelect
             v-model="statsRange"
             label="窗口"
@@ -337,6 +346,7 @@ import MockSkeletonTable from './SkeletonTable.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
+import AdminFilterSelect from '@/components/mk/AdminFilterSelect.vue'
 import MkSelect from '@/components/mk/MkSelect.vue'
 import Pagination from './Pagination.vue'
 import { useTableSort } from './useTableSort'
@@ -454,6 +464,8 @@ const focusOptions = [
 const keyword = ref('')
 /** 归属 Agent 筛选（P1②）：'' = 全部；'__none__' = 无归属 */
 const agentFilter = ref('')
+/** 生效模型筛选：模型与接入页「路由使用」下钻带 ?model= 进来 */
+const modelFilter = ref('')
 
 /* 列表行（2026-10-28 重新设计）：一行一个 Skill，不再有列显隐。
    排序走工具条下拉，键与方向仍由 useTableSort 单点持久化。 */
@@ -599,6 +611,25 @@ const skillMetaById = ref<Map<string, SkillMetaEntry>>(new Map())
 const coverageById = ref<Map<string, SkillRouteEntry>>(new Map())
 /** coverage 是否成功拉到（空列表也算就绪）：区分「没拉到」与「确实无模型配置」 */
 const coverageReady = ref(false)
+/** 「模型」筛选的选项：按生效模型聚合，计数就是当前目录里会留下的行数。 */
+const modelOptions = computed(() => {
+  const counts = new Map<string, number>()
+  for (const row of coverageById.value.values()) {
+    const model = row.effectiveModel
+    if (!model) continue
+    // 目录外的平台内部 / 工具 Skill 也计入；计数口径与覆盖表一致。
+    counts.set(model, (counts.get(model) || 0) + 1)
+  }
+  const opts = [{ value: '', label: '全部', count: cards.value.length }]
+  for (const [model, count] of [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
+    opts.push({ value: model, label: model, count })
+  }
+  // 深链值还没进覆盖表（加载中 / 已失效）时补一条占位，别让触发器显示空文案。
+  if (modelFilter.value && !opts.some((o) => o.value === modelFilter.value)) {
+    opts.push({ value: modelFilter.value, label: modelFilter.value, count: 0 })
+  }
+  return opts
+})
 
 /* 列表排序（2026-10-28 重设计：列表没有表头，排序走工具条下拉 + 方向按钮）。
    默认「需关注优先」= 失败数降序（问题浮顶，保持既有行为）。
@@ -671,6 +702,10 @@ const filtered = computed(() => {
   if (onlyAttention.value) list = list.filter((c) => c.health === 'error')
   if (agentFilter.value === '__none__') list = list.filter((c) => !c.agentId)
   else if (agentFilter.value) list = list.filter((c) => c.agentId === agentFilter.value)
+  /* 模型筛选要等覆盖表就绪：深链刚挂载时 coverage 还没回来，立即筛会把整页清空。 */
+  if (modelFilter.value && coverageReady.value) {
+    list = list.filter((c) => routingOf(c.id) === modelFilter.value)
+  }
   const q = keyword.value.trim().toLowerCase()
   // 搜索覆盖「id / 中文别名 / description」三处：主行改成英文 id 后，只搜 id 会让按中文名找人的用法失效
   if (q) list = list.filter((c) => `${c.id} ${c.name} ${descOf(c.id)}`.toLowerCase().includes(q))
@@ -703,7 +738,7 @@ const RANGE_LABELS: Record<string, string> = { '7d': '近 7 天', '24h': '近 24
 const rangeLabel = computed(() => RANGE_LABELS[appliedRange.value] || '近期')
 const rangeLabelOf = (r: string) => RANGE_LABELS[r] || '近期'
 
-const isFiltered = computed(() => onlyAttention.value || !!keyword.value.trim() || !!agentFilter.value)
+const isFiltered = computed(() => onlyAttention.value || !!keyword.value.trim() || !!agentFilter.value || !!modelFilter.value)
 /** 筛选空态「筛掉的是什么」单源：把当前生效的条件列成一句人话。
  *  2026-11-02 评审：空态此前只有「当前筛选无 Skill」，读者看不出是哪条条件筛没的，
  *  也不知道该松哪一项（工具栏上只留一个搜索词标签时尤其难认）。 */
@@ -715,6 +750,7 @@ const emptyFilterText = computed(() => {
     const hit = agentOptions.value.find((a) => a.id === agentFilter.value)
     parts.push(`归属 = ${hit?.label || agentFilter.value}`)
   }
+  if (modelFilter.value) parts.push(`模型 = ${modelFilter.value}`)
   const q = keyword.value.trim()
   if (q) parts.push(`搜索词 = ${q}`)
   return parts.join('，')
@@ -723,6 +759,7 @@ function clearFilters() {
   onlyAttention.value = false
   keyword.value = ''
   agentFilter.value = ''
+  modelFilter.value = ''
 }
 
 /* 长列表分批渲染：每批 15 行 */
@@ -761,13 +798,14 @@ useListQueryState({
   allowedPills: ['all', 'attn'],
   defaultPageSize: 15,
   extra: [
-    { key: 'agent', get: () => agentFilter.value, set: (v) => { agentFilter.value = v } }
+    { key: 'agent', get: () => agentFilter.value, set: (v) => { agentFilter.value = v } },
+    { key: 'model', get: () => modelFilter.value, set: (v) => { modelFilter.value = v } }
   ],
   /** 类别筛选随该列一起撤（2026-10-24）：旧深链 ?cat= 仍从 URL 摘掉，不留说不通的状态 */
   retired: ['cat']
 })
 
-watch([onlyAttention, keyword, agentFilter, sortKey, sortDir], () => {
+watch([onlyAttention, keyword, agentFilter, modelFilter, sortKey, sortDir], () => {
   page.value = 1
 })
 watch(filtered, (list) => {
@@ -1106,7 +1144,7 @@ const primaryCoverageText = computed(() =>
   vertical-align: middle;
 }
 /* 最近更新：相对时间，等宽数字 */
-.sk-recent { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sk-recent { font-size: var(--mk-admin-fs-body); color: var(--mk-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* 排序工具条：字段下拉 + 方向按钮 */
 .sk-sort-label { flex: none; font-size: var(--mk-fs-micro); color: var(--mk-faint); white-space: nowrap; }
 /* 可点 KPI 的选中态（需关注 Skill ↔ 仅看需关注）：蓝只给交互与选中，
@@ -1135,14 +1173,14 @@ const primaryCoverageText = computed(() =>
   flex: none;
   padding: 0; border: 0; background: none; cursor: pointer;
   color: var(--mk-blue-text); font-family: var(--mk-mono);
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-body);
 }
 .sk-version-link:hover { text-decoration: underline; }
 /* 无线上生效 Prompt 时的版本占位（「—」不是可点入口，走 .mk-na 弱化） */
-.sk-ver-na { font-family: var(--mk-mono); font-size: var(--mk-fs-micro); }
+.sk-ver-na { font-family: var(--mk-mono); font-size: var(--mk-admin-fs-body); }
 /* 操作列里的失败入口（E 项：从 Skill 信息副行提到操作列，与「详情」同级） */
-.sk-fail-link { padding: 0; font-size: var(--mk-fs-micro); line-height: 1.5; white-space: nowrap; }
-.sk-detail-link { padding: 0; font-size: var(--mk-fs-micro); line-height: 1.5; white-space: nowrap; }
+.sk-fail-link { padding: 0; font-size: var(--mk-admin-fs-body); line-height: 1.5; white-space: nowrap; }
+.sk-detail-link { padding: 0; font-size: var(--mk-admin-fs-body); line-height: 1.5; white-space: nowrap; }
 /* 触控热区（2026-12-03 多分辨率走查 P2-3）：名称 / 版本号 / 操作列两枚文字链在手机上只有
    14–19px 高，手指点不中。触控档把盒子纵向撑到 ≥36px（仓库触控地板），负外边距抵消增量，
    行高不变。内边距与负外边距必须成对写在各条基础规则旁边——基础规则里的 padding: 0
@@ -1182,7 +1220,7 @@ const primaryCoverageText = computed(() =>
   align-items: center;
   justify-content: flex-end;
   gap: 0;
-  font-size: var(--mk-fs-body);
+  font-size: var(--mk-admin-fs-body);
   font-weight: 700;
   color: var(--mk-ink);
   white-space: nowrap;

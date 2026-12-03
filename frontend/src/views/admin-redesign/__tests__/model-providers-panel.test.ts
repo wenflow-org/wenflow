@@ -10,14 +10,16 @@ import { nextTick } from 'vue'
 import ModelProvidersPanel from '../ModelProvidersPanel.vue'
 
 const {
-  getMock, addModelMock, addModelsMock, updateModelMock, testMock, getModelRegistryMock
+  getMock, addModelMock, addModelsMock, updateModelMock, testMock, getModelRegistryMock, getCoverageMock, getSkillsMock
 } = vi.hoisted(() => ({
   getMock: vi.fn(),
   addModelMock: vi.fn(),
   addModelsMock: vi.fn(),
   updateModelMock: vi.fn(),
   testMock: vi.fn(),
-  getModelRegistryMock: vi.fn()
+  getModelRegistryMock: vi.fn(),
+  getCoverageMock: vi.fn(),
+  getSkillsMock: vi.fn()
 }))
 
 vi.mock('@/api/adminApi', () => ({
@@ -28,7 +30,8 @@ vi.mock('@/api/adminApi', () => ({
     updateModel: updateModelMock,
     test: testMock
   },
-  adminApiConfigApi: { getModelRegistry: getModelRegistryMock }
+  adminApiConfigApi: { getModelRegistry: getModelRegistryMock },
+  adminSkillsApi: { getSkillModelCoverage: getCoverageMock, getSkills: getSkillsMock }
 }))
 
 interface ProviderSpec {
@@ -132,6 +135,22 @@ describe('ModelProvidersPanel', () => {
     testMock.mockReset()
     getModelRegistryMock.mockReset()
     getModelRegistryMock.mockResolvedValue({ data: { data: { models: [], warnings: [] } } })
+    getCoverageMock.mockReset()
+    getCoverageMock.mockResolvedValue({
+      data: {
+        data: {
+          skills: [
+            { skillId: 'skill-a', effectiveModel: 'deepseek-v4-flash', inherited: true },
+            { skillId: 'skill-b', effectiveModel: 'platform/deepseek-v4-flash', inherited: true },
+            { skillId: 'skill-c', effectiveModel: 'agnes-3.0-flash', inherited: false }
+          ]
+        }
+      }
+    })
+    getSkillsMock.mockReset()
+    getSkillsMock.mockResolvedValue({
+      data: { data: [{ name: 'skill-a' }, { name: 'skill-b' }, { name: 'skill-c' }] }
+    })
     seedView()
   })
 
@@ -174,7 +193,7 @@ describe('ModelProvidersPanel', () => {
     expect(w.findAll('.mpp-model-row')).toHaveLength(2)
     // 添加入口只有这一颗主按钮（手动录入在弹窗底栏）
     expect(w.findAll('.mpp-add')).toHaveLength(1)
-    expect(w.find('.mpp-add').text()).toBe('＋ 添加模型')
+    expect(w.find('.mpp-add').text()).toBe('＋ 添加对话模型')
     expect(w.text()).not.toContain('手动录入')
   })
 
@@ -198,7 +217,7 @@ describe('ModelProvidersPanel', () => {
     // 2026-10-28 对话模型为空时不铺空列表；向量 / 重排已拆成宿主的独立能力卡
     expect(w.find('.mpp-models__list').exists()).toBe(false)
     expect(w.findAll('.mpp-model-row')).toHaveLength(0)
-    await btn(w, '添加模型')!.trigger('click')
+    await btn(w, '添加模型')!.trigger('click') // 空态卡内的「添加模型」仍保留短文案
     await nextTick()
     // 平台通道的连接在页顶那张服务连接卡里，这里只负责拉清单勾模型
     expect(w.find('.pmd').exists()).toBe(true)
@@ -285,8 +304,9 @@ describe('ModelProvidersPanel', () => {
     const rowBtn = (text: string) => w.findAll('.mpp-rowacts .mk-link').find((b) => b.text() === text)!
     expect(rowBtn('配置').attributes('disabled')).toBeDefined()
     expect(rowBtn('测试').attributes('disabled')).toBeUndefined()
-    expect(rowBtn('删除').attributes('disabled')).toBeDefined()
-    expect(w.find('.mpp-rowacts .mk-menu__btn').exists(), '⋯ 菜单已撤').toBe(false)
+    await w.find('.mpp-rowacts .mk-menu__btn').trigger('click')
+    await nextTick()
+    expect(w.find('.mpp-rowacts .mk-menu__item--danger').attributes('disabled')).toBeDefined()
   })
 
   it('「确认引入」直接按模型名预判入库：不再有第二层能力弹窗', async () => {
@@ -344,7 +364,7 @@ describe('ModelProvidersPanel', () => {
   it('单模型测试走真实调用，结果回显在该模型行内', async () => {
     const w = await mountPanel()
     testMock.mockResolvedValue({ data: { data: { model: 'deepseek-v4-flash', durationMs: 1234, content: '可以' } } })
-    await btn(w, '测试')!.trigger('click')
+    await modelRows(w)[0].findAll('.mpp-rowacts .mk-link').find((b) => b.text() === '测试')!.trigger('click')
     await flushPromises()
     expect(testMock).toHaveBeenCalledWith('platform', { modelId: 'deepseek-v4-flash' })
     const result = w.find('.mk-rowres')
@@ -365,8 +385,8 @@ describe('ModelProvidersPanel', () => {
 
   it('状态列只标例外：无告警的模型不再写「已挂载」', async () => {
     const w = await mountPanel()
-    // 全宽四列表：ID / 能力 / 状态 / 操作 各占一列
-    expect(w.findAll('.mpp-models__head > span').map((s) => s.text())).toEqual(['模型 ID', '能力标签', '状态', '操作'])
+    // 全宽五列表：ID / 能力 / 路由使用 / 状态 / 操作 各占一列
+    expect(w.findAll('.mpp-models__head > span').map((s) => s.text())).toEqual(['模型 ID', '能力标签', '路由使用', '状态', '操作'])
     const rows = modelRows(w)
     /* 2026-11-02：「可用」被读成「连通过了」，改成直说行为的「可调用」；
        2026-11-04 弱化成一枚小圆点；
@@ -379,6 +399,58 @@ describe('ModelProvidersPanel', () => {
     expect(rows[1].text()).not.toContain('可调用')
     expect(rows[1].find('.mk-badge--ok').exists()).toBe(false)
     expect(w.text()).not.toContain('冷却中')
+  })
+
+  it('路由使用按模型分默认 / 指定计数，点击下钻到 Skill 目录', async () => {
+    const w = await mountPanel()
+    const deepseekRow = modelRows(w)[0]
+    const usage = deepseekRow.find('.mpp-usage')
+    // 夹具里 deepseek 有 2 条继承（其中一条是 platform/ 限定式），agnes 有 1 条显式
+    expect(usage.text()).toContain('默认 2')
+    expect(usage.text()).not.toContain('指定')
+    await usage.trigger('click')
+    expect(w.emitted('openSkills')).toEqual([['deepseek-v4-flash']])
+
+    const agnesRow = modelRows(w)[1]
+    expect(agnesRow.find('.mpp-usage').text()).toContain('指定 1')
+    expect(agnesRow.find('.mpp-usage').text()).not.toContain('默认')
+  })
+
+  it('默认与指定同时存在时合并成单行，不把行高撑成两行', async () => {
+    getCoverageMock.mockResolvedValue({
+      data: {
+        data: {
+          skills: [
+            { skillId: 'skill-a', effectiveModel: 'deepseek-v4-flash', inherited: true },
+            { skillId: 'skill-b', effectiveModel: 'deepseek-v4-flash', inherited: false }
+          ]
+        }
+      }
+    })
+    getSkillsMock.mockResolvedValue({ data: { data: [{ name: 'skill-a' }, { name: 'skill-b' }] } })
+    const w = await mountPanel()
+    const usage = modelRows(w)[0].find('.mpp-usage')
+    expect(usage.text()).toBe('默认 1 · 指定 1')
+    expect(usage.findAll('.mpp-usage__line')).toHaveLength(1)
+  })
+
+  it('服务连接条：主机、状态、测试读数与三个入口', async () => {
+    const w = await mountPanel({
+      connectionHost: 'newapi.wenflow.org',
+      connectionState: 'ready',
+      connectionMeta: '最近测试 412ms',
+      showYaml: true
+    })
+    const strip = w.find('.mpp-channel')
+    expect(strip.text()).toContain('newapi.wenflow.org')
+    expect(strip.text()).toContain('已就绪')
+    expect(strip.text()).toContain('最近测试 412ms')
+    await strip.findAll('button').find((b) => b.text() === '测试连接')!.trigger('click')
+    await strip.findAll('button').find((b) => b.text() === '连接配置')!.trigger('click')
+    await strip.findAll('button').find((b) => b.text() === 'YAML')!.trigger('click')
+    expect(w.emitted('test-connection')).toHaveLength(1)
+    expect(w.emitted('config-connection')).toHaveLength(1)
+    expect(w.emitted('open-yaml')).toHaveLength(1)
   })
 
   it('配置告警不只给图标：别名未引用的模型在状态列写明「未被引用」，细节留在 title', async () => {
@@ -453,30 +525,29 @@ describe('ModelProvidersPanel', () => {
       const rows = modelRows(w)
       const deepseekRow = rows.find((r) => r.text().includes('deepseek-v4-flash'))!
       const agnesRow = rows.find((r) => r.text().includes('agnes-3.0-flash'))!
-      expect(deepseekRow.find('.mk-badge--default').exists()).toBe(false)
-      expect(agnesRow.find('.mk-badge--default').exists()).toBe(true)
+      expect(deepseekRow.find('.mk-badge--default-soft').exists()).toBe(false)
+      expect(agnesRow.find('.mk-badge--default-soft').exists()).toBe(true)
     })
 
     it('默认缺省时不出现「未设置」读数（该事实由行徽章承担）', async () => {
       const w = await mountPanel()
       expect(w.find('.mpp-toolbar').exists()).toBe(false)
       expect(w.find('.mpp-models').text()).not.toContain('未设置')
-      expect(w.findAll('.mk-badge--default')).toHaveLength(0)
+      expect(w.findAll('.mk-badge--default-soft')).toHaveLength(0)
     })
 
-    it('默认行不渲染「设为默认」；删除**不**置灰（#177：删除默认模型是允许的）', async () => {
+    it('默认行不渲染「设为默认」；删除收进 ⋯ 且置灰', async () => {
       const w = await mountPanel({ defaultModel: 'deepseek-v4-flash' })
       const firstRow = modelRows(w)[0]
       const acts = firstRow.findAll('.mpp-rowacts .mk-link').map((b) => b.text())
-      /* 已是默认 → 「设为默认」没有可做的事，直接不渲染。
-         删除**可点**：后端 #177（2026-11-05）下线了「运行期引用门禁」，DB 默认是可修复的——
-         删完宿主 onModelRemoved 会把默认改指下一个已挂载模型（ApiConfig.vue）。
-         此前这里连 DB 默认一起置灰，等于把 #177 允许、且修复流程已写好的动作锁死，
-         提示语还指向错的源（「先设为默认」照做也解不开）。 */
-      expect(acts).toEqual(['配置', '测试', '删除'])
-      const del = firstRow.findAll('.mpp-rowacts .mk-link').find((b) => b.text() === '删除')!
-      expect(del.attributes('disabled')).toBeUndefined()
-      expect(del.attributes('title')).toBe('删除这个模型')
+      // 已是默认 → 「设为默认」没有可做的事，直接不渲染；删除不再平铺。
+      expect(acts).toEqual(['配置', '测试'])
+      await firstRow.find('.mk-menu__btn').trigger('click')
+      await nextTick()
+      const del = firstRow.find('.mk-menu__item--danger')
+      expect(del.text()).toBe('删除')
+      expect(del.attributes('disabled')).toBeDefined()
+      expect(del.attributes('title')).toContain('平台当前默认模型')
       // 面板自身不写注册表文件（默认存 DB，由宿主落盘）
       expect(updateModelMock).not.toHaveBeenCalled()
     })
@@ -487,13 +558,18 @@ describe('ModelProvidersPanel', () => {
       })
       const w = await mountPanel({ defaultModel: 'agnes-3.0-flash' })
       const fileDefaultRow = modelRows(w).find((r) => r.text().includes('deepseek-v4-flash'))!
-      const del = fileDefaultRow.findAll('.mpp-rowacts .mk-link').find((b) => b.text() === '删除')!
+      await fileDefaultRow.find('.mk-menu__btn').trigger('click')
+      await nextTick()
+      const del = fileDefaultRow.find('.mk-menu__item--danger')
       expect(del.attributes('disabled')).toBeDefined()
       expect(del.attributes('title')).toContain('注册表文件里的默认模型')
-      // 而 DB 默认那一行仍可删（两处判据不同，不能互相顶替）
+      // DB 默认那一行同样置灰（2026-12-03 用户拍板：先切默认再删，避免隐式改指）
       const dbDefaultRow = modelRows(w).find((r) => r.text().includes('agnes-3.0-flash'))!
-      const del2 = dbDefaultRow.findAll('.mpp-rowacts .mk-link').find((b) => b.text() === '删除')!
-      expect(del2.attributes('disabled')).toBeUndefined()
+      await dbDefaultRow.find('.mk-menu__btn').trigger('click')
+      await nextTick()
+      const del2 = dbDefaultRow.find('.mk-menu__item--danger')
+      expect(del2.attributes('disabled')).toBeDefined()
+      expect(del2.attributes('title')).toContain('平台当前默认模型')
     })
 
     it('非默认行点「设为默认」只发意图（不带档位参数）', async () => {

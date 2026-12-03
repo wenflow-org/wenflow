@@ -29,177 +29,143 @@
         <button type="button" class="mk-alert__btn" @click="retryAll">重试</button>
       </div>
 
-      <!-- 服务连接（2026-11-07 用户「提回去」）：连接参数回到页面最上方常驻。
-           2026-11-05 曾把它整段并进「＋ 添加模型」弹窗（「只保留添加模型」），代价是
-           主页面完全看不见「我连的是哪个地址、密钥配没配」——而这恰恰是进本页的第一件事。
-           2026-11-09 用户走查（图 1/2）：折叠态那行长 URL + 重试参数、以及点「修改连接」
-           在页面里原地展开的大表单，都把下面的模型清单顶得很重。
-           现在收起态只留一句摘要（通道 · 主机 · 密钥状态），编辑一律进「配置服务连接」弹窗；
-           没配地址（首次部署 / 启动脚本没给 AI_API_URL）时弹窗自动打开，
-           「填地址 → 保存并获取模型」这条一步到位的流程不变。 -->
-      <section class="mk-card ac-conn">
-        <div class="mk-card__head ac-conn__head">
-          <div class="ac-conn__id">
-            <h3 class="mk-card__title">服务连接</h3>
-            <!-- 就绪 = 地址 + 密钥都齐（2026-11-11）：原判据只看 keySet，地址清空后
-                 卡头仍报「已就绪」，与下方向导弹窗的「待配置」互相矛盾。 -->
-            <span v-if="configUnknown" class="mk-badge mk-badge--warn" title="配置读取失败，当前不是确定态">读取失败</span>
-            <span v-else-if="connReady" class="mk-badge mk-badge--ok" title="地址与密钥齐全，可以测试连接">已就绪</span>
-            <span v-else class="mk-badge mk-badge--warn" :title="connMissingText">待配置</span>
-          </div>
-          <div class="mk-card__head-right ac-conn__acts">
-            <button type="button" class="mk-link" :disabled="testing || configUnknown || !form.apiUrl.trim()" @click="testConn">{{ testing ? '测试中…' : '测试连接' }}</button>
-            <button v-if="!embedded" type="button" class="mk-link" @click="openConfigText">YAML 配置</button>
-            <!-- 2026-11-30：卡头动作统一为文字链接——不再线框「测试连接」和纯文字「连接配置」
-                 混排；会写盘的主操作（保存连接配置 / 保存并获取模型）仍留在弹窗里用实心按钮。 -->
-            <button type="button" class="mk-link" @click="openConnDialog">连接配置</button>
-          </div>
-          <!-- 2026-11-29 走查：地址与密钥状态独立成第二行（原先和标题、按钮挤同一行，
-               卡被压成一条细横条，读起来不像「全局默认通道」）。
-               2026-11-30：默认态不再打标签——只留主机；只有缺密钥时补一枚橙色提示。 -->
-          <div class="ac-conn-summary">
-            <!-- 只给主机：完整地址（含路径 / 查询）进 title 与弹窗，收起态不再拖一条长 URL
-                 （2026-11-09 用户「隐藏具体 URL 和参数细节」） -->
-            <span class="mono ac-conn-summary__addr" :title="configUnknown ? '配置读取失败，地址未知' : (form.apiUrl || '未配置服务地址')">{{ configUnknown ? '配置读取失败' : summaryHost }}</span>
-            <span v-if="!configUnknown && !keySet" class="ac-conn-summary__key ac-conn-summary__key--warn">未配置密钥</span>
-          </div>
+      <!-- 连接配置（2026-12-03）：从页顶独立卡与弹窗收进右侧抽屉。
+           主卡只保留一条通道摘要；表单、重试策略、重置都在抽屉里完成。 -->
+      <AdminDetailDrawer
+        v-if="connOpen"
+        class="ac-conn-dlg"
+        title="连接配置"
+        aria-label="配置服务连接"
+        close-label="关闭连接配置"
+        width="min(560px, 100vw)"
+        @close="closeConnDialog"
+      >
+        <template #eyebrow>
+          <span class="ac-drawer-eyebrow">服务连接</span>
+          <span v-if="configUnknown" class="mk-badge mk-badge--warn">读取失败</span>
+          <span v-else-if="connReady" class="mk-badge mk-badge--ok">已就绪</span>
+          <span v-else class="mk-badge mk-badge--warn" :title="connMissingText">待配置</span>
+        </template>
+
+        <div class="ac-conn-pair">
+          <label class="mk-field">
+            <span class="mk-field__label">服务地址</span>
+            <input class="mk-field__input" v-model="form.apiUrl" placeholder="https://api.example.com/v1" @input="markDirty('conn')" />
+          </label>
+          <label class="mk-field">
+            <span class="mk-field__label">API Key</span>
+            <span class="ac-key-wrap">
+              <span class="ac-key-input-row">
+                <input
+                  class="mk-field__input"
+                  :type="keyVisible ? 'text' : 'password'"
+                  v-model="form.apiKey"
+                  autocomplete="new-password"
+                  :placeholder="keySet ? '留空则沿用已配置' : '输入 API Key'"
+                  @input="markDirty('conn')"
+                />
+                <button
+                  v-if="keySet || form.apiKey"
+                  type="button"
+                  class="ac-key-toggle"
+                  :title="keyVisible ? '隐藏' : '显示'"
+                  @click="keyVisible = !keyVisible"
+                ><Eye v-if="keyVisible" :size="15" :stroke-width="1.75" />
+                  <EyeOff v-else :size="15" :stroke-width="1.75" /></button>
+              </span>
+              <em v-if="keyHintNeeded" class="ac-keyhint">更换服务地址需重新输入密钥</em>
+            </span>
+          </label>
         </div>
-      </section>
 
-      <!-- 配置服务连接（2026-11-09）：原先是页面内原地展开的表单（把模型清单整片顶下去），
-           现在是一枚小号弹窗——主界面只管模型，连接细节在弹窗里改。 -->
-      <Teleport to="body">
-        <div v-if="connOpen" ref="connMaskRef" class="mk-modal">
-          <div ref="connPanelRef" class="mk-modal__panel ac-conn-dlg" role="dialog" aria-modal="true" aria-label="配置服务连接">
-            <div class="mk-modal__head">
-              <h3 class="mk-modal__title">配置服务连接</h3>
-              <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeConnDialog">✕</button>
-            </div>
-            <div class="mk-modal__body">
-              <div class="ac-conn-pair">
-                <label class="mk-field">
-                  <span class="mk-field__label">服务地址</span>
-                  <input class="mk-field__input" v-model="form.apiUrl" placeholder="https://api.example.com/v1" @input="markDirty('conn')" />
-                </label>
-                <label class="mk-field">
-                  <span class="mk-field__label">API Key</span>
-                  <span class="ac-key-wrap">
-                    <span class="ac-key-input-row">
-                      <input
-                        class="mk-field__input"
-                        :type="keyVisible ? 'text' : 'password'"
-                        v-model="form.apiKey"
-                        autocomplete="new-password"
-                        :placeholder="keySet ? '留空则沿用已配置' : '输入 API Key'"
-                        @input="markDirty('conn')"
-                      />
-                      <button
-                        v-if="keySet || form.apiKey"
-                        type="button"
-                        class="ac-key-toggle"
-                        :title="keyVisible ? '隐藏' : '显示'"
-                        @click="keyVisible = !keyVisible"
-                      ><Eye v-if="keyVisible" :size="15" :stroke-width="1.75" />
-                        <EyeOff v-else :size="15" :stroke-width="1.75" /></button>
-                    </span>
-                    <em v-if="keyHintNeeded" class="ac-keyhint">更换服务地址需重新输入密钥</em>
-                  </span>
-                </label>
-              </div>
-
-              <template v-if="isLive && reliability">
-                <div class="ac-conn-policy">
-                  <label class="mk-field">
-                    <span class="mk-field__label">最大重试</span>
-                    <input v-model.number="reliability.maxUpstreamAttempts" type="number" min="1" :max="limMax('maxUpstreamAttempts', 10)" class="mk-field__input" @input="markDirty('reliability')" />
-                    <span class="mk-field__hint">含首次调用，单位为次</span>
-                  </label>
-                  <label class="mk-field">
-                    <span class="mk-field__label">重试间隔（毫秒）</span>
-                    <input v-model.number="reliability.retryBaseDelayMs" type="number" :min="limMin('minRetryBaseDelayMs', 100)" :max="limMax('maxRetryBaseDelayMs', 60000)" step="100" class="mk-field__input" @input="markDirty('reliability')" />
-                  </label>
-                  <label class="mk-field">
-                    <span class="mk-field__label">RPM 上限</span>
-                    <input v-model.number="reliability.platformRpmLimit" type="number" min="0" max="100000" step="10" class="mk-field__input" @input="markDirty('reliability')" />
-                    <span class="mk-field__hint">0 表示不限</span>
-                  </label>
-                </div>
-              </template>
-
-              <div v-if="configLoadFailed && !reliability" class="mk-alert mk-alert--row" role="alert">
-                <span class="mk-alert__msg">调用策略读取失败</span>
-                <button type="button" class="mk-alert__btn" @click="retryConfigLoad">重试</button>
-              </div>
-            </div>
-
-            <!-- 危险动作贴左端、与主按钮隔开（准则 2：删/重置不留在一排正向动作里） -->
-            <div class="mk-modal__foot ac-conn__foot">
-              <button
-                type="button"
-                class="mk-btn mk-btn--danger-ghost ac-conn__danger"
-                :disabled="resetting"
-                title="只清本条通道的地址、密钥与模型清单"
-                @click="resetConfig"
-              >{{ resetting ? '重置中…' : '重置此通道' }}</button>
-              <button type="button" class="mk-btn" @click="closeConnDialog">取消</button>
-              <button
-                type="button"
-                class="mk-btn mk-btn--primary ac-conn__save"
-                :disabled="saving || fetching || !form.apiUrl.trim() || (!connDirty && !needsSetup)"
-                :title="connDirty || needsSetup ? '保存连接配置（同时保存重试策略）' : '没有未保存的改动'"
-                @click="saveConn"
-              >{{ saving || fetching ? '保存中…' : (needsSetup ? '保存并获取模型' : '保存连接配置') }}</button>
+        <template v-if="isLive && reliability">
+          <div class="ac-drawer-sec">
+            <h4 class="ac-drawer-sec__title">调用策略</h4>
+            <div class="ac-conn-policy">
+              <label class="mk-field">
+                <span class="mk-field__label">最大重试</span>
+                <input v-model.number="reliability.maxUpstreamAttempts" type="number" min="1" :max="limMax('maxUpstreamAttempts', 10)" class="mk-field__input" @input="markDirty('reliability')" />
+                <span class="mk-field__hint">含首次调用，单位为次</span>
+              </label>
+              <label class="mk-field">
+                <span class="mk-field__label">重试间隔（毫秒）</span>
+                <input v-model.number="reliability.retryBaseDelayMs" type="number" :min="limMin('minRetryBaseDelayMs', 100)" :max="limMax('maxRetryBaseDelayMs', 60000)" step="100" class="mk-field__input" @input="markDirty('reliability')" />
+              </label>
+              <label class="mk-field">
+                <span class="mk-field__label">RPM 上限</span>
+                <input v-model.number="reliability.platformRpmLimit" type="number" min="0" max="100000" step="10" class="mk-field__input" @input="markDirty('reliability')" />
+                <span class="mk-field__hint">0 表示不限</span>
+              </label>
             </div>
           </div>
-        </div>
-      </Teleport>
+        </template>
 
-      <!-- YAML 配置（回显即编辑，2026-11-30）：打开时回填当前生效配置，
-           保存以文本为准，同步平台通道的模型清单与服务 / 向量 / 重排参数；密钥不落文本。 -->
-      <Teleport to="body">
-        <div v-if="configTextOpen" ref="configTextMaskRef" class="mk-modal">
-          <div ref="configTextPanelRef" class="mk-modal__panel ac-text-dlg" role="dialog" aria-modal="true" aria-label="YAML 配置">
-            <div class="mk-modal__head">
-              <h3 class="mk-modal__title">YAML 配置</h3>
-              <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeConfigText">✕</button>
-            </div>
-            <div class="mk-modal__body">
-              <textarea
-                v-model="configTextDraft"
-                class="mk-field__textarea ac-text-area mono"
-                rows="20"
-                spellcheck="false"
-                :placeholder="configTextLoading ? '读取当前配置…' : ''"
-                aria-label="YAML 配置文本"
-                :disabled="configTextLoading || configTextSaving"
-              ></textarea>
-              <p class="ac-text-hint">
-                保存将全量同步模型清单与参数。服务地址与密钥请在「连接配置」修改。
-              </p>
-              <div v-if="configTextError" class="mk-alert" role="alert">
-                <span class="mk-alert__msg">{{ configTextError }}</span>
-              </div>
-            </div>
-            <div class="mk-modal__foot">
-              <button
-                type="button"
-                class="mk-link ac-text-copy"
-                :disabled="configTextLoading || !configTextDraft.trim()"
-                @click="copyConfigText"
-              >复制</button>
-              <button type="button" class="mk-btn" :disabled="configTextSaving" @click="closeConfigText">取消</button>
-              <button
-                type="button"
-                class="mk-btn mk-btn--primary"
-                :disabled="configTextLoading || configTextSaving || !configTextDraft.trim()"
-                @click="saveConfigText"
-              >
-                {{ configTextSaving ? '保存中…' : '保存配置' }}
-              </button>
-            </div>
-          </div>
+        <div v-if="configLoadFailed && !reliability" class="mk-alert mk-alert--row" role="alert">
+          <span class="mk-alert__msg">调用策略读取失败</span>
+          <button type="button" class="mk-alert__btn" @click="retryConfigLoad">重试</button>
         </div>
-      </Teleport>
+
+        <template #footer>
+          <button
+            type="button"
+            class="mk-btn mk-btn--danger-ghost ac-conn__danger"
+            :disabled="resetting"
+            title="只清本条通道的地址、密钥与模型清单"
+            @click="resetConfig"
+          >{{ resetting ? '重置中…' : '重置此通道' }}</button>
+          <button type="button" class="mk-btn" @click="closeConnDialog">取消</button>
+          <button
+            type="button"
+            class="mk-btn mk-btn--primary"
+            :disabled="saving || fetching || !form.apiUrl.trim() || (!connDirty && !needsSetup)"
+            :title="connDirty || needsSetup ? '保存连接配置（同时保存重试策略）' : '没有未保存的改动'"
+            @click="saveConn"
+          >{{ saving || fetching ? '保存中…' : (needsSetup ? '保存并获取模型' : '保存连接配置') }}</button>
+        </template>
+      </AdminDetailDrawer>
+
+      <!-- YAML 配置（2026-12-03）：只读预览。模型增删改仍走模型编辑器，
+           这里只回显当前生效配置并允许复制注册表路径，不再承担保存入口。 -->
+      <AdminDetailDrawer
+        v-if="configTextOpen"
+        class="ac-text-dlg"
+        title="YAML 配置"
+        aria-label="YAML 配置预览"
+        close-label="关闭 YAML 配置"
+        width="min(720px, 100vw)"
+        @close="closeConfigText"
+      >
+        <template #eyebrow>
+          <span class="ac-drawer-eyebrow">模型注册表文件</span>
+        </template>
+        <template #subtitle>
+          <span class="mono ac-yaml-path" :title="configTextPath || '注册表路径未读取到'">{{ configTextPath || '路径未读取到' }}</span>
+        </template>
+
+        <p class="ac-yaml-hint">只读预览。服务地址与密钥请在「连接配置」修改；模型增删改请用模型行的「配置」。</p>
+        <div v-if="configTextError" class="mk-alert" role="alert">
+          <span class="mk-alert__msg">{{ configTextError }}</span>
+        </div>
+        <pre v-if="configTextLoading" class="ac-yaml-preview ac-yaml-preview--loading">读取当前配置…</pre>
+        <pre v-else class="ac-yaml-preview mono" aria-label="YAML 配置预览">{{ configTextDraft }}</pre>
+
+        <template #footer>
+          <button
+            type="button"
+            class="mk-link"
+            :disabled="!configTextPath"
+            title="复制注册表文件路径"
+            @click="copyConfigPath"
+          >复制路径</button>
+          <button
+            type="button"
+            class="mk-link"
+            :disabled="configTextLoading || !configTextDraft.trim()"
+            @click="copyConfigText"
+          >复制内容</button>
+          <button type="button" class="mk-btn" @click="closeConfigText">关闭</button>
+        </template>
+      </AdminDetailDrawer>
 
       <ModelProvidersPanel
         ref="providersRef"
@@ -210,6 +176,15 @@
         :pull-error="fetchError"
         :pull-stale="pullStale"
         :suppress-error="panelFailure"
+        :connection-host="configUnknown ? '配置读取失败' : summaryHost"
+        :connection-state="connectionState"
+        :connection-meta="connectionMeta"
+        :connection-testing="testing"
+        :show-yaml="!embedded"
+        @test-connection="testConn"
+        @config-connection="openConnDialog"
+        @open-yaml="openConfigText"
+        @open-skills="openSkillsForModel"
         @error-change="providersFailed = $event"
         @registered="onProvidersRegistered"
         @default-candidates="onDefaultCandidates"
@@ -249,8 +224,8 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 /* Eye 与 EyeOff 成对使用（密钥显隐两态）：此前只导入了 EyeOff，
    点「显示密钥」后切到 <Eye> 是空白图标（f66cd78d 漏了孪生图标，2026-09-29 补） */
 import { Eye, EyeOff } from 'lucide-vue-next'
-import { load as loadYaml, dump as dumpYaml } from 'js-yaml'
-import { onBeforeRouteLeave } from 'vue-router'
+import { dump as dumpYaml } from 'js-yaml'
+import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { dataSource, isLive } from './store'
 import ModelProvidersPanel from './ModelProvidersPanel.vue'
 import InfraModelsPanel from './InfraModelsPanel.vue'
@@ -261,20 +236,22 @@ import {
   liveSetDefaultModel,
   errMsg,
   liveFailures,
-  loadLiveData
+  loadLiveData,
+  timeAgo
 } from './live'
 import { adminPlatformSettingsApi, adminApiConfigApi, adminModelProvidersApi, adminInfraModelsApi } from '@/api/adminApi'
 import { askConfirm } from './useConfirm'
 import { useEscape } from './useEscape'
-import { useMaskClose, useOverlay } from './useOverlay'
+import AdminDetailDrawer from '@/components/admin/AdminDetailDrawer.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
+import { copyText } from './clipboard'
 import { toast } from '@/utils/toast'
 
 /* ---------- 宿主：单页（2026-10-26 用户「我不知为啥还要有默认设置。不就是配置的模型吗，
    这个页面我觉得可以和前面的合并了」）----------
    一级页签「接入 / 调用」撤除，本页自上而下两段：供应商面板 / 调用策略。
    平台那条供应商的详情里再分二级页签：模型 / 连接 / 基础设施 / 生成参数。
-   已迁出：虚拟学习者容量 → /admin/virtual-learners；外挂能力 → /admin/addons（2026-10-19）。
+   已迁出：虚拟学习者容量 → /admin/virtual-learners；插件 → /admin/system-settings?tab=addons（2026-12-03）。
    2026-11-01 起本页是「系统设置」宿主里的第一个页签（模型与接入），
    旧键（含 ?tab=model / virtual / security / access 等）的改投**全部在路由层**
    （router/index.ts 的 /admin/api-config 别名），本组件不再自己读写 ?tab=：
@@ -286,6 +263,12 @@ defineOptions({ name: 'ApiConfigPage' })
 /* 嵌入「系统设置」时不渲染自己的页头（页头与「刷新注册表」归宿主） */
 const props = withDefaults(defineProps<{ embedded?: boolean; active?: boolean }>(), { embedded: false, active: true })
 void props
+
+const router = useRouter()
+/** 路由使用下钻：模型页只带模型 id，筛选与清除由 Skill 目录自己的 URL 状态接管 */
+function openSkillsForModel(modelId: string): void {
+  void router.push({ path: '/admin/skills', query: { model: modelId } })
+}
 
 /** 供应商面板（BYOK）：页头「刷新注册表」与写后重取都走它的 refresh */
 const providersRef = ref<{ refresh?: (force?: boolean) => void; openHostPull?: () => void } | null>(null)
@@ -497,6 +480,11 @@ const dirty = ref<Set<string>>(new Set())
 const savingGroups = ref<Set<string>>(new Set())
 function markDirty(group: string) {
   dirty.value = new Set([...dirty.value, group])
+  // 连接参数改了，上一次测试读数就不再代表当前配置，直接清掉。
+  if (group === 'conn') {
+    lastTestMs.value = null
+    lastTestFailed.value = false
+  }
 }
 
 /** 脏位分域标注：保存条列出具体未保存组（连接 / 全站策略） */
@@ -647,6 +635,9 @@ const keyHintNeeded = computed(
 const fetching = ref(false)
 const saving = ref(false)
 const testing = ref(false)
+/** 最近一次通道测试的读数（只活在本次页面会话，不写库） */
+const lastTestMs = ref<number | null>(null)
+const lastTestFailed = ref(false)
 
 /* 通道级「测试连通性」的判例（2026-11-03 撤过、2026-11-07 以新语义回来）：
    当时撤的是「一枚绿勾」——它盖不住「同地址上 A 能调、B 没权限」，还会与逐模型的
@@ -670,8 +661,19 @@ const connMissingText = computed(() => {
 /** 连接配置弹窗开合（2026-11-09：原先是页面内展开的内联表单；没配地址时自动打开，
     首次部署就是要填它） */
 const connOpen = ref(false)
-const connMaskRef = ref<HTMLElement | null>(null)
-const connPanelRef = ref<HTMLElement | null>(null)
+/** 通道状态：优先展示最近一次测试结果，其次才是配置是否齐全。 */
+const connectionState = computed<'ready' | 'missing' | 'failed' | 'unknown'>(() => {
+  if (configUnknown.value) return 'unknown'
+  if (lastTestFailed.value) return 'failed'
+  return connReady.value ? 'ready' : 'missing'
+})
+const connectionMeta = computed(() => {
+  if (lastTestMs.value != null) return `最近测试 ${lastTestMs.value}ms`
+  if (lastTestFailed.value) return '最近测试失败'
+  const checkedAt = cfg.value?.lastCheckedAt
+  if (checkedAt) return `上次检查 ${timeAgo(checkedAt)}`
+  return '尚未测试'
+})
 
 /** 收起态摘要里的地址：只留主机（完整地址进 title 与弹窗），长 URL 不再拖在卡片头上 */
 const summaryHost = computed(() => {
@@ -689,11 +691,8 @@ function openConnDialog(): void {
   connOpen.value = true
 }
 
-/* 弹窗行为与其他浮层同一套：Esc / 遮罩点空白关闭（有未保存改动先问）、锁背景滚动、
-   焦点陷阱与关闭后焦点回落。 */
+/* 抽屉没有遮罩：Esc 关闭，未保存改动先问；焦点由 AdminDetailDrawer 接管。 */
 useEscape(() => connOpen.value, closeConnDialog)
-useMaskClose(connMaskRef, closeConnDialog)
-useOverlay(connOpen, connPanelRef)
 
 /** 关窗：有未保存改动先问一句（原内联态是「先保存再收起」——改动不能藏进一次关闭里） */
 function closeConnDialog(): void {
@@ -735,13 +734,6 @@ interface YamlInfra {
   batchSize?: number | null
   dimensions?: number | null
 }
-interface ParsedFullConfig {
-  defaultModel: string
-  defaultEvaluationModel: string
-  models: YamlModel[]
-  embedding?: YamlInfra
-  rerank?: YamlInfra
-}
 interface ProviderModelView extends Record<string, unknown> {
   id: string
   label?: string
@@ -766,12 +758,10 @@ interface InfraEntryView extends Record<string, unknown> {
 }
 
 const configTextOpen = ref(false)
-const configTextMaskRef = ref<HTMLElement | null>(null)
-const configTextPanelRef = ref<HTMLElement | null>(null)
 const configTextDraft = ref('')
 const configTextError = ref('')
 const configTextLoading = ref(false)
-const configTextSaving = ref(false)
+const configTextPath = ref('')
 
 function responseBody(res: { data?: unknown }): Record<string, unknown> {
   const outer = (res.data ?? {}) as Record<string, unknown>
@@ -847,6 +837,9 @@ async function openConfigText(): Promise<void> {
       adminModelProvidersApi.get(),
       adminInfraModelsApi.get(),
     ])
+    const body = responseBody(providersRes)
+    const registry = body.registry as { path?: string } | undefined
+    configTextPath.value = String(registry?.path ?? '')
     const platform = parseProviderRows(providersRes).find((p) => p.id === 'platform')
     if (!platform) throw new Error('模型注册表缺少平台通道')
     configTextDraft.value = serializeConfigText(platform, parseInfraView(infraRes))
@@ -857,248 +850,18 @@ async function openConfigText(): Promise<void> {
   }
 }
 function closeConfigText(): void {
-  if (configTextSaving.value) return
   configTextOpen.value = false
   configTextError.value = ''
 }
 useEscape(() => configTextOpen.value, closeConfigText)
-useMaskClose(configTextMaskRef, closeConfigText)
-useOverlay(configTextOpen, configTextPanelRef)
 
-function assertHttpUrl(value: string, field: string): string {
-  const url = value.trim()
-  if (!url) throw new Error(`${field} 不能为空`)
-  let parsed: URL
-  try {
-    parsed = new URL(url)
-  } catch {
-    throw new Error(`${field} 不是合法网址`)
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error(`${field} 必须是 http:// 或 https://`)
-  }
-  return url
+async function copyConfigPath(): Promise<void> {
+  if (!configTextPath.value) return
+  const ok = await copyText(configTextPath.value)
+  if (ok) toast.success('注册表路径已复制')
+  else toast.error('复制失败，请手动选中路径')
 }
 
-function parseModels(raw: unknown): YamlModel[] {
-  if (raw === undefined) return []
-  if (!Array.isArray(raw)) throw new Error('models 必须是数组')
-  const models: YamlModel[] = []
-  for (const [i, entry] of raw.entries()) {
-    if (typeof entry === 'string') {
-      const id = entry.trim()
-      if (!id) throw new Error(`models[${i}] 是空模型 ID`)
-      const shorthand = { id }
-      // 简写只声明 id：已有模型保持原参数，新模型沿用注册表预设；不参与全量覆盖。
-      Object.defineProperty(shorthand, '__shorthand', { value: true, enumerable: false })
-      models.push(shorthand)
-      continue
-    }
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-      throw new Error(`models[${i}] 必须是模型 ID 或对象`)
-    }
-    const id = String((entry as Record<string, unknown>).id ?? '').trim()
-    if (!id) throw new Error(`models[${i}] 缺少 id`)
-    models.push({ ...(entry as Record<string, unknown>), id })
-  }
-  const seen = new Set<string>()
-  for (const m of models) {
-    if (seen.has(m.id)) throw new Error(`模型「${m.id}」重复`)
-    seen.add(m.id)
-  }
-  return models
-}
-
-function parseInfraBlock(raw: unknown, label: string): YamlInfra | undefined {
-  if (raw === undefined || raw === null) return undefined
-  if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`${label} 必须是对象`)
-  const block = raw as Record<string, unknown>
-  const mode = block.mode === 'own' ? 'own' : 'inherit'
-  const endpoint = mode === 'own' ? assertHttpUrl(String(block.endpoint ?? ''), `${label}.endpoint`) : String(block.endpoint ?? '').trim()
-  const modelsRaw = block.models
-  if (modelsRaw !== undefined && !Array.isArray(modelsRaw)) throw new Error(`${label}.models 必须是数组`)
-  const models = Array.isArray(modelsRaw)
-    ? modelsRaw.map((m) => {
-        const id = String(m ?? '').trim()
-        if (!id) throw new Error(`${label}.models 里有空模型 ID`)
-        return id
-      })
-    : []
-  const model = String(block.model ?? '').trim()
-  if (model && !models.includes(model)) {
-    throw new Error(`${label}.model「${model}」不在 ${label}.models 中`)
-  }
-  const labelsRaw = block.labels
-  const labels: Record<string, string> = {}
-  if (labelsRaw !== undefined) {
-    if (!labelsRaw || typeof labelsRaw !== 'object' || Array.isArray(labelsRaw)) {
-      throw new Error(`${label}.labels 必须是对象`)
-    }
-    for (const [k, v] of Object.entries(labelsRaw as Record<string, unknown>)) {
-      labels[k] = String(v ?? '')
-    }
-  }
-  const numberOrNull = (key: 'batchSize' | 'dimensions'): number | null => {
-    const v = block[key]
-    if (v === undefined || v === null) return null
-    const n = Number(v)
-    if (!Number.isFinite(n) || n <= 0) throw new Error(`${label}.${key} 必须是正数或留空`)
-    return n
-  }
-  const timeoutRaw = block.timeoutMs
-  let timeoutMs: number | undefined
-  if (timeoutRaw !== undefined && timeoutRaw !== null) {
-    const n = Number(timeoutRaw)
-    if (!Number.isFinite(n) || n <= 0) throw new Error(`${label}.timeoutMs 必须是正数`)
-    timeoutMs = n
-  }
-  return {
-    mode,
-    ...(mode === 'own' ? { endpoint } : {}),
-    model,
-    models,
-    labels,
-    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-    batchSize: numberOrNull('batchSize'),
-    dimensions: numberOrNull('dimensions'),
-  }
-}
-
-function parseConfigText(text: string): ParsedFullConfig {
-  let raw: unknown
-  try {
-    // JSON 是 YAML 的子集：同一入口同时接受两种写法。
-    raw = loadYaml(text)
-  } catch (e) {
-    throw new Error(`不是合法 YAML / JSON：${errMsg(e)}`)
-  }
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new Error('配置文本必须是一个 YAML / JSON 对象')
-  }
-  const root = raw as Record<string, unknown>
-  /* 服务地址不是本配置的字段（换地址必须连同密钥一起走「连接配置」）。
-     旧版配置文本可能带 connection 块，明确拒绝而不是静默忽略，避免“改了保存没生效”。 */
-  if (root.connection !== undefined || root.baseUrl !== undefined) {
-    throw new Error('本配置不包含服务地址：请删除 connection 块，到「连接配置」修改地址与密钥')
-  }
-  const models = parseModels(root.models)
-  const ids = new Set(models.map((m) => m.id))
-  const defaultModel = String(root.defaultModel ?? '').trim()
-  const defaultEvaluationModel = String(root.defaultEvaluationModel ?? '').trim()
-  if (defaultModel && !ids.has(defaultModel)) throw new Error(`defaultModel「${defaultModel}」不在 models 中`)
-  if (defaultEvaluationModel && !ids.has(defaultEvaluationModel)) throw new Error(`defaultEvaluationModel「${defaultEvaluationModel}」不在 models 中`)
-  if (models.length && !defaultModel) throw new Error('有模型时必须给 defaultModel')
-  if (!models.length) throw new Error('models 不能为空：至少保留一个对话模型')
-  return {
-    defaultModel,
-    defaultEvaluationModel,
-    models,
-    embedding: parseInfraBlock(root.embedding, 'embedding'),
-    rerank: parseInfraBlock(root.rerank, 'rerank'),
-  }
-}
-
-function infraPatch(block: YamlInfra): Record<string, unknown> {
-  return {
-    connectionMode: block.mode,
-    endpoint: block.mode === 'own' ? block.endpoint ?? '' : '',
-    model: block.model,
-    models: block.models,
-    labels: block.labels,
-    ...(block.timeoutMs !== undefined ? { timeoutMs: block.timeoutMs } : {}),
-    batchSize: block.batchSize ?? null,
-    dimensions: block.dimensions ?? null,
-  }
-}
-
-/**
- * 编辑已有模型时按文本做「全量覆盖」：文本里没写的可选字段显式置空，
- * 否则后端 patch 语义会保留旧值，删掉的字段看起来没生效。
- * 新增模型仍只传文本里出现的字段，让后端预设继续补能力与限额。
- */
-function authoritativeModelPatch(model: YamlModel): Record<string, unknown> {
-  const src = model as Record<string, unknown>
-  if (src.__shorthand === true) return { id: model.id }
-  const valueOrNull = (key: string): unknown => {
-    const value = src[key]
-    return value === undefined || value === null || value === '' ? null : value
-  }
-  const pricing = src.pricing && typeof src.pricing === 'object' && !Array.isArray(src.pricing)
-    ? src.pricing
-    : null
-  return {
-    id: model.id,
-    label: valueOrNull('label') ?? '',
-    tier: valueOrNull('tier') ?? 'chat',
-    supportsThinking: src.supportsThinking === true,
-    vision: src.vision === true,
-    reasoningEfforts: Array.isArray(src.reasoningEfforts) ? src.reasoningEfforts.map(String) : [],
-    defaultThinkingMode: valueOrNull('defaultThinkingMode'),
-    defaultReasoningEffort: valueOrNull('defaultReasoningEffort'),
-    defaultResponseFormat: valueOrNull('defaultResponseFormat'),
-    maxOutputTokens: valueOrNull('maxOutputTokens'),
-    defaultMaxTokens: valueOrNull('defaultMaxTokens'),
-    reasoningReserveTokens: valueOrNull('reasoningReserveTokens'),
-    maxParallelRequests: valueOrNull('maxParallelRequests'),
-    pricing,
-    description: valueOrNull('description'),
-  }
-}
-
-async function saveConfigText(): Promise<void> {
-  if (configTextSaving.value || configTextLoading.value) return
-  configTextError.value = ''
-  let parsed: ParsedFullConfig
-  try {
-    parsed = parseConfigText(configTextDraft.value)
-  } catch (e) {
-    configTextError.value = errMsg(e)
-    return
-  }
-
-  configTextSaving.value = true
-  try {
-    const currentProviders = parseProviderRows(await adminModelProvidersApi.get())
-    const platform = currentProviders.find((p) => p.id === 'platform')
-    if (!platform) throw new Error('未找到平台通道配置')
-    const existing = new Map((platform.models ?? []).map((m) => [m.id, m]))
-    const nextIds = new Set(parsed.models.map((m) => m.id))
-
-    const toAdd = parsed.models.filter((m) => !existing.has(m.id))
-    if (toAdd.length) await adminModelProvidersApi.addModels('platform', toAdd)
-    for (const model of parsed.models) {
-      if (existing.has(model.id)) await adminModelProvidersApi.updateModel('platform', model.id, authoritativeModelPatch(model))
-    }
-    for (const id of existing.keys()) {
-      if (!nextIds.has(id)) await adminModelProvidersApi.removeModel('platform', id)
-    }
-
-    await adminApiConfigApi.updateConfig({
-      // 地址不在 YAML 里，沿用当前生效值；密钥同理传空串沿用现值
-      apiUrl: String(cfg.value?.apiUrl ?? '').trim(),
-      apiKey: '',
-      availableModels: parsed.models.map((m) => m.id),
-      defaultModel: parsed.defaultModel,
-      defaultEvaluationModel: parsed.defaultEvaluationModel,
-      defaultThinkingMode: cfg.value?.defaultThinkingMode ?? 'default',
-      defaultReasoningEffort: cfg.value?.defaultReasoningEffort ?? 'default',
-    })
-
-    const infraUpdate: Record<string, unknown> = {}
-    if (parsed.embedding) infraUpdate.embedding = infraPatch(parsed.embedding)
-    if (parsed.rerank) infraUpdate.rerank = infraPatch(parsed.rerank)
-    if (Object.keys(infraUpdate).length) await adminInfraModelsApi.update(infraUpdate)
-
-    configTextOpen.value = false
-    configTextDraft.value = ''
-    toast.success(`配置已保存：${parsed.models.length} 个对话模型`)
-    retryAll()
-  } catch (e) {
-    configTextError.value = errMsg(e)
-  } finally {
-    configTextSaving.value = false
-  }
-}
 
 async function copyConfigText(): Promise<void> {
   if (!configTextDraft.value.trim()) return
@@ -1122,10 +885,15 @@ async function testConn(): Promise<void> {
     return
   }
   testing.value = true
+  lastTestMs.value = null
+  lastTestFailed.value = false
+  const startedAt = performance.now()
   try {
     const { models: list } = await liveFetchModels(form.apiUrl, form.apiKey)
+    lastTestMs.value = Math.max(1, Math.round(performance.now() - startedAt))
     toast.success(list.length ? `连接成功，上游返回 ${list.length} 个模型` : '连接成功，上游未返回模型列表')
   } catch (e) {
+    lastTestFailed.value = true
     toast.error(`连接失败：${errMsg(e)}`)
   } finally {
     testing.value = false
@@ -1327,69 +1095,6 @@ async function resetConfig() {
 /* 置顶告警（接入域读取失败）横跨全部列，不占卡位把卡片挤换行 */
 .ac-conn-body > .mk-alert { grid-column: 1 / -1; }
 
-/* ---------- 页顶「服务连接」卡（2026-11-07 用户「提回去」） ----------
-   收起态 = 卡头一行摘要（地址主机；缺密钥时追加橙色提示）+ 两枚动作；默认态不另打标签。
-   连接细节（地址 / 密钥 / 重试策略）收进「配置服务连接」弹窗，不再在页面流里原地展开大表单
-   （2026-11-09 用户「隐藏具体 URL 和参数细节」）。 */
-.ac-conn { flex: none; }
-/* 2026-11-29 走查：头部分两行——① 标题 + 状态 + 操作；② 地址 / 密钥状态。
-   原先四件挤一行，卡被压成细横条；收窄版心后两行结构才立得住。 */
-.ac-conn__head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px 16px;
-}
-.ac-conn__acts { display: flex; align-items: center; gap: 12px; }
-.ac-conn__id { display: flex; align-items: center; gap: 8px; min-width: 0; }
-/* 摘要行：地址主机（缺密钥时追加橙色提示）不折行，独占第二行 */
-.ac-conn-summary {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-.ac-conn-summary__addr {
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--mk-ink);
-  font-size: var(--mk-fs-micro);
-}
-.ac-conn-summary__key { color: var(--mk-muted); font-size: var(--mk-fs-micro); white-space: nowrap; }
-.ac-conn-summary__key--warn { color: var(--mk-amber); }
-/* YAML 配置弹窗：2026-11-30 再放宽加高一档——880px 下 140 列 YAML 仍有横向滚动，
-   底栏说明也会折出孤字；1020px + lineWidth 72 让常见配置一屏读完。 */
-.ac-text-dlg.mk-modal__panel { width: min(1020px, 100%); max-width: none; }
-.ac-text-area {
-  width: 100%;
-  min-height: 460px;
-  max-height: 64vh;
-  resize: vertical;
-  font-family: var(--mk-mono);
-  font-size: 12px;
-  line-height: 1.6;
-  white-space: pre;
-  overflow: auto;
-}
-.ac-text-hint {
-  margin: 8px 0 0;
-  color: var(--mk-muted);
-  font-size: var(--mk-fs-micro);
-  line-height: 1.6;
-}
-/* 桌面端说明压成单行；窄屏仍允许换行，不截断。 */
-@media (min-width: 768px) {
-  .ac-text-hint { white-space: nowrap; }
-}
-/* 复制靠左，取消 / 保存靠右 */
-.ac-text-copy { margin-right: auto; }
-/* 配置弹窗：小号窗，不随全站 .mk-modal__panel 的 480→900 在宽屏上长到半屏（两类名提权，压过断点里的基类规则） */
-.ac-conn-dlg.mk-modal__panel { width: min(560px, 100%); max-width: none; }
 /* 2026-11-29 走查：地址与密钥各占一整行——并排时 URL 被截断、两串长值挤在 560px 里。
    三个数字策略仍一行三列（短值，并排可读）。 */
 .ac-conn-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
@@ -1408,11 +1113,53 @@ async function resetConfig() {
 @media (max-width: 640px) {
   .ac-conn-policy, .ac-conn-pair { grid-template-columns: minmax(0, 1fr); }
 }
-/* 表单脚：保存常驻（无改动时禁用）+ 一句口径说明 + 贴右端的危险动作 */
-.ac-conn__foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 /* 危险动作贴左端（2026-11-29 修正：原 margin-left:auto 把整组推到右侧，
    重置与取消/保存紧挨着）；右侧留给取消 + 保存。 */
 .ac-conn__danger { margin-right: auto; white-space: nowrap; }
+
+/* 右侧抽屉（2026-12-03）：连接与 YAML 共用 AdminDetailDrawer 的头部/底栏，
+   页面只补内容节奏。 */
+.ac-drawer-eyebrow {
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+  color: var(--mk-muted);
+}
+.ac-drawer-sec { display: grid; gap: 10px; }
+.ac-drawer-sec__title {
+  margin: 0;
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+  color: var(--mk-muted);
+}
+.ac-yaml-path {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--mk-fs-micro);
+}
+.ac-yaml-hint {
+  margin: 0;
+  color: var(--mk-muted);
+  font-size: var(--mk-fs-micro);
+  line-height: 1.5;
+}
+.ac-yaml-preview {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-md);
+  background: var(--mk-surface-2);
+  color: var(--mk-ink);
+  font-size: var(--mk-fs-micro);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: calc(100vh - 250px);
+  overflow: auto;
+}
+.ac-yaml-preview--loading { color: var(--mk-muted); }
 
 .ac-key-wrap { display: grid; gap: 4px; min-width: 0; }
 .ac-key-input-row { display: flex; align-items: center; gap: 6px; }

@@ -100,11 +100,12 @@
                 </div>
               </td>
               <td>
-                <div class="mk-cell-main">
-                  <strong v-if="n.user?.name" :title="n.user.name">{{ n.user.name }}</strong>
-                  <span v-else class="mk-na">—</span>
-                  <span class="mk-cell-sub" :title="n.user?.email || n.userId">{{ n.user?.email || n.userId }}</span>
-                </div>
+                <MkLearnerCell
+                  v-if="n.user"
+                  :name="n.user.name"
+                  :email="n.user.email"
+                />
+                <span v-else class="mk-na">—</span>
               </td>
               <td><span class="mk-badge" :class="kindBadge(n.kind)">{{ kindText(n.kind) }}</span></td>
               <td>
@@ -291,6 +292,7 @@ import { askConfirm, doneConfirm, failConfirm } from './useConfirm'
 import { toast } from '@/utils/toast'
 import MockSkeletonTable from './SkeletonTable.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
+import MkLearnerCell from '@/components/mk/MkLearnerCell.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkSelect from '@/components/mk/MkSelect.vue'
@@ -665,18 +667,18 @@ void reload()
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-admin-fs-aux);
   color: var(--mk-muted);
 }
 .nt-list { flex: 1; min-height: 0; overflow-y: auto; }
 /* 已读率读数（2026-11-02）：从表格上方的独立聚合带收成筛选行尾的一枚小灰字。
    与页头状态条的 .mk-status__meta 同级，但不借用那个类（它按父级 .mk-status 排版）。 */
-.nt-rate-meta { font-size: var(--mk-fs-micro); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
+.nt-rate-meta { font-size: var(--mk-admin-fs-aux); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
 /* 未读信号（2026-10-26 重新设计）：整行蓝底撤除。
    原实现给每条未读行铺 --mk-blue-bg，而这批通知 90% 未读 → 整张表读成一块浅蓝、
    像全选态；规范里蓝只给交互与选中。未读现在只由「状态」列的蓝点 + 蓝字表达，
    行样式不再随已读态变化（批C 注释本就写着「行底色冗余信号降为一枚点」，此处补齐实现）。 */
-.nt-read { display: inline-flex; align-items: center; gap: 6px; font-size: var(--mk-fs-micro); color: var(--mk-faint); white-space: nowrap; }
+.nt-read { display: inline-flex; align-items: center; gap: 6px; font-size: var(--mk-admin-fs-aux); color: var(--mk-faint); white-space: nowrap; }
 .nt-read__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--mk-surface-3); flex: none; }
 .nt-read--no { color: var(--mk-blue-text); font-weight: 700; }
 .nt-read--no .nt-read__dot { background: var(--mk-blue); }
@@ -697,24 +699,24 @@ void reload()
 }
 .nt-candidate:hover { border-color: color-mix(in srgb, var(--mk-blue) 40%, transparent); }
 .nt-candidate--on { border-color: var(--mk-blue); box-shadow: 0 0 0 2px color-mix(in srgb, var(--mk-blue) 12%, transparent); }
-.nt-candidate strong { font-size: var(--mk-fs-micro); }
-.nt-none { color: var(--mk-faint); font-size: var(--mk-fs-micro); text-align: center; padding: 10px 0; }
+.nt-candidate strong { font-size: var(--mk-admin-fs-body); }
+.nt-none { color: var(--mk-faint); font-size: var(--mk-admin-fs-body); text-align: center; padding: 10px 0; }
 
 /* 4K：弹窗内候选列表跟随全站节奏 */
 @media (min-width: 2000px) {
-  .nt-candidate strong { font-size: var(--mk-fs-body); }
+  .nt-candidate strong { font-size: var(--mk-admin-fs-body); }
   .nt-candidate { padding: 10px 12px; }
-  .nt-none { font-size: var(--mk-fs-body); }
+  .nt-none { font-size: var(--mk-admin-fs-body); }
 }
 @media (min-width: 2800px) {
-  .nt-candidate strong { font-size: var(--mk-fs-body); }
+  .nt-candidate strong { font-size: var(--mk-admin-fs-body); }
   .nt-candidate { padding: 12px 14px; }
-  .nt-none { font-size: var(--mk-fs-body); }
+  .nt-none { font-size: var(--mk-admin-fs-body); }
 }
 @media (min-width: 3600px) {
-  .nt-candidate strong { font-size: var(--mk-fs-emphasis); }
+  .nt-candidate strong { font-size: var(--mk-admin-fs-body); }
   .nt-candidate { padding: 14px 16px; }
-  .nt-none { font-size: var(--mk-fs-emphasis); }
+  .nt-none { font-size: var(--mk-admin-fs-body); }
 }
 
 /* ================= 暗色模式（D1 补完）：站内通知 =================

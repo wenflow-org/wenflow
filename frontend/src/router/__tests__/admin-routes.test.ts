@@ -116,8 +116,7 @@ describe('Admin 路由重定向', () => {
       ['/admin/messages', '/admin/ops-hub', 'announce'],
       ['/admin/announcements', '/admin/ops-hub', 'announce'],
       ['/admin/notifications', '/admin/ops-hub', 'inapp'],
-      // 2026-10-19：「外挂能力」从「模型与接入」宿主拆回独立页 —— /admin/addons 不再是重定向，
-      // 而是真实场景路径（下面单独断言）；旧外部别名 /admin/external-capabilities 改投本页。
+      // 2026-12-03：插件并入系统设置页签（下面单独断言旧路径与旧别名都改投 tab=addons）。
       // 2026-11-01：运维工具/数据导出/会话安全/访问与注册 从运营中心迁入「系统设置」
       ['/admin/session-security', '/admin/system-settings', 'security'],
       // 2026-11-11：运维工具页签下线，旧入口改投健康中心（事件投递卡在那里）
@@ -132,18 +131,17 @@ describe('Admin 路由重定向', () => {
     }
   });
 
-  it('外挂能力拆回独立页（2026-10-19）：/admin/addons 是真实场景路径，旧别名与 ?tab=addons 改投', async () => {
-    // 真实路径不再重定向（由 /admin/:page? → AdminConsole 按场景 id 解析）
-    await router.push('/admin/addons');
-    expect(router.currentRoute.value.path).toBe('/admin/addons');
-    expect(router.currentRoute.value.query.tab).toBeUndefined();
-    // 旧外部别名
-    await router.push('/admin/external-capabilities');
-    expect(router.currentRoute.value.path).toBe('/admin/addons');
-    // 老书签：宿主页签键改投独立页，且不残留 tab（否则落到 api-config 的默认页签）
-    await router.push('/admin/api-config?tab=addons');
-    expect(router.currentRoute.value.path).toBe('/admin/addons');
-    expect(router.currentRoute.value.query.tab).toBeUndefined();
+  it('插件并入系统设置（2026-12-03）：旧独立页 / 旧别名 / 旧 ?tab= 全部改投 tab=addons', async () => {
+    for (const from of ['/admin/addons', '/admin/external-capabilities', '/admin/api-config?tab=addons']) {
+      await router.push(from);
+      expect(router.currentRoute.value.path, `${from} 未改投系统设置`).toBe('/admin/system-settings');
+      expect(router.currentRoute.value.query.tab, `${from} 应落到插件页签`).toBe('addons');
+    }
+    // 旧独立页上的非 tab 定位参数原样带走
+    await router.push('/admin/addons?focus=web');
+    expect(router.currentRoute.value.path).toBe('/admin/system-settings');
+    expect(router.currentRoute.value.query.tab).toBe('addons');
+    expect(router.currentRoute.value.query.focus).toBe('web');
   });
 
   it('退役场景深链保留业务 query（会话安全 ?user= 透传）', async () => {

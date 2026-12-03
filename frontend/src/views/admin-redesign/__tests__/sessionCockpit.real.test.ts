@@ -1203,19 +1203,19 @@ describe('SessionCockpit 双模式', () => {
     const wrapper = await mountCockpit('session-real', 'ts_real_1');
     await wrapper.findAll('.cp-stp')[2].trigger('click');
     await settle();
-    expect(wrapper.find('.cp-learn-rail').text()).toContain('当前课概念');
+    expect(wrapper.find('.cp-lesson-bar').text()).toContain('当前课概念');
 
     const row = wrapper.findAll('.cp-learn-tree__lesson').find((r) => (r.text() || '').includes('参数与返回值'));
     await row!.trigger('click');
     await settle();
-    const knowledge = wrapper.find('.cp-learn-rail');
+    const knowledge = wrapper.find('.cp-lesson-bar');
     expect(knowledge.text()).toContain('归档课概念');
     expect(knowledge.text()).not.toContain('当前课概念');
-    expect(knowledge.find('.cp-rail-block__title').text()).toContain('本课知识状态');
-    // 阶段信息收成一条极简操作栏；有总结的课可一键带到总结页
+    expect(knowledge.text()).toContain('本课知识状态');
+    // 阶段信息收成一条极简摘要条；有总结的课可一键带到总结页
     expect(knowledge.text()).toContain('阶段');
     expect(knowledge.text()).not.toContain('所属阶段进度');
-    const toWrapup = knowledge.find('.cp-rail-stage__link');
+    const toWrapup = knowledge.find('.cp-lesson-bar__link');
     expect(toWrapup.exists()).toBe(true);
     await toWrapup.trigger('click');
     await settle();

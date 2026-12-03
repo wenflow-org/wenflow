@@ -22,6 +22,10 @@ import { mkSelectValue } from '@/components/mk/__tests__/mkSelect';
 import { dataSource, liveSkillStatsMap } from '../store';
 import { liveSkillProfiles } from '../live';
 
+const { coverageMock } = vi.hoisted(() => ({
+  coverageMock: vi.fn(async () => ({ data: { data: { skills: [] as Array<Record<string, unknown>> } } }))
+}));
+
 vi.mock('../live', async () => {
   const { ref } = await import('vue');
   return {
@@ -67,7 +71,8 @@ vi.mock('@/api/adminApi', () => {
   return {
     adminSkillsApi: apiObject({
       getSkills: vi.fn(async () => ({ data: { data: { skills: [] } } })),
-      getReconciliation: vi.fn(async () => ({ data: { data: {} } }))
+      getReconciliation: vi.fn(async () => ({ data: { data: {} } })),
+      getSkillModelCoverage: coverageMock
     }),
     adminApiConfigApi: apiObject(),
     adminMcpApi: apiObject(),
@@ -189,6 +194,33 @@ describe('Skills 列表筛选 ↔ URL', () => {
     expect(router.currentRoute.value.query.pill).toBeUndefined();
     expect(router.currentRoute.value.query.page).toBeUndefined();
     expect(router.currentRoute.value.query.size).toBeUndefined();
+    w.unmount();
+  });
+
+  it('?model= 深链：模型胶囊落位并按生效模型筛行，切「全部」清回 URL', async () => {
+    coverageMock.mockResolvedValue({
+      data: {
+        data: {
+          skills: Array.from({ length: TOTAL }, (_, i) => {
+            const n = i + 1;
+            return {
+              skillId: `skill-${String(n).padStart(2, '0')}`,
+              effectiveModel: n <= 6 ? 'model-a' : 'model-b',
+              inherited: false
+            }
+          })
+        }
+      }
+    });
+    const { w, router } = await mountAt('/admin/skills?model=model-a');
+    expect(filterValue(w as never, '模型')).toBe('model-a');
+    expect(w.findAll('tbody tr')).toHaveLength(6);
+    expect(router.currentRoute.value.query.model).toBe('model-a');
+
+    await chooseFilter(w as never, '模型', '全部');
+    await flushPromises();
+    expect(w.findAll('tbody tr')).toHaveLength(TOTAL);
+    expect(router.currentRoute.value.query.model).toBeUndefined();
     w.unmount();
   });
 

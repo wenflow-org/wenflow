@@ -66,6 +66,9 @@ const toNum = (v: number | bigint | null | undefined): number => Number(v ?? 0);
  * toMs=null 表示至当前。calledAt 是 epoch 毫秒整数列。
  * 失败口径：success=0（与 /admin/execution-logs status=err 同判据，含超时；
  * success 为 NULL 的行不计失败，与原 JS `=== false` 口径一致）。
+ * 行集口径（2026-12-03 用户对账 233 vs 243）：排除 path-agent 的 stage 事件，
+ * 与执行日志 / 侧栏「近 7 天」同一批行。stage 事件不是一次模型/工具调用，
+ * 执行日志默认不列；成本页若计入，同名失败数会多出 10 次。
  */
 export async function aggregateWindow(
   fromMs: number,
@@ -79,6 +82,7 @@ export async function aggregateWindow(
            SUM(CASE WHEN executionLayer = 'api-gateway' AND tokensUsed > 0 THEN tokensUsed ELSE 0 END) AS tokens
     FROM agent_call_logs
     WHERE calledAt >= ${fromMs} ${upper} ${userScopeSql(userIds)}
+      AND agentId <> 'path-agent'
   `);
   const r = rows[0];
   return { calls: toNum(r?.calls), failed: toNum(r?.failed), tokens: toNum(r?.tokens) };

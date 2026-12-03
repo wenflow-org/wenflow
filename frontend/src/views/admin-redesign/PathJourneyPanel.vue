@@ -126,7 +126,7 @@
                  读者分不出哪些任务现在能动手（2026-11-02 评审 R54/R63）。
                  锁定行去掉复选框与状态徽章、整体压一档——信息不少，可操作性不再冒充。 -->
             <div
-              v-for="t in m.subtasks"
+              v-for="(t, ti) in m.subtasks"
               :key="t.id"
               class="pd-task"
               :class="{
@@ -142,7 +142,9 @@
               @keydown.enter.prevent="activateTaskKey($event, t, m)"
               @keydown.space.prevent="activateTaskKey($event, t, m)"
             >
-              <span v-if="m.status !== 'locked'" class="pd-task__box" aria-hidden="true">✓</span>
+              <!-- 左侧不再用「可勾选」的方框/绿勾（2026-12-03）：改等宽子序号（1.1 / 1.2），
+                   与阶段头的里程碑编号组成同一套课程结构；完成态收去行尾静默文字。 -->
+              <span v-if="m.status !== 'locked'" class="pd-task__no" aria-hidden="true">{{ `${m.stageNumber || i + 1}.${ti + 1}` }}</span>
               <span class="pd-task__main">
                 <strong class="pd-task__title" :title="t.title">{{ t.title }}</strong>
                 <span class="pd-task__subline">
@@ -158,13 +160,16 @@
                   >📎 {{ taskRefLabel(firstTaskRef(t.id)!) }}</button>
                 </span>
               </span>
+              <!-- 行尾状态：已完成/未开始只用静默灰字，只有进行中（蓝）与中断（琥珀）
+                   保留语义色——完成不是「成就」，不该用高饱和实心块抢标题。 -->
+              <span v-if="m.status !== 'locked' && t.status === 'completed'" class="pd-task__done">{{ taskLabel(t) }}</span>
               <span
-                v-if="m.status !== 'locked' && (t.status === 'in_progress' || taskInterrupted(t))"
+                v-else-if="m.status !== 'locked' && (t.status === 'in_progress' || taskInterrupted(t))"
                 class="mk-badge"
                 :class="taskBadge(t.status, t)"
                 :title="taskTitle(t)"
               >{{ taskLabel(t) }}</span>
-              <span v-else-if="m.status !== 'locked'" class="visually-hidden">{{ taskLabel(t) }}</span>
+              <span v-else-if="m.status !== 'locked'" class="pd-task__state">{{ taskLabel(t) }}</span>
             </div>
             <!-- .pd-none 仅作既有单测钩子保留（样式由共享 .mk-empty--line 承担，审核 #76）
                  锁定阶段的「待解锁后生成」已写在阶段头 meta，展开后不再重复一行。 -->
@@ -789,9 +794,10 @@ async function retryGeneration() {
 .pjp-overview > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .pjp-overview dt { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .pjp-overview dd { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-ink); font-weight: 600; text-align: right; }
-@media (max-width: 1280px) {
-  .pjp-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .pjp-side { order: -1; max-height: 42vh; border-left: 0; border-bottom: 1px solid var(--mk-line); }
+@media (max-width: 1023px) {
+  /* 与 Goal 页同一断点、同一堆叠顺序（2026-12-03）：先正文后概览，不再把右栏翻到顶部 */
+  .pjp-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; }
+  .pjp-side { max-height: none; border-left: 0; border-top: 1px solid var(--mk-line); }
   .pjp-main { padding: 12px 14px 16px; }
 }
 
@@ -824,11 +830,13 @@ async function retryGeneration() {
 .pd-stage__head--toggle:hover { background: var(--mk-surface-3); }
 .pd-stage__head--toggle:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: -2px; }
 .pd-stage__chevron { flex: none; width: 14px; text-align: center; color: var(--mk-muted); font-size: var(--mk-fs-body); }
+/* 里程碑编号：实心亮蓝圆 → 全站统一的浅蓝软标（2026-12-03 降噪），等宽数字对齐 */
 .pd-stage__n {
-  width: 22px; height: 22px; border-radius: 50%;
+  min-width: 22px; height: 22px; padding: 0 5px; border-radius: var(--mk-radius-xs);
   display: grid; place-items: center; flex: none;
-  font-size: var(--mk-fs-micro); font-weight: 700;
-  background: var(--mk-blue); color: var(--mk-on-fill, #ffffff);
+  font-family: var(--mk-mono); font-size: var(--mk-fs-micro); font-weight: 600;
+  background: var(--mk-blue-bg); color: var(--mk-blue-text);
+  font-variant-numeric: tabular-nums;
 }
 .pd-stage--idle .pd-stage__n { background: var(--mk-surface-3); color: var(--mk-muted); }
 .pd-stage__title {
@@ -851,7 +859,7 @@ async function retryGeneration() {
 .pd-stage__brief-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pd-stage__hours { color: var(--mk-faint); font-size: var(--mk-fs-micro); font-family: var(--mk-mono); }
 
-/* taskrow（原型 .taskrow：✓ 框 + 任务名/副行 + 状态 pill；--done/--active 修饰） */
+/* taskrow（原型 .taskrow：左子序号 + 任务名/副行 + 行尾静默状态；--done/--active 修饰） */
 .pd-task {
   display: flex;
   align-items: flex-start;
@@ -865,20 +873,24 @@ async function retryGeneration() {
   color: inherit;
   text-align: left;
 }
-.pd-task__box {
-  width: 18px; height: 18px; flex: none; margin-top: 1px;
-  border: 2px solid var(--mk-line);
-  border-radius: var(--mk-radius-xs);
-  display: grid; place-items: center;
-  font-size: var(--mk-fs-micro); color: transparent;
+/* 子序号：等宽、淡灰、tabular-nums，与里程碑编号同一套结构；不再画方框（避免读成可勾选） */
+.pd-task__no {
+  flex: none; min-width: 28px; margin-top: 1px;
+  font-family: var(--mk-mono); font-size: var(--mk-fs-micro);
+  color: var(--mk-faint); font-variant-numeric: tabular-nums;
+  line-height: 1.5; letter-spacing: 0.02em;
 }
-.pd-task--done .pd-task__box { background: var(--mk-green); border-color: var(--mk-green); color: var(--mk-on-fill, #ffffff); }
-.pd-task--active .pd-task__box { border-color: var(--mk-blue); }
-/* 未解锁阶段的任务行：没有复选框与状态徽章，整行压到次级色，读作「还不能动手」 */
+/* 完成/未开始：行尾静默文字，不给底色与字重 */
+.pd-task__done,
+.pd-task__state {
+  flex: none; color: var(--mk-faint);
+  font-size: var(--mk-fs-micro); font-weight: 500; white-space: nowrap;
+}
+.pd-task--done .pd-task__title { color: var(--mk-muted); font-weight: 500; }
+/* 未解锁阶段的任务行：没有状态徽章，整行压到次级色，读作「还不能动手」 */
 .pd-task--locked { opacity: 0.55; }
 .pd-task--locked .pd-task__title { font-weight: 500; color: var(--mk-muted); }
 /* 有课堂会话但任务未完成（timeout 等）：路径页与学习页同标「中断」，不再显示「未开始」 */
-.pd-task--interrupted .pd-task__box { border-color: var(--mk-amber); color: var(--mk-amber); }
 .pd-task--clickable { cursor: pointer; }
 .pd-task--clickable:hover { border-color: rgba(47, 106, 224, 0.3); background: var(--mk-surface-2); }
 .pd-task--clickable:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }

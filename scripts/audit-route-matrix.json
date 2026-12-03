@@ -24,7 +24,7 @@
     { "name": "orchestrator-routing", "url": "/admin/orchestrator?tab=routing&stage=teaching" },
     { "name": "orchestrator-governance", "url": "/admin/orchestrator?tab=governance&stage=teaching" },
     { "name": "skills-run", "url": "/admin/skills?tab=run", "tier": true },
-    { "name": "addons", "url": "/admin/addons", "frozen": true },
+    { "name": "system-settings-addons", "url": "/admin/system-settings?tab=addons", "frozen": true },
     { "name": "exec-logs", "url": "/admin/execution-logs?tab=logs", "tier": true },
     { "name": "exec-trace", "url": "/admin/execution-logs?tab=trace" },
     { "name": "exec-cost", "url": "/admin/execution-logs?tab=cost" },

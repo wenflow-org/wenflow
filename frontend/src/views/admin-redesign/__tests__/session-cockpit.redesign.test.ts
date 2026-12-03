@@ -460,12 +460,14 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     expect(steps[2].find('.cp-stp__state').text()).toBe('进行中');
     expect(steps[3].classes()).toContain('cp-stp--idle');
     expect(steps[3].find('.cp-stp__state').text()).toBe('待进入');
-    // done 步点 = ✓ 字标 + 真实 meta（Goal 学习者发言数）；无真实数字的阶段不硬造。
+    // done 步点 = 等宽序号（01），完成态由右上角静默「已完成」承担（2026-12-03 撤绿勾）；
+    // 真实 meta（Goal 学习者发言数）保留，无真实数字的阶段不硬造。
     // 口径 2026-10-06 审核 §主题 4：原「对话 N 轮」数的是含平台回复的全量消息，
     // 与同卡 statstrip「已用回合」（只数 user）打架；现统一为只数学习者发言。
-    expect(steps[0].find('.cp-stp__dot').text()).toBe('✓');
+    expect(steps[0].find('.cp-stp__dot').text()).toBe('01');
     expect(steps[0].find('.cp-stp__meta').text()).toBe('学习者发言 1');
-    // 完成态不再挂绿胶囊：绿勾 + 步骤条已完成底色足够，避免满屏「已完成」
+    // 完成态不再挂绿胶囊：静默「已完成」文字 + 中性顶轨，避免满屏「已完成」
+    expect(steps[1].find('.cp-stp__done').text()).toBe('已完成');
     expect(steps[1].find('.cp-stp__state').exists()).toBe(false);
 
     // 2026-11-09 头部降噪：外层卡与整个卡头（标题 /「阶段已推进 N / 4」/ 下游直达按钮）撤除，
@@ -520,17 +522,18 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     w.unmount();
   });
 
-  it('知识状态更新：真实 knowledgeState 渲染 ranklist（progress 缺失回退状态词，不硬造 ±Δ）', async () => {
+  it('知识状态更新：真实 knowledgeState 渲染为本课状态胶囊（progress 缺失回退状态词，不硬造 ±Δ）', async () => {
     stableVirtualApi.getRealSessionConsole.mockResolvedValue(realTeachingPayload());
     const w = await mountCockpit('session-real', 'ts_re_1');
     await w.findAll('.cp-stp')[2].trigger('click'); // Learn 页签（2026-10-12 四页拆分：卡归位 Learn 页）
     await settle();
 
-    const rows = w.findAll('.cp-ranklist__row');
-    expect(rows.map((r) => r.find('.cp-ranklist__name').text())).toEqual(['变量与赋值', '函数参数', '作用域']);
-    expect(rows.map((r) => r.find('.cp-ranklist__val').text())).toEqual(['92%', '46%', '待复习']);
+    const pills = w.findAll('.cp-know-pill');
+    expect(pills.map((r) => r.find('.cp-know-pill__name').text())).toEqual(['变量与赋值', '函数参数', '作用域']);
+    expect(pills.map((r) => r.find('.cp-know-state').text())).toEqual(['已掌握', '学习中', '待复习']);
+    expect(pills.filter((p) => p.find('.cp-know-pill__val').exists()).map((r) => r.find('.cp-know-pill__val').text())).toEqual(['92%', '46%']);
     // 原型的 ±百分比增量为假数据：后端无增量字段，页面不得出现 ± 值
-    expect(w.find('.cp-ranklist').text()).not.toMatch(/[+-]\d+%/);
+    expect(w.find('.cp-know-list').text()).not.toMatch(/[+-]\d+%/);
 
     w.unmount();
   });
@@ -551,17 +554,17 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
 
     await w.findAll('.cp-stp')[2].trigger('click'); // Learn 页签
     await settle();
-    const card = w.find('.cp-learn-rail');
-    expect(card.exists()).toBe(true);
-    const rows = card.findAll('.cp-ranklist__row');
+    const bar = w.find('.cp-lesson-bar');
+    expect(bar.exists()).toBe(true);
+    const pills = bar.findAll('.cp-know-pill');
     // 2026-10-11 走查：进度与状态是两维，原先只显进度，100% + status=learning 被读成「已掌握」
-    expect(rows[0].find('.cp-ranklist__val').text()).toBe('100%');
-    expect(rows[0].find('.cp-ranklist__state').text()).toBe('学习中');
-    expect(rows[0].find('.cp-ranklist__state').attributes('data-tone')).toBe('info');
-    expect(rows[1].find('.cp-ranklist__state').text()).toBe('已掌握');
-    // 2026-12-01：右栏来源跟着选中课点名；没有课映射时回落「会话知识状态」，不再写死「最近一次课堂」
-    expect(card.find('.cp-rail-block__title').text()).toContain('本课知识状态');
-    expect(card.text()).not.toContain('最近一次课堂');
+    expect(pills[0].find('.cp-know-pill__val').text()).toBe('100%');
+    expect(pills[0].find('.cp-know-state').text()).toBe('学习中');
+    expect(pills[0].find('.cp-know-state').attributes('data-tone')).toBe('info');
+    expect(pills[1].find('.cp-know-state').text()).toBe('已掌握');
+    // 2026-12-01：状态来源跟着选中课点名；没有课映射时回落「会话知识状态」，不再写死「最近一次课堂」
+    expect(bar.text()).toContain('本课知识状态');
+    expect(bar.text()).not.toContain('最近一次课堂');
 
     // 切到 总结 页 → 整卡退场（课堂数据不进总结页）
     await w.findAll('.cp-stp')[3].trigger('click');
@@ -590,10 +593,10 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     w.unmount();
   });
 
-  it('目标页宽屏两栏：左对话 / 右目标确认方案，时间指标双格，字段/title 完好', async () => {
+  it('目标页宽屏两栏：左对话 / 右目标确认方案，与路径页同一 320px 右栏', async () => {
     const src = readFileSync(SESSION_COCKPIT_SRC, 'utf8');
-    // 左右分栏 1.5fr / 1fr，右侧最小 360px；对话容器不再写死 760px
-    expect(src).toMatch(/\.cp-goal-grid\s*\{[\s\S]{0,200}?grid-template-columns:\s*minmax\(0,\s*1\.5fr\)\s+minmax\(360px,\s*1fr\)/)
+    // 2026-12-03 收口：全局组（目标 / 路径）共用 1fr + 320px，切 Tab 右栏竖线不动
+    expect(src).toMatch(/\.cp-goal-grid\s*\{[\s\S]{0,200}?grid-template-columns:\s*minmax\(0,\s*1fr\)\s+320px/)
     expect(src).not.toContain('max-width: 760px')
 
     const payload = realTeachingPayload();

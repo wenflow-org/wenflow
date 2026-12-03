@@ -75,7 +75,7 @@ const fullTitle = computed(() => {
 </script>
 
 <style scoped>
-.mk-learner-cell { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.mk-learner-cell { display: flex; align-items: center; gap: 9px; min-width: 0; font-size: var(--mk-admin-fs-body); }
 .mk-learner-cell__main { min-width: 0; flex: 1; }
 .mk-learner-cell__line { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .mk-learner-cell__line > .mk-badge { flex: none; }

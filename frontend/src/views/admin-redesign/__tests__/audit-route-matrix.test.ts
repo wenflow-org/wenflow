@@ -3,7 +3,7 @@
  *
  * 四条审计脚本共用 scripts/audit-route-matrix.json。本测试锁三件事：
  * ① 矩阵只收真实可达页面，不再保留已改投的重定向别名；
- * ② 当前场景（session-audit / addons / system-settings 页签 / library / 课程评估）都在表里；
+ * ② 当前场景（session-audit / system-settings 页签（含插件）/ library / 课程评估）都在表里；
  * ③ 所有脚本都从共享矩阵取页面，不再各写一份会腐烂的数组。
  */
 import { readFileSync } from 'node:fs';
@@ -60,8 +60,8 @@ describe('审计脚本共享路由矩阵', () => {
     expect(new Set(urls(admin)).size, '同一 URL 不重复扫').toBe(admin.length);
 
     const expected = [
-      'overview', 'glossary', 'people', 'learner-state', 'session-audit', 'addons',
-      'system-settings-api', 'system-settings-export', 'system-settings-security', 'system-settings-access',
+      'overview', 'glossary', 'people', 'learner-state', 'session-audit',
+      'system-settings-api', 'system-settings-addons', 'system-settings-export', 'system-settings-security', 'system-settings-access',
       'ops-hub-feedback', 'ops-hub-achievements', 'ops-hub-announce', 'ops-hub-inapp',
       'exec-logs', 'exec-trace', 'exec-cost', 'skill-detail', 'user-detail', 'path-detail',
     ];
@@ -98,6 +98,7 @@ describe('审计脚本共享路由矩阵', () => {
       '/admin/announcements',
       '/admin/session-security',
       '/admin/trace-waterfall',
+      '/admin/addons',
     ];
     for (const url of adminUrls) {
       const path = new URL(url, 'http://audit.local').pathname;
