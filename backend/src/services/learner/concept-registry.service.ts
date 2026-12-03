@@ -26,7 +26,7 @@ import { logger } from '../../utils/logger';
 import { isPlaceholderConceptKey, normalizeConceptKey } from '../memory/concept-key';
 
 export type ConceptLevel = 'concept' | 'kc';
-export type AliasSource = 'write_time' | 'consolidator' | 'human' | 'backfill';
+export type AliasSource = 'write_time' | 'consolidator' | 'human' | 'backfill' | 'kc-promotion';
 
 export interface ResolveOptions {
   /** 未命中时是否创建新概念（默认 true）。回填/只读校验可传 false。 */

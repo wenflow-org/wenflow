@@ -75,6 +75,23 @@ describe('coerceKcMapperParsed', () => {
     expect(nodeIds).toContain('kc-main');
     expect(nodeIds).not.toContain('kc-orphan');
   });
+
+  it('prerequisiteKCs 的对象形引用（{ kcId }）归一为字符串，派生边不丢', () => {
+    const out = coerceKcMapperParsed({
+      conceptKcs: [
+        {
+          conceptId: 'c1',
+          kcs: [
+            { kcId: 'kc-a', name: '识别参照点', taxonomy: 'conceptual' },
+            { kcId: 'kc-b', name: '判断损失厌恶', taxonomy: 'conceptual', prerequisiteKCs: [{ kcId: 'kc-a' }] },
+          ],
+        },
+      ],
+      taskKcLinks: [{ taskKey: 'task-1-0', taskTitle: 't', linkedKCs: ['kc-a', 'kc-b'] }],
+    });
+    expect(out.conceptKcs[0].kcs[1].prerequisiteKCs).toEqual(['kc-a']);
+    expect(out.kcGraph.edges).toEqual([{ from: 'kc-a', to: 'kc-b', relation: 'prerequisite' }]);
+  });
 });
 
 describe('悬空前置', () => {
@@ -94,6 +111,22 @@ describe('悬空前置', () => {
   it('粒度审计显式报 KC_DANGLING_PREREQ', () => {
     const warnings = auditKcGranularity({ conceptKcs: dangling, taskKcLinks: [] }, { subtasks: [] });
     expect(warnings.some((w) => w.startsWith('KC_DANGLING_PREREQ'))).toBe(true);
+  });
+
+  it('直接审计未归一的对象形前置引用时告警 KC_PREREQ_SHAPE_OBJECT', () => {
+    const warnings = auditKcGranularity(
+      {
+        conceptKcs: [
+          {
+            conceptId: 'c1',
+            kcs: [{ kcId: 'kc-b', name: '判断损失厌恶', taxonomy: 'conceptual', prerequisiteKCs: [{ kcId: 'kc-a' }] }],
+          },
+        ],
+        taskKcLinks: [],
+      },
+      { subtasks: [] },
+    );
+    expect(warnings.some((w) => w.startsWith('KC_PREREQ_SHAPE_OBJECT'))).toBe(true);
   });
 
   it('关联审计按 taskKey 对齐：同名任务不会互相顶替', () => {
