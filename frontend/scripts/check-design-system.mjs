@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 设计系统守卫（ADMIN_PAGE_TEMPLATES.md 阶段 0 门禁）
+ * 设计系统守卫（管理台页面模板阶段 0 门禁）
  *
  * 二十条规则（下列 1–8 逐条展开；9 起为后续增补，其约定集中记在文末段落里）：
  * 20) 页面 scoped 不得把 --min 空态覆写成贴顶（place-content/align-content: start）

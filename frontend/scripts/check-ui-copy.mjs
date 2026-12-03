@@ -2,7 +2,7 @@
 /**
  * UI 文案反模式门禁（基线化：只拦「相对基线的新增」，便于存量分批清理）
  *
- * 规则（详见 doc/local/copy-audit-2026-10-14/REPORT.md §6）：
+ * 规则（历史审计报告 §6，报告已移出仓库）：
  *   R1 分号拼接：一句塞两事
  *   R2 隔空指路：右上角 / 下方 / 左侧 / 切到 / 页头 …
  *   R3 交互说明书：点击…可 / 点此 / 悬停 / 再点一次 …
@@ -304,7 +304,7 @@ for (const f of findings) {
 if (added.length) {
   console.error(`✖ UI 文案新增反模式 ${added.length} 处（基线：${Object.entries(base.rules).map(([k, v]) => `${k}=${v}`).join(' ')}）\n`);
   for (const f of added) console.error(`  ${f.file}:${f.line}  [${f.rule}] ${f.why}\n    ${f.text}`);
-  console.error('\n按 doc/local/copy-audit-2026-10-14/REPORT.md §6 的三种改法处理：删 / 变控件 / 收 tooltip。');
+  console.error('\n按「删 / 变控件 / 收 tooltip」三种改法处理。');
   process.exit(1);
 }
 const improved = [];
