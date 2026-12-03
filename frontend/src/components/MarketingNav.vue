@@ -215,7 +215,7 @@ onUnmounted(() => {
   padding: 9px 14px;
   /* 外层是白胶囊，内层选中态也用 pill，避免「胶囊里再套圆角方块」的层级噪音 */
   border-radius: var(--mk-radius-pill);
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--muted);
   text-decoration: none;
@@ -265,7 +265,7 @@ onUnmounted(() => {
   min-height: 44px;
   padding: 0 18px;
   border-radius: var(--mk-radius-pill);
-  font-size: 15px;
+  font-size: calc(15px * var(--mk-fs-scale));
   font-weight: 800;
   text-decoration: none;
   border: 1px solid transparent;
@@ -298,7 +298,7 @@ onUnmounted(() => {
   .mknav__acts .mknav__btn {
     min-height: 38px;
     padding: 0 14px;
-    font-size: 14px;
+    font-size: calc(14px * var(--mk-fs-scale));
   }
 }
 .mknav__btn--ghost {
@@ -444,7 +444,7 @@ onUnmounted(() => {
   .mknav__btn {
     min-height: 40px;
     padding: 0 14px;
-    font-size: 14px;
+    font-size: calc(14px * var(--mk-fs-scale));
   }
 }
 
@@ -484,13 +484,13 @@ onUnmounted(() => {
     height: 58px;
   }
   .mknav__link {
-    font-size: 16px;
+    font-size: calc(16px * var(--mk-fs-scale));
     padding: 10px 18px;
   }
   .mknav__btn {
     min-height: 48px;
     padding: 0 20px;
-    font-size: 16px;
+    font-size: calc(16px * var(--mk-fs-scale));
   }
 }
 </style>

@@ -103,7 +103,7 @@
                 class="mk-th--right mk-th--sortable u-c-paths"
                 :aria-sort="userSortState('paths')"
                 @click="toggleUserSort('paths')"
-              ><button type="button" class="mk-th__btn" @click.stop="toggleUserSort('paths')">路径 / 课堂（条 / 节）<span class="mk-th__caret" aria-hidden="true"></span></button></th>
+              ><button type="button" class="mk-th__btn" title="路径数 / 课堂数（条 / 节）" @click.stop="toggleUserSort('paths')">路径 / 课堂<span class="mk-th__caret" aria-hidden="true"></span></button></th>
               <th
                 v-if="showCol('created')"
                 scope="col"
@@ -853,6 +853,30 @@ function clearFilters() {
   -webkit-mask-image: linear-gradient(to bottom, var(--mk-ink) 0, var(--mk-ink) calc(100% - 12px), transparent 100%);
   mask-image: linear-gradient(to bottom, var(--mk-ink) 0, var(--mk-ink) calc(100% - 12px), transparent 100%);
 }
+/* 横向滚动提示（2026-12-03 多分辨率走查 P2-4）：本表自带底部渐隐，会盖掉 .mk-table-scroll 的
+   右缘提示层；这里叠成两层并取交集（mask 多层默认是并集，不取交集就都没有渐隐）。
+   右缘那层的位置动画与本页关键帧同名绑定，两层各走各的位置。 */
+@supports (animation-timeline: scroll()) {
+  .ul-tablewrap {
+    -webkit-mask-image:
+      linear-gradient(to bottom, var(--mk-ink) 0, var(--mk-ink) calc(100% - 12px), transparent 100%),
+      linear-gradient(to right, black calc(100% - 36px), transparent);
+    -webkit-mask-composite: source-in;
+    mask-image:
+      linear-gradient(to bottom, var(--mk-ink) 0, var(--mk-ink) calc(100% - 12px), transparent 100%),
+      linear-gradient(to right, black calc(100% - 36px), transparent);
+    mask-composite: intersect;
+    -webkit-mask-size: 100% 100%, calc(100% + 36px) 100%;
+    mask-size: 100% 100%, calc(100% + 36px) 100%;
+    animation-name: ul-scroll-hint;
+  }
+  @keyframes ul-scroll-hint {
+    from {
+      -webkit-mask-position: 0 0, -36px 0;
+      mask-position: 0 0, -36px 0;
+    }
+  }
+}
 /* 批量模式下给表格留出浮条的高度（2026-11-02 评审：吸底浮条压穿最后一行，
    把「管理员」标签和表格底边一起盖住） */
 .ul-scroll--batch { padding-bottom: 56px; }
@@ -877,7 +901,10 @@ function clearFilters() {
 .u-c-email { width: 280px; }
 .u-c-role { width: 96px; }
 /* 390 档 fixed 表按比例摊薄列宽，「路径 / 课堂」+ 右缘 caret（绝对定位 -12px）会贴到内衬里；
-   112 = 文字 75 + 左右内衬 32 + 余量，窄屏保整词与箭头。 */
+   112 = 文字 75 + 左右内衬 32 + 余量，窄屏保整词与箭头。
+   表头只留「路径 / 课堂」（2026-12-03 多分辨率走查 P1-4）：量词「（条 / 节）」每个单元格
+   读数后已经就地写着（「1 条 / 1 节」），表头再复述一遍要 170px，平板竖屏 768 下列被摊薄后
+   硬裁成「路径 / 课堂（条 / ⌐」并撞上「最后登录」；口径收进 title。 */
 .u-c-paths { width: 112px; min-width: 112px; }
 .u-c-created { width: 100px; }
 .u-c-lastlogin { width: 100px; }
@@ -892,6 +919,16 @@ function clearFilters() {
 .ul-nameline__link { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: inherit; cursor: pointer; text-align: left; min-width: 0; }
 .ul-nameline__link:hover { color: var(--mk-blue-text); text-decoration: underline; }
 .ul-nameline .mk-badge { flex: none; }
+/* 触控热区（2026-12-03 多分辨率走查 P2-3）：姓名入口在手机 / 平板上只有 23px 高，手指点不中。
+   触控档纵向补内边距到 39px（仓库触控地板：任何可点元素不低于 36），负外边距抵消增量，
+   文字位置与行高不变。内边距必须与负外边距成对写在这条基础规则后面：上面的 padding: 0
+   会压掉同特异性的全局规则，只剩负外边距时盒子比内容矮、姓名上移压住行线。 */
+@media (hover: none), (pointer: coarse), (max-width: 1024px) {
+  .ul-nameline__link {
+    padding-block: var(--mk-space-2);
+    margin-block: calc(-1 * var(--mk-space-2));
+  }
+}
 
 /* 邮箱列（原型独立邮箱列，sub 字级弱于姓名）。
    原型 .tbl 是自动布局：列宽随内容，超长邮箱用 max-width 截断兜底

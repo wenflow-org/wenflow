@@ -399,6 +399,9 @@ function decl(rule: string, prop: string): string | null {
 
 const px = (v: string | null): number | null => {
   if (v === null) return null;
+  // 2026-12-03：calc(Npx * var(--mk-fs-scale)) 取 N 作基准字号（档位只会往上放大）
+  const scaled = /^calc\(\s*(-?[\d.]+)px\s*\*/.exec(v);
+  if (scaled) return Number(scaled[1]);
   if (v === '0') return 0;
   const m = /^(-?[\d.]+)px$/.exec(v);
   return m ? Number(m[1]) : null;
@@ -593,6 +596,9 @@ function decl(rule: string, prop: string): string | null {
 
 const px = (v: string | null): number | null => {
   if (v === null) return null;
+  // 2026-12-03：calc(Npx * var(--mk-fs-scale)) 取 N 作基准字号（档位只会往上放大）
+  const scaled = /^calc\(\s*(-?[\d.]+)px\s*\*/.exec(v);
+  if (scaled) return Number(scaled[1]);
   // 0 可以不带单位（`padding: 10px 0` 是常态写法），其余必须带 px
   if (v === '0') return 0;
   const m = /^(-?[\d.]+)px$/.exec(v);
@@ -967,7 +973,7 @@ describe('入口态：居中标题 → 大输入卡 → 轻量胶囊（2026-11-0
     const h1 = ruleOf(allStyles, '.entry__hero h1');
     expect(decl(h1, 'font-size'), '标题仍是 20px 以下，压不住整页').toBe('clamp(20px, 2.4vw, 24px)');
     const p = ruleOf(allStyles, '.entry__hero p');
-    expect(decl(p, 'font-size')).toBe('14px');
+    expect(decl(p, 'font-size')).toBe('calc(14px * var(--mk-fs-scale))');
     expect(decl(p, 'max-width'), '#55 的 640 列护栏不能动').toBe('640px');
   });
 
@@ -1013,7 +1019,7 @@ describe('入口态：居中标题 → 大输入卡 → 轻量胶囊（2026-11-0
     expect(decl(card, 'height'), 'lt36 预算恒为 0：胶囊盒子不许低于 36px').toBe('36px');
     expect(decl(card, 'border-radius'), '没做成胶囊（999）').toBe('999px');
     expect(decl(card, 'background'), '胶囊不该有实底：会和输入框抢材质').toBe('transparent');
-    expect(decl(card, 'font-size')).toBe('13px');
+    expect(decl(card, 'font-size')).toBe('calc(13px * var(--mk-fs-scale))');
     // 池子里的图标是 18px 的 svg，字号必须落在 svg 上
     expect(ruleOf(allStyles, '.scene-card__icon svg')).toContain('width: 15px');
   });

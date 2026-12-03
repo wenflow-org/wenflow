@@ -1318,6 +1318,18 @@ onMounted(() => {
   void loadClosure()
   // 数据截至不预设挂载时刻：轮询首轮（immediate）成功拉到数据后由回调打点
   startAutoRefresh()
+  /* 2026-12-03 走查 P2-10：boot 的后台域还没全部返回时，上一行的立即轮询会被 liveLoading
+     守卫整次丢弃（live.ts refreshLiveOverview）。闭环 / Skill 用量吃 boot 快照照常出数，
+     KPI 卡却要干等下一轮轮询（30s）。boot 加载一结束就补刷一次——落定口径不变，
+     仍然只认本次挂载内完成的刷新，不拿 boot 旧值 / 冷启动 0 上卡。 */
+  if (liveLoading.value) {
+    const stopWaiting = watch(liveLoading, (loading) => {
+      if (loading) return
+      stopWaiting()
+      void refreshOverviewTracked().then((ok) => { if (ok) lastUpdated.value = nowHm() })
+    })
+    onBeforeUnmount(stopWaiting)
+  }
 })
 watch(dataSource, () => {
   lastUpdated.value = nowHm()
@@ -1465,6 +1477,17 @@ html[data-theme='dark'] .loop__step--alert .loop__no { color: var(--mk-amber); }
 /* 指标行 = 数值 + 失败徽章（错误内联，2026-10-03）：徽章可点，需手型与文字对齐 */
 .loop__valrow { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
 .loop__fail { cursor: pointer; font-family: inherit; }
+/* 触控热区（2026-12-03 多分辨率走查 P2-3）：失败 / 重试徽章是跳转入口，手机上只有 21px 高。
+   徽章是带底色的胶囊，直接补内边距会把胶囊画高——改用一层透明覆盖层把命中盒撑到 37px，
+   胶囊外观与行高都不动。 */
+@media (hover: none), (pointer: coarse), (max-width: 1024px) {
+  .loop__fail { position: relative; }
+  .loop__fail::before {
+    content: '';
+    position: absolute;
+    inset: calc(-1 * var(--mk-space-2)) 0;
+  }
+}
 /* 对比度（#0）：暗色 --mk-red-bg 是 14% 半透明红，红字压在本页 .loop__step--alert 的
    半透明琥珀底上合成 3.49:1（<小字 AA 4.5）。徽章自铺不透明底板：暗色取 --mk-surface-2
    （不透明 #27282c，红字实测 ≈5.3:1），亮色档本已达标、不动。
@@ -1705,5 +1728,10 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
   .rankrow__calls { width: 60px; }
   .rankrow__failed-cell,
   .rankrow__col-failed { width: 48px; }
+  /* 教学闭环改竖向（2026-12-03 多分辨率走查 P3-5）：三张阶段卡 min-width 138px + 两个 22px
+     箭头在 390 宽下共 ~510px，横向被裁掉「阶段 2」，而横滚没有提示（卡内不是表格，没有
+     渐变遮罩）。竖向后三阶段全部可见，指向箭头转 90° 继续表达「下一环」。 */
+  .loop { flex-direction: column; overflow-x: visible; }
+  .loop__arrow { width: 22px; height: 22px; align-self: center; transform: rotate(90deg); }
 }
 </style>

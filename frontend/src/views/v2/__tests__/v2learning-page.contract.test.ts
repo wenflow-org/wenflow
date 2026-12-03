@@ -531,7 +531,7 @@ describe('伴学浮窗「问流伴学」：去掉重复标签，控件与主界�
     expect(flat).toContain('max-height: 64dvh');
     expect(flat).toContain('left: 10px; right: 10px');
     expect(flat).toContain('.peerdock__title { display: flex;');
-    expect(flat).toContain('font-size: 12.5px');
+    expect(flat).toContain('font-size: calc(12.5px * var(--mk-fs-scale))');
   });
 
   it('伴学改走平台蓝与「问流伴学」品牌名，不再出现「小启」', () => {

@@ -205,30 +205,30 @@ onMounted(loadStatus);
 
 <style scoped>
 .head { display: grid; gap: 5px; }
-.head h2 { margin: 0; font-size: 20px; }
-.head p { margin: 0; font-size: 13px; color: var(--muted); }
+.head h2 { margin: 0; font-size: calc(20px * var(--mk-fs-scale)); }
+.head p { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); }
 
 .state {
   display: grid; justify-items: center; gap: 10px;
   padding: 28px 12px;
   text-align: center;
-  color: var(--muted); font-size: 13px;
+  color: var(--muted); font-size: calc(13px * var(--mk-fs-scale));
 }
-.state strong { font-size: 15px; color: var(--ink); }
+.state strong { font-size: calc(15px * var(--mk-fs-scale)); color: var(--ink); }
 .state p { margin: 0; }
 .state__actions { display: flex; gap: 10px; margin-top: 8px; }
-.state .btn-primary, .state .btn-ghost { padding: 9px 16px; font-size: 13px; }
+.state .btn-primary, .state .btn-ghost { padding: 9px 16px; font-size: calc(13px * var(--mk-fs-scale)); }
 .spinner--blue { border-color: color-mix(in srgb, var(--blue) 20%, transparent); border-top-color: var(--blue); width: 26px; height: 26px; border-width: 3px; }
 
 .form { display: grid; gap: 14px; }
 .field { display: grid; gap: 6px; }
-.field__label { font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.field__label { font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 700; color: var(--muted); }
 .field__input {
   width: 100%;
   border: 1px solid var(--mk-input-line);
   border-radius: var(--mk-radius-xl);
   padding: 11px 14px;
-  font: inherit; font-size: 14px;
+  font: inherit; font-size: calc(14px * var(--mk-fs-scale));
   color: var(--ink);
   background: var(--surface);
   outline: none;
@@ -239,20 +239,20 @@ onMounted(loadStatus);
   border-color: color-mix(in srgb, var(--blue) 55%, transparent);
   box-shadow: var(--mk-focus-ring); /* 全站唯一一圈 */
   /* iOS 聚焦缩放解除：静止 14px 不变，聚焦瞬间升 16px（见 uc.css .uc-field__input:focus 注释） */
-  font-size: 16px;
+  font-size: calc(16px * var(--mk-fs-scale));
 }
 .field--error .field__input { border-color: color-mix(in srgb, var(--red) 60%, transparent); }
 .field--error .field__input:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 12%, transparent); }
 /* 错误态只留一圈红色焦点环：v2.css 的 .v2-page :is(...):focus-visible 蓝描边特异性高于组件里的
    outline:none，会叠成「蓝圈套红框」两层（2026-10-31 走查 P1-5）。这里用同级更高的选择器压掉它。 */
 .v2-page .field__input:focus-visible { outline: none; }
-.field__error { font-size: 12px; color: var(--red-ink); font-weight: 600; }
+.field__error { font-size: calc(12px * var(--mk-fs-scale)); color: var(--red-ink); font-weight: 600; }
 
-.hint { margin: 0; font-size: 12px; color: var(--faint); }
+.hint { margin: 0; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
 .rules { list-style: none; margin: 0; padding: 0; display: flex; gap: 12px; flex-wrap: wrap; }
 .rules li {
   display: inline-flex; align-items: center; gap: 4px;
-  font-size: 12px; font-weight: 600; color: var(--faint);
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--faint);
   transition: color 0.18s ease;
 }
 .rules li.is-ok { color: var(--green-ink); }
@@ -276,10 +276,10 @@ onMounted(loadStatus);
   to { opacity: 1; transform: none; }
 }
 
-.btn-primary--block { justify-content: center; width: 100%; padding: 12px; font-size: 14.5px; }
+.btn-primary--block { justify-content: center; width: 100%; padding: 12px; font-size: calc(14.5px * var(--mk-fs-scale)); }
 .btn-primary--block:disabled { opacity: 0.6; cursor: default; box-shadow: none; }
 
-.switch { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.switch { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); }
 .switch button {
   border: 0; background: transparent;
   color: var(--blue-deep);

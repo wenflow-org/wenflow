@@ -461,7 +461,7 @@ describe('confirm 的 probeAnswers 携带（2026-11-07：每条确认推进路�
     );
     // 回退路径曾丢题（只带 { confirmProposal: true }）：非流式重发必须同样携带
     expect(apiMock.replyGoalConversation).toHaveBeenCalledWith(
-      'gc_1', '确认并生成路径', { confirmProposal: true, probeAnswers: expectedProbeAnswers, materialIds: undefined },
+      'gc_1', '确认并生成路径', { idempotencyKey: expect.any(String), confirmProposal: true, probeAnswers: expectedProbeAnswers, materialIds: undefined },
     );
   });
 

@@ -53,6 +53,15 @@ describe('知识图谱：节点标签可辨认性', () => {
     expect(Number(perLine![3]), '力导向单行过长会压邻居').toBeLessThanOrEqual(10);
   });
 
+  it('窄画布标签行数放宽到四行、桌面仍两行（2026-12-03 多分辨率走查 P2-9）', () => {
+    /* 6 字 × 2 行只装得下 12 字，18–20 字概念名的区分词（常在句尾）被省略号吃掉。
+       只往上长、不加宽：横向占位不变，相邻层标签不会因变宽互相压住。 */
+    expect(source, '窄屏行数档丢了').toContain('const labelLines = narrow ? 4 : 2');
+    expect(source, 'formatter 没把行数传给折行函数').toContain(
+      "wrapGraphLabel(params?.name ?? '', perLine, labelLines)"
+    );
+  });
+
   it('标签按缩放分级：小图常显，大图全览只画点线，放大后才出字', () => {
     /* 2026-11-29 用户走查：199 个概念全览时全部标签同时画出会叠成一团灰字，
        标准做法是设缩放阈值——低倍只画点/线，放大到可读比例再批量显示。 */

@@ -509,8 +509,13 @@
       </template>
     </main>
 
-    <!-- 调整路径弹窗：三场景（学不好重来 / 学了些调剩余 / 系统按学习情况建议） -->
-    <div v-if="adjustDialogOpen" class="adjust-dialog-mask" @click.self="adjustDialogOpen = false">
+    <!-- 调整路径弹窗：三场景（学不好重来 / 学了些调剩余 / 系统按学习情况建议）
+         Teleport 到 body（2026-12-03 多分辨率走查 P2-6）：弹层原本挂在 .route-fade-in 过渡层里，
+         过渡的动画属性形成了层叠上下文，把 z-index: 1200 困在上下文内部；窄屏底部 dock 是
+         fixed + z-index 40、挂在过渡层之外，于是压在遮罩上面（手机上弹窗打开时标签栏还亮着）。
+         移出页面后两者进同一层叠上下文，z 值即秩序。 -->
+    <Teleport to="body">
+      <div v-if="adjustDialogOpen" class="adjust-dialog-mask" @click.self="adjustDialogOpen = false">
       <!-- role/aria-modal + 打开移焦：含破坏性 rebuild，读屏与键盘用户要能感知弹窗边界并从弹窗内开始 Tab -->
       <div ref="adjustDialogRef" class="adjust-dialog card" role="dialog" aria-modal="true" aria-labelledby="adjustDialogTitle" tabindex="-1">
         <div class="adjust-dialog__head">
@@ -763,11 +768,13 @@
         </template>
       </div>
     </div>
+    </Teleport>
 
     <!-- 全文阅读弹窗（2026-11-06 走查 图6）：侧栏卡片里那个 280px 宽的 <pre> 滚动框换成
          这一张正经的阅读面——正文经 markdown 渲染（标题成标题、条文各自成段），
          打开即滚到用户点的那一章。 -->
-    <div v-if="reader.open" class="reader" @click.self="closeMaterialReader">
+    <Teleport to="body">
+      <div v-if="reader.open" class="reader" @click.self="closeMaterialReader">
       <section
         ref="readerCardRef"
         class="reader__card"
@@ -790,6 +797,7 @@
         </div>
       </section>
     </div>
+    </Teleport>
 
     <!-- AI 生成提示 + 页脚：一起沉底 -->
     <div class="detail__foot">
@@ -2207,14 +2215,14 @@ function onWindowResize() {
   display: flex; justify-content: center;
   padding: 10px 28px 4px;
 }
-.detail__ai-note :deep(.ai-note) { font-size: 12px; }
+.detail__ai-note :deep(.ai-note) { font-size: calc(12px * var(--mk-fs-scale)); }
 
 .detail__main {
   max-width: 1080px; margin: 0 auto;
   padding: 20px 28px 48px;
   display: grid; gap: 16px;
 }
-.crumbs { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--faint); min-width: 0; }
+.crumbs { display: flex; align-items: center; gap: 8px; font-size: calc(13px * var(--mk-fs-scale)); color: var(--faint); min-width: 0; }
 /* 电脑档热区 36px（2026-10-08 走查 #64）：padding 5px 0 实测 61×30，低于仓库 36px 硬线；
    手机档已由文末媒体查询抬到 44px，两档不一致。补 min-height，配色/字号不动。 */
 .crumbs__back { font-weight: 600; color: var(--muted); cursor: pointer; padding: 5px 0; display: inline-flex; align-items: center; min-height: 36px; }
@@ -2228,7 +2236,7 @@ function onWindowResize() {
   border-radius: var(--mk-radius-xl);
   box-shadow: var(--wf-shadow-learn);
 }
-.kicker { font-size: 12px; font-weight: 800; letter-spacing: .06em; color: var(--blue-deep); }
+.kicker { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; letter-spacing: .06em; color: var(--blue-deep); }
 /* 状态标签（2026-11-06 §1 标签规范）：非点击类标签禁「全圆胶囊 + 大内边距」，
    收敛为紧凑小方签——高 22px、内边距 1px 6px、半径 6px（--mk-radius-sm）、
    12px 常规偏中字重（原 800 过重），柔和半透明底、无描边。 */
@@ -2236,7 +2244,7 @@ function onWindowResize() {
   display: inline-flex; align-items: center;
   height: 22px; padding: 1px 6px;
   border-radius: var(--mk-radius-sm);
-  font-size: 12px; font-weight: 600;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600;
   border: 0;
 }
 .badge--blue { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 10%, transparent); }
@@ -2244,9 +2252,9 @@ function onWindowResize() {
 
 .hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; padding: 26px 28px; align-items: center; }
 .hero__tags { display: flex; align-items: center; gap: 10px; }
-.hero h1 { margin: 8px 0 6px; font-size: 20px; letter-spacing: -0.01em; }
+.hero h1 { margin: 8px 0 6px; font-size: calc(20px * var(--mk-fs-scale)); letter-spacing: -0.01em; }
 /* 描述性正文（2026-11-06 §4）：常规字重 400（未声明即默认）+ 行高 1.5 */
-.hero p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.5; }
+.hero p { margin: 0; font-size: calc(14px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.5; }
 /* Hero 描述：默认 3 行截断，展开后完整显示（老数据无 summary 时兜底原文，避免整段糊屏） */
 .hero__desc {
   display: -webkit-box;
@@ -2262,7 +2270,7 @@ function onWindowResize() {
   border: 0;
   background: none;
   color: var(--blue-deep);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   font-weight: 600;
   cursor: pointer;
   text-align: left;
@@ -2273,13 +2281,13 @@ function onWindowResize() {
 .metric {
   display: inline-flex; align-items: baseline; gap: 6px;
   padding: 0; background: none; border: 0;
-  font-size: 12.5px; color: var(--faint);
+  font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--faint);
 }
-.metric b { font-size: 13.5px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.metric b { font-size: calc(13.5px * var(--mk-fs-scale)); color: var(--ink); font-variant-numeric: tabular-nums; }
 .hero__actions { display: flex; gap: 12px; margin-top: 18px; flex-wrap: wrap; align-items: center; }
 /* 已完成说明（2026-11-11 走查）：状态不再是按钮；说明与「查看学习记录」文字链同排，
    窄屏整体换行，不挤压「调整路径」。 */
-.hero__done { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.hero__done { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: calc(13px * var(--mk-fs-scale)); }
 .hero__done-state { color: var(--muted); }
 .hero__done-link { color: var(--blue-deep); font-weight: 700; text-decoration: none; }
 .hero__done-link:hover { text-decoration: underline; }
@@ -2299,8 +2307,8 @@ function onWindowResize() {
   display: grid; place-content: center; text-align: center; gap: 2px;
 }
 /* 22 → 20：数字档 */
-.hero__ring-text b { font-size: 20px; }
-.hero__ring-text small { font-size: 12px; color: var(--faint); }
+.hero__ring-text b { font-size: calc(20px * var(--mk-fs-scale)); }
+.hero__ring-text small { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
 
 /* 2026-11-25 单栏化：右栏依据型信息收进「路径说明」弹层，主列吃满 1080px */
 .detail__grid { display: block; }
@@ -2314,7 +2322,7 @@ function onWindowResize() {
 }
 
 .stages__empty strong {
-  font-size: 15px;
+  font-size: calc(15px * var(--mk-fs-scale));
   color: var(--ink);
 }
 
@@ -2330,13 +2338,14 @@ function onWindowResize() {
 .stage__no {
   width: 30px; height: 30px; border-radius: var(--mk-radius-lg);
   background: var(--canvas); color: var(--faint);
-  font-size: 13px; font-weight: 800;
+  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 800;
   display: grid; place-items: center;
 }
 .stage__no--done { background: var(--green); color: var(--text-on-primary); }
 .stage__no--current { background: var(--blue); color: var(--text-on-primary); box-shadow: 0 0 0 4px color-mix(in srgb, var(--blue) 13%, transparent); }
-.stage__title strong { display: block; font-size: 15px; }
-.stage__title small { display: block; margin-top: 2px; font-size: 12px; color: var(--faint); }
+.stage__title strong { display: block; font-size: calc(15px * var(--mk-fs-scale)); }
+/* 「学完能拿到」是一整句承诺，12px 灰字读不清（2026-12-03 多分辨率走查 P2-1）：抬到 13px */
+.stage__title small { display: block; margin-top: 2px; font-size: calc(13px * var(--mk-fs-scale)); color: var(--faint); }
 /* 折叠态保留 1 行概要（2026-11-29 用户走查）：编号 + 标题 + 一行说明 + 右侧状态，
    不展开也知道这阶段学什么；原先 2026-11-25 的整行隐藏让待解锁阶段只剩一个标题。
    仍是单行截断，避免两行验收细则把折叠卡重新撑高。 */
@@ -2349,9 +2358,9 @@ function onWindowResize() {
 /* 2026-11-30 走查：待解锁阶段折叠态只留标题 + 待解锁；
    整行满宽灰字说明收进展开态，折叠卡不再铺半屏小字。 */
 .stage--todo:not(.stage--open) .stage__title > small { display: none; }
-.stage__prog { font-size: 12px; font-weight: 800; color: var(--muted); }
+.stage__prog { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; color: var(--muted); }
 .stage--current .stage__prog { color: var(--blue-deep); }
-.stage__chev { color: var(--faint); font-size: 15px; transition: transform .18s ease; justify-self: end; }
+.stage__chev { color: var(--faint); font-size: calc(15px * var(--mk-fs-scale)); transition: transform .18s ease; justify-self: end; }
 .stage__chev--open { transform: rotate(180deg); }
 
 .stage__body {
@@ -2388,7 +2397,7 @@ function onWindowResize() {
 /* 时长属性（左）：类型标签 + 时长，与右侧操作按钮同基线 */
 /* 属性行（左）：类型 · 时长 · 引用签同一行，窄屏自动折行 */
 .task__meta {
-  min-width: 0; font-size: 12px; color: var(--faint);
+  min-width: 0; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint);
   display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 6px;
 }
 /* 行内引用签（2026-11-06 二次走查）：贴着属性行，不再独占一行；
@@ -2406,7 +2415,7 @@ function onWindowResize() {
 /* #64 P-39：任务微调入口（只在校验通过的任务上出现）
    尺寸（2026-11-06 §1 内嵌按钮）：高 32px、圆角 8px（卡面 16px 的同心内档）、12px 字号 */
 .task__edit {
-  font: inherit; font-size: 12px; color: var(--muted);
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted);
   background: var(--surface); border: 1px solid var(--line);
   border-radius: 8px; padding: 0 11px; height: 32px;
   display: inline-flex; align-items: center;
@@ -2426,13 +2435,13 @@ function onWindowResize() {
   display: grid; gap: 8px;
   margin-top: 8px; padding-top: 8px;
   border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
-  font-size: 12px; color: var(--faint);
+  font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint);
 }
 .task-edit__row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .task-edit__row--split { justify-content: space-between; }
 /* 删除是这条抽屉里唯一的破坏性动作：独立在右端，与下面的「插入」上下错开 */
 .task-edit__danger {
-  font: inherit; font-size: 12px; height: 32px; padding: 0 10px;
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); height: 32px; padding: 0 10px;
   display: inline-flex; align-items: center; gap: 5px;
   border-radius: var(--mk-radius-md);
   border: 1px solid color-mix(in srgb, var(--red) 30%, var(--line));
@@ -2451,7 +2460,7 @@ function onWindowResize() {
 .task-edit__input {
   flex: 1 1 auto; min-width: 0;
   padding: 0 8px; border: 0; background: none;
-  font: inherit; font-size: 12px; color: var(--ink);
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); color: var(--ink);
 }
 .task-edit__input::placeholder { color: var(--faint); }
 .task-edit__input:focus { outline: none; }
@@ -2459,7 +2468,7 @@ function onWindowResize() {
   flex: none; padding: 0 14px;
   border: 0; border-left: 1px solid var(--line);
   background: color-mix(in srgb, var(--blue) 8%, transparent);
-  font: inherit; font-size: 12px; font-weight: 700; color: var(--blue-deep);
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--blue-deep);
   cursor: pointer;
 }
 .task-edit__submit:hover:not(:disabled) { background: color-mix(in srgb, var(--blue) 16%, transparent); }
@@ -2494,7 +2503,7 @@ function onWindowResize() {
 }
 .hero__deliverable-tag { flex: 0 0 auto; font-size: var(--mk-fs-micro); font-weight: 800; letter-spacing: .04em; color: var(--blue-deep); }
 .hero__deliverable-line {
-  margin: 0; min-width: 0; font-size: 13px; line-height: 1.5; color: var(--muted);
+  margin: 0; min-width: 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted);
   /* 2026-11-30 走查：单行截断会停在「……补齐条件，函数...」这种半句话上；
      放宽到两行，仍保留完整 title 兜底。 */
   display: -webkit-box;
@@ -2517,14 +2526,14 @@ function onWindowResize() {
   border: 1px solid color-mix(in srgb, var(--blue) 20%, transparent);
   border-radius: var(--mk-radius-lg);
   background: color-mix(in srgb, var(--blue) 5%, transparent);
-  font-size: 12px; line-height: 1.5; color: var(--blue-deep);
+  font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--blue-deep);
 }
 .structural-edit-bar__done {
   flex: none; height: 30px; padding: 0 12px;
   border: 1px solid color-mix(in srgb, var(--blue) 28%, transparent);
   border-radius: var(--mk-radius-pill);
   background: var(--surface); color: var(--blue-deep);
-  font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; cursor: pointer;
 }
 .structural-edit-bar__done:hover { background: color-mix(in srgb, var(--blue) 8%, var(--surface)); }
 .stages__toolbar {
@@ -2534,16 +2543,16 @@ function onWindowResize() {
 }
 .stages__toolbar-title {
   display: inline-flex; align-items: baseline; gap: 8px;
-  font-size: 13px; font-weight: 800; color: var(--ink);
+  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 800; color: var(--ink);
 }
-.stages__toolbar-title small { font-size: 12px; font-weight: 500; color: var(--faint); }
-.stage__pending { margin: 6px 2px 2px; padding: 10px 12px; border-radius: var(--mk-radius-md); font-size: 12.5px; color: var(--faint); background: color-mix(in srgb, var(--ink) 4%, transparent); }
-.task__body strong { display: block; font-size: 13.5px; }
-.task__body small { display: block; margin-top: 2px; font-size: 12px; color: var(--faint); }
+.stages__toolbar-title small { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 500; color: var(--faint); }
+.stage__pending { margin: 6px 2px 2px; padding: 10px 12px; border-radius: var(--mk-radius-md); font-size: calc(13px * var(--mk-fs-scale)); color: var(--faint); background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.task__body strong { display: block; font-size: calc(13.5px * var(--mk-fs-scale)); }
+.task__body small { display: block; margin-top: 2px; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
 .task__cta {
   height: 32px;
   display: inline-flex; align-items: center;
-  font-size: 12px; font-weight: 600; color: var(--blue-deep);
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--blue-deep);
   /* 主区 hero 已有唯一实心 CTA；任务行这颗降为描边，和相邻「微调」同高同圆角 */
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--blue) 30%, var(--line));
@@ -2552,8 +2561,8 @@ function onWindowResize() {
   transition: transform 0.16s ease, background 0.16s ease;
 }
 .task__cta:not(:disabled):active { transform: scale(0.98); }
-.task__done-label { font-size: 12px; font-weight: 600; color: var(--green); cursor: pointer; display: inline-flex; align-items: center; height: 32px; padding: 0 8px; min-width: 44px; border-radius: 8px; }
-.task__lock-label, .task__todo-label { font-size: 12px; color: var(--faint); }
+.task__done-label { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--green); cursor: pointer; display: inline-flex; align-items: center; height: 32px; padding: 0 8px; min-width: 44px; border-radius: 8px; }
+.task__lock-label, .task__todo-label { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
 
 /* 「路径说明」弹层（2026-11-25 单栏化）：原右栏内容整体搬进来，默认关闭 */
 .side-modal-mask {
@@ -2573,14 +2582,14 @@ function onWindowResize() {
   animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
 }
 .side-modal__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.side-modal__head p { margin: 4px 0 0; font-size: 12.5px; color: var(--faint); }
+.side-modal__head p { margin: 4px 0 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--faint); }
 .side-modal__body { display: grid; gap: 12px; }
 .side-modal .side { position: static; }
 .side-modal .sidecard { background: var(--canvas); }
 .side { display: grid; gap: 12px; position: sticky; top: 16px; }
 .sidecard { padding: 16px 18px; display: grid; gap: 10px; align-content: start; }
-.sidecard strong { font-size: 15px; line-height: 1.5; }
-.sidecard p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.sidecard strong { font-size: calc(15px * var(--mk-fs-scale)); line-height: 1.5; }
+.sidecard p { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.5; }
 /* 侧栏折叠头（设计意图，2026-09-25）：与问题背景的 bg-head 同款箭头语言 */
 .sidecard__head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -2599,22 +2608,22 @@ function onWindowResize() {
   -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   line-height: 1.5;
   color: var(--faint);
   overflow-wrap: anywhere;
 }
 /* 卡内子分区（接下来 / 原文预览）：与主 kicker 同语言、低一档 */
 .sidecard__sub { display: grid; gap: 6px; align-content: start; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 2px; }
-.sidecard__sub-head { font-size: 12px; font-weight: 700; color: var(--muted); }
+.sidecard__sub-head { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--muted); }
 .materials-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .materials-list > li { display: flex; flex-direction: column; gap: 4px; }
-.materials-list strong { font-size: 13.5px; color: var(--ink); }
-.materials-list small { font-size: 12px; color: var(--muted); }
+.materials-list strong { font-size: calc(13.5px * var(--mk-fs-scale)); color: var(--ink); }
+.materials-list small { font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
 .materials-sections { list-style: none; margin: 4px 0 0; padding: 0 0 0 10px; display: flex; flex-direction: column; gap: 2px; border-left: 1px solid var(--line); }
-.materials-sections li { font-size: 12px; color: var(--muted); }
-.materials-toggle { align-self: flex-start; background: none; border: none; padding: 0; font-size: 12px; color: var(--blue); cursor: pointer; }
-.materials-note { margin: 10px 0 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.materials-sections li { font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
+.materials-toggle { align-self: flex-start; background: none; border: none; padding: 0; font-size: calc(12px * var(--mk-fs-scale)); color: var(--blue); cursor: pointer; }
+.materials-note { margin: 10px 0 0; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.5; }
 /* .task__material / .stage__material 随「资料」独占行一并删除（2026-11-06 二次走查）：
    引用签已并入 .task__meta，阶段头那行「本阶段依据资料」与任务行重复 */
 /* 资料引用＝无底色轻文字链接（2026-11-30 走查）：
@@ -2625,7 +2634,7 @@ function onWindowResize() {
   margin: 2px 8px 2px 0; padding: 0;
   border: 0;
   background: transparent;
-  font-size: 12px; font-weight: 600; line-height: 1.4;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; line-height: 1.4;
   color: var(--muted);
   cursor: pointer;
   text-decoration: none;
@@ -2644,7 +2653,7 @@ function onWindowResize() {
   margin: 0;
   padding: 6px 0 6px 10px;
   border-left: 2px solid color-mix(in srgb, var(--blue) 45%, transparent);
-  font-size: 12.5px; line-height: 1.7; color: var(--ink);
+  font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.7; color: var(--ink);
 }
 /* 去大弹窗读全文的轻量入口 */
 .materials-open {
@@ -2654,7 +2663,7 @@ function onWindowResize() {
   border: 1px solid color-mix(in srgb, var(--blue) 30%, transparent);
   border-radius: var(--mk-radius-sm);
   background: color-mix(in srgb, var(--blue) 8%, transparent);
-  font-family: inherit; font-size: 12px; font-weight: 700;
+  font-family: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
   color: var(--blue-deep);
   cursor: pointer;
 }
@@ -2664,14 +2673,14 @@ function onWindowResize() {
   display: inline-flex; align-items: center;
   height: 20px; padding: 1px 6px; border-radius: var(--mk-radius-sm);
   background: var(--line);
-  font-size: 12px; font-weight: 600; color: var(--muted);
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--muted);
 }
 .tag--blue { background: color-mix(in srgb, var(--blue) 9%, transparent); color: var(--blue-deep); }
 /* .next-list 随「接下来」卡片一并删除（2026-11-06 走查 图1/2/3） */
-.sidecard__sum { font-size: 12px; font-weight: 700; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 9px; }
-.sidecard__text { font-size: 13px; }
+.sidecard__sum { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 9px; }
+.sidecard__text { font-size: calc(13px * var(--mk-fs-scale)); }
 .sidecard__intent-title {
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   line-height: 1.5;
   display: -webkit-box;
   -webkit-line-clamp: 3;
@@ -2681,11 +2690,11 @@ function onWindowResize() {
 .sidecard__intent-title--expanded { display: block; overflow: visible; }
 .sidecard__rows { margin: 0; display: grid; gap: 8px; }
 .sidecard__row { display: grid; gap: 2px; }
-.sidecard__row dt { font-size: 12px; font-weight: 600; color: var(--faint); letter-spacing: 0.03em; }
-.sidecard__row dd { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.sidecard__row dt { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--faint); letter-spacing: 0.03em; }
+.sidecard__row dd { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted); }
 .sidecard__bg { border-top: 1px dashed var(--line); padding-top: 8px; }
 /* 调整历史卡：来源路径链接 + 与快照回退区的互引说明 */
-.lineage-link { font-size: 12px; font-weight: 600; color: var(--blue); text-decoration: underline; }
+.lineage-link { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--blue); text-decoration: underline; }
 /* 2026-11-30 走查：这是原生 button，之前只写了 display/font/color，浏览器默认边框
    在软阴影卡片里露出一圈直角硬框。收成统一轻按钮：圆角胶囊 + 极浅中性底 + 无描边。 */
 .sidecard__bg-head {
@@ -2695,7 +2704,7 @@ function onWindowResize() {
   border-radius: var(--mk-radius-pill);
   background: color-mix(in srgb, var(--ink) 4%, transparent);
   font: inherit;
-  font-size: 12px; font-weight: 600; letter-spacing: 0.03em; color: var(--faint);
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; letter-spacing: 0.03em; color: var(--faint);
   cursor: pointer;
   transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
@@ -2705,9 +2714,9 @@ function onWindowResize() {
   color: var(--blue-deep);
 }
 .sidecard__bg-head:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
-.sidecard__bg-chev { font-size: 12px; transition: transform 0.15s ease; }
+.sidecard__bg-chev { font-size: calc(12px * var(--mk-fs-scale)); transition: transform 0.15s ease; }
 .sidecard__bg-chev--open { transform: rotate(180deg); }
-.sidecard__bg-text { margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); white-space: pre-wrap; }
+.sidecard__bg-text { margin: 6px 0 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted); white-space: pre-wrap; }
 
 @media (max-width: 1100px) {
   .detail__main { padding: 14px 14px 32px; }
@@ -2720,7 +2729,7 @@ function onWindowResize() {
 </style>
 
 <style scoped>
-.detail__loading { display: grid; justify-items: center; gap: 12px; padding: 64px 0; color: var(--faint); font-size: 13px; }
+.detail__loading { display: grid; justify-items: center; gap: 12px; padding: 64px 0; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
 .badge--green { color: var(--green-ink); background: color-mix(in srgb, var(--wf-color-success) 12%, transparent); }
 .badge--cyan { color: var(--cyan-ink); background: color-mix(in srgb, var(--cyan) 14%, transparent); }
 .badge--red { color: var(--red-ink); background: color-mix(in srgb, var(--wf-color-danger) 12%, transparent); }
@@ -2731,14 +2740,14 @@ function onWindowResize() {
 .genbar--failed { border-color: color-mix(in srgb, var(--red) 35%, transparent); }
 .genbar--muted { border-color: var(--line); }
 .genbar__text { flex: 1; }
-.genbar__text strong { font-size: 14px; }
-.genbar__text p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.genbar__text strong { font-size: calc(14px * var(--mk-fs-scale)); }
+.genbar__text p { margin: 4px 0 0; font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted); }
 .objectives {
   margin: 0 0 8px; padding: 10px 12px 10px 28px;
   background: var(--canvas); border: 1px solid var(--line); border-radius: var(--mk-radius-lg);
   display: grid; gap: 4px;
 }
-.objectives li { font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.objectives li { font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.5; }
 .task--current .task__todo-label { color: var(--blue-deep); font-weight: 700; }
 .detail__main { width: 100%; }
 </style>
@@ -2789,11 +2798,11 @@ function onWindowResize() {
 .adjust-dialog:focus { outline: none; }
 .adjust-dialog__title {
   margin: 0 0 8px;
-  font-size: 17px;
+  font-size: calc(17px * var(--mk-fs-scale));
 }
 .adjust-dialog__desc {
   margin: 0 0 14px;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   line-height: 1.5;
   color: var(--muted);
 }
@@ -2839,13 +2848,13 @@ function onWindowResize() {
   flex: 0 0 auto;
   width: 34px; height: 34px; border-radius: var(--mk-radius-lg);
   display: grid; place-items: center;
-  font-size: 16px; font-weight: 700; color: var(--blue);
+  font-size: calc(16px * var(--mk-fs-scale)); font-weight: 700; color: var(--blue);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
 }
 .adjust-mode__body { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.adjust-mode__body strong { font-size: 13.5px; color: var(--ink); }
-.adjust-mode__body small { font-size: 12px; line-height: 1.5; color: var(--mk-faint); }
-.adjust-mode__arrow { color: var(--faint); font-size: 16px; }
+.adjust-mode__body strong { font-size: calc(13.5px * var(--mk-fs-scale)); color: var(--ink); }
+.adjust-mode__body small { font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--mk-faint); }
+.adjust-mode__arrow { color: var(--faint); font-size: calc(16px * var(--mk-fs-scale)); }
 /* 策略禁用的场景入口：压暗 + 原因副文案（amber 一档，与整建警示同色语言） */
 .adjust-mode:disabled { opacity: 0.55; cursor: not-allowed; }
 .adjust-mode:disabled:hover { border-color: var(--line); background: var(--surface); box-shadow: none; }
@@ -2857,13 +2866,13 @@ function onWindowResize() {
   display: inline-flex; align-items: center;
   height: 20px; padding: 1px 6px;
   border-radius: var(--mk-radius-sm);
-  font-size: 12px; font-weight: 600;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600;
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
   vertical-align: 1px;
 }
 .adjust-form__hint-group { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; }
-.adjust-form__rec { font-size: 12px; font-weight: 700; opacity: 0.9; }
+.adjust-form__rec { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; opacity: 0.9; }
 /* 选中场景后的头部提示。
    flex-wrap（bare/20）：窄屏（iPhone 402 实测）长模式说明与右侧「← 换一种方式」
    挤同一行，按钮压在折行后的标题文字上；wrap 让按钮组在装不下时换行到下一行，
@@ -2874,7 +2883,7 @@ function onWindowResize() {
   flex-wrap: wrap;
   margin-bottom: 10px;
   padding: 7px 12px;
-  font-size: 12.5px; font-weight: 700;
+  font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 700;
   border-radius: var(--mk-radius-md);
   color: var(--blue-ink); background: color-mix(in srgb, var(--blue) 10%, transparent);
 }
@@ -2882,7 +2891,7 @@ function onWindowResize() {
 .adjust-form__mode-hint--auto { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 10%, transparent); }
 .adjust-form__back {
   border: 0; background: transparent; padding: 2px 4px;
-  font: inherit; font-size: 12px; font-weight: 600;
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600;
   color: inherit; opacity: 0.75; cursor: pointer;
   text-decoration: underline;
 }
@@ -2890,7 +2899,7 @@ function onWindowResize() {
 .adjust-form__warn {
   margin: 0 0 10px;
   padding: 9px 12px;
-  font-size: 12.5px; line-height: 1.5;
+  font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5;
   color: var(--amber-ink);
   background: color-mix(in srgb, var(--amber) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent);
@@ -2915,14 +2924,14 @@ function onWindowResize() {
   justify-self: start;
   display: inline-flex; align-items: center;
   height: 20px; padding: 1px 6px;
-  font-size: 12px; font-weight: 600;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600;
   color: var(--amber-ink);
   background: color-mix(in srgb, var(--amber) 14%, transparent);
   border-radius: var(--mk-radius-sm);
 }
 .clear-sessions__head p {
   margin: 0;
-  font-size: 12.5px; line-height: 1.5;
+  font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5;
   color: var(--muted);
 }
 .clear-sessions__list {
@@ -2947,7 +2956,7 @@ function onWindowResize() {
   min-width: 0;
 }
 .clear-sessions__item-main strong {
-  font-size: 12.5px; font-weight: 700;
+  font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 700;
   color: var(--ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2959,7 +2968,7 @@ function onWindowResize() {
   justify-self: start;
   display: inline-flex; align-items: center;
   height: 20px; padding: 1px 6px;
-  font-size: 12px; font-weight: 600;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600;
   border-radius: var(--mk-radius-sm);
   color: var(--muted);
   background: color-mix(in srgb, var(--ink) 7%, transparent);
@@ -2970,14 +2979,14 @@ function onWindowResize() {
 }
 .clear-sessions__hint {
   margin: 0;
-  font-size: 12px; line-height: 1.5;
+  font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5;
   color: var(--faint);
 }
 /* 行内主按钮（清场列表）：§1 内嵌按钮档——高 32px、圆角 8px、12px 字号 */
 .btn-primary--sm {
   flex: 0 0 auto;
   height: 32px;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   padding: 0 12px;
   border-radius: var(--mk-radius-md);
 }
@@ -2988,7 +2997,7 @@ function onWindowResize() {
 }
 .adjust-scope__label {
   margin: 0 0 6px;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 600;
   color: var(--muted);
 }
@@ -3007,8 +3016,8 @@ function onWindowResize() {
   cursor: pointer;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
-.adjust-scope__opt strong { font-size: 12.5px; color: var(--ink); }
-.adjust-scope__opt small { font-size: 12px; line-height: 1.5; color: var(--faint); }
+.adjust-scope__opt strong { font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--ink); }
+.adjust-scope__opt small { font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--faint); }
 .adjust-scope__opt:hover { border-color: color-mix(in srgb, var(--blue) 20%, var(--line)); }
 .adjust-scope__opt.is-on {
   border-color: color-mix(in srgb, var(--blue) 55%, transparent);
@@ -3021,7 +3030,7 @@ function onWindowResize() {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--muted);
 }
 /* 包裹层只限宽，按钮视觉由 MkSelect 承担（2026-10-27 自绘下拉） */
@@ -3048,23 +3057,23 @@ function onWindowResize() {
   flex: 0 0 auto;
   display: inline-flex; align-items: center;
   height: 20px; padding: 1px 6px;
-  font-size: 12px; font-weight: 600;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600;
   color: var(--purple-ink);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   border-radius: var(--mk-radius-sm);
 }
 .ai-advice__verdict {
-  font-size: 14px; font-weight: 700;
+  font-size: calc(14px * var(--mk-fs-scale)); font-weight: 700;
   color: var(--purple-ink);
 }
 .ai-advice__verdict--ok { color: var(--green-ink); }
 .ai-advice__rationale {
   margin: 0;
-  font-size: 13px; line-height: 1.5;
+  font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.5;
   color: var(--ink);
 }
 .ai-advice__detail {
-  font-size: 12.5px; line-height: 1.5;
+  font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5;
   color: var(--muted);
   background: color-mix(in srgb, var(--surface) 55%, transparent);
   border-radius: var(--mk-radius-md);
@@ -3077,13 +3086,13 @@ function onWindowResize() {
   gap: 6px;
 }
 .ai-advice__chip-label {
-  font-size: 12px; font-weight: 700;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
   color: var(--faint);
 }
 .ai-advice__chip {
   display: inline-flex; align-items: center;
   height: 20px; padding: 1px 6px;
-  font-size: 12px; font-weight: 600;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600;
   color: var(--blue-ink);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
   border-radius: var(--mk-radius-sm);
@@ -3093,7 +3102,7 @@ function onWindowResize() {
   background: color-mix(in srgb, var(--amber) 14%, transparent);
 }
 .ai-advice__meta {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--faint);
 }
 .ai-advice__actions { margin-top: 4px; }
@@ -3103,7 +3112,7 @@ function onWindowResize() {
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: var(--mk-radius-md);
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--mk-fs-scale));
   line-height: 1.6;
   resize: vertical;
   background: var(--surface);
@@ -3174,13 +3183,13 @@ function onWindowResize() {
   }
   .hero__main { display: contents; }
   .hero__tags { grid-column: 1; grid-row: 1; }
-  .hero h1 { grid-column: 1; grid-row: 2; font-size: 18px; align-self: center; }
+  .hero h1 { grid-column: 1; grid-row: 2; font-size: calc(18px * var(--mk-fs-scale)); align-self: center; }
   .hero__ring {
     grid-column: 2; grid-row: 1 / span 2;
     align-self: center;
     width: 84px; height: 84px;
   }
-  .hero__ring-text b { font-size: 16px; }
+  .hero__ring-text b { font-size: calc(16px * var(--mk-fs-scale)); }
   .hero__desc,
   .hero__desc-toggle,
   .hero__deliverable,
@@ -3188,8 +3197,8 @@ function onWindowResize() {
   .hero__actions { grid-column: 1 / -1; }
   .stages__empty { padding: 20px 16px; }
   .sidecard { padding: 12px 14px; }
-  .sidecard strong { font-size: 14px; }
-  .stage__title strong { font-size: 14px; }
+  .sidecard strong { font-size: calc(14px * var(--mk-fs-scale)); }
+  .stage__title strong { font-size: calc(14px * var(--mk-fs-scale)); }
   .detail__loading { padding: 32px 0; }
   .genbar { padding: 12px 14px; flex-wrap: wrap; }
   /* 失败横幅主 CTA「重新准备阶段任务」在窄屏换行成两行、与左侧文案不齐（LY16）：
@@ -3249,15 +3258,15 @@ function onWindowResize() {
   padding: 16px 20px 12px;
   border-bottom: 1px solid var(--line);
 }
-.reader__title { margin: 0; font-size: 15px; font-weight: 800; line-height: 1.4; color: var(--ink); }
-.reader__meta { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+.reader__title { margin: 0; font-size: calc(15px * var(--mk-fs-scale)); font-weight: 800; line-height: 1.4; color: var(--ink); }
+.reader__meta { margin: 4px 0 0; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
 .reader__close {
   flex: none;
   width: 32px; height: 32px;
   display: grid; place-items: center;
   border: 0; border-radius: var(--mk-radius-sm);
   background: transparent;
-  font-size: 18px; line-height: 1; color: var(--muted);
+  font-size: calc(18px * var(--mk-fs-scale)); line-height: 1; color: var(--muted);
   cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
 }
@@ -3267,16 +3276,16 @@ function onWindowResize() {
   overflow-y: auto;
   padding: 16px 20px 28px;
 }
-.reader__note { margin: 0; font-size: 13px; color: var(--muted); }
+.reader__note { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); }
 .reader__note--error { color: var(--red-ink); }
 /* 正文排版：1.75 行高 + 段落间距。条文由 normalizeMaterialMarkdown 在句末标点后断段，
    标题由 markdown 渲染成 h1~h3，所以这里只管字距行距，不再碰内容。 */
-.reader__text { font-size: 13.5px; line-height: 1.75; color: var(--ink); }
+.reader__text { font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.75; color: var(--ink); }
 .reader__text :deep(p) { margin: 0 0 10px; }
 .reader__text :deep(h1),
-.reader__text :deep(h2) { margin: 20px 0 10px; font-size: 15px; font-weight: 800; line-height: 1.45; }
+.reader__text :deep(h2) { margin: 20px 0 10px; font-size: calc(15px * var(--mk-fs-scale)); font-weight: 800; line-height: 1.45; }
 .reader__text :deep(h3),
-.reader__text :deep(h4) { margin: 16px 0 8px; font-size: 14px; font-weight: 800; line-height: 1.45; }
+.reader__text :deep(h4) { margin: 16px 0 8px; font-size: calc(14px * var(--mk-fs-scale)); font-weight: 800; line-height: 1.45; }
 .reader__text :deep(h1:first-child),
 .reader__text :deep(h2:first-child),
 .reader__text :deep(h3:first-child) { margin-top: 0; }
@@ -3291,7 +3300,7 @@ function onWindowResize() {
 .reader__text :deep(code) {
   padding: 1px 5px; border-radius: var(--mk-radius-sm);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
 }
 .reader__text :deep(pre) { margin: 0 0 10px; padding: 10px; border-radius: var(--mk-radius-md); background: var(--canvas); overflow-x: auto; }
 .reader__text :deep(a) { color: var(--blue-deep); }

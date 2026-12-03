@@ -346,9 +346,9 @@ onMounted(() => {
 
 /* 概览条（原型 wf-ovline 835-839 / 2072-2076）：三行——大数字 → 进度条 → 蓝色 XP 行 */
 .ov-line { padding: 14px 18px; display: grid; gap: 10px; }
-.ov-line__top { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
-.ov-line__top strong { font-size: 20px; font-weight: 800; color: var(--ink); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.ov-line__xp { font-size: 12.5px; font-weight: 700; color: var(--blue-deep); }
+.ov-line__top { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); }
+.ov-line__top strong { font-size: calc(20px * var(--mk-fs-scale)); font-weight: 800; color: var(--ink); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.ov-line__xp { font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 700; color: var(--blue-deep); }
 .ov-line__xp span { font-weight: 500; color: var(--faint); }
 .ov-line__bar { height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--line, #eef0f4) 60%, transparent); overflow: hidden; }
 /* 原为纯紫 --accent（旧强调色语言）→ 原型 wf-bar 填充：蓝→青 */
@@ -358,7 +358,7 @@ onMounted(() => {
 .filters { display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; }
 /* 两组筛选各成一体：组内 8px、组间 16px，配 12px 小标签（仓库字号下限）区分维度 */
 .filter-group { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.filter-group__label { font-size: 12px; color: var(--faint); flex: none; }
+.filter-group__label { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); flex: none; }
 .filter {
   /* P3-47（设计评审）：筛选 chips 是本页唯一筛选交互，36px 低于 44px 移动触控地板——
      抬到 44px 扩热区，视觉字号不动 */
@@ -369,7 +369,7 @@ onMounted(() => {
   background: var(--surface);
   border-radius: var(--mk-radius-sm);
   color: var(--muted);
-  font: inherit; font-size: 13px; font-weight: 600;
+  font: inherit; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600;
   /* 2026-11-24：320 实测整组只差 6px 时 flex 会把单个 chip 压窄，「里程碑」断成两行。
      chip 不收缩、整枚换行。 */
   flex: none;
@@ -390,7 +390,7 @@ onMounted(() => {
   border: 0;
   background: none;
   font: inherit;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--blue-deep);
   cursor: pointer;
@@ -484,7 +484,7 @@ onMounted(() => {
 }
 
 .ach-card__name {
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--ink);
   /* 长成就名一行封顶（2026-11-11 走查）：原无截断，超长名会把描述挤到卡外 */
@@ -495,7 +495,7 @@ onMounted(() => {
 }
 .ach-card__desc {
   margin: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--muted);
   line-height: 1.55;
   display: -webkit-box;
@@ -504,7 +504,7 @@ onMounted(() => {
   overflow: hidden;
 }
 /* 第四行状态：原型 wf-ach__state 11.5px，本仓字号下限 12px（规则 16） */
-.ach-card__state { margin-top: 4px; font-size: 12px; font-weight: 700; color: var(--faint); }
+.ach-card__state { margin-top: 4px; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--faint); }
 .ach-card__state--on { color: var(--green-ink); }
 .ach-card__date { font-weight: 500; color: var(--faint); }
 /* 锁定卡（2026-11-11 走查 P2）：原只降透明度，截图里与已解锁卡几乎同貌。
@@ -572,7 +572,7 @@ onMounted(() => {
   .filter-group { gap: 6px; }
   /* 筛选药丸 36 → 44（P3-47 触控地板；compact 档也须守住 44，内边距收窄补高度）：
      一行 7 颗在 390 下的总宽预算不变。 */
-  .filter { padding: 6px 11px; min-height: 44px; font-size: 12.5px; }
+  .filter { padding: 6px 11px; min-height: 44px; font-size: calc(12.5px * var(--mk-fs-scale)); }
 }
 @media (max-width: 640px) {
   .grid { grid-template-columns: 1fr; }
@@ -585,7 +585,7 @@ onMounted(() => {
 </style>
 
 <style scoped>
-.ach__loading { display: grid; justify-items: center; gap: 12px; padding: 64px 0; color: var(--faint); font-size: 13px; }
+.ach__loading { display: grid; justify-items: center; gap: 12px; padding: 64px 0; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
 .errorbar {
   display: flex; align-items: center; gap: 8px;
   padding: 12px 16px;
@@ -593,21 +593,21 @@ onMounted(() => {
   background: color-mix(in srgb, var(--red) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--red) 30%, transparent);
   color: var(--red-ink);
-  font-size: 13px; font-weight: 600;
+  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600;
 }
 .errorbar__retry { text-decoration: underline; cursor: pointer; font-weight: 800; }
 /* 按钮基座单源：v2.css 的 .v2-page .btn-primary / .btn-ghost（32px 高 / 0 14px 内衬 /
    --mk-radius-md / 13px 字）。本页原有一份 10~11px 竖内衬 + 16px 圆角的旧副本
    （2026-11-06 UI 排查 §1），与全局同优先级 (0,2,0) 而后加载——实机上一直是这份旧值在赢。
    删除后由全局统一定档，本页只留自己的变体（如 .proposal__foot 的定宽比例）。 */
-.empty { display: grid; justify-items: center; gap: 12px; padding: 48px 0; color: var(--faint); font-size: 13px; }
+.empty { display: grid; justify-items: center; gap: 12px; padding: 48px 0; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
 
 /* ── Toast ── */
 .ach-toast {
   position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
   background: var(--ink); color: var(--surface);
   padding: 10px 20px; border-radius: var(--mk-radius-xl);
-  font-size: 13px; font-weight: 600;
+  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600;
   box-shadow: var(--mk-shadow-modal); /* toast = 规范模态档 */
   z-index: 9999;
   pointer-events: none;
@@ -626,7 +626,7 @@ onMounted(() => {
    放在文件末尾：同权重下后出现者胜（中间那个移动块在 .ach__loading/.empty 之前）。
    状态行/日期微标签桌面就是 12px 下限，移动端不再单方面放大（与密度目标相反）。 */
 @media (max-width: 1100px) {
-  .ach-card__icon { width: 38px; height: 38px; font-size: 17px; }
+  .ach-card__icon { width: 38px; height: 38px; font-size: calc(17px * var(--mk-fs-scale)); }
   .ach__loading { padding: 32px 0; }
   .empty { padding: 32px 0; }
 }

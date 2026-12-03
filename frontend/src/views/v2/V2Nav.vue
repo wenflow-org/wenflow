@@ -400,7 +400,7 @@ onUnmounted(() => {
     min-height: 40px; padding: 0 12px;
     border-radius: 999px;
     color: var(--muted);
-    font-size: 13.5px; font-weight: 600; text-decoration: none;
+    font-size: calc(13.5px * var(--mk-fs-scale)); font-weight: 600; text-decoration: none;
     white-space: nowrap;
     transition: background 0.14s ease, color 0.14s ease;
   }
@@ -444,7 +444,7 @@ onUnmounted(() => {
   /* 扁平强调色底 + 同色系首字母（2026-09-24 去炫彩口径），与导航活跃态同一语言 */
   background: color-mix(in srgb, var(--blue) 12%, transparent);
   color: var(--blue-deep);
-  font-style: normal; font-size: 13px; font-weight: 800;
+  font-style: normal; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 800;
   /* 首字母一律大写（图3：小写 c 夹在中文界面里读作排版错误） */
   text-transform: uppercase;
   /* 严格居中：inline-flex + line-height:1，grid 的基线对齐在 32px 圆里会偏上偏左 */
@@ -458,7 +458,9 @@ onUnmounted(() => {
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  min-width: 180px;
+  /* 4K 档随字级一起放大（2026-12-03 多分辨率走查 P2-8）：原固定 180px 在 3840 宽画布上
+     只有屏幕的 4.7%，菜单里的字却已经按档位放大——按 --mk-fs-scale 同倍率放宽。 */
+  min-width: calc(180px * var(--mk-fs-scale));
   padding: 6px;
   border-radius: var(--mk-radius-xl);
   background: var(--surface);
@@ -490,7 +492,7 @@ onUnmounted(() => {
   margin-bottom: 4px;
 }
 .v2nav__name {
-  font-size: 13px; font-weight: 800;
+  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 800;
   color: var(--ink);
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
@@ -503,7 +505,7 @@ onUnmounted(() => {
   background: color-mix(in srgb, var(--ink) 8%, transparent);
   /* 12px 而不是 11px：仓库字号硬下沿 = 12（design:check 规则 16 / mobile:spec fonts），
      11px 会直接破门禁；紧凑感由 1px/6px 内衬与 4px 小圆角承担，不靠压字号 */
-  font-size: 12px; font-weight: 700; line-height: 1.4;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; line-height: 1.4;
   color: var(--faint);
 }
 .v2nav__menu a,
@@ -518,7 +520,7 @@ onUnmounted(() => {
   border-radius: var(--mk-radius-md);
   background: transparent;
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 600;
   color: var(--ink);
   text-decoration: none;
@@ -594,7 +596,7 @@ onUnmounted(() => {
     transition: background 0.14s ease, color 0.14s ease;
   }
   .v2nav__dock-icon { display: grid; place-items: center; opacity: 0.75; }
-  .v2nav__dock-label { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .v2nav__dock-label { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   /* hover 态（#21）：桌面顶栏 .v2nav-topnav__link 有 hover，窄屏改由 dock 接管后这一态漏了，
      补成与顶栏同口径（surface-2 底 + ink 字），避免「移上去像没反应」。 */
   .v2nav__dock-item:hover { background: var(--mk-surface-2); color: var(--ink); }

@@ -785,6 +785,13 @@ function onPractice() {
   /* 单路径静态标签同样整行铺开，与下拉同一断点行为 */
   .mk-ge__pathonly { flex: 1 1 100%; }
 }
+/* 矮视口（高 ≤520，手机横屏 844×390 等；2026-12-03 多分辨率走查 P1-2）：上面那条让路径独占一行，
+   加上筛选行、摘要行，标题区就把 390 高的屏幕占满，画布被挤到折线以下。宽度够（≥721）时
+   让路径回到筛选同一行，高度不够只减行数不减信息。 */
+@media (min-width: 721px) and (max-height: 520px) {
+  .mk-ge__pathpick,
+  .mk-ge__pathonly { flex: 1 1 auto; }
+}
 .mk-ge__stats {
   display: flex;
   flex-wrap: wrap;
@@ -1096,6 +1103,13 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   background: var(--mk-surface);
 }
 .mk-ge__suggest-chip:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
+/* 触控热区（2026-12-03 mobile:spec 归零）：建议芯片实测 202×26、图例钮 32×32，都低于 36 的
+   触控地板。芯片是带底/边的胶囊，补纵向内边距把盒子抬到 38；图例钮是方形图标钮，
+   直接放到 36×36（同一行控件本就按 36 排）。 */
+@media (hover: none), (pointer: coarse), (max-width: 1024px) {
+  .mk-ge__suggest-chip { padding-block: var(--mk-space-2); }
+  .mk-ge__legend-btn { width: 36px; height: 36px; }
+}
 .mk-ge__summary-hint {
   margin: 0;
   font-size: var(--mk-fs-micro);

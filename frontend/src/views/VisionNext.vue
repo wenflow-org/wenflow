@@ -240,7 +240,7 @@ onUnmounted(() => {
   min-height: 44px;
   padding: 0 18px;
   border-radius: var(--mk-radius-pill);
-  font-size: 15px;
+  font-size: calc(15px * var(--mk-fs-scale));
   font-weight: 800;
   text-decoration: none;
   border: 1px solid transparent;
@@ -276,7 +276,7 @@ onUnmounted(() => {
   /* 原型 wf-pbtn--lg：52 / 0 26 / 16px */
   min-height: 52px;
   padding: 0 26px;
-  font-size: 16px;
+  font-size: calc(16px * var(--mk-fs-scale));
 }
 
 main {
@@ -290,7 +290,7 @@ main {
   border-radius: var(--mk-radius-pill);
   background: color-mix(in srgb, var(--blue) 9%, transparent);
   color: var(--blue-deep);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 900;
   letter-spacing: 0.06em;
 }
@@ -330,7 +330,7 @@ main {
 .vn-hero__body > p {
   margin: 0;
   max-width: 600px;
-  font-size: 16px;
+  font-size: calc(16px * var(--mk-fs-scale));
   line-height: 1.8;
   color: var(--muted);
   text-wrap: pretty;
@@ -355,7 +355,7 @@ main {
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--muted);
   letter-spacing: 0.04em;
@@ -367,7 +367,7 @@ main {
 .vn-quote blockquote {
   margin: 0;
   max-width: 760px;
-  font-size: 24px;
+  font-size: calc(24px * var(--mk-fs-scale));
   line-height: 1.5;
   letter-spacing: -0.02em;
   color: var(--ink);
@@ -375,14 +375,14 @@ main {
 }
 .vn-quote figcaption {
   max-width: 760px;
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   line-height: 1.8;
   color: var(--muted);
 }
 .vn-quote__aside {
   margin: 0;
   justify-self: end;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 800;
   color: var(--blue-deep);
 }
@@ -435,7 +435,7 @@ main {
   gap: 12px;
 }
 .vn-kicker {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 900;
   letter-spacing: 0.08em;
   color: var(--blue-deep);
@@ -448,7 +448,7 @@ main {
 }
 .vn-problem__head p {
   margin: 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   line-height: 1.7;
   color: var(--muted);
 }
@@ -472,7 +472,7 @@ main {
 .vn-problem__compare article > span {
   display: block;
   margin-bottom: 12px;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 800;
   color: var(--muted);
 }
@@ -489,7 +489,7 @@ main {
 .vn-problem__compare li {
   position: relative;
   padding-left: 14px;
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   line-height: 1.65;
   color: var(--muted);
 }
@@ -513,7 +513,7 @@ main {
   margin: 0;
   padding-top: 20px;
   border-top: 1px solid var(--line);
-  font-size: 15px;
+  font-size: calc(15px * var(--mk-fs-scale));
   line-height: 1.8;
   color: var(--muted);
 }
@@ -538,7 +538,7 @@ main {
 }
 .vn-cap__head p {
   margin: 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   line-height: 1.7;
   color: var(--muted);
 }
@@ -561,7 +561,7 @@ main {
 .vn-cap__list > li > span {
   display: block;
   margin-bottom: 8px;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 900;
   color: var(--blue-deep);
   transition: color 0.3s var(--ease);
@@ -576,13 +576,13 @@ main {
 .vn-cap__list strong {
   display: block;
   margin: 0 0 6px;
-  font-size: 18px;
+  font-size: calc(18px * var(--mk-fs-scale));
   line-height: 1.4;
 }
 .vn-cap__list p {
   margin: 0;
   max-width: 600px;
-  font-size: 16px;
+  font-size: calc(16px * var(--mk-fs-scale));
   color: var(--muted);
   line-height: 1.8;
   text-wrap: pretty;
@@ -617,7 +617,7 @@ main {
 .vn-status__body p {
   margin: 0;
   max-width: 600px;
-  font-size: 16px;
+  font-size: calc(16px * var(--mk-fs-scale));
   line-height: 1.8;
   color: var(--muted);
   text-wrap: pretty;
@@ -627,7 +627,7 @@ main {
 }
 .vn-status__body p.vn-origin__status {
   color: var(--muted);
-  font-size: 15px;
+  font-size: calc(15px * var(--mk-fs-scale));
 }
 .vn-status__tags {
   display: flex;
@@ -635,7 +635,7 @@ main {
   flex-wrap: wrap;
 }
 .vn-status__tag {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 9%, transparent);
@@ -650,7 +650,7 @@ main {
   display: inline-flex;
   align-items: center;
   min-height: 36px;
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   font-weight: 800;
   color: var(--blue-deep);
   text-decoration: none;
@@ -726,10 +726,10 @@ main {
 .vn-end p {
   margin: 0;
   color: var(--muted);
-  font-size: 16px;
+  font-size: calc(16px * var(--mk-fs-scale));
 }
 .vn-end__back {
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--blue-deep);
   text-decoration: none;
@@ -752,7 +752,7 @@ main {
   justify-content: space-between;
   gap: 14px;
   padding: 20px 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   color: var(--faint);
   font-weight: 600;
 }
@@ -760,7 +760,7 @@ main {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--ink);
 }
@@ -775,7 +775,7 @@ main {
   color: var(--faint);
   padding-left: 8px;
   border-left: 1px solid var(--line);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
 }
 .vn-foot__links {
   display: flex;
@@ -784,7 +784,7 @@ main {
 .vn-foot a {
   color: var(--muted);
   text-decoration: none;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
   /* 触控热区 ≥36×36（2026-10-08 用户侧走查）：原 padding 6px 2px（窄屏 8px 0）实测 26×36 ——
      高度够、两字链接宽度只有 26px。min-height 保住高度、左右 5px 内边距把宽度撑到 ≥36，
@@ -851,7 +851,7 @@ main {
     padding: 24px 20px;
   }
   .vn-quote blockquote {
-    font-size: 20px;
+    font-size: calc(20px * var(--mk-fs-scale));
   }
   .vn-quote__aside {
     justify-self: start;

@@ -336,6 +336,11 @@
   --mk-fs-micro: var(--wf-fs-micro);
   --mk-fs-body: var(--wf-fs-body);
   --mk-fs-emphasis: var(--wf-fs-emphasis);
+  /* 字级档位倍率（双端共用，2026-12-03）：与 micro 档 12→12.5→13→14→16 逐档同比，
+     给尚未收敛到三个角色 token 的用户侧字号用——views/v2 等处的写死字号写作
+     `font-size: calc(Npx * var(--mk-fs-scale))`：基准档（<1440）恒为原值，之上随档放大。
+     角色 token 是首选；倍率只是存量写死字号的过渡写法，不再是第二套阶梯。 */
+  --mk-fs-scale: 1;
   /* 档位覆写放在本文件（全局加载）而非 mk-primitives.css（2026-10-06 审核 §主题 6）：
      后者只被 AdminConsole.vue（及其懒加载的二级页）懒加载，于是 /admin/login 这类
      独立路由停在基准值 12/14/15，1440→1920 之间整页不放大——同视口比同域其它页
@@ -348,6 +353,7 @@
     --mk-fs-micro: 12.5px;
     --mk-fs-body: 14.5px;
     --mk-fs-emphasis: 15.5px;
+    --mk-fs-scale: calc(12.5 / 12);
   }
 }
 
@@ -357,6 +363,7 @@
     --mk-fs-micro: 13px;
     --mk-fs-body: 15px;
     --mk-fs-emphasis: 16px;
+    --mk-fs-scale: calc(13 / 12);
   }
 }
 
@@ -366,6 +373,7 @@
     --mk-fs-micro: 14px;
     --mk-fs-body: 16px;
     --mk-fs-emphasis: 17.5px;
+    --mk-fs-scale: calc(14 / 12);
   }
 }
 
@@ -377,6 +385,7 @@
     --mk-fs-micro: 16px;
     --mk-fs-body: 18px;
     --mk-fs-emphasis: 20px;
+    --mk-fs-scale: calc(16 / 12);
   }
 }
 

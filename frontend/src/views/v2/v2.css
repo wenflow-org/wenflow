@@ -466,19 +466,19 @@ html, body {
   height: 42px;
   padding: 0 12px;
   border-radius: var(--mk-radius-xl);
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
 }
 .v2-page .filter-select .mk-select__trigger {
   height: 36px;
   padding: 0 12px;
   border-radius: var(--mk-radius-md);
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
 }
 .v2-page .uc-field .mk-mp--compact .mk-mp__control {
   min-height: 42px;
   padding: 9px 34px 9px 14px;
   border-radius: var(--mk-radius-xl);
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
 }
 /* 配套：筛选行的日期输入与触发器同档（36px / 8px）。AgentLogs.vue 的 scoped
    `.filter-dates input { height: 42px }` 权重是 (0,2,1)，这条带 .uc-field__input
@@ -498,7 +498,7 @@ html, body {
 
 /* 共享基础组件 */
 .v2-page .kicker {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
   letter-spacing: 0.06em;
   color: var(--blue-deep);
@@ -545,7 +545,7 @@ html, body {
      「友好而平」规定主操作是实色，渐变制造的高光感与暖平基调相冲。 */
   background: var(--blue);
   color: var(--wf-text-on-primary);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-family: inherit;
   font-weight: 700;
   /* 极轻抬升只用中性 --wf-shadow-raised：设计系统规定阴影必须中性，
@@ -595,7 +595,7 @@ html, body {
   border-radius: var(--mk-radius-md);
   border: 1px solid var(--line);
   background: var(--surface);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-family: inherit;
   font-weight: 700;
   color: var(--muted);
@@ -621,7 +621,7 @@ html, body {
   background: color-mix(in srgb, var(--red) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--red) 30%, transparent);
   color: var(--red-ink);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 600;
 }
 
@@ -694,7 +694,7 @@ html, body {
   padding: 1px 6px;
   border: 0;
   border-radius: var(--mk-radius-sm);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   line-height: 1;
   white-space: nowrap;
   flex-shrink: 0;
@@ -793,21 +793,21 @@ html, body {
   padding: 30px 24px;
   text-align: center;
   color: var(--faint);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   line-height: 1.6;
   border: 1px dashed var(--line);
   border-radius: var(--mk-radius-xl);
   background: color-mix(in srgb, var(--ink) 2%, var(--surface));
 }
 .v2-page .chart__empty strong {
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   color: var(--muted);
   display: block;
   margin-bottom: 6px;
 }
 .v2-page .chart__empty p {
   margin: 0;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   color: var(--faint);
 }
 
@@ -918,7 +918,7 @@ html, body {
 /* 认证页桌面基线（≥1101）：聚焦单卡页，字级比应用页大半档
    （2026-09-27 用户反馈「1080p 不太清楚」）。移动端不受影响（块是 min-width）。 */
 @media (min-width: 1101px) {
-  .v2-page .auth__card .head :is(h1, h2) { font-size: 22px; }
+  .v2-page .auth__card .head :is(h1, h2) { font-size: calc(22px * var(--mk-fs-scale)); }
   /* 2026-10-06 审核 §主题 6：原为 14.5/13/15/15 四个字面值，与档位角色 token 同视口并存
      → 登录页实测 5 个文本档（12/13/14/14.5/15），超 SPEC §1 的 ≤3 档。改引角色 token：
      1101-1439 → 12/14/15、1440 → 12.5/14.5/15.5、1920 → 13/15/16。层级不变，
@@ -932,31 +932,31 @@ html, body {
 /* 2000-2799：认证页（无 zoom 覆盖区间）表单字号随视口放大 */
 @media (min-width: 2800px) {
   .v2-page.auth .auth__card { width: min(920px, 100%); }
-  .v2-page .auth__card .head :is(h1, h2) { font-size: 28px; }
-  .v2-page .auth__card .head p { font-size: 16px; }
-  .v2-page .auth__card .field__label { font-size: 14.5px; }
-  .v2-page .auth__card .field__input { font-size: 16px; padding: 13px 16px; }
-  .v2-page .auth__card .btn-primary--block { font-size: 16px; }
+  .v2-page .auth__card .head :is(h1, h2) { font-size: calc(28px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .head p { font-size: calc(16px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .field__label { font-size: calc(14.5px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .field__input { font-size: calc(16px * var(--mk-fs-scale)); padding: 13px 16px; }
+  .v2-page .auth__card .btn-primary--block { font-size: calc(16px * var(--mk-fs-scale)); }
   /* 演示面板（卡片右半）跟阶梯一起走，别在 30px 标题旁边还是 13px（评审提示） */
-  .v2-page .auth .demo__msg, .v2-page .auth .demo__panel { font-size: 15px; }
-  .v2-page .auth .demo__chips button, .v2-page .auth .demo__field small { font-size: 13.5px; }
+  .v2-page .auth .demo__msg, .v2-page .auth .demo__panel { font-size: calc(15px * var(--mk-fs-scale)); }
+  .v2-page .auth .demo__chips button, .v2-page .auth .demo__field small { font-size: calc(13.5px * var(--mk-fs-scale)); }
 }
 @media (min-width: 3600px) {
   .v2-page.auth .auth__card { width: min(980px, 100%); }
-  .v2-page .auth__card .head :is(h1, h2) { font-size: 30px; }
-  .v2-page .auth__card .field__input { font-size: 17px; }
-  .v2-page .auth .demo__msg, .v2-page .auth .demo__panel { font-size: 16px; }
+  .v2-page .auth__card .head :is(h1, h2) { font-size: calc(30px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .field__input { font-size: calc(17px * var(--mk-fs-scale)); }
+  .v2-page .auth .demo__msg, .v2-page .auth .demo__panel { font-size: calc(16px * var(--mk-fs-scale)); }
 }
 @media (min-width: 2000px) and (max-width: 2799px) {
-  .v2-page .auth__card .head :is(h1, h2) { font-size: 26px; }
-  .v2-page .auth__card .head p { font-size: 15px; }
-  .v2-page .auth__card .field__label { font-size: 14px; }
-  .v2-page .auth__card .field__input { padding: 13px 16px; font-size: 16px; }
-  .v2-page .auth__card .field__error { font-size: 13px; }
-  .v2-page .auth__card .btn-primary--block { padding: 14px; font-size: 16px; }
-  .v2-page .auth__card .switch { font-size: 15px; }
-  .v2-page .auth__card .rules li { font-size: 13px; }
-  .v2-page .auth__card .hint { font-size: 13px; }
+  .v2-page .auth__card .head :is(h1, h2) { font-size: calc(26px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .head p { font-size: calc(15px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .field__label { font-size: calc(14px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .field__input { padding: 13px 16px; font-size: calc(16px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .field__error { font-size: calc(13px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .btn-primary--block { padding: 14px; font-size: calc(16px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .switch { font-size: calc(15px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .rules li { font-size: calc(13px * var(--mk-fs-scale)); }
+  .v2-page .auth__card .hint { font-size: calc(13px * var(--mk-fs-scale)); }
 }
 
 /* 移动端为底部导航留出空间：底部 dock 在 ≤1023 出现（V2Nav 的 .v2nav__dock）。
@@ -1003,7 +1003,7 @@ html, body {
      在 390 下比周围内容（12.5–13.5px）整整大一档——用户指的筛选条容器实测就是 16px
      （里面的药丸是 12.5px），学习历史的日期行容器同样 16px（内容 14px）。
      基准降到 14 后，继承者与显式值同档；有自己字号的元素不受影响。 */
-  .v2-page { font-size: 14px; }
+  .v2-page { font-size: calc(14px * var(--mk-fs-scale)); }
   .v2-page .v2footer { margin-bottom: 0; }
   /* 移动端按钮：2026-09-24 曾为「按钮偏大」收到 38px；2026-09-25 外部移动框架复核，
      主/次 CTA 是全页核心动作，按 HIG 触控下限抬回 44px（内边距不动、用 min-height 抬，
@@ -1011,7 +1011,7 @@ html, body {
      表单全宽提交键（.btn-primary--block，46px）是另一类角色，不跟着动。 */
   .v2-page .btn-primary:not(.btn-primary--block) {
     padding: 9px 17px;
-    font-size: 13px;
+    font-size: calc(13px * var(--mk-fs-scale));
     min-height: 44px;
   }
   /* 原先此处还有四条移动端专用蓝色发光投影（浅色 20%/26% + 暗色 rgba(77,139,248,·)，
@@ -1025,7 +1025,7 @@ html, body {
      因此补 inline-flex + 居中 + 6px 间距（与主按钮的 gap 7px 同档）。 */
   .v2-page .btn-ghost:not(.btn-ghost--block) {
     padding: 8px 14px;
-    font-size: 13px;
+    font-size: calc(13px * var(--mk-fs-scale));
     min-height: 44px;
     display: inline-flex;
     align-items: center;
@@ -1047,8 +1047,11 @@ html, body {
    这里补列宽：14px 正文铺满 1000px 是每行 140 字符，收成 720px 居中列（约 72 字符），
    与 ≤900 的手机刻度接得上。
    用 main[class] 而不是 main：各页 .dash__main / .paths__main / .state__main …
-   自带 scoped 的 max-width: 1080px（权重 (0,2,0)），单写 main（(0,1,1)）压不住它。 */
-@media (min-width: 901px) and (max-width: 1023.98px) {
+   自带 scoped 的 max-width: 1080px（权重 (0,2,0)），单写 main（(0,1,1)）压不住它。
+   下沿从 901 放到 1023.98 整段（2026-12-03 多分辨率走查 P3-4）：原规则只管 901–1023，
+   而 ≤900 的主列是全宽——900→901 视口变宽，主列反而从 900 缩到 720，断点处像卡了一下。
+   720 是「居中阅读列」的上限，手机（≤720 视口）本来就用满宽，不受影响。 */
+@media (max-width: 1023.98px) {
   .v2-page > main[class]:not(.auth__main):not(.ob__main) {
     max-width: 720px;
   }

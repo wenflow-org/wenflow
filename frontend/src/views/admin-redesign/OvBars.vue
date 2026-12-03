@@ -189,12 +189,19 @@ const colsSummary = computed(() => {
   font-size: var(--mk-fs-micro);
   font-variant-numeric: tabular-nums;
 }
-/* 数值：贴柱顶（绝对定位于数值层内，bottom 由模板按柱高内联给） */
+/* 数值：贴柱顶（绝对定位于数值层内，bottom 由模板按柱高内联给）。
+   2026-12-03 走查 P3-2：2px 轨道线从「2.8K」中间穿过去——轨道是柱列的背景刻度，数值坐在同一
+   列上，矮柱的读数正好落在轨道中段。给读数本身铺一层卡片底色（列宽内居中、只包住字形），
+   把身后的轨道与虚线网格线遮掉；底色 = 卡片底色，视觉上仍是裸字。 */
 .ovbars__num {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
   align-items: flex-end;
+  padding: 0 3px;
+  border-radius: var(--mk-radius-xs);
+  background: var(--mk-surface);
   color: var(--mk-muted);
   font-weight: 700;
 }
@@ -238,6 +245,9 @@ const colsSummary = computed(() => {
 }
 /* 历史日 = 克制的浅灰蓝；今日 / 悬停列 = 主蓝。颜色走变量，避免整列染底 */
 .ovbars__col--today { --ovbars-bar-bg: var(--mk-blue); }
+/* 轨道只画柱区：顶部数值带留给读数，别让 2px 轴线从「2.8K」中间穿过去
+   （2026-12-03 多分辨率走查 P3-2）。 */
+.ovbars--nums .ovbars__track { top: var(--ovbars-num-band); }
 .ovbars__col:hover { --ovbars-bar-bg: var(--mk-blue); }
 .ovbars__col--today .ovbars__num { color: var(--mk-ink); }
 .ovbars__bar {

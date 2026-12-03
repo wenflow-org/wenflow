@@ -841,6 +841,16 @@ onMounted(async () => {
 /* 待确认徽章按钮：借 .mk-badge--warn 的底/边/色（字号字重由它给），只补原生 button 缺的指针；
    font-family / color 已由 main.css 的 button 归一承接，不再重复写 font:inherit（会把徽章字号盖掉） */
 .mr__act-badge { cursor: pointer; }
+/* 触控热区（2026-12-03 多分辨率走查 P2-3）：待确认徽章是筛选入口，手机上只有 21px 高。
+   胶囊有底色，直接补内边距会把胶囊画高——改用一层透明覆盖层把命中盒撑到 37px。 */
+@media (hover: none), (pointer: coarse), (max-width: 1024px) {
+  .mr__act-badge { position: relative; }
+  .mr__act-badge::before {
+    content: '';
+    position: absolute;
+    inset: calc(-1 * var(--mk-space-2)) 0;
+  }
+}
 /* 可点 KPI 的选中态：蓝只给可交互与选中 */
 .mr-kpi--on { border-color: var(--mk-blue); }
 

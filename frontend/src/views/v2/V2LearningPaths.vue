@@ -699,8 +699,8 @@ onBeforeUnmount(() => {
   gap: 12px;
   padding-bottom: 2px;
 }
-.paths__head h1 { margin: 0; font-size: 22px; font-weight: 800; color: var(--ink); }
-.paths__head p { margin: 3px 0 0; font-size: 13px; color: var(--muted); }
+.paths__head h1 { margin: 0; font-size: calc(22px * var(--mk-fs-scale)); font-weight: 800; color: var(--ink); }
+.paths__head p { margin: 3px 0 0; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); }
 /* ghost「新目标」＝原型 wf-btn--ghost（surface 底 + line 描边 + muted 字）
    高度收敛 36（§1 工具栏控件 34–36 档）：与搜索框 / 排序触发器同一条基准线 */
 .paths__new-goal {
@@ -709,7 +709,7 @@ onBeforeUnmount(() => {
   /* 16 → 8（2026-11-05 去肥胖化）：工具条里与搜索框同档控件圆角 */
   border: 1px solid var(--line); border-radius: var(--mk-radius-md);
   background: var(--surface); color: var(--muted);
-  font-family: inherit; font-size: 13px; font-weight: 700;
+  font-family: inherit; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700;
   cursor: pointer;
   /* 防折行/防压缩（2026-11-06 走查 图2）：窄屏 2×2 网格里 auto 轨道可被压到 min-content，
      中文的 min-content 是 1 个字 →「新目标」被挤成竖排三行、按钮变窄高方块。
@@ -741,13 +741,13 @@ onBeforeUnmount(() => {
   box-shadow: var(--mk-focus-ring); /* 全站唯一一圈 */
 }
 .paths__search input {
-  flex: 1; min-width: 0; min-height: 36px; border: 0; background: none; font: inherit; font-size: 13px;
+  flex: 1; min-width: 0; min-height: 36px; border: 0; background: none; font: inherit; font-size: calc(13px * var(--mk-fs-scale));
   color: var(--ink); outline: none;
 }
 .paths__search input::placeholder { color: var(--faint); }
-.paths__search-clear { border: 0; background: none; padding: 4px; font-size: 15px; color: var(--faint); cursor: pointer; line-height: 1; }
+.paths__search-clear { border: 0; background: none; padding: 4px; font-size: calc(15px * var(--mk-fs-scale)); color: var(--faint); cursor: pointer; line-height: 1; }
 .paths__search-clear:hover { color: var(--ink); }
-.paths__sort { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.paths__sort { display: flex; align-items: center; gap: 6px; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); }
 /* 包裹层只定位，按钮视觉由 MkSelect 承担（2026-10-27 自绘下拉） */
 .paths__sort-select { flex: 0 0 auto; }
 /* wrapper 沉底：AI 提示与页脚一起贴近底部 */
@@ -760,9 +760,9 @@ onBeforeUnmount(() => {
    原来又叠了 opacity .75，把 --faint(#5f6f8c) 抬成有效色 rgb(133,145,168)，
    对页面底 #f7f8fa 只有 2.98:1（本会话探针 lp-fixcheck 实测同值）——低于 AA 正文 4.5:1。
    与学习状态页同一处修法（V2LearningState.vue 的 #8）：去掉透明度，回到 --faint 本色 4.77:1。 */
-.paths__ai-note :deep(.ai-note) { font-size: 12px; }
+.paths__ai-note :deep(.ai-note) { font-size: calc(12px * var(--mk-fs-scale)); }
 .kicker {
-  font-size: 12px; font-weight: 800; letter-spacing: .06em;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; letter-spacing: .06em;
   color: var(--blue-deep);
 }
 
@@ -778,7 +778,7 @@ onBeforeUnmount(() => {
   min-height: 36px; padding: 7px 14px;
   border: 1px solid var(--line); background: var(--surface);
   border-radius: var(--mk-radius-pill);
-  font: inherit; font-size: 13px; font-weight: 600; color: var(--muted);
+  font: inherit; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; color: var(--muted);
   cursor: pointer; transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
 }
 .filter b { margin-left: 4px; color: var(--faint); }
@@ -828,7 +828,7 @@ onBeforeUnmount(() => {
 .pcard__badge {
   display: inline-flex; align-items: center;
   height: 22px; padding: 1px 6px; border-radius: var(--mk-radius-sm);
-  font-size: 12px; font-weight: 800; line-height: 1; flex: 0 0 auto;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; line-height: 1; flex: 0 0 auto;
   border: 0;
 }
 .pcard__badge--green { color: var(--green-ink); background: color-mix(in srgb, var(--green) 12%, transparent); }
@@ -859,7 +859,7 @@ onBeforeUnmount(() => {
 .pcard__more:hover,
 .pcard__more.is-open { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
 .pcard__title {
-  margin: 0; font-size: 15px; font-weight: 700; line-height: 1.4;
+  margin: 0; font-size: calc(15px * var(--mk-fs-scale)); font-weight: 700; line-height: 1.4;
   min-width: 0;
   /* 2026-12-02 走查：三栏网格下 295px 标题盒会把 18 字路径名切成
      「…违约金判 / 读」——第二行只剩一个字，且首行右缘贴住 ⋯ 菜单。
@@ -877,12 +877,12 @@ onBeforeUnmount(() => {
 .pcard__title a:hover { color: var(--blue-deep); }
 /* 副行＝原型 wf-pathitem__sub（12px faint）：单行省略，窄卡不换行 */
 .pcard__sub {
-  margin: 3px 0 0; font-size: 12px; line-height: 1.5; color: var(--faint);
+  margin: 3px 0 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--faint);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 /* 时间锚点：与副行同档 12px，单独一行，窄卡单行省略；精确时间在 title 里 */
 .pcard__anchor {
-  margin: 2px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted);
+  margin: 2px 0 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
@@ -899,7 +899,7 @@ onBeforeUnmount(() => {
 .pcard__bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width .4s ease; }
 .pcard__nums {
   display: flex; justify-content: space-between; gap: 10px;
-  font-size: 12px; color: var(--muted);
+  font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 .pcard__actions { display: flex; justify-content: flex-end; margin-top: auto; }
@@ -910,17 +910,17 @@ onBeforeUnmount(() => {
 .pcard__actions .btn-ghost {
   min-height: 32px; padding: 0 14px;
   border-radius: var(--mk-radius-md);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
 }
 
 .pcard__generating {
   display: flex; align-items: center; gap: 9px;
-  font-size: 13px; color: var(--blue-deep); font-weight: 600;
+  font-size: calc(13px * var(--mk-fs-scale)); color: var(--blue-deep); font-weight: 600;
 }
 /* 生成中不再用假骨架填高（批18）：真实信息只有 phaseText 与刷新动作 */
 
 .pcard__fail-reason {
-  font-size: 12.5px; line-height: 1.6; color: var(--red);
+  font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.6; color: var(--red);
   background: color-mix(in srgb, var(--red) 7%, transparent);
   border: 1px dashed color-mix(in srgb, var(--red) 35%, transparent);
   border-radius: var(--mk-radius-lg); padding: 9px 12px;
@@ -971,7 +971,7 @@ onBeforeUnmount(() => {
      一下没点中就落到「删除路径」。加高到 40（移动 44）、拉开间距、加分隔线、
      配 lucide 图标，让两个操作在触觉上就不是一个量级的操作。 */
   min-height: 40px; padding: 0 11px; border-radius: var(--mk-radius-md);
-  font-size: 13px; font-weight: 600; color: var(--muted);
+  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; color: var(--muted);
   cursor: pointer; white-space: nowrap;
   text-align: left;
   display: flex; align-items: center; gap: 8px;
@@ -983,7 +983,7 @@ onBeforeUnmount(() => {
 .pcard__menu-item--danger:hover { background: color-mix(in srgb, var(--red) 8%, transparent); color: var(--red); }
 .pcard__confirm {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  font-size: 12.5px; color: var(--muted);
+  font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted);
   background: var(--canvas); border: 1px dashed var(--line);
   border-radius: var(--mk-radius-lg); padding: 9px 11px;
 }
@@ -997,7 +997,7 @@ onBeforeUnmount(() => {
   min-height: 32px; padding: 0 14px;
   border: 0; border-radius: var(--mk-radius-md);
   background: var(--red); color: var(--text-on-primary);
-  font-size: 13px; font-weight: 800; cursor: pointer;
+  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 800; cursor: pointer;
   transition: filter 0.15s ease;
 }
 .pcard__confirm-yes:hover { filter: brightness(1.06); }
@@ -1005,11 +1005,11 @@ onBeforeUnmount(() => {
   min-height: 32px; padding: 0 12px;
   border: 1px solid var(--line); border-radius: var(--mk-radius-md);
   background: var(--surface); color: var(--muted);
-  font-size: 13px; font-weight: 700; cursor: pointer;
+  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; cursor: pointer;
   transition: border-color 0.15s ease, color 0.15s ease;
 }
 .pcard__confirm-no:hover { color: var(--ink); border-color: color-mix(in srgb, var(--ink) 30%, transparent); }
-.paths__loading { display: grid; justify-items: center; gap: 12px; padding: 64px 0; color: var(--faint); font-size: 13px; }
+.paths__loading { display: grid; justify-items: center; gap: 12px; padding: 64px 0; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
 .paths__main { width: 100%; }
 </style>
 
@@ -1032,10 +1032,10 @@ onBeforeUnmount(() => {
   /* 筛选 chip：390 下 5 个收进两行——字 12.5 + 内边距 6×12，
      高度由基座 min-height:36px 兜底（chip 语言下沿）＋ 间距 8→6；页内节奏 18→14。 */
   .filters { gap: 6px; }
-  .filter { font-size: 12.5px; padding: 6px 12px; }
+  .filter { font-size: calc(12.5px * var(--mk-fs-scale)); padding: 6px 12px; }
   .paths__main { gap: 14px; }
   /* 卡标题 15 → 14：用户指着 15.5px 的路径卡标题说「这些就是大了」 */
-  .pcard__title { font-size: 14px; }
+  .pcard__title { font-size: calc(14px * var(--mk-fs-scale)); }
   .pcard { padding: 14px 16px; gap: 10px; }
   .paths__loading { padding: 32px 0; }
 }
@@ -1050,7 +1050,7 @@ onBeforeUnmount(() => {
   /* 胶囊 → 8px（2026-11-05 去肥胖化）：筛选与排序同为「轻量文字下拉」，不再套大胶囊 */
   border: 1px solid var(--line); border-radius: var(--mk-radius-md);
   background: var(--surface); color: var(--muted);
-  font-size: 13px; font-weight: 600; font-family: inherit; cursor: pointer;
+  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; font-family: inherit; cursor: pointer;
   transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 .paths__filter-btn:hover {
@@ -1142,12 +1142,12 @@ onBeforeUnmount(() => {
   display: flex; align-items: center; justify-content: space-between;
   padding: 2px 2px 6px;
 }
-.paths__filter-head strong { font-size: 15px; }
+.paths__filter-head strong { font-size: calc(15px * var(--mk-fs-scale)); }
 .paths__filter-close {
   width: 44px; height: 44px;
   display: grid; place-items: center;
   border: 0; background: none;
-  color: var(--muted); font-size: 22px;
+  color: var(--muted); font-size: calc(22px * var(--mk-fs-scale));
   cursor: pointer; border-radius: var(--mk-radius-md); font-family: inherit;
 }
 .paths__filter-opt {
@@ -1156,12 +1156,12 @@ onBeforeUnmount(() => {
   padding: 7px 14px;
   border: 1px solid var(--line); border-radius: var(--mk-radius-pill);
   background: var(--surface);
-  font-size: 13.5px; font-weight: 600; font-family: inherit;
+  font-size: calc(13.5px * var(--mk-fs-scale)); font-weight: 600; font-family: inherit;
   color: var(--muted);
   cursor: pointer; text-align: left;
   transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
-.paths__filter-opt b { margin-left: auto; color: var(--faint); font-size: 12px; }
+.paths__filter-opt b { margin-left: auto; color: var(--faint); font-size: calc(12px * var(--mk-fs-scale)); }
 .paths__filter-opt.is-active {
   border-color: transparent;
   background: color-mix(in srgb, var(--blue) 12%, transparent);

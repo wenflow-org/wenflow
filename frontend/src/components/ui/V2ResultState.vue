@@ -58,14 +58,14 @@ defineEmits<{ (e: 'action'): void }>();
 }
 .v2result__title {
   margin: 0 0 6px;
-  font-size: 16px;
+  font-size: calc(16px * var(--mk-fs-scale));
   font-weight: 800;
   color: var(--ink);
 }
 .v2result__desc {
   margin: 0 auto 16px;
   max-width: 36ch;
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--mk-fs-scale));
   line-height: 1.65;
   color: var(--muted);
 }
@@ -80,7 +80,7 @@ defineEmits<{ (e: 'action'): void }>();
   background: var(--blue);   /* 批次 D：135deg 渐变 → 纯色友好蓝（规范禁渐变） */
   color: var(--wf-text-on-primary);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 800;
   cursor: pointer;
   /* 批次 D（2026-10-02）：蓝色外发光（静态 26% + hover 32%）已删。

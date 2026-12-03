@@ -4,11 +4,11 @@
  * 1-2s 后被本轮刷新跳成真实值。钉住：本次挂载内首次成功刷新完成前，数值 KPI 显「—」。
  * （走真实 live.ts + mock adminApi，与 overview-kpi-targets.test.ts 同一套马具。）
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import Overview from '../Overview.vue';
-import { liveOverviewFull } from '../live';
+import { liveOverviewFull, liveLoading } from '../live';
 
 const { apiObject } = vi.hoisted(() => ({
   apiObject: () =>
@@ -57,6 +57,10 @@ describe('总览 KPI 数值落定门（A1-2）', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
+  // 用例会手动拨 liveLoading 模拟 boot 在途；无论成败都复位，免得串到后面的用例
+  afterEach(() => {
+    liveLoading.value = false;
+  });
 
   it('挂载内首轮刷新未完成：数值 KPI 显「—」，旧快照值不上卡', async () => {
     const base = await seedBaseSnapshot();
@@ -73,6 +77,29 @@ describe('总览 KPI 数值落定门（A1-2）', () => {
     await nextTick();
     const after = w.findAll('.mk-kpi .mk-kpi__num').map((x) => x.text());
     expect(after.some((t) => !t.includes('—'))).toBe(true);
+    w.unmount();
+  });
+
+  it('挂载轮询被 boot 的 liveLoading 丢弃时：boot 加载一结束就补刷，不用等下一轮轮询（2026-12-03 走查 P2-10）', async () => {
+    const base = await seedBaseSnapshot();
+    liveOverviewFull.value = base;
+    // 模拟冷加载：boot 的后台域还在拉 → 挂载时的立即轮询被 liveLoading 守卫整次丢弃
+    liveLoading.value = true;
+    const w = mount(Overview);
+    // 等一轮微任务：被丢弃的轮询没有落下任何刷新，前四张数值卡仍是「—」（完课量卡另有自己的三态，不在断言内）
+    await flushPromises();
+    await nextTick();
+    const stuck = w.findAll('.mk-kpi .mk-kpi__num').map((x) => x.text());
+    expect(stuck.length).toBeGreaterThanOrEqual(4);
+    expect(stuck.slice(0, 4).every((t) => t.includes('—'))).toBe(true);
+    // boot 加载结束 → 立即补刷，数值上卡（此前要等 30s 后的下一轮轮询）
+    liveLoading.value = false;
+    await flushPromises();
+    await nextTick();
+    await flushPromises();
+    await nextTick();
+    const after = w.findAll('.mk-kpi .mk-kpi__num').map((x) => x.text());
+    expect(after.slice(0, 4).some((t) => !t.includes('—'))).toBe(true);
     w.unmount();
   });
 

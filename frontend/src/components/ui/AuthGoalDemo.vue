@@ -63,7 +63,7 @@ const isDark = useIsDark();
 .demo { display: grid; gap: 16px; }
 .demo__tagline {
   margin: 0;
-  font-size: 14.5px;
+  font-size: calc(14.5px * var(--mk-fs-scale));
   font-weight: 600;
   line-height: 1.7;
   color: var(--ink);
@@ -71,7 +71,7 @@ const isDark = useIsDark();
 }
 
 .demo__chat { display: grid; gap: 10px; }
-.demo__msg { font-size: 13px; line-height: 1.6; }
+.demo__msg { font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.6; }
 .demo__msg--user {
   justify-self: end;
   /* 原注释（走查 2026-09-27 P3）：渐变浅端混 20% 深蓝是因为纯 --blue 偏浅、白字对比度不足。
@@ -99,7 +99,7 @@ const isDark = useIsDark();
 .demo__avatar img { width: 16px; height: 16px; object-fit: contain; }
 .demo__chips { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 .demo__chip {
-  font-size: 12px; font-weight: 600; color: var(--muted);
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--muted);
   border: 1px solid var(--line); background: var(--surface);
   padding: 4px 10px; border-radius: var(--mk-radius-pill);
 }
@@ -116,20 +116,20 @@ const isDark = useIsDark();
   padding: 13px 15px;
   display: grid; gap: 9px;
 }
-.demo__panel-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
-.demo__panel-head span { font-size: 12px; font-weight: 800; color: var(--blue-deep); font-variant-numeric: tabular-nums; }
+.demo__panel-head { display: flex; align-items: center; justify-content: space-between; font-size: calc(12px * var(--mk-fs-scale)); }
+.demo__panel-head span { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; color: var(--blue-deep); font-variant-numeric: tabular-nums; }
 .demo__panel-bar { height: 5px; border-radius: 999px; background: var(--bar-track); overflow: hidden; }
 .demo__panel-bar i { display: block; width: 50%; height: 100%; border-radius: 999px; background: var(--blue); }
 .demo__panel ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
 .demo__field { display: grid; grid-template-columns: 16px 1fr; gap: 8px; align-items: start; }
-.demo__field small { display: block; font-size: 12px; color: var(--faint); font-weight: 700; }
-.demo__field strong { display: block; font-size: 12px; font-weight: 600; }
+.demo__field small { display: block; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); font-weight: 700; }
+.demo__field strong { display: block; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; }
 .demo__field strong.dim { color: var(--faint); font-weight: 500; }
 .mark {
   width: 16px; height: 16px; border-radius: 50%;
   border: 2px dashed color-mix(in srgb, var(--blue) 15%, var(--line));
   display: grid; place-items: center;
-  font-size: 12px; font-style: normal;
+  font-size: calc(12px * var(--mk-fs-scale)); font-style: normal;
 }
 .mark--done { background: var(--mk-green-fill); border: 0; color: var(--wf-text-on-primary); }
 .mark--asking { border: 2px solid var(--blue); }
@@ -189,7 +189,7 @@ const isDark = useIsDark();
 
 /* ---------- 移动端 ---------- */
 @media (max-width: 900px) {
-  .demo__tagline { font-size: 13px; }
+  .demo__tagline { font-size: calc(13px * var(--mk-fs-scale)); }
 }
 
 /* ---------- 桌面基线（≥1101）：演示面板字级与表单侧同档起步 ----------
@@ -197,26 +197,26 @@ const isDark = useIsDark();
    2000+——1920 下同一张卡里左边 22px 标题、右边 10.5px 字段/9px 勾选圈
    （走查 2026-09-27 P1）。2000+ 档在下方保持原有更大值，不受本块影响。 */
 @media (min-width: 1101px) {
-  .demo__tagline { font-size: 15px; }
-  .demo__msg { font-size: 14px; }
-  .demo__chip { font-size: 12px; }
-  .demo__panel-head { font-size: 13px; }
-  .demo__panel-head span { font-size: 12px; }
-  .demo__field small { font-size: 12px; }
-  .demo__field strong { font-size: 13.5px; }
-  .mark { font-size: 12px; }
+  .demo__tagline { font-size: calc(15px * var(--mk-fs-scale)); }
+  .demo__msg { font-size: calc(14px * var(--mk-fs-scale)); }
+  .demo__chip { font-size: calc(12px * var(--mk-fs-scale)); }
+  .demo__panel-head { font-size: calc(13px * var(--mk-fs-scale)); }
+  .demo__panel-head span { font-size: calc(12px * var(--mk-fs-scale)); }
+  .demo__field small { font-size: calc(12px * var(--mk-fs-scale)); }
+  .demo__field strong { font-size: calc(13.5px * var(--mk-fs-scale)); }
+  .mark { font-size: calc(12px * var(--mk-fs-scale)); }
 }
 
 /* ---------- 超大屏（2K）：演示同步放大；2800+ 交由 v2.css zoom 机制 ---------- */
 @media (min-width: 2000px) and (max-width: 2799px) {
-  .demo__tagline { font-size: 17px; }
-  .demo__msg { font-size: 15px; }
+  .demo__tagline { font-size: calc(17px * var(--mk-fs-scale)); }
+  .demo__msg { font-size: calc(15px * var(--mk-fs-scale)); }
   .demo__avatar { width: 28px; height: 28px; }
-  .demo__chip { font-size: 12px; }
+  .demo__chip { font-size: calc(12px * var(--mk-fs-scale)); }
   .demo__panel { padding: 16px 18px; }
-  .demo__panel-head { font-size: 13.5px; }
-  .demo__field small { font-size: 12px; }
-  .demo__field strong { font-size: 14px; }
+  .demo__panel-head { font-size: calc(13.5px * var(--mk-fs-scale)); }
+  .demo__field small { font-size: calc(12px * var(--mk-fs-scale)); }
+  .demo__field strong { font-size: calc(14px * var(--mk-fs-scale)); }
 }
 
 /* ---------- 暗色模式：芯片/底色直引 var(--surface) 随主题翻转，只有勾选圈边框需覆写 ---------- */

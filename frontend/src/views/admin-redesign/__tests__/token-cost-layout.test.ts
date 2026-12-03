@@ -207,7 +207,7 @@ describe('成本页 · 布局数值契约', () => {
     expect(css).not.toMatch(/\.ovbars__col--today[^{]*\{[^}]*background/);
     // 2026-12-02：浅灰满高轨道槽 + 历史浅灰蓝 / 今日主蓝（走变量，不整列染底）
     expect(css).toContain('.ovbars__track')
-    expect(css).toContain('background: var(--mk-surface-3)')
+    expect(css).toContain('background: color-mix(in srgb, var(--mk-line) 70%, transparent)')
     expect(css).toContain('--ovbars-bar-bg: var(--mk-blue)')
     expect(css).toContain('color-mix(in srgb, var(--mk-blue) 55%, var(--mk-surface-3))')
   });

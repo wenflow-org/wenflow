@@ -22,7 +22,7 @@ withDefaults(defineProps<{ text?: string }>(), {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   line-height: 1.5;
   color: var(--faint);
   font-weight: 500;

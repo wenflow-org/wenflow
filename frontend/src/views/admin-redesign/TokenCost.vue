@@ -965,6 +965,14 @@ const trendCols = computed(() => trend.value.map((d) => {
   transition: background 0.12s;
 }
 .tc-more:hover { background: color-mix(in srgb, var(--mk-blue) 8%, transparent); }
+/* 触控热区（2026-12-03 多分辨率走查 P2-3）：展开 / 收起在手机上只有 24px 高，低于 36 的地板。
+   触控档纵向补内边距到 40px，负外边距抵消增量，文字位置与卡头行高不变。 */
+@media (hover: none), (pointer: coarse), (max-width: 1024px) {
+  .tc-more {
+    padding-block: var(--mk-space-2);
+    margin-block: calc(-1 * var(--mk-space-2));
+  }
+}
 
 /* G8：用户排行 stale 提示（卡头弱化小字）——基类 .mk-card__meta，amber 提示色区分常态读数
    （同 VirtualLearners .vl-truncated 卡头弱告警判例：meta 基类 + 单色强调，不新造告警形态） */

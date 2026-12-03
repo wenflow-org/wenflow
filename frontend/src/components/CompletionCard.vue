@@ -416,22 +416,22 @@ const tagClass = (type: string) => ({
    描边的 30% 绿边是状态识别的主要载体，保留不动。 */
 .completion-card { margin-top: 16px; padding: 20px; background: color-mix(in srgb, var(--green) 8%, var(--surface)); border: 1px solid color-mix(in srgb, var(--green) 30%, var(--line)); border-radius: var(--mk-radius-xl); }
 /* summary-only 降级档提示：琥珀色系 = 「降级但可用」，与卡内 attribution-tag 同一套 amber token 口径 */
-.summary-only-notice { margin: 0 0 12px; padding: 8px 12px; font-size: 12px; line-height: 1.6; color: var(--amber-deep, var(--mk-amber)); background: color-mix(in srgb, var(--amber, #d97706) 8%, var(--surface)); border: 1px solid color-mix(in srgb, var(--amber, #d97706) 30%, var(--line)); border-radius: 8px; }
+.summary-only-notice { margin: 0 0 12px; padding: 8px 12px; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.6; color: var(--amber-deep, var(--mk-amber)); background: color-mix(in srgb, var(--amber, #d97706) 8%, var(--surface)); border: 1px solid color-mix(in srgb, var(--amber, #d97706) 30%, var(--line)); border-radius: 8px; }
 .completion-header { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
-.completion-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--green); }
+.completion-title { margin: 0; font-size: calc(16px * var(--mk-fs-scale)); font-weight: 600; color: var(--green); }
 .completion-summary { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 16px; padding: 12px; background-color: color-mix(in srgb, var(--surface) 82%, transparent); border-radius: 8px; }
 .summary-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 /* 主题独占整行：任务标题是一整句话，塞进与「31 分钟」同宽的格子里会被压成 3 行，
    同排其余格子又空出大片（2026-11-03 排版优化，评估页报告模式同样按这条走）。 */
 .summary-item--topic { grid-column: 1 / -1; }
-.summary-label { font-size: 12px; color: var(--muted); }
-.summary-value { font-size: 13px; font-weight: 600; color: var(--green); }
+.summary-label { font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
+.summary-value { font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; color: var(--green); }
 /* 主题总结（原独立卡）作为概览卡正文：与读数之间一条细虚线分隔，不另起一张卡 */
 .summary-topic {
   grid-column: 1 / -1;
   margin: 2px 0 0; padding-top: 10px;
   border-top: 1px solid color-mix(in srgb, var(--green) 18%, var(--line));
-  font-size: 13px; line-height: 1.7; color: var(--ink);
+  font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.7; color: var(--ink);
 }
 .completion-section { margin-bottom: 16px; padding: 12px; background-color: color-mix(in srgb, var(--surface) 82%, transparent); border-radius: 8px; }
 /* 关键收获 / 下一步建议 左右双栏（≥1024）：两张卡各只有 3 条短列表，单列满宽时右半边全空。
@@ -443,12 +443,12 @@ const tagClass = (type: string) => ({
   .completion-duo > .completion-section { margin-bottom: 16px; }
 }
 .advisory-section { border: 1px solid var(--line); }
-.section-attribution { margin: 6px 0 0; font-size: 13px; line-height: 1.6; color: var(--ink-2, var(--wf-text-secondary)); }
+.section-attribution { margin: 6px 0 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.6; color: var(--ink-2, var(--wf-text-secondary)); }
 .attribution-tag {
   margin-right: 6px;
   padding: 1px 7px;
   border-radius: var(--mk-radius-pill);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--amber-deep, var(--mk-amber));
   background: rgba(217, 119, 6, 0.12);
   border: 1px solid rgba(217, 119, 6, 0.3);
@@ -456,16 +456,16 @@ const tagClass = (type: string) => ({
 .advisory-section--high { border-color: color-mix(in srgb, var(--red) 45%, var(--line)); background: color-mix(in srgb, var(--red) 8%, var(--surface)); }
 .advisory-section--medium { border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); background: color-mix(in srgb, var(--amber) 10%, var(--surface)); }
 .advisory-section--low { border-color: color-mix(in srgb, var(--green) 40%, var(--line)); background: color-mix(in srgb, var(--green) 8%, var(--surface)); }
-.section-title { margin: 0 0 10px; display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--green); }
+.section-title { margin: 0 0 10px; display: flex; align-items: center; gap: 6px; font-size: calc(14px * var(--mk-fs-scale)); font-weight: 600; color: var(--green); }
 /* 图标容器：等价 el-icon（1em、居中、继承字色/字号），移除 EP 依赖 */
 .completion-icon { display: inline-flex; align-items: center; justify-content: center; width: 1em; height: 1em; line-height: 1; font-size: inherit; flex: none; }
 .completion-icon svg { width: 1em; height: 1em; }
-.completion-icon--header { width: 24px; height: 24px; font-size: 24px; color: var(--green); }
+.completion-icon--header { width: 24px; height: 24px; font-size: calc(24px * var(--mk-fs-scale)); color: var(--green); }
 .section-title .completion-icon { color: var(--accent, var(--mk-blue)); }
-.section-hint { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+.section-hint { margin: 0 0 10px; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
 /* 并进上一段时的行内形态：跟随正文的流，不再自带换行与下边距 */
 .section-hint--inline { display: inline; margin: 0 0 0 4px; }
-.section-content { margin: 0; font-size: 13px; line-height: 1.7; color: var(--ink); }
+.section-content { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.7; color: var(--ink); }
 .advisory-options { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
 /* 指标网格（2026-11-06 屏效比）：
    本节表现 3 项 = 一行 3 列（任何宽度都不拆行）；长期状态 4 项 = PC 一行 4 列、窄屏 2×2。
@@ -482,15 +482,15 @@ const tagClass = (type: string) => ({
   background: var(--surface);
 }
 /* 标签给 ⓘ 让出右上角；读数与档位同一基线（此前档位在标签行，读数是孤立大数字） */
-.metric-label { display: block; padding-right: 18px; font-size: 12px; line-height: 1.35; color: var(--muted); }
-.metric-badge { flex: none; font-size: 12px; padding: 2px 6px; border-radius: var(--mk-radius-pill); background: color-mix(in srgb, var(--green) 10%, var(--surface)); color: var(--green); }
-.metric-value { margin-top: 6px; display: flex; align-items: flex-start; gap: 6px; font-size: 22px; font-weight: 700; color: var(--green); }
+.metric-label { display: block; padding-right: 18px; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.35; color: var(--muted); }
+.metric-badge { flex: none; font-size: calc(12px * var(--mk-fs-scale)); padding: 2px 6px; border-radius: var(--mk-radius-pill); background: color-mix(in srgb, var(--green) 10%, var(--surface)); color: var(--green); }
+.metric-value { margin-top: 6px; display: flex; align-items: flex-start; gap: 6px; font-size: calc(22px * var(--mk-fs-scale)); font-weight: 700; color: var(--green); }
 /* 指标说明 ⓘ：绝对定位在卡片右上角，不占行高；点开是浮层，不是常驻长句 */
 .metric-help { position: absolute; top: 4px; right: 4px; }
 .metric-help__btn {
   display: grid; place-items: center;
   width: 20px; height: 20px; border-radius: 50%;
-  font-size: 13px; line-height: 1; color: var(--faint);
+  font-size: calc(13px * var(--mk-fs-scale)); line-height: 1; color: var(--faint);
   cursor: pointer; list-style: none;
 }
 .metric-help__btn::-webkit-details-marker { display: none; }
@@ -500,7 +500,7 @@ const tagClass = (type: string) => ({
   /* 55vw：三列指标在 320 档每张卡只有 ~75px，240px 浮层右对齐会伸到屏幕外；
      收到 55vw 后中/右列仍贴右，左列另走下面的左对齐。 */
   width: min(240px, 55vw); margin: 0; padding: 8px 10px;
-  font-size: 12px; line-height: 1.55; color: var(--ink);
+  font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.55; color: var(--ink);
   background: var(--surface); border: 1px solid var(--line);
   border-radius: 8px; box-shadow: var(--mk-shadow-modal);
 }
@@ -518,13 +518,13 @@ const tagClass = (type: string) => ({
 .knowledge-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
 .knowledge-item { padding: 10px; border: 1px solid color-mix(in srgb, var(--green) 18%, var(--line)); border-radius: 8px; background: var(--surface); }
 .knowledge-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.knowledge-name { font-size: 13px; font-weight: 600; color: var(--ink); }
-.knowledge-evidence { margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.knowledge-name { font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; color: var(--ink); }
+.knowledge-evidence { margin: 6px 0 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted); }
 /* 有序列表（关键收获 = 纯文本；下一步建议 = MarkdownRenderer 包装）
    2026-11-06 修复字号穿帮：下一步建议的正文走 markdown 渲染器，段落自带 17px/宽松行高，
    于是同一张卡里「关键收获」是 13px、紧邻的「下一步建议」却是 17–18px 大白字——
    比它自己的标题（14px）还大。两条列表统一到 14px，并把渲染器内部段落强制继承字号/颜色/行高。 */
-.ordered-list { margin: 0; padding-left: 0; list-style-position: inside; list-style-type: decimal; font-size: 14px; line-height: 1.6; color: var(--ink); }
+.ordered-list { margin: 0; padding-left: 0; list-style-position: inside; list-style-type: decimal; font-size: calc(14px * var(--mk-fs-scale)); line-height: 1.6; color: var(--ink); }
 .ordered-list li { margin: 0 0 6px; overflow-wrap: anywhere; }
 .ordered-list li :deep(.markdown-renderer) { display: inline; font-size: inherit; color: inherit; line-height: inherit; }
 .ordered-list li :deep(.markdown-renderer > p) { display: inline; margin: 0; font-size: inherit; color: inherit; line-height: inherit; }
@@ -532,7 +532,7 @@ const tagClass = (type: string) => ({
 .ordered-list li :deep(.markdown-renderer li) { font-size: inherit; line-height: inherit; color: inherit; }
 .ordered-list li:last-child { margin-bottom: 0; }
 .evaluation-block { display: grid; gap: 8px; }
-.evaluation-line { margin: 0; font-size: 13px; line-height: 1.7; color: var(--ink); }
+.evaluation-line { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.7; color: var(--ink); }
 
 /* 状态标签：以 .status-tag 原语为基，尺寸对齐旧 el-tag small（色 token 不变）。
    flex/nowrap 是必需的：标签挂在 .knowledge-head（space-between）里，默认可收缩，
@@ -545,7 +545,7 @@ const tagClass = (type: string) => ({
 .completion-btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; white-space: nowrap; vertical-align: middle; cursor: pointer; font-family: inherit; line-height: 1; border: 1px solid transparent; border-radius: var(--mk-radius-pill); transition: all 180ms ease; }
 /* 2026-09-25 移动框架：这是「保持原计划/查看调整建议/确认调整」一类主决策钮，
    桌面 24→36、≤640 44（原 34 仍低于 HIG 触控下限） */
-.completion-btn--small { height: 36px; padding: 5px 13px; font-size: 12px; }
+.completion-btn--small { height: 36px; padding: 5px 13px; font-size: calc(12px * var(--mk-fs-scale)); }
 .completion-btn--default { background: var(--bg-surface); border-color: var(--border-default); color: var(--text-primary); font-weight: 600; }
 /* 底部动作按钮此前走 el-button 默认型（灰色文字），非 --default 型；对齐其视觉 */
 .completion-btn--default:hover:not(:disabled) { background: var(--bg-hover); border-color: var(--mk-blue); color: var(--mk-blue-text); }
@@ -571,7 +571,7 @@ const tagClass = (type: string) => ({
 
   /* 3 列窄卡：内边距与读数各收一档，6 字标签 + ⓘ 才不折成三行 */
   .metric-card { padding: 8px 8px 7px; }
-  .metric-value { font-size: 18px; gap: 4px; }
+  .metric-value { font-size: calc(18px * var(--mk-fs-scale)); gap: 4px; }
   .metric-label { padding-right: 14px; }
 
   /* 卡尾动作区已整块撤除（动作在页面顶部操作栏 / 窄屏吸底条）；

@@ -824,7 +824,7 @@ onMounted(async () => {
   gap: 10px;
   padding: 40px 0;
   color: var(--faint);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
 }
 
 .history__list {
@@ -837,7 +837,7 @@ onMounted(async () => {
 .history__empty-wrap { display: grid; justify-items: center; }
 .history__empty-alt {
   margin: -10px 0 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   color: var(--faint);
 }
 .history__empty-goal {
@@ -845,7 +845,7 @@ onMounted(async () => {
   align-items: center;
   min-height: 44px;
   padding: 0 4px;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--blue-deep);
   text-decoration: none;
@@ -865,13 +865,13 @@ onMounted(async () => {
 
 /* 主标签（原型 wf-hist__day-head strong 874）：「9月29日 周二」 */
 .history__day-date {
-  font-size: 15px;
+  font-size: calc(15px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--ink);
 }
 /* 副标：今天/昨天（原型没有，但列表里昨夜/前天的相对时间比年月日更好读） */
 .history__day-rel {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--blue-deep);
 }
@@ -880,13 +880,13 @@ onMounted(async () => {
 /* 日分组右侧的计数/时长是次级信息：12px + faint。
    原来这里只有 V2LearningState 有 `.muted`，本页照抄了同一份 markup 却没带样式，
    于是继承壳的 16px 基座——和左边的日期标题一样大，一眼看不出主次（2026-09-24 指出）。 */
-.muted { font-size: 12px; color: var(--faint); font-weight: 600; }
+.muted { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); font-weight: 600; }
 
 /* 状态徽章改纯文字（原型 wf-hist__badge 883：11.5px 纯字重，无底无框）；
    uc-badge 类名被回归测试锁定（`.history__item .uc-badge` ×5），故保留类、清掉底/内边距。
    字号走 12px 下限（规则 16）。 */
 .history__item .uc-badge {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   padding: 0;
   line-height: 1.5;
@@ -934,7 +934,7 @@ onMounted(async () => {
    两行让可读信息量翻倍；line-height 1.5→1.4 收敛两行占高。原单行截断
    nowrap/ellipsis/text-overflow 随之整体移除，不留死规则） */
 .history__item-main strong {
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   line-height: 1.4;
   color: var(--ink);
   display: -webkit-box;
@@ -946,7 +946,7 @@ onMounted(async () => {
 /* 聚合行/单行副行（原型 wf-hist__item-main span 882：12px muted）：
    聚合行带「N 次会话 · 共 X 分钟」，单会话行直接是时长（时长并入副行） */
 .history__item-meta {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--muted);
 }
@@ -962,7 +962,7 @@ onMounted(async () => {
   padding: 12px 14px;
   border: 1px dashed var(--line);
   border-radius: 12px;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   color: var(--muted);
 }
 .history__emptyday-clear {
@@ -971,7 +971,7 @@ onMounted(async () => {
   padding: 4px 2px;
   min-height: 24px;
   font: inherit;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--blue-deep);
   cursor: pointer;
@@ -980,7 +980,7 @@ onMounted(async () => {
 .history__subs > summary {
   cursor: pointer;
   width: fit-content;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--blue-deep);
   /* 热区（state/iphone/7）：默认 summary 实测仅 87×18，是逐次会话明细的唯一入口、
      低于 36px 触屏门禁——竖向 padding 扩命中高，负 margin 抵消占位不挤列表行距 */
@@ -1010,8 +1010,8 @@ onMounted(async () => {
   to { opacity: 1; transform: none; }
 }
 .history__sublist li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.history__sub-time { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.history__sub-min { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.history__sub-time { font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); font-variant-numeric: tabular-nums; }
+.history__sub-min { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); font-variant-numeric: tabular-nums; }
 
 /* 摘要（原型没有，Vue 侧保留）：12px faint，两行封顶。
    原为单行 nowrap+ellipsis，但摘要实测 651–713px 挤在 210–236px 的栏里，
@@ -1019,7 +1019,7 @@ onMounted(async () => {
    （2026-10-08 用户侧视觉检查）。两行封顶 + 模板上的 :title 悬停兜底，
    桌面与触屏各有一条出口。 */
 .history__item-sub {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--faint);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -1056,7 +1056,7 @@ onMounted(async () => {
   margin: 0 0 0 -12px;
   border: 0;
   background: none;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--blue-deep);
   text-decoration: none;
@@ -1078,7 +1078,7 @@ onMounted(async () => {
 
 .history__end {
   text-align: center;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--faint);
   padding: 4px 0;
 }
@@ -1095,13 +1095,13 @@ onMounted(async () => {
   gap: 12px;
   flex-wrap: wrap;
 }
-.month__title { font-size: 14px; font-weight: 700; color: var(--ink); }
+.month__title { font-size: calc(14px * var(--mk-fs-scale)); font-weight: 700; color: var(--ink); }
 .month__nav {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-left: auto;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--muted);
 }
@@ -1116,7 +1116,7 @@ onMounted(async () => {
   place-items: center;
   cursor: pointer;
   color: var(--muted);
-  font-size: 16px;
+  font-size: calc(16px * var(--mk-fs-scale));
   line-height: 1;
   transition: border-color var(--mk-dur-fast, 120ms) ease, color var(--mk-dur-fast, 120ms) ease, background var(--mk-dur-fast, 120ms) ease;
 }
@@ -1132,7 +1132,7 @@ onMounted(async () => {
   border: 0;
   background: none;
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--blue-deep);
   cursor: pointer;
@@ -1144,14 +1144,14 @@ onMounted(async () => {
   align-items: center;
   gap: 14px;
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--muted);
 }
 .month__meta b { color: var(--ink); font-weight: 800; }
 /* P2-33②：空月事实说明（默认定位最近有记录月份后，手动翻到空月时出现），弱灰一行不抢格子 */
 .month__empty {
   margin: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--faint);
 }
 /* 图例（2026-11-11 走查 P1）：原四枚 12px 淡块在明暗两档都接近空白，色阶读不出。
@@ -1190,7 +1190,7 @@ onMounted(async () => {
   border: 1px solid transparent;
   background: none;
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
   display: grid;
   place-items: center;
@@ -1236,14 +1236,14 @@ onMounted(async () => {
 }
 .month__wd {
   text-align: center;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--faint);
 }
 .mday--today { border-color: var(--blue); }
 .mday--selected { border-color: var(--blue-deep); box-shadow: inset 0 0 0 1px var(--blue-deep); }
 .month__filter {
   margin: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--muted);
 }
 
@@ -1281,7 +1281,7 @@ onMounted(async () => {
   }
 
   .history__day-date {
-    font-size: 14px;
+    font-size: calc(14px * var(--mk-fs-scale));
   }
 
   /* 行内边距 10→9、间距 10→8：一行省 16px，24 条就是 380px；顺带把标题的可用宽度
@@ -1292,11 +1292,11 @@ onMounted(async () => {
   }
 
   .history__item-main strong {
-    font-size: 13px;
+    font-size: calc(13px * var(--mk-fs-scale));
   }
 
   .history__item-sub {
-    font-size: 12px;
+    font-size: calc(12px * var(--mk-fs-scale));
   }
 
   .history__month {
@@ -1317,12 +1317,12 @@ onMounted(async () => {
   .mday {
     /* 触控目标不低于 36（mobile:spec 的 lt36 门禁）：窄屏 7 列仍放得下 */
     min-height: 36px;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--mk-fs-scale));
   }
 
   .history__end {
     padding: 2px 0;
-    font-size: 12px;
+    font-size: calc(12px * var(--mk-fs-scale));
   }
 }
 </style>

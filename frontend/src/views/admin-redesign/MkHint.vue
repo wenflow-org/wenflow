@@ -99,6 +99,15 @@ function close() {
 @media (max-width: 768px), (hover: none), (pointer: coarse) {
   .mk-hint__btn { display: inline-flex; }
 }
+/* 触控热区（2026-12-03 多分辨率走查 P2-3）：入口只有 24×17，手指点不中。
+   入口本就只在触屏 / 窄屏出现，那里它落在卡头标题行内（上下都是 .mk-card__head，
+   没有别的可点元素），纵向补内边距到 41px、负外边距抵消增量，文字位置与行高不变。 */
+@media (max-width: 768px), (hover: none), (pointer: coarse) {
+  .mk-hint__btn {
+    padding-block: var(--mk-space-3);
+    margin-block: calc(-1 * var(--mk-space-3));
+  }
+}
 .mk-hint__panel {
   width: min(560px, calc(100vw - 32px));
   max-height: min(72dvh, 640px);

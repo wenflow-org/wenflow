@@ -165,7 +165,7 @@ describe('当堂对话：默认整块折叠 + 计数同源', () => {
 
 describe('字号穿帮：下一步建议与关键收获同级', () => {
   it('有序列表统一 14px，渲染器内部段落强制继承', () => {
-    expect(has(ruleOf(card, '.ordered-list'), /font-size:\s*14px/)).toBe(true);
+    expect(has(ruleOf(card, '.ordered-list'), /font-size:\s*calc\(14px \* var\(--mk-fs-scale\)\)/)).toBe(true);
     const live = strip(card);
     const inherit = live.match(/\.ordered-list li :deep\(\.markdown-renderer[^{]*\{[^}]*\}/g) || [];
     expect(inherit.some((r) => r.includes('font-size: inherit')), '渲染器段落没有强制继承字号').toBe(true);

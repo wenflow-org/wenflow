@@ -89,7 +89,7 @@ const isDark = useIsDark();
   align-content: start;
 }
 .auth__back {
-  font-size: 12.5px; font-weight: 600; color: var(--faint); text-decoration: none; justify-self: start;
+  font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 600; color: var(--faint); text-decoration: none; justify-self: start;
   /* ≥36px 可点高度（走查 2026-09-27：19px 高的文字链触控不达标） */
   display: inline-flex; align-items: center; min-height: 36px; padding: 0 4px;
   border-radius: var(--mk-radius-md);
@@ -152,7 +152,7 @@ const isDark = useIsDark();
   .auth__main { gap: 20px; padding: 28px 16px 24px; }
   .auth__logo img { height: 60px; }
   .auth__card { border-radius: var(--mk-radius-modal); }
-  .auth__form-side :deep(.field__input) { font-size: 14px; }
+  .auth__form-side :deep(.field__input) { font-size: calc(14px * var(--mk-fs-scale)); }
 }
 
 /* ---------- 超大屏（2K）：卡片放大；演示面板字级阶梯在共享组件内；2800+ 交由 v2.css zoom ---------- */
@@ -165,7 +165,7 @@ const isDark = useIsDark();
   }
   .auth__form-side { padding: 36px 40px 28px; gap: 22px; }
   .auth__demo-side { padding: 36px 36px 38px; }
-  .auth__back { font-size: 14px; }
+  .auth__back { font-size: calc(14px * var(--mk-fs-scale)); }
 }
 
 /* ---------- 暗色模式：演示面板底色覆写（面板内部底色/芯片直引 var(--surface) 随主题翻转） ---------- */

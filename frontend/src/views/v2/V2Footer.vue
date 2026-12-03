@@ -72,9 +72,9 @@ const version = appVersion;
   border-radius: 8px; flex-shrink: 0; /* 圆角阶梯：控件档 8 */
 }
 .v2footer__brand-text { display: grid; gap: 0; min-width: 0; }
-.v2footer__name { font-size: 13px; font-weight: 700; color: var(--ink); line-height: 1.2; }
+.v2footer__name { font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; color: var(--ink); line-height: 1.2; }
 .v2footer__tag {
-  font-size: 12px; color: var(--faint);
+  font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint);
   line-height: 1.3;
 }
 .v2footer__links { display: inline-flex; align-items: center; gap: 12px; }
@@ -87,7 +87,7 @@ const version = appVersion;
   justify-content: center;
   min-height: 36px;
   min-width: 36px;
-  font-size: 12.5px; color: var(--muted);
+  font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted);
   text-decoration: none;
   padding: 8px 3px;
   transition: color 0.15s ease;
@@ -102,7 +102,7 @@ const version = appVersion;
 .v2footer__link:hover::after { right: 0; }
 .v2footer__meta {
   display: inline-flex; align-items: center; gap: 8px;
-  font-size: 12px; color: var(--faint);
+  font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint);
   font-variant-numeric: tabular-nums;
 }
 /* 2026-10-10 暗色全页扫描：opacity 0.5 时暗色下「·」有效对比 2.43:1（--faint × 0.5

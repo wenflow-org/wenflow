@@ -204,13 +204,13 @@ onMounted(() => {
 
 <style scoped>
 .head { display: grid; gap: 5px; }
-.head h2 { margin: 0; font-size: 20px; }
-.head p { margin: 0; font-size: 13px; color: var(--muted); }
+.head h2 { margin: 0; font-size: calc(20px * var(--mk-fs-scale)); }
+.head p { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); }
 
 /* 提示条：为什么被弹到登录页（走查 2026-10-08 #5）。底色用蓝色胶囊底 + 蓝字，
    与 .errorbar 的语义色分家；文字色走 --blue-deep（有暗色档），不写死颜色。 */
 .notice {
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   line-height: 1.5;
   color: var(--blue-deep);
   background: var(--mk-blue-bg);
@@ -220,13 +220,13 @@ onMounted(() => {
 
 .form { display: grid; gap: 14px; }
 .field { display: grid; gap: 6px; }
-.field__label { font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.field__label { font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 700; color: var(--muted); }
 .field__input {
   width: 100%;
   border: 1px solid var(--mk-input-line);
   border-radius: var(--mk-radius-xl);
   padding: 11px 14px;
-  font: inherit; font-size: 14px;
+  font: inherit; font-size: calc(14px * var(--mk-fs-scale));
   color: var(--ink);
   background: var(--surface);
   outline: none;
@@ -237,24 +237,24 @@ onMounted(() => {
   border-color: color-mix(in srgb, var(--blue) 55%, transparent);
   box-shadow: var(--mk-focus-ring);
   /* iOS 聚焦缩放解除：静止 14px 不变，聚焦瞬间升 16px（>=16 iOS 不整页放大，见 uc.css 注释） */
-  font-size: 16px;
+  font-size: calc(16px * var(--mk-fs-scale));
 }
 .field--error .field__input { border-color: color-mix(in srgb, var(--red) 60%, transparent); }
 .field--error .field__input:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 12%, transparent); }
 .v2-page .field__input:focus-visible { outline: none; }
-.field__error { font-size: 12px; color: var(--red-ink); font-weight: 600; }
+.field__error { font-size: calc(12px * var(--mk-fs-scale)); color: var(--red-ink); font-weight: 600; }
 
 .btn-primary--block {
   justify-content: center;
   width: 100%;
   padding: 12px;
-  font-size: 14.5px;
+  font-size: calc(14.5px * var(--mk-fs-scale));
 }
 .btn-primary--block:disabled { opacity: 0.6; cursor: default; box-shadow: none; }
 
 .switch {
   display: flex; align-items: center; justify-content: center; gap: 8px;
-  font-size: 13px; color: var(--muted);
+  font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted);
 }
 .switch button {
   border: 0; background: transparent;
@@ -274,7 +274,7 @@ onMounted(() => {
   margin-top: -4px;
 }
 .forgot-link {
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   color: var(--muted);
   text-decoration: none;
   /* ≥36px 可点高度（走查 2026-09-27：19px 高的文字链触控不达标） */
@@ -294,7 +294,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   color: var(--muted);
   cursor: pointer;
   /* 整行都是可点区域，高度给到 44（走查 2026-09-27：勾选框本体只有 24×24） */

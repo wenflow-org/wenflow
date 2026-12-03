@@ -38,7 +38,7 @@ const adminSession = hasAdminSession();
 }
 
 .not-found-code {
-  font-size: 72px;
+  font-size: calc(72px * var(--mk-fs-scale));
   font-weight: 800;
   line-height: 1;
   margin: 0 0 12px;
@@ -48,14 +48,14 @@ const adminSession = hasAdminSession();
 }
 
 .not-found-title {
-  font-size: 22px;
+  font-size: calc(22px * var(--mk-fs-scale));
   font-weight: 600;
   margin: 0 0 8px;
   color: var(--ink, var(--text-primary));
 }
 
 .not-found-desc {
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   color: var(--muted, var(--text-secondary));
   margin: 0 0 28px;
 }
@@ -72,7 +72,7 @@ const adminSession = hasAdminSession();
   align-items: center;
   padding: 10px 22px;
   border-radius: var(--mk-radius-md);
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   font-weight: 500;
   text-decoration: none;
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
@@ -136,8 +136,8 @@ const adminSession = hasAdminSession();
    容器留白 24px、按钮左右内边距 22px（学习侧同款按钮的移动端是 17px）。 */
 @media (max-width: 640px) {
   .not-found-page { padding: 16px; }
-  .not-found-code { font-size: 56px; }
+  .not-found-code { font-size: calc(56px * var(--mk-fs-scale)); }
   .not-found-desc { margin-bottom: 20px; }
-  .nf-btn { padding: 9px 17px; font-size: 13.5px; }
+  .nf-btn { padding: 9px 17px; font-size: calc(13.5px * var(--mk-fs-scale)); }
 }
 </style>
