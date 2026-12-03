@@ -8,6 +8,7 @@ import { LESSON_ENRICHMENT_EVENT_TYPE, type LessonEnrichmentEventData } from '..
 import { learnerProfileService } from './LearnerProfileService';
 import { learnerSnapshotRefreshService } from './LearnerSnapshotRefreshService';
 import { projectWrapupForPrompt } from './wrapup-prompt-projection';
+import { runKcPromotionForLesson } from './KcPromotionService';
 import { logger } from '../../utils/logger';
 
 const CONSUMER_ID = 'lesson-knowledge-enrichment-v1';
@@ -189,6 +190,15 @@ export class LessonKnowledgeEnrichmentConsumer {
         }
       });
     }, { label: 'learner.lesson-knowledge-enrichment-consumer' });
+
+    // 用户 KC 升格判定（2026-12-03）：独立于增强证据事务，失败 fail-closed、不回滚上面的证据。
+    await runKcPromotionForLesson({
+      userId: event.userId,
+      pathId: data.pathId || null,
+      sessionId: data.sessionId || null,
+      eventId: event.id,
+      occurredAt: event.occurredAt,
+    });
   }
 }
 

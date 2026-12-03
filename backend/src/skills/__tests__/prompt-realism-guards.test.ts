@@ -255,11 +255,15 @@ describe('goal/path/stage prompt realism guards', () => {
     expect(md).toContain('课堂直接读它，description 只留 1-2 句简介')
   })
 
-  it('path-kc-mapping：契约字段名统一、与字豁免、不再让模型手抄 kcGraph', () => {
+  it('path-kc-mapping：契约字段名统一、复合名按语义判断、不再让模型手抄 kcGraph', () => {
     const md = prompt('skill:path-kc-mapping')
     expect(md).toContain('linkedKCs 字段，复数')
     expect(md).not.toContain('通过 linkedKC 字段')
-    expect(md).toContain('「区分/对比/辨别/比较 A 与 B」作为整体能力时允许保留单个「与」字')
+    expect(md).toContain('判断标准不是连接词')
+    expect(md).toContain('参照点与损失厌恶')
+    expect(md).toContain('协定关税与领事裁判权')
+    expect(md).toContain('不要用字面黑名单判断')
+    expect(md).toContain('"prerequisiteKCs": ["kc-1a"]')
     expect(md).toContain('不需要输出 kcGraph')
     expect(md).toContain('unknownConcepts')
     expect(md).toContain('首个需要它的 coreConcept')

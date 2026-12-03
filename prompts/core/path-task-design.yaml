@@ -60,6 +60,9 @@ inputs:
     ref: sandbox:path.previousStageOutcome
     desc: 上一阶段真实学习结果（动态规划信号）：{source, previousStageNumber, fragileConcepts[], strugglingConcepts[], prerequisiteGaps[], stillLearning[], recommendation?, reasonCodes?, fatigueRisk?, paceMode?, contractGaps[]?, weakKcs[]?, exitTicketGaps[]?, parkingLotTopics[]?, prerequisitePatches[]?}。这是**已发生的学习事实**而非建议：出现时按「学习信号驱动」调整坡度与补强位置；contractGaps/weakKcs/exitTicketGaps 是上一阶段课堂契约未达成的 KC（必须在本阶段被安排到），prerequisitePatches 是课堂上记下的先修补丁，parkingLotTopics 是学生提出但课内未展开的问题（只作拓展线索）；无该键时不假设上一阶段表现
 rules:
+  # 排查项（2026-12-03）：为何会生成「有 coreConcept 但零 subtask」的阶段（样本 lp_1794370525324_qto0h94 的 concept-3
+  # 「从被否定到开口之间的缓冲动作替换」）。该核心概念在 taskKcLinks 里没有任何任务链接，下游 path-kc-mapping
+  # 按「每个 KC 必须有来路」只能把它清空成 0 KC。需排查任务生成/阶段切分为何漏掉该核心概念；KC 侧不硬拦，仅审计告警。
   # —— 职责与输入 ——
   - 只服务当前 milestone，不重写整条路径方向，也不改阶段目标与阶段边界
   - 澄清契约优先（2026-11-20 Phase 2）：`normalizedInput.clarification` 存在时，**只有当前阶段是末阶段**（`pathStageMap.currentStageNumber === pathStageMap.stageCount`，地图缺失时看 milestone 是否为最后一个）才把本阶段末课验收对齐 `normalizedInput.clarification.stopping.statement`；非末阶段一律以当前 `milestone.goal` 为本阶段验收，不得把整条路径的 stopping 抄进本阶段。第一个任务是 acquire/deconstruct 还是 execute 由 `normalizedInput.clarification.baseline.known` 与 `cognitiveCore.prerequisiteTree.unknownConcepts` 决定，不按 `intentType / skillNature` 分支。任务需要学习者手头才有的材料或场景时，必须在 description 中写明由学习者自备或贴入，不得凭空编造未发生过的材料。

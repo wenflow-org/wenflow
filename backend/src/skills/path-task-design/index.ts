@@ -18,6 +18,11 @@ import { logger } from '../../utils/logger';
 const STAGE_DESIGNER_MAX_TOKENS = 64000;
 const STAGE_DESIGNER_TEMPERATURE = 0.3;
 
+// TODO(path-task-design 排查项, 2026-12-03)：出现「阶段有 coreConcept 但该概念下零 subtask」的路径
+// （KC 评审样本 lp_1794370525324_qto0h94 的 concept-3「从被否定到开口之间的缓冲动作替换」）。
+// 该核心概念在 taskKcLinks 里没有任何任务链接，下游 path-kc-mapping 按「每个 KC 必须有来路」
+// 只能把它清空成 0 KC。需排查任务生成/阶段切分为何漏掉该核心概念；KC 侧不硬拦，仅保留审计告警。
+
 // File-as-Truth：systemPrompt 以 prompts/core/path-task-design.yaml 为唯一事实源（与其他 skill 一致），
 // 避免代码内嵌副本与文件/DB 漂移导致 drift 检测永久误报。
 export const STAGE_DESIGNER_PROMPT = loadPromptFile('skill:path-task-design')?.systemPrompt || '';

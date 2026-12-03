@@ -8,6 +8,34 @@ export const KC_MAPPER_PROMPT = loadPromptFile('skill:path-kc-mapping')?.systemP
 
 const KC_TAXONOMY = ['factual', 'conceptual', 'procedural', 'metacognitive'] as const;
 
+/**
+ * prerequisiteKCs 形态归一。
+ *
+ * 模型偶发把 kcId 写成 `{ kcId }` 对象而不是字符串（2026-12-03 实测：1 条路径 9 条边被
+ * `str()` 变空串后静默丢弃）。这里统一收敛成 kcId 字符串数组；`objectShaped` 记录本次
+ * 归一了多少个对象形引用，供调用方做审计告警。
+ */
+export function normalizePrereqIds(value: unknown): { ids: string[]; objectShaped: number } {
+  if (!Array.isArray(value)) return { ids: [], objectShaped: 0 };
+  const ids: string[] = [];
+  let objectShaped = 0;
+  for (const entry of value) {
+    if (typeof entry === 'string') {
+      const trimmed = entry.trim();
+      if (trimmed) ids.push(trimmed);
+      continue;
+    }
+    if (entry && typeof entry === 'object') {
+      const kcId = (entry as { kcId?: unknown }).kcId;
+      if (typeof kcId === 'string' && kcId.trim()) {
+        objectShaped += 1;
+        ids.push(kcId.trim());
+      }
+    }
+  }
+  return { ids, objectShaped };
+}
+
 export const kcMapperDefinition: SkillDefinition = {
   name: 'path-kc-mapping',
   displayName: '知识组件映射器',
@@ -44,6 +72,33 @@ export function coerceKcMapperParsed(parsed: any): any {
   // #193：gapCoverage 已不是契约字段；模型若残留该键，一律丢弃，避免非契约字段流入落库产物。
   delete out.gapCoverage;
 
+  // 2026-12-03：prerequisiteKCs 的对象形引用（{ kcId }）统一收敛为字符串。
+  // 不归一的话下游 `str()` 会把对象变成空串，整条边被静默丢弃且不进 dangling 审计。
+  let objectShapedPrereqs = 0;
+  if (Array.isArray(out.conceptKcs)) {
+    out.conceptKcs = out.conceptKcs.map((item: any) => {
+      if (!item || typeof item !== 'object' || !Array.isArray(item.kcs)) return item;
+      let changed = false;
+      const kcs = item.kcs.map((kc: any) => {
+        if (!kc || typeof kc !== 'object' || !Array.isArray(kc.prerequisiteKCs)) return kc;
+        const { ids, objectShaped } = normalizePrereqIds(kc.prerequisiteKCs);
+        const unchanged = objectShaped === 0
+          && ids.length === kc.prerequisiteKCs.length
+          && ids.every((id, index) => id === kc.prerequisiteKCs[index]);
+        if (unchanged) return kc;
+        objectShapedPrereqs += objectShaped;
+        changed = true;
+        return { ...kc, prerequisiteKCs: ids };
+      });
+      return changed ? { ...item, kcs } : item;
+    });
+  }
+  if (objectShapedPrereqs > 0) {
+    logger.warn('[path-kc-mapping] prerequisiteKCs 出现对象形引用，已归一化为 kcId 字符串', {
+      count: objectShapedPrereqs,
+    });
+  }
+
   if (Array.isArray(out.taskKcLinks)) {
     out.taskKcLinks = out.taskKcLinks.map((link: any) => {
       if (!link || typeof link !== 'object') return link;
@@ -69,9 +124,7 @@ export function coerceKcMapperParsed(parsed: any): any {
         if (!kc || typeof kc !== 'object' || typeof kc.kcId !== 'string') continue;
         const id = kc.kcId.trim();
         if (!id) continue;
-        const prereqs = Array.isArray(kc.prerequisiteKCs)
-          ? kc.prerequisiteKCs.filter((p: unknown): p is string => typeof p === 'string' && p.trim().length > 0).map((p: string) => p.trim())
-          : [];
+        const prereqs = normalizePrereqIds(kc.prerequisiteKCs).ids;
         definedKcs.set(id, prereqs);
       }
     }
@@ -159,8 +212,8 @@ export function deriveKcGraph(
   for (const item of Array.isArray(conceptKcs) ? conceptKcs : []) {
     for (const kc of Array.isArray(item?.kcs) ? item.kcs : []) {
       if (!kc || typeof kc !== 'object' || typeof kc.kcId !== 'string') continue;
-      for (const prereq of Array.isArray(kc.prerequisiteKCs) ? kc.prerequisiteKCs : []) {
-        const from = typeof prereq === 'string' ? prereq : '';
+      const { ids: prereqIds } = normalizePrereqIds(kc.prerequisiteKCs);
+      for (const from of prereqIds) {
         if (!from || from === kc.kcId) continue;
         referenced.add(from);
         const key = `${from}->${kc.kcId}`;
@@ -197,7 +250,7 @@ export function deriveKcGraph(
 
 /**
  * KC 粒度控制（警告级审计，不阻断）：
- * - 每个 coreConcept 的 KC 数应在 2-5 区间（path-kc-mapping.yaml rule 32）
+ * - 每个 coreConcept 的 KC 数：原则 1-3；法条清单/多流派并列允许到 4（上限 4，与提示词口径一致）
  * - 每个 subtask 应关联 ≥1 个 KC（path-kc-mapping.yaml rule 36）
  * 不足时记录 warning 供审计，不打断路径生成（与 hub 复用同理，避免打回破坏生产）。
  */
@@ -205,6 +258,20 @@ export function auditKcGranularity(parsed: any, input: any): string[] {
   const warnings: string[] = [];
   const conceptKcs = Array.isArray(parsed?.conceptKcs) ? parsed.conceptKcs : [];
   const taskKcLinks = Array.isArray(parsed?.taskKcLinks) ? parsed.taskKcLinks : [];
+
+  // 对象形前置引用（{ kcId }）：coerce 已归一化，这里兜底告警——直接调用 audit/derive 的
+  // 调用方仍可能传原始形态，不能让它在归一化之前被静默吞掉。
+  let objectShapedPrereqs = 0;
+  for (const item of conceptKcs) {
+    if (!item || typeof item !== 'object' || !Array.isArray(item.kcs)) continue;
+    for (const kc of item.kcs) {
+      if (!kc || typeof kc !== 'object' || !Array.isArray(kc.prerequisiteKCs)) continue;
+      objectShapedPrereqs += kc.prerequisiteKCs.filter((p: unknown) => p && typeof p === 'object').length;
+    }
+  }
+  if (objectShapedPrereqs > 0) {
+    warnings.push(`KC_PREREQ_SHAPE_OBJECT(count=${objectShapedPrereqs})`);
+  }
 
   // 悬空前置：被 prerequisiteKCs 引用、但 conceptKcs 里没有完整定义的 kcId。
   // 旧实现只在物化时静默 skip，等于把依赖边悄悄丢掉；这里显式告警。
@@ -284,7 +351,7 @@ export async function kcMapper(input: any): Promise<SkillExecutionResult<any>> {
         const normalized = coerceKcMapperParsed(parsed);
         const conceptKcs = Array.isArray(normalized?.conceptKcs) ? normalized.conceptKcs : [];
         const taskKcLinks = Array.isArray(normalized?.taskKcLinks) ? normalized.taskKcLinks : [];
-        // KC 粒度审计（警告级）：每概念 2-5 KC、每任务 ≥1 关联 KC。此前作为 audit 字段随产物落库、
+        // KC 粒度审计（警告级）：每概念原则 1-3、法条/多流派并列允许到 4，每任务 ≥1 关联 KC。此前作为 audit 字段随产物落库、
         // 全仓无读取（issue #193）——它本就只是告警，改为直接进日志（消费方=可观测性），不再进产物。
         const auditWarnings = auditKcGranularity(normalized, input);
         if (auditWarnings.length > 0) {

@@ -134,6 +134,20 @@ export const GATE_CATALOG: readonly GateCatalogEntry[] = [
     description: '对新学概念的粒度、知识类型与难度带做批量分档。',
   },
   {
+    id: 'kc-promotion-decision',
+    stage: 'profile',
+    kind: 'decision-gate',
+    label: '用户 KC 升格判定',
+    description: '课后结算判定误解/缺口是否真实断层、是否已被主干 KC 覆盖；apply 模式下挂别名或建补丁节点。',
+  },
+  {
+    id: 'kc-promotion-code-gate',
+    stage: 'profile',
+    kind: 'code-gate',
+    label: '用户 KC 升格硬闸',
+    description: '按 addressed/复发次数/置信度预过滤；决策不可用时 fail-closed（hold）。',
+  },
+  {
     id: 'fsrs-scheduler',
     stage: 'profile',
     kind: 'code-gate',
