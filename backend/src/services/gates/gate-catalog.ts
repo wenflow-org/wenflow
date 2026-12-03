@@ -1,0 +1,201 @@
+import { isDecisionConfigured, isDecisionEnabled } from '../decision';
+import { snapshotGateStats } from './telemetry';
+
+export type GateStageId = 'goal' | 'path' | 'teaching' | 'profile';
+export type GateCatalogKind = 'code-gate' | 'decision-gate';
+export type GateRuntimeStatus = 'active' | 'idle' | 'disabled' | 'not-configured';
+
+export interface GateCatalogEntry {
+  id: string;
+  stage: GateStageId;
+  kind: GateCatalogKind;
+  label: string;
+  description: string;
+}
+
+export interface GateTelemetryItem extends GateCatalogEntry {
+  status: GateRuntimeStatus;
+  calls: number;
+  fallbacks: number;
+  avgLatencyMs: number;
+}
+
+export interface GateStageSummary {
+  codeGates: number;
+  decisionGates: number;
+  calls: number;
+  fallbacks: number;
+}
+
+export interface GateTelemetryOverview {
+  decisionEnabled: boolean;
+  decisionConfigured: boolean;
+  gates: GateTelemetryItem[];
+  byStage: Record<GateStageId, GateStageSummary>;
+}
+
+export const GATE_CATALOG: readonly GateCatalogEntry[] = [
+  {
+    id: 'goal-triage-decision',
+    stage: 'goal',
+    kind: 'decision-gate',
+    label: '目标分诊裁判',
+    description: '高置信度判定是否信息已足可进入方案，或需继续澄清。',
+  },
+  {
+    id: 'goal-clarification-gate',
+    stage: 'goal',
+    kind: 'code-gate',
+    label: '目标澄清硬闸',
+    description: '确定性拦截未补齐真实问题/时间预算的过早提案。',
+  },
+  {
+    id: 'path-topology-decision',
+    stage: 'path',
+    kind: 'decision-gate',
+    label: '路径拓扑分类',
+    description: '判定路径适用 diagnostic / subject / builder 拓扑形态。',
+  },
+  {
+    id: 'path-reviewer-dimensions-decision',
+    stage: 'path',
+    kind: 'decision-gate',
+    label: '路径 CIDDP 评审',
+    description: '对五维质量档位做快速分诊，全过则跳过重型审稿。',
+  },
+  {
+    id: 'subtask-material-completeness-decision',
+    stage: 'path',
+    kind: 'decision-gate',
+    label: '子任务材料完整性',
+    description: '判定子任务携带材料是否足以独立作答。',
+  },
+  {
+    id: 'teaching-precheck',
+    stage: 'teaching',
+    kind: 'decision-gate',
+    label: '课堂回合前置门控',
+    description: '识别先别考、口头掌握、看不到图、索要答案与情绪挫败。',
+  },
+  {
+    id: 'teaching-precheck-arbiter',
+    stage: 'teaching',
+    kind: 'code-gate',
+    label: '前置优先级仲裁器',
+    description: '硬改 emitCheckpoint / 图文互锁 / mastered 锁并收敛单条主指令。',
+  },
+  {
+    id: 'checkpoint-short-answer-decision',
+    stage: 'teaching',
+    kind: 'decision-gate',
+    label: '简答检查点复核',
+    description: '对简答题做同义改写捞回与事实错误一票否决。',
+  },
+  {
+    id: 'teaching-warmup-recall-decision',
+    stage: 'teaching',
+    kind: 'decision-gate',
+    label: '温故回忆补判',
+    description: '主模型漏填 warmupOutcomes 时补回 FSRS 回忆等级。',
+  },
+  {
+    id: 'teaching-turn-affect-load-decision',
+    stage: 'teaching',
+    kind: 'decision-gate',
+    label: '情绪与负荷独立判',
+    description: '异构判定本轮情绪状态与认知负荷档位。',
+  },
+  {
+    id: 'teaching-wrapup-metrics-decision',
+    stage: 'teaching',
+    kind: 'decision-gate',
+    label: '课后指标分档',
+    description: '对 sessionKtl / sessionLss / sessionLf 做离散分档。',
+  },
+  {
+    id: 'checkpoint-code-judge',
+    stage: 'teaching',
+    kind: 'code-gate',
+    label: '检查点代码裁决',
+    description: '选择题集合比对与简答关键词确定性判分。',
+  },
+  {
+    id: 'retention-probe-decision',
+    stage: 'profile',
+    kind: 'decision-gate',
+    label: '延迟保持探针判分',
+    description: '简答型跨天保持探针走异构语义复核。',
+  },
+  {
+    id: 'concept-load-decision',
+    stage: 'profile',
+    kind: 'decision-gate',
+    label: '概念负荷分类',
+    description: '对新学概念的粒度、知识类型与难度带做批量分档。',
+  },
+  {
+    id: 'fsrs-scheduler',
+    stage: 'profile',
+    kind: 'code-gate',
+    label: 'FSRS 记忆调度引擎',
+    description: '确定性计算记忆稳定性、遗忘曲线与到期复习队列。',
+  },
+];
+
+export interface GateTelemetryDeps {
+  snapshotStats?: typeof snapshotGateStats;
+  isDecisionEnabled?: () => boolean;
+  isDecisionConfigured?: () => boolean;
+}
+
+export function getGateTelemetryOverview(deps: GateTelemetryDeps = {}): GateTelemetryOverview {
+  const decisionEnabled = (deps.isDecisionEnabled ?? isDecisionEnabled)();
+  const decisionConfigured = (deps.isDecisionConfigured ?? isDecisionConfigured)();
+  const stats = (deps.snapshotStats ?? snapshotGateStats)();
+
+  const byStage: Record<GateStageId, GateStageSummary> = {
+    goal: { codeGates: 0, decisionGates: 0, calls: 0, fallbacks: 0 },
+    path: { codeGates: 0, decisionGates: 0, calls: 0, fallbacks: 0 },
+    teaching: { codeGates: 0, decisionGates: 0, calls: 0, fallbacks: 0 },
+    profile: { codeGates: 0, decisionGates: 0, calls: 0, fallbacks: 0 },
+  };
+
+  const gates: GateTelemetryItem[] = GATE_CATALOG.map((entry) => {
+    const raw = stats[entry.id];
+    const calls = raw?.calls ?? 0;
+    const fallbacks = raw?.fallbacks ?? 0;
+    const avgLatencyMs = raw?.avgLatencyMs ?? 0;
+
+    let status: GateRuntimeStatus;
+    if (entry.kind === 'code-gate') {
+      status = 'active';
+    } else if (!decisionEnabled) {
+      status = 'disabled';
+    } else if (!decisionConfigured) {
+      status = 'not-configured';
+    } else {
+      status = calls > 0 ? 'active' : 'idle';
+    }
+
+    const bucket = byStage[entry.stage];
+    if (entry.kind === 'code-gate') bucket.codeGates += 1;
+    else bucket.decisionGates += 1;
+    bucket.calls += calls;
+    bucket.fallbacks += fallbacks;
+
+    return {
+      ...entry,
+      status,
+      calls,
+      fallbacks,
+      avgLatencyMs,
+    };
+  });
+
+  return {
+    decisionEnabled,
+    decisionConfigured,
+    gates,
+    byStage,
+  };
+}

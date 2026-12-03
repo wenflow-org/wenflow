@@ -667,6 +667,8 @@ export const adminFieldRoutingsApi = {
   getDrift: async (params?: { kind?: 'contract' | 'field' | 'routing'; stage?: string }) =>
     adminAxios.get('/admin/field-routings/drift', { params }),
 
+  getGateTelemetry: async () => adminAxios.get('/admin/field-routings/gate-telemetry'),
+
   getOrchestrationFile: async (stage: string) =>
     adminAxios.get(`/admin/field-routings/orchestration/${encodeURIComponent(stage)}`),
 

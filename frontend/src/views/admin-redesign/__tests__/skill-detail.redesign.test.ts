@@ -276,9 +276,9 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
 
   it('Orchestrator.vue 总览点 Agent 进入阶段字段旅程，且不再引用 SkillDrawer', () => {
     expect(OrchestratorSource).not.toContain('SkillDrawer')
-    // 2026-12-02 拓扑改版：总览不再平铺 Skill 节点，点 Agent 卡进入该阶段字段旅程
+    // 2026-12-02 拓扑改版：总览不再平铺 Skill 节点，点 Agent 卡检视并进入该阶段字段旅程
     expect(OrchestratorSource).toContain('function openStageOverview')
-    expect(OrchestratorSource).toContain('@click="openStageOverview(id)"')
+    expect(OrchestratorSource).toContain('@click="inspectStage(id)"')
     // Agent 卡同时显示技术 id（{{ id }}-agent）与业务名
     expect(OrchestratorSource).toContain('class="orch-agent"')
     expect(OrchestratorSource).toContain('{{ id }}-agent')
@@ -376,7 +376,7 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
     expect(OrchestratorSource).toContain('Agent: ${s.agentId}')
     expect(OrchestratorSource).toContain('Skill: ${s.skills.length} 个')
     // 总览 Agent 卡：技术 id / 业务名 / Skill 数 / 点击提示
-    expect(OrchestratorSource).toContain(':title="`进入 ${id} 阶段字段旅程`"')
+    expect(OrchestratorSource).toContain(':title="`检视 ${id} 三层节点与字段`"')
     expect(OrchestratorSource).toContain('{{ stageOf(id)?.skills.length || 0 }} 个 Skill')
     // 2026-11-10 用户「入出、必填产出 都去掉」：总览不再挂字段读数
   })

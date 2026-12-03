@@ -33,6 +33,7 @@ import {
   type RenderValue,
 } from '../../services/field-routing/orchestration-file';
 import { PROMPT_ROLE_META } from '../../services/yaml-vocabulary';
+import { getGateTelemetryOverview } from '../../services/gates';
 import { getCanonicalAgentId, getAgentManifest } from '../../services/agent-manifest.service';
 import { writeNodeConfigChangeToSystemDb, summarizeTextDigest } from '../../services/node-config-change-audit';
 import { loadSkillsBookRaw } from '../../services/skill-registry/skills-file';
@@ -938,6 +939,17 @@ router.get('/changes', async (req: Request, res: Response) => {
       reason: row.reason,
       createdAt: row.createdAt,
     })),
+  });
+});
+
+// ============================================================
+// GET /api/admin/field-routings/gate-telemetry
+// 代码硬闸 + 可选决策门控目录与运行态遥测快照
+// ============================================================
+router.get('/gate-telemetry', (_req: Request, res: Response) => {
+  res.json({
+    success: true,
+    data: getGateTelemetryOverview(),
   });
 });
 

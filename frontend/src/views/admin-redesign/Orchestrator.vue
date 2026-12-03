@@ -44,27 +44,55 @@
          「字段路由」降为该阶段内的二级页签（见下方 orch-stage-view）。
          声明漂移 / 变更审计不在本页：前者并回健康中心检查项，后者归审计日志。
          键盘契约（审核 #97）：role=tablist/tab 兑现 roving tabindex + 左右方向键循环切换。 -->
-    <div class="tabs orch-top-tabs" role="tablist" aria-label="字段流转视图" @keydown="onTopTabKeydown">
-      <button
-        id="orch-tab-overview"
-        type="button" role="tab" class="tab"
-        :aria-selected="pane === 'overview'"
-        aria-controls="orch-pane-overview"
-        :tabindex="pane === 'overview' ? 0 : -1"
-        @click="goOverview"
-      >总览</button>
-      <button
-        v-for="s in stages"
-        :key="s.id"
-        :id="`orch-tab-${s.id}`"
-        type="button" role="tab" class="tab"
-        :aria-selected="pane !== 'overview' && active === s.id"
-        aria-controls="orch-stage-view"
-        :tabindex="pane !== 'overview' && active === s.id ? 0 : -1"
-        :title="stageTabTitle(s)"
-        @click="selectStageTab(s.id)"
-      >{{ stageTabLabel(s) }}<span class="tab__count" :title="`本阶段挂载 ${s.skills.length} 个编排 Skill（名册数，与字段旅程的步数不同源）`">{{ s.skills.length }} 个</span></button>
+    <div class="orch-top-bar">
+      <div class="tabs orch-top-tabs" role="tablist" aria-label="字段流转视图" @keydown="onTopTabKeydown">
+        <button
+          id="orch-tab-overview"
+          type="button" role="tab" class="tab"
+          :aria-selected="pane === 'overview'"
+          aria-controls="orch-pane-overview"
+          :tabindex="pane === 'overview' ? 0 : -1"
+          @click="goOverview"
+        >总览</button>
+        <button
+          v-for="s in stages"
+          :key="s.id"
+          :id="`orch-tab-${s.id}`"
+          type="button" role="tab" class="tab"
+          :aria-selected="pane !== 'overview' && active === s.id"
+          aria-controls="orch-stage-view"
+          :tabindex="pane !== 'overview' && active === s.id ? 0 : -1"
+          :title="stageTabTitle(s)"
+          @click="selectStageTab(s.id)"
+        >{{ stageTabLabel(s) }}<span class="tab__count" :title="`本阶段挂载 ${s.skills.length} 个编排 Skill（名册数，与字段旅程的步数不同源）`">{{ s.skills.length }} 个</span></button>
       </div>
+      <div class="orch-global-search">
+        <input
+          v-model="globalFieldQuery"
+          type="search"
+          class="orch-global-search__input"
+          placeholder="全局搜字段血缘（如 taskMaterial / masteryClaim）"
+          spellcheck="false"
+        />
+        <div v-if="globalFieldQuery.trim()" class="orch-global-search__menu">
+          <button
+            v-for="hit in globalSearchHits"
+            :key="`${hit.stageId}:${hit.fieldId}`"
+            type="button"
+            class="orch-global-search__item"
+            @click="inspectField(hit.fieldId)"
+          >
+            <span class="mono">{{ hit.fieldId }}</span>
+            <span class="orch-global-search__meta">
+              {{ hit.stageId }} · {{ hit.orphanKind === 'connected' ? '已接通' : hit.orphanKind === 'write-only' ? '只写未读' : '只读' }}
+            </span>
+          </button>
+          <div v-if="!globalSearchHits.length" class="orch-global-search__empty">
+            未找到匹配字段（共索引 {{ globalFieldIndex.length }} 条）
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- ===== 总览：全旅程 odg 画布（newui/admin odg-canvas 形态）=====
          五阶段并列列（阶段头 + Skill 节点 + 入/出参 chip + 产出字段），
@@ -82,6 +110,11 @@
              计数 meta 归 head-right）——单行不占画布高度。阶段数画布五列可见这里点明（窄屏
              画布横向滚动时兜底）；Skill 总数是本页唯一非显然读数，title 保留 F8-4 三源口径 -->
         <div class="mk-card__head-right">
+          <span class="orch-layer-legend">
+            <i class="orch-legend-chip orch-legend-chip--llm">主 LLM</i>
+            <i class="orch-legend-chip orch-legend-chip--code">代码硬闸</i>
+            <i class="orch-legend-chip orch-legend-chip--decision">可选决策门</i>
+          </span>
           <span v-if="stages.length" class="mk-card__meta" :title="skillKpiTitle">{{ stages.length }} 阶段 · {{ totalSkills }} 个编排节点</span>
           <!-- 溢出提示（2026-11-02 评审：139% 下五列被两侧裁掉却「无处可看」）：一度写成卡头
                一行「画布比可视区宽，可拖动画布平移」。2026-11-02 二次走查撤掉——它是在教
@@ -103,6 +136,7 @@
           </button>
         </div>
       </div>
+      <div class="orch-overview-body">
       <div
         ref="odgScrollEl"
         class="orch-odg-scroll"
@@ -127,15 +161,24 @@
                   type="button"
                   class="orch-agent"
                   :class="{ 'is-hot': topoHot(id) }"
-                  :title="`进入 ${id} 阶段字段旅程`"
+                  :title="`检视 ${id} 三层节点与字段`"
                   @mouseenter="topoHover = id"
-                  @click="openStageOverview(id)"
+                  @click="inspectStage(id)"
                 >
                   <span class="orch-agent__role">主干 {{ idx + 1 }}</span>
                   <strong class="orch-agent__id mono">{{ id }}-agent</strong>
                   <span class="orch-agent__name">{{ stageOf(id)?.name || STAGE_LABELS[id] }}</span>
                   <span class="orch-agent__meta">{{ stageOf(id)?.skills.length || 0 }} 个 Skill</span>
-                  <span class="orch-agent__hint">进入阶段 →</span>
+                  <span class="orch-agent__layers">
+                    <i class="orch-layer-pill orch-layer-pill--llm">LLM {{ stageOf(id)?.skills.length || 0 }}</i>
+                    <i v-if="gateSummaryOf(id)?.codeGates" class="orch-layer-pill orch-layer-pill--code">硬闸 {{ gateSummaryOf(id)?.codeGates }}</i>
+                    <i
+                      v-if="gateSummaryOf(id)?.decisionGates"
+                      class="orch-layer-pill orch-layer-pill--decision"
+                      :class="{ 'is-active': gateOverview?.decisionEnabled && gateOverview?.decisionConfigured }"
+                    >决策 {{ gateSummaryOf(id)?.decisionGates }}</i>
+                  </span>
+                  <span class="orch-agent__hint">检视详情 →</span>
                 </button>
                 <div
                   v-if="idx < trunkStageIds.length - 1"
@@ -151,8 +194,8 @@
                       type="button"
                       class="orch-packet"
                       :style="{ '--hz': p.hue }"
-                      :title="`${p.family} · ${id} 共产出 ${p.count} 个字段，其中 ${p.handoff} 个移交给 ${trunkStageIds[idx + 1]}；点击查看 ${id} 阶段字段旅程`"
-                      @click.stop="openPacket(id, p.family)"
+                      :title="`${p.family} · ${id} 共产出 ${p.count} 个字段，其中 ${p.handoff} 个移交给 ${trunkStageIds[idx + 1]}；点击检视字段明细`"
+                      @click.stop="inspectPacket(id, trunkStageIds[idx + 1], p.family)"
                       @mouseenter.stop="topoHover = `edge:${id}-${trunkStageIds[idx + 1]}`"
                     >
                       <i class="orch-packet__dot" :style="{ background: p.hue }"></i>
@@ -178,12 +221,21 @@
                 :class="{ 'is-hot': topoHot('profile') }"
                 title="profile-agent：贯穿全程的共享画像 / 负荷状态中枢，不是主干第 4 步"
                 @mouseenter.stop="topoHover = 'profile'"
-                @click="openStageOverview('profile')"
+                @click="inspectStage('profile')"
               >
                 <span class="orch-agent__role">共享状态层</span>
                 <strong class="orch-agent__id mono">profile-agent</strong>
                 <span class="orch-agent__name">贯穿 path / teaching</span>
                 <span class="orch-agent__meta">读写共享画像 · 负荷 · {{ profileStage?.skills.length || 0 }} 个 Skill</span>
+                <span class="orch-agent__layers">
+                  <i class="orch-layer-pill orch-layer-pill--llm">LLM {{ profileStage?.skills.length || 0 }}</i>
+                  <i v-if="gateSummaryOf('profile')?.codeGates" class="orch-layer-pill orch-layer-pill--code">硬闸 {{ gateSummaryOf('profile')?.codeGates }}</i>
+                  <i
+                    v-if="gateSummaryOf('profile')?.decisionGates"
+                    class="orch-layer-pill orch-layer-pill--decision"
+                    :class="{ 'is-active': gateOverview?.decisionEnabled && gateOverview?.decisionConfigured }"
+                  >决策 {{ gateSummaryOf('profile')?.decisionGates }}</i>
+                </span>
                 <span class="orch-agent__hint">不是主干第 4 步</span>
               </button>
             </div>
@@ -195,7 +247,7 @@
                 :class="{ 'is-hot': topoHot('simulation') }"
                 title="simulation-agent：在外侧调用与评测主干的仿真驱动层，不是主干第 5 步"
                 @mouseenter.stop="topoHover = 'simulation'"
-                @click="openStageOverview('simulation')"
+                @click="inspectStage('simulation')"
               >
                 <span class="orch-agent__role">外围驱动层</span>
                 <strong class="orch-agent__id mono">simulation-agent</strong>
@@ -208,6 +260,20 @@
         </div>
       </div>
 
+      <OrchestratorInspectorDrawer
+        :mode="inspectorMode"
+        :stage="inspectedStage"
+        :stage-flow="inspectedStageFlow"
+        :packet="inspectedPacket"
+        :blast-radius="inspectedBlastRadius"
+        :gate-overview="gateOverview"
+        @close="closeInspector"
+        @open-journey="onDrawerOpenJourney"
+        @open-routing="onDrawerOpenRouting"
+        @open-file="onDrawerOpenFile"
+        @select-field="inspectField"
+      />
+      </div>
       </section>
     </div>
 
@@ -303,6 +369,8 @@ import { liveTopoNodes, liveSkillCatalog, liveSkillProfiles, liveLoading, liveFa
 import { adminRuntimeDefinitionsApi, adminFieldRoutingsApi } from '@/api/adminApi'
 import FieldRoutingTable from './FieldRoutingTable.vue'
 import DataFlowGraph from './DataFlowGraph.vue'
+import OrchestratorInspectorDrawer, { type GateTelemetryOverview } from './OrchestratorInspectorDrawer.vue'
+import { buildFieldBlastRadius, buildGlobalFieldIndex, searchGlobalFields } from './orchestratorSearch'
 import { resolveVisualScale } from '@/utils/zoom'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
@@ -485,10 +553,12 @@ onMounted(() => {
   void loadDefinitions()
   void loadDrift()
   void loadStages()
+  void loadGateTelemetry()
 })
 // 阶段清单与运行时定义按真实源拉取（初始 onMounted 时后端可能尚未就绪，切换后重试）
 watch(dataSource, () => {
   void loadStages()
+  void loadGateTelemetry()
   if (!defsLoaded.value) void loadDefinitions()
   if (!driftReport.value.items.length) void loadDrift()
 })
@@ -497,7 +567,7 @@ watch(dataSource, () => {
    页头的第二颗刷新钮重拉；现在页头钮已撤，改为 watch 顶栏刷新广播（liveRefreshSeq 在
    loadLiveData(true) 里自增）。拓扑/目录本就是 boot 域，顶栏那次已一并刷新。 */
 watch(liveRefreshSeq, () => {
-  void Promise.all([loadDefinitions(), loadStages(), loadDrift()])
+  void Promise.all([loadDefinitions(), loadStages(), loadDrift(), loadGateTelemetry()])
 })
 
 interface SkillNode { id: string; name: string; produces: string[] }
@@ -597,7 +667,7 @@ const stages = computed<Stage[]>(() => {
    不在这条主干上，不需要逐字段契约。接口失败时退化为只有箭头、不造包。 */
 const stageFlowById = ref<Record<string, StageFlow>>({})
 async function loadStageFlows() {
-  const ids = ['goal', 'path', 'teaching']
+  const ids = ['goal', 'path', 'teaching', 'profile', 'simulation']
   const details: Record<string, StageDetailLike | null> = {}
   await Promise.allSettled(ids.map(async (id) => {
     const res = await adminFieldRoutingsApi.getStageDetail(id)
@@ -612,6 +682,83 @@ async function loadStageFlows() {
     out[id] = buildStageFlow(id, detail, details, (def?.steps || []) as DefStepLike[], names)
   }
   stageFlowById.value = out
+}
+
+const gateOverview = ref<GateTelemetryOverview | null>(null)
+async function loadGateTelemetry() {
+  try {
+    const res = await adminFieldRoutingsApi.getGateTelemetry()
+    gateOverview.value = (res.data?.data as GateTelemetryOverview) || null
+  } catch {
+    gateOverview.value = null
+  }
+}
+function gateSummaryOf(stageId: string) {
+  return gateOverview.value?.byStage?.[stageId] || null
+}
+
+/* ===== 全局字段检索 + 右侧检视抽屉 ===== */
+const globalFieldQuery = ref('')
+const globalFieldIndex = computed(() => buildGlobalFieldIndex(stageFlowById.value, new Set(driftFieldIds.value)))
+const globalSearchHits = computed(() => searchGlobalFields(globalFieldIndex.value, globalFieldQuery.value))
+
+const inspectorMode = ref<'stage' | 'packet' | 'field' | null>(null)
+const inspectedStageId = ref('')
+const inspectedPacket = ref<{ fromId: string; toId: string; family: string } | null>(null)
+const inspectedFieldId = ref('')
+
+const inspectedStage = computed(() => {
+  if (inspectorMode.value !== 'stage') return null
+  return stageOf(inspectedStageId.value) || null
+})
+const inspectedStageFlow = computed(() => {
+  if (inspectorMode.value === 'stage') return stageFlowById.value[inspectedStageId.value] || null
+  if (inspectorMode.value === 'packet' && inspectedPacket.value) {
+    return stageFlowById.value[inspectedPacket.value.fromId] || null
+  }
+  return null
+})
+const inspectedBlastRadius = computed(() => {
+  if (inspectorMode.value !== 'field' || !inspectedFieldId.value) return null
+  return buildFieldBlastRadius(globalFieldIndex.value, inspectedFieldId.value)
+})
+
+function inspectStage(id: string) {
+  inspectorMode.value = 'stage'
+  inspectedStageId.value = id
+  inspectedPacket.value = null
+  inspectedFieldId.value = ''
+}
+function inspectPacket(fromId: string, toId: string, family: string) {
+  inspectorMode.value = 'packet'
+  inspectedPacket.value = { fromId, toId, family }
+  inspectedStageId.value = ''
+  inspectedFieldId.value = ''
+}
+function inspectField(fieldId: string) {
+  inspectorMode.value = 'field'
+  inspectedFieldId.value = fieldId
+  inspectedStageId.value = ''
+  inspectedPacket.value = null
+  globalFieldQuery.value = ''
+  pane.value = 'overview'
+}
+function closeInspector() {
+  inspectorMode.value = null
+}
+function onDrawerOpenJourney(stageId: string, focusFamily?: string) {
+  closeInspector()
+  if (focusFamily) openPacket(stageId, focusFamily)
+  else openStageOverview(stageId)
+}
+function onDrawerOpenRouting(stageId: string) {
+  closeInspector()
+  active.value = stageId
+  pane.value = 'routing'
+}
+function onDrawerOpenFile(stageId: string) {
+  active.value = stageId
+  openOrchestrationFile()
 }
 
 /** 主干三阶段（拓扑固定序；stages 缺失某阶段时不硬造） */
@@ -974,7 +1121,46 @@ function stageTabTitle(s: Stage): string {
 
 /* 一级页签（原型 .tabs 下划线页签）：样式 2026-10-05 CM1 收敛到全局
    .tabs/.tab（mk-primitives.css），本页只留容器间距修饰。 */
-.orch-top-tabs { margin-bottom: 2px; }
+.orch-top-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.orch-top-tabs { margin-bottom: 2px; flex: 1 1 auto; min-width: 0; }
+.orch-global-search { position: relative; flex: 0 1 320px; min-width: 220px; }
+.orch-global-search__input {
+  width: 100%; height: 30px; padding: 0 10px; box-sizing: border-box;
+  border: 1px solid var(--mk-line); border-radius: var(--mk-radius-md);
+  background: var(--mk-surface); color: var(--mk-ink); font: inherit; font-size: var(--mk-fs-micro);
+}
+.orch-global-search__menu {
+  position: absolute; top: 34px; right: 0; left: 0; z-index: 30;
+  max-height: 320px; overflow-y: auto;
+  border: 1px solid var(--mk-line); border-radius: var(--mk-radius-md);
+  background: var(--mk-surface); box-shadow: var(--mk-shadow-md);
+  display: grid;
+}
+.orch-global-search__item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 7px 10px; border: 0; border-bottom: 1px solid var(--mk-line);
+  background: transparent; color: var(--mk-ink); font: inherit; font-size: var(--mk-fs-micro);
+  text-align: left; cursor: pointer;
+}
+.orch-global-search__item:hover { background: color-mix(in srgb, var(--mk-blue) 8%, transparent); }
+.orch-global-search__meta { color: var(--mk-faint); white-space: nowrap; }
+.orch-global-search__empty { padding: 10px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.orch-overview-body { flex: 1 1 auto; min-height: 0; display: flex; }
+.orch-layer-legend { display: inline-flex; align-items: center; gap: 6px; margin-right: 4px; }
+.orch-legend-chip,
+.orch-layer-pill {
+  display: inline-flex; align-items: center; padding: 1px 6px;
+  font-style: normal; font-size: 11px; border-radius: 999px;
+  border: 1px solid var(--mk-line); color: var(--mk-muted);
+}
+.orch-legend-chip--llm,
+.orch-layer-pill--llm { border-color: var(--mk-blue); color: var(--mk-blue-text); }
+.orch-legend-chip--code,
+.orch-layer-pill--code { border-color: #0d9488; color: #0f766e; }
+.orch-legend-chip--decision,
+.orch-layer-pill--decision { border-style: dashed; border-color: #7c3aed; color: #6d28d9; }
+.orch-layer-pill--decision.is-active { background: color-mix(in srgb, #7c3aed 10%, transparent); font-weight: 600; }
+.orch-agent__layers { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
 /* 二级页签（阶段内：字段旅程 / 字段路由）：与一级同语言、弱一档（字号更小 + 不占满行宽）。
    右端挂「编排文件」入口（字段路由的唯一声明源）。 */
 .orch-subtabs-row { display: flex; align-items: center; gap: 12px; margin-bottom: 2px; }
