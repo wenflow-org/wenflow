@@ -33,7 +33,7 @@ describe('卡墙卡头 · 长标题与徽章', () => {
      卡脚里的徽章同样要能收缩省略，长来源词不许把按钮挤出去。 */
   it('卡脚标签行可换行且能收缩，按钮固定不缩', () => {
     expect(rule('.vlc-card__tags')).toContain('flex-wrap: wrap')
-    expect(rule('.vlc-card__derive')).toContain('flex: none')
+    expect(rule('.vlc-derive-btn')).toContain('flex: none')
   })
 
   /* 2026-11-04 评审：1920 下卡墙列更窄，长概念名被压到 161px 单行省略，只剩半句。

@@ -17,7 +17,15 @@ const h = vi.hoisted(() => ({
 
 vi.mock('@/api/adminApi', () => ({
   adminPromptWorkbenchApi: { getCore: h.getCore },
-  adminSkillsApi: { getSampleInput: h.getSampleInput, testSkill: vi.fn(async () => ({ data: { data: {} } })) },
+  adminSkillsApi: {
+    getSampleInput: h.getSampleInput,
+    testSkill: vi.fn(async () => ({ data: { data: {} } })),
+    // 2026-12-03 试跑页签新增线上参数回填 + 临时覆盖：模型目录/线上配置也要有 resolved mock，
+    // 否则 useModelCatalog 的模组加载会在用例结束后抛未处理拒绝，前端 CI 直接红。
+    getSkillModelConfig: vi.fn(async () => ({ data: { data: { generationParams: {} } } })),
+    trialSkill: vi.fn(async () => ({ data: { data: {} } })),
+  },
+  adminApiConfigApi: { getModelCatalog: vi.fn(async () => ({ data: { data: { models: [] } } })) },
 }))
 vi.mock('@/utils/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() } }))
 

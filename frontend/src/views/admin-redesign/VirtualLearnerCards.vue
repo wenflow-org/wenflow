@@ -57,13 +57,15 @@
         </div>
         <div class="mk-card__head-right">
           <!-- 视图切换（2026-12-03）：卡片墙适合认人，表格适合在 100+ 张里批量定位。 -->
-          <div class="mk-seg vlc-viewseg" role="tablist" aria-label="切换卡库视图">
+          <div class="mk-seg vlc-viewseg" role="tablist" aria-label="切换卡库视图" @keydown="onViewTabKeydown">
+            <!-- 键盘契约：roving tabindex（仅选中项可 Tab 进入）+ 左右方向键/Home/End 切换 -->
             <button
               type="button"
               role="tab"
               class="mk-seg__item"
               :class="{ 'mk-seg__item--active': view === 'cards' }"
               :aria-selected="view === 'cards'"
+              :tabindex="view === 'cards' ? 0 : -1"
               @click="view = 'cards'"
             >卡片</button>
             <button
@@ -72,6 +74,7 @@
               class="mk-seg__item"
               :class="{ 'mk-seg__item--active': view === 'table' }"
               :aria-selected="view === 'table'"
+              :tabindex="view === 'table' ? 0 : -1"
               @click="view = 'table'"
             >表格</button>
           </div>
@@ -103,7 +106,7 @@
       <!-- 来源分段（读数即筛选入口）：全部 / 预置 / 合成 / 自建 / 已派生。
            数字取卡墙底册，不随搜索变化——它回答「库里有什么」，不是「这次搜到几张」。 -->
       <div class="vlc-tabs">
-        <div class="mk-seg" role="tablist" aria-label="按来源筛选身份卡">
+        <div class="mk-seg" role="tablist" aria-label="按来源筛选身份卡" @keydown="onSourceTabKeydown">
           <button
             v-for="t in sourceTabs"
             :key="t.key"
@@ -112,6 +115,7 @@
             class="mk-seg__item"
             :class="{ 'mk-seg__item--active': tab === t.key }"
             :aria-selected="tab === t.key"
+            :tabindex="tab === t.key ? 0 : -1"
             @click="tab = t.key"
           >{{ t.label }}<span class="vlc-tab__n">{{ t.count }}</span></button>
         </div>
@@ -188,7 +192,7 @@
               <th scope="col">场景 / 目标</th>
               <th scope="col" class="mk-num vlc-c-num">任务</th>
               <th scope="col" class="mk-num vlc-c-num">已派生</th>
-              <th scope="col" class="vlc-c-act">操作</th>
+              <th scope="col" class="mk-c-act">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -217,11 +221,20 @@
               <td class="vlc-c-source">
                 <span class="mk-badge vlc-chip" :class="sourceChip(c)" :title="sourceTitle(c)">{{ sourceText(c) }}</span>
               </td>
-              <td class="vlc-c-tier">{{ tierText(c) || '—' }}</td>
-              <td class="vlc-row-goal" :title="goalText(c)">{{ goalText(c) || '—' }}</td>
-              <td class="mk-num vlc-c-num">{{ c.taskCount ?? '—' }}</td>
+              <td class="vlc-c-tier">
+                <span v-if="tierText(c)">{{ tierText(c) }}</span>
+                <span v-else class="mk-na">—</span>
+              </td>
+              <td class="vlc-row-goal" :title="goalText(c)">
+                <span v-if="goalText(c)">{{ goalText(c) }}</span>
+                <span v-else class="mk-na">—</span>
+              </td>
+              <td class="mk-num vlc-c-num">
+                <span v-if="c.taskCount != null">{{ c.taskCount }}</span>
+                <span v-else class="mk-na">—</span>
+              </td>
               <td class="mk-num vlc-c-num">{{ c.derivedCount || 0 }}</td>
-              <td class="vlc-c-act" @click.stop>
+              <td class="mk-c-act" @click.stop>
                 <button
                   type="button"
                   class="mk-btn mk-btn--sm vlc-derive-btn"
@@ -351,6 +364,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { onTabRowKeydown } from '@/utils/rovingTablist'
 import { RouterLink, useRouter } from 'vue-router'
 import { Plus } from 'lucide-vue-next'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
@@ -443,6 +457,13 @@ function cardCategory(c: Pick<CardWallEntry, 'preset' | 'sourceKind'>): 'preset'
   if (c.preset) return 'preset'
   if (c.sourceKind === 'synthetic') return 'synthetic'
   return 'custom'
+}
+/** 页签行键盘契约：方向键/Home/End 在 role=tab 之间循环，选中项跟随焦点。 */
+function onViewTabKeydown(e: KeyboardEvent) {
+  onTabRowKeydown(e, (i) => { view.value = i === 0 ? 'cards' : 'table' })
+}
+function onSourceTabKeydown(e: KeyboardEvent) {
+  onTabRowKeydown(e, (i) => { tab.value = (sourceTabs.value[i]?.key ?? '') as SourceTab })
 }
 /** 分段读数取卡墙底册（不随关键词变化）：它回答「库里有什么」，不是「这次搜到几张」。 */
 const sourceTabs = computed(() => {
@@ -986,7 +1007,6 @@ watch(liveRefreshSeq, () => {
 .vlc-c-source { width: 92px; }
 .vlc-c-tier { width: 150px; }
 .vlc-c-num { width: 72px; }
-.vlc-c-act { width: 150px; text-align: right; }
 /* 卡面 = 纵向 flex + 底部操作钉底（2026-10-27 用户「高度不一样，信息密度也不高」）：
    同一行的卡被网格拉到等高，但内容按顶部堆叠时，少一行标签的卡按钮会浮在中间、
    多一行的卡按钮落在底部——一排卡里「创建学习者」高低错落，扫视时读不成一条线。

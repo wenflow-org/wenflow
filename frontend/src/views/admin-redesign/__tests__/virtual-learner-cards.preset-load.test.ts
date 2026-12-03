@@ -62,6 +62,12 @@ const CARD_INDEX = {
   },
 };
 
+/** 一键加载后回刷的第二张卡：来源分段必须按新快照重算，而不是停在旧读数 */
+const CUSTOM_CARD = {
+  profileId: 'p3', userId: 'u3', cardKey: 'custom-01', name: '自建卡', goal: '自定义目标',
+  opening: null, knowledgeLevel: 'beginner', tags: [], preset: false, sourceKind: 'custom', email: 'p3@vl.local',
+};
+
 function loadButton(w: ReturnType<typeof mount>) {
   return w.findAll('button').find((b) => ['一键加载', '同步中…'].includes(b.text()))
 }
@@ -101,19 +107,16 @@ describe('卡库预置「一键加载」（#91 / P-67）', () => {
     (toast.warning as unknown as ReturnType<typeof vi.fn>).mockClear();
   });
 
-  it('「身份卡」KPI：两个构成数进同行 value-note（预置 / 非预置），定义回退走琥珀档', async () => {
+  it('身份卡构成读数由来源分段承接：预置 / 非预置各一格，KPI 卡已撤', async () => {
     const w = mount(VirtualLearnerCards);
     await flushPromises();
 
-    const btn = loadButton(w);
-    expect(btn, '预置区缺少「一键加载」按钮').toBeTruthy();
-    const kpi = w.findAll('.mk-kpi')[0];
-    expect(kpi.find('.mk-kpi__label').text()).toBe('身份卡');
-    /* 2026-11-01：构成拆分改挂数值行的 value-note（卡内不再有单独说明行） */
-    expect(kpi.find('.mk-kpi__hint').exists()).toBe(false);
-    const note = kpi.find('.mk-kpi__num-note');
-    expect(note.text()).toContain('预置 1');
-    expect(note.text()).toContain('非预置 0');
+    expect(loadButton(w), '预置区缺少「一键加载」按钮').toBeTruthy();
+    expect(w.findAll('.mk-kpi').length).toBe(0);
+    const tabs = w.find('.vlc-tabs').text();
+    expect(tabs).toContain('全部1');
+    expect(tabs).toContain('预置1');
+    expect(tabs).toContain('自建0');
     w.unmount();
   });
 
@@ -131,6 +134,9 @@ describe('卡库预置「一键加载」（#91 / P-67）', () => {
         },
       },
     });
+    cardsIndexMock.mockResolvedValueOnce(CARD_INDEX).mockResolvedValueOnce({
+      data: { data: { cards: [CARD_INDEX.data.data.cards[0], CUSTOM_CARD], summary: { total: 2, builtin: 1, custom: 1 } } },
+    });
     const w = mount(VirtualLearnerCards);
     await flushPromises();
     cardsIndexMock.mockClear();
@@ -146,8 +152,10 @@ describe('卡库预置「一键加载」（#91 / P-67）', () => {
     expect(msg).toContain('跳过 1');
     // 加载后必须回刷卡墙（新卡要立刻出现在墙上）
     expect(cardsIndexMock.mock.calls.length).toBeGreaterThanOrEqual(1);
-    // 服务端返回的新快照回填构成读数
-    expect(w.findAll('.mk-kpi')[0].find('.mk-kpi__num-note').text()).toContain('预置 1');
+    // 服务端返回的新快照回填卡墙，来源分段按新卡片重算（预置 1 / 自建 1）
+    const tabs = w.find('.vlc-tabs').text();
+    expect(tabs).toContain('预置1');
+    expect(tabs).toContain('自建1');
     w.unmount();
   });
 
@@ -205,10 +213,8 @@ describe('卡库预置「一键加载」（#91 / P-67）', () => {
     expect(msg).toContain('定义回退跳过 1');
     expect(msg).toContain('失败 1');
     expect(toast.success).not.toHaveBeenCalled();
-    // 定义回退是人工要看的异常：不再是琥珀小字，改走 KPI 的数字档位（琥珀），卡内无说明行
-    expect(w.findAll('.mk-kpi')[0].find('.mk-kpi__hint').exists()).toBe(false);
-    expect(w.findAll('.mk-kpi')[0].classes()).toContain('mk-kpi--warn');
-    expect(w.findAll('.mk-kpi')[0].find('.mk-kpi__num-note').text()).toContain('定义回退 1');
+    // KPI 卡已撤：定义回退只走 warning toast，不再额外维护一份卡内琥珀读数
+    expect(w.findAll('.mk-kpi').length).toBe(0);
     w.unmount();
   });
 });
