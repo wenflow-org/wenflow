@@ -37,7 +37,7 @@
           :key="c.profileId"
           type="button"
           class="mk-link"
-          :title="`打开「${c.name}」的虚拟画像`"
+          :title="`查看「${c.name}」的虚拟画像`"
           @click="openCreated(c)"
         >打开「{{ c.name }}」画像 →</button>
         <span v-if="derivedCreated.length > 3" class="cd-derived__more">其余 {{ derivedCreated.length - 3 }} 个可在虚拟学习者列表查看</span>
@@ -258,9 +258,9 @@
           <div v-if="emailText"><span>账号</span><strong class="mono">{{ emailText }}</strong></div>
           <div v-if="cardKeyText"><span>卡号</span><strong class="mono">{{ cardKeyText }}</strong></div>
           <div v-if="hashTag" class="cd-tech__hashrow">
-            <span>内容指纹</span>
+            <span>内容标识</span>
             <strong class="mono"><span class="cd-ident">{{ shortHash }}</span></strong>
-            <button type="button" class="mk-link cd-tech__copy" @click="copyText(hashTag, '内容指纹')">复制</button>
+            <button type="button" class="mk-link cd-tech__copy" @click="copyText(hashTag, '内容标识')">复制</button>
           </div>
           <div v-if="internalTags.length && internalTagsWithoutHash.length">
             <span>内部标识</span>

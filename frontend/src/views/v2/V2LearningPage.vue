@@ -1876,7 +1876,7 @@ const PHASE_LABELS: Array<{ phase: LessonPhaseName; label: string }> = [
   { phase: 'integrate', label: '梳理' },
   { phase: 'transfer', label: '应用' },
   { phase: 'audit', label: '检查' },
-  { phase: 'close', label: '收束' },
+  { phase: 'close', label: '完成' },
 ];
 const phaseSteps = computed(() => {
   const current = lessonPhase.value;

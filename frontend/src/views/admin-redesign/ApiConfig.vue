@@ -142,7 +142,7 @@
           <span class="mono ac-yaml-path" :title="configTextPath || '注册表路径未读取到'">{{ configTextPath || '路径未读取到' }}</span>
         </template>
 
-        <p class="ac-yaml-hint">只读预览。服务地址与密钥请在「连接配置」修改；模型增删改请用模型行的「配置」。</p>
+        <p class="ac-yaml-hint">只读预览。服务地址与密钥请在「连接配置」修改。模型增删改请用模型行的「配置」。</p>
         <div v-if="configTextError" class="mk-alert" role="alert">
           <span class="mk-alert__msg">{{ configTextError }}</span>
         </div>

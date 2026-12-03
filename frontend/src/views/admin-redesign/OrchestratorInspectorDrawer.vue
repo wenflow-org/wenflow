@@ -1,5 +1,5 @@
 <template>
-  <aside v-if="mode" class="orch-drawer" aria-label="拓扑与血缘检视器">
+  <aside v-if="mode" class="orch-drawer" aria-label="结构与影响范围检视器">
     <header class="orch-drawer__head">
       <div class="orch-drawer__title-wrap">
         <span class="orch-drawer__eyebrow">{{ eyebrowText }}</span>
@@ -109,7 +109,7 @@
           · 共 {{ packetFields.length }} 个移交字段
         </p>
         <section class="orch-drawer__sec">
-          <h5 class="orch-drawer__sec-title">数据族字段明细（点击查端到端血缘）</h5>
+          <h5 class="orch-drawer__sec-title">数据族字段明细（查看端到端影响范围）</h5>
           <ul class="orch-drawer__list">
             <li
               v-for="chip in packetFields"
@@ -148,7 +148,7 @@
           >
             {{ orphanLabel(blastRadius.orphanKind) }}
           </span>
-          <span v-if="blastRadius.isDrift" class="orch-gate-status orch-gate-status--disabled">声明漂移</span>
+          <span v-if="blastRadius.isDrift" class="orch-gate-status orch-gate-status--disabled">声明不一致</span>
         </div>
         <p v-if="blastRadius.description" class="orch-drawer__sub">{{ blastRadius.description }}</p>
 
@@ -249,7 +249,7 @@ const emit = defineEmits<{
 const eyebrowText = computed(() => {
   if (props.mode === 'stage') return '阶段三层检视'
   if (props.mode === 'packet') return '边数据包明细'
-  if (props.mode === 'field') return '跨阶段字段血缘'
+  if (props.mode === 'field') return '跨阶段字段影响范围'
   return ''
 })
 

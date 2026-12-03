@@ -82,7 +82,7 @@
                   :key="row.id"
                   class="frt__row"
                   tabindex="0"
-                  :title="`查看 ${row.fieldId} 的跨阶段血缘`"
+                  :title="`查看 ${row.fieldId} 的跨阶段影响范围`"
                   @click="emit('inspect', row.fieldId)"
                   @keydown.enter.prevent="emit('inspect', row.fieldId)"
                   @keydown.space.prevent="emit('inspect', row.fieldId)"

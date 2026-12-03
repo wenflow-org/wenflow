@@ -45,7 +45,7 @@
             <span
               v-if="g.entry.model"
               class="mk-badge mk-badge--default-soft"
-              :title="`${g.label}当前调用的模型，池内其余模型仅备用`"
+              :title="`${g.label}当前默认模型，池内其余模型仅备用`"
             >默认</span>
             <span v-if="g.entry.models.length > 1" class="mpp-eng__pool">池内 {{ g.entry.models.length }} 个</span>
           </div>

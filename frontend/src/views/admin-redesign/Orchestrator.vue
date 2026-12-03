@@ -14,9 +14,9 @@
           v-if="driftCount > 0"
           type="button"
           class="orch-drift-pill"
-          :title="`编排文件 / 契约声明与数据库登记有 ${driftCount} 项不一致，点击去健康中心查看具体 diff`"
+          :title="`编排文件 / 契约声明与数据库登记有 ${driftCount} 项不一致，可到健康中心查看具体差异`"
           @click="goHealthDrift"
-        >⚠ {{ driftCount }} 项声明漂移 → 去健康中心</button>
+        >{{ driftCount }} 项声明不一致 · 去健康中心</button>
         <span
           v-else-if="!driftFailed && (orchCount || skillDefCount)"
           class="orch-head-meta"
@@ -71,7 +71,7 @@
           v-model="globalFieldQuery"
           type="search"
           class="orch-global-search__input"
-          placeholder="全局搜字段血缘（如 taskMaterial / masteryClaim）"
+          placeholder="全局搜字段影响范围（如 taskMaterial / masteryClaim）"
           spellcheck="false"
         />
         <div v-if="globalFieldQuery.trim()" class="orch-global-search__menu">
@@ -194,7 +194,7 @@
                       type="button"
                       class="orch-packet"
                       :style="{ '--hz': p.hue }"
-                      :title="`${p.family} · ${id} 共产出 ${p.count} 个字段，其中 ${p.handoff} 个移交给 ${trunkStageIds[idx + 1]}；点击检视字段明细`"
+                      :title="`${p.family} · ${id} 共产出 ${p.count} 个字段，其中 ${p.handoff} 个移交给 ${trunkStageIds[idx + 1]}。可检视字段明细`"
                       @click.stop="inspectPacket(id, trunkStageIds[idx + 1], p.family)"
                       @mouseenter.stop="topoHover = `edge:${id}-${trunkStageIds[idx + 1]}`"
                     >
@@ -294,7 +294,7 @@
         v-if="current"
         type="button"
         class="mk-btn mk-btn--sm orch-subtabs__action"
-        title="只读查看本阶段编排文件；弹窗内可复制路径。修改请走仓库 / AI 工作流"
+        title="只读查看本阶段编排文件。弹窗内可复制路径。修改请走仓库 / AI 工作流"
         @click="openOrchestrationFile"
       >查看编排文件</button>
     </div>
@@ -802,7 +802,7 @@ function copyFieldLocator() {
       ok = false
     }
     if (!ok) ok = fallback()
-    if (ok) toast.success('已复制字段定位（含文件、字段与血缘）')
+    if (ok) toast.success('已复制字段定位（含文件、字段与影响范围）')
     else toast.error('复制失败，请手动选择字段名')
   })()
 }

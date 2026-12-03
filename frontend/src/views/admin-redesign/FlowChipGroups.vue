@@ -37,7 +37,7 @@
           <span v-if="g.hasHandoff" class="dfg-group__flag" title="组内字段有跨 Skill / 阶段移交">↗</span>
           <span v-if="g.hasAccumulate" class="dfg-group__flag dfg-group__flag--accum" title="组内有累积进学习者状态的字段">累</span>
           <span v-if="g.hasInternal" class="dfg-group__flag" title="组内含内部字段">内</span>
-          <span v-if="groupHasDrift(g)" class="dfg-group__flag dfg-group__flag--drift" title="组内字段存在声明漂移（编排文件 / 契约声明与数据库登记不一致）">漂</span>
+          <span v-if="groupHasDrift(g)" class="dfg-group__flag dfg-group__flag--drift" title="组内字段存在声明不一致（编排文件 / 契约声明与数据库登记不一致）">漂</span>
           <span class="dfg-group__chev" aria-hidden="true">{{ isOpen(g.family) ? '▾' : '▸' }}</span>
         </button>
         <button
@@ -70,7 +70,7 @@
           <span v-if="(role === 'entry' || role === 'exit') && c.valueType" class="dfg-chip__type">{{ c.valueType }}</span>
           <span v-if="c.internal" class="dfg-chip__flag" title="内部字段">内</span>
           <span v-if="c.accumulate" class="dfg-chip__flag dfg-chip__flag--accum" title="累积进学习者状态">累</span>
-          <span v-if="driftFieldIds.has(c.fieldId)" class="dfg-chip__flag dfg-chip__flag--drift" title="声明漂移：编排文件 / 契约声明与数据库登记不一致">漂</span>
+          <span v-if="driftFieldIds.has(c.fieldId)" class="dfg-chip__flag dfg-chip__flag--drift" title="声明不一致：编排文件 / 契约声明与数据库登记不一致">漂</span>
         </button>
       </div>
     </div>
@@ -94,7 +94,7 @@ const props = defineProps<{
   hoverChip: string
   /** 当前悬停的卡片 key：卡级聚光灯（与它无关的组降透明） */
   hoverCard: string
-  /** 声明漂移的字段 id（编排文件 ↔ DB 不一致）：芯片/分组挂琥珀「漂」标记 */
+  /** 声明不一致的字段 id（编排文件 ↔ DB 不一致）：芯片/分组挂琥珀「漂」标记 */
   driftFieldIds: Set<string>
 }>()
 

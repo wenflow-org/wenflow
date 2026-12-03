@@ -143,7 +143,7 @@ describe('执行日志详情抽屉', () => {
     expect(facts.slice(0, 5)).toEqual(['模型', '错误码', 'Trace ID', '关联会话', '耗时'])
     const footer = w.find('.admin-drawer__foot').text()
     expect(footer).toContain('调用时间线')
-    expect(footer).toContain('复制 Trace ID')
+    expect(footer).toContain('复制追踪标识')
     expect(footer).toContain('关闭')
     w.unmount()
   })

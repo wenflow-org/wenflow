@@ -352,7 +352,7 @@ const scope = computed<CostScope>({
   set: (v: CostScope) => { tokenCostFilters.scope = v },
 })
 const scopeOptions: Array<{ value: CostScope; label: string; hint?: string }> = [
-  { value: 'all', label: '全部', hint: '虚拟学习者与真实账号的调用都计入' },
+  { value: 'all', label: '全部', hint: '全部账号的调用都计入' },
   { value: 'real', label: '仅真实用户', hint: '非虚拟学习者账号（含测试 / 审计账号）' },
   { value: 'virtual', label: '仅仿真', hint: '虚拟学习者账号发起的调用' },
 ]
@@ -727,7 +727,7 @@ const failedCallsText = computed(() =>
     2026-11-11（困惑测试 #97）：平台口径已统一为「失败 = 没成功（含超时）」，
     这里原先的「不含超时」是被取代的旧口径，后端聚合同步放开超时后两页数字自然对齐。 */
 const failedHintShort = computed(
-  () => `近 ${days.value} 天（今天 + 前 ${days.value - 1} 个本地日）· 共 ${totalCalls.value} 次调用 · ${failedPct.value} · 失败 = 未成功（含超时），与执行日志 / 侧栏同口径 · 三张明细排行只统计产生 Token 用量的网关调用 · ${failedCalls.value > 0 ? '卡片可打开执行日志的失败视图' : '只读读数，当前无失败'}`
+  () => `近 ${days.value} 天（今天 + 前 ${days.value - 1} 个本地日）· 共 ${totalCalls.value} 次调用 · ${failedPct.value} · 失败 = 未成功（含超时），与执行日志 / 侧栏同一统计方式 · 三张明细排行只统计产生 Token 用量的网关调用 · ${failedCalls.value > 0 ? '卡片可打开执行日志的失败视图' : '只读读数，当前无失败'}`
 )
 
 /** 已定价调用卡口径（2026-11-11 困惑测试 #96）：同一页三种「调用次数」同屏不同义——

@@ -86,7 +86,7 @@ describe('工程页签 · 上下游调用协议过滤', () => {
     await flushPromises()
 
     expect(w.findAll('.sdp-protocol')).toHaveLength(0)
-    expect(w.text()).toContain('不在 Goal → Path / Path → Learn 两条跨服务协议的直接调用链路上')
+    expect(w.text()).toContain('不在目标 → 路径 / 路径 → 学习两条跨服务协议的直接调用链路上')
     w.unmount()
   })
 })

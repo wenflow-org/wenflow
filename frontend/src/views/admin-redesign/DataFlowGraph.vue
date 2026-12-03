@@ -35,7 +35,7 @@
             v-if="query.trim() && queryHitCount"
             type="button"
             class="mk-btn mk-btn--sm dfg-trace-btn"
-            title="按当前搜索命中的字段展开跨阶段血缘条"
+            title="按当前搜索命中的字段展开跨阶段影响范围条"
             @click="traceFromQuery"
           >追踪命中</button>
         </div>
@@ -78,7 +78,7 @@
       <section v-if="traceTarget" class="dfg-lineage" aria-label="跨阶段字段追踪">
         <header class="dfg-lineage__head">
           <strong>跨阶段追踪 · <span class="mono">{{ traceTarget.family }}</span></strong>
-          <span class="dfg-meta">{{ traceTarget.fieldIds.length }} 个字段 · 按 handoff 声明推导</span>
+          <span class="dfg-meta">{{ traceTarget.fieldIds.length }} 个字段 · 按跨阶段交接声明推导</span>
           <button type="button" class="mk-btn mk-btn--sm" @click="traceTarget = null">收起</button>
         </header>
         <FieldLineageBar
@@ -422,7 +422,7 @@
               <span class="mk-badge" :class="`mk-badge--lock-${selected.lockLevel}`">{{ lockLabel(selected.lockLevel) }}</span>
               <span v-if="selected.internal" class="mk-badge dfg-badge--internal">内部字段</span>
               <span v-if="selected.accumulate" class="mk-badge dfg-badge--accum">累积进学习者状态</span>
-              <span v-if="driftFieldSet.has(selected.fieldId)" class="mk-badge mk-badge--warn" title="编排文件 / 契约声明与数据库登记不一致，见健康中心 field-routing / field-routing-contract">声明漂移</span>
+              <span v-if="driftFieldSet.has(selected.fieldId)" class="mk-badge mk-badge--warn" title="编排文件 / 契约声明与数据库登记不一致，见健康中心 field-routing / field-routing-contract">声明不一致</span>
             </div>
 
             <!-- 事实清单（原型 dl.kv：96px 标签列不画线，值可嵌徽标；dfg- 保留字段着色块） -->
@@ -527,7 +527,7 @@ import { AGENT_TONES, openSubPage } from './store'
 
 /* ================= props / emits（与 FieldFlowGraph 同接口，Orchestrator 无缝替换） ================= */
 const props = defineProps<{ stage: string; focusFamily?: string; driftFields?: string[] }>()
-/** 声明漂移字段（编排文件 ↔ DB 不一致）：画布芯片/分组挂琥珀「漂」标记 */
+/** 声明不一致字段（编排文件 ↔ DB 不一致）：画布芯片/分组挂琥珀「漂」标记 */
 const driftFieldSet = computed(() => new Set(props.driftFields || []))
 const emit = defineEmits<{ changed: []; stage: [string] }>()
 
@@ -1379,7 +1379,7 @@ function chipTitle(c: FlowChip) {
   if (c.handoffTargets.length) lines.push(`移交: ${c.handoffTargets.join(', ')}`)
   if (c.pathInRawOutput) lines.push(`抽取路径: ${c.pathInRawOutput}`)
   if (c.persistKey && c.persistKey !== c.fieldId) lines.push(`存储字段名: ${c.persistKey}`)
-  if (driftFieldSet.value.has(c.fieldId)) lines.push('声明漂移: 编排文件 / 契约声明与数据库登记不一致，见健康中心')
+  if (driftFieldSet.value.has(c.fieldId)) lines.push('声明不一致: 编排文件 / 契约声明与数据库登记不一致，见健康中心')
   return lines.join('\n')
 }
 

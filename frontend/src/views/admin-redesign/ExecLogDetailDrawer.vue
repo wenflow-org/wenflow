@@ -38,7 +38,7 @@
             type="button"
             class="exec-drawer__copy"
             :aria-label="`复制 Trace ID ${log.traceId}`"
-            :title="copiedKey === 'trace' ? '已复制' : '复制 Trace ID'"
+            :title="copiedKey === 'trace' ? '已复制' : '复制追踪标识'"
             @click="copy(log.traceId, 'trace', 'Trace ID')"
           >
             <Check v-if="copiedKey === 'trace'" :size="14" :stroke-width="1.75" />
@@ -202,7 +202,7 @@
         type="button"
         class="mk-btn mk-btn--ghost mk-btn--sm"
         @click="copy(log.traceId, 'footer', 'Trace ID')"
-      >{{ copiedKey === 'footer' ? '已复制 Trace ID' : '复制 Trace ID' }}</button>
+      >{{ copiedKey === 'footer' ? '已复制追踪标识' : '复制追踪标识' }}</button>
       <button type="button" class="mk-btn mk-btn--ghost mk-btn--sm" @click="emit('close')">关闭</button>
     </template>
   </AdminDetailDrawer>

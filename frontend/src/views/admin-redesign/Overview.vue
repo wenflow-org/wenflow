@@ -280,7 +280,7 @@
         <div class="mk-card__head">
           <span class="mk-card__title">{{ RECENT_WINDOW_LABEL }}活跃学习者</span>
           <!-- 2026-11-11（困惑测试 #12）：与用户账号页「近 7 天活跃」同名不同量法，卡头补口径。 -->
-          <span class="mk-card__meta" title="按当日发起教学会话的非虚拟学习者去重（仅登录不算；虚拟学习者账号不计入）。用户账号页的「近 7 天活跃」按最后登录时间统计（含管理员 / 测试账号），两数统计方式不同">单位：人 · 按教学会话去重 · 不含虚拟学习者</span>
+          <span class="mk-card__meta" title="按当日发起教学会话的非虚拟学习者去重（仅登录不算。虚拟学习者账号不计入）。用户账号页的「近 7 天活跃」按最后登录时间统计（含管理员 / 测试账号），两数统计方式不同">单位：人 · 按教学会话去重 · 不含虚拟学习者</span>
           <span class="mk-card__head-right">
             <button type="button" class="mk-btn mk-btn--sm" @click="jump('people')">用户账号 →</button>
           </span>
@@ -291,7 +291,7 @@
           <div
             v-if="weekActiveSummary"
             class="ov-active-summary"
-            :title="`7 日去重 = 跨天同一学习者只计一次；日均 = 逐日去重人数之和 ÷ 7（人次）；峰值 ${weekActiveSummary.peak} 人`"
+            :title="`7 日去重 = 跨天同一学习者只计一次。日均 = 逐日去重人数之和 ÷ 7（人次）。峰值 ${weekActiveSummary.peak} 人`"
           >
             <span v-if="weekActiveSummary.unique != null">7 日去重 <b>{{ weekActiveSummary.unique }}</b> 人</span>
             <span v-else>7 日累计 <b>{{ weekActiveSummary.total }}</b> 人次</span>

@@ -1216,7 +1216,7 @@
                   @click="toggleMemSort('concept')"
                 ><button type="button" class="mk-th__btn" @click.stop="toggleMemSort('concept')">知识点<span class="mk-th__caret" aria-hidden="true"></span></button></th>
                 <th scope="col" class="mk-th--sortable" :aria-sort="memSortState('mastery')"
-                  title="与证据 / 图谱同一概念台账口径；点列头排序：升序 = 掌握度最弱的在前（没有掌握读数的行恒排末尾）"
+                  title="与证据 / 图谱使用同一概念记录。点列头排序：升序 = 掌握度最弱的在前（没有掌握读数的行恒排末尾）"
                   @click="toggleMemSort('mastery')"
                 ><button type="button" class="mk-th__btn" @click.stop="toggleMemSort('mastery')">掌握度<span class="mk-th__caret" aria-hidden="true"></span></button></th>
                 <th scope="col" class="mk-th--sortable" :aria-sort="memSortState('strength')"
@@ -4258,7 +4258,7 @@ function dueText(dueAt: string): string {
     「稳固」与「未初始化」。徽章悬停给出判据；未初始化用中性灰（不是蓝色「进行中」语义）。 */
 const MEM_STATE_HINT: Record<string, string> = {
   due: '已到复习期（含此前回忆过、还没算出记忆强度的点）',
-  today: '今天到期但尚未逾期的复习点；与「稳固」不同，它需要在今天内完成复习',
+  today: '今天到期但尚未逾期。与「稳固」不同，它需要在今天内完成复习',
   ok: '可提取率 ≥ 80% 且未到复习期',
   learning: '可提取率 50-79%，仍在形成期',
   weak: '可提取率 < 50%，临近遗忘',

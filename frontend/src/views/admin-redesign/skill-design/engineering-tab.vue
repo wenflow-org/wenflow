@@ -132,8 +132,8 @@
           <span class="mk-alert__msg">协议数据加载失败。</span>
           <button type="button" class="mk-alert__btn" @click="retryEngineering">重试</button>
         </div>
-        <p v-else class="mk-empty--line" title="Goal → Path 与 Path → Learn 是跨服务的全局协议；只有直接落在调用链路上的 Skill 才在这里列出">
-          该 Skill 不在 Goal → Path / Path → Learn 两条跨服务协议的直接调用链路上。
+        <p v-else class="mk-empty--line" title="目标 → 路径与路径 → 学习是跨服务的全局协议。只有直接落在调用链路上的 Skill 才在这里列出">
+          该 Skill 不在目标 → 路径 / 路径 → 学习两条跨服务协议的直接调用链路上。
         </p>
       </div>
     </section>

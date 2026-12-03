@@ -427,7 +427,7 @@ const registryPathTitle = computed(() => {
 
 const registeredIds = computed(() => new Set(selected.value?.models.map((m) => m.id) ?? []))
 /** 添加入口的悬停全文：它自带「先拉清单」这一步（这条暗规则写在按钮上，不藏） */
-const pullAddTitle = '按上方服务连接的服务地址与密钥向上游拉取模型清单，拉到后勾选要挂载的模型'
+const pullAddTitle = '按服务连接条中的服务地址与密钥向上游拉取模型清单，拉到后勾选要挂载的模型'
 
 /* ---------- 服务连接条（2026-12-03 从独立卡并入本卡） ---------- */
 const connectionStateLabel = computed(() => {
@@ -447,7 +447,7 @@ function usageTitle(m: ModelLike): string {
   const parts: string[] = []
   if (u.inherited) parts.push(`${u.inherited} 个 Skill 未单独配置，跟随平台默认`)
   if (u.explicit) parts.push(`${u.explicit} 个 Skill 单独指定这个模型`)
-  parts.push('口径：覆盖表与 Skill 目录的交集；点击可下钻查看明细')
+  parts.push('统计方式：覆盖表与 Skill 目录的交集。可下钻查看明细')
   return parts.join('；')
 }
 function openSkills(m: ModelLike): void {

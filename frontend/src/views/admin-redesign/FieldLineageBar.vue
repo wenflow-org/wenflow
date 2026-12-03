@@ -9,7 +9,7 @@
 <template>
   <div class="flb">
     <p v-if="!nodes.length" class="flb__empty">
-      编排文件没有为该字段声明跨阶段 handoff，链路止步于本阶段。
+      编排文件没有为该字段声明跨阶段交接，链路止步于本阶段。
     </p>
     <ol v-else class="flb__track">
       <li

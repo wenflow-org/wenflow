@@ -91,7 +91,7 @@
                 label="失败"
                 :value="stat.calls ? stat.errors : '—'"
                 :tone="stat.calls > 0 && stat.errors > 0 ? 'bad' : ''"
-                :hint="`${statsRangeLabel}窗口内失败 ${stat.errors} 次；下方「最近调用」只展示最新 5 条，最近几次成功不代表窗口内没有失败`"
+                :hint="`${statsRangeLabel}窗口内失败 ${stat.errors} 次。最近调用只展示最新 5 条，最近几次成功不代表窗口内没有失败`"
               />
               <MkKpi label="成功率" :value="successRate" :tone="rateTone" />
               <MkKpi label="平均耗时" :value="stat.calls ? fmtMs(stat.avgMs) : '—'" />
@@ -121,7 +121,7 @@
                      默认 limit=5），裸「N 条」会被读成全量（同屏指标卡可能显示 27852 次调用） -->
                 <span
                   class="mk-card__meta"
-                  title="只展示最新 5 条调用，用于看最近链路；窗口内失败统计见上方「失败」指标，最近 5 条全绿不代表窗口内没有失败"
+                  title="只展示最新 5 条调用，用于看最近链路。窗口内失败统计见「失败」指标，最近 5 条全绿不代表窗口内没有失败"
                 >{{ recent.length ? `最近 ${recent.length} 条（近 7 天采样）` : '近 7 天记录' }}</span>
                 <!-- 排查最常用的一跳（2026-11-11 第二轮）：列表只到单条 Trace，看「全部调用 / 为什么失败」
                      需要按该 Skill 过滤的执行日志。复用 ExecLogs 的 URL 契约（?agent=&range=，AdminConsole
@@ -291,7 +291,7 @@
                   <span class="mk-alert__msg">字段路由加载失败。</span>
                   <button type="button" class="mk-alert__btn" @click="load(true)">重试</button>
                 </div>
-                <p v-else class="mk-empty--line" title="编排产出行来自 prompts/orchestration/<stage>.yaml 中 agentId=skill:<id> 的 routings；服务层直接调用的 Skill 没有这一段">
+                <p v-else class="mk-empty--line" title="编排产出行来自 prompts/orchestration/<stage>.yaml 中 agentId=skill:<id> 的 routings。服务层直接调用的 Skill 没有这一段">
                   {{ routingEmptyText }}
                 </p>
               </div>

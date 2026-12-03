@@ -86,7 +86,7 @@ describe('字段流转总览拓扑', () => {
   it('漂移字段在画布上直接标出（芯片/分组琥珀「漂」）', () => {
     expect(OrchestratorSource).toContain(':drift-fields="driftFieldIds"')
     expect(DataFlowGraphSource).toContain('driftFieldSet')
-    expect(DataFlowGraphSource).toContain('声明漂移')
+    expect(DataFlowGraphSource).toContain('声明不一致')
     expect(FlowChipGroupsSource).toContain('dfg-chip__flag--drift')
     expect(FlowChipGroupsSource).toContain('groupHasDrift')
     expect(FlowChipGroupsSource).toContain("'has-drift': groupHasDrift(g)")
