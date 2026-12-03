@@ -154,6 +154,10 @@ body.admin-session-concealed > #admin-session-validation-shell {
 body.admin-route .ac { --admin-zoom: 1; }
 body.admin-route .ac,
 body.admin-route .ac .mshell { height: 100dvh; min-height: 0; }
+/* 2026-12-03 视觉走查：管理端任何浮层/画布瞬时超宽都不应让文档横向滚动。
+   否则滚到右侧时整个侧栏被推出视口，只剩徽标与文字右半截（4K 截图复现形态）。
+   页面内部的宽表/画布仍各自 overflow:auto，不受影响。 */
+body.admin-route { overflow-x: clip; }
 
 /* ================= 高分屏：用 zoom 阶梯，不用限宽（2026-11-07 二次修正） =================
    ⚠ 当天先试过给 `.mshell__content > *` 加 max-width + margin: 0 auto，4K 实测**不可用**：
