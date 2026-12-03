@@ -99,14 +99,14 @@ describe('CardDetailPage（卡详情二级页）', () => {
 
   /** 2026-10-18 用户走查：卡库侧此前只有卡头勾选框能到创建面板，读作没有流程。
    *  卡详情页是「我想从这张卡造一个」最自然的落点，hero 加主操作。 */
-  it('hero 主操作「创建虚拟学习者」：就地开创建面板（单卡），不到别的页面', async () => {
+  it('hero 主操作「派生学习者」：就地开派生面板（单卡），不到别的页面', async () => {
     cardsTasksMock.mockResolvedValueOnce({
       data: { data: { groups: [{ profileId: 'p1', name: '高一学生小陈', tasks: [{ id: 'story-1', title: '函数补差', opening: null }] }] } },
     } as never);
     const w = mount(CardDetailPage);
     await flushPromises();
 
-    const act = w.findAll('button').find((b) => b.text().includes('创建虚拟学习者'))!;
+    const act = w.findAll('button').find((b) => b.text().includes('派生学习者'))!;
     expect(act, 'hero 缺创建主操作').toBeTruthy();
     // 卡是静态身份模板：hero 只留创建，不提供运行/记忆视图入口（2026-10-24 用户拍板）
     expect(act.classes()).toContain('mk-btn--primary');
@@ -137,11 +137,11 @@ describe('CardDetailPage（卡详情二级页）', () => {
     await flushPromises();
     expect(getVirtualsMock).toHaveBeenCalled();
     const head = w.findAll('.mk-card__head').find((h) => h.text().includes('概览'))!;
-    expect(head.text()).toContain('已创建 2 个实例');
+    expect(head.text()).toContain('已派生 2 个');
     w.unmount();
   });
 
-  it('R18：hash: / preset: 这类内部标识不进徽标行，改在概览「标识」行给全值', async () => {
+  it('R18：hash: / preset: 这类内部标识不进徽标行，收进折叠的「技术标识」且指纹只露短串', async () => {
     const HASH = 'hash:f6c06c0a45c595c1572dc3106721f65b0593f16b8';
     const { adminVirtualLearnersApi } = await import('@/api/adminApi');
     vi.mocked(adminVirtualLearnersApi.cardsDetail).mockResolvedValueOnce({
@@ -161,11 +161,15 @@ describe('CardDetailPage（卡详情二级页）', () => {
     expect(pills.text()).not.toContain('preset:');
     // 运营读得懂的标签仍留在徽标行
     expect(pills.findAll('.mk-badge').some((c) => c.text() === '数学')).toBe(true);
-    // 核对用的内部标识移到概览，整串（不截断）可读
-    const ident = w.find('.cd-ident');
-    expect(ident.exists()).toBe(true);
-    expect(ident.text()).toContain(HASH);
-    expect(ident.text()).toContain('preset:kaoyan-retake');
+    // 核对用的内部标识收进折叠区：64 位指纹只露短串，完整值靠复制按钮
+    const tech = w.find('.cd-tech');
+    expect(tech.exists()).toBe(true);
+    expect(tech.find('summary').text()).toContain('技术标识');
+    const identText = w.findAll('.cd-ident').map((i) => i.text()).join(' ');
+    expect(identText).toContain('hash:');
+    expect(identText).toContain('preset:kaoyan-retake');
+    expect(identText).not.toContain(HASH);
+    expect(w.find('.cd-tech__copy').exists()).toBe(true);
   });
 
   it('R10：人设里已有「背景」字段时，不再用同一段原文再铺一遍首段', async () => {
@@ -250,7 +254,7 @@ describe('CardDetailPage（卡详情二级页）', () => {
 
     const bar = w.find('.cd-derived');
     expect(bar.exists()).toBe(true);
-    expect(bar.text()).toContain('已创建 1 个虚拟学习者');
+    expect(bar.text()).toContain('已派生 1 个学习者');
     expect(bar.text()).toContain('打开「吴倩」画像');
 
     await bar.find('button').trigger('click');

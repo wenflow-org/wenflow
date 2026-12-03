@@ -480,7 +480,7 @@ const ACTION_TEXT: Record<string, string> = {
   'admin-logout': '管理员登出',
   'session-revoke': '强制下线会话',
   // 虚拟学习者域（A5 审计语义化）
-  'virtual-create': '创建虚拟学习者',
+  'virtual-create': '派生学习者',
   'virtual-update': '更新虚拟画像',
   'virtual-delete': '删除虚拟学习者',
   'virtual-story-generate': '生成故事',

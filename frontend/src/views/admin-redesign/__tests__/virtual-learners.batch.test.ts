@@ -708,20 +708,20 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
     expect(w2.findAll('tbody .vl-abn')).toHaveLength(0);
   });
 
-  it('页头主操作是「从卡库派生」：同页弹层选卡，不再跳卡库', async () => {
+  it('页头主操作是「派生学习者」：同页弹层选卡，不再跳卡库', async () => {
     liveVirtuals.value = [makeVirtual(1)];
     const w = await mountPage();
     // 建号只在卡库：列表页没有「新建 / 批量新建」菜单，也没有新建弹窗
     expect(w.findAll('button').map((b) => b.text())).not.toContain('新建');
     expect(w.text()).not.toContain('新建一个人');
     expect(w.text()).not.toContain('批量新建');
-    const deriveBtn = w.findAll('button').find((b) => b.text() === '从卡库派生')!;
+    const deriveBtn = w.findAll('button').find((b) => b.text() === '派生学习者')!;
     expect(deriveBtn, '页头缺少派生入口').toBeTruthy();
     await deriveBtn.trigger('click');
     await flushPromises();
     // 2026-10-26：不再跳卡库（创建完人停在卡墙），改在本页弹层里选卡
     expect(pushMock).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain('创建虚拟学习者');
+    expect(document.body.textContent).toContain('派生学习者');
     expect(cardsIndexMock).toHaveBeenCalled();
     w.unmount();
   });
@@ -732,7 +732,7 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
     cardsIndexMock.mockResolvedValueOnce({
       data: { data: { cards: [{ profileId: 'p1', name: '高一学生小陈' }], summary: { total: 1, builtin: 0, custom: 1, derived: 0 } } }
     });
-    await findBtn(w, '从卡库派生').trigger('click');
+    await findBtn(w, '派生学习者').trigger('click');
     await flushPromises();
     // 选卡步 → 勾一张 → 下一步
     const cardPick = document.body.querySelector('.cdd-card__pick input') as HTMLInputElement;
@@ -743,7 +743,7 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
     next.dispatchEvent(new Event('click'));
     await flushPromises();
     expect(cardsTasksMock).toHaveBeenCalledWith(['p1']);
-    const submit = [...document.body.querySelectorAll('button')].find((b) => b.textContent?.includes('个虚拟学习者'))!;
+    const submit = [...document.body.querySelectorAll('button')].find((b) => b.textContent?.includes('个学习者'))!;
     submit.dispatchEvent(new Event('click'));
     await flushPromises();
     expect(cardsCloneMock).toHaveBeenCalledWith([{ profileId: 'p1', storyIds: ['story-1'] }], undefined);

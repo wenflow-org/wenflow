@@ -8,11 +8,11 @@
        部分失败不整体回滚——按 created/failed 分别汇报，与批量新建「投产半成不报成整单失败」同判例。 -->
   <Teleport v-if="open" to="body">
     <div ref="maskRef" class="mk-modal">
-      <div ref="panelRef" class="mk-modal__panel mk-modal__panel--wide" role="dialog" aria-label="创建虚拟学习者">
+      <div ref="panelRef" class="mk-modal__panel mk-modal__panel--wide" role="dialog" aria-label="派生学习者">
         <div class="mk-modal__head">
           <!-- 2026-11-11（困惑测试 #43）：入口叫「从卡库派生」，弹层原名「创建虚拟学习者」；
                加上派生路径，三处入口仍共用同一弹层。 -->
-          <h3 class="mk-modal__title">{{ pickerCards.length ? '从卡库派生 · 创建虚拟学习者' : '创建虚拟学习者' }}</h3>
+          <h3 class="mk-modal__title">{{ pickerCards.length ? '派生学习者 · 选择身份卡' : '派生学习者' }}</h3>
           <button type="button" class="mk-modal__close" aria-label="关闭" @click="close">✕</button>
         </div>
 
@@ -91,7 +91,7 @@
                   <strong class="cdd-group__name">{{ g.name }}</strong>
                   <span class="cdd-group__meta">{{ pickedCount(g.profileId) }} / {{ g.tasks.length }} 个故事</span>
                 </div>
-                <p v-if="!g.tasks.length" class="mk-empty--line">这张卡没有故事，无法创建。</p>
+                <p v-if="!g.tasks.length" class="mk-empty--line">这张卡没有故事，无法派生。</p>
                 <ul v-else class="cdd-tasks">
                   <li v-for="t in g.tasks" :key="t.id" class="cdd-task">
                     <label class="mk-field mk-field--switch cdd-task__pick">
@@ -117,7 +117,7 @@
               </label>
 
               <div v-if="failed.length" class="cdd-failed" role="alert">
-                <strong>有 {{ failed.length }} 张卡没创建成功</strong>
+                <strong>有 {{ failed.length }} 张卡没派生成功</strong>
                 <ul>
                   <li v-for="f in failed" :key="f.profileId">{{ f.name }}：{{ f.reason }}</li>
                 </ul>
@@ -143,7 +143,7 @@
             :disabled="busy || loading || !derivable.length"
             @click="submit"
           >
-            {{ busy ? '创建中…' : `创建 ${derivable.length} 个虚拟学习者` }}
+            {{ busy ? '派生中…' : `派生 ${derivable.length} 个学习者` }}
           </button>
         </div>
       </div>
@@ -369,7 +369,7 @@ async function submit() {
       open.value = false
     }
   } catch (e) {
-    toast.error(errMsg(e) || '创建失败')
+    toast.error(errMsg(e) || '派生失败')
   } finally {
     busy.value = false
   }

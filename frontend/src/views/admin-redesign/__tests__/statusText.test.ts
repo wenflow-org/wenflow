@@ -107,7 +107,7 @@ describe('actionText（审计动作）', () => {
   });
 
   it('虚拟学习者域动作映射（A5 审计语义化）', () => {
-    expect(actionText('virtual-create')).toBe('创建虚拟学习者');
+    expect(actionText('virtual-create')).toBe('派生学习者');
     expect(actionText('virtual-update')).toBe('更新虚拟画像');
     expect(actionText('virtual-delete')).toBe('删除虚拟学习者');
     expect(actionText('virtual-story-generate')).toBe('生成故事');

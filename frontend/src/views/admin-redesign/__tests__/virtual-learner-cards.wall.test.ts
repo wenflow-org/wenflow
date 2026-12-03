@@ -129,23 +129,19 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     (toast.error as unknown as ReturnType<typeof vi.fn>).mockClear();
   });
 
-  it('KPI 两卡（身份卡 / 已创建实例）+ 卡墙渲染身份卡与来源徽章', async () => {
+  it('来源分段承接原 KPI 读数 + 卡墙渲染身份卡与来源徽章', async () => {
     const w = await mountPage();
-    const labels = w.findAll('.mk-kpi .mk-kpi__label').map((x) => x.text());
-    // 2026-10-26：预置 / 自建合成一张「身份卡」，两个数进 hint；
-    // 「已创建实例」只留读数，跳转改卡头链接（可点这件事此前只有悬停才看得出）
-    expect(labels).toEqual(['身份卡', '已创建实例']);
-    /* 2026-11-01：构成拆分在数值行的 value-note 上，卡内不再有说明行 */
-    expect(w.find('.mk-kpi__hint').exists()).toBe(false);
-    expect(w.find('.mk-kpi__num-note').text()).toContain('预置 1');
-    expect(w.find('.mk-kpi__num-note').text()).toContain('非预置 1');
-    /* 2026-11-02 评审 R16：张数只在 KPI 上出现一次，卡墙卡头不再复读同一读数 */
-    expect(w.findAll('.mk-card__meta').some((m) => m.text().includes('共 2 张'))).toBe(false);
+    // 2026-12-03：两张 KPI 卡撤掉，读数与筛选合并为工具栏分段 Tab
+    expect(w.findAll('.mk-kpi')).toHaveLength(0);
+    const tabs = w.findAll('.vlc-tabs .mk-seg__item').map((x) => x.text().replace(/\s+/g, ''));
+    expect(tabs).toEqual(['全部2', '预置1', '合成0', '自建1', '已派生0']);
     const wall = w.findAll('.vlc-card');
     expect(wall).toHaveLength(2);
     expect(wall[0].text()).toContain('高一学生小陈');
     expect(wall[0].text()).toContain('web');
     expect(wall[1].text()).toContain('预置');
+    // 视图切换：卡片 / 表格
+    expect(w.findAll('.vlc-viewseg .mk-seg__item').map((x) => x.text())).toEqual(['卡片', '表格']);
   });
 
   it('派生实例不进卡墙（卡库＝身份池），只剩身份卡', async () => {
@@ -188,9 +184,9 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
 
   /** 2026-10-18 用户走查「从卡库想创建一个虚拟学习者，为什么没有流程」：
    *  此前唯一入口是卡头那个无标签勾选框，运营读作没有流程——卡面补一枚动作（2026-10-19 文案统一为「创建学习者」）。 */
-  it('卡面「创建学习者」：单卡一键进同一创建面板，且不误触进卡详情', async () => {
+  it('卡面「派生学习者」：单卡一键进同一派生面板，且不误触进卡详情', async () => {
     const w = await mountPage();
-    const derive = w.findAll('.vlc-card__derive');
+    const derive = w.findAll('.vlc-derive-btn');
     expect(derive, '卡面缺创建入口').toHaveLength(2);
 
     await derive[0].trigger('click');
@@ -204,7 +200,7 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     w.unmount();
   });
 
-  it('选角 → 勾任务 → 创建虚拟学习者（卡=身份模板，卡留在库里）', async () => {
+  it('选角 → 勾任务 → 派生学习者（卡=身份模板，卡留在库里）', async () => {
     const w = await mountPage();
     const picks = w.findAll('.vlc-card__pick input');
     expect(picks, '卡面缺少选角勾选框').toHaveLength(2);
@@ -216,7 +212,7 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     expect(bar.exists()).toBe(true);
     expect(bar.text()).toContain('已选 2 张身份卡');
 
-    await bar.findAll('button').find((b) => b.text() === '创建虚拟学习者')!.trigger('click');
+    await bar.findAll('button').find((b) => b.text() === '派生学习者')!.trigger('click');
     await flushPromises();
     expect(cardsTasksMock).toHaveBeenCalledWith(['p1', 'p2']);
     // 面板 Teleport 到 body（与弹窗同族），任务勾选框要按 body 查
@@ -229,15 +225,15 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     tasks[1].checked = false;
     tasks[1].dispatchEvent(new Event('change'));
     await nextTick();
-    const submit = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes('个虚拟学习者'))!;
-    expect(submit.textContent).toContain('创建 1 个虚拟学习者');
+    const submit = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes('个学习者'))!;
+    expect(submit.textContent).toContain('派生 1 个学习者');
     submit.dispatchEvent(new Event('click'));
     await flushPromises();
 
     expect(cardsCloneMock).toHaveBeenCalledWith([{ profileId: 'p1', storyIds: ['story-1'] }], undefined);
     // 创建出实例后清勾选、回刷卡墙，并在卡墙顶部留一条持久结果条
     expect(w.find('.mk-batchbar').exists()).toBe(false);
-    expect(w.find('.vlc-created').text()).toContain('已创建 1 个虚拟学习者');
+    expect(w.find('.vlc-created').text()).toContain('已派生 1 个学习者');
     expect(cardsIndexMock.mock.calls.length).toBeGreaterThanOrEqual(2);
     w.unmount();
   });
@@ -251,13 +247,13 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     await picks[0].setValue(true);
     await picks[1].setValue(true);
     await nextTick();
-    await w.find('.mk-batchbar').findAll('button').find((b) => b.text() === '创建虚拟学习者')!.trigger('click');
+    await w.find('.mk-batchbar').findAll('button').find((b) => b.text() === '派生学习者')!.trigger('click');
     await flushPromises();
-    const submit = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes('个虚拟学习者'))!;
+    const submit = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes('个学习者'))!;
     submit.dispatchEvent(new Event('click'));
     await flushPromises();
     // 创建结果改用卡墙顶部持久结果条（toast 3 秒消失，而实例不在这面墙上）
-    expect(w.find('.vlc-created').text()).toContain('已创建 1 个虚拟学习者');
+    expect(w.find('.vlc-created').text()).toContain('已派生 1 个学习者');
     expect(w.find('.vlc-created').text()).toContain('去虚拟学习者');
     const failed = document.body.querySelector('.cdd-failed');
     expect(failed?.textContent).toContain('英语复读生');
@@ -679,7 +675,7 @@ describe('批量派生上限与选中清理（2026-11-10）', () => {
   })
 
   it('筛选变化清空选中；数据刷新按存活 id 收敛', () => {
-    expect(Source).toMatch(/watch\(\[keyword, tier\], \(\) => \{[\s\S]*?clearPick\(\)/)
+    expect(Source).toMatch(/watch\(\[keyword, tier, tab\], \(\) => \{[\s\S]*?clearPick\(\)/)
     expect(Source).toMatch(/watch\(cards, \(\) => \{[\s\S]*?const alive = new Set/)
   })
 

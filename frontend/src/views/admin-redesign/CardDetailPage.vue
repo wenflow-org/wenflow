@@ -1,7 +1,7 @@
 <template>
   <!-- 卡详情二级页（2026-10-06 抽屉退役：用户不喜欢抽屉设计，按 SkillDetail/PathDetail 家族判例
        改标准二级页 ?view=card&id=<profileId>）。卡=身份模板：本页只呈现静态卡片内容与
-       「创建虚拟学习者」；运行 / 记忆属于创建出来的实例，不在卡库开运行入口
+       「派生学习者」；运行 / 记忆属于派生出来的实例，不在卡库开运行入口
        （2026-10-24 用户「卡不是静态的吗」）。 -->
   <div v-if="d" class="mk-page cd">
     <!-- 页头不再挂「平台预置角色（卡库内「一键加载」同步）」副文（2026-11-02 文案清理）：
@@ -9,7 +9,7 @@
          「卡库内『一键加载』同步」还是隔空指路。徽章留释，副文撤。 -->
     <!-- 首字圆形头像撤除（2026-11-07）：卡名恒以「想解决」开头，200 张卡画出来是同一个字，
          既不是识别信息，还把标题推到右侧。标题本身已是合并后的一句（见 cardDisplayTitle）。 -->
-    <MkDetailHero :title="pageTitle">
+    <MkDetailHero :title="pageTitle" :sub="behaviorSummary">
       <template #pills>
         <span class="mk-badge" :class="sourceBadge(d)" :title="sourceTitle(d)">{{ sourceText(d) }}</span>
         <span class="mk-badge mk-badge--muted" :title="levelTitle(d.knowledgeLevel)">{{ levelText(d.knowledgeLevel) }}</span>
@@ -23,14 +23,14 @@
           type="button"
           class="mk-btn mk-btn--primary"
           @click="openDerive"
-        >创建虚拟学习者</button>
+        >派生学习者</button>
       </template>
     </MkDetailHero>
 
     <!-- 派生结果常驻条（2026-11-11 第二轮走查）：创建成功后弹层关闭，本页原先只回刷「已创建 N」，
          没有去新实例的入口，运营得回虚拟学习者列表再找人。这里直接给画像入口。 -->
     <div v-if="derivedCreated.length" class="cd-derived mk-alert mk-alert--ok" role="status">
-      <span>已创建 {{ derivedCreated.length }} 个虚拟学习者</span>
+      <span>已派生 {{ derivedCreated.length }} 个学习者</span>
       <span class="cd-derived__acts">
         <button
           v-for="c in derivedCreated.slice(0, 3)"
@@ -67,62 +67,83 @@
     </section>
 
     <div class="cd-grid">
-      <div class="cd-col">
-    <!-- 概览事实栅格（mk-facts 原语：div>span+strong 契约）。
-         「已创建 N 个实例」落在本卡卡头：KPI 只说「已创建 2」，卡墙上任何一张卡都不显示是哪张建的。 -->
-    <section class="mk-card">
-      <div class="mk-card__head">
-        <h3 class="mk-card__title">概览</h3>
-        <div class="mk-card__head-right">
-          <!-- 「builtin」是预置卡的占位卡号（卡墙 2026-10-27 判例），不是运营能用的卡号，
-               不在概览卡头当读数展示（2026-11-02 评审 R17） -->
-          <span v-if="cardKeyText" class="mk-card__meta mono">{{ cardKeyText }}</span>
-          <!-- 「已创建 N 个实例」原本是枚带箭头的入口，点进虚拟学习者列表（2026-11-02 用户
-               「无意义跳转」）：那个列表不区分来源、也不筛，落地后与侧栏直达无异，入口兑现不了
-               「看这张卡建的实例」这个承诺，去掉箭头与跳转，只留读数本身。 -->
-          <span v-if="derivedCount > 0" class="mk-card__meta">已创建 {{ derivedCount }} 个实例</span>
-        </div>
-      </div>
-      <div class="cd-pad">
-        <div class="mk-facts mk-facts--rows">
-          <div><span>学习目标</span><strong>{{ d.goal || '—' }}</strong></div>
-          <div><span>账号</span><strong class="mono">{{ d.email || '—（纯档案卡，无账号）' }}</strong></div>
-          <div><span>创建时间</span><strong>{{ fmtDate(d.createdAt) }}</strong></div>
-          <div><span>来源</span><strong>
-            <template v-if="d.sourceRef">
-              <!-- 2026-11-11 困惑测试 #48：sourceRef 是卡文档里的批次标签（Frontier-100 F100），
-                   不是网址；绑成 href 会得到 href 为字面量的死链接。只有真是 URL 才做链接。 -->
-              <a v-if="isHttpUrl(d.sourceRef)" :href="d.sourceRef" target="_blank" rel="noopener" class="mk-link">{{ d.sourceRef }}</a>
-              <span v-else :title="SOURCE_REF_TITLE">{{ d.sourceRef }}</span>
-            </template>
-            <template v-else>{{ sourceText(d) }}</template>
-          </strong></div>
-          <!-- 内部标识留在这里给核对（2026-11-02 评审 R18）：徽标行不摊给所有人看，
-               但版本与内容指纹要能读全值，不能被省略号截断 -->
-          <div v-if="internalTags.length">
-            <span>标识</span>
-            <strong><span class="cd-ident" :title="internalTags.join(' · ')">{{ internalTags.join(' · ') }}</span></strong>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 人设 -->
+      <!-- 左主栏 62%（2026-12-03 用户走查）：只放结构化人设——原先 38% 窄栏把 20+ 行键值
+           叠成一根超长条，右栏故事只有一条、下面整片留空。事实读数与故事/实例一起归右辅栏。 -->
+      <div class="cd-col cd-col--main">
+    <!-- 人设（2026-12-03 三层重构）：行为标签提到页头副标题；基础属性 4 列网格；
+         背景 / 既往尝试通栏；心理与学习机制并排两块。短值不再各占一整行。 -->
     <section class="mk-card">
       <div class="mk-card__head">
         <h3 class="mk-card__title">人设</h3>
       </div>
       <div class="cd-pad cd-sec">
         <p v-if="backgroundLead" class="cd-bg">{{ backgroundLead }}</p>
-        <div v-if="d.personaFacts.length" class="mk-facts mk-facts--rows">
-          <div v-for="f in d.personaFacts" :key="f.label"><span>{{ f.label }}</span><strong :class="{ 'cd-fact--long': isLongFact(f) }">{{ personaValue(f.label, f.value) }}</strong></div>
+        <!-- 基础属性：2 行 × 4 列紧凑网格 -->
+        <div v-if="basicFacts.length" class="cd-basic">
+          <div v-for="f in basicFacts" :key="f.label" class="cd-basic__cell">
+            <span class="cd-basic__label">{{ f.label }}</span>
+            <strong class="cd-basic__val" :title="personaValue(f.label, f.value)">{{ personaValue(f.label, f.value) }}</strong>
+          </div>
+        </div>
+        <!-- 叙事背景：通栏整段 -->
+        <div v-if="narrativeFacts.length" class="cd-narr">
+          <div v-for="f in narrativeFacts" :key="f.label" class="cd-narr__item">
+            <span class="cd-narr__label">{{ f.label }}</span>
+            <p class="cd-narr__text">{{ cleanAuthoringText(plainMathText(f.value)) }}</p>
+          </div>
+        </div>
+        <!-- 双栏特质区：左心理与表达、右学习机制 -->
+        <div v-if="psychFacts.length || learnFacts.length" class="cd-traits">
+          <div v-if="psychFacts.length" class="cd-traits__block">
+            <h4 class="cd-traits__title">心理与表达</h4>
+            <div class="cd-traits__grid">
+              <div v-for="f in psychFacts" :key="f.label" class="cd-trait">
+                <span>{{ f.label }}</span>
+                <strong>{{ personaValue(f.label, f.value) }}</strong>
+              </div>
+            </div>
+          </div>
+          <div v-if="learnFacts.length" class="cd-traits__block">
+            <h4 class="cd-traits__title">学习机制</h4>
+            <div class="cd-traits__grid">
+              <div v-for="f in learnFacts" :key="f.label" class="cd-trait">
+                <span>{{ f.label }}</span>
+                <strong>{{ personaValue(f.label, f.value) }}</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+        <!-- 其余档案：不丢字段，收在末尾两列里 -->
+        <div v-if="otherFacts.length" class="cd-other">
+          <h4 class="cd-traits__title">其他档案</h4>
+          <div class="mk-facts mk-facts--rows">
+            <div v-for="f in otherFacts" :key="f.label"><span>{{ f.label }}</span><strong :class="{ 'cd-fact--long': isLongFact(f) }">{{ personaValue(f.label, f.value) }}</strong></div>
+          </div>
         </div>
         <p v-if="!d.background && !d.personaFacts.length" class="mk-empty--line">这张卡没有人设字段。</p>
       </div>
     </section>
       </div>
 
-      <div class="cd-col">
+      <aside class="cd-col cd-col--side">
+    <!-- 概览（2026-12-03 收窄）：核心区只留学习目标与派生状态；
+         账号 / 卡号 / 指纹 / 来源等核对信息移入本栏底部「技术标识」折叠区。
+         放在辅栏顶部，既让人设独占主栏，也把左右两栏的高度拉近。 -->
+    <section class="mk-card">
+      <div class="mk-card__head">
+        <h3 class="mk-card__title">概览</h3>
+        <div class="mk-card__head-right">
+          <span v-if="derivedCount > 0" class="mk-card__meta">已派生 {{ derivedCount }} 个</span>
+        </div>
+      </div>
+      <div class="cd-pad">
+        <div class="mk-facts mk-facts--rows">
+          <div><span>学习目标</span><strong>{{ d.goal || '—' }}</strong></div>
+          <div><span>派生状态</span><strong>{{ derivedCount > 0 ? `已派生 ${derivedCount} 个学习者` : '尚未派生' }}</strong></div>
+        </div>
+      </div>
+    </section>
+
     <!-- 故事池 -->
     <section class="mk-card">
       <div class="mk-card__head">
@@ -169,7 +190,7 @@
         </div>
         <div v-else-if="!d.stories.length" class="cd-story cd-story--state">
           <div class="cd-story__title">还没有故事</div>
-          <p class="cd-story__hint">故事决定这张卡的开场白与学习需求，生成后可以直接用来创建学习者。</p>
+          <p class="cd-story__hint">故事决定这张卡的开场白与学习需求，生成后可以直接用来派生学习者。</p>
           <div class="cd-story__acts">
             <button type="button" class="mk-btn mk-btn--sm mk-btn--primary" :disabled="storyStarting" @click="startStory">
               {{ storyStarting ? '启动中…' : '生成首个故事' }}
@@ -186,6 +207,30 @@
       </div>
     </section>
 
+    <!-- 已派生实例（2026-12-03）：右栏给出实例清单，不再只报一个数。
+         点实例直接进画像（from 链落回本卡）。 -->
+    <section class="mk-card">
+      <div class="mk-card__head">
+        <h3 class="mk-card__title">已派生实例</h3>
+        <span class="mk-card__meta">{{ derivedCount }} 个</span>
+      </div>
+      <div class="cd-pad cd-sec">
+        <button
+          v-for="it in derivedInstances.slice(0, 6)"
+          :key="it.profileId"
+          type="button"
+          class="cd-inst"
+          :title="`打开「${it.name}」的虚拟画像`"
+          @click="openInstance(it)"
+        >
+          <span class="cd-inst__name">{{ it.name }}</span>
+          <span class="cd-inst__go">画像 →</span>
+        </button>
+        <p v-if="!derivedCount" class="cd-story__hint">还没有实例。派生不消耗身份卡，可以重复派生。</p>
+        <p v-else-if="derivedCount > derivedInstances.length" class="cd-story__hint">其余 {{ derivedCount - derivedInstances.length }} 个可在虚拟学习者列表查看。</p>
+      </div>
+    </section>
+
     <!-- 随卡资料：备注句整块撤除（2026-11-07 用户「资料与备注」只重复了一遍来源：
          卡库里 notes 恒为「Frontier-100 · Frontier-100 F100（设计情景）」这类批次说明，
          同样的来历在「概览 · 来源」已经有一份）。资料真有内容时才出这张卡。 -->
@@ -199,7 +244,42 @@
         </div>
       </div>
     </section>
+
+    <!-- 技术标识（默认折叠）：64 位指纹与占位邮箱属于核对面，不该铺在首屏最显眼处。
+         默认只露短 ID；展开后可读全值并逐个复制。 -->
+    <details class="mk-card cd-tech">
+      <summary class="cd-tech__summary">
+        <h3 class="mk-card__title">技术标识</h3>
+        <span class="cd-tech__short mono" :title="d.profileId">{{ shortProfileId }}</span>
+        <span class="cd-tech__toggle">展开</span>
+      </summary>
+      <div class="cd-pad cd-sec">
+        <div class="mk-facts mk-facts--rows">
+          <div v-if="emailText"><span>账号</span><strong class="mono">{{ emailText }}</strong></div>
+          <div v-if="cardKeyText"><span>卡号</span><strong class="mono">{{ cardKeyText }}</strong></div>
+          <div v-if="hashTag" class="cd-tech__hashrow">
+            <span>内容指纹</span>
+            <strong class="mono"><span class="cd-ident">{{ shortHash }}</span></strong>
+            <button type="button" class="mk-link cd-tech__copy" @click="copyText(hashTag, '内容指纹')">复制</button>
+          </div>
+          <div v-if="internalTags.length && internalTagsWithoutHash.length">
+            <span>内部标识</span>
+            <strong><span class="cd-ident">{{ internalTagsWithoutHash.join(' · ') }}</span></strong>
+          </div>
+          <div><span>创建时间</span><strong>{{ fmtDate(d.createdAt) }}</strong></div>
+          <div><span>来源</span><strong>
+            <template v-if="d.sourceRef">
+              <!-- 2026-11-11 困惑测试 #48：sourceRef 是卡文档里的批次标签（Frontier-100 F100），
+                   不是网址；绑成 href 会得到 href 为字面量的死链接。只有真是 URL 才做链接。 -->
+              <a v-if="isHttpUrl(d.sourceRef)" :href="d.sourceRef" target="_blank" rel="noopener" class="mk-link">{{ d.sourceRef }}</a>
+              <span v-else :title="SOURCE_REF_TITLE">{{ d.sourceRef }}</span>
+            </template>
+            <template v-else>{{ sourceText(d) }}</template>
+          </strong></div>
+        </div>
       </div>
+    </details>
+      </aside>
     </div>
 
     <!-- 从卡派生虚拟学习者（与卡墙同一子组件；本页是单卡语境，恒只带这一张卡） -->
@@ -238,7 +318,7 @@ import { errMsg, liveRefreshSeq } from './live'
 import { formatTime } from './cockpitFormat'
 import { toast } from '@/utils/toast'
 import { isInternalTag, isPlaceholderCardKey, tagDisplayText } from './cardTags'
-import { cardDisplayTitle, isWallHiddenTag, tierLabel, TIER_RE, knowledgeLevelText } from './cardDisplay'
+import { personaDisplayName, cardDisplayTitle, isWallHiddenTag, tierLabel, TIER_RE, knowledgeLevelText } from './cardDisplay'
 import { plainMathText } from './plainText'
 
 /* 文案单源（R6 复读单源化）：hero 副文与来源徽章悬停释共用一份 */
@@ -292,23 +372,40 @@ const loading = ref(true)
 /** 取数失败原因：网络/500 与「卡不存在」是两件事，此前 catch 只弹 toast，
     页面仍渲染「卡不存在或已删除」，把「没拉到」说成「没有」。 */
 const loadError = ref('')
-/** 本卡派生出的实例数（列表接口每行的 profile.derivedFrom.profileId 指向来源卡） */
+/** 本卡派生出的实例数 + 实例清单（列表接口每行的 profile.derivedFrom.profileId 指向来源卡） */
 const derivedCount = ref(0)
+/** 右栏「已派生实例」清单（最多展示 6 个，其余只报数） */
+const derivedInstances = ref<DerivedInstance[]>([])
 const profileId = computed(() => (subPage.value?.view === 'card' ? subPage.value.id || '' : ''))
 
-async function loadDerivedCount(pid: string) {
+async function loadDerivedInstances(pid: string) {
   try {
     const res = await adminVirtualLearnersApi.getVirtualLearners({ limit: 1000 })
     const body = res.data?.data ?? res.data ?? {}
     const items = Array.isArray(body.profiles) ? body.profiles : Array.isArray(body.items) ? body.items : []
-    derivedCount.value = items.filter((it: Record<string, unknown>) => {
+    const mine = items.filter((it: Record<string, unknown>) => {
       const p = (it.profile || {}) as Record<string, unknown>
       const df = (p.derivedFrom || {}) as Record<string, unknown>
       return String(df.profileId || '') === pid
-    }).length
+    })
+    /* 后端 detail 已给 derivedCount 时以它为准；实例清单只是右栏明细 */
+    if (typeof d.value?.derivedCount !== 'number') derivedCount.value = mine.length
+    derivedInstances.value = mine.slice(0, 6).map((it: Record<string, unknown>) => {
+      const profile = (it.profile || {}) as Record<string, unknown>
+      const rawName = String(
+        (profile.personaSeed as Record<string, unknown> | undefined)?.nickname
+        || profile.nickname
+        || profile.name
+        || it.userName
+        || it.id
+        || ''
+      )
+      return { profileId: String(it.id || ''), name: personaDisplayName(rawName) }
+    }).filter((it: DerivedInstance) => it.profileId)
   } catch {
     /* 读数为空不是错误态：保持 0，页面其余部分照常可用 */
-    derivedCount.value = 0
+    derivedInstances.value = []
+    if (typeof d.value?.derivedCount !== 'number') derivedCount.value = 0
   }
 }
 
@@ -326,9 +423,11 @@ async function load(silent = false) {
     // id 守卫：慢响应返回时用户可能已切到别的实体详情，不能把别家的面包屑改名。
     if (d.value?.name && subPage.value?.id === pid) setSubPageLabel(plainMathText(d.value.name))
     /* 同源读数优先：后端 cardsDetail 直接给全表聚合，前端不再拉 1000 条自己数
-       （超过 1000 或该请求失败时，旧路径会让详情与卡墙「已派生 N」对不上） */
+       （超过 1000 或该请求失败时，旧路径会让详情与卡墙「已派生 N」对不上）。
+       有实例时再拉一次清单（右栏明细），没有就清空，不多打一次列表接口。 */
     if (typeof d.value?.derivedCount === 'number') derivedCount.value = d.value.derivedCount
-    else void loadDerivedCount(pid)
+    if ((d.value?.derivedCount ?? 1) > 0) void loadDerivedInstances(pid)
+    else derivedInstances.value = []
   } catch (e) {
     // 后台轮询失败不弹 toast、不清掉页面：保持当前故事/生成态，下一次轮询再试
     if (!silent) {
@@ -425,8 +524,50 @@ const cardKeyText = computed(() => {
   if (key === c?.profileId || key === c?.userId) return ''
   return key
 })
-function sourceText(c: Pick<CardDetail, 'preset' | 'sourceKind' | 'derivedFrom'>): string {
-  /* 派生卡不是卡墙上的身份卡，也不该读成「自建」——它有自己的来源身份卡（2026-11-02 评审 R11） */
+/* ===== 人设三层分组（2026-12-03 用户走查）=====
+   原先 20+ 行键值各占一整行，`年龄 40` / `数字素养 中` 这种两字值也铺满一行。
+   现在按信息角色拆成：基础属性 4 列网格 / 叙事通栏 / 心理与表达 + 学习机制双栏 / 其余档案。
+   标签只认后端 PERSONA_FACT_LABELS 的中文名；没有的字段自然不占位。 */
+const BASIC_LABELS = ['年龄', '职业', '教育背景', '学习风格', '学习风格偏好', '动机类型', '可用时间', '技术熟练度', '数字素养'] as const
+const NARRATIVE_LABELS = ['背景', '既往尝试'] as const
+const PSYCH_LABELS = ['核心性格', '沟通风格', '动机', '动机取向', '情绪基线', '复原力模式', '抗辩模式'] as const
+const LEARN_LABELS = ['自我认知模式', '元认知档案', '认知负荷容忍', '自我调节风格', '求助模式', '记忆修复模式', '计划执行力', '过载反应'] as const
+
+const allPersonaFacts = computed(() => d.value?.personaFacts || [])
+const factMap = computed(() => new Map(allPersonaFacts.value.map((f) => [f.label, f])))
+function takeFacts(labels: readonly string[]): Array<{ label: string; value: string }> {
+  return labels.map((l) => factMap.value.get(l)).filter((f): f is { label: string; value: string } => !!f)
+}
+const basicFacts = computed(() => takeFacts(BASIC_LABELS))
+const narrativeFacts = computed(() => takeFacts(NARRATIVE_LABELS))
+const psychFacts = computed(() => takeFacts(PSYCH_LABELS))
+const learnFacts = computed(() => takeFacts(LEARN_LABELS))
+const LISTED_LABELS = new Set<string>([...BASIC_LABELS, ...NARRATIVE_LABELS, ...PSYCH_LABELS, ...LEARN_LABELS, '行为档案'])
+const otherFacts = computed(() => allPersonaFacts.value.filter((f) => !LISTED_LABELS.has(f.label)))
+/** 页头副标题：行为档案就是这张卡的一句话人设（2026-12-03 从底部标签行提到姓名下方） */
+const behaviorSummary = computed(() => {
+  const f = factMap.value.get('行为档案')
+  return f ? cleanAuthoringText(plainMathText(f.value)) : ''
+})
+
+/* ===== 技术标识（默认折叠）===== */
+const hashTag = computed(() => internalTags.value.find((t) => t.startsWith('hash:')) || '')
+const internalTagsWithoutHash = computed(() => internalTags.value.filter((t) => !t.startsWith('hash:')))
+const shortProfileId = computed(() => {
+  const id = d.value?.profileId || ''
+  return id.length > 18 ? `${id.slice(0, 10)}…${id.slice(-4)}` : id
+})
+const shortHash = computed(() => {
+  const h = hashTag.value
+  return h.length > 22 ? `${h.slice(0, 13)}…${h.slice(-7)}` : h
+})
+/** 占位邮箱（@preset.local）是系统生成的无投递地址，进折叠区也不再展示 */
+const emailText = computed(() => {
+  const email = (d.value?.email || '').trim()
+  return email && !/@preset\.local$/i.test(email) ? email : ''
+})
+
+function sourceText(c: Pick<CardDetail, 'preset' | 'sourceKind' | 'derivedFrom'>): string {  /* 派生卡不是卡墙上的身份卡，也不该读成「自建」——它有自己的来源身份卡（2026-11-02 评审 R11） */
   if (c.derivedFrom) return '派生'
   if (c.preset) return '预置'
   if (c.sourceKind === 'web') return 'web'
@@ -545,7 +686,7 @@ function fmtDate(iso: string): string {
   return Number.isNaN(new Date(iso).getTime()) ? '—' : formatTime(iso)
 }
 
-/* ===== 派生（从这张卡创建虚拟学习者）=====
+/* ===== 派生（从这张卡派生学习者）=====
    成功后回刷本卡：派生不消耗身份卡，运营常会连着造几个实例。 */
 /** 派生出的虚拟学习者（成功创建的实例）：本页直接给画像入口，不必回列表找。 */
 interface DerivedInstance { profileId: string; name: string; taskCount?: number }
@@ -561,6 +702,25 @@ function openDerive() {
   if (!pid) return
   deriveRef.value?.openWith([pid])
 }
+/** 右栏实例清单：点进画像页，返回落回本卡（from 链） */
+function openInstance(it: DerivedInstance) {
+  const cardId = d.value?.profileId
+  if (!cardId || !it.profileId) return
+  openSubPage('virtual', it.profileId, {
+    from: { view: 'card', id: cardId, label: pageTitle.value }
+  })
+}
+
+/** 指纹复制（折叠区）：只露短串，完整值一键复制，不再把 64 位 hash 铺在首屏 */
+async function copyText(text: string, label: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast.success(`${label}已复制`)
+  } catch {
+    toast.error('复制失败，请在展开区手动选择')
+  }
+}
+
 /** 从卡详情直接进新实例的画像页；返回落回本卡（from 链），不会丢当前卡。 */
 function openCreated(c: DerivedInstance) {
   const cardId = d.value?.profileId
@@ -588,13 +748,102 @@ watch(liveRefreshSeq, () => { void load() })
 }
 .cd-derived__acts { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-width: 0; }
 .cd-derived__more { color: var(--mk-muted); }
-/* 双栏（2026-11-07 用户「四张满宽卡片太松散」）：宽屏左 38% 放概览 + 人设，
-   右 62% 放故事池；窄屏回单列，顺序不变。 */
+/* 双栏（2026-12-03 用户走查）：人设是主体 → 左主栏 62%，右辅栏 38% 放故事池 /
+   已派生实例 / 技术标识。原先左 38% 把 20+ 行键值叠成超长条、右 62% 只有一条故事，
+   两栏高度差出一整屏的空白。窄屏回单列，顺序不变。 */
 .cd-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .cd-col { display: grid; gap: 16px; align-content: start; min-width: 0; }
 @media (min-width: 1024px) {
-  .cd-grid { grid-template-columns: minmax(0, 38fr) minmax(0, 62fr); align-items: start; }
+  .cd-grid { grid-template-columns: minmax(0, 62fr) minmax(0, 38fr); align-items: start; }
 }
+
+/* 基础属性 4 列紧凑网格：短值不再一行一个 */
+.cd-basic {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.cd-basic__cell {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-md);
+  background: var(--mk-surface-2);
+  display: grid;
+  gap: 2px;
+}
+.cd-basic__label { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.cd-basic__val {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--mk-fs-body);
+  font-weight: 700;
+  color: var(--mk-ink);
+}
+@media (max-width: 760px) {
+  .cd-basic { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* 叙事背景：通栏整段，标签在上、正文不加粗 */
+.cd-narr { display: grid; gap: 12px; }
+.cd-narr__item { display: grid; gap: 4px; min-width: 0; }
+.cd-narr__label { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted); }
+.cd-narr__text { margin: 0; font-size: var(--mk-fs-body); line-height: 1.65; color: var(--mk-ink); white-space: pre-wrap; }
+/* 双栏特质区：心理与表达 / 学习机制 */
+.cd-traits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 900px) {
+  .cd-traits { grid-template-columns: minmax(0, 1fr); }
+}
+.cd-traits__block { min-width: 0; display: grid; gap: 8px; align-content: start; }
+.cd-traits__title {
+  margin: 0;
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--mk-faint);
+}
+.cd-traits__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+.cd-trait { min-width: 0; display: grid; gap: 1px; padding: 6px 0; border-bottom: 1px dashed var(--mk-line); }
+.cd-trait span { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.cd-trait strong { font-size: var(--mk-fs-body); color: var(--mk-ink); overflow-wrap: anywhere; }
+.cd-other { display: grid; gap: 8px; }
+/* 已派生实例：一行一个可点条目 */
+.cd-inst {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 2px;
+  border: 0;
+  border-bottom: 1px solid var(--mk-line);
+  background: transparent;
+  color: var(--mk-ink);
+  font: inherit;
+  font-size: var(--mk-fs-body);
+  text-align: left;
+  cursor: pointer;
+}
+.cd-inst:hover .cd-inst__name { color: var(--mk-blue-text); }
+.cd-inst__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.cd-inst__go { flex: none; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+/* 技术标识折叠区 */
+.cd-tech { overflow: hidden; }
+.cd-tech__summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  cursor: pointer;
+  list-style: none;
+}
+.cd-tech__summary::-webkit-details-marker { display: none; }
+.cd-tech__short { font-size: var(--mk-fs-micro); color: var(--mk-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cd-tech__toggle { margin-left: auto; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.cd-tech[open] .cd-tech__toggle { visibility: hidden; }
+.cd-tech .mk-facts--rows > .cd-tech__hashrow { grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; }
+.cd-tech__copy { flex: none; font-size: var(--mk-fs-micro); }
 /* 长文本字段（背景这类整段说明）恢复常规字重：mk-facts 的值默认 <strong> 加粗，
    一行 60 字全加粗读完眼睛发累（2026-11-07 用户「大段正文全加粗」）。 */
 .cd-fact--long { font-weight: 400; line-height: 1.65; }

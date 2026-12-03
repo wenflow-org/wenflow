@@ -45,38 +45,39 @@
       </template>
     </MkPageHead>
 
-    <!-- 卡库构成 KPI（全站家法：label + 值，卡内不再有说明行）。
-         2026-10-14 KPI 审计：原「卡总数」卡删除——那个数与下方「卡墙」卡头「共 N 张」同屏复读。
-         2026-10-26：「预置卡 / 自建卡」合成一张（两个数并排）；
-         2026-11-01 用户拍板「KPI 面板下方不许有解释说明文字」：构成拆分**不是解释而是读数拆分**，
-         改挂同行内的 value-note（仍在数值行上，不新开一行）；定义回退这类要人工看住的异常
-         按全站 KPI 语言走数字档位（琥珀），而不是一行小字。
-         「已创建实例」只留读数，跳转改卡头链接（可点这件事此前只有悬停才看得出）。 -->
-    <section class="mk-kpi-grid vlc-summary" aria-label="卡库构成">
-      <MkKpi
-        label="身份卡"
-        :value="summary?.total ?? '—'"
-        :value-note="compositionHint"
-        :tone="presetHintTone"
-      />
-      <MkKpi
-        label="已创建实例"
-        :value="summary?.derived ?? '—'"
-      />
-    </section>
-
+    <!-- 卡库构成读数并入工具栏分段筛选（2026-12-03 用户走查）：原先两张 KPI 卡在宽屏下
+         只占左侧一小段、右侧整片空着；读数本就是「按来源切片」，直接做成可点的 Tab，
+         既省出一整行首屏高度，又把 101 张合成卡的定位入口放在读数旁边。 -->
     <!-- 卡墙：全部卡的可视清单；点卡 = 卡详情二级页 -->
     <section class="mk-card">
       <div class="mk-card__head">
         <div>
           <h3 class="mk-card__title">身份卡</h3>
-          <!-- 不加筛选时张数与上方「身份卡」KPI 是同一个读数，只在搜索时补命中数（2026-11-02 评审 R16） -->
-          <span v-if="keyword" class="mk-card__meta">命中 {{ filtered.length }} / 共 {{ cards.length }} 张</span>
+          <span v-if="keyword" class="mk-card__meta">命中 {{ filtered.length }} / 共 {{ wallCards.length }} 张</span>
         </div>
         <div class="mk-card__head-right">
+          <!-- 视图切换（2026-12-03）：卡片墙适合认人，表格适合在 100+ 张里批量定位。 -->
+          <div class="mk-seg vlc-viewseg" role="tablist" aria-label="切换卡库视图">
+            <button
+              type="button"
+              role="tab"
+              class="mk-seg__item"
+              :class="{ 'mk-seg__item--active': view === 'cards' }"
+              :aria-selected="view === 'cards'"
+              @click="view = 'cards'"
+            >卡片</button>
+            <button
+              type="button"
+              role="tab"
+              class="mk-seg__item"
+              :class="{ 'mk-seg__item--active': view === 'table' }"
+              :aria-selected="view === 'table'"
+              @click="view = 'table'"
+            >表格</button>
+          </div>
           <!-- 档位筛选（2026-11-07 用户「搜索框左边加个分类/档位筛选」）：
                只列墙上真实存在的档位，不印一份固定词表。
-               「全部档位」= 不过滤，与搜索互不干扰（条件取与）。 -->
+               合成卡按 F4 / F5A / F5B 等维度定位就靠这一枚下拉（2026-12-03 百卡检索）。 -->
           <MkSelect
             v-if="tierOptions.length > 2"
             v-model="tier"
@@ -96,16 +97,29 @@
             />
             <span>全选本页</span>
           </label>
-          <!-- 「查看已创建实例 →」原在此处（2026-11-02 评审 R16 加的出口）。2026-11-02 用户指出
-               它是无意义跳转：目标虚拟学习者列表不区分来源、也不筛，落地与侧栏直达无异，
-               兑现不了「看已创建的实例」；实例数在上方 KPI「已派生 N」里已有唯一出口。
-               创建成功后的结果条仍保留「去虚拟学习者 →」——那句只承诺"去列表"，是诚实的。 -->
+        </div>
+      </div>
+
+      <!-- 来源分段（读数即筛选入口）：全部 / 预置 / 合成 / 自建 / 已派生。
+           数字取卡墙底册，不随搜索变化——它回答「库里有什么」，不是「这次搜到几张」。 -->
+      <div class="vlc-tabs">
+        <div class="mk-seg" role="tablist" aria-label="按来源筛选身份卡">
+          <button
+            v-for="t in sourceTabs"
+            :key="t.key"
+            type="button"
+            role="tab"
+            class="mk-seg__item"
+            :class="{ 'mk-seg__item--active': tab === t.key }"
+            :aria-selected="tab === t.key"
+            @click="tab = t.key"
+          >{{ t.label }}<span class="vlc-tab__n">{{ t.count }}</span></button>
         </div>
       </div>
 
       <!-- 创建成功后的持久结果条（toast 3 秒消失，而实例不在这面墙上）：一句结果 + 一个出口 -->
       <div v-if="lastCreated" class="vlc-created mk-alert mk-alert--ok" role="status">
-        <span>已创建 {{ lastCreated }} 个虚拟学习者</span>
+        <span>已派生 {{ lastCreated }} 个学习者</span>
         <!-- 真路由跳转用 RouterLink（2026-11-02）：此前是 href="#" + @click.prevent，假地址——
              中键打不开新标签、悬停看不到落点、读屏读到的是「#」 -->
         <RouterLink to="/admin/virtual-learners" class="mk-link">去虚拟学习者 →</RouterLink>
@@ -153,12 +167,78 @@
         :class="LINE_EMPTY"
         title="没有命中的卡"
       />
+      <!-- 表格视图（2026-12-03 百卡检索）：卡墙负责认人，表格负责在一百多张里按来源 /
+           档位 / 任务数 / 派生数定位；行点击与卡墙同一条二级页契约。 -->
+      <div v-else-if="view === 'table'" class="vlc-table mk-table-scroll">
+        <table class="mk-table mk-table--dense mk-table--click">
+          <thead>
+            <tr>
+              <th scope="col" class="vlc-c-check">
+                <input
+                  type="checkbox"
+                  :checked="allPicked"
+                  :indeterminate="pickIndeterminate"
+                  aria-label="全选本页身份卡"
+                  @change="togglePickAll"
+                />
+              </th>
+              <th scope="col">身份卡</th>
+              <th scope="col" class="vlc-c-source">来源</th>
+              <th scope="col" class="vlc-c-tier">档位</th>
+              <th scope="col">场景 / 目标</th>
+              <th scope="col" class="mk-num vlc-c-num">任务</th>
+              <th scope="col" class="mk-num vlc-c-num">已派生</th>
+              <th scope="col" class="vlc-c-act">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="c in pagedCards"
+              :key="c.profileId"
+              tabindex="0"
+              @click="openCard(c)"
+              @keydown.enter.prevent="openCard(c)"
+              @keydown.space.prevent="openCard(c)"
+            >
+              <td class="vlc-c-check" @click.stop>
+                <input
+                  type="checkbox"
+                  :checked="selected.includes(c.profileId)"
+                  :aria-label="`选择 ${cardTitle(c)}`"
+                  @change="togglePick(c.profileId)"
+                  @keydown.stop
+                />
+              </td>
+              <td>
+                <span class="vlc-row-name" :title="cardTitle(c)">{{ cardTitle(c) }}</span>
+                <span v-if="c.storyGenerationStatus === 'generating'" class="mk-badge mk-badge--info vlc-chip">故事生成中…</span>
+                <span v-else-if="c.storyGenerationStatus === 'failed'" class="mk-badge mk-badge--bad vlc-chip">故事生成失败</span>
+              </td>
+              <td class="vlc-c-source">
+                <span class="mk-badge vlc-chip" :class="sourceChip(c)" :title="sourceTitle(c)">{{ sourceText(c) }}</span>
+              </td>
+              <td class="vlc-c-tier">{{ tierText(c) || '—' }}</td>
+              <td class="vlc-row-goal" :title="goalText(c)">{{ goalText(c) || '—' }}</td>
+              <td class="mk-num vlc-c-num">{{ c.taskCount ?? '—' }}</td>
+              <td class="mk-num vlc-c-num">{{ c.derivedCount || 0 }}</td>
+              <td class="vlc-c-act" @click.stop>
+                <button
+                  type="button"
+                  class="mk-btn mk-btn--sm vlc-derive-btn"
+                  :aria-label="`从「${cardTitle(c)}」派生学习者`"
+                  @click="openDeriveFor(c)"
+                >派生学习者</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
       <div v-else class="vlc-wall">
         <article
           v-for="c in pagedCards"
           :key="c.profileId"
           class="vlc-card mk-choice"
-          :class="{ 'mk-choice--on': selected.includes(c.profileId) }"
+          :class="{ 'mk-choice--on': selected.includes(c.profileId), 'vlc-card--picked': selected.includes(c.profileId) }"
           role="button"
           tabindex="0"
           :title="cardTitle(c)"
@@ -168,7 +248,8 @@
         >
           <header class="vlc-card__head">
             <!-- 选角勾选框（2026-10-16）：卡整体是 role=button，勾选框必须 @click.stop，
-                 否则点它就等于点开卡详情。键盘同样 stop，Enter/Space 才不会既勾选又进详情。 -->
+                 否则点它就等于点开卡详情。键盘同样 stop，Enter/Space 才不会既勾选又进详情。
+                 2026-12-03：默认隐形，悬停 / 聚焦 / 已选中时才显形——110 张卡常驻空方框太吵。 -->
             <label
               class="vlc-card__pick"
               @click.stop
@@ -190,16 +271,16 @@
                  生成中/失败都是持久状态（profile.storyGeneration），刷新页面仍然成立。 -->
             <span
               v-if="c.storyGenerationStatus === 'generating'"
-              class="mk-badge mk-badge--info"
+              class="mk-badge mk-badge--info vlc-chip"
               title="首个故事正在后台生成，完成后卡面会自动刷新"
             >故事生成中…</span>
             <span
               v-else-if="c.storyGenerationStatus === 'failed'"
-              class="mk-badge mk-badge--bad"
+              class="mk-badge mk-badge--bad vlc-chip"
               :title="c.storyGenerationError || '故事生成失败，打开卡详情可以重试'"
             >故事生成失败</span>
             <!-- 已派生标识（2026-10-31 三轮评审 P3）：派生实例归虚拟学习者列表，卡面只报数 -->
-            <span v-if="(c.derivedCount || 0) > 0" class="mk-badge mk-badge--ok" title="该卡已派生出虚拟学习者实例（实例在虚拟学习者列表）">已派生 {{ c.derivedCount }}</span>
+            <span v-if="(c.derivedCount || 0) > 0" class="mk-badge vlc-chip vlc-chip--derived" title="该卡已派生出虚拟学习者实例（实例在虚拟学习者列表）">已派生 {{ c.derivedCount }}</span>
           </header>
           <p v-if="showGoal(c)" class="vlc-card__goal" :title="goalText(c)">{{ goalText(c) }}</p>
           <!-- 首个任务标题（2026-10-27 密度收口）：目标是抽象的（「回本，或者至少别再亏」），
@@ -218,23 +299,23 @@
                卡号只有自定义卡才有区分度，「builtin」这类占位值不上卡面（同 internal tag 判例）。 -->
           <footer class="vlc-card__foot">
             <div class="vlc-card__tags">
-              <span class="mk-badge" :class="sourceBadge(c)" :title="sourceTitle(c)">{{ sourceText(c) }}</span>
-              <span v-for="t in wallTags(c)" :key="t.text" class="mk-badge mk-badge--muted" :title="t.title">{{ t.text }}</span>
+              <span class="mk-badge vlc-chip" :class="sourceChip(c)" :title="sourceTitle(c)">{{ sourceText(c) }}</span>
+              <span v-for="t in wallTags(c)" :key="t.text" class="mk-badge vlc-chip" :title="t.title">{{ t.text }}</span>
               <span v-if="showCardKey(c)" class="vlc-card__key" :title="c.cardKey || ''">{{ shortCardKey(c.cardKey || '') }}</span>
-              <!-- 任务数是「创建学习者」时要做的选择（勾几节课），比难度更有决策价值：
+              <!-- 任务数是「派生学习者」时要做的选择（勾几节课），比难度更有决策价值：
                    整面墙难度相同时只留任务数；混级时两者并列 -->
               <span v-if="taskText(c)" class="vlc-card__count">{{ taskText(c) }}</span>
               <span v-if="showLevel" class="vlc-card__level">{{ levelText(c.knowledgeLevel) }}</span>
             </div>
-            <!-- 卡面主操作：默认浅蓝底蓝字（同屏 18 个实心主色按钮＝18 块蓝膏药），
-                 悬停/聚焦本卡时才转实心主色。卡整体是 role=button，故 stop 冒泡。 -->
+            <!-- 卡面主操作（2026-12-03 Quiet UI）：整面墙几十颗实心亮蓝按钮会把页头真正的主操作
+                 压没。默认细线描边、低对比文字；悬停 / 聚焦本卡时才转成主色描边 + 淡蓝底。 -->
             <button
               type="button"
-              class="mk-btn mk-btn--sm vlc-card__derive"
-              :aria-label="`从「${cardTitle(c)}」创建虚拟学习者`"
+              class="mk-btn mk-btn--sm vlc-derive-btn"
+              :aria-label="`从「${cardTitle(c)}」派生学习者`"
               @click.stop="openDeriveFor(c)"
               @keydown.stop
-            >创建学习者</button>
+            >派生学习者</button>
           </footer>
         </article>
       </div>
@@ -250,7 +331,7 @@
     </section>
 
     <!-- 选角批量栏（页面级兄弟节点，选中后底部浮现；与虚拟学习者页同款全局 mk-batchbar 形态）：
-         卡库的主操作是「选身份 → 创建虚拟学习者」，批量是常态（一次挑几张身份各创建一个实例）。 -->
+         卡库的主操作是「选身份 → 派生学习者」，批量是常态（一次挑几张身份各派生一个实例）。 -->
     <div v-if="selected.length" class="mk-batchbar">
       <span class="mk-batchbar__count">已选 {{ selected.length }} 张身份卡</span>
       <button type="button" class="mk-link mk-batchbar__cancel" @click="clearPick">取消选择</button>
@@ -258,7 +339,7 @@
         type="button"
         class="mk-btn mk-btn--primary"
         @click="openDerive"
-      >创建虚拟学习者</button>
+      >派生学习者</button>
     </div>
 
     <!-- 平台生产：建卡入库 + 备好第一个故事，完成后回刷本页（本页是建号的唯一入卡口） -->
@@ -273,7 +354,6 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { Plus } from 'lucide-vue-next'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
-import MkKpi from '@/components/mk/MkKpi.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkSelect from '@/components/mk/MkSelect.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
@@ -340,6 +420,11 @@ const indexError = ref('')
 const keyword = ref('')
 /** 档位筛选（空串 = 全部）：选项从墙上真实存在的标签里算，不维护固定词表 */
 const tier = ref('')
+/** 来源分段（2026-12-03）：'' = 全部；derived = 只看已派生过实例的卡。 */
+type SourceTab = '' | 'preset' | 'synthetic' | 'custom' | 'derived'
+const tab = ref<SourceTab>('')
+/** 视图：卡片墙认人、紧凑表格定位（100+ 张合成卡筛选时表格效率高一个量级）。 */
+const view = ref<'cards' | 'table'>('cards')
 const tierOptions = computed(() => {
   const tiers = [...new Set(cards.value.map((c) => cardTier(c.tags || [])).filter(Boolean))].sort(compareTier)
   return [{ value: '', label: '全部档位' }, ...tiers.map((t) => ({ value: t, label: tierLabel(t) }))]
@@ -352,10 +437,32 @@ const tierOptions = computed(() => {
    旧服务端没有 isInstance 字段时才退回只看 derivedFrom。 */
 const isInstanceCard = (c: CardWallEntry) => c.isInstance ?? !!c.derivedFrom
 const wallCards = computed(() => cards.value.filter((c) => !isInstanceCard(c)))
+
+/** 来源归类（与卡脚徽章同一口径）：预置 / 合成 / 其余一律算自建（含 web 采集与后台创建）。 */
+function cardCategory(c: Pick<CardWallEntry, 'preset' | 'sourceKind'>): 'preset' | 'synthetic' | 'custom' {
+  if (c.preset) return 'preset'
+  if (c.sourceKind === 'synthetic') return 'synthetic'
+  return 'custom'
+}
+/** 分段读数取卡墙底册（不随关键词变化）：它回答「库里有什么」，不是「这次搜到几张」。 */
+const sourceTabs = computed(() => {
+  const base = wallCards.value
+  const count = (fn: (c: CardWallEntry) => boolean) => base.filter(fn).length
+  return [
+    { key: '' as SourceTab, label: '全部', count: base.length },
+    { key: 'preset' as SourceTab, label: '预置', count: count((c) => cardCategory(c) === 'preset') },
+    { key: 'synthetic' as SourceTab, label: '合成', count: count((c) => cardCategory(c) === 'synthetic') },
+    { key: 'custom' as SourceTab, label: '自建', count: count((c) => cardCategory(c) === 'custom') },
+    { key: 'derived' as SourceTab, label: '已派生', count: count((c) => (c.derivedCount || 0) > 0) },
+  ]
+})
 const filtered = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
   return cards.value.filter((c) => {
     if (isInstanceCard(c)) return false
+    if (tab.value === 'derived') {
+      if (!(c.derivedCount || 0)) return false
+    } else if (tab.value && cardCategory(c) !== tab.value) return false
     if (tier.value && cardTier(c.tags || []) !== tier.value) return false
     if (!kw) return true
     // 搜索只认卡面能看见的标签（场景 / 目标的中文名 + 自定义卡的原样标签）；
@@ -381,7 +488,7 @@ const pagedCards = computed(() => {
 /* 筛选一变：回第 1 页 + 清空选中（与 VirtualLearners 同一规则——批量条不得继续按
    视口外/筛掉的旧集合执行派生）；数据刷新：回第 1 页 + 按存活 id 收敛选中，
    已删的卡不会留在批量集合里让派生对话框显示 0 张。 */
-watch([keyword, tier], () => {
+watch([keyword, tier, tab], () => {
   page.value = 1
   if (selected.value.length) clearPick()
 })
@@ -507,18 +614,8 @@ const presetActionable = computed(() => {
   if (!s) return true
   return s.missing > 0 || s.upgradable > 0 || s.rolledBack > 0
 })
-/** 身份卡构成：两个数并排；定义回退是人工要看的异常档，用琥珀脚注
- *  2026-11-11 困惑测试 #49：后端 `custom` 的口径是「一切非预置卡」（含合成的导入评测语料），
- *  而卡面来源徽章另有「合成 / web / 自建」之分——读数写「自建」会与徽章互相打架。改为「非预置」。 */
-const compositionHint = computed(() => {
-  const s = summary.value
-  if (!s) return ''
-  const parts = [`预置 ${s.builtin}`, `非预置 ${s.custom}`]
-  const rolledBack = presetSummary.value?.rolledBack ?? 0
-  if (rolledBack) parts.push(`定义回退 ${rolledBack}`)
-  return parts.join(' · ')
-})
-const presetHintTone = computed<'warn' | ''>(() => ((presetSummary.value?.rolledBack ?? 0) > 0 ? 'warn' : ''))
+/* 身份卡构成读数改由工具栏分段承担（2026-12-03）：KPI 卡删除后，
+   预置 / 非预置的拆分仍在分段计数里，不再需要卡内说明行。 */
 
 async function loadPresetOverview() {
   try {
@@ -600,10 +697,18 @@ function sourceText(c: Pick<CardWallEntry, 'preset' | 'sourceKind'>): string {
   if (c.sourceKind === 'synthetic') return '合成'
   return '自建'
 }
-function sourceBadge(c: Pick<CardWallEntry, 'preset' | 'sourceKind'>): string {
-  if (c.preset) return 'mk-badge--info'
-  if (c.sourceKind === 'web') return 'mk-badge--ok'
-  return 'mk-badge--muted'
+/** 来源软胶囊（2026-12-03 Quiet UI）：预置 / 合成 / 自建共用低饱和 12% 底，
+ *  不再用 --info/--ok 这类高对比语义色块把 30 张卡同时点亮。 */
+function sourceChip(c: Pick<CardWallEntry, 'preset' | 'sourceKind'>): string {
+  const category = cardCategory(c)
+  if (category === 'preset') return 'vlc-chip--preset'
+  if (category === 'synthetic') return 'vlc-chip--synthetic'
+  return 'vlc-chip--custom'
+}
+/** 表格视图的档位列：没有档位码时显示 — */
+function tierText(c: CardWallEntry): string {
+  const t = cardTier(c.tags || [])
+  return t ? tierLabel(t) : ''
 }
 function sourceTitle(c: Pick<CardWallEntry, 'preset' | 'sourceKind'>): string {
   if (c.preset) return '来源：平台预置'
@@ -821,23 +926,67 @@ watch(liveRefreshSeq, () => {
   accent-color: var(--mk-blue, #2f6ae0);
   cursor: pointer;
 }
-/* ===== 卡墙（2026-10-05 卡库改版）：自适应卡网格，260px 起步、窄档降列 ===== */
-/* 顶部两枚读数（2026-11-07 用户「两个大白框占了近 100px」）：
-   只压内边距与数字字号，不套 MkKpi 的 compact——那一档会把「预置 1 / 自建 1」
-   的构成拆分一起藏掉，而这两枚拆分正是这排卡里唯一读得比 200 更细的信息。 */
-.vlc-summary :deep(.mk-kpi) { padding: 8px 14px; }
-.vlc-summary :deep(.mk-kpi__num) { font-size: 20px; line-height: 1.25; }
+/* ===== 卡墙（2026-10-05 卡库改版；2026-12-03 四列收敛）：自适应卡网格 ===== */
+/* 工具栏分段：读数本身就是筛选入口（取代顶部两张 KPI 卡，2026-12-03 用户走查）。 */
+.vlc-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 0 16px 12px;
+}
+.vlc-tab__n {
+  margin-left: 6px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  color: var(--mk-faint);
+}
+.mk-seg__item--active .vlc-tab__n { color: var(--mk-blue-text); }
+.vlc-viewseg .mk-seg__item { padding: 4px 10px; font-size: var(--mk-fs-micro); }
 
 .vlc-wall {
   display: grid;
-  /* 260 → 320（2026-11-07 用户「6 列把卡挤成 230px，标题只剩两行半」）：
-     按 admin 实际内容宽算（侧栏 240 + 4K zoom 1.15），
-     1920 落地 4 列（每卡≈361px）、2560 落地 5 列（≈381px），
-     正好落在用户要的 4~5 列；280/300 在 2560 仍是 6 列，等于没改。 */
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  /* 2026-12-03：宽屏锁 4 列。此前 minmax(320px) 在 1920 落到 4–5 列、2560 落到 5–6 列，
+     `PID 控制参数整定与积分饱和` 这类标题被截成碎片。4 列下每卡≈390–430px，标题能完整读。 */
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: 16px;
 }
+@media (min-width: 680px) {
+  .vlc-wall { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1180px) {
+  .vlc-wall { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (min-width: 1500px) {
+  .vlc-wall { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* 表格视图：紧凑行（46px），百卡定位优先于呼吸感；仍走 .mk-table 的列宽/对齐原语 */
+.vlc-table { --mk-list-row-h: 46px; }
+.vlc-table .mk-table { min-width: 980px; }
+.vlc-row-name {
+  display: block;
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--mk-ink);
+}
+.vlc-row-goal {
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mk-muted);
+}
+.vlc-c-check { width: 40px; }
+.vlc-c-check input { width: 15px; height: 15px; accent-color: var(--mk-blue, #2f6ae0); cursor: pointer; }
+.vlc-c-source { width: 92px; }
+.vlc-c-tier { width: 150px; }
+.vlc-c-num { width: 72px; }
+.vlc-c-act { width: 150px; text-align: right; }
 /* 卡面 = 纵向 flex + 底部操作钉底（2026-10-27 用户「高度不一样，信息密度也不高」）：
    同一行的卡被网格拉到等高，但内容按顶部堆叠时，少一行标签的卡按钮会浮在中间、
    多一行的卡按钮落在底部——一排卡里「创建学习者」高低错落，扫视时读不成一条线。
@@ -992,20 +1141,52 @@ watch(liveRefreshSeq, () => {
 .vlc-card__count,
 .vlc-card__level { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .vlc-card__count + .vlc-card__level::before { content: '·'; margin-right: 4px; }
-/* 卡面主操作（2026-11-07）：默认浅蓝底蓝字，只有本卡被悬停 / 聚焦时才转实心主色——
-   整面墙 18 张卡同时亮着实心主色按钮，读起来像 18 个同等优先级的主动作。 */
-.vlc-card__derive {
+/* 来源 / 标签 / 派生读数统一为低饱和软胶囊（2026-12-03 Quiet UI）：
+   预置不再用高对比 info 蓝块，合成/自建/已派生都压到 6–12% 底色——
+   满屏几十张卡同时亮着实心蓝，会把页头「导入卡」这个唯一主操作压没。
+   选择器带 scoped 属性（0,2,0），稳压 .mk-badge--info 等同级原语。 */
+.vlc-chip {
+  background: color-mix(in srgb, var(--mk-ink) 6%, transparent);
+  border-color: transparent;
+  color: var(--mk-muted);
+  font-weight: 500;
+}
+.vlc-chip--preset {
+  background: color-mix(in srgb, var(--mk-blue) 12%, transparent);
+  color: var(--mk-blue-text);
+}
+.vlc-chip--synthetic { background: color-mix(in srgb, var(--mk-ink) 8%, transparent); }
+.vlc-chip--custom { background: color-mix(in srgb, var(--mk-violet-fill) 10%, transparent); color: var(--mk-muted); }
+.vlc-chip--derived {
+  background: color-mix(in srgb, var(--mk-green) 12%, transparent);
+  color: var(--mk-green);
+}
+/* 卡面唯一动作（2026-12-03 Quiet UI）：默认细线描边 + 低对比文字；
+   悬停/聚焦本卡才转主色描边与 6% 淡蓝底，不再满墙实心蓝按钮。 */
+.vlc-derive-btn {
   flex: none;
-  border: 1px solid transparent;
+  border-color: var(--mk-line);
+  background: transparent;
+  color: var(--mk-muted);
+  font-weight: 600;
+}
+.vlc-derive-btn:hover,
+.vlc-card:hover .vlc-derive-btn,
+.vlc-card:focus-within .vlc-derive-btn {
+  border-color: color-mix(in srgb, var(--mk-blue) 44%, var(--mk-line));
   background: var(--mk-blue-bg);
   color: var(--mk-blue-text);
-  transition: background 0.12s ease, color 0.12s ease;
 }
-.vlc-card:hover .vlc-card__derive,
-.vlc-card:focus-within .vlc-card__derive {
-  background: var(--mk-blue-fill, #2f6ae0);
-  color: var(--mk-on-fill);
+/* 勾选框默认隐形（2026-12-03）：110 张卡常驻空方框像一层噪声；
+   悬停 / 键盘聚焦 / 已选中时显形，保留 24px 命中面积与可访问名。 */
+.vlc-card__pick {
+  opacity: 0;
+  transition: opacity 0.12s ease;
 }
+.vlc-card:hover .vlc-card__pick,
+.vlc-card:focus-within .vlc-card__pick,
+.vlc-card--picked .vlc-card__pick { opacity: 1; }
+.vlc-card__pick:focus-within { opacity: 1; }
 /* 创建结果条：卡墙顶部常驻，一句结果 + 一个出口 */
 .vlc-created {
   display: flex;
