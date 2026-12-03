@@ -980,7 +980,7 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
 /* 虚拟学习者标记：slate 灰 + 虚线边框（与测试 amber 区分） */
 .mk-badge--virtual { background: var(--mk-badge-virtual-bg); color: var(--mk-badge-virtual-fg); border: 1px dashed var(--mk-badge-virtual-line); }
 /* 管理员自身标记：蓝色实心 */
-.mk-badge--self { background: var(--mk-blue-bg-strong); color: var(--mk-accent-deep, #1f57cc); }
+.mk-badge--self { background: var(--mk-blue-bg-strong); color: var(--mk-pill-count-active-fg, #1f57cc); }
 /* 已删除标记：灰色 */
 .mk-badge--deleted { background: var(--mk-badge-deleted-bg); color: var(--mk-badge-deleted-fg); }
 /* 默认 / 当前生效项（2026-11-09 设计语言收敛）：全站唯一一枚「这一个是默认」的实心主色徽章。

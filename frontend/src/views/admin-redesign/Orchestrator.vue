@@ -1228,7 +1228,7 @@ function stageTabTitle(s: Stage): string {
 .orch-legend-chip--code,
 .orch-layer-pill--code { border-color: var(--mk-teal); color: var(--mk-teal); }
 .orch-legend-chip--decision,
-.orch-layer-pill--decision { border-style: dashed; border-color: var(--mk-violet-fill); color: var(--mk-violet-fill); }
+.orch-layer-pill--decision { border-style: dashed; border-color: var(--mk-purple); color: var(--mk-purple); }
 .orch-layer-pill--decision.is-active { background: color-mix(in srgb, var(--mk-violet-fill) 10%, transparent); font-weight: 600; }
 .orch-agent__layers { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
 /* 二级页签（阶段内：字段旅程 / 字段路由）：与一级同语言、弱一档（字号更小 + 不占满行宽）。

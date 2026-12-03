@@ -941,7 +941,7 @@ watch(liveRefreshSeq, () => {
   font-weight: 500;
   color: var(--mk-faint);
 }
-.mk-seg__item--active .vlc-tab__n { color: var(--mk-blue-text); }
+.mk-seg__item--active .vlc-tab__n { color: var(--mk-pill-count-active-fg); }
 .vlc-viewseg .mk-seg__item { padding: 4px 10px; font-size: var(--mk-fs-micro); }
 
 .vlc-wall {
