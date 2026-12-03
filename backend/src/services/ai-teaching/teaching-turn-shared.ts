@@ -24,6 +24,7 @@ import type { TeachingScenarioContext, TeachingTemporalGap } from './TeachingCon
 import type { TeachingTurnInput } from '../../skills/teaching-turn';
 import type { AnchorProbePlan } from '../learner/anchor-probe';
 import { buildAnchorPromptTarget, type AnchorPromptTarget } from './anchor-probe-emit';
+import { arbitrateTurnPrecheck } from './teaching-precheck-arbiter';
 import type { TeachingPrecheck, TeachingTurnOutput } from '../../skills/teaching-turn';
 
 function toMessageRole(role: string): 'user' | 'assistant' | 'system' {
@@ -143,8 +144,20 @@ export async function buildTeachingTurnInput(
   // 教学规则据此解除图文互锁、直接在 reply 正文补全 taskMaterial。只在有 taskMaterial
   // 时才有意义；没有材料时不误触发「我也没有」式退回。
   const lastUserMessage = [...session.messages].reverse().find((item) => item.role === 'user')?.content;
-  const materialVisibilityIssue = Boolean(context.taskMaterialPayload)
+  const baseMaterialVisibilityIssue = Boolean(context.taskMaterialPayload)
     && /(看不到|没看到|看不见|没有数|没给.*(表|数据)|表呢|数据呢|图上没有|板上没有|哪来的数)/.test(String(lastUserMessage || ''));
+  const baseEmitCheckpoint = typeof options.emitCheckpoint === 'boolean'
+    ? options.emitCheckpoint
+    : shouldEmitCheckpoint(session, teachingState) || options.forceCheckpoint === true;
+  const { hardGates, primaryDirective } = arbitrateTurnPrecheck({
+    precheck: options.precheck,
+    baseEmitCheckpoint,
+    hasTaskMaterial: Boolean(context.taskMaterialPayload),
+    baseMaterialVisibilityIssue,
+    checkpointVerdict: options.checkpointVerdict,
+    exitTicketVerdict: options.exitTicketVerdict,
+    lessonPhaseDirective: options.lessonPhase?.directive ?? null,
+  });
 
   const scenario: TeachingTurnInput['scenario'] = {
     subject: context.subject,
@@ -155,7 +168,7 @@ export async function buildTeachingTurnInput(
     // 本课材料本体（2026-11-18 materialPayload；2026-11-19 审计补装配）：此前只送给白板设计器，
     // 教师 LLM 拿不到题面/日志/样本，条件规则 `scenario.taskMaterial` 也因此恒被剥离。
     taskMaterial: context.taskMaterialPayload ?? null,
-    ...(materialVisibilityIssue ? { materialVisibilityIssue: true } : {}),
+    ...(hardGates.materialVisibilityIssue ? { materialVisibilityIssue: true } : {}),
     // 课堂契约（2026-11-19）：最低必须完成集 + 当前支线预算/指令。契约稳定，支线逐回合变化。
     lessonContract: context.lessonContract ?? null,
     branchState: context.branchState ?? null,
@@ -235,14 +248,19 @@ export async function buildTeachingTurnInput(
   } = {    mode: session.mode as TeachingMode,
     teachingControlContext: channels['controls.teachingControlContext'] || teachingControlContext,
     // 出题触发由代码给（2026-09-17）：模型只出题与答案键，不再自行决定"什么时候探测"。
-    // 课堂阶段协议激活时（2026-11-26）以阶段机为准：它是唯一权威，常规闸与 forceCheckpoint 都不参与。
-    emitCheckpoint: options.emitCheckpoint !== undefined
-      ? options.emitCheckpoint
-      : shouldEmitCheckpoint(session, teachingState) || options.forceCheckpoint === true,
+    // 课堂阶段协议激活时（2026-11-26）以阶段机为准：它是唯一权威，常规闸与 forceCheckpoint 都不参与；
+    // 若前置仲裁命中 skipAssessmentRequest，代码直接压低 emitCheckpoint=false。
+    emitCheckpoint: hardGates.emitCheckpoint,
   };
   // 前置决策信号：只有真正拿到高置信度结果才注入；缺省不出现该键，条件规则自然不成立。
   if (options.precheck) {
     controls.precheck = options.precheck;
+  }
+  if (hardGates.lockMasteryPromotion) {
+    controls.lockMasteryPromotion = true;
+  }
+  if (primaryDirective) {
+    controls.turnDirective = primaryDirective;
   }
   // 独立锚题探针（Q13/B4）：仅当本轮由代码选定目标时注入——提示词据此把本次检查点改成
   // 对该概念的独立复测（见 prompts/core/teaching-turn.yaml 的锚题约束）。目标为 null 时不注入任何字段。

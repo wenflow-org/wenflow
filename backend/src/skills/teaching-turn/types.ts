@@ -345,6 +345,13 @@ export interface TeachingTurnInput {
      * 学生诉求仍以课堂实况与 LLM analysis 为准。
      */
     precheck?: TeachingPrecheck | null;
+    /** 代码仲裁锁：仅口头掌握宣称（masteryClaim=true）时置 true，禁止本轮晋升 mastered */
+    lockMasteryPromotion?: boolean;
+    /** 代码仲裁后的唯一本轮对话姿态主指令（优先级高于普通平级规则） */
+    turnDirective?: {
+      source: 'verdict' | 'emotionalDistress' | 'answerSeeking' | 'perfunctory' | 'lessonPhase';
+      directive: string;
+    } | null;
     /**
      * 出题触发（2026-09-17）：**由代码给出**——true 时本轮必须产出 `control.checkpoint`（含答案键），
      * false/缺失时不得产出。理由：此前完全由模型自决，实测最近 60 个会话零检查点 ⇒ 独立传感器没有样本。

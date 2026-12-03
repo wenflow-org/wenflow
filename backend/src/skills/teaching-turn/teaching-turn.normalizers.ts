@@ -4,6 +4,7 @@ import { getFallbackStrategies, normalizeStrategy } from '../../skills/teaching-
 import { findArithmeticMismatches, type ArithmeticMismatch } from '../../services/ai-teaching/teaching-arithmetic-guard';
 import { normalizeForKeywordMatch, resolveUnderstandingReading } from '../../services/ai-teaching/checkpoint-shared';
 import { selfAssessmentSignalField } from '../../services/ai-teaching/self-assessment-signal';
+import { enforceMasteryPromotionLock } from '../../services/ai-teaching/teaching-precheck-arbiter';
 import { LOAD_BAND_INDEX, isLoadBand, resolveLoadBand } from '../../services/learning/load-band';
 import { recordDegradation } from '../degradation-telemetry';
 import { normalizeDiagram, normalizeFigureOrLog, normalizeSupplement, normalizeVisual, normalizeVisualIntent } from './figure-normalizer';
@@ -133,6 +134,13 @@ export function normalizeOutput(parsed: Record<string, any>, input: TeachingTurn
       downgradedKnowledgePoints: downgraded,
     });
   }
+
+  // 口头宣称掌握硬锁：当 controls.lockMasteryPromotion=true 时，代码直接锁死新增 mastered 晋升
+  normalizedKnowledgePoints = enforceMasteryPromotionLock(
+    input.knowledge?.points ?? [],
+    normalizedKnowledgePoints,
+    input.controls?.lockMasteryPromotion === true,
+  );
 
   const normalizedCurrentPoint = typeof knowledge.currentPoint === 'string' && knowledge.currentPoint.trim()
     ? knowledge.currentPoint.trim()

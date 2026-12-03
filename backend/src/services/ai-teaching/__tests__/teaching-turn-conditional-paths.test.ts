@@ -196,12 +196,24 @@ describe('条件条款路径 ↔ 真实装配对账（teaching-turn.yaml 的 〔
   it('真实装配的满载回合：yaml 里每个正向条件都成立（路径写错 / 字段改名会在这里现形）', async () => {
     const input = attachEngineKeys(await buildTeachingTurnInput(SESSION_RICH, CONTEXT_RICH, OPTIONS_RICH as never));
 
+    // skipAssessmentRequest=true 会经代码硬闸把 emitCheckpoint 压为 false（两者互斥），
+    // 故满载回合中 `controls.emitCheckpoint === true` 为 false；下方另补一条未请求跳过时的正例。
     expect(
       WHENS.map((when) => ({ when, met: isConditionMet(when, input) })),
     ).toEqual(
-      // 满载回合带着 lessonPhase：!lessonPhase 不成立、lessonPhase 成立，其余正向条件全部成立
-      WHENS.map((when) => ({ when, met: !when.startsWith('!') })),
+      WHENS.map((when) => ({
+        when,
+        met: !when.startsWith('!') && when !== 'controls.emitCheckpoint === true',
+      })),
     );
+
+    const emitInput = attachEngineKeys(
+      await buildTeachingTurnInput(SESSION_RICH, CONTEXT_RICH, {
+        ...OPTIONS_RICH,
+        precheck: { ...OPTIONS_RICH.precheck, skipAssessmentRequest: false },
+      } as never),
+    );
+    expect(isConditionMet('controls.emitCheckpoint === true', emitInput)).toBe(true);
   });
 
   it('真实装配的空载回合：正向条件全部不成立，只剩「自由流模式」与「任务上下文恒在」两类', async () => {
