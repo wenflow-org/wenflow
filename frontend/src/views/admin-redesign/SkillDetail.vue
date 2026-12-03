@@ -54,6 +54,7 @@
           <TrialTab
             :skill-id="skillId"
             :refresh-tick="refreshTick"
+            :seed="trialSeed"
             @dirty="(d) => onTabDirty('trial', d)"
           />
         </div>
@@ -144,8 +145,19 @@
                 <span class="skd-call__tokens">Token</span>
                 <span class="skd-call__time">时间</span>
                 <span class="skd-call__ms">耗时</span>
+                <span class="skd-call__act">操作</span>
               </div>
-              <button v-for="s in recent" :key="s.id" type="button" class="skd-call" :title="recentRowTitle(s)" @click="openRecent(s)">
+              <div
+                v-for="s in recent"
+                :key="s.id"
+                class="skd-call"
+                role="button"
+                tabindex="0"
+                :title="recentRowTitle(s)"
+                @click="openRecent(s)"
+                @keydown.enter.prevent="openRecent(s)"
+                @keydown.space.prevent="openRecent(s)"
+              >
                 <span class="skd-dot" :class="`is-${s.status}`" role="img" :aria-label="statusDotLabel(s.status)" :title="statusDotLabel(s.status)"></span>
                 <span class="skd-call__title">{{ recentRowText(s) }}</span>
                 <!-- 2026-12-02 用户：来源 / 会话 / 模型 / token 拆成独立列横向摊开。
@@ -160,7 +172,15 @@
                 <span v-if="s.ts" class="mono skd-call__time" :title="absDateTime(s.ts)">{{ callTimeLabel(s.ts) }}</span>
                 <span v-else class="skd-call__time mk-na">—</span>
                 <span class="mono skd-call__ms">{{ fmtMs(s.durationMs) }}</span>
-              </button>
+                <span class="skd-call__act">
+                  <button
+                    type="button"
+                    class="mk-link"
+                    title="把这次真实调用的入参带进「在线试跑」，复现超时 / 失败"
+                    @click.stop="trialFromRecent(s)"
+                  >载入试跑</button>
+                </span>
+              </div>
               <MkLoading v-if="!recent.length && recentServer === null && !recentServerError" inline text="最近调用加载中…" />
               <div v-if="!recent.length && recentServerError" class="mk-empty--line" role="alert">
                 最近调用查询失败，可能不是「没有调用」。
@@ -1115,6 +1135,25 @@ async function loadRecentDetail(span: TraceSpan) {
     if (recentDetailLoading.value === span.id) recentDetailLoading.value = ''
   }
 }
+/** 「载入试跑」：取该调用的完整入参，切到试跑页并预填（2026-12-03 调参闭环） */
+const trialSeed = ref<{ input: string; token: number } | null>(null)
+async function trialFromRecent(span: TraceSpan) {
+  try {
+    const detail = recentDetail.value[span.id] || (await fetchLogDetail(span.id))
+    if (!recentDetail.value[span.id]) setRecentDetail(span.id, detail)
+    const raw = detail?.input
+    if (!raw) {
+      toast.info('这次调用没有记录入参，无法载入试跑')
+      return
+    }
+    let text = raw
+    try { text = JSON.stringify(JSON.parse(raw), null, 2) } catch { /* 非 JSON 原样带入 */ }
+    trialSeed.value = { input: text, token: Date.now() }
+    tab.value = 'trial'
+  } catch {
+    toast.error('载入试跑失败：无法读取这次调用的入参')
+  }
+}
 function openRecent(span: TraceSpan) {
   recentDrawer.value = span
   void loadRecentDetail(span)
@@ -1291,7 +1330,7 @@ useEscape(
   display: grid;
   grid-template-columns:
     8px minmax(0, 1.2fr) minmax(72px, 0.35fr) minmax(110px, 0.45fr)
-    minmax(110px, 0.7fr) minmax(80px, 0.35fr) auto 56px;
+    minmax(110px, 0.7fr) minmax(80px, 0.35fr) auto 56px auto;
   gap: 10px 14px;
   align-items: center;
   padding: 8px 4px;
@@ -1328,10 +1367,12 @@ useEscape(
 .skd-call__tokens { color: var(--mk-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .skd-call__time { color: var(--mk-faint); font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .skd-call__ms { color: var(--mk-muted); font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; text-align: right; }
+.skd-call__act { text-align: right; white-space: nowrap; }
+.skd-call__act .mk-link { font-size: var(--mk-fs-micro); }
 /* 窄屏：会话 / token 先让位，标题与模型、时间保留 */
 @media (max-width: 1180px) {
   .skd-call {
-    grid-template-columns: 8px minmax(0, 1fr) 72px minmax(100px, 0.6fr) auto 56px;
+    grid-template-columns: 8px minmax(0, 1fr) 72px minmax(100px, 0.6fr) auto 56px auto;
   }
   .skd-call__session,
   .skd-call__tokens { display: none; }

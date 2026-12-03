@@ -729,8 +729,9 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
     const w = mountDetail()
     await settle()
 
-    const row = w.find('button.skd-call')
+    const row = w.find('.skd-call[role="button"]')
     expect(row.exists()).toBe(true)
+    expect(row.find('.skd-call__act').text()).toContain('载入试跑')
     expect(row.find('.skd-call__src').text()).toBe('用户端')
     expect(row.find('.skd-call__session').text()).toBe('会话 se:2026_…')
     expect(row.find('.skd-call__model').text()).toBe('deepseek-v4.1-flash')

@@ -6,6 +6,7 @@
 
 import { Router, Request, Response } from 'express';
 import { getGateway } from '../../gateway';
+import { getRequestContext, runWithContext } from '../../gateway/api-gateway/context';
 import { APIRouter } from '../../gateway/api-gateway/router';
 import { resolveChatCompletionsUrl } from '../../gateway/api-gateway/chat-protocol-adapter';
 import { AgentConfigService } from '../../services/agentConfig.service';
@@ -302,6 +303,84 @@ router.post('/:name/test', async (req: Request, res: Response) => {
       error: message,
       stack: process.env.NODE_ENV === 'development' ? (error instanceof Error ? error.stack : undefined) : undefined
     });
+  }
+});
+
+/**
+ * POST /:name/trial — 在线试跑的「临时参数覆盖」通道（2026-12-03）
+ *
+ * 与 /test 的区别只在请求信封：`{ input, overrides }`。overrides 通过请求级
+ * `promptRuntimeOverride` 注入本次执行（AsyncLocalStorage），只影响这一跑，
+ * 不读写 skill_model_configs，也不改任何线上配置。
+ * 支持 model / temperature / maxTokens；未给的字段继续继承线上生效值。
+ */
+router.post('/:name/trial', async (req: Request, res: Response) => {
+  try {
+    const { name } = req.params;
+    const body = (req.body || {}) as { input?: unknown; overrides?: Record<string, unknown> };
+    const input = body.input ?? {};
+    const raw = body.overrides || {};
+
+    const override: {
+      modelOverride?: string;
+      temperatureOverride?: number;
+      maxTokensOverride?: number;
+    } = {};
+    if (typeof raw.model === 'string' && raw.model.trim()) override.modelOverride = raw.model.trim().slice(0, 200);
+    if (typeof raw.temperature === 'number' && Number.isFinite(raw.temperature) && raw.temperature >= 0 && raw.temperature <= 2) {
+      override.temperatureOverride = raw.temperature;
+    }
+    if (typeof raw.maxTokens === 'number' && Number.isFinite(raw.maxTokens) && raw.maxTokens >= 256 && raw.maxTokens <= 131072) {
+      override.maxTokensOverride = Math.trunc(raw.maxTokens);
+    }
+
+    const gateway = getGateway();
+    const skill = gateway.getSkill(name);
+    if (!skill) {
+      return res.status(404).json({ success: false, error: 'Skill not found' });
+    }
+
+    const startTime = Date.now();
+    const run = () => gateway.executeSkill(name, input);
+    const result = Object.keys(override).length
+      ? await runWithContext(
+          {
+            ...getRequestContext(),
+            promptRuntimeOverride: {
+              ...(getRequestContext().promptRuntimeOverride || {}),
+              ...override
+            }
+          },
+          run
+        )
+      : await run();
+    const duration = Date.now() - startTime;
+
+    res.json({
+      success: true,
+      data: {
+        output: result.output,
+        success: result.success,
+        duration,
+        cached: result.cached,
+        appliedOverrides: override
+      }
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    const looksLikeInputShapeError =
+      error instanceof TypeError
+      || /cannot read propert|is not a function|of undefined|of null/i.test(message);
+    if (looksLikeInputShapeError) {
+      return res.status(422).json({
+        success: false,
+        error: {
+          message: `输入可能缺少该 Skill 运行所需字段（如 skill:/sandbox: 注入字段）。请对照「协议」页的输入声明补全后重试。原始错误：${message}`,
+          code: 'SKILL_TRIAL_INPUT_SHAPE'
+        }
+      });
+    }
+    res.status(500).json({ success: false, error: message });
   }
 });
 

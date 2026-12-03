@@ -119,7 +119,7 @@ describe('表格方言回归门禁', () => {
      字段路由从「每字段三行」的列表收回紧凑表；组内分页同时下线。 */
   it('字段路由使用紧凑表行，不再回退三行列表', () => {
     const src = stripComments(readFileSync(join(dir, 'FieldRoutingTable.vue'), 'utf8'))
-    expect(src).toMatch(/<table[^>]*class="mk-table mk-table--dense mk-table--nowrap frt__table"/)
+    expect(src).toMatch(/<table[^>]*class="mk-table mk-table--dense mk-table--nowrap mk-table--click frt__table"/)
     expect(src).not.toMatch(/<ul class="frt__list"/)
     expect(src).not.toContain('AGENT_PAGE_SIZE')
   })

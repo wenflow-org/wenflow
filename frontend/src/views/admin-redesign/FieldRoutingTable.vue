@@ -66,7 +66,7 @@
           <div v-if="filteredOf(agent.agentId).length" class="frt__scroll">
             <!-- 2026-12-01 用户「去掉组内单条分页，改成紧凑表行」：字段路由是扫读表，
                  不再一行占三行高度；字段 / 角色 / 类型 / 流向 / 说明 单行横向排开，组内全量展示。 -->
-            <table class="mk-table mk-table--dense mk-table--nowrap frt__table">
+            <table class="mk-table mk-table--dense mk-table--nowrap mk-table--click frt__table">
               <thead>
                 <tr>
                   <th scope="col">字段</th>
@@ -77,7 +77,16 @@
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="row in filteredOf(agent.agentId)" :key="row.id">
+                <tr
+                  v-for="row in filteredOf(agent.agentId)"
+                  :key="row.id"
+                  class="frt__row"
+                  tabindex="0"
+                  :title="`查看 ${row.fieldId} 的跨阶段血缘`"
+                  @click="emit('inspect', row.fieldId)"
+                  @keydown.enter.prevent="emit('inspect', row.fieldId)"
+                  @keydown.space.prevent="emit('inspect', row.fieldId)"
+                >
                   <td class="frt__fieldcell">
                     <span class="mono frt__field" :title="fieldTitle(row)">{{ row.fieldId }}</span>
                   </td>
@@ -223,6 +232,8 @@ interface RoleMeta { id: string; label: string; hint: string }
 hljs.registerLanguage('yaml', yaml);
 
 const props = defineProps<{ stage: string }>();
+/** 行点击 → 宿主打开字段追踪抽屉（2026-12-03：字段路由升为默认视图后，查字段只需 1 次点击） */
+const emit = defineEmits<{ (e: 'inspect', fieldId: string): void }>();
 
 const roleMeta = ref<RoleMeta[]>([]);
 

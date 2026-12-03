@@ -30,7 +30,8 @@
             </ul>
           </div>
 
-          <div class="orch-layer-group">
+          <!-- 2026-12-03 用户走查：数量为 0 的层直接不占位（原先空模块各占半块面板） -->
+          <div v-if="codeGates.length" class="orch-layer-group">
             <div class="orch-layer-group__head">
               <span class="orch-layer-badge orch-layer-badge--code">代码硬闸</span>
               <span class="orch-layer-group__count">{{ codeGates.length }} 项</span>
@@ -47,7 +48,7 @@
             </ul>
           </div>
 
-          <div class="orch-layer-group">
+          <div v-if="decisionGates.length" class="orch-layer-group">
             <div class="orch-layer-group__head">
               <span class="orch-layer-badge orch-layer-badge--decision">可选决策门</span>
               <span class="orch-layer-group__count">{{ decisionGates.length }} 项</span>
@@ -183,6 +184,12 @@
 
         <footer class="orch-drawer__actions">
           <button
+            type="button"
+            class="mk-btn mk-btn--primary mk-btn--sm"
+            title="复制文件、字段声明与路由行，直接交给 AI 修改编排文件"
+            @click="emit('copy-locator')"
+          >复制字段定位（供 AI 修改）</button>
+          <button
             v-for="s in blastRadius.stages"
             :key="s.stageId"
             type="button"
@@ -236,6 +243,7 @@ const emit = defineEmits<{
   'open-routing': [stageId: string]
   'open-file': [stageId: string]
   'select-field': [fieldId: string]
+  'copy-locator': []
 }>()
 
 const eyebrowText = computed(() => {
@@ -333,8 +341,8 @@ function orphanLabel(kind: OrphanKind): string {
   border: 1px solid var(--mk-line);
 }
 .orch-layer-badge--llm { border-color: var(--mk-blue); color: var(--mk-blue-text); }
-.orch-layer-badge--code { border-color: #0d9488; color: #0f766e; }
-.orch-layer-badge--decision { border-style: dashed; border-color: #7c3aed; color: #6d28d9; }
+.orch-layer-badge--code { border-color: var(--mk-teal); color: var(--mk-teal); }
+.orch-layer-badge--decision { border-style: dashed; border-color: var(--mk-violet-fill); color: var(--mk-violet-fill); }
 .orch-drawer__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .orch-drawer__item {
   display: grid;
@@ -347,20 +355,20 @@ function orphanLabel(kind: OrphanKind): string {
 .orch-drawer__item--clickable { cursor: pointer; }
 .orch-drawer__item--clickable:hover { outline: 1px solid var(--mk-blue); }
 .orch-drawer__item-sub { color: var(--mk-muted); line-height: 1.4; }
-.orch-drawer__telemetry { color: var(--mk-faint); font-size: 11px; }
+.orch-drawer__telemetry { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 .orch-drawer__empty { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .orch-drawer__gate-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .orch-gate-status {
-  font-size: 11px;
+  font-size: var(--mk-fs-micro);
   padding: 1px 6px;
   border-radius: 999px;
   border: 1px solid var(--mk-line);
   white-space: nowrap;
 }
-.orch-gate-status--active { color: #15803d; border-color: color-mix(in srgb, #16a34a 45%, var(--mk-line)); }
+.orch-gate-status--active { color: var(--mk-green); border-color: color-mix(in srgb, var(--mk-green) 45%, var(--mk-line)); }
 .orch-gate-status--idle { color: var(--mk-muted); }
-.orch-gate-status--not-configured { color: #b45309; border-color: color-mix(in srgb, #d97706 45%, var(--mk-line)); }
-.orch-gate-status--disabled { color: #b91c1c; border-color: color-mix(in srgb, #dc2626 45%, var(--mk-line)); }
+.orch-gate-status--not-configured { color: var(--mk-amber); border-color: color-mix(in srgb, var(--mk-amber) 45%, var(--mk-line)); }
+.orch-gate-status--disabled { color: var(--mk-red); border-color: color-mix(in srgb, var(--mk-red) 45%, var(--mk-line)); }
 .orch-drawer__chips,
 .orch-drawer__badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .orch-drawer-chip {

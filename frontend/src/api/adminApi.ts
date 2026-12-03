@@ -1364,6 +1364,14 @@ export const adminSkillsApi = {
     return adminAxios.post(`/admin/skills/${encodeURIComponent(skillId)}/test`, input);
   },
 
+  /** 试跑（带临时参数覆盖）：overrides 只作用于本次执行，不写线上配置（2026-12-03） */
+  trialSkill: async (
+    skillId: string,
+    body: { input: unknown; overrides?: { model?: string; temperature?: number; maxTokens?: number } }
+  ) => {
+    return adminAxios.post(`/admin/skills/${encodeURIComponent(skillId)}/trial`, body);
+  },
+
   /** 试跑页「填入示例输入」：取该 Skill 最近一次成功真实调用的载荷（无则 data=null，前端用契约骨架兜底） */
   getSampleInput: async (skillId: string) => {
     return adminAxios.get(`/admin/skills/${encodeURIComponent(skillId)}/sample-input`);

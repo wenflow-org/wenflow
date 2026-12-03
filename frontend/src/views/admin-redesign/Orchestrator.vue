@@ -260,19 +260,6 @@
         </div>
       </div>
 
-      <OrchestratorInspectorDrawer
-        :mode="inspectorMode"
-        :stage="inspectedStage"
-        :stage-flow="inspectedStageFlow"
-        :packet="inspectedPacket"
-        :blast-radius="inspectedBlastRadius"
-        :gate-overview="gateOverview"
-        @close="closeInspector"
-        @open-journey="onDrawerOpenJourney"
-        @open-routing="onDrawerOpenRouting"
-        @open-file="onDrawerOpenFile"
-        @select-field="inspectField"
-      />
       </div>
       </section>
     </div>
@@ -329,9 +316,27 @@
       <div class="mk-card__head">
         <h3 class="mk-card__title">字段路由</h3>
       </div>
-      <FieldRoutingTable ref="routingRef" :stage="active" @changed="onRoutingChanged" />
+      <FieldRoutingTable ref="routingRef" :stage="active" @changed="onRoutingChanged" @inspect="inspectField" />
     </section>
     </div><!-- /orch-stage-view -->
+
+    <!-- 检视抽屉挂在页级：它既要服务总览（阶段/数据包），也要服务字段路由表（行点击），
+         留在总览容器里会被 v-show 一起藏掉（2026-12-03 实测抽屉 0×0）。 -->
+      <OrchestratorInspectorDrawer
+        class="orch-inspector-drawer"
+        :mode="inspectorMode"
+        :stage="inspectedStage"
+        :stage-flow="inspectedStageFlow"
+        :packet="inspectedPacket"
+        :blast-radius="inspectedBlastRadius"
+        :gate-overview="gateOverview"
+        @close="closeInspector"
+        @open-journey="onDrawerOpenJourney"
+        @open-routing="onDrawerOpenRouting"
+        @open-file="onDrawerOpenFile"
+        @select-field="inspectField"
+        @copy-locator="copyFieldLocator"
+      />
 
     <!-- 无阶段数据兜底：id/aria-label 随当前 pane 动态给出，保证各页签的
          aria-controls 在此状态下仍指向真实面板（与上面各页签互斥：stages 为空才渲染）。
@@ -379,6 +384,7 @@ import MockSkeletonTable from './SkeletonTable.vue'
 import { STAGE_LABELS, buildStageFlow, driftFieldIdsOf, groupChips, type DefStepLike, type StageFlow } from './dataFlow'
 import type { StageDetailLike } from './fieldFlowLayout'
 import { onTabRowKeydown } from '@/utils/rovingTablist'
+import { toast } from '@/utils/toast'
 
 /** 页面面板：总览（五阶段全貌，缺省）+ 阶段内两枚子视图（字段旅程 / 字段路由）。
      2026-12-02 用户走查：全局「治理」页签撤除——声明漂移并回健康中心检查项
@@ -392,8 +398,10 @@ import { onTabRowKeydown } from '@/utils/rovingTablist'
 type OrchSubPane = 'journey' | 'routing'
 type OrchPane = 'overview' | OrchSubPane
 const SUB_PANES: Array<{ id: OrchSubPane; label: string }> = [
-  { id: 'journey', label: '字段旅程' },
+  // 2026-12-03 用户走查：字段路由扶正为第一视图（点击行即出字段追踪抽屉）；
+  // 字段旅程降为第二视图，只给 path / teaching 这类多步流转辅助看连线。
   { id: 'routing', label: '字段路由' },
+  { id: 'journey', label: '字段旅程' },
 ]
 const pane = ref<OrchPane>('overview')
 /** 当前 pane 的可读名（无阶段数据兜底面板的 aria-label 用） */
@@ -422,10 +430,15 @@ function onSubTabKeydown(e: KeyboardEvent) {
 function goOverview() {
   pane.value = 'overview'
 }
-/** 阶段页签：切过去并落在该阶段默认视图（字段旅程）。 */
+/** 阶段默认视图（2026-12-03）：单步直出的阶段直接落字段路由表（1 次点击到字段详情）；
+    只有 path / teaching 内部有多步流转，进入时默认看字段旅程连线。 */
+function defaultSubPane(id: string): OrchSubPane {
+  return id === 'path' || id === 'teaching' ? 'journey' : 'routing'
+}
+/** 阶段页签：切过去并落在该阶段默认视图。 */
 function selectStageTab(id: string) {
   active.value = id
-  pane.value = 'journey'
+  pane.value = defaultSubPane(id)
   flowKey.value++
 }
 
@@ -473,6 +486,8 @@ function applyStageQuery() {
   const knownTab = qTab === '' || qTab === 'routing' || qTab === 'journey' || qTab === 'topology' || qTab === 'field-routings'
   if (qTab === 'routing' || qTab === 'field-routings') pane.value = 'routing'
   else if (qTab === 'journey' || qTab === 'topology') pane.value = 'journey'
+  // 只带 ?stage= 的深链：落该阶段的默认视图（单步阶段 = 字段路由，多步 = 旅程）
+  else if (qStage) pane.value = defaultSubPane(active.value)
   else pane.value = 'overview'
   if (!knownTab) {
     const q: Record<string, string> = { ...(route.query as Record<string, string>) }
@@ -741,10 +756,55 @@ function inspectField(fieldId: string) {
   inspectedStageId.value = ''
   inspectedPacket.value = null
   globalFieldQuery.value = ''
-  pane.value = 'overview'
+  /* 2026-12-03：字段路由表行点击不再跳回总览——抽屉叠在当前阶段视图上，
+     关掉抽屉仍停在同一阶段的字段表，查下一条不丢上下文。 */
 }
 function closeInspector() {
   inspectorMode.value = null
+}
+/** 字段定位（复制给 AI）：文件 + 字段声明 + 当前血缘契约，与字段旅程抽屉同一份口径。
+    2026-12-03：字段路由行直达抽屉后，不必再先进画布、展开分组才能拿到这段定位。 */
+function copyFieldLocator() {
+  const br = inspectedBlastRadius.value
+  if (!br) return
+  const stageId = br.stages[0]?.stageId || active.value
+  const text = [
+    `# 文件：prompts/orchestration/${stageId}.yaml`,
+    `# 字段声明：fields[fieldId=${br.fieldId}]`,
+    `# 字段说明：${br.description || '—'}`,
+    `# 数据族：${br.family} · 类型：${br.valueType || '未声明'}`,
+    `# 写入方：${br.writers.map((w) => `${w.stageId}/${w.stepName}`).join('、') || '（无显式写入方）'}`,
+    `# 跨阶段移交：${br.handoffs.map((h) => `${h.fromStage} → ${h.toStage}`).join(', ') || '（仅阶段内）'}`,
+    `# 消费方：${br.readers.map((r) => `${r.stageId}/${r.stepName}`).join('、') || '（无显式消费方）'}`,
+  ].join('\n')
+  const fallback = () => {
+    try {
+      const ta = document.createElement('textarea')
+      ta.value = text
+      ta.setAttribute('readonly', '')
+      ta.style.position = 'fixed'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.select()
+      const ok = document.execCommand('copy')
+      document.body.removeChild(ta)
+      return ok
+    } catch {
+      return false
+    }
+  }
+  void (async () => {
+    let ok = false
+    try {
+      await navigator.clipboard.writeText(text)
+      ok = true
+    } catch {
+      ok = false
+    }
+    if (!ok) ok = fallback()
+    if (ok) toast.success('已复制字段定位（含文件、字段与血缘）')
+    else toast.error('复制失败，请手动选择字段名')
+  })()
 }
 function onDrawerOpenJourney(stageId: string, focusFamily?: string) {
   closeInspector()
@@ -1133,7 +1193,7 @@ function stageTabTitle(s: Stage): string {
   position: absolute; top: 34px; right: 0; left: 0; z-index: 30;
   max-height: 320px; overflow-y: auto;
   border: 1px solid var(--mk-line); border-radius: var(--mk-radius-md);
-  background: var(--mk-surface); box-shadow: var(--mk-shadow-md);
+  background: var(--mk-surface); box-shadow: var(--mk-shadow-pop);
   display: grid;
 }
 .orch-global-search__item {
@@ -1146,20 +1206,30 @@ function stageTabTitle(s: Stage): string {
 .orch-global-search__meta { color: var(--mk-faint); white-space: nowrap; }
 .orch-global-search__empty { padding: 10px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .orch-overview-body { flex: 1 1 auto; min-height: 0; display: flex; }
+/* 页级检视抽屉（2026-12-03）：字段路由行 / 全局检索也能打开它，因此不再作为总览卡内的
+   第三列，而是右侧浮层；高度铺满视口，样式由子组件提供（宽 360 + 左边线）。 */
+.orch-inspector-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: var(--mk-z-drawer, 240);
+  box-shadow: var(--mk-shadow-drawer);
+}
 .orch-layer-legend { display: inline-flex; align-items: center; gap: 6px; margin-right: 4px; }
 .orch-legend-chip,
 .orch-layer-pill {
   display: inline-flex; align-items: center; padding: 1px 6px;
-  font-style: normal; font-size: 11px; border-radius: 999px;
+  font-style: normal; font-size: var(--mk-fs-micro); border-radius: 999px;
   border: 1px solid var(--mk-line); color: var(--mk-muted);
 }
 .orch-legend-chip--llm,
 .orch-layer-pill--llm { border-color: var(--mk-blue); color: var(--mk-blue-text); }
 .orch-legend-chip--code,
-.orch-layer-pill--code { border-color: #0d9488; color: #0f766e; }
+.orch-layer-pill--code { border-color: var(--mk-teal); color: var(--mk-teal); }
 .orch-legend-chip--decision,
-.orch-layer-pill--decision { border-style: dashed; border-color: #7c3aed; color: #6d28d9; }
-.orch-layer-pill--decision.is-active { background: color-mix(in srgb, #7c3aed 10%, transparent); font-weight: 600; }
+.orch-layer-pill--decision { border-style: dashed; border-color: var(--mk-violet-fill); color: var(--mk-violet-fill); }
+.orch-layer-pill--decision.is-active { background: color-mix(in srgb, var(--mk-violet-fill) 10%, transparent); font-weight: 600; }
 .orch-agent__layers { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
 /* 二级页签（阶段内：字段旅程 / 字段路由）：与一级同语言、弱一档（字号更小 + 不占满行宽）。
    右端挂「编排文件」入口（字段路由的唯一声明源）。 */
@@ -1264,7 +1334,7 @@ html[data-theme='dark'] {
   transition: opacity 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .orch-agent:hover { border-color: var(--mk-blue); }
-.orch-agent.is-hot { border-color: var(--mk-blue); box-shadow: var(--mk-shadow-sm); }
+.orch-agent.is-hot { border-color: var(--mk-blue); box-shadow: none; }
 .orch-agent__role { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .orch-agent__id { font-size: var(--mk-fs-body); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .orch-agent__name { font-size: var(--mk-fs-micro); color: var(--mk-muted); }

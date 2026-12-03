@@ -36,6 +36,30 @@
           </template>
         </div>
       </div>
+      <!-- 临时参数覆盖（2026-12-03）：单 Skill 调参闭环——先改这一跑的参数看效果，
+           不必先把线上配置改掉再改回来。空 = 继承线上，填了才随本次请求下发。 -->
+      <div v-if="trialMode === 'manual'" class="sdp-trial__ov">
+        <span class="sdp-trial__ovtitle">临时参数覆盖<em>仅本次试跑</em></span>
+        <span class="sdp-trial__ovbase" :title="`线上生效：${onlineSummary}`">线上：{{ onlineSummary }}</span>
+        <MkModelPicker
+          v-model="ovModel"
+          :options="pickerOptions"
+          allow-inherit
+          inherit-label="继承线上模型"
+          compact
+          class="sdp-trial__ovmodel"
+          aria-label="临时模型"
+        />
+        <label class="sdp-trial__ovfield">
+          温度
+          <input v-model.number="ovTemperature" class="mk-input" type="number" min="0" max="2" step="0.1" placeholder="继承" />
+        </label>
+        <label class="sdp-trial__ovfield">
+          maxTokens
+          <input v-model.number="ovMaxTokens" class="mk-input" type="number" min="256" max="131072" step="256" placeholder="继承" />
+        </label>
+        <button v-if="hasOverride" type="button" class="mk-link" @click="resetOverrides">恢复继承</button>
+      </div>
       <div v-if="trialMode === 'manual'" class="sdp-trial__body sdp-trial__grid">
         <div class="sdp-trial__col">
           <div class="sdp-trial__colhead">
@@ -120,13 +144,20 @@ import hljs from 'highlight.js/lib/core'
 import json from 'highlight.js/lib/languages/json'
 import 'highlight.js/styles/github-dark.css'
 import { adminPromptWorkbenchApi, adminSkillsApi } from '@/api/adminApi'
+import MkModelPicker from '@/components/mk/MkModelPicker.vue'
+import { useModelCatalog } from '@/composables/useModelCatalog'
 import { toast } from '@/utils/toast'
 import { errText, buildTrialInputFromContract, type TrialInputDecl } from './sdp-shared'
 import PersonaTrial from './persona-trial.vue'
 
 hljs.registerLanguage('json', json)
 
-const props = defineProps<{ skillId: string; refreshTick: number }>()
+const props = defineProps<{
+  skillId: string
+  refreshTick: number
+  /** 从「最近调用」载入的真实入参（token 变化即触发，避免同一条重复点击无反应） */
+  seed?: { input: string; token: number } | null
+}>()
 const emit = defineEmits<{ (e: 'dirty', p: { dirty: boolean; label: string }): void }>()
 
 /* 两档试跑：手动给 JSON / 用人设模拟（2026-11-10 从「虚拟学习者」行菜单迁入）。
@@ -223,7 +254,10 @@ async function runTrial() {
   trialRunning.value = true
   trialError.value = ''
   try {
-    const res = await adminSkillsApi.testSkill(id, payload)
+    const overrides = trialOverrides()
+    const res = Object.keys(overrides).length
+      ? await adminSkillsApi.trialSkill(id, { input: payload, overrides })
+      : await adminSkillsApi.testSkill(id, payload)
     if (id !== props.skillId) return
     trialResult.value = res.data?.data ?? res.data ?? null
     // 已运行 → 输入被消费，不算未保存改动（#118）
@@ -235,6 +269,61 @@ async function runTrial() {
   } finally {
     trialRunning.value = false
   }
+}
+
+/* ---------- 临时参数覆盖（2026-12-03）----------
+   默认继承线上生效模型 / 温度 / maxTokens；填了才通过 /trial 的 overrides 注入本次执行，
+   不写 skill_model_configs，跑完即失效。 */
+const { pickerOptions, load: loadModelCatalog } = useModelCatalog()
+const ovModel = ref('')
+const ovTemperature = ref<number | ''>('')
+const ovMaxTokens = ref<number | ''>('')
+const onlineConfig = ref<{ model: string; temperature: number | null; maxTokens: number | null }>({
+  model: '',
+  temperature: null,
+  maxTokens: null
+})
+const hasOverride = computed(
+  () => !!ovModel.value.trim() || ovTemperature.value !== '' || ovMaxTokens.value !== ''
+)
+const onlineSummary = computed(() => {
+  const c = onlineConfig.value
+  const parts = [
+    c.model ? c.model : '平台默认模型',
+    c.temperature != null ? `T ${c.temperature}` : null,
+    c.maxTokens != null ? `maxTokens ${c.maxTokens}` : null
+  ].filter(Boolean)
+  return parts.join(' · ')
+})
+async function loadOnlineConfig(id: string) {
+  try {
+    const res = await adminSkillsApi.getSkillModelConfig(id)
+    if (id !== props.skillId) return
+    const raw = (res.data?.data || null) as {
+      model?: string | null
+      generationParams?: { model?: string | null; temperature?: number | null; maxTokens?: number | null } | null
+    } | null
+    const gp = raw?.generationParams || null
+    onlineConfig.value = {
+      model: String(gp?.model || raw?.model || ''),
+      temperature: gp?.temperature ?? null,
+      maxTokens: gp?.maxTokens ?? null
+    }
+  } catch {
+    onlineConfig.value = { model: '', temperature: null, maxTokens: null }
+  }
+}
+function resetOverrides() {
+  ovModel.value = ''
+  ovTemperature.value = ''
+  ovMaxTokens.value = ''
+}
+function trialOverrides(): { model?: string; temperature?: number; maxTokens?: number } {
+  const out: { model?: string; temperature?: number; maxTokens?: number } = {}
+  if (ovModel.value.trim()) out.model = ovModel.value.trim()
+  if (ovTemperature.value !== '' && Number.isFinite(Number(ovTemperature.value))) out.temperature = Number(ovTemperature.value)
+  if (ovMaxTokens.value !== '' && Number.isFinite(Number(ovMaxTokens.value))) out.maxTokens = Math.trunc(Number(ovMaxTokens.value))
+  return out
 }
 
 /* 试跑输入 JSON 高亮覆盖层 */
@@ -306,12 +395,47 @@ function reportTrialDirty() {
   emit('dirty', { dirty: trialInput.value !== trialBase, label: '试跑输入' })
 }
 watch(trialInput, reportTrialDirty)
-watch(() => props.skillId, (id) => { void loadTrialDefault(id) }, { immediate: true })
+watch(() => props.skillId, (id) => {
+  void loadTrialDefault(id)
+  void loadOnlineConfig(id)
+  void loadModelCatalog()
+  resetOverrides()
+}, { immediate: true })
+
+/** 「最近调用 → 载入试跑」：宿主把真实入参写进 seed，token 变化即采用 */
+watch(() => props.seed?.token, () => {
+  const next = props.seed?.input
+  if (!next) return
+  trialMode.value = 'manual'
+  adoptTrialInput(next)
+  clearTrial()
+})
 </script>
 
 <style scoped>
 .sdp-pane { display: grid; gap: 14px; align-content: start; }
 /* 卡身：与协议 / 工程页签同一档内边距 */
+.sdp-trial__ov {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--mk-line);
+  background: var(--mk-surface-2);
+}
+.sdp-trial__ovtitle { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-ink); }
+.sdp-trial__ovtitle em { margin-left: 6px; font-style: normal; font-weight: 500; color: var(--mk-faint); }
+.sdp-trial__ovbase { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.sdp-trial__ovmodel { width: 260px; max-width: 100%; }
+.sdp-trial__ovfield {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+}
+.sdp-trial__ovfield .mk-input { width: 96px; }
 .sdp-trial__body { display: grid; gap: 10px; align-content: start; padding: 12px 16px; }
 /* 2026-12-01 用户：桌面端输入 / 结果 50:50；窄屏回落单列。 */
 .sdp-trial__grid {
