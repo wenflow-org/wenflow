@@ -122,17 +122,16 @@ beforeEach(() => {
     data: { data: { ok: true, detail: '搜索可达，返回 1 条', latencyMs: 320 } }
   });
   pluginListMock.mockResolvedValue({
-    data: { data: { states: { web: true, decision: true, image: true, mcp: true }, groups: [] } }
+    data: { data: { states: { web: true, image: true, mcp: true }, groups: [] } }
   });
   pluginSetMock.mockResolvedValue({
-    data: { data: { states: { web: false, decision: true, image: true, mcp: true } } }
+    data: { data: { states: { web: false, image: true, mcp: true } } }
   });
   pluginConfigMock.mockResolvedValue({
     data: {
       data: {
         plugins: [
           webConfig(),
-          { id: 'decision', label: '决策', channels: [], providers: [] },
           { id: 'image', label: '生图', channels: [], providers: [] }
         ]
       }
@@ -178,15 +177,15 @@ describe('Addons 插件页（2026-10-20 定名：原「外挂能力」）', () =
     /* 2026-11-07 用户「四根拉长的扁担」：单列四卡在新版卡面（说明 + 配置摘要 + 卡脚）
        下更浪费纵向——三种内置能力改 1 行 3 列，MCP 因带服务子列表独占整行。
        列数只在内置能力之间统一，MCP 的宽度由内容决定。 */
-    expect(wrapper.findAll('.ac-cap')).toHaveLength(4);
+    expect(wrapper.findAll('.ac-cap')).toHaveLength(3);
     expect(wrapper.find('.ac-list').exists()).toBe(true);
     expect(wrapper.findAll('.ac-cap--mcp')).toHaveLength(1);
     expect(wrapper.find('.ac-cap-grid').exists()).toBe(false);
     expect(wrapper.find('.ac-cap--wide').exists()).toBe(false);
     // 每张卡都是 .mk-card：卡头 / 切面样式与「系统设置」里那三张模型卡同源
-    expect(wrapper.findAll('.ac-cap.mk-card')).toHaveLength(4);
-    expect(wrapper.findAll('.ac-cap .mk-card__head')).toHaveLength(4);
-    expect(wrapper.findAll('.ac-cap .mk-card__title')).toHaveLength(4);
+    expect(wrapper.findAll('.ac-cap.mk-card')).toHaveLength(3);
+    expect(wrapper.findAll('.ac-cap .mk-card__head')).toHaveLength(3);
+    expect(wrapper.findAll('.ac-cap .mk-card__title')).toHaveLength(3);
     expect(wrapper.find('.ac-mcp-card').exists()).toBe(false);
     expect(wrapper.find('.ac-cap .ac-mcp__row').exists()).toBe(true);
     /* 2026-11-05 用户「这种说明文案不要」：区头那行「4 项能力 · 6 个 Skill」是把下方
@@ -209,15 +208,15 @@ describe('Addons 插件页（2026-10-20 定名：原「外挂能力」）', () =
   it('能力卡：说明、成员、配置摘要与累计调用都在卡上，入口在卡脚', async () => {
     const wrapper = await mountLive();
     const rows = wrapper.findAll('.ac-cap');
-    expect(rows).toHaveLength(4);
+    expect(rows).toHaveLength(3);
     const text = wrapper.text();
-    for (const name of ['联网', '决策与核验', '生图', 'MCP 工具调用', '网页搜索', '网页抓取', '资料采集']) {
+    for (const name of ['联网', '生图', 'MCP 工具调用', '网页搜索', '网页抓取', '资料采集']) {
       expect(text).toContain(name);
     }
     /* 2026-11-07 用户「四张卡只有名字，得点进配置才知道在用谁」：
        目录里的能力说明重新上卡（此前按「不要说明文案」整句撤除），
        配置摘要直接读已保存的服务配置。 */
-    expect(wrapper.findAll('.ac-cap__desc')).toHaveLength(4);
+    expect(wrapper.findAll('.ac-cap__desc')).toHaveLength(3);
     expect(text).toContain('在目标对话与资料采集时检索、抓取外部网页。');
     const webFacts = rows[0].find('.ac-cap__facts').text();
     expect(webFacts).toContain('主用');
@@ -238,12 +237,12 @@ describe('Addons 插件页（2026-10-20 定名：原「外挂能力」）', () =
     expect(text).not.toContain('跟随平台默认');
     expect(text).not.toContain('关闭后');
     const switches = wrapper.findAll('.ac-cap__head .mk-switch');
-    expect(switches).toHaveLength(4);
+    expect(switches).toHaveLength(3);
     expect(switches[0].attributes('title')).toBeUndefined();
     /* 入口从卡头（与绿开关并排）下移到卡脚，并降为次要描边按钮——
        本页没有唯一主操作，实心主色不在这里和开关抢视觉。 */
     const entries = wrapper.findAll('.ac-cap__foot .mk-btn');
-    expect(entries.map((b) => b.text())).toEqual(['配置', '模型配置 →', '配置', '新建服务']);
+    expect(entries.map((b) => b.text())).toEqual(['配置', '配置', '新建服务']);
     expect(entries.every((b) => b.classes().includes('mk-btn'))).toBe(true);
     expect(entries.some((b) => b.classes().includes('mk-btn--primary'))).toBe(false);
     expect(wrapper.findAll('.ac-cap__head .mk-btn').length).toBe(0);
@@ -383,9 +382,9 @@ describe('Addons 插件页（2026-10-20 定名：原「外挂能力」）', () =
         data: {
           plugins: [
             {
-              id: 'decision',
-              label: '决策',
-              channels: [{ id: 'decide', label: '决策', order: ['p1'] }],
+              id: 'image',
+              label: '生图',
+              channels: [{ id: 'image', label: '生成', order: ['p1'] }],
               providers: [{ id: 'p1', label: '主用模型', configured: false, keySource: 'none', keyHint: null, fields: [] }]
             }
           ]
@@ -393,7 +392,7 @@ describe('Addons 插件页（2026-10-20 定名：原「外挂能力」）', () =
       }
     });
     const wrapper = await mountLive();
-    const card = wrapper.findAll('.ac-cap').find((r) => r.text().includes('决策与核验'))!;
+    const card = wrapper.findAll('.ac-cap').find((r) => r.text().includes('生图'))!;
     expect(card.find('.mk-badge--warn').text()).toBe('缺少密钥');
     const sw = card.find('.mk-switch');
     expect(sw.classes()).toContain('mk-switch--on');
@@ -515,24 +514,12 @@ describe('Addons MCP 服务（transport 支持）', () => {
     wrapper.unmount();
   });
 
-  it('决策卡收口单入口：点击「模型配置 →」跳转到系统设置模型与接入页', async () => {
-    routerPushMock.mockClear();
-    const wrapper = await mountLive();
-    const decisionRow = wrapper.findAll('.ac-cap').find((r) => r.text().includes('决策'))!;
-    await decisionRow.find('.mk-btn').trigger('click');
-    await flushPromises();
-    expect(routerPushMock).toHaveBeenCalledWith({ path: '/admin/system-settings', query: { tab: 'api' } });
-    expect(wrapper.find('[role="dialog"][aria-label="插件服务配置"]').exists()).toBe(false);
-    wrapper.unmount();
-  });
-
   it('服务配置弹窗：字段只给链上 provider，链外的可「加入备用」再配置', async () => {
     pluginConfigMock.mockResolvedValue({
       data: {
         data: {
           plugins: [
             webConfig(),
-            { id: 'decision', label: '决策与核验', channels: [], providers: [] },
             {
               id: 'image',
               label: '生图',
@@ -575,7 +562,6 @@ describe('Addons MCP 服务（transport 支持）', () => {
         data: {
           plugins: [
             webConfig(),
-            { id: 'decision', label: '决策与核验', channels: [], providers: [] },
             {
               id: 'image',
               label: '生图',

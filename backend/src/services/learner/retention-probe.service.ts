@@ -23,7 +23,7 @@ import { executeSkill, auxSkillDefinitionMap } from '../../skills';
 import { normalizeConceptKey } from '../memory/memory-trace.service';
 import type { LessonReport } from '../ai-teaching/lesson-contract';
 import { parseExitTicketSubmission } from '../ai-teaching/lesson-contract';
-import { isDuplicateCheckpointQuestion, judgeCheckpointAnswer } from '../ai-teaching/teaching-checkpoint';
+import { isDuplicateCheckpointQuestion, judgeCheckpointAnswer, resolveCheckpointJudgement } from '../ai-teaching/teaching-checkpoint';
 import { parseAssessmentQuestion, type AssessmentQuestion } from '../../utils/assessment-question';
 import { reviewCompletedConsumer, type ReviewApplySummary } from './ReviewCompletedConsumer';
 import { resolveActorTypeForUser } from './evidence-provenance';
@@ -138,6 +138,8 @@ export interface RetentionProbeDeps {
   applyFailedProbe: (probe: RetentionProbeRecord, occurredAt: Date) => Promise<ReviewApplySummary>;
   /** 通过时也推进 FSRS（成功提取应延长间隔、更新 lastSeenAt），但不额外抬高掌握度 */
   applyPassedProbe: (probe: RetentionProbeRecord, occurredAt: Date) => Promise<ReviewApplySummary>;
+  /** 简答题异构复核入口（缺省走 resolveCheckpointJudgement：Decision → Rubric LLM → code 兜底） */
+  judgeShortAnswer?: typeof resolveCheckpointJudgement;
   now: () => Date;
 }
 
@@ -655,8 +657,11 @@ export class RetentionProbeService {
       { type: ready.question.type, options: ready.question.options },
       rawAnswer,
     );
-    const judgement = judgeCheckpointAnswer(ready.question, submission);
-    if (!judgement) throw new Error('RETENTION_PROBE_NOT_JUDGEABLE');
+    const baseJudgement = judgeCheckpointAnswer(ready.question, submission);
+    if (!baseJudgement) throw new Error('RETENTION_PROBE_NOT_JUDGEABLE');
+    const judgement = ready.question.type === 'short_answer'
+      ? (await (this.deps.judgeShortAnswer ?? resolveCheckpointJudgement)(ready.question, submission, baseJudgement)) ?? baseJudgement
+      : baseJudgement;
     const attempts = ready.attempts + 1;
     const answeredAt = now.toISOString();
     const answered: RetentionProbeRecord = {

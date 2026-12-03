@@ -98,7 +98,7 @@ describe('决策模型：infraModels 优先于旧插件配置', () => {
     expect(resolveDecisionProviderOrder()).toEqual(['custom']);
   });
 
-  it('新配置尚未落库（source=env）时，仍允许旧插件配置回退', () => {
+  it('未落库（source=env）且为空时，只回落内置默认，不再读旧插件配置', () => {
     getInfraModelConfigSync.mockReturnValue(runtime({
       provider: 'startlux',
       endpoint: '',
@@ -107,11 +107,10 @@ describe('决策模型：infraModels 优先于旧插件配置', () => {
     }, 'env'));
 
     expect(readStartLuxDecisionConfig()).toEqual({
-      url: 'https://legacy-startlux.example/v1/systemone',
-      model: 'legacy-startlux-model',
-      apiKey: 'legacy-key',
+      url: 'https://decision.startlux.com/v1/systemone',
+      model: 'startlux-decision-27b-autothink',
+      apiKey: '',
     });
-    // env 快照里 StartLux 无 key，新配置不可用：顺序回落到旧插件通道
-    expect(resolveDecisionProviderOrder()).toEqual(['custom']);
+    expect(resolveDecisionProviderOrder()).toEqual(['startlux']);
   });
 });

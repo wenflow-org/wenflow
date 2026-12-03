@@ -166,6 +166,25 @@ describe('saveInfraModels 部分配置', () => {
   })
 
   it('迁移旧 decision 插件配置：只复制已落库密钥，不把环境变量写进 DB', async () => {
+    settings.findUnique.mockImplementation(async ({ where }: { where: { key: string } }) => {
+      if (where.key === 'pluginProviders') {
+        return {
+          value: JSON.stringify({
+            orders: { decision: ['startlux'] },
+            decision: {
+              orders: { decision: ['startlux'] },
+              startlux: {
+                fields: {
+                  url: 'https://legacy.example/v1/systemone',
+                  model: 'legacy-decision-model',
+                },
+              },
+            },
+          }),
+        };
+      }
+      return null;
+    });
     resolveProviderApiKeyMock.mockResolvedValueOnce({
       apiKey: 'legacy-db-key',
       source: 'db',

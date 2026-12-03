@@ -19,6 +19,9 @@ import { runBackgroundTask } from '../background-task-tracker.service';
 import { executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
 import { normalizeConceptKey } from './memory-trace.service';
 import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { decide, isDecisionConfigured, isDecisionEnabled } from '../decision';
+import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../decision/types';
+import { fallbackOf, gateVerdict, recordGateTelemetry } from '../gates';
 
 /** 单次 LLM 判定的概念数上限（控成本与输出长度） */
 export const MAX_JUDGE_BATCH = 30;
@@ -67,6 +70,146 @@ export interface LoadDeps {
   readCache: (projectionKey: string) => Promise<{ payload: string } | null>;
   writeCache: (args: Record<string, unknown>) => Promise<unknown>;
   callSkill: (input: Record<string, unknown>) => Promise<{ success: boolean; output?: any; error?: any }>;
+  /** 可选决策模型快路径（缺省走 judgeConceptLoadByDecisionModel；未配置/失败返回 null 回退 callSkill） */
+  callDecision?: (batch: string[], now: Date, timeoutMs: number) => Promise<Record<string, ConceptLoadProfile> | null>;
+}
+
+const DECISION_CHUNK_SIZE = 8;
+
+/**
+ * 可选决策模型快路径（System One）：
+ * 把 20–40s 的 chat LLM 枚举判定拆成每批 ≤8 个概念的 3×choice（granularity / knowledgeType / difficultyBand）。
+ * 未启用、未配置或任何异常一律返回 null，由调用方无缝回退到 `profile-concept-load`（或规则版）。
+ */
+export async function judgeConceptLoadByDecisionModel(
+  batch: string[],
+  now: Date,
+  options: {
+    timeoutMs?: number;
+    decideImpl?: (
+      request: DecisionRequest,
+      callOptions?: DecisionCallOptions,
+    ) => Promise<Pick<DecisionResponse, 'answers' | 'model' | 'provider'>>;
+  } = {},
+): Promise<Record<string, ConceptLoadProfile> | null> {
+  if (batch.length === 0) return null;
+  if (!options.decideImpl && (!isDecisionEnabled() || !isDecisionConfigured())) {
+    const fb = !isDecisionEnabled() ? 'disabled' : 'not-configured';
+    recordGateTelemetry(
+      gateVerdict({ gate: 'concept-load-decision', action: 'pass', confidence: 0, reason: fb, fallback: fb }),
+    );
+    return null;
+  }
+
+  const startedAt = Date.now();
+  const callDecide = options.decideImpl
+    ?? ((req: DecisionRequest, callOpts?: DecisionCallOptions) => decide(req, callOpts));
+  const collected: Array<{
+    conceptKey: string;
+    granularity: string;
+    knowledgeType: string;
+    difficultyBand: string;
+    rationale: string;
+  }> = [];
+  const confidences: number[] = [];
+
+  try {
+    for (let offset = 0; offset < batch.length; offset += DECISION_CHUNK_SIZE) {
+      const chunk = batch.slice(offset, offset + DECISION_CHUNK_SIZE);
+      const questions: DecisionRequest['questions'] = {};
+      const conceptList = chunk.map((label, idx) => `${idx}. ${label}`).join('\n');
+      for (let i = 0; i < chunk.length; i += 1) {
+        const label = chunk[i];
+        questions[`c${i}_granularity`] = {
+          type: 'choice',
+          question: `概念「${label}」属于单一原子概念还是复合技能簇？`,
+          criteria: {
+            atomic: '单一、不可再拆分的原子知识点或术语',
+            cluster: '包含多步骤、多子技能或复合关系的技能簇',
+          },
+        };
+        questions[`c${i}_knowledge`] = {
+          type: 'choice',
+          question: `概念「${label}」的布鲁姆知识类型最接近哪一类？`,
+          criteria: {
+            factual: '事实性知识：术语、符号、具体事实',
+            conceptual: '概念性知识：原理、模型、分类、因果关系',
+            procedural: '程序性知识：操作步骤、算法流程、方法技能',
+            metacognitive: '元认知知识：学习策略、自我监控与反思',
+          },
+        };
+        questions[`c${i}_difficulty`] = {
+          type: 'choice',
+          question: `对一般学习者而言，概念「${label}」的独立提取与应用难度档位是？`,
+          criteria: {
+            low: '低难度：直观易记，单步即可提取应用',
+            medium: '中等难度：需要一定理解或结合简单情境应用',
+            high: '高难度：抽象度高、易混淆或需多步推理迁移',
+            unknown: '仅凭名称无法可靠判断难度',
+          },
+        };
+      }
+
+      const response = await callDecide(
+        {
+          state: `请对以下待评估学习概念逐一判定粒度(granularity)、知识类型(knowledgeType)与难度档位(difficultyBand)：\n${conceptList}`,
+          questions,
+        },
+        options.timeoutMs ? { timeoutMs: options.timeoutMs } : undefined,
+      );
+
+      for (let i = 0; i < chunk.length; i += 1) {
+        const g = response?.answers?.[`c${i}_granularity`];
+        const k = response?.answers?.[`c${i}_knowledge`];
+        const d = response?.answers?.[`c${i}_difficulty`];
+        if (!g?.choice || !k?.choice || !d?.choice) continue;
+        collected.push({
+          conceptKey: chunk[i],
+          granularity: g.choice,
+          knowledgeType: k.choice,
+          difficultyBand: d.choice,
+          rationale: 'decision-model',
+        });
+        for (const ans of [g, k, d]) {
+          if (typeof ans.confidence === 'number' && Number.isFinite(ans.confidence)) {
+            confidences.push(ans.confidence);
+          }
+        }
+      }
+    }
+
+    const requested = new Map(batch.map((label) => [normalizeConceptKey(label), label]));
+    const profiles = normalizeJudgedProfiles({ concepts: collected }, requested, now);
+    if (Object.keys(profiles).length === 0) {
+      recordGateTelemetry({
+        ...gateVerdict({ gate: 'concept-load-decision', action: 'pass', confidence: 0, fallback: 'error', reason: 'empty-parsed-profiles' }),
+        latencyMs: Date.now() - startedAt,
+      });
+      return null;
+    }
+
+    const avgConf = confidences.length > 0
+      ? confidences.reduce((sum, v) => sum + v, 0) / confidences.length
+      : 0.75;
+    recordGateTelemetry({
+      ...gateVerdict({ gate: 'concept-load-decision', action: 'pass', confidence: avgConf, reason: 'decision-ok' }),
+      latencyMs: Date.now() - startedAt,
+      hitCount: Object.keys(profiles).length,
+    });
+    return profiles;
+  } catch (error) {
+    recordGateTelemetry({
+      ...gateVerdict({
+        gate: 'concept-load-decision',
+        action: 'pass',
+        confidence: 0,
+        fallback: fallbackOf(error),
+        reason: error instanceof Error ? error.message.slice(0, 120) : String(error),
+      }),
+      latencyMs: Date.now() - startedAt,
+    });
+    return null;
+  }
 }
 
 const defaultDeps: LoadDeps = {
@@ -85,6 +228,7 @@ const defaultDeps: LoadDeps = {
   }) as any,
   writeCache: (args) => prisma.learner_projections.upsert(args as any) as any,
   callSkill: (input) => executeSkillWithResult(auxSkillDefinitionMap['profile-concept-load'], input as any) as any,
+  callDecision: (batch, now, timeoutMs) => judgeConceptLoadByDecisionModel(batch, now, { timeoutMs }),
 };
 
 export function conceptLoadCacheKey(userId: string): string {
@@ -229,12 +373,20 @@ class ConceptLoadService {
       // 只问「缺档位」的那批；也只认这批的键（模型多报的键丢弃，避免缓存被塞进没问过的概念）
       const batch = missing.slice(0, MAX_JUDGE_BATCH);
       const requested = new Map(batch.map((label) => [normalizeConceptKey(label), label]));
-      const result = await callSkillWithTimeout(
-        () => deps.callSkill({ concepts: batch.map((label) => ({ conceptKey: label })) }),
-        options.timeoutMs ?? JUDGE_TIMEOUT_MS,
-      );
-      if (!result?.success) throw new Error(String(result?.error?.message || 'profile-concept-load failed'));
-      judged = normalizeJudgedProfiles(result.output, requested, now);
+      const timeoutMs = options.timeoutMs ?? JUDGE_TIMEOUT_MS;
+      const decisionProfiles = deps.callDecision
+        ? await deps.callDecision(batch, now, timeoutMs).catch(() => null)
+        : null;
+      if (decisionProfiles && Object.keys(decisionProfiles).length > 0) {
+        judged = decisionProfiles;
+      } else {
+        const result = await callSkillWithTimeout(
+          () => deps.callSkill({ concepts: batch.map((label) => ({ conceptKey: label })) }),
+          timeoutMs,
+        );
+        if (!result?.success) throw new Error(String(result?.error?.message || 'profile-concept-load failed'));
+        judged = normalizeJudgedProfiles(result.output, requested, now);
+      }
     } catch (error) {
       logger.warn('[concept-load] 档位判定失败，回落规则版负担估计', {
         userId,

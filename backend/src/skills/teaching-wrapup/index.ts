@@ -11,11 +11,15 @@ import { recordDegradation } from '../degradation-telemetry';
 import { findArithmeticMismatches } from '../../services/ai-teaching/teaching-arithmetic-guard';
 import { applyKnowledgeTerminalConsistency } from '../../services/ai-teaching/terminal-consistency';
 import {
+  SESSION_EVALUATION_TIER_ANCHORS,
   isSessionEvaluationTier,
   sessionEvaluationTierToValue,
   SESSION_EVALUATION_ZERO_EVIDENCE,
   type SessionEvaluationTier,
 } from '../../services/learning/session-evaluation-scale';
+import { decide, isDecisionConfigured, isDecisionEnabled } from '../../services/decision';
+import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../../services/decision/types';
+import { fallbackOf, gateVerdict, recordGateTelemetry } from '../../services/gates';
 
 export interface SessionWrapupInput {
   messages: Array<{
@@ -259,6 +263,150 @@ import {
   isZeroEvidenceSessionInput,
 } from './teaching-wrapup.evidence';
 export * from './teaching-wrapup.evidence';
+
+export interface WrapupDecisionTierResult {
+  sessionKtl: number;
+  sessionLss: number;
+  sessionLf: number;
+  metricTiers: {
+    sessionKtl: SessionEvaluationTier;
+    sessionLss: SessionEvaluationTier;
+    sessionLf: SessionEvaluationTier;
+  };
+  confidence: number;
+}
+
+/**
+ * 可选决策模型异构复核（System One）：
+ * 对非零证据课堂，用 3×choice（low|mid|high）独立裁决 sessionKtl / sessionLss / sessionLf 档位，
+ * 并通过 sessionEvaluationTierToValue 映射为唯一数值口径。
+ * 未启用、未配置、零证据或任何异常均返回 null，无缝保留主总结模型自评的 metricTiers。
+ */
+export async function judgeWrapupMetricTiersByDecisionModel(
+  input: SessionWrapupInput,
+  options: {
+    timeoutMs?: number;
+    decideImpl?: (
+      request: DecisionRequest,
+      callOptions?: DecisionCallOptions,
+    ) => Promise<Pick<DecisionResponse, 'answers' | 'model' | 'provider'>>;
+  } = {},
+): Promise<WrapupDecisionTierResult | null> {
+  if (isZeroEvidenceSessionInput(input)) return null;
+  if (!options.decideImpl && (!isDecisionEnabled() || !isDecisionConfigured())) {
+    const fb = !isDecisionEnabled() ? 'disabled' : 'not-configured';
+    recordGateTelemetry(
+      gateVerdict({ gate: 'wrapup-metric-tiers-decision', action: 'pass', confidence: 0, reason: fb, fallback: fb }),
+    );
+    return null;
+  }
+
+  const startedAt = Date.now();
+  const callDecide = options.decideImpl
+    ?? ((req: DecisionRequest, callOpts?: DecisionCallOptions) => decide(req, callOpts));
+  const anchorGuide = SESSION_EVALUATION_TIER_ANCHORS
+    .map((a) => `${a.tier} (${a.min}-${a.max}): ${a.anchor}`)
+    .join('\n');
+  const transcript = (input.messages || [])
+    .slice(-10)
+    .map((m, idx) => `${idx + 1}. ${m.role === 'user' ? '学生' : '教师'}: ${String(m.content || '').slice(0, 180)}`)
+    .join('\n');
+  const state = [
+    `学科=${input.sessionInfo.subject} | 主题=${input.sessionInfo.topic} | 任务=${input.sessionInfo.taskTitle || input.sessionInfo.topic}`,
+    `时长=${input.sessionInfo.durationMinutes}m | 学生消息=${input.sessionInfo.userMessageCount} | 教师消息=${input.sessionInfo.assistantMessageCount}`,
+    `知识点=${JSON.stringify((input.knowledgePoints || []).map((k) => ({ name: k.name, status: k.status, progress: k.progress })))}`,
+    `课堂证据=${JSON.stringify(input.sessionEvidence || null)}`,
+    `评分锚点参考:\n${anchorGuide}`,
+    `最近对话:\n${transcript}`,
+  ].join('\n');
+
+  try {
+    const response = await callDecide(
+      {
+        state,
+        questions: {
+          sessionKtl: {
+            type: 'choice',
+            question: '本节课知识迁移与掌握达成度（KTL）属于哪一档？',
+            criteria: {
+              low: '反复卡住未能完成核心任务，或关键误解仍未解决',
+              mid: '引导下能推进，但对核心概念仍模糊或应用不稳定',
+              high: '能独立完成核心任务，或修正关键误解后稳定应用核心知识点',
+            },
+          },
+          sessionLss: {
+            type: 'choice',
+            question: '本节课学习阻塞与吃力程度（LSS）属于哪一档？',
+            criteria: {
+              low: '课堂整体顺畅，无明显阻塞',
+              mid: '有明显吃力和停顿，但引导下仍能推进',
+              high: '多轮阻塞、反复困惑、高负荷',
+            },
+          },
+          sessionLf: {
+            type: 'choice',
+            question: '本节课学习疲劳与投入下降程度（LF）属于哪一档？',
+            criteria: {
+              low: '精力基本稳定，课堂参与和回应效率良好',
+              mid: '存在一定疲劳或重复，但仍能维持参与',
+              high: '明显疲劳、低效重复、情绪受挫或持续投入下降',
+            },
+          },
+        },
+      },
+      options.timeoutMs ? { timeoutMs: options.timeoutMs } : undefined,
+    );
+
+    const ktlAns = response?.answers?.sessionKtl;
+    const lssAns = response?.answers?.sessionLss;
+    const lfAns = response?.answers?.sessionLf;
+    if (
+      !isSessionEvaluationTier(ktlAns?.choice)
+      || !isSessionEvaluationTier(lssAns?.choice)
+      || !isSessionEvaluationTier(lfAns?.choice)
+    ) {
+      recordGateTelemetry({
+        ...gateVerdict({ gate: 'wrapup-metric-tiers-decision', action: 'pass', confidence: 0, fallback: 'error', reason: 'invalid-tier-choice' }),
+        latencyMs: Date.now() - startedAt,
+      });
+      return null;
+    }
+
+    const confs = [ktlAns.confidence, lssAns.confidence, lfAns.confidence]
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+    const rawConf = confs.length > 0 ? confs.reduce((s, v) => s + v, 0) / confs.length : 0.75;
+    const confidence = Math.max(0.2, Math.min(0.95, Math.round(rawConf * 100) / 100));
+
+    recordGateTelemetry({
+      ...gateVerdict({ gate: 'wrapup-metric-tiers-decision', action: 'pass', confidence, reason: 'decision-ok' }),
+      latencyMs: Date.now() - startedAt,
+    });
+
+    return {
+      sessionKtl: sessionEvaluationTierToValue(ktlAns.choice),
+      sessionLss: sessionEvaluationTierToValue(lssAns.choice),
+      sessionLf: sessionEvaluationTierToValue(lfAns.choice),
+      metricTiers: {
+        sessionKtl: ktlAns.choice,
+        sessionLss: lssAns.choice,
+        sessionLf: lfAns.choice,
+      },
+      confidence,
+    };
+  } catch (error) {
+    recordGateTelemetry({
+      ...gateVerdict({
+        gate: 'wrapup-metric-tiers-decision',
+        action: 'pass',
+        confidence: 0,
+        fallback: fallbackOf(error),
+        reason: error instanceof Error ? error.message.slice(0, 120) : String(error),
+      }),
+      latencyMs: Date.now() - startedAt,
+    });
+    return null;
+  }
+}
 
 export function validateSessionWrapupParsedOutput(parsed: unknown, input?: SessionWrapupInput) {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -605,10 +753,14 @@ export class SessionWrapupAgent {
       // 纯重试+明确失败：主 prompt 重试后仍缺 evaluation → 不补全、不保守评分，
       // 直接 evaluation=null + evaluationSource='unavailable'（下游全链 null 容忍，与 M1 兜底同形态）。
       const parsedEvaluationResult = extractEvaluation(parsedEvaluation);
+      const zeroEvidence = isZeroEvidenceSessionInput(input);
+      const decisionTiers = parsedEvaluationResult && !zeroEvidence
+        ? await judgeWrapupMetricTiersByDecisionModel(input)
+        : null;
       // 零证据兜底保持确定式：LLM 有回应时，无论其自由发挥成什么值，都覆盖为固定保守值
       // （三项 3 / confidence 0.1），与 prompt 规则同源但由代码保证，不靠模型依从。
       const evaluation: SessionWrapupEvaluation | null = parsedEvaluationResult
-        ? (isZeroEvidenceSessionInput(input)
+        ? (zeroEvidence
             ? {
                 sessionLss: SESSION_EVALUATION_ZERO_EVIDENCE.lss,
                 sessionKtl: SESSION_EVALUATION_ZERO_EVIDENCE.ktl,
@@ -616,7 +768,16 @@ export class SessionWrapupAgent {
                 confidence: SESSION_EVALUATION_ZERO_EVIDENCE.confidence,
                 reasoning: SESSION_EVALUATION_ZERO_EVIDENCE.reasoning,
               }
-            : parsedEvaluationResult)
+            : decisionTiers
+              ? {
+                  ...parsedEvaluationResult,
+                  sessionKtl: decisionTiers.sessionKtl,
+                  sessionLss: decisionTiers.sessionLss,
+                  sessionLf: decisionTiers.sessionLf,
+                  metricTiers: decisionTiers.metricTiers,
+                  confidence: decisionTiers.confidence,
+                }
+              : parsedEvaluationResult)
         : null;
       const evaluationSource: SessionWrapupResult['evaluationSource'] = evaluation ? 'model' : 'unavailable';
 

@@ -6,7 +6,6 @@
  */
 
 import type { DecisionProvider, DecisionProviderId } from '../types';
-import { readPluginChannelOrder } from '../../plugin-providers.service';
 import { getInfraModelConfigSync } from '../../embedding/infra-config.service';
 import { StartLuxDecisionProvider } from './startlux';
 import { CustomDecisionProvider } from './custom';
@@ -26,8 +25,8 @@ export function createDecisionProviders(): Record<DecisionProviderId, DecisionPr
 }
 
 /**
- * 优先级：`infraModels.decision`（新真源）→ 旧插件通道顺序 → 默认。
- * decision 不做链式降级：新配置可用时只返回选中的那一家。
+ * 真源：`infraModels.decision`。
+ * decision 不做链式降级：新配置可用时只返回选中的那一家；已落库但未配置时返回空。
  */
 export function resolveDecisionProviderOrder(): DecisionProviderId[] {
   const runtime = getInfraModelConfigSync();
@@ -35,13 +34,8 @@ export function resolveDecisionProviderOrder(): DecisionProviderId[] {
   if (infra.endpoint && (infra.provider === 'custom' || infra.apiKey)) {
     return [infra.provider === 'custom' ? 'custom' : 'startlux'];
   }
-  // 一旦新配置已落库（source === 'db'），禁止回退读取旧 pluginProviders，避免清空新 key 后复活旧端点。
   if (runtime.source === 'db') {
     return [];
   }
-  const configured = readPluginChannelOrder('decision', 'decision').filter(
-    (id): id is DecisionProviderId => IMPLEMENTED_DECISION_PROVIDERS.includes(id as DecisionProviderId)
-  );
-  if (configured.length) return configured;
   return [...DEFAULT_DECISION_PROVIDER_ORDER];
 }

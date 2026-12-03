@@ -5,7 +5,7 @@
  * 停用插件时由 `executeSkillWithResult` 统一拦截成员 Skill（handlers 不各自判断）。
  * 新增/调整分组时两处同步，成员 id 必须与 `src/skills` 的 handler 名一致。
  */
-export type PluginId = 'web' | 'decision' | 'image' | 'mcp';
+export type PluginId = 'web' | 'image' | 'mcp';
 
 export interface PluginCatalogEntry {
   id: PluginId;
@@ -15,7 +15,6 @@ export interface PluginCatalogEntry {
 
 export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = [
   { id: 'web', name: '联网', skills: ['web-search', 'web-fetch', 'path-material-collect'] },
-  { id: 'decision', name: '决策', skills: ['decision-gate'] },
   { id: 'image', name: '生图', skills: ['text-to-image'] },
   { id: 'mcp', name: 'MCP 工具调用', skills: ['mcp-tool'] },
 ];

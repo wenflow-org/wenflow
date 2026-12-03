@@ -7,7 +7,7 @@ jest.mock('../../gateway/api-gateway', () => ({
   getAPIGateway: () => ({}),
 }))
 
-import { sessionWrapupAgent } from '../teaching-wrapup'
+import { judgeWrapupMetricTiersByDecisionModel, sessionWrapupAgent } from '../teaching-wrapup'
 
 const MINIMAL_INPUT = {
   messages: [
@@ -170,5 +170,56 @@ describe('teaching-wrapup 纯重试+明确失败：evaluation 缺失形态', () 
     expect(result.summary.topicSummary).toContain('闭包')
     expect(result.evaluation).toBeNull()
     expect(result.evaluationSource).toBe('unavailable')
+  })
+})
+
+describe('judgeWrapupMetricTiersByDecisionModel', () => {
+  it('将决策模型 3×choice 档位映射为唯一数值口径 (high=9 / low=2.5 / mid=6)', async () => {
+    const decideImpl = jest.fn().mockResolvedValue({
+      answers: {
+        sessionKtl: { choice: 'high', confidence: 0.9 },
+        sessionLss: { choice: 'low', confidence: 0.85 },
+        sessionLf: { choice: 'mid', confidence: 0.8 },
+      },
+    })
+    const res = await judgeWrapupMetricTiersByDecisionModel(MINIMAL_INPUT as any, { decideImpl })
+    expect(res).toEqual({
+      sessionKtl: 9,
+      sessionLss: 2.5,
+      sessionLf: 6,
+      metricTiers: { sessionKtl: 'high', sessionLss: 'low', sessionLf: 'mid' },
+      confidence: 0.85,
+    })
+  })
+
+  it('零证据会话直接返回 null，不调用决策模型', async () => {
+    const decideImpl = jest.fn()
+    const zeroInput = {
+      ...MINIMAL_INPUT,
+      messages: [],
+      sessionInfo: { ...MINIMAL_INPUT.sessionInfo, userMessageCount: 0, assistantMessageCount: 0 },
+      sessionEvidence: undefined,
+    }
+    const res = await judgeWrapupMetricTiersByDecisionModel(zeroInput as any, { decideImpl })
+    expect(res).toBeNull()
+    expect(decideImpl).not.toHaveBeenCalled()
+  })
+
+  it('非法档位或调用异常时返回 null（无缝回退主总结模型）', async () => {
+    const badChoice = await judgeWrapupMetricTiersByDecisionModel(MINIMAL_INPUT as any, {
+      decideImpl: jest.fn().mockResolvedValue({
+        answers: {
+          sessionKtl: { choice: 'invalid-tier' },
+          sessionLss: { choice: 'low' },
+          sessionLf: { choice: 'mid' },
+        },
+      }),
+    })
+    expect(badChoice).toBeNull()
+
+    const threw = await judgeWrapupMetricTiersByDecisionModel(MINIMAL_INPUT as any, {
+      decideImpl: jest.fn().mockRejectedValue(new Error('timeout')),
+    })
+    expect(threw).toBeNull()
   })
 })

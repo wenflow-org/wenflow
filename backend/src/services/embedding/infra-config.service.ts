@@ -32,10 +32,6 @@ import {
   resolveProviderApiKey,
   setProviderSecret,
 } from '../provider-secrets.service';
-import {
-  readPluginChannelOrder,
-  readPluginProviderField,
-} from '../plugin-providers.service';
 
 export interface InfraModelRuntimeEntry extends InfraModelEntry {
   apiKey: string;
@@ -158,13 +154,24 @@ async function readStoredConfig(): Promise<{ config: InfraModelsConfig | null; e
   }
 }
 
-/** 旧 decision 插件配置 → infraModels.decision 的字段补丁（只读，不落库）。 */
-function legacyDecisionPatch(): Partial<InfraModelEntry> {
-  const provider = readPluginChannelOrder('decision', 'decision')[0] === 'custom' ? 'custom' : 'startlux';
+/** 旧 decision 插件配置 → infraModels.decision 的字段补丁（直接读原始 JSON，不依赖插件目录）。 */
+function legacyDecisionPatch(legacyPluginProvidersRaw?: string | null): Partial<InfraModelEntry> {
+  let decisionEntry: any = null;
+  if (legacyPluginProvidersRaw) {
+    try {
+      const parsed = JSON.parse(legacyPluginProvidersRaw);
+      decisionEntry = parsed?.decision && typeof parsed.decision === 'object' ? parsed.decision : null;
+    } catch {
+      decisionEntry = null;
+    }
+  }
+  const order = Array.isArray(decisionEntry?.orders?.decision) ? decisionEntry.orders.decision : [];
+  const provider = order[0] === 'custom' ? 'custom' : 'startlux';
   const isCustom = provider === 'custom';
-  const endpoint = readPluginProviderField('decision', provider, 'url');
-  const model = readPluginProviderField('decision', provider, 'model');
-  const authStyle = readPluginProviderField('decision', provider, 'authStyle');
+  const fields = decisionEntry?.[provider]?.fields ?? {};
+  const endpoint = typeof fields.url === 'string' ? fields.url.trim() : '';
+  const model = typeof fields.model === 'string' ? fields.model.trim() : '';
+  const authStyle = typeof fields.authStyle === 'string' ? fields.authStyle.trim() : '';
   return {
     provider,
     connectionMode: 'own',
@@ -208,7 +215,10 @@ export async function migrateDecisionConfigFromPlugin(): Promise<void> {
           migrateLegacyModelPool(parsed) as Parameters<typeof mergeInfraModelsConfig>[1],
         )
       : defaultInfraModelsConfig();
-    const merged = mergeInfraModelsConfig(base, { decision: legacyDecisionPatch() });
+    const legacyPluginRow = await systemPrisma.platform_settings
+      .findUnique({ where: { key: 'pluginProviders' } })
+      .catch(() => null);
+    const merged = mergeInfraModelsConfig(base, { decision: legacyDecisionPatch(legacyPluginRow?.value) });
     const errors = validateInfraModelsConfig(merged);
     if (errors.length) {
       logger.warn('[infra-models] 决策模型迁移配置非法，已跳过', { errors });

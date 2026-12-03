@@ -290,6 +290,37 @@ describe('RetentionProbeService.answer', () => {
     expect(evidence).toEqual([]);
     expect(failed).toEqual([]);
   });
+
+  it('short_answer 探针走 judgeShortAnswer 异构复核并写回 model-rubric；single_choice 不触发', async () => {
+    const judgeShortAnswer = jest.fn(async (_q, _s, base) => ({
+      ...base,
+      passed: true,
+      judgedBy: 'model-rubric' as const,
+      detail: 'decision-model: semantic match',
+    }));
+    const { service: saService, probe: saProbe, dueAt: saDueAt, evidence: saEvidence } = await dueProbe({
+      generateQuestion: async (input) => ({
+        question: `用自己的话解释 ${input.conceptName}？`,
+        type: 'short_answer',
+        conceptName: input.conceptName,
+        expectedKeywords: ['记忆化', '重复子问题'],
+      }),
+      judgeShortAnswer,
+    });
+    const saResult = await saService.answer('u1', saProbe.id, '把算过的子结果存表避免重复计算', { now: saDueAt });
+    expect(judgeShortAnswer).toHaveBeenCalledTimes(1);
+    expect(saResult.passed).toBe(true);
+    expect(saResult.judgedBy).toBe('model-rubric');
+    expect(saEvidence).toEqual([{ passed: true, judgedBy: 'model-rubric', conceptKey: saProbe.conceptKey }]);
+
+    const choiceJudge = jest.fn();
+    const { service: cService, probe: cProbe, dueAt: cDueAt } = await dueProbe({
+      judgeShortAnswer: choiceJudge,
+    });
+    const cResult = await cService.answer('u1', cProbe.id, 'A', { now: cDueAt });
+    expect(choiceJudge).not.toHaveBeenCalled();
+    expect(cResult.judgedBy).toBe('code');
+  });
 });
 
 describe('toRetentionProbePublicView', () => {

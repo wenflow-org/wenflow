@@ -16,7 +16,6 @@
  * 响应形状：`{answers}` 或 `{result:{answers}}` 都能解析（见 providers/shared.ts）。
  */
 
-import { readPluginProviderField, readPluginProviderSecret } from '../../plugin-providers.service';
 import { getInfraModelConfigSync } from '../../embedding/infra-config.service';
 import type { DecisionCallOptions, DecisionProvider, DecisionProviderResult, DecisionRequest } from '../types';
 import { postDecision } from './shared';
@@ -32,23 +31,11 @@ export function readCustomDecisionConfig(): CustomDecisionConfig {
   const runtime = getInfraModelConfigSync();
   const infra = runtime.decision;
   const active = infra.provider === 'custom';
-  // 已落库的新配置是权威值：自建端点即使没 key，也不能回退到旧插件的 key。
-  const authoritative = active && runtime.source === 'db';
-  const authStyleRaw = String(
-    authoritative
-      ? (infra.authStyle || 'bearer')
-      : (active ? (infra.authStyle || 'bearer') : (readPluginProviderField('decision', 'custom', 'authStyle') || 'bearer'))
-  ).trim().toLowerCase();
+  const authStyleRaw = String(active ? (infra.authStyle || 'bearer') : 'bearer').trim().toLowerCase();
   return {
-    url: authoritative
-      ? infra.endpoint
-      : (active ? infra.endpoint : '') || readPluginProviderField('decision', 'custom', 'url'),
-    model: authoritative
-      ? infra.model
-      : (active ? infra.model : '') || readPluginProviderField('decision', 'custom', 'model'),
-    apiKey: authoritative
-      ? infra.apiKey
-      : (active ? infra.apiKey : '') || readPluginProviderSecret('decision', 'custom'),
+    url: active ? infra.endpoint : '',
+    model: active ? infra.model : '',
+    apiKey: active ? infra.apiKey : '',
     authStyle: authStyleRaw === 'raw' || authStyleRaw === 'header' ? authStyleRaw : 'bearer',
   };
 }

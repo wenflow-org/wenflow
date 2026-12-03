@@ -28,12 +28,12 @@ describe('plugin-states（插件启停）', () => {
   });
 
   it('没有设置行 → 全部启用（缺省不能把能力关掉）', async () => {
-    await expect(getPluginStates()).resolves.toEqual({ web: true, decision: true, image: true, mcp: true });
+    await expect(getPluginStates()).resolves.toEqual({ web: true, image: true, mcp: true });
   });
 
   it('只认布尔值，损坏/多余字段忽略', async () => {
-    findUnique.mockResolvedValue({ key: 'pluginStates', value: JSON.stringify({ web: false, decision: 'no', other: false }) });
-    await expect(getPluginStates()).resolves.toEqual({ web: false, decision: true, image: true, mcp: true });
+    findUnique.mockResolvedValue({ key: 'pluginStates', value: JSON.stringify({ web: false, image: 'no', other: false }) });
+    await expect(getPluginStates()).resolves.toEqual({ web: false, image: true, mcp: true });
   });
 
   it('写开关后刷新缓存，同一进程内立即生效', async () => {
@@ -43,7 +43,7 @@ describe('plugin-states（插件启停）', () => {
     expect(states.web).toBe(false);
     expect(upsert).toHaveBeenCalledWith(expect.objectContaining({
       where: { key: 'pluginStates' },
-      update: { value: JSON.stringify({ web: false, decision: true, image: true, mcp: true }) },
+      update: { value: JSON.stringify({ web: false, image: true, mcp: true }) },
     }));
     // 缓存已更新：不再读 DB
     findUnique.mockClear();
@@ -53,6 +53,6 @@ describe('plugin-states（插件启停）', () => {
 
   it('读取失败 → 按全部启用（fail-open，不打断主链）', async () => {
     findUnique.mockRejectedValue(new Error('db down'));
-    await expect(getPluginStates()).resolves.toEqual({ web: true, decision: true, image: true, mcp: true });
+    await expect(getPluginStates()).resolves.toEqual({ web: true, image: true, mcp: true });
   });
 });

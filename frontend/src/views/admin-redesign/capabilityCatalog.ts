@@ -8,7 +8,7 @@
 //   - 决策：material-quality-gate 在 DECISION_DISABLED / 调用异常时返回 null，按放行处理。
 //   - 生图：teaching-visual.service 捕获生成失败后返回 null，不阻断课堂。
 //   - MCP：executeMcpTool 对停用服务返回 MCP_TOOL_DISABLED，调用方按各自失败策略继续。
-export type PluginId = 'web' | 'decision' | 'image' | 'mcp'
+export type PluginId = 'web' | 'image' | 'mcp'
 
 export interface PluginMember {
   id: string
@@ -40,20 +40,6 @@ export const PLUGIN_GROUPS: readonly PluginGroup[] = [
     ],
     fallback: '检索或抓取失败时资料包标为未找到，不用模型记忆冒充资料。路径按无外部资料继续生成。',
     primary: 'web-search',
-  },
-  {
-    /* 2026-11-07 用户「决策到底是什么，要起个能读懂的名字」：
-       这一组实际做三件事——教学干预裁决（路径/练习的放行与拦截）、作答证据核验（判分证据够不够）、
-       掌握度评估与路由校准（把评估结果写回路由）。原来的「决策」「对资料质量等边界判断做结构化打分」
-       只描述了其中最小的一块，且「决策」二字在后台还指「模型路由决策」，两处混读。
-       2026-11-30 起判定通道统一为 StartLux Decision，不再在界面上暴露旧内部名 JEV。 */
-    id: 'decision',
-    name: '决策与核验',
-    glyph: '决',
-    description: '教学干预裁决 · 作答证据核验 · 掌握度评估与路由校准。',
-    members: [{ id: 'decision-gate', name: '决策与核验' }],
-    fallback: '决策不可用时资料质量闸门按放行处理，不阻塞路径生成。',
-    primary: 'decision-gate',
   },
   {
     id: 'image',

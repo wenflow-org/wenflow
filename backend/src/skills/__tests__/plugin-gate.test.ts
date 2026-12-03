@@ -14,10 +14,10 @@ import { executeSkillWithResult } from '../index';
 import { pluginIdOfSkill, pluginNameOf, isKnownPluginId } from '../../config/plugin-catalog';
 
 describe('插件目录', () => {
-  it('成员 Skill → 插件；带 skill: 前缀也能识别', () => {
+  it('成员 Skill → 插件；带 skill: 前缀也能识别（decision-gate 已从插件移除）', () => {
     expect(pluginIdOfSkill('web-search')).toBe('web');
     expect(pluginIdOfSkill('skill:web-fetch')).toBe('web');
-    expect(pluginIdOfSkill('decision-gate')).toBe('decision');
+    expect(pluginIdOfSkill('decision-gate')).toBeNull();
     expect(pluginIdOfSkill('not-a-plugin-skill')).toBeNull();
   });
 
@@ -31,11 +31,11 @@ describe('插件目录', () => {
 describe('executeSkillWithResult 插件门禁', () => {
   beforeEach(() => {
     getPluginStates.mockReset();
-    getPluginStates.mockResolvedValue({ web: true, decision: true, image: true, mcp: true });
+    getPluginStates.mockResolvedValue({ web: true, image: true, mcp: true });
   });
 
   it('停用的插件 → 成员 Skill 不执行，报出插件名', async () => {
-    getPluginStates.mockResolvedValue({ web: false, decision: true, image: true, mcp: true });
+    getPluginStates.mockResolvedValue({ web: false, image: true, mcp: true });
     await expect(executeSkillWithResult({ id: 'skill:web-search' }, {})).rejects.toThrow(
       '插件「联网」已停用，Skill「web-search」未执行'
     );

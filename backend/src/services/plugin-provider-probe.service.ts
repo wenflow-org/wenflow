@@ -15,8 +15,6 @@
 
 import { getPluginConfigDef, type PluginConfigId } from '../config/plugin-providers';
 import { logger } from '../utils/logger';
-import { createDecisionProviders } from './decision/providers';
-import type { DecisionProvider } from './decision/types';
 import { createFetchProviders } from './fetch/providers';
 import type { FetchProvider } from './fetch/types';
 import { createImageProviders } from './image/providers';
@@ -63,20 +61,6 @@ async function probeFetch(providerId: string): Promise<string> {
   return `抓取可达，返回 ${got} 页`;
 }
 
-async function probeDecision(providerId: string): Promise<string> {
-  const provider = asTable<DecisionProvider>(createDecisionProviders())[providerId];
-  if (!provider) throw new Error(`该构建没有实现 ${providerId}`);
-  const res = await provider.decide(
-    {
-      state: '这段话是中文。',
-      questions: { probe: { type: 'noul', instructions: '这段文字是否为中文？' } },
-    },
-    { timeoutMs: PROBE_TIMEOUT_MS },
-  );
-  const answer = res.answers?.probe;
-  return `判定可达，模型 ${res.model}${answer?.noul !== undefined ? `，概率 ${answer.noul}` : ''}`;
-}
-
 function probeImage(providerId: string): string {
   const provider = asTable<ImageProvider>(createImageProviders())[providerId];
   if (!provider) throw new Error(`该构建没有实现 ${providerId}`);
@@ -104,8 +88,6 @@ export async function probePluginProvider(
       // 联网的 provider 同时服务搜索与抓取两条链：地址分开配，两条都探一次才说明得了「能用」
       detail = await probeSearch(providerId);
       detail += `；${await probeFetch(providerId)}`;
-    } else if (pluginId === 'decision') {
-      detail = await probeDecision(providerId);
     } else {
       detail = probeImage(providerId);
     }

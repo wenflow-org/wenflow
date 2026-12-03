@@ -494,7 +494,7 @@ export function validateTeachingTurnOutput(parsed: any, input: TeachingTurnInput
   const hasFlatKnowledge = KNOWLEDGE_SUBFIELD_KEYS.some((key) => parsed[key] !== undefined);
   if (!parsed.analysis || typeof parsed.analysis !== 'object'
     || (!hasNestedKnowledge && !hasFlatKnowledge)
-    || !parsed.pedagogy || typeof parsed.pedagogy !== 'object' || !parsed.control || typeof parsed.control !== 'object') {
+    || !parsed.control || typeof parsed.control !== 'object') {
     return { valid: false, failureReason: 'TEACHING_TURN_REQUIRED_BLOCK_MISSING' };
   }
 
@@ -747,10 +747,9 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
       // reply 是**用户可见文本**：实测（2026-09-22）模型有时只给了 knowledge/pedagogy 而漏掉 reply，
       // 导致整轮以 TEACHING_TURN_REPLY_MISSING 失败（用户看到"这节课没回应"）。这里点名要求。
       + `0) **必须包含全部顶层块**：reply（非空字符串，老师这一轮真正说给学生听的话，Markdown 文本）、analysis（对象）、`
-      + `knowledge（对象，含 points 数组）、pedagogy（对象，含 strategies）、control（对象）；缺任一块整轮都会失败，不能只给其中一部分；`
+      + `knowledge（对象，含 points 数组）、control（对象）；缺任一块整轮都会失败，不能只给其中一部分；`
       + `1) knowledge.points 要围绕当前任务、验收标准和最近课堂对话动态生成，不要偏题；`
-      + `2) pedagogy.strategies 只能使用允许的枚举；`
-      + `3) 保持当前任务的 core concept 与 target relation 不偏移。`
+      + `2) 保持当前任务的 core concept 与 target relation 不偏移。`
       // 无板指代（2026-11-04 实锤，见 validateTeachingTurnOutput 守卫注释）：点名改写路径。
       // #244：本轮**没有**真实板书，模型自出的 figure/diagram 会被引擎丢弃（学生看不到），
       // 因此这里只能给一条路——写进正文。旧文案的「或真的产出一张图」在无板回合是死路，

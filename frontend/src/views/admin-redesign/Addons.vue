@@ -171,7 +171,6 @@
             <!-- 入口降级为次要描边按钮（2026-11-07 用户「绿开关紧挨深蓝按钮撞色」）：
                  本页没有「唯一主操作」，实心主色留给真正的主按钮（保存 / 新建）。 -->
             <button v-if="p.id === 'mcp'" type="button" class="mk-btn mk-btn--sm" @click="openToolCreate">新建服务</button>
-            <button v-else-if="p.id === 'decision'" type="button" class="mk-btn mk-btn--sm" @click="goDecisionConfig">模型配置 →</button>
             <button v-else type="button" class="mk-btn mk-btn--sm" @click="openConfig(p)">配置</button>
           </div>
 
@@ -440,8 +439,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch, type Component } from 'vue'
-import { useRouter } from 'vue-router'
-import { Globe, Image as ImageIcon, Scale, Wrench } from 'lucide-vue-next'
+import { Globe, Image as ImageIcon, Wrench } from 'lucide-vue-next'
 import { dataSource, investigateAgent, liveSkillStatsMap } from './store'
 import { errMsg, liveRefreshSeq, liveSkillStatsRange } from './live'
 import { adminMcpApi, adminPluginsApi } from '@/api/adminApi'
@@ -456,12 +454,6 @@ import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkSelect from '@/components/mk/MkSelect.vue'
 import MkHint from './MkHint.vue'
 import { toast } from '@/utils/toast'
-
-const router = useRouter()
-
-function goDecisionConfig() {
-  void router?.push({ path: '/admin/system-settings', query: { tab: 'api' } })
-}
 
 /* 独立页（2026-10-19）：原 embedded prop 与 count 上报是给「模型与接入」宿主页签用的，
    页签撤除后一并删除——页头刷新直接调三个加载器。 */
@@ -551,16 +543,6 @@ function capSummary(id: PluginId): Array<{ k: string; v: string }> {
     if (fetch.length && fetch.join(',') !== search.join(',')) {
       lines.push({ k: '抓取', v: fetch.map(labelOf).join(' → ') })
     }
-    return lines
-  }
-
-  if (id === 'decision') {
-    const order = chain('decision')
-    const primary = order[0]
-    if (!primary) return lines
-    lines.push({ k: '引擎', v: labelOf(primary) })
-    const model = fieldValue(primary, 'model')
-    if (model) lines.push({ k: '模型', v: model })
     return lines
   }
 
@@ -693,7 +675,6 @@ async function loadPluginConfigs() {
 /** 能力图标：中文单字 glyph 换成可扫读的线性图标 */
 const PLUGIN_ICONS: Record<PluginId, Component> = {
   web: Globe,
-  decision: Scale,
   image: ImageIcon,
   mcp: Wrench,
 }
@@ -846,7 +827,7 @@ useOverlay(computed(() => toolOpen.value), panelRef)
 useMaskClose(maskRef, () => { toolOpen.value = false })
 
 /* ---------- 插件启停（2026-10-24） ---------- */
-const pluginStates = ref<Record<string, boolean>>({ web: true, decision: true, image: true, mcp: true })
+const pluginStates = ref<Record<string, boolean>>({ web: true, image: true, mcp: true })
 const pluginStateFailed = ref(false)
 /** 在途的插件 id：开关自己 busy，避免连点 */
 const pluginBusy = ref('')

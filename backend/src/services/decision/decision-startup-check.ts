@@ -17,10 +17,6 @@ import {
   IMPLEMENTED_DECISION_PROVIDERS,
   resolveDecisionProviderOrder,
 } from './providers';
-import {
-  readPluginProviderField,
-  readRawPluginChannelOrder,
-} from '../plugin-providers.service';
 import { getInfraModelConfigSync } from '../embedding/infra-config.service';
 import { isDecisionConfigured, isDecisionEnabled } from './decision.service';
 
@@ -218,11 +214,8 @@ export function inspectDecisionStartup(input: DecisionStartupInspectionInput): D
 }
 
 function readActiveModel(provider: string | null): string {
-  // 新平台模型能力是运行时真源；旧插件字段只作迁移前回退。
   const infra = getInfraModelConfigSync().decision;
   if (provider && infra.provider === provider && infra.model) return infra.model;
-  if (provider === 'startlux') return readPluginProviderField('decision', 'startlux', 'model');
-  if (provider === 'custom') return readPluginProviderField('decision', 'custom', 'model');
   return '';
 }
 
@@ -233,7 +226,7 @@ export function collectDecisionStartupInspection(env: NodeJS.ProcessEnv = proces
     disabled: !isDecisionEnabled(),
     configured: isDecisionConfigured(),
     providerOrder,
-    storedOrder: readRawPluginChannelOrder('decision', 'decision'),
+    storedOrder: [],
     activeModel: readActiveModel(providerOrder[0] ?? null),
     env,
   });

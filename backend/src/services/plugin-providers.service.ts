@@ -146,9 +146,6 @@ function isConfigured(pluginId: PluginConfigId, provider: PluginProviderDef): bo
   switch (pluginId) {
     case 'web':
       return Boolean(key);
-    case 'decision':
-      if (provider.id === 'custom') return Boolean(field('url'));
-      return Boolean(key && field('url'));
     case 'image':
       return Boolean(key && field('endpoint'));
     default:

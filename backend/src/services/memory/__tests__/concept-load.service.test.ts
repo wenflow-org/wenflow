@@ -5,6 +5,7 @@ import {
   PROCEDURAL_FACTOR,
   MAX_JUDGE_BATCH,
   PROFILE_TTL_DAYS,
+  judgeConceptLoadByDecisionModel,
   mapProfileToLoad,
   normalizeJudgedProfiles,
   profileFactors,
@@ -228,5 +229,58 @@ describe('ConceptLoadService.resolveProfiles（缓存 + 只判缺项 + 失败降
     const result = await service.resolveProfiles('u1', [], { now: new Date() });
     expect(result.profiles.size).toBe(0);
     expect(deps.callSkill).not.toHaveBeenCalled();
+  });
+
+  it('决策模型快路径命中 → 直接缓存结果，不调 callSkill', async () => {
+    const callDecision = jest.fn().mockResolvedValue({
+      A: profile({ conceptKey: 'A', label: 'A', granularity: 'cluster', knowledgeType: 'procedural', difficultyBand: 'high', rationale: 'decision-model' }),
+    });
+    const { service, deps, writes } = build({ callDecision });
+    const result = await service.resolveProfiles('u1', ['A'], { now: new Date('2026-09-15T01:00:00Z') });
+    expect(callDecision).toHaveBeenCalledTimes(1);
+    expect(deps.callSkill).not.toHaveBeenCalled();
+    expect(result.source).toBe('llm');
+    expect(result.judged).toBe(1);
+    expect(result.profiles.get('A')?.granularity).toBe('cluster');
+    expect(writes.writeCache).toHaveBeenCalledTimes(1);
+  });
+
+  it('决策模型返回 null 或抛错 → 无缝回退到 callSkill', async () => {
+    const { service: s1, deps: d1 } = build({ callDecision: jest.fn().mockResolvedValue(null) });
+    const r1 = await s1.resolveProfiles('u1', ['A'], { now: new Date('2026-09-15T01:00:00Z') });
+    expect(d1.callSkill).toHaveBeenCalledTimes(1);
+    expect(r1.source).toBe('llm');
+
+    const { service: s2, deps: d2 } = build({ callDecision: jest.fn().mockRejectedValue(new Error('decision timeout')) });
+    const r2 = await s2.resolveProfiles('u1', ['A'], { now: new Date('2026-09-15T01:00:00Z') });
+    expect(d2.callSkill).toHaveBeenCalledTimes(1);
+    expect(r2.source).toBe('llm');
+  });
+});
+
+describe('judgeConceptLoadByDecisionModel（System One 题型映射与异常降级）', () => {
+  it('把 3×choice 映射为 ConceptLoadProfile，异常时返回 null', async () => {
+    const now = new Date('2026-09-15T01:00:00Z');
+    const decideImpl = jest.fn().mockResolvedValue({
+      answers: {
+        c0_granularity: { choice: 'cluster', confidence: 0.92 },
+        c0_knowledge: { choice: 'procedural', confidence: 0.88 },
+        c0_difficulty: { choice: 'high', confidence: 0.85 },
+      },
+    });
+    const ok = await judgeConceptLoadByDecisionModel(['动态规划状态转移'], now, { decideImpl });
+    expect(ok).not.toBeNull();
+    expect(ok!['动态规划状态转移']).toMatchObject({
+      granularity: 'cluster',
+      knowledgeType: 'procedural',
+      difficultyBand: 'high',
+      rationale: 'decision-model',
+      source: 'llm',
+    });
+
+    const fail = await judgeConceptLoadByDecisionModel(['动态规划状态转移'], now, {
+      decideImpl: jest.fn().mockRejectedValue(new Error('network error')),
+    });
+    expect(fail).toBeNull();
   });
 });

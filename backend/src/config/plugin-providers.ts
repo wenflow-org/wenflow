@@ -9,7 +9,7 @@
  * → 环境变量 → 目录里的默认值。密钥只存密文，不写进平台设置 JSON。
  */
 
-export type PluginConfigId = 'web' | 'decision' | 'image';
+export type PluginConfigId = 'web' | 'image';
 
 export interface PluginProviderField {
   /** 存取键：平台设置 JSON / 保存入参 */
@@ -118,40 +118,6 @@ export const PLUGIN_CONFIGS: readonly PluginConfigDef[] = [
           { key: 'searchEndpoint', label: '搜索地址', type: 'text', env: ['EXA_API_URL'], fallback: 'https://api.exa.ai/search' },
           { key: 'fetchEndpoint', label: '抓取地址', type: 'text', env: ['EXA_CONTENTS_URL'], fallback: 'https://api.exa.ai/contents' },
           apiKeyField(['EXA_API_KEY']),
-        ],
-      },
-    ],
-  },
-  {
-    id: 'decision',
-    label: '决策',
-    channels: [
-      {
-        id: 'decision',
-        label: '判定',
-        orderEnv: 'DECISION_PROVIDER',
-        defaultOrder: ['startlux'],
-        single: true,
-      },
-    ],
-    providers: [
-      {
-        id: 'startlux',
-        label: 'StartLux Decision',
-        fields: [
-          { key: 'url', label: '服务地址', type: 'text', env: ['STARTLUX_DECISION_URL'], fallback: 'https://decision.startlux.com/v1/systemone' },
-          { key: 'model', label: '模型', type: 'text', env: ['STARTLUX_DECISION_MODEL'], fallback: 'startlux-decision-27b-autothink', placeholder: 'startlux-decision-27b-autothink / startlux-decision-4b-autothink' },
-          apiKeyField(['STARTLUX_DECISION_API_KEY']),
-        ],
-      },
-      {
-        id: 'custom',
-        label: '自建端点',
-        fields: [
-          { key: 'url', label: '服务地址', type: 'text', env: ['DECISION_CUSTOM_URL'] },
-          { key: 'model', label: '模型', type: 'text', env: ['DECISION_CUSTOM_MODEL'] },
-          { key: 'authStyle', label: '鉴权方式', type: 'text', env: ['DECISION_CUSTOM_AUTH_STYLE'], fallback: 'bearer', placeholder: 'bearer / raw / header' },
-          apiKeyField(['DECISION_CUSTOM_API_KEY']),
         ],
       },
     ],

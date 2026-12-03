@@ -111,13 +111,6 @@ describe('plugin-providers（插件外部服务配置）', () => {
     expect(tinyfish?.fields.map((f) => f.key)).toEqual(['searchEndpoint', 'fetchEndpoint', 'apiKey']);
     // 内置值仍按 环境变量 → 目录默认 解析（部署侧镜像的逃生口）
     expect(readPluginProviderField('web', 'tinyfish', 'searchEndpoint')).toBe('https://api.search.tinyfish.ai');
-    // 决策没配 key → StartLux 未配置；旧四家已下线，不再出现在目录里
-    const decision = await getPluginProviderConfig('decision');
-    expect(decision.providers.map((p) => p.id)).toEqual(['startlux', 'custom']);
-    expect(decision.channels[0].order).toEqual(['startlux']);
-    expect(decision.providers.find((p) => p.id === 'startlux')?.configured).toBe(false);
-    // 决策不是内置顺序：仍可由用户排
-    expect(decision.channels.some((c) => c.orderFixed)).toBe(false);
   });
 
   it('保存：密钥落密文表，运行时 getter 立即生效', async () => {
@@ -166,20 +159,17 @@ describe('plugin-providers（插件外部服务配置）', () => {
     expect(view.channels.find((c) => c.id === 'fetch')?.order).toEqual(['exa', 'tavily']);
   });
 
-  /* 2026-11-10 用户「搜索，决策，都不做链式降级了」：单档通道只落第一家，运行时链长恒为 1 */
-  it('搜索 / 决策不做链式降级：保存多家只留第一家', async () => {
+  it('搜索不做链式降级：保存多家只留第一家', async () => {
     await loadPluginProviderConfig();
-    await savePluginProviderConfig('decision', { orders: { decision: ['custom', 'startlux'] } });
-    expect(readPluginChannelOrder('decision', 'decision')).toEqual(['custom']);
     await savePluginProviderConfig('web', { orders: { search: ['exa', 'tavily'] } });
     expect(readPluginChannelOrder('web', 'search')).toEqual(['exa']);
   });
 
   it('通道优先级：未知 provider / 未知通道被拒，空数组 = 删掉覆盖回落默认', async () => {
     await loadPluginProviderConfig();
-    await expect(savePluginProviderConfig('decision', { orders: { decision: ['bing'] } }))
+    await expect(savePluginProviderConfig('web', { orders: { search: ['bing'] } }))
       .rejects.toThrow(/未知 provider/);
-    await expect(savePluginProviderConfig('decision', { orders: { nope: ['startlux'] } }))
+    await expect(savePluginProviderConfig('web', { orders: { nope: ['exa'] } }))
       .rejects.toThrow(/未知通道/);
     await savePluginProviderConfig('web', { orders: { fetch: ['exa'] } });
     expect(readPluginChannelOrder('web', 'fetch')).toEqual(['exa']);
@@ -194,14 +184,12 @@ describe('plugin-providers（插件外部服务配置）', () => {
     expect(readPluginChannelOrder('web', 'fetch')).toEqual(['exa', 'tavily']);
   });
 
-  /* 迁移自检（P1-3）：旧版本把决策 provider 存成 alibaba，hydrate 会把它过滤掉。
-     运行时看起来像从未配置，但启动日志必须能看出「平台里还存着旧通道」。 */
   it('保留平台原样顺序供迁移自检，运行时仍过滤未知 provider', async () => {
-    ordersValue = JSON.stringify({ decision: { decision: ['alibaba'] } });
+    ordersValue = JSON.stringify({ web: { fetch: ['alibaba'] } });
     await loadPluginProviderConfig();
 
-    expect(readPluginChannelOrder('decision', 'decision')).toEqual(['startlux']);
-    expect(readRawPluginChannelOrder('decision', 'decision')).toEqual(['alibaba']);
+    expect(readPluginChannelOrder('web', 'fetch')).toEqual(['tinyfish', 'tavily']);
+    expect(readRawPluginChannelOrder('web', 'fetch')).toEqual(['alibaba']);
   });
 
   it('平台密文优先于环境变量，视图只回尾号', async () => {
