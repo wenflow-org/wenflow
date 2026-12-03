@@ -20,6 +20,8 @@ import {
 } from './anchor-probe-emit';
 import { simulatedNowOr } from '../../services/virtual-lab/simulation-clock-context';
 import { buildEvidenceProvenance } from '../learner/evidence-provenance';
+import { decide, isDecisionConfigured, isDecisionEnabled } from '../decision';
+import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../decision/types';
 import {
   CHECKPOINT_MAX_ATTEMPTS,
   normalizeForKeywordMatch,
@@ -683,11 +685,91 @@ export async function judgeShortAnswerByRubricModel(
 }
 
 /**
- * 分级判分入口（2026-11-08；2026-12-03 补齐简答事实反证复核）：
+ * 决策模型简答复核（异构裁判）：使用 SystemOne 决策模型同时判断语义覆盖与事实反证。
+ * 返回 null = 决策模型未启用/未配置/调用异常，由调用方自动回退到聊天模型 rubric 复核。
+ */
+export async function judgeShortAnswerByDecisionModel(
+  checkpoint: Pick<TeachingCheckpoint, 'question' | 'expectedKeywords'>,
+  submission: { answerText?: string },
+  codeJudgement: CheckpointCodeJudgement,
+  decideImpl: (
+    request: DecisionRequest,
+    options?: DecisionCallOptions,
+  ) => Promise<Pick<DecisionResponse, 'answers' | 'model' | 'provider'>> = decide,
+): Promise<CheckpointCodeJudgement | null> {
+  const answerText = String(submission?.answerText || '').trim();
+  if (!answerText) return null;
+  const keywords = (checkpoint.expectedKeywords || []).map((raw) => String(raw ?? '')).filter(Boolean);
+  if (keywords.length === 0) return null;
+  try {
+    const res = await decideImpl({
+      state: {
+        题目: String(checkpoint.question ?? ''),
+        评分要点: keywords,
+        学生作答: answerText,
+      },
+      questions: {
+        verdict: {
+          type: 'choice',
+          question: '综合语义覆盖与事实正确性，这道简答题的学生作答应该如何判定？',
+          instructions: '只有当学生作答在语义上覆盖全部评分要点且不存在明显事实错误、因果倒置或否定必要条件时，才选 pass；若包含错误前提或相反结论（即使提到了关键词），选 factual_error；若只是遗漏关键要点，选 missing_points。',
+          criteria: {
+            pass: '语义覆盖全部评分要点，且无明显事实错误或因果倒置',
+            factual_error: '包含明显事实错误、因果颠倒、条件反转或否定核心机制（即使命中关键词）',
+            missing_points: '没有明显事实错误，但缺少一个或多个必要评分要点，或过于空泛',
+          },
+        },
+      },
+    });
+    const ans = res?.answers?.verdict;
+    const choice = ans?.choice;
+    if (choice !== 'pass' && choice !== 'factual_error' && choice !== 'missing_points') {
+      throw new Error(`DECISION_JUDGE_INVALID_CHOICE:${String(choice ?? '')}`);
+    }
+    const prob = ans?.probabilities?.[choice];
+    const pct = typeof prob === 'number' && Number.isFinite(prob) ? `（p=${(prob * 100).toFixed(1)}%）` : '';
+    const modelTag = res.model || res.provider || 'decision';
+    if (choice === 'pass') {
+      return {
+        judgedBy: 'model-rubric',
+        passed: true,
+        detail: `决策模型（${modelTag}）语义与事实复核通过${pct}`,
+      };
+    }
+    if (choice === 'factual_error') {
+      return {
+        judgedBy: 'model-rubric',
+        passed: false,
+        detail: codeJudgement.passed
+          ? `要点词面虽命中，但决策模型（${modelTag}）事实复核未通过：存在事实错误或结论反转${pct}`
+          : `决策模型（${modelTag}）复核未通过：存在事实错误或结论反转${pct}`,
+      };
+    }
+    return {
+      judgedBy: 'model-rubric',
+      passed: false,
+      detail: `决策模型（${modelTag}）语义复核未通过：缺少关键要点${pct}`,
+    };
+  } catch (error) {
+    recordDegradation({
+      source: 'ai-teaching/checkpoint-decision-judge',
+      faultCategory: 'UNKNOWN',
+      severity: 'P3_NOTICE',
+      impactedDimensions: ['checkpoint-judgement'],
+      mitigationApplied: 'fallback-to-rubric-model',
+      rootCauseMessage: degradationCause(error),
+    });
+    return null;
+  }
+}
+
+/**
+ * 分级判分入口（2026-11-08；2026-12-03 补齐简答事实反证复核 + 优先走异构决策模型）：
  * - 选择题：correctOption 确定性比对（不变，仍是独立传感器）；
- * - 简答：
- *   - 词面全命中时，也经一次语义与事实复核防「关键词命中但结论写反」误判（复核判负一票否决，复核通过或异常回退时保留 code 正裁决）；
- *   - 词面未全命中时，升级一次模型 rubric 语义复核（同义改写不再误杀；复核失败保守回退 code 负裁决）。
+ * - 简答：优先使用 StartLux 决策模型（`isDecisionEnabled() && isDecisionConfigured()`）做异构复核，
+ *   未配置或异常时自动回退到聊天模型 rubric 复核：
+ *   - 词面全命中时，复核判负一票否决，复核通过或异常回退时保留 code 正裁决；
+ *   - 词面未全命中时，同义改写不再误杀；复核失败保守回退 code 负裁决。
  */
 export async function resolveCheckpointJudgement(
   checkpoint: Pick<TeachingCheckpoint, 'type' | 'question' | 'options' | 'correctOptionIds' | 'expectedKeywords'>,
@@ -697,7 +779,11 @@ export async function resolveCheckpointJudgement(
 ): Promise<CheckpointCodeJudgement | null> {
   if (!base || base.judgedBy !== 'code') return base;
   if (checkpoint.type !== 'short_answer') return base;
-  const modelVerdict = await judgeShortAnswerByRubricModel(checkpoint, submission, base, judgeCall);
+  const decisionVerdict = !judgeCall && isDecisionEnabled() && isDecisionConfigured()
+    ? await judgeShortAnswerByDecisionModel(checkpoint, submission, base)
+    : null;
+  const modelVerdict = decisionVerdict
+    ?? await judgeShortAnswerByRubricModel(checkpoint, submission, base, judgeCall);
   if (base.passed === true) {
     if (modelVerdict && modelVerdict.passed === false) return modelVerdict;
     return base;

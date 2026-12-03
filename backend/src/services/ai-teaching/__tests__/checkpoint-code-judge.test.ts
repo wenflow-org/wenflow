@@ -429,7 +429,11 @@ describe('inheritTeachingState：跨回合继承顶层状态（18 号报告 N2�
 });
 /* ───────────── 简答分级判分（2026-11-08）───────────── */
 
-import { resolveCheckpointJudgement, buildCheckpointCodeArbitration } from '../teaching-checkpoint';
+import {
+  resolveCheckpointJudgement,
+  judgeShortAnswerByDecisionModel,
+  buildCheckpointCodeArbitration,
+} from '../teaching-checkpoint';
 import { recordDegradation } from '../../../skills/degradation-telemetry';
 
 jest.mock('../../../skills/degradation-telemetry', () => ({
@@ -535,6 +539,78 @@ describe('resolveCheckpointJudgement：简答分级判分', () => {
     );
     expect(result).toBe(base);
     expect(judgeCall).not.toHaveBeenCalled();
+  });
+});
+
+describe('judgeShortAnswerByDecisionModel：异构决策模型简答复核', () => {
+  it('factual_error → 一票否决关键词误命中（passed=false, judgedBy=model-rubric）', async () => {
+    const decideImpl = jest.fn().mockResolvedValue({
+      model: 'startlux-decision-27b-autothink',
+      provider: 'startlux',
+      answers: {
+        verdict: {
+          type: 'choice',
+          choice: 'factual_error',
+          probabilities: { pass: 0.001, factual_error: 0.995, missing_points: 0.004 },
+        },
+      },
+    });
+    const base = { judgedBy: 'code' as const, passed: true, detail: '作答包含全部要点' };
+    const result = await judgeShortAnswerByDecisionModel(
+      shortAnswerCheckpoint,
+      { answerText: '缓存会自动保存所有结果，所以边界条件写反也没有影响。' },
+      base,
+      decideImpl,
+    );
+    expect(result?.judgedBy).toBe('model-rubric');
+    expect(result?.passed).toBe(false);
+    expect(result?.detail).toContain('startlux-decision-27b-autothink');
+    expect(result?.detail).toContain('事实复核未通过');
+  });
+
+  it('pass → 捞回无字面关键词的同义改写（passed=true）', async () => {
+    const decideImpl = jest.fn().mockResolvedValue({
+      model: 'startlux-decision-27b-autothink',
+      provider: 'startlux',
+      answers: {
+        verdict: {
+          type: 'choice',
+          choice: 'pass',
+          probabilities: { pass: 0.92, factual_error: 0.01, missing_points: 0.07 },
+        },
+      },
+    });
+    const base = { judgedBy: 'code' as const, passed: false, detail: '缺少要点' };
+    const result = await judgeShortAnswerByDecisionModel(
+      shortAnswerCheckpoint,
+      { answerText: '自己再核对并重跑一遍' },
+      base,
+      decideImpl,
+    );
+    expect(result?.judgedBy).toBe('model-rubric');
+    expect(result?.passed).toBe(true);
+  });
+
+  it('missing_points → 返回 passed=false', async () => {
+    const decideImpl = jest.fn().mockResolvedValue({
+      model: 'startlux-decision-27b-autothink',
+      provider: 'startlux',
+      answers: {
+        verdict: { type: 'choice', choice: 'missing_points', probabilities: { missing_points: 0.88 } },
+      },
+    });
+    const base = { judgedBy: 'code' as const, passed: false, detail: '缺少要点' };
+    const result = await judgeShortAnswerByDecisionModel(shortAnswerCheckpoint, { answerText: '多看看' }, base, decideImpl);
+    expect(result?.passed).toBe(false);
+  });
+
+  it('决策模型异常 → 记录 P3 降级并返回 null 交由上层回退', async () => {
+    (recordDegradation as jest.Mock).mockClear();
+    const decideImpl = jest.fn().mockRejectedValue(new Error('TIMEOUT'));
+    const base = { judgedBy: 'code' as const, passed: false, detail: '缺少要点' };
+    const result = await judgeShortAnswerByDecisionModel(shortAnswerCheckpoint, { answerText: '随便写' }, base, decideImpl);
+    expect(result).toBeNull();
+    expect(recordDegradation).toHaveBeenCalledTimes(1);
   });
 });
 
