@@ -7,12 +7,10 @@
  * 3. provider 用 Bearer 密钥 + 目录端点 + 指定模型调用。
  */
 
-const readPluginProviderField = jest.fn();
-const readPluginProviderSecret = jest.fn();
+const getInfraModelConfigSync = jest.fn();
 
-jest.mock('../../plugin-providers.service', () => ({
-  readPluginProviderField: (...args: unknown[]) => readPluginProviderField(...args),
-  readPluginProviderSecret: (...args: unknown[]) => readPluginProviderSecret(...args),
+jest.mock('../../embedding/infra-config.service', () => ({
+  getInfraModelConfigSync: (...args: unknown[]) => getInfraModelConfigSync(...args),
 }));
 
 const postDecision = jest.fn();
@@ -27,12 +25,15 @@ import { StartLuxDecisionProvider } from '../providers/startlux';
 describe('StartLux Decision provider', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    readPluginProviderField.mockImplementation((_plugin: string, _provider: string, key: string) => {
-      if (key === 'url') return 'https://decision.startlux.com/v1/systemone';
-      if (key === 'model') return 'startlux-decision-27b-autothink';
-      return '';
+    getInfraModelConfigSync.mockReturnValue({
+      source: 'db',
+      decision: {
+        provider: 'startlux',
+        endpoint: 'https://decision.startlux.com/v1/systemone',
+        apiKey: 'sk-test',
+        model: 'startlux-decision-27b-autothink',
+      },
     });
-    readPluginProviderSecret.mockReturnValue('sk-test');
   });
 
   it('question 并入 instructions，且请求体不出现 question 字段', () => {
@@ -92,7 +93,15 @@ describe('StartLux Decision provider', () => {
   });
 
   it('缺密钥时判为未配置', () => {
-    readPluginProviderSecret.mockReturnValue('');
+    getInfraModelConfigSync.mockReturnValue({
+      source: 'db',
+      decision: {
+        provider: 'startlux',
+        endpoint: 'https://decision.startlux.com/v1/systemone',
+        apiKey: '',
+        model: 'startlux-decision-27b-autothink',
+      },
+    });
     const provider = new StartLuxDecisionProvider();
     expect(provider.isConfigured()).toBe(false);
   });

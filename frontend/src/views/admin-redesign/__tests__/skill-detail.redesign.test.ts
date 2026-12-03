@@ -315,7 +315,7 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
     // 缩放：zoom 参与布局（放大后出真实滚动范围），宽度由 JS 给 px——
     // zoom 的百分比语义会把 width:100% 钉死在容器宽，缩小时看不出变化
     expect(OrchestratorSource).toContain('zoom: String(odgZoom.value)')
-    expect(OrchestratorSource).toContain('width: odgBaseW.value ?')
+    expect(OrchestratorSource).toContain("width: odgZoom.value === 1 ? '100%' : odgBaseW.value ?")
     // 滚轮直缩（不带修饰键）+ 连续无档位：比例走指数曲线，只夹上下限
     expect(OrchestratorSource).toContain('@wheel.prevent="onOdgWheelZoom"')
     expect(OrchestratorSource).not.toContain('ODG_ZOOM_STEP')

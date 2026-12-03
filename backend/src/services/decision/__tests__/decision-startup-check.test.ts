@@ -16,25 +16,18 @@ jest.mock('../providers', () => ({
   IMPLEMENTED_DECISION_PROVIDERS: ['startlux', 'custom'],
   resolveDecisionProviderOrder: jest.fn(),
 }));
-jest.mock('../../plugin-providers.service', () => ({
-  readRawPluginChannelOrder: jest.fn(),
-  readPluginProviderField: jest.fn(),
-}));
 jest.mock('../../embedding/infra-config.service', () => ({
   getInfraModelConfigSync: jest.fn(),
 }));
 
 import { isDecisionConfigured, isDecisionEnabled } from '../decision.service';
 import { resolveDecisionProviderOrder } from '../providers';
-import { readPluginProviderField, readRawPluginChannelOrder } from '../../plugin-providers.service';
 import { getInfraModelConfigSync } from '../../embedding/infra-config.service';
 import { collectDecisionStartupInspection, inspectDecisionStartup } from '../decision-startup-check';
 
 const mockEnabled = isDecisionEnabled as jest.Mock;
 const mockConfigured = isDecisionConfigured as jest.Mock;
 const mockOrder = resolveDecisionProviderOrder as jest.Mock;
-const mockRawOrder = readRawPluginChannelOrder as jest.Mock;
-const mockField = readPluginProviderField as jest.Mock;
 const mockInfra = getInfraModelConfigSync as jest.Mock;
 
 beforeEach(() => {
@@ -42,8 +35,6 @@ beforeEach(() => {
   mockEnabled.mockReturnValue(true);
   mockConfigured.mockReturnValue(true);
   mockOrder.mockReturnValue(['startlux']);
-  mockRawOrder.mockReturnValue([]);
-  mockField.mockReturnValue('legacy-model');
   mockInfra.mockReturnValue({
     decision: { provider: 'startlux', model: 'startlux-decision-27b-autothink' },
     source: 'db',
@@ -173,9 +164,8 @@ describe('inspectDecisionStartup', () => {
 });
 
 describe('collectDecisionStartupInspection', () => {
-  it('从运行时顺序、平台原样顺序与当前模型汇总状态', () => {
+  it('从运行时顺序与当前模型汇总状态', () => {
     mockOrder.mockReturnValue(['custom']);
-    mockRawOrder.mockReturnValue(['venice']);
     mockInfra.mockReturnValue({
       decision: { provider: 'custom', model: 'laya-systemone' },
       source: 'db',
@@ -183,10 +173,9 @@ describe('collectDecisionStartupInspection', () => {
 
     const res = collectDecisionStartupInspection({ DECISION_PROVIDER: 'venice' });
 
-    expect(mockRawOrder).toHaveBeenCalledWith('decision', 'decision');
     expect(res.activeProvider).toBe('custom');
     expect(res.activeModel).toBe('laya-systemone');
-    expect(res.savedLegacyProviders).toEqual(['venice']);
+    expect(res.savedLegacyProviders).toEqual([]);
     expect(res.legacyProviders).toEqual(['venice']);
     expect(res.state).toBe('migration');
   });
