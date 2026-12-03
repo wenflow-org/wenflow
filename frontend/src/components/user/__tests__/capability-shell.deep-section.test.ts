@@ -146,6 +146,7 @@ describe('CapabilityShell 分段器激活判定（走查 2026-11-01 P20）', () 
     expect(row, '取不到 .uc__segrow 规则').toContain('justify-content: center;');
     const btn = css.match(/\.uc__seg__btn\s*\{[^}]*\}/)?.[0] ?? '';
     expect(btn, '取不到 .uc__seg__btn 规则').toContain('padding: 6px 20px;');
-    expect(btn).toContain('font-size: 14px;');
+    // 基准 14px，随字级档位倍率放大（<1440 恒为 14px）
+    expect(btn).toContain('font-size: calc(14px * var(--mk-fs-scale));');
   });
 });

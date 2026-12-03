@@ -1929,7 +1929,7 @@ function loadGuidance() {
    --faint(#5f6f8c) 被抬成有效色 rgb(133,145,168)，对页面底 #f7f8fa 仅 2.98:1
    （暗色同算法 3.93:1），低于 AA 正文 4.5:1；同页其他 12px 灰字（如「系统建议」）都没叠透明度、5.07:1。
    去掉透明度后回到 --faint 本色，与本页其余 12px 灰字同档，字号维持 12px 下限。 */
-.state__ai-note :deep(.ai-note) { font-size: 12px; }
+.state__ai-note :deep(.ai-note) { font-size: calc(12px * var(--mk-fs-scale)); }
 
 /* 原型 924：非学习台屏幕统一 880px 居中。原 1080px + `1fr + 300px` 侧栏栅格已撤——
    原型该屏是单列流，侧栏卡并入主列（见模板 .side 注释） */
@@ -1944,9 +1944,9 @@ function loadGuidance() {
   display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
   padding-bottom: 2px;
 }
-.state__head h1 { margin: 0; font-size: 22px; font-weight: 800; color: var(--ink); }
-.state__head p { margin: 3px 0 0; font-size: 13px; color: var(--muted); }
-.kicker { font-size: 12px; font-weight: 800; letter-spacing: .06em; color: var(--blue-deep); }
+.state__head h1 { margin: 0; font-size: calc(22px * var(--mk-fs-scale)); font-weight: 800; color: var(--ink); }
+.state__head p { margin: 3px 0 0; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); }
+.kicker { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; letter-spacing: .06em; color: var(--blue-deep); }
 
 /* 原页头三合一 KPI 胶囊（连续天数 / 近 7 天分钟 / 已掌握知识点）已删除：
    2026-11-30 走查确认三个数字都在别处有唯一出处，页头不再重复。 */
@@ -1994,7 +1994,7 @@ function loadGuidance() {
    数字不再各走一套折线色——否则绿点配蓝数字、紫点配绿数字，看图时大脑对不上。
    暗色档补纯白（--wf-neutral-950 在暗色档 = #FFFFFF）：--ink 是 #efeff0 的柔白，
    与本页「关键数值纯白」的定稿差一档。 */
-.vitals--meta b { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
+.vitals--meta b { font-size: calc(16px * var(--mk-fs-scale)); font-weight: 800; font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
 [data-theme='dark'] .vitals--meta b { color: var(--wf-neutral-950); }
 .vitals--meta b i { font-size: var(--mk-fs-12); font-style: normal; font-weight: 600; color: var(--faint); }
 /* 分档标签 = 紧凑小方签（2026-11-05 全局去肥胖化；2026-11-06 审计 §1）：
@@ -2039,7 +2039,7 @@ function loadGuidance() {
   margin: -2px 0 12px;
   padding: 8px 12px;
   border-radius: var(--mk-radius-lg);
-  font-size: 12.5px; line-height: 1.6;
+  font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.6;
   background: color-mix(in srgb, var(--muted) 8%, var(--surface));
   color: var(--muted);
 }
@@ -2052,7 +2052,7 @@ function loadGuidance() {
 /* 长窗口 + 短数据：横轴收紧的唯一提示位（不占卡头，避免与 [近7天|近30天] 打架） */
 .trend__range-note {
   margin: 0 0 8px;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   line-height: 1.6;
   color: var(--faint);
 }
@@ -2103,7 +2103,7 @@ function loadGuidance() {
   display: inline-flex; align-items: center;
   border: 1px solid var(--line); background: var(--surface);
   border-radius: 6px;
-  font: inherit; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer;
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--muted); cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 .seg__item:hover { color: var(--blue-deep); border-color: color-mix(in srgb, var(--blue) 35%, transparent); }
@@ -2126,8 +2126,8 @@ function loadGuidance() {
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 .sug__icon { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; }
-.sug__body strong { font-size: 13.5px; }
-.sug__body p { margin: 3px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+.sug__body strong { font-size: calc(13.5px * var(--mk-fs-scale)); }
+.sug__body p { margin: 3px 0 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.6; }
 /* 建议动作单独一行（不再塞进括号）：状态一行、动作一行，布局自己说明先后 */
 .sug__body .sug__action { margin-top: 2px; color: var(--ink); font-weight: 600; }
 .sug__cta {
@@ -2159,16 +2159,16 @@ function loadGuidance() {
 }
 .advisory__head {
   display: flex; align-items: center; gap: 7px;
-  font-size: 12.5px; font-weight: 800; color: var(--ink);
+  font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 800; color: var(--ink);
 }
-.advisory__head strong { font-size: 14px; }
+.advisory__head strong { font-size: calc(14px * var(--mk-fs-scale)); }
 .advisory__star { width: 15px; height: 15px; flex: 0 0 auto; color: var(--amber); }
 /* 卡头右侧的来源标注（AI 生成 / 系统建议）：跟 head 同色会抢星标语义，压回 meta 灰 */
 .advisory__head .band__meta { margin-left: auto; font-weight: 600; color: var(--faint); }
 .advisory__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; }
 .advisory__actions { display: flex; gap: 9px; flex-wrap: wrap; }
-.advisory__multi { margin: 0; font-size: 12.5px; color: var(--muted); }
-.advisory__done { margin: 0; font-size: 12.5px; font-weight: 700; color: var(--green-ink); }
+.advisory__multi { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted); }
+.advisory__done { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 700; color: var(--green-ink); }
 /* 次级区块（学习调控）：与正文之间用分隔线分层，卡内再分一层，避免与建议正文糊在一起 */
 .advisory__sub {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
@@ -2204,10 +2204,10 @@ function loadGuidance() {
 
 /* ---------- 两行清单卡（原型 wf-reviewlist，794-799）：名称 + 84px 进度条 + 右对齐数值 ---------- */
 .rlist__rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-.rlist__row { display: grid; grid-template-columns: 1fr 84px 40px; align-items: center; gap: 10px; font-size: 13px; }
+.rlist__row { display: grid; grid-template-columns: 1fr 84px 40px; align-items: center; gap: 10px; font-size: calc(13px * var(--mk-fs-scale)); }
 .rlist__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .rlist__pct {
-  text-align: right; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums;
+  text-align: right; color: var(--faint); font-size: calc(12px * var(--mk-fs-scale)); font-variant-numeric: tabular-nums;
 }
 /* 进度条原语（原型 wf-bar 267-268）：6px 轨（--bar-track）+ 蓝→青渐变填充 */
 .wf-bar { height: 6px; border-radius: 999px; background: var(--bar-track, color-mix(in srgb, var(--line) 60%, transparent)); overflow: hidden; }
@@ -2222,9 +2222,9 @@ function loadGuidance() {
 .sidecard { padding: 16px 18px; display: grid; gap: 10px; }
 .pref, .legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .pref li { display: grid; gap: 2px; }
-.pref strong { font-size: 13px; }
-.pref span { font-size: 12.5px; color: color-mix(in srgb, var(--ink) 72%, var(--muted)); }
-.legend li { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; color: color-mix(in srgb, var(--ink) 72%, var(--muted)); line-height: 1.65; }
+.pref strong { font-size: calc(13px * var(--mk-fs-scale)); }
+.pref span { font-size: calc(12.5px * var(--mk-fs-scale)); color: color-mix(in srgb, var(--ink) 72%, var(--muted)); }
+.legend li { display: flex; align-items: baseline; gap: 8px; font-size: calc(12.5px * var(--mk-fs-scale)); color: color-mix(in srgb, var(--ink) 72%, var(--muted)); line-height: 1.65; }
 .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
 .dot--green { background: var(--wf-color-success); }
 .dot--blue { background: var(--blue); }
@@ -2252,7 +2252,7 @@ function loadGuidance() {
 }
 .chart__retry:hover { background: color-mix(in srgb, var(--blue) 12%, transparent); }
 .chart__empty {
-  padding: 30px 0; text-align: center; color: var(--faint); font-size: 13px;
+  padding: 30px 0; text-align: center; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale));
   border: 1px dashed var(--line); border-radius: var(--mk-radius-xl); background: var(--canvas);
 }
 /* 首用空态（无任何学习状态数据）：补一枚图标与一个可执行的下一步——
@@ -2265,7 +2265,7 @@ function loadGuidance() {
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
 }
-.chart__empty--first strong { font-size: 15px; color: var(--ink); }
+.chart__empty--first strong { font-size: calc(15px * var(--mk-fs-scale)); color: var(--ink); }
 .chart__empty--first p { max-width: 42ch; line-height: 1.7; }
 .chart__empty-cta {
   margin-top: 14px;
@@ -2273,7 +2273,7 @@ function loadGuidance() {
   min-height: 44px; padding: 0 22px;
   border-radius: var(--mk-radius-xl);
   background: var(--blue); color: var(--text-on-primary);
-  font-size: 14px; font-weight: 700; text-decoration: none;
+  font-size: calc(14px * var(--mk-fs-scale)); font-weight: 700; text-decoration: none;
   transition: background 0.16s ease;
 }
 .chart__empty-cta:hover { background: var(--blue-deep); }
@@ -2290,7 +2290,7 @@ function loadGuidance() {
 .guide { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .guide__plan {
   margin: 0;
-  font-size: 13px; line-height: 1.65; color: var(--muted);
+  font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.65; color: var(--muted);
 }
 /* 建议行是全卡最重要的句子：颜色抬一档、字重抬一档 */
 .guide__plan { color: var(--ink); }
@@ -2313,16 +2313,16 @@ function loadGuidance() {
 }
 .review__toggle .band__chev { margin-left: auto; }
 .review__body { margin-top: 10px; }
-.review__title { margin: 0; font-size: 15px; }
-.review__src { font-size: 12px; color: var(--faint); }
-.review__narrative { margin: 8px 0 0; font-size: 13px; line-height: 1.6; }
+.review__title { margin: 0; font-size: calc(15px * var(--mk-fs-scale)); }
+.review__src { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
+.review__narrative { margin: 8px 0 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.6; }
 .review__list { margin: 10px 0 0; padding-left: 16px; display: grid; gap: 8px; }
-.review__item strong { display: block; font-size: 13px; }
-.review__action { display: block; margin-top: 2px; font-size: 12px; color: var(--faint); }
+.review__item strong { display: block; font-size: calc(13px * var(--mk-fs-scale)); }
+.review__action { display: block; margin-top: 2px; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
 /* ---------- 学习调控（2026-09-27）：待确认 / 已自动处理 / 已执行的调整 ---------- */
 .ctl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .ctl + .ctl { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
-.ctl__label { margin: 0; font-size: 12px; font-weight: 800; color: var(--faint); letter-spacing: 0.04em; }
+.ctl__label { margin: 0; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; color: var(--faint); letter-spacing: 0.04em; }
 .ctl__label b { margin-left: 6px; color: var(--blue); }
 /* .ctl__empty 已删（2026-11-05）：空态段落在「无待确认整块隐藏」那一刀移除后，
    这条样式靠模板注释里的类名残留存活；本轮注释重写后规则 7 正确判死，随之删除 */
@@ -2337,16 +2337,16 @@ function loadGuidance() {
 /* 路径名药丸（390 实测 249px nowrap）是整页横向溢出的 min-content 源头：
    药丸必须可收缩并省略，卡头行才允许比内容窄（配合各层 minmax(0,1fr) 轨道，#122）。 */
 .ctl-card__head .dec__tag { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ctl-card__head time { margin-left: auto; font-size: 12px; color: var(--faint); white-space: nowrap; }
-.ctl-card__merged { font-size: 12px; color: var(--amber-ink); }
-.ctl-card__body { margin: 0; font-size: 13px; line-height: 1.65; color: var(--ink); }
-.ctl-card__evidence { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.6; }
+.ctl-card__head time { margin-left: auto; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); white-space: nowrap; }
+.ctl-card__merged { font-size: calc(12px * var(--mk-fs-scale)); color: var(--amber-ink); }
+.ctl-card__body { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.65; color: var(--ink); }
+.ctl-card__evidence { margin: 0; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.6; }
 /* 调整策略禁用该卡确认入口的原因行 */
-.ctl-card__blocked { margin: 0; font-size: 12px; color: var(--amber-ink, #b45309); line-height: 1.6; }
+.ctl-card__blocked { margin: 0; font-size: calc(12px * var(--mk-fs-scale)); color: var(--amber-ink, #b45309); line-height: 1.6; }
 .ctl-card__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ctl-card__confirm {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  font-size: 12.5px; color: var(--muted);
+  font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted);
   padding: 9px 11px;
   border: 1px dashed var(--line); border-radius: var(--mk-radius-lg);
   background: var(--canvas);
@@ -2374,8 +2374,8 @@ function loadGuidance() {
 .ctl-btn--ghost { border-color: transparent; background: transparent; }
 .ctl__rows { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
 .ctl__rows li { display: flex; align-items: baseline; gap: 10px; }
-.ctl__row-text { flex: 1; min-width: 0; font-size: 12.5px; color: color-mix(in srgb, var(--ink) 72%, var(--muted)); line-height: 1.6; }
-.ctl__row-time { font-size: 12px; color: var(--faint); white-space: nowrap; }
+.ctl__row-text { flex: 1; min-width: 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: color-mix(in srgb, var(--ink) 72%, var(--muted)); line-height: 1.6; }
+.ctl__row-time { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); white-space: nowrap; }
 /* 记录超长时的展开出口：次级文字按钮，不抢 CTA 的视觉层级 */
 .ctl__more {
   margin-top: 8px;
@@ -2383,7 +2383,7 @@ function loadGuidance() {
   border: 0;
   background: none;
   font: inherit;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--blue-deep);
   cursor: pointer;
@@ -2439,8 +2439,8 @@ function loadGuidance() {
 </style>
 
 <style scoped>
-.chart__empty strong { font-size: 14px; color: var(--muted); display: block; margin-bottom: 6px; }
-.chart__empty p { margin: 0; font-size: 12.5px; color: var(--faint); }
+.chart__empty strong { font-size: calc(14px * var(--mk-fs-scale)); color: var(--muted); display: block; margin-bottom: 6px; }
+.chart__empty p { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--faint); }
 /* 引导文案加载失败时的原地重试按钮（2026-11-06 审计 §1：卡内按钮改 8px 控件圆角，
    不再用 16px 大圆角；高度维持 36+ 的触控带，见 .chart__retry 同类取舍） */
 .guide-retry {
@@ -2464,12 +2464,17 @@ function loadGuidance() {
   cursor: pointer; list-style: none;
   display: inline-grid; place-items: center;
   width: 22px; height: 22px; border-radius: 50%;
-  color: var(--faint); font-size: 14px; line-height: 1;
+  color: var(--faint); font-size: calc(14px * var(--mk-fs-scale)); line-height: 1;
   transition: background var(--mk-dur-fast, 120ms) ease, color var(--mk-dur-fast, 120ms) ease;
 }
 .band__help-btn::-webkit-details-marker { display: none; }
 .band__help-btn:hover { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 10%, transparent); }
 .band__help[open] .band__help-btn { color: var(--blue-deep); }
+/* 触控热区（2026-12-03 多分辨率走查 P2-3）：ⓘ 只有 22×22，低于 36 的触控地板。触控档把圆钮
+   扩到 36×36（仍是正圆、字形居中），上下各让 8px 负外边距回去，标题行高基本不动。 */
+@media (hover: none), (pointer: coarse), (max-width: 1024px) {
+  .band__help-btn { width: 36px; height: 36px; margin-block: calc(-1 * var(--mk-space-2)); }
+}
 .band__help .legend {
   position: absolute; left: 0; top: calc(100% + 6px); z-index: 30;
   width: min(340px, calc(100vw - 64px));
@@ -2502,7 +2507,7 @@ function loadGuidance() {
 .mbar__legend {
   list-style: none; margin: 10px 0 0; padding: 0;
   display: flex; flex-wrap: wrap; gap: 6px 16px;
-  font-size: 12px; color: var(--muted);
+  font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted);
 }
 .mbar__legend b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .mbar__dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 5px; }
@@ -2570,13 +2575,13 @@ function loadGuidance() {
    不再折行；这是刻度列宽不动、只让它借左侧留白的最省改法。 */
 .ff-yaxis span {
   position: absolute; right: 6px; transform: translateY(-50%);
-  font-size: 12px; line-height: 1; color: var(--faint); font-variant-numeric: tabular-nums;
+  font-size: calc(12px * var(--mk-fs-scale)); line-height: 1; color: var(--faint); font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 /* 背景柱 500 条上限的口径说明（见模板 ff-trunc） */
-.ff-trunc { margin: 8px 0 0; font-size: 12px; color: var(--faint); }
+.ff-trunc { margin: 8px 0 0; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
 /* 背景柱常驻图例（2026-12-02）：柱只在 hover 浮层讲过，图上没有常驻说明 */
-.ff-barhint { margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--faint); }
+.ff-barhint { margin: 6px 0 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--faint); }
 /* 时长柱可见度（state/iphone/3）：14% 透明在 402px 视口（柱宽 ≈4.3px）下目检不可见，
    图例声称的「柱为当日学习时长」通道形同虚设——提到 40%，与 100% 描边的曲线仍分层 */
 .ff-bar { fill: color-mix(in srgb, var(--blue) 40%, transparent); }
@@ -2610,7 +2615,7 @@ function loadGuidance() {
   border-radius: var(--mk-radius-md);
   background: var(--surface);
   box-shadow: var(--mk-shadow-sm);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   line-height: 1.5;
   color: var(--muted);
   pointer-events: none;
@@ -2657,10 +2662,10 @@ function loadGuidance() {
   padding: 14px 16px;
   text-align: left;
 }
-.band__title strong, .band__title .kicker { font-size: 14px; }
+.band__title strong, .band__title .kicker { font-size: calc(14px * var(--mk-fs-scale)); }
 /* 标题/角标折行读作「本节知识 / 点」「学习偏 / 好」那种断词，比截断更难看，直接禁掉 */
 .band__title strong, .band__title .kicker { white-space: nowrap; }
-.band__meta { font-size: 12px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.band__meta { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .band__chev { flex: 0 0 auto; color: var(--faint); transition: transform 0.2s ease; }
 .band__chev--open { transform: rotate(180deg); }
 .band__extra { padding-right: 12px; }

@@ -323,7 +323,7 @@ async function handleSaveName() {
   border-radius: 50%;
   background: color-mix(in srgb, var(--blue) 12%, transparent);
   color: var(--blue-deep);
-  font-size: 21px;
+  font-size: calc(21px * var(--mk-fs-scale));
   font-weight: 800;
   display: flex;
   align-items: center;
@@ -348,7 +348,7 @@ async function handleSaveName() {
 .profile-name-row h2 {
   margin: 0;
   /* 原型 17px：名字是资料卡身份行，不是页面级展示字 */
-  font-size: 17px;
+  font-size: calc(17px * var(--mk-fs-scale));
   font-weight: 800;
   letter-spacing: -0.01em;
 }
@@ -360,7 +360,7 @@ async function handleSaveName() {
 
 /* 身份行（原型：学习者 · Lv.4 · 240 XP） */
 .profile-identity__role {
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   color: var(--faint);
 }
 
@@ -372,7 +372,7 @@ async function handleSaveName() {
   display: grid;
   gap: 1px;
   color: var(--faint);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   line-height: 1.55;
 }
 .profile-meta__line { min-width: 0; overflow-wrap: anywhere; }
@@ -404,7 +404,7 @@ async function handleSaveName() {
 }
 
 .profile-kpi strong {
-  font-size: 22px;
+  font-size: calc(22px * var(--mk-fs-scale));
   font-weight: 800;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
@@ -413,13 +413,13 @@ async function handleSaveName() {
 
 .profile-kpi span {
   /* 原型为 11px，本仓门禁下限 12px（--mk-fs-micro 档即 12px 起） */
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--faint);
 }
 
 .profile-kpis__note {
   margin: 8px 2px 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   line-height: 1.6;
   color: var(--faint);
 }
@@ -466,7 +466,7 @@ async function handleSaveName() {
   padding: 4px 2px;
   border-top: 1px solid var(--line);
   border-radius: 10px;
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   font-weight: 600;
   color: var(--ink);
   text-decoration: none;
@@ -500,7 +500,7 @@ async function handleSaveName() {
 
 .profile-menu__chev {
   margin-left: auto;
-  font-size: 18px;
+  font-size: calc(18px * var(--mk-fs-scale));
   color: var(--faint);
   transition: color 0.14s ease, transform 0.14s ease;
 }
@@ -537,7 +537,7 @@ async function handleSaveName() {
   .profile-avatar {
     width: 48px;
     height: 48px;
-    font-size: 20px;
+    font-size: calc(20px * var(--mk-fs-scale));
   }
 
   .profile-name-row {
@@ -546,7 +546,7 @@ async function handleSaveName() {
 
   /* 昵称 17 → 16：页标题 h1 已收到 18，昵称再同档分不出主次 */
   .profile-name-row h2 {
-    font-size: 16px;
+    font-size: calc(16px * var(--mk-fs-scale));
   }
 
   /* 2026-11-24：三段已各占一行，窄屏不再需要改 white-space；行内自然折行。 */
@@ -563,7 +563,7 @@ async function handleSaveName() {
   }
 
   .profile-kpi strong {
-    font-size: 17px;
+    font-size: calc(17px * var(--mk-fs-scale));
   }
 
   /* 资料卡再收一档（2026-09-24 反馈「个人中心五个选项里的内容都偏大」）：
@@ -572,6 +572,6 @@ async function handleSaveName() {
      一列卡看着就是「没对齐」。 */
   .profile-hero { padding: 12px 14px; }
   .profile-kpi { padding: 8px 6px; }
-  .profile-kpi strong { font-size: 16px; }
+  .profile-kpi strong { font-size: calc(16px * var(--mk-fs-scale)); }
 }
 </style>

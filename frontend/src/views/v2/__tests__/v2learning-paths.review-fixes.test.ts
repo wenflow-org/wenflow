@@ -43,7 +43,12 @@ function ruleAfter(text: string, selector: string): string {
 const decl = (rule: string, prop: string): string | null =>
   new RegExp(`(?:^|[;{\\s])${prop}\\s*:\\s*([^;]+);`).exec(rule)?.[1]?.trim() ?? null;
 
-const px = (v: string | null): number => Number((v ?? '').replace('px', ''));
+// 2026-12-03：正文字号统一走 calc(Npx * var(--mk-fs-scale))（字级档位倍率，基准档 = 1）。
+// 这里取 N 作为「基准字号」比较——档位只会往上放大，不会掉到下限以下。
+const px = (v: string | null): number => {
+  const scaled = /calc\(\s*(-?[\d.]+)px\s*\*/.exec(v ?? '');
+  return Number(scaled?.[1] ?? (v ?? '').replace('px', ''));
+};
 
 describe('「生成中」徽章对比度（走查 2026-10-08 #13）', () => {
   const badge = () => ruleAfter(css, '.pcard__badge--cyan');

@@ -1039,13 +1039,13 @@ const handleDeactivate = async () => {
 
 .settings-status__left strong {
   display: block;
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   color: var(--ink, #172033);
 }
 
 .settings-status__left p {
   margin: 3px 0 0;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   color: var(--faint, #67758f);
 }
 
@@ -1088,7 +1088,7 @@ const handleDeactivate = async () => {
    两卡不再强制等高：注销卡内容短，拉齐会留下约 130px 空洞，按内容自然收口 */
 .settings-sec__title {
   margin: 4px 0 -4px;
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   font-weight: 800;
   color: var(--ink, #172033);
 }
@@ -1159,14 +1159,14 @@ const handleDeactivate = async () => {
   border-radius: var(--mk-radius-sm);
   background: color-mix(in srgb, var(--red) 12%, transparent);
   color: var(--red-ink);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
 }
 
 .pwd-rule {
   margin: 10px 0 0;
   color: var(--faint, #67758f);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   line-height: 1.5;
 }
 
@@ -1205,12 +1205,12 @@ const handleDeactivate = async () => {
 }
 
 .help-list strong {
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--mk-fs-scale));
   color: var(--ink, #172033);
 }
 
 .help-list span {
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   color: var(--muted, #5b6577);
   line-height: 1.6;
 }
@@ -1221,7 +1221,7 @@ const handleDeactivate = async () => {
   border-radius: var(--mk-radius-lg);
   background: var(--canvas, #f3f6fb);
   border: 1px dashed var(--line, #e3e9f4);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   color: var(--muted, #5b6577);
   line-height: 1.6;
 }
@@ -1280,7 +1280,7 @@ const handleDeactivate = async () => {
   background: transparent;
   color: var(--faint, #67758f);
   font: inherit;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   cursor: pointer;
   /* 触控契约下沿 36（mobile-spec lt36 硬门）：原 6px 上下 padding 只有 30px 高 */
@@ -1298,7 +1298,7 @@ const handleDeactivate = async () => {
 }
 
 .uc-switch__label {
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--muted, #5b6577);
 }
@@ -1312,7 +1312,7 @@ const handleDeactivate = async () => {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--faint, #67758f);
 }
 
@@ -1322,7 +1322,7 @@ const handleDeactivate = async () => {
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   color: var(--blue-deep, #1f57cc);
   font-family: var(--mk-mono);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
 }
 
 .model-more {
@@ -1336,7 +1336,7 @@ const handleDeactivate = async () => {
 .mcp-empty {
   margin: 0;
   padding: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   color: var(--faint, #8a93a3);
 }
 
@@ -1365,7 +1365,7 @@ const handleDeactivate = async () => {
   min-width: 46px;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
   letter-spacing: 0.03em;
   background: var(--canvas, #f3f6fb);
@@ -1385,12 +1385,12 @@ const handleDeactivate = async () => {
 }
 
 .mcp-item__main strong {
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--mk-fs-scale));
   color: var(--ink, #172033);
 }
 
 .mcp-item__sub {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--faint, #67758f);
   white-space: nowrap;
   overflow: hidden;
@@ -1431,14 +1431,14 @@ const handleDeactivate = async () => {
   border-radius: var(--mk-radius-lg);
   background: var(--canvas, #f3f6fb);
   border: 1px dashed var(--line, #e3e9f4);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   color: var(--muted, #5b6577);
   line-height: 1.7;
 }
 
 .mcp-hint code {
   font-family: var(--mk-mono);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   color: var(--blue-deep, #1f57cc);
   padding: 1px 5px;
@@ -1447,8 +1447,8 @@ const handleDeactivate = async () => {
 .settings-off__hint {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   line-height: 1.7;
 }
-.uc-btn--sm { height: 36px; padding: 0 12px; font-size: 12px; }
+.uc-btn--sm { height: 36px; padding: 0 12px; font-size: calc(12px * var(--mk-fs-scale)); }
 </style>

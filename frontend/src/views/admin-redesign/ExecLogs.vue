@@ -1703,6 +1703,16 @@ html[data-theme='dark'] .exec-test-tag { background: #313235; color: var(--mk-mu
 }
 .tline__session { font-size: var(--mk-fs-micro); color: var(--mk-blue, #2f6ae0); cursor: pointer; }
 .tline__session:hover { text-decoration: underline; }
+/* 触控热区（2026-12-03 多分辨率走查 P2-3）：Skill 名 / Trace / 会话号入口在手机上只有 14–20px 高，
+   手指点不中。触控档把盒子纵向撑到 ≥36px（仓库触控地板），负外边距抵消增量，行高不变。 */
+@media (hover: none), (pointer: coarse), (max-width: 1024px) {
+  .exec-stage,
+  .exec-trace,
+  .tline__session {
+    padding-block: var(--mk-space-3);
+    margin-block: calc(-1 * var(--mk-space-3));
+  }
+}
 
 /* ========== 大屏/4K 适配（全站 mk 体系档位：≥2000px 字号放大；zoom 档 ≥2800px→1.15、≥3600px→1.3，高度换算回逻辑坐标） ========== */
 @media (min-width: 2000px) {

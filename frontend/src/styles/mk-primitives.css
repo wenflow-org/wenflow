@@ -81,6 +81,10 @@
   min-height: 0;
   overflow-y: auto;
 }
+/* fill 布局的表格滚动区底部留白（2026-12-03 走查 P2-5）：滚到顶时最后一行贴着滚动区下缘、
+   紧接着就是吸底分页条，看着像被压掉半截。留 16px 呼吸位（大于下方 12px 底部渐隐的高），
+   滚到底时渐隐只落在空白上，不裁字形。判例同 LearnerCenter .lc-tablewrap。 */
+.mk-card--fill > .mk-table-scroll { padding-bottom: var(--mk-space-4); }
 
 /* 窄屏：fill 布局退回整页滚动（2026-10-21 全 admin 走查）。
    视口变窄后 KPI 卡会竖排成 4–6 行，把 flex 内的列表卡压到 0 高——卡头与分页器还在，
@@ -500,6 +504,20 @@ details[open] > .mk-section__summary::before { transform: rotate(90deg); }
     justify-content: flex-end;
   }
 }
+/* 手机（≤560）卡头右组：搜索独占一行，其余控件另起一行从左排。
+   右对齐折行在 390 宽把 Skill 目录折成「搜索框 + 孤悬右缘的『排序』二字 / 下拉 + 方向钮」，
+   标签和它说明的下拉被拆到两行（2026-12-03 多分辨率走查 P2-4）。
+   field-sizing 收回 fixed：搜索框在宽屏按占位文本自适应，独占一行后必须吃满整行。 */
+@media (max-width: 560px) {
+  .mk-card__head > .mk-card__head-right { justify-content: flex-start; }
+  .mk-card__head-right .mk-search { flex: 1 1 100%; min-width: 0; }
+  .mk-card__head-right .mk-search > .mk-filter__input {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    field-sizing: fixed;
+  }
+}
 /* 卡头右组的主操作按钮与筛选控件（输入框/下拉/pills）同高：
    原来按钮 34.8px、输入框 41px，同一条工具栏高矮不齐；stretch 到行高即与最高控件齐平。 */
 .mk-card__head-right .mk-btn { align-self: stretch; }
@@ -739,6 +757,68 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
 /* 表格横向滚动容器：窄屏多列表不溢出，粘性表头仍可用 */
 .mk-table-scroll { overflow-x: auto; }
 .mk-table-scroll .mk-table th { position: sticky; top: 0; z-index: 1; }
+/* 触控热区不在这里给通配规则（2026-12-03 多分辨率走查 P2-3 的返工）：曾按
+   `.mk-table .mk-link / .mk-user-link` 统一加「纵向内边距 + 负外边距」，但页面私有规则
+   （如 `.ul-nameline__link { padding: 0 }`）与本规则同特异性且后加载，只压掉了内边距、
+   负外边距还在——盒子比内容矮 16px，姓名上移、压住行线。内边距与负外边距必须成对生效，
+   所以热区一律写在各组件自己的基础规则旁边（Users / MkLearnerCell / Skills / ExecLogs）。 */
+/* 表格横向滚动提示（2026-12-03 多分辨率走查 P2-4）：手机上多列表只露得出前几列，触屏不显示
+   滚动条，右侧被裁的「最后登录 / 操作」列没有任何线索。滚动容器右缘挂一层渐隐遮罩，滚到头前
+   56px 内淡出；位置由 CSS 滚动驱动动画跟随，不需要 JS 逐表观察。
+   写法：遮罩层比容器宽 36px——藏在 0 位（渐隐段落在容器外）= 没有提示；左移 36px = 渐隐落在
+   右缘 36px。内容没溢出时滚动时间线不激活、动画不生效，停在 0 位；不支持滚动驱动动画的浏览器
+   整块 @supports 不生效，表格照常。页面自带 mask 的滚动区要叠这一层，见 Users.vue .ul-tablewrap。 */
+@supports (animation-timeline: scroll()) {
+  .mk-table-scroll {
+    -webkit-mask-image: linear-gradient(to right, black calc(100% - 36px), transparent);
+    -webkit-mask-repeat: no-repeat;
+    -webkit-mask-size: calc(100% + 36px) 100%;
+    -webkit-mask-position: 0 0;
+    mask-image: linear-gradient(to right, black calc(100% - 36px), transparent);
+    mask-repeat: no-repeat;
+    mask-size: calc(100% + 36px) 100%;
+    mask-position: 0 0;
+    animation: mk-scroll-hint-right linear both;
+    animation-timeline: scroll(x self);
+    animation-range: calc(100% - 56px) 100%;
+  }
+  @keyframes mk-scroll-hint-right {
+    from {
+      -webkit-mask-position: -36px 0;
+      mask-position: -36px 0;
+    }
+  }
+  /* fill 布局（卡高固定、表格区内滚、分页器吸底）再叠一层底部渐隐（2026-12-03 走查 P2-5）：
+     2K 学习路径 / 720 用户账号滚到顶部时最后一行被卡在滚动区下缘、紧接着就是分页条，
+     看上去像被分页条压掉半截。底部留白 16px（见下方 fill 规则）+ 12px 渐隐，让「还有内容」
+     显式可见；滚到底时渐隐正好落在 16px 留白上，不裁任何字形。判例同 LearnerCenter
+     .lc-tablewrap（2026-11-09 审计 #1）。两层遮罩用 intersect 求交，右缘提示照旧。 */
+  .mk-card--fill > .mk-table-scroll {
+    -webkit-mask-image:
+      linear-gradient(to bottom, black 0, black calc(100% - 12px), transparent 100%),
+      linear-gradient(to right, black calc(100% - 36px), transparent);
+    -webkit-mask-repeat: no-repeat;
+    -webkit-mask-size: 100% 100%, calc(100% + 36px) 100%;
+    -webkit-mask-position: 0 0, 0 0;
+    -webkit-mask-composite: source-in;
+    mask-image:
+      linear-gradient(to bottom, black 0, black calc(100% - 12px), transparent 100%),
+      linear-gradient(to right, black calc(100% - 36px), transparent);
+    mask-repeat: no-repeat;
+    mask-size: 100% 100%, calc(100% + 36px) 100%;
+    mask-position: 0 0, 0 0;
+    mask-composite: intersect;
+    animation: mk-scroll-hint-right-fill linear both;
+    animation-timeline: scroll(x self);
+    animation-range: calc(100% - 56px) 100%;
+  }
+  @keyframes mk-scroll-hint-right-fill {
+    from {
+      -webkit-mask-position: 0 0, -36px 0;
+      mask-position: 0 0, -36px 0;
+    }
+  }
+}
 
 .mk-cell-main { display: grid; gap: 1px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .mk-cell-main strong { display: block; max-width: var(--mk-cell-main-max); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

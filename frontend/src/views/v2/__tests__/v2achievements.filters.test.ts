@@ -77,7 +77,9 @@ describe('成就页：两组筛选要能分辨', () => {
 
   it('分组标签不低于 12px（compact 档也不破字号下限）', () => {
     const label = ruleAfter('.filter-group__label');
-    const size = Number(/^([\d.]+)px$/.exec(decl(label, 'font-size') ?? '')?.[1] ?? 0);
+    const raw = decl(label, 'font-size') ?? '';
+    // 2026-12-03：calc(Npx * var(--mk-fs-scale)) 取 N 作基准字号（档位只会往上放大）
+    const size = Number(/^calc\(\s*([\d.]+)px/.exec(raw)?.[1] ?? /^([\d.]+)px$/.exec(raw)?.[1] ?? 0);
     expect(size, `标签字号 ${size} < 12`).toBeGreaterThanOrEqual(12);
   });
 

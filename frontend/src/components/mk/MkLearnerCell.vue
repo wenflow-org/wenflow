@@ -103,4 +103,13 @@ const fullTitle = computed(() => {
 }
 .mk-learner-cell__name--link.mk-learner-cell__name--primary { color: var(--mk-ink); font-weight: 600; }
 .mk-learner-cell__name--link:hover { color: var(--mk-blue-text); }
+/* 触控热区（2026-12-03 多分辨率走查 P2-3）：姓名入口在手机 / 平板上只有 23px 高，手指点不中。
+   触控档纵向补内边距到 39px（仓库触控地板：任何可点元素不低于 36），负外边距抵消增量，
+   文字位置与行高不变；右侧「测试」徽章与名称只隔 6px，横向不扩。 */
+@media (hover: none), (pointer: coarse), (max-width: 1024px) {
+  .mk-learner-cell__name--link {
+    padding-block: var(--mk-space-2);
+    margin-block: calc(-1 * var(--mk-space-2));
+  }
+}
 </style>

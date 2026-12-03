@@ -720,7 +720,9 @@ onBeforeUnmount(() => {
   position: absolute;
   top: calc(100% + 10px);
   right: 0;
-  width: min(360px, calc(100vw - 32px));
+  width: min(calc(360px * var(--mk-fs-scale)), calc(100vw - 32px));
+  /* 4K 档随字级一起放大（2026-12-03 多分辨率走查 P2-8）：原固定 360px 在 3840 宽画布上只占
+     9%，面板里的字却按档位放大了——按 --mk-fs-scale 同倍率放宽；窄屏上限（100vw − 32）不变。 */
   /* 面板高度上限（2026-11-11 走查）：1280×720 / 短视口下不让面板探出屏幕底缘；
      tabs 固定、正文内滚、底栏 sticky（见 .nc__foot），最后一条与出口始终可达。 */
   max-height: calc((100dvh - var(--nc-panel-top, 64px) - 20px) / var(--vp-zoom, 1));
@@ -747,7 +749,7 @@ onBeforeUnmount(() => {
   border: 0;
   background: transparent;
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--muted);
   padding: 11px 8px;
@@ -816,18 +818,18 @@ onBeforeUnmount(() => {
 .nc__item:hover { background: color-mix(in srgb, var(--blue) 5%, transparent); }
 .nc__item--unread { background: color-mix(in srgb, var(--blue) 4%, transparent); }
 /* 可跳转箭头：与标题同一行右端，说明「这一行有去处」 */
-.nc__item-go { flex: none; margin-top: 1px; font-size: 15px; line-height: 1.2; color: var(--faint); }
+.nc__item-go { flex: none; margin-top: 1px; font-size: calc(15px * var(--mk-fs-scale)); line-height: 1.2; color: var(--faint); }
 .nc__item-main { display: grid; gap: 2px; min-width: 0; flex: 1; }
-.nc__item-main strong { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+.nc__item-main strong { font-size: calc(13.5px * var(--mk-fs-scale)); font-weight: 700; color: var(--ink); }
 .nc__item-body {
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   color: var(--muted);
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
-.nc__item-time { font-size: 12px; color: var(--faint); }
+.nc__item-time { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
 /* 未读蓝点：已读时淡化为轨道色（保留行首对齐） */
 .nc__item-dot {
   width: 7px; height: 7px; margin-top: 6px;
@@ -853,7 +855,7 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--blue-deep);
   font: inherit;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   cursor: pointer;
   padding: 4px 6px;
@@ -871,7 +873,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   padding: 2px 6px 6px;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
   letter-spacing: 0.04em;
   color: var(--faint);
@@ -903,28 +905,28 @@ onBeforeUnmount(() => {
 .nc__task-bar--err { background: var(--red); }
 .nc__task-bar--muted { background: color-mix(in srgb, var(--ink) 22%, transparent); }
 .nc__task-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.nc__task-row strong { font-size: 13px; font-weight: 700; color: var(--ink); }
+.nc__task-row strong { font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; color: var(--ink); }
 .nc__task-label {
   flex: none;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 600;
   color: var(--ink);
   white-space: nowrap;
 }
 .nc__task-subject {
   min-width: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 /* 失败/中断只在异常态显形：红竖条之外必须有一句可读的结论 */
 .nc__task-state {
   flex: none;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--red-ink);
 }
-.nc__task-time { margin-left: auto; font-size: 12px; color: var(--faint); flex-shrink: 0; }
+.nc__task-time { margin-left: auto; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); flex-shrink: 0; }
 @media (max-width: 640px) {
   /* 弹层在 390px 下：标题要和「共 N 次」、相对时间、展开/移除三组控件抢一行，
      「生成学习路径」被挤成「生成学习路 / 径」两行。窄屏让标题独占首行，
@@ -939,7 +941,7 @@ onBeforeUnmount(() => {
   }
   .nc__task-time { margin-left: 0; }
 }
-.nc__task-detail { font-size: 12px; color: var(--muted); }
+.nc__task-detail { font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
 .nc__task-progress {
   height: 3px;
   border-radius: 4px;
@@ -990,7 +992,7 @@ onBeforeUnmount(() => {
   align-items: center;
   min-height: 32px;
   padding: 0 6px;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--blue-deep);
   text-decoration: none;
@@ -1004,17 +1006,17 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 34px 16px;
   color: var(--faint);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   text-align: center;
 }
 .nc__empty p { margin: 0; font-weight: 700; color: var(--muted); }
-.nc__empty-icon { font-size: 22px; }
+.nc__empty-icon { font-size: calc(22px * var(--mk-fs-scale)); }
 /* 空态次级出口：纯文字链，热区用 padding 撑到触控带 */
 .nc__empty-links { display: flex; gap: 16px; margin-top: 2px; }
 .nc__empty-links a {
   display: inline-flex; align-items: center; min-height: 36px;
   padding: 0 2px;
-  font-size: 12.5px; font-weight: 700; color: var(--blue-deep); text-decoration: none;
+  font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 700; color: var(--blue-deep); text-decoration: none;
 }
 .nc__empty-links a:hover { text-decoration: underline; }
 /* LY17/EG20 触控地板：≤1100 抬到 40（与 V2Dashboard .link-muted 同口径） */
@@ -1028,11 +1030,11 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 8px;
   padding: 8px 14px;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   color: var(--muted);
 }
 .nc__retry {
-  font: inherit; font-size: 12px; font-weight: 700;
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--blue) 35%, transparent);
@@ -1064,7 +1066,7 @@ onBeforeUnmount(() => {
    放在文件末尾：同权重下后出现者胜（.nc__empty 的基础规则在中间那个移动块之后）。 */
 @media (max-width: 1100px) {
   .nc__empty { padding: 24px 14px; }
-  .nc__empty-icon { font-size: 18px; }
+  .nc__empty-icon { font-size: calc(18px * var(--mk-fs-scale)); }
   /* 触控地板（2026-11-11）：× 与展开按钮在移动档撑到 44×44，行高随之上来 */
   .nc__task-dismiss { width: 44px; height: 44px; }
   .nc__all-logs { min-height: 44px; }

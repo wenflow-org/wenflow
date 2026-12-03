@@ -259,13 +259,13 @@ onMounted(load)
 .session-feedback__kicker {
   margin: 0 0 6px;
   color: var(--color-primary);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
 }
 
 .session-feedback h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: calc(18px * var(--mk-fs-scale));
 }
 
 .session-feedback__saved {
@@ -273,7 +273,7 @@ onMounted(load)
   border-radius: var(--mk-radius-pill);
   background: var(--color-success-bg);
   color: var(--color-success);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
 }
 
@@ -295,7 +295,7 @@ onMounted(load)
   padding: 0;
   text-align: left;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
 }
 
@@ -342,7 +342,7 @@ onMounted(load)
 
 .rating-stars__label {
   margin-left: 8px;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
   /* 2026-10-02：--color-warning-deep 是**不存在的令牌**（守卫规则 8 扩面后查出，
      此前靠兜底 #b45309 静默渲染，CI 全绿）。体系里的正确名是
@@ -371,7 +371,7 @@ onMounted(load)
   /* v2 的按钮 reset（.v2-page button:where(...) { font: inherit }，0-1-1）会把这几个
      选项的字号交回继承值，于是「难度感受」跟着正文 16px 走，而「总体评分」的数字/标签
      是 15/12px，同一组选项两个字号。显式声明后两组都落在 13px（与 legend 13px 同级） */
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   border: 1px solid var(--border-default);
   border-radius: var(--mk-radius-lg);
   background: transparent;
@@ -399,7 +399,7 @@ onMounted(load)
 .reason-option {
   min-height: 36px;
   padding: 6px 10px;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   font-weight: 600;
   border: 1px solid var(--border-default);
   border-radius: var(--mk-radius-lg);
@@ -433,7 +433,7 @@ onMounted(load)
      把字面量搬进本地变量：本地变量不会有暗色适配，会在暗色主题下留一块浅粉底。 */
   background: var(--wf-color-danger-bg);
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
 }
 
 .session-feedback__error button {
@@ -454,7 +454,7 @@ onMounted(load)
 .session-feedback__actions p {
   margin: 0;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   line-height: 1.6;
 }
 
@@ -502,7 +502,7 @@ onMounted(load)
   bottom: 5px;
   background: var(--bg-surface);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   line-height: 14px;
 }
 
@@ -519,7 +519,7 @@ onMounted(load)
   line-height: 1;
   height: 44px;
   padding: 8px 15px;
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   border: 1px solid transparent;
   border-radius: var(--mk-radius-pill);
   transition: all var(--transition-fast);
@@ -601,7 +601,7 @@ onMounted(load)
   .session-feedback__main .feedback-btn {
     height: 36px;
     padding: 0 16px;
-    font-size: 13px;
+    font-size: calc(13px * var(--mk-fs-scale));
     border-radius: 8px;
   }
 }
@@ -617,7 +617,7 @@ onMounted(load)
   }
 
   .session-feedback h2 {
-    font-size: 16px;
+    font-size: calc(16px * var(--mk-fs-scale));
   }
 
   .session-feedback__field {
@@ -643,7 +643,7 @@ onMounted(load)
      右侧档位文字收缩到 48px 仍在一行 */
   .rating-stars__label {
     min-width: 48px;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--mk-fs-scale));
   }
 
   .session-feedback__head,
@@ -662,7 +662,7 @@ onMounted(load)
     width: 100%;
     height: 38px;
     border-radius: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--mk-fs-scale));
   }
 }
 

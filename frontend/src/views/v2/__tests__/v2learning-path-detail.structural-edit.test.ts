@@ -60,7 +60,9 @@ async function mountDetail(status = 'active') {
   mounted = mount(V2LearningPathDetail, {
     // router 被 mock 掉后 <router-link> 会变成未解析组件并持续打 warning，
     // CI 上会以 EnvironmentTeardownError（console rpc 悬空）把 job 判红。
-    global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    // teleport: true（2026-12-03）：调整路径 / 阅读弹层挂到 body（手机端 dock 压遮罩的修复），
+    // stub 掉后弹层内容仍留在 wrapper 里，findAll 能照常点到。
+    global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, teleport: true } },
   });
   await flushPromises();
   return mounted;

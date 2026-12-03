@@ -191,7 +191,7 @@ onMounted(async () => {
    代码块跟全站 --mk-mono（此前正文 -apple-system / 代码 SFMono，等于第三、第四套字体）。 */
 .markdown-renderer {
   font-family: var(--mk-sans);
-  font-size: 16px;
+  font-size: calc(16px * var(--mk-fs-scale));
   line-height: 1.8;
   color: #1f2328;
   word-wrap: break-word;

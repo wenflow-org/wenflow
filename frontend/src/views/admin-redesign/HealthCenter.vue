@@ -1041,7 +1041,11 @@ defineExpose({ refresh })
    与动作钮都落在同一竖线上，不再随行内文案长短跳动。 */
 .hc-check {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 128px 172px;
+  /* 中 / 右两列随字级档位一起放大（2026-12-03 多分辨率走查 P2-2）：4K 档语义徽章的字抬到
+     --mk-fs-body（18px）而列宽还是 128px，「一致性偏差 / 运行时观测」被省略号截断。
+     宽度乘 --mk-fs-scale（与 micro 档同倍率：1 / 1.0417 / 1.0833 / 1.1667 / 1.3333），
+     128px → 170px 正好容下 5 字 + 数字槽；各档仍按列对齐，数字竖线不乱。 */
+  grid-template-columns: minmax(0, 1fr) calc(128px * var(--mk-fs-scale)) calc(172px * var(--mk-fs-scale));
   gap: 0 10px;
   padding: 0 16px;
   border-bottom: 1px solid var(--mk-line);

@@ -73,7 +73,7 @@ onBeforeUnmount(() => {
   border-radius: var(--mk-radius-md);
   background: var(--surface);
   color: var(--muted);
-  font-size: 17px;
+  font-size: calc(17px * var(--mk-fs-scale));
   line-height: 1;
   padding: 0 0 2px;
   cursor: pointer;

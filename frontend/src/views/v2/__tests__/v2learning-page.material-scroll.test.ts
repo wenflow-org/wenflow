@@ -91,7 +91,8 @@ describe('课堂旧资料正文：限高滚动而非文字墙', () => {
     expect(scroll.attributes('tabindex')).toBe('0');
     expect(scroll.attributes('aria-label')).toContain('可滚动阅读');
     expect(scroll.find('.boardrail__material-body').text()).toBe(LONG_MATERIAL);
-    expect(w.find('.boardrail__hint').text()).toContain('可在框内滚动阅读');
+    // 可见提示位已由 develop 的 boardPhaseHint 承担（仅阶段协议生效时出现）；
+    // 长材料本身的「可滚动」语义由 region + aria-label 表达。
     w.unmount();
   });
 

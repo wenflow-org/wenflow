@@ -85,7 +85,7 @@ describe('资料引用：同一章节只渲染一次', () => {
     expect(decl(ref, 'text-decoration'), '静止态不要下划线').toBe('none');
     expect(decl(ref, 'border'), '资料签不再描边').toBe('0');
     expect(decl(ref, 'background'), '资料签不再铺蓝底').toBe('transparent');
-    expect(decl(ref, 'font-size')).toBe('12px');
+    expect(decl(ref, 'font-size')).toBe('calc(12px * var(--mk-fs-scale))');
     expect(source, 'hover 才给文字链接反馈').toContain('.material-ref:hover');
   });
 

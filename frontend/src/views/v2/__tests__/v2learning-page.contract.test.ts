@@ -149,7 +149,7 @@ describe('V2LearningPage 课堂契约：学生端撤卡片、结课浮层保留'
 
   it('结课浮层展示契约达成与停车区', () => {
     expect(source).toContain('class="finish__contract"');
-    expect(source).toContain('个重点已有正确作答记录');
+    expect(source).toContain('已能独立完成');
     expect(source).toContain('留待课后探索');
   });
 
@@ -188,7 +188,7 @@ describe('V2LearningPage 课堂契约：学生端撤卡片、结课浮层保留'
   it('契约报告存在时以 met 为准：课末终检未过不提前摆完成，改提示去作答', () => {
     expect(source).toContain('if (lessonReport.value) return lessonReport.value.met === true');
     expect(source).toContain('const showFinishBlocked = computed');
-    expect(source).toContain('还差课末独立作答');
+    expect(source).toContain('课末检查还没通过');
     expect(source).toContain('finishMissingItems');
     expect(source).toContain('goAnswerFinishGate');
   });
@@ -531,7 +531,7 @@ describe('伴学浮窗「问流伴学」：去掉重复标签，控件与主界�
     expect(flat).toContain('max-height: 64dvh');
     expect(flat).toContain('left: 10px; right: 10px');
     expect(flat).toContain('.peerdock__title { display: flex;');
-    expect(flat).toContain('font-size: 12.5px');
+    expect(flat).toContain('font-size: calc(12.5px * var(--mk-fs-scale))');
   });
 
   it('伴学改走平台蓝与「问流伴学」品牌名，不再出现「小启」', () => {

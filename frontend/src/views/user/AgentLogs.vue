@@ -1064,7 +1064,7 @@ const copyText = async (text: string, successMessage: string) => {
 }
 
 .filter-label {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--muted, #5b6577);
 }
@@ -1103,7 +1103,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
 
 .filter-dates__sep {
   color: var(--faint, #67758f);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
 }
 
 .filter-item--switch {
@@ -1117,7 +1117,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
 }
 
 .filter-switch-label {
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 600;
   color: var(--muted, #5b6577);
 }
@@ -1147,14 +1147,14 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   gap: 6px;
 
   span {
-    font-size: 12px;
+    font-size: calc(12px * var(--mk-fs-scale));
     font-weight: 700;
     color: var(--faint, #67758f);
   }
 
   strong {
     /* 22 → 20（2026-09-27 桌面数字刻度：首屏主 KPI 24 / 统计卡 20 / 行内 16） */
-    font-size: 20px;
+    font-size: calc(20px * var(--mk-fs-scale));
     font-weight: 800;
     color: var(--ink, #172033);
     line-height: 1.2;
@@ -1188,7 +1188,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   display: none;
   margin: 0;
   padding: 6px 12px;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--faint, #67758f);
   text-align: center;
   background: var(--canvas, #f3f6fb);
@@ -1221,7 +1221,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
 }
 
 .pagination__total {
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   color: var(--muted, #5b6577);
 }
 
@@ -1237,7 +1237,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
 }
 
 .pagination__page {
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   color: var(--muted, #5b6577);
   white-space: nowrap;
 }
@@ -1262,7 +1262,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
 
 .detail-collapse summary {
   padding: 10px 14px;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--ink, #172033);
   background: var(--canvas, #f3f6fb);
@@ -1319,7 +1319,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   padding: 8px 14px;
   border-bottom: 1px solid var(--line, #e3e9f4);
   align-items: baseline;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
 }
 
 .detail-fact--wide {
@@ -1328,7 +1328,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
 
 .detail-fact span {
   color: var(--faint, #67758f);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
 }
 
@@ -1350,7 +1350,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   white-space: pre-wrap;
   word-break: break-word;
   overflow-wrap: anywhere;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
 }
 
 .code-block {
@@ -1364,7 +1364,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   word-break: break-word;
   overflow-wrap: anywhere;
   font-family: var(--mk-mono);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--ink, #172033);
   margin: 12px;
 }
@@ -1379,7 +1379,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
 
 .io-label {
   display: block;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--faint, #67758f);
   margin-bottom: 6px;
@@ -1415,7 +1415,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   /* 2026-09-24 反馈「个人中心五个选项里的内容都偏大」：统计卡 14/16 → 10/12、
      数字 22 → 16px；表格单元格 uc.css 移动端块已收一轮，这里再压一档行内间距。 */
   .stat-card { padding: 10px 12px; }
-  .stat-card strong { font-size: 16px; }
+  .stat-card strong { font-size: calc(16px * var(--mk-fs-scale)); }
   .logs-table td, .logs-table th { padding: 7px 8px; }
 
   /* 行内两个文字动作按触控契约抬到 44×44（共享 .uc-btn--link 的 36px 是桌面档，
@@ -1435,7 +1435,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   .actions > * {
     flex: 0 0 auto;
     padding: 8px 10px;
-    font-size: 12px;
+    font-size: calc(12px * var(--mk-fs-scale));
     white-space: nowrap;
   }
 

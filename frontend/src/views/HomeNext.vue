@@ -380,7 +380,7 @@ main {
   border-radius: var(--mk-radius-pill);
   background: color-mix(in srgb, var(--blue) 9%, transparent);
   color: var(--blue-deep);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
   letter-spacing: 0.04em;
 }
@@ -394,7 +394,7 @@ main {
 .hn-hero__copy > p {
   margin: 0;
   max-width: 36ch;
-  font-size: 17px;
+  font-size: calc(17px * var(--mk-fs-scale));
   line-height: 1.75;
   color: var(--muted);
 }
@@ -418,7 +418,7 @@ main {
   min-height: 44px;
   padding: 0 18px;
   border-radius: var(--mk-radius-pill);
-  font-size: 15px;
+  font-size: calc(15px * var(--mk-fs-scale));
   font-weight: 800;
   text-decoration: none;
   border: 1px solid transparent;
@@ -464,7 +464,7 @@ main {
 .hn-btn--lg {
   min-height: 52px;
   padding: 0 26px;
-  font-size: 16px;
+  font-size: calc(16px * var(--mk-fs-scale));
 }
 
 /* Hero 入场编排：依次上浮，舞台卡从更大倾角回正 */
@@ -597,7 +597,7 @@ main {
   margin-top: 8px;
 }
 .hn-tag {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--muted);
   border: 1px solid var(--line);
@@ -621,7 +621,7 @@ main {
   border: 1px solid color-mix(in srgb, var(--blue) 18%, transparent);
 }
 .hn-stage__result small {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
   color: var(--blue-deep);
 }
@@ -630,7 +630,7 @@ main {
 }
 .hn-stage__result em {
   font-style: normal;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--faint);
   font-weight: 700;
 }
@@ -705,19 +705,19 @@ main {
 }
 .hn-stage__from {
   margin: 0 0 5px;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--faint);
 }
 .hn-stage__desk h3,
 .hn-panel h3 {
   margin: 0 0 10px;
-  font-size: 17px;
+  font-size: calc(17px * var(--mk-fs-scale));
   letter-spacing: -0.02em;
 }
 .hn-stage__meta {
   display: flex;
   gap: 10px;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--muted);
   margin-bottom: 10px;
@@ -757,7 +757,7 @@ main {
   display: inline-flex;
   padding: 9px 15px;
   border-radius: var(--mk-radius-pill);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 800;
   color: var(--text-on-primary);
   /* 演示卡片里的伪按钮：主色实心化，不再用渐变 */
@@ -791,7 +791,7 @@ main {
   border-color: color-mix(in srgb, var(--blue) 18%, transparent);
 }
 .hn-band__side span {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
   color: var(--faint);
 }
@@ -819,7 +819,7 @@ main {
   display: grid;
   place-items: center;
   color: var(--text-on-primary);
-  font-size: 20px;
+  font-size: calc(20px * var(--mk-fs-scale));
   font-weight: 900;
   /* 圆形箭头徽标：品牌蓝实心化，不再用渐变 */
   background: var(--blue);
@@ -861,7 +861,7 @@ main {
 }
 .hn-section p {
   margin: 0;
-  font-size: 16px;
+  font-size: calc(16px * var(--mk-fs-scale));
   line-height: 1.75;
   max-width: 34em;
   color: var(--muted);
@@ -898,7 +898,7 @@ main {
   display: grid;
   place-items: center;
   color: var(--text-on-primary);
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   font-weight: 900;
   /* 步骤序号圆牌：品牌蓝实心化，不再用渐变 */
   background: var(--blue);
@@ -917,7 +917,7 @@ main {
 }
 .hn-flow__grid em {
   font-style: normal;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 8%, transparent);
@@ -984,16 +984,16 @@ main {
   border: 1px solid var(--line);
 }
 .hn-state__metrics span {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
   color: var(--faint);
 }
 .hn-state__metrics b {
-  font-size: 20px;
+  font-size: calc(20px * var(--mk-fs-scale));
   letter-spacing: -0.02em;
 }
 .hn-state__metrics .hn-state__form {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   line-height: 1.3;
   align-self: center;
   /* 12px 小字给深一档的绿（--green 是 5.0:1，这里 7.1:1 更稳，走查 2026-09-27） */
@@ -1001,7 +1001,7 @@ main {
 }
 .hn-state__hint {
   margin-top: 12px;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   line-height: 1.6;
   color: var(--muted);
 }
@@ -1078,7 +1078,7 @@ main {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
 }
 .hn-foot__brand img {
@@ -1091,14 +1091,14 @@ main {
   color: var(--faint);
   padding-left: 8px;
   border-left: 1px solid var(--line);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
 }
 .hn-foot__links {
   display: flex;
   gap: 16px;
 }
 .hn-foot__links a {
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--muted);
   text-decoration: none;
@@ -1156,7 +1156,7 @@ main {
   }
   /* 移动端描述允许换行（原型 .wf-psteps 未做单行截断） */
   .hn-flow__grid p {
-    font-size: 13px;
+    font-size: calc(13px * var(--mk-fs-scale));
     max-width: 100%;
   }
   .hn-hero h1 br {
@@ -1170,7 +1170,7 @@ main {
   }
   /* 原型 wf-phero h1 = clamp(34px,5vw,58px)，390 视口落 34px（与基础档一致，保留兜底） */
   .hn-hero h1 {
-    font-size: 34px;
+    font-size: calc(34px * var(--mk-fs-scale));
     line-height: 1.08;
   }
   .hn-state__metrics {
@@ -1219,7 +1219,7 @@ main {
     font-size: clamp(58px, 4.2vw, 90px);
   }
   .hn-hero__copy > p {
-    font-size: 22px;
+    font-size: calc(22px * var(--mk-fs-scale));
     max-width: 34ch;
   }
   .hn-pill {
@@ -1249,7 +1249,7 @@ main {
      .hn-flow__grid strong 之类 > emphasis×1.15 的）保留字面量。 */
   .hn-stage__desk h3,
   .hn-panel h3 {
-    font-size: 21px;
+    font-size: calc(21px * var(--mk-fs-scale));
   }
   .hn-band {
     padding: 56px 0;
@@ -1268,7 +1268,7 @@ main {
     font-size: clamp(48px, 3.2vw, 72px);
   }
   .hn-section p {
-    font-size: 20px;
+    font-size: calc(20px * var(--mk-fs-scale));
   }
   .hn-flow__grid li {
     min-height: 220px;
@@ -1289,7 +1289,7 @@ main {
     gap: 18px;
   }
   .hn-state__metrics b {
-    font-size: 24px;
+    font-size: calc(24px * var(--mk-fs-scale));
   }
   .hn-end {
     padding: 116px 24px 132px;
@@ -1316,11 +1316,11 @@ main {
   .hn-panel { padding: 14px; }
   .hn-band__side { padding: 18px; }
   .hn-flow__grid li { padding: 16px 14px; }
-  .hn-btn--lg { min-height: 46px; padding: 0 22px; font-size: 15px; }
+  .hn-btn--lg { min-height: 46px; padding: 0 22px; font-size: calc(15px * var(--mk-fs-scale)); }
   .hn-chip,
   .hn-tag,
   .hn-flow__grid em,
   .hn-state__metrics span,
-  .hn-stage__result small { font-size: 12px; }
+  .hn-stage__result small { font-size: calc(12px * var(--mk-fs-scale)); }
 }
 </style>

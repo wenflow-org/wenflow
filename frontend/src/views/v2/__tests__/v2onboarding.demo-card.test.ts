@@ -65,7 +65,7 @@ describe('引导页演示卡（走查 2026-10-08 #6 / #7）', () => {
 
   it('#6 状态小字仍用语义 token，≥12px', () => {
     const small = ruleHaving('.ob__stage small', 'font-size');
-    expect(decl(small, 'font-size')).toBe('12px');
+    expect(decl(small, 'font-size')).toBe('calc(12px * var(--mk-fs-scale))');
     expect(decl(small, 'color')).toBe('var(--faint)');
     // ≤640 档隐藏状态小字（手机档不受 #6 影响），桌面档不得隐藏
     const firstMobile = css.indexOf('@media (max-width: 640px)');
@@ -87,7 +87,7 @@ describe('引导页演示卡（走查 2026-10-08 #6 / #7）', () => {
 
   it('#7 「示例」角标用现有语义 token，字号不低于 12px', () => {
     const sample = ruleFor('.ob__sample {');
-    expect(decl(sample, 'font-size')).toBe('12px');
+    expect(decl(sample, 'font-size')).toBe('calc(12px * var(--mk-fs-scale))');
     expect(decl(sample, 'color')).toBe('var(--faint)');
     expect(decl(sample, 'border')).toContain('var(--line)');
   });

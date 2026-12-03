@@ -21,4 +21,24 @@ describe('知识图谱标签折行', () => {
   it('短标签保持一行', () => {
     expect(wrapGraphLabel('表头口径', 6)).toBe('表头口径');
   });
+
+  it('窄画布四行（2026-12-03 多分辨率走查 P2-9）：18–20 字概念名整条读完，句尾关键词不再被截掉', () => {
+    const a = wrapGraphLabel('用however与remains unclear判缺口语步', 6, 4);
+    const b = wrapGraphLabel('区分we find that结果句与suggest结论句', 6, 4);
+    for (const out of [a, b]) {
+      expect(out.split('\n').length).toBeLessThanOrEqual(4);
+      expect(out.endsWith('…')).toBe(false);
+    }
+    expect(a.replace(/\n/g, '')).toBe('用however与remains unclear判缺口语步');
+    expect(b.replace(/\n/g, '')).toBe('区分we find that结果句与suggest结论句');
+    // 末行孤字并入上一行末字：「suggest结论 / 句」→「suggest结 / 论句」
+    expect(b).toBe('区分we find \nthat结果句与\nsuggest结\n论句');
+  });
+
+  it('四行仍装不下才在最后一行省略，前三行不加', () => {
+    const lines = wrapGraphLabel('流水线固定输入输出后的可重复执行与对数化核算口径一致性', 6, 4).split('\n');
+    expect(lines).toHaveLength(4);
+    expect(lines.slice(0, 3).some((l) => l.endsWith('…'))).toBe(false);
+    expect(lines[3].endsWith('…')).toBe(true);
+  });
 });

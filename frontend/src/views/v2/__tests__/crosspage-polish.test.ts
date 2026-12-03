@@ -137,7 +137,7 @@ describe('知识图谱容器与顶距（2026-11-07 走查/二次/三次）：同
     const head = ruleOf(km, '.km__head');
     expect(has(head, /display:\s*flex/)).toBe(true);
     const h1 = ruleOf(km, '.km__head h1');
-    expect(has(h1, /font-size:\s*22px/)).toBe(true);
+    expect(has(h1, /font-size:\s*calc\(22px \* var\(--mk-fs-scale\)\)/)).toBe(true);
     expect(has(h1, /font-weight:\s*800/)).toBe(true);
   });
 
@@ -248,7 +248,7 @@ describe('学习状态：单日折线图与卡头紧凑化', () => {
     const item = ruleOf(state, '.seg__item');
     expect(has(item, /min-height:\s*26px/)).toBe(true);
     expect(has(item, /border-radius:\s*6px/)).toBe(true);
-    expect(has(item, /font-size:\s*12px/)).toBe(true);
+    expect(has(item, /font-size:\s*calc\(12px \* var\(--mk-fs-scale\)\)/)).toBe(true);
   });
 
   it('页头三合一 KPI 胶囊已删除：三个数字只在各自出处展示', () => {
@@ -333,10 +333,10 @@ describe('学习路径页头（2026-11-07）：与知识图谱同构，空态上
     expect(has(head, /display:\s*flex/)).toBe(true);
     expect(has(head, /padding-bottom:\s*2px/)).toBe(true);
     const h1 = ruleOf(paths, '.paths__head h1');
-    expect(has(h1, /font-size:\s*22px/)).toBe(true);
+    expect(has(h1, /font-size:\s*calc\(22px \* var\(--mk-fs-scale\)\)/)).toBe(true);
     expect(has(h1, /font-weight:\s*800/)).toBe(true);
     const sub = ruleOf(paths, '.paths__head p');
-    expect(has(sub, /font-size:\s*13px/)).toBe(true);
+    expect(has(sub, /font-size:\s*calc\(13px \* var\(--mk-fs-scale\)\)/)).toBe(true);
     /* 与图谱的对照只比 h1（22/800）。图谱副标题已删，不再要求两边都有 p。 */
     const decls = (rule: string) => rule.slice(rule.indexOf('{'));
     expect(decls(ruleOf(km, '.km__head h1'))).toBe(decls(ruleOf(paths, '.paths__head h1')));

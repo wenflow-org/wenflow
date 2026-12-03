@@ -8,6 +8,8 @@
       class="mshell__side"
       :role="mobileNavOpen ? 'dialog' : undefined"
       :aria-label="mobileNavOpen ? '管理导航' : undefined"
+      :data-nav-more-down="navMoreDown ? 'true' : undefined"
+      :data-nav-more-up="navMoreUp ? 'true' : undefined"
     >
       <div class="mshell__brand">
         <!-- 展开：长方形全 logo（图标 + 问流）；折叠：正方形图标。
@@ -18,7 +20,7 @@
         <img :src="theme === 'dark' ? '/favicon-dark.png' : '/favicon.png'" alt="问流" class="mshell__logo-mark" />
       </div>
       <!-- aria-label：页面内存在多个 <nav>/地标时读屏需要可区分的名称 -->
-      <nav class="mshell__nav" aria-label="管理导航">
+      <nav ref="navRef" class="mshell__nav" aria-label="管理导航">
         <!-- 置顶独立入口（D5）：驾驶舱类页面渲染在分组上方，无组标题 -->
         <div v-if="pinnedScenes.length" class="mshell__pinned">
           <button
@@ -359,6 +361,23 @@ function backToTop() {
     if (host.scrollTop >= before - 1) host.scrollTop = 0
   }, 250)
 }
+
+/* 导航溢出提示（2026-12-03 多分辨率走查 P1-5）：1280×720 / 1536×864 / 1024×768 下侧栏
+   一屏放不完，「观测与排查」4 项落在滚动区里；滚动条几乎不可见，底部的「收起导航」又长得
+   像列表末尾——一屏看不全等于没有。导航还能往下 / 往上滚时，在相邻边缘挂渐隐遮罩
+   （.mshell__foot::before / .mshell__brand::after），提示后面还有内容。 */
+const navRef = ref<HTMLElement | null>(null)
+const navMoreDown = ref(false)
+const navMoreUp = ref(false)
+let navRo: ResizeObserver | null = null
+let navMo: MutationObserver | null = null
+function syncNavMore() {
+  const el = navRef.value
+  if (!el) return
+  const max = el.scrollHeight - el.clientHeight
+  navMoreDown.value = max > 1 && el.scrollTop < max - 1
+  navMoreUp.value = el.scrollTop > 1
+}
 onMounted(() => {
   // 滚动事件不冒泡，但捕获阶段可命中后代滚动容器（.mk-page）
   contentEl.value?.addEventListener('scroll', onScroll, { passive: true, capture: true })
@@ -372,6 +391,17 @@ onMounted(() => {
   mobileMq = window.matchMedia('(max-width: 768px)')
   syncMobileNavViewport()
   mobileMq.addEventListener('change', syncMobileNavViewport)
+  // 导航滚动提示：首帧量一次 + 跟随滚动/尺寸/内容变化（徽章晚到会把导航从不溢出变溢出）
+  navRef.value?.addEventListener('scroll', syncNavMore, { passive: true })
+  if (navRef.value && typeof ResizeObserver !== 'undefined') {
+    navRo = new ResizeObserver(syncNavMore)
+    navRo.observe(navRef.value)
+  }
+  if (navRef.value && typeof MutationObserver !== 'undefined') {
+    navMo = new MutationObserver(syncNavMore)
+    navMo.observe(navRef.value, { childList: true, subtree: true, characterData: true })
+  }
+  syncNavMore()
 })
 onBeforeUnmount(() => {
   contentEl.value?.removeEventListener('scroll', onScroll, true)
@@ -380,6 +410,9 @@ onBeforeUnmount(() => {
   window.removeEventListener('storage', onStorage)
   collapseMq?.removeEventListener('change', syncForcedCollapse)
   mobileMq?.removeEventListener('change', syncMobileNavViewport)
+  navRef.value?.removeEventListener('scroll', syncNavMore)
+  navRo?.disconnect()
+  navMo?.disconnect()
 })
 
 /* —— 顶栏（newui/admin 原型壳）：面包屑 / 页面搜索 / 主题 / 账户菜单 —— */
@@ -813,6 +846,7 @@ watch(
   z-index: var(--mk-z-sidebar);
 }
 .mshell__brand {
+  position: relative; /* 承载导航上缘渐隐（::after，见下方「导航溢出提示」） */
   display: flex;
   align-items: center;
   /* 左对齐（原型 .brand 口径）：折叠按钮靠 margin-left:auto 顶到右端，
@@ -958,11 +992,36 @@ watch(
    规格对齐原型：上边框 1px、padding 8px 0 0、gap 2px，行本身是导航项样式
    （图标 17px + 文字，8px 10px 内边距、8px 圆角，高约 39px）。 */
 .mshell__foot {
+  position: relative; /* 承载导航下缘渐隐（::before，见下方「导航溢出提示」） */
   display: grid;
   gap: 2px;
   padding: 8px 0 0;
   border-top: 1px solid var(--mk-side-line);
   flex-shrink: 0;
+}
+/* 导航溢出提示（2026-12-03 多分辨率走查 P1-5）：短视口下导航一屏放不完，滚动条几乎不可见，
+   底部「收起导航」又长得像列表末尾。导航还能往下 / 往上滚时（Shell 以 data-nav-more-* 标在
+   .mshell__side 上），在滚动区相邻边缘盖一层与侧栏同底的渐隐，遮住被裁的半行并提示后面还有内容。
+   与 Users.vue .ul-tablewrap / mk 表格滚动区同一套渐隐语言；纯装饰，不拦点击。 */
+.mshell__side[data-nav-more-down] .mshell__foot::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 36px;
+  background: linear-gradient(to top, var(--mk-side-bg) 18%, transparent);
+  pointer-events: none;
+}
+.mshell__side[data-nav-more-up] .mshell__brand::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 36px;
+  background: linear-gradient(to bottom, var(--mk-side-bg) 18%, transparent);
+  pointer-events: none;
 }
 .mshell__collapse {
   display: flex;
@@ -1527,5 +1586,25 @@ html[data-theme='dark'] {
   .mshell__group { margin-top: 6px; }
   .mshell__pinned { padding-bottom: 6px; }
   .mshell__caption { margin-bottom: 0; }
+}
+
+/* ≤900px 高（1280×720 / 1536×864 / 1024×768）：1100 档收完仍放不下 1–4 项（2026-12-03
+   多分辨率走查 P1-5 实测 720 高差 ~210px、864 高差 ~80px）。再收半档——行内边距 5→3、
+   组间距与容器 gap 归零、组标签行高收紧；字号与图标不动（可读性不变）。收完仍有差几十像素的
+   组合，交给滚动 + 边缘渐隐提示（见 .mshell__foot::before）。 */
+@media (max-height: 900px) {
+  .mshell__nav { gap: 0; }
+  .mshell__item { padding-top: 3px; padding-bottom: 3px; }
+  .mshell__group { margin-top: 4px; }
+  .mshell__pinned { padding-bottom: 4px; }
+  .mshell__caption { line-height: 1.25; }
+  /* 图标轨（≤1024 宽强制折叠）：组分隔线的留白也收一档，否则 1024×768 下「健康中心」差 30px */
+  .mshell[data-collapsed='true'] .mshell__group + .mshell__group { margin-top: 8px; padding-top: 6px; }
+}
+/* ≤740px 高（1280×720）：再收最后 50px 让 19 项一屏放下；行高 24px 仍够鼠标点选 */
+@media (max-height: 740px) {
+  .mshell__item { padding-top: 2px; padding-bottom: 2px; }
+  .mshell__group { margin-top: 2px; }
+  .mshell__brand { min-height: 38px; }
 }
 </style>

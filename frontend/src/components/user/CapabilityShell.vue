@@ -141,7 +141,7 @@ const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
   align-items: center;
   justify-content: center;
   border-radius: 6px;
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--muted);
   text-decoration: none;
@@ -177,14 +177,14 @@ const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
 }
 .uc__deeptitle h1 {
   margin: 4px 0 0;
-  font-size: 20px;
+  font-size: calc(20px * var(--mk-fs-scale));
   letter-spacing: -0.01em;
   line-height: 1.2;
 }
 .uc__deeptitle p {
   margin: 4px 0 0;
   max-width: 48em;
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   line-height: 1.7;
   color: var(--muted);
 }
@@ -272,18 +272,18 @@ const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
   .uc__head-actions .uc-btn {
     flex: 0 0 auto;
     padding: 8px 10px;
-    font-size: 12px;
+    font-size: calc(12px * var(--mk-fs-scale));
     white-space: nowrap;
   }
 
   /* 移动端页标题：22 → 20 → 18（2026-09-24 两轮反馈，与各页 hero 标题同步收） */
   .uc__deeptitle h1 {
     margin-bottom: 4px;
-    font-size: 18px;
+    font-size: calc(18px * var(--mk-fs-scale));
   }
 
   .uc__deeptitle p {
-    font-size: 13px;
+    font-size: calc(13px * var(--mk-fs-scale));
     line-height: 1.55;
   }
 
@@ -291,7 +291,7 @@ const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
   .uc__seg__btn {
     min-height: 36px;
     padding: 0 14px;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--mk-fs-scale));
   }
 
   .uc__seg-right {

@@ -7,7 +7,10 @@
           <AiContentNote class="evaluation-head__ai-note" />
         </div>
         <!-- 窄屏收进 ⋮ 子菜单：三个并排按钮在 390px 下把头部撑到 154px 且换行凌乱（2026-09-25） -->
-        <div class="evaluation-head__actions">
+        <!-- 加载失败 / 会话不存在时收起整组动作（2026-12-03 多分辨率走查 P3-3）：错误态下
+             没有报告可导出、也没有课堂可「继续练习 / 完成任务」，留着就是三颗点了只会报错的
+             主按钮。退出路径由下方错误区自己给（重试 / 返回学习路径）。 -->
+        <div v-if="!error" class="evaluation-head__actions">
           <button type="button" class="btn-ghost" :disabled="exportingImage" @click="exportImage">{{ exportingImage ? '导出中…' : '导出图片' }}</button>
           <button type="button" class="btn-ghost" @click="exportPdf">{{ EXPORT_PDF_LABEL }}</button>
           <!-- 推进动作从卡尾上移到固定操作栏（2026-11-06 走查）：卡尾那组「分割线 + 已计入进度的
@@ -30,7 +33,7 @@
           >{{ completeTaskBusy ? '提交中…' : '完成任务' }}</button>
           <button type="button" class="btn-ghost" @click="() => goBackToPath()">返回学习路径</button>
         </div>
-        <ImmersiveMenu>
+        <ImmersiveMenu v-if="!error">
           <button type="button" class="evaluation-head__pop-item" :disabled="exportingImage" @click="pickHeadMenu('image')">{{ exportingImage ? '导出中…' : '导出图片' }}</button>
           <button type="button" class="evaluation-head__pop-item" @click="pickHeadMenu('pdf')">{{ EXPORT_PDF_LABEL }}</button>
           <button type="button" class="evaluation-head__pop-item" :disabled="completeTaskBusy" @click="pickHeadMenu('continue')">继续练习</button>
@@ -1354,13 +1357,13 @@ onUnmounted(() => {
 .evaluation-degraded strong {
   display: block;
   margin-bottom: 4px;
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
 }
 
 .evaluation-degraded p {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
 }
 
 /* 降级横幅重试行（2026-10-12）：按钮对齐卡内次级动作节奏，窄屏允许换行防撑爆 */
@@ -1374,7 +1377,7 @@ onUnmounted(() => {
 
 .evaluation-degraded__retry {
   padding: 7px 14px;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 600;
   color: var(--amber-ink);
   background: transparent;
@@ -1403,7 +1406,7 @@ onUnmounted(() => {
 }
 
 .evaluation-degraded__notice {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--muted);
 }
 
@@ -1437,7 +1440,7 @@ onUnmounted(() => {
   width: 100%;
   text-align: left;
   padding: 9px 10px;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 600;
   color: var(--ink);
   background: none;
@@ -1486,7 +1489,7 @@ onUnmounted(() => {
   display: grid;
   justify-items: center;
   gap: 12px;
-  font-size: 15px;
+  font-size: calc(15px * var(--mk-fs-scale));
   color: var(--muted);
 }
 
@@ -1508,13 +1511,13 @@ onUnmounted(() => {
   gap: 14px;
   flex-wrap: wrap;
 }
-.settle-block strong { display: block; font-size: 14px; color: var(--ink); }
-.settle-block p { margin: 4px 0 0; font-size: 13px; line-height: 1.6; color: var(--muted); }
+.settle-block strong { display: block; font-size: calc(14px * var(--mk-fs-scale)); color: var(--ink); }
+.settle-block p { margin: 4px 0 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.6; color: var(--muted); }
 .settle-block__actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 .spin {
   animation: spin 1s linear infinite;
-  font-size: 36px;
+  font-size: calc(36px * var(--mk-fs-scale));
   color: var(--accent);
 }
 
@@ -1587,7 +1590,7 @@ onUnmounted(() => {
 }
 
 .evaluation-shell :deep(.completion-title) {
-  font-size: 20px;
+  font-size: calc(20px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--ink);
 }
@@ -1606,7 +1609,7 @@ onUnmounted(() => {
 }
 
 .evaluation-shell :deep(.summary-label) {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
@@ -1615,7 +1618,7 @@ onUnmounted(() => {
 }
 
 .evaluation-shell :deep(.summary-value) {
-  font-size: 15px;
+  font-size: calc(15px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--ink);
 }
@@ -1629,20 +1632,20 @@ onUnmounted(() => {
 }
 
 .evaluation-shell :deep(.section-title) {
-  font-size: 15px;
+  font-size: calc(15px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--ink);
   margin-bottom: 12px;
 }
 
 .evaluation-shell :deep(.section-content) {
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   line-height: 1.8;
   color: var(--muted);
 }
 
 .evaluation-shell :deep(.section-hint) {
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   color: var(--muted);
 }
 
@@ -1662,13 +1665,13 @@ onUnmounted(() => {
 }
 
 .evaluation-shell :deep(.metric-label) {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 600;
   color: var(--muted);
 }
 
 .evaluation-shell :deep(.metric-badge) {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   padding: 3px 10px;
   border-radius: 999px;
@@ -1690,7 +1693,7 @@ onUnmounted(() => {
 }
 
 .evaluation-shell :deep(.metric-value) {
-  font-size: 26px;
+  font-size: calc(26px * var(--mk-fs-scale));
   font-weight: 800;
   color: var(--ink);
   /* 标签与读数 6px 紧凑（2026-11-06）：原先 8px 且卡片被全局 text-align:center 拉成「标题居中、
@@ -1710,25 +1713,25 @@ onUnmounted(() => {
 }
 
 .evaluation-shell :deep(.knowledge-name) {
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--ink);
 }
 
 .evaluation-shell :deep(.knowledge-evidence) {
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   color: var(--muted);
   line-height: 1.6;
 }
 
 .evaluation-shell :deep(.ordered-list) {
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   line-height: 1.75;
   color: var(--muted);
 }
 
 .evaluation-shell :deep(.evaluation-line) {
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   line-height: 1.75;
   color: var(--muted);
 }
@@ -1764,7 +1767,7 @@ onUnmounted(() => {
 
 .evaluation-transcript-card__kicker {
   margin: 0 0 6px;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 600;
   color: var(--blue-deep);
   letter-spacing: 0.04em;
@@ -1773,7 +1776,7 @@ onUnmounted(() => {
 
 .evaluation-transcript-card__head h2 {
   margin: 0;
-  font-size: 22px;
+  font-size: calc(22px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--ink);
 }
@@ -1784,7 +1787,7 @@ onUnmounted(() => {
 
 .evaluation-transcript-card__sub {
   margin: 5px 0 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   line-height: 1.65;
   color: var(--muted);
 }
@@ -1859,7 +1862,7 @@ onUnmounted(() => {
   border-radius: 999px;
   background: var(--surface);
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -1935,7 +1938,7 @@ onUnmounted(() => {
   border-radius: 10px;
   display: grid;
   place-items: center;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
   line-height: 1;
   color: var(--blue-deep);
@@ -1996,13 +1999,13 @@ onUnmounted(() => {
   align-items: center;
   gap: 6px;
   margin-bottom: 4px;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--blue-ink);
 }
 
 .evaluation-transcript-peer__body {
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   line-height: 1.7;
   color: var(--ink);
 }
@@ -2024,18 +2027,18 @@ onUnmounted(() => {
 }
 
 .evaluation-transcript-item__meta strong {
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--ink);
 }
 
 .evaluation-transcript-item__meta span {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--muted);
 }
 
 .evaluation-transcript-item__body {
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   line-height: 1.8;
   color: var(--muted);
   min-width: 0; /* article 单轨 grid：子项 min-width:auto 会让表格 max-content 顶破轨道（走查 2026-11-05） */
@@ -2068,7 +2071,7 @@ onUnmounted(() => {
 
 .evaluation-transcript-checkpoint__q {
   margin: 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   font-weight: 600;
   color: var(--ink);
 }
@@ -2088,7 +2091,7 @@ onUnmounted(() => {
   padding: 8px 10px;
   border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
   border-radius: 8px;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   color: var(--muted);
 }
 
@@ -2101,12 +2104,12 @@ onUnmounted(() => {
 .evaluation-transcript-checkpoint__opt-id {
   flex: none;
   font-weight: 700;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
 }
 
 .evaluation-transcript-checkpoint__verdict {
   margin: 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
 }
 
@@ -2118,7 +2121,7 @@ onUnmounted(() => {
   border-radius: 12px;
   background: color-mix(in srgb, var(--surface) 60%, var(--canvas));
   color: var(--muted);
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   text-align: center;
 }
 
@@ -2162,7 +2165,7 @@ onUnmounted(() => {
   }
 
   .evaluation-head h1 {
-    font-size: 19px;
+    font-size: calc(19px * var(--mk-fs-scale));
     line-height: 1.25;
   }
 
@@ -2300,13 +2303,13 @@ onUnmounted(() => {
   }
 
   .evaluation-shell :deep(.completion-title) {
-    font-size: 17px;
+    font-size: calc(17px * var(--mk-fs-scale));
   }
 
   .evaluation-shell :deep(.completion-header .completion-icon--header) {
     width: 20px;
     height: 20px;
-    font-size: 20px;
+    font-size: calc(20px * var(--mk-fs-scale));
   }
 
   /* 概要：桌面是 4 列卡片，窄屏堆成 4 行时每行只有"标签一行 + 值一行"（266px）。
@@ -2332,7 +2335,7 @@ onUnmounted(() => {
   .evaluation-shell :deep(.summary-value) {
     flex: 1 1 auto;
     min-width: 0;
-    font-size: 14px;
+    font-size: calc(14px * var(--mk-fs-scale));
   }
 
   .evaluation-shell :deep(.completion-section) {
@@ -2342,17 +2345,17 @@ onUnmounted(() => {
 
   .evaluation-shell :deep(.section-title) {
     margin-bottom: 8px;
-    font-size: 14px;
+    font-size: calc(14px * var(--mk-fs-scale));
   }
 
   .evaluation-shell :deep(.section-content) {
-    font-size: 13px;
+    font-size: calc(13px * var(--mk-fs-scale));
     line-height: 1.65;
   }
 
   .evaluation-shell :deep(.section-hint),
   .evaluation-shell :deep(.section-attribution) {
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--mk-fs-scale));
     line-height: 1.55;
   }
 
@@ -2375,7 +2378,7 @@ onUnmounted(() => {
 
   .evaluation-shell :deep(.metric-value) {
     margin-top: 2px;
-    font-size: 18px;
+    font-size: calc(18px * var(--mk-fs-scale));
     line-height: 1.15;
     gap: 4px;
   }
@@ -2398,13 +2401,13 @@ onUnmounted(() => {
 
   .evaluation-shell :deep(.knowledge-evidence) {
     margin-top: 4px;
-    font-size: 12px;
+    font-size: calc(12px * var(--mk-fs-scale));
     line-height: 1.45;
   }
 
   .evaluation-shell :deep(.ordered-list),
   .evaluation-shell :deep(.evaluation-line) {
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--mk-fs-scale));
     line-height: 1.55;
   }
 
@@ -2451,7 +2454,7 @@ onUnmounted(() => {
   }
 
   .evaluation-transcript-card__head h2 {
-    font-size: 18px;
+    font-size: calc(18px * var(--mk-fs-scale));
   }
 
   .evaluation-transcript-list {
@@ -2485,32 +2488,32 @@ onUnmounted(() => {
   }
 
   .evaluation-transcript-item__meta strong {
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--mk-fs-scale));
   }
 
   .evaluation-transcript-item__body {
-    font-size: 13.5px;
+    font-size: calc(13.5px * var(--mk-fs-scale));
     line-height: 1.65;
   }
 
   /* 正文实际字号由 MarkdownRenderer 自带样式决定（16px/1.8，外层 13.5px 被它盖住），
      长讲解按 12.5px/1.6 排：一屏多读 4–5 行，且不触碰 12.5px 的下限 */
   .evaluation-transcript-card .evaluation-transcript-item__body :deep(.markdown-renderer) {
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--mk-fs-scale));
     line-height: 1.6;
   }
 
   .evaluation-transcript-item__meta strong {
-    font-size: 12px;
+    font-size: calc(12px * var(--mk-fs-scale));
   }
 
   .evaluation-transcript-item__meta span {
-    font-size: 12px;
+    font-size: calc(12px * var(--mk-fs-scale));
   }
 
   .evaluation-transcript-card .evaluation-transcript-toggle {
     min-height: 44px;
-    font-size: 12px;
+    font-size: calc(12px * var(--mk-fs-scale));
   }
 
   /* 卡片头改回一行（标题左、条数右）：≤900 的竖排白占 26px，390/320 都放得下 */
@@ -2526,7 +2529,7 @@ onUnmounted(() => {
   .evaluation-error {
     padding: 32px 16px;
   }
-  .spin { font-size: 28px; }
+  .spin { font-size: calc(28px * var(--mk-fs-scale)); }
   .evaluation-transcript-empty { padding: 14px; }
 }
 
@@ -2575,7 +2578,7 @@ onUnmounted(() => {
   border-radius: 8px;
   background: var(--surface);
   color: var(--ink);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
   font-family: inherit;
   white-space: nowrap;
@@ -2613,7 +2616,7 @@ onUnmounted(() => {
 }
 .evaluation-mistakes-card__kicker {
   margin: 0 0 2px;
-  font-size: 11.5px;
+  font-size: var(--mk-fs-micro);
   font-weight: 700;
   color: var(--amber, #b45309);
 }

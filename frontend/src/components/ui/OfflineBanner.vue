@@ -40,7 +40,7 @@ watch(online, (val, old) => {
   background: color-mix(in srgb, var(--mk-amber) 14%, var(--mk-surface));
   color: var(--amber-ink);
   border-bottom: 1px solid color-mix(in srgb, var(--mk-amber) 32%, transparent);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 600;
   text-align: center;
 }

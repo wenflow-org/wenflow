@@ -207,7 +207,7 @@ onMounted(async () => {
   padding-bottom: 2px;
   margin-bottom: 14px;
 }
-.km__head h1 { margin: 0; font-size: 22px; font-weight: 800; color: var(--ink); }
+.km__head h1 { margin: 0; font-size: calc(22px * var(--mk-fs-scale)); font-weight: 800; color: var(--ink); }
 
 /* 图卡自适应（2026-11-10 用户裁决「改成自适应」）：
    整页「导航 + 主区」两段式弹性布局，图卡直接吃掉剩余高度，不再按 DPI 推固定像素
@@ -300,10 +300,38 @@ onMounted(async () => {
   }
 }
 /* ≤720px：画布回到组件窄屏档该有的像素高度——prop 是 100%，而手机上是纵向流，
-   100% 没有参照物会塌成一条（实测 94px）。 */
+   100% 没有参照物会塌成一条（实测 94px）。312 → 360（2026-12-03 多分辨率走查 P2-9）：
+   窄画布标签放宽到四行（见 MkGraph labelLines），最下一行节点的四行标签 + 右下角
+   44px 控件条在 312 高里会叠到一起。 */
 @media (max-width: 720px) {
   .km__card :deep(.mk-graph) {
-    height: 312px;
+    height: 360px;
+  }
+}
+/* 矮视口（高 ≤ 520px，如手机横屏 844×390；2026-12-03 多分辨率走查 P1-2）：宽度落在 ≥721 档，
+   页高被钉成一屏，「标题 + 路径 + 筛选 + 摘要」就把一屏占满，画布分到 0 高——节点完全看不到，
+   页面又不可滚动。高度不够一屏时退回纵向流（与 ≤720 档同一思路）：
+   - 页根：≤1023.98 宽时由 v2.css 的 `html .v2-page:has(> .v2nav__dock)`（特异度更高）接管——
+     `flex: 1 1 auto; height: auto; overflow-y: auto`，即「占满可用高、内部滚动」；更宽的矮窗口
+     仍走本页的 `height: 100dvh`，这里放开成 auto 让窗口滚动。
+   - 中间各层 flex 链原先 `flex: 1 1 auto; min-height: 0`，会在定高父级里一路缩到 0，内容永远
+     撑不出滚动；这里逐层改回按内容定高，画布给保底像素高度。 */
+@media (min-width: 721px) and (max-height: 520px) {
+  .km { height: auto; }
+  .km__main,
+  .km__card,
+  .km__card :deep(.mk-ge),
+  .km__card :deep(.mk-ge__card),
+  .km__card :deep(.mk-ge__body),
+  .km__card :deep(.mk-ge__canvas),
+  .km__card :deep(.mk-graph-wrap) {
+    flex: 0 0 auto;
+    min-height: auto;
+  }
+  .km__card :deep(.mk-ge__body) { grid-template-rows: auto; }
+  .km__card :deep(.mk-graph) {
+    flex: 0 0 auto;
+    height: 320px;
   }
 }
 /* 图卡外壳落在组件的结构层 .mk-ge__card 上（原型 .wf-graph：surface 底 + 1px 线 +

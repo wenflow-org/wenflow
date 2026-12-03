@@ -162,7 +162,7 @@ watch([current, bannerEl], () => void nextTick(watchBannerHeight), { immediate: 
   align-items: flex-start;
   gap: 10px;
   padding: 10px 20px;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   border-bottom: 1px solid;
   /* 吸顶横幅 → 悬浮阴影档（0 4px 14px 自写档退役） */
   box-shadow: var(--mk-shadow-sm);
@@ -228,7 +228,7 @@ watch([current, bannerEl], () => void nextTick(watchBannerHeight), { immediate: 
   border: 0;
   background: transparent;
   color: inherit;
-  font-size: 16px;
+  font-size: calc(16px * var(--mk-fs-scale));
   cursor: pointer;
   /* 触屏热区（P1 审计）：16px 字形 + padding 12px 四周 → ≥36px 命中盒（本仓触屏门禁），
      负外边距抵消 padding 占位，横幅排版高度与 × 视觉位置均不变 */

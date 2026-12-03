@@ -104,7 +104,7 @@ watch(
   align-items: center;
   gap: 8px;
   padding: 8px 11px;
-  border-radius: 10px;
+  border-radius: var(--mk-radius-lg);
   border: 1px solid var(--line, rgba(15, 23, 42, 0.1));
   background: var(--surface, #fff);
   color: var(--ink, #0f172a);
@@ -126,16 +126,16 @@ watch(
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: var(--mk-fs-micro);
   font-weight: 700;
-  background: var(--surface-2, #f1f5f9);
-  color: var(--ink-soft, #475569);
+  background: var(--mk-surface-2);
+  color: var(--mk-muted);
 }
 
 .path-strip__title {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--mk-fs-body);
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -144,8 +144,8 @@ watch(
 
 .path-strip__state {
   flex: none;
-  font-size: 11px;
-  color: var(--ink-muted, #64748b);
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
 }
 
 .path-strip__item--current .path-strip__btn {
@@ -155,7 +155,7 @@ watch(
 
 .path-strip__item--current .path-strip__no {
   background: var(--blue, #2563eb);
-  color: #fff;
+  color: var(--mk-on-fill);
 }
 
 .path-strip__item--current .path-strip__state {

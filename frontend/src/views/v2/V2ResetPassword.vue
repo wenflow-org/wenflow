@@ -199,19 +199,19 @@ function goLogin() {
 
 <style scoped>
 .head { display: grid; gap: 5px; }
-.head h2 { margin: 0; font-size: 20px; }
-.head p { margin: 0; font-size: 13px; color: var(--muted); }
+.head h2 { margin: 0; font-size: calc(20px * var(--mk-fs-scale)); }
+.head p { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); }
 
 .reset { display: grid; gap: 14px; }
 .field { display: grid; gap: 6px; }
-.field__label { font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.field__label { font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 700; color: var(--muted); }
 .field__input {
   width: 100%;
   /* 输入框描边用比 --line 实一档的专用档（走查 2026-10-08：发丝线在白卡面/暗卡面上都读不出控件范围） */
   border: 1px solid var(--mk-input-line);
   border-radius: var(--mk-radius-xl);
   padding: 11px 14px;
-  font: inherit; font-size: 14px;
+  font: inherit; font-size: calc(14px * var(--mk-fs-scale));
   color: var(--ink);
   background: var(--surface);
   outline: none;
@@ -222,18 +222,18 @@ function goLogin() {
   border-color: color-mix(in srgb, var(--blue) 55%, transparent);
   box-shadow: var(--mk-focus-ring); /* 全站唯一一圈 */
   /* iOS 聚焦缩放解除：静止 14px 不变，聚焦瞬间升 16px（见 uc.css .uc-field__input:focus 注释） */
-  font-size: 16px;
+  font-size: calc(16px * var(--mk-fs-scale));
 }
 .field--error .field__input { border-color: color-mix(in srgb, var(--red) 60%, transparent); }
 .field--error .field__input:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 12%, transparent); }
 .v2-page .field__input:focus-visible { outline: none; }
-.field__error { font-size: 12px; color: var(--red-ink); font-weight: 600; }
+.field__error { font-size: calc(12px * var(--mk-fs-scale)); color: var(--red-ink); font-weight: 600; }
 
 .btn-primary--block {
   justify-content: center;
   width: 100%;
   padding: 12px;
-  font-size: 14.5px;
+  font-size: calc(14.5px * var(--mk-fs-scale));
 }
 .btn-primary--block:disabled { opacity: 0.6; cursor: default; box-shadow: none; }
 
@@ -246,7 +246,7 @@ function goLogin() {
   background: color-mix(in srgb, var(--red) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--red) 30%, transparent);
   color: var(--red-ink);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 600;
 }
 
@@ -260,13 +260,13 @@ function goLogin() {
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--blue) 25%, transparent);
   color: var(--blue-deep);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 600;
 }
 
 .switch {
   display: flex; align-items: center; justify-content: center; gap: 8px;
-  font-size: 13px; color: var(--muted);
+  font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted);
 }
 .switch button {
   border: 0; background: transparent;

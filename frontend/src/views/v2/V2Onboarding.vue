@@ -310,14 +310,14 @@ async function goDashboard() {
    （1600 档必须 ≥ 基准 21px：曾写 20px 造成「越大屏字越小」的反向跳变） */
 @media (min-width: 1600px) {
   .ob__card { width: min(660px, 100%); padding: 34px 44px 32px; border-radius: var(--mk-radius-modal); /* 大屏放大交给 zoom/宽度，圆角保持 16 阶 */ }
-  .ob__title { font-size: 22px; }
-  .ob__sub { font-size: 15px; }
+  .ob__title { font-size: calc(22px * var(--mk-fs-scale)); }
+  .ob__sub { font-size: calc(15px * var(--mk-fs-scale)); }
   .ob__logo img { height: 52px; }
 }
 @media (min-width: 2560px) {
   .ob__card { width: min(780px, 100%); padding: 42px 56px 40px; }
-  .ob__title { font-size: 30px; }
-  .ob__sub { font-size: 16.5px; }
+  .ob__title { font-size: calc(30px * var(--mk-fs-scale)); }
+  .ob__sub { font-size: calc(16.5px * var(--mk-fs-scale)); }
   .ob__logo img { height: 60px; }
 }
 
@@ -331,7 +331,7 @@ async function goDashboard() {
 }
 .ob__progress-label {
   margin-left: 8px;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 600;
   color: var(--faint);
   font-variant-numeric: tabular-nums;
@@ -370,7 +370,7 @@ async function goDashboard() {
 
 .ob__title {
   margin: 0 0 8px;
-  font-size: 21px;
+  font-size: calc(21px * var(--mk-fs-scale));
   font-weight: 800;
   color: var(--ink);
   line-height: 1.35;
@@ -378,7 +378,7 @@ async function goDashboard() {
 
 .ob__sub {
   margin: 0 0 20px;
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--mk-fs-scale));
   line-height: 1.75;
   color: var(--muted);
 }
@@ -386,7 +386,7 @@ async function goDashboard() {
 /* ===== 第 1 步：三步流程条 ===== */
 .ob__flow-label {
   margin: 0 0 8px;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   letter-spacing: 0.04em;
   color: var(--faint);
@@ -410,7 +410,7 @@ async function goDashboard() {
 }
 .ob__flow-item i {
   font-style: normal;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
@@ -419,8 +419,8 @@ async function goDashboard() {
   border-radius: 50%;
   margin-bottom: 3px;
 }
-.ob__flow-item strong { font-size: 13px; color: var(--ink); }
-.ob__flow-item small { font-size: 12px; color: var(--faint); }
+.ob__flow-item strong { font-size: calc(13px * var(--mk-fs-scale)); color: var(--ink); }
+.ob__flow-item small { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
 .ob__flow-arrow { color: var(--blue); opacity: 0.7; flex: none; }
 
 /* ===== 第 2-4 步：产品演示卡 ===== */
@@ -438,7 +438,7 @@ async function goDashboard() {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
   color: var(--ink);
 }
@@ -447,7 +447,7 @@ async function goDashboard() {
    必须一眼看出不是本人的学习台数据（真实学习台此刻还是空态） */
 .ob__sample {
   flex: none;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--faint);
   border: 1px solid var(--line);
@@ -455,7 +455,7 @@ async function goDashboard() {
   border-radius: var(--mk-radius-pill);
 }
 .ob__chip {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
@@ -469,7 +469,7 @@ async function goDashboard() {
   gap: 8px;
   padding: 9px 12px;
   border-radius: 12px 12px 12px 4px; /* 圆角阶梯：面板 + 内芯尾角 */
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   line-height: 1.55;
   max-width: 86%;
 }
@@ -500,7 +500,7 @@ async function goDashboard() {
 .ob__bubble-body p { margin: 0 0 7px; }
 .ob__demo-tags { display: flex; gap: 6px; flex-wrap: wrap; }
 .ob__demo-tags span {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--muted);
   border: 1px solid var(--line);
@@ -529,7 +529,7 @@ async function goDashboard() {
 }
 .ob__stage i {
   font-style: normal;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
   color: var(--faint);
   width: 18px; height: 18px;
@@ -538,8 +538,8 @@ async function goDashboard() {
   border-radius: 50%;
   opacity: 0.72; /* 纯装饰图标照旧弱化；文字不参与这条透明度 */
 }
-.ob__stage b { font-size: 12px; color: var(--ink); }
-.ob__stage small { font-size: 12px; color: var(--faint); }
+.ob__stage b { font-size: calc(12px * var(--mk-fs-scale)); color: var(--ink); }
+.ob__stage small { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
 .ob__stage.is-done i {
   color: var(--green-ink);
   border-color: color-mix(in srgb, var(--mk-green) 40%, transparent);
@@ -598,7 +598,7 @@ async function goDashboard() {
 }
 .ob__demo-action__tag {
   flex: none;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
   line-height: 1;
   color: var(--blue-deep);
@@ -608,8 +608,8 @@ async function goDashboard() {
   white-space: nowrap;
 }
 .ob__demo-action__body { display: grid; gap: 3px; min-width: 0; }
-.ob__demo-action b { font-size: 13px; color: var(--ink); }
-.ob__demo-action small { font-size: 12px; color: var(--faint); }
+.ob__demo-action b { font-size: calc(13px * var(--mk-fs-scale)); color: var(--ink); }
+.ob__demo-action small { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
 
 /* 学习状态指标（第 4 步） */
 .ob__demo-metrics {
@@ -625,11 +625,11 @@ async function goDashboard() {
   border-radius: var(--mk-radius-xl);
   background: var(--surface);
 }
-.ob__demo-metrics small { font-size: 12px; color: var(--faint); }
-.ob__demo-metrics b { font-size: 15px; color: var(--ink); }
-.ob__demo-metrics b.is-good { font-size: 12px; color: var(--green-ink); }
+.ob__demo-metrics small { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
+.ob__demo-metrics b { font-size: calc(15px * var(--mk-fs-scale)); color: var(--ink); }
+.ob__demo-metrics b.is-good { font-size: calc(12px * var(--mk-fs-scale)); color: var(--green-ink); }
 .ob__demo-tip {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   color: var(--muted);
   text-align: center;
   padding-top: 2px;
@@ -644,7 +644,7 @@ async function goDashboard() {
   margin-bottom: 18px;
 }
 .ob__notes span {
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--muted);
   border: 1px solid var(--line);
@@ -655,11 +655,16 @@ async function goDashboard() {
 
 /* 底部导航 */
 .ob__nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+/* 第 1 步只有一个动作（没有「上一步」）：与卡片自身的居中排版同轴（2026-12-03 多分辨率走查
+   P3-1：桌面端 CTA 被空 span + space-between 顶到右下角，「跳过引导」居中在卡下方，两个出口
+   不在同一条竖线上）。有「上一步」的步骤仍是两端对齐。判例同下方 ≤640 块的同一条注释。 */
+.ob__nav:not(:has(.ob__back)) { justify-content: center; }
+.ob__nav:not(:has(.ob__back)) > span:empty { display: none; }
 .ob__back {
   display: inline-flex;
   align-items: center;
   min-height: 36px;
-  font-size: 13px; font-weight: 600;
+  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600;
   color: var(--muted);
   background: none; border: 0;
   padding: 6px 10px;
@@ -675,7 +680,7 @@ async function goDashboard() {
   align-items: center;
   gap: 6px;
   padding: 11px 26px;
-  font-size: 14.5px;
+  font-size: calc(14.5px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--text-on-primary);
   /* 实色 --blue（原蓝渐变 + 25% 发光一并退役） */
@@ -702,7 +707,7 @@ async function goDashboard() {
   justify-content: center;
   min-height: 36px;
   margin-top: 14px;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--blue-deep);
   text-decoration: none;
@@ -714,7 +719,7 @@ async function goDashboard() {
 .ob__later {
   display: block;
   margin: 14px auto 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 600;
   color: var(--faint);
   background: none;
@@ -736,11 +741,11 @@ async function goDashboard() {
 
 @media (max-width: 640px) {
   .ob__card { padding: 22px 16px 18px; border-radius: var(--mk-radius-modal); }
-  .ob__title { font-size: 18px; }
+  .ob__title { font-size: calc(18px * var(--mk-fs-scale)); }
   .ob__progress span { width: 24px; }
   .ob__progress span[aria-current="step"] { width: 32px; }
   .ob__flow-item { padding: 10px 6px 8px; }
-  .ob__flow-item strong { font-size: 12px; }
+  .ob__flow-item strong { font-size: calc(12px * var(--mk-fs-scale)); }
   .ob__stage small { display: none; }
 }
 
@@ -762,7 +767,7 @@ async function goDashboard() {
      纵向内边距保留 9px，触控高度仍在可用区间。 */
   .ob__cta {
     padding: 9px 18px;
-    font-size: 14px;
+    font-size: calc(14px * var(--mk-fs-scale));
     border-radius: var(--mk-radius-md); /* 圆角阶梯：控件 */
     /* 原此处还有一档移动端专用蓝色发光（0 5px 14px / 22%），随主 CTA 一并退役 */
   }

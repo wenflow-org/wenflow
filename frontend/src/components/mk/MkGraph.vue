@@ -672,9 +672,15 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
   const keepAllLabels = nodes.length <= 20 && !narrow
   // 力导向总跨度 ≈ 边长·√n；斥力/边长的原值按 ~40 节点校准，故以 40 为基准反比收缩
   const shrink = Math.sqrt(40 / Math.max(1, nodes.length))
-  // 每行字数与字号配套：字号 12 后单字更宽。分层布局横向有充足间距，放宽到 12 字，
-  // 让「区分智力归因与场景归因」这类 12 字概念名整行读完；力导向仍 10 字。
+  /* 每行字数与字号配套：字号 12 后单字更宽。分层布局横向有充足间距，放宽到 12 字，
+     让「区分智力归因与场景归因」这类 12 字概念名整行读完；力导向仍 10 字。
+     窄画布行宽不变（6 字），行数 2 → 4（2026-12-03 多分辨率走查 P2-9）：6 字 × 2 行只装得下
+     12 字，「用however与remains unclear判缺口语步」这类 18–20 字的概念名被截成「用however与
+     remains …」，区分词正好在省略号后面。只往上长、不加宽：横向占位不变，相邻层的标签不会
+     因变宽而互相压住被 hideOverlap 吞掉；同层节点纵向间距 150px，四行标签（64px）压不到
+     下一个点。窄屏画布高度同步加一档（V2KnowledgeMap ≤720 档），给底部留出四行 + 控件。 */
   const perLine = narrow ? 6 : (layered ? 12 : 10)
+  const labelLines = narrow ? 4 : 2
   // 命中判据与画出来的点同源：data.map 里顺手抄下的 symbolSize/2（见 symbolPixels）
   lastSymbolHalf = symbolHalves
   /* 首帧缩放档：大图全览时标签按档位关掉（见 labelsOnAt），
@@ -750,7 +756,7 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
              同色的文字描边（textBorder）只避让字形边缘，节点保持完整。 */
           textBorderColor: labelSurface(dark),
           textBorderWidth: 3,
-          formatter: (params: { name?: string }) => wrapGraphLabel(params?.name ?? '', perLine)
+          formatter: (params: { name?: string }) => wrapGraphLabel(params?.name ?? '', perLine, labelLines)
         },
         // hideOverlap 只比较「标签↔标签」，管不到节点符号（评审建议的 forceLayout 键在
         // ECharts 6.1 的 labelLayout 里并不存在，只有 hideOverlap / moveOverlap）；压在

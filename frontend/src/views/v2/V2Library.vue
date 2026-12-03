@@ -580,7 +580,7 @@ onMounted(load);
 
 .library__head h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: calc(22px * var(--mk-fs-scale));
   font-weight: 800;
   letter-spacing: -0.01em;
 }
@@ -588,7 +588,7 @@ onMounted(load);
 .library__sub {
   margin: 6px 0 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   line-height: 1.5;
 }
 
@@ -604,7 +604,7 @@ onMounted(load);
   background: var(--blue);
   color: var(--mk-on-fill);
   font-family: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
   cursor: pointer;
 }
@@ -642,7 +642,7 @@ onMounted(load);
   background: var(--surface);
   color: var(--muted);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   font-weight: 700;
   cursor: pointer;
 }
@@ -685,14 +685,14 @@ onMounted(load);
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
 }
 
 .library__search-clear {
   border: 0;
   background: transparent;
   color: var(--muted);
-  font-size: 15px;
+  font-size: calc(15px * var(--mk-fs-scale));
   cursor: pointer;
 }
 
@@ -717,7 +717,7 @@ onMounted(load);
 .library__no-match {
   margin: 4px 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
 }
 
 .library__link {
@@ -735,7 +735,7 @@ onMounted(load);
   display: grid;
   gap: 4px;
   color: var(--red);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   line-height: 1.5;
 }
 
@@ -758,7 +758,7 @@ onMounted(load);
   border-radius: var(--mk-radius-sm);
   background: color-mix(in srgb, var(--blue) 10%, var(--surface));
   color: var(--blue-deep);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   font-weight: 700;
   text-align: center;
 }
@@ -796,7 +796,7 @@ onMounted(load);
   border-radius: var(--mk-radius-sm);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
   color: var(--blue-deep);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
   letter-spacing: 0.02em;
   line-height: 1;
@@ -809,7 +809,7 @@ onMounted(load);
 .lib-card__title {
   margin: 0;
   color: var(--ink);
-  font-size: 14px;
+  font-size: calc(14px * var(--mk-fs-scale));
   font-weight: 800;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -824,7 +824,7 @@ onMounted(load);
 .lib-card__meta {
   margin: 4px 0 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   line-height: 1.5;
 }
 
@@ -833,7 +833,7 @@ onMounted(load);
 .lib-card__brief {
   margin: 6px 0 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   line-height: 1.55;
   display: -webkit-box;
   -webkit-line-clamp: 1;
@@ -863,7 +863,7 @@ onMounted(load);
   border-radius: var(--mk-radius-sm);
   background: var(--mk-surface-2);
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
 }
 
@@ -915,7 +915,7 @@ onMounted(load);
   background: transparent;
   color: var(--muted);
   font-family: inherit;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   cursor: pointer;
 }
@@ -967,14 +967,14 @@ onMounted(load);
 
 .lib-modal__card--confirm h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: calc(16px * var(--mk-fs-scale));
   font-weight: 800;
 }
 
 .lib-modal__card--confirm p {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   line-height: 1.6;
 }
 
@@ -1003,7 +1003,7 @@ onMounted(load);
 
 .lib-modal__head h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: calc(15px * var(--mk-fs-scale));
   font-weight: 800;
   overflow-wrap: anywhere;
 }
@@ -1011,7 +1011,7 @@ onMounted(load);
 .lib-modal__meta {
   margin: 4px 0 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
 }
 
 .lib-modal__close {
@@ -1042,7 +1042,7 @@ onMounted(load);
   border-radius: var(--mk-radius-sm);
   background: var(--mk-surface-2);
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   line-height: 1.6;
 }
 
@@ -1060,7 +1060,7 @@ onMounted(load);
   color: var(--ink);
   /* 资料正文预览是阅读文本，跟全站无衬线；等宽只留给代码/ID（2026-10-23 全站字体检查） */
   font-family: var(--mk-sans);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   line-height: 1.75;
   overflow-wrap: anywhere;
 }
@@ -1069,9 +1069,9 @@ onMounted(load);
    保留它会让每个 markdown 段落之间再叠一行空白。 */
 .lib-preview__text :deep(p) { margin: 0 0 10px; }
 .lib-preview__text :deep(h1),
-.lib-preview__text :deep(h2) { margin: 18px 0 9px; font-size: 14px; font-weight: 800; line-height: 1.45; }
+.lib-preview__text :deep(h2) { margin: 18px 0 9px; font-size: calc(14px * var(--mk-fs-scale)); font-weight: 800; line-height: 1.45; }
 .lib-preview__text :deep(h3),
-.lib-preview__text :deep(h4) { margin: 14px 0 7px; font-size: 13px; font-weight: 800; line-height: 1.45; }
+.lib-preview__text :deep(h4) { margin: 14px 0 7px; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 800; line-height: 1.45; }
 .lib-preview__text :deep(h1:first-child),
 .lib-preview__text :deep(h2:first-child),
 .lib-preview__text :deep(h3:first-child) { margin-top: 0; }
@@ -1088,7 +1088,7 @@ onMounted(load);
 .lib-preview__note {
   margin: 0;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
 }
 
 .lib-preview__note {
@@ -1127,7 +1127,7 @@ onMounted(load);
   }
 
   .library__head h1 {
-    font-size: 18px;
+    font-size: calc(18px * var(--mk-fs-scale));
   }
 
   .library__upload {

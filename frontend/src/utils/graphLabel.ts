@@ -1,8 +1,10 @@
 /**
  * 知识图谱节点标签折行。
  *
- * 画布标签固定两行：优先按自然词边界折，英文单词/标识符不拆断；
- * 只有超过两行时才在第二行末尾加省略号，第一行不加。
+ * 标签按自然词边界折，英文单词/标识符不拆断；只有超过 maxLines 行时才在最后一行
+ * 末尾加省略号，前面的行不加。桌面固定两行；窄画布行宽只有 6–7 字，两行装不下
+ * 18–20 字的概念名，关键词（标签的区分部分常在句尾）正好被省略号吃掉，
+ * 故窄画布允许第三行（2026-12-03 多分辨率走查 P2-9）。
  */
 const WORD_CHAR = /[A-Za-z0-9_./:%+-]/;
 
@@ -47,10 +49,11 @@ function truncateToUnits(text: string, maxUnits: number): string {
   return `${out}…`;
 }
 
-export function wrapGraphLabel(text: string, perLine: number): string {
+export function wrapGraphLabel(text: string, perLine: number, maxLines = 2): string {
   const value = String(text ?? '');
   if (!value) return value;
   const maxUnits = Math.max(4, perLine) * 2;
+  const cap = Math.max(2, maxLines);
   const lines: string[] = [];
   let line = '';
   let used = 0;
@@ -74,7 +77,20 @@ export function wrapGraphLabel(text: string, perLine: number): string {
   }
   if (line) lines.push(line);
 
+  /* 末行孤字（2026-12-03 多分辨率走查 P2-9）：「suggest结论 / 句」最后一行只剩一个汉字，
+     读起来像掉了一个字。上一行也以汉字收尾时，把那个字挪下来凑成两个
+     （「suggest结 / 论句」）。英文单词是整体 token，不会被拆开。 */
+  if (lines.length > 1) {
+    const last = lines[lines.length - 1];
+    const prev = lines[lines.length - 2];
+    if (last.length === 1 && prev.length > 1 && prev.charCodeAt(prev.length - 1) > 0xff) {
+      lines[lines.length - 2] = prev.slice(0, -1);
+      lines[lines.length - 1] = prev.slice(-1) + last;
+    }
+  }
+
   if (lines.length <= 1) return lines[0] ?? value;
-  if (lines.length === 2) return `${lines[0]}\n${lines[1]}`;
-  return `${lines[0]}\n${truncateToUnits(lines.slice(1).join(''), maxUnits)}`;
+  if (lines.length <= cap) return lines.join('\n');
+  const tail = truncateToUnits(lines.slice(cap - 1).join(''), maxUnits);
+  return [...lines.slice(0, cap - 1), tail].join('\n');
 }

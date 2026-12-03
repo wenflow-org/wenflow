@@ -100,7 +100,7 @@ const runAction = (item: ToastItem) => {
   background: var(--mk-surface);
   border: 1px solid var(--mk-line);
   color: var(--mk-ink);
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--mk-fs-scale));
   line-height: 1.5;
   /* 阴影降到「浮层档」（2026-11-02 用户走查：右上角通知在亮/暗两色下都拖着一圈重影）。
      原引 --mk-shadow-modal 是给模态/抽屉那类大面积弹层准备的（亮 0 24 64/.22、暗 0 24 64/.7），
@@ -125,7 +125,7 @@ const runAction = (item: ToastItem) => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   line-height: 1;
   font-weight: 700;
   border-radius: 50%;
@@ -154,7 +154,7 @@ const runAction = (item: ToastItem) => {
 .toast-message {
   flex: 1;
   margin: 0;
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--mk-fs-scale));
   font-weight: 500;
   line-height: 1.5;
   /* 继承卡片文字色（--mk-ink，暗色随 token 翻转） */
@@ -170,7 +170,7 @@ const runAction = (item: ToastItem) => {
   background: var(--mk-surface-2);
   color: var(--mk-blue-text);
   font: inherit;
-  font-size: 12px;
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 600;
   cursor: pointer;
 }
@@ -187,7 +187,7 @@ const runAction = (item: ToastItem) => {
   border: none;
   background: transparent;
   color: var(--mk-faint);
-  font-size: 16px;
+  font-size: calc(16px * var(--mk-fs-scale));
   line-height: 1;
   cursor: pointer;
   border-radius: var(--mk-radius-xs);
