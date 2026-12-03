@@ -350,7 +350,7 @@ const longTermMetricCards = computed(() => {
   const sl = lssD == null ? missingLevel : getStress(lssD);
   return [
     { key: 'ktl', label: learnerMetric('ktl').label, value: metricText(ktlD), raw: ktlD, missing: ktlD == null, level: kl.level, tone: kl.tone, desc: '长期累积的学习负荷，偏高说明学习压力在堆积，宜适时降强度。' },
-    { key: 'lsb', label: '整体状态', value: metricText(lsbD), raw: lsbD, missing: lsbD == null, level: bl.level, tone: bl.tone, desc: '掌握与疲劳差值，越接近正值越理想。' },
+    { key: 'lsb', label: '整体状态', value: metricText(lsbD), raw: lsbD, missing: lsbD == null, level: bl.level, tone: bl.tone, desc: '学习负荷减去疲劳后的余量，用于观察当前是否还有继续学习的空间。' },
     { key: 'lf', label: '学习疲劳', value: metricText(lfD), raw: lfD, missing: lfD == null, level: fl.level, tone: fl.tone, desc: '短期疲劳累计，偏高时建议降强度。' },
     { key: 'lss', label: '学习压力', value: metricText(lssD), raw: lssD, missing: lssD == null, level: sl.level, tone: sl.tone, desc: '整体学习压力水平，持续偏高需节奏调整。' },
   ];
@@ -483,7 +483,7 @@ const tagClass = (type: string) => ({
 }
 /* 标签给 ⓘ 让出右上角；读数与档位同一基线（此前档位在标签行，读数是孤立大数字） */
 .metric-label { display: block; padding-right: 18px; font-size: 12px; line-height: 1.35; color: var(--muted); }
-.metric-badge { flex: none; font-size: 12px; padding: 2px 6px; border-radius: var(--mk-radius-pill); background: color-mix(in srgb, var(--green) 10%, var(--surface)); color: var(--green); }
+.metric-badge { flex: none; font-size: 12px; padding: 2px 6px; border-radius: 4px; background: color-mix(in srgb, var(--green) 10%, var(--surface)); color: var(--green); }
 .metric-value { margin-top: 6px; display: flex; align-items: flex-start; gap: 6px; font-size: 22px; font-weight: 700; color: var(--green); }
 /* 指标说明 ⓘ：绝对定位在卡片右上角，不占行高；点开是浮层，不是常驻长句 */
 .metric-help { position: absolute; top: 4px; right: 4px; }
@@ -512,9 +512,20 @@ const tagClass = (type: string) => ({
   left: 0;
   right: auto;
 }
-.metric-card--good { border-color: color-mix(in srgb, var(--green) 30%, var(--line)); }
-.metric-card--normal { border-color: color-mix(in srgb, var(--green) 30%, var(--line)); }
-.metric-card--warn { border-color: color-mix(in srgb, var(--red) 45%, var(--line)); }
+.metric-card--good { border-color: color-mix(in srgb, var(--green) 32%, var(--line)); }
+.metric-card--good .metric-value { color: var(--green); }
+.metric-card--good .metric-badge { background: color-mix(in srgb, var(--green) 12%, var(--surface)); color: var(--green); }
+
+.metric-card--normal { border-color: var(--line); }
+.metric-card--normal .metric-value { color: var(--ink); }
+.metric-card--normal .metric-badge { background: color-mix(in srgb, var(--blue, #2563eb) 10%, var(--surface)); color: var(--blue-deep, #1d4ed8); }
+
+.metric-card--warn {
+  border-color: color-mix(in srgb, var(--amber, #d97706) 50%, var(--line));
+  background: color-mix(in srgb, var(--amber, #d97706) 4%, var(--surface));
+}
+.metric-card--warn .metric-value { color: var(--amber, #b45309); }
+.metric-card--warn .metric-badge { background: color-mix(in srgb, var(--red, #dc2626) 12%, var(--surface)); color: var(--red, #dc2626); }
 .knowledge-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
 .knowledge-item { padding: 10px; border: 1px solid color-mix(in srgb, var(--green) 18%, var(--line)); border-radius: 8px; background: var(--surface); }
 .knowledge-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }

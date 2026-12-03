@@ -166,6 +166,31 @@
              先看完学到了什么、回看了对话，再打分才有着落点；插在回看前会打断
              「总结 → 回看」的阅读流。反顺序页面见 admin SessionCockpit 同步核对。 -->
 
+        <section v-if="missedCheckpoints.length || reviewScheduleItems.length" class="evaluation-mistakes-card">
+          <div class="evaluation-mistakes-card__head">
+            <div>
+              <p class="evaluation-mistakes-card__kicker">巩固闭环</p>
+              <h2>本节错题与巩固</h2>
+            </div>
+          </div>
+          <ul v-if="missedCheckpoints.length" class="evaluation-mistakes-list">
+            <li v-for="(mk, mi) in missedCheckpoints" :key="mk.checkpointId || mi" class="evaluation-mistakes-item">
+              <p class="evaluation-mistakes-item__q">{{ mk.question || mk.title }}</p>
+              <p class="evaluation-mistakes-item__a">当时作答：{{ formatChosenOptions(mk) }}</p>
+              <button type="button" class="evaluation-mistakes-item__jump" @click="jumpToTranscript">查看当时讲解 ↓</button>
+            </li>
+          </ul>
+          <div v-if="reviewScheduleItems.length" class="evaluation-review-plan">
+            <p class="evaluation-review-plan__title">待巩固知识点与下次重练安排</p>
+            <ul class="evaluation-review-plan__list">
+              <li v-for="item in reviewScheduleItems" :key="item.label">
+                <span>{{ item.label }}</span>
+                <span class="evaluation-review-plan__date">{{ item.scheduleText }}</span>
+              </li>
+            </ul>
+          </div>
+        </section>
+
         <section id="sec-transcript" class="evaluation-transcript-card">
           <div class="evaluation-transcript-card__head">
             <div class="evaluation-transcript-card__intro">
@@ -477,6 +502,57 @@ const transcriptCheckpoints = computed<TranscriptCheckpoint[]>(() => {
   const history = Array.isArray(state?.checkpointHistory) ? state!.checkpointHistory : [];
   return (history as TranscriptCheckpoint[]).filter((c) => c && (c.question || c.title));
 });
+
+const missedCheckpoints = computed<TranscriptCheckpoint[]>(() =>
+  transcriptCheckpoints.value.filter((c) => c.passed === false)
+);
+
+const probeDueMap = ref<Record<string, string>>({});
+async function loadRetentionProbeSchedule() {
+  try {
+    const probes = await aiTeachingAPI.getRetentionProbesDue();
+    const map: Record<string, string> = {};
+    for (const p of probes || []) {
+      const key = String(p.label || p.conceptKey || '').trim();
+      if (!key) continue;
+      const dt = p.scheduledAt ? new Date(p.scheduledAt) : null;
+      if (dt && !Number.isNaN(dt.getTime())) {
+        map[key] = `预计 ${dt.getMonth() + 1}月${dt.getDate()}日 重练`;
+      }
+    }
+    probeDueMap.value = map;
+  } catch {
+    // 复习计划读取失败不阻断反馈页主展示
+  }
+}
+
+const reviewScheduleItems = computed(() => {
+  const prog = wrapup.value?.progress;
+  const names = Array.from(new Set([
+    ...(Array.isArray(prog?.movedToReview) ? prog!.movedToReview : []),
+    ...(Array.isArray(prog?.stillLearning) ? prog!.stillLearning : []),
+  ])).filter((n) => typeof n === 'string' && n.trim());
+  return names.map((label) => ({
+    label,
+    scheduleText: probeDueMap.value[label] || '已加入复习计划',
+  }));
+});
+
+function formatChosenOptions(cp: TranscriptCheckpoint): string {
+  const chosen = cp.selectedOptionIds || [];
+  if (!chosen.length) return '已提交作答';
+  const opts = cp.options || [];
+  return chosen
+    .map((id) => opts.find((o) => o.id === id)?.text || id)
+    .join('、');
+}
+
+function jumpToTranscript() {
+  transcriptExpanded.value = true;
+  nextTick(() => {
+    document.getElementById('sec-transcript')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+}
 
 type TranscriptEntry =
   | { kind: 'message'; key: string; ts: number; stage?: string; message: (typeof mainDialogueMessages.value)[number] }
@@ -870,6 +946,7 @@ const fetchEvaluation = async () => {
     sessionDetail.value = detail;
     // 已结束的会话不会再进轮询，首屏这一跳是它唯一的机会（probeTaskCompleted 自带一次守卫）
     void probeTaskCompleted();
+    void loadRetentionProbeSchedule();
     if (!detail) {
       error.value = EVAL_NOT_FOUND_MSG;
       return;
@@ -2527,5 +2604,76 @@ onUnmounted(() => {
   background: var(--blue-deep);
   color: var(--text-on-primary);
 }
-
+.evaluation-mistakes-card {
+  margin: 16px 0;
+  padding: 18px 20px;
+  border-radius: var(--mk-radius-xl, 16px);
+  border: 1px solid color-mix(in srgb, var(--amber, #d97706) 35%, var(--line));
+  background: var(--surface);
+}
+.evaluation-mistakes-card__kicker {
+  margin: 0 0 2px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--amber, #b45309);
+}
+.evaluation-mistakes-card__head h2 {
+  margin: 0 0 12px;
+  font-size: 17px;
+  color: var(--ink);
+}
+.evaluation-mistakes-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.evaluation-mistakes-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--amber, #d97706) 4%, var(--surface));
+}
+.evaluation-mistakes-item__q { margin: 0 0 4px; font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.evaluation-mistakes-item__a { margin: 0 0 6px; font-size: 12.5px; color: var(--red, #dc2626); }
+.evaluation-mistakes-item__jump {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--blue-deep);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.evaluation-review-plan {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.evaluation-review-plan__title {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.evaluation-review-plan__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.evaluation-review-plan__list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.evaluation-review-plan__date {
+  color: var(--blue-deep);
+  font-size: 12.5px;
+}
 </style>

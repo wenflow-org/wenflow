@@ -292,6 +292,12 @@
               <div class="oscene__tag">{{ sceneTag }}</div>
               <h3 class="oscene__title">{{ openingScene.title || sceneDefaultTitle }}</h3>
             </div>
+            <div v-if="lessonAnchor?.mainQuestion" class="oscene__anchor">
+              <p class="oscene__anchor-q"><b>本节要解决：</b>{{ lessonAnchor.mainQuestion }}</p>
+              <ul v-if="lessonAnchor.criteria?.length" class="oscene__anchor-list">
+                <li v-for="c in lessonAnchor.criteria.slice(0, 3)" :key="c.id">{{ c.text }}</li>
+              </ul>
+            </div>
             <p v-if="sceneLead" class="oscene__lead">{{ sceneLead }}</p>
             <p v-if="sceneSummary" class="oscene__summary">{{ sceneSummary }}</p>
             <div v-if="sceneUnresolved.length" class="oscene__chips">
@@ -323,24 +329,47 @@
                知识点入口保留在页头右侧「知识点 N/M」浮窗里，首屏只留开场白。 -->
           <!-- 课堂阶段条（课堂阶段协议，2026-11-26）：课走到哪一步 + 板书入口。
                板书只随版本变化重发（同一版不重复下发），往下聊几轮就滚出视野——这里给一个常驻入口。 -->
-          <div v-if="lessonPhase || currentBoard" class="lessonbar">
+          <div v-if="lessonPhase || currentBoard || sessionMistakes.length" class="lessonbar">
             <ol v-if="lessonPhase" class="lessonbar__steps" aria-label="课堂进度">
               <li
                 v-for="step in phaseSteps"
                 :key="step.phase"
                 class="lessonbar__step"
-                :class="{ 'is-done': step.done, 'is-current': step.current }"
+                :class="{ 'is-done': step.done, 'is-current': step.current, 'is-clickable': step.done || step.current }"
+                :title="`阶段：${step.phase}`"
                 :aria-current="step.current ? 'step' : undefined"
+                @click="(step.done || step.current) && scrollToPhase(step.phase)"
               >
                 <span class="lessonbar__dot" aria-hidden="true"></span>
                 <span class="lessonbar__name">{{ step.label }}</span>
                 <span v-if="step.current && step.detail" class="lessonbar__detail">{{ step.detail }}</span>
               </li>
             </ol>
+            <span v-if="currentSegmentTitle" class="lessonbar__seg">当前段：{{ currentSegmentTitle }}</span>
+            <button
+              v-if="sessionMistakes.length"
+              type="button"
+              class="lessonbar__mistakes"
+              :aria-expanded="mistakesOpen"
+              @click="mistakesOpen = !mistakesOpen"
+            >本课错题 ({{ sessionMistakes.length }})</button>
             <button v-if="currentBoard" type="button" class="lessonbar__board" aria-haspopup="dialog" @click="boardOpen = true">
               <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M4 5.5h16v11H4zM8 20h8M12 16.5V20"/></svg>
               板书
             </button>
+          </div>
+          <div v-if="mistakesOpen && sessionMistakes.length" class="mistakes-drawer">
+            <div class="mistakes-drawer__head">
+              <strong>本课错题回看（{{ sessionMistakes.length }}）</strong>
+              <button type="button" class="mistakes-drawer__close" @click="mistakesOpen = false">收起</button>
+            </div>
+            <ul class="mistakes-drawer__list">
+              <li v-for="mk in sessionMistakes" :key="mk.checkpointId" class="mistakes-drawer__item">
+                <p class="mistakes-drawer__q">{{ mk.question || mk.title }}</p>
+                <p class="mistakes-drawer__a">我的作答：{{ mk.userAnswer }}</p>
+                <p v-if="mk.explanation" class="mistakes-drawer__e">{{ mk.explanation }}</p>
+              </li>
+            </ul>
           </div>
           <Teleport to="body">
             <div v-if="boardOpen && currentBoard" class="boardmodal" role="dialog" aria-modal="true" aria-label="板书" @click.self="boardOpen = false">
@@ -358,7 +387,7 @@
             <p>发一条消息，或点下面的选项告诉老师你的情况。</p>
           </div>
           <template v-for="(m, mi) in msgs" :key="m.id">
-            <div v-if="m.role === 'user'" class="msg msg--user" :class="{ 'msg--editing': editingMsgId === m.id }">
+            <div v-if="m.role === 'user'" :data-msg-id="m.id" class="msg msg--user" :class="{ 'msg--editing': editingMsgId === m.id, 'msg--pulse': highlightedMsgId === m.id }">
               <!-- 编辑态：textarea 替换气泡 -->
               <div v-if="editingMsgId === m.id" class="msg__edit">
                 <textarea
@@ -407,7 +436,7 @@
                 ><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></button>
               </div>
             </div>
-            <div v-else class="msg msg--ai">
+            <div v-else :data-msg-id="m.id" class="msg msg--ai" :class="{ 'msg--pulse': highlightedMsgId === m.id }">
               <!-- AI 头像撤除（2026-11-06 走查）：30px 圆 + 10px gap 把气泡整体右推 40px，
                    而下方的卡点标签 / 本回合提示 / 小测卡都贴最左——左侧出现三条不同的边界线。
                    去掉头像后气泡与它们共用同一条左缘（与目标规划页同口径）。 -->
@@ -667,7 +696,7 @@
               @click="dismissCheckpoint"
               @keydown.enter="dismissCheckpoint"
               @keydown.space.prevent="dismissCheckpoint"
-            >继续 ›</span>
+            >{{ checkpointPassed ? '继续 ›' : '明白了，继续' }}</span>
             <button
               v-if="!peerOpen"
               type="button"
@@ -885,7 +914,7 @@
             </div>
             <!-- 课堂契约报告：主线覆盖/独立证据/停车区（2026-11-19） -->
             <p v-if="lessonContract && contractCoreKcs.length" class="finish__contract">
-              本节验证：{{ contractCoveredCount }}/{{ contractCoreKcs.length }} 个重点已有正确作答记录
+              已能独立完成 {{ contractCoveredCount }}/{{ contractCoreKcs.length }} 个重点
               <template v-if="lessonReport"> · 独立答对 {{ independentProgressLabel }}</template>
               <template v-if="contractParkingLot.length"> · {{ contractParkingLot.length }} 个问题留待课后探索</template>
             </p>
@@ -908,62 +937,73 @@
            讲解句与它指的行同屏；窄屏仍用阶段条里的「板书」弹层（不挤压对话）。 -->
       <aside v-if="hasSideRail" class="boardrail" aria-label="课堂辅助区">
         <div class="boardrail__head">
-          <div v-if="currentBoard && openingMaterial" class="boardrail__tabs" role="tablist" aria-label="辅助工作区" @keydown="onBoardTabKeydown">
+          <span class="boardrail__title">{{ currentBoard ? (openingMaterial ? '板书与材料' : '本课板书') : '本课材料' }}</span>
+          <div class="boardrail__head-right">
+            <span v-if="!currentBoard && openingMaterial" class="boardrail__focus">对照阅读</span>
+            <span v-else-if="currentSegmentTitle" class="boardrail__focus">当前段：{{ currentSegmentTitle }}</span>
+            <span v-else-if="boardFocusLabel" class="boardrail__focus">{{ boardFocusLabel }}</span>
             <button
+              v-if="currentBoard"
               type="button"
-              role="tab"
-              class="boardrail__tab"
-              :class="{ 'boardrail__tab--on': boardTab === 'board' }"
-              :aria-selected="boardTab === 'board'"
-              :tabindex="boardTab === 'board' ? 0 : -1"
-              @click="boardTab = 'board'"
-            >板书</button>
-            <button
-              type="button"
-              role="tab"
-              class="boardrail__tab"
-              :class="{ 'boardrail__tab--on': boardTab === 'material' }"
-              :aria-selected="boardTab === 'material'"
-              :tabindex="boardTab === 'material' ? 0 : -1"
-              @click="boardTab = 'material'"
-            >材料</button>
+              class="boardrail__expand-btn"
+              title="放大查看板书"
+              @click="boardOpen = true"
+            >放大</button>
           </div>
-          <span v-else-if="openingMaterial" class="boardrail__title">本课材料</span>
-          <span v-else class="boardrail__title">本课板书</span>
-          <span v-if="!currentBoard && openingMaterial" class="boardrail__focus">对照阅读</span>
-          <span v-else-if="boardTab === 'board' && boardFocusLabel" class="boardrail__focus">{{ boardFocusLabel }}</span>
         </div>
-          <p v-if="(boardTab === 'material' || !currentBoard) && openingMaterial" class="boardrail__hint">{{ isLongOpeningMaterial ? '材料较长，可在框内滚动阅读，随讲解对照查看，不必一口气读完' : '随讲解对照查看，不必一口气读完' }}</p>
-        <p v-else-if="boardTab === 'board' && boardPhaseHint" class="boardrail__hint">{{ boardPhaseHint }}</p>
-        <div class="boardrail__body">
-          <div v-if="(boardTab === 'material' || !currentBoard) && openingMaterial" class="boardrail__material">
-            <div
-              v-if="openingMaterial.title && openingMaterial.title !== '本课材料'"
-              class="boardrail__material-head"
-            >{{ openingMaterial.title }}</div>
-            <div
-              class="boardrail__material-scroll"
-              :tabindex="isLongOpeningMaterial ? 0 : undefined"
-              :role="isLongOpeningMaterial ? 'region' : undefined"
-              :aria-label="isLongOpeningMaterial ? `${openingMaterial.title || '本课材料'}正文，可滚动阅读` : undefined"
-            >
-              <pre class="boardrail__material-body">{{ openingMaterial.text }}</pre>
+        <!-- 上方：可折叠本课材料（有板书时不再 Tab 互斥，支持同屏对照） -->
+        <div v-if="openingMaterial" class="boardrail__material" :class="{ 'boardrail__material--compact': !!currentBoard }">
+          <div class="boardrail__material-bar">
+            <span class="boardrail__material-head">{{ openingMaterial.title || '本课材料' }}</span>
+            <button
+              v-if="currentBoard"
+              type="button"
+              class="boardrail__material-toggle"
+              :aria-expanded="materialRailExpanded"
+              @click="materialRailExpanded = !materialRailExpanded"
+            >{{ materialRailExpanded ? '收起材料' : '展开材料' }}</button>
+          </div>
+          <div
+            v-if="!currentBoard || materialRailExpanded"
+            class="boardrail__material-scroll"
+            :class="{ 'boardrail__material-scroll--cowork': !!currentBoard }"
+            :tabindex="isLongOpeningMaterial ? 0 : undefined"
+            :role="isLongOpeningMaterial ? 'region' : undefined"
+            :aria-label="isLongOpeningMaterial ? `${openingMaterial.title || '本课材料'}正文，可滚动阅读` : undefined"
+          >
+            <pre class="boardrail__material-body">{{ openingMaterial.text }}</pre>
+          </div>
+        </div>
+        <!-- 下方：常驻白板 -->
+        <template v-if="currentBoard">
+          <p v-if="boardPhaseHint" class="boardrail__hint">{{ boardPhaseHint }}</p>
+          <div class="boardrail__body">
+            <div v-if="!!checkpoint && !boardQuizExpanded" class="boardrail__quiz-pause">
+              <p>作答时已暂收板书，便于专注思考</p>
+              <button type="button" class="boardrail__quiz-btn" @click="boardQuizExpanded = true">展开对照</button>
+            </div>
+            <template v-else>
+              <div v-if="!!checkpoint" class="boardrail__quiz-bar">
+                <span>正在对照板书</span>
+                <button type="button" class="boardrail__quiz-btn" @click="boardQuizExpanded = false">收起板书</button>
+              </div>
+              <TeachingFigure :figure="currentBoard" :focus-segment="boardFocusSegment" />
+            </template>
+          </div>
+          <div v-if="boardAnchorItems.length && !completed" class="boardrail__anchors">
+            <span class="boardrail__anchors-label">点条目追问</span>
+            <div class="boardrail__anchors-list">
+              <button
+                v-for="item in boardAnchorItems"
+                :key="item"
+                type="button"
+                class="boardrail__anchor-chip"
+                :class="{ 'boardrail__anchor-chip--active': activeBoardLabel === item }"
+                @click="quoteBoardItem(item)"
+              >{{ item }}</button>
             </div>
           </div>
-          <TeachingFigure v-else-if="currentBoard" :figure="currentBoard" :focus-segment="boardFocusSegment" />
-        </div>
-        <div v-if="currentBoard && boardTab === 'board' && boardAnchorItems.length && !completed" class="boardrail__anchors">
-          <span class="boardrail__anchors-label">点条目追问</span>
-          <div class="boardrail__anchors-list">
-            <button
-              v-for="item in boardAnchorItems"
-              :key="item"
-              type="button"
-              class="boardrail__anchor-chip"
-              @click="quoteBoardItem(item)"
-            >{{ item }}</button>
-          </div>
-        </div>
+        </template>
       </aside>
     </div>
 
@@ -1545,7 +1585,12 @@ watch(
 );
 let msgSeq = 0;
 function pushMsg(m: ChatMsg): ChatMsg {
-  const withId: ChatMsg = { ...m, id: m.id ?? `lm_${Date.now().toString(36)}_${++msgSeq}` };
+  const withId: ChatMsg = {
+    ...m,
+    id: m.id ?? `lm_${Date.now().toString(36)}_${++msgSeq}`,
+    phase: m.phase ?? lessonPhase.value?.phase,
+    segment: m.segment ?? lessonPhase.value?.segment,
+  };
   msgs.value.push(withId);
   return withId;
 }
@@ -1680,6 +1725,60 @@ const lastTaughtPoint = ref('');
  * 回合/提交响应带摘要；刷新后从会话详情的 teachingState.lessonPhase 还原。协议未生效的课堂为 null（不显示阶段条）。
  */
 const lessonPhase = ref<LessonPhaseSummary | null>(null);
+const mistakesOpen = ref(false);
+const boardQuizExpanded = ref(false);
+watch(() => checkpoint.value?.id, (id) => {
+  if (!id) boardQuizExpanded.value = false;
+});
+const activeBoardLabel = ref<string | null>(null);
+const highlightedMsgId = ref<string | null>(null);
+let highlightTimer = 0;
+
+function mergeLessonPhase(next: LessonPhaseSummary | null): LessonPhaseSummary | null {
+  if (!next) return null;
+  const prevSegments = lessonPhase.value?.segments;
+  const segments = Array.isArray(next.segments) && next.segments.length ? next.segments : prevSegments;
+  const segNo = Number(next.segment);
+  const derivedTitle = next.currentSegmentTitle
+    ?? (Array.isArray(segments) && Number.isInteger(segNo)
+      ? segments.find((s) => s.index === segNo)?.title ?? null
+      : null);
+  return {
+    ...next,
+    ...(segments ? { segments } : {}),
+    ...(derivedTitle ? { currentSegmentTitle: derivedTitle } : {}),
+  };
+}
+
+/** 建构阶段当前段标题（后端 segments[].title 或 currentSegmentTitle） */
+const currentSegmentTitle = computed<string>(() => {
+  const summary = lessonPhase.value;
+  if (!summary) return '';
+  if (summary.currentSegmentTitle) return summary.currentSegmentTitle;
+  const segNo = Number(summary.segment);
+  if (summary.phase === 'build' && Array.isArray(summary.segments) && Number.isInteger(segNo)) {
+    return summary.segments.find((s) => s.index === segNo)?.title || '';
+  }
+  return '';
+});
+
+function scrollToPhase(phase: LessonPhaseName) {
+  const targetMsg = msgs.value.find((m) => m.phase === phase);
+  if (!targetMsg?.id || !scrollEl.value) return;
+  const container = scrollEl.value;
+  const targetEl = container.querySelector<HTMLElement>(`[data-msg-id="${targetMsg.id}"]`);
+  if (!targetEl) return;
+  const elRect = container.getBoundingClientRect();
+  const rect = targetEl.getBoundingClientRect();
+  const scale = resolveVisualScale(container) || 1;
+  const top = (rect.top - elRect.top) / scale + container.scrollTop - 12;
+  container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  highlightedMsgId.value = targetMsg.id;
+  window.clearTimeout(highlightTimer);
+  highlightTimer = window.setTimeout(() => {
+    highlightedMsgId.value = null;
+  }, 1500);
+}
 /** 板书高亮：建构阶段当前段号（1 基）；其它阶段为 null（不亮） */
 const boardFocusSegment = computed<number | null>(() => {
   const summary = lessonPhase.value;
@@ -1753,6 +1852,7 @@ const boardAnchorItems = computed<string[]>(() => {
 });
 function quoteBoardItem(label: string) {
   if (completed.value || finalizing.value) return;
+  activeBoardLabel.value = label;
   const prefix = `关于「${label}」，`;
   if (!input.value.trim()) {
     input.value = prefix;
@@ -1768,12 +1868,12 @@ function quoteBoardItem(label: string) {
   });
 }
 const PHASE_LABELS: Array<{ phase: LessonPhaseName; label: string }> = [
-  { phase: 'orient', label: '点名' },
-  { phase: 'build', label: '建构' },
-  { phase: 'integrate', label: '整合' },
-  { phase: 'transfer', label: '迁移' },
-  { phase: 'audit', label: '审错' },
-  { phase: 'close', label: '完成' },
+  { phase: 'orient', label: '进入' },
+  { phase: 'build', label: '学习' },
+  { phase: 'integrate', label: '梳理' },
+  { phase: 'transfer', label: '应用' },
+  { phase: 'audit', label: '检查' },
+  { phase: 'close', label: '收束' },
 ];
 const phaseSteps = computed(() => {
   const current = lessonPhase.value;
@@ -1805,20 +1905,38 @@ function phaseFromTeachingState(raw: unknown): LessonPhaseSummary | null {
   const state = raw as LessonPhaseStatePayload | null | undefined;
   const phase = state?.phase;
   if (!phase || !PHASE_LABELS.some((step) => step.phase === phase)) return null;
-  const count = Array.isArray(state?.segments) ? state.segments.length : 0;
+  const segments = Array.isArray(state?.segments) ? state.segments : [];
+  const count = segments.length;
+  const segNo = Number(state?.segment);
+  const currentSegmentTitle = Number.isInteger(segNo)
+    ? segments.find((s) => s.index === segNo)?.title ?? null
+    : null;
   return {
     phase,
     profile: state?.profile === 'compact' || count <= 1 ? 'compact' : 'full',
     segment: state?.segment,
     segmentCount: count,
+    ...(count ? { segments } : {}),
+    ...(currentSegmentTitle ? { currentSegmentTitle } : {}),
     passedPhases: state?.passedPhases || [],
     challengesUpheld: state?.challengesUpheld,
   };
 }
 /**
- * 整课板书：取对话流里**最后一块**板（板只随版本变化重发，最后一块就是当前版）。
- * 它内联在某条较早的消息下，往下聊几轮就滚出视野——顶部阶段条据此给常驻的「板书」入口。
+ * 整课板书：优先使用后端随回合/详情下发的一等 `board` 状态（保证师生同板）；
+ * 若历史会话未下发 `board`，再回退扫描对话流里最后一块 `board: true` 的图。
  */
+const currentBoardState = ref<import('./learningChat').TeachingFigure | null>(null);
+function boardPayloadToFigure(board: import('@/api/aiTeaching').StudentBoardPayload | null | undefined): import('./learningChat').TeachingFigure | null {
+  if (!board || !board.spec || typeof board.spec !== 'object') return null;
+  return {
+    engine: 'svg',
+    kind: board.kind as any,
+    ...(board.title ? { caption: board.title } : {}),
+    spec: board.spec,
+    board: true,
+  };
+}
 const currentBoardIndex = computed(() => {
   for (let i = msgs.value.length - 1; i >= 0; i -= 1) {
     const figures = msgs.value[i].figures;
@@ -1827,27 +1945,22 @@ const currentBoardIndex = computed(() => {
   return -1;
 });
 const currentBoard = computed(() => {
+  if (currentBoardState.value) return currentBoardState.value;
   const index = currentBoardIndex.value;
   if (index < 0) return null;
   return msgs.value[index].figures?.find((f) => f.board === true) ?? null;
 });
 const openingMaterialExpanded = ref(false);
+const materialRailExpanded = ref(true);
 const isShortOpeningMaterial = computed(() => (openingMaterial.value?.text.length ?? 0) <= 320);
 /* 旧资料正文（开场材料）可能是整章教材：>320 字时给限高滚动容器 + 可聚焦区域，
    不再在气泡/左栏里无限铺成一面文字墙。 */
 const isLongOpeningMaterial = computed(() => !isShortOpeningMaterial.value);
 const hasSideRail = computed(() => !!(currentBoard.value || openingMaterial.value));
-const boardTab = ref<'board' | 'material'>('board');
-watch([openingMaterial, currentBoard], ([mat, board], [prevMat, prevBoard]) => {
+watch([openingMaterial, currentBoard], ([mat], [prevMat]) => {
   if (mat !== prevMat) {
     openingMaterialExpanded.value = false;
-  }
-  if (mat && !board) {
-    boardTab.value = 'material';
-  } else if (board && !prevBoard) {
-    boardTab.value = 'board';
-  } else if (!mat) {
-    boardTab.value = 'board';
+    materialRailExpanded.value = isShortOpeningMaterial.value;
   }
 }, { immediate: true });
 /** 内联到消息下的图：板书只留最新一块，其它图（一次性配图）照常 */
@@ -1913,6 +2026,7 @@ function settleExplanation(fullText: string) {
 const {
   checkpoint, selectedOptions, answerText, checkpointFeedback, checkpointPassed,
   checkpointPending, checkpointSubmitting, checkpointStreaming, lastSettledReply, lastAnswerEcho,
+  sessionMistakes,
   toggleOption, dismissCheckpoint, submitCheckpoint, skipCheckpoint, disposeCheckpoint
 } = useCheckpointFlow(session, typing, completed, {
   append: appendExplanationDelta,
@@ -1926,7 +2040,8 @@ const {
   if (state.lessonReport) lessonReport.value = state.lessonReport;
   if (state.exitTicket) exitTicket.value = state.exitTicket;
   if (state.branch) branchInfo.value = state.branch;
-  if (state.lessonPhase !== undefined) lessonPhase.value = state.lessonPhase;
+  if (state.lessonPhase !== undefined) lessonPhase.value = mergeLessonPhase(state.lessonPhase);
+  if (state.board !== undefined) currentBoardState.value = boardPayloadToFigure(state.board);
   // 挂载提交回合产出的板书/结构图/配图到刚结算的那条导师回复，保证右侧/顶栏「板书」即时更新
   if (state.figures?.length || state.diagrams?.length || state.images?.length) {
     const lastAi = [...msgs.value].reverse().find((m) => m.role === 'ai');
@@ -2070,16 +2185,16 @@ const finishMissingItems = computed(() => {
   if (coreKcs.length) {
     const covered = new Set(report?.coveredKcs || []);
     const missing = coreKcs.filter((kc) => !covered.has(kc.name)).length;
-    if (missing > 0) items.push(`还有 ${missing} 个重点没有验证记录`);
+    if (missing > 0) items.push(`还有 ${missing} 个重点需要练习`);
   }
   const required = report?.requiredIndependent ?? lessonContract.value?.minIndependentEvidence ?? 0;
   const got = report?.independentCount ?? 0;
-  if (required > 0 && got < required) items.push(`还需独立答对 ${required - got} 个知识点（不靠提示）`);
-  if (exitTicketUnpassed.value) items.push('课末独立作答还没通过');
+  if (required > 0 && got < required) items.push(`还需要独立完成 ${required - got} 个知识点`);
+  if (exitTicketUnpassed.value) items.push('课末检查还没通过，再试一次');
   return items;
 });
 const finishBlockedTitle = computed(() =>
-  exitTicketUnpassed.value ? '还差课末独立作答' : '本节还差几个必做项'
+  exitTicketUnpassed.value ? '课末检查还没通过' : '本节还差几个练习'
 )
 const finishBlockedText = computed(() => {
   const items = finishMissingItems.value;
@@ -2602,6 +2717,7 @@ async function boot(opts?: { auto?: boolean }) {
   exitTicket.value = null;
   branchInfo.value = null;
   lessonPhase.value = null;
+  currentBoardState.value = null;
   boardOpen.value = false;
   settleBlock.value = null;
   supplementSearching.value = '';
@@ -2855,6 +2971,7 @@ async function boot(opts?: { auto?: boolean }) {
           }
           // 课堂阶段（课堂阶段协议）：阶段状态持久化在 teachingState.lessonPhase，刷新后据此还原顶部阶段条
           lessonPhase.value = phaseFromTeachingState(detail.state?.lessonPhase);
+          if (detail.board !== undefined) currentBoardState.value = boardPayloadToFigure(detail.board);
           session.value.revision = typeof detail.revision === 'number' ? detail.revision : session.value.revision;
         }
       } catch { /* 历史回填失败不阻断上课 */ }
@@ -3352,7 +3469,8 @@ async function applyTurnResult(r: Record<string, any>, aiMsg?: { role: string; t
   if (r.lessonReport) lessonReport.value = r.lessonReport;
   if (r.exitTicket !== undefined) exitTicket.value = r.exitTicket;
   if (r.branch) branchInfo.value = r.branch;
-  if (r.lessonPhase !== undefined) lessonPhase.value = r.lessonPhase;
+  if (r.lessonPhase !== undefined) lessonPhase.value = mergeLessonPhase(r.lessonPhase);
+  if (r.board !== undefined) currentBoardState.value = boardPayloadToFigure(r.board);
   if (r.isCompletion) {
     // 延伸课不自动结算（#124）：服务端延伸会话已抑制完成信号，这里再兜一层旧载荷——
     // 延伸段由学习者主动「结束学习」（end_only）收尾。
@@ -3674,13 +3792,6 @@ function onKpViewKeydown(e: KeyboardEvent): void {
   onTabRowKeydown(e, (i) => {
     if (i === 0) kpView.value = 'list'
     else void switchKpToGraph()
-  })
-}
-
-/** 辅助工作区两枚页签（板书/材料）：同一 roving tabindex 契约（overlay-wiring 键盘扫描） */
-function onBoardTabKeydown(e: KeyboardEvent): void {
-  onTabRowKeydown(e, (i) => {
-    boardTab.value = i === 0 ? 'board' : 'material'
   })
 }
 
@@ -4059,17 +4170,38 @@ onBeforeUnmount(() => {
   .learn__body--with-board .msg__material-toggle { display: none; }
 }
 .boardrail__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.boardrail__head-right { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .boardrail__title { font-weight: 700; color: var(--muted); letter-spacing: .02em; }
-.boardrail__tabs { display: inline-flex; padding: 2px; border-radius: var(--mk-radius-pill); background: color-mix(in srgb, var(--ink) 5%, var(--surface)); gap: 2px; }
-.boardrail__tab { border: 0; background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: var(--mk-radius-pill); cursor: pointer; transition: background .15s, color .15s; }
-.boardrail__tab--on { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
-.boardrail__focus { color: var(--blue-deep); font-weight: 700; }
+.boardrail__expand-btn {
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--blue-deep);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.boardrail__expand-btn:hover { background: color-mix(in srgb, var(--blue) 8%, var(--surface)); }
+.boardrail__focus { color: var(--blue-deep); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .boardrail__hint { margin: 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .boardrail__body { min-height: 0; }
-.boardrail__body :deep(.teaching-figure) { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; overflow-x: hidden; }
-.boardrail__body :deep(.teaching-figure__canvas svg) { width: 100%; max-width: 100%; height: auto; }
+.boardrail__body :deep(.teaching-figure) { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; overflow-x: auto; scrollbar-width: thin; }
 .boardrail__material { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--mk-radius-modal); background: color-mix(in srgb, var(--ink) 3%, var(--surface)); border: 1px solid var(--line); }
+.boardrail__material--compact { padding: 8px 10px; }
+.boardrail__material-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .boardrail__material-head { font-size: 12px; font-weight: 700; color: var(--ink); }
+.boardrail__material-toggle {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--blue-deep);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
 /* 旧资料正文限高滚动：左栏不再被整章材料拉成一整面文字墙 */
 .boardrail__material-scroll {
   max-height: min(46vh, 520px);
@@ -4077,6 +4209,9 @@ onBeforeUnmount(() => {
   overscroll-behavior: contain;
   padding-right: 4px;
   scrollbar-width: thin;
+}
+.boardrail__material-scroll--cowork {
+  max-height: min(24vh, 220px);
 }
 .boardrail__material-scroll:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .boardrail__material-body { margin: 0; font-family: inherit; font-size: 13px; line-height: 1.65; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
@@ -6389,5 +6524,134 @@ onBeforeUnmount(() => {
   border-color: color-mix(in srgb, var(--blue) 35%, var(--line));
   background: color-mix(in srgb, var(--blue) 5%, var(--surface));
   color: var(--blue-deep);
+}
+.oscene__anchor {
+  margin: 8px 0 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line));
+  background: color-mix(in srgb, var(--blue) 5%, var(--surface));
+}
+.oscene__anchor-q {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.oscene__anchor-list {
+  margin: 6px 0 0 18px;
+  padding: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.lessonbar__step.is-clickable {
+  cursor: pointer;
+}
+.lessonbar__step.is-clickable:hover .lessonbar__name {
+  color: var(--blue-deep);
+  text-decoration: underline;
+}
+.lessonbar__seg {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--blue-deep);
+  background: color-mix(in srgb, var(--blue) 8%, var(--surface));
+  padding: 2px 8px;
+  border-radius: 6px;
+  max-width: 200px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lessonbar__mistakes {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, var(--amber, #d97706) 40%, var(--line));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--amber, #d97706) 8%, var(--surface));
+  color: var(--amber, #b45309);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mistakes-drawer {
+  margin: 8px 16px 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--amber, #d97706) 35%, var(--line));
+  background: color-mix(in srgb, var(--amber, #d97706) 4%, var(--surface));
+}
+.mistakes-drawer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  margin-bottom: 8px;
+}
+.mistakes-drawer__close {
+  border: none;
+  background: transparent;
+  color: var(--blue-deep);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.mistakes-drawer__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.mistakes-drawer__item {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.mistakes-drawer__q { margin: 0 0 4px; font-weight: 600; color: var(--ink); }
+.mistakes-drawer__a { margin: 0 0 4px; color: var(--red, #dc2626); }
+.mistakes-drawer__e { margin: 0; color: var(--muted); }
+.boardrail__quiz-pause {
+  padding: 20px 14px;
+  text-align: center;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.boardrail__quiz-pause p { margin: 0 0 10px; }
+.boardrail__quiz-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.boardrail__quiz-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--blue-deep);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.boardrail__anchor-chip--active {
+  border-color: var(--blue) !important;
+  background: color-mix(in srgb, var(--blue) 12%, var(--surface)) !important;
+  color: var(--blue-deep) !important;
+}
+.msg--pulse {
+  outline: 2px solid color-mix(in srgb, var(--blue) 45%, transparent);
+  outline-offset: 4px;
+  border-radius: 10px;
+  transition: outline-color 0.3s ease;
 }
 </style>

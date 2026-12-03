@@ -153,22 +153,8 @@ export async function prepareTurnBoardContext(ctx: Record<string, any>): Promise
   const isFirstTurnOfTask = previousTeachingAssistantCount === 0 || taskChanged;
   const visualOpportunity = buildVisualOpportunity(updatedMessages, session.topic, context.taskMaterialPayload ?? null);
   const persistedPhaseState = normalizeLessonPhaseState(previousTeachingState.lessonPhase);
-  // 论证/分类课不建板书（2026-11-27 真课：白板把「A③→结论」直接连线，贴在考题底下）。
-  // 这类课的学生产出就是「句子归属」，板一摆就是答案；整节课以纸面材料 + 对话进行。
-  const answerBoardTask = isArgumentClassificationTask({
-    title: context.taskTitle,
-    description: context.taskDescription,
-    material: context.taskMaterialPayload,
-    acceptanceCriteria: context.currentTaskContext?.acceptanceCriteria,
-  });
-  if (answerBoardTask && board) {
-    logger.info('[AITeaching] 论证/分类课不挂已建板书（板面即答案），本轮起隐藏', {
-      sessionId,
-      taskId: session.taskId,
-      kind: board.figure?.kind,
-    });
-    board = null;
-  }
+  // 2026-12-03 白板定位纠偏：论证/分类课也允许用白板作为结构化认知支架，不再整块禁板。
+  const answerBoardTask = false;
   // 阶段协议下板书是整节课的参照物，首轮没画出来不能整节课都没有：点名/建构阶段每回合允许再试一次，
   // 全课最多 BOARD_DESIGN_MAX_ATTEMPTS 次。绘图员明确「这课不该画板」或材料被概括成短语时不重试（是判断不是故障）。
   const boardDesignAttempts = Number((sessionArtifacts as { boardDesignAttempts?: unknown }).boardDesignAttempts || 0);

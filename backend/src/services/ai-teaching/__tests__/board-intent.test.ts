@@ -210,7 +210,7 @@ describe('board-intent：结论句按意图收口', () => {
     expect(fork.left.rows[1].sub).toBe('单位：分钟/千米');
   });
 
-  it('正确栏倒数第二行已经算出结果时，挖的是算式结果而不是尾行占位（iter1 b1 盲评）', () => {
+  it('正确栏保持完整推导步骤与算式，不再强行挖成 ?（2026-12-03 白板定位纠偏）', () => {
     const spec = {
       left: { head: '错法', tone: 'warn', rows: [{ label: '240 ÷ 800 = 0.3' }, { label: '0.3 分/千米' }] },
       right: {
@@ -219,24 +219,22 @@ describe('board-intent：结论句按意图收口', () => {
         rows: [
           { label: '800 m = 0.8 km' },
           { label: '240 ÷ 0.8 = 300', sub: '秒每千米' },
-          { label: '?' },
         ],
       },
     };
     const fork = applyBoardIntent(spec, decideBoardIntent({ kind: 'split-compare', taskType: 'diagnose' })) as any;
-    expect(fork.right.rows[1].label).toBe('240 ÷ 0.8 = ?');
-    expect(fork.right.rows[1].sub).toBeUndefined();
-    expect(fork.right.rows[2].label).toBe('?');
+    expect(fork.right.rows[1].label).toBe('240 ÷ 0.8 = 300');
+    expect(fork.right.rows[1].sub).toBe('秒每千米');
   });
 
-  it('纠错轮栏头里的「填 have finished」不留在标题上（iter1 c2 盲评）', () => {
+  it('纠错轮栏头保留完整表述，不再强行改写为「待判断」', () => {
     const spec = {
       left: { head: 'since this morning 这一句：填 have finished', tone: 'warn', rows: [{ label: 'A' }, { label: 'B' }] },
       right: { head: '填 finished', tone: 'ok', rows: [{ label: 'C' }, { label: 'D' }] },
     };
     const fork = applyBoardIntent(spec, decideBoardIntent({ kind: 'split-compare', taskType: 'refine' })) as any;
-    expect(fork.left.head).toBe('since this morning 这一句');
-    expect(fork.right.head).toBe('待判断');
+    expect(fork.left.head).toBe('since this morning 这一句：填 have finished');
+    expect(fork.right.head).toBe('填 finished');
   });
 
   it('把顺序倒过来的假设句会触发换板（iter1 b3 盲评）', () => {
@@ -310,14 +308,14 @@ describe('board-intent：结论句按意图收口', () => {
     expect(out.frames[1].label).toBe('假设 · 前356年 · 太子犯法');
   });
 
-  it('纠错轮把正确栏最后一行挖成 ?，错法栏保留（答案由学生补）', () => {
+  it('纠错轮同时保留错法栏与正确栏完整步骤，作为对照支架', () => {
     const spec = {
       left: { head: '错法', tone: 'warn', rows: [{ label: '60 ÷ 400' }, { label: '0.15 min/km' }] },
       right: { head: '正解', tone: 'ok', rows: [{ label: '400 m = 0.4 km' }, { label: '0.15 s/m', sub: '秒每米' }] },
     };
     const fork = applyBoardIntent(spec, decideBoardIntent({ kind: 'split-compare', taskType: 'diagnose' })) as any;
-    expect(fork.right.rows[1].label).toBe('?');
-    expect(fork.right.rows[1].sub).toBeUndefined();
+    expect(fork.right.rows[1].label).toBe('0.15 s/m');
+    expect(fork.right.rows[1].sub).toBe('秒每米');
     expect(fork.left.rows[1].label).toBe('0.15 min/km');
   });
 
@@ -604,8 +602,8 @@ describe('findUnmatchedBoardReferences（滞后引用判定，u17L1 reeval33 实
   });
 });
 
-describe('applyBoardIntent：concept-map 首轮不剧透因果边判词', () => {
-  it('askAbout=condition 时撤掉「导致/造成/产生」等因果结论边标签，保留节点与结构连线', () => {
+describe('applyBoardIntent：concept-map 保留关系边标签以降低认知负荷', () => {
+  it('askAbout=condition 时保留因果/关系边标签与节点结构（不再抽干成空箭线）', () => {
     const intent = decideBoardIntent({ kind: 'concept-map', taskType: 'acquire' });
     expect(intent.askAbout).toBe('condition');
     const out = applyBoardIntent({
@@ -622,6 +620,6 @@ describe('applyBoardIntent：concept-map 首轮不剧透因果边判词', () => 
     }, intent);
     expect(out.takeaway).toBeUndefined();
     expect((out.nodes as any[]).map((n) => n.label)).toEqual(['种地谋生', '黏着在土地上', '不流动']);
-    expect((out.edges as any[]).every((e) => e.label === undefined)).toBe(true);
+    expect((out.edges as any[]).map((e) => e.label)).toEqual(['导致', '造成']);
   });
 });

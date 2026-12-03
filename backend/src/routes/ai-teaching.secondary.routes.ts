@@ -15,6 +15,7 @@ import { startWrapupRegeneration } from '../services/ai-teaching/teaching-wrapup
 import { projectActiveSession } from '../services/ai-teaching/session-activity';
 import { listSessionEvents, recordSessionEvent, type SessionEventKind } from '../services/ai-teaching/session-events.service';
 import { buildTurnAnalysisView } from '../services/ai-teaching/teaching-session-views';
+import { studentVisibleBoard } from '../services/ai-teaching/board-state';
 import { stripCheckpointAnswerKeys } from '../services/ai-teaching/teaching-checkpoint';
 import { reviewPlanService } from '../services/memory/review-plan.service';
 import { learnerExitService } from '../services/learner/LearnerExitService';
@@ -490,9 +491,15 @@ router.get('/sessions/:sessionId/detail', async (req: any, res) => {
       return sendTeachingError(res, new Error('会话不存在'), '获取会话详情失败');
     }
 
+    const board = (session as any)?.board
+      ?? studentVisibleBoard((session as any)?.state?.sessionArtifacts?.board ?? null);
+
     res.json({
       success: true,
-      data: session,
+      data: {
+        ...session,
+        board,
+      },
     });
   } catch (error: any) {
     logger.error('获取会话详情失败:', error);

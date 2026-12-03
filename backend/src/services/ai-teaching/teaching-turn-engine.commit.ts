@@ -767,23 +767,23 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
       });
     }
 
-    /* 学生可见图面最后一道硬闸：未揭晓遮答案/结论，揭晓回合放行；0ms，不调模型。
-       以实际下发的检查点（抑制后）为准，避免被抑制的假检查点锁死本轮答对后的白板揭晓。 */
+    /* 2026-12-03 白板定位纠偏：检查点不再反向给常驻白板“打孔挖 ?”。
+       仅对本轮临时内联配图（assistantMessage.figures）做防泄题检查；常驻白板保持完整结构，
+       答题期间的遮蔽/暂收由前端侧栏在 checkpoint 激活时自行折叠处理。 */
     const emittedCheckpointSource: BoardAnswerSource | null = checkpointEmittedThisTurn
       ? (teachingState.pendingCheckpoint ?? checkpointCandidate ?? null)
       : null;
     const answerSource: BoardAnswerSource | null = emittedCheckpointSource ?? pendingBeforeTurn ?? null;
     const answersRevealed = !checkpointEmittedThisTurn && options.checkpointJudgement?.passed === true;
-    if (answerSource && !answersRevealed) {
+    if (answerSource && !answersRevealed && assistantMessage.figures?.length) {
       const guarded = applyTurnFigureAnswerGate({
-        board: boardForTurn,
+        board: null,
         figures: assistantMessage.figures,
         answerSource,
       });
-      boardForTurn = guarded.board;
       if (guarded.figures) assistantMessage.figures = guarded.figures;
     }
-    const visibleBoard = studentVisibleBoard(boardForTurn, { answerSource, revealAnswers: answersRevealed });
+    const visibleBoard = studentVisibleBoard(boardForTurn);
     const baseResult = {
     analysis: teachingOutput.analysis,
     aiResponse: teachingOutput.reply,

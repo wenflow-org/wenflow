@@ -43,6 +43,7 @@ export function useCheckpointFlow(
     /** 课堂阶段摘要（课堂阶段协议，2026-11-26）：提交回合也要推进顶部阶段条 */
     lessonPhase?: LessonPhaseSummary | null;
     /** 板书/结构图/配图、知识点进度、伴学触发与完课信号 */
+    board?: import('@/api/aiTeaching').StudentBoardPayload | null;
     figures?: MessageResult['figures'];
     diagrams?: MessageResult['diagrams'];
     images?: MessageResult['images'];
@@ -74,6 +75,15 @@ export function useCheckpointFlow(
   const lastSettledReply = ref<{ checkpointId: string; text: string } | null>(null);
   /** 本轮的作答回显（2026-10-31 复验）：成功落库后由页面补一条 user 气泡，与刷新后的历史一致 */
   const lastAnswerEcho = ref<{ checkpointId: string; text: string } | null>(null);
+  /** 本课错题记录（用于课内错题抽屉回看，答错时写入、讲解落定后补全解释） */
+  const sessionMistakes = ref<Array<{
+    checkpointId: string;
+    title: string;
+    question: string;
+    userAnswer: string;
+    explanation: string;
+    time: string;
+  }>>([]);
   /** 检查点通过后的自动关闭 timer（提交/卸载时清理，防竞态） */
   let checkpointCloseTimer = 0;
   /** 判定窗：代码裁决到位后卡片只亮这么久就收起（讲解此时已在对话区流式上屏） */
@@ -270,9 +280,24 @@ export function useCheckpointFlow(
             if (session.value === sessionAtSubmit) {
               lastAnswerEcho.value = { checkpointId, text: answerEcho };
             }
-            // 判定一瞬 + 立即收起：小测卡腾出的高度还给对话流，讲解随即在对话区流式上屏。
-            // 答错也一样收——纠正正文现在走对话区，卡片留着反而挡住讲解。
-            scheduleCardCollapse();
+            if (j.passed === true) {
+              // 答对时 900ms 后自动收起，把高度还给对话流
+              scheduleCardCollapse();
+            } else if (session.value === sessionAtSubmit) {
+              // 答错时保留卡片直到用户点「明白了，继续」（或新题覆盖），并沉淀进本课错题清单
+              const cpNow = checkpoint.value;
+              const existingIdx = sessionMistakes.value.findIndex((m) => m.checkpointId === checkpointId);
+              const entry = {
+                checkpointId,
+                title: String(cpNow?.title || '随堂检查'),
+                question: String(cpNow?.question || ''),
+                userAnswer: answerEcho,
+                explanation: '',
+                time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }),
+              };
+              if (existingIdx >= 0) sessionMistakes.value.splice(existingIdx, 1, entry);
+              else sessionMistakes.value.push(entry);
+            }
           },
           onDelta: (t: string) => {
             // 空文本 delta 不算可见进展：不喂看门狗、不上屏（#113——网关若吐空 chunk 心跳，
@@ -317,6 +342,21 @@ export function useCheckpointFlow(
         // 没有 delta 的（传输回退非流式、或网关只吐 final）由 settle 直接落一条。
         // 未注入 sink 的宿主保留旧口径：挂给 lastSettledReply，由页面在卡片关闭时补进聊天流。
         const fullText = String(r.feedback || r.hint || '');
+        if (r.passed === false) {
+          const existingIdx = sessionMistakes.value.findIndex((m) => m.checkpointId === checkpointId);
+          if (existingIdx >= 0) {
+            sessionMistakes.value[existingIdx] = { ...sessionMistakes.value[existingIdx], explanation: fullText };
+          } else {
+            sessionMistakes.value.push({
+              checkpointId,
+              title: String(checkpoint.value?.title || '随堂检查'),
+              question: String(checkpoint.value?.question || ''),
+              userAnswer: answerEcho,
+              explanation: fullText,
+              time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }),
+            });
+          }
+        }
         if (explanation) explanation.settle(fullText);
         else if (fullText) lastSettledReply.value = { checkpointId, text: fullText };
       }
@@ -333,6 +373,7 @@ export function useCheckpointFlow(
           exitTicket: r.exitTicket ?? null,
           branch: r.branch ?? null,
           lessonPhase: r.lessonPhase ?? null,
+          board: r.board !== undefined ? r.board : undefined,
           figures: Array.isArray(r.figures) ? r.figures : undefined,
           diagrams: Array.isArray(r.diagrams) ? r.diagrams : undefined,
           images: Array.isArray(r.images) ? r.images : undefined,
@@ -358,7 +399,7 @@ export function useCheckpointFlow(
         checkpointSubmitting.value = false;
         selectedOptions.value = [];
         answerText.value = '';
-      } else if (!judgementArrived) {
+      } else if (!judgementArrived && r.passed === true) {
         scheduleCardCollapse();
       }
     } catch (e: any) {
@@ -424,6 +465,7 @@ export function useCheckpointFlow(
   return {
     checkpoint, selectedOptions, answerText, checkpointFeedback, checkpointPassed,
     checkpointPending, checkpointSubmitting, checkpointStreaming, lastSettledReply, lastAnswerEcho,
+    sessionMistakes,
     toggleOption, dismissCheckpoint, submitCheckpoint, skipCheckpoint, disposeCheckpoint
   };
 }

@@ -492,19 +492,11 @@ export function applyBoardIntent<T extends Record<string, unknown>>(spec: T, int
   delete out.takeaway;
   delete out.delta;
   delete out.note;
-  if (intent.askAbout === 'condition' && Array.isArray(out.edges)) {
-    out.edges = (out.edges as Array<Record<string, unknown>>).map((edge) => {
-      if (!edge || typeof edge !== 'object') return edge;
-      if (!('label' in edge) || edge.label == null) return edge;
-      const next = { ...edge };
-      delete next.label;
-      return next;
-    });
-  }
+  // 2026-12-03 白板定位纠偏：不再在 condition 轮删光概念图 edges[].label，也不再在 fork 轮
+  // 用 maskForkAnswer 把正确栏最后一行强行覆写成 '?'——白板应作为降低认知负荷的结构支架。
   const stripped = stripJudgmentSubs(out) as Record<string, unknown>;
   const marked = intent.hypothetical ? markHypothetical(stripped) : stripped;
-  if (intent.askAbout !== 'fork') return marked as T;
-  return neutraliseForkHeads(maskForkAnswer(marked)) as T;
+  return marked as T;
 }
 
 /**

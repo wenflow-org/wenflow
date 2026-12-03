@@ -185,6 +185,8 @@
           </div>
         </section>
 
+        <PathStageStrip v-if="stages.length" :stages="stageStripItems" @select="jumpToStage" />
+
         <div class="detail__grid">
           <!-- 主列 -->
           <div class="stages-col">
@@ -210,7 +212,7 @@
               <span class="kicker">路径准备中</span>
               <strong>还没有阶段与任务</strong>
             </section>
-            <section v-for="(stage, si) in stages" :key="stage.id || si" class="stage card" :class="[`stage--${stageStatus(stage, si)}`, { 'stage--open': openStages.includes(si) }]">
+            <section v-for="(stage, si) in stages" :id="`stage-${si}`" :key="stage.id || si" class="stage card" :class="[`stage--${stageStatus(stage, si)}`, { 'stage--open': openStages.includes(si) }]">
               <button type="button" class="stage__head" :aria-expanded="openStages.includes(si)" @click="toggleStage(si)">
                 <span class="stage__no" :class="`stage__no--${stageStatus(stage, si)}`">
                   <svg v-if="stageStatus(stage, si) === 'done'" viewBox="0 0 24 24" width="13" height="13"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>
@@ -248,6 +250,9 @@
                   </span>
                   <div class="task__body">
                     <strong>{{ task.title || task.displayLabel }}</strong>
+                    <p v-if="taskCls(task) === 'current' && taskGoalPreview(task)" class="task__goal-preview">
+                      本课要解决：{{ taskGoalPreview(task) }}
+                    </p>
                     <!-- 知识组件胶囊（2026-11-18 方向五）：这节课点亮哪些能力单元。
                          2026-11-25 走查：待解锁任务不再挂 KC 标签，避免满屏蓝胶囊比任务标题还抢眼；
                          当前任务仍保留（低对比度），让「开始学习」成为唯一焦点。 -->
@@ -266,6 +271,13 @@
                   <div class="task__line">
                     <span class="task__meta">
                       {{ taskKindText(task) }}
+                      <button
+                        v-if="hasTaskGoalDetail(task) && taskCls(task) !== 'locked'"
+                        type="button"
+                        class="task__goal-toggle"
+                        :aria-expanded="expandedTaskGoalIds.has(task.id)"
+                        @click="toggleTaskGoal(task.id)"
+                      >{{ expandedTaskGoalIds.has(task.id) ? '收起目标' : '看本课目标' }}</button>
                       <!-- 引用签（v-for 走 materialRefsOf：后端按 sectionId|quote 去重，
                            同一章节的不同引文会并存 → 不去重就连排三颗同名签） -->
                       <!-- 待解锁任务不展示资料签：锁着却亮着「答案与提示」会误导点击 -->
@@ -292,7 +304,7 @@
                     {{ task.status === 'in_progress' ? '继续学习' : '开始学习' }}
                   </button>
                   <button type="button" v-else-if="task.status === 'completed'" class="task__done-label" @click="viewFeedback(task)">查看反馈</button>
-                  <span v-else-if="taskCls(task) === 'locked'" class="task__lock-label">待解锁</span>
+                  <span v-else-if="taskCls(task) === 'locked'" class="task__lock-label">{{ taskLockReason(task) }}</span>
                   <!-- 未锁且未完成的课次都得有入口（2026-11-03 真人走查根因修复）：
                        此前只给「当前任务」一颗 CTA，其余未完成课次落到不可点的「待开始」文案上——
                        一门已解锁、待开始的课在路径页没有任何进入方式。 -->
@@ -308,6 +320,17 @@
                     @click="toggleTaskEditor(task.id)"
                   >{{ editingTaskId === task.id ? '收起 ▴' : '微调' }}</button>
                   </div>
+                  </div>
+                  <div v-if="expandedTaskGoalIds.has(task.id) && hasTaskGoalDetail(task)" class="task__goal-detail">
+                    <p v-if="task.coreConcept" class="task__goal-row"><b>核心概念：</b>{{ task.coreConcept }}</p>
+                    <p v-if="task.description" class="task__goal-row"><b>本课说明：</b>{{ task.description }}</p>
+                    <div v-if="taskObjectivesOf(task).length" class="task__goal-row">
+                      <b>学习目标：</b>
+                      <ul>
+                        <li v-for="(obj, oi) in taskObjectivesOf(task)" :key="oi">{{ obj }}</li>
+                      </ul>
+                    </div>
+                    <p v-if="task.acceptanceCriteria" class="task__goal-row"><b>学完能做到：</b>{{ task.acceptanceCriteria }}</p>
                   </div>
                   <!-- #64 P-39：手动结构编辑（时长步进 / 插 / 删）。顺序权威=subtasks.order，保存后静默刷新。
                        2026-11-06 二次走查：面板从「卡片外的虚线框」收进任务卡内部
@@ -832,6 +855,7 @@ import V2Nav from './V2Nav.vue';
 import V2Footer from './V2Footer.vue';
 import AiContentNote from '@/components/AiContentNote.vue';
 import MkSelect from '@/components/mk/MkSelect.vue';
+import PathStageStrip, { type PathStageStripItem } from '@/components/learning/PathStageStrip.vue';
 import { retryOnceOnTransient } from '@/utils/retry';
 
 /* 调整闭环里的失败/清理提示多处复用，收成单源避免改一处漏一处 */
@@ -1926,6 +1950,83 @@ function toggleStage(si: number) {
   else openStages.value.push(si);
 }
 
+const stageStripItems = computed<PathStageStripItem[]>(() =>
+  stages.value.map((stage, si) => {
+    const rawStatus = stageStatus(stage, si);
+    const status: PathStageStripItem['status'] = stage.status === 'locked'
+      ? 'locked'
+      : rawStatus === 'done'
+        ? 'done'
+        : rawStatus === 'current'
+          ? 'current'
+          : 'todo';
+    return {
+      index: si,
+      number: stageNo(stage, si),
+      title: String(stage.title || `阶段 ${stageNo(stage, si)}`),
+      status,
+    };
+  })
+);
+
+function jumpToStage(si: number) {
+  if (!openStages.value.includes(si)) {
+    openStages.value.push(si);
+  }
+  nextTick(() => {
+    const target = document.getElementById(`stage-${si}`);
+    if (!target) return;
+    const chromeBottom = document.querySelector<HTMLElement>('.v2nav-bar')?.getBoundingClientRect().bottom ?? 0;
+    if (chromeBottom > 0) target.style.scrollMarginTop = `${Math.round(chromeBottom) + 8}px`;
+    target.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  });
+}
+
+const expandedTaskGoalIds = ref<Set<string>>(new Set());
+function toggleTaskGoal(taskId: string) {
+  const next = new Set(expandedTaskGoalIds.value);
+  if (next.has(taskId)) next.delete(taskId);
+  else next.add(taskId);
+  expandedTaskGoalIds.value = next;
+}
+
+function taskObjectivesOf(task: Record<string, any>): string[] {
+  const raw = task?.learningObjectives;
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw.filter((x) => typeof x === 'string' && x.trim());
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((x: unknown) => typeof x === 'string' && x.trim()) : [];
+    } catch {
+      return raw.trim() ? [raw.trim()] : [];
+    }
+  }
+  return [];
+}
+
+function hasTaskGoalDetail(task: Record<string, any>): boolean {
+  return !!(
+    (typeof task?.description === 'string' && task.description.trim())
+    || taskObjectivesOf(task).length
+    || (typeof task?.acceptanceCriteria === 'string' && task.acceptanceCriteria.trim())
+    || (typeof task?.coreConcept === 'string' && task.coreConcept.trim())
+  );
+}
+
+function taskGoalPreview(task: Record<string, any>): string {
+  const desc = typeof task?.description === 'string' ? task.description.trim() : '';
+  if (desc) return desc.length > 72 ? `${desc.slice(0, 72)}…` : desc;
+  const firstObj = taskObjectivesOf(task)[0];
+  if (firstObj) return firstObj.length > 72 ? `${firstObj.slice(0, 72)}…` : firstObj;
+  const concept = typeof task?.coreConcept === 'string' ? task.coreConcept.trim() : '';
+  return concept;
+}
+
+function taskLockReason(task: Record<string, any>): string {
+  return stageLockedOf(task) ? '完成上一阶段后开放' : '完成当前课次后开放';
+}
+
 /* ---------- 进度 ---------- */
 const allTasks = computed(() => stages.value.flatMap((s) => stageTasks(s)));
 const finalDeliverable = computed(() => {
@@ -2554,6 +2655,22 @@ function onWindowResize() {
 .task__cta:not(:disabled):active { transform: scale(0.98); }
 .task__done-label { font-size: 12px; font-weight: 600; color: var(--green); cursor: pointer; display: inline-flex; align-items: center; height: 32px; padding: 0 8px; min-width: 44px; border-radius: 8px; }
 .task__lock-label, .task__todo-label { font-size: 12px; color: var(--faint); }
+.task__goal-preview { margin: 4px 0 2px; font-size: 12.5px; line-height: 1.5; color: var(--ink-soft, #475569); }
+.task__goal-toggle {
+  margin-left: 8px; padding: 2px 8px; border-radius: 6px;
+  border: 1px solid var(--line); background: transparent;
+  color: var(--blue-deep); font: inherit; font-size: 11.5px; cursor: pointer;
+}
+.task__goal-toggle:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
+.task__goal-detail {
+  grid-column: 2; margin-top: 8px; padding: 10px 12px;
+  border-radius: 8px; border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 2.5%, transparent);
+  font-size: 12.5px; line-height: 1.55; color: var(--ink-soft, #334155);
+}
+.task__goal-row { margin: 0 0 6px; }
+.task__goal-row:last-child { margin-bottom: 0; }
+.task__goal-row ul { margin: 4px 0 0 18px; padding: 0; }
 
 /* 「路径说明」弹层（2026-11-25 单栏化）：原右栏内容整体搬进来，默认关闭 */
 .side-modal-mask {

@@ -53,6 +53,9 @@ export interface ChatMsg {
   figures?: TeachingFigure[];
   /** 本轮送达的教师补充材料卡片（可选，气泡下方） */
   supplement?: ChatSupplement;
+  /** 课堂阶段与建构段标记（用于阶段条点击回看定位） */
+  phase?: import('@/api/aiTeaching').LessonPhaseName;
+  segment?: number;
   id?: string;
 }
 

@@ -61,6 +61,10 @@ export interface LessonPhaseSummary {
   /** 建构阶段：当前第几段（1 基） */
   segment?: number;
   segmentCount?: number;
+  /** 建构分段标题列表（用于展示「当前段：…」） */
+  segments?: Array<{ index: number; title: string }>;
+  /** 当前段标题（可直接下发或由 segments + segment 推导） */
+  currentSegmentTitle?: string | null;
   /** 板书露出到第几段 */
   revealLevel?: number;
   /** 本轮学生屏幕上的板：none / whole（整块板）/ skeleton（只有行列名）/ partial / full */
@@ -231,6 +235,17 @@ export interface CheckpointSubmitPayload {
   skip?: boolean;
 }
 
+export interface StudentBoardPayload {
+  id: string;
+  revision: number;
+  stage: string;
+  kind: string;
+  title?: string;
+  spec: Record<string, unknown>;
+  slots?: number;
+  focusId?: string | null;
+}
+
 export interface CheckpointSubmitResult {
   passed: boolean;
   feedback: string;
@@ -245,6 +260,7 @@ export interface CheckpointSubmitResult {
   branch?: MessageResult['branch'] | null;
   lessonPhase?: LessonPhaseSummary | null;
   /** 本回合同步产出的板书/结构图/配图 */
+  board?: StudentBoardPayload | null;
   figures?: MessageResult['figures'];
   diagrams?: MessageResult['diagrams'];
   images?: MessageResult['images'];
@@ -268,6 +284,8 @@ export interface MessageResult {
   diagrams?: Array<{ engine: string; code: string; caption?: string | null }>;
   /** 位置线图（Scope B）——结构化数值域，前端确定性渲染成 SVG，内联在回复里 */
   figures?: TeachingFigurePayload[];
+  /** 持久白板一等状态（与虚拟学习者同源） */
+  board?: StudentBoardPayload | null;
   analysis: {
     cognitiveLevel: string;
     levelScore: number;
@@ -411,6 +429,7 @@ export interface SessionDetail {
   wrapup?: WrapupArtifact | null;
   advisory?: ReplanAdvisory | null;
   pendingCheckpoint?: Checkpoint | null;
+  board?: StudentBoardPayload | null;
   revision: number;
 }
 
