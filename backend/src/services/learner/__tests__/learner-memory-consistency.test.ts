@@ -74,9 +74,10 @@ function blockedEvidence() {
 }
 
 /**
- * 一条真实的 struggle 证据。struggleCountByKey 由 learner_evidence 里的 `lesson:completed`
+ * 一条真实 struggle 证据。struggleCountByKey 由 learner_evidence 里的 `lesson:completed`
  * 行统计（signalFromKnowledgeState 把 review 判为 struggle，conceptKeys 取知识状态行的 name）；
- * 会话 knowledgeState 产生的 recentEvidence 在倒排索引之后才写入，不计入该计数。
+ * 会话 knowledgeState 派生的 recentEvidence 虽计入台账证据条数，但**不进** struggle 计数
+ * （2026-12-04 修；否则一节 review 课会被算成 2 次反复）。
  */
 function struggleEvidence(id: string, occurredAt: Date) {
   return {

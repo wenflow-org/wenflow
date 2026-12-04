@@ -671,13 +671,18 @@ function costBreakdownTitle(r: SkillCostRow): string {
     : ''
   return `≈ $${formatUsd(r.usd)}${formula}${rates}`
 }
-/** 缓存命中说明（悬停「含缓存 X」）：命中部分的单价与未命中不同，才是手算对不上账的原因 */
+/** 缓存命中说明（悬停「含缓存 X」）：命中部分的单价与未命中不同，才是手算对不上账的原因。
+    一个 Skill / 用户可能跨多个模型，行级没有单一单价（pricing 只有模型行才有），
+    此时只讲事实、不编费率——不写「未命中为 —」这种看起来像坏数据的话。 */
 function cachedTitle(r: SkillCostRow): string {
   const cached = r.cachedPromptTokens ?? 0
   if (!cached) return ''
   const p = r.pricing
+  if (!p?.cachedInputPer1M && !p?.inputPer1M) {
+    return `其中 ${fmtTokens(cached)} 输入命中前缀缓存，按缓存价而非输入全价计——所以金额低于拿输入全价手算`
+  }
   const hit = p?.cachedInputPer1M != null ? `$${p.cachedInputPer1M}` : '同输入价'
-  const full = p?.inputPer1M != null ? `$${p.inputPer1M}` : '—'
+  const full = p?.inputPer1M != null ? `$${p.inputPer1M}` : '输入全价'
   return `其中 ${fmtTokens(cached)} 输入命中前缀缓存，按 ${hit} / 1M 计（未命中为 ${full} / 1M）`
 }
 /* 成本卡副行：状态 + 单价来源（2026-11-11 困惑测试 #99）。

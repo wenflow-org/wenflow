@@ -203,13 +203,18 @@ function hasCost(r: RankRow): boolean {
 function costText(r: RankRow): string {
   return hasCost(r) ? formatUsd(r.usd as number) : '—'
 }
-/** 缓存命中的折算说明（悬停）：页面上只有「含缓存 X」，为什么便宜要能一眼看懂 */
+/** 缓存命中的折算说明（悬停）：页面上只有「含缓存 X」，为什么便宜要能一眼看懂。
+    用户行跨多个模型，行级没有单一单价（pricing 只有模型行才有），
+    此时只讲事实、不编费率。 */
 function cachedTitle(r: RankRow): string {
   const cached = r.cachedPromptTokens ?? 0
   if (!cached) return ''
   const p = r.pricing
+  if (!p?.cachedInputPer1M && !p?.inputPer1M) {
+    return `命中缓存的 ${fmtTokens(cached)} 输入按缓存价而非输入全价计，所以实际金额低于拿输入全价手算`
+  }
   const hit = p?.cachedInputPer1M != null ? `$${p.cachedInputPer1M}` : '同输入价'
-  const full = p?.inputPer1M != null ? `$${p.inputPer1M}` : '—'
+  const full = p?.inputPer1M != null ? `$${p.inputPer1M}` : '输入全价'
   return `命中缓存的 ${fmtTokens(cached)} 输入按缓存单价 ${hit} / 1M 计（未命中为 ${full} / 1M），所以实际金额低于拿输入全价手算`
 }
 /** 成本口径全称（行 title / 读屏用）：占位符本身不带原因，原因必须另有出口 */

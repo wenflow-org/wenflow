@@ -300,13 +300,47 @@ export class LearnerKnowledgeMemoryService {
       globalRecentEvidence.push(recent);
       if (isCurrentPath) recentEvidence.push(recent);
     }
+    // persisted 证据行到此为止：后面的会话派生证据只进「台账证据条数」，不进 struggle 计数。
+    // struggle 是「反复卡点」的计数源，一节 review 课再叠一条看板 struggle 会把 1 次读成 2 次
+    // （issue #172-3 的阈值语义会被抬高），故保持原口径只在 persisted 行里数。
+    const persistedEvidenceCount = globalRecentEvidence.length;
 
     // 证据倒排索引（一次 O(E×k) 预构建）：替代台账/反复误解聚合里对每个概念的全量嵌套扫描
     // （旧口径 O(概念数×证据数×includes)。key → 命中该键的证据行下标集合，Set 保证同一条
     // 证据同时含 label 与 conceptKey 时只计一次；struggle 计数按 (证据行, 键) 记账，与旧口径一致。
-    const evidenceIndicesByKey = new Map<string, Set<number>>();
-    /* 台账「证据条数」的可复算口径（2026-11-09 修）：主索引（task/lesson 两类证据行）
+    //
+    // ⚠️ 位置（2026-12-04 账本核对）：本块此前紧跟在 persisted 证据循环之后，而**会话派生**的
+    // teaching-session / summary / evaluation 三类证据是在下方 `for (const session of allSessions)`
+    // 里才 push 的——索引先建、后到的行永远进不了索引。后果是「只写在会话 knowledgeState、
+    // 却没有 lesson:completed 证据行」的概念台账恒显 0 条（实测 `货币数量论MV=PT的传导环节`
+    // 掌握 79% 而证据 0 条：该课 timeout，只有教学看板，没有结课证据行）。故索引与 struggle
+    // 计数必须放在所有证据 push 之后、synthesis 之前。
+    const buildEvidenceIndices = () => {
+      const indicesByKey = new Map<string, Set<number>>();
+      const strugglesByKey = new Map<string, number>();
+      for (let i = 0; i < globalRecentEvidence.length; i += 1) {
+        const item = globalRecentEvidence[i];
+        // struggle 只数 persisted 行（见 persistedEvidenceCount），会话看板不重复计入
+        const countsForStruggle = i < persistedEvidenceCount;
+        for (const key of item.conceptKeys) {
+          if (!key) continue;
+          let indices = indicesByKey.get(key);
+          if (!indices) {
+            indices = new Set<number>();
+            indicesByKey.set(key, indices);
+          }
+          indices.add(i);
+          if (countsForStruggle && item.signal === 'struggle') {
+            strugglesByKey.set(key, (strugglesByKey.get(key) ?? 0) + 1);
+          }
+        }
+      }
+      return { indicesByKey, strugglesByKey };
+    };
+    /* 台账「证据条数」的可复算口径（2026-11-09 修）：主索引（task/lesson/session 三类证据行）
        ∪ 蒸馏/提取证据行，两个 id 空间不相交，故可放进同一个 Set 去重。 */
+    let evidenceIndicesByKey = new Map<string, Set<number>>();
+    let struggleCountByKey = new Map<string, number>();
     const ledgerEvidenceCount = (keys: Iterable<string>): number => {
       const ids = new Set<string>();
       for (const key of keys) {
@@ -316,22 +350,6 @@ export class LearnerKnowledgeMemoryService {
       }
       return ids.size;
     };
-    const struggleCountByKey = new Map<string, number>();
-    for (let i = 0; i < globalRecentEvidence.length; i += 1) {
-      const item = globalRecentEvidence[i];
-      for (const key of item.conceptKeys) {
-        if (!key) continue;
-        let indices = evidenceIndicesByKey.get(key);
-        if (!indices) {
-          indices = new Set<number>();
-          evidenceIndicesByKey.set(key, indices);
-        }
-        indices.add(i);
-        if (item.signal === 'struggle') {
-          struggleCountByKey.set(key, (struggleCountByKey.get(key) ?? 0) + 1);
-        }
-      }
-    }
 
     const allTasks = (path?.milestones ?? []).flatMap((milestone) =>
       (milestone.subtasks || []).map((task) => ({ milestone, task }))
@@ -611,6 +629,10 @@ export class LearnerKnowledgeMemoryService {
       });
       conceptSignals.set(conceptKey, current);
     }
+
+    // 全部证据行（persisted + 会话派生）都就位后再建索引，否则后 push 的会话证据不被台账计入
+    // （见上方 buildEvidenceIndices 注释，2026-12-04）。
+    ({ indicesByKey: evidenceIndicesByKey, strugglesByKey: struggleCountByKey } = buildEvidenceIndices());
 
     // 用户级概念状态（全部路径 + 用户级痕迹）；currentPath.conceptStates 是它的路径子集。
     const conceptStateRows = Array.from(conceptSignals.entries()).map(([conceptKey, allSignals]) => {

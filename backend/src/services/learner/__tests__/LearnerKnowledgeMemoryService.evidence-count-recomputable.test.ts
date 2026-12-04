@@ -49,7 +49,8 @@ function path() {
 }
 
 /** 一条真实证据行：lesson:completed 的 payload 带该概念 → 命中 1 条。
- *  注意：证据倒排索引只收 task:completed / lesson:completed 两类行；蒸馏/对话提取行另走
+ *  注意：证据倒排索引收 task:completed / lesson:completed，以及**会话看板派生**的
+ *  teaching-session 行（2026-12-04 起，否则超时会话的概念恒显 0 条）；蒸馏/对话提取行另走
  *  只服务台账计数的索引（2026-11-09 起计入），二者 id 空间不相交、并集去重。 */
 function lessonCompletedEvidence(label = LABEL) {
   return {
@@ -137,5 +138,26 @@ describe('概念台账 evidenceCount 只认可复算值', () => {
     const memory = await learnerKnowledgeMemoryService.build({ userId: 'u1', learningPathId: 'p1' });
     const rows = memory.globalBackground.conceptLedger.filter((item) => item.label === LABEL);
     expect(rows[0].evidenceCount).toBe(2);
+  });
+
+  /**
+   * 2026-12-04 账本核对：会话 knowledgeState 派生的 teaching-session 证据行此前在倒排索引建好
+   * **之后**才 push，永远进不了索引——「只有教学看板、没有结课证据行」的概念（典型是 timeout
+   * 会话）会显示「掌握 79% / 证据 0 条」。这里锁住：看板本身算一条可复算证据。
+   */
+  it('只有会话看板、没有 lesson 证据行时：看板本身计 1 条（超时会话不再显示 0 条）', async () => {
+    stub();
+    prisma.teaching_sessions.findMany.mockResolvedValue([{
+      id: 'sess-timeout',
+      learningPathId: 'p1', taskId: 't1', milestoneId: 'm1',
+      knowledgeState: JSON.stringify([{ name: LABEL, status: 'learning', progress: 79 }]),
+      wrapup: null, endTime: new Date(AT), updatedAt: new Date(AT),
+    }]);
+    prisma.learner_evidence.findMany.mockResolvedValue([]);
+
+    const memory = await learnerKnowledgeMemoryService.build({ userId: 'u1', learningPathId: 'p1' });
+    const rows = memory.globalBackground.conceptLedger.filter((item) => item.label === LABEL);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].evidenceCount).toBe(1);
   });
 });
