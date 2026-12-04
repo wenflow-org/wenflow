@@ -163,6 +163,17 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
       where.AND.push({ metadata: { contains: String(sessionId) } });
     }
 
+    /* providerId 精确过滤（2026-12-05 走查）：
+       Skill 详情「最近调用」要补模型名与 Token，而这两项只落在网关行上——网关行的
+       agentId 恒为 'api-gateway'，但 providerId 记着真正的上游（如 'skill:teaching-turn'）。
+       按 agentId 查 skill 拿不到网关行，于是模型 / Token 两列整排是「—」。
+       这里给一条只按 providerId 取的通道（可叠加 executionLayer），前端一次就能取回
+       该 Skill 的网关行来完成配对。 */
+    const providerId = req.query.providerId ? String(req.query.providerId) : '';
+    const executionLayer = req.query.executionLayer ? String(req.query.executionLayer) : '';
+    if (providerId) where.providerId = providerId;
+    if (executionLayer) where.executionLayer = executionLayer;
+
     if (sourceEntry) {
       where.sourceEntry = String(sourceEntry);
     } else {

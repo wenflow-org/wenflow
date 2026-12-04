@@ -485,39 +485,57 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
 
     // 平铺后 .skd-pane 内有多个 .skd-bloc（各 v-show）；协议块是模板里的第一个（index 0）。
     const bloc = w.findAll('.skd-bloc')[0]
-    /* 2026-11-08 用户「图 4 右边塞了一堵 20 行纯英文变量墙，根本没法读」：
-       「输出契约」卡整张删除——逐字段中英对照改由同页签下方的字段流向表承载。 */
+    /* 2026-12-05 用户「同一份 Skill 定义被按不同格式上下铺了三遍」：
+       契约（输入 + 输出 + 流程）一张卡，源码（编译后 Prompt ↔ YAML）一张卡分段切换。 */
     const cards = bloc.findAll('.mk-card__title').map((t) => t.text())
-    expect(cards).toEqual(['输入契约', '流程', 'System Prompt', '核心文件'])
+    expect(cards).toEqual(['契约', '源码'])
 
-    // 输入契约 = core YAML 的 inputs 声明（ref 前缀标来源：sandbox: → 编排注入 / user: → 用户 / 平台）
-    const inCard = bloc.findAll('.mk-card')[0]
+    // 契约卡：输入 / 输出并排（输出此前只能切 YAML 源码才看得到）
+    expect(bloc.findAll('.sdp-contract__title').map((t) => t.text())).toEqual(['输入契约', '输出契约'])
+    const inCard = bloc.findAll('.sdp-contract')[0]
     const inRows = inCard.findAll('.sdp-crow')
     expect(inRows.length).toBe(2)
     expect(inRows[0].text()).toContain('learner')
     expect(inRows[0].text()).toContain('编排注入')
     expect(inRows[1].text()).toContain('用户 / 平台')
 
-    // 流程：core 与运行时清单都没声明阶段/终止 → 一行空态
-    const flowCard = bloc.findAll('.mk-card')[1]
-    expect(flowCard.find('.mk-card__title').text()).toBe('流程')
-    expect(flowCard.find('.sdp-flowrow').exists()).toBe(false)
-    expect(flowCard.text()).toContain('core YAML 与运行时清单都没有声明阶段或终止条件。')
+    // 流程：core 与运行时清单都没声明阶段/终止 → 一行空态（收在契约卡内，不再单独成卡）
+    const flow = bloc.find('.sdp-flow')
+    expect(flow.exists()).toBe(true)
+    expect(bloc.find('.sdp-flowrow').exists()).toBe(false)
+    expect(flow.text()).toContain('未声明阶段或终止条件（单轮调用）。')
 
-    // System Prompt：全文代码卡（2026-11-08 改容器内滚动），不再有「已截断」的半句话
+    // 源码卡默认展编译后 Prompt；YAML 切到第二档才渲染
     expect(bloc.find('.sdp-pw__pre').text()).toContain('SYSTEM PROMPT BODY')
+    expect(bloc.find('.sdp-codehl').exists()).toBe(false)
+    const srcTabs = bloc.findAll('.mk-seg__item').map((b) => b.text())
+    expect(srcTabs).toEqual(['编译后 Prompt', 'YAML 源码'])
     expect(bloc.text()).not.toContain('已截断')
     // 查看态不含编辑态的东西（保存并编译 / 发布 / 源码视图）
     expect(bloc.text()).not.toContain('保存并编译')
     expect(bloc.text()).not.toContain('编译预览')
 
-    // 2026-12-01 去编辑化：核心文件只读预览 + 复制路径；没有「编辑」档与保存/发布动作
-    expect(bloc.text()).toContain('核心文件')
+    // 2026-12-01 去编辑化：只读路径 + 复制路径；没有「编辑」档与保存/发布动作
+    expect(bloc.text()).toContain('prompts/core/skill-a.yaml')
     expect(bloc.text()).toContain('复制路径')
-    expect(bloc.text()).not.toContain('保存并编译')
+    expect(bloc.text()).toContain('只读')
     expect(bloc.text()).not.toContain('发布')
     expect(bloc.findAll('.mk-seg__item').some((b) => b.text() === '编辑')).toBe(false)
 
+    w.unmount()
+  })
+
+  it('源码卡：切到 YAML 源码才渲染高亮块（同一份定义不再上下各铺一遍）', async () => {
+    const w = mountDetail()
+    await settle()
+    await w.findAll('.mk-subtab')[1].trigger('click')
+    await nextTick()
+    const bloc = w.findAll('.skd-bloc')[0]
+    const yamlTab = bloc.findAll('.mk-seg__item').find((b) => b.text() === 'YAML 源码')!
+    await yamlTab.trigger('click')
+    await nextTick()
+    expect(bloc.find('.sdp-codehl').exists()).toBe(true)
+    expect(bloc.find('.sdp-pw__pre').exists()).toBe(false)
     w.unmount()
   })
 
@@ -550,7 +568,8 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
     await w.findAll('.mk-subtab')[1].trigger('click') // 协议页签（运行时置首后非默认）
     await nextTick()
 
-    await w.findAll('.mk-card__head .mk-btn--sm')[0].trigger('click')
+    // 2026-12-05：入口随 System Prompt 一起收进源码卡（原先是独立卡头的主按钮）
+    await w.findAll('.sdp-src__meta .mk-link')[0].trigger('click')
     await nextTick()
     const modal = document.body.querySelector('.mk-modal')
     expect(modal).not.toBeNull()
@@ -568,7 +587,7 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
     await nextTick()
     expect(document.body.querySelector('.mk-modal')).toBeNull()
 
-    await w.findAll('.mk-card__head .mk-btn--sm')[0].trigger('click')
+    await w.findAll('.sdp-src__meta .mk-link')[0].trigger('click')
     await nextTick()
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await nextTick()
@@ -825,10 +844,96 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
     await w.findAll('.mk-subtab')[1].trigger('click') // 指令与字段
     await nextTick()
 
-    const empty = w.findAll('.mk-empty--line').find((n) => n.text().includes('登记在 profile 阶段'))
-    expect(empty, '字段流向 0 行应给出归因说明').toBeTruthy()
-    expect(empty!.text()).toContain('服务层直接调用')
-    expect(empty!.text()).not.toContain('暂无产出行')
+    /* 2026-12-05：0 行时整张「字段流向」卡不再渲染（原先是整张空卡占版面），
+       归因收成契约区末尾一句灰字。 */
+    const note = w.find('.sdp-pw__note')
+    expect(note.exists(), '字段流向 0 行应给出归因说明').toBe(true)
+    expect(note.text()).toContain('登记在 profile 阶段')
+    expect(note.text()).toContain('服务层直接调用')
+    expect(note.text()).not.toContain('暂无产出行')
+    // 空卡片本身不出（没有表头、没有「0 行」卡头）
+    expect(w.find('.mk-table').exists()).toBe(false)
+    expect(w.text()).not.toContain('字段流向')
+    w.unmount()
+  })
+
+  /* 2026-12-05 用户「46 个字段全量摊开在页底，把整页拉回彩标墙」：
+     默认只铺 8 行 + 一颗跳「字段流转」专页的出口；角色/可见/属性降成中性软标。 */
+  it('字段流向：多字段默认 8 行 + 可展开 + 跳「字段流转」专页', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({
+      id: `r${i}`,
+      agentId: 'skill:skill-a',
+      fieldId: `field_${i}`,
+      render: 'visible',
+      handoff: [],
+      internal: false,
+      accumulate: false
+    }))
+    routingsMock.mockResolvedValueOnce({
+      data: {
+        data: {
+          skillId: 'skill-a',
+          stage: 'goal',
+          agentId: 'goal-agent',
+          routings: many,
+          fields: many.map((r, i) => ({ fieldId: r.fieldId, promptRole: 'soft-info', valueType: 'string', description: `说明 ${i}` })),
+          promptRoleMeta: [{ id: 'soft-info', label: '软性输入' }],
+          core: { exists: true, fields: [], sync: null }
+        }
+      }
+    })
+    subPage.value = { view: 'skill', id: 'skill-a' }
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/admin/:page?', component: { template: '<div />' } }
+      ]
+    })
+    await router.push('/admin/skills')
+    await router.isReady()
+    const w = mount(SkillDetail, { global: { plugins: [router] } })
+    await settle()
+    await w.findAll('.mk-subtab')[1].trigger('click')
+    await nextTick()
+
+    expect(w.find('.mk-table').findAll('tbody tr')).toHaveLength(8)
+    const more = w.findAll('button').find((b) => b.text().includes('展开其余 4 行'))
+    expect(more, '超过 8 行应给展开出口').toBeTruthy()
+    await more!.trigger('click')
+    await nextTick()
+    expect(w.find('.mk-table').findAll('tbody tr')).toHaveLength(12)
+
+    // 跳专页：带 stage / tab=routing / skill，落地即可按本 Skill 收窄
+    const jump = w.findAll('button').find((b) => b.text().includes('在「字段流转」中查看全部 12 项'))
+    expect(jump, '应有跳字段流转专页的出口').toBeTruthy()
+    await jump!.trigger('click')
+    await settle()
+    expect(router.currentRoute.value.path).toBe('/admin/orchestrator')
+    expect(router.currentRoute.value.query).toMatchObject({ stage: 'goal', tab: 'routing', routingSkill: 'skill:skill-a' })
+    w.unmount()
+  })
+
+  it('字段流向：角色/可见/属性一律中性软标（不再红蓝紫绿实心胶囊）', async () => {
+    routingsMock.mockResolvedValueOnce({
+      data: {
+        data: {
+          skillId: 'skill-a',
+          stage: 'goal',
+          agentId: 'goal-agent',
+          routings: [{ id: 'r1', agentId: 'skill:skill-a', fieldId: 'replyText', render: 'visible', handoff: [], internal: true, accumulate: false }],
+          fields: [{ fieldId: 'replyText', promptRole: 'public-reply', valueType: 'string', description: '对外回复' }],
+          promptRoleMeta: [{ id: 'public-reply', label: '对外回复' }],
+          core: { exists: true, fields: [], sync: null }
+        }
+      }
+    })
+    const w = mountDetail()
+    await settle()
+    await w.findAll('.mk-subtab')[1].trigger('click')
+    await nextTick()
+    const badges = w.find('.mk-table').findAll('tbody .mk-badge')
+    expect(badges.length).toBeGreaterThan(0)
+    expect(badges.every((b) => b.classes().includes('mk-badge--muted'))).toBe(true)
     w.unmount()
   })
 
@@ -967,7 +1072,7 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
     await settle()
     await w.findAll('.mk-subtab')[1].trigger('click')
     await nextTick()
-    await w.findAll('.mk-card__head .mk-btn--sm')[0].trigger('click')
+    await w.findAll('.sdp-src__meta .mk-link')[0].trigger('click')
     await nextTick()
 
     const ta = document.querySelector('.mk-modal textarea') as HTMLTextAreaElement

@@ -86,7 +86,7 @@ export const execLogsRowsInflight = new Map<string, Promise<any[]>>();
 
 /** 统计缓存键：覆盖一切影响统计的筛选参数（page/limit/sort 不影响统计，不入键） */
 export function execLogsStatsKey(query: Record<string, unknown>): string {
-  const keys = ['timeRange', 'startTime', 'endTime', 'status', 'sourceEntry', 'agentName', 'agentId', 'errorCategory', 'keyword', 'traceId', 'sessionId'];
+  const keys = ['timeRange', 'startTime', 'endTime', 'status', 'sourceEntry', 'agentName', 'agentId', 'errorCategory', 'keyword', 'traceId', 'sessionId', 'providerId', 'executionLayer'];
   return keys.map((k) => `${k}=${query[k] ?? ''}`).join('|');
 }
 
@@ -94,6 +94,9 @@ export function execLogsStatsKey(query: Record<string, unknown>): string {
 export function execLogsRowsKey(query: Record<string, unknown>): string {
   const keys = [
     'timeRange', 'startTime', 'endTime', 'status', 'sourceEntry', 'agentName', 'agentId', 'errorCategory', 'keyword', 'traceId', 'sessionId',
+    // 2026-12-05：按 providerId / executionLayer 取某 Skill 的网关行（补模型与 Token）——
+    // 不入键会让不同 Skill 命中同一份行缓存
+    'providerId', 'executionLayer',
     'page', 'limit', 'sort', 'order',
   ];
   return keys.map((k) => `${k}=${query[k] ?? ''}`).join('|');

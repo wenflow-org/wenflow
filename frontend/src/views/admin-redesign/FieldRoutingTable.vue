@@ -231,7 +231,12 @@ interface RoleMeta { id: string; label: string; hint: string }
 
 hljs.registerLanguage('yaml', yaml);
 
-const props = defineProps<{ stage: string }>();
+const props = defineProps<{
+  stage: string
+  /** 从 Skill 详情「查看全部 N 项」跳进来时带 ?skill=<id>：自动把搜索框预填成该 Skill，
+      读者落地即命中那批字段，不用再从 46 行里手动找（2026-12-05 走查）。 */
+  focusSkill?: string
+}>();
 /** 行点击 → 宿主打开字段追踪抽屉（2026-12-03：字段路由升为默认视图后，查字段只需 1 次点击） */
 const emit = defineEmits<{ (e: 'inspect', fieldId: string): void }>();
 
@@ -313,6 +318,10 @@ function matches(r: RoutingItem) {
   const meta = roleMetaOf(r.fieldId);
   const hay = [
     r.fieldId,
+    /* 产出方 Agent（如 skill:goal-conversation）：2026-12-05 Skill 详情「查看全部 N 项」
+       带 ?routingSkill=skill:<id> 跳进来，靠这一项把表收窄到该 Skill——
+       此前检索范围不含 agentId，按 Skill 搜必然 0 命中（实测「命中 0 / 75 行」）。 */
+    r.agentId,
     descOf(r.fieldId),
     meta?.label || '',
     meta?.hint || '',
@@ -521,8 +530,22 @@ async function openOrchestration() {
   }
 }
 
-onMounted(() => void loadStage());
-watch(() => props.stage, () => void loadStage());
+onMounted(() => {
+  applyFocusSkill()
+  void loadStage()
+});
+watch(() => props.stage, () => {
+  applyFocusSkill()
+  void loadStage()
+});
+watch(() => props.focusSkill, () => applyFocusSkill());
+
+/** 预填搜索框：focusSkill 用 agentId 前缀匹配（编排里 Skill 写作 `skill:<id>`，
+    而字段路由行按 agentId 分组），命中与否都由关键词搜兜底。 */
+function applyFocusSkill() {
+  const f = String(props.focusSkill || '').trim()
+  if (f) keyword.value = f
+}
 
 /** 编排文件弹窗的宿主在阶段页签行（Orchestrator），由它经 ref 调起 */
 defineExpose({ openOrchestration });

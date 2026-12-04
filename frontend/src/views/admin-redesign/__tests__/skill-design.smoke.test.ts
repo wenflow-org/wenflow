@@ -269,10 +269,12 @@ describe('Skill 详情页·设计能力平铺冒烟', () => {
     const protocolBlock = wrapper.find('.sdp-pw');
     expect(protocolBlock.text()).not.toContain('版本历史');
     expect(protocolBlock.text()).not.toContain('字段血缘');
-    // 2026-12-01 去编辑化：核心文件只读预览 + 复制路径；不再有编辑档 / 保存 / 发布
+    // 2026-12-01 去编辑化 + 2026-12-05 合并：源码卡（编译后 Prompt ↔ YAML 源码）承接
+    // 只读路径与复制，不再有编辑档 / 保存 / 发布
     expect(protocolBlock.text()).toContain('只读');
     expect(protocolBlock.text()).toContain('复制路径');
-    expect(protocolBlock.text()).toContain('核心文件');
+    expect(protocolBlock.text()).toContain('prompts/core/test-skill.yaml');
+    expect(protocolBlock.text()).toContain('源码');
     expect(protocolBlock.text()).not.toContain('保存并编译');
     expect(protocolBlock.text()).not.toContain('编译预览');
     expect(wrapper.findAll('.mk-seg__item').some((b) => b.text() === '编辑')).toBe(false);
@@ -304,7 +306,10 @@ describe('Skill 详情页·设计能力平铺冒烟', () => {
     expect(wrapper.findAll('.mk-seg__item').some((b) => b.text() === '契约编辑')).toBe(false);
     expect(wrapper.find('.sfr').exists()).toBe(false);
     expect(wrapper.find('.sdp-routing__lineage').exists()).toBe(false);
-    expect(wrapper.text()).toContain('字段流向');
+    /* 2026-12-05：0 行时整张「字段流向」卡不再渲染（原先是整张空卡占版面），
+       mock 里 routings=[] → 归因收成契约区末尾一句灰字。 */
+    expect(wrapper.find('.mk-table').exists()).toBe(false);
+    expect(wrapper.find('.sdp-pw__note').text()).toContain('服务层直接调用');
     wrapper.unmount();
   });
 
@@ -312,7 +317,7 @@ describe('Skill 详情页·设计能力平铺冒烟', () => {
     const { wrapper } = await mountPage();
     await tabButtons(wrapper).find((b) => b.text() === '指令与字段')!.trigger('click');
     await settle();
-    expect(wrapper.text()).toContain('核心文件');
+    expect(wrapper.text()).toContain('prompts/core/test-skill.yaml');
     expect(wrapper.text()).toContain('复制路径');
     expect(wrapper.text()).not.toContain('保存并编译');
     expect(wrapper.findAll('button').some((b) => b.text() === '发布')).toBe(false);
@@ -495,22 +500,21 @@ describe('SkillDetail 设计能力平铺：只读区块就地渲染', () => {
     // 底部「状态机与终止条件」投影卡已整体删除：同一页头尾各画一遍的第三处残留清零
     expect(wrapper.find('.sdp-proj').exists()).toBe(false);
     expect(wrapper.text()).not.toContain('状态机与终止条件');
-    // 输入契约只在页签顶部渲染一遍
-    expect(wrapper.findAll('h3').filter((h) => h.text() === '输入契约').length).toBe(1);
-    /* 2026-11-08 用户「删掉图 4 右边那堵 20 行纯英文变量墙」：查看态的「输出契约」卡整张删除，
-       逐字段中英对照改由同页签下方的「字段流向」表承载（带说明/角色/流向）。 */
-    expect(wrapper.findAll('h3').filter((h) => h.text() === '输出契约').length).toBe(0);
+    // 2026-12-05：输入/输出契约合进同一张「契约」卡（此前输出只能切 YAML 源码才看得到）
+    expect(wrapper.findAll('h3').filter((h) => h.text() === '契约').length).toBe(1);
+    expect(wrapper.findAll('.sdp-contract')).toHaveLength(2);
+    expect(wrapper.findAll('.sdp-contract__title').map((t) => t.text())).toEqual(['输入契约', '输出契约']);
     wrapper.unmount();
   });
 
   it('协议 tab：回合状态机/终止条件无声明即空态（不硬造状态）', async () => {
     const { wrapper } = await mountPage();
     await gotoTab(wrapper, '指令与字段');
-    /* 2026-11-06 整合：状态机 / 终止条件与运行时清单的阶段集合并成查看态的一张「流程」卡，
-       两边都没声明时只给一行空态——此前是两张整宽卡片各写一句空话，还互相指路到工程页签。 */
-    const flow = wrapper.findAll('.mk-card').find((c) => c.find('.mk-card__title').text() === '流程');
-    expect(flow, '协议查看态应有「流程」卡').toBeTruthy();
-    expect(flow!.text()).toContain('core YAML 与运行时清单都没有声明阶段或终止条件。');
+    /* 2026-12-05：流程从独立卡降为契约卡内的一段（本来也是契约的一部分），
+       两边都没声明时只给一行空态。 */
+    const flow = wrapper.find('.sdp-flow');
+    expect(flow, '契约区应有「流程」段').toBeTruthy();
+    expect(flow.text()).toContain('未声明阶段或终止条件（单轮调用）。');
     expect(wrapper.find('.sdp-flowrow').exists()).toBe(false);
     wrapper.unmount();
   });
@@ -535,10 +539,10 @@ describe('SkillDetail 设计能力平铺：只读区块就地渲染', () => {
     }));
     const { wrapper } = await mountPage();
     await gotoTab(wrapper, '指令与字段');
-    // core 声明的状态机与终止条件进「流程」卡的两行小签
-    const flow = wrapper.findAll('.mk-card').find((c) => c.find('.mk-card__title').text() === '流程');
-    expect(flow, '协议查看态应有「流程」卡').toBeTruthy();
-    const rows = flow!.findAll('.sdp-flowrow')
+    // core 声明的状态机与终止条件进契约区「流程」段的两行小签
+    const flow = wrapper.find('.sdp-flow');
+    expect(flow, '契约区应有「流程」段').toBeTruthy();
+    const rows = flow.findAll('.sdp-flowrow')
     expect(rows[0].findAll('.mk-badge').map((b) => b.text())).toEqual(['idle', 'asking', 'wrapping']);
     expect(rows[1].findAll('.mk-badge').map((b) => b.text())).toEqual(['达成目标', '轮次超限']);
     wrapper.unmount();

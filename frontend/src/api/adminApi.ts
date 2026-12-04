@@ -550,6 +550,11 @@ export const adminAgentsApi = {
     /** 服务端排序：白名单列（agent_call_logs 自身列）；默认 calledAt desc */
     sort?: 'calledAt' | 'durationMs';
     order?: 'asc' | 'desc';
+    /** 按上游 providerId 精确过滤（如 skill:<id>）：网关行 agentId 恒为 api-gateway，
+        取某 Skill 的模型名 / Token 只能走这条通道（2026-12-05 Skill 详情「最近调用」） */
+    providerId?: string;
+    /** 按执行层过滤（api-gateway / skill / agent） */
+    executionLayer?: string;
   }) => {
     return adminAxios.get('/admin/agents/logs', { params });
   },

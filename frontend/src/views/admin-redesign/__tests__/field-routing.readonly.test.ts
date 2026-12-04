@@ -43,6 +43,17 @@ describe('字段路由 / 编排弹窗收口', () => {
     expect(src).toContain('height: min(90vh, 960px)')
   })
 
+  /* 2026-12-05：Skill 详情「在字段流转中查看全部 N 项 →」带 ?routingSkill=skill:<id> 跳进来，
+     落地要真的收窄到该 Skill。检索范围此前不含 agentId，按 Skill 搜必然 0 命中。 */
+  it('字段路由表：按产出 Agent（skill:<id>）可收窄，且接受 ?routingSkill= 预填', () => {
+    const src = read('FieldRoutingTable.vue')
+    expect(src).toContain('focusSkill')
+    expect(src).toContain('function applyFocusSkill()')
+    // 命中判据覆盖 agentId
+    const matchesBlock = src.slice(src.indexOf('function matches('), src.indexOf('function filteredOf('))
+    expect(matchesBlock).toContain('r.agentId')
+  })
+
   it('字段详情抽屉：只读检视 + 复制字段定位（不再有行级编辑表单）', () => {
     const src = read('DataFlowGraph.vue')
     expect(src).toContain('复制字段定位（供 AI 修改）')

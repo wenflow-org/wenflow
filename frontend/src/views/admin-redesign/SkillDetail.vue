@@ -43,6 +43,7 @@
             :prompt-state="promptStateText"
             :prompt-error="promptError"
             :runtime-contract="overviewItem?.runtimeContract ?? null"
+            :routing-note="routingZeroNote"
             @reload="load(true)"
             @open-prompt="openPromptModal"
           />
@@ -208,9 +209,11 @@
 
         <!-- ========== 字段路由（只读流向视图）
              2026-12-01 用户「系统内只读检视、契约变更交给 AI」：撤掉页签内的「契约编辑」视图
-             （11 列编辑表 / 图例 / 加字段 / 字段流转页跳转），只保留这张逐字段流向表。 ========== -->
+             （11 列编辑表 / 图例 / 加字段 / 字段流转页跳转），只保留这张逐字段流向表。
+             2026-12-05 用户「同屏三张同样的表、46 行还带彩标墙」：
+             0 行时整张卡不出（只在契约卡角落说一句），有行时默认 8 行 + 跳专页。 ========== -->
         <div v-if="designTabShown('protocol')" v-show="tab === 'protocol'" class="skd-bloc">
-          <section class="mk-card">
+          <section v-if="routingRows.length || routingsLoading || routingsFailed" class="mk-card">
             <div class="mk-card__head">
               <h3 class="mk-card__title">字段流向</h3>
               <div class="mk-card__head-right">
@@ -221,6 +224,13 @@
                   title="本表所有字段的渲染位都是隐藏，故省略「渲染」列（不是列丢了）：仅内部流转，不对外展示"
                 >渲染全部隐藏（列已省略）</span>
                 <span class="mk-card__meta">{{ routingRowsStateText }}</span>
+                <button
+                  v-if="routingRows.length"
+                  type="button"
+                  class="mk-link"
+                  :title="`打开「字段流转」页按本 Skill 过滤，看它在整条链路上的前后去向`"
+                  @click="openFieldFlowForSkill"
+                >在「字段流转」中查看全部 {{ routingRows.length }} 项 →</button>
               </div>
             </div>
             <!-- 角色筛选（2026-11-08 用户「把 [全部 48][必填 4][方案产出 5]… 做成表格顶部的点击筛选」）：
@@ -235,7 +245,7 @@
                   class="mk-pill"
                   :class="{ 'mk-pill--active': routingRoleFilter === '' }"
                   :aria-pressed="routingRoleFilter === ''"
-                  @click="routingRoleFilter = ''"
+                  @click="selectRoutingRole('')"
                 >全部<span class="mk-pill__count">{{ routingRows.length }}</span></button>
                 <button
                   v-for="c in routingRoleChips"
@@ -244,7 +254,7 @@
                   class="mk-pill"
                   :class="{ 'mk-pill--active': routingRoleFilter === c.id }"
                   :aria-pressed="routingRoleFilter === c.id"
-                  @click="routingRoleFilter = c.id"
+                  @click="selectRoutingRole(c.id)"
                 >{{ c.label }}<span class="mk-pill__count">{{ c.count }}</span></button>
               </div>
             </div>
@@ -262,24 +272,27 @@
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="r in routingRowsFiltered" :key="`${r.agentId}:${r.fieldId}`">
+                  <tr v-for="r in routingRowsVisible" :key="`${r.agentId}:${r.fieldId}`">
                     <td class="mono">{{ r.fieldId }}</td>
-                    <td><span v-if="r.roleLabel" class="mk-badge" :class="r.roleCls">{{ r.roleLabel }}</span><span v-else class="mk-na">—</span></td>
+                    <!-- 2026-12-05：角色/可见/属性退成中性软标——这批行是扫读表，
+                         红/蓝/紫/绿四色实心胶囊把整页拉回「彩标墙」，颜色不再承担区分职责
+                         （角色名已经在字面上说清）。 -->
+                    <td><span v-if="r.roleLabel" class="mk-badge mk-badge--muted">{{ r.roleLabel }}</span><span v-else class="mk-na">—</span></td>
                     <td class="skd-td-wrap">
                       <template v-if="r.desc">{{ r.desc }}</template>
                       <span v-else class="mk-na">—</span>
                     </td>
                     <td v-if="hasHandoffCol" class="mono">{{ r.handoffText }}</td>
-                    <td v-if="!renderAllHidden"><span class="mk-badge" :class="r.render === 'visible' ? 'mk-badge--render-visible' : 'mk-badge--render-hidden'">{{ r.render === 'visible' ? '可见' : '隐藏' }}</span></td>
+                    <td v-if="!renderAllHidden"><span class="mk-badge mk-badge--muted">{{ r.render === 'visible' ? '可见' : '隐藏' }}</span></td>
                     <td v-if="hasAttrCol">
-                      <span v-if="r.internal" class="mk-badge mk-badge--flow-internal">内部</span>
+                      <span v-if="r.internal" class="mk-badge mk-badge--muted">内部</span>
                       <!-- 2026-11-02 评审：同一个属性在契约编辑页写「累积」、这里写「累计」，
                            一个词两种写法。统一成「累积」（字段路由图例 / 编排图 / 加字段向导同词） -->
-                      <span v-if="r.accumulate" class="mk-badge mk-badge--flow-accumulate">累积</span>
+                      <span v-if="r.accumulate" class="mk-badge mk-badge--muted">累积</span>
                       <span v-if="!r.internal && !r.accumulate" class="mk-na">—</span>
                     </td>
                     <td v-if="hasMaskedCol">
-                      <span class="mk-badge" :class="r.masked ? 'mk-badge--warn' : 'mk-badge--muted'">{{ r.masked ? '已脱敏' : '明文' }}</span>
+                      <span class="mk-badge mk-badge--muted">{{ r.masked ? '已脱敏' : '明文' }}</span>
                     </td>
                   </tr>
                 </tbody>
@@ -291,10 +304,15 @@
                   <span class="mk-alert__msg">字段路由加载失败。</span>
                   <button type="button" class="mk-alert__btn" @click="load(true)">重试</button>
                 </div>
-                <p v-else class="mk-empty--line" title="编排产出行来自 prompts/orchestration/<stage>.yaml 中 agentId=skill:<id> 的 routings。服务层直接调用的 Skill 没有这一段">
-                  {{ routingEmptyText }}
-                </p>
+                <p v-else class="mk-empty--line">{{ routingEmptyText }}</p>
               </div>
+            </div>
+            <!-- 默认只铺 8 行：goal-conversation 这类 46 行的表一屏放不下，
+                 把后面的内容顶出视野；要读全量时展开，或跳专页按 Skill 过滤看。 -->
+            <div v-if="routingRowsFiltered.length > ROUTING_PREVIEW_N" class="skd-pad">
+              <button type="button" class="mk-btn mk-btn--sm" @click="routingExpanded = !routingExpanded">
+                {{ routingExpanded ? '收起' : `展开其余 ${routingRowsFiltered.length - ROUTING_PREVIEW_N} 行` }}
+              </button>
             </div>
           </section>
         </div>
@@ -895,6 +913,18 @@ const routingRoleChips = computed(() => {
 const routingRowsFiltered = computed(() =>
   routingRoleFilter.value ? routingRows.value.filter((r) => r.roleId === routingRoleFilter.value) : routingRows.value
 )
+/** 默认只铺 8 行（goal-conversation 46 行一屏放不下，把后面内容顶出视野）：
+    展开或跳「字段流转」专页看全量。切换角色筛选时回到收拢态——
+    筛选后的行数通常已少于 8，留着「展开其余 N 行」会指向不存在的行。 */
+const ROUTING_PREVIEW_N = 8
+const routingExpanded = ref(false)
+function selectRoutingRole(roleId: string) {
+  routingRoleFilter.value = roleId
+  routingExpanded.value = false
+}
+const routingRowsVisible = computed(() =>
+  routingExpanded.value ? routingRowsFiltered.value : routingRowsFiltered.value.slice(0, ROUTING_PREVIEW_N)
+)
 /** 原型字段路由 5 列（字段/来源/目标/转换规则/脱敏）vs 本表 6 列（来源+目标并在「流向」、脱敏变属性 badges）：
    仅当后端真的下发了 masked 布尔才补出「脱敏」列，否则保持现状并省略（无数据不硬造）。 */
 const hasMaskedCol = computed(() => routingRows.value.some((r) => typeof r.masked === 'boolean'))
@@ -933,6 +963,36 @@ const routingEmptyText = computed(() => {
   }
   return '该 Skill 未登记编排产出行：可能由服务层直接调用，或尚未接入编排。'
 })
+/** 0 行时整张「字段流向」卡不出（2026-12-05 用户「留一张空卡片解释它不在主干流转，占一整块版面」）：
+    这句归因收进契约卡角落，读一次就够。 */
+const routingHasRows = computed(() => routingRows.value.length > 0)
+const routingZeroNote = computed(() =>
+  !routingsLoading.value && !routingsFailed.value && !routingHasRows.value ? routingEmptyText.value : ''
+)
+/** 跳「字段流转」页并自动按本 Skill 过滤（2026-12-05 用户「右上角放查看全部 N 项 → 跳去专页」）。
+    带 stage 落该阶段、tab=routing 落到字段路由视图、routingSkill 让专页搜框预填本 Skill id。
+
+    只 push，不自己关二级页（2026-12-05 实测）：
+    - closeSubPage() 会触发宿主 subPage→URL 回写，用 replace({query}) 落在**当时**的
+      /admin/skills 上，把这次 push 盖掉 —— 结果是停在 Skill 目录；
+    - 本文件的 subPage 守卫（flush:'sync'）也会在关闭瞬间把 subPage 复原成 prev 来阻止卸载。
+    路由真正换页后，AdminConsole 侧「route 驱动」的分支会自行清掉 subPage，
+    详情随卸载一起消失——这条通道本来就存在（侧栏切场景走的就是它）。 */
+function openFieldFlowForSkill() {
+  const stage = String(routings.value?.stage || '')
+  const query: Record<string, string> = {}
+  if (stage) {
+    query.stage = stage
+    query.tab = 'routing'
+  }
+  /* 取值带 skill: 前缀：字段路由行按 agentId 分组，编排里写作 `skill:<id>`——
+     只传裸 id 会命中 0 行（2026-12-05 实测「命中 0 / 75 行」）。
+     参数名避开 ?skill=：那是仓里既有的「旧 Skill 深链」参数，AdminConsole 会把它翻译成
+     ?view=skill&id= 二级页，复用会让跳转绕回详情页。 */
+  query.routingSkill = `skill:${skillId.value}`
+  allowLeave = true
+  void router.push({ path: '/admin/orchestrator', query })
+}
 
 /* ===== 工程 overview 条目（版本与信息页签的 EngineeringTab 需要 file/db/drift/runtimeContract） ===== */
 
@@ -1069,8 +1129,20 @@ async function loadRecentServer() {
       res = await adminAgentsApi.getLogs({ agentId: `skill:${id}`, timeRange: 'week', limit: 5, page: 1 })
       items = itemsOf(res)
     }
+    /* 网关行补齐（2026-12-05 走查「会话 / 模型 / Token 三列整排是 —」）：
+       模型名与 prompt/completion tokens 只落在网关行，而网关行的 agentId 恒为
+       'api-gateway'——按 Skill 查日志时它们根本不在返回集里，前端无从配对，
+       于是一行有模型配置、表里却全是「—」。这里按 providerId（=skill:<id>）把同一窗口的
+       网关行一并取回，交给 mapLogsToSpans 按 traceId + 时间窗配对；配不上也不影响主列表
+       （网关行作为独立行照常展示）。 */
+    const gwItems = await adminAgentsApi
+      .getLogs({ providerId: `skill:${id}`, executionLayer: 'api-gateway', timeRange: 'week', limit: 10, page: 1 })
+      .then(itemsOf)
+      .catch(() => [] as RawLog[])
     if (id !== skillId.value) return
-    recentServer.value = mapLogsToSpans(items)
+    // 按 id 去重：同一行可能同时出现在两次查询里（agentId 查询若已带出网关行）
+    const seen = new Set(items.map((x) => String(x.id)))
+    recentServer.value = mapLogsToSpans([...items, ...gwItems.filter((g) => !seen.has(String(g.id)))])
   } catch {
     if (id === skillId.value) {
       recentServer.value = null

@@ -316,7 +316,7 @@
       <div class="mk-card__head">
         <h3 class="mk-card__title">字段路由</h3>
       </div>
-      <FieldRoutingTable ref="routingRef" :stage="active" @changed="onRoutingChanged" @inspect="inspectField" />
+      <FieldRoutingTable ref="routingRef" :stage="active" :focus-skill="focusSkill" @changed="onRoutingChanged" @inspect="inspectField" />
     </section>
     </div><!-- /orch-stage-view -->
 
@@ -471,6 +471,11 @@ function onStageChange(s: string) {
 const route = useRoute()
 const router = useRouter()
 
+/** 从 Skill 详情「在字段流转中查看全部 N 项 →」带进来的 ?routingSkill=<id>：
+    落到该阶段的字段路由视图，并让表格自动搜这个 Skill（2026-12-05 走查）。
+    不用 ?skill=——那是既有的「旧 Skill 深链」参数，AdminConsole 会把它翻译回详情页。 */
+const focusSkill = computed(() => (typeof route.query.routingSkill === 'string' ? route.query.routingSkill.trim() : ''))
+
 /** ?stage=&tab= 直达（Skill 设计页字段路由 tab → 编排图页跳转闭环；旧 /admin/topology 重定向落位阶段视图）。
     审核 #118：无法识别的 ?tab= 值此前静默回落总览且不回写 URL——URL 声称的面板 ≠ 渲染的面板
     （如 ?tab=flow 实际渲染总览），量测/分享链接都会对不上；现与 ?stage= 的校正同纪律：
@@ -486,6 +491,8 @@ function applyStageQuery() {
   const knownTab = qTab === '' || qTab === 'routing' || qTab === 'journey' || qTab === 'topology' || qTab === 'field-routings'
   if (qTab === 'routing' || qTab === 'field-routings') pane.value = 'routing'
   else if (qTab === 'journey' || qTab === 'topology') pane.value = 'journey'
+  // 只带 ?skill=（Skill 详情跳来查该 Skill 的字段）：一律落字段路由，那是能按 Skill 收窄的视图
+  else if (focusSkill.value) pane.value = 'routing'
   // 只带 ?stage= 的深链：落该阶段的默认视图（单步阶段 = 字段路由，多步 = 旅程）
   else if (qStage) pane.value = defaultSubPane(active.value)
   else pane.value = 'overview'
@@ -609,11 +616,15 @@ watch([active, pane], ([s, p]) => {
     const q: Record<string, string> = { ...(route.query as Record<string, string>) }
     delete q.stage
     delete q.tab
+    // 总览没有「按 Skill 收窄」这回事，跳进来的 skill 提示一并清掉
+    delete q.routingSkill
     void router.replace({ query: q })
     return
   }
   if (s === curStage && curTab === p) return
   const q: Record<string, string> = { ...(route.query as Record<string, string>), stage: s, tab: p }
+  // 只带进字段路由视图：切到别处后这个预填提示已经没有落点了（否则再点回路由会突然被塞一个关键词）
+  if (p !== 'routing') delete q.routingSkill
   void router.replace({ query: q })
 })
 applyStageQuery()
