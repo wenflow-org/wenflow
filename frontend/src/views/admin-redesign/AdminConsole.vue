@@ -136,6 +136,21 @@ const VirtualLearners = asyncPage(() => import('./VirtualLearners.vue'));
 const VirtualLearnerCards = asyncPage(() => import('./VirtualLearnerCards.vue'));
 const Skills = asyncPage(() => import('./Skills.vue'));
 const Orchestrator = asyncPage(() => import('./Orchestrator.vue'));
+/**
+ * 字段流转首访冷加载优化（2026-12-04 走查）：该页按需 chunk 较大，开发态首编译
+ * 叠加首轮取数可到 9–10 秒。管理台首屏数据落定后空闲预取 chunk，侧栏首次点击
+ * 不再等编译/下载；页面数据仍由 Orchestrator 自己拉，不缓存业务读数。
+ */
+function prefetchOrchestrator() {
+  void import('./Orchestrator.vue')
+}
+function scheduleOrchestratorPrefetch() {
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(prefetchOrchestrator, { timeout: 3000 })
+  } else {
+    window.setTimeout(prefetchOrchestrator, 1500)
+  }
+}
 const ExecLogs = asyncPage(() => import('./ExecLogs.vue'));
 // 2026-09-29 拆回独立页：成本分析从执行日志宿主释放
 const TokenCost = asyncPage(() => import('./TokenCost.vue'));
@@ -741,7 +756,8 @@ onMounted(() => {
   // 避免 intent → scene 反向覆盖深链（QA ISSUE-001）。随后开门闩允许正常跨页跳转。
   intent.scene = scene.value
   bootstrapped = true
-  void boot();
+  // 首屏数据落定后再空闲预取字段流转 chunk，避免与 boot 取数抢首屏带宽/主线程。
+  void boot().finally(scheduleOrchestratorPrefetch);
 });
 </script>
 
