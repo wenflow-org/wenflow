@@ -119,7 +119,7 @@
         <MkKpi
           label="已定价调用"
           :value="loadFailed && !summary ? '—' : summary ? `${costPricedCalls.toLocaleString()} 次` : '—'"
-          :value-note="pricedShareNote"
+          :value-note="unpricedCallsNote"
           :tone="loadFailed && !summary ? 'muted' : ''"
           :title="pricedCallsHint"
         />
@@ -837,10 +837,12 @@ const cacheSavedNote = computed(() => {
   const saved = summary.value?.totals.cacheSavedUsd
   return saved != null && saved > 0 ? `缓存省 ≈ $${fmtCostUsd(saved)}` : ''
 })
-/** 已定价调用副行：占窗口全部调用的比例（分母是含 skill 层的全量调用） */
-const pricedShareNote = computed(() => {
-  if (!summary.value || !totalCalls.value) return ''
-  return `占全部调用 ${formatPct((costPricedCalls.value / totalCalls.value) * 100)}`
+/** 已定价调用副行：直接给「未定价多少次」而不是「占比多少」。
+    占比（46.8%）分母含 skill 层不带 Token 的行，天然偏低，读者会当成质量指标；
+    而「还有 1,230 次没单价」是能当场行动的缺口——补完单价这些调用才开始计钱。 */
+const unpricedCallsNote = computed(() => {
+  if (!summary.value) return ''
+  return costMissingCalls.value > 0 ? `未定价 ${costMissingCalls.value.toLocaleString()} 次` : '全部已定价'
 })
 /** 总 Token 副行：缓存命中率 = 命中 token ÷ 输入 token */
 const cacheHitNote = computed(() => {

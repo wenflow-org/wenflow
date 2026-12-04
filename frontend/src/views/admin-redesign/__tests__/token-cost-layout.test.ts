@@ -543,12 +543,14 @@ describe('成本页 · 三层栅格与单行表格（2026-12-04）', () => {
     expect(src.slice(headStart, headEnd + 6)).toContain('tc-rank-search')
   })
 
-  it('KPI 四卡各带一行副指标（缓存省 / 占比 / 缓存命中 / 失败率）', () => {
+  it('KPI 四卡各带一行副指标（缓存省 / 未定价缺口 / 缓存命中 / 失败率）', () => {
     const src = read('TokenCost.vue')
-    for (const note of ['cacheSavedNote', 'pricedShareNote', 'cacheHitNote', 'failedPctNote']) {
+    for (const note of ['cacheSavedNote', 'unpricedCallsNote', 'cacheHitNote', 'failedPctNote']) {
       expect(src).toContain(`:value-note="${note}"`)
     }
     expect(src).toContain('缓存省 ≈ $')
     expect(src).toContain('缓存命中 ${formatPct')
+    // 已定价调用卡给的是「还差多少次没单价」（可行动），不是看着像质量指标的占比
+    expect(src).toContain('未定价 ${costMissingCalls.value.toLocaleString()} 次')
   })
 })
