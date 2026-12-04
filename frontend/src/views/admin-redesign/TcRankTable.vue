@@ -10,8 +10,8 @@
            「按模型、Skill 与时间维度追踪模型调用成本」承诺不符。2026-11-09 走查：币种与 ≈
            上提到表头，单元格只放纯数字（formatUsd 固定 4 位小数、tabular-nums 对齐）。 -->
       <span class="tc-c tc-c--cost" role="columnheader">预估成本 (USD)</span>
-      <!-- 排行表占比 = Token 占比（成本另有独立列），与导出 CSV 的 Token占比% 对齐 -->
-      <span class="tc-c tc-c--share" role="columnheader">Token 占比</span>
+      <!-- 占比口径由整页切换（2026-12-05）：同名同序才能横向比，不在这张表里各定一套 -->
+      <span class="tc-c tc-c--share" role="columnheader">{{ shareLabel }}</span>
     </div>
 
     <div
@@ -44,17 +44,34 @@
           <span class="tc-c__main">
             <!-- 模型名是机器串（deepseek-v4-flash / gpt-4o）：全站等宽口径，与 Skill 明细表一致 -->
             <strong class="mono-id" :title="r.display || r.key">{{ r.display || r.key }}</strong>
-            <em v-if="r.key && r.display && r.key !== r.display" class="tc-c__sub" :title="r.key">{{ r.key }}</em>
+            <!-- 单价（2026-12-05 走查）：看不到「按哪个价算的」时，成本列是无从核对的数字；
+                 未定价显式写「未定价」并可一键跳配置，而不是静默出 0。 -->
+            <em
+              class="tc-c__sub tc-c__price"
+              :class="{ 'tc-c__price--missing': !r.pricing }"
+              :title="pricingTitle(r)"
+              role="button"
+              tabindex="0"
+              @click="emit('config-pricing')"
+              @keydown.enter.prevent="emit('config-pricing')"
+              @keydown.space.prevent="emit('config-pricing')"
+            >{{ pricingText(r) }}</em>
           </span>
         </template>
       </div>
 
       <span class="tc-c tc-c--num tc-num" role="cell">{{ r.calls.toLocaleString() }}</span>
 
-      <!-- Token 用量：主值 + 输入·输出拆分 -->
+      <!-- Token 用量：主值 + 输入·输出拆分；命中缓存时把「含缓存 X」也写进副行，
+           否则拿配置单价（输入全价）手算必然对不上账（2026-12-05 走查）。 -->
       <div class="tc-c tc-c--tok" role="cell">
         <strong class="tc-num">{{ fmtTokens(r.tokens) }}</strong>
-        <em class="tc-c__sub">输入 {{ fmtTokens(r.promptTokens) }}<template v-if="(r.completionTokens ?? 0) > 0"> · 输出 {{ fmtTokens(r.completionTokens) }}</template></em>
+        <em class="tc-c__sub">
+          输入 {{ fmtTokens(r.promptTokens) }}<template v-if="(r.completionTokens ?? 0) > 0"> · 输出 {{ fmtTokens(r.completionTokens) }}</template>
+        </em>
+        <em v-if="(r.cachedPromptTokens ?? 0) > 0" class="tc-c__sub tc-c__sub--cached" :title="cachedTitle(r)">
+          含缓存 {{ fmtTokens(r.cachedPromptTokens) }}
+        </em>
       </div>
 
       <!-- 成本（审核 #112）：照抄 SkillCostRow 取值口径——已定价 ≈$x，其余一律暗灰 — 占位。
@@ -63,10 +80,11 @@
            原因收进行 title（costTitle）与页顶「调用成本」卡 hint。 -->
       <span class="tc-c tc-c--cost tc-cost" :class="{ 'tc-cost--none': !hasCost(r) }" role="cell" :title="costTitle(r)">{{ costText(r) }}</span>
 
-      <!-- 占比：迷你进度条（mk-minibar 原语，替代页内自搓渐变条）+ 百分比 -->
+      <!-- 占比：迷你进度条（mk-minibar 原语，替代页内自搓渐变条）+ 百分比。
+           口径（成本 / Token）由整页切换传入，两张排行表与上方 Skill 明细同序。 -->
       <div class="tc-c tc-c--share" role="cell">
-        <span class="mk-minibar tc-share__bar"><span class="mk-minibar__fill" :style="{ width: shareW(r.tokens) }"></span></span>
-        <span class="tc-share__num">{{ sharePct(r.tokens) }}</span>
+        <span class="mk-minibar tc-share__bar"><span class="mk-minibar__fill" :style="{ width: shareWOf(r) }"></span></span>
+        <span class="tc-share__num">{{ sharePctOf(r) }}</span>
       </div>
     </div>
   </div>
@@ -91,6 +109,14 @@ export interface RankRow {
   pricingKnown?: boolean
   pricedCalls?: number
   callsMissingPricing?: number
+  /* 缓存命中与三段金额（2026-12-05 走查）：只捏总额时，拿配置单价手算必然对不上账——
+     差额正是缓存命中按折扣价折掉的部分。这三项让页面能给出明算式。 */
+  cachedPromptTokens?: number
+  uncachedInputUsd?: number | null
+  cachedInputUsd?: number | null
+  outputUsd?: number | null
+  /** 当前生效单价（USD / 1M tokens）；null = 未定价 */
+  pricing?: { inputPer1M?: number; cachedInputPer1M?: number; outputPer1M?: number } | null
 }
 </script>
 
@@ -106,27 +132,63 @@ const props = withDefaults(
         本组件不再提供 skill 档——审核 #132 删除无消费者的死分支） */
     variant: 'user' | 'model'
     totalTokens: number
+    /** 占比口径（整页统一切换，2026-12-05）：'cost' = 按成本占比，'tokens' = 按 Token 占比。
+        此前本表固定 Token 占比，而上方 Skill 明细按成本占比——同一页两张表排序/条长不同序，
+        读成「排名靠前 = 花得多」（实测 Token 占 34.7% 的行成本只占 9.3%）。 */
+    shareBy?: 'cost' | 'tokens'
+    /** 成本分母（shareBy='cost' 时用；由宿主按当前窗口已定价金额合计传入） */
+    totalUsd?: number
   }>(),
-  { totalTokens: 0 }
+  { totalTokens: 0, shareBy: 'tokens', totalUsd: 0 }
 )
 
 const nameLabel = computed(() => (props.variant === 'user' ? '用户' : '模型'))
+const shareLabel = computed(() => (props.shareBy === 'cost' ? '成本占比' : 'Token 占比'))
+
+const emit = defineEmits<{ (e: 'config-pricing'): void }>()
+
+/** 单价摘要（模型行列副行）：只列实际配置了的那几档，未配置显式写「未定价」 */
+function pricingText(r: RankRow): string {
+  if (props.variant !== 'model') return ''
+  const p = r.pricing
+  if (!p) return '未定价 · 去配置'
+  const parts: string[] = []
+  if (p.inputPer1M != null) parts.push(`输入 ${p.inputPer1M}`)
+  if (p.cachedInputPer1M != null) parts.push(`缓存 ${p.cachedInputPer1M}`)
+  if (p.outputPer1M != null) parts.push(`输出 ${p.outputPer1M}`)
+  return parts.length ? `单价 ${parts.join(' / ')}` : '未定价 · 去配置'
+}
+function pricingTitle(r: RankRow): string {
+  if (props.variant !== 'model') return ''
+  const p = r.pricing
+  if (!p) {
+    return '该模型未配置单价，成本列不计入金额。点击去「系统设置 → 模型与接入」补单价'
+  }
+  return `当前生效单价（USD / 1M tokens）：输入 ${p.inputPer1M ?? '—'} / 缓存命中 ${p.cachedInputPer1M ?? '同输入价'} / 输出 ${p.outputPer1M ?? '—'}。点击去修改（改完立即影响本页全部历史窗口的金额：成本是查询时按当前单价实时换算的）`
+}
 
 function shortId(id: string): string {
   if (!id) return '—'
   return id.length > 18 ? `${id.slice(0, 12)}…${id.slice(-4)}` : id
 }
 
-function shareW(tokens: number): string {
-  const p = sharePctNum(tokens)
+/** 单行在当前口径下的占比数值 */
+function sharePctNum(r: RankRow): number {
+  if (props.shareBy === 'cost') {
+    if (!props.totalUsd || typeof r.usd !== 'number') return 0
+    return (r.usd / props.totalUsd) * 100
+  }
+  if (!props.totalTokens || r.tokens <= 0) return 0
+  return (r.tokens / props.totalTokens) * 100
+}
+function shareWOf(r: RankRow): string {
+  const p = sharePctNum(r)
   return `${Math.max(p > 0 ? 3 : 0, p)}%`
 }
-function sharePct(tokens: number): string {
-  return formatPct(sharePctNum(tokens))
-}
-function sharePctNum(tokens: number): number {
-  if (!props.totalTokens || tokens <= 0) return 0
-  return (tokens / props.totalTokens) * 100
+function sharePctOf(r: RankRow): string {
+  // 按成本口径下未定价行没有金额：写 — 而不是 0%，避免读成「花了 0 元」
+  if (props.shareBy === 'cost' && typeof r.usd !== 'number') return '—'
+  return formatPct(sharePctNum(r))
 }
 
 /* 成本取值口径（审核 #112）：只有已定价金额才显金额，其余暗灰 — 占位。
@@ -140,6 +202,15 @@ function hasCost(r: RankRow): boolean {
 }
 function costText(r: RankRow): string {
   return hasCost(r) ? formatUsd(r.usd as number) : '—'
+}
+/** 缓存命中的折算说明（悬停）：页面上只有「含缓存 X」，为什么便宜要能一眼看懂 */
+function cachedTitle(r: RankRow): string {
+  const cached = r.cachedPromptTokens ?? 0
+  if (!cached) return ''
+  const p = r.pricing
+  const hit = p?.cachedInputPer1M != null ? `$${p.cachedInputPer1M}` : '同输入价'
+  const full = p?.inputPer1M != null ? `$${p.inputPer1M}` : '—'
+  return `命中缓存的 ${fmtTokens(cached)} 输入按缓存单价 ${hit} / 1M 计（未命中为 ${full} / 1M），所以实际金额低于拿输入全价手算`
 }
 /** 成本口径全称（行 title / 读屏用）：占位符本身不带原因，原因必须另有出口 */
 function costDesc(r: RankRow): string {
@@ -243,11 +314,21 @@ function rowTitle(r: RankRow): string {
   gap: 1px;
   justify-items: end;
 }
+/* 「含缓存 X」比输入/输出再淡一档：它是解释性读数，不是要被比较的主值 */
+.tc-c__sub--cached { color: var(--mk-faint); cursor: help; }
+/* 单价副行（模型榜）：可点去配置，样式保持副行体量，不做成按钮——它是注解，不是主操作 */
+.tc-c__price {
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+.tc-c__price:hover { color: var(--mk-muted); }
+.tc-c__price--missing { color: var(--mk-amber); }
+.tc-c__price:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; border-radius: var(--mk-radius-xs); }
 .tc-c--share {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 44px;
-  align-items: center;
-  gap: 8px;
+  align-items: center;  gap: 8px;
   /* 与左侧金额列的分隔 = 列间距 10 + 14 = 24px（2026-10-14 用户实测：金额文字右缘
      与占比条左缘只隔 10px，读成「贴在一起」） */
   padding-left: 14px;

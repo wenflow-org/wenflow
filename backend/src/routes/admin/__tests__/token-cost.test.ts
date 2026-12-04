@@ -441,4 +441,48 @@ describe('GET /token-cost · 成本字段与 pricingStatus', () => {
     expect(item.promptTokens).toBe(800); // floor(800*0.8)=640 + floor(200*0.8)=160
     expect(item.completionTokens).toBe(200); // (800-640) + (200-160)
   });
+
+  /* 2026-12-05 走查：页面「模型用量排行」只显「输入 21.7M · 输出 2.0M」，
+     拿配置单价（输入 0.3 / 输出 1.2）手算必然对不上账——差额是缓存命中按 0.006 折掉的部分。
+     路由必须把「命中多少 token」「三段金额」「当前生效单价」原样带出，页面才能给明算式。 */
+  it('by-model 条目：带 cachedPromptTokens / 三段金额 / 当前生效单价', async () => {
+    mockWindow();
+    mockAggregateTokenGroups.mockResolvedValue([
+      // 定价模型（deepseek-v4.1-flash：输入 0.3 / 缓存 0.006 / 输出 1.2 USD per 1M）
+      group('teaching-turn', 'u1', 'deepseek-v4.1-flash', { tokens: 1000, promptTokens: 800, completionTokens: 200 }),
+    ]);
+    mockAggregateCached.mockResolvedValue([{ userId: 'u1', model: 'deepseek-v4.1-flash', cachedTokens: 400 }]);
+
+    const handler = getRouteHandler('/by-model', 'get');
+    const res = createResponse();
+    await handler(createRequest({ days: '7' }), res);
+
+    const item = res.json.mock.calls[0][0].data.items[0];
+    // 400 命中缓存全部计入该行（唯一 group，占比 100%）
+    expect(item.cachedPromptTokens).toBe(400);
+    // 三段金额：未命中 400×0.3/1M + 命中 400×0.006/1M + 输出 200×1.2/1M
+    expect(item.uncachedInputUsd).toBeCloseTo(0.00012, 12);
+    expect(item.cachedInputUsd).toBeCloseTo(0.0000024, 12);
+    expect(item.outputUsd).toBeCloseTo(0.00024, 12);
+    // 三段之和 = 该行总额（页面明算式要与成本列对得上）
+    expect(item.usd).toBeCloseTo(0.0003624, 12);
+    // 行内 tooltip 的单价来源：与配置一致
+    expect(item.pricing).toEqual({ inputPer1M: 0.3, cachedInputPer1M: 0.006, outputPer1M: 1.2 });
+  });
+
+  it('by-model 条目：未定价模型 pricing=null（页面显「未定价 · 去配置」而不是静默 0）', async () => {
+    mockWindow();
+    mockAggregateTokenGroups.mockResolvedValue([
+      group('teaching-turn', 'u1', 'no-such-model', { tokens: 100 }),
+    ]);
+
+    const handler = getRouteHandler('/by-model', 'get');
+    const res = createResponse();
+    await handler(createRequest({ days: '7' }), res);
+
+    const item = res.json.mock.calls[0][0].data.items[0];
+    expect(item.pricing).toBeNull();
+    expect(item.usd).toBeNull();
+    expect(item.cachedPromptTokens).toBe(0);
+  });
 });

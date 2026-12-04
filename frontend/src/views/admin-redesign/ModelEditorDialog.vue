@@ -7,7 +7,8 @@
        只有注册表里本就写着 reasoning 的条目不会被改成 chat。 -->
   <Teleport v-if="open" to="body">
     <div ref="maskRef" class="mk-modal">
-      <div ref="panelRef" class="mk-modal__panel mk-modal__panel--wide med-modal" role="dialog" aria-label="模型设置" @keydown.enter="onEnterSubmit">
+      <!-- aria-label 与标题同源（2026-12-05）：固定写「模型设置」时，同时开两个弹层读屏也分不清在改哪个 -->
+      <div ref="panelRef" class="mk-modal__panel mk-modal__panel--wide med-modal" role="dialog" :aria-label="title" @keydown.enter="onEnterSubmit">
         <div class="mk-modal__head">
           <h3 class="mk-modal__title">{{ title }}</h3>
           <button type="button" class="mk-modal__close" aria-label="关闭" @click="close">✕</button>
@@ -161,6 +162,12 @@
                 <input v-model.number="form.outputPer1M" class="mk-field__input mono" type="number" min="0" step="0.001" />
               </label>
             </div>
+            <!-- 生效范围（2026-12-05 走查）：改价后到底影响什么，原先一个字都没说。
+                 实情是查询时按当前单价实时换算（agent_call_logs 只存 token，不存金额），
+                 所以改价会重算成本分析里**所有历史窗口**的金额。 -->
+            <p class="med-price__scope">
+              改完立即生效，并会重算「成本分析」里全部历史窗口的金额——成本是按当前单价实时换算的，不按调用时的价格固化。
+            </p>
           </section>
         </div>
 
@@ -459,6 +466,13 @@ defineExpose({ openWith, close })
 }
 .med-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .med-price { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+/* 生效范围说明：极轻灰字，贴着价格输入框下沿——它回答的是「按保存之后会发生什么」 */
+.med-price__scope {
+  margin: 8px 0 0;
+  font-size: var(--mk-fs-micro);
+  line-height: 1.55;
+  color: var(--mk-faint);
+}
 .med-subrow { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 8px; }
 .med-sub {
   margin: 0;
@@ -484,9 +498,12 @@ defineExpose({ openWith, close })
 .med-cap input[type='checkbox'] { margin: 0; flex: none; }
 .med-cap__text { display: flex; align-items: center; min-width: 0; }
 .med-cap__text b { color: var(--mk-ink); font-size: var(--mk-fs-micro); font-weight: 600; }
+/* 勾选态（2026-12-05 走查「整块亮起蓝框，像同时挂了两个焦点环」）：
+   只加粗边框 + 极淡底，颜色交给勾选框本身——两个能力同时勾上时，
+   两块都描蓝边会被读成两处聚焦，而它们只是两个已勾选的选项。 */
 .med-cap--on {
-  border-color: var(--mk-blue);
-  background: color-mix(in srgb, var(--mk-blue) 6%, var(--mk-surface));
+  border-color: color-mix(in srgb, var(--mk-blue) 34%, var(--mk-line));
+  background: color-mix(in srgb, var(--mk-blue) 3%, var(--mk-surface));
 }
 
 /* 思考的默认值（挡位 + 两个默认项）：整块淡底，表示它只在「思考」开着时存在——

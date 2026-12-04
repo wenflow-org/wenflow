@@ -31,6 +31,17 @@
           :options="rangeOptions"
           :active="days !== 7"
         />
+        <!-- 比例口径（2026-12-05 走查）：同页三张表的占比条此前各说一套——Skill 明细按成本、
+             两张排行按 Token，多模型混跑时读成「排名靠前 = 花得多」
+             （实测 Token 占 34.7% 的行成本只占 9.3%）。改为整页一个开关，趋势柱与三表同源。
+             用户可见文案不叫「口径」——内部统计术语直出（copy R4），叫「统计方式」。 -->
+        <MkPillSelect
+          v-model="shareBySelect"
+          label="统计方式"
+          aria-label="统计方式"
+          :options="shareByOptions"
+          :active="shareBy !== 'tokens'"
+        />
         <span v-if="statsAt" class="mk-card__meta tc-stats-at">统计截至 {{ statsAt }}</span>
         <!-- 导出报表：当前窗口三张明细表合一个 CSV，客户端生成 -->
         <button type="button" class="mk-btn mk-btn--sm" :disabled="!summary || summaryEmpty || !bySkill.length" @click="exportCsv">
@@ -127,7 +138,9 @@
       </AdminKpiStrip>
 
       <!-- 趋势图（2026-12-02）：`summary.trend` 已带逐日 usd（按本地日 × model 计价），
-           卡头给「按 Token / 按成本 ($)」切换；失败数只进柱 title，不再与用量混读。 -->
+           卡头给「按 Token / 按成本 ($)」切换；失败数只进柱 title，不再与用量混读。
+           2026-12-05：卡头那颗独立「指标」下拉并进页头「占比口径」——同页两个语义重叠的
+           开关会读成两套口径（趋势按 Token 而三表按成本）。 -->
       <section class="mk-card">
         <div class="mk-card__head">
           <!-- 卡头 = 标题 + 单位；右侧只留跨页跳转。
@@ -138,19 +151,12 @@
           <div class="tc-card-head__main">
             <h3 class="mk-card__title">近 {{ days }} 天用量趋势</h3>
             <span class="mk-card__meta">
-              {{ trendMetric === 'cost'
-                ? '单位：USD · 按模型单价估算'
+              {{ shareBy === 'cost'
+                ? '单位：USD · 按模型单价估算（含今天）'
                 : '单位：Token · 每日用量（含今天）' }}
             </span>
           </div>
           <div class="tc-head-links">
-            <MkPillSelect
-              v-model="trendMetricSelect"
-              label="指标"
-              aria-label="趋势指标"
-              :options="trendMetricOptions"
-              :active="trendMetric !== 'tokens'"
-            />
             <button type="button" class="mk-link" @click="goExecLogs()">逐调用明细 →</button>
           </div>
         </div>
@@ -161,7 +167,7 @@
              >30 天隐藏柱顶数字、日期按 12 列稀显，避免标签互相压印。 -->
         <!-- 图表区内衬（审核 #130）：OvBars 原直挂 .mk-card 无左右内边距，柱带与「今日」高亮列
              贴到卡片圆角边缘（1px），与同卡卡头 16px / 下方明细表 14px 不同档；包一层与明细表同档内衬 -->
-        <p v-if="trendMetric === 'cost' && trendCostAllUnknown" class="mk-card__note tc-card__note">
+        <p v-if="shareBy === 'cost' && trendCostAllUnknown" class="mk-card__note tc-card__note">
           这个窗口的调用都还没有模型单价，无法按成本展示。
           <button type="button" class="mk-link" @click="goModelConfig">去配置单价 →</button>
         </p>
@@ -207,7 +213,7 @@
             </button>
           </div>
         </div>
-        <div v-if="skillRows.length" class="tc-skilltable" :class="{ 'tc-skilltable--cost': skillCostTotal > 0 }" role="table" :aria-label="SKILL_COST_TITLE">
+        <div v-if="skillRows.length" class="tc-skilltable" :class="{ 'tc-skilltable--cost': shareBy === 'cost' }" role="table" :aria-label="SKILL_COST_TITLE">
           <div class="tc-skilltable__head" role="row">
             <span role="columnheader">Skill</span>
             <span role="columnheader" class="tc-th--sortable" :aria-sort="skillAria('calls')" @click="toggleSkillSort('calls')">调用次数<i class="tc-th__caret" :class="skillCaret('calls')"></i></span>
@@ -216,11 +222,11 @@
             <span role="columnheader">输出</span>
             <span role="columnheader">均次 Token</span>
             <span role="columnheader" class="tc-th--sortable" :aria-sort="skillAria('usd')" @click="toggleSkillSort('usd')">预估成本 (USD)<i class="tc-th__caret" :class="skillCaret('usd')"></i></span>
-            <!-- 文案保持「占比」（表格契约锁定），口径用 title 说清：已定价按成本、未定价按 Token；
-                 导出 CSV 已拆成「Token占比% / 成本占比%」两列。 -->
-            <!-- 可见文案由 .tc-share-head 的伪元素补成「成本占比 / Token 占比」；
-                 DOM 文本保持「占比」（表头文案契约锁定），口径全称在 aria-label。 -->
-            <span class="tc-share-head" role="columnheader" :aria-label="skillCostTotal > 0 ? '成本占比' : 'Token 占比'">占比</span>
+            <!-- 文案保持「占比」（表格契约锁定），口径由页头「占比口径」统一决定：
+                 此前这里是「有成本按成本、无成本退回 Token」，而下面两排按 Token——
+                 同页三套口径，多模型混跑时排序与条长互相打脸（2026-12-05 走查）。
+                 DOM 文本保持「占比」，口径全称在 aria-label。 -->
+            <span class="tc-share-head" role="columnheader" :aria-label="shareLabel">占比</span>
           </div>
           <!-- EG19：整行可点下钻，键盘等价 tabindex + Enter/Space（此前 div role=row 无 tabindex，键盘不可达） -->
           <div
@@ -239,10 +245,14 @@
             <span class="tc-st__name" role="cell"><strong class="mono-id" :title="r.display || r.key">{{ r.key }}</strong></span>
             <span class="tc-st__num num-tabular" role="cell">{{ r.calls.toLocaleString() }}</span>
             <span class="tc-st__num num-tabular" role="cell">{{ fmtTokens(r.tokens) }}</span>
-            <span class="tc-st__num tc-st__num--dim num-tabular" role="cell">{{ fmtTokens(r.promptTokens ?? 0) }}</span>
+            <!-- 输入拆解补「含缓存」（2026-12-05 走查）：只给输入总量时，拿配置单价
+                 （输入全价）手算必然对不上账——差额就是缓存命中按折扣价折掉的那部分。 -->
+            <span class="tc-st__num tc-st__num--dim num-tabular" role="cell">
+              {{ fmtTokens(r.promptTokens ?? 0) }}<template v-if="(r.cachedPromptTokens ?? 0) > 0"><em class="tc-st__cached" :title="cachedTitle(r)">含缓存 {{ fmtTokens(r.cachedPromptTokens) }}</em></template>
+            </span>
             <span class="tc-st__num tc-st__num--dim num-tabular" role="cell">{{ fmtTokens(r.completionTokens ?? 0) }}</span>
             <span class="tc-st__num tc-st__num--dim num-tabular" role="cell">{{ perCallTokens(r) }}</span>
-            <span class="tc-st__cost num-tabular" :class="{ 'tc-st__cost--none': !hasCost(r) }" role="cell">{{ skillRowCost(r) }}</span>
+            <span class="tc-st__cost num-tabular" :class="{ 'tc-st__cost--none': !hasCost(r) }" role="cell" :title="costBreakdownTitle(r)">{{ skillRowCost(r) }}</span>
             <span class="tc-st__share" role="cell">
               <span class="mk-minibar"><span class="mk-minibar__fill" :style="{ width: skillShareW(r) }"></span></span>
               <span class="tc-st__pct num-tabular">{{ skillSharePct(r) }}</span>
@@ -285,15 +295,35 @@
           <div class="tc-rank-search">
             <MkFilterSearch v-model="userQuery" placeholder="搜索用户 ID / 昵称 / 邮箱" />
           </div>
-          <TcRankTable v-if="byUser.length" :items="userRows" variant="user" :total-tokens="totalTokens" />
+          <TcRankTable
+            v-if="byUser.length"
+            :items="userRows"
+            variant="user"
+            :total-tokens="totalTokens"
+            :share-by="shareBy"
+            :total-usd="costUsd ?? 0"
+          />
           <p v-else class="mk-card__note">{{ userQuery ? `没有匹配「${userQuery}」的用户` : '暂无数据。' }}</p>
         </section>
 
         <section class="mk-card tc-card">
           <div class="mk-card__head">
             <h3 class="mk-card__title">模型用量排行</h3>
+            <div class="mk-card__head-right">
+              <!-- 采集口径（2026-12-05）：向量 / 决策模型不走 LLM 网关，不落调用日志、
+                   也没有 token 列——不在本页统计范围。写清楚，避免被读成漏采。 -->
+              <span class="mk-card__meta" title="只统计经 LLM 网关的对话模型调用。向量模型与决策模型不经过该网关，不计入本页">仅对话模型</span>
+            </div>
           </div>
-          <TcRankTable v-if="byModel.length" :items="byModel" variant="model" :total-tokens="totalTokens" />
+          <TcRankTable
+            v-if="byModel.length"
+            :items="byModel"
+            variant="model"
+            :total-tokens="totalTokens"
+            :share-by="shareBy"
+            :total-usd="costUsd ?? 0"
+            @config-pricing="goModelConfig"
+          />
           <p v-else class="mk-card__note">暂无数据。</p>
         </section>
       </div>
@@ -418,7 +448,8 @@ function clearSlowTimer() {
 
 const summary = ref<Summary | null>(null)
 /* by-skill 条目在后端 RankEntry（= CostBucket）上已带成本字段；
-   本地接口补类型，供「按 Skill 成本明细」渲染真实金额列与金额占比 */
+   本地接口补类型，供「按 Skill 成本明细」渲染真实金额列与金额占比。
+   缓存命中与三段金额（cachedPromptTokens / *InputUsd / outputUsd / pricing）随 RankRow 一并声明。 */
 interface SkillCostRow extends RankRow {
   usd?: number | null
   pricingKnown?: boolean
@@ -501,17 +532,20 @@ const rangeSelect = computed<string>({
 
 const trend = computed(() => summary.value?.trend || [])
 const totalTokens = computed(() => summary.value?.totals.tokens || 0)
-/** 趋势指标（2026-12-02）：Token 是原始用量，成本是决策值；默认 Token，切换不重新请求。 */
-type TrendMetric = 'tokens' | 'cost'
-const trendMetric = ref<TrendMetric>('tokens')
-const trendMetricSelect = computed<string>({
-  get: () => trendMetric.value,
-  set: (v) => { trendMetric.value = v === 'cost' ? 'cost' : 'tokens' },
+/** 占比口径（2026-12-05）：整页一个开关，趋势柱、Skill 明细与两张排行同源同序。
+    默认 Token（原始用量，不依赖单价配置）；按成本时未定价行显 — 而不是 0%。
+    此前趋势卡头另有独立「指标」下拉，与这里语义重叠，已并为一个状态。 */
+type ShareBy = 'tokens' | 'cost'
+const shareBy = ref<ShareBy>('tokens')
+const shareBySelect = computed<string>({
+  get: () => shareBy.value,
+  set: (v) => { shareBy.value = v === 'cost' ? 'cost' : 'tokens' },
 })
-const trendMetricOptions = [
+const shareByOptions = [
   { value: 'tokens', label: '按 Token' },
   { value: 'cost', label: '按成本 ($)' },
 ]
+const shareLabel = computed(() => (shareBy.value === 'cost' ? '成本占比' : 'Token 占比'))
 /* 空窗口判据：后端 getSummary 恒返回对象（totals 全 0），「!summary」整页空态不可达；
    以 calls === 0 判空，筛选项（时间窗/测试流量）切换后用户仍可换窗自救 */
 const summaryEmpty = computed(() => !!summary.value && summary.value.totals.calls === 0)
@@ -595,17 +629,56 @@ function perCallTokens(r: SkillCostRow): string {
 const skillAllUnpriced = computed(() =>
   bySkill.value.length > 0 && bySkill.value.every((r) => typeof r.usd !== 'number')
 )
+/** 占比数值（2026-12-05）：由页头口径决定。
+    - 'tokens'：分母 = 窗口总 Token（原始用量，不依赖单价配置）
+    - 'cost'：分母 = 已定价金额合计（skillCostTotal）；
+      按成本口径下未定价行没有金额 → 0，由 skillSharePct 显 —（不拿 0% 冒充「没花钱」） */
 function skillShareNum(r: SkillCostRow): number {
-  const total = skillCostTotal.value
-  if (total > 0) return typeof r.usd === 'number' ? (r.usd / total) * 100 : 0
-  return totalTokens.value > 0 ? (r.tokens / totalTokens.value) * 100 : 0
+  if (shareBy.value === 'cost') {
+    const total = skillCostTotal.value
+    if (!total || typeof r.usd !== 'number') return 0
+    return (r.usd / total) * 100
+  }
+  return totalTokens.value > 0 && r.tokens > 0 ? (r.tokens / totalTokens.value) * 100 : 0
 }
 function skillShareW(r: SkillCostRow): string {
   const p = skillShareNum(r)
   return `${Math.max(p > 0 ? 3 : 0, p)}%`
 }
 function skillSharePct(r: SkillCostRow): string {
+  // 按成本口径下未定价行：写 — 而不是 0%（否则读成「这个 Skill 没花钱」）
+  if (shareBy.value === 'cost' && typeof r.usd !== 'number') return '—'
   return formatPct(skillShareNum(r))
+}
+/** 明算式（悬停成本列）：把「为什么和拿配置单价手算的结果不一样」当场说清。
+    2026-12-05 走查：输入 21.7M × 0.3 + 输出 2.0M × 1.2 = $8.91，页面却是 $5.6773——
+    差额来自约 11M 输入走了缓存（0.006 而非 0.3），页面上此前一个字都没提。 */
+function costBreakdownTitle(r: SkillCostRow): string {
+  if (typeof r.usd !== 'number') {
+    return (r.callsMissingPricing ?? 0) > 0
+      ? `${r.callsMissingPricing} 次调用未配置模型单价，不计入金额`
+      : ''
+  }
+  const parts: string[] = []
+  const uncached = (r.promptTokens ?? 0) - (r.cachedPromptTokens ?? 0)
+  if (r.uncachedInputUsd != null) parts.push(`未命中输入 ${fmtTokens(Math.max(0, uncached))} × 输入价 = $${formatUsd(r.uncachedInputUsd)}`)
+  if (r.cachedInputUsd != null && (r.cachedPromptTokens ?? 0) > 0) parts.push(`缓存命中 ${fmtTokens(r.cachedPromptTokens!)} × 缓存价 = $${formatUsd(r.cachedInputUsd)}`)
+  if (r.outputUsd != null) parts.push(`输出 ${fmtTokens(r.completionTokens ?? 0)} × 输出价 = $${formatUsd(r.outputUsd)}`)
+  const formula = parts.length ? `\n${parts.join('\n')}` : ''
+  const p = r.pricing
+  const rates = p
+    ? `\n单价（USD / 1M）：输入 ${p.inputPer1M ?? '—'} / 缓存 ${p.cachedInputPer1M ?? '同输入价'} / 输出 ${p.outputPer1M ?? '—'}`
+    : ''
+  return `≈ $${formatUsd(r.usd)}${formula}${rates}`
+}
+/** 缓存命中说明（悬停「含缓存 X」）：命中部分的单价与未命中不同，才是手算对不上账的原因 */
+function cachedTitle(r: SkillCostRow): string {
+  const cached = r.cachedPromptTokens ?? 0
+  if (!cached) return ''
+  const p = r.pricing
+  const hit = p?.cachedInputPer1M != null ? `$${p.cachedInputPer1M}` : '同输入价'
+  const full = p?.inputPer1M != null ? `$${p.inputPer1M}` : '—'
+  return `其中 ${fmtTokens(cached)} 输入命中前缀缓存，按 ${hit} / 1M 计（未命中为 ${full} / 1M）`
 }
 /* 成本卡副行：状态 + 单价来源（2026-11-11 困惑测试 #99）。
    已配价态原先返回空串——全页对「单价从哪来、在哪改」零线索；口径说明必须常驻（进卡根 title）。
@@ -857,10 +930,10 @@ function dayLabel(date: string): string {
 }
 
 /* 趋势柱数据映射（OvBars 列式结构）：
-   2026-12-02 起同一组 `trend` 可按 Token 或逐日 USD 渲染；数值行随指标切换，
+   2026-12-02 起同一组 `trend` 可按 Token 或逐日 USD 渲染；数值行随口径切换，
    成本口径未配价的天写「—」，零值走 OvBars 的「·」，调用/失败数始终进 title。 */
 const trendMetricValue = (d: Summary['trend'][number]): number => {
-  if (trendMetric.value === 'cost') return typeof d.usd === 'number' ? d.usd : 0
+  if (shareBy.value === 'cost') return typeof d.usd === 'number' ? d.usd : 0
   return d.tokens
 }
 const trendMax = computed(() => Math.max(1, ...trend.value.map((d) => trendMetricValue(d))))
@@ -884,13 +957,13 @@ function trendCostNum(v: number | null | undefined): string {
 }
 /** 全部有调用日都未配置单价：成本口径无法成图，给出配置入口而不是画一排「—」 */
 const trendCostAllUnknown = computed(() => {
-  if (trendMetric.value !== 'cost') return false
+  if (shareBy.value !== 'cost') return false
   // 只看真正有调用的天：空白天是合法 $0，不应把「全未定价」的提示压掉
   const activeDays = trend.value.filter((d) => d.calls > 0 || d.tokens > 0)
   return activeDays.length > 0 && activeDays.every((d) => d.usd == null)
 })
 const trendCols = computed(() => trend.value.map((d) => {
-  const isCost = trendMetric.value === 'cost'
+  const isCost = shareBy.value === 'cost'
   const num = isCost ? trendCostNum(d.usd) : fmtTokens(d.tokens)
   const costText = d.usd == null ? '单价未配置' : `≈ $${formatUsd(d.usd)}`
   return {

@@ -363,8 +363,106 @@ describe('成本页 · 失败三态（#72 P-47）', () => {
   });
 });
 
-describe('costFormat · 全站数值口径（2026-11-11）', () => {
-  it('百分比 1 位小数、整数不带 .0、非零不足 1% 写 <1%', async () => {
+/* 2026-12-05 走查：成本分析 vs 系统设置「模型与接入」四处口径断层。
+   这组锁的是「页面必须自己解释清楚金额怎么来」，而不是靠人去对账。 */
+describe('成本页 · 与模型设置的四处对齐（2026-12-05）', () => {
+  const pricedRow = {
+    key: 'deepseek-v4.1-flash',
+    display: 'deepseek-v4.1-flash',
+    tokens: 3_200_000,
+    promptTokens: 2_800_000,
+    completionTokens: 400_000,
+    cachedPromptTokens: 1_500_000,
+    calls: 165,
+    failed: 0,
+    usd: 0.9682,
+    pricedCalls: 165,
+    callsMissingPricing: 0,
+    uncachedInputUsd: 0.39,
+    cachedInputUsd: 0.009,
+    outputUsd: 0.48,
+    pricing: { inputPer1M: 0.3, cachedInputPer1M: 0.006, outputPer1M: 1.2 }
+  }
+
+  it('缓存命中在输入列可见（含缓存 X），tooltip 说清为什么手算对不上账', () => {
+    const w = mount(TcRankTable, {
+      props: { variant: 'model', totalTokens: 3_200_000, totalUsd: 0.9682, items: [pricedRow] }
+    })
+    const cached = w.find('.tc-c__sub--cached')
+    expect(cached.exists()).toBe(true)
+    expect(cached.text()).toContain('含缓存')
+    // 只说「含缓存 1.5M」不够——命中价与全价的差才是差额来源
+    expect(cached.attributes('title')).toContain('1.5M')
+    expect(cached.attributes('title')).toContain('0.006')
+    expect(cached.attributes('title')).toContain('0.3')
+    w.unmount()
+  })
+
+  it('模型行给出当前生效单价；未定价写「未定价 · 去配置」而不是静默 0', () => {
+    const priced = mount(TcRankTable, {
+      props: { variant: 'model', totalTokens: 100, items: [pricedRow] }
+    })
+    const price = priced.find('.tc-c__price')
+    expect(price.text()).toBe('单价 输入 0.3 / 缓存 0.006 / 输出 1.2')
+    expect(price.classes()).not.toContain('tc-c__price--missing')
+    // 改价生效范围：成本是查询时按当前单价换算，改价会重算历史窗口——必须写在 tooltip 里
+    expect(price.attributes('title')).toContain('历史窗口')
+    priced.unmount()
+
+    const unpriced = mount(TcRankTable, {
+      props: {
+        variant: 'model',
+        totalTokens: 100,
+        items: [{ ...pricedRow, key: 'm-x', display: 'm-x', pricing: null, usd: null }]
+      }
+    })
+    const miss = unpriced.find('.tc-c__price')
+    expect(miss.text()).toBe('未定价 · 去配置')
+    expect(miss.classes()).toContain('tc-c__price--missing')
+    unpriced.unmount()
+  })
+
+  it('点单价行发出 config-pricing（成本页 → 系统设置 → 模型与接入 的直达入口）', async () => {
+    const w = mount(TcRankTable, { props: { variant: 'model', totalTokens: 100, items: [pricedRow] } })
+    await w.find('.tc-c__price').trigger('click')
+    expect(w.emitted('config-pricing')).toHaveLength(1)
+    w.unmount()
+  })
+
+  it('趋势图单位跟随整页「统计方式」，卡头不再有第二颗「指标」下拉', () => {
+    const css = read('TokenCost.vue')
+    // 页头只有一颗统计方式开关；趋势卡头的独立「指标」下拉已并入它
+    expect(css).toContain('label="统计方式"')
+    expect(css).not.toContain("label=\"指标\"")
+    // 趋势单位由 shareBy 决定（同一状态源，不另立 trendMetric 状态与选择器）
+    expect(css).toContain("shareBy === 'cost'")
+    expect(css).not.toContain('trendMetricSelect')
+    expect(css).not.toContain('const trendMetric = ref')
+    // 用户可见文案不叫内部统计术语「口径」（注释里讨论口径是允许的，锁的是 label / aria-label）
+    expect(css).not.toContain('label="占比口径"')
+    expect(css).not.toContain('aria-label="占比口径"')
+  })
+
+  it('模型排行卡头标明「仅对话模型」（向量 / 决策模型不走网关，不在统计范围）', () => {
+    const css = read('TokenCost.vue')
+    expect(css).toContain('仅对话模型')
+    expect(css).toContain('向量模型与决策模型不经过该网关')
+  })
+
+  it('模型设置弹窗写明改价生效范围（实时换算，重算全部历史窗口）', () => {
+    const css = read('ModelEditorDialog.vue')
+    expect(css).toContain('med-price__scope')
+    expect(css).toContain('重算')
+    expect(css).toContain('不按调用时的价格固化')
+  })
+
+  it('两个设置弹窗标题同一形态（能力名 + 模型 ID）', () => {
+    const css = read('InfraModelsPanel.vue')
+    expect(css).toContain('设置 · ${id}')
+  })
+})
+
+describe('costFormat · 全站数值口径（2026-11-11）', () => {  it('百分比 1 位小数、整数不带 .0、非零不足 1% 写 <1%', async () => {
     const { formatPct } = await import('../costFormat');
     expect(formatPct(89.14)).toBe('89.1%');
     expect(formatPct(95)).toBe('95%');

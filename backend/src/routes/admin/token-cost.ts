@@ -30,6 +30,8 @@ import {
   type CostBucket,
   type PricingStatus,
 } from '../../services/cost/call-cost-aggregation';
+/** 三段金额拆分与生效单价：页面「明算式」与行内单价 tooltip 要用同一套换算，不另写一份 */
+import { computeCallCostUsd, resolveModelPricing, roundUsd } from '../../services/cost/model-cost';
 import {
   aggregateWindow,
   aggregateTokenGroups,
@@ -103,6 +105,17 @@ interface RankEntry extends CostBucket {
   display: string;
   tokens: number;
   failed: number;
+  /** 命中缓存的输入 token（promptTokens 子集）：页面要展示「含缓存 X」，
+      否则拿配置单价手算（输入全价）会对不上账（2026-12-05 走查）。 */
+  cachedPromptTokens?: number;
+  /** 命中缓存的输入部分折算金额（USD）；未定价模型为 null */
+  cachedInputUsd?: number | null;
+  /** 未命中缓存的输入部分金额（USD）；未定价模型为 null */
+  uncachedInputUsd?: number | null;
+  /** 输出部分金额（USD）；未定价模型为 null */
+  outputUsd?: number | null;
+  /** 当前生效单价（USD / 1M tokens），页面给 tooltip 与「配置单价 →」入口用 */
+  pricing?: { inputPer1M?: number; cachedInputPer1M?: number; outputPer1M?: number } | null;
 }
 
 /* 计算结果缓存：4 个端点共用的 loadTokenData 是全量聚合（全表扫 agent_call_logs），
@@ -285,11 +298,22 @@ async function loadTokenData(days: number, scope: CostScope) {
       [userMap, g.userId || '未归因', g.userId || '未归因'],
       [modelMap, g.model || '未归因', g.model || '未归因'],
     ];
+    /* 缓存命中与三段金额（2026-12-05 走查）：只捏总额时，任何人拿配置单价
+       （输入 0.3 / 缓存 0.006 / 输出 1.2）手算都对不上账——差额正是缓存命中按折扣价折掉的那部分。
+       这里把「命中多少 token」与三段金额原样带出，页面才能给出明算式。
+       三条目共用本次换算，放在循环外只算一次。 */
+    const breakdown = computeCallCostUsd(costRow);
     for (const [map, key, display] of triples) {
       const e = map.get(key) || { key, display, tokens: 0, failed: 0, ...createCostBucket() };
       e.tokens += g.tokens;
       e.failed += g.failed;
       accumulateCost(e, costRow, undefined, g.calls);
+      e.cachedPromptTokens = (e.cachedPromptTokens ?? 0) + groupCached;
+      if (breakdown.usd !== null) {
+        e.uncachedInputUsd = roundUsd((e.uncachedInputUsd ?? 0) + (breakdown.breakdown.input ?? 0));
+        e.cachedInputUsd = roundUsd((e.cachedInputUsd ?? 0) + (breakdown.breakdown.cachedInput ?? 0));
+        e.outputUsd = roundUsd((e.outputUsd ?? 0) + (breakdown.breakdown.output ?? 0));
+      }
       map.set(key, e);
     }
     accumulateCost(costTotals, costRow, undefined, g.calls);
@@ -354,9 +378,27 @@ async function loadTokenData(days: number, scope: CostScope) {
     }),
     bySkill: sortByTokens(skillMap),
     byUser: sortByTokens(userMap),
-    byModel: sortByTokens(modelMap),
+    byModel: withPricing(sortByTokens(modelMap)),
     pricingStatus,
   };
+}
+
+/** 模型行附上当前生效单价（成本页行内 tooltip + 「配置单价 →」入口用）：
+    不附的话，页面上看不到「按哪个价算的」，排障得来回切页（2026-12-05 走查）。 */
+function withPricing(rows: RankEntry[]): RankEntry[] {
+  return rows.map((r) => {
+    const p = resolveModelPricing(r.key);
+    return {
+      ...r,
+      pricing: p
+        ? {
+            inputPer1M: p.inputPer1M,
+            cachedInputPer1M: p.cachedInputPer1M,
+            outputPer1M: p.outputPer1M,
+          }
+        : null,
+    };
+  });
 }
 
 /**

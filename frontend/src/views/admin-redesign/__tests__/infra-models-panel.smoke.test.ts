@@ -312,7 +312,9 @@ describe('InfraModelsPanel · 3 列辅助运行时', () => {
     await flushPromises()
     await openConfig(wrapper, 0, 0)
     const dlg = wrapper.find('.mk-modal')
-    expect(dlg.text()).toContain('配置向量模型')
+    /* 2026-12-05 走查：标题形态对齐对话模型的「模型设置 · <id>」——只写「配置向量模型」
+       时，同时开两个弹层分不清在改哪个模型。 */
+    expect(dlg.text()).toContain('向量模型设置 · BAAI/bge-m3')
     expect((dlg.find('.infra-id--locked').element as HTMLInputElement).disabled).toBe(true)
     expect(dlg.findAll('input').some((i) => i.attributes('placeholder') === '默认跟随模型 ID')).toBe(true)
     expect(dlg.find('.pmd').exists()).toBe(false)

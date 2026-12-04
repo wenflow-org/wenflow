@@ -307,9 +307,12 @@
 
     <Teleport to="body">
       <div v-if="editKind" ref="maskRef" class="mk-modal">
-        <div ref="panelRef" class="mk-modal__panel" role="dialog" :aria-label="`配置${editKindLabel}`">
+        <div ref="panelRef" class="mk-modal__panel" role="dialog" :aria-label="editTitle">
           <div class="mk-modal__head">
-            <h3 class="mk-modal__title">配置{{ editKindLabel }}</h3>
+            <!-- 标题形态对齐对话模型弹层（「模型设置 · deepseek-v4.1-flash」）：
+                 此前这里只有能力名（配置向量模型），标题里没有模型 ID，多开两个弹层就分不清在改哪个。
+                 模型 ID 缺失时退回能力名，不让标题出现「· 」。 -->
+            <h3 class="mk-modal__title">{{ editTitle }}</h3>
             <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeEdit">✕</button>
           </div>
           <div class="mk-modal__body">
@@ -1030,6 +1033,13 @@ const editEntry = ref<InfraModelEntryView | null>(null)
 /** 打开时那一行的模型 id（空串 = 池子还没模型） */
 const editingModel = ref('')
 const editKindLabel = computed(() => (editKind.value ? kindLabel(editKind.value) : ''))
+/** 弹窗标题：与对话模型的「模型设置 · deepseek-v4.1-flash」同一形态。
+    模型 ID 是这张弹层唯一被锁死的身份（只读），把它放进标题，
+    同时开两个弹层也能分清在改哪个（2026-12-05 走查）。 */
+const editTitle = computed(() => {
+  const id = editingModel.value
+  return id ? `${editKindLabel.value}设置 · ${id}` : `配置${editKindLabel.value}`
+})
 const form = ref({
   /** 显示名称：空串 = 没起名（卡行与清单里退回显示 id） */
   label: '',
