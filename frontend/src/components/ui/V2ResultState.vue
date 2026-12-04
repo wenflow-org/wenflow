@@ -64,7 +64,9 @@ defineEmits<{ (e: 'action'): void }>();
 }
 .v2result__desc {
   margin: 0 auto 16px;
-  max-width: 36ch;
+  /* 2026-12-05：36ch 会把「完成第一次学习后，这里会按时间记录你的每次会话。」
+     的「会话。」挤到第二行末尾孤零零；放宽到 44ch 让它整句落在同一行。 */
+  max-width: 44ch;
   font-size: calc(13.5px * var(--mk-fs-scale));
   line-height: 1.65;
   color: var(--muted);
@@ -76,7 +78,9 @@ defineEmits<{ (e: 'action'): void }>();
   min-height: 40px;
   padding: 0 18px;
   border: 0;
-  border-radius: var(--mk-radius-pill);
+  /* 2026-12-05 走查：全站主按钮都是标准小圆角（8px），只有这张空态卡里的
+     「去学习台」是全胶囊，与学习台/学习状态/设置页三处主按钮不一致。 */
+  border-radius: var(--mk-radius-md);
   background: var(--blue);   /* 批次 D：135deg 渐变 → 纯色友好蓝（规范禁渐变） */
   color: var(--wf-text-on-primary);
   font: inherit;

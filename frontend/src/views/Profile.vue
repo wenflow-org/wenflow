@@ -304,6 +304,9 @@ async function handleSaveName() {
   display: grid;
   gap: 16px;
   min-width: 0;
+  /* 2026-12-05 走查：个人信息卡横跨 1000px+，内容全挤在左侧不到 1/5，右边一整条空带。
+     账户页是「读自己资料」的窄内容页，收到 820px 后头卡、KPI、菜单三块自然同宽对齐。 */
+  max-width: 820px;
 }
 
 .profile-hero {
@@ -325,6 +328,9 @@ async function handleSaveName() {
   color: var(--blue-deep);
   font-size: calc(21px * var(--mk-fs-scale));
   font-weight: 800;
+  /* 2026-12-05 走查：顶栏头像走 uppercase（小写 c 夹在中文界面里读作排版错误），
+     账户页头卡没跟上，同一个名字一处大写一处小写。 */
+  text-transform: uppercase;
   display: flex;
   align-items: center;
   justify-content: center;

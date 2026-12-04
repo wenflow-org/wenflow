@@ -82,7 +82,7 @@ describe('模型接入 / MCP 学员侧隐藏（2026-11-08 产品裁决）', () =
     expect(w.find('.settings-cols:not(.settings-cols--security)').exists()).toBe(false);
     expect(w.text()).not.toContain('我的 MCP 工具');
     expect(w.text()).toContain('修改密码');
-    expect(w.text()).toContain('注销账号');
+    expect(w.text()).toContain('停用账号');
     w.unmount();
   });
 

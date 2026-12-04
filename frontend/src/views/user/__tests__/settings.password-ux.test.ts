@@ -160,10 +160,10 @@ describe('设置页：修改密码', () => {
   });
 });
 
-describe('设置页：注销危险区', () => {
-  it('密码为空时注销按钮不可点，输入后才可用', async () => {
+describe('设置页：停用账号危险区', () => {
+  it('密码为空时停用按钮不可点，输入后才可用', async () => {
     const w = await mountSettings();
-    const dangerButton = w.findAll('button').find((b) => b.text().includes('注销账号'))!;
+    const dangerButton = w.findAll('button').find((b) => b.text().includes('停用账号'))!;
     expect(dangerButton.attributes('disabled')).toBeDefined();
 
     const dangerInput = w.find('input[aria-label="当前密码（确认注销）"]');
@@ -172,8 +172,9 @@ describe('设置页：注销危险区', () => {
     w.unmount();
   });
 
-  it('危险卡有「不可撤销」标记与独立底色，不与左侧安全表单同权', () => {
-    expect(template).toContain('class="danger-tag">不可撤销');
+  it('危险卡标注可恢复、与常规设置分层（后端是软删，写「不可撤销」会自相矛盾）', () => {
+    expect(template).toContain('class="danger-tag">可联系管理员恢复');
+    expect(template).not.toContain('不可撤销');
     expect(source).toMatch(/\.uc-card--danger \{[^}]*background:\s*color-mix/);
     expect(source).toMatch(/\.uc-card--danger \.uc-card__head h3 \{[^}]*color:\s*var\(--red-ink\)/);
   });

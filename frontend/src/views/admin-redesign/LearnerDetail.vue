@@ -723,7 +723,7 @@
                   {{ predictionCalib?.stats.stallHitRate != null ? `${Math.round(predictionCalib.stats.stallHitRate * 100)}%` : '—' }}
                 </strong>
                 <!-- 分子分母一起显示：此前只写 n，读者无法知道 9/12 里的 9 是多少 -->
-                <em :title="`命中 ${predictionCalib?.stats.stallHits ?? 0} 条 / 已结课 ${predictionCalib?.stats.total ?? 0} 条`">
+                <em :title="calHitTitle(predictionCalib?.stats.stallHits)">
                   {{ predictionCalib?.stats.stallHits ?? 0 }} / {{ predictionCalib?.stats.total ?? 0 }}
                   <template v-if="(predictionCalib?.stats.total ?? 0) < 5"> · 样本不足</template>
                 </em>
@@ -733,7 +733,7 @@
                 <strong :class="calHitCls(predictionCalib?.stats.toneHitRate)">
                   {{ predictionCalib?.stats.toneHitRate != null ? `${Math.round(predictionCalib.stats.toneHitRate * 100)}%` : '—' }}
                 </strong>
-                <em :title="`命中 ${predictionCalib?.stats.toneHits ?? 0} 条 / 已结课 ${predictionCalib?.stats.total ?? 0} 条`">
+                <em :title="calHitTitle(predictionCalib?.stats.toneHits)">
                   {{ predictionCalib?.stats.toneHits ?? 0 }} / {{ predictionCalib?.stats.total ?? 0 }}
                   <template v-if="(predictionCalib?.stats.total ?? 0) < 5"> · 样本不足</template>
                 </em>
@@ -784,11 +784,11 @@
                     </span>
                   </div>
                   <p class="ld-cal__note">
-                    仅统计已结课样本（n={{ predictionCalib?.stats.total ?? 0 }}，不含待观察）。灰带为期望卡壳区间；
+                    仅统计已结课样本（n={{ predictionCalib?.stats.total ?? 0 }}，不含待观察）。灰带为期望卡壳区间。
                     偏差 ±5pp 内按中性，样本 &lt; 3 不判色。
                   </p>
                 </section>
-                <section class="ld-cal__panel" aria-label="最近预测对账">
+                <section class="ld-cal__panel" aria-label="最近预测与实际对照">
                   <div class="ld-cal__table-head ld-cal__table-head--right">
                     <span>任务</span><span>预测 · 风险 / 基调 / 深度</span><span>实测</span><span>判定</span>
                   </div>
@@ -1454,7 +1454,7 @@ const EVIDENCE_CONCLUSION_TITLE =
   '接口教学类只取近 20 条、目标路径类全量并入，故是「最近」而非「共」。低置信计数仅供参考，不构成「证据不足」判定'
 const EVIDENCE_LIST_TITLE = '教学类事件接口侧只取近 20 条，目标与路径类事件全量并入，带会话的行可进只读座舱'
 const CALIB_META_TITLE = '预测与实际情况的吻合率（非学习者自评）'
-const INSIGHT_RATE_TITLE = '分母是真正产生过可核对建议归因（replan_attribution）的课次，不是全部预测记录；'
+const INSIGHT_RATE_TITLE = '分母是真正产生过可核对建议归因的课次，不是全部预测记录。'
   + '两类读数样本不同，所以 1/8 与 9/12 不能直接相减或相加。'
 /** 概念数值掌握度的悬停说明（2026-11-09 补）：与图谱节点、画像台账同一口径（取业务时间最新的证据信号）。
     说明它是测量值而非三档标签，运营才能看出「0.9 掉到 0.35」这种退化。 */
@@ -4260,6 +4260,10 @@ function calHitCls(rate: number | null | undefined): string {
   if (rate == null) return ''
   return rate >= 0.7 ? 'is-good' : rate >= 0.5 ? 'is-mid' : 'is-bad'
 }
+/** 命中数与分母的悬停说明：两张卡只有标签不同，文案共用一份（同文件复读会被 copy:check R6 拦） */
+function calHitTitle(hits: number | null | undefined): string {
+  return `命中 ${hits ?? 0} 条 / 已结课 ${predictionCalib.value?.stats.total ?? 0} 条`
+}
 /** 空桶返回 0 宽：此前兜底 4% 会在「n=0」行画出一截假条，读成「有样本且卡壳率很低」。 */
 function calBarWidth(b: { n: number; hardRate: number | null }): string {
   if (!b.n || b.hardRate == null) return '0%'
@@ -4281,7 +4285,7 @@ function calBucketTitle(b: { range: string; n: number; hardRate: number | null; 
   if (!b.n) return `预测风险 ${b.range}：无已结课样本，不计算实际卡壳率`
   const expected = `${Math.round(b.min * 100)}–${Math.round(b.max * 100)}%`
   const actual = b.hardRate == null ? '未计算' : `${Math.round(b.hardRate * 100)}%`
-  return `预测风险 ${b.range}：${b.n} 条已结课样本，实际卡壳 ${actual}；期望卡壳区间 ${expected}`
+  return `预测风险 ${b.range}：${b.n} 条已结课样本，实际卡壳 ${actual}，期望卡壳区间 ${expected}`
 }
 function calOutcomeZh(outcome: string | null | undefined): string {
   if (!outcome) return '待回写'
@@ -5501,11 +5505,13 @@ const snapshotHint = computed(() => {
   color: var(--mk-faint);
   white-space: nowrap;
 }
-.ld-cal__table-head--left { grid-template-columns: 52px minmax(0, 1fr) 50px; }
-.ld-cal__table-head--right { grid-template-columns: minmax(0, 1fr) 126px 64px 40px; }
+/* 表头文案（预测风险区间 / 实际卡壳率 / 预测·风险/基调/深度）比数据格宽，
+   列宽按表头定，否则 1440 下会两两压字（2026-12-04 走查截图）。 */
+.ld-cal__table-head--left { grid-template-columns: 96px minmax(0, 1fr) 56px; }
+.ld-cal__table-head--right { grid-template-columns: minmax(0, 1fr) 150px 62px 42px; }
 .ld-cal__bucket {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr) 50px;
+  grid-template-columns: 96px minmax(0, 1fr) 56px;
   align-items: center;
   gap: 8px;
   padding: 3px 0;
@@ -5526,8 +5532,15 @@ const snapshotHint = computed(() => {
   border-radius: var(--mk-radius-pill);
   background: var(--mk-surface-2);
 }
-/* 期望区间只做参照：极浅灰带，不与实际条抢视觉权重 */
-.ld-cal__expected { position: absolute; top: 0; bottom: 0; background: var(--mk-line); opacity: 0.55; }
+/* 期望区间只做参照：浅中性带（color-mix 随主题走），要比轨道底色更明确一点，
+   否则灰带压在灰轨道上等于没画（2026-12-04 亮/暗截图核对）。 */
+.ld-cal__expected {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--mk-muted) 28%, transparent);
+  border-radius: var(--mk-radius-pill);
+}
 .ld-cal__fill { position: absolute; top: 0; bottom: 0; left: 0; z-index: 1; background: var(--mk-blue); border-radius: var(--mk-radius-pill); }
 .ld-cal__fill.is-warn { background: var(--mk-amber); }
 .ld-cal__val { flex: 0 0 38px; text-align: right; color: var(--mk-muted); font-variant-numeric: tabular-nums; }
@@ -5537,7 +5550,7 @@ const snapshotHint = computed(() => {
 .ld-cal__recent { display: grid; }
 .ld-cal__row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 126px 64px 40px;
+  grid-template-columns: minmax(0, 1fr) 150px 62px 42px;
   align-items: center;
   gap: 8px;
   padding: 5px 0;
@@ -5590,9 +5603,22 @@ const snapshotHint = computed(() => {
 @media (max-width: 560px) {
   .ld-pathcards__grid { grid-template-columns: 1fr; }
   .ld-cal__table-head--left,
-  .ld-cal__bucket { grid-template-columns: 46px minmax(0, 1fr) 42px; }
-  .ld-cal__table-head--right,
-  .ld-cal__row { grid-template-columns: minmax(0, 1fr) 108px 54px 34px; gap: 5px; }
+  .ld-cal__bucket { grid-template-columns: 78px minmax(0, 1fr) 38px; gap: 6px; }
+  /* 375 下「预测风险区间」6 字宽于 78px 列：允许表头折行，别压到下一列 */
+  .ld-cal__table-head { white-space: normal; }
+  /* 375 下四列并排必然压字：对账行改成两行（任务独占一行，预测/实测/判定在第二行），
+     不再保留宽屏的列头（列头在窄屏没有对齐价值，反而与数据错位）。 */
+  .ld-cal__table-head--right { display: none; }
+  .ld-cal__row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    row-gap: 2px;
+    column-gap: 8px;
+    padding: 7px 0;
+  }
+  .ld-cal__task { grid-column: 1 / -1; white-space: normal; overflow: visible; }
+  .ld-cal__pred { grid-column: 1; grid-row: 2; }
+  .ld-cal__outcome { grid-column: 2; grid-row: 2; justify-self: end; }
+  .ld-cal__verdict { grid-column: 3; grid-row: 2; }
   .ld-account { grid-template-columns: 1fr; }
   .ld-kv--grid2 { grid-template-columns: var(--kv-label) minmax(0, 1fr); }
   .ld-cal__hits { grid-template-columns: 1fr; }

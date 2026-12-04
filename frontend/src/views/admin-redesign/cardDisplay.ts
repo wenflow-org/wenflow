@@ -109,12 +109,20 @@ export function cardDisplayTitle(name: string, goal: string): string {
  * 卡号短写法：`frontier-F100` → `#F100`。
  * 前缀（frontier / preset / 批次名）在整面墙上恒同，印它只占宽；卡号本身才是区分度。
  * 形如 `w6-math-01` 这种非「前缀-短号」的卡号原样返回（运营认得它）。
+ *
+ * 2026-12-04 走查：`golden-E10-excel-oneoff` 这类「批次-档位-描述词」的长卡号此前原样上墙，
+ * 在选卡列表里被连字符硬拆成两行。这类卡号取「档位 + 序号」段当短号（→ `#E10`）：
+ * 同一批内的序号才是运营实际用来指认的（「E10 那张」），后缀描述词只是 slug。
  */
 export function shortCardKey(key: string): string {
   const k = String(key || '').trim()
   if (!k) return ''
   const m = /^[a-z][a-z0-9]*-([A-Za-z]?\d{1,4})$/i.exec(k)
-  return m ? `#${m[1].toUpperCase()}` : k
+  if (m) return `#${m[1].toUpperCase()}`
+  // 批次-档位-描述：golden-E10-excel-oneoff / golden-B14-c-pointer → #E10 / #B14
+  const tiered = /^[a-z][a-z0-9]*-([A-Za-z]\d{1,4})(?:-[a-z0-9-]+)?$/i.exec(k)
+  if (tiered) return `#${tiered[1].toUpperCase()}`
+  return k
 }
 
 /** 档位标签：A–E（难度档）与 F1–F5A/B（frontier 批次档）。卡库按它筛。 */

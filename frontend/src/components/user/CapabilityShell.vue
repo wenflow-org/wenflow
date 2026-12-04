@@ -112,15 +112,17 @@ const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
   align-content: start;
 }
 
-/* ===== 页头分段器：与顶部主导航同一中轴（2026-11-08 走查） =====
-   此前 fit-content 左对齐：tab 栏只有 ~260px 宽、孤零零贴在左边，右边空 1000px；
-   而全站顶部 5 个主导航是水平居中的——上下两条轴明显错开，没页面大标题压阵时
-   头重脚轻。改居中 + 放宽单个 tab 内距，让两者中轴重合、上下呼应。
-   seg-right 插槽存在时仍靠右（学习历史页的总计量），此时整行回到 space-between。 */
+/* ===== 页头分段器：与内容区左缘对齐（2026-12-05 C 端走查改口径） =====
+   两个口径都记录在这里，别再互相翻烧饼：
+   - 2026-11-08：居中，理由是「顶部 5 个主导航水平居中，上下两条轴要重合」；
+   - 2026-12-05：改左对齐。理由是跨页基准——学习台 / 知识图谱 / 学习状态三页的标题
+     全部贴内容区左缘，只有个人中心这组 tab 飘在正中，切页时对齐基准跳一次；
+     页内内容（卡片、表单）也都是左对齐，tab 跟着内容走更稳。
+   seg-right 插槽存在时仍靠右（学习历史页的总计量），此时整行 space-between。 */
 .uc__segrow {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 16px;
   flex-wrap: wrap;
 }

@@ -277,8 +277,8 @@
         <article class="uc-card uc-card--danger" aria-labelledby="danger-title" aria-describedby="danger-desc">
           <div class="uc-card__head">
             <div>
-              <h3 id="danger-title">注销账号 <span class="danger-tag">不可撤销</span></h3>
-              <p id="danger-desc">注销后账号将不可用，学习数据无法再访问。如需恢复请联系管理员。</p>
+              <h3 id="danger-title">停用账号 <span class="danger-tag">可联系管理员恢复</span></h3>
+              <p id="danger-desc">停用后账号将无法登录，学习数据暂时不可访问。需要恢复时请联系管理员。</p>
             </div>
           </div>
           <div class="danger-form">
@@ -299,7 +299,7 @@
               :title="deactivatePassword ? '永久注销此账号' : '输入当前密码后可注销'"
               @click="handleDeactivate"
             >
-              {{ deactivating ? '注销中…' : '注销账号' }}
+              {{ deactivating ? '停用中…' : '停用账号' }}
             </button>
           </div>
         </article>
@@ -967,9 +967,12 @@ const handleDeactivate = async () => {
     return;
   }
   const ok = await askConfirm({
-    title: '注销账号',
-    message: '注销后账号将被标记为已删除，学习数据将无法继续访问。此操作不可自助撤销。',
-    confirmText: '注销',
+    title: '停用账号',
+    // 与后端一致：/users/me/deactivate 是软删除（deletedAt + deletedBy），管理员可 restore。
+    // 此前写「不可撤销」同时又提示「联系管理员恢复」，两句话互相打脸。
+    // 页面卡里已经讲过恢复路径，弹窗只确认这一步，不复读同一句。
+    message: '确认停用当前账号？停用后需要管理员操作才能恢复。',
+    confirmText: '停用',
     danger: true,
     busy: true,
   });
@@ -979,7 +982,7 @@ const handleDeactivate = async () => {
     await request.post('/users/me/deactivate', { password: deactivatePassword.value });
     // store 在 handler 里取（不在 setup 取）：本页有挂载回归测试且未装 pinia
     await useUserStore().logout();
-    toast.success('账号已注销');
+    toast.success('账号已停用');
     await router.replace('/login');
     doneConfirm();
   } catch (error: any) {
@@ -1095,6 +1098,16 @@ const handleDeactivate = async () => {
 
 .settings-cols--security {
   align-items: start;
+  /* 2026-12-05 走查：改密卡（三字段 + 按钮）比注销卡高近一倍，并排时右下方留一大块缺口；
+     危险操作也不该与常规设置平起平坐。改单列、收到 720 宽。
+     账号安全区改为纵向单列（改密在上、注销在下）。 */
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 720px;
+}
+/* 危险区收在常规设置之下：一条发丝分隔 + 稍暗的卡面，不再与改密卡同权重 */
+.settings-cols--security .uc-card--danger {
+  margin-top: 4px;
+  border-style: dashed;
 }
 
 .uc-card--pwd {
