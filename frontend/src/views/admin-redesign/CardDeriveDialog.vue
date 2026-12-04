@@ -8,7 +8,15 @@
        部分失败不整体回滚——按 created/failed 分别汇报，与批量新建「投产半成不报成整单失败」同判例。 -->
   <Teleport v-if="open" to="body">
     <div ref="maskRef" class="mk-modal">
-      <div ref="panelRef" class="mk-modal__panel mk-modal__panel--wide" role="dialog" aria-label="派生学习者">
+      <!-- 选卡步要展示 100+ 张卡的检索列表，720px 宽的 --wide 档偏窄（每行信息挤成两行）；
+           这里按 picker 步单独加宽到 760px，选故事步仍走 --wide。 -->
+      <div
+        ref="panelRef"
+        class="mk-modal__panel"
+        :class="pickerCards.length ? 'mk-modal__panel--picker' : 'mk-modal__panel--wide'"
+        role="dialog"
+        aria-label="派生学习者"
+      >
         <div class="mk-modal__head">
           <!-- 2026-11-11（困惑测试 #43）：入口叫「从卡库派生」，弹层原名「创建虚拟学习者」；
                加上派生路径，三处入口仍共用同一弹层。 -->
@@ -50,21 +58,27 @@
             </div>
             <MkEmptyState v-if="!filteredPickerCards.length" min title="没有命中的卡" />
             <ul v-else class="cdd-cards">
-              <li v-for="c in filteredPickerCards" :key="c.profileId">
-                <label class="mk-field mk-field--switch cdd-card__pick">
+              <li v-for="c in filteredPickerCards" :key="c.profileId" class="cdd-card">
+                <label class="cdd-card__row">
+                  <!-- 勾选框：固定不收缩、与首行文字基线对齐（2026-12-04 排版修复：
+                       此前复用 .mk-field--switch（grid + flex-wrap），文本一长整块折到勾选框下方） -->
                   <input
+                    class="cdd-card__check"
                     type="checkbox"
                     :checked="pickerPicked.includes(c.profileId)"
                     @change="togglePickCard(c.profileId)"
                   />
-                  <!-- 2026-11-11（困惑测试 #43）：合成卡 name 恒为「想解决 + goal」，原样并排印两遍
-                       读作渲染错误；改走全站 cardDisplayTitle 去重，并把搜索承诺的卡号显示出来。 -->
-                  <span class="cdd-task__title" :title="pickerTitle(c)">
-                    {{ pickerTitle(c) }}
-                    <span v-if="pickerSummary(c)" class="cdd-card__summary">{{ pickerSummary(c) }}</span>
-                    <!-- 运营读得懂的识别信息：来源 + 档位；原始 vl- id / builtin 不上列表 -->
-                    <span v-if="pickerBadge(c)" class="cdd-card__badge">{{ pickerBadge(c) }}</span>
-                    <span v-if="pickerKey(c)" class="cdd-card__key mono">{{ pickerKey(c) }}</span>
+                  <span class="cdd-card__body">
+                    <!-- 第一行：左主标题（单行省略）/ 右侧中性软标签 + 等宽卡号（禁止断词） -->
+                    <span class="cdd-card__line">
+                      <span class="cdd-card__title" :title="pickerTitle(c)">{{ pickerTitle(c) }}</span>
+                      <span class="cdd-card__meta">
+                        <span v-if="pickerBadge(c)" class="cdd-card__badge">{{ pickerBadge(c) }}</span>
+                        <span v-if="pickerKey(c)" class="cdd-card__key mono" :title="c.cardKey">{{ pickerKey(c) }}</span>
+                      </span>
+                    </span>
+                    <!-- 第二行：目标描述（中性灰，两行截断） -->
+                    <span v-if="pickerSummary(c)" class="cdd-card__summary" :title="pickerSummary(c)">{{ pickerSummary(c) }}</span>
                   </span>
                 </label>
               </li>
@@ -239,15 +253,21 @@ const filteredPickerCards = computed(() => {
       .some((v) => String(v).toLowerCase().includes(kw))
   })
 })
-/** 选卡行标题：把「想解决 X」与 X 合并成一句（全站 cardDisplayTitle 口径） */
+/** 选卡行标题：角色名。名字以「想…」开头时剥掉前缀（“想学 vlog 剪辑的下班族”→“学 vlog 剪辑的下班族”），
+ *  这张卡的完整目标下沉到第二行副描述。
+ *  2026-12-04 排版修复：此前把「想解决 X」与整句 goal 合并后塞进标题位，导致同一列表里
+ *  「短角色名 + 一句目标」和「整句长目标」两种体例混排，行内节奏会断。
+ *  注意这里不派生人名（personaDisplayName）：100 张卡的检索列表里全是两个字的人名反而无法辨认。 */
 function pickerTitle(c: PickerCard) {
   return cardDisplayTitle(plainMathText(c.name), plainMathText(c.goal || c.summary || ''))
 }
-/** 灰字副行只在它与标题不是同一句时出现（否则就是同一句话印两遍） */
+/** 灰字副行：目标描述。与标题是同一句时不重复印第二遍 */
 function pickerSummary(c: PickerCard) {
   const title = pickerTitle(c)
   const s = plainMathText(String(c.summary || c.goal || '').trim())
-  return s && s !== title ? s : ''
+  if (!s) return ''
+  const norm = (v: string) => v.replace(/\s+/g, '')
+  return norm(s) === norm(title) ? '' : s
 }
 /** 运营读得懂的来源 + 档位；不印内部枚举 */
 function pickerBadge(c: PickerCard): string {
@@ -379,6 +399,14 @@ defineExpose({ openWith, openPicker })
 </script>
 
 <style scoped>
+/* 选卡步的面板宽度（2026-12-04 排版修复）：720px 宽时「标题 + 档位 + 卡号」正好挤爆，
+   每行被迫折成两段。760px 下 100+ 张卡的检索列表一行能读全，一次约可见 7–8 条。 */
+.mk-modal__panel--picker {
+  width: min(760px, 100%);
+}
+@media (min-width: 1440px) {
+  .mk-modal__panel--picker { width: min(820px, 100%); }
+}
 .cdd-lead {
   margin: 0 0 4px;
   font-size: var(--mk-fs-micro);
@@ -417,11 +445,82 @@ defineExpose({ openWith, openPicker })
 .cdd-failed { padding: 10px 12px; border-radius: var(--mk-radius-lg); background: var(--mk-red-bg, #fef2f2); color: var(--mk-red, #dc2626); font-size: var(--mk-fs-micro); }
 .cdd-failed ul { margin: 4px 0 0; padding-left: 18px; }
 .cdd-foot__note { font-size: var(--mk-fs-micro); color: var(--mk-muted); margin-right: auto; }
-.cdd-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 320px; overflow-y: auto; }
-.cdd-card__pick { align-items: flex-start; }
-.cdd-card__pick input[type='checkbox'] { accent-color: var(--mk-blue, #2f6ae0); cursor: pointer; margin-top: 2px; flex: none; }
-.cdd-card__summary { margin-left: 8px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.cdd-card__badge { margin-left: 8px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-/* 卡号（2026-11-11 困惑测试 #43）：搜索承诺可按卡号命中，列表里必须看得到 */
-.cdd-card__key { margin-left: 8px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+/* 选卡列表（2026-12-04 排版修复）
+   此前是 <li> 里直接放 .mk-field--switch（grid，且带 flex-wrap: wrap）：
+   文本一长，整块内容折到勾选框下方，勾选框孤零零悬在文字上方；列表 padding:0
+   又让首项的勾选框顶边被滚动区切掉。现在改为「行容器 flex 两行」+ 行分隔线 + 悬停态。 */
+.cdd-cards {
+  list-style: none;
+  margin: 0;
+  /* 上下留 4px：滚动区首/末项的 1px 底边与勾选框不再贴边被裁 */
+  padding: 4px 0;
+  display: block;
+  max-height: min(46vh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.cdd-card {
+  border-bottom: 1px solid var(--mk-line);
+}
+.cdd-card:last-child { border-bottom: 0; }
+.cdd-card__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+  border-radius: var(--mk-radius-sm);
+  transition: background var(--mk-dur-fast) var(--mk-ease-out);
+}
+.cdd-card__row:hover { background: var(--mk-surface-2); }
+/* 勾选框固定不收缩、与首行文字基线对齐（margin-top 补偿 13px 行的视觉中线） */
+.cdd-card__check {
+  flex: 0 0 auto;
+  margin: 3px 0 0;
+  accent-color: var(--mk-blue, #2f6ae0);
+  cursor: pointer;
+}
+.cdd-card__body { display: grid; gap: 2px; min-width: 0; flex: 1 1 auto; }
+/* 第一行：左标题吃满、右元信息不收缩 */
+.cdd-card__line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.cdd-card__title {
+  font-size: var(--mk-fs-body);
+  font-weight: 600;
+  color: var(--mk-ink);
+  line-height: 1.45;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cdd-card__meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.cdd-card__badge { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+/* 卡号：等宽 + 禁止断词（此前 golden-E10-excel-oneoff 会在连字符处被硬拆成两行） */
+.cdd-card__key {
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+  white-space: nowrap;
+}
+.cdd-card__summary {
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+  line-height: 1.5;
+  /* 两行截断：目标句长短不一，最多两行，避免单条撑高整个列表 */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 </style>

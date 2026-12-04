@@ -53,6 +53,9 @@ vi.mock('@/api/adminApi', () => ({
     /* 卡→虚拟学习者（身份池主操作） */
     cardsTasks: cardsTasksMock,
     cardsClone: cardsCloneMock,
+    /* 加载内置卡库（2026-12-04）：探测 + 幂等加载 */
+    cardsLibraryInfo: vi.fn(async () => ({ data: { data: { available: true, total: 100 } } })),
+    cardsLibraryLoad: vi.fn(async () => ({ data: { data: { results: [], summary: { total: 100, created: 100, updated: 0, skipped: 0, failed: 0 } } } })),
   },
 }));
 
@@ -134,12 +137,12 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     // 2026-12-03：两张 KPI 卡撤掉，读数与筛选合并为工具栏分段 Tab
     expect(w.findAll('.mk-kpi')).toHaveLength(0);
     const tabs = w.findAll('.vlc-tabs .mk-seg__item').map((x) => x.text().replace(/\s+/g, ''));
-    expect(tabs).toEqual(['全部2', '预置1', '合成0', '自建1', '已派生0']);
+    // 2026-12-04：预置档随平台预置 VL 退役（卡库只剩合成 / 自建 / 已派生）
+    expect(tabs).toEqual(['全部2', '合成0', '自建2', '已派生0']);
     const wall = w.findAll('.vlc-card');
     expect(wall).toHaveLength(2);
     expect(wall[0].text()).toContain('高一学生小陈');
     expect(wall[0].text()).toContain('web');
-    expect(wall[1].text()).toContain('预置');
     // 视图切换：卡片 / 表格
     expect(w.findAll('.vlc-viewseg .mk-seg__item').map((x) => x.text())).toEqual(['卡片', '表格']);
   });
@@ -280,12 +283,13 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     }));
     const w = await mountPage();
     const chips = w.findAll('.vlc-card__tags .mk-badge');
-    /* 2026-11-07：来源徽标从卡头挪到卡脚这一行（「合成 / 预置」与档位、卡号同一行底栏），
-       所以这里第一枚是来源，后面才是卡标签。 */
-    expect(chips.map((c) => c.text())).toEqual(['预置', '学习', '考试备战']);
+    /* 2026-11-07：来源徽标从卡头挪到卡脚这一行（来源与档位、卡号同一行底栏），
+       所以这里第一枚是来源，后面才是卡标签。
+       2026-12-04：预置档退役后，这类旧预置卡按「自建」归类（库里已无平台预置卡）。 */
+    expect(chips.map((c) => c.text())).toEqual(['自建', '学习', '考试备战']);
     // 2026-10-26：标签不再挂「场景类型 / 目标类型」注释型 title
     // （首枚是来源徽标，它自带来源释义的 title；卡标签在它之后）
-    expect(chips[0].text()).toBe('预置');
+    expect(chips[0].text()).toBe('自建');
     expect(chips[1].attributes('title')).toBeUndefined();
     expect(chips[2].attributes('title')).toBeUndefined();
     expect(w.find('.vlc-card__tags').text()).not.toContain('preset:');

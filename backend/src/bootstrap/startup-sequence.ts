@@ -47,7 +47,6 @@ export interface StartupSequenceDeps {
   runPromptFileSeed(): Promise<void>;
   runFieldRoutingSeed(): Promise<void>;
   runAdminSeed(): Promise<void>;
-  runLearnerCardsSeed(): Promise<void>;
   purgeRetiredSkills(): Promise<void>;
   runSkillModelConfigSeed(): Promise<void>;
   initializeGateway(): Promise<EduClawGateway>;
@@ -93,10 +92,9 @@ export async function runStartupSequence(
   await deps.runPromptFileSeed();
   await deps.runFieldRoutingSeed();
   await deps.runAdminSeed();
-  // 默认卡库播种（2026-10-29 用户拍板：新部署开箱即有默认金标/边界卡；2026-11-25 收束为 100 张；仅卡库为空时播种）。
-  // 卡库选角原则不变（2026-10-09）：播种的是「卡」，空白项目仍零 VL 实例起步；
-  // 预制 VL 实例播种保持退役，需要时显式调 runBuiltinVirtualLearnersSeed，见 bootstrap/seeds.ts。
-  await deps.runLearnerCardsSeed();
+  // 2026-12-04 用户拍板「不再预制，以加载 / 导入为主」：启动不再写卡库。
+  // 内置卡库改为卡库页显式「加载卡库」（services/virtual-lab/card-library-load.service.ts），
+  // 新库打开时是空的，由空态引导加载——不再出现「开机就有了 100 张、运营不知道哪来的」。
 
   await deps.purgeRetiredSkills();
   await deps.runSkillModelConfigSeed();

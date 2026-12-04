@@ -12,16 +12,21 @@
       title="学习者卡库"
     >
       <template #actions>
-        <!-- 预置「一键加载」：只在真有缺卡 / 待升级 / 定义回退时出现——9 张预置卡都在墙上时
-             它是个没有结果的动作。悬停说明在 2026-10-26 从 KPI 卡搬进页头时丢过一次（#47），补回。 -->
+        <!-- 加载内置卡库（2026-12-04 用户拍板：不再预制，以加载 / 导入为主）。
+             启动期不再自动播种，卡库靠这里显式加载；幂等补缺，重复点不会产生重复卡。 -->
         <button
-          v-if="presetActionable"
+          v-if="libraryInfo?.available"
           type="button"
           class="mk-btn mk-btn--sm"
-          title="把平台预置身份卡写进卡库：只补缺失 / 待升级的卡，不随平台启动自动同步"
-          :disabled="presetLoading"
-          @click="doLoadPresets"
-        >{{ presetLoading ? '同步中…' : '一键加载' }}</button>
+          :title="`加载内置卡库（${libraryInfo.total} 张）：只补卡库缺的卡，已有的跳过，重复点不会产生重复卡`"
+          :disabled="libraryLoading"
+          @click="doLoadLibrary"
+        >
+          <!-- 忙碌态走共用 <MkLoading inline>（规则 5）：按钮内手写「加载中…」会被守卫拦下，
+               MkLoading 的根节点是 span，正是为放进 button 承载忙碌态而定的 -->
+          <MkLoading v-if="libraryLoading" inline text="载入中…" />
+          <template v-else>加载卡库（{{ libraryInfo.total }} 张）</template>
+        </button>
         <!-- 后端只导出「自建卡」：自建卡为 0 时导出的是一个空文件 -->
         <button
           v-if="(summary?.custom ?? 0) > 0"
@@ -164,15 +169,27 @@
         action-text="去虚拟学习者"
         @action="goInstances"
       />
-      <!-- 2026-11-06 视觉走查：主操作改走 action-text（与全站空态同一条渲染路径），
-           并补上「为什么空」的一句——块级空态统一为「标题 + 一句为什么 + 可选动作」。 -->
+      <!-- 2026-12-04 用户拍板「不再预制，以加载 / 导入为主」：启动不再自动播种，
+           新库打开就是空的——空态必须把人引到「加载」这条主路上，而不是让他以为卡库坏了。
+           有内置卡库文件时主操作=加载卡库（一句话说明是幂等补缺、可重复点），
+           精简部署没有该文件时退回导入卡。 -->
       <MkEmptyState
         v-else-if="!wallCards.length"
         title="卡库还是空的"
-        description="还没有身份卡。"
-        action-text="导入第一张卡"
-        @action="openImport"
-      />
+        :description="libraryInfo?.available
+          ? `还没有身份卡。先加载内置卡库（${libraryInfo.total} 张），或导入你自己的卡文档。`
+          : (libraryInfo?.reason || '还没有身份卡。导入一份卡文档（YAML / JSON）即可开工。')"
+        :action-text="libraryInfo?.available ? (libraryLoading ? '加载中…' : `加载内置卡库（${libraryInfo.total} 张）`) : '导入第一张卡'"
+        :action-busy="libraryLoading"
+        @action="libraryInfo?.available ? doLoadLibrary() : openImport()"
+      >
+        <button
+          v-if="libraryInfo?.available"
+          type="button"
+          class="mk-link vlc-empty__alt"
+          @click="openImport"
+        >或导入自己的卡文档 →</button>
+      </MkEmptyState>
       <!-- 筛选后 0 行是「卡内列表」场景，按规范用一行式内联空态（MkEmptyState + --line 修饰）。 -->
       <MkEmptyState
         v-else-if="!filtered.length"
@@ -378,6 +395,7 @@ import { Plus } from 'lucide-vue-next'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
+import MkLoading from '@/components/mk/MkLoading.vue'
 import MkSkeleton from '@/components/mk/MkSkeleton.vue'
 import Pagination from './Pagination.vue'
 import VirtualLearnerCreate from './VirtualLearnerCreate.vue'
@@ -441,8 +459,9 @@ const indexError = ref('')
 const keyword = ref('')
 /** 档位筛选（空串 = 全部）：选项从墙上真实存在的标签里算，不维护固定词表 */
 const tier = ref('')
-/** 来源分段（2026-12-03）：'' = 全部；derived = 只看已派生过实例的卡。 */
-type SourceTab = '' | 'preset' | 'synthetic' | 'custom' | 'derived'
+/** 来源分段（2026-12-04）：'' = 全部；derived = 只看已派生过实例的卡。
+ *  「预置」档随平台预置 VL 退役——卡库只剩加载进来的合成卡与自建卡。 */
+type SourceTab = '' | 'synthetic' | 'custom' | 'derived'
 const tab = ref<SourceTab>('')
 /** 视图：卡片墙认人、紧凑表格定位（100+ 张合成卡筛选时表格效率高一个量级）。 */
 const view = ref<'cards' | 'table'>('cards')
@@ -468,9 +487,9 @@ const tierCounts = computed<Record<string, number>>(() => {
 const isInstanceCard = (c: CardWallEntry) => c.isInstance ?? !!c.derivedFrom
 const wallCards = computed(() => cards.value.filter((c) => !isInstanceCard(c)))
 
-/** 来源归类（与卡脚徽章同一口径）：预置 / 合成 / 其余一律算自建（含 web 采集与后台创建）。 */
-function cardCategory(c: Pick<CardWallEntry, 'preset' | 'sourceKind'>): 'preset' | 'synthetic' | 'custom' {
-  if (c.preset) return 'preset'
+/** 来源归类（与卡脚徽章同一口径）：合成 / 其余一律算自建（含导入、web 采集与后台创建）。
+ *  2026-12-04：卡库不再有「预置」来源（平台预置 VL 退役、9 张预置卡已清库）。 */
+function cardCategory(c: Pick<CardWallEntry, 'preset' | 'sourceKind'>): 'synthetic' | 'custom' {
   if (c.sourceKind === 'synthetic') return 'synthetic'
   return 'custom'
 }
@@ -484,13 +503,15 @@ function onSourceTabKeydown(e: KeyboardEvent) {
 function onTierTabKeydown(e: KeyboardEvent) {
   onTabRowKeydown(e, (i) => { tier.value = tierOptions.value[i]?.value ?? '' })
 }
-/** 分段读数取卡墙底册（不随关键词变化）：它回答「库里有什么」，不是「这次搜到几张」。 */
+/** 来源分段（读数即筛选入口）：全部 / 合成 / 自建 / 已派生。
+ *  2026-12-04 用户拍板「不再预制，以加载 / 导入为主」：卡库只有加载进来的卡（合成=synthetic）
+ *  与自建卡（导入/平台生产），「预置」这一档随平台预置 VL 一并退役。
+ *  数字取卡墙底册，不随搜索变化——它回答「库里有什么」，不是「这次搜到几张」。 */
 const sourceTabs = computed(() => {
   const base = wallCards.value
   const count = (fn: (c: CardWallEntry) => boolean) => base.filter(fn).length
   return [
     { key: '' as SourceTab, label: '全部', count: base.length },
-    { key: 'preset' as SourceTab, label: '预置', count: count((c) => cardCategory(c) === 'preset') },
     { key: 'synthetic' as SourceTab, label: '合成', count: count((c) => cardCategory(c) === 'synthetic') },
     { key: 'custom' as SourceTab, label: '自建', count: count((c) => cardCategory(c) === 'custom') },
     { key: 'derived' as SourceTab, label: '已派生', count: count((c) => (c.derivedCount || 0) > 0) },
@@ -622,75 +643,50 @@ function openCard(c: CardWallEntry) {
   openSubPage('card', c.profileId)
 }
 
-/* ===== 平台预置「一键加载」（#91 / P-67）=====
-   后端：GET /api/admin/presets 只读总览（定义逐条 + 实例对齐状态）；POST 幂等同步。
-   入口位置按 issue 指定落在「预置」KPI 卡内（MkKpi 默认 slot = 卡内附挂位）。 */
-interface PresetOverviewSummary {
-  definitions: number
-  loaded: number
-  missing: number
-  upgradable: number
-  rolledBack: number
-  drifted: number
+/* ===== 加载内置卡库（2026-12-04 用户拍板：不再预制，以加载 / 导入为主）=====
+   后端：GET /api/admin/virtual-learners/cards/library 探测可用性与张数；
+        POST .../cards/library/load 幂等补缺（已有的卡跳过，不覆盖运营改过的卡）。
+   启动期不再自动播种：新库打开是空的，由空态与页头按钮引导这里加载。 */
+interface BundledLibraryInfo {
+  available: boolean
+  total: number
+  reason?: string
 }
-interface PresetLoadResult {
-  created: string[]
-  updated: string[]
-  skipped: string[]
-  drifted: string[]
-  versionAhead: string[]
-  errors: Array<{ presetKey: string; message: string }>
-  overview?: { summary?: PresetOverviewSummary }
+interface BundledLibraryLoadResult {
+  results: Array<{ cardKey: string | null; action: 'created' | 'updated' | 'skipped' | 'failed'; reason?: string }>
+  summary: { total: number; created: number; updated: number; skipped: number; failed: number } | null
 }
 
-const presetLoading = ref(false)
-/** 定义侧快照（只读副信息）：拿不到就不影响页面 */
-const presetSummary = ref<PresetOverviewSummary | null>(null)
+const libraryLoading = ref(false)
+const libraryInfo = ref<BundledLibraryInfo | null>(null)
 
-/** 一键加载只在真有缺卡 / 待升级 / 定义回退时出现（9 张预置卡都在墙上时它没有结果）。
- *  定义侧快照拿不到时保留入口：那说明「是否缺卡」未知，不能因此把唯一的加载口藏掉。 */
-const presetActionable = computed(() => {
-  const s = presetSummary.value
-  if (!s) return true
-  return s.missing > 0 || s.upgradable > 0 || s.rolledBack > 0
-})
-/* 身份卡构成读数改由工具栏分段承担（2026-12-03）：KPI 卡删除后，
-   预置 / 非预置的拆分仍在分段计数里，不再需要卡内说明行。 */
-
-async function loadPresetOverview() {
+async function loadLibraryInfo() {
   try {
-    const res = await adminVirtualLearnersApi.presetsOverview()
-    const d = (res.data?.data ?? res.data) as { summary?: PresetOverviewSummary } | undefined
-    presetSummary.value = d?.summary ?? null
+    const res = await adminVirtualLearnersApi.cardsLibraryInfo()
+    const d = (res.data?.data ?? res.data) as BundledLibraryInfo | undefined
+    libraryInfo.value = d ?? null
   } catch {
-    // 只读副信息：失败保持静态提示（按钮照常可用），不弹 toast 打扰主流程
-    presetSummary.value = null
+    // 只读副信息：拿不到就不显示加载按钮，不影响列表
+    libraryInfo.value = null
   }
 }
 
-async function doLoadPresets() {
-  presetLoading.value = true
+async function doLoadLibrary() {
+  libraryLoading.value = true
   try {
-    const res = await adminVirtualLearnersApi.presetsLoad()
-    const d = (res.data?.data ?? res.data) as PresetLoadResult | undefined
-    if (d?.overview?.summary) presetSummary.value = d.overview.summary
-    const parts = [
-      `新建 ${d?.created?.length ?? 0}`,
-      `更新 ${d?.updated?.length ?? 0}`,
-      `跳过 ${d?.skipped?.length ?? 0}`,
-    ]
-    if (d?.versionAhead?.length) parts.push(`定义回退跳过 ${d.versionAhead.length}`)
-    if (d?.drifted?.length) parts.push(`内容不一致 ${d.drifted.length}`)
-    if (d?.errors?.length) parts.push(`失败 ${d.errors.length}`)
-    const message = `预置卡已加载：${parts.join(' · ')}`
-    // 有失败/定义回退时不报「全绿」：同一句结果文案换档，提示仍需人看
-    if (d?.errors?.length || d?.versionAhead?.length) toast.warning(message)
+    const res = await adminVirtualLearnersApi.cardsLibraryLoad()
+    const d = (res.data?.data ?? res.data) as BundledLibraryLoadResult | undefined
+    const s = d?.summary
+    const message = s
+      ? `内置卡库已加载：新增 ${s.created} · 跳过 ${s.skipped}${s.failed ? ` · 失败 ${s.failed}` : ''}`
+      : '内置卡库已加载'
+    if (s?.failed) toast.warning(message)
     else toast.success(message)
     await loadIndex()
   } catch (e) {
-    toast.error(errMsg(e) || '预置卡加载失败')
+    toast.error(errMsg(e) || '内置卡库加载失败')
   } finally {
-    presetLoading.value = false
+    libraryLoading.value = false
   }
 }
 
@@ -732,16 +728,15 @@ function firstTaskText(c: CardWallEntry): string {
   return plainMathText(c.firstTaskTitle || '')
 }
 function sourceText(c: Pick<CardWallEntry, 'preset' | 'sourceKind'>): string {
-  if (c.preset) return '预置'
   if (c.sourceKind === 'web') return 'web'
   if (c.sourceKind === 'synthetic') return '合成'
   return '自建'
 }
-/** 来源软胶囊（2026-12-03 Quiet UI）：预置 / 合成 / 自建共用低饱和 12% 底，
- *  不再用 --info/--ok 这类高对比语义色块把 30 张卡同时点亮。 */
+/** 来源软胶囊（2026-12-03 Quiet UI）：合成 / 自建共用低饱和 12% 底，
+ *  不再用 --info/--ok 这类高对比语义色块把 30 张卡同时点亮。
+ *  2026-12-04：预置档退役，只剩合成 / 自建两种来源。 */
 function sourceChip(c: Pick<CardWallEntry, 'preset' | 'sourceKind'>): string {
   const category = cardCategory(c)
-  if (category === 'preset') return 'vlc-chip--preset'
   if (category === 'synthetic') return 'vlc-chip--synthetic'
   return 'vlc-chip--custom'
 }
@@ -751,7 +746,6 @@ function tierText(c: CardWallEntry): string {
   return t ? tierLabel(t) : ''
 }
 function sourceTitle(c: Pick<CardWallEntry, 'preset' | 'sourceKind'>): string {
-  if (c.preset) return '来源：平台预置'
   if (c.sourceKind === 'web') return '来源：网络采集卡'
   if (c.sourceKind === 'synthetic') return '来源：合成生成卡'
   return '来源：后台创建'
@@ -937,12 +931,12 @@ async function doExport() {
 
 onMounted(() => {
   void loadIndex()
-  void loadPresetOverview()
+  void loadLibraryInfo()
 })
 /* 顶栏刷新：Shell 广播 liveRefreshSeq，本页此前只在挂载时拉一次，别人刚导入/加载的卡看不到 */
 watch(liveRefreshSeq, () => {
   void loadIndex()
-  void loadPresetOverview()
+  void loadLibraryInfo()
 })
 </script>
 
@@ -1203,10 +1197,6 @@ watch(liveRefreshSeq, () => {
   color: var(--mk-muted);
   font-weight: 500;
 }
-.vlc-chip--preset {
-  background: color-mix(in srgb, var(--mk-blue) 12%, transparent);
-  color: var(--mk-blue-text);
-}
 .vlc-chip--synthetic { background: color-mix(in srgb, var(--mk-ink) 8%, transparent); }
 .vlc-chip--custom { background: color-mix(in srgb, var(--mk-violet-fill) 10%, transparent); color: var(--mk-muted); }
 .vlc-chip--derived {
@@ -1246,5 +1236,9 @@ watch(liveRefreshSeq, () => {
   justify-content: space-between;
   gap: 12px;
   margin: 0 16px 12px;
+}
+/* 空态的「或导入自己的卡」次入口：与主按钮上下排开，不与主操作抢视觉重量 */
+.vlc-empty__alt {
+  margin-top: 4px;
 }
 </style>

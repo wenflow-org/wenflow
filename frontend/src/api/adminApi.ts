@@ -1801,9 +1801,19 @@ export const adminVirtualLearnersApi = {
     return adminAxios.get('/admin/virtual-learners/cards/export');
   },
 
-  /** 卡墙索引（2026-10-05 卡库改版）：全部卡（预置+自建）展示摘要 + 分计 */
+  /** 卡墙索引（2026-10-05 卡库改版）：身份卡展示摘要 + 分计 */
   cardsIndex: async () => {
     return adminAxios.get('/admin/virtual-learners/cards/index');
+  },
+
+  /** 内置卡库探测（2026-12-04）：是否可用 + 张数，供卡库空态与页头决定「加载」入口 */
+  cardsLibraryInfo: async () => {
+    return adminAxios.get('/admin/virtual-learners/cards/library');
+  },
+
+  /** 加载内置卡库（幂等补缺：已有的卡跳过，不覆盖运营改过的卡） */
+  cardsLibraryLoad: async () => {
+    return adminAxios.post('/admin/virtual-learners/cards/library/load');
   },
 
   /** 卡详情（卡墙点卡抽屉）：人设/故事池/预算/资料/来源/账号全字段 */

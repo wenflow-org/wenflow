@@ -15,6 +15,7 @@ import { virtualSessionReclaimService } from '../../virtual-lab/session-reclaim.
 import { hydrateSessionLogsField as hydrateVirtualSessionLogsField } from '../../services/virtual-lab/virtual-session-log-store';
 import { virtualCleanupService } from '../../services/virtual-lab/virtual-cleanup.service';
 import { validateCards as validateCardDocument, importCards as importCardDocument, exportCards as exportCardLibrary, getCardWallIndex, getCardDetail, getCardTaskGroups, cloneCardsToLearners, CLONE_MAX_ITEMS } from '../../services/virtual-lab/card-import.service';
+import { getBundledCardLibraryInfo, loadBundledCardLibrary } from '../../services/virtual-lab/card-library-load.service';
 import { sendVirtualSessionError } from './virtual-session-http';
 import type { VirtualSessionRow } from '../../virtual-lab/vlab-types';
 import { createSessionForProfile, parseJson } from '../../virtual-lab/session-factory';
@@ -587,6 +588,33 @@ router.get('/cards/export', async (_req: Request, res) => {
  * 派生实例才有账号，前端按 profileId 派生/进详情，不再依赖卡片 userId 直达画像。
  * GET /api/admin/virtual-learners/cards/index
  */
+router.get('/cards/library', async (_req: Request, res) => {
+  try {
+    res.json({ success: true, data: getBundledCardLibraryInfo() });
+  } catch (error) {
+    logger.error('内置卡库探测失败:', error);
+    res.status(500).json({ success: false, error: (error as Error).message || '内置卡库探测失败' });
+  }
+});
+
+/**
+ * 加载内置卡库（2026-12-04 用户拍板：不再预制，以加载 / 导入为主）。
+ * 幂等补缺：只补卡库缺的卡，已有的跳过；不建账号（模板卡 userId=null）。
+ * POST /api/admin/virtual-learners/cards/library/load
+ */
+router.post('/cards/library/load', async (_req: Request, res) => {
+  try {
+    const result = await loadBundledCardLibrary();
+    if (result.parseError) {
+      return res.status(409).json({ success: false, error: result.parseError });
+    }
+    res.json({ success: true, data: result });
+  } catch (error) {
+    logger.error('内置卡库加载失败:', error);
+    res.status(500).json({ success: false, error: (error as Error).message || '内置卡库加载失败' });
+  }
+});
+
 router.get('/cards/index', async (_req: Request, res) => {
   try {
     const data = await getCardWallIndex();
