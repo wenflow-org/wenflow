@@ -242,6 +242,17 @@ html, body {
 .v2-page > .v2footer {
   margin-top: auto;
 }
+/* Teleport 到 body 的弹层（2026-12-05 走查）：
+   Vue 的 Teleport 把节点搬到 body 下，原先挂在 .v2-page 上的作用域变量与控件档
+   全部失配——「调整这条路径 / 路径说明」两个弹层里的按钮因此塌成 UA 默认样式
+   （文字贴边、无底色无高度）。给弹层根节点加 .v2-portal 后，
+   ① 这里补回同一份画布变量；② 下方按钮/焦点环那组选择器已写成
+   :is(.v2-page, .v2-portal)，两端共用同一处声明，不再各写一套。
+   （--mk-fs-scale 等字号档来自 :root，不需要补。） */
+.v2-portal {
+  --canvas: color-mix(in srgb, var(--mk-bg) 97%, var(--mk-blue) 3%);
+  font-family: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", Inter, sans-serif;
+}
 /* main 撑满剩余空间：与 footer 的 margin-top:auto 配合实现真正吸底
    （此前多数页面 main 未设 flex:1，内容不足一屏时 footer 悬在半空） */
 .v2-page > main {
@@ -277,12 +288,12 @@ html, body {
    （2026-10-02「友好而平」批次）：投影只剩 --wf-shadow-raised/overlay/modal 三档中性档，
    主按钮一律无投影；暗色下三档由 tokens.css 自行翻转为深色 rgba(0,0,0,·)，不必再单独覆写。 */
 
-[data-theme='dark'] .v2-page .btn-ghost {
+[data-theme='dark'] :is(.v2-page, .v2-portal) .btn-ghost {
   background: var(--surface);
   border-color: var(--line);
 }
 
-[data-theme='dark'] .v2-page .btn-ghost:not(:disabled):hover {
+[data-theme='dark'] :is(.v2-page, .v2-portal) .btn-ghost:not(:disabled):hover {
   border-color: rgba(77, 139, 248, 0.4);
   color: var(--blue-deep);
 }
@@ -416,7 +427,7 @@ html, body {
 /* 焦点可见性（可访问性基线）：用户侧统一 focus 样式
    [role="button"] 必须在列：div/span + role=button 的控件不是 <button>，
    漏了它这类控件就没有焦点环（原型显式包含） */
-.v2-page :is(button, a, input, textarea, select, [tabindex], [role="button"]):focus-visible {
+:is(.v2-page, .v2-portal) :is(button, a, input, textarea, select, [tabindex], [role="button"]):focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
@@ -428,7 +439,7 @@ html, body {
    否则 .v2-page 的类+元素特异性 (0,1,1) 会压过 .uc-btn--primary 的 (0,1,0)，
    导致个人中心按钮渐变/背景被清空；同样排除全局样式的 MK 下拉触发器
    （MkSelect 的样式在 mk-select.css，裸 class 只有 (0,1,0)，会被这条归零清成透明底）。 */
-.v2-page button:where(:not(.el-button):not(.uc-btn):not(.mk-select__trigger):not(.mk-pillselect)) {
+:is(.v2-page, .v2-portal) button:where(:not(.el-button):not(.uc-btn):not(.mk-select__trigger):not(.mk-pillselect)) {
   font: inherit;
   letter-spacing: inherit;
   line-height: inherit;
@@ -529,18 +540,24 @@ html, body {
   height: 8px;
 }
 
-.v2-page .btn-primary {
+:is(.v2-page, .v2-portal) .btn-primary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
   /* SPEC §1 控件档：默认主按钮 32px 高 / 0 14px 内边距 / 13px 字。
-     2026-11-30 用户拍板：C 端主 CTA 回全圆角胶囊。高度仍守住 32px 档，
-     只把 --mk-radius-md 换成 pill，不改密度。 */
+     圆角两度翻转，记录在这里别再翻：
+     · 2026-11-30 用户拍板「C 端主 CTA 回全圆角胶囊」→ --wf-radius-pill；
+     · 2026-12-05 走查改回标准控件档 → --mk-radius-md(8px)。
+       起因是同屏打架：路径详情页头卡「▶ 开始学习」是胶囊，紧下面课表里的
+       「开始学习」是 8px 圆角，两颗同名按钮两个形状。设计系统里按钮本就属
+       「控件」档（ADMIN_VISUAL_LAYER_SPEC 圆角阶梯 4/6/8/12/16/999），
+       胶囊是给标签/头像/进度条的，主按钮回 8px 才与 .btn-ghost 同档。
+       大幅 CTA（--lg）仍保留胶囊，那是另一个尺寸角色，不与控件档混排。 */
   height: 32px;
   padding: 0 14px;
   border: 0;
-  border-radius: var(--wf-radius-pill);
+  border-radius: var(--mk-radius-md);
   /* 主按钮纯色 --blue（原 135deg 蓝→深蓝渐变已退役）：
      「友好而平」规定主操作是实色，渐变制造的高光感与暖平基调相冲。 */
   background: var(--blue);
@@ -559,31 +576,31 @@ html, body {
 /* 独立尺寸角色不吃上面的紧凑档：
    --block 是表单全宽提交键（认证页 12px 内边距 / 14.5px 字），保留 16px 圆角；
    --lg 是大幅 CTA（13px 26px / 15px 字），同样收成胶囊。 */
-.v2-page .btn-primary--block,
-.v2-page .btn-primary--lg {
+:is(.v2-page, .v2-portal) .btn-primary--block,
+:is(.v2-page, .v2-portal) .btn-primary--lg {
   height: auto;
 }
-.v2-page .btn-primary--block {
+:is(.v2-page, .v2-portal) .btn-primary--block {
   border-radius: var(--mk-radius-xl);
 }
-.v2-page .btn-primary--lg {
+:is(.v2-page, .v2-portal) .btn-primary--lg {
   border-radius: var(--wf-radius-pill);
 }
-.v2-page .btn-primary:not(:disabled):hover {
+:is(.v2-page, .v2-portal) .btn-primary:not(:disabled):hover {
   background: var(--wf-color-primary-dark);
 }
-.v2-page .btn-primary:not(:disabled):active {
+:is(.v2-page, .v2-portal) .btn-primary:not(:disabled):active {
   transform: scale(0.98);
 }
 
-.v2-page .btn-primary--off {
+:is(.v2-page, .v2-portal) .btn-primary--off {
   opacity: 0.55;
   cursor: default;
   /* 禁用态不参与抬升：主按钮的 --wf-shadow-raised 在这里收回 */
   box-shadow: none;
 }
 
-.v2-page .btn-ghost {
+:is(.v2-page, .v2-portal) .btn-ghost {
   /* SPEC §1 控件档：次级按钮与主按钮同档 —— 32px 高 / 0 14px 内边距 / 8px 圆角 / 13px 字。
      inline-flex + 居中：与主按钮同一基线，图标与文字不再各自漂移。 */
   display: inline-flex;
@@ -602,13 +619,13 @@ html, body {
   cursor: pointer;
   transition: transform var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur) var(--mk-ease-out), color var(--mk-dur) var(--mk-ease-out), background var(--mk-dur) var(--mk-ease-out);
 }
-.v2-page .btn-ghost:not(:disabled):hover {
+:is(.v2-page, .v2-portal) .btn-ghost:not(:disabled):hover {
   /* 原型 wf-btn--ghost:hover：边框/文字/浅底变色即可，无抬升 */
   border-color: color-mix(in srgb, var(--blue) 35%, transparent);
   background: color-mix(in srgb, var(--blue) 4%, var(--surface));
   color: var(--blue-deep);
 }
-.v2-page .btn-ghost:not(:disabled):active {
+:is(.v2-page, .v2-portal) .btn-ghost:not(:disabled):active {
   transform: scale(0.98);
 }
 
@@ -1009,7 +1026,7 @@ html, body {
      主/次 CTA 是全页核心动作，按 HIG 触控下限抬回 44px（内边距不动、用 min-height 抬，
      字号维持 13px，视觉增量只有上下 3px），文字链/芯片类不在此列仍走 36-40 档。
      表单全宽提交键（.btn-primary--block，46px）是另一类角色，不跟着动。 */
-  .v2-page .btn-primary:not(.btn-primary--block) {
+  :is(.v2-page, .v2-portal) .btn-primary:not(.btn-primary--block) {
     padding: 9px 17px;
     font-size: calc(13px * var(--mk-fs-scale));
     min-height: 44px;
@@ -1023,7 +1040,7 @@ html, body {
      全宽变体（.btn-ghost--block）与主按钮的全宽提交键同属一类，不跟着动。 */
   /* ghost 原本不是 flex：min-height 后文字会顶在上方、图标与文字间的空格折叠，
      因此补 inline-flex + 居中 + 6px 间距（与主按钮的 gap 7px 同档）。 */
-  .v2-page .btn-ghost:not(.btn-ghost--block) {
+  :is(.v2-page, .v2-portal) .btn-ghost:not(.btn-ghost--block) {
     padding: 8px 14px;
     font-size: calc(13px * var(--mk-fs-scale));
     min-height: 44px;

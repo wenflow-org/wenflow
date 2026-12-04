@@ -27,10 +27,16 @@ describe('MkSelect 用户侧级联', () => {
   });
 
   it('v2 按钮归零排除 MK 下拉触发器', () => {
-    const start = v2Css.indexOf('.v2-page button:where');
+    /* 2026-12-05：选择器从 `.v2-page button:where(...)` 改成
+       `:is(.v2-page, .v2-portal) button:where(...)`——Teleport 到 body 的弹层里
+       也要吃到同一条归零。排除项不变。 */
+    const start = v2Css.indexOf('button:where(:not(.el-button)');
     expect(start).toBeGreaterThan(-1);
-    const rule = v2Css.slice(start, v2Css.indexOf('{', start));
+    const rule = v2Css.slice(v2Css.lastIndexOf('\n', start), v2Css.indexOf('{', start));
     expect(rule).toContain(':not(.mk-select__trigger)');
     expect(rule).toContain(':not(.mk-pillselect)');
+    /* 作用域必须同时覆盖页面与弹层：只写 .v2-page 会让弹层里的按钮掉回 UA 样式 */
+    expect(rule).toContain('.v2-page');
+    expect(rule).toContain('.v2-portal');
   });
 });

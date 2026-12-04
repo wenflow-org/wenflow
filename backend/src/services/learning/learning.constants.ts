@@ -46,7 +46,11 @@ export const DISPLAY_LABEL_MAP: Record<string, Record<string, string>> = {
     understand: '理解学习方法',
     apply: '应用学习技巧',
     analyze: '分析学习状态',
-    evaluate: '反思学习效果',
+    /* evaluate 档原为「反思学习效果」（2026-12-05 走查）。这个标签是所有领域共用的
+       兜底展示名，而「学习效果」把范围锁死在「学习」这一件事上：一条社交对话课的
+       任务「指出自我监控怎样挤掉对方的话」挂上它，读起来像系统串了领域。
+       改成「复盘与迁移」——同样表达「回看并用到别处」，但不预设被复盘的是什么。 */
+    evaluate: '复盘与迁移',
     create: '规划学习路径'
   }
 };

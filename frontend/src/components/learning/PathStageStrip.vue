@@ -1,6 +1,6 @@
 <template>
   <nav v-if="stages.length" class="path-strip" aria-label="路径阶段结构">
-    <ol ref="listEl" class="path-strip__list">
+    <ol ref="listEl" class="path-strip__list" :class="{ 'path-strip__list--even': stages.length <= 6 }">
       <li
         v-for="item in stages"
         :key="item.index"
@@ -92,10 +92,21 @@ watch(
   scrollbar-width: thin;
 }
 
+/* 单项宽度（2026-12-05 走查）：原先固定 min 140 / max 240，3~4 个阶段时只占画布左半，
+   右侧空出一大条；而每个标签又都被省略号截断。改成「跟着可用空间等分，但给下限」——
+   横向放得下就等分吃满（标题不再被截），放不下就退回可滚动的最小档。 */
 .path-strip__item {
   flex: 0 0 auto;
   min-width: 140px;
   max-width: 240px;
+}
+/* 只在「不超过 6 个阶段」的常见档等分：再多的长路径必须可滚动，强行等分会把标题挤没 */
+@media (min-width: 900px) {
+  .path-strip__list--even .path-strip__item {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+  }
 }
 
 .path-strip__btn {

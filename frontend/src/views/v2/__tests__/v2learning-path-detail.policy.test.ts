@@ -176,6 +176,24 @@ describe('V2LearningPathDetail 调整历史（replanLineage）', () => {
     expect(lineageCard).toBeUndefined();
   });
 
+  it('从未调整过（后端 lineage 恒下发全 null 对象）：不出「调整历史」假壳卡', async () => {
+    /* 2026-12-05 走查：后端 replanLineage 恒下发对象，全 null 也是对象。此前只判
+       「有没有对象」，新建路径点开也是一张「调整历史」卡，展开只有一行「调整时间」。
+       这里给一条 sceneSummary 让「路径说明」入口出现（全无侧栏信息时该入口本就隐藏）。 */
+    const w = await mountDetail({
+      createdAt: '2026-12-04T11:58:00.000Z',
+      sceneSummary: { title: '一次把报销流程走通' },
+      replanLineage: { sourcePathId: null, replanMode: null, triggerSource: null, reason: null },
+    });
+    const lineageCard = w.findAll('.sidecard').find((c) => c.text().includes('调整历史'));
+    expect(lineageCard, '没调整过却出了「调整历史」卡：初始创建被冒充成一次调整').toBeUndefined();
+    // 初始创建时间改由弹层里一句事实说明承担
+    await w.find('.hero__actions .btn-ghost[title^="查看设计依据"]').trigger('click');
+    await flushPromises();
+    expect(w.find('.sidecard__lineage-none').text()).toContain('还没有调整过');
+    expect(w.find('.sidecard__lineage-none').text()).toContain('12月4日');
+  });
+
   it('有 lineage：折叠卡默认收起，展开后展示人话方式/时间/来源/原因，源路径不同才给链接', async () => {
     const w = await mountDetail({
       createdAt: '2026-11-29T04:01:38.027Z',

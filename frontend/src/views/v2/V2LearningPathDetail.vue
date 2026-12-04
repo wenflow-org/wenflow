@@ -185,7 +185,10 @@
           </div>
         </section>
 
-        <PathStageStrip v-if="stages.length" :stages="stageStripItems" @select="jumpToStage" />
+        <!-- 阶段快捷条（2026-12-05 走查）：本意是长路径的快速锚点，但 ≤3 个阶段时
+             它和紧下方的「课程安排 · N 个阶段」列表逐条重名，一枚枚却都被截成「…」，
+             右侧还空着 60% 的画布宽——纯粹是噪声。阶段数 >3 才出（那时翻找才有价值）。 -->
+        <PathStageStrip v-if="stages.length > 3" :stages="stageStripItems" @select="jumpToStage" />
 
         <div class="detail__grid">
           <!-- 主列 -->
@@ -250,7 +253,13 @@
                   </span>
                   <div class="task__body">
                     <strong>{{ task.title || task.displayLabel }}</strong>
-                    <p v-if="taskCls(task) === 'current' && taskGoalPreview(task)" class="task__goal-preview">
+                    <!-- 本课要解决（预览一行）：展开「看本课目标」后隐去——展开区里的
+                         「本课说明」是同一段话的完整正文，预览行留着就是同一段读两遍
+                         （2026-12-05 走查）。收起时预览承担「不点也能看个大概」。 -->
+                    <p
+                      v-if="taskCls(task) === 'current' && taskGoalPreview(task) && !expandedTaskGoalIds.has(task.id)"
+                      class="task__goal-preview"
+                    >
                       本课要解决：{{ taskGoalPreview(task) }}
                     </p>
                     <!-- 知识组件胶囊（2026-11-18 方向五）：这节课点亮哪些能力单元。
@@ -324,6 +333,9 @@
                   </div>
                   <div v-if="expandedTaskGoalIds.has(task.id) && hasTaskGoalDetail(task)" class="task__goal-detail">
                     <p v-if="task.coreConcept" class="task__goal-row"><b>核心概念：</b>{{ task.coreConcept }}</p>
+                    <!-- 本课说明（2026-12-05 走查）：上方「本课要解决」是这句话的前 72 字预览，
+                         展开后再原样重打一遍整段等于同一段话读两次。改为「原地续读」——
+                         展开时预览行隐去，这里给出完整正文；收起时反之。既不复读也不丢尾段。 -->
                     <p v-if="task.description" class="task__goal-row"><b>本课说明：</b>{{ task.description }}</p>
                     <div v-if="taskObjectivesOf(task).length" class="task__goal-row">
                       <b>学习目标：</b>
@@ -384,8 +396,10 @@
                主列吃满 1080px，阶段与任务优先。 -->
           <Teleport to="body">
             <!-- v-show 而不是 v-if：弹层内容常驻 DOM（关闭时 display:none），
-                 既保证「路径说明」打开即完整，也不让侧栏的折叠状态在每次关闭后重置。 -->
-            <div v-show="sideOpen" class="side-modal-mask" @click.self="closeSideModal">
+                 既保证「路径说明」打开即完整，也不让侧栏的折叠状态在每次关闭后重置。
+                 v2-portal：Teleport 到 body 后已在 .v2-page 之外，全局控件档
+                 （v2.css 的 :is(.v2-page, .v2-portal) 那组）靠这个类继续命中。 -->
+            <div v-show="sideOpen" class="side-modal-mask v2-portal" @click.self="closeSideModal">
               <div
                 ref="sideModalRef"
                 class="side-modal card"
@@ -482,8 +496,12 @@
                     <dd>{{ row.value }}</dd>
                   </div>
                 </dl>
+                <!-- 问题背景（2026-12-05 走查）：只在设计意图卡还是「卡片预览态」时折叠。
+                     在「路径说明」弹层里它是唯一入口、外层已经没有折叠意义，
+                     再套一层折叠＝连点两次才看到 3 行字，故弹层内直接平铺。 -->
                 <div v-if="sceneProblemBackground" class="sidecard__bg">
                   <button
+                    v-if="!sideOpen"
                     type="button"
                     class="sidecard__bg-head"
                     :aria-expanded="bgExpanded"
@@ -492,13 +510,18 @@
                     <span>问题背景</span>
                     <span class="sidecard__bg-chev" :class="{ 'sidecard__bg-chev--open': bgExpanded }">▾</span>
                   </button>
-                  <p v-if="bgExpanded" class="sidecard__bg-text">{{ sceneProblemBackground }}</p>
+                  <p v-if="!sideOpen && !bgExpanded" class="sidecard__bg-label">问题背景</p>
+                  <p v-if="bgExpanded || sideOpen" class="sidecard__bg-text">{{ sceneProblemBackground }}</p>
                 </div>
               </div>
             </section>
 
-            <!-- 调整历史（replanLineage，单跳链）：本次路径来自哪次调整；旧路径无 lineage 不渲染（不出空态卡） -->
-            <section v-if="lineageRows.length || lineageSourcePathId" class="card sidecard">
+            <!-- 调整历史（replanLineage，单跳链）：本次路径来自哪次调整。
+                 2026-12-05 走查：后端 lineage 恒下发对象（全 null 也是对象），
+                 原条件只看「有没有对象」，于是从没调过的新路径也出一张「调整历史」卡，
+                 展开只有一行「调整时间」——初始创建被冒充成一次调整。
+                 现改为只在**确有调整**时出卡；没有调整时整卡不渲染（与旧路径一致）。 -->
+            <section v-if="lineageHasAdjustment" class="card sidecard">
               <button
                 type="button"
                 class="sidecard__head"
@@ -524,6 +547,11 @@
                 >查看调整前的路径</router-link>
               </div>
             </section>
+            <!-- 没调整过的路径：不再出「调整历史」空壳卡，改用一行事实说明「什么时候建的」，
+                 放在「路径说明」弹层里，与上面两块依据信息同一栏。 -->
+            <p v-else-if="sideOpen && lineageCreatedAt" class="sidecard__lineage-none">
+              这条路径还没有调整过，初始创建于 {{ lineageCreatedAt }}。
+            </p>
                   </aside>
                 </div>
               </div>
@@ -539,7 +567,9 @@
          fixed + z-index 40、挂在过渡层之外，于是压在遮罩上面（手机上弹窗打开时标签栏还亮着）。
          移出页面后两者进同一层叠上下文，z 值即秩序。 -->
     <Teleport to="body">
-      <div v-if="adjustDialogOpen" class="adjust-dialog-mask" @click.self="adjustDialogOpen = false">
+      <!-- v2-portal：同上，「调整这条路径」弹层的按钮/焦点环靠它命中
+           v2.css 里 :is(.v2-page, .v2-portal) 那组全局控件档。 -->
+      <div v-if="adjustDialogOpen" class="adjust-dialog-mask v2-portal" @click.self="adjustDialogOpen = false">
       <!-- role/aria-modal + 打开移焦：含破坏性 rebuild，读屏与键盘用户要能感知弹窗边界并从弹窗内开始 Tab -->
       <div ref="adjustDialogRef" class="adjust-dialog card" role="dialog" aria-modal="true" aria-labelledby="adjustDialogTitle" tabindex="-1">
         <div class="adjust-dialog__head">
@@ -669,6 +699,16 @@
 
           <!-- reshape 调整范围：仅当前阶段（老行为） / 当前及之后 / 自选起始阶段 -->
           <div v-if="adjustMode === 'reshape' && !aiAdvice && reshapeScopeUsable" class="adjust-scope">
+            <!-- 只有 1 个可选范围时不出单选卡（2026-12-05 走查）：一颗孤零零亮着蓝框的
+                 「只改当前阶段」既不像选项、又在暗示「还有别的可选」；直接一句说明，
+                 并把下方输入框占位符换成「只微调这一阶段」的例子，避免教用户跨阶段改写。 -->
+            <template v-if="reshapeSingleScope">
+              <p class="adjust-scope__label">调整范围</p>
+              <p class="adjust-scope__single">
+                还没开始学，这次只调整<template v-if="firstOpenStageNo">第 {{ firstOpenStageNo }} 阶段</template>这一阶段的安排。
+              </p>
+            </template>
+            <template v-else>
             <p class="adjust-scope__label">调整范围</p>
             <div class="adjust-scope__opts">
               <button
@@ -719,6 +759,7 @@
             <p v-if="adjustScope !== 'next' && !reshapeFromOptions.length" class="adjust-form__warn">
               当前路径没有可调整的未学阶段了。
             </p>
+            </template>
           </div>
 
           <!-- AI 诊断结果：建议卡（auto 场景诊断完成后展示，确认后才执行） -->
@@ -1269,14 +1310,28 @@ function formatLineageTime(raw: unknown): string {
   return `${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** 这次路径是否真的被调整过：后端 replanLineage 恒下发对象（全 null 也是对象），
+ *  所以「有 lineage」不等于「调整过」。只有 replanMode / triggerSource / reason /
+ *  指向他条路径的 sourcePathId 至少一项有值，才算一次真实调整。 */
+const lineageHasAdjustment = computed(() => {
+  const ln = lineage.value;
+  if (!ln) return false;
+  const mode = typeof ln.replanMode === 'string' && ln.replanMode.trim();
+  const trigger = typeof ln.triggerSource === 'string' && ln.triggerSource.trim();
+  const reason = typeof ln.reason === 'string' && ln.reason.trim();
+  return !!(mode || trigger || reason || lineageSourcePathId.value);
+});
+
+/** 初始创建时间：没有调整记录时，用它回答「这条路径是什么时候建的」，
+ *  而不是把创建时间写成一行「调整时间」——那会把初始创建冒充成一次调整。 */
+const lineageCreatedAt = computed(() => formatLineageTime(path.value?.createdAt));
+
 const lineageRows = computed(() => {
   const ln = lineage.value;
   if (!ln) return [];
   const rows: Array<{ label: string; value: string }> = [];
   const mode = typeof ln.replanMode === 'string' && ln.replanMode ? (REPLAN_MODE_LABELS[ln.replanMode] || ln.replanMode) : '';
   if (mode) rows.push({ label: '调整方式', value: mode });
-  const createdAt = formatLineageTime(path.value?.createdAt);
-  if (createdAt) rows.push({ label: '调整时间', value: createdAt });
   const trigger = typeof ln.triggerSource === 'string' && ln.triggerSource ? (REPLAN_TRIGGER_LABELS[ln.triggerSource] || ln.triggerSource) : '';
   if (trigger) rows.push({ label: '触发来源', value: trigger });
   const rawReason = typeof ln.reason === 'string' ? ln.reason.trim() : '';
@@ -1284,6 +1339,12 @@ const lineageRows = computed(() => {
   const genericOverwriteReason = ln.replanMode === 'overwrite' && /^用户选择整条重建$/.test(rawReason);
   const reason = genericOverwriteReason ? '' : humanizeLineageReason(rawReason);
   if (reason) rows.push({ label: '调整原因', value: reason.length > 60 ? `${reason.slice(0, 60)}…` : reason });
+  /* 时间只在确有调整时给，并标成「调整时间」（2026-12-05 走查）：
+     此前无条件把路径创建时间写成「调整时间」，新路径点开「调整历史」看到的是
+     一条「调整时间 12月4日 19:58」——明明没调过。没有调整记录时改用
+     lineageCreatedAt 一句「初始创建于 …」，见模板的空态分支。 */
+  const adjustedAt = formatLineageTime(path.value?.updatedAt ?? path.value?.createdAt);
+  if (rows.length && adjustedAt) rows.push({ label: '调整时间', value: adjustedAt });
   return rows;
 });
 /** 收起态摘要：调整方式 · 触发来源（有原因时附后），避免整卡只显示标题像空态 */
@@ -1455,9 +1516,18 @@ const reshapeScopeUsable = computed(() => stages.value.some((s) => {
   return !tasks.every((t) => t.status === 'completed') && !tasks.some((t) => t.status === 'in_progress');
 }));
 
+/** 只剩「只改当前阶段」一个可选范围（2026-12-05 走查）：
+ *  后续阶段还没生成时，另两项范围都收起，留下一颗孤零零亮蓝框的单选卡——
+ *  它既不像选项又在暗示还有别的可选。此态改为一句静默说明 + 阶段内微调的占位符。 */
+const reshapeSingleScope = computed(() => !!restScopeEqualsRebuild.value);
+
 const adjustPlaceholder = computed(() => {
   if (adjustMode.value === 'rebuild') return '选填：例如排得太短、太偏理论，想多安排实操…';
-  if (adjustMode.value === 'reshape') return '例如：第二阶段太难，想先补基础，或从第 3 阶段起多安排实操。';
+  if (adjustMode.value === 'reshape') {
+    // 占位符必须跟着范围走：范围锁死在当前阶段时，再教「从第 3 阶段起」就自相矛盾。
+    if (reshapeSingleScope.value) return '例如：这一阶段理论太多，想多安排些实操，或把顺序倒过来。';
+    return '例如：第二阶段太难，想先补基础，或从第 3 阶段起多安排实操。';
+  }
   if (adjustMode.value === 'auto') return '例如：最近学得吃力，卡在……。先帮我看看怎么调。';
   return '说说你想怎么调整……';
 });
@@ -2175,8 +2245,7 @@ function syncSideZoom() {
 }
 const hasSideInfo = computed(() => !!sceneSummary.value
   || pathMaterials.value.length > 0
-  || lineageRows.value.length > 0
-  || !!lineageSourcePathId.value);
+  || lineageHasAdjustment.value);
 function openSideModal() {
   syncSideZoom();
   sideOpen.value = true;
@@ -2682,11 +2751,14 @@ function onWindowResize() {
 .task__goal-row:last-child { margin-bottom: 0; }
 .task__goal-row ul { margin: 4px 0 0 18px; padding: 0; }
 
-/* 「路径说明」弹层（2026-11-25 单栏化）：原右栏内容整体搬进来，默认关闭 */
+/* 「路径说明」弹层（2026-11-25 单栏化）：原右栏内容整体搬进来，默认关闭。
+   2026-12-05 走查：此前 align-items: flex-start + padding-top 56 把它顶贴在顶部导航附近，
+   与同页「调整这条路径」的居中弹窗对不上轴；改成标准垂直居中。
+   内容比视口高时由 align-items: center 的 safe 回退（safe center）保证顶部不被裁。 */
 .side-modal-mask {
   position: fixed; inset: 0; z-index: var(--mk-z-modal, 200);
-  display: flex; align-items: flex-start; justify-content: center;
-  padding: 56px 16px 24px; overflow: auto;
+  display: flex; align-items: safe center; justify-content: center;
+  padding: 24px 16px; overflow: auto;
   background: color-mix(in srgb, var(--canvas) 62%, transparent);
   animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out);
 }
@@ -2813,6 +2885,14 @@ function onWindowResize() {
 .sidecard__bg { border-top: 1px dashed var(--line); padding-top: 8px; }
 /* 调整历史卡：来源路径链接 + 与快照回退区的互引说明 */
 .lineage-link { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--blue); text-decoration: underline; }
+/* 「还没调整过 + 初始创建时间」：不是卡，是一句事实说明，与两家依据信息同栏。 */
+.sidecard__lineage-none {
+  margin: 0;
+  padding: 0 4px;
+  font-size: calc(12px * var(--mk-fs-scale));
+  line-height: 1.6;
+  color: var(--faint);
+}
 /* 2026-11-30 走查：这是原生 button，之前只写了 display/font/color，浏览器默认边框
    在软阴影卡片里露出一圈直角硬框。收成统一轻按钮：圆角胶囊 + 极浅中性底 + 无描边。 */
 .sidecard__bg-head {
@@ -2835,6 +2915,9 @@ function onWindowResize() {
 .sidecard__bg-chev { font-size: calc(12px * var(--mk-fs-scale)); transition: transform 0.15s ease; }
 .sidecard__bg-chev--open { transform: rotate(180deg); }
 .sidecard__bg-text { margin: 6px 0 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted); white-space: pre-wrap; }
+/* 弹层内平铺时的段名（2026-12-05）：折叠按钮撤掉了，仍需一个「问题背景」标签定位，
+   否则那段正文接在字段表后面看不出是新的一节。 */
+.sidecard__bg-label { margin: 6px 0 0; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; letter-spacing: 0.03em; color: var(--faint); }
 
 @media (max-width: 1100px) {
   .detail__main { padding: 14px 14px 32px; }
@@ -3118,6 +3201,17 @@ function onWindowResize() {
   font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 600;
   color: var(--muted);
+}
+/* 只有一个可选范围时的静默说明（2026-12-05）：不出单选卡，也不抢成「提示条」——
+   一行正文即可，语气是告知而不是选项。 */
+.adjust-scope__single {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: var(--mk-radius-lg);
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
+  font-size: calc(12.5px * var(--mk-fs-scale));
+  line-height: 1.6;
+  color: var(--mk-muted);
 }
 .adjust-scope__opts {
   display: grid;
