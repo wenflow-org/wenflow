@@ -3945,10 +3945,15 @@ function masteryPctOf(item: ConceptLedgerItem): number | null {
   return Math.round(Math.min(1, Math.max(0, score)) * 100)
 }
 
-/** 掌握度列的悬停文案：有值但无证据时说明是模型推算，避免被当成测量结果（2026-11-11） */
+/** 掌握度列的悬停文案：有值但无证据行时说清来源，避免被当成「凭空推算」或「测量结果」（2026-11-11，2026-12-04 修口径）。
+ *  「证据」列数的是可核对的证据行（结课/任务完成/蒸馏/教学看板）；掌握度来自业务时间最新的测量信号
+ *  （会话看板 / 记忆痕迹），两者不是同一份账——少数情况下会有「有掌握度、证据行 0 条」。 */
 function masteryTitle(stat: { masteryPct: number | null; count: number }): string {
   if (stat.masteryPct === null) return '该概念没有可用的掌握度测量'
-  if (stat.count === 0) return '暂无学习证据，该掌握度为模型推算，仅供参照'
+  if (stat.count === 0) {
+    return '掌握度来自该概念最近一次测量信号（会话知识看板或记忆痕迹）；'
+      + '证据列统计的是可核对的证据行（结课 / 任务完成 / 课后蒸馏），两者口径不同，短暂为 0 条不代表没有测量'
+  }
   return MASTERY_TOOLTIP
 }
 

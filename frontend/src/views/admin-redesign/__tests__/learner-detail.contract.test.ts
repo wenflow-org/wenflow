@@ -282,14 +282,15 @@ describe('概念分档名：图谱与学习者详情同源', () => {
    三档「迁移就绪 / 误解风险」只回答稳不稳，读不出「0.9 掉到 0.35」这种退化——
    台账现在带 masteryScore（确定性测量值），列表把它按百分数显示；缺值显示「—」、不按 0 计。
    2026-11-11 用户「这个地方设计不对 UI」：掌握从可选胶囊改为固定列（无值也占位），
-   条形每行同一基线；有值但无证据时用 title 注明「模型推算」，不当成测量结果。 */
+   条形每行同一基线；有值但无证据行时用 title 说清「测量信号 ≠ 证据行」两种账，不当成凭空推算。 */
 describe('概念证据密度：数值掌握度与三档标签同屏', () => {
   it('列表行显示掌握度百分数（固定列），悬停文案按是否有证据分流', () => {
     expect(Source).toContain('c.masteryPct === null')
     expect(Source).toContain(':title="masteryTitle(c)"')
     expect(Source).toContain('function masteryTitle(stat: { masteryPct: number | null; count: number })')
-    // 有值无证据：明说是模型推算，避免与「0 条」并排被读成测出来的结果
-    expect(Source).toContain('暂无学习证据，该掌握度为模型推算，仅供参照')
+    // 有值无证据行：说明两者口径不同，避免「79% 与 0 条」被读成数据打架或模型瞎猜
+    expect(Source).toContain('掌握度来自该概念最近一次测量信号')
+    expect(Source).toContain('两者口径不同，短暂为 0 条不代表没有测量')
     expect(Source).toContain('const MASTERY_TOOLTIP =')
     // 说明里要讲清「三档读不出退化」这个动机，否则后人会再删掉
     expect(Source).toContain('读不出退化幅度')
