@@ -150,7 +150,7 @@ function humanLabel(c: FlowChip): string {
   const noParens = raw
     .replace(/（[^（）]*）/g, '')
     .replace(/\([^()]*\)/g, '')
-    .replace(/[[［][^\[\]［］]*[\]］]/g, '')
+    .replace(/[[［][^[\]［］]*[\]］]/g, '')
 
   // 按句号 / 分号 / 换行切句，优先取「不含代码特征」的第一句
   const parts = noParens.split(/[。；;\n]+/).map((s) => s.trim()).filter(Boolean)
@@ -158,7 +158,7 @@ function humanLabel(c: FlowChip): string {
   const picked = (readable || parts[0] || '').trim()
 
   const cleaned = picked
-    .replace(/[{}\[\]]/g, '')
+    .replace(/[{}[\]]/g, '')
     .replace(/[（(]\s*[）)]/g, '')   // 剥内容后留下的空括号
     .replace(/[、·\s]*[）)]/g, '')   // 落单的右括号（连它前面的顿号一起清）
     .replace(/[（(]\s*$/, '')        // 落单的左括号
@@ -180,7 +180,7 @@ function extractZhHead(raw: string): string {
   // 去掉 JSON 结构、键名赋值与英文枚举后再找中文
   const stripped = raw
     .replace(/（[^（）]*）/g, '')
-    .replace(/[a-zA-Z0-9_.:[\]{}|<>="',\-]+/g, ' ')
+    .replace(/[a-zA-Z0-9_.:[\]{}|<>="',-]+/g, ' ')
     .replace(/\s{2,}/g, ' ')
     .trim()
   const m = stripped.match(/[\u4e00-\u9fa5][\u4e00-\u9fa5A-Za-z0-9、（）()·\s]{1,23}/)
