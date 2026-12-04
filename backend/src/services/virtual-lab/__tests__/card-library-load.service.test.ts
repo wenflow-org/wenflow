@@ -7,6 +7,8 @@
  * 3. 文件缺失不抛错，而是返回 parseError 让路由转成「没有可加载的卡库」这一明确结果。
  */
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { getBundledCardLibraryInfo, loadBundledCardLibrary } from '../card-library-load.service';
 import { importCards } from '../card-import.service';
 
@@ -16,8 +18,14 @@ const mockImportCards = importCards as unknown as jest.Mock;
 
 const CARDS = [{ cardKey: 'golden-a', story: { title: 'A' } }, { cardKey: 'frontier-b', story: { title: 'B' } }];
 
+/** 一个确定不存在的路径（跨平台）：tmpdir 下的随机名字，不依赖仓库绝对路径 */
+function missingFile(): string {
+  return path.join(os.tmpdir(), `wf-missing-cards-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
+}
+
+/** 临时目录取系统 tmpdir（跨平台）：写死仓库绝对路径会在 CI 的 Linux runner 上 ENOENT */
 function tempFile(content: string): string {
-  const file = `${fs.mkdtempSync('D:/test/wenflow/.tmp-lib-')}/cards.json`;
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wf-tmp-lib-')), 'cards.json');
   fs.writeFileSync(file, content);
   return file;
 }
@@ -34,7 +42,7 @@ describe('getBundledCardLibraryInfo', () => {
   });
 
   it('文件缺失 → 不可用 + 说明精简部署属预期', () => {
-    const info = getBundledCardLibraryInfo('D:/test/wenflow/.tmp-nonexistent-cards.json');
+    const info = getBundledCardLibraryInfo(missingFile());
     expect(info.available).toBe(false);
     expect(info.total).toBe(0);
     expect(info.reason).toContain('精简部署');
@@ -63,7 +71,7 @@ describe('loadBundledCardLibrary', () => {
   });
 
   it('文件缺失 → 返回 parseError、不调 importCards（不抛错）', async () => {
-    const report = await loadBundledCardLibrary('D:/test/wenflow/.tmp-nonexistent-cards.json');
+    const report = await loadBundledCardLibrary(missingFile());
     expect(mockImportCards).not.toHaveBeenCalled();
     expect(report.parseError).toContain('精简部署');
     expect(report.summary).toBeNull();
