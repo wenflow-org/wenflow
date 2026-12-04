@@ -1636,6 +1636,9 @@ export interface PredictionCalibration {
   loadError?: string
   stats: {
     total: number
+    /** 命中条数（与 total 一起下发，KPI 显示「命中/样本」，不再拿 n 冒充分子） */
+    stallHits: number
+    toneHits: number
     stallHitRate: number | null
     toneHitRate: number | null
     calibration: Array<{ range: string; min: number; max: number; n: number; hard: number; hardRate: number | null }>
@@ -1657,7 +1660,7 @@ export interface PredictionCalibration {
 }
 
 export async function liveGetLearnerPredictions(userId: string, includeTest?: boolean): Promise<PredictionCalibration | null> {
-  const emptyStats = { total: 0, stallHitRate: null, toneHitRate: null, calibration: [] }
+  const emptyStats = { total: 0, stallHits: 0, toneHits: 0, stallHitRate: null, toneHitRate: null, calibration: [] }
   try {
     const res = await adminLearnerModelsApi.getPredictions(userId, includeTest ? { includeTest: true } : undefined)
     const body = res.data?.data ?? res.data ?? {}

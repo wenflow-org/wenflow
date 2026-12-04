@@ -229,6 +229,9 @@ describe('PredictionCalibrationService（校准闭环）', () => {
       ]);
       const stats = await predictionCalibrationService.empiricalStats('u1');
       expect(stats.total).toBe(4);
+      // 分子与分母一起返回：前端 KPI 要显示 2/4，不能拿 n 冒充命中数
+      expect(stats.stallHits).toBe(2);
+      expect(stats.toneHits).toBe(2);
       expect(stats.stallHitRate).toBe(0.5);
       // tone：struggle→struggled ✓ / smooth→smooth ✓ / smooth→struggled ✗ / struggle→smooth ✗
       expect(stats.toneHitRate).toBe(0.5);
@@ -242,6 +245,8 @@ describe('PredictionCalibrationService（校准闭环）', () => {
       mockPrisma.prediction_records.findMany.mockResolvedValue([]);
       const stats = await predictionCalibrationService.empiricalStats('u1');
       expect(stats.total).toBe(0);
+      expect(stats.stallHits).toBe(0);
+      expect(stats.toneHits).toBe(0);
       expect(stats.stallHitRate).toBeNull();
       expect(stats.toneHitRate).toBeNull();
       expect(stats.calibration).toEqual([]);

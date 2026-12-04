@@ -80,6 +80,13 @@ describe('证据页 · 时间线不再憋在小盒子里', () => {
 
   it('预测校准 3 列、趋势 4×2；概念状态只给记忆薄弱留警示色', () => {
     expect(LD).toContain('.ld-cal__hits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));')
+    // 2026-12-04 重构：空桶不再画假条、展开区 4:6 双栏、右侧单列对账表
+    expect(LD).toContain("if (!b.n || b.hardRate == null) return '0%'")
+    expect(LD).toContain('.ld-cal__grid {')
+    expect(LD).toMatch(/\.ld-cal__grid \{[^}]*grid-template-columns: minmax\(0, 2fr\) minmax\(0, 3fr\)/)
+    expect(LD).toContain("label: '命中'")
+    expect(LD).toContain("label: '高估'")
+    expect(LD).toContain("label: '低估'")
     expect(LD).toContain('.ld-kv--grid2 { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); }')
     expect(LD).toMatch(/\.ld-cstatus\.is-fragile \{[^}]*var\(--mk-amber-bg\)/)
     expect(LD).toMatch(/\.ld-cstatus\.is-mastered \{[^}]*color-mix/)

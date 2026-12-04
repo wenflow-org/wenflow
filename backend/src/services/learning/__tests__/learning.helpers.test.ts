@@ -193,7 +193,7 @@ describe('normalizeSessionDurationMinutes（会话时长统一口径）', () => 
       expect(minutes).toBe(1);
     });
 
-    it('消息间隔 >30 分钟视为离开，长挂机不会把 idle 算进学习时长', () => {
+    it('消息间隔 >20 分钟视为离开，长挂机不会把 idle 算进学习时长', () => {
       const minutes = normalizeSessionDurationMinutes({
         duration: null,
         startTime,
@@ -205,8 +205,9 @@ describe('normalizeSessionDurationMinutes（会话时长统一口径）', () => 
         ],
         updatedAt: new Date('2026-09-17T18:11:00Z'),
       });
-      // 墙钟 120 分钟被消息封顶：那 2 小时只按 30 分钟计，且首尾窗实测为 0（走查 N6）
-      expect(minutes).toBe(30);
+      // 墙钟 120 分钟被消息封顶：那 2 小时只按 20 分钟计（与 computeEffectiveDurationMinutes
+      // 同口径），且首尾窗实测为 0（走查 N6）
+      expect(minutes).toBe(20);
     });
 
     it('首尾窗按实测计入（封顶各 10 分钟）——不再用固定 +60 分钟', () => {

@@ -722,45 +722,96 @@
                 <strong :class="calHitCls(predictionCalib?.stats.stallHitRate)">
                   {{ predictionCalib?.stats.stallHitRate != null ? `${Math.round(predictionCalib.stats.stallHitRate * 100)}%` : '—' }}
                 </strong>
-                <em>n={{ predictionCalib?.stats.total ?? 0 }}{{ (predictionCalib?.stats.total ?? 0) < 5 ? ' · 样本不足' : '' }}</em>
+                <!-- 分子分母一起显示：此前只写 n，读者无法知道 9/12 里的 9 是多少 -->
+                <em :title="`命中 ${predictionCalib?.stats.stallHits ?? 0} 条 / 已结课 ${predictionCalib?.stats.total ?? 0} 条`">
+                  {{ predictionCalib?.stats.stallHits ?? 0 }} / {{ predictionCalib?.stats.total ?? 0 }}
+                  <template v-if="(predictionCalib?.stats.total ?? 0) < 5"> · 样本不足</template>
+                </em>
               </div>
               <div class="ld-cal__hit">
                 <span>基调命中率</span>
                 <strong :class="calHitCls(predictionCalib?.stats.toneHitRate)">
                   {{ predictionCalib?.stats.toneHitRate != null ? `${Math.round(predictionCalib.stats.toneHitRate * 100)}%` : '—' }}
                 </strong>
-                <!-- 2026-12-02：三格样本量口径一致（此前中间格是空 &nbsp;，两侧有 n=） -->
-                <em>n={{ predictionCalib?.stats.total ?? 0 }}{{ (predictionCalib?.stats.total ?? 0) < 5 ? ' · 样本不足' : '' }}</em>
+                <em :title="`命中 ${predictionCalib?.stats.toneHits ?? 0} 条 / 已结课 ${predictionCalib?.stats.total ?? 0} 条`">
+                  {{ predictionCalib?.stats.toneHits ?? 0 }} / {{ predictionCalib?.stats.total ?? 0 }}
+                  <template v-if="(predictionCalib?.stats.total ?? 0) < 5"> · 样本不足</template>
+                </em>
               </div>
               <!-- 建议归因可靠性（2026-10-21）：可证伪断言（replan_attribution）的命中率，
-                   此前只在 insight-calibration 服务里，管理端无读数 -->
+                   此前只在 insight-calibration 服务里，管理端无读数。分母不是预测记录数，
+                   而是真正产生过可核对建议归因的课次，故与左侧两张卡不同分母。 -->
               <div class="ld-cal__hit">
-                <span>建议归因命中率</span>
+                <span :title="INSIGHT_RATE_TITLE">建议归因命中率</span>
                 <strong :class="calHitCls(insightReliability?.hitRate)">
                   {{ insightReliability?.hitRate != null ? `${Math.round(insightReliability.hitRate * 100)}%` : '—' }}
                 </strong>
-                <em>n={{ insightReliability?.n ?? 0 }}{{ (insightReliability?.n ?? 0) < 5 ? ' · 样本不足' : '' }}</em>
+                <em :title="INSIGHT_RATE_TITLE">
+                  {{ insightReliability?.hits ?? 0 }} / {{ insightReliability?.n ?? 0 }}
+                  <template v-if="(insightReliability?.n ?? 0) < 5"> · 样本不足</template>
+                </em>
               </div>
             </div>
             <details class="ld-cal-details">
               <summary class="mk-section__summary">校准分布与最近预测</summary>
-              <div class="ld-cal__buckets">
-              <div v-for="b in predictionCalib?.stats.calibration ?? []" :key="b.range" class="ld-cal__bucket">
-                <span class="ld-cal__range">{{ b.range }}</span>
-                <span class="mk-minibar ld-cal__bar"><i class="mk-minibar__fill" data-tone="warn" :style="{ width: calBarWidth(b) }"></i></span>
-                <span class="ld-cal__val">{{ b.hardRate != null ? `${Math.round(b.hardRate * 100)}%` : '—' }} (n={{ b.n }})</span>
+              <div class="ld-cal__grid">
+                <section class="ld-cal__panel" aria-label="校准分布">
+                  <div class="ld-cal__table-head ld-cal__table-head--left">
+                    <span>预测风险区间</span><span>实际卡壳率</span><span>样本</span>
+                  </div>
+                  <div
+                    v-for="b in predictionCalib?.stats.calibration ?? []"
+                    :key="b.range"
+                    class="ld-cal__bucket"
+                    :class="{ 'is-low-sample': b.n > 0 && b.n < 3 }"
+                  >
+                    <span class="ld-cal__range">{{ b.range }}</span>
+                    <div class="ld-cal__measure">
+                      <span class="ld-cal__track" :title="calBucketTitle(b)">
+                        <!-- 期望带 = 该风险桶理论上应落的卡壳区间；空桶只画灰带，不画假条 -->
+                        <span class="ld-cal__expected" :style="calExpectedBandStyle(b)"></span>
+                        <i
+                          v-if="b.n > 0 && b.hardRate != null"
+                          class="ld-cal__fill"
+                          :class="calBucketFillCls(b)"
+                          :style="{ width: calBarWidth(b) }"
+                        ></i>
+                      </span>
+                      <span class="ld-cal__val">{{ b.hardRate != null ? `${Math.round(b.hardRate * 100)}%` : '—' }}</span>
+                    </div>
+                    <span class="ld-cal__n">
+                      {{ b.n }}<em v-if="b.n > 0 && b.n < 3">低样本</em>
+                    </span>
+                  </div>
+                  <p class="ld-cal__note">
+                    仅统计已结课样本（n={{ predictionCalib?.stats.total ?? 0 }}，不含待观察）。灰带为期望卡壳区间；
+                    偏差 ±5pp 内按中性，样本 &lt; 3 不判色。
+                  </p>
+                </section>
+                <section class="ld-cal__panel" aria-label="最近预测对账">
+                  <div class="ld-cal__table-head ld-cal__table-head--right">
+                    <span>任务</span><span>预测 · 风险 / 基调 / 深度</span><span>实测</span><span>判定</span>
+                  </div>
+                  <div v-if="predictionCalib?.recent?.length" class="ld-cal__recent">
+                    <div v-for="p in predictionCalib.recent.slice(0, 5)" :key="p.id" class="ld-cal__row">
+                      <!-- 2026-12-02：可读课名优先；任务已删/历史记录缺失时不再暴露内部 ID，悬停 title 里留 ID 排查 -->
+                      <span class="ld-cal__task" :title="[p.rationale, p.taskId ? `任务 ID：${p.taskId}` : ''].filter(Boolean).join('\n')">{{ p.taskTitle || '任务已删除' }}</span>
+                      <span class="ld-cal__pred">
+                        <b>{{ Math.round(p.stallRisk * 100) }}%</b>
+                        <span>·</span>{{ calToneZh(p.predictedTone) }}
+                        <span>·</span>{{ calDepthZh(p.suggestedDepth) }}
+                      </span>
+                      <span class="ld-cal__outcome" :class="calOutcomeCls(p.outcome)">
+                        <i class="ld-cal__dot"></i>{{ calOutcomeZh(p.outcome) }}
+                      </span>
+                      <span class="ld-cal__verdict" :class="calVerdictCls(p)">
+                        {{ calVerdictZh(p) }}
+                      </span>
+                    </div>
+                  </div>
+                  <p v-else class="ld-cal__empty">最近预测暂未回写结果。</p>
+                </section>
               </div>
-            </div>
-            <div v-if="predictionCalib?.recent?.length" class="ld-cal__recent">
-              <div v-for="p in predictionCalib.recent.slice(0, 5)" :key="p.id" class="ld-cal__row">
-                <!-- 2026-12-02：可读课名优先；任务已删/历史记录缺失时不再暴露内部 ID，悬停 title 里留 ID 排查 -->
-                <span class="ld-cal__task" :title="[p.rationale, p.taskId ? `任务 ID：${p.taskId}` : ''].filter(Boolean).join('\n')">{{ p.taskTitle || '任务已删除' }}</span>
-                <span class="ld-cal__risk">风险 {{ Math.round(p.stallRisk * 100) }}%</span>
-                <span class="ld-cal__outcome" :class="calOutcomeCls(p.outcome)">
-                  {{ calOutcomeZh(p.outcome) }}
-                </span>
-              </div>
-            </div>
             </details>
           </div>
         </section>
@@ -1403,6 +1454,8 @@ const EVIDENCE_CONCLUSION_TITLE =
   '接口教学类只取近 20 条、目标路径类全量并入，故是「最近」而非「共」。低置信计数仅供参考，不构成「证据不足」判定'
 const EVIDENCE_LIST_TITLE = '教学类事件接口侧只取近 20 条，目标与路径类事件全量并入，带会话的行可进只读座舱'
 const CALIB_META_TITLE = '预测与实际情况的吻合率（非学习者自评）'
+const INSIGHT_RATE_TITLE = '分母是真正产生过可核对建议归因（replan_attribution）的课次，不是全部预测记录；'
+  + '两类读数样本不同，所以 1/8 与 9/12 不能直接相减或相加。'
 /** 概念数值掌握度的悬停说明（2026-11-09 补）：与图谱节点、画像台账同一口径（取业务时间最新的证据信号）。
     说明它是测量值而非三档标签，运营才能看出「0.9 掉到 0.35」这种退化。 */
 const MASTERY_TOOLTIP = '数值掌握度（0–100%）：按该概念业务时间最新的学习证据算出，与知识图谱节点、画像记录同一统计方式。'
@@ -4207,9 +4260,28 @@ function calHitCls(rate: number | null | undefined): string {
   if (rate == null) return ''
   return rate >= 0.7 ? 'is-good' : rate >= 0.5 ? 'is-mid' : 'is-bad'
 }
+/** 空桶返回 0 宽：此前兜底 4% 会在「n=0」行画出一截假条，读成「有样本且卡壳率很低」。 */
 function calBarWidth(b: { n: number; hardRate: number | null }): string {
-  if (!b.n || b.hardRate == null) return '4%'
-  return `${Math.max(4, Math.round(b.hardRate * 100))}%`
+  if (!b.n || b.hardRate == null) return '0%'
+  return `${Math.min(100, Math.max(0, Math.round(b.hardRate * 100)))}%`
+}
+/** 期望带：0–30% / 30–60% / 60–100%，用极浅灰块落在轨道上作为校准参照。 */
+function calExpectedBandStyle(b: { min: number; max: number }): Record<string, string> {
+  return {
+    left: `${Math.round(b.min * 100)}%`,
+    width: `${Math.round((b.max - b.min) * 100)}%`,
+  }
+}
+/** 实测落点偏离期望带超过 5pp 才标琥珀；样本 < 3 一律中性，不拿 1 条样本判「异常」。 */
+function calBucketFillCls(b: { n: number; hardRate: number | null; min: number; max: number }): string {
+  if (!b.n || b.hardRate == null || b.n < 3) return 'is-neutral'
+  return b.hardRate < b.min - 0.05 || b.hardRate > b.max + 0.05 ? 'is-warn' : 'is-neutral'
+}
+function calBucketTitle(b: { range: string; n: number; hardRate: number | null; min: number; max: number }): string {
+  if (!b.n) return `预测风险 ${b.range}：无已结课样本，不计算实际卡壳率`
+  const expected = `${Math.round(b.min * 100)}–${Math.round(b.max * 100)}%`
+  const actual = b.hardRate == null ? '未计算' : `${Math.round(b.hardRate * 100)}%`
+  return `预测风险 ${b.range}：${b.n} 条已结课样本，实际卡壳 ${actual}；期望卡壳区间 ${expected}`
 }
 function calOutcomeZh(outcome: string | null | undefined): string {
   if (!outcome) return '待回写'
@@ -4218,6 +4290,28 @@ function calOutcomeZh(outcome: string | null | undefined): string {
 function calOutcomeCls(outcome: string | null | undefined): string {
   if (!outcome) return 'is-pending'
   return outcome === 'smooth' ? 'is-smooth' : 'is-hard'
+}
+function calToneZh(tone: string | null | undefined): string {
+  return { smooth: '平稳', struggle: '谨慎', fatigue: '疲惫' }[String(tone || '')] || '—'
+}
+function calDepthZh(depth: string | null | undefined): string {
+  return { shallow: '浅', standard: '标准', deep: '深入' }[String(depth || '')] || '—'
+}
+/** 对账判定：高风险预测（≥50%）看「是否不顺畅」，低风险预测看「是否顺畅」。 */
+function calVerdict(p: { stallRisk: number; outcome?: string | null }): { label: string; cls: string } {
+  if (!p.outcome) return { label: '—', cls: 'is-pending' }
+  const predictedHard = p.stallRisk >= 0.5
+  const actualHard = p.outcome !== 'smooth'
+  if (predictedHard === actualHard) return { label: '命中', cls: 'is-hit' }
+  return predictedHard
+    ? { label: '高估', cls: 'is-high' }
+    : { label: '低估', cls: 'is-low' }
+}
+function calVerdictZh(p: { stallRisk: number; outcome?: string | null }): string {
+  return calVerdict(p).label
+}
+function calVerdictCls(p: { stallRisk: number; outcome?: string | null }): string {
+  return calVerdict(p).cls
 }
 
 /* ---------- 概览：学习状态汇总（右栏用户全局区） ----------
@@ -5385,23 +5479,93 @@ const snapshotHint = computed(() => {
 .ld-cal__hit strong.is-good { color: var(--mk-green); }
 .ld-cal__hit strong.is-mid { color: var(--mk-amber); }
 .ld-cal__hit strong.is-bad { color: var(--mk-red); }
-.ld-cal__hit em { font-style: normal; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.ld-cal__buckets { display: grid; gap: 6px; }
-.ld-cal__bucket { display: grid; grid-template-columns: 52px 1fr 72px; align-items: center; gap: 8px; font-size: var(--mk-fs-micro); }
+.ld-cal__hit em { font-style: normal; font-size: var(--mk-fs-micro); color: var(--mk-faint); cursor: help; }
+.ld-cal-details > summary { cursor: pointer; }
+/* 4:6 双栏：左侧校准表（含期望带），右侧单列对账表。窄屏再落单列。 */
+.ld-cal__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 18px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--mk-line);
+}
+.ld-cal__panel { min-width: 0; display: grid; align-content: start; gap: 6px; }
+.ld-cal__table-head {
+  display: grid;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--mk-line);
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  color: var(--mk-faint);
+  white-space: nowrap;
+}
+.ld-cal__table-head--left { grid-template-columns: 52px minmax(0, 1fr) 50px; }
+.ld-cal__table-head--right { grid-template-columns: minmax(0, 1fr) 126px 64px 40px; }
+.ld-cal__bucket {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) 50px;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: var(--mk-fs-micro);
+}
+.ld-cal__bucket.is-low-sample { opacity: 0.55; }
 .ld-cal__range { color: var(--mk-faint); font-variant-numeric: tabular-nums; }
-/* 校准分布条走 .mk-minibar + data-tone（原为琥珀渐变） */
-.ld-cal__val { color: var(--mk-muted); font-variant-numeric: tabular-nums; text-align: right; }
-.ld-cal__recent { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; column-gap: 24px; border-top: 1px dashed var(--mk-line); padding-top: 8px; }
-/* 2026-12-02：单行收窄为「课名 + 风险 + 结果」三列紧凑格，宽屏两列并排；
-   原 flex + flex:1 会把课名和风险拉到卡片两端，中间整屏空白。 */
-.ld-cal__row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 5px 0; font-size: var(--mk-fs-micro); border-bottom: 1px solid var(--mk-line); }
+.ld-cal__measure { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ld-cal__track {
+  position: relative;
+  display: block;
+  flex: 0 1 180px;
+  width: 180px;
+  max-width: 100%;
+  height: 10px;
+  overflow: hidden;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-pill);
+  background: var(--mk-surface-2);
+}
+/* 期望区间只做参照：极浅灰带，不与实际条抢视觉权重 */
+.ld-cal__expected { position: absolute; top: 0; bottom: 0; background: var(--mk-line); opacity: 0.55; }
+.ld-cal__fill { position: absolute; top: 0; bottom: 0; left: 0; z-index: 1; background: var(--mk-blue); border-radius: var(--mk-radius-pill); }
+.ld-cal__fill.is-warn { background: var(--mk-amber); }
+.ld-cal__val { flex: 0 0 38px; text-align: right; color: var(--mk-muted); font-variant-numeric: tabular-nums; }
+.ld-cal__n { text-align: right; color: var(--mk-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ld-cal__n em { display: block; font-style: normal; font-size: var(--mk-fs-micro); color: var(--mk-amber); }
+.ld-cal__note { margin: 2px 0 0; font-size: var(--mk-fs-micro); line-height: 1.55; color: var(--mk-faint); }
+.ld-cal__recent { display: grid; }
+.ld-cal__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 126px 64px 40px;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: var(--mk-fs-micro);
+  border-bottom: 1px solid var(--mk-line);
+}
 .ld-cal__row:last-child { border-bottom: none; }
 .ld-cal__task { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mk-ink); cursor: help; }
-.ld-cal__risk { color: var(--mk-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ld-cal__outcome { font-size: var(--mk-fs-micro); font-weight: 700; padding: 1px 7px; border-radius: var(--mk-radius-xs); white-space: nowrap; }
-.ld-cal__outcome.is-smooth { color: var(--mk-green); background: var(--mk-green-bg); }
-.ld-cal__outcome.is-hard { color: var(--mk-red); background: var(--mk-red-bg); }
-.ld-cal__outcome.is-pending { color: var(--mk-faint); background: var(--mk-surface-2); }
+.ld-cal__pred {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mk-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ld-cal__pred b { color: var(--mk-ink); font-weight: 700; }
+.ld-cal__pred span { color: var(--mk-faint); padding: 0 2px; }
+.ld-cal__outcome { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; color: var(--mk-muted); }
+.ld-cal__dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--mk-faint); }
+.ld-cal__outcome.is-smooth .ld-cal__dot { background: var(--mk-green); }
+.ld-cal__outcome.is-hard .ld-cal__dot { background: var(--mk-red); }
+.ld-cal__outcome.is-pending .ld-cal__dot { background: var(--mk-faint); }
+.ld-cal__verdict { text-align: right; font-weight: 700; white-space: nowrap; color: var(--mk-muted); }
+.ld-cal__verdict.is-high,
+.ld-cal__verdict.is-low { color: var(--mk-amber); }
+.ld-cal__verdict.is-pending { color: var(--mk-faint); }
+.ld-cal__empty { margin: 0; padding: 10px 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 
 @media (max-width: 1400px) {
   .ld-pathcards__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -5419,11 +5583,16 @@ const snapshotHint = computed(() => {
   .ld-ev-main { height: auto; }
   .ld-ev-main .ld-ev-scroll { max-height: 440px; }
   .ld-pathcards__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* 4:6 双栏在窄屏落单列，避免右侧单列对账表被压成两三个字一行 */
+  .ld-cal__grid { grid-template-columns: 1fr; gap: 14px; }
 }
 /* 手机宽度下两列 kv 仍会压邮箱，落单列 */
 @media (max-width: 560px) {
   .ld-pathcards__grid { grid-template-columns: 1fr; }
-  .ld-cal__recent { grid-template-columns: 1fr; }
+  .ld-cal__table-head--left,
+  .ld-cal__bucket { grid-template-columns: 46px minmax(0, 1fr) 42px; }
+  .ld-cal__table-head--right,
+  .ld-cal__row { grid-template-columns: minmax(0, 1fr) 108px 54px 34px; gap: 5px; }
   .ld-account { grid-template-columns: 1fr; }
   .ld-kv--grid2 { grid-template-columns: var(--kv-label) minmax(0, 1fr); }
   .ld-cal__hits { grid-template-columns: 1fr; }
@@ -5517,8 +5686,7 @@ const snapshotHint = computed(() => {
 html[data-theme='dark'] {
   /* 进度条/概念账本/校准行 深底（行分隔线已走 --mk-line token，随主题自适应，不再需要覆写） */
   .ld-progress__bar,
-  .ld-cal__bar,
-  .ld-cal__outcome.is-pending,
+  .ld-cal__bucket,
   .ld-ev__signal.is-muted { border-bottom-color: var(--wf-border-light); }
   /* 补漏：置信条（已 token 化） */
   .ld-ev__confbar { background: var(--wf-bg-hover); }

@@ -195,6 +195,8 @@ export class PredictionCalibrationService {
     if (total === 0) {
       return {
         total,
+        stallHits: 0,
+        toneHits: 0,
         stallHitRate: null,
         toneHitRate: null,
         calibration: [] as CalibrationBucket[],
@@ -257,6 +259,10 @@ export class PredictionCalibrationService {
 
     return {
       total,
+      /* 命中分子跟分母一起下发（2026-12-04）：前端只拿到比率时无法显示 9/12，
+         只能拿 n 冒充分子，KPI 的账本读数对不上。 */
+      stallHits,
+      toneHits,
       stallHitRate: +(stallHits / total).toFixed(3),
       toneHitRate: +(toneHits / total).toFixed(3),
       calibration: buildCalibrationBuckets(rows),

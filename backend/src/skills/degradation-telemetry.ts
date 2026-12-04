@@ -29,6 +29,10 @@ export type DegradationFaultCategory =
   | 'MODEL_ANSWER_LEAK'
   /** 新检查点在展示前缺少可用答案键（选择题无 correctOptionIds / id 不在 options 内）——丢弃该题，避免不可判分的题上屏 */
   | 'MODEL_ANSWER_KEY_MISSING'
+  /** 检查点题面要求判断「下面哪句/哪项」却没有给出选项/材料（2026-12-04 深测 P0-2）——丢弃该题，避免不可作答的卡上屏 */
+  | 'MODEL_CHECKPOINT_MISSING_OPTIONS'
+  /** 代码判错且未共享答案键的回合，回复却指认了「正确答案」（自相矛盾/提前泄题，2026-12-04 深测 P0-1） */
+  | 'MODEL_CONTRADICTED_ANSWER_CLAIM'
   /** 代码裁决判错的作答回合，老师回复仍出现肯定语（话术与判分脱钩，拍板 #5 切口1） */
   | 'MODEL_AFFIRMATION_MISMATCH'
   /** 失败检查点概念的**后续回合**（非提交轮）仍出现肯定语（#84 实证；提交轮口径见 MODEL_AFFIRMATION_MISMATCH） */

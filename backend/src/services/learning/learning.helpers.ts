@@ -149,7 +149,7 @@ function readMessageTimestamps(messages: unknown): number[] {  const list = pars
  * - 结束时刻取「暂停中 → pausedAt；否则 → updatedAt（最后一次动作）」，
  *   而不是 now —— 否则把「离开之后放置的时间」越算越多；
  * - 减去累计暂停时长；
- * - 再用消息时间戳间隔（>30 分钟视为离开）给出的活跃时长封顶，
+ * - 再用消息时间戳间隔（>20 分钟视为离开）给出的活跃时长封顶，
  *   防止合盖/杀进程等无 pagehide 场景把 idle 算进学习时长。
  */
 function estimateActiveMinutes(
@@ -180,8 +180,8 @@ function estimateActiveMinutes(
 
   let activeMinutes = 0;
   for (let i = 1; i < times.length; i++) {
-    // 间隔 > 30 分钟视为离开（与 timeout-fallback 规则一致）
-    activeMinutes += Math.min((times[i] - times[i - 1]) / 60000, 30);
+    // 间隔 > 20 分钟视为离开（与 computeEffectiveDurationMinutes 同口径）
+    activeMinutes += Math.min((times[i] - times[i - 1]) / 60000, 20);
   }
   // 首尾窗按**实测**补：首条消息前的引导段 + 最后活动后的收尾段，各封顶 10 分钟。
   // （旧实现是固定 +60 分钟，对"消息少、挂得久"的会话明显偏松——走查 N6：
