@@ -146,3 +146,16 @@ describe('编排页重做 · 页签命名统一', () => {
     expect(OrchestratorSource).not.toContain("id === 'path' || id === 'teaching' ? 'journey' : 'routing'")
   })
 })
+
+describe('编排页重做 · 分辨率档位', () => {
+  it('4K 下两块内容区有宽度上限，不被等比拉开', () => {
+    // 3840 实测过：三卡各 1159px、表格 3495px，短值列留出大片空白
+    expect(StageFieldTableSource).toMatch(/\.ft__scroll\s*\{[^}]*max-width:\s*2000px/)
+    expect(StageMechanismCardsSource).toMatch(/\.smc\s*\{[^}]*max-width:\s*2000px/)
+  })
+
+  it('表格用 table-layout: fixed，colgroup 百分比才真正生效', () => {
+    // 不设 fixed 时「标记」列声明 16% 却渲染成 325px，列宽全由内容决定
+    expect(StageFieldTableSource).toContain('table-layout: fixed')
+  })
+})
