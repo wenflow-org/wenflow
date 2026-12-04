@@ -142,13 +142,22 @@ describe('复盘页视口壳', () => {
   })
 
   it('主区卡片吃满高度，滚动只发生在各 Tab 正文内', () => {
-    expect(COCKPIT).toMatch(/\.cp\.mk-page--fill \.cp-main > \.mk-card \{[\s\S]{0,160}?flex: 1 1 auto;[\s\S]{0,120}?overflow: hidden;/)
+    /* 2026-12-05 改口径：这条原先锁的是「页面自身不滚、滚动只在各 Tab 正文内」——
+       那套模型在「学习 / 总结」两页变成了双滚动条（页面一条 + 正文一条），
+       鼠标停进正文后滚到底不再把滚动链交给页面，课堂最后一屏被视口底边硬切。
+       现在：卡片与主区不再 overflow:hidden（内容要能撑开），滚动权收回页面根；
+       只有路径页（.pjp）仍按左右两栏内滚。 */
+    expect(COCKPIT).toMatch(/\.cp\.mk-page--fill \.cp-main > \.mk-card \{[\s\S]{0,120}?flex: 1 1 auto;/)
+    expect(COCKPIT).not.toMatch(/\.cp\.mk-page--fill \.cp-main > \.mk-card \{[^}]*overflow: hidden/)
     expect(COCKPIT).toMatch(/\.cp\.mk-page--fill \.cp-main > \.mk-card > \.pjp \{ overflow: hidden; \}/)
-    expect(COCKPIT).toMatch(/\.cp\.mk-page--fill \.cp-wrapup-pane \{[\s\S]{0,120}?height: 100%;[\s\S]{0,60}?overflow-y: auto;/)
+    // 总结页右栏不再 height:100% + overflow-y:auto（那是被拆掉的第二根滚动条）
+    expect(COCKPIT).not.toMatch(/\.cp\.mk-page--fill \.cp-wrapup-pane \{[^}]*overflow-y: auto/)
   })
 
-  it('窄屏退回整页滚动，不留下 0 高内滚窗口', () => {
-    expect(COCKPIT).toMatch(/@media \(max-width: 900px\) \{[\s\S]{0,900}?\.cp\.mk-page--fill \{ height: auto; overflow: visible; \}/)
+  it('窄屏：双栏落单栏，且不再压掉课树的吸顶', () => {
+    /* 2026-12-05：桌面已改单层整页滚动，原先那组「窄屏退回整页滚动 / 抬起内滚」规则
+       已无对象，留着反而会把课树的 sticky 与 max-height 一起压掉。 */
+    expect(COCKPIT).toMatch(/@media \(max-width: 900px\) \{[\s\S]{0,400}?\.cp\.mk-page--fill \.cp-learn-grid \{ grid-template-columns: 1fr; \}/)
     // 总结页 320px 课表也要落单列，否则手机正文只剩 25px
     expect(COCKPIT).toContain('.cp.mk-page--fill .cp-main > .mk-card > .cp-wrapup-layout { grid-template-columns: minmax(0, 1fr); }')
     expect(COCKPIT).toMatch(/@media \(max-width: 640px\) \{[\s\S]{0,240}?\.cp-lesson-wrapup__kp-bar \{ flex: 0 0 96px; width: 96px; \}/)

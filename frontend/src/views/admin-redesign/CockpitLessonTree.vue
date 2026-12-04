@@ -58,10 +58,15 @@ const emit = defineEmits<{ select: [taskId: string] }>()
 .cp-learn-tree {
   border-right: 1px solid var(--mk-line);
   padding: 6px 0;
+  /* 2026-12-05 走查：这里原先是「max-height: 68vh + overflow-y: auto + overscroll-behavior: contain」
+     的内滚盒——课次栏在自己那 240px 里滚，滚到底也不把滚动链交给页面（contain）；而目录高度
+     恰好等于内容高度时自身没有可滚区间，鼠标停在这里滚轮等于完全失效。
+     改为吸顶 + 仅超出视口时自身滚动，并取消滚动隔离：滚到底自然带动整页。
+     阈值与父页 sticky 规则同一条口径（top:16px / 100vh-96px）。 */
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 96px);
   overflow-y: auto;
-  max-height: min(var(--cp-class-h), 68vh);
-  /* 嵌套滚动隔离（#72）：滚到底不把滚动链传给外层侧栏/页面 */
-  overscroll-behavior: contain;
 }
 .cp-learn-tree__group {
   padding: 0;

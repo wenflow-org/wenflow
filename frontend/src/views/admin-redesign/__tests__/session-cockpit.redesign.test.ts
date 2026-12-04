@@ -800,3 +800,61 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     w.unmount();
   });
 });
+/**
+ * 四阶段 Tab 的高度与滚动模型（2026-12-05 走查）。
+ *
+ * 现象两根：`03 学习` 鼠标进内容区滚不动（长对话被视口底边硬切）；`04 总结` 切到短总结课时
+ * 外框缩到半屏、每切一节课上下跳。
+ *
+ * 根因是两页各自套了一层内滚动壳：`max-height:68vh` + `overflow-y:auto` + `overscroll-behavior:contain`
+ * 的对话栏/总结栏，外加 `height:100%` 的页根。鼠标停在正文上滚到底不会把滚动链交给页面，
+ * 而目录高度恰好等于内容高度时自身又没有可滚区间 → 滚轮完全失效。
+ *
+ * 这组断言锁住「单层整页滚动 + 左目录吸顶 + 短内容兜底」三条口径，防止内滚壳被加回来。
+ */
+describe('座舱 · 四阶段滚动与高度模型（2026-12-05 走查）', () => {
+  const src = () => readFileSync(SESSION_COCKPIT_SRC, 'utf8');
+
+  it('页根不再锁视口高度：滚动权交给页面自身（否则长内容只能在内部固定框里滚）', () => {
+    const css = src();
+    // .cp.mk-page--fill 必须 height:auto + 自身可滚，不能 height:100% + overflow:hidden
+    expect(css).toMatch(/\.cp\.mk-page--fill\s*\{[^}]*height:\s*auto/);
+    expect(css).toMatch(/\.cp\.mk-page--fill\s*\{[^}]*overflow-y:\s*auto/);
+    expect(css).not.toMatch(/\.cp\.mk-page--fill\s*\{[^}]*overflow:\s*hidden/);
+  });
+
+  it('学习页对话栏不再自带内滚与滚动隔离（滚到底要把滚动交给页面）', () => {
+    const css = src();
+    // .cp-learn-chat 基础块：不得再有 max-height / overflow-y:auto / overscroll-behavior:contain 声明。
+    // 先剥注释——本块注释里讲着「原先 max-height:68vh…」，那是历史说明，不是声明。
+    const chatBlock = (css.match(/\.cp-learn-chat\s*\{([^}]*)\}/)?.[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(chatBlock).not.toMatch(/(^|[\s;])max-height\s*:/);
+    expect(chatBlock).not.toMatch(/(^|[\s;])overflow-y\s*:/);
+    expect(chatBlock).not.toMatch(/(^|[\s;])overscroll-behavior\s*:/);
+    // fill 模式下也不得把它重新锁成内滚盒
+    expect(css).not.toMatch(/\.cp-learn-work\s*>\s*\.cp-learn-chat\s*\{[^}]*overflow-y:\s*auto/);
+  });
+
+  it('总结页右栏不再内滚（左栏吸顶已经接管「目录常驻」这件事）', () => {
+    const css = src();
+    const paneBlock = css.match(/\.cp-wrapup-pane\s*\{([^}]*)\}/)?.[1] ?? '';
+    expect(paneBlock).not.toContain('max-height');
+    expect(paneBlock).not.toContain('overscroll-behavior');
+    expect(css).not.toMatch(/\.cp\.mk-page--fill\s+\.cp-wrapup-pane\s*\{[^}]*overflow-y:\s*auto/);
+  });
+
+  it('左侧课次目录吸顶：长内容滚动时常驻可见（top:16px / 视口高上限 / 自身可滚）', () => {
+    const css = src();
+    expect(css).toMatch(/\.cp\.mk-page--fill\s+\.cp-wrapup-tree\s*\{[^}]*position:\s*sticky/);
+    expect(css).toMatch(/\.cp\.mk-page--fill\s+\.cp-learn-grid\s*>\s*\.cp-learn-tree\s*\{[^}]*position:\s*sticky/);
+    expect(css).toMatch(/position:\s*sticky;\s*top:\s*16px;\s*max-height:\s*calc\(100vh - 96px\)/);
+  });
+
+  it('学习 / 总结外框统一 min-height 兜底：短内容（降级总结）不塌到半屏', () => {
+    const css = src();
+    // 只写 vh：百分比在 auto 高度父级下解析成 auto，等于没兜住（实测塌到 340px）
+    expect(css).toMatch(/\.cp-wrapup-layout\s*\{[^}]*min-height:\s*calc\(100vh - 280px\)/);
+    expect(css).toMatch(/\.cp-learn-grid\s*\{[^}]*min-height:\s*calc\(100vh - 280px\)/);
+    expect(css).not.toMatch(/min-height:\s*min\([^)]*100%\)/);
+  });
+});

@@ -4206,6 +4206,18 @@ async function copyRawJson() {
   gap: 0;
   --cp-class-h: clamp(560px, calc(100dvh - 140px), 1100px);
 }
+/* 2026-12-05 走查：本页保留 .mk-page--fill 的「顶栏 / 步条固定」，但内容高度不再被视口钉死。
+   宿主 .mshell__content 给页面根设了 flex:1 + overflow-y:auto，配合本页原先的
+   height:100% / overflow:hidden，「学习 / 总结」的长内容只能在内部固定框里滚（双滚动条）：
+   鼠标停在正文上滚到底不会带动页面，教学课堂最后一屏被视口底边硬切。
+   这里把滚动权收回到页面根自己（overflow-y:auto），高度按内容走：
+   内容长时由这条主滚动条承担，短时由主从外框的 min-height 兜住视口底线。 */
+.cp.mk-page--fill {
+  height: auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
 .cp-topbar {
   /* 状态条外观（表面/描边/间距/内容协议）由 .mk-status 提供，本类只负责"粘性放置" */
   background: var(--mk-bg);
@@ -5066,18 +5078,19 @@ async function copyRawJson() {
   /* 分课组（学习 / 总结）共用同一副骨架：240px 固定左目录 + 1fr 主区（2026-12-03 收口） */
   grid-template-columns: 240px minmax(0, 1fr);
   gap: 0;
-  min-height: 300px;
+  align-items: start;
+  /* 2026-12-05：与总结页同一兜底口径（只写 vh——百分比在 auto 高度父级下解析成 auto，
+     等于没兜住）。内容短（降级 / 单课）时外框撑住视口底线，切课次不再上下来回跳。 */
+  min-height: calc(100vh - 280px);
 }
 /* 无建课树但有课堂转录/检查点（真实会话）：左栏空缺，对话独占整行，不挤进 240px 窄列 */
 .cp-learn-grid--notree { grid-template-columns: minmax(0, 1fr); }
 .cp-learn-chat {
   padding: 12px 16px 16px;
-  overflow-y: auto;
-  /* 内滚动上限与左邻课树同一条口径（--cp-class-h，定义在页根 .cp）；再按视口 68vh 封顶：
-     课堂双栏不能一屏吃满，否则下方内容只能靠页面滚动找（2026-11-30）。
-     嵌套滚动隔离（#72）：滚到底不把滚动链传给外层侧栏/页面 */
-  max-height: min(var(--cp-class-h), 68vh);
-  overscroll-behavior: contain;
+  /* 不再自带滚动与滚动隔离（2026-12-05 走查）：原先 max-height:68vh + overflow-y:auto
+     + overscroll-behavior:contain 把长对话关进一个固定框里搞双滚动条——页面与对话区
+     两条滚动条互相打架，鼠标停在对话上滚到底后不会把滚动交给页面（教学课堂最后一屏被视口
+     底边硬切）。改为对话自然撑开、由页面主容器统一滚动，与「目标 / 路径」两页同一手感。 */
   display: grid;
   /* 行轨显式 max-content：auto 轨按最小贡献定尺，课时总结卡（overflow:hidden 项的自动
      最小尺寸为 0）整行被压到 2px——「查看总结」后只见对话不见总结（2026-10-12 真机实测：
@@ -5089,8 +5102,6 @@ async function copyRawJson() {
 @media (max-width: 900px) {
   .cp-learn-grid { grid-template-columns: 1fr; }
   .cp-wrapup-layout { grid-template-columns: 1fr; }
-  .cp-wrapup-pane { max-height: 65vh; }
-  .cp-learn-chat { max-height: 560px; }
   /* 阶段瓦片窄屏折行：4 枚并排会压字，改两行两列；chevron 是横向流水线语义，折行后撤掉 */
   .cp-stepper { flex-wrap: wrap; }
   .cp-stepper__arrow { display: none; }
@@ -5386,23 +5397,35 @@ async function copyRawJson() {
 
 /* ===== 总结页：左课表 / 右正文（2026-11-30 与「学习」页签同一双栏手感） =====
    左侧列全路径课程，已有总结的可点、未生成的置灰；右侧只展示选中课的评估与总结。
-   不再用顶部横排标签：3 节课标题就开始截断，7 节课只能折行或横向溢出。 */
+   不再用顶部横排标签：3 节课标题就开始截断，7 节课只能折行或横向溢出。
+   2026-12-05：与「学习」页签统一为整页单层滚动 + 左目录吸顶。
+   此前外框 height:auto 且无兜底，切到只有几行字的降级总结时整卡缩到半屏、下面空出大片底灰，
+   每切一节课外框都在上下跳。min-height 兜住视口底线，内容长时自然延展。 */
 .cp-wrapup-layout {
   display: grid;
   grid-template-columns: 240px minmax(0, 1fr);
   gap: 0;
-  min-height: 320px;
+  align-items: start;
+  /* 只写 vh：`min(800px, 100%)` 里的 100% 相对父级（高度 auto → 解析成 auto）等于没兜住，
+     实测极短总结仍会塌到 340px。280px ≈ 顶栏 + hero + 步条，与四页签共用的外壳同一条口径。 */
+  min-height: calc(100vh - 280px);
 }
 .cp-wrapup-layout--notree { grid-template-columns: minmax(0, 1fr); }
-/* 课次栏（CockpitLessonTree）的选中/完成语法与学习页共用，本页不再覆写。 */
-.cp-wrapup-tree { background: transparent; }
+/* 课次栏（CockpitLessonTree）的选中/完成语法与学习页共用，本页不再覆写。
+   左目录吸顶：往下翻长总结时课次表常驻可见，不再随正文滚飞。 */
+.cp-wrapup-tree {
+  background: transparent;
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
+}
+/* 右正文不再自带滚动与滚动隔离（2026-12-05）：滚轮交给页面主容器，
+   鼠标停在哪一栏都能顺畅滚完整页——此前 contain 会把滚轮吞在栏内。 */
 .cp-wrapup-pane {
   min-width: 0;
   display: grid;
   align-content: start;
-  max-height: min(var(--cp-class-h), 68vh);
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 .cp-wrapup-detail { padding: 12px 20px 16px; }
 /* 右侧正文顶部补一行课名：左侧课表选中项之外，总结正文自身也说明「看的是哪一课」 */
@@ -5812,9 +5835,11 @@ html[data-theme='dark'] {
   .cp-trace-list__flags > span.active { background: color-mix(in srgb, var(--wf-color-primary) 16%, transparent); color: var(--mk-ghost-fg); border-color: color-mix(in srgb, var(--wf-color-primary) 45%, transparent); }
 }
 
-/* ===== 2026-12-01 全链路复盘工作台：顶栏/步条固定，Tab 内容区吃满剩余视口 =====
-   四页签共用同一外壳：页面自身不滚，滚动只发生在各 Tab 的正文区内；
-   消灭「内容少留底灰、内容多把页头滚飞」两种极端。 */
+/* ===== 全链路复盘工作台：顶栏/步条固定，Tab 内容区占满剩余视口 =====
+   四页签共用同一外壳。2026-12-05 走查修正：这里原先写着「页面自身不滚，滚动只发生在各 Tab
+   的正文区内」，实际结果是「学习 / 总结」两页把长对话关进固定高度的框里搞双滚动条——
+   页面一条、正文一条，鼠标停进正文后滚到底不再把滚动交给页面（课堂最后一屏被视口底边硬切）。
+   改为：目标 / 路径维持原样（这两页本来就跑得顺），学习 / 总结改走整页单层滚动。 */
 .cp.mk-page--fill { gap: 0; padding-bottom: 16px; }
 .cp.mk-page--fill > .cp-topbar,
 .cp.mk-page--fill > .cp-hero,
@@ -5832,19 +5857,16 @@ html[data-theme='dark'] {
   flex-direction: column;
   gap: 14px;
   min-height: 0;
-  overflow: hidden;
 }
 .cp.mk-page--fill .cp-main > .mk-card {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
 }
 .cp.mk-page--fill .cp-main > .mk-card > .mk-card__head { flex: 0 0 auto; }
 .cp.mk-page--fill .cp-main > .mk-card > .pjp,
-.cp.mk-page--fill .cp-main > .mk-card > .cp-goal-grid,
-.cp.mk-page--fill .cp-main > .mk-card > .cp-wrapup-layout { flex: 1 1 auto; min-height: 0; }
+.cp.mk-page--fill .cp-main > .mk-card > .cp-goal-grid { flex: 1 1 auto; min-height: 0; }
 /* 路径页滚动发生在 PathJourneyPanel 的左/右两栏内部；卡片与 .pjp 本身不再滚动 */
 .cp.mk-page--fill .cp-main > .mk-card > .pjp { overflow: hidden; }
 
@@ -5853,19 +5875,34 @@ html[data-theme='dark'] {
 .cp.mk-page--fill .cp-goal-convo { min-height: 0; overflow-y: auto; }
 .cp.mk-page--fill .cp-goal-panel { position: static; max-height: none; overflow-y: auto; }
 
-/* 右栏控制台：页内固定壳下不再 sticky / 撑出视口 */
-.cp.mk-page--fill .cp-sidebar { position: static; max-height: none; height: 100%; overflow-y: auto; }
+/* 右栏控制台：2026-12-05 起页面按内容增高（不再锁视口），侧栏回到自己的 sticky 口径——
+   此前为「页内固定壳」写的 static + height:100% + 内滚会让它在长页面上被拉满整屏。 */
+.cp.mk-page--fill .cp-sidebar { position: sticky; top: 84px; }
 
-/* 教学：240px 左目录 + 对话（2026-12-03 与总结页同一副双栏骨架；第 3 栏已撤） */
-.cp.mk-page--fill .cp-main > .mk-card > .cp-learn-grid { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+/* 教学：240px 左目录 + 对话（2026-12-03 与总结页同一副双栏骨架；第 3 栏已撤）
+   2026-12-05 走查：本组原先给「学习 / 总结」两页各锁一条内滚动（grid/card overflow:hidden
+   + 右栏 height:100% + overflow-y:auto），页面与正文区两条滚动条并存——鼠标停在对话上
+   滚到底不会把滚动交给页面，课堂最后一屏被视口底边硬切。改为两页都走整页单层滚动：
+   外壳不再 locked，右栏不再内滚，左目录 sticky 吸顶。 */
 .cp.mk-page--fill .cp-learn-grid { grid-template-columns: 240px minmax(0, 1fr); }
-.cp-learn-work { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
-.cp.mk-page--fill .cp-learn-work > .cp-learn-chat { max-height: none; height: 100%; overflow-y: auto; }
+.cp-learn-work { display: grid; grid-template-columns: minmax(0, 1fr); }
+/* 左目录吸顶（学习页）：往下翻 28 轮长对话时课次表始终停在手边 */
+.cp.mk-page--fill .cp-learn-grid > .cp-learn-tree {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
+}
 
-/* 总结：左右两栏各自吃满卡片高度，底部不再留整片灰底 */
-.cp.mk-page--fill .cp-wrapup-layout { overflow: hidden; }
-.cp.mk-page--fill .cp-wrapup-tree { max-height: none; height: 100%; overflow-y: auto; }
-.cp.mk-page--fill .cp-wrapup-pane { max-height: none; height: 100%; overflow-y: auto; }
+/* 总结：同样交给整页滚动，外壳不再锁高，短内容由 min-height 兜住 */
+.cp.mk-page--fill .cp-wrapup-layout { align-items: start; }
+.cp.mk-page--fill .cp-wrapup-tree {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
+}
+.cp.mk-page--fill .cp-wrapup-pane { display: grid; align-content: start; }
 /* 本课总结正文左对齐：原 margin-inline:auto 在宽屏把正文整体右推（顶栏徽标贴左、正文缩进 180px） */
 .cp-lesson-wrapup__grid { margin-inline: 0; }
 /* 控制态键值左对齐紧凑排布：flex:1 曾把 5 个短词甩开上千像素 */
@@ -5873,27 +5910,14 @@ html[data-theme='dark'] {
 .cp-state__kv { flex: 0 0 auto; min-width: 0; }
 
 @media (max-width: 900px) {
-  /* 窄屏退回整页滚动（与 .mk-page--fill 原语同策）：不再锁视口、不再内滚 */
-  .cp.mk-page--fill { height: auto; overflow: visible; }
-  .cp.mk-page--fill .cp-body { display: block; height: auto; }
-  .cp.mk-page--fill .cp-main { display: block; overflow: visible; }
-  .cp.mk-page--fill .cp-main > .mk-card { display: block; overflow: visible; }
-  /* 覆盖桌面双栏：窄屏单栏，否则 240px 课表会把对话压成细条 */
+  /* 窄屏：整页滚动（与 2026-12-05 的桌面口径一致），只保留「双栏落成单栏」这一条。
+     原有的「退回整页滚动 / 抬起内滚」那组规则是为桌面内滚模型写的，桌面已改单层滚动，
+     再留着会把课树的 sticky 与 max-height 一起压掉。 */
   .cp.mk-page--fill .cp-learn-grid { grid-template-columns: 1fr; }
-  .cp.mk-page--fill .cp-main > .mk-card > .pjp,
-  .cp.mk-page--fill .cp-main > .mk-card > .cp-goal-grid,
-  .cp.mk-page--fill .cp-main > .mk-card > .cp-learn-grid,
-  .cp.mk-page--fill .cp-main > .mk-card > .cp-wrapup-layout { overflow: visible; }
-  .cp.mk-page--fill .cp-goal-convo,
-  .cp.mk-page--fill .cp-goal-panel { height: auto; overflow: visible; }
-  .cp.mk-page--fill .cp-learn-tree { height: auto; max-height: none; }
-  .cp-learn-work { display: block; overflow: visible; }
-  .cp.mk-page--fill .cp-learn-work > .cp-learn-chat { height: auto; overflow: visible; }
-  .cp.mk-page--fill .cp-wrapup-tree,
-  .cp.mk-page--fill .cp-wrapup-pane { height: auto; max-height: none; overflow: visible; }
-  /* 总结页 240px 左课表在窄屏必须落成单列：基础 .cp-wrapup-layout 写在旧 media 之后，
-     旧 media 的 1fr 被后写规则压回 240px + 1fr，正文只剩 25px。 */
   .cp.mk-page--fill .cp-main > .mk-card > .cp-wrapup-layout { grid-template-columns: minmax(0, 1fr); }
+  /* 单栏时左目录不再吸顶（它已经在正文上方，吸住会盖住对话） */
+  .cp.mk-page--fill .cp-learn-grid > .cp-learn-tree,
+  .cp.mk-page--fill .cp-wrapup-tree { position: static; max-height: none; }
 }
 
 @media (max-width: 640px) {
