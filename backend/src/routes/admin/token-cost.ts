@@ -128,7 +128,9 @@ interface RankEntry extends CostBucket {
 const TOKEN_CACHE_TTL_MS = 300_000;
 
 interface TokenDataResult {
-  totals: CostBucket & { tokens: number; failed: number; cachedPromptTokens?: number };
+  /* cacheSavedUsd（2026-12-04）：KPI 卡副指标「缓存省 ≈ $x」要分子；
+     没有它，页面只能给总额，读者分不清便宜来自缓存还是模型本身便宜。 */
+  totals: CostBucket & { tokens: number; failed: number; cachedPromptTokens?: number; cacheSavedUsd?: number | null };
   trend: Array<{
     date: string;
     tokens: number;
@@ -272,6 +274,8 @@ async function loadTokenData(days: number, scope: CostScope) {
   let totalPrompt = 0;
   let totalCompletion = 0;
   let totalCachedPromptTokens = 0;
+  /* 缓存省下的金额（2026-12-04）：KPI 副指标。null = 没有可计价的缓存命中（不写 0 冒充）。 */
+  let cacheSavedUsdTotal: number | null = null;
   const costTotals = createCostBucket();
 
   for (const g of tokenGroups) {
@@ -303,6 +307,9 @@ async function loadTokenData(days: number, scope: CostScope) {
        这里把「命中多少 token」与三段金额原样带出，页面才能给出明算式。
        三条目共用本次换算，放在循环外只算一次。 */
     const breakdown = computeCallCostUsd(costRow);
+    if (breakdown.cacheSavedUsd != null) {
+      cacheSavedUsdTotal = roundUsd((cacheSavedUsdTotal ?? 0) + breakdown.cacheSavedUsd);
+    }
     for (const [map, key, display] of triples) {
       const e = map.get(key) || { key, display, tokens: 0, failed: 0, ...createCostBucket() };
       e.tokens += g.tokens;
@@ -363,6 +370,9 @@ async function loadTokenData(days: number, scope: CostScope) {
       pricingKnown: costTotals.pricingKnown,
       callsMissingPricing: costTotals.callsMissingPricing,
       pricedCalls: costTotals.pricedCalls,
+      /* 缓存省额（2026-12-04）：命中部分「按输入全价应付 − 按缓存价实付」的差额合计。
+         null = 窗口内没有可计价的缓存命中（前端据此不渲染副指标，而不是显示 ≈ $0）。 */
+      cacheSavedUsd: cacheSavedUsdTotal,
     },
     trend: dayLabels.map((label, i) => {
       const cost = dailyCost.get(label);

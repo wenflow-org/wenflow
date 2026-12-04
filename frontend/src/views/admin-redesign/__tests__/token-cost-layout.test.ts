@@ -112,7 +112,8 @@ describe('成本页 · 未定价占位（状态词不进行内）', () => {
     const heads = w.findAll('.tc-skilltable__head > span').map((s) => s.text());
     // 输入/输出（原 Prompt/Completion，2026-10-16 用户：「那就输入输出就行了，不要搞那么多」）
     // 调用 → 调用次数（2026-10-24 用户「调用次数就写调用次数就可以了」：列名用可数的全名）
-    expect(heads).toEqual(['Skill', '调用次数', 'Token 用量', '输入', '输出', '均次 Token', '预估成本 (USD)', '占比']);
+    // 缓存命中（2026-12-04 排版重构）：从「输入」格里拆成独立列，避免与输出粘成乱码
+    expect(heads).toEqual(['Skill', '调用次数', 'Token 用量', '输入', '缓存命中', '输出', '均次 Token', '预估成本 (USD)', '占比']);
     const rows = w.findAll('.tc-skilltable__row');
     expect(rows).toHaveLength(2);
     const priced = rows[0].find('.tc-st__cost');
@@ -123,7 +124,7 @@ describe('成本页 · 未定价占位（状态词不进行内）', () => {
     expect(unpriced.classes()).toContain('tc-st__cost--none');
     // 行内不再挂解释型 title（占位符只说「没有金额」，原因在卡头徽章与调用成本卡）
     expect(rows[1].attributes('title')).toBeUndefined();
-    // 拆分与派生列真的算出来了（不是空列占位）
+    // 拆分为单行数值列：输入 / 输出 / 均次 Token（缓存命中另有独立列，不在 --dim 组里）
     expect(rows[0].findAll('.tc-st__num--dim').map((c) => c.text())).toEqual(['9.5M', '500.0K', '100.0K']);
     /* 2026-11-10 用户「要用英文的原名称」：这一列是链路的对号入座，
        显示注册表 id；中文显示名只作 title。 */
@@ -183,21 +184,27 @@ describe('成本页 · 布局数值契约', () => {
     }
   });
 
-  it('两列排行卡断点 ≥ 排行表最小内容宽 + 卡内边距推出的门槛（否则静默裁掉占比列）', () => {
-    // 列模板在 TcRankTable，断点（.tc-ranks）在 TokenCost——两个文件各锁一半，缺一不成契约
+  it('排行表与 Skill 明细共用列骨架，且窄屏断点由真实最小内容宽推出', () => {
+    /* 2026-12-04 排版重构：两列排行卡（用户 / 模型并排）改为「趋势 62% : 模型 38%」+
+       全宽用户表，TcRankTable 只剩单列全宽形态，列模板也随之与 Skill 明细对齐
+       （输入 / 缓存命中 / 输出三列各占一格）。这里锁两件事：
+       ① Skill 表 width:100%（原先按内容定宽，右端停在卡片 60% 处留 40% 死黑）；
+       ② 排行表列模板的最小内容宽不超过 1280 档卡内容宽（否则末列被 overflow:clip 裁掉）。 */
+    const skillCss = read('TokenCost.vue');
+    const skillRow = block(skillCss, '.tc-skilltable__row');
+    expect(skillRow).toContain('width: 100%');
+
     const tmpl = read('TcRankTable.vue')
-      .match(/\.tc-table--user \.tc-table__row,[\s\S]{0,120}?grid-template-columns:\s*([^;]+);/)?.[1];
-    expect(tmpl, '找不到排行表列模板（双列档）').toBeTruthy();
-    // 2026-12-02 删除全为 0 的「失败次数」列后：26+140+62+180+96+100 = 604，+5 个 10px 间隙 = 654
+      .match(/\.tc-table__head,\s*\.tc-table__row\s*\{[\s\S]{0,200}?grid-template-columns:\s*([^;]+);/)?.[1];
+    expect(tmpl, '找不到排行表列模板').toBeTruthy();
     const tokens = tmpl!.replace(/,\s+/g, ',').trim().split(/\s+/);
+    // 首列文本列取 minmax 下限，其余数字列取固定宽
     const need = tokens.reduce((sum, tk) => sum + Number(tk.match(/^(?:minmax\()?(\d+)px/)?.[1] ?? 0), 0)
       + (tokens.length - 1) * 10;
-    expect(need).toBe(654);
-    // 每卡需要 need + 表左右内衬 28 = 682 → 内容列 ≥ 1364 → 视口 ≥ 1662（内容列 = 视口 − 284）
-    const vpFloor = (need + 28) * 2 + 14 + 284;
-    const mq = read('TokenCost.vue').match(/@media \(max-width: (\d+)px\) \{\s*\.tc-ranks/);
-    expect(mq, '找不到 .tc-ranks 单列回落断点').toBeTruthy();
-    expect(Number(mq![1]) + 1).toBeGreaterThanOrEqual(vpFloor);
+    // 1280 视口内容宽 996、卡片内衬 28 → 表可用宽 ~968，再减横滚余量仍须放得下
+    expect(need).toBeLessThanOrEqual(968);
+    // 窄屏断点在 .tc-toprow（趋势 : 模型的并排），1100 以下落单列
+    expect(read('TokenCost.vue')).toMatch(/@media \(max-width: 1100px\) \{\s*\.tc-toprow \{ grid-template-columns: minmax\(0, 1fr\); \}/);
   });
 
   it('今日列不再整列染底（暗色下读成卡住的选中态）', () => {
@@ -275,11 +282,19 @@ describe('成本页 · 下钻口径（2026-10-26 评审）', () => {
       data: { data: { items: [{ key: 'm1', display: 'm1', tokens: 60, calls: 3, failed: 0 }] } }
     } as never);
     const w = await mountTokenCost();
-    const rows = w.findAll('.tc-table__row');
-    expect(rows.length).toBe(2);
-    for (const r of rows) {
+    // 2026-12-04：模型排行改为两行紧凑列表（TcModelList），用户排行仍走表格。
+    // 两边都不是可点行——执行日志没有 user / model 筛选，点了会落到空表。
+    const userRows = w.findAll('.tc-table__row');
+    expect(userRows.length).toBe(1);
+    for (const r of userRows) {
       expect(r.attributes('tabindex')).toBeUndefined();
       expect(r.attributes('role')).toBe('row');
+    }
+    const modelRows = w.findAll('.tc-models__item');
+    expect(modelRows.length).toBe(1);
+    for (const r of modelRows) {
+      expect(r.attributes('tabindex')).toBeUndefined();
+      expect(r.attributes('role')).toBe('listitem');
     }
     w.unmount();
   });
@@ -352,6 +367,11 @@ describe('成本页 · 失败三态（#72 P-47）', () => {
     vi.mocked(adminTokenCostApi.getSummary).mockRejectedValueOnce(new Error('network down'));
     // 2026-10-23 页头刷新钮撤除：顶栏刷新经 liveRefreshSeq 广播到本页（同一入口）
     liveRefreshSeq.value += 1;
+    /* 刷新链是 async load → Promise.all → catch → finally，单次 flushPromises 只推到第一层
+       await；多刷一轮才能拿到「整页错误态」这一帧（2026-12-04 新布局下 KPI 副指标多了一次
+       响应式求值，链条更长，等待不足会读到刷新前的旧读数）。 */
+    await flushPromises();
+    await nextTick();
     await flushPromises();
     await nextTick();
 
@@ -384,17 +404,23 @@ describe('成本页 · 与模型设置的四处对齐（2026-12-05）', () => {
     pricing: { inputPer1M: 0.3, cachedInputPer1M: 0.006, outputPer1M: 1.2 }
   }
 
-  it('缓存命中在输入列可见（含缓存 X），tooltip 说清为什么手算对不上账', () => {
+  it('缓存命中独立成列（命中 X (46%)），tooltip 说清为什么手算对不上账', () => {
+    /* 2026-12-04：缓存命中从「Token 用量」的第 3 行副行拆成独立列。
+       原先 3 行堆叠把整行拉高，且与「输入」粘成一串；现在单行各列，命中率写进括注。 */
     const w = mount(TcRankTable, {
       props: { variant: 'model', totalTokens: 3_200_000, totalUsd: 0.9682, items: [pricedRow] }
     })
-    const cached = w.find('.tc-c__sub--cached')
+    const cached = w.find('.tc-c--cached')
     expect(cached.exists()).toBe(true)
-    expect(cached.text()).toContain('含缓存')
-    // 只说「含缓存 1.5M」不够——命中价与全价的差才是差额来源
+    expect(cached.text()).toContain('1.5M')
+    // 命中率 = 1.5M / 2.8M ≈ 53.6%
+    expect(cached.text()).toContain('53.6%')
+    // 只说「命中 1.5M」不够——命中价与全价的差才是差额来源
     expect(cached.attributes('title')).toContain('1.5M')
     expect(cached.attributes('title')).toContain('0.006')
     expect(cached.attributes('title')).toContain('0.3')
+    // 表格里不再有 3 行堆叠的 Token 单元格
+    expect(w.find('.tc-c__sub--cached').exists()).toBe(false)
     w.unmount()
   })
 
@@ -478,3 +504,51 @@ describe('costFormat · 全站数值口径（2026-11-11）', () => {  it('百分
     expect(formatTokens(0)).toBe('0');
   });
 });
+
+/* 2026-12-04 用户「宽屏拉稀 + 局部挤爆」排版重构：四层通栏改成三层栅格。
+   这组锁的是「下次谁再把它们拆回上下堆叠就会红」的那几条结构契约。 */
+describe('成本页 · 三层栅格与单行表格（2026-12-04）', () => {
+  it('第 2 层是 62 : 38 并排（趋势 + 模型），不再四层通栏上下堆', () => {
+    const css = read('TokenCost.vue')
+    expect(block(css, '.tc-toprow')).toContain('grid-template-columns: minmax(0, 62fr) minmax(0, 38fr)')
+    // 模板里趋势卡与模型卡同处 .tc-toprow（否则栅格声明是死样式）
+    const src = read('TokenCost.vue')
+    const start = src.indexOf('<div class="tc-toprow">')
+    expect(start).toBeGreaterThan(0)
+    const segment = src.slice(start, src.indexOf('</div>', src.indexOf('tc-card--models')))
+    expect(segment).toContain('tc-card--trend')
+    expect(segment).toContain('tc-card--models')
+  })
+
+  it('7 天趋势柱宽收到 34px 上限（62% 宽里 64px 会排成一排板砖）', () => {
+    const src = read('TokenCost.vue')
+    expect(src).toContain(":bar-width=\"days <= 7 ? 34 : days <= 30 ? 18 : 8\"")
+    expect(src).toContain(':bar-max-width="days <= 7 ? 34 : 0"')
+  })
+
+  it('模型排行走两行紧凑列表：第 1 行名字 + 成本/占比，第 2 行次数·入/缓/出·单价', () => {
+    const src = read('TcModelList.vue')
+    expect(src).toContain('tc-models__line1')
+    expect(src).toContain('tc-models__line2')
+    expect(src).toContain('入 {{ fmtTokens(r.promptTokens) }} / 缓')
+    // 窄卡里不要 8 列表格：模型卡不得再渲染 TcRankTable
+    expect(read('TokenCost.vue')).toMatch(/tc-card--models[\s\S]{0,900}TcModelList/)
+    expect(read('TokenCost.vue')).not.toMatch(/tc-card--models[\s\S]{0,900}TcRankTable/)
+  })
+
+  it('用户排行搜索进卡头右组，不再独占卡内次行', () => {
+    const src = read('TokenCost.vue')
+    const headStart = src.lastIndexOf('<div class="mk-card__head">', src.indexOf('用户用量排行'))
+    const headEnd = src.indexOf('</div>', src.indexOf('tc-more', headStart))
+    expect(src.slice(headStart, headEnd + 6)).toContain('tc-rank-search')
+  })
+
+  it('KPI 四卡各带一行副指标（缓存省 / 占比 / 缓存命中 / 失败率）', () => {
+    const src = read('TokenCost.vue')
+    for (const note of ['cacheSavedNote', 'pricedShareNote', 'cacheHitNote', 'failedPctNote']) {
+      expect(src).toContain(`:value-note="${note}"`)
+    }
+    expect(src).toContain('缓存省 ≈ $')
+    expect(src).toContain('缓存命中 ${formatPct')
+  })
+})
