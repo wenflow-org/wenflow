@@ -337,9 +337,11 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
     expect(OrchestratorSource).toContain('@click="selectStageTab(s.id)"')
     expect(OrchestratorSource).not.toContain('class="orch-stage-pills"')
     expect(OrchestratorSource).not.toContain('stageScoped')
-    // 阶段内两枚子视图并列：进了路由仍能点回字段旅程（此前只能再点一次阶段页签）
+    // 阶段内两枚子视图并列：进了路由仍能点回字段流转（此前只能再点一次阶段页签）
+    // 2026-12-05 走查 Request D：「字段旅程」改名「字段流转」——旧名与页头「字段流转」、
+    // 卡头「字段路由与流转」三处都自称旅程，读者分不清哪个是全貌哪个是明细。
     expect(OrchestratorSource).toContain("const SUB_PANES: Array<{ id: OrchSubPane; label: string }> = [")
-    expect(OrchestratorSource).toContain("{ id: 'journey', label: '字段旅程' }")
+    expect(OrchestratorSource).toContain("{ id: 'journey', label: '字段流转' }")
     expect(OrchestratorSource).toContain("{ id: 'routing', label: '字段路由' }")
     // 2026-12-02：治理页签撤除——漂移并回健康中心检查项，变更记录归审计日志
     expect(OrchestratorSource).not.toContain('orch-tab-governance')

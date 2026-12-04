@@ -9,66 +9,28 @@
     </header>
 
     <div class="orch-drawer__body">
-      <!-- 模式 1：阶段三层检视 -->
+      <!-- 模式 1：阶段检视 -->
       <template v-if="mode === 'stage' && stage">
+        <!-- 2026-12-05 走查 Request D：三层协同清单已上提到阶段页顶部（StageMechanismCards），
+             那里三张结构化卡片平铺、一处讲完。抽屉若再列一遍，同一份清单在读屏里出现两次，
+             点开抽屉只为看「产出数据族」却先滚过一屏重复内容。此处只留抽屉独有的部分。 -->
         <p class="orch-drawer__sub">{{ stage.name }} · {{ stage.skills.length }} 个编排 Skill</p>
 
-        <section class="orch-drawer__sec">
-          <h5 class="orch-drawer__sec-title">三层协同清单</h5>
-
-          <div class="orch-layer-group">
-            <div class="orch-layer-group__head">
-              <span class="orch-layer-badge orch-layer-badge--llm">主 LLM</span>
-              <span class="orch-layer-group__count">{{ stage.skills.length }} 个 Skill</span>
-            </div>
-            <ul class="orch-drawer__list">
-              <li v-for="sk in stage.skills" :key="sk.id" class="orch-drawer__item">
-                <span class="mono">{{ sk.id }}</span>
-                <span class="orch-drawer__item-sub">{{ sk.name }}</span>
-              </li>
-              <li v-if="!stage.skills.length" class="orch-drawer__empty">本阶段无挂载 Skill</li>
-            </ul>
-          </div>
-
-          <!-- 2026-12-03 用户走查：数量为 0 的层直接不占位（原先空模块各占半块面板） -->
-          <div v-if="codeGates.length" class="orch-layer-group">
-            <div class="orch-layer-group__head">
-              <span class="orch-layer-badge orch-layer-badge--code">代码硬闸</span>
-              <span class="orch-layer-group__count">{{ codeGates.length }} 项</span>
-            </div>
-            <ul class="orch-drawer__list">
-              <li v-for="g in codeGates" :key="g.id" class="orch-drawer__item">
-                <div class="orch-drawer__gate-row">
-                  <strong>{{ g.label }}</strong>
-                  <span class="orch-gate-status orch-gate-status--active">确定性常驻</span>
-                </div>
-                <span class="orch-drawer__item-sub">{{ g.description }}</span>
-              </li>
-              <li v-if="!codeGates.length" class="orch-drawer__empty">本阶段无登记代码硬闸</li>
-            </ul>
-          </div>
-
-          <div v-if="decisionGates.length" class="orch-layer-group">
-            <div class="orch-layer-group__head">
-              <span class="orch-layer-badge orch-layer-badge--decision">可选决策门</span>
-              <span class="orch-layer-group__count">{{ decisionGates.length }} 项</span>
-            </div>
-            <ul class="orch-drawer__list">
-              <li v-for="g in decisionGates" :key="g.id" class="orch-drawer__item">
-                <div class="orch-drawer__gate-row">
-                  <strong>{{ g.label }}</strong>
-                  <span class="orch-gate-status" :class="`orch-gate-status--${g.status}`">
-                    {{ statusLabel(g.status) }}
-                  </span>
-                </div>
-                <span class="orch-drawer__item-sub">{{ g.description }}</span>
-                <span class="orch-drawer__telemetry mono">
-                  调用 {{ g.calls }} · 回退 {{ g.fallbacks }} · 均值 {{ g.avgLatencyMs }}ms
+        <section v-if="decisionGates.length" class="orch-drawer__sec">
+          <h5 class="orch-drawer__sec-title">决策门运行读数</h5>
+          <ul class="orch-drawer__list">
+            <li v-for="g in decisionGates" :key="g.id" class="orch-drawer__item">
+              <div class="orch-drawer__gate-row">
+                <strong>{{ g.label }}</strong>
+                <span class="orch-gate-status" :class="`orch-gate-status--${g.status}`">
+                  {{ statusLabel(g.status) }}
                 </span>
-              </li>
-              <li v-if="!decisionGates.length" class="orch-drawer__empty">本阶段无可选决策门</li>
-            </ul>
-          </div>
+              </div>
+              <span class="orch-drawer__telemetry mono">
+                调用 {{ g.calls }} · 回退 {{ g.fallbacks }} · 均值 {{ g.avgLatencyMs }}ms
+              </span>
+            </li>
+          </ul>
         </section>
 
         <section v-if="stageFlow?.families.length" class="orch-drawer__sec">
@@ -91,7 +53,7 @@
 
         <footer class="orch-drawer__actions">
           <button type="button" class="mk-btn mk-btn--primary mk-btn--sm" @click="emit('open-journey', stage.id)">
-            进入字段旅程 →
+            进入字段流转 →
           </button>
           <button type="button" class="mk-btn mk-btn--sm" @click="emit('open-routing', stage.id)">
             字段路由表
@@ -247,7 +209,8 @@ const emit = defineEmits<{
 }>()
 
 const eyebrowText = computed(() => {
-  if (props.mode === 'stage') return '阶段三层检视'
+  // 2026-12-05 走查 Request D：阶段模式不再列三层清单（已上提到页顶），改名点明抽屉真正的内容
+  if (props.mode === 'stage') return '阶段运行读数与出口'
   if (props.mode === 'packet') return '边数据包明细'
   if (props.mode === 'field') return '跨阶段字段影响范围'
   return ''
@@ -264,7 +227,8 @@ const stageGates = computed(() => {
   if (!props.stage || !props.gateOverview?.gates) return []
   return props.gateOverview.gates.filter((g) => g.stage === props.stage?.id)
 })
-const codeGates = computed(() => stageGates.value.filter((g) => g.kind === 'code-gate'))
+/* 代码硬闸已随三层清单上提到阶段页顶部（StageMechanismCards）：抽屉里只留决策门的运行读数
+   （调用 / 回退 / 均值），那是页顶卡片放不下的部分。 */
 const decisionGates = computed(() => stageGates.value.filter((g) => g.kind === 'decision-gate'))
 
 const packetFields = computed(() => {
@@ -328,9 +292,8 @@ function orphanLabel(kind: OrphanKind): string {
 .orch-drawer__sub { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.5; }
 .orch-drawer__sec { display: grid; gap: 8px; }
 .orch-drawer__sec-title { margin: 0; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted); }
-.orch-layer-group { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-md); }
-.orch-layer-group__head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.orch-layer-group__count { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+/* 三层清单上提到页顶后，抽屉只剩一行徽章用法（字段影响面里的数据族名）。
+   layer-group / layer-badge 那组容器与三色变体随之删除——留着就是死样式。 */
 .orch-layer-badge {
   display: inline-flex;
   align-items: center;
@@ -340,9 +303,6 @@ function orphanLabel(kind: OrphanKind): string {
   border-radius: 999px;
   border: 1px solid var(--mk-line);
 }
-.orch-layer-badge--llm { border-color: var(--mk-blue); color: var(--mk-blue-text); }
-.orch-layer-badge--code { border-color: var(--mk-teal); color: var(--mk-teal); }
-.orch-layer-badge--decision { border-style: dashed; border-color: var(--mk-violet-fill); color: var(--mk-violet-fill); }
 .orch-drawer__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .orch-drawer__item {
   display: grid;

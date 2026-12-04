@@ -205,6 +205,10 @@ export interface StageFlow {
   steps: FlowStep[]
   edges: FlowEdge[]
   families: Array<{ name: string; hue: string; count: number }>
+  /** 本阶段全部字段路由行（同一字段可被多个 agent 产出/消费，故 chip 可重复）。
+   *  分组表视图（StageFieldTable）按此逐行渲染；画布视图不读它。
+   *  可选：早期构造的测试 fixture 不带这一项，消费侧按空数组兜底。 */
+  routings?: FlowChip[]
 }
 
 export interface DefStepLike {
@@ -462,6 +466,7 @@ export function buildStageFlow(
     exitTo,
     steps,
     edges,
+    routings: allRoutings,
     families: [...familiesMap.entries()].sort((a, b) => b[1].count - a[1].count).map(([name, v]) => ({ name, hue: v.hue, count: v.count })),
   }
 }

@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest'
 import OrchestratorSource from '../Orchestrator.vue?raw'
 import DataFlowGraphSource from '../DataFlowGraph.vue?raw'
 import FlowChipGroupsSource from '../FlowChipGroups.vue?raw'
+import StageFlowBoardSource from '../StageFlowBoard.vue?raw'
 
 describe('字段流转总览拓扑', () => {
   it('主干三 Agent + profile 共享状态层 + simulation 外围驱动层', () => {
@@ -84,7 +85,10 @@ describe('字段流转总览拓扑', () => {
   })
 
   it('漂移字段在画布上直接标出（芯片/分组琥珀「漂」）', () => {
-    expect(OrchestratorSource).toContain(':drift-fields="driftFieldIds"')
+    /* 2026-12-05 走查 Request D：单阶段视图外面套了一层 StageFlowBoard（默认分组表 +
+       可切换连线图），driftFieldIds 由它继续透传给画布。断言改看整条透传链。 */
+    expect(OrchestratorSource).toContain(':drift-field-ids="new Set(driftFieldIds)"')
+    expect(StageFlowBoardSource).toContain(':drift-fields="[...driftFieldIds]"')
     expect(DataFlowGraphSource).toContain('driftFieldSet')
     expect(DataFlowGraphSource).toContain('声明不一致')
     expect(FlowChipGroupsSource).toContain('dfg-chip__flag--drift')

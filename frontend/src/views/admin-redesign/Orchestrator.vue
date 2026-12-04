@@ -273,7 +273,14 @@
          未访问过的页签仍不挂载（不在首屏白拉数据）。阶段切换仍按原契约重取
          （DataFlowGraph 的 :key 与 FieldRoutingTable 的 watch(stage)）。 -->
     <div v-if="pane !== 'overview'" id="orch-stage-view" role="tabpanel" :aria-labelledby="`orch-tab-${active}`" class="orch-stage-view">
-    <!-- 二级页签（阶段内）：字段旅程 / 字段路由 两枚并列，阶段页签点开默认落字段旅程。
+    <!-- 三层机制提到阶段页顶部（2026-12-05 用户走查 Request D）：它原只活在右侧检视抽屉里，
+         点开才看得到、收起就忘，而它恰是理解「本阶段字段由谁产出、谁在把关」的第一性问题。
+         三张结构化卡片平铺，一处讲完，抽屉里不再复读。 -->
+    <StageMechanismCards :stage="current || null" :gate-overview="gateOverview" />
+
+    <!-- 二级页签（阶段内）：字段流转 / 字段路由 两枚并列。
+         2026-12-05 改名：「字段旅程」→「字段流转」——旧名与卡头「字段路由与流转」、
+         页头「字段流转」三处都自称旅程，读者分不清哪个是总览哪个是明细。
          声明漂移不在这两枚页签里：并回健康中心检查项（field-routing / field-routing-contract）。
          右端「查看编排文件」是字段路由的唯一声明源入口：只读查看 + 复制路径，
          修改仍走仓库 / AI 工作流。 -->
@@ -298,20 +305,29 @@
         @click="openOrchestrationFile"
       >查看编排文件</button>
     </div>
-    <DataFlowGraph
+    <!-- 流转工作台（2026-12-05 用户走查 Request D）：默认分组表，连线图作为可切换视图。
+         表格是给第一次打开这页的人看的——他们在查「某个字段谁产出、交给谁」，
+         需要可读的清单；连线图给要看整体串联形状的人。 -->
+    <div
       v-if="current && visitedPanes.has('journey')"
       v-show="pane === 'journey'"
       id="orch-pane-journey"
       role="tabpanel"
-      aria-label="字段旅程"
+      aria-label="字段流转"
       class="orch-pane orch-pane--journey"
-      :key="`${active}-${flowKey}`"
-      :stage="active"
-      :focus-family="pendingFocusFamily"
-      :drift-fields="driftFieldIds"
-      @changed="onRoutingChanged"
-      @stage="onStageChange"
-    />
+    >
+      <StageFlowBoard
+        :stage="active"
+        :chips="stageFlowById[active]?.routings || []"
+        :drift-field-ids="new Set(driftFieldIds)"
+        :prompt-role-meta="promptRoleMeta"
+        :focus-family="pendingFocusFamily"
+        :reload-tick="flowKey"
+        @changed="onRoutingChanged"
+        @stage="onStageChange"
+        @open-field="(c) => inspectField(c.fieldId)"
+      />
+    </div>
     <section v-if="current && visitedPanes.has('routing')" v-show="pane === 'routing'" id="orch-pane-routing" role="tabpanel" aria-labelledby="orch-tab-routing" class="mk-card mk-card--fill orch-pane orch-routing">
       <div class="mk-card__head">
         <h3 class="mk-card__title">字段路由</h3>
@@ -373,7 +389,8 @@ import { dataSource } from './store'
 import { liveTopoNodes, liveSkillCatalog, liveSkillProfiles, liveLoading, liveFailures, reloadLiveTopology, liveRefreshSeq } from './live'
 import { adminRuntimeDefinitionsApi, adminFieldRoutingsApi } from '@/api/adminApi'
 import FieldRoutingTable from './FieldRoutingTable.vue'
-import DataFlowGraph from './DataFlowGraph.vue'
+import StageFlowBoard from './StageFlowBoard.vue'
+import StageMechanismCards from './StageMechanismCards.vue'
 import OrchestratorInspectorDrawer, { type GateTelemetryOverview } from './OrchestratorInspectorDrawer.vue'
 import { buildFieldBlastRadius, buildGlobalFieldIndex, searchGlobalFields } from './orchestratorSearch'
 import { resolveVisualScale } from '@/utils/zoom'
@@ -398,10 +415,11 @@ import { toast } from '@/utils/toast'
 type OrchSubPane = 'journey' | 'routing'
 type OrchPane = 'overview' | OrchSubPane
 const SUB_PANES: Array<{ id: OrchSubPane; label: string }> = [
-  // 2026-12-03 用户走查：字段路由扶正为第一视图（点击行即出字段追踪抽屉）；
-  // 字段旅程降为第二视图，只给 path / teaching 这类多步流转辅助看连线。
+  // 2026-12-05 用户走查 Request D：首视图改为「字段流转」——它现在是分组表（默认）
+  // 与连线图（可切换）两种形态，一行一个字段、能读、能查。
+  // 原「字段旅程」名与页头「字段流转」、卡头「字段路由与流转」三处都自称旅程，已统一。
+  { id: 'journey', label: '字段流转' },
   { id: 'routing', label: '字段路由' },
-  { id: 'journey', label: '字段旅程' },
 ]
 const pane = ref<OrchPane>('overview')
 /** 当前 pane 的可读名（无阶段数据兜底面板的 aria-label 用） */
@@ -432,8 +450,12 @@ function goOverview() {
 }
 /** 阶段默认视图（2026-12-03）：单步直出的阶段直接落字段路由表（1 次点击到字段详情）；
     只有 path / teaching 内部有多步流转，进入时默认看字段旅程连线。 */
-function defaultSubPane(id: string): OrchSubPane {
-  return id === 'path' || id === 'teaching' ? 'journey' : 'routing'
+function defaultSubPane(_id: string): OrchSubPane {
+  /* 2026-12-05 用户走查 Request D：原先 path / teaching 才落「旅程」（那时它是画布，
+     单步阶段画出来只有一张卡，不如直接看路由表）。现在首视图是分组表——每个阶段
+     都有一份能逐行读的字段清单，与步数多少无关，故统一落「字段流转」。
+     想看路由矩阵再点第二枚页签。 */
+  return 'journey'
 }
 /** 阶段页签：切过去并落在该阶段默认视图。 */
 function selectStageTab(id: string) {
@@ -700,6 +722,9 @@ const stages = computed<Stage[]>(() => {
    只拉主干三阶段（goal/path/teaching）；profile 是共享状态层、simulation 是外围驱动层，
    不在这条主干上，不需要逐字段契约。接口失败时退化为只有箭头、不造包。 */
 const stageFlowById = ref<Record<string, StageFlow>>({})
+/** promptRole 人话表（后端 yaml-vocabulary 单源，随 getStageDetail 下发一次）：
+ *  分组字段表的「必填性」列消费它，前端不再各写一份。 */
+const promptRoleMeta = ref<Array<{ id: string; label: string; hint: string }>>([])
 async function loadStageFlows() {
   const ids = ['goal', 'path', 'teaching', 'profile', 'simulation']
   const details: Record<string, StageDetailLike | null> = {}
@@ -709,12 +734,18 @@ async function loadStageFlows() {
   }))
   const names = Object.fromEntries(stages.value.map((s) => [s.id, s.name]))
   const out: Record<string, StageFlow> = {}
+  let meta: Array<{ id: string; label: string; hint: string }> = []
   for (const id of ids) {
     const detail = details[id]
     if (!detail) continue
+    // 任取一份非空 meta：五个阶段下发的是同一份词表
+    if (!meta.length && detail.promptRoleMeta?.length) {
+      meta = detail.promptRoleMeta
+    }
     const def = defById.value.get(`${id}-agent`) as { steps?: unknown[] } | undefined
     out[id] = buildStageFlow(id, detail, details, (def?.steps || []) as DefStepLike[], names)
   }
+  promptRoleMeta.value = meta
   stageFlowById.value = out
 }
 

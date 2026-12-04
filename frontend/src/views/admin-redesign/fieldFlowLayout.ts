@@ -499,6 +499,9 @@ export interface StageDetailLike {
     locks?: { level?: string }
     notes?: string | null
   }>
+  /** promptRole 人话表：后端 yaml-vocabulary 单源，随本接口下发一次（不随阶段变化）。
+   *  分组字段表的「必填性」列消费它；旧响应可能不带，故可选。 */
+  promptRoleMeta?: Array<{ id: string; label: string; hint: string }>
 }
 
 export function parseHandoff(raw: string | string[] | null): string[] {
