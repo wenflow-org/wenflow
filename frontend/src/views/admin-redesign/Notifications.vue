@@ -45,6 +45,8 @@
              关键词：后端列表接口无关键词参数（adminApi list 无 search），按当前页客户端过滤；
              口径在 title 里写明，不把「当前页内过滤」读成全量搜索 -->
         <div class="mk-card__head-right">
+          <!-- 嵌入运营中心后页级 KPI 已撤（2026-12-05 方案 A）：总数与未读数收进本页工具栏。 -->
+          <span v-if="!failed" class="mk-card__meta">共 {{ total }} 条 · 未读 {{ unreadTotal }}</span>
           <MkFilterSearch
             v-model="keyword"
             placeholder="搜索标题 / 姓名 / 邮箱"

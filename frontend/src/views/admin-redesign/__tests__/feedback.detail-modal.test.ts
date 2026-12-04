@@ -45,6 +45,21 @@ vi.mock('@/utils/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } })
 
 import Feedback from '../Feedback.vue'
 
+describe('反馈列表学习者列', () => {
+  it('用全站统一学习者组件：头像 + 昵称，邮箱只进 title 不重复占一行', async () => {
+    seed()
+    const w = mount(Feedback, { global: { stubs: { teleport: true } } })
+    await flushPromises()
+    const cell = w.find('tbody tr td')
+    expect(cell.find('.mk-learner-cell').exists()).toBe(true)
+    expect(cell.find('.mk-ava').exists()).toBe(true)
+    expect(cell.text()).toContain('小明')
+    expect(cell.text()).not.toContain('ming@example.com')
+    expect(cell.find('.mk-learner-cell__name').attributes('title')).toContain('ming@example.com')
+    w.unmount()
+  })
+})
+
 const row = (overrides: Record<string, unknown> = {}) => ({
   id: 'fb_0123456789abcdef0123456789abcdef',
   user: { name: '小明', email: 'ming@example.com' },

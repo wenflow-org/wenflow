@@ -34,6 +34,8 @@
           />
         </div>
         <span class="mk-card__head-right">
+          <!-- 嵌入运营中心后页级 KPI 已撤（2026-12-05 方案 A）：总数与草稿数收进本页工具栏。 -->
+          <span v-if="!liveFailed" class="mk-card__meta">共 {{ rows.length }} 条 · 草稿 {{ draftCount }}</span>
           <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位 -->
           <MkFilterSearch v-model="keyword" placeholder="搜索标题 / 正文" />
           <!-- 命中数只在真筛过时出（2026-10-26 动线收口）：未筛时它与分页器「共 N 条」同数同源。

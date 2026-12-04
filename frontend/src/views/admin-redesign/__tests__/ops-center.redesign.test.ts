@@ -243,7 +243,7 @@ describe('运营中心宿主：只剩内容运营四页签', () => {
     const w = await mountWithRouter(OpsHub)
     const tabs = w.findAll('.tabs .tab').map((t) => t.text())
     expect(tabs).toEqual(['反馈', '成就', '公告', '站内通知'])
-    // 页签不挂计数角标（2026-10-27 用户「tab 里面的数字不要了」）
+    // 零待办时页签不挂角标（2026-12-05 方案 A：有值才显示）
     expect(w.findAll('.tab__count')).toHaveLength(0)
     expect(w.find('.mk-status').exists(), '宿主无状态条（信息各归其位）').toBe(false)
     w.unmount()
@@ -258,18 +258,27 @@ describe('运营中心宿主：只剩内容运营四页签', () => {
     w.unmount()
   })
 
-  it('成就页签不显示与成就无关的页级 KPI，改由成就工具栏报真实读数', async () => {
-    const w = await mountWithRouter(OpsHub, '/admin/ops-hub?tab=achievements')
-    // 四张卡是反馈/路径/事件/公告域，和成就无关；在成就页统一为空时不再抢首屏
-    expect(w.find('.oh-metrics').exists()).toBe(false)
-    w.unmount()
+  it('四个页签统一无页级 KPI，页签栏紧贴页头（切 Tab 不产生垂直位移）', async () => {
+    for (const t of ['feedback', 'achievements', 'announce', 'inapp']) {
+      const w = await mountWithRouter(OpsHub, `/admin/ops-hub?tab=${t}`)
+      expect(w.find('.oh-metrics').exists(), `${t} 仍渲染 KPI 读数带`).toBe(false)
+      expect(w.find('.mk-kpi').exists(), `${t} 仍渲染 KPI 卡`).toBe(false)
+      // 结构护栏：页签栏前一个兄弟就是页头，中间没有可增减的读数带
+      const tabs = w.find('.tabs')
+      expect(tabs.exists()).toBe(true)
+      expect(tabs.element.previousElementSibling?.classList.contains('mk-pagehead')).toBe(true)
+      w.unmount()
+    }
   })
 
-  it('页级读数带在任一页签都在（系统页签判据退役），顶栏广播仍可刷新', async () => {
-    const w = await mountWithRouter(OpsHub, '/admin/ops-hub?tab=inapp')
-    expect(w.find('.oh-metrics').exists()).toBe(true)
-    const headBtns = w.findAll('.mk-pagehead__actions > button')
-    expect(headBtns.some((b) => b.text().includes('刷新')), '页头不再有第二颗刷新钮').toBe(false)
+  it('待处理反馈以轻量角标挂在「反馈」页签，零值隐藏；顶栏广播仍刷新待办域', async () => {
+    apiObject.adminFeedbackApi.list.mockResolvedValueOnce({
+      data: { data: [], pagination: { total: 2 } },
+    } as never)
+    const w = await mountWithRouter(OpsHub, '/admin/ops-hub?tab=feedback')
+    const count = w.find('#oh-tab-feedback .tab__count')
+    expect(count.exists()).toBe(true)
+    expect(count.text()).toBe('2')
 
     const before = apiObject.adminLearningContentApi.getStats.mock.calls.length
     liveRefreshSeq.value += 1
