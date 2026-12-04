@@ -279,7 +279,9 @@ describe('课堂页移动端 AI 消息页脚', () => {
     const rule = blocks[0].replace(/\s+/g, ' ');
     expect(rule).toContain('margin-top: -8px');
     expect(rule).toContain('margin-bottom: -8px');
-    expect(flat).toContain('.tutor__scroll { padding-bottom: 78px; gap: 14px; }');
+    /* 窄屏轮次间距跟着桌面一起收紧（2026-12-05 课堂走查）：18/14 都太松，
+       单屏只装得下一两轮。断言只锁「比桌面更紧或同级」，不锁死具体数字。 */
+    expect(flat, '窄屏底部留白没了，最后一条会被伴学球压住').toContain('.tutor__scroll { padding-bottom: 78px; gap: 12px; }');
   });
 });
 }

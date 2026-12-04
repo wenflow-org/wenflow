@@ -153,4 +153,51 @@ describe('V2LearningPathDetail 任务微调', () => {
     expect(askConfirm).toHaveBeenCalledTimes(1);
     expect(applyStructuralEdit).toHaveBeenCalledWith('lp_test', { op: 'delete_task', taskId: 't2' });
   });
+
+  /* 2026-12-05 走查：逐条微调横幅承诺「可删除或插入单条任务」，但插入入口只藏在
+     「微调」面板里（那条只挂在未锁的 todo 任务上），整页找不到加号；末几节待解锁
+     课次又全被锁死，于是「有横幅无入口」。另外编辑态里「开始学习」还亮着，一点就跳出编辑。 */
+  it('逐条微调：每个可编辑阶段底部都有常驻「插入」入口', async () => {
+    const w = await mountDetail();
+    expect(w.find('.stage-insert').exists(), '常规态不该冒出插入行').toBe(false);
+    await enterStructuralEdit(w);
+    expect(w.findAll('.stage-insert').length, '可编辑阶段底部要各给一条插入行').toBe(1);
+    const input = w.find('.stage-insert__input');
+    expect(input.attributes('placeholder')).toContain('插入一个新任务');
+    await input.setValue('阶段末尾补一条');
+    await w.find('.stage-insert__submit').trigger('click');
+    await flushPromises();
+    expect(applyStructuralEdit).toHaveBeenCalledWith('lp_test', {
+      op: 'insert_task',
+      milestoneId: 'm1',
+      // 插到本阶段末尾 = 插在最后一条任务之后
+      afterTaskId: 't2',
+      title: '阶段末尾补一条',
+    });
+  });
+
+  it('逐条微调：锁住阶段不给插入行，改为一句可读说明', async () => {
+    getPathDetail.mockResolvedValue({
+      ...payload(),
+      milestones: [
+        payload().milestones[0],
+        { id: 'm2', stageNumber: 2, title: '阶段二', status: 'locked', subtasks: [] },
+      ],
+    });
+    mounted = mount(V2LearningPathDetail, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, teleport: true } },
+    });
+    await flushPromises();
+    await enterStructuralEdit(mounted);
+    expect(mounted.findAll('.stage-insert').length, '只该给可编辑的那个阶段').toBe(1);
+    expect(mounted.find('.stage-insert__locked').text()).toContain('还没解锁');
+  });
+
+  it('逐条微调：编辑态下不给「开始学习」（误触会带着未保存的编辑跳出本页）', async () => {
+    const w = await mountDetail();
+    expect(w.findAll('.task__cta').length, '常规态当前任务该有入口').toBeGreaterThan(0);
+    await enterStructuralEdit(w);
+    expect(w.findAll('.task__cta').length, '编辑态仍留着「开始学习」').toBe(0);
+    expect(w.find('.task__edit-lock').text()).toBe('微调中');
+  });
 });

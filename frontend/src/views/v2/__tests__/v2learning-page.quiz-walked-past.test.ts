@@ -79,6 +79,13 @@ async function mountPage() {
 }
 
 async function sendText(w: Awaited<ReturnType<typeof mountPage>>, text: string) {
+  /* 2026-12-05：小测在场时输入区让位成一条窄带（不再是那个点不动的聊天框），
+     要打字得先点「直接提问」把完整输入栏叫回来——与真人操作同一条路径。 */
+  const yieldBar = w.find('.composer__yield');
+  if (yieldBar.exists()) {
+    await yieldBar.trigger('click');
+    await flushPromises();
+  }
   await w.find('.composer__textarea').setValue(text);
   await w.find('.composer__textarea').trigger('keydown', { key: 'Enter' });
   await flushPromises();

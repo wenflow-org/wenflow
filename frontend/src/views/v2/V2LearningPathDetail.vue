@@ -309,7 +309,11 @@
                       </template>
                     </span>
                     <div class="task__ops">
-                  <button type="button" v-if="task.id === currentTask?.id && canLearn" class="task__cta" @click="goLearn(task.id)">
+                  <!-- 逐条微调中不给「开始学习 / 继续学习」（2026-12-05 走查）：
+                       编辑态的主操作是「排课」，此时留一颗进入课堂的按钮，点一下就会带着
+                       未保存的编辑意图跳出本页。改用一条静态说明，退出编辑后按钮自动回来。 -->
+                  <span v-if="structuralEditMode" class="task__edit-lock">微调中</span>
+                  <button type="button" v-else-if="task.id === currentTask?.id && canLearn" class="task__cta" @click="goLearn(task.id)">
                     {{ task.status === 'in_progress' ? '继续学习' : '开始学习' }}
                   </button>
                   <button type="button" v-else-if="task.status === 'completed'" class="task__done-label" @click="viewFeedback(task)">查看反馈</button>
@@ -384,6 +388,30 @@
                   </div>
                   </div>
                   </template>
+                  <!-- 阶段末尾「插入任务」（2026-12-05 走查）：逐条微调横幅承诺「可删除或插入单条任务」，
+                       但此前插入入口只藏在「微调」面板里——而「微调」只挂在未锁的 todo 任务上，
+                       于是整页找不到任何加号，末几节待解锁课次又全被锁死。现在每个可编辑阶段
+                       底部各给一条常驻插入行（无需先点进某条任务）。 -->
+                  <div v-if="structuralEditMode && canEditStage(stage)" class="stage-insert">
+                    <span class="stage-insert__plus" aria-hidden="true">+</span>
+                    <input
+                      v-model="stageInsertTitle[stageKey(stage, si)]"
+                      class="stage-insert__input"
+                      maxlength="120"
+                      :placeholder="stageTasks(stage).length ? '在本阶段末尾插入一个新任务…' : '为这个阶段插入第一个任务…'"
+                      :aria-label="`在阶段 ${stageNo(stage, si)} 末尾插入新任务`"
+                      @keyup.enter="insertTaskAtStageEnd(stage, si)"
+                    />
+                    <button
+                      type="button"
+                      class="stage-insert__submit"
+                      :disabled="structuralEditBusy || !(stageInsertTitle[stageKey(stage, si)] || '').trim()"
+                      @click="insertTaskAtStageEnd(stage, si)"
+                    >插入</button>
+                  </div>
+                  <p v-else-if="structuralEditMode" class="stage-insert__locked">
+                    {{ stageHasRunningTask(stage) ? '这个阶段有课堂正在进行，先结束课堂再调整。' : '这个阶段还没解锁，学到这里才能调整。' }}
+                  </p>
                 </div>
               </div>
             </section>
@@ -1926,16 +1954,58 @@ function canEditTask(task: Record<string, any>) {
     && taskCls(task) !== 'locked';
 }
 
+/** 阶段级插入的资格（2026-12-05）：与单任务同一口径——路径 active、阶段未锁。
+ *  不要求「已有未锁任务」，否则课表还没生成 / 全部解锁任务都被锁住的阶段永远加不进课。 */
+function canEditStage(stage: Record<string, any>) {
+  return path.value?.status === 'active' && !stageLockedOfStage(stage);
+}
+
+function stageLockedOfStage(stage: Record<string, any>) {
+  return String(stage?.status || '') === 'locked';
+}
+
+/** 有课堂正在进行的阶段不能动（后端 assertPathMutationSafe 会 409）。
+ *  这里只用于把「为什么不能插入」说清楚，不做前置拦截。 */
+function stageHasRunningTask(stage: Record<string, any>) {
+  return stageTasks(stage).some((t) => t.status === 'in_progress');
+}
+
+/** 阶段级插入输入框的键：用它保存每个阶段各自未提交的标题 */
+const stageInsertTitle = ref<Record<string, string>>({});
+function stageKey(stage: Record<string, any>, si: number) {
+  return String(stage.id || `stage-${si}`);
+}
+
+function insertTaskAtStageEnd(stage: Record<string, any>, si: number) {
+  const key = stageKey(stage, si);
+  const title = (stageInsertTitle.value[key] || '').trim();
+  if (!title) return;
+  const tasks = stageTasks(stage);
+  void runStructuralEdit(
+    {
+      op: 'insert_task',
+      milestoneId: String(stage.id || ''),
+      // 不传 afterTaskId 即插到本阶段末尾（后端 insertIndex = tasks.length）
+      ...(tasks.length ? { afterTaskId: tasks[tasks.length - 1].id } : {}),
+      title,
+    },
+    '已插入任务',
+  ).then((ok) => {
+    if (ok) stageInsertTitle.value[key] = '';
+  });
+}
+
 function toggleTaskEditor(taskId: string) {
   editingTaskId.value = editingTaskId.value === taskId ? null : taskId;
   insertTitle.value = '';
 }
 
+/** 返回是否成功：调用方据此决定要不要清空自己那份输入（失败时保留，别让用户白打一遍） */
 async function runStructuralEdit(
   payload: Parameters<typeof learningAPI.applyStructuralEdit>[1],
   successMessage: string,
-) {
-  if (structuralEditBusy.value) return;
+): Promise<boolean> {
+  if (structuralEditBusy.value) return false;
   structuralEditBusy.value = true;
   try {
     await learningAPI.applyStructuralEdit(pathId.value, payload);
@@ -1943,6 +2013,7 @@ async function runStructuralEdit(
     editingTaskId.value = null;
     insertTitle.value = '';
     await load(true);
+    return true;
   } catch (error: any) {
     const code = error?.response?.data?.error?.code;
     const message = error?.response?.data?.error?.message || '调整失败，请稍后再试';
@@ -1951,6 +2022,7 @@ async function runStructuralEdit(
         ? '这节课还没结束，先结束课堂再调整任务。'
         : message,
     );
+    return false;
   } finally {
     structuralEditBusy.value = false;
   }
@@ -2707,6 +2779,55 @@ function onWindowResize() {
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; cursor: pointer;
 }
 .structural-edit-bar__done:hover { background: color-mix(in srgb, var(--blue) 8%, var(--surface)); }
+/* 阶段末尾「插入任务」（2026-12-05）：逐条微调必须有常驻加号，不能只藏在某条任务的
+   「微调」面板里（那条只挂在未锁的 todo 上，阶段里全锁住或还没生成课表时就彻底没入口）。 */
+.stage-insert {
+  display: flex; align-items: center; gap: 8px;
+  margin-top: 8px; padding: 7px 10px;
+  border: 1px dashed color-mix(in srgb, var(--line) 90%, transparent);
+  border-radius: var(--mk-radius-lg);
+  background: color-mix(in srgb, var(--ink) 2%, transparent);
+}
+.stage-insert__plus {
+  flex: none;
+  color: var(--faint);
+  font-size: calc(14px * var(--mk-fs-scale));
+  line-height: 1;
+}
+.stage-insert__input {
+  flex: 1 1 auto; min-width: 0;
+  height: 30px; padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit; font-size: calc(12.5px * var(--mk-fs-scale));
+}
+.stage-insert__input:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
+.stage-insert__submit {
+  flex: none;
+  height: 30px; padding: 0 14px;
+  border: 0;
+  border-radius: var(--mk-radius-md);
+  background: var(--blue);
+  color: var(--wf-text-on-primary);
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
+  cursor: pointer;
+}
+.stage-insert__submit:disabled { background: var(--mk-surface-2); color: var(--faint); cursor: default; }
+.stage-insert__locked {
+  margin: 8px 2px 0;
+  font-size: calc(12px * var(--mk-fs-scale));
+  line-height: 1.6;
+  color: var(--faint);
+}
+/* 微调态占掉「开始学习」的位：告诉用户这里本来有入口、现在只是让位给编辑 */
+.task__edit-lock {
+  display: inline-flex; align-items: center;
+  height: 32px; padding: 0 10px;
+  font-size: calc(12px * var(--mk-fs-scale));
+  color: var(--faint);
+}
 .stages__toolbar {
   display: flex; align-items: center; justify-content: space-between;
   flex-wrap: wrap; gap: 10px 12px;

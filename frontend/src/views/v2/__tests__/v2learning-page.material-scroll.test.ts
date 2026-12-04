@@ -113,13 +113,17 @@ describe('课堂旧资料正文：限高滚动而非文字墙', () => {
     w.unmount();
   });
 
-  it('两处正文容器都限高 + 内部滚动，不再无限铺开', () => {
+  it('两处正文容器都内部滚动，不再无限铺开', () => {
     const chatRule = source.match(/\.msg__material-scroll \{[^}]+\}/)?.[0] ?? '';
-    expect(chatRule).toContain('max-height: min(42vh, 360px)');
+    expect(chatRule, '聊天气泡里的材料卡仍会无限铺开').toContain('max-height: min(42vh, 360px)');
     expect(chatRule).toContain('overflow-y: auto');
 
+    /* 左栏材料区（2026-12-05 课堂走查）：不再写死 max-height —— 它会和板书区的硬上限
+       在矮视口上互相打架，把板书标题横着切掉半截（外层先截一刀、内层再截一刀）。
+       改由左栏 flex 统一分配高度，滚动仍发生在这块内部。 */
     const railRule = source.match(/\.boardrail__material-scroll \{[^}]+\}/)?.[0] ?? '';
-    expect(railRule).toContain('max-height: min(46vh, 520px)');
-    expect(railRule).toContain('overflow-y: auto');
+    expect(railRule, '左栏材料区又写回了硬上限').not.toContain('max-height');
+    expect(railRule, '左栏材料区不再内部滚动，会撑爆左栏').toContain('overflow-y: auto');
+    expect(railRule, '缺 flex 分配，会和板书区抢高度').toContain('flex: 1 1 auto');
   });
 });
