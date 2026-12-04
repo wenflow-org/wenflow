@@ -337,12 +337,12 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
     expect(OrchestratorSource).toContain('@click="selectStageTab(s.id)"')
     expect(OrchestratorSource).not.toContain('class="orch-stage-pills"')
     expect(OrchestratorSource).not.toContain('stageScoped')
-    // 阶段内两枚子视图并列：进了路由仍能点回字段流转（此前只能再点一次阶段页签）
-    // 2026-12-05 走查 Request D：「字段旅程」改名「字段流转」——旧名与页头「字段流转」、
-    // 卡头「字段路由与流转」三处都自称旅程，读者分不清哪个是全貌哪个是明细。
+    // 阶段内子视图：2026-12-05 收尾后只剩「字段流转」（默认组表 + 可切换连线图）。
+    // 「字段路由」页签撤除——它和字段流转看的是同一批字段的两张表，读者被迫记住
+    // 「搜索在另一个页签里」；它自带的搜索与角色筛选已并入表格上方工具栏。
     expect(OrchestratorSource).toContain("const SUB_PANES: Array<{ id: OrchSubPane; label: string }> = [")
     expect(OrchestratorSource).toContain("{ id: 'journey', label: '字段流转' }")
-    expect(OrchestratorSource).toContain("{ id: 'routing', label: '字段路由' }")
+    expect(OrchestratorSource).not.toContain("{ id: 'routing', label: '字段路由' }")
     // 2026-12-02：治理页签撤除——漂移并回健康中心检查项，变更记录归审计日志
     expect(OrchestratorSource).not.toContain('orch-tab-governance')
     expect(OrchestratorSource).not.toContain('goGovernance')
@@ -355,8 +355,10 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
     expect(OrchestratorSource).toContain('class="tabs orch-subtabs"')
     expect(OrchestratorSource).toContain("pane.value = 'journey'")
     expect(OrchestratorSource).toContain('function selectStageTab(id: string)')
-    // SkillFieldRouting 传来的 ?tab=field-routings 必须落在字段路由（此前静默落回总览）
-    expect(OrchestratorSource).toContain("qTab === 'field-routings'")
+    /* SkillFieldRouting 传来的 ?tab=field-routings 必须落在字段流转（此前静默落回总览）。
+       2026-12-05 收尾后它进的是 legacyJourneyTabs——历史深链统一落到那张唯一的表。 */
+    expect(OrchestratorSource).toContain("'field-routings'")
+    expect(OrchestratorSource).toContain('legacyJourneyTabs.includes(qTab)')
   })
 
   it('总览回退同时清 stage/tab，避免 ?stage= 把面板拉回阶段视图（2026-12-04 走查）', () => {

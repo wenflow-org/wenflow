@@ -278,11 +278,11 @@
          三张结构化卡片平铺，一处讲完，抽屉里不再复读。 -->
     <StageMechanismCards :stage="current || null" :gate-overview="gateOverview" />
 
-    <!-- 二级页签（阶段内）：字段流转 / 字段路由 两枚并列。
-         2026-12-05 改名：「字段旅程」→「字段流转」——旧名与卡头「字段路由与流转」、
-         页头「字段流转」三处都自称旅程，读者分不清哪个是总览哪个是明细。
-         声明漂移不在这两枚页签里：并回健康中心检查项（field-routing / field-routing-contract）。
-         右端「查看编排文件」是字段路由的唯一声明源入口：只读查看 + 复制路径，
+    <!-- 二级页签（阶段内）：2026-12-05 收尾撤掉「字段路由」——它与「字段流转」看的是
+         同一批字段的两张表，只是风格不同（一个英文键名居首 + 彩标，一个中文居首）。
+         读者被迫记住「搜索在另一个页签里」。现在只留一张表 + 它自带的搜索/角色筛选，
+         外加可切换的连线图。
+         右端「查看编排文件」是编排声明的唯一源入口：只读查看 + 复制路径，
          修改仍走仓库 / AI 工作流。 -->
     <div class="orch-subtabs-row">
       <div class="tabs orch-subtabs" role="tablist" aria-label="阶段视图" @keydown="onSubTabKeydown">
@@ -328,13 +328,19 @@
         @open-field="(c) => inspectField(c.fieldId)"
       />
     </div>
-    <section v-if="current && visitedPanes.has('routing')" v-show="pane === 'routing'" id="orch-pane-routing" role="tabpanel" aria-labelledby="orch-tab-routing" class="mk-card mk-card--fill orch-pane orch-routing">
-      <div class="mk-card__head">
-        <h3 class="mk-card__title">字段路由</h3>
-      </div>
-      <FieldRoutingTable ref="routingRef" :stage="active" :focus-skill="focusSkill" @changed="onRoutingChanged" @inspect="inspectField" />
-    </section>
     </div><!-- /orch-stage-view -->
+
+    <!-- 编排文件弹窗宿主（2026-12-05 收尾）：原「字段路由」页签撤掉后，弹窗仍由
+         FieldRoutingTable 持有（读文件 / 复制路径 / 高亮的实现都在那边）。
+         这里以 orchestration-only 挂一个实例：不渲染表格、不拉路由数据，只提供
+         `openOrchestration()` 供页签行那颗按钮调用。 -->
+    <FieldRoutingTable
+      ref="routingRef"
+      orchestration-only
+      :stage="active"
+      @changed="onRoutingChanged"
+      @inspect="inspectField"
+    />
 
     <!-- 检视抽屉挂在页级：它既要服务总览（阶段/数据包），也要服务字段路由表（行点击），
          留在总览容器里会被 v-show 一起藏掉（2026-12-03 实测抽屉 0×0）。 -->
@@ -412,14 +418,15 @@ import { toast } from '@/utils/toast'
      2026-10-13 两级页签改造（用户拍板）：阶段升为一级页签、点开即该阶段的「字段旅程」；
      2026-10-26 字段旅程补回自己的页签：此前只能靠「再点一次当前阶段页签」回程，
      进了路由后页签行两枚都不是选中态，使用者会以为卡住。 */
-type OrchSubPane = 'journey' | 'routing'
+type OrchSubPane = 'journey'
 type OrchPane = 'overview' | OrchSubPane
 const SUB_PANES: Array<{ id: OrchSubPane; label: string }> = [
-  // 2026-12-05 用户走查 Request D：首视图改为「字段流转」——它现在是分组表（默认）
-  // 与连线图（可切换）两种形态，一行一个字段、能读、能查。
-  // 原「字段旅程」名与页头「字段流转」、卡头「字段路由与流转」三处都自称旅程，已统一。
+  /* 2026-12-05 收尾：只剩「字段流转」一枚。
+     原「字段路由」页签撤除——它和「字段流转」看的是同一批字段的两张表（一个英文键名居首
+     配彩标、一个中文居首），读者被迫记住「搜索在另一个页签里」。它自带的搜索与角色筛选
+     已并入 StageFlowBoard 的工具栏。保留数组形态：一级/二级页签的 roving tabindex
+     与键盘循环依赖它，单枚也走同一套（方向键原地循环，行为一致）。 */
   { id: 'journey', label: '字段流转' },
-  { id: 'routing', label: '字段路由' },
 ]
 const pane = ref<OrchPane>('overview')
 /** 当前 pane 的可读名（无阶段数据兜底面板的 aria-label 用） */
@@ -477,12 +484,11 @@ const flowKey = ref(0)
 function onRoutingChanged() {
   flowKey.value++
 }
-/** 字段路由面板的编排文件弹窗宿主：入口在阶段页签行，弹窗仍由面板持有（数据与保存动作都在那边） */
+/** 编排文件弹窗宿主：入口在阶段页签行，弹窗由 FieldRoutingTable 的 orchestration-only
+    实例持有（读文件与复制动作都在那边）。不再需要「先访问 routing 页签」这一步——
+    那个页签已撤除。 */
 const routingRef = ref<{ openOrchestration: () => void } | null>(null)
 function openOrchestrationFile() {
-  if (!visitedPanes.value.has('routing')) {
-    visitedPanes.value = new Set<OrchPane>([...visitedPanes.value, 'routing'])
-  }
   void nextTick(() => routingRef.value?.openOrchestration())
 }
 /** 图内锚点跳转切阶段：同步 active（tab 高亮跟随） */
@@ -506,16 +512,17 @@ function applyStageQuery() {
   const qStage = typeof route.query.stage === 'string' && route.query.stage.trim() ? route.query.stage.trim() : ''
   const qTab = typeof route.query.tab === 'string' ? route.query.tab.trim() : ''
   if (qStage) active.value = qStage
-  // ?tab= 语义:overview(缺省)/journey/routing;legacy:topology→旅程,
-  // field-routings→字段路由（历史深链仍可用）,
-  // sandbox→总览（2026-10-05 沙盘契约下线,内容已被 总览/字段旅程/字段路由 覆盖）。
-  // 2026-12-02 治理页签撤除：旧 ?tab=governance / drift 深链落总览并清掉脏参数。
-  const knownTab = qTab === '' || qTab === 'routing' || qTab === 'journey' || qTab === 'topology' || qTab === 'field-routings'
-  if (qTab === 'routing' || qTab === 'field-routings') pane.value = 'routing'
-  else if (qTab === 'journey' || qTab === 'topology') pane.value = 'journey'
-  // 只带 ?skill=（Skill 详情跳来查该 Skill 的字段）：一律落字段路由，那是能按 Skill 收窄的视图
-  else if (focusSkill.value) pane.value = 'routing'
-  // 只带 ?stage= 的深链：落该阶段的默认视图（单步阶段 = 字段路由，多步 = 旅程）
+  /* ?tab= 语义（2026-12-05 收尾后只剩 journey）：overview（缺省）/ journey。
+     历史深链全部落到「字段流转」这一张表——`routing` / `field-routings` 原本是
+     独立页签，现已并入（搜索 / 角色筛选搬进该表工具栏）；`topology` = 旧旅程名；
+     `sandbox` 沙盘契约 2026-10-05 下线；`governance` / `drift` 2026-12-02 撤除。
+     全部落 journey 并清掉脏参数，URL 声称的面板与渲染的面板始终一致。 */
+  const legacyJourneyTabs = ['routing', 'journey', 'topology', 'field-routings']
+  const knownTab = qTab === '' || legacyJourneyTabs.includes(qTab)
+  if (legacyJourneyTabs.includes(qTab)) pane.value = 'journey'
+  // 只带 ?skill=（Skill 详情跳来查该 Skill 的字段）：落字段流转，表上方搜索框会预填
+  else if (focusSkill.value) pane.value = 'journey'
+  // 只带 ?stage= 的深链：落该阶段的默认视图
   else if (qStage) pane.value = defaultSubPane(active.value)
   else pane.value = 'overview'
   if (!knownTab) {
@@ -645,8 +652,8 @@ watch([active, pane], ([s, p]) => {
   }
   if (s === curStage && curTab === p) return
   const q: Record<string, string> = { ...(route.query as Record<string, string>), stage: s, tab: p }
-  // 只带进字段路由视图：切到别处后这个预填提示已经没有落点了（否则再点回路由会突然被塞一个关键词）
-  if (p !== 'routing') delete q.routingSkill
+  // 只带进字段流转视图：切到别处后这个预填提示已经没有落点了（否则再点回来会突然被塞一个关键词）
+  if (p !== 'journey') delete q.routingSkill
   void router.replace({ query: q })
 })
 applyStageQuery()
@@ -864,7 +871,8 @@ function onDrawerOpenJourney(stageId: string, focusFamily?: string) {
 function onDrawerOpenRouting(stageId: string) {
   closeInspector()
   active.value = stageId
-  pane.value = 'routing'
+  // 2026-12-05 收尾：「字段路由」页签并入「字段流转」，抽屉里的这个入口落到同一张表
+  pane.value = 'journey'
 }
 function onDrawerOpenFile(stageId: string) {
   active.value = stageId
@@ -1301,9 +1309,6 @@ function stageTabTitle(s: Stage): string {
 /* 画布缩放读数（卡头右组，2026-10-13 用户「可放大」，同日改滚轮连续缩放后只剩这一枚）：
    显示当前比例、点击回 100%。定宽 + 等宽数字 = 比例变化时按钮不跳、附近元素不动 */
 .orch-odg-zoom__val { min-width: 56px; font-variant-numeric: tabular-nums; }
-/* 字段路由：卡头 + 工具条吸顶，仅表格区内滚（.frt__scroll 自带 .mk-table-scroll 横向滚动） */
-.orch-routing .frt { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
-.orch-routing .frt__scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 /* 阶段选择：2026-10-13 胶囊行并入一级页签（用户拍板），.orch-stage-pills 随之退役 */
 
 /* 折叠层（字段路由）：阶段工作区的查阅层，默认收起 */

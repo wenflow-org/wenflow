@@ -40,9 +40,12 @@ describe('编排页重做 · 默认视图是分组表', () => {
 
 describe('编排页重做 · 人话在前、代码在后', () => {
   it('字段表列头是中文业务名，机器标识不进列头', () => {
-    for (const head of ['字段', '产出方', '数据族', '必填性', '类型', '流向', '标记']) {
+    /* 2026-12-05 收尾：删掉「数据族」列——表格已按族分组，组头写一次就够，
+       逐行复读组名白白吃掉横向空间。 */
+    for (const head of ['字段', '产出方', '必填性', '类型', '流向', '标记']) {
       expect(StageFieldTableSource).toContain(`>${head}</th>`)
     }
+    expect(StageFieldTableSource).not.toContain('>数据族</th>')
     expect(StageFieldTableSource).not.toContain('>fieldId</th>')
     expect(StageFieldTableSource).not.toContain('>agentId</th>')
   })
@@ -136,9 +139,13 @@ describe('编排页重做 · 三套数字各有各的统计方式', () => {
 })
 
 describe('编排页重做 · 页签命名统一', () => {
-  it('「字段旅程」改名「字段流转」，与页头同一套词', () => {
+  it('「字段旅程」改名「字段流转」，且「字段路由」重复页签已并入', () => {
     expect(OrchestratorSource).toContain("{ id: 'journey', label: '字段流转' }")
     expect(OrchestratorSource).not.toContain("{ id: 'journey', label: '字段旅程' }")
+    // 2026-12-05 收尾：两张表看同一批字段，合并成一张 + 可切换连线图
+    expect(OrchestratorSource).not.toContain("{ id: 'routing', label: '字段路由' }")
+    // 旧深链仍落字段流转（不留死链）
+    expect(OrchestratorSource).toContain("const legacyJourneyTabs = ['routing', 'journey', 'topology', 'field-routings']")
   })
 
   it('每个阶段默认落字段流转（表格对任意步数都可读）', () => {

@@ -33,9 +33,35 @@
       <span class="sfb__count" :title="countHint">{{ chipCount }} 条字段路由 · {{ familyCount }} 个数据族</span>
     </div>
 
+    <!-- 工具栏（2026-12-05 收尾第 2 轮）：原「字段路由」页签撤除，它自带的搜索与角色筛选
+         搬到这里。此前两个页签看的是同一批字段的两张表，只是风格不同——读者被迫记住
+         「搜索在另一个页签里」。现在整页一张表 + 一条工具栏。 -->
+    <div v-if="view === 'table'" class="sfb__tools">
+      <label class="sfb__search">
+        <input
+          v-model="keyword"
+          type="search"
+          class="sfb__search-input"
+          placeholder="搜索字段 / 含义 / 产出方 / 去向"
+          spellcheck="false"
+        />
+        <button v-if="keyword" type="button" class="sfb__search-clear" title="清除" @click="keyword = ''">✕</button>
+      </label>
+      <select v-model="roleFilter" class="sfb__select" aria-label="按必填性筛选">
+        <option value="">全部必填性</option>
+        <option v-for="r in roleOptions" :key="r.id" :value="r.id">{{ r.label }}</option>
+      </select>
+      <select v-model="producerFilter" class="sfb__select" aria-label="按产出方筛选">
+        <option value="">全部产出方</option>
+        <option v-for="p in producerOptions" :key="p" :value="p">{{ p }}</option>
+      </select>
+      <button v-if="filterActive" type="button" class="mk-btn mk-btn--sm" @click="resetFilters">清除筛选</button>
+      <span v-if="filterActive" class="sfb__hit">{{ filteredChips.length }} / {{ chipCount }} 条</span>
+    </div>
+
     <StageFieldTable
       v-if="view === 'table'"
-      :chips="chips"
+      :chips="filteredChips"
       :drift-field-ids="driftFieldIds"
       :prompt-role-meta="promptRoleMeta"
       @open="emit('open-field', $event)"
@@ -50,7 +76,8 @@
       :drift-fields="[...driftFieldIds]"
       @changed="emit('changed')"
       @stage="emit('stage', $event)"
-    />  </div>
+    />
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -136,6 +163,50 @@ watch(() => props.stage, () => {
 const chipCount = computed(() => props.chips.length)
 const familyCount = computed(() => new Set(props.chips.map((c) => c.family)).size)
 
+/* ===== 筛选（2026-12-05 收尾：从撤掉的「字段路由」页签搬来） =====
+   搜索覆盖三样东西：字段 id、业务描述、产出方 id。读者手上的线索通常就是其中之一
+   （按 id 排障 / 按含义找字段 / 按「哪个 Skill 产出的」反查）。 */
+const keyword = ref('')
+const roleFilter = ref('')
+const producerFilter = ref('')
+
+const roleOptions = computed(() => {
+  const ids = new Set(props.chips.map((c) => c.role).filter(Boolean))
+  // 按后端词表顺序给出，词表里没有的（历史遗留 role）附在末尾
+  const known = props.promptRoleMeta.filter((m) => ids.has(m.id)).map((m) => ({ id: m.id, label: m.label }))
+  const extra = [...ids].filter((id) => !props.promptRoleMeta.some((m) => m.id === id)).map((id) => ({ id, label: id }))
+  return [...known, ...extra]
+})
+
+const producerOptions = computed(() => [...new Set(props.chips.map((c) => c.agentId))].sort())
+
+const filterActive = computed(() => !!(keyword.value.trim() || roleFilter.value || producerFilter.value))
+
+const filteredChips = computed(() => {
+  const kw = keyword.value.trim().toLowerCase()
+  return props.chips.filter((c) => {
+    if (roleFilter.value && c.role !== roleFilter.value) return false
+    if (producerFilter.value && c.agentId !== producerFilter.value) return false
+    if (!kw) return true
+    return c.fieldId.toLowerCase().includes(kw)
+      || (c.description || '').toLowerCase().includes(kw)
+      || c.agentId.toLowerCase().includes(kw)
+      || c.family.toLowerCase().includes(kw)
+  })
+})
+
+function resetFilters() {
+  keyword.value = ''
+  roleFilter.value = ''
+  producerFilter.value = ''
+}
+
+/* 切阶段时清空筛选：上一阶段的筛选条件在新阶段多半一条也命中不了，
+   留着会让读者看到一张空表却不知道是「真没有」还是「筛掉了」。 */
+watch(() => props.stage, () => {
+  resetFilters()
+})
+
 /* 本表口径写清楚（Request D 病根 5：同一概念三套数字）。 */
 const countHint = computed(() => `本页签：${chipCount.value} 条字段路由行（一条 = 产出方 × 字段）。
 这与页签上的「N 个」名册 Skill 数不同源——名册数是编排名录条目，
@@ -160,4 +231,51 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
 }
 .sfb__view.is-on { background: var(--mk-surface); color: var(--mk-ink); box-shadow: var(--mk-shadow-sm); }
 .sfb__count { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-variant-numeric: tabular-nums; }
+
+/* 工具栏：搜索框 + 两枚筛选 + 清除。与全站列表页同一套控件档（高度 28、细边、软底）。 */
+.sfb__tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sfb__search {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 260px;
+  max-width: 380px;
+  flex: 1 1 260px;
+}
+.sfb__search-input {
+  width: 100%;
+  height: 28px;
+  padding: 0 26px 0 9px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface);
+  color: var(--mk-ink);
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+}
+.sfb__search-input:focus { outline: none; border-color: var(--mk-blue); }
+.sfb__search-clear {
+  position: absolute;
+  right: 6px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--mk-faint);
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  cursor: pointer;
+}
+.sfb__select {
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface);
+  color: var(--mk-muted);
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  cursor: pointer;
+}
+.sfb__select:focus { outline: none; border-color: var(--mk-blue); }
+.sfb__hit { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-variant-numeric: tabular-nums; }
 </style>

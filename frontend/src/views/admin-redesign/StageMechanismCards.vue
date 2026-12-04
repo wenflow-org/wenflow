@@ -18,10 +18,20 @@
     <div class="smc__grid">
       <article v-for="layer in layers" :key="layer.id" class="smc__card" :class="`smc__card--${layer.id}`">
         <header class="smc__card-head">
-          <span class="mk-badge" :class="layer.badgeClass">{{ layer.label }}</span>
+          <span class="smc__card-label">
+            <span class="mk-badge" :class="layer.badgeClass">{{ layer.label }}</span>
+            <!-- 通用定义（「确定性代码，不放行就不往下走…」）每次切阶段都是同一句，
+                 正文里反复占两行只会把本阶段真正的编排项往下推。改挂问号，
+                 想弄清这一层是什么的人悬停即读。 -->
+            <button
+              type="button"
+              class="smc__help"
+              :title="layer.role"
+              :aria-label="`${layer.label} 是什么`"
+            >?</button>
+          </span>
           <b class="smc__card-count">{{ layer.count }} 项</b>
         </header>
-        <p class="smc__card-role">{{ layer.role }}</p>
 
         <ul v-if="layer.items.length" class="smc__list">
           <li v-for="it in layer.items" :key="it.key" class="smc__item">
@@ -63,7 +73,7 @@ const layers = computed(() => {
     {
       id: 'llm',
       label: '主 LLM',
-      badgeClass: 'mk-badge--role-public-reply',
+      badgeClass: 'mk-badge--muted',
       count: skills.length,
       role: '由模型读字段、写字段的步骤。名字里的「Skill」是编排里的调用单元，不是插槽位。',
       items: skills.map((s) => ({ key: s.id, label: s.name, note: s.id })),
@@ -72,7 +82,7 @@ const layers = computed(() => {
     {
       id: 'code',
       label: '代码硬闸',
-      badgeClass: 'mk-badge--lock-fully-editable',
+      badgeClass: 'mk-badge--muted',
       count: code.length,
       role: '确定性代码，不放行就不往下走。不调模型、不看配额，行为可逐行复核。',
       items: code.map((g) => ({ key: g.id, label: g.label, note: g.description })),
@@ -128,8 +138,27 @@ const countHint = computed(() => {
 .smc__card--code { border-top: 2px solid var(--mk-teal); }
 .smc__card--decision { border-top: 2px dashed var(--mk-violet-fill); }
 .smc__card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.smc__card-label { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+/* 问号：极轻的圆形描边，悬停才显形（Quiet UI 的惯例——不抢注意力，但一直都在）。
+   字号用 micro 而非更小的字：14px 圆里 12px 的「?」仍居中可读，且守住 <12px 的基线。 */
+.smc__help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--mk-line);
+  border-radius: 50%;
+  background: none;
+  color: var(--mk-faint);
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  line-height: 1;
+  cursor: help;
+}
+.smc__help:hover { border-color: var(--mk-muted); color: var(--mk-muted); }
 .smc__card-count { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-variant-numeric: tabular-nums; }
-.smc__card-role { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.55; color: var(--mk-muted); }
 
 .smc__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .smc__item {

@@ -56,7 +56,7 @@
             进入字段流转 →
           </button>
           <button type="button" class="mk-btn mk-btn--sm" @click="emit('open-routing', stage.id)">
-            字段路由表
+            字段流转表
           </button>
           <button type="button" class="mk-btn mk-btn--sm" @click="emit('open-file', stage.id)">
             编排文件

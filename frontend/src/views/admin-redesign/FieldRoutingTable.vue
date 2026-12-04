@@ -1,5 +1,8 @@
 <template>
-  <div class="frt">
+  <!-- 单一根节点：Vue 3 模板只允许一个根（`v-if` 表格 + Teleport 弹窗是两个兄弟，
+       必须包一层）。宿主模式下表格不渲染，这层容器只剩零高度的空壳。 -->
+  <div class="frt-root">
+  <div v-if="!orchestrationOnly" class="frt">
     <!-- 搜索 / 角色过滤 -->
     <div class="mk-filter frt__filter">
       <MkFilterSearch v-model="keyword" type="search" placeholder="搜索字段 / 含义 / 角色 / 移交" />
@@ -141,8 +144,12 @@
         </div>
       </template>
     </template>
+  </div>
 
-    <!-- 编排文件（只读查看；修改走仓库 / AI） -->
+    <!-- 编排文件（只读查看；修改走仓库 / AI）
+         2026-12-05 收尾：本组件在「字段路由」页签撤除后仍被 Orchestrator 挂载一次，
+         只担任这个弹窗的宿主（:orchestration-only）。弹窗留在 Teleport 里，
+         不受上面那个 v-if 的容器限制。 -->
     <Teleport to="body">
     <div v-if="orchOpen" ref="orchMaskRef" class="mk-modal">
       <div ref="orchPanelRef" class="mk-modal__panel mk-modal__panel--wide frt__orch-panel" role="dialog" aria-label="查看编排文件">
@@ -236,6 +243,9 @@ const props = defineProps<{
   /** 从 Skill 详情「查看全部 N 项」跳进来时带 ?skill=<id>：自动把搜索框预填成该 Skill，
       读者落地即命中那批字段，不用再从 46 行里手动找（2026-12-05 走查）。 */
   focusSkill?: string
+  /** 只当编排文件弹窗的宿主，不渲染表格也不加载路由数据（2026-12-05 收尾：
+      「字段路由」页签撤除后，Orchestrator 仍需一个能调起弹窗的实例）。 */
+  orchestrationOnly?: boolean
 }>();
 /** 行点击 → 宿主打开字段追踪抽屉（2026-12-03：字段路由升为默认视图后，查字段只需 1 次点击） */
 const emit = defineEmits<{ (e: 'inspect', fieldId: string): void }>();
@@ -511,6 +521,7 @@ function copyOrchContract() {
     `# prompts/orchestration/${props.stage}.yaml`,
     `# 契约：${orchSummary.value.contractCount} · 字段：${orchSummary.value.fieldCount} · 路由：${orchSummary.value.routingCount}`,
   ];
+  // 宿主模式下没加载路由数据，agents 为空——此时只给文件与计数（仍能定位到文件）
   for (const agent of agents.value) {
     const fields = filteredOf(agent.agentId).map((r) => r.fieldId);
     if (fields.length) lines.push(`# ${agent.agentId}：${fields.join(', ')}`);
@@ -531,10 +542,13 @@ async function openOrchestration() {
 }
 
 onMounted(() => {
+  // 只当弹窗宿主时不拉路由数据（表格没渲染，拉了也是白花一次请求）
+  if (props.orchestrationOnly) return
   applyFocusSkill()
   void loadStage()
 });
 watch(() => props.stage, () => {
+  if (props.orchestrationOnly) return
   applyFocusSkill()
   void loadStage()
 });
