@@ -99,10 +99,12 @@ export interface RecentRun {
   taskTotal: number
 }
 
-/** 启动实验弹窗里的故事条目 */
+/** 发起实验抽屉里的故事条目 */
 export interface LaunchStory {
   id: string
   title: string
+  /** 背景摘要（≤5 个故事时平铺单选卡展示；长文由卡片两行截断） */
+  outline?: string
   runCount: number
   /** 该故事已衍生的路径条数（每运行一次生成一条，同一路径多次会话不重复计） */
   pathCount: number

@@ -768,8 +768,8 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
     const w = await mountPage();
     const row = w.find('.mk-card--fill tbody tr');
     expect(row.exists()).toBe(true);
-    // 2026-10-12 外部批评采纳（操作密度）：行内 = 运行 / ⋯；测试（低频诊断）与跨页导航都进 ⋯ 菜单
-    expect(row.findAll('.mk-actions > .mk-link').map((b) => b.text())).toEqual(['运行']);
+    // 2026-10-12 外部批评采纳（操作密度）：行内 = 发起实验 / ⋯；测试（低频诊断）与跨页导航都进 ⋯ 菜单
+    expect(row.findAll('.mk-actions > .mk-link').map((b) => b.text())).toEqual(['发起实验']);
     await row.find('.mk-menu__btn').trigger('click');
     await nextTick();
     const itemOf = (text: string) => row.findAll('.mk-menu__pop .mk-menu__item').find((b) => b.text() === text);
@@ -777,15 +777,15 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
     expect(itemOf('提示词试跑'), '提示词试跑已迁到 Skill 详情 → 试跑').toBeFalsy();
     expect(itemOf('查看来源卡'), '列表行缺少进卡库的入口').toBeTruthy();
     expect(itemOf('删除')).toBeTruthy();
-    // 主按钮就是「运行」时，菜单里不再重复一条「再跑一次」
-    expect(itemOf('再跑一次')).toBeFalsy();
+    // 主按钮就是「发起实验」时，菜单里不再重复一条「再发起一次」
+    expect(itemOf('再发起一次')).toBeFalsy();
     // 查看来源卡仍走原行为（卡库 id 即本表行 id，同一条档案记录；列表是一级页 → 无需 from）
     await itemOf('查看来源卡')!.trigger('click');
     expect(openSubPageMock).toHaveBeenCalledWith('card', 'vl-7');
     w.unmount();
   });
 
-  it('正在跑的行：主按钮是暂停，菜单里保留「再跑一次」的入口', async () => {
+  it('正在跑的行：主按钮是暂停，菜单里保留「再发起一次」的入口', async () => {
     liveVirtuals.value = [makeVirtual(1, { runningCount: 1, runningSessionIds: ['r-1'] })];
     const w = await mountPage();
     const row = w.find('.mk-card--fill tbody tr');
@@ -794,7 +794,7 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
     await nextTick();
     const items = row.findAll('.mk-menu__pop .mk-menu__item').map((b) => b.text());
     // 暂停过的学习者如果没有这个入口，就再也开不了新运行
-    expect(items).toContain('再跑一次');
+    expect(items).toContain('再发起一次');
     expect(items).not.toContain('提示词试跑');
     expect(items).toContain('删除');
     w.unmount();

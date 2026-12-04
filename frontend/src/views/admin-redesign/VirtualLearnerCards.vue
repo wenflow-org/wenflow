@@ -78,17 +78,6 @@
               @click="view = 'table'"
             >表格</button>
           </div>
-          <!-- 档位筛选（2026-11-07 用户「搜索框左边加个分类/档位筛选」）：
-               只列墙上真实存在的档位，不印一份固定词表。
-               合成卡按 F4 / F5A / F5B 等维度定位就靠这一枚下拉（2026-12-03 百卡检索）。 -->
-          <MkSelect
-            v-if="tierOptions.length > 2"
-            v-model="tier"
-            :options="tierOptions"
-            size="sm"
-            borderless
-            aria-label="按档位筛选"
-          />
           <MkFilterSearch v-model="keyword" placeholder="搜索名称 / 目标 / 场景" />
           <label v-if="pagedCards.length" class="vlc-pick-all">
             <input
@@ -100,6 +89,25 @@
             />
             <span>全选本页</span>
           </label>
+        </div>
+      </div>
+
+      <!-- 题材档位横条（2026-12-04 定位修正）：100 张卡是提示词效果的广度观察窗，
+           运营/开发者要能一眼按 A/B/C/F1–F5 抽 2–3 张同风格样本。此前档位藏在工具栏下拉里，
+           平铺几页时找不到入口；这里把现成档位码直接浮到卡库顶部，带本档卡数。 -->
+      <div v-if="tierOptions.length > 2" class="vlc-tierbar">
+        <div class="mk-seg vlc-tierbar__seg" role="tablist" aria-label="按题材档位筛选" @keydown="onTierTabKeydown">
+          <button
+            v-for="o in tierOptions"
+            :key="o.value"
+            type="button"
+            role="tab"
+            class="mk-seg__item vlc-tierbar__item"
+            :class="{ 'mk-seg__item--active': tier === o.value }"
+            :aria-selected="tier === o.value"
+            :tabindex="tier === o.value ? 0 : -1"
+            @click="tier = o.value"
+          >{{ o.label }}<span v-if="o.value" class="vlc-tab__n">{{ tierCounts[o.value] || 0 }}</span></button>
         </div>
       </div>
 
@@ -369,7 +377,6 @@ import { RouterLink, useRouter } from 'vue-router'
 import { Plus } from 'lucide-vue-next'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
-import MkSelect from '@/components/mk/MkSelect.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkSkeleton from '@/components/mk/MkSkeleton.vue'
 import Pagination from './Pagination.vue'
@@ -443,6 +450,15 @@ const tierOptions = computed(() => {
   const tiers = [...new Set(cards.value.map((c) => cardTier(c.tags || [])).filter(Boolean))].sort(compareTier)
   return [{ value: '', label: '全部档位' }, ...tiers.map((t) => ({ value: t, label: tierLabel(t) }))]
 })
+/** 顶部档位横条的本档卡数：取卡墙底册，不随搜索/来源筛选变化（回答「这类有多少张可抽」） */
+const tierCounts = computed<Record<string, number>>(() => {
+  const out: Record<string, number> = {}
+  for (const c of cards.value) {
+    const t = cardTier(c.tags || [])
+    if (t) out[t] = (out[t] || 0) + 1
+  }
+  return out
+})
 
 /** 卡墙只放身份卡（2026-10-24 层级收口）：实例归「虚拟学习者」。
  *  接口已过滤，这里再挡一次——旧缓存或别处回放的数据里若仍带 derivedFrom，也不进墙。 */
@@ -464,6 +480,9 @@ function onViewTabKeydown(e: KeyboardEvent) {
 }
 function onSourceTabKeydown(e: KeyboardEvent) {
   onTabRowKeydown(e, (i) => { tab.value = (sourceTabs.value[i]?.key ?? '') as SourceTab })
+}
+function onTierTabKeydown(e: KeyboardEvent) {
+  onTabRowKeydown(e, (i) => { tier.value = tierOptions.value[i]?.value ?? '' })
 }
 /** 分段读数取卡墙底册（不随关键词变化）：它回答「库里有什么」，不是「这次搜到几张」。 */
 const sourceTabs = computed(() => {
@@ -949,6 +968,19 @@ watch(liveRefreshSeq, () => {
 }
 /* ===== 卡墙（2026-10-05 卡库改版；2026-12-03 四列收敛）：自适应卡网格 ===== */
 /* 工具栏分段：读数本身就是筛选入口（取代顶部两张 KPI 卡，2026-12-03 用户走查）。 */
+.vlc-tierbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 16px 10px;
+}
+.vlc-tierbar__seg {
+  max-width: 100%;
+}
+.vlc-tierbar__item {
+  padding: 4px 10px;
+  font-size: var(--mk-fs-micro);
+}
 .vlc-tabs {
   display: flex;
   align-items: center;

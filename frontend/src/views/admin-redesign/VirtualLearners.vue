@@ -332,7 +332,7 @@
                       class="mk-menu__item"
                       role="menuitem"
                       @click="openLaunch(s)"
-                    >再跑一次</button>
+                    >再发起一次</button>
                     <!-- 分隔线跟随上一组：提示词试跑已迁到 Skill 详情 → 试跑（2026-11-10），
                          「再跑一次」不渲染时这里若还留着会变成菜单顶部的一条悬空分隔线 -->
                     <div v-if="rowActionOf(s).key !== 'launch' && s.storyCount > 0" class="mk-menu__sep" aria-hidden="true"></div>
@@ -407,7 +407,9 @@
          （导入卡 / 平台生产 / 预置一键加载 + 选角派生），本页不再有第二条创建路径。 -->
     <VirtualLearnerReclaim ref="reclaimRef" @done="onReclaimDone" />
     <VirtualLearnerCleanup ref="cleanupRef" @done="onReclaimDone" />
-    <VirtualLearnerLaunch ref="launchRef" />
+    <!-- 2026-12-04 路由修复：此前列表侧没接 @started，「发起并进入座舱」发了会话却留在列表，
+         用户只能自己去翻会话——接上后与画像页同一动线（cockpit 档直达座舱）。 -->
+    <VirtualLearnerLaunch ref="launchRef" @started="onLaunched" />
     <VirtualLearnerSettingsDrawer
       ref="settingsDrawerRef"
       :concurrency="concurrency"
@@ -424,7 +426,7 @@
 import { computed, ref, reactive, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { CirclePlay, Pause, Play } from 'lucide-vue-next'
-import { openSubPage, intent, isLive } from './store'
+import { openSubPage, intent, isLive, subPage } from './store'
 import { liveVirtuals, refreshLiveVirtuals, liveDeleteVirtual, liveLoading, liveFailures, loadLiveData, timeAgo, errMsg, liveVirtualsTotal, liveVirtualSessionStats, liveVirtualStaleCount, liveVirtualRunStats, liveAutopilotConcurrency, liveVirtualStatsLoading, liveVirtualStatsError, retryLiveVirtualStats, virtualsStaleAfterMutation } from './live'
 import { formatTime } from './cockpitFormat'
 import { adminVirtualLearnersApi } from '@/api/adminApi'
@@ -521,8 +523,8 @@ function rowActionOf(s: Sample): RowAction {
   const noStory = Number(s.storyCount) === 0
   return {
     key: 'launch',
-    label: '运行',
-    title: noStory ? '还没有故事，先到画像页生成故事' : '',
+    label: '发起实验',
+    title: noStory ? '还没有故事，先到画像页生成故事' : '选一个故事发起一次新的实验运行',
     disabled: noStory
   }
 }
@@ -819,6 +821,16 @@ const cleanupRef = ref<InstanceType<typeof VirtualLearnerCleanup> | null>(null)
 function openReclaimModal() { void reclaimRef.value?.open() }
 function onReclaimDone() { selected.value = [] }
 function openLaunch(s: Sample) { void launchRef.value?.open(s) }
+
+/** 发起成功：cockpit 档直接进座舱；background 档留在列表回刷运行态（与画像页同口径）。
+    来源记成当前列表页，座舱返回键才回得到「虚拟学习者」而不是一级场景。 */
+function onLaunched(session: Record<string, unknown>, action: 'cockpit' | 'background' = 'background') {
+  void refreshLiveVirtuals()
+  const id = String(session.id || session.sessionId || '')
+  if (action !== 'cockpit' || !id) return
+  const sp = subPage.value
+  openSubPage('session', id, sp && sp.view === 'virtual' ? { from: sp } : undefined)
+}
 
 async function removeSample(s: Sample) {
   const ok = await askConfirm({

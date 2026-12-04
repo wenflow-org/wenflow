@@ -7,7 +7,8 @@
  * （autopilot.service.ts `isStaleAutopilotRun` 10 分钟），这里把两者钉在一起防漂移。
  */
 import { describe, expect, it } from 'vitest'
-import { AUTOPILOT_STALE_MS, autopilotDriverLine } from '../cockpitAutopilot'
+import { computed, ref } from 'vue'
+import { AUTOPILOT_STALE_MS, autopilotDriverLine, useCockpitAutopilot } from '../cockpitAutopilot'
 
 const NOW = Date.parse('2026-10-19T10:00:00.000Z')
 const ago = (ms: number) => new Date(NOW - ms).toISOString()
@@ -96,5 +97,42 @@ describe('autopilotDriverLine', () => {
       lastActivityAt: ago(5 * 60_000)
     }, NOW)!
     expect(line.text).toBe('自动推进中 · 最后心跳 10 秒前')
+  })
+})
+
+/**
+ * 「运行状态」卡结论行的口径（2026-12-05 走查）：会话没有关联学习路径时，
+ * completed 不能再写「全部完成：所有任务已跑完」——同一屏右栏正写着「路径尚未生成」，
+ * 两句话直接打架。改成「目标澄清已结束」并给出下一步。
+ */
+function view(apStatus: string, hasPath: boolean | null) {
+  const stageResults = ref<Record<string, unknown>>({ autopilot: { status: apStatus } })
+  const session = ref<Record<string, unknown> | null>({ id: 's1' })
+  return useCockpitAutopilot(
+    computed(() => stageResults.value),
+    session,
+    ref(false),
+    computed(() => false),
+    computed(() => false),
+    computed(() => 'running'),
+    // null 表示宿主根本没传这个判据（undefined），而不是「明确无路径」
+    hasPath === null ? undefined : computed(() => hasPath)
+  )
+}
+
+describe('useCockpitAutopilot · 完成结论与路径口径', () => {
+  it('有路径 + completed → 全部完成', () => {
+    expect(view('completed', true).autopilotResultText.value).toBe('全部完成：所有任务已跑完')
+  })
+
+  it('无路径 + completed → 目标澄清已结束，不再声称任务跑完', () => {
+    const text = view('completed', false).autopilotResultText.value
+    expect(text).toContain('目标澄清已结束')
+    expect(text).toContain('未生成学习路径')
+    expect(text).not.toContain('所有任务已跑完')
+  })
+
+  it('未知路径（未传该判据）→ 保持原文案，不误改成「未生成」', () => {
+    expect(view('completed', null).autopilotResultText.value).toBe('全部完成：所有任务已跑完')
   })
 })

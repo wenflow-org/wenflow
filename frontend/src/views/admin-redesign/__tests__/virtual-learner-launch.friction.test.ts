@@ -76,23 +76,38 @@ async function openLaunch() {
   return w;
 }
 
-describe('启动弹层：故事 + 启动，低频调参折进更多设置', () => {
-  it('表单只留故事下拉；「启动」与「取消」同在页脚', async () => {
-    const w = await openLaunch();
-    const storyField = document.body.querySelector('.vl-launch-story')!;
-    expect(storyField.textContent).toContain('选择故事');
-    expect(storyField.textContent).not.toContain('运行模式');
-    expect(storyField.textContent).not.toContain('学习者对抗度');
-    expect(document.body.querySelector('.vl-launch-story')!.querySelectorAll('button.mk-btn').length).toBe(0);
 
-    /* 2026-11-02 评审 R1/R3：主操作在表单行里会被下拉挤成竖排，两个操作拆在两端 */
-    const foot = document.body.querySelector('.mk-modal__foot')!;
+/** 故事 ≤5 时是平铺单选卡：按标题点选，替代旧的「选择故事」下拉 */
+async function pickStory(w: ReturnType<typeof mount>, title: string) {
+  const el = w.findAll('.vl-story-option').find((b) => b.text().includes(title));
+  if (!el) throw new Error(`故事卡不存在：${title}`);
+  await el.trigger('click');
+}
+/** 页脚两个出口：顺序为 取消 / 后台自动运行 / 发起并进入座舱 */
+function footBtn(w: ReturnType<typeof mount>, which: 'cancel' | 'background' | 'cockpit') {
+  const btns = w.findAll('.mk-drawer__foot button');
+  const idx = which === 'cancel' ? 0 : which === 'background' ? 1 : 2;
+  return btns[idx];
+}
+
+describe('发起实验弹窗：故事单选 + 双出口，低频调参折进更多设置', () => {
+  it('弹窗形态：标题/页脚双出口，故事 ≤5 时平铺单选', async () => {
+    const w = await openLaunch();
+    // 2026-12-05 用户走查：故事单选卡 + 运行档说明要竖着读，480px 居中弹窗把
+    // 「更多设置」两列挤成错位；改用与「维护」同档的右侧抽屉。
+    const panel = document.body.querySelector('.mk-drawer__panel')!;
+    expect(panel, '发起实验应为右侧抽屉').toBeTruthy();
+    expect(document.body.querySelector('.mk-modal')).toBeNull();
+    expect(panel.querySelector('.mk-drawer__title')!.textContent).toContain('发起实验');
+    expect(panel.querySelectorAll('.vl-story-option')).toHaveLength(2);
+    expect(panel.querySelector('.vl-story-option.is-selected')).toBeNull();
+
+    const foot = document.body.querySelector('.mk-drawer__foot')!;
     expect(foot.textContent).toContain('取消');
-    expect(foot.textContent).toContain('启动');
-    expect(storyField.textContent).not.toContain('启动');
+    expect(foot.textContent).toContain('后台自动运行');
+    expect(foot.textContent).toContain('发起并进入座舱');
 
     const more = document.body.querySelector('.vl-launch-more')!;
-    expect(more).toBeTruthy();
     expect(more.querySelector('summary')!.textContent).toBe('更多设置');
     expect(more.querySelectorAll('.mk-select')).toHaveLength(2);
     w.unmount();
@@ -100,24 +115,47 @@ describe('启动弹层：故事 + 启动，低频调参折进更多设置', () =
 
   it('对抗度用与提示词试跑同一套中文词（vlab.FRICTION_OPTIONS）', async () => {
     const w = await openLaunch();
-    expect(mkSelectLabels(w as never, '学习者对抗度')).toEqual(EXPECTED_LABELS);
+    expect(mkSelectLabels(w as never, '对抗度')).toEqual(EXPECTED_LABELS);
+    w.unmount();
+  });
+
+  it('故事行「用此故事发起」可预填：open(target, storyId) 直接选中该故事', async () => {
+    const w = mount(VirtualLearnerLaunch, mountOpts);
+    await (w.vm as unknown as { open: (s: unknown, preset?: string) => Promise<void> })
+      .open({ id: 'p1', name: '小陈', storyCount: 2 }, 's2');
+    await flushPromises();
+    const selected = document.body.querySelector('.vl-story-option.is-selected')!;
+    expect(selected.textContent).toContain('立体几何');
     w.unmount();
   });
 });
 
-describe('启动弹层：自动驾驶回执与模式说明', () => {
-  it.each(['assisted', 'blackbox'] as const)('%s 显式请求 final；仅 started 回执报告已开始', async (mode) => {
+describe('发起实验弹窗：两个出口与模式说明', () => {
+  it.each(['assisted', 'blackbox'] as const)('%s「后台自动运行」显式请求 final；仅 started 回执报告已开始', async (mode) => {
     const w = await openLaunch();
-    await chooseMkSelect(w, '选择故事', 's1');
+    await pickStory(w, '函数补差');
     await chooseMkSelect(w, '运行模式', mode);
-    await w.get('.mk-modal__foot .mk-btn--primary').trigger('click');
+    await footBtn(w, 'background').trigger('click');
     await flushPromises();
     const api = mode === 'blackbox' ? adminVirtualLearnersApi.startBlackboxVirtualSession : adminVirtualLearnersApi.startVirtualSession;
     expect(api).toHaveBeenCalledWith('p1', { storyId: 's1', frictionBudget: 'normal', autopilot: 'final' });
     expect(toast.success).toHaveBeenCalledWith('已开始运行「函数补差」');
     expect(w.emitted('started')?.[0]?.[0]).toMatchObject({ id: 'sess-1', autopilot: 'started' });
     expect(refreshLiveVirtuals).toHaveBeenCalledTimes(1);
-    expect(w.find('.mk-modal').exists()).toBe(false);
+    expect(w.find('.mk-drawer').exists()).toBe(false);
+    w.unmount();
+  });
+
+  /* 2026-12-04 座舱盲盒修复：此前进座舱档传 autopilot=off，会话建出来没有任何驱动，
+     日志空白、主区全黑（吴之遥实证）。进舱即跑，暂停/继续交给座舱操作栏。 */
+  it('「发起并进入座舱」也直接开跑（autopilot=final），不再是只建会话', async () => {
+    const w = await openLaunch();
+    await pickStory(w, '函数补差');
+    await footBtn(w, 'cockpit').trigger('click');
+    await flushPromises();
+    expect(adminVirtualLearnersApi.startBlackboxVirtualSession).toHaveBeenCalledWith('p1', { storyId: 's1', frictionBudget: 'normal', autopilot: 'final' });
+    expect(toast.success).toHaveBeenCalledWith('已发起「函数补差」，已开始运行，正在进入座舱');
+    expect(w.emitted('started')?.[0]?.[1]).toBe('cockpit');
     w.unmount();
   });
 
@@ -132,9 +170,9 @@ describe('启动弹层：自动驾驶回执与模式说明', () => {
       data: { data: { id: 'sess-1', status: 'created', ...(autopilot ? { autopilot } : {}) } },
     } as never);
     const w = await openLaunch();
-    await chooseMkSelect(w, '选择故事', 's1');
+    await pickStory(w, '函数补差');
     await chooseMkSelect(w, '运行模式', 'blackbox');
-    await w.get('.mk-modal__foot .mk-btn--primary').trigger('click');
+    await footBtn(w, 'background').trigger('click');
     await flushPromises();
     expect(toast[channel]).toHaveBeenCalledWith(message);
     expect(toast.success).not.toHaveBeenCalledWith(expect.stringContaining('已开始运行'));
@@ -146,25 +184,23 @@ describe('启动弹层：自动驾驶回执与模式说明', () => {
   it('创建请求失败保留启动入口，不发出已创建事件', async () => {
     vi.mocked(adminVirtualLearnersApi.startBlackboxVirtualSession).mockRejectedValueOnce(new Error('请求失败'));
     const w = await openLaunch();
-    await chooseMkSelect(w, '选择故事', 's1');
-    await w.get('.mk-modal__foot .mk-btn--primary').trigger('click');
+    await pickStory(w, '函数补差');
+    await footBtn(w, 'cockpit').trigger('click');
     await flushPromises();
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('启动失败'));
     expect(w.emitted('started')).toBeUndefined();
     expect(refreshLiveVirtuals).not.toHaveBeenCalled();
-    expect(w.get('.mk-modal__foot .mk-btn--primary').attributes('disabled')).toBeUndefined();
+    expect(footBtn(w, 'cockpit').attributes('disabled')).toBeUndefined();
     w.unmount();
   });
 
   it('默认全流程模式并解释两条运行范围，不暗示启动即评审', async () => {
     const w = await openLaunch();
-    // 2026-11-30：默认改为全流程黑盒（回学习台再接着下一节）
-    expect(w.get('.mk-field__hint').text()).toContain('经真实用户接口跑完整流程');
-    expect(w.get('.mk-field__hint').text()).toContain('回学习台');
-    expect(w.get('.mk-field__hint').text()).toContain('完成后可到会话审计发起独立评审');
+    // 2026-12-05：说明压成一句，只在展开「更多设置」后可见
+    await w.get('.vl-launch-more summary').trigger('click');
+    expect(w.get('.vl-launch-mode-hint').text()).toContain('含学习状态与复习');
     await chooseMkSelect(w, '运行模式', 'assisted');
-    expect(w.get('.mk-field__hint').text()).toContain('进程内快速跑完');
-    expect(w.get('.mk-field__hint').text()).toContain('支持模拟日期推进');
+    expect(w.get('.vl-launch-mode-hint').text()).toContain('只跑目标 → 路径 → 课堂');
     w.unmount();
   });
 });

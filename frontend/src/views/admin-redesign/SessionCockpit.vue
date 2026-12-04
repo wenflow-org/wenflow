@@ -240,17 +240,41 @@
         </template>
 
         <!-- ③ 会话生命周期已迁至 hero 动作区（原型 hero 右侧动作位），此处不再重复 -->
-        <!-- ③′ 黑盒人工入口（报告 #37，原两分支零按钮可达）：推进由黑盒执行器承担，
-             人工操作只有 终止实验 / 按原输入重跑（后者仅终态，后端 409 契约同口径前置） -->
+        <!-- ③′ 黑盒进程控制（2026-12-04 座舱盲盒修复）：
+             「黑盒」禁的是人工替学习者写回复/跳步，不禁止对实验进程做 启动/暂停/继续。
+             此前这里只有 终止 + 重跑，黑盒会话建出来后没有任何「开始跑」的入口——
+             会话停在 created、日志空白、主区全黑，运营只能干等（吴之遥 2026-12-04 实证）。
+             暂停/继续复用自动驾驶的协作式语义：暂停=当前回合结束即停，继续=从断点续跑。 -->
         <template v-if="!isRealMode && isBlackbox">
-          <button type="button" class="cp-btn" :disabled="busy" title="终止当前黑盒实验：公开轨迹与评估保留，不可撤销" @click="act('abandon')">终止实验</button>
-          <button type="button" class="cp-btn" :disabled="busy || !isTerminal" :title="blackboxRerunTitle" @click="act('rerun')">按原输入重跑</button>
-          <span class="cp-console__sep"></span>
+          <template v-if="isTerminal">
+            <button type="button" class="cp-btn" :disabled="busy" :title="blackboxRerunTitle" @click="act('rerun')">按原输入重跑</button>
+          </template>
+          <template v-else>
+            <template v-if="autopilotQueued">
+              <button type="button" class="cp-btn" :disabled="busy" title="运行名额已满，正在排队等待" @click="act('autopilotStop')">取消排队（第 {{ autopilot.queuePosition || 1 }} 位）</button>
+            </template>
+            <template v-else-if="autopilotStopping">
+              <button type="button" class="cp-btn" disabled title="已请求暂停：当前回合结束后停住，不会丢半截数据">正在暂停（等待当前轮返回）…</button>
+            </template>
+            <template v-else-if="autopilotRunning">
+              <button type="button" class="cp-btn cp-btn--primary" :disabled="busy" title="协作式暂停：当前回合结束后停住，本轮数据完整保留，可随时继续" @click="act('autopilotStop')">暂停</button>
+            </template>
+            <template v-else>
+              <button type="button" class="cp-btn cp-btn--primary" :disabled="busy" :title="blackboxStartTitle" @click="act('autopilotStart')">{{ blackboxStartLabel }}</button>
+            </template>
+            <!-- 重跑只对终态开放：进行中那颗常态禁用，title 说明「实验结束后才能重跑」，
+                 避免运营以为能在一轮跑到一半时再开一轮 -->
+            <button v-if="!autopilotRunning && !autopilotQueued" type="button" class="cp-btn" :disabled="busy || !isTerminal" :title="blackboxRerunTitle" @click="act('rerun')">按原输入重跑</button>
+            <span class="cp-console__sep"></span>
+            <!-- 终止只在未终态出现：终态还给「终止」会让已经停下的实验看起来还能再停一次 -->
+            <button type="button" class="cp-btn cp-btn--danger" :disabled="busy" title="终止当前黑盒实验：公开轨迹与评估保留，不可撤销" @click="act('abandon')">终止实验</button>
+          </template>
         </template>
         <!-- 黑盒模式声明（2026-10-04 全站评审 P3#13）：真实会话的「只读监控」声明已并入
-             顶栏模式 chip（modeText 单源），此处不再对真实会话重复一遍 -->
+             顶栏模式 chip（modeText 单源），此处不再对真实会话重复一遍。
+             2026-12-04：措辞限定在「对话内容」，避免被读成「连进程都不能控制」。 -->
         <span v-if="isBlackbox" class="cp-console__note">
-          黑盒模式：不提供手动操作
+          黑盒模式：不代写学习者回复，但可暂停 / 继续 / 终止进程
         </span>
       </div>
     </div>
@@ -309,6 +333,57 @@
         <!-- 首次加载失败兜底（对齐页内 cp-degrade 模式）：否则失败仅 toast，主区永远停在骨架/「加载中…」 -->
         <section v-if="sessionLoadFailed && !session" class="mk-card">
           <p class="cp-degrade">会话数据加载失败 <button type="button" class="mk-link" @click="refresh">重试</button></p>
+        </section>
+
+        <!-- 黑盒运行态（2026-12-04 座舱盲盒修复）：黑盒会话不渲染四条阶段正文，
+             此前主区整片空白，看不出后台到底在不在跑。这里给一块「一秒知生死」的状态卡：
+             当前步骤 + 已运行时长 + 最近心跳 + 失败/中断原因，超时无推进再降级为告警。 -->
+        <section
+          v-if="isBlackbox"
+          role="tabpanel"
+          :id="`cp-tabpanel-blackbox`"
+          class="mk-card cp-bbstate"
+          :class="`cp-bbstate--${blackboxRunTone}`"
+        >
+          <div class="mk-card__head">
+            <h3 class="mk-card__title">黑盒运行</h3>
+            <span class="mk-card__meta">{{ blackboxRunStageText }}</span>
+          </div>
+          <div class="cp-bbstate__body">
+            <p v-if="blackboxFailureText" class="cp-bbstate__alert" role="alert">
+              <span class="mk-badge mk-badge--bad">已中断</span>
+              <span class="cp-bbstate__alert-text">{{ blackboxFailureText }}</span>
+            </p>
+            <div class="cp-bbstate__row">
+              <span class="cp-bbstate__label">当前步骤</span>
+              <span class="cp-bbstate__value">{{ blackboxStepText }}</span>
+            </div>
+            <div class="cp-bbstate__row">
+              <span class="cp-bbstate__label">已运行</span>
+              <span class="cp-bbstate__value mono">{{ blackboxElapsedText }}</span>
+            </div>
+            <div class="cp-bbstate__row">
+              <span class="cp-bbstate__label">心跳</span>
+              <span class="cp-bbstate__value">{{ blackboxHeartbeatText }}</span>
+            </div>
+            <p v-if="blackboxStalled" class="cp-bbstate__stalled" role="status">
+              长时间无响应，可能队列阻塞或上游模型超时。
+              <button type="button" class="mk-link" @click="goExecLogs">查看执行日志 →</button>
+            </p>
+            <p v-else-if="blackboxIdleHint" class="cp-bbstate__idle">{{ blackboxIdleHint }}</p>
+            <div class="cp-bbstate__actions">
+              <button
+                v-if="blackboxCanStart"
+                type="button"
+                class="mk-btn mk-btn--primary"
+                :disabled="busy"
+                title="后台自动推进：目标 → 路径 → 课堂全部跑完"
+                @click="act('autopilotStart')"
+              >开始运行</button>
+              <button type="button" class="mk-btn" @click="openLogsDrawer('logs')">会话日志</button>
+              <button type="button" class="mk-btn" @click="goExecLogs">执行日志</button>
+            </div>
+          </div>
         </section>
 
         <!-- 学习路径（Path 页签 = 路径内容本体，2026-10-12 拍板）：独立路径详情页已退役，
@@ -1192,7 +1267,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { subPage, closeSubPage, openSession, openSubPage, setSubPageLabel, setSubPageFrom, asSubPageStage, intent } from './store'
 import { errMsg, liveApiConfig, liveRefreshSeq } from './live'
@@ -1217,6 +1292,8 @@ import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import TeachingDiagram from '@/components/TeachingDiagram.vue'
 import TeachingFigure from '@/components/TeachingFigure.vue'
 import { runHealthTone, statusText, sessionModeText, sessionModeBadgeCls, sessionModeTitle, sessionStatusBadgeCls } from './statusText'
+import { personaDisplayName } from './cardDisplay'
+import { AUTOPILOT_STALE_MS } from './cockpitAutopilot'
 // 路径域状态文案/徽章的唯一映射在 opsShared（active 在路径域是「学习中」，与会话域的「进行中」不同）
 import { PATH_STATUS_TEXT, PATH_STATUS_BADGE } from './opsShared'
 import { parseLogEntry, virtualLogPhaseZh } from './sessionLog'
@@ -1405,6 +1482,135 @@ const isTerminal = computed(() => {
 const terminalStatus = computed(() => normalized(session.value?.status || runtime.value.status))
 const isFailedTerminal = computed(() => ['failed', 'abandoned'].includes(terminalStatus.value))
 const isInterruptedTerminal = computed(() => INTERRUPTED_TERMINAL_STATUSES.includes(terminalStatus.value))
+/* ===== 黑盒运行态读数（2026-12-04 座舱盲盒修复） =====
+   黑盒会话在主区没有阶段正文，此前整片空白；这组读数把「后台到底在不在跑」变成可读事实：
+   当前步骤、已运行时长、最近心跳、失败原因。全部来自已有字段（autopilot 状态 + 会话行 +
+   logs 条数），不新增后端契约。 */
+/** 现在（轮询节拍驱动）：timer 由宿主每 5 秒推进，供计时器与心跳相对时间复用 */
+const cockpitNow = ref(Date.now())
+let cockpitClock: ReturnType<typeof setInterval> | null = null
+onMounted(() => {
+  cockpitClock = setInterval(() => { cockpitNow.value = Date.now() }, 5000)
+})
+onBeforeUnmount(() => {
+  if (cockpitClock) clearInterval(cockpitClock)
+  cockpitClock = null
+})
+
+const bbState = computed(() => {
+  const bb = (stageResults.value.blackbox || {}) as Record<string, unknown>
+  const control = (bb.control || {}) as Record<string, unknown>
+  return {
+    stage: normalized(control.platformStage || session.value?.currentStage) || 'goal',
+    terminalReason: normalized(control.terminalReason),
+    publicTrace: Array.isArray(bb.publicTrace) ? bb.publicTrace : [],
+  }
+})
+
+/** 是否可「开始运行」：未终态且自动驾驶不在跑/不排队 */
+const blackboxCanStart = computed(() =>
+  !!session.value && !isTerminal.value && !autopilotRunning.value && !autopilotQueued.value && !busy.value
+)
+const blackboxStartLabel = computed(() => {
+  if (autopilot.value.status === 'stopped') return '继续运行'
+  if (blackboxTraceCount.value > 0) return '继续运行'
+  return '开始运行'
+})
+const blackboxStartTitle = computed(() => (blackboxStartLabel.value === '继续运行'
+  ? '从当前断点继续推进（已完成的目标 / 路径 / 课程不会重跑）'
+  : '后台自动推进：目标 → 路径 → 课堂，直到全部课程完成'))
+
+/** 失败/中断原因：优先 autopilot.lastError，其次黑盒终止原因，最后会话级 error */
+const blackboxFailureText = computed(() => {
+  if (!isInterruptedTerminal.value) return ''
+  const ap = firstText(autopilot.value.lastError)
+  const bb = bbState.value
+  if (ap) return ap
+  if (bb.terminalReason === 'abandoned') return '实验被人工终止（公开轨迹与评估保留）'
+  if (bb.terminalReason) return `实验以 ${bb.terminalReason} 结束`
+  return '实验未跑完就结束了，原因未记录（可查看执行日志）'
+})
+
+/** 当前步骤：排队 / 运行中阶段 / 已停止 / 终态 */
+const blackboxStepText = computed(() => {
+  if (!session.value) return '会话加载中…'
+  if (autopilotQueued.value) return `排队中（第 ${autopilot.value.queuePosition || 1} 位），出现空位自动开始`
+  if (autopilotStopping.value) return '正在暂停：等当前回合返回后停住'
+  if (autopilotRunning.value) {
+    const stage = stageLabel((bbState.value.stage || 'goal') as never)
+    const steps = Number(autopilot.value.steps || 0)
+    return `${stage}阶段 · 已推进 ${steps} 步`
+  }
+  if (isTerminal.value) return blackboxFailureText.value ? '已中断' : '已完成'
+  if (autopilot.value.status === 'stopped') return '已暂停（可继续运行）'
+  if (blackboxTraceCount.value > 0) return '已暂停（可继续运行）'
+  return '尚未运行：点「开始运行」启动后台推进'
+})
+
+/** 已运行时长：startedAt →（运行中取当前时间 / 结束取 completedAt） */
+const blackboxElapsedText = computed(() => {
+  const started = parseClock(autopilot.value.startedAt)
+  if (started == null) return '—'
+  const ended = parseClock(autopilot.value.completedAt)
+  const end = autopilotRunning.value || autopilotQueued.value ? cockpitNow.value : (ended ?? cockpitNow.value)
+  return durationText(end - started)
+})
+
+/** 心跳：autopilot.heartbeatAt 与会话 updatedAt 取较新者（长步骤只在回合边界刷心跳） */
+const blackboxHeartbeatText = computed(() => {
+  const beat = Math.max(parseClock(autopilot.value.heartbeatAt) ?? 0, parseClock(String(session.value?.updatedAt || '')) ?? 0)
+  if (!beat) return '还没有心跳记录'
+  const age = Math.max(0, cockpitNow.value - beat)
+  return `${durationText(age)}前`
+})
+
+/** 超时判定：运行中且最近活动超过与后端同值的僵尸阈值 */
+const blackboxStalled = computed(() =>
+  autopilotRunning.value && blackboxAgeMs.value > AUTOPILOT_STALE_MS
+)
+const blackboxAgeMs = computed(() => {
+  const beat = Math.max(parseClock(autopilot.value.heartbeatAt) ?? 0, parseClock(String(session.value?.updatedAt || '')) ?? 0)
+  return beat ? Math.max(0, cockpitNow.value - beat) : 0
+})
+
+const blackboxIdleHint = computed(() => {
+  if (autopilotRunning.value || autopilotQueued.value) return ''
+  if (isTerminal.value) return ''
+  if (blackboxTraceCount.value > 0) return '已暂停：点「继续运行」从断点续跑，已完成部分不会重跑。'
+  return '会话已创建但还没有开始推进：点「开始运行」让后台从目标阶段开跑。'
+})
+
+const blackboxRunTone = computed(() => {
+  if (isInterruptedTerminal.value) return 'bad'
+  if (blackboxStalled.value) return 'warn'
+  if (autopilotRunning.value) return 'ok'
+  return 'idle'
+})
+
+const blackboxRunStageText = computed(() => {
+  if (autopilotRunning.value) return '运行中'
+  if (autopilotQueued.value) return '排队中'
+  if (autopilotStopping.value) return '正在暂停'
+  if (isInterruptedTerminal.value) return '已中断'
+  if (isTerminal.value) return '已完成'
+  if (blackboxTraceCount.value > 0 || autopilot.value.status === 'stopped') return '已暂停'
+  return '启动中'
+})
+
+function parseClock(value: unknown): number | null {
+  if (!value || typeof value !== 'string') return null
+  const t = new Date(value).getTime()
+  return Number.isFinite(t) ? t : null
+}
+function durationText(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000))
+  if (s < 60) return `${s} 秒`
+  const m = Math.floor(s / 60)
+  if (m < 60) return `${m} 分 ${s % 60} 秒`
+  const h = Math.floor(m / 60)
+  return `${h} 小时 ${m % 60} 分`
+}
+
 const blackboxRerunTitle = computed(() => isTerminal.value
   ? '按原输入重跑本实验：生成一个新会话，运行配置保持不变'
   : '实验结束后（完成、失败或已终止）才能按原输入重跑')
@@ -1474,7 +1680,11 @@ const headerHealth = computed(() => runHealthTone(session.value ? runLifecycleSt
 const {
   autopilot, autopilotRunning, autopilotStopping, autopilotQueued,
   autopilotStartDisabled, autopilotStartTitle, autopilotResultText, autopilotHealth
-} = useCockpitAutopilot(stageResults, session, busy, isTerminal, isPaused, runLifecycleState)
+} = useCockpitAutopilot(
+  stageResults, session, busy, isTerminal, isPaused, runLifecycleState,
+  // 惰性读取：hasPath 在本文件后半段才定义（computed 求值发生在渲染时，不会踩 TDZ）
+  computed(() => hasPath.value)
+)
 
 /** 驱动器行（2026-10-19 运营走查）：排队位置与心跳年龄——「在跑」与「在跑但不动」的唯一区分证据。
     心跳年龄要读秒，所以随轮询节拍走一个时钟：refresh 成功时打点；终态不再轮询即不再打点，
@@ -2519,10 +2729,12 @@ const wrapupProgressState = computed<'none' | 'partial' | 'done'>(() => {
    （面包屑 + h1 已写两遍，副文不再重复），保留「当前课：…」与开始时间。 */
 const heroSub = computed(() => {
   const segments: string[] = []
-  const learnerName = firstText(
+  /* 2026-12-04：合成卡的账号名是「想搞懂科学哲学主线」这类诉求句，直接印会把故事名
+     填进学习者位置（用户走查的「学习者 系统梳理科学哲学主线」）。与卡墙同源派生人名。 */
+  const learnerName = personaDisplayName(firstText(
     String(asRecord(session.value?.profile).userName || ''),
     learner.value?.name || ''
-  )
+  ))
   if (learnerName) segments.push(`学习者 ${learnerName}`)
   const subject = firstText(String(asRecord(session.value?.teaching).subject || ''))
   if (subject && !(heroUsesPathTitle.value && subject === pathDetailTitle.value)) segments.push(subject)
@@ -2651,12 +2863,22 @@ const heroUsesLessonStatus = computed(() =>
 )
 const heroStatusText = computed(() => {
   if (!session.value) return '加载中'
+  /* 黑盒：hero pill 与标题/右栏/阶段格同词（2026-12-04），否则「启动中」与「已创建」并排出现 */
+  if (isBlackbox.value) return blackboxStatusWord.value
   if (heroUsesPathStatus.value) return PATH_STATUS_TEXT[pathLifecycleStatus.value] || statusText(pathLifecycleStatus.value)
   if (heroUsesLessonStatus.value) return statusText(lessonLifecycleStatus.value) || lessonLifecycleStatus.value
   return statusText(heroLifecycleState.value) || statusText(runLifecycleState.value) || '—'
 })
 const heroStatusTone = computed(() => {
   if (!session.value) return 'muted'
+  if (isBlackbox.value) {
+    if (autopilotRunning.value) return 'ok'
+    if (autopilotQueued.value || autopilotStopping.value) return 'warn'
+    if (isInterruptedTerminal.value) return 'bad'
+    if (terminalStatus.value === 'completed') return 'ok'
+    if (isPaused.value) return 'warn'
+    return 'muted'
+  }
   // 路径域徽章映射给的是完整类名（mk-badge--ok），本页 pill 只拼后缀 → 去掉前缀
   if (heroUsesPathStatus.value) {
     return (PATH_STATUS_BADGE[pathLifecycleStatus.value] || 'mk-badge--muted').replace('mk-badge--', '')
@@ -2700,6 +2922,13 @@ function stepState(st: StageKey): 'done' | 'active' | 'idle' {
 /** 当前业务进度的文字徽标（2026-11-30）：与「正在查看的 Tab」分离，
     蓝色边框/底色只表达 activeTab，进度状态只在格内这枚小徽标里说。 */
 function stepStatusLabel(st: StageKey): string {
+  /* 黑盒：阶段格与标题同词（2026-12-04）。黑盒不渲染阶段正文，四格只是流程刻度，
+     写「进行中/中断」会与标题的「启动中/已中断」打架。 */
+  if (isBlackbox.value) {
+    if (stageDone(st)) return '已完成'
+    if (stageActive(st) || isCurrentStage(st)) return blackboxStatusWord.value
+    return '待进入'
+  }
   if (isCurrentStage(st) && isPaused.value) return '已暂停'
   /* 目标对话入口的页面会话可能已是 completed，但课堂/路径仍在学：总结出了一部分就是进行中。
      只有课堂确实中断（timeout/失败等）时才让下面的「中断」分支接管。 */
@@ -3154,8 +3383,22 @@ watch([activeTab, wrapupLessonRows], ([tab, rows]) => {
 
 /** 会话状态简短标签（顶栏点 / hero pill / 卡 meta 同源；2026-10-06 审核 #48：
  *  暂停时三处都必须读到「已暂停」，不得只让顶栏点转琥珀而文字仍写「进行中」） */
+/** 黑盒状态词单源（2026-12-04）：标题 / 01 目标格 / 右栏状态卡共用同一串，避免
+    「已创建 + 进行中」「已放弃 + 中断」同屏两套词。口径：启动中 → 运行中 → 已暂停 → 已中断/已完成。 */
+const blackboxStatusWord = computed(() => {
+  if (autopilotRunning.value) return '运行中'
+  if (autopilotQueued.value) return '启动中 · 排队中'
+  if (autopilotStopping.value) return '正在暂停'
+  if (isInterruptedTerminal.value) return '已中断'
+  if (terminalStatus.value === 'completed') return '已完成'
+  if (isPaused.value) return '已暂停'
+  if (blackboxTraceCount.value > 0 || autopilot.value.status === 'stopped') return '已暂停'
+  return '启动中'
+})
+
 const sessionStatusLabel = computed(() => {
   if (isRealMode.value) return '只读'
+  if (isBlackbox.value) return blackboxStatusWord.value
   if (isPaused.value) return '已暂停 · 自动推进已冻结'
   if (autopilotRunning.value) return '自动驾驶'
   // 状态词一律走全局字典（单源）：running → 进行中，不再在页内另写一套同义词
@@ -3508,7 +3751,7 @@ async function saveFriction() {
     await adminVirtualLearnersApi.updateSessionSimulationConfig(sessionId.value, {
       frictionBudget: frictionBudget.value
     })
-    toast.success(`难度等级已更新：${FRICTION_LABEL[frictionBudget.value] || frictionBudget.value}`)
+    toast.success(`对抗度已更新：${FRICTION_LABEL[frictionBudget.value] || frictionBudget.value}`)
   } catch (e) {
     frictionBudget.value = previous
     toast.error(`更新失败：${errMsg(e)}`)
@@ -3630,6 +3873,9 @@ const lifeControlsCockpit = computed(() =>
   vlabControlsFor(lifeStateCockpit.value, {
     stage: typeof session.value?.currentStage === 'string' ? session.value.currentStage : undefined
   }).filter((c) => lifeHandlersCockpit[c.key])
+    /* 2026-12-04：黑盒会话的「终止」收口到操作栏（与暂停/继续同排），hero 不再重复给一颗
+       红钮——此前同一屏两颗「终止」，且实验早已终态时两颗都还亮着。 */
+    .filter((c) => !(isBlackbox.value && (c.key === 'stop' || c.key === 'pause' || c.key === 'resume')))
     /* 2026-10-31 五轮评审 P7：自动驾驶停机（会话未冻结）时，hero「继续」与操作栏主钮
        「自动驾驶」是同一件事的两个入口——只留操作栏那个；teaching 冻结暂停不受影响 */
     .filter((c) => !(c.key === 'resume' && (autopilot.value.status || '') === 'stopped' && !isPaused.value))
@@ -3728,9 +3974,13 @@ async function act(kind: string) {
         break
       case 'autopilotStart': {
         const resp = await adminVirtualLearnersApi.autopilotStart(id, { maxTurns: clampLearnAutoTurnCap() })
+        // 从暂停/未运行拉起后，若轮询此前因终态或停止而停了，这里要重新拉起（座舱心跳靠它）
+        if (!pollingActive.value) startPolling()
         const payload = (resp as { data?: { data?: { queued?: boolean; position?: number } } })?.data?.data
         if (payload?.queued) {
-          toast.info(`自动驾驶运行名额已满，已排队（第 ${payload.position ?? 1} 位），有空位会自动启动`)
+          toast.info(`运行名额已满，已排队（第 ${payload.position ?? 1} 位），有空位会自动启动`)
+        } else if (isBlackbox.value) {
+          toast.success('已开始运行：后台按 目标 → 路径 → 课堂 推进，可随时暂停或终止')
         } else {
           toast.info('全自动模式已启动：将以最终目标（路径全部完成）为终点持续运行，每课推进轮数按「每课回合上限」设置')
         }
@@ -3738,7 +3988,7 @@ async function act(kind: string) {
       }
       case 'autopilotStop':
         await adminVirtualLearnersApi.autopilotStop(id)
-        toast.info('已请求停止全自动')
+        toast.info(isBlackbox.value ? '已请求暂停：当前回合一结束就停住，可随时继续' : '已请求停止全自动')
         break
       case 'advancePath':
         await adminVirtualLearnersApi.virtualSessionAdvancePath(id)
@@ -4034,6 +4284,31 @@ async function copyRawJson() {
 .cp-console__sep { width: 1px; height: 18px; background: var(--mk-line); flex-shrink: 0; }
 
 .cp-console__note { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+/* 黑盒运行态卡（2026-12-04）：左栏不再是一片黑，四行读数回答「在不在跑 / 跑到哪 / 卡没卡」 */
+.cp-bbstate { border-left: 3px solid var(--mk-line); }
+.cp-bbstate--ok { border-left-color: var(--mk-green, #2f9e63); }
+.cp-bbstate--warn { border-left-color: var(--mk-amber, #b87612); }
+.cp-bbstate--bad { border-left-color: var(--mk-red, #cf3b3b); }
+.cp-bbstate__body { display: grid; gap: 10px; padding: 14px 16px 16px; }
+.cp-bbstate__alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-red-bg, rgba(207, 59, 59, .08));
+  font-size: var(--mk-fs-micro);
+  line-height: 1.55;
+  color: var(--mk-ink);
+}
+.cp-bbstate__alert-text { min-width: 0; overflow-wrap: anywhere; }
+.cp-bbstate__row { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 10px; font-size: var(--mk-fs-micro); line-height: 1.6; }
+.cp-bbstate__label { color: var(--mk-faint); }
+.cp-bbstate__value { color: var(--mk-ink); }
+.cp-bbstate__stalled { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-amber, #b87612); }
+.cp-bbstate__idle { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-muted); }
+.cp-bbstate__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
 
 /* ===== 原型 renderSessionDetail 骨架：hero / 教学闭环 .loop / 阶段推进 .stepper / 双栏 ===== */
 .cp-hero { margin: 12px 2px 0; }

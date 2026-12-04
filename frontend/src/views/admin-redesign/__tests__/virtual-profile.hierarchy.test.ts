@@ -98,21 +98,21 @@ beforeEach(() => {
   subPage.value = { view: 'virtual', id: 'p1', label: '孙浩' }
 })
 
-describe('画像页 · 页面级运行', () => {
-  it('页头有「运行」，点击把当前档案与故事数交给启动弹窗', async () => {
+describe('画像页 · 页面级发起实验', () => {
+  it('页头有「发起实验」，点击把当前档案与故事数交给启动抽屉', async () => {
     const w = await mountProfile()
-    const run = w.findAll('.mk-hero__actions button').find((b) => b.text() === '运行')
-    expect(run, '页头缺运行主操作').toBeTruthy()
+    const run = w.findAll('.mk-hero__actions button').find((b) => b.text() === '发起实验')
+    expect(run, '页头缺发起实验主操作').toBeTruthy()
     expect(run!.attributes('disabled')).toBeUndefined()
     await run!.trigger('click')
     expect(launchOpen).toHaveBeenCalledWith({ id: 'p1', name: '孙浩', storyCount: 1 })
     w.unmount()
   })
 
-  it('没有故事时「运行」禁用（先生成故事，不弹空选择器）', async () => {
+  it('没有故事时「发起实验」禁用（先生成故事，不弹空选择器）', async () => {
     stub.stories = []
     const w = await mountProfile()
-    const run = w.findAll('.mk-hero__actions button').find((b) => b.text() === '运行')
+    const run = w.findAll('.mk-hero__actions button').find((b) => b.text() === '发起实验')
     expect(run!.attributes('disabled')).toBeDefined()
     w.unmount()
   })

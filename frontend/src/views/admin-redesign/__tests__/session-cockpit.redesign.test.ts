@@ -187,20 +187,24 @@ function virtualLearningPayload(): any {
 
 /** 黑盒会话载荷（报告 #37）：experiment+blackbox 双键触发 isBlackbox，status 由用例给定 */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function blackboxPayload(status: string): any {
+function blackboxPayload(status: string, over: Record<string, unknown> = {}): any {
+  const { stageResults: overStage, ...rest } = over as { stageResults?: Record<string, unknown> }
   return {
     data: {
       id: 'vs_bb_1',
       status,
       currentStage: 'teaching',
+      updatedAt: '2026-12-04T08:40:00.000Z',
       stageResults: {
         experiment: { mode: 'blackbox-api', experimentId: 'exp1', runId: 'run1' },
         blackbox: { publicTrace: [{ timestamp: '2026-10-04T10:00:00.000Z', observation: { stage: 'goal' } }] },
-        goal: {}, path: {}, teaching: {}
+        goal: {}, path: {}, teaching: {},
+        ...(overStage || {})
       },
       runtime: { status, currentStage: 'teaching', stageStatus: {}, bindings: {} },
       conversations: { goal: { messages: [] }, learning: { messages: [] } },
-      profile: { userName: '黑盒员' }
+      profile: { userName: '想搞懂科学哲学主线' },
+      ...rest
     }
   };
 }
@@ -266,12 +270,72 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     w.unmount();
   });
 
-  it('黑盒人工入口（报告 #37）：终止实验 + 按原输入重跑（仅终态可跑）；辅助模式不出现', async () => {
-    // 进行中黑盒：终止可用、重跑禁用（后端契约：只有终态实验可按原输入重跑）
+  it('黑盒运行态卡：未运行时给出开始入口与起点说明，不把空主区当「已跑」', async () => {
+    // 2026-12-04 座舱盲盒修复：黑盒会话此前主区整片空白，看不出后台在不在跑
+    const payload = blackboxPayload('created', {
+      stageResults: { blackbox: { publicTrace: [], control: {} } },
+    });
+    stableVirtualApi.getVirtualSession.mockResolvedValue(payload);
+    const w = await mountCockpit('session', 'vs_bb_new');
+    const card = w.find('.cp-bbstate');
+    expect(card.exists()).toBe(true);
+    expect(card.text()).toContain('尚未运行');
+    expect(card.text()).toContain('已运行');
+    // 未运行 → 主操作是「开始运行」，且不发请求前只渲染入口
+    expect(card.findAll('button').map((b) => b.text())).toContain('开始运行');
+    w.unmount();
+  });
+
+  it('黑盒运行态卡：运行中显示步骤、心跳与运行中状态词', async () => {
+    const payload = blackboxPayload('running', {
+      stageResults: {
+        autopilot: {
+          status: 'running',
+          steps: 6,
+          startedAt: '2026-12-04T08:30:00.000Z',
+          heartbeatAt: '2026-12-04T08:40:00.000Z'
+        },
+      },
+    });
+    stableVirtualApi.getVirtualSession.mockResolvedValue(payload);
+    const w = await mountCockpit('session', 'vs_bb_run');
+    const card = w.find('.cp-bbstate');
+    expect(card.text()).toContain('运行中');
+    expect(card.text()).toContain('已推进 6 步');
+    expect(card.text()).toContain('心跳');
+    // 运行中主操作是「暂停」；终止仍在，重跑禁用
+    const btns = w.findAll('.cp-console__actions button').map((b) => b.text());
+    expect(btns).toContain('暂停');
+    expect(btns).toContain('终止实验');
+    w.unmount();
+  });
+
+  it('黑盒中断：把失败原因拉到卡内告警条，且隐藏全部终止入口', async () => {
+    const payload = blackboxPayload('abandoned', {
+      stageResults: {
+        autopilot: { status: 'failed', lastError: '上游模型超时（gateway 504）' },
+      },
+    });
+    stableVirtualApi.getVirtualSession.mockResolvedValue(payload);
+    const w = await mountCockpit('session', 'vs_bb_dead');
+    const alert = w.find('.cp-bbstate__alert');
+    expect(alert.exists()).toBe(true);
+    expect(alert.text()).toContain('已中断');
+    expect(alert.text()).toContain('上游模型超时');
+    // 终态不再给终止（两颗重复按钮的问题一并收口）
+    expect(w.findAll('.cp-console__actions button').map((b) => b.text())).not.toContain('终止实验');
+    expect(w.find('.mk-hero__actions').text()).not.toContain('终止');
+    w.unmount();
+  });
+
+  it('黑盒进程控制：继续运行 + 按原输入重跑 + 终止实验；辅助模式不出现', async () => {
+    // 进行中黑盒：进程控制三颗齐（2026-12-04 座舱盲盒修复：已跑过轨迹 → 「继续运行」），
+    // 终止可用、重跑禁用（后端契约：只有终态实验可按原输入重跑）
     stableVirtualApi.getVirtualSession.mockResolvedValue(blackboxPayload('active'));
     const running = await mountCockpit('session', 'vs_bb_1');
     const runningBtns = running.findAll('.cp-console__actions button');
-    expect(runningBtns.map((b) => b.text())).toEqual(['终止实验', '按原输入重跑']);
+    expect(runningBtns.map((b) => b.text())).toEqual(['继续运行', '按原输入重跑', '终止实验']);
+    expect(runningBtns.find((b) => b.text() === '继续运行')!.attributes('disabled')).toBeUndefined();
     expect(runningBtns.find((b) => b.text() === '终止实验')!.attributes('disabled')).toBeUndefined();
     expect(runningBtns.find((b) => b.text() === '按原输入重跑')!.attributes('disabled')).toBeDefined();
     running.unmount();

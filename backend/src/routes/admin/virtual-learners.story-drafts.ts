@@ -194,7 +194,8 @@ export async function generateStoryForProfile(
   const newStory = result?.story;
   let storyPool = existingStoryPool;
   if (newStory) {
-    const storyWithStatus = { ...newStory, createdAt: new Date().toISOString() };
+    // 新故事从 pending 起：模型输出偶尔自带 status，直接展开会把没跑过的故事写成「已完成」
+    const storyWithStatus = { ...newStory, status: 'pending', createdAt: new Date().toISOString() };
     const normalizedUpdated = normalizeStoryPoolData({
       ...profileData,
       storyPool: [...existingStoryPool, storyWithStatus],

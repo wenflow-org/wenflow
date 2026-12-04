@@ -26,15 +26,15 @@
       </div>
     </div>
 
-    <!-- 难度 -->
+    <!-- 对抗度（frictionBudget）：与会话发起抽屉同词，全站统一「对抗度」 -->
     <div class="cp-run__foot">
       <label v-if="!isBlackbox" class="cp-run__budget">
-        难度
+        对抗度
         <MkSelect
           v-model="frictionValue"
           :options="FRICTION_OPTIONS"
           :disabled="frictionSaving"
-          aria-label="难度"
+          aria-label="对抗度"
           @change="emit('saveFriction')"
         />
       </label>

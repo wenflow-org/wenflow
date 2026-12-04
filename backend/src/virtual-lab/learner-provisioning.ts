@@ -249,7 +249,10 @@ export async function generateAndApplyStory(
     return false;
   }
 
-  const storyWithStatus = { ...newStory, createdAt: new Date().toISOString() };
+  /* 新故事一律从 pending 起（2026-12-05 走查）：模型输出里偶尔自带 status，
+     直接展开会把刚生成、一次都没跑过的故事写成「已完成」，与故事行下方的
+     「未运行」并排打架。status 是生命周期状态，只由本章生长/运行推进写入。 */
+  const storyWithStatus = { ...newStory, status: 'pending' as const, createdAt: new Date().toISOString() };
   await prisma.virtual_learner_profiles.update({
     where: { id: profileId },
     data: {

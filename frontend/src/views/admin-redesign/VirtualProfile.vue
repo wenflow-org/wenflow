@@ -38,23 +38,24 @@
         <!-- 页面级动作归页头右缘，与 LearnerDetail 的「虚拟档案 →」对称（都是 MkDetailHero #actions）。
              默认档按钮（hero 位不用 sm，判例 2026-10-20）。 -->
         <!-- 页面级主操作（2026-10-31 四轮评审 R4）：已有活跃会话时主位是「打开座舱」——
-             管理员此刻的第一诉求是看进度，蓝色「运行」会诱使误触新建一套重复会话
-             （沈舟/韩磊 故事/路径: 2/1 正是重复运行的产物）；新运行降级为次钮「再开一局」。
-             无活跃会话时维持原样（主位「运行」，复用列表的启动弹窗）。 -->
+             管理员此刻的第一诉求是看进度，蓝色「发起实验」会诱使误触新建一套重复会话
+             （沈舟/韩磊 故事/路径: 2/1 正是重复运行的产物）；新实验降级为次钮「再发起一次」。
+             无活跃会话时主位是同名主操作「发起实验」，复用列表的启动抽屉。
+             2026-12-05 职责收口：这一层只「发车」，推进 / 暂停 / 参数调整全部留给座舱。 -->
         <template v-if="isLive && activeSessionId">
           <button
             type="button"
             class="mk-btn mk-btn--primary"
             title="打开当前活跃会话的座舱：查看对话、推进/暂停/终止等实时控制"
             @click="goCockpit()"
-          >打开座舱</button>
+          >进入座舱</button>
           <button
             v-if="stories.length"
             type="button"
             class="mk-btn"
-            title="不影响当前会话：另选故事新开一套运行"
+            title="不影响当前会话：另选故事发起一次新实验"
             @click="openLaunch()"
-          >再开一局</button>
+          >再发起一次</button>
         </template>
         <button
           v-else-if="isLive"
@@ -62,10 +63,10 @@
           class="mk-btn mk-btn--primary"
           :disabled="!stories.length"
           :title="stories.length
-            ? '启动一次新的实验运行：选一个故事，建会话并立刻开跑（不影响已有 session）'
-            : '先生成故事才能运行：到「故事池」生成或导入故事'"
+            ? '发起一次新的实验：选一个故事，建会话并进入座舱（不影响已有会话）'
+            : '先生成故事才能发起实验：到「故事池」生成或导入故事'"
           @click="openLaunch()"
-        >运行</button>
+        >发起实验</button>
         <button
           v-if="d.userId"
           type="button"
@@ -279,7 +280,7 @@
                       class="mk-link vp-lastrun__cockpit"
                       title="进入这次运行的座舱：查看对话、推进/自动/暂停/终止等细粒度控制"
                       @click="openSessionCockpit(String(latestRun.sessionId))"
-                    >打开座舱</button>
+                    >进入座舱</button>
                     <p v-if="runSummary" class="vp-lastrun__summary" :title="runSummaryTitle">{{ runSummary }}</p>
                   </div>
                   <MkEmptyState
@@ -361,7 +362,7 @@
         <!-- 学习状态读数不再在画像页签重复一份（2026-10-24）：概览页签已渲染同一张卡
              （同 lsmRows / 同口径 meta），两处同屏只差一格滚动，属于原型照搬留下的复读。 -->
 
-        <!-- 运行预算：画像级持久配置（LLM 重试 + 回合上限 + 默认难度）；新会话创建时作为初始值，座舱可临时覆盖。
+        <!-- 运行预算：画像级持久配置（LLM 重试 + 回合上限 + 默认对抗度）；新会话创建时作为初始值，座舱可中途覆盖。
              2026-10-21：从「画像」页签独立成「预算」页签——配置回答"下次跑用什么默认值"，不是这个人是谁。 -->
         <section v-if="activeTab === 'budget' && isLive" class="mk-card">
           <div class="mk-card__head">
@@ -390,11 +391,11 @@
               <span class="mk-field__hint">每课自动推进的回合预算：座舱「自动推进本课 / 自动驾驶」的默认上限</span>
             </label>
             <label class="mk-field">
-              <span class="mk-field__label">默认难度</span>
+              <span class="mk-field__label">默认对抗度</span>
               <MkSelect
                 v-model="budgetForm.frictionBudget"
                 :options="FRICTION_OPTIONS"
-                aria-label="默认难度"
+                aria-label="默认对抗度"
                 block
                 @change="budgetDirty = true"
               />
@@ -554,7 +555,7 @@
               <span v-if="storyFilter" class="mk-card__meta">命中 {{ displayStories.length }}</span>
             </h3>
           </div>
-          <p class="vp-pane-hint">故事决定这一轮模拟的学习需求。跑起来后到「运行记录」看阶段与结果。</p>
+          <p class="vp-pane-hint">故事决定这一轮模拟的学习需求。行内「用此故事发起」会预选该故事，发起后可在「运行记录」看阶段与结果。</p>
           <!-- 批量条（2026-12-01 走查）：全选与复选框同侧，不再甩到卡头最右端跨屏对齐 -->
           <div v-if="isLive && displayStories.length" class="vp-stories__bulk">
             <label class="vp-story-select-all" :title="allStoriesSelected ? '取消全选' : '全选所有故事'">
@@ -622,15 +623,15 @@
                       role="button"
                       tabindex="0"
                       :aria-pressed="selectedStoryId === (s.id || String(i))"
-                      :title="s.latestRun?.sessionId ? '进入该故事最新运行座舱' : '选中该故事。尚无运行，可点击「运行」启动'"
+                      :title="s.latestRun?.sessionId ? '进入该故事最新运行座舱' : '选中该故事。还没有运行，可用「用此故事发起」开一次实验'"
                       @click="selectStory(s, i)"
                       @keydown.enter.prevent="selectStory(s, i)"
                       @keydown.space.prevent="selectStory(s, i)"
                     >{{ s.title }}</strong>
-                    <!-- 故事模板生命周期只在「还没有运行」时出：一旦有 latestRun，
-                         下方 RunStateBadge 就是这一行唯一的状态，避免同一行出现两个
-                         一模一样的「已完成」胶囊（走查 2026-11-12） -->
-                    <span v-if="!s.latestRun?.sessionId && storyStatusMeta(s).text" class="mk-badge" :class="storyStatusMeta(s).cls">
+                    <!-- 故事模板生命周期只在「还没有运行」时出：一旦有 latestRun（哪怕旧数据
+                         没带 sessionId），下方 RunStateBadge 就是这一行唯一的状态，
+                         避免同一行出现两个一模一样的绿色「✓ 已完成」（走查 2026-11-12 / 2026-12-05）。 -->
+                    <span v-if="!s.latestRun && storyStatusMeta(s).text" class="mk-badge" :class="storyStatusMeta(s).cls">
                       {{ storyStatusMeta(s).text }}
                     </span>
                     <span v-if="storyBudgetBadge(s)" class="vp-story__budget-badge" :title="'故事级预算：' + storyBudgetBadge(s) + '。留空字段按角色级取值'">预算自定义</span>
@@ -647,8 +648,10 @@
                   <div class="vp-story__stats">
                     <span v-if="(s.runCount || 0) > 0" class="vp-story__stats-item" title="共运行次数">运行 {{ s.runCount }} 次</span>
                     <span v-if="stageCountsText(s)" class="vp-story__stats-item" title="运行进度：目标对话 / 路径规划 / 教学回合 的累计运行数（0 段省略）">{{ stageCountsText(s) }}</span>
-                    <!-- 双轴状态：生命周期徽章（轴 A）+ 阶段条（轴 B）；与一级页同源组件 -->
-                    <template v-if="s.latestRun?.sessionId">
+                    <!-- 双轴状态：生命周期徽章（轴 A）+ 阶段条（轴 B）；与一级页同源组件。
+                         判据用 latestRun 而不是 sessionId：旧数据里终态运行可能没写会话指针，
+                         只看 sessionId 会把它读成「未运行」。 -->
+                    <template v-if="s.latestRun">
                       <RunStateBadge :status="storyRunState(s)" :label="vlabRunLabel(storyRunState(s))" :hint="`${formatRunResult(s.latestRun?.status || '')} · ${runTimeTitle(s.latestRun)}`" :pulse="false" />
                       <RunStageBar
                         :stage="s.latestRun?.currentStage || null"
@@ -661,19 +664,20 @@
                   </div>
                 </div>
                 <div class="vp-story__ops">
-                  <!-- 2026-10-31 三轮/四轮评审：运行中或已暂停（未完结）的故事主操作都是
-                       「打开座舱」——▶ 运行会新开一套重复任务；只有终态故事才给 ▶ 运行 -->
+                  <!-- 2026-12-05 入口收口：故事行不再亮实心蓝主按钮——
+                       行内只留「用此故事发起」（细线次按钮，预填该故事开抽屉）与
+                       「进入座舱」（已有会话时查看进度）。主操作全页唯一，在页头。 -->
                   <button
                     v-if="['running', 'paused'].includes(storyRunState(s)) && s.latestRun?.sessionId"
                     type="button"
                     class="mk-btn mk-btn--sm"
-                    :title="storyRunState(s) === 'paused' ? '该故事最新运行已暂停：打开座舱查看进度或继续' : '该故事最新运行仍在进行：打开其座舱查看实时进度'"
+                    :title="storyRunState(s) === 'paused' ? '该故事最新运行已暂停：进入座舱查看进度或继续' : '该故事最新运行仍在进行：进入其座舱查看实时进度'"
                     @click="openSessionCockpit(String(s.latestRun.sessionId))"
-                  >打开座舱</button>
-                  <button v-else type="button" class="mk-btn mk-btn--sm mk-btn--primary" :disabled="running" :title="'用这个故事启动一次新的实验运行（进入座舱）'" @click="runStory(s, i)">
-                    {{ running ? '进行中…' : '▶ 运行' }}
+                  >进入座舱</button>
+                  <button v-else type="button" class="mk-btn mk-btn--sm" :disabled="running" :title="'用这个故事发起一次新实验：抽屉里已预选该故事'" @click="runStory(s, i)">
+                    {{ running ? '进行中…' : '用此故事发起' }}
                   </button>
-                  <!-- 低频操作收进 ⋯ 菜单：卡片只留主操作「运行」 -->
+                  <!-- 低频操作收进 ⋯ 菜单：卡片只留上面这一颗主操作 -->
                   <div class="mk-menu">
                     <button
                       type="button"
@@ -780,9 +784,9 @@
                   :show-task-text="false"
                 />
                 <div v-if="isLive && r.sessionId" class="vp-run-row__ops">
-                  <button type="button" class="mk-link" title="进入该次运行的座舱：查看对话、推进/自动/暂停/终止等细粒度控制" @click="openSessionCockpit(r.sessionId)">打开座舱</button>
+                  <button type="button" class="mk-link" title="进入该次运行的座舱：查看对话、推进/自动/暂停/终止等细粒度控制" @click="openSessionCockpit(r.sessionId)">进入座舱</button>
                   <button v-if="isAuditableRun(r)" type="button" class="mk-link" title="打开会话评审报告页：生成或查看这次运行的裁判评审与角色保真审计" @click="openSessionAudit(r.sessionId)">评审报告</button>
-                  <!-- 危险动作收进 ⋯：删除与「打开座舱」只隔 12px 时误点成本太高；
+                  <!-- 危险动作收进 ⋯：删除与「进入座舱」只隔 12px 时误点成本太高；
                        运行中禁用（终态才可删），不再把红字常驻在行尾。 -->
                   <details class="vp-run-more" @click.stop>
                     <summary class="vp-run-more__btn" aria-label="更多运行操作" title="更多操作">⋯</summary>
@@ -1532,7 +1536,6 @@ const selectedStory = computed(() => {
   }
   return list.length === 1 ? list[0] : null
 })
-const selectedStoryTitle = computed(() => selectedStory.value?.title || '')
 
 /** 从二级页进入三级座舱：记忆来源（当前画像），返回时回到本页 */
 function openSessionCockpit(sessionId: string) {
@@ -2495,7 +2498,8 @@ async function removeStory(index: number, title = '') {
   }
 }
 
-/* 会话：必须绑定故事（一人多故事 → 一故事一 Path） */
+/* 故事行「用此故事发起」：不再直接建会话——打开启动抽屉并预选该故事，
+   初始条件（模式 / 对抗度）与全人设入口保持一致（2026-12-05 入口收口）。 */
 async function runStory(story?: StoryItem, index?: number) {
   const id = subPage.value?.id
   if (!id || running.value) return
@@ -2505,19 +2509,11 @@ async function runStory(story?: StoryItem, index?: number) {
     return
   }
   if (target) selectStory(target, typeof index === 'number' ? index : target.index ?? 0)
-  running.value = true
-  try {
-    const payload = storyPayload(story, index)
-    const res = await adminVirtualLearnersApi.startVirtualSession(id, payload)
-    const session = res.data?.data ?? res.data ?? {}
-    const storyLabel = selectedStoryTitle.value || story?.title || '故事'
-    toast.success(`已按「${storyLabel}」启动：${String(session.id || session.sessionId || '').slice(0, 14)}…`)
-    await loadDetail(id, true)
-  } catch (e) {
-    toast.error(`启动失败：${errMsg(e)}`)
-  } finally {
-    running.value = false
-  }
+  const storyId = target?.id || ''
+  launchRef.value?.open(
+    { id, name: d.value?.name || '', storyCount: stories.value.length },
+    storyId
+  )
 }
 
 async function removeSession(sessionId: string) {
@@ -2647,7 +2643,7 @@ function goCockpit() {
 
 /* ===== 跨页入口（#73/#74）===== */
 
-/** 页面级「运行」：复用列表的启动弹窗（选择故事 / 模式 / 对抗预算） */
+/** 页面级「发起实验」：复用列表的启动抽屉（选择故事 / 模式 / 对抗度） */
 const launchRef = ref<InstanceType<typeof VirtualLearnerLaunch> | null>(null)
 function openLaunch() {
   const cur = subPage.value
@@ -2659,9 +2655,11 @@ function openLaunch() {
   }
   launchRef.value?.open({ id: cur.id, name: d.value.name, storyCount: stories.value.length })
 }
-/** 启动成功 → 回刷本页（新会话要立刻出现在「运行」与概览；列表由弹窗自身刷新） */
-function onLaunched() {
+/** 发起成功：cockpit 档直接进座舱（发车即开车）；background 档留在本页回刷读数。 */
+function onLaunched(session: Record<string, unknown>, action: 'cockpit' | 'background' = 'background') {
   void loadDetail(subPage.value?.id, true)
+  const sessionId = String(session.id || session.sessionId || '')
+  if (action === 'cockpit' && sessionId) openSessionCockpit(sessionId)
 }
 
 /** 从故事跳到真实教学对象（#73）：projection 深链由后端逐故事产出。
@@ -2756,7 +2754,7 @@ const tabs = computed(() => {
     { key: 'memory', label: '记忆与调度', count: memoryPoolRows.value.length, title: '这个虚拟学习者记住了什么' },
     /* 运行预算（2026-10-21 用户「不放在画像里面，单独开一个 tab」）：配置是"下次跑用什么默认值"，
        与画像（这个人是谁）不是一件事。已下线虚拟学习者没有可跑的会话，不显示该页签。 */
-    ...(isLive.value ? [{ key: 'budget' as const, label: '运行预算', title: '新运行的默认重试、回合与难度' }] : [])
+    ...(isLive.value ? [{ key: 'budget' as const, label: '运行预算', title: '新运行的默认重试、回合与对抗度' }] : [])
   ]
   return list
 })
@@ -2887,7 +2885,7 @@ const nextStep = computed(() => {
     return {
       state: latest?.tone === 'bad' ? '最近运行失败' : '有运行在进行',
       hint: '先去座舱看进度或排障；继续、暂停、终止都在那里。',
-      label: '打开座舱',
+      label: '进入座舱',
       action: () => goCockpit()
     }
   }
@@ -2903,14 +2901,14 @@ const nextStep = computed(() => {
     return {
       state: '未运行',
       hint: '故事已就绪；跑一次后，运行记录、模拟日程与记忆数据会开始积累。',
-      label: '运行一个故事',
+      label: '发起一次实验',
       action: () => openLaunch()
     }
   }
   return {
     state: '最近一次已完成',
-    hint: '可以换一个故事，或再跑一局对比两次表现。',
-    label: '再开一局',
+    hint: '可以换一个故事，或再发起一次对比两次表现。',
+    label: '再发起一次',
     action: () => openLaunch()
   }
 })
@@ -3141,16 +3139,14 @@ watch(
     2026-11-12：模板徽章只在没有 latestRun 时渲染；有运行后运行态徽章是唯一状态出口，
     否则 completed 故事会在同一行出现两个「已完成」。 */
 function storyStatusMeta(s: StoryItem): { text: string; cls: string } {
-  switch (String(s.status || '')) {
-    case 'ready': return { text: '就绪', cls: 'mk-badge--ok' }
-    case 'pending': return { text: '待运行', cls: 'mk-badge--info' }
-    case 'active': return { text: '进行中', cls: 'mk-badge--info' }
-    case 'completed': return { text: '已完成', cls: 'mk-badge--ok' }
-    case 'failed': return { text: '生成失败', cls: 'mk-badge--bad' }
-    /* 没有模板生命周期的老故事不印「草稿」——列表下方已有「未运行」这一条真实状态，
-       再挂一个开发态默认词只会多一个同义词（2026-12-01 术语收口）。 */
-    default: return { text: '', cls: 'mk-badge--muted' }
-  }
+  /* 故事模板生命周期与「这一行跑没跑过」不是一回事，同行并排就会念两遍同一个状态：
+     没有 latestRun 时行尾已经写着「未运行」，再挂「待运行 / 就绪 / 已完成」都是同义词
+     （2026-12-05 走查：同一个故事挂着绿色「✓ 已完成」和「未运行」）。
+     这里只保留一条运行态说不出来的信息——故事本身生成失败。
+     「已完成」是本章学习需求被真实学习推进过的记号，那种故事一定有 latestRun，
+     由下方 RunStateBadge 唯一承载（判据见模板上的 v-if）。 */
+  if (String(s.status || '') === 'failed') return { text: '生成失败', cls: 'mk-badge--bad' }
+  return { text: '', cls: 'mk-badge--muted' }
 }
 
 /** 虚拟学习者域的生命周期文案（2026-12-01 术语收口）：

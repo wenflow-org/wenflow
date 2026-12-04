@@ -12,7 +12,10 @@ export function useCockpitAutopilot(
   busy: Ref<boolean>,
   isTerminal: ComputedRef<boolean>,
   isPaused: ComputedRef<boolean>,
-  runLifecycleState: ComputedRef<string>
+  runLifecycleState: ComputedRef<string>,
+  /** 会话是否已有关联学习路径（2026-12-05）：没有路径时自动驾驶不可能「跑完全部任务」，
+     同一屏再配「路径尚未生成」就是自相矛盾的两句话。 */
+  hasLearningPath?: ComputedRef<boolean>
 ) {
   /* ===== 全自动模式：以最终目标（Path 全部完成）为终点的无人值守运行 ===== */
   const autopilot = computed(() => asRecord(stageResults.value.autopilot) as {
@@ -51,7 +54,15 @@ export function useCockpitAutopilot(
      管理端不用 emoji（判例 AchIcon）。 */
   const autopilotResultText = computed(() => {
     const st = autopilot.value.status
-    if (st === 'completed') return '全部完成：所有任务已跑完'
+    /* 「全部完成」只在确实有路径时成立（2026-12-05 走查）：会话没有关联路径时，
+       同一屏右栏还写着「路径尚未生成」，两句话直接打架。此时改写为「目标澄清已结束」，
+       并说明下一步——不是隐藏状态，而是把状态说准确。 */
+    const pathMissing = hasLearningPath ? hasLearningPath.value === false : false
+    if (st === 'completed') {
+      return pathMissing
+        ? '目标澄清已结束：未生成学习路径，可回到目标页继续推进或手动生成'
+        : '全部完成：所有任务已跑完'
+    }
     if (st === 'failed') return `运行失败：${firstText(autopilot.value.lastError) || '未知原因'}`
     if (st === 'incomplete') return `未完成：${firstText(autopilot.value.lastError) || '无进展'}`
     if (st === 'stopped') return '已停止自动驾驶'

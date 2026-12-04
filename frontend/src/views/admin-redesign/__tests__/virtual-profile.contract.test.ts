@@ -188,8 +188,10 @@ describe('VirtualProfile · 页签设计', () => {
   it('故事行有运行时不重复渲染模板生命周期徽章', () => {
     const start = Source.indexOf('v-for="(s, i) in displayStories"')
     const block = Source.slice(start, Source.indexOf('vp-story__outline', start))
-    // 只在没有 latestRun 且模板状态有词时渲染（未知状态不再印「草稿」）
-    expect(block).toContain('v-if="!s.latestRun?.sessionId && storyStatusMeta(s).text"')
+    // 只在没有 latestRun 且模板状态有词时渲染（未知状态不再印「草稿」）。
+    // 判据是 latestRun 而不是 sessionId：旧数据终态运行可能没写会话指针，
+    // 只看 sessionId 会让同一行出现两个绿色「✓ 已完成」（2026-12-05 走查）。
+    expect(block).toContain('v-if="!s.latestRun && storyStatusMeta(s).text"')
     expect(block).toContain('storyStatusMeta(s)')
   })
 

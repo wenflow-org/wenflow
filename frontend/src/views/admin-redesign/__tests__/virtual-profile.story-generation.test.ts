@@ -209,13 +209,22 @@ describe('生成故事弹窗', () => {
 })
 
 describe('故事池列表', () => {
-  it('状态中文化：completed → 已完成、pending → 待运行', async () => {
+  it('未运行的故事不再挂生命周期同义词徽章（只有行尾一处「未运行」）', async () => {
     const w = await mountStories()
     const badges = w.findAll('.vp-story__meta .mk-badge').map((b) => b.text())
-    expect(badges).toContain('已完成')
-    expect(badges).toContain('待运行')
-    expect(badges.join(' ')).not.toContain('completed')
-    expect(badges.join(' ')).not.toContain('pending')
+    // 2026-12-05 走查：同一行曾同时出现绿色「✓ 已完成」与「未运行」。
+    // 运行态由行尾 RunStateBadge / 「未运行」唯一承载，模板生命周期不再复读。
+    expect(badges).toEqual([])
+    expect(w.text()).not.toContain('completed')
+    expect(w.text()).not.toContain('pending')
+    w.unmount()
+  })
+
+  it('故事生成失败仍单独出声（运行态说不出来的信息）', async () => {
+    h.stories = [{ storyId: 's9', storyTitle: '生成失败的故事', status: 'failed' }]
+    const w = await mountStories()
+    const badges = w.findAll('.vp-story__meta .mk-badge').map((b) => b.text())
+    expect(badges).toContain('生成失败')
     w.unmount()
   })
 

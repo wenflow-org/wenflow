@@ -222,7 +222,7 @@ describe('虚拟学习者：运行状态列只回答在不在跑', () => {
     w.unmount();
   });
 
-  it('行主操作随状态走：运行中→暂停、已暂停/停滞→继续、未运行→运行；终止不占行主位', async () => {
+  it('行主操作随状态走：运行中→暂停、已暂停/停滞→继续、未运行→发起实验；终止不占行主位', async () => {
     const w = mount(VirtualLearners);
     await flushPromises();
     await nextTick();
@@ -231,7 +231,7 @@ describe('虚拟学习者：运行状态列只回答在不在跑', () => {
     expect(actionOf('暂停的人').text()).toBe('继续');
     // 2026-10-26：停滞也给「继续」（此前只剩终止，想恢复被暂停的会话只能进画像页）
     expect(actionOf('停滞的人').text()).toBe('继续');
-    expect(actionOf('停过的人').text()).toBe('运行');
+    expect(actionOf('停过的人').text()).toBe('发起实验');
     // 图标也要能区分：「运行」是裸三角（新开一条），「继续」是带圈播放（接着跑）
     expect(actionOf('停过的人').find('svg').classes()).toContain('lucide-play');
     expect(actionOf('暂停的人').find('svg').classes()).toContain('lucide-circle-play');
@@ -258,13 +258,13 @@ describe('虚拟学习者：运行状态列只回答在不在跑', () => {
     w.unmount();
   });
 
-  it('没有故事时「运行」真禁用，不再改字冒充可点', async () => {
+  it('没有故事时「发起实验」真禁用，不再改字冒充可点', async () => {
     liveVirtuals.value = [baseRow({ id: 'p-nostory', name: '没故事的人', storyCount: 0, sessions: 0 })] as unknown as typeof liveVirtuals.value;
     const w = mount(VirtualLearners);
     await flushPromises();
     await nextTick();
     const btn = rowByName(w, '没故事的人').find('.mk-actions > .mk-link');
-    expect(btn.text()).toBe('运行');
+    expect(btn.text()).toBe('发起实验');
     expect(btn.attributes('disabled')).toBeDefined();
     expect(btn.attributes('title')).toContain('还没有故事');
     w.unmount();
