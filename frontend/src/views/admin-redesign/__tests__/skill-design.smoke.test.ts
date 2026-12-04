@@ -409,11 +409,12 @@ describe('SkillDetail 设计能力平铺：只读区块就地渲染', () => {
     const modal = document.body.querySelector('.sdp-config-modal') as HTMLElement;
     expect(modal, '配置弹层应已打开').toBeTruthy();
     /* 2026-11-06 用户「什么覆盖默认什么的，没意义」：弹层里每一格就是当前取值本身，
-       不写「按 Prompt 声明 / 用平台默认」这类来源说明——值已经在输入框里。 */
-    const tempInput = modal.querySelector('#sdp-panel-params input[aria-label="temperature"]') as HTMLInputElement;
+       不写「按 Prompt 声明 / 用平台默认」这类来源说明——值已经在输入框里。
+       2026-12-05 走查：中文主标 + 英文键名，aria-label 随之带中文。 */
+    const tempInput = modal.querySelector('#sdp-panel-params input[aria-label="温度 temperature"]') as HTMLInputElement;
     expect(tempInput.value).toBe('0.4');
     // Prompt 没声明 topP：输入框留空（placeholder 写「未设置」），不再有只读的来源列
-    const topPInput = modal.querySelector('#sdp-panel-params input[aria-label="topP"]') as HTMLInputElement;
+    const topPInput = modal.querySelector('#sdp-panel-params input[aria-label="核采样 topP"]') as HTMLInputElement;
     expect(topPInput.value).toBe('');
     expect(topPInput.placeholder).toBe('未设置');
     const timeoutInput = modal.querySelector('#sdp-panel-request input[aria-label="请求超时毫秒数"]') as HTMLInputElement;

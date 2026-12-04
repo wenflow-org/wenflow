@@ -118,12 +118,14 @@
             <div class="mk-card__head">
               <h3 class="mk-card__title">最近调用</h3>
               <div class="mk-card__head-right">
-                <!-- #150：有数据时也带窗口口径——列表是日志采样窗口内的最近 5 条（store.recentSpansOf
-                     默认 limit=5），裸「N 条」会被读成全量（同屏指标卡可能显示 27852 次调用） -->
-                <span
-                  class="mk-card__meta"
-                  title="只展示最新 5 条调用，用于看最近链路。窗口内失败统计见「失败」指标，最近 5 条全绿不代表窗口内没有失败"
-                >{{ recent.length ? `最近 ${recent.length} 条（近 7 天采样）` : '近 7 天记录' }}</span>
+                <!-- 口径说明前置（2026-12-05 走查）：读者看到顶栏「失败 46/67」而下面 11 条全绿，
+                     第一反应是「列表把失败过滤了」。事实是列表按时间倒序取最新若干条（含网关行配对），
+                     恰巧最近几次都成功；窗口内的失败在顶栏「失败」读数里。这句必须常驻，
+                     不能只放 title——它解释的正是同屏两个读数的关系。 -->
+                <span class="mk-card__meta skd-recent-note">
+                  {{ recent.length ? `最近 ${recent.length} 条` : '近 7 天记录' }}
+                  <em>按时间倒序采样，不是窗口内全量——失败总数看「失败」这一格读数</em>
+                </span>
                 <!-- 排查最常用的一跳（2026-11-11 第二轮）：列表只到单条 Trace，看「全部调用 / 为什么失败」
                      需要按该 Skill 过滤的执行日志。复用 ExecLogs 的 URL 契约（?agent=&range=，AdminConsole
                      由 intent 落 URL），不改后端；单条「看 Trace」仍保留在行上。 -->
@@ -137,11 +139,11 @@
             </div>
             <div class="skd-pad skd-rows">
               <!-- 列头：无表头的 8 列在宽屏上读不出「用户端 / 会话 / —」各是什么 -->
-              <div v-if="recent.length" class="skd-call skd-call--head" aria-hidden="true">
+              <div v-if="recent.length" class="skd-call skd-call--head" :class="{ 'skd-call--nosession': !recentHasSession }" aria-hidden="true">
                 <span></span>
                 <span class="skd-call__title">调用结果</span>
                 <span class="skd-call__src">来源</span>
-                <span class="skd-call__session">会话</span>
+                <span v-if="recentHasSession" class="skd-call__session">会话</span>
                 <span class="skd-call__model">模型</span>
                 <span class="skd-call__tokens">Token</span>
                 <span class="skd-call__time">时间</span>
@@ -152,6 +154,7 @@
                 v-for="s in recent"
                 :key="s.id"
                 class="skd-call"
+                :class="{ 'skd-call--nosession': !recentHasSession }"
                 role="button"
                 tabindex="0"
                 :title="recentRowTitle(s)"
@@ -165,7 +168,7 @@
                      原先四项塞在标题下方、右侧时间与耗时贴边，2000px 宽屏中间留出大片空白；
                      现在同一条紧凑表格行，扫读时各列对得齐。 -->
                 <span class="skd-call__src" :title="`触发入口：${s.sourceEntry || '未记录'}`">{{ sourceEntryLabel(s.sourceEntry) || '—' }}</span>
-                <span class="skd-call__session mono" :title="s.sessionId || '未记录关联会话'">{{ s.sessionId ? `会话 ${shortId(s.sessionId)}` : '—' }}</span>
+                <span v-if="recentHasSession" class="skd-call__session mono" :title="s.sessionId || '未记录关联会话'">{{ s.sessionId ? `会话 ${shortId(s.sessionId)}` : '—' }}</span>
                 <span class="skd-call__model mono" :title="s.model || '未记录模型'">{{ s.model || '—' }}</span>
                 <span class="skd-call__tokens mono" :title="`Prompt ${s.promptTokens ?? '—'} / Completion ${s.completionTokens ?? '—'}`">{{ tokenText(s) }}</span>
                 <!-- 发生时间（2026-10-24 用户「最近调用可以加上调用时间」）：同日只给时:分，
@@ -1156,6 +1159,11 @@ const recent = computed(() => {
   const server = recentServer.value ?? []
   return server.length ? server : local
 })
+/** 会话列是否有值（2026-12-05 走查）：整列全空就隐藏这一列，别空占版面。
+    实测同一 Skill 会混着两类行：经 skill executor 进来的带会话，平台/仿真直连网关的
+    （context.sessionId 为空）没有——所以按「本批里有没有任何一条带会话」决定显示，
+    而不是按 Skill 一刀切。 */
+const recentHasSession = computed(() => recent.value.some((s) => !!s.sessionId))
 const statusDotLabel = (s: string) => (s === 'ok' ? '成功' : s === 'err' ? '失败' : '超时')
 /** 来源入口人话（platform / system-canary / simulation / admin / user） */
 function sourceEntryLabel(source?: string): string {
@@ -1171,10 +1179,12 @@ function shortId(id?: string): string {
   if (!v) return ''
   return v.length <= 10 ? v : `${v.slice(0, 8)}…`
 }
-/** 最近调用 token 列：两端都缺时给「—」，不把未知写成 0 */
+/** 最近调用 token 列：两端都缺时给「—」，不把未知写成 0。
+    千分位（2026-12-05 走查）：`↑16773 ↓1630` 四位数连读要数位，改 `↑16,773`。 */
 function tokenText(s: TraceSpan): string {
   if (s.promptTokens == null && s.completionTokens == null) return '—'
-  return `↑${s.promptTokens ?? 0} ↓${s.completionTokens ?? 0}`
+  const fmt = (n: number) => n.toLocaleString('en-US')
+  return `↑${fmt(s.promptTokens ?? 0)} ↓${fmt(s.completionTokens ?? 0)}`
 }
 
 /* ===== 最近调用执行详情抽屉（行点击留在本页看内容；完整 Trace 仍可跳执行日志） ===== */
@@ -1398,11 +1408,21 @@ useEscape(
 .skd-field > span em { font-style: normal; font-weight: 400; color: var(--mk-faint); margin-left: 5px; }
 
 /* ===== 运行时：最近调用行（2026-12-02 改成紧凑表格行：状态点 + 标题 + 来源 + 会话 + 模型 + token + 时间 + 耗时） ===== */
+/* 卡头口径说明（2026-12-05 走查）：同屏顶栏「失败 46/67」与列表全绿看起来打架，
+   这句就地解释两者的关系——列表是按时间倒序的采样，不是窗口内全量。 */
+.skd-recent-note { display: inline-flex; flex-direction: column; gap: 1px; line-height: 1.45; }
+.skd-recent-note em { font-style: normal; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .skd-call {
   display: grid;
+  /* 列宽（2026-12-05 走查）：原先第 2 列「调用结果」吃到 1.2fr（最宽），而右侧
+     「时间 / 耗时 / 操作」用 auto 56px auto——auto 被内容压到极窄，表头两个词几乎粘在一起，
+     而结果列右侧裂出一条占表宽近三分之一的空带。
+     现在：结果列只留 1fr（它本身还会 ellipsis），时间/耗时/操作给足固定宽，
+     会话/模型/Token 也各按内容定宽，扫读时每一列都站得住。
+     会话列整列无值时会隐藏（recentHasSession），此时少一列，用 --nosession 收回那一段宽。 */
   grid-template-columns:
-    8px minmax(0, 1.2fr) minmax(72px, 0.35fr) minmax(110px, 0.45fr)
-    minmax(110px, 0.7fr) minmax(80px, 0.35fr) auto 56px auto;
+    8px minmax(0, 1fr) minmax(64px, 0.3fr) minmax(96px, 0.4fr)
+    minmax(104px, 0.5fr) minmax(112px, 0.4fr) 62px 56px 72px;
   gap: 10px 14px;
   align-items: center;
   padding: 8px 4px;
@@ -1414,6 +1434,12 @@ useEscape(
   text-align: left;
   cursor: pointer;
   transition: background 0.12s ease;
+}
+/* 会话列隐藏档（整批都没有 sessionId 时）：少一列，把会话那段宽让给结果列 */
+.skd-call--nosession {
+  grid-template-columns:
+    8px minmax(0, 1fr) minmax(64px, 0.3fr)
+    minmax(104px, 0.5fr) minmax(112px, 0.4fr) 62px 56px 72px;
 }
 .skd-call:last-child { border-bottom: 0; }
 .skd-call:hover { background: var(--mk-surface-2); }

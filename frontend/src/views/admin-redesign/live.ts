@@ -258,7 +258,10 @@ export function mapLogsToSpans(items: RawLog[], opts: { preserveOrder?: boolean 
       /** 来源入口（platform / system-canary / simulation / admin / user）；连通性测试 = system-canary */
       sourceEntry: log.sourceEntry || undefined,
       gatewayDurMs: gatewayLog ? Number(gatewayLog.durationMs || 0) : undefined,
-      sessionId: log.sessionId || undefined,
+      /* 会话 ID 与模型 / token 同一取舍（2026-12-05 走查「会话列整排 —」）：
+         会话可能写在 skill 行的 metadata，也可能只在网关行——配对成功后要回退读网关行，
+         否则同一个 trace 里明明有会话，列表上却是「—」。 */
+      sessionId: log.sessionId || gatewayLog?.sessionId || undefined,
       promptTokens: log.promptTokens != null ? Number(log.promptTokens) : (gatewayLog?.promptTokens != null ? Number(gatewayLog.promptTokens) : null),
       completionTokens: log.completionTokens != null ? Number(log.completionTokens) : (gatewayLog?.completionTokens != null ? Number(gatewayLog.completionTokens) : null)
     }

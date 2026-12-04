@@ -70,7 +70,10 @@ describe('MkModelPicker', () => {
   it('打开后按供应商分组，平台默认行置顶，选中它清空值', async () => {
     const w = mountPicker({ modelValue: 'agnes-3.0-flash', allowInherit: true })
     await openPicker(w)
-    expect(w.findAll('.mk-mp__group').map((g) => g.text())).toEqual(['平台', 'Acme 网关'])
+    // 分组头 = 组名 + 右侧量纲注脚「USD / 1M tokens」（2026-12-05 补单价单位），
+    // 这里只断言组名本体，量纲单独锁在下一行
+    expect(w.findAll('.mk-mp__group > span').map((g) => g.text())).toEqual(['平台', 'Acme 网关'])
+    expect(w.findAll('.mk-mp__group-unit').map((u) => u.text())).toEqual(['USD / 1M tokens', 'USD / 1M tokens'])
     const labels = w.findAll('.mk-mp__opt').map((o) => o.find('.mk-mp__id').text())
     expect(labels).toEqual(['用平台默认模型', 'deepseek-v4.1-flash', 'agnes-3.0-flash', 'acme-vision'])
 

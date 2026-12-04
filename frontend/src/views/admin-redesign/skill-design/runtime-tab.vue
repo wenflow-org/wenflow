@@ -130,51 +130,47 @@ ${orderTitle}`">{{ baseModel }}</span>
                     block
                     :disabled="rtForm.thinkingMode === 'disabled'"
                   />
+                  <!-- 2026-12-05 走查：关闭思考时下拉已 disabled，但只看得到「使用默认档」，
+                       运营会以为强度仍然生效。给一句就地说明。 -->
+                  <em v-if="rtForm.thinkingMode === 'disabled'" class="sdp-field__off">思考关闭时不生效</em>
                 </label>
               </div>
               <!-- 能力冲突提示（2026-10-24）：模型支不支持思考/强度由注册表声明，网关按能力裁剪；
                    裁剪是静默的，所以必须在配置处说明「写了也不会发」。模型不在目录时不猜、不提示。 -->
               <p v-if="thinkingNotice" class="sdp-cap-note" role="status">{{ thinkingNotice }}</p>
 
-              <!-- 2026-11-09 设计语言收敛（弹窗表单）：这四个数字原先走 .sdp-param 的
+              <!-- 2026-11-09 设计语言收敛（弹窗表单）：这几个数字原先走 .sdp-param 的
                    「左标签 + 右输入框」横排，而同弹窗上面两项（思考模式 / 强度）和下面
                    请求与容错都是顶标签网格——同一个弹窗里两种表单语法。
-                   统一成 .sdp-field 顶标签、两列网格，与「模型设置」弹窗同一套骨架。 -->
+                   统一成 .sdp-field 顶标签、两列网格，与「模型设置」弹窗同一套骨架。
+                   2026-12-05 走查：中英文主次拉齐——中文主标 + 浅灰等宽英文键名，
+                   此前只有英文键名，中文读者读不出这几项是什么。 -->
               <div class="sdp-form__grid">
                 <label class="sdp-field">
-                  <span>temperature <em class="sdp-field__range">0–2</em></span>
+                  <span>温度 <em class="sdp-field__key">temperature</em> <em class="sdp-field__range">0–2</em></span>
                   <input
                     v-model.number="temperatureInput"
                     type="number" min="0" max="2" step="0.1"
                     class="mk-input mono"
-                    placeholder="未设置" aria-label="temperature"
+                    placeholder="未设置" aria-label="温度 temperature"
                   />
                 </label>
                 <label class="sdp-field">
-                  <span>topP <em class="sdp-field__range">0–1</em></span>
+                  <span>核采样 <em class="sdp-field__key">topP</em> <em class="sdp-field__range">0–1</em></span>
                   <input
                     v-model.number="topPInput"
                     type="number" min="0.01" max="1" step="0.05"
                     class="mk-input mono"
-                    placeholder="未设置" aria-label="topP"
+                    placeholder="未设置" aria-label="核采样 topP"
                   />
                 </label>
                 <label class="sdp-field">
-                  <span>maxTokens <em class="sdp-field__range">256–131072</em></span>
+                  <span>最大输出 <em class="sdp-field__key">maxTokens</em> <em class="sdp-field__range">256–131072</em></span>
                   <input
                     v-model.number="maxTokensInput"
                     type="number" min="256" max="131072" step="1000"
                     class="mk-input mono"
-                    placeholder="未设置" aria-label="maxTokens"
-                  />
-                </label>
-                <label class="sdp-field">
-                  <span>maxAttempts <em class="sdp-field__range">1–5</em></span>
-                  <input
-                    v-model.number="maxAttemptsInput"
-                    type="number" min="1" max="5" step="1"
-                    class="mk-input mono"
-                    placeholder="未设置" aria-label="maxAttempts"
+                    placeholder="未设置" aria-label="最大输出 maxTokens"
                   />
                 </label>
               </div>
@@ -183,6 +179,10 @@ ${orderTitle}`">{{ baseModel }}</span>
             <section id="sdp-panel-request" class="sdp-panel">
               <header class="sdp-panel__head">
                 <h4>请求与容错</h4>
+                <!-- 2026-12-05 走查：两个重试不是同一件事，原先一个在「生成参数」（maxAttempts）、
+                     一个在这里，读者只会以为重复了。两处都是「重试次数」，都归本段：
+                     ① 结构化输出校验重试 = 模型答了但不合字段契约，换个采样再试；
+                     ② 逻辑重试 = 网络 / 调用层失败（超时、5xx、限流）重发同一次请求。 -->
               </header>
               <div class="sdp-form__grid">
                 <label class="sdp-field">
@@ -203,13 +203,24 @@ ${orderTitle}`">{{ baseModel }}</span>
                     class="mk-input mono"
                     :aria-label="`逻辑重试次数，平台默认 ${platformLogicalRetries} 次`"
                   />
+                  <em class="sdp-field__off">网络 / 调用失败时重发同一次请求</em>
+                </label>
+                <label class="sdp-field">
+                  <span>输出校验重试 <em class="sdp-field__key">maxAttempts</em> <em class="sdp-field__range">1–5</em></span>
+                  <input
+                    v-model.number="maxAttemptsInput"
+                    type="number" min="1" max="5" step="1"
+                    class="mk-input mono"
+                    placeholder="未设置" aria-label="结构化输出校验重试 maxAttempts"
+                  />
+                  <em class="sdp-field__off">输出不合字段契约时重新生成</em>
                 </label>
               </div>
             </section>
                 </div>
               </div>
               <div class="mk-modal__foot sdp-config-modal__foot">
-                <button type="button" class="mk-btn mk-btn--danger-ghost" :disabled="rtSaving" @click="resetRuntime">恢复默认</button>
+                <button type="button" class="mk-btn" :disabled="rtSaving" @click="resetRuntime">恢复默认</button>
                 <span class="sdp-config-modal__spacer"></span>
                 <button type="button" class="mk-btn" @click="closeConfig">取消</button>
                 <button type="button" class="mk-btn mk-btn--primary" :disabled="rtSaving" @click="saveRuntime()">
@@ -407,8 +418,12 @@ const capTags = computed(() => {
   const cap = effectiveModelCap.value
   return [
     /* 2026-11-11（困惑测试 #69）：模型能力标签「思考」与下方事实格的「思考模式」同词不同义，
-       能力侧写成「支持思考」，配置侧写成「思考模式」。 */
-    cap?.thinking ? '支持思考' : '',
+       能力侧写成「支持思考」，配置侧写成「思考模式」。
+       2026-12-05 走查：能力侧还要说清「强度可调」——模型下拉里那条「强度」标签就是同一件事，
+       两处口径不一读者会以为是两个能力。合并为「思考（可调强度）」。 */
+    cap?.thinking
+      ? ((cap.efforts?.length ?? 0) > 0 ? '思考（可调强度）' : '支持思考')
+      : '',
     opt?.vision ? '视觉' : ''
   ].filter(Boolean)
 })
@@ -793,6 +808,22 @@ watch(() => props.skillId, () => {
 /* 数值字段的取值范围：跟标签同一行、同一档灰字（原 .sdp-param__range 的语义，
    随顶标签网格收进字段自己的标签里）。留空即取 Prompt 声明 / 平台默认值。 */
 .sdp-field__range { font-style: normal; font-weight: 400; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+/* 中文主标后的浅灰英文键名（等宽）：读者按中文读、排障按键名搜（2026-12-05 走查）。
+   比取值范围轻一档——它只是「这项在代码里叫什么」，不是约束。 */
+.sdp-field__key {
+  font-style: normal;
+  font-weight: 400;
+  font-size: var(--mk-fs-micro);
+  font-family: var(--mk-mono, ui-monospace, monospace);
+  color: var(--mk-faint);
+}
+/* 就地说明（如「思考关闭时不生效」「网络失败时重发」）：解释该项何时起作用，不进 title */
+.sdp-field__off {
+  font-style: normal;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+  line-height: 1.45;
+}
 @media (max-width: 860px) {
   .sdp-form__grid { grid-template-columns: 1fr; }
 }

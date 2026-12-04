@@ -158,11 +158,16 @@ describe('Skill 运行时 · 模型选择', () => {
     // 同一项两个出口）；段头只留段名。
     expect(w.find('#sdp-panel-params .sdp-panel__state').exists()).toBe(false)
     /* 2026-11-06 用户「什么覆盖默认什么的，没意义」：四行不再是「来源 + 只读取值」，
-       每行就是一个可填的数字输入框（留空＝取 Prompt 声明 / 平台默认）。 */
-    expect(w.find('#sdp-panel-params input[aria-label="temperature"]').exists()).toBe(true)
-    expect(w.find('#sdp-panel-params input[aria-label="topP"]').exists()).toBe(true)
-    expect(w.find('#sdp-panel-params input[aria-label="maxTokens"]').exists()).toBe(true)
-    expect(w.find('#sdp-panel-params input[aria-label="maxAttempts"]').exists()).toBe(true)
+       每行就是一个可填的数字输入框（留空＝取 Prompt 声明 / 平台默认）。
+       2026-12-05 走查：中文主标 + 英文键名，aria-label 随之带中文（读者按中文读、
+       排障按键名搜）。maxAttempts 也从「生成参数」移进「请求与容错」——
+       它与「逻辑重试」是两个重试层，两处都是次数，归一段才不会读成重复项。 */
+    expect(w.find('#sdp-panel-params input[aria-label="温度 temperature"]').exists()).toBe(true)
+    expect(w.find('#sdp-panel-params input[aria-label="核采样 topP"]').exists()).toBe(true)
+    expect(w.find('#sdp-panel-params input[aria-label="最大输出 maxTokens"]').exists()).toBe(true)
+    // maxAttempts 不在生成参数里了
+    expect(w.find('#sdp-panel-params input[aria-label="结构化输出校验重试 maxAttempts"]').exists()).toBe(false)
+    expect(w.find('#sdp-panel-request input[aria-label="结构化输出校验重试 maxAttempts"]').exists()).toBe(true)
     expect(w.find('#sdp-panel-request input[aria-label="请求超时毫秒数"]').exists()).toBe(true)
     expect(w.find('#sdp-panel-request .sdp-panel__state').exists()).toBe(false)
     w.unmount()

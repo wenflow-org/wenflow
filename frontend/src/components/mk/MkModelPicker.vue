@@ -41,7 +41,12 @@
       />
       <div ref="listEl" class="mk-mp__list" role="listbox" aria-label="可选模型">
         <template v-for="row in rows" :key="row.key">
-          <div v-if="row.kind === 'group'" class="mk-mp__group">{{ row.label }}</div>
+          <div v-if="row.kind === 'group'" class="mk-mp__group">
+            <span>{{ row.label }}</span>
+            <!-- 单价单位（2026-12-05 走查）：行尾只有「入 0.3 / 出 1.2」没有单位，
+                 读者不知道是每千 token 还是每百万 token。挂分组头右侧一次，不逐行复读。 -->
+            <em class="mk-mp__group-unit">USD / 1M tokens</em>
+          </div>
           <button
             v-else
             type="button"
@@ -62,15 +67,17 @@
             </span>
             <span class="mk-mp__meta">
               <span class="mk-mp__tags">
-                <span v-if="row.opt.thinking" class="mk-badge mk-badge--muted" title="支持思考模式">思考</span>
+                <!-- 2026-12-05 走查：「思考」与「强度」原先是两枚标签，同一件事被拆成两个能力，
+                     与页面上「支持思考 · 视觉」的口径也对不上。合并成一枚，挡位进 title。 -->
                 <span
-                  v-if="row.opt.efforts?.length"
+                  v-if="row.opt.thinking"
                   class="mk-badge mk-badge--muted"
-                  :title="`支持推理强度：${row.opt.efforts.join(' / ')}`"
-                >强度</span>
+                  :title="row.opt.efforts?.length ? `支持思考模式，可调强度：${row.opt.efforts.join(' / ')}` : '支持思考模式'"
+                >{{ row.opt.efforts?.length ? '思考（可调强度）' : '思考' }}</span>
+                <span v-else-if="row.opt.efforts?.length" class="mk-badge mk-badge--muted" :title="`支持推理强度：${row.opt.efforts.join(' / ')}`">强度</span>
                 <span v-if="row.opt.vision" class="mk-badge mk-badge--muted" title="支持图片输入">视觉</span>
               </span>
-              <span v-if="priceText(row.opt)" class="mk-mp__price mono">{{ priceText(row.opt) }}</span>
+              <span v-if="priceText(row.opt)" class="mk-mp__price mono" title="单价单位：USD / 1M tokens">{{ priceText(row.opt) }}</span>
             </span>
           </button>
         </template>
@@ -354,8 +361,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .mk-mp { position: relative; min-width: 0; }
-.mk-mp__control {
-  display: flex;
+.mk-mp__control {  display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
@@ -371,7 +377,10 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 .mk-mp__control:hover { background: var(--mk-surface-2); }.mk-mp__control:focus-visible { border-color: var(--mk-blue); box-shadow: var(--mk-focus-ring); outline: none; }
-.mk-mp--open .mk-mp__control { border-color: var(--mk-blue); box-shadow: var(--mk-focus-ring); }
+/* 展开态（2026-12-05 走查）：原先这里也挂整圈焦点环，而弹层里的搜索框本来就有自己的焦点环，
+   两圈饱和蓝同时亮起像「挂了两个 focus」。展开时外层只留 1px 细边表示「它正开着」，
+   焦点环交给真正的输入焦点（内层搜索框）。 */
+.mk-mp--open .mk-mp__control { border-color: var(--mk-blue); box-shadow: none; }
 .mk-mp__control:disabled { opacity: 0.55; cursor: not-allowed; }
 /* 紧凑档：与 32px 的 .mk-input / .mk-select 并排（批量套用行、设置表单） */
 .mk-mp--compact .mk-mp__control { min-height: 32px; padding: 6px 32px 6px 9px; font-size: var(--mk-fs-micro); }
@@ -425,6 +434,19 @@ onBeforeUnmount(() => {
   font-size: var(--mk-fs-micro);
   font-weight: 700;
   letter-spacing: 0.04em;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+/* 单价单位：比分组名再轻一档、不加大写间距——它是量纲注脚，不是第二个分组名 */
+.mk-mp__group-unit {
+  font-style: normal;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--mk-faint);
+  opacity: 0.75;
+  font-family: var(--mk-mono, ui-monospace, monospace);
 }
 .mk-mp__opt {
   display: grid;
