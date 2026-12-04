@@ -4,7 +4,9 @@
       v-if="isPositionLine"
       type="button"
       class="teaching-figure__canvas"
-      aria-label="放大查看位置线图"
+      :class="{ 'teaching-figure__canvas--static': noZoom }"
+      :aria-label="noZoom ? undefined : '放大查看位置线图'"
+      :disabled="noZoom"
       @click="zoomed = true"
     >
       <svg :viewBox="`0 0 ${W} ${height}`" :width="W" :height="height" role="img" :aria-label="ariaLabel" :style="tfVars">
@@ -73,13 +75,17 @@
       v-else-if="specRendered"
       type="button"
       class="teaching-figure__canvas"
-      aria-label="放大查看教学图"
+      :class="{ 'teaching-figure__canvas--static': noZoom }"
+      :aria-label="noZoom ? undefined : '放大查看教学图'"
+      :disabled="noZoom"
       @click="zoomed = true"
       v-html="specRendered.svg"
     />
     <figcaption v-if="caption">{{ caption }}</figcaption>
-    <span class="teaching-figure__hint" aria-hidden="true">点击放大</span>
-    <!-- 放大层：窄卡里位置线按比例缩小后标签会挤，点开满屏按 1:1 看 -->
+    <span v-if="!noZoom" class="teaching-figure__hint" aria-hidden="true">点击放大</span>
+    <!-- 放大层：窄卡里位置线按比例缩小后标签会挤，点开满屏按 1:1 看。
+         全站只有这一层是「板书/教图的放大镜」——宿主页不得再包一层自己的弹窗，
+         否则会出现「弹窗里还写着点击放大」的套娃（2026-12-05 课堂走查）。 -->
     <Teleport to="body">
       <div v-if="zoomed" class="figure-zoom" :class="{ 'figure-zoom--dark': isDark }" role="dialog" aria-modal="true" aria-label="教学图放大" @click="zoomed = false">
         <div v-if="!isPositionLine && zoomRendered" class="figure-zoom__canvas" @click.stop v-html="zoomRendered.svg" />
@@ -153,7 +159,22 @@ import { useIsDark } from '@/composables/useIsDark';
 import { renderSpecFigure } from './teaching-figure/render';
 import { materialForPalette, resolveTheme } from './teaching-figure/style';
 
-const props = defineProps<{ figure: TeachingFigure; focusSegment?: number | null }>();
+/**
+ * 放大层宽度：宿主开灯箱时（`zoomWidth`）按它出图，让「卡内竖排」的对照表在放大后
+ * 回到完整横表；不传则沿用卡内渲染。
+ *
+ * `noZoom`：宿主自己已经开了一层灯箱（板书放大层），这一份就只负责显示——
+ * 不再可点、不再挂「点击放大」，否则弹窗里还写着「点击放大」会叠出第二层（2026-12-05 课堂走查）。
+ */
+const props = withDefaults(
+  defineProps<{
+    figure: TeachingFigure;
+    focusSegment?: number | null;
+    zoomWidth?: number;
+    noZoom?: boolean;
+  }>(),
+  { focusSegment: null, zoomWidth: 0, noZoom: false },
+);
 const isDark = useIsDark();
 
 /**
@@ -195,10 +216,17 @@ const specRendered = computed(() => {
 /**
  * 放大层里的对照表（课堂阶段协议的整课板书）：窄卡里它是「每行一张卡」的竖排，点开放大后应当回到
  * 完整的横表——放大层本来就能滚动，这里按自然宽出图，不沿用卡内的窄版布局。其它图型沿用卡内渲染。
+ *
+ * 2026-12-05：灯箱由宿主提供时，`zoomWidth` 是灯箱可用宽——转由渲染器按它排版。
+ * 不传时仍是「自然宽出图」，与旧行为一致。
  */
 const zoomRendered = computed(() => {
   if (isPositionLine.value || props.figure?.kind !== 'matrix') return specRendered.value;
-  return renderSpecFigure('matrix', renderSpec.value, { palette: props.figure?.palette as never, dark: isDark.value });
+  return renderSpecFigure('matrix', renderSpec.value, {
+    palette: props.figure?.palette as never,
+    dark: isDark.value,
+    targetWidth: props.zoomWidth || undefined,
+  });
 });
 
 /**
@@ -418,6 +446,9 @@ const ariaLabel = computed(() => {
   text-align: left;
   cursor: zoom-in;
 }
+/* 宿主已开灯箱（noZoom）：这份只是显示，不再暗示可点——光标与聚焦态都收回 */
+.teaching-figure__canvas--static { cursor: default; }
+.teaching-figure__canvas--static:disabled { opacity: 1; }
 /* 暗色课堂（2026-12-03）：白板不再压亮度，直接换深灰面板 + 1px 细灰框；
    SVG 的墨色/描边/底色由渲染器按 dark 主题生成（见 teaching-figure/style.ts）。 */
 .teaching-figure--dark { background: #161b22; border-color: #30363d; }
