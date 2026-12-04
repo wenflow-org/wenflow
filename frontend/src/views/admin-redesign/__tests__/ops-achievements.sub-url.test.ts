@@ -106,6 +106,23 @@ describe('OpsAchievements 子页签 URL', () => {
     expect(w.find('.mk-menu__pop').text()).toContain('手动发放');
   });
 
+  it('成就定义按「类别 + 门槛数值」升序排列，无门槛规则排本类末尾', async () => {
+    h.getDefinitions.mockResolvedValue({
+      data: { data: [
+        { id: 'm10', name: '渐入佳境', type: 'milestone', requirement: { type: 'task_count', value: 10 }, xpReward: 50, unlockCount: 0 },
+        { id: 's7', name: '七日坚持', type: 'streak', requirement: { type: 'streak_days', value: 7 }, xpReward: 100, unlockCount: 0 },
+        { id: 'k5', name: '知识大成', type: 'mastery', requirement: { type: 'mastered_concepts', value: 5 }, xpReward: 300, unlockCount: 1 },
+        { id: 'm1', name: '初学者', type: 'milestone', requirement: { type: 'task_count', value: 1 }, xpReward: 10, unlockCount: 3 },
+        { id: 'kc', name: '速成高手', type: 'mastery', requirement: { type: 'custom', value: 'speed' }, xpReward: 150, unlockCount: 0 },
+        { id: 's3', name: '持之以恒', type: 'streak', requirement: { type: 'streak_days', value: 3 }, xpReward: 30, unlockCount: 0 },
+        { id: 'k3', name: '知识小成', type: 'mastery', requirement: { type: 'mastered_concepts', value: 3 }, xpReward: 100, unlockCount: 1 }
+      ] }
+    });
+    const { w } = await mountAt({ tab: 'achievements' });
+    const names = w.findAll('.oa-defs-table tbody tr').map((tr) => tr.find('strong').text());
+    expect(names).toEqual(['初学者', '渐入佳境', '持之以恒', '七日坚持', '知识小成', '知识大成', '速成高手']);
+  });
+
   it('解锁记录用统一学习者组件；撤销收进 ⋯ 菜单并标红', async () => {
     h.getRecords.mockResolvedValue({
       data: { data: { records: [{
@@ -119,6 +136,10 @@ describe('OpsAchievements 子页签 URL', () => {
     expect(row.find('.mk-learner-cell').exists()).toBe(true);
     expect(row.find('.mk-learner-cell').text()).not.toContain('zhangsan@example.com');
     expect(row.find('.mk-badge').classes()).toContain('mk-badge--muted');
+    // 记录页图标与定义页同口径：单色线性，不再挂旧版四色实心块
+    expect(row.find('.ach-icon--mono').exists()).toBe(true);
+    // 副标题数字口径与定义页对齐：中文序数 → 阿拉伯数字
+    expect(row.find('.mk-cell-sub').text()).toBe('完成 1 个任务');
     expect(row.text()).not.toContain('撤销');
     await row.find('.mk-menu__btn').trigger('click');
     await nextTick();

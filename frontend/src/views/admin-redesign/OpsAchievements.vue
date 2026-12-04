@@ -164,9 +164,9 @@
                 <div class="mk-cell-main">
                   <strong><span class="ac-icon">
                     <img v-if="r.iconUrl" :src="r.iconUrl" alt="" class="ac-icon-img" />
-                    <AchIcon v-else :type="r.type" />
+                    <AchIcon v-else :type="r.type" mono />
                   </span> {{ r.title }}</strong>
-                  <span class="mk-cell-sub" :title="r.description || ''">{{ r.description || '' }}</span>
+                  <span class="mk-cell-sub" :title="formatRecordDescription(r.description)">{{ formatRecordDescription(r.description) }}</span>
                 </div>
               </td>
               <td>
@@ -371,7 +371,14 @@ const defTypeOptions = computed(() => {
     ...ordered.map((t) => ({ value: t, label: typeText(t) })),
   ]
 })
-/** 默认按类别归组排序；同组内已解锁人数少的在前（更值得排查），再按名称稳定排序。 */
+/** 默认按「类别 + 门槛数值升序」排列（2026-12-05 验收）：
+    里程碑 1→10→50→100、连续 3→7→30 天、掌握 3→5→10 个；无门槛的 custom 规则排在本类末尾。
+    同门槛再按名称稳定排序，避免后端返回顺序变化导致整表跳动。 */
+const reqThreshold = (r: AchievementDef['requirement']) => {
+  if (r.type === 'custom') return Number.POSITIVE_INFINITY
+  const n = Number(r.value)
+  return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY
+}
 const filteredDefs = computed(() => {
   const rows = defType.value === 'all' ? defs.value : defs.value.filter((d) => d.type === defType.value)
   const rank = (t: string) => {
@@ -380,10 +387,20 @@ const filteredDefs = computed(() => {
   }
   return [...rows].sort((a, b) =>
     rank(a.type) - rank(b.type)
-    || (a.unlockCount || 0) - (b.unlockCount || 0)
+    || reqThreshold(a.requirement) - reqThreshold(b.requirement)
     || a.name.localeCompare(b.name, 'zh')
   )
 })
+/** 记录副标题与定义页统一数字口径：去掉「第一个 / 第一条」中文序数。 */
+function formatRecordDescription(text: string | null | undefined) {
+  const src = (text || '').trim()
+  if (!src) return ''
+  return src
+    .replace(/完成第一个任务/g, '完成 1 个任务')
+    .replace(/完成第一条学习路径/g, '完成 1 条路径')
+    .replace(/完成第一条路径/g, '完成 1 条路径')
+    .replace(/^连续 (\d+) 天学习$/, '连续学习 $1 天')
+}
 const reqText = (r: AchievementDef['requirement']) => {
   const t = r.type
   if (t === 'task_count') return `完成 ${r.value} 个任务`
@@ -682,37 +699,34 @@ onMounted(() => {
 }
 
 /* 工具栏：子视图分段 + 真实读数 + 右侧筛选/搜索 */
-.oa-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0 2px; }
+.oa-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0 2px; min-width: 0; }
 .oa-toolbar__meta { font-size: var(--mk-fs-micro); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
-.oa-toolbar__right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.oa-toolbar__right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .oa-toolbar__right :deep(.mk-filter__input) { min-width: 240px; max-width: 100%; }
 
 /* 成就定义：单行配置表（2026-12-04 撤卡片墙） */
-.oa-defs { padding: 0; }
-.oa-defs__scroll { overflow-x: auto; }
-.oa-defs-table { min-width: 760px; --mk-list-row-h: 46px; }
-.oa-defs-table .ach-c-def-name { width: 210px; }
-.oa-defs-table .ach-c-def-type { width: 100px; }
-.oa-defs-table .ach-c-def-xp { width: 90px; }
-.oa-defs-table .ach-c-def-unlocked { width: 100px; }
-.oa-defs-table .ach-c-def-cond { min-width: 240px; }
-/* 2K/4K：固定列宽会把「条件」撑成整张表 70%+ 的空白带（2560 实测 1623px、3840 实测 2859px）。
-   宽屏档改为按内容角色分权重，把余量摊给成就/条件两列，避免单列吃掉全部横向空间。
-   1080P 及以下保持上方的紧凑固定列宽。 */
-@media (min-width: 2000px) {
-  .oa-defs-table .ach-c-def-name { width: 30%; }
-  .oa-defs-table .ach-c-def-type { width: 8%; }
-  .oa-defs-table .ach-c-def-cond { width: 41%; min-width: 0; }
-  .oa-defs-table .ach-c-def-xp { width: 8%; }
-  .oa-defs-table .ach-c-def-unlocked { width: 8%; }
-  .oa-defs-table .ach-c-def-act { width: 5%; }
-  .ach-table .ach-c-title { width: 50%; min-width: 0; }
-  .ach-table .ach-c-user { width: 16%; }
-  .ach-table .ach-c-type { width: 7%; }
-  .ach-table .ach-c-xp { width: 7%; }
-  .ach-table .ach-c-earned { width: 15%; }
-  .ach-table .mk-c-act { width: 5%; }
-}
+.oa-defs { padding: 0; min-width: 0; }
+/* 面板本身允许收缩：表格宽于视口时由 .oa-defs__scroll 内部横滚，
+   不能把 min-content 反推给页面（2026-12-05 验收 P1：操作列/顶栏右侧被顶出视口）。 */
+#oa-panel-defs,
+#oa-panel-records { min-width: 0; max-width: 100%; }
+.oa-defs__scroll { overflow-x: auto; max-width: 100%; min-width: 0; }
+.oa-defs-table { width: 100%; min-width: 760px; --mk-list-row-h: 46px; }
+/* 列宽按角色定比例（2026-12-05 用户验收）：条件列不再吃掉整张表的余量，
+   多余宽度摊给 XP/已解锁/操作这些右对齐列，缩小「条件 → 奖励 XP」的跨列空洞。 */
+.oa-defs-table .ach-c-def-name { width: 20%; }
+.oa-defs-table .ach-c-def-type { width: 8%; }
+.oa-defs-table .ach-c-def-cond { width: 26%; min-width: 0; }
+.oa-defs-table .ach-c-def-xp { width: 9%; }
+.oa-defs-table .ach-c-def-unlocked { width: 17%; }
+.oa-defs-table .ach-c-def-act { width: 20%; }
+/* 解锁记录：成就列收窄，学习者左移，避免标题与学习者之间裂开近半屏空白。 */
+.ach-table .ach-c-title { width: 32%; min-width: 0; }
+.ach-table .ach-c-user { width: 21%; }
+.ach-table .ach-c-type { width: 9%; }
+.ach-table .ach-c-xp { width: 8%; }
+.ach-table .ach-c-earned { width: 18%; }
+.ach-table .mk-c-act { width: 12%; }
 .oa-def {
   display: flex;
   align-items: center;
@@ -735,9 +749,10 @@ onMounted(() => {
   white-space: nowrap;
   color: var(--mk-muted);
 }
-/* 条件格内可点术语：链接色 + 虚线下划线，区别于正文灰字（走查 #32） */
-.ac-card__term { color: var(--mk-blue-text); text-decoration: underline dotted; cursor: pointer; }
-.ac-card__term:hover { color: var(--mk-accent-deep); }
+/* 条件格内可点术语：静默时可读作正文，只留虚线下划线提示可点；悬停才转链接色。
+   2026-12-05 验收：整列三行蓝字在单色表格里过于抢眼，蓝色留给真正的交互态。 */
+.ac-card__term { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; text-decoration-color: var(--mk-line-strong, var(--mk-line)); cursor: pointer; }
+.ac-card__term:hover { color: var(--mk-blue-text); text-decoration-color: currentColor; }
 
 /* ================= 视图切换（原型 .tabs 下划线页签） =================
    样式 2026-10-05 CM1 收敛到全局 .tabs/.tab（mk-primitives.css），本页不再私持拷贝。
