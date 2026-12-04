@@ -194,15 +194,20 @@
               >
                 <span class="ld-pathcard__top">
                   <strong class="ld-pathcard__title">{{ p.title }}</strong>
-                  <!-- 2026-11-30：学习者「最近活跃」不是「正在查看」。前者是用户级事实，
-                       用浅灰轻标签；实心蓝高亮唯一留给页级正在查看的路径（p.isSelected）。 -->
-                  <span v-if="p.isCurrent" class="ld-pathcard__recent">最近活跃</span>
                 </span>
                 <span class="ld-pathcard__badges">
                   <span class="mk-badge" :class="`mk-badge--${p.statusTone}`">{{ p.statusLabel }}</span>
+                  <!-- 2026-11-30：学习者「最近活跃」不是「正在查看」。前者是用户级事实，
+                       用浅灰轻标签；实心蓝高亮唯一留给页级正在查看的路径（p.isSelected）。
+                       2026-12-05：标签从标题行移到枚举行——标题独占整行宽度，不再被挤成
+                       「图」单字掉到第二行。 -->
+                  <span v-if="p.isCurrent" class="ld-pathcard__recent">最近活跃</span>
                   <span v-if="p.isSelected" class="ld-pathcard__on">正在查看</span>
                 </span>
-                <span class="ld-pathcard__stats">
+                <!-- 正在查看的那条不再复读里程碑 / 任务 / 百分比：卡片顶部的进度条与卡头
+                     已经是同一组读数（2026-12-05 走查「同屏三遍」）。其余路径保留读数，
+                     因为它们在别处看不到。 -->
+                <span v-if="!p.isSelected" class="ld-pathcard__stats">
                   <span>里程碑 <b>{{ p.milestoneText }}</b></span>
                   <span>任务 <b>{{ p.taskText }}</b></span>
                   <span title="按已生成的子任务计算。学习者端「整体进度」按全部阶段加权，数值通常更小">完成 <b>{{ p.pct }}%</b></span>
@@ -555,13 +560,8 @@
                明确说「暂无」，不再把另一条路径的目标与背景搬过来充数。 -->
           <p v-if="narrativeScopeNotice" class="ld-narr-scope">{{ narrativeScopeNotice }}</p>
           <div class="ld-insights ld-insights--cols">
-            <div v-for="g in narrativeSections" :key="g.label || 'narrative'" class="ld-insights__sec">
+            <div v-for="g in narrativeFlowSections" :key="g.key" class="ld-insights__sec">
               <h4 v-if="g.label" class="ld-insights__h">{{ g.label }}</h4>
-              <p v-for="(t, i) in g.items" :key="i">{{ t }}</p>
-            </div>
-            <!-- 探索主题 / 挣扎过概念：同样只取当前路径的课堂历史（后端 pathContext.history） -->
-            <div v-for="g in historyNarrativeSections" :key="`h-${g.label}`" class="ld-insights__sec">
-              <h4 class="ld-insights__h">{{ g.label }}</h4>
               <p v-for="(t, i) in g.items" :key="i">{{ t }}</p>
             </div>
           </div>
@@ -1039,7 +1039,8 @@
           <h3 class="mk-card__title">知识图谱</h3>
           <span v-if="graphMeta" class="mk-card__meta" :title="graphCountTitle">
             <template v-if="graphMeta.truncated">{{ GRAPH_TRUNCATED_NOTE }} {{ graphMeta.totalConcepts }} 个 · </template>
-            {{ scopeNote.label }}<template v-if="graphOnlyCount"> · 其中 {{ graphOnlyCount }} 个未进入教学</template>          </span>
+            {{ scopeNote.label }} · {{ graphEnteredCount }} 个已进入教学<template v-if="graphOnlyCount"> · 其中 {{ graphOnlyCount }} 个未进入教学</template>
+          </span>
         </div>
         <MkGraphExplorer
           :nodes="graphViewNodes"
@@ -1745,8 +1746,18 @@ const accountFields = computed<Array<{ label: string; value: string; title?: str
   const joinedRaw = String(userRecord.value?.createdAt || b?.createdAt || '')
   const joined = joinedRaw ? timeAgo(joinedRaw) : ''
   const joinedAbs = joinedRaw ? absTime(joinedRaw) : ''
-  const lastLogin = b?.lastLoginAt ? timeAgo(String(b.lastLoginAt)) : ''
   const lastLoginAbs = b?.lastLoginAt ? absTime(String(b.lastLoginAt)) : ''
+  /* 「最近活跃」取代「最后登录」（2026-12-05 走查）：免密续期不重走登录接口，
+     最后登录会比同屏的「最近课堂 / 路径创建」旧好几天，读起来自相矛盾。
+     活跃时间取三处里最近的一次：登录、最近一节课堂、最近路径活动。 */
+  const activeCandidates = [
+    b?.lastLoginAt ? { at: String(b.lastLoginAt), src: '登录' } : null,
+    ...ldSessionRows.value.map((r) => (r.startTs ? { at: new Date(r.startTs).toISOString(), src: '课堂' } : null)),
+    ...pathOptions.value
+      .filter((p) => p.lastActivityAt)
+      .map((p) => ({ at: p.lastActivityAt, src: '路径活动' })),
+  ].filter((x): x is { at: string; src: string } => !!x && Number.isFinite(new Date(x.at).getTime()))
+  const lastActive = activeCandidates.sort((x, y) => new Date(y.at).getTime() - new Date(x.at).getTime())[0]
   const acctType = b?.isVirtualLearner ? '虚拟学习者' : b?.isTestAccount ? '测试账号' : '正式账号'
   const email = liveDetail.value?.email || b?.email || ''
   return [
@@ -1754,7 +1765,13 @@ const accountFields = computed<Array<{ label: string; value: string; title?: str
     { label: '角色', value: b?.isAdmin ? '管理员' : '用户' },
     { label: '账号类型', value: acctType },
     { label: '加入时间', value: joined || '—', title: joinedAbs || undefined },
-    { label: '最后登录', value: lastLogin || '—', title: lastLoginAbs || undefined },
+    {
+      label: '最近活跃',
+      value: lastActive ? timeAgo(lastActive.at) : '—',
+      title: lastActive
+        ? `${absTime(lastActive.at)}（最近${lastActive.src}）${lastLoginAbs ? `\n最后登录：${lastLoginAbs}` : ''}`
+        : (lastLoginAbs ? `最后登录：${lastLoginAbs}` : undefined)
+    },
     { label: '用户 ID', value: shortId(id), title: id || undefined, copy: id || undefined }
   ]
 })
@@ -2840,7 +2857,9 @@ const activityFeed = computed<ActivityEntry[]>(() => {
       at: Number.isFinite(at) ? at : 0,
       time: e.time,
       titles: [e.title],
-      result: [evidenceSignalZh(e.signal, e.title), e.detail].filter(Boolean).join(' · ') || '—',
+      /* 标题已写明动作（路径生成 / 路径创建 / 目标澄清），正文再挂一次「生成 · 」是复读：
+         有 detail 就只放 detail，没有 detail 才回落信号词。 */
+      result: e.detail || evidenceSignalZh(e.signal, e.title) || '—',
       tone: evidenceDotTone(e.signal, e.score, e.title),
       concepts: e.concepts,
       count: 1
@@ -3244,6 +3263,32 @@ const narrativeSections = computed<{ label: string; items: string[] }[]>(() => {
     }
   }
   return sections
+})
+
+/** 叙述洞察的最终阅读顺序（2026-12-05 三栏平衡）：
+ *  目标与动机 → 背景与现状 → 时间与自述 → 探索主题 → 学习偏好 → 挣扎过概念 → 卡点与教学适配。
+ *  「探索主题 / 挣扎过概念」原来整段接在末尾，于是右栏叠两段、中栏「背景与现状」下方留白；
+ *  拆开插到中间两段之后后，CSS 多栏按高度均衡分栏时三栏高度接近。
+ *  数组形态的旧快照没有语义分组，整段作为一格放在最前，不参与重排。 */
+const narrativeFlowSections = computed<Array<{ key: string; label: string; items: string[] }>>(() => {
+  const out: Array<{ key: string; label: string; items: string[] }> = []
+  const topics = historyNarrativeSections.value.find((g) => g.label === '探索主题')
+  const struggled = historyNarrativeSections.value.find((g) => g.label === '挣扎过概念')
+  const placed = new Set<string>()
+  const push = (label: string, items?: string[]) => {
+    if (!items || !items.length || placed.has(label)) return
+    placed.add(label)
+    out.push({ key: label, label, items })
+  }
+  for (const g of narrativeSections.value) {
+    push(g.label, g.items)
+    if (g.label === '时间与自述') push('探索主题', topics?.items)
+    if (g.label === '学习偏好') push('挣扎过概念', struggled?.items)
+  }
+  // 没有对应锚点（旧快照 / 缺该组）时补在末尾，不静默丢数据
+  push('探索主题', topics?.items)
+  push('挣扎过概念', struggled?.items)
+  return out
 })
 
 /** 该路径没有目标对话叙述时的说明：不再拿另一条路径的叙述顶上，也不静默显示空白。 */
@@ -3822,10 +3867,15 @@ const graphOnlyCount = computed(() => {
   const known = ledgerByLabel.value
   return graphNodes.value.filter((n) => !known.has(graphLabelKey(n.label))).length
 })
+/** 图谱卡头的「已进入教学」数（2026-12-05 跨 Tab 口径统一）：
+ *  与概览「概念掌握」卡头、证据「概念与证据」卡头读同一份 `conceptBars`。
+ *  此前这里用「图谱节点 − 台账缺失」反算，图谱多挂载的未开讲节点（图谱接口自带、
+ *  但台账还没有的概念）被算成已进入，同一路径在概览/证据报 3、图谱报 4。 */
+const graphEnteredCount = computed(() => conceptBars.value.length)
 const graphCountTitle = computed(() =>
   graphOnlyCount.value
-    ? `概念掌握与证据统计只含已进入教学的概念。图谱另含 ${graphOnlyCount.value} 个尚未进入教学的组成部分，不计入掌握档位。`
-    : '概念掌握与证据统计只含已进入教学的概念。当前图谱概念均已进入教学。'
+    ? `「已进入教学」与概览、证据同源，只统计概念台账里的概念。图谱另含 ${graphOnlyCount.value} 个尚未进入教学的组成部分，不计入掌握档位。`
+    : '「已进入教学」与概览、证据同源，只统计概念台账里的概念。当前图谱概念均已进入教学。'
 )
 
 /** 台账数值掌握度 → 百分数（无测量依据返回 null，界面显示「—」）。
@@ -5014,13 +5064,13 @@ const snapshotHint = computed(() => {
 .ld-ce__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .ld-ce__title { font-size: var(--mk-fs-micro); font-weight: 700; letter-spacing: 0.06em; color: var(--mk-ink); }
 .ld-ce__note { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.ld-ce__table { margin: 0; width: 100%; max-width: 1120px; --mk-list-row-h: 40px; }
-/* 宽屏把三列读数收紧，概念列吃剩余宽度；6 行预览保持一屏内的紧凑节奏。 */
-@media (min-width: 2400px) { .ld-ce__table { max-width: 1600px; } }
-@media (min-width: 3400px) { .ld-ce__table { max-width: 2000px; } }
+/* 表格与容器同宽（2026-12-05 走查）：此前锁 1120px 上限，宽屏下表头只铺到容器
+   约 3/4、右侧空出一条空白带，与卡头右端的提示文字错位。现在概念列吃剩余宽度，
+   三列读数定宽，任何视口都铺满且右缘与卡头对齐。 */
+.ld-ce__table { margin: 0; width: 100%; --mk-list-row-h: 40px; }
 @media (min-width: 900px) {
   .ld-ce__table { table-layout: fixed; }
-  .ld-ce__table th:first-child { width: 55%; }
+  .ld-ce__table th:first-child { width: auto; }
   .ld-ce__table th:nth-child(2) { width: 120px; }
   .ld-ce__table th:nth-child(3) { width: 110px; }
   .ld-ce__table th:nth-child(4) { width: 110px; }

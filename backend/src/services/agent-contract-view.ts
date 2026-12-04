@@ -162,6 +162,11 @@ export const SANDBOX_EXTRA_KEYS: Record<string, string[]> = {
     'lastLessonRecap',
     'priorLearningContext',
     'learningSignal',
+    // 2026-12-05 板面口径进终检题：teaching-exit-ticket 新增
+    // ref: sandbox:teaching.board.schema（本课板面的行列名/步骤序，由编排层在
+    // generateExitTicketForLesson 时注入）。未登记会让 prompt-lab 契约闭环测试
+    // 判 sandbox-ref-unregistered。
+    'board.schema',
   ],
   'profile-agent': [
     'snapshot.dynamicState',

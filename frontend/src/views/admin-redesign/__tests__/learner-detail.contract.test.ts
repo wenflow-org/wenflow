@@ -370,7 +370,7 @@ describe('账号字段并入概览、移除重复「建议行动」卡', () => {
   it('概览右栏渲染 6 项账号基础字段卡', () => {
     expect(template).toContain('账号信息')
     expect(Source).toContain('const accountFields = computed')
-    for (const label of ['邮箱', '角色', '账号类型', '加入时间', '最后登录', '用户 ID']) {
+    for (const label of ['邮箱', '角色', '账号类型', '加入时间', '最近活跃', '用户 ID']) {
       expect(Source).toContain(`label: '${label}'`)
     }
     // 复用共享 .mk-facts 原语

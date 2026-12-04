@@ -2249,14 +2249,16 @@ describe('LearnerDetail 概览：学习路径卡片组', () => {
     expect(cards.length).toBe(2);
     const first = cards[0].text();
     expect(first).toContain('测试路径');
-    expect(first).toContain('里程碑 1/3');
-    expect(first).toContain('任务 4/10');
-    expect(first).toContain('完成 40%');
+    // 2026-12-05：正在查看的那条不再复读里程碑/任务/百分比（卡片顶部进度条与卡头已承载），
+    // 标题也独占整行——「最近活跃」降到枚举行，标题不再被挤成孤字折行
+    expect(first).not.toContain('里程碑 1/3');
+    expect(first).not.toContain('完成 40%');
     expect(first).toContain('学习中');
     expect(first).toContain('最近活跃');
     // 实心蓝高亮只留给正在查看的路径；「最近活跃」不再是蓝框/蓝底
     expect(cards[0].classes()).toContain('ld-pathcard--selected')
     expect(cards[0].find('.ld-pathcard__recent').exists()).toBe(true)
+    expect(cards[0].find('.ld-pathcard__badges .ld-pathcard__recent').exists()).toBe(true)
     const second = cards[1].text();
     expect(second).toContain('另一条路径');
     expect(second).toContain('里程碑 5/5');

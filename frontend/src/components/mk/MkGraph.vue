@@ -574,7 +574,10 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
       ])
     : null
   lastGraphNodeCount = nodes.length
-  const textColor = dark ? '#c9ccd1' : '#3b3f46'
+  /* 节点标签亮度（2026-12-05 图谱走查）：暗色下原 #c9ccd1 压在纯黑画布上偏灰，
+     未选中节点的名字看不清；抬到 #d8dbe0（仍是 muted 档，不与高亮的 #ffe08a 抢）。
+     亮色同批微调，保持「比正文浅、比占位深」的层级。 */
+  const textColor = dark ? '#d8dbe0' : '#343a43'
   const RELATION_LABEL: Record<string, string> = { prerequisite: '前置依赖', part_of: '属于' }
   /* 标签分级（2026-11-29 用户走查）：
      - 小图（<60 节点）：常显名字，压字交给 labelLayout.hideOverlap；
@@ -684,8 +687,10 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
   // 命中判据与画出来的点同源：data.map 里顺手抄下的 symbolSize/2（见 symbolPixels）
   lastSymbolHalf = symbolHalves
   /* 首帧缩放档：大图全览时标签按档位关掉（见 labelsOnAt），
-     viewState 带回用户已调过的缩放时以它为准。 */
-  const initialZoom = viewState?.zoom ?? (layered ? 1 : narrow ? 1 : 0.9)
+     viewState 带回用户已调过的缩放时以它为准。
+     2026-12-05 走查：力导向图的 0.9 档在宽画布上把节点缩成一小团、字偏小；
+     提到 1 与分层图同档（节点符号与标签都是屏幕像素，放大只是铺开节点间距）。 */
+  const initialZoom = viewState?.zoom ?? 1
   /** 记下本次构建的标签档，roam 里同档不再重复重建 */
   lastLabelZoomMode = labelsOnAt(initialZoom) ? 'all' : 'none'
 

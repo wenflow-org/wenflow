@@ -213,13 +213,37 @@ router.get('/:userId/evidence', async (req, res) => {
       evidencePathId,
     );
 
+    /* 2026-12-05 时间线去重：渐进式生成是一条阶段跑完发一条，但重跑/重试会让同一条路径
+       的同一批产出再发一次——页面上就是两条逐字相同的「路径生成」（实测某条路径连续 3 条
+       `阶段 1 · 4 个任务 / 1 个里程碑`）。读侧按「路径 + 产出规模 + 声明阶段」折叠，
+       保留最新一条（domainItems 已按时间倒序）；新事件 payload 带 stageNumbers，
+       不同阶段不会被折叠。
+       排序与折叠共用同一口径：先折叠再排名，阶段号不会因为被折叠的行而跳号。 */
+    const generatedSignature = (e: { pathId: string | null; payload: string | null }) => {
+      const payload = safeJsonParse<Record<string, any>>(e.payload) || {};
+      return [
+        e.pathId || '',
+        Array.isArray(payload?.stageNumbers) ? [...payload.stageNumbers].map(Number).sort().join(',') : '',
+        String(payload?.taskCount ?? ''),
+        String(payload?.milestoneCount ?? ''),
+      ].join('|');
+    };
+    const seenGenerated = new Set<string>();
+    const domainItemsDeduped = domainItems.filter((e) => {
+      if (e.evidenceType !== 'path:generated') return true;
+      const key = generatedSignature(e);
+      if (seenGenerated.has(key)) return false;
+      seenGenerated.add(key);
+      return true;
+    });
+
     /* 2026-11-30：同一路径多次「路径生成」在时间线上无法区分。新事件 payload 已带
        stageNumbers；老事件没有，但渐进式生成是一条阶段跑完发一条，按同路径时间升序
        排位即为阶段号（milestoneCount=1 时才可信；全量生成一条含多阶段，不猜）。 */
     const generatedStageRanks = new Map<string, number>();
     {
       const perPath = new Map<string, number>();
-      const chronological = [...domainItems].sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
+      const chronological = [...domainItemsDeduped].sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
       for (const e of chronological) {
         if (e.evidenceType !== 'path:generated') continue;
         const key = String(e.pathId || '');
@@ -229,7 +253,7 @@ router.get('/:userId/evidence', async (req, res) => {
       }
     }
 
-    const domainEvidence = domainItems.map((e) => {
+    const domainEvidence = domainItemsDeduped.map((e) => {
       const payload = safeJsonParse<Record<string, any>>(e.payload) || {};
       const declaredStages = Array.isArray(payload?.stageNumbers)
         ? payload.stageNumbers.map(Number).filter((n: number) => Number.isFinite(n))
@@ -267,7 +291,9 @@ router.get('/:userId/evidence', async (req, res) => {
         detail: e.evidenceType === 'goal:understanding:updated'
           ? String(payload?.understanding?.surface_goal || payload?.surfaceGoal || '目标澄清对话')
           : e.evidenceType === 'path:generated'
-            ? [stageText, generatedParts.length ? `生成 ${generatedParts.join(' / ')}` : '路径生成完成'].filter(Boolean).join(' · ')
+            // 2026-12-05 文案去重：事件标题已是「路径生成」，行内不再重复「生成」→
+            // 「阶段 1 · 3 个任务 / 1 个里程碑」。
+            ? [stageText, generatedParts.length ? generatedParts.join(' / ') : '已完成'].filter(Boolean).join(' · ')
             : String(payload?.pathTitle || payload?.title || ''),
       };
     });
