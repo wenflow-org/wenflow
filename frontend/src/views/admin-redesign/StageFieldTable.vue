@@ -312,7 +312,10 @@ function flowTagsOf(r: Row): FlowChip['toTags'] {
   font-size: var(--mk-fs-micro);
   color: var(--mk-faint);
   line-height: 1.35;
-  word-break: break-all;
+  /* 机器标识按「点号/下划线分段」断行，但不在段内硬断——`time_per_sess|ion`
+     这种断法看着像两个不同的键名。overflow-wrap 仍开着兜底超长段。 */
+  overflow-wrap: anywhere;
+  word-break: normal;
 }
 
 .ft__family-cell { white-space: nowrap; color: var(--mk-muted); }
