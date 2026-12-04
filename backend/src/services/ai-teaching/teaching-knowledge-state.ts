@@ -26,6 +26,29 @@ export function normalizeKnowledgePoints(points: TeachingKnowledgePointState[]):
 }
 
 /**
+ * 检查点独立通过后同步知识看板（2026-12-04 验收补修）。
+ *
+ * 此前检查点通过只写 lessonReport.independentKcs：课堂页据此显示 1/1，但
+ * knowledgeState 仍是 pending，结课总结与评估页继续读看板，显示 0/1。两页口径打架。
+ * 检查点通过本身就是无提示独立作答，按已掌握回写；模型派生判分（model-reference）
+ * 没有独立传感器，不在此列。未命中概念名时保持原数组不变。
+ */
+export function promoteCheckpointMastery<T extends TeachingKnowledgePointState>(
+  points: T[],
+  conceptName: string | null | undefined,
+  judgedBy?: 'code' | 'model-rubric' | 'model-reference',
+): T[] {
+  if (judgedBy === 'model-reference') return points;
+  const name = String(conceptName || '').trim().toLowerCase();
+  if (!name) return points;
+  return points.map((point) => (
+    point.name.trim().toLowerCase() === name
+      ? { ...point, status: 'mastered' as const, progress: Math.max(Number(point.progress) || 0, 100) }
+      : point
+  ));
+}
+
+/**
  * 授予证据标注（F1 修复轮 b）随克隆保留：knowledgeState 是 JSON 列，evidenceSource 落库后
  * 经此往返；此前 pick 字段的克隆会把它剥掉，授予处标注形同虚设。仅内部权威面携带——
  * normalizeKnowledgePoints（客户端投影）刻意不透出，前端形状不变。

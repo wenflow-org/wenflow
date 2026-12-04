@@ -78,6 +78,7 @@ import {
   hasPrematureNextStepLanguage,
   normalizeFrozenKnowledgeState,
   normalizeKnowledgePoints,
+  promoteCheckpointMastery,
 } from './teaching-knowledge-state';
 import { pickPeerStrategy, collectPeerHistory, ensureConfusionMaterialOnScreen } from './teaching-session-views';
 import { generateTeachingVisual, buildVisualOpportunity, detectExerciseLeakInReply, detectArgumentClassificationAsk, hasDanglingFigureReference, stripDanglingFigureReferences, paletteOfSubject, shouldEmitFigureAmong, figureRestatesReply, stripInLessonAnnotations, maskFigureForQuestion, resolveFigureMaxPerSession, collectFigureNumbers, collectReplyNumbers, figureNumbersFightReply } from './teaching-visual.service';
@@ -775,6 +776,12 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
       }
       teachingState.checkpointHistory = checkpointHistory.slice(-20);
       checkpointResolution = { passed, understanding, judgedBy };
+      // 独立传感器通过即回写看板（2026-12-04）：此前只进 lessonReport，课堂页 1/1、
+      // 评估页仍读 pending 看板 0/1；model-reference 没有独立证据，不晋升。
+      if (passed && submittedCheckpoint.conceptName) {
+        const promoted = promoteCheckpointMastery(mergedKnowledge, submittedCheckpoint.conceptName, judgedBy);
+        mergedKnowledge.splice(0, mergedKnowledge.length, ...promoted);
+      }
     }
 
     // 课堂阶段协议：记下本轮结果（本段讲完了吗 / 出题了吗 / 这次作答过了吗 / 题被质疑作废了吗），
