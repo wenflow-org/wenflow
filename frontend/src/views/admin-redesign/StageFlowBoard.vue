@@ -143,7 +143,8 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
 </script>
 
 <style scoped>
-.sfb { display: grid; gap: 10px; min-width: 0; }
+/* 单列显式 minmax(0,1fr)：隐式 auto 轨道的下限是 max-content，表格的最小宽度会顶穿容器。 */
+.sfb { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
 .sfb__bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .sfb__views { display: inline-flex; padding: 2px; border-radius: var(--mk-radius-md); background: color-mix(in srgb, var(--mk-line) 34%, transparent); }
 .sfb__view {

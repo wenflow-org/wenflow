@@ -212,11 +212,17 @@ function flowTagsOf(r: Row): FlowChip['toTags'] {
 </script>
 
 <style scoped>
-.ft { display: grid; gap: 6px; min-width: 0; }
+/* 单列显式 minmax(0,1fr)（2026-12-05 1280 走查）：grid 的隐式 track 是 auto，
+   下限是 max-content——子项的 min-width:0 也压不住它，表格的最小宽度（1080）
+   会顶穿容器。写成 minmax(0,1fr) 这条轨道才允许收窄，横向滚动由 .ft__scroll 接管。 */
+.ft { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
 /* 超宽屏上限（2026-12-05 4K 走查）：3495px 宽时每列被等比放大，短值列（数据族 / 类型）
    留出大片空白，长句列反而一行只有一句。限一个上限并居中，与全站内容栏同一思路。 */
 .ft__scroll {
   overflow-x: auto;
+  /* grid 子项默认 min-width:auto，会随内容撑到表格的最小宽度（1080）而不是
+     留在容器里滚动。显式 0 才能让它在窄容器内收住、由 overflow-x 接管。 */
+  min-width: 0;
   max-width: 2000px;
   margin: 0 auto;
   border: 1px solid var(--mk-line);
@@ -225,17 +231,27 @@ function flowTagsOf(r: Row): FlowChip['toTags'] {
 }
 /* table-layout: fixed（2026-12-05 走查）：不设它时 colgroup 的百分比只是建议值，
    单元格内容会把列撑破——实测「标记」列声明 16% 却渲染成 325px，而「数据类型」
-   声明 8% 反而占 129px，列宽全由内容决定。固定布局让下面那组百分比真正生效。 */
-.ft__table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--mk-fs-micro); }
+   声明 8% 反而占 129px，列宽全由内容决定。固定布局让下面那组百分比真正生效。
+   窄屏下限（2026-12-05 1280 走查）：固定布局下百分比列会被压到装不下一个族名，
+   `understanding` 显示成 `understandin`、`array<string>` 断成两行。整表给最小宽度，
+   窄屏改为横向滚动（表格本来就该滚，不该把键名截断）。 */
+.ft__table {
+  width: 100%;
+  min-width: 1080px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--mk-fs-micro);
+}
 
 /* 列宽（2026-12-05）：字段列最宽（主名是中文短句 + 次行 id），产出方次之；
    数据族/必填性/类型是短值，压窄；流向与标记是会长长的文字列，各留一档。 */
 .ft__c-idx { width: 40px; }
 .ft__c-field { width: 24%; }
 .ft__c-producer { width: 15%; }
-.ft__c-family { width: 10%; }
+.ft__c-family { width: 11%; }
 .ft__c-role { width: 8%; }
-.ft__c-type { width: 9%; }
+/* 类型列要装得下 `array<object>` / `array<string>`（13 字符 mono），10% × 1080 ≈ 108px */
+.ft__c-type { width: 11%; }
 .ft__c-flow { width: 18%; }
 .ft__c-marks { width: 16%; }
 
@@ -319,7 +335,8 @@ function flowTagsOf(r: Row): FlowChip['toTags'] {
 }
 
 .ft__family-cell { white-space: nowrap; color: var(--mk-muted); }
-.ft__type { color: var(--mk-muted); word-break: break-all; }
+/* 类型名是一个整体 token（`array<object>`），断行只会产生 `array<stri|ng>` 这种假值 */
+.ft__type { color: var(--mk-muted); white-space: nowrap; }
 .ft__role { white-space: nowrap; }
 
 .ft__flow { display: flex; flex-wrap: wrap; gap: 4px; }
