@@ -298,6 +298,7 @@ sandbox:teaching-agent.analysis.confusionPoints
 sandbox:teaching-agent.analysis.ktEstimate
 sandbox:teaching-agent.analysis.misconceptions
 sandbox:teaching-agent.analysis.understanding
+sandbox:teaching-agent.board.schema
 sandbox:teaching-agent.classroomContext
 sandbox:teaching-agent.classroomEventContext
 sandbox:teaching-agent.controls.teachingControlContext
