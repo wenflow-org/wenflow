@@ -33,6 +33,7 @@ import {
   goalStageReady,
   goalConfidence,
   goalUnderstandingView,
+  goalProposalView,
   knowledgePointStates,
   evaluationView,
   controlStateView,
@@ -110,6 +111,7 @@ async function buildTeachingConsole(session: any) {
         ready,
         confidence: goalConfidence(goalConversation),
         understanding: goalUnderstandingView(goalConversation),
+        proposal: goalProposalView(goalConversation),
         messageCount: goalMessages(goalConversation).length,
       }
     : null;
@@ -261,6 +263,7 @@ async function buildGoalConsole(conversation: any) {
     ready,
     confidence: goalConfidence(conversation),
     understanding: goalUnderstandingView(conversation),
+    proposal: goalProposalView(conversation),
     messageCount: goalMessages(conversation).length,
   };
 

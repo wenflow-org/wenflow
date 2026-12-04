@@ -593,20 +593,33 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     w.unmount();
   });
 
-  it('目标页宽屏两栏：左对话 / 右目标确认方案，与路径页同一 320px 右栏', async () => {
+  it('目标页宽屏两栏：右栏直接复用 C 端确认面板（只读），不再手写扁平字段', async () => {
     const src = readFileSync(SESSION_COCKPIT_SRC, 'utf8');
     // 2026-12-03 收口：全局组（目标 / 路径）共用 1fr + 320px，切 Tab 右栏竖线不动
     expect(src).toMatch(/\.cp-goal-grid\s*\{[\s\S]{0,200}?grid-template-columns:\s*minmax\(0,\s*1fr\)\s+320px/)
     expect(src).not.toContain('max-width: 760px')
 
     const payload = realTeachingPayload();
-    payload.data.goal.understanding = {
-      timeDimensions: { objectiveScopeHours: 12, sessionsLengthMin: 90, deadlineDate: '2026-12-31', scopeAnchor: '按教材章节折算' },
-      availableResources: { timeBudget: '约 3 周', timeHorizon: '2026 Q4' },
-      needsMaterial: { title: '内部取数模板', kind: '资料', origin: 'private', why: '用于逐行拆解' },
-      successCriteria: { observableResult: '独立写出周报取数查询', acceptanceCheck: '结果与数据组一致' },
-      constraints: ['只覆盖周报取数']
+    // 后端 goal.proposal = { proposal: collectedData.confirmedProposal, confirmation: lastConfirmation }
+    payload.data.goal.proposal = {
+      proposal: {
+        real_problem: '周报取数全靠手动复制',
+        first_deliverable: '独立写出周报取数查询',
+        plannedMilestones: 3,
+        previewStages: ['取数基础：认识 SELECT 与 WHERE', '聚合与分组：GROUP BY', '周报实战：口径对齐'],
+        prerequisiteDiagnostics: [
+          { probeId: 'p1', targetConcept: 'SQL', question: '你是否写过 WHERE 条件？', options: [{ id: 'A', text: '写过' }, { id: 'B', text: '没写过' }] }
+        ]
+      },
+      confirmation: { at: '2026-09-30T08:35:00.000Z', channel: 'chat', replyPreview: '就按这个方案' }
     };
+    payload.data.conversations.goal.messages = [
+      { role: 'user', content: '我想学 SQL 取数', time: '2026-09-30T08:30:00.000Z' },
+      { role: 'assistant', content: '先聊聊你的基础…', time: '2026-09-30T08:30:10.000Z' },
+      { role: 'user', content: '会一点 SELECT', time: '2026-09-30T08:31:00.000Z' },
+      { role: 'assistant', content: '我整理了三个方向，请确认', time: '2026-09-30T08:34:00.000Z' },
+      { role: 'user', content: '就按这个方案', time: '2026-09-30T08:35:00.000Z' }
+    ];
     stableVirtualApi.getRealSessionConsole.mockResolvedValue(payload);
     const w = await mountCockpit('session-real', 'ts_re_1');
     await w.findAll('.cp-stp')[0].trigger('click'); // 目标对话页签
@@ -618,19 +631,70 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     const panel = grid.find('.cp-goal-panel');
     expect(panel.exists()).toBe(true);
     expect(panel.find('.cp-goal-panel__title').text()).toContain('目标确认方案');
-    // 时间指标双格：单次时长 + 时间范围
-    const stats = panel.findAll('.cp-goal-panel__stat').map((n) => n.text());
-    expect(stats).toHaveLength(2);
-    expect(stats[0]).toContain('单次时长');
-    expect(stats[0]).toContain('90 分钟');
-    expect(stats[1]).toContain('时间范围');
-    // 可交付 / 验收各自成块；所需材料在右栏
-    const blocks = panel.findAll('.cp-goal-panel__block').map((n) => n.text());
-    expect(blocks.some((t) => t.includes('所需材料') && t.includes('内部取数模板'))).toBe(true);
-    expect(blocks.some((t) => t.includes('可交付') && t.includes('独立写出周报取数查询'))).toBe(true);
-    expect(blocks.some((t) => t.includes('验收') && t.includes('结果与数据组一致'))).toBe(true);
+    // 复用 C 端面板结构（预计产出 / 路径大纲 / 快速自测），后台不再有第二套字段块
+    expect(panel.find('.proposal').exists()).toBe(true);
+    expect(panel.findAll('.cp-goal-panel__stat')).toHaveLength(0);
+    expect(panel.find('.proposal__row').text()).toContain('预计产出');
+    expect(panel.find('.proposal__row').text()).toContain('独立写出周报取数查询');
+    expect(panel.find('.proposal__stages-label').text()).toContain('3 个方向');
+    expect(panel.findAll('.pstep')).toHaveLength(3);
+    expect(panel.find('.probe__q').text()).toContain('WHERE');
+    // 只读模式：确认 / 继续微调 / 关闭一律不可见
+    expect(panel.find('.proposal__foot').exists()).toBe(false);
+    expect(panel.find('.proposal__x').exists()).toBe(false);
+    // 已确认状态与确认轮次（第 5 条用户消息）
+    expect(panel.find('.mk-badge').text()).toBe('已确认 · 第 5 轮确认');
     // 对话仍在左栏
     expect(grid.find('.cp-goal-convo .cp-transcripts').exists()).toBe(true);
+    // 事件锚点：展示面板落在确认前最近一条助手消息后，确认落在用户确认消息后
+    expect(grid.findAll('.cp-goal-event').map((n) => n.text())).toEqual([
+      '── 向学习者展示了目标确认面板 · 同步至方案预览 ──',
+      '── 学习者已确认方案，进入路径生成 ──'
+    ]);
+
+    w.unmount();
+  });
+
+  it('目标页：仅看学习者过滤助手长段追问；未确认时右栏标「预览中 · 待确认」', async () => {
+    const payload = realTeachingPayload();
+    payload.data.goal.stage = 'collecting';
+    payload.data.goal.status = 'active';
+    payload.data.goal.proposal = {
+      proposal: { real_problem: '周报取数全靠手动复制', first_deliverable: '独立写出周报取数查询', plannedMilestones: 2, previewStages: ['取数基础', '周报实战'] },
+      confirmation: null
+    };
+    payload.data.conversations.goal.messages = [
+      { role: 'user', content: '我想学 SQL 取数', time: '2026-09-30T08:30:00.000Z' },
+      { role: 'assistant', content: '先聊聊你的基础…', time: '2026-09-30T08:30:10.000Z' },
+      { role: 'user', content: '会一点 SELECT', time: '2026-09-30T08:31:00.000Z' },
+      { role: 'assistant', content: '我整理了三个方向，请确认', time: '2026-09-30T08:34:00.000Z' }
+    ];
+    payload.data.runtime.currentStage = 'goal';
+    payload.data.runtime.stageStatus.goal = { conversationId: 'gc_1', ready: false };
+    payload.data.runtime.stageStatus.path = {};
+    payload.data.runtime.bindings = { goalConversationId: 'gc_1' };
+    payload.data.path = null;
+    payload.data.stageResults.goal = {};
+    payload.data.stageResults.path = null;
+    stableVirtualApi.getRealSessionConsole.mockResolvedValue(payload);
+    const w = await mountCockpit('session-real', 'ts_re_1');
+    await w.findAll('.cp-stp')[0].trigger('click');
+    await settle();
+
+    expect(w.find('.cp-goal-panel .mk-badge').text()).toBe('预览中 · 待确认');
+    expect(w.find('.cp-goal-panel .proposal__row').text()).toContain('独立写出周报取数查询');
+    // 未确认：只有「展示面板」锚点，没有确认锚点
+    expect(w.findAll('.cp-goal-event').map((n) => n.text())).toEqual(['── 向学习者展示了目标确认面板 · 同步至方案预览 ──']);
+
+    const filter = w.find('.cp-goal-filter');
+    expect(filter.attributes('aria-pressed')).toBe('false');
+    expect(w.findAll('.cp-goal-msg.is-teacher')).toHaveLength(2);
+    await filter.trigger('click');
+    await settle();
+    expect(filter.attributes('aria-pressed')).toBe('true');
+    expect(w.findAll('.cp-goal-msg.is-teacher')).toHaveLength(0);
+    expect(w.findAll('.cp-goal-msg.is-learner')).toHaveLength(2);
+    expect(w.find('.cp-goal-convo').text()).not.toContain('先聊聊你的基础');
 
     w.unmount();
   });

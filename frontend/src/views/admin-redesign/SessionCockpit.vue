@@ -349,15 +349,26 @@
         <section v-if="!isBlackbox && activeTab === 'goal'" role="tabpanel" :id="`cp-tabpanel-goal`" :aria-labelledby="`cp-tab-goal`" class="mk-card">
           <div class="mk-card__head">
             <h3 class="mk-card__title">目标对话</h3>
-            <span class="mk-card__meta">
-              {{ !session ? '' : goalConversationMessages.length ? `${goalConversationMessages.length} 条已记录` : '暂无记录' }}
-              <template v-if="session && goalConverged"> · 已确认</template>
+            <span class="cp-goal-head-right">
+              <span class="mk-card__meta">
+                {{ !session ? '' : goalConversationMessages.length ? `${goalConversationMessages.length} 条对话` : '暂无记录' }}
+                <template v-if="session && goalConverged"> · 已确认</template>
+              </span>
+              <!-- 复盘「用户到底提了哪些约束和偏好」时一键过滤长段追问（2026-12-05）。 -->
+              <button
+                v-if="goalConversationMessages.length"
+                type="button"
+                class="cp-goal-filter"
+                :class="{ 'is-on': learnerOnly }"
+                :aria-pressed="learnerOnly"
+                @click="learnerOnly = !learnerOnly"
+              >仅看学习者</button>
             </span>
           </div>
           <!-- 目标页宽屏两栏（2026-11-30 用户走查 4K 留白）：左 60% 完整对话，右 40% 结构化
                目标确认方案。对话不再把整卡内容锁在 760px 左缘；右侧面板桌面端 sticky，复盘时
                「左看过程 → 右核结论」不必上下翻。窄屏 <1024px 自动回落上下单栏。 -->
-          <div class="cp-goal-grid" :class="{ 'cp-goal-grid--solo': !goalUnderstanding }">
+          <div class="cp-goal-grid" :class="{ 'cp-goal-grid--solo': !goalUnderstanding && !goalProposal }">
             <div class="cp-goal-convo">
               <!-- 目标对话自然生长（2026-10-31 四轮评审 R10）：固定高度滚动容器把第 9 条消息
                    削掉大半、12 条只露出 8 条——对话是本卡主体，去掉内部滚动让整卡随页面走，
@@ -366,24 +377,39 @@
                 <!-- 未加载先骨架，不把「尚未加载」当「确实为空」（2026-10-06 审核 #47） -->
                 <MkSkeleton v-if="!session" variant="rows" :count="3" :h="36" :radius="8" />
                 <template v-else>
-                  <article v-for="(message, index) in goalConversationMessages" :key="`goal-${index}`" class="cp-transcript__message" :class="message.role === 'assistant' ? 'is-teacher' : (isRealMode ? 'is-learner is-real-learner' : 'is-learner')">
-                    <!-- 2026-11-29：头部与正文原先是 article 的两个 flex 子项，长回复会把左侧
-                         「目标助手 + 时刻」压成一行一字。包进 cp-msg__body（与课堂转录同构），
-                         角色行独占第一行、正文在下方，不再被正文宽度挤压。 -->
-                    <div class="cp-msg__body">
-                      <header class="cp-msg__head">
-                        <span>{{ message.role === 'assistant' ? '目标助手' : isRealMode ? '学习者' : '虚拟学习者' }}</span>
-                        <time
-                          v-if="message.at"
-                          class="cp-msg__time"
-                          :datetime="message.at"
-                          :title="msgStamp(message.at)"
-                        >{{ msgClock(message.at) }}</time>
-                      </header>
-                      <!-- 模型输出是 markdown（代码围栏/行内代码/粗体）：按产品同一套 markdown-it + DOMPurify 渲染 -->
-                      <div class="cp-transcript__content" v-html="renderAiMessageHtml(message.content)"></div>
-                    </div>
-                  </article>
+                  <template v-for="(message, index) in goalConversationMessages" :key="`goal-${index}`">
+                    <article
+                      v-if="!learnerOnly || message.role !== 'assistant'"
+                      class="cp-transcript__message cp-goal-msg"
+                      :class="message.role === 'assistant' ? 'is-teacher' : 'is-learner'"
+                    >
+                      <div class="cp-msg__body">
+                        <!-- 左上角紧凑元数据（轮次 · 角色 · 时间），时间不再被正文甩到最右端。 -->
+                        <header class="cp-msg__head cp-goal-msg__meta">
+                          <span>第 {{ index + 1 }} 轮</span>
+                          <i aria-hidden="true">·</i>
+                          <span>{{ message.role === 'assistant' ? '目标助手' : isRealMode ? '学习者' : '虚拟学习者' }}</span>
+                          <template v-if="message.at"><i aria-hidden="true">·</i><time
+                            class="cp-msg__time"
+                            :datetime="message.at"
+                            :title="msgStamp(message.at)"
+                          >{{ msgClock(message.at) }}</time></template>
+                        </header>
+                        <!-- 模型输出是 markdown（代码围栏/行内代码/粗体）：按产品同一套 markdown-it + DOMPurify 渲染 -->
+                        <div class="cp-transcript__content" v-html="renderAiMessageHtml(message.content)"></div>
+                      </div>
+                    </article>
+                    <p
+                      v-if="index === goalProposalAnchorIndex"
+                      class="cp-goal-event"
+                      role="note"
+                    >── 向学习者展示了目标确认面板 · 同步至方案预览 ──</p>
+                    <p
+                      v-if="index === goalConfirmAnchorIndex"
+                      class="cp-goal-event cp-goal-event--confirmed"
+                      role="note"
+                    >── 学习者已确认方案，进入路径生成 ──</p>
+                  </template>
                   <MkEmptyState
                     v-if="!goalConversationMessages.length"
                     compact
@@ -395,60 +421,25 @@
             </div>
 
             <!-- 右侧：目标确认方案（原压在对话上方的结构化字段） -->
-            <aside v-if="goalUnderstanding" class="cp-goal-panel" aria-label="目标确认方案">
+            <!-- 右侧：直接复用 C 端确认面板（readonly + embedded），
+                 用户当时看到的结构 = 运营此刻看到的结构；未确认显示预览态，确认后标出确认轮次。 -->
+            <aside v-if="goalProposal || goalUnderstanding" class="cp-goal-panel" aria-label="目标确认方案">
               <div class="cp-goal-panel__head">
                 <span class="cp-goal-panel__title">目标确认方案</span>
-                <span v-if="goalConverged" class="mk-badge mk-badge--ok">已确认</span>
+                <span class="mk-badge" :class="goalConfirmed ? 'mk-badge--ok' : 'mk-badge--warn'">{{ goalPanelStateText }}</span>
               </div>
-
-              <!-- 时间指标置顶双格：单次时长 + 时间范围（无范围时用时间预算补位） -->
-              <div class="cp-goal-panel__stats">
-                <div v-if="goalUnderstanding.timeDimensions?.sessionsLengthMin != null" class="cp-goal-panel__stat">
-                  <span title="单次学习时长（分钟），用于把总内容体量换算成课次，单个任务 90 分钟封顶">单次时长</span>
-                  <strong>{{ goalUnderstanding.timeDimensions.sessionsLengthMin }} 分钟</strong>
-                </div>
-                <div
-                  v-if="goalUnderstanding.availableResources?.timeHorizon || goalUnderstanding.availableResources?.timeBudget"
-                  class="cp-goal-panel__stat"
-                >
-                  <span>{{ goalUnderstanding.availableResources?.timeHorizon ? '时间范围' : '时间预算' }}</span>
-                  <strong :title="goalUnderstanding.availableResources?.timeHorizon || goalUnderstanding.availableResources?.timeBudget || ''">{{ goalUnderstanding.availableResources?.timeHorizon || goalUnderstanding.availableResources?.timeBudget }}</strong>
-                </div>
-              </div>
-
-              <!-- 其余时间口径压成一行次级信息，不丢数据也不和双格抢主位 -->
-              <p
-                v-if="goalUnderstanding.timeDimensions?.objectiveScopeHours != null || goalUnderstanding.timeDimensions?.deadlineDate || goalUnderstanding.timeDimensions?.scopeAnchor || (goalUnderstanding.availableResources?.timeBudget && goalUnderstanding.availableResources?.timeHorizon) || (pathDeadline.text && !goalUnderstanding.availableResources?.timeHorizon)"
-                class="cp-goal-panel__meta"
-              >
-                <span v-if="goalUnderstanding.timeDimensions?.objectiveScopeHours != null">客观体量 {{ goalUnderstanding.timeDimensions.objectiveScopeHours }} 小时</span>
-                <span v-if="goalUnderstanding.availableResources?.timeBudget && goalUnderstanding.availableResources?.timeHorizon">时间预算 {{ goalUnderstanding.availableResources.timeBudget }}</span>
-                <span v-if="goalUnderstanding.timeDimensions?.deadlineDate">截止日 {{ goalUnderstanding.timeDimensions.deadlineDate }}</span>
-                <span v-else-if="pathDeadline.text && !goalUnderstanding.availableResources?.timeHorizon">截止 {{ pathDeadline.text }}</span>
-                <span v-if="goalUnderstanding.timeDimensions?.scopeAnchor">换算依据 {{ goalUnderstanding.timeDimensions.scopeAnchor }}</span>
-              </p>
-
-              <div v-if="goalUnderstanding.needsMaterial" class="cp-goal-panel__block">
-                <span class="cp-goal-panel__label">所需材料</span>
-                <p class="cp-goal-panel__text">
-                  <b v-if="goalUnderstanding.needsMaterial.title">{{ goalUnderstanding.needsMaterial.title }}</b><template v-if="goalUnderstanding.needsMaterial.kind">（{{ goalUnderstanding.needsMaterial.kind }}<template v-if="goalUnderstanding.needsMaterial.origin"> · {{ goalUnderstanding.needsMaterial.origin === 'private' ? '私有' : '公有' }}</template>）</template><template v-if="goalUnderstanding.needsMaterial.why"> —— {{ goalUnderstanding.needsMaterial.why }}</template><template v-if="goalUnderstanding.needsMaterial.queries?.length">，检索词：{{ goalUnderstanding.needsMaterial.queries.join('、') }}</template>
-                </p>
-              </div>
-
-              <div v-if="goalUnderstanding.successCriteria?.observableResult" class="cp-goal-panel__block">
-                <span class="cp-goal-panel__label">可交付</span>
-                <p class="cp-goal-panel__text">{{ goalUnderstanding.successCriteria.observableResult }}</p>
-              </div>
-
-              <div v-if="goalUnderstanding.successCriteria?.acceptanceCheck" class="cp-goal-panel__block">
-                <span class="cp-goal-panel__label">验收</span>
-                <p class="cp-goal-panel__text">{{ goalUnderstanding.successCriteria.acceptanceCheck }}</p>
-              </div>
-
-              <div v-if="goalUnderstanding.constraints?.length" class="cp-goal-panel__block">
-                <span class="cp-goal-panel__label">边界</span>
-                <p class="cp-goal-panel__text">{{ goalUnderstanding.constraints.join('；') }}</p>
-              </div>
+              <GoalProposalPanel
+                v-if="goalProposal"
+                :proposal="goalProposal"
+                readonly
+                embedded
+                :show-head="false"
+                :eyebrow="goalPanelStateText"
+                :title="'目标确认方案'"
+              />
+              <p v-else class="cp-goal-panel__empty">尚未生成目标确认方案。</p>
+              <!-- C 端面板不含路径截止原文；管理台保留这一行补充（结构化截止日仍来自 path）。 -->
+              <p v-if="pathDeadline.text" class="cp-goal-panel__deadline">截止 {{ pathDeadline.text }}</p>
             </aside>
           </div>
         </section>
@@ -1236,6 +1227,8 @@ import {
   conversationMessages, transcriptMessages, mergeLearnTimeline, formatTime, formatLogTime, stageLabel, pathDeadlineView,
   type CheckpointRecord, type LearnTimelineEntry
 } from './cockpitFormat'
+import GoalProposalPanel from '@/components/goal/GoalProposalPanel.vue'
+import { normalizeGoalProposal } from '@/components/goal/goalProposal'
 import { useCockpitTraces, timelineKindLabel } from './cockpitTraces'
 import { useCockpitLogs, LOG_WINDOW } from './useCockpitLogs'
 import { buildLessonWrapup, useCockpitWrapup } from './cockpitWrapup'
@@ -1796,6 +1789,46 @@ const goalUnderstanding = computed<Record<string, any> | null>(() => {
   const u = asRecord(asRecord(session.value?.goal).understanding)
   return Object.keys(u).length ? u : null
 })
+/* 目标确认面板（2026-12-05）：后端 goal.proposal 透出 C 端同一份 collectedData.confirmedProposal，
+   归一化走 @/components/goal/goalProposal 单源；管理台不再手写一套扁平字段。 */
+const goalProposalPayload = computed(() => asRecord(asRecord(session.value?.goal).proposal))
+const goalProposal = computed(() => normalizeGoalProposal(goalProposalPayload.value.proposal, goalUnderstanding.value))
+const goalConfirmation = computed(() => asRecord(goalProposalPayload.value.confirmation))
+const goalConfirmed = computed(() => goalConverged.value || !!firstText(goalConfirmation.value.at))
+/** 确认轮次 = 用户确认消息在原对话中的 1-based 序号（无确认消息时退回最后一条用户消息）。 */
+const goalConfirmRound = computed<number | null>(() => {
+  const messages = goalConversationMessages.value
+  if (!messages.length) return null
+  const preview = firstText(goalConfirmation.value.replyPreview)
+  let idx = -1
+  if (preview) {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i].role !== 'assistant' && messages[i].content.includes(preview.slice(0, 12))) { idx = i; break }
+    }
+  }
+  if (idx < 0) {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i].role !== 'assistant') { idx = i; break }
+    }
+  }
+  return idx >= 0 ? idx + 1 : null
+})
+/** 面板首次/最后一次出现在对话中的位置：确认消息前最近的一条助手消息（未确认则最后一条）。 */
+const goalProposalAnchorIndex = computed(() => {
+  if (!goalProposal.value) return -1
+  const messages = goalConversationMessages.value
+  const confirmIdx = goalConfirmRound.value ? goalConfirmRound.value - 1 : messages.length
+  for (let i = Math.min(confirmIdx - 1, messages.length - 1); i >= 0; i -= 1) {
+    if (messages[i].role === 'assistant') return i
+  }
+  return -1
+})
+const goalConfirmAnchorIndex = computed(() => (goalConfirmed.value && goalConfirmation.value.at ? (goalConfirmRound.value ? goalConfirmRound.value - 1 : -1) : -1))
+const goalPanelStateText = computed(() => {
+  if (!goalConfirmed.value) return '预览中 · 待确认'
+  return goalConfirmRound.value ? `已确认 · 第 ${goalConfirmRound.value} 轮确认` : '已确认'
+})
+const learnerOnly = ref(false)
 const fallbackLearnConversationMessages = computed(() => transcriptMessages(asRecord(conversations.value.learning).messages))
 const teachingSessionHistory = computed(() => {
   const history = learningResult.value.teachingSessionHistory
@@ -2031,6 +2064,9 @@ const pathMilestones = computed(() => collectPathMilestones(pathStatusPath.value
 const pathDetailTitle = computed(() => buildPathDetailTitle(pathStatusPath.value, stageResults.value.path))
 /* 路径截止日（2026-10-28 数据审计）：session-console 的 path 视图带出 deadline/deadlineText。
    2026-12-01 起不再挂在路径页签头，只在「目标」页作为时间维度的补充（结构化截止日优先）。 */
+/* 路径截止日（2026-10-28 数据审计）：session-console 的 path 视图带出 deadline/deadlineText。
+   2026-12-01 起不再挂在路径页签头，只在「目标」页作为时间维度的补充（结构化截止日优先）。
+   2026-12-05 右栏改复用 C 端确认面板后，面板本身不含截止原文，这里保留一行轻量补充。 */
 const pathDeadline = computed(() => pathDeadlineView(asRecord(session.value?.path).deadline, asRecord(session.value?.path).deadlineText))
 const pathMilestonesView = computed(() => buildPathMilestonesView(pathMilestones.value, firstText(bindings.value.currentTaskId)))
 /* 路径自身生命周期状态（active/completed/…）：真实控制台由 session-console 的 resolvePathView
@@ -4142,6 +4178,7 @@ async function copyRawJson() {
   display: grid;
   gap: 14px;
   align-content: start;
+  align-self: start;
   min-width: 0;
 }
 
@@ -4415,7 +4452,7 @@ async function copyRawJson() {
 }
 .cp-goal-grid--solo { grid-template-columns: minmax(0, 1fr); }
 .cp-goal-convo { min-width: 0; padding: 16px 20px 20px; }
-.cp-goal-convo .cp-transcripts--free { padding: 0; }
+.cp-goal-convo .cp-transcripts--free { padding: 0; max-width: 720px; }
 /* 右栏与「路径概览」同材质：铺满列高、只留左侧 1px 分界线，不再套第二层卡片框 */
 .cp-goal-panel {
   display: grid;
@@ -4431,6 +4468,31 @@ async function copyRawJson() {
   max-height: none;
   overflow: visible;
 }
+/* 目标对话可扫读（2026-12-05）：正文锁 720px / 1.65 行高；时间回到说话人身边；
+   学习者左侧蓝竖条，目标助手去掉暗框改柔和灰字 + 细分隔线。 */
+.cp-goal-head-right { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; }
+.cp-goal-filter {
+  border: 1px solid var(--mk-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--mk-muted);
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.cp-goal-filter:hover { color: var(--mk-ink); border-color: var(--mk-line); }
+.cp-goal-filter.is-on { color: var(--mk-blue-text); border-color: color-mix(in srgb, var(--mk-blue) 35%, var(--mk-line)); background: var(--mk-blue-bg); }
+.cp-goal-msg__meta { display: flex; justify-content: flex-start; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.cp-goal-msg__meta span { font-weight: 700; color: var(--mk-faint); }
+.cp-goal-msg__meta span:first-child { font-variant-numeric: tabular-nums; color: var(--mk-muted); }
+.cp-goal-msg__meta i { font-style: normal; color: var(--mk-line); }
+.cp-goal-msg__meta .cp-msg__time { font-weight: 400; color: var(--mk-muted); }
+.cp-goal-event { margin: 2px 0; text-align: center; font-size: var(--mk-fs-micro); color: var(--mk-faint); line-height: 1.8; }
+.cp-goal-event--confirmed { color: var(--mk-blue-text); }
+.cp-goal-panel__empty { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.cp-goal-panel__deadline { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .cp-goal-panel__head {
   display: flex;
   align-items: center;
@@ -4546,6 +4608,13 @@ async function copyRawJson() {
 }
 .cp-transcript__message.is-teacher { border-left: 2px solid var(--mk-blue); background: var(--mk-surface); }
 .cp-transcript__message.is-learner { border-left: 2px solid var(--mk-teal); background: var(--mk-surface); }
+.cp-goal-msg { padding: 12px 4px 12px 14px; border: 0; border-left: 2px solid transparent; border-radius: 0; background: transparent; gap: 0; }
+.cp-goal-msg.is-learner { border-left-color: var(--mk-blue); background: transparent; border-radius: 0; }
+.cp-goal-msg.is-teacher { border-left: 0; border-bottom: 1px solid var(--mk-line); padding-left: 4px; background: transparent; border-radius: 0; }
+.cp-goal-msg .cp-transcript__content { font-size: var(--mk-fs-body); line-height: 1.65; }
+.cp-goal-msg.is-learner .cp-transcript__content { color: var(--mk-ink); }
+.cp-goal-msg.is-teacher .cp-transcript__content { color: var(--mk-ink-soft, var(--mk-muted)); }
+
 /* 头像 + 气泡正文：头像固定在说话人一侧，正文列独立成网格，长文/表格不再顶破整行 */
 .cp-transcript__message .cp-msg__avatar {
   flex: 0 0 auto; width: 26px; height: 26px; margin-top: 15px; border-radius: 8px;
@@ -4591,6 +4660,8 @@ async function copyRawJson() {
   gap: 8px;
 }
 .cp-transcript__message.is-learner.is-real-learner .cp-msg__head { flex-direction: row-reverse; }
+/* 目标页元数据不走课堂气泡的「角色左 / 时间右」两端分布：轮次 · 角色 · 时间整体贴左。 */
+.cp-goal-msg .cp-goal-msg__meta { justify-content: flex-start; flex-direction: row; gap: 6px; }
 /* 真实课堂复盘与目标对话同一套左对齐时间线：学习者不再右对齐/反排，
    角色差异只留在左边框色条（教师蓝 / 学习者青）。 */
 .cp-learn-chat--review .cp-transcript__message.is-learner.is-real-learner {
@@ -5419,6 +5490,9 @@ html[data-theme='dark'] {
   .cp-transcript__message.is-learner { background: rgba(45, 212, 191, 0.1); border-left-color: var(--mk-teal); }
   /* 2026-11-09 微调：暗色下真实模式学习者卡也要盖过上面 .is-learner 的青色，落到深蓝底（令牌 --mk-blue-bg-strong 暗色档） */
   .cp-transcript__message.is-learner.is-real-learner { background: var(--mk-blue-bg-strong); border-left-color: var(--mk-blue); }
+  /* 目标页例外：学习者是细蓝条 + 亮字，助手是柔和灰字 + 细线，两者都不铺整块底色。 */
+  .cp-goal-msg.is-learner { background: transparent; border-left-color: var(--mk-blue); }
+  .cp-goal-msg.is-teacher { background: transparent; }
   .cp-review { background: #19191a; }
   .cp-review__badge, .cp-lesson-head__state { background: var(--mk-close-bg); }
   .cp-lesson-head__state[data-state='active'] { background: color-mix(in srgb, var(--wf-color-primary) 18%, transparent); color: var(--mk-accent-deep); }

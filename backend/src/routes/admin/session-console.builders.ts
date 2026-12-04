@@ -160,6 +160,26 @@ export function goalUnderstandingView(conversation: { collectedData: string | nu
   return { timeDimensions, needsMaterial, successCriteria, constraints, availableResources };
 }
 
+/**
+ * 目标确认面板：把 C 端确认弹窗同源的原始提案（collectedData.confirmedProposal）与
+ * 确认计量（lastConfirmation）透给管理台。归一化在前端 goalProposal.ts 单源完成，
+ * 后端不另做一套字段裁剪，避免两端结构漂移。
+ */
+export function goalProposalView(conversation: { collectedData: string | null }) {
+  const data = parseJsonSafe<any>(conversation.collectedData, {});
+  const proposal = data?.confirmedProposal;
+  if (!proposal || typeof proposal !== 'object') return null;
+  const c = data?.lastConfirmation && typeof data.lastConfirmation === 'object' ? data.lastConfirmation : null;
+  const confirmation = c
+    ? {
+        at: typeof c.at === 'string' ? c.at : null,
+        channel: typeof c.channel === 'string' ? c.channel : null,
+        replyPreview: typeof c.replyPreview === 'string' ? c.replyPreview : null,
+      }
+    : null;
+  return { proposal, confirmation };
+}
+
 export function knowledgePointStates(raw: string | null | undefined): Array<Record<string, unknown>> {
   const list = parseJsonSafe<any[]>(raw, []);
   return list.map((item: any) => ({

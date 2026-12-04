@@ -522,95 +522,24 @@
       <!-- 预览：对齐原型 dialog 三段 —— head（eyebrow + 标题 + 关关闭 ×）/
            body（rows + 大纲 + 自测 + 提示）/ 贴底 foot（ghost「再补充」+ primary「确认」）。
            readOnlyReview：generating/done 期的只读回看（方案已消费，foot 只给「返回」） -->
-      <div v-if="reviewVisible" class="proposal">
-        <div class="proposal__head">
-          <div class="proposal__head-text">
-            <span class="proposal__eyebrow">{{ readOnlyReview ? '路径预览 · 已确认' : '路径预览 · 请确认' }}</span>
-            <h2 class="proposal__title">为你整理的学习方向</h2>
-          </div>
-          <button
-            type="button"
-            class="proposal__x"
-            aria-label="关闭方案确认"
-            :title="CLOSE_ESC_HINT"
-            @click="dismissProposalX"
-          >×</button>
-        </div>
-
-        <div class="proposal__body">
-        <!-- 2026-11-18 用户走查：确认弹窗不再展示「核心问题」。
-             它是给规划器看的学情诊断（第三人称、且常与后续对话不同步），不是用户要确认的
-             方案内容；第一屏直接从「预计产出」开始，弹窗高度也少一截。 -->
-        <div class="proposal__rows">
-          <div v-if="reviewProposal?.outcome" class="proposal__row">
-            <span>预计产出</span>
-            <p>{{ reviewProposal.outcome }}</p>
-          </div>
-        </div>
-
-        <div v-if="reviewProposal?.stages.length" class="proposal__stages">
-          <span class="proposal__stages-label">路径大纲 · {{ reviewProposal.stageCount }} 个方向</span>
-          <!-- 2026-11-25 去时间化：方案只承诺方向数与阶段结构，不再报单次分钟/总时长。
-               平台默认的 25 分钟不是用户给的约束，写进确认弹窗会变成假承诺。 -->
-          <ol>
-            <li v-for="(s, i) in reviewProposal.stages" :key="i" class="pstep"><i>{{ i + 1 }}</i><div><strong>{{ stageHead(s) }}</strong>{{ stageTail(s) }}</div></li>
-          </ol>
-        </div>
-
-        <!-- 前置自测：帮路径更贴合基础。2026-11-02 口径重做——作答是本地表单动作，
-             不再每答一题发一个对话回合（两题场景会把面板锁死 30-90s 且题目随重渲染漂移）；
-             作答随「确认，生成我的路径」一次性提交，可随时改选。 -->
-        <div v-if="reviewProposal?.probes && reviewProposal.probes.length" class="proposal__probes">
-          <span class="proposal__stages-label">快速自测（可选）</span>
-          <div v-for="p in reviewProposal.probes" :key="p.probeId" class="probe">
-            <p class="probe__q">{{ p.question }}</p>
-            <div class="probe__opts">
-              <button
-                v-for="o in p.options"
-                :key="o.id"
-                type="button"
-                class="probe__opt"
-                :class="{ 'probe__opt--on': live.probeAnswers[p.probeId] === o.id }"
-                :disabled="live.sending || readOnlyReview"
-                @click="pickProbe(p, o.id)"
-              ><b>{{ o.id }}</b> {{ o.text }}</button>
-            </div>
-          </div>
-          <p v-if="probeReceipt" class="probe__receipt">{{ probeReceipt }}</p>
-          <!-- 换题保护：方案重渲染换了题/少一道时，已作答按题号失配会静默失效（回执从 2/2 掉回去），
-               这里明说「失效了几题、请重答」，不让作答无声蒸发（2026-11-02 业务口径） -->
-          <p v-if="live.droppedProbeAnswers" class="probe__receipt probe__receipt--warn">
-            方案更新后题目变了，之前答过的 {{ live.droppedProbeAnswers }} 道已失效，请重新作答。
-          </p>
-        </div>
-
-        <div v-if="confirmError && !readOnlyReview" class="errorbar">
-          确认失败，请重试。<button type="button" class="errorbar__retry" @click="doConfirm">重试</button>
-        </div>
-
-        <!-- 弹窗内的 ⓘ「内容由 AI 生成」整行已删（2026-11-06 走查）：弹窗是确认动作的
-             单一焦点，声明与「确认/再补充」抢同一块视觉重量；全断面唯一的 AI 声明出口
-             是输入框正下方的 .chat__under-hint（移动端由底部导航档接管） -->
-        <div v-if="materialCount" class="proposal__note">
-          <span>已挂载 {{ materialCount }} 份资料，将参与本次路径生成。</span>
-        </div>
-        </div><!-- /.proposal__body（内容滚动区） -->
-
-        <!-- sticky foot：贴卡片底，不随 body 滚走（原型 .wf-dialog__foot 的位置语义） -->
-        <div class="proposal__foot">
-          <!-- 真按钮而非 span[role=button]：Space 键触发、禁用语义免手工维护（E2E 自动化也靠 button 语义定位） -->
-          <!-- 只读回看（2026-11-05 UX 审计）：generating/done 期回看已确认方案，不给确认/补充动作（方案已消费） -->
-          <template v-if="readOnlyReview">
-            <button type="button" class="btn-primary" @click="closeReadOnlyReview">返回</button>
-          </template>
-          <template v-else>
-            <!-- 用户回对话区是在「调大纲/讨价还价」，不是补个人信息：
-                 按钮文案改成「继续微调方向」，与实际行为一致（2026-11-18 用户走查）。 -->
-            <button type="button" class="btn-ghost" @click="supplementViaChat">继续微调方向</button>
-            <button type="button" class="btn-primary btn-primary--lg" @click="doConfirm">确认，生成我的路径</button>
-          </template>
-        </div>
-      </div>
+      <!-- 2026-12-05：确认面板抽成 GoalProposalPanel（C 端 / 管理台共用），
+           结构、字段映射与后台右栏同源，避免两端各维护一套。 -->
+      <GoalProposalPanel
+        v-if="reviewVisible && reviewProposal"
+        :proposal="reviewProposal"
+        :readonly-review="readOnlyReview"
+        :probe-answers="live.probeAnswers"
+        :probe-disabled="live.sending"
+        :probe-receipt="probeReceipt"
+        :dropped-probe-answers="live.droppedProbeAnswers"
+        :error="confirmError ? '确认失败' : ''"
+        :material-count="materialCount"
+        @close="dismissProposalX"
+        @confirm="doConfirm"
+        @supplement="supplementViaChat"
+        @retry="doConfirm"
+        @pick-probe="onPickProbe"
+      />
 
       <!-- 生成中 -->
       <div v-else-if="phase === 'generating'" class="proposal proposal--center">
@@ -717,6 +646,7 @@ import { useGoalLive, type LiveMessage } from './useGoalLive';
 import { forgetRecentGoalForUser, loadRecentGoalsForUser, rememberRecentGoalForUser, withoutResumedEntry, type RecentGoalEntry } from '@/utils/recentGoals';
 import { isProbeAnswer, probeAnswerParts } from './probeAnswer';
 import V2Nav from './V2Nav.vue';
+import GoalProposalPanel from '@/components/goal/GoalProposalPanel.vue';
 import AiContentNote from '@/components/AiContentNote.vue';
 import MaterialUploadArea from '@/components/learning/MaterialUploadArea.vue';
 import type { UploadedMaterial } from '@/api/materials';
@@ -1495,15 +1425,8 @@ function stageMark(i: number) {
 /** 阶段标题拆两档（2026-11-05 用户裁定「全篇粗体显笨重」）：
     「拆题：把题目场景翻译成…」里冒号前是短标签（重）、冒号后是描述（常规）。
     没有冒号时整句按描述走，不再整句加粗。 */
-function stageHead(s: string): string {
-  const text = String(s ?? '');
-  const i = text.search(/[：:]/);
-  return i > 0 ? text.slice(0, i + 1) : '';
-}
-function stageTail(s: string): string {
-  const text = String(s ?? '');
-  const i = text.search(/[：:]/);
-  return i > 0 ? text.slice(i + 1) : text;
+function onPickProbe(payload: { probe: NonNullable<typeof live.proposal>['probes'][number]; optionId: string }) {
+  pickProbe(payload.probe, payload.optionId)
 }
 
 function stageCls(i: number) {
@@ -2839,17 +2762,6 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out);
 }
 /* dialog 三段：head（可关） / body（滚动） / foot（贴底不随内容滚） */
-.proposal {
-  width: min(620px, 100%);
-  max-height: 100%;
-  overflow: hidden;
-  background: var(--surface);
-  border: 1px solid color-mix(in srgb, var(--blue) 22%, transparent);
-  border-radius: 16px; /* 圆角阶梯：弹层 */
-  box-shadow: var(--mk-shadow-pop); /* 弹层档 */
-  display: flex; flex-direction: column;
-  animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
-}
 .proposal__head {
   flex: none;
   display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
@@ -2898,7 +2810,24 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
 }
 /* 主按钮吃左 1 : 右 2（终局动作比退路宽），次按钮只按内容宽 */
 .v2-page .proposal__foot .btn-primary { flex: 2 1 0; }
-.proposal--center { position: relative; display: grid; justify-items: center; text-align: center; gap: 12px; padding: 34px 28px; overflow-y: auto; }
+/* 确认面板已抽到 GoalProposalPanel（自带外卡）；生成中 / 终局状态仍在本页，
+   这里补回原 `.proposal` 的外卡材质，避免只剩内容没有卡片。 */
+.proposal--center {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 12px;
+  width: min(620px, 100%);
+  max-height: 100%;
+  padding: 34px 28px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--blue) 22%, transparent);
+  border-radius: 16px;
+  box-shadow: var(--mk-shadow-pop);
+  animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
+}
 /* 卡片内嵌按钮（2026-11-06 审计 §1 同心圆角）：外卡 16/12 圆角里不再塞全圆胶囊，
    改 8px 控件圆角；高度保 34（审计档 30~34 的上限）——它落在 .proposal--center
    卡片里、窄屏生成态也可见，不去碰 36 触控档（本钮不出现在移动端门禁量测的入口态） */

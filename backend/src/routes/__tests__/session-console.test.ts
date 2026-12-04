@@ -384,6 +384,46 @@ describe('GET /api/admin/session-console/:sessionId', () => {
     expect(data2.runtime.stageStatus.goal.ready).toBe(false);
   });
 
+  // 2026-12-05 目标页右栏同步：后台不再读 understanding 手拼字段，而是直接透出
+  // C 端 collectedData.confirmedProposal + lastConfirmation，前端复用同一确认面板。
+  it('goal.proposal：透出 confirmedProposal 与 lastConfirmation；无提案 → null', async () => {
+    const confirmedProposal = {
+      real_problem: '周报取数全靠手动复制',
+      first_deliverable: '独立写出周报取数查询',
+      plannedMilestones: 3,
+      previewStages: ['取数基础', '聚合与分组', '周报实战'],
+    };
+    mockPrisma.goal_conversations.findUnique.mockResolvedValue(goalConversationRow({
+      learningPathId: null,
+      collectedData: JSON.stringify({
+        messages: [{ role: 'user', content: '我想学 SQL 取数', time: '2026-08-11T10:00:00.000Z' }],
+        confidence: 0.9,
+        confirmedProposal,
+        lastConfirmation: { channel: 'chat', at: '2026-08-11T10:05:00.000Z', replyPreview: '就按这个方案' },
+        understanding: { real_problem: '手动汇总周报耗时' },
+      }),
+    }));
+    mockPrisma.learning_paths.findUnique.mockResolvedValue(null);
+    mockPrisma.milestones.findMany.mockResolvedValue([]);
+    mockPrisma.teaching_sessions.findMany.mockResolvedValue([]);
+    mockPrisma.learner_evidence.findMany.mockResolvedValue([]);
+
+    const handler = getRouteHandler('/:sessionId', 'get');
+    const res = createResponse();
+    await handler({ params: { sessionId: 'gc_1' } }, res);
+    const data = res.json.mock.calls[0][0].data;
+    expect(data.goal.proposal).toEqual({
+      proposal: confirmedProposal,
+      confirmation: { channel: 'chat', at: '2026-08-11T10:05:00.000Z', replyPreview: '就按这个方案' },
+    });
+
+    // 旧会话没有 confirmedProposal → null，前端回落到「尚未生成目标确认方案」
+    mockPrisma.goal_conversations.findUnique.mockResolvedValue(goalConversationRow({ learningPathId: null }));
+    const res2 = createResponse();
+    await handler({ params: { sessionId: 'gc_1' } }, res2);
+    expect(res2.json.mock.calls[0][0].data.goal.proposal).toBeNull();
+  });
+
   // 2026-10-28 数据审计回归：R8 时间模型 / R5 材料需求 / 成功标准与约束此前只在
   // 「查看原始数据」的整包 JSON 里；goal.understanding 视图必须把它们带出，
   // 且无可映射字段时裁成 null（前端不渲染占位）。路径截止日同批带出（库里 17 条有值）。

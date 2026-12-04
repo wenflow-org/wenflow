@@ -3,6 +3,7 @@
  * 只负责交互与展示：会话由后端真实 skill 处理，本地仅做视图恢复（localStorage），不新增任何落库逻辑。
  */
 import { computed, reactive, ref, watch } from 'vue';
+import { normalizeGoalProposal } from '@/components/goal/goalProposal';
 import {
   getGoalConversationCid,
   getGoalConversationMsgs,
@@ -72,22 +73,6 @@ function pickText(...candidates: unknown[]): string {
   return '';
 }
 
-function toList(input: unknown): string[] {
-  if (!input) return [];
-  const arr = Array.isArray(input) ? input : [input];
-  const out: string[] = [];
-  for (const item of arr) {
-    if (typeof item === 'string') {
-      const t = item.trim();
-      if (t && !INVALID_PATTERN.test(t) && !out.includes(t)) out.push(t);
-    } else if (item && typeof item === 'object') {
-      const obj = item as Record<string, unknown>;
-      const t = pickText(obj.title, obj.name, obj.stage, obj.label, obj.summary, obj.description);
-      if (t && !out.includes(t)) out.push(t);
-    }
-  }
-  return out;
-}
 
 /* 时间标签实现已统一到 learningChat.ts（nowTime / formatMsgTime），此处不再保留副本。 */
 
@@ -251,61 +236,7 @@ const stageIndex = computed(() => {
   return 1;
 });
 
-const proposal = computed(() => {
-  const cp = confirmedProposal.value;
-  if (!cp) return null;
-  const problem = pickText(
-    cp.real_problem, cp.problem,
-    understanding.value.real_problem, understanding.value.pain_points, understanding.value.surface_goal
-  );
-  const outcome = pickText(
-    cp.first_deliverable, cp.expected_outcome, cp.outcome,
-    understanding.value.success_criteria?.observable_result
-  );
-  // 预览口径与生成一致（走查 P7）：后端给出 plannedMilestones（与路径生成的
-  // targetMilestones 同源）与 previewStages（已剔除操作性阶段）时优先采用，
-  // 避免「预览承诺 4 段、实际只生成 3 段」。
-  // 承诺数量用 stageCount（生成口径）；列表是种子大纲，截到同一数量。
-  const plannedMilestones = typeof cp.plannedMilestones === 'number' ? cp.plannedMilestones : null;
-  const previewStages = toList(cp.previewStages);
-  const stages = (previewStages.length ? previewStages : toList(cp.key_stages ?? cp.stages ?? cp.outline))
-    .slice(0, plannedMilestones ?? 6);
-  const stageCount = plannedMilestones ?? stages.length;
-  const probes = toProbes(cp.prerequisiteDiagnostics ?? cp.prerequisite_diagnostics ?? cp.prerequisite_diagnostics_list);
-  // 2026-11-25 去时间化：确认弹窗只给方向与阶段结构，不再展示平台默认的单次分钟/
-  // 内容体量估算——默认 25 分钟不是用户给的约束，写成「单次约 25 分钟」会变成假承诺。
-  if (!problem && !outcome && stages.length === 0) return null;
-  return { outcome, stages, stageCount, probes };
-});
-
-/** 前置探测题（goal-conversation prerequisiteDiagnostics）→ 展示结构 */
-function toProbes(raw: unknown): Array<{
-  probeId: string;
-  targetConcept: string;
-  question: string;
-  options: Array<{ id: string; text: string }>;
-}> {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .map((p: any) => {
-      const options = Array.isArray(p?.options)
-        ? p.options.map((o: any) => ({
-            id: typeof o?.id === 'string' ? o.id : '',
-            text: typeof o?.text === 'string' ? o.text : String(o?.text ?? ''),
-          })).filter((o: { id: string; text: string }) => o.id && o.text)
-        : [];
-      if (!options.length) return null;
-      return {
-        probeId: typeof p?.probeId === 'string' ? p.probeId : '',
-        targetConcept: typeof p?.targetConcept === 'string' ? p.targetConcept : '',
-        question: typeof p?.question === 'string' ? p.question : '',
-        options,
-      };
-    })
-    .filter((p): p is NonNullable<typeof p> => !!p && !!p.probeId && !!p.question)
-    .slice(0, 2);
-}
-
+const proposal = computed(() => normalizeGoalProposal(confirmedProposal.value, understanding.value));
 /** 恢复信封是否代表一次失败（结构化输出连续校验失败等），用于补上重试入口 */
 function isFailedEnvelope(env: GoalConversationEnvelope): boolean {
   const state = env.runtimeEnvelope?.businessState;
