@@ -81,6 +81,28 @@ describe('总览 · 决策信息设计（2026-12-02）', () => {
     w.unmount();
   });
 
+  it('非 Skill 调用方不再伪装成可点行：path-agent 无独立详情，只有 skill: 行可点', async () => {
+    const w = await mountOverview();
+    const base = liveOverviewFull.value!;
+    liveOverviewFull.value = {
+      ...base,
+      topSkills: [
+        { agentId: 'path-agent', calls: 62, failed: 12 },
+        { agentId: 'skill:teaching-turn', calls: 100, failed: 0 },
+      ],
+    };
+    await nextTick();
+
+    const rows = w.findAll('.rankrow').filter((row) => !row.classes().includes('rankrow--head'));
+    expect(rows[0].classes()).not.toContain('rankrow--link');
+    expect(rows[0].attributes('role')).toBeUndefined();
+    expect(rows[0].attributes('tabindex')).toBeUndefined();
+    expect(rows[0].attributes('title')).toContain('没有独立 Skill 详情');
+    expect(rows[1].classes()).toContain('rankrow--link');
+    expect(rows[1].attributes('role')).toBe('button');
+    w.unmount();
+  });
+
   it('待处理事项最多 3 条，失败/总结合并，且按档位挂整行左边框', async () => {
     const w = await mountOverview();
     const base = liveOverviewFull.value!;

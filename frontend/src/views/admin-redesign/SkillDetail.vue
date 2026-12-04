@@ -81,7 +81,7 @@
             <div class="mk-section__head">
               <h4 class="mk-section__title">运行指标</h4>
               <!-- 账号范围与窗口一起挂在带头（2026-11-02 评审 R2）：本页读数含虚拟学习者，
-                   平台总览的 Skill 调用量 Top 5 只数真实账号——同一 Skill 同一窗口下
+                   平台总览的调用量 Top 5 只数真实账号——同一 Skill 同一窗口下
                    197 与 72 并存，不写范围就会被读成同一条数据对不上。 -->
               <span class="mk-card__meta" title="统计窗口内全部账号：真实账号与虚拟学习者的调用都计入">{{ statsRangeLabel }} · 含虚拟学习者</span>
             </div>

@@ -132,7 +132,7 @@
     <div class="row3">
       <div class="mk-card ov-card--rank">
         <div class="mk-card__head">
-          <span class="mk-card__title">Skill 调用量 Top 5</span>
+          <span class="mk-card__title">调用量 Top 5</span>
           <!-- 卡头 meta = 时间窗 + 账号范围。2026-10-21 曾把账号口径只写进 title
                （当时嫌可见副文啰嗦），2026-11-02 评审 R2 推翻了这一处理：同一 Skill
                在详情页读 197 次、这里读 72 次，两边都写「近 7 天」，差别只在这一卡不含
@@ -152,7 +152,7 @@
                  用户不用再靠 meta 文案猜「4497 · 683」哪段是哪口径 -->
             <div v-if="data.topSkills.length" class="rankrow rankrow--head" aria-hidden="true">
               <span class="rankrow__idx"></span>
-              <span class="rankrow__grow">Skill</span>
+              <span class="rankrow__grow">调用方</span>
               <span class="rankrow__bar"></span>
               <span class="rankrow__val rankrow__calls rankrow__val--col">调用次数</span>
               <span class="rankrow__val rankrow__col-failed">失败次数</span>
@@ -161,12 +161,14 @@
             <div
               v-for="(s, i) in data.topSkills"
               :key="s.agentId"
-              class="rankrow rankrow--link"
-              role="button"
-              tabindex="0"
-              @click="openSubPage('skill', skillIdOf(s.agentId))"
-              @keydown.enter.self.prevent="openSubPage('skill', skillIdOf(s.agentId))"
-              @keydown.space.self.prevent="openSubPage('skill', skillIdOf(s.agentId))"
+              class="rankrow"
+              :class="{ 'rankrow--link': isSkillCaller(s.agentId) }"
+              :role="isSkillCaller(s.agentId) ? 'button' : undefined"
+              :tabindex="isSkillCaller(s.agentId) ? 0 : undefined"
+              :title="isSkillCaller(s.agentId) ? undefined : '该调用方由编排流程记录，没有独立 Skill 详情'"
+              @click="openCaller(s.agentId)"
+              @keydown.enter.self.prevent="openCaller(s.agentId)"
+              @keydown.space.self.prevent="openCaller(s.agentId)"
             >
               <span class="rankrow__idx">{{ i + 1 }}</span>
               <!-- 英文主行（2026-10-25 用户「以英文为主」）：与 Skills 列表 / 详情 hero 同口径，
@@ -1091,6 +1093,17 @@ interface FeedView { time: string; text: string; desc: string; tone: BriefData['
    只读端点（effective-prompt / skill-model-configs / field-routings / prompt-lab-core）都按
    注册表裸 id 取数——直接透传前缀会让子视图全线 404/400/500、指标恒 0（FN8）。 */
 const skillIdOf = (agentId: string) => String(agentId || '').replace(/^(?:skill|agent):/, '')
+/**
+ * 调用量行点击（2026-12-04 高分屏逐按钮验收）：
+ * 榜单同时含 Skill（skill:xxx）与无 Skill 注册的 Agent（path-agent 等）。后者此前
+ * 一律跳 Skill 详情，页面落「未找到该 Skill」并连打 3 个 404；这类行只由编排流程
+ * 记录、没有可打开的详情，所以不伪装成按钮，只有真实 Skill 行可点。
+ */
+const isSkillCaller = (agentId: string) => String(agentId || '').startsWith('skill:')
+function openCaller(agentId: string) {
+  if (!isSkillCaller(agentId)) return
+  openSubPage('skill', skillIdOf(agentId))
+}
 /** 中文别名（目录 displayName）：只在它确实是别名（≠ id）时返回，供英文主行后括注。
     2026-10-25 用户「以英文为主」：总览此前只印中文名，与 Skills 列表 / 详情 hero 的英文身份两套读法。 */
 const skillAliasOf = (agentId: string): string => {

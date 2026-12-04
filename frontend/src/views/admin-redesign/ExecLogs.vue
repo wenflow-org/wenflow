@@ -226,7 +226,17 @@
                   </span>
                 </td>
                 <!-- Skill 格显完整名（原型 Skill 列=真实名；此前只给短标签、全名藏在 title 提示里） -->
-                <td v-if="!hiddenCols.has('agent')"><span class="mono exec-stage" :title="log.agent" role="button" tabindex="0" :aria-label="`查看 ${log.agent} 详情`" @click.stop="openSkillDrawer(log.agent)" @keydown.enter.stop.prevent="openSkillDrawer(log.agent)" @keydown.space.stop.prevent="openSkillDrawer(log.agent)">{{ log.agent }}</span></td>
+                <td v-if="!hiddenCols.has('agent')"><span
+                  class="mono exec-stage"
+                  :class="{ 'exec-stage--link': isRegisteredSkill(log.agent) }"
+                  :title="isRegisteredSkill(log.agent) ? `查看 ${log.agent} 详情` : `${log.agent}（流程节点，没有独立 Skill 详情）`"
+                  :role="isRegisteredSkill(log.agent) ? 'button' : undefined"
+                  :tabindex="isRegisteredSkill(log.agent) ? 0 : undefined"
+                  :aria-label="isRegisteredSkill(log.agent) ? `查看 ${log.agent} 详情` : undefined"
+                  @click.stop="isRegisteredSkill(log.agent) ? openSkillDrawer(log.agent) : undefined"
+                  @keydown.enter.stop.prevent="isRegisteredSkill(log.agent) ? openSkillDrawer(log.agent) : undefined"
+                  @keydown.space.stop.prevent="isRegisteredSkill(log.agent) ? openSkillDrawer(log.agent) : undefined"
+                >{{ log.agent }}</span></td>
                 <td v-if="!hiddenCols.has('trace')">
                   <span class="exec-tracecell">
                     <span class="mono exec-trace" :title="log.traceId" role="button" tabindex="0" :aria-label="`打开链路 ${shortTrace(log.traceId)} 的调用时间线`" @click.stop="openTraceFor(log)" @keydown.enter.stop.prevent="openTraceFor(log)" @keydown.space.stop.prevent="openTraceFor(log)">{{ shortTrace(log.traceId) }}</span>
@@ -653,6 +663,13 @@ watch(dataSource, () => {
   // 数据源/注册表切换即使查询参数未变也必须重拉，force 绕过同签名去重
   void applyServerQuery(true)
 })
+/** 2026-12-04 高分屏逐按钮验收：节点格此前对网关/流程行也开 Skill 详情，
+ *  api-gateway 等非注册 Skill 会落「未找到该 Skill」并发 404。只有注册表里的 Skill 才可点。 */
+const isRegisteredSkill = (agent: string): boolean => {
+  const id = String(agent || '').replace(/^skill:/, '')
+  return Object.keys(liveSkillStatsMap.value ?? {}).some((key) => key.replace(/^skill:/, '') === id)
+}
+
 function promptOf(log: { traceId: string; agent: string }): PromptMetaRow | undefined {
   const list = livePromptIndex.value[log.traceId]
   if (!list?.length) return undefined
@@ -1606,13 +1623,14 @@ html[data-theme='dark'] .exec-test-tag { background: #313235; color: var(--mk-mu
   font-size: var(--mk-admin-fs-body);
   font-weight: 600;
   color: var(--mk-table-primary);
-  cursor: pointer;
+  cursor: default;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 260px;
 }
-.exec-stage:hover { color: var(--mk-blue-text); text-decoration: underline; }
+.exec-stage--link { cursor: pointer; }
+.exec-stage--link:hover { color: var(--mk-blue-text); text-decoration: underline; }
 /* 模型 / Tokens 独立列：单行截断（同为 inline span，需 inline-block 让截断生效；
    自动布局下同样给固定上限，模型名过长不撑列） */
 .exec-model__name {
