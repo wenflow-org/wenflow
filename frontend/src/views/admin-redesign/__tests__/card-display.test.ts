@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   cardDisplayTitle, shortCardKey, cardTier, compareTier, isWallHiddenTag,
-  isWantSentence, syntheticPersonaName, personaDisplayName,
+  isWantSentence, syntheticPersonaName, personaDisplayName, tierLabel,
 } from '../cardDisplay'
 
 describe('cardDisplayTitle：卡名与目标合并成一句', () => {
@@ -134,5 +134,19 @@ describe('卡面不显示的内部 / 批次标签', () => {
     }
     expect(isWallHiddenTag('F5B')).toBe(false)
     expect(isWallHiddenTag('数学')).toBe(false)
+  })
+})
+
+describe('档位标签：E 是「窄目标」，不是整个「边界负样本」档（2026-12-04 走查）', () => {
+  it('E02/E03/E04 这些窄目标正样本不能再被读成负样本', () => {
+    expect(tierLabel('E')).toBe('E · 窄目标')
+    expect(tierLabel('F5B')).toBe('F5B · 分诊负样本')
+    expect(tierLabel('F5A')).toBe('F5A · 诊断纠偏')
+  })
+
+  it('档位名里不写负样本：负样本身份由 tags 的 negative 表达（徽标「负样本」）', async () => {
+    const { tagDisplayText } = await import('../cardTags')
+    expect(tagDisplayText('negative')).toBe('负样本')
+    expect(tierLabel('E')).not.toContain('负样本')
   })
 })
