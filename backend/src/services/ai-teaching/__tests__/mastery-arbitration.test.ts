@@ -443,3 +443,45 @@ describe('F1-c 误解失败路由占位键治理（不得产出 concept-N）', (
     expect(rerouteMisconceptionConceptKey('', attribution)).toBe(attribution!.conceptKey)
   })
 })
+
+describe('P0-3 掌握度不得被一次误判单向锁死（2026-12-04 外部深测）', () => {
+  const learning = { name: '表头行与金额列对齐校验', status: 'learning' as const, progress: 79 }
+  const masteredIncoming = { name: '表头行与金额列对齐校验', status: 'mastered' as const, progress: 100 }
+
+  it('先判错、后答对：仲裁按最新一次裁决，不再永久阻断晋升', () => {
+    const arbitration = buildCheckpointCodeArbitration([
+      { checkpointId: 'cp-1', passed: false, judgedBy: 'code', conceptName: '表头行与金额列对齐校验', submittedAt: '2026-12-04T02:00:00.000Z' },
+      { checkpointId: 'cp-2', passed: true, judgedBy: 'code', conceptName: '表头行与金额列对齐校验', submittedAt: '2026-12-04T02:10:00.000Z' },
+    ])
+    expect(arbitration.codeFailedConceptNames).toHaveLength(0)
+    expect(arbitration.codeJudgedConceptNames).toContain('表头行与金额列对齐校验')
+    const merged = knowledgeStateService.merge([learning], [masteredIncoming], false, arbitration)
+    expect(merged[0].status).toBe('mastered')
+    expect(merged[0].progress).toBe(100)
+  })
+
+  it('先答对、后判错：最新一次是负证据，仍然降级到 learning（不放任旧阳性）', () => {
+    const arbitration = buildCheckpointCodeArbitration([
+      { checkpointId: 'cp-1', passed: true, judgedBy: 'code', conceptName: '表头行与金额列对齐校验', submittedAt: '2026-12-04T02:00:00.000Z' },
+      { checkpointId: 'cp-2', passed: false, judgedBy: 'code', conceptName: '表头行与金额列对齐校验', submittedAt: '2026-12-04T02:10:00.000Z' },
+    ])
+    expect(arbitration.codeFailedConceptNames).toContain('表头行与金额列对齐校验')
+    const merged = knowledgeStateService.merge(
+      [{ name: '表头行与金额列对齐校验', status: 'mastered' as const, progress: 90 }],
+      [],
+      false,
+      arbitration,
+    )
+    expect(merged[0].status).toBe('learning')
+    expect(merged[0].progress).toBeLessThan(80)
+  })
+
+  it('本回合裁决覆盖历史：同回合答对可当场翻案', () => {
+    const arbitration = buildCheckpointCodeArbitration(
+      [{ checkpointId: 'cp-1', passed: false, judgedBy: 'code', conceptName: '表头行与金额列对齐校验' }],
+      { judgedBy: 'code', passed: true },
+      { conceptName: '表头行与金额列对齐校验' },
+    )
+    expect(arbitration.codeFailedConceptNames).toHaveLength(0)
+  })
+})

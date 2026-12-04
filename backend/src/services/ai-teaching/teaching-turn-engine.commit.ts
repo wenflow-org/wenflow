@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { logger } from '../../utils/logger';
+import { applySchemaHypothesisState, enqueueSchemaHypothesisDetection, shouldDetectSchemaHypothesis } from './teaching-schema-hypothesis';
 import { runBackgroundTask } from '../background-task-tracker.service';
 import { executeSkill, peerAgentDefinition } from '../../skills';
 import { teachingTurnAgentDefinition } from '../../skills/teaching-turn';
@@ -143,6 +144,7 @@ import {
 export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ result: any; committed: boolean }> {
   const { sessionId, session, message, options, context, hasLearnerImages, operationClaim, deferredEvidence, isResumeContinue, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousBranchState, previousLessonReport, exitTicketTurn, exitTicketState, exitTicketHistory, exitTicketAttempts, exitTicketVerdict, exitTicketGradedThisTurn, exitTicketFormatMiss, contractGap, contractGapDirective, independentGapKcs, turnMemoryWarmup, supplementPromotion, effectiveInitialKnowledgeState, frozenKnowledgeState, linkPlan, resumedEvent, submittedCheckpoint, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketCorrectAnswer, turnInput, supplementStatus, deferWholeStructureFigure, opportunityForTurn, studentLinkPayload, studentLinkStatus, studentLinkReadAttempted, turnStartedAt, turnResult, turnRuntimeEnvelope, rawTeachingOutput, promptDebug, supplementSyncOutcome, supplementSyncSlot, supplementSyncPayload, evaluation, previousClassroomStage, peerTriggered, effectiveLearnerMessage, peerMessage, peerStrategy, peerFollowUpQuestions, peerDebug, peerRuntimeEnvelope, nextStageDecision, learnerStateContext, classroomContext, classroomEvents, stageHistory, lastStage, teachingControlContext, narratedReply, deliveredSupplement, assistantMessage, teachingOutput, effectiveTeachingOutput, board, boardDesignFailures, boardDesignAttempts, phaseView, phaseState, completionReady, visualIntent, boardAttached, boardAttachmentReason, figureGateResult, boardReachesStudent, lastCorrectionNotes, storedBoard, taskChanged, boardLessonPlan, contractEvaluation, lessonEvidence, branchDecision, teachingTurns, envelopeCompletionSignal, completionAlignment, lessonPhaseEnabled, rawPoints, warmupOutcomes, pendingItems, completionTargets, endIntent, correctionNotesChanged, mergedCorrectionNotes, closureGate, closureRepeatStreak, forcedCompletionLoopBreak, masteryDegrade, mergedKnowledge, studentNeed, recovered, checkpointAttempt, completionPath, avgTargetProgress, anchorTarget } = ctx;
   const { boardForTurn } = ctx;
+  const schemaHypothesis = ctx.schemaHypothesis as { active: boolean; sinceMessages?: number } | undefined;
   let committed = false;
   // 课堂报告（每回合都写）：前端契约卡实时显示「已覆盖/独立证据/停车区」，
   // 结课时 wrapup/结算响应直接复用同一份，不另算一遍。
@@ -820,6 +822,9 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
       if (guarded.figures) assistantMessage.figures = guarded.figures;
     }
     const visibleBoard = studentVisibleBoard(boardForTurn);
+    // 假设推演态（2026-12-04 路线 A）：读写规则收在 teaching-schema-hypothesis.ts ——
+    // 本文件已到分层硬顶（>1000 行基线），不再往这里堆判定细节。
+    const hypothesisActive = applySchemaHypothesisState(teachingState, schemaHypothesis, !!checkpointCandidate, updatedMessages.length);
     const baseResult = {
     analysis: teachingOutput.analysis,
     aiResponse: teachingOutput.reply,
@@ -859,6 +864,7 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
     knowledgePoints: normalizeKnowledgePoints(mergedKnowledge),
     lessonContract,
     lessonReport,
+    activeHypothetical: hypothesisActive,
     lessonPhase: phaseView
       // 用 settle 之后的状态生成摘要（2026-11-26 工程外审）：此前发的是回合前快照，
       // 作答通过的那一回合 passedPhases 还少一个，前端阶段条要等下一回合才跳。
@@ -935,6 +941,12 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
           error: error instanceof Error ? error.message : String(error),
         });
       }
+    }
+
+    // 回合提交后异步判定「学员是否在要求改结构」（2026-12-04 路线 A）：不 await、不阻塞回复；
+    // 命中结果由下一回合取走。判定时机（假设态已生效 / 本轮有检查点 → 跳过）见 shouldDetectSchemaHypothesis。
+    if (shouldDetectSchemaHypothesis(schemaHypothesis, !!checkpointCandidate)) {
+      enqueueSchemaHypothesisDetection({ sessionId, revision: session.revision + 1, learnerMessage: String(effectiveLearnerMessage || message || ''), teacherReply: String(assistantMessage?.content || ''), boardPresent: !!boardForTurn?.figure });
     }
 
     // 误解台账（G-R-R Phase 2）：异步记录本轮结构化误解，best-effort 不阻断回合。

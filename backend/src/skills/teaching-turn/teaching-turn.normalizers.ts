@@ -2,7 +2,7 @@
 import { logger } from '../../utils/logger';
 import { getFallbackStrategies, normalizeStrategy } from '../../skills/teaching-strategy-selector';
 import { findArithmeticMismatches, type ArithmeticMismatch } from '../../services/ai-teaching/teaching-arithmetic-guard';
-import { normalizeForKeywordMatch, resolveUnderstandingReading } from '../../services/ai-teaching/checkpoint-shared';
+import { normalizeForKeywordMatch, resolveCheckpointStemGap, resolveUnderstandingReading } from '../../services/ai-teaching/checkpoint-shared';
 import { selfAssessmentSignalField } from '../../services/ai-teaching/self-assessment-signal';
 import { enforceMasteryPromotionLock } from '../../services/ai-teaching/teaching-precheck-arbiter';
 import { LOAD_BAND_INDEX, isLoadBand, resolveLoadBand } from '../../services/learning/load-band';
@@ -509,6 +509,32 @@ export function screenCheckpointOutput(
       impactedDimensions: ['checkpoint.question', 'checkpoint.options'],
       mitigationApplied: 'drop-checkpoint-skip-question-this-turn',
       rootCauseMessage: arithmetic.map((m) => m.expr).join('; '),
+    });
+    return null;
+  }
+  // 题面完整性（2026-12-04 外部深测 P0-2）：模型声明选择题却没给 options，或题面问
+  // 「下面哪句说法有问题」却没有任何句子/选项可读——normalizeCheckpoint 会把前者降级成
+  // short_answer，前端于是渲染出一张只有「小测」徽标 + 空题干 + 输入框的卡，学员只能跳过。
+  // 这类题不可作答，直接丢（课堂照常继续，下一轮按正常时机再出）。
+  const stemGap = resolveCheckpointStemGap({
+    question: checkpoint.question,
+    options: (value?.options as unknown) ?? checkpoint.options,
+    declaredType: value?.type,
+  });
+  if (stemGap) {
+    logger.warn('[TeachingTurnAgent] 检查点题面引用了选项/材料却没有给出，丢弃检查点（本轮回退为不出题）', {
+      kind: stemGap.kind,
+      snippet: stemGap.snippet,
+      declaredType: value?.type ?? null,
+      optionCount: Array.isArray(value?.options) ? value.options.length : 0,
+    });
+    recordDegradation({
+      source: 'ai-teaching/teaching-turn-checkpoint',
+      faultCategory: 'MODEL_CHECKPOINT_MISSING_OPTIONS',
+      severity: 'P2_DEGRADED',
+      impactedDimensions: ['checkpoint.question', 'checkpoint.options'],
+      mitigationApplied: 'drop-checkpoint-missing-stem-material',
+      rootCauseMessage: `${stemGap.kind}: ${stemGap.snippet}`,
     });
     return null;
   }

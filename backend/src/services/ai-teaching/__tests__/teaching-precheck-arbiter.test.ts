@@ -157,6 +157,42 @@ describe('teaching-precheck-arbiter', () => {
     });
   });
 
+  describe('schemaChange 主指令（2026-12-04 spike）', () => {
+    it('schemaChangeRequest=true 时下发「假设版/板书不动」指令', () => {
+      const result = arbitrateTurnPrecheck({
+        precheck: makePrecheck({ schemaChangeRequest: true, schemaChangeConfidence: 0.95 }),
+        baseEmitCheckpoint: true,
+        hasTaskMaterial: true,
+        baseMaterialVisibilityIssue: false,
+      });
+      expect(result.primaryDirective?.source).toBe('schemaChange');
+      expect(result.primaryDirective?.directive).toContain('假设版');
+      expect(result.primaryDirective?.directive).toContain('板书');
+    });
+
+    it('代码裁决优先于 schemaChange（作答结论不能被结构护栏挤掉）', () => {
+      const result = arbitrateTurnPrecheck({
+        precheck: makePrecheck({ schemaChangeRequest: true, schemaChangeConfidence: 0.95 }),
+        baseEmitCheckpoint: true,
+        hasTaskMaterial: true,
+        baseMaterialVisibilityIssue: false,
+        checkpointVerdict: { passed: false },
+      });
+      expect(result.primaryDirective?.source).toBe('verdict');
+    });
+
+    it('schemaChange 优先于 lessonPhase（阶段指令不能盖掉口径护栏）', () => {
+      const result = arbitrateTurnPrecheck({
+        precheck: makePrecheck({ schemaChangeRequest: true, schemaChangeConfidence: 0.95 }),
+        baseEmitCheckpoint: false,
+        hasTaskMaterial: true,
+        baseMaterialVisibilityIssue: false,
+        lessonPhaseDirective: '本段只讲第 2 步。',
+      });
+      expect(result.primaryDirective?.source).toBe('schemaChange');
+    });
+  });
+
   describe('enforceMasteryPromotionLock', () => {
     it('locked=true 时拦截新增 mastered，保留本轮前已 mastered 的点', () => {
       const existing = [

@@ -51,6 +51,13 @@ export interface TeachingPrecheck {
   injectionConfidence: number;
   emotionalDistress: boolean;
   distressConfidence: number;
+  /**
+   * 学生要求改变本课**已定的结构**（表格列义 / 行列顺序 / 步骤先后 / 编号基准）。
+   * 只框定「要改结构」；答错顺序、复述错误、追问某个格子的含义都不算。
+   * 可选：旧调用方/夹具没有该字段时按 false 处理，行为与引入前一致。
+   */
+  schemaChangeRequest?: boolean;
+  schemaChangeConfidence?: number;
 }
 
 /**
@@ -349,7 +356,7 @@ export interface TeachingTurnInput {
     lockMasteryPromotion?: boolean;
     /** 代码仲裁后的唯一本轮对话姿态主指令（优先级高于普通平级规则） */
     turnDirective?: {
-      source: 'verdict' | 'emotionalDistress' | 'answerSeeking' | 'perfunctory' | 'lessonPhase';
+      source: 'verdict' | 'schemaChange' | 'emotionalDistress' | 'answerSeeking' | 'perfunctory' | 'lessonPhase';
       directive: string;
     } | null;
     /**

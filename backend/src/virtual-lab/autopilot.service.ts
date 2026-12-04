@@ -10,6 +10,7 @@
  * 状态持久化在 stageResults.autopilot（前端驾驶舱直接读取展示）。
  */
 import prisma from '../config/database'
+import { appendSessionLogs } from '../services/virtual-lab/virtual-session-log-store'
 import { logger } from '../utils/logger'
 import { withTransaction } from '../utils/with-transaction'
 import { runWithContext } from '../gateway/api-gateway/context'
@@ -119,6 +120,31 @@ export class AutopilotService {
    * 要么在之后（覆盖本键之外的内容不受影响）。注意只替换 `autopilot` 这一个顶层键，
    * 其它键一律沿用事务内读到的最新值。
    */
+  /**
+   * 往会话日志追加一条自动驾驶生命周期记录（2026-12-04 座舱盲盒修复）。
+   *
+   * 为什么由 autopilot 写：创建会话只写了「已创建」一条，真正的推进循环在后台，
+   * 座舱看不到任何心跳就只能在黑屏里等。这里在「入队 / 启动 / 失败」三类状态切换点
+   * 各落一条可读记录，运营打开会话日志能立刻看出卡在哪一步。写失败只告警，不影响运行。
+   */
+  private async logLifecycle(
+    sessionId: string,
+    action: string,
+    extra: Record<string, unknown> = {}
+  ): Promise<void> {
+    await appendSessionLogs(sessionId, [{
+      timestamp: new Date().toISOString(),
+      phase: 'stage-transition',
+      details: { output: { action, ...extra } }
+    }]).catch((error: unknown) => {
+      logger.warn('[autopilot] 生命周期日志写入失败（不阻断运行）', {
+        sessionId,
+        action,
+        error: error instanceof Error ? error.message : String(error)
+      })
+    })
+  }
+
   private async writeState(
     sessionId: string,
     patch: Partial<AutopilotState>,
@@ -200,6 +226,9 @@ export class AutopilotService {
         used: this.runningSessions.size,
         limit: this.concurrencyLimit
       })
+      await this.logLifecycle(sessionId, 'autopilot-queued', {
+        position, target, mode, used: this.runningSessions.size, limit: this.concurrencyLimit
+      })
       return { runId: `queued_${sessionId.slice(0, 8)}_${Date.now()}`, mode, target, queued: true, position }
     }
 
@@ -248,6 +277,9 @@ export class AutopilotService {
     })
 
     logger.info('[autopilot] 启动全自动运行', { sessionId, runId, mode, target, stage: session.currentStage, maxTurns: lessonTurnCap })
+    await this.logLifecycle(sessionId, 'autopilot-started', {
+      runId, mode, target, stage: session.currentStage, maxTurns: lessonTurnCap
+    })
 
     setImmediate(() => {
       void this.execute(sessionId, mode, runId, target).catch(async (error) => {
@@ -278,6 +310,10 @@ await this.writeState(sessionId, {
           completedAt: new Date().toISOString(),
           lastError: String(error instanceof Error ? error.message : error).slice(0, 500)
         }).catch(() => undefined)
+        await this.logLifecycle(sessionId, 'autopilot-failed', {
+          runId, mode, target,
+          error: String(error instanceof Error ? error.message : error).slice(0, 500)
+        })
       }).finally(() => {
         this.runningSessions.delete(sessionId)
         void this.drainQueue()
@@ -554,6 +590,8 @@ await this.writeState(sessionId, {
       lastError: reason
     })
     logger.info('[autopilot] 全自动已停止', { sessionId, reason })
+    // 停止也要留痕：否则座舱看到「自动运行: stopped」却翻不到任何说明
+    await this.logLifecycle(sessionId, 'autopilot-stopped', { reason })
   }
 
   // ---------------------------------------------------------------------------

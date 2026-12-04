@@ -699,7 +699,7 @@ export async function applyTimeoutWrapupFallback(sessionId: string): Promise<voi
     // 在读态先捕获，清理成功后再写证据。
     const pendingCheckpointAtTimeout = getPendingCheckpoint(session.teachingState);
 
-    // 活跃时长：按消息时间戳估算（间隔 > 30 分钟视为暂停），避免把 idle 时间算入
+    // 活跃时长：按消息时间戳估算（间隔 > 20 分钟视为暂停），避免把 idle 时间算入
     const messages = Array.isArray(session.messages) ? session.messages : [];
     const times = messages
       .map((m) => (m.timestamp ? new Date(m.timestamp).getTime() : NaN))
@@ -707,7 +707,7 @@ export async function applyTimeoutWrapupFallback(sessionId: string): Promise<voi
       .sort((a, b) => a - b);
     let activeMinutes = 0;
     for (let i = 1; i < times.length; i++) {
-      activeMinutes += Math.min((times[i] - times[i - 1]) / 60000, 30);
+      activeMinutes += Math.min((times[i] - times[i - 1]) / 60000, 20);
     }
     const durationMinutes = Math.max(1, Math.round(activeMinutes));
 

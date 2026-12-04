@@ -91,6 +91,8 @@ export async function buildTeachingTurnInput(
     lessonPhase?: LessonPhaseTurnView | null;
     /** 决策模型前置信号（功能关闭/失败时为 null，不注入任何字段） */
     precheck?: TeachingPrecheck | null;
+    /** 跨轮假设推演态（上一回合异步判定命中、且状态仍有效时置 true） */
+    activeHypothetical?: boolean;
   } = {},
 ): Promise<TeachingTurnInput> {
   const compression = teachingContextCompressionService.compress(session.messages);
@@ -157,6 +159,7 @@ export async function buildTeachingTurnInput(
     checkpointVerdict: options.checkpointVerdict,
     exitTicketVerdict: options.exitTicketVerdict,
     lessonPhaseDirective: options.lessonPhase?.directive ?? null,
+    activeHypothetical: options.activeHypothetical === true,
   });
 
   const scenario: TeachingTurnInput['scenario'] = {

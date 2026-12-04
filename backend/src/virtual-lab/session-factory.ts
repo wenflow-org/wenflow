@@ -5,10 +5,13 @@
  * 同时被 admin 路由与实验矩阵批量运行器复用，保证单一实现。
  */
 
-import { randomUUID as uuidv4 } from 'crypto';
+import { randomUUID as uuidv4, randomBytes } from 'crypto';
+import bcrypt from 'bcryptjs';
 import prisma from '../config/database';
 import blackboxVirtualLearnerRunner from './blackbox-runner';
 import { withKeyedLock } from '../utils/keyed-lock';
+import { appendSessionLogs } from '../services/virtual-lab/virtual-session-log-store';
+import { cleanDisplayName } from '../services/virtual-lab/card-display-name';
 
 export const SIMULATION_FRICTION_BUDGETS = ['none', 'low', 'normal', 'high', 'stress_test'] as const;
 export type SimulationFrictionBudget = typeof SIMULATION_FRICTION_BUDGETS[number];
@@ -179,6 +182,52 @@ export function createStorySelectionError(message: string, code: string) {
   return error;
 }
 
+/**
+ * 纯档案卡的 owner 惰性补建（2026-12-04 座舱盲盒修复的连带缺陷）。
+ *
+ * 2026-10-29 拍板「卡库不是账号，只是档案」：卡导入只建 `virtual_learner_profiles`（userId=null），
+ * 只有派生（cloneCardsToLearners）才建 users 行。但 `virtual_sessions.userId` 是必填外键，
+ * 于是从卡墙直接发起实验会 prisma 校验失败 500（`Argument 'users' is missing`），
+ * 前端只看到「启动失败」，运营完全不知道是数据形态问题。
+ *
+ * 处理：启动会话时若档案无 owner，就地补一个 isVirtualLearner 账号并写回 userId——
+ * 账号是会话归属与技术需要，不改变「卡是可复制的模板」这一语义（派生的副本另有自己的账号）。
+ */
+async function ensureProfileOwner(profile: { id: string; userId: string | null; learningGoal: string | null; profile: string | null }): Promise<string> {
+  if (profile.userId) return profile.userId;
+
+  const parsed = parseJson<Record<string, any>>(profile.profile, {});
+  const seed = (parsed.personaSeed || {}) as Record<string, any>;
+  const rawName = String(
+    seed.nickname
+    || seed.nameHint
+    || seed.scenarioCard?.learnerName
+    || parsed.cardKey
+    || profile.learningGoal
+    || '虚拟学习者'
+  ).trim();
+  const name = cleanDisplayName(rawName) || '虚拟学习者';
+
+  const userId = uuidv4();
+  const user = await prisma.users.create({
+    data: {
+      id: userId,
+      email: `virtual_${userId.slice(0, 8)}@test.local`,
+      name,
+      password: await bcrypt.hash(randomBytes(32).toString('hex'), 10),
+      role: 'user',
+      currentLevel: 'beginner',
+      isAdmin: false,
+      isVirtualLearner: true,
+      updatedAt: new Date()
+    }
+  });
+  // 写回档案，后续每次启动都复用同一账号（会话归属、材料目录、统计口径都按 userId 走）
+  await prisma.virtual_learner_profiles.update({ where: { id: profile.id }, data: { userId: user.id } });
+  console.info('[session-factory] 纯档案卡补建 owner 账号', { profileId: profile.id, userId: user.id, name });
+  return user.id;
+}
+
 export async function createSessionForProfile(
   profileId: string,
   options: {
@@ -308,12 +357,36 @@ export async function createSessionForProfile(
     data: {
       id: uuidv4(),
       virtualProfileId: profileId,
-      userId: profile.userId,
+      // 纯档案卡（userId=null）先补 owner：virtual_sessions.userId 是必填外键
+      userId: await ensureProfileOwner(profile),
       status: 'created',
       currentStage: 'goal',
       logs: '[]',
       stageResults,
     }
+  });
+
+  // 首条生命周期日志（2026-12-04 座舱盲盒修复）：此前会话创建后日志子表零行，
+  // 座舱「会话日志」显示「暂无日志」，运营分不清是排队中、还是根本没起来。
+  // 建会话即落一条可读起点，后续每条阶段推进都接在它后面。
+  await appendSessionLogs(session.id, [{
+    timestamp: new Date().toISOString(),
+    phase: 'stage-transition',
+    details: {
+      output: {
+        action: 'session-created',
+        stage: 'goal',
+        storyTitle: storyContext?.title || null,
+        mode: blackboxState && Object.keys(blackboxState).length ? 'blackbox' : 'assisted',
+        frictionBudget
+      }
+    }
+  }]).catch((error: unknown) => {
+    // 日志写失败不能挡住建会话（观察面缺一条，不影响实验本身）
+    console.warn('[session-factory] 首条生命周期日志写入失败（不阻断建会话）', {
+      sessionId: session.id,
+      error: error instanceof Error ? error.message : String(error)
+    });
   });
 
   return { ...session, storyContext, experiment: (stageResultsObject as any).experiment || null };

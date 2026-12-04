@@ -112,6 +112,7 @@ import { BOARD_DESIGN_BASE_INSTRUCTION, boardPromptInputForTeacher, decideBoardA
 import { designBoard } from './teaching-board-design.service';
 import { enqueueTurnObservation } from './teaching-observer.service';
 import { resolveTeachingPrecheckForTurn } from './teaching-precheck.service';
+import { resolveSchemaHypothesisState } from './teaching-schema-hypothesis';
 import {
   isLearnerConfusionSignal,
   lessonPhaseSummary,
@@ -365,6 +366,10 @@ export async function processStudentMessage(
       messages: updatedMessages,
       taskTitle: context.taskTitle,
       taskDescription: context.taskDescription,
+      // 决策模型要分清「作答」与「改结构」：把老师挂着的待答题和板书在场性一起给它，
+      // 否则学生答错顺序最容易被误判成 schema_change_request（2026-12-04 spike）。
+      teacherQuestion: getPendingCheckpoint(previousTeachingState)?.question ?? null,
+      boardPresent: !!boardForTurn?.figure,
     }),
     linkPlan.action === 'read'
       ? readStudentLink(session.userId, linkPlan.url)
@@ -383,6 +388,17 @@ export async function processStudentMessage(
   const exitTicketCorrectAnswer = exitTicketTurn.graded
     ? describeCorrectAnswer(exitTicketHistory[exitTicketHistory.length - 1])
     : null;
+  // 跨轮假设推演态（2026-12-04 路线 A）：上一回合异步判定命中后，在这里取走并激活；
+  // 检查点产生/作答、阶段切换、TTL 到期都视为假设态结束。
+  const schemaHypothesis = resolveSchemaHypothesisState({
+    sessionId: session.id,
+    previousRevision: session.revision,
+    previousState: previousTeachingState,
+    messageCount: updatedMessages.length,
+    checkpointTouched: !!submittedCheckpoint,
+    phaseChanged: !!phaseView
+      && String(previousTeachingState.lessonPhase?.phase || '') !== String(phaseView.state.phase || ''),
+  });
   const turnInput = await buildTeachingTurnInput({
     ...session,
     // 断线续讲：把 session-resumed 追加进本轮可见事件（非续讲回合不带该键，行为不变）。
@@ -431,6 +447,7 @@ export async function processStudentMessage(
     // 真课里就出现「核心 KC 缺独立证据、老师只能在正文里口头提问、证据永不落账」的死结。
     // 阶段协议下出题时机只有阶段机一个权威：forceCheckpoint 旁路不参与（它正是「小测跑步机」的发动机）。
     precheck,
+    activeHypothetical: schemaHypothesis.active,
     forceCheckpoint: !phaseView
       && previousLessonReport?.met === false
       && !previousTeachingState.pendingCheckpoint
@@ -654,8 +671,14 @@ export async function processStudentMessage(
     message,
     submittedCheckpoint,
     checkpointJudgement: options.checkpointJudgement,
+    // 与 buildTeachingTurnInput 的 correctAnswer 注入条件同源：只有答对 / 重答次数用完，
+    // 模型才拿到答案键；其余回合它对「正确答案」的任何指认都是猜测（P0-1 硬门据此启用）。
+    checkpointAnswerKeyShared: options.checkpointJudgement?.passed === true
+      || submittedCheckpointAttempts >= CHECKPOINT_MAX_ATTEMPTS,
     exitTicketTurn,
     exitTicketVerdict,
+    // 已判分的终检题：回复守卫据此核对模型解释里的答案指认是否与答案键一致（P0-1）
+    exitTicketForVerdict: exitTicketTurn.graded ? exitTicketTurn.state : null,
     previousTeachingState,
     failedConceptFollowupGuard: options.failedConceptFollowupGuard,
   });
@@ -927,7 +950,7 @@ export async function processStudentMessage(
   const visualsCtx: Record<string, any> = { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, teachingOutput, effectiveTeachingOutput, assistantMessage, board, boardDesignFailures, boardDesignAttempts, phaseView, phaseState, boardForTurn, completionReady, isResumeContinue, opportunityForTurn, deferWholeStructureFigure, visualOpportunity, nextStageDecision, turnInput, deliveredSupplement, narratedReply, isFirstTurnOfTask, boardViewForTurn };
   await applyTurnVisualsPipeline(visualsCtx);
   ({ board, boardForTurn, assistantMessage, teachingOutput, effectiveTeachingOutput } = visualsCtx);
-  const commitOut = await commitTeachingTurn({ sessionId, session, message, options, context, hasLearnerImages, operationClaim, deferredEvidence, isResumeContinue, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousBranchState, previousLessonReport, exitTicketTurn, exitTicketState, exitTicketHistory, exitTicketAttempts, exitTicketVerdict, exitTicketGradedThisTurn, exitTicketFormatMiss, contractGap, contractGapDirective, independentGapKcs, turnMemoryWarmup, supplementPromotion, effectiveInitialKnowledgeState, frozenKnowledgeState, linkPlan, resumedEvent, submittedCheckpoint, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketCorrectAnswer, turnInput, supplementStatus, deferWholeStructureFigure, opportunityForTurn, studentLinkPayload, studentLinkStatus, studentLinkReadAttempted, turnStartedAt, turnResult, turnRuntimeEnvelope, rawTeachingOutput, promptDebug, supplementSyncOutcome, supplementSyncSlot, supplementSyncPayload, evaluation, previousClassroomStage, peerTriggered, effectiveLearnerMessage, peerMessage, peerStrategy, peerFollowUpQuestions, peerDebug, peerRuntimeEnvelope, nextStageDecision, learnerStateContext, classroomContext, classroomEvents, stageHistory, lastStage, teachingControlContext, narratedReply, deliveredSupplement, assistantMessage, teachingOutput, effectiveTeachingOutput, board, boardDesignFailures, boardDesignAttempts, phaseView, phaseState, boardForTurn, completionReady, storedBoard, taskChanged, boardLessonPlan, lessonPhaseEnabled, predictionReady, visualOpportunity, taughtSoFar, previousCheckpointRows, previousTeachingAssistantCount, recovered, endIntent, anchorTarget, ...evaluation, ...visualsCtx });
+  const commitOut = await commitTeachingTurn({ sessionId, session, message, options, context, hasLearnerImages, operationClaim, deferredEvidence, isResumeContinue, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousBranchState, previousLessonReport, exitTicketTurn, exitTicketState, exitTicketHistory, exitTicketAttempts, exitTicketVerdict, exitTicketGradedThisTurn, exitTicketFormatMiss, contractGap, contractGapDirective, independentGapKcs, turnMemoryWarmup, supplementPromotion, effectiveInitialKnowledgeState, frozenKnowledgeState, linkPlan, resumedEvent, submittedCheckpoint, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketCorrectAnswer, turnInput, supplementStatus, deferWholeStructureFigure, opportunityForTurn, studentLinkPayload, studentLinkStatus, studentLinkReadAttempted, turnStartedAt, turnResult, turnRuntimeEnvelope, rawTeachingOutput, promptDebug, supplementSyncOutcome, supplementSyncSlot, supplementSyncPayload, evaluation, previousClassroomStage, peerTriggered, effectiveLearnerMessage, peerMessage, peerStrategy, peerFollowUpQuestions, peerDebug, peerRuntimeEnvelope, nextStageDecision, learnerStateContext, classroomContext, classroomEvents, stageHistory, lastStage, teachingControlContext, narratedReply, deliveredSupplement, assistantMessage, teachingOutput, effectiveTeachingOutput, board, boardDesignFailures, boardDesignAttempts, phaseView, phaseState, boardForTurn, completionReady, storedBoard, taskChanged, boardLessonPlan, lessonPhaseEnabled, predictionReady, visualOpportunity, taughtSoFar, previousCheckpointRows, previousTeachingAssistantCount, recovered, endIntent, anchorTarget, ...evaluation, ...visualsCtx, schemaHypothesis });
   committed = commitOut.committed;
   return commitOut.result;
   } finally {

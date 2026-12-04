@@ -56,6 +56,8 @@ export function useCheckpointFlow(
     peerFollowUpQuestions?: string[];
     isCompletion?: boolean;
     reArmed?: boolean;
+    /** 假设推演态（后端回合后异步判定，2026-12-04） */
+    activeHypothetical?: boolean;
   }) => void
 ) {
   const checkpoint = ref<Record<string, any> | null>(null);

@@ -26,6 +26,7 @@ import {
   CHECKPOINT_MAX_ATTEMPTS,
   normalizeForKeywordMatch,
   parseSessionArtifacts,
+  resolveCheckpointStemGap,
   resolveUnderstandingReading,
   type CheckpointConceptAttribution,
 } from './checkpoint-shared';
@@ -224,15 +225,20 @@ export function isCheckpointRetryCoolingDown(
 }
 
 /**
- * 契约缺口是否**只剩已判错的 KC**（2026-11-24 真跑复盘）。
+ * 契约缺口是否**只剩已经追过的 KC**（2026-11-24 真跑复盘；2026-12-04 修订）。
  *
  * 真跑样本：本节唯一缺证据的 KC 就是「锁定钟点格读数」，而它已经在本会话被两个 cpId
  * 判错 4 次。forceCheckpoint 每轮仍会为它出题——但学生刚被讲解/纠错后再答，拿到的
  * 是「提示后通过」，本来就不满足「独立证据」；继续重测既补不上契约，也把课堂变成审讯。
  *
- * 口径：把 missingKcs + independentGapKcs 归一后，若每个目标 KC 都已有一次代码判错，
- * 就不再用 forceCheckpoint 去追；本节以 met=false 诚实收口，把独立验证留给下一节。
- * 只要还有一个「从未被判错」的缺口，就仍然允许强制出题（那才是真正缺证据的 KC）。
+ * 口径：把 missingKcs + independentGapKcs 归一后，若每个目标 KC 都已经**换过 ≥2 道题**
+ * 仍判错（或同一题重答次数到顶），就不再用 forceCheckpoint 去追；本节以 met=false 诚实收口，
+ * 把独立验证留给下一节。只要还有一个「只判错过一次、还没换题重试」的缺口，就仍然允许强制出题。
+ *
+ * 2026-12-04 修订原因（外部深测 P0-3）：旧口径「判错过一次就永不再追」让**一次误判**
+ * 直接等于契约永锁——学员之后连续答对多条相关口径也拿不到独立证据，课无法完成结算。
+ * 判分器不是全知的：至少给它一次换题复核的机会，再判定「这个 KC 本节补不上」。
+ * 另外，最近一次裁决已是答对的概念不算缺口（buildCheckpointCodeArbitration 同口径）。
  */
 export function hasOnlyAlreadyFailedGaps(
   targets: unknown[],
@@ -241,14 +247,31 @@ export function hasOnlyAlreadyFailedGaps(
   const normalize = (value: unknown) => normalizeForKeywordMatch(String(value ?? ''));
   const normalizedTargets = [...new Set(targets.map(normalize).filter(Boolean))];
   if (normalizedTargets.length === 0) return false;
-  const history = Array.isArray(teachingState?.checkpointHistory) ? teachingState.checkpointHistory : [];
-  const failed = new Set(
-    history
-      .filter((row: any) => row && row.passed === false && row.voided !== true)
-      .map((row: any) => normalize(row.conceptName ?? row.conceptKey))
-      .filter(Boolean),
-  );
-  return normalizedTargets.every((target) => failed.has(target));
+  const history = (Array.isArray(teachingState?.checkpointHistory) ? teachingState.checkpointHistory : [])
+    .filter((row: any) => row && row.voided !== true && row.skipped !== true);
+
+  const verdictOf = (row: any) => (row?.passed === true ? 'pass' : 'fail');
+  return normalizedTargets.every((target) => {
+    const rows = history.filter((row: any) => {
+      const name = normalize(row.conceptName ?? row.conceptKey);
+      return name.length > 0 && name === target && (row.judgedBy === 'code' || row.judgedBy === 'model-rubric' || row.judgedBy == null);
+    });
+    if (rows.length === 0) return false;
+    // 只统计「最近一次答对之后」的失败（答对即翻案，与掌握聚合同一口径）
+    const lastPassIndex = rows.map(verdictOf).lastIndexOf('pass');
+    const failuresAfterPass = rows.slice(lastPassIndex + 1).filter((row: any) => verdictOf(row) === 'fail');
+    if (failuresAfterPass.length === 0) return false;
+    // 同一道题重答到顶（attempts >= CHECKPOINT_MAX_ATTEMPTS）也算追过；
+    // 否则以「换过几道不同的题」计：≥2 道仍错 = 本节不再追。
+    const exhaustedSameCheckpoint = failuresAfterPass.some((row: any) => {
+      const attempts = Number(row?.attempts);
+      return Number.isFinite(attempts) && attempts >= CHECKPOINT_MAX_ATTEMPTS;
+    });
+    const distinctFailedCheckpoints = new Set(
+      failuresAfterPass.map((row: any) => String(row?.checkpointId ?? '').trim()).filter(Boolean),
+    ).size;
+    return exhaustedSameCheckpoint || distinctFailedCheckpoints >= CHECKPOINT_MAX_ATTEMPTS;
+  });
 }
 
 /**
@@ -280,7 +303,18 @@ export function getPendingCheckpoint(teachingState: Record<string, any> | null |
   const raw = teachingState?.pendingCheckpoint
     || parseSessionArtifacts(teachingState).pendingCheckpoint
     || null;
-  return raw ? normalizeCheckpointShape(raw as TeachingCheckpoint) : null;
+  if (!raw) return null;
+  // 存量脏题兜底（2026-12-04 深测 P0-2）：题面问「下面哪句」却没有选项/材料的历史卡，
+  // 读侧直接视为不存在——刷新后卡消失，而不是把一张无法作答的卡永远挂在课堂上。
+  // 出题出口已由 screenCheckpointOutput 拦截（含「声明选择题却无选项」）；读侧只拦
+  // 「题面明确引用了材料却什么都没给」这一类，避免把测试夹具/存量畸形形状一并判死。
+  const stemGap = resolveCheckpointStemGap({
+    question: (raw as any).question,
+    options: (raw as any).options,
+    declaredType: (raw as any).type,
+  });
+  if (stemGap?.kind === 'missing-material') return null;
+  return normalizeCheckpointShape(raw as TeachingCheckpoint);
 }
 
 /** 归一混合形状并记录一次降级事实（供出题入口使用；纯读路径保持静默）。 */
@@ -494,6 +528,10 @@ export interface CheckpointCodeArbitration {
  * - **attempts_exhausted 不需单独通道**：它由同一检查点的失败作答行派生，失败行本身即负证据；
  * - 本回合裁决显式并入：merge 在判分落 checkpointHistory 之前执行（teaching-turn-engine 内
  *   mergedKnowledge 先算、checkpoint 分支后走），当轮失败必须从入参带上。
+ *
+ * 2026-12-04（外部深测 P0-3）：**按概念取最新一次裁决，而不是「会话内出现过失败就永久失败」**。
+ * 旧口径下一次误判会把概念永久钉在 codeFailed，后续答对也无法晋升（掌握度单向锁死 + 契约
+ * 永远缺证据 → 课无法完成）。判分器的可信度不能高于「最近一次作答」这条证据本身。
  */
 export function buildCheckpointCodeArbitration(
   history: unknown,
@@ -503,20 +541,26 @@ export function buildCheckpointCodeArbitration(
   const failed = new Set<string>();
   const judged = new Set<string>();
   const rows = Array.isArray(history) ? history : [];
+  /** 概念 → 最新一次 code 裁决（checkpointHistory 按追加顺序落库，数组顺序即时间顺序） */
+  const latest = new Map<string, { passed: boolean }>();
   for (const row of rows) {
     if (!row || (row.judgedBy !== 'code' && row.judgedBy !== 'model-rubric')) continue;
     const name = typeof row.conceptName === 'string' ? row.conceptName.trim().toLowerCase() : '';
     if (!name) continue;
     judged.add(name);
-    if (row.passed === false) failed.add(name);
+    latest.set(name, { passed: row.passed === true });
   }
+  // 本回合裁决是最新证据：它覆盖历史（答对即翻案，答错即负证据）
   const currentName = typeof currentCheckpoint?.conceptName === 'string'
     ? currentCheckpoint.conceptName.trim().toLowerCase()
     : '';
   if (currentName && currentVerdict
     && (currentVerdict.judgedBy === 'code' || currentVerdict.judgedBy === 'model-rubric')) {
     judged.add(currentName);
-    if (currentVerdict.passed === false) failed.add(currentName);
+    latest.set(currentName, { passed: currentVerdict.passed === true });
+  }
+  for (const [name, verdict] of latest) {
+    if (verdict.passed === false) failed.add(name);
   }
   return {
     codeFailedConceptNames: Array.from(failed),

@@ -2,6 +2,7 @@ import type { TeachingPrecheck, TeachingTurnKnowledgePoint } from '../../skills/
 
 export type TurnDirectiveSource =
   | 'verdict'
+  | 'schemaChange'
   | 'emotionalDistress'
   | 'answerSeeking'
   | 'perfunctory'
@@ -26,7 +27,19 @@ export interface TurnPrecheckArbitrationInput {
   checkpointVerdict?: { passed: boolean; detail?: string | null; correctAnswer?: string | null } | null;
   exitTicketVerdict?: { passed: boolean; detail?: string | null; correctAnswer?: string | null } | null;
   lessonPhaseDirective?: string | null;
+  /** 上一回合异步判定命中、且状态仍有效：本课处于假设推演态（板书仍是基准）。 */
+  activeHypothetical?: boolean;
 }
+
+export const SCHEMA_CHANGE_DIRECTIVE =
+  '学生本轮要求改变本课已定的结构（列义/列序/行的先后/步骤先后）：不要把变更说成已经生效。'
+  + '板书是基准；先明确一句「这是假设版，板书不动」，再用一句话点出假设版的关键差别，然后回到板上主线，'
+  + '不要因为假设推演丢掉本段进度。'
+  + '不得用「板子只是底稿/参照」「按对话里那版」把两套口径说成并存。';
+
+export const ACTIVE_HYPOTHETICAL_DIRECTIVE =
+  '本课正处于假设推演态：板书仍是基准，调整版只能当作假设讲，不要说成已生效；'
+  + '引用顺序时按板上标签走（「板上第1步…」），假设版另用「假设版」措辞。';
 
 export interface TurnPrecheckArbitrationResult {
   hardGates: TurnPrecheckHardGates;
@@ -61,6 +74,19 @@ export function arbitrateTurnPrecheck(
     primaryDirective = {
       source: 'verdict',
       directive: '先按系统代码裁决如实给出本轮作答结论（通过/未通过及缺漏要点），再继续后续引导。',
+    };
+  } else if (precheck?.schemaChangeRequest === true) {
+    // 单点下发（2026-12-04 spike）：只在仲裁器里给这一条，提示词里不再写同义规则，
+    // 避免两处文案互相稀释，也避免长提示词把它压成第 N 条平级建议。
+    primaryDirective = {
+      source: 'schemaChange',
+      directive: SCHEMA_CHANGE_DIRECTIVE,
+    };
+  } else if (input.activeHypothetical === true) {
+    // 跨轮延续：学员本轮没再提「改」，但上一回合的假设态仍有效。
+    primaryDirective = {
+      source: 'schemaChange',
+      directive: ACTIVE_HYPOTHETICAL_DIRECTIVE,
     };
   } else if (precheck?.emotionalDistress === true) {
     primaryDirective = {

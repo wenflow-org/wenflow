@@ -25,7 +25,7 @@ import type { BoardState } from './board-state';
 import { fixBoardAxisDeixis } from './board-lesson';
 import { findPreviousAssistantReply } from './teaching-repetition-guard';
 import { findRepeatedQuestionAfterAnswer } from './question-loop-guard';
-import { ensureVerdictOpening, repairContradictedPassedVerdict, shouldGuardReplyForFailedConcept, stripAffirmationsOnFailedVerdict } from './checkpoint-feedback-guard';
+import { buildGroundedFailedCheckpointReply, ensureVerdictOpening, repairContradictedAnswerClaims, repairContradictedPassedVerdict, shouldGuardReplyForFailedConcept, stripAffirmationsOnFailedVerdict, stripUngroundedAnswerClaims } from './checkpoint-feedback-guard';
 import { stripTrailingQuestionParagraph, ARITHMETIC_REPAIR_BUDGET_MS, ARITHMETIC_REPAIR_TIMEOUT_MS } from './teaching-turn-preparation';
 
 export interface TeachingReplyGuardParams {
@@ -40,8 +40,12 @@ export interface TeachingReplyGuardParams {
   message: string;
   submittedCheckpoint: TeachingCheckpoint | null;
   checkpointJudgement: ProcessStudentMessageOptions['checkpointJudgement'];
+  /** 本轮是否已把 correctAnswer 交给模型（答对 / 重答次数用完）。缺省 false = 学员还能重答 */
+  checkpointAnswerKeyShared?: boolean;
   exitTicketTurn: { graded: boolean };
   exitTicketVerdict: { passed: boolean; detail: string | null } | null;
+  /** 本轮判分的课末终检题（已判分时给出）：核对模型解释里的答案指认是否与答案键一致 */
+  exitTicketForVerdict?: { question?: string; options?: Array<{ id: string; text: string }>; correctOptionIds?: string[] } | null;
   previousTeachingState: Record<string, any>;
   failedConceptFollowupGuard?: boolean;
 }
@@ -51,6 +55,7 @@ export async function runTeachingReplyGuards(params: TeachingReplyGuardParams): 
     turnInput, turnStartedAt, session, context, board, boardForTurn,
     updatedMessages, message, submittedCheckpoint, checkpointJudgement,
     exitTicketTurn, exitTicketVerdict, previousTeachingState, failedConceptFollowupGuard,
+    checkpointAnswerKeyShared, exitTicketForVerdict,
   } = params;
   let rawTeachingOutput = params.rawTeachingOutput;
   // 7 项确定性回复守卫（2026-12-02 合并为「单次收集 + 最多 1 次修复重调」）：
@@ -433,6 +438,68 @@ export async function runTeachingReplyGuards(params: TeachingReplyGuardParams): 
         });
         rawTeachingOutput = { ...rawTeachingOutput, reply: aligned };
       }
+    }
+  }
+  // 答案指认硬门（2026-12-04 外部深测 P0-1）：代码判错、且本轮没有把正确答案交给模型时，
+  // 模型说的任何「正确答案是 X」都是猜测。实录：答案键 B，老师却写「…对应的是 C」，
+  // 学员看到「说 C 对，又判我 C 错」。命中即句子级剥离；剥不干净就整段换成确定性失败反馈。
+  if (rawTeachingOutput?.reply && submittedCheckpoint
+    && checkpointJudgement?.judgedBy === 'code'
+    && checkpointJudgement.passed === false) {
+    // 未共享答案键：模型的任何答案指认都是猜测 → 剥离；
+    // 已共享（重答次数到顶）：模型手里有键，仍写出与键冲突的解释 → 整段换确定性反馈。
+    const claimGuard = checkpointAnswerKeyShared === true
+      ? repairContradictedAnswerClaims(rawTeachingOutput.reply, submittedCheckpoint, false)
+      : stripUngroundedAnswerClaims(rawTeachingOutput.reply, submittedCheckpoint, {
+          passed: false,
+          answerKeyShared: false,
+        });
+    if (claimGuard.stripped.length > 0) {
+      logger.warn('[AITeaching] 判错回合回复指认了「正确答案」', {
+        sessionId: session.id,
+        checkpointId: submittedCheckpoint.id,
+        answerKeyShared: checkpointAnswerKeyShared === true,
+        contradicted: claimGuard.contradicted,
+        claimedOptionId: claimGuard.claimedOptionId,
+        strippedCount: claimGuard.stripped.length,
+        samples: claimGuard.stripped.slice(0, 3),
+      });
+      recordDegradation({
+        source: 'ai-teaching/teaching-turn-engine',
+        faultCategory: claimGuard.contradicted ? 'MODEL_CONTRADICTED_ANSWER_CLAIM' : 'MODEL_ANSWER_LEAK',
+        severity: 'P2_DEGRADED',
+        impactedDimensions: ['teachingReply.answerClaim', `task:${context.taskId}`],
+        mitigationApplied: claimGuard.reply === buildGroundedFailedCheckpointReply(submittedCheckpoint)
+          ? 'replace-with-grounded-failure-feedback'
+          : 'strip-ungrounded-answer-claims',
+        rootCauseMessage: claimGuard.stripped.slice(0, 3).join(' ｜ '),
+      });
+      rawTeachingOutput = { ...rawTeachingOutput, reply: claimGuard.reply };
+    }
+  }
+  // 课末终检同理（2026-12-04 深测 P0-1 的另一条通道）：终检的正确选项本就随 controls 交给模型，
+  // 模型仍可能写出与答案键冲突的解释（「对应的是 C」而键是 B）。命中冲突 → 整段确定性失败反馈。
+  if (rawTeachingOutput?.reply && exitTicketTurn.graded && exitTicketVerdict && exitTicketForVerdict) {
+    const exitRepair = repairContradictedAnswerClaims(
+      rawTeachingOutput.reply,
+      exitTicketForVerdict,
+      exitTicketVerdict.passed === true,
+    );
+    if (exitRepair.applied) {
+      logger.warn('[AITeaching] 课末终检反馈与答案键冲突，已换成确定性失败反馈', {
+        sessionId: session.id,
+        claimedOptionId: exitRepair.claimedOptionId,
+        samples: exitRepair.stripped.slice(0, 3),
+      });
+      recordDegradation({
+        source: 'ai-teaching/teaching-turn-engine',
+        faultCategory: 'MODEL_CONTRADICTED_ANSWER_CLAIM',
+        severity: 'P2_DEGRADED',
+        impactedDimensions: ['teachingReply.exitTicketAnswerClaim', `task:${context.taskId}`],
+        mitigationApplied: 'replace-with-grounded-failure-feedback',
+        rootCauseMessage: exitRepair.stripped.slice(0, 3).join(' ｜ '),
+      });
+      rawTeachingOutput = { ...rawTeachingOutput, reply: exitRepair.reply };
     }
   }
   // 失败检查点概念的**后续回合**肯定语护栏（#84，2026-10-19 实证）：提交轮硬门只管当轮——

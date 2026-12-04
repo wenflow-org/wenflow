@@ -492,6 +492,64 @@ export function boardPromptInputForTeacher(
 }
 
 /**
+ * 课末题的结构口径（2026-12-04 提示词实测）：终检题只拿到 taskMaterial 与最近对话，
+ * 看不到板书，课堂里改过顺序时它会另推一套结构。这里把板面的行列名/步骤序压成一段
+ * 「逐字口径」注入出题提示词——模型只需要抄，不需要回忆（抄写稳于回忆）。
+ *
+ * 只取标签与顺序，不取格子内容：终检题要换新数据，但结构不能变。
+ */
+export function describeBoardSchemaForTicket(
+  figure: { kind?: string; spec?: Record<string, unknown>; title?: string } | null | undefined,
+): string | null {
+  const spec = (figure?.spec || {}) as Record<string, unknown>;
+  const title = String(spec.title ?? figure?.title ?? '').trim();
+  const head = title ? `「${title}」` : '';
+  const labels = (value: unknown) =>
+    Array.isArray(value) ? value.map((item) => String(item ?? '').trim()).filter(Boolean) : [];
+
+  if (figure?.kind === 'matrix') {
+    const cols = labels(spec.colLabels);
+    const rows = labels(spec.rowLabels);
+    if (!cols.length && !rows.length) return null;
+    const parts = [`本课板书是表格${head}`];
+    if (cols.length) parts.push(`列（从左到右，逐字）= ${cols.join(' / ')}`);
+    if (rows.length) parts.push(`行（从上到下，逐字）= ${rows.join(' / ')}`);
+    return parts.join('；');
+  }
+  if (figure?.kind === 'state-strip') {
+    const frames = Array.isArray(spec.frames)
+      ? (spec.frames as Array<Record<string, unknown>>).map((frame) => String(frame?.label ?? '').trim()).filter(Boolean)
+      : [];
+    if (!frames.length) return null;
+    return `本课板书是步骤条${head}：顺序（逐字）= ${frames.join(' → ')}`;
+  }
+  if (figure?.kind === 'concept-map') {
+    const nodes = Array.isArray(spec.nodes)
+      ? (spec.nodes as Array<Record<string, unknown>>).map((node) => String(node?.label ?? '').trim()).filter(Boolean)
+      : [];
+    if (!nodes.length) return null;
+    return `本课板书是概念图${head}：节点（逐字）= ${nodes.join(' / ')}`;
+  }
+  if (figure?.kind === 'tree') {
+    const root = spec.root as Record<string, unknown> | undefined;
+    const branches = Array.isArray(spec.branches)
+      ? (spec.branches as Array<Record<string, unknown>>).map((branch) => String(branch?.label ?? '').trim()).filter(Boolean)
+      : [];
+    if (!root && !branches.length) return null;
+    return `本课板书是分类树${head}：根 = ${String(root?.label ?? '').trim() || '（未标）'}；分支（逐字）= ${branches.join(' / ')}`;
+  }
+  if (figure?.kind === 'position-line') {
+    const axis = spec.axis as Record<string, unknown> | undefined;
+    const ticks = Array.isArray(axis?.ticks)
+      ? (axis!.ticks as Array<Record<string, unknown>>).map((tick) => String(tick?.label ?? '').trim()).filter(Boolean)
+      : [];
+    if (!ticks.length) return null;
+    return `本课板书是时间轴${head}：刻度（逐字）= ${ticks.join(' / ')}`;
+  }
+  return null;
+}
+
+/**
  * 给老师的白板描述。`board` 为 null（本任务从未生成过板书）时返回那句正向的
  * 「本任务暂无板书」——这句原先就写好了，却因调用点的 `if (board)` 守卫成了不可达分支
  * （2026-11-03 心理学走查 S3-3：无板回合模型自己假设有一块板并描述它的排布，
@@ -544,7 +602,7 @@ export function describeBoardForTeacher(board: BoardState | null | undefined): s
     lines.push(
       '规则（减负模式）：板面已经把背景、数据与结构完整摆出来了，它就是学生的外部工作记忆。' +
         '严禁用文字复述板上已有的内容（不要念列表、念步骤、念数值），也不要描述图的画法；' +
-        '讲解讲的是「为什么、怎么判」，每句话只指一个格子或一个元素，用板上写着的行列名原文指称（不说"第几行/第几列"）。',
+        '讲解讲的是「为什么、怎么判」，每句话只指一个格子或一个元素，用板上写着的行列名原文指称（板上标签含「第N行/第N列」就照抄，不要换算成材料行号）。',
     );
   }
   if (f.intent) lines.push(describeIntentForTeacher(f.intent));

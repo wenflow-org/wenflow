@@ -90,8 +90,10 @@ export function computeEffectiveDurationMinutes(session: TeachingSessionRecord) 
   const clockMs = Number.isFinite(endedAtMs) ? endedAtMs : simulatedNowOr().getTime();
   const rawDuration = Math.max(1, Math.round((clockMs - session.startTime.getTime() - pausedDurationMs) / 60000));
 
-  // idle 封顶：按消息时间戳间隔估算活跃时长（间隔 > 30 分钟视为暂停，与 timeout-fallback 规则一致），
-  // 防止合盖睡眠/进程被杀等无 pagehide 场景把 idle 时间算入学习时长
+  // idle 封顶：按消息时间戳间隔估算活跃时长（间隔 > 20 分钟视为离开，与 timeout-fallback /
+  // 学习台 estimateActiveMinutes 同一口径），防止合盖睡眠、挂机、进程被杀等场景把 idle 时间
+  // 算入学习时长。2026-12-04（外部深测 P1-7）：原实现每段按 30 分钟计、再固定 +60 分钟首尾窗，
+  // 一节 25 分钟的有效学习在浏览器里跨 3 小时后会读成 2 小时以上；首尾窗改为按实测各封顶 10 分钟。
   const messages = Array.isArray(session.messages) ? session.messages : [];
   const times = messages
     .map((m) => (m.timestamp ? new Date(m.timestamp).getTime() : NaN))
@@ -100,13 +102,19 @@ export function computeEffectiveDurationMinutes(session: TeachingSessionRecord) 
   if (times.length > 0) {
     let activeMinutes = 0;
     for (let i = 1; i < times.length; i++) {
-      activeMinutes += Math.min((times[i] - times[i - 1]) / 60000, 30);
+      activeMinutes += Math.min((times[i] - times[i - 1]) / 60000, 20);
     }
-    // 首条消息前引导段 + 最后活动后的收尾窗各按最多 30 分钟计
-    const capped = Math.round(activeMinutes + 60);
+    // 首条消息前引导段 + 最后活动后的收尾窗：按实测补，各封顶 10 分钟
+    // （学习台 estimateActiveMinutes 用同一口径，两个面不再各算一套）。
+    const leadInMinutes = Math.min(Math.max((times[0] - session.startTime.getTime()) / 60000, 0), 10);
+    const tailMinutes = Math.min(Math.max((clockMs - times[times.length - 1]) / 60000, 0), 10);
+    const capped = Math.round(activeMinutes + leadInMinutes + tailMinutes);
     return Math.max(1, Math.min(rawDuration, capped));
   }
 
+  // 没有任何消息时间戳（存量数据 / 调用方未水合消息）：只能信任墙钟跨度。
+  // 正常收束路径的消息已水合（getById → hydrateTeachingSessionMessages），走上面的封顶；
+  // 这里保留旧行为，避免把 legacy 补算压成 1 分钟。
   return rawDuration;
 }
 

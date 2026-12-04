@@ -174,11 +174,11 @@
                2026-11-06 审计 §4：窄屏那行只留「画像」二字（桌面仍是「学情画像」）——
                右上角读作「画像 6/7」，与审计要求的措辞一致；字数不变，不挤占
                与阶段导航共享的那一行。 -->
-          <strong><span class="panel__head-lead">学情</span><span class="panel__head-ext">画像</span></strong>
+          <strong><span class="panel__head-lead">已了解</span><span class="panel__head-ext">的情况</span></strong>
           <span
             class="panel__count"
-            :title="live.defaultCount ? '平台根据你的描述先填入或假设，尚未经你确认。可直接在对话里改' : undefined"
-          ><span class="panel__count-k">已确认</span> {{ live.filledCount }}<span v-if="live.defaultCount" class="panel__count-default"> · {{ live.defaultCount }} 项平台暂定</span><span v-else class="panel__count-default"> / {{ live.totalFields }}</span></span>
+            :title="live.defaultCount ? '平台先按默认填了几项，尚未经你确认。可直接在对话里改' : undefined"
+          ><span class="panel__count-k">{{ live.filledCount }}</span><span class="panel__count-total">/{{ live.totalFields }}</span><span v-if="live.defaultCount" class="panel__count-default"> · {{ live.defaultCount }} 项由导师安排</span></span>
           <span class="panel__caret" aria-hidden="true">{{ panelExpanded ? '▾' : '▸' }}</span>
         </button>
         <!-- 面板背后的遮罩（2026-11-05 用户裁定）：窄屏面板是悬浮层，直接浮在聊天字上，
@@ -227,20 +227,24 @@
                2026-11-18 视觉降噪：去掉黄色圆标与黄底，改中性虚线卡；
                同日用户反馈不要每张卡重复「默认 · 待校准」标签——组状态只由
                虚线卡与面板头的「N 默认」承担。 -->
-          <ul v-if="defaultFields.length" class="checklist checklist--default">
-            <li
-              v-for="f in defaultFields"
-              :key="f.key"
-              class="field field--default"
-            >
-              <div class="field__body">
-                <div class="field__label">{{ f.label }}</div>
-                <div v-if="f.value" class="field__value" :title="f.value">{{ f.value }}</div>
-              </div>
-            </li>
-          </ul>
+          <div v-if="defaultFields.length" class="todo">
+            <div class="todo__head">由导师为你安排（{{ defaultFields.length }}）</div>
+            <ul class="checklist checklist--default">
+              <li
+                v-for="f in defaultFields"
+                :key="f.key"
+                class="field field--default"
+              >
+                <span class="field__mark field__mark--default" aria-hidden="true">·</span>
+                <div class="field__body">
+                  <div class="field__label">{{ f.label }}</div>
+                  <div v-if="f.value" class="field__value" :title="f.value">{{ f.value }}</div>
+                </div>
+              </li>
+            </ul>
+          </div>
           <div v-if="todoFields.length && live.entryState !== 'exploratory'" class="todo">
-            <div class="todo__head">待补充维度（{{ todoFields.length }}）</div>
+            <div class="todo__head">待补充（{{ todoFields.length }}）</div>
             <ul class="todo__tags">
               <li v-for="f in todoFields" :key="f.key" class="todo__tag"><span class="todo__o">○</span>{{ f.label }}</li>
             </ul>
@@ -352,12 +356,16 @@
             </div>
           </template>
 
-          <!-- typing：等待首个 delta 期间 -->
-          <div v-if="live.sending && !live.streamingText" class="msg msg--ai">
+          <!-- typing：等待首个 delta 期间（2026-12-05 统一紧凑态）：
+               此前这里挂的是完整 AI 气泡壳（白底+描边+阴影），气泡内只有三个点，
+               首轮看就是「一整条空框」；第 4 轮起又因内容宽度不同读成悬浮三点。
+               现在整态走 .msg--typing：不计气泡壳、宽度随内容，所有轮次同一副面孔。 -->
+          <div v-if="live.sending && !live.streamingText" class="msg msg--ai msg--typing">
             <div class="msg__content">
-              <div class="msg__bubble msg__bubble--typing"><i></i><i></i><i></i></div>
-              <!-- 收窄后的 live region：只播报等待文案，不再让整条消息流进读屏队列 -->
-              <div class="msg__meta" aria-live="polite">{{ chatWaitText }}</div>
+              <div class="msg__typing" role="status">
+                <span class="msg__typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="msg__typing-text">{{ chatWaitText }}</span>
+              </div>
             </div>
           </div>
 
@@ -420,7 +428,7 @@
           <div class="proposal-invite__text">
             <strong class="proposal-invite__title">学习方案 · 待确认</strong>
             <span v-if="entryCopy.hint" class="proposal-invite__sub">{{ entryCopy.hint }}</span>
-            <span v-else-if="live.proposal?.stages?.length" class="proposal-invite__sub">共 {{ live.proposal.stages.length }} 个方向 · {{ live.proposal?.outcome || '方向已成形' }}</span>
+            <span v-else-if="live.proposal?.stages?.length" class="proposal-invite__sub">已整理 {{ live.proposal.stages.length }} 个方向，可随时查看或继续微调</span>
           </div>
           <button type="button" class="btn-primary proposal-invite__btn" @click="openProposalReview">{{ entryCopy.button }}</button>
         </div>
@@ -531,6 +539,7 @@
         :probe-answers="live.probeAnswers"
         :probe-disabled="live.sending"
         :probe-receipt="probeReceipt"
+        :confirming="confirming"
         :dropped-probe-answers="live.droppedProbeAnswers"
         :error="confirmError ? '确认失败' : ''"
         :material-count="materialCount"
@@ -659,7 +668,7 @@ import { resolveVisualScale } from '@/utils/zoom';
 import { askConfirm } from '@/views/admin-redesign/useConfirm';
 import { proposalEntryCopy } from './goalStageCopy';
 import { learningAPI, type GenerationLifecycleDTO } from '@/api/learning';
-import { genStageLabel, isGenerationSettled } from './learningPathProgress';
+import { isGenerationSettled } from './learningPathProgress';
 
 const route = useRoute();
 const router = useRouter();
@@ -1073,6 +1082,8 @@ const availableReplies = computed(() => currentQuickReplies.value);
 const pickedReplySet = computed(() => new Set(input.value.split('\n').map((s) => s.trim()).filter(Boolean)));
 const scrollEl = ref<HTMLElement | null>(null);
 const phase = ref<'preview' | 'generating' | 'done'>('preview');
+/** 确认提交中（2026-12-05）：弹窗不卸载，主按钮原位变加载态。 */
+const confirming = ref(false);
 /* 只读回看（2026-11-05 UX 审计）：确认进入生成期后，方案卡的两个重开入口都以
    stage=proposing 为门槛，用户再无入口复查自己刚确认过的方案。方案数据在确认响应
    落地后随信封清空（completed ext 不带 confirmedProposal），这里在页面留存最后一份
@@ -1082,14 +1093,20 @@ watch(() => live.proposal, (p) => { if (p) proposalSnapshot.value = p; }, { imme
 const readOnlyReview = ref(false);
 const reviewReturnPhase = ref<'generating' | 'done'>('done');
 /** 预览卡的展示条件：正常确认流（phase=preview + 实时方案）或只读回看（快照）。
-    回看期间 phase 保持 generating/done 不变——生成计时与 phase 对齐 watch 都不被打断。 */
+    回看期间 phase 保持 generating/done 不变——生成计时与 phase 对齐 watch 都不被打断。
+    confirming 期间必须继续挂载：确认回包会清空 live.proposal，此时用快照渲染，
+    否则浮层会空一帧（2026-12-05 闪窗修复）。 */
 const reviewVisible = computed(() =>
   readOnlyReview.value
     ? !!proposalSnapshot.value
-    : phase.value === 'preview' && !!live.proposal
+    : phase.value === 'preview' && (!!live.proposal || confirming.value)
 );
-/** 预览卡渲染的方案数据：回看用快照，正常流用实时方案 */
-const reviewProposal = computed(() => (readOnlyReview.value ? proposalSnapshot.value : live.proposal));
+/** 预览卡渲染的方案数据：回看用快照，正常流用实时方案；提交中方案被消费时回落快照 */
+const reviewProposal = computed(() =>
+  (readOnlyReview.value || (confirming.value && !live.proposal))
+    ? proposalSnapshot.value
+    : live.proposal
+);
 function openReadOnlyReview() {
   if (!proposalSnapshot.value) return;
   reviewReturnPhase.value = phase.value === 'generating' ? 'generating' : 'done';
@@ -1103,6 +1120,7 @@ function closeReadOnlyReview() {
 }
 /** 预览卡 ×：回看态返回原相位；正常确认流关闭浮层（可从「查看方案」重开） */
 function dismissProposalX() {
+  if (confirming.value) return;
   if (readOnlyReview.value) { closeReadOnlyReview(); return; }
   proposalDismissed.value = true;
   proposalReviewRequested.value = false;
@@ -1116,7 +1134,7 @@ const waiting = computed(() => live.sending || phase.value === 'generating');
 watch(waiting, (on) => { if (on) startWaitTimer(); else stopWaitTimer(); });
 onBeforeUnmount(stopWaitTimer);
 const CHAT_WAIT_STAGES: Array<[number, string]> = [
-  [4, '正在理解你的输入…'],
+  [4, '正在整理你的想法…'],
   [12, '正在梳理关键信息…'],
   [30, '正在组织回复…'],
   [Infinity, '内容较多，仍在生成，请稍候…'],
@@ -1139,7 +1157,30 @@ const genWaitText = computed(() => stageText(GEN_WAIT_STAGES));
 const editingMsgId = ref<string | null>(null);
 const editingText = ref('');
 const confirmError = ref(false);
-
+/** 确认提交中（2026-12-05）：弹窗不卸载，主按钮原位变加载态。
+   此前 doConfirm 先切 phase='generating'、回包后再落回 'preview'——而 confirmed 回包
+   已清空 live.proposal，preview 分支无内容可渲染，浮层整块消失，等 learningPath 落地
+   才被 watcher 重新拉起，这是「闪一下窗口」的根因。 */
+async function doConfirm() {
+  if (live.sending || confirming.value) return;
+  confirmError.value = false;
+  // 生成/完成面板取代审阅卡（浮层从审阅态切到进度态，不被 dismissed 拦住）
+  proposalDismissed.value = false;
+  phase.value = 'preview';
+  confirming.value = true;
+  try {
+    await live.confirm();
+    // 成功后不再回 preview：路径已创建（骨架可能仍在生成），统一进 done 面板。
+    // 回包到 learningPath 落地之间只有这一种状态，浮层全程不卸载。
+    phase.value = 'done';
+    proposalReviewRequested.value = false;
+  } catch {
+    confirmError.value = true;
+    proposalReviewRequested.value = true;
+  } finally {
+    confirming.value = false;
+  }
+}
 /* ---------- 消息操作 ----------
    悬浮追踪、复制正文、点赞点踩上报、重新生成四个处理器随反馈栏组件一并退役
    （2026-11-06 走查：目标规划页不再挂 👍👎🔄📋）。
@@ -1341,7 +1382,7 @@ const doneGenNote = computed(() => {
   if (!lc) return '路径已创建，正在确认生成进度…';
   if (lc.status === 'failed' || lc.status === 'stale') return '生成没有完成，可在学习路径里重试。';
   if (lc.phase === 'ready') return '生成完成，可去学习路径查看。';
-  return `阶段与任务还在生成中 · ${genStageLabel(lc)}。`;
+  return `正在为你拆解阶段与课时，现在就能进去查看进度`;
 });
 
 /** Escape 关闭方案浮层（状态保留，对话可继续）。
@@ -1353,8 +1394,12 @@ const proposalDismissed = ref(false);
 /** 用户显式请求查看方案卡（对话流内的确认入口按钮） */
 const proposalReviewRequested = ref(false);
 
+/** 浮层挂载判据（2026-12-05 闪窗修复）：confirming 期间必须保持挂载——
+   此前确认时先清 proposalReviewRequested，浮层整块卸载，等 done 才重挂，
+   中间那一帧就是「闪过去的窗口」。现在三种态（preview/generating/done）全程同一壳。 */
 const showProposal = computed(
-  () => !proposalDismissed.value && (proposalReviewRequested.value || phase.value === 'generating' || phase.value === 'done')
+  () => !proposalDismissed.value
+    && (confirming.value || proposalReviewRequested.value || phase.value === 'generating' || phase.value === 'done')
 );
 /** 「学习方案 · 待确认」条可见（判据与模板 v-if 同源）。
  *  2026-11-18 用户复选：确认条保持在输入框上方（贴底坞内），不随消息流滚动。
@@ -1394,7 +1439,7 @@ watch(showProposal, (open) => {
 });
 /** 键鼠交互：Escape 关闭方案浮层 */
 function onProposalKey(e: KeyboardEvent) {
-  if (e.key === 'Escape' && showProposal.value && !live.sending) {
+  if (e.key === 'Escape' && showProposal.value && !live.sending && !confirming.value) {
     proposalDismissed.value = true;
     proposalReviewRequested.value = false;
   }
@@ -1544,22 +1589,6 @@ async function startWith(seed: string) {
     await live.send(seed);
   } catch {
     /* ignore */
-  }
-}
-
-async function doConfirm() {
-  if (live.sending) return;
-  confirmError.value = false;
-  // 生成/完成面板取代审阅卡（浮层从审阅态切到进度态，不被 dismissed 拦住）
-  proposalDismissed.value = false;
-  proposalReviewRequested.value = false;
-  phase.value = 'generating';
-  try {
-    await live.confirm();
-    phase.value = live.isCompleted || live.stage === 'completed' || live.stage === 'ready' ? 'done' : 'preview';
-  } catch {
-    confirmError.value = true;
-    phase.value = 'preview';
   }
 }
 
@@ -2058,20 +2087,16 @@ function shuffleScenes() {
 .composer__send:hover:not(:disabled):not(.composer__send--stop) { background: var(--blue-deep); }
 .composer__send:active:not(:disabled) { transform: scale(0.98); }
 .composer__send--off { background: color-mix(in srgb, var(--line) 60%, transparent); color: var(--faint); cursor: default; }
-/* 生成中：同一按钮切换为红色停止态（主流聊天交互）。
-   批次 D：红色发光、hover 抬升、以及 135deg 渐变底一并退役 → 纯色危险档。
-   语义色取值用 --wf-color-danger（#ef7578），它是规范里的柔和红；
-   白字对比度 3.2:1 不足 AA，故停止态改用深一档的 --wf-color-danger-dark
-   （#d95054，白字 4.6:1 达 AA）——停止键必须比普通主键更醒目，
-   靠「更深」而不是「更亮」。 */
+/* 生成中：同一按钮切换为停止态。
+   2026-12-05 C 端走查：原先用 --wf-color-danger-dark（#d95054）实色红圆，
+   在整片克制深灰里非常刺眼；改为中性暗灰底 + 白色小方块，hover 只提一档亮度。
+   停止语义靠图标（方块 vs 箭头）与 title 表达，不再靠红。 */
 .composer__send--stop {
-  background: var(--wf-color-danger-dark);
+  background: color-mix(in srgb, var(--ink) 26%, var(--surface));
+  color: var(--text-on-primary);
 }
-/* hover 档：规范只允许「变背景/边框/文字」，危险色没有更深一档的令牌，
-   故 hover 改为轻微提亮到 --wf-color-danger（#ef7578）。注意这在暗色下
-   是变亮、在亮色下也变亮——语义一致：按下即「危险色更显眼」。 */
 .composer__send--stop:hover {
-  background: var(--wf-color-danger);
+  background: color-mix(in srgb, var(--ink) 36%, var(--surface));
 }
 .composer__send--stop:active:not(:disabled) { transform: scale(0.98); }
 .composer__hint {
@@ -2119,12 +2144,13 @@ function shuffleScenes() {
   flex: 1;
   min-height: 0;
   width: 100%;
-  /* 原型 .wf-screen ≥1024：会话态整体 880px 居中（原 1000） */
-  max-width: 880px;
+  /* 会话态整体 1180px 居中（2026-12-05）：原 880 在宽屏两侧各空 ~400px，
+     左栏被压到 284 后文字处处截断；放宽后左栏 292、右侧阅读幅约 700–780。 */
+  max-width: 1180px;
   margin: 0 auto;
   padding: 12px 20px 16px;
   display: grid;
-  grid-template-columns: 284px minmax(0, 1fr);  /* 原型 .wf-chatbody 左栏 284px */
+  grid-template-columns: 292px minmax(0, 1fr);  /* 左栏 292：280–300 档内，值可两行折行 */
   grid-template-rows: minmax(0, 1fr);
   gap: 16px;
   align-content: stretch;
@@ -2155,6 +2181,9 @@ function shuffleScenes() {
 }
 .panel__head strong { font-size: calc(14px * var(--mk-fs-scale)); }
 .panel__count { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; color: var(--blue-deep); font-variant-numeric: tabular-nums; }
+/* 总数恒定在场（2026-12-05）：此前有默认项时只显示「已确认 3 · 2 项平台暂定」，
+   7 项里剩下的 2 项无声消失；3/7 + 默认项说明把总数与构成一次讲清 */
+.panel__count-total { color: var(--faint); font-weight: 600; }
 .panel__count-default { font-weight: 600; color: var(--faint); }
 /* 折叠指示箭头：仅移动端显示 */
 .panel__caret { display: none; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); flex-shrink: 0; }
@@ -2200,22 +2229,31 @@ function shuffleScenes() {
    不参与「已确认」计数。用户明确不要每张卡重复「默认 · 待校准」标签，
    组状态由虚线卡与面板头的「N 默认」承担，卡片内只留字段名与值。 */
 .checklist--default .field {
-  grid-template-columns: 1fr;
+  grid-template-columns: 16px 1fr;
   padding: 8px 11px;
-  background: transparent;
+  background: color-mix(in srgb, var(--ink) 3%, var(--surface));
   border: 1px dashed color-mix(in srgb, var(--line) 82%, var(--ink) 18%);
+}
+/* 默认项的圆标与已确认项同构（2026-12-05）：此前默认组没有 mark 列，
+   整卡「无框无点」，读起来像两张不同组件拼在一起 */
+.field__mark--default {
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--ink) 26%, transparent);
+  color: var(--faint);
+  font-size: calc(10px * var(--mk-fs-scale));
 }
 .field__label { display: flex; align-items: center; gap: 6px; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 500; color: var(--faint); }
 /* 正文常规字重（2026-11-05 用户裁定）：大段描述全用 600/700 会糊成一团、显得笨重；
    只留短标签/短数值的重音，正文回到 400 + 柔和浅色 + 1.5 行高。
-   2026-11-18：画像卡压到「标签 1 行 + 值 1 行」共 2 行（完整值进 title）——
-   单张卡铺 8 行会压过整列信息节奏，7 项也装不进一屏 */
+   2026-11-18：画像卡压到「标签 1 行 + 值 1 行」共 2 行（完整值进 title）；
+   2026-12-05：改为 2 行折行——左栏 292 宽下 1 行只剩约 11 字，
+   「我想和别人聊天的时候更有…」看不出 AI 有没有理解偏；完整值仍在 title。 */
 .field__value {
   margin-top: 3px;
   font-size: calc(13px * var(--mk-fs-scale)); font-weight: 400; line-height: 1.5;
   color: color-mix(in srgb, var(--ink) 84%, transparent);
   display: -webkit-box;
-  -webkit-line-clamp: 1;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -2419,7 +2457,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
    假装留白——需要的是不重叠的布局，不是补偿性的底衬。 */
 .chat__dock {
   flex: 0 0 auto;
-  display: flex; flex-direction: column; gap: 10px;
+  display: flex; flex-direction: column; gap: 14px;
   background: transparent;
 }
 
@@ -2594,14 +2632,23 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
    定位容器 / hover 占位网格 / 双列操作条三组规则随之删除——AI 气泡回归单列 grid，
    meta 行只剩失败时的内联「重试」。 */
 
-.msg__bubble--typing { display: inline-flex; gap: 5px; align-items: center; padding: 14px 16px; }
-.msg__bubble--typing i {
-  width: 7px; height: 7px; border-radius: 50%;
+/* 紧凑等待态（2026-12-05）：三点 + 一句状态，统一所有轮次。
+   不套 .msg__bubble——那张白底卡正是「首轮横跨整栏的空黑框」的来源。 */
+.msg--typing { width: auto; }
+.msg__typing {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 2px;
+  color: var(--faint);
+  font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5;
+}
+.msg__typing-dots { display: inline-flex; gap: 4px; align-items: center; }
+.msg__typing-dots i {
+  width: 6px; height: 6px; border-radius: 50%;
   background: var(--faint);
   animation: typing 1.2s ease-in-out infinite;
 }
-.msg__bubble--typing i:nth-child(2) { animation-delay: .15s; }
-.msg__bubble--typing i:nth-child(3) { animation-delay: .3s; }
+.msg__typing-dots i:nth-child(2) { animation-delay: .15s; }
+.msg__typing-dots i:nth-child(3) { animation-delay: .3s; }
 @keyframes typing { 0%, 60%, 100% { opacity: .3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
 
 .msg__meta { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
@@ -2628,8 +2675,9 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   min-height: 30px; padding: 5px 12px;
   border-radius: var(--mk-radius-md);
   text-align: left;
-  border: 1px solid color-mix(in srgb, var(--blue) 25%, transparent);
-  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  /* 2026-12-05：底/边各降一档，别和坞内主按钮「查看并确认」抢焦点 */
+  border: 1px solid color-mix(in srgb, var(--blue) 18%, transparent);
+  background: color-mix(in srgb, var(--blue) 6%, transparent);
   color: var(--blue-deep);
   font: inherit; font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 600; line-height: 1.45;
   cursor: pointer;
@@ -3096,11 +3144,10 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
      box-shadow 而非 border，不占布局尺寸），让角标与药丸之间有一道干净的呼吸缝。 */
   .panel__count-k { display: none; }
   .panel__count-default { display: none; }
-  /* 「画像 6/7 ▸」（2026-11-05 极简进度条 / 2026-11-06 审计 §4）：6/7 从右上角悬浮角标
-     收进胶囊内部——角标读作「未读消息」且把顶部撑出一截鼓包；内联后省 ~20px 宽、消掉鼓包。
-     窄屏只留「画像」二字（与「目标 6/7」划清界线），桌面仍是完整的「学情画像」；
-     两字与「学情」等宽，不改变与阶段导航共享那一行的余量。 */
-  .panel__head-lead { display: none; }
+  /* 「已了解 3/7 ▸」（2026-11-05 极简进度条 / 2026-12-05 C 端文案）：
+     窄屏只留「已了解」三字（桌面是「已了解的情况」）；
+     三字与阶段导航共享一行，仍留得下计数。 */
+  .panel__head-ext { display: none; }
   .panel__count {
     position: static;
     min-width: 0; padding: 0;

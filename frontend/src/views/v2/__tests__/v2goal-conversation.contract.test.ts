@@ -879,14 +879,18 @@ describe('目标规划页：用户侧视觉走查四条修复', () => {
     expect(block, 'understanding 阶段仍会弹确认条：首轮澄清时双 CTA 会复发').not.toContain("live.stage === 'understanding'");
   });
 
-  it('2026-11-06 走查：步骤条随行计数退役（PC 左栏画像卡常驻同一读数，同屏两处计数是重复）', () => {
-    expect(source, 'stage-nav__sub 应整体移除：计数由左栏画像卡承担，移动端由面板角标承担').not.toContain('stage-nav__sub');
+  it('2026-11-06 走查：步骤条随行计数退役（PC 左栏信息卡常驻同一读数，同屏两处计数是重复）', () => {
+    expect(source, 'stage-nav__sub 应整体移除：计数由左栏信息卡承担，移动端由面板角标承担').not.toContain('stage-nav__sub');
     expect(source, '面板头计数仍要保留（唯一的已确认读数出口）').toContain('live.filledCount }}');
-    expect(source, '计数标签仍写「已收集」，系统默认值会被读成用户已确认').toContain('已确认');
-    /* 2026-11-18：分数式「2/7 · 3 默认」把默认项排除在进度外，方案已成形时仍显示 28%，
-       制造虚假焦虑。读数改为「已确认 2 · 3 项平台暂定」，条形按 confirmed+default 一起填。 */
-    expect(source, '分数式计数会把系统默认项排除在进度外').not.toContain('live.filledCount }} / {{ live.totalFields');
-    expect(source, '默认项要进入同一条进度读数').toContain('live.defaultCount }} 项平台暂定');
+    /* 2026-12-05 C 端改文案：「学情画像 / 已确认 / 待补充维度 / 平台暂定」都是内部引擎黑话，
+       改成「已了解的情况 / 待补充 / 由导师为你安排」；计数保留但总数恒定在场——此前
+       只显示「已确认 3 · 2 项平台暂定」，7 项里剩下的 2 项无声消失。 */
+    /* 注释里会复述旧术语，剥掉 HTML/CSS 注释再断 */
+    const live = source.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(live, '面板头仍是内部术语「学情画像」').not.toContain('学情');
+    expect(live, '面板头没有改成 C 端说法').toContain('已了解');
+    expect(live, '总数没有恒定在场（默认项存在时会读不出还剩几项）').toContain('/{{ live.totalFields }}');
+    expect(live, '默认项没有进入同一条读数').toContain('项由导师安排');
     expect(source, '进度条默认段没有单独渲染').toContain('panel__bar-default');
     /* 面板内容溢出时 .panel__scroll 的 flex 子项会被压扁：进度条必须锁 flex-basis， */
     /* 否则 6px 高度实测塌成 0，整条进度条消失。 */
@@ -901,13 +905,18 @@ describe('目标规划页：用户侧视觉走查四条修复', () => {
     expect(decl(primary, 'justify-content'), '拉满后按钮文字没居中').toBe('center');
   });
 
-  it('2026-11-18 走查：默认项降噪、画像卡限 2 行、确认阶段 placeholder 跟随', () => {
+  it('2026-11-18 走查 + 2026-12-05 C 端改版：默认项与已确认项同构、值最多 2 行折行', () => {
     const def = ruleOf(allStyles, '.checklist--default .field');
-    expect(decl(def, 'border'), '默认项仍是实底/黄底，会压过已确认卡').toContain('dashed');
-    expect(decl(def, 'background'), '默认项没有回到中性背景').toBe('transparent');
+    expect(decl(def, 'border'), '默认项没有和已确认项区分（虚线）').toContain('dashed');
+    /* 2026-12-05：此前默认组没有 mark 列、整卡透明无框，与已确认卡读成两套组件；
+       现在同构（同 mark 列 + 同一浅底），只靠虚线边框与填写方式区分。 */
+    expect(decl(def, 'grid-template-columns'), '默认项缺 mark 列，和已确认卡不是同一套结构').toBe('16px 1fr');
+    expect(source, '默认项没有自己的 mark').toContain('field__mark--default');
     expect(source, '默认卡仍重复「默认 · 待校准」标签').not.toContain('<em class="field__badge">');
     expect(source, '默认标签样式仍残留').not.toContain('.field__badge {');
-    expect(decl(ruleOf(allStyles, '.field__value'), '-webkit-line-clamp'), '单张画像卡仍会超过 2 行（标签 1 + 值 1）').toBe('1');
+    /* 2026-12-05：1 行在 292 宽下只剩约 11 字（「我想和别人聊天的时候更有…」），
+       看不出 AI 理解是否偏；改 2 行折行，完整值仍在 title。 */
+    expect(decl(ruleOf(allStyles, '.field__value'), '-webkit-line-clamp'), '画像值仍是 1 行硬截断').toBe('2');
 
     const placeholder = computedBlock('chatPlaceholder');
     expect(placeholder, '确认阶段 placeholder 仍写「回答问题」').toContain("live.stage === 'proposing'");
@@ -1082,8 +1091,11 @@ describe('等待态：报做什么，不报等了多久', () => {
     expect(reads.length, `等待文案渲染点应为 2 处，实际 ${reads.length}`).toBe(2);
   });
 
-  it('三点气泡仍在（等待的首个视觉信号不能被一起删掉）', () => {
-    expect(source).toContain('msg__bubble--typing');
+  it('三点等待信号仍在（2026-12-05 起改为紧凑态，不再套整条气泡壳）', () => {
+    expect(source).toContain('msg__typing-dots');
+    expect(source).toContain('msg msg--ai msg--typing');
+    /* 首轮「横跨整栏的空黑框」正是气泡壳造成的：typing 不再复用 .msg__bubble */
+    expect(source).not.toContain('msg__bubble msg__bubble--typing');
   });
 });
 }

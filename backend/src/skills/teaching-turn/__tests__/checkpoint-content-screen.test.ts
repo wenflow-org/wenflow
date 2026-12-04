@@ -199,3 +199,57 @@ describe('screenCheckpointOutput（归一化出口接线）', () => {
     expect(result?.conceptName).toBe('定位竞业期限与起算点');
   });
 });
+
+describe('检查点题面完整性（2026-12-04 外部深测 P0-2）', () => {
+  it('实录形态：声明选择题 + 「下面哪句说法有问题」但没有 options → 丢题', () => {
+    const result = screenCheckpointOutput({
+      question: '下面哪句说法有问题？指出错在哪、依据是什么。',
+      type: 'single_choice',
+      hint: '回想刚才说的：没有大类列时，汇总公式会怎样？',
+      expectedKeywords: ['SUMIF', '条件'],
+    }, '我们先看汇总。');
+    expect(result).toBeNull();
+    expect(mockRecordDegradation).toHaveBeenCalledWith(expect.objectContaining({
+      faultCategory: 'MODEL_CHECKPOINT_MISSING_OPTIONS',
+      mitigationApplied: 'drop-checkpoint-missing-stem-material',
+    }));
+  });
+
+  it('短答题面引用「下面哪句/下列哪项」却没有材料 → 丢题', () => {
+    expect(screenCheckpointOutput({
+      question: '下列哪一项不属于一次性专项？请说明理由。',
+      type: 'short_answer',
+      expectedKeywords: ['专项'],
+    }, '想一想。')).toBeNull();
+  });
+
+  it('题面自带材料（引号原文 / 冒号正文）不算缺口', () => {
+    expect(screenCheckpointOutput({
+      question: '下面这句话为什么错：「满编会降低团队效率」？',
+      type: 'short_answer',
+      expectedKeywords: ['边际'],
+    }, '看这句话。')).not.toBeNull();
+    expect(screenCheckpointOutput({
+      question: '以下三项哪个该归入常规办公：差旅、办公用品、设备采购？',
+      type: 'short_answer',
+      expectedKeywords: ['办公用品'],
+    }, '想一想。')).not.toBeNull();
+  });
+
+  it('开放式提问（下面哪种做法更好）不误杀', () => {
+    expect(screenCheckpointOutput({
+      question: '下面哪种做法更好？说说你的理由。',
+      type: 'short_answer',
+      expectedKeywords: ['分类'],
+    }, '你判断一下。')).not.toBeNull();
+  });
+
+  it('结构化选项齐全的选择题照常放行', () => {
+    expect(screenCheckpointOutput({
+      question: '下面哪一句说法有问题？',
+      type: 'single_choice',
+      options: [{ id: 'A', text: '甲' }, { id: 'B', text: '乙' }],
+      correctOptionIds: ['A'],
+    }, '选一个。')).not.toBeNull();
+  });
+});

@@ -96,3 +96,35 @@ export function resolveClosureGateMessage(code: string, message?: string | null)
   if (code === 'LESSON_CONTRACT_NOT_MET') return '本课尚有核心目标未完成，请继续学习或提前结束。'
   return '先完成课内问答，再结束课堂。'
 }
+
+export interface FinishGapInput {
+  hasLessonReport: boolean
+  /** lessonReport.met：契约是否达成（含课末终检口径） */
+  contractMet: boolean | null | undefined
+  /** 当前有未作答的小测 */
+  checkpointPending: boolean
+  /** 页内结算门禁已占位 */
+  settleBlockVisible: boolean
+  finalizing: boolean
+  /** 知识点是否已全部掌握 */
+  allKpMastered: boolean
+  /** 课堂阶段（lessonPhase.phase）；close = 老师已收尾 */
+  lessonPhase: string | null | undefined
+}
+
+/**
+ * 「本节还差几步」缺口卡是否显示（2026-12-04 外部深测 P1-6）。
+ *
+ * 旧口径只在「知识点全部掌握、只差课末终检」时显示，且要求 `!checkpoint`：
+ * 实录第 2 课老师已说「咱们这节课就到这里」，但知识点停在 1/2、契约缺独立证据，
+ * 页面既没有「完成本节」也没有缺口卡——学员唯一的出路是 ⋯ 菜单里的「结束学习（不计完成）」，
+ * 而系统其实知道缺口是哪一条。
+ *
+ * 新口径：只要契约报告未达成、且课堂已进入收束（老师收尾 / 知识点已全掌握），
+ * 就显示缺口卡，把「还差哪几条」和「继续练习」一起给到学员；小测待答时让位给小测卡。
+ */
+export function shouldShowFinishGapBanner(input: FinishGapInput): boolean {
+  if (input.finalizing || input.settleBlockVisible || input.checkpointPending) return false
+  if (!input.hasLessonReport || input.contractMet === true) return false
+  return input.allKpMastered || input.lessonPhase === 'close'
+}

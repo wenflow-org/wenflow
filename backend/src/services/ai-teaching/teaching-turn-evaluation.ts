@@ -12,6 +12,7 @@ import type { TeachingSessionRecord, TeachingSessionMessage } from './TeachingSe
 import type { TeachingScenarioContext } from './TeachingContextBuilder';
 import type { TeachingCheckpoint } from './teaching-checkpoint';
 import type { BoardState } from './board-state';
+import { describeBoardSchemaForTicket } from './board-state';
 import type { ExitTicket, LessonContract, LessonEvidence } from './lesson-contract';
 import {
   CLOSING_REPLY_PATTERNS,
@@ -313,9 +314,19 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
           topic: context.topic,
           taskTitle: context.taskTitle,
           taskMaterial: context.taskMaterialPayload ?? null,
+          lessonSchema: boardForTurn?.figure
+            ? describeBoardSchemaForTicket({ kind: boardForTurn.figure.kind, spec: boardForTurn.figure.fullSpec })
+            : null,
           contract: lessonContract,
           evidence: lessonEvidence,
-          messages: session.messages,
+          // 2026-12-04：不再把原始对话喂给终检题。课堂里讨论过的改序/假设会顺着最近消息
+          // 压过 lessonSchema，题干会写“按调整后的顺序”。避重只需要已出过的题面。
+          avoidQuestions: [
+            ...exitTicketHistory.map((ticket) => ticket.question),
+            ...(Array.isArray(previousTeachingState.checkpointHistory)
+              ? previousTeachingState.checkpointHistory.map((row: any) => String(row?.question || ''))
+              : []),
+          ].filter(Boolean),
           attempts: exitTicketAttempts,
         });
         if (generated) {

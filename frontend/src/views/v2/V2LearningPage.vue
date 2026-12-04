@@ -15,6 +15,15 @@
         </small>
       </div>
       <div class="learn__head-right">
+        <!-- 假设推演态（2026-12-04）：口头许可 vs 板书状态的确定性回执。
+             由后端 teachingState.activeHypothetical 驱动（回合后异步判定），
+             前端不读任何对话文本、不做关键词判断。 -->
+        <span
+          v-if="hypotheticalActive"
+          class="learn__hypo"
+          role="status"
+          title="本课基准板书未变更，调整版只用于假设推演"
+        >假设推演中 · 板书未变更</span>
         <!-- 结课入口：2026-11-06 走查后成为**唯一**入口（⋯ 菜单里那条同名双行项已撤，
              两者本就是同一个 completeAndSettle）。门槛与撤掉的那条完全对齐
              （有活会话 + 未结算 + 非延伸学习），不再额外要求「已有一轮对话」——
@@ -655,8 +664,14 @@
                  否则用户第一眼看到的是「日志里秒数写成一位数时（如 14:23:…」这样断了半截的一句话。
                  题干/选项与导师气泡同走 plainMessageHtml，避免 **不能** 这类行内标记原样漏出。 -->
             <p v-if="checkpointDetail" v-html="formatMessage(checkpointDetail)"></p>
+            <!-- 空题干兜底（2026-12-04 外部深测 P0-2）：服务端已在下发前后两道拦截，
+                 这里只兜底存量/异常形状——不再渲染一张只有输入框、无法作答的卡。 -->
+            <p v-if="checkpointUnavailable" class="checkpoint__voided" role="status">
+              这道题的题面没有取到，已作废。可以跳过继续。
+            </p>
           </div>
-          <template v-if="checkpoint.options?.length">
+          <template v-if="checkpointUnavailable"></template>
+          <template v-else-if="checkpoint.options?.length">
             <label
               v-for="(opt, oi) in checkpoint.options"
               :key="opt.id"
@@ -688,7 +703,7 @@
           ></div>
           <div class="checkpoint__actions">
             <span
-              v-if="!checkpointSubmitting"
+              v-if="!checkpointSubmitting && !checkpointUnavailable"
               class="btn-primary"
               :class="{ 'btn-primary--off': checkpointPending }"
               role="button"
@@ -920,11 +935,13 @@
             <div v-if="finishStats.length" class="finish__stats">
               <span v-for="(s, i) in finishStats" :key="i"><b>{{ s.value }}</b>{{ s.label }}</span>
             </div>
-            <!-- 课堂契约报告：主线覆盖/独立证据/停车区（2026-11-19） -->
+            <!-- 课堂契约报告：主线覆盖/独立证据/停车区（2026-11-19）。
+                 2026-12-04 外部深测 P2-10：三个分母并列时各自标注含义，
+                 不再让人把「1 个新掌握 / 1/2 个重点 / 1/1 个独立证据」读成同一套计数。 -->
             <p v-if="lessonContract && contractCoreKcs.length" class="finish__contract">
-              已能独立完成 {{ contractCoveredCount }}/{{ contractCoreKcs.length }} 个重点
-              <template v-if="lessonReport"> · 独立答对 {{ independentProgressLabel }}</template>
-              <template v-if="contractParkingLot.length"> · {{ contractParkingLot.length }} 个问题留待课后探索</template>
+              本课重点：独立完成 {{ contractCoveredCount }}/{{ contractCoreKcs.length }}
+              <template v-if="lessonReport"> · 独立证据：{{ independentProgressLabel }}</template>
+              <template v-if="contractParkingLot.length"> · 课后待探索 {{ contractParkingLot.length }} 个问题</template>
             </p>
             <div class="finish__actions">
               <span v-if="evaluationUrl" class="btn-primary" role="button" tabindex="0" @click="goEvaluation" @keydown.enter="goEvaluation" @keydown.space.prevent="goEvaluation">查看学习反馈</span>
@@ -1083,8 +1100,10 @@
         </div>
       </div>
     </Transition>
+    <!-- 伴学入口常驻（2026-12-04 外部深测 P2-9）：此前只有「伴学已推过消息」才挂 FAB，
+         续学会话里学员想主动问一次却找不到入口。dock 自带空态引导，可以随时打开。 -->
     <button
-      v-if="!peerOpen && peerItems.length"
+      v-if="!peerOpen && !!session && !completed"
       type="button"
       class="peerfab"
       :class="{ 'peerfab--quiz': !!checkpoint, 'peerfab--gate': !!settleBlock, 'peerfab--ready': lessonReadyToFinish || showFinishBlocked }"
@@ -1188,7 +1207,7 @@ watch(isDark, () => {
 });
 
 /* 菜单项与确认弹窗标题共用同一句，收成单源避免改一处漏一处（与反馈页共用） */
-import { END_WITHOUT_FINISH_LABEL, resolveClosureGateCopy } from './closureGate';
+import { END_WITHOUT_FINISH_LABEL, resolveClosureGateCopy, shouldShowFinishGapBanner } from './closureGate';
 
 import * as VueRouter from 'vue-router';
 import { useOnline } from '@/composables/useOnline';
@@ -1716,6 +1735,9 @@ const knowledgePoints = ref<Array<Record<string, any>>>([]);
 const lessonContract = ref<LessonContract | null>(null);
 const lessonAnchor = computed(() => lessonContract.value?.anchor ?? null);
 const lessonReport = ref<LessonReport | null>(null);
+// 假设推演态：后端回合后异步判定的确定性状态（activeHypothetical），
+// 只驱动头部状态条，前端不读对话文本。
+const hypotheticalActive = ref(false);
 const exitTicket = ref<ExitTicket | null>(null);
 const branchInfo = ref<{
   kind: string;
@@ -2041,6 +2063,9 @@ const {
      的消息路径同一消费口径；缺席字段不动本地值。 */
   if (state.lessonContract) lessonContract.value = state.lessonContract;
   if (state.lessonReport) lessonReport.value = state.lessonReport;
+  if (typeof state.activeHypothetical === 'boolean') hypotheticalActive.value = state.activeHypothetical;
+  // 检查点作答会按后端规则结束假设态；提交响应不一定带该字段，补一次拉取纠偏。
+  scheduleHypotheticalRefresh();
   if (state.exitTicket) exitTicket.value = state.exitTicket;
   if (state.branch) branchInfo.value = state.branch;
   if (state.lessonPhase !== undefined) lessonPhase.value = mergeLessonPhase(state.lessonPhase);
@@ -2170,15 +2195,20 @@ const canCompleteLesson = computed(() => {
   return allKpMastered.value
 });
 /* 知识点已学完但契约还没过（最常见就是课末终检没作答/没通过）：
-   在输入区上方说明还差什么，不能继续摆一颗点了必被拒的「完成本节」。 */
+   在输入区上方说明还差什么，不能继续摆一颗点了必被拒的「完成本节」。
+   2026-12-04 外部深测 P1-6：判据扩到「课堂已进入收束」——老师已收尾（phase=close）
+   但知识点停在 1/2、契约缺独立证据时，旧口径不显示任何缺口卡，学员只能去 ⋯ 菜单
+   选「结束学习（不计完成）」。缺口卡要把「还差哪几条 + 继续练习」给到学员。 */
 const showFinishBlocked = computed(() =>
-  !!lessonReport.value
-  && lessonReport.value.met !== true
-  && knowledgePoints.value.length > 0
-  && allKpMastered.value
-  && !checkpoint.value
-  && !settleBlock.value
-  && !finalizing.value
+  shouldShowFinishGapBanner({
+    hasLessonReport: !!lessonReport.value,
+    contractMet: lessonReport.value?.met,
+    checkpointPending: !!checkpoint.value,
+    settleBlockVisible: !!settleBlock.value,
+    finalizing: finalizing.value,
+    allKpMastered: allKpMastered.value,
+    lessonPhase: lessonPhase.value?.phase ?? null,
+  })
 )
 /* 完成受阻（2026-11-22 走查）：不再笼统说「检查与证据」，按契约账本列出真实缺口——
    缺哪几类（重点覆盖 / 独立作答 / 课末题）各说各的，学员才知道下一步做什么。 */
@@ -2327,6 +2357,17 @@ function checkpointTitlePair(): { heading: string; detail: string } {
 }
 const checkpointHeading = computed(() => checkpointTitlePair().heading);
 const checkpointDetail = computed(() => checkpointTitlePair().detail);
+/**
+ * 不可作答的检查点（2026-12-04 外部深测 P0-2）：没有题干也没有选项时不再渲染输入框，
+ * 给一句「已作废，可跳过」的说明。正常出题已被服务端两道闸门拦住，这里只兜底存量。
+ */
+const checkpointUnavailable = computed(() => {
+  const cp = checkpoint.value;
+  if (!cp) return false;
+  const hasOptions = Array.isArray(cp.options) && cp.options.length > 0;
+  const hasStem = !!(cp.question || '').trim() || !!checkpointHeading.value || !!checkpointDetail.value;
+  return !hasOptions && !hasStem;
+});
 /** 判错讲解复用 AI 气泡的 markdown 管线：模型返回的 `\d{2}` / **加粗** 此前按纯文本插值，
  *  反引号与双星号会原样落在关键结论上（2026-10-08 用户侧走查 #19）。 */
 const checkpointFeedbackHtml = computed(() => formatMessage(checkpointFeedback.value));
@@ -2822,6 +2863,7 @@ async function boot(opts?: { auto?: boolean }) {
     // 课堂契约（2026-11-19）：开课响应带契约；恢复会话也带同一份
     if (s.lessonContract) lessonContract.value = s.lessonContract;
     if (s.lessonReport) lessonReport.value = s.lessonReport;
+    if (typeof s.activeHypothetical === 'boolean') hypotheticalActive.value = s.activeHypothetical;
     // 会话来源提示：恢复上次课堂 / 已学完重开（避免「从头开始」困惑）
     if (s.mode === 'resumed') {
       // 恢复上下文：回填历史对话与待处理检查点，避免刷新后课堂记忆断裂
@@ -2961,6 +3003,7 @@ async function boot(opts?: { auto?: boolean }) {
           const artifacts = (detail.state?.sessionArtifacts || {}) as Record<string, any>;
           if (artifacts.lessonContract) lessonContract.value = artifacts.lessonContract;
           if (artifacts.lessonReport) lessonReport.value = artifacts.lessonReport;
+          if (typeof artifacts.activeHypothetical === 'boolean') hypotheticalActive.value = artifacts.activeHypothetical;
           if (artifacts.exitTicket) exitTicket.value = artifacts.exitTicket;
           const bs = artifacts.branchState || (detail.state as Record<string, any> | undefined)?.branchState;
           if (bs && typeof bs === 'object') {
@@ -3389,12 +3432,33 @@ async function doSend(text: string, allowStaleRetry = true, skipUserPush = false
   }
 }
 
+let hypotheticalRefreshTimers: Array<ReturnType<typeof setTimeout>> = [];
+/**
+ * 假设态是回合后异步判定的：本轮响应里还没有（T2 命中、T3 才随载荷带）。
+ * 回合结束后补两次短延迟拉取，只读 state.activeHypothetical；失败静默、不打断课堂。
+ */
+function scheduleHypotheticalRefresh() {
+  hypotheticalRefreshTimers.forEach((timer) => clearTimeout(timer));
+  hypotheticalRefreshTimers = [];
+  const sessionId = session.value?.sessionId;
+  if (!sessionId) return;
+  const check = async () => {
+    try {
+      const detail = await aiTeachingAPI.getSessionDetail(sessionId);
+      const active = (detail as any)?.state?.activeHypothetical?.active;
+      if (typeof active === 'boolean') hypotheticalActive.value = active;
+    } catch {
+      /* 概率性状态条：失败保持当前值 */
+    }
+  };
+  hypotheticalRefreshTimers = [2500, 9000].map((delay) => setTimeout(() => { void check(); }, delay));
+}
+
 /**
  * 应用一轮教学回合的完整返回（AI 气泡定型 + 卡点 chip + 伴学 + 知识看板 + 确认动作组 + 检查点 + 收束）。
  * doSend 与 continueFromScene（恢复续讲）共用，保证两条通道行为一致。
  */
-async function applyTurnResult(r: Record<string, any>, aiMsg?: { role: string; text: string; confusion?: unknown[] } | undefined) {
-  // 导师回复（附带本轮捕获到的卡点，作为气泡下方的依据 chip）
+async function applyTurnResult(r: Record<string, any>, aiMsg?: { role: string; text: string; confusion?: unknown[] } | undefined) {  // 导师回复（附带本轮捕获到的卡点，作为气泡下方的依据 chip）
   // 口径（2026-11-01 走查修复）：只有**有原话证据**的卡点才上 chip。`confusionPoints` 是软通道，
   // 模型可自由给出且无证据要求（实测 51.9% 的回合都有，chip 出现在 32.7% 的回合）——学生会觉得
   // 老师每句话都在「挖卡点」。`confusionEvidenced` 由后端按硬通道（misconceptions 的 evidence
@@ -3475,6 +3539,9 @@ async function applyTurnResult(r: Record<string, any>, aiMsg?: { role: string; t
   // 课堂契约/支线（2026-11-19）：契约稳定；报告与支线每回合更新，契约卡实时显示覆盖度
   if (r.lessonContract) lessonContract.value = r.lessonContract;
   if (r.lessonReport) lessonReport.value = r.lessonReport;
+  if (typeof r.activeHypothetical === 'boolean') hypotheticalActive.value = r.activeHypothetical;
+  // 假设态由回合后异步判定，本轮响应里还没有（T2 命中、T3 才随载荷带）；补两次短延迟拉取。
+  scheduleHypotheticalRefresh();
   if (r.exitTicket !== undefined) exitTicket.value = r.exitTicket;
   if (r.branch) branchInfo.value = r.branch;
   if (r.lessonPhase !== undefined) lessonPhase.value = mergeLessonPhase(r.lessonPhase);
@@ -3896,6 +3963,7 @@ async function recoverSession(sid: string) {
     }
     if (s.lessonContract) lessonContract.value = s.lessonContract;
     if (s.lessonReport) lessonReport.value = s.lessonReport;
+    if (typeof s.activeHypothetical === 'boolean') hypotheticalActive.value = s.activeHypothetical;
   } catch {
     toast.error('课堂连接恢复失败，请刷新页面后继续');
   }
@@ -4072,6 +4140,18 @@ onBeforeUnmount(() => {
 }
 .learn__kpbtn:active:not(:disabled) { transform: scale(0.98); }
 .learn__kpbtn b { font-weight: 800; font-variant-numeric: tabular-nums; }
+/* 假设推演态：确定性状态回执，不抢主按钮权重；小屏只留「假设版」 */
+.learn__hypo {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: calc(11px * var(--mk-fs-scale)); font-weight: 700; line-height: 1.4;
+  color: var(--amber-ink); background: color-mix(in srgb, var(--amber) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--amber) 38%, transparent);
+  border-radius: 999px; padding: 0 10px; height: 26px; white-space: nowrap;
+}
+.learn__hypo::before {
+  content: ''; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--amber); flex: none;
+}
 /* 结课入口：常驻头部、低于知识点入口权重；副文案在 title 里给「可计入进度」 */
 .learn__finishbtn {
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; line-height: 1.4;
@@ -4205,8 +4285,20 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 .boardrail__hint { margin: 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.45; color: var(--muted); }
-.boardrail__body { min-height: 0; }
+/* 2026-12-04 外部深测 P2-12：板书 SVG 不带高度夹取，宽屏下会溢出 body 盖住下方的
+   「点条目追问」chips（命中测试落在 SVG 上，点 chip 误触发放大浮层）。
+   给 body 限高内滚 + 锚点行提层，两层兜底：SVG 再高也只在自己的滚动区里。 */
+.boardrail__body {
+  min-height: 0;
+  flex: 1 1 auto;
+  max-height: min(52vh, 560px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  position: relative;
+}
 .boardrail__body :deep(.teaching-figure) { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; overflow-x: auto; scrollbar-width: thin; }
+.boardrail__body :deep(svg) { max-width: 100%; height: auto; display: block; }
 .boardrail__material { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--mk-radius-modal); background: color-mix(in srgb, var(--ink) 3%, var(--surface)); border: 1px solid var(--line); }
 .boardrail__material--compact { padding: 8px 10px; }
 .boardrail__material-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -4234,7 +4326,7 @@ onBeforeUnmount(() => {
 }
 .boardrail__material-scroll:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .boardrail__material-body { margin: 0; font-family: inherit; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.65; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
-.boardrail__anchors { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.boardrail__anchors { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--line); position: relative; z-index: 2; background: var(--surface); }
 .boardrail__anchors-label { font-size: var(--mk-fs-micro); color: var(--muted); font-weight: 600; }
 .boardrail__anchors-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .boardrail__anchor-chip { border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.3; padding: 4px 10px; border-radius: var(--mk-radius-pill); cursor: pointer; transition: border-color .15s, background .15s, color .15s; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -5318,6 +5410,10 @@ onBeforeUnmount(() => {
 .checkpoint__aside {
   margin: 0; padding: 2px 0 0;
   font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--amber-ink);
+}
+.checkpoint__voided {
+  margin: 6px 0 0;
+  font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted);
 }
 .checkpoint__badge {
   width: fit-content;

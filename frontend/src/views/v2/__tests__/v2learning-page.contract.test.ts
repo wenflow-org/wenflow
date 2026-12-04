@@ -135,7 +135,8 @@ describe('V2LearningPage 课堂契约：学生端撤卡片、结课浮层保留'
 
   it('停车区可见，且不会渲染成主线失败', () => {
     expect(source).toContain('contractParkingLot');
-    expect(source).toContain('留待课后探索');
+    // 2026-12-04：三个分母并列时各自标注含义（P2-10），文案改为「课后待探索 N 个问题」
+    expect(source).toContain('课后待探索');
     expect(source).not.toContain('停车区（未完成）');
   });
 
@@ -149,8 +150,8 @@ describe('V2LearningPage 课堂契约：学生端撤卡片、结课浮层保留'
 
   it('结课浮层展示契约达成与停车区', () => {
     expect(source).toContain('class="finish__contract"');
-    expect(source).toContain('已能独立完成');
-    expect(source).toContain('留待课后探索');
+    expect(source).toContain('本课重点：独立完成');
+    expect(source).toContain('课后待探索');
   });
 
   it('结算被契约缺口拒绝时走页内门禁并展示逐条原因，不落「稍后重试」故障弹窗', () => {

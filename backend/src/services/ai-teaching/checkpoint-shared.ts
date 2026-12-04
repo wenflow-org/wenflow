@@ -90,6 +90,69 @@ export function normalizeForKeywordMatch(text: unknown): string {
     .replace(/[\s，。、；：！？,.;:!?（）()【】[\]"'“”‘’—-]/g, '');
 }
 
+/* ─────────────── 检查点题面完整性（2026-12-04 外部深测 P0-2） ───────────────
+ * 病历单形态：模型输出 `type: single_choice`、题面「下面哪句说法有问题？指出错在哪、依据是什么。」，
+ * 但没有 options；`normalizeCheckpoint` 把「声明选择题却没选项」一律降级成 short_answer，
+ * 于是前端渲染出一张只有徽标 + 跳过 + 空题干 + 输入框的卡：题面问「下面哪句」却没有任何句子可读，
+ * `expectedKeywords`（SUMIF/条件）与题干也对不上——学员无法作答，只能跳过，本节再无新小测。
+ *
+ * 这里把「题面引用了选项/材料，但两者都没给」落成确定性判定：出题出口据此丢题（课堂照常继续，
+ * 下一轮按正常时机再出），而不是把不可作答的卡发给学员。
+ * 口径与正文裸选择题（teaching-checkpoint.findUnfurnishedChoiceQuestion）同源，但更窄：
+ * 只查**题面自身**是否引用了「下面/以下/下列 + 哪句/哪项/哪个」，不查回复正文。
+ */
+
+/** 题面引用选项/待判断材料（「下面哪句说法有问题」「下列哪一项不正确」） */
+const CHECKPOINT_CHOICE_STEM_PATTERN =
+  /(?:下面|以下|下列|上面|如上)[^。！？?!\n]{0,24}(?:哪|这)(?:一)?(?:句|项|条|组|行)(?:说法|话|选项|内容)?|(?:哪|这)(?:一)?(?:句|项|条|组|行)(?:说法|话)?[^。！？?!\n]{0,16}(?:有问题|不对|不正确|是错的|不合适|该被拦|应被拦|应被|不属于|属于)/;
+
+/** 题面自带内联选项（A. … B. … / ①②③）或自带待判断材料（引号/冒号正文/换行清单）时，不依赖结构化 options */
+function hasInlineCheckpointMaterial(question: string): boolean {
+  if (/[A-Da-d][.、:：)]\s*[^。！？?!\n]{1,80}[B-Db-d][.、:：)]/.test(question)) return true;
+  const circled = question.match(/[①②③④⑤]/g);
+  if (circled && circled.length >= 2) return true;
+  // 单个引号段也是材料（「下面这句话为什么错：『…』」）；太短（<4 字）的不算
+  if (/[「“"][^」”"]{4,}[」”"]/.test(question)) return true;
+  // 冒号后直接跟正文（「下面这句：……」「以下三项：……」）
+  if (/[：:]\s*\S{4,}/.test(question)) return true;
+  return /\n\s*(?:[-—•·*]|\d+[.、)）]|[①②③④⑤])/.test(question);
+}
+
+export interface CheckpointStemGap {
+  /** missing-options = 声明选择题却没选项；missing-material = 题面要求判断「下面哪句/哪项」但没给材料 */
+  kind: 'missing-options' | 'missing-material';
+  snippet: string;
+}
+
+/**
+ * 检查点题面完整性判定（纯函数）。返回 null = 可作答；否则给出缺口种类与题面片段。
+ *
+ * @param declaredType 模型原始声明的类型（归一前）；用于区分「声明选择题却无选项」与「简答题」
+ */
+export function resolveCheckpointStemGap(input: {
+  question?: unknown;
+  options?: unknown;
+  declaredType?: unknown;
+}): CheckpointStemGap | null {
+  const question = String(input.question ?? '').trim();
+  if (!question) return null;
+  const options = Array.isArray(input.options)
+    ? input.options.filter((option) => {
+        const item = option as { id?: unknown; text?: unknown } | null | undefined;
+        return !!item && (typeof item.id === 'string' || typeof item.text === 'string');
+      })
+    : [];
+  const declaredChoice = input.declaredType === 'single_choice' || input.declaredType === 'multi_choice';
+  const snippet = question.slice(0, 80);
+  if (declaredChoice && options.length < 2 && !hasInlineCheckpointMaterial(question)) {
+    return { kind: 'missing-options', snippet };
+  }
+  if (CHECKPOINT_CHOICE_STEM_PATTERN.test(question) && options.length < 2 && !hasInlineCheckpointMaterial(question)) {
+    return { kind: 'missing-material', snippet };
+  }
+  return null;
+}
+
 /**
  * 确定性概念键：`cpt_` + sha256(归一名) 前 16 位。无随机会话成分，纯函数可复算——
  * 同一概念名字跨课/跨会话得到同一键，失败证据因此跨课可归位（R2 判定#8 的另一半）。

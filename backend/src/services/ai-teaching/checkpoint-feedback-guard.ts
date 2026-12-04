@@ -180,6 +180,203 @@ export function ensureVerdictOpening(reply: unknown, passed: boolean): string {
   return `${passed ? '这题答对了。' : '这题还没对。'}${text}`;
 }
 
+/**
+ * 未共享答案键时，回复里「指认正确答案」的声明（2026-12-04 外部深测 P0-1）。
+ *
+ * 病历单：代码判错（答案键 B），老师回复却写「…才是该拦的类型错误，对应的是 C」——
+ * 判定与解释用了两套推理，学员看到的就是「说选 C 对，却判我 C 错」。
+ *
+ * 根因：`controls.checkpointVerdict.correctAnswer` 只在「答对 / 重答次数已用完」时才注入；
+ * 学员还能重答的回合里，模型手里根本没有答案键，它说的任何「正确答案是 X」都是猜测。
+ * 猜错的后果比不说更严重（自相矛盾 + 契约锁死），猜对则提前泄题。
+ *
+ * 口径（纯函数，句子级）：
+ * - 只在 `passed=false` 且未共享答案键时启用；
+ * - 命中「正确/答案/应该选/对应的是/就是 + 选项字母」或「某选项原文 + 肯定词」的句子 → 剥离；
+ * - 假设/否定/排除句（如果/假如/不是/排除…）不当作声明；
+ * - 剥离后剩余过短 → 整段换成确定性失败反馈（只复述题面，不给答案）。
+ */
+const ANSWER_CLAIM_PATTERN
+  = /(?:正确(?:的)?(?:答案|选项)|正确答案|答案|应(?:该|当)?选|应该?是|应当?是|要选|得选|对应(?:的)?(?:是|选项)?|就是|正是|才是|正确的是)\s*[:：]?\s*(?:选项\s*)?([A-Za-z])(?![A-Za-z])/;
+const ANSWER_CLAIM_HYPOTHETICAL_BLOCK = /(?:如果|假如|若|要是|就算|即使|假设|万一)/;
+const ANSWER_CLAIM_NEGATIVE_BLOCK = /(?:不是|不对|错了|错在|排除|不该|不能选|并非|而不是|显然不|不选)/;
+
+export interface UngroundedAnswerClaimGuardResult {
+  reply: string;
+  /** 命中「指认答案」的句子（遥测样本） */
+  stripped: string[];
+  /** 是否实际改写了回复 */
+  applied: boolean;
+  /** 命中的声明是否与答案键不一致（true=自相矛盾；false=提前说出正确键） */
+  contradicted: boolean;
+  /** 被指认的选项 id（能解析时） */
+  claimedOptionId: string | null;
+}
+
+/** 把回复里的选项字母解析成选项 id：优先按 id 精确匹配，否则按 A/B/C 位置 */
+function resolveClaimedOptionId(
+  letter: string,
+  options: Array<{ id?: unknown; text?: unknown }>,
+): string | null {
+  if (!Array.isArray(options) || options.length === 0) return null;
+  const upper = letter.toUpperCase();
+  const byId = options.find((option) => String(option?.id ?? '').trim().toUpperCase() === upper);
+  if (byId) return String(byId.id);
+  const index = upper.charCodeAt(0) - 65;
+  if (index < 0 || index >= options.length) return null;
+  const option = options[index];
+  return option && typeof option.id === 'string' ? option.id : null;
+}
+
+/** 句子是否在指认某个选项（字母或选项原文 + 肯定词）。返回命中的选项 id / 文本片段。 */
+function detectAnswerClaim(
+  sentence: string,
+  checkpoint: { options?: Array<{ id?: unknown; text?: unknown }>; correctOptionIds?: string[] },
+): { claimedOptionId: string | null; snippet: string } | null {
+  const text = String(sentence ?? '');
+  if (!text.trim()) return null;
+  if (ANSWER_CLAIM_HYPOTHETICAL_BLOCK.test(text)) return null;
+  const options = Array.isArray(checkpoint.options) ? checkpoint.options : [];
+
+  // 字母声明：正则本身已要求肯定措辞（答案/应该选/对应的是/就是…），否定式（答案不是 C）
+  // 不会命中，因此这里不再用整句否定词否决——否则「这题不对，正确的是 B」会被漏掉。
+  const letterMatch = text.match(ANSWER_CLAIM_PATTERN);
+  if (letterMatch) {
+    const claimedOptionId = resolveClaimedOptionId(letterMatch[1], options);
+    if (claimedOptionId) return { claimedOptionId, snippet: text.trim().slice(0, 120) };
+  }
+
+  // 选项原文声明（「1200 写在明细列、金额列放文字」才是该拦的）：只在句子带肯定词时认。
+  // 原文归一后至少 6 字，避免把「金额」「序号」这类通用词当声明。
+  if (!ANSWER_CLAIM_NEGATIVE_BLOCK.test(text)
+    && /(?:才是|就是|正是|对应|正确|该拦|应该|应当|选)/.test(text)) {
+    const hit = options.find((option) => {
+      const normalized = String(option?.text ?? '').replace(/\s+/g, '').toLowerCase();
+      if (normalized.length < 6) return false;
+      const hay = text.replace(/\s+/g, '').toLowerCase();
+      return hay.includes(normalized) && typeof option.id === 'string';
+    });
+    if (hit) return { claimedOptionId: String(hit.id), snippet: text.trim().slice(0, 120) };
+  }
+  return null;
+}
+
+/** 确定性失败反馈（未共享答案键时使用）：只复述题面，不透露正确选项。 */
+export function buildGroundedFailedCheckpointReply(
+  checkpoint: { question?: unknown } | null | undefined,
+): string {
+  const question = String(checkpoint?.question ?? '').trim().replace(/[。！？?!\s]+$/, '');
+  const stem = question
+    ? `先回到题面：${question.length > 140 ? `${question.slice(0, 140)}…` : question}。`
+    : '先回到题面，把题目要求再看一遍。';
+  return `这题还没对。${stem}按板书的口径逐项排除，改好后再提交一次。`;
+}
+
+/**
+ * 收集回复里对「正确答案」的指认（纯函数内部件）：返回非指认句 / 指认句 / 是否与答案键冲突。
+ */
+function collectAnswerClaims(
+  reply: string,
+  checkpoint: {
+    question?: unknown;
+    options?: Array<{ id?: unknown; text?: unknown }>;
+    correctOptionIds?: string[];
+  },
+): { kept: string[]; stripped: string[]; contradicted: boolean; claimedOptionId: string | null } {
+  const key = new Set((Array.isArray(checkpoint.correctOptionIds) ? checkpoint.correctOptionIds : [])
+    .map((id) => String(id).trim().toLowerCase())
+    .filter(Boolean));
+  const kept: string[] = [];
+  const stripped: string[] = [];
+  let contradicted = false;
+  let claimedOptionId: string | null = null;
+  for (const part of reply.split(/(?<=[。！!？?\n])/)) {
+    const claim = detectAnswerClaim(part, checkpoint);
+    if (!claim) {
+      kept.push(part);
+      continue;
+    }
+    stripped.push(claim.snippet);
+    claimedOptionId = claimedOptionId ?? claim.claimedOptionId;
+    if (claim.claimedOptionId && key.size > 0 && !key.has(claim.claimedOptionId.toLowerCase())) {
+      contradicted = true;
+    }
+  }
+  return { kept, stripped, contradicted, claimedOptionId };
+}
+
+/**
+ * 未共享答案键的判错回合：剥离回复里对「正确答案」的指认（纯函数，供单测）。
+ *
+ * @param answerKeyShared 本轮是否已把 correctAnswer 交给模型（答对 / 重答次数用完）
+ */
+export function stripUngroundedAnswerClaims(
+  reply: unknown,
+  checkpoint: {
+    question?: unknown;
+    options?: Array<{ id?: unknown; text?: unknown }>;
+    correctOptionIds?: string[];
+  } | null | undefined,
+  params: { passed: boolean; answerKeyShared: boolean },
+): UngroundedAnswerClaimGuardResult {
+  const value = typeof reply === 'string' ? reply : '';
+  const unchanged: UngroundedAnswerClaimGuardResult = {
+    reply: value,
+    stripped: [],
+    applied: false,
+    contradicted: false,
+    claimedOptionId: null,
+  };
+  if (!value.trim() || !checkpoint || params.passed || params.answerKeyShared) return unchanged;
+  const { kept, stripped, contradicted, claimedOptionId } = collectAnswerClaims(value, checkpoint);
+  if (stripped.length === 0) return unchanged;
+  const remaining = kept.join('').replace(/\n{3,}/g, '\n\n').trim();
+  const applied = remaining.length >= REPLY_FLOOR_CHARS;
+  return {
+    reply: applied ? remaining : buildGroundedFailedCheckpointReply(checkpoint),
+    stripped,
+    applied: true,
+    contradicted,
+    claimedOptionId,
+  };
+}
+
+/**
+ * 已共享答案键的回合（答对 / 重答次数用完 / 课末终检）：核对回复里的答案指认是否与答案键一致。
+ *
+ * 课末终检的正确选项本就随 controls 交给模型；模型仍可能写出另一种解释（实录里
+ * 「对应的是 C」与答案键冲突）。这类自相矛盾必须整段换成确定性失败反馈——保留模型的
+ * 错误解释比不说更糟。
+ */
+export function repairContradictedAnswerClaims(
+  reply: unknown,
+  checkpoint: {
+    question?: unknown;
+    options?: Array<{ id?: unknown; text?: unknown }>;
+    correctOptionIds?: string[];
+  } | null | undefined,
+  passed: boolean,
+): UngroundedAnswerClaimGuardResult {
+  const value = typeof reply === 'string' ? reply : '';
+  const unchanged: UngroundedAnswerClaimGuardResult = {
+    reply: value,
+    stripped: [],
+    applied: false,
+    contradicted: false,
+    claimedOptionId: null,
+  };
+  if (!value.trim() || !checkpoint || passed) return unchanged;
+  const { stripped, contradicted, claimedOptionId } = collectAnswerClaims(value, checkpoint);
+  if (!contradicted) return unchanged;
+  return {
+    reply: buildGroundedFailedCheckpointReply(checkpoint),
+    stripped,
+    applied: true,
+    contradicted: true,
+    claimedOptionId,
+  };
+}
+
 /** 给老师看的正确答案文本：选择题「B. 选项原文」，简答题给要点。没有可用答案键时 null。 */
 export function describeCorrectAnswer(
   checkpoint: {

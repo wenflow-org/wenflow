@@ -104,19 +104,34 @@ describe('isCheckpointRetryCoolingDown', () => {
   });
 });
 
-describe('hasOnlyAlreadyFailedGaps（唯一缺口已判错 → 不再追打）', () => {
+describe('hasOnlyAlreadyFailedGaps（缺口已追过 → 不再追打；2026-12-04 修订）', () => {
   const failed = {
-    checkpointId: 'cp_1', passed: false, conceptName: '锁定钟点格读数',
+    checkpointId: 'cp_1', passed: false, judgedBy: 'code', conceptName: '锁定钟点格读数',
     submittedAt: '2026-11-24T04:39:20.000Z',
   };
-  const passed = { checkpointId: 'cp_2', passed: true, conceptName: '比较同钟点跨天高低' };
+  const failedAgain = { ...failed, checkpointId: 'cp_2', submittedAt: '2026-11-24T04:45:20.000Z' };
+  const passed = { checkpointId: 'cp_2', passed: true, judgedBy: 'code', conceptName: '比较同钟点跨天高低' };
 
-  it('唯一缺口就是已判错的 KC → true（本节诚实 met=false 收口）', () => {
-    expect(hasOnlyAlreadyFailedGaps(['锁定钟点格读数'], { checkpointHistory: [failed] })).toBe(true);
+  it('只判错过一次 → false：至少给一次换题复核机会（一次误判不得锁死契约）', () => {
+    expect(hasOnlyAlreadyFailedGaps(['锁定钟点格读数'], { checkpointHistory: [failed] })).toBe(false);
+  });
+
+  it('同一题重答到顶（attempts >= 2）→ true（不再追打）', () => {
+    expect(hasOnlyAlreadyFailedGaps(['锁定钟点格读数'], {
+      checkpointHistory: [{ ...failed, attempts: 2 }],
+    })).toBe(true);
+  });
+
+  it('换过 2 道题仍判错 → true（本节诚实 met=false 收口）', () => {
+    expect(hasOnlyAlreadyFailedGaps(['锁定钟点格读数'], {
+      checkpointHistory: [failed, failedAgain],
+    })).toBe(true);
   });
 
   it('还有一个从未判错的缺口 → false（仍需为它强制出题）', () => {
-    expect(hasOnlyAlreadyFailedGaps(['锁定钟点格读数', '按钟点分组归堆人数'], { checkpointHistory: [failed] })).toBe(false);
+    expect(hasOnlyAlreadyFailedGaps(['锁定钟点格读数', '按钟点分组归堆人数'], {
+      checkpointHistory: [failed, failedAgain],
+    })).toBe(false);
   });
 
   it('缺口为空 / 没有判错历史 → false（不改变既有行为）', () => {
@@ -124,12 +139,17 @@ describe('hasOnlyAlreadyFailedGaps（唯一缺口已判错 → 不再追打）',
     expect(hasOnlyAlreadyFailedGaps(['锁定钟点格读数'], { checkpointHistory: [] })).toBe(false);
   });
 
-  it('判错行已作废 / 最近是答对 → 不算已判错', () => {
+  it('判错行已作废 / 判错后又答对 → 不算已判错', () => {
     expect(hasOnlyAlreadyFailedGaps(['锁定钟点格读数'], { checkpointHistory: [{ ...failed, voided: true }] })).toBe(false);
     expect(hasOnlyAlreadyFailedGaps(['锁定钟点格读数'], { checkpointHistory: [passed] })).toBe(false);
+    expect(hasOnlyAlreadyFailedGaps(['锁定钟点格读数'], {
+      checkpointHistory: [failed, failedAgain, { ...failed, checkpointId: 'cp_3', passed: true }],
+    })).toBe(false);
   });
 
   it('空格/标点/大小写差异按归一匹配（题面与 KC 名不是逐字节相同）', () => {
-    expect(hasOnlyAlreadyFailedGaps([' 锁定 钟点格读数 '], { checkpointHistory: [failed] })).toBe(true);
+    expect(hasOnlyAlreadyFailedGaps([' 锁定 钟点格读数 '], {
+      checkpointHistory: [failed, failedAgain],
+    })).toBe(true);
   });
 });

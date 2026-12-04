@@ -450,10 +450,20 @@ export async function generateExitTicketForLesson(input: {
   taskTitle: string;
   contract: LessonContract;
   evidence: LessonEvidence[];
-  messages: Array<{ role: string; content?: unknown }>;
   attempts: number;
+  /**
+   * 本课已出过的题面（检查点 + 历史终检），只用于「不要出同构题」。
+   * 2026-12-04：终检不再接收原始对话——课堂里讨论过的改序/假设会顺着最近消息
+   * 压过 lessonSchema，题干会写“按调整后的顺序”。避免重复只需要题面，不需要对话。
+   */
+  avoidQuestions?: string[];
   /** 本课材料本体：终检题必须长在这份材料上；缺省时按通用知识出题。 */
   taskMaterial?: string | null;
+  /**
+   * 本课板面口径（行列名/步骤序，逐字）：终检题看不到板书，只靠材料会另推一套结构。
+   * 传入后题干结构必须逐字复用这里；与 taskMaterial 冲突时以它为准。
+   */
+  lessonSchema?: string | null;
 }): Promise<ExitTicket | null> {
   const definition = auxSkillDefinitionMap['teaching-exit-ticket'];
   if (!definition) return null;
@@ -472,11 +482,11 @@ export async function generateExitTicketForLesson(input: {
       topic: input.topic,
       taskTitle: input.taskTitle,
       ...(input.taskMaterial ? { taskMaterial: input.taskMaterial } : {}),
+      ...(input.lessonSchema ? { lessonSchema: input.lessonSchema } : {}),
       coreKcs,
-      recentDialogue: input.messages.slice(-8).map((item) => ({
-        role: item.role,
-        content: String(item.content ?? '').slice(0, 400),
-      })),
+      ...(input.avoidQuestions?.length
+        ? { avoidQuestions: input.avoidQuestions.slice(-12).map((item) => String(item).slice(0, 240)) }
+        : {}),
     } as any);
     if (result?.success === false) {
       throw new Error(typeof result.error === 'string' ? result.error : result.error?.message || 'EXIT_TICKET_FAILED');

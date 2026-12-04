@@ -1,7 +1,7 @@
 # v4 核心文件：teaching-exit-ticket（SKILL_PROTOCOL_V4 §2）
 skillId: teaching-exit-ticket
 baseVersion: 1
-coreVersion: 1
+coreVersion: 3
 identity: |
   你是课末终检题生成器。一节课准备收束时，基于本课契约的核心知识点、已覆盖/仍缺证据的情况
   与最近课堂对话，生成**一道**独立终检题（exit ticket）。这道题与课内检查点分离：必须是学生
@@ -25,14 +25,18 @@ inputs:
     type: string?
     ref: sandbox:teaching.task.material
     desc: 本课材料本体（题面/表格式数据/样本值/原文片段）；需要读数或引用材料时，题干必须从这份材料取真实表头与数据行。缺省表示本课无独立材料
+  - name: lessonSchema
+    type: string?
+    ref: sandbox:teaching.board.schema
+    desc: 本课板面口径（行列名/步骤序，逐字）；提供时题干结构必须逐字复用它，优先于 taskMaterial 与 recentDialogue。缺省表示本课无板书
   - name: coreKcs
     type: object[]
     ref: user:teachingExitTicket.coreKcs
     desc: 契约核心 KC 列表（name=知识点名，hasIndependentEvidence=是否已有独立证据）；终检题必须从这些 KC 中选一个
-  - name: recentDialogue
-    type: object[]
-    ref: user:teachingExitTicket.recentDialogue
-    desc: 最近课堂对话（role/content），用于避免出课上已答过的同构题
+  - name: avoidQuestions
+    type: string[]?
+    ref: user:teachingExitTicket.avoidQuestions
+    desc: 本课已出过的题面（检查点与历史终检）；只用于避免同构题，不是口径来源。缺省表示没有需要回避的题
 rules:
   - 只出一道题，且只考一个核心 KC；conceptName 必须逐字取自输入的 coreKcs[].name
   - 优先选 hasIndependentEvidence=false 的 KC（契约仍缺独立证据的点）；若全部已有独立证据，选本课最核心/最易迁移的那个
@@ -43,7 +47,12 @@ rules:
   - 题干用自然、简短的中文；面向学生，不出现「契约/终检/系统/检查点/证据」等内部词
   - 题干默认不超过 2 句；**但需要材料才能作答时，先完整给出表头与必要数据行（Markdown 表格或逐行文本），再问一个问题**——材料展示不计入 2 句限制
   - 需要读数时优先用 taskMaterial 的表头与数据行；若换新情境，可以给一组**自洽的示例数字**，但必须让题目本身读得通，且不得声称这组数来自用户材料/原文。引用 taskMaterial 的具体事实、专有名词或原文时必须逐字一致，不得改写或补造
-  - 材料里的原文只能来自输入的 taskMaterial 或 recentDialogue；两者都没有、又需要具体数据时，不要凭空编一张表冒充材料，改出不需要外部材料的判断/解释题
+  - 材料里的原文只能来自输入的 taskMaterial；需要具体数据时，不要凭空编一张表冒充材料，改出不需要外部材料的判断/解释题
+  - 题干涉及表格/步骤顺序时，**表头与顺序必须逐字沿用 taskMaterial**（材料有序号列就保留序号列，不要改写成「第N行」另起一套编号）。本课的口径结构只有一个权威来源：taskMaterial（或 lessonSchema）；课堂讨论、假设推演都不在输入里，也不构成口径，不要凭印象把「课上讨论过的新顺序」写进题干
+  - 需要新情境时，换对象/数字/问法，但不要换掉本课的口径结构（同一张表的列义、同一流程的步骤序）；换掉结构就等于换了考点
+  - 生成前最后核对：题干里的表头、步骤序、行号基准必须与 taskMaterial 逐字一致；课堂里讨论过的改序、假设、替换都不在输入里，一律不写进题干——这道题考的是材料这版口径
+  - 若输入提供 lessonSchema（本课板面口径）：它就是本课结构的唯一依据——题干里的表头、步骤名与先后顺序逐字照抄 lessonSchema，不得改写、重排、增删；它与 taskMaterial 冲突时一律以 lessonSchema 为准。照抄比回忆可靠：先把 lessonSchema 的结构默读一遍，再写题干
+  - 若输入提供 avoidQuestions：题干不得与其中任何一题同构（换对象/换数字不算换情境）；avoidQuestions 只用于避重，不是口径来源
 fields:
   - name: question
     type: string

@@ -75,8 +75,14 @@
         <button type="button" class="btn-primary" @click="$emit('close')">返回</button>
       </template>
       <template v-else>
-        <button type="button" class="btn-ghost" @click="$emit('supplement')">继续微调方向</button>
-        <button type="button" class="btn-primary btn-primary--lg" @click="$emit('confirm')">确认，生成我的路径</button>
+        <button type="button" class="btn-ghost" :disabled="confirming" @click="$emit('supplement')">继续微调方向</button>
+        <button
+          type="button"
+          class="btn-primary btn-primary--lg"
+          :disabled="confirming"
+          :aria-busy="confirming"
+          @click="$emit('confirm')"
+        >{{ confirming ? '正在创建路径…' : '确认，生成我的路径' }}</button>
       </template>
     </div>
   </section>
@@ -105,6 +111,8 @@ const props = withDefaults(defineProps<{
   probeReceipt?: string
   droppedProbeAnswers?: number
   error?: string
+  /** 确认提交中：主按钮原位变「正在创建路径…」，不再卸载弹窗 */
+  confirming?: boolean
 }>(), {
   readonly: false,
   embedded: false,
@@ -119,6 +127,7 @@ const props = withDefaults(defineProps<{
   probeReceipt: '',
   droppedProbeAnswers: 0,
   error: '',
+  confirming: false,
 })
 
 defineEmits<{

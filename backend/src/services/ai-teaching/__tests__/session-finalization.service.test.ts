@@ -831,7 +831,10 @@ describe('SessionFinalizationService', () => {
       actualMinutes: 5,
     })
 
-    expect(mockCompleteTask).toHaveBeenCalledWith(expect.objectContaining({ actualMinutes: 50 }))
+    // 2026-12-04：时长口径改为「消息间隔 >20 分钟视为离开」+ 首尾窗实测封顶 10 分钟。
+    // 本例 00:05 → 00:45 的 40 分钟空档按 20 分钟计，加首尾各 5 分钟 = 30
+    // （旧口径：30 分钟空档 + 固定 60 缓冲 → 50）。
+    expect(mockCompleteTask).toHaveBeenCalledWith(expect.objectContaining({ actualMinutes: 30 }))
   })
 
   it('两条服务端路径都不可用时才回落客户端 actualMinutes（历史兼容）', async () => {
