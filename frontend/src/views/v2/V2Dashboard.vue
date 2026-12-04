@@ -297,7 +297,6 @@
             </div>
             <div v-if="(streakNote && streakDays === 0) || nearestAchievement" class="week__notes">
               <p v-if="streakNote && streakDays === 0" class="week__note">
-                <Flame :size="14" :stroke-width="1.75" aria-hidden="true" />
                 <span>{{ streakNote }}</span>
               </p>
               <p v-if="nearestAchievement" class="week__note week__note--achv">
@@ -355,7 +354,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { Box, Flame, Medal, Sparkles, ArrowUpRight, BookOpen } from 'lucide-vue-next';
+import { Box, Medal, Sparkles, ArrowUpRight, BookOpen } from 'lucide-vue-next';
 import request from '@/utils/api';
 import { learningAPI } from '@/api/learning';
 import { toast } from '@/utils/toast';
@@ -1041,8 +1040,10 @@ const todayStr = localDateKey(new Date());
 const streakNote = computed(() => {
   if (streakDays.value > 0) return todayMinutes.value > 0 ? '连续记录已保持' : '今日尚未记录 · 学习后即可延续连续记录';
   if (pageState.value === 'empty') return '规划好第一个目标并开始学习后，这里会记录你的学习节奏';
-  // 与 streak.ts（分钟 > 0 即计入连续天数）保持同一口径
-  return '今天开始学习，即可点亮第 1 天连续记录';
+  /* 2026-12-05 走查：原句「今天开始学习，即可点亮第 1 天连续记录」把没学过的人当成欠了
+     一笔「记录」，火焰图标又加一层催办感。连续天数只是读数的副产品，不是任务；这里
+     只说「什么时候都可以开始」，也不断言近 7 天一条记录都没有（连续天数断档 ≠ 窗口内无记录）。 */
+  return '还没开始学习，随时可以从第一小节切入';
 });
 /* P1-6（2026-10-04）：「还剩约 N 分钟」句尾已撤（0/30 镜像复读且 nowrap 下把「去处理」推出视口），
    todayRemaining 计算随之退役 */

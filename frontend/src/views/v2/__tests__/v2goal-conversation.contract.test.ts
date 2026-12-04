@@ -1100,3 +1100,81 @@ describe('等待态：报做什么，不报等了多久', () => {
 });
 }
 suite_wait_copy_test();
+
+function suite_entry_landing_test(): void {
+/**
+ * 入口态「落地页」三处对齐（2026-12-05 C 端走查）
+ *
+ * ① 页脚：其余六个主 Tab 都带 V2Footer，只有目标规划入口态没有，切页时少一条地标。
+ *    会话态仍不给——那是满视口工作台，塞页脚会把消息区顶出折叠线（2026-09-27 用户反馈）。
+ * ② 芯片材质：同一行三颗胶囊原先各自继承场景色（c.ink），抽到 amber 的那颗是暖黄、
+ *    另两颗是冷色，看着像「一颗被选中」。静止态统一 --muted，场景色只在 hover 露一次。
+ * ③ 最近会话：小标题居中、下面三行条目通栏左对齐，切页时视线要横跳；标题改左对齐，
+ *    并补一条极浅上分隔线把它与灵感胶囊分家（不套卡片，避免与输入大卡抢材质）。
+ */
+
+const here = dirname(fileURLToPath(import.meta.url));
+const source = readFileSync(resolve(here, '../V2GoalConversation.vue'), 'utf8');
+
+const { descriptor, errors } = parse(source);
+const allStyles = descriptor.styles.map((s) => s.content).join('\n');
+
+function ruleOf(css: string, selector: string): string {
+  const start = css.indexOf(`${selector} {`);
+  expect(start, `没找到规则 ${selector}`).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let i = css.indexOf('{', start); i < css.length; i += 1) {
+    if (css[i] === '{') depth += 1;
+    if (css[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return css.slice(start, i + 1);
+    }
+  }
+  throw new Error(`${selector} 不配平`);
+}
+
+function decl(rule: string, prop: string): string | null {
+  /* 先剥注释：本仓规则块内的注释会复述旧值（如「不再 overflow:auto」），
+     不剥就会把注释里的旧声明当成现行值。 */
+  const bare = rule.replace(/\/\*[\s\S]*?\*\//g, '');
+  const m = bare.match(new RegExp(`(?:^|[{;\\s])${prop}\\s*:\\s*([^;]+);`));
+  return m ? m[1].trim() : null;
+}
+
+describe('入口态落地页：页脚 / 芯片材质 / 最近会话对齐', () => {
+  it('模板可解析', () => {
+    expect(errors).toEqual([]);
+  });
+
+  it('① 入口态有页脚，会话态没有', () => {
+    const tag = source.match(/<V2Footer[^>]*\/>/);
+    expect(tag, 'V2Footer 不在模板里').toBeTruthy();
+    expect(tag![0], '页脚必须挂条件，不能无条件铺在会话工作台上').toContain('v-if=');
+    expect(tag![0], '页脚条件读错：应为「未登录 或 尚未开始对话」').toContain('!live.started');
+  });
+
+  it('①b 入口态不再锁 100dvh（锁了页脚会被 overflow:hidden 整条裁掉）', () => {
+    expect(source, '缺 .goal--entry 标记：入口态与会话态就没法分开锁高').toContain("'goal--entry': !loggedIn || !live.started");
+    const locks = allStyles.match(/\.goal \{ height: calc\(\(var\(--vvh/g) ?? [];
+    expect(locks.length, '仍有未排除入口态的锁高规则：入口态页脚会被裁掉').toBe(0);
+    const excluded = allStyles.match(/\.goal:not\(\.goal--entry\) \{/g) ?? [];
+    expect(excluded.length, '两处断点（≥1101 / ≤1100）都要排除入口态').toBe(2);
+    expect(decl(ruleOf(allStyles, '.entry'), 'overflow'), '.entry 自己又开了内滚：页脚会被关在滚动区外').toBe('visible');
+  });
+
+  it('② 芯片静止态不再逐条继承场景色', () => {
+    const cards = source.slice(source.indexOf('class="entry__cards"'), source.indexOf('cards-nav__btn') + 20);
+    expect(cards, '模板里仍按 c.ink 逐颗上色：同一行会出现暖黄/冷色混排').not.toContain('color: c.ink');
+    expect(cards, '场景色应只以 --sc-bg 变量注入（供 hover 使用）').toContain("'--sc-bg': c.bg");
+    const card = ruleOf(allStyles, '.scene-card');
+    expect(decl(card, 'color'), '芯片文字/图标没收到统一色').toBe('var(--muted)');
+  });
+
+  it('③ 最近会话标题左对齐，并与胶囊行分家', () => {
+    const title = ruleOf(allStyles, '.recent__title');
+    expect(decl(title, 'text-align'), '标题仍居中：与通栏左对齐的条目对不上轴').toBe('left');
+    expect(decl(title, 'border-top'), '缺上分隔线：标题与上方灵感胶囊糊在一起').toContain('var(--line)');
+  });
+});
+}
+suite_entry_landing_test();

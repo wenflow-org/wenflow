@@ -1,5 +1,5 @@
 <template>
-  <div class="goal v2-page" :style="vvh ? { '--vvh': `${vvh}px` } : undefined">
+  <div class="goal v2-page" :class="{ 'goal--entry': !loggedIn || !live.started }" :style="vvh ? { '--vvh': `${vvh}px` } : undefined">
     <!-- 应用导航（共享组件，带真实 AI 标识） -->
     <V2Nav />
 
@@ -107,7 +107,7 @@
       <!-- 灵感胶囊：标签 + 3 条方向 + 换一批，同一行居中轻量排布（样式见 .entry__cards） -->
       <div class="entry__cards">
         <span class="entry__cards-title">试试这些</span>
-        <button v-for="c in displayScenes" :key="c.title" type="button" class="scene-card" :disabled="live.sending" :title="c.desc" :style="{ color: c.ink, '--sc-bg': c.bg }" @click="startWith(c.seed)">
+        <button v-for="c in displayScenes" :key="c.title" type="button" class="scene-card" :disabled="live.sending" :title="c.desc" :style="{ '--sc-bg': c.bg }" @click="startWith(c.seed)">
           <span class="scene-card__icon" aria-hidden="true" v-html="c.icon"></span>
           <span class="scene-card__body"><strong>{{ c.title }}</strong></span>
         </button>
@@ -162,6 +162,11 @@
         </ul>
       </div>
     </main>
+
+    <!-- 入口态页脚（2026-12-05 走查）：其余六个主 Tab 都带 V2Footer，只有这一页没有，
+         切页时少一条地标。只在入口态（未开始对话）出——会话态是满视口工作台，
+         塞页脚会把消息区顶出折叠线（2026-09-27 用户反馈的原问题）。 -->
+    <V2Footer v-if="!loggedIn || !live.started" />
 
     <!-- 会话态：方案确认弹窗为 fixed 居中浮层，不改变底层工作台宽度，避免打开预览时背景左右跳动 -->
     <main v-else class="work">
@@ -639,9 +644,10 @@
 
     <!-- AI 生成提示已并入输入框下方那行（2026-11-07 用户走查 图2）：初始态原先在这里
          沉底（margin-top:auto），1440p 下与输入框相隔数百像素；现在与「Enter 发送」同行。
-         营销页脚（V2Footer）已移除——这是对话工作台，和 ChatGPT/Linear 一样应当满视口、
-         零文档滚动；愿景/文档/GitHub 入口导航与 /docs 都有（2026-09-27 用户反馈
-         「窗口为什么还滚动了，页脚还得往下滑」）。 -->
+         页脚只在入口态出（见上方 main.entry 末尾的 V2Footer）：对话工作台本身仍满视口、
+         零文档滚动（2026-09-27 用户反馈「窗口为什么还滚动了，页脚还得往下滑」）——
+         入口态没有 chat 锁高，是一张读完就走的落地页，其余六个主 Tab 都有页脚，
+         这一页独缺会在切页时少一条地标（2026-12-05 走查）。 -->
   </div>
 </template>
 
@@ -655,6 +661,7 @@ import { useGoalLive, type LiveMessage } from './useGoalLive';
 import { forgetRecentGoalForUser, loadRecentGoalsForUser, rememberRecentGoalForUser, withoutResumedEntry, type RecentGoalEntry } from '@/utils/recentGoals';
 import { isProbeAnswer, probeAnswerParts } from './probeAnswer';
 import V2Nav from './V2Nav.vue';
+import V2Footer from './V2Footer.vue';
 import GoalProposalPanel from '@/components/goal/GoalProposalPanel.vue';
 import AiContentNote from '@/components/AiContentNote.vue';
 import MaterialUploadArea from '@/components/learning/MaterialUploadArea.vue';
@@ -1758,15 +1765,18 @@ function shuffleScenes() {
 .entry {
   flex: 1; width: 100%;
   max-width: 1080px; margin: 0 auto;
-  /* 初始态是完整叙事块：视觉重心略高于正中，消除底部大片空白 */
-  padding: 32px 28px 10vh;
+  /* 初始态是完整叙事块：视觉重心略高于正中，消除底部大片空白。
+     2026-12-05：底部 10vh → 5vh，入口态新增了页脚（V2Footer），10vh 会把页脚顶到
+     首屏之外，反而又是「页脚得往下滑」。 */
+  padding: 32px 28px 5vh;
   display: flex; flex-direction: column; gap: 18px;
-  /* safe center：内容比视口高时降级为顶对齐 + 内部滚动，居中布局的经典陷阱是
-     overflow 后顶部被裁掉且滚不回去；输入框在内容末尾，必须永远可达
-     （2026-09-27 用户反馈「到了 goal 阶段，输入框都在屏幕外了」） */
+  /* safe center：内容比视口高时降级为顶对齐，再由文档统一滚动；居中布局的经典陷阱是
+     overflow 后顶部被裁掉且滚不回去（2026-09-27 用户反馈「到了 goal 阶段，输入框都在
+     屏幕外了」）。2026-12-05：.entry 自己不再 overflow:auto——入口态下面多了一条页脚，
+     内层滚动会把页脚关在滚动区之外，变成「永远滚不出来」。滚动权交给文档。 */
   justify-content: safe center;
   min-height: 0;
-  overflow: auto;
+  overflow: visible;
 }
 /* 输入大卡紧贴标题（2026-11-07 用户走查）：.entry 的 18px 列间距 + hero 的下外边距 10px
    = 副标题与输入框之间 28px，把「引导语 → 主操作」连成一段；灵感胶囊另由下方
@@ -1829,7 +1839,10 @@ function shuffleScenes() {
    2026-11-07 用户走查：整块降到灵感胶囊下方并「弱化」——去掉卡片描边与白底（那是
    主内容件的材质），只留单行文字 + 行尾时间，回访是次级动作，不与输入大卡争材质。 */
 .recent { width: 100%; max-width: 640px; margin: 2px auto 0; }
-.recent__title { display: block; margin-bottom: 6px; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; letter-spacing: 0.04em; color: var(--faint); text-align: center; }
+/* 2026-12-05 走查：小标题原来居中、下面三行条目却通栏左对齐，切页时视线要横跳一次。
+   标题跟着条目走左对齐；整块再补一条极浅上分隔线，把它和上面的灵感胶囊分家——
+   不套卡片（材质会让它跟输入大卡抢层级，见上条注释）。 */
+.recent__title { display: block; margin-bottom: 6px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; letter-spacing: 0.04em; color: var(--faint); text-align: left; }
 /* minmax(0, 1fr) 不能省成隐式 auto 轨（2026-10-07 实测 390 视口）：
    grid 的 auto 轨按**内容最小宽**撑开，而 .recent__preview 是 nowrap —— 标题整句的
    min-content 有 525px，轨道于是被撑到 525px，比 358px 的容器宽出 167px：
@@ -1959,6 +1972,10 @@ function shuffleScenes() {
   background: transparent;
   border: 1px solid var(--line);
   border-radius: 999px; /* 胶囊档 */
+  /* 2026-12-05 走查：芯片文字与图标统一用 --muted，不再逐条继承场景色（c.ink）。
+     此前同一行里抽到 amber 的那颗是暖黄、另两颗是冷色，看着像「一颗被选中了」；
+     场景色只在 hover 时通过 --sc-bg 露一次，静止态三颗同材质。 */
+  color: var(--muted);
   font: inherit; font-size: calc(13px * var(--mk-fs-scale)); cursor: pointer;
   transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform var(--mk-dur-fast) var(--mk-ease-out);
 }
@@ -1967,6 +1984,7 @@ function shuffleScenes() {
 .scene-card:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--blue) 45%, transparent);
   background: var(--sc-bg);
+  color: var(--ink);
 }
 .scene-card:active:not(:disabled) { transform: scale(0.98); }
 .scene-card:disabled { opacity: .55; cursor: default; }
@@ -2307,8 +2325,11 @@ function shuffleScenes() {
    头部/输入框恒在屏内，chat 底沿与视口底部对齐。 */
 @media (min-width: 1101px) {
   /* overflow:hidden：锁高之后内容若比视口高，只允许在 entry/chat 内部滚，
-     不许把文档撑出滚动条 */
-  .goal { height: calc((var(--vvh, 100dvh) - var(--wf-anb-h, 0px)) / var(--vp-zoom, 1)); min-height: 0; flex: 0 0 auto; overflow: hidden; }
+     不许把文档撑出滚动条。
+     2026-12-05：入口态（.goal--entry）解除锁高——它下面多了一条页脚，锁 100dvh +
+     overflow:hidden 会把页脚整条裁掉，且 entry 自己 overflow:auto 会变成「页脚永远
+     滚不出来」的第二层滚动。入口态本就是落地页，交给文档滚动即可。 */
+  .goal:not(.goal--entry) { height: calc((var(--vvh, 100dvh) - var(--wf-anb-h, 0px)) / var(--vp-zoom, 1)); min-height: 0; flex: 0 0 auto; overflow: hidden; }
   /* 方案 A（2026-11-06 走查）：右侧整体包进一张白卡——头部/输入区的两块白底从此
      同属一张卡，中间聊天流不再漏画布灰；与左栏画像卡同圆角/描边/投影同族等高 */
   .chat {
@@ -3067,8 +3088,9 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
      底部 tabs 同时保留。本页 .goal 锁 100dvh，头部 56px 入流后由 main flex:1 自动让位。 */
   /* 锁定视口高度：会话态整页不滚动，chat 内部滚动、composer 吸底在底部导航之上。
      flex-grow:0 显式置零（.v2-page 全局 flex:1 会把 height:100dvh 拉伸到内容高度）。
-     v2.css 全局 .v2-page { padding-bottom:72px } 为底部导航让位，此处保留。 */
-  .goal { height: calc((var(--vvh, 100dvh) - var(--wf-anb-h, 0px)) / var(--vp-zoom, 1)); min-height: 0; flex: 0 0 auto; overflow: hidden; }
+     v2.css 全局 .v2-page { padding-bottom:72px } 为底部导航让位，此处保留。
+     入口态同桌面档一并不锁：那一页有页脚，锁高会把页脚裁掉。 */
+  .goal:not(.goal--entry) { height: calc((var(--vvh, 100dvh) - var(--wf-anb-h, 0px)) / var(--vp-zoom, 1)); min-height: 0; flex: 0 0 auto; overflow: hidden; }
   .work {
     grid-template-columns: 1fr;
     /* 信息面板在移动端改绝对定位（零占位锚点），chat 独占整行撑满 */

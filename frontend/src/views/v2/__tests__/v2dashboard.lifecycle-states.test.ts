@@ -193,7 +193,9 @@ describe('学习台全生命周期状态检查', () => {
     expect(w.find('.action__actions .btn-primary').text()).toBe('开始学习');
     expect(w.find('.action__today').text()).toContain('今日已学 0 分钟 · 这节课还没开始');
     expect(w.find('.action__today-bar i').attributes('style')).toContain('width: 0%');
-    expect(w.find('.week__note').text()).toBe('今天开始学习，即可点亮第 1 天连续记录');
+    // 2026-12-05 走查：连续天数断档时不再喊「点亮第 1 天连续记录」（把读数说成任务），
+    // 也不带火焰图标；只说「随时可以开始」。
+    expect(w.find('.week__note').text()).toBe('还没开始学习，随时可以从第一小节切入');
   });
 
   it('5. 学了半节课退出：任务 in_progress 且会话未结课时，按钮为「继续学习」、当日抽屉标明进行中而非已完成', async () => {
