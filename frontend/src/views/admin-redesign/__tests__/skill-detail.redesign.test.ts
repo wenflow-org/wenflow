@@ -357,6 +357,15 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
     expect(OrchestratorSource).toContain("qTab === 'field-routings'")
   })
 
+  it('总览回退同时清 stage/tab，避免 ?stage= 把面板拉回阶段视图（2026-12-04 走查）', () => {
+    // 旧实现只删 tab、保留 stage；router.replace 触发的 route watcher 把
+    // ?stage= 当成只带阶段深链，又把 pane 设回阶段默认视图——点总览高亮了但面板不动。
+    expect(OrchestratorSource).toContain("if (p === 'overview')")
+    expect(OrchestratorSource).toContain('delete q.stage')
+    expect(OrchestratorSource).toContain('delete q.tab')
+    expect(OrchestratorSource).toContain('if (!curStage && !curTab) return')
+  })
+
   /* 2026-11-10 用户「阶段换成英文名，和 agent 一样」：页签与画布列头都用阶段 id，
      中文全名只留在悬停 title 里（与 goal-agent 同一语言，读起来是一对）。 */
   it('编排图阶段名用英文 id，中文全名退到悬停', () => {

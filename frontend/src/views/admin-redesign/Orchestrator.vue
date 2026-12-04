@@ -601,11 +601,19 @@ const active = ref('goal')
 watch([active, pane], ([s, p]) => {
   const curStage = typeof route.query.stage === 'string' ? route.query.stage : ''
   const curTab = typeof route.query.tab === 'string' ? route.query.tab : ''
-  const wantTab = p !== 'overview' ? p : ''
-  if (s === curStage && curTab === wantTab) return
-  const q: Record<string, string> = { ...(route.query as Record<string, string>), stage: s }
-  if (wantTab) q.tab = wantTab
-  else delete q.tab // 审核 #118：overview 为缺省档不占 URL——切回总览时清掉旧 tab，不留脏参数
+  // 总览是缺省档：stage 与 tab 都不占 URL。此前只清 tab、保留 stage，
+  // 回写触发的 route watcher 又把 ?stage= 当成「只带阶段深链」拉回阶段视图，
+  // 导致点「总览」高亮到了、面板却不动（2026-12-04 走查）。
+  if (p === 'overview') {
+    if (!curStage && !curTab) return
+    const q: Record<string, string> = { ...(route.query as Record<string, string>) }
+    delete q.stage
+    delete q.tab
+    void router.replace({ query: q })
+    return
+  }
+  if (s === curStage && curTab === p) return
+  const q: Record<string, string> = { ...(route.query as Record<string, string>), stage: s, tab: p }
   void router.replace({ query: q })
 })
 applyStageQuery()
