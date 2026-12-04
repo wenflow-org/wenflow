@@ -415,54 +415,29 @@
           <div class="mk-drawer__body dfg-drawer__body">
             <!-- 首段徽章行（原型 .ovl__body 首段 pills）：角色 / 可见性 / 锁定 / 内部信令 / 累积，均为字段既有属性 -->
             <div class="dfg-drawer__pills">
-              <span class="mk-badge" :class="`mk-badge--role-${selected.role}`">{{ roleLabel(selected.role) }}（{{ selected.role }}）</span>
+              <!-- 2026-12-05 走查 Request D：徽章只留中文，枚举名退进 title。
+                   此前徽章写成「必填（hard-required）」，括号里的机器码比中文还长，
+                   读者第一眼撞上的是代码而不是含义。 -->
+              <!-- role 可能为空（历史字段没声明 promptRole）：空徽章会在首段留下一颗空胶囊 -->
+              <span
+                v-if="selected.role"
+                class="mk-badge"
+                :class="`mk-badge--role-${selected.role}`"
+                :title="`promptRole：${selected.role}`"
+              >{{ roleLabel(selected.role) }}</span>
               <!-- 可见性徽章说中文（2026-11-02 评审）：同一屏下方「可见性」控件写的是「可见 / 隐藏」，
                    这里却直出 render 枚举（visible / hidden），一个状态两种语言 -->
-              <span class="mk-badge" :class="`mk-badge--render-${selected.render}`">{{ renderLabel(selected.render) }}</span>
+              <span class="mk-badge" :class="`mk-badge--render-${selected.render}`" :title="`render：${selected.render}`">{{ renderLabel(selected.render) }}</span>
               <span class="mk-badge" :class="`mk-badge--lock-${selected.lockLevel}`">{{ lockLabel(selected.lockLevel) }}</span>
               <span v-if="selected.internal" class="mk-badge dfg-badge--internal">内部字段</span>
               <span v-if="selected.accumulate" class="mk-badge dfg-badge--accum">累积进学习者状态</span>
               <span v-if="driftFieldSet.has(selected.fieldId)" class="mk-badge mk-badge--warn" title="编排文件 / 契约声明与数据库登记不一致，见健康中心 field-routing / field-routing-contract">声明不一致</span>
             </div>
 
-            <!-- 事实清单（原型 dl.kv：96px 标签列不画线，值可嵌徽标；dfg- 保留字段着色块） -->
-            <div class="mk-facts mk-facts--rows dfg-facts">
-              <div class="dfg-fact--wide">
-                <span>编排文件</span>
-                <strong class="mono">{{ locatorFile() }}</strong>
-              </div>
-              <div>
-                <span>产出方</span>
-                <strong class="mono">{{ selected.agentId }}</strong>
-              </div>
-              <div>
-                <span>数据族</span>
-                <strong>
-                  <span class="dfg-dl__family" :style="{ background: selected.hue }"></span>{{ selected.family }}
-                </strong>
-              </div>
-              <div>
-                <span>类型</span>
-                <strong class="mono">{{ selected.valueType || '—' }}</strong>
-              </div>
-              <!-- 存储字段名整行（2026-11-02 评审）：50 字上下的标识（normalizedInput.confirmedProposal
-                   .firstDeliverable）在 203px 的值列里被硬断成三行、断在词中间，看着像三个名字；
-                   整行后值列约 526px，常见标识一行放得下 -->
-              <div class="dfg-fact--wide">
-                <span>存储字段名</span>
-                <strong class="mono">{{ selected.persistKey || selected.fieldId }}</strong>
-              </div>
-              <div v-if="selected.pathInRawOutput" class="dfg-fact--wide">
-                <span>抽取路径</span>
-                <strong class="mono">{{ selected.pathInRawOutput }}</strong>
-              </div>
-              <div v-if="selected.notes" class="dfg-fact--wide">
-                <span>备注</span>
-                <strong>{{ selected.notes }}</strong>
-              </div>
-            </div>
-
-            <!-- 跨阶段追踪（2026-12-02）：字段级血缘，先于阶段内数据旅程 -->
+            <!-- 业务链路置顶（2026-12-05 走查 Request D）：先回答「这字段是什么、谁产出、流向哪」，
+                 代码定位（编排文件 / 存储字段名 / 抽取路径）折叠收底。
+                 旧版把「编排文件」放在事实清单第一行——读者点开字段详情，第一眼读到的是
+                 admin-goal.orchestration.yaml 这种文件路径，而他要找的是字段的业务含义。 -->
             <section class="dfg-section">
               <header class="mk-section__head"><h4>跨阶段追踪</h4></header>
               <FieldLineageBar
@@ -490,6 +465,57 @@
               </div>
               <p class="dfg-flow__hint">{{ journeyHint() }}</p>
             </section>
+
+            <!-- 业务事实（不含代码定位）：产出方 / 数据族 / 类型 / 备注 -->
+            <section class="dfg-section">
+              <header class="mk-section__head"><h4>字段属性</h4></header>
+              <div class="mk-facts mk-facts--rows dfg-facts">
+                <div>
+                  <span>产出方</span>
+                  <strong class="mono">{{ selected.agentId }}</strong>
+                </div>
+                <div>
+                  <span>数据族</span>
+                  <strong>
+                    <span class="dfg-dl__family" :style="{ background: selected.hue }"></span>{{ selected.family }}
+                  </strong>
+                </div>
+                <div>
+                  <span>类型</span>
+                  <strong class="mono">{{ selected.valueType || '—' }}</strong>
+                </div>
+                <div v-if="selected.notes" class="dfg-fact--wide">
+                  <span>备注</span>
+                  <strong>{{ selected.notes }}</strong>
+                </div>
+              </div>
+            </section>
+
+            <!-- 代码定位折叠收底（2026-12-05 走查 Request D）：改契约的人需要它，
+                 只是来读字段的人不需要一进来就撞上文件路径。默认收起，标题写明它是给谁用的。 -->
+            <details class="dfg-locator">
+              <summary class="dfg-locator__sum">
+                代码定位
+                <em>编排文件 · 存储字段名 · 抽取路径（改契约时用）</em>
+              </summary>
+              <div class="mk-facts mk-facts--rows dfg-facts dfg-locator__facts">
+                <div class="dfg-fact--wide">
+                  <span>编排文件</span>
+                  <strong class="mono">{{ locatorFile() }}</strong>
+                </div>
+                <!-- 存储字段名整行（2026-11-02 评审）：50 字上下的标识（normalizedInput.confirmedProposal
+                     .firstDeliverable）在 203px 的值列里被硬断成三行、断在词中间，看着像三个名字；
+                     整行后值列约 526px，常见标识一行放得下 -->
+                <div class="dfg-fact--wide">
+                  <span>存储字段名</span>
+                  <strong class="mono">{{ selected.persistKey || selected.fieldId }}</strong>
+                </div>
+                <div v-if="selected.pathInRawOutput" class="dfg-fact--wide">
+                  <span>抽取路径</span>
+                  <strong class="mono">{{ selected.pathInRawOutput }}</strong>
+                </div>
+              </div>
+            </details>
 
             <!-- 2026-12-01 去编辑化：抽屉只做只读检视；契约变更交给 AI / 仓库文件。 -->
             <p class="dfg-note">只读检视。需要改契约时，复制「字段定位」（页脚按钮）交给 AI 修改编排文件。</p>
@@ -1900,6 +1926,35 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
 .dfg-flow__chip--out { background: var(--mk-graph-flow-out); }
 .dfg-flow__arrow { color: var(--mk-blue-text); font-weight: 800; }
 .dfg-flow__hint { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.5; }
+
+/* 代码定位折叠块（2026-12-05 走查 Request D）：改契约的人需要它，读字段的人不需要一进门
+   就撞上文件路径。默认收起，标题自带一句「改契约时用」说明它是给谁用的。 */
+.dfg-locator {
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-md);
+  background: color-mix(in srgb, var(--mk-line) 22%, transparent);
+}
+.dfg-locator__sum {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+  color: var(--mk-muted);
+  list-style: none;
+}
+.dfg-locator__sum::-webkit-details-marker { display: none; }
+.dfg-locator__sum::before {
+  content: '▸';
+  flex: none;
+  color: var(--mk-faint);
+  transition: transform 0.15s ease;
+}
+.dfg-locator[open] > .dfg-locator__sum::before { transform: rotate(90deg); }
+.dfg-locator__sum em { font-style: normal; font-weight: 400; color: var(--mk-faint); }
+.dfg-locator__facts { padding: 0 12px 10px; }
 
 /* 只读说明（原型 .note 语气：浅底、muted、微字号） */
 .dfg-note { margin: 0; padding: 10px 12px; border-radius: var(--mk-radius-xl); background: var(--mk-surface-3); color: var(--mk-muted); font-size: var(--mk-fs-micro); line-height: 1.6; }
