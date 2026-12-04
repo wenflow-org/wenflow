@@ -103,7 +103,9 @@ const countHint = computed(() => {
 </script>
 
 <style scoped>
-.smc { display: grid; gap: 8px; }
+/* 超宽屏上限（2026-12-05 4K 走查）：3495px 宽时三张卡各 1159px，
+   每张只有两三行短内容，留白比正文还多。限 2000px 并居中。 */
+.smc { display: grid; gap: 8px; max-width: 2000px; margin: 0 auto; width: 100%; }
 .smc__head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .smc__title { margin: 0; font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); }
 .smc__meta { font-size: var(--mk-fs-micro); color: var(--mk-faint); }

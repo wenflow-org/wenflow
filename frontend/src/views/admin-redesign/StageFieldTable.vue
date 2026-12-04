@@ -213,7 +213,16 @@ function flowTagsOf(r: Row): FlowChip['toTags'] {
 
 <style scoped>
 .ft { display: grid; gap: 6px; min-width: 0; }
-.ft__scroll { overflow-x: auto; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-md); background: var(--mk-surface); }
+/* 超宽屏上限（2026-12-05 4K 走查）：3495px 宽时每列被等比放大，短值列（数据族 / 类型）
+   留出大片空白，长句列反而一行只有一句。限一个上限并居中，与全站内容栏同一思路。 */
+.ft__scroll {
+  overflow-x: auto;
+  max-width: 2000px;
+  margin: 0 auto;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-md);
+  background: var(--mk-surface);
+}
 /* table-layout: fixed（2026-12-05 走查）：不设它时 colgroup 的百分比只是建议值，
    单元格内容会把列撑破——实测「标记」列声明 16% 却渲染成 325px，而「数据类型」
    声明 8% 反而占 129px，列宽全由内容决定。固定布局让下面那组百分比真正生效。 */
