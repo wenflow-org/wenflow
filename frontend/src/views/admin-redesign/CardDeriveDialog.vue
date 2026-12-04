@@ -13,7 +13,7 @@
       <div
         ref="panelRef"
         class="mk-modal__panel"
-        :class="pickerCards.length ? 'mk-modal__panel--picker' : 'mk-modal__panel--wide'"
+        :class="pickerCards.length ? 'cdd-panel--picker' : 'mk-modal__panel--wide'"
         role="dialog"
         aria-label="派生学习者"
       >
@@ -401,11 +401,11 @@ defineExpose({ openWith, openPicker })
 <style scoped>
 /* 选卡步的面板宽度（2026-12-04 排版修复）：720px 宽时「标题 + 档位 + 卡号」正好挤爆，
    每行被迫折成两段。760px 下 100+ 张卡的检索列表一行能读全，一次约可见 7–8 条。 */
-.mk-modal__panel--picker {
+.cdd-panel--picker {
   width: min(760px, 100%);
 }
 @media (min-width: 1440px) {
-  .mk-modal__panel--picker { width: min(820px, 100%); }
+  .cdd-panel--picker { width: min(820px, 100%); }
 }
 .cdd-lead {
   margin: 0 0 4px;

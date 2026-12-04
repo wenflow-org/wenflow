@@ -735,7 +735,7 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
     await findBtn(w, '派生学习者').trigger('click');
     await flushPromises();
     // 选卡步 → 勾一张 → 下一步
-    const cardPick = document.body.querySelector('.cdd-card__pick input') as HTMLInputElement;
+    const cardPick = document.body.querySelector('.cdd-card__check') as HTMLInputElement;
     cardPick.checked = true;
     cardPick.dispatchEvent(new Event('change'));
     await nextTick();
