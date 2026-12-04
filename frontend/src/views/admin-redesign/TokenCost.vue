@@ -40,7 +40,7 @@
           label="统计方式"
           aria-label="统计方式"
           :options="shareByOptions"
-          :active="shareBy !== 'tokens'"
+          :active="shareBy !== 'cost'"
         />
         <span v-if="statsAt" class="mk-card__meta tc-stats-at">统计截至 {{ statsAt }}</span>
         <!-- 导出报表：当前窗口三张明细表合一个 CSV，客户端生成 -->
@@ -104,11 +104,13 @@
         <button type="button" class="mk-alert__btn" :disabled="loading" @click="load(true)">{{ loading ? '重试中…' : '重试' }}</button>
       </div>
       <!-- 概览卡（共享 .mk-kpi-grid + MkKpi）：调用成本 / 已定价调用 / 总 Token / 失败。
-           失败卡在卡面给分母（共 N 次调用），失败率不再另开一张卡。 -->
+           2026-12-04：每卡大数字下补一行副指标（缓存省 / 缓存命中 / 失败率），
+           把卡右半边的空洞填成可核对的分母；副指标走 valueNote（行内注记），不新开一行。 -->
       <AdminKpiStrip label="成本读数">
         <MkKpi
           label="调用成本"
           :value="costLoading ? '…' : costFailed ? '加载失败' : costUsd !== null ? `≈ $${fmtCostUsd(costUsd)}` : '—'"
+          :value-note="cacheSavedNote"
           :tone="costFailed ? 'warn' : pricingMissing ? 'muted' : ''"
           :hint="costHintShort"
           :clickable="!costLoading && !costFailed"
@@ -117,12 +119,14 @@
         <MkKpi
           label="已定价调用"
           :value="loadFailed && !summary ? '—' : summary ? `${costPricedCalls.toLocaleString()} 次` : '—'"
+          :value-note="unpricedCallsNote"
           :tone="loadFailed && !summary ? 'muted' : ''"
           :title="pricedCallsHint"
         />
         <MkKpi
           label="总 Token"
           :value="loadFailed && !summary ? '—' : summary ? fmtTokens(summary.totals.tokens) : '—'"
+          :value-note="cacheHitNote"
           :tone="loadFailed && !summary ? 'muted' : ''"
           :hint="loadFailed && !summary ? '数据加载失败，Token 用量暂不可用' : ''"
           :title="summary ? `输入 ${fmtTokens(summary.totals.promptTokens)} · 输出 ${fmtTokens(summary.totals.completionTokens)}（只读读数）` : undefined"
@@ -130,6 +134,7 @@
         <MkKpi
           label="失败"
           :value="loadFailed && !summary ? '—' : failedCallsText"
+          :value-note="failedPctNote"
           :tone="loadFailed && !summary ? 'muted' : failedCalls > 0 ? 'bad' : ''"
           :hint="loadFailed && !summary ? '数据加载失败，失败数未知' : failedHintShort"
           :clickable="!(loadFailed && !summary) && failedCalls > 0"
@@ -137,11 +142,12 @@
         />
       </AdminKpiStrip>
 
-      <!-- 趋势图（2026-12-02）：`summary.trend` 已带逐日 usd（按本地日 × model 计价），
-           卡头给「按 Token / 按成本 ($)」切换；失败数只进柱 title，不再与用量混读。
-           2026-12-05：卡头那颗独立「指标」下拉并进页头「占比口径」——同页两个语义重叠的
-           开关会读成两套口径（趋势按 Token 而三表按成本）。 -->
-      <section class="mk-card">
+      <!-- 第 2 层（2026-12-04 用户排版重构）：左 62% 趋势图 + 右 38% 模型排行。
+           原先四层通栏上下堆叠，7 根柱子横穿 1600px 拉得很散，底部模型排行被挤出首屏、
+           又要陪左侧 5 行高的用户排行拉长，下半截空出大片黑底。
+           合成一排后：柱子收进 62% 立刻紧致，模型卡高度天然与柱图持平。 -->
+      <div class="tc-toprow">
+      <section class="mk-card tc-card--trend">
         <div class="mk-card__head">
           <!-- 卡头 = 标题 + 单位；右侧只留跨页跳转。
                零值列的柱顶「·」（OvBars 的零值写法，见该组件的 sparse/num 约定）原先靠卡头一句
@@ -163,8 +169,8 @@
         <!-- 无逐日数据时给一句事实（逐日合计与 KPI 总 Token 同源，不再重复念） -->
         <p v-if="!trend.length" class="mk-card__note tc-card__note">近 {{ days }} 天暂无调用记录。</p>
         <!-- 趋势柱：走全 admin 统一图表语言 OvBars（2026-09-29 自 MkChart/ECharts 换入）。
-             2026-12-02：7 天档柱宽加到 64（原 36 读起来像细线）；柱数 = 天数（含今天），
-             >30 天隐藏柱顶数字、日期按 12 列稀显，避免标签互相压印。 -->
+             2026-12-04：柱宽上限 34px（收进 62% 宽后 64px 会把 7 天排成 7 块板砖），
+             数值与日期随列居中，整条柱带不再横穿整卡。 -->
         <!-- 图表区内衬（审核 #130）：OvBars 原直挂 .mk-card 无左右内边距，柱带与「今日」高亮列
              贴到卡片圆角边缘（1px），与同卡卡头 16px / 下方明细表 14px 不同档；包一层与明细表同档内衬 -->
         <p v-if="shareBy === 'cost' && trendCostAllUnknown" class="mk-card__note tc-card__note">
@@ -175,7 +181,8 @@
           <OvBars
             v-if="trend.length"
             :cols="trendCols"
-            :bar-width="days <= 7 ? 64 : days <= 30 ? 18 : 8"
+            :bar-width="days <= 7 ? 34 : days <= 30 ? 18 : 8"
+            :bar-max-width="days <= 7 ? 34 : 0"
             :show-nums="days <= 30"
             :label-every="days <= 7 ? 1 : days <= 30 ? 4 : 12"
             :min-bars-height="days <= 7 ? 168 : 150"
@@ -186,6 +193,27 @@
              （窗口头部不足一日的行只进总量）下同屏两值（7 天窗 224218 vs KPI 224298）。
              改为与 KPI 同源的 totals 渲染，全页同一事实只用一个数据源。 -->
       </section>
+
+      <section class="mk-card tc-card--models">
+        <div class="mk-card__head">
+          <h3 class="mk-card__title">模型用量排行</h3>
+          <div class="mk-card__head-right">
+            <!-- 采集口径（2026-12-05）：向量 / 决策模型不走 LLM 网关，不落调用日志、
+                 也没有 token 列——不在本页统计范围。写清楚，避免被读成漏采。 -->
+            <span class="mk-card__meta" title="只统计经 LLM 网关的对话模型调用。向量模型与决策模型不经过该网关，不计入本页">仅对话模型</span>
+          </div>
+        </div>
+        <TcModelList
+          v-if="byModel.length"
+          :items="byModel"
+          :total-tokens="totalTokens"
+          :share-by="shareBy"
+          :total-usd="costUsd ?? 0"
+          @config-pricing="goModelConfig"
+        />
+        <p v-else class="mk-card__note">暂无数据。</p>
+      </section>
+      </div>
 
       <!-- 按 Skill 成本明细（原型 renderCost 1778-1784：Skill/调用/Token 用量/成本/占比 五列，
            占比 = meter + mono%）。后端 by-skill 条目已带成本桶（usd/pricedCalls/callsMissingPricing），
@@ -219,6 +247,9 @@
             <span role="columnheader" class="tc-th--sortable" :aria-sort="skillAria('calls')" @click="toggleSkillSort('calls')">调用次数<i class="tc-th__caret" :class="skillCaret('calls')"></i></span>
             <span role="columnheader" class="tc-th--sortable" :aria-sort="skillAria('tokens')" @click="toggleSkillSort('tokens')">Token 用量<i class="tc-th__caret" :class="skillCaret('tokens')"></i></span>
             <span role="columnheader">输入</span>
+            <!-- 缓存命中独立成列（2026-12-04）：原先「含缓存 X」塞在「输入」格里，
+                 和「输出」粘成一串乱码，也让整行读不出命中率。 -->
+            <span role="columnheader">缓存命中</span>
             <span role="columnheader">输出</span>
             <span role="columnheader">均次 Token</span>
             <span role="columnheader" class="tc-th--sortable" :aria-sort="skillAria('usd')" @click="toggleSkillSort('usd')">预估成本 (USD)<i class="tc-th__caret" :class="skillCaret('usd')"></i></span>
@@ -245,10 +276,14 @@
             <span class="tc-st__name" role="cell"><strong class="mono-id" :title="r.display || r.key">{{ r.key }}</strong></span>
             <span class="tc-st__num num-tabular" role="cell">{{ r.calls.toLocaleString() }}</span>
             <span class="tc-st__num num-tabular" role="cell">{{ fmtTokens(r.tokens) }}</span>
-            <!-- 输入拆解补「含缓存」（2026-12-05 走查）：只给输入总量时，拿配置单价
-                 （输入全价）手算必然对不上账——差额就是缓存命中按折扣价折掉的那部分。 -->
-            <span class="tc-st__num tc-st__num--dim num-tabular" role="cell">
-              {{ fmtTokens(r.promptTokens ?? 0) }}<template v-if="(r.cachedPromptTokens ?? 0) > 0"><em class="tc-st__cached" :title="cachedTitle(r)">含缓存 {{ fmtTokens(r.cachedPromptTokens) }}</em></template>
+            <!-- 输入 / 缓存命中 / 输出三列各自独立（2026-12-04）：此前「含缓存」贴在输入格里，
+                 和输出粘成「17.9M含缓存 8.2M732.9K」一串。命中率 = 缓存 ÷ 输入，无命中写 —。 -->
+            <span class="tc-st__num tc-st__num--dim num-tabular" role="cell">{{ fmtTokens(r.promptTokens ?? 0) }}</span>
+            <span class="tc-st__cached num-tabular" role="cell" :title="cachedTitle(r)">
+              <template v-if="(r.cachedPromptTokens ?? 0) > 0">
+                {{ fmtTokens(r.cachedPromptTokens) }}<em class="tc-st__cached-pct">({{ skillCachedPct(r) }})</em>
+              </template>
+              <template v-else>—</template>
             </span>
             <span class="tc-st__num tc-st__num--dim num-tabular" role="cell">{{ fmtTokens(r.completionTokens ?? 0) }}</span>
             <span class="tc-st__num tc-st__num--dim num-tabular" role="cell">{{ perCallTokens(r) }}</span>
@@ -262,71 +297,50 @@
         <p v-else class="mk-card__note tc-card__note">暂无数据。</p>
       </section>
 
-      <div class="tc-ranks">
-        <section class="mk-card tc-card">
-          <div class="mk-card__head">
-            <h3 class="mk-card__title">用户用量排行</h3>
-            <div class="mk-card__head-right">
-              <!-- 2026-11-11（困惑测试 #98）：本页不按账号类型过滤（2026-10-21 裁决「撤开关，
-                   全部混在一起」），但范围原先只在导出 CSV 首行可见——照总览 R2 判例把
-                   「含虚拟学习者」写回可见位；虚拟账号行头像转紫并标「虚拟学习者」。 -->
-              <span class="mk-card__meta" :title="scopeHint">{{ scopeMeta }}</span>
-              <!-- 2026-11-22 审计 P3：服务端 100 条封顶，命中满额时「匹配 100」会被读成
-                   精确总数，改「匹配 100+」 -->
-              <span class="mk-card__meta">{{ byUserStale ? `上次结果 ${byUser.length}` : userQuery ? (byUser.length >= userFetchLimit ? `匹配 ${byUser.length}+` : `匹配 ${byUser.length}`) : `Top ${byUser.length}` }}</span>
-              <!-- G8（2026-10-10）：搜索失败静默保留旧列表时的行内 stale 提示——此前失败无任何反馈，
-                   meta「匹配 N」仍按输入框实时读数，与表格脱源（N 是旧结果的行数）。对齐 Skills.vue
-                   liveSkillsError 行内告警判例：辅助数据失败不弹遮主表的 toast，但必须指认数据来源 -->
-              <span v-if="byUserStale" class="mk-card__meta tc-user-stale">
-                上次搜索失败，显示的是{{ byUserSource ? `「${byUserSource}」` : '默认 Top 榜' }}的结果
-              </span>
-              <button
-                v-if="byUser.length > userLimit"
-                type="button"
-                class="tc-more"
-                @click="userAll = !userAll"
-              >
-                {{ userAll ? '收起' : '查看全部' }}
-              </button>
+      <!-- 第 3 层（2026-12-04）：全宽用户排行。搜索框从卡内次行移进卡头右组，
+           省掉一整行高度；表格与上方 Skill 明细共用同一列骨架（单行、输入/缓存/输出分列）。 -->
+      <section class="mk-card tc-card">
+        <div class="mk-card__head">
+          <h3 class="mk-card__title">用户用量排行</h3>
+          <div class="mk-card__head-right">
+            <!-- 2026-11-11（困惑测试 #98）：本页不按账号类型过滤（2026-10-21 裁决「撤开关，
+                 全部混在一起」），但范围原先只在导出 CSV 首行可见——照总览 R2 判例把
+                 「含虚拟学习者」写回可见位；虚拟账号行头像转紫并标「虚拟学习者」。 -->
+            <span class="mk-card__meta" :title="scopeHint">{{ scopeMeta }}</span>
+            <!-- 2026-11-22 审计 P3：服务端 100 条封顶，命中满额时「匹配 100」会被读成
+                 精确总数，改「匹配 100+」 -->
+            <span class="mk-card__meta">{{ byUserStale ? `上次结果 ${byUser.length}` : userQuery ? (byUser.length >= userFetchLimit ? `匹配 ${byUser.length}+` : `匹配 ${byUser.length}`) : `Top ${byUser.length}` }}</span>
+            <!-- G8（2026-10-10）：搜索失败静默保留旧列表时的行内 stale 提示——此前失败无任何反馈，
+                 meta「匹配 N」仍按输入框实时读数，与表格脱源（N 是旧结果的行数）。对齐 Skills.vue
+                 liveSkillsError 行内告警判例：辅助数据失败不弹遮主表的 toast，但必须指认数据来源 -->
+            <span v-if="byUserStale" class="mk-card__meta tc-user-stale">
+              上次搜索失败，显示的是{{ byUserSource ? `「${byUserSource}」` : '默认 Top 榜' }}的结果
+            </span>
+            <!-- 搜索进卡头（2026-12-04）：原先独占卡内次行，与「范围 / 计数 / 查看全部」
+                 挤在同一视觉带里各说一句；收进右组后卡头仍是一行，表格直接贴卡头。 -->
+            <div class="tc-rank-search">
+              <MkFilterSearch v-model="userQuery" placeholder="搜索用户 ID / 昵称 / 邮箱" />
             </div>
+            <button
+              v-if="byUser.length > userLimit"
+              type="button"
+              class="tc-more"
+              @click="userAll = !userAll"
+            >
+              {{ userAll ? '收起' : '查看全部' }}
+            </button>
           </div>
-          <!-- 2026-12-03 用户走查：范围说明 / 搜索 / Top N / 查看全部四组挤在一行，搜索框只剩
-               极窄一截。搜索单独落到卡内次行，卡头只留范围与计数。 -->
-          <div class="tc-rank-search">
-            <MkFilterSearch v-model="userQuery" placeholder="搜索用户 ID / 昵称 / 邮箱" />
-          </div>
-          <TcRankTable
-            v-if="byUser.length"
-            :items="userRows"
-            variant="user"
-            :total-tokens="totalTokens"
-            :share-by="shareBy"
-            :total-usd="costUsd ?? 0"
-          />
-          <p v-else class="mk-card__note">{{ userQuery ? `没有匹配「${userQuery}」的用户` : '暂无数据。' }}</p>
-        </section>
-
-        <section class="mk-card tc-card">
-          <div class="mk-card__head">
-            <h3 class="mk-card__title">模型用量排行</h3>
-            <div class="mk-card__head-right">
-              <!-- 采集口径（2026-12-05）：向量 / 决策模型不走 LLM 网关，不落调用日志、
-                   也没有 token 列——不在本页统计范围。写清楚，避免被读成漏采。 -->
-              <span class="mk-card__meta" title="只统计经 LLM 网关的对话模型调用。向量模型与决策模型不经过该网关，不计入本页">仅对话模型</span>
-            </div>
-          </div>
-          <TcRankTable
-            v-if="byModel.length"
-            :items="byModel"
-            variant="model"
-            :total-tokens="totalTokens"
-            :share-by="shareBy"
-            :total-usd="costUsd ?? 0"
-            @config-pricing="goModelConfig"
-          />
-          <p v-else class="mk-card__note">暂无数据。</p>
-        </section>
-      </div>
+        </div>
+        <TcRankTable
+          v-if="byUser.length"
+          :items="userRows"
+          variant="user"
+          :total-tokens="totalTokens"
+          :share-by="shareBy"
+          :total-usd="costUsd ?? 0"
+        />
+        <p v-else class="mk-card__note">{{ userQuery ? `没有匹配「${userQuery}」的用户` : '暂无数据。' }}</p>
+      </section>
       </template>
     </template>
   </div>
@@ -341,6 +355,8 @@ import { adminTokenCostApi } from '@/api/adminApi'
 import MkKpi from '@/components/mk/MkKpi.vue'
 import OvBars from './OvBars.vue'
 import TcRankTable, { type RankRow } from './TcRankTable.vue'
+/* 模型排行改用两行紧凑列表（2026-12-04）：右上 38% 窄卡放不下 8 列表格，硬塞会压字 */
+import TcModelList from './TcModelList.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
@@ -360,6 +376,8 @@ interface Summary {
     tokens: number; promptTokens: number; completionTokens: number; calls: number; failed: number
     /* 成本桶（审核 #110：与 summary 同响应下发，不再单发一次请求；后端 totals 原样携带） */
     usd?: number | null; pricingKnown?: boolean; pricedCalls?: number; callsMissingPricing?: number
+    /* 缓存命中 token 与省下的金额（2026-12-04）：KPI 副指标用；cacheSavedUsd=null 表示没有可计价的缓存命中 */
+    cachedPromptTokens?: number; cacheSavedUsd?: number | null
   }
   trend: Array<{
     date: string; tokens: number; calls: number; failed: number
@@ -533,17 +551,18 @@ const rangeSelect = computed<string>({
 const trend = computed(() => summary.value?.trend || [])
 const totalTokens = computed(() => summary.value?.totals.tokens || 0)
 /** 占比口径（2026-12-05）：整页一个开关，趋势柱、Skill 明细与两张排行同源同序。
-    默认 Token（原始用量，不依赖单价配置）；按成本时未定价行显 — 而不是 0%。
-    此前趋势卡头另有独立「指标」下拉，与这里语义重叠，已并为一个状态。 */
+    2026-12-04 默认改「按成本」：Skill 明细本来就按预估成本降序排，最右却画 Token 占比条——
+    同一行「排第 1」和「条最长」互相打脸（实测 Token 占 34.7% 的行成本只占 9.3%）。
+    窗口内一笔都没配单价时自动回落 Token（否则整列都是「—」，读成坏数据）。 */
 type ShareBy = 'tokens' | 'cost'
-const shareBy = ref<ShareBy>('tokens')
+const shareBy = ref<ShareBy>('cost')
 const shareBySelect = computed<string>({
   get: () => shareBy.value,
   set: (v) => { shareBy.value = v === 'cost' ? 'cost' : 'tokens' },
 })
 const shareByOptions = [
-  { value: 'tokens', label: '按 Token' },
   { value: 'cost', label: '按成本 ($)' },
+  { value: 'tokens', label: '按 Token' },
 ]
 const shareLabel = computed(() => (shareBy.value === 'cost' ? '成本占比' : 'Token 占比'))
 /* 空窗口判据：后端 getSummary 恒返回对象（totals 全 0），「!summary」整页空态不可达；
@@ -671,19 +690,28 @@ function costBreakdownTitle(r: SkillCostRow): string {
     : ''
   return `≈ $${formatUsd(r.usd)}${formula}${rates}`
 }
-/** 缓存命中说明（悬停「含缓存 X」）：命中部分的单价与未命中不同，才是手算对不上账的原因。
+/** 缓存命中率（Skill 行，2026-12-04 独立成列）：命中 token ÷ 输入 token。
+    没有输入或没有命中时返回空串（模板写占位「—」，不写 0% 冒充「测出来是 0」）。 */
+function skillCachedPct(r: SkillCostRow): string {
+  const cached = r.cachedPromptTokens ?? 0
+  const prompt = r.promptTokens ?? 0
+  if (!cached || !prompt) return ''
+  return formatPct((cached / prompt) * 100)
+}
+/** 缓存命中说明（悬停「缓存命中」列）：命中部分的单价与未命中不同，才是手算对不上账的原因。
     一个 Skill / 用户可能跨多个模型，行级没有单一单价（pricing 只有模型行才有），
     此时只讲事实、不编费率——不写「未命中为 —」这种看起来像坏数据的话。 */
 function cachedTitle(r: SkillCostRow): string {
   const cached = r.cachedPromptTokens ?? 0
-  if (!cached) return ''
+  if (!cached) return (r.promptTokens ?? 0) > 0 ? '这一行的调用没有命中前缀缓存' : ''
   const p = r.pricing
+  const head = `其中 ${fmtTokens(cached)} 输入命中前缀缓存（占输入 ${skillCachedPct(r)}）`
   if (!p?.cachedInputPer1M && !p?.inputPer1M) {
-    return `其中 ${fmtTokens(cached)} 输入命中前缀缓存，按缓存价而非输入全价计——所以金额低于拿输入全价手算`
+    return `${head}，按缓存价而非输入全价计——所以金额低于拿输入全价手算`
   }
   const hit = p?.cachedInputPer1M != null ? `$${p.cachedInputPer1M}` : '同输入价'
   const full = p?.inputPer1M != null ? `$${p.inputPer1M}` : '输入全价'
-  return `其中 ${fmtTokens(cached)} 输入命中前缀缓存，按 ${hit} / 1M 计（未命中为 ${full} / 1M）`
+  return `${head}，按 ${hit} / 1M 计（未命中为 ${full} / 1M）`
 }
 /* 成本卡副行：状态 + 单价来源（2026-11-11 困惑测试 #99）。
    已配价态原先返回空串——全页对「单价从哪来、在哪改」零线索；口径说明必须常驻（进卡根 title）。
@@ -798,6 +826,37 @@ const failedPct = computed(() => {
 const failedCallsText = computed(() =>
   failedCalls.value > 0 ? `${failedCalls.value.toLocaleString()} 次` : '0 次'
 )
+
+/* —— KPI 副指标（2026-12-04）——
+   四张卡原先只有大数字，右半张卡是空的；补一行可核对的分母 / 分解，
+   既填掉空洞，也让「$5.70 是怎么来的」在首屏有线索。全部走 MkKpi 的 valueNote
+   （行内注记，不另开一行），没有数据时给空串而不是编个 0。 */
+/** 调用成本副行：缓存省下的金额（命中部分按输入全价应付 − 按缓存价实付） */
+const cacheSavedNote = computed(() => {
+  if (costLoading.value || costFailed.value) return ''
+  const saved = summary.value?.totals.cacheSavedUsd
+  return saved != null && saved > 0 ? `缓存省 ≈ $${fmtCostUsd(saved)}` : ''
+})
+/** 已定价调用副行：直接给「未定价多少次」而不是「占比多少」。
+    占比（46.8%）分母含 skill 层不带 Token 的行，天然偏低，读者会当成质量指标；
+    而「还有 1,230 次没单价」是能当场行动的缺口——补完单价这些调用才开始计钱。 */
+const unpricedCallsNote = computed(() => {
+  if (!summary.value) return ''
+  return costMissingCalls.value > 0 ? `未定价 ${costMissingCalls.value.toLocaleString()} 次` : '全部已定价'
+})
+/** 总 Token 副行：缓存命中率 = 命中 token ÷ 输入 token */
+const cacheHitNote = computed(() => {
+  const totals = summary.value?.totals
+  if (!totals) return ''
+  const cached = totals.cachedPromptTokens ?? 0
+  if (!cached) return ''
+  return `缓存命中 ${formatPct((cached / Math.max(1, totals.promptTokens)) * 100)}`
+})
+/** 失败卡副行：失败率（同一张卡给分母，不再另开一张卡） */
+const failedPctNote = computed(() => {
+  if (!summary.value || !totalCalls.value) return ''
+  return `失败率 ${failedPct.value}`
+})
 /** 失败卡副行：同一张卡内给分母，失败率不再另开一张卡。
     统计范围单独说明（2026-11-02 评审）：本卡数是窗口内失败调用，下面三张明细表
     只收产生 Token 用量的网关调用——不加这句，51 次失败在任何明细行上都找不到，
@@ -1014,23 +1073,22 @@ const trendCols = computed(() => trend.value.map((d) => {
 
 /* —— 用量排行 —— */
 .tc-card--skill { grid-column: 1 / -1; }
-.tc-ranks {
+/* 第 2 层（2026-12-04 排版重构）：趋势 62% / 模型 38%。
+   原先四层通栏上下堆叠：7 根柱子横穿 1600px 拉稀，模型排行被挤到首屏之外，
+   又陪左侧 5 行高的用户排行拉长，下半截空出大片黑底。
+   窄屏（<1100）落单列——38% 的模型卡在 900px 内容宽下只剩 340px，两行列表会折成三行。 */
+.tc-toprow {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 62fr) minmax(0, 38fr);
   gap: 14px;
-  /* align-items:start 撤（2026-10-04 全站评审 P3#25，判例 42107f8e）：并排排行卡底边差 114.5px
-     （右卡悬空），撤后 grid stretch 等高，与总览 Row A 同判 */
+  align-items: stretch;
 }
-/* LY2（2026-10-05，2026-10-14 / 2026-10-24 重算）：TcRankTable 半宽侧表有最小内容宽，卡窄于此值
-   会被 .mk-card 的 overflow:clip 静默裁掉最右「占比」列（实测强制双列 491px 卡里
-   行宽 756px，末列右缘越出卡右缘 280px）。最小内容宽随
-   2026-10-04「审核 #112」插入成本列后从 594px 涨到 700px；2026-10-24「调用次数 / 失败次数」
-   四字表头再涨到 744px（26+140+74+68+180+96+100 + 6×10）——故每卡 ≥ 772px、
-   内容列 ≥ 1544px、视口 ≥ 1842px 双列才成立（1280 面板实测内容列 = 视口 − 284）。
-   断点取 1849 覆盖整段（原 1799 是成本列之前算的）。 */
-@media (max-width: 1849px) {
-  .tc-ranks { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 1100px) {
+  .tc-toprow { grid-template-columns: minmax(0, 1fr); }
 }
+/* mk-card 是普通 block，stretch 只在 grid 里生效；模型卡要把剩余高度交给
+   TcModelList 垂直居中，所以这里显式立成纵向 flex（表头定高、列表吃余量）。 */
+.tc-card--models { display: flex; flex-direction: column; }
 
 /* 展开全部 / 收起（Skill 排行） */
 .tc-more {
@@ -1066,6 +1124,12 @@ const trendCols = computed(() => trend.value.map((d) => {
   align-items: baseline;
   gap: 8px;
   min-width: 0;
+  /* 2026-12-04：单位副题（「单位：USD · 按模型单价估算（含今天）」）在 375 宽会把
+     标题挤成两行（实测「近 7 天用量趋 / 势」）。窄屏把它折到标题下一行，标题保持整行。 */
+  flex-wrap: wrap;
+}
+@media (max-width: 560px) {
+  .tc-card-head__main { flex-direction: column; align-items: flex-start; gap: 2px; }
 }
 
 /* 趋势图表区内衬（审核 #130）：与下方 .tc-skilltable 同档（padding: 2px 14px 0），
@@ -1075,10 +1139,11 @@ const trendCols = computed(() => trend.value.map((d) => {
 /* 卡内释义行（2026-10-16）：卡头下方的口径说明与 .tc-trendbody/.tc-skilltable 同左内衬（14px），
    不再用 .mk-card__note 默认的 2px——否则贴卡左缘、与标题/表格对不齐，读作掉在卡外 */
 .tc-card__note { padding: 2px 14px 8px; }
-/* 用户排行：搜索独立次行，卡头不再被四组元素挤成一团 */
-.tc-rank-search { padding: 0 14px 8px; }
+/* 用户排行：搜索已移进卡头右组（2026-12-04），这里只定它的宽度——
+   320px 足以放下占位文本与 12 位用户 ID，再宽会把卡头 meta 挤到第二行。 */
+.tc-rank-search { display: flex; align-items: center; }
 .tc-rank-search :deep(.mk-search) { width: 100%; }
-.tc-rank-search :deep(.mk-filter__input) { width: 100%; max-width: 360px; }
+.tc-rank-search :deep(.mk-filter__input) { width: 100%; max-width: 320px; }
 
 /* —— 按 Skill 成本明细（原型 renderCost 1778-1784 .tbl 五列）—— */
 .tc-skilltable {
@@ -1107,20 +1172,23 @@ const trendCols = computed(() => trend.value.map((d) => {
      八列在 ~1024 视口（表宽 ~712）仍不成行溢出（溢出=最右列被 .mk-card overflow:clip 静默裁掉）。
      各列下限不低于表头文字宽（表头右对齐，窄列会让「均次 Token」折行；「调用次数」四字
      下限 70px，2026-10-24 用户「调用次数就写调用次数就可以了」由 44px 上调）。 */
-  /* 2026-12-03 宽屏白洞收口：Skill 名是唯一文本列，吸收全部余量；
-     占比列按内容定宽，空白不再堆在「成本 → 占比」之间。 */
-  /* 2026-12-03 三页收口：整表按内容定宽、左对齐，空白只落在表尾，不再钻进
-     「成本 → 占比」或「Skill → 调用」中间。>1599 宽屏 Skill 320，1280 档收一档。 */
-  grid-template-columns: 320px 88px 100px 78px 100px 84px 130px 226px;
-  justify-content: start;
+  /* 2026-12-04 用户排版重构：整表 width:100% 撑满卡片（原先按内容定宽，右端「Token 占比」
+     停在卡片 60% 处，右侧留出近 40% 死黑）；腾出的宽度给新增的「缓存命中」列。
+     Skill 是唯一文本列，吸收全部余量；数字列按内容定宽，占比贴右边缘。
+     合计（不含 Skill）：88+100+78+108+78+84+130+226 + 8×10 = 972，1280 档 Skill 仍有 ~220px。 */
+  grid-template-columns: minmax(200px, 1fr) 88px 100px 78px 108px 78px 84px 130px 226px;
+  justify-content: stretch;
   align-items: center;
   gap: 10px;
+  width: 100%;
 }
 
 @media (max-width: 1599px) {
+  /* 1280 档卡内容宽 968：九列固定宽合计 874 + 8×10 间隙 = 954，Skill 列吃剩下的 ~154，
+     整表正好放满、不产生横滚（此前八列定宽 182 时合计 956，同样贴着卡宽）。 */
   .tc-skilltable__head,
   .tc-skilltable__row {
-    grid-template-columns: 182px 76px 84px 60px 84px 76px 114px 210px;
+    grid-template-columns: minmax(140px, 1fr) 72px 84px 68px 92px 68px 74px 108px 172px;
   }
 }
 .tc-skilltable__head {
@@ -1187,6 +1255,19 @@ const trendCols = computed(() => trend.value.map((d) => {
 }
 /* 输入 / 输出 / 均次 Token 是 Token 总量的拆分与派生，弱一档避免与三个主数值抢层级 */
 .tc-st__num--dim { color: var(--mk-table-secondary); font-weight: 400; }
+/* 缓存命中列（2026-12-04 独立成列）：命中 token + 命中率括注；
+   命中率是解释性读数，比 token 数再淡一档；没有命中时整格是占位「—」。 */
+.tc-st__cached {
+  font-family: var(--mk-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--mk-admin-fs-body);
+  font-weight: 400;
+  color: var(--mk-table-secondary);
+  text-align: right;
+  white-space: nowrap;
+  cursor: help;
+}
+.tc-st__cached-pct { font-style: normal; margin-left: 2px; color: var(--mk-faint); }
 /* 未定价占位：暗灰（2026-10-14 用户评审——此前「单价未配置」五个亮白字逐行复读） */
 .tc-st__cost--none { color: var(--mk-table-secondary); font-weight: 400; }
 .tc-st__share {

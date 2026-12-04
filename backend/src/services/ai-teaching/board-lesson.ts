@@ -137,7 +137,12 @@ export function isDegenerateMatrixFigure(figure: { kind?: string; spec?: unknown
   return tones.every((tone) => tone === tones[0]) || keyRatio > 0.4;
 }
 
-/** 教学段总数（板书分了几段）；没有分段信息时为 0。 */
+/** 教学段总数（板书分了几段）。
+ *
+ *  2026-12-05 防剧透：没有分段信息时不再返回 0——调用方见到 0 就「板不分段、开课即全图」，
+ *  于是 4 行标准答案在第一轮全曝光。这里按行数退化成「一行一段」的隐式分段（≤4 行时），
+ *  与 revealBoardTo 的同一兜底口径一致：讲一段露一行。
+ *  超过 4 行不强行切（行太多时每行一段反而把板切得过碎），仍交回调用方按不分段处理。 */
 export function boardSegmentCount(spec: Record<string, unknown> | null | undefined): number {
   if (!spec) return 0;
   const map = Array.isArray(spec.rowSegments)
@@ -145,7 +150,10 @@ export function boardSegmentCount(spec: Record<string, unknown> | null | undefin
     : Array.isArray(spec.frameSegments)
       ? spec.frameSegments
       : null;
-  if (!map) return 0;
+  if (!map) {
+    const rows = Array.isArray(spec.rowLabels) ? spec.rowLabels.length : 0;
+    return rows >= 2 && rows <= 4 ? rows : 0;
+  }
   // 按「不同段号」计数并与 normalizeSegmentMap 的上限对齐（2026-11-26 工程外审）：
   // 旧实现取最大值——段号带洞（[1,1,3,3]）时会算成 3 段，而教学段只有 2 段，
   // 第 3 段永远等不到露出。段号在上游已重映射为连续 1..N，这里只做防御性封顶。
@@ -163,14 +171,27 @@ export function boardSegmentCount(spec: Record<string, unknown> | null | undefin
  * 版本号编码为「内容版本 × 10 + 露出段数」：同一块内容不同露出程度必须是不同版本，
  * 否则「板没变不重发」的守卫（getLastSentBoardRevision）会把新一轮的露出当成没变而不下发。
  * 露出只增不减，所以编码单调递增；没有分段信息的板原样返回（由调用方决定骨架态要不要出板）。
+ *
+ * 2026-12-05 防剧透兜底：模板/模型没给 rowSegments 时，此前**整块板一上来就全露**——
+ * 刚开始拆第一句，4 行标准答案已经全在左栏上（实测：「胖得跟球一样」带喜爱、
+ * 「居然」透出意外…），学生在练习前就看到了答案。现在没有分段信息时按行数退化成
+ * 「每行一段」的均分方案：行数 ≤ 段位上限就一行一段，保持「讲一段露一行」的节奏。
  */
 export function revealBoardTo(board: BoardState, level: number): BoardState {
   const figure = board.figure;
   if (!figure) return board;
   const spec = figure.maskedSpec as Record<string, unknown>;
   const safeLevel = Math.max(0, Math.trunc(level));
-  if (Array.isArray(spec.rowSegments)) {
-    const segments = spec.rowSegments as number[];
+  /** 没有 rowSegments 时按行均分出段号（一行一段，段数封顶 BOARD_SEGMENT_MAX） */
+  const implicitRowSegments = (rowCount: number): number[] | null => {
+    if (rowCount < 2 || rowCount > 4) return null;
+    return Array.from({ length: rowCount }, (_, i) => i + 1);
+  };
+  const rowSegments = Array.isArray(spec.rowSegments)
+    ? (spec.rowSegments as number[])
+    : (Array.isArray(spec.rowLabels) ? implicitRowSegments(spec.rowLabels.length) : null);
+  if (rowSegments) {
+    const segments = rowSegments;
     const revealed = segments.map((segment) => segment <= safeLevel);
     const cells = Array.isArray(spec.cells) ? spec.cells : [];
     return {

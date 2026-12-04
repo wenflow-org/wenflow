@@ -41,7 +41,7 @@
           :key="bi"
           class="ovbars__bar"
           :class="`ovbars__bar--${b.tone}`"
-          :style="{ height: b.pct, width: `${barWidth}px` }"
+          :style="{ height: b.pct, width: `${barWidth}px`, maxWidth: barMaxWidth ? `${barMaxWidth}px` : undefined }"
         ></i>
         <!-- 数值层：贴柱顶（绝对定位于柱区内容框内，bottom 由柱高内联给）。
              零值渲染「·」而非「0」：大面积零日打一排 0 是视觉噪声。 -->
@@ -93,6 +93,9 @@ const props = withDefaults(defineProps<{
   minBarsHeight?: number;
   /** 单柱宽度（px）：默认 9（半宽卡）；全宽卡传更宽的值 */
   barWidth?: number;
+  /** 柱宽上限（px，2026-12-04）：7 天趋势收进 62% 宽后，列宽可能远大于 barWidth，
+      柱子会各自居中成一排细线；给上限把柱宽钉在 32–36px，读数与日期随之居中。 */
+  barMaxWidth?: number;
   /** 可访问名：调用方给整图语义（如「近 7 天每日活跃人数」） */
   ariaLabel?: string;
   /** 稀疏形态：只有一列有值时改一行读数，不画满列空柱 */
@@ -107,6 +110,7 @@ const props = withDefaults(defineProps<{
   labelEvery: 1,
   minBarsHeight: 64,
   barWidth: 9,
+  barMaxWidth: 0,
   sparse: false,
   sparseNote: '',
   gridlines: 0

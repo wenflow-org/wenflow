@@ -1431,10 +1431,14 @@ function renderMatrixText(spec: MatrixSpec, targetWidth?: number): RenderedFigur
 
   const headH = 42;
   const cellAt = (r: number, c: number): MatrixCell | undefined => cells.find((cell) => Number(cell.r) === r && Number(cell.c) === c);
+  /* 宽表不截断格子（2026-12-05 课堂走查）：横表是学生对照讲解看的那一份，
+     此前统一 `.slice(0, 4)` 把「原句依据」这类长格切成 4 行后**静默丢掉尾巴**，
+     既没省略号也看不出被裁，学生照着板读会发现原话少了一截。改为行高跟着内容长，
+     列宽已按内容算（MATRIX_COL_MAX），再长就靠灯箱横向滚动承接。 */
   const cellLines = rowLabels.map((_: string, r: number) =>
     cols.map((_: number, c: number) => {
       const value = cellText(cellAt(r, c));
-      return value ? wrapLines(value, cols[c] - 4 - MATRIX_CELL_PAD_X * 2, T.fontBody).slice(0, 4) : [];
+      return value ? wrapLines(value, cols[c] - 4 - MATRIX_CELL_PAD_X * 2, T.fontBody) : [];
     }));
   const rowH = rowLabels.map((_: string, r: number) => (revealed[r]
     ? Math.max(40, Math.max(0, ...cellLines[r].map((lines) => lines.length)) * MATRIX_LINE_H + MATRIX_CELL_PAD_Y * 2)

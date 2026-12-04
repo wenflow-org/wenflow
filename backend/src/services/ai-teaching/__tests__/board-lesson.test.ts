@@ -142,10 +142,26 @@ describe('board-lesson：按段露出（一块板管一节课）', () => {
     expect(second.frames[1].items).toEqual([]);
   });
 
-  it('没有分段信息的板原样返回', () => {
+  /* 2026-12-05 课堂走查：此前没有分段信息的板「原样返回」＝开课第一轮就把整块板全露，
+     学生还没开始拆第一句，4 行标准答案已经全在左栏上（实录：「胖得跟球一样」带喜爱、
+     「居然」透出意外…）。改为按行数退化成一行一段，讲一段露一行。 */
+  it('没有分段信息的板按行数隐式分段（不再一上来全露）', () => {
     const plain = openBoard('t', { kind: 'matrix', spec: { ...BIO_TABLE.spec, rowSegments: undefined, cells: BIO_TABLE.spec.cells.map((cell) => ({ r: cell.r, c: cell.c, t: cell.t })) } }, { conceal: 'takeaway' });
-    expect(revealBoardTo(plain, 1)).toBe(plain);
-    expect(boardSegmentCount(plain.figure!.maskedSpec)).toBe(0);
+    const rows = (plain.figure!.maskedSpec as any).rowLabels.length;
+    expect(boardSegmentCount(plain.figure!.maskedSpec)).toBe(rows);
+    const first = revealBoardTo(plain, 1).figure!.maskedSpec as any;
+    expect(first.rowRevealed[0]).toBe(true);
+    expect(first.rowRevealed.slice(1).every((v: boolean) => v === false)).toBe(true);
+    expect(first.cells.filter((cell: any) => cell.r > 0)).toEqual([]);
+    // 全段：整板可见，且原板不被改动
+    const full = revealBoardTo(plain, rows).figure!.maskedSpec as any;
+    expect(full.rowRevealed.every((v: boolean) => v === true)).toBe(true);
+    expect((plain.figure!.maskedSpec as any).rowRevealed).toBeUndefined();
+  });
+
+  it('行数过多时不强行切段（每行一段会把板切得过碎）', () => {
+    const many = { rowLabels: ['一', '二', '三', '四', '五'], colLabels: ['a', 'b'], cells: [] };
+    expect(boardSegmentCount(many)).toBe(0);
   });
 
   // 2026-11-26 工程外审：段数此前取最大值——段号带洞时比教学段多算一段，最后一段永远露不出来。

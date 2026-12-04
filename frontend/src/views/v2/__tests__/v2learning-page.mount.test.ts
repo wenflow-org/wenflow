@@ -15,6 +15,8 @@ const api = vi.hoisted(() => ({
   streamSubmitCheckpoint: vi.fn(),
   submitCheckpoint: vi.fn(),
   streamSendMessage: vi.fn(),
+  sendMessage: vi.fn(),
+  streamContinueSession: vi.fn(),
   finalizeSessionReliably: vi.fn(),
 }));
 
@@ -31,8 +33,8 @@ vi.mock('@/api/aiTeaching', () => ({
     getSessionDetail: api.getSessionDetail,
     getLatestTaskEvaluation: api.getLatestTaskEvaluation,
     streamSendMessage: api.streamSendMessage,
-    sendMessage: vi.fn(),
-    streamContinueSession: vi.fn(),
+    sendMessage: api.sendMessage,
+    streamContinueSession: api.streamContinueSession,
     streamSubmitCheckpoint: api.streamSubmitCheckpoint,
     submitCheckpoint: api.submitCheckpoint,
     finalizeSessionReliably: api.finalizeSessionReliably,
@@ -204,10 +206,11 @@ describe('V2LearningPage 挂载回归', () => {
     expect(aiMsgs).toHaveLength(1);
     expect(aiMsgs[0].text()).toContain('可见范围');
 
-    // peer 标记消息进伴学浮窗（未展开 → 悬浮球），开场景卡片承接（恢复横幅让位）
+    // peer 标记消息进伴学浮窗（未展开 → 悬浮球）
+    // 2026-12-05 走查：续课卡收成一行轻提示（class=resume-line），不再是 oscene 大卡
     expect(w.find('.tutor__resume').exists()).toBe(false);
-    expect(w.find('.oscene').exists()).toBe(true);
-    expect(w.find('.oscene__tag').text()).toBe('继续上课');
+    expect(w.find('.resume-line').exists()).toBe(true);
+    expect(w.find('.oscene').exists()).toBe(false);
     expect(w.find('.peerfab').exists()).toBe(true);
 
     // 待处理检查点回填可见（标题 + 选项）
@@ -245,7 +248,7 @@ describe('V2LearningPage 挂载回归', () => {
     w.unmount();
   });
 
-  it('恢复续课分级：短中断（<30min）不弹大卡，走细条幅并给出「接着讲」入口', async () => {
+  it('恢复续课分级：短中断（<30min）不弹大卡，走细条幅；末尾已是完整教师回复时不发请求', async () => {
     api.startSession.mockResolvedValue({
       sessionId: 's_resumed_fresh',
       revision: 3,
@@ -262,23 +265,62 @@ describe('V2LearningPage 挂载回归', () => {
 
     const w = await mountPage();
 
-    // 短中断：大卡让位，细条幅承担恢复提示，且带「接着讲」轻入口
+    // 短中断：大卡让位，细条幅承担恢复提示
     expect(w.find('.oscene').exists()).toBe(false);
     expect(w.find('.tutor__resume').exists()).toBe(true);
     expect(w.find('.tutor__resume-go').exists()).toBe(true);
-    expect(w.find('.tutor__resume-go').text()).toContain('接着讲');
+    /* 2026-12-05 课堂走查 P0：末尾是完整的教师回复 ⇒ 轮到学生说了，
+       按钮不能再叫「接着讲」（那一下会多发一轮教师回复，实录里就是两条气泡复读同一个例子）。
+       这里它只负责「回到最新一句」。 */
+    expect(w.find('.tutor__resume-go').text()).toBe('回到最新');
     // 历史照常回填
     expect(w.findAll('.msg--ai').length).toBeGreaterThan(0);
+
+    // 点它不发任何请求
+    api.streamContinueSession.mockClear();
+    api.sendMessage.mockClear();
+    await w.find('.tutor__resume-go').trigger('click');
+    expect(api.streamContinueSession).not.toHaveBeenCalled();
+    expect(api.sendMessage).not.toHaveBeenCalled();
 
     w.unmount();
   });
 
-  it('恢复续课分级：长回归（≥30min）仍出重定向大卡，且卡内只有主按钮 + 小字重开链接', async () => {
+  it('恢复续课：末尾是未获回复的学生消息时，条幅回到「接着讲」并触发续讲', async () => {
+    api.startSession.mockResolvedValue({
+      sessionId: 's_resumed_unanswered',
+      revision: 3,
+      mode: 'resumed',
+      scene: { kind: 'resume', title: '接着上次的作用域' },
+    });
+    api.getSessionDetail.mockResolvedValue({
+      revision: 4,
+      messages: [
+        { role: 'assistant', content: '那你先说说，闭包捕获了什么？', timestamp: new Date(Date.now() - 6 * 60 * 1000).toISOString() },
+        { role: 'user', content: '捕获了外层的变量。', timestamp: new Date(Date.now() - 5 * 60 * 1000).toISOString() },
+      ],
+    });
+    api.streamContinueSession.mockImplementation(async (_sid, _rev, cbs = {}) => {
+      cbs.onDelta?.('对，捕获的是变量而不是值。');
+      return { revision: 5, aiResponse: '对，捕获的是变量而不是值。' };
+    });
+
+    const w = await mountPage();
+
+    expect(w.find('.tutor__resume-go').text()).toBe('接着讲');
+    await w.find('.tutor__resume-go').trigger('click');
+    await flushPromises();
+    expect(api.streamContinueSession).toHaveBeenCalledTimes(1);
+
+    w.unmount();
+  });
+
+  it('恢复续课分级：长回归（≥30min）recap 有价值时仍出大卡，卡内只有主按钮 + 小字重开链接', async () => {
     api.startSession.mockResolvedValue({
       sessionId: 's_resumed_late',
       revision: 5,
       mode: 'resumed',
-      scene: { kind: 'resume', title: '接着上次的作用域' },
+      scene: { kind: 'continuation', title: '接着上一课往下学' },
     });
     api.getSessionDetail.mockResolvedValue({
       revision: 6,
@@ -295,9 +337,36 @@ describe('V2LearningPage 挂载回归', () => {
     expect(w.find('.tutor__resume').exists()).toBe(false);
     // 卡收敛：只剩主按钮；重新开始降级为小字链接；先看看已删
     expect(w.find('.oscene__actions .btn-ghost').exists()).toBe(false);
-    expect(w.find('.oscene__restart').exists()).toBe(true);
     expect(w.text()).not.toContain('先看看');
 
+    w.unmount();
+  });
+
+  it('恢复续课：resume 场景的六行大卡已压成一行，不复述本节要解决', async () => {
+    api.startSession.mockResolvedValue({
+      sessionId: 's_resumed_line',
+      revision: 5,
+      mode: 'resumed',
+      scene: { kind: 'resume', title: '从上次离开的地方接着学' },
+    });
+    api.getSessionDetail.mockResolvedValue({
+      revision: 6,
+      messages: [
+        { role: 'user', content: '闭包是什么？', timestamp: new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString() },
+        { role: 'assistant', content: '闭包是函数与其词法环境的组合。', timestamp: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString() },
+      ],
+    });
+
+    const w = await mountPage();
+    const line = w.find('.resume-line');
+    expect(line.exists()).toBe(true);
+    // 只剩「从这继续 / 重新开始」两个出口
+    expect(line.find('.resume-line__go').text()).toBe('从这继续');
+    expect(line.find('.resume-line__restart').text()).toBe('重新开始');
+    // 目标大段与剧透举例都不在了
+    expect(line.text()).not.toContain('本节要解决');
+    expect(line.text()).not.toContain('从上次离开的地方接着学');
+    expect(w.find('.oscene').exists()).toBe(false);
     w.unmount();
   });
 

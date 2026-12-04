@@ -1,11 +1,15 @@
 <template>
   <div class="tc-table" :class="`tc-table--${variant}`" role="table" :aria-label="`${nameLabel}维度调用排行`">
-    <!-- 表头：与行共用同一列模板，保证列对齐；ARIA 表格语义让列标题可被读屏播报 -->
+    <!-- 表头：与行共用同一列模板，保证列对齐；ARIA 表格语义让列标题可被读屏播报。
+         2026-12-04 与「按 Skill 成本明细」并表：Token 由 3 行堆叠拆成 输入 / 缓存命中 / 输出
+         三列单行，两张表数值列位置一致。 -->
     <div class="tc-table__head" role="row">
-      <span class="tc-c tc-c--rk" role="columnheader">#</span>
       <span class="tc-c tc-c--name" role="columnheader">{{ nameLabel }}</span>
       <span class="tc-c tc-c--num" role="columnheader">调用次数</span>
       <span class="tc-c tc-c--tok" role="columnheader">Token 用量</span>
+      <span class="tc-c tc-c--num" role="columnheader">输入</span>
+      <span class="tc-c tc-c--num" role="columnheader">缓存命中</span>
+      <span class="tc-c tc-c--num" role="columnheader">输出</span>
       <!-- 成本列（审核 #112）：接口 RankEntry 已带成本桶，此前 user/model 排行未渲染，与页头
            「按模型、Skill 与时间维度追踪模型调用成本」承诺不符。2026-11-09 走查：币种与 ≈
            上提到表头，单元格只放纯数字（formatUsd 固定 4 位小数、tabular-nums 对齐）。 -->
@@ -21,13 +25,9 @@
       role="row"
       :title="rowTitle(r)"
     >
-      <!-- 排名徽章：1/2/3 实心蓝（前三），其余中性 -->
-      <span class="tc-c tc-c--rk" role="cell">
-        <i class="tc-rank__no" :class="{ 'tc-rank__no--top': i < 3 }">{{ i + 1 }}</i>
-      </span>
-
-      <!-- 名称列（各维度形态不同） -->
+      <!-- 身份列：名次退为名字前的小号数字（原先独占一列；8 列后与 Skill 表错位） -->
       <div class="tc-c tc-c--name" role="cell">
+        <i class="tc-rank__no" :class="{ 'tc-rank__no--top': i < 3 }">{{ i + 1 }}</i>
         <template v-if="variant === 'user'">
           <!-- 审核 #135：显式给 tone（原不传 → MkCellAvatar 渲染幽灵类 mk-ava--undefined）。
                2026-11-11 困惑测试 #98：后端 by-user 已补 isVirtualLearner，虚拟账号头像转紫、
@@ -61,18 +61,19 @@
       </div>
 
       <span class="tc-c tc-c--num tc-num" role="cell">{{ r.calls.toLocaleString() }}</span>
+      <span class="tc-c tc-c--tok tc-num" role="cell">{{ fmtTokens(r.tokens) }}</span>
+      <span class="tc-c tc-c--num tc-num tc-num--dim" role="cell">{{ fmtTokens(r.promptTokens) }}</span>
 
-      <!-- Token 用量：主值 + 输入·输出拆分；命中缓存时把「含缓存 X」也写进副行，
-           否则拿配置单价（输入全价）手算必然对不上账（2026-12-05 走查）。 -->
-      <div class="tc-c tc-c--tok" role="cell">
-        <strong class="tc-num">{{ fmtTokens(r.tokens) }}</strong>
-        <em class="tc-c__sub">
-          输入 {{ fmtTokens(r.promptTokens) }}<template v-if="(r.completionTokens ?? 0) > 0"> · 输出 {{ fmtTokens(r.completionTokens) }}</template>
-        </em>
-        <em v-if="(r.cachedPromptTokens ?? 0) > 0" class="tc-c__sub tc-c__sub--cached" :title="cachedTitle(r)">
-          含缓存 {{ fmtTokens(r.cachedPromptTokens) }}
-        </em>
-      </div>
+      <!-- 缓存命中独立成列（2026-12-04）：此前它挤在「Token 用量」的第三行，把整行拉成三行高、
+           且与「输入」粘成一串。命中率 = 缓存 ÷ 输入；没有命中写 —（不写 0% 冒充「测出来是 0」）。 -->
+      <span class="tc-c tc-c--num tc-c--cached" role="cell" :title="cachedTitle(r)">
+        <template v-if="(r.cachedPromptTokens ?? 0) > 0">
+          {{ fmtTokens(r.cachedPromptTokens) }}<em class="tc-cached__pct">({{ cachedPct(r) }})</em>
+        </template>
+        <template v-else>—</template>
+      </span>
+
+      <span class="tc-c tc-c--num tc-num tc-num--dim" role="cell">{{ fmtTokens(r.completionTokens) }}</span>
 
       <!-- 成本（审核 #112）：照抄 SkillCostRow 取值口径——已定价 ≈$x，其余一律暗灰 — 占位。
            2026-10-14 用户评审：此前未定价行逐行打「单价未配置」（用户榜 5 行 + 模型榜 2 行），
@@ -172,6 +173,14 @@ function shortId(id: string): string {
   return id.length > 18 ? `${id.slice(0, 12)}…${id.slice(-4)}` : id
 }
 
+/** 缓存命中率：命中 token ÷ 输入 token。命中或输入为 0 时不写 0%（那是「没测到」，不是「测出来是 0」） */
+function cachedPct(r: RankRow): string {
+  const cached = r.cachedPromptTokens ?? 0
+  const prompt = r.promptTokens ?? 0
+  if (!cached || !prompt) return '—'
+  return formatPct((cached / prompt) * 100)
+}
+
 /** 单行在当前口径下的占比数值 */
 function sharePctNum(r: RankRow): number {
   if (props.shareBy === 'cost') {
@@ -194,32 +203,30 @@ function sharePctOf(r: RankRow): string {
 /* 成本取值口径（审核 #112）：只有已定价金额才显金额，其余暗灰 — 占位。
    2026-10-14 用户评审：未定价行原显「单价未配置」五个字（亮白、挤在 140px 列里接着占比条），
    现在是占位符——原因走行 title 与页顶卡 hint（同一状态不在三张表里各念一遍）。 */
-function fmtCostUsd(v: number): string {
-  return formatUsd(v)
-}
 function hasCost(r: RankRow): boolean {
   return typeof r.usd === 'number'
 }
 function costText(r: RankRow): string {
   return hasCost(r) ? formatUsd(r.usd as number) : '—'
 }
-/** 缓存命中的折算说明（悬停）：页面上只有「含缓存 X」，为什么便宜要能一眼看懂。
+/** 缓存命中的折算说明（悬停）：表格里现在只有「命中 X (46%)」，为什么便宜要能一眼看懂。
     用户行跨多个模型，行级没有单一单价（pricing 只有模型行才有），
     此时只讲事实、不编费率。 */
 function cachedTitle(r: RankRow): string {
   const cached = r.cachedPromptTokens ?? 0
-  if (!cached) return ''
+  if (!cached) return (r.promptTokens ?? 0) > 0 ? '这一行的调用没有命中前缀缓存' : ''
   const p = r.pricing
+  const head = `命中缓存的 ${fmtTokens(cached)} 输入（占输入 ${cachedPct(r)}）`
   if (!p?.cachedInputPer1M && !p?.inputPer1M) {
-    return `命中缓存的 ${fmtTokens(cached)} 输入按缓存价而非输入全价计，所以实际金额低于拿输入全价手算`
+    return `${head}按缓存价而非输入全价计，所以实际金额低于拿输入全价手算`
   }
   const hit = p?.cachedInputPer1M != null ? `$${p.cachedInputPer1M}` : '同输入价'
   const full = p?.inputPer1M != null ? `$${p.inputPer1M}` : '输入全价'
-  return `命中缓存的 ${fmtTokens(cached)} 输入按缓存单价 ${hit} / 1M 计（未命中为 ${full} / 1M），所以实际金额低于拿输入全价手算`
+  return `${head}按缓存单价 ${hit} / 1M 计（未命中为 ${full} / 1M），所以实际金额低于拿输入全价手算`
 }
 /** 成本口径全称（行 title / 读屏用）：占位符本身不带原因，原因必须另有出口 */
 function costDesc(r: RankRow): string {
-  if (hasCost(r)) return `≈ $${fmtCostUsd(r.usd as number)}`
+  if (hasCost(r)) return `≈ $${formatUsd(r.usd as number)}`
   if ((r.callsMissingPricing ?? 0) > 0) return `单价未配置（${r.callsMissingPricing} 次调用未定价）`
   return '无已定价调用'
 }
@@ -258,28 +265,13 @@ function rowTitle(r: RankRow): string {
      窄屏溢出交由 .tc-table 的横滚接管；宽屏 min-content 仍低于可用宽，行为不变。 */
   min-width: min-content;
 }
-/* user/model 半宽侧表：原「名称 1fr 独吃 + Token 固定 112px」——Token 副行
-   （prompt X · completion Y）实测宽 ~227px，溢出列宽会压到「调用次数」列上（用户实测「挤着」）。
-   名称与 Token 双 fr 摊分：名称足够放邮箱（~178px），Token 放得下 ~227px 副行。
-   审核 #112：Token 与占比之间插成本列（minmax 保证「单价未配置」可读）。 */
-.tc-table--user .tc-table__head,
-.tc-table--user .tc-table__row,
-.tc-table--model .tc-table__head,
-.tc-table--model .tc-table__row {
-  grid-template-columns: 26px minmax(140px, 1fr) 62px minmax(180px, 1fr) minmax(96px, 0.7fr) 100px;
-}
-/* 审核 #129：≤1599 时 TokenCost 的 .tc-ranks 回落单列全宽（卡内 ~1110px），而上面的双 fr 模板
-   把 836px 余量平摊给名称/Token 两列（各 ~418px），数据列仅 52/46px——文本列大片空转。
-   单列档改用带上限的列模板（合计 ~1100px 贴合卡宽），两文本列不再无限膨胀。
-   2026-12-02 删除全为 0 的失败列后，合计 ~1020px：
-   26+300+64+330+140+100 + 5×10 = 1020 */
-@media (max-width: 1599px) {
-  .tc-table--user .tc-table__head,
-  .tc-table--user .tc-table__row,
-  .tc-table--model .tc-table__head,
-  .tc-table--model .tc-table__row {
-    grid-template-columns: 26px minmax(160px, 300px) 64px minmax(200px, 330px) minmax(96px, 140px) 100px;
-  }
+/* 2026-12-04：与「按 Skill 成本明细」共用同一列骨架（数值列同宽、同序）；
+   首列是唯一文本列（1fr 吸收余量），窄屏溢出交由 .tc-table 横滚接管。
+   合计 160+76+84+68+100+68+112+200 + 7×10 = 938 ≤ 1280 档卡内容宽 968，
+   所以 1280 起不需要横滚；更宽屏由首列吃余量，数值列不跟着膨胀。 */
+.tc-table__head,
+.tc-table__row {
+  grid-template-columns: minmax(160px, 1fr) 76px 84px 68px 100px 68px 112px 200px;
 }
 
 /* 表头 */
@@ -295,10 +287,12 @@ function rowTitle(r: RankRow): string {
      同一行表头高低不齐（2026-10-26 有数据走查实见）。 */
   white-space: nowrap;
 }
-/* 表头右缘对齐数值右缘：占比表头与行内 40px 数字槽同列右对齐；
+/* 表头右缘对齐数值右缘：占比表头与行内 44px 数字槽同列右对齐；
    成本列同理（否则表头文字与金额各站一边） */
 .tc-table__head .tc-c--share { text-align: right; padding-left: 14px; }
-.tc-table__head .tc-c--cost { text-align: right; }
+.tc-table__head .tc-c--cost,
+.tc-table__head .tc-c--num,
+.tc-table__head .tc-c--tok { text-align: right; }
 
 /* 行（分隔线/hover 走 mk-table 同套 token，与原型 .tbl tbody 行语言一致） */
 .tc-table__row {
@@ -310,17 +304,18 @@ function rowTitle(r: RankRow): string {
 .tc-table__row:hover { background: var(--mk-table-row-hover-bg); }
 
 .tc-c { min-width: 0; }
-.tc-c--num { text-align: right; }
-.tc-c--tok {
-  text-align: right;
-  /* 主值 + prompt·completion 拆分必须两行堆叠：原靠 128px 定宽被迫换行，
-     列宽按 fr 摊开后装得下就横排成「48.7Mprompt 47.0M · completion 1.7M」 */
-  display: grid;
-  gap: 1px;
-  justify-items: end;
+/* 数值列统一右对齐、单行、等宽数字（2026-12-04：Token 不再 3 行堆叠） */
+.tc-c--num,
+.tc-c--tok { text-align: right; }
+/* 缓存命中列：命中 token + 命中率括注；命中率为空时整格是占位「—」 */
+.tc-c--cached {
+  white-space: nowrap;
+  cursor: help;
+  font-size: var(--mk-admin-fs-body);
+  color: var(--mk-table-secondary);
+  font-variant-numeric: tabular-nums;
 }
-/* 「含缓存 X」比输入/输出再淡一档：它是解释性读数，不是要被比较的主值 */
-.tc-c__sub--cached { color: var(--mk-faint); cursor: help; }
+.tc-cached__pct { font-style: normal; margin-left: 2px; color: var(--mk-faint); font-variant-numeric: tabular-nums; }
 /* 单价副行（模型榜）：可点去配置，样式保持副行体量，不做成按钮——它是注解，不是主操作 */
 .tc-c__price {
   cursor: pointer;
@@ -339,13 +334,13 @@ function rowTitle(r: RankRow): string {
   padding-left: 14px;
 }
 
-/* 名次文字：暗色 --mk-faint 在 surface-3 上仅 3.97:1，升到 --mk-muted */
+/* 名次文字：暗色 --mk-faint 在 surface-3 上仅 3.97:1，升到 --mk-muted。
+   2026-12-04 起名次并入身份列（不再独占一列），宽度收到 16px、不占高。 */
 .tc-rank__no {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  flex: 0 0 16px;
   font-size: var(--mk-admin-fs-aux);
   font-weight: 400;
   font-style: normal;
@@ -384,6 +379,9 @@ function rowTitle(r: RankRow): string {
   max-width: 100%;
 }
 
+/* 输入 / 输出是 Token 总量的拆分，弱一档避免与总量抢层级（与 Skill 表同口径） */
+.tc-num--dim { color: var(--mk-table-secondary); }
+
 
 /* 数字：对齐靠 tabular-nums，字体跟正文（等宽只给 id / 代码） */
 .tc-num {
@@ -417,12 +415,13 @@ function rowTitle(r: RankRow): string {
   white-space: nowrap;
 }
 
-/* 4K 档：跟随全站节奏（字号四档 token 已随视口自抬，这里只调密度） */
+/* 4K 档：跟随全站节奏（字号四档 token 已随视口自抬，这里只调密度）。
+   名次并入身份列后不再给宽高——只抬字号，避免行高被名次格撑起。 */
 @media (min-width: 2000px) {
   .tc-table { padding: 2px 16px 0; }
   .tc-c__main strong, .tc-num { font-size: var(--mk-admin-fs-body); }
   .tc-c__sub { font-size: var(--mk-admin-fs-aux); }
-  .tc-rank__no { width: 22px; height: 22px; font-size: var(--mk-admin-fs-aux); }
+  .tc-rank__no { font-size: var(--mk-admin-fs-aux); }
   .tc-share__bar { height: 7px; }
   .tc-share__num { font-size: var(--mk-admin-fs-body); }
   /* MkCellAvatar 根节点（scoped 可命中子组件根）：排行表紧凑尺寸 + 大屏三档缩放 */
@@ -431,7 +430,7 @@ function rowTitle(r: RankRow): string {
 @media (min-width: 2800px) {
   .tc-c__main strong, .tc-num { font-size: var(--mk-admin-fs-body); }
   .tc-c__sub { font-size: var(--mk-admin-fs-aux); }
-  .tc-rank__no { width: 26px; height: 26px; font-size: var(--mk-admin-fs-aux); border-radius: var(--mk-radius-sm); }
+  .tc-rank__no { font-size: var(--mk-admin-fs-aux); }
   .tc-share__bar { height: 8px; }
   .tc-share__num { font-size: var(--mk-admin-fs-body); }
   .mk-ava { width: 28px; height: 28px; font-size: var(--mk-admin-fs-aux); }
@@ -439,7 +438,7 @@ function rowTitle(r: RankRow): string {
 @media (min-width: 3600px) {
   .tc-c__main strong, .tc-num { font-size: var(--mk-admin-fs-body); }
   .tc-c__sub { font-size: var(--mk-admin-fs-aux); }
-  .tc-rank__no { width: 30px; height: 30px; font-size: var(--mk-admin-fs-aux); }
+  .tc-rank__no { font-size: var(--mk-admin-fs-aux); }
   .tc-share__bar { height: 10px; }
   .tc-share__num { font-size: var(--mk-admin-fs-body); }
   .mk-ava { width: 32px; height: 32px; font-size: var(--mk-admin-fs-aux); }

@@ -42,6 +42,12 @@ export interface CallCostResult {
   usd: number | null;
   breakdown: CallCostBreakdown;
   pricingKnown: boolean;
+  /**
+   * 缓存命中相对输入全价省下的金额（USD）；无缓存命中或单价未知时为 null。
+   * 成本页 KPI 的「缓存省 ≈ $x」用它：没有这个数，页面只能给总额，
+   * 读者看不出「便宜是因为缓存」还是「这个模型本来就便宜」（2026-12-04）。
+   */
+  cacheSavedUsd?: number | null;
 }
 
 export interface ModelCostBucket {
@@ -163,6 +169,12 @@ export function computeCallCostUsd(
   const cachedInputCost = (cachedTokens * (cachedRate ?? 0)) / 1_000_000;
   const outputCost = (completionTokens * (outputRate ?? 0)) / 1_000_000;
 
+  /* 缓存省额 = 命中部分按输入全价应付 − 按缓存价实付。
+     两者都缺时给 null（不是 0：0 会说「缓存没省钱」）。 */
+  const cacheSavedUsd = cachedTokens > 0 && typeof inputRate === 'number'
+    ? roundUsd((cachedTokens * inputRate) / 1_000_000 - cachedInputCost)
+    : null;
+
   return {
     usd: roundUsd(inputCost + cachedInputCost + outputCost),
     breakdown: {
@@ -171,6 +183,7 @@ export function computeCallCostUsd(
       output: roundUsd(outputCost),
     },
     pricingKnown: true,
+    cacheSavedUsd,
   };
 }
 
