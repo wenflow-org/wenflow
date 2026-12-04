@@ -258,6 +258,13 @@ describe('运营中心宿主：只剩内容运营四页签', () => {
     w.unmount()
   })
 
+  it('成就页签不显示与成就无关的页级 KPI，改由成就工具栏报真实读数', async () => {
+    const w = await mountWithRouter(OpsHub, '/admin/ops-hub?tab=achievements')
+    // 四张卡是反馈/路径/事件/公告域，和成就无关；在成就页统一为空时不再抢首屏
+    expect(w.find('.oh-metrics').exists()).toBe(false)
+    w.unmount()
+  })
+
   it('页级读数带在任一页签都在（系统页签判据退役），顶栏广播仍可刷新', async () => {
     const w = await mountWithRouter(OpsHub, '/admin/ops-hub?tab=inapp')
     expect(w.find('.oh-metrics').exists()).toBe(true)

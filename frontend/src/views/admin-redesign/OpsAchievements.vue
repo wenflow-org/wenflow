@@ -8,14 +8,32 @@
       <span class="mk-status__meta">解锁 {{ totalUnlocked }}</span>
     </div>
 
-    <!-- 主视图切换（原型 .tabs 下划线页签：12px/600、激活蓝字+2px 蓝下划线、通栏底线；
-         2026-10-01 由 mk-pills 胶囊迁入——胶囊只做筛选 chips，视图/分区切换归页签；
-         写法与宿主 OpsHub 页签、Users.vue 卡内页签同款） -->
-    <!-- 键盘契约（审核 #167）：roving tabindex + 左右方向键循环切换，页签 aria-controls 到
-         对应 role=tabpanel 容器（判例 HealthCenter.vue:104-119） -->
-    <div class="tabs" role="tablist" aria-label="成就视图切换" @keydown="onAchTabKeydown">
-      <button type="button" role="tab" id="oa-tab-defs" :ref="(el) => setAchTabRef(el, 0)" :tabindex="achTab === 'defs' ? 0 : -1" aria-controls="oa-panel-defs" class="tab" :aria-selected="achTab === 'defs'" @click="switchAchTab('defs')">成就定义</button>
-      <button type="button" role="tab" id="oa-tab-records" :ref="(el) => setAchTabRef(el, 1)" :tabindex="achTab === 'records' ? 0 : -1" aria-controls="oa-panel-records" class="tab" :aria-selected="achTab === 'records'" @click="switchAchTab('records')">解锁记录</button>
+    <!-- 子视图切换 + 工具栏（2026-12-04 用户走查）：不再用第二条蓝下划线与宿主页签叠罗汉，
+         改用与「事件时间线 / 校准记录」同款的轻量分段胶囊；右侧按查看内容挂类别筛选或搜索。 -->
+    <div class="oa-toolbar">
+      <div class="mk-seg oa-seg" role="tablist" aria-label="成就视图切换" @keydown="onAchTabKeydown">
+        <button type="button" role="tab" id="oa-tab-defs" :ref="(el) => setAchTabRef(el, 0)" :tabindex="achTab === 'defs' ? 0 : -1" aria-controls="oa-panel-defs" class="mk-seg__item" :class="{ 'mk-seg__item--active': achTab === 'defs' }" :aria-selected="achTab === 'defs'" @click="switchAchTab('defs')">成就定义</button>
+        <button type="button" role="tab" id="oa-tab-records" :ref="(el) => setAchTabRef(el, 1)" :tabindex="achTab === 'records' ? 0 : -1" aria-controls="oa-panel-records" class="mk-seg__item" :class="{ 'mk-seg__item--active': achTab === 'records' }" :aria-selected="achTab === 'records'" @click="switchAchTab('records')">解锁记录</button>
+      </div>
+      <!-- 页面自身的真实读数：成就定义 N · 解锁 M。宿主页级四张运营 KPI 与成就无关，已不在本页签显示。 -->
+      <span class="oa-toolbar__meta">{{ defs.length }} 个成就 · {{ totalUnlocked }} 次解锁</span>
+      <div class="oa-toolbar__right">
+        <MkSelect
+          v-if="achTab === 'defs'"
+          v-model="defType"
+          :options="defTypeOptions"
+          size="sm"
+          borderless
+          aria-label="按类别筛选成就定义"
+        />
+        <MkFilterSearch
+          v-else
+          v-model="recordSearch"
+          placeholder="搜索姓名 / 邮箱"
+          aria-label="搜索姓名 / 邮箱"
+          @update:model-value="onRecordSearchInput"
+        />
+      </div>
     </div>
 
     <!-- 成就定义（原型 1890-1893 卡片栅格：每卡 名 strong + grow + 状态 badge；
@@ -23,24 +41,66 @@
          但 /admin/achievements/definitions 只回 unlockCount（默认口径，已排除虚拟学习者），
          缺「总学习者」分母——按无数据不硬造，右侧改显真实奖励 +XP；「手动发放」能力保留。 -->
     <div v-if="achTab === 'defs'" id="oa-panel-defs" role="tabpanel" aria-labelledby="oa-tab-defs" class="mk-card">
-      <MockSkeletonTable v-if="defsLoading && !defs.length" :cols="3" />
-      <div v-else-if="defs.length" class="ac-grid">
-        <div v-for="d in defs" :key="d.id" class="ac-card">
-          <div class="ac-card__head">
-            <strong class="ac-card__name"><AchIcon :type="d.type" /> {{ d.name }}</strong>
-            <span class="mk-badge" :class="typeBadge(d.type)">{{ typeText(d.type) }}</span>
-          </div>
-          <!-- 一张卡只说一件事（2026-11-02 评审）：描述与「条件」原先各占一行、说的是同一句
-               （「完成第一个任务」/「条件：完成 1 个任务」）。条件行给具体阈值，
-               定义里的 description 只在条件无法数值化时（custom 类）顶上来当规则说明。 -->
-          <span class="ac-card__cond" :title="reqTitle(d.requirement)">
-            条件：<template v-if="d.requirement.type === 'mastered_concepts'"><RouterLink class="ac-card__term" :to="glossaryTermLink('已掌握知识点')">已掌握知识点</RouterLink> {{ d.requirement.value }} 个</template><template v-else-if="d.requirement.type === 'custom'">{{ d.description || '由后台规则判定' }}</template><template v-else>{{ reqText(d.requirement) }}</template>
-          </span>
-          <div class="ac-card__foot">
-            <span class="ac-card__unlocked">已解锁 <b class="mono">{{ d.unlockCount }}</b> 人</span>
-            <span class="oa-xp" :title="`解锁可得 ${d.xpReward} XP`">+{{ d.xpReward }} XP</span>
-            <button type="button" class="mk-link ac-card__grant" @click="openGrant(d)">手动发放</button>
-          </div>
+      <MockSkeletonTable v-if="defsLoading && !defs.length" :cols="6" />
+      <div v-else-if="defs.length" class="oa-defs">
+        <!-- 成就定义 = 配置表，不是 C 端徽章墙：单行表格、类别归组排序、中性标签，
+             手动发放收进行尾 ⋯，低频动作不再铺满首屏。 -->
+        <MkEmptyState
+          v-if="!filteredDefs.length"
+          min
+          title="该类别下暂无成就"
+          description="当前类别没有配置成就定义，可切回全部类别查看。"
+          action-text="查看全部类别"
+          @action="defType = 'all'"
+        />
+        <div v-else class="mk-table-scroll oa-defs__scroll">
+          <table class="mk-table mk-table--dense mk-table--nowrap mk-table--fixed oa-defs-table">
+            <thead>
+              <tr>
+                <th scope="col" class="ach-c-def-name">成就</th>
+                <th scope="col" class="ach-c-def-type">类别</th>
+                <th scope="col" class="ach-c-def-cond">触发条件</th>
+                <th scope="col" class="mk-num ach-c-def-xp">奖励 XP</th>
+                <th scope="col" class="mk-num ach-c-def-unlocked">已解锁</th>
+                <th scope="col" class="mk-th--right mk-c-act ach-c-def-act">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="d in filteredDefs" :key="d.id">
+                <td>
+                  <div class="oa-def">
+                    <AchIcon :type="d.type" mono />
+                    <strong :title="d.name">{{ d.name }}</strong>
+                  </div>
+                </td>
+                <td><span class="mk-badge mk-badge--muted oa-type">{{ typeText(d.type) }}</span></td>
+                <td>
+                  <span class="oa-cond" :title="reqTitle(d.requirement)">
+                    <template v-if="d.requirement.type === 'mastered_concepts'"><RouterLink class="ac-card__term" :to="glossaryTermLink('已掌握知识点')">已掌握知识点</RouterLink> {{ d.requirement.value }} 个</template><template v-else-if="d.requirement.type === 'custom'">{{ d.description || '由后台规则判定' }}</template><template v-else>{{ reqText(d.requirement) }}</template>
+                  </span>
+                </td>
+                <td class="mk-num">+{{ d.xpReward }}</td>
+                <td class="mk-num">{{ d.unlockCount }} 人</td>
+                <td class="mk-c-act">
+                  <div class="mk-actions">
+                    <div class="mk-menu">
+                      <button
+                        type="button"
+                        class="mk-menu__btn"
+                        aria-label="更多操作"
+                        aria-haspopup="menu"
+                        :aria-expanded="openMenu === `def-${d.id}`"
+                        @click.stop="toggleMenu(`def-${d.id}`)"
+                      >⋯</button>
+                      <div v-if="openMenu === `def-${d.id}`" class="mk-menu__pop" role="menu" aria-label="更多操作" :style="popStyle" @click.stop>
+                        <button type="button" class="mk-menu__item" role="menuitem" @click="menuGrant(d)">手动发放</button>
+                      </div>
+                    </div>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </div>
       <MkEmptyState
@@ -62,15 +122,6 @@
 
     <!-- 解锁记录 -->
     <div v-else id="oa-panel-records" role="tabpanel" aria-labelledby="oa-tab-records" class="mk-card mk-card--fill">
-      <div class="mk-card__head">
-        <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位；
-             「查询」钮随搜索框一起移（它是搜索的提交动作，贴着输入框才读得出从属） -->
-        <div class="mk-card__head-right">
-          <!-- 搜索槽位与其余页签统一（2026-11-30）：纯输入框、输入即查，不再额外放「查询」钮
-               或「（回车查询）」提示；服务端查询做 250ms 防抖，避免逐字打请求。 -->
-          <MkFilterSearch v-model="recordSearch" placeholder="搜索姓名 / 邮箱" aria-label="搜索姓名 / 邮箱" @update:model-value="onRecordSearchInput" />
-        </div>
-      </div>
       <MockSkeletonTable v-if="recordsLoading && !records.length" :cols="6" />
       <!-- 失败优先于旧数据：刷新失败时不能继续把上一页的行当成本次结果 -->
       <MkEmptyState
@@ -119,18 +170,30 @@
                 </div>
               </td>
               <td>
-                <div class="mk-cell-main">
-                  <strong v-if="r.user?.name">{{ r.user.name }}</strong>
-                  <span v-else class="mk-na">—</span>
-                  <span class="mk-cell-sub" :title="r.user?.email || r.userId">{{ r.user?.email || r.userId }}</span>
-                </div>
+                <MkLearnerCell
+                  :name="r.user?.name"
+                  :email="r.user?.email || r.userId"
+                  primary
+                />
               </td>
-              <td><span class="mk-badge" :class="typeBadge(r.type)">{{ typeText(r.type) }}</span></td>
+              <td><span class="mk-badge mk-badge--muted oa-type">{{ typeText(r.type) }}</span></td>
               <td class="mk-num">+{{ r.xpReward }}</td>
               <td :title="fmtDate(r.earnedAt)">{{ timeAgo(r.earnedAt) }}</td>
-              <td>
+              <td class="mk-c-act">
                 <div class="mk-actions">
-                  <button type="button" class="mk-link ac-revoke" :disabled="r.busy" @click="revoke(r)">撤回</button>
+                  <div class="mk-menu">
+                    <button
+                      type="button"
+                      class="mk-menu__btn"
+                      aria-label="更多操作"
+                      aria-haspopup="menu"
+                      :aria-expanded="openMenu === `rec-${r.id}`"
+                      @click.stop="toggleMenu(`rec-${r.id}`)"
+                    >⋯</button>
+                    <div v-if="openMenu === `rec-${r.id}`" class="mk-menu__pop" role="menu" aria-label="更多操作" :style="popStyle" @click.stop>
+                      <button type="button" class="mk-menu__item mk-menu__item--danger" role="menuitem" :disabled="r.busy" @click="menuRevoke(r)">撤销</button>
+                    </div>
+                  </div>
                 </div>
               </td>
             </tr>
@@ -232,8 +295,11 @@ import { toast } from '@/utils/toast'
 import MockSkeletonTable from './SkeletonTable.vue'
 import Pagination from './Pagination.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
+import MkSelect from '@/components/mk/MkSelect.vue'
+import MkLearnerCell from '@/components/mk/MkLearnerCell.vue'
 import AchIcon from './AchIcon.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
+import { useRowMenu } from './useRowMenu'
 
 /** 嵌入模式：作为运营中心「成就」tab 渲染（仅去掉外层状态条；宿主承载刷新）。 */
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
@@ -294,8 +360,30 @@ const defsLoading = ref(false)
 const defsFailed = ref(false)
 
 const typeText = (t: string) => ({ milestone: '里程碑', streak: '连续学习', completion: '完成度', mastery: '掌握', social: '社交' }[t] || t)
-const typeBadge = (t: string) =>
-  t === 'milestone' ? 'mk-badge--info' : t === 'streak' ? 'mk-badge--warn' : t === 'completion' ? 'mk-badge--ok' : t === 'mastery' ? 'mk-badge--info' : 'mk-badge--muted'
+/** 类别归组顺序：与成就图标语义一致，未知类型排在末尾（按名称兜底）。 */
+const DEF_TYPE_ORDER = ['milestone', 'streak', 'completion', 'mastery', 'social']
+const defType = ref('all')
+const defTypeOptions = computed(() => {
+  const seen = new Set(defs.value.map((d) => d.type))
+  const ordered = [...DEF_TYPE_ORDER.filter((t) => seen.has(t)), ...[...seen].filter((t) => !DEF_TYPE_ORDER.includes(t)).sort()]
+  return [
+    { value: 'all', label: '全部类别' },
+    ...ordered.map((t) => ({ value: t, label: typeText(t) })),
+  ]
+})
+/** 默认按类别归组排序；同组内已解锁人数少的在前（更值得排查），再按名称稳定排序。 */
+const filteredDefs = computed(() => {
+  const rows = defType.value === 'all' ? defs.value : defs.value.filter((d) => d.type === defType.value)
+  const rank = (t: string) => {
+    const i = DEF_TYPE_ORDER.indexOf(t)
+    return i < 0 ? DEF_TYPE_ORDER.length : i
+  }
+  return [...rows].sort((a, b) =>
+    rank(a.type) - rank(b.type)
+    || (a.unlockCount || 0) - (b.unlockCount || 0)
+    || a.name.localeCompare(b.name, 'zh')
+  )
+})
 const reqText = (r: AchievementDef['requirement']) => {
   const t = r.type
   if (t === 'task_count') return `完成 ${r.value} 个任务`
@@ -442,6 +530,17 @@ function fmtDate(iso?: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+/* 行内 ⋯ 菜单：低频动作（手动发放 / 撤销）不再逐行平铺 */
+const { openMenu, toggleMenu, closeMenu, popStyle } = useRowMenu()
+function menuGrant(d: AchievementDef) {
+  closeMenu()
+  openGrant(d)
+}
+function menuRevoke(r: AchievementRecord & { busy?: boolean }) {
+  closeMenu()
+  void revoke(r)
+}
+
 /* 撤回 */
 async function revoke(r: AchievementRecord & { busy?: boolean }) {
   const ok = await askConfirm({
@@ -559,21 +658,18 @@ onMounted(() => {
 <style scoped>
 /* 固定列宽（2026-10-22 与教学组三表同判例）：成就/用户两列在 auto 布局下按当页最长
    名称分宽，翻页跳动；fixed 后按表头定死，余量按权重摊开。 */
-.ach-c-title { width: 170px; }
-.ach-c-user { width: 240px; }
-.ach-c-type { width: 120px; }
-.ach-c-xp { width: 90px; }
-.ach-c-earned { width: 140px; }
+/* 成就列为唯一弹性列：宽屏富余宽度全部给标题/条件，压缩中间两列的黑洞 */
+.ach-c-title { width: auto; min-width: 360px; }
+.ach-c-user { width: 210px; }
+.ach-c-type { width: 92px; }
+.ach-c-xp { width: 72px; }
+.ach-c-earned { width: 112px; }
 
 /* 嵌入模式（运营中心宿主 flex 列内）：根挂 .mk-page--fill（模板）与反馈/公告/通知三页签同形——
    记录卡 .mk-card--fill 由此拿到确定高度，「卡片内滚动区接管纵向滚动、Pagination 吸底」契约生效。
    overflow-y 保留 auto：成就定义页签是普通卡（非 fill），内容超出时仍需根级可滚（对齐宿主 .oh-body 判例）。 */
 .oa-embedded { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .ac-list { min-height: 120px; }
-/* 撤回是低频破坏性动作：行内默认灰字，hover / 聚焦才转红，避免 20 行连成一片红。 */
-.ac-revoke { color: var(--mk-muted); }
-.ac-revoke:hover,
-.ac-revoke:focus-visible { color: var(--mk-red); }
 .ac-icon { margin-right: 4px; }
 /* 记录行图标：后端填了 iconUrl 时用真图；补尺寸约束（与 AchIcon 20×20 同档），
    避免未来 iconUrl 有值时无约束 <img> 把行高撑坏（审核 #165，原类零定义） */
@@ -585,57 +681,63 @@ onMounted(() => {
   vertical-align: -4px;
 }
 
-/* 成就定义卡片栅格（原型 1890-1893：grid minmax(260px,1fr) + card） */
-.ac-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
-  gap: 12px;
-  padding: 16px;
+/* 工具栏：子视图分段 + 真实读数 + 右侧筛选/搜索 */
+.oa-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0 2px; }
+.oa-toolbar__meta { font-size: var(--mk-fs-micro); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
+.oa-toolbar__right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.oa-toolbar__right :deep(.mk-filter__input) { min-width: 240px; max-width: 100%; }
+
+/* 成就定义：单行配置表（2026-12-04 撤卡片墙） */
+.oa-defs { padding: 0; }
+.oa-defs__scroll { overflow-x: auto; }
+.oa-defs-table { min-width: 760px; --mk-list-row-h: 46px; }
+.oa-defs-table .ach-c-def-name { width: 210px; }
+.oa-defs-table .ach-c-def-type { width: 100px; }
+.oa-defs-table .ach-c-def-xp { width: 90px; }
+.oa-defs-table .ach-c-def-unlocked { width: 100px; }
+.oa-defs-table .ach-c-def-cond { min-width: 240px; }
+/* 2K/4K：固定列宽会把「条件」撑成整张表 70%+ 的空白带（2560 实测 1623px、3840 实测 2859px）。
+   宽屏档改为按内容角色分权重，把余量摊给成就/条件两列，避免单列吃掉全部横向空间。
+   1080P 及以下保持上方的紧凑固定列宽。 */
+@media (min-width: 2000px) {
+  .oa-defs-table .ach-c-def-name { width: 30%; }
+  .oa-defs-table .ach-c-def-type { width: 8%; }
+  .oa-defs-table .ach-c-def-cond { width: 41%; min-width: 0; }
+  .oa-defs-table .ach-c-def-xp { width: 8%; }
+  .oa-defs-table .ach-c-def-unlocked { width: 8%; }
+  .oa-defs-table .ach-c-def-act { width: 5%; }
+  .ach-table .ach-c-title { width: 50%; min-width: 0; }
+  .ach-table .ach-c-user { width: 16%; }
+  .ach-table .ach-c-type { width: 7%; }
+  .ach-table .ach-c-xp { width: 7%; }
+  .ach-table .ach-c-earned { width: 15%; }
+  .ach-table .mk-c-act { width: 5%; }
 }
-.ac-card {
-  display: grid;
+.oa-def {
+  display: flex;
+  align-items: center;
   gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
-  background: var(--mk-surface);
-}
-.ac-card__head { display: flex; align-items: center; gap: 8px; }
-.ac-card__name {
-  flex: 1 1 auto;
   min-width: 0;
-  font-size: var(--mk-fs-body);
-  font-weight: 700;
-  color: var(--mk-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.ac-card__cond {
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-faint);
+.oa-def strong {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-weight: 600;
+  color: var(--mk-ink);
+}
+.oa-type { font-weight: 500; }
+.oa-cond {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mk-muted);
 }
 /* 条件格内可点术语：链接色 + 虚线下划线，区别于正文灰字（走查 #32） */
 .ac-card__term { color: var(--mk-blue-text); text-decoration: underline dotted; cursor: pointer; }
 .ac-card__term:hover { color: var(--mk-accent-deep); }
-.ac-card__foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.ac-card__unlocked { margin-right: auto; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.ac-card__unlocked b {
-  font-size: var(--mk-fs-body);
-  font-weight: 800;
-  color: var(--mk-ink);
-  font-variant-numeric: tabular-nums;
-}
-.ac-card__grant { font-size: var(--mk-fs-micro); }
-/* 2026-11-01 外部评审（二轮）：14 张卡片 × 一颗蓝字「手动发放」，首屏是一墙高饱和链接，
-   压过了成就本身（名称/条件/已解锁数）。人工发放是例外动作，不是每张卡的主操作：
-   默认走弱色，悬停/键盘聚焦才提亮——可发现，但不抢视线。 */
-.ac-card__grant { color: var(--mk-faint); }
-.ac-card__grant:hover,
-.ac-card__grant:focus-visible { color: var(--mk-blue-text); }
 
 /* ================= 视图切换（原型 .tabs 下划线页签） =================
    样式 2026-10-05 CM1 收敛到全局 .tabs/.tab（mk-primitives.css），本页不再私持拷贝。
@@ -646,10 +748,6 @@ onMounted(() => {
    2026-10-05 CM6：收敛为全局修饰类 .mk-table--nowrap（表元素已挂该 class）。 */
 
 
-/* 解锁记录的搜索框宽度：原挂在 .ac-filter 上，2026-10-15 搜索移进 .mk-card__head-right 后
-   该类成死类（搜索随右组走），宽度随之丢失。改挂右组内的输入框本身——共享层没给
-   .mk-filter__input 定宽，不补则搜索框退成内容宽、与「查询」钮挤成一小撮。 */
-.mk-card__head-right .mk-filter__input { min-width: 240px; }
 
 .ac-grant-target {
   display: flex;

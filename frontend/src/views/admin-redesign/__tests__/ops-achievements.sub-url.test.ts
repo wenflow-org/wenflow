@@ -86,6 +86,46 @@ describe('OpsAchievements 子页签 URL', () => {
     expect(h.getDefinitions).toHaveBeenCalledTimes(1);
   });
 
+  it('成就定义是紧凑表格：6 列、中性类别标签、手动发放收进 ⋯', async () => {
+    const { w } = await mountAt({ tab: 'achievements' });
+    expect(w.find('.ac-grid').exists()).toBe(false);
+    const table = w.find('.oa-defs-table');
+    expect(table.exists()).toBe(true);
+    expect(table.findAll('thead th').map((th) => th.text())).toEqual([
+      '成就', '类别', '触发条件', '奖励 XP', '已解锁', '操作',
+    ]);
+    const row = table.find('tbody tr');
+    expect(row.find('.ach-icon--mono').exists()).toBe(true);
+    expect(row.find('.mk-badge').classes()).toContain('mk-badge--muted');
+    expect(row.find('.oa-xp').exists()).toBe(false);
+    expect(row.findAll('.mk-menu__btn').length).toBe(1);
+    // 低频动作不在行内平铺；展开 ⋯ 才出现「手动发放」
+    expect(row.text()).not.toContain('手动发放');
+    await row.find('.mk-menu__btn').trigger('click');
+    await nextTick();
+    expect(w.find('.mk-menu__pop').text()).toContain('手动发放');
+  });
+
+  it('解锁记录用统一学习者组件；撤销收进 ⋯ 菜单并标红', async () => {
+    h.getRecords.mockResolvedValue({
+      data: { data: { records: [{
+        id: 'r1', title: '首次完成', description: '完成第一个任务', type: 'milestone',
+        xpReward: 10, earnedAt: new Date().toISOString(), userId: 'u1',
+        user: { name: '张三', email: 'zhangsan@example.com' },
+      }], pagination: { total: 1, page: 1, limit: 20 } } }
+    });
+    const { w } = await mountAt({ tab: 'achievements', sub: 'records' });
+    const row = w.find('.ach-table tbody tr');
+    expect(row.find('.mk-learner-cell').exists()).toBe(true);
+    expect(row.find('.mk-learner-cell').text()).not.toContain('zhangsan@example.com');
+    expect(row.find('.mk-badge').classes()).toContain('mk-badge--muted');
+    expect(row.text()).not.toContain('撤销');
+    await row.find('.mk-menu__btn').trigger('click');
+    await nextTick();
+    const revoke = w.find('.mk-menu__pop .mk-menu__item--danger');
+    expect(revoke.text()).toBe('撤销');
+  });
+
   it('不带 sub 落成就定义，且不请求记录', async () => {
     const { w } = await mountAt({ tab: 'achievements' });
     expect(tabEl(w, '成就定义').attributes('aria-selected')).toBe('true');

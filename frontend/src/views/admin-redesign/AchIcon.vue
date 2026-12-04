@@ -1,7 +1,7 @@
 <template>
   <span
     class="ach-icon"
-    :class="[`ach-icon--${meta.tone}`, size === 'lg' ? 'ach-icon--lg' : '']"
+    :class="[`ach-icon--${meta.tone}`, size === 'lg' ? 'ach-icon--lg' : '', mono ? 'ach-icon--mono' : '']"
     :title="meta.label"
     :aria-label="meta.label"
     role="img"
@@ -16,9 +16,10 @@
 import { computed } from 'vue'
 import { achIconMeta } from './achievementIcons'
 
-const props = withDefaults(defineProps<{ type?: string; size?: 'sm' | 'lg' }>(), {
+const props = withDefaults(defineProps<{ type?: string; size?: 'sm' | 'lg'; mono?: boolean }>(), {
   type: '',
   size: 'sm',
+  mono: false,
 })
 
 const meta = computed(() => achIconMeta(props.type))
@@ -51,6 +52,14 @@ const meta = computed(() => achIconMeta(props.type))
 .ach-icon--warn { background: var(--mk-amber-fill, #b45309); }
 .ach-icon--mastery { background: var(--mk-violet-fill, #7c3aed); }
 .ach-icon--muted { background: #64748b; }
+/* 后台配置表用轻单色图标：去掉色块底，只留线性图标本体（2026-12-04 用户走查） */
+.ach-icon--mono {
+  width: 18px;
+  height: 18px;
+  background: transparent;
+  color: var(--mk-muted);
+}
+.ach-icon--mono svg { width: 15px; height: 15px; }
 .ach-icon--lg {
   width: 26px;
   height: 26px;

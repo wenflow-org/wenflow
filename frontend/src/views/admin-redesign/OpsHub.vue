@@ -18,13 +18,13 @@
          失败必须显式落地：取不到 ≠ 没事（原实现把失败写成 0，页面伪装成「全部已清零」） -->
     <!-- 失败态的重试出口不放页头（顶栏已有刷新，页头第二颗钮重复）：失败时本行就地给重试
          2026-10-23，与记忆与复习总览的失败条同一形态 -->
-    <div v-if="wbHasError" class="mk-alert mk-alert--row" role="alert">
+    <div v-if="showOpsBand && wbHasError" class="mk-alert mk-alert--row" role="alert">
       <span class="mk-alert__msg">待办数据加载失败，对应计数不可信：{{ wbErrorText }}</span>
       <button type="button" class="mk-alert__btn" :disabled="refreshing" @click="refreshActive">{{ refreshing ? '重试中…' : '重试' }}</button>
     </div>
     <!-- 首屏加载态：待办请求在途且尚无 stats 时渲染骨架，不落定 0 值读数 -->
-    <MockSkeletonTable v-if="wbLoading && !stats" :cols="4" :rows="1" />
-    <section v-else class="mk-kpi-grid oh-metrics" aria-label="运营读数">
+    <MockSkeletonTable v-if="showOpsBand && wbLoading && !stats" :cols="4" :rows="1" />
+    <section v-else-if="showOpsBand" class="mk-kpi-grid oh-metrics" aria-label="运营读数">
       <MkKpi
         v-for="m in kpiReadings"
         :key="m.key"
@@ -119,8 +119,10 @@ const OH_TABS = ['feedback', 'achievements', 'announce', 'inapp'] as const
 
 type OhTab = (typeof OH_TABS)[number]
 const tab = ref<OhTab>('feedback')
-/* 页级读数带（待办四域）现在恒显：2026-11-01 四个系统页签迁走后，本页每个页签都属内容运营，
-   读数带与它们全都相关（原 SYSTEM_TABS 那套「系统页签隐藏读数带」的判据随之退役）。 */
+/* 页级读数带（待办四域）：反馈 / 公告 / 站内通知仍有对应域；成就页签与这四域无关，
+   2026-12-04 用户走查「14 个成就上方却横着 4 张 0 卡」——成就页隐藏读数带，
+   改由成就工具栏报真实「成就定义 N · 解锁 M」。 */
+const showOpsBand = computed(() => tab.value !== 'achievements')
 const route = useRoute()
 const router = useRouter()
 
