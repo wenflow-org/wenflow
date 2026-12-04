@@ -350,9 +350,12 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
     expect(OrchestratorSource).not.toContain('>治理</button>')
     // 回程逻辑已删：再点当前阶段页签不再有特殊分支
     expect(OrchestratorSource).not.toContain('pane.value !== \'overview\' && active.value === id')
-    // 二级页签与阶段内容同壳（一级页签 aria-controls 指向它）
+    // 阶段内容与页签同壳（一级页签 aria-controls 指向它）
+    /* 2026-12-05 第二轮：那条只剩「字段流转」一项的二级页签栏已撤除——
+       它与下方的「分组表 | 连线图」叠成三层导航。视图切换与「查看编排文件」
+       现在并在 StageFlowBoard 自己的一条工具栏里。 */
     expect(OrchestratorSource).toContain('id="orch-stage-view"')
-    expect(OrchestratorSource).toContain('class="tabs orch-subtabs"')
+    expect(OrchestratorSource).not.toContain('class="tabs orch-subtabs"')
     expect(OrchestratorSource).toContain("pane.value = 'journey'")
     expect(OrchestratorSource).toContain('function selectStageTab(id: string)')
     /* SkillFieldRouting 传来的 ?tab=field-routings 必须落在字段流转（此前静默落回总览）。
@@ -494,10 +497,11 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
     const cards = bloc.findAll('.mk-card__title').map((t) => t.text())
     expect(cards).toEqual(['契约', '源码'])
 
-    // 契约卡：输入 / 输出并排（输出此前只能切 YAML 源码才看得到）
-    expect(bloc.findAll('.sdp-contract__title').map((t) => t.text())).toEqual(['输入契约', '输出契约'])
-    const inCard = bloc.findAll('.sdp-contract')[0]
-    const inRows = inCard.findAll('.sdp-crow')
+    // 契约卡：输入 / 输出上下两张全宽标准表（2026-12-05 第二轮走查：原左右并排双栏
+    // 列序不一致、右下半截留白，已改为标准表；列序统一「字段名 | 类型 | 来源 | 说明」）
+    expect(bloc.findAll('.sdp-io__title').map((t) => t.text())).toEqual(['输入契约', '输出契约'])
+    const inTable = bloc.findAll('.sdp-tbl')[0]
+    const inRows = inTable.findAll('tbody tr')
     expect(inRows.length).toBe(2)
     expect(inRows[0].text()).toContain('learner')
     expect(inRows[0].text()).toContain('编排注入')

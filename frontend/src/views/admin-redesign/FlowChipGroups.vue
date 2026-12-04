@@ -34,10 +34,10 @@
           <i class="dfg-group__dot" :style="{ background: g.hue }"></i>
           <span class="dfg-group__name mono">{{ g.family }}</span>
           <span class="dfg-group__count">{{ g.count }} 字段</span>
-          <span v-if="g.hasHandoff" class="dfg-group__flag" title="组内字段有跨 Skill / 阶段移交">↗</span>
-          <span v-if="g.hasAccumulate" class="dfg-group__flag dfg-group__flag--accum" title="组内有累积进学习者状态的字段">累</span>
-          <span v-if="g.hasInternal" class="dfg-group__flag" title="组内含内部字段">内</span>
-          <span v-if="groupHasDrift(g)" class="dfg-group__flag dfg-group__flag--drift" title="组内字段存在声明不一致（编排文件 / 契约声明与数据库登记不一致）">漂</span>
+          <span v-if="g.hasHandoff" class="dfg-group__flag" title="组内字段有跨 Skill / 阶段移交">移交</span>
+          <span v-if="g.hasAccumulate" class="dfg-group__flag dfg-group__flag--accum" title="组内有累积进学习者状态的字段">累积</span>
+          <span v-if="g.hasInternal" class="dfg-group__flag" title="组内含内部字段">内部</span>
+          <span v-if="groupHasDrift(g)" class="dfg-group__flag dfg-group__flag--drift" title="组内字段存在声明不一致（编排文件 / 契约声明与数据库登记不一致）">不一致</span>
           <span class="dfg-group__chev" aria-hidden="true">{{ isOpen(g.family) ? '▾' : '▸' }}</span>
         </button>
         <button
@@ -48,7 +48,7 @@
           :title="`追踪「${g.family}」数据族跨阶段流转`"
           aria-label="追踪该数据族跨阶段流转"
           @click.stop="$emit('trace', g.family)"
-        >踪</button>
+        >追踪</button>
       </div>
       <div v-if="isOpen(g.family)" class="dfg-group__leaves">
         <button
@@ -68,9 +68,9 @@
           <i class="dfg-chip__dot" :style="{ background: c.hue }"></i>
           <span class="dfg-chip__name mono">{{ c.short }}</span>
           <span v-if="(role === 'entry' || role === 'exit') && c.valueType" class="dfg-chip__type">{{ c.valueType }}</span>
-          <span v-if="c.internal" class="dfg-chip__flag" title="内部字段">内</span>
-          <span v-if="c.accumulate" class="dfg-chip__flag dfg-chip__flag--accum" title="累积进学习者状态">累</span>
-          <span v-if="driftFieldIds.has(c.fieldId)" class="dfg-chip__flag dfg-chip__flag--drift" title="声明不一致：编排文件 / 契约声明与数据库登记不一致">漂</span>
+          <span v-if="c.internal" class="dfg-chip__flag" title="内部字段">内部</span>
+          <span v-if="c.accumulate" class="dfg-chip__flag dfg-chip__flag--accum" title="累积进学习者状态">累积</span>
+          <span v-if="driftFieldIds.has(c.fieldId)" class="dfg-chip__flag dfg-chip__flag--drift" title="声明不一致：编排文件 / 契约声明与数据库登记不一致">不一致</span>
         </button>
       </div>
     </div>
@@ -231,7 +231,8 @@ function groupClass(g: ReturnType<typeof groupChips>[number]) {
 .dfg-group__chev { margin-left: auto; flex-shrink: 0; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 .dfg-group__trace {
   flex: none;
-  width: 28px;
+  /* 2026-12-05 第二轮：文案从「踪」改「追踪」，28px 放不下两字，加到 40px */
+  width: 40px;
   padding: 0;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-sm);

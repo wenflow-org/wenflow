@@ -41,8 +41,11 @@ describe('字段流转总览拓扑', () => {
   })
 
   it('编排文件入口明确只读（查看 + 复制路径，不在本页编辑）', () => {
-    expect(OrchestratorSource).toContain('查看编排文件')
-    expect(OrchestratorSource).toContain('弹窗内可复制路径')
+    /* 2026-12-05 第二轮：入口从那条只剩一项的二级页签栏搬到工作台工具栏，
+       文案与 title 跟着走（StageFlowBoard）。 */
+    expect(OrchestratorSource).toContain('show-open-file')
+    expect(StageFlowBoardSource).toContain('查看编排文件')
+    expect(StageFlowBoardSource).toContain('弹窗内可复制路径')
     expect(OrchestratorSource).not.toContain('编辑文件')
   })
 

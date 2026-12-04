@@ -16,7 +16,7 @@
     </header>
 
     <div class="smc__grid">
-      <article v-for="layer in layers" :key="layer.id" class="smc__card" :class="`smc__card--${layer.id}`">
+      <article v-for="layer in layers" :key="layer.id" class="smc__card">
         <header class="smc__card-head">
           <span class="smc__card-label">
             <span class="mk-badge" :class="layer.badgeClass">{{ layer.label }}</span>
@@ -134,9 +134,9 @@ const countHint = computed(() => {
   border-radius: var(--mk-radius-md);
   background: var(--mk-surface);
 }
-.smc__card--llm { border-top: 2px solid var(--mk-blue); }
-.smc__card--code { border-top: 2px solid var(--mk-teal); }
-.smc__card--decision { border-top: 2px dashed var(--mk-violet-fill); }
+/* 三层不再各挂一条彩边（2026-12-05 第二轮走查）：蓝 / 青 / 紫三色描边与全站
+   1px 中性细线不一致，三张卡放在一起像三块不同来源的插件。现在统一中性细框，
+   层次只靠标题文字与序号表达——颜色在这页不承担信息量。 */
 .smc__card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .smc__card-label { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
 /* 问号：极轻的圆形描边，悬停才显形（Quiet UI 的惯例——不抢注意力，但一直都在）。

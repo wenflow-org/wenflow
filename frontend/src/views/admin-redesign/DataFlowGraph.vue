@@ -391,7 +391,7 @@
         @mouseenter="hoverFamily = f.name"
         @mouseleave="hoverFamily = ''"
       >
-        <i :style="{ background: f.hue }"></i>{{ f.name }}<b>{{ f.count }}</b>
+        <i class="dfg-legend__dot"></i>{{ f.name }}<b>{{ f.count }}</b>
       </button>
     </div>
     <!-- 芯片去向图例（2026-11-11 困惑测试 #57）2026-11-29 降噪：整段收进 .dfg-legend 的 title。 -->
@@ -1545,16 +1545,41 @@ function stepHue(step: FlowStep): string {
   flex: 1 1 auto;
   min-height: 0;
   width: 100%;
-  /* 阶段身份色（2026-11-11）：改走已定义的 --mk-* token，深色档由 token 自己提亮
-     （--mk-purple / --mk-teal / --mk-amber 与 --mk-graph-*-ink 在暗色块都有覆写），
-     不再在组件里写死十六进制。toneOf() 返回这些变量名，连线 / 阶段点 / 闸口边框与底色统一从这里取。 */
-  --dfg-hue-goal: var(--mk-purple);
-  --dfg-hue-path: var(--mk-teal);
-  --dfg-hue-teaching: var(--mk-graph-blue-ink);
-  --dfg-hue-profile: var(--mk-amber);
-  --dfg-hue-simulation: var(--mk-graph-accent-purple-ink);
+  /* 阶段身份色（2026-12-05 第二轮走查收口）：
+     原先五个阶段各给一支彩（紫 / 青 / 蓝 / 琥珀 / 淡紫），再加上数据族 hue、
+     亮琥珀的「触发 / 循环」胶囊、暗红整行底色——整块画布成了调色板，与全站
+     Quiet UI 的 1px 中性细线明显断层。现在统一收成中性灰：连线、阶段点、
+     闸口边框与底色全部走同一支 muted，只在悬停 / 选中时用主题蓝点亮当前链路。
+     颜色不再是「阶段身份」的编码（那个由页签与标题承担），只作为交互反馈。 */
+  --dfg-hue-goal: var(--mk-muted);
+  --dfg-hue-path: var(--mk-muted);
+  --dfg-hue-teaching: var(--mk-muted);
+  --dfg-hue-profile: var(--mk-muted);
+  --dfg-hue-simulation: var(--mk-muted);
   /* 折叠分组的静默底线：浅灰轨道色（走 --mk-line，暗色档自动提亮） */
   --dfg-edge-quiet: var(--mk-line);
+}
+/* 数据族色在连线图里一律退成中性（2026-12-05 第二轮走查）：
+   FlowChipGroups 把每族的 hue 以内联 style 写成 `--hz`，内联样式优先级最高，
+   只能在 .dfg 作用域里用 :deep() + !important 压住（子组件是 scoped 样式，
+   不穿透的话选择器根本匹配不到它内部的 .dfg-group）。分组表那边的小圆点保留族色——
+   那是表格里唯一一处彩色，尺寸小、不抢注意力；画布上几十枚彩色芯片才是问题。 */
+.dfg :deep(.dfg-group),
+.dfg :deep(.dfg-chip),
+.dfg :deep(.dfg-gate) {
+  --hz: var(--mk-muted) !important;
+}
+/* 悬停 / 聚焦仍用主题蓝点亮当前链路（唯一保色处，作为交互反馈） */
+.dfg :deep(.dfg-group.is-on .dfg-group__head),
+.dfg :deep(.dfg-chip.is-focused) {
+  --hz: var(--mk-blue) !important;
+}
+/* 族色小圆点也退成中性（2026-12-05 第二轮）：芯片边框与背景都中性了，
+   只留一颗颗彩色圆点，反而成了画布上最扎眼的元素——而它承载的信息（「这是哪一族」）
+   已经由组头文字表达。中性圆点只作为「这里开始一行」的视觉起点。 */
+.dfg :deep(.dfg-group__dot),
+.dfg :deep(.dfg-chip__dot) {
+  background: var(--mk-faint) !important;
 }
 .dfg-frame {
   border: 1px solid var(--mk-line);
@@ -1841,10 +1866,12 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
 .dfg-step__spacer { flex: 1; }
 /* 触发/循环条件不再截断（2026-11-02 评审）：原 max-width:220px + 省略号把「触发：when goal
    handoff received」（实测 235px）裁成「…rec…」，全文只在 title 里，截图与走查都读不到。
-   改整行折行：卡头本就 flex-wrap，条件独占一行时不会把 Skill id 挤到省略号。 */
+   改整行折行：卡头本就 flex-wrap，条件独占一行时不会把 Skill id 挤到省略号。
+   2026-12-05 第二轮：亮琥珀底 + 琥珀字是整块画布里最扎眼的一族，改成中性灰
+   ——它是「这一步什么时候跑」的说明，不是告警。 */
 .dfg-step__cond {
-  flex-shrink: 0; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-amber);
-  background: var(--mk-amber-bg); border-radius: 6px; padding: 1px 7px;
+  flex-shrink: 0; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted);
+  background: var(--mk-graph-badge-bg); border-radius: 6px; padding: 1px 7px;
   max-width: 100%; overflow-wrap: anywhere;
 }
 .dfg-step__role { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-faint); }
@@ -1887,7 +1914,9 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
   font: inherit; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted);
   cursor: pointer;
 }
-.dfg-legend__item i { width: 8px; height: 8px; border-radius: 50%; }
+/* 图例圆点去色（2026-12-05 第二轮）：族色在画布上统一退成中性，
+   图例若还挂着彩色圆点，读者会以为「颜色能对上芯片」——而芯片已经不带色了。 */
+.dfg-legend__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mk-faint); }
 .dfg-legend__item b { font-weight: 800; color: var(--mk-faint); font-variant-numeric: tabular-nums; }
 .dfg-legend__item:hover { background: var(--mk-blue-bg); }
 .dfg-legend__item.is-on { border-color: var(--mk-blue); background: var(--mk-blue-bg); color: var(--mk-blue-text); }
@@ -1965,7 +1994,7 @@ html[data-theme='dark'] {
      深色档统一提亮，避免细线与芯片点在深底上失去对比。
      阶段色已在 .dfg 上走 --mk-* token，深色档由 token 自身覆写，这里不再重复。 */
   .dfg-edges { filter: brightness(1.35) saturate(1.05); }
-  .dfg-legend__item i { filter: brightness(1.3); }
+  .dfg-legend__dot { opacity: 0.85; }
   .dfg-frame { background: var(--mk-graph-canvas); border-color: var(--mk-graph-line); }
   .dfg-toolbar { background: var(--mk-graph-toolbar-b); border-bottom-color: var(--mk-graph-line); }
   .dfg-search__input { background: var(--mk-graph-field); border-color: var(--mk-line); color: var(--mk-ink); }

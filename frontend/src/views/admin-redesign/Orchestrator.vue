@@ -278,39 +278,13 @@
          三张结构化卡片平铺，一处讲完，抽屉里不再复读。 -->
     <StageMechanismCards :stage="current || null" :gate-overview="gateOverview" />
 
-    <!-- 二级页签（阶段内）：2026-12-05 收尾撤掉「字段路由」——它与「字段流转」看的是
-         同一批字段的两张表，只是风格不同（一个英文键名居首 + 彩标，一个中文居首）。
-         读者被迫记住「搜索在另一个页签里」。现在只留一张表 + 它自带的搜索/角色筛选，
-         外加可切换的连线图。
-         右端「查看编排文件」是编排声明的唯一源入口：只读查看 + 复制路径，
-         修改仍走仓库 / AI 工作流。 -->
-    <div class="orch-subtabs-row">
-      <div class="tabs orch-subtabs" role="tablist" aria-label="阶段视图" @keydown="onSubTabKeydown">
-        <button
-          v-for="sp in SUB_PANES"
-          :key="sp.id"
-          :id="`orch-tab-${sp.id}`"
-          type="button" role="tab" class="tab"
-          :aria-selected="pane === sp.id"
-          :aria-controls="`orch-pane-${sp.id}`"
-          :tabindex="pane === sp.id ? 0 : -1"
-          @click="pane = sp.id"
-        >{{ sp.label }}</button>
-      </div>
-      <button
-        v-if="current"
-        type="button"
-        class="mk-btn mk-btn--sm orch-subtabs__action"
-        title="只读查看本阶段编排文件。弹窗内可复制路径。修改请走仓库 / AI 工作流"
-        @click="openOrchestrationFile"
-      >查看编排文件</button>
-    </div>
-    <!-- 流转工作台（2026-12-05 用户走查 Request D）：默认分组表，连线图作为可切换视图。
-         表格是给第一次打开这页的人看的——他们在查「某个字段谁产出、交给谁」，
-         需要可读的清单；连线图给要看整体串联形状的人。 -->
+    <!-- 流转工作台（2026-12-05 用户走查 Request D + 第二轮收尾）：
+         原先三层机制卡下方还挂着一整条只剩「字段流转」一项的二级页签栏，
+         再往下才是「分组表 | 连线图」切换——三层导航叠着，白吃两层垂直高度。
+         现撤掉那条孤立页签栏：「分组表 | 连线图」与「查看编排文件」并进工作台
+         自己的一条工具栏（见 StageFlowBoard）。 -->
     <div
       v-if="current && visitedPanes.has('journey')"
-      v-show="pane === 'journey'"
       id="orch-pane-journey"
       role="tabpanel"
       aria-label="字段流转"
@@ -323,9 +297,11 @@
         :prompt-role-meta="promptRoleMeta"
         :focus-family="pendingFocusFamily"
         :reload-tick="flowKey"
+        show-open-file
         @changed="onRoutingChanged"
         @stage="onStageChange"
         @open-field="(c) => inspectField(c.fieldId)"
+        @open-file="openOrchestrationFile"
       />
     </div>
     </div><!-- /orch-stage-view -->
@@ -420,12 +396,11 @@ import { toast } from '@/utils/toast'
      进了路由后页签行两枚都不是选中态，使用者会以为卡住。 */
 type OrchSubPane = 'journey'
 type OrchPane = 'overview' | OrchSubPane
+/** 阶段内子视图只剩「字段流转」一枚：2026-12-05 两轮收尾把「字段路由」页签并进来了
+ *  （同一批字段的两张表），随后又撤掉了那条只剩一项的二级页签栏——它白占一层高，
+ *  「分组表 | 连线图」与「查看编排文件」都并进工作台自己的工具栏。
+ *  保留数组只给空态面板的 aria-label 用（orch-pane-${pane} 要有可读名）。 */
 const SUB_PANES: Array<{ id: OrchSubPane; label: string }> = [
-  /* 2026-12-05 收尾：只剩「字段流转」一枚。
-     原「字段路由」页签撤除——它和「字段流转」看的是同一批字段的两张表（一个英文键名居首
-     配彩标、一个中文居首），读者被迫记住「搜索在另一个页签里」。它自带的搜索与角色筛选
-     已并入 StageFlowBoard 的工具栏。保留数组形态：一级/二级页签的 roving tabindex
-     与键盘循环依赖它，单枚也走同一套（方向键原地循环，行为一致）。 */
   { id: 'journey', label: '字段流转' },
 ]
 const pane = ref<OrchPane>('overview')
@@ -436,7 +411,7 @@ const paneLabel = computed(() => {
 })
 /* 页签键盘契约（审核 #97）：roving tabindex（仅选中项可 Tab 进入）+ 左右方向键循环切换并移动焦点，
    兑现 role=tablist/role=tab 的 ARIA tabs 语义。实现已抽到 @/utils/rovingTablist，
-   一级（总览+阶段）、二级（阶段内子视图）与其它页面的页签行共用同一份。 */
+   一级（总览+阶段）与其它页面的页签行共用同一份。阶段内子视图已无页签行（只剩工作台工具栏）。 */
 function onTopTabKeydown(e: KeyboardEvent) {
   onTabRowKeydown(e, (i) => {
     if (i === 0) goOverview()
@@ -444,12 +419,6 @@ function onTopTabKeydown(e: KeyboardEvent) {
       const s = stages.value[i - 1]
       if (s) selectStageTab(s.id)
     }
-  })
-}
-function onSubTabKeydown(e: KeyboardEvent) {
-  onTabRowKeydown(e, (i) => {
-    const sp = SUB_PANES[i]
-    if (sp) pane.value = sp.id
   })
 }
 function goOverview() {
@@ -1291,10 +1260,9 @@ function stageTabTitle(s: Stage): string {
 .orch-agent__layers { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
 /* 二级页签（阶段内：字段旅程 / 字段路由）：与一级同语言、弱一档（字号更小 + 不占满行宽）。
    右端挂「编排文件」入口（字段路由的唯一声明源）。 */
-.orch-subtabs-row { display: flex; align-items: center; gap: 12px; margin-bottom: 2px; }
-.orch-subtabs { flex: 1 1 auto; min-width: 0; }
-.orch-subtabs .tab { font-weight: 600; }
-.orch-subtabs__action { flex: none; }
+/* 阶段内子视图的二级页签栏已撤除（2026-12-05 第二轮走查）：那条栏只剩「字段流转」一项，
+   与下方的「分组表 | 连线图」叠成三层导航。「分组表 | 连线图」与「查看编排文件」现在
+   并在 StageFlowBoard 自己的一条工具栏里，.orch-subtabs* 那组样式随之删除。 */
 /* 页签计数等宽：切阶段时页签宽度不跳（本页唯一会变的读数就是它） */
 .orch-top-tabs .tab__count { font-variant-numeric: tabular-nums; }
 /* 阶段视图容器：一级页签的 aria-controls 指向它，内部再分二级页签 + 内容。

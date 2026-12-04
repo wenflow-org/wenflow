@@ -19,36 +19,77 @@
         <div class="sdp-pw__body">
         <MkLoading v-if="!coreLoaded && !coreMissing" inline text="契约加载中…" />
         <template v-else>
-          <p class="sdp-pw__legend">
-            来源前缀：skill: 上游 Skill · sandbox: 编排注入 · user: 用户 / 平台。字段说明为 core YAML 原文，面向生成引擎。
-          </p>
-          <div class="sdp-contracts">
-            <div class="sdp-contract">
-              <div class="sdp-contract__head">
-                <span class="sdp-contract__title">输入契约</span>
-                <span class="sdp-contract__count">{{ readInputs.length }}</span>
-              </div>
-              <div v-for="(f, i) in readInputs" :key="`in-${f.ref}-${i}`" class="sdp-crow">
-                <span class="mono sdp-crow__name" :title="f.name || f.ref">{{ f.name || '—' }}</span>
-                <span class="mk-badge mk-badge--muted" :title="`来源声明：${f.ref || '—'}`">{{ refSourceLabel(f.ref) }}</span>
-                <span class="sdp-crow__desc" :title="cleanDesc(f.desc || f.note || '')">{{ cleanDesc(f.desc || f.note || f.ref || '—') }}</span>
-                <span class="mono sdp-crow__type" :title="f.type || '—'">{{ f.type || '—' }}</span>
-              </div>
-              <p v-if="!readInputs.length" class="mk-empty--line">core YAML 未声明输入（inputs）。</p>
+          <!-- 2026-12-05 第二轮走查：原来是左右并排的两栏「自造说明书」——
+               左栏列序 名称|来源|说明|类型、右栏 名称|类型|说明，两栏列序不同，
+               中间也没有分隔，扫一眼会把左栏末尾的 `object` 与右栏首列的 `message`
+               读成 `object message`；左 11 行对右 4 行，右下半截大片留白。
+               现改为上下两张全宽标准表，列序统一「字段名 | 类型 | 来源 | 说明」，
+               表头齐全。来源单一时收进区块副标题，不再 11 行复读「编排注入」。 -->
+          <section class="sdp-io">
+            <header class="sdp-io__head">
+              <h4 class="sdp-io__title">输入契约</h4>
+              <span class="sdp-io__count">{{ readInputs.length }}</span>
+              <span v-if="inputsUniformSource" class="sdp-io__sub">全部来自{{ inputsUniformSource }}</span>
+            </header>
+            <div v-if="readInputs.length" class="sdp-tbl__scroll">
+              <table class="sdp-tbl">
+                <colgroup>
+                  <col class="sdp-tbl__c-name" />
+                  <col class="sdp-tbl__c-type" />
+                  <col v-if="!inputsUniformSource" class="sdp-tbl__c-src" />
+                  <col class="sdp-tbl__c-desc" />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th scope="col">字段名</th>
+                    <th scope="col">类型</th>
+                    <th v-if="!inputsUniformSource" scope="col">来源</th>
+                    <th scope="col">说明</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(f, i) in readInputs" :key="`in-${f.ref}-${i}`">
+                    <td class="mono sdp-tbl__name" :title="f.name || f.ref">{{ f.name || '—' }}</td>
+                    <td class="mono sdp-tbl__type">{{ f.type || '—' }}</td>
+                    <td v-if="!inputsUniformSource" class="sdp-tbl__src" :title="`来源声明：${f.ref || '—'}`">{{ refSourceLabel(f.ref) }}</td>
+                    <td class="sdp-tbl__desc" :title="cleanDesc(f.desc || f.note || '')">{{ cleanDesc(f.desc || f.note || '—') }}</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
-            <div class="sdp-contract">
-              <div class="sdp-contract__head">
-                <span class="sdp-contract__title">输出契约</span>
-                <span class="sdp-contract__count">{{ readOutputs.length }}</span>
-              </div>
-              <div v-for="(f, i) in readOutputs" :key="`out-${f.name}-${i}`" class="sdp-crow">
-                <span class="mono sdp-crow__name" :title="f.name || ''">{{ f.name || '—' }}</span>
-                <span class="mono sdp-crow__type" :title="f.type || '—'">{{ f.type || '—' }}</span>
-                <span class="sdp-crow__desc" :title="cleanDesc(f.desc || '')">{{ cleanDesc(f.desc || '—') }}</span>
-              </div>
-              <p v-if="!readOutputs.length" class="mk-empty--line">core YAML 未声明输出字段（fields）。</p>
+            <p v-else class="mk-empty--line">core YAML 未声明输入（inputs）。</p>
+          </section>
+
+          <section class="sdp-io">
+            <header class="sdp-io__head">
+              <h4 class="sdp-io__title">输出契约</h4>
+              <span class="sdp-io__count">{{ readOutputs.length }}</span>
+            </header>
+            <div v-if="readOutputs.length" class="sdp-tbl__scroll">
+              <table class="sdp-tbl sdp-tbl--no-src">
+                <colgroup>
+                  <col class="sdp-tbl__c-name" />
+                  <col class="sdp-tbl__c-type" />
+                  <col class="sdp-tbl__c-desc" />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th scope="col">字段名</th>
+                    <th scope="col">类型</th>
+                    <th scope="col">说明</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(f, i) in readOutputs" :key="`out-${f.name}-${i}`">
+                    <td class="mono sdp-tbl__name" :title="f.name || ''">{{ f.name || '—' }}</td>
+                    <td class="mono sdp-tbl__type">{{ f.type || '—' }}</td>
+                    <td class="sdp-tbl__desc" :title="cleanDesc(f.desc || '')">{{ cleanDesc(f.desc || '—') }}</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
-          </div>
+            <p v-else class="mk-empty--line">core YAML 未声明输出字段（fields）。</p>
+          </section>
 
           <!-- 流程：core 状态机 / 运行时阶段 / 终止条件。本来也是契约的一部分，
                原先单独一张卡在无声明时占整行版面。 -->
@@ -222,6 +263,15 @@ function refSourceLabel(ref?: string): string {
   return '声明'
 }
 
+/** 全部输入同源时返回该来源名（收进副标题、删掉来源列）。
+ *  2026-12-05 走查：原先 11 行每行都复读一次「编排注入」，那是不占信息量的噪声。 */
+const inputsUniformSource = computed(() => {
+  const list = readInputs.value
+  if (list.length < 2) return ''
+  const labels = new Set(list.map((f) => refSourceLabel(f.ref)))
+  return labels.size === 1 ? [...labels][0] : ''
+})
+
 /** 原型 steps / ranklist 的字段名（当前 core schema 无这些字段 → 一律空态，防御式读取） */
 function toStringList(raw: unknown): string[] {
   if (Array.isArray(raw)) {
@@ -337,7 +387,6 @@ watch(
   gap: 14px;
   align-items: start;
 }
-.sdp-pw__legend { margin: 0 0 10px; font-size: var(--mk-fs-micro); line-height: 1.55; color: var(--mk-muted); }
 .sdp-pw__region {
   margin: 0 0 8px;
   font-size: var(--mk-fs-micro);
@@ -355,50 +404,69 @@ watch(
 }
 .sdp-pw__body {
   display: grid;
-  gap: 2px;
+  gap: 14px;
   align-content: start;
   padding: 12px 16px;
 }
-/* 输入 / 输出契约并排（宽屏两列，窄屏一列）：日常巡检一块屏看完字段边界 */
-.sdp-contracts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 20px;
-  align-items: start;
-}
-.sdp-contract { min-width: 0; }
-.sdp-contract__head {
+/* 输入 / 输出契约：上下两张全宽标准表（2026-12-05 第二轮走查）。
+   原先是左右并排的两栏自造布局，列序左右不一致、中间无分隔、右下半截留白。
+   现行列序统一「字段名 | 类型 | 来源 | 说明」。 */
+.sdp-io { display: grid; gap: 6px; min-width: 0; }
+.sdp-io__head {
   display: flex;
   align-items: baseline;
   gap: 8px;
   padding-bottom: 6px;
   border-bottom: 1px solid var(--mk-line);
 }
-.sdp-contract__title { font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-ink); }
-.sdp-contract__count { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-/* 契约行：字段名 · 来源小签 · 说明 · 类型 */
-.sdp-crow {
-  display: grid;
-  grid-template-columns: minmax(120px, 1.1fr) auto minmax(0, 2fr) auto;
-  gap: 6px 10px;
-  align-items: baseline;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--mk-line);
-}
-.sdp-crow__name { font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* 说明行：core YAML 的 desc 可以很长（goal-conversation 的 reply 一段就有 200 字），
-   全量铺开会把整张卡撑成一屏。两行截断 + 悬停看全文——扫读看边界，逐字核对再悬停。 */
-.sdp-crow__desc {
+.sdp-io__title { margin: 0; font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-ink); }
+.sdp-io__count { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-variant-numeric: tabular-nums; }
+/* 来源单一时收进副标题，不再逐行复读 */
+.sdp-io__sub { margin-left: auto; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+
+.sdp-tbl__scroll { overflow-x: auto; min-width: 0; }
+.sdp-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
   font-size: var(--mk-fs-micro);
+}
+/* 列宽合计严格 100%：table-layout: fixed 下多一分就会把最后一列压成 0 宽 */
+.sdp-tbl__c-name { width: 26%; }
+.sdp-tbl__c-type { width: 12%; }
+.sdp-tbl__c-src { width: 12%; }
+.sdp-tbl__c-desc { width: 50%; }
+.sdp-tbl--no-src .sdp-tbl__c-desc { width: 62%; }
+
+.sdp-tbl thead th {
+  padding: 5px 8px;
+  text-align: left;
+  font-weight: 600;
   color: var(--mk-muted);
-  line-height: 1.55;
+  background: color-mix(in srgb, var(--mk-line) 26%, var(--mk-surface));
+  border-bottom: 1px solid var(--mk-line);
+  white-space: nowrap;
+}
+.sdp-tbl tbody td {
+  padding: 6px 8px;
+  vertical-align: top;
+  border-bottom: 1px solid color-mix(in srgb, var(--mk-line) 60%, transparent);
   overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.sdp-tbl tbody tr:last-child td { border-bottom: none; }
+.sdp-tbl__name { font-weight: 600; color: var(--mk-ink); }
+.sdp-tbl__type { color: var(--mk-faint); white-space: nowrap; }
+.sdp-tbl__src { color: var(--mk-muted); white-space: nowrap; }
+/* 说明列：core YAML 的 desc 可以很长（goal-conversation 的 reply 一段就有 200 字），
+   两行截断 + 悬停看全文——扫读看边界，逐字核对再悬停。 */
+.sdp-tbl__desc {
+  color: var(--mk-muted);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.sdp-crow__type { font-size: var(--mk-fs-micro); color: var(--mk-faint); text-align: right; }
 /* 流程：契约卡内的一段，不再单独成卡 */
 .sdp-flow {
   display: grid;
@@ -469,12 +537,7 @@ watch(
   line-height: 1.6;
   white-space: pre;
 }
-@media (max-width: 900px) {
-  .sdp-contracts { grid-template-columns: minmax(0, 1fr); }
-}
 @media (max-width: 760px) {
-  .sdp-crow { grid-template-columns: minmax(0, 1fr); }
-  .sdp-crow__type { text-align: left; }
   .sdp-flow { grid-template-columns: minmax(0, 1fr); }
   .sdp-flowrow { grid-template-columns: minmax(0, 1fr); }
 }

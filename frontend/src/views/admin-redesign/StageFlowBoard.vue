@@ -31,6 +31,15 @@
         >{{ v.label }}</button>
       </div>
       <span class="sfb__count" :title="countHint">{{ chipCount }} 条字段路由 · {{ familyCount }} 个数据族</span>
+      <!-- 查看编排文件（2026-12-05 第二轮走查）：原挂在一条只剩一项的二级页签栏右端，
+           那条页签栏撤掉后并到这条工具栏，与视图切换同排。 -->
+      <button
+        v-if="showOpenFile"
+        type="button"
+        class="mk-btn mk-btn--sm sfb__openfile"
+        title="只读查看本阶段编排文件。弹窗内可复制路径。修改请走仓库 / AI 工作流"
+        @click="emit('open-file')"
+      >查看编排文件</button>
     </div>
 
     <!-- 工具栏（2026-12-05 收尾第 2 轮）：原「字段路由」页签撤除，它自带的搜索与角色筛选
@@ -110,6 +119,8 @@ const props = defineProps<{
   promptRoleMeta: RoleMeta[]
   focusFamily: string
   reloadTick: number
+  /** 是否在工作台工具栏给「查看编排文件」入口（Orchestrator 传 true） */
+  showOpenFile?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -117,6 +128,8 @@ const emit = defineEmits<{
   stage: [string]
   /** 表格行点开字段详情：由 Orchestrator 转给页级检视抽屉 */
   'open-field': [chip: FlowChip]
+  /** 打开本阶段编排文件只读弹窗（宿主在 Orchestrator） */
+  'open-file': []
 }>()
 
 /* 视图偏好落 localStorage：读者选过连线图，下次进这页还是连线图。

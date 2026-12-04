@@ -501,10 +501,11 @@ describe('SkillDetail 设计能力平铺：只读区块就地渲染', () => {
     // 底部「状态机与终止条件」投影卡已整体删除：同一页头尾各画一遍的第三处残留清零
     expect(wrapper.find('.sdp-proj').exists()).toBe(false);
     expect(wrapper.text()).not.toContain('状态机与终止条件');
-    // 2026-12-05：输入/输出契约合进同一张「契约」卡（此前输出只能切 YAML 源码才看得到）
+    // 2026-12-05：输入/输出契约合进同一张「契约」卡（此前输出只能切 YAML 源码才看得到）；
+    // 第二轮把左右并排双栏改成上下两张全宽标准表（.sdp-io 区块 + .sdp-tbl 表格）
     expect(wrapper.findAll('h3').filter((h) => h.text() === '契约').length).toBe(1);
-    expect(wrapper.findAll('.sdp-contract')).toHaveLength(2);
-    expect(wrapper.findAll('.sdp-contract__title').map((t) => t.text())).toEqual(['输入契约', '输出契约']);
+    expect(wrapper.findAll('.sdp-io')).toHaveLength(2);
+    expect(wrapper.findAll('.sdp-io__title').map((t) => t.text())).toEqual(['输入契约', '输出契约']);
     wrapper.unmount();
   });
 
