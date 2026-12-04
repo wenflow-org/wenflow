@@ -58,7 +58,7 @@ describe('总览小卡 0 行空态与列名', () => {
     expect(src).toContain('>失败次数</span>');
     expect(src).toContain('>失败率</span>');
     expect(src).toContain('.rankrow__calls { width: 68px;');
-    expect(src).toMatch(/\.rankrow__failed \{\r?\n  width: 56px;/);
+    expect(src).toMatch(/\.rankrow__failed \{\r?\n {2}width: 56px;/);
     expect(src).toContain('.rankrow__col-failed { width: 56px;');
     expect(src).toContain('.rankrow__col-rate { width: 56px;');
     expect(src).not.toContain('rankrow__failed-cell');
