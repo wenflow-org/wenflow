@@ -85,6 +85,7 @@
             <button
               v-for="n in suggestedNodes" :key="n.id"
               type="button" class="mk-ge__suggest-chip"
+              :title="n.label"
               @click="focusNode(n.id)"
               @mouseenter="hoverNode(n.id)"
               @mouseleave="hoverNode(null)"
@@ -1082,7 +1083,10 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
 }
 .mk-ge__suggest-chip {
   flex: none;
-  max-width: 220px;
+  /* 2026-12-05 走查：原先 220px + nowrap + ellipsis，长概念名全被截成「…」，
+     用户看不出建议的是哪个概念。改为允许折行 2 行（完整名字进 title），
+     芯片高度靠 padding 撑，触控地板仍由下方 media 块保证。 */
+  max-width: 320px;
   padding: 3px 9px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-pill);
@@ -1091,9 +1095,11 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   font: inherit;
   font-size: var(--mk-fs-micro);
   line-height: 1.5;
-  white-space: nowrap;
+  text-align: left;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
   cursor: pointer;
   transition: border-color var(--mk-dur-fast, 120ms) ease, background var(--mk-dur-fast, 120ms) ease;
 }

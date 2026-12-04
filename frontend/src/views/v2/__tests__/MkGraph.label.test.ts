@@ -43,14 +43,20 @@ describe('知识图谱：节点标签可辨认性', () => {
     }
   });
 
-  it('每行字数与字号配套（窄屏收窄、分层布局放宽到 12 字消除孤字换行）', () => {
-    const perLine = /const perLine = narrow \? (\d+) : \(layered \? (\d+) : (\d+)\)/.exec(source);
-    expect(perLine, '读不到 perLine 的三元表达式').toBeTruthy();
-    expect(Number(perLine![1]), '窄屏每行字数没收窄，12px 字会互相压').toBeLessThanOrEqual(6);
-    const layeredWide = Number(perLine![2]);
+  it('每行字数与字号配套（窄屏收窄；小图一行读完；分层/力导向维持原档）', () => {
+    /* 2026-12-05：小图（≤8 节点）单独一档 14 字——放大到 2.4 档后横向空间足够，
+       「事实信息与情绪信号」这类 9 字名不再被拆成「事实信息与情/绪信号」。 */
+    expect(source, '小图行宽档丢了').toContain('nodes.length <= 8 ? 14');
+    const narrowMatch = /const perLine = narrow \? (\d+) :/.exec(source);
+    expect(narrowMatch, '读不到 perLine 的窄屏档').toBeTruthy();
+    expect(Number(narrowMatch![1]), '窄屏每行字数没收窄，12px 字会互相压').toBeLessThanOrEqual(6);
+    /* 分层 / 力导向两档仍嵌在小图档内侧：(nodes.length <= 8 ? 14 : (layered ? 12 : 10)) */
+    const layeredMatch = /layered \? (\d+) : (\d+)\)/.exec(source);
+    expect(layeredMatch, '读不到分层/力导向档').toBeTruthy();
+    const layeredWide = Number(layeredMatch![1]);
     expect(layeredWide, '分层布局仍被切在 10 字，12 字概念名会掉孤字').toBeGreaterThanOrEqual(10);
     expect(layeredWide, '单行过长会顶到下一列节点').toBeLessThanOrEqual(12);
-    expect(Number(perLine![3]), '力导向单行过长会压邻居').toBeLessThanOrEqual(10);
+    expect(Number(layeredMatch![2]), '力导向单行过长会压邻居').toBeLessThanOrEqual(10);
   });
 
   it('窄画布标签行数放宽到四行、桌面仍两行（2026-12-03 多分辨率走查 P2-9）', () => {

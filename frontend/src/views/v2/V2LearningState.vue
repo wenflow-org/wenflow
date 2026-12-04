@@ -514,11 +514,14 @@
                 <p>开始学习后，这里会按掌握程度分档。</p>
               </div>
               <!-- 三色分段条（2026-11-05 屏效比）：原三行各画一根进度条占 ~90px，
-                   合成一根按占比分段的横条 + 一行数字图例——一眼看出分布，不再逐行读 -->
+                   合成一根按占比分段的横条 + 一行数字图例——一眼看出分布，不再逐行读。
+                   2026-12-05 走查修复：只有「已掌握 / 进行中」才是进度，渲染前景段；
+                   「待学习」只由空轨道表达——此前它按 100% 宽度画出 --muted 实心段，
+                   0/4 时整根条被填满，读起来像「全部学完了」。 -->
               <template v-else>
                 <div class="mbar" role="img" :aria-label="masteryBarLabel">
                   <i
-                    v-for="row in masteryBuckets.rows"
+                    v-for="row in masteryBarSegments"
                     :key="row.key"
                     class="mbar__seg"
                     :class="`mbar__seg--${row.key}`"
@@ -1287,6 +1290,11 @@ const masteryBuckets = computed(() => {
 });
 
 const kpiMastered = computed<number | null>(() => (masteryOk.value ? masteryBuckets.value.mastered : null));
+/** 分段条只画「进度」两档（2026-12-05）：待学习是剩余量，由空轨道承担；
+    给它一段实色会让 0/4 看起来像满条。 */
+const masteryBarSegments = computed(() =>
+  masteryBuckets.value.rows.filter((row) => row.key !== 'pending')
+);
 /** 分段条读屏文案（条本身是纯视觉，role=img 需要等价文本） */
 const masteryBarLabel = computed(() =>
   masteryBuckets.value.rows.map((r) => `${r.name} ${r.count}`).join('，')
@@ -2212,9 +2220,10 @@ function loadGuidance() {
 /* 进度条原语（原型 wf-bar 267-268）：6px 轨（--bar-track）+ 蓝→青渐变填充 */
 .wf-bar { height: 6px; border-radius: 999px; background: var(--bar-track, color-mix(in srgb, var(--line) 60%, transparent)); overflow: hidden; }
 .wf-bar > i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow, 0.4s) var(--mk-ease-out, ease); }
-/* 逐行进度条样式（.rlist__row 系列）现由复习清单独用；掌握分布已改三色分段条（.mbar），
-   其「待学习」灰段见 .mbar__seg--pending（同一条口径：待学习不是进度，用中性灰表达剩余量，
-   不与已掌握/进行中的高亮蓝抢权重；2026-11-05 UX 审计 state/iphone/2 的换色理由随迁） */
+/* 逐行进度条样式（.rlist__row 系列）现由复习清单独用；掌握分布已改三色分段条（.mbar）。
+   2026-12-05 走查修复：待学习不再渲染前景段，剩余量由 .mbar 的空轨道承担——
+   此前 .mbar__seg--pending 用 --muted 实色铺满 100%，0/4 时整条读成「全部学完」。
+   类名保留（图例圆点 .mbar__dot--pending 仍用它），但不再参与分段条绘制。 */
 
 /* ---------- 原侧栏（原型该屏单列流，无 300px 侧栏）：并入主列后不再吸顶——
    单列里 sticky 只会在滚动时把两张说明卡悬在内容上，压住下方的复习/掌握卡 ---------- */
@@ -2503,7 +2512,8 @@ function loadGuidance() {
 .mbar__seg { display: block; height: 100%; transition: width var(--wf-duration-slow, 0.4s) var(--mk-ease-out, ease); }
 .mbar__seg--mastered { background: var(--wf-color-success); }
 .mbar__seg--learning { background: var(--blue); }
-.mbar__seg--pending { background: var(--muted); }
+/* 待学习不再画前景段（2026-12-05 走查）：0/4 时曾把整条轨道填成实心灰，
+   读起来像 100%。剩余量交给 .mbar 的空轨道表达；图例圆点仍用这个类。 */
 .mbar__legend {
   list-style: none; margin: 10px 0 0; padding: 0;
   display: flex; flex-wrap: wrap; gap: 6px 16px;

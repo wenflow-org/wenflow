@@ -428,7 +428,7 @@ function graphInsets() {
   return { top: narrow ? 44 : 40, bottom: narrow ? 46 : 48, left: narrow ? 44 : 48, right: narrow ? 56 : 96 }
 }
 
-function fitGraphView(padding = 48) {
+function fitGraphView(padding = 48, maxZoom = 1.5) {
   if (!chart) return
   try {
     /* ECharts 的 graph 用 View 坐标系（coordinateSystem.rect 即画布内的取景盒），
@@ -463,9 +463,11 @@ function fitGraphView(padding = 48) {
     const viewW = rect?.width || chartLike.getWidth?.() || 0
     const viewH = rect?.height || chartLike.getHeight?.() || 0
     /* 有取景盒就按「盒内四周留 padding」算缩放；读不到时退化为 1（力导向本身在盒内收敛，
-       只居中、不缩放，也远好于缩在角落） */
+       只居中、不缩放，也远好于缩在角落）。
+       2026-12-05 走查：小图（≤8 节点）只有 4 个点时，1.5 上限仍把它压成画布正中一小团、
+       标签 12px 在暗色下读不动；小图放宽上限到 2.4，节点与标签一起放大。 */
     const zoom = viewW && viewH
-      ? Math.max(0.3, Math.min(1.5, Math.min((viewW - padding * 2) / boxW, (viewH - padding * 2) / boxH)))
+      ? Math.max(0.3, Math.min(maxZoom, Math.min((viewW - padding * 2) / boxW, (viewH - padding * 2) / boxH)))
       : 1
     chart.setOption({
       series: [
@@ -682,7 +684,10 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
      remains …」，区分词正好在省略号后面。只往上长、不加宽：横向占位不变，相邻层的标签不会
      因变宽而互相压住被 hideOverlap 吞掉；同层节点纵向间距 150px，四行标签（64px）压不到
      下一个点。窄屏画布高度同步加一档（V2KnowledgeMap ≤720 档），给底部留出四行 + 控件。 */
-  const perLine = narrow ? 6 : (layered ? 12 : 10)
+  /* 2026-12-05 走查：小图（≤8 节点）在宽画布上放宽行宽——4~6 个概念时标签本来就少，
+     10~12 字会把「事实信息与情绪信号」这种 9 字名拆成两行；小图放大到 2.4 档后
+     横向空间足够，一行读完更清楚。窄画布仍按 6 字（画布本身只有 300 多像素）。 */
+  const perLine = narrow ? 6 : (nodes.length <= 8 ? 14 : (layered ? 12 : 10))
   const labelLines = narrow ? 4 : 2
   // 命中判据与画出来的点同源：data.map 里顺手抄下的 symbolSize/2（见 symbolPixels）
   lastSymbolHalf = symbolHalves
@@ -947,8 +952,10 @@ function render() {
   if (dataChanged) {
     userRoamed = false
     /* 分层布局的坐标已经按画布算好并扣过留白，再 fit 会把右侧标签区一起缩进去；
-       力导向才需要按包围盒重新取景。 */
-    if (!lastLayeredLayout) fitGraphView()
+       力导向才需要按包围盒重新取景。
+       2026-12-05：小图（≤8 节点）放宽取景上限——4 个点被 1.5 档压在正中一小团，
+       暗色下 12px 标签读不动。 */
+    if (!lastLayeredLayout) fitGraphView(48, lastGraphNodeCount > 0 && lastGraphNodeCount <= 8 ? 2.4 : 1.5)
   }
 }
 

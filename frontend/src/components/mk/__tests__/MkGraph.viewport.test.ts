@@ -90,7 +90,7 @@ describe('布局方式：力导向等比取景，不许铺满（铺满会横向�
   });
 
   it('取景按包围盒等比缩放（宽高取小，四周留 padding）', () => {
-    const fit = bodyOf('function fitGraphView(padding = 48) {');
+    const fit = bodyOf('function fitGraphView(padding = 48, maxZoom = 1.5) {');
     expect(fit).toContain('Math.min((viewW - padding * 2) / boxW, (viewH - padding * 2) / boxH)');
   });
 
@@ -103,6 +103,6 @@ describe('布局方式：力导向等比取景，不许铺满（铺满会横向�
   it('画布尺寸变化：分层布局按新尺寸重算，力导向才重新取景', () => {
     expect(source).toContain('userRoamed');
     expect(source, '分层布局尺寸变化后没重算坐标').toMatch(/else if \(lastLayeredLayout\) \{[\s\S]*?render\(\)/);
-    expect(source, '力导向用户没动过视角时没重新取景').toMatch(/else if \(!userRoamed\) \{[\s\S]*?fitGraphView\(\)/);
+    expect(source, '力导向用户没动过视角时没重新取景').toMatch(/else if \(!userRoamed\) \{[\s\S]*?fitGraphView\(/);
   });
 });
