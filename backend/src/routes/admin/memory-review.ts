@@ -18,6 +18,7 @@ import express from 'express';
 import { checkIsAdmin } from '../../services/admin-access.service';
 import {
   listVirtualLearnerIds,
+  listExcludedUserIds,
   groupTraceCountsByUser,
   groupDueCountsByUser,
   groupUnattachedCountsByUser,
@@ -33,7 +34,7 @@ import {
   type FragmentationMetrics,
 } from '../../services/admin/memory-review.repo';
 import { authMiddleware } from '../../middleware/auth.middleware';
-import { isTestAccountUser, findQaAccountIds, parseExcludeTest } from '../../utils/test-account';
+import { isTestAccountUser, parseExcludeTest } from '../../utils/test-account';
 import { logger } from '../../utils/logger';
 import { normalizeConceptKey } from '../../services/memory/memory-trace.service';
 import { reviewPlanService } from '../../services/memory/review-plan.service';
@@ -180,11 +181,10 @@ router.get('/', async (req, res) => {
       baseWhere = {};
     } else {
       /* 默认 = 真实账号（2026-12-05 起排除测试/审计账号）。
-         本页按 userId 聚合（不经过 users 关系），排除清单要自己拼：虚拟学习者 + 测试账号。
+         本页按 userId 聚合（不经过 users 关系），排除清单自己拼：虚拟学习者 ∪ 测试账号，
+         一次全表扫描取回后本地分流（见 repo.listExcludedUserIds 的说明）。
          excludeTest=false 时退回「仅排除虚拟学习者」。 */
-      const virtualIds = (await listVirtualLearnerIds()).map((row) => row.id);
-      const testIds = parseExcludeTest(req.query.excludeTest) ? await findQaAccountIds() : [];
-      excludedUserIds = [...new Set([...virtualIds, ...testIds])];
+      excludedUserIds = await listExcludedUserIds(parseExcludeTest(req.query.excludeTest));
       baseWhere = excludedUserIds.length > 0 ? { userId: { notIn: excludedUserIds } } : {};
     }
     const [traceCounts, dueCounts, audits, mergeRecords, unattachedCounts] = await Promise.all([

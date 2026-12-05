@@ -5,6 +5,7 @@ import {
   MERGE_RECORD_EVIDENCE_TYPE,
   conceptFormKey,
 } from '../learner/ConceptConsolidatorService';
+import { isTestAccountUser } from '../../utils/test-account';
 
 /**
  * 记忆与复习观测仓储（routes/admin/memory-review.ts 的取数层）。
@@ -19,6 +20,24 @@ export function listVirtualLearnerIds() {
     where: { isVirtualLearner: true },
     select: { id: true },
   });
+}
+
+/**
+ * 总览排除清单（2026-12-05）：虚拟学习者 ∪ 测试/审计账号。
+ *
+ * 为什么不直接调 listVirtualLearnerIds + findQaAccountIds 两次查询：
+ * 本页按 userId 聚合、不经过 users 关系，排除清单只能自己拼；两次全表扫描在这个
+ * 管理端列表上是纯浪费（同一张表、同一份行集，只有过滤条件不同）。
+ * 一次取回 id/email/name/isVirtualLearner 后本地分流，判据仍走 isTestAccountUser 单点。
+ *
+ * excludeTest=false 时退回仅排除虚拟学习者（页面上「含测试」那一档）。
+ */
+export async function listExcludedUserIds(excludeTest = true): Promise<string[]> {
+  if (!excludeTest) return (await listVirtualLearnerIds()).map((row) => row.id);
+  const rows = await prisma.users.findMany({
+    select: { id: true, email: true, name: true, isVirtualLearner: true },
+  });
+  return rows.filter((row) => row.isVirtualLearner || isTestAccountUser(row)).map((row) => row.id);
 }
 
 export function groupTraceCountsByUser(baseWhere: Prisma.memory_tracesWhereInput) {
