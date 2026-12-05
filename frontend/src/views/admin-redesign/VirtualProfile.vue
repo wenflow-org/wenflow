@@ -318,7 +318,11 @@
               <span>主测场景</span>
               <strong>{{ topScene || topSceneEmpty }}</strong>
             </div>
-            <p class="vp-hero__story">{{ d.story || '暂无人物背景' }}</p>
+            <!-- 背景清理（2026-12-05 P0，与 CardDetailPage 同一口径）：
+                 合成卡背景是机械拼接句「「<学习目标>」诉求的虚拟学习者（<类型>型）。起点与卡点：<原文>」，
+                 前半句把学习目标又抄了一遍（页头、故事池都已给），读起来明显是代码拼的。
+                 展示层剥掉模板前缀，只留角色背景本身。 -->
+            <p class="vp-hero__story">{{ heroStoryText || '暂无人物背景' }}</p>
             <!-- 派生备注（2026-12-05 P0）：备注是「这批实例为什么建」的操作元信息，
                  不是人物背景。此前它被当成背景兜底顶到大段落，原卡背景整段消失；
                  现在单独一行轻量展示，与背景互不占位。 -->
@@ -1181,7 +1185,7 @@ import { statusText } from './statusText'
 import { subPage, openSubPage, setSubPageLabel, isLive } from './store'
 import { liveGetVirtualDetail, liveVirtuals, liveRefreshSeq, timeAgo, errMsg } from './live'
 import { formatTime } from './cockpitFormat'
-import { personaDisplayName, knowledgeLevelText } from './cardDisplay'
+import { personaDisplayName, knowledgeLevelText, stripTemplateBackground } from './cardDisplay'
 import { adminVirtualLearnersApi, adminLearnerModelsApi } from '@/api/adminApi'
 import { clearProjectionToken, setProjectionToken } from '@/utils/projection'
 import { LEARNER_METRICS, LEARNER_METRIC_BAND_HUNDRED, toneOfHundred } from '@/utils/learnerMetrics'
@@ -1350,6 +1354,10 @@ const liveDetail = ref<Detail | null>(null)
 const heroSourceLabel = computed(() =>
   d.value?.sourceCard?.id ? '由身份卡派生' : '自定义样本'
 )
+/** 人物背景正文（剥掉合成卡的模板拼接前缀，与卡详情页同一口径）。
+ *  2026-12-05 P0：同一份 background 在卡详情页已清洗，画像页此前原样直出，
+ *  同一个学习者在两页看到两种背景写法。 */
+const heroStoryText = computed(() => stripTemplateBackground(String(d.value?.story || '')))
 /** 主题感知：图表坐标轴/网格线颜色随暗色切换（与 LearnerDetail 负荷曲线同源） */
 const isDark = useIsDark()
 const stories = ref<StoryItem[]>([])

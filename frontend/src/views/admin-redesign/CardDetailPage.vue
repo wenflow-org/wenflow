@@ -324,7 +324,7 @@ import { errMsg, liveRefreshSeq } from './live'
 import { formatTime } from './cockpitFormat'
 import { toast } from '@/utils/toast'
 import { isInternalTag, isPlaceholderCardKey, tagDisplayText } from './cardTags'
-import { personaDisplayName, cardDisplayTitle, isWallHiddenTag, tierLabel, TIER_RE, knowledgeLevelText } from './cardDisplay'
+import { personaDisplayName, cardDisplayTitle, isWallHiddenTag, tierLabel, TIER_RE, knowledgeLevelText, stripTemplateBackground } from './cardDisplay'
 import { plainMathText } from './plainText'
 
 /* 文案单源（R6 复读单源化）：hero 副文与来源徽章悬停释共用一份 */
@@ -637,20 +637,8 @@ function personaValue(label: string, value: string): string {
    标记清单与 virtual-learners/cards/fix-cards.mjs 的 MARK 同源（只取元数据类，不含行为指令）。 */
 const AUTHORING_MARK_RE = /预期：|primary_block_type|support_need|emotion_relationship|not_judgeable|physical_internalized|oneoff_operation|environment_tooling|permission_process|platform_judgment/
 
-/* 合成卡背景的模板前缀（2026-12-05 走查 P0）：
-   卡导入器生成的背景是机械拼接句 ——
-   「「<学习目标>」诉求的虚拟学习者（<掌握类型>型）。起点与卡点：<原文>」。
-   前半句把核心目标又抄了一遍（页面大标题、概览·学习目标、故事池标题都已有），
-   读起来明显是代码拼的。展示层剥掉这层前缀，只留「起点与卡点」之后的角色背景。
-   注意：这是**展示层清洗**，不改库；数据侧同源问题记在报告里。 */
-const TEMPLATE_BG_LEAD_RE = /^[「“"][^」”"]{2,120}[」”"]\s*诉求的虚拟学习者\s*[（(][^）)]{1,20}[）)]\s*[。．.]?\s*起点与卡点[：:]\s*/
-function stripTemplateBackground(text: string): string {
-  const s = String(text || '').trim()
-  if (!s) return s
-  const stripped = s.replace(TEMPLATE_BG_LEAD_RE, '').trim()
-  // 剥离后若只剩空串（整段就是模板），回退原文——宁可长句也不给空背景
-  return stripped || s
-}
+/* 合成卡背景的模板前缀剥离已上移到 cardDisplay.stripTemplateBackground
+   （2026-12-05：卡详情页与虚拟画像页共用同一条清洗规则，避免两处各写一份正则）。 */
 function cleanAuthoringText(text: string): string {
   const s = stripTemplateBackground(String(text || ''))
   if (!AUTHORING_MARK_RE.test(s)) return s

@@ -210,3 +210,18 @@ const WALL_HIDDEN_TAG_RE = /^(?:frontier-\d+|golden-\d+|repair|negative|mastery|
 export function isWallHiddenTag(tag: string): boolean {
   return WALL_HIDDEN_TAG_RE.test(String(tag || '').trim())
 }
+
+/* ===== 合成卡背景的模板前缀剥离（2026-12-05 卡库 / 虚拟画像走查）=====
+   卡导入器生成的背景是机械拼接句：
+     「「<学习目标>」诉求的虚拟学习者（<掌握类型>型）。起点与卡点：<原文>」
+   前半句把学习目标又抄一遍（页头、概览、故事池标题都已有），读起来明显是代码拼的。
+   卡详情页与虚拟画像页共用这一条清洗规则，避免两处各写一份前缀正则。 */
+const TEMPLATE_BG_LEAD_RE = /^[「“"][^」”"]{2,120}[」”"]\s*诉求的虚拟学习者\s*[（(][^）)]{1,20}[）)]\s*[。．.]?\s*起点与卡点[：:]\s*/
+
+/** 剥掉合成卡背景的模板前缀，只留角色背景；整段都是模板时回退原文（不给空背景）。 */
+export function stripTemplateBackground(text: string): string {
+  const s = String(text || '').trim()
+  if (!s) return s
+  const stripped = s.replace(TEMPLATE_BG_LEAD_RE, '').trim()
+  return stripped || s
+}
