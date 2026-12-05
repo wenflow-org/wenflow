@@ -107,9 +107,13 @@ describe('知识图谱：聚拢、取景与选中态', () => {
     expect(strip(graph)).toMatch(/resetView: \(\) => \{\s*userRoamed = false[\s\S]*?fitGraphView\(48\)/);
   });
 
-  it('选中态：非关联节点 0.42、连线 0.3，选中节点只亮蓝描边', () => {
+  it('选中态：非关联节点 0.42、连线 0.55，选中节点只亮蓝描边', () => {
     expect(graph).toContain("dimmed === 'select' ? 0.42 : 1");
-    expect(graph).toMatch(/touchesSelected \? 1 : 0\.3/);
+    /* 2026-12-05 图谱走查：连带边从 0.3 抬到 0.55。
+       51 条关系铺满画布时实色连线会把 23 个节点压成毛线团（用户原话「一眼看不出主干在哪」），
+       常态降到 0.55 让主干先立住；选中时邻接边回 1、无关边压到 0.55，两级才分得开。
+       源码是带论证的有意改动，断言随之从 0.3 跟到 0.55。 */
+    expect(graph).toMatch(/touchesSelected \? 1 : 0\.55/);
     expect(graph).toMatch(/selectedIdRef\.value === node\.id\s*\n\s*\? '#2563eb'/);
   });
 });
