@@ -25,6 +25,16 @@ export interface ApiClientProfile {
    * user 侧：静默刷新（mutex 防并发）+ 原请求重试，失败跳登录；admin 侧：受保护路径守卫重定向。
    */
   handleUnauthorized?: (error: AxiosError) => Promise<AxiosResponse | void>;
+  /**
+   * 会话已失效的 403 处理（2026-12-05 视觉复核实锤）。
+   *
+   * 管理端会话被吊销/过期时，后端返回的是 **403**（admin.middleware.ts：`会话已吊销或过期`），
+   * 不是 401。而拦截器此前只认 401，于是被踢下线的管理员会停在一个「页头还在、内容区全空」
+   * 的页面上：不跳登录、无提示，只能自己发现再手点退出。
+   * 这里给画像一个显式注入口——只有画像自己声明「这条 403 属于会话失效」才触发；
+   * 普通权限类 403（无权访问某资源）仍原样抛给调用方，语义不被改写。
+   */
+  handleSessionRevoked?: (error: AxiosError) => Promise<AxiosResponse | void>;
 }
 
 export function createApiClient(profile: ApiClientProfile): AxiosInstance {
@@ -77,6 +87,18 @@ export function createApiClient(profile: ApiClientProfile): AxiosInstance {
         ) {
           const retried = profile.handleUnauthorized ? await profile.handleUnauthorized(error) : undefined;
           if (retried) return retried;
+        }
+
+        // 403 且画像判定为「会话已失效」→ 同上走会话清场流程。
+        // 只认画像声明的那一种 403，其余权限类 403 保持原样（下面照常归一化抛出）。
+        if (
+          status === 403
+          && !(error.config as { _retry?: boolean } | undefined)?._retry
+          && !(profile.isAuthEndpoint?.(url) ?? false)
+          && profile.handleSessionRevoked
+        ) {
+          const revoked = await profile.handleSessionRevoked(error);
+          if (revoked) return revoked;
         }
 
         // 返回错误信息，保留完整 response 以便上层读取 422 恢复信封等结构化数据。

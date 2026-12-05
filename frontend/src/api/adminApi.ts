@@ -125,6 +125,12 @@ function blackboxActionCommandKey(action: Record<string, unknown>): string {
 
 let unauthorizedRedirect: Promise<void> | null = null;
 
+/**
+ * 后端「管理员会话被吊销/过期」的原文（admin.middleware.ts）。
+ * 与「管理员权限已失效」同为 403，必须按文案区分：前者清会话跳登录，后者是账号被撤权。
+ */
+const ADMIN_SESSION_REVOKED_MESSAGE = '会话已吊销或过期';
+
 function isAdminLogoutRequest(url?: string): boolean {
   return url === '/admin-auth/logout';
 }
@@ -159,6 +165,21 @@ const adminAxios = createApiClient({
     if (adminProtectedLocationResolver()) {
       handleAdminAuthenticationFailure();
     }
+  },
+  /**
+   * 会话吊销的 403（2026-12-05 视觉复核实锤）。
+   *
+   * 后端在管理员会话被吊销/过期时返回 403 + `会话已吊销或过期`（admin.middleware.ts），
+   * 而「管理员权限已失效」也是 403。两者必须分开：前者要清会话跳登录，后者是账号被撤权。
+   * 这里只认前者——按后端给的那句原文匹配，不猜状态码；文案若改，这里同步失败会退化成
+   * 「停在空页」，所以同时给 admin.middleware 的 __tests__ 锁住这句原文。
+   */
+  handleSessionRevoked: async (error) => {
+    const data = error.response?.data as { error?: { message?: string } | string } | undefined
+    const message = typeof data?.error === 'string' ? data.error : data?.error?.message
+    if (message !== ADMIN_SESSION_REVOKED_MESSAGE) return
+    if (!adminProtectedLocationResolver()) return
+    handleAdminAuthenticationFailure()
   },
 });
 
