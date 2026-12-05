@@ -1037,7 +1037,7 @@ watch(liveRefreshSeq, () => {
   max-width: 100%;
 }
 .vlc-tierbar__item {
-  padding: 4px 10px;
+  /* 同上：档位横条与卡头共用 .mk-seg 的定高，不再私改上下内衬。 */
   font-size: var(--mk-fs-micro);
 }
 .vlc-tabs {
@@ -1054,7 +1054,10 @@ watch(liveRefreshSeq, () => {
   color: var(--mk-faint);
 }
 .mk-seg__item--active .vlc-tab__n { color: var(--mk-pill-count-active-fg); }
-.vlc-viewseg .mk-seg__item { padding: 4px 10px; font-size: var(--mk-fs-micro); }
+/* 2026-12-06 全站视觉走查：这里原有一条 `padding: 4px 10px` 的私有覆盖，把 item 压成
+   4px 上下衬、总高 35px，而它左右两侧的搜索框是 32、按钮被拉成 35——
+   卡头一排三个控件三种高度。共享原语已锁 32/26 定高，覆盖撤销，只留紧凑档的字号。 */
+.vlc-viewseg .mk-seg__item { font-size: var(--mk-fs-micro); }
 
 .vlc-wall {
   display: grid;

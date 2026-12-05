@@ -487,14 +487,14 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
     expect(JSON.parse(localStorage.getItem('wf_vl_hidden_cols_v4') || '[]')).toContain('check');
   });
 
-  it('「无响应候选」KPI 常可点：点击打开回收预览（不再只在失败态可点）', async () => {
+  it('「无响应会话」KPI 常可点：点击打开回收预览（不再只在失败态可点）', async () => {
     liveVirtualStaleCount.value = 2;
     liveVirtuals.value = [makeVirtual(1, { stalledCount: 2 })];
     reclaimMock.mockResolvedValueOnce({
       data: { data: { dryRun: true, reclaimed: 0, skippedActiveLease: 0, sessions: [] } }
     });
     const w = await mountPage();
-    const kpi = w.findAll('.mk-kpi').find((k) => k.find('.mk-kpi__label').text() === '无响应候选')!;
+    const kpi = w.findAll('.mk-kpi').find((k) => k.find('.mk-kpi__label').text() === '无响应会话')!;
     expect(kpi.element.tagName).toBe('BUTTON');
     await kpi.trigger('click');
     await flushPromises();

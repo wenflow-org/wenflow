@@ -370,6 +370,7 @@ const TRACE_FIELD_LABEL = '链路 ID'
    同一 traceId/sessionId 跨视图形态一致 */
 import { TERMS, errorCodeLabel, shortTrace } from './terms'
 import { useTableSort } from './useTableSort'
+import { rateToneOf, RATE_THRESHOLD_NOTE, type RateTone } from './rate-utils'
 
 const route = useRoute()
 const router = useRouter()
@@ -1230,9 +1231,9 @@ const callsTotalTitle = computed(() => {
     : '只读读数，当前无筛选'
   return [base, fail, action].filter(Boolean).join(' · ')
 })
-/** 成功率没有对应筛选：明确只读，避免用户点空卡 */
+/** 成功率没有对应筛选：明确只读，避免用户点空卡；阈值与 Skills 同句披露 */
 const successRateTitle = computed(
-  () => '只读读数：按当前时间窗与筛选计算成功调用占比。筛选请用卡头「状态」下拉'
+  () => `只读读数：按当前时间窗与筛选计算成功调用占比，${RATE_THRESHOLD_NOTE}。筛选请用卡头「状态」下拉`
 )
 
 /** KPI 显示值：数字档补 %；未就绪档直接「—」（不出现「—%」这种残缺读数） */
@@ -1323,15 +1324,16 @@ const durTierTitle = computed(() => {
 /* 2026-10-04 状态条退役：原状态条基调 statusTone（muted/bad/ok）随条删除，ok/bad 语义改由
    成功率 KPI 卡着色承载；muted 空态档不再需要（KPI 带 v-if="logs.length"）。
    2026-10-04 外部评审拍板再解耦：成功率是监控指标不是故障告警——「有失败就标红」把 95%
-   的健康读数读成系统故障（红 KPI + 红告警条上下夹页签）。改只跟数值走：<90% 红，否则绿；
-   错误信号由卡内告警条单源承载，同一事实只出现一次。 */
-const HEALTHY_RATE = 90
-/* 未就绪档（successRate 为「—」）不着色：Number('—')=NaN，原写法 NaN<90=false 落到 'ok' 绿——
-   把「读数还没加载/无样本」染成健康的绿是伪读数（2026-10-15 KPI 审计）。非有限数走 muted。 */
-const successKpiTone = computed<'ok' | 'bad' | 'muted'>(() => {
+   的健康读数读成系统故障（红 KPI + 红告警条上下夹页签）。改只跟数值走，不跟「是否有失败日志」走；
+   错误明细由卡内告警条单源承载，同一事实不重复渲染。
+   2026-12-06 全站走查：阈值改走 rate-utils 单点。此前这里只有 <90 红一档（90–97 仍绿），
+   而 Skill 目录 / 详情页同一个「成功率」KPI 在 90–97 是琥珀——同一个 95% 两个页面两种颜色。
+   现在两档齐备（<90 红 / <97 琥珀），title 同步披露阈值，与 Skills 的 RATE_THRESHOLD_NOTE 同句。 */
+const successKpiTone = computed<RateTone>(() => {
+  /* 未就绪档（successRate 为「—」）不着色：Number('—')=NaN，dist 走 muted——
+     把「读数还没加载/无样本」染成健康的绿是伪读数（2026-10-15 KPI 审计）。 */
   const rate = Number(successRate.value)
-  if (!Number.isFinite(rate)) return 'muted'
-  return rate < HEALTHY_RATE ? 'bad' : 'ok'
+  return rateToneOf(Number.isFinite(rate) ? rate : null)
 })
 /** 测试日志计数：默认态读后端 stats.canary（默认视图已排除 canary，行内数不到）；
     仅看测试态 = 该查询的 total（口径即测试行数）。

@@ -767,12 +767,12 @@ function clearFilters() {
   modelFilter.value = ''
 }
 
-/* 长列表分批渲染：每批 15 行 */
-/* 客户端分页（P2：替代「加载更多」——统一 mk-pagination 页码器）：
+/* 客户端分页（P2：替代「加载更多」——统一 mk-pagination 页码器，每页 15 行）：
    数据全量在客户端（live 拉取），筛选后按页切片；
    筛选条件 / 排序变化才回第 1 页；后台数据刷新（轮询/窗口切换）不重置页码，
    否则每次刷新都把用户翻到的页拽回去；越界时收敛到最后一页；
-   recShown 属对账明细，仍用加载更多 */
+   recShown 属对账明细，仍用加载更多。
+   （原注释首行写「长列表分批渲染」，已随加载更多一起退役——现在就是页码分页，不是分批追加。） */
 const page = ref(1)
 const pageSize = ref(15)
 const paged = computed(() => {

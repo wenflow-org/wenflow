@@ -84,7 +84,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 32px;
+  /* 工具条控件同高（2026-12-06 走查）：原写死 32，与 .mk-pill/.mk-btn 在 4K 档断开。 */
+  height: var(--mk-ctrl-h);
   min-width: 104px;
   max-width: 100%;
   /* 右内衬 8px：箭头不再需要给原生 select 的 1.75em 留位 */
@@ -109,7 +110,8 @@
 .mk-select--block .mk-select__trigger {
   height: 36px;
 }
-.mk-select--sm .mk-select__trigger { height: 30px; min-width: 0; padding: 0 7px 0 9px; font-size: var(--mk-admin-fs-aux); }
+/* --sm：分页器等紧凑位，比工具条矮 2px 即读作次级；随令牌同比抬 */
+.mk-select--sm .mk-select__trigger { height: calc(var(--mk-ctrl-h) - 2px); min-width: 0; padding: 0 7px 0 9px; font-size: var(--mk-admin-fs-aux); }
 /* 无边框轻量档（2026-11-05 去肥胖化）：工具条里的筛选/排序与旁边文字行同权重；
    高度保 36（mobile:spec lt36 硬下沿），只撤描边与底色，hover 浮出浅底 */
 .mk-select--borderless .mk-select__trigger {

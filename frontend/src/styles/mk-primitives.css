@@ -1152,7 +1152,8 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
   font: inherit;
   font-size: var(--mk-admin-fs-aux);
   outline: none;
-  height: 32px;
+  /* 与 .mk-pill / .mk-btn 同源（2026-12-06 走查）：写死 32 在高档位上比按钮矮一头。 */
+  height: var(--mk-ctrl-h);
   box-sizing: border-box;
   line-height: 1.4;
   transition: border-color var(--mk-dur-fast) var(--mk-ease-out), box-shadow var(--mk-dur-fast) var(--mk-ease-out);
@@ -1220,7 +1221,9 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 32px;
+  /* 高度走 --mk-ctrl-h（2026-12-06 走查）：原先写死 32，字号在 2560/3400 抬到 14/16 后
+     与同排被撑高的按钮差一头。 */
+  height: var(--mk-ctrl-h);
   padding: 0 12px;
   border-radius: var(--mk-radius-md);
   font: inherit;
@@ -1754,12 +1757,14 @@ html[data-theme='dark'] .mk-link,
    只靠明暗差，不用绿、不用蓝、不刷亮白块。绿/蓝会把「换个范围看」画成「状态告警」。
 
    外槽底色比页面底再深半级 → 读作「嵌进去的一条槽」，而不是又一块卡片。
-   高度锁 28px，与页头相邻下拉/按钮严格等高（成本分析页实测：32px 的下拉并排会上下错字）。 */
+   高度 = 工具条档减 4（基准 28），与页头相邻下拉/按钮严格等高（成本分析页实测：32px 的下拉并排会上下错字）。
+   2026-12-06 改成跟 --mk-ctrl-h 同源：原先写死 28，2K/4K 字号抬到 14/16 后槽还是 28，
+   里外两层字都挤出框外（页头那次统一只解决了 1080p）。 */
 .mk-scope {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  height: 28px;
+  height: calc(var(--mk-ctrl-h) - 4px);
   padding: 2px;
   box-sizing: border-box;
   border: 1px solid var(--mk-scope-track-line);
@@ -1769,7 +1774,8 @@ html[data-theme='dark'] .mk-link,
   vertical-align: middle;
 }
 .mk-scope__item {
-  height: 22px;
+  /* 滑块 = 外槽减上下内衬与描边（2×2 + 2×1 = 6），再留 4 给字距 */
+  height: calc(var(--mk-ctrl-h) - 10px);
   padding: 0 10px;
   border: 1px solid transparent;
   border-radius: 4px;
@@ -1793,11 +1799,11 @@ html[data-theme='dark'] .mk-link,
   color: var(--mk-scope-thumb-ink);
   font-weight: 500;
 }
-/* 4K：跟随全站字号节奏，槽与滑块各放一档。
+/* 大屏只调内衬与字级；高度交给 --mk-ctrl-h 的档位，避免同页两个分段控件一大一小。
    档位内的间距走 token（design:check 规则 9：媒体查询内的硬编码间距只降不升）。 */
 @media (min-width: 2000px) {
-  .mk-scope { height: 34px; padding: var(--mk-space-1); }
-  .mk-scope__item { height: 26px; padding: 0 var(--mk-space-4); font-size: var(--mk-fs-micro); }
+  .mk-scope { padding: var(--mk-space-1); }
+  .mk-scope__item { padding: 0 var(--mk-space-4); font-size: var(--mk-fs-micro); }
 }
 @media (max-width: 700px) {
   /* 窄屏折到 H1 下方时只收紧左右内衬，不缩字号 */
@@ -1812,11 +1818,25 @@ html[data-theme='dark'] .mk-link,
   background: var(--mk-pills-bg);
   border-radius: var(--mk-radius-xl);
   width: fit-content;
+  /* 高度锁死（2026-12-06 全站视觉走查）：此前只有 padding + item 的 6px 上下内衬，
+     实际高度跟着字号/行高漂——实测同一个 .mk-seg 在卡库卡头 35px、在详情页卡头 39px，
+     而同一排的搜索框 32、下拉 32、按钮 32，卡头里总有一个控件高出一头。
+     成因：item 6px 上下衬 + 行高 1.65 × 字号 → 字号 12.5/13/14 三档下算出 33/33/36，
+     容器再 +6 → 39/39/42。现在直接取工具条标准档 --mk-ctrl-h（= .mk-pill /
+     .mk-filter__input / .mk-select__trigger），item 高 = 档位减 6 承接；
+     折行时各行同高，不再随内容浮动，2K/4K 也不会与旁边的胶囊差一档。 */
+  height: var(--mk-ctrl-h);
+  box-sizing: border-box;
+  align-items: center;
 }
 .mk-seg__item {
   border: 0;
   background: transparent;
-  padding: 6px 12px;
+  /* 定高后只留左右内衬，垂直居中交给 flex——靠 line-height 撑出来的正是 33/36 那些档。 */
+  height: calc(var(--mk-ctrl-h) - 6px);
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
   border-radius: var(--mk-radius-sm);
   font: inherit;
   font-size: var(--mk-fs-micro);
@@ -1825,6 +1845,11 @@ html[data-theme='dark'] .mk-link,
   cursor: pointer;
   white-space: nowrap;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+}
+/* 大屏：高度跟 --mk-ctrl-h 同源，这里只放松内衬 */
+@media (min-width: 2000px) {
+  .mk-seg { padding: var(--mk-space-1); }
+  .mk-seg__item { padding: 0 var(--mk-space-4); }
 }
 .mk-seg__item--active { background: var(--mk-pill-active-bg); color: var(--mk-ink); /* 2026-10-02：`0 1px 2px rgba(23,32,51,.1)` 是三档之外的第四档（色值 23,32,51 也不在调色板里）。激活分段要的是「轻微抬起」，正是 raised 档的职责，改引 token。 */ box-shadow: var(--mk-shadow-sm); }
 
@@ -2034,7 +2059,17 @@ textarea.mk-input { line-height: 1.6; resize: vertical; }
   color: var(--mk-btn-ok-fg);
 }
 .mk-btn--ok:hover { background: var(--mk-btn-ok-bg-hover); border-color: var(--mk-btn-ok-line-hover); }
-.mk-btn--sm { padding: 3px 10px; font-size: var(--mk-fs-micro); }
+/* --sm 显式定高（2026-12-06 走查）：原靠 `padding: 3px 10px` + 行高自然撑，
+   2560/3400 档字号抬到 14/16px 后行盒比外框高 → 页头/卡头按钮文字被裁。
+   现在高度与下拉、胶囊同源（--mk-ctrl-h），只留左右内衬；垂直居中交给按钮默认行为。 */
+.mk-btn--sm {
+  height: var(--mk-ctrl-h);
+  padding: 0 10px;
+  font-size: var(--mk-fs-micro);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
 /* 通栏按钮：弹窗底部主操作占满一行。
    此前 VirtualLearners.vue:498 使用但全局零定义 → 按钮未按预期占满（视觉审计 附 A #8）。 */
 .mk-btn--block { display: block; width: 100%; }
@@ -2367,16 +2402,16 @@ html[data-theme='dark'] {
   }
   .mk-menu__btn { width: 30px; height: 30px; }
   .mk-filter__input,
-  .mk-filter__select { padding: 9px 13px; height: 42px; }
+  .mk-filter__select { padding: 9px 13px; }
   .mk-filter__select { padding-right: 1.75em; }
-  .mk-pill { padding: 6px 14px; }
+  .mk-pill { padding: 0 14px; }
   .mk-empty__action { padding: 8px 18px; }
   .mk-modal__panel { width: min(var(--mk-modal-w-lg, 620px), 100%); }
   .mk-modal__panel--wide { width: min(var(--mk-modal-w-wide-lg, 860px), 100%); }
   .mk-modal__close { width: 34px; height: 34px; }
   .mk-field__input, .mk-field__select, .mk-field__textarea, .mk-input { padding: 10px 13px; }
   .mk-btn { padding: 10px 18px; }
-  .mk-btn--sm { padding: 6px 13px; }
+  .mk-btn--sm { padding: 0 13px; }
   .mk-list-more { padding: 11px 16px 13px; }
   .mk-actions { min-width: 84px; }
   .mk-drawer { --mk-drawer-pad: 16px; }
@@ -2420,15 +2455,15 @@ html[data-theme='dark'] {
   .mk-badge { padding: 4px 12px; }
   .mk-badge--warn { padding: 3px 11px; }
   .mk-filter__input,
-  .mk-filter__select { padding: 11px 16px; height: 50px; }
+  .mk-filter__select { padding: 11px 16px; }
   .mk-filter__select { padding-right: 1.75em; }
-  .mk-pill { padding: 7px 17px; }
+  .mk-pill { padding: 0 17px; }
   .mk-empty__action { padding: 10px 22px; }
   .mk-modal__panel { width: min(var(--mk-modal-w-xl, 760px), 100%); }
   .mk-modal__panel--wide { width: min(var(--mk-modal-w-wide-xl, 1000px), 100%); }
   .mk-field__input, .mk-field__select, .mk-field__textarea, .mk-input { padding: 12px 16px; }
   .mk-btn { padding: 12px 22px; }
-  .mk-btn--sm { padding: 8px 16px; }
+  .mk-btn--sm { padding: 0 16px; }
   .mk-actions { min-width: 100px; }
   .mk-drawer { --mk-drawer-pad: 20px; }
   .mk-drawer__panel { width: var(--mk-drawer-w-xl, 880px); }

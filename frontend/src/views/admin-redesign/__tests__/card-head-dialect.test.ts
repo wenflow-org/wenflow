@@ -242,13 +242,19 @@ describe('卡头工具条几何', () => {
     expect(narrow, '窄屏兜底：右组不许被左组挤没').toMatch(/\.mk-card__head \{[^}]*flex-wrap: wrap/)
   })
 
-  it('同一行盒：pill / 胶囊下拉 / 列按钮都锚在 32px', () => {
-    expect(block('.mk-pill')).toContain('height: 32px')
+  it('同一行盒：pill / 胶囊下拉 / 列按钮同引一档控制高度（--mk-ctrl-h）', () => {
+    /* 2026-12-06 全站走查：高度不再是写死的 32，改为 --mk-ctrl-h 令牌
+       （基准 32，2560 → 40、3400 → 46），与页头动作区、分页器同源同比抬。
+       锁「同一个来源」而不是「同一个数字」，否则 4K 档又会各写各的。 */
+    expect(block('.mk-pill')).toContain('height: var(--mk-ctrl-h)')
+    expect(block('.mk-btn--sm')).toContain('height: var(--mk-ctrl-h)')
     // 胶囊下拉靠共用 .mk-pill 拿高度，自己只调左右内衬（原先 padding: 3px 8px 3px 11px → 29px）
     expect(block('.mk-pillselect')).not.toMatch(/^\s*height:/m)
     expect(block('.mk-pillselect')).toMatch(/padding: 0 [\d]+px 0 [\d]+px/)
+    // 列按钮：触发器是 .mk-btn--sm，高度随令牌走，不再自持写死的 32
     const cols = readFileSync(resolve(__dirname, '../../../components/mk/MkCols.vue'), 'utf8')
-    expect(cols).toMatch(/\.mk-cols__trigger \{[^}]*min-height: 32px/)
+    expect(cols).toContain('mk-btn mk-btn--sm mk-cols__trigger')
+    expect(cols).not.toMatch(/\.mk-cols__trigger \{[^}]*min-height/)
   })
 
   /* 2026-10-27 用户「还是改成列」；2026-11-29 五张列表统一：
