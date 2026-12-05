@@ -1461,7 +1461,13 @@ const statusText = { ok: '成功', warn: '超时', err: '失败' } as const
 .exec-table .exec-cell { max-width: 100%; overflow: hidden; }
 .exec-table .exec-cell__sub > * { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .exec-table .exec-cell__line { max-width: 100%; overflow: hidden; }
-.exec-table .exec-tracecell { min-width: 0; max-width: 100%; overflow: hidden; }
+/* Trace 列：整格 `overflow: hidden` 原意是让短 ID 溢出时省略，但同格里还有个 28px 的
+   复制按钮——列一窄就先被裁掉按钮本体，点击落到 td 上，复制功能实际点不到
+   （2026-12-05 矩阵探针在 1280 命中测试实测：按钮 28×28 落在 (841,323)，命中返回 td）。
+   改成「格不裁、只让短 ID 收缩省略」，复制按钮 flex-shrink: 0 保住。 */
+.exec-table .exec-tracecell { min-width: 0; max-width: 100%; overflow: visible; }
+.exec-table .exec-tracecell .exec-trace { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exec-table .exec-tracecell .exec-copy-btn { flex: 0 0 auto; }
 
 /* 视图切换（原型 .tabs 下划线页签）：样式 2026-10-05 CM1 收敛到全局 .tabs/.tab
    （mk-primitives.css），本页不再私持拷贝。 */
