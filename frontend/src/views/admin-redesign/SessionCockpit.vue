@@ -4371,7 +4371,10 @@ async function copyRawJson() {
   position: sticky;
   top: 0;
   z-index: 10;
-  margin: -8px -8px 0;
+  /* 下边距 12＝与 hero 的气（2026-12-06）：本页 gap 为 0，这口气原先写在 .cp-hero 的
+     margin-top 上，把无顶栏的真实会话也一起往下推了 12px。挂在顶栏上后，
+     只有顶栏存在时才留气，真实会话的页名回到与其他详情页同一 y。 */
+  margin: -8px -8px 12px;
   padding: 8px 8px 0;
 }
 .cp-topbar__autopilot {
@@ -4468,7 +4471,11 @@ async function copyRawJson() {
 .cp-bbstate__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
 
 /* ===== 原型 renderSessionDetail 骨架：hero / 教学闭环 .loop / 阶段推进 .stepper / 双栏 ===== */
-.cp-hero { margin: 12px 2px 0; }
+/* hero 不再自加上边距（2026-12-06 全站走查）：本页 gap 为 0，原写法用 12px margin 给顶栏
+   下面留气，代价是**真实会话（无顶栏）**时页名比所有其他详情页低 12px——
+   学习者 / 虚拟 / 账号 / Skill / 导入卡五个详情页的页名都在 82，只有这里在 94。
+   间距改由顶栏自己的下边距提供（见 .cp-topbar），hero 与其余详情页对齐。 */
+.cp-hero { margin: 0 2px; }
 /* 会话 ID meta（pills 行内 mono 小字，2026-10-04 P2-7）：主标题已让位给会话主题，
    ID 不再以 24px/700 出现；meta 弱化为 muted 微字号，全量 ID 走 title */
 .cp-hero__id { font-size: var(--mk-fs-micro); font-weight: 400; color: var(--mk-muted); }
@@ -4494,19 +4501,22 @@ async function copyRawJson() {
 /* ===== 阶段切换：一体式单行 Tab 栏（2026-12-05）=====
    与全站页签（运营中心 / Skill 详情 / 系统设置）同一套语言：底部 2px 主题蓝下划线 +
    当前项纯白 600 字重；未选中项只留中性文字。整圈蓝框、独立状态胶囊、格间箭头全部撤掉。
-   高度锁 44px：这条栏是「我在看哪一阶段」的刻度，不该和内容抢垂直空间。 */
+   高度不再写死（2026-12-06 全站走查）：原先 min-height 44 / 字级 body，在 1080p 比
+   同位置的其他页签条（.mk-subtabs / .tabs，≈39.5）高出 4px，到 4K 反而更矮
+   （body 18px 的字撑不开写死的 44，而 .mk-subtabs 跟着字号长到 46）。
+   现改为与 .mk-subtab 同一配方：9px 上下衬 + micro 字级，高度随字号同比抬，
+   四个详情页的页签条在同一 y、同一高。 */
 .cp-steptabs {
   display: flex; align-items: stretch; gap: 4px;
   margin-top: 10px; padding: 0 2px;
   border-bottom: 1px solid var(--mk-line);
-  min-height: 44px;
 }
 .cp-steptab {
   position: relative; flex: 0 0 auto;
   display: inline-flex; align-items: center; gap: 6px;
-  padding: 0 12px; min-height: 43px;
+  padding: 9px 12px;
   border: 0; background: transparent;
-  font: inherit; font-size: var(--mk-fs-body); font-weight: 500;
+  font: inherit; font-size: var(--mk-fs-micro); font-weight: 500;
   color: var(--mk-muted); cursor: pointer;
   white-space: nowrap;
   transition: color var(--mk-dur-fast) var(--mk-ease-out);

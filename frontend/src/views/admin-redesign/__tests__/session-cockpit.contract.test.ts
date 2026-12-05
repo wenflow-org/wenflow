@@ -40,11 +40,16 @@ describe('阶段推进 · 从「大卡套大卡」压成单行步骤条', () => 
   })
 
   /* 2026-12-05 一体式单行步骤 Tab：与全站页签同一套语言。
-     改观前是四枚 52px 双行瓦片（整圈蓝框 + 右上角状态胶囊），本次收到 44px 单行，
-     状态改由前缀符号 ✓/●/○ 表达，选中态只靠底部 2px 主题蓝下划线。 */
-  it('单行 Tab：44px 高、底部下划线选中态、✓/●/○ 前缀符号、无状态胶囊', () => {
-    expect(CP).toMatch(/\.cp-steptabs \{[\s\S]{0,400}?min-height: 44px/)
-    expect(CP).toMatch(/\.cp-steptab \{[\s\S]{0,400}?min-height: 43px/)
+     改观前是四枚 52px 双行瓦片（整圈蓝框 + 右上角状态胶囊），本次收到单行，
+     状态改由前缀符号 ✓/●/○ 表达，选中态只靠底部 2px 主题蓝下划线。
+     2026-12-06 全站走查：高度不再写死 44/43——原先 1080p 比 .mk-subtabs 高 4px，
+     4K 反而更矮（写死的 44 挡着 body 18px 的字级）。改与 .mk-subtab 同配方：
+     9px 上下衬 + micro 字级，高度随字号同比抬。断言跟着实现改，不放宽。 */
+  it('单行 Tab：全站页签配方（9px 上下衬 + micro 字级）、底部下划线选中态、✓/●/○ 前缀符号、无状态胶囊', () => {
+    expect(CP).not.toMatch(/\.cp-steptabs \{[^}]*min-height/)
+    expect(CP).not.toMatch(/\.cp-steptab \{[^}]*min-height/)
+    expect(CP).toMatch(/\.cp-steptab \{[^}]*padding: 9px 12px/)
+    expect(CP).toMatch(/\.cp-steptab \{[^}]*font-size: var\(--mk-fs-micro\)/)
     // 选中态 = 底部 2px 蓝线，不再整圈蓝框
     expect(CP).toMatch(/\.cp-steptab--current::after \{[\s\S]{0,200}?height: 2px; background: var\(--mk-blue\)/)
     expect(CP).not.toMatch(/\.cp-steptab--current \{[^}]*border: 1\.5px solid var\(--mk-blue\)/)
