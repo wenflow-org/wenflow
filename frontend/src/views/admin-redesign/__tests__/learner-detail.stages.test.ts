@@ -600,6 +600,9 @@ describe('LearnerDetail 证据时间线分段切换（2026-11-09 纵向压缩）
   });
 });
 
+/* 2026-12-05 六页签去重：压力曲线从证据页底部「学习压力记录」卡搬到了概览右栏
+   「学习状态汇总」——同一批 LSS/KTL/LF/LSB 只在概览出现一次。曲线本身的
+   B 案固定跨度语义不变，这一组用例随之改到 overview 页签下取图。 */
 describe('LearnerDetail 压力曲线 x 轴（B 案固定跨度：42/90 档真正控制轴宽，2026-10-13 用户拍板）', () => {
   const dayKey = (offset: number) => {
     const d = new Date();
@@ -613,7 +616,8 @@ describe('LearnerDetail 压力曲线 x 轴（B 案固定跨度：42/90 档真正
 
   beforeEach(() => {
     setActivePinia(createPinia());
-    routeQuery.tab = 'evidence';
+    // 曲线现在住在概览右栏（2026-12-05 去重），不在证据页
+    routeQuery.tab = 'overview';
     listSessions.mockReset().mockResolvedValue({ data: { data: { items: [] } } });
     getMemoryTraces.mockReset().mockResolvedValue([]);
     getLearnerEvidence.mockReset();
