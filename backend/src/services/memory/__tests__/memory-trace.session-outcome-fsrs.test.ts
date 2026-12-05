@@ -297,7 +297,16 @@ describe('最小模拟调度：derived 源开始产 fsrsStability 的代码路�
     expect(afterSecond.source).toBe('derived')
   })
 
-  it('无证据项在同一概念上不打断既有 FSRS 排程（间隔保留）', async () => {
+  it('无证据项不推进 FSRS 状态；但已早于本次回顾的旧排期会按当前稳定性重锚', async () => {
+    /* 2026-12-05（学习状态 → 记忆与调度 走查 P0-1）：
+       原断言是「dueAt 原样保留」，但它其实锁住了一个自相矛盾的读数——
+       无证据项（pending / 无 grade）虽不推进 FSRS 状态，却**仍然**推进 lastSeenAt
+       （update 分支无条件写 now），于是库里出现 `dueAt(10-15) < lastSeenAt(10-20)`，
+       界面读成「2 次 · 最近 5 天前」+「已逾期 5 天」+「记忆强度 8x%」三条互相打架。
+       正确语义分两半：
+         ① FSRS 状态（stability/difficulty/reps）不被无证据项推动 —— 这条不变，继续守；
+         ② 旧 dueAt 若已早于本次写入的 lastSeenAt，就按当前稳定性重排，
+            不能让排期落在「上次回顾之前」。 */
     const read = installStatefulStore(null)
 
     await memoryTraceService.recordSessionOutcome('u1', [{ name: '向量', status: 'mastered', progress: 100 }], 'derived')
@@ -307,8 +316,13 @@ describe('最小模拟调度：derived 源开始产 fsrsStability 的代码路�
     nowIso = '2026-10-20T02:00:00.000Z'
     await memoryTraceService.recordSessionOutcome('u1', [{ name: '向量', status: 'pending', progress: 0 }], 'derived')
     const afterPending = read()
+    // ① FSRS 状态不被无证据项推进
     expect(afterPending.fsrsStability).toBe(scheduled.fsrsStability)
-    expect(afterPending.dueAt).toEqual(scheduled.dueAt)
+    // ② 排期不再早于上次回顾（用户报的「刚复习过却已逾期」正是这条被破坏）
+    expect(new Date(afterPending.dueAt).getTime()).toBeGreaterThan(new Date(afterPending.lastSeenAt).getTime())
+    // 重锚用当前稳定性（interval = I(R,S)），而不是退回 legacy 的 ~1 天
+    const heldMs = new Date(afterPending.dueAt).getTime() - new Date(afterPending.lastSeenAt).getTime()
+    expect(heldMs / 86400000).toBeGreaterThanOrEqual(1)
   })
 
   it('证据普通写库失败（非 P2002）时不推进 FSRS，串行重试成功时只推进一次', async () => {

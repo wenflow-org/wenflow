@@ -21,6 +21,7 @@ import {
 } from './actr';
 import {
   fsrsSchedule,
+  fsrsIntervalDaysForStability,
   fsrsStateFromLegacy,
   fsrsEmptyState,
   fsrsRetrievability,
@@ -353,9 +354,39 @@ class MemoryTraceService {
 
     // 已按 FSRS 排程过的概念，在"没有新评级"的普通课里保持其 dueAt 不变
     //（首次创建仍写 legacy dueAt，保证新概念有初始排程）。
+    //
+    // 2026-12-05 排期自相矛盾修复（学习状态 → 记忆与调度 走查）：
+    // 只判断「有 fsrsStability」是不够的——无证据项虽然不推进 FSRS 状态，却**仍然**
+    // 推进 lastSeenAt（update 分支无条件写 now），于是库里出现
+    // `dueAt(10-15) < lastSeenAt(10-20)`，界面读成「最近 5 天前复习过」+「已逾期 5 天」
+    // +「记忆强度 88%」三条互相打架。语义上「复习过」不可能同时「逾期于复习之前」，
+    // 所以再加一条不变量：旧 dueAt 若已早于本次写入的 lastSeenAt，就是排期被这次回顾作废，
+    // 不能再保留，改按**当前稳定性**重新排期（interval = I(R,S)）。
+    // 注意不能退回 legacy 的 dueAt（≈1 天）：18 号报告 N5 明确禁止把 FSRS 长间隔压回 1 天。
+    // FSRS 状态本身（stability/difficulty/reps）不被无证据项推动——这条不变。
+    //
+    // 判据还要锚在「本次是否真的推进 lastSeenAt」：countExtraction=false（会话内重复
+    // outcome / 证据落库失败）时 update 不推进 lastSeenAt，旧 dueAt 即便已过期也是对的
+    // （它就是还没到复习期），必须原样保留。只看 now 会把这种「尚未到期」误判成
+    // 「排期作废」而白白重排一次。
+    const advancesLastSeen = input.countExtraction !== false;
+    const existingDueAtMs = existing?.dueAt ? new Date(existing.dueAt).getTime() : null;
+    const staleSchedule = input.fsrsGrade === undefined
+      && advancesLastSeen
+      && existingDueAtMs !== null
+      && Number.isFinite(existingDueAtMs)
+      && existingDueAtMs < now.getTime()
+      && existing?.fsrsStability !== null && existing?.fsrsStability !== undefined;
     const preserveDueAt = input.fsrsGrade === undefined
       && existing !== null && existing !== undefined
-      && existing.fsrsStability !== null && existing.fsrsStability !== undefined;
+      && existing.fsrsStability !== null && existing.fsrsStability !== undefined
+      && !staleSchedule;
+    if (staleSchedule) {
+      // 本行有 FSRS 状态但排期已过期：按当前稳定性重排（interval = I(R,S)），
+      // 锚点是这次回顾发生的时间，因此新 dueAt 必然晚于 lastSeenAt。
+      const intervalDays = fsrsIntervalDaysForStability(existing!.fsrsStability as number);
+      dueAt = new Date(now.getTime() + intervalDays * DAY_MS);
+    }
 
     // 概念身份（canonical）——键控契约见 resolveConceptIdSafe：
     // kcId 提供时先按稳定键锚定（措辞漂移不分叉）；未命中/缺失回落文本名解析。

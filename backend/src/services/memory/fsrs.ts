@@ -223,6 +223,33 @@ export function fsrsSchedule(
 }
 
 /**
+ * 用**已有稳定性**反算下次复习间隔（不施加新成绩、不改状态）。
+ *
+ * 场景（2026-12-05 学习状态 → 记忆与调度 走查）：一次普通课只推进了 lastSeenAt，
+ * 没有新评级；旧 `dueAt` 却已经早于这次回顾（`dueAt < lastSeenAt`，语义上不可能）。
+ * 此时既不能保留旧排期（会自相矛盾），也不能退回 legacy 的 `~1 天` 短间隔
+ * （18 号报告 N5 明确禁止把 FSRS 长间隔压回 1 天）。正确做法是按**当前稳定性**重新排期：
+ * interval = I(R,S)，与 `fsrsSchedule` 用同一条公式与同一套上下限。
+ */
+export function fsrsIntervalDaysForStability(
+  stability: number,
+  desiredRetention: number = FSRS_DEFAULT_RETENTION,
+): number {
+  if (!Number.isFinite(stability) || stability <= 0) return FSRS_MIN_FIRST_INTERVAL_DAYS;
+  const retention = Number.isFinite(desiredRetention)
+    ? Math.max(0.5, Math.min(1, desiredRetention))
+    : FSRS_DEFAULT_RETENTION;
+  const scheduler = createFsrsScheduler({ request_retention: retention, enable_short_term: false });
+  return Math.max(
+    FSRS_MIN_FIRST_INTERVAL_DAYS,
+    Math.min(
+      Math.max(1, Math.round(stability * scheduler.calculate_interval_modifier(retention))),
+      scheduler.parameters.maximum_interval,
+    ),
+  );
+}
+
+/**
  * 当前可提取率（FSRS-6 遗忘曲线）。替代了早期 ACT-R 幂律实现
  * （`actr.calculateRetention` 已于 2026-09-18 作为死代码删除）。
  *
