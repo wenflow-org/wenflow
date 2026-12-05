@@ -1093,7 +1093,7 @@
           <h3 class="mk-card__title">知识图谱</h3>
           <span v-if="graphMeta" class="mk-card__meta" :title="graphCountTitle">
             <template v-if="graphMeta.truncated">{{ GRAPH_TRUNCATED_NOTE }} {{ graphMeta.totalConcepts }} 个 · </template>
-            {{ scopeNote.label }} · {{ graphEnteredCount }} 个已进入教学<template v-if="graphOnlyCount"> · 其中 {{ graphOnlyCount }} 个未进入教学</template>
+            {{ scopeNote.label }} · {{ graphEnteredCount }} 个已进入教学<template v-if="graphOnlyCount"> · 另 {{ graphOnlyCount }} 个未进入教学</template>
           </span>
         </div>
         <MkGraphExplorer
@@ -1165,7 +1165,7 @@
                    既读不出可筛性、也让副行变成两件事的拼盘）：会话身份=主题+路径，阶段单列。
                    列序按「读一条会话的叙事」重排（2026-10-11）：身份 → 课程位置（阶段→进度，
                    两级位置相邻）→ 结果状态 → 过程量（互动）→ 产出（课后总结）→ 元信息（时间/ID） -->
-              <tr><th scope="col">课堂</th><th scope="col">阶段</th><th scope="col">进度</th><th scope="col">状态</th><th scope="col">课堂类型</th><th scope="col">互动</th><th scope="col">课后总结</th><th scope="col">时间</th><th scope="col" class="ld-col-id">课堂 ID</th></tr>
+              <tr><th scope="col">课堂</th><th scope="col">阶段</th><th scope="col">进度</th><th scope="col">状态</th><th scope="col">课堂类型</th><th scope="col">互动</th><th scope="col">课后总结</th><th scope="col">时间</th></tr>
             </thead>
             <tbody>
               <tr v-for="s in ldSessionRowsFiltered" :key="s.id" class="ld-pane-row" @click="openSessionPreview(s.id)">
@@ -1220,9 +1220,11 @@
                     :title="advisoryOpsTitle(s.advisory)"
                   ><span class="ld-adv__txt">{{ advisoryOpsText(s.advisory) }}</span></span>
                 </td>
-                <!-- 开始时间是相对人话（「3 天前」）→ 无衬线；下一列短 ID 才是等宽 -->
+                <!-- 开始时间是相对人话（「3 天前」）→ 无衬线。
+                     课堂 ID 不再单独占列（2026-12-05 走查 P0）：142px 的等宽短 ID 把一个
+                     纯排查用的机器串摆成第 9 列，把「课堂」主列压到 257px、任务标题
+                     整列 `…` 截断。ID 移进抽屉副标题（可复制），表里只留人读的内容。 -->
                 <td class="ld-sub" :title="s.startAbs || undefined">{{ s.startAgo }}</td>
-                <td class="ld-mono ld-sub ld-col-id" :title="s.id">{{ sessionShortId(s.id) }}</td>
               </tr>
             </tbody>
           </table>
@@ -2989,12 +2991,8 @@ function shortId(id?: string): string {
   return s.length <= 18 ? s : `${s.slice(0, 12)}…${s.slice(-6)}`
 }
 
-/** 课堂 ID 列专用短 ID（2026-11-11 走查 P1）：原 shortId 前 12 + 后 6 在 1280 宽仍会被
-    「teaching_use…3d55be」折成两行。列内再收一档：前 8 + 后 6，配合 nowrap/固定列宽。 */
-function sessionShortId(id?: string): string {
-  const s = String(id || '')
-  return s.length <= 18 ? s : `${s.slice(0, 8)}…${s.slice(-6)}`
-}
+/* 课堂 ID 已从列表撤出（2026-12-05 走查 P0）：142px 的等宽机器串把「课堂」主列压到
+   257px、任务标题整列 `…`。完整 ID 现在在抽屉副标题里（可复制），列表只留人读字段。 */
 
 /** 全站绝对时间口径：YYYY-MM-DD HH:mm（不再用 toLocaleString——它会输出 2026/11/11）。 */
 function absTime(value?: string | number | null): string {
@@ -3915,29 +3913,67 @@ const ledgerMasteryByLabel = computed(() => {
   }
   return map
 })
+/** 台账行 → 图节点的掌握字段（图谱接口自带的读数一律不用，以台账为准）。
+ *  台账 score=0 是「无有效信号」哨兵（ledgerBandOf 也按 unknown 处理）：这种行即便
+ *  familiarity 写了 fragile 也不能透出 stability——图谱图例按 stability 判档，会把它
+ *  从「待学习」挪到「记忆偏弱」。conceptBandOf 还把 extractionCount>0 视为「0 分也是
+ *  真测过」，同一行必须一并归零。 */
+function ledgerMasteryFields(
+  item: ConceptLedgerItem,
+  /** 名义上的提取次数：画布节点取图谱接口给的，补出来的节点用台账证据条数兜底 */
+  extractionCount = Number(item.evidenceCount || 0)
+): Pick<MkGraphNode, 'masteryScore' | 'stability' | 'extractionCount'> {
+  const score = Number(item.masteryScore)
+  const familiarity = String(item.familiarity || '').toLowerCase()
+  const measured = Number.isFinite(score) && score > 0
+  return {
+    masteryScore: measured ? score : null,
+    stability: measured && (familiarity === 'stable' || familiarity === 'fragile') ? familiarity : null,
+    extractionCount: measured ? extractionCount : 0
+  }
+}
+
+/** 图谱接口没画、但台账里已经进入教学的概念（2026-12-05 跨 Tab 口径 P0）。
+ *
+ *  根因：后端 `buildGraphView` 按当前路径**有效边的端点**收敛节点。路径重跑时
+ *  `clearPathEdges` 清掉 path 级边，只留下 `pathId=null` 的跨路径投影边，这些概念就
+ *  从图里消失了——但它们明明还在概念台账里上课、有掌握度。实测学习者 123 的
+ *  「乡土社会结构」路径：台账 16 条，画布只画了 13 条，缺的 3 条（以结构视角解释现象 /
+ *  还原土气的谋生根据 / 按原文核验概念）在 `concept_edges` 里只剩用户级边。
+ *  前端按台账补齐成无边节点：概览说「16 个已进入教学」，图谱也必须能数到同一批 16 个。
+ *  顺序沿用台账顺序（掌握度高的在前），补齐节点排在画布节点之后，不打断原有拓扑。 */
+const graphLedgerOnlyNodes = computed<MkGraphNode[]>(() => {
+  const ledger = conceptLedgerScoped.value
+  if (!ledger.length) return []
+  const drawn = new Set(graphNodes.value.map((n) => graphLabelKey(n.label)))
+  const out: MkGraphNode[] = []
+  for (const item of ledger) {
+    const label = graphLabelKey(item.label || item.conceptKey)
+    if (!label || drawn.has(label)) continue
+    out.push({
+      id: `ledger:${graphLabelKey(item.conceptKey) || label}`,
+      label,
+      level: 'kc',
+      taxonomy: null,
+      lastSeenAt: null,
+      practice: null,
+      ...ledgerMasteryFields(item)
+    })
+  }
+  return out
+})
+
 const graphViewNodes = computed<MkGraphNode[]>(() => {
   const map = ledgerByLabel.value
-  return graphNodes.value.map((node) => {
+  const drawn = graphNodes.value.map((node) => {
     const item = map.get(graphLabelKey(node.label))
     /* 2026-11-30：台账没有这个节点，它就是「还没进入教学」——不能再把图谱接口
        自带的 masteryScore/stability 原样透出，否则图例会把 20 节点报成「已掌握 15」，
        与台账的 13 个打架。未进入教学 = 未测量，两个字段一律 null。 */
     if (!item) return { ...node, masteryScore: null, stability: null, extractionCount: 0 }
-    const score = Number(item.masteryScore)
-    const familiarity = String(item.familiarity || '').toLowerCase()
-    /* 台账 score=0 是「无有效信号」哨兵（ledgerBandOf 也按 unknown 处理）。
-       这种行即便 familiarity 写了 fragile 也不能透出 stability——图谱图例按 stability
-       判档，会把它从「待学习」挪到「记忆偏弱」，与概念卡的 13/4 再次对不上。 */
-    const measured = Number.isFinite(score) && score > 0
-    return {
-      ...node,
-      masteryScore: measured ? score : null,
-      stability: measured && (familiarity === 'stable' || familiarity === 'fragile') ? familiarity : null,
-      /* conceptBandOf 把 extractionCount>0 视为「0 分也是真测过」；台账 score=0 明明判待学习，
-         这里必须一并归零，否则图例会多出「记忆偏弱」。 */
-      extractionCount: measured ? (node.extractionCount ?? 0) : 0
-    }
+    return { ...node, ...ledgerMasteryFields(item, node.extractionCount ?? 0) }
   })
+  return [...drawn, ...graphLedgerOnlyNodes.value]
 })
 /** 图谱里尚未进入教学台账的概念数（通常是路径的知识组件）；卡头用它解释图谱与概览的计数差 */
 const graphOnlyCount = computed(() => {
@@ -3950,11 +3986,17 @@ const graphOnlyCount = computed(() => {
  *  此前这里用「图谱节点 − 台账缺失」反算，图谱多挂载的未开讲节点（图谱接口自带、
  *  但台账还没有的概念）被算成已进入，同一路径在概览/证据报 3、图谱报 4。 */
 const graphEnteredCount = computed(() => conceptBars.value.length)
-const graphCountTitle = computed(() =>
-  graphOnlyCount.value
-    ? `「已进入教学」与概览、证据同源，只统计概念台账里的概念。图谱另含 ${graphOnlyCount.value} 个尚未进入教学的组成部分，不计入掌握档位。`
-    : '「已进入教学」与概览、证据同源，只统计概念台账里的概念。当前图谱概念均已进入教学。'
-)
+/** 卡头要披露的缺口：台账里已进入教学、图谱接口却没画出、由前端补成无边节点的数量。
+ *  有值时说明后端图数据缺边（见 graphLedgerOnlyNodes），运维该重物化这条路径。 */
+const graphBackfilledCount = computed(() => graphLedgerOnlyNodes.value.length)
+const graphCountTitle = computed(() => {
+  const parts = ['「已进入教学」与概览、证据同源，只统计已进入教学的清单里的概念。']
+  if (graphOnlyCount.value) parts.push(`图谱另含 ${graphOnlyCount.value} 个尚未进入教学的组成部分，不计入掌握档位。`)
+  if (graphBackfilledCount.value) {
+    parts.push(`其中 ${graphBackfilledCount.value} 个概念图谱接口没有返回连线，已按教学清单补成无关联节点，掌握度仍按清单读数显示。`)
+  }
+  return parts.join('')
+})
 
 /** 台账数值掌握度 → 百分数（无测量依据返回 null，界面显示「—」）。
  *
@@ -5199,9 +5241,26 @@ const snapshotHint = computed(() => {
 
 /* 表格 pane（教学会话 / 记忆与复习）：行可点击 + 等宽列 */
 .ld-pane-row { cursor: pointer; }
-/* 课堂 ID 列（2026-11-11 走查 P1）：短 ID 只有 15 字符，但自动表格布局在 1280 下仍把它
-   压成两行。列宽收成「内容宽」并禁止折行；完整 ID 仍在 title 里。 */
-#ld-panel-sessions .ld-col-id { width: 1%; white-space: nowrap; }
+/* 课堂 ID 列已撤（2026-12-05 走查 P0）：142px 的等宽短 ID 把「课堂」列压到 257px、
+   任务标题整列 `…`。ID 是纯排查用的机器串，改由抽屉副标题承载（可复制），
+   列表只留这一行读得懂的内容。
+   撤列腾出的宽度必须显式分给「课堂」——auto 布局把余量按内容摊，实测 1280 下 8 列
+   刚好铺满、课堂列仍只有 248px。改 fixed + 逐列定宽（与平台「教学会话」页同一做法）：
+   课堂吃掉全部余量，其余列按各自内容给够，不再互相挤压。 */
+#ld-panel-sessions table { table-layout: fixed; min-width: 900px; }
+#ld-panel-sessions thead th:nth-child(2) { width: 96px; }
+#ld-panel-sessions thead th:nth-child(3) { width: 152px; }
+#ld-panel-sessions thead th:nth-child(4) { width: 80px; }
+#ld-panel-sessions thead th:nth-child(5) { width: 76px; }
+/* 互动列 104 → 140：主行 `1 小时 42 分` 约 86px；副行 `13 回合 · 知识 3 点` 实测
+   102px，加两侧内衬 32px 至少要 134px——132px 仍会把它截成「13 回合 · 知识…」。 */
+#ld-panel-sessions thead th:nth-child(6) { width: 140px; }
+#ld-panel-sessions thead th:nth-child(7) { width: 148px; }
+#ld-panel-sessions thead th:nth-child(8) { width: 64px; }
+/* 主行宽度上限（--mk-cell-main-max 300/340px）是给自动布局的通用表设的保险丝；
+   本表已改 fixed、课堂列拿到 295–904px，再套 300px 上限等于撤列白撤——
+   标题仍断在 300px 处。列宽已经定死，这里放开上限跟着列宽走。 */
+#ld-panel-sessions .mk-cell-main strong { max-width: 100%; }
 /* 表头筛选工具栏（会话页签的视角/阶段、记忆页签的复习状态共用一套形态）：
    两组 chips 同排、以竖分隔线分域；默认档（有效 / 全部）把噪声挡在默认视野外。
    下内边距不可省：实测 0 间距时胶囊底边与表头上边线贴合（用户走查「和下面重叠了」），
@@ -5271,7 +5330,8 @@ const snapshotHint = computed(() => {
    选择器带 #ld-panel-sessions 前缀以抬高优先级，压过页内通用徽章内边距规则 */
 #ld-panel-sessions .ld-adv { margin-left: 4px; max-width: 168px; padding-inline: 10px; }
 .ld-adv__txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ld-mono { font-family: var(--mk-mono); font-size: var(--mk-fs-micro); }
+/* .ld-mono 已随「课堂 ID」列撤出删除（2026-12-05）：唯一使用者是那一列，等宽样式
+   现在挂在抽屉副标题的 code 里（LearnerSessionPreviewDrawer 自带）。 */
 .ld-sub { color: var(--mk-muted); font-size: var(--mk-fs-micro); }
 .ld-strong { font-weight: 600; }
 
@@ -5540,12 +5600,17 @@ const snapshotHint = computed(() => {
 }
 /* 趋势与建议：8 项从单列竖排改 4 行 × 2 组键值对，右侧不再整片留白 */
 .ld-kv--grid2 { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); }
-/* 两栏等高：视口给一个稳定上限，卡内各自滚动；短内容也不会把另一栏拉出黑洞 */
-@media (min-width: 1101px) {
-  .ld-ev-main { height: clamp(420px, 54vh, 640px); }
-}
+/* 两栏等高已撤（2026-12-05 证据页 P0）：`ld-ev-main` 曾被钉在 clamp(420px, 54vh, 640px)，
+   时间线内层再吃满剩余高度 = 页面 + 卡内两条滚动条，末行被裁。
+   证据时间线现在整块自然展开、只留页面级滚动（见下方 .ld-ev-main .ld-ev-scroll）。 */
+/* 证据时间线不再内滚（2026-12-05 走查 P0）：
+   原先 `ld-ev-main` 在宽档被钉死 420–640px 高、内层 `.ld-ev-scroll` 再吃满剩余高度，
+   于是同一个用户看到两套滚动条——外层页面滚（实测 2194/844），卡里还有一条 335px
+   视口的细长内滚，把 25 条事件的末行切在半空。整页本来就是滚动宿主，卡不该再自锁高度：
+   列表自然展开，只有一条页面滚动条。
+   保留 `flex-direction: column` 让卡头/工具栏/列表纵向排布，但不再吸收高度。 */
 .ld-ev-main { min-width: 0; display: flex; flex-direction: column; }
-.ld-ev-main .ld-ev-scroll { flex: 1 1 auto; min-height: 0; max-height: none; }
+.ld-ev-main .ld-ev-scroll { flex: 0 0 auto; max-height: none; overflow: visible; }
 .ld-ev-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ld-ev-filterempty { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
@@ -5653,6 +5718,14 @@ const snapshotHint = computed(() => {
   border-top: 1px dashed var(--mk-line);
 }
 .ld-cal__panel { min-width: 0; display: grid; align-content: start; gap: 6px; }
+/* 两栏是两个独立小表（左：分桶校准，右：逐条预测对账），但表头处在同一基线上、
+   中间只有 18px 空隙，读起来像一张 8 列的宽表——左栏的「样本」紧贴右栏的「任务」，
+   右栏的「…深度」紧贴「实测」（2026-12-05 走查截图逐字读成「深度实测」）。
+   给右栏加一道竖向分隔 + 左内衬，两段表格在视觉上断开。 */
+.ld-cal__panel + .ld-cal__panel {
+  border-left: 1px solid var(--mk-line);
+  padding-left: 18px;
+}
 .ld-cal__table-head {
   display: grid;
   align-items: center;
@@ -5664,13 +5737,16 @@ const snapshotHint = computed(() => {
   color: var(--mk-faint);
   white-space: nowrap;
 }
-/* 表头文案（预测风险区间 / 实际卡壳率 / 预测·风险/基调/深度）比数据格宽，
-   列宽按表头定，否则 1440 下会两两压字（2026-12-04 走查截图）。 */
-.ld-cal__table-head--left { grid-template-columns: 96px minmax(0, 1fr) 56px; }
-.ld-cal__table-head--right { grid-template-columns: minmax(0, 1fr) 150px 62px 42px; }
+/* 表头文案比数据格宽，列宽按表头定，否则 1440 下会两两压字（2026-12-04 走查截图）。
+   「样本」56 → 72：单元格要放下「1 · 低样本」一行（12.5px/700 实测 58px），
+   原来 56px 只能让「低样本」落到第二行，把整行撑到 41px。
+   「预测 · 风险 / 基调 / 深度」实测 139.6px，150px 只剩 10px 余量、距「实测」8px，
+   读成一串；给到 168px 留出可辨的列间空隙。 */
+.ld-cal__table-head--left { grid-template-columns: 96px minmax(0, 1fr) 72px; }
+.ld-cal__table-head--right { grid-template-columns: minmax(0, 1fr) 168px 62px 42px; }
 .ld-cal__bucket {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) 56px;
+  grid-template-columns: 96px minmax(0, 1fr) 72px;
   align-items: center;
   gap: 8px;
   padding: 3px 0;
@@ -5704,7 +5780,10 @@ const snapshotHint = computed(() => {
 .ld-cal__fill.is-warn { background: var(--mk-amber); }
 .ld-cal__val { flex: 0 0 38px; text-align: right; color: var(--mk-muted); font-variant-numeric: tabular-nums; }
 .ld-cal__n { text-align: right; color: var(--mk-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ld-cal__n em { display: block; font-style: normal; font-size: var(--mk-fs-micro); color: var(--mk-amber); }
+/* 「样本」单元格：数字与「低样本」并排一行（原 em 是 display: block，必然换行）。
+   `1 · 低样本` 一行 58px，列宽 72px 放得下；不再把行高从 21px 撑到 41px。 */
+.ld-cal__n em { font-style: normal; font-size: var(--mk-fs-micro); color: var(--mk-amber); }
+.ld-cal__n em::before { content: ' · '; color: var(--mk-faint); }
 .ld-cal__note { margin: 2px 0 0; font-size: var(--mk-fs-micro); line-height: 1.55; color: var(--mk-faint); }
 .ld-cal__recent { display: grid; }
 .ld-cal__row {
@@ -5751,18 +5830,25 @@ const snapshotHint = computed(() => {
 .ld-load__hits { grid-template-columns: repeat(2, 1fr); }
   .ld-global-grid { grid-template-columns: 1fr; }
   .ld-ev-grid { grid-template-columns: 1fr; }
-  /* 窄屏不再锁定视口高，列表限高内滚 */
+  /* 窄屏同样不锁高度：证据时间线整块展开（2026-12-05 与宽档一致，撤 440px 内滚） */
   .ld-ev-main { height: auto; }
-  .ld-ev-main .ld-ev-scroll { max-height: 440px; }
+  .ld-ev-main .ld-ev-scroll { max-height: none; overflow: visible; }
   .ld-pathcards__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* 4:6 双栏在窄屏落单列，避免右侧单列对账表被压成两三个字一行 */
   .ld-cal__grid { grid-template-columns: 1fr; gap: 14px; }
 }
 /* 手机宽度下两列 kv 仍会压邮箱，落单列 */
+/* 窄屏落单列后左右两栏是上下关系，竖分隔线要跟着撤掉，否则会变成一道孤立竖线 */
+@media (max-width: 1100px) {
+  .ld-cal__panel + .ld-cal__panel { border-left: 0; padding-left: 0; }
+}
 @media (max-width: 560px) {
   .ld-pathcards__grid { grid-template-columns: 1fr; }
   .ld-cal__table-head--left,
-  .ld-cal__bucket { grid-template-columns: 78px minmax(0, 1fr) 38px; gap: 6px; }
+  .ld-cal__bucket { grid-template-columns: 78px minmax(0, 1fr) 40px; gap: 6px; }
+  /* 375 下「样本」列已落 40px、放不下「1 · 低样本」：允许它折回两行（窄屏是必要取舍） */
+  .ld-cal__n em::before { content: ''; }
+  .ld-cal__n em { display: block; }
   /* 375 下「预测风险区间」6 字宽于 78px 列：允许表头折行，别压到下一列 */
   .ld-cal__table-head { white-space: normal; }
   /* 375 下四列并排必然压字：对账行改成两行（任务独占一行，预测/实测/判定在第二行），

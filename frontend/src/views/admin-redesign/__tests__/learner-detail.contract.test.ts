@@ -74,7 +74,11 @@ describe('证据页 · 时间线不再憋在小盒子里', () => {
     expect(LD).toMatch(/\.ld-ev-grid \{[\s\S]{0,250}?grid-template-columns: minmax\(0, 1fr\)/)
     expect(LD).toMatch(/\.ld-ev-grid \{[\s\S]{0,250}?align-items: stretch/)
     expect(LD).toMatch(/\.ld-global-grid \{[\s\S]{0,300}?grid-template-columns: minmax\(0, 1\.5fr\) minmax\(0, 1fr\)/)
-    expect(LD).toMatch(/\.ld-ev-main \{ height: clamp\(420px, 54vh, 640px\)/)
+    /* 2026-12-05 走查 P0：卡高不再钉 clamp(420px, 54vh, 640px)。
+       原来「页面滚 + 卡内 335px 视口内滚」两条滚动条并存，25 条事件末行被切；
+       现在卡片按内容自然展开，只留页面级滚动。 */
+    expect(LD).not.toMatch(/\.ld-ev-main \{ height: clamp\(420px, 54vh, 640px\)/)
+    expect(LD).toMatch(/\.ld-ev-main \.ld-ev-scroll \{ flex: 0 0 auto; max-height: none; overflow: visible; \}/)
     expect(LD.indexOf('<section class="ld-global-group">')).toBeGreaterThan(LD.indexOf('<div class="ld-ev-grid">'))
   })
 
@@ -482,7 +486,9 @@ describe('证据页纵向压缩', () => {
   it('证据页时间线独占全宽，全路径汇总沉到页底', () => {
     // 2026-12-03：撤右下角密度孤岛；时间线全宽，全路径压力/趋势仍在最底部。
     expect(Source).toMatch(/\.ld-ev-grid \{[^}]*align-items: stretch/)
-    expect(Source).toMatch(/\.ld-ev-main \{ height: clamp\(420px, 54vh, 640px\)/)
+    /* 2026-12-05 走查 P0：撤掉 clamp 锁高 + 内层 max-height，只留一条页面滚动条 */
+    expect(Source).not.toMatch(/\.ld-ev-main \{ height: clamp\(420px, 54vh, 640px\)/)
+    expect(Source).toMatch(/\.ld-ev-main \.ld-ev-scroll \{[^}]*overflow: visible/)
     expect(Source).toMatch(/\.ld-global-grid \{[^}]*grid-template-columns: minmax\(0, 1\.5fr\) minmax\(0, 1fr\)/)
     expect(template).toContain('class="ld-global-group"')
     expect(template.indexOf('class="ld-global-group"')).toBeGreaterThan(template.indexOf('class="ld-ev-grid"'))

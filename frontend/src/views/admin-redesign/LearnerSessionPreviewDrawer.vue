@@ -16,6 +16,13 @@
         <div class="mk-drawer__heading">
           <h3 class="mk-drawer__title" :title="title">{{ title }}</h3>
           <span class="mk-drawer__sub">{{ subText }}</span>
+          <!-- 课堂 ID（2026-12-05 走查 P0）：原先占学习者详情会话列表的独立一列，
+               142px 的等宽机器串把「课堂」主列压到 257px、任务标题整列截断。
+               ID 只在排查时用得上，收进抽屉副标题并给复制入口；列表不再为它让宽。 -->
+          <span v-if="sessionId" class="ld-sess-drawer__id">
+            <code :title="sessionId">{{ sessionId }}</code>
+            <button type="button" class="mk-link ld-sess-drawer__copy" @click="copyId">{{ copied ? '已复制' : '复制 ID' }}</button>
+          </span>
         </div>
         <div class="ld-sess-drawer__actions">
           <button type="button" class="mk-btn mk-btn--sm" @click="emit('expand')">展开全屏监控</button>
@@ -90,6 +97,7 @@ import { adminVirtualLearnersApi } from '@/api/adminApi'
 import { statusText } from './statusText'
 import { buildLessonWrapup } from './cockpitWrapup'
 import { asRecord, firstText } from './cockpitFormat'
+import { copyText } from './clipboard'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import { useOverlay, useMaskClose } from './useOverlay'
@@ -169,6 +177,16 @@ const subText = computed(() => {
 })
 const dialogLabel = computed(() => `${title.value} 只读预览`)
 
+/** 复制课堂 ID（列表已撤掉这一列，见模板注释）。沿用共享 clipboard 的降级链。 */
+const copied = ref(false)
+async function copyId() {
+  if (!props.sessionId) return
+  const ok = await copyText(props.sessionId)
+  if (!ok) return
+  copied.value = true
+  window.setTimeout(() => { copied.value = false }, 1500)
+}
+
 /** 全站时间口径 YYYY-MM-DD HH:mm。不复用 cockpitFormat.formatTime：它出 2026/11/10 18:00:00，
  *  与本页其余时间（学习者详情的绝对时间 title）不一致。 */
 function fmtTime(value?: string | null): string {
@@ -217,6 +235,18 @@ useMaskClose(maskRef, () => emit('close'))
 /* 宽屏抽屉：占视口约 58%（1280 宽实测 ~742px），窄屏由 mk-drawer 的 ≤720px 规则接管满宽 */
 .ld-sess-drawer { width: clamp(560px, 58vw, 1040px); }
 .ld-sess-drawer .mk-drawer__title { overflow-wrap: anywhere; }
+/* 课堂 ID 行：等宽小字 + 复制入口，安静地贴在状态/开始时间下面一行 */
+.ld-sess-drawer__id { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 2px; }
+.ld-sess-drawer__id code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mk-mono);
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+}
+.ld-sess-drawer__copy { flex: none; font-size: var(--mk-fs-micro); }
 .ld-sess-drawer__actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .ld-sess-drawer__body { display: grid; gap: 18px; align-content: start; }
 

@@ -198,8 +198,10 @@ describe('LearnerDetail 教学会话 pane：视角 + 阶段筛选', () => {
     ]);
     // 列方言回归（2026-10-11 用户走查：阶段从身份副行拆成独立列；列序按叙事重排）
     // 2026-10-21：状态后补「课堂」列（正课/复习课/延伸课）
+    // 2026-12-05：撤「课堂 ID」列——它把课堂主列压到 257px、任务标题整列截断，
+    //   ID 移入只读抽屉副标题（可复制）
     expect(w.findAll('#ld-panel-sessions thead th').map((t) => t.text())).toEqual([
-      '课堂', '阶段', '进度', '状态', '课堂类型', '互动', '课后总结', '时间', '课堂 ID',
+      '课堂', '阶段', '进度', '状态', '课堂类型', '互动', '课后总结', '时间',
     ]);
     const chips = stageChips(w);
     expect(chips.length).toBe(3); // 全部阶段 + 里程碑1 + 里程碑2
@@ -319,13 +321,15 @@ describe('LearnerDetail 教学会话 pane：视角 + 阶段筛选', () => {
     expect(rows[1].text()).toContain('降级总结');
   });
 
-  it('课堂 ID 列：长 ID 收成前 8 / 后 6，完整 ID 进 title，列禁止折行', async () => {
+  /* 2026-12-05 走查 P0：课堂 ID 不再占列表的独立一列。142px 的等宽机器串把「课堂」
+     主列压到 257px，任务标题整列只剩 `…`；ID 只在排查时用得上，改由抽屉副标题承载。 */
+  it('会话列表不再输出课堂 ID 列（ID 移入只读抽屉）', async () => {
     const longId = 'teaching_user_9c353e6e-0c8e-46e5-b764-a4d4bc50dbcb';
     const w = await mountLd([sessionRow(longId, 1)]);
-    const cell = w.find('#ld-panel-sessions tbody .ld-col-id');
-    expect(cell.text()).toBe('teaching…50dbcb');
-    expect(cell.attributes('title')).toBe(longId);
-    expect(cell.classes()).toContain('ld-col-id');
+    expect(w.find('#ld-panel-sessions tbody .ld-col-id').exists()).toBe(false);
+    const headers = w.findAll('#ld-panel-sessions thead th').map((th) => th.text());
+    expect(headers).not.toContain('课堂 ID');
+    expect(headers).toContain('课堂');
   });
 });
 
@@ -1569,7 +1573,84 @@ describe('LearnerDetail 概念卡作用域与分档名（P1-2）', () => {
       expect(byLabel.get('尚未教学的组成部分')!.stability).toBeNull();
       // extractionCount>0 会让 graphSemantics 把它当「真测过 0 分」，必须一并归零
       expect(byLabel.get('尚未教学的组成部分')!.extractionCount).toBe(0);
-      expect(w.text()).toContain('其中 1 个未进入教学');
+      /* 2026-12-05 跨 Tab 口径 P0：卡头改用「另 N 个未进入教学」——`已进入教学` 与
+         概览/证据同源（台账），图谱自有概念是「另外」一批，不是同一批的「其中」。 */
+      expect(w.text()).toContain('另 1 个未进入教学');
+      w.unmount();
+    } finally {
+      if (origDetail) detailMock.mockImplementation(origDetail);
+      if (origGraph) graphMock.mockImplementation(origGraph);
+      routeQuery.tab = 'sessions';
+    }
+  });
+
+  /* 2026-12-05 跨 Tab 口径 P0（真库复现）：后端 buildGraphView 按当前路径**有效边的
+     端点**收敛节点，路径重跑清掉 path 级边后，部分已进入教学的概念从画布消失——
+     实测学习者 123「乡土社会结构」路径：台账 16 条、画布只 13 条，「概览说 16 个已进入
+     教学，图谱只数得到 13」。这里锁定：台账有、图谱接口没返回的概念必须补成无边节点，
+     掌握度仍按台账读数，卡头与图例才能与概览对上。 */
+  it('台账有而图谱接口没画的概念补成无边节点，掌握度仍按台账', async () => {
+    const detailMock = vi.mocked(liveGetLearnerDetail);
+    const origDetail = detailMock.getMockImplementation();
+    const graphMock = vi.mocked(adminMemoryReviewApi.conceptGraph);
+    const origGraph = graphMock.getMockImplementation();
+    setActivePinia(createPinia());
+    routeQuery.tab = 'graph';
+    listSessions.mockReset().mockResolvedValue({ data: { data: { items: [] } } });
+    listPaths.mockReset().mockResolvedValue({ data: { data: { paths: [] } } });
+    const knowledgeMemory = {
+      currentPath: {
+        learningPathId: 'lp1',
+        pathTitle: '测试路径',
+        progress: { totalTasks: 3, completedTasks: 0, totalMilestones: 1, completedMilestones: 0 },
+        conceptStates: [],
+      },
+      globalSignals: {},
+      globalBackground: {
+        conceptLedger: [
+          { label: '变量', masteryScore: 0.9, evidenceCount: 4 },
+          // 这两条台账有、图谱接口没返回（path 级边被清，只剩 pathId=null 的投影边）
+          { label: '还原土气的谋生根据', masteryScore: 0.644, extractionCount: 2, evidenceCount: 2 },
+          { label: '按原文核验概念', masteryScore: 0, evidenceCount: 7 },
+        ],
+      },
+    };
+    detailMock.mockResolvedValue({
+      userName: '测试学习者',
+      knowledgeMemory,
+      model: { name: '测试学习者', knowledgeMemory },
+    } as never);
+    graphMock.mockResolvedValue({
+      data: {
+        data: {
+          nodes: [
+            { id: 'n1', label: '变量', level: 'kc', masteryScore: 0.5, stability: 'developing', extractionCount: 1 },
+          ],
+          edges: [],
+          meta: { nodeCount: 1, edgeCount: 0, totalConcepts: 1, truncated: false, paths: [] },
+        },
+      },
+    } as never);
+    try {
+      const w = await mountLd([]);
+      await flushPromises();
+      await nextTick();
+      const graph = w.findComponent({ name: 'MkGraphExplorer' });
+      const nodes = graph.props('nodes') as Array<{ id: string; label: string; masteryScore: number | null; extractionCount?: number }>;
+      const byLabel = new Map(nodes.map((n) => [n.label, n]));
+      expect(nodes.length).toBe(3);
+      // 画布节点仍按台账覆盖掌握度
+      expect(byLabel.get('变量')!.masteryScore).toBe(0.9);
+      // 补出来的节点带台账掌握度
+      expect(byLabel.get('还原土气的谋生根据')!.masteryScore).toBe(0.644);
+      expect(byLabel.get('还原土气的谋生根据')!.extractionCount).toBe(2);
+      // 台账 score=0 哨兵行：补出来的节点同样不得给掌握度/提取次数
+      expect(byLabel.get('按原文核验概念')!.masteryScore).toBeNull();
+      expect(byLabel.get('按原文核验概念')!.extractionCount).toBe(0);
+      // 卡头：3 个已进入教学，图谱无自有概念，缺口数量进 title 悬停
+      expect(w.text()).toContain('3 个已进入教学');
+      expect(w.text()).not.toContain('未进入教学');
+      expect(w.find('.mk-card__meta').attributes('title')).toContain('已按教学清单补成无关联节点');
       w.unmount();
     } finally {
       if (origDetail) detailMock.mockImplementation(origDetail);
