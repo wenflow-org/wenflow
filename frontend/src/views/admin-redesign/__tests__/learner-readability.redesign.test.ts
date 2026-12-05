@@ -113,12 +113,17 @@ describe('LearnerCenter 告警拆档与口径（P1#16/17 + P2）', () => {
     await row.trigger('click');
     expect(subPage.value).toMatchObject({ view: 'learner', tab: 'evidence' });
     expect(subPage.value?.id).toBeTruthy();
-    // 2026-11-29：五张学习列表统一显式「详情」入口（行点击仍直达证据页签）
+    // 五张学习列表统一显式「详情」入口（行点击仍直达证据页签）；
+    // 2026-12-05：提醒动作收进 ⋯，行内可见动作只剩「详情」
     const labels = row.findAll('.mk-actions button').map((b) => b.text());
     expect(labels[0]).toBe('详情');
     expect(labels).not.toContain('干预');
-    expect(labels).toContain('发提醒');
-    expect(row.findAll('.mk-actions button').find((b) => b.text() === '发提醒')!.attributes('title')).toContain('填写提醒内容')
+    expect(labels).not.toContain('发提醒');
+    await row.find('.mk-actions .mk-menu__btn').trigger('click');
+    await nextTick();
+    const remind = row.findAll('.mk-menu__pop .mk-menu__item').find((b) => b.text() === '发提醒')!;
+    expect(remind.exists()).toBe(true);
+    expect(remind.attributes('title')).toContain('填写提醒内容');
     w.unmount();
   });
 
@@ -129,7 +134,9 @@ describe('LearnerCenter 告警拆档与口径（P1#16/17 + P2）', () => {
     const w = mount(LearnerCenter);
     await settle();
     const riskRow = w.findAll('tbody tr').find((r) => r.text().includes('乙'))!;
-    const intervene = riskRow.findAll('.mk-actions button').find((b) => b.text() === '发提醒')!;
+    await riskRow.find('.mk-actions .mk-menu__btn').trigger('click');
+    await nextTick();
+    const intervene = riskRow.findAll('.mk-menu__pop .mk-menu__item').find((b) => b.text() === '发提醒')!;
     await intervene.trigger('click');
     await settle();
     const modal = document.body.querySelector('.mk-modal')!;
@@ -154,7 +161,9 @@ describe('LearnerCenter 告警拆档与口径（P1#16/17 + P2）', () => {
     const w = mount(LearnerCenter);
     await settle();
     const riskRow = w.findAll('tbody tr').find((r) => r.text().includes('乙'))!;
-    await riskRow.findAll('.mk-actions button').find((b) => b.text() === '发提醒')!.trigger('click');
+    await riskRow.find('.mk-actions .mk-menu__btn').trigger('click');
+    await nextTick();
+    await riskRow.findAll('.mk-menu__pop .mk-menu__item').find((b) => b.text() === '发提醒')!.trigger('click');
     await settle();
     const modal = document.body.querySelector<HTMLElement>('.mk-modal')!;
     // 标题已预填，直接发送

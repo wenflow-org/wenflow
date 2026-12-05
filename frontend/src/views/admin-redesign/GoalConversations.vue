@@ -97,6 +97,14 @@
             :options="gcStatusOptions"
             :active="gcStatusKey !== 'all'"
           />
+          <!-- 排除测试账号（2026-12-05 五页统一）：默认开启，列表与 KPI 同步收窄。
+               不加这颗开关时，vcheck_/e2e_ 那批回归账号会混进顶部 KPI，把完成率与均值拉偏。 -->
+          <MkSwitch
+            v-model="excludeTest"
+            label="排除测试账号"
+            :title="EXCLUDE_TEST_HINT"
+            @update:model-value="load(true)"
+          />
         </div>
         <div class="mk-card__head-right">
           <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位——
@@ -153,7 +161,7 @@
             <th
               v-if="showCol('turns')"
               scope="col"
-              class="mk-th--sortable gc-c-turns"
+              class="mk-th--sortable mk-num gc-c-turns"
               :aria-sort="gcSortState('turns')"
               @click="toggleGcSort('turns')"
             ><button type="button" class="mk-th__btn" @click.stop="toggleGcSort('turns')">澄清轮次<span class="mk-th__caret" aria-hidden="true"></span></button></th>
@@ -232,7 +240,7 @@
                 >未生成路径</span>
               </div>
             </td>
-            <td v-if="showCol('turns')">
+            <td v-if="showCol('turns')" class="mk-num gc-c-turns">
               <span v-if="r.turns != null" class="gc-turns">{{ r.turns }} 轮</span>
               <span v-else class="mk-na">—</span>
             </td>
@@ -332,6 +340,8 @@ import MkKpi from '@/components/mk/MkKpi.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import { useTableSort } from './useTableSort'
 import MkCols from '@/components/mk/MkCols.vue'
+import MkSwitch from '@/components/mk/MkSwitch.vue'
+import { EXCLUDE_TEST_HINT } from './excludeTest'
 import MkLearnerCell from '@/components/mk/MkLearnerCell.vue'
 import { adminGoalConversationsApi } from '@/api/adminApi'
 import { toast } from '@/utils/toast'
@@ -468,6 +478,8 @@ const completionRatePct = computed(() => {
 })
 const keyword = ref('')
 const statusFilter = ref('')
+/** 排除测试账号（2026-12-05）：默认 true。关掉才纳入 vcheck_/e2e_ 那批回归账号。 */
+const excludeTest = ref(true)
 /* 「未生成路径」（2026-10-08；2026-10-27 升为 KPI 卡）：已完成但尚未生成学习路径的异常会话。
    进行中还没走到生成步骤是正常态，不再计入；与状态筛选叠加为 AND，再点 KPI 卡或清除 token 即取消。 */
 const noPathOnly = ref(false)
@@ -593,9 +605,11 @@ const isFailedRow = (r: Row) => String(r.status || '').toLowerCase() === 'failed
 
 /** 状态词一律走全局字典（单源）；空值给「—」。原私有字典与 statusText 逐条重合，故删除 */
 const statusLabel = (s: string) => statusText(s) || '—'
-/* spec 语义色：失败 = 需立即行动（红）；取消 / 放弃 = 不适用（灰）；已完成 = ok */
-const statusBadge = (s: string) =>
-  s === 'completed' ? 'mk-badge--ok' : s === 'failed' ? 'mk-badge--bad' : s === 'active' ? 'mk-badge--info' : 'mk-badge--muted'
+/* 状态语义色（2026-12-05 五页降噪）：只给「需人工介入」的异常留色。
+   原实现 completed=绿实心、active=蓝实心——一屏几十行连排亮绿/亮蓝胶囊，
+   常态被画成了成就与告警，真正失败的那几行反而淹在里面。
+   现在：已完成 / 进行中 = 中性软标；失败 = 红（唯一需要立即行动的档）；其余灰。 */
+const statusBadge = (s: string) => (s === 'failed' ? 'mk-badge--bad' : 'mk-badge--muted')
 
 /** 状态列出词口径（2026-10-15 用户拍板）：状态列只说「阶段列说不出的话」——
     进行中族（active 等）必然落在澄清/方案某个阶段上，与阶段列同出两枚同色蓝胶囊属复读，
@@ -820,8 +834,8 @@ async function load(force = false) {
   loadError.value = ''
   try {
     // 首屏主体是会话列表：只 await 列表接口，页面就绪时间不再被 stats 拖住；
-    // 默认口径 = 全部非虚拟账号（2026-10-21 拍板：虚拟学习者的对话归虚拟学习者域）
-    const listRes = await adminGoalConversationsApi.list({ limit: LIST_LIMIT })
+    // 口径随「排除测试账号」开关走（默认排除），与 stats 同一份判据
+    const listRes = await adminGoalConversationsApi.list({ limit: LIST_LIMIT, excludeTest: excludeTest.value })
     const body = listRes.data?.data ?? listRes.data ?? {}
     rows.value = ((body.conversations as Record<string, unknown>[]) || []).map(mapRow)
     listTotal.value = Number(body.pagination?.total ?? rows.value.length)
@@ -843,7 +857,7 @@ async function load(force = false) {
   /* stats 非阻塞后台拉取：到达后回填 KPI 面板（总量/参与用户/近 7 日新增）与状态分布带。
      三态（P1#6）：失败时置 statsError（错误条 + 重试，KPI 卡显「—」），
      绝不回滚列表、不阻塞首屏；代际不符（已发起新一轮 load）的迟到响应直接丢弃 */
-  void adminGoalConversationsApi.getStats()
+  void adminGoalConversationsApi.getStats(undefined, undefined, undefined, excludeTest.value)
     .then((statsRes) => {
       if (seq !== statsReqSeq) return
       const s = statsRes?.data?.data ?? statsRes?.data
@@ -1010,9 +1024,11 @@ onMounted(() => {
   color: var(--mk-ink);
 }
 .gc-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-/* 澄清轮次（2026-11-09 用户走查图 1）：「7 轮」是短读数，右对齐会让表头与数据分站两侧、
-   并与左侧「最近活动」只隔 200px 空白却被读成黏在一起。改跟表头一起左对齐
-   （判例：教学会话的「12 分钟」），等宽数字保住竖向读数对齐。 */
+/* 澄清轮次（2026-12-05 五页统一）：改回右对齐 + tabular-nums。
+   2026-11-09 曾因「表头在左、数据在右各站一边」改为左对齐，但那个问题来自**表头没有一起右对齐**
+   ——全站原语 `.mk-table th.mk-num { text-align: right }` 就是为这件事存在，表头挂上 mk-num
+   即可同侧对齐。左对齐的代价是实测右侧空出 53px（列宽 84px、文字 31px），
+   一列短读数孤零零贴在左边，反而更像排版坏了。 */
 .gc-turns { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* 分布条已退役（2026-10-17）：原页面级分布带连同 .gc-distband 类一起下线，
    卡头状态 pills 与「未生成路径」快筛并列；页面级间距仍由 .mk-page 的 --mk-stack-gap 统一供 */

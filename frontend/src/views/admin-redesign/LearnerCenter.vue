@@ -62,18 +62,17 @@
         :aria-pressed="pill === 'lowconf'"
         @click="togglePill('lowconf')"
       />
+      <!-- 「平均置信度」与「数据覆盖率」合并为一张（2026-12-05 走查）：
+           两者都是置信度的衍生读数——均值说明「评估准不准」，覆盖率说明「这个均值是基于
+           多少人有数据算出来的」（4/13 位 vs 31/76 位时，同一个 60% 的含义完全不同）。
+           拆成两张卡时单卡只有 120px 宽，还比其余四页多出一张。现在主值给均值、
+           副行给覆盖率，一张卡说完整。 -->
       <MkKpi
         label="平均置信度"
         :value="kpiValue(avgConfText)"
-        :hint="avgConfHint"
+        :value-note="loadFailed ? '' : coverageFractionText"
+        :title="loadFailed ? '' : `${avgConfHint}｜覆盖率：${coverageTitle}`"
         :tone="loadFailed ? 'muted' : ''"
-      />
-      <MkKpi
-        label="数据覆盖率"
-        :value="kpiValue(confCoverageText)"
-        :title="coverageTitle"
-        :tone="loadFailed || confCoverageText === '—' ? 'muted' : ''"
-        :value-note="loadFailed ? '' : coverageNote"
       />
     </section>
 
@@ -105,6 +104,15 @@
           />
         </div>
         <div class="mk-card__head-right">
+          <!-- 排除测试账号（2026-12-05 五页统一）：默认开启。本页 KPI 此前被 vcheck_/e2e_
+               那批回归账号摊薄（dev.db 实测：非虚拟 81 个账号里 63 个是测试账号，
+               「平均掌握度」被压到 18%）。开关经 live.ts 的共享口径重拉，KPI 与表格同源。 -->
+          <MkSwitch
+            :model-value="liveLearnersExcludeTest"
+            label="排除测试账号"
+            :title="EXCLUDE_TEST_HINT"
+            @update:model-value="setLiveLearnersExcludeTest"
+          />
           <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位 -->
           <MkFilterSearch v-model="keyword" placeholder="搜索名称 / 邮箱 / ID" />
           <!-- 全部重算作用于「当前筛选」的整批人，不是某一行：放在工具栏搜索框旁，
@@ -280,39 +288,32 @@
             </td>
             <td>
               <!-- 操作列（2026-10-27 曾因行点击可用而撤掉详情；2026-11-29 恢复显式入口）：
-                   五张学习列表的操作列统一以「详情」开头，测试账号也不再只剩 ⋯。
-                   「发提醒」实际就是给这个人发一条站内信（adminNotificationsApi.send），
-                   风险行的琥珀色已撤——风险摘要在左侧列，动作本身与风险无关，颜色只保留一种。
-                   「重算」这种低频维护动作收进 ⋯。 -->
+                   五张学习列表的操作列统一为「详情 · ⋯」（2026-12-05 走查）。
+                   「发提醒 / 发邀请」原先是每行常驻的亮蓝文字——一屏十几行连排，
+                   连 100% 掌握者和测试号都亮着，抢掉了「需关注」这层真正的行动信号。
+                   它是低频人工动作，收进 ⋯ 菜单（与「重算」并列）；行内只留详情。
+                   「发提醒」实际就是给这个人发一条站内信（adminNotificationsApi.send）。 -->
               <div class="mk-actions">
                 <button
                   type="button"
                   class="mk-link"
                   @click.stop="openDetail(r)"
                 >详情</button>
-                <!-- 2026-11-01 外部评审 P2：对「未开始」且没有任何在学路径的空白账号，
-                     给的却是蓝色高亮的「发提醒」，而预填正文是「希望保持当前学习节奏」——
-                     对该账号语义不成立，也容易误触骚扰。这类行改为「发邀请」，文案同步。
-                     2026-11-29：可见动作等长（详情 / 发提醒 / 发邀请），右对齐不再参差。 -->
-                <button
-                  v-if="isLive && !r.isTestAccount"
-                  type="button"
-                  class="mk-link"
-                  :title="notStarted(r) ? '发送站内邀请（站内信）：该学习者还没有开始任何学习' : '点击填写提醒内容，发送前可修改或取消。发出后可在「站内通知」删除'"
-                  @click.stop="openIntervene(r)"
-                >{{ notStarted(r) ? '发邀请' : '发提醒' }}</button>
-                <!-- 测试账号没有提醒动作，但操作列右对齐：留同宽 disabled 占位，
-                     保证每行「详情」落在同一竖线，不因少一个动作而整行右移。 -->
-                <button
-                  v-else-if="isLive && r.isTestAccount"
-                  type="button"
-                  class="mk-link lc-act-ghost"
-                  disabled
-                  title="测试账号不发送站内提醒"
-                >发提醒</button>
                 <div class="mk-menu">
                   <button type="button" class="mk-menu__btn" aria-label="更多操作" aria-haspopup="menu" :aria-expanded="rowMenu === r.id" @click.stop="toggleRowMenu(r.id)">⋯</button>
                   <div v-if="rowMenu === r.id" class="mk-menu__pop" role="menu" aria-label="更多操作" :style="rowPopStyle" @click.stop>
+                    <!-- 对「未开始」且没有任何在学路径的空白账号，给的却是「发提醒」，而预填正文是
+                         「希望保持当前学习节奏」——对该账号语义不成立（2026-11-01 外部评审 P2），
+                         这类行改为「发邀请」。测试账号没有这个动作，菜单里不出现。 -->
+                    <button
+                      v-if="isLive && !r.isTestAccount"
+                      type="button"
+                      class="mk-menu__item"
+                      role="menuitem"
+                      :title="notStarted(r) ? '发送站内邀请（站内信）：该学习者还没有开始任何学习' : '填写提醒内容后发送，发出后可在「站内通知」删除'"
+                      @click="closeRowMenu(); openIntervene(r)"
+                    >{{ notStarted(r) ? '发邀请' : '发提醒' }}</button>
+                    <div v-if="isLive && !r.isTestAccount" class="mk-menu__sep" role="separator" aria-hidden="true"></div>
                     <button
                       type="button"
                       class="mk-menu__item"
@@ -391,7 +392,9 @@
 <script setup lang="ts">
 import { computed, getCurrentInstance, onBeforeUnmount, ref, watch } from 'vue'
 import { openSubPage, isLive, LEARNER_DETAIL_LANDING } from './store'
-import { liveLearners, liveLearnersTotal, liveRecomputeLearner, refreshLiveLearners, liveLoading, liveFailures, liveFailureRaw, loadLiveData, timeAgo, errMsg } from './live'
+import { liveLearners, liveLearnersTotal, liveRecomputeLearner, refreshLiveLearners, liveLoading, liveFailures, liveFailureRaw, loadLiveData, timeAgo, errMsg, liveLearnersExcludeTest, setLiveLearnersExcludeTest } from './live'
+import MkSwitch from '@/components/mk/MkSwitch.vue'
+import { EXCLUDE_TEST_HINT } from './excludeTest'
 import { evidenceLowConfidence } from './evidence'
 import { askConfirm } from './useConfirm'
 import { toast } from '@/utils/toast'
@@ -727,18 +730,12 @@ const avgConfText = computed(() => {
 })
 /* 2026-10-23：疲劳高 / 趋势下降两个派生计数随卡片撤除（同上注释）——它们仍参与
    isRisk 与「需关注」判定，只是不再单独占一张读数卡。 */
-const confCoverageText = computed(() =>
-  rows.value.length ? `${Math.round((confRows.value.length / rows.value.length) * 100)}%` : '—'
+/** 合并卡副行的 X/Y：「有数据 / 已加载」——均值背后到底几个人，比百分比更好核对。
+    2026-12-05 六卡→五卡时由独立卡挪到这里（原 coverageNote / confCoverageText 随卡撤除）。 */
+const coverageFractionText = computed(() =>
+  loadFailed.value || !rows.value.length ? '' : `${confRows.value.length}/${rows.value.length} 位`
 )
-/** 数据覆盖率卡副注（2026-11-09 审计 #3）：X/Y 位有快照，分母已加载学习者，分子有学习任务且
- *  测得置信度的快照，与卡面百分比同源，失败态不显注。
- *  2026-11-11 全站打磨：1280 宽六卡一排时完整句会被卡右侧裁掉——副注只留 X/Y，全句在 title。 */
-const coverageNote = computed(() =>
-  loadFailed.value || !rows.value.length
-    ? ''
-    : `${confRows.value.length}/${rows.value.length} 位`
-)
-/** 覆盖率卡口径（2026-11-11 困惑测试 #32）：分子是「有学习任务且测得置信度」，不是「有快照」
+/** 覆盖率口径（2026-11-11 困惑测试 #32）：分子是「有学习任务且测得置信度」，不是「有快照」
     （已加载学习者人人有快照）；未开始学习的用户计入分母。 */
 const coverageTitle = computed(
   () => `有学习任务且测得置信度的学习者 ${confRows.value.length} / 已加载 ${rows.value.length} 位。未开始学习的学习者计入分母`
@@ -1029,7 +1026,11 @@ defineExpose({ progressMainTitle, progressNote })
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  color: var(--mk-amber);
+  /* 中性正文色（2026-12-05 降噪）：原为琥珀色，整列几十行一起刷成亮黄，
+     整张表右半边一片告警，读起来像每一行都出了事故。
+     风险摘要是「这个人在哪卡住了」的说明文字，不是严重度——严重度由「需关注」KPI
+     与风险行筛选项表达。需要强调时靠内容本身（「等 5 个概念掌握薄弱」已被读到）。 */
+  color: var(--mk-ink);
   font-size: var(--mk-admin-fs-body);
   max-width: 100%;
   overflow: hidden;
@@ -1061,10 +1062,22 @@ defineExpose({ progressMainTitle, progressNote })
 .lc-updated { white-space: nowrap; color: var(--mk-faint); font-size: var(--mk-admin-fs-body); }
 .lc-fresh { white-space: nowrap; color: var(--mk-muted); font-size: var(--mk-admin-fs-body); }
 /* 测试账号的 disabled 占位：只占宽保证「详情」竖线对齐，不再像一个可点动作 */
-.lc-act-ghost { opacity: 0.4; cursor: default; }
 .conf { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; font-weight: 400; color: var(--mk-muted); cursor: help; }
-.conf__lack { font-style: normal; font-size: var(--mk-admin-fs-aux); font-weight: 700; color: var(--mk-amber); background: var(--mk-amber-bg); border-radius: 6px; padding: 1px 6px; margin-left: 6px; }
-.conf--low { color: var(--mk-amber); }
+/* 「证据不足」（2026-12-05 降噪）：原是琥珀实心底 + 700 字重，与「异常」同级，
+   一屏几十行连排成一条黄色带。它是次级说明（这个数别太当真），不是待处理异常——
+   退成极浅灰软标：仍在，但不抢「需关注 / 异常」的注意力。 */
+.conf__lack {
+  font-style: normal;
+  font-size: var(--mk-admin-fs-aux);
+  font-weight: 500;
+  color: var(--mk-muted);
+  background: var(--mk-surface-3);
+  border: 1px solid var(--mk-line);
+  border-radius: 6px;
+  padding: 1px 6px;
+  margin-left: 6px;
+}
+.conf--low { color: var(--mk-muted); }
 /* 置信格左对齐：百分比 + 「证据不足」徽章左缘起排，各行读数同起点；
    原 56px 迷你条已撤（2026-10-22 用户「信息密度比较高」）——数值本身已带两位有效数字，
    条只重复了同一读数一次，且低置信行多了徽章把条推来推去。 */

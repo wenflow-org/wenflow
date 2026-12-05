@@ -20,7 +20,7 @@ import {
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/audit-context';
 import { logger } from '../../utils/logger';
-import { buildNonVirtualUserWhere } from '../../utils/test-account';
+import { buildListUserWhere, parseExcludeTest } from '../../utils/test-account';
 import simulationCoordinator from '../../coordinators/simulation.coordinator';
 import { regeneratePathCoreFromStoredGoal } from '../../services/learning/path-regeneration.service';
 import { isPathMutationConflictError } from '../../services/learning/path-mutation-safety';
@@ -45,6 +45,7 @@ router.get('/paths', async (req: Request, res: Response) => {
     const subject = typeof req.query.subject === 'string' && req.query.subject.trim() ? String(req.query.subject).trim() : undefined;
     const keyword = typeof req.query.keyword === 'string' && req.query.keyword.trim() ? String(req.query.keyword).trim() : undefined;
     const includeTest = String(req.query.includeTest || '') === 'true';
+    const excludeTest = parseExcludeTest(req.query.excludeTest);
     // 按学习者收窄（学习者详情页的路径作用域选择器要列出「这个人名下的路径」——
     // 此前只能拉全库再前端过滤，治理面越大越不成立）
     const userId = typeof req.query.userId === 'string' && req.query.userId.trim() ? String(req.query.userId).trim() : undefined;
@@ -60,9 +61,9 @@ router.get('/paths', async (req: Request, res: Response) => {
         { users: { name: { contains: keyword } } },
       ];
     }
-    // 默认 = 全部非虚拟账号（2026-10-21 拍板：测试/审计账号只是行内备注）；
-    // includeTest=1 是按 id 直查虚拟账号路径的逃生口（学习者详情），不是页面视角
-    if (!includeTest) where.users = await buildNonVirtualUserWhere();
+    // 默认 = 真实账号（2026-12-05 起排除测试/审计账号）；
+    // excludeTest=false 退回仅排除虚拟；includeTest=1 是按 id 直查虚拟账号路径的逃生口（学习者详情）
+    if (!includeTest) where.users = await buildListUserWhere(excludeTest);
 
     const [paths, total] = await Promise.all([
       findLearningPathsForAdmin(where, skip, limit),
@@ -263,9 +264,10 @@ router.get('/stats', async (req: Request, res: Response) => {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
 
-    // 口径与 /paths 同一判据：默认全部非虚拟账号；includeTest=true 时含虚拟学习者
+    // 口径与 /paths 同一判据：默认只算真实账号；excludeTest=false 含测试；includeTest=true 含虚拟
     const includeTest = String(req.query.includeTest || '') === 'true';
-    const [total, byStatus, bySubject, totalMilestones, totalTasks] = await getLearningContentStats(includeTest);
+    const excludeTest = parseExcludeTest(req.query.excludeTest);
+    const [total, byStatus, bySubject, totalMilestones, totalTasks] = await getLearningContentStats(includeTest, excludeTest);
 
     res.json({
       success: true,

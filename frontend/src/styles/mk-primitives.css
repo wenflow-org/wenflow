@@ -821,19 +821,26 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
   }
   /* fill 布局（卡高固定、表格区内滚、分页器吸底）再叠一层底部渐隐（2026-12-03 走查 P2-5）：
      2K 学习路径 / 720 用户账号滚到顶部时最后一行被卡在滚动区下缘、紧接着就是分页条，
-     看上去像被分页条压掉半截。底部留白 16px（见下方 fill 规则）+ 12px 渐隐，让「还有内容」
+     看上去像被分页条压掉半截。底部留白 16px（见下方 fill 规则）+ 渐隐，让「还有内容」
      显式可见；滚到底时渐隐正好落在 16px 留白上，不裁任何字形。判例同 LearnerCenter
-     .lc-tablewrap（2026-11-09 审计 #1）。两层遮罩用 intersect 求交，右缘提示照旧。 */
+     .lc-tablewrap（2026-11-09 审计 #1）。两层遮罩用 intersect 求交，右缘提示照旧。
+
+     2026-12-05 渐隐从 12px 加深到 44px：12px 只够盖住行线，半截的字形照样硬切在边界上
+     （目标对话 / 学习路径 / 学习状态三页实测：1280×720 下滚动区 400px、行高 64~84px，
+     静止只露出 5 行，第 6 行被分页条拦腰切 28~47px）。44px 大于半行高，
+     被切的那一行会整体读作「渐隐中的下一行」，而不是「被裁掉的一行」。
+     不动布局：这三页每页 15 行、靠分页器吸底翻页，改成整页滚动会把分页器推到
+     1323px（视口 720），翻页要额外滚一次——那不是修复，是把问题换个地方。 */
   .mk-card--fill > .mk-table-scroll {
     -webkit-mask-image:
-      linear-gradient(to bottom, black 0, black calc(100% - 12px), transparent 100%),
+      linear-gradient(to bottom, black 0, black calc(100% - 44px), transparent 100%),
       linear-gradient(to right, black calc(100% - 36px), transparent);
     -webkit-mask-repeat: no-repeat;
     -webkit-mask-size: 100% 100%, calc(100% + 36px) 100%;
     -webkit-mask-position: 0 0, 0 0;
     -webkit-mask-composite: source-in;
     mask-image:
-      linear-gradient(to bottom, black 0, black calc(100% - 12px), transparent 100%),
+      linear-gradient(to bottom, black 0, black calc(100% - 44px), transparent 100%),
       linear-gradient(to right, black calc(100% - 36px), transparent);
     mask-repeat: no-repeat;
     mask-size: 100% 100%, calc(100% + 36px) 100%;

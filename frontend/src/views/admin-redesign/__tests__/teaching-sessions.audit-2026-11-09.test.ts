@@ -296,10 +296,19 @@ describe('课后总结列的信号徽章（对齐顶部 KPI）', () => {
     // 2026-12-04 视觉降噪：「有总结」由正向胶囊改为弱化文字，不再计入 ts-out 徽章
     expect(badges('ok-1')).toEqual([]);
     expect(wrapper.findAll('tbody tr')[0].find('.ts-out__ok').text()).toBe('有总结');
-    expect(badges('abn-1')).toContain('异常');
+    /* 2026-12-05：「异常」在总结格降为弱化文字（.ts-out__abn），不再是红徽章——
+       该事实已由「状态」列的红胶囊在同一行表达，相邻两列复读只会把单元格挤成两个色块。
+       判据不变（失败 / 收尾失败 / 超时），只是不再发色。 */
+    const abnText = (id: string) => {
+      const row = wrapper.findAll('tbody tr').find((r) => r.text().includes('主题 ' + id))!;
+      return row.find('.ts-out__abn').exists() ? row.find('.ts-out__abn').text() : '';
+    };
+    expect(abnText('abn-1')).toBe('异常');
+    expect(abnText('ok-1')).toBe('');
     expect(badges('adv-1')).toContain('有建议');
-    expect(badges('both-1')).toEqual(['缺总结', '异常', '有建议']);
-    // 异常徽章与顶部「异常」卡同判据：失败 / 收尾失败 / 超时
+    expect(badges('both-1')).toEqual(['缺总结', '有建议']);
+    expect(abnText('both-1')).toBe('异常');
+    // 异常标注与顶部「异常」卡同判据：失败 / 收尾失败 / 超时
     expect(badges('abn-1')).not.toContain('有建议');
     wrapper.unmount();
   });

@@ -131,6 +131,14 @@
           />
         </div>
         <div class="mk-card__head-right">
+          <!-- 排除测试账号（2026-12-05 五页统一）：本页左组已有 4 个维度下拉，
+               开关落在右组搜索框前，不与维度挤在一行。默认开启，列表与 KPI 同源收窄。 -->
+          <MkSwitch
+            v-model="excludeTest"
+            label="排除测试账号"
+            :title="EXCLUDE_TEST_HINT"
+            @update:model-value="refreshNow"
+          />
           <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位 -->
           <MkFilterSearch v-model="keyword" placeholder="搜索主题 / 学习者 / 邮箱" />
           <!-- 口径切换/刷新加载反馈（2026-10-06 审核 F2-3）：列表接口实测可滞后数秒，
@@ -297,12 +305,14 @@
                   <span v-else class="mk-na">—</span>
                   <!-- 2026-11-09 用户走查（图 3）：顶部「异常 2 / 有建议 14」在列里找不到落点——
                        这两条信号就地透出（徽章，不再只住在 title 里），KPI 数字因此可以逐行对上。
-                       异常与状态列同源（失败 / 收尾失败 / 超时），这里只做「属于异常档」的一次显式标注；
-                       有建议是课后建议（附注），处置细节仍走悬停。 -->
+                       2026-12-05 降噪：异常不再重复出标。它已经由「状态」列的红胶囊
+                       （失败 / 超时 / 收尾失败）在同一行表达，再在总结格叠一枚红标，
+                       等于同一事实相邻两列复读，且把总结格挤成「缺总结 + 异常」两个色块。
+                       有建议保留——它只有这一处落点。 -->
                   <span
                     v-if="ABNORMAL_STATUSES.has(r.status)"
-                    class="mk-badge mk-badge--sm mk-badge--bad"
-                    title="失败 / 收尾失败 / 超时：与顶部「异常」卡是同一批课"
+                    class="ts-out__abn"
+                    title="失败 / 收尾失败 / 超时：与顶部「异常」卡是同一批课（状态列已标红）"
                   >异常</span>
                   <!-- 建议信号（2026-11-09 用户走查图 3）：顶部「有建议 14」原先在列里没有落点，
                        只有 title 里半句话。这里按处置态出徽章：仍需人看 = 「有建议」（按优先级着色），
@@ -406,6 +416,8 @@ import { useSafePolling } from '@/composables/useSafePolling'
 import MockSkeletonTable from './SkeletonTable.vue'
 import Pagination from './Pagination.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
+import MkSwitch from '@/components/mk/MkSwitch.vue'
+import { EXCLUDE_TEST_HINT } from './excludeTest'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import AdminFilterSelect from '@/components/mk/AdminFilterSelect.vue'
 import { useTableSort } from './useTableSort'
@@ -516,6 +528,11 @@ const truncated = computed(() => rows.value.length >= LIST_LIMIT)
    代际比对确保只有最新一笔写回 rows/总数，迟到的旧口径响应不得覆盖新口径。 */
 let fetchSeq = 0
 
+/** 排除测试账号（2026-12-05 五页统一）：默认 true，列表与 KPI 同源收窄。
+    声明必须在 fetchRows 之前——下方的 watch 是 immediate 的，挂载当帧就会调用 fetchRows，
+    放在后面会命中 TDZ（实测报 "Cannot access 'excludeTest' before initialization"，整页加载失败）。 */
+const excludeTest = ref(true)
+
 /* 静默拉取：成功即整表替换；失败保留旧数据（轮询不闪空态），并标记错误条。
    force = true 绕过页面级 TTL 缓存（显式刷新/口径切换/轮询用） */
 async function fetchRows(force = false): Promise<boolean> {
@@ -525,6 +542,7 @@ async function fetchRows(force = false): Promise<boolean> {
   try {
     const res = await adminTeachingSessionsApi.list({
       limit: LIST_LIMIT,
+      excludeTest: excludeTest.value,
       ...(onlyAdvisory.value ? { onlyWithAdvisory: true } : {})
     })
     // 已有更新的一笔在途/已回写 → 丢弃本笔（防旧口径覆盖新口径）
@@ -1297,7 +1315,10 @@ defineExpose({ refreshNow })
 .ts-mode { white-space: nowrap; }
 /* 产物格：有总结弱化文字、缺总结琥珀徽章；建议处置并入 title，不再占行内位置。 */
 .ts-out { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.ts-out__ok { color: var(--mk-muted); font-size: var(--mk-admin-fs-aux); white-space: nowrap; }/* 加载失败错误条：形态回归共享 .mk-alert--row（红底/字号/按钮形态），页私有只留外边距 */
+.ts-out__ok { color: var(--mk-muted); font-size: var(--mk-admin-fs-aux); white-space: nowrap; }
+/* 「异常」在总结格只作弱化标注（2026-12-05）：状态列已用红胶囊标出同一事实，
+   这里再叠一枚红徽章只是把单元格挤成两个色块。保留文字落点（KPI 能逐行对上），不发色。 */
+.ts-out__abn { color: var(--mk-faint); font-size: var(--mk-admin-fs-aux); white-space: nowrap; }/* 加载失败错误条：形态回归共享 .mk-alert--row（红底/字号/按钮形态），页私有只留外边距 */
 .ts-error { margin: 0 16px 10px; }
 .ts-stale-note { margin: 0 16px 6px; color: var(--mk-muted); font-size: var(--mk-admin-fs-aux); }/* 状态分布卡已退役改 buckets 构成带（2026-10-04；原语 MkBuckets 已随无引用下线）。
    4K：抽屉加宽 + 字号跟随壳层放大（置于基础样式之后确保覆盖） */

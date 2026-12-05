@@ -1258,7 +1258,9 @@ describe('LearnerDetail 进度卡路径状态徽章（P1-1）', () => {
       expect(card, '路径进度卡应存在').toBeTruthy();
       const badge = card!.find('.mk-badge');
       expect(badge.text()).toBe('学习中');
-      expect(badge.classes()).toContain('mk-badge--ok');
+      /* 2026-12-05 五页降噪：常态状态（学习中 / 已完成）退回中性软标，
+         只有失败保留警示色（见 opsShared.PATH_STATUS_BADGE）。 */
+      expect(badge.classes()).toContain('mk-badge--muted');
       expect(badge.attributes('title')).toBe('路径状态：学习中');
       w.unmount();
     } finally {

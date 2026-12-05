@@ -1,8 +1,16 @@
 /**
- * 口径开关退役回归（2026-10-21 用户拍板「没有测试，测试只是备注」）：
- * - 教学组六页不再渲染「真实 / 测试」视角开关（DataScopeToggle 已删除）；
- * - 列表请求不再携带 includeTest / testOnly / qaOnly（后端默认 = 全部非虚拟账号）；
- * - 账号页把测试/审计账号当普通账号列出，行内一枚「测试」备注即可，虚拟账号不在此列。
+ * 口径开关回归。
+ *
+ * 2026-10-21 曾拍板「没有测试，测试只是备注」：教学组六页撤掉「真实 / 测试」视角开关，
+ * 列表请求不带 includeTest / testOnly / qaOnly（后端默认 = 全部非虚拟账号）。
+ *
+ * 2026-12-05 走查推翻前半条：dev.db 实测非虚拟 81 个账号里 63 个是测试账号
+ * （vcheck_ 48 / e2e_ 8 / ui_ 6 / flow_verify_ 1），真实账号只有 18 个——
+ * 这些账号在表里挂着「测试」灰标，却一直参与顶部 KPI，把「平均掌握度」压到 18%。
+ * 五页恢复「排除测试账号」开关（默认开启），请求带 excludeTest。
+ *
+ * 仍然成立的：不渲染旧的 DataScopeToggle（.ds-toggle）；不走 testOnly / qaOnly 双视角；
+ * 账号页把测试/审计账号当普通账号列出，行内一枚「测试」备注即可。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -140,24 +148,26 @@ beforeEach(() => {
 });
 
 describe('教学组：口径开关已退役', () => {
-  it('教学会话：请求不带任何视角参数，页头无 真实/测试 开关', async () => {
+  it('教学会话：请求带 excludeTest=true（默认排除测试账号），不挂旧视角开关', async () => {
     tsListMock.mockResolvedValue({ data: { success: true, data: { items: [tsRow()] } } });
     const w = mount(TeachingSessions, { global: { plugins: [mockRouter()] } });
     await flushPromises();
     await nextTick();
     await flushPromises();
-    expect(tsListMock).toHaveBeenCalledWith({ limit: 1000 });
+    expect(tsListMock).toHaveBeenCalledWith({ limit: 1000, excludeTest: true });
+    // 旧的「真实 / 测试」双视角开关仍然不存在（2026-10-21 撤除的那一套）
     expect(w.find('.ds-toggle').exists()).toBe(false);
     w.unmount();
   });
 
-  it('目标对话：请求与统计都不带视角参数，页头无开关', async () => {
+  it('目标对话：列表与统计都带 excludeTest=true，不挂旧视角开关', async () => {
     gcListMock.mockResolvedValue({ data: { success: true, data: { conversations: [gcRow()] } } });
     const w = mount(GoalConversations, { global: { plugins: [mockRouter()] } });
     await flushPromises();
     await flushPromises();
-    expect(gcListMock).toHaveBeenCalledWith({ limit: 1000 });
-    expect(gcStatsMock).toHaveBeenCalledWith();
+    expect(gcListMock).toHaveBeenCalledWith({ limit: 1000, excludeTest: true });
+    // getStats(includeTest, testOnly, qaOnly, excludeTest)：前三个留空，第四个跟随开关
+    expect(gcStatsMock).toHaveBeenCalledWith(undefined, undefined, undefined, true);
     expect(w.find('.ds-toggle').exists()).toBe(false);
     w.unmount();
   });

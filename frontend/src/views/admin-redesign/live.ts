@@ -1496,6 +1496,26 @@ export const liveLearners = ref<LiveLearner[]>([])
  *  2026-10-10 用户反馈「有多少加载多少」，842 账号不再被 500 截断） */
 export const liveLearnersTotal = ref<number | null>(null)
 
+/**
+ * 学习者列表「排除测试账号」口径（2026-12-05 学习状态页开关）。
+ *
+ * 为什么要做成模块级状态而不是页面局部 ref：liveLearners 是跨页共享域
+ * （学习状态列表、学习者详情的深链回退都读它）。如果只让列表页过滤，
+ * 详情页从 URL 直开一个测试账号时会因「列表行不存在」而少一层兜底。
+ * 这里统一收发：开关只影响列表口径，详情页仍能按 id 直查（后端 includeTest 默认）。
+ *
+ * dev.db 实测（2026-12-05）：非虚拟 81 个账号里 63 个是测试账号，
+ * 不过滤时「平均掌握度」被压到 18%——那不是一个能用来做运营判断的数。
+ */
+export const liveLearnersExcludeTest = ref(true)
+
+/** 学习状态页的开关：写入共享口径并立即重拉（列表与 KPI 同源）。 */
+export async function setLiveLearnersExcludeTest(v: boolean): Promise<void> {
+  if (liveLearnersExcludeTest.value === v) return
+  liveLearnersExcludeTest.value = v
+  await fetchLiveLearners()
+}
+
 function mapTrend(t?: string): 'up' | 'down' | 'flat' {
   if (t === 'improving' || t === 'up') return 'up'
   if (t === 'declining' || t === 'down') return 'down'
@@ -1507,9 +1527,9 @@ function mapFatigue(f?: string): string {
 }
 
 async function fetchLiveLearners(): Promise<void> {
-  // 全部非虚拟账号（2026-10-21 拍板：测试账号只是行内备注，不再单列视角）；
-  // 虚拟学习者不进教学组——它的学习数据在虚拟学习者详情「学习详情 →」里看
-  const res = await adminLearnerModelsApi.list({ limit: 2000 })
+  // 口径随学习状态页的「排除测试账号」开关走（默认排除）。
+  // 虚拟学习者始终不进教学组——它的学习数据在虚拟学习者详情「学习详情 →」里看
+  const res = await adminLearnerModelsApi.list({ limit: 2000, excludeTest: liveLearnersExcludeTest.value })
   const body = res.data?.data ?? res.data ?? {}
   const items = body.items || []
   // P1#16 数据层：接住分页 total（此前被丢弃，KPI 只能显示「已加载 N」）

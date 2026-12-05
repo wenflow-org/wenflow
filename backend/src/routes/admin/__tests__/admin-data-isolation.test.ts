@@ -121,7 +121,7 @@ describe('数据隔离（A3）：教学会话列表 GET /teaching-sessions', () 
     ...over,
   });
 
-  it('默认（无 includeTest）：只排除虚拟学习者，测试账号照常计入，响应带回行标记', async () => {
+  it('默认：真实账号口径（¬虚拟 ∧ ¬测试），测试账号被 id 排除', async () => {
     const handler = getRouteHandler(platformRouter, '/teaching-sessions', 'get');
     tsCount.mockResolvedValue(1);
     tsFindMany.mockResolvedValue([sessionRow()]);
@@ -130,14 +130,27 @@ describe('数据隔离（A3）：教学会话列表 GET /teaching-sessions', () 
     const where = tsFindMany.mock.calls[0][0].where;
     expect(where.users).toBeDefined();
     expect(where.users.isVirtualLearner).toBe(false);
-    // 测试/审计账号不再被 id 排除（2026-10-21：它们是普通账号，只是行内备注）
-    expect(where.users.id).toBeUndefined();
+    // 2026-12-05：默认排除测试/审计账号，否则 e2e_* 批量回归流量混进业务列表与 KPI
+    expect(where.users.id).toBeDefined();
+    expect(where.users.id).toHaveProperty('notIn');
     const countWhere = tsCount.mock.calls[0][0].where;
     expect(countWhere.users.isVirtualLearner).toBe(false);
 
     const items = res.body.data.items;
     expect(items[0].isVirtualLearner).toBe(false);
     expect(items[0].isTestAccount).toBe(false);
+  });
+
+  it('excludeTest=false：退回「仅排除虚拟学习者」，测试账号照常计入但带行标记', async () => {
+    const handler = getRouteHandler(platformRouter, '/teaching-sessions', 'get');
+    tsCount.mockResolvedValue(1);
+    tsFindMany.mockResolvedValue([sessionRow()]);
+    const res = await run(handler, { query: { limit: '100', excludeTest: 'false' } });
+
+    const where = tsFindMany.mock.calls[0][0].where;
+    expect(where.users.isVirtualLearner).toBe(false);
+    expect(where.users.id).toBeUndefined();
+    expect(res.body.data.items[0].isTestAccount).toBe(false);
   });
 
   it('includeTest=true：不附加用户过滤，虚拟/测试会话显式可见并带回标记', async () => {
@@ -176,7 +189,7 @@ describe('数据隔离（A3）：目标对话列表 GET /goal-conversations', ()
     ...over,
   });
 
-  it('默认（无 includeTest）：只排除虚拟学习者（软删也排除）', async () => {
+  it('默认：真实账号口径（软删也排除，测试账号按 id 排除）', async () => {
     const handler = getRouteHandler(goalConversationsRouter, '/', 'get');
     gcFindMany.mockResolvedValue([convRow()]);
     await run(handler, { query: {} });
@@ -185,8 +198,20 @@ describe('数据隔离（A3）：目标对话列表 GET /goal-conversations', ()
     expect(where.users).toBeDefined();
     expect(where.users.isVirtualLearner).toBe(false);
     expect(where.users.deletedAt).toBeNull();
-    expect(where.users.id).toBeUndefined();
+    // 2026-12-05：默认排除测试/审计账号（用户在走查里点名 e2e_long_*/vcheck_* 混进列表与 KPI）
+    expect(where.users.id).toHaveProperty('notIn');
     expect(gcCount.mock.calls[0][0].where.users).toBeDefined();
+  });
+
+  it('excludeTest=false：退回「仅排除虚拟学习者」，测试账号照常计入', async () => {
+    const handler = getRouteHandler(goalConversationsRouter, '/', 'get');
+    gcFindMany.mockResolvedValue([convRow()]);
+    await run(handler, { query: { excludeTest: 'false' } });
+
+    const where = gcFindMany.mock.calls[0][0].where;
+    expect(where.users.isVirtualLearner).toBe(false);
+    expect(where.users.deletedAt).toBeNull();
+    expect(where.users.id).toBeUndefined();
   });
 
   it('includeTest=true：不过滤，虚拟对话显式可见并带回标记', async () => {

@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import prisma from '../../config/database';
 import { isTestAccountUser } from '../../utils/test-account';
-import { buildNonVirtualUserWhere } from '../../utils/test-account';
+import { buildListUserWhere } from '../../utils/test-account';
 import { deriveTeachingSessionProgress } from '../teaching-session-progress.service';
 import { parseClosureObservation, type ClosureObservation } from '../learning/closure-observability';
 
@@ -115,6 +115,8 @@ export async function listTeachingSessionsDebug(params: {
   onlyMissingWrapup: boolean;
   /** 按 id 直查虚拟账号时置 true（学习者详情），不是页面视角 */
   includeTest: boolean;
+  /** 默认 true：排除测试/审计账号（2026-12-05）。false 退回仅排除虚拟学习者。 */
+  excludeTest?: boolean;
 }): Promise<unknown> {
   const { page, limit, userId, pathId, status, mode, onlyWithAdvisory, onlyMissingWrapup, includeTest } = params;
   /* 「有建议」同谓词（2026-11-10 口径统一）：页面 KPI / 行徽章用的是
@@ -140,7 +142,7 @@ export async function listTeachingSessionsDebug(params: {
     ...(onlyMissingWrapup
       ? { OR: [{ wrapup: null }, { NOT: { wrapup: { contains: 'topicSummary' } } }] }
       : {}),
-    ...(includeTest ? {} : { users: await buildNonVirtualUserWhere() }),
+    ...(includeTest ? {} : { users: await buildListUserWhere(params.excludeTest !== false) }),
   };
 
   const [total, sessions] = await Promise.all([

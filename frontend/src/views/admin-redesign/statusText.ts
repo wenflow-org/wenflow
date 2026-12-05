@@ -129,14 +129,13 @@ export function stageBadgeCls(s: string | null | undefined): string {
    路径域 active=学习中（opsShared.PATH_STATUS_BADGE）、目标对话 cancelled=bad 各自维护。 */
 export function sessionStatusBadgeCls(s: string | null | undefined): string {
   const key = String(s || '').toLowerCase()
-  if (key === 'completed' || key === 'done' || key === 'succeeded' || key === 'success') return 'mk-badge--ok'
+  /* 2026-12-05 五页降噪：常态退回中性软标。
+     原实现 completed='ok'（亮绿实心）——教学会话一屏 15 行里 12 行是「已完成」，
+     整列连排绿块，把「这堂课正常结束了」画成了成就；真正需要人看的
+     「异常 / 缺总结」反而被同一片高饱和色淹没。
+     现在只有失败族（失败 / 超时 / 收尾失败）保留红，其余常态一律中性。
+     superseded / paused 同理由 warn 降为中性：它们是生命周期档位，不是待办告警。 */
   if (key === 'failed' || key === 'timeout' || key === 'finalization_failed') return 'mk-badge--bad'
-  if (key === 'active' || key === 'initializing' || key === 'finalizing' || key === 'running' || key === 'in_progress' || key === 'started') return 'mk-badge--info'
-  /* 已废弃 = 生命周期归档（同一任务重开后会留下大量这种会话），不是故障：
-     与失败/超时同用红胶囊时，一屏 10 条红色里分不出"真出事了"和"这条被重开顶掉了"。
-     降为中性灰，红色只留给失败族（2026-11-02 评审 R14）。 */
-  if (key === 'discarded') return 'mk-badge--muted'
-  if (key === 'superseded' || key === 'paused') return 'mk-badge--warn'
   return 'mk-badge--muted'
 }
 

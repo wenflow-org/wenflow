@@ -155,14 +155,18 @@ describe('批量动作归工具栏，行内只做本行（2026-11-29 B 端表格
     const allBtn = w.findAll('.mk-card__head-right button').find((b) => b.text() === '全部重算');
     expect(allBtn).toBeTruthy();
     expect(allBtn!.classes()).toContain('mk-btn');
-    // 行内 ⋯ 仍在，但只含针对当前用户的「重算」，不再复述批量动作
+    // 行内 ⋯ 仍在：只含本行的动作（2026-12-05 起「发提醒 / 发邀请」也从可见位收进这里，
+    // 行内可见动作只剩「详情」），不含批量「全部重算」。
     const rowMenuBtn = w.find('tbody tr .mk-actions .mk-menu__btn');
     expect(rowMenuBtn.exists()).toBe(true);
     await rowMenuBtn.trigger('click');
     await nextTick();
     const pop = w.find('.mk-menu__pop');
     expect(pop.exists()).toBe(true);
-    expect(pop.findAll('.mk-menu__item').map((b) => b.text())).toEqual(['重算']);
+    const items = pop.findAll('.mk-menu__item').map((b) => b.text()).filter(Boolean);
+    expect(items).toContain('重算');
+    expect(items.some((t) => t === '发提醒' || t === '发邀请')).toBe(true);
+    expect(items).not.toContain('全部重算');
     w.unmount();
   });
 });
@@ -225,18 +229,35 @@ describe('趋势 / 疲劳拆列（2026-11-30）', () => {
   });
 });
 
-describe('可见动作等长（2026-11-29）', () => {
-  it('未开始账号显示「发邀请」，与「发提醒」同宽，右对齐不再参差', async () => {
+describe('提醒动作收进 ⋯ 菜单（2026-12-05 五页统一）', () => {
+  it('行内可见动作只有「详情」；未开始在菜单里叫「发邀请」，在学的叫「发提醒」', async () => {
     liveLearners.value = [
       lr({ userId: 'a', name: '未开始', currentTask: '', pathTitle: '' }),
       lr({ userId: 'b', name: '在学', currentTask: '任务B', pathTitle: '路径B' })
     ];
     const w = mount(LearnerCenter);
     await settle();
-    const invites = w.findAll('tbody .mk-actions .mk-link').map((b) => b.text());
-    expect(invites).toContain('发邀请');
-    expect(invites).toContain('发提醒');
-    expect(invites).not.toContain('邀请开启学习');
+    /* 原实现是每行常驻一枚亮蓝「发提醒 / 发邀请」——一屏十几行连排，
+       连 100% 掌握者都亮着，抢掉了「需关注」这层真正的行动信号（2026-12-05 走查）。 */
+    const visible = w.findAll('tbody .mk-actions .mk-link').map((b) => b.text());
+    expect(visible.every((t) => t === '详情')).toBe(true);
+    expect(visible).not.toContain('发邀请');
+    expect(visible).not.toContain('发提醒');
+
+    const menuTexts: string[] = [];
+    for (const row of w.findAll('tbody tr')) {
+      const btn = row.find('.mk-actions .mk-menu__btn');
+      if (!btn.exists()) continue;
+      await btn.trigger('click');
+      await nextTick();
+      const pop = row.find('.mk-menu__pop');
+      if (pop.exists()) menuTexts.push(...pop.findAll('.mk-menu__item').map((b) => b.text()));
+      await btn.trigger('click');
+      await nextTick();
+    }
+    expect(menuTexts).toContain('发邀请');
+    expect(menuTexts).toContain('发提醒');
+    expect(menuTexts).not.toContain('邀请开启学习');
     w.unmount();
   });
 });
@@ -254,11 +275,18 @@ describe('操作列统一保留「详情」（2026-11-29）', () => {
       const first = row.find('.mk-actions button');
       expect(first.text(), `${name} 的操作列应以「详情」开头`).toBe('详情');
     }
-    // 测试账号没有可点的「发提醒」，但用 disabled 占位保持操作列等宽，详情落在同一竖线
+    /* 2026-12-05：不再需要同宽 disabled 占位——提醒动作已收进 ⋯，
+       可见位只剩「详情」，测试账号与普通行天然对齐。 */
     const testRow = w.findAll('tbody tr').find((r) => r.text().includes('测试账号'))!;
-    const ghost = testRow.findAll('.mk-actions .mk-link').find((b) => b.text() === '发提醒')!;
-    expect(ghost.attributes('disabled')).toBeDefined();
-    expect(ghost.classes()).toContain('lc-act-ghost');
+    expect(testRow.find('.lc-act-ghost').exists()).toBe(false);
+    const clicked = testRow.findAll('.mk-actions .mk-link').map((b) => b.text());
+    expect(clicked).toEqual(['详情']);
+    // 测试账号的菜单里不该出现提醒动作
+    await testRow.find('.mk-actions .mk-menu__btn').trigger('click');
+    await nextTick();
+    const items = testRow.findAll('.mk-menu__pop .mk-menu__item').map((b) => b.text());
+    expect(items).not.toContain('发提醒');
+    expect(items).not.toContain('发邀请');
     w.unmount();
   });
 });
@@ -283,9 +311,16 @@ describe('数据覆盖率 KPI 副注（审计 #3）', () => {  it('卡面带 X/Y
     ];
     const w = mount(LearnerCenter);
     await settle();
-    const cov = w.findAll('.lc-kpi .mk-kpi').find((c) => c.find('.mk-kpi__label').text().trim() === '数据覆盖率')!;
+    /* 2026-12-05 六卡→五卡：「数据覆盖率」并入「平均置信度」一张卡——
+       两者都是置信度的衍生读数（均值说明准不准，覆盖率说明这个均值基于几个人）。
+       副注挪到合并卡上，读数仍是 X/Y 位。 */
+    const cov = w.findAll('.lc-kpi .mk-kpi').find((c) => c.find('.mk-kpi__label').text().trim() === '平均置信度')!;
     const note = cov.find('.mk-kpi__num-note');
-    expect(note.exists(), '数据覆盖率应有副注').toBe(true);
+    expect(note.exists(), '平均置信度卡应有 X/Y 副注').toBe(true);
+    // 「数据覆盖率」不再单独成卡
+    const cards = w.findAll('.lc-kpi .mk-kpi').map((c) => c.find('.mk-kpi__label').text().trim());
+    expect(cards).not.toContain('数据覆盖率');
+    expect(cards.length).toBe(5);
     // 2026-11-11 困惑测试 #32：分子是「有学习任务且测得置信度」，不是「有快照」——
     // 已加载学习者人人有快照，原措辞会让读者问「未开始用户算不算分母」。
     // 2026-11-11 全站打磨：1280 宽六卡一排时完整句会被卡右侧裁掉，副注只留 X/Y 位；

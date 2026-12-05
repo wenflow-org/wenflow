@@ -91,9 +91,14 @@ describe('MemoryReviewOverview：跨用户总览（2026-10-12 恢复，2026-10-1
     await detail!.trigger('click');
     expect(openSubPage).toHaveBeenCalledTimes(1);
     expect(openSubPage).toHaveBeenCalledWith('learner', 'u1', { tab: 'memory' });
-    // 动作列次序对齐学习状态列表：详情在前、重算类动作在后
-    const labels = w.findAll('tbody .mk-actions button').map((b) => b.text());
-    expect(labels.indexOf('详情')).toBeLessThan(labels.indexOf('重新观察'));
+    // 2026-12-05：五页操作列统一为「详情 · ⋯」——「重新观察」是低频维护动作，收进菜单。
+    const visible = w.findAll('tbody .mk-actions > .mk-link').map((b) => b.text());
+    expect(visible).toEqual(['详情']);
+    const row = w.findAll('tbody tr')[0];
+    await row.find('.mk-actions .mk-menu__btn').trigger('click');
+    await nextTick();
+    const items = row.findAll('.mk-menu__pop .mk-menu__item').map((b) => b.text());
+    expect(items).toContain('重新观察');
   });
 
   /** 2026-10-26：行内三个待办数字（待确认 / 归并候选 / 散键）改成按钮——确认 / 驳回 / 回滚
@@ -435,19 +440,24 @@ describe('MemoryReviewOverview：跨用户总览（2026-10-12 恢复，2026-10-1
    *  2026-11-09 走查（图 5）：「左空右撞」——短指标列右对齐时表头在左、数字在右各站一边，
    *  又与相邻左对齐列挤在一起，四个短指标列（待复习 / 记忆痕迹 / 记忆强度 / 未归类记忆）
    *  一并改左对齐；全表对齐语义因此只剩「文字列左、操作列右」。 */
-  it('短指标列与状态列全部左对齐：表头与数据共用一条垂直基准线', async () => {
+  it('纯数值列右对齐（表头一并），状态/文字列左对齐', async () => {
+    /* 2026-12-05 改回右对齐：2026-11-09 那次「全部左对齐」的起因是**表头没跟着右对齐**
+       （表头在左、数字在右各站一边），全站原语 `.mk-table th.mk-num{text-align:right}`
+       正是为它存在。左对齐的代价实测更糟：待复习列宽 78px、文字 31px，右侧空 47px。
+       现在只有纯数字列挂 mk-num（表头 + 单元格成对），含文字态的列仍左对齐。 */
     const w = await mountWithRows(ROWS);
     const thByText = (t: string) => w.findAll('thead th').find((x) => x.text() === t)!;
-    for (const label of ['待复习', '需关注', '记忆痕迹', '记忆强度', '待合并同义词', '未归类记忆', '最近复习']) {
-      const th = thByText(label);
-      expect(th.classes(), `${label} 列头仍右对齐`).not.toContain('mk-th--right');
-      expect(th.classes(), `${label} 列头仍挂 mk-num`).not.toContain('mk-num');
+    // 纯数值列：表头与单元格同挂 mk-num
+    for (const label of ['待复习', '未归类记忆']) {
+      expect(thByText(label).classes(), `${label} 列头应右对齐`).toContain('mk-num');
     }
-    // 单元格对齐与列头一致
     const tds = w.findAll('tbody tr')[0].findAll('td');
     // 列序：用户 / 待复习 / 需关注 / 记忆痕迹 / 记忆强度 / 待合并同义词 / 未归类记忆 / 最近复习 / 操作
-    for (const idx of [1, 2, 3, 4, 5, 6, 7]) {
-      expect(tds[idx].classes(), `第 ${idx} 列仍右对齐`).not.toContain('mk-num');
+    expect(tds[1].classes(), '待复习是纯数值列').toContain('mk-num');
+    expect(tds[6].classes(), '未归类记忆是纯数值列').toContain('mk-num');
+    // 含文字态（无 / 未观察 / 未初始化）的列保持左对齐
+    for (const idx of [2, 3, 4, 5, 7]) {
+      expect(tds[idx].classes(), `第 ${idx} 列含文字态，应左对齐`).not.toContain('mk-num');
     }
     // 只有操作列保留右对齐（动作贴右缘是全站契约）
     expect(thByText('操作').classes()).toContain('mk-th--right');

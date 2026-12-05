@@ -1,6 +1,6 @@
 import prisma from '../../config/database';
 import { learnerSnapshotService } from './LearnerSnapshotService';
-import { buildNonVirtualUserWhere, isTestAccountUser } from '../../utils/test-account';
+import { buildListUserWhere, isTestAccountUser } from '../../utils/test-account';
 import { logger } from '../../utils/logger';
 import type { LearnerSnapshot } from '../../agents/profile-learner-model-agent/types';
 
@@ -278,6 +278,8 @@ export class LearnerSnapshotRefreshService {
     riskOnly?: boolean;
     /** 按 id 直查虚拟账号时置 true（学习者详情），不是页面视角 */
     includeTest?: boolean;
+    /** 默认 true：排除测试/审计账号（2026-12-05）。false 退回仅排除虚拟学习者。 */
+    excludeTest?: boolean;
     page?: number;
     limit?: number;
   }) {
@@ -288,7 +290,8 @@ export class LearnerSnapshotRefreshService {
     const limit = Math.max(1, Math.min(2000, Number(params?.limit || 20)));
 
     // 软删用户不进入管理端快照列表（列表与总数口径一致）。
-    // 默认 = 全部非虚拟账号（2026-10-21 拍板：测试账号只是行内备注）；
+    // 默认 = 真实账号（2026-12-05 起排除测试/审计账号，否则 e2e_* 批量账号把
+    // 「平均掌握度」拉到 18%）；excludeTest=false 退回仅排除虚拟账号。
     // includeTest=true 是按 id 直查虚拟账号（学习者详情），不删数据只改默认视图。
     // 2026-10-31 外部评审 P2-7：纯管理员账号（isAdmin）不是学习主体，不该出现在
     // 学习状态列表里、更不该对「未开始」的管理员发学习提醒——默认视图排除；
@@ -296,7 +299,7 @@ export class LearnerSnapshotRefreshService {
     const userWhere = {
       ...(params?.includeTest
         ? { deletedAt: null }
-        : { ...(await buildNonVirtualUserWhere({ deletedAt: null })), isAdmin: false }),
+        : { ...(await buildListUserWhere(params?.excludeTest !== false, { deletedAt: null })), isAdmin: false }),
       ...(params?.userId ? { id: params.userId } : {}),
     };
     const total = await prisma.users.count({ where: userWhere });

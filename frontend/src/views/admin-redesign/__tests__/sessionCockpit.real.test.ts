@@ -482,7 +482,9 @@ describe('SessionCockpit 双模式', () => {
     const pill = wrapper.find('.mk-hero__pills .mk-badge');
     expect(pill.text()).toBe('学习中');
     expect(pill.text()).not.toBe('已完成');
-    expect(pill.classes()).toContain('mk-badge--ok');
+    /* 2026-12-05 五页降噪：学习中/已完成等常态退回中性软标，只剩失败保留警示色
+       （判据在 opsShared.PATH_STATUS_BADGE / statusText.sessionStatusBadgeCls）。 */
+    expect(pill.classes()).toContain('mk-badge--muted');
     expect(pill.attributes('title')).toBe('路径学习中');
 
     // 路径状态未知（载荷不带 status）时回落课堂/会话生命周期，不凭空造路径状态

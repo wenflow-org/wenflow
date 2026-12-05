@@ -1,7 +1,7 @@
 /**
  * LearnerSnapshotRefreshService.listForAdmin 口径测试
- * （2026-10-21 用户拍板「没有测试，测试只是备注」：默认只排除虚拟学习者，
- *  测试/审计账号照常计入并以行内备注标识；includeTest 是按 id 直查虚拟账号的逃生口）
+ * （2026-12-05 用户走查：默认排除测试/审计账号——e2e_* 批量回归账号把「平均掌握度」拉到 18%；
+ *  excludeTest=false 退回 2026-10-21 的「只排除虚拟学习者」；includeTest 是按 id 直查的逃生口）
  */
 export {}
 
@@ -75,10 +75,10 @@ function stubFreshProjections() {
   projectionsUpsert.mockResolvedValue({});
 }
 
-describe('listForAdmin 口径（只排除虚拟学习者）', () => {
+describe('listForAdmin 口径（默认排除测试账号）', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('默认：where 只有 isVirtualLearner:false + 软删（测试账号不再被 id 排除）', async () => {
+  it('默认：真实账号口径（¬虚拟 ∧ ¬测试）+ 软删 + 非管理员', async () => {
     usersFindMany.mockResolvedValue([baseUser({ id: 'real1' })]);
     usersCount.mockResolvedValue(1);
     projectionsFindMany.mockResolvedValue([]);
@@ -89,8 +89,24 @@ describe('listForAdmin 口径（只排除虚拟学习者）', () => {
     const where = usersFindMany.mock.calls[0][0].where;
     expect(where.deletedAt).toBeNull();
     expect(where.isVirtualLearner).toBe(false);
-    expect(where.id).toBeUndefined();
+    // 2026-12-05：e2e_* 这类测试账号默认被 id 排除（mock 里的 u-test 命中 e2e_ 前缀）
+    expect(where.id).toEqual({ notIn: ['u-test'] });
+    expect(where.isAdmin).toBe(false);
     expect(usersCount.mock.calls[0][0].where).toEqual(where);
+  });
+
+  it('excludeTest=false：退回「仅排除虚拟学习者」（测试账号照常计入）', async () => {
+    usersFindMany.mockResolvedValue([baseUser({ id: 'real1' })]);
+    usersCount.mockResolvedValue(1);
+    projectionsFindMany.mockResolvedValue([]);
+    stubFreshProjections();
+
+    await learnerSnapshotRefreshService.listForAdmin({ limit: 50, excludeTest: false });
+
+    const where = usersFindMany.mock.calls[0][0].where;
+    expect(where.deletedAt).toBeNull();
+    expect(where.isVirtualLearner).toBe(false);
+    expect(where.id).toBeUndefined();
   });
 
   it('includeTest=true：不过滤测试/虚拟账号（管理需要显式包含）', async () => {

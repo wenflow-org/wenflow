@@ -38,9 +38,13 @@ export const PATH_STATUS_TEXT: Record<string, string> = {
   failed: '生成失败',
   archived: '已下线'
 }
+/* 状态语义色（2026-12-05 五页降噪）：只有「需人工介入」的异常才给色。
+   原实现 active='ok'（学习中亮绿实心）、completed='info'（亮蓝实心），
+   整列「学习中」连排亮绿块，把这一页读成了一张成绩单；真正失败的路径反而被淹没。
+   现在常态一律中性软标，失败保留红。 */
 export const PATH_STATUS_BADGE: Record<string, string> = {
-  active: 'mk-badge--ok',
-  completed: 'mk-badge--info',
+  active: 'mk-badge--muted',
+  completed: 'mk-badge--muted',
   failed: 'mk-badge--bad',
   archived: 'mk-badge--muted',
   abandoned: 'mk-badge--muted'

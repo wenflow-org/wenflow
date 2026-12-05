@@ -60,6 +60,10 @@ export const TEST_ACCOUNT_PREFIXES: string[] = [
   'goalprobe', // goalprobe0926（目标链路探针）
   'ev_p', // ev_probe_goal_*（evidence pack 探针）
   'gw-upload-probe', // gw-upload-probe / gw-upload-probe2
+  // 2026-12-05 五页走查补：flow_verify_<日期>（流程验证脚本批量注册，dev.db 实测 1 个）。
+  // 只收这一族明确的自动化命名——与上方「不扩到 pe-*/ev2_*/e2e* 等通用机械前缀」的告诫一致：
+  // e2e_ 已在上方清单里（字面匹配，非通配），不在此重复。
+  'flow_verify_',
 ];
 
 /** 前缀按字面拼进正则（当前清单只有字母/数字/`_`/`-`，仍显式转义，避免以后加前缀踩坑）。 */
@@ -159,6 +163,13 @@ export async function findTestAccountUserIds(): Promise<string[]> {
  * 为什么不是「排除虚拟 + 测试」：那是旧的三分模型（真实 / 虚拟 / 测试），
  * 教学组六页曾各挂一枚「真实 / 测试」开关；用户拍板后开关全撤，
  * 口径只剩一件事：虚拟学习者的数据归虚拟学习者域，其余都在教学口径里。
+ *
+ * ⚠ 2026-12-05 修订：上述「测试账号只是备注」在**业务列表页**上行不通——目标对话 /
+ * 学习路径 / 教学会话 / 学习状态 / 复习积压 五页的顶部 KPI 被 e2e_* / vcheck_* 等
+ * 批量回归账号拉偏（实测把「平均掌握度」压到 18%、学习路径塞进一批 0% 僵尸路径），
+ * 而这些行在表里明明白白挂着「测试」灰标——用户看到的是「你把测试数据算进了业务指标」。
+ * 所以五页恢复「排除测试账号」开关，默认开启；本条函数保持原语义不动（它是「非虚拟」，
+ * 不等于「真实」），需要排除测试时走下面的 `buildListUserWhere`。
  */
 export async function buildNonVirtualUserWhere(
   extra?: Record<string, unknown>,
@@ -171,6 +182,39 @@ export async function findNonVirtualUserIds(): Promise<string[]> {
   const rows = await prisma.users.findMany({ select: { id: true, isVirtualLearner: true } });
   return rows.filter((row) => !row.isVirtualLearner).map((row) => row.id);
 }
+
+/**
+ * 业务列表页的统一口径入口（2026-12-05）：五页（目标对话 / 学习路径 / 教学会话 /
+ * 学习状态 / 复习积压）共用这一处，避免每页各写一遍 `includeTest ? ... : ...`。
+ *
+ * - `excludeTest` = true（**新默认**）：只算真实账号（¬虚拟 ∧ ¬测试/审计），
+ *   即 `buildRealUserWhere`；
+ * - `excludeTest` = false：退回旧口径 `buildNonVirtualUserWhere`（仅排除虚拟学习者），
+ *   用于「我想看含测试的全量」。
+ *
+ * 同一请求内列表与 KPI 必须用同一份 where —— 否则会出现「表里 3 行、KPI 说 60 条」
+ * 的自相矛盾（这正是本次要走查修复的问题）。所以两个入口都收在这个函数上。
+ *
+ * 为什么参数名是 excludeTest 而不是 includeTest：五页的默认语义变了（默认排除），
+ * 沿用 includeTest 会让「传 false 才是默认」显得别扭，而且与 includeTest 的旧含义
+ * （按 id 直查虚拟账号的逃生口）会撞车。
+ */
+export async function buildListUserWhere(
+  excludeTest: boolean,
+  extra?: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  return excludeTest
+    ? buildRealUserWhere(extra)
+    : buildNonVirtualUserWhere(extra);
+}
+
+/** 解析查询里的 excludeTest：**缺省视为 true**（默认排除测试账号）。 */
+export function parseExcludeTest(raw: unknown): boolean {
+  if (raw === undefined || raw === null || raw === '') return true;
+  const s = String(raw).toLowerCase();
+  return !(s === 'false' || s === '0' || s === 'no');
+}
+
 
 /** 真实（非虚拟、非测试/审计）账号 id 清单——历史口径，新代码请用 findNonVirtualUserIds。 */
 export async function findRealUserIds(): Promise<string[]> {

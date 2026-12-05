@@ -33,7 +33,7 @@ import {
   type FragmentationMetrics,
 } from '../../services/admin/memory-review.repo';
 import { authMiddleware } from '../../middleware/auth.middleware';
-import { isTestAccountUser } from '../../utils/test-account';
+import { isTestAccountUser, findQaAccountIds, parseExcludeTest } from '../../utils/test-account';
 import { logger } from '../../utils/logger';
 import { normalizeConceptKey } from '../../services/memory/memory-trace.service';
 import { reviewPlanService } from '../../services/memory/review-plan.service';
@@ -173,15 +173,18 @@ router.get('/', async (req, res) => {
     const now = simulatedNowOr();
 
     let baseWhere: Record<string, unknown>;
-    // 默认视图排除的虚拟学习者；审计投影与痕迹计数共用同一份排除清单（P1-5：两处口径必须同源）
+    // 默认视图排除的用户 id；审计投影与痕迹计数共用同一份排除清单（P1-5：两处口径必须同源）
     let excludedUserIds: string[] = [];
     if (String(req.query.includeVirtual || '') === 'true') {
       // 按 id 直查虚拟账号（学习者详情的记忆侧逃生口，不删数据只改默认视图）
       baseWhere = {};
     } else {
-      /* 默认 = 全部非虚拟账号。测试/审计账号照常计入（2026-10-21 用户拍板「照常计入，只加备注」），
-         这里只把虚拟学习者挡在外面——它们的记忆在虚拟学习者详情「记忆池」与学习详情里看。 */
-      excludedUserIds = (await listVirtualLearnerIds()).map((row) => row.id);
+      /* 默认 = 真实账号（2026-12-05 起排除测试/审计账号）。
+         本页按 userId 聚合（不经过 users 关系），排除清单要自己拼：虚拟学习者 + 测试账号。
+         excludeTest=false 时退回「仅排除虚拟学习者」。 */
+      const virtualIds = (await listVirtualLearnerIds()).map((row) => row.id);
+      const testIds = parseExcludeTest(req.query.excludeTest) ? await findQaAccountIds() : [];
+      excludedUserIds = [...new Set([...virtualIds, ...testIds])];
       baseWhere = excludedUserIds.length > 0 ? { userId: { notIn: excludedUserIds } } : {};
     }
     const [traceCounts, dueCounts, audits, mergeRecords, unattachedCounts] = await Promise.all([

@@ -388,9 +388,9 @@ export const adminLearnerModelsApi = {
     pathId?: string;
     staleOnly?: boolean;
     riskOnly?: boolean;
+    /** 默认 true：排除测试/审计账号（2026-12-05 业务列表页统一开关）。false = 退回仅排除虚拟。 */
     excludeTest?: boolean;
     includeTest?: boolean;
-    /** 保留参数（口径开关已退役，2026-10-21）：默认 = 全部非虚拟账号 */
     page?: number;
     limit?: number;
   }) => {
@@ -451,7 +451,8 @@ export const adminMemoryReviewApi = {
   overview: async (params?: {
     limit?: number; offset?: number;
     includeVirtual?: boolean;
-    /** 保留参数（口径开关已退役，2026-10-21）：默认 = 全部非虚拟账号 */
+    /** 默认 true：排除测试/审计账号（2026-12-05 业务列表页统一开关）。false = 退回仅排除虚拟。 */
+    excludeTest?: boolean;
     sort?: string; order?: 'asc' | 'desc';
   }) => {
     return adminAxios.get('/admin/memory-review', { params });
@@ -541,7 +542,8 @@ export const adminTeachingSessionsApi = {
     onlyWithAdvisory?: boolean;
     onlyMissingWrapup?: boolean;
     includeTest?: boolean;
-    /** 保留参数（口径开关已退役）：默认全部非虚拟账号 */
+    /** 默认 true：排除测试/审计账号（2026-12-05 业务列表页统一开关）。false = 退回仅排除虚拟。 */
+    excludeTest?: boolean;
     testOnly?: boolean;
     qaOnly?: boolean;
   }) => {
@@ -1206,7 +1208,8 @@ export const adminGoalConversationsApi = {
   list: async (params?: {
     page?: number; limit?: number; status?: string; userId?: string;
     includeTest?: boolean;
-    /** 保留参数（口径开关已退役，2026-10-21）：默认 = 全部非虚拟账号 */
+    /** 默认 true：排除测试/审计账号（2026-12-05 业务列表页统一开关）。false = 退回仅排除虚拟。 */
+    excludeTest?: boolean;
   }) => {
     return adminAxios.get('/admin/goal-conversations', { params });
   },
@@ -1220,9 +1223,9 @@ export const adminGoalConversationsApi = {
     // LLM 上游调用（Path 重生成）：放宽到 AI 请求超时
     return adminAxios.post(`/admin/goal-conversations/${encodeURIComponent(id)}/regenerate-path`, undefined, { timeout: AI_REQUEST_TIMEOUT });
   },
-  getStats: async (includeTest?: boolean, testOnly?: boolean, qaOnly?: boolean) => {
+  getStats: async (includeTest?: boolean, testOnly?: boolean, qaOnly?: boolean, excludeTest?: boolean) => {
     return adminAxios.get('/admin/goal-conversations/stats/overview', {
-      params: { includeTest, testOnly: testOnly || undefined, qaOnly: qaOnly || undefined },
+      params: { includeTest, testOnly: testOnly || undefined, qaOnly: qaOnly || undefined, excludeTest },
     });
   }
 };
@@ -2304,7 +2307,8 @@ export const adminLearningContentApi = {
     /** 按学习者收窄（学习者详情页的路径作用域选择器要列出「这个人名下的路径」） */
     userId?: string;
     includeTest?: boolean;
-    /** 保留参数（口径开关已退役）：默认全部非虚拟账号 */
+    /** 默认 true：排除测试/审计账号（2026-12-05 业务列表页统一开关）。false = 退回仅排除虚拟。 */
+    excludeTest?: boolean;
     testOnly?: boolean;
     qaOnly?: boolean;
   }) => {
@@ -2332,9 +2336,9 @@ export const adminLearningContentApi = {
   deletePath: async (id: string) => {
     return adminAxios.delete(`/admin/learning-content/paths/${encodeURIComponent(id)}`);
   },
-  getStats: async (includeTest?: boolean, testOnly?: boolean, qaOnly?: boolean) => {
+  getStats: async (includeTest?: boolean, testOnly?: boolean, qaOnly?: boolean, excludeTest?: boolean) => {
     return adminAxios.get<{ success: boolean; data: LearningContentStats }>('/admin/learning-content/stats', {
-      params: { includeTest, testOnly: testOnly || undefined, qaOnly: qaOnly || undefined },
+      params: { includeTest, testOnly: testOnly || undefined, qaOnly: qaOnly || undefined, excludeTest },
     });
   },
 };

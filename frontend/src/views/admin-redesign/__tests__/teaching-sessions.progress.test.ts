@@ -207,7 +207,7 @@ describe('TeachingSessions 进度列（遗留项：后端补 progress 字段）'
     wrapper.unmount();
   });
 
-  it('live：「已被替代」与失败/超时同为异常终态（徽章 tone 由共享字典给出）', async () => {
+  it('live：「已被替代」不属异常档，状态徽章为中性（2026-12-05 降噪）', async () => {
     listMock.mockResolvedValue({
       data: {
         success: true,
@@ -225,7 +225,11 @@ describe('TeachingSessions 进度列（遗留项：后端补 progress 字段）'
     const row = wrapper.find('tbody tr');
     expect(row.text()).toContain('已被替代');
     expect(row.find('.ts-status').attributes('title')).toContain('第 2 个任务（本阶段共 4 个）');
-    expect(row.find('.ts-status__main').classes()).toContain('mk-badge--warn');
+    /* 2026-12-05：状态徽章只给失败族上色。「已被替代」是生命周期归档——同一任务重开
+       会留下大量这种会话，跟失败/超时同色时一屏红色里分不出哪条真出事（印证 2026-11-02 R14）。
+       ABNORMAL_STATUSES 只含 failed / finalization_failed / timeout。 */
+    expect(row.find('.ts-status__main').classes()).toContain('mk-badge--muted');
+    expect(row.find('.ts-status__main').classes()).not.toContain('mk-badge--bad');
     wrapper.unmount();
   });
 

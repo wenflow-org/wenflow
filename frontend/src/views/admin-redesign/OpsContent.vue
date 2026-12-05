@@ -39,8 +39,22 @@
           :aria-pressed="statusFilter === 'failed'"
           @click="selectStatus('failed')"
         />
+        <!-- 累计里程碑 / 累计子任务换成运营向读数（2026-12-05 走查）：
+             那两个是静态大盘总数（227 / 1047），日常排查时既不指路也不可操作——
+             看到「累计 1047 个子任务」没有下一步动作。
+             「已完成」与「学习中」是一对可对照的分母：一眼看出跑通了多少、在跑多少。
+             不引入「停滞」读数：2026-10-22 用户已明确撤掉停滞入口
+             （判据是 24h 无写入，真实用户数日不学即命中，且重试动作对真实路径必 409）。 -->
+        <MkKpi
+          label="已完成"
+          :value="stats ? byStatus('completed') : '—'"
+          clickable
+          title="status=completed 的路径数（不含已下线）"
+          :class="{ 'oc-kpi--on': statusFilter === 'completed' }"
+          :aria-pressed="statusFilter === 'completed'"
+          @click="selectStatus('completed')"
+        />
         <MkKpi label="累计里程碑" :value="stats?.totalMilestones ?? '—'" />
-        <MkKpi label="累计子任务" :value="stats?.totalTasks ?? '—'" />
       </template>
     </section>
 
@@ -64,6 +78,14 @@
             aria-label="按状态筛选"
             :options="ocStatusOptions"
             :active="statusFilter !== 'all'"
+          />
+          <!-- 排除测试账号（2026-12-05 五页统一）：默认开启，列表与 KPI 同步收窄。
+               此前 vcheck_/e2e_ 那批回归账号会生成一批 0% 的僵尸路径，直接拉偏顶部大盘。 -->
+          <MkSwitch
+            v-model="excludeTest"
+            label="排除测试账号"
+            :title="EXCLUDE_TEST_HINT"
+            @update:model-value="reload(true)"
           />
         </div>
         <div class="mk-card__head-right">
@@ -275,6 +297,8 @@ import { adminLearningContentApi, type LearningContentStats, type LearningPathRo
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
+import MkSwitch from '@/components/mk/MkSwitch.vue'
+import { EXCLUDE_TEST_HINT } from './excludeTest'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import { useTableSort } from './useTableSort'
@@ -312,6 +336,8 @@ const loadError = ref('')
 const keyword = ref('')
 /** 状态筛选（'' 退役，哨兵 'all' 与 useListQueryState 的 pill 约定一致） */
 const statusFilter = ref('all')
+/** 排除测试账号（2026-12-05）：默认 true，列表与 stats 同源收窄。 */
+const excludeTest = ref(true)
 const stats = ref<LearningContentStats | null>(null)
 /* 统计拉取失败（2026-10-26）：KPI 带换成错误格 + 重试，不把「—」画成正常读数 */
 const statsFailed = ref(false)
@@ -550,6 +576,7 @@ async function reload(force = false) {
     const res = await adminLearningContentApi.listPaths({
       page: 1,
       limit: 1000,
+      excludeTest: excludeTest.value,
     })
     // 已有更新的一笔在途/已回写 → 丢弃本笔（防旧口径覆盖新口径）
     if (seq !== listReqSeq) return
@@ -577,7 +604,7 @@ async function reload(force = false) {
 async function loadStats() {
   const seq = ++statsReqSeq
   try {
-    const res = await adminLearningContentApi.getStats()
+    const res = await adminLearningContentApi.getStats(undefined, undefined, undefined, excludeTest.value)
     if (seq !== statsReqSeq) return
     stats.value = res.data?.data ?? res.data
     statsFailed.value = false

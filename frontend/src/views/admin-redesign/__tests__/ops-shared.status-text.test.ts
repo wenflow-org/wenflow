@@ -33,4 +33,12 @@ describe('opsShared 路径状态本地化', () => {
     expect(statusBadge('abandoned')).toBe('mk-badge--muted');
     expect(statusBadge('archived')).toBe('mk-badge--muted');
   });
+
+  it('常态状态走中性软标，只有失败保留警示色（2026-12-05 五页降噪）', () => {
+    /* 原实现 active='ok'（学习中亮绿实心）、completed='info'（亮蓝实心）：
+       整列「学习中」连排亮绿块，页面被读成成绩单，真正失败的路径反而被淹没。 */
+    expect(statusBadge('active')).toBe('mk-badge--muted');
+    expect(statusBadge('completed')).toBe('mk-badge--muted');
+    expect(statusBadge('failed')).toBe('mk-badge--bad');
+  });
 });

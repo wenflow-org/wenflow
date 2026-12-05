@@ -66,10 +66,19 @@
              与学习组其它列表同形态；搜索只在当前页命中（服务端分页只回本页行），
              列收起只控表头 / 行渲染。 -->
         <div class="mk-card__head-right">
+          <!-- 排除测试账号（2026-12-05 五页统一）：默认开启。本页按 userId 聚合，
+               后端用「虚拟 ∪ 测试」的 id 清单排除，KPI 与表格同源。 -->
+          <MkSwitch
+            v-model="excludeTest"
+            label="排除测试账号"
+            :title="EXCLUDE_TEST_HINT"
+            @update:model-value="onExcludeTestChange"
+          />
           <MkFilterSearch v-model="keyword" placeholder="搜索名称 / 邮箱 / ID" aria-label="搜索学习者" />
           <MkCols
             :col-defs="mrColDefs"
             storage-key="wf_memory_review_hidden_cols"
+            :default-hidden="mrDefaultHidden"
             :locked="['user']"
             v-model:hidden="mrHiddenCols"
           />
@@ -123,7 +132,7 @@
                 v-if="!mrHiddenCols.has('user')"
                 @click="toggleUserSort('name')"
               ><button type="button" class="mk-th__btn" @click.stop="toggleUserSort('name')">学习者<span class="mk-th__caret" aria-hidden="true"></span></button></th>
-              <th scope="col" class="mk-th--sortable mr-c-due" :aria-sort="userSortState('due')"
+              <th scope="col" class="mk-th--sortable mk-num mr-c-due" :aria-sort="userSortState('due')"
                 v-if="!mrHiddenCols.has('due')"
                 @click="toggleUserSort('due')"
               ><button type="button" class="mk-th__btn" @click.stop="toggleUserSort('due')">待复习<span class="mk-th__caret" aria-hidden="true"></span></button></th>
@@ -145,7 +154,7 @@
                 v-if="!mrHiddenCols.has('prop')"
                 @click="toggleUserSort('proposed')"
               ><button type="button" class="mk-th__btn" @click.stop="toggleUserSort('proposed')">待合并同义词<span class="mk-th__caret" aria-hidden="true"></span></button></th>
-              <th scope="col" class="mk-th--sortable mr-c-scatter" :aria-sort="userSortState('scatter')"
+              <th scope="col" class="mk-th--sortable mk-num mr-c-scatter" :aria-sort="userSortState('scatter')"
                 v-if="!mrHiddenCols.has('scatter')"
                 @click="toggleUserSort('scatter')"
               ><button type="button" class="mk-th__btn" @click.stop="toggleUserSort('scatter')">未归类记忆<span class="mk-th__caret" aria-hidden="true"></span></button></th>
@@ -181,9 +190,12 @@
                    读者会以为 4 条都参与了平均。把未计入平均的条数就地标出来。
                    2026-11-09 用户走查（图 5）：按运营处理优先级重排——待复习（积压数）最前，
                    需关注（人工确认项）次之，记忆痕迹（总量）与记忆强度（质量）随后。
-                   同期四个短指标列去 mk-num 改左对齐：右对齐时表头在左、数字在右各站一边，
-                   又与相邻左对齐列挤在一起（「9」紧贴「待确认 4」、「66%」紧贴「9 天前」）。 -->
-              <td v-if="!mrHiddenCols.has('due')">
+                   同期四个短指标列改左对齐（2026-11-09）。
+                   2026-12-05 改回右对齐：那次的问题其实是**表头没跟着右对齐**（表头在左、
+                   数字在右各站一边），全站原语 `.mk-table th.mk-num{text-align:right}` 正是为它存在。
+                   左对齐的代价实测更糟——「待复习 13」列宽 78px、文字 31px，右侧空 47px；
+                   「未归类记忆 0」空 57px，短数字全贴在左边。现表头与单元格同挂 mk-num。 -->
+              <td v-if="!mrHiddenCols.has('due')" class="mk-num">
                 <!-- 只留数字：比例条移到「记忆强度」列，避免与相邻列的另一条并排读成一条 -->
                 <span class="mr__due-num" :class="`mr__due-num--${dueTone(row)}`">{{ fmtCount(row.due) }}</span>
               </td>
@@ -246,7 +258,7 @@
                 >{{ fmtCount(row.proposed) }}</button>
                 <span v-else class="mr__none">0</span>
               </td>
-              <td v-if="!mrHiddenCols.has('scatter')">
+              <td v-if="!mrHiddenCols.has('scatter')" class="mk-num">
                 <button
                   v-if="row.scatter"
                   type="button"
@@ -269,7 +281,28 @@
                     class="mk-link"
                     @click.stop="openLearner(row.userId)"
                   >详情</button>
-                  <button type="button" class="mk-link" title="重新跑一次该学习者的记忆复盘（归并观察），结果实时刷新。只记录建议，不改动记忆痕迹" :disabled="recomputingId === row.userId" @click.stop="recompute(row.userId, row.name)">{{ recomputingId === row.userId ? '观察中…' : '重新观察' }}</button>
+                  <!-- 「重新观察」收进 ⋯（2026-12-05 五页统一）：它是低频维护动作，
+                       原先每行常驻蓝色文字，与「详情」同权平铺。 -->
+                  <div class="mk-menu">
+                    <button
+                      type="button"
+                      class="mk-menu__btn"
+                      aria-label="更多操作"
+                      aria-haspopup="menu"
+                      :aria-expanded="openMenu === row.userId"
+                      @click.stop="toggleMenu(row.userId)"
+                    >⋯</button>
+                    <div v-if="openMenu === row.userId" class="mk-menu__pop" role="menu" aria-label="更多操作" :style="popStyle" @click.stop>
+                      <button
+                        type="button"
+                        class="mk-menu__item"
+                        role="menuitem"
+                        title="重新跑一次该学习者的记忆复盘（归并观察），结果实时刷新。只记录建议，不改动记忆痕迹"
+                        :disabled="recomputingId === row.userId"
+                        @click="closeMenu(); recompute(row.userId, row.name)"
+                      >{{ recomputingId === row.userId ? '观察中…' : '重新观察' }}</button>
+                    </div>
+                  </div>
                 </div>
               </td>
             </tr>
@@ -312,6 +345,9 @@ import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkLearnerCell from '@/components/mk/MkLearnerCell.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
+import MkSwitch from '@/components/mk/MkSwitch.vue'
+import { EXCLUDE_TEST_HINT } from './excludeTest'
+import { useRowMenu } from './useRowMenu'
 import MkCols from '@/components/mk/MkCols.vue'
 import MockSkeletonTable from './SkeletonTable.vue'
 import Pagination from './Pagination.vue'
@@ -337,8 +373,11 @@ function fmtCount(n: number | null | undefined): string {
 }
 /** 相对时间；timeAgo 超过 30 天会回落成 2026/11/11（违反全站绝对时间口径），此时改绝对时间 */
 function relTime(value?: string | null): string {
-  const rel = timeAgo(value)
-  return /^\d{4}[-/]/.test(rel) ? absDateTime(value) : rel
+  /* 2026-12-05 五页口径统一：超过 30 天由 timeAgo 退回 `YYYY-MM-DD`（不带时分），
+     这里不再替换成 absDateTime 的「YYYY-MM-DD HH:mm」——同一个「多久没复习」的读数，
+     学习路径只到日、本页到分钟，跨页对比时会被读成两种精度。
+     完整时间仍在单元格 title（fullTime）里，需要精确值时悬停可查。 */
+  return timeAgo(value)
 }
 
 interface AuditUserSummary {
@@ -415,6 +454,14 @@ const userPage = ref(1)
 /* 2026-11-09 走查 P4：默认每页条数与学习组其它列表对齐（15），不再是 50。
    初值必须与下面 useListQueryState 的 defaultPageSize 同值，否则首次进入会被改写成 15 并多打一次请求。 */
 const userPageSize = ref(15)
+/** 排除测试账号（2026-12-05 五页统一）：默认 true，列表与 totals 同源收窄。 */
+const excludeTest = ref(true)
+function onExcludeTestChange() {
+  userPage.value = 1
+  void loadOverview()
+}
+/* 行内 ⋯ 菜单（2026-12-05）：低频维护动作「重新观察」从常驻蓝字收进菜单。 */
+const { openMenu, toggleMenu, closeMenu, popStyle } = useRowMenu()
 /* 表头搜索（2026-11-09 走查 P2：学习组列表里唯一缺搜索的，用户量大时无法定位）：纯客户端、
    只命中当前页（服务端分页只回本页行），按 姓名 / 邮箱 / 短 id 匹配。声明提到快筛 watch 之前，
    否则 watch([mrPill, keyword]) 会读到未声明的 keyword。 */
@@ -542,8 +589,20 @@ const mrColDefs = [
   { key: 'strength', label: '记忆强度' },
   { key: 'prop', label: '待合并同义词' },
   { key: 'scatter', label: '未归类记忆' },
-  { key: 'last', label: '最近复习' }
-] as const
+  { key: 'last', label: '最近复习' }] as const
+
+/**
+ * 首访默认收起的列（2026-12-05 走查）：某一列在**当前整页数据里全是 0** 时，
+ * 它占着一整列宽度却零信息——实测「未归类记忆」四行全是 0。
+ * 只在首次进入时按当时数据判定；用户手动在列菜单打开后不再自动收回
+ * （MkCols 只在「仍是默认集」时出「恢复默认」，人工调整会被尊重）。
+ */
+const mrDefaultHidden = computed<string[]>(() => {
+  const hide: string[] = []
+  const all = rows.value
+  if (all.length && all.every((r) => !r.scatter)) hide.push('scatter')
+  return hide
+})
 const totals = ref({
   users: 0,
   traces: 0,
@@ -697,7 +756,9 @@ async function loadOverview() {
     const res = await adminMemoryReviewApi.overview({
       limit: userPageSize.value,
       offset: (userPage.value - 1) * userPageSize.value,
-      // 默认口径 = 全部非虚拟账号（后端单点）；虚拟学习者的记忆在虚拟学习者详情里看
+      // 口径随「排除测试账号」开关走（默认排除）：后端用「虚拟 ∪ 测试」的 id 清单排除。
+      // 虚拟学习者的记忆在虚拟学习者详情里看。
+      excludeTest: excludeTest.value,
       sort: userSortKey.value,
       order: userSortDir.value
     })
