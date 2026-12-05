@@ -522,7 +522,7 @@
             </div>
           </div>
         </section>
-        <section v-if="behaviorRows.length || historyRows.length || derivedRows.length" class="mk-card">
+        <section v-if="behaviorRows.length || historyRows.length || derivedRows.length" class="mk-card ld-pf-behavior">
           <div class="mk-card__head">
             <h3 class="mk-card__title">行为基线与派生洞察</h3>
             <span v-if="anyPrior(behaviorRows, historyRows)" class="mk-card__meta" :title="PRIOR_FIELD_TITLE">{{ PRIOR_LEGEND }}</span>
@@ -622,7 +622,21 @@
           <div class="ld-insights ld-insights--cols">
             <div v-for="g in narrativeFlowSections" :key="g.key" class="ld-insights__sec">
               <h4 v-if="g.label" class="ld-insights__h">{{ g.label }}</h4>
-              <p v-for="(t, i) in g.items" :key="i">{{ t }}</p>
+              <!-- 历史主题是课堂标题的清单（实测 8 条、单条 15–25 字），原先顿号连排成
+                   一段 177 字的文本墙，条目边界读不出来。改成逐条列：
+                   前 3 条常显，其余折进「展开」——需要逐条核对时再展开，不占半屏。 -->
+              <template v-if="NARRATIVE_LIST_SECTIONS.has(g.label)">
+                <ol class="ld-insights__list">
+                  <li v-for="(t, i) in g.items.slice(0, NARRATIVE_LIST_PREVIEW)" :key="i">{{ t }}</li>
+                </ol>
+                <details v-if="g.items.length > NARRATIVE_LIST_PREVIEW" class="ld-insights__more">
+                  <summary>展开其余 {{ g.items.length - NARRATIVE_LIST_PREVIEW }} 条</summary>
+                  <ol class="ld-insights__list">
+                    <li v-for="(t, i) in g.items.slice(NARRATIVE_LIST_PREVIEW)" :key="`m${i}`">{{ t }}</li>
+                  </ol>
+                </details>
+              </template>
+              <p v-for="(t, i) in (NARRATIVE_LIST_SECTIONS.has(g.label) ? [] : g.items)" :key="`p${i}`">{{ t }}</p>
             </div>
           </div>
         </section>
@@ -3191,19 +3205,21 @@ const historyRows = computed(() => {
 })
 
 /** 叙述洞察追加段：互动历史里的两个长列表（探索主题 / 挣扎过概念）。
-    通栏卡两栏文本流承载长列表，窄列 KV 不再被撑爆；列表顿号连排成一段，
-    与叙述文案同构（条目级 `<p>` 会把 8 个主题排成 8 段）。
+    通栏卡两栏文本流承载长列表，窄列 KV 不再被撑爆。
     2026-11-11：来源改为**当前路径**的 history（后端 pathContext.history），
-    不再把两条互不相干路径的课堂主题/误解并进同一张卡。 */
+    不再把两条互不相干路径的课堂主题/误解并进同一张卡。
+    2026-12-05 历史主题折叠：原先 `topics.join('、')` 把 8 条课堂主题连成一段 177 字的
+    文本墙（「阎云翔说…、『先问清了对象是谁』…、那块石头丢下去之后…」），在通栏卡里
+    占掉三四行却读不出条目边界。改成一条一项，模板里默认只展开前 3 条、其余折起。 */
 const historyNarrativeSections = computed<{ label: string; items: string[] }[]>(() => {
   const h = scopedHistory.value
   if (!h) return []
   const arr = (v: unknown) => (Array.isArray(v) ? v.map(String).filter((s) => s.trim()).slice(0, 8) : [])
   const sections: { label: string; items: string[] }[] = []
   const topics = arr(h.topicsExplored)
-  if (topics.length) sections.push({ label: '探索主题', items: [topics.join('、')] })
+  if (topics.length) sections.push({ label: '探索主题', items: topics })
   const struggled = arr(h.conceptsStruggled)
-  if (struggled.length) sections.push({ label: '挣扎过概念', items: [struggled.join('、')] })
+  if (struggled.length) sections.push({ label: '挣扎过概念', items: struggled })
   return sections
 })
 
@@ -3330,6 +3346,10 @@ const narrativeSections = computed<{ label: string; items: string[] }[]>(() => {
  *  「探索主题 / 挣扎过概念」原来整段接在末尾，于是右栏叠两段、中栏「背景与现状」下方留白；
  *  拆开插到中间两段之后后，CSS 多栏按高度均衡分栏时三栏高度接近。
  *  数组形态的旧快照没有语义分组，整段作为一格放在最前，不参与重排。 */
+/** 逐条列的分区（课堂主题 / 挣扎概念清单）与前 3 条常显阈值（2026-12-05 折叠历史主题）：
+ *  这两组是「清单」不是「叙述」，逐条渲染后条目边界才读得出来；其余分区仍是段落文案。 */
+const NARRATIVE_LIST_SECTIONS = new Set(['探索主题', '挣扎过概念'])
+const NARRATIVE_LIST_PREVIEW = 3
 const narrativeFlowSections = computed<Array<{ key: string; label: string; items: string[] }>>(() => {
   const out: Array<{ key: string; label: string; items: string[] }> = []
   const topics = historyNarrativeSections.value.find((g) => g.label === '探索主题')
@@ -4804,7 +4824,19 @@ const snapshotHint = computed(() => {
 /* 画像 tab 栅格（2026-10-11 走查再设计）：上排三张参数卡三列收成等高水平带，
    叙述洞察 .ld-pf-narr 通栏独占一行——长文本不再把同行参数卡拉出半屏空洞。
    不设 align-items:start——同行卡拉伸等高，矮卡不留洞 */
-.ld-pf-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+/* 画像首行重排（2026-12-05 首行空洞）：三张参数卡内容量差太远——
+   认知与偏好 13 行 / 课程控制 14 行 / 行为基线 7 行。三列等高时最短那张卡内空 206px，
+   改 align-items: start 消掉卡内空白，却换来第一行下方 192px 的阶梯缺角（更难看）。
+   根因是行为基线那五项的数据源已退役（恒为 —，见 behaviorRows 注释），内容天然只有别人的一半。
+   解法：布局改成两列，让两张体量相近的卡（13 / 14 行）并排，短的那张独占一行通栏并在卡内
+   恢复双子栏（7 行铺成 4 行高）。
+   断点：≤1100 落单列（见下方媒体块）。 */
+.ld-pf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+/* 行为基线通栏 + 卡内双子栏。选择器带 .ld-pf-grid 前缀（0,3,0）才压得过下方
+   通用的 `.ld-pf-grid .ld-pf-sub { grid-template-columns: 1fr }` 单栏规则。 */
+.ld-pf-grid .ld-pf-behavior { grid-column: 1 / -1; }
+.ld-pf-grid .ld-pf-behavior .ld-pf-sub { grid-template-columns: 1fr 1fr; gap: 12px 0; }
+.ld-pf-grid .ld-pf-behavior .ld-pf-sub > div + div { border-left: 1px solid var(--mk-line); padding-left: 18px; }
 .ld-pf-narr { grid-column: 1 / -1; }
 /* 合并卡内双子组（2026-10-11 走查：六散卡并三卡后的卡内左右分栏）。
    再设计（用户走查「认知特征」子标题）：子组标题升为分区头——细线衬底与卡头同语法，
@@ -5331,6 +5363,19 @@ const snapshotHint = computed(() => {
 .ld-insights__sec { break-inside: avoid; display: grid; gap: 8px; margin-bottom: 14px; }
 .ld-insights__sec:last-child { margin-bottom: 0; }
 .ld-insights__h { margin: 0 0 2px; font-size: var(--mk-fs-micro); font-weight: 700; letter-spacing: 0.06em; color: var(--mk-ink); opacity: 0.88; }
+/* 历史主题 / 挣扎概念逐条列（2026-12-05 折叠）：清单要能逐条扫，顿号连排成一段时
+   条目边界全靠「、」，8 条会在通栏卡里糊成 177 字的一团。折起部分默认收起。 */
+.ld-insights__list { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+.ld-insights__list li { font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.6; overflow-wrap: anywhere; }
+.ld-insights__more > summary {
+  margin-top: 4px;
+  cursor: pointer;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-blue-text);
+  list-style: none;
+}
+.ld-insights__more > summary::-webkit-details-marker { display: none; }
+.ld-insights__more[open] > summary { margin-bottom: 4px; }
 
 /* 概念信号与背景（证据页签）：三档分段占比条 + 基础清单（清单式降噪，外部评审采纳项） */
 .ld-sigbody { padding: 14px 16px 16px; display: grid; gap: 14px; }
@@ -5767,6 +5812,10 @@ const snapshotHint = computed(() => {
   .ld-pf-grid { grid-template-columns: 1fr; }
   .ld-pf-sub { grid-template-columns: 1fr; gap: 12px; }
   .ld-pf-sub > div + div { border-left: 0; padding-left: 0; }
+  /* 窄屏回落单栏：行为基线卡的通栏 + 卡内双子栏也要一起撤（同特异性、后者生效） */
+  .ld-pf-grid .ld-pf-behavior { grid-column: auto; }
+  .ld-pf-grid .ld-pf-behavior .ld-pf-sub { grid-template-columns: 1fr; gap: 12px; }
+  .ld-pf-grid .ld-pf-behavior .ld-pf-sub > div + div { border-left: 0; padding-left: 0; }
   .ld-insights--cols { columns: 1; }
   .ld-ev-grid { grid-template-columns: 1fr; }
   /* 窄屏同样不锁高度：证据时间线整块展开（2026-12-05 与宽档一致，撤 440px 内滚） */
@@ -5808,7 +5857,10 @@ const snapshotHint = computed(() => {
 
 /* ========== 大屏/4K 适配（全站 mk 体系档位：≥2000px 字号放大；zoom 档 ≥2800px→1.15、≥3600px→1.3） ========== */
 @media (min-width: 2000px) {
-  /* 4K 档：三列栅格不变（上排三参数卡 + 叙述通栏）；参数卡内双子栏恢复并排、叙述升三栏 */
+  /* 4K 档：宽到三列也装得下双子栏，恢复三列（行为基线回首行第 3 格、
+     卡内子组仍走 4K 的双子栏规则）；叙述升三栏 */
+  .ld-pf-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ld-pf-grid .ld-pf-behavior { grid-column: auto; }
   .ld-pf-grid .ld-pf-sub { grid-template-columns: 1fr 1fr; }
   .ld-pf-grid .ld-pf-sub > div + div { border-left: 1px solid var(--mk-line); padding-left: 18px; }
   .ld-insights--cols { columns: 3; }
