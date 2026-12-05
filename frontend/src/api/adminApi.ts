@@ -254,10 +254,17 @@ export const adminAuthApi = {
  */
 export const adminDashboardApi = {
   /**
-   * 获取平台统计数据
+   * 获取平台统计数据。
+   *
+   * excludeTest（2026-12-05 口径走查）：业务量（用户 / 路径 / 任务 / 对话 / 课后总结样本）
+   * 与五张业务列表页同口径——默认 true = 排除测试/审计账号。调用量、token、成本
+   * 属系统运行观测，后端始终按非虚拟口径算，不受此参数影响。
+   * 不传时后端 parseExcludeTest 缺省 true，与列表页默认一致。
    */
-  getStats: async () => {
-    return adminAxios.get('/admin/overview/stats');
+  getStats: async (excludeTest?: boolean) => {
+    return adminAxios.get('/admin/overview/stats', {
+      params: excludeTest === undefined ? undefined : { excludeTest },
+    });
   },
 
   /**
@@ -696,6 +703,11 @@ export const adminFieldRoutingsApi = {
     adminAxios.get('/admin/field-routings/drift', { params }),
 
   getGateTelemetry: async () => adminAxios.get('/admin/field-routings/gate-telemetry'),
+
+  /** 近 N 天每阶段的真实调用量 / 失败数（编排总览的活态脉搏）。
+   *  与 gate-telemetry 的 byStage.calls 不同源：后者是进程内计数、重启清零。 */
+  getStagePulse: async (days = 7) =>
+    adminAxios.get('/admin/field-routings/stage-pulse', { params: { days } }),
 
   getOrchestrationFile: async (stage: string) =>
     adminAxios.get(`/admin/field-routings/orchestration/${encodeURIComponent(stage)}`),

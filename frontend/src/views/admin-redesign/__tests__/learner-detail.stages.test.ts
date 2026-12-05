@@ -1523,6 +1523,39 @@ describe('LearnerDetail 概念卡作用域与分档名（P1-2）', () => {
     }
   });
 
+  /* 2026-12-05 口径走查：conceptStats 原有一个 `.slice(0, 16)`，而概览卡头用
+     conceptBars.length（不截断）。实测有学习者台账 54 条 → 概览说 54、证据页
+     「展开全部 N 个概念」最多只到 16，同一页两个数字差 3 倍。折叠本就由
+     CONCEPT_ROW_PREVIEW + 展开按钮负责，数据层再切一刀让「展开全部」名不副实。 */
+  it('台账超过 16 条时证据表不截断：卡头数与「展开全部」指向同一批概念', async () => {
+    const detailMock = vi.mocked(liveGetLearnerDetail);
+    const origDetail = detailMock.getMockImplementation();
+    setActivePinia(createPinia());
+    routeQuery.tab = 'evidence';
+    listSessions.mockReset().mockResolvedValue({ data: { data: { items: [] } } });
+    listPaths.mockReset().mockResolvedValue({ data: { data: { paths: [] } } });
+    const detail = ledgerDetail();
+    // 造 20 条台账（> 旧的 16 上限），互不重名，避免被去重
+    detail.knowledgeMemory.globalBackground.conceptLedger = Array.from({ length: 20 }, (_, i) => ({
+      label: `概念${i + 1}`,
+      masteryScore: 0.9,
+      evidenceCount: 20 - i,
+    }));
+    detailMock.mockResolvedValue(detail as never);
+    try {
+      const w = await mountLd([]);
+      const card = w.findAll('.mk-card').find((c) => c.find('.mk-card__title').text() === '概念信号与背景');
+      expect(card, '概念信号与背景卡应存在').toBeTruthy();
+      expect(card!.find('.ld-ce__more').text()).toContain('展开全部 20 个概念');
+      await card!.find('.ld-ce__more').trigger('click');
+      expect(card!.findAll('tbody tr')).toHaveLength(20);
+      w.unmount();
+    } finally {
+      if (origDetail) detailMock.mockImplementation(origDetail);
+      routeQuery.tab = 'sessions';
+    }
+  });
+
   /* 2026-11-29 跨 Tab 口径统一：图谱接口的 masteryScore 来自 memory_traces，
      画像/证据读 conceptLedger，同一批概念实测两套读数（图谱 .85/stable，台账 .79/.62）。
      图谱节点按概念名回到台账；台账里没有的组成部分在卡头单独披露数量。 */

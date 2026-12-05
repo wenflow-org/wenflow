@@ -1088,7 +1088,11 @@ export function buildOverviewHead(input: {
 
 async function fetchLiveOverview(): Promise<OverviewHead> {
   const [statsRes, activityRes, trendRes] = await Promise.all([
-    adminDashboardApi.getStats(),
+    /* 总览 KPI 与「隐藏测试账号」开关同一口径（2026-12-05 口径走查）：
+       此前 getStats() 不带参数，后端固定按非虚拟口径算，而同页的学习路径 / 目标对话
+       列表默认排除测试账号——实测「路径进行中」总览 51 / 列表 24，翻一倍。
+       现在开关同时驱动 KPI 与事件流，两边对得上。 */
+    adminDashboardApi.getStats(overviewHideTest.value),
     adminDashboardApi.getActivity(30, overviewHideTest.value).catch(() => null),
     adminGoalConversationsApi.getStats().catch(() => null)
   ])
@@ -1261,9 +1265,11 @@ async function fetchLiveOverview(): Promise<OverviewHead> {
       trend: activeTrend,
       foot: `今日新增 ${fmt(Number(users.newToday || 0))} · ${baseNote(!!activeTrend)}`,
       hint: '',
-      /* 口径注（2026-12-03）：后端 total 只排除虚拟学习者账号；
-         不写清范围时，与下方教学会话去重读数并排会被读成同一口径。 */
-      note: `总用户 ${users.total ?? 0} · 不含虚拟学习者`,
+      /* 口径注（2026-12-05）：后端 total 现在与业务列表页同口径——排除虚拟学习者**与**
+         测试/审计账号（随总览「隐藏测试」ref 下发 excludeTest）。此前写的是「不含虚拟学习者」，
+         而当时后端只排虚拟、把 66 个 vcheck_/e2e_ 回归账号算进了总用户。
+         范围不写清时，与下方教学会话去重读数并排会被读成同一口径。 */
+      note: `总用户 ${users.total ?? 0} · 不含虚拟与测试账号`,
     },
     {
       // P2 文案纠偏：原「系统活跃」与值错位（值=进行中目标对话数快照），名实相符改为「进行中对话」。

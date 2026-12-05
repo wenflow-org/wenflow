@@ -4011,7 +4011,13 @@ function masteryTitle(stat: { masteryPct: number | null; count: number }): strin
 }
 
 /** 证据页「概念与证据表」：优先 ledger（evidenceCount），回退 conceptStates（masteryScore 归一化）。
- *  排序：有证据的概念置顶（按条数降序），无证据的沉底折叠，避免 14 行「0 证据」刷屏 */
+ *  排序：有证据的概念置顶（按条数降序），无证据的沉底折叠，避免 14 行「0 证据」刷屏。
+ *
+ *  ⚠ 不再截断到 16 条（2026-12-05 口径走查）：这里原有一个 `.slice(0, 16)`，而
+ *  概览「概念掌握」卡头用的是 `conceptBars.length`（不截断）。实测有学习者台账 54 条，
+ *  于是同一页里概览说「54 个」、证据页「展开全部 N 个概念」却永远到不了 16 以上——
+ *  读者会以为证据缺了一大半。折叠本来就是 `.ld-ce__more` 按钮 + CONCEPT_ROW_PREVIEW
+ *  负责的事（默认 6 行、可展开），数据层再切一刀只会让「展开全部」名不副实。 */
 const conceptStats = computed<{ label: string; count: number; tone: ConceptBarTone; width: number; masteryPct: number | null }[]>(() => {
   const km = knowledgeMemory.value as Record<string, unknown> | null
   // 2026-11-11：与概念信号口径一致，按当前路径的 sourcePaths 收窄。
@@ -4032,7 +4038,6 @@ const conceptStats = computed<{ label: string; count: number; tone: ConceptBarTo
           : 0
       }))
       .sort((a, b) => (b.count > 0 ? 1 : 0) - (a.count > 0 ? 1 : 0) || b.count - a.count || a.label.localeCompare(b.label, 'zh'))
-      .slice(0, 16)
   }
   const states = (km?.currentPath as Record<string, unknown> | undefined)?.conceptStates
   if (Array.isArray(states) && states.length) {
@@ -4046,7 +4051,6 @@ const conceptStats = computed<{ label: string; count: number; tone: ConceptBarTo
         masteryPct: Number(s.masteryScore || 0) > 0 ? Math.round(Number(s.masteryScore) * 100) : null,
         width: Math.max(8, Math.round((Number(s.masteryScore || 0) * 100 / max) * 100))
       }))
-      .slice(0, 16)
   }
   return []
 })

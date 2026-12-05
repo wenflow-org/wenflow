@@ -538,9 +538,14 @@ const healthAbnormalTitle = computed(() => {
 
 /* ---------- 检查项分域：异常/关注项展开，正常项收进折叠组 ----------
    D17：谓词须与后端 abnormal 口径一致——info 是「只读观测项」，不计入异常（告警流同样只收
-   warn/error）。此前 info 且 count>0 也进高亮组，致高亮行数 > KPI「检查异常」数（同屏双口径）。 */
+   warn/error）。此前 info 且 count>0 也进高亮组，致高亮行数 > KPI「检查异常」数（同屏双口径）。
+
+   2026-12-05 口径走查：上一版只删掉了 info 那一半，仍留着 `severity !== 'info' && count > 0`——
+   于是「ok 且 count>0」的项会被这里点亮，却既不进后端 abnormal、也不进组头的「观测」档。
+   实测当前 16 项里没有这类条目（ok 项 count 一律 0），属潜在分叉；按注释原意收干净，
+   与 healthGroups 的 ok/info 分档、后端 abnormal 判据三处逐条对齐。 */
 function isHealthAbnormal(item: HealthCenterItem): boolean {
-  return item.severity === 'error' || item.severity === 'warn' || item.status === 'unavailable' || (item.severity !== 'info' && item.count > 0)
+  return item.severity === 'error' || item.severity === 'warn' || item.status === 'unavailable'
 }
 
 /* ---------- 检查明细分域（2026-10-21 用户拍板：服务瓦片退役，分组并进明细列表） ----------

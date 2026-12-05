@@ -1,7 +1,7 @@
 import prisma from '../../config/database';
 import telemetryPrisma from '../../config/telemetry-database';
 import { hourKeyOf, startOfHour, dayKeyOf, addDaysToDayKey, startOfDay } from '../time/day-boundary';
-import { buildNonVirtualUserWhere, findNonVirtualUserIds } from '../../utils/test-account';
+import { buildNonVirtualUserWhere, buildRealUserWhere, findNonVirtualUserIds, findRealUserIds, parseExcludeTest } from '../../utils/test-account';
 import { classifyFailureCategory, isTimeoutLog } from './failure-classification';
 import { accumulateCost, createCostBucket } from '../cost/call-cost-aggregation';
 import {
@@ -250,9 +250,6 @@ type AgentScanRow = {
 type SevenDayScans = {
   agentScan7d: AgentScanRow[];
   llmScan7d: Array<{ userId: string | null; resolvedModel: string | null; _count: { _all: number }; _sum: { totalTokens: number | null } }>;
-  wrapupRows: Array<{ wrapup: string | null }>;
-  newUsers7dRows: Array<{ id: string; createdAt: Date }>;
-  activeUsers7dRows: Array<{ startTime: Date; userId: string }>;
 };
 let sevenDayScanCache: { payload: SevenDayScans; cachedAt: number } | null = null;
 let sevenDayScanInflight: Promise<SevenDayScans> | null = null;
@@ -260,8 +257,6 @@ let sevenDayScanInflight: Promise<SevenDayScans> | null = null;
 async function getSevenDayScans(
   sevenDaysAgo: Date,
   force = false,
-  /** 与真实用户集同一快照派生的 where（users 表上用「小排除集」而非全量 IN） */
-  realUserWhere: Record<string, unknown> = { deletedAt: null },
 ): Promise<SevenDayScans> {
   if (!force && sevenDayScanCache && Date.now() - sevenDayScanCache.cachedAt < SEVEN_DAY_SCAN_CACHE_TTL_MS) {
     return sevenDayScanCache.payload;
@@ -296,30 +291,14 @@ async function getSevenDayScans(
       _sum: { totalTokens: true },
     });
 
-    // wrapup 来源分布抽样（50 条；真实用户口径）
-    // #70：读持久化产物 teaching_sessions.wrapup，而不是 agent_call_logs.output——
-    // 后者落库前经 summarizeSkillPayload 深度裁剪（internal.ext 变成 '[max-depth]'），
-    // 来源字段结构性丢失，导致 summaryFallback 恒 0。
-    const wrapupRows = await prisma.teaching_sessions.findMany({
-      where: { users: realUserWhere, wrapup: { not: null } },
-      orderBy: { updatedAt: 'desc' },
-      take: 50,
-      select: { wrapup: true },
-    });
+    /* wrapup 来源分布抽样（50 条）同样已移出本函数（2026-12-05 口径走查）：
+       它是教学会话的业务量，必须跟随 excludeTest 口径；本函数只保留两笔与账号口径
+       无关的运行量大扫（调用日志 / token 尝试），按 10 分钟缓存共享。
+       #70：读持久化产物 teaching_sessions.wrapup，而不是 agent_call_logs.output——
+       后者落库前经 summarizeSkillPayload 深度裁剪（internal.ext 变成 '[max-depth]'），
+       来源字段结构性丢失，导致 summaryFallback 恒 0。 */
 
-    // G2 总览「用户增长」：近 7 天新增注册（真实用户）
-    const newUsers7dRows = await prisma.users.findMany({
-      where: { ...realUserWhere, createdAt: { gte: sevenDaysAgo } },
-      select: { id: true, createdAt: true },
-    });
-
-    // G3 总览「用户增长」：近 7 天活跃用户（教学会话 startTime 按天去重）
-    const activeUsers7dRows = await prisma.teaching_sessions.findMany({
-      where: { users: realUserWhere, startTime: { gte: sevenDaysAgo } },
-      select: { startTime: true, userId: true },
-    });
-
-    return { agentScan7d, llmScan7d, wrapupRows, newUsers7dRows, activeUsers7dRows };
+    return { agentScan7d, llmScan7d };
   })();
   sevenDayScanInflight = computation;
   try {
@@ -331,7 +310,21 @@ async function getSevenDayScans(
   }
 }
 
-export async function computeOverviewStats(force = false): Promise<unknown> {
+/**
+ * 平台概览统计。
+ *
+ * excludeTest（2026-12-05 口径走查）：业务量与**业务列表页**同口径。
+ * 总览此前固定走 buildNonVirtualUserWhere（只排虚拟学习者），而五张业务列表
+ * （目标对话 / 学习路径 / 教学会话 / 学习状态 / 复习积压）默认排除测试账号，
+ * 于是同一事实在两处差一倍：实测「路径进行中」总览 51 / 列表 24、「目标对话」
+ * 总览 active 16 而列表 36 条——77 个非虚拟账号里 66 个是 vcheck_/e2e_ 批量回归账号。
+ *
+ * 取 excludeTest=true 时业务量（用户 / 路径 / 任务 / 对话）改用 buildRealUserWhere，
+ * 与列表页逐项对得上；调用量 / token / 成本属**系统运行观测**，仍走非虚拟口径
+ * （测试账号确实产生了真实网关负载：实测调用日志非虚拟 5589 行 / 真实 4034 行，
+ * 把它们从运行量里抹掉会让成本与调用曲线失真）。
+ */
+export async function computeOverviewStats(force = false, excludeTest = false): Promise<unknown> {
     // 获取今日统计（**应用时区本地日**，与学习侧日界同口径）
     const today = startOfDay(new Date());
     const tomorrow = new Date(today.getTime() + 86400000);
@@ -347,12 +340,20 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
     // 保证「24h 总数 = 各小时之和」恒成立；活跃 Agent 统计仍用严格 24h 滚动窗口。
     const trendWindowStart = new Date(startOfHour(new Date()).getTime() - 23 * 3600000);
 
-    // 生产统计 = 全部非虚拟账号（2026-10-21 用户拍板「没有测试，测试只是备注」）：
-    // 虚拟学习者归自己的域并从统计里剔除，测试/审计账号照常计入。
+    // 运行量口径 = 全部非虚拟账号（2026-10-21 用户拍板「没有测试，测试只是备注」）：
+    // 虚拟学习者归自己的域并从统计里剔除，测试/审计账号照常计入——它们消耗的是真网关配额。
     const realUserIds = await findNonVirtualUserIds();
     const realUserSet = new Set(realUserIds);
     /** 统计用的账号 where（同一请求内复用，避免重复扫描 users 表） */
     const statRealUserWhere = await buildNonVirtualUserWhere({ deletedAt: null });
+    /* 业务量口径（2026-12-05）：excludeTest 时与业务列表页同源（排除测试/审计账号），
+       否则退回非虚拟口径。只作用于用户/路径/任务/对话这四组业务事实；
+       调用量、token、成本仍用上面的非虚拟口径（理由见函数头注释）。 */
+    const bizUserIds = excludeTest ? await findRealUserIds() : realUserIds;
+    const bizUserSet = new Set(bizUserIds);
+    const statBizUserWhere = excludeTest
+      ? await buildRealUserWhere({ deletedAt: null })
+      : statRealUserWhere;
     // 虚拟/测试账号 = 全部用户 − 真实用户（差集互补，口径严格无遗漏），供「虚拟调用」独立指标；
     // userId 为 NULL 的孤儿行不落入任何口径的「今日虚拟」计数（与原 SQL in 语义一致）
     const virtualUserSet = new Set(
@@ -381,17 +382,20 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
       todayCostGroupsReal,
       todayCachedGroupsReal,
       todayCostGroupsAll,
-      todayCachedGroupsAll
+      todayCachedGroupsAll,
+      newUsers7dRows,
+      rawActiveUsers7dRows,
+      wrapupRows
     ] = await Promise.all([
-      // 总用户数（不含虚拟学习者）
+      // 总用户数（业务量口径）
       prisma.users.count({
-        where: statRealUserWhere,
+        where: statBizUserWhere,
       }),
       
-      // 今日新增用户（不含虚拟学习者）
+      // 今日新增用户（业务量口径）
       prisma.users.count({
         where: {
-          ...statRealUserWhere,
+          ...statBizUserWhere,
           createdAt: {
             gte: today,
             lt: tomorrow,
@@ -399,10 +403,10 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
         },
       }),
       
-      // 今日活跃用户（有学习会话，不含虚拟学习者）
+      // 今日活跃用户（有学习会话，业务量口径）
       prisma.teaching_sessions.findMany({
         where: {
-          users: statRealUserWhere,
+          users: statBizUserWhere,
           startTime: {
             gte: today,
             lt: tomorrow,
@@ -412,20 +416,20 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
         select: { userId: true },
       }),
       
-      // 总学习路径数（不含虚拟学习者/测试账号）
+      // 总学习路径数（业务量口径）
       prisma.learning_paths.count({
-        where: { users: statRealUserWhere },
+        where: { users: statBizUserWhere },
       }),
 
-      // 生成失败的学习路径数（断点归因用，不含虚拟学习者/测试账号）
+      // 生成失败的学习路径数（断点归因用，业务量口径）
       prisma.learning_paths.count({
-        where: { users: statRealUserWhere, status: 'failed' },
+        where: { users: statBizUserWhere, status: 'failed' },
       }),
       
-      // 活跃学习路径（有未完成的任务，不含虚拟学习者）
+      // 活跃学习路径（有未完成的任务，业务量口径）
       prisma.learning_paths.findMany({
         where: {
-          users: statRealUserWhere,
+          users: statBizUserWhere,
           milestones: {
             some: {
               subtasks: {
@@ -441,35 +445,35 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
         select: { id: true },
       }),
       
-      // 总任务数（不含虚拟学习者/测试账号）
+      // 总任务数（业务量口径）
       // 口径修复：subtasks.users 关系建在 usersId 上，而生产创建路径只写 userId（usersId 全为 null），
-      // 用 users 关系过滤会恒为 0 → 漏斗「任务/完成」永久 0。改为按 userId 归属过滤（与调用/token 同源）。
+      // 用 users 关系过滤会恒为 0 → 漏斗「任务/完成」永久 0。改为按 userId 归属过滤。
       prisma.subtasks.count({
-        where: { userId: { in: [...realUserSet] } },
+        where: { userId: { in: [...bizUserSet] } },
       }),
       
-      // 已完成任务数（不含虚拟学习者/测试账号）
+      // 已完成任务数（业务量口径）
       prisma.subtasks.count({
         where: {
-          userId: { in: [...realUserSet] },
+          userId: { in: [...bizUserSet] },
           status: 'completed',
         },
       }),
       
-      // 总对话数（不含虚拟学习者/测试账号）
+      // 总对话数（业务量口径）
       prisma.goal_conversations.count({
-        where: { users: statRealUserWhere },
+        where: { users: statBizUserWhere },
       }),
 
-      // 完成澄清的对话数（漏斗"目标"口径，不含虚拟学习者/测试账号）
+      // 完成澄清的对话数（漏斗"目标"口径，业务量口径）
       prisma.goal_conversations.count({
-        where: { users: statRealUserWhere, status: 'completed' },
+        where: { users: statBizUserWhere, status: 'completed' },
       }),
       
-      // 活跃对话（不含虚拟学习者）
+      // 活跃对话（业务量口径）
       prisma.goal_conversations.count({
         where: {
-          users: statRealUserWhere,
+          users: statBizUserWhere,
           status: 'active',
         },
       }),
@@ -478,7 +482,7 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
       computeAllTimeCallStats([...realUserSet], force),
 
       // 近 7 天两次大扫描（长缓存子层：10 分钟 TTL，见 getSevenDayScans）
-      getSevenDayScans(sevenDaysAgo, force, statRealUserWhere),
+      getSevenDayScans(sevenDaysAgo, force),
 
       /* 今日预估成本（真实用户主口径，与今日调用/成功率同源）：
          仅统计 realUserSet 内的网关层 token 行，避免「今日调用 0、成功率 —、成本 ≈ $0.4959」。 */
@@ -529,15 +533,33 @@ export async function computeOverviewStats(force = false): Promise<unknown> {
           promptCacheHitTokens: { gt: 0 },
         },
         _sum: { promptCacheHitTokens: true },
+      }),
+
+      /* G2/G3 用户增长（2026-12-05 从 getSevenDayScans 移出）：业务量口径，
+         与 excludeTest 开关同步；不再吃 10 分钟缓存，随总览缓存一并刷新。 */
+      prisma.users.findMany({
+        where: { ...statBizUserWhere, createdAt: { gte: sevenDaysAgo } },
+        select: { id: true, createdAt: true },
+      }),
+      prisma.teaching_sessions.findMany({
+        where: { users: statBizUserWhere, startTime: { gte: sevenDaysAgo } },
+        select: { startTime: true, userId: true },
+      }),
+      /* 课后评估样本（50 条，业务量口径）：见 getSevenDayScans 里的搬移说明。 */
+      prisma.teaching_sessions.findMany({
+        where: { users: statBizUserWhere, wrapup: { not: null } },
+        orderBy: { updatedAt: 'desc' },
+        take: 50,
+        select: { wrapup: true }
       })
     ]);
 
-    const { agentScan7d, llmScan7d, wrapupRows, newUsers7dRows, activeUsers7dRows: rawActiveUsers7dRows } = sevenDayScans;
+    const { agentScan7d, llmScan7d } = sevenDayScans;
     /* 口径防御（2026-12-02）：getSevenDayScans 有 10 分钟缓存，账号 flag 变更后缓存可能短暂
-       仍含已转虚拟的账号，导致「7 天活跃」大于「总用户数」。这里再按当前 realUserSet 过滤一次，
-       保证 7 天活跃 ⊆ 总用户（非虚拟），两处 KPI 不再一个像含测试、一个像只算真实。 */
-    const activeUsers7dRows = rawActiveUsers7dRows.filter((s) => realUserSet.has(s.userId));
-    const newUsers7dRowsScoped = newUsers7dRows.filter((u) => realUserSet.has(u.id));
+       仍含已转虚拟的账号，导致「7 天活跃」大于「总用户数」。这里再按当前 bizUserSet 过滤一次，
+       保证 7 天活跃 ⊆ 总用户，两处 KPI 不再一个像含测试、一个像只算真实。 */
+    const activeUsers7dRows = rawActiveUsers7dRows.filter((s) => bizUserSet.has(s.userId));
+    const newUsers7dRowsScoped = newUsers7dRows.filter((u) => bizUserSet.has(u.id));
 
     const wrapupSourceStats = {
       sampleSize: 0,
