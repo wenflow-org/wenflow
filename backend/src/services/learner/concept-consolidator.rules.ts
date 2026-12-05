@@ -192,8 +192,26 @@ export function buildKeyMergeFields(fromRow: TraceRow, toRow: TraceRow, toKey: s
   return fields;
 }
 
-/** misconception_ledger.status 的严重度序（并入冲突行时取更重的一档） */
-export const MISCONCEPTION_STATUS_RANK: Record<string, number> = { suspected: 0, confirmed: 1, addressed: 2 };
+export type MisconceptionStatus = 'suspected' | 'confirmed' | 'addressed';
+
+const MISCONCEPTION_STATUSES: ReadonlySet<string> = new Set<MisconceptionStatus>(['suspected', 'confirmed', 'addressed']);
+
+/**
+ * 同一误解的多条台账行并入后的状态（概念归并的冲突行并入、misconception-ledger 的同哈希归并共用）。
+ *
+ * 「已消除」只在每一条都已消除时才成立：只要还有一条仍活跃，并入后的这一条就必须保持活跃。
+ * 2026-12-06 修正：此前概念归并这边按 `MISCONCEPTION_STATUS_RANK` 取「更重的一档」，而那个序把
+ * addressed 排在最上面——一条已消除 + 一条仍 confirmed 的误区，并入后直接被结案；之后它既不再
+ * 注入课堂，也不再压低 FSRS，等于合并重复行时顺手把活跃误解静默销案。
+ */
+export function mergeMisconceptionStatuses(...statuses: unknown[]): MisconceptionStatus {
+  const valid = statuses
+    .map((status) => String(status ?? ''))
+    .filter((status): status is MisconceptionStatus => MISCONCEPTION_STATUSES.has(status));
+  if (valid.length === 0) return 'suspected';
+  if (valid.every((status) => status === 'addressed')) return 'addressed';
+  return valid.some((status) => status === 'confirmed') ? 'confirmed' : 'suspected';
+}
 
 /**
  * 信念条目并入（learner_projections scope='beliefs' 的 payload.beliefs）：

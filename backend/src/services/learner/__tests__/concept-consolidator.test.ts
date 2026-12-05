@@ -7,6 +7,7 @@ import {
   conceptFormKey,
   findSameFormGroups,
   lexicalSimilarity,
+  mergeMisconceptionStatuses,
   pickDeterministicWinner,
   planMerge,
   validateConsolidation,
@@ -1124,16 +1125,72 @@ describe('outlet apply 引擎（B：事务化 + 幂等重放 + 每表迁移语�
     const committed = { ...db.createdEvidence[0] };
 
     const { db: db2, tx: tx2 } = makeTxDb({ ...engineSeed(), credentials: [committed] });
+    let txRuns = 0;
     const { service: service2 } = buildEngine({}, {
-      runTransaction: (<T>(work: (txOps: ConsolidationTx) => Promise<T>) =>
-        work({ ...tx2, findEvidenceCredential: async () => null })) as any,   // 竞态：读时凭据尚未提交
+      // 竞态：归并事务读时凭据尚未提交（第一个事务看不到）；并发方提交后，冲突核实（第二个事务）读得到
+      runTransaction: (<T>(work: (txOps: ConsolidationTx) => Promise<T>) => {
+        txRuns += 1;
+        return work(txRuns === 1 ? { ...tx2, findEvidenceCredential: async () => null } : tx2);
+      }) as any,
       findTraces: jest.fn().mockImplementation(async (args: any) => tx2.findTraces(args)),
     });
     const replay = await service2.applyKeyMerge('u1', '旧键', '新键');
 
     expect(replay.status).toBe('already_applied');
+    expect(replay.applied).toBe(false);
     expect(db2.createdEvidence).toHaveLength(0);              // 撞约束后没有写出第二张凭据
     // 注：mock 无真实回滚能力，「整体回滚未改数据」由 prisma 交互式事务保证（此处不断言行状态）。
+  });
+
+  /** 在事务面上让「信念投影 upsert」撞唯一约束（凭据之外的写入冲突） */
+  function buildEngineWithProjectionConflict(seed: Parameters<typeof makeTxDb>[0]) {
+    const { db, tx } = makeTxDb(seed);
+    const conflict = 'Unique constraint failed on the constraint: `learner_projections_projectionKey_key` (P2002)';
+    const service = new ConceptConsolidatorService({
+      ...buildEngine({}).deps,
+      runTransaction: (<T>(work: (txOps: ConsolidationTx) => Promise<T>) =>
+        work({ ...tx, writeProjection: async () => { throw new Error(conflict); } })) as any,
+    } as ConceptConsolidatorDeps);
+    return { db, service, conflict };
+  }
+
+  it('撞唯一约束但不是并发重放（凭据不存在）→ 返回 error 留在待办，不冒充已执行', async () => {
+    // 事务里除凭据外还有信念投影 upsert 等写入；它们撞唯一约束时事务同样整体回滚、数据没动。
+    // 旧实现把任何唯一冲突都报成 already_applied，applyConfirmed 据此把建议移出待办——碎片永久残留。
+    const { db, service, conflict } = buildEngineWithProjectionConflict(engineSeed());
+    const result = await service.applyKeyMerge('u1', '旧键', '新键');
+
+    expect(result.status).toBe('error');
+    expect(result.applied).toBe(false);
+    expect(result.error).toBe(conflict);
+    expect(db.createdEvidence).toHaveLength(0);
+  });
+
+  it('撞唯一约束、凭据已被回滚（数据未迁走）→ 同样不认已执行', async () => {
+    const eventId = ConceptConsolidatorService.keyMergeEventId('u1', '旧键', '新键');
+    const rolledBack = {
+      id: `ev_${eventId}`, eventId, evidenceKey: 'concept-merge:新键', evidenceType: 'concept:merge:applied',
+      payload: JSON.stringify({ mergeId: eventId, kind: 'key-merge', canonical: '新键', aliases: ['旧键'], rolledBackAt: '2026-09-12T00:00:00.000Z' }),
+    };
+    const { service } = buildEngineWithProjectionConflict({ ...engineSeed(), credentials: [rolledBack] });
+    const result = await service.applyKeyMerge('u1', '旧键', '新键');
+
+    expect(result.status).toBe('error');
+    expect(result.applied).toBe(false);
+  });
+
+  it('误解并入：一条已消除 + 一条仍 confirmed → 并入后保持 confirmed（不被顺手结案）', async () => {
+    const seed = engineSeed();
+    seed.misconceptions = [
+      { id: 'mc_from', userId: 'u1', conceptKey: '旧键', hypothesisHash: 'h1', occurrenceCount: 1, firstSeenAt: new Date('2026-09-01'), lastSeenAt: new Date('2026-09-02'), status: 'addressed', confidence: 25, conceptId: null },
+      { id: 'mc_to', userId: 'u1', conceptKey: '新键', hypothesisHash: 'h1', occurrenceCount: 1, firstSeenAt: new Date('2026-09-05'), lastSeenAt: new Date('2026-09-06'), status: 'confirmed', confidence: 50, conceptId: 'cpt_new' },
+    ];
+    const { db, service } = buildEngine(seed);
+    const result = await service.applyKeyMerge('u1', '旧键', '新键');
+
+    expect(result.status).toBe('applied');
+    expect(db.misconceptions).toHaveLength(1);
+    expect(db.misconceptions[0]).toMatchObject({ id: 'mc_to', status: 'confirmed', occurrenceCount: 2 });
   });
 
   it('仅 fromKey 有行 → 原行改名不删行；仅 toKey 有行 → from_key_absent 不留凭据', async () => {
@@ -1396,5 +1453,52 @@ describe('outlet 预闸门（D：LLM observe 之前先跑确定性归并；无�
     // LLM 再提同对 → 不转正为 auto 建议，也不重复入队（队列里已有）
     expect(audit?.proposals).toHaveLength(0);
     expect(audit?.ambiguous).toHaveLength(1);
+  });
+
+  it('归并审计读不出来（读库抛错 / 载荷损坏）→ 本轮不归并、不调 LLM、不覆盖审计', async () => {
+    const queuedAudit = {
+      schemaVersion: 'concept-merge-audits-v1', mode: 'observe', generatedAt: '2026-09-14T00:00:00Z',
+      projectionFingerprint: 'old', candidateCount: 3,
+      proposals: [],
+      ambiguous: [{ a: '动作词(动词)在谓语槽位', b: '动作词（动词）在谓语槽位', reason: '人工比对中' }],
+      dropCandidates: [], appliedMerges: [], appliedAliasMerges: [],
+    };
+    const assertNothingHappened = (built: ReturnType<typeof buildEngine>) => {
+      expect(built.db.traces).toHaveLength(3);              // 同形对（其中一对正挂人审）原样保留
+      expect(built.db.createdEvidence).toHaveLength(0);     // 没有留凭据
+      expect(built.deps.callSkill).not.toHaveBeenCalled();  // 不调 LLM（不知道驳回与已执行历史）
+      expect(built.writes.writeAudit).not.toHaveBeenCalled();
+    };
+
+    // ① 读库失败：旧实现 `.catch(() => null)` 把它当成「没有审计」，挂队对随即被自动归并
+    const readFailure = buildEngine({ traces: pregateRows(), audit: queuedAudit });
+    (readFailure.deps.readAudit as jest.Mock).mockRejectedValue(new Error('db down'));
+    expect(await readFailure.service.consolidate('u1', { force: true, now: new Date('2026-09-15T00:00:00Z') })).toBeNull();
+    assertNothingHappened(readFailure);
+
+    // ② 载荷损坏（截断的 JSON）：getAudit 会把它吞成 null，预闸门必须同样拒绝继续
+    const corruptPayload = buildEngine({ traces: pregateRows() });
+    (corruptPayload.deps.readAudit as jest.Mock).mockResolvedValue({ payload: JSON.stringify(queuedAudit).slice(0, 60) });
+    expect(await corruptPayload.service.consolidate('u1', { force: true, now: new Date('2026-09-15T00:00:00Z') })).toBeNull();
+    assertNothingHappened(corruptPayload);
+  });
+});
+
+describe('mergeMisconceptionStatuses（并入重复行不把活跃误解结案）', () => {
+  it('任一条仍活跃就保持活跃：已消除 + confirmed → confirmed', () => {
+    expect(mergeMisconceptionStatuses('addressed', 'confirmed')).toBe('confirmed');
+    expect(mergeMisconceptionStatuses('confirmed', 'addressed')).toBe('confirmed');
+    expect(mergeMisconceptionStatuses('suspected', 'addressed')).toBe('suspected');
+    expect(mergeMisconceptionStatuses('suspected', 'confirmed')).toBe('confirmed');
+  });
+
+  it('每一条都已消除才算已消除', () => {
+    expect(mergeMisconceptionStatuses('addressed', 'addressed')).toBe('addressed');
+    expect(mergeMisconceptionStatuses('addressed', 'addressed', 'confirmed')).toBe('confirmed');
+  });
+
+  it('与 misconception-ledger 的同哈希归并同口径（多条并入）', () => {
+    expect(mergeMisconceptionStatuses('suspected', 'suspected', 'addressed')).toBe('suspected');
+    expect(mergeMisconceptionStatuses('addressed', 'suspected', 'confirmed')).toBe('confirmed');
   });
 });

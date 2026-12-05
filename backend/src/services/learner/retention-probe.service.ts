@@ -566,7 +566,14 @@ export class RetentionProbeService {
       if (!probe) continue;
       if (isRetentionProbeExpired(probe, now)) {
         const expired: RetentionProbeRecord = { ...probe, status: 'expired', updatedAt: now.toISOString() };
-        await this.deps.updateProjection(row.projectionKey, JSON.stringify(expired)).catch(() => undefined);
+        // 懒过期是读路径里的一笔写入：写不下去时探针每次都会被重新判过期并重试，
+        // 此前 `.catch(() => undefined)` 把这件事完全吞掉。
+        await this.deps.updateProjection(row.projectionKey, JSON.stringify(expired)).catch((error: unknown) => {
+          logger.warn('[retention-probe] 懒过期写回失败（探针下次读取仍会被判过期并重试）', {
+            projectionKey: row.projectionKey,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
         continue;
       }
       if (isRetentionProbeDue(probe, now)) due.push(probe);

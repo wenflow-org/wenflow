@@ -123,15 +123,23 @@ export class LearnerSnapshotRefreshService {
    * 触发，整族删除等于每次任务完成就清掉该用户的额度与信念。所以这里只列**派生自画像/证据、
    * 删掉即可由读路径重建**的族；新增族要显式加进来（并想清楚它是不是缓存）。
    *
+   * **评审投影 `profile-state-review-v1` 不在白名单里**（2026-12-06 修正）：它不是缓存——由 LLM 诊断
+   * 产出，读路径（`LearnerStateReviewService.getLatest / getActiveInsights`）从不重建，只有课末与
+   * 任务完成才重新生成。此前把它当「同样派生自画像/证据」顺带删掉，而 invalidate 的触发点很多
+   * （每条学习事件、画像更新、课末知识增强），其中几个就落在课末评审那次 LLM 调用（约 5–10 秒）
+   * 前后：先写下的诊断会被后到的失效删掉，之后课堂读到的是空洞察，直到下一次评审。
+   * 开发库日志实测（仅一个同时有评审与上课记录的用户）：20 节「课前刚写完评审」的课里
+   * 9 节注入了洞察。留着不删的代价是诊断会一直用到下一次评审（读路径没有 TTL）。
+   * 读不到洞察还有另一个来源，不在这里解决：评审落库键取 primaryPath（两个刷新调用点都不带
+   * 课的 pathId），课堂按当前课的 pathId 读，多路径用户两边可能不同键。
+   *
    * fire-and-forget：`invalidate` 的调用方（`updateProfile`、事件消费者）都在热路径上，
    * 不为一次缓存清理把链路改成 async；失败只记日志——同进程内还有水位兜着，
    * 跨进程由「行已被删」保证，二者其一失效不至于把旧画像端上桌。
    */
   private static readonly INVALIDATABLE_PROJECTION_PREFIXES = [
-    /** 本服务的快照投影（纯缓存） */
+    /** 本服务的快照投影（纯缓存：读路径按需重算） */
     'learner-snapshot-v1:',
-    /** 评审投影（LearnerStateReviewService 直读，从不经过本服务；同样派生自画像/证据） */
-    'profile-state-review-v1:',
   ];
 
   private dropPersistedProjections(userId: string): void {

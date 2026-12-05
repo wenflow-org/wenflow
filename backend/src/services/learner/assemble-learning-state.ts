@@ -65,13 +65,21 @@ export interface AssembleLearningStateOptions {
   pathId?: string | null;
   /** learning_paths 查询条数（learning-state 用 3，dashboard 全量） */
   pathsTake?: number;
+  /**
+   * 指定本次聚合的**主路径**（2026-12-06）：仅当它确属本用户且 status='active' 才生效，
+   * 否则维持默认选法（pickPrimaryPath）。与 `pathId` 的区别：`pathId` 只改快照锚点，
+   * 任务进度、最近会话仍是默认主路径；这里全部改按指定路径。
+   * 给「针对某一条路径出结论」的调用方用——课末状态评审按刚上完课的那条路径出结论并落库，
+   * 教学侧才会按同一条路径读到它（见 LearnerStateReviewService.refresh）。
+   */
+  primaryPathId?: string | null;
 }
 
 export async function assembleLearningState(
   userId: string,
   options: AssembleLearningStateOptions = {}
 ): Promise<AssembledLearningState | null> {
-  const { snapshotScope = 'global', pathId = null, pathsTake } = options;
+  const { snapshotScope = 'global', pathId = null, pathsTake, primaryPathId = null } = options;
 
   const [user, paths, subtasks, sessions, timeSessions] = await Promise.all([
     prisma.users.findUnique({
@@ -153,6 +161,11 @@ export async function assembleLearningState(
   const timeSessionsHydrated = timeSessions.map((s) => ({ ...s, messages: messagesById.get(s.id) ?? s.messages ?? [] }));
 
   let primaryPath = pickPrimaryPath(paths) || paths[0] || null;
+  // 指定的主路径只在本次查到的 active 路径里认（paths 已按 userId + status:'active' 过滤，
+  // 所以别人的路径、已归档/已完成的路径都匹配不上；pathsTake 截断后不在结果里的同样不认）。
+  if (primaryPathId) {
+    primaryPath = paths.find((path: any) => path.id === primaryPathId) || primaryPath;
+  }
   // paths 查询已带 status:'active'，故 primaryPath 非空 ⇔ 存在 active 路径。
   const hasActivePath = Boolean(primaryPath);
   if (!primaryPath) {

@@ -161,6 +161,12 @@ export interface StageMaterialCompletenessResult {
   valid: boolean;
   failureReason?: string;
   violations?: string[];
+  /**
+   * 语义判定没能跑起来（判定模型调用或解析失败）。此时 `valid: true` 只表示「不阻塞生成」，
+   * 不表示本阶段通过了材料自足性检查——这一阶段实际**未检**，调用方不得把它记成通过。
+   * （2026-12-06：此前返回的是和真通过一模一样的 `{ valid: true }`，未检与通过无从区分。）
+   */
+  unchecked?: boolean;
 }
 
 /**
@@ -411,7 +417,8 @@ export async function assessStageMaterialCompletenessByDecisionModel(
  *
  * 纪律：
  *  · 只判缺失、不代写——绝不替任务编出材料本体；
- *  · 模型调用/解析失败**不阻塞**主流程：记一条降级遥测后返回 valid=true（按当前输出继续）；
+ *  · 模型调用/解析失败**不阻塞**主流程：记一条降级遥测后返回 `{ valid: true, unchecked: true }`
+ *    （按当前输出继续，但如实标明「未检」，不与真通过混同）；
  *  · valid=false 但没列出任何 violations 时按通过处理（无可操作细节，避免无意义重试）。
  */
 export async function assessStageMaterialCompletenessByModel(
@@ -457,6 +464,6 @@ export async function assessStageMaterialCompletenessByModel(
       mitigationApplied: 'continue-without-material-semantic-gate',
       rootCauseMessage: degradationCause(error),
     });
-    return { valid: true };
+    return { valid: true, unchecked: true };
   }
 }

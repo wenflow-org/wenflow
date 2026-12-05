@@ -45,6 +45,7 @@ jest.mock('../../../skills', () => ({ executeSkill: jest.fn() }))
 jest.mock('../../../skills/path-task-design', () => ({ stageDesignerDefinition: {} }))
 
 import learningService from '../learning.service'
+import { learnerStateReviewService } from '../../learner/LearnerStateReviewService'
 
 interface TaskState {
   id: string
@@ -232,6 +233,19 @@ describe('LearningService.completeTask milestone progression', () => {
     expect(mockAddXp).toHaveBeenCalledTimes(2)
     expect(outbox.map(item => item.eventType)).toEqual(['task:completed', 'task:completed', 'path:completed'])
     expect(mockUpdateLearningMetrics).not.toHaveBeenCalled()
+  })
+
+  it('任务完成触发的状态评审带上课的路径（评审落在这条路径的键下，下节课才读得到诊断洞察）', async () => {
+    // 只看调用参数：真实刷新要调 LLM 与聚合层，另有 LearnerStateReviewService 套件覆盖
+    const reviewRefresh = jest.spyOn(learnerStateReviewService, 'refreshInBackground')
+    try {
+      await learningService.completeTask({ taskId: 'task-2', userId })
+
+      expect(reviewRefresh).toHaveBeenCalledTimes(1)
+      expect(reviewRefresh).toHaveBeenCalledWith(userId, pathId)
+    } finally {
+      reviewRefresh.mockRestore()
+    }
   })
 
   it('渐进式：后续阶段尚无任务时，完成当前阶段最后任务不会把整条路径标成完成', async () => {

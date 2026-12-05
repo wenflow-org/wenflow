@@ -584,6 +584,13 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
         } else {
           logger.warn('[path-task-design] 材料语义判定重试未成功，保留首轮输出', { milestone: milestone.title });
         }
+      } else if (semanticMaterial.unchecked) {
+        // 判定模型没跑起来：这一阶段的材料自足性**未检**（不是通过）。生成照常继续，
+        // 但要留下是哪个阶段没检——遥测里只有次数，对不上阶段。
+        logger.warn('[path-task-design] 材料语义判定不可用，本阶段材料自足性未检（按当前输出继续）', {
+          milestone: milestone.title,
+          taskCount: generatedSubtasks.length,
+        });
       }
     }
 

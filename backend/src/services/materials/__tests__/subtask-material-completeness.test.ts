@@ -155,6 +155,7 @@ describe('assessStageMaterialCompletenessByModel：语义判断交给模型（mo
     );
     expect(result.valid).toBe(true);
     expect(result.violations).toBeUndefined();
+    expect(result.unchecked).toBeUndefined();   // 真通过不带「未检」标记
   });
 
   it('valid=false 但没列 violations → 按通过处理（无可操作细节，不触发无意义重试）', async () => {
@@ -165,13 +166,14 @@ describe('assessStageMaterialCompletenessByModel：语义判断交给模型（mo
     expect(result.valid).toBe(true);
   });
 
-  it('模型调用报错 → 不阻塞（valid=true）并记一条降级遥测', async () => {
+  it('模型调用报错 → 不阻塞（valid=true）并如实标明未检（unchecked）、记一条降级遥测', async () => {
     mockRecordDegradation.mockClear();
     const result = await assessStageMaterialCompletenessByModel(
       [{ title: 'x', description: 'y' }],
       { callModel: jest.fn(async () => { throw new Error('upstream 500'); }) },
     );
     expect(result.valid).toBe(true);
+    expect(result.unchecked).toBe(true);   // 未检 ≠ 通过：调用方不得把它记成通过
     expect(mockRecordDegradation).toHaveBeenCalledTimes(1);
     expect(mockRecordDegradation.mock.calls[0][0]).toMatchObject({
       source: 'materials/subtask-material-completeness',
@@ -179,13 +181,14 @@ describe('assessStageMaterialCompletenessByModel：语义判断交给模型（mo
     });
   });
 
-  it('模型返回非 JSON → 不阻塞（valid=true）并记 PARSE_FAILED', async () => {
+  it('模型返回非 JSON → 不阻塞（valid=true + unchecked）并记 PARSE_FAILED', async () => {
     mockRecordDegradation.mockClear();
     const result = await assessStageMaterialCompletenessByModel(
       [{ title: 'x', description: 'y' }],
       { callModel: judgeReturning('抱歉，这条我判断不了。') },
     );
     expect(result.valid).toBe(true);
+    expect(result.unchecked).toBe(true);
     expect(mockRecordDegradation.mock.calls[0][0]).toMatchObject({ faultCategory: 'PARSE_FAILED' });
   });
 

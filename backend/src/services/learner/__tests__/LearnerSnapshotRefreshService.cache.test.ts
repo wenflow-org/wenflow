@@ -155,19 +155,21 @@ describe('#176-2 复核：invalidate 必须管住持久化投影（只删内存�
 
   /**
    * 复核残留 1：水位只活在进程里。持久化投影的 10 / 60 分钟窗口不随进程消失，
-   * 进程在窗口内重启后旧画像那行会被重新采用。修法是把失效落到持久层——整族作废该用户的投影行
-   * （顺带覆盖直读投影表、从不经过本服务的 scope='review' 那一族）。
+   * 进程在窗口内重启后旧画像那行会被重新采用。修法是把失效落到持久层——作废该用户的快照投影行。
+   *
+   * 2026-12-06 收窄：评审投影 `profile-state-review-v1` 移出白名单。它由 LLM 诊断产出、读路径从不重建，
+   * 只有课末与任务完成才刷新；而 invalidate 由每条学习事件触发，此前诊断刚写完就被后续事件删掉，
+   * 课堂读到的诊断洞察恒为空。它不是缓存，不能按缓存作废。
    */
-  it('invalidate 只作废「派生自画像的缓存族」，不动额度/信念/审计等账本行（复核误删）', async () => {
+  it('invalidate 只作废「派生自画像的缓存族」，不动额度/信念/审计等账本行，也不删诊断评审（复核误删）', async () => {
     learnerSnapshotRefreshService.invalidate('u-drop-1');
 
     expect(projectionsDeleteMany).toHaveBeenCalledTimes(1);
     const arg = projectionsDeleteMany.mock.calls[0][0];
     expect(arg.where.userId).toBe('u-drop-1');
-    // 白名单：快照 + 评审两族；绝不能是裸 { userId }（那会连当日复习额度、BKT 信念、归并审计一起删）
+    // 白名单：只有快照一族；绝不能是裸 { userId }（那会连当日复习额度、BKT 信念、归并审计一起删）
     expect(arg.where.OR).toEqual([
       { projectionKey: { startsWith: 'learner-snapshot-v1:' } },
-      { projectionKey: { startsWith: 'profile-state-review-v1:' } },
     ]);
   });
 

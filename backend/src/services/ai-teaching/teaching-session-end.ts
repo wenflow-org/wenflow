@@ -850,7 +850,7 @@ export async function endSession(
     // 课后刷新统一包进「当前教学会话」作用域：这些 aux skill 的 LLM 调用据此可归到本节
     // （此前不传 sessionId，成本落在 agent_call_logs 的"(无会话)"栏——审计 §5.2 P2 尾巴）
     runWithTeachingSession(session.id, () => dashboardGuidanceSnapshotService.refreshInBackground(session.userId, 'lesson-wrapup'));
-    runWithTeachingSession(session.id, () => learnerStateReviewService.refreshInBackground(session.userId));
+    runWithTeachingSession(session.id, () => learnerStateReviewService.refreshInBackground(session.userId, session.learningPathId));
     // 概念身份归并（记忆层维护 · 默认观察模式）：课后顺带看一眼是否有同义重复知识点
     runWithTeachingSession(session.id, () => conceptConsolidatorService.refreshInBackground(session.userId));
     // 概念负担档位预热：把 LLM 判定挪出开课关键路径（下节课直接命中缓存）

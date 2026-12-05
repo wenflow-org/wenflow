@@ -304,3 +304,100 @@ describe('assembleLearningState · 上节总结不跨路径（多路径不串味
     expect(assembled!.sessionWrapup).toEqual({ summary: '老会话总结' });
   });
 });
+
+/**
+ * 显式主路径 primaryPathId（2026-12-06）：课末状态评审要把结论落在「刚上完课的那条路径」上，
+ * 而默认选法（pickPrimaryPath：最近更新且有可做任务的 active 路径）在多路径用户下常常是另一条。
+ * 这里锁定：指定路径确属本用户且 active 时，主路径 / 任务进度 / 最近会话 / 快照锚点全部改按它；
+ * 认不出来时维持默认选法（不锚到查不到的路径上）。
+ */
+describe('assembleLearningState · 显式主路径 primaryPathId', () => {
+  /** 带一个里程碑与若干子任务的 active 路径行（任务计数按路径可区分） */
+  function pathWithTasks(id: string, statuses: string[]) {
+    return {
+      ...pathRow(id, 'active'),
+      milestones: [
+        {
+          id: `ms-${id}`,
+          subtasks: statuses.map((status, index) => ({ id: `${id}-t${index}`, status, estimatedMinutes: 30, completedAt: null })),
+        },
+      ],
+    };
+  }
+
+  function sessionRow(id: string, learningPathId: string, summary: string) {
+    return {
+      id,
+      learningPathId,
+      duration: 8,
+      startTime: NOW,
+      endTime: NOW,
+      updatedAt: NOW,
+      status: 'completed',
+      wrapup: JSON.stringify({ summary }),
+      advisory: null,
+      messages: null,
+      teachingState: null,
+    };
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    prisma.users.findUnique.mockResolvedValue({ id: 'u1', name: 'U', xp: 100 });
+    prisma.teaching_sessions.findMany.mockResolvedValue([]);
+    prisma.subtasks.findMany.mockResolvedValue([]);
+    refresh.mockResolvedValue({ knowledgeMemory: { globalSignals: {} } });
+  });
+
+  it('指定的路径确属本用户且 active：主路径、任务进度、最近会话、快照锚点全部改按它', async () => {
+    // 默认选法会选 pa（排在首位且有可做任务）；这里指定 pb
+    prisma.learning_paths.findMany.mockResolvedValue([
+      pathWithTasks('pa', ['completed', 'todo']),
+      pathWithTasks('pb', ['todo', 'todo', 'todo', 'todo']),
+    ]);
+    prisma.teaching_sessions.findMany.mockResolvedValue([
+      sessionRow('s-a', 'pa', 'pa 的上节总结'),
+      sessionRow('s-b', 'pb', 'pb 的上节总结'),
+    ]);
+
+    const assembled = await assembleLearningState('u1', { snapshotScope: 'path', primaryPathId: 'pb' });
+
+    expect(assembled!.primaryPath?.id).toBe('pb');
+    // 任务进度是 pb 的 4 个任务，不是 pa 的 2 个
+    expect(assembled!.learningState.tasks.total).toBe(4);
+    expect(assembled!.learningState.tasks.completed).toBe(0);
+    // 最近会话取 pb 自己的，不串到 pa
+    expect(assembled!.sessionWrapup).toEqual({ summary: 'pb 的上节总结' });
+    // 快照锚点跟随（不需要再单传 pathId）
+    const refreshArg = refresh.mock.calls[0][0];
+    expect(refreshArg.pathId).toBe('pb');
+    expect(refreshArg.scope).toBe('path');
+  });
+
+  it('指定的路径不在本用户的 active 路径里（别人的 / 已归档 / 被 pathsTake 截掉）：维持默认选法', async () => {
+    prisma.learning_paths.findMany.mockResolvedValue([
+      pathWithTasks('pa', ['completed', 'todo']),
+      pathWithTasks('pb', ['todo', 'todo', 'todo', 'todo']),
+    ]);
+
+    const assembled = await assembleLearningState('u1', { snapshotScope: 'path', primaryPathId: 'not-in-active-list' });
+
+    expect(assembled!.primaryPath?.id).toBe('pa');
+    expect(assembled!.learningState.tasks.total).toBe(2);
+    expect(refresh.mock.calls[0][0].pathId).toBe('pa');
+    // 只认本次已查到的 active 路径，不另查路径表（否则别人的路径 id 也能被查成主路径）
+    expect(prisma.learning_paths.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('不传 primaryPathId：与原先一致（默认选法）', async () => {
+    prisma.learning_paths.findMany.mockResolvedValue([
+      pathWithTasks('pa', ['completed', 'todo']),
+      pathWithTasks('pb', ['todo', 'todo', 'todo', 'todo']),
+    ]);
+
+    const assembled = await assembleLearningState('u1', { snapshotScope: 'path' });
+
+    expect(assembled!.primaryPath?.id).toBe('pa');
+    expect(refresh.mock.calls[0][0].pathId).toBe('pa');
+  });
+});

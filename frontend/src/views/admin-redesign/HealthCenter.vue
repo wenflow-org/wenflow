@@ -710,6 +710,7 @@ const DEGRADATION_FAULT_LABELS: Record<string, string> = {
   RATE_LIMITED: '被上游限流',
   UPSTREAM_EMPTY: '上游返回空内容',
   DB_READ_FAILED: '数据库读取失败',
+  DB_WRITE_FAILED: '数据库写入失败',
   PARSE_FAILED: '返回内容解析失败',
   MODEL_ARITHMETIC_MISMATCH: '模型算式与判分结果不一致',
   MODEL_ANSWER_LEAK: '模型把答案写进了学生可见的文本',

@@ -190,28 +190,6 @@ export const tightBudgetConfig = {
 }
 
 // ============================================================
-// 重规划阈值（ReplanAdvisoryService）
-// ============================================================
-export const replanThresholdConfig = {
-  highRisk: {
-    lssThreshold: 6,
-    lfThreshold: 6,
-    repeatedConfusionMinPoints: 2,
-    prerequisiteGapSeverity: 'high',
-  },
-  canAccelerate: {
-    minKtl: 7,
-    maxLss: 4.5,
-    maxLf: 4.5,
-    minConfidence: 0.6,
-    requireMilestoneComplete: true,
-    requireZeroFragile: true,
-    requireZeroStruggling: true,
-    requireZeroMovedToReview: true,
-  },
-}
-
-// ============================================================
 // 教学策略映射（TeachingContextBuilder buildTeachingStrategyGuidance）
 // ============================================================
 export const teachingStrategyConfig = {
