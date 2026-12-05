@@ -127,6 +127,13 @@ describe('AuditLogs 传统分页（方案 A）', () => {
     await nextTick();
     expect(w.text()).toContain('失败统计不可用');
     expect(findBtn(w, '重试').exists()).toBe(true);
+    /* 2026-12-06 全站走查：这条横幅此前挂在 .mk-filter 里，会被读成筛选序列的一枚胶囊
+       （筛选项里没有叫「失败统计不可用」的）。现挪成卡头之下的一整行——
+       页面内其他取数失败横幅（ApiConfig / 复习积压）同一位置。 */
+    expect(w.find('.mk-filter .mk-alert').exists()).toBe(false);
+    const alert = w.find('.mk-alert--row');
+    expect(alert.exists()).toBe(true);
+    expect(alert.element.parentElement?.className).toContain('mk-card');
   });
 
   it('默认时间范围是「全部」：首屏不带 timeRange，空态也不给出口（已是最宽窗口）', async () => {

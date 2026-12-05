@@ -163,8 +163,10 @@ function resetToDefault() {
 <style scoped>
 .mk-cols { position: relative; display: inline-flex; }
 /* 触发器与工具条里的搜索框/筛选同一行盒：用中性线框小按钮，
-   不再用纯蓝文字链（2026-11-29 五张列表统一） */
-.mk-cols__trigger { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; }
+   不再用纯蓝文字链（2026-11-29 五张列表统一）。
+   高度不自持：触发器是 .mk-btn mk-btn--sm，随 --mk-ctrl-h 与同排 pill/下拉同比抬
+   （原写死 min-height: 32px，2K/4K 下同排控件 40/46 时它仍是 32，卡头里独矮一头）。 */
+.mk-cols__trigger { display: inline-flex; align-items: center; gap: 5px; }
 .mk-cols__trigger svg {
   width: 14px;
   height: 14px;

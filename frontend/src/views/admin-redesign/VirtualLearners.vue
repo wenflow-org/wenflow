@@ -34,7 +34,7 @@
               class="mk-menu__item mk-menu__item--danger"
               role="menuitem"
               :disabled="partition.stale === 0"
-              :title="partition.stale === 0 ? '当前没有超过阈值的无响应运行' : '把这些无响应运行标记为回收（先预览清单，只改状态、不删除数据）'"
+              :title="partition.stale === 0 ? '当前没有超过阈值的无响应会话' : '把这些无响应会话标记为回收（先预览清单，只改状态、不删除数据）'"
               @click="openReclaimFromMenu"
             >回收无响应（{{ partition.stale }}）</button>
             <button
@@ -51,7 +51,7 @@
     </MkPageHead>
 
     <!-- 运行指标带（2026-09-29 从列表卡头搬出；2026-09-29 二次归一；2026-10-05 重排）：
-         完成率/失败率/今日调用/无响应候选走共享 KPI 栅格。
+         完成率/失败率/今日调用/无响应会话走共享 KPI 栅格。
          2026-10-26：并发 / 速率两卡撤出数字栅格——它们读的就是「容量与实验环境」里的两条上限，
          同屏两处同一配置、两处都能点；读数并进设置卡对应输入行（卡内读数，不是另一张卡）。 -->
     <div class="vl-kpi">
@@ -91,17 +91,19 @@
           :clickable="statsState === 'error'"
           @click="onStatsRetry"
         />
-        <!-- P-49（#74）：无响应候选此前只在页头按钮和分区里出现，没有 KPI 位。
+        <!-- P-49（#74）：无响应会话此前只在页头按钮和分区里出现，没有 KPI 位。
              2026-10-26：这张卡就是回收入口本身——点击打开「回收无响应」预览弹层（与维护菜单
              同一个弹窗）。此前只在统计失败态才可点，正常态点了没反应。
              同日动线收口：候选为 0 时同样不可点——`clickable` 原先恒 true，于是空列表下
-             卡片带指针、点了什么都不发生（与「停滞目标对话」同批修的「空动作」缺陷）。 -->
+             卡片带指针、点了什么都不发生（与「停滞目标对话」同批修的「空动作」缺陷）。
+             2026-12-06 全站走查：标签原叫「无响应候选」，总览页同一个 staleCount 叫「无响应运行」。
+             两页同一个数两个名字，统一为「无响应会话」（会话才是被回收的单位）。 -->
         <MkKpi
-          label="无响应候选"
+          label="无响应会话"
           :value="statsState === 'error' ? '—' : liveVirtualStaleCount"
           :tone="statsState !== 'error' && liveVirtualStaleCount ? 'warn' : ''"
           :hint="statsState === 'error' ? STATS_UNAVAILABLE_HINT : ''"
-          :title="statsState === 'error' ? STATS_RETRY_TITLE : (liveVirtualStaleCount > 0 ? '超过回收阈值的无响应运行（管理员暂停不计入）· 点击打开「回收无响应」预览' : '超过回收阈值的无响应运行（管理员暂停不计入）。当前没有可回收会话')"
+          :title="statsState === 'error' ? STATS_RETRY_TITLE : (liveVirtualStaleCount > 0 ? '超过回收阈值的无响应会话（管理员暂停不计入）· 点击打开「回收无响应」预览' : '超过回收阈值的无响应会话（管理员暂停不计入）。当前没有可回收会话')"
           :clickable="statsState === 'error' || liveVirtualStaleCount > 0"
           @click="onStaleKpiClick"
         />
@@ -722,7 +724,7 @@ const { toggle: toggleVlSort, sortState: vlSortState, sortRows: sortVlRows } = u
     sessions: (s) => s.sessions,
     /* 「运行状态」列按活跃总数排序（运行 + 暂停），避免暂停多的行被排到已停止区 */
     running: (s) => s.runningCount + (s.pausedCount ?? 0),
-    /* 「异常」= 失败运行数 + 当前无响应运行数 + 有自动驾驶故障：都是问题信号，合计排序让有事的行冒头。
+    /* 「异常」= 失败运行数 + 当前无响应会话数 + 有自动驾驶故障：都是问题信号，合计排序让有事的行冒头。
        activeError 必须计入（2026-11-09）：目标/路径阶段的会话失败时不进 failedCount（那是终态计数），
        只剩这一枚信号——不计入的话「只看有异常」会把唯一能报错的行筛掉。 */
     abnormal: (s) => s.failedCount + s.stalledCount + (s.activeError ? 1 : 0),
@@ -1125,7 +1127,7 @@ function onStatsRetry() {
   void loadLiveData()
 }
 
-/** 「无响应候选」KPI：常可点——点击打开回收预览（统计失败态时改为重试） */
+/** 「无响应会话」KPI：常可点——点击打开回收预览（统计失败态时改为重试） */
 function onStaleKpiClick() {
   if (statsState.value === 'error') {
     onStatsRetry()

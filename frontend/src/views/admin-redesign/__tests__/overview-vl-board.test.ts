@@ -141,7 +141,7 @@ describe('总览 row3 第三卡：虚拟学习者看板', () => {
     const wrapper = await mountOverview();
 
     const text = vlCard(wrapper).text();
-    for (const label of ['学习者', '在跑运行', '自动驾驶并发', '无响应运行', '完成率', '系统失败率']) {
+    for (const label of ['学习者', '在跑运行', '自动驾驶并发', '无响应会话', '完成率', '系统失败率']) {
       expect(text).toContain(label);
     }
     expect(text).toContain('42'); // 学习者

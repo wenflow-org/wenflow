@@ -83,9 +83,12 @@ const tab = ref<OhTab>('feedback')
 const route = useRoute()
 const router = useRouter()
 
-/* 2026-10-27 用户「tab 里面的数字不要了」：页签计数角标整体退役。
-   计数只在页级 KPI 读数卡里出现（反馈 / 路径 / 事件 / 公告四域），页签只负责切换视图；
-   子视图不再向宿主上报计数，也不再需要「未访问不显示」这套取数态。 */
+/* 页签角标口径（2026-12-06 全站走查校正注释）：2026-10-27 曾「tab 里面的数字不要了」，
+   把四域的计数整体挪进页级读数卡；2026-12-05 方案 A 又把**待办性质**的计数
+   （待反馈 / 草稿公告）收回页签角标，因为它们是「这一页有事要做」的入口信号，
+   只在读数卡里出现时，用户得先读 KPI 才知道该点哪个页签。
+   现行口径：只有存在待办的页签才挂角标（零值不渲染），成就 / 站内通知没有待办概念，
+   所以不挂——四签不等长是「有事才亮」，不是漏配。 */
 const feedbackRef = ref<{ refresh?: () => void } | null>(null)
 const achievementsRef = ref<{ refresh?: () => void } | null>(null)
 const announceRef = ref<{ refresh?: () => void; openCreate?: () => void } | null>(null)

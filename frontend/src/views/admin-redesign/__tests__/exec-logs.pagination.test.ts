@@ -583,13 +583,24 @@ describe('2026-10-04 状态条退役（ExecLogs）', () => {
     expect(h.reload.mock.calls.at(-1)![0]).toMatchObject({ sourceEntry: 'system-canary' });
   });
 
-  it('成功率着色只跟数值走：<90% 标红，与是否有失败日志无关', async () => {
+  it('成功率着色只跟数值走：<90% 标红；90–97% 与 Skills 同档标琥珀（2026-12-06 单源）', async () => {
     liveLogStats.value = { total: 100, success: 89, timeout: 0, error: 11, canary: 0 };
     liveLogsTotal.value = 2;
     liveLogsFiltered.value = [fakeSpan(1), fakeSpan(2)];
     const w = await mountExecAt('/admin/execution-logs');
     await nextTick();
     expect(w.findAll('.mk-kpi')[1].classes()).toContain('mk-kpi--bad');
+
+    /* 同一 95% 在 Skills 的成功率 KPI 是琥珀：此前本页只有 <90 红一档，95% 落绿。
+       阈值收敛到 rate-utils 后两页同色，这里锁住中档。 */
+    liveLogStats.value = { total: 100, success: 95, timeout: 0, error: 5, canary: 0 };
+    await nextTick();
+    expect(w.findAll('.mk-kpi')[1].classes()).toContain('mk-kpi--warn');
+
+    liveLogStats.value = { total: 100, success: 98, timeout: 0, error: 2, canary: 0 };
+    await nextTick();
+    expect(w.findAll('.mk-kpi')[1].classes()).not.toContain('mk-kpi--warn');
+    expect(w.findAll('.mk-kpi')[1].classes()).not.toContain('mk-kpi--bad');
   });
 
   it('无日志时 KPI 卡常驻、数值为「—」（不隐藏也不给 0），成功率按 muted 不染色', async () => {

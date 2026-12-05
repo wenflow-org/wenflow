@@ -934,8 +934,13 @@ const vlTiles = computed<MkStatItem[]>(() => {
       tone: ready && c.used >= c.limit ? 'warn' : ''
     },
     {
-      label: '无响应运行',
+      /* 与虚拟学习者页 KPI 同源（都读 staleCount）：此前这里叫「无响应运行」、
+         那边叫「无响应候选」，同一个数在两个页面两个名字，对账时读成两件事。
+         统一取「无响应会话」——后端计的就是超阈值无写入的会话，
+         「候选」只是回收入口的动作限定，不是另一个口径。 */
+      label: '无响应会话',
       value: vlValue(String(r.staleCount)),
+      title: '超过回收阈值仍未写入的会话，管理员暂停的不计入',
       tone: ready && r.staleCount > 0 ? 'warn' : ''
     },
     {

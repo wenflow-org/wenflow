@@ -147,14 +147,6 @@
           <!-- 筛选总出口（2026-11-11 二轮走查）：时间范围 + 状态 + 动作/失败动作 + 关键词
                任一非默认即出现；清空后由 applyFilters → syncFiltersToRoute 同步 URL。 -->
           <button v-if="isFiltered" type="button" class="mk-link" @click="clearFilters">清空筛选</button>
-          <!-- 失败统计失败提示（原「失败 TOP」常驻行已撤，统计入口收进 KPI 与失败动作下拉）。
-               2026-11-09 审计（图 5）：列表本身也失败时，下方 MkEmptyState 的「重试」已经同时
-               重取列表与统计（applyFilters），这里再挂一枚红「重试」就是同屏第二个入口。
-               故列表失败时让位，只留下方那一枚；统计单独失败（列表仍在）时才显示本条。 -->
-          <div v-if="statsError && !loadError" class="mk-alert mk-alert--row al-stats-error" role="alert">
-            <span class="mk-alert__msg">失败统计不可用</span>
-            <button type="button" class="mk-alert__btn" :disabled="statsLoading" @click="fetchStats">{{ statsLoading ? '重试中…' : '重试' }}</button>
-          </div>
         </div>
         <div class="mk-card__head-right">
           <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位 -->
@@ -168,6 +160,19 @@
           <MkCols v-if="tab === 'operation'" :col-defs="alColDefs" :storage-key="AL_COLS_KEY" v-model:hidden="hiddenCols" />
         </div>
       </div>
+
+    <!-- 失败统计失败提示（原「失败 TOP」常驻行已撤，统计入口收进 KPI 与失败动作下拉）。
+         2026-11-09 审计（图 5）：列表本身也失败时，下方 MkEmptyState 的「重试」已经同时
+         重取列表与统计（applyFilters），这里再挂一枚红「重试」就是同屏第二个入口。
+         故列表失败时让位，只留下方那一枚；统计单独失败（列表仍在）时才显示本条。
+         2026-12-06 全站走查：此前它挂在 .mk-filter 里，读作筛选序列的第 N 枚胶囊，
+         而筛选项里没有任何一项叫「失败统计不可用」——同位置的其他页（ApiConfig / 复习积压）
+         一律把取数失败的横幅放在卡头之下、表体之上一整行。挪成整行后语义回到「这张表的辅助
+         读数坏了」，也不再随筛选 chip 折行漂移。 -->
+    <div v-if="statsError && !loadError" class="mk-alert mk-alert--row al-stats-error" role="alert">
+      <span class="mk-alert__msg">失败统计不可用</span>
+      <button type="button" class="mk-alert__btn" :disabled="statsLoading" @click="fetchStats">{{ statsLoading ? '重试中…' : '重试' }}</button>
+    </div>
 
     <!-- 加载失败错误态 + 重试（role=tabpanel：页签关联，审核 #154） -->
     <MkEmptyState
@@ -1412,7 +1417,11 @@ function goExport() {
 }
 /* 失败域 KPI 激活态：与教学组 .ts-kpi--on 同构（只改描边，不做位移） */
 .al-kpi--on { border-color: var(--mk-blue); }
-.al-stats-error { padding: 2px 8px; }
+/* 失败统计横幅（2026-12-06 从筛选行挪出）：外形与内衬全由 .mk-alert 提供，
+   本类只负责「在卡头之下占一整行」——左右留出卡头同款 16 内衬，不与表格贴边；
+   flex: none 是因为 .mk-card--fill 是列向 flex，横幅不该被拉伸吃掉表格高度。
+   原 padding: 2px 8px 是「塞进 chip 序列」时的紧凑值，整行后会把红底衬得过窄。 */
+.al-stats-error { flex: none; margin: 10px 16px 0; }
 .log-tt {
   font-size: var(--mk-admin-fs-body);
   font-weight: 400;
