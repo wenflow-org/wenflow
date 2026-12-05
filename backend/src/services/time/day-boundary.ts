@@ -141,6 +141,20 @@ export function startOfDay(instant: Date, tz: string = appTimeZone): Date {
   return parseDayKeyStart(dayKeyOf(instant, tz), tz);
 }
 
+/**
+ * 「近 N 天」窗口起点：今天 + 前 N-1 个本地日，共 N 个日桶。
+ *
+ * 全站「近 7 天」的唯一算法入口（2026-12-06 数据复查）：此前三处各写各的——
+ * 执行日志路由写 `today - 6 天`、执行日志**默认视图预热**写 `today - 7 天`、
+ * 总览写 `now - 7×24h` 滚动窗。同名不同窗，同一页就能出现 368/137 与 162/93 两套数。
+ * 这里定成纯函数（只依赖本地日界），路由 / 预热 / 总览都调它，口径不会再分叉。
+ * N=1 即「今天」（起点 = 今天 00:00）。
+ */
+export function recentDaysStart(days: number, now: Date = new Date(), tz: string = appTimeZone): Date {
+  const span = Number.isFinite(days) && days >= 1 ? Math.floor(days) : 1;
+  return new Date(startOfDay(now, tz).getTime() - (span - 1) * 86400000);
+}
+
 /** 日期键加 N 个日历日（日历运算，不受 DST/时区影响）。 */
 export function addDaysToDayKey(dayKey: string, days: number): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dayKey));

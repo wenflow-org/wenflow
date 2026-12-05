@@ -1271,7 +1271,11 @@ const todoItems = computed<TodoItem[]>(() => {
       key: 'failures',
       text,
       main: text,
-      title: `真实学习者口径：${text}。点击落到执行日志的失败筛选（日志含虚拟学习者 / 测试账号，总数会更多）`,
+      /* 2026-12-06 复查：原写「真实学习者口径」，但后端这份聚合走的是**非虚拟口径**
+         （realUserSet = 非虚拟账号，测试/审计账号照常计入，见 platform-overview.service.ts
+         「运行量口径」注释），只有虚拟学习者被剔除。文案按实际口径写，避免读者
+         把它当「真实账号 24 次」再对照用户账号页的数。 */
+      title: `按非虚拟账号统计（含测试/审计账号），且只数 Skill/Agent 执行（不含网关层）：${text}。点击落到执行日志的失败筛选，日志另含虚拟学习者与网关层记录，总数会更多`,
       tone: todayFailed.value > 0 ? 'bad' : 'warn',
       actLabel: '去排查',
       action: todayFailed.value > 0 ? investigateTodayFailures : () => jumpToFailures(''),

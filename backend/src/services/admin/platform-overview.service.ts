@@ -1,6 +1,6 @@
 import prisma from '../../config/database';
 import telemetryPrisma from '../../config/telemetry-database';
-import { hourKeyOf, startOfHour, dayKeyOf, addDaysToDayKey, startOfDay } from '../time/day-boundary';
+import { hourKeyOf, startOfHour, dayKeyOf, addDaysToDayKey, startOfDay, recentDaysStart } from '../time/day-boundary';
 import { buildNonVirtualUserWhere, buildRealUserWhere, findNonVirtualUserIds, findRealUserIds, parseExcludeTest } from '../../utils/test-account';
 import { classifyFailureCategory, isTimeoutLog } from './failure-classification';
 import { accumulateCost, createCostBucket } from '../cost/call-cost-aggregation';
@@ -329,11 +329,15 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
     const today = startOfDay(new Date());
     const tomorrow = new Date(today.getTime() + 86400000);
     const nowTs = Date.now();
-    /* 「近 7 天」= 含今天的滚动窗口（now - 7d），不按自然周重置。
-       与前端 utils/recentWindow.ts 的 RECENT_WINDOW_DAYS / RECENT_WINDOW_LABEL 对齐，
-       学习台 / 学习状态 / 运营看板不再各写一套周窗口。 */
+    /* 「近 7 天」= 今天 + 前 6 个本地日（7 个日桶）。
+       2026-12-06 数据复查：原实现是 now - 7×24h 的滚动窗，而同名的执行日志 / 成本分析 /
+       侧栏（含执行日志默认视图预热）都按 7 个本地日桶算（2026-12-03 已对齐），于是同一个
+       「近 7 天」两套起点：滚动窗多出 7 天前那半日，总览 210 次 / 执行日志 162 次并存。
+       另外 trend7d 本来就是 7 个日桶（addDaysToDayKey 生成），滚动窗会让首桶被截成半桶，
+       与其余六桶不可比。现统一为日桶：窗口长度仍是 7 天，只把起点从「现在往前 7 天」
+       改成「今天往前 6 天」。 */
     const RECENT_WINDOW_DAYS = 7;
-    const sevenDaysAgo = new Date(nowTs - RECENT_WINDOW_DAYS * 86400000);
+    const sevenDaysAgo = recentDaysStart(RECENT_WINDOW_DAYS);
     const rolling24hStart = new Date(nowTs - 24 * 3600000);
 
     // 脉搏窗口与桶窗口同源：当前整点 - 23h（[start, now] 恰好 24 个整点桶），

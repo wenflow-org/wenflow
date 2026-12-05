@@ -1217,8 +1217,11 @@ const callsTotalNote = computed(() => {
   return failed > 0 ? `失败 ${failed.toLocaleString()}` : ''
 })
 const callsTotalTitle = computed(() => {
+  /* 2026-12-06 数据复查：本卡数的是**日志行**（网关层每次模型调用 + Skill/Agent 每次执行，
+     一次执行会产生两行），所以同窗口的总览「调用次数」只数 Skill/Agent 执行时，两数天然不同
+     （实测 162 行 vs 112 次）。补一句单位说明，避免被读成同一份数据对不上。 */
   const base = liveStats.value
-    ? '当前时间窗与筛选下的全部调用（失败 = 未成功，含超时）'
+    ? '当前时间窗与筛选下的全部日志行（网关层模型调用 + Skill/Agent 执行各一行）。总览的「调用次数」只数执行、不重复计网关行，故两数不同。失败 = 未成功，含超时'
     : '按当前页样本估算，翻页或筛选后随之变化'
   const failCount = liveStats.value
     ? liveStats.value.error + liveStats.value.timeout

@@ -82,8 +82,10 @@
             <div class="mk-section__head">
               <h4 class="mk-section__title">运行指标</h4>
               <!-- 账号范围与窗口一起挂在带头（2026-11-02 评审 R2）：本页读数含虚拟学习者，
-                   平台总览的调用量 Top 5 只数真实账号——同一 Skill 同一窗口下
-                   197 与 72 并存，不写范围就会被读成同一条数据对不上。 -->
+                   平台总览的调用量 Top 5 只数真实与测试账号（不含虚拟学习者）——同一 Skill
+                   同一窗口下 197 与 72 并存，不写范围就会被读成同一条数据对不上。
+                   2026-12-06 复查：原写「只数真实账号」与后端实现不符（Top 5 走非虚拟口径，
+                   测试/审计账号照常计入，见 platform-overview.service.ts 口径注释）。 -->
               <span class="mk-card__meta" title="统计窗口内全部账号：真实账号与虚拟学习者的调用都计入">{{ statsRangeLabel }} · 含虚拟学习者</span>
             </div>
             <section class="mk-kpi-grid" aria-label="运行指标">

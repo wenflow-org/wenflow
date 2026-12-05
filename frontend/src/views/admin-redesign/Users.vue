@@ -8,7 +8,13 @@
            后端钳制截断时（曾 200，后修至 1000）真总数只在 title 里，与学习状态页
            「学习者账号 N」可见口径打架（269 vs 200）。现按 LearnerCenter 同款句式：
            截断时显「共 TOTAL 人 · 已载 M」，未截断时维持单数。 -->
-      <span class="mk-status__meta" :title="isLive ? (liveUsersTotal > users.length ? '共 ' + liveUsersTotal + ' 人，当前显示前 ' + users.length + ' 人' : '共 ' + liveUsersTotal + ' 人') : undefined">
+      <!-- 2026-12-06 数据复查：本页是账号管理面，按 2026-10-21 决定列出**全部非虚拟账号**
+           （测试/审计账号照常列、行内标「测试」），于是「共 77 人」与平台总览「总用户 11」
+           （只算真实账号）并存却不说明范围。title 补一句口径，读者不必猜哪个数错了。 -->
+      <span
+        class="mk-status__meta"
+        :title="isLive ? (liveUsersTotal > users.length ? `共 ${liveUsersTotal} 人，当前显示前 ${users.length} 人` : `共 ${liveUsersTotal} 人`) + '。含测试/审计账号（行内标「测试」，虚拟学习者不在本页）。平台总览的「总用户」只算真实账号' : undefined"
+      >
         共 {{ isLive && liveUsersTotal > users.length ? liveUsersTotal + ' 人 · 当前显示 ' + users.length : users.length }} 人
       </span>
       <span v-if="isLive && pill !== 'deleted'" class="mk-status__meta" :title="`管理员 ${adminCount} · 近 7 天活跃 ${activeToday}${registrationEnabled !== null ? ' · 注册' + (registrationEnabled ? '开放' : '关闭') : ''}。活跃按最后登录时间计，近 7 天登录过即计入（含管理员 / 测试账号）。平台总览的「近 7 天活跃学习者」按当日发起教学会话去重，两数统计方式不同`">
