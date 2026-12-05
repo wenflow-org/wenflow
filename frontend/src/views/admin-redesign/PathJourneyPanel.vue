@@ -456,9 +456,27 @@ const taskRefCount = computed(() => {
   }
   return map
 })
-const pathMaterials = computed<MaterialRow[]>(() =>
-  materialPacks.value.map((pack) => ({ ...pack, lessonCount: taskRefCount.value.get(pack.key)?.size || 0 }))
-)
+/**
+ * 侧栏「引用资料」= **本路径真的引用过**的资料。
+ *
+ * 2026-12-05 用户走查：此前直接把路径快照里的资料包全量列出来，引用数只是加个数字，
+ * 于是侧栏顶着一份 `wf-physics8（共 0 处引用）`——那份资料属于同一账号的另一条路径，
+ * 在这条路径里一次都没被用过。这一栏是「本路径读了什么」，不是账号资料仓库。
+ *
+ * 判据用「有任意引用」而不是「有课引用」：旧快照只有 refs、没有资料包时，materialPacks
+ * 是由 refs 反推出来的，那些行的 lessonCount 算不出来（taskRefCount 只按 byTask 建索引，
+ * byStage 的引用不计入）。用 lessonCount > 0 会把它们误删，于是「明明有引用却显示未引用」。
+ */
+const pathMaterials = computed<MaterialRow[]>(() => {
+  const referenced = new Set<string>()
+  for (const ref of allMaterialRefs.value) {
+    const key = materialKeyFor(ref)
+    if (key) referenced.add(key)
+  }
+  return materialPacks.value
+    .filter((pack) => referenced.has(pack.key))
+    .map((pack) => ({ ...pack, lessonCount: taskRefCount.value.get(pack.key)?.size || 0 }))
+})
 const materialByKey = computed(() => new Map(pathMaterials.value.map((pack) => [pack.key, pack])))
 function firstTaskRef(taskId: string): MaterialRefView | null {
   return materialRefs.value.byTask[taskId]?.[0] || null

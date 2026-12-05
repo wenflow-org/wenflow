@@ -22,6 +22,8 @@ export function useCockpitStages(deps: {
   /** 中断类终态（failed/abandoned/timeout/finalization_failed/discarded/superseded，#135） */
   isInterruptedTerminal: ComputedRef<boolean>
   lessonInterrupted?: ComputedRef<boolean>
+  /** 会话被按停（运营手动暂停）：与中断区分——它不是失败，但必须在步进 Tab 上立刻可见 */
+  isPaused?: ComputedRef<boolean>
   hasWrapup: ComputedRef<boolean>
   goalConversationMessages: ComputedRef<Array<{ role: string; content: string; at?: string }>>
   pathStatusPath: ComputedRef<Record<string, unknown>>
@@ -30,7 +32,7 @@ export function useCockpitStages(deps: {
 }) {
   const {
     currentStage, bindings, stageStatus, stageResults,
-    isTerminal, isFailedTerminal, isInterruptedTerminal, hasWrapup, lessonInterrupted,
+    isTerminal, isFailedTerminal, isInterruptedTerminal, hasWrapup, lessonInterrupted, isPaused,
     goalConversationMessages, pathStatusPath, pathMilestonesView, learnLessons
   } = deps
 
@@ -147,27 +149,10 @@ export function useCockpitStages(deps: {
     const total = learnLessons.value.length
     return `课程进度 ${done}/${total}（全路径）`
   })
-  /** 阶段步点副标：stepper 是「阶段推进」轴，读数是阶段汇总，须显式命名口径。
-      2026-10-12：Path 步点已改读子任务完成数（内容轴，同源同数），本格若仍读
-      「课已完成」就与 Path 步点同数同义（同屏两个 2/13）——改读**课堂覆盖**：
-      实际开始过的课（有课堂会话或已完成），对应 Learn 页签「课堂对话」的身份。 */
-  const learnStageRollupText = computed(() => {
-    const list = learnLessons.value
-    if (!list.length) return ''
-    const started = list.filter((l) => l.teachingSessionId || l.state === 'done').length
-    /* 2026-11-01 外部评审 P1：本格与「学习总结」卡的「0/15 课已完成」同屏时，一个说
-       「已开始 1/15」、一个说「已完成 0/15」，读者会外推成自相矛盾。阶段已到完成态
-       （课堂收尾/出总结）而课一节没学完时，把两条轴各自的事实写进格子：
-       「课堂已收尾」是阶段轴，「已学完 0/N 课」是内容轴，二者不可互推。
-       2026-11-01 第二轮评审 P0：措辞从「课程 0/N 已完成」改为「已学完 0/N 课」——
-       第 4 步「总结」报的是**已出总结的课次**（同一节课收尾后即为 1），这里报的是
-       **已学完的课**（任务达标才算），两处都用「已完成」会被读成「0 节 vs 1 节」打架。 */
-    if (stageDone('learning') && countDoneLessons(list) === 0) {
-      const closed = lessonInterrupted?.value || isInterruptedTerminal.value ? '课堂中断' : '课堂已收尾'
-      return `${closed} · 已学完 0/${list.length} 课`
-    }
-    return `已开始 ${started}/${list.length} 课`
-  })
+  /* 2026-12-05：learnStageRollupText 随一体式 Tab 重构退役。
+     它原来给阶段瓦片报「已开始 d/t 课 / 课堂已收尾 · 已学完 0/t 课」，
+     但那正是用户说的「满屏 4/7」——同一屏四个格子都带不同分母的分数。
+     现在学习格只报 `d/t 课`（见 stageProgress），课堂是否收尾改由前缀符号 ✓/●/○ 表达。 */
   /* 总结按课走（2026-10-19 用户走查「总结是按课走的，已生成应该也是按课程走吧」）：
      一节课一份总结，阶段读数不能只说「已生成」这一个有/无的事实。判据与课程映射同源——
      buildLearnLessons 为每节课挑出「有总结的那条会话」（completed / timeout /
@@ -181,30 +166,70 @@ export function useCockpitStages(deps: {
     ).length
     return { done, total: list.length }
   })
-  function stageProgress(st: string) {
-    const key = st as StageKey
-    switch (key) {
-      case 'goal':
-        return goalRoundText.value
-      case 'path':
-        return pathProgressText.value
-      case 'learning':
-        return learnStageRollupText.value
-      case 'wrapup': {
-        const { done, total } = wrapupLessonStat.value
-        /* 2026-11-01 外部评审 P0：「已生成 d/t 课」与第 3 步/卡头的「已学完 0/t 课」同屏，
-           被读成「到底 0 节还是 1 节」。本轴数的是**已出总结的课次**（课堂收尾即计入），
-           内容轴的学完与否是另一回事，文案里把轴名写出来。 */
-        if (total && done) return `已出总结 ${done}/${total} 课`
-        return hasWrapup.value ? '总结已生成' : ''
-      }
-      default:
-        return ''
-    }
+/** 阶段 Tab 的单一读数（2026-12-05 一体式步进 Tab 重构）。
+ *
+ * 口径：**每个阶段只报一个数字，且四个数字互不重影**。
+ * 旧实现四个瓦片都带「d/t」式读数（`2/5`、`任务 4/21`、`已开始 1/15 课`、`已出总结 0/5 课`），
+ * 同一屏出现四组分母不同、含义也不同的分数，用户原话是「满屏 4/7」。
+ *
+ * 现在：
+ * - 目标 → `5 轮`（学习者发言轮次，不再写「学习者发言」全称，Tab 里放不下也不必）
+ * - 路径 → `6 阶段`（里程碑数；旧的「全路径任务 4/21」与学习页的课数撞车）
+ * - 学习 → `4/7 课`（唯一保留分数的格：它才是「推进到第几节」）
+ * - 总结 → `4 篇`（已生成篇数；一篇都没有时留空，不写 `0/5`）
+ */
+function stageProgress(st: string) {
+  const key = st as StageKey
+  const metric = stageMetric(key)
+  /* 中断 / 暂停是阶段级的**真异常**，与具体读数无关：
+     任何阶段只要它是「当前停在这里的阶段」且会话已中断或被按停，就在读数前挂标记。
+     2026-12-05：状态胶囊撤掉后，这是唯一的文字异常信号（符号只有 ✓/●/○ 三档，表达不了中断）。 */
+  const reached = stageActive(key) || stageDone(key)
+  if (reached && isPaused?.value) return metric ? `已暂停 · ${metric}` : '已暂停'
+  /* 两种中断都要算：会话级终态（isInterruptedTerminal）与课堂级中断（lessonInterrupted）。
+     后者是 2026-11-30 的 SQL 案例——页面会话是 completed，课堂本身 timeout，
+     只看会话终态会把它读成正常收尾。 */
+  if (reached && (isInterruptedTerminal.value || lessonInterrupted?.value)) {
+    return metric ? `中断 · ${metric}` : '中断'
   }
+  return metric
+}
 
-  /* 阶段胶囊状态标记：已完成 ✓ / 当前 · / 其他空 */
-  function stageMark(st: string) {
+/** 各阶段的读数本体（不含中断/暂停前缀）。 */
+function stageMetric(key: StageKey) {
+  switch (key) {
+    case 'goal': {
+      const n = goalConversationMessages.value.filter((m) => m.role === 'user').length
+      return n ? `${n} 轮` : ''
+    }
+    case 'path': {
+      const total = pathMilestonesView.value.length
+        || numberValue(pathStatusPath.value.totalMilestones)
+        || 0
+      return total ? `${total} 阶段` : ''
+    }
+    case 'learning': {
+      const list = learnLessons.value
+      if (!list.length) return ''
+      const started = list.filter((l) => l.teachingSessionId || l.state === 'done').length
+      return `${started}/${list.length} 课`
+    }
+    case 'wrapup': {
+      const { done, total } = wrapupLessonStat.value
+      /* 未生成时留空：`0/5 篇` 只会让读者去找「那 5 篇在哪」。
+         已生成一部分才报数，全部出完也只是一个数，不和别的格重复。
+         无课程树的单节会话（total=0）仍走旧兜底：那时没有可数的课次，
+         只有「总结已生成 / 还没生成」这一个事实。 */
+      if (done) return `${done} 篇`
+      return total === 0 && hasWrapup.value ? '总结已生成' : ''
+    }
+    default:
+      return ''
+  }
+}
+
+/* 阶段胶囊状态标记：已完成 ✓ / 当前 · / 其他空 */
+function stageMark(st: string) {
     const key = st as StageKey
     if (stageDone(key)) return '✓'
     if (stageActive(key)) return '·'

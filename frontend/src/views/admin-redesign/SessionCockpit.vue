@@ -72,9 +72,12 @@
         <!-- 阶段 pill 撤（2026-11-09 头部降噪）：当前阶段由下方 stepper 的高亮瓦片承担，
              同屏再挂一枚只写阶段名的蓝胶囊是复读（原 R60 判例只治了「路径」重复的一种情形）。
              阶段完成口径仍写在 stepper 那一条的 title 里。 -->
-        <!-- 课堂类型 pill（2026-10-21）：正课/复习课/延伸课。正课是默认档，默认档不挂标签——
+        <!-- 课堂类型 pill（2026-10-21 加，2026-12-05 撤）：正课/复习课/延伸课是**单节课**的属性，
+             却挂在页面主标题行（整条路径的 hero 上）。用户走查原话「顶部全局头卡把当前单课属性
+             `复习课` 泄露到了整条路径标题下方」——层级错配：读者会以为整条路径都是复习课。
+             类型信息已在「学习」页签的课表与本节标题里（读者真正关心它的时候在那一层）。
+             课堂类型 pill 撤（2026-10-21）：正课/复习课/延伸课。正课是默认档，默认档不挂标签——
              绝大多数会话都是正课，一枚「正课」徽章不传递信息；只有复习课 / 延伸课要被看见。 -->
-        <span v-if="classroomMode && classroomMode !== 'tutor'" class="mk-badge" :class="classroomModeBadge" :title="classroomModeTitle">{{ classroomModeText }}</span>
         <!-- 只读模式声明（原顶栏 .mk-status__meta 迁入，2026-10-11 走查）：真实会话控制台只读。
              2026-11-30 降噪：后台复盘页默认就是只读态，「只读监控」不再到处贴；这里只保留
              「真实课堂 / 真实目标对话」用于和虚拟会话区分。 -->
@@ -287,43 +290,58 @@
          高度约 40px。完成态口径（课堂收尾/出总结）从卡头 meta 移到本条 title，语义不丢。
          下游直达（查看课堂会话）撤——Learn 阶段里每节课本来就有「查看课堂对话」入口，
          同屏两处做同一件事只会让人犹豫点哪个。 ===== -->
+    <!-- ===== 阶段切换：一体式单行 Tab 栏（2026-12-05 重构）=====
+         演进：四张大卡片（≈140px）→ 四枚压扁瓦片（仍带整圈蓝框 + 状态胶囊）→ 现在这一版。
+         本次三个收口点（用户原话「占地太厚 / 和全站 Tab 串台 / 状态与数字过度重复」）：
+         1. 高度：44px 单行，紧贴工作区顶部，比上一版再省 ~90px 纯阅读区。
+         2. 语言：回到底部 2px 主题蓝下划线 + 600 白字，与运营中心 / Skill 详情 / 系统设置同一套页签语言；
+            整圈蓝框与独立「已完成 / 待进入」胶囊全部撤掉。
+         3. 状态：只用前缀极轻符号 —— ✓ 已完成（中性灰）、● 进行中（主题蓝）、○ 未进入（极暗灰）。
+         4. 读数：每阶段只报一个不重影的核心数字（见 cockpitStages.ts#stageProgress），
+            不再四个格子都写 d/t 分数。
+         右侧原地承接当前阶段的局部操作；`学习总结` 卡头那句「学习者资料在目标页」一并撤掉
+         —— 资料已收进右侧折叠项，不再需要跨页指路。 ===== -->
     <div
-      class="cp-stepper"
+      class="cp-steptabs"
       role="tablist"
       aria-label="阶段推进"
       title="阶段完成＝全部课程学完（课堂已收尾或已出总结）。未学完时保持进行态"
       @keydown="onStepKeydown"
     >
-      <template v-for="(st, i) in stageFlow" :key="st">
-        <span v-if="i" class="cp-stepper__arrow" aria-hidden="true"></span>
-        <button
-          :id="`cp-tab-${st}`"
-          type="button"
-          role="tab"
-          class="cp-stp"
-          :class="[`cp-stp--${stepState(st)}`, { 'cp-stp--current': activeTab === st }]"
-          :aria-selected="activeTab === st"
-          :aria-controls="`cp-tabpanel-${st}`"
-          :tabindex="activeTab === st ? 0 : -1"
-          :title="stepTileTitle(st)"
-          :disabled="isBlackbox"
-          @click="selectStageTab(st)"
-        >
-          <!-- 步骤编号：去掉「完成 = 实心绿圆对勾」——四张卡里三颗绿勾与蓝框互相抢，
-               完成态改由右上角静默「已完成」承担；编号用等宽淡灰，和下方课程序号同一套结构。 -->
-          <span class="cp-stp__dot" aria-hidden="true">{{ String(i + 1).padStart(2, '0') }}</span>
-          <span class="cp-stp__body">
-            <span class="cp-stp__line">
-              <span class="cp-stp__name">{{ stageLabel(st) }}</span>
-              <!-- 当前业务进度降为格内小徽标：蓝色边框/底色只留给「正在查看」的 Tab，
-                   避免「进度在这」与「我在看这」共用同一套视觉。 -->
-              <span v-if="stepStatusLabel(st) === '已完成'" class="cp-stp__done">已完成</span>
-              <span v-else class="cp-stp__state" :data-tone="stepStatusTone(st)">{{ stepStatusLabel(st) }}</span>
-            </span>
-            <span v-if="stepMeta(st)" class="cp-stp__meta">{{ stepMeta(st) }}</span>
-          </span>
-        </button>
-      </template>
+      <button
+        v-for="st in stageFlow"
+        :id="`cp-tab-${st}`"
+        :key="st"
+        type="button"
+        role="tab"
+        class="cp-steptab"
+        :class="[`cp-steptab--${stepState(st)}`, { 'cp-steptab--current': activeTab === st }]"
+        :aria-selected="activeTab === st"
+        :aria-controls="`cp-tabpanel-${st}`"
+        :tabindex="activeTab === st ? 0 : -1"
+        :title="stepTileTitle(st)"
+        :disabled="isBlackbox"
+        @click="selectStageTab(st)"
+      >
+        <!-- 生命周期符号：只表达「走到哪一步」，不再是一枚彩色胶囊 -->
+        <span class="cp-steptab__mark" aria-hidden="true">{{ stepMark(st) }}</span>
+        <span class="cp-steptab__name">{{ stageLabel(st) }}</span>
+        <span v-if="stepMeta(st)" class="cp-steptab__num">{{ stepMeta(st) }}</span>
+      </button>
+
+      <!-- 右侧就地操作：内容跟着当前阶段变，不再另起一层工具条。
+           路径的「全部折叠」住在 PathJourneyPanel 内部的 slot（data-path-tools），
+           这里不重复造一个 —— 同屏两个同义开关只会让人犹豫点哪个。 -->
+      <div class="cp-steptabs__aside">
+        <label v-if="activeTab === 'goal' && goalConversationMessages.length" class="cp-steptabs__check">
+          <input
+            type="checkbox"
+            :checked="learnerOnly"
+            @change="learnerOnly = ($event.target as HTMLInputElement).checked"
+          />
+          <span>仅看学习者</span>
+        </label>
+      </div>
     </div>
 
     <!-- ===== 主体：左侧内容 + 右侧控制台 ===== -->
@@ -388,10 +406,10 @@
 
         <!-- 学习路径（Path 页签 = 路径内容本体，2026-10-12 拍板）：独立路径详情页已退役，
              路径内容（阶段折叠/任务行/资料引用/治理动作）长在座舱这一页（PathJourneyPanel）。
-             卡头右缘只留「全部折叠」与治理动作；难度/体量/截止已收敛到右栏概览与目标页。 -->
+             2026-12-05：卡头标题「关联学习路径」撤掉（Tab 栏已写「路径」），
+             只留右缘的治理动作条，做成贴合内容顶部的细行而不是整块卡头。 -->
         <section v-if="!isBlackbox && activeTab === 'path'" role="tabpanel" :id="`cp-tabpanel-path`" :aria-labelledby="`cp-tab-path`" class="mk-card">
-          <div class="mk-card__head">
-            <h3 class="mk-card__title">关联学习路径</h3>
+          <div class="cp-stage-meta cp-stage-meta--tools">
             <!-- 右组只留面板治理动作（⋯）。路径难度/体量/截止已收敛到「目标」页：
                  难度 unknown 对运营没有信息量，体量与截止在目标确认方案里已有同源读数。 -->
             <span class="cp-path-head-right">
@@ -420,30 +438,20 @@
           </template>
         </section>
 
-        <!-- Goal 对话 -->
+        <!-- Goal 对话（2026-12-05：卡头标题撤掉——上方 Tab 栏已经写着「目标」，
+             这里再复读一遍「目标对话」纯属套壳。只留一条紧贴内容的轻量口径行，
+             「仅看学习者」已上移到 Tab 栏右端，不再在同一屏出现第二个同义开关。） -->
         <section v-if="!isBlackbox && activeTab === 'goal'" role="tabpanel" :id="`cp-tabpanel-goal`" :aria-labelledby="`cp-tab-goal`" class="mk-card">
-          <div class="mk-card__head">
-            <h3 class="mk-card__title">目标对话</h3>
-            <span class="cp-goal-head-right">
-              <span class="mk-card__meta">
-                {{ !session ? '' : goalConversationMessages.length ? `${goalConversationMessages.length} 条对话` : '暂无记录' }}
-                <template v-if="session && goalConverged"> · 已确认</template>
-              </span>
-              <!-- 复盘「用户到底提了哪些约束和偏好」时一键过滤长段追问（2026-12-05）。 -->
-              <button
-                v-if="goalConversationMessages.length"
-                type="button"
-                class="cp-goal-filter"
-                :class="{ 'is-on': learnerOnly }"
-                :aria-pressed="learnerOnly"
-                @click="learnerOnly = !learnerOnly"
-              >仅看学习者</button>
-            </span>
+          <div v-if="session" class="cp-stage-meta">
+            <span>{{ goalConversationMessages.length ? `${goalConversationMessages.length} 条对话` : '暂无记录' }}</span>
+            <template v-if="goalConverged"> · 已确认</template>
           </div>
           <!-- 目标页宽屏两栏（2026-11-30 用户走查 4K 留白）：左 60% 完整对话，右 40% 结构化
                目标确认方案。对话不再把整卡内容锁在 760px 左缘；右侧面板桌面端 sticky，复盘时
                「左看过程 → 右核结论」不必上下翻。窄屏 <1024px 自动回落上下单栏。 -->
-          <div class="cp-goal-grid" :class="{ 'cp-goal-grid--solo': !goalUnderstanding && !goalProposal }">
+          <!-- 右栏只要有内容（目标方案 或 学习者资料）就保留 320px 一列；
+               两者都没有时才收成单栏，避免留一条空黑边。 -->
+          <div class="cp-goal-grid" :class="{ 'cp-goal-grid--solo': !goalUnderstanding && !goalProposal && !realMaterials.length }">
             <div class="cp-goal-convo">
               <!-- 目标对话自然生长（2026-10-31 四轮评审 R10）：固定高度滚动容器把第 9 条消息
                    削掉大半、12 条只露出 8 条——对话是本卡主体，去掉内部滚动让整卡随页面走，
@@ -495,27 +503,60 @@
               </div>
             </div>
 
-            <!-- 右侧：目标确认方案（原压在对话上方的结构化字段） -->
-            <!-- 右侧：直接复用 C 端确认面板（readonly + embedded），
-                 用户当时看到的结构 = 运营此刻看到的结构；未确认显示预览态，确认后标出确认轮次。 -->
-            <aside v-if="goalProposal || goalUnderstanding" class="cp-goal-panel" aria-label="目标确认方案">
-              <div class="cp-goal-panel__head">
-                <span class="cp-goal-panel__title">目标确认方案</span>
-                <span class="mk-badge" :class="goalConfirmed ? 'mk-badge--ok' : 'mk-badge--warn'">{{ goalPanelStateText }}</span>
-              </div>
-              <GoalProposalPanel
-                v-if="goalProposal"
-                :proposal="goalProposal"
-                readonly
-                embedded
-                :show-head="false"
-                :eyebrow="goalPanelStateText"
-                :title="'目标确认方案'"
-              />
-              <p v-else class="cp-goal-panel__empty">尚未生成目标确认方案。</p>
-              <!-- C 端面板不含路径截止原文；管理台保留这一行补充（结构化截止日仍来自 path）。 -->
-              <p v-if="pathDeadline.text" class="cp-goal-panel__deadline">截止 {{ pathDeadline.text }}</p>
-            </aside>
+            <!-- 右侧：目标确认方案 + 学习者资料。
+                 2026-12-05：资料从「对话下方整块横向大卡」搬进右栏折叠项。两块**各自独立**——
+                 资料不依赖目标方案是否存在（此前挂在 aside 里，没生成方案时资料整块凭空消失）。 -->
+            <div v-if="goalProposal || goalUnderstanding || realMaterials.length" class="cp-goal-side">
+              <aside v-if="goalProposal || goalUnderstanding" class="cp-goal-panel" aria-label="目标确认方案">
+                <div class="cp-goal-panel__head">
+                  <span class="cp-goal-panel__title">目标确认方案</span>
+                  <span class="mk-badge" :class="goalConfirmed ? 'mk-badge--ok' : 'mk-badge--warn'">{{ goalPanelStateText }}</span>
+                </div>
+                <GoalProposalPanel
+                  v-if="goalProposal"
+                  :proposal="goalProposal"
+                  readonly
+                  embedded
+                  :show-head="false"
+                  :eyebrow="goalPanelStateText"
+                  :title="'目标确认方案'"
+                />
+                <p v-else class="cp-goal-panel__empty">尚未生成目标确认方案。</p>
+                <!-- C 端面板不含路径截止原文；管理台保留这一行补充（结构化截止日仍来自 path）。 -->
+                <p v-if="pathDeadline.text" class="cp-goal-panel__deadline">截止 {{ pathDeadline.text }}</p>
+              </aside>
+
+              <!-- 学习者资料：默认折叠，需要核对时才展开。未绑定任何资料时整块不渲染。 -->
+              <details v-if="realMaterials.length" class="cp-goal-mats" :class="{ 'cp-goal-mats--solo': !goalProposal && !goalUnderstanding }">
+                <summary class="cp-goal-mats__summary">
+                  <span class="cp-goal-mats__title">学习者资料</span>
+                  <span class="cp-goal-mats__count">{{ materialMetaText }}</span>
+                </summary>
+                <div class="cp-goal-mats__body">
+                  <article v-for="m in realMaterials" :key="m.id" class="cp-mat">
+                    <header class="cp-mat__head">
+                      <span class="mk-badge mk-badge--sm mk-badge--muted">{{ m.originLabel }}</span>
+                      <strong class="cp-mat__name" :title="m.name">{{ m.name }}</strong>
+                      <span class="cp-mat__meta mono">{{ m.sizeText }}</span>
+                      <button type="button" class="mk-link" title="读取存档全文" @click="openMaterialView(m)">查看全文</button>
+                    </header>
+                    <p v-if="m.subject" class="cp-mat__subject">{{ m.subject }}</p>
+                    <p v-if="m.overview" class="cp-mat__overview">{{ m.overview }}</p>
+                    <p v-else-if="!m.hasBrief" class="cp-mat__none" title="在目标对话或路径首次用到该资料时自动生成。">尚未生成资料理解摘要</p>
+                    <div v-if="m.concepts.length" class="cp-mat__chips">
+                      <span v-for="c in m.concepts" :key="c" class="mk-badge mk-badge--sm mk-badge--muted">{{ c }}</span>
+                    </div>
+                    <!-- 来源与时间：联网资料必须能点回原文（「这段话哪来的」是复盘时的第一反应）。 -->
+                    <footer v-if="m.sourceUrl" class="cp-mat__foot">
+                      <a
+                        class="cp-mat__src" :href="m.sourceUrl"
+                        target="_blank" rel="noopener noreferrer" :title="m.sourceUrl"
+                      >来源 {{ m.sourceHost }}</a>
+                    </footer>
+                  </article>
+                </div>
+              </details>
+            </div>
           </div>
         </section>
 
@@ -555,48 +596,24 @@
           <p v-else class="cp-none cp-turns-empty">本节课堂暂无已记录的对话回合。</p>
         </section>
 
-        <!-- 学习者资料（Goal 页，2026-10-12 四页拆分归位）：goal 阶段把学习者**携带的资料**（上传附件）
-             与**系统联网采集**的资料一起纳入上下文，path 生成复用同一份理解摘要 —— 归属 Goal 阶段页。
-             后端只在目标对话控制台载荷里给（列表级字段 + brief 摘要，正文不进载荷），无资料整卡不渲染。 -->
-        <section v-if="activeTab === 'goal' && realMaterials.length" class="mk-card">
-          <div class="mk-card__head">
-            <h3 class="mk-card__title">学习者资料</h3>
-            <span class="mk-card__meta">{{ materialMetaText }}</span>
-          </div>
-          <div class="cp-cardbody">
-            <article v-for="m in realMaterials" :key="m.id" class="cp-mat">
-              <header class="cp-mat__head">
-                <span class="mk-badge" :class="m.origin === 'web' ? 'mk-badge--info' : 'mk-badge--muted'">{{ m.originLabel }}</span>
-                <strong class="cp-mat__name" :title="m.name">{{ m.name }}</strong>
-                <span class="cp-mat__meta mono">{{ m.sizeText }}</span>
-                <button type="button" class="mk-link" title="读取存档全文" @click="openMaterialView(m)">查看全文</button>
-              </header>
-              <p v-if="m.subject" class="cp-mat__subject">{{ m.subject }}</p>
-              <p v-if="m.overview" class="cp-mat__overview">{{ m.overview }}</p>
-              <p v-else-if="!m.hasBrief" class="cp-mat__none" title="在目标对话或路径首次用到该资料时自动生成。">尚未生成资料理解摘要</p>
-              <div v-if="m.concepts.length" class="cp-mat__chips">
-                <span v-for="c in m.concepts" :key="c" class="mk-badge mk-badge--sm mk-badge--muted">{{ c }}</span>
-              </div>
-              <footer class="cp-mat__foot">
-                <span v-if="m.docType" class="cp-mat__fact">{{ m.docType }}</span>
-                <span v-if="m.tocCount" class="cp-mat__fact">目录 {{ m.tocCount }} 条</span>
-                <span v-for="d in m.divisions" :key="d" class="cp-mat__fact">{{ d }}</span>
-                <a v-if="m.sourceUrl" class="cp-mat__src" :href="m.sourceUrl" target="_blank" rel="noopener noreferrer" :title="m.sourceUrl">来源 {{ m.sourceHost }}</a>
-                <span class="cp-mat__time mono" :title="m.timeTitle">{{ m.timeText }}</span>
-              </footer>
-            </article>
-          </div>
-        </section>
+        <!-- 学习者资料（2026-12-05 移到目标确认方案右栏的折叠项，见上方 aside）：
+             它此前是对话下方的一整块横向大卡，把阅读主线下推近一屏。资料是背景信息，
+             不该和对话抢主轴——现在默认收起，需要核对时才展开。 -->
 
-        <!-- Learn 课堂 -->
+
+        <!-- Learn 课堂（2026-12-05：卡头标题「教学课堂」撤掉，Tab 栏已写「学习」） -->
         <section v-if="!isBlackbox && activeTab === 'learning'" role="tabpanel" :id="`cp-tabpanel-learning`" :aria-labelledby="`cp-tab-learning`" class="mk-card">
-          <div class="mk-card__head">
-            <h3 class="mk-card__title">教学课堂</h3>
+          <!-- 未进入（○ 阶段还没走到）：不给灰掉不可点的课表树 + 右侧死黑空栏。
+               那两样并排只会读成「这里有课但你打不开」，而实际是「还没开课」。
+               2026-12-05 用户走查：一块居中轻空态说清事实即可。 -->
+          <div v-if="stepState('learning') === 'idle'" class="cp-stage-empty">
+            <p class="cp-stage-empty__title">学习者尚未开始首节课</p>
+            <p class="cp-stage-empty__desc">开课后可在此查看课堂实录、检查点与作答回放。</p>
           </div>
           <!-- 无课程且无课堂数据时整卡收敛为单一空态（2026-10-31 三轮评审 P1：原左右两栏各渲染
                各的空态文字，左右错位并列读作两句话打架）。真实会话可能只有课堂转录/检查点而没有
                建课树（里程碑未建课）——此时不能藏掉课堂数据，对话独占整行展示。 -->
-          <div v-if="!lessonTree.length && !learnTimeline.length" class="cp-learn-empty">
+          <div v-else-if="!lessonTree.length && !learnTimeline.length" class="cp-learn-empty">
             <p class="cp-none">尚未生成课程，请先生成学习路径并启动教学。</p>
           </div>
           <!-- 双栏：左侧课程树 + 右侧对话；无树有数据时对话独占整行 -->
@@ -697,7 +714,9 @@
                     <!-- 2026-11-11 用户「题目呢」：先出题头（检查点/题型/判分），再出题干与选项。
                          此前只看得到题干与「我的答案：A」，A/B/C/D 各写了什么无处可查。 -->
                     <div class="cp-checkpoint__meta">
-                      <span class="mk-badge" :class="entry.checkpoint.passed === true ? 'mk-badge--ok' : entry.checkpoint.passed === false ? 'mk-badge--warn' : 'mk-badge--muted'">{{ entry.checkpoint.passed === true ? '通过' : entry.checkpoint.passed === false ? '未通过' : '未判分' }}</span>
+                      <!-- 判分标（2026-12-05 Quiet UI）：通过是**常态**，不该举一枚亮绿实心块；
+                           只有「未通过」是真异常，保留警示色。三档现在都是软标，绿底撤掉。 -->
+                      <span class="mk-badge" :class="entry.checkpoint.passed === true ? 'mk-badge--muted' : entry.checkpoint.passed === false ? 'mk-badge--warn' : 'mk-badge--muted'">{{ entry.checkpoint.passed === true ? '通过' : entry.checkpoint.passed === false ? '未通过' : '未判分' }}</span>
                       <span v-if="entry.checkpoint.attempts != null && entry.checkpoint.attempts > 1" class="cp-checkpoint__tag">尝试 {{ entry.checkpoint.attempts }} 次</span>
                       <span class="cp-checkpoint__kind">检查点</span>
                       <span class="cp-checkpoint__tag">{{ checkpointTypeLabel(entry.checkpoint.type) }}</span>
@@ -747,14 +766,16 @@
           </div>
         </section>
 
-        <!-- 总结 -->
+        <!-- 总结（2026-12-05：卡头整块撤掉——标题「学习总结」与 Tab 栏的「总结」重复，
+             那句「学习者资料在目标页」也一并删：资料已收进目标页右侧折叠项，
+             不再需要跨页指路；指向一个「本来就在同屏」的东西只会让读者多跳一次）。 -->
         <section v-if="!isBlackbox && activeTab === 'wrapup'" role="tabpanel" :id="`cp-tabpanel-wrapup`" :aria-labelledby="`cp-tab-wrapup`" class="mk-card">
-          <div class="mk-card__head">
-            <h3 class="mk-card__title">学习总结</h3>
-            <!-- 跨页指引（2026-10-12 走查「为啥资料看不到」）：四页拆分后资料归 Goal 页，
-                 本页不留正文，给一颗确定性出口——点 stepper 也能到，这里免找 -->
-            <button v-if="realMaterials.length" type="button" class="mk-link" @click="selectStageTab('goal')">学习者资料在目标页 →</button>
+          <!-- 未进入：同 Learn 页，不给灰课表树 + 死黑空栏 -->
+          <div v-if="stepState('wrapup') === 'idle'" class="cp-stage-empty">
+            <p class="cp-stage-empty__title">还没有课后总结</p>
+            <p class="cp-stage-empty__desc">第一节课堂收尾后，这里会生成评估与学习总结。</p>
           </div>
+          <template v-else>
 
           <!-- 2026-11-30 用户「顶部横排课表撑不住多课」：复用「学习」页签的左课表 / 右正文双栏。
                左侧列全路径课程（有总结的可点、没有的置灰），右侧只展示选中课的评估与总结。 -->
@@ -915,6 +936,7 @@
           <p v-else-if="!summaryLessonWrapup && !wrapupLessonRows.length" class="cp-none" style="padding: 24px 16px;">{{ wrapupEmptyHint }}</p>
             </div>
           </div>
+          </template>
         </section>
 
         <!-- 终局评估面板已随裁判独立面移除（2026-09-27）：报告仍在会话数据里，独立评审面为 /api/admin/session-audits -->
@@ -1291,7 +1313,7 @@ import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 // 课堂转录里的视觉产物：与学习者侧同一套确定性渲染组件（同一份 spec → 同一张图）
 import TeachingDiagram from '@/components/TeachingDiagram.vue'
 import TeachingFigure from '@/components/TeachingFigure.vue'
-import { runHealthTone, statusText, sessionModeText, sessionModeBadgeCls, sessionModeTitle, sessionStatusBadgeCls } from './statusText'
+import { runHealthTone, statusText, sessionStatusBadgeCls } from './statusText'
 import { personaDisplayName } from './cardDisplay'
 import { AUTOPILOT_STALE_MS } from './cockpitAutopilot'
 // 路径域状态文案/徽章的唯一映射在 opsShared（active 在路径域是「学习中」，与会话域的「进行中」不同）
@@ -1785,19 +1807,11 @@ const advisoryFullText = computed(() => {
   if (!a) return ''
   return [a.title, a.text].filter(Boolean).join(' · ')
 })
-/** 课堂类型（2026-10-21）：优先当前查看的课时，其次会话当前绑定课时，最后 VL 编排态。
-    复习课/延伸课不结算任务，类型与「为什么完成来源为空」必须在座舱首屏说清。 */
-const classroomMode = computed(() => {
-  const fromDetail = teachingDetail.value?.mode
-  if (typeof fromDetail === 'string' && fromDetail) return fromDetail
-  const teaching = asRecord(session.value?.teaching)
-  if (typeof teaching.mode === 'string' && teaching.mode) return teaching.mode
-  const t = asRecord(stageResults.value.teaching)
-  return typeof t.classroomMode === 'string' ? t.classroomMode : null
-})
-const classroomModeText = computed(() => sessionModeText(classroomMode.value))
-const classroomModeBadge = computed(() => sessionModeBadgeCls(classroomMode.value))
-const classroomModeTitle = computed(() => sessionModeTitle(classroomMode.value))
+/* 课堂类型（正课 / 复习课 / 延伸课）的三个显示派生已随 2026-12-05 头部降噪退役：
+   类型是**单节课**的属性，挂在页面主标题行（整条路径的 hero）上属层级错配——
+   读者会以为整条路径都是复习课。类型信息在「学习」页签的课表与本节标题里给，
+   那是读者真正关心它的地方。sessionModeText/BadgeCls/Title 本身仍在 statusText.ts，
+   教学会话列表与学习者详情仍在用，这里只是不再在座舱 hero 上消费它们。 */
 
 /** 建议处置（v0 只留痕）：advisory.learnerResponse = 学员对建议的「保留/稍后再看/预览」 */
 const learnerAdvisoryResponse = computed(() => {
@@ -2706,7 +2720,7 @@ const {
   stageProgress, stageMiniStatus, pathProgressText, wrapupLessonStat
 } = useCockpitStages({
   currentStage, bindings, stageStatus, stageResults,
-  isTerminal, isFailedTerminal, isInterruptedTerminal, hasWrapup, lessonInterrupted,
+  isTerminal, isFailedTerminal, isInterruptedTerminal, hasWrapup, lessonInterrupted, isPaused,
   goalConversationMessages, pathStatusPath, pathMilestonesView, learnLessons
 })
 
@@ -2919,6 +2933,15 @@ function stepState(st: StageKey): 'done' | 'active' | 'idle' {
   if (stageActive(st)) return 'active'
   return 'idle'
 }
+/** 阶段 Tab 的前缀符号（2026-12-05 一体式步进 Tab）：替代原来的「已完成 / 进行中 / 待进入」
+ *  彩色胶囊。一个字符说清走到哪，不占宽度也不抢视线：✓ 已完成、● 进行中、○ 未进入。
+ *  它只读 stepState（与颜色同一判据），所以符号与下划线永远不会互相矛盾。 */
+function stepMark(st: StageKey): string {
+  const state = stepState(st)
+  if (state === 'done') return '✓'
+  if (state === 'active') return '●'
+  return '○'
+}
 /** 当前业务进度的文字徽标（2026-11-30）：与「正在查看的 Tab」分离，
     蓝色边框/底色只表达 activeTab，进度状态只在格内这枚小徽标里说。 */
 function stepStatusLabel(st: StageKey): string {
@@ -2942,16 +2965,10 @@ function stepStatusLabel(st: StageKey): string {
   if (stageActive(st)) return isTerminal.value ? '中断' : isPaused.value ? '已暂停' : '进行中'
   return '待进入'
 }
-function stepStatusTone(st: StageKey): 'ok' | 'info' | 'warn' | 'muted' {
-  if (isCurrentStage(st) && isPaused.value) return 'warn'
-  if (st === 'wrapup' && wrapupProgressState.value === 'partial' && !isPaused.value && (!isTerminal.value || !lessonInterrupted.value)) return 'info'
-  if (st === 'wrapup' && wrapupProgressState.value === 'done') return 'ok'
-  const contentIncomplete = (st === 'learning' || st === 'wrapup') && lessonContentPending.value
-  if (stageDone(st)) return contentIncomplete ? (lessonInterrupted.value || isPaused.value ? 'warn' : 'info') : 'ok'
-  if (stageActive(st)) return isTerminal.value ? 'warn' : isPaused.value ? 'warn' : 'info'
-  return 'muted'
-}
-/** 瓦片第二行只放阶段读数（学习者发言 / 任务 / 已学完课数），不再兼做状态词。 */
+/* stepStatusTone 随一体式 Tab 重构退役（2026-12-05）：状态不再用彩色胶囊表达，
+   改由 stepMark 的 ✓/●/○ 承担；颜色只需区分「已走过 / 正在走 / 没走」三档，
+   那三档写死在 .cp-steptab--{done,active,idle} 的 CSS 里，不需要运行时算 tone。 */
+/** Tab 上的读数（每阶段一个不重影的数字，口径见 cockpitStages.ts#stageProgress）。 */
 function stepMeta(st: StageKey) {
   return stageProgress(st) || ''
 }
@@ -3275,13 +3292,15 @@ const realMaterials = computed<RealMaterial[]>(() => {
     })
     .filter((m) => !!m.name)
 })
+/**
+ * 折叠项 summary 右侧的计数（2026-12-05 随资料搬进右栏）。
+ * 只报「几份」；有资料没生成理解摘要时补一句，免得展开后才发现是空壳。
+ */
 const materialMetaText = computed(() => {
   const list = realMaterials.value
   if (!list.length) return ''
   const withBrief = list.filter((m) => m.hasBrief).length
-  /* 2026-10-18 用户走查「这类文案」：只报「几份 · 几份有摘要」。
-     上传 / 联网的拆分是来源构成（每条资料行首徽章已标），此前四个计数并排把主读数挤没。 */
-  return withBrief === list.length ? `${list.length} 份` : `${list.length} 份资料 · ${withBrief} 份有理解摘要`
+  return withBrief === list.length ? `${list.length} 份` : `${list.length} 份 · ${withBrief} 份有摘要`
 })
 
 /* ===== 资料全文弹层（2026-10-12 走查「只能看到简介吗」）：控制台列表载荷刻意不含正文
@@ -4346,61 +4365,112 @@ async function copyRawJson() {
    四枚瓦片压成一行（状态点 + 阶段名 + 一个核心读数同行），整条高约 40px——
    此前「大卡套四张小卡」占 ~140px，把下方对话与右侧会话日志挤到下半屏。
    步点即阶段页签（role=tablist/tab 不变，键盘导航与 aria 关系原样保留）。 */
-.cp-stepper { display: flex; align-items: stretch; gap: 8px; margin-top: 14px; }
-.cp-stepper__arrow { flex: none; align-self: center; width: 0; height: 0; border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 5px solid var(--mk-faint); opacity: 0.55; }
-.cp-stp {
-  position: relative; flex: 1 1 0; min-width: 0;
-  display: flex; align-items: flex-start; gap: 8px; text-align: left;
-  min-height: 52px; padding: 7px 10px;
-  border: 1px solid var(--mk-line); border-radius: var(--mk-radius-md);
-  background: var(--mk-surface); font: inherit; cursor: pointer; overflow: hidden;
+/* ===== 阶段切换：一体式单行 Tab 栏（2026-12-05）=====
+   与全站页签（运营中心 / Skill 详情 / 系统设置）同一套语言：底部 2px 主题蓝下划线 +
+   当前项纯白 600 字重；未选中项只留中性文字。整圈蓝框、独立状态胶囊、格间箭头全部撤掉。
+   高度锁 44px：这条栏是「我在看哪一阶段」的刻度，不该和内容抢垂直空间。 */
+.cp-steptabs {
+  display: flex; align-items: stretch; gap: 4px;
+  margin-top: 10px; padding: 0 2px;
+  border-bottom: 1px solid var(--mk-line);
+  min-height: 44px;
 }
-/* 顶轨不再承载完成度（2026-12-03：完成态改由右上角静默文字表达）——未选中卡只留中性线，
-   蓝色顶轨仍唯一属于「正在查看的 Tab」。 */
-.cp-stp::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--mk-line); }
-.cp-stp:disabled { cursor: default; }
-.cp-stp:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; }
-.cp-stp:not(:disabled):hover { border-color: var(--mk-blue); }
-/* 当前查看阶段：白底 + 1.5px 蓝框，不再整块铺浅蓝（2026-12-03 材质收口）。 */
-.cp-stp--current { background: var(--mk-surface); border: 1.5px solid var(--mk-blue); box-shadow: none; }
-.cp-stp--current::before { background: var(--mk-blue); }
-.cp-stp--current .cp-stp__name { color: var(--mk-ink); }
-.cp-stp__body { display: grid; gap: 2px; flex: 1 1 auto; min-width: 0; }
-.cp-stp__line { display: flex; align-items: center; gap: 6px; min-width: 0; }
-/* 进度徽标：只在这里说「进行中 / 已完成 / 中断」，不再和选中态共用蓝底 */
-.cp-stp__state {
-  flex: none; padding: 0 5px; border-radius: 999px;
-  font-size: var(--mk-fs-micro); line-height: 16px; white-space: nowrap; font-weight: 700;
-  background: var(--mk-surface-2); color: var(--mk-muted);
+.cp-steptab {
+  position: relative; flex: 0 0 auto;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 0 12px; min-height: 43px;
+  border: 0; background: transparent;
+  font: inherit; font-size: var(--mk-fs-body); font-weight: 500;
+  color: var(--mk-muted); cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--mk-dur-fast) var(--mk-ease-out);
 }
-.cp-stp__state[data-tone='ok'] { background: var(--mk-green-bg); color: var(--mk-green); }
-.cp-stp__state[data-tone='info'] { background: var(--mk-blue-bg); color: var(--mk-blue-text); }
-.cp-stp__state[data-tone='warn'] { background: var(--mk-amber-bg); color: var(--mk-amber); }
-/* 完成态：低饱和文字标签（右上角），不再用绿底胶囊或绿勾抢视线 */
-.cp-stp__done {
-  flex: none; color: var(--mk-faint);
-  font-size: var(--mk-fs-micro); font-weight: 500; line-height: 16px; white-space: nowrap;
+.cp-steptab:disabled { cursor: default; }
+.cp-steptab:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: -2px; border-radius: var(--mk-radius-sm); }
+.cp-steptab:not(:disabled):hover { color: var(--mk-ink); }
+/* 当前查看阶段：纯白 600 + 底部 2px 主题蓝。只有这一种蓝，不另有蓝框/蓝底。 */
+.cp-steptab--current { color: var(--mk-ink); font-weight: 600; }
+.cp-steptab--current::after {
+  content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px;
+  height: 2px; background: var(--mk-blue);
 }
-.cp-stp__dot {
-  flex: none; min-width: 16px;
+/* 生命周期符号：✓ 已完成（中性灰）/ ● 进行中（主题蓝）/ ○ 未进入（极暗灰）。
+   字号跟随 micro 档（12px）——符号本身很小，靠字形而不是靠缩字号控制视觉重量。 */
+.cp-steptab__mark {
+  flex: none; width: 10px; text-align: center;
+  font-size: var(--mk-fs-micro); line-height: 1;
   color: var(--mk-faint);
-  font-family: var(--mk-mono);
+}
+.cp-steptab--done .cp-steptab__mark { color: var(--mk-muted); }
+.cp-steptab--active .cp-steptab__mark { color: var(--mk-blue); }
+/* 未进入：符号退到几乎看不见，阶段名也压低一档，一眼能和「已走过」区分开 */
+.cp-steptab--idle .cp-steptab__mark { color: var(--mk-line); }
+.cp-steptab--idle .cp-steptab__name { color: var(--mk-faint); }
+.cp-steptab__name { flex: none; }
+/* 读数：等宽数字、比阶段名再淡一档，且不换行 —— 它是「推进到哪」的附注，不是标题 */
+.cp-steptab__num {
+  flex: none; font-family: var(--mk-mono);
   font-size: var(--mk-fs-micro); font-weight: 500;
-  letter-spacing: 0.04em; font-variant-numeric: tabular-nums; line-height: 18px;
+  color: var(--mk-faint); font-variant-numeric: tabular-nums;
 }
-.cp-stp--current .cp-stp__dot { color: var(--mk-blue-text); }
-/* 阶段名与读数同一行：名字吃剩余宽度可省略号，读数不换行（读数才是「推进到哪了」的信号） */
-.cp-stp__name {
-  flex: 1 1 auto; min-width: 0; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-ink);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.cp-steptab--current .cp-steptab__num { color: var(--mk-muted); }
+/* 右侧就地操作：贴右缘，与 Tab 同一条基线 */
+.cp-steptabs__aside {
+  margin-left: auto; flex: none;
+  display: flex; align-items: center; gap: 10px;
+  padding-right: 4px;
 }
-.cp-stp--idle .cp-stp__name { color: var(--mk-muted); }
-.cp-stp__meta {
-  font-size: var(--mk-fs-micro); color: var(--mk-faint); line-height: 1.4;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.cp-steptabs__check {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: var(--mk-fs-micro); color: var(--mk-muted);
+  cursor: pointer; user-select: none;
 }
-.cp-stp--done .cp-stp__meta { color: var(--mk-muted); font-weight: 500; }
-.cp-stp--active .cp-stp__meta { color: var(--mk-muted); font-weight: 600; }
+.cp-steptabs__check input { accent-color: var(--mk-blue); }
+
+/* 阶段正文的轻量口径行（2026-12-05）：替代原来的整块 mk-card__head。
+   它只报「这一阶段有几条东西」和右缘治理动作，不再复读阶段名。 */
+.cp-stage-meta {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 16px 0;
+  font-size: var(--mk-fs-micro); color: var(--mk-faint);
+}
+.cp-stage-meta--tools { justify-content: flex-end; padding-top: 6px; padding-bottom: 0; }
+/* 未进入阶段的居中轻空态：不给灰课表树，也不给死黑空栏 */
+.cp-stage-empty {
+  display: grid; gap: 6px; place-items: center; text-align: center;
+  padding: 56px 24px;
+}
+.cp-stage-empty__title { margin: 0; font-size: var(--mk-fs-body); font-weight: 600; color: var(--mk-muted); }
+.cp-stage-empty__desc { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+
+/* 右栏容器（2026-12-05）：目标确认方案与学习者资料两块各自独立堆叠。
+   此前资料挂在方案 aside 内部，没生成方案时资料会跟着一起消失——那是错耦合。 */
+.cp-goal-side { display: grid; gap: 12px; align-content: start; min-width: 0; }
+/* 资料折叠项在「没有目标方案」时独占本栏：这时的顶部边线没有意义，去掉 */
+.cp-goal-mats--solo { margin-top: 0; border-top: 0; padding-top: 0; }
+
+/* 学习者资料折叠项（右栏，2026-12-05）：默认收起，summary 只报份数。 */
+.cp-goal-mats { margin-top: 0; border-top: 1px solid var(--mk-line); padding-top: 10px; }
+.cp-goal-mats__summary {
+  display: flex; align-items: center; gap: 8px;
+  cursor: pointer; list-style: none;
+  font-size: var(--mk-fs-micro); color: var(--mk-muted);
+  user-select: none;
+}
+.cp-goal-mats__summary::-webkit-details-marker { display: none; }
+/* 用一个小三角表达「可展开」，避免只靠浏览器默认 marker（各端样式不一） */
+.cp-goal-mats__summary::before {
+  content: '▸'; flex: none; font-size: var(--mk-fs-micro); color: var(--mk-faint);
+  transition: transform var(--mk-dur-fast) var(--mk-ease-out);
+}
+.cp-goal-mats[open] .cp-goal-mats__summary::before { transform: rotate(90deg); }
+.cp-goal-mats__summary:hover { color: var(--mk-ink); }
+.cp-goal-mats__title { font-weight: 600; }
+.cp-goal-mats__count {
+  font-family: var(--mk-mono); font-variant-numeric: tabular-nums;
+  color: var(--mk-faint);
+}
+.cp-goal-mats__body { display: grid; gap: 10px; margin-top: 10px; }
 
 /* 会话级卡片已归位各阶段页（2026-10-12 四页拆分），原 .cp-detail-grid 双栏栅格退役 */
 .cp-turns td { vertical-align: top; }
@@ -5013,7 +5083,9 @@ async function copyRawJson() {
 .cp-checkpoint__opt-id { flex: none; font-weight: 800; color: var(--mk-muted); }
 .cp-checkpoint__opt--picked .cp-checkpoint__opt-id { color: var(--mk-violet-fill); }
 .cp-checkpoint__opt-text { min-width: 0; word-break: break-word; }
-.cp-checkpoint__opt-mark { flex: none; margin-left: auto; font-weight: 700; color: var(--mk-violet-fill); }
+/* 「学习者选择」标记（2026-12-05 Quiet UI）：原是紫色粗体，在选项行尾当小旗子抢视线。
+   它是「这一项被选了」的事实标注，不是要点——改中性字 + 常规字重。 */
+.cp-checkpoint__opt-mark { flex: none; margin-left: auto; font-weight: 500; color: var(--mk-muted); }
 /* 合并卡片里的作答（2026-11-30）：与题干同卡展示，不再单独占一条学习者气泡 */
 .cp-checkpoint__answer {
   margin: 0; padding: 5px 8px; border-radius: var(--mk-radius-xs);
@@ -5028,19 +5100,25 @@ async function copyRawJson() {
    2026-11-30 配色区分：检查点是「考核事件」不是第三人发言——此前与教师卡同为浅底 + 左侧色条，
    在同一列里几乎分不出。改为紫罗兰整框（浅紫底 + 1px 紫边 + 4px 左强调）：
    教师=蓝、学习者=青、检查点=紫，三色各有身份；选项与「检查点」标记同步用紫色。 */
+/* 检查点内联卡（2026-12-05 Quiet UI 降噪）：
+   此前是紫色底 + 4px 紫色左边框 + 内阴影三重强调，在课堂转录里砸出一整块高饱和色。
+   用户走查原话「突然冒出整块高饱和紫色底框」。检查点是阅读流里的一个节点，
+   不是告警——现在退回全站统一的 1px 中性细框 + 透明底，靠卡片边界本身分组。
+   紫色只留在「检查点」这枚小标签上（见 .cp-checkpoint__kind），当身份色不当底色。 */
 .cp-checkpoint--inline {
   gap: 8px; padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--mk-violet-fill) 28%, var(--mk-line));
-  border-left: 4px solid var(--mk-violet-fill);
+  border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-md);
-  background: color-mix(in srgb, var(--mk-violet-fill) 7%, var(--mk-surface));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mk-violet-fill) 5%, transparent);
+  background: transparent;
 }
 .cp-checkpoint--inline:first-of-type { padding-top: 10px; }
+/* 「检查点」标签：低饱和软标（中性面 + 中性字），不再是紫底实心块。
+   系统里没有「浅紫文字」这一档令牌，硬造一个会和主题色系打架——这里干脆让标签走中性，
+   检查点的身份由「检查点」三个字本身承担，不需要靠颜色。 */
 .cp-checkpoint__kind {
   padding: 1px 7px; border-radius: var(--mk-radius-pill);
-  background: color-mix(in srgb, var(--mk-violet-fill) 15%, transparent);
-  font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-violet-fill);
+  background: var(--mk-surface-2);
+  font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-muted);
 }
 
 /* Review */
@@ -5168,20 +5246,22 @@ async function copyRawJson() {
 .cp-know-pill__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-know-pill__val { flex: none; color: var(--mk-faint); font-weight: 500; }
 /* 与 .cp-lesson-wrapup__kp-status 同一套软胶囊（绿/蓝/琥珀浅底 + 同色字） */
+/* 知识点状态标（2026-12-05 Quiet UI）：原样是绿/蓝/橙三色实心胶囊，
+   一行 6 个知识点就刷出 6 块彩标。这几档是**常态分类**（已掌握 / 学习中 / 待复习），
+   不是异常——退回中性面 + 中性字，语义由文字承担。
+   只有 warn 档（真正的薄弱/待复习）保留琥珀字色，且不铺底色。 */
 .cp-know-state {
   flex: none;
   padding: 0 7px;
   border-radius: var(--mk-radius-xs);
   font-size: var(--mk-fs-micro);
-  font-weight: 700;
+  font-weight: 500;
   line-height: 18px;
   white-space: nowrap;
   background: var(--mk-surface-2);
   color: var(--mk-muted);
 }
-.cp-know-state[data-tone='ok'] { background: var(--mk-green-bg); color: var(--mk-green); }
-.cp-know-state[data-tone='info'] { background: var(--mk-blue-bg); color: var(--mk-blue-text); }
-.cp-know-state[data-tone='warn'] { background: var(--mk-amber-bg); color: var(--mk-amber); }
+.cp-know-state[data-tone='warn'] { color: var(--mk-amber); }
 
 /* ===== 课时总结卡片 ===== */
 .cp-lesson-wrapup {
@@ -5354,17 +5434,25 @@ async function copyRawJson() {
 }
 .cp-lesson-wrapup__eval-block--good,
 .cp-lesson-wrapup__eval-block--warn { background: transparent; }
+/* 学习评估：亮点 / 改进两条独立行。
+   2026-12-05 Quiet UI：原「亮绿底亮点 + 亮黄底改进」是两块实心彩标，在总结页刷成一片荧光。
+   评估是正文不是告警——现在两条都用 1px 中性细框 + 中性字，靠「亮点 / 改进」这两个词
+   本身区分语义，不再靠颜色。 */
 .cp-lesson-wrapup__eval-label {
   font-size: var(--mk-fs-micro);
-  font-weight: 700;
+  font-weight: 600;
   padding: 1px 8px;
+  border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-sm);
   text-align: center;
   height: fit-content;
   white-space: nowrap;
+  color: var(--mk-muted);
+  background: transparent;
 }
-.cp-lesson-wrapup__eval-label--good { background: var(--mk-green-bg); color: var(--mk-green); }
-.cp-lesson-wrapup__eval-label--warn { background: var(--mk-amber-bg); color: var(--mk-amber); }
+/* 改进项保留一点点琥珀：它是唯一「可以更好」的提示，但只染字不铺底 */
+.cp-lesson-wrapup__eval-label--good { border-color: var(--mk-line); }
+.cp-lesson-wrapup__eval-label--warn { border-color: var(--mk-line); color: var(--mk-amber); }
 
 /* 底部元信息 */
 .cp-lesson-wrapup__meta-row {
@@ -5845,7 +5933,7 @@ html[data-theme='dark'] {
 .cp.mk-page--fill > .cp-hero,
 .cp.mk-page--fill > .cp-advisory,
 .cp.mk-page--fill > .cp-console,
-.cp.mk-page--fill > .cp-stepper { flex: 0 0 auto; }
+.cp.mk-page--fill > .cp-steptabs { flex: 0 0 auto; }
 .cp.mk-page--fill .cp-body {
   flex: 1 1 auto;
   min-height: 0;

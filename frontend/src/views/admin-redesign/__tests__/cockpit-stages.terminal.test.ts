@@ -27,6 +27,7 @@ function build(over: Partial<Record<keyof Deps, ComputedRef<unknown>>> = {}) {
     isFailedTerminal: computed(() => false),
     isInterruptedTerminal: computed(() => false),
     lessonInterrupted: computed(() => false),
+    isPaused: computed(() => false),
     hasWrapup: computed(() => false),
     goalConversationMessages: computed(() => [] as Array<{ role: string; content: string }>),
     pathStatusPath: computed(() => ({}) as Record<string, unknown>),
@@ -58,8 +59,10 @@ describe('useCockpitStages 终态语义', () => {
     });
 
     expect(s.stageDone('learning')).toBe(false);
-    // 副标仍是真实的 0/6（2026-10-12 起读课堂覆盖「已开始 N/M 课」，不与 Path 步点的内容完成数同义），只是不再与勾同时出现
-    expect(s.stageProgress('learning')).toBe('已开始 0/6 课');
+    /* 2026-12-05 一体式步进 Tab：读数改成 `已开始/总课次` 的纯分数（`0/6 课`），
+       不再带「已开始」前缀——四个 Tab 并排时，前缀把每格都撑长，
+       而分数本身在「学习」这一格就是唯一语义（用户原话「满屏 4/7」的整治即此）。 */
+    expect(s.stageProgress('learning')).toBe('0/6 课');
   });
 
   it('已放弃、停在 Path：已走过的 Goal 仍判完成（不误伤）', () => {
@@ -101,10 +104,10 @@ describe('useCockpitStages 终态语义', () => {
   });
 
   /* 2026-11-30 走查 SQL 目标台：页面会话状态是目标对话 completed，课堂本身 timeout。
-     isInterruptedTerminal 只看页面/会话终态时会是 false，Learn 因此显示「进行中 /
-     课堂已收尾 · 已学完 0/3 课」——课堂其实中断了。中断事实来自课节生命周期
-     （lessonInterrupted），判词必须跟着它走。 */
-  it('课堂中断（目标台 completed、课堂 timeout）：Learn 读数写「课堂中断」', () => {
+     isInterruptedTerminal 只看页面/会话终态时会是 false，Learn 因此显示成正常进行——
+     课堂其实中断了。中断事实来自课节生命周期（lessonInterrupted），判词必须跟着它走。
+     2026-12-05：读数收成单数字后，中断仍以「中断 ·」前缀保留（真异常不能靠颜色暗示）。 */
+  it('课堂中断（目标台 completed、课堂 timeout）：Learn 读数带「中断 ·」前缀', () => {
     const s = build({
       currentStage: computed(() => 'learning'),
       isTerminal: computed(() => true),
@@ -115,11 +118,11 @@ describe('useCockpitStages 终态语义', () => {
     });
 
     expect(s.stageDone('learning')).toBe(true);
-    expect(s.stageProgress('learning')).toBe('课堂中断 · 已学完 0/3 课');
+    expect(s.stageProgress('learning')).toBe('中断 · 0/3 课');
     expect(s.stageProgress('learning')).not.toContain('课堂已收尾');
   });
 
-  it('课堂正常收尾：Learn 读数仍写「课堂已收尾」', () => {
+  it('课堂正常收尾：Learn 读数只报分数，收尾由 ✓ 符号承担（2026-12-05）', () => {
     const s = build({
       currentStage: computed(() => 'learning'),
       isTerminal: computed(() => true),
@@ -129,8 +132,10 @@ describe('useCockpitStages 终态语义', () => {
       learnLessons: computed(() => untouchedLessons(3))
     });
 
-    expect(s.stageProgress('learning')).toBe('课堂已收尾 · 已学完 0/3 课');
-  });
+    /* 收尾是常态，不该在读数里写「课堂已收尾」——那是第四种口径词，四个 Tab 只有一格该有分数。
+       收尾这件事由前缀符号表达（stageDone → '✓'）。 */
+    expect(s.stageProgress('learning')).toBe('0/3 课');
+    expect(s.stageMark('learning')).toBe('✓');  });
 
   it('确实写出学习总结：Learn 判完成（保留的唯一正向证据）', () => {
     // hasWrapup 由真实调用方注入（cockpitWrapup 从两处字段 OR 出来）；判据 2026-10-19 起
@@ -204,24 +209,26 @@ describe('useCockpitStages 总结步点按课计数', () => {
     }));
   }
 
-  it('12 课已出 5 份总结：读数写 5/12，而不是「已生成」', () => {
+  it('12 课已出 5 份总结：读数写「5 篇」（2026-12-05 单数字口径）', () => {
     const s = build({
       currentStage: computed(() => 'learning'),
       hasWrapup: computed(() => true),
       learnLessons: computed(() => lessonsWithSummary(12, 5))
     });
 
-    expect(s.stageProgress('wrapup')).toBe('已出总结 5/12 课');
+    /* 旧读数「已出总结 5/12 课」的分母与「学习」格同值，两格并排读成活重复。
+       现在只报已生成篇数；未生成时留空（不写 0/12）。 */
+    expect(s.stageProgress('wrapup')).toBe('5 篇');
     expect(s.stageMiniStatus('wrapup')).toBe('5/12');
   });
 
-  it('12 课全部有总结：12/12（与「学习」步点同形）', () => {
+  it('12 课全部有总结：读数仍只报篇数「12 篇」', () => {
     const s = build({
       hasWrapup: computed(() => true),
       learnLessons: computed(() => lessonsWithSummary(12, 12))
     });
 
-    expect(s.stageProgress('wrapup')).toBe('已出总结 12/12 课');
+    expect(s.stageProgress('wrapup')).toBe('12 篇');
   });
 
   it('当前课堂的总结已落库但历史条目未带终态：按课堂 id 补记这一节', () => {
@@ -233,7 +240,7 @@ describe('useCockpitStages 总结步点按课计数', () => {
       learnLessons: computed(() => lessons)
     });
 
-    expect(s.stageProgress('wrapup')).toBe('已出总结 1/12 课');
+    expect(s.stageProgress('wrapup')).toBe('1 篇');
   });
 
   it('无课程树（单节课堂会话控制台）：保留旧的「总结已生成」兜底', () => {

@@ -35,22 +35,25 @@ describe('阶段推进 · 从「大卡套大卡」压成单行步骤条', () => 
   })
 
   it('保留为分段 tablist，完成口径搬到本条 title（语义不丢）', () => {
-    expect(CP).toMatch(/class="cp-stepper"[\s\S]{0,200}role="tablist"/)
+    expect(CP).toMatch(/class="cp-steptabs"[\s\S]{0,200}role="tablist"/)
     expect(CP).toContain('阶段完成＝全部课程学完（课堂已收尾或已出总结）')
   })
 
-  it('瓦片两层：阶段名 + 进度徽标 / 第二行读数；蓝色选中态与进度分离', () => {
-    expect(CP).toMatch(/\.cp-stp \{[\s\S]{0,400}?min-height: 52px/)
-    // 2026-12-03：步点不再是实心圆/绿勾，改为等宽淡灰序号；完成态由右上角静默文字承担
-    expect(CP).toMatch(/\.cp-stp__dot \{[\s\S]{0,300}?font-family: var\(--mk-mono\)/)
-    expect(CP).not.toMatch(/\.cp-stp--done::before/)
-    expect(CP).toContain('cp-stp__done')
-    expect(CP).toMatch(/\.cp-stp__name \{[\s\S]{0,200}?text-overflow: ellipsis/)
-    expect(CP).toContain('cp-stp__body')
-    expect(CP).toContain('cp-stp__state')
-    // 非选中进度瓦片不再使用蓝底蓝框；选中态只靠白底 + 1.5px 蓝框，不铺蓝底
-    expect(CP).not.toMatch(/\.cp-stp--active \{ background: var\(--mk-blue-bg\)/)
-    expect(CP).toMatch(/\.cp-stp--current \{ background: var\(--mk-surface\); border: 1\.5px solid var\(--mk-blue\)/)
+  /* 2026-12-05 一体式单行步骤 Tab：与全站页签同一套语言。
+     改观前是四枚 52px 双行瓦片（整圈蓝框 + 右上角状态胶囊），本次收到 44px 单行，
+     状态改由前缀符号 ✓/●/○ 表达，选中态只靠底部 2px 主题蓝下划线。 */
+  it('单行 Tab：44px 高、底部下划线选中态、✓/●/○ 前缀符号、无状态胶囊', () => {
+    expect(CP).toMatch(/\.cp-steptabs \{[\s\S]{0,400}?min-height: 44px/)
+    expect(CP).toMatch(/\.cp-steptab \{[\s\S]{0,400}?min-height: 43px/)
+    // 选中态 = 底部 2px 蓝线，不再整圈蓝框
+    expect(CP).toMatch(/\.cp-steptab--current::after \{[\s\S]{0,200}?height: 2px; background: var\(--mk-blue\)/)
+    expect(CP).not.toMatch(/\.cp-steptab--current \{[^}]*border: 1\.5px solid var\(--mk-blue\)/)
+    // 符号字族/字号走 micro 档（<12px 已被门禁禁止）
+    expect(CP).toMatch(/\.cp-steptab__mark \{[\s\S]{0,200}?font-size: var\(--mk-fs-micro\)/)
+    // 状态胶囊整个退役
+    expect(CP).not.toContain('cp-steptab__state')
+    expect(CP).not.toContain('cp-steptab__done')
+    expect(CP).toMatch(/\.cp-steptab__num \{[\s\S]{0,300}?font-variant-numeric: tabular-nums/)
   })
 })
 
@@ -75,10 +78,14 @@ describe('页头去重', () => {
     expect(CP).not.toContain('>查看学习者<')
   })
 
-  it('阶段胶囊撤（当前阶段归 stepper 高亮瓦片）；默认档「正课」不挂标签', () => {
+  it('阶段胶囊与课堂类型 pill 都撤（阶段归步进 Tab；单课类型不上路径 hero）', () => {
     expect(CP).not.toContain('stageLabel(displayStage)')
     expect(CP).not.toContain('const displayStage = computed')
-    expect(CP).toContain("classroomMode !== 'tutor'")
+    /* 2026-12-05：课堂类型 pill（正课/复习课/延伸课）从 hero 撤除——
+       单节课的属性挂在整条路径的标题行会读成「整条路径都是复习课」。
+       类型信息在「学习」页签的课表与本节标题里给。 */
+    expect(CP).not.toContain("classroomMode !== 'tutor'")
+    expect(CP).not.toContain('classroomModeText')
   })
 
   it('总结卡不再复读学习目标（顶部读数条整体退役，2026-11-30）', () => {
@@ -137,7 +144,7 @@ const cockpitTemplate = COCKPIT.slice(0, COCKPIT.indexOf('<script setup'))
 describe('复盘页视口壳', () => {
   it('根节点走 mk-page--fill，页头与步条不参与压缩', () => {
     expect(cockpitTemplate).toContain('<div class="mk-page mk-page--fill cp">')
-    expect(COCKPIT).toMatch(/\.cp\.mk-page--fill > \.cp-stepper \{ flex: 0 0 auto; \}/)
+    expect(COCKPIT).toMatch(/\.cp\.mk-page--fill > \.cp-steptabs \{ flex: 0 0 auto; \}/)
     expect(COCKPIT).toMatch(/\.cp\.mk-page--fill \.cp-body \{[\s\S]{0,160}?flex: 1 1 auto;[\s\S]{0,80}?min-height: 0;/)
   })
 
@@ -213,10 +220,14 @@ describe('B 端材质与去重复（2026-12-01 第二轮）', () => {
     expect(COCKPIT).toMatch(/\.cp-lesson-wrapup__eval-block \{[\s\S]{0,300}?background: transparent;/)
   })
 
-  it('步骤条完成态不挂绿胶囊；卡头与 hero 不再复读课名/全路径统计', () => {
-    expect(cockpitTemplate).toContain("v-if=\"stepStatusLabel(st) === '已完成'\"")
-    expect(cockpitTemplate).toContain('class="cp-stp__done"')
-    expect(cockpitTemplate).not.toContain("stepState(st) === 'done' ? '✓'")
+  /* 2026-12-05：步骤条不再有「已完成」胶囊（整块状态胶囊体系退役），
+     完成态改由 ✓ 符号承担 —— 所以这里验的是「没有胶囊」而不是「有胶囊但不绿」。 */
+  it('步骤条无状态胶囊（完成态由 ✓ 符号）；卡头与 hero 不复读课名/全路径统计', () => {
+    expect(cockpitTemplate).not.toContain("v-if=\"stepStatusLabel(st) === '已完成'\"")
+    expect(cockpitTemplate).not.toContain('class="cp-steptab__done"')
+    expect(cockpitTemplate).not.toContain('class="cp-steptab__state"')
+    // 符号由 stepMark 计算，不再在模板里内联三元
+    expect(cockpitTemplate).toContain('stepMark(st)')
     expect(cockpitTemplate).not.toContain('learnProgressText')
     expect(cockpitTemplate).not.toContain('wrapupHeadMeta')
     expect(COCKPIT).not.toContain('当前课：${topic}')

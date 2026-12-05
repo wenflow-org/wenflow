@@ -373,7 +373,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
   });
 
   it.each(['timeout', 'finalization_failed', 'discarded', 'superseded'])(
-    '异常终态 %s 也按终态处理：当前阶段写「中断」，自动驾驶按钮禁用（D8 扩展）',
+    '异常终态 %s 也按终态处理：当前阶段读数挂「中断」，自动驾驶按钮禁用（D8 扩展）',
     async (status) => {
       const payload = virtualLearningPayload();
       payload.data.status = status;
@@ -384,9 +384,9 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
       payload.data.runtime.stageStatus.path = { learningPathId: 'lp_v1', generated: true };
       stableVirtualApi.getVirtualSession.mockResolvedValue(payload);
       const w = await mountCockpit('session', 'vs_1');
-      const steps = w.findAll('.cp-stp');
-      expect(steps[1].classes()).toContain('cp-stp--active');
-      expect(steps[1].find('.cp-stp__state').text()).toBe('中断');
+      const steps = w.findAll('.cp-steptab');
+      expect(steps[1].classes()).toContain('cp-steptab--active');
+      expect(steps[1].find('.cp-steptab__num').text()).toContain('中断');
       const ap = w.findAll('button').find((b) => b.text() === '自动驾驶');
       expect(ap, '终态会话不再提供可点的自动驾驶').toBeTruthy();
       expect(ap!.attributes('disabled')).toBeDefined();
@@ -394,7 +394,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     }
   );
 
-  it('已放弃会话停在 Path：当前阶段副标为「中断」，不再写「进行中」（D8）', async () => {
+  it('已放弃会话停在 Path：当前阶段读数挂「中断」，不再写「进行中」（D8）', async () => {
     const payload = virtualLearningPayload();
     payload.data.status = 'abandoned';
     payload.data.currentStage = 'path';
@@ -404,9 +404,9 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     payload.data.runtime.stageStatus.path = { learningPathId: 'lp_v1', generated: true };
     stableVirtualApi.getVirtualSession.mockResolvedValue(payload);
     const w = await mountCockpit('session', 'vs_1');
-    const steps = w.findAll('.cp-stp');
-    expect(steps[1].classes()).toContain('cp-stp--active');
-    expect(steps[1].find('.cp-stp__state').text()).toBe('中断');
+    const steps = w.findAll('.cp-steptab');
+    expect(steps[1].classes()).toContain('cp-steptab--active');
+    expect(steps[1].find('.cp-steptab__num').text()).toContain('中断');
     w.unmount();
   });
 
@@ -449,7 +449,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
   it('「每课回合上限」只声明本屏临时值与越界处理（不再解释机制、不再指路画像）', async () => {
     stableVirtualApi.getVirtualSession.mockResolvedValue(virtualLearningPayload());
     const w = await mountCockpit('session', 'vs_1');
-    await w.findAll('.cp-stp')[2].trigger('click'); // Learn 页签（回合上限只在这一页出现）
+    await w.findAll('.cp-steptab')[2].trigger('click'); // Learn 页签（回合上限只在这一页出现）
     await settle();
     const cap = w.find('.cp-turn-cap');
     expect(cap.exists()).toBe(true);
@@ -499,10 +499,10 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     expect(w.findAll('.cp-loop__arrow')).toHaveLength(0);
     expect(w.text()).not.toContain('教学闭环定位');
     // 阶段状态仍完整可读（迁移目标在位）：四枚瓦片 + done/active/idle
-    const steps = w.findAll('.cp-stp');
+    const steps = w.findAll('.cp-steptab');
     expect(steps).toHaveLength(4);
-    expect(steps.map((s) => s.classes().find((c) => c.startsWith('cp-stp--')))).toEqual([
-      'cp-stp--done', 'cp-stp--done', 'cp-stp--active', 'cp-stp--idle'
+    expect(steps.map((s) => s.classes().find((c) => c.startsWith('cp-steptab--')))).toEqual([
+      'cp-steptab--done', 'cp-steptab--done', 'cp-steptab--active', 'cp-steptab--idle'
     ]);
     w.unmount();
 
@@ -512,34 +512,35 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     real.unmount();
   });
 
-  it('阶段推进：stepper done/active/idle 三态（紧凑步骤条，无外层卡与卡头）；步点点击切换阶段页签', async () => {
+  /* 2026-12-05 一体式单行步骤 Tab：done/active/idle 三态改由前缀符号表达（✓/●/○），
+     状态胶囊与「已完成」文字标全部退役；读数每格只报一个不重影的数字。 */
+  it('阶段推进：单行 Tab 的 ✓/●/○ 三态（无外层卡与卡头）；点击切换阶段页签', async () => {
     stableVirtualApi.getVirtualSession.mockResolvedValue(virtualLearningPayload());
     const w = await mountCockpit('session', 'vs_1');
 
-    const steps = w.findAll('.cp-stp');
+    const steps = w.findAll('.cp-steptab');
     expect(steps).toHaveLength(4);
-    expect(steps[0].classes()).toContain('cp-stp--done');
-    expect(steps[1].classes()).toContain('cp-stp--done');
-    expect(steps[2].classes()).toContain('cp-stp--active');
-    expect(steps[2].find('.cp-stp__state').text()).toBe('进行中');
-    expect(steps[3].classes()).toContain('cp-stp--idle');
-    expect(steps[3].find('.cp-stp__state').text()).toBe('待进入');
-    // done 步点 = 等宽序号（01），完成态由右上角静默「已完成」承担（2026-12-03 撤绿勾）；
-    // 真实 meta（Goal 学习者发言数）保留，无真实数字的阶段不硬造。
-    // 口径 2026-10-06 审核 §主题 4：原「对话 N 轮」数的是含平台回复的全量消息，
-    // 与同卡 statstrip「已用回合」（只数 user）打架；现统一为只数学习者发言。
-    expect(steps[0].find('.cp-stp__dot').text()).toBe('01');
-    expect(steps[0].find('.cp-stp__meta').text()).toBe('学习者发言 1');
-    // 完成态不再挂绿胶囊：静默「已完成」文字 + 中性顶轨，避免满屏「已完成」
-    expect(steps[1].find('.cp-stp__done').text()).toBe('已完成');
-    expect(steps[1].find('.cp-stp__state').exists()).toBe(false);
+    // 三态按 class 判定（符号与颜色同源，读同一份 stepState）
+    expect(steps[0].classes()).toContain('cp-steptab--done');
+    expect(steps[1].classes()).toContain('cp-steptab--done');
+    expect(steps[2].classes()).toContain('cp-steptab--active');
+    expect(steps[3].classes()).toContain('cp-steptab--idle');
+    // 符号：已完成 ✓ / 进行中 ● / 未进入 ○
+    expect(steps[0].find('.cp-steptab__mark').text()).toBe('✓');
+    expect(steps[2].find('.cp-steptab__mark').text()).toBe('●');
+    expect(steps[3].find('.cp-steptab__mark').text()).toBe('○');
+    // 读数只报学习者发言轮次（不含「学习者发言」前缀，四个 Tab 并排要短）
+    expect(steps[0].find('.cp-steptab__num').text()).toBe('1 轮');
+    // 状态胶囊体系整体退役
+    expect(w.findAll('.cp-steptab__state')).toHaveLength(0);
+    expect(w.findAll('.cp-steptab__done')).toHaveLength(0);
 
     // 2026-11-09 头部降噪：外层卡与整个卡头（标题 /「阶段已推进 N / 4」/ 下游直达按钮）撤除，
     // 阶段条压成一行 40px 的分段步骤条；完成口径改由本条 title 承担。
     expect(w.find('.cp-stepcard').exists()).toBe(false);
     expect(w.find('.cp-stepjumps').exists()).toBe(false);
-    expect(w.find('.cp-stepper').attributes('title')).toContain('阶段完成');
-    expect(w.findAll('.cp-stepper .mk-stat')).toHaveLength(0);
+    expect(w.find('.cp-steptabs').attributes('title')).toContain('阶段完成');
+    expect(w.findAll('.cp-steptabs .mk-stat')).toHaveLength(0);
     expect(w.find('.cp-stepstrip').exists()).toBe(false);
 
     // stepper 步点即阶段页签（原 cp-stage tab 导航收敛至此）：点击 Goal → Goal 对话卡出现
@@ -569,7 +570,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
   it('回合记录：Goal 页只补课堂段（目标段由对话卡承载；卡归位 Goal 页）', async () => {
     stableVirtualApi.getVirtualSession.mockResolvedValue(virtualLearningPayload());
     const w = await mountCockpit('session', 'vs_1');
-    await w.findAll('.cp-stp')[0].trigger('click'); // Goal 页签（2026-10-12 四页拆分：回合记录归位 Goal 页）
+    await w.findAll('.cp-steptab')[0].trigger('click'); // Goal 页签（2026-10-12 四页拆分：回合记录归位 Goal 页）
     await settle();
 
     // 2026-10-31 三轮评审 P1：Goal 页签上方「目标对话」气泡卡已全文渲染目标段，回合表
@@ -589,7 +590,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
   it('知识状态更新：真实 knowledgeState 渲染为本课状态胶囊（progress 缺失回退状态词，不硬造 ±Δ）', async () => {
     stableVirtualApi.getRealSessionConsole.mockResolvedValue(realTeachingPayload());
     const w = await mountCockpit('session-real', 'ts_re_1');
-    await w.findAll('.cp-stp')[2].trigger('click'); // Learn 页签（2026-10-12 四页拆分：卡归位 Learn 页）
+    await w.findAll('.cp-steptab')[2].trigger('click'); // Learn 页签（2026-10-12 四页拆分：卡归位 Learn 页）
     await settle();
 
     const pills = w.findAll('.cp-know-pill');
@@ -612,11 +613,11 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     const w = await mountCockpit('session-real', 'ts_re_1');
 
     // Goal 页不渲染
-    await w.findAll('.cp-stp')[0].trigger('click');
+    await w.findAll('.cp-steptab')[0].trigger('click');
     await settle();
     expect(w.text()).not.toContain('本课知识状态');
 
-    await w.findAll('.cp-stp')[2].trigger('click'); // Learn 页签
+    await w.findAll('.cp-steptab')[2].trigger('click'); // Learn 页签
     await settle();
     const bar = w.find('.cp-lesson-bar');
     expect(bar.exists()).toBe(true);
@@ -631,7 +632,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     expect(bar.text()).not.toContain('最近一次课堂');
 
     // 切到 总结 页 → 整卡退场（课堂数据不进总结页）
-    await w.findAll('.cp-stp')[3].trigger('click');
+    await w.findAll('.cp-steptab')[3].trigger('click');
     await settle();
     expect(w.text()).not.toContain('本课知识状态');
 
@@ -686,7 +687,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     ];
     stableVirtualApi.getRealSessionConsole.mockResolvedValue(payload);
     const w = await mountCockpit('session-real', 'ts_re_1');
-    await w.findAll('.cp-stp')[0].trigger('click'); // 目标对话页签
+    await w.findAll('.cp-steptab')[0].trigger('click'); // 目标对话页签
     await settle();
 
     const grid = w.find('.cp-goal-grid');
@@ -742,7 +743,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     payload.data.stageResults.path = null;
     stableVirtualApi.getRealSessionConsole.mockResolvedValue(payload);
     const w = await mountCockpit('session-real', 'ts_re_1');
-    await w.findAll('.cp-stp')[0].trigger('click');
+    await w.findAll('.cp-steptab')[0].trigger('click');
     await settle();
 
     expect(w.find('.cp-goal-panel .mk-badge').text()).toBe('预览中 · 待确认');
@@ -750,12 +751,13 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     // 未确认：只有「展示面板」锚点，没有确认锚点
     expect(w.findAll('.cp-goal-event').map((n) => n.text())).toEqual(['── 向学习者展示了目标确认面板 · 同步至方案预览 ──']);
 
-    const filter = w.find('.cp-goal-filter');
-    expect(filter.attributes('aria-pressed')).toBe('false');
+    /* 2026-12-05：「仅看学习者」从目标卡头挪到步进 Tab 栏右端，形态也从 aria-pressed
+       按钮改成 checkbox（它本质是一个持续生效的过滤开关，不是一次性动作）。 */
+    const filter = w.find('.cp-steptabs__check input[type="checkbox"]');
+    expect((filter.element as HTMLInputElement).checked).toBe(false);
     expect(w.findAll('.cp-goal-msg.is-teacher')).toHaveLength(2);
-    await filter.trigger('click');
+    await filter.setValue(true);
     await settle();
-    expect(filter.attributes('aria-pressed')).toBe('true');
     expect(w.findAll('.cp-goal-msg.is-teacher')).toHaveLength(0);
     expect(w.findAll('.cp-goal-msg.is-learner')).toHaveLength(2);
     expect(w.find('.cp-goal-convo').text()).not.toContain('先聊聊你的基础');
@@ -766,7 +768,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
   it('微调（图4 学习阶段）：真实模式课堂对话——学习者卡带 is-real-learner、教师卡不带', async () => {
     stableVirtualApi.getRealSessionConsole.mockResolvedValue(realTeachingPayload());
     const w = await mountCockpit('session-real', 'ts_re_1');
-    const learn = w.findAll('.cp-stp').find((el) => el.find('.cp-stp__name').text() === '学习')!;
+    const learn = w.findAll('.cp-steptab').find((el) => el.find('.cp-steptab__name').text() === '学习')!;
     await learn.trigger('click');
     await settle();
 
@@ -791,7 +793,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     // 真发一个虚拟挂载做对照：虚拟模式学习者卡确实不带该修饰类
     stableVirtualApi.getVirtualSession.mockResolvedValue(virtualLearningPayload());
     const w = await mountCockpit('session', 'vs_1');
-    const learn = w.findAll('.cp-stp').find((el) => el.find('.cp-stp__name').text() === '学习')!;
+    const learn = w.findAll('.cp-steptab').find((el) => el.find('.cp-steptab__name').text() === '学习')!;
     await learn.trigger('click');
     await settle();
     const learners = w.findAll('.cp-transcript__message.is-learner');
