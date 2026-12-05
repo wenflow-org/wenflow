@@ -5056,6 +5056,11 @@ onBeforeUnmount(() => {
   padding: 5px 14px;
   border-radius: var(--mk-radius-pill);
   cursor: pointer;
+  /* 触控下沿 36（2026-12-05 视觉复核）：编辑态的两个出口实测 28–29px，
+     低于本仓 lt36=0 的硬线。它们挂在 span 上（role=button），没有表单控件的
+     默认高度，只能显式抬。 */
+  min-height: 36px;
+  display: inline-flex; align-items: center;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), filter var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
 .msg__edit-save {

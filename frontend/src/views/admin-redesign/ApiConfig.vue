@@ -549,6 +549,15 @@ function retryConfigLoad() {
   void loadReliability()
 }
 
+/** 连接配置弹窗开合（2026-11-09：原先是页面内展开的内联表单；没配地址时自动打开，
+    首次部署就是要填它）。
+    2026-12-05 视觉复核：这条 `ref` 原本声明在 applyLiveConfig 之后，而下面
+    `watch(..., { immediate: true })` 会在 setup 阶段立刻调用 applyLiveConfig，
+    此时 const 还没初始化 → 「Cannot access 'connOpen' before initialization」。
+    只在「配置为空且通道首次展开」这条分支触发，所以平时看不见，空态才炸。
+    声明提前到首次使用之前，从根上消掉这段暂时性死区。 */
+const connOpen = ref(false)
+
 function applyLiveConfig() {
   if (!cfg.value) return
   configLoaded.value = true
@@ -658,9 +667,7 @@ const connMissingText = computed(() => {
   if (!keySet.value) missing.push('API Key')
   return missing.length ? `还缺：${missing.join('、')}` : '服务地址与 API Key 均已配置'
 })
-/** 连接配置弹窗开合（2026-11-09：原先是页面内展开的内联表单；没配地址时自动打开，
-    首次部署就是要填它） */
-const connOpen = ref(false)
+/** 连接配置弹窗开合（声明已上移到 applyLiveConfig 之前，见那里的注释）。 */
 /** 通道状态：优先展示最近一次测试结果，其次才是配置是否齐全。 */
 const connectionState = computed<'ready' | 'missing' | 'failed' | 'unknown'>(() => {
   if (configUnknown.value) return 'unknown'
