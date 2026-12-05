@@ -238,7 +238,7 @@ export function collapseAgentLogGroups(
     const existing = dedupeMap.get(dedupeKey);
     if (!existing) {
       dedupeMap.set(dedupeKey, { ...log, logSource: source });
-    } else if ((SOURCE_PRIORITY[source] || 0) > (SOURCE_PRIORITY[existing.logSource] || 0)) {
+    } else if ((SOURCE_PRIORITY[source] || 0) > (SOURCE_PRIORITY[existing.logSource ?? ''] || 0)) {
       dedupeMap.set(dedupeKey, { ...log, logSource: source });
     }
   }

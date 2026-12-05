@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 虚拟学习者生命周期模型（vlab-controls）单测：
  * 三层控制台（列表/画像/座舱）共用同一操作模型——

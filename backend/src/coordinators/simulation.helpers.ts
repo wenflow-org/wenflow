@@ -264,9 +264,10 @@ export function findTaskInPath(milestones: SimulationMilestone[], taskId?: strin
 
   for (let milestoneIdx = 0; milestoneIdx < milestones.length; milestoneIdx += 1) {
     const milestone = milestones[milestoneIdx];
-    const taskIdx = (milestone?.subtasks || []).findIndex((task) => task.id === taskId);
+    const subtasks = milestone?.subtasks || [];
+    const taskIdx = subtasks.findIndex((task) => task.id === taskId);
     if (taskIdx >= 0) {
-      return { milestone, milestoneIdx, task: milestone.subtasks[taskIdx], taskIdx };
+      return { milestone, milestoneIdx, task: subtasks[taskIdx], taskIdx };
     }
   }
 
@@ -378,16 +379,18 @@ export function parseProfileData(profileRecord: VirtualLearnerProfileRow): Virtu
 
   return {
     id: profileRecord.id,
-    userId: profileRecord.userId,
+    // 列可空（模板卡没有关联账号）；模拟会话必然挂在有账号的画像上，取不到时给空串
+    userId: profileRecord.userId ?? '',
     profile: profileData,
     learningGoal: profileRecord.learningGoal,
     knowledgeLevel: (profileRecord.knowledgeLevel || 'beginner') as VirtualLearnerProfile['knowledgeLevel'],
     knownConcepts,
     struggleConcepts,
     personalityTraits,
-    simulationPrompt: profileRecord.simulationPrompt,
-    simulationModel: profileRecord.simulationModel,
-    simulationTemperature: profileRecord.simulationTemperature
+    // 列可空：按「没有」传（undefined），不把 null 塞进模拟器载荷
+    simulationPrompt: profileRecord.simulationPrompt ?? undefined,
+    simulationModel: profileRecord.simulationModel ?? undefined,
+    simulationTemperature: profileRecord.simulationTemperature ?? undefined
   };
 }
 
@@ -798,16 +801,18 @@ export function mergeLearnerState(
     // P1-12/GD-1：显式拒绝优先——readyToProceed===false / willingToTry===false /
     // wantsClarification===true 时数值钳制不得升 readyToAdvance 为 true
     // （旧实现只看 readyToAdvance!==false，可把 readyToProceed=false 的明示不同意翻转）。
+    // goalReadiness 在类型上仍是可选：不是数字时两个比较都按「不成立」处理，与直接拿 undefined 比较一致。
+    const goalReadiness = merged.goalReadiness;
     if (
       !hasExplicitGoalRefusal(merged) &&
-      merged.goalReadiness >= 0.78 &&
+      goalReadiness !== undefined && goalReadiness >= 0.78 &&
       merged.wantsClarification === false &&
       merged.readyToAdvance !== false
     ) {
       merged.readyToAdvance = true;
     }
 
-    if (merged.goalReadiness < 0.55) {
+    if (goalReadiness !== undefined && goalReadiness < 0.55) {
       merged.readyToAdvance = false;
     }
   }

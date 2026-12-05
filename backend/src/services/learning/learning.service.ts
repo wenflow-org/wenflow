@@ -345,7 +345,7 @@ class LearningService {
         runId: run.id,
         pathId: run.learningPathId,
         expiredAt: now,
-        restorePath: restoreExistingCorePath
+        restorePath: restoreExistingCorePath && rollbackSnapshot
           ? {
               status: rollbackSnapshot.path.status,
               aiPromptTemplate: rollbackSnapshot.path.aiPromptTemplate
@@ -387,7 +387,7 @@ class LearningService {
           && !pathStateChanged
           && !unsafeExistingCoreState
           && (inputSnapshot.createdPlaceholder === true || claimOutcome.pathRestored);
-        if (canAutoReplace) {
+        if (canAutoReplace && inputSnapshot) {
           try {
             const replacement = await this.createAndClaimGenerationRun(
               run.learningPathId,

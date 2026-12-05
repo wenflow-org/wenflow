@@ -100,7 +100,9 @@ export class AutopilotService {
   static readState(session: { stageResults: string | null }): AutopilotState {
     const stageResults = parseStageResults(session.stageResults)
     const state = (stageResults.autopilot || {}) as AutopilotState
-    return { status: 'idle', ...state }
+    // 默认值在前、已有状态在后（同名键以 state 为准）。写成 Object.assign 而不是对象字面量，
+    // 是因为字面量里前置的 status 会被类型检查报成「一定被覆盖」（TS2783）。
+    return Object.assign({ status: 'idle' }, state)
   }
 
   /**

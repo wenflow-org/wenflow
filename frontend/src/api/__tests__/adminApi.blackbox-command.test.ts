@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * adminApi 黑盒命令 Idempotency-Key 会话级复用测试（P0-1 死锁修复）：
  * 同一 (sessionId, command) 在命令终态前复用同一 key，使后端「同 key 重试对账」路径可用；

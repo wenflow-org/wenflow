@@ -6,9 +6,12 @@
          三张纯读数卡撤（阶段/Skill 进总览卡头 meta），无警时页头直接接页签（详见下方告警条注释） -->
     <!-- 2026-11-12 用户走查：页名下方不允许出现解释文案。2026-11-11 加的那行自述已删，
          页面信息只由页签与卡头承担（阶段分工在总览、逐字段契约在阶段内「字段路由」）。 -->
-    <MkPageHead title="字段流转">
-      <!-- 正常态安静：只在页头留一句极淡的口径；真检测到文件 ↔ 线上漂移时，
-           换成琥珀胶囊，一跳进健康中心对应检查项。 -->
+    <!-- 页头（2026-12-05 统一）：份数/条数这类事实读数归 sub，动作区只留能点的东西。
+         此前「编排 N 份 · 定义 M 条」是一枚 12px 灰字挂在动作区里，与总览把「数据截至」
+         放 sub、健康中心把「更新于」放 sub 是同一条判例的反面；且它和漂移胶囊互斥，
+         有漂移时读数直接消失——事实不该随告警状态蒸发。 -->
+    <MkPageHead title="字段流转" :sub="defsNote" :hint="defsNoteTitle">
+      <!-- 正常态安静：真检测到文件 ↔ 线上漂移时才亮琥珀胶囊，一跳进健康中心对应检查项。 -->
       <template #actions>
         <button
           v-if="driftCount > 0"
@@ -17,11 +20,16 @@
           :title="`编排文件 / 契约声明与数据库登记有 ${driftCount} 项不一致，可到健康中心查看具体差异`"
           @click="goHealthDrift"
         >{{ driftCount }} 项声明不一致 · 去健康中心</button>
-        <span
-          v-else-if="!driftFailed && (orchCount || skillDefCount)"
-          class="orch-head-meta"
-          :title="defsFailed ? '运行时定义读取失败，读数不可用' : '编排文件份数 · 运行时定义条数（与总览的编排节点数不同源）'"
-        >编排 {{ orchCount }} 份 · 定义 {{ defsFailed ? '—' : skillDefCount }} 条</span>
+        <!-- 查看编排文件（2026-12-05 收尾第 3 轮）：原挂在数据工具栏右端，与「分组表 | 连线图」
+             和统计读数挤在同一行；它跟「怎么看数据」无关，是页面级的只读入口，
+             数学上属于页头动作区。原始资料只在阶段页有意义，总览不给。 -->
+        <button
+          v-if="pane !== 'overview'"
+          type="button"
+          class="mk-btn mk-btn--sm orch-openfile"
+          title="只读查看本阶段编排文件。弹窗内可复制路径。修改请走仓库 / AI 工作流"
+          @click="openOrchestrationFile"
+        >查看编排文件</button>
       </template>
     </MkPageHead>
     <!-- 页头刷新已撤（2026-10-16 用户走查「这个刷新是不是重了，有一个固定的刷新了」）：
@@ -64,203 +72,370 @@
           :tabindex="pane !== 'overview' && active === s.id ? 0 : -1"
           :title="stageTabTitle(s)"
           @click="selectStageTab(s.id)"
-        >{{ stageTabLabel(s) }}<span class="tab__count" :title="`本阶段挂载 ${s.skills.length} 个编排 Skill（名册数，与字段旅程的步数不同源）`">{{ s.skills.length }} 个</span></button>
-      </div>
-      <div class="orch-global-search">
-        <input
-          v-model="globalFieldQuery"
-          type="search"
-          class="orch-global-search__input"
-          placeholder="全局搜字段影响范围（如 taskMaterial / masteryClaim）"
-          spellcheck="false"
-        />
-        <div v-if="globalFieldQuery.trim()" class="orch-global-search__menu">
-          <button
-            v-for="hit in globalSearchHits"
-            :key="`${hit.stageId}:${hit.fieldId}`"
-            type="button"
-            class="orch-global-search__item"
-            @click="inspectField(hit.fieldId)"
-          >
-            <span class="mono">{{ hit.fieldId }}</span>
-            <span class="orch-global-search__meta">
-              {{ hit.stageId }} · {{ hit.orphanKind === 'connected' ? '已接通' : hit.orphanKind === 'write-only' ? '只写未读' : '只读' }}
-            </span>
-          </button>
-          <div v-if="!globalSearchHits.length" class="orch-global-search__empty">
-            未找到匹配字段（共索引 {{ globalFieldIndex.length }} 条）
-          </div>
-        </div>
+        >{{ stageTabLabel(s) }}<span class="tab__count" :title="`本阶段挂载 ${s.skills.length} 个编排 Skill（名册数，与字段路由的条数不同源）`">{{ s.skills.length }} 个</span></button>
       </div>
     </div>
 
-    <!-- ===== 总览：全旅程 odg 画布（newui/admin odg-canvas 形态）=====
-         五阶段并列列（阶段头 + Skill 节点 + 入/出参 chip + 产出字段），
-         列间 SVG 三次贝塞尔连线（仅箭头：字段明细由列脚 outs 行 +
-         「字段旅程」页签两处承载，边标签曾以 6 行字段名画在 120px 间隙里压住
-         相邻列节点文字——实测四条边全相交，2026-10-04 撤），layoutOrch 在
-         渲染/窗口 resize 时重算；点 Skill 节点进入该技能详情二级页（原型 open-skill）。 -->
+    <!-- ===== 总览：业务闭环图（2026-12-05 第三次重构）=====
+         原先是「缩放的字段流转画布」：五张卡以 goal-agent / path-agent 这类代码模块名做主标题，
+         连线挂 understanding / confirmedProposal / subtasks 这类字段名，没有入口、没有闭环、
+         旁路孤立。第一次看的人得把每个英文名和字段名在脑子里翻译一遍，才知道这是个
+         自适应教学系统。
+         现在按业务闭环重画：一行定位 → 学习者入口 → 主干三步（中文职责在前）
+         → 横跨底座（学情与记忆，双向闭环）→ 右侧旁路（仿真评测，虚线指回主干）。
+         点任一卡进入该阶段的字段旅程；点数据包进入该阶段并聚焦该字段族。 -->
     <div v-if="stages.length" v-show="pane === 'overview'" id="orch-pane-overview" role="tabpanel" aria-labelledby="orch-tab-overview" class="orch-pane orch-overview">
-      <section class="mk-card mk-card--fill orch-odg-page">
-      <div class="mk-card__head">
-        <!-- 卡题 2026-10-05 改名：原「字段数据旅程」与「字段旅程」页签撞车（两处都自称旅程）——
-             本卡是五阶段全貌，归属「总览」；单阶段旅程图归「字段旅程」页签 -->
-        <h3 class="mk-card__title">管线总览</h3>
-        <!-- 2026-10-12：原页首「阶段 / Skill」两张读数卡收进卡头右组（列表卡头统一语法：
-             计数 meta 归 head-right）——单行不占画布高度。阶段数画布五列可见这里点明（窄屏
-             画布横向滚动时兜底）；Skill 总数是本页唯一非显然读数，title 保留 F8-4 三源口径 -->
-        <div class="mk-card__head-right">
-          <span class="orch-layer-legend">
-            <i class="orch-legend-chip orch-legend-chip--llm">主 LLM</i>
-            <i class="orch-legend-chip orch-legend-chip--code">代码硬闸</i>
-            <i class="orch-legend-chip orch-legend-chip--decision">可选决策门</i>
-          </span>
-          <span v-if="stages.length" class="mk-card__meta" :title="skillKpiTitle">{{ stages.length }} 阶段 · {{ totalSkills }} 个编排节点</span>
-          <!-- 溢出提示（2026-11-02 评审：139% 下五列被两侧裁掉却「无处可看」）：一度写成卡头
-               一行「画布比可视区宽，可拖动画布平移」。2026-11-02 二次走查撤掉——它是在教
-               读者怎么操作画布，而拖动手势本身就是布局的可供性。同一句改挂到画布容器的
-               title 上（见 .orch-odg-scroll 绑定的 :title），悬停仍能读到，不占版面。 -->
-          <!-- 画布缩放（2026-10-13 用户：居中 / 可拖动 / 可放大）：**滚轮直接缩放**，连续无档位
-               （触控板双指捏合走同一条，浏览器把它合成 ctrlKey 的 wheel）；指针处为锚点。
-               放大后按钮文案带出「适应宽度」动作（2026-11-02 评审）：原先只有一枚百分比读数，
-               被裁掉的两侧没有可见的收束入口 -->
-          <!-- 2026-11-11（困惑测试 #52）：默认档原先只有裸「100%」，紧挨读数 meta 被读成覆盖率/健康度。
-               带出「缩放」二字并补 title；放大态文案（点击复位）沿用 2026-11-02 评审。 -->
-          <button
-            type="button"
-            class="mk-btn mk-btn--sm orch-odg-zoom__val"
-            :title="odgZoom === 1 ? '当前缩放比例 100%，点击复位' : '点击复位到 100%'"
-            @click="odgZoom = 1"
-          >
-            {{ odgZoom === 1 ? '缩放 100%' : `适应宽度 · ${Math.round(odgZoom * 100)}%` }}
-          </button>
-        </div>
-      </div>
-      <div class="orch-overview-body">
-      <div
-        ref="odgScrollEl"
-        class="orch-odg-scroll"
-        :class="{ 'is-panning': odgPanning }"
-        :title="odgOverflowX ? '画布比可视区宽，可拖动画布平移' : undefined"
-        @pointerdown="onOdgPointerDown"
-        @pointermove="onOdgPointerMove"
-        @pointerup="onOdgPointerUp"
-        @pointercancel="onOdgPointerUp"
-        @click.capture="onOdgClickCapture"
-        @wheel.prevent="onOdgWheelZoom"
-      >
-        <div ref="odgCanvasEl" class="orch-odg-canvas orch-topo-canvas" :style="odgCanvasStyle">
-          <!-- 真实拓扑（2026-12-02）：主干 goal → path → teaching；profile 是横跨主干的
-               共享状态层（不是第 4 步）；simulation 是外围仿真驱动层（不是第 5 步）。
-               边上的数据包 = 上游 exit 字段按数据族分组，点击进入该阶段字段旅程并聚焦该族。
-               悬停任一 Agent / 数据包只点亮直接收发对象，其余降到 20%。 -->
-          <div class="orch-topo" :class="{ 'is-focus': !!topoHover }" @mouseleave="topoHover = ''">
-            <div class="orch-topo__trunk">
-              <template v-for="(id, idx) in trunkStageIds" :key="id">
-                <button
-                  type="button"
-                  class="orch-agent"
-                  :class="{ 'is-hot': topoHot(id) }"
-                  :title="`检视 ${id} 三层节点与字段`"
-                  @mouseenter="topoHover = id"
-                  @click="inspectStage(id)"
-                >
-                  <span class="orch-agent__role">主干 {{ idx + 1 }}</span>
-                  <strong class="orch-agent__id mono">{{ id }}-agent</strong>
-                  <span class="orch-agent__name">{{ stageOf(id)?.name || STAGE_LABELS[id] }}</span>
-                  <span class="orch-agent__meta">{{ stageOf(id)?.skills.length || 0 }} 个 Skill</span>
-                  <span class="orch-agent__layers">
-                    <i class="orch-layer-pill orch-layer-pill--llm">LLM {{ stageOf(id)?.skills.length || 0 }}</i>
-                    <i v-if="gateSummaryOf(id)?.codeGates" class="orch-layer-pill orch-layer-pill--code">硬闸 {{ gateSummaryOf(id)?.codeGates }}</i>
-                    <i
-                      v-if="gateSummaryOf(id)?.decisionGates"
-                      class="orch-layer-pill orch-layer-pill--decision"
-                      :class="{ 'is-active': gateOverview?.decisionEnabled && gateOverview?.decisionConfigured }"
-                    >决策 {{ gateSummaryOf(id)?.decisionGates }}</i>
-                  </span>
-                  <span class="orch-agent__hint">检视详情 →</span>
-                </button>
-                <div
-                  v-if="idx < trunkStageIds.length - 1"
-                  class="orch-link"
-                  :class="{ 'is-hot': topoHot(`edge:${id}-${trunkStageIds[idx + 1]}`) }"
-                  @mouseenter="topoHover = `edge:${id}-${trunkStageIds[idx + 1]}`"
-                >
-                  <span class="orch-link__line" aria-hidden="true"></span>
-                  <div class="orch-link__packets">
-                    <button
-                      v-for="p in edgePackets(id, trunkStageIds[idx + 1])"
-                      :key="p.family"
-                      type="button"
-                      class="orch-packet"
-                      :style="{ '--hz': p.hue }"
-                      :title="`${p.family} · ${id} 共产出 ${p.count} 个字段，其中 ${p.handoff} 个移交给 ${trunkStageIds[idx + 1]}。可检视字段明细`"
-                      @click.stop="inspectPacket(id, trunkStageIds[idx + 1], p.family)"
-                      @mouseenter.stop="topoHover = `edge:${id}-${trunkStageIds[idx + 1]}`"
-                    >
-                      <i class="orch-packet__dot" :style="{ background: p.hue }"></i>
-                      <span class="orch-packet__name mono">{{ p.family }}</span>
-                      <b class="orch-packet__count">{{ p.count }}</b>
-                    </button>
-                  </div>
-                </div>
-              </template>
-            </div>
-
-            <div
-              class="orch-topo__shared"
-              :class="{ 'is-hot': topoHot('shared') }"
-              @mouseenter="topoHover = 'shared'"
-            >
-              <span class="orch-shared-rail" aria-hidden="true"></span>
-              <span class="orch-shared-conn orch-shared-conn--path" aria-hidden="true"></span>
-              <span class="orch-shared-conn orch-shared-conn--teaching" aria-hidden="true"></span>
-              <button
-                type="button"
-                class="orch-agent orch-agent--profile"
-                :class="{ 'is-hot': topoHot('profile') }"
-                title="profile-agent：贯穿全程的共享画像 / 负荷状态中枢，不是主干第 4 步"
-                @mouseenter.stop="topoHover = 'profile'"
-                @click="inspectStage('profile')"
-              >
-                <span class="orch-agent__role">共享状态层</span>
-                <strong class="orch-agent__id mono">profile-agent</strong>
-                <span class="orch-agent__name">贯穿 path / teaching</span>
-                <span class="orch-agent__meta">读写共享画像 · 负荷 · {{ profileStage?.skills.length || 0 }} 个 Skill</span>
-                <span class="orch-agent__layers">
-                  <i class="orch-layer-pill orch-layer-pill--llm">LLM {{ profileStage?.skills.length || 0 }}</i>
-                  <i v-if="gateSummaryOf('profile')?.codeGates" class="orch-layer-pill orch-layer-pill--code">硬闸 {{ gateSummaryOf('profile')?.codeGates }}</i>
-                  <i
-                    v-if="gateSummaryOf('profile')?.decisionGates"
-                    class="orch-layer-pill orch-layer-pill--decision"
-                    :class="{ 'is-active': gateOverview?.decisionEnabled && gateOverview?.decisionConfigured }"
-                  >决策 {{ gateSummaryOf('profile')?.decisionGates }}</i>
-                </span>
-                <span class="orch-agent__hint">不是主干第 4 步</span>
-              </button>
-            </div>
-
-            <div class="orch-topo__sim" :class="{ 'is-hot': topoHot('simulation') }">
-              <button
-                type="button"
-                class="orch-agent orch-agent--sim"
-                :class="{ 'is-hot': topoHot('simulation') }"
-                title="simulation-agent：在外侧调用与评测主干的仿真驱动层，不是主干第 5 步"
-                @mouseenter.stop="topoHover = 'simulation'"
-                @click="inspectStage('simulation')"
-              >
-                <span class="orch-agent__role">外围驱动层</span>
-                <strong class="orch-agent__id mono">simulation-agent</strong>
-                <span class="orch-agent__name">调用 / 评测主干</span>
-                <span class="orch-agent__meta">{{ simulationStage?.skills.length || 0 }} 个 Skill</span>
-                <span class="orch-agent__hint">独立于业务链路</span>
-              </button>
-            </div>
+      <!-- 2026-12-05 第六轮：恢复内容高度（不再填充卡）。
+           试过三种「吃掉剩余视高」的方案，全部更差：
+             ① 页面垂直居中 → 卡片被推到 330px，页签与卡片间裂 186px；
+             ② 行间 space-between → 三行各裂 160px，成三块孤岛；
+             ③ 走廊行 1fr → 走廊变成 375px 空带，底座悬在底部。
+          这张图的信息量就是 ~395px。硬拉只会把结构打散。
+           承认「图比视口小」是正常的——上下留白是页面呼吸，不是缺陷。 -->
+      <section class="mk-card orch-odg-page">
+        <div class="mk-card__head">
+          <!-- 卡题 2026-10-05 改名：原「字段数据旅程」与「字段旅程」页签撞车（两处都自称旅程）——
+               本卡是五阶段全貌，归属「总览」；单阶段旅程图归「字段旅程」页签 -->
+          <h3 class="mk-card__title">管线总览</h3>
+          <div class="mk-card__head-right">
+            <span v-if="stages.length" class="mk-card__meta" :title="skillKpiTitle">{{ stages.length }} 阶段 · {{ totalSkills }} 个编排节点</span>
           </div>
         </div>
-      </div>
+        <div class="orch-overview-body">
+          <!-- 2026-12-05 重构：原先是「自由缩放画布 + 五张按代码模块命名的卡片」。
+               第一眼看到的是五个英文 Agent 互相传 JSON 字段，看不出这是一个
+               「澄清想学什么 → 拆路径 → 一对一上课 → 沉淀学情并反向调路」的自适应教学系统。
+               现在改成：一行系统定位 + 主干三步（中文职责在前、英文标识退为旁注）
+               + 横跨底座（学情与记忆）+ 右侧旁路（仿真评测），连线标业务交付物。 -->
 
-      </div>
+          <!-- ===== 双栏工作台（2026-12-05 第八轮：推倒横向 7 列流程图） =====
+               横向排布的三条硬伤，逐条对应这里的结构改动：
+               ① 宽屏下硬塞 7 块，最右的仿真被挤成竖条、底座撑成右半全空的巨框；
+                  → 主干改成自上而下 3 步（左列），协同块收进左区右列（约 34%），
+                    两者共用同一段行高，不再有谁被挤扁。
+               ② 连线被迫穿字（横向连线只能从卡片正中间穿过）；
+                  → 所有连线只活在独立行距 / 列间隙里：主干卡之间夹一条
+                    「移交通道行」，底座与旁路用列间隙里的短水平箭头连接。
+                    文字与线条物理隔离，几何上画不歪。
+               ③ 底部详情条与卡片口径打架、且底边留大片死黑；
+                  → 详情改为右区常驻检查器（36% 宽、整高），与左区严格同高，
+                    读数与卡片脉搏同源（同一个 pulseOf / 同一个 handoff 口径）。 -->
+          <div
+            class="orch-workbench"
+            :class="{ 'is-focus': !!topoHover }"
+            @mouseleave="topoHover = ''"
+          >
+            <!-- ---------- 左区：系统运转架构（64%） ---------- -->
+            <div class="orch-arch">
+              <p class="orch-arch__lede">主干负责「澄清 → 规划 → 教学」，共享底座沉淀学情并反向校准路径与课堂</p>
+
+              <!-- 显式行栅格（2026-12-05 第八轮第二稿）：
+                   上一稿用「主干列 flex + 协同列 flex」，两列各自往下堆，
+                   结果仿真卡高 163 而 01 卡只有 111——同一行的两块高度对不上，
+                   横向版「被挤扁 / 拉长」的老毛病换了个方向又回来。
+                   现在把行定义提到外层：01 / 通道 / 02 / 通道 / 03 与右侧的
+                   仿真、底座共用同一组 grid-row，高度由 max(左, 右) 决定，
+                   对齐是栅格保证的，不是靠 padding 凑。 -->
+              <div class="orch-arch__grid">
+                <div class="orch-entry">
+                  <span class="orch-entry__who">学习者</span>
+                  <span class="orch-entry__what">带着模糊需求进来</span>
+                </div>
+
+                <div class="orch-row orch-row--r1">
+                  <button
+                    type="button"
+                    class="orch-node orch-node--trunk"
+                    :class="{ 'is-hot': topoHot('goal'), 'is-active': isStageSelected('goal') }"
+                    @mouseenter="topoHover = trunkStageIds[0]"
+                    @click="selectStage(trunkStageIds[0])"
+                  >
+                    <span class="orch-node__head">
+                      <span class="orch-node__idx">01</span>
+                      <strong class="orch-node__title">{{ TRUNK_COPY[trunkStageIds[0]].title }}</strong>
+                      <span class="orch-node__id mono">{{ trunkStageIds[0] }}-agent</span>
+                      <span class="orch-node__pulse" :class="{ 'is-warn': pulseOf(trunkStageIds[0]).failed > 0 }" :title="pulseTitle(trunkStageIds[0])">
+                        <i v-if="pulseOf(trunkStageIds[0]).failed > 0" class="orch-node__dot" aria-hidden="true"></i>
+                        近 {{ stagePulseDays }} 天 {{ pulseOf(trunkStageIds[0]).calls }} 次
+                      </span>
+                    </span>
+                    <span class="orch-node__duty">{{ TRUNK_COPY[trunkStageIds[0]].duty }}</span>
+                    <span class="orch-node__parts">
+                      <span v-for="p in stageParts(trunkStageIds[0])" :key="p" class="orch-node__part mono" :title="stagePartFull(trunkStageIds[0], p)">{{ p }}</span>
+                      <span v-if="stageMoreOf(trunkStageIds[0]) > 0" class="orch-node__part orch-node__part--more">+{{ stageMoreOf(trunkStageIds[0]) }}</span>
+                    </span>
+                  </button>
+                  <!-- 右侧同行的协同块：仿真与评测。与 01 卡同高由栅格给。 -->
+                  <div class="orch-row__side">
+                    <button
+                      type="button"
+                      class="orch-node orch-node--sim"
+                      :class="{ 'is-hot': topoHot('simulation'), 'is-active': isStageSelected('simulation') }"
+                      title="simulation-agent：以外侧虚拟学习者跑通主干并产出评审"
+                      @mouseenter="topoHover = 'simulation'"
+                      @click="selectStage('simulation')"
+                    >
+                      <span class="orch-node__head">
+                        <strong class="orch-node__title">仿真与评测</strong>
+                        <span class="orch-node__id mono">simulation</span>
+                      </span>
+                      <span class="orch-node__duty">模拟虚拟用户跑通主干并评审</span>
+                      <!-- 仿真有 9 个 Skill，全铺会把卡片撑到 163px，比 01 高出半张卡。
+                           这里只报总数 + 前三个做例子：想看全的走右区检查器（选中即列全）。 -->
+                      <span class="orch-node__parts">
+                        <span v-for="p in stageParts('simulation').slice(0, 3)" :key="p" class="orch-node__part mono">{{ p }}</span>
+                        <span class="orch-node__part orch-node__part--more">+{{ stageMoreOf('simulation') }}</span>
+                      </span>
+                    </button>
+                  </div>
+                  <!-- 列间隙里的注入箭头：单独一格，不与卡片文字同层 -->
+                  <span class="orch-gear orch-gear--sim" aria-hidden="true">
+                    <svg viewBox="0 0 40 8" preserveAspectRatio="none">
+                      <line x1="40" y1="4" x2="7" y2="4" />
+                      <path d="M13 1 L5 4 L13 7 Z" />
+                    </svg>
+                    <span class="orch-gear__label">虚拟驱动 · 评测</span>
+                  </span>
+                </div>
+
+                <div class="orch-row orch-row--c1">
+                  <button
+                    type="button"
+                    class="orch-channel"
+                    :class="{ 'is-hot': topoHot(channelKey(trunkStageIds[0], 0)), 'is-active': isChannelSelected(trunkStageIds[0]) }"
+                    @mouseenter="topoHover = channelKey(trunkStageIds[0], 0)"
+                    @click="selectChannel(trunkStageIds[0], trunkStageIds[1])"
+                  >
+                    <span class="orch-channel__rail" aria-hidden="true">
+                      <svg class="orch-channel__svg" viewBox="0 0 12 44" preserveAspectRatio="none">
+                        <path d="M6 0 L6 32" fill="none" />
+                        <path d="M2 30 L6 42 L10 30 Z" class="orch-channel__tip" />
+                      </svg>
+                    </span>
+                    <span class="orch-channel__body">
+                      <span class="orch-channel__label">移交 · {{ EDGE_COPY[`${trunkStageIds[0]}-${trunkStageIds[1]}`] }}</span>
+                      <span class="orch-channel__meta mono">{{ channelSummary(trunkStageIds[0], trunkStageIds[1]) }}</span>
+                    </span>
+                  </button>
+                </div>
+
+                <div class="orch-row orch-row--r2">
+                  <button
+                    type="button"
+                    class="orch-node orch-node--trunk"
+                    :class="{ 'is-hot': topoHot('path'), 'is-active': isStageSelected('path') }"
+                    @mouseenter="topoHover = trunkStageIds[1]"
+                    @click="selectStage(trunkStageIds[1])"
+                  >
+                    <span class="orch-node__head">
+                      <span class="orch-node__idx">02</span>
+                      <strong class="orch-node__title">{{ TRUNK_COPY[trunkStageIds[1]].title }}</strong>
+                      <span class="orch-node__id mono">{{ trunkStageIds[1] }}-agent</span>
+                      <span class="orch-node__pulse" :class="{ 'is-warn': pulseOf(trunkStageIds[1]).failed > 0 }" :title="pulseTitle(trunkStageIds[1])">
+                        <i v-if="pulseOf(trunkStageIds[1]).failed > 0" class="orch-node__dot" aria-hidden="true"></i>
+                        近 {{ stagePulseDays }} 天 {{ pulseOf(trunkStageIds[1]).calls }} 次
+                      </span>
+                    </span>
+                    <span class="orch-node__duty">{{ TRUNK_COPY[trunkStageIds[1]].duty }}</span>
+                    <span class="orch-node__parts">
+                      <span v-for="p in stageParts(trunkStageIds[1])" :key="p" class="orch-node__part mono" :title="stagePartFull(trunkStageIds[1], p)">{{ p }}</span>
+                      <span v-if="stageMoreOf(trunkStageIds[1]) > 0" class="orch-node__part orch-node__part--more">+{{ stageMoreOf(trunkStageIds[1]) }}</span>
+                    </span>
+                  </button>
+                  <span class="orch-gear orch-gear--base orch-gear--rev" aria-hidden="true">
+                    <svg viewBox="0 0 40 8" preserveAspectRatio="none">
+                      <line x1="40" y1="4" x2="7" y2="4" />
+                      <path d="M13 1 L5 4 L13 7 Z" />
+                    </svg>
+                    <span class="orch-gear__label">反哺调路</span>
+                  </span>
+                </div>
+
+                <div class="orch-row orch-row--c2">
+                  <button
+                    type="button"
+                    class="orch-channel"
+                    :class="{ 'is-hot': topoHot(channelKey(trunkStageIds[1], 1)), 'is-active': isChannelSelected(trunkStageIds[1]) }"
+                    @mouseenter="topoHover = channelKey(trunkStageIds[1], 1)"
+                    @click="selectChannel(trunkStageIds[1], trunkStageIds[2])"
+                  >
+                    <span class="orch-channel__rail" aria-hidden="true">
+                      <svg class="orch-channel__svg" viewBox="0 0 12 44" preserveAspectRatio="none">
+                        <path d="M6 0 L6 32" fill="none" />
+                        <path d="M2 30 L6 42 L10 30 Z" class="orch-channel__tip" />
+                      </svg>
+                    </span>
+                    <span class="orch-channel__body">
+                      <span class="orch-channel__label">移交 · {{ EDGE_COPY[`${trunkStageIds[1]}-${trunkStageIds[2]}`] }}</span>
+                      <span class="orch-channel__meta mono">{{ channelSummary(trunkStageIds[1], trunkStageIds[2]) }}</span>
+                    </span>
+                  </button>
+                </div>
+
+                <div class="orch-row orch-row--r3">
+                  <button
+                    type="button"
+                    class="orch-node orch-node--trunk"
+                    :class="{ 'is-hot': topoHot('teaching'), 'is-active': isStageSelected('teaching') }"
+                    @mouseenter="topoHover = trunkStageIds[2]"
+                    @click="selectStage(trunkStageIds[2])"
+                  >
+                    <span class="orch-node__head">
+                      <span class="orch-node__idx">03</span>
+                      <strong class="orch-node__title">{{ TRUNK_COPY[trunkStageIds[2]].title }}</strong>
+                      <span class="orch-node__id mono">{{ trunkStageIds[2] }}-agent</span>
+                      <span class="orch-node__pulse" :class="{ 'is-warn': pulseOf(trunkStageIds[2]).failed > 0 }" :title="pulseTitle(trunkStageIds[2])">
+                        <i v-if="pulseOf(trunkStageIds[2]).failed > 0" class="orch-node__dot" aria-hidden="true"></i>
+                        近 {{ stagePulseDays }} 天 {{ pulseOf(trunkStageIds[2]).calls }} 次
+                      </span>
+                    </span>
+                    <span class="orch-node__duty">{{ TRUNK_COPY[trunkStageIds[2]].duty }}</span>
+                    <span class="orch-node__parts">
+                      <span v-for="p in stageParts(trunkStageIds[2])" :key="p" class="orch-node__part mono" :title="stagePartFull(trunkStageIds[2], p)">{{ p }}</span>
+                      <span v-if="stageMoreOf(trunkStageIds[2]) > 0" class="orch-node__part orch-node__part--more">+{{ stageMoreOf(trunkStageIds[2]) }}</span>
+                    </span>
+                  </button>
+                  <span class="orch-gear orch-gear--base orch-gear--both" aria-hidden="true">
+                    <svg viewBox="0 0 40 8" preserveAspectRatio="none">
+                      <line x1="40" y1="4" x2="7" y2="4" />
+                      <path d="M13 1 L5 4 L13 7 Z" />
+                    </svg>
+                    <span class="orch-gear__label">表现 / 预测</span>
+                  </span>
+                </div>
+
+                <!-- 共享底座：跨 02~03 两行（grid-row: 3 / span 3，含中间通道行） -->
+                <button
+                  type="button"
+                  class="orch-node orch-node--base orch-row--base"
+                  :class="{ 'is-hot': topoHot('profile'), 'is-active': isStageSelected('profile') }"
+                  title="profile-agent：贯穿全程的共享画像与负荷状态中枢"
+                  @mouseenter="topoHover = 'profile'"
+                  @click="selectStage('profile')"
+                >
+                  <span class="orch-node__head">
+                    <strong class="orch-node__title">学情与记忆底座</strong>
+                    <span class="orch-node__id mono">profile</span>
+                  </span>
+                  <span class="orch-node__duty">沉淀掌握度、错因与复习排期，反向校准路径与课堂</span>
+                  <span class="orch-node__parts orch-node__parts--col">
+                    <span v-for="p in stageParts('profile')" :key="p" class="orch-node__part mono" :title="stagePartFull('profile', p)">{{ p }}</span>
+                    <span v-if="stageMoreOf('profile') > 0" class="orch-node__part orch-node__part--more">+{{ stageMoreOf('profile') }}</span>
+                  </span>
+                  <span class="orch-node__foot">
+                    {{ agentMetaOf('profile') }}
+                    <span class="orch-node__pulse" :class="{ 'is-warn': pulseOf('profile').failed > 0 }" :title="pulseTitle('profile')">
+                      <i v-if="pulseOf('profile').failed > 0" class="orch-node__dot" aria-hidden="true"></i>
+                      近 {{ stagePulseDays }} 天 {{ pulseOf('profile').calls }} 次
+                    </span>
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <!-- ---------- 右区：常驻联动检查器（36%） ---------- -->
+            <aside class="orch-inspect" aria-label="阶段与通道检查器">
+              <!-- 选中阶段 -->
+              <template v-if="inspectorKind === 'stage' && summaryStage">
+                <header class="orch-inspect__head">
+                  <span class="orch-inspect__eyebrow">{{ stageIndexLabel(summaryStageId) }}</span>
+                  <div class="orch-inspect__titlerow">
+                    <h3 class="orch-inspect__title">{{ summaryStage.name }}</h3>
+                    <span class="orch-inspect__id mono">{{ summaryStage.agentId }}</span>
+                  </div>
+                  <p class="orch-inspect__duty">{{ stageDutyOf(summaryStageId) }}</p>
+                </header>
+
+                <div class="orch-inspect__kpis">
+                  <div class="orch-inspect__kpi">
+                    <span class="orch-inspect__kpi-label">近 7 天调用</span>
+                    <b class="orch-inspect__kpi-value">{{ pulseOf(summaryStageId).calls }}</b>
+                  </div>
+                  <div class="orch-inspect__kpi">
+                    <span class="orch-inspect__kpi-label">成功率</span>
+                    <b class="orch-inspect__kpi-value">{{ stageSuccessRate(summaryStageId) }}</b>
+                  </div>
+                  <div class="orch-inspect__kpi" :class="{ 'is-warn': pulseOf(summaryStageId).failed > 0 }">
+                    <span class="orch-inspect__kpi-label">降级 / 异常</span>
+                    <b class="orch-inspect__kpi-value">{{ pulseOf(summaryStageId).failed }}</b>
+                  </div>
+                </div>
+
+                <section class="orch-inspect__sec">
+                  <h4 class="orch-inspect__sec-title">本阶段三层机制</h4>
+                  <ul class="orch-inspect__mechanisms">
+                    <li v-for="m in stageMechanisms(summaryStageId)" :key="m.key" class="orch-inspect__mech" :class="`is-${m.layer}`">
+                      <i class="orch-inspect__mech-dot" aria-hidden="true"></i>
+                      <span class="orch-inspect__mech-layer">{{ m.layerLabel }}</span>
+                      <span class="orch-inspect__mech-name mono">{{ m.name }}</span>
+                    </li>
+                  </ul>
+                </section>
+
+                <section class="orch-inspect__sec">
+                  <h4 class="orch-inspect__sec-title">输入与对外移交</h4>
+                  <p class="orch-inspect__line"><span class="orch-inspect__k">输入</span>{{ summaryEntryText() }}</p>
+                  <p class="orch-inspect__line"><span class="orch-inspect__k">移交</span>{{ summaryExitText() }}</p>
+                  <ul v-if="summaryExitFamilies.length" class="orch-inspect__families">
+                    <li v-for="f in summaryExitFamilies" :key="f.name">
+                      <i class="orch-inspect__dot" :style="{ background: f.hue }" aria-hidden="true"></i>
+                      <span class="mono">{{ f.name }}</span>
+                      <b>{{ f.count }}</b>
+                    </li>
+                  </ul>
+                  <!-- 口径说明（2026-12-05 第八轮）：卡片上那行族计数是「本阶段全部产出」，
+                       本栏是「真正跨阶段移交的」。两者天生不等（goal 的 32 个产出里
+                       大部分只交给自己的基座）。不写这句，读者会以为两个数在打架。 -->
+                  <p class="orch-inspect__caliber">{{ stageCaliberNote(summaryStageId) }}</p>
+                </section>
+
+                <div class="orch-inspect__actions">
+                  <button type="button" class="mk-btn mk-btn--sm" @click="openStageOverview(summaryStageId)">
+                    进入完整阶段 →
+                  </button>
+                  <button type="button" class="orch-inspect__link" @click="inspectStage(summaryStageId)">
+                    字段流转表 →
+                  </button>
+                </div>
+              </template>
+
+              <!-- 选中移交通道 -->
+              <template v-else-if="inspectorKind === 'channel' && inspectedChannel">
+                <header class="orch-inspect__head">
+                  <span class="orch-inspect__eyebrow">移交通道</span>
+                  <div class="orch-inspect__titlerow">
+                    <h3 class="orch-inspect__title">{{ inspectedChannel.fromName }} → {{ inspectedChannel.toName }}</h3>
+                  </div>
+                  <p class="orch-inspect__duty">{{ EDGE_COPY[`${inspectedChannel.fromId}-${inspectedChannel.toId}`] }}</p>
+                </header>
+
+                <div class="orch-inspect__kpis orch-inspect__kpis--one">
+                  <div class="orch-inspect__kpi">
+                    <span class="orch-inspect__kpi-label">移交字段总数</span>
+                    <b class="orch-inspect__kpi-value">{{ inspectedChannel.total }}</b>
+                  </div>
+                </div>
+
+                <section class="orch-inspect__sec">
+                  <h4 class="orch-inspect__sec-title">按数据族分组</h4>
+                  <ul class="orch-inspect__families">
+                    <li v-for="f in inspectedChannel.families" :key="f.family">
+                      <i class="orch-inspect__dot" :style="{ background: f.hue }" aria-hidden="true"></i>
+                      <span class="mono">{{ f.family }}</span>
+                      <b>{{ f.count }}</b>
+                    </li>
+                  </ul>
+                </section>
+
+                <div class="orch-inspect__actions">
+                  <button type="button" class="mk-btn mk-btn--sm" @click="inspectStage(inspectedChannel.fromId)">
+                    查看 {{ inspectedChannel.fromName }} 字段表 →
+                  </button>
+                </div>
+              </template>
+            </aside>
+          </div>
+        </div>
       </section>
     </div>
 
@@ -297,11 +472,11 @@
         :prompt-role-meta="promptRoleMeta"
         :focus-family="pendingFocusFamily"
         :reload-tick="flowKey"
-        show-open-file
+        :global-index="globalFieldIndex"
         @changed="onRoutingChanged"
         @stage="onStageChange"
         @open-field="(c) => inspectField(c.fieldId)"
-        @open-file="openOrchestrationFile"
+        @open-global-field="onOpenGlobalField"
       />
     </div>
     </div><!-- /orch-stage-view -->
@@ -365,7 +540,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { dataSource } from './store'
 import { liveTopoNodes, liveSkillCatalog, liveSkillProfiles, liveLoading, liveFailures, reloadLiveTopology, liveRefreshSeq } from './live'
@@ -374,8 +549,7 @@ import FieldRoutingTable from './FieldRoutingTable.vue'
 import StageFlowBoard from './StageFlowBoard.vue'
 import StageMechanismCards from './StageMechanismCards.vue'
 import OrchestratorInspectorDrawer, { type GateTelemetryOverview } from './OrchestratorInspectorDrawer.vue'
-import { buildFieldBlastRadius, buildGlobalFieldIndex, searchGlobalFields } from './orchestratorSearch'
-import { resolveVisualScale } from '@/utils/zoom'
+import { buildFieldBlastRadius, buildGlobalFieldIndex } from './orchestratorSearch'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkLoading from '@/components/mk/MkLoading.vue'
@@ -464,6 +638,16 @@ function openOrchestrationFile() {
 function onStageChange(s: string) {
   active.value = s
 }
+/** 跨阶段命中（数据工具栏搜索框里点「别的阶段也用到」）：落到那个阶段，
+    再打开该字段的检视抽屉。先切阶段再开抽屉——抽屉读的是 inspectedFieldId，
+    与当前阶段无关，但读者关掉抽屉后应该停在他刚点进去的那个阶段。 */
+function onOpenGlobalField(payload: { stageId: string; fieldId: string }) {
+  if (payload.stageId && payload.stageId !== active.value) {
+    active.value = payload.stageId
+    pane.value = 'journey'
+  }
+  inspectField(payload.fieldId)
+}
 
 const route = useRoute()
 const router = useRouter()
@@ -535,6 +719,17 @@ async function loadDrift() {
 }
 
 const driftCount = computed(() => driftReport.value.totalDriftCount ?? driftReport.value.items.length)
+/** 页头副文：编排文件份数 · 运行时定义条数（读不到显「—」，不冒充 0） */
+const defsNote = computed(() => {
+  if (!defsLoaded.value && !defsFailed.value) return ''
+  if (!orchCount.value && !skillDefCount.value && !defsFailed.value) return ''
+  return `编排 ${orchCount.value} 份 · 定义 ${defsFailed.value ? '—' : skillDefCount.value} 条`
+})
+const defsNoteTitle = computed(() =>
+  defsFailed.value
+    ? '运行时定义读取失败，读数不可用'
+    : '编排文件份数 · 运行时定义条数（与总览的编排节点数不同源）'
+)
 /** drift 条目 → 画布字段 id（field: stage/fieldId；routing: agentId\0fieldId） */
 const driftFieldIds = computed(() => driftFieldIdsOf(driftReport.value.items))
 function goHealthDrift() {
@@ -574,11 +769,13 @@ onMounted(() => {
   void loadDrift()
   void loadStages()
   void loadGateTelemetry()
+  void loadStagePulse()
 })
 // 阶段清单与运行时定义按真实源拉取（初始 onMounted 时后端可能尚未就绪，切换后重试）
 watch(dataSource, () => {
   void loadStages()
   void loadGateTelemetry()
+  void loadStagePulse()
   if (!defsLoaded.value) void loadDefinitions()
   if (!driftReport.value.items.length) void loadDrift()
 })
@@ -587,7 +784,7 @@ watch(dataSource, () => {
    页头的第二颗刷新钮重拉；现在页头钮已撤，改为 watch 顶栏刷新广播（liveRefreshSeq 在
    loadLiveData(true) 里自增）。拓扑/目录本就是 boot 域，顶栏那次已一并刷新。 */
 watch(liveRefreshSeq, () => {
-  void Promise.all([loadDefinitions(), loadStages(), loadDrift(), loadGateTelemetry()])
+  void Promise.all([loadDefinitions(), loadStages(), loadDrift(), loadGateTelemetry(), loadStagePulse()])
 })
 
 interface SkillNode { id: string; name: string; produces: string[] }
@@ -738,10 +935,46 @@ function gateSummaryOf(stageId: string) {
   return gateOverview.value?.byStage?.[stageId] || null
 }
 
-/* ===== 全局字段检索 + 右侧检视抽屉 ===== */
-const globalFieldQuery = ref('')
+/* ===== 阶段运行脉搏（近 7 天真实调用量） =====
+   数据源是 agent_call_logs 的时间窗口聚合，**不是** gateOverview.byStage.calls：
+   后者来自 services/gates/telemetry.ts 的进程内 Map，重启清零、且没有时间窗口。
+   把它当「近 7 天」展示，服务一重启数字就归零，读者会以为阶段停摆。 */
+interface StagePulse { calls: number; failed: number; lastAt: string | null }
+const stagePulse = ref<Record<string, StagePulse>>({})
+const stagePulseDays = ref(7)
+async function loadStagePulse() {
+  try {
+    const res = await adminFieldRoutingsApi.getStagePulse(stagePulseDays.value)
+    const data = res.data?.data as { days?: number; stages?: Record<string, StagePulse> } | undefined
+    stagePulse.value = data?.stages || {}
+    if (data?.days) stagePulseDays.value = data.days
+  } catch {
+    // 脉搏是增强信息：取不到就不显示，不让它影响整页
+    stagePulse.value = {}
+  }
+}
+/** 阶段卡的运行读数：正常一行灰字，有失败时带一枚柔琥珀点（悬停给明细）。 */
+function pulseOf(stageId: string): StagePulse {
+  return stagePulse.value[stageId] || { calls: 0, failed: 0, lastAt: null }
+}
+function pulseTitle(stageId: string): string {
+  const p = pulseOf(stageId)
+  if (!p.calls) return `近 ${stagePulseDays.value} 天没有调用记录`
+  const rate = Math.round((p.failed / p.calls) * 100)
+  const lines = [`近 ${stagePulseDays.value} 天 ${p.calls} 次调用`]
+  if (p.failed) lines.push(`其中失败 ${p.failed} 次（${rate}%）`)
+  if (p.lastAt) {
+    const d = new Date(p.lastAt)
+    lines.push(`最近一次：${d.toLocaleString('zh-CN', { hour12: false })}`)
+  }
+  return lines.join('\n')
+}
+
+/* ===== 全局字段索引 + 右侧检视抽屉 =====
+   2026-12-05 收尾第 3 轮：页头那颗「全局搜字段影响范围」已并入数据工具栏的单一搜索框
+   （StageFlowBoard 的 keyword 既筛本阶段、也给出跨阶段命中）。这里只保留索引本身，
+   搜索与命中渲染都在那个框里，不再有两套输入状态。 */
 const globalFieldIndex = computed(() => buildGlobalFieldIndex(stageFlowById.value, new Set(driftFieldIds.value)))
-const globalSearchHits = computed(() => searchGlobalFields(globalFieldIndex.value, globalFieldQuery.value))
 
 const inspectorMode = ref<'stage' | 'packet' | 'field' | null>(null)
 const inspectedStageId = ref('')
@@ -770,18 +1003,11 @@ function inspectStage(id: string) {
   inspectedPacket.value = null
   inspectedFieldId.value = ''
 }
-function inspectPacket(fromId: string, toId: string, family: string) {
-  inspectorMode.value = 'packet'
-  inspectedPacket.value = { fromId, toId, family }
-  inspectedStageId.value = ''
-  inspectedFieldId.value = ''
-}
 function inspectField(fieldId: string) {
   inspectorMode.value = 'field'
   inspectedFieldId.value = fieldId
   inspectedStageId.value = ''
   inspectedPacket.value = null
-  globalFieldQuery.value = ''
   /* 2026-12-03：字段路由表行点击不再跳回总览——抽屉叠在当前阶段视图上，
      关掉抽屉仍停在同一阶段的字段表，查下一条不丢上下文。 */
 }
@@ -853,20 +1079,68 @@ const trunkStageIds = ['goal', 'path', 'teaching'] as const
 function stageOf(id: string) {
   return stages.value.find((s) => s.id === id)
 }
-const profileStage = computed(() => stageOf('profile'))
-const simulationStage = computed(() => stageOf('simulation'))
 
-/** 边上的数据包：上游阶段产出的数据族（计数与单阶段图例同源）；
-    只保留确有字段移交给下游的族。count = 该族产出字段数，handoff = 实际移交数。 */
-interface TopoPacket { family: string; hue: string; count: number; handoff: number }
-function edgePackets(fromId: string, toId: string): TopoPacket[] {
-  const flow = stageFlowById.value[fromId]
-  if (!flow || flow.exitTo?.stageId !== toId) return []
-  const handoffByFamily = new Map(groupChips(flow.exit).map((g) => [g.family, g.count]))
-  return flow.families
-    .filter((f) => (handoffByFamily.get(f.name) || 0) > 0)
-    .slice(0, 4)
-    .map((f) => ({ family: f.name, hue: f.hue, count: f.count, handoff: handoffByFamily.get(f.name) || 0 }))
+/* ===== 总览的业务文案（2026-12-05）=====
+   图是给「想知道这个系统怎么运转」的人看的，不是给读代码的人看的。
+   所以：中文职责当主标题，一句话说清这一步干什么，`-agent` 退成标题右侧的等宽旁注。
+   这些文案是产品口径（每个阶段在业务上交付什么），不随编排文件变；
+   数量类读数仍走实时数据（见 agentMetaOf）。 */
+const TRUNK_COPY: Record<string, { title: string; duty: string }> = {
+  goal: { title: '目标澄清', duty: '把模糊想法聊透，敲定学习范围与交付目标' },
+  path: { title: '路径规划', duty: '按目标与当前水平，拆解阶段里程碑与课次' },
+  teaching: { title: '课堂教学', duty: '一对一互动授课、板书推演与课后总结' },
+}
+/** 连线上的业务交付物：箭头先说的是「传过去是什么东西」，字段族留给下方的数据包 */
+const EDGE_COPY: Record<string, string> = {
+  'goal-path': '确认的学习方案',
+  'path-teaching': '阶段与单课任务',
+}
+/**
+ * 卡片底栏那一行中性灰元数据。
+ * 原先这里是三个蓝/绿/紫描边小圆圈（LLM N / 硬闸 N / 决策 N）——三种彩色描边把本来就不大的
+ * 版面切得很碎，而且颜色还各自代表一层机制，读者要先记住图例才看得懂。现在收成一行灰字：
+ * 信息一个不少，颜色一个不要。
+ */
+function agentMetaOf(stageId: string): string {
+  const skills = stageOf(stageId)?.skills.length || 0
+  const gate = gateSummaryOf(stageId)
+  const parts = [`${skills} Skill`]
+  if (gate?.codeGates) parts.push(`${gate.codeGates} 硬闸`)
+  if (gate?.decisionGates) parts.push(`${gate.decisionGates} 决策门`)
+  return parts.join(' · ')
+}
+
+/* 阶段核心零件（2026-12-05 第五轮）：把本阶段挂载的 Skill 名直接摊在卡里，
+   最多 3 个，其余折成 `+N`。名字来自名册（stageOf().skills），不硬编码——
+   编排里增删 Skill 后卡片自动跟着变。
+
+   剥前缀的规则不是「一律剥掉阶段名」：`goal-conversation` 剥成 `conversation`
+   就读不出它是什么了（而 `path-task-design` 剥成 `task-design` 反而更清楚）。
+   判据是**剩余部分本身是否还是个复合词**（还含 `-`）：是复合词说明阶段前缀只是
+   冗余限定语，可以剥；是单词说明阶段前缀就是它名字的一部分，必须保留。
+   卡片宽度只有 ~290px，超长 id 靠 ellipsis 收，全名始终在 title 里。 */
+const STAGE_PARTS_LIMIT = 3
+/** 阶段前缀剥离：只在剩余部分仍是复合词时剥 */
+function shortSkillName(stageId: string, skillId: string): string {
+  const bare = skillId.replace(/^skill:/, '')
+  const prefix = `${stageId}-`
+  if (!bare.startsWith(prefix)) return bare
+  const rest = bare.slice(prefix.length)
+  return rest.includes('-') ? rest : bare
+}
+function stageParts(stageId: string): string[] {
+  const skills = stageOf(stageId)?.skills || []
+  return skills.slice(0, STAGE_PARTS_LIMIT).map((s) => shortSkillName(stageId, s.id))
+}
+function stageMoreOf(stageId: string): number {
+  const total = stageOf(stageId)?.skills.length || 0
+  return Math.max(0, total - STAGE_PARTS_LIMIT)
+}
+/** 零件全名（title 用）：卡片里显示的是剥过前缀的短名，悬停给原始 id */
+function stagePartFull(stageId: string, shown: string): string {
+  const skills = stageOf(stageId)?.skills || []
+  const hit = skills.find((s) => shortSkillName(stageId, s.id) === shown)
+  return hit?.id || shown
 }
 
 /** 悬停/点击某枚数据包 → 切到上游阶段的字段旅程并聚焦该数据族 */
@@ -901,237 +1175,61 @@ function openStageOverview(id: string) {
   pane.value = 'journey'
 }
 
-/* ===== 总览 odg 画布（2026-10-13 缩放 / 平移沿用） =====
-   拓扑节点与数据包是 DOM 绘制，不再需要按列量测 SVG 连线；保留缩放/平移与溢出提示。 */
-const odgCanvasEl = ref<HTMLElement | null>(null)
-const odgSvgEl = ref<SVGSVGElement | null>(null)
+/* ===== 总览下半区：选中阶段的精简摘要（2026-12-05 第七轮） =====
+   起因是空间利用：这张图的信息量约 395px，在 1000px 视口里卡片下方空出 335px。
+   试过四种「把图拉高填满」的做法（居中 / space-between / 走廊 1fr / 卡片填满），
+   全部更差——它们都在结构内部造缝隙（分别裂 160px / 160px / 375px / 图被拉散）。
+   正确的解法不是拉伸这张图，而是给它下面接一块**真正有信息量**的东西：
+   用户早前也提过「点卡片时在下半区联动出该阶段的精简摘要，而不必切走整个 Tab」。
 
-/** 历史连线测量入口：拓扑改为 DOM 绘制后不再注入 SVG，保留空实现供缩放/宽度调度复用。 */
-function layoutOrch() {
-  void odgSvgEl.value
+   与右侧检视抽屉的分工（不重复）：
+   - 抽屉 = 逐字段明细、三层机制清单、跳旅程/跳文件的操作入口（「查」）；
+   - 这里 = 这个阶段在整条管线里**承接什么、交付什么、跑得怎么样**（「读」）。
+     三段结构固定，任何阶段切过来都是同一副骨架，读者不必重新学一遍版式。 */
+/* 默认选中第一个阶段：这块区域的作用就是填掉卡片下方的余量，
+   默认收起等于把被质疑的那个空白又还回去（用户走查原话「空间利用，布局好吗」）。
+   数据未就绪时为空，`summaryStage` 返回 null，整块不渲染。 */
+const summaryStageId = ref('goal')
+watch(stages, (list) => {
+  if (!list.length) return
+  if (list.some((s) => s.id === summaryStageId.value)) return
+  summaryStageId.value = list[0].id
+}, { immediate: true })
+const summaryStage = computed(() => (summaryStageId.value ? stageOf(summaryStageId.value) || null : null))
+const summaryFlow = computed(() => (summaryStageId.value ? stageFlowById.value[summaryStageId.value] || null : null))
+const summaryExitFamilies = computed(() =>
+  summaryFlow.value ? groupChips(summaryFlow.value.exit).map((g) => ({ name: g.family, hue: g.hue, count: g.count })) : [],
+)
+/** 摘要只认主干/底座/旁路五个真实阶段，未知 id 一律不渲染（summaryStage 兜底为 null） */
+/** 承接口径：入口字段数 + 来自哪一阶段。
+    判据分三层，因为「没有上游」在不同角色下是不同的事：
+    - 主干首阶段 = 真的起点，输入是学习者的原始需求；
+    - 共享底座 / 外围旁路 = 不在主干直线上，它没有「上游阶段」是常态，
+      说成「管线起点」会把底座读成第 0 步、把仿真读成另一端，都是错的；
+    - 其余 = 正常承接上游。 */
+function summaryEntryText(): string {
+  const flow = summaryFlow.value
+  const id = summaryStageId.value
+  if (!flow) return '—'
+  if (flow.entryFrom) return `${flow.entryFrom.stageName} 移交 ${flow.entry.length} 个字段`
+  if (id === 'profile') return '贯穿全程：不接某一阶段，读主干任一阶段的运行时状态'
+  if (id === 'simulation') return '由评测任务直接唤起：以虚拟学习者身份进入主干'
+  return '管线起点：由学习者的原始需求直接进入'
 }
-
-/* ===== 总览画布缩放（2026-10-13 用户：居中 / 可拖动 / 可放大）=====
-   用 zoom 而不是 transform: scale —— zoom 参与布局，放大后滚动区出现**真实**滚动范围
-   （transform 只是视觉放大，滚不到被"放大到框外"的部分）；且实测列的自有坐标
-   （offsetLeft/offsetWidth）不随 zoom 变，连线与列不会错位，无需随缩放重算 SVG。
-   宽度必须由 JS 给 px（见 odgCanvasStyle 注释）。 */
-/* 缩放范围只做安全夹逼，**不设档位**：滚轮连续缩放（用户拍板「不要固定比例」）。
-   下限 0.25 保证五列仍肉眼看得出结构，上限 3 之后画布已远超一屏、再放大只增滚动量。 */
-const ODG_ZOOM_MIN = 0.25
-const ODG_ZOOM_MAX = 3
-/** 滚轮 → 缩放比：指数曲线（每格 deltaY=100 ≈ ×1.16），手感与地图/画布类工具一致 */
-const ODG_ZOOM_WHEEL_K = 0.0015
-const odgZoom = ref(1)
-/** 画布基准宽 = 滚动区内容宽（clientWidth − 左右 padding），zoom=1 时的可视宽 */
-const odgBaseW = ref(0)
-/** 画布是否比可视区宽（放大后 / 窄档 100% 都会命中）：驱动卡头的溢出提示与「适应宽度」入口。
-    放大后画布两轴都有真实滚动范围（zoom 参与布局），但滚动条是叠加式的、截图与静止画面里看不见，
-    所以「两侧还有内容」这件事必须由量出来的溢出量说出口，不能指望滚动条自己表达。 */
-const odgOverflowX = ref(false)
-function sampleOdgOverflow() {
-  const el = odgScrollEl.value
-  if (!el) return
-  odgOverflowX.value = el.scrollWidth - el.clientWidth > 1
-}
-/* 宽度为什么必须显式给 px：zoom 的百分比语义会把 `width: 100%` 钉死在容器宽
-   （实测 50%~200% 下画布可视宽恒为容器宽，缩小时根本看不出变小）。撤掉画布级
-   min-width 后语义变得干净：**指定 px = 画布自有宽，肉眼宽 = 自有宽 × zoom**——
-   于是给「基准宽」的定值即可，任何缩放比例的列自有坐标都等于 100% 那套（连线因此不用重算）。 */
-const odgCanvasStyle = computed(() => ({
-  zoom: String(odgZoom.value),
-  /* 2026-12-03 宽屏走查：100% 时不再写死量到的基准宽——首帧/后台标签页量到的
-     1695px 会被缓存到下次 resize，4K 下画布只占半屏、窄屏又超出可视区。
-     100% 直接用容器宽（CSS width:100%），只有真正缩放后才用 px 基准宽。 */
-  width: odgZoom.value === 1 ? '100%' : odgBaseW.value ? `${odgBaseW.value}px` : '100%',
-}))
-/** 缩放比例安全夹逼（滚轮连续缩放，只夹上下限、不吸附档位） */
-function setOdgZoom(z: number) {
-  /* 2026-12-03 走查：组件被 KeepAlive 缓存、窗口在其它页时改过尺寸，
-     odgBaseW 可能还是旧视口的宽（实测 1600 下残留 3600 的 3247px，
-     一滚轮就把画布放大到 4066px）。起缩前先按当前容器重测。 */
-  sampleOdgBaseW()
-  odgZoom.value = Math.min(ODG_ZOOM_MAX, Math.max(ODG_ZOOM_MIN, z))
-}
-/** 基准宽从容器算（自动扣掉 scoped 样式里的左右内边距，不留魔法数），
-    只在量得到宽度时更新——隐藏态（v-show → display:none）clientWidth 为 0，不能把它写成 0 */
-function sampleOdgBaseW() {
-  const el = odgScrollEl.value
-  if (!el || !el.clientWidth) return
-  const cs = getComputedStyle(el)
-  const pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0)
-  odgBaseW.value = Math.max(0, Math.round(el.clientWidth - pad))
-}
-/** 滚轮缩放（触控板双指捏合同样派发 wheel，Chrome 会带上 ctrlKey）：以指针为锚点——
-    缩放前后让指针下的那一点停在原地，否则放大后视野会一路漂向左上角。
-    连续缩放：比例按 deltaY 指数变化，不吸附任何档位。 */
-async function onOdgWheelZoom(e: WheelEvent) {
-  const el = odgScrollEl.value
-  const canvas = odgCanvasEl.value
-  if (!el || !canvas) return
-  /* deltaMode 归一：0=像素（多数鼠标/触控板），1=行（Firefox 鼠标），2=页 */
-  const raw = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY
-  const before = odgZoom.value
-  setOdgZoom(before * Math.exp(-raw * ODG_ZOOM_WHEEL_K))
-  const next = odgZoom.value
-  if (next === before) return
-  const r0 = canvas.getBoundingClientRect()
-  const ax = (e.clientX - r0.left) / r0.width
-  const ay = (e.clientY - r0.top) / r0.height
-  odgZoom.value = next
-  await nextTick()
-  const r1 = canvas.getBoundingClientRect()
-  /* rect 差值是视觉 px，scrollLeft 是逻辑 px；`.ac` 的 1.15/1.3 必须除掉。 */
-  const pageZoom = resolveVisualScale(el) || 1
-  el.scrollLeft += ax * (r1.width - r0.width) / pageZoom
-  el.scrollTop += ay * (r1.height - r0.height) / pageZoom
+/** 交付口径：出口字段数 + 交给哪一阶段。
+    同样按角色分：底座是「回写多处」而不是「交给下游」，旁路是「产出评审」而不是「末端」。 */
+function summaryExitText(): string {
+  const flow = summaryFlow.value
+  const id = summaryStageId.value
+  if (!flow) return '—'
+  if (flow.exitTo) return `向 ${flow.exitTo.stageName} 移交 ${flow.exit.length} 个字段`
+  if (id === 'profile') return '回写路径规划与课堂教学：掌握度、错因、复习排期'
+  if (id === 'simulation') return '产出质量评审与失败用例，供人工复核编排'
+  return '管线末端：产出不再跨阶段移交'
 }
 
-/* ===== 总览画布抓取式拖动平移（2026-10-13）=====
-   五列在窄档（<1600：5×196 + 4×48 = 1172）超出卡宽，原先只能拨横滚条才见第 4-5 列。
-   补「按住拖动」平移：空白与节点上都能起手，位移 ≤ 4px 仍按点击处理（节点点击进 Skill
-   详情不受影响）；触摸指针交还原生滚动，不抢手势。 */
-const odgScrollEl = ref<HTMLElement | null>(null)
-const odgPanning = ref(false)
-let odgPanStart: { x: number; y: number; left: number; top: number; id: number; moved: boolean; zoom: number } | null = null
-/* 拖动后浏览器仍会补发一次 click（落点可能在节点上）→ 捕获阶段吞掉，避免误进详情 */
-let odgSuppressClick = false
-
-function onOdgPointerDown(e: PointerEvent) {
-  const el = odgScrollEl.value
-  if (!el || e.button !== 0 || e.pointerType === 'touch') return
-  odgPanStart = {
-    x: e.clientX, y: e.clientY,
-    left: el.scrollLeft, top: el.scrollTop,
-    id: e.pointerId, moved: false,
-    zoom: resolveVisualScale(el) || 1
-  }
-}
-
-function onOdgPointerMove(e: PointerEvent) {
-  const el = odgScrollEl.value
-  if (!el || !odgPanStart || e.pointerId !== odgPanStart.id) return
-  const dx = (e.clientX - odgPanStart.x) / odgPanStart.zoom
-  const dy = (e.clientY - odgPanStart.y) / odgPanStart.zoom
-  if (!odgPanStart.moved) {
-    if (Math.abs(dx) + Math.abs(dy) < 4) return
-    odgPanStart.moved = true
-    odgPanning.value = true
-    /* 指针捕获失败不致命（合成事件/指针已释放时浏览器会抛 NotFoundError）——平移本身照走 */
-    try { el.setPointerCapture(e.pointerId) } catch { /* noop */ }
-    /* 起手那一下 mousedown 已触发文本选择：进平移态时清掉，避免拖动拖出满屏蓝 */
-    window.getSelection()?.removeAllRanges()
-  }
-  el.scrollLeft = odgPanStart.left - dx
-  el.scrollTop = odgPanStart.top - dy
-  e.preventDefault()
-}
-
-function onOdgPointerUp(e: PointerEvent) {
-  if (!odgPanStart || e.pointerId !== odgPanStart.id) return
-  const moved = odgPanStart.moved
-  const el = odgScrollEl.value
-  if (el?.hasPointerCapture?.(e.pointerId)) {
-    try { el.releasePointerCapture(e.pointerId) } catch { /* noop */ }
-  }
-  odgPanStart = null
-  odgPanning.value = false
-  if (moved) {
-    odgSuppressClick = true
-    setTimeout(() => { odgSuppressClick = false }, 0)
-  }
-}
-
-function onOdgClickCapture(e: MouseEvent) {
-  if (!odgSuppressClick) return
-  odgSuppressClick = false
-  e.stopPropagation()
-  e.preventDefault()
-}
-
-/* 连线重算：原先经 requestAnimationFrame 延迟，实测遮挡/后台窗口下 rAF 会被节流甚至停摆，
-   于是容器宽度变了连线仍停在旧坐标（走查：resize 后箭头错位）→ 改直接重算：一次布局只读
-   五列的 offsetLeft/offsetWidth 再写一次 SVG innerHTML，开销可忽略。
-   统一出口 scheduleOdgLayout：0ms 宏任务去抖 + **等到布局吃进新宽度再量**。
-   为什么不能量一次就算：写 `canvas.style.width` 之后，布局（以及列的最终位置）要等到下一次
-   绘制才刷新——离屏/内置渲染下实测 ~60ms，其间读 offsetWidth 拿到的是旧几何，连线就滞后一档
-   （症状：末条边差 2–6px，且此后没有事件再触发重算，看着像"永久错位"）。判据用
-   「画布自有宽 === 基准宽」（两者在同一趟布局里生效，是"新宽度已落地"的可靠信号），
-   最多等 ~160ms 就照常画，绝不死等。 */
-let odgLayoutTimer: ReturnType<typeof setTimeout> | null = null
-function layoutOrchWhenSettled(attempt = 0) {
-  const canvas = odgCanvasEl.value
-  const want = odgBaseW.value
-  const settled = !canvas || !want || Math.abs(canvas.offsetWidth - want) < 1
-  if (settled || attempt >= 8) {
-    layoutOrch()
-    /* 溢出量与连线同源同节奏：缩放/列宽落地后一起量（滚动条出现与否会改 clientWidth） */
-    sampleOdgOverflow()
-    return
-  }
-  odgLayoutTimer = setTimeout(() => {
-    odgLayoutTimer = null
-    layoutOrchWhenSettled(attempt + 1)
-  }, 20)
-}
-function scheduleOdgLayout() {
-  if (odgLayoutTimer) clearTimeout(odgLayoutTimer)
-  odgLayoutTimer = setTimeout(() => {
-    odgLayoutTimer = null
-    layoutOrchWhenSettled()
-  }, 0)
-}
-function onOdgResize() {
-  scheduleOdgLayout()
-}
-/* 画布列宽随容器变化（侧栏折叠、页签 v-show 切换、4K 舒展档）→ 连线必须跟着重算。
-   原先只监听 window resize：容器变宽而窗口没变时会留下错位连线。按 clientWidth 去重防抖。 */
-let odgRo: ResizeObserver | null = null
-let odgLastW = 0
-function onOdgBoxResize() {
-  const w = odgScrollEl.value?.clientWidth ?? 0
-  if (!w || w === odgLastW) return
-  odgLastW = w
-  /* 基准宽也要跟着容器变（缩放后画布宽是「基准 × zoom」算出来的，基准陈旧会让
-     放大态不再跟随窗口）。放大的滚动条出现会改 clientWidth → 同样经这里归一。 */
-  sampleOdgBaseW()
-  onOdgResize()
-}
-onMounted(() => {
-  window.addEventListener('resize', onOdgResize)
-  if (typeof ResizeObserver !== 'undefined' && odgScrollEl.value) {
-    odgRo = new ResizeObserver(onOdgBoxResize)
-    odgRo.observe(odgScrollEl.value)
-  }
-})
-/* KeepAlive 场景：切走再回来时容器宽可能已变（窗口在别的页被缩放），
-   onMounted 不会重跑，RO 也不一定补发 0→可见的回调；激活时主动重测一次。 */
-onActivated(() => {
-  sampleOdgBaseW()
-  scheduleOdgLayout()
-})
-onBeforeUnmount(() => {
-  window.removeEventListener('resize', onOdgResize)
-  odgRo?.disconnect()
-  odgRo = null
-  if (odgLayoutTimer) clearTimeout(odgLayoutTimer)
-})
-watch([pane, stages, flowKey], async () => {
-  if (pane.value !== 'overview') return
-  await nextTick()
-  /* 首访（含 v-show 切回）量一次基准宽：RO 的初次回调早于数据到位时容器可能还没宽，
-     此处兜住「画布仍按 100% 渲染、基准宽一直为 0」的情况 */
-  sampleOdgBaseW()
-  scheduleOdgLayout()
-})
-/* 缩放/基准宽变化后重画连线：按上面的宽度语义，列的自有坐标与缩放无关，理论上不必重算——
-   两个「但是」让它必要：①基准宽会在滚动条出现/消失时变（垂直滚动条吃掉 clientWidth），
-   画布宽随之变、列位置跟着变；②「列布局不随缩放变」来自实测语义而非契约，一旦将来列宽规则
-   改动（例如列也吃容器宽），连线就会静默错位。重算一次只读五列几何，代价可忽略。 */
-watch([odgZoom, odgBaseW], () => {
-  scheduleOdgLayout()
-})
-
+/* 2026-12-05：总览不再是自由缩放/平移画布（固定五个核心模块，本就不需要画布壳）；
+   这里只留「点节点进该阶段旅程」这一个出口。 */
 const totalSkills = computed(() => stages.value.reduce((sum, stage) => sum + stage.skills.length, 0))
 /** Skill KPI tooltip（F8-4 走查）：本页三处 Skill 总数各有域，本卡须自报口径——
     本卡 = 编排拓扑内挂载的 Skill 节点数（Σ 各阶段）；页头 quiet 读数「运行时定义」= 注册
@@ -1182,14 +1280,124 @@ function stageTabTitle(s: Stage): string {
   return [s.name, `Agent: ${s.agentId}`, `Skill: ${s.skills.length} 个`].join('\n')
 }
 
-</script><style scoped>
-/* 页头哨兵（2026-12-02）：正常态只留一句极淡口径；漂移时换成琥珀胶囊。
-   不在页名下方加解释文案（2026-11-12 走查约定），读数与告警都走页头 actions 区。 */
-.orch-head-meta {
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-faint);
-  font-variant-numeric: tabular-nums;
+/* ================= 右区常驻检查器（2026-12-05 第八轮） =================
+   推倒横向流程图后，详情不再是页面底部的扁平条，而是右区整高的常驻面板。
+   两种选中态共用同一块位置：
+   - stage   ：点任一节点卡（01/02/03/底座/旁路）
+   - channel ：点两条移交通道行
+
+   口径纪律（用户在走查里抓到的两处打架，这里是唯一真源）：
+   1. 所有「近 N 天调用 / 成功率 / 降级异常」都走同一个 `pulseOf()`，
+      卡片右上角那枚脉搏与检查器三格读数取自同一对象，不可能再出现 40 / 80 并存。
+   2. 所有「移交 N 个字段」都走同一个 `handoffFamilies()`，通道行上的计数、
+      检查器里的总数、按族清单三处同源，不可能再出现 39 / 29 并存。
+      与卡片上 `understanding 32` 的区别是口径不同：那是**本阶段全部产出**，
+      这里是**真正跨阶段移交**的部分，检查器里用「产出 / 移交」两个词分开写。 */
+const inspectorKind = ref<'stage' | 'channel'>('stage')
+const inspectedChannel = ref<{ fromId: string; toId: string; fromName: string; toName: string; total: number; families: Array<{ family: string; hue: string; count: number }> } | null>(null)
+
+function isStageSelected(id: string): boolean {
+  return inspectorKind.value === 'stage' && summaryStageId.value === id
 }
+function isChannelSelected(fromId: string): boolean {
+  return inspectorKind.value === 'channel' && inspectedChannel.value?.fromId === fromId
+}
+function selectStage(id: string) {
+  inspectorKind.value = 'stage'
+  summaryStageId.value = id
+  inspectedChannel.value = null
+}
+/** 通道的悬停键与旧拓扑保持同一命名（edge:from-to），TOPO_HOT 表不用改 */
+function channelKey(fromId: string, idx: number): string {
+  return `edge:${fromId}-${trunkStageIds[idx + 1]}`
+}
+
+/** 跨阶段移交字段：**唯一口径**。按数据族聚合，count 是真正交给下游的字段数。
+    与 stageFlow.families 的区别：后者含「只交给自己阶段基座」的字段，口径更大。 */
+function handoffFamilies(fromId: string, toId: string): Array<{ family: string; hue: string; count: number }> {
+  const flow = stageFlowById.value[fromId]
+  if (!flow || flow.exitTo?.stageId !== toId) return []
+  return groupChips(flow.exit).map((g) => ({ family: g.family, hue: g.hue, count: g.count }))
+}
+function handoffTotal(fromId: string, toId: string): number {
+  return handoffFamilies(fromId, toId).reduce((sum, f) => sum + f.count, 0)
+}
+/** 通道行上的副标：**只写真正跨阶段移交的族**。
+    与卡片上那行 `milestones 5 · path 4`（= 本阶段全部产出）是两个口径，
+    所以这里必须写出「移交」二字限定，否则读者会把两个数当成同一件事打架。
+    首稿只写族名与数字，实测与卡片并排时读起来像同一份数据自相矛盾。 */
+function channelSummary(fromId: string, toId: string): string {
+  const fams = handoffFamilies(fromId, toId)
+  if (!fams.length) return '无跨阶段移交'
+  return `移交 ${fams.slice(0, 3).map((f) => `${f.family} ${f.count}`).join(' · ')}`
+}
+function selectChannel(fromId: string, toId: string) {
+  const flow = stageFlowById.value[fromId]
+  inspectorKind.value = 'channel'
+  inspectedChannel.value = {
+    fromId,
+    toId,
+    fromName: flow?.stageName || STAGE_LABELS[fromId] || fromId,
+    toName: stageFlowById.value[toId]?.stageName || STAGE_LABELS[toId] || toId,
+    total: handoffTotal(fromId, toId),
+    families: handoffFamilies(fromId, toId),
+  }
+}
+
+/** 检查器页眉：主干三步给「01 / 02 / 03」，底座与旁路给角色名 */
+function stageIndexLabel(stageId: string): string {
+  const idx = trunkStageIds.indexOf(stageId as (typeof trunkStageIds)[number])
+  if (idx >= 0) return `${String(idx + 1).padStart(2, '0')} · 主干`
+  if (stageId === 'profile') return '共享底座'
+  if (stageId === 'simulation') return '外围旁路'
+  return ''
+}
+/** 检查器职责句：主干三步走 TRUNK_COPY，底座/旁路各一句（与卡片上的 duty 同文案） */
+function stageDutyOf(stageId: string): string {
+  if (TRUNK_COPY[stageId]) return TRUNK_COPY[stageId].duty
+  if (stageId === 'profile') return '持续沉淀掌握度、错因与复习排期，反向校准后续教学'
+  if (stageId === 'simulation') return '模拟真实学习者跑通主干全流程，并产出质量评审'
+  return ''
+}
+/** 成功率：分母是同一份 pulseOf().calls，没有调用时给「—」而不是 0% */
+function stageSuccessRate(stageId: string): string {
+  const p = pulseOf(stageId)
+  if (!p.calls) return '—'
+  return `${Math.round(((p.calls - p.failed) / p.calls) * 100)}%`
+}
+/** 口径说明：把「卡片上的族计数」与「本栏的移交数」是两件事写清楚。
+    这是用户在走查里抓到的那处「32+6+1 vs 23+5+1」——不是算错，
+    是同一份数据被两处引用却都没说自己是哪个口径。 */
+function stageCaliberNote(stageId: string): string {
+  const flow = stageFlowById.value[stageId]
+  if (!flow) return ''
+  const produced = flow.families.reduce((sum, f) => sum + f.count, 0)
+  const handed = flow.exitTo ? flow.exit.length : 0
+  if (!flow.exitTo) return `本阶段共产出 ${produced} 个字段，都不跨阶段移交——它们写回本阶段基座或学习者状态。`
+  if (produced === handed) return `本阶段产出 ${produced} 个字段，全部移交下游，与卡片上的数字一致。`
+  return `本阶段共产出 ${produced} 个字段，其中 ${handed} 个跨阶段移交下游，其余留给本阶段基座消费。`
+}
+/** 三层机制清单：主 LLM（本阶段 skill）/ 硬闸 / 决策门。
+    名字与层级都来自 stageFlow 与 gateOverview，不硬编码。 */
+function stageMechanisms(stageId: string): Array<{ key: string; layer: 'llm' | 'code' | 'decision'; layerLabel: string; name: string }> {
+  const out: Array<{ key: string; layer: 'llm' | 'code' | 'decision'; layerLabel: string; name: string }> = []
+  const skills = stageOf(stageId)?.skills || []
+  for (const s of skills.slice(0, 4)) {
+    out.push({ key: `llm-${s.id}`, layer: 'llm', layerLabel: '主 LLM', name: shortSkillName(stageId, s.id) })
+  }
+  const gate = gateSummaryOf(stageId)
+  if (gate?.codeGates) {
+    out.push({ key: 'code', layer: 'code', layerLabel: '代码硬闸', name: `${gate.codeGates} 道` })
+  }
+  if (gate?.decisionGates) {
+    out.push({ key: 'decision', layer: 'decision', layerLabel: '决策门', name: `${gate.decisionGates} 道` })
+  }
+  return out
+}
+</script><style scoped>
+/* 页头哨兵（2026-12-02）：正常态无声，漂移时亮琥珀胶囊。
+   份数/条数这类事实读数 2026-12-05 已移到页头副文（页名下方只放事实口径，不放解释文案）。 */
+.orch-openfile { margin-left: 10px; }
 .orch-drift-pill {
   display: inline-flex;
   align-items: center;
@@ -1210,29 +1418,10 @@ function stageTabTitle(s: Stage): string {
    .tabs/.tab（mk-primitives.css），本页只留容器间距修饰。 */
 .orch-top-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .orch-top-tabs { margin-bottom: 2px; flex: 1 1 auto; min-width: 0; }
-.orch-global-search { position: relative; flex: 0 1 320px; min-width: 220px; }
-.orch-global-search__input {
-  width: 100%; height: 30px; padding: 0 10px; box-sizing: border-box;
-  border: 1px solid var(--mk-line); border-radius: var(--mk-radius-md);
-  background: var(--mk-surface); color: var(--mk-ink); font: inherit; font-size: var(--mk-fs-micro);
-}
-.orch-global-search__menu {
-  position: absolute; top: 34px; right: 0; left: 0; z-index: 30;
-  max-height: 320px; overflow-y: auto;
-  border: 1px solid var(--mk-line); border-radius: var(--mk-radius-md);
-  background: var(--mk-surface); box-shadow: var(--mk-shadow-pop);
-  display: grid;
-}
-.orch-global-search__item {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 7px 10px; border: 0; border-bottom: 1px solid var(--mk-line);
-  background: transparent; color: var(--mk-ink); font: inherit; font-size: var(--mk-fs-micro);
-  text-align: left; cursor: pointer;
-}
-.orch-global-search__item:hover { background: color-mix(in srgb, var(--mk-blue) 8%, transparent); }
-.orch-global-search__meta { color: var(--mk-faint); white-space: nowrap; }
-.orch-global-search__empty { padding: 10px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.orch-overview-body { flex: 1 1 auto; min-height: 0; display: flex; }
+/* 页头行的全局搜索已撤（2026-12-05 收尾第 3 轮）：页头、页签行、数据工具栏各有一个
+   搜索框，读者得先分辨「这个框搜什么、那个框搜什么」。现在只留数据工具栏那一个
+   （本阶段筛选 + 跨阶段命中同框），对应样式在 StageFlowBoard。 */
+.orch-overview-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 /* 页级检视抽屉（2026-12-03）：字段路由行 / 全局检索也能打开它，因此不再作为总览卡内的
    第三列，而是右侧浮层；高度铺满视口，样式由子组件提供（宽 360 + 左边线）。 */
 .orch-inspector-drawer {
@@ -1243,21 +1432,6 @@ function stageTabTitle(s: Stage): string {
   z-index: var(--mk-z-drawer, 240);
   box-shadow: var(--mk-shadow-drawer);
 }
-.orch-layer-legend { display: inline-flex; align-items: center; gap: 6px; margin-right: 4px; }
-.orch-legend-chip,
-.orch-layer-pill {
-  display: inline-flex; align-items: center; padding: 1px 6px;
-  font-style: normal; font-size: var(--mk-fs-micro); border-radius: 999px;
-  border: 1px solid var(--mk-line); color: var(--mk-muted);
-}
-.orch-legend-chip--llm,
-.orch-layer-pill--llm { border-color: var(--mk-blue); color: var(--mk-blue-text); }
-.orch-legend-chip--code,
-.orch-layer-pill--code { border-color: var(--mk-teal); color: var(--mk-teal); }
-.orch-legend-chip--decision,
-.orch-layer-pill--decision { border-style: dashed; border-color: var(--mk-purple); color: var(--mk-purple); }
-.orch-layer-pill--decision.is-active { background: color-mix(in srgb, var(--mk-violet-fill) 10%, transparent); font-weight: 600; }
-.orch-agent__layers { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
 /* 二级页签（阶段内：字段旅程 / 字段路由）：与一级同语言、弱一档（字号更小 + 不占满行宽）。
    右端挂「编排文件」入口（字段路由的唯一声明源）。 */
 /* 阶段内子视图的二级页签栏已撤除（2026-12-05 第二轮走查）：那条栏只剩「字段流转」一项，
@@ -1273,10 +1447,24 @@ function stageTabTitle(s: Stage): string {
 .orch-pane--center { justify-content: center; }
 /* 总览单卡（2026-10-13）：画布独占一屏。阶段交接明细（含折叠区与治理徽章）当日整体删除
    （与「字段旅程」页签同源重复且字段数打架），.orch-odg-handoff* / .orch-handoff__* 样式随之退役。 */
-.orch-overview { gap: 12px; }
+/* 2026-12-05：总览页自己滚。撤掉画布后卡片按内容高度走，窄视口下会高出页面容器；
+   原先靠画布内滚消化，现在必须由面板承担，否则最后一行的说明被裁掉半截。 */
+.orch-overview {
+  gap: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* 卡片按内容高度走（第六轮定论）：这张图信息量 ~395px，任何「填满视口」的
+   做法都会在结构内部造出缝隙（实测三次：居中裂 186px、space-between 裂 160px、
+   1fr 走廊变 375px 空带），比底部留白更难读。
+   第七轮补充：`justify-content: center` 也撤了——它只是把底部的 351px 搬到页签
+   与卡片之间（实测裂出 160px 空白），读者感受是「页面顶部没对齐」，比底部留白更糟。
+   现在卡片紧贴页签下方，余量全部留在页尾。 */
+.orch-odg-page { display: flex; flex-direction: column; }
+/* 顶部对齐：卡片紧贴页签，不做垂直居中 */
+.orch-overview { justify-content: flex-start; }
 /* 画布缩放读数（卡头右组，2026-10-13 用户「可放大」，同日改滚轮连续缩放后只剩这一枚）：
    显示当前比例、点击回 100%。定宽 + 等宽数字 = 比例变化时按钮不跳、附近元素不动 */
-.orch-odg-zoom__val { min-width: 56px; font-variant-numeric: tabular-nums; }
 /* 阶段选择：2026-10-13 胶囊行并入一级页签（用户拍板），.orch-stage-pills 随之退役 */
 
 /* 折叠层（字段路由）：阶段工作区的查阅层，默认收起 */
@@ -1298,164 +1486,412 @@ html[data-theme='dark'] {
 }
 </style>
 <style>
-/* ===== 总览 odg 画布（newui/admin odg-canvas）：连线和字段标签由 layoutOrch 以
-   innerHTML 注入，不带 scoped 属性，因此样式放在非 scoped 块并统一 .orch-odg 前缀命名空间 ===== */
-/* 2026-10-13 起总览只有这一张卡：画布滚动区接管卡片剩余高度（否则卡底留白）；
-   同日拖动平移：空白处起手即抓手，平移中保持抓手并盖过节点指针态。
-   同日居中（用户）：滚动区做单 flex 项容器，画布用 margin:auto 两轴居中——
-   内容小于可视区时上下留白均分；放大溢出后 auto 边距归 0（起始对齐），
-   不会像 justify-content:center 那样把左/上边界裁到滚动区之外够不着。
-   内边距四边同值：居中态上下留白本就均分，原先「上 8 下 16」的旧内边距
-   （顶左对齐时期的手工补白）会把居中结果再压偏 4px。 */
-.orch-odg-scroll {
-  flex: 1 1 auto; min-height: 0; overflow: auto; padding: 12px; cursor: grab;
-  display: flex; align-items: flex-start;
-}
-.orch-odg-scroll.is-panning,
-.orch-odg-scroll.is-panning .orch-agent { cursor: grabbing; }
-.orch-odg-canvas {
-  position: relative; display: flex; align-items: center; gap: 100px;
-  /* 2026-10-13 宽屏舒展：原「width: max-content + margin-inline: auto」在 4K 上五列只占
-     ~1560（卡宽实测 3440 视觉 px），两侧各空约 700px。改为撑满滚动区，富余宽度由
-     .orch-odg-col 的 flex-grow 摊给各列，节点与字段行随之变宽、更好读。
-     2026-10-13 缩放：宽由 odgCanvasStyle 给「可视宽 × min(zoom,1)」的 px（zoom 的长度语义
-     见那边注释），此处只留 100% 兜底（首帧尚未量到基准宽时用）；flex:none 保证放大后不自缩，
-     把溢出交给滚动区。
-     画布级 min-width 同日撤：窄档的有效最小内容宽本就由 .orch-odg-col 的地板给出
-     （5×196 + 4×48 = 1172 / 5×232 + 4×100 = 1560），而画布级 min-width 会和 zoom 的宽度
-     打架——实测 1584 与 1586 两档来回跳 2px，SVG 连线坐标因此滞后一档（末条边差 2px）。
-     画布无底色无边线，盒子比列窄不产生任何视觉差，列溢出后滚动区照常给出滚动范围。 */
-  flex: none; margin: auto;
-  width: 100%;
-}
-/* ===== 拓扑节点 / 连线 / 数据包（2026-12-02 重排）=====
-   主干三 Agent 横排；数据包挂在连线上；profile 以共享状态层横在主干下方；
-   simulation 收进右侧独立虚线栏（不再吊在右下角，避开中部大片空白）。
-   悬停任一对象只点亮直接收发对象，其余降 20%。 */
-.orch-topo {
+/* ===== 总览：双栏工作台（2026-12-05 第八轮重写）=====
+   推倒横向 7 列流程图，改成「左 64% 纵向运转架构 + 右 36% 常驻检查器」。
+   三个结构性决定，对应横向版的三个硬伤：
+
+   ① 主干自上而下。横向排布在宽屏下必然把最右块挤成竖条——7 块并列时每块
+      只有约 1/7 宽度。纵向后主干卡拿到左区 66% 的整宽，零件名能完整铺开。
+   ② 连线只走独立行距 / 列间隙。横向连线只能从卡片正中穿过，必然压字；
+      这里主干卡之间夹一条 .orch-channel 独立行，箭头画在行内；
+      协同块与主干之间的箭头画在两列之间的 .orch-base-arrows / .orch-sim-hint，
+      文字在箭头下方另起一行。线条与文字物理隔离，写 CSS 画不歪。
+   ③ 右区整高。横向版底部的扁平详情条既留死黑又与卡片口径打架；
+      这里它是 36% 宽、与左区同高的常驻面板，读数与卡片同源（见脚本注释）。 */
+
+.orch-workbench {
+  /* 两栏等高：左区吃剩余宽度，右区给 360–420 的舒适区间。
+     用户指定的比例是 1.8fr : 1fr（≈64% : 36%），右区下限 360 保证三格 KPI 排得开。 */
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  grid-template-rows: auto auto;
-  column-gap: 36px;
-  width: 100%;
-  /* 2026-12-03 视觉走查：原 max-width 1480 在 4K 下只占内容区约 45%，
-     两侧各留近 900px 空白；改为随内容区舒展，同时给超宽屏封顶 2400，
-     避免主干连线被拉成一整屏的空跑道。 */
-  max-width: clamp(1480px, 78%, 2400px);
-  box-sizing: border-box;
-  margin: 0 auto;
-  padding: 4px 8px 20px;
+  grid-template-columns: minmax(0, 1.8fr) minmax(360px, 1fr);
+  gap: 20px;
+  align-items: stretch;
+  /* 撑满卡片剩余高度：这是消灭「下半屏死黑」的关键——
+     左右两栏都拉满，右区内容不足时由 .orch-inspect 自己分配留白，
+     而不是让整块工作台按内容缩成一条。 */
+  flex: 1 1 auto;
+  min-height: 0;
 }
-.orch-topo__trunk { grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: 0; min-width: 0; }
-.orch-agent {
-  flex: 1 1 236px; min-width: 200px; max-width: 300px;
-  display: grid; gap: 2px; padding: 12px 14px; text-align: left;
+
+/* ---------- 左区：系统运转架构 ---------- */
+.orch-arch { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.orch-arch__lede {
+  margin: 0;
+  font-size: var(--mk-fs-micro);
+  line-height: 1.6;
+  color: var(--mk-muted);
+}
+.orch-arch__grid {
+  /* 三列：主干卡 / 中间齿轮列（箭头独占）/ 协同块。
+     齿轮列 88px：首稿 64px 实测线只有 30px 长、箭头几乎看不见——
+     它承担「这条箭头指向哪」的唯一线索，太窄就退化成装饰。
+     行：entry / 01 / 通道 / 02 / 通道 / 03 —— 行由外层显式声明，
+     所以「仿真与 01 同高」「底座跨 02~03」都是栅格保证的，不是 padding 凑的。 */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px minmax(0, 320px);
+  grid-template-rows: auto auto auto auto auto auto;
+  column-gap: 0;
+  row-gap: 0;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+/* 起点横跨三列 */
+.orch-entry {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 0 0 10px;
+}
+.orch-entry__who { font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-ink); }
+.orch-entry__what { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+
+/* 行容器：左卡 + 中间齿轮 + （首行）右侧协同块。
+   行高由 max(左, 右) 决定，但**卡片本身不拉伸**：
+   首稿让卡片 stretch 到与协同块同高，结果 01 卡里只有两行内容却被拉到 163px，
+   下半截空着——「对齐」变成了「框内留白」。
+   现在卡片 align-self: start 按内容走，行高仍由最高的那块决定，
+   齿轮列 stretch 拿满整行高度（箭头才有完整跨度）。 */
+.orch-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: stretch;
+}
+.orch-row > .orch-node { align-self: start; }
+/* 协同块同样按内容高度，只对齐到行首——「与 01 同高」的目标是
+   **顶边对齐**（读起来是同一条水平线），不是「底部也齐」。
+   强行等高会把内容少的那张撑出空底，那正是横向版被批评的「巨型空框」。 */
+.orch-row > .orch-row__side > .orch-node { align-self: start; }
+.orch-row > .orch-channel { align-self: stretch; }
+.orch-row--r1 { grid-row: 2; }
+.orch-row--c1 { grid-row: 3; }
+.orch-row--r2 { grid-row: 4; }
+.orch-row--c2 { grid-row: 5; }
+.orch-row--r3 { grid-row: 6; }
+/* 行内：左卡占第 1 列，齿轮占第 2 列，协同块占第 3 列 */
+.orch-row > .orch-node,
+.orch-row > .orch-channel { grid-column: 1; }
+.orch-row > .orch-gear { grid-column: 2; }
+.orch-row > .orch-row__side { grid-column: 3; }
+/* 卡片右缘给齿轮列留出 12px：视觉上「卡片 — 间隙 — 箭头 — 间隙 — 协同块」，
+   而不是卡片直接顶着箭头 */
+.orch-row > .orch-node { margin-right: 12px; }
+.orch-row > .orch-channel { margin-right: 12px; }
+/* 底座跨 02 行到 03 行（含中间通道行），占第 3 列 */
+.orch-row--base {
+  grid-column: 3;
+  grid-row: 4 / span 3;
+  align-self: stretch;
+}
+/* 行间距：卡片之间留出呼吸，通道行本身就是间距的承载体 */
+.orch-row--r1 > .orch-node { margin-bottom: 0; }
+.orch-row--r3 > .orch-node { margin-bottom: 0; }
+/* 通道行缩进到主干卡内容左缘之下，读作「两卡之间的连接」 */
+.orch-row--c1 > .orch-channel,
+.orch-row--c2 > .orch-channel { margin: 2px 0; }
+
+/* ---------- 节点卡（主干 / 底座 / 旁路共用骨架） ---------- */
+.orch-node {
+  display: flex; flex-direction: column; gap: 6px;
+  width: 100%;
+  padding: 14px 16px;
+  text-align: left;
+  font: inherit; color: var(--mk-ink); cursor: pointer;
+  border: 1px solid var(--mk-line);
+  /* 顶部 2px 语义色条：Quiet UI 的「有颜色」在这里，不是把卡涂成蓝底 */
+  border-top: 2px solid var(--mk-role-line, transparent);
+  border-radius: var(--mk-radius-lg);
+  background: var(--mk-surface);
+  transition: border-color 0.15s ease, opacity 0.15s ease;
+}
+.orch-node--trunk { --mk-role-line: var(--mk-role-trunk); }
+.orch-node--base { --mk-role-line: var(--mk-role-base); }
+.orch-node--sim { --mk-role-line: var(--mk-role-bypass); }
+/* 悬停/选中：只改三个中性边，不碰顶部语义色条
+   （写 border-color 四边简写会把顶条刷成主题蓝，实测过） */
+.orch-node:hover,
+.orch-node.is-active {
+  border-left-color: var(--mk-blue);
+  border-right-color: var(--mk-blue);
+  border-bottom-color: var(--mk-blue);
+}
+.orch-node__head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.orch-node__idx {
+  font-size: var(--mk-fs-micro); font-weight: 600;
+  color: var(--mk-role-trunk-ink, var(--mk-muted));
+  font-variant-numeric: tabular-nums;
+}
+.orch-node__title { font-size: var(--mk-fs-body, 14px); font-weight: 600; }
+.orch-node__id { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+/* 脉搏挂右侧：卡片右上角，与检查器三格读数同源（同一个 pulseOf） */
+.orch-node__pulse {
+  margin-left: auto;
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.orch-node__pulse.is-warn { color: var(--mk-role-trigger-ink); }
+.orch-node__dot {
+  width: 5px; height: 5px; border-radius: 50%;
+  background: var(--mk-role-trigger);
+  animation: orch-pulse-blink 2.4s ease-in-out infinite;
+}
+.orch-node__duty { font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-muted); }
+/* 零件名：铺开排列，长 id 靠 ellipsis 收，全名始终在 title 里 */
+.orch-node__parts { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.orch-node__parts--col { flex-direction: column; gap: 3px; }
+.orch-node__part {
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-ink);
+  max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.orch-node__part--more { color: var(--mk-faint); }
+.orch-node__foot {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+}
+
+/* ---------- 移交通道行（连线与文字物理隔离的关键） ---------- */
+.orch-channel {
+  position: relative;
+  display: flex; align-items: center; gap: 12px;
+  width: 100%;
+  padding: 8px 16px 8px 14px;
+  text-align: left;
+  font: inherit; cursor: pointer;
+  background: none;
+  border: 1px dashed transparent;
+  border-radius: var(--mk-radius-md, 8px);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.orch-channel:hover,
+.orch-channel.is-active {
+  background: color-mix(in srgb, var(--mk-role-trunk) 5%, transparent);
+  border-color: var(--mk-role-trunk-line);
+}
+/* 箭头轨道：**占据一条独占的 flex 列**（不是绝对定位）。
+   上一稿用 position:absolute + left:6px，主体 padding-left:22px——
+   实测两者只差 16px，在暗底上读起来就是「竖线压在文字开头」。
+   现在 rail 是 flex 子项，宽度 14px，文字在它右侧 12px 外另行开始：
+   线与字分属不同的盒，重叠在几何上不可能发生。 */
+.orch-channel__rail {
+  flex: 0 0 14px;
+  align-self: stretch;
+  position: relative;
+  display: flex; align-items: stretch;
+}
+.orch-channel__svg {
+  width: 14px;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.orch-channel__svg path:not(.orch-channel__tip) {
+  stroke: var(--mk-role-trunk);
+  stroke-width: 1.4;
+  opacity: 0.45;
+  stroke-dasharray: 4 4;
+  animation: orch-flow-down 2.8s linear infinite;
+}
+.orch-channel__tip { fill: var(--mk-role-trunk); opacity: 0.5; }
+.orch-channel.is-hot .orch-channel__svg path:not(.orch-channel__tip),
+.orch-channel.is-active .orch-channel__svg path:not(.orch-channel__tip) {
+  opacity: 0.95;
+  animation-duration: 1.5s;
+}
+.orch-channel.is-hot .orch-channel__tip,
+.orch-channel.is-active .orch-channel__tip { opacity: 0.95; }
+.orch-channel__body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.orch-channel__label { font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-ink); }
+.orch-channel__meta {
+  display: block;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* ---------- 齿轮列：所有连接箭头的唯一住所 ---------- */
+/* 为什么单独开一列（2026-12-05 第八轮第二稿）：
+   上一稿把箭头画在卡片内部（`position: absolute; left: 6px`），
+   实测它与正文起点只差 16px，视觉上就是「线压在字上」。
+   现在箭头占第 2 列（64px 宽），左侧是卡片、右侧是协同块，
+   线与任何文字都不在同一格内——这是结构保证，不是间距微调。
+   箭头水平指向左（协同块 → 主干），文字压在箭头下方。 */
+.orch-gear {
+  position: relative;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 5px;
+  padding: 0 10px;
+  min-width: 0;
+}
+/* 线拉满齿轮列的可用宽度（左右各留 10px 内衬），箭头三角压在左端指向主干 */
+.orch-gear svg { width: 100%; height: 10px; overflow: visible; }
+.orch-gear svg line {
+  stroke: var(--mk-role-base); stroke-width: 1.4; opacity: 0.5;
+  stroke-dasharray: 5 4;
+  animation: orch-flow-left 3s linear infinite;
+}
+.orch-gear svg path { fill: var(--mk-role-base); opacity: 0.6; }
+.orch-gear__label {
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+  white-space: nowrap;
+  text-align: center;
+  line-height: 1.3;
+}
+/* 旁路注入：紫，虚线更碎（与底座的青绿区分开） */
+.orch-gear--sim svg line {
+  stroke: var(--mk-role-bypass);
+  stroke-width: 1.3;
+  stroke-dasharray: 3 2.5;
+  animation-duration: 3.4s;
+}
+.orch-gear--sim svg path { fill: var(--mk-role-bypass); opacity: 0.7; }
+/* 反向（往右）：底座写回课堂 */
+.orch-gear--rev svg line { animation-name: orch-flow-right; }
+/* 双向：两条相反的线 */
+.orch-gear--both svg line { animation-name: orch-flow-right; }
+.orch-gear--both::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 8px);
+  left: 6px; right: 6px;
+  height: 1px;
+  background: repeating-linear-gradient(
+    to left,
+    var(--mk-role-base) 0 5px, transparent 5px 9px
+  );
+  opacity: 0.5;
+  animation: orch-gear-drift 3s linear infinite;
+}
+@keyframes orch-gear-drift { to { background-position-x: -9px; } }
+
+/* ---------- 右区：常驻检查器 ---------- */
+.orch-inspect {
+  /* 整高：与左区同高。内容不足时把余量均匀分给各段之间的**间距**，
+     而不是全部堆在底部——那是「没加载完」的观感，也是横向版底部扁平条的毛病。
+     space-between 只在内容确有富余时生效，内容超长时各段自然贴合。 */
+  display: flex; flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  padding: 16px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-lg);
   background: var(--mk-surface);
-  font: inherit; color: var(--mk-ink); cursor: pointer;
-  transition: opacity 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
-.orch-agent:hover { border-color: var(--mk-blue); }
-.orch-agent.is-hot { border-color: var(--mk-blue); box-shadow: none; }
-.orch-agent__role { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.orch-agent__id { font-size: var(--mk-fs-body); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.orch-agent__name { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.orch-agent__meta { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-variant-numeric: tabular-nums; }
-.orch-agent__hint { margin-top: 2px; font-size: var(--mk-fs-micro); color: var(--mk-blue-text); }
-.orch-link {
-  position: relative; flex: 1 1 180px; min-width: 150px;
-  display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 8px;
-  padding: 6px;
+/* 各段的间距靠 gap 撑，段内元素保持紧凑 */
+.orch-inspect > * { flex: none; }
+.orch-inspect__head { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.orch-inspect__eyebrow {
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+  letter-spacing: 0.04em;
 }
-.orch-link__line {
-  position: relative; width: 100%; height: 0;
-  border-top: 2px solid var(--mk-line);
-}
-.orch-link__line::after {
-  content: ''; position: absolute; right: -2px; top: -5px;
-  border-left: 7px solid var(--mk-line);
-  border-top: 4px solid transparent; border-bottom: 4px solid transparent;
-}
-.orch-link__packets { position: relative; z-index: 1; display: grid; gap: 5px; justify-items: center; }
-.orch-packet {
-  display: inline-flex; align-items: center; gap: 5px; height: 24px; max-width: 100%;
-  padding: 0 8px; box-sizing: border-box;
-  border: 1px solid color-mix(in srgb, var(--hz) 30%, var(--mk-line));
-  border-left: 3px solid var(--hz);
-  border-radius: var(--mk-radius-sm);
-  background: color-mix(in srgb, var(--hz) 6%, var(--mk-surface));
-  font: inherit; cursor: pointer; white-space: nowrap;
-}
-.orch-packet:hover { border-color: var(--hz); }
-.orch-packet__dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
-.orch-packet__name { font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-ink); overflow: hidden; text-overflow: ellipsis; }
-.orch-packet__count { font-size: var(--mk-fs-micro); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
-/* 共享状态层：profile 居中挂在主干 path 下方，虚线横梁连到 teaching 中心。
-   主干 Agent 宽度随画布伸缩（200–300px），teaching 中心离右缘 ≈ 半张卡宽，
-   用 clamp 跟随，避免写死百分比后虚线落进卡片内部。 */
-.orch-topo__shared { grid-column: 1; grid-row: 2; position: relative; height: 148px; margin-top: 20px; transition: opacity 0.15s ease; }
-.orch-shared-rail {
-  position: absolute; top: 0; left: 50%; right: clamp(100px, 10.5%, 150px);
-  border-top: 2px dashed var(--mk-line);
-}
-.orch-shared-rail::before,
-.orch-shared-rail::after {
-  position: absolute; top: -9px; font-size: var(--mk-fs-micro); color: var(--mk-faint);
-}
-.orch-shared-rail::before { content: '◀'; left: -12px; }
-.orch-shared-rail::after { content: '▶'; right: -12px; }
-.orch-shared-conn {
-  position: absolute; top: -20px; height: 20px;
-  border-left: 2px dashed var(--mk-line);
-}
-.orch-shared-conn::before,
-.orch-shared-conn::after {
-  position: absolute; left: -5px; font-size: var(--mk-fs-micro); line-height: 1; color: var(--mk-faint);
-}
-.orch-shared-conn::before { content: '▲'; top: -9px; }
-.orch-shared-conn::after { content: '▼'; bottom: -9px; }
-.orch-shared-conn--path { left: 50%; }
-.orch-shared-conn--teaching { left: auto; right: clamp(100px, 10.5%, 150px); }
-.orch-agent--profile {
-  position: absolute; left: 50%; top: 36px; transform: translateX(-50%);
-  width: 300px; flex: none; border-style: dashed;
-}
-.orch-agent--profile::before {
-  content: ''; position: absolute; left: 50%; top: -36px; height: 36px;
-  border-left: 2px dashed var(--mk-line);
-}
-/* 外围仿真驱动层：右侧独立虚线栏，纵向贯穿主干与共享层；
-   卡内「外围驱动层 / 调用评测主干」自述定位。 */
-.orch-topo__sim {
-  grid-column: 2; grid-row: 1 / span 2;
-  position: relative;
-  display: flex; align-items: center; justify-content: center;
-  padding-left: 36px;
-  border-left: 2px dashed var(--mk-line);
-  transition: opacity 0.15s ease;
-}
-.orch-topo__sim::before {
-  content: '外围 · 独立链路';
-  position: absolute; top: 2px; left: 36px;
-  font-size: var(--mk-fs-micro); color: var(--mk-faint); letter-spacing: 0.02em;
-}
-.orch-agent--sim { width: 100%; max-width: 300px; flex: none; border-style: dashed; }
-/* 窄档（画布可视宽不足 1500）把仿真层收回主干下方右对齐，避免右侧栏挤扁主干 Agent */
-@media (max-width: 1500px) {
-  .orch-topo { grid-template-columns: minmax(0, 1fr); }
-  .orch-topo__sim {
-    grid-column: 1; grid-row: 3;
-    border-left: 0; padding-left: 0; padding-top: 10px;
-    justify-content: flex-end;
-  }
-  .orch-topo__sim::before { display: none; }
-}
-/* 聚光灯：无关对象退到 20%，被悬停对象及其直连边保持满亮 */
-.orch-topo.is-focus .orch-agent:not(.is-hot),
-.orch-topo.is-focus .orch-link:not(.is-hot),
-.orch-topo.is-focus .orch-topo__shared:not(.is-hot),
-.orch-topo.is-focus .orch-topo__sim:not(.is-hot) { opacity: 0.2; }
-</style>
+.orch-inspect__titlerow { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.orch-inspect__title { margin: 0; font-size: var(--mk-fs-emphasis); font-weight: 600; }
+.orch-inspect__id { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.orch-inspect__duty { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-muted); }
 
+/* 三格 KPI：紧凑并排，等宽 */
+.orch-inspect__kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--mk-line);
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-md, 8px);
+  overflow: hidden;
+}
+.orch-inspect__kpis--one { grid-template-columns: minmax(0, 1fr); }
+.orch-inspect__kpi {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 10px 12px;
+  background: var(--mk-surface);
+}
+.orch-inspect__kpi-label { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.orch-inspect__kpi-value {
+  font-size: var(--mk-fs-emphasis);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.orch-inspect__kpi.is-warn .orch-inspect__kpi-value { color: var(--mk-role-trigger-ink); }
+
+.orch-inspect__sec { display: flex; flex-direction: column; gap: 8px; }
+.orch-inspect__sec-title {
+  margin: 0;
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+  color: var(--mk-muted);
+}
+.orch-inspect__mechanisms { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.orch-inspect__mech { display: flex; align-items: center; gap: 8px; font-size: var(--mk-fs-micro); }
+/* 语义色点：三类机制一眼分开，但不做底不做框 */
+.orch-inspect__mech-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+.orch-inspect__mech.is-llm .orch-inspect__mech-dot { background: var(--mk-role-trunk); }
+.orch-inspect__mech.is-code .orch-inspect__mech-dot { background: var(--mk-role-base); }
+.orch-inspect__mech.is-decision .orch-inspect__mech-dot { background: var(--mk-role-bypass); }
+.orch-inspect__mech-layer { color: var(--mk-faint); min-width: 52px; }
+.orch-inspect__mech-name { color: var(--mk-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.orch-inspect__line { display: flex; gap: 8px; margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; }
+.orch-inspect__k { color: var(--mk-faint); min-width: 32px; flex: none; }
+.orch-inspect__families { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.orch-inspect__families li { display: flex; align-items: center; gap: 8px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.orch-inspect__families b { margin-left: auto; color: var(--mk-ink); font-variant-numeric: tabular-nums; }
+.orch-inspect__dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+/* 口径说明：比正文再淡一档、带一条左侧细线，读作「附注」而不是又一段读数 */
+.orch-inspect__caliber {
+  margin: 4px 0 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--mk-line);
+  font-size: var(--mk-fs-micro);
+  line-height: 1.6;
+  color: var(--mk-faint);
+}
+
+.orch-inspect__actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.orch-inspect__link {
+  padding: 6px 0;
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-blue-text);
+  background: none; border: 0;
+  cursor: pointer;
+}
+.orch-inspect__link:hover { text-decoration: underline; }
+
+/* ---------- 动效 ---------- */
+@keyframes orch-flow-down { to { stroke-dashoffset: -16; } }
+@keyframes orch-flow-left { to { stroke-dashoffset: 16; } }
+@keyframes orch-flow-right { to { stroke-dashoffset: -16; } }
+@keyframes orch-pulse-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+/* ---------- 聚光灯：悬停只点亮直连对象，其余降到 30% ---------- */
+.orch-workbench.is-focus .orch-node:not(.is-hot),
+.orch-workbench.is-focus .orch-channel:not(.is-hot) { opacity: 0.3; }
+
+/* ---------- 窄档：右区收到下方，主干不再挤 ---------- */
+@media (max-width: 1240px) {
+  .orch-workbench { grid-template-columns: minmax(0, 1fr); }
+  .orch-arch__grid { grid-template-columns: minmax(0, 1fr); row-gap: 16px; }
+  .orch-inspect { max-height: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orch-channel__svg path,
+  .orch-sim-hint__svg line,
+  .orch-base-arrow svg line,
+  .orch-node__dot { animation: none; }
+}
+</style>

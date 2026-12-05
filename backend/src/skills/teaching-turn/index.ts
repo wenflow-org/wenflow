@@ -382,7 +382,7 @@ function buildAnalysisOnlyPayload(input: TeachingTurnInput) {
 export function evaluateAcceptanceCriteriaEvidence(input: TeachingTurnInput) {
   return evaluateByCriteria({
     messages: toWireMessages(input.messages),
-    acceptanceCriteria: input.scenario.currentTaskContext?.acceptanceCriteria,
+    acceptanceCriteria: input.scenario.currentTaskContext?.acceptanceCriteria ?? undefined,
     mode: 'criteria'
   });
 }
@@ -391,8 +391,8 @@ export function evaluateCompletionByTaskProfile(input: TeachingTurnInput) {
   return evaluateByProfile({
     messages: toWireMessages(input.messages),
     taskType: input.scenario.taskType,
-    knowledgeType: input.scenario.taskProfile?.knowledgeType,
-    cognitiveLevel: input.scenario.taskProfile?.cognitiveLevel,
+    knowledgeType: input.scenario.taskProfile?.knowledgeType ?? undefined,
+    cognitiveLevel: input.scenario.taskProfile?.cognitiveLevel ?? undefined,
     knowledgePoints: input.knowledge.points,
     taskProfile: input.scenario.taskProfile ? {
       knowledgeType: input.scenario.taskProfile.knowledgeType || undefined,

@@ -11,6 +11,7 @@ import { simulatedNowOr, isSimulatedClockActive } from '../services/virtual-lab/
 import type { SimulationMilestone, StageResults, VirtualSessionWithProfile } from '../virtual-lab/vlab-types';
 import type {
   AutoLoopOptions,
+  LearnerLatentState,
   RunFullOptions,
   SimulationLogEntry,
   SimulationOrchestratorInput,
@@ -324,7 +325,8 @@ export async function executeSingleStep(ctx: SimulationOrchestrator, input: Simu
         conversationHistory,
         lastAssistantMessage,
         currentPhase: mapGoalStageToLearnerPhase(goalState?.stage || existingGoalState.stage as string | undefined),
-        previousLearnerState: stageResults.goal?.learnerState,
+        // goal 段在 StageResults 里是 Record<string, unknown>：这里的 learnerState 实际就是上一轮的潜在状态
+        previousLearnerState: stageResults.goal?.learnerState as LearnerLatentState | undefined,
         goalState,
         userId: input.userId,
         frictionBudget: getSessionFrictionBudget(session)
@@ -449,7 +451,8 @@ export async function executeSingleStep(ctx: SimulationOrchestrator, input: Simu
     await ctx.assertCurrentSessionLeaseOwned(input.sessionId);
     const goalResult = await ctx.retryLearnUpstream(input.sessionId, 'goal-conversation-turn', () =>
       goalConversationService.continueConversation(
-        session.goalConversationId,
+        // 列可空；走到目标阶段时会话必然已挂上对话，取不到时按空串让下层按「会话不存在」失败
+        session.goalConversationId ?? '',
         virtualReplyResult.output.reply,
         input.userId,
         {

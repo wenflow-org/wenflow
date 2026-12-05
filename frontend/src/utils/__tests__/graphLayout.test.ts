@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 知识图谱 LR 分层布局（utils/graphLayout）单测。
  *

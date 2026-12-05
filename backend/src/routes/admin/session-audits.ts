@@ -15,6 +15,7 @@ import { Router, Request, Response } from 'express';
 import { logger } from '../../utils/logger';
 import blackboxVirtualLearnerRunner from '../../virtual-lab/blackbox-runner';
 import { sendVirtualSessionError } from './virtual-session-http';
+import { requireUser } from '../../middleware/require-user';
 
 const router = Router();
 
@@ -26,8 +27,8 @@ router.post('/sessions/:sessionId/evaluations', async (req: Request, res: Respon
     const result = await blackboxVirtualLearnerRunner.runLeasedExclusive(
       req.params.sessionId,
       async () => ({
-        platform: await blackboxVirtualLearnerRunner.referee(req.params.sessionId, req.user.userId),
-        actor: await blackboxVirtualLearnerRunner.actorAudit(req.params.sessionId, req.user.userId)
+        platform: await blackboxVirtualLearnerRunner.referee(req.params.sessionId, requireUser(req).userId),
+        actor: await blackboxVirtualLearnerRunner.actorAudit(req.params.sessionId, requireUser(req).userId)
       })
     );
     res.json({ success: true, data: result });

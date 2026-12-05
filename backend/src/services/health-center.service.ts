@@ -904,7 +904,7 @@ async function writeHealthFixAudit(
       reason: 'health-center one-click fix（baseline 收敛）',
     },
   });
-  return (created && (created as { id?: string }).id) || fallbackAuditId;
+  return (created as { id?: string } | null | undefined)?.id || fallbackAuditId;
 }
 
 const PROMPTS_DIR = path.resolve(CORE_FILES_DIR, '..');

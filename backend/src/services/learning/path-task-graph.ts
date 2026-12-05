@@ -33,7 +33,7 @@ export function clampStageMinutesToBudget<T extends { estimatedMinutes?: number 
   const total = tasks.reduce((sum, task) => sum + minutesOf(task), 0);
   if (total <= budget) return tasks;
   const minMinutes = Math.max(5, Number(bounds?.minMinutes) || 5);
-  const maxMinutes = Number(bounds?.maxMinutes) > 0 ? Number(bounds.maxMinutes) : Number.POSITIVE_INFINITY;
+  const maxMinutes = Number(bounds?.maxMinutes) > 0 ? Number(bounds?.maxMinutes) : Number.POSITIVE_INFINITY;
   const scale = budget / total;
   const scaled = tasks.map((task) => {
     const raw = minutesOf(task);

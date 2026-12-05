@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 瞬时故障静默重试的回归（走查 N3）：
  * - 5xx / 网络层错误 → 重试一次；

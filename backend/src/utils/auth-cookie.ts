@@ -49,7 +49,11 @@ export function clearAuthCookie(res: Response, type: SessionTokenType): void {
 export function resolveAuthToken(req: Request, type: SessionTokenType): string | undefined {
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
-    return authHeader.substring(7);
+    const headerToken = authHeader.substring(7);
+    // 裸 `Bearer `（空 token）不能返回空串：调用方现在都按 `if (!token)` 拦，但那是**每个**
+    // 调用方各自的心智约定，不是本函数的契约——写成 `token !== undefined` 的地方会把空串当凭据。
+    // 空串按「没提供」处理，继续回退 Cookie（2026-12-05 性质测试抓到）。
+    if (headerToken) return headerToken;
   }
   const cookieToken = req.cookies?.[getAuthCookieName(type)];
   return typeof cookieToken === 'string' && cookieToken ? cookieToken : undefined;

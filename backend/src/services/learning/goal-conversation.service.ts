@@ -759,7 +759,7 @@ async continueConversation(
    * CAS 语义：终局标记与 status 在同一次 lifecycle 写入中清除；并发写落败时重读最新行，
    * 由调用方继续按最新状态处理（不重复 claim/生成）。
    */
-  private reopenCompletedWithoutPath(...args: Parameters<OmitThisParameter<typeof reopenCompletedWithoutPathImpl>>) { return reopenCompletedWithoutPathImpl.apply(this, args); }
+  private reopenCompletedWithoutPath(...args: Parameters<OmitThisParameter<typeof reopenCompletedWithoutPathImpl>>): ReturnType<typeof reopenCompletedWithoutPathImpl> { return reopenCompletedWithoutPathImpl.apply(this, args); }
   private advanceConfirmedProposal(...args: Parameters<OmitThisParameter<typeof advanceConfirmedProposalImpl>>) { return advanceConfirmedProposalImpl.apply(this, args); }
   private createGeneratingPlaceholderPath(...args: Parameters<OmitThisParameter<typeof createGeneratingPlaceholderPathImpl>>) { return createGeneratingPlaceholderPathImpl.apply(this, args); }
   private callAI(...args: Parameters<OmitThisParameter<typeof callAIImpl>>) { return callAIImpl.apply(this, args); }
@@ -790,7 +790,7 @@ export async function generateLearningPathFromConversation(conversationId: strin
   }
 
   const service = new GoalConversationService();
-  const data = JSON.parse(conversation.collectedData);
+  const data = JSON.parse(conversation.collectedData || '{}');
   const collected = data.collected || {};
   const understanding = data.understanding || collected;
 

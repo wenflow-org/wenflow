@@ -238,9 +238,10 @@ export class SkillRegistry {
         name: record.name,
         version: record.version,
         category: record.category as SkillCategory,
-        description: record.description,
-        inputSchema: JSON.parse(record.inputSchema),
-        outputSchema: JSON.parse(record.outputSchema),
+        description: record.description ?? '',
+        // inputSchema/outputSchema 列可空：列为 NULL 时 JSON.parse(null) 本来就得到 null，`?? 'null'` 只是把类型对上
+        inputSchema: JSON.parse(record.inputSchema ?? 'null'),
+        outputSchema: JSON.parse(record.outputSchema ?? 'null'),
         capabilities: [],
         endpoint: record.endpoint || undefined,
         stats: {

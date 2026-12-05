@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * goal-conversation 流式渐进渲染回归测试：
  * - 后端 SSE 的 delta 事件（{ text }）正确触发 onDelta 回调（P0-1 核心）

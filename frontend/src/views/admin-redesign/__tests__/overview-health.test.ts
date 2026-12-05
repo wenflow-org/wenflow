@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * overviewHealth 兜底口径回归：
  * live 总览未就绪时必须如实显示空态（muted / score null），

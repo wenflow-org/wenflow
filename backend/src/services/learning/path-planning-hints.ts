@@ -486,6 +486,7 @@ export function derivePlanningHints(
     promisedCadenceHours !== null
     && structuredHoursTotal !== null
     && structuredHoursTotal <= promisedCadenceHours * 1.25
+    && estimatedHoursTotalRaw !== null
     && estimatedHoursTotalRaw > promisedCadenceHours * 1.25
       ? promisedCadenceHours
       : estimatedHoursTotalRaw;

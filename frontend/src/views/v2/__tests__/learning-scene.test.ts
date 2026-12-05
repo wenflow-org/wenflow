@@ -1,3 +1,4 @@
+// @vitest-environment node
 /* eslint-disable @typescript-eslint/no-explicit-any -- 测试夹具按场景形态裁剪，字段由被测函数的动态读取兜底 */
 /**
  * 开场景卡片视图域（2026-11-20 恢复卡走查）：

@@ -271,7 +271,7 @@ async function enrichLearningPathWithAndersonInner(
   const startTime = Date.now();
   const triggerSource = data.sourceConversationId ? 'goal-conversation' : 'api';
   const progressive = options.progressive === true;
-  let stopHeartbeat = () => undefined;
+  let stopHeartbeat: () => void = () => undefined;
   let inFlightStageItemIds: Set<string> | null = null;
 
   try {
@@ -393,7 +393,7 @@ async function enrichLearningPathWithAndersonInner(
         scopeSizeRaw,
         allMilestones.length,
       );
-      if (afterHints !== beforeHints) {
+      if (afterHints && afterHints !== beforeHints) {
         (normalizedInput as any).planningHints = afterHints;
         logger.info('[stage-enrichment] 颗粒度硬上界再钳生效', {
           pathId: learningPath.id,

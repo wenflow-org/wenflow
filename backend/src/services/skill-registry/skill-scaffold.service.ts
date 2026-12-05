@@ -654,7 +654,9 @@ export async function scaffoldSkill(input: ScaffoldRequest, deps?: ScaffoldDeps)
 
   // ---- 输入校验 ----
   const skillId = asNonEmptyString(input.skillId, 'skillId');
-  if (!KEBAB_CASE.test(skillId)) {
+  // asNonEmptyString 对缺省返回 undefined，而 KEBAB_CASE.test(undefined) 会拿字符串 "undefined" 去匹配并命中——
+  // 必须先判非空，否则缺失的 skillId 会漏过校验、拖到后面拼路径时才崩
+  if (!skillId || !KEBAB_CASE.test(skillId)) {
     throw new ScaffoldInputError(`skillId "${skillId}" 非法（须为 kebab-case，如 goal-conversation）`);
   }
   const kind = input.kind;
@@ -681,7 +683,8 @@ export async function scaffoldSkill(input: ScaffoldRequest, deps?: ScaffoldDeps)
     if (!Array.isArray(input.aliases)) throw new ScaffoldInputError('aliases 必须为字符串数组');
     aliases = input.aliases.map((alias, i) => {
       const value = asNonEmptyString(alias, `aliases[${i}]`);
-      if (!KEBAB_CASE.test(value)) {
+      // 同上：先判非空，缺省的别名不能靠 "undefined" 字符串蒙混过 kebab 校验
+      if (!value || !KEBAB_CASE.test(value)) {
         throw new ScaffoldInputError(`aliases[${i}] "${value}" 非法（须为 kebab-case）`);
       }
       return value;

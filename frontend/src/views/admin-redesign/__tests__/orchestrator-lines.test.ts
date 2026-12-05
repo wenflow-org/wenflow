@@ -79,8 +79,10 @@ describe('字段流转总览拓扑', () => {
     expect(OrchestratorSource).not.toContain('orch-tab-governance')
     expect(OrchestratorSource).not.toContain('DriftAuditPanel')
     expect(OrchestratorSource).not.toContain('最近变更')
-    // 正常态：一句极淡口径；异常态：琥珀胶囊 → 健康中心对应检查项
-    expect(OrchestratorSource).toContain('orch-head-meta')
+    // 2026-12-05 页头统一：份数/条数读数从动作区挪到页头副文（事实归 sub，
+    // 动作区只放能点的东西）；异常态仍是琥珀胶囊 → 健康中心对应检查项
+    expect(OrchestratorSource).toContain(':sub="defsNote"')
+    expect(OrchestratorSource).not.toContain('orch-head-meta')
     expect(OrchestratorSource).toContain('orch-drift-pill')
     expect(OrchestratorSource).toContain('loadDrift')
     expect(OrchestratorSource).toContain("path: '/admin/health-center'")

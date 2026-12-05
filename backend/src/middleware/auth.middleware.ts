@@ -162,6 +162,13 @@ const authenticate = async (
       let accessGrantScope: string | undefined;
       let accessGrantDefinition: string | null = null;
       if (projection.grantSource === 'access-grant') {
+        if (!projection.grantId) {
+          return res.status(401).json({
+            success: false,
+            error: { message: '投影授权已失效' }
+          });
+        }
+
         const grant = await prisma.projection_access_grants.findUnique({
           where: { id: projection.grantId }
         });

@@ -535,7 +535,7 @@ export class BlackboxVirtualLearnerRunner {
       observation: state.blackbox?.publicTrace?.slice(-1)[0]?.observation || null,
       control: state.blackbox?.control || {},
       publicTrace: state.blackbox?.publicTrace || [],
-      refereeTrace: this.compactTrace(state.blackbox?.refereeTrace, 120).map((entry: BlackboxRefereeTraceEntry) => ({
+      refereeTrace: this.compactTrace(state.blackbox?.refereeTrace || [], 120).map((entry: BlackboxRefereeTraceEntry) => ({
         timestamp: String(entry?.timestamp || ''),
         traceId: typeof entry?.traceId === 'string' ? entry.traceId : null,
         diagnostic: this.sanitizeDiagnostic(entry?.diagnostic)

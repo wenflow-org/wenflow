@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 行菜单弹层定位回归（2026-10-08）：`.mk-menu__pop` 的 CSS 保留 `right: 0`，
  * 与内联 `left` 在 fixed + width:auto 下同时生效，会把菜单拉成两锚点之间的横条

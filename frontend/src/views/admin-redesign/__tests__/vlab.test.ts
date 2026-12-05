@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * vlab.ts 纯逻辑测试：会话推进阶段映射 / 卡顿判定 / 运行历史窗口常量
  * （质量徽章提取 extractQuality 已随裁判独立面移除，2026-09-27）

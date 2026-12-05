@@ -62,7 +62,7 @@ import type {
 } from '../learning.types';
 import { createDomainEvent } from '../../../events/contracts';
 import { enqueueDomainEvent } from '../../../events/outbox.repository';
-import { enqueuePathQualityReviewEvent, hashPathReviewSnapshot, PATH_REVIEW_REVIEWER_KIND } from '../../../events/path-quality-review-event';
+import { enqueuePathQualityReviewEvent, hashPathReviewSnapshot, PATH_REVIEW_REVIEWER_KIND, type PathQualityReviewOutboxTx } from '../../../events/path-quality-review-event';
 import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefreshService';
 import { resolvePathTopologyPolicy } from '../path-topology-policy';
 import { learnerProjectionService } from '../../learner/LearnerProjectionService';
@@ -589,7 +589,8 @@ async function persistGeneratedPath(data: GeneratePathData, analysis: any, miles
     // 普通路径（真实/虚拟）只观察、不等待、不自动重规划；显式虚拟实验分组才会在
     // 后台执行「评审→一次返工→再评审」，且结果只写实验记录、不影响本条 durable path。
     if (runId && reviewSnapshot && reviewConfig) {
-      await enqueuePathQualityReviewEvent(tx, {
+      // events 层声明的最小事务形状与主库 TransactionClient 运行时兼容、静态类型不互赋，这里按该形状收窄
+      const enqueueReviewEvent = (tx: PathQualityReviewOutboxTx) => enqueuePathQualityReviewEvent(tx, {
         pathId: path.id,
         userId: data.userId,
         reviewedGenerationRunId: runId,
@@ -599,6 +600,7 @@ async function persistGeneratedPath(data: GeneratePathData, analysis: any, miles
         snapshot: reviewSnapshot as unknown as Record<string, unknown>,
         ...(reviewExperimentRequested ? { experiment: { compareReplan: true } } : {}),
       });
+      await enqueueReviewEvent(tx as unknown as PathQualityReviewOutboxTx);
     }
 
     await enqueueDomainEvent(tx, createDomainEvent({

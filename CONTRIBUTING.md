@@ -82,6 +82,30 @@ npm run security:scan            # 当前工作区 + Git 历史的密钥扫描
 
 **提交的底线是 `npm run check` 全绿。** 如果某一步在本地无法复现，请在 PR 描述中说明，不要静默绕过。
 
+### 本地全量 jest 偶发单点失败（Windows，非缺陷）
+
+本地裸跑全量后端测试（默认 `maxWorkers = CPU 核数`，16 核机器即 16 个 worker 并行）时，
+`src/services/admin/__tests__/model-providers.service.test.ts` 偶发一条失败，报
+`RegistryEditError: 注册表文件所在目录当前不可写`（内核是 `renameSync` 撞 `EPERM`）。
+
+**这是 Windows 在极端 IO 争用下的文件系统瞬态，不是代码缺陷，可以直接重跑。** 已核实的依据（2026-12-05）：
+
+- 该套件单独跑、或 6 个副本并发跑，均 31/31 通过；
+- 8 进程 × 4000 次「写临时文件 + rename 覆盖」压测，零错误；
+- `--maxWorkers=8` 跑全量 904 套件，零失败；16 worker 才偶发；
+- **CI 不会遇到**：`.github/workflows/quality-check.yml` 的分片内是 `--runInBand` 串行。
+
+重跑仍失败才是真问题。相关既有先例：`src/services/prompt-lab/core-file-loader.ts` 对
+Windows rename EPERM 有「回退直接写」的处理，`model-providers.service.ts` 没有——那是有意的，
+因为注册表编辑必须原子（半截文件会让管理台读不到配置）。
+
+### 隔离库临时目录
+
+后端 jest 通过 `backend/scripts/jest-isolate-db.js`（setupFiles）把每个 worker 的库地址重定向到
+`%TEMP%/wenflow-jest-<pid>`，并由 `backend/scripts/jest-sweep-db-tmp.js`（globalTeardown）在
+整个 run 结束后统一清扫。如果 `%TEMP%` 里仍有该前缀的目录，说明是**被 kill 掉的 run**留下的
+（teardown 没机会执行）；下次正常跑完会自动清掉，也可以手动删。
+
 ### 类型安全：`any` 存量冻结
 
 `@typescript-eslint/no-explicit-any` 在前后端均设为 `error`。为不阻塞存量代码，仍有违规的旧文件列在 `backend/.eslintrc.json` / `frontend/eslint.config.cjs` 的 `overrides` 白名单并临时关闭该规则：
@@ -224,7 +248,7 @@ Copyright (c) 2026 wenflow-org
 | 后端重启 | `node backend/restart.mjs --port=3011` | 类型快检 → 停旧进程 → 启动 → 等 `/readyz`；支持 `--status` / `--stop` |
 | 自诊 | `npm run doctor` | 只读环境诊断；追加 `-- --deep` 同步执行 Prompts 对账 |
 | 门禁 | `npm run check` | 等价于 CI 全部三个阶段 |
-| 测试 | `npm run test` / `test:coverage` | 后端 Jest 测试（CI 使用 `--runInBand`）与覆盖率 |
+| 测试 | `npm run test` / `test:coverage` | 后端 Jest 测试（CI 使用 `--runInBand`）与覆盖率；本地默认连进程专用的临时库（带迁移后的表结构、无数据），不碰 `.env` 指向的开发库；`JEST_FAST_TRANSFORM=0` 可退回带类型检查的完整 transform |
 | 安全审计 | `npm run security:scan` / `permissions:audit` / `secrets:audit` | 只读审计；对应的 `*:repair`、`*:migrate` 才执行写库 |
 | CI 排查 | `npm run ci:status` | 查询最近一次 CI 失败的 Job、步骤与错误输出 |
 

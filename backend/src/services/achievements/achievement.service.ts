@@ -192,7 +192,8 @@ class AchievementService {
       id: string;
       name: string;
       description: string;
-      icon: string;
+      /** 成就定义里的 icon 本身可缺省（achievement-system.ts），这里如实标成可选 */
+      icon?: string;
       xpReward: number;
       type: string;
       unlocked: boolean;
@@ -201,7 +202,8 @@ class AchievementService {
         total: number;
         percentage: number;
       };
-      earnedAt?: Date;
+      /** 未解锁时没有；已解锁行的 earnedAt 列本身也可空 */
+      earnedAt?: Date | null;
     }>
   > {
     try {

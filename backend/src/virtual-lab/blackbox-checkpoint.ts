@@ -85,7 +85,8 @@ export function buildCheckpointAction(checkpoint: VisibleCheckpoint, draft: Chec
     }
   }
   if (resolution === 'text') {
-    return { type: 'submit_answer', answer: draft!.answerText.trim(), checkpointId: checkpoint.id }
+    // resolveCheckpointDraft 只有在 answerText 是非空字符串时才返回 'text'，所以这里取值必然存在
+    return { type: 'submit_answer', answer: draft!.answerText!.trim(), checkpointId: checkpoint.id }
   }
   if (resolution === 'skip') {
     return { type: 'submit_answer', answer: '（跳过这个检查点）', checkpointId: checkpoint.id, skip: true }

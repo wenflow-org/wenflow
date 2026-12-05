@@ -391,7 +391,7 @@ export async function executePeerDiscussion(input: PeerDiscussionInput): Promise
       message,
       // P1-14 修复③：返回值与 payload / runtimeEnvelope 同一 effective strategy，聊天路径不再回显 counterexample。
       strategy: effectiveStrategy,
-      followUpQuestions: modelArtifact.followUpQuestions,
+      followUpQuestions: modelArtifact?.followUpQuestions,
       promptDebug: promptResult.debug || null,
       inputEcho: input,
       runtimeEnvelope: promptResult.runtimeEnvelope,

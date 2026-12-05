@@ -162,7 +162,8 @@ function oneLine(text: unknown, max = 90): string {
 // 实现见 skills/teaching-turn（splitConditionalRules）；这里只做统计，口径必须跟它一致，否则计数归零。
 const CONDITIONAL_RULE_LEAD = /^(?:〔when:|若输入提供|如果输入提供|若 classroomEventContext)/;
 
-function identityLine(core: CoreDoc): string {
+// 函数体对 core 是防御式读取（core?.identity），所以允许传 undefined
+function identityLine(core: CoreDoc | undefined): string {
   const raw = String(core?.identity || '').trim();
   if (!raw) return '';
   const first = raw.split('\n').map((x) => x.trim()).find(Boolean) || '';
@@ -266,7 +267,8 @@ export function buildPipelineMap(): PipelineMap {
     const core = readYaml(path.join(PROMPTS_DIR, 'core', f)) as CoreDoc;
     cores.set(core.skillId || f.replace(/\.ya?ml$/, ''), core);
   }
-  const manifests = new Map<string, ManifestDoc>();
+  // 存进这张表的每一条都带上了 __file（ManifestDoc 本身把它声明成可选）
+  const manifests = new Map<string, ManifestDoc & { __file: string }>();
   for (const f of listYaml(path.join(PROMPTS_DIR, 'manifests'))) {
     const man = readYaml(path.join(PROMPTS_DIR, 'manifests', f)) as ManifestDoc;
     manifests.set(man.skillId || f.replace(/\.ya?ml$/, ''), { ...man, __file: `prompts/manifests/${f}` });
@@ -404,11 +406,12 @@ export function buildPipelineMap(): PipelineMap {
     ...promptFor(id),
     usedInStages: usage.get(id) || [],
   }));
-  const orphanPrompts = [...manifests.keys()]
-    .filter((id) => !skillById.has(id))
-    .map((id) => ({
+  // 直接遍历 entries()：key 与 value 成对取出，不用再按 key 回查
+  const orphanPrompts = [...manifests.entries()]
+    .filter(([id]) => !skillById.has(id))
+    .map(([id, manifest]) => ({
       skillId: id,
-      manifestFile: manifests.get(id).__file,
+      manifestFile: manifest.__file,
       coreFile: cores.has(id) ? `prompts/core/${id}.yaml` : null,
     }));
 

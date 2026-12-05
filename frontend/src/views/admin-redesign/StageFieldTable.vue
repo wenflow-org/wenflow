@@ -66,12 +66,17 @@
               <span class="ft__id mono" :title="r.fieldId">{{ r.fieldId }}</span>
             </td>
             <td class="ft__producer">
-              <!-- 合并行后产出方可能有多个（skill 产出 + 阶段基座吸收）：
-                   逐个列出，每个都带人话名前缀，读者能分清「谁写的」和「谁转交的」。 -->
-              <span v-for="p in r.producers" :key="p.agentId" class="ft__producer-item">
-                <span class="ft__producer-name">{{ p.label }}</span>
-                <span class="ft__id mono" :title="p.agentId">{{ p.agentId }}</span>
-              </span>
+              <!-- 单行单一产出方（2026-12-05 收尾第 3 轮）：此前每个产出方占两行
+                   （人话名 + 机器 id），goal 阶段一个字段有 skill 产 + 阶段基座转交，
+                   于是「goal 阶段基座 / goal-agent / Skill · goal-conversation /
+                   skill:goal-conversation」四行把整行撑到 89px，一屏只放得下 6 行。
+                   现在只留真正写这个字段的那一个（skill 优先），标识合并进一行、
+                   完整链路退到 title。转交关系由「流向」列表达，不在这里复读。 -->
+              <span
+                class="ft__producer-name"
+                :class="{ 'is-mono': r.producers.length === 0 }"
+                :title="producerTitle(r)"
+              >{{ producerText(r) }}</span>
             </td>
             <td class="ft__role">
               <span v-if="r.role" class="mk-badge mk-badge--muted" :title="roleHintOf(r.role)">{{ roleLabel(r.role) }}</span>
@@ -83,7 +88,13 @@
             </td>
             <td class="ft__flow">
               <div class="ft__chips">
-                <span v-for="t in r.flows" :key="t.label + t.kind" class="ft__to" :class="`ft__to--${t.kind}`">{{ t.label }}</span>
+                <span
+                  v-for="t in r.flows"
+                  :key="t.label + t.kind"
+                  class="ft__to"
+                  :class="`ft__to--${t.kind}`"
+                  :title="flowTitle(t)"
+                >{{ t.label }}</span>
                 <span v-if="!r.flows.length" class="ft__to ft__to--none">留在本阶段</span>
               </div>
             </td>
@@ -265,12 +276,69 @@ function mergeByField(chips: FlowChip[]): MergedRow[] {
     for (const t of c.toTags) {
       // 「累积到学习者状态」与「标记」列的「累积进学习者状态」是同一件事，流向列不再复读
       if (t.label === '累积到学习者状态') continue
-      if (!row.flows.some((x) => x.label === t.label && x.kind === t.kind)) {
-        row.flows.push({ ...t })
+      // 阶段内 Skill 的原始标签就是 agentId 裸串（`teaching-turn`），在中文表格里读作机器码。
+      // 加「阶段内 →」前缀，读者一眼知道这是一步本地交接，不是对外导出。
+      const label = t.kind === 'skill'
+        ? `阶段内 → ${t.label}`
+        : t.kind === 'agent'
+          ? `→ ${t.label}`
+          : t.label
+      if (!row.flows.some((x) => x.label === label && x.kind === t.kind)) {
+        row.flows.push({ ...t, label })
+      }
+    }
+  }
+  /* 流向只留最终去向（2026-12-05 收尾第 3 轮）：
+     `汇入出口` 是阶段基座把字段收进出口闸口的**中间站**，真正的业务去向是下一阶段。
+     两者并排时读者要自己推断「先到出口、再到规划」，而出口这一步对「这字段去哪」没有增量。
+     所以有跨阶段目标时丢掉 bridge，只留 `交给 X 阶段`。
+     只剩 bridge 的行（字段交给本阶段基座、没有跨阶段目标）不会离开本阶段——
+     对它来说「出口」是实话里的反话（没出口），改说 `本阶段基座`：谁收下了它。 */
+  for (const row of map.values()) {
+    if (row.flows.some((f) => f.kind === 'stage')) {
+      row.flows = row.flows.filter((f) => f.kind !== 'bridge')
+    } else {
+      for (const f of row.flows) {
+        if (f.kind === 'bridge') f.label = '本阶段基座'
       }
     }
   }
   return [...map.values()]
+}
+
+/* ============ 产出方展示（单行） ============
+   一个字段可能同时有「Skill 真正写入」和「阶段基座转交」两条 routing。
+   表格回答的是「谁写的」，转交关系由「流向」列承担，所以这里只取写入方：
+   skill:* 优先（那才是产出这个字段的实现），没有 skill 时退回阶段基座。
+   完整链路（含被折叠的转交方）留在 title，排障时仍可读。 */
+function primaryProducer(r: MergedRow): { agentId: string; label: string } | null {
+  return r.producers.find((p) => p.agentId.startsWith('skill:')) || r.producers[0] || null
+}
+
+function producerText(r: MergedRow): string {
+  const p = primaryProducer(r)
+  if (!p) return '—'
+  // skill 的人话名与 id 同源（`skill:goal-conversation` → `goal-conversation`），
+  // 一行里同时写「Skill · x」和「skill:x」纯属复读，只留人话名。
+  return p.label
+}
+
+function producerTitle(r: MergedRow): string {
+  const p = primaryProducer(r)
+  if (!p) return '本字段没有声明产出方'
+  const others = r.producers.filter((x) => x.agentId !== p.agentId)
+  const lines = [`产出：${p.agentId}`]
+  if (others.length) lines.push(`同一字段另有 ${others.length} 条转交声明：${others.map((x) => x.agentId).join('、')}`)
+  return lines.join('\n')
+}
+
+/** 去向标签悬停释义：说明这一步在业务上意味着什么，以及它交接给谁。 */
+function flowTitle(t: FlowChip['toTags'][number]): string {
+  if (t.kind === 'stage') return `交给下一阶段：${t.target}`
+  // 只剩 bridge 的行上文已把它改写成「本阶段基座」：字段被本阶段基座收下，不出本阶段
+  if (t.kind === 'bridge') return '本阶段基座收下该字段，不出本阶段'
+  if (t.kind === 'skill') return `阶段内交给 ${t.target}`
+  return t.target
 }
 
 const groups = computed(() => {
@@ -327,12 +395,13 @@ function marksOf(r: MergedRow): string[] {
 /* 单列显式 minmax(0,1fr)（2026-12-05 1280 走查）：grid 的隐式 track 是 auto，
    下限是 max-content——子项的 min-width:0 也压不住它，表格的最小宽度会顶穿容器。 */
 .ft { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
-/* 超宽屏上限（2026-12-05 4K 走查）：3495px 宽时每列被等比放大，短值列留白比正文还多。 */
+/* 宽度完全交给页面容器（2026-12-05 收尾第 3 轮）：这里原先自己挂着 max-width: 2000px
+   + margin: 0 auto，与「本阶段三层机制」各挂一份，超宽屏下两块的收窄点不同，页面出现
+   两条右缘基准线。全页宽度上限现在只由 Orchestrator 的 --orch-max 一处定义
+   （页头 / 页签 / 机制卡 / 工具栏 / 表格 / 连线图共用），组件内不再自钉宽度。 */
 .ft__scroll {
   overflow-x: auto;
   min-width: 0;
-  max-width: 2000px;
-  margin: 0 auto;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-md);
   background: var(--mk-surface);
@@ -347,19 +416,18 @@ function marksOf(r: MergedRow): string[] {
   font-size: var(--mk-fs-micro);
 }
 
-/* 列宽（2026-12-05 收尾第二轮）：这张表用 table-layout: fixed，colgroup 的宽度必须
+/* 列宽（2026-12-05 收尾第 3 轮）：这张表用 table-layout: fixed，colgroup 的宽度必须
    恰好铺满 100%。此前序号列写 40px 固定、其余六列合计正好 100%，总宽就超了 40px，
-   浏览器把最后一列压成 0 宽叠在倒数第二列上——实测「标记」与「流向」同起点，
-   看起来正像「标记列整列空置、内容错挤进流向格」。
+   浏览器把最后一列压成 0 宽叠在倒数第二列上——实测「标记」与「流向」同起点。
 
-   现在所有列都用百分比，合计严格 = 100：3 + 30 + 18 + 11 + 11 + 13 + 14 = 100。
-   序号列 3%（1080px 表宽下约 32px）足够放三位数行号。 */
+   产出方压成单行后不再需要 18%：让出 3% 给「字段」主列（主名 + 机器标识原本最容易折行）。
+   现在合计严格 = 100：3 + 31 + 15 + 11 + 11 + 15 + 14 = 100。 */
 .ft__c-idx { width: 3%; }
-.ft__c-field { width: 30%; }
-.ft__c-producer { width: 18%; }
+.ft__c-field { width: 31%; }
+.ft__c-producer { width: 15%; }
 .ft__c-role { width: 11%; }
 .ft__c-type { width: 11%; }
-.ft__c-flow { width: 13%; }
+.ft__c-flow { width: 15%; }
 .ft__c-marks { width: 14%; }
 
 .ft__table thead th {
@@ -400,8 +468,11 @@ function marksOf(r: MergedRow): string[] {
 .ft__group-flag { margin-left: 6px; font-weight: 500; }
 
 .ft__row td {
-  padding: 6px 10px;
-  vertical-align: top;
+  padding: 7px 10px;
+  /* 垂直居中（2026-12-05 收尾第 3 轮）：原先 top 对齐，配上四行产出方，
+     右半边单行单元格（必填性 / 类型 / 标记）在底部留一大片空白，整行读起来是「左重右空」。
+     行内最多两行字时，居中比顶端对齐更稳。 */
+  vertical-align: middle;
   border-bottom: 1px solid color-mix(in srgb, var(--mk-line) 60%, transparent);
   /* table-layout: fixed 下单元格必须能换行，否则长 id 会顶破列宽 */
   overflow-wrap: anywhere;
@@ -427,9 +498,17 @@ function marksOf(r: MergedRow): string[] {
   cursor: pointer;
 }
 .ft__name--link:hover { color: var(--mk-blue-text); text-decoration: underline; }
-.ft__producer-item { display: block; }
-.ft__producer-item + .ft__producer-item { margin-top: 3px; }
-.ft__producer-name { display: block; color: var(--mk-ink); line-height: 1.4; }
+/* 产出方单行（2026-12-05 收尾第 3 轮）：只显示真正写这个字段的那一个来源。
+   完整链路（含被折叠的转交方）在 title 里，悬停可读，不占行高。 */
+.ft__producer-name {
+  display: block;
+  color: var(--mk-ink);
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ft__producer-name.is-mono { color: var(--mk-faint); }
 /* 机器标识退为次行小字：读者先读人话名，需要排障时按 id 搜 */
 .ft__id {
   display: block;
@@ -454,16 +533,21 @@ function marksOf(r: MergedRow): string[] {
    列宽百分比一度被误当成元凶，其实它是受害的第二个症状。 */
 .ft__chips { display: flex; flex-wrap: wrap; gap: 4px; }
 /* 流向标签降噪（2026-12-05 收尾）：原先是彩色描边胶囊，一屏几十个彩框抢注意力。
-   改成 Quiet UI 的软底——中性与蓝色同族，只有「交给下一阶段」用一点蓝提示它是跨阶段动作。 */
+   改成 Quiet UI 的软底——中性与蓝色同族，只有「交给下一阶段」用一点蓝提示它是跨阶段动作。
+   2026-12-05 第三轮补一条硬约束：`阶段内 → teaching-peer-reinforcement` 实测 253px，
+   比流向列（247px）宽 16px 直接压进标记列。标签是 flex 项，nowrap 的单行文本溢出时
+   不会撑开父级也不会被裁——纯靠 nowrap 维持形状，长值必然越界。
+   现在允许折行 + max-width:100%，长标签在自己的格子内折成两行（行高仍 ≤2 行）。 */
 .ft__to {
   display: inline-block;
+  max-width: 100%;
   padding: 1px 6px;
   border-radius: var(--mk-radius-sm);
   border: 1px solid var(--mk-line);
   background: color-mix(in srgb, var(--mk-line) 22%, transparent);
   color: var(--mk-muted);
   line-height: 1.5;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .ft__to--stage {
   border-color: color-mix(in srgb, var(--mk-blue) 26%, var(--mk-line));

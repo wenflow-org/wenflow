@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 审计脚本路由矩阵（2026-12-01 全项目审计 P2）：
  *

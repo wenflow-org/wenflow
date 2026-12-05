@@ -42,12 +42,13 @@ export const acpContextMiddleware = (defaultSourceEntry: SourceEntry) => {
     req.once?.('aborted', abort);
     res.once?.('close', abort);
 
+    const traceId = req.headers['x-trace-id'] as string || generateTraceId();
     const context: RequestContext = {
       userId: (req as any).user?.userId,
       agentId: (req as any).agentId,
       action: (req as any).action,
       sourceEntry,
-      traceId: req.headers['x-trace-id'] as string || generateTraceId(),
+      traceId,
       callerAgent: req.headers['x-caller-agent'] as string,
       userRole: req.user?.isAdmin && req.user.sessionType === 'admin' ? 'admin' : 'user',
       abortSignal: abortController.signal,
@@ -69,7 +70,7 @@ export const acpContextMiddleware = (defaultSourceEntry: SourceEntry) => {
     }
     
     requestContextStorage.run(context, () => {
-      res.setHeader('X-Trace-Id', context.traceId);
+      res.setHeader('X-Trace-Id', traceId);
       next();
     });
   };

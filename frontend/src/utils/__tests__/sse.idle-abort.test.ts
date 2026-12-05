@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * SSE 空闲超时接线回归（#111/#113，2026-10-20）：
  *

@@ -336,7 +336,7 @@ export async function createSessionForProfile(
     ? await blackboxVirtualLearnerRunner.createExperimentState({
         operatorId: options.blackboxOperatorId,
         actorProfile,
-        story: storyContext,
+        story: storyContext ?? null,
         frictionBudget,
         experimentId: options.experimentId || null,
         parentRunId: options.parentRunId || null,

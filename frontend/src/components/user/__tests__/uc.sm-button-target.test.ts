@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * uc.css 小按钮触控热区护栏（2026-10-08 用户侧走查，发现 #49）
  *

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 快速自测作答的消息格式（probeAnswer.ts）：
  * 发送方（useGoalLive.answerProbe）与渲染方（V2GoalConversation 的紧凑记录卡）共用同一套

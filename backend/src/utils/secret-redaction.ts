@@ -98,8 +98,9 @@ export function preserveConfiguredSecret<T extends Record<string, any>>(
 ): T {
   const result: Record<string, any> = { ...incoming }
   for (const field of fields) {
-    if (isBlankSecretValue(result[field]) && hasConfiguredSecret(existing?.[field])) {
-      result[field] = existing[field]
+    const configured = existing?.[field]
+    if (isBlankSecretValue(result[field]) && hasConfiguredSecret(configured)) {
+      result[field] = configured
     }
   }
   return result as T

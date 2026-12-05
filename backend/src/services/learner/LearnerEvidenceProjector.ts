@@ -11,6 +11,8 @@ function projectionKey(event: DurableDomainEvent): string {
 export class LearnerEvidenceProjector {
   async handle(event: DurableDomainEvent): Promise<void> {
     if (!event.userId) return;
+    // 收窄后的 userId 落到局部常量：event.userId 的类型收窄进不了下方的事务回调
+    const userId = event.userId;
 
     await withTransaction(async (tx) => {
       const consumed = await tx.domain_event_inbox.findUnique({
@@ -24,7 +26,7 @@ export class LearnerEvidenceProjector {
           id: `lev_${event.id}`,
           eventId: event.id,
           evidenceKey: event.type,
-          userId: event.userId,
+          userId: userId,
           pathId: data.pathId || null,
           milestoneId: data.milestoneId || null,
           taskId: data.taskId || null,
@@ -45,9 +47,9 @@ export class LearnerEvidenceProjector {
       await tx.learner_projections.upsert({
         where: { projectionKey: key },
         create: {
-          id: `lpr_${event.userId}_events`,
+          id: `lpr_${userId}_events`,
           projectionKey: key,
-          userId: event.userId,
+          userId: userId,
           scope: 'events',
           pathId: data.pathId || null,
           version: 1,

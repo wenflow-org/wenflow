@@ -283,11 +283,12 @@ export class AgentRegistry {
         type: record.type as AgentType,
         category: record.category as AgentCategory,
         description: '',
-        capabilities: JSON.parse(record.capabilities),
-        subscribes: JSON.parse(record.subscribes),
-        publishes: JSON.parse(record.publishes),
-        inputSchema: JSON.parse(record.inputSchema),
-        outputSchema: JSON.parse(record.outputSchema),
+        // 这些列可空：列为 NULL 时 JSON.parse(null) 本来就得到 null，`?? 'null'` 只是把类型对上，运行结果不变
+        capabilities: JSON.parse(record.capabilities ?? 'null'),
+        subscribes: JSON.parse(record.subscribes ?? 'null'),
+        publishes: JSON.parse(record.publishes ?? 'null'),
+        inputSchema: JSON.parse(record.inputSchema ?? 'null'),
+        outputSchema: JSON.parse(record.outputSchema ?? 'null'),
         endpoint: record.endpoint || undefined,
         stats: {
           callCount: record.callCount,

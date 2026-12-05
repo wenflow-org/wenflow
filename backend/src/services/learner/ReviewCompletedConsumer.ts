@@ -170,6 +170,10 @@ export class ReviewCompletedConsumer {
   }
 
   async applyReview(event: DurableDomainEvent): Promise<ReviewApplySummary> {
+    // handle() 已挡掉没有 userId 的事件；这里再收窄一次是因为 applyReview 也会被直接调用，
+    // 且 event.userId 的类型收窄进不了下方的事务回调。
+    const userId = event.userId;
+    if (!userId) return EMPTY_APPLY_SUMMARY;
     const data = (event.data || {}) as ReviewCompletedPayload;
     const items = Array.isArray(data.reviewItems) ? data.reviewItems : [];
     if (items.length === 0) return { ...EMPTY_APPLY_SUMMARY, totalItems: 0 };
@@ -179,9 +183,9 @@ export class ReviewCompletedConsumer {
     // 一律退回文本名（map 里没有该键 → conceptId 不写 = 「未挂靠」），绝不影响复习落库。
     const anchorPath = await this.readSessionPathIdForAnchor(data.sessionId);
     const conceptAnchors = anchorPath.known
-      ? await this.resolveConceptAnchors(event.userId, items, anchorPath.pathId)
+      ? await this.resolveConceptAnchors(userId, items, anchorPath.pathId)
       : new Map<string, string | null>();
-    const actorType = await resolveActorTypeForUser(event.userId);
+    const actorType = await resolveActorTypeForUser(userId);
     const reviewProvenance = inferReviewProvenance(event, data);
 
     /* 2026-11-22 E2E 实证修复：这里原来是 `await`（无 return）——withTransaction 的回调
@@ -235,7 +239,7 @@ export class ReviewCompletedConsumer {
         if (data.sessionId) {
           const priorRows = await tx.learner_evidence.findMany({
             where: {
-              userId: event.userId,
+              userId: userId,
               sessionId: data.sessionId,
               evidenceKey,
               evidenceType: 'review:completed',
@@ -254,12 +258,12 @@ export class ReviewCompletedConsumer {
 
         // 现有记忆状态：既是 FSRS 前值，也是 elapsedDays 的来源（必须在写证据前读到）
         const existing = await tx.memory_traces.findUnique({
-          where: { userId_conceptKey: { userId: event.userId, conceptKey } }
+          where: { userId_conceptKey: { userId: userId, conceptKey } }
         });
         // 距**上一次接触**的间隔（天）：这是"保持率 × 间隔"曲线的横轴。
         // 此前证据里只有结果、没有间隔 → 无法回答"隔多久还记不记得"，也就无法本地校准调度参数。
-        // 无前次记录（首次）为 null，不参与曲线。
-        const elapsedDays = existing
+        // 无前次记录（首次）为 null，不参与曲线；前次记录缺 lastSeenAt（列可空）同理。
+        const elapsedDays = existing && existing.lastSeenAt
           ? Math.round(((event.occurredAt.getTime() - existing.lastSeenAt.getTime()) / DAY_MS) * 100) / 100
           : null;
         // 负间隔守卫（2026-09-29）：事件 occurredAt 早于 lastSeenAt = 乱序事件
@@ -277,7 +281,7 @@ export class ReviewCompletedConsumer {
         let activeMisconceptions: Awaited<ReturnType<typeof getActiveForConcepts>> = [];
         let misconceptionLookupDegraded = false;
         try {
-          activeMisconceptions = await getActiveForConcepts(event.userId, [conceptKey], 1, { rethrowOnError: true });
+          activeMisconceptions = await getActiveForConcepts(userId, [conceptKey], 1, { rethrowOnError: true });
         } catch (error) {
           misconceptionLookupDegraded = true;
           degradedItems += 1;
@@ -303,7 +307,7 @@ export class ReviewCompletedConsumer {
             id: `lev_${event.id}_${conceptKey.slice(0, 24)}_${conceptHash}`,
             eventId: event.id,
             evidenceKey,
-            userId: event.userId,
+            userId: userId,
             sessionId: data.sessionId || null,
             evidenceType: 'review:completed',
             actorType,
@@ -364,11 +368,11 @@ export class ReviewCompletedConsumer {
           : item.status === 'mastered' ? 'stable' : 'developing';
         await tx.memory_traces.upsert({
           where: {
-            userId_conceptKey: { userId: event.userId, conceptKey }
+            userId_conceptKey: { userId: userId, conceptKey }
           },
           create: {
             id: `mt_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
-            userId: event.userId,
+            userId: userId,
             conceptKey,
             // #94：解析成功 → 锚定身份必填；未解析出 → null（「未挂靠」的现有列表达，同写入主链契约）
             conceptId: anchoredConceptId,
@@ -412,7 +416,7 @@ export class ReviewCompletedConsumer {
       // upsert 幂等：事件重放/重复收束只刷新同一行。projectionKey 惯例同 learner-snapshot-v1。
       const [traceRows, traceCount, dueCount] = await Promise.all([
         tx.memory_traces.findMany({
-          where: { userId: event.userId },
+          where: { userId: userId },
           orderBy: { lastSeenAt: 'desc' },
           take: 100,
           select: {
@@ -422,10 +426,10 @@ export class ReviewCompletedConsumer {
             pathId: true,
           },
         }),
-        tx.memory_traces.count({ where: { userId: event.userId } }),
-        tx.memory_traces.count({ where: { userId: event.userId, dueAt: { lte: event.occurredAt } } }),
+        tx.memory_traces.count({ where: { userId: userId } }),
+        tx.memory_traces.count({ where: { userId: userId, dueAt: { lte: event.occurredAt } } }),
       ]);
-      const projectionKey = `memory-projection-v1:${event.userId}`;
+      const projectionKey = `memory-projection-v1:${userId}`;
       const projectionPayload = JSON.stringify({
         schemaVersion: 'memory-projection-v1',
         traceCount,
@@ -458,7 +462,7 @@ export class ReviewCompletedConsumer {
           create: {
             id: `lspm_${event.id}`,
             projectionKey,
-            userId: event.userId,
+            userId: userId,
             scope: 'memory',
             pathId: sessionPathId,
             version: 1,
@@ -486,7 +490,7 @@ export class ReviewCompletedConsumer {
       });
 
       logger.info('[ReviewCompletedConsumer] 复习结果已落库', {
-        userId: event.userId,
+        userId: userId,
         sessionId: data.sessionId,
         itemCount: items.length,
         ...(degradedItems > 0 ? { degradedItems } : {}),

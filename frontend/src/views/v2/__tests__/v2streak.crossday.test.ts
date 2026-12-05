@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 跨日连续学习天数回归（2026-10-07）。
  *

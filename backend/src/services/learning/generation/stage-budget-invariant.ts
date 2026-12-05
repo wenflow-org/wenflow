@@ -60,7 +60,7 @@ export function auditStageBudget(input: StageBudgetInvariantInput): StageBudgetI
     const value = Number(stage.estimatedHours);
     return Number.isFinite(value) && value > 0 ? value : null;
   });
-  const totalStageHours = Math.round(hours.reduce((sum, value) => sum + (value || 0), 0) * 100) / 100;
+  const totalStageHours = Math.round(hours.reduce<number>((sum, value) => sum + (value || 0), 0) * 100) / 100;
 
   // 单阶段路径（含一次性操作）：阶段=总量是正确形态，不判退化
   const multiStage = stages.length >= 2;

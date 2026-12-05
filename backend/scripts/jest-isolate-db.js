@@ -1,0 +1,191 @@
+#!/usr/bin/env node
+/**
+ * jest 库地址隔离（jest.config.js 的 setupFiles）：单测不再落到 .env 指向的开发库。
+ *
+ * 背景：src/config/database.ts、src/config/system-database.ts、src/utils/logger.ts 的模块顶层都有
+ * `import 'dotenv/config'`，而 utils/logger 几乎被每个模块引用——本地裸跑 jest 时 .env 随之加载，
+ * DATABASE_URL=file:./dev.db 指向的就是 backend/prisma/dev.db。且 config/database.ts 在导入瞬间就会
+ * 对库执行三条 PRAGMA（WAL 等），不需要测试显式查库。CI 没出过事，只因为流水线预先把两个地址
+ * 设成了独立的 ci-*.db——dotenv 不覆盖已存在的变量。
+ *
+ * 做法：在 setupFiles（早于任何业务模块导入）里沿用同一条规则——调用方没有显式指定地址时，
+ * 把两个地址指到本进程专用的临时目录，一个 jest 进程一对库文件。库带迁移后的表结构但不带数据，
+ * 与 CI「先 migrate deploy 再跑测试」同口径（有单测会真的查表，空库跑不过）。做法是迁移一次做成
+ * 模板（node_modules/.cache，不入库），每个进程启动时拷贝一份；迁移文件一变，模板按内容指纹重建。
+ * 需要带数据的真实库的测试要么是门控的集成测试（RUN_DB_INTEGRATION_TESTS=1，保持原行为），
+ * 要么自建临时库。
+ *
+ * jest 沙箱的两条约束决定了下面的写法（jest 29.7，jest-util/createProcessObject.js）：
+ * - 每个测试文件各有一份沙箱，process.env 是真实 env 的拷贝，这里的写入留不到下一个测试文件，
+ *   所以每个测试文件都会重新执行本模块：目录按「PID + 进程启动时刻」认领，拷贝模板只在首次认领时做；
+ * - 沙箱里的 process 是真实 process 的拷贝，挂在它身上的 exit 回调不会被调用，沙箱内也拿不到
+ *   真实 process：**做不到「worker 退出即删」**。因此分两层清扫：认领目录时清一遍已退出的（这里），
+ *   整个 run 结束后由 scripts/jest-sweep-db-tmp.js（globalTeardown）再清一遍——后者才是一次全量
+ *   结束后不留残渣的关键。
+ */
+const childProcess = require('child_process');
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const { DIR_PREFIX, sweepStaleDirs } = require('./lib/sweep-jest-db-tmp');
+
+const BACKEND_ROOT = path.resolve(__dirname, '..');
+const CACHE_DIR = path.join(BACKEND_ROOT, 'node_modules', '.cache');
+const PRISMA_CLI = path.join(BACKEND_ROOT, 'node_modules', 'prisma', 'build', 'index.js');
+/** 与 CI 的 prisma:migrate:deploy:all 同一组 schema：主库 + System 库。 */
+const SCHEMAS = [
+  { file: 'main.db', schema: 'prisma/schema.prisma', urlEnv: 'DATABASE_URL' },
+  { file: 'system.db', schema: 'prisma/system/schema.prisma', urlEnv: 'SYSTEM_DATABASE_URL' },
+];
+const MIGRATION_DIRS = ['prisma/migrations', 'prisma/system/migrations'];
+const STAMP_FILE = 'stamp';
+
+const OWNER_FILE = 'owner-start';
+/** 同一进程两次计算启动时刻只差几毫秒；同 PID 的前任至少差它自己的整个生命周期。 */
+const SAME_PROCESS_TOLERANCE_MS = 500;
+
+function toFileUrl(file) {
+  return `file:${file.replace(/\\/g, '/')}`;
+}
+
+/** 纯决策：'isolate'（改指临时库）或 'keep'（调用方自己的地址，不动）。 */
+function decideDatabaseEnv(env) {
+  if (env.RUN_DB_INTEGRATION_TESTS === '1') return 'keep';
+  if (env.DATABASE_URL !== undefined || env.SYSTEM_DATABASE_URL !== undefined) return 'keep';
+  return 'isolate';
+}
+
+/** 两个库地址。 */
+function createIsolatedDatabaseEnv(dir) {
+  const env = {};
+  for (const { file, urlEnv } of SCHEMAS) env[urlEnv] = toFileUrl(path.join(dir, file));
+  return env;
+}
+
+/** 迁移指纹：schema 与全部 migration.sql 的内容哈希。任一变化都会让模板重建。 */
+function migrationsStamp(root = BACKEND_ROOT) {
+  const hash = crypto.createHash('sha256');
+  const feed = (rel) => hash.update(rel).update('\0').update(fs.readFileSync(path.join(root, rel))).update('\0');
+  for (const { schema } of SCHEMAS) feed(schema);
+  for (const dir of MIGRATION_DIRS) {
+    let names = [];
+    try {
+      names = fs.readdirSync(path.join(root, dir));
+    } catch {
+      continue;
+    }
+    for (const name of names.sort()) {
+      const rel = path.join(dir, name, 'migration.sql');
+      if (fs.existsSync(path.join(root, rel))) feed(rel);
+    }
+  }
+  return hash.digest('hex');
+}
+
+function runMigrate({ schema, urlEnv }, dbFile) {
+  const result = childProcess.spawnSync(process.execPath, [PRISMA_CLI, 'migrate', 'deploy', '--schema', schema], {
+    cwd: BACKEND_ROOT,
+    env: { ...process.env, [urlEnv]: toFileUrl(dbFile) },
+    encoding: 'utf8',
+  });
+  if (result.status !== 0) {
+    throw new Error(
+      `[jest-isolate-db] prisma migrate deploy 失败（${schema}），无法准备测试库模板：\n${result.stderr || result.stdout}`
+    );
+  }
+}
+
+function readStamp(dir) {
+  try {
+    return fs.readFileSync(path.join(dir, STAMP_FILE), 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+/** 迁移后的空库模板：已有且指纹一致则直接用，否则在旁边建好再整体换入。 */
+function ensureMigratedTemplate({ cacheDir = CACHE_DIR, stamp = migrationsStamp(), migrate = runMigrate } = {}) {
+  const templateDir = path.join(cacheDir, 'jest-db-template');
+  const ready = () =>
+    readStamp(templateDir) === stamp && SCHEMAS.every(({ file }) => fs.existsSync(path.join(templateDir, file)));
+  fs.mkdirSync(cacheDir, { recursive: true });
+  // 并发启动的多个 jest 进程可能各建一份：只有一个能换入，其余重查后发现已就绪。重查不通过（多半是
+  // 另一个进程正在换入）就再试，最多三次。
+  for (let attempt = 0; attempt < 3 && !ready(); attempt += 1) {
+    const staging = fs.mkdtempSync(path.join(cacheDir, 'jest-db-template-building-'));
+    try {
+      for (const schema of SCHEMAS) migrate(schema, path.join(staging, schema.file));
+      fs.writeFileSync(path.join(staging, STAMP_FILE), stamp);
+      try {
+        fs.rmSync(templateDir, { recursive: true, force: true });
+        fs.renameSync(staging, templateDir);
+      } catch {
+        /* 换入失败（另一个进程刚换入或正在读）：按它的结果重查 */
+      }
+    } finally {
+      fs.rmSync(staging, { recursive: true, force: true });
+    }
+  }
+  if (!ready()) {
+    throw new Error('[jest-isolate-db] 迁移后的测试库模板未就绪，请检查上方 prisma migrate deploy 的输出');
+  }
+  return templateDir;
+}
+
+function processStartTime() {
+  return Math.round(Date.now() - process.uptime() * 1000);
+}
+
+/**
+ * 认领本进程的临时目录：已认领过则原样复用（库文件跨测试文件保留）；否则先清扫，
+ * 再清掉同 PID 的前任可能留下的内容。onFirstClaim 只在首次认领时执行，正常完成后才写下认领标记。
+ */
+function claimProcessDir(tmpBase, pid = process.pid, startedAt = processStartTime(), onFirstClaim = () => {}) {
+  const dir = path.join(tmpBase, `${DIR_PREFIX}${pid}`);
+  let owner = 0;
+  try {
+    owner = Number(fs.readFileSync(path.join(dir, OWNER_FILE), 'utf8'));
+  } catch {
+    /* 首次认领 */
+  }
+  if (Math.abs(owner - startedAt) < SAME_PROCESS_TOLERANCE_MS) return dir;
+
+  sweepStaleDirs(tmpBase);
+  // PID 会被系统复用：同 PID 的前任若留下目录，存活检查会把它误判为「仍在运行」，必须显式清掉。
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  onFirstClaim(dir);
+  fs.writeFileSync(path.join(dir, OWNER_FILE), String(startedAt));
+  return dir;
+}
+
+function applyDatabaseEnv(
+  env = process.env,
+  { tmpBase = os.tmpdir(), ensureTemplate = ensureMigratedTemplate } = {}
+) {
+  if (decideDatabaseEnv(env) !== 'isolate') return false;
+  const dir = claimProcessDir(tmpBase, process.pid, processStartTime(), (claimed) => {
+    const templateDir = ensureTemplate();
+    for (const { file } of SCHEMAS) fs.copyFileSync(path.join(templateDir, file), path.join(claimed, file));
+  });
+  Object.assign(env, createIsolatedDatabaseEnv(dir));
+  return true;
+}
+
+module.exports = {
+  DIR_PREFIX,
+  SAME_PROCESS_TOLERANCE_MS,
+  SCHEMAS,
+  decideDatabaseEnv,
+  createIsolatedDatabaseEnv,
+  migrationsStamp,
+  ensureMigratedTemplate,
+  claimProcessDir,
+  sweepStaleDirs,
+  applyDatabaseEnv,
+};
+
+// 作为 setupFiles 被 require 时即生效；地址已被调用方指定时是空操作。
+applyDatabaseEnv();

@@ -26,7 +26,7 @@ const goalConversationUserLimiter = rateLimit({
   message: { success: false, error: { message: '对话请求过于频繁，请稍后再试' } },
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => req.user?.userId || ipKeyGenerator(req.ip, 56),
+  keyGenerator: (req) => req.user?.userId || ipKeyGenerator(req.ip ?? '', 56),
 });
 
 // G5：LLM 输入长度上限（4KB），防止超长输入放大计费成本

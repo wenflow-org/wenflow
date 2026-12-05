@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 证据记录语义单源测试（ADMIN_DEEP_LEARNER_AUDIT P0 A1 修复）：
  * 后端 LearnerKnowledgeMemoryService.ts:194 score = evidence.confidence（置信度，越高越确信），

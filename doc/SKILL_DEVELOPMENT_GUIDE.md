@@ -228,7 +228,7 @@ judge）→ **发布**（`POST /api/admin/prompt-lab/publish-core`）。
 | 层 | 命令 | 关键用例 |
 |---|---|---|
 | 后端单测 | `npx jest --runInBand`（backend） | 字段 API：`prompt-lab.field-add.test.ts` / `prompt-lab.field-edit.test.ts`（PATCH 改 / DELETE 保护检查 / 双写回滚 / 落库 update 语义 / 幂等） |
-| 类型检查 | `npx tsc -p tsconfig.build.json --noEmit`（backend）/ `npm run typecheck`（frontend） | 全量 |
+| 类型检查 | `npm run typecheck`（backend）/ `npm run typecheck`（frontend），均带增量缓存 | 全量 |
 | 前端构建 | `npm run build`（frontend） | 产物可部署 |
 | 门禁 | `npm run prompts:check:all` | 第 6 节全链 |
 | 全链 | `npm run check`（仓库根） | security:scan + prisma + typecheck + llm:calls + prompts:check + 全量测试 + 双端构建 |

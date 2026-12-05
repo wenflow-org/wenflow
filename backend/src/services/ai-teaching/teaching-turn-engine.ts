@@ -586,7 +586,8 @@ export async function processStudentMessage(
   let supplementSyncPayload: ReturnType<typeof buildSupplementPayload> = null;
   {
     const firstRequest = rawTeachingOutput?.control?.supplement;
-    if (supplementSyncPlan(firstRequest, sessionArtifacts.supplement as SupplementSlot | undefined, sessionArtifacts)) {
+    // supplementSyncPlan 对空请求恒为 false；先判非空只为把 firstRequest 收窄成可用请求
+    if (firstRequest && supplementSyncPlan(firstRequest, sessionArtifacts.supplement as SupplementSlot | undefined, sessionArtifacts)) {
       const syncStartedAt = Date.now();
       const topic = String(firstRequest.topic);
       emitSupplementProgress('searching', topic);
@@ -659,7 +660,9 @@ export async function processStudentMessage(
       });
     }
   }
-  rawTeachingOutput = await runTeachingReplyGuards({
+  // 守卫函数的返回类型带 null（入参为 null 时原样返回）；这里入参按非空的 TeachingTurnOutput 传入，
+  // 所以结果沿用同一口径——为 null 时保留原值，运行时与不加兜底一致。
+  rawTeachingOutput = (await runTeachingReplyGuards({
     rawTeachingOutput,
     turnInput,
     turnStartedAt,
@@ -681,7 +684,7 @@ export async function processStudentMessage(
     exitTicketForVerdict: exitTicketTurn.graded ? exitTicketTurn.state : null,
     previousTeachingState,
     failedConceptFollowupGuard: options.failedConceptFollowupGuard,
-  });
+  })) ?? rawTeachingOutput;
   const evaluation = await evaluateTeachingTurn({
     rawTeachingOutput,
     context,
@@ -950,7 +953,11 @@ export async function processStudentMessage(
   const visualsCtx: Record<string, any> = { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, teachingOutput, effectiveTeachingOutput, assistantMessage, board, boardDesignFailures, boardDesignAttempts, phaseView, phaseState, boardForTurn, completionReady, isResumeContinue, opportunityForTurn, deferWholeStructureFigure, visualOpportunity, nextStageDecision, turnInput, deliveredSupplement, narratedReply, isFirstTurnOfTask, boardViewForTurn };
   await applyTurnVisualsPipeline(visualsCtx);
   ({ board, boardForTurn, assistantMessage, teachingOutput, effectiveTeachingOutput } = visualsCtx);
-  const commitOut = await commitTeachingTurn({ sessionId, session, message, options, context, hasLearnerImages, operationClaim, deferredEvidence, isResumeContinue, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousBranchState, previousLessonReport, exitTicketTurn, exitTicketState, exitTicketHistory, exitTicketAttempts, exitTicketVerdict, exitTicketGradedThisTurn, exitTicketFormatMiss, contractGap, contractGapDirective, independentGapKcs, turnMemoryWarmup, supplementPromotion, effectiveInitialKnowledgeState, frozenKnowledgeState, linkPlan, resumedEvent, submittedCheckpoint, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketCorrectAnswer, turnInput, supplementStatus, deferWholeStructureFigure, opportunityForTurn, studentLinkPayload, studentLinkStatus, studentLinkReadAttempted, turnStartedAt, turnResult, turnRuntimeEnvelope, rawTeachingOutput, promptDebug, supplementSyncOutcome, supplementSyncSlot, supplementSyncPayload, evaluation, previousClassroomStage, peerTriggered, effectiveLearnerMessage, peerMessage, peerStrategy, peerFollowUpQuestions, peerDebug, peerRuntimeEnvelope, nextStageDecision, learnerStateContext, classroomContext, classroomEvents, stageHistory, lastStage, teachingControlContext, narratedReply, deliveredSupplement, assistantMessage, teachingOutput, effectiveTeachingOutput, board, boardDesignFailures, boardDesignAttempts, phaseView, phaseState, boardForTurn, completionReady, storedBoard, taskChanged, boardLessonPlan, lessonPhaseEnabled, predictionReady, visualOpportunity, taughtSoFar, previousCheckpointRows, previousTeachingAssistantCount, recovered, endIntent, anchorTarget, ...evaluation, ...visualsCtx, schemaHypothesis });
+  // 显式键先列出，再展开 evaluation / visualsCtx：同名键（exitTicketState / exitTicketHistory / teachingOutput /
+  // effectiveTeachingOutput / completionReady 等）以两个展开对象为准——与拆开前的覆盖顺序一致。
+  // 拆成变量是因为写在一个字面量里时，类型检查会把前面被覆盖的键报成 TS2783。
+  const commitContext = { sessionId, session, message, options, context, hasLearnerImages, operationClaim, deferredEvidence, isResumeContinue, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousBranchState, previousLessonReport, exitTicketTurn, exitTicketState, exitTicketHistory, exitTicketAttempts, exitTicketVerdict, exitTicketGradedThisTurn, exitTicketFormatMiss, contractGap, contractGapDirective, independentGapKcs, turnMemoryWarmup, supplementPromotion, effectiveInitialKnowledgeState, frozenKnowledgeState, linkPlan, resumedEvent, submittedCheckpoint, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketCorrectAnswer, turnInput, supplementStatus, deferWholeStructureFigure, opportunityForTurn, studentLinkPayload, studentLinkStatus, studentLinkReadAttempted, turnStartedAt, turnResult, turnRuntimeEnvelope, rawTeachingOutput, promptDebug, supplementSyncOutcome, supplementSyncSlot, supplementSyncPayload, evaluation, previousClassroomStage, peerTriggered, effectiveLearnerMessage, peerMessage, peerStrategy, peerFollowUpQuestions, peerDebug, peerRuntimeEnvelope, nextStageDecision, learnerStateContext, classroomContext, classroomEvents, stageHistory, lastStage, teachingControlContext, narratedReply, deliveredSupplement, assistantMessage, teachingOutput, effectiveTeachingOutput, board, boardDesignFailures, boardDesignAttempts, phaseView, phaseState, boardForTurn, completionReady, storedBoard, taskChanged, boardLessonPlan, lessonPhaseEnabled, predictionReady, visualOpportunity, taughtSoFar, previousCheckpointRows, previousTeachingAssistantCount, recovered, endIntent, anchorTarget };
+  const commitOut = await commitTeachingTurn({ ...commitContext, ...evaluation, ...visualsCtx, schemaHypothesis });
   committed = commitOut.committed;
   return commitOut.result;
   } finally {

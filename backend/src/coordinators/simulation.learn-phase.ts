@@ -188,7 +188,9 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
     const runtimeTaskMatch = findTaskInPath(milestones, typeof taskRuntime.taskId === 'string' ? taskRuntime.taskId : undefined);
 
     if (taskRuntime.status === 'task_completion_pending' && runtimeTaskMatch) {
-      return await ctx.completeCheckpointedSimulationTask(
+      // 结算函数在任务查不到时返回 null；这里 runtimeTaskMatch 刚按同一份 milestones 命中，实际到不了那个分支，
+      // 兜一个失败结果只为把返回类型对齐（本函数对外声明不返回 null）。
+      const completed = await ctx.completeCheckpointedSimulationTask(
         sessionId,
         session,
         learningState,
@@ -196,6 +198,7 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
         taskRuntime,
         logs
       );
+      return completed ?? { success: false, logs, error: 'CHECKPOINT_TASK_NOT_FOUND' };
     }
 
     // 路径重排会替换/删除下游任务，而会话仍可能拿着旧 currentTaskId。
@@ -331,7 +334,8 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
           taskRuntime: recoveredRuntime
         };
         await ctx.updateStageResults(sessionId, 'teaching', recoveredLearningState);
-        return await ctx.completeCheckpointedSimulationTask(
+        // 同上：taskId 取自已命中的 runtimeTaskMatch，结算函数不会返回 null；兜底只为对齐返回类型
+        const completed = await ctx.completeCheckpointedSimulationTask(
           sessionId,
           session,
           recoveredLearningState,
@@ -339,6 +343,7 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
           recoveredRuntime,
           logs
         );
+        return completed ?? { success: false, logs, error: 'CHECKPOINT_TASK_NOT_FOUND' };
       }
     }
 
@@ -720,7 +725,7 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
         })),
         lastTeacherMessage: lastAssistantMessage,
       },
-      currentPhase: simulationContext.learnerState.phaseFocus,
+      currentPhase: simulationContext.learnerState?.phaseFocus,
       previousLearnerState: mergedLearnerState,
       currentTask: {
         title: currentTask.title,

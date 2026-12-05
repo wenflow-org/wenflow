@@ -521,7 +521,7 @@ export async function goalConversationAgentHandler(
     const previousUnderstanding = input.metadata?.previousUnderstanding;
 
     const promptInput: GoalPromptInput = {
-      goal: input.goal,
+      goal: input.goal ?? '',
       conversationHistory: history,
       previousState,
       previousUnderstanding,

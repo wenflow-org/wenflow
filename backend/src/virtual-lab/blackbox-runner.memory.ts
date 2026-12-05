@@ -135,7 +135,10 @@ export async function persistLearnerMemoryAfterTask(runner: BlackboxRunnerHost, 
         ? deriveCuratedSelfState(selfState, {
             mastered: curated.masteredConcepts,
             struggle: curated.struggleConcepts,
-            fallbackConcept: task?.linkedConcept || null,
+            // 任务行上没有 linkedConcept 这一列：全仓读任务概念的惯例是 linkedConceptName || coreConcept
+            // （见 teaching-context-knowledge.ts、path-concept-names.ts）。此前写成 task?.linkedConcept，
+            // 该键恒为 undefined，兜底概念因此从来没生效过。
+            fallbackConcept: task?.linkedConceptName || task?.coreConcept || null,
           })
         : selfState;
       await writeProfileConceptsAfterLesson(session.userId, knowledgePoints, {

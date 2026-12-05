@@ -82,8 +82,9 @@ export async function buildAssistedLearnerMemory(
         deliverable: item.deliverable || null,
         memoryDelta: item.memoryDelta || null,
         selfCalibration: item.selfCalibration || null,
-        mastered: item.masteredEvidence.map((evidence) => evidence.name).slice(0, 4),
-        struggling: item.struggleConcepts.slice(0, 4),
+        // 两个数组在类型上是可选的（来自落库的快照）：缺省按空数组，与同处其它字段的 `|| null` 兜底同口径
+        mastered: (item.masteredEvidence || []).map((evidence) => evidence.name).slice(0, 4),
+        struggling: (item.struggleConcepts || []).slice(0, 4),
       })),
   };
 }

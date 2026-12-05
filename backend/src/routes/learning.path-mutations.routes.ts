@@ -41,11 +41,12 @@ import {
   replanPathSchema,
   structuralEditSchema,
 } from './learning.helpers';
+import { requireUser } from '../middleware/require-user';
 
 export function registerLearningPathMutationRoutes(router: express.Router): void {
 router.patch('/paths/:pathId/retry', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { pathId } = req.params;
 
     // 获取原路径信息
@@ -118,8 +119,8 @@ router.patch('/paths/:pathId/retry', async (req, res, next) => {
       // 兜底：非 Goal 来源或旧数据缺少正式入口时，退回裸 Path 输入重试。
       pathOrchestrator.runAsync({
         userId,
-        description: path.description,
-        subject: path.subject,
+        description: path.description ?? '',
+        subject: path.subject ?? undefined,
         deadline: path.deadline || undefined,
         deadlineText: path.deadlineText || undefined,
         sourceConversationId: dispatchedConversationId,
@@ -168,7 +169,7 @@ router.patch('/paths/:pathId/retry', async (req, res, next) => {
 //   - 有 in_progress 任务或未结束课堂 → 409 拦截，提示先结束课堂
 router.post('/paths/:pathId/regenerate', llmGenerateUserLimiter, async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { pathId } = req.params;
     withPathContext(req, pathId, String(req.body?.sourceConversationId || ''));
 
@@ -407,7 +408,7 @@ router.post('/paths/:pathId/regenerate', llmGenerateUserLimiter, async (req, res
 // 预留：基于已学内容重调路径（当前仅返回占位结果）
 router.post('/paths/:pathId/replan', llmGenerateUserLimiter, async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { pathId } = req.params;
     const payload = replanPathSchema.parse(req.body || {});
     withPathContext(req, pathId);
@@ -471,7 +472,7 @@ router.post('/paths/:pathId/replan', llmGenerateUserLimiter, async (req, res, ne
 // 有开放课堂时按 PATH_MUTATION_HAS_OPEN_SESSION 返回，前端走既有「一键清场 → 重试」闭环。
 router.post('/paths/:pathId/structural-edit', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { pathId } = req.params;
     if (req.user?.projection?.active) {
       return res.status(403).json({
@@ -500,7 +501,7 @@ router.post('/paths/:pathId/structural-edit', async (req, res, next) => {
 // 返回 cleared/failed/remaining，前端可据此提示并自动重试调整请求
 router.post('/paths/:pathId/abandon-open-sessions', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { pathId } = req.params;
     const fromStageNumber = Number.isInteger(req.body?.fromStageNumber) ? req.body.fromStageNumber : undefined;
     const stageNumber = Number.isInteger(req.body?.stageNumber) ? req.body.stageNumber : undefined;
@@ -575,7 +576,7 @@ router.get('/paths/:pathId/replan-snapshots', async (req, res, next) => {
   try {
     const data = await learningService.listPathReplanSnapshots({
       pathId: req.params.pathId,
-      userId: req.user.userId,
+      userId: requireUser(req).userId,
     });
     res.json({ success: true, data });
   } catch (error: any) {
@@ -597,7 +598,7 @@ router.post('/paths/:pathId/replan-rollback', async (req, res, next) => {
       : null;
     const data = await learningService.rollbackPathReplan({
       pathId: req.params.pathId,
-      userId: req.user.userId,
+      userId: requireUser(req).userId,
       snapshotId,
     });
     res.json({ success: true, data });

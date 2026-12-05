@@ -574,7 +574,8 @@ export async function reviewPathProposal(ctx: SimulationOrchestrator, sessionId:
       confidence: reactionOutput.debug?.internalConfidence ?? null,
       reviewedPathId: session.learningPathId,
       reviewedAt: new Date().toISOString(),
-      learnerState: mergeLearnerState(profile, stageResults.path_review?.learnerState || stageResults.goal?.learnerState, 'path', parseStoryContextFromStageResults(stageResults))
+      // path_review / goal 段在 StageResults 里是 Record<string, unknown>：取到的就是上一轮的潜在状态
+      learnerState: mergeLearnerState(profile, (stageResults.path_review?.learnerState || stageResults.goal?.learnerState) as LearnerLatentState | undefined, 'path', parseStoryContextFromStageResults(stageResults))
     });
     
     logger.info('[simulation-coordinator] 路径评审完成', {

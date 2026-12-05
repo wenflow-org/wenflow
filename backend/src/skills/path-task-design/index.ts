@@ -122,9 +122,7 @@ export function normalizeSubtasks(raw: any, fallbackConcept: string | null) {
       adjustability: normalizeAdjustability(item?.adjustability, taskType),
       // 课堂材料本体（2026-11-18）：与 description 分离——description 给人读，materialPayload 给课堂用。
       // 白名单归一必须带上，否则模型输出会被剥掉（与 materialRefs 同坑）。
-      materialPayload: normalizeString(item?.materialPayload)
-        ? normalizeString(item?.materialPayload).slice(0, 6000)
-        : undefined,
+      materialPayload: normalizeString(item?.materialPayload)?.slice(0, 6000) || undefined,
       // 白名单归一**必须带上** materialRefs，否则任务级资料引用在此被丢掉
       // （随后由 withMaterialRefs 逐字核对；核对不过会在那里被删除）
       materialRefs: Array.isArray(item?.materialRefs) ? item.materialRefs : undefined,
@@ -470,7 +468,7 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
           scope: 'STAGE',
         });
         if (!coverage.valid) {
-          problems.push({ failureReason: coverage.failureReason, violations: coverage.violations });
+          problems.push({ failureReason: coverage.failureReason as string, violations: coverage.violations });
         }
         // 单元清单覆盖（2026-11-25）：阶段清单（小节号或 ①②③ 条目）必须被任务的 covers 认领。
         const checklistCoverage = validateStageChecklistCoverage(parsed, input);
@@ -561,6 +559,9 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
     if (!result.success || !result.output) {
       throw new Error(result.error?.message || 'STAGE_DESIGNER_INVALID');
     }
+    // 走到这里首轮 output 必然非空；下方 result 可能被重试结果覆盖（let 重赋值会让类型收窄失效），
+    // 返回处用它兜底，仅为过类型检查——重试分支只有在 retry.output 非空时才覆盖。
+    const firstPassOutput = result.output;
 
     // 材料自足性的**语义判定**（2026-11-07）：正则认不出「几件 AI 教育事件」「给你二十一个句子」
     // 这类中文数词/不定量词悬空引用，改由模型判。这一步刻意放在**本来就异步的生成流程**里，
@@ -589,7 +590,7 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
     return {
       success: true,
       output: {
-        subtasks: result.output.subtasks,
+        subtasks: (result.output ?? firstPassOutput).subtasks,
         runtimeEnvelope: result.runtimeEnvelope,
         _debug: {
           rawModelOutput: result.debug.rawModelOutput,

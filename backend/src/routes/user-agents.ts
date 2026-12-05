@@ -15,6 +15,7 @@ import {
 } from '../services/agent-catalog.service';
 import { decryptSecret, encryptSecret } from '../utils/secret-crypto';
 import { logger } from '../utils/logger';
+import { requireUser } from '../middleware/require-user';
 
 const router = express.Router();
 
@@ -66,7 +67,7 @@ function validateAgentConfigInput(body: any): string | null {
 // 获取 Agent 列表（平台托管）
 router.get('/', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const filter = req.query.filter as string; // all, system, custom
 
     // 获取用户的 Agent 配置
@@ -149,7 +150,7 @@ router.get('/', async (req, res, next) => {
 // 获取 Agent 配置详情
 router.get('/:name', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { name } = req.params;
 
     if (!isOfficialAgent(name)) {
@@ -180,7 +181,7 @@ router.get('/:name', async (req, res, next) => {
 // 创建/更新平台托管 Agent 配置
 router.post('/', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const {
       agentName,
       sourceType = 'PLATFORM',
@@ -286,7 +287,7 @@ router.post('/', async (req, res, next) => {
 // 更新 Agent 配置
 router.put('/:name', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { name } = req.params;
     const {
       model,
@@ -367,7 +368,7 @@ router.delete('/:name', async (req, res, next) => {
 // 启用 Agent
 router.post('/:name/enable', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { name } = req.params;
 
     if (!isOfficialAgent(name)) {
@@ -403,7 +404,7 @@ router.post('/:name/enable', async (req, res, next) => {
 // 禁用 Agent
 router.post('/:name/disable', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { name } = req.params;
 
     if (!isOfficialAgent(name)) {
@@ -451,7 +452,7 @@ router.post('/:name/test', async (req, res, next) => {
 // 获取 Agent 调用日志
 router.get('/:name/logs', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { name } = req.params;
     // limit 钳制：防止 limit 无上限导致全表扫描（1-100）
     const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 50, 1), 100);

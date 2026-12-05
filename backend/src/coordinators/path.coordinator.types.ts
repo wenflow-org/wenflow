@@ -158,13 +158,14 @@ export interface NormalizedPathInputV1 {
     observableResult: string | null;
     acceptanceCheck: string | null;
   };
+  /** 没有任何已确认提案的槽位时为 null（见 path.coordinator.ts 的归一逻辑） */
   confirmedProposal: {
     learningDirection: string | null;
     firstDeliverable: string | null;
     keyStages: string[];
     outOfScope: string[];
     scopeSize: string | null;
-  };
+  } | null;
   /** 澄清契约（2026-11-20 Phase 2）：Path 的第一性输入；存在时优先于身份标签 */
   clarification?: ClarificationContract;
   /** 时间模型（R8）：三权威字段 + legacy 诊断字段 */

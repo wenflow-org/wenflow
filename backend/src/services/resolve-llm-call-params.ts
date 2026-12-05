@@ -216,11 +216,15 @@ export function resolveLlmGenerationParams(
         source: 'code-defaults',
       };
     }
-    if (maxTokens.value < MIN_OUTPUT_TOKENS) {
+    // 上面的分支保证 value 必有值；maxTokens 是 let、重新赋值后类型收窄会丢，
+    // 所以用局部变量镜像它的值（两处钳制后的结果与直接读 maxTokens.value 完全一致）
+    let maxTokensValue = maxTokens.value ?? MIN_OUTPUT_TOKENS;
+    if (maxTokensValue < MIN_OUTPUT_TOKENS) {
+      maxTokensValue = MIN_OUTPUT_TOKENS;
       maxTokens = { value: MIN_OUTPUT_TOKENS, source: maxTokens.source };
     }
     const modelMax = modelDef?.maxOutputTokens;
-    if (modelMax !== undefined && maxTokens.value > modelMax) {
+    if (modelMax !== undefined && maxTokensValue > modelMax) {
       // 显式配置超过模型上限时压回上限（防止上游 400：max_tokens exceeds limit）
       maxTokens = { value: modelMax, source: maxTokens.source };
     }

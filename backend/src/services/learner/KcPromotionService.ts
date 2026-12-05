@@ -271,6 +271,11 @@ async function applyPromote(
     originPathId: null,
     createIfMissing: true,
   });
+  // resolveConcept 对占位概念键 / 空 userId 返回 null：没有 conceptId 就没有可挂载的补丁概念，
+  // 明确抛错让调用方按「挂载失败」处理（fail-closed），而不是读 null 的属性。
+  if (!resolved) {
+    throw new Error('KC_PROMOTION_CONCEPT_UNRESOLVED');
+  }
   const aliasRaw = String(candidate.canonicalLabel || '').trim();
   if (aliasRaw) {
     await conceptRegistryService.registerAlias({

@@ -193,10 +193,15 @@ function groupClass(g: ReturnType<typeof groupChips>[number]) {
   max-width: 100%;
   padding: 0 8px;
   box-sizing: border-box;
-  border: 1px solid color-mix(in srgb, var(--hz) 30%, var(--mk-line));
+  /* 中性底 + 左侧 3px 族色条（2026-12-05 第五轮）：
+     原先整行底是 `--hz` 6% 混色，族色一旦是红（goalConversation #dc2626）
+     整行就泛着暗红，读起来像一条报错。现在卡面回归中性，
+     族色只留在左侧色条与那颗 6px 色点上——「这是哪一族」照样一眼可辨，
+     但不再让某一个族色的明度决定整行的观感。 */
+  border: 1px solid var(--mk-line);
   border-left: 3px solid var(--hz);
   border-radius: var(--mk-radius-sm);
-  background: color-mix(in srgb, var(--hz) 6%, var(--mk-graph-node-bg));
+  background: var(--mk-graph-node-bg);
   font: inherit;
   color: var(--mk-ink);
   text-align: left;
@@ -226,7 +231,14 @@ function groupClass(g: ReturnType<typeof groupChips>[number]) {
   padding: 0 5px;
   line-height: 1.7;
 }
-.dfg-group__flag--accum { color: var(--fam-knowledge); background: var(--mk-amber-bg); }
+/* 组级标记（2026-12-05 第四轮）：「累积」上一轮被压成中性灰，与组头的计数混在一起，
+   看不出「这组字段会写回学习者状态」。现在给它柔琥珀软标——与「触发/循环」同一支，
+   全页琥珀只用于这类机制注释，不用于告警。漂移是真异常，走更饱和的琥珀档区分。 */
+.dfg-group__flag--accum {
+  color: var(--mk-role-trigger-ink);
+  background: var(--mk-role-trigger-bg);
+  border: 1px solid var(--mk-role-trigger-line);
+}
 .dfg-group__flag--drift { color: var(--mk-amber); background: var(--mk-amber-bg); }
 .dfg-group__chev { margin-left: auto; flex-shrink: 0; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 .dfg-group__trace {

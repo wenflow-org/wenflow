@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 思考配置 × 模型能力（2026-10-24）。
  *

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * glossaryMeta.ts 术语常量表完整性测试（阶段 1 术语统一）：
  * 完成度五档 / 基准三分语义必须齐全且唯一——前端多处共用此表，

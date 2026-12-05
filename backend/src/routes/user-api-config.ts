@@ -14,6 +14,7 @@ import { decryptSecret, encryptSecret } from '../utils/secret-crypto';
 import { getRequestContext } from '../gateway/api-gateway/context';
 import { endpointsMatch } from '../utils/endpoint-identity';
 import { getModelDefaults, isRetiredModelId } from '../config/models.config';
+import { requireUser } from '../middleware/require-user';
 
 const SECRET_CONTEXT = 'main.user_api_configs.apiKey';
 
@@ -47,7 +48,7 @@ router.get('/platform-default', async (req, res) => {
 // 获取用户配置
 router.get('/', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const config = await findUserApiConfig(userId);
     
     if (!config) {
@@ -85,7 +86,7 @@ router.get('/', async (req, res, next) => {
 // 更新用户配置
 router.put('/', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const body = req.body || {};
     const { endpoint, apiKey, chatModel, reasoningModel, enabled } = body;
     
@@ -185,7 +186,7 @@ router.put('/', async (req, res, next) => {
 // 禁用用户配置
 router.delete('/', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     
     const existing = await findUserApiConfig(userId);
     
@@ -208,7 +209,7 @@ router.delete('/', async (req, res, next) => {
 router.post('/models', async (req, res, next) => {
   try {
     const { endpoint, apiKey } = req.body;
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const existing = await findUserApiConfig(userId);
     const requestedEndpoint = typeof endpoint === 'string' ? endpoint.trim() : '';
     const resolvedApiKey = typeof apiKey === 'string' && apiKey.trim()
@@ -272,7 +273,7 @@ router.post('/models', async (req, res, next) => {
 router.post('/test', async (req, res, next) => {
   try {
     const { endpoint, apiKey, model } = req.body;
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const existing = await findUserApiConfig(userId);
     const requestedEndpoint = typeof endpoint === 'string' ? endpoint.trim() : '';
     const resolvedApiKey = typeof apiKey === 'string' && apiKey.trim()

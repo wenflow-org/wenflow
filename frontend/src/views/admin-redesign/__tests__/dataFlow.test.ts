@@ -145,11 +145,15 @@ describe('path 阶段（入口 24 字段；闸口分发 normalizedInput；内部
   })
   /* 2026-11-10 用户「箭头几乎不可见，而且位置对不上」：
      静态连线原为 0.22 透明度 / 1.2px，浅色底上几乎断成虚影；跨列箭头锚在卡片左边界，
-     离字段还有 20–30px 内边距，看着像没连上。两处都钉住，别再退回去。 */
+     离字段还有 20–30px 内边距，看着像没连上。两处都钉住，别再退回去。
+     2026-12-05 第四轮：默认透明度定为 35%（族色藏在半透明后，一束同族仍能看出来），
+     悬停那条链路才提到 100%。下限不变——不许再降到 0.22 那种「虚影」。 */
   it('跨列箭头落在目标字段左缘；静态连线足够可见', () => {
     expect(DataFlowGraphSource).toContain('const x2 = dstAnchorLeft ? dstChip.left - 3 : dstCard.right')
-    expect(DataFlowGraphSource).toContain('edgeFaded.value ? (quiet ? 0.9 : 0.55) : 0')
+    expect(DataFlowGraphSource).toContain('edgeFaded.value ? (quiet ? 0.28 : 0.35) : 0')
     expect(DataFlowGraphSource).toContain('e.highlight ? 2.4 : e.quiet ? 1.2 : 1.6')
+    // 悬停/聚焦那条链路必须给满（否则「35% 默认」会连高亮一起压暗）
+    expect(DataFlowGraphSource).toContain('const op = highlight ? 1 : dimmed ? 0.12 : baseOp')
   })
   /* 2026-11-10 用户「4k显示器缩放，这根线的位置就不对」：
      ① 量测原点改为连线层自身矩形（内边距/缩放/设备像素比下内容层边框盒不再等同绘制面）；

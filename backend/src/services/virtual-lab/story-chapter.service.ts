@@ -136,7 +136,8 @@ export async function growStoryChapter(input: {
     return { added: false, reason: 'successor-exists' };
   }
 
-  const memoryHints = await buildLearnerStoryHints(profile.userId);
+  // 模板卡没有关联账号（userId 为空）：记忆快照对空 userId 直接返回空，拿不到任何提示
+  const memoryHints = await buildLearnerStoryHints(profile.userId ?? '');
   const prevTitle = input.predecessorTitle || String(predecessor.title || '').trim();
   const prevOutline = input.predecessorOutline || String(predecessor.storyOutline || '').trim();
   const continuationHint = `这是为同一个虚拟人续写的「下一章」故事（前一章：${prevTitle || '上一段经历'}${prevOutline ? `；梗概：${prevOutline.slice(0, 160)}` : ''}）。` +

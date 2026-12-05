@@ -1,3 +1,5 @@
+import type { StageResults } from './vlab-types'
+
 export class VirtualSessionModeError extends Error {
   readonly code = 'VIRTUAL_SESSION_MODE_MISMATCH'
   readonly statusCode = 409
@@ -13,7 +15,11 @@ export function getVirtualSessionMode(stageResults: any): 'blackbox-api' | 'assi
   return stageResults?.experiment?.mode === 'blackbox-api' ? 'blackbox-api' : 'assisted'
 }
 
-export function assertBlackboxSessionMode(stageResults: any) {
+/** 黑盒实验会话的 stageResults：模式判定读的就是 experiment.mode，所以过了断言 experiment 段必然存在 */
+export type BlackboxStageResults = StageResults & { experiment: NonNullable<StageResults['experiment']> }
+
+// 断言签名：调用方在断言之后读 state.experiment 不必再判空（断言不通过就抛错）
+export function assertBlackboxSessionMode(stageResults: any): asserts stageResults is BlackboxStageResults {
   if (getVirtualSessionMode(stageResults) !== 'blackbox-api') {
     throw new VirtualSessionModeError('当前会话不是 blackbox-api 实验')
   }

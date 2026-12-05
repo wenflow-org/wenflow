@@ -7,6 +7,7 @@
 import prisma from '../../../config/database';
 import { logger } from '../../../utils/logger';
 import type { CreateGoalData } from '../learning.types';
+import type { goal_scheduling_ledger } from '@prisma/client';
 import { dayKeyOf, startOfDay } from '../../time/day-boundary';
 import { simulatedNowOr } from '../../virtual-lab/simulation-clock-context';
 import { resolveCapacity } from '../capacity-authority';
@@ -176,7 +177,7 @@ export async function getTodaySchedule(userId: string) {
 export async function planTodaySchedule(userId: string, plan: Array<{ goalId: string; budgetMinutes: number; plannedTasks?: string[] }>) {
   // 台账 date 键按应用时区本地日（与 getTodaySchedule 的「今天」同口径）
   const today = dayKeyOf(simulatedNowOr());
-  const results = [];
+  const results: goal_scheduling_ledger[] = [];
   for (const item of plan) {
     const goal = await prisma.learning_goals.findFirst({ where: { id: item.goalId, userId } });
     if (!goal) continue;

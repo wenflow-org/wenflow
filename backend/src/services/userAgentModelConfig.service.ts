@@ -9,11 +9,12 @@ const SECRET_CONTEXT = 'main.user_agent_model_configs.apiKey';
 export interface UserAgentModelConfig {
   userId: string;
   agentId: string;
-  model?: string;
-  endpoint?: string;
+  /** DB 列可空：返回的是整行展开，没配模型时是 null；下面几列同理 */
+  model?: string | null;
+  endpoint?: string | null;
   apiKey?: string | null;
-  temperature?: number;
-  maxTokens?: number;
+  temperature?: number | null;
+  maxTokens?: number | null;
   enabled: boolean;
 }
 

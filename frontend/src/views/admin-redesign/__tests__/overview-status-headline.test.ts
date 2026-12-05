@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 总览状态条结论文案合成（store.mergeStatusHeadline；M-1，2026-10-29 夜审）。
  *

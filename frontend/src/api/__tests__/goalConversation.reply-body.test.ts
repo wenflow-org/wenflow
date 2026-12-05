@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * JSON（非流式）回复通道的请求体回归（2026-11-21）。
  *

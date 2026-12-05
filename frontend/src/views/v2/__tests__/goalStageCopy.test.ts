@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * goal 入口条文案（2026-11-08 两修后口径）。
  *

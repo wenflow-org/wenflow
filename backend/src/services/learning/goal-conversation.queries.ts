@@ -262,7 +262,7 @@ export async function getConversationImpl(this: any, conversationId: string, use
       throw new Error('对话会话不存在');
     }
 
-    const data = JSON.parse(conversation.collectedData);
+    const data = JSON.parse(conversation.collectedData || '{}');
 
     // 已绑路径的会话不信 collectedData 里冻结的 learningPath（#211）：确认时只写入一次
     // status:'generating'，异步生成完成回调不回写，冻结值会永久停在「生成中」，与 /reply 及

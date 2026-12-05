@@ -16,9 +16,13 @@
     </header>
 
     <div class="smc__grid">
-      <article v-for="layer in layers" :key="layer.id" class="smc__card">
+      <article v-for="layer in layers" :key="layer.id" class="smc__card" :class="`smc__card--${layer.id}`">
         <header class="smc__card-head">
           <span class="smc__card-label">
+            <!-- 语义色点（2026-12-05 第四轮）：三张卡此前全是中性灰，并排时读不出
+                 「这是三类不同的机制」。6px 色点 + 卡左 2px 竖条，三色一眼分开，
+                 但都不做底、不做框——Quiet UI 的克制就在这里。 -->
+            <i class="smc__dot" aria-hidden="true"></i>
             <span class="mk-badge" :class="layer.badgeClass">{{ layer.label }}</span>
             <!-- 通用定义（「确定性代码，不放行就不往下走…」）每次切阶段都是同一句，
                  正文里反复占两行只会把本阶段真正的编排项往下推。改挂问号，
@@ -34,19 +38,30 @@
         </header>
 
         <ul v-if="layer.items.length" class="smc__list">
-          <li v-for="it in layer.items" :key="it.key" class="smc__item">
+          <li v-for="it in visibleItems(layer)" :key="it.key" class="smc__item">
             <span class="smc__item-name">{{ it.label }}</span>
             <span v-if="it.note" class="smc__item-note">{{ it.note }}</span>
           </li>
         </ul>
         <p v-else class="smc__empty">{{ layer.empty }}</p>
+        <!-- 条目折叠（2026-12-05 收尾第 3 轮）：teaching 阶段有 5 个决策门，三张卡平铺后
+             整块 302px 高，在 1000px 视口里吃掉三分之一，表格被推成一屏 8 行——区块成了
+             「页头的第二屏」。卡头的计数始终写全（5 项），默认只铺前 3 条，
+             其余一键展开：常态紧凑，需要逐个读的时候仍然一条不少。 -->
+        <button
+          v-if="hiddenCount(layer) > 0"
+          type="button"
+          class="smc__more"
+          :aria-expanded="!!expanded[layer.id]"
+          @click="toggle(layer.id)"
+        >{{ expanded[layer.id] ? '收起' : `还有 ${hiddenCount(layer)} 项` }}</button>
       </article>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { GateTelemetryOverview } from './OrchestratorInspectorDrawer.vue'
 
 interface StageLike {
@@ -104,6 +119,31 @@ const layers = computed(() => {
   ]
 })
 
+/* 每层默认展示条数：三张卡并排时，最多那层决定整块高度。
+   3 条既能看清是什么，又不至于把表格推出首屏。 */
+const VISIBLE_LIMIT = 3
+const expanded = ref<Record<string, boolean>>({})
+
+/* 切阶段时全部收起：上一个阶段展开过，新阶段不该继承（读者对它是全新的） */
+watch(() => props.stage?.id, () => {
+  expanded.value = {}
+})
+
+function visibleItems(layer: { id: string; items: Array<{ key: string; label: string; note?: string }> }) {
+  if (expanded.value[layer.id]) return layer.items
+  return layer.items.slice(0, VISIBLE_LIMIT)
+}
+
+function hiddenCount(layer: { id: string; items: unknown[] }) {
+  const total = layer.items.length
+  if (total <= VISIBLE_LIMIT) return 0
+  return total - VISIBLE_LIMIT
+}
+
+function toggle(id: string) {
+  expanded.value = { ...expanded.value, [id]: !expanded.value[id] }
+}
+
 /* 三处数字口径不同源，卡头 title 一次讲清，避免读者拿它们互相对账 */
 const countHint = computed(() => {
   const skills = props.stage?.skills.length ?? 0
@@ -113,9 +153,10 @@ const countHint = computed(() => {
 </script>
 
 <style scoped>
-/* 超宽屏上限（2026-12-05 4K 走查）：3495px 宽时三张卡各 1159px，
-   每张只有两三行短内容，留白比正文还多。限 2000px 并居中。 */
-.smc { display: grid; gap: 8px; max-width: 2000px; margin: 0 auto; width: 100%; }
+/* 宽度交给页面容器（2026-12-05 收尾第 3 轮）：原先这里与 StageFieldTable 各挂一份
+   max-width: 2000px + margin: auto，超宽屏下两块的收窄点不同，页面出现两条右缘基准线。
+   全页宽度上限现在只在 Orchestrator 定义一次（--orch-max），组件内不自钉宽度。 */
+.smc { display: grid; gap: 8px; min-width: 0; }
 .smc__head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .smc__title { margin: 0; font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); }
 .smc__meta { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
@@ -125,14 +166,32 @@ const countHint = computed(() => {
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 10px;
 }
+/* 机制卡压缩（2026-12-05 收尾第 3 轮）：原先每张卡 padding 12/14 + 条目 5px 竖距，
+   goal 这种只有 1 项的阶段也要占 136px 高，把头部长到 4 层。现在：
+   头行与首条并排的留白收紧（gap 8→6、padding 12→10、条目 5→4），
+   单条目阶段实测压到 ~100px，同一屏能多出一行表格。 */
 .smc__card {
   display: grid;
   align-content: start;
-  gap: 8px;
-  padding: 12px 14px;
+  gap: 6px;
+  padding: 10px 12px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-md);
   background: var(--mk-surface);
+}
+/* 三张卡的语义色（2026-12-05 第四轮）：与总览/连线图同一套 3+1 色板——
+   主 LLM = 主干蓝，代码硬闸 = 底座青绿，可选决策门 = 旁路紫。
+   只给两处颜色：卡左 2px 竖条 + 标题前的 6px 色点。卡片本身仍是中性卡面。 */
+.smc__card--llm { border-left: 2px solid var(--mk-role-trunk); }
+.smc__card--code { border-left: 2px solid var(--mk-role-base); }
+.smc__card--decision { border-left: 2px solid var(--mk-role-bypass); }
+.smc__card--llm { --smc-ink: var(--mk-role-trunk-ink); }
+.smc__card--code { --smc-ink: var(--mk-role-base-ink); }
+.smc__card--decision { --smc-ink: var(--mk-role-bypass-ink); }
+.smc__dot {
+  width: 6px; height: 6px; flex: none;
+  border-radius: 50%;
+  background: var(--smc-ink, var(--mk-faint));
 }
 /* 三层不再各挂一条彩边（2026-12-05 第二轮走查）：蓝 / 青 / 紫三色描边与全站
    1px 中性细线不一致，三张卡放在一起像三块不同来源的插件。现在统一中性细框，
@@ -177,4 +236,17 @@ const countHint = computed(() => {
   text-overflow: ellipsis;
 }
 .smc__empty { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+/* 「还有 N 项」：与空态同一档语气——它是列表的续行说明，不是行动号召 */
+.smc__more {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+  text-align: left;
+  cursor: pointer;
+}
+.smc__more:hover { color: var(--mk-blue-text); text-decoration: underline; }
 </style>

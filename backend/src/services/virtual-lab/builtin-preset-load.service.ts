@@ -86,7 +86,8 @@ export interface LoadBuiltinVirtualLearnersResult extends EnsureBuiltinLearnersR
 
 interface InstanceRow {
   id: string;
-  userId: string;
+  /** 列可空；内置实例由 seeder 创建，实际总带账号 */
+  userId: string | null;
   presetKey: string | null;
   presetVersion: number | null;
   tags: string | null;
@@ -154,7 +155,8 @@ export async function getBuiltinPresetOverview(
       state: resolveState(relation, contentDrifted),
       instance: {
         profileId: row.id,
-        userId: row.userId,
+        // 内置实例实际总带账号；列可空只是为了类型，取不到时给空串而不是把 null 传给视图
+        userId: row.userId ?? '',
         presetVersion: Number(row.presetVersion ?? 0),
         updatedAt: row.updatedAt ? row.updatedAt.toISOString() : null,
         relation,

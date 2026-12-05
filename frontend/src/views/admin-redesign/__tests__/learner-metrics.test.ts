@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 四读数口径单点（LearnerDetail 两处渲染点 + VirtualProfile 两处 + 学习端完课卡共用）。
  * 本用例锁三件事：

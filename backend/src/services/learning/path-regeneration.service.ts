@@ -150,7 +150,7 @@ export function buildStoredGoalPathRequest(path: RegenerablePath, adjustments?: 
 
 export async function buildGoalPathRequestFromConversation(path: RegenerablePath) {
   const sourceConversationId = extractStoredSourceConversationId(path.aiPromptTemplate)
-  const conversation = await findGoalConversationForPathSummary(sourceConversationId, path.id, path.userId)
+  const conversation = await findGoalConversationForPathSummary(sourceConversationId ?? null, path.id, path.userId)
 
   if (!conversation) {
     return null

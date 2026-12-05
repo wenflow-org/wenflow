@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 教学图确定性渲染器（2026-10-18 扩图型）：规格 → SVG 字符串。
  *

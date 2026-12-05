@@ -19,6 +19,7 @@ import {
   parseBlackboxAction,
   terminateSession,
 } from './virtual-learners.assisted-shared';
+import { requireUser } from '../../middleware/require-user';
 
 export function registerAssistedBlackboxRoutes(router: Router): void {
 router.post('/:id/start-blackbox-session', async (req: Request, res) => {
@@ -36,7 +37,7 @@ router.post('/:id/start-blackbox-session', async (req: Request, res) => {
       storyId,
       storyIndex,
       frictionBudget,
-      blackboxOperatorId: req.user.userId
+      blackboxOperatorId: requireUser(req).userId
     });
     if (!session) return res.status(404).json({ success: false, error: '虚拟用户不存在' });
     const autopilot = await startSessionAutopilot(session.id, autopilotChoice.skip);
@@ -87,7 +88,7 @@ router.post('/sessions/:sessionId/blackbox-rerun', async (req: Request, res) => 
     }
     const rerun = await createSessionForProfile(source.virtualProfileId, {
       frictionBudget,
-      blackboxOperatorId: req.user.userId,
+      blackboxOperatorId: requireUser(req).userId,
       experimentId: sourceState.experiment.experimentId,
       parentRunId: sourceState.experiment.runId,
       actorProfileOverride: snapshot.actorProfile,
@@ -109,12 +110,12 @@ router.post('/sessions/:sessionId/blackbox-action', async (req: Request, res) =>
     const action = parseBlackboxAction(req.body);
     const command = await blackboxVirtualLearnerRunner.runCommand({
       sessionId: req.params.sessionId,
-      operatorId: req.user.userId,
+      operatorId: requireUser(req).userId,
       commandId: getBlackboxCommandId(req),
       kind: 'action',
       request: action,
       expectedTraceCount: getExpectedBlackboxTraceCount(req)
-    }, () => blackboxVirtualLearnerRunner.act(req.params.sessionId, req.user.userId, action));
+    }, () => blackboxVirtualLearnerRunner.act(req.params.sessionId, requireUser(req).userId, action));
     res.json({ success: true, data: command.result, reused: command.reused });
   } catch (error) {
     logger.error('执行黑盒学习者动作失败:', error);
@@ -126,12 +127,12 @@ router.post('/sessions/:sessionId/blackbox-step', async (req: Request, res) => {
   try {
     const command = await blackboxVirtualLearnerRunner.runCommand({
       sessionId: req.params.sessionId,
-      operatorId: req.user.userId,
+      operatorId: requireUser(req).userId,
       commandId: getBlackboxCommandId(req),
       kind: 'step',
       request: {},
       expectedTraceCount: getExpectedBlackboxTraceCount(req)
-    }, () => blackboxVirtualLearnerRunner.autoStep(req.params.sessionId, req.user.userId));
+    }, () => blackboxVirtualLearnerRunner.autoStep(req.params.sessionId, requireUser(req).userId));
     res.json({ success: true, data: command.result, reused: command.reused });
   } catch (error) {
     logger.error('执行黑盒自动步骤失败:', error);
@@ -143,12 +144,12 @@ router.post('/sessions/:sessionId/blackbox-observe', async (req: Request, res) =
   try {
     const command = await blackboxVirtualLearnerRunner.runCommand({
       sessionId: req.params.sessionId,
-      operatorId: req.user.userId,
+      operatorId: requireUser(req).userId,
       commandId: getBlackboxCommandId(req),
       kind: 'observe',
       request: {},
       expectedTraceCount: getExpectedBlackboxTraceCount(req)
-    }, () => blackboxVirtualLearnerRunner.observe(req.params.sessionId, req.user.userId));
+    }, () => blackboxVirtualLearnerRunner.observe(req.params.sessionId, requireUser(req).userId));
     res.json({ success: true, data: command.result, reused: command.reused });
   } catch (error) {
     logger.error('刷新黑盒平台观察失败:', error);
@@ -260,7 +261,7 @@ router.post('/sessions/terminate', async (req: Request, res) => {
         currentStage: session.currentStage
       });
       if (!dryRun) {
-        await terminateSession(session, req.user);
+        await terminateSession(session, requireUser(req));
       }
       result.terminated += 1;
     }

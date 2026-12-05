@@ -182,7 +182,7 @@ export async function buildPreviousStageOutcome(
       pathId,
       scope: 'path',
     });
-    const knowledgeMemory = (snapshot?.knowledgeMemory || {}) as Record<string, unknown>;
+    const knowledgeMemory = (snapshot?.knowledgeMemory || {}) as unknown as Record<string, unknown>;
 
     // 上一阶段最近一次完成的课堂 wrapup：stillLearning 知识点是「讲过但没掌握」的直接证据
     const previousMilestones = await prisma.milestones.findMany({

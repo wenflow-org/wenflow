@@ -65,6 +65,8 @@ export class LessonKnowledgeEnrichmentConsumer {
 
   async handle(event: DurableDomainEvent): Promise<void> {
     if (event.type !== 'lesson:completed' || !event.userId) return;
+    // 收窄后的 userId 落到局部常量：event.userId 的类型收窄进不了下方的事务回调
+    const userId = event.userId;
 
     const receipt = await prisma.domain_event_inbox.findUnique({
       where: { consumerId_eventId: { consumerId: CONSUMER_ID, eventId: event.id } }
@@ -158,7 +160,7 @@ export class LessonKnowledgeEnrichmentConsumer {
             id: `lev_${event.id}_session_knowledge_v1`,
             eventId: event.id,
             evidenceKey: 'lesson:session-knowledge-distiller:v1',
-            userId: event.userId,
+            userId: userId,
             pathId: data.pathId || null,
             milestoneId: data.milestoneId || null,
             taskId: data.taskId || null,
@@ -171,7 +173,7 @@ export class LessonKnowledgeEnrichmentConsumer {
             id: `lev_${event.id}_dialogue_concepts_v1`,
             eventId: event.id,
             evidenceKey: 'lesson:dialogue-concept-extractor:v1',
-            userId: event.userId,
+            userId: userId,
             pathId: data.pathId || null,
             milestoneId: data.milestoneId || null,
             taskId: data.taskId || null,
@@ -193,7 +195,7 @@ export class LessonKnowledgeEnrichmentConsumer {
 
     // 用户 KC 升格判定（2026-12-03）：独立于增强证据事务，失败 fail-closed、不回滚上面的证据。
     await runKcPromotionForLesson({
-      userId: event.userId,
+      userId: userId,
       pathId: data.pathId || null,
       sessionId: data.sessionId || null,
       eventId: event.id,

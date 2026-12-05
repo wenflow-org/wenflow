@@ -43,7 +43,7 @@ export function normalizeAllowedStrategy(value: string | undefined) {
 }
 
 export function deriveFallbackStrategies(input: TeachingTurnInput): string[] {
-  return getFallbackStrategies(input.scenario.taskProfile?.knowledgeType);
+  return getFallbackStrategies(input.scenario.taskProfile?.knowledgeType ?? undefined);
 }
 
 export function filterOverlyBroadKnowledgePoints(points: TeachingTurnKnowledgePoint[], input: TeachingTurnInput): TeachingTurnKnowledgePoint[] {

@@ -665,7 +665,9 @@ export interface PathOutput {
   summary?: string;
   subject: string;
   totalMilestones: number;
-  estimatedHours?: number;
+  /** 学时/周数经 normalizeOutput 钳制：非法值置 null，由下游按 0 兜底（见 index.ts 的 clampHours/clampWeeks） */
+  estimatedHours?: number | null;
+  estimatedWeeks?: number | null;
   cognitiveCore?: {
     cognitiveDomain?: string;
     coreConcepts?: Array<{

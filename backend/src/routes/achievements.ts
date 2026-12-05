@@ -2,6 +2,7 @@
 import express from 'express';
 import achievementService from '../services/achievements/achievement.service';
 import { authMiddleware } from '../middleware/auth.middleware';
+import { requireUser } from '../middleware/require-user';
 
 const router = express.Router();
 
@@ -11,7 +12,7 @@ router.use(authMiddleware);
 // 获取所有成就及其解锁状态
 router.get('/all', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
 
     const achievements = await achievementService.getAllAchievementsWithStatus(userId);
 

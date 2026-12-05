@@ -250,6 +250,11 @@ export async function buildActorAuditInput(runner: BlackboxRunnerHost, session: 
   }
 
 export function buildSharedAuditTrace(runner: BlackboxRunnerHost, session: VirtualSessionRow, state: StageResults) {
+    // 汇总要读 experiment 段；没有这一段的会话不是黑盒实验，明确报错而不是读 undefined 的属性
+    const experiment = state.experiment
+    if (!experiment) {
+      throw new BlackboxRunStateError('当前会话缺少 experiment 段，无法生成审计汇总', 'BLACKBOX_EXPERIMENT_MISSING')
+    }
     const rawPublic = Array.isArray(state.blackbox?.publicTrace) ? state.blackbox.publicTrace : []
     const publicTrace = runner.compactTrace(rawPublic, 120).map((entry: BlackboxPublicTraceEntry) => ({
       timestamp: String(entry?.timestamp || ''),
@@ -265,12 +270,12 @@ export function buildSharedAuditTrace(runner: BlackboxRunnerHost, session: Virtu
       stageCoverage[stage] = observedCounts[stage] > 0
     }
     const originalPublicTraceCount = Math.max(rawPublic.length, runner.currentTraceSequence(state))
-    const declaredStageScope = state.experiment.declaredStageScope
-    const startedAt = state.experiment?.createdAt || session.createdAt?.toISOString?.() || null
+    const declaredStageScope = experiment.declaredStageScope
+    const startedAt = experiment.createdAt || session.createdAt?.toISOString?.() || null
     const completedAt = session.completedAt?.toISOString?.() || null
     const summary: BlackboxExperimentSummary = {
-      experimentId: state.experiment.experimentId,
-      runId: state.experiment.runId,
+      experimentId: experiment.experimentId,
+      runId: experiment.runId,
       virtualSessionId: session.id,
       mode: 'blackbox-api',
       status: session.status,

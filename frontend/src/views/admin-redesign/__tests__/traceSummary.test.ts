@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 裁判旁路诊断轨迹键值摘要单源测试（ADMIN_DEEP_SESSION_AUDIT C3）：
  * 800 字符截断 JSON → 阶段/状态/关键指标行；原文 JSON 保留

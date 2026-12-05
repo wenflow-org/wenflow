@@ -15,9 +15,14 @@ export function detectEol(text: string): Eol {
   return text.includes('\r\n') ? '\r\n' : '\n';
 }
 
-/** 把任意文本的换行归一为指定 EOL（幂等） */
+/** 把任意文本的换行归一为指定 EOL（幂等）。
+ *
+ *  两段式：先把 CRLF 与「孤立的 CR」都折成 LF，再按目标 EOL 展开。
+ *  孤立 CR 必须一起处理，否则 `'\r\r\n'` 归一为 LF 后仍留着 `'\r\n'`（第一次留下的 CR 与 LF 又组成 CRLF），
+ *  得要第二次才收敛——2026-12-05 性质测试用 `'\r\r\n'` 反例抓到的不幂等。
+ */
 export function withEol(text: string, eol: Eol): string {
-  const normalized = text.replace(/\r\n/g, '\n');
+  const normalized = text.replace(/\r\n?/g, '\n');
   return eol === '\n' ? normalized : normalized.replace(/\n/g, '\r\n');
 }
 

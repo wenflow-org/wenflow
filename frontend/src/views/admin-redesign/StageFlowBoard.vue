@@ -12,6 +12,12 @@
 -->
 <template>
   <div class="sfb">
+    <!-- 一条工具栏（2026-12-05 收尾第 3 轮）：此前「分组表 | 连线图」+ 居中浮着的
+         `N 条字段路由 · M 个数据族` + 右端「查看编排文件」占一行，下面再一行搜索 + 两个筛选，
+         页头还有第三个搜索框——四层横向控件叠着，左缘对不齐。
+         现在：视图切换在最左，紧接唯一一个搜索框（阶段内筛选 + 跨阶段命中都在这一框里），
+         然后两个筛选；统计读数并进筛选行右侧，不再独占一行居中漂浮。
+         「查看编排文件」上移到页头 actions（它与「看数据」无关，属于页面级只读入口）。 -->
     <div class="sfb__bar">
       <div class="sfb__views" role="tablist" aria-label="流转视图形态" @keydown="onViewKeydown">
         <button
@@ -30,42 +36,52 @@
           :data-view-idx="i"
         >{{ v.label }}</button>
       </div>
-      <span class="sfb__count" :title="countHint">{{ chipCount }} 条字段路由 · {{ familyCount }} 个数据族</span>
-      <!-- 查看编排文件（2026-12-05 第二轮走查）：原挂在一条只剩一项的二级页签栏右端，
-           那条页签栏撤掉后并到这条工具栏，与视图切换同排。 -->
-      <button
-        v-if="showOpenFile"
-        type="button"
-        class="mk-btn mk-btn--sm sfb__openfile"
-        title="只读查看本阶段编排文件。弹窗内可复制路径。修改请走仓库 / AI 工作流"
-        @click="emit('open-file')"
-      >查看编排文件</button>
-    </div>
 
-    <!-- 工具栏（2026-12-05 收尾第 2 轮）：原「字段路由」页签撤除，它自带的搜索与角色筛选
-         搬到这里。此前两个页签看的是同一批字段的两张表，只是风格不同——读者被迫记住
-         「搜索在另一个页签里」。现在整页一张表 + 一条工具栏。 -->
-    <div v-if="view === 'table'" class="sfb__tools">
-      <label class="sfb__search">
+      <label v-if="view === 'table'" class="sfb__search">
         <input
           v-model="keyword"
           type="search"
           class="sfb__search-input"
-          placeholder="搜索字段 / 含义 / 产出方 / 去向"
+          placeholder="搜字段 / 含义 / 产出方"
           spellcheck="false"
+          :title="`本阶段字段实时筛出。同一字段若也在别的阶段被写或读，结果里会一并列出`"
         />
         <button v-if="keyword" type="button" class="sfb__search-clear" title="清除" @click="keyword = ''">✕</button>
+        <!-- 跨阶段命中：本阶段的字段在表里实时筛出，但同一字段可能也在别的阶段被写或读。
+             以前那要靠页头另一个搜索框，读者得先知道「这个框只搜本页、那个框搜全站」。
+             现在同一框里给出跨阶段结果，点一条直接跳到那个阶段并打开字段详情。 -->
+        <div v-if="keyword.trim() && crossHits.length" class="sfb__cross">
+          <div class="sfb__cross-head">其它阶段也用到这些字段</div>
+          <button
+            v-for="hit in crossHits"
+            :key="`${hit.stageId}:${hit.fieldId}`"
+            type="button"
+            class="sfb__cross-item"
+            @click="openCrossHit(hit)"
+          >
+            <span class="mono sfb__cross-id">{{ hit.fieldId }}</span>
+            <span class="sfb__cross-meta">{{ hit.stageName }}</span>
+          </button>
+        </div>
       </label>
-      <select v-model="roleFilter" class="sfb__select" aria-label="按必填性筛选">
-        <option value="">全部必填性</option>
-        <option v-for="r in roleOptions" :key="r.id" :value="r.id">{{ r.label }}</option>
-      </select>
-      <select v-model="producerFilter" class="sfb__select" aria-label="按产出方筛选">
-        <option value="">全部产出方</option>
-        <option v-for="p in producerOptions" :key="p" :value="p">{{ p }}</option>
-      </select>
-      <button v-if="filterActive" type="button" class="mk-btn mk-btn--sm" @click="resetFilters">清除筛选</button>
-      <span v-if="filterActive" class="sfb__hit">{{ filteredChips.length }} / {{ chipCount }} 条</span>
+
+      <!-- 筛选只在表格视图有意义：连线图有自己的搜索（高亮画布里的芯片）与「显示内部字段」，
+           这一行的控件搬到那边会形成两套筛选，读者又得分辨哪个作用于哪块。 -->
+      <template v-if="view === 'table'">
+        <select v-model="roleFilter" class="sfb__select" aria-label="按必填性筛选">
+          <option value="">全部必填性</option>
+          <option v-for="r in roleOptions" :key="r.id" :value="r.id">{{ r.label }}</option>
+        </select>
+        <select v-model="producerFilter" class="sfb__select" aria-label="按产出方筛选">
+          <option value="">全部产出方</option>
+          <option v-for="p in producerOptions" :key="p" :value="p">{{ p }}</option>
+        </select>
+        <button v-if="filterActive" type="button" class="mk-btn mk-btn--sm" @click="resetFilters">清除筛选</button>
+        <span v-if="filterActive" class="sfb__hit">{{ filteredChips.length }} / {{ chipCount }} 条</span>
+      </template>
+
+      <!-- 读数靠右但不居中漂浮：它是这组控件的注脚，不是标题 -->
+      <span class="sfb__count" :title="countHint">{{ chipCount }} 条字段路由 · {{ familyCount }} 个数据族</span>
     </div>
 
     <StageFieldTable
@@ -119,8 +135,8 @@ const props = defineProps<{
   promptRoleMeta: RoleMeta[]
   focusFamily: string
   reloadTick: number
-  /** 是否在工作台工具栏给「查看编排文件」入口（Orchestrator 传 true） */
-  showOpenFile?: boolean
+  /** 跨阶段字段索引（Orchestrator 的 globalFieldIndex）：同一框里给出「别的阶段也用到」 */
+  globalIndex?: Array<{ stageId: string; stageName: string; fieldId: string }>
 }>()
 
 const emit = defineEmits<{
@@ -128,8 +144,8 @@ const emit = defineEmits<{
   stage: [string]
   /** 表格行点开字段详情：由 Orchestrator 转给页级检视抽屉 */
   'open-field': [chip: FlowChip]
-  /** 打开本阶段编排文件只读弹窗（宿主在 Orchestrator） */
-  'open-file': []
+  /** 跨阶段命中：跳到该阶段并打开字段详情 */
+  'open-global-field': [payload: { stageId: string; fieldId: string }]
 }>()
 
 /* 视图偏好落 localStorage：读者选过连线图，下次进这页还是连线图。
@@ -214,6 +230,28 @@ function resetFilters() {
   producerFilter.value = ''
 }
 
+/* 跨阶段命中（2026-12-05 收尾第 3 轮）：同一框里补上「别的阶段也用到这些字段」。
+   只在搜索框有输入时算，最多 6 条——它是对本阶段结果的一个补充，不是第二个搜索结果页。 */
+const crossHits = computed(() => {
+  const kw = keyword.value.trim().toLowerCase()
+  if (!kw || !props.globalIndex?.length) return []
+  const local = new Set(props.chips.map((c) => c.fieldId))
+  const out: Array<{ stageId: string; stageName: string; fieldId: string }> = []
+  for (const e of props.globalIndex) {
+    if (e.stageId === props.stage) continue
+    if (local.has(e.fieldId) && e.stageId === props.stage) continue
+    if (!e.fieldId.toLowerCase().includes(kw)) continue
+    if (out.some((x) => x.stageId === e.stageId && x.fieldId === e.fieldId)) continue
+    out.push(e)
+    if (out.length >= 6) break
+  }
+  return out
+})
+
+function openCrossHit(hit: { stageId: string; fieldId: string }) {
+  emit('open-global-field', hit)
+}
+
 /* 切阶段时清空筛选：上一阶段的筛选条件在新阶段多半一条也命中不了，
    留着会让读者看到一张空表却不知道是「真没有」还是「筛掉了」。 */
 watch(() => props.stage, () => {
@@ -223,13 +261,18 @@ watch(() => props.stage, () => {
 /* 本表口径写清楚（Request D 病根 5：同一概念三套数字）。 */
 const countHint = computed(() => `本页签：${chipCount.value} 条字段路由行（一条 = 产出方 × 字段）。
 这与页签上的「N 个」名册 Skill 数不同源——名册数是编排名录条目，
-路由行是编排文件里逐字段的声明。栅栏遥测的硬闸/决策门计数又是第三套数。`)
+路由行是编排文件里逐字段的声明。栅栏遥测的硬闸/决策门计数又是第三套数。
+注意「条字段路由」与连线图里的「N 字段」也不同源：前者按产出方展开、同一字段可多行，
+后者该阶段去重后的字段定义数。`)
 </script>
 
 <style scoped>
 /* 单列显式 minmax(0,1fr)：隐式 auto 轨道的下限是 max-content，表格的最小宽度会顶穿容器。 */
 .sfb { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
-.sfb__bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+/* 单条工具栏（2026-12-05 收尾第 3 轮）：视图切换 + 搜索 + 两枚筛选 + 清除 + 读数，全在一行。
+   读数用 margin-left: auto 贴右缘 —— 它不再独占一行居中飘着（那样会在表格上方留一条
+   只有两个数字的空白带，还把页面的左右基准线切成第三段）。窄屏自动折行。 */
+.sfb__bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .sfb__views { display: inline-flex; padding: 2px; border-radius: var(--mk-radius-md); background: color-mix(in srgb, var(--mk-line) 34%, transparent); }
 .sfb__view {
   padding: 4px 12px;
@@ -243,17 +286,21 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
   cursor: pointer;
 }
 .sfb__view.is-on { background: var(--mk-surface); color: var(--mk-ink); box-shadow: var(--mk-shadow-sm); }
-.sfb__count { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-variant-numeric: tabular-nums; }
+.sfb__count {
+  margin-left: auto;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
-/* 工具栏：搜索框 + 两枚筛选 + 清除。与全站列表页同一套控件档（高度 28、细边、软底）。 */
-.sfb__tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sfb__search {
   position: relative;
   display: inline-flex;
   align-items: center;
-  min-width: 260px;
-  max-width: 380px;
-  flex: 1 1 260px;
+  min-width: 240px;
+  max-width: 360px;
+  flex: 1 1 240px;
 }
 .sfb__search-input {
   width: 100%;
@@ -278,6 +325,48 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
   font-size: var(--mk-fs-micro);
   cursor: pointer;
 }
+/* 跨阶段命中浮层：与全局搜索同样的菜单材质，但窄、最多 6 条——
+   它是本阶段搜索的补充提示，不抢表本身。 */
+.sfb__cross {
+  position: absolute;
+  top: 32px;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  display: grid;
+  max-height: 300px;
+  overflow-y: auto;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-md);
+  background: var(--mk-surface);
+  box-shadow: var(--mk-shadow-pop);
+}
+.sfb__cross-head {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--mk-line);
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+}
+.sfb__cross-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--mk-line);
+  background: transparent;
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.sfb__cross-item:last-child { border-bottom: 0; }
+.sfb__cross-item:hover { background: color-mix(in srgb, var(--mk-blue) 8%, transparent); }
+.sfb__cross-id { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sfb__cross-meta { color: var(--mk-faint); white-space: nowrap; }
+
 .sfb__select {
   height: 28px;
   padding: 0 6px;
