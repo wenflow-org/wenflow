@@ -3,7 +3,7 @@
     <!-- 页头：页名 + 动作区（账号范围 / 时间窗 / 统计方式 / 导出）。读数归下方 KPI 卡，页头不复述。
          2026-12-05：「统计截至 HH:mm」从动作区中间挪到页名旁的副文——它夹在三个控件之间时
          把一排控件读断，本身又不参与操作。 -->
-    <AdminPageHeader title="成本分析" :sub="statsAt ? `统计截至 ${statsAt}` : ''">
+    <MkPageHead title="成本分析" :sub="statsAt ? `统计截至 ${statsAt}` : ''">
       <template #actions>
         <!-- 时间窗口（2026-10-16 用户走查「这个地方不应该这么设计」）：
              原为独立一张通栏描边筛选条——1300px 宽只放 337px 控件，读作一张空卡，
@@ -46,7 +46,7 @@
         <!-- 2026-10-23：刷新走顶栏广播（liveRefreshSeq → refreshAll，summary/趋势/三表一起重拉），
              页头不再出第二颗；金额卡恢复同样由它兜住 -->
       </template>
-    </AdminPageHeader>
+    </MkPageHead>
 
     <!-- 调用成本 2026-09-29 收编进概览区（原私有 cost-strip 金额条与全站 KPI 语言不一致；
          单价未配置/加载失败态由 KPI 卡 hint + tone 承担）。2026-10-01 成本批：成本升为第一张卡 -->
@@ -355,7 +355,7 @@ import TcRankTable, { type RankRow } from './TcRankTable.vue'
 import TcModelList from './TcModelList.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
-import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import MkPageHead from '@/components/mk/MkPageHead.vue'
 import AdminKpiStrip from '@/components/admin/AdminKpiStrip.vue'
 import MkSelect from '@/components/mk/MkSelect.vue'
 import ScopeSegmentedControl from '@/components/mk/ScopeSegmentedControl.vue'
@@ -1055,15 +1055,10 @@ const trendCols = computed(() => trend.value.map((d) => {
    卡片在窄视口下易贴底被裁。.mk-page 全局已留 48px 呼吸位；这里再兜底一层最小底部留白，
    确保最后一行的 3px 不被视口/外层容器直接截断（不引入二次滚动）。 */
 .tc-page { padding-bottom: calc(var(--mk-page-pad-b) + 16px); }
-/* 页头动作区等高（2026-12-05 用户走查「控件塞太满、视觉太糙」）：
-   三段器 28px、MkSelect 32px、导出按钮 28px 并排时上下错字。
-   这里把页头内的下拉压到 28px 与另两个对齐——只作用于本页页头，
-   不改 MkSelect 全局的 32px（表单与工具栏仍用标准高度）。 */
-.tc-page :deep(.mk-pagehead__actions .mk-select__trigger) {
-  height: 28px;
-  font-size: var(--mk-fs-micro);
-}
-.tc-page :deep(.mk-pagehead__actions) { align-items: center; }
+/* 页头动作区等高已上移到 MkPageHead（2026-12-05）：本页原有一条局部 :deep 把
+   页头 MkSelect 压到 28px，另 5 个带下拉的页头没这条补丁，页头高度照样各说一套。
+   现在由 MkPageHead 统一声明 mk-select__trigger / mk-pillselect__trigger / mk-btn 的 28px，
+   这里不再重复。 */
 /* 窗口 pill 随页头动作区排布（2026-10-16）：与「导出报表/刷新」同一行，窄屏由
    MkPageHead__actions 的 flex-wrap 自动折行；不再有独立的描边筛选条。
    2026-12-05：`.tc-stats-at` 与 `.tc-scope` 已随改动删除——统计时刻改走页头 sub

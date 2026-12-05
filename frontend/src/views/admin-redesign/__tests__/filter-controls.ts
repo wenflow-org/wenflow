@@ -13,11 +13,23 @@ import type { VueWrapper } from '@vue/test-utils';
  * 取菜单节点，避免依赖 DOM 层级。
  */
 
-/** 某维的包裹层（含触发器与弹层）：按可见维度名定位 */
+/**
+ * 某维的包裹层（含触发器与弹层）：按维度名定位。
+ *
+ * 维度名有两种落位（2026-12-05 页头统一后）：
+ * - 卡头工具条：可见前缀 `.mk-pillselect__k`（「状态」「归属」…）；
+ * - 页头动作区：**不渲染可见前缀**（按钮本身已显示当前值，再加维度名会把右排挤满），
+ *   维度名只进 `aria-label`。
+ * 所以先按可见前缀找，找不到再退回 aria-label——否则同一枚「时间范围」在页头、
+ * 在卡头要写两套查询，测试也跟着分裂。
+ */
 function filterWrap<T extends ComponentPublicInstance>(w: VueWrapper<T>, dimLabel: string) {
-  const wrap = w
-    .findAll('.mk-pillselect-wrap')
-    .find((x) => x.find('.mk-pillselect__k').text() === dimLabel);
+  const wraps = w.findAll('.mk-pillselect-wrap');
+  const wrap = wraps.find((x) => {
+    const k = x.find('.mk-pillselect__k');
+    if (k.exists() && k.text() === dimLabel) return true;
+    return x.find('button.mk-pillselect').attributes('aria-label') === dimLabel;
+  });
   if (!wrap) throw new Error(`filter select not found: ${dimLabel}`);
   return wrap;
 }

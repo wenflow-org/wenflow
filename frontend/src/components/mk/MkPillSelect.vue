@@ -20,7 +20,8 @@ import type { FilterOption } from './adminFilterSelect'
 
 withDefaults(defineProps<{
   modelValue: string
-  label: string
+  /** 维度名。**页头动作区传空**：按钮本身已显示当前值，前缀只会挤满右排（2026-12-05 判例）。 */
+  label?: string
   options: ReadonlyArray<FilterOption>
   /** 该维是否偏离默认值（→ 浅蓝激活态 + 清除 ×） */
   active?: boolean
@@ -30,7 +31,7 @@ withDefaults(defineProps<{
   mono?: boolean
   /** 激活时是否给一键清除入口（默认给）。 */
   clearable?: boolean
-}>(), { active: false, ariaLabel: '', mono: false, clearable: true })
+}>(), { label: '', active: false, ariaLabel: '', mono: false, clearable: true })
 
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 </script>

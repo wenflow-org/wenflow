@@ -1,11 +1,11 @@
 <template>
   <div class="mk-page">
-    <!-- 页头只留页名 + 报告新鲜度（轮询页不放刷新钮，强制复检走失败态重试与修复后 refresh(true)） -->
-    <AdminPageHeader title="健康中心">
-      <template #actions>
-        <span v-if="refreshNote" class="hc-refresh-note" role="status" :title="refreshNoteTitle">{{ refreshNote }}</span>
-      </template>
-    </AdminPageHeader>
+    <!-- 页头只留页名 + 报告新鲜度（轮询页不放刷新钮，强制复检走失败态重试与修复后 refresh(true)）。
+         2026-12-05 页头统一：新鲜度是「这份报告多旧」的事实，与成本页「统计截至 HH:mm」同类——
+         走副文（页名右侧一行），不进动作区。动作区是留给「用户能点的东西」的，
+         之前的 12px 灰字混在按钮队列里，既破坏等高也读不成读数。 -->
+    <MkPageHead title="健康中心" :sub="refreshNote" :hint="refreshNoteTitle" />
+
 
     <!-- 运行时降级的原始来源（source/category × 次数）默认不进列表：
          列表只留人话摘要，开发排查时再点开这张抽屉逐字核对。 -->
@@ -279,7 +279,7 @@ import { EXTRA_CAPABILITY_SKILLS } from './capabilityCatalog'
 import MkKpi from '@/components/mk/MkKpi.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkSkeleton from '@/components/mk/MkSkeleton.vue'
-import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import MkPageHead from '@/components/mk/MkPageHead.vue'
 import AdminKpiStrip from '@/components/admin/AdminKpiStrip.vue'
 import AdminDetailDrawer from '@/components/admin/AdminDetailDrawer.vue'
 import { useEscape } from './useEscape'
@@ -998,8 +998,7 @@ defineExpose({ refresh })
 /* 页签内容容器（审核 #78：role=tabpanel）：原 <template> 不产生 DOM，卡片直接是 .mk-page 的
    grid 子项吃页面 gap；包一层 div 后需自持同款堆叠节拍与 min-width:0，避免卡间距塌陷/横向溢出 */
 .hc-panel { display: grid; gap: var(--mk-stack-gap); align-content: start; min-width: 0; }
-/* 页头报告新鲜度注记（轮询页不放手动刷新钮） */
-.hc-refresh-note { flex: none; align-self: center; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
+/* .hc-refresh-note 已删（2026-12-05 页头统一）：新鲜度改走页头副文，不再需要自定义注记样式 */
 /* 首载骨架（R3）：形状由 MkSkeleton 提供，本类只补占位布局与间距 */
 .hc-skel__kpi { display: grid; gap: 8px; align-content: start; }
 .hc-skel__rows { padding: 12px 16px 14px; }

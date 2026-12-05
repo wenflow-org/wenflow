@@ -1,10 +1,10 @@
 <template>
   <div class="mk-page mk-page--fill mg">
-    <!-- 页头：标题 + 一句定位（2026-10-10 用户拍板：术语表从抽屉改为独立页——
-         几十张词条卡是参考资料不是弹层，整页才有阅读宽度、可深链、可 Ctrl+F） -->
-    <header class="mg__head">
-      <h1 class="mg__title">运营术语表</h1>
-    </header>
+    <!-- 页头（2026-10-10 用户拍板：术语表从抽屉改为独立页——几十张词条卡是参考资料
+         不是弹层，整页才有阅读宽度、可深链、可 Ctrl+F）。
+         2026-12-05 页头统一：此前这里手写 header.mg__head + h1.mg__title，
+         字号/字重靠页面私有 CSS 对齐，逃过了全站页头规则（也逃过页头文案守卫）。 -->
+    <MkPageHead title="运营术语表" />
 
     <!-- 加载失败只给原因和重试：半套词条照常渲染时，没加载出来的分组会读成「没有这个词条」。
          红底错误条走共享 .mk-alert--row（与 Addons / 执行日志同一件），不再自搓红盒。 -->
@@ -158,6 +158,7 @@ import { errMsg } from './live'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
+import MkPageHead from '@/components/mk/MkPageHead.vue'
 
 interface PromptRoleMeta { id: string; label: string; hint: string }
 interface StageMeta { id: string; label: string; hint: string }
@@ -413,8 +414,6 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.mg__head { margin-bottom: 14px; }
-.mg__title { margin: 0 0 2px; font-size: var(--mk-admin-fs-page); font-weight: 600; color: var(--mk-ink); }
 
 /* 吸顶工具条：整页下滚时搜索/分类常驻（顶栏高度由壳层内容区决定，top:0 即内容区顶） */
 .mg__toolbar {
@@ -500,7 +499,6 @@ onMounted(() => {
 }
 
 @media (min-width: 2000px) {
-  .mg__title { font-size: var(--mk-admin-fs-page); }
   .mg__grid { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
 }
 </style>

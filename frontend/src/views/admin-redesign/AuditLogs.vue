@@ -3,20 +3,19 @@
     <!-- 页头（newui/admin pagehead）：页名随 tab（审计日志/登录审计）+ 导出/刷新上移。
          2026-10-27 用户「这里还有很多 pill，可以加上 KPI 面板」：失败 TOP 胶囊行退役，
          页头之下补 4 卡 KPI 带（记录总数 / 失败记录 / 失败率 / 失败动作）。 -->
-    <AdminPageHeader title="审计日志">
+    <MkPageHead title="审计日志">
       <template #actions>
         <!-- 2026-11-07 用户「时间范围在执行日志里在页头，到审计日志却掉到表格下方工具栏」：
-             它同时管顶部 4 张统计卡与下方表格，位置必须与执行日志一致（页头，导出左侧）。 -->
-        <div class="logs-window">
-          <MkPillSelect
-            :model-value="timeRange"
-            label="时间范围"
-            aria-label="时间范围"
-            :options="timeRangeOptions"
-            :active="timeRange !== 'all'"
-            @update:model-value="applyFilters"
-          />
-        </div>
+             它同时管顶部 4 张统计卡与下方表格，位置必须与执行日志一致（页头，导出左侧）。
+             2026-12-05 页头统一：去掉「时间范围」前缀（按钮本身写着「全部时间」），
+             并撤掉只为对齐而存在的外层 .logs-window 包裹。 -->
+        <MkPillSelect
+          :model-value="timeRange"
+          aria-label="时间范围"
+          :options="timeRangeOptions"
+          :active="timeRange !== 'all'"
+          @update:model-value="applyFilters"
+        />
         <button
           type="button"
           class="mk-btn mk-btn--sm"
@@ -24,7 +23,7 @@
           @click="goExport"
         >导出</button>
       </template>
-    </AdminPageHeader>
+    </MkPageHead>
 
     <!-- KPI 带（2026-10-27 用户「这里还有很多 pill，可以加上 KPI 面板」）：
          原「失败 25 + 各失败动作」常驻胶囊行改成读数面板。计数只在这里出现一次，
@@ -514,7 +513,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { adminAuditApi, type AuditLogQuery } from '@/api/adminApi'
 import { errMsg, shortId, liveRefreshSeq } from './live'
 import { prettyPayload } from './payload-format'
-import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import MkPageHead from '@/components/mk/MkPageHead.vue'
 import AdminKpiStrip from '@/components/admin/AdminKpiStrip.vue'
 import AdminStatusBadge from '@/components/admin/AdminStatusBadge.vue'
 import AdminDetailDrawer from '@/components/admin/AdminDetailDrawer.vue'

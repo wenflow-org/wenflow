@@ -283,9 +283,10 @@ describe('Skills 页 tab 收敛（健康中心独立成页）', () => {
     expect(wrapper.find('.hc-embedded').exists()).toBe(false);
     // 目录在位：KPI 卡带（无档案时 Skill 卡显 0；2026-10-04 状态条已退役）
     expect(wrapper.find('.mk-kpi-grid').exists()).toBe(true);
-    // 页头只剩「批量模型配置」（「批量跑评估」原属评估页，随该页一并下线）
+    // 页头动作区 = 统计窗口 + 「批量模型配置」（「批量跑评估」原属评估页，随该页一并下线）。
+    // 2026-12-05：窗口从表格卡头上行到这里——它驱动上方三张 KPI，是页面级口径。
     const actions = wrapper.findAll('.mk-pagehead__actions button').map((b) => b.text());
-    expect(actions).toEqual(['批量模型配置']);
+    expect(actions).toEqual(['近 7 天', '批量模型配置']);
     wrapper.unmount();
   });
 

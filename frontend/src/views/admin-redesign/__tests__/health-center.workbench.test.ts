@@ -181,7 +181,9 @@ describe('健康中心（G1）', () => {
     // hint、异常计数由概要 KPI 承载（检查异常 4 + 完成度未达标 2 = 原徽章「异常 6」同源拆解）、
     // 「更新于」并入页头注记；「上线」旧用词不回归（统一「已上线」，见下方 cards[3] 断言）
     expect(wrapper.find('.mk-status').exists(), '本页状态条已退役').toBe(false);
-    expect(wrapper.find('.hc-refresh-note').text()).toContain('更新于');
+    /* 2026-12-05 页头统一：「更新于 刚刚」= 数据新鲜度事实，从页头动作区挪到副文
+       （动作区只放能点的东西；总览的「数据截至」、成本页的「统计截至」同判例）。 */
+    expect(wrapper.find('.mk-pagehead__sub').text()).toContain('更新于');
 
     /* 概要 KPI 四张（P1#30 语义统一：value = 需处理数（0=好），
        tone 只挂真正异常卡——修复「登记总数 8 被着成警示琥珀」）。

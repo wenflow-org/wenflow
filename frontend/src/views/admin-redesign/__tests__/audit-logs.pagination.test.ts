@@ -228,12 +228,19 @@ describe('AuditLogs 传统分页（方案 A）', () => {
     expect(w.find('.al-fails').exists()).toBe(false);
     /* 2026-11-09 审计（图 6）：默认态只有「状态 + 动作」两枚筛选，失败动作下拉
        在状态切到「仅失败」后才出现（条件联动，避免与「动作」默认同值并列）。 */
-    expect(w.findAll('.mk-pillselect__k').map((x) => x.text())).toEqual(['时间范围', '状态', '类别', '动作']);
+    // 时间范围在页头动作区：不渲染可见前缀，维度名只在 aria-label（2026-12-05 页头统一）
+    expect(w.findAll('.mk-pillselect-wrap').map((wrap) => {
+      const k = wrap.find('.mk-pillselect__k');
+      return k.exists() ? k.text() : wrap.find('button.mk-pillselect').attributes('aria-label');
+    })).toEqual(['时间范围', '状态', '类别', '动作']);
     await card('失败记录').trigger('click');
     await flushPromises();
     await nextTick();
     // 进入失败域后：动作下拉让位给失败动作下拉，默认读「全部失败动作」
-    expect(w.findAll('.mk-pillselect__k').map((x) => x.text())).toEqual(['时间范围', '状态', '类别', '失败动作']);
+    expect(w.findAll('.mk-pillselect-wrap').map((wrap) => {
+      const k = wrap.find('.mk-pillselect__k');
+      return k.exists() ? k.text() : wrap.find('button.mk-pillselect').attributes('aria-label');
+    })).toEqual(['时间范围', '状态', '类别', '失败动作']);
     expect(filterValue(w, '失败动作')).toBe('');
     expect(filterOptions(w, '失败动作')).toEqual(['全部失败动作', 'user.delete 5']);
   });

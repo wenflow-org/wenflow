@@ -1,12 +1,11 @@
 <template>
   <div class="mk-page mk-page--fill">
     <!-- 页头：页名 + 时间窗 + 导出。 -->
-    <AdminPageHeader title="执行日志">
+    <MkPageHead title="执行日志">
       <template #actions>
         <div class="logs-window">
           <MkPillSelect
             :model-value="timeRange"
-            label="时间范围"
             aria-label="时间范围"
             :options="timeRangeOptions"
             :active="timeRangeActive"
@@ -32,7 +31,7 @@
           @click="exportJson"
         >导出</button>
       </template>
-    </AdminPageHeader>
+    </MkPageHead>
     <!-- 页级 KPI 带（2026-10-27 用户「执行日志的 kpi 设计和其他的都不一样」）：
          此前用 MkStatStrip layout=grid——那是详情页 hero 下面的一行读数条（无白面卡片、
          数值 18px 级），在本页既不成卡也不成带，与目标对话 / 教学会话 / 学习路径的 KPI
@@ -361,7 +360,7 @@ import Pagination from './Pagination.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkKpi from '@/components/mk/MkKpi.vue'
-import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import MkPageHead from '@/components/mk/MkPageHead.vue'
 import AdminKpiStrip from '@/components/admin/AdminKpiStrip.vue'
 import ExecLogDetailDrawer from './ExecLogDetailDrawer.vue'
 type ExecDrawerTab = 'io' | 'prompt' | 'timeline'
