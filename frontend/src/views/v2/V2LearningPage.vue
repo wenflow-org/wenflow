@@ -4881,6 +4881,10 @@ onBeforeUnmount(() => {
   border: 0; background: var(--blue); color: var(--text-on-primary);
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
   padding: 5px 14px; border-radius: var(--mk-radius-md); cursor: pointer;
+  /* 触控下沿 36（2026-12-05 视觉复核）：这行是续课的**主操作**，实测只有 28px 高，
+     比项目自己的 lt36=0 硬线还低。用 min-height 抬到 36 而不改 padding——
+     视觉密度不变，手指目标达标。 */
+  min-height: 36px;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
 .resume-line__go:hover { background: color-mix(in srgb, var(--blue-deep) 85%, var(--blue)); }
@@ -4891,6 +4895,9 @@ onBeforeUnmount(() => {
   border: 0; background: none; padding: 4px 6px;
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
   color: var(--faint); cursor: pointer;
+  /* 同上：实测 26px。它是弱出口，但仍是一次真实点击，抬到 36。 */
+  min-height: 36px;
+  display: inline-flex; align-items: center;
   transition: color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
 .resume-line__restart:hover { color: var(--muted); text-decoration: underline; }
@@ -4993,7 +5000,11 @@ onBeforeUnmount(() => {
 /* 编辑入口收进 meta 行：你 · 时间（左）… 铅笔（右），hover 消息显现 */
 .msg--user .msg__meta { display: inline-flex; align-items: center; gap: 7px; }
 .msg--user .msg__edit-btn {
-  width: 20px; height: 20px;
+  /* 热区（2026-12-05 视觉复核）：与 V2GoalConversation 对齐到同一口径——桌面档
+     20×20 低于本仓 36px 硬线（lt36 预算一律 0），抬到 36 并用负 margin 抵消占位，
+     meta 行高度不变；触屏档下面仍是 40。此前两个页面各写一套，课堂页漏了这次对齐。 */
+  width: 36px; height: 36px;
+  margin: -8px;
   display: inline-grid; place-items: center;
   padding: 0;
   border: 0;
@@ -5012,6 +5023,7 @@ onBeforeUnmount(() => {
     /* EG20：触屏触控地板 40（与 AI 操作条 msg-actions 同口径），图标居中 */
     width: 40px;
     height: 40px;
+    margin: -10px;
   }
 }
 /* 编辑态 */

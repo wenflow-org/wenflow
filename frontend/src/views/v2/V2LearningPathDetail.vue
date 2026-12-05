@@ -2867,6 +2867,10 @@ function onWindowResize() {
   margin-left: 8px; padding: 2px 8px; border-radius: 6px;
   border: 1px solid var(--line); background: transparent;
   color: var(--blue-deep); font: inherit; font-size: calc(11.5px * var(--mk-fs-scale)); cursor: pointer;
+  /* 触控下沿 36（2026-12-05 视觉复核）：实测 23px，低于本仓 lt36=0 的硬线。
+     它是任务行里唯一的「展开/收起目标」入口，抬 min-height 不改视觉密度。 */
+  min-height: 36px;
+  display: inline-flex; align-items: center;
 }
 .task__goal-toggle:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
 .task__goal-detail {

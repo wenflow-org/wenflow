@@ -349,9 +349,11 @@ watch(
   { immediate: true }
 )
 
-/* 两维筛选的选项（胶囊内嵌下拉）：空值 = 不筛该维，文案即「全部X」 */
+/* 两维筛选的选项（胶囊内嵌下拉）：空值 = 不筛该维 */
 const severityOptions = [
-  { value: '', label: '全部级别' },
+  /* 「全部级别」→「全部」：触发器已把 label（级别）与选中项并排渲染，
+     选项再写「全部级别」就是「级别 全部级别」（与状态同一判例，2026-11-09）。 */
+  { value: '', label: '全部' },
   { value: 'info', label: '通知' },
   { value: 'warning', label: '提醒' },
   { value: 'critical', label: '紧急' },

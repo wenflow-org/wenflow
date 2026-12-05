@@ -326,9 +326,10 @@ const loading = ref(false)
 const failed = ref(false)
 const kindFilter = ref('')
 const unreadOnly = ref(false)
-/** 类型维度选项（胶囊内嵌下拉）：空值 = 全部类型 */
+/** 类型维度选项（胶囊内嵌下拉）：空值 = 不筛该维。
+    「全部类型」→「全部」：触发器已把 label（类型）与选中项并排渲染（与状态同一判例）。 */
 const kindOptions = [
-  { value: '', label: '全部类型' },
+  { value: '', label: '全部' },
   { value: 'system', label: '系统' },
   { value: 'announcement', label: '公告提醒' },
   { value: 'achievement', label: '成就' },

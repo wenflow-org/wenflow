@@ -652,6 +652,10 @@ html, body {
   text-decoration: underline;
   cursor: pointer;
   font-weight: 800;
+  /* 触控下沿 36（2026-12-05 视觉复核）：裸文字按钮实测 30px 高，低于本仓 lt36=0 的硬线。
+     min-height 不改视觉密度，只把手指目标抬够；负 margin 保持原占位，错误条高度不变。 */
+  min-height: 36px;
+  display: inline-flex; align-items: center;
 }
 
 /* 表单自动填充：保持浅色主题，避免 Chrome 默认黄底 */

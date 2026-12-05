@@ -257,6 +257,10 @@ select.uc-field__input {
   background: transparent;
   color: inherit;
   font: inherit;
+  /* 触控下沿 36（2026-12-05 视觉复核）：裸文字按钮实测 19px 高——用户侧最矮的一处，
+     低于本仓 lt36=0 的硬线。min-height 只抬手指目标，不改变视觉密度。 */
+  min-height: 36px;
+  display: inline-flex; align-items: center;
 }
 
 /* ---------- 空态 ---------- */
