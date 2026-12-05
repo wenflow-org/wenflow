@@ -454,16 +454,19 @@ describe('LearnerDetail 记忆与复习 pane（2026-10-11 深设计）', () => {
     expect(rows[1].classes()).toContain('ld-memrow--uninit');
   });
 
-  it('状态徽章带判据 title；「未初始化」用中性灰而不是 info 蓝（2026-11-11）', async () => {
+  it('状态列是圆点 + 文字（非实心徽章）；「未初始化」用中性灰而不是 info 蓝（2026-11-11 / 2026-12-05）', async () => {
+    /* 2026-12-05 Quiet UI 降噪：记忆表状态列原为实心彩标（.mk-badge--ok/warn/muted），
+       一列全是胶囊时色块盖过读数。改成「圆点 + 文字」：常态 ok 走中性灰点，
+       只有真异常（warn/bad）才上色。判据 title 保留。 */
     const w = await mountMemory([
       trace({ conceptKey: 'k-uninit', label: '未初始化点', retrievability: null, dueAt: null, extractionCount: 0, lastSeenAt: null }),
       trace({ conceptKey: 'k-ok', label: '稳固点', retrievability: 0.95, dueAt: new Date(Date.now() + day).toISOString() }),
     ]);
-    const badges = w.findAll('#ld-panel-memory tbody .mk-badge');
-    const uninit = badges.find((b) => b.text() === '未初始化')!;
-    expect(uninit.classes()).toContain('mk-badge--muted');
+    const states = w.findAll('#ld-panel-memory tbody .ld-state');
+    const uninit = states.find((s) => s.text() === '未初始化')!;
+    expect(uninit.attributes('data-tone')).toBe('muted');
     expect(uninit.attributes('title')).toContain('尚无记忆记录');
-    const ok = badges.find((b) => b.text() === '稳固')!;
+    const ok = states.find((s) => s.text() === '稳固')!;
     expect(ok.attributes('title')).toContain('可提取率 ≥ 80%');
   });
 
@@ -1046,7 +1049,10 @@ describe('LearnerDetail 路径视角（页级作用域开关）', () => {
     }
   });
 
-  it('记忆块不随开关走：标注恒为跨全部路径，不再挂解释句', async () => {
+  it('记忆块的路径作用域控件与筛选口径同屏（2026-12-05 P0-4 反转 2026-11-09 裁定）', async () => {
+    /* 2026-11-09 的裁定是「数据本来就不随开关走」，但 2026-12-05 查明 memoryPaneRows
+       确实按概念台账 sourcePaths 收窄：20 条痕迹被静默压成 2 条，卡头还写「跨全部路径」。
+       控件必须出现，让读到的数与自己能改的筛选一致。 */
     routeQuery.tab = 'memory';
     // 卡体 v-if="memoryPaneRows.length"：无痕迹时整卡不渲染
     getMemoryTraces.mockResolvedValue([
@@ -1059,9 +1065,7 @@ describe('LearnerDetail 路径视角（页级作用域开关）', () => {
     ]);
     const w = await mountLd([]);
     await flushPromises();
-    // 记忆页签不渲染路径作用域控件（2026-11-09 走查：数据本来就不随它走，
-    // 控件摆在这里只会和卡上「不随『路径范围』收窄」的说明自相矛盾）
-    expect(w.find('#ld-scope-path').exists()).toBe(false);
+    expect(w.find('#ld-scope-path').exists()).toBe(true);
     const meta = w.find('#ld-panel-memory .mk-card__meta');
     expect(meta.text()).toContain('跨全部路径');
     // 2026-10-22 用户裁定：作用域由短标表达；2026-11-29 文案重设计后口径说明统一挂 title
@@ -2020,7 +2024,11 @@ describe('LearnerDetail 多路径作用域：概念与叙述按路径收窄', ()
       const empty = pane.text();
       expect(empty).not.toContain('该学习者还没有记忆记录');
       expect(empty).toContain('其他路径还有 1 条记忆记录');
-      expect(empty).toContain('证据');
+      /* 2026-12-05（P0-4）：本页签现在自带路径范围选择器（SCOPE_TABS 含 memory），
+         空态不必再让读者绕到「证据」页签去切——断言改成指向本页的路径范围控件。
+         注意控件挂在页签行右侧（`#ld-panel-memory` 之外），故按整页查。 */
+      expect(empty).toContain('路径范围');
+      expect(w.find('#ld-scope-path').exists()).toBe(true);
       w.unmount();
     } finally {
       if (origDetail) detailMock.mockImplementation(origDetail);

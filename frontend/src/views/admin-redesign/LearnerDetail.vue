@@ -88,7 +88,10 @@
            判据：**只在受它控制的三页签出现**（概览 / 证据 / 图谱 / 教学会话），
            不受控的两页签不渲染这个控件，页面也就不会出现自相矛盾的承诺。
            2026-11-30：证据/图谱/教学会话补「全部路径」档（这些端点本就支持 pathId=null
-           的跨路径口径）；概览仍按单条路径读，切回来会复位到最近活跃路径。 -->
+           的跨路径口径）；概览仍按单条路径读，切回来会复位到最近活跃路径。
+           2026-12-05（记忆与调度 P0-4）：memory 页签的行集本来就按路径收窄，
+           控件却在这里被隐藏——20 条痕迹被静默压成 2 条，卡头还写「全部路径」。
+           现在它归入受控页签，筛选口径与操作入口同屏。 -->
       <div v-if="scopeAppliesToTab" class="ld-scope" role="group" aria-label="路径范围">
         <label class="ld-scope__label" for="ld-scope-path">路径范围</label>
         <div class="ld-scope__select">
@@ -1256,7 +1259,19 @@
           </div>
         </div>
         <div class="mk-table-scroll">
-          <table class="mk-table">
+          <table class="mk-table ld-memtable">
+            <!-- 列宽契约（2026-12-05 Quiet UI 降噪 · P1）：此前「知识点」列吃光剩余宽度，
+                 与右侧读数之间裂开一大段纯黑空白；两列都画宽色条时整页又成了双排彩虹。
+                 现在：知识点列有上限、读数列定宽，掌握度留一根 56px 极细单色微条当强弱锚点，
+                 记忆强度只出右对齐等宽数字（不再画条——两列并排画条正是噪声主源）。 -->
+            <colgroup>
+              <col class="ld-memtable__col-concept" />
+              <col class="ld-memtable__col-meter" />
+              <col class="ld-memtable__col-num" />
+              <col class="ld-memtable__col-due" />
+              <col class="ld-memtable__col-extract" />
+              <col class="ld-memtable__col-state" />
+            </colgroup>
             <thead>
               <!-- 「来源」列名与取值不符（值是回忆次数与最近回忆时间，不是来源）→ 更名；
                    2026-11-11 用户「提取史是个什么说法」：「提取」是记忆学词汇，运营读起来像数据提取，
@@ -1293,30 +1308,33 @@
               <!-- 降透明度只标「未初始化」（无任何记忆痕迹），不标「无强度读数」：
                    待复习行可能同样没有 retrievability（FSRS 未算出），但它恰恰是最该看的一行 -->
               <tr v-for="r in memoryRowsFiltered" :key="r.key" :class="{ 'ld-memrow--uninit': r.uninit }">
-                <td class="ld-strong">{{ r.label }}</td>
-                <td>
-                  <span v-if="r.mastery != null" class="mk-meter" :title="`掌握度 ${r.mastery}%`">
-                    <span class="mk-minibar mk-meter__bar">
-                      <i class="mk-minibar__fill" :data-tone="r.masteryTone" :style="{ width: r.mastery + '%' }"></i>
-                    </span>
-                    <em class="mk-meter__val">{{ r.mastery }}%</em>
+                <td class="ld-strong ld-memtable__concept" :title="r.label">{{ r.label }}</td>
+                <td class="ld-memtable__mastery">
+                  <!-- 掌握度：保留一根 56px 极细单色微条 + 右对齐等宽数值。
+                       微条只表达强弱梯度（低掌握度用克制红），不再画成通栏宽条。 -->
+                  <span v-if="r.mastery != null" class="ld-metric" :title="`掌握度 ${r.mastery}%`">
+                    <span class="ld-metric__bar"><i :data-tone="r.masteryTone" :style="{ width: r.mastery + '%' }"></i></span>
+                    <em class="ld-metric__val" :class="{ 'ld-metric__val--low': r.mastery < 40 }">{{ r.mastery }}%</em>
                   </span>
                   <span v-else class="ld-none">—</span>
                 </td>
-                <td>
-                  <!-- 率值格走全站原语 .mk-meter（2026-11-09 收敛）：与同页「课内温故计划」
-                       的记忆强度同一渲染，不再一个横排一个上下堆叠 -->
-                  <span v-if="r.strength != null" class="mk-meter" :title="r.strengthTitle">
-                    <span class="mk-minibar mk-meter__bar">
-                      <i class="mk-minibar__fill" :data-tone="r.barTone" :style="{ width: r.strength + '%' }"></i>
-                    </span>
-                    <em class="mk-meter__val">{{ r.strength }}%</em>
-                  </span>
+                <td class="ld-memtable__num">
+                  <!-- 记忆强度：只出右对齐等宽数字（2026-12-05 Quiet UI）。
+                       与掌握度并排各画一条宽色条是整页噪声的主源，且上下两表绿/蓝撞色。 -->
+                  <em
+                    v-if="r.strength != null" class="ld-metric__val ld-metric__val--solo"
+                    :class="{ 'ld-metric__val--low': r.strength < 40 }" :title="r.strengthTitle"
+                  >{{ r.strength }}%</em>
                   <span v-else class="ld-none">—</span>
                 </td>
                 <td class="ld-sub" :class="{ 'ld-due--overdue': r.overdue }" :title="r.dueAbs || undefined">{{ r.due }}</td>
                 <td class="ld-sub" :title="r.seenAbs || undefined">{{ r.extract }}</td>
-                <td><span class="mk-badge" :class="`mk-badge--${r.tone}`" :title="r.stateTitle">{{ r.stateText }}</span></td>
+                <td>
+                  <!-- 状态：实心彩标退回「圆点 + 文字」（2026-12-05 Quiet UI）——一列全是胶囊时色块盖过读数 -->
+                  <span class="ld-state" :data-tone="r.tone" :title="r.stateTitle">
+                    <i class="ld-state__dot" aria-hidden="true"></i>{{ r.stateText }}
+                  </span>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -1682,8 +1700,12 @@ async function loadPathOptions(userId: string) {
   }
 }
 /** 支持「全部路径」档的页签：这三个页签的取数端点本就接受 pathId=null 的跨路径口径。
- *  概览/画像仍按单条路径读（概览切回来会复位到学习者当前路径）。 */
-const SCOPE_ALL_TABS: LdTab[] = ['evidence', 'graph', 'sessions']
+ *  概览/画像仍按单条路径读（概览切回来会复位到学习者当前路径）。
+ *  2026-12-05（记忆与调度走查 P0-4）：memory 加入——它的行集本来就按 conceptLedger 的
+ *  sourcePaths 收窄（见 memoryPaneRows），成员表却把这个控件藏起来，于是页面在用户
+ *  无法察觉、也无法修改的情况下把 20 条痕迹压成 2 条，还只写一行静态「全部路径」。
+ *  端点侧该页签读的是学习者级快照 + 概念台账，切「全部路径」不重拉数据，只是解除过滤。 */
+const SCOPE_ALL_TABS: LdTab[] = ['evidence', 'graph', 'sessions', 'memory']
 const scopeAllApplies = computed(() => SCOPE_ALL_TABS.includes(tab.value))
 /** 作用域下拉的选项：全部路径 + 路径标题/状态；「当前」改叫「最近活跃」，
  *  与路径卡的浅灰标签同词，避免和页级「正在查看」抢语义。 */
@@ -1876,8 +1898,11 @@ async function loadConceptGraph(userId: string, pathId: string | null = scopePat
 /** 路径轨已上移到页级（ld-scope）：同一个作用域同时管图与「概念掌握/证据/教学会话」，
  *  故图内不再自带路径轨（避免一屏两个同义控件）——作用域变化由 watch(scopePathId) 统一重拉。
  *  2026-11-09：只有这几页签的内容真按路径取；「画像」「记忆与调度」是学习者级快照，
- *  不渲染该控件（见模板注释）。 */
-const SCOPE_TABS: LdTab[] = ['overview', 'evidence', 'graph', 'sessions']
+ *  不渲染该控件（见模板注释）。
+ *  2026-12-05 修正（记忆与调度走查 P0-4）：memory 页签**确实**按路径取数
+ *  （memoryPaneRows 用概念台账 sourcePaths 收窄），把控件藏起来等于替用户做了
+ *  一个看不见也无法撤销的筛选决定。它归入受控页签。 */
+const SCOPE_TABS: LdTab[] = ['overview', 'evidence', 'graph', 'sessions', 'memory']
 const scopeAppliesToTab = computed(() => SCOPE_TABS.includes(tab.value))
 // 进入图 tab 时按需加载（同一学习者只加载一次；切走不清空，回来即见）
 watch([tab, () => subPage.value?.id], ([t, id]) => {
@@ -4392,11 +4417,30 @@ const pathStatus = computed<{ text: string; tone: 'ok' | 'info' | 'bad' | 'muted
    「来源」列：后端无出处字段，用 extractionCount/lastSeenAt 近似标注（口径见 title）。 */
 /* FSRS 到期三态：timeAgo 对未来时间返回「刚刚」，会把未到期复习项全部渲染成「到期：刚刚」——
    到期语义必须是 逾期/今天/N 天后；绝对时刻走 title。 */
+/* 2026-12-05 统一日界（学习状态 → 记忆与调度 走查 P0-2）：
+   此前 dueText 用「毫秒差 ≤ 0」判逾期，状态判定用「到期日 == 今天」判今日到期，
+   两把尺子不同：本日 00:00 之后、当前时刻之前的到期点，文字读「今天到期」，
+   状态却读「待复习」——同一行自相矛盾，还被拆成两个 pills 分档。
+   现在两处共用 dayIndexFromToday：按本地日历日比较，今天（含今天已过的时刻）一律「今天到期」。 */
+const MS_PER_DAY = 86400000
+/** 本地日历日差值：0=今天，负数=过去，正数=未来。用本地 00:00 对齐，避免时分秒干扰分天。 */
+function dayIndexFromToday(ts: number | null): number | null {
+  if (ts == null || !Number.isFinite(ts)) return null
+  const a = new Date(ts)
+  const b = new Date()
+  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  return Math.round((startOf(a) - startOf(b)) / MS_PER_DAY)
+}
 function dueText(dueAt: string): string {
-  const diffMs = new Date(dueAt).getTime() - Date.now()
-  if (!Number.isFinite(diffMs)) return '—'
-  const days = Math.floor(Math.abs(diffMs) / 86400000)
-  if (diffMs <= 0) return days >= 1 ? `已逾期 ${days} 天` : '今天到期'
+  const ts = new Date(dueAt).getTime()
+  if (!Number.isFinite(ts)) return '—'
+  // 未到今天的时刻（今天 00:00 之前）按天报，今天及以后按「今天到期 / N 天后」报
+  const diffMs = ts - Date.now()
+  if (diffMs <= 0) {
+    const days = Math.floor(Math.abs(diffMs) / MS_PER_DAY)
+    return days >= 1 ? `已逾期 ${days} 天` : '今天到期'
+  }
+  const days = Math.floor(diffMs / MS_PER_DAY)
   return days >= 1 ? `${days} 天后` : '今天到期'
 }
 
@@ -4412,10 +4456,11 @@ function dueText(dueAt: string): string {
 const MEM_STATE_HINT: Record<string, string> = {
   due: '已到复习期（含此前回忆过、还没算出记忆强度的点）',
   today: '今天到期但尚未逾期。与「稳固」不同，它需要在今天内完成复习',
-  ok: '可提取率 ≥ 80% 且未到复习期',
+  ok: '可提取率 ≥ 80%、掌握度 ≥ 40% 且未到复习期',
   learning: '可提取率 50-79%，仍在形成期',
   weak: '可提取率 < 50%，临近遗忘',
-  uninit: '尚无记忆记录（还没有回忆记录），不代表已掌握'
+  shaky: '记忆强度够高但掌握度不足 40%：还记得住，但没真正掌握，不能算稳固',
+  uninit: '尚无记忆记录（还没有回忆次数），不代表已掌握'
 }
 
 /** FSRS 普查表行（供客户端排序取数；其余字段与模板同源） */
@@ -4452,16 +4497,28 @@ const memoryPaneRows = computed<MemoryRow[]>(() => {
     const masteryTone: 'ok' | 'warn' | 'bad' | undefined =
       mastery == null ? undefined : mastery < 40 ? 'bad' : mastery < 80 ? 'warn' : 'ok'
     const dueTs = t.dueAt ? new Date(t.dueAt).getTime() : null
-    const overdue = dueTs != null && dueTs <= Date.now()
-    /* 今日到期 ≠ 稳固（2026-12-03）：同为「今天到期」的两行，一行绿「稳固」一行黄「待复习」，
-       差异只取决于到期时刻是否已过，读起来像状态判定错了。今日内到期统一报「今日到期」 */
-    const dueToday = !overdue && dueTs != null && new Date(dueTs).toDateString() === new Date().toDateString()
+    const dueDay = dayIndexFromToday(dueTs)
+    const overdue = dueDay != null && dueDay < 0
+    /* 「今天到期」= 到期日就是今天，**与当前时刻是否已过无关**（P0-2）：
+       同一行不该因为差几个小时就被拆成「待复习 / 今日到期」两档。逾期从「昨天及更早」起算。 */
+    const dueToday = dueDay === 0
+    /* 无记忆记录（extractionCount=0 且没有 FSRS 稳定性/上次复习）→ 排版期状态没有意义（P0-2）：
+       kt-estimate 源会先写一条 dueAt=now 的占位痕迹，把「还没学过」渲染成「今日到期 / 待复习」，
+       甚至算出「N 天后」——那是模型预估值，不是这个学习者的复习安排。
+       这类行的唯一诚实读数是「未初始化」，到期列也不该给出具体天数。 */
+    const neverSeen = strength == null && t.extractionCount === 0
     let state: { text: string; tone: 'ok' | 'warn' | 'bad' | 'info' | 'muted' }
-    if (overdue) state = { text: '待复习', tone: 'warn' }
+    /* 状态判定顺序（P0-2/P0-3）：
+       ① 未初始化优先——没有回忆记录就没有排期，不能判「待复习 / 今日到期」；
+       ② 掌握度下限——掌握度 < 40 的概念即便 FSRS 强度很高也不标「稳固」
+          （实测掌握度 20% + 强度 93% 挂大绿标，读起来像已掌握）。 */
+    if (neverSeen) state = { text: '未初始化', tone: 'muted' }
+    else if (overdue) state = { text: '待复习', tone: 'warn' }
     else if (dueToday) state = { text: '今日到期', tone: 'warn' }
     else if (strength == null) state = { text: '未初始化', tone: 'muted' }
     else if (strength < 50) state = { text: '薄弱', tone: 'bad' }
     else if (strength < 80) state = { text: '学习中', tone: 'info' }
+    else if (mastery != null && mastery < 40) state = { text: '把握不足', tone: 'warn' }
     else state = { text: '稳固', tone: 'ok' }
     const barTone: 'ok' | 'warn' | 'bad' | undefined =
       strength == null ? undefined : strength < 40 ? 'bad' : strength < 80 ? 'warn' : 'ok'
@@ -4480,7 +4537,16 @@ const memoryPaneRows = computed<MemoryRow[]>(() => {
       : t.lastSeenAt
         ? `最近 ${timeAgo(t.lastSeenAt)}`
         : '—'
-    const stateKey = overdue ? 'due' : dueToday ? 'today' : strength == null ? 'uninit' : strength < 50 ? 'weak' : strength < 80 ? 'learning' : 'ok'
+    /* stateKey 必须与上面的判定顺序逐条同序，否则 pills 分档与行内徽章会再次各说一套。 */
+    const stateKey = neverSeen
+      ? 'uninit'
+      : overdue ? 'due'
+      : dueToday ? 'today'
+      : strength == null ? 'uninit'
+      : strength < 50 ? 'weak'
+      : strength < 80 ? 'learning'
+      : (mastery != null && mastery < 40) ? 'shaky'
+      : 'ok'
     return {
       key: t.conceptKey,
       label: t.label || t.conceptKey,
@@ -4496,9 +4562,11 @@ const memoryPaneRows = computed<MemoryRow[]>(() => {
       /** 仅「未初始化」压暗（无任何痕迹）；待复习行可能同样没有强度读数，但恰恰最该被看见 */
       uninit: stateKey === 'uninit',
       overdue,
-      due: t.dueAt ? dueText(t.dueAt) : '—',
-      dueAbs: t.dueAt ? absTime(t.dueAt) : '',
-      dueTs: t.dueAt ? new Date(t.dueAt).getTime() : null,
+      /* 未初始化行不给到期读数（P0-2）：那条 dueAt 是 kt-estimate 写的占位排期，
+         渲染成「4 天后」会让读者以为系统已经为它排好了复习。 */
+      due: neverSeen ? '—' : (t.dueAt ? dueText(t.dueAt) : '—'),
+      dueAbs: neverSeen ? '' : (t.dueAt ? absTime(t.dueAt) : ''),
+      dueTs: neverSeen ? null : (t.dueAt ? new Date(t.dueAt).getTime() : null),
       extract,
       extractCount: t.extractionCount,
       seenAbs: t.lastSeenAt ? absTime(t.lastSeenAt) : ''
@@ -4524,11 +4592,12 @@ const memorySortedRows = computed(() =>
   })
 )
 /* 视角：分档计数从行派生；只有出现的档位才给 chips（+ 全部） */
-const memView = ref<'all' | 'due' | 'today' | 'ok' | 'weak' | 'learning' | 'uninit'>('all')
+const memView = ref<'all' | 'due' | 'today' | 'ok' | 'shaky' | 'weak' | 'learning' | 'uninit'>('all')
 const MEM_STATE_ORDER: Array<{ key: Exclude<typeof memView.value, 'all'>; label: string; title: string }> = [
   { key: 'due', label: '待复习', title: MEM_STATE_HINT.due },
   { key: 'today', label: '今日到期', title: MEM_STATE_HINT.today },
   { key: 'ok', label: '稳固', title: MEM_STATE_HINT.ok },
+  { key: 'shaky', label: '把握不足', title: MEM_STATE_HINT.shaky },
   { key: 'learning', label: '学习中', title: MEM_STATE_HINT.learning },
   { key: 'weak', label: '薄弱', title: MEM_STATE_HINT.weak },
   { key: 'uninit', label: '未初始化', title: MEM_STATE_HINT.uninit }
@@ -4547,7 +4616,7 @@ const memViews = computed(() => {
    状态档位与上方「视角」pills 同序（MEM_STATE_ORDER：待复习 → 稳固 → 学习中 → 薄弱 →
    未初始化）：同一屏上同一根轴只有一种顺序——pills 按强弱梯子读，列头排序却按需关注度
    排，用户点完列头会以为点错了。 */
-const MEM_STATE_RANK: Record<string, number> = { due: 0, today: 1, ok: 2, learning: 3, weak: 4, uninit: 5 }
+const MEM_STATE_RANK: Record<string, number> = { due: 0, today: 1, ok: 2, shaky: 3, learning: 4, weak: 5, uninit: 6 }
 const {
   toggle: toggleMemSort,
   sortState: memSortState,
@@ -4584,24 +4653,30 @@ const memMetaText = computed(() => {
   return allPathsScope.value.label
 })
 const memMetaTitle = computed(() => {
+  /* 2026-12-05 跨 Tab 口径（P0-4）：概览 / 图谱 / 本表读的是三份不同基数的账，
+     常态就不相等（实测同一学习者：概念台账 19 / 图谱节点 24 / 记忆痕迹 20），
+     但此前没有任何一处说明差异从哪来，读者只能当成「计数打架」。
+     这里把三者的口径一次讲清（卡头可见行仍只放作用域短标，不塞长句）。 */
+  const convention = '三处概念数常态不相等。概览只数已进入教学的概念清单，'
+    + '图谱另含尚未开讲的知识组件，本表按记忆痕迹逐条列。同一概念在不同路径各有一条痕迹，所以本表可能多于清单。'
   if (scopePathId.value && ledgerHasSourcePaths.value) {
-    return '统计方式：仅统计该路径记忆。其他路径的记录切「路径范围」查看。'
+    return `${convention} 统计方式：仅统计该路径记忆。其他路径的记录切「路径范围」查看。`
   }
-  return '说明：旧快照没有路径来源，记忆按学习者统计，不随「路径范围」收窄。'
+  return `${convention} 说明：旧快照没有路径来源，记忆按学习者统计，不随「路径范围」收窄。`
 })
 
 /**
  * 记忆表空态说明（2026-11-29 管理端走查）：表格按页级路径收窄后，空态仍说
  * 「该学习者还没有记忆记录」——实测该学员 2 条记录都在另一条路径上，结论直接说错。
- * 本页签不渲染路径范围控件（SCOPE_TABS 只含画像外的受控页签），所以空态要同时
- * 交代「是当前路径没有」和「别的路径还有几条」，并给出可切换的入口。
+ * 2026-12-05（P0-4）：本页签现在**自己带**路径范围选择器（SCOPE_TABS 已含 memory），
+ * 空态直接指向本页右上角的控件，不再让读者绕到「证据」页签去切。
  */
 const memoryEmptyDesc = computed(() => {
   const scoped = !!scopePathId.value && ledgerHasSourcePaths.value
   if (!scoped) return '该学习者还没有记忆记录，完成教学回合后自动生成。'
   const otherCount = Math.max(0, memoryTraces.value.length - memoryPaneRows.value.length)
   if (otherCount > 0) {
-    return `当前路径暂无记忆记录。该学习者在其他路径还有 ${otherCount} 条记忆记录，可到「证据」页签切换路径范围查看。`
+    return `当前路径暂无记忆记录。该学习者在其他路径还有 ${otherCount} 条记忆记录，切「路径范围」为「全部路径」即可查看。`
   }
   return '当前路径还没有记忆记录，完成该路径的教学回合后自动生成。'
 })
@@ -4974,6 +5049,85 @@ const snapshotHint = computed(() => {
 /* FSRS 表：未初始化行整行降噪（状态列徽章已说明原因）；逾期到期日琥珀色呼应「待复习」pill */
 .ld-memrow--uninit > td { opacity: 0.55; }
 .ld-due--overdue { color: var(--mk-amber); font-weight: 600; }
+
+/* ---------------- 记忆与调度总表：Quiet UI 收敛（2026-12-05 用户走查 P1） ----------------
+   改前三宗噪声：
+   ① 掌握度与记忆强度并排各画一条通栏宽色条（绿/蓝/琥珀共两排），整屏是彩虹；
+   ② 「知识点」列吃掉剩余宽度，与右侧读数之间裂开一大段纯黑空白；
+   ③ 状态列一列实心彩胶囊，色块面积压过读数本身。
+   改后：知识点列留上限、读数右对齐等宽；掌握度只保一根 56px 单色微条当强弱锚点，
+   记忆强度纯数字；状态退回圆点 + 文字。 */
+.ld-memtable { table-layout: fixed; width: 100%; max-width: 920px; }
+/* 概念列设一个实在的上限：table-layout:fixed 下 auto 会把剩余宽度全给这一列，
+   1536 视口实测裂出 722px 而文字只有 117px——用户走查的「纯黑空洞」正是它。
+   收窄到 300px（中文概念名 10-14 字，13px 下约 130-190px）后，
+   多余宽度落在表格右侧，而不再夹在概念与读数之间；超长名省略，悬停 title 看全名。 */
+.ld-memtable__col-concept { width: 300px; }
+.ld-memtable__col-meter { width: 132px; }
+.ld-memtable__col-num { width: 76px; }
+.ld-memtable__col-due { width: 104px; }
+.ld-memtable__col-extract { width: 148px; }
+.ld-memtable__col-state { width: 112px; }
+/* 知识点列不设 min-width（fixed 布局里它就是弹性列），但必须有上限，
+   否则超长概念名会把读数列挤成省略号——上限由列宽契约给，再加一道省略。 */
+.ld-memtable__concept { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ld-memtable__mastery, .ld-memtable__num { text-align: right; font-variant-numeric: tabular-nums; }
+.ld-memtable__mastery > .ld-metric { width: 100%; }
+
+/* 单色微条 + 右对齐数值（掌握度列；记忆强度列只用 __val 段） */
+.ld-metric { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.ld-metric__bar {
+  flex: 0 0 56px;
+  width: 56px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--mk-minibar-bg);
+  overflow: hidden;
+}
+.ld-metric__bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  /* 微条不再跟着状态上色：低掌握度用红、其余统一中性蓝（单色锚点，不做三色交通灯） */
+  background: var(--mk-blue);
+  transition: width 0.15s ease;
+}
+.ld-metric__bar > i[data-tone='bad'] { background: var(--mk-red); }
+.ld-metric__val {
+  font-style: normal;
+  font-weight: 400;
+  font-size: var(--mk-admin-fs-body);
+  color: var(--mk-ink-soft);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ld-metric__val--solo { display: inline-block; }
+/* 低于警戒值才用克制红字点出；其余保持中性，避免一整列红绿黄的交通灯 */
+.ld-metric__val--low { color: var(--mk-red); }
+
+/* 状态：圆点 + 文字（中性灰 / 轻琥珀 / 暗灰），不再用实心彩胶囊 */
+.ld-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--mk-admin-fs-body);
+  color: var(--mk-ink-soft);
+  white-space: nowrap;
+}
+.ld-state__dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mk-faint);
+}
+.ld-state[data-tone='ok'] { color: var(--mk-muted); }
+.ld-state[data-tone='ok'] .ld-state__dot { background: var(--mk-faint); }
+.ld-state[data-tone='warn'] .ld-state__dot { background: var(--mk-amber); }
+.ld-state[data-tone='bad'] .ld-state__dot { background: var(--mk-red); }
+.ld-state[data-tone='bad'] { color: var(--mk-red); }
+.ld-state[data-tone='muted'] { color: var(--mk-faint); }
+.ld-state[data-tone='muted'] .ld-state__dot { background: transparent; border: 1px solid var(--mk-faint); }
 
 /* 学习状态汇总（2026-11-30 左分右总）：2×2 指标格。
    原「label / track / val」三列条形已撤——LSB 是差值，负数画成正向条会读反；

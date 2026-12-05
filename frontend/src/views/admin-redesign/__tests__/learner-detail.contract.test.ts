@@ -104,12 +104,28 @@ describe('证据页 · 时间线不再憋在小盒子里', () => {
 })
 
 describe('记忆与调度 · 同字段同一渲染', () => {
-  it('两表的率值格都走全站原语 .mk-meter，本地不再自造 meter', () => {
+  /* 2026-12-05 Quiet UI（用户走查 P1）：「两表都走 .mk-meter」这条老契约被有意收敛——
+     两张主表把「掌握度 + 记忆强度」并排各画一条通栏宽色条，整屏是双排彩虹，
+     且上表绿、下表蓝，同一字段两种颜色。现在两表都只出右对齐等宽数字：
+     记忆与调度总表保留一根 56px 单色微条当掌握度锚点，记忆强度一列两表都是纯数字。
+     .mk-meter 原语本身没废——仍用于置信度 / 名称相似度 / 到期预览表等局部读数。 */
+  it('两张主表的记忆强度列都只出数字，不再画通栏彩条（Quiet UI 2026-12-05）', () => {
+    // 本地不再自造 meter 的旧禁令继续有效
     expect(LD).not.toMatch(/\.ld-mt\s*\{/)
-    expect(LD).toMatch(/class="mk-meter"/)
-    const mr = read('../MemoryReview.vue')
-    expect(mr).not.toMatch(/\.mr-pct\s*\{/)
-    expect(mr).toMatch(/class="mk-meter"/)
+    expect(read('../MemoryReview.vue')).not.toMatch(/\.mr-pct\s*\{/)
+    // 总表：掌握度用 .ld-metric 微条，记忆强度走 .ld-metric__val--solo（无条）
+    expect(LD).toContain('ld-metric__bar')
+    expect(LD).toContain('ld-metric__val--solo')
+    // 混插表：记忆强度走 .mr-strength（纯数字），不再挂 .mk-meter 条
+    expect(read('../MemoryReview.vue')).toContain('class="mr-strength"')
+  })
+
+  it('状态列改用「圆点 + 文字」，不再整列实心彩标', () => {
+    expect(LD).toContain('ld-state__dot')
+    // 旧写法 `:class="\`mk-badge--${r.tone}\`"` 已撤
+    expect(LD).not.toMatch(/mk-badge--\$\{r\.tone\}/)
+    expect(LD).toMatch(/\.ld-memtable__mastery[^}]*text-align: right/)
+    expect(LD).toMatch(/font-variant-numeric: tabular-nums/)
   })
 
   it('原语与右对齐列间距都在 mk-primitives 里（一处改、全站生效）', () => {
@@ -201,9 +217,16 @@ describe('图谱 · 图例与高度', () => {
 })
 
 describe('全局 · 筛选器、面包屑与 URL', () => {
-  it('路径范围只出现在受控页签（概览/证据/图谱/教学会话）', () => {
-    expect(LD).toMatch(/const SCOPE_TABS: LdTab\[\] = \['overview', 'evidence', 'graph', 'sessions'\]/)
+  it('路径范围出现在真正按路径取数的页签（含记忆与调度，2026-12-05 P0-4）', () => {
+    /* 2026-12-05：memory 页签的行集本来就按概念台账 sourcePaths 收窄
+       （memoryPaneRows），控件却被藏在受控集合之外——20 条痕迹被静默压成 2 条，
+       卡头还写「跨全部路径」。它必须和它的筛选项同屏。
+       画像页签仍是学习者级快照，不在受控集合内。 */
+    expect(LD).toMatch(/const SCOPE_TABS: LdTab\[\] = \['overview', 'evidence', 'graph', 'sessions', 'memory'\]/)
+    expect(LD).toMatch(/const SCOPE_ALL_TABS: LdTab\[\] = \['evidence', 'graph', 'sessions', 'memory'\]/)
     expect(LD).toMatch(/v-if="scopeAppliesToTab" class="ld-scope"/)
+    // profile 是学习者级快照，不能混进受控集合
+    expect(LD).not.toMatch(/const SCOPE_TABS: LdTab\[\][^\n]*'profile'/)
   })
 
   it('面包屑补当前栏目，与左侧菜单一致（下钻页如「会话监控」不在菜单里）', () => {

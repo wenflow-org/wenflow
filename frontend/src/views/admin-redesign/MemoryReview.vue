@@ -32,13 +32,28 @@
 
         <!-- 温故计划整块按 detail.reviewPlan 有无渲染：reviewPlan=null 时原来只剩一个裸标题 -->
         <template v-if="detail.reviewPlan">
-          <!-- 指标条走 grid 档（读数条，与虚拟学习者页头同构）：2026-10-11 用户走查「都挤在
-               左侧」——inline 档自由宽度在 1.5k 宽的卡里左侧聚堆；2026-11-29 起固定 4×2，
-               8 个读数不再在宽屏铺成一行、13 寸上挤到折行。 -->
-          <div class="mr__strip"><MkStatStrip :items="planKpiItems" layout="grid" aria-label="课内温故计划指标" /></div>
+          <!-- 指标条（2026-12-05 Quiet UI 降噪 · 用户走查 P1）：此前 4×2 铺了 8 个读数，
+               其中「负担预算 2 / 已占用 2 / 本节承接数 2」连续三个 2 语义高度重叠，
+               读者要在三个同值格子间反复确认它们不是同一件事。
+               现在压成一行 1px 分隔摘要条，只保留 5 个有决策意义的：
+               本节额度（预算与承接合一）· 排队 · 检索成功率 · 今日限额 · 明日预计。
+               「需回路径重学」不是常态读数，只在 >0 时作为告警补进来。
+               余下的换算口径全部留在 title。 -->
+          <div class="mr__strip"><MkStatStrip :items="planKpiItems" layout="inline" aria-label="课内温故计划指标" /></div>
 
           <div v-if="detail.reviewPlan?.items.length" class="mk-table-scroll">
-          <table class="mk-table">
+          <!-- 列宽契约（2026-12-05 Quiet UI）：此前概念列同样吃光剩余宽度，
+               与读数之间裂开大片空白（与上方总表同一问题）。固定各列上限后，
+               多余宽度落到表格右侧，两表左对齐、读数右贴齐。 -->
+          <table class="mk-table mr-plan">
+            <colgroup>
+              <col class="mr-plan__col-concept" />
+              <col class="mr-plan__col-num" />
+              <col class="mr-plan__col-reason" />
+              <col class="mr-plan__col-load" />
+              <col class="mr-plan__col-factor" />
+              <col class="mr-plan__col-path" />
+            </colgroup>
             <thead>
               <tr><th scope="col">概念</th><th class="mk-num" scope="col">记忆强度</th><th scope="col">到期原因</th><th class="mk-num" scope="col">负担</th><th scope="col">负担因子</th><th scope="col">来源路径</th></tr>
             </thead>
@@ -48,12 +63,14 @@
                      相同时不再重复渲染第二行（看着像渲染故障，也把行高撑成两行） -->
                 <td><strong>{{ item.label }}</strong><small v-if="item.conceptKey && item.conceptKey !== item.label" class="mr__sub">{{ item.conceptKey }}</small></td>
                 <td class="mk-num">
-                  <!-- 率值格走全站原语 .mk-meter（2026-11-09 收敛）：与「记忆与到期概念总表」的
-                       记忆强度同一渲染——此前这里是「上百分比 + 下短条」右对齐，那边是「左条 + 右百分比」横排 -->
-                  <span class="mk-meter" :title="`记忆强度 ${Math.round(item.retention * 100)}%，低于 70% 优先安排`">
-                    <span class="mk-minibar mk-meter__bar" aria-hidden="true"><i class="mk-minibar__fill" :data-tone="item.retention < 0.7 ? 'warn' : undefined" :style="{ width: Math.round(item.retention * 100) + '%' }"></i></span>
-                    <em class="mk-meter__val" :class="{ 'mk-meter__val--warn': item.retention < 0.7 }">{{ Math.round(item.retention * 100) }}%</em>
-                  </span>
+                  <!-- 2026-12-05 Quiet UI（用户走查 P1「同样的记忆强度，上表亮绿、这里亮蓝」）：
+                       本表也改为只出右对齐等宽数字，不再画通栏彩条——同一页两个表说同一个字段
+                       却一条绿一条蓝，是全站撞色最明显的一处。低于 70%（优先安排）才用琥珀字点出。 -->
+                  <em
+                    class="mr-strength"
+                    :class="{ 'mr-strength--low': item.retention < 0.7 }"
+                    :title="`记忆强度 ${Math.round(item.retention * 100)}%，低于 70% 优先安排`"
+                  >{{ Math.round(item.retention * 100) }}%</em>
                 </td>
                 <td>{{ reasonText(item.reason) }}</td>
                 <td class="mk-num">{{ item.load }}</td>
@@ -822,15 +839,28 @@ function fmtDateTime(iso?: string | null): string {
 
 /** 明细 · 课内温故计划 KPI 条（MkStatStrip，与虚拟学习者页头同一组件；hint 收进 title）。
  *  2026-11-11（困惑测试 #39）：这排数字原先只有「负担单位，动态校准」这类黑话，
- *  读数之间的关系要猜；现在每个数的单位、换算与超限去向都写在悬停里。 */
+ *  读数之间的关系要猜；现在每个数的单位、换算与超限去向都写在悬停里。
+ *  2026-12-05（Quiet UI 降噪）：8 项压成 5 项一行——「负担预算 / 已占用 / 本节承接数」
+ *  三格在实测数据里常是同值 2，语义重叠且占掉整块高度；合并为「本节额度 2/2」
+ *  （承接数 / 预算，超出部分进「排队」）。「已占用」与承接数在正常态恒等
+ *  （每项占用即一项承接），只在超预算时才有差值，此时额度的分母会把超限显出来。 */
 const planKpiItems = computed<MkStatItem[]>(() => {
   const plan = detail.value?.reviewPlan
   if (!plan) return []
-  return [
-    { key: 'budget', label: '负担预算', value: plan.budget, title: '本节可用的负担上限（负担单位）：原子任务记 1.0、复合任务记 1.5，按当前检索成功率动态校准' },
-    { key: 'used', label: '已占用', value: plan.usedLoad, title: '本节已安排内容占用的负担。超出预算的部分进「排队中」' },
-    { key: 'items', label: '本节承接数', value: plan.items.length, title: '本节实际安排的知识点数（占用的负担不超过预算）' },
-    { key: 'backlog', label: '排队中', value: plan.backlogCount, tone: plan.backlogCount > 15 ? 'warn' : '', title: '超出本节负担、顺延到后续课的待复习条数' },
+  const items: MkStatItem[] = [
+    {
+      key: 'quota',
+      label: '本节额度',
+      value: `${plan.items.length}/${plan.budget}`,
+      tone: plan.items.length > plan.budget ? 'warn' : '',
+      title: `本节安排的项数 / 负担预算上限。原子任务记 1.0、复合任务记 1.5，按当前检索成功率动态校准。` +
+        `本节已占用负担 ${plan.usedLoad}，超出预算的部分进「排队中」`
+    },
+    {
+      key: 'backlog', label: '排队中', value: plan.backlogCount,
+      tone: plan.backlogCount > 15 ? 'warn' : '',
+      title: '超出本节负担、顺延到后续课的待复习条数'
+    },
     {
       key: 'success',
       label: '检索成功率',
@@ -839,16 +869,22 @@ const planKpiItems = computed<MkStatItem[]>(() => {
         ? '暂无样本：还没有复习记录，暂不校准负担预算'
         : '最近复习中「想得起来」的比例。低于 70% 收缩安排，高于 90% 扩大安排'
     },
-    { key: 'relearn', label: '需回路径重学', value: plan.relearnSuggestions.length, tone: plan.relearnSuggestions.length > 0 ? 'warn' : '', title: '连续多次没接上，已退出本节队列，需要回学习路径重学' },
     {
-      key: 'daily',
-      label: '今日额度',
+      key: 'daily', label: '今日限额',
       value: `${plan.daily?.usedLoad ?? 0}/${plan.daily?.limitLoad ?? '—'}`,
       tone: (plan.daily?.remainingLoad ?? 1) <= 0 ? 'warn' : '',
       title: '当日跨课共享的负担上限（默认 6 = 3 节 × 基准 2.0，防止积压一次倒出）。用完顺延到明天'
     },
     { key: 'tomorrow', label: '明日预计', value: plan.tomorrowCount ?? 0, title: '按当前复习计划推算的明日到期条数' }
   ]
+  /* 异常项才补：常态挂 0 只会让摘要条多一格噪声 */
+  if (plan.relearnSuggestions.length > 0) {
+    items.push({
+      key: 'relearn', label: '需回路径重学', value: plan.relearnSuggestions.length, tone: 'warn',
+      title: '连续多次没接上，已退出本节队列，需要回学习路径重学'
+    })
+  }
+  return items
 })
 
 const detail = ref<ReviewDetail | null>(null)
@@ -1217,16 +1253,40 @@ td.mr__sub { display: table-cell; }
 /* 温故计划指标条：grid 档（读数条）格自带 12px 16px 内边距、auto-fit 等宽摊满卡宽，
    外层不再叠 padding（原 inline 档首格 padding-left:0 的 16px 补偿随之退役） */
 .mr__strip { padding: 0; border-bottom: 1px solid var(--mk-line); }
-/* 课内温故计划是 8 个读数：共享 grid 档的 auto-fit 在宽屏会铺成一行 8 格，
-   13–14 寸上挤到折行且分栏不齐。这里固定 4×2；窄屏退 2 列。 */
-.mr__strip :deep(.mk-stat-strip--grid) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-@media (max-width: 900px) {
-  .mr__strip :deep(.mk-stat-strip--grid) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
+/* 2026-12-05 Quiet UI：8 项 4×2 压成单行 5 项摘要条（layout=inline）。
+   inline 档的格子是 flex 自适应，1.5k 宽下不会聚堆（有 1px 竖分隔与统一内衬）；
+   窄屏仍按 flex-wrap 自然折行，不再固定 4/2 列。 */
+.mr__strip :deep(.mk-stat-strip--inline) { gap: 0; align-items: center; }
+.mr__strip :deep(.mk-stat-strip--inline .mk-stat) { padding-block: 10px; }
 /* 明细区百分比列（批E）：数字+色阶条，与概览带/用户表同一语言 */
 /* 率值格（记忆强度 / 置信度 / 相似度 / 掌握度）已收进全站原语 .mk-meter：
    条子 + 数值同一行、数值固定槽右对齐。此前 .mr-pct 是「上数值 + 下短条」右对齐，
-   与学习者详情页的记忆强度列读法不同（2026-11-09 走查）。 */
+   与学习者详情页的记忆强度列读法不同（2026-11-09 走查）。
+   2026-12-05 Quiet UI：课内温故计划的记忆强度改为纯数字（.mr-strength），
+   与上方「记忆与到期概念总表」同读法——两表不再一条绿一条蓝。 */
+.mr-strength {
+  font-style: normal;
+  font-weight: 400;
+  font-size: var(--mk-admin-fs-body);
+  color: var(--mk-ink-soft);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* 低于 70%（优先安排）才点琥珀，其余保持中性，不再整列交通灯 */
+.mr-strength--low { color: var(--mk-amber); }
+
+/* 课内温故计划表：列宽契约（2026-12-05 Quiet UI）。
+   与上方「记忆与到期概念总表」同一条处理——概念列给上限，读数右贴齐，
+   多余宽度落在表格右侧而不是概念与读数之间。来源路径列给足宽（要放路径标题 + 跳转），
+   但它已是最右列，超出时由 mk-table-scroll 横向滚动兜住。 */
+.mr-plan { table-layout: fixed; width: 100%; max-width: 1120px; }
+.mr-plan__col-concept { width: 260px; }
+.mr-plan__col-num { width: 92px; }
+.mr-plan__col-reason { width: 120px; }
+.mr-plan__col-load { width: 72px; }
+.mr-plan__col-factor { width: 180px; }
+.mr-plan__col-path { width: 300px; }
+.mr-plan tbody td:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 审计处理队列（批E）：复用概览带队列格语言 */
 /* auto-fit：窄屏不挤成 5 等份，宽屏不浪费（原固定 repeat(5) 在窄屏下每格 <100px） */
