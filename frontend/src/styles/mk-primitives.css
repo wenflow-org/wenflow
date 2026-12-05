@@ -1802,7 +1802,7 @@ html[data-theme='dark'] .mk-link,
 /* 大屏只调内衬与字级；高度交给 --mk-ctrl-h 的档位，避免同页两个分段控件一大一小。
    档位内的间距走 token（design:check 规则 9：媒体查询内的硬编码间距只降不升）。 */
 @media (min-width: 2000px) {
-  .mk-scope { padding: var(--mk-space-1); }
+  /* 只放松左右内衬；上下内衬与描边必须留 2+1，否则滑块（= 档位 -6）撑不进槽里 */
   .mk-scope__item { padding: 0 var(--mk-space-4); font-size: var(--mk-fs-micro); }
 }
 @media (max-width: 700px) {
@@ -1818,14 +1818,18 @@ html[data-theme='dark'] .mk-link,
   background: var(--mk-pills-bg);
   border-radius: var(--mk-radius-xl);
   width: fit-content;
-  /* 高度锁死（2026-12-06 全站视觉走查）：此前只有 padding + item 的 6px 上下内衬，
+  /* 高度取工具条标准档（2026-12-06 全站视觉走查）：此前只有 padding + item 的 6px 上下内衬，
      实际高度跟着字号/行高漂——实测同一个 .mk-seg 在卡库卡头 35px、在详情页卡头 39px，
      而同一排的搜索框 32、下拉 32、按钮 32，卡头里总有一个控件高出一头。
      成因：item 6px 上下衬 + 行高 1.65 × 字号 → 字号 12.5/13/14 三档下算出 33/33/36，
-     容器再 +6 → 39/39/42。现在直接取工具条标准档 --mk-ctrl-h（= .mk-pill /
-     .mk-filter__input / .mk-select__trigger），item 高 = 档位减 6 承接；
-     折行时各行同高，不再随内容浮动，2K/4K 也不会与旁边的胶囊差一档。 */
-  height: var(--mk-ctrl-h);
+     容器再 +6 → 39/39/42。现在直接取 --mk-ctrl-h（= .mk-pill / .mk-filter__input /
+     .mk-select__trigger），item 高 = 档位减 6 承接。
+     用 min-height 而不是 height（2026-12-06 二次修正）：本控件 flex-wrap: wrap，
+     卡头槽位被挤窄时折成两行，写死 height 会把第二行直接裁掉（学习者详情「概览」
+     实测 3 个时段项折行后 scrollHeight 59 对 client 32，第三项点不到）。单行仍是 32。
+     flex: none 同理：卡头首个子元素默认 flex:1 1 auto + min-width:0 会把它压到折行。 */
+  min-height: var(--mk-ctrl-h);
+  flex: none;
   box-sizing: border-box;
   align-items: center;
 }
@@ -1846,9 +1850,9 @@ html[data-theme='dark'] .mk-link,
   white-space: nowrap;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
 }
-/* 大屏：高度跟 --mk-ctrl-h 同源，这里只放松内衬 */
+/* 大屏：高度跟 --mk-ctrl-h 同源，这里只放松**左右**内衬——
+   上下内衬保持 3px（item = 档位 -6），改成 4 会让整条高 48 而不是 46。 */
 @media (min-width: 2000px) {
-  .mk-seg { padding: var(--mk-space-1); }
   .mk-seg__item { padding: 0 var(--mk-space-4); }
 }
 .mk-seg__item--active { background: var(--mk-pill-active-bg); color: var(--mk-ink); /* 2026-10-02：`0 1px 2px rgba(23,32,51,.1)` 是三档之外的第四档（色值 23,32,51 也不在调色板里）。激活分段要的是「轻微抬起」，正是 raised 档的职责，改引 token。 */ box-shadow: var(--mk-shadow-sm); }
@@ -1942,7 +1946,11 @@ html[data-theme='dark'] .mk-link,
 .mk-field__select,
 .mk-field__textarea {
   width: 100%;
-  padding: 8px 11px;
+  /* 单行控件（input/select）的高度走 --mk-field-h，垂直衬距清零，靠盒子居中——
+     原 8px 上下衬让高度随字号算出来，4K 档比同排的 .mk-select--block 高出 15px
+     （2026-12-06 全站走查）。textarea 是多行，高度由行数与 min-height 决定，
+     在下面的单条规则里单独给上下衬。 */
+  padding: 0 11px;
   border-radius: var(--mk-radius-sm);
   border: 1px solid var(--mk-line, #e1e8f2);
   background: var(--mk-surface, #fff);
@@ -1957,7 +1965,12 @@ html[data-theme='dark'] .mk-link,
 .mk-field__input:focus,
 .mk-field__select:focus,
 .mk-field__textarea:focus { outline: none; border-color: var(--mk-blue, #2f6ae0); box-shadow: var(--mk-focus-ring); }
-.mk-field__textarea { min-height: 96px; resize: vertical; line-height: 1.6; }
+.mk-field__input,
+.mk-field__select {
+  height: var(--mk-field-h);
+  box-sizing: border-box;
+}
+.mk-field__textarea { min-height: 96px; padding: 8px 11px; resize: vertical; line-height: 1.6; }
 .mk-field--error .mk-field__input,
 .mk-field--error .mk-field__textarea,
 .mk-field--error .mk-filter__input,
@@ -1968,7 +1981,8 @@ html[data-theme='dark'] .mk-link,
    页面级 scoped 输入类不作用于子组件内部元素（原 sdp-input 缺陷的替代方案） */
 .mk-input {
   width: 100%;
-  padding: 8px 11px;
+  padding: 0 11px;
+  height: var(--mk-field-h);
   border-radius: var(--mk-radius-sm);
   border: 1px solid var(--mk-line, #e6ebf4);
   background: var(--mk-surface, #fff);
@@ -1991,10 +2005,21 @@ html[data-theme='dark'] .mk-link,
   cursor: not-allowed;
   -webkit-text-fill-color: currentColor;
 }
-textarea.mk-input { line-height: 1.6; resize: vertical; }
+textarea.mk-input { height: auto; padding: 8px 11px; line-height: 1.6; resize: vertical; }
 
 /* 按钮 */
 .mk-btn {
+  /* 高度显式声明（2026-12-06 全站走查）：此前只有 padding + 行高，高度是「算出来的」——
+     基准 34px 看着没问题，但行高随 --mk-fs-body 抬档（2560 → 16px、3400 → 18px）时
+     自己长到 55px，而同排 .mk-btn--sm / .mk-pill 是 40/46：同一条 hero 动作区里
+     差出 9px，且这 9px 是算出来的、没人能预期。
+     改取令牌 +2（34 / 42 / 48），与 .mk-btn--sm（令牌 0）、页头动作区（令牌 -4）
+     构成固定的三档；inline-flex 垂直居中，文字不再依赖行高撑盒。 */
+  height: calc(var(--mk-ctrl-h) + 2px);
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 5px 14px;
   /* 圆角 8px = 原型 .btn（--r-md）：按钮与输入框/搜索框同档（都是 8px），
      原先 6px 让按钮在一排控件里显得比输入框「小一号」。
@@ -2409,8 +2434,9 @@ html[data-theme='dark'] {
   .mk-modal__panel { width: min(var(--mk-modal-w-lg, 620px), 100%); }
   .mk-modal__panel--wide { width: min(var(--mk-modal-w-wide-lg, 860px), 100%); }
   .mk-modal__close { width: 34px; height: 34px; }
-  .mk-field__input, .mk-field__select, .mk-field__textarea, .mk-input { padding: 10px 13px; }
-  .mk-btn { padding: 10px 18px; }
+  .mk-field__input, .mk-field__select, .mk-input { padding: 0 13px; }
+  .mk-field__textarea, textarea.mk-input { padding: 10px 13px; }
+  .mk-btn { padding: 0 18px; }
   .mk-btn--sm { padding: 0 13px; }
   .mk-list-more { padding: 11px 16px 13px; }
   .mk-actions { min-width: 84px; }
@@ -2461,8 +2487,9 @@ html[data-theme='dark'] {
   .mk-empty__action { padding: 10px 22px; }
   .mk-modal__panel { width: min(var(--mk-modal-w-xl, 760px), 100%); }
   .mk-modal__panel--wide { width: min(var(--mk-modal-w-wide-xl, 1000px), 100%); }
-  .mk-field__input, .mk-field__select, .mk-field__textarea, .mk-input { padding: 12px 16px; }
-  .mk-btn { padding: 12px 22px; }
+  .mk-field__input, .mk-field__select, .mk-input { padding: 0 16px; }
+  .mk-field__textarea, textarea.mk-input { padding: 12px 16px; }
+  .mk-btn { padding: 0 22px; }
   .mk-btn--sm { padding: 0 16px; }
   .mk-actions { min-width: 100px; }
   .mk-drawer { --mk-drawer-pad: 20px; }

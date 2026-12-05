@@ -105,20 +105,31 @@
 /* 表单里与 .mk-field__input 同高（2026-12-05 走查 P1）：
    input 是 8px padding + 正文行高 ≈ 36px，而选择器写死 32px——同一行表单里
    原生输入框比下拉框高 4px，边框上下不对齐，读起来像「控件样式分裂」。
-   block 档（表单场景）统一到同一条高度线；sm 档（表格工具栏）保持紧凑。 */
+   block 档（表单场景）与表单输入共用 --mk-field-h（2026-12-06 单源）：
+   原先写死 36，而输入框的高度是字号算出来的，4K 档长到 51——同一行里下拉框停在 36，
+   输入框比它高 15px，边框上下错开一截。sm 档（表格工具栏）保持紧凑。 */
 .mk-field .mk-select--block .mk-select__trigger,
 .mk-select--block .mk-select__trigger {
-  height: 36px;
+  height: var(--mk-field-h);
 }
 /* --sm：分页器等紧凑位，比工具条矮 2px 即读作次级；随令牌同比抬 */
 .mk-select--sm .mk-select__trigger { height: calc(var(--mk-ctrl-h) - 2px); min-width: 0; padding: 0 7px 0 9px; font-size: var(--mk-admin-fs-aux); }
-/* 无边框轻量档（2026-11-05 去肥胖化）：工具条里的筛选/排序与旁边文字行同权重；
-   高度保 36（mobile:spec lt36 硬下沿），只撤描边与底色，hover 浮出浅底 */
+/* 弹层里的表单控件同高（2026-12-06 全站走查）：配置弹层里「用哪一家服务」这类下拉常写成
+   size="sm"（30），而它下面就是 .mk-field__input（38）——同一个表单里两种高度，
+   截图里一眼能看出下拉比输入框矮一头。弹层内一律取表单档 --mk-field-h，
+   紧凑档只留给工具条（那里的邻居本来也是 32）。 */
+.mk-modal__panel .mk-select .mk-select__trigger { height: var(--mk-field-h); }
+/* 无边框轻量档（2026-11-05 去肥胖化）：工具条里的筛选/排序与旁边文字行同权重，
+   只撤描边与底色，hover 浮出浅底。
+   高度（2026-12-06 全站走查）：admin 侧跟工具条档（32/40/46），不再写死 36——
+   它会盖掉 --sm 的 30 与默认 32，在成就页工具栏里比旁边的 32px 搜索框高 4px。
+   36 是用户侧 v2 的触控下沿（mobile:spec 硬门禁），按 .v2-page 作用域保留。 */
 .mk-select--borderless .mk-select__trigger {
-  height: 36px; min-width: 0; padding: 0 4px 0 6px;
+  height: var(--mk-ctrl-h); min-width: 0; padding: 0 4px 0 6px;
   border-color: transparent; background: transparent;
   color: var(--mk-muted); font-size: var(--mk-admin-fs-aux); font-weight: 600;
 }
+.v2-page .mk-select--borderless .mk-select__trigger { height: 36px; }
 .mk-select--borderless .mk-select__trigger:hover:not(:disabled) {
   background: color-mix(in srgb, var(--mk-ink) 6%, transparent);
 }

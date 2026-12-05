@@ -328,7 +328,6 @@
                       :model-value="orderOf(channel.id)[0] || ''"
                       :options="channelProviderOptions()"
                       :aria-label="`选择${channel.label}服务`"
-                      size="sm"
                       @update:model-value="setSingleProvider(channel.id, $event)"
                     />
                   </template>
@@ -363,7 +362,6 @@
                       :options="addOptionsOf(channel)"
                       placeholder="＋ 加入备用"
                       :aria-label="`把 provider 加入${channel.label}备用`"
-                      size="sm"
                       @change="onAddToOrder(channel.id, $event)"
                     />
                   </template>
