@@ -60,10 +60,17 @@ export const TEST_ACCOUNT_PREFIXES: string[] = [
   'goalprobe', // goalprobe0926（目标链路探针）
   'ev_p', // ev_probe_goal_*（evidence pack 探针）
   'gw-upload-probe', // gw-upload-probe / gw-upload-probe2
-  // 2026-12-05 五页走查补：flow_verify_<日期>（流程验证脚本批量注册，dev.db 实测 1 个）。
-  // 只收这一族明确的自动化命名——与上方「不扩到 pe-*/ev2_*/e2e* 等通用机械前缀」的告诫一致：
-  // e2e_ 已在上方清单里（字面匹配，非通配），不在此重复。
+  // 2026-12-05 五页走查补：自动化走查脚本批量注册的账号（dev.db 实测 4 个）。
+  //   flow_verify_<日期>  流程验证
+  //   ui_after_<n>_<id>   走查后置检查
+  //   ui_res_<id>         走查结果
+  // 只收这几族明确的自动化命名——与上方「不扩到 pe-*/ev2_*/e2e* 等通用机械前缀」的告诫一致：
+  // e2e_ 已在上方清单里（字面匹配，非通配），不在此重复；
+  // ui_check / ui_audit_ 早已在清单里，这里只补实测漏掉的两族。
+  // 不收裸 ui_ 通配：真人可能自选 ui_ 开头的账号名，误判会让他静默从统计里消失。
   'flow_verify_',
+  'ui_after_',
+  'ui_res_',
 ];
 
 /** 前缀按字面拼进正则（当前清单只有字母/数字/`_`/`-`，仍显式转义，避免以后加前缀踩坑）。 */

@@ -23,8 +23,9 @@ export const TEST_ACCOUNT_PREFIXES = [
   'shotsnap', 'verify_real_user', 'vcheck', 'vqa_audit', 'align_', 'qa_delete_test_',
   'uitest', 'uxtest', 'ui_audit_', 'audit_', 'eval', 'simb_', 'vqa_', 'vizcheck',
   'logocheck', 'pe-finalverify', 'menutest', 'goalprobe', 'ev_p', 'gw-upload-probe',
-  /* 2026-12-05 五页走查补：flow_verify_<日期>（流程验证脚本批量注册）。与后端同步。 */
-  'flow_verify_'
+  /* 2026-12-05 五页走查补：自动化走查脚本批量注册的账号（flow_verify_ / ui_after_ / ui_res_）。
+     与后端 utils/test-account.ts 的 TEST_ACCOUNT_PREFIXES 逐项同步。 */
+  'flow_verify_', 'ui_after_', 'ui_res_'
 ] as const
 const TEST_ACCOUNT_PREFIX_PATTERN = new RegExp(`^(${TEST_ACCOUNT_PREFIXES.join('|')})`, 'i')
 
