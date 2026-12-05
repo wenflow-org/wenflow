@@ -319,6 +319,14 @@ describe('LearnerDetail 教学会话 pane：视角 + 阶段筛选', () => {
     expect(rows[0].text()).toContain('待确认调整');
     expect(rows[0].text()).not.toContain('建议重排');
     expect(rows[1].text()).toContain('降级总结');
+    /* 2026-12-05 列降噪：完整总结退成纯文本、不再挂绿胶囊（一屏十行同值时，
+       连排绿块把「正常存在」画成成就，异常档反而被淹没）。异常档仍是徽章。 */
+    expect(rows[0].find('.ld-sess-out__ok').exists()).toBe(true);
+    expect(rows[0].html()).not.toContain('mk-badge--ok');
+    expect(rows[1].find('.mk-badge--warn').exists()).toBe(true);
+    /* 阶段列同样退回次级文字：该列值域只有「里程碑 N/总数」，同档位连排同色蓝标
+       不携带任何区分信息。 */
+    expect(rows[0].find('.mk-badge--info').exists()).toBe(false);
   });
 
   /* 2026-12-05 走查 P0：课堂 ID 不再占列表的独立一列。142px 的等宽机器串把「课堂」

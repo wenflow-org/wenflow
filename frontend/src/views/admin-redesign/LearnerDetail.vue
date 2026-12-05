@@ -1175,7 +1175,10 @@
                   </div>
                 </td>
                 <td>
-                  <span v-if="s.stage !== '—'" class="mk-badge mk-badge--info" :title="`按里程碑归属：${s.stage}`">{{ s.stage }}</span>
+                  <!-- 阶段列降噪（2026-12-05 教学会话走查）：这一列的值域只有「里程碑 N/总数」，
+                       同一档位的课连着排十几行同色蓝标，色块本身不携带任何区分信息，
+                       只把整张表推成彩色。改成与时间列同档的次级文字，值照旧可读。 -->
+                  <span v-if="s.stage !== '—'" class="ld-sub" :title="`按里程碑归属：${s.stage}`">{{ s.stage }}</span>
                   <span v-else class="ld-sub">—</span>
                 </td>
                 <td>
@@ -1209,7 +1212,9 @@
                   </div>
                 </td>
                 <td>
-                  <span class="mk-badge" :class="ldWrapupBadgeCls(s)" :title="ldWrapupTitle(s)">{{ ldWrapupText(s) }}</span>
+                  <!-- 完整总结退成纯文本、异常档才挂徽章（2026-12-05 降噪，理由见 ldWrapupDone） -->
+                  <span v-if="ldWrapupDone(s)" class="ld-sess-out__ok" :title="ldWrapupTitle(s)">{{ ldWrapupText(s) }}</span>
+                  <span v-else class="mk-badge" :class="ldWrapupBadgeCls(s)" :title="ldWrapupTitle(s)">{{ ldWrapupText(s) }}</span>
                   <span
                     v-if="s.advisory" class="mk-badge ld-adv" :class="advisoryOpsBadgeCls(s.advisory)"
                     :title="advisoryOpsTitle(s.advisory)"
@@ -2132,8 +2137,15 @@ function ldWrapupText(r: LdSessionRow): string {
   if (r.wrapupTier === 'missing') return r.wrapupDegraded ? '降级总结' : '缺总结'
   return '未生成'
 }
+/* 课后总结列降噪（2026-12-05 教学会话走查）：完整总结不再挂绿标。
+   一屏 15 行里 12 行都是「有总结」，连排绿块把「总结正常存在」画成了成就，
+   真正要人看的「缺总结 / 降级总结」反倒埋进同一片饱和色。改法与平台「教学会话」页
+   同一分级：完整档退成纯文本，只有异常档保留徽章。 */
+function ldWrapupDone(r: LdSessionRow): boolean {
+  return r.wrapupTier === 'complete'
+}
 function ldWrapupBadgeCls(r: LdSessionRow): string {
-  return r.wrapupTier === 'complete' ? 'mk-badge--ok' : r.wrapupTier === 'missing' ? 'mk-badge--warn' : 'mk-badge--muted'
+  return r.wrapupTier === 'missing' ? 'mk-badge--warn' : 'mk-badge--muted'
 }
 function ldWrapupTitle(r: LdSessionRow): string {
   if (r.wrapupTier === 'complete') return '收尾总结完整生成'
@@ -5243,14 +5255,18 @@ const snapshotHint = computed(() => {
    课堂吃掉全部余量，其余列按各自内容给够，不再互相挤压。 */
 #ld-panel-sessions table { table-layout: fixed; min-width: 900px; }
 #ld-panel-sessions thead th:nth-child(2) { width: 96px; }
-#ld-panel-sessions thead th:nth-child(3) { width: 152px; }
+#ld-panel-sessions thead th:nth-child(3) { width: 140px; }
 #ld-panel-sessions thead th:nth-child(4) { width: 80px; }
 #ld-panel-sessions thead th:nth-child(5) { width: 76px; }
 /* 互动列 104 → 140：主行 `1 小时 42 分` 约 86px；副行 `13 回合 · 知识 3 点` 实测
    102px，加两侧内衬 32px 至少要 134px——132px 仍会把它截成「13 回合 · 知识…」。 */
 #ld-panel-sessions thead th:nth-child(6) { width: 140px; }
 #ld-panel-sessions thead th:nth-child(7) { width: 148px; }
-#ld-panel-sessions thead th:nth-child(8) { width: 64px; }
+/* 时间列 64 → 76（2026-12-05 走查）：`12 天前` 在 64px 里差一个字的宽度，
+   Chromium 把「5 天」与「前」折成两行、整列被拉到两行高。这里靠加宽解决，
+   不再对 td 覆写 nowrap——那张表是 fixed 布局，整表 nowrap 会把「课堂」主列的
+   长标题硬切掉（见表级修饰类 .mk-table--nowrap 的适用前提）。 */
+#ld-panel-sessions thead th:nth-child(8) { width: 76px; }
 /* 主行宽度上限（--mk-cell-main-max 300/340px）是给自动布局的通用表设的保险丝；
    本表已改 fixed、课堂列拿到 295–904px，再套 300px 上限等于撤列白撤——
    标题仍断在 300px 处。列宽已经定死，这里放开上限跟着列宽走。 */
@@ -5324,6 +5340,9 @@ const snapshotHint = computed(() => {
    选择器带 #ld-panel-sessions 前缀以抬高优先级，压过页内通用徽章内边距规则 */
 #ld-panel-sessions .ld-adv { margin-left: 4px; max-width: 168px; padding-inline: 10px; }
 .ld-adv__txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 完整总结退成纯文本（2026-12-05 教学会话列降噪）：一屏 15 行里 12 行同值，
+   绿徽章连排就把常态画成了成就。字号/颜色取 .ld-sub 一档，只剩一个词在那里占位。 */
+.ld-sess-out__ok { color: var(--mk-muted); font-size: var(--mk-fs-micro); white-space: nowrap; }
 /* .ld-mono 已随「课堂 ID」列撤出删除（2026-12-05）：唯一使用者是那一列，等宽样式
    现在挂在抽屉副标题的 code 里（LearnerSessionPreviewDrawer 自带）。 */
 .ld-sub { color: var(--mk-muted); font-size: var(--mk-fs-micro); }

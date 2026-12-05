@@ -113,4 +113,54 @@ describe('LearnerSessionPreviewDrawer', () => {
     expect(w.find('.mk-empty').exists()).toBe(true)
     w.unmount()
   })
+
+  /* 2026-12-05 抽屉走查：超时课堂的 wrapup 由后端 `timeout-fallback` 兜底，
+     summary 四段全是固定占位句（「本次会话未正常结束…」「暂未确认掌握的知识点。」
+     「未生成学习评价。」「重新开始本节…」）。这些句子进抽屉后各占一个带标题的段落，
+     把真正有内容的知识点进度和对话挤到半屏之下。 */
+  it('降级总结只出一行说明 + 真实知识点进度，占位句不再逐段列出', async () => {
+    getRealSessionConsole.mockResolvedValueOnce({
+      data: {
+        data: {
+          kind: 'teaching',
+          sessionId: 's1',
+          teaching: {
+            topic: '差序格局',
+            status: 'timeout',
+            startTime: '2026-11-30T02:31:10Z',
+            messages: [{ role: 'assistant', content: '先把原文摆出来', time: null }],
+            wrapup: {
+              status: 'summary-only',
+              sources: { evaluation: 'failed', summary: 'timeout-fallback' },
+              summary: {
+                topicSummary: '本次会话未正常结束，为你保留了基础学习记录。',
+                knowledgeSummary: '暂未确认掌握的知识点。',
+                learningEvaluation: '未生成学习评价。',
+                practiceAdvice: '重新开始本节，完成一次完整的学习后这里会给出完整建议。',
+                knowledgeItems: [
+                  { name: '提取原文界定句', status: 'learning', progress: 75 },
+                  { name: '评估差序格局的适用边界', status: 'learning', progress: 60 },
+                ],
+              },
+            },
+          },
+        },
+      },
+    })
+    const w = await mountOpen()
+    // 一行灰条说清为什么没有总结
+    expect(w.find('.ld-sess-stalled').exists()).toBe(true)
+    expect(w.text()).toContain('课堂超时中断')
+    // 真实的进度照旧在
+    expect(w.findAll('.ld-sess-kp')).toHaveLength(2)
+    expect(w.text()).toContain('提取原文界定句')
+    expect(w.text()).toContain('75%')
+    // 占位句一个都不进抽屉
+    expect(w.text()).not.toContain('为你保留了基础学习记录')
+    expect(w.text()).not.toContain('暂未确认掌握的知识点')
+    expect(w.text()).not.toContain('未生成学习评价')
+    expect(w.text()).not.toContain('重新开始本节')
+    expect(w.findAll('.ld-sess-sum')).toHaveLength(0)
+    w.unmount()
+  })
 })
