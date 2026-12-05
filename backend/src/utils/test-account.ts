@@ -222,6 +222,77 @@ export function parseExcludeTest(raw: unknown): boolean {
   return !(s === 'false' || s === '0' || s === 'no');
 }
 
+/**
+ * 数据范围三档（2026-12-05 用户定稿）：`real | test | all`。
+ *
+ * 来历：五页原先只有一枚「排除测试账号」开关——「打开 = 排除」是反向双重否定，
+ * 而且没法切过去**专门看**测试账号（排查回归数据时最想要的那个视角恰好缺失）。
+ * 现在页头是一枚三段器，后端就用同一个枚举，三档互斥且穷尽：
+ *
+ * - `real`（默认）：¬虚拟 ∧ ¬测试/审计 —— 业务指标该看的数
+ * - `test`        ：测试/审计账号（**不含**虚拟学习者）——排查自动化/回归数据
+ * - `all`         ：¬虚拟（虚拟学习者始终归自己的域，不进业务页）
+ *
+ * `includeTest=true` 仍是**按 id 直查**的逃生口（详情页打开某个虚拟账号），
+ * 不是一个页面视角，因此在 buildListScopeWhere 里保持原样优先。
+ */
+export type UserScope = 'real' | 'test' | 'all';
+
+/** 解析 `?scope=`：非法值一律回落到 `real`（缺省即默认档，不让脏参数把页面筛成空）。 */
+export function parseUserScope(raw: unknown): UserScope {
+  const s = String(raw ?? '').toLowerCase();
+  return s === 'test' || s === 'all' ? s : 'real';
+}
+
+/**
+ * 按三档范围构造 where（业务列表页与总览共用）。
+ *
+ * extra 会覆盖同名键（如统计口径要补 `deletedAt: null`）。同一请求内列表与 KPI
+ * 必须传同一份 scope —— 否则又会出现「表里 3 行、KPI 说 60 条」的自相矛盾。
+ *
+ * ⚠ test 档**不用 buildTestUserWhere**：那个函数返回的是顶层 `OR` 形状，
+ * 被调用方套进 `where.users = ...`（关系过滤）时，Prisma 会把 `OR` 当成**该关系对象内部**
+ * 的 OR 解析，语义与「用户 id 在测试清单里」并不等价——实测目标对话页 test 档
+ * 返回 36 条（与 real 档一模一样），就是因为这个形状没生效。
+ * 这里统一用**正向 id 清单**（测试账号数量有限，不会被 Prisma 拆成 P2029）。
+ */
+export async function buildScopeUserWhere(
+  scope: UserScope,
+  extra?: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (scope === 'test') {
+    const ids = await findQaAccountIds();
+    return {
+      // 空集时省掉条件：`id: { in: [] }` 匹配不到任何行，但少一条无用谓词
+      ...(ids.length ? { id: { in: ids } } : { id: { in: ['__none__'] } }),
+      ...(extra || {}),
+    };
+  }
+  if (scope === 'all') return buildNonVirtualUserWhere(extra);
+  return buildRealUserWhere(extra);
+}
+
+/** 三档范围对应的账号 id 集合（供按 userId 聚合的统计复用，避免再扫一遍 users）。 */
+export async function findScopeUserIds(scope: UserScope): Promise<string[]> {
+  if (scope === 'test') return findQaAccountIds();
+  if (scope === 'all') return findNonVirtualUserIds();
+  return findRealUserIds();
+}
+
+/**
+ * 兼容入口：先把旧的 `excludeTest` 语义翻译成三档，再走上面的单点。
+ *
+ * 保留它是为了让尚未改成三段器的调用点（以及按 excludeTest 写的既有测试）
+ * 行为完全不变：excludeTest=true ≡ scope=real，false ≡ scope=all。
+ */
+export async function buildListScopeWhere(
+  query: Record<string, unknown>,
+  extra?: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (query.scope !== undefined) return buildScopeUserWhere(parseUserScope(query.scope), extra);
+  return buildListUserWhere(parseExcludeTest(query.excludeTest), extra);
+}
+
 
 /** 真实（非虚拟、非测试/审计）账号 id 清单——历史口径，新代码请用 findNonVirtualUserIds。 */
 export async function findRealUserIds(): Promise<string[]> {
@@ -264,6 +335,12 @@ export async function buildRealUserWhere(
  * 改为「真实 / 测试」两个互斥视角）——testOnly = 只看虚拟学习者 + 测试/审计账号。
  * 正向 in 列表（非虚拟测试账号 id 数量有限）可被 Prisma 拆分，无 P2029 风险。
  * 判据与 buildRealUserWhere 同源（isTestAccountUser 单点），extra 覆盖同名键。
+ *
+ * ⚠ 2026-12-05：本形状（顶层 `OR`）**只能**用在 `where` 的顶层，不能塞进关系过滤
+ * （`where.users = buildTestUserWhere()`）——那样 `OR` 会被当成关系对象内部的 OR，
+ * 语义与「用户属于测试清单」不等价，实测会静默返回全集。需要三档范围请用
+ * `buildScopeUserWhere(scope)`：它的 test 档给的是正向 id 清单，两种用法都安全。
+ * 本函数目前无生产调用点，保留是为兼容既有测试与将来需要「虚拟 ∪ 测试」的顶层查询。
  */
 export async function buildTestUserWhere(
   extra?: Record<string, unknown>,

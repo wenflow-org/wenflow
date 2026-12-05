@@ -2,8 +2,14 @@
   <div class="mk-page mk-page--fill gc-host">
     <!-- 页头（newui/admin pagehead）：页名 + 刷新上移；
          2026-09-29 拆回独立页：本组件从「学习会话」合并宿主还原为「目标对话」单页。
-         原页面级状态条整体退役（dot 的加载/有数状态由 KPI 卡与列表自明）。 -->
-    <MkPageHead title="目标对话" />
+         原页面级状态条整体退役（dot 的加载/有数状态由 KPI 卡与列表自明）。
+         2026-12-05：数据范围从表格工具栏的绿开关提到这里——它管整页 KPI 与列表，
+         缩在工具栏里点一下却改上方数字，层级是错的。 -->
+    <MkPageHead title="目标对话">
+      <template #actions>
+        <ScopeSegmentedControl v-model="scope" :title="BUSINESS_SCOPE_HINT" @update:model-value="load(true)" />
+      </template>
+    </MkPageHead>
 
     <!-- 会话总量 KPI（2026-10-05 用户令对齐学习路径家族：MkKpi 卡带置于分布卡上方，OpsContent 同款）。
          2026-10-26：删「参与用户」「近 7 天新增」两张增长读数卡——它们没有对应处理页；
@@ -96,14 +102,6 @@
             aria-label="按状态筛选"
             :options="gcStatusOptions"
             :active="gcStatusKey !== 'all'"
-          />
-          <!-- 排除测试账号（2026-12-05 五页统一）：默认开启，列表与 KPI 同步收窄。
-               不加这颗开关时，vcheck_/e2e_ 那批回归账号会混进顶部 KPI，把完成率与均值拉偏。 -->
-          <MkSwitch
-            v-model="excludeTest"
-            label="排除测试账号"
-            :title="EXCLUDE_TEST_HINT"
-            @update:model-value="load(true)"
           />
         </div>
         <div class="mk-card__head-right">
@@ -340,8 +338,8 @@ import MkKpi from '@/components/mk/MkKpi.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import { useTableSort } from './useTableSort'
 import MkCols from '@/components/mk/MkCols.vue'
-import MkSwitch from '@/components/mk/MkSwitch.vue'
-import { EXCLUDE_TEST_HINT } from './excludeTest'
+import ScopeSegmentedControl from '@/components/mk/ScopeSegmentedControl.vue'
+import { BUSINESS_SCOPE_HINT, type ScopeValue } from '@/components/mk/scopeSegmented'
 import MkLearnerCell from '@/components/mk/MkLearnerCell.vue'
 import { adminGoalConversationsApi } from '@/api/adminApi'
 import { toast } from '@/utils/toast'
@@ -478,8 +476,9 @@ const completionRatePct = computed(() => {
 })
 const keyword = ref('')
 const statusFilter = ref('')
-/** 排除测试账号（2026-12-05）：默认 true。关掉才纳入 vcheck_/e2e_ 那批回归账号。 */
-const excludeTest = ref(true)
+/** 数据范围（2026-12-05）：三档互斥，默认只看真实账号。
+ *  先前是一枚「排除测试账号」开关（打开 = 排除，反向双重否定），且没法单看测试账号。 */
+const scope = ref<ScopeValue>('real')
 /* 「未生成路径」（2026-10-08；2026-10-27 升为 KPI 卡）：已完成但尚未生成学习路径的异常会话。
    进行中还没走到生成步骤是正常态，不再计入；与状态筛选叠加为 AND，再点 KPI 卡或清除 token 即取消。 */
 const noPathOnly = ref(false)
@@ -835,7 +834,7 @@ async function load(force = false) {
   try {
     // 首屏主体是会话列表：只 await 列表接口，页面就绪时间不再被 stats 拖住；
     // 口径随「排除测试账号」开关走（默认排除），与 stats 同一份判据
-    const listRes = await adminGoalConversationsApi.list({ limit: LIST_LIMIT, excludeTest: excludeTest.value })
+    const listRes = await adminGoalConversationsApi.list({ limit: LIST_LIMIT, scope: scope.value })
     const body = listRes.data?.data ?? listRes.data ?? {}
     rows.value = ((body.conversations as Record<string, unknown>[]) || []).map(mapRow)
     listTotal.value = Number(body.pagination?.total ?? rows.value.length)
@@ -857,7 +856,7 @@ async function load(force = false) {
   /* stats 非阻塞后台拉取：到达后回填 KPI 面板（总量/参与用户/近 7 日新增）与状态分布带。
      三态（P1#6）：失败时置 statsError（错误条 + 重试，KPI 卡显「—」），
      绝不回滚列表、不阻塞首屏；代际不符（已发起新一轮 load）的迟到响应直接丢弃 */
-  void adminGoalConversationsApi.getStats(undefined, undefined, undefined, excludeTest.value)
+  void adminGoalConversationsApi.getStats(undefined, undefined, undefined, undefined, scope.value)
     .then((statsRes) => {
       if (seq !== statsReqSeq) return
       const s = statsRes?.data?.data ?? statsRes?.data

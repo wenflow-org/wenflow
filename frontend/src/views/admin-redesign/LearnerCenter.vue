@@ -4,7 +4,11 @@
          同 2026-09-29 教学三页拆页先例）；旧深链 /admin/people?tab=state 与 /admin/learner-center、
          /admin/profile-learner-models 由路由/宿主重定向兼容。一屏工作台：观测栏（KPI + 可点置信分段条）
          静态贴顶 + 表格区内滚，首行 530px 入首屏。 -->
-    <MkPageHead title="学习状态" />
+    <MkPageHead title="学习状态">
+      <template #actions>
+        <ScopeSegmentedControl :model-value="liveLearnersScope" :title="BUSINESS_SCOPE_HINT" @update:model-value="setLiveLearnersScope" />
+      </template>
+    </MkPageHead>
     <!-- 后端学习者域窗口截断口径（2026-10-04 解锁 50→500；2026-10-10 窗口 500→2000，
          有多少加载多少）：只在真截断（total > 已载）时出现并给真实数字，全量加载后整条消失 -->
     <div v-if="learnerTotal != null && learnerTotal > liveLearners.length" class="mk-status mk-status--muted">
@@ -104,15 +108,6 @@
           />
         </div>
         <div class="mk-card__head-right">
-          <!-- 排除测试账号（2026-12-05 五页统一）：默认开启。本页 KPI 此前被 vcheck_/e2e_
-               那批回归账号摊薄（dev.db 实测：非虚拟 81 个账号里 63 个是测试账号，
-               「平均掌握度」被压到 18%）。开关经 live.ts 的共享口径重拉，KPI 与表格同源。 -->
-          <MkSwitch
-            :model-value="liveLearnersExcludeTest"
-            label="排除测试账号"
-            :title="EXCLUDE_TEST_HINT"
-            @update:model-value="setLiveLearnersExcludeTest"
-          />
           <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位 -->
           <MkFilterSearch v-model="keyword" placeholder="搜索名称 / 邮箱 / ID" />
           <!-- 全部重算作用于「当前筛选」的整批人，不是某一行：放在工具栏搜索框旁，
@@ -392,9 +387,9 @@
 <script setup lang="ts">
 import { computed, getCurrentInstance, onBeforeUnmount, ref, watch } from 'vue'
 import { openSubPage, isLive, LEARNER_DETAIL_LANDING } from './store'
-import { liveLearners, liveLearnersTotal, liveRecomputeLearner, refreshLiveLearners, liveLoading, liveFailures, liveFailureRaw, loadLiveData, timeAgo, errMsg, liveLearnersExcludeTest, setLiveLearnersExcludeTest } from './live'
-import MkSwitch from '@/components/mk/MkSwitch.vue'
-import { EXCLUDE_TEST_HINT } from './excludeTest'
+import { liveLearners, liveLearnersTotal, liveRecomputeLearner, refreshLiveLearners, liveLoading, liveFailures, liveFailureRaw, loadLiveData, timeAgo, errMsg, liveLearnersScope, setLiveLearnersScope } from './live'
+import ScopeSegmentedControl from '@/components/mk/ScopeSegmentedControl.vue'
+import { BUSINESS_SCOPE_HINT } from '@/components/mk/scopeSegmented'
 import { evidenceLowConfidence } from './evidence'
 import { askConfirm } from './useConfirm'
 import { toast } from '@/utils/toast'

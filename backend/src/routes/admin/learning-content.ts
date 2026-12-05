@@ -20,7 +20,7 @@ import {
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/audit-context';
 import { logger } from '../../utils/logger';
-import { buildListUserWhere, parseExcludeTest } from '../../utils/test-account';
+import { buildListScopeWhere, parseExcludeTest, parseUserScope } from '../../utils/test-account';
 import simulationCoordinator from '../../coordinators/simulation.coordinator';
 import { regeneratePathCoreFromStoredGoal } from '../../services/learning/path-regeneration.service';
 import { isPathMutationConflictError } from '../../services/learning/path-mutation-safety';
@@ -61,9 +61,9 @@ router.get('/paths', async (req: Request, res: Response) => {
         { users: { name: { contains: keyword } } },
       ];
     }
-    // 默认 = 真实账号（2026-12-05 起排除测试/审计账号）；
-    // excludeTest=false 退回仅排除虚拟；includeTest=1 是按 id 直查虚拟账号路径的逃生口（学习者详情）
-    if (!includeTest) where.users = await buildListUserWhere(excludeTest);
+    // 默认 = 真实账号；2026-12-05 页面改用三档 scope（real|test|all）。
+    // includeTest=1 是按 id 直查虚拟账号路径的逃生口（学习者详情），不是页面视角。
+    if (!includeTest) where.users = await buildListScopeWhere(req.query);
 
     const [paths, total] = await Promise.all([
       findLearningPathsForAdmin(where, skip, limit),
@@ -264,10 +264,11 @@ router.get('/stats', async (req: Request, res: Response) => {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
 
-    // 口径与 /paths 同一判据：默认只算真实账号；excludeTest=false 含测试；includeTest=true 含虚拟
+    // 口径与 /paths 同一入口：scope=real|test|all；旧 excludeTest 仍兼容
     const includeTest = String(req.query.includeTest || '') === 'true';
     const excludeTest = parseExcludeTest(req.query.excludeTest);
-    const [total, byStatus, bySubject, totalMilestones, totalTasks] = await getLearningContentStats(includeTest, excludeTest);
+    const scope = req.query.scope === undefined ? undefined : parseUserScope(req.query.scope);
+    const [total, byStatus, bySubject, totalMilestones, totalTasks] = await getLearningContentStats(includeTest, excludeTest, scope);
 
     res.json({
       success: true,

@@ -1,7 +1,14 @@
 <template>
   <div :class="embedded ? 'mk-page--fill oc-embedded' : 'mk-page mk-page--fill'">
-    <!-- 页头（mk-pagehead 标准形态，2026-10-03 用户拍板全站统一）：页名 + 读数卡带 -->
-    <MkPageHead v-if="!embedded" title="学习路径" />
+    <!-- 页头（mk-pagehead 标准形态，2026-10-03 用户拍板全站统一）：页名 + 读数卡带
+         2026-12-05：数据范围从表格工具栏的绿开关提到页头——它管整页 KPI 与列表。 -->
+    <MkPageHead v-if="!embedded" title="学习路径">
+      <template #actions>
+        <!-- 2026-12-05：范围切换必须同时重拉列表与统计——只 reload 会让 KPI 卡停在上一个
+             范围的数（实测切到「测试」列表 29 条、卡仍写 25）。 -->
+        <ScopeSegmentedControl v-model="scope" :title="BUSINESS_SCOPE_HINT" @update:model-value="onScopeChange" />
+      </template>
+    </MkPageHead>
     <!-- 路径读数带（2026-10-26 用户走查「kpi 就一个，不太好看」）：
          原带只留「路径总数」一张，flex 栅格把独卡拉满整行 1600px，读数 20 孤零零挂左上。
          现按同组列表页（学习状态 / 复习积压）的密度补回四张真实读数：
@@ -78,14 +85,6 @@
             aria-label="按状态筛选"
             :options="ocStatusOptions"
             :active="statusFilter !== 'all'"
-          />
-          <!-- 排除测试账号（2026-12-05 五页统一）：默认开启，列表与 KPI 同步收窄。
-               此前 vcheck_/e2e_ 那批回归账号会生成一批 0% 的僵尸路径，直接拉偏顶部大盘。 -->
-          <MkSwitch
-            v-model="excludeTest"
-            label="排除测试账号"
-            :title="EXCLUDE_TEST_HINT"
-            @update:model-value="reload(true)"
           />
         </div>
         <div class="mk-card__head-right">
@@ -297,8 +296,8 @@ import { adminLearningContentApi, type LearningContentStats, type LearningPathRo
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
-import MkSwitch from '@/components/mk/MkSwitch.vue'
-import { EXCLUDE_TEST_HINT } from './excludeTest'
+import ScopeSegmentedControl from '@/components/mk/ScopeSegmentedControl.vue'
+import { BUSINESS_SCOPE_HINT, type ScopeValue } from '@/components/mk/scopeSegmented'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import { useTableSort } from './useTableSort'
@@ -336,8 +335,13 @@ const loadError = ref('')
 const keyword = ref('')
 /** 状态筛选（'' 退役，哨兵 'all' 与 useListQueryState 的 pill 约定一致） */
 const statusFilter = ref('all')
-/** 排除测试账号（2026-12-05）：默认 true，列表与 stats 同源收窄。 */
-const excludeTest = ref(true)
+/** 数据范围（2026-12-05）：三档互斥，默认只看真实账号（vcheck_/e2e_ 那批会生成 0% 僵尸路径）。 */
+const scope = ref<ScopeValue>('real')
+/** 范围切换：列表与统计同源重拉（只重拉一边会出现「表 29 条、卡写 25」）。 */
+function onScopeChange() {
+  void reload(true)
+  void loadStats()
+}
 const stats = ref<LearningContentStats | null>(null)
 /* 统计拉取失败（2026-10-26）：KPI 带换成错误格 + 重试，不把「—」画成正常读数 */
 const statsFailed = ref(false)
@@ -576,7 +580,7 @@ async function reload(force = false) {
     const res = await adminLearningContentApi.listPaths({
       page: 1,
       limit: 1000,
-      excludeTest: excludeTest.value,
+      scope: scope.value,
     })
     // 已有更新的一笔在途/已回写 → 丢弃本笔（防旧口径覆盖新口径）
     if (seq !== listReqSeq) return
@@ -604,7 +608,7 @@ async function reload(force = false) {
 async function loadStats() {
   const seq = ++statsReqSeq
   try {
-    const res = await adminLearningContentApi.getStats(undefined, undefined, undefined, excludeTest.value)
+    const res = await adminLearningContentApi.getStats(undefined, undefined, undefined, undefined, scope.value)
     if (seq !== statsReqSeq) return
     stats.value = res.data?.data ?? res.data
     statsFailed.value = false

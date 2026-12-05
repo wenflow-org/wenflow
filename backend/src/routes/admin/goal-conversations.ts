@@ -14,20 +14,16 @@ import {
   countDistinctGoalConversationUsers,
 } from '../../services/admin/goal-conversation-admin.repo';
 import { generateLearningPathFromConversation } from '../../services/learning/goal-conversation.service';
-import { buildListUserWhere, parseExcludeTest, isTestAccountUser } from '../../utils/test-account';
+import { buildListScopeWhere, isTestAccountUser } from '../../utils/test-account';
 import { logger } from '../../utils/logger';
 
 const router = express.Router();
 
 /**
- * 统计口径与漏斗/KPI 一致：默认只算真实账号（¬虚拟 ∧ ¬测试/审计）+ 软删，
- * 与列表同一份 where（见 resolveStatsUserWhere 的调用点）。
- * 判据取 isTestAccountUser（buildRealUserWhere 内部），不交给 Prisma startsWith——
+ * 统计口径与漏斗/KPI 一致：列表与 stats 都走 buildListScopeWhere（同一份三档解析），
+ * 并补软删。判据取 isTestAccountUser（buildRealUserWhere 内部），不交给 Prisma startsWith——
  * SQLite 的 LIKE 不转义 `_`，前缀 `e2e_` 会连 `e2e.` 开头的真实账号一起滤掉。
  */
-/** 默认口径：真实账号（2026-12-05 起排除测试/审计账号，见 utils/test-account.ts 修订说明） */
-const resolveStatsUserWhere = (excludeTest = true) =>
-  buildListUserWhere(excludeTest, { deletedAt: null });
 
 /**
  * 获取所有目标对话列表（分页）
@@ -40,10 +36,10 @@ router.get('/', async (req: any, res) => {
     const status = req.query.status as string;
     const userId = req.query.userId as string;
     // 数据隔离（A3）：默认只算真实账号（排除虚拟学习者与测试/审计账号）。
-    // excludeTest=false 时退回「仅排除虚拟学习者」——页面上的「排除测试账号」开关关掉就是这条路。
+    // 2026-12-05：页面改用三档范围（scope=real|test|all），scope=test 时单看测试账号。
     // includeTest=true 仍是**按 id 直查**的逃生口（学习者详情打开虚拟账号的目标对话），不是页面视角。
     const includeTest = String(req.query.includeTest || '') === 'true';
-    const excludeTest = parseExcludeTest(req.query.excludeTest);
+    const scopeWhere = await buildListScopeWhere(req.query, { deletedAt: null });
 
     const skip = (page - 1) * limit;
 
@@ -57,11 +53,11 @@ router.get('/', async (req: any, res) => {
       where.userId = userId;
     }
 
-    /* 默认口径 = 真实账号（¬虚拟 ∧ ¬测试）；excludeTest=false 退回仅排除虚拟。
+    /* 默认 = 真实账号；scope=test 单看测试/审计账号，scope=all 看全部非虚拟。
        includeTest=true 是**按 id 直查**（学习者详情打开虚拟账号的目标对话）用的逃生口，
        不是页面视角。虚拟学习者不进本页列表。 */
     if (!includeTest) {
-      where.users = await resolveStatsUserWhere(excludeTest);
+      where.users = scopeWhere;
     }
 
     const [conversations, total] = await Promise.all([
@@ -244,11 +240,10 @@ router.post('/:id/regenerate-path', async (req: any, res) => {
  */
 router.get('/stats/overview', async (req: any, res) => {
   try {
-    // 口径随列表「排除测试账号」开关联动（2026-12-05）：默认只算真实账号；
-    // excludeTest=false 含测试。与 GET / 的分支同一判据，否则分布条/完成率与列表不同源。
+    // 口径随页头三段器联动（2026-12-05）：scope 与 GET / 同一入口解析，
+    // 否则分布条/完成率与列表不同源（这正是「表里 3 行、KPI 说 60 条」的成因）。
     const includeTest = String(req.query.includeTest || '') === 'true';
-    const excludeTest = parseExcludeTest(req.query.excludeTest);
-    const userWhere = includeTest ? {} : await resolveStatsUserWhere(excludeTest);
+    const userWhere = includeTest ? {} : await buildListScopeWhere(req.query, { deletedAt: null });
     const [statusRows, distinctUsers] = await Promise.all([
       getGoalConversationStatusCounts(userWhere),
       countDistinctGoalConversationUsers(userWhere)

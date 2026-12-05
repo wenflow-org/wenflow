@@ -1,48 +1,44 @@
 <template>
   <div class="mk-page tc-page">
-    <!-- 页头：页名 + 动作区（时间窗 / 读数时刻 / 导出）。读数归下方 KPI 卡，页头不复述 -->
-    <AdminPageHeader title="成本分析">
+    <!-- 页头：页名 + 动作区（账号范围 / 时间窗 / 统计方式 / 导出）。读数归下方 KPI 卡，页头不复述。
+         2026-12-05：「统计截至 HH:mm」从动作区中间挪到页名旁的副文——它夹在三个控件之间时
+         把一排控件读断，本身又不参与操作。 -->
+    <AdminPageHeader title="成本分析" :sub="statsAt ? `统计截至 ${statsAt}` : ''">
       <template #actions>
         <!-- 时间窗口（2026-10-16 用户走查「这个地方不应该这么设计」）：
              原为独立一张通栏描边筛选条——1300px 宽只放 337px 控件，读作一张空卡，
              且全站仅此一处用「自己的卡装筛选」。现已收进页头动作区；
              账号口径 2026-12-02 重新做成三档（全部 / 仅真实 / 仅仿真）：
              仿真花费要能单独看，也要能和真实消耗合成总额。 -->
-        <!-- 账号口径（2026-12-02）：三档常驻分段，不藏进下拉——「谁在花钱」是第一决策维度。
-             仿真跑课花的是真钱，但必须能与真实用户消耗分开看。 -->
-        <div class="mk-seg tc-scope" role="group" aria-label="账号范围">
-          <button
-            v-for="o in scopeOptions"
-            :key="o.value"
-            type="button"
-            class="mk-seg__item"
-            :class="{ 'mk-seg__item--active': scope === o.value }"
-            :aria-pressed="scope === o.value"
-            :title="o.hint || o.label"
-            @click="setScope(o.value)"
-          >{{ o.label }}</button>
-        </div>
+        <!-- 账号口径（2026-12-05 统一为全站三段器）：真实 / 仿真 / 全部。
+             此前是本地 mk-seg，文案里重复「仅」字、激活态刷亮底，与 Quiet UI 打架；
+             现在与学习业务五页共用 ScopeSegmentedControl（明暗差材质、28px 等高）。
+             顺序也改成与其他页一致的「窄 → 窄 → 宽」，默认落「真实」——
+             先看真人花了多少，再决定要不要把仿真一起算进来。 -->
+        <ScopeSegmentedControl
+          :model-value="scopeSegValue"
+          :labels="['真实', '仿真', '全部']"
+          title="真实 = 真实学习者账号的用量，含测试 / 审计账号（它们跑的是真网关、真扣费，所以不从成本账里剔除）。仿真 = 虚拟学习者发起的用量。全部 = 两者合计。三档同时作用于 KPI、趋势图与三张明细表。"
+          @update:model-value="setScopeSeg"
+        />
         <!-- 时间窗口（2026-10-16 收进页头；2026-10-27 用户「需要统一调整」：
-             与执行日志同一控件——维度下拉，不再用一排常驻 chip） -->
-        <MkPillSelect
+             与执行日志同一控件——维度下拉，不再用一排常驻 chip）。
+             2026-12-05：去掉下拉内的「时间范围」前缀——按钮本身就写着「近 7 天」，
+             前缀只是把页头右侧挤满。 -->
+        <MkSelect
           v-model="rangeSelect"
-          label="时间范围"
           aria-label="时间范围"
           :options="rangeOptions"
-          :active="days !== 7"
         />
         <!-- 比例口径（2026-12-05 走查）：同页三张表的占比条此前各说一套——Skill 明细按成本、
              两张排行按 Token，多模型混跑时读成「排名靠前 = 花得多」
              （实测 Token 占 34.7% 的行成本只占 9.3%）。改为整页一个开关，趋势柱与三表同源。
-             用户可见文案不叫「口径」——内部统计术语直出（copy R4），叫「统计方式」。 -->
-        <MkPillSelect
+             去掉「统计方式」前缀，只留当前值「按成本」。 -->
+        <MkSelect
           v-model="shareBySelect"
-          label="统计方式"
           aria-label="统计方式"
           :options="shareByOptions"
-          :active="shareBy !== 'cost'"
         />
-        <span v-if="statsAt" class="mk-card__meta tc-stats-at">统计截至 {{ statsAt }}</span>
         <!-- 导出报表：当前窗口三张明细表合一个 CSV，客户端生成 -->
         <button type="button" class="mk-btn mk-btn--sm" :disabled="!summary || summaryEmpty || !bySkill.length" @click="exportCsv">
           导出报表
@@ -121,7 +117,7 @@
           :value="loadFailed && !summary ? '—' : summary ? `${costPricedCalls.toLocaleString()} 次` : '—'"
           :value-note="unpricedCallsNote"
           :tone="loadFailed && !summary ? 'muted' : ''"
-          :title="pricedCallsHint"
+          :title="`${pricedCallsHint}。注意这不是「成功调用数」：它是窗口内配了单价的那部分调用，与右邻「失败 N 次」不同源，两者不能相加或相除。`"
         />
         <MkKpi
           label="总 Token"
@@ -361,7 +357,8 @@ import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
 import AdminKpiStrip from '@/components/admin/AdminKpiStrip.vue'
-import MkPillSelect from '@/components/mk/MkPillSelect.vue'
+import MkSelect from '@/components/mk/MkSelect.vue'
+import ScopeSegmentedControl from '@/components/mk/ScopeSegmentedControl.vue'
 import MkSkeleton from '@/components/mk/MkSkeleton.vue'
 import { toast } from '@/utils/toast'
 import { formatUsd, formatTokens as fmtTokens, formatPct } from './costFormat'
@@ -394,18 +391,20 @@ const days = computed({
 })
 
 type CostScope = 'all' | 'real' | 'virtual'
-/** 账号口径（2026-12-02）：三表与趋势共用一个口径，默认全部 */
+/** 账号口径（2026-12-02）：三表与趋势共用一个口径。
+ *  2026-12-05 默认从「全部」改为「真实」——与学习业务五页的默认档对齐，
+ *  先看真实学习者花了多少；要含仿真再切中间的「仿真」或右边的「全部」。 */
 const scope = computed<CostScope>({
-  get: () => tokenCostFilters.scope ?? 'all',
+  get: () => tokenCostFilters.scope ?? 'real',
   set: (v: CostScope) => { tokenCostFilters.scope = v },
 })
-const scopeOptions: Array<{ value: CostScope; label: string; hint?: string }> = [
-  { value: 'all', label: '全部', hint: '全部账号的调用都计入' },
-  { value: 'real', label: '仅真实用户', hint: '非虚拟学习者账号（含测试 / 审计账号）' },
-  { value: 'virtual', label: '仅仿真', hint: '虚拟学习者账号发起的调用' },
-]
-function setScope(v: string) {
-  if (v === 'all' || v === 'real' || v === 'virtual') scope.value = v
+/* 三段器 <-> 本页口径的适配：成本页第三档叫「仿真」（virtual），业务页叫「测试」（test）。
+   两套枚举只在这一层换名，组件本身不认识业务语义。 */
+const scopeSegValue = computed<'real' | 'test' | 'all'>(() =>
+  scope.value === 'virtual' ? 'test' : scope.value === 'real' ? 'real' : 'all'
+)
+function setScopeSeg(v: 'real' | 'test' | 'all') {
+  scope.value = v === 'test' ? 'virtual' : v
 }
 
 /* 时间窗口 URL 化（2026-10-24）：此前窗口只存在 store，刷新/分享/返回都回默认 7 天；
@@ -570,21 +569,25 @@ const shareLabel = computed(() => (shareBy.value === 'cost' ? '成本占比' : '
 const summaryEmpty = computed(() => !!summary.value && summary.value.totals.calls === 0)
 /** 口径文案单源：卡头、导出、空态共用，避免同一页三种叫法 */
 const scopeLabel = computed(() =>
-  scope.value === 'real' ? '仅真实用户' : scope.value === 'virtual' ? '仅仿真' : '全部账号'
+  scope.value === 'real' ? '真实' : scope.value === 'virtual' ? '仿真' : '全部'
 )
 const scopeHint = computed(() =>
   scope.value === 'real'
-    ? '仅统计非虚拟学习者账号（含测试 / 审计账号）的调用'
+    ? '真实学习者账号的调用（虚拟学习者与测试 / 审计账号都不计入）'
     : scope.value === 'virtual'
-      ? '仅统计虚拟学习者账号发起的调用（仿真跑课）'
+      ? '虚拟学习者账号发起的调用（仿真跑课花的是真钱）'
       : '虚拟学习者与真实账号的调用都计入'
 )
+/* ⚠ 本页三档的判据与业务页**不同**（2026-12-05 核实后端）：成本域是系统观测，
+   `real` = 非虚拟账号（含测试/审计——它们也真花了钱），`virtual` = 虚拟学习者。
+   业务页的「真实」连测试一起排除，因为那里的指标会被回归账号摊薄。
+   两处标签同为「真实」，但含义按域而异，文案必须各自说清，不能互相照抄。 */
 const scopeMeta = computed(() =>
   scope.value === 'real'
-    ? '仅真实用户 · 不含虚拟学习者'
+    ? '真实 · 不含虚拟学习者'
     : scope.value === 'virtual'
-      ? '仅仿真 · 虚拟学习者账号'
-      : '全部账号 · 含虚拟学习者'
+      ? '仿真 · 虚拟学习者账号'
+      : '全部 · 含虚拟学习者'
 )
 /* 2026-11-09 走查：表名叫「按 Skill 成本明细」，行序却是按调用次数——第 5 行金额高于第 4 行、
    却排在后面，且表头无任何排序指示。改为默认按成本降序，三个数值列表头可点切换（aria-sort 同步）。 */
@@ -852,10 +855,14 @@ const cacheHitNote = computed(() => {
   if (!cached) return ''
   return `缓存命中 ${formatPct((cached / Math.max(1, totals.promptTokens)) * 100)}`
 })
-/** 失败卡副行：失败率（同一张卡给分母，不再另开一张卡） */
+/** 失败卡副行：**带上分母**（2026-12-05 口径走查）。
+    此前只写「失败率 37.2%」，而同排左边那张卡是「已定价调用 125 次」——
+    读者自然拿 137 ÷ (125+137) 去验算，得出 52.3%，于是判定「失败率算错了」。
+    真正的分母是窗口内全部调用（368），125 是「有单价的那部分」而不是「成功的部分」，
+    两个数根本不在同一个坐标系。副行直接写「137 / 368」让卡面自证，不必再去 title 里找口径。 */
 const failedPctNote = computed(() => {
   if (!summary.value || !totalCalls.value) return ''
-  return `失败率 ${failedPct.value}`
+  return `${failedCalls.value.toLocaleString()} / ${totalCalls.value.toLocaleString()} · 失败率 ${failedPct.value}`
 })
 /** 失败卡副行：同一张卡内给分母，失败率不再另开一张卡。
     统计范围单独说明（2026-11-02 评审）：本卡数是窗口内失败调用，下面三张明细表
@@ -1048,12 +1055,19 @@ const trendCols = computed(() => trend.value.map((d) => {
    卡片在窄视口下易贴底被裁。.mk-page 全局已留 48px 呼吸位；这里再兜底一层最小底部留白，
    确保最后一行的 3px 不被视口/外层容器直接截断（不引入二次滚动）。 */
 .tc-page { padding-bottom: calc(var(--mk-page-pad-b) + 16px); }
+/* 页头动作区等高（2026-12-05 用户走查「控件塞太满、视觉太糙」）：
+   三段器 28px、MkSelect 32px、导出按钮 28px 并排时上下错字。
+   这里把页头内的下拉压到 28px 与另两个对齐——只作用于本页页头，
+   不改 MkSelect 全局的 32px（表单与工具栏仍用标准高度）。 */
+.tc-page :deep(.mk-pagehead__actions .mk-select__trigger) {
+  height: 28px;
+  font-size: var(--mk-fs-micro);
+}
+.tc-page :deep(.mk-pagehead__actions) { align-items: center; }
 /* 窗口 pill 随页头动作区排布（2026-10-16）：与「导出报表/刷新」同一行，窄屏由
-   MkPageHead__actions 的 flex-wrap 自动折行；不再有独立的描边筛选条。 */
-/* 读数时刻：后端 5 分钟缓存，金额不是实时值 */
-.tc-stats-at { white-space: nowrap; }
-/* 账号口径分段：页头动作区里常驻三档，窄屏随 actions 折行 */
-.tc-scope { flex: none; }
+   MkPageHead__actions 的 flex-wrap 自动折行；不再有独立的描边筛选条。
+   2026-12-05：`.tc-stats-at` 与 `.tc-scope` 已随改动删除——统计时刻改走页头 sub
+   （MkPageHead 自带样式），账号口径改用 ScopeSegmentedControl（自带材质）。 */
 /* 未配置单价是可点动作（与「调用成本」卡同落点），徽章外观 + 手型 */
 .tc-unpriced { border: 0; font-family: inherit; cursor: pointer; }
 .tc-unpriced:hover { color: var(--mk-blue-text); }

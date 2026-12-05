@@ -1513,12 +1513,14 @@ export const liveLearnersTotal = ref<number | null>(null)
  * dev.db 实测（2026-12-05）：非虚拟 81 个账号里 63 个是测试账号，
  * 不过滤时「平均掌握度」被压到 18%——那不是一个能用来做运营判断的数。
  */
-export const liveLearnersExcludeTest = ref(true)
+/** 学习状态页的数据范围（2026-12-05 三档化）：real 默认 / test / all。
+    替换原来那枚布尔「排除测试账号」——同一颗开关在别处已统一为三段器。 */
+export const liveLearnersScope = ref<'real' | 'test' | 'all'>('real')
 
-/** 学习状态页的开关：写入共享口径并立即重拉（列表与 KPI 同源）。 */
-export async function setLiveLearnersExcludeTest(v: boolean): Promise<void> {
-  if (liveLearnersExcludeTest.value === v) return
-  liveLearnersExcludeTest.value = v
+/** 学习状态页的范围切换：写入共享口径并立即重拉（列表与 KPI 同源）。 */
+export async function setLiveLearnersScope(v: 'real' | 'test' | 'all'): Promise<void> {
+  if (liveLearnersScope.value === v) return
+  liveLearnersScope.value = v
   await fetchLiveLearners()
 }
 
@@ -1533,9 +1535,9 @@ function mapFatigue(f?: string): string {
 }
 
 async function fetchLiveLearners(): Promise<void> {
-  // 口径随学习状态页的「排除测试账号」开关走（默认排除）。
-  // 虚拟学习者始终不进教学组——它的学习数据在虚拟学习者详情「学习详情 →」里看
-  const res = await adminLearnerModelsApi.list({ limit: 2000, excludeTest: liveLearnersExcludeTest.value })
+  // 口径随页头三段器走（2026-12-05）。虚拟学习者始终不进教学组——
+  // 它的学习数据在虚拟学习者详情「学习详情 →」里看
+  const res = await adminLearnerModelsApi.list({ limit: 2000, scope: liveLearnersScope.value })
   const body = res.data?.data ?? res.data ?? {}
   const items = body.items || []
   // P1#16 数据层：接住分页 total（此前被丢弃，KPI 只能显示「已加载 N」）

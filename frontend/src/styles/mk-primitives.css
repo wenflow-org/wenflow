@@ -1747,6 +1747,63 @@ html[data-theme='dark'] .mk-link,
      seg   激活 = 正文色 + 白底微阴影（表示"当前选中项"，不争夺注意力）
    提升自 ApiConfig.vue 的 .ac-seg（值原样搬运；底色与激活底改走 token，
    顺带修好它在暗色下没有覆写、会留浅底的问题）。 */
+/* ===== 数据范围分段器（2026-12-05 用户定稿）=====
+   全站「真实 / 测试 / 全部」共用（组件 ScopeSegmentedControl.vue）。
+   与上面 .mk-seg 的分工：.mk-seg 是「当前选中项」的通用分段（激活 = 白底微阴影），
+   本原语专供「数据范围」——层级更高（管整页 KPI 与列表），所以要更安静：
+   只靠明暗差，不用绿、不用蓝、不刷亮白块。绿/蓝会把「换个范围看」画成「状态告警」。
+
+   外槽底色比页面底再深半级 → 读作「嵌进去的一条槽」，而不是又一块卡片。
+   高度锁 28px，与页头相邻下拉/按钮严格等高（成本分析页实测：32px 的下拉并排会上下错字）。 */
+.mk-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 2px;
+  box-sizing: border-box;
+  border: 1px solid var(--mk-scope-track-line);
+  border-radius: 6px;
+  background: var(--mk-scope-track-bg);
+  flex: none;
+  vertical-align: middle;
+}
+.mk-scope__item {
+  height: 22px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1;
+  color: var(--mk-scope-idle-ink);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.12s var(--mk-ease-out), background 0.12s var(--mk-ease-out);
+}
+.mk-scope__item:hover:not(:disabled):not(.mk-scope__item--on) { color: var(--mk-scope-idle-ink-hover); }
+.mk-scope__item:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
+.mk-scope__item:disabled { cursor: not-allowed; opacity: 0.55; }
+/* 激活：只比槽亮一档 + 10% 白描边，不发光 */
+.mk-scope__item--on {
+  background: var(--mk-scope-thumb-bg);
+  border-color: var(--mk-scope-thumb-line);
+  color: var(--mk-scope-thumb-ink);
+  font-weight: 500;
+}
+/* 4K：跟随全站字号节奏，槽与滑块各放一档。
+   档位内的间距走 token（design:check 规则 9：媒体查询内的硬编码间距只降不升）。 */
+@media (min-width: 2000px) {
+  .mk-scope { height: 34px; padding: var(--mk-space-1); }
+  .mk-scope__item { height: 26px; padding: 0 var(--mk-space-4); font-size: var(--mk-fs-micro); }
+}
+@media (max-width: 700px) {
+  /* 窄屏折到 H1 下方时只收紧左右内衬，不缩字号 */
+  .mk-scope__item { padding: 0 var(--mk-space-2); }
+}
+
 .mk-seg {
   display: inline-flex;
   flex-wrap: wrap;

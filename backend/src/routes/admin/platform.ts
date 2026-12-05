@@ -17,7 +17,7 @@ import {
 } from '../../services/agentConfig.service';
 import pathCoordinator from '../../coordinators/path.coordinator';
 import { logger } from '../../utils/logger';
-import { parseExcludeTest } from '../../utils/test-account';
+import { parseExcludeTest, parseUserScope } from '../../utils/test-account';
 import {
   getPlatformReliabilitySettings,
   getReliabilityHardLimits,
@@ -661,10 +661,11 @@ router.get('/teaching-sessions', async (req: Request, res: Response) => {
     const mode = ['tutor', 'review', 'extension'].includes(modeRaw) ? modeRaw : undefined;
     const onlyWithAdvisory = String(req.query.onlyWithAdvisory || '') === 'true';
     const onlyMissingWrapup = String(req.query.onlyMissingWrapup || '') === 'true';
-    // 默认 = 真实账号（2026-12-05 起排除测试/审计账号）；
-    // excludeTest=false 退回仅排除虚拟；includeTest=true 是学习者详情按 id 直查虚拟账号会话的逃生口
+    // 默认 = 真实账号；2026-12-05 页面改用三档 scope（real|test|all）。
+    // includeTest=true 是学习者详情按 id 直查虚拟账号会话的逃生口，不是页面视角。
     const includeTest = String(req.query.includeTest || '') === 'true';
     const excludeTest = parseExcludeTest(req.query.excludeTest);
+    const scope = req.query.scope === undefined ? undefined : parseUserScope(req.query.scope);
 
     const data = await listTeachingSessionsDebug({
       page,
@@ -676,6 +677,7 @@ router.get('/teaching-sessions', async (req: Request, res: Response) => {
       onlyWithAdvisory,
       onlyMissingWrapup,
       includeTest,
+      scope,
       excludeTest,
     });
 

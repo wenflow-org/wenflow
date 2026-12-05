@@ -5,7 +5,7 @@ import {
   MERGE_RECORD_EVIDENCE_TYPE,
   conceptFormKey,
 } from '../learner/ConceptConsolidatorService';
-import { isTestAccountUser } from '../../utils/test-account';
+import { isTestAccountUser, type UserScope } from '../../utils/test-account';
 
 /**
  * 记忆与复习观测仓储（routes/admin/memory-review.ts 的取数层）。
@@ -31,13 +31,23 @@ export function listVirtualLearnerIds() {
  * 一次取回 id/email/name/isVirtualLearner 后本地分流，判据仍走 isTestAccountUser 单点。
  *
  * excludeTest=false 时退回仅排除虚拟学习者（页面上「含测试」那一档）。
+ *
+ * 2026-12-05 三档化：本页按 userId 聚合，三档的表达方式是「排除清单不同」——
+ *   real → 排 虚拟 ∪ 测试（默认）
+ *   all  → 只排 虚拟（≡ 旧的 excludeTest=false）
+ *   test → 排 虚拟 ∪ 真实（只剩测试/审计账号：排查回归数据）
+ * 语义与 buildScopeUserWhere 的三档一一对应，只是落成「排除谁」而不是「包含谁」。
  */
-export async function listExcludedUserIds(excludeTest = true): Promise<string[]> {
-  if (!excludeTest) return (await listVirtualLearnerIds()).map((row) => row.id);
+export async function listExcludedUserIds(excludeTest = true, scope?: UserScope): Promise<string[]> {
+  if (!scope && !excludeTest) return (await listVirtualLearnerIds()).map((row) => row.id);
   const rows = await prisma.users.findMany({
     select: { id: true, email: true, name: true, isVirtualLearner: true },
   });
-  return rows.filter((row) => row.isVirtualLearner || isTestAccountUser(row)).map((row) => row.id);
+  const isTest = (row: { email: string | null; name: string | null; isVirtualLearner: boolean }) =>
+    row.isVirtualLearner || isTestAccountUser(row);
+  if (scope === 'all') return rows.filter((row) => row.isVirtualLearner).map((row) => row.id);
+  if (scope === 'test') return rows.filter((row) => !isTest(row)).map((row) => row.id);
+  return rows.filter(isTest).map((row) => row.id);
 }
 
 export function groupTraceCountsByUser(baseWhere: Prisma.memory_tracesWhereInput) {
@@ -79,11 +89,20 @@ export function findConsolidationAuditProjections(excludedUserIds: string[] = []
   });
 }
 
+/** memory scope 投影行（payload 是 JSON 文本，由读点自行解析） */
+export interface MemoryProjectionRow {
+  userId: string;
+  payload: string;
+  generatedAt: Date;
+  version: number;
+}
+
 /**
  * memory scope 投影（#67 P-42）：ReviewCompletedConsumer 在复习事件落账后写
  * `memory-projection-v1:{userId}`，这里给管理端第一个读点——此前写入无任何消费者。
+ * 返回类型写死：空列表分支不写会推成 never[]，与查询结果联合后调用方连 new Map 都过不了类型检查。
  */
-export function findMemoryProjections(userIds: string[]) {
+export function findMemoryProjections(userIds: string[]): Promise<MemoryProjectionRow[]> {
   if (userIds.length === 0) return Promise.resolve([]);
   return prisma.learner_projections.findMany({
     where: { scope: 'memory', userId: { in: userIds } },

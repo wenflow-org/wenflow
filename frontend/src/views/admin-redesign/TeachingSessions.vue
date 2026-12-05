@@ -1,8 +1,13 @@
 <template>
   <div :class="embedded ? 'mk-page--fill ts-embedded' : 'mk-page mk-page--fill'">
     <!-- 教学会话页头（embedded 由宿主承载，本组件不渲染页头）。
-         本页 20s 静默轮询 + 顶栏刷新（watch liveRefreshSeq）；拉取失败走错误条重试钮。 -->
-    <MkPageHead v-if="!embedded" title="教学会话" />
+         本页 20s 静默轮询 + 顶栏刷新（watch liveRefreshSeq）；拉取失败走错误条重试钮。
+         2026-12-05：数据范围从表格工具栏的绿开关提到页头——它管整页 KPI 与列表。 -->
+    <MkPageHead v-if="!embedded" title="教学会话">
+      <template #actions>
+        <ScopeSegmentedControl v-model="scope" :title="BUSINESS_SCOPE_HINT" @update:model-value="refreshNow" />
+      </template>
+    </MkPageHead>
 
     <!-- 会话 KPI：需关注 / 异常 / 缺总结 / 有建议 / 完结率。
          2026-10-27 用户「去掉这个 pill，综合设计 KPI 面板和筛选」：KPI 是读数的唯一出处，
@@ -131,14 +136,6 @@
           />
         </div>
         <div class="mk-card__head-right">
-          <!-- 排除测试账号（2026-12-05 五页统一）：本页左组已有 4 个维度下拉，
-               开关落在右组搜索框前，不与维度挤在一行。默认开启，列表与 KPI 同源收窄。 -->
-          <MkSwitch
-            v-model="excludeTest"
-            label="排除测试账号"
-            :title="EXCLUDE_TEST_HINT"
-            @update:model-value="refreshNow"
-          />
           <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位 -->
           <MkFilterSearch v-model="keyword" placeholder="搜索主题 / 学习者 / 邮箱" />
           <!-- 口径切换/刷新加载反馈（2026-10-06 审核 F2-3）：列表接口实测可滞后数秒，
@@ -416,8 +413,8 @@ import { useSafePolling } from '@/composables/useSafePolling'
 import MockSkeletonTable from './SkeletonTable.vue'
 import Pagination from './Pagination.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
-import MkSwitch from '@/components/mk/MkSwitch.vue'
-import { EXCLUDE_TEST_HINT } from './excludeTest'
+import ScopeSegmentedControl from '@/components/mk/ScopeSegmentedControl.vue'
+import { BUSINESS_SCOPE_HINT, type ScopeValue } from '@/components/mk/scopeSegmented'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import AdminFilterSelect from '@/components/mk/AdminFilterSelect.vue'
 import { useTableSort } from './useTableSort'
@@ -528,10 +525,10 @@ const truncated = computed(() => rows.value.length >= LIST_LIMIT)
    代际比对确保只有最新一笔写回 rows/总数，迟到的旧口径响应不得覆盖新口径。 */
 let fetchSeq = 0
 
-/** 排除测试账号（2026-12-05 五页统一）：默认 true，列表与 KPI 同源收窄。
+/** 数据范围（2026-12-05）：三档互斥，默认只看真实账号。
     声明必须在 fetchRows 之前——下方的 watch 是 immediate 的，挂载当帧就会调用 fetchRows，
-    放在后面会命中 TDZ（实测报 "Cannot access 'excludeTest' before initialization"，整页加载失败）。 */
-const excludeTest = ref(true)
+    放在后面会命中 TDZ（实测报 "Cannot access ... before initialization"，整页加载失败）。 */
+const scope = ref<ScopeValue>('real')
 
 /* 静默拉取：成功即整表替换；失败保留旧数据（轮询不闪空态），并标记错误条。
    force = true 绕过页面级 TTL 缓存（显式刷新/口径切换/轮询用） */
@@ -542,7 +539,7 @@ async function fetchRows(force = false): Promise<boolean> {
   try {
     const res = await adminTeachingSessionsApi.list({
       limit: LIST_LIMIT,
-      excludeTest: excludeTest.value,
+      scope: scope.value,
       ...(onlyAdvisory.value ? { onlyWithAdvisory: true } : {})
     })
     // 已有更新的一笔在途/已回写 → 丢弃本笔（防旧口径覆盖新口径）
