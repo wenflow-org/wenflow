@@ -41,7 +41,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import MkCellAvatar from './MkCellAvatar.vue'
-import { displayNameOf } from './avatarName'
+import { sanitizeDisplayName } from './avatarName'
 
 const props = withDefaults(defineProps<{
   name?: string | null
@@ -64,10 +64,11 @@ const props = withDefaults(defineProps<{
 
 defineEmits<{ select: [] }>()
 
-/* 昵称降级链（2026-12-05 矩阵探针）：清洗后的名字 → 邮箱 local part → 「未命名」。
-   此前只回落「未命名」，于是名字是字面量 `undefined`（后端序列化残留）的行会整列
-   显示同一个占位词，看着像整表坏了；有邮箱时用邮箱 local part 才是有辨识度的降级。 */
-const displayName = computed(() => displayNameOf(props.name, props.email))
+/* 昵称降级（2026-12-05 矩阵探针）：清洗后的名字 → 「未命名」。
+   只处理「名字清洗后为空」这一种情况；有名字就永远显示名字，邮箱只进 title
+   （2026-12-02 五页统一的既定口径，别在这里把邮箱铺成主行）。
+   假名字（字面量 undefined/null）已被 sanitizeDisplayName 归空，所以也会落到这里。 */
+const displayName = computed(() => sanitizeDisplayName(props.name) || '未命名')
 const tone = computed(() => (
   props.isVirtualLearner ? 'virtual' : props.isTestAccount ? 'test' : 'default'
 ))
