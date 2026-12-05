@@ -75,6 +75,10 @@ async function mountWithUsers(users: unknown[], totalsOver: Record<string, unkno
 describe('MemoryReviewOverview：跨用户总览（2026-10-12 恢复，2026-10-17 分布带退役）', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    /* 2026-12-05：本页首访会按数据自动收起全零列（见 mrDefaultHidden），
+       MkCols 把那枚集合落进 localStorage。不清就在用例之间串味——
+       下一个用例 mount 时会读到上一条留下的 ["scatter"]，当成用户配置而不再铺默认。 */
+    localStorage.removeItem('wf_memory_review_hidden_cols');
   });
 
   it('用户行点击跳到学习者详情并落在「记忆与复习」页签（不再一律落概览；2026-10-18 用户走查）', async () => {
@@ -445,7 +449,11 @@ describe('MemoryReviewOverview：跨用户总览（2026-10-12 恢复，2026-10-1
        （表头在左、数字在右各站一边），全站原语 `.mk-table th.mk-num{text-align:right}`
        正是为它存在。左对齐的代价实测更糟：待复习列宽 78px、文字 31px，右侧空 47px。
        现在只有纯数字列挂 mk-num（表头 + 单元格成对），含文字态的列仍左对齐。 */
-    const w = await mountWithRows(ROWS);
+    /* 2026-12-05 补充：整页全零时「未归类记忆」会被自动收起（见 mrDefaultHidden），
+       对齐断言就无从下手。这里给一行非零 scatter，让该列留在表上再验对齐。 */
+    const w = await mountWithUsers([
+      { userId: 'u1', name: '小明', email: null, isVirtualLearner: false, traces: 7, due: 1, audit: null, weak: 1, avgStrength: 0.52, lastReviewedAt: new Date().toISOString(), unattachedScatterKeys: 2 },
+    ]);
     const thByText = (t: string) => w.findAll('thead th').find((x) => x.text() === t)!;
     // 纯数值列：表头与单元格同挂 mk-num
     for (const label of ['待复习', '未归类记忆']) {

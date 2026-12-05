@@ -78,7 +78,7 @@
           <MkCols
             :col-defs="mrColDefs"
             storage-key="wf_memory_review_hidden_cols"
-            :default-hidden="mrDefaultHidden"
+            :default-hidden="[...mrDefaultHidden]"
             :locked="['user']"
             v-model:hidden="mrHiddenCols"
           />
@@ -603,6 +603,27 @@ const mrDefaultHidden = computed<string[]>(() => {
   if (all.length && all.every((r) => !r.scatter)) hide.push('scatter')
   return hide
 })
+/**
+ * 首访按数据自动收起零列（2026-12-05）。
+ *
+ * 为什么不能只靠 :default-hidden：MkCols 在 onMounted 读它，而本页 rows 是异步拉来的，
+ * 那一刻 rows 还是空数组 → 计算出 []，静默失效（实测清空 localStorage 后「未归类记忆」
+ * 仍然显示）。这里等数据到达再写一次，且**只在首访**（localStorage 无记录）时写：
+ * 用户手动在列菜单调过之后，不再替他改。
+ */
+const MR_COLS_STORAGE_KEY = 'wf_memory_review_hidden_cols'
+function applyZeroColumnDefault() {
+  try {
+    if (localStorage.getItem(MR_COLS_STORAGE_KEY) != null) return
+    const zero = mrDefaultHidden.value
+    if (!zero.length) return
+    if (mrHiddenCols.value.has('scatter')) return
+    mrHiddenCols.value = new Set([...mrHiddenCols.value, ...zero])
+  } catch {
+    /* 隐私模式忽略 */
+  }
+}
+watch(() => rows.value.length, (n) => { if (n) applyZeroColumnDefault() }, { immediate: true })
 const totals = ref({
   users: 0,
   traces: 0,
