@@ -274,15 +274,21 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
     w.unmount()
   })
 
-  it('Orchestrator.vue 总览点 Agent 进入阶段字段旅程，且不再引用 SkillDrawer', () => {
+  it('Orchestrator.vue 总览点 Agent 在右区检查器联动，且不再引用 SkillDrawer', () => {
     expect(OrchestratorSource).not.toContain('SkillDrawer')
-    // 2026-12-02 拓扑改版：总览不再平铺 Skill 节点，点 Agent 卡检视并进入该阶段字段旅程
+    /* 2026-12-05 第八轮：点节点卡不再开抽屉、也不再在页底展开摘要条——
+       改成右区常驻检查器原地切换（它本身就是 36% 宽整高面板，不会盖住任何卡）。 */
     expect(OrchestratorSource).toContain('function openStageOverview')
-    expect(OrchestratorSource).toContain('@click="inspectStage(id)"')
-    // Agent 卡同时显示技术 id（{{ id }}-agent）与业务名
-    expect(OrchestratorSource).toContain('class="orch-agent"')
-    expect(OrchestratorSource).toContain('{{ id }}-agent')
-    expect(OrchestratorSource).toContain('stageOf(id)?.name || STAGE_LABELS[id]')
+    expect(OrchestratorSource).toContain('@click="selectStage(trunkStageIds[0])"')
+    expect(OrchestratorSource).toContain('@click="inspectStage(summaryStageId)"')
+    // 检查器的两套骨架：阶段 / 通道
+    expect(OrchestratorSource).toContain('orch-inspect__title')
+    expect(OrchestratorSource).toContain('summaryEntryText')
+    expect(OrchestratorSource).toContain('summaryExitText')
+    // Agent 卡：中文业务名当主标题，英文 agent id 作旁注
+    expect(OrchestratorSource).toContain('orch-node orch-node--trunk')
+    expect(OrchestratorSource).toContain('{{ trunkStageIds[0] }}-agent')
+    expect(OrchestratorSource).toContain('TRUNK_COPY[trunkStageIds[0]].title')
   })
 
   it('编排图页首 KPI 带与告警条已撤（2026-10-12 用户走查）：读数进卡头 meta，页级告警迁健康中心', () => {
@@ -307,27 +313,24 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
     expect(OrchestratorSource).toContain(':title="skillKpiTitle"')
   })
 
-  it('总览画布：居中 + 可拖动 + 滚轮连续缩放（2026-10-13 用户）', () => {
-    // 居中：滚动区做单 flex 项容器 + 画布 margin:auto（溢出时 auto 边距归 0，
-    // 不会像 justify-content:center 那样把起始边裁到滚动区外够不着）
-    expect(OrchestratorSource).toContain('display: flex; align-items: flex-start;')
-    expect(OrchestratorSource).toContain('flex: none; margin: auto;')
-    // 缩放：zoom 参与布局（放大后出真实滚动范围），宽度由 JS 给 px——
-    // zoom 的百分比语义会把 width:100% 钉死在容器宽，缩小时看不出变化
-    expect(OrchestratorSource).toContain('zoom: String(odgZoom.value)')
-    expect(OrchestratorSource).toContain("width: odgZoom.value === 1 ? '100%' : odgBaseW.value ?")
-    // 滚轮直缩（不带修饰键）+ 连续无档位：比例走指数曲线，只夹上下限
-    expect(OrchestratorSource).toContain('@wheel.prevent="onOdgWheelZoom"')
-    expect(OrchestratorSource).not.toContain('ODG_ZOOM_STEP')
-    expect(OrchestratorSource).not.toContain('stepOdgZoom')
-    expect(OrchestratorSource).toContain('ODG_ZOOM_WHEEL_K')
-    expect(OrchestratorSource).toContain('ODG_ZOOM_MIN = 0.25')
-    expect(OrchestratorSource).toContain('ODG_ZOOM_MAX = 3')
-    // 只留读数（点它回 100%），不再有 − / ＋ 固定档按钮
-    expect(OrchestratorSource).toContain('orch-odg-zoom__val')
-    expect(OrchestratorSource).not.toContain('orch-odg-zoom"')
-    // 拖动平移仍是原实现（缩放后才有可平移的滚动范围）
-    expect(OrchestratorSource).toContain('@pointerdown="onOdgPointerDown"')
+  /* 2026-12-05 重构：总览只有五个固定核心模块，自由缩放画布是没有意义的壳子
+     （上下留出 60% 死黑、主体被缩得很小），改成自适应宽度的紧凑布局。 */
+  it('总览不再有自由缩放画布（五个固定模块不需要画布壳）', () => {
+    for (const dead of ['odgZoom', 'onOdgWheelZoom', 'odgCanvasStyle', 'ODG_ZOOM_WHEEL_K', 'onOdgPointerDown', 'orch-odg-scroll']) {
+      expect(OrchestratorSource, `${dead} 是画布壳的遗留，应随画布一起删除`).not.toContain(dead)
+    }
+    // 不留「重置 100%」这类无意义按钮
+    expect(OrchestratorSource).not.toContain('缩放 100%')
+    expect(OrchestratorSource).not.toContain('适应宽度 ·')
+  })
+
+  it('总览顶部补一行系统定位，布局靠 grid 自适应', () => {
+    // 2026-12-05 第八轮：lede 从卡片级 .orch-overview__lede 移进左区 .orch-arch__lede
+    expect(OrchestratorSource).toContain('class="orch-arch__lede"')
+    expect(OrchestratorSource).toContain('主干负责「澄清 → 规划 → 教学」')
+    expect(OrchestratorSource).toContain('共享底座沉淀学情并反向校准路径与课堂')
+    // 布局靠 grid 自适应，不靠固定 px 画布宽
+    expect(OrchestratorSource).toMatch(/\.orch-workbench\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1\.8fr\)/)
   })
 
   it('编排图导航两级页签（2026-10-26：字段旅程补回阶段内页签）', () => {
@@ -378,9 +381,13 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
   it('编排图阶段名用英文 id，中文全名退到悬停', () => {
     expect(OrchestratorSource).toContain('{{ stageTabLabel(s) }}')
     expect(OrchestratorSource).toContain('const stageTabLabel = (s: Stage) => s.id')
-    // 2026-12-02 拓扑改版：Agent 卡可见文本 = 技术 id，业务名单独一行
-    expect(OrchestratorSource).toContain('class="orch-agent__id mono">{{ id }}-agent')
-    expect(OrchestratorSource).toContain('class="orch-agent__name">{{ stageOf(id)?.name || STAGE_LABELS[id] }}')
+    /* 2026-12-05 重构：中文职责升为唯一主标题（英文 agent 名退成标题右侧旁注）——
+       原先卡上最大最亮的是 goal-agent / path-agent，真正交代业务的中文反而灰暗退居二线。
+       第八轮改双栏后类名从 orch-agent__* 换成 orch-node__*。 */
+    expect(OrchestratorSource).toContain('class="orch-node__title"')
+    expect(OrchestratorSource).toContain('class="orch-node__id mono"')
+    expect(OrchestratorSource).toContain('TRUNK_COPY[trunkStageIds[0]].title')
+    expect(OrchestratorSource).toContain('TRUNK_COPY[trunkStageIds[0]].duty')
     // 悬停仍是业务名（中文）在先
     expect(OrchestratorSource).toContain('function stageTabTitle(s: Stage): string')
     expect(OrchestratorSource).toContain('return [s.name,')
@@ -391,9 +398,13 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
     expect(OrchestratorSource).toContain('function stageTabTitle(s: Stage): string')
     expect(OrchestratorSource).toContain('Agent: ${s.agentId}')
     expect(OrchestratorSource).toContain('Skill: ${s.skills.length} 个')
-    // 总览 Agent 卡：技术 id / 业务名 / Skill 数 / 点击提示
-    expect(OrchestratorSource).toContain(':title="`检视 ${id} 三层节点与字段`"')
-    expect(OrchestratorSource).toContain('{{ stageOf(id)?.skills.length || 0 }} 个 Skill')
+    // 总览 Agent 卡：可见文本是业务名 + 职责 + 零件 + 脉搏
+    /* 2026-12-05 第八轮：删掉了「选中 X 查看它的承接与交付」这类 title——
+       它只复述「这张卡可点」，属交互说明书，且三张卡同文案（copy:check R6）。
+       卡片自解释：标题 + 职责 + 零件名 + 脉搏，读者不必悬停才知道是什么。 */
+    expect(OrchestratorSource).toContain('class="orch-node__pulse"')
+    expect(OrchestratorSource).toContain('{{ TRUNK_COPY[trunkStageIds[0]].duty }}')
+    expect(OrchestratorSource, '说明书式 title 又回来了').not.toContain('查看它的承接与交付')
     // 2026-11-10 用户「入出、必填产出 都去掉」：总览不再挂字段读数
   })
 })

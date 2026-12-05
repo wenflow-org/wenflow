@@ -403,7 +403,8 @@ export async function buildDayEntry(
       date: win.simulatedDay, limitLoad: 0, usedLoad: 0, usedCount: 0, remainingLoad: 0, reservedKeys: [],
     } as ReviewDailyState, 'return-zero-quota')),
     deps.getDueTraces(userId, { now: asOf, limit: 50 }).catch(degradeTo('dueTraces', [], 'return-empty-due')),
-    deps.getRetentionSnapshot(userId, asOf).catch(degradeTo('retention', [], 'return-empty-retention')),
+    // 降级用的空数组要带上元素类型（字面量 [] 会推成 never[]，联合之后 filter 的参数就成了 never）
+    deps.getRetentionSnapshot(userId, asOf).catch(degradeTo('retention', [] as Awaited<ReturnType<typeof deps.getRetentionSnapshot>>, 'return-empty-retention')),
     deps.findTasks({
       where: { userId, status: 'completed', completedAt: { gte: win.dayStart, lte: asOf } },
       select: { id: true, title: true, estimatedMinutes: true, cognitiveLoad: true, completedAt: true },

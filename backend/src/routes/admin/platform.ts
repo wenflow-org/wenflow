@@ -17,7 +17,7 @@ import {
 } from '../../services/agentConfig.service';
 import pathCoordinator from '../../coordinators/path.coordinator';
 import { logger } from '../../utils/logger';
-import { parseExcludeTest } from '../../utils/test-account';
+import { parseExcludeTest, parseUserScope } from '../../utils/test-account';
 import {
   getPlatformReliabilitySettings,
   getReliabilityHardLimits,
@@ -296,7 +296,10 @@ router.get('/manifest/diagnostics', async (req: Request, res: Response) => {
    activity（动态流，标注「实时」）拆出独立短 TTL，不受本调整影响。 */
 router.get('/overview/stats', async (req: Request, res: Response) => {
   try {
-    const cacheKey = 'overview-stats';
+    /* 业务量口径（2026-12-05）：excludeTest 与五张业务列表页同一个解析入口
+       （parseExcludeTest 缺省 true）。缓存键必须带口径——两种口径的数据不能互相顶替。 */
+    const excludeTest = parseExcludeTest(req.query?.excludeTest);
+    const cacheKey = `overview-stats:${excludeTest ? 'real' : 'nonvirtual'}`;
     const wantsFresh = req.query?.fresh === '1';
     if (!wantsFresh) {
       const cached = overviewStatsCache.get(cacheKey);
@@ -309,7 +312,7 @@ router.get('/overview/stats', async (req: Request, res: Response) => {
         return res.json({ success: true, data: await inflight });
       }
     }
-    const computation = computeOverviewStats(wantsFresh)
+    const computation = computeOverviewStats(wantsFresh, excludeTest)
       .then((data) => {
         overviewStatsCache.set(cacheKey, { payload: data, cachedAt: Date.now() });
         return data;
@@ -658,10 +661,11 @@ router.get('/teaching-sessions', async (req: Request, res: Response) => {
     const mode = ['tutor', 'review', 'extension'].includes(modeRaw) ? modeRaw : undefined;
     const onlyWithAdvisory = String(req.query.onlyWithAdvisory || '') === 'true';
     const onlyMissingWrapup = String(req.query.onlyMissingWrapup || '') === 'true';
-    // 默认 = 真实账号（2026-12-05 起排除测试/审计账号）；
-    // excludeTest=false 退回仅排除虚拟；includeTest=true 是学习者详情按 id 直查虚拟账号会话的逃生口
+    // 默认 = 真实账号；2026-12-05 页面改用三档 scope（real|test|all）。
+    // includeTest=true 是学习者详情按 id 直查虚拟账号会话的逃生口，不是页面视角。
     const includeTest = String(req.query.includeTest || '') === 'true';
     const excludeTest = parseExcludeTest(req.query.excludeTest);
+    const scope = req.query.scope === undefined ? undefined : parseUserScope(req.query.scope);
 
     const data = await listTeachingSessionsDebug({
       page,
@@ -673,6 +677,7 @@ router.get('/teaching-sessions', async (req: Request, res: Response) => {
       onlyWithAdvisory,
       onlyMissingWrapup,
       includeTest,
+      scope,
       excludeTest,
     });
 

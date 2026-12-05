@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 会话日志阶段筛选 chips 的排序（2026-10-19 用户走查「顺序调一下」）。
  *

@@ -52,8 +52,11 @@ export async function captureCurrentExperimentSnapshot(runner: BlackboxRunnerHos
       {
         actorProfile,
         story: state.story || null,
-        frictionBudget: ['none', 'low', 'normal', 'high', 'stress_test'].includes(state.simulationConfig?.frictionBudget)
-          ? state.simulationConfig.frictionBudget : 'normal',
+        frictionBudget: (() => {
+          // includes() 不收窄类型：先取到局部变量，命中白名单后再返回它（取不到一律回落 normal）
+          const budget = state.simulationConfig?.frictionBudget ?? ''
+          return ['none', 'low', 'normal', 'high', 'stress_test'].includes(budget) ? budget : 'normal'
+        })(),
         modelOverride: typeof state.simulationConfig?.model === 'string' && state.simulationConfig.model.trim()
           ? state.simulationConfig.model.trim() : null
       }
@@ -195,8 +198,9 @@ export function simulatorRuntime(runner: BlackboxRunnerHost, snapshot: Experimen
       systemPromptOverride: snapshot.simulatorPrompts?.[stage] || undefined,
       routingUserIdOverride: snapshot.routingUserId || undefined,
       modelOverride: route?.model || undefined,
-      temperatureOverride: Number.isFinite(simulator?.temperature) ? simulator.temperature : undefined,
-      maxTokensOverride: Number.isFinite(simulator?.maxTokens) ? simulator.maxTokens : undefined,
+      // Number.isFinite 对非数字恒为 false，所以先判 typeof 与原判断等价，同时能把 simulator 收窄成非空
+      temperatureOverride: typeof simulator?.temperature === 'number' && Number.isFinite(simulator.temperature) ? simulator.temperature : undefined,
+      maxTokensOverride: typeof simulator?.maxTokens === 'number' && Number.isFinite(simulator.maxTokens) ? simulator.maxTokens : undefined,
       routeOverride: route ? {
         expectedProviderId: route.providerId || undefined,
         expectedCredentialFingerprint: route.credentialFingerprint || undefined,

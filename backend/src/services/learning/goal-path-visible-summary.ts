@@ -347,7 +347,7 @@ export function buildGoalPathVisibleSummary(params: {
 function buildTimeDimensions(
   raw: unknown,
   fallbackDeadlineDate?: string | null,
-): NonNullable<GoalPathVisibleSummary['timeDimensions']> {
+): GoalPathVisibleSummary['timeDimensions'] {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   const num = (v: unknown): number | null =>

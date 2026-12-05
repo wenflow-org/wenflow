@@ -363,10 +363,11 @@ export class LogRetentionService {
       for (const row of rows) {
         scanned += 1;
         // 日志子表权威的会话：裁最旧行（旧列已冻结置 null，无需处理）
+        // 两个方法标成可选：下方就是按「是否都具备」分支的（注入的库可能只有其中一部分）
         const sideDelegate = (this.database as unknown as {
           virtual_session_logs?: {
-            findMany(args: Record<string, unknown>): Promise<Array<{ id: number }>>;
-            deleteMany(args: Record<string, unknown>): Promise<unknown>;
+            findMany?(args: Record<string, unknown>): Promise<Array<{ id: number }>>;
+            deleteMany?(args: Record<string, unknown>): Promise<unknown>;
           }
         }).virtual_session_logs;
         if (sideDelegate?.findMany && sideDelegate?.deleteMany) {

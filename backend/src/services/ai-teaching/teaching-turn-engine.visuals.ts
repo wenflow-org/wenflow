@@ -517,7 +517,8 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promis
   // 随本轮消息下发。首轮的板已在调用老师前建好；这里只处理后续轮。
   /** 换板/纠错后把新 spec 落到板上。阶段协议下轴冻结：行列变了就不换；分段标记丢了按原板补回。 */
   const applyBoardRefresh = (source: BoardState, nextSpec: unknown, reason: 'new-example' | 'correction'): BoardState => {
-    if (phaseView && !isAxisCompatible(source.figure?.maskedSpec, nextSpec)) {
+    // isAxisCompatible 对入参是防御式读取（空值直接放行），nextSpec 声明为 unknown，这里按它的形参口径传，运行时原样透传
+    if (phaseView && !isAxisCompatible(source.figure?.maskedSpec, nextSpec as { kind?: string; spec?: unknown } | undefined)) {
       logger.info('[AITeaching] 重画的板改了行列，轴冻结：保持原板', { sessionId, reason, kind: source.figure?.kind ?? null });
       return source;
     }

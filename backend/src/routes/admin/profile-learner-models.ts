@@ -9,7 +9,7 @@ import learningStateService from '../../services/learning/learning-state.service
 import { dayKeyOf } from '../../services/time/day-boundary';
 import { checkIsAdmin } from '../../services/admin-access.service';
 import { withUserSimulatedClock as withLearnerSimulatedClock } from '../../services/virtual-lab/simulated-clock-scope';
-import { parseExcludeTest } from '../../utils/test-account';
+import { parseExcludeTest, parseUserScope } from '../../utils/test-account';
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -35,11 +35,11 @@ router.get('/', async (req, res) => {
       return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
     }
 
-    // 默认 = 真实账号（2026-12-05 起排除测试/审计账号，与其余四页同口径）；
-    // excludeTest=false 退回「仅排除虚拟学习者」；includeTest=true 是按 id 直查虚拟账号的
-    // 逃生口（学习者详情），只改默认视图不删数据
+    // 默认 = 真实账号（与其余四页同口径）；2026-12-05 页面改用三档 scope（real|test|all）。
+    // includeTest=true 是按 id 直查虚拟账号的逃生口（学习者详情），只改默认视图不删数据
     const includeTest = String(req.query.includeTest || '') === 'true';
     const excludeTest = parseExcludeTest(req.query.excludeTest);
+    const scope = req.query.scope === undefined ? undefined : parseUserScope(req.query.scope);
 
     const data = await learnerSnapshotRefreshService.listForAdmin({
       userId: req.query.userId as string | undefined,
@@ -47,6 +47,7 @@ router.get('/', async (req, res) => {
       staleOnly: req.query.staleOnly === 'true',
       riskOnly: req.query.riskOnly === 'true',
       includeTest,
+      scope,
       excludeTest,
       page: req.query.page ? Number(req.query.page) : undefined,
       limit: req.query.limit ? Number(req.query.limit) : undefined,

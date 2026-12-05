@@ -14,7 +14,7 @@ import {
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { createAuditLog } from '../../services/audit-log.service';
 import { logger } from '../../utils/logger';
-import { buildNonVirtualUserWhere } from '../../utils/test-account';
+import { buildRealUserWhere } from '../../utils/test-account';
 
 const router = express.Router();
 
@@ -101,13 +101,14 @@ router.get('/users', async (req: Request, res: Response) => {
     if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
 
     const includeTest = String(req.query.includeTest || '') === 'true';
-    // 审核 #157：脚注承诺「排除虚拟学习者与测试账号」，但原实现只排 isVirtualLearner——
-    // e2e_/shotsnap/@test.local 等测试账号照进 CSV，而文件顶部的过滤条件全文件未被使用
-    // （意图明显是排测试账号）。改用单点 buildRealUserWhere() 与统计口径同源；
-    // deletedAt 叠加在外层。
+    /* 审核 #157：脚注承诺「排除虚拟学习者与测试账号」，但原实现只排 isVirtualLearner——
+       e2e_/shotsnap/@test.local 等测试账号照进 CSV。
+       2026-12-05 口径走查：本条注释当时写着「改用 buildRealUserWhere()」，但代码实际仍是
+       buildNonVirtualUserWhere——注释承诺的排除从未生效，CSV 里混着 66 个测试账号。
+       现在按注释落地：与统计口径同源（buildRealUserWhere），deletedAt 叠加在外层。 */
     const where: any = includeTest
       ? { deletedAt: null }
-      : await buildNonVirtualUserWhere({ deletedAt: null });
+      : await buildRealUserWhere({ deletedAt: null });
 
     const users = await listExportUsers(where, MAX_ROWS);
 

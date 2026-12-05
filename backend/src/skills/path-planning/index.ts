@@ -510,7 +510,7 @@ async function generatePath(
   const explicitTopologyHint = (framingNormalizedInput as any)?.pathTopologyHint;
   const decisionTopologyHint = !explicitTopologyHint
     ? await classifyPathTopologyByDecisionModel({
-        goal: input.goal,
+        goal: input.goal ?? '',
         subject: analysis.subject,
         context: analysis.context,
         level: analysis.level,

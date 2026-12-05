@@ -199,7 +199,7 @@ export async function buildCompletedConversationResult(input: {
     );
   }
 
-  let learningPath = null;
+  let learningPath: { id: string; status: string } | null = null;
   let pathLifecycle: string | null = null;
   let pathStatus: string | null = null;
   let pathCanStartLearning: boolean | null = null;

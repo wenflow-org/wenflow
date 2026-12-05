@@ -216,6 +216,12 @@ let chart: echarts.ECharts | null = null
 /** 已点选的节点：右栏/底部详情接管信息，画布 tooltip 不再重复弹出；
  *  2026-11-05 用户定稿：点击选中后画布把无关节点压暗到 0.35（ref 化以便进 buildOption） */
 const selectedIdRef = ref<string | null>(null)
+/** 悬停节点（2026-12-05 图谱走查）：鼠标停在某个节点上时，把它的入边/出边与
+ *  上下游邻点单独提亮，其余退到 0.18——51 条关系铺满画布时「这颗点跟谁连着」
+ *  靠肉眼追线是做不到的。与「点击选中」分开：hover 是临时的、离开即复原，
+ *  selectedId 的压暗与侧栏详情不参与。
+ *  只重建 option（约 20–200 节点，重建 < 16ms），不动坐标与缩放。 */
+const hoveredIdRef = ref<string | null>(null)
 /* 受控选中：宿主的 selected 变化（反选、侧栏点人、筛选把节点剔除）要反映到画布。
    画布自己点击时先写 ref 再 emit，宿主回传同一个 id → 这里早退，不会死循环；
    这里只重画、不再 emit（避免把「同步」误当成一次新点选）。 */
@@ -576,6 +582,23 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
       ])
     : null
   lastGraphNodeCount = nodes.length
+  /* 悬停链路（2026-12-05 图谱走查）：hover 某颗点时把「它 + 上下游邻点」算成集合，
+     入边/出边单独一条路径提亮。与选中态互不影响——选中是「锁定后看邻域」，
+     悬停是「移动中确认这条链」。两者同时存在时以悬停为准（更即时）。 */
+  const hoveredId = hoveredIdRef.value
+  const hoveredLinks = new Set<string>()
+  const hoveredNeighbors = hoveredId
+    ? new Set<string>([hoveredId])
+    : null
+  if (hoveredId) {
+    for (const edge of edges) {
+      const from = edge.fromConceptId
+      const to = edge.toConceptId
+      if (from !== hoveredId && to !== hoveredId) continue
+      hoveredLinks.add(`${from}|${to}|${edge.relation}`)
+      hoveredNeighbors!.add(from === hoveredId ? to : from)
+    }
+  }
   /* 节点标签亮度（2026-12-05 图谱走查）：暗色下原 #c9ccd1 压在纯黑画布上偏灰，
      未选中节点的名字看不清；抬到 #d8dbe0（仍是 muted 档，不与高亮的 #ffe08a 抢）。
      亮色同批微调，保持「比正文浅、比占位深」的层级。 */
@@ -639,7 +662,11 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
           /* 窄屏标签每行 6 字（约 72px），206px 可用宽已能容下两层标签，
              不必再套用桌面的 280px 保守阈值（否则手机永远回退力导向）。 */
           minInnerWidth: narrow ? 190 : 280,
-          minInnerHeight: narrow ? 140 : 160
+          minInnerHeight: narrow ? 140 : 160,
+          /* 间距放宽（2026-12-05 图谱走查）：23 节点 / 51 关系时，260×150 的层间距下
+             标签与邻层文字只隔十几像素，连线也从字中间穿过。桌面放到 300×176，
+             窄屏仍走 260×150（画布本身就窄，再放宽只会把图压小）。 */
+          ...(narrow ? {} : { layerGap: 300, rowGap: 176 })
         }
       )
     : null
@@ -838,7 +865,13 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
             || node.id === selectedId
             || !!selectedNeighbors?.has(node.id)
           const dimmedBySelect = !!selectedId && !relatedToSelected
-          const dimmed = dimmedByHighlight ? 'highlight' : dimmedBySelect ? 'select' : null
+          /* 悬停链路压暗（2026-12-05）：hover 时只留「当前 + 上下游邻点」，其余 0.18。
+             比选中态的 0.42 更狠——hover 是瞬时的，读者此刻只想确认这条链，
+             不需要旁邻做上下文。 */
+          const dimmedByHover = !!hoveredNeighbors && !hoveredNeighbors.has(node.id)
+          const dimmed = dimmedByHover ? 'hover'
+            : dimmedByHighlight ? 'highlight'
+              : dimmedBySelect ? 'select' : null
           const baseSize = Math.min(narrow ? 34 : 44, (narrow ? 12 : 15) + (degree.get(node.id) ?? 0) * 4)
           const size = Math.min(narrow ? 38 : 48, baseSize + (highlighted ? 4 : 0))
           symbolHalves.set(node.id, size / 2)
@@ -863,15 +896,24 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
                  现在选中只给蓝色描边，填充色保持掌握度原色 */
               borderColor: selectedIdRef.value === node.id
                 ? '#2563eb'
-                : emphasized
-                  ? (dark ? '#f6c453' : '#b45309')
-                  : highlighted ? (dark ? '#f6c453' : '#b45309') : (dark ? '#2a2c30' : '#ffffff'),
-              borderWidth: selectedIdRef.value === node.id ? 3 : (emphasized || highlighted) ? 2.5 : 1.5,
+                : hoveredIdRef.value === node.id
+                  ? (dark ? '#8ab4ff' : '#2563eb')
+                  : emphasized
+                    ? (dark ? '#f6c453' : '#b45309')
+                    : highlighted ? (dark ? '#f6c453' : '#b45309') : (dark ? '#2a2c30' : '#ffffff'),
+              borderWidth: selectedIdRef.value === node.id ? 3
+                : hoveredIdRef.value === node.id ? 2.5
+                  : (emphasized || highlighted) ? 2.5 : 1.5,
               /* 非关联节点 0.42（2026-11-06 走查）：0.35 时用户想接着点旁边节点，
                  其它节点的名字基本读不出来；0.42 仍能突出选中链，文字保得住。
                  2026-11-29：侧栏悬停联动（emphasisId）的节点不压暗，否则描边在
-                 0.42 透明度下几乎看不见。 */
-              opacity: emphasized ? 1 : dimmed === 'highlight' ? 0.48 : dimmed === 'select' ? 0.42 : 1
+                 0.42 透明度下几乎看不见。
+                 2026-12-05：hover 链路压到 0.18——比选中更狠，因为 hover 是瞬时的，
+                 此刻读者只想看清这一条链。 */
+              opacity: emphasized ? 1
+                : dimmed === 'hover' ? 0.18
+                  : dimmed === 'highlight' ? 0.48
+                    : dimmed === 'select' ? 0.42 : 1
             },
             // 层级：coreConcept 用圆、KC 用圆角方块，一眼区分粒度
             symbol: node.level === 'concept' ? 'circle' : 'roundRect',
@@ -880,10 +922,21 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
                  选中时逐点覆盖：只留当前节点与直接关联节点，避免置灰节点周围仍是一片浅灰字。
                  重叠仍由 labelLayout.hideOverlap 收。 */
               ...(selectedNeighbors ? { show: selectedNeighbors.has(node.id) } : {}),
-              fontWeight: (highlighted || emphasized || selectedId === node.id) ? 'bold' : 'normal',
+              /* 悬停链路里上游/下游邻点也要出名字（2026-12-05）：否则只高亮几颗点、
+                 读者不知道该点叫什么。这条覆盖与 selectedNeighbors 同一机制。 */
+              ...(hoveredNeighbors ? { show: hoveredNeighbors.has(node.id) } : {}),
+              fontWeight: (highlighted || emphasized || selectedId === node.id || hoveredId === node.id) ? 'bold' : 'normal',
               color: selectedId === node.id
                 ? (dark ? '#8ab4ff' : '#1f57cc')
-                : (highlighted || emphasized) ? (dark ? '#ffe08a' : '#8a4b00') : textColor,
+                : hoveredId === node.id
+                  ? (dark ? '#8ab4ff' : '#1f57cc')
+                  : (highlighted || emphasized) ? (dark ? '#ffe08a' : '#8a4b00') : textColor,
+              /* 文字防穿线（2026-12-05 图谱走查）：20+ 节点的分层图里连线会从标签的字中间
+                 穿过去（实测「乡土本色·面对面如何决定信息传法」被三条前置线切过），
+                 字与线的灰度接近时读不出字形。给标签描一圈画布底色：线到字的边界就断开，
+                 不靠加粗或提亮（那会和「已掌握 / 进行中」的语义色抢）。 */
+              textBorderColor: dark ? '#0d0f12' : '#ffffff',
+              textBorderWidth: 3,
               position: highlighted && highlightIndex > 0 ? 'top' : 'bottom'
             },
             raw: node
@@ -905,7 +958,18 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
               // 与 DOM 图例同源（见文件头 relationStyleOf 注释）
               lineStyle: {
                 ...relationStyleOf(edge.relation, dark),
-                opacity: touchesSelected ? 1 : 0.3
+                /* 常态连线降透明（2026-12-05 图谱走查）：51 条关系铺满画布时，实色连线
+                   会把 23 个节点压成毛线团——用户的原话是「一眼看不出主干在哪」。
+                   常态给 0.55（线还在、结构仍可读），选中时邻接边回到 1 与无关边压到 0.3，
+                   「先看主干、再看全貌」两级才立得住。
+                   悬停链路优先：hover 那颗点的入/出边提到 1、其余压到 0.12，
+                   读者移动鼠标就能逐条走通「这颗点上承什么、下启什么」。 */
+                opacity: hoveredId
+                  ? (hoveredLinks.has(`${edge.fromConceptId}|${edge.toConceptId}|${edge.relation}`) ? 1 : 0.12)
+                  : touchesSelected ? 1 : 0.55,
+                width: hoveredId && hoveredLinks.has(`${edge.fromConceptId}|${edge.toConceptId}|${edge.relation}`)
+                  ? relationStyleOf(edge.relation, dark).width + 0.6
+                  : relationStyleOf(edge.relation, dark).width
               }
             }
           })
@@ -935,6 +999,24 @@ function render() {
       }
       const data = params.data as { raw?: MkGraphNode } | undefined
       selectNode(data?.raw ?? null)
+    })
+    /* 悬停链路（2026-12-05 图谱走查）：鼠标进出节点时切换 hoveredIdRef 并重建 option。
+       同节点重复进出直接早退——ECharts 在标签/符号间移动会连发 mouseover，
+       不去重就是每帧一次全量重绘。
+       不重建坐标：render() 会抄走当前视角与缩放（同 selectNode 的判例）。 */
+    chart.on('mouseover', (params) => {
+      if (params?.dataType !== 'node') return
+      const data = params.data as { id?: string } | undefined
+      const id = String(data?.id || '')
+      if (!id || hoveredIdRef.value === id) return
+      hoveredIdRef.value = id
+      render()
+    })
+    chart.on('mouseout', (params) => {
+      if (params?.dataType !== 'node') return
+      if (!hoveredIdRef.value) return
+      hoveredIdRef.value = null
+      render()
     })
     // 批次四 P2：缩放跨档收/放节点标签（setOption(notMerge) 重建会重置缩放档标志）
     chart.on('graphRoam', () => {

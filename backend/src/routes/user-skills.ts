@@ -6,13 +6,14 @@ import {
   findUserSkillConfig,
   setUserSkillEnabled,
 } from '../services/user-skill-config.service';
+import { requireUser } from '../middleware/require-user';
 
 const router = express.Router();
 
 // 获取用户 Skill 配置列表（只读）
 router.get('/', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const enabled = req.query.enabled as string;
 
     const skills = await listUserSkillConfigs(
@@ -33,7 +34,7 @@ router.get('/', async (req, res, next) => {
 // 获取 Skill 配置详情（只读）
 router.get('/:name', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { name } = req.params;
 
     const skill = await findUserSkillConfig(userId, name);
@@ -57,7 +58,7 @@ router.get('/:name', async (req, res, next) => {
 // 启用/禁用 Skill（保留此功能，用户可以控制是否启用某个 Skill）
 router.post('/:name/enable', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { name } = req.params;
     const { enabled } = req.body;
 

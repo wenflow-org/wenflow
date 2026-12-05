@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 同课多会话的课堂映射分级（cockpitLessons.buildLearnLessons）。
  *

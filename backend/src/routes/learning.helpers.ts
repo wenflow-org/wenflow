@@ -45,7 +45,7 @@ export const llmGenerateUserLimiter = rateLimit({
   message: { success: false, error: { message: '生成请求过于频繁，请稍后再试' } },
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => req.user?.userId || ipKeyGenerator(req.ip, 56),
+  keyGenerator: (req) => req.user?.userId || ipKeyGenerator(req.ip ?? '', 56),
 });
 
 // G7：deadline 需为 ISO 日期格式（日期或带时间的完整 ISO 8601）

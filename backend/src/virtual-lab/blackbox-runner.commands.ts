@@ -623,7 +623,8 @@ export function isCommandOrderingBarrierImpl(this: any, command: VirtualExperime
   }
 
 export function pendingProjectionReceiptImpl(this: any, command: VirtualExperimentCommandRow): PendingProjectionReceipt | null {
-    const receipt = safeJsonParse(command?.resultJson, null)
+    // 显式带类型：fallback 传 null 时会推成 null 类型，后续按字段逐个校验的分支就成了 never
+    const receipt = safeJsonParse<Record<string, unknown> | null>(command?.resultJson, null)
     if (receipt?.projectionPending !== true || typeof receipt.projectionKey !== 'string'
       || !receipt.projectionKey || typeof receipt.finalProjection !== 'boolean') return null
     if (receipt.receiptKind === 'result' && receipt.platformResult && 'commandResult' in receipt) {

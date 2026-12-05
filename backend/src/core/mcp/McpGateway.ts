@@ -41,7 +41,8 @@ export interface IMcpProviderConfig {
   name: string;
   type: 'openai' | 'anthropic' | 'openai-compatible';
   endpoint: string;
-  apiKey: string;
+  /** 落盘的 mcp.json 里可以没有 apiKey（密钥另行保管）；调用方按「缺省」处理，不要当作必有值 */
+  apiKey?: string;
   models: string[];
   defaultModel: string;
   priority: number;

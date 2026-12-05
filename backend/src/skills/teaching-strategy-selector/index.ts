@@ -81,7 +81,8 @@ export interface LearningStrategySelectorInput {
 export interface LearningStrategySelectorOutput {
   strategies?: string[]
   normalized?: string | null
-  promptText?: string
+  /** buildGuidancePrompt 在没有 guidance 时返回 null（与 normalized 同口径），不要当作必有字符串 */
+  promptText?: string | null
 }
 
 export async function teachingStrategySelector(

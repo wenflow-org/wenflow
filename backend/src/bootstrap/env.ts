@@ -28,7 +28,7 @@ export function bootstrapEnvironment(): void {
 
   // JWT_SECRET 安全性检查
   if (process.env.JWT_SECRET === 'your-secret-key-change-in-production' ||
-      process.env.JWT_SECRET?.length < 32) {
+      (process.env.JWT_SECRET?.length ?? 0) < 32) {
     console.error('❌ JWT_SECRET 不安全：');
     console.error('  - 请勿使用默认值');
     console.error('  - 密钥长度至少32位');

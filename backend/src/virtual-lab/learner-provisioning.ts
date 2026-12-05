@@ -187,11 +187,14 @@ export async function generateAndApplyPersona(
     return; // 不阻断（batch-experiment 语义）
   }
 
-  // nameHint 变了 → 同步 users.name
-  const userName = await prisma.users.findUnique({ where: { id: profile.userId }, select: { name: true } });
-  const nameFromSeed = String(personaSeed.name || personaSeed.nameHint || '').trim();
-  if (nameFromSeed && userName && nameFromSeed !== userName.name) {
-    await prisma.users.update({ where: { id: profile.userId }, data: { name: nameFromSeed } }).catch(() => {});
+  // nameHint 变了 → 同步 users.name。模板卡没有关联账号（userId 为空）：没有可同步的用户名，跳过即可。
+  const linkedUserId = profile.userId;
+  if (linkedUserId) {
+    const userName = await prisma.users.findUnique({ where: { id: linkedUserId }, select: { name: true } });
+    const nameFromSeed = String(personaSeed.name || personaSeed.nameHint || '').trim();
+    if (nameFromSeed && userName && nameFromSeed !== userName.name) {
+      await prisma.users.update({ where: { id: linkedUserId }, data: { name: nameFromSeed } }).catch(() => {});
+    }
   }
 
   // A1（2026-11-21）：personalityTraits 是独立列，模拟器只读列。此前只写 profile JSON，

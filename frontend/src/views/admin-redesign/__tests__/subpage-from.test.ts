@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 二级/三级页来源记忆（2026-10-08 走查）：openSubPage 原先只对 session/session-real
  * 保存 from，导致「学习者详情 → 路径详情」返回时直接落回一级列表。这里锁住

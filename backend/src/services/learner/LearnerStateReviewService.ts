@@ -20,7 +20,7 @@ import { executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
 import { conceptBeliefService, resolveBktParamsForDifficulty } from './concept-belief.service';
 import { conceptLoadService } from '../memory/concept-load.service';
 import { normalizeConceptKey } from '../memory/memory-trace.service';
-import { insightCalibrationService, type InsightReliability } from './insight-calibration.service';
+import { insightCalibrationService, type InsightRecord, type InsightReliability } from './insight-calibration.service';
 import {
   adjudicateConceptTruth,
   parseAnchorCodeClaims,
@@ -121,7 +121,8 @@ class LearnerStateReviewService {
     try {
       const [payload, records] = await Promise.all([
         this.getLatest(userId, pathId),
-        insightCalibrationService.getRecords(userId, pathId).catch(() => []),
+        // catch 分支的空数组要带类型：字面量 [] 会推成 never[]，联合之后 filter 的回调参数就成了 never
+        insightCalibrationService.getRecords(userId, pathId).catch((): InsightRecord[] => []),
       ]);
       const rawInsights = payload?.diagnosis?.insights ?? [];
       if (rawInsights.length === 0) return [];

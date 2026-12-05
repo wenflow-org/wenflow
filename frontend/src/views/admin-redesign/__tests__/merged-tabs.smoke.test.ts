@@ -195,10 +195,13 @@ describe('合并宿主页（导航收敛 2026-09-04）', () => {
     const labels = w.findAll('.mk-kpi-grid .mk-kpi__label').map((c) => c.text());
     expect(labels).toContain('调用成本');
     expect(labels).toContain('总 Token');
-    // 页头只有页名 + 动作区（时间窗 / 读数时刻 / 导出）；不再挂解释型副文
+    // 页头 = 页名 + 动作区（账号范围 / 时间窗 / 统计方式 / 导出）
     const headText = w.find('.mk-pagehead').text();
     expect(headText).toContain('成本分析');
-    expect(w.find('.mk-pagehead__sub').exists()).toBe(false);
+    /* 2026-12-05：读数时刻从动作区中间挪到页名旁的副文（夹在三个控件之间会把那排读断）。
+       副文只允许承载这一个事实，不挂解释型文案。 */
+    const sub = w.find('.mk-pagehead__sub');
+    if (sub.exists()) expect(sub.text()).toMatch(/^统计截至 \d{1,2}:\d{2}$/);
     expect(headText).not.toContain('次调用');
     w.unmount();
 

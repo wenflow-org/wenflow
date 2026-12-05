@@ -351,7 +351,8 @@ function buildDeclaredSources(files: PromptFile[]): DeclaredPromptSource[] {
         acceptedAgentIds,
         declaresRuntimeContract: file.coreHash !== undefined || file.runtimeContract !== undefined,
         declaresPromptContract: file.coreHash !== undefined || file.promptContract !== undefined,
-        sourceIssues: [],
+        // 空数组要带上元素类型：不写会推成 never[]，后面 push 具体问题码会被拒
+        sourceIssues: [] as Array<'duplicate-canonical-agent-id' | 'alias-collision'>,
         ...(v4Contracts?.runtimeContract ? { manifestRuntimeContract: v4Contracts.runtimeContract } : {}),
         ...(v4Contracts?.promptContract ? { manifestPromptContract: v4Contracts.promptContract } : {}),
         ...(v4Contracts?.error ? { declarationError: v4Contracts.error } : {}),

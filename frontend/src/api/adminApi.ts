@@ -254,10 +254,17 @@ export const adminAuthApi = {
  */
 export const adminDashboardApi = {
   /**
-   * 获取平台统计数据
+   * 获取平台统计数据。
+   *
+   * excludeTest（2026-12-05 口径走查）：业务量（用户 / 路径 / 任务 / 对话 / 课后总结样本）
+   * 与五张业务列表页同口径——默认 true = 排除测试/审计账号。调用量、token、成本
+   * 属系统运行观测，后端始终按非虚拟口径算，不受此参数影响。
+   * 不传时后端 parseExcludeTest 缺省 true，与列表页默认一致。
    */
-  getStats: async () => {
-    return adminAxios.get('/admin/overview/stats');
+  getStats: async (excludeTest?: boolean) => {
+    return adminAxios.get('/admin/overview/stats', {
+      params: excludeTest === undefined ? undefined : { excludeTest },
+    });
   },
 
   /**
@@ -388,7 +395,9 @@ export const adminLearnerModelsApi = {
     pathId?: string;
     staleOnly?: boolean;
     riskOnly?: boolean;
-    /** 默认 true：排除测试/审计账号（2026-12-05 业务列表页统一开关）。false = 退回仅排除虚拟。 */
+    /** 数据范围（2026-12-05）：real=真实（默认）/ test=只看测试审计 / all=全部非虚拟。 */
+    scope?: 'real' | 'test' | 'all';
+    /** 旧参数：默认 true 排除测试/审计账号。scope 给了就以 scope 为准。 */
     excludeTest?: boolean;
     includeTest?: boolean;
     page?: number;
@@ -451,7 +460,9 @@ export const adminMemoryReviewApi = {
   overview: async (params?: {
     limit?: number; offset?: number;
     includeVirtual?: boolean;
-    /** 默认 true：排除测试/审计账号（2026-12-05 业务列表页统一开关）。false = 退回仅排除虚拟。 */
+    /** 数据范围（2026-12-05）：real=真实（默认）/ test=只看测试审计 / all=全部非虚拟。 */
+    scope?: 'real' | 'test' | 'all';
+    /** 旧参数：默认 true 排除测试/审计账号。scope 给了就以 scope 为准。 */
     excludeTest?: boolean;
     sort?: string; order?: 'asc' | 'desc';
   }) => {
@@ -542,7 +553,9 @@ export const adminTeachingSessionsApi = {
     onlyWithAdvisory?: boolean;
     onlyMissingWrapup?: boolean;
     includeTest?: boolean;
-    /** 默认 true：排除测试/审计账号（2026-12-05 业务列表页统一开关）。false = 退回仅排除虚拟。 */
+    /** 数据范围（2026-12-05）：real=真实（默认）/ test=只看测试审计 / all=全部非虚拟。 */
+    scope?: 'real' | 'test' | 'all';
+    /** 旧参数：默认 true 排除测试/审计账号。scope 给了就以 scope 为准。 */
     excludeTest?: boolean;
     testOnly?: boolean;
     qaOnly?: boolean;
@@ -696,6 +709,11 @@ export const adminFieldRoutingsApi = {
     adminAxios.get('/admin/field-routings/drift', { params }),
 
   getGateTelemetry: async () => adminAxios.get('/admin/field-routings/gate-telemetry'),
+
+  /** 近 N 天每阶段的真实调用量 / 失败数（编排总览的活态脉搏）。
+   *  与 gate-telemetry 的 byStage.calls 不同源：后者是进程内计数、重启清零。 */
+  getStagePulse: async (days = 7) =>
+    adminAxios.get('/admin/field-routings/stage-pulse', { params: { days } }),
 
   getOrchestrationFile: async (stage: string) =>
     adminAxios.get(`/admin/field-routings/orchestration/${encodeURIComponent(stage)}`),
@@ -1208,7 +1226,10 @@ export const adminGoalConversationsApi = {
   list: async (params?: {
     page?: number; limit?: number; status?: string; userId?: string;
     includeTest?: boolean;
-    /** 默认 true：排除测试/审计账号（2026-12-05 业务列表页统一开关）。false = 退回仅排除虚拟。 */
+    /** 数据范围（2026-12-05）：real=真实（默认）/ test=只看测试审计 / all=全部非虚拟。
+     *  页头三段器直接传这一档；后端 buildListScopeWhere 与 KPI 同源解析。 */
+    scope?: 'real' | 'test' | 'all';
+    /** 旧参数：默认 true 排除测试/审计账号。scope 给了就以 scope 为准。 */
     excludeTest?: boolean;
   }) => {
     return adminAxios.get('/admin/goal-conversations', { params });
@@ -1223,9 +1244,9 @@ export const adminGoalConversationsApi = {
     // LLM 上游调用（Path 重生成）：放宽到 AI 请求超时
     return adminAxios.post(`/admin/goal-conversations/${encodeURIComponent(id)}/regenerate-path`, undefined, { timeout: AI_REQUEST_TIMEOUT });
   },
-  getStats: async (includeTest?: boolean, testOnly?: boolean, qaOnly?: boolean, excludeTest?: boolean) => {
+  getStats: async (includeTest?: boolean, testOnly?: boolean, qaOnly?: boolean, excludeTest?: boolean, scope?: 'real' | 'test' | 'all') => {
     return adminAxios.get('/admin/goal-conversations/stats/overview', {
-      params: { includeTest, testOnly: testOnly || undefined, qaOnly: qaOnly || undefined, excludeTest },
+      params: { includeTest, testOnly: testOnly || undefined, qaOnly: qaOnly || undefined, excludeTest, scope },
     });
   }
 };
@@ -2307,7 +2328,9 @@ export const adminLearningContentApi = {
     /** 按学习者收窄（学习者详情页的路径作用域选择器要列出「这个人名下的路径」） */
     userId?: string;
     includeTest?: boolean;
-    /** 默认 true：排除测试/审计账号（2026-12-05 业务列表页统一开关）。false = 退回仅排除虚拟。 */
+    /** 数据范围（2026-12-05）：real=真实（默认）/ test=只看测试审计 / all=全部非虚拟。 */
+    scope?: 'real' | 'test' | 'all';
+    /** 旧参数：默认 true 排除测试/审计账号。scope 给了就以 scope 为准。 */
     excludeTest?: boolean;
     testOnly?: boolean;
     qaOnly?: boolean;
@@ -2336,9 +2359,9 @@ export const adminLearningContentApi = {
   deletePath: async (id: string) => {
     return adminAxios.delete(`/admin/learning-content/paths/${encodeURIComponent(id)}`);
   },
-  getStats: async (includeTest?: boolean, testOnly?: boolean, qaOnly?: boolean, excludeTest?: boolean) => {
+  getStats: async (includeTest?: boolean, testOnly?: boolean, qaOnly?: boolean, excludeTest?: boolean, scope?: 'real' | 'test' | 'all') => {
     return adminAxios.get<{ success: boolean; data: LearningContentStats }>('/admin/learning-content/stats', {
-      params: { includeTest, testOnly: testOnly || undefined, qaOnly: qaOnly || undefined, excludeTest },
+      params: { includeTest, testOnly: testOnly || undefined, qaOnly: qaOnly || undefined, excludeTest, scope },
     });
   },
 };

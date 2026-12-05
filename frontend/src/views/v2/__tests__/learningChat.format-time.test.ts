@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 气泡时间标签：必须用后端时间戳，不能一律 nowTime()（2026-10-31 用户走查 P1-2）。
  *

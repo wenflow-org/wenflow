@@ -1,0 +1,15 @@
+{
+  // 「只检查、不产出」专用的类型检查配置：npm run typecheck（CI check:quality、本地
+  // check:quality:fast 都走它）与 restart.mjs 的启动前快检共用，两个信号始终同源。
+  // extends tsconfig.build.json：检查范围与构建、CI 完全一致，只多一份增量缓存。
+  //
+  // incremental 不写进 tsconfig.build.json：npm run build 会先 clean-dist 清空 dist，增量构建
+  // 凭上次的构建信息把未变更文件当作「已产出」而全部跳过——实测二次构建产出 0 个文件且退出码为 0
+  // （2026-12-05）。缓存放在 node_modules/.cache 下：不入库，也不受 clean-dist 影响。
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "incremental": true,
+    "tsBuildInfoFile": "./node_modules/.cache/typecheck.tsbuildinfo"
+  }
+}

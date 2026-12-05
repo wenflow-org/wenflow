@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 会话日志格式化单源测试（ADMIN_DEEP_SESSION_AUDIT C1）：
  * 原始 JSON 直出 → 阶段徽章 + 摘要文本 + 耗时；error 行显眼标注；原文保留

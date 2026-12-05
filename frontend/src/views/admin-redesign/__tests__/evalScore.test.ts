@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 终局评估分数可视化单源测试（ADMIN_DEEP_SESSION_AUDIT C2/C3）：
  * 0-1 小数 → 百分比 + 档位色阶（≥0.8 ok / ≥0.6 warn / 其余 bad）+ 条宽钳制

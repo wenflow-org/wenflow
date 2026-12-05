@@ -225,13 +225,15 @@ describe('Skill 目录 · 卡头筛选顺序（图 3 走查 C）', () => {
     getReconciliationMock.mockResolvedValue({ data: { data: { items: [] } } });
   });
 
-  it('C：归属 / 窗口 下拉在左组（关注之后），搜索框在右组', async () => {
+  it('C：归属下拉在左组（关注之后），搜索框在右组；窗口已上行页头', async () => {
     const w = await mountSkills();
     const head = w.find('.mk-card__head');
     const left = head.find('.mk-filter');
     const right = head.find('.mk-card__head-right');
     const dims = left.findAll('.mk-pillselect__k').map((k) => k.text());
-    expect(dims).toEqual(['关注', '归属', '窗口']);
+    // 2026-12-05：统计窗口驱动上方三张 KPI，已从卡头上行到页头动作区——
+    // 卡头只留「只筛这张表」的维度
+    expect(dims).toEqual(['关注', '归属']);
     // 左组里没有搜索框；右组里没有下拉筛选
     expect(left.find('input.mk-filter__input').exists()).toBe(false);
     expect(right.find('.mk-pillselect').exists()).toBe(false);
@@ -239,13 +241,12 @@ describe('Skill 目录 · 卡头筛选顺序（图 3 走查 C）', () => {
     // DOM 顺序：归属 / 窗口 出现在搜索框之前
     const html = head.html();
     const idxAgent = html.indexOf('aria-label="按归属 Agent 筛选"');
-    const idxRange = html.indexOf('aria-label="统计窗口"');
     const idxSearch = html.indexOf('mk-filter__input');
     expect(idxAgent).toBeGreaterThan(-1);
-    expect(idxRange).toBeGreaterThan(-1);
+    // 统计窗口不在卡头（已上行页头）
+    expect(html).not.toContain('aria-label="统计窗口"');
     expect(idxSearch).toBeGreaterThan(-1);
     expect(idxAgent).toBeLessThan(idxSearch);
-    expect(idxRange).toBeLessThan(idxSearch);
     w.unmount();
   });
 });

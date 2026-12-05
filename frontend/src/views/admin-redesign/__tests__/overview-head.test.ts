@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * buildOverviewHead 测试（P0-2：健康环钳制修复）
  * - 低成功率显示真实值（5.3 → 5.3，绝不钳到 50）

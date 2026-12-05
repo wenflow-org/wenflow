@@ -25,9 +25,13 @@ export type VirtualLearnerProfileRow = virtual_learner_profiles
 /** virtual_experiment_commands 表行 */
 export type VirtualExperimentCommandRow = virtual_experiment_commands
 
-/** 带画像关联的会话行（路由层常以 include: { virtual_learner_profiles: true } 拉取） */
+/**
+ * 带画像关联的会话行（路由层常以 include: { virtual_learner_profiles: true } 拉取）。
+ * virtual_sessions.virtualProfileId 是必填外键，所以 include 出来的画像行必然存在；
+ * 之前声明成「可选且可空」只是为了让没带 include 的查询结果也能套这个类型。
+ */
 export type VirtualSessionWithProfile = VirtualSessionRow & {
-  virtual_learner_profiles?: VirtualLearnerProfileRow | null
+  virtual_learner_profiles: VirtualLearnerProfileRow
 }
 
 /** 裁判报告持久化记录（VirtualLearnerRefereeOutput + 查重索引字段） */
@@ -139,22 +143,22 @@ export interface ExperimentSnapshot {
   [key: string]: unknown
 }
 
-/** 学习路径任务（模拟器视角最小结构；其余字段透传） */
+/** 学习路径任务（模拟器视角最小结构；其余字段透传）。来源是 learning_tasks 整行，相关列在 DB 里可空 */
 export interface SimulationTask {
   id: string
   title?: string
   status?: string
-  linkedConcept?: string
-  coreConcept?: string
+  linkedConcept?: string | null
+  coreConcept?: string | null
   estimatedMinutes?: number
   [key: string]: unknown
 }
 
-/** 学习路径里程碑 */
+/** 学习路径里程碑（来源是 learning_path_milestones 整行，相关列在 DB 里可空） */
 export interface SimulationMilestone {
   id?: string
   title?: string
-  coreConceptId?: string
+  coreConceptId?: string | null
   subtasks?: SimulationTask[]
   [key: string]: unknown
 }

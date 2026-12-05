@@ -1,6 +1,6 @@
 import prisma from '../../config/database';
 import { learnerSnapshotService } from './LearnerSnapshotService';
-import { buildListUserWhere, isTestAccountUser } from '../../utils/test-account';
+import { buildListUserWhere, buildScopeUserWhere, isTestAccountUser, type UserScope } from '../../utils/test-account';
 import { logger } from '../../utils/logger';
 import type { LearnerSnapshot } from '../../agents/profile-learner-model-agent/types';
 
@@ -278,7 +278,9 @@ export class LearnerSnapshotRefreshService {
     riskOnly?: boolean;
     /** 按 id 直查虚拟账号时置 true（学习者详情），不是页面视角 */
     includeTest?: boolean;
-    /** 默认 true：排除测试/审计账号（2026-12-05）。false 退回仅排除虚拟学习者。 */
+    /** 数据范围三档（2026-12-05）：real 默认 / test / all。给了就以它为准。 */
+    scope?: UserScope;
+    /** 旧参数：默认 true 排除测试/审计账号。scope 未给时生效。 */
     excludeTest?: boolean;
     page?: number;
     limit?: number;
@@ -291,15 +293,18 @@ export class LearnerSnapshotRefreshService {
 
     // 软删用户不进入管理端快照列表（列表与总数口径一致）。
     // 默认 = 真实账号（2026-12-05 起排除测试/审计账号，否则 e2e_* 批量账号把
-    // 「平均掌握度」拉到 18%）；excludeTest=false 退回仅排除虚拟账号。
+    // 「平均掌握度」拉到 18%）；2026-12-05 页面改用三档 scope（real|test|all）。
     // includeTest=true 是按 id 直查虚拟账号（学习者详情），不删数据只改默认视图。
     // 2026-10-31 外部评审 P2-7：纯管理员账号（isAdmin）不是学习主体，不该出现在
     // 学习状态列表里、更不该对「未开始」的管理员发学习提醒——默认视图排除；
     // includeTest 按 id 直查不受影响（学习者详情仍可打开任何账号）。
+    const scopeWhere = params?.scope
+      ? await buildScopeUserWhere(params.scope, { deletedAt: null })
+      : await buildListUserWhere(params?.excludeTest !== false, { deletedAt: null });
     const userWhere = {
-      ...(params?.includeTest
-        ? { deletedAt: null }
-        : { ...(await buildListUserWhere(params?.excludeTest !== false, { deletedAt: null })), isAdmin: false }),
+      /* isAdmin 只在「真实 / 全部」两档排除：测试档恰恰是要看非学习主体的自动化账号，
+         在那里再加 isAdmin:false 会把 admin 域的几个测试账号静默抹掉。 */
+      ...(params?.includeTest ? { deletedAt: null } : { ...scopeWhere, isAdmin: false }),
       ...(params?.userId ? { id: params.userId } : {}),
     };
     const total = await prisma.users.count({ where: userWhere });

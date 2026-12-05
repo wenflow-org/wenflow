@@ -8,10 +8,15 @@ module.exports = {
   testEnvironment: 'node',
   roots: ['<rootDir>/src'],
   testMatch: ['**/__tests__/**/*.test.ts'],
+  // 默认走快速 transform（isolatedModules，只转译、不做类型诊断）。ts-jest 的完整模式会在转译时
+  // 逐文件做语义检查——冷缓存下实测 48 个 service 套件 1m55s → 37s（2026-12-05）。
+  // 类型信号不丢：源码的类型检查由 npm run typecheck（tsconfig.typecheck.json）承担，CI 的
+  // quality job 一直是这样分工的。要把测试文件也纳入类型检查时，用 JEST_FAST_TRANSFORM=0
+  // 退回完整模式——命令行下只有它会检查测试文件（tsconfig.build.json 的 exclude 把它们排除了）。
   transform: {
-    '^.+\\.tsx?$': process.env.JEST_FAST_TRANSFORM === '1'
-      ? ['ts-jest', { isolatedModules: true, diagnostics: false }]
-      : 'ts-jest'
+    '^.+\\.tsx?$': process.env.JEST_FAST_TRANSFORM === '0'
+      ? 'ts-jest'
+      : ['ts-jest', { isolatedModules: true, diagnostics: false }]
   },
   collectCoverageFrom: [
     'src/**/*.ts',
@@ -39,6 +44,12 @@ module.exports = {
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1'
   },
+  // 早于任何业务模块导入执行：调用方未显式指定库地址时改指进程专用的临时库，
+  // 否则 utils/logger 等模块顶层的 dotenv/config 会把 .env 的 dev.db 带进单测。
+  setupFiles: ['<rootDir>/scripts/jest-isolate-db.js'],
+  // 每个 worker 认领的临时库目录要等整个 run 结束才能安全删（worker 自己删不掉，原因见 setupFiles 的注释）。
+  // 少了这一条，每跑一次全量就在 %TEMP% 留下 maxWorkers 个目录（2026-12-05 实测 16 个 / 25MB）。
+  globalTeardown: '<rootDir>/scripts/jest-sweep-db-tmp.js',
   setupFilesAfterEnv: [],
   verbose: true,
   testTimeout: 10000

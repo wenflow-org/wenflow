@@ -93,7 +93,8 @@ export function validateFieldRoutingSeedSemantics(
     const key = `${routing.agentId}\0${routing.fieldId}`;
     // 优先按 (stage, fieldId) 取字段元数据；override 行查不到时回退全局展平（历史行为）
     const stage = routingKeyToStage.get(key);
-    const field = (stage && fieldByStageAndId.get(`${stage}\0${routing.fieldId}`))
+    // 用三元而不是 `stage && …`：后者在 stage 为 undefined 时会把 "" 混进 field 的类型
+    const field = (stage ? fieldByStageAndId.get(`${stage}\0${routing.fieldId}`) : undefined)
       ?? fieldGroups.flat().find((f) => f.fieldId === routing.fieldId);
     if (routing.handoff.includes(routing.agentId)) {
       errors.push(`[field-routing] ${key} handoff 自环（指向自身 ${routing.agentId}）`);

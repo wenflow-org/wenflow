@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 渐进式设计 DTO 归一化回归（2026-11-21）。
  *

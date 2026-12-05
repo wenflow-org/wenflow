@@ -1,8 +1,13 @@
 <template>
   <div :class="embedded ? 'mk-page--fill ts-embedded' : 'mk-page mk-page--fill'">
     <!-- 教学会话页头（embedded 由宿主承载，本组件不渲染页头）。
-         本页 20s 静默轮询 + 顶栏刷新（watch liveRefreshSeq）；拉取失败走错误条重试钮。 -->
-    <MkPageHead v-if="!embedded" title="教学会话" />
+         本页 20s 静默轮询 + 顶栏刷新（watch liveRefreshSeq）；拉取失败走错误条重试钮。
+         2026-12-05：数据范围从表格工具栏的绿开关提到页头——它管整页 KPI 与列表。 -->
+    <MkPageHead v-if="!embedded" title="教学会话">
+      <template #actions>
+        <ScopeSegmentedControl v-model="scope" :title="BUSINESS_SCOPE_HINT" @update:model-value="refreshNow" />
+      </template>
+    </MkPageHead>
 
     <!-- 会话 KPI：需关注 / 异常 / 缺总结 / 有建议 / 完结率。
          2026-10-27 用户「去掉这个 pill，综合设计 KPI 面板和筛选」：KPI 是读数的唯一出处，
@@ -131,14 +136,6 @@
           />
         </div>
         <div class="mk-card__head-right">
-          <!-- 排除测试账号（2026-12-05 五页统一）：本页左组已有 4 个维度下拉，
-               开关落在右组搜索框前，不与维度挤在一行。默认开启，列表与 KPI 同源收窄。 -->
-          <MkSwitch
-            v-model="excludeTest"
-            label="排除测试账号"
-            :title="EXCLUDE_TEST_HINT"
-            @update:model-value="refreshNow"
-          />
           <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位 -->
           <MkFilterSearch v-model="keyword" placeholder="搜索主题 / 学习者 / 邮箱" />
           <!-- 口径切换/刷新加载反馈（2026-10-06 审核 F2-3）：列表接口实测可滞后数秒，
@@ -416,8 +413,8 @@ import { useSafePolling } from '@/composables/useSafePolling'
 import MockSkeletonTable from './SkeletonTable.vue'
 import Pagination from './Pagination.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
-import MkSwitch from '@/components/mk/MkSwitch.vue'
-import { EXCLUDE_TEST_HINT } from './excludeTest'
+import ScopeSegmentedControl from '@/components/mk/ScopeSegmentedControl.vue'
+import { BUSINESS_SCOPE_HINT, type ScopeValue } from '@/components/mk/scopeSegmented'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import AdminFilterSelect from '@/components/mk/AdminFilterSelect.vue'
 import { useTableSort } from './useTableSort'
@@ -528,10 +525,10 @@ const truncated = computed(() => rows.value.length >= LIST_LIMIT)
    代际比对确保只有最新一笔写回 rows/总数，迟到的旧口径响应不得覆盖新口径。 */
 let fetchSeq = 0
 
-/** 排除测试账号（2026-12-05 五页统一）：默认 true，列表与 KPI 同源收窄。
+/** 数据范围（2026-12-05）：三档互斥，默认只看真实账号。
     声明必须在 fetchRows 之前——下方的 watch 是 immediate 的，挂载当帧就会调用 fetchRows，
-    放在后面会命中 TDZ（实测报 "Cannot access 'excludeTest' before initialization"，整页加载失败）。 */
-const excludeTest = ref(true)
+    放在后面会命中 TDZ（实测报 "Cannot access ... before initialization"，整页加载失败）。 */
+const scope = ref<ScopeValue>('real')
 
 /* 静默拉取：成功即整表替换；失败保留旧数据（轮询不闪空态），并标记错误条。
    force = true 绕过页面级 TTL 缓存（显式刷新/口径切换/轮询用） */
@@ -542,7 +539,7 @@ async function fetchRows(force = false): Promise<boolean> {
   try {
     const res = await adminTeachingSessionsApi.list({
       limit: LIST_LIMIT,
-      excludeTest: excludeTest.value,
+      scope: scope.value,
       ...(onlyAdvisory.value ? { onlyWithAdvisory: true } : {})
     })
     // 已有更新的一笔在途/已回写 → 丢弃本笔（防旧口径覆盖新口径）
@@ -1252,7 +1249,11 @@ defineExpose({ refreshNow })
    2026-11-09 宽屏失衡修复：课堂列改用百分比 + 上限封顶（28–32% 且 ≤460px），不再随宽屏无限吞掉
    余量把用户列顶到右侧留大片空白；其余列给固定像素宽度，整行信息分布更匀称。
    所有列宽度之和恒 ≤ 容器宽（百分比 + 固定像素），1280 起不出现横向滚动。 */
-.ts-c-user { width: 150px; }
+/* 学习者列（2026-12-05 走查修复）：150px 减去左右内衬 32 + 头像 28 + 间距 9，
+   姓名只剩 81px（约 11 字）——虚拟学习者的 `vcheck_mv8xnjngn` 这类 18 字符账号名
+   被截成 `vcheck_mv8…`，而它们恰恰是运营要区分的对象。放到 180px，姓名有 111px。
+   1440 下课堂主列仍留 291px（≥ 260 min-width），不触发横向滚动。 */
+.ts-c-user { width: 180px; }
 .ts-c-status { width: 150px; }
 .ts-c-track { width: 84px; }
 .ts-c-dur { width: 96px; }
@@ -1264,11 +1265,11 @@ defineExpose({ refreshNow })
    三枚并排 150px 会换行成三行；放到 190px，两行内收敛（徽章 flex-wrap 仍在）。 */
 .ts-c-out { width: 190px; }
 .ts-c-att { width: 50px; }
-/* 开始时间列（2026-12-05 走查修复）：原宽 80px，而 relTime 在超过 7 天时输出
-   绝对时间 `2026-10-21 10:30`（12px 等宽约 108px），分钟位被右侧硬切——
-   列表上读到 `2026-10-21 10` 这种断头串。放宽到 116px（含单元格左右 padding 余量），
-   并显式禁止换行：宁可整列略宽，也不让时间在字中间折断。 */
-.ts-c-start { width: 116px; white-space: nowrap; }
+/* 开始时间列（2026-12-05 走查修复二次）：relTime 超过 30 天退回绝对时间
+   `2026-10-21 10:30`，13px 正文实测 110px，单元格左右内衬各 16px——内容区至少要
+   142px。原宽 80 → 116 仍不够（1440 下实测单元格 116px、内容区 84px），分钟位继续
+   被硬切。按实测给 148px 并禁止换行：宁可让「课堂」主列少 30px，也不让时间在字中间折断。 */
+.ts-c-start { width: 148px; white-space: nowrap; }
 /* 操作列宽与全站表（目标对话 / 学习路径）一致，走全局 .mk-c-act（140px + 右对齐），
    本页不再私写 xx-c-act 宽度（list-cell-dialect 契约）。 */
 /* 课堂列：主标识列。百分比（28–32%）吸收大部分余量，min/max 兜底——

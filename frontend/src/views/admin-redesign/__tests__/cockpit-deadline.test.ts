@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 路径截止日展示视图（cockpitFormat.pathDeadlineView；M-7，2026-10-29 夜审）。
  *

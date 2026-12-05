@@ -719,6 +719,8 @@ router.post('/core/:skillId/rollback', async (req, res) => {
         code: 'HISTORICAL_CORE_SNAPSHOT_REQUIRED',
       });
     }
+    // 上面的守卫已确认 raw 非空；收窄在下方回调里会失效，先落到局部常量
+    const snapshotRaw = snapshot.raw;
     const compiled = compileCoreFile(snapshot.core, { coreVersion: target.coreVersion ?? 1 });
     if (target.coreHash && target.coreHash !== compiled.coreHash) {
       return res.status(409).json({
@@ -750,7 +752,7 @@ router.post('/core/:skillId/rollback', async (req, res) => {
         await fs.copyFile(corePath, coreBackupPath);
       } catch { /* 备份失败不阻塞（DB 翻转失败时无法回补文件，仅记告警） */ }
       // #11：回滚沿用既有文件 EOL，避免写回 LF 造成「git diff 空、git status M」的行尾噪音
-      await writeTextPreservingEol(corePath, snapshot.raw);
+      await writeTextPreservingEol(corePath, snapshotRaw);
       if (typeof target.coreVersion === 'number') {
         writeCoreVersionToCoreFile(skillId, target.coreVersion);
       }

@@ -153,14 +153,12 @@ export function replayDailyPmc(
     byDay.set(key, cur);
   }
   const keys = [...byDay.keys()].sort();
-  const seedLatestPoint = seed
-    ? { dayLoad: 0, ktl: seed.ktl, lf: seed.lf, lsb: seed.ktl - seed.lf }
-    : null;
   if (keys.length === 0 && !seed) {
     return { daily: [], pmc: [], latest: null, latestForm: null, latestLessonLss: null, latestLessonAt: null };
   }
   // 种子但无后续行：latest = 种子收盘态；空日回落仍需铺到 until（否则停课后读值不衰减）
   if (keys.length === 0 && seed) {
+    const seedLatestPoint = { dayLoad: 0, ktl: seed.ktl, lf: seed.lf, lsb: seed.ktl - seed.lf };
     const untilKey = options.until ? dayKeyOf(options.until) : seed.dayKey;
     if (!untilKey || untilKey <= seed.dayKey) {
       return {

@@ -63,15 +63,22 @@
             <span>连线</span>
           </label>
           <!-- 缩放读数（2026-10-13）：滚轮在画布上直接连续缩放（指针为锚点），拖动可平移；
-               这里只显示当前比例，点它回 100% -->
-          <button type="button" class="mk-btn mk-btn--sm dfg-zoom__val" title="当前缩放比例" @click="dfgZoom = 1">{{ Math.round(dfgZoom * 100) }}%</button>
+               这里只显示当前比例，点它回 100%。
+               2026-12-05 收尾第 3 轮：节点 ≤3 个时整块内容本来就一屏放得下，缩放只剩
+               「一个永远显示 100% 的按钮」，占着工具栏右端却没有任何可做的动作。 -->
+          <button
+            v-if="!compactShell"
+            type="button"
+            class="mk-btn mk-btn--sm dfg-zoom__val"
+            title="当前缩放比例"
+            @click="dfgZoom = 1"
+          >{{ Math.round(dfgZoom * 100) }}%</button>
         </div>
       </div>
 
-      <!-- 图性质说明：本图是字段数据旅程（逻辑图·字段血缘），非拓扑图 -->
-      <p class="dfg-caption">
-        <strong>字段路由与流转</strong>
-      </p>
+      <!-- 图性质说明已撤（2026-12-05 收尾第 3 轮）：那条通栏只写「字段路由与流转」六个字，
+           而上面刚点过「连线图」、下面就是图本身——它是一条没有增量的分隔带，
+           还把画布整体往下推了一行。 -->
 
       <!-- 跨阶段血缘条（2026-12-02）：分组「踪」或搜索「追踪命中」后在画布上方展开，
            按 handoff 声明展示 产出 → 转交 → 归一化 → 消费 / 读取。 -->
@@ -100,7 +107,7 @@
       <div
         ref="viewRef"
         class="dfg-view"
-        :class="{ 'is-panning': dfgPanning }"
+        :class="{ 'is-panning': dfgPanning, 'is-compact': compactShell }"
         @wheel.prevent="onDfgWheelZoom"
         @pointerdown="onDfgPointerDown"
         @pointermove="onDfgPointerMove"
@@ -137,7 +144,8 @@
                 stroke-linecap="round"
               />
               <circle :cx="e.x1" :cy="e.y1" r="3" :style="{ fill: e.hue, opacity: e.dotOp }" />
-              <path :d="e.arrow" :style="{ fill: e.hue, opacity: e.dotOp }" />
+              <!-- 箭头三角单独标 class：它是实心填充图形，跟着虚线流动会一闪一闪。 -->
+              <path :d="e.arrow" class="dfg-edges__tip" :style="{ fill: e.hue, opacity: e.dotOp }" />
             </template>
           </g>
         </svg>
@@ -672,6 +680,12 @@ const flows = computed<Record<string, StageFlow>>(() => {
 const active = ref(props.stage)
 const flow = computed<StageFlow | undefined>(() => flows.value[active.value] || flows.value[props.stage])
 watch(() => props.stage, (s) => { if (s) active.value = s }, { immediate: true })
+
+/* 轻量壳（2026-12-05 收尾第 3 轮）：goal 阶段只有 1 步、整图两三个节点，
+   内容一屏放得下，缩放按钮永远显示 100%、没有任何可做的动作。
+   节点少时不再渲染缩放读数，并把画布内边距收紧——一块 400px 高的空画布套着
+   500px 的壳，是「半调子降噪」最直接的观感来源。 */
+const compactShell = computed(() => (flow.value?.steps.length || 0) <= 3)
 
 function switchStage(id: string) {
   if (id === active.value) return
@@ -1229,11 +1243,14 @@ function renderEdges() {
     /* far 只对同列成立：跨列边线是横向贝塞尔（永远贴着走廊横向走，不沿卡片栈竖排），
        不该被「纵向跨度大」降级成端口徽标——那是把「交给下游」这条主线藏起来。 */
     const mode: EdgeMode = sameCol && spanY > FAR_SPAN ? 'far' : 'near'
-    /* 折叠态默认是「静默底线」：组级连线走浅灰、细一点（#e2e8f0 系 token），
-       悬停/搜索时才点亮成族色并加粗、带流动虚线。叶子展开后的单字段线保留族色。 */
-    const baseOp = edgeFaded.value ? (quiet ? 0.9 : 0.55) : 0
-    const op = highlight ? 0.95 : dimmed ? 0.12 : baseOp
-    const dotOp = highlight ? 0.95 : dimmed ? 0.15 : edgeFaded.value ? (quiet ? 0.9 : 0.75) : 0.35
+    /* 默认 35% 透明度（2026-12-05 第四轮）：族色藏在半透明后面——
+       一屏十几条线时能看出「这一束是同一族」，又不至于抢过卡片本身。
+       悬停 / 聚焦那条链路时提到 100%，其余压到 12%：交互反馈才是「给满颜色」的时刻。
+       组级（折叠态）连线也用族色，只是再淡一档（0.28）：它代表一束字段而非单条，
+       灰化会让整块画布重新变回黑白线框——那正是这一轮要修掉的问题。 */
+    const baseOp = edgeFaded.value ? (quiet ? 0.28 : 0.35) : 0
+    const op = highlight ? 1 : dimmed ? 0.12 : baseOp
+    const dotOp = highlight ? 1 : dimmed ? 0.15 : edgeFaded.value ? (quiet ? 0.6 : 0.55) : 0.3
     if (mode === 'far') {
       // 不画线：登记端口徽标（双向：源卡「下游」，目标卡「上游」）
       if (!farAgg.has(srcCardKey)) farAgg.set(srcCardKey, new Map())
@@ -1287,7 +1304,13 @@ function renderEdges() {
     }
     outs.push({
       d,
-      hue: quiet && !highlight ? 'var(--dfg-edge-quiet)' : e.hue,
+      /* 连线颜色一律走族色（2026-12-05 第四轮改正）：上一版这里写着
+         `quiet && !highlight ? 'var(--dfg-edge-quiet)' : e.hue`，而 quiet 的判据是
+         「源或目标是折叠分组」——默认视图里 15 个组全是折叠态，于是**全部**连线都被
+         换成浅灰，族色一条也出不来，整块画布退化成黑白线框。
+         现在灰色只留给「被淡化」这一种状态（op 压到 0.12 时它自然退后），
+         线本身的色相始终是族色。 */
+      hue: e.hue,
       x1, y1, x2, y2,
       arrow: dstAnchorLeft
         ? `M ${x2 - 7} ${y2 - 4.2} L ${x2} ${y2} L ${x2 - 7} ${y2 + 4.2} Z`
@@ -1545,41 +1568,38 @@ function stepHue(step: FlowStep): string {
   flex: 1 1 auto;
   min-height: 0;
   width: 100%;
-  /* 阶段身份色（2026-12-05 第二轮走查收口）：
-     原先五个阶段各给一支彩（紫 / 青 / 蓝 / 琥珀 / 淡紫），再加上数据族 hue、
-     亮琥珀的「触发 / 循环」胶囊、暗红整行底色——整块画布成了调色板，与全站
-     Quiet UI 的 1px 中性细线明显断层。现在统一收成中性灰：连线、阶段点、
-     闸口边框与底色全部走同一支 muted，只在悬停 / 选中时用主题蓝点亮当前链路。
-     颜色不再是「阶段身份」的编码（那个由页签与标题承担），只作为交互反馈。 */
-  --dfg-hue-goal: var(--mk-muted);
-  --dfg-hue-path: var(--mk-muted);
-  --dfg-hue-teaching: var(--mk-muted);
-  --dfg-hue-profile: var(--mk-muted);
-  --dfg-hue-simulation: var(--mk-muted);
+  /* 阶段身份色（2026-12-05 第四轮重做）：
+     上一轮我把它读成「去彩虹化」= 全站去色，把五阶段、数据族、触发胶囊、连线
+     全部压成同一支 muted，结果整块画布退化成黑白线框草稿。
+     Quiet UI 的真意是**容器安静、颜色克制**，不是没有颜色。现在按 3+1 语义色板：
+       主干流程 / 主 LLM   → 蓝（--mk-role-trunk）
+       共享底座 / 硬闸 / 出口 → 青绿（--mk-role-base）
+       旁路仿真 / 决策门   → 紫（--mk-role-bypass）
+       触发 / 循环 / 截断   → 柔琥珀（--mk-role-trigger，极少量）
+     五个阶段不再各给一支彩（那才是彩虹），而是按角色归入三色：三个阶段主干蓝，
+     profile 青绿（它是底座），simulation 紫（它是旁路）。 */
+  --dfg-hue-goal: var(--mk-role-trunk);
+  --dfg-hue-path: var(--mk-role-trunk);
+  --dfg-hue-teaching: var(--mk-role-trunk);
+  --dfg-hue-profile: var(--mk-role-base);
+  --dfg-hue-simulation: var(--mk-role-bypass);
   /* 折叠分组的静默底线：浅灰轨道色（走 --mk-line，暗色档自动提亮） */
   --dfg-edge-quiet: var(--mk-line);
 }
-/* 数据族色在连线图里一律退成中性（2026-12-05 第二轮走查）：
-   FlowChipGroups 把每族的 hue 以内联 style 写成 `--hz`，内联样式优先级最高，
-   只能在 .dfg 作用域里用 :deep() + !important 压住（子组件是 scoped 样式，
-   不穿透的话选择器根本匹配不到它内部的 .dfg-group）。分组表那边的小圆点保留族色——
-   那是表格里唯一一处彩色，尺寸小、不抢注意力；画布上几十枚彩色芯片才是问题。 */
-.dfg :deep(.dfg-group),
-.dfg :deep(.dfg-chip),
-.dfg :deep(.dfg-gate) {
-  --hz: var(--mk-muted) !important;
+/* 数据族的族色恢复（2026-12-05 第四轮）：上一轮用 !important 把 --hz 压成 muted，
+   连小圆点都涂灰了。现在族色回归——它是「这个字段属于哪一族」的唯一视觉线索，
+   十几组平铺时全靠色点分块。芯片与分组背景仍是中性，只有：
+     · 组头/芯片前缀的 6px 色点
+     · 连线贝塞尔曲线的 35% 同源色（见下方 edge 渲染）
+   这两处承担颜色，其余保持中性。 */
+.dfg :deep(.dfg-group__dot),
+.dfg :deep(.dfg-chip__dot) {
+  background: var(--hz, var(--mk-faint)) !important;
 }
-/* 悬停 / 聚焦仍用主题蓝点亮当前链路（唯一保色处，作为交互反馈） */
+/* 悬停 / 聚焦点亮当前链路：族色提到满饱和（唯一「给满」的时刻） */
 .dfg :deep(.dfg-group.is-on .dfg-group__head),
 .dfg :deep(.dfg-chip.is-focused) {
   --hz: var(--mk-blue) !important;
-}
-/* 族色小圆点也退成中性（2026-12-05 第二轮）：芯片边框与背景都中性了，
-   只留一颗颗彩色圆点，反而成了画布上最扎眼的元素——而它承载的信息（「这是哪一族」）
-   已经由组头文字表达。中性圆点只作为「这里开始一行」的视觉起点。 */
-.dfg :deep(.dfg-group__dot),
-.dfg :deep(.dfg-chip__dot) {
-  background: var(--mk-faint) !important;
 }
 .dfg-frame {
   border: 1px solid var(--mk-line);
@@ -1592,9 +1612,8 @@ function stepHue(step: FlowStep): string {
   display: flex;
   flex-direction: column;
 }
-/* frame 内吸顶元素：工具条 / 图性质说明 / 跨阶段血缘条，不参与高度压缩 */
+/* frame 内吸顶元素：工具条 / 跨阶段血缘条，不参与高度压缩 */
 .dfg-toolbar,
-.dfg-caption,
 .dfg-lineage { flex: none; }
 .dfg-toolbar {
   display: flex;
@@ -1638,15 +1657,6 @@ function stepHue(step: FlowStep): string {
 }
 .dfg-search__clear:hover { background: var(--mk-graph-clear-bg-hover); color: var(--mk-ink); }
 .dfg-switch { display: inline-flex; align-items: center; gap: 5px; font-size: var(--mk-fs-micro); color: var(--mk-muted); cursor: pointer; }
-
-/* 图性质说明（字段数据旅程 / 逻辑图） */
-.dfg-caption {
-  margin: 0; padding: 5px 14px;
-  background: var(--mk-graph-canvas-2);
-  border-bottom: 1px solid var(--mk-line);
-  font-size: var(--mk-fs-micro); color: var(--mk-faint);
-}
-.dfg-caption strong { color: var(--mk-muted); font-weight: 800; }
 
 /* 跨阶段血缘条：画布上方一条横向带，不抢画布高度（内容可换行） */
 .dfg-lineage {
@@ -1692,6 +1702,10 @@ function stepHue(step: FlowStep): string {
   display: flex;
 }
 .dfg-view.is-panning, .dfg-view.is-panning * { cursor: grabbing; }
+/* 少节点阶段（steps ≤ 3）：内容一屏放得下，去掉抓取光标与多余上下留白，
+   让它读起来是「一张说明图」而不是「一块可操作的画布」。 */
+.dfg-view.is-compact { cursor: default; }
+.dfg-view.is-compact .dfg-pipe { padding-top: 10px; padding-bottom: 14px; }
 .dfg-pipe {
   position: relative;
   padding: 16px 20px 28px;
@@ -1735,8 +1749,22 @@ function stepHue(step: FlowStep): string {
   max-width: none;
 }
 
-.dfg-edges path.is-hot { stroke-dasharray: 5 4; animation: dfg-flow 0.7s linear infinite; }
+/* 常驻缓动流光（2026-12-05 第五轮）：此前只有悬停那条链路会流动，静止时整块画布
+   看着像一张死图。现在所有连线都挂一层极慢的虚线流动（3.2s 匀速），
+   悬停时换成更密更快的节奏——读者不用读字也能看出「数据在往右走」。
+   默认透明度只有 0.28–0.35（族色藏在半透明后），所以这点流动不会吵。 */
+.dfg-edges path:not(.dfg-edges__tip) {
+  stroke-dasharray: 3 6;
+  animation: dfg-drift 3.2s linear infinite;
+}
+@keyframes dfg-drift { to { stroke-dashoffset: -18; } }
+.dfg-edges path.is-hot { stroke-dasharray: 5 4; animation: dfg-flow 0.9s linear infinite; }
 @keyframes dfg-flow { to { stroke-dashoffset: -9; } }
+/* 尊重系统偏好 */
+@media (prefers-reduced-motion: reduce) {
+  .dfg-edges path:not(.dfg-edges__tip),
+  .dfg-edges path.is-hot { animation: none; stroke-dasharray: none; }
+}
 
 /* 长程端口徽标（跨多卡不画线，点击滚动聚焦） */
 .dfg-step__port {
@@ -1763,12 +1791,14 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
 /* 进出闸口卡 */
 .dfg-gate {
   position: relative; z-index: 2;
-  border: 1px dashed color-mix(in srgb, var(--hz) 45%, var(--mk-line));
+  /* 闸口虚线框走青绿（2026-12-05 第四轮）：闸口 = 「硬规则 / 出口移交」这一类角色，
+     与主干蓝、旁路紫区分开。虚线保留它「不是普通节点」的语义。 */
+  border: 1px dashed var(--mk-role-base-line);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--hz) 4%, var(--mk-graph-gate));
+  background: color-mix(in srgb, var(--mk-role-base) 4%, var(--mk-graph-gate));
   padding: 10px 14px 12px;
 }
-.dfg-gate--exit { background: color-mix(in srgb, var(--hz) 5%, var(--mk-graph-journey-a)); }
+.dfg-gate--exit { background: color-mix(in srgb, var(--mk-role-base) 6%, var(--mk-graph-journey-a)); }
 .dfg-gate__head { display: flex; align-items: center; gap: 9px; }
 .dfg-gate__icon {
   width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center;
@@ -1820,12 +1850,15 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
   color: var(--mk-muted);
 }
 .dfg-step--bare.is-unresolved { border-color: color-mix(in srgb, var(--mk-amber) 45%, var(--mk-line)); }
-/* orphan：已注册但无字段契约的 Skill（调用统计是真实健康信号，红色警示） */
+/* orphan：已注册但无字段契约的 Skill（调用统计是真实健康信号，需要标记）
+   2026-12-05 收尾第 3 轮降饱和：原 40% 红边 + 12% 红底在有 7 步的阶段里是一整块暗红卡片，
+   在同屏十几个中性卡中间显得像致命错误，而它实际是「这个 Skill 不走字段路由」的说明性事实。
+   现在走中性底 + 低饱和描边，异常语义仍由「无字段路由」徽章承担。 */
 .dfg-step--bare.is-orphan {
-  border-color: color-mix(in srgb, var(--mk-red) 40%, var(--mk-line));
+  border-color: color-mix(in srgb, var(--mk-amber) 30%, var(--mk-line));
   background: var(--mk-graph-inset); /* 渐变退役（材质一律平面） */
 }
-.dfg-step--bare.is-orphan .dfg-step__badge--warn { background: color-mix(in srgb, var(--mk-red) 12%, var(--mk-graph-node-top)); }
+.dfg-step--bare.is-orphan .dfg-step__badge--warn { background: color-mix(in srgb, var(--mk-amber) 12%, var(--mk-graph-node-top)); }
 .dfg-step__head {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   padding: 8px 12px 6px;
@@ -1869,9 +1902,19 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
    改整行折行：卡头本就 flex-wrap，条件独占一行时不会把 Skill id 挤到省略号。
    2026-12-05 第二轮：亮琥珀底 + 琥珀字是整块画布里最扎眼的一族，改成中性灰
    ——它是「这一步什么时候跑」的说明，不是告警。 */
+/* 触发/循环条件不再截断（2026-11-02 评审）：原 max-width:220px + 省略号把「触发：when goal
+   handoff received」（实测 235px）裁成「…rec…」，全文只在 title 里，截图与走查都读不到。
+   改整行折行：卡头本就 flex-wrap，条件独占一行时不会把 Skill id 挤到省略号。
+   2026-12-05 第四轮：上一轮把它压成中性灰，丢掉了「这是执行条件」的语义。
+   现在回到柔琥珀——但不是原先那个亮底亮字：10% 透明底 + 22% 透明边 + 琥珀字，
+   跟上下文的中性卡面对得上，也不会跳出来抢注意力。这是全页唯一的琥珀用途。 */
 .dfg-step__cond {
-  flex-shrink: 0; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted);
-  background: var(--mk-graph-badge-bg); border-radius: 6px; padding: 1px 7px;
+  flex-shrink: 0; font-size: var(--mk-fs-micro); font-weight: 600;
+  color: var(--mk-role-trigger-ink);
+  background: var(--mk-role-trigger-bg);
+  border: 1px solid var(--mk-role-trigger-line);
+  border-radius: var(--mk-radius-sm);
+  padding: 0 7px;
   max-width: 100%; overflow-wrap: anywhere;
 }
 .dfg-step__role { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-faint); }
@@ -2012,8 +2055,8 @@ html[data-theme='dark'] {
   .dfg-step--gate { background: var(--mk-graph-canvas); }
   .dfg-step--bare { background: var(--mk-graph-canvas-2); }
   .dfg-step--bare.is-unresolved { border-color: color-mix(in srgb, var(--mk-amber) 45%, var(--mk-line)); }
-  .dfg-step--bare.is-orphan { border-color: color-mix(in srgb, var(--mk-red) 40%, var(--mk-line)); background: var(--mk-graph-inset); }
-  .dfg-step--bare.is-orphan .dfg-step__badge--warn { background: var(--mk-red-bg); }
+  .dfg-step--bare.is-orphan { border-color: color-mix(in srgb, var(--mk-amber) 32%, var(--mk-line)); background: var(--mk-graph-inset); }
+  .dfg-step--bare.is-orphan .dfg-step__badge--warn { background: color-mix(in srgb, var(--mk-amber) 18%, var(--mk-surface)); }
   .dfg-step__head { background: var(--mk-graph-canvas); border-bottom-color: color-mix(in srgb, var(--hz) 12%, var(--mk-graph-line)); }
   .dfg-step__name { color: var(--mk-graph-node-ink); }
   .dfg-step__badge { background: var(--mk-graph-badge-bg); color: var(--mk-muted); }
@@ -2021,7 +2064,13 @@ html[data-theme='dark'] {
   .dfg-step__badge--svc { background: var(--mk-graph-tag-bg); color: var(--mk-muted); }
   .dfg-step__badge--cross { background: var(--mk-graph-flag-purple-bg); color: var(--mk-graph-accent-purple-ink); }
   .dfg-step__badge--warn { background: var(--mk-amber-bg); color: var(--mk-graph-warn-ink); }
-  .dfg-step__cond { background: var(--mk-amber-bg); color: var(--mk-graph-warn-ink); }
+  /* 触发/循环：暗色档跟着浅色档走柔琥珀（10–12% 透明底 + 24% 透明边）。
+     上一轮这里被改成中性灰，条件胶囊与普通徽章长得一样，读者分不出「什么时候跑」。 */
+  .dfg-step__cond {
+    background: var(--mk-role-trigger-bg);
+    border-color: var(--mk-role-trigger-line);
+    color: var(--mk-role-trigger-ink);
+  }
   .dfg-step__stage { background: var(--mk-blue-bg); color: var(--mk-graph-blue-ink); }
   .dfg-step__stage:hover { background: var(--mk-graph-stage-hover-bg); color: var(--mk-graph-blue-ink-hover); }
   .dfg-legend { background: var(--mk-graph-canvas); }

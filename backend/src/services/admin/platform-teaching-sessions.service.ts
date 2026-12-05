@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import prisma from '../../config/database';
 import { isTestAccountUser } from '../../utils/test-account';
-import { buildListUserWhere } from '../../utils/test-account';
+import { buildListUserWhere, buildScopeUserWhere, type UserScope } from '../../utils/test-account';
 import { deriveTeachingSessionProgress } from '../teaching-session-progress.service';
 import { parseClosureObservation, type ClosureObservation } from '../learning/closure-observability';
 
@@ -115,7 +115,9 @@ export async function listTeachingSessionsDebug(params: {
   onlyMissingWrapup: boolean;
   /** 按 id 直查虚拟账号时置 true（学习者详情），不是页面视角 */
   includeTest: boolean;
-  /** 默认 true：排除测试/审计账号（2026-12-05）。false 退回仅排除虚拟学习者。 */
+  /** 数据范围三档（2026-12-05）：real 默认 / test / all。给了就以它为准。 */
+  scope?: UserScope;
+  /** 旧参数：默认 true 排除测试/审计账号。scope 未给时生效。 */
   excludeTest?: boolean;
 }): Promise<unknown> {
   const { page, limit, userId, pathId, status, mode, onlyWithAdvisory, onlyMissingWrapup, includeTest } = params;
@@ -142,7 +144,11 @@ export async function listTeachingSessionsDebug(params: {
     ...(onlyMissingWrapup
       ? { OR: [{ wrapup: null }, { NOT: { wrapup: { contains: 'topicSummary' } } }] }
       : {}),
-    ...(includeTest ? {} : { users: await buildListUserWhere(params.excludeTest !== false) }),
+    ...(includeTest ? {} : {
+      users: params.scope
+        ? await buildScopeUserWhere(params.scope)
+        : await buildListUserWhere(params.excludeTest !== false),
+    }),
   };
 
   const [total, sessions] = await Promise.all([

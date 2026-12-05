@@ -17,8 +17,10 @@ jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
+/* 2026-12-05 口径走查：导出改为按注释落地 buildRealUserWhere（排除虚拟+测试），
+   mock 同步换名——原 mock 只有 buildNonVirtualUserWhere，改口径后解得 undefined → 500。 */
 jest.mock('../../../utils/test-account', () => ({
-  buildNonVirtualUserWhere: jest.fn(async (extra: any) => ({ ...extra })),
+  buildRealUserWhere: jest.fn(async (extra: any) => ({ ...extra })),
 }));
 
 jest.mock('../../../services/admin/export.repo', () => ({

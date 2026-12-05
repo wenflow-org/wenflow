@@ -17,7 +17,7 @@
       :aria-expanded="open"
       :aria-controls="menuId"
       :aria-activedescendant="open && activeIndex >= 0 ? optionId(activeIndex) : undefined"
-      :aria-label="ariaLabel || label"
+      :aria-label="ariaLabel || label || currentLabel"
       :data-value="modelValue"
       :title="currentLabel"
       @click="toggleMenu"
@@ -25,7 +25,7 @@
       @keydown.delete="onClearKeydown"
       @keydown.backspace="onClearKeydown"
     >
-      <span class="mk-pillselect__k">{{ label }}</span>
+      <span v-if="label" class="mk-pillselect__k">{{ label }}</span>
       <span class="mk-pillselect__pick">
         <span class="mk-pillselect__txt" :class="{ mono }" aria-hidden="true">{{ currentLabel }}</span>
         <ChevronDown v-if="!showClear" :size="12" :stroke-width="2" aria-hidden="true" />
@@ -112,14 +112,17 @@ import type { FilterOption } from './adminFilterSelect'
  */
 const props = withDefaults(defineProps<{
   modelValue: string
-  label: string
+  /** 触发器里的维度名（「状态」「时间范围」…）。**页头动作区传空**：
+   *  按钮本身已经显示当前值，再挂一个维度名前缀会把那一排控件挤满，
+   *  也会让「近 7 天」读成「时间范围 近 7 天」这种表单项口吻（2026-12-05 成本页判例）。 */
+  label?: string
   options: ReadonlyArray<FilterOption>
   active?: boolean
   ariaLabel?: string
   mono?: boolean
   /** 激活时是否给一键清除入口（默认给）。 */
   clearable?: boolean
-}>(), { active: false, ariaLabel: '', mono: false, clearable: true })
+}>(), { label: '', active: false, ariaLabel: '', mono: false, clearable: true })
 
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 

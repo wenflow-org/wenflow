@@ -155,10 +155,13 @@ describe('编排页重做 · 页签命名统一', () => {
 })
 
 describe('编排页重做 · 分辨率档位', () => {
-  it('4K 下两块内容区有宽度上限，不被等比拉开', () => {
-    // 3840 实测过：三卡各 1159px、表格 3495px，短值列留出大片空白
-    expect(StageFieldTableSource).toMatch(/\.ft__scroll\s*\{[^}]*max-width:\s*2000px/)
-    expect(StageMechanismCardsSource).toMatch(/\.smc\s*\{[^}]*max-width:\s*2000px/)
+  it('宽幅不再由组件各自限宽（2026-12-05 第三轮改口径）', () => {
+    /* 原先是「4K 下两块内容区有宽度上限」：.ft__scroll 与 .smc 各挂一份
+       max-width: 2000px + margin: 0 auto。1205 实测发现这两份收窄点相同，但
+       各自居中会在超宽屏制造出第二套右缘基准线，与页头/页签行错开。
+       现在宽度完全交给页面容器：组件内不得再出现自钉的 max-width。 */
+    expect(StageFieldTableSource, '表格又开始自钉宽度了').not.toMatch(/\.ft__scroll\s*\{[^}]*max-width/)
+    expect(StageMechanismCardsSource, '机制卡又开始自钉宽度了').not.toMatch(/\.smc\s*\{[^}]*max-width/)
   })
 
   it('表格用 table-layout: fixed，colgroup 百分比才真正生效', () => {

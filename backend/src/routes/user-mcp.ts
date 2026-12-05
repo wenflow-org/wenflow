@@ -18,7 +18,9 @@ import {
   parseUserMcpSecretJsonSafe,
   serializeUserMcpSecretJson,
   USER_MCP_SECRET_CONTEXTS,
+  type UserMcpProviderConfig,
 } from '../services/mcp/user-mcp-config.service';
+import { requireUser } from '../middleware/require-user';
 
 const PROVIDERS_CONTEXT = USER_MCP_SECRET_CONTEXTS.providers;
 const TOOLS_CONTEXT = USER_MCP_SECRET_CONTEXTS.tools;
@@ -72,7 +74,7 @@ const router = express.Router();
 // 获取用户 MCP 配置
 router.get('/', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
 
     const config = await findUserMcpConfig(userId);
 
@@ -114,7 +116,7 @@ router.get('/', async (req, res, next) => {
 // 更新用户 MCP 配置
 router.put('/', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { providers, tools, routingStrategy, fallbackEnabled, healthCheck } = parseUserMcpConfigUpdate(req.body);
 
     let config = await findUserMcpConfig(userId);
@@ -188,7 +190,7 @@ router.put('/', async (req, res, next) => {
 // 获取供应商列表
 router.get('/providers', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
 
     const config = await findUserMcpConfig(userId);
 
@@ -213,12 +215,13 @@ router.get('/providers', async (req, res, next) => {
 // 添加供应商
 router.post('/providers', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     let provider = parseUserMcpProviders([req.body])[0];
 
     let config = await findUserMcpConfig(userId);
 
-    let providers = [];
+    // 显式标注元素类型：空数组字面量在「没走到赋值分支」的路径上会被推成 never[]
+    let providers: UserMcpProviderConfig[] = [];
     if (config && config.providers) {
       providers = normalizeStoredUserMcpProviders(parseSecretJson(config.providers, PROVIDERS_CONTEXT, []));
     }
@@ -275,7 +278,7 @@ router.post('/providers', async (req, res, next) => {
 // 删除供应商
 router.delete('/providers/:id', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { id } = req.params;
 
     const config = await findUserMcpConfig(userId);
@@ -417,7 +420,7 @@ router.post('/test-connection', async (req, res, next) => {
 // 获取服务状态
 router.get('/status', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
 
     const config = await findUserMcpConfig(userId);
 

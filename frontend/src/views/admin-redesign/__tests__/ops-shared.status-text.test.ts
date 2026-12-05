@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * opsShared 学习路径状态本地化：
  * 路径状态曾是「两份字典」——opsShared 自己一份只含四个值，命中不了就原样吐英文，

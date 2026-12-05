@@ -325,8 +325,9 @@ router.get('/', async (req: Request, res) => {
       }
       return {
         ...p,
-        email: p.users.email,
-        userName: p.users.name,
+        // 模板卡没有关联账号（users 为空）：按「没有」返回
+        email: p.users?.email ?? null,
+        userName: p.users?.name ?? null,
         profile: profileData,
         simulation,
         knownConcepts: p.knownConcepts ? JSON.parse(p.knownConcepts) : [],
@@ -565,8 +566,9 @@ router.get('/:id', async (req: Request, res) => {
       success: true,
       data: {
         ...profile,
-        email: profile.users.email,
-        userName: profile.users.name,
+        // 模板卡没有关联账号（users 为空）：按「没有」返回
+        email: profile.users?.email ?? null,
+        userName: profile.users?.name ?? null,
         profile: profileData,
         knownConcepts: profile.knownConcepts ? JSON.parse(profile.knownConcepts) : [],
         struggleConcepts: profile.struggleConcepts ? JSON.parse(profile.struggleConcepts) : [],
@@ -601,6 +603,14 @@ router.put('/:id', async (req: Request, res) => {
       });
     }
     
+    // 改的是关联账号的用户名；模板卡没有关联账号（userId 为空），明确拒绝而不是拿 null 去查。
+    // 必须在进锁之前判定：锁回调的返回值是更新后的档案，不能在里面 return 响应。
+    const wantsRename = typeof req.body.name === 'string' && req.body.name.trim().length > 0;
+    if (wantsRename && !profile.userId) {
+      return res.status(400).json({ success: false, error: '该档案没有关联账号（模板卡），无法修改用户名' });
+    }
+    const renameTo = wantsRename ? profile.userId : null;
+
     // #170：画像 profile 是整包 JSON 读改写，且与课后记忆回写共用同一行（后者的临界区是
     // `vlab-profile:<userId>`）。锁外读旧包再整包写回会静默回滚同期写入的
     // knownConcepts / recentCompleted / selfAssessmentAccuracy，故把「读→合并→写」整体
@@ -609,18 +619,18 @@ router.put('/:id', async (req: Request, res) => {
       const current = (await findProfileById(id)) || profile;
       const updateData: Record<string, unknown> = {};
     
-      if (req.body.profile) {
-        const existingProfile = parseJson<Record<string, unknown>>(current.profile, {});
-        updateData.profile = JSON.stringify({ ...existingProfile, ...req.body.profile });
-        // A1：profile 里带了 traits（personaSeed 形状或顶层）就同步到列，避免只改 JSON 列永远为空。
-        if (!req.body.personalityTraits) {
-          const traitsFromIncoming = resolvePersonalityTraitsFromProfile(req.body.profile);
-          if (traitsFromIncoming) updateData.personalityTraits = JSON.stringify(traitsFromIncoming);
-        }
+    if (req.body.profile) {
+      const existingProfile = parseJson<Record<string, unknown>>(current.profile, {});
+      updateData.profile = JSON.stringify({ ...existingProfile, ...req.body.profile });
+      // A1：profile 里带了 traits（personaSeed 形状或顶层）就同步到列，避免只改 JSON 列永远为空。
+      if (!req.body.personalityTraits) {
+        const traitsFromIncoming = resolvePersonalityTraitsFromProfile(req.body.profile);
+        if (traitsFromIncoming) updateData.personalityTraits = JSON.stringify(traitsFromIncoming);
       }
-      if (typeof req.body.name === 'string' && req.body.name.trim()) {
-        await updateUserName(profile.userId, req.body.name.trim());
-      }
+    }
+    if (renameTo) {
+      await updateUserName(renameTo, req.body.name.trim());
+    }
       // learningGoal 的产品语义已降为可选长期倾向；请求显式携带空串时也要允许清空。
       if (typeof req.body.learningGoal === 'string') updateData.learningGoal = req.body.learningGoal.trim();
       if (req.body.knowledgeLevel) updateData.knowledgeLevel = req.body.knowledgeLevel;

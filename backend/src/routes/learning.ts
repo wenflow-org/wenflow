@@ -54,13 +54,14 @@ import {
   assertLessonContractMetForTaskCompletion,
 } from './learning.helpers';
 import { registerLearningPathMutationRoutes } from './learning.path-mutations.routes';
+import { requireUser } from '../middleware/require-user';
 
 router.use(authMiddleware);
 
 // 学习路径列表会被前端轮询，单独放宽限流额度。
 router.get('/paths', learningPathsPollingLimiter, async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
 
     const paths = (await learningService.getUserLearningPaths(userId)).map(stripPathGenerationInternals);
 
@@ -78,7 +79,7 @@ router.get('/paths', learningPathsPollingLimiter, async (req, res, next) => {
    与页面自己的 getPaths 叠加成同页两次大请求。路由必须在 /paths/:pathId 之前注册。 */
 router.get('/paths/overview', learningPathsPollingLimiter, async (req, res, next) => {
   try {
-    const paths = await learningService.getUserLearningPathOverview(req.user.userId);
+    const paths = await learningService.getUserLearningPathOverview(requireUser(req).userId);
     res.json({ success: true, data: paths });
   } catch (error) {
     next(error);
@@ -88,7 +89,7 @@ router.get('/paths/overview', learningPathsPollingLimiter, async (req, res, next
 // 创建学习目标schema
 router.post('/goals', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const data = createGoalSchema.parse(req.body);
 
     const goal = await learningService.createLearningGoal({
@@ -116,7 +117,7 @@ router.post('/goals', async (req, res, next) => {
 // 获取学习目标列表（可 status 过滤）
 router.get('/goals', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const status = typeof req.query.status === 'string' && req.query.status.trim() ? req.query.status.trim() : undefined;
 
     const goals = await learningService.getLearningGoals(userId, status);
@@ -135,7 +136,7 @@ const GOAL_STATUS_WHITELIST = ['active', 'paused', 'completed', 'archived'];
 
 router.patch('/goals/:goalId', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const goalId = String(req.params.goalId);
     const body = req.body || {};
 
@@ -195,7 +196,7 @@ router.patch('/goals/:goalId', async (req, res, next) => {
 // 今日预算视图（多目标调度台账）
 router.get('/schedule/today', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const schedule = await learningService.getTodaySchedule(userId);
     res.json({ success: true, data: schedule });
   } catch (error: any) {
@@ -206,7 +207,7 @@ router.get('/schedule/today', async (req, res, next) => {
 // 今日台账写入
 router.post('/schedule/plan', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
 
     // G6：plan 输入校验——数组上限 20 项、budgetMinutes 0-1440、plannedTasks 字符串数组
     const rawPlan = req.body?.plan;
@@ -254,7 +255,7 @@ router.post('/schedule/plan', async (req, res, next) => {
 // 创建学习路径
 router.post('/paths', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const data = createPathSchema.parse(req.body);
 
     const path = await learningService.createLearningPath({
@@ -287,7 +288,7 @@ router.post('/paths', async (req, res, next) => {
 // 生成学习路径
 router.post('/paths/generate', llmGenerateUserLimiter, async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const data = generatePathSchema.parse(req.body);
     withPathContext(req);
 
@@ -338,12 +339,12 @@ router.post('/paths/generate', llmGenerateUserLimiter, async (req, res, next) =>
 /**
  * GET /api/learning/concept-graph?pathId=
  * 学习者自己的知识点图（画布用）：节点 = 自己的概念（带掌握度），边 = 前置/属于。
- * **self-scoped**：只读 `req.user.userId` 的数据，不接 userId 参数（防越权）；
+ * **self-scoped**：只读 `requireUser(req).userId` 的数据，不接 userId 参数（防越权）；
  * 传 `pathId` 时节点与边都收敛到该路径（并校验路径归属）。
  */
 router.get('/concept-graph', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const pathId = typeof req.query.pathId === 'string' && req.query.pathId.trim() ? req.query.pathId.trim() : null;
     if (pathId) {
       const path = await findLearningPathById(pathId);
@@ -362,7 +363,7 @@ router.get('/concept-graph', async (req, res, next) => {
 // 获取学习路径详情
 router.get('/paths/:pathId', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { pathId } = req.params;
 
     const path = await learningService.getLearningPath(pathId);
@@ -425,7 +426,7 @@ router.get('/paths/:pathId', async (req, res, next) => {
 // 后台重跑，202 立即返回；前端轮询详情里的 kcStatus 观察结果。
 router.post('/paths/:pathId/kc-retry', async (req, res, next) => {
   try {
-    await requestPathKcRetry(req.params.pathId, req.user.userId);
+    await requestPathKcRetry(req.params.pathId, requireUser(req).userId);
     return res.status(202).json({ success: true, data: { accepted: true } });
   } catch (error: any) {
     const status = Number(error?.status) || 500;
@@ -437,7 +438,7 @@ router.post('/paths/:pathId/kc-retry', async (req, res, next) => {
 // 轮询路径生成状态，仅返回渲染状态所需的轻量数据。
 router.get('/paths/:pathId/generation-status', learningPathsPollingLimiter, async (req, res, next) => {
   try {
-    const data = await learningService.getPathGenerationLifecycle(req.params.pathId, req.user.userId);
+    const data = await learningService.getPathGenerationLifecycle(req.params.pathId, requireUser(req).userId);
     res.json({ success: true, data });
   } catch (error: any) {
     if (error.message === '学习路径不存在') {
@@ -454,7 +455,7 @@ router.get('/paths/:pathId/generation-status', learningPathsPollingLimiter, asyn
 registerLearningPathMutationRoutes(router);
 router.delete('/paths/:pathId', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { pathId } = req.params;
 
     await learningService.deleteLearningPath(pathId, userId);
@@ -487,7 +488,7 @@ router.delete('/paths/:pathId', async (req, res, next) => {
 // 获取任务详情
 router.get('/tasks/:taskId', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { taskId } = req.params;
 
     const task = await learningService.getTaskById(taskId, userId);
@@ -517,7 +518,7 @@ router.get('/tasks/:taskId', async (req, res, next) => {
 
 router.post('/paths/:pathId/retry-stage-design', llmGenerateUserLimiter, async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { pathId } = req.params;
     withPathContext(req, pathId);
 
@@ -562,7 +563,7 @@ router.post('/paths/:pathId/retry-stage-design', llmGenerateUserLimiter, async (
 
 router.post('/tasks/:taskId/complete', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { taskId } = req.params;
 
     const data = completeTaskSchema.parse(req.body);
@@ -646,7 +647,7 @@ router.post('/tasks/:taskId/complete', async (req, res, next) => {
 // 获取学习统计
 router.get('/stats', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
 
     const stats = await learningService.getLearningStats(userId);
 

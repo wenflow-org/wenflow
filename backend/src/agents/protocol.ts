@@ -82,7 +82,8 @@ export interface AgentOutput {
     name: string;
     subject: string;
     totalMilestones: number;
-    estimatedHours?: number;
+    /** 与 PathOutput 同口径：学时非法时被钳制为 null，由下游按 0 兜底 */
+    estimatedHours?: number | null;
     milestones: MilestoneOutput[];
   };
   

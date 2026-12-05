@@ -9,7 +9,7 @@
  * 拆出原因：`stage-enrichment.ts` 已超基线且只许缩短（超大文件棘轮），而这一簇是自洽的一步后处理，
  * 不依赖该函数体内除 `pathId` 之外的任何状态。
  */
-import { dropCrossStageDuplicates } from './stage-subtask-quality';
+import { dropCrossStageDuplicates, type CrossStageDedupStage } from './stage-subtask-quality';
 import { logger } from '../../../utils/logger';
 import { recordDegradation } from '../../../skills/degradation-telemetry';
 
@@ -67,7 +67,8 @@ export function applyCrossStageDedup(input: {
         : (existingStageTitles.get(stageNumber) || []).map((title) => ({ title })),
     };
   });
-  const dedup = dropCrossStageDuplicates(dedupStages, { threshold: CROSS_STAGE_DEDUP_THRESHOLD });
+  // 闸门只读 title；StageDesignLike.subtasks 是 unknown[]，这里按闸门要求的最小任务形状收窄
+  const dedup = dropCrossStageDuplicates(dedupStages as CrossStageDedupStage<{ title?: string }>[], { threshold: CROSS_STAGE_DEDUP_THRESHOLD });
   if (dedup.dropped.length === 0) return 0;
   for (const stage of dedup.stages) {
     const target = designedByNumber.get(stage.stageNumber);

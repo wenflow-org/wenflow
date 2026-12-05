@@ -198,8 +198,10 @@ describe('LearnerDetail 教学会话 pane：视角 + 阶段筛选', () => {
     ]);
     // 列方言回归（2026-10-11 用户走查：阶段从身份副行拆成独立列；列序按叙事重排）
     // 2026-10-21：状态后补「课堂」列（正课/复习课/延伸课）
+    // 2026-12-05：撤「课堂 ID」列——它把课堂主列压到 257px、任务标题整列截断，
+    //   ID 移入只读抽屉副标题（可复制）
     expect(w.findAll('#ld-panel-sessions thead th').map((t) => t.text())).toEqual([
-      '课堂', '阶段', '进度', '状态', '课堂类型', '互动', '课后总结', '时间', '课堂 ID',
+      '课堂', '阶段', '进度', '状态', '课堂类型', '互动', '课后总结', '时间',
     ]);
     const chips = stageChips(w);
     expect(chips.length).toBe(3); // 全部阶段 + 里程碑1 + 里程碑2
@@ -317,15 +319,25 @@ describe('LearnerDetail 教学会话 pane：视角 + 阶段筛选', () => {
     expect(rows[0].text()).toContain('待确认调整');
     expect(rows[0].text()).not.toContain('建议重排');
     expect(rows[1].text()).toContain('降级总结');
+    /* 2026-12-05 列降噪：完整总结退成纯文本、不再挂绿胶囊（一屏十行同值时，
+       连排绿块把「正常存在」画成成就，异常档反而被淹没）。异常档仍是徽章。 */
+    expect(rows[0].find('.ld-sess-out__ok').exists()).toBe(true);
+    expect(rows[0].html()).not.toContain('mk-badge--ok');
+    expect(rows[1].find('.mk-badge--warn').exists()).toBe(true);
+    /* 阶段列同样退回次级文字：该列值域只有「里程碑 N/总数」，同档位连排同色蓝标
+       不携带任何区分信息。 */
+    expect(rows[0].find('.mk-badge--info').exists()).toBe(false);
   });
 
-  it('课堂 ID 列：长 ID 收成前 8 / 后 6，完整 ID 进 title，列禁止折行', async () => {
+  /* 2026-12-05 走查 P0：课堂 ID 不再占列表的独立一列。142px 的等宽机器串把「课堂」
+     主列压到 257px，任务标题整列只剩 `…`；ID 只在排查时用得上，改由抽屉副标题承载。 */
+  it('会话列表不再输出课堂 ID 列（ID 移入只读抽屉）', async () => {
     const longId = 'teaching_user_9c353e6e-0c8e-46e5-b764-a4d4bc50dbcb';
     const w = await mountLd([sessionRow(longId, 1)]);
-    const cell = w.find('#ld-panel-sessions tbody .ld-col-id');
-    expect(cell.text()).toBe('teaching…50dbcb');
-    expect(cell.attributes('title')).toBe(longId);
-    expect(cell.classes()).toContain('ld-col-id');
+    expect(w.find('#ld-panel-sessions tbody .ld-col-id').exists()).toBe(false);
+    const headers = w.findAll('#ld-panel-sessions thead th').map((th) => th.text());
+    expect(headers).not.toContain('课堂 ID');
+    expect(headers).toContain('课堂');
   });
 });
 
@@ -596,6 +608,9 @@ describe('LearnerDetail 证据时间线分段切换（2026-11-09 纵向压缩）
   });
 });
 
+/* 2026-12-05 六页签去重：压力曲线从证据页底部「学习压力记录」卡搬到了概览右栏
+   「学习状态汇总」——同一批 LSS/KTL/LF/LSB 只在概览出现一次。曲线本身的
+   B 案固定跨度语义不变，这一组用例随之改到 overview 页签下取图。 */
 describe('LearnerDetail 压力曲线 x 轴（B 案固定跨度：42/90 档真正控制轴宽，2026-10-13 用户拍板）', () => {
   const dayKey = (offset: number) => {
     const d = new Date();
@@ -609,7 +624,8 @@ describe('LearnerDetail 压力曲线 x 轴（B 案固定跨度：42/90 档真正
 
   beforeEach(() => {
     setActivePinia(createPinia());
-    routeQuery.tab = 'evidence';
+    // 曲线现在住在概览右栏（2026-12-05 去重），不在证据页
+    routeQuery.tab = 'overview';
     listSessions.mockReset().mockResolvedValue({ data: { data: { items: [] } } });
     getMemoryTraces.mockReset().mockResolvedValue([]);
     getLearnerEvidence.mockReset();
@@ -953,10 +969,12 @@ describe('LearnerDetail 路径视角（页级作用域开关）', () => {
     expect(listPaths).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1' }));
   });
 
-  it('证据/图谱/教学会话提供「全部路径」档（2026-11-30）', async () => {
+  /* 2026-12-05 六页签去重：这一档改称「全部路径汇总」——证据页底部原先那组带
+     「全路径汇总」角标的卡撤了，跨路径口径现在只剩这一个入口。 */
+  it('证据/图谱/教学会话/记忆提供「全部路径汇总」档（2026-11-30，2026-12-05 改称）', async () => {
     const w = await mountLd([]);
     const texts = mkSelectLabels(w as never, '路径范围');
-    expect(texts[0]).toBe('全部路径');
+    expect(texts[0]).toBe('全部路径汇总');
   });
 
   it('概览不提供「全部路径」档：概览左栏只读单条路径', async () => {
@@ -1084,10 +1102,15 @@ describe('LearnerDetail 路径视角（页级作用域开关）', () => {
 
 /**
  * 概览对象轴（2026-10-19 用户拍板）：
- * 账号页的「最近活动」把「最近会话」的对象行又列了一遍，已撤；目标对话迁到概览
- * 成为「最近目标对话」，与会话同轴并列；右侧只保留「路径与目标事件」，不再合并同一批会话。
+ * 账号页的「最近活动」把「最近会话」的对象行又列了一遍，已撤；目标对话迁到概览，
+ * 与会话同轴并列；右侧只保留「路径与目标事件」，不再合并同一批会话。
+ *
+ * 2026-12-05 六页签去重：目标对话与路径/目标事件读的是同一段叙事（当前路径下产生过
+ * 哪些目标、路径随后怎么变），原先各占一张卡（91px + 366px）。合成一张卡的两个小节：
+ * 上「目标对话」（保留状态徽章与点击进座舱），下「路径与目标事件」时间线。
+ * 不再是一条合并流——时间线只收 isDomainEvidence，合并会丢掉目标对话的 click 入口。
  */
-describe('LearnerDetail 概览：最近目标对话 + 路径与目标事件', () => {
+describe('LearnerDetail 概览：目标对话 + 路径与目标事件（同卡两节）', () => {
   beforeEach(() => {
     listSessions.mockReset().mockResolvedValue({ data: { data: { items: [] } } });
     getMemoryTraces.mockReset().mockResolvedValue([]);
@@ -1117,11 +1140,13 @@ describe('LearnerDetail 概览：最近目标对话 + 路径与目标事件', ()
     const w = await mountLd([]);
     const titles = w.findAll('.mk-card__title').map((t) => t.text());
     expect(titles).toContain('路径与目标事件');
-    expect(titles).toContain('最近目标对话');
+    // 目标对话不再是独立卡片，而是同一张卡内的一个分节
+    expect(titles).not.toContain('最近目标对话');
+    expect(w.find('.ld-goalsub__title').text()).toBe('目标对话');
     expect(titles).not.toContain('最近动态');
     expect(titles).not.toContain('学习动态');
     expect(titles).not.toContain('证据动态');
-    // 会话预览仍在（对象轴的另一张卡）
+    // 会话预览仍是独立卡（左栏另一对象轴）
     expect(titles).toContain('最近课堂');
   });
 
@@ -1498,6 +1523,39 @@ describe('LearnerDetail 概念卡作用域与分档名（P1-2）', () => {
     }
   });
 
+  /* 2026-12-05 口径走查：conceptStats 原有一个 `.slice(0, 16)`，而概览卡头用
+     conceptBars.length（不截断）。实测有学习者台账 54 条 → 概览说 54、证据页
+     「展开全部 N 个概念」最多只到 16，同一页两个数字差 3 倍。折叠本就由
+     CONCEPT_ROW_PREVIEW + 展开按钮负责，数据层再切一刀让「展开全部」名不副实。 */
+  it('台账超过 16 条时证据表不截断：卡头数与「展开全部」指向同一批概念', async () => {
+    const detailMock = vi.mocked(liveGetLearnerDetail);
+    const origDetail = detailMock.getMockImplementation();
+    setActivePinia(createPinia());
+    routeQuery.tab = 'evidence';
+    listSessions.mockReset().mockResolvedValue({ data: { data: { items: [] } } });
+    listPaths.mockReset().mockResolvedValue({ data: { data: { paths: [] } } });
+    const detail = ledgerDetail();
+    // 造 20 条台账（> 旧的 16 上限），互不重名，避免被去重
+    detail.knowledgeMemory.globalBackground.conceptLedger = Array.from({ length: 20 }, (_, i) => ({
+      label: `概念${i + 1}`,
+      masteryScore: 0.9,
+      evidenceCount: 20 - i,
+    }));
+    detailMock.mockResolvedValue(detail as never);
+    try {
+      const w = await mountLd([]);
+      const card = w.findAll('.mk-card').find((c) => c.find('.mk-card__title').text() === '概念信号与背景');
+      expect(card, '概念信号与背景卡应存在').toBeTruthy();
+      expect(card!.find('.ld-ce__more').text()).toContain('展开全部 20 个概念');
+      await card!.find('.ld-ce__more').trigger('click');
+      expect(card!.findAll('tbody tr')).toHaveLength(20);
+      w.unmount();
+    } finally {
+      if (origDetail) detailMock.mockImplementation(origDetail);
+      routeQuery.tab = 'sessions';
+    }
+  });
+
   /* 2026-11-29 跨 Tab 口径统一：图谱接口的 masteryScore 来自 memory_traces，
      画像/证据读 conceptLedger，同一批概念实测两套读数（图谱 .85/stable，台账 .79/.62）。
      图谱节点按概念名回到台账；台账里没有的组成部分在卡头单独披露数量。 */
@@ -1569,7 +1627,84 @@ describe('LearnerDetail 概念卡作用域与分档名（P1-2）', () => {
       expect(byLabel.get('尚未教学的组成部分')!.stability).toBeNull();
       // extractionCount>0 会让 graphSemantics 把它当「真测过 0 分」，必须一并归零
       expect(byLabel.get('尚未教学的组成部分')!.extractionCount).toBe(0);
-      expect(w.text()).toContain('其中 1 个未进入教学');
+      /* 2026-12-05 跨 Tab 口径 P0：卡头改用「另 N 个未进入教学」——`已进入教学` 与
+         概览/证据同源（台账），图谱自有概念是「另外」一批，不是同一批的「其中」。 */
+      expect(w.text()).toContain('另 1 个未进入教学');
+      w.unmount();
+    } finally {
+      if (origDetail) detailMock.mockImplementation(origDetail);
+      if (origGraph) graphMock.mockImplementation(origGraph);
+      routeQuery.tab = 'sessions';
+    }
+  });
+
+  /* 2026-12-05 跨 Tab 口径 P0（真库复现）：后端 buildGraphView 按当前路径**有效边的
+     端点**收敛节点，路径重跑清掉 path 级边后，部分已进入教学的概念从画布消失——
+     实测学习者 123「乡土社会结构」路径：台账 16 条、画布只 13 条，「概览说 16 个已进入
+     教学，图谱只数得到 13」。这里锁定：台账有、图谱接口没返回的概念必须补成无边节点，
+     掌握度仍按台账读数，卡头与图例才能与概览对上。 */
+  it('台账有而图谱接口没画的概念补成无边节点，掌握度仍按台账', async () => {
+    const detailMock = vi.mocked(liveGetLearnerDetail);
+    const origDetail = detailMock.getMockImplementation();
+    const graphMock = vi.mocked(adminMemoryReviewApi.conceptGraph);
+    const origGraph = graphMock.getMockImplementation();
+    setActivePinia(createPinia());
+    routeQuery.tab = 'graph';
+    listSessions.mockReset().mockResolvedValue({ data: { data: { items: [] } } });
+    listPaths.mockReset().mockResolvedValue({ data: { data: { paths: [] } } });
+    const knowledgeMemory = {
+      currentPath: {
+        learningPathId: 'lp1',
+        pathTitle: '测试路径',
+        progress: { totalTasks: 3, completedTasks: 0, totalMilestones: 1, completedMilestones: 0 },
+        conceptStates: [],
+      },
+      globalSignals: {},
+      globalBackground: {
+        conceptLedger: [
+          { label: '变量', masteryScore: 0.9, evidenceCount: 4 },
+          // 这两条台账有、图谱接口没返回（path 级边被清，只剩 pathId=null 的投影边）
+          { label: '还原土气的谋生根据', masteryScore: 0.644, extractionCount: 2, evidenceCount: 2 },
+          { label: '按原文核验概念', masteryScore: 0, evidenceCount: 7 },
+        ],
+      },
+    };
+    detailMock.mockResolvedValue({
+      userName: '测试学习者',
+      knowledgeMemory,
+      model: { name: '测试学习者', knowledgeMemory },
+    } as never);
+    graphMock.mockResolvedValue({
+      data: {
+        data: {
+          nodes: [
+            { id: 'n1', label: '变量', level: 'kc', masteryScore: 0.5, stability: 'developing', extractionCount: 1 },
+          ],
+          edges: [],
+          meta: { nodeCount: 1, edgeCount: 0, totalConcepts: 1, truncated: false, paths: [] },
+        },
+      },
+    } as never);
+    try {
+      const w = await mountLd([]);
+      await flushPromises();
+      await nextTick();
+      const graph = w.findComponent({ name: 'MkGraphExplorer' });
+      const nodes = graph.props('nodes') as Array<{ id: string; label: string; masteryScore: number | null; extractionCount?: number }>;
+      const byLabel = new Map(nodes.map((n) => [n.label, n]));
+      expect(nodes.length).toBe(3);
+      // 画布节点仍按台账覆盖掌握度
+      expect(byLabel.get('变量')!.masteryScore).toBe(0.9);
+      // 补出来的节点带台账掌握度
+      expect(byLabel.get('还原土气的谋生根据')!.masteryScore).toBe(0.644);
+      expect(byLabel.get('还原土气的谋生根据')!.extractionCount).toBe(2);
+      // 台账 score=0 哨兵行：补出来的节点同样不得给掌握度/提取次数
+      expect(byLabel.get('按原文核验概念')!.masteryScore).toBeNull();
+      expect(byLabel.get('按原文核验概念')!.extractionCount).toBe(0);
+      // 卡头：3 个已进入教学，图谱无自有概念，缺口数量进 title 悬停
+      expect(w.text()).toContain('3 个已进入教学');
+      expect(w.text()).not.toContain('未进入教学');
+      expect(w.find('.mk-card__meta').attributes('title')).toContain('已按教学清单补成无关联节点');
       w.unmount();
     } finally {
       if (origDetail) detailMock.mockImplementation(origDetail);
@@ -1816,9 +1951,12 @@ describe('LearnerDetail · 身份信息复制（2026-11-11 第二轮）', () => 
     copyText.mockClear();
     const w = await mountLd([]);
     await flushPromises();
-    const card = w.findAll('.mk-card').find((c) => c.find('.mk-card__title').text() === '账号信息');
-    expect(card, '账号信息卡应存在').toBeTruthy();
-    const buttons = card!.findAll('.ld-copy');
+    /* 2026-12-05 六页签去重：账号信息不再是概览右栏的卡，六项账号级静态属性
+       收进页头 hero 的事实行（#facts 槽）——不随页签、不随路径范围变，页头才是它
+       的位置；邮箱本就已在 hero 的 sub 里出现过，卡里再列一遍是同一事实两处。 */
+    const facts = w.find('.mk-hero__facts');
+    expect(facts.exists(), '页头账号事实行应存在').toBe(true);
+    const buttons = facts.findAll('.ld-copy');
     expect(buttons.length, '只给邮箱与用户 ID 两枚，不逐行铺').toBe(2);
     expect(buttons.map((b) => b.text())).toEqual(['复制', '复制']);
 

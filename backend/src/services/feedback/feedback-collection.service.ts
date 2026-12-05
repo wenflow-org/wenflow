@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import prisma from '../../config/database';
 import { loadTeachingMessages } from '../ai-teaching/teaching-session-message-store';
 import { logger } from '../../utils/logger';
-import { buildRealUserWhere, buildTestUserWhere, buildNonVirtualUserWhere } from '../../utils/test-account';
+import { buildRealUserWhere, buildNonVirtualUserWhere } from '../../utils/test-account';
 import { dayKeyOf } from '../time/day-boundary';
 
 export type FeedbackStatus = 'new' | 'triaged' | 'resolved' | 'dismissed';

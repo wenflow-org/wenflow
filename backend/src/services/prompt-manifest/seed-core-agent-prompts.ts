@@ -57,7 +57,8 @@ export interface CoreAgentPromptEnsureResult {
   created: string[];
   skipped: string[];
   missingBefore: string[];
-  updated?: string[];
+  /** ensureCoreAgentPrompts 的每条返回路径都会带上（没有更新就是空数组），不是可选字段 */
+  updated: string[];
   reason: 'seeded-empty-table' | 'table-not-empty' | 'backfilled-missing' | 'no-missing-prompts' | 'synced-from-code' | 'already-in-sync';
 }
 

@@ -42,6 +42,7 @@ import { buildAgentLogCsv } from '../services/users/agent-log-csv';
 import { parseDayKeyRange } from '../services/time/day-boundary';
 import { loadTeachingMessagesForIds } from '../services/ai-teaching/teaching-session-message-store';
 import { projectMessagesForClient, stripCheckpointAnswerKeys } from '../services/ai-teaching/teaching-checkpoint';
+import { requireUser } from '../middleware/require-user';
 
 // 与 auth.service 等价的假哈希：密码比对失败时保持恒定时间，防时序探测
 const INVALID_LOGIN_PASSWORD_HASH = '$2b$10$OAioDMuBkv4OiDj1OPaJse/r3xbZoGaxLWtBNBD6VSlBa5T4nwkdG';
@@ -123,7 +124,7 @@ const directUserSessionOnly = rejectProjectionAccess('投影视角不允许修�
 // 获取当前用户信息
 router.get('/me', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
 
     const user = await findCurrentUserProfile(userId);
 
@@ -161,7 +162,7 @@ router.get('/me', async (req, res, next) => {
 
 router.get('/me/learner-center', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const requestedPathId = typeof req.query.pathId === 'string' ? req.query.pathId : undefined;
     let scope: 'global' | 'path' | 'teaching' =
       req.query.scope === 'path' || req.query.scope === 'teaching' ? req.query.scope : 'global';
@@ -197,7 +198,7 @@ router.get('/me/learner-center', async (req, res, next) => {
 // 更新用户信息
 router.put('/me', directUserSessionOnly, async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { name } = req.body;
 
     // G8：name 校验——非空、长度 ≤64、字符集白名单（与注册一致）；users.name 非唯一（仅 email 唯一），按设计不做重名校验
@@ -248,7 +249,7 @@ router.put('/me', directUserSessionOnly, async (req, res, next) => {
 // 用户自助注销：密码确认后软删除本人账号（deletedBy 记本人），并吊销全部旧 JWT
 router.post('/me/deactivate', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
     if (!password) {
@@ -297,7 +298,7 @@ router.post('/me/deactivate', async (req, res, next) => {
 });
 router.get('/me/achievements', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
 
     const achievements = await listUserAchievements(userId);
 
@@ -314,7 +315,7 @@ router.get('/me/achievements', async (req, res, next) => {
 // 获取用户学习会话历史
 router.get('/me/sessions', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     // limit 钳制（1-500），防止无上限分页拉全表；上限对齐调用方——学习台 / 学习状态 /
     // 个人中心统一按「最近 500 条」拉取（不再给学习台单独加 90 天日期窗）。
     // 旧 100 上限与学习台 90 天窗会静默截断重度用户 / 超过 90 天的连续记录（2026-12-01 P2 收口）
@@ -530,7 +531,7 @@ async function buildAgentLogView(userId: string, rows: any[]): Promise<any[]> {
 // 获取用户 Agent 调用日志
 router.get('/me/agent-logs', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     // limit 钳制（1-100），防止无上限分页拉全表
     const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 20, 1), 100);
@@ -572,7 +573,7 @@ router.get('/me/agent-logs', async (req, res, next) => {
 // 导出日志
 router.get('/me/agent-logs/export', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const format = (req.query.format as string) || 'json';
     // #229：导出口径与列表一致，同样拒绝未知 capabilityType（否则导出会绕过校验漏出全量日志）。
     const capability = parseCapabilityTypeQuery(req.query.capabilityType);
@@ -604,7 +605,7 @@ router.get('/me/agent-logs/export', async (req, res, next) => {
 // 获取单条日志详情。参数路由必须放在 /export 之后，避免把 export 当作 logId。
 router.get('/me/agent-logs/:logId', async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const userId = requireUser(req).userId;
     const { logId } = req.params;
 
     // #220：列表把同一会话折叠成一条，`id` 是合成组键（`path:`/`goal:<conversationId>`），
@@ -694,7 +695,7 @@ router.get('/me/agent-logs/:logId', async (req, res, next) => {
 // 标记引导完成
 router.post('/me/onboarding', async (req, res, next) => {
   try {
-    await markOnboardingCompleted(req.user.userId);
+    await markOnboardingCompleted(requireUser(req).userId);
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ success: false, error: { message: '标记引导完成失败' } });

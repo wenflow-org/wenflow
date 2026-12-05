@@ -45,7 +45,10 @@ function untouchedLessons(total: number): LearnLesson[] {
     milestone: 'm1',
     state: 'pending' as const,
     teachingSessionId: '',
-    hasSummary: false
+    hasSummary: false,
+    hasAdvisory: false,
+    advisoryAt: '',
+    advisoryStatus: 'pending' as const,
   }));
 }
 
@@ -205,7 +208,10 @@ describe('useCockpitStages 总结步点按课计数', () => {
       milestone: 'm1',
       state: (i < withSummary ? 'done' : 'pending') as LearnLesson['state'],
       teachingSessionId: i < withSummary ? `ts_${i}` : '',
-      hasSummary: i < withSummary
+      hasSummary: i < withSummary,
+      hasAdvisory: false,
+      advisoryAt: '',
+      advisoryStatus: 'pending' as const,
     }));
   }
 

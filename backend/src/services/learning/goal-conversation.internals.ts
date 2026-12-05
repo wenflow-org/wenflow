@@ -410,8 +410,11 @@ export async function callAIImpl(this: any,
       const conversation = await prisma.goal_conversations.findUnique({
         where: { id: conversationId }
       });
+      if (!conversation) {
+        throw new Error(`目标会话不存在: ${conversationId}`);
+      }
 
-      const data = JSON.parse(conversation.collectedData);
+      const data = JSON.parse(conversation.collectedData || '{}');
       // 显式挂载资料（资料跟路径生成走）：列非 null（含 []）=显式口径，summaries 只取挂载项；
       // null=存量/VL 语义，继续按资料库自动排序选取。
       const explicitMaterialIds = parseConversationMaterialIds(conversation.materialIds);
@@ -526,7 +529,7 @@ export async function saveMessageImpl(this: any, conversationId: string, role: s
         throw new Error(`目标会话不存在: ${conversationId}`);
       }
 
-      const data = JSON.parse(conversation.collectedData);
+      const data = JSON.parse(conversation.collectedData || '{}');
       data.messages = data.messages || [];
       const sanitizedContent = sanitizeVisibleContent(content);
       const lengthBeforeIdempotency = data.messages.length;
@@ -582,7 +585,7 @@ export async function updateCollectedDataImpl(this: any, conversationId: string,
       throw new Error(`目标会话不存在: ${conversationId}`);
     }
 
-    const data = JSON.parse(conversation.collectedData);
+    const data = JSON.parse(conversation.collectedData || '{}');
 
     const core = getCore(aiResponse.internal);
     const goalExt = getGoalExt(aiResponse.internal);

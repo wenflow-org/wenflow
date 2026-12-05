@@ -464,7 +464,7 @@ export async function waitForPendingStageTasks(
 async function finalizeManualStopIfNeeded(
   ctx: SimulationOrchestrator,
   sessionId: string,
-  latest?: { status: unknown; stageResults: string }
+  latest?: { status: unknown; stageResults: string | null }
 ): Promise<string | null> {
   const session = latest ?? (await ctx.getVirtualSession(sessionId));
   const stageResults = parseStageResultsPayload(session.stageResults);

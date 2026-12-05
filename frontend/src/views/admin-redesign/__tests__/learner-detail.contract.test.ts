@@ -69,25 +69,37 @@ describe('证据页 · 时间线不再憋在小盒子里', () => {
     expect(LD).toMatch(/\.ld-ev-scroll \{[^}]*max-height: min\(80vh, 900px\)/)
   })
 
-  it('证据时间线独占全宽，全路径压力/趋势沉到页面底部独立分组', () => {
+  it('证据时间线独占全宽；学习者级汇总已迁出证据页（2026-12-05 六页签去重）', () => {
     // 2026-12-03：右下角「概念证据密度」孤岛撤除，时间线不再和它并排。
     expect(LD).toMatch(/\.ld-ev-grid \{[\s\S]{0,250}?grid-template-columns: minmax\(0, 1fr\)/)
     expect(LD).toMatch(/\.ld-ev-grid \{[\s\S]{0,250}?align-items: stretch/)
-    expect(LD).toMatch(/\.ld-global-grid \{[\s\S]{0,300}?grid-template-columns: minmax\(0, 1\.5fr\) minmax\(0, 1fr\)/)
-    expect(LD).toMatch(/\.ld-ev-main \{ height: clamp\(420px, 54vh, 640px\)/)
-    expect(LD.indexOf('<section class="ld-global-group">')).toBeGreaterThan(LD.indexOf('<div class="ld-ev-grid">'))
+    /* 2026-12-05 去重：证据页底部那组「全路径汇总」两块卡撤了——
+       学习压力四读数 + 四线趋势 → 概览右栏「学习状态汇总」/「学习压力趋势」；
+       趋势与建议 8 项 → 画像「课程控制」卡。证据页只讲当前路径切片的证据。 */
+    expect(LD).not.toContain('class="ld-global-group"')
+    expect(LD).not.toContain('ld-global-grid')
+    /* 2026-12-05 走查 P0：卡高不再钉 clamp(420px, 54vh, 640px)。
+       原来「页面滚 + 卡内 335px 视口内滚」两条滚动条并存，25 条事件末行被切；
+       现在卡片按内容自然展开，只留页面级滚动。 */
+    expect(LD).not.toMatch(/\.ld-ev-main \{ height: clamp\(420px, 54vh, 640px\)/)
+    expect(LD).toMatch(/\.ld-ev-main \.ld-ev-scroll \{ flex: 0 0 auto; max-height: none; overflow: visible; \}/)
   })
 
-  it('预测校准 3 列、趋势 4×2；概念状态只给记忆薄弱留警示色', () => {
+  it('预测校准 3 列；概念状态只给记忆薄弱留警示色', () => {
     expect(LD).toContain('.ld-cal__hits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));')
     // 2026-12-04 重构：空桶不再画假条、展开区 4:6 双栏、右侧单列对账表
     expect(LD).toContain("if (!b.n || b.hardRate == null) return '0%'")
     expect(LD).toContain('.ld-cal__grid {')
     expect(LD).toMatch(/\.ld-cal__grid \{[^}]*grid-template-columns: minmax\(0, 2fr\) minmax\(0, 3fr\)/)
+    /* 2026-12-05：两栏之间加竖向分隔 + 左内衬——原先左栏「样本」紧贴右栏「任务」，
+       表头同基线读成一张 8 列宽表。 */
+    expect(LD).toMatch(/\.ld-cal__panel \+ \.ld-cal__panel \{[^}]*border-left: 1px solid var\(--mk-line\)/)
     expect(LD).toContain("label: '命中'")
     expect(LD).toContain("label: '高估'")
     expect(LD).toContain("label: '低估'")
-    expect(LD).toContain('.ld-kv--grid2 { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); }')
+    /* 2026-12-05：趋势与建议 8 项从「4 行 × 2 组」回到单列（合并进画像「课程控制」
+       的右侧子组，那张卡本身已是双列栅格），.ld-kv--grid2 随之退役。 */
+    expect(LD).not.toContain('ld-kv--grid2')
     expect(LD).toMatch(/\.ld-cstatus\.is-fragile \{[^}]*var\(--mk-amber-bg\)/)
     expect(LD).toMatch(/\.ld-cstatus\.is-mastered \{[^}]*color-mix/)
     expect(LD).not.toContain('ld-bar__fill--evidence')
@@ -398,14 +410,17 @@ describe('页签裁并为 6 个', () => {
 })
 
 describe('账号字段并入概览、移除重复「建议行动」卡', () => {
-  it('概览右栏渲染 6 项账号基础字段卡', () => {
-    expect(template).toContain('账号信息')
+  it('账号基础字段渲染在页头事实行（2026-12-05 从概览右栏卡迁入）', () => {
     expect(Source).toContain('const accountFields = computed')
     for (const label of ['邮箱', '角色', '账号类型', '加入时间', '最近活跃', '用户 ID']) {
       expect(Source).toContain(`label: '${label}'`)
     }
-    // 复用共享 .mk-facts 原语
-    expect(template).toMatch(/class="mk-facts ld-account"/)
+    /* 2026-12-05 六页签去重：六项账号级静态属性从概览右栏的卡搬进页头 hero 的 #facts 槽——
+       它们不随页签、不随路径范围变。概览右栏因此少一张 225px 的卡。
+       （`mk-hero__facts` 这个类在 MkDetailHero 内部，本页只负责填槽。） */
+    expect(template).toContain('<template #facts>')
+    expect(template).toContain('class="ld-hero-fact"')
+    expect(template).not.toContain('class="mk-facts ld-account"')
   })
 
   it('不再挂载 UserAccountPane，也无「建议行动」卡', () => {
@@ -479,13 +494,16 @@ describe('证据页纵向压缩', () => {
     expect(template).toContain('class="ld-ev-scroll"')
   })
 
-  it('证据页时间线独占全宽，全路径汇总沉到页底', () => {
-    // 2026-12-03：撤右下角密度孤岛；时间线全宽，全路径压力/趋势仍在最底部。
+  it('证据页时间线独占全宽；学习者级汇总已迁出（2026-12-05 去重）', () => {
+    // 2026-12-03：撤右下角密度孤岛；时间线全宽。
     expect(Source).toMatch(/\.ld-ev-grid \{[^}]*align-items: stretch/)
-    expect(Source).toMatch(/\.ld-ev-main \{ height: clamp\(420px, 54vh, 640px\)/)
-    expect(Source).toMatch(/\.ld-global-grid \{[^}]*grid-template-columns: minmax\(0, 1\.5fr\) minmax\(0, 1fr\)/)
-    expect(template).toContain('class="ld-global-group"')
-    expect(template.indexOf('class="ld-global-group"')).toBeGreaterThan(template.indexOf('class="ld-ev-grid"'))
+    /* 2026-12-05 走查 P0：撤掉 clamp 锁高 + 内层 max-height，只留一条页面滚动条 */
+    expect(Source).not.toMatch(/\.ld-ev-main \{ height: clamp\(420px, 54vh, 640px\)/)
+    expect(Source).toMatch(/\.ld-ev-main \.ld-ev-scroll \{[^}]*overflow: visible/)
+    /* 2026-12-05 去重：证据页底部的「全路径汇总」整组撤销——
+       学习压力 → 概览右栏「学习压力趋势」卡；趋势与建议 → 画像「课程控制」卡。 */
+    expect(template).not.toContain('class="ld-global-group"')
+    expect(template).not.toContain('ld-global-grid')
     expect(template).not.toContain('mk-card ld-ev-density')
     expect(template).not.toContain('ld-density__scroll')
   })

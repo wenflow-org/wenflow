@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * statusText.ts 本地化字典测试：
  * 已知枚举必须命中中文映射；未知值原样回退；空值不崩溃

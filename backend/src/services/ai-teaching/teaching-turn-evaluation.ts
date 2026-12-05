@@ -114,6 +114,11 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
   } = params;
   let exitTicketState = params.exitTicketState;
   const exitTicketHistory = [...params.exitTicketHistory];
+  // 没有模型产出就没有可评估的输出：下方 reconcileTeachingKnowledgeState 会直接读 output.knowledge，
+  // 这里明确失败，而不是让它抛一个读 null 属性的 TypeError。
+  if (!rawTeachingOutput) {
+    throw new Error('TEACHING_OUTPUT_MISSING');
+  }
   // 课内温故结果回收：**首选**模型的结构化结果 control.warmupOutcomes（2026-09-17 起），
   // 兼容它仍按「计划里的原名字」写进 knowledge.points 的老行为。
   // 必须在 reconcileTeachingKnowledgeState 的 slice(0,5) 截断**之前**从原始输出里摘——

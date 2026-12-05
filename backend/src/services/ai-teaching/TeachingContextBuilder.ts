@@ -466,7 +466,8 @@ async function buildTeachingScenarioContextImpl(
     learnerProjection,
     anchorMasteredLastSeenAt,
     pathContext: {
-      pathTitle: path.title || path.name,
+      // 路径既无标题也无名字时按「没有」传（undefined），不把 null 塞进提示词载荷
+      pathTitle: (path.title || path.name) ?? undefined,
       pathSummary: parsePathSummary(path.aiPromptTemplate),
       subject: path.subject,
     },
@@ -490,7 +491,8 @@ async function buildTeachingScenarioContextImpl(
     temporalGap,
     priorLearningContext,
     learnerInsights,
-    learnerPrediction: null,
+    // 先占位、后面由预测结果覆写（同步或并行），所以初值要带上目标类型
+    learnerPrediction: null as LearnerPredictionContext | null,
     priorMisconceptions,
     taskMode: determineTaskMode(task, cognitiveFrame),
     behavioralProfile,

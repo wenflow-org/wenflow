@@ -34,6 +34,7 @@ import {
 } from '../../services/field-routing/orchestration-file';
 import { PROMPT_ROLE_META } from '../../services/yaml-vocabulary';
 import { getGateTelemetryOverview } from '../../services/gates';
+import { loadStagePulse } from '../../services/stage-pulse';
 import { getCanonicalAgentId, getAgentManifest } from '../../services/agent-manifest.service';
 import { writeNodeConfigChangeToSystemDb, summarizeTextDigest } from '../../services/node-config-change-audit';
 import { loadSkillsBookRaw } from '../../services/skill-registry/skills-file';
@@ -951,6 +952,34 @@ router.get('/gate-telemetry', (_req: Request, res: Response) => {
     success: true,
     data: getGateTelemetryOverview(),
   });
+});
+
+// ============================================================
+// GET /api/admin/field-routings/stage-pulse?days=7
+// 近 N 天每个阶段的真实调用量 / 失败数（编排总览的「活态脉搏」）
+//
+// 与 gate-telemetry 的 byStage.calls 不是同一件事：后者是**进程内计数**，
+// 重启清零、且没有时间窗口，把它当「近 7 天」展示会在重启后突然归零，
+// 读者会以为阶段停摆。这里读 agent_call_logs（真实落库记录），
+// 按各阶段编排文件声明的 agentId 归属聚合。
+// ============================================================
+router.get('/stage-pulse', async (req: Request, res: Response) => {
+  try {
+    const rawDays = Number(req.query?.days)
+    // 只允许 1–90：更大的窗口没有运营意义，还会把整表扫出来
+    const days = Number.isFinite(rawDays) && rawDays > 0 ? Math.min(90, Math.floor(rawDays)) : 7
+    /* 阶段 → agentId 由编排文件给出（唯一事实来源）：contracts 声明了该阶段的
+       基座 agent（`<stage>-agent`）与全部 Skill。硬编码一份名册会在编排变更后静默失准。 */
+    const stageAgentIds: Record<string, string[]> = {}
+    for (const stage of loadOrchestrationFiles()) {
+      stageAgentIds[stage.stage] = stage.contracts.map((c) => c.agentId).filter(Boolean)
+    }
+    const pulse = await loadStagePulse(stageAgentIds, days)
+    res.json({ success: true, data: { days, stages: pulse } })
+  } catch (err) {
+    logger.error('[field-routings] stage-pulse 聚合失败', err as Error)
+    res.status(500).json({ success: false, error: { message: '阶段运行脉搏读取失败' } })
+  }
 });
 
 export default router;

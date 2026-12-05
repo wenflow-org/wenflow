@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * live.ts 纯逻辑测试：时间格式化 / 错误文案 / 短 ID / 侧栏徽章推导
  * （数据拉取链路已被 AdminConsole 冒烟覆盖，此处只测纯函数与可推导 computed）

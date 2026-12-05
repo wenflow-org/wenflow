@@ -210,6 +210,8 @@ router.post('/variants/:id/promote', async (req, res) => {
     if (!snapshot.core || !snapshot.raw) {
       return res.status(409).json({ error: '变体缺少可验证的 core 快照，拒绝晋级', code: 'VARIANT_CORE_SNAPSHOT_REQUIRED' });
     }
+    // 上面的守卫已确认 raw 非空；收窄在下方回调里会失效，先落到局部常量
+    const snapshotRaw = snapshot.raw;
     const compiled = compileCoreFile(snapshot.core, { coreVersion: row.coreVersion ?? 1 });
     if (row.coreHash && row.coreHash !== compiled.coreHash) {
       return res.status(409).json({ error: '变体 coreHash 与 coreSnapshot 不一致，拒绝晋级', code: 'VARIANT_CORE_HASH_MISMATCH' });
@@ -233,7 +235,7 @@ router.post('/variants/:id/promote', async (req, res) => {
         coreBackupPath = path.join(backupsDir, `core-${ts}.yaml`);
         await fs.copyFile(corePath, coreBackupPath);
       } catch { /* 备份失败不阻塞（DB 翻转失败时无法回补文件，仅记告警） */ }
-      await writeTextPreservingEol(corePath, snapshot.raw);
+      await writeTextPreservingEol(corePath, snapshotRaw);
       if (typeof row.coreVersion === 'number') {
         writeCoreVersionToCoreFile(skillId, row.coreVersion);
       }

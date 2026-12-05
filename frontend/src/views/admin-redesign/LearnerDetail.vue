@@ -55,6 +55,26 @@
           {{ recomputing ? '重算中…' : '重算档案' }}
         </button>
       </template>
+      <!-- 账号事实行（2026-12-05 六页签去重）：原先概览右栏有一张 225px 的「账号信息」卡，
+           六项都是账号级静态属性——不随页签、不随路径范围变，页头才是它们的位置。
+           邮箱本来就已在 hero 的 sub 里出现过一次，卡里再列一遍是同一事实两处。
+           复制入口跟着搬：只给邮箱与用户 ID 两项，不逐行铺。 -->
+      <template #facts>
+        <div v-for="f in accountFields" :key="f.label" class="ld-hero-fact">
+          <dt>{{ f.label }}</dt>
+          <dd :title="f.title || undefined">
+            <span :class="{ 'ld-hero-fact__mono': f.label === '用户 ID' }">{{ f.value }}</span>
+            <button
+              v-if="f.copy"
+              type="button"
+              class="ld-copy"
+              :title="`复制${f.label}到剪贴板`"
+              :aria-label="`复制${f.label}`"
+              @click="copyAccountField(f.label, f.copy)"
+            >{{ copyBtnText(f.label) }}</button>
+          </dd>
+        </div>
+      </template>
     </MkDetailHero>
 
     <!-- 页级 statstrip 已撤（2026-10-11 用户走查「拿掉不要了」）：四格读数的实体都在归属页签
@@ -71,10 +91,12 @@
          读者既看不见还有别的路径、也切不过去（只有图谱一处自带路径轨）。本开关驱动
          「概念掌握 / 证据 / 当前进度 / 图谱 / 教学会话」；记忆与行为基线不随它走（见 title）。
 
-         不提供「全部路径」档：学习者模型快照**没有跨路径聚合口径**——不传 pathId 时后端自动回落到
-         「该学习者 status=active 且 updatedAt 最新的那条」（LearnerKnowledgeMemoryService.build 的
-         path 解析：`input.learningPathId ? findUnique : findFirst(active, updatedAt desc)`），是回落不是求和。
-         给一个做不出区别的档位等于假动作，故只做「选哪一条」。 -->
+         概览这类按单条路径读的页签不提供跨路径档：学习者模型快照**没有跨路径聚合口径**——不传 pathId 时
+         后端自动回落到「该学习者 status=active 且 updatedAt 最新的那条」
+         （LearnerKnowledgeMemoryService.build 的 path 解析：
+         `input.learningPathId ? findUnique : findFirst(active, updatedAt desc)`），是回落不是求和。
+         给一个做不出区别的档位等于假动作，故概览只做「选哪一条」。
+         证据 / 图谱 / 教学会话 / 记忆四页签的端点真接受 pathId=null，那一档叫「全部路径汇总」。 -->
     <div class="ld-tabbar">
       <MkSubTabs
         :tabs="tabs.map((t) => ({ key: t.id, label: t.label }))"
@@ -296,50 +318,49 @@
           </MkRowList>
         </section>
 
-        <!-- 最近目标对话（2026-10-19 用户拍板）：对象轴与「最近会话」并列。
-             原挂在「账号与许可」页的「最近活动」里，会话部分与左卡同源同对象、目标部分
-             又不跟页级路径作用域；账号页只留账户与许可后，目标对话迁到概览。 -->
-        <section class="mk-card">
+        <!-- 路径与目标事件（2026-11-30 左分右总；2026-12-05 合卡）：
+             原先「最近目标对话」与「路径与目标事件」是两张 91px / 366px 的卡，读的却是
+             同一段叙事——当前路径下产生过哪些目标对话、路径随后怎么变。合成一张卡：
+             上半段是目标对话（可点进只读座舱），下半段是路径/目标域事件时间线。
+             对象轴与时间轴仍在同一卡内分区，不混排（时间轴只收 isDomainEvidence 的事件，
+             目标对话本身不在其中，合并成一条流会丢 click 入口）。 -->
+        <section v-if="activityFeed.length || recentGoalRows.length || ldGoalLoading || ldGoalError" class="mk-card">
           <div class="mk-card__head">
-            <h3 class="mk-card__title">最近目标对话</h3>
+            <h3 class="mk-card__title">路径与目标事件</h3>
             <span class="mk-card__meta">
               <MkLoading v-if="ldGoalLoading" inline min text="加载中…" />
               <template v-else-if="ldGoalError">加载失败 <button type="button" class="mk-link" @click="retryLdGoals">重试</button></template>
-              <template v-else-if="recentGoalRows.length">{{ goalPreviewMeta }}</template>
+              <template v-else>最近 {{ activityFeed.length }} 条</template>
             </span>
           </div>
-          <!-- 2026-12-02：空态同「最近课堂」收敛为单行，不再卡头「最近 0 条」+ 正文双行重复 -->
-          <MkRowList
-            :empty="!recentGoalRows.length && !ldGoalLoading && !ldGoalError"
-            :empty-text="scopePathId ? '该路径下暂无目标对话' : '暂无目标对话'"
-          >
-            <MkRow
-              v-for="g in recentGoalRows"
-              :key="g.id"
-              clickable
-              :title="g.summary"
-              :sub="g.subText"
-              :time="g.createdAgo"
-              @click="openSessionCockpit(g.id)"
-            >
-              <template #lead>
-                <span class="mk-badge" :class="sessBadgeCls(g.status)">{{ statusText(g.status) || '—' }}</span>
-              </template>
-              <template #trail>
-                <span :title="g.createdAbs || undefined">{{ g.createdAgo }}</span>
-              </template>
-            </MkRow>
-          </MkRowList>
-        </section>
-
-        <!-- 路径与目标事件（2026-11-30 左分右总）：与「最近课堂」「最近目标对话」同属
-             当前选中路径的切片，收在左栏底部；不再和用户全局的账号信息混在右栏。 -->
-        <section v-if="activityFeed.length" class="mk-card">
-          <div class="mk-card__head">
-            <h3 class="mk-card__title">路径与目标事件</h3>
-            <span class="mk-card__meta">最近 {{ activityFeed.length }} 条</span>
+          <!-- 目标对话小节：只在本路径有目标对话时出现（无目标对话不占位、不写空态——
+               下半段的事件时间线已经说明这条路径的历史） -->
+          <div v-if="recentGoalRows.length" class="ld-goalsub">
+            <div class="ld-goalsub__head">
+              <span class="ld-goalsub__title">目标对话</span>
+              <span class="ld-goalsub__meta">{{ goalPreviewMeta }}</span>
+            </div>
+            <MkRowList :empty="false">
+              <MkRow
+                v-for="g in recentGoalRows"
+                :key="g.id"
+                clickable
+                :title="g.summary"
+                :sub="g.subText"
+                :time="g.createdAgo"
+                @click="openSessionCockpit(g.id)"
+              >
+                <template #lead>
+                  <span class="mk-badge" :class="sessBadgeCls(g.status)">{{ statusText(g.status) || '—' }}</span>
+                </template>
+                <template #trail>
+                  <span :title="g.createdAbs || undefined">{{ g.createdAgo }}</span>
+                </template>
+              </MkRow>
+            </MkRowList>
           </div>
-          <div class="ld-sessions">
+          <!-- 路径/目标域事件时间线 -->
+          <div v-if="activityFeed.length" class="ld-sessions">
             <component
               :is="s.clickable ? 'button' : 'div'"
               v-for="(s, i) in activityFeed"
@@ -361,6 +382,8 @@
               <span class="ld-session__time" :title="absTime(s.at)">{{ s.time }}</span>
             </component>
           </div>
+          <!-- 两个小节都空、也没有加载/失败：这一条路径确实没有任何目标与路径事件 -->
+          <p v-else-if="!recentGoalRows.length" class="ld-none">{{ '暂无目标与路径事件' }}</p>
         </section>
 
         <!-- 「学习者画像」kv 卡已撤（2026-10-11 走查）：邮箱与 hero 重复、层级/路径数/注册时间
@@ -371,14 +394,17 @@
         <!-- （原「7 天活跃趋势」卡已移除：trend7d 无任何数据来源，恒为 0 的假卡只会渲染
              「学习者产生会话后将自动生成」的误导空态；后端 profile-learner-models 无按日活跃接口） -->
 
-        <!-- 学习状态汇总（2026-11-30 左分右总）：右栏固定「用户全局区（总）」的顶部。
-             四读数跨路径汇总，不随页级路径范围切换；LSB 保留符号，不再画单方向进度条。 -->
+        <!-- 学习状态汇总（2026-11-30 左分右总；2026-12-05 证据页去重）：
+             四读数 + 四线趋势图在这里一次讲完。此前同一份 LSS/KTL/LF/LSB 在证据页底部的
+             「学习压力记录」又画了一遍（连区间切换和图例一起），概览右栏只有四个数字、
+             证据页底部却是一整张 260px 高的图——同一批读数两个家，且概览那栏下半截空着。
+             现在数据源与区间切换都归这里，证据页底部整组撤除。 -->
         <section v-if="dynamicState" class="mk-card">
           <div class="mk-card__head">
             <h3 class="mk-card__title">学习状态汇总</h3>
             <!-- 四码不在卡头复读：2×2 每格的标签各带码（LSS 学习压力…），卡头只说到来源与取样时刻 -->
             <span class="mk-card__meta" :title="latestLoadPoint
-              ? `全部路径汇总，四项读数取最新一条学习压力记录，与证据页曲线同源。\n虚拟档案页的读数取自单次会话，两处口径不同，数值本就不相等。`
+              ? `全部路径汇总，四项读数取最新一条学习压力记录，与下方曲线同源。\n虚拟档案页的读数取自单次会话，两处口径不同，数值本就不相等。`
               : loadCaliberTitle">
               {{ latestLoadPoint ? `全部路径汇总 · 截至 ${latestLoadPoint.date}` : loadCaliberNote.label }}
             </span>
@@ -407,31 +433,45 @@
           </div>
         </section>
 
+        <!-- 四线趋势（2026-12-05 从证据页底部迁入）：同一批 LSS/KTL/LF/LSB 的时间序列。
+             单独成卡而不是塞进「学习状态汇总」——四格读数来自快照（dynamicState），
+             曲线来自 learning_metrics 日记录（evidence 接口 loadCurve），两者是不同数据源：
+             快照缺失但日记录有时，曲线仍该画出来（旧证据页的卡就没有 dynamicState 前置）。
+             区间切换只有图需要，跟着这张卡走。
+             不再排「当前读数行」——上方四格就是当前值（同 latestLoadPoint × toDisplayHundred
+             口径），图上再列一遍四个数等于同屏写两次。 -->
+        <section class="mk-card ld-lsm__trend">
+          <div class="mk-card__head">
+            <h3 class="mk-card__title">学习压力趋势</h3>
+            <!-- 区间切换是控件，不跟数据有无走：全空态下也要能点（原证据页的卡就是这样），
+                 数据落在别的窗口时两张卡才能切回来。 -->
+            <div class="mk-seg">
+              <button type="button" class="mk-seg__item" :class="{ 'mk-seg__item--active': loadRange === 7 }" @click="loadRange = 7">近 7 天</button>
+              <button type="button" class="mk-seg__item" :class="{ 'mk-seg__item--active': loadRange === 42 }" @click="loadRange = 42">42 天</button>
+              <button type="button" class="mk-seg__item" :class="{ 'mk-seg__item--active': loadRange === 90 }" @click="loadRange = 90">90 天</button>
+            </div>
+            <span v-if="hasLoad && loadDisplayDay" class="ld-load__chip" :class="`ld-load__chip${loadZoneChip.cls}`" :title="loadZoneChip.title">
+              {{ loadZoneChip.text }}
+            </span>
+          </div>
+          <div v-if="hasLoad" class="ld-lsm__trend-body">
+            <MkChart :option="loadChartOption" height="200px" />
+            <div class="ld-load__zones">
+              <span><i class="ld-load__dot is-lss"></i>{{ LOAD_ZONE_LSS }}</span>
+              <span><i class="ld-load__dot is-ktl"></i>{{ LOAD_ZONE_KTL }}</span>
+              <span><i class="ld-load__dot is-lf"></i>{{ LOAD_ZONE_LF }}</span>
+              <span :title="LOAD_ZONE_LSB_TITLE"><i class="ld-load__dot is-lsb"></i>{{ LOAD_ZONE_LSB }}</span>
+            </div>
+          </div>
+          <!-- 无日记录时卡仍在（原证据页那张卡也这样）：整块不渲染会让概览右栏
+               在零课量账号下少一块，读者分不清「没有数据」还是「页面坏了」。 -->
+          <p v-else class="ld-none">{{ '暂无压力记录' }}</p>
+        </section>
+
         <!-- 2026-11-09 页签裁并：原「账号与许可」页签（UserAccountPane）的账户基础字段并入概览右栏，
              复用共享 .mk-facts 六格 kv；原「建议行动」卡与「画像」页签的建议内容重复，已移除。 -->
-        <section class="mk-card">
-          <div class="mk-card__head">
-            <h3 class="mk-card__title">账号信息</h3>
-          </div>
-          <dl class="mk-facts ld-account">
-            <div v-for="f in accountFields" :key="f.label">
-              <span>{{ f.label }}</span>
-              <strong :class="{ 'ld-account__mono': f.label === '用户 ID' }" :title="f.title || undefined">
-                <span class="ld-account__val">{{ f.value }}</span>
-                <!-- 2026-11-11 第二轮：只给身份两项（邮箱 / 用户 ID）一枚复制入口，
-                     不给六格每行都加按钮。clipboard.ts 兼容局域网明文 HTTP。 -->
-                <button
-                  v-if="f.copy"
-                  type="button"
-                  class="ld-copy"
-                  :title="`复制${f.label}到剪贴板`"
-                  :aria-label="`复制${f.label}`"
-                  @click="copyAccountField(f.label, f.copy)"
-                >{{ copyBtnText(f.label) }}</button>
-              </strong>
-            </div>
-          </dl>
-        </section>
+        <!-- 账号信息卡已撤（2026-12-05 六页签去重）：六项账号级静态属性收进页头
+             hero 的事实行（见上方 #facts 槽），概览右栏不再为「这个账号是谁」单开一张卡。 -->
 
         <!-- 「关联实体」卡已撤（2026-10-11 用户走查）：两个入口分别是本页「账号与许可」「证据」
              页签的跳转——同一实体的自有页签不该以"关联记录"形态复读页签栏 -->
@@ -482,7 +522,7 @@
             </div>
           </div>
         </section>
-        <section v-if="behaviorRows.length || historyRows.length || derivedRows.length" class="mk-card">
+        <section v-if="behaviorRows.length || historyRows.length || derivedRows.length" class="mk-card ld-pf-behavior">
           <div class="mk-card__head">
             <h3 class="mk-card__title">行为基线与派生洞察</h3>
             <span v-if="anyPrior(behaviorRows, historyRows)" class="mk-card__meta" :title="PRIOR_FIELD_TITLE">{{ PRIOR_LEGEND }}</span>
@@ -530,23 +570,40 @@
           <div class="mk-card__head">
             <h3 class="mk-card__title">课程控制</h3>
             <span v-if="anyPrior(curriculumRows)" class="mk-card__meta" :title="PRIOR_FIELD_TITLE">{{ PRIOR_LEGEND }}</span>
+            <!-- 8 项来自同一份快照推导：后缀挂一次在卡头，不再每行重复「规则推导」 -->
+            <span v-if="dynamicRows.length" class="mk-card__meta" :title="metricsObserved ? DERIVED_FIELD_TITLE : PRIOR_FIELD_TITLE">
+              {{ metricsObserved ? DERIVED_FIELD_LABEL : '初始默认值' }}
+            </span>
           </div>
           <div class="ld-pf-sub">
             <div v-if="curriculumRows.length || liveControlRows.length">
-              <h4 class="ld-pf-sub__h">课程控制</h4>
+              <!-- 子组标题原与卡题同名（「课程控制」套「课程控制」），删掉让第一组直接起表 -->
               <div class="ld-kv">
                 <div v-for="kv in curriculumRows" :key="kv.label" class="ld-kv__row">
                   <span>{{ kv.label }}</span>
                   <!-- 2026-11-09 走查：原来每一格后面缀一枚「初始默认值」胶囊，实测同屏 11 枚，
                      把真正要看的数值淹掉。改为「默认值用灰字」+ 卡头一句说明（见各卡 mk-card__meta），
-                     一格一个字都不多写。 -->
-                  <strong :class="{ 'ld-kv__val--prior': kv.prior }" :title="kv.hint || (kv.prior ? PRIOR_FIELD_TITLE : undefined)">{{ kv.value }}<em v-if="kv.derived" class="ld-kv__derived" :title="DERIVED_FIELD_TITLE">{{ DERIVED_FIELD_LABEL }}</em></strong>
+                     一格一个字都不多写。行内「规则推导」后缀同理——卡头已经挂了一枚。 -->
+                  <strong :class="{ 'ld-kv__val--prior': kv.prior }" :title="kv.hint || (kv.prior ? PRIOR_FIELD_TITLE : undefined)">{{ kv.value }}</strong>
                 </div>
                 <!-- 当前生效调控（2026-11-23 控制面投影）：原先是三列栅格里的第四张孤卡；
                      2026-11-29 并入「课程控制」同一组，卡高不再参差，也不再多出一张只有三行的卡。 -->
                 <div v-for="kv in liveControlRows" :key="`live-${kv.label}`" class="ld-kv__row">
                   <span>{{ kv.label }}</span>
                   <strong :title="kv.hint">{{ kv.value }}</strong>
+                </div>
+              </div>
+            </div>
+            <!-- 调控参数与节奏建议（2026-12-05 六页签去重）：原在证据页底部「趋势与建议」卡，
+                 与本卡是同一份快照推导出的同一批调控参数——画像写「推进策略 / 节奏模式」，
+                 证据页底又写「近期趋势 / 建议节奏 / 提示时机」，两处同屏不同组。
+                 合并到本卡右列：左列是课程侧控制，右列是节奏与建议。 -->
+            <div v-if="dynamicRows.length">
+              <h4 class="ld-pf-sub__h">节奏与建议</h4>
+              <div class="ld-kv">
+                <div v-for="kv in dynamicRows" :key="kv.label" class="ld-kv__row">
+                  <span>{{ kv.label }}</span>
+                  <strong :class="{ 'ld-kv__val--prior': kv.prior }" :title="kv.hint || (kv.prior ? PRIOR_FIELD_TITLE : undefined)">{{ kv.value }}</strong>
                 </div>
               </div>
             </div>
@@ -565,7 +622,21 @@
           <div class="ld-insights ld-insights--cols">
             <div v-for="g in narrativeFlowSections" :key="g.key" class="ld-insights__sec">
               <h4 v-if="g.label" class="ld-insights__h">{{ g.label }}</h4>
-              <p v-for="(t, i) in g.items" :key="i">{{ t }}</p>
+              <!-- 历史主题是课堂标题的清单（实测 8 条、单条 15–25 字），原先顿号连排成
+                   一段 177 字的文本墙，条目边界读不出来。改成逐条列：
+                   前 3 条常显，其余折进「展开」——需要逐条核对时再展开，不占半屏。 -->
+              <template v-if="NARRATIVE_LIST_SECTIONS.has(g.label)">
+                <ol class="ld-insights__list">
+                  <li v-for="(t, i) in g.items.slice(0, NARRATIVE_LIST_PREVIEW)" :key="i">{{ t }}</li>
+                </ol>
+                <details v-if="g.items.length > NARRATIVE_LIST_PREVIEW" class="ld-insights__more">
+                  <summary>展开其余 {{ g.items.length - NARRATIVE_LIST_PREVIEW }} 条</summary>
+                  <ol class="ld-insights__list">
+                    <li v-for="(t, i) in g.items.slice(NARRATIVE_LIST_PREVIEW)" :key="`m${i}`">{{ t }}</li>
+                  </ol>
+                </details>
+              </template>
+              <p v-for="(t, i) in (NARRATIVE_LIST_SECTIONS.has(g.label) ? [] : g.items)" :key="`p${i}`">{{ t }}</p>
             </div>
           </div>
         </section>
@@ -1003,86 +1074,10 @@
         </section>
       </div>
 
-      <!-- 全路径汇总（2026-12-01 证据页总/分边界）：学习压力与趋势建议都是学习者级、
-           不随右上角路径范围切换。原先夹在概念信号与时间线之间，切路径时整块纹丝不动，
-           读成「怎么没刷新」；移到证据页最底部独立分组，并在每张卡挂浅灰角标。 -->
-      <section class="ld-global-group">
-        <div class="ld-global-group__head">
-          <h3 class="ld-global-group__title">全路径汇总</h3>
-          <span class="ld-global-group__note">不随路径范围切换 · 学习者级读数</span>
-        </div>
-        <div class="ld-global-grid">
-          <!-- 学习压力记录曲线：LSS/KTL/LF/LSB 真实指标历史（learning_metrics），与指标卡同源 -->
-          <section class="mk-card ld-load">
-            <div class="mk-card__head">
-              <div class="ld-load__headmain">
-                <h3 class="mk-card__title">学习压力记录</h3>
-                <span class="ld-scope-tag">全路径汇总</span>
-                <!-- 来源标从读数格移到卡头（2026-11-29）：原先是 4 列栅格里的第 1 格，
-                     把 LSS/KTL/LF 挤到后 3 格、LSB 单独折到第二行，读起来像五项错排。
-                     它本就不是读数，跟标题同排只负责说明这一排数字的来源。 -->
-                <span
-                  class="mk-card__meta"
-                  :title="latestLoadPoint
-                    ? '四项读数取最新一条学习压力记录，与下方曲线同源；没有日记录时才回退到当前快照'
-                    : loadCaliberTitle"
-                >{{ latestLoadPoint ? `截至 ${latestLoadPoint.date}` : loadCaliberNote.label }}</span>
-              </div>
-              <div class="ld-load__controls">
-                <div class="mk-seg">
-                  <button type="button" class="mk-seg__item" :class="{ 'mk-seg__item--active': loadRange === 7 }" @click="loadRange = 7">近 7 天</button>
-                  <button type="button" class="mk-seg__item" :class="{ 'mk-seg__item--active': loadRange === 42 }" @click="loadRange = 42">42 天</button>
-                  <button type="button" class="mk-seg__item" :class="{ 'mk-seg__item--active': loadRange === 90 }" @click="loadRange = 90">90 天</button>
-                </div>
-              </div>
-            </div>
-            <!-- 当前读数行：本行是当前快照，下方曲线是日记录；两者各自留一位小数。 -->
-            <div v-if="metricCards.some((m) => m.value !== '—')" class="ld-load__hits">
-              <div v-for="m in metricCards" :key="m.label" class="ld-load__hit" :title="m.title">
-                <!-- 2026-12-03：读数统一墨色，只看左侧与折线同色的圆点对应；
-                     四个数全刷成绿会让人以为四条线都是绿线。 -->
-                <span><i class="ld-load__dot" :class="m.dot"></i>{{ m.label }}</span>
-                <strong>{{ m.value }}</strong>
-              </div>
-            </div>
-            <div v-if="hasLoad" class="ld-load__body">
-              <div class="ld-load__legend">
-                <span v-if="loadDisplayDay" class="ld-load__chip" :class="`ld-load__chip${loadZoneChip.cls}`" :title="loadZoneChip.title">
-                  {{ loadZoneChip.text }}
-                </span>
-              </div>
-              <MkChart :option="loadChartOption" height="260px" />
-              <div class="ld-load__zones">
-                <span><i class="ld-load__dot is-lss"></i>{{ LOAD_ZONE_LSS }}</span>
-                <span><i class="ld-load__dot is-ktl"></i>{{ LOAD_ZONE_KTL }}</span>
-                <span><i class="ld-load__dot is-lf"></i>{{ LOAD_ZONE_LF }}</span>
-                <span :title="LOAD_ZONE_LSB_TITLE"><i class="ld-load__dot is-lsb"></i>{{ LOAD_ZONE_LSB }}</span>
-              </div>
-            </div>
-            <div v-else class="ld-none">
-              {{ '暂无压力记录' }}
-            </div>
-          </section>
-
-          <section v-if="dynamicState" class="mk-card">
-            <div class="mk-card__head">
-              <h3 class="mk-card__title">趋势与建议</h3>
-              <span class="ld-scope-tag">全路径汇总</span>
-              <!-- 8 行都来自同一份快照推导：后缀挂一次在卡头，不再每行重复「规则推导」。 -->
-              <span class="mk-card__meta" :title="metricsObserved ? DERIVED_FIELD_TITLE : PRIOR_FIELD_TITLE">
-                {{ metricsObserved ? DERIVED_FIELD_LABEL : '初始默认值' }}
-              </span>
-            </div>
-            <!-- 2026-12-01：8 项单列竖排右侧大半空白，改 4 行 × 2 组键值对。 -->
-            <div class="ld-kv ld-kv--grid2">
-              <div v-for="kv in dynamicRows" :key="kv.label" class="ld-kv__row">
-                <span>{{ kv.label }}</span>
-                <strong :class="{ 'ld-kv__val--prior': kv.prior }" :title="kv.hint || (kv.prior ? PRIOR_FIELD_TITLE : undefined)">{{ kv.value }}</strong>
-              </div>
-            </div>
-          </section>
-        </div>
-      </section>
+      <!-- 全路径汇总已撤（2026-12-05 六页签去重）：
+           学习压力四读数 + 四线趋势图 → 概览右栏「学习状态汇总」（同一份读数的唯一位）；
+           趋势与建议 8 项 → 画像「课程控制」卡（同为调控参数，此前画像写一份、这里又写一份）。
+           证据页从此只讲当前路径切片的证据，不再在页底挂一整组学习者级卡片。 -->
     </div>
 
     <!-- ============ 知识图谱：概念图画布（节点=概念，边=前置/属于）
@@ -1093,7 +1088,7 @@
           <h3 class="mk-card__title">知识图谱</h3>
           <span v-if="graphMeta" class="mk-card__meta" :title="graphCountTitle">
             <template v-if="graphMeta.truncated">{{ GRAPH_TRUNCATED_NOTE }} {{ graphMeta.totalConcepts }} 个 · </template>
-            {{ scopeNote.label }} · {{ graphEnteredCount }} 个已进入教学<template v-if="graphOnlyCount"> · 其中 {{ graphOnlyCount }} 个未进入教学</template>
+            {{ scopeNote.label }} · {{ graphEnteredCount }} 个已进入教学<template v-if="graphOnlyCount"> · 另 {{ graphOnlyCount }} 个未进入教学</template>
           </span>
         </div>
         <MkGraphExplorer
@@ -1165,7 +1160,7 @@
                    既读不出可筛性、也让副行变成两件事的拼盘）：会话身份=主题+路径，阶段单列。
                    列序按「读一条会话的叙事」重排（2026-10-11）：身份 → 课程位置（阶段→进度，
                    两级位置相邻）→ 结果状态 → 过程量（互动）→ 产出（课后总结）→ 元信息（时间/ID） -->
-              <tr><th scope="col">课堂</th><th scope="col">阶段</th><th scope="col">进度</th><th scope="col">状态</th><th scope="col">课堂类型</th><th scope="col">互动</th><th scope="col">课后总结</th><th scope="col">时间</th><th scope="col" class="ld-col-id">课堂 ID</th></tr>
+              <tr><th scope="col">课堂</th><th scope="col">阶段</th><th scope="col">进度</th><th scope="col">状态</th><th scope="col">课堂类型</th><th scope="col">互动</th><th scope="col">课后总结</th><th scope="col">时间</th></tr>
             </thead>
             <tbody>
               <tr v-for="s in ldSessionRowsFiltered" :key="s.id" class="ld-pane-row" @click="openSessionPreview(s.id)">
@@ -1180,7 +1175,10 @@
                   </div>
                 </td>
                 <td>
-                  <span v-if="s.stage !== '—'" class="mk-badge mk-badge--info" :title="`按里程碑归属：${s.stage}`">{{ s.stage }}</span>
+                  <!-- 阶段列降噪（2026-12-05 教学会话走查）：这一列的值域只有「里程碑 N/总数」，
+                       同一档位的课连着排十几行同色蓝标，色块本身不携带任何区分信息，
+                       只把整张表推成彩色。改成与时间列同档的次级文字，值照旧可读。 -->
+                  <span v-if="s.stage !== '—'" class="ld-sub" :title="`按里程碑归属：${s.stage}`">{{ s.stage }}</span>
                   <span v-else class="ld-sub">—</span>
                 </td>
                 <td>
@@ -1214,15 +1212,19 @@
                   </div>
                 </td>
                 <td>
-                  <span class="mk-badge" :class="ldWrapupBadgeCls(s)" :title="ldWrapupTitle(s)">{{ ldWrapupText(s) }}</span>
+                  <!-- 完整总结退成纯文本、异常档才挂徽章（2026-12-05 降噪，理由见 ldWrapupDone） -->
+                  <span v-if="ldWrapupDone(s)" class="ld-sess-out__ok" :title="ldWrapupTitle(s)">{{ ldWrapupText(s) }}</span>
+                  <span v-else class="mk-badge" :class="ldWrapupBadgeCls(s)" :title="ldWrapupTitle(s)">{{ ldWrapupText(s) }}</span>
                   <span
                     v-if="s.advisory" class="mk-badge ld-adv" :class="advisoryOpsBadgeCls(s.advisory)"
                     :title="advisoryOpsTitle(s.advisory)"
                   ><span class="ld-adv__txt">{{ advisoryOpsText(s.advisory) }}</span></span>
                 </td>
-                <!-- 开始时间是相对人话（「3 天前」）→ 无衬线；下一列短 ID 才是等宽 -->
+                <!-- 开始时间是相对人话（「3 天前」）→ 无衬线。
+                     课堂 ID 不再单独占列（2026-12-05 走查 P0）：142px 的等宽短 ID 把一个
+                     纯排查用的机器串摆成第 9 列，把「课堂」主列压到 257px、任务标题
+                     整列 `…` 截断。ID 移进抽屉副标题（可复制），表里只留人读的内容。 -->
                 <td class="ld-sub" :title="s.startAbs || undefined">{{ s.startAgo }}</td>
-                <td class="ld-mono ld-sub ld-col-id" :title="s.id">{{ sessionShortId(s.id) }}</td>
               </tr>
             </tbody>
           </table>
@@ -1708,9 +1710,12 @@ async function loadPathOptions(userId: string) {
 const SCOPE_ALL_TABS: LdTab[] = ['evidence', 'graph', 'sessions', 'memory']
 const scopeAllApplies = computed(() => SCOPE_ALL_TABS.includes(tab.value))
 /** 作用域下拉的选项：全部路径 + 路径标题/状态；「当前」改叫「最近活跃」，
- *  与路径卡的浅灰标签同词，避免和页级「正在查看」抢语义。 */
+ *  与路径卡的浅灰标签同词，避免和页级「正在查看」抢语义。
+ *  2026-12-05 六页签去重：这一档改称「全部路径汇总」——证据页底部原先那组带
+ *  「全路径汇总」角标的卡撤了，跨路径口径现在只剩这一个入口，措辞要能承担同一语义
+ *  （不再只是个空泛的「全部路径」）。 */
 const scopeSelectOptions = computed(() => [
-  ...(scopeAllApplies.value ? [{ value: ALL_PATHS_SCOPE, label: '全部路径' }] : []),
+  ...(scopeAllApplies.value ? [{ value: ALL_PATHS_SCOPE, label: '全部路径汇总' }] : []),
   ...pathOptions.value.map((p) => ({
     value: p.id,
     label: `${p.title}（${pathStatusText(p.status)}）${p.id === learnerCurrentPathId.value ? ' · 最近活跃' : ''}`
@@ -2132,8 +2137,15 @@ function ldWrapupText(r: LdSessionRow): string {
   if (r.wrapupTier === 'missing') return r.wrapupDegraded ? '降级总结' : '缺总结'
   return '未生成'
 }
+/* 课后总结列降噪（2026-12-05 教学会话走查）：完整总结不再挂绿标。
+   一屏 15 行里 12 行都是「有总结」，连排绿块把「总结正常存在」画成了成就，
+   真正要人看的「缺总结 / 降级总结」反倒埋进同一片饱和色。改法与平台「教学会话」页
+   同一分级：完整档退成纯文本，只有异常档保留徽章。 */
+function ldWrapupDone(r: LdSessionRow): boolean {
+  return r.wrapupTier === 'complete'
+}
 function ldWrapupBadgeCls(r: LdSessionRow): string {
-  return r.wrapupTier === 'complete' ? 'mk-badge--ok' : r.wrapupTier === 'missing' ? 'mk-badge--warn' : 'mk-badge--muted'
+  return r.wrapupTier === 'missing' ? 'mk-badge--warn' : 'mk-badge--muted'
 }
 function ldWrapupTitle(r: LdSessionRow): string {
   if (r.wrapupTier === 'complete') return '收尾总结完整生成'
@@ -2989,12 +3001,8 @@ function shortId(id?: string): string {
   return s.length <= 18 ? s : `${s.slice(0, 12)}…${s.slice(-6)}`
 }
 
-/** 课堂 ID 列专用短 ID（2026-11-11 走查 P1）：原 shortId 前 12 + 后 6 在 1280 宽仍会被
-    「teaching_use…3d55be」折成两行。列内再收一档：前 8 + 后 6，配合 nowrap/固定列宽。 */
-function sessionShortId(id?: string): string {
-  const s = String(id || '')
-  return s.length <= 18 ? s : `${s.slice(0, 8)}…${s.slice(-6)}`
-}
+/* 课堂 ID 已从列表撤出（2026-12-05 走查 P0）：142px 的等宽机器串把「课堂」主列压到
+   257px、任务标题整列 `…`。完整 ID 现在在抽屉副标题里（可复制），列表只留人读字段。 */
 
 /** 全站绝对时间口径：YYYY-MM-DD HH:mm（不再用 toLocaleString——它会输出 2026/11/11）。 */
 function absTime(value?: string | number | null): string {
@@ -3209,19 +3217,21 @@ const historyRows = computed(() => {
 })
 
 /** 叙述洞察追加段：互动历史里的两个长列表（探索主题 / 挣扎过概念）。
-    通栏卡两栏文本流承载长列表，窄列 KV 不再被撑爆；列表顿号连排成一段，
-    与叙述文案同构（条目级 `<p>` 会把 8 个主题排成 8 段）。
+    通栏卡两栏文本流承载长列表，窄列 KV 不再被撑爆。
     2026-11-11：来源改为**当前路径**的 history（后端 pathContext.history），
-    不再把两条互不相干路径的课堂主题/误解并进同一张卡。 */
+    不再把两条互不相干路径的课堂主题/误解并进同一张卡。
+    2026-12-05 历史主题折叠：原先 `topics.join('、')` 把 8 条课堂主题连成一段 177 字的
+    文本墙（「阎云翔说…、『先问清了对象是谁』…、那块石头丢下去之后…」），在通栏卡里
+    占掉三四行却读不出条目边界。改成一条一项，模板里默认只展开前 3 条、其余折起。 */
 const historyNarrativeSections = computed<{ label: string; items: string[] }[]>(() => {
   const h = scopedHistory.value
   if (!h) return []
   const arr = (v: unknown) => (Array.isArray(v) ? v.map(String).filter((s) => s.trim()).slice(0, 8) : [])
   const sections: { label: string; items: string[] }[] = []
   const topics = arr(h.topicsExplored)
-  if (topics.length) sections.push({ label: '探索主题', items: [topics.join('、')] })
+  if (topics.length) sections.push({ label: '探索主题', items: topics })
   const struggled = arr(h.conceptsStruggled)
-  if (struggled.length) sections.push({ label: '挣扎过概念', items: [struggled.join('、')] })
+  if (struggled.length) sections.push({ label: '挣扎过概念', items: struggled })
   return sections
 })
 
@@ -3348,6 +3358,10 @@ const narrativeSections = computed<{ label: string; items: string[] }[]>(() => {
  *  「探索主题 / 挣扎过概念」原来整段接在末尾，于是右栏叠两段、中栏「背景与现状」下方留白；
  *  拆开插到中间两段之后后，CSS 多栏按高度均衡分栏时三栏高度接近。
  *  数组形态的旧快照没有语义分组，整段作为一格放在最前，不参与重排。 */
+/** 逐条列的分区（课堂主题 / 挣扎概念清单）与前 3 条常显阈值（2026-12-05 折叠历史主题）：
+ *  这两组是「清单」不是「叙述」，逐条渲染后条目边界才读得出来；其余分区仍是段落文案。 */
+const NARRATIVE_LIST_SECTIONS = new Set(['探索主题', '挣扎过概念'])
+const NARRATIVE_LIST_PREVIEW = 3
 const narrativeFlowSections = computed<Array<{ key: string; label: string; items: string[] }>>(() => {
   const out: Array<{ key: string; label: string; items: string[] }> = []
   const topics = historyNarrativeSections.value.find((g) => g.label === '探索主题')
@@ -3445,40 +3459,10 @@ const cognitiveMetaTitle = computed(() => {
   return parts.join('\n')
 })
 
-const metricCards = computed(() => {
-  const m = (dynamicState.value?.metrics || {}) as Record<string, number>
-  const fmt = (v?: number | null) => (v == null ? '—' : v.toFixed(1))
-  /* 2026-11-01 外部评审 P0 修复：本页统一到 0–100 展示刻度。
-     快照 `dynamicState.metrics` 是内部 0–10（learnerMetrics.ts 的阈值即为 0–10 口径），
-     而本卡下方「学习压力记录」曲线读 learning_metrics（0–100，警戒线 60、图例也写 0–100）——
-     此前两处各自直接上屏：同屏两个读数差 10 倍、判色相反（实测卡 1.1 / 曲线 10.8，
-     LF 卡上判绿、曲线上判红）。换算与 0–100 判色单点在 utils/learnerMetrics.ts，本页只调不改口径。
-     2026-11-29：有日记录时直接取 latestLoadPoint（与曲线同源），不再用快照另算一遍——
-     2.255 × 10 与 22.55 各自 toFixed(1) 会在四舍五入边界上给出 22.5 / 22.6 两个数。 */
-  const currentHundred = (key: LearnerMetricKey): number | null => {
-    const latest = latestLoadPoint.value
-    if (latest && latest[key] != null) return Number(latest[key])
-    return key === 'lsb' ? toDisplayHundredSigned(m[key]) : toDisplayHundred(m[key])
-  }
-  const card = (key: LearnerMetricKey) => {
-    const def = learnerMetric(key)
-    const hundred = currentHundred(key)
-    /* 2026-11-09 画像链路核查：原先用 `hundred === 0` 判「暂无数据」，但 0 是合法读数
-       （LSB=0 就是 ktl==lf；新账号四读数全 0 是「没有 metrics 行」）。两种 0 只能靠来源区分：
-       sources.learning 为空且日记录全 0 → 没观测过 → 显示 —；有观测 → 0.0 是真实读数。 */
-    const missing = !metricsScored.value || hundred == null
-    const bandText = LEARNER_METRIC_BAND_HUNDRED[key]
-    return {
-      label: def.label,
-      dot: key === 'lss' ? 'is-lss' : key === 'ktl' ? 'is-ktl' : key === 'lf' ? 'is-lf' : 'is-lsb',
-      value: missing ? '—' : key === 'lsb' ? `${hundred! > 0 ? '+' : ''}${fmt(hundred)}` : fmt(hundred),
-      band: bandText.band,
-      title: missing ? '暂无数据' : `${bandText.band}\n${bandText.bandTitle}`,
-      tone: toneOfHundred(key, missing ? null : hundred)
-    }
-  }
-  return [card('lss'), card('ktl'), card('lf'), card('lsb')]
-})
+/* metricCards 已退役（2026-12-05 六页签去重）：它唯一的消费者是证据页底部
+   「学习压力记录」卡里的读数行，那张卡已并入概览右栏「学习状态汇总」。
+   那张卡上方 2×2 四格读的就是同一份 latestLoadPoint（同 toDisplayHundred 口径），
+   图例也逐条带 0–100 区间说明，再排一行读数属于同一屏写两次。 */
 
 const dynamicRows = computed(() => {
   /* recommendedInteraction 是 {hintTiming, encouragement, challenge} 对象，拆三项展示 */
@@ -3915,29 +3899,67 @@ const ledgerMasteryByLabel = computed(() => {
   }
   return map
 })
+/** 台账行 → 图节点的掌握字段（图谱接口自带的读数一律不用，以台账为准）。
+ *  台账 score=0 是「无有效信号」哨兵（ledgerBandOf 也按 unknown 处理）：这种行即便
+ *  familiarity 写了 fragile 也不能透出 stability——图谱图例按 stability 判档，会把它
+ *  从「待学习」挪到「记忆偏弱」。conceptBandOf 还把 extractionCount>0 视为「0 分也是
+ *  真测过」，同一行必须一并归零。 */
+function ledgerMasteryFields(
+  item: ConceptLedgerItem,
+  /** 名义上的提取次数：画布节点取图谱接口给的，补出来的节点用台账证据条数兜底 */
+  extractionCount = Number(item.evidenceCount || 0)
+): Pick<MkGraphNode, 'masteryScore' | 'stability' | 'extractionCount'> {
+  const score = Number(item.masteryScore)
+  const familiarity = String(item.familiarity || '').toLowerCase()
+  const measured = Number.isFinite(score) && score > 0
+  return {
+    masteryScore: measured ? score : null,
+    stability: measured && (familiarity === 'stable' || familiarity === 'fragile') ? familiarity : null,
+    extractionCount: measured ? extractionCount : 0
+  }
+}
+
+/** 图谱接口没画、但台账里已经进入教学的概念（2026-12-05 跨 Tab 口径 P0）。
+ *
+ *  根因：后端 `buildGraphView` 按当前路径**有效边的端点**收敛节点。路径重跑时
+ *  `clearPathEdges` 清掉 path 级边，只留下 `pathId=null` 的跨路径投影边，这些概念就
+ *  从图里消失了——但它们明明还在概念台账里上课、有掌握度。实测学习者 123 的
+ *  「乡土社会结构」路径：台账 16 条，画布只画了 13 条，缺的 3 条（以结构视角解释现象 /
+ *  还原土气的谋生根据 / 按原文核验概念）在 `concept_edges` 里只剩用户级边。
+ *  前端按台账补齐成无边节点：概览说「16 个已进入教学」，图谱也必须能数到同一批 16 个。
+ *  顺序沿用台账顺序（掌握度高的在前），补齐节点排在画布节点之后，不打断原有拓扑。 */
+const graphLedgerOnlyNodes = computed<MkGraphNode[]>(() => {
+  const ledger = conceptLedgerScoped.value
+  if (!ledger.length) return []
+  const drawn = new Set(graphNodes.value.map((n) => graphLabelKey(n.label)))
+  const out: MkGraphNode[] = []
+  for (const item of ledger) {
+    const label = graphLabelKey(item.label || item.conceptKey)
+    if (!label || drawn.has(label)) continue
+    out.push({
+      id: `ledger:${graphLabelKey(item.conceptKey) || label}`,
+      label,
+      level: 'kc',
+      taxonomy: null,
+      lastSeenAt: null,
+      practice: null,
+      ...ledgerMasteryFields(item)
+    })
+  }
+  return out
+})
+
 const graphViewNodes = computed<MkGraphNode[]>(() => {
   const map = ledgerByLabel.value
-  return graphNodes.value.map((node) => {
+  const drawn = graphNodes.value.map((node) => {
     const item = map.get(graphLabelKey(node.label))
     /* 2026-11-30：台账没有这个节点，它就是「还没进入教学」——不能再把图谱接口
        自带的 masteryScore/stability 原样透出，否则图例会把 20 节点报成「已掌握 15」，
        与台账的 13 个打架。未进入教学 = 未测量，两个字段一律 null。 */
     if (!item) return { ...node, masteryScore: null, stability: null, extractionCount: 0 }
-    const score = Number(item.masteryScore)
-    const familiarity = String(item.familiarity || '').toLowerCase()
-    /* 台账 score=0 是「无有效信号」哨兵（ledgerBandOf 也按 unknown 处理）。
-       这种行即便 familiarity 写了 fragile 也不能透出 stability——图谱图例按 stability
-       判档，会把它从「待学习」挪到「记忆偏弱」，与概念卡的 13/4 再次对不上。 */
-    const measured = Number.isFinite(score) && score > 0
-    return {
-      ...node,
-      masteryScore: measured ? score : null,
-      stability: measured && (familiarity === 'stable' || familiarity === 'fragile') ? familiarity : null,
-      /* conceptBandOf 把 extractionCount>0 视为「0 分也是真测过」；台账 score=0 明明判待学习，
-         这里必须一并归零，否则图例会多出「记忆偏弱」。 */
-      extractionCount: measured ? (node.extractionCount ?? 0) : 0
-    }
+    return { ...node, ...ledgerMasteryFields(item, node.extractionCount ?? 0) }
   })
+  return [...drawn, ...graphLedgerOnlyNodes.value]
 })
 /** 图谱里尚未进入教学台账的概念数（通常是路径的知识组件）；卡头用它解释图谱与概览的计数差 */
 const graphOnlyCount = computed(() => {
@@ -3950,11 +3972,17 @@ const graphOnlyCount = computed(() => {
  *  此前这里用「图谱节点 − 台账缺失」反算，图谱多挂载的未开讲节点（图谱接口自带、
  *  但台账还没有的概念）被算成已进入，同一路径在概览/证据报 3、图谱报 4。 */
 const graphEnteredCount = computed(() => conceptBars.value.length)
-const graphCountTitle = computed(() =>
-  graphOnlyCount.value
-    ? `「已进入教学」与概览、证据同源，只统计概念台账里的概念。图谱另含 ${graphOnlyCount.value} 个尚未进入教学的组成部分，不计入掌握档位。`
-    : '「已进入教学」与概览、证据同源，只统计概念台账里的概念。当前图谱概念均已进入教学。'
-)
+/** 卡头要披露的缺口：台账里已进入教学、图谱接口却没画出、由前端补成无边节点的数量。
+ *  有值时说明后端图数据缺边（见 graphLedgerOnlyNodes），运维该重物化这条路径。 */
+const graphBackfilledCount = computed(() => graphLedgerOnlyNodes.value.length)
+const graphCountTitle = computed(() => {
+  const parts = ['「已进入教学」与概览、证据同源，只统计已进入教学的清单里的概念。']
+  if (graphOnlyCount.value) parts.push(`图谱另含 ${graphOnlyCount.value} 个尚未进入教学的组成部分，不计入掌握档位。`)
+  if (graphBackfilledCount.value) {
+    parts.push(`其中 ${graphBackfilledCount.value} 个概念图谱接口没有返回连线，已按教学清单补成无关联节点，掌握度仍按清单读数显示。`)
+  }
+  return parts.join('')
+})
 
 /** 台账数值掌握度 → 百分数（无测量依据返回 null，界面显示「—」）。
  *
@@ -3983,7 +4011,13 @@ function masteryTitle(stat: { masteryPct: number | null; count: number }): strin
 }
 
 /** 证据页「概念与证据表」：优先 ledger（evidenceCount），回退 conceptStates（masteryScore 归一化）。
- *  排序：有证据的概念置顶（按条数降序），无证据的沉底折叠，避免 14 行「0 证据」刷屏 */
+ *  排序：有证据的概念置顶（按条数降序），无证据的沉底折叠，避免 14 行「0 证据」刷屏。
+ *
+ *  ⚠ 不再截断到 16 条（2026-12-05 口径走查）：这里原有一个 `.slice(0, 16)`，而
+ *  概览「概念掌握」卡头用的是 `conceptBars.length`（不截断）。实测有学习者台账 54 条，
+ *  于是同一页里概览说「54 个」、证据页「展开全部 N 个概念」却永远到不了 16 以上——
+ *  读者会以为证据缺了一大半。折叠本来就是 `.ld-ce__more` 按钮 + CONCEPT_ROW_PREVIEW
+ *  负责的事（默认 6 行、可展开），数据层再切一刀只会让「展开全部」名不副实。 */
 const conceptStats = computed<{ label: string; count: number; tone: ConceptBarTone; width: number; masteryPct: number | null }[]>(() => {
   const km = knowledgeMemory.value as Record<string, unknown> | null
   // 2026-11-11：与概念信号口径一致，按当前路径的 sourcePaths 收窄。
@@ -4004,7 +4038,6 @@ const conceptStats = computed<{ label: string; count: number; tone: ConceptBarTo
           : 0
       }))
       .sort((a, b) => (b.count > 0 ? 1 : 0) - (a.count > 0 ? 1 : 0) || b.count - a.count || a.label.localeCompare(b.label, 'zh'))
-      .slice(0, 16)
   }
   const states = (km?.currentPath as Record<string, unknown> | undefined)?.conceptStates
   if (Array.isArray(states) && states.length) {
@@ -4018,7 +4051,6 @@ const conceptStats = computed<{ label: string; count: number; tone: ConceptBarTo
         masteryPct: Number(s.masteryScore || 0) > 0 ? Math.round(Number(s.masteryScore) * 100) : null,
         width: Math.max(8, Math.round((Number(s.masteryScore || 0) * 100 / max) * 100))
       }))
-      .slice(0, 16)
   }
   return []
 })
@@ -4368,8 +4400,8 @@ const learningStateRows = computed(() => {
   const row = (key: LearnerMetricKey) => {
     const def = learnerMetric(key)
     const latest = latestLoadPoint.value
-    /* LSB 走有符号换算（见 metricCards 同款注释）：否则 −7.2 被裁成 0 → 本行渲染成「—」，
-       与卡片上的 0.0、曲线上的 −7.2 凑成第三种读数。有日记录时直接取它，与曲线同源。 */
+    /* LSB 走有符号换算：否则 −7.2 被裁成 0 → 本行渲染成「—」，
+       与曲线上的 −7.2 凑成第二种读数。有日记录时直接取它，与曲线同源。 */
     const hundred = latest && latest[key] != null
       ? Number(latest[key])
       : (key === 'lsb' ? toDisplayHundredSigned(m[key]) : toDisplayHundred(m[key]))
@@ -4808,7 +4840,19 @@ const snapshotHint = computed(() => {
 /* 画像 tab 栅格（2026-10-11 走查再设计）：上排三张参数卡三列收成等高水平带，
    叙述洞察 .ld-pf-narr 通栏独占一行——长文本不再把同行参数卡拉出半屏空洞。
    不设 align-items:start——同行卡拉伸等高，矮卡不留洞 */
-.ld-pf-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+/* 画像首行重排（2026-12-05 首行空洞）：三张参数卡内容量差太远——
+   认知与偏好 13 行 / 课程控制 14 行 / 行为基线 7 行。三列等高时最短那张卡内空 206px，
+   改 align-items: start 消掉卡内空白，却换来第一行下方 192px 的阶梯缺角（更难看）。
+   根因是行为基线那五项的数据源已退役（恒为 —，见 behaviorRows 注释），内容天然只有别人的一半。
+   解法：布局改成两列，让两张体量相近的卡（13 / 14 行）并排，短的那张独占一行通栏并在卡内
+   恢复双子栏（7 行铺成 4 行高）。
+   断点：≤1100 落单列（见下方媒体块）。 */
+.ld-pf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+/* 行为基线通栏 + 卡内双子栏。选择器带 .ld-pf-grid 前缀（0,3,0）才压得过下方
+   通用的 `.ld-pf-grid .ld-pf-sub { grid-template-columns: 1fr }` 单栏规则。 */
+.ld-pf-grid .ld-pf-behavior { grid-column: 1 / -1; }
+.ld-pf-grid .ld-pf-behavior .ld-pf-sub { grid-template-columns: 1fr 1fr; gap: 12px 0; }
+.ld-pf-grid .ld-pf-behavior .ld-pf-sub > div + div { border-left: 1px solid var(--mk-line); padding-left: 18px; }
 .ld-pf-narr { grid-column: 1 / -1; }
 /* 合并卡内双子组（2026-10-11 走查：六散卡并三卡后的卡内左右分栏）。
    再设计（用户走查「认知特征」子标题）：子组标题升为分区头——细线衬底与卡头同语法，
@@ -4951,6 +4995,12 @@ const snapshotHint = computed(() => {
 /* （.ld-trend* 柱图样式已随「7 天活跃趋势」假卡移除） */
 /* 最近动态行（原型 .feedrow 词汇：行间 1px line 分隔 + mono 时间列） */
 .ld-sessions { display: grid; }
+/* 目标对话小节（2026-12-05 合卡）：与下方事件时间线之间一道细分隔，标题跟卡内小节同档。
+   单独成小节而不是混进事件流——目标对话行要保留自己的状态徽章与点击入口。 */
+.ld-goalsub { border-bottom: 1px solid var(--mk-line); }
+.ld-goalsub__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 16px 2px; }
+.ld-goalsub__title { font-size: var(--mk-fs-micro); font-weight: 700; letter-spacing: 0.06em; color: var(--mk-muted); }
+.ld-goalsub__meta { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .ld-session {
   display: flex;
   align-items: center;
@@ -4984,15 +5034,14 @@ const snapshotHint = computed(() => {
 .ld-session__main span { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .ld-session__time { font-size: var(--mk-fs-micro); color: var(--mk-faint); white-space: nowrap; }
 
-/* 概览右栏「账号信息」卡（2026-11-09 页签裁并：原「账号与许可」页签的账户字段移入此处）。
-   格布局走共享 .mk-facts；本类只补卡内边距，mono 变体给用户 ID 用。 */
-/* 2026-11-30 左分右总：右栏只有 1fr 宽，账号信息若沿用 .mk-facts 三列，
-   邮箱/用户 ID 会和相邻格挤在一起。这里固定两列，窄栏再降为单列。 */
-.ld-account { padding: 12px 16px 16px; margin: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.ld-account__mono { font-family: var(--mk-mono); color: var(--mk-muted); }
-/* 身份值 + 复制按钮同一行：值自己省略，按钮不参与压缩（六格里只有邮箱/用户 ID 有按钮） */
-.ld-account strong { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.ld-account__val { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 账号事实行（2026-12-05 六页签去重）：原概览右栏「账号信息」卡搬进页头 hero。
+   卡里的六项都是账号级静态属性，不随页签/路径范围变；hero 的 #facts 槽承接一排内联 kv。 */
+.ld-hero-fact { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
+.ld-hero-fact dt { flex: none; color: var(--mk-faint); }
+.ld-hero-fact dd { margin: 0; display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; }
+.ld-hero-fact dd > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mk-muted); }
+.ld-hero-fact__mono { font-family: var(--mk-mono); }
+/* 值 + 复制按钮同一行：值自己省略，按钮不参与压缩（只有邮箱 / 用户 ID 有按钮） */
 .ld-copy {
   flex: none;
   padding: 0 2px;
@@ -5152,6 +5201,9 @@ const snapshotHint = computed(() => {
 .ld-lsm__cell[data-tone='warn'] .ld-lsm__band { color: var(--mk-amber); }
 /* 缺观测空态（2026-11-11 困惑测试 #11）：横跨两列 */
 .ld-lsm__empty { grid-column: 1 / -1; margin: 2px 0 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-muted); }
+/* 四线趋势（2026-12-05 从证据页底部迁入）：独立成卡后只是一层内衬 + 图例间距。
+   卡头右组已由 .mk-card__head 的 flex 排布承接区间胶囊与区间状态标。 */
+.ld-lsm__trend-body { display: grid; gap: 10px; padding: 4px 16px 14px; }
 /* 卡头小问号：18px 圆圈，默认只是一颗灰点，点开后列出四行参考带。
    ⚠ 卡是 overflow:clip（粘性表头需要），弹层必须落在卡内：右贴齐、宽 360 时
    四行各单行、总高低卡高，1280 实测不裁。 */
@@ -5199,9 +5251,30 @@ const snapshotHint = computed(() => {
 
 /* 表格 pane（教学会话 / 记忆与复习）：行可点击 + 等宽列 */
 .ld-pane-row { cursor: pointer; }
-/* 课堂 ID 列（2026-11-11 走查 P1）：短 ID 只有 15 字符，但自动表格布局在 1280 下仍把它
-   压成两行。列宽收成「内容宽」并禁止折行；完整 ID 仍在 title 里。 */
-#ld-panel-sessions .ld-col-id { width: 1%; white-space: nowrap; }
+/* 课堂 ID 列已撤（2026-12-05 走查 P0）：142px 的等宽短 ID 把「课堂」列压到 257px、
+   任务标题整列 `…`。ID 是纯排查用的机器串，改由抽屉副标题承载（可复制），
+   列表只留这一行读得懂的内容。
+   撤列腾出的宽度必须显式分给「课堂」——auto 布局把余量按内容摊，实测 1280 下 8 列
+   刚好铺满、课堂列仍只有 248px。改 fixed + 逐列定宽（与平台「教学会话」页同一做法）：
+   课堂吃掉全部余量，其余列按各自内容给够，不再互相挤压。 */
+#ld-panel-sessions table { table-layout: fixed; min-width: 900px; }
+#ld-panel-sessions thead th:nth-child(2) { width: 96px; }
+#ld-panel-sessions thead th:nth-child(3) { width: 140px; }
+#ld-panel-sessions thead th:nth-child(4) { width: 80px; }
+#ld-panel-sessions thead th:nth-child(5) { width: 76px; }
+/* 互动列 104 → 140：主行 `1 小时 42 分` 约 86px；副行 `13 回合 · 知识 3 点` 实测
+   102px，加两侧内衬 32px 至少要 134px——132px 仍会把它截成「13 回合 · 知识…」。 */
+#ld-panel-sessions thead th:nth-child(6) { width: 140px; }
+#ld-panel-sessions thead th:nth-child(7) { width: 148px; }
+/* 时间列 64 → 76（2026-12-05 走查）：`12 天前` 在 64px 里差一个字的宽度，
+   Chromium 把「5 天」与「前」折成两行、整列被拉到两行高。这里靠加宽解决，
+   不再对 td 覆写 nowrap——那张表是 fixed 布局，整表 nowrap 会把「课堂」主列的
+   长标题硬切掉（见表级修饰类 .mk-table--nowrap 的适用前提）。 */
+#ld-panel-sessions thead th:nth-child(8) { width: 76px; }
+/* 主行宽度上限（--mk-cell-main-max 300/340px）是给自动布局的通用表设的保险丝；
+   本表已改 fixed、课堂列拿到 295–904px，再套 300px 上限等于撤列白撤——
+   标题仍断在 300px 处。列宽已经定死，这里放开上限跟着列宽走。 */
+#ld-panel-sessions .mk-cell-main strong { max-width: 100%; }
 /* 表头筛选工具栏（会话页签的视角/阶段、记忆页签的复习状态共用一套形态）：
    两组 chips 同排、以竖分隔线分域；默认档（有效 / 全部）把噪声挡在默认视野外。
    下内边距不可省：实测 0 间距时胶囊底边与表头上边线贴合（用户走查「和下面重叠了」），
@@ -5271,7 +5344,11 @@ const snapshotHint = computed(() => {
    选择器带 #ld-panel-sessions 前缀以抬高优先级，压过页内通用徽章内边距规则 */
 #ld-panel-sessions .ld-adv { margin-left: 4px; max-width: 168px; padding-inline: 10px; }
 .ld-adv__txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ld-mono { font-family: var(--mk-mono); font-size: var(--mk-fs-micro); }
+/* 完整总结退成纯文本（2026-12-05 教学会话列降噪）：一屏 15 行里 12 行同值，
+   绿徽章连排就把常态画成了成就。字号/颜色取 .ld-sub 一档，只剩一个词在那里占位。 */
+.ld-sess-out__ok { color: var(--mk-muted); font-size: var(--mk-fs-micro); white-space: nowrap; }
+/* .ld-mono 已随「课堂 ID」列撤出删除（2026-12-05）：唯一使用者是那一列，等宽样式
+   现在挂在抽屉副标题的 code 里（LearnerSessionPreviewDrawer 自带）。 */
 .ld-sub { color: var(--mk-muted); font-size: var(--mk-fs-micro); }
 .ld-strong { font-weight: 600; }
 
@@ -5281,7 +5358,6 @@ const snapshotHint = computed(() => {
    语气色沿用 is-good/is-bad（与预测校准 hit 同词汇），口径进 title */
 /* 读数行来源标注（2026-11-01 外部评审 P1 收尾）：本行是当前快照，下方带日期的是当日记录。
    2026-11-29 移到卡头与标题同排，不再占 4 列栅格中的一格。 */
-.ld-load__headmain { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .ld-load__hits {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -5310,6 +5386,19 @@ const snapshotHint = computed(() => {
 .ld-insights__sec { break-inside: avoid; display: grid; gap: 8px; margin-bottom: 14px; }
 .ld-insights__sec:last-child { margin-bottom: 0; }
 .ld-insights__h { margin: 0 0 2px; font-size: var(--mk-fs-micro); font-weight: 700; letter-spacing: 0.06em; color: var(--mk-ink); opacity: 0.88; }
+/* 历史主题 / 挣扎概念逐条列（2026-12-05 折叠）：清单要能逐条扫，顿号连排成一段时
+   条目边界全靠「、」，8 条会在通栏卡里糊成 177 字的一团。折起部分默认收起。 */
+.ld-insights__list { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+.ld-insights__list li { font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.6; overflow-wrap: anywhere; }
+.ld-insights__more > summary {
+  margin-top: 4px;
+  cursor: pointer;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-blue-text);
+  list-style: none;
+}
+.ld-insights__more > summary::-webkit-details-marker { display: none; }
+.ld-insights__more[open] > summary { margin-bottom: 4px; }
 
 /* 概念信号与背景（证据页签）：三档分段占比条 + 基础清单（清单式降噪，外部评审采纳项） */
 .ld-sigbody { padding: 14px 16px 16px; display: grid; gap: 14px; }
@@ -5523,29 +5612,17 @@ const snapshotHint = computed(() => {
   align-items: stretch;
 }
 .ld-ev-calib + .ld-ev-grid { margin-top: 14px; }
-.ld-global-group { display: grid; gap: 10px; margin-top: 18px; }
-.ld-global-group__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 0 2px; }
-.ld-global-group__title { margin: 0; font-size: var(--mk-fs-emphasis); font-weight: 700; color: var(--mk-ink); }
-.ld-global-group__note { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.ld-global-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; align-items: start; }
-.ld-scope-tag {
-  flex: none;
-  padding: 1px 7px;
-  font-size: var(--mk-fs-micro);
-  line-height: 1.6;
-  color: var(--mk-muted);
-  background: var(--mk-surface-2);
-  border: 1px solid var(--mk-line);
-  border-radius: 999px;
-}
-/* 趋势与建议：8 项从单列竖排改 4 行 × 2 组键值对，右侧不再整片留白 */
-.ld-kv--grid2 { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); }
-/* 两栏等高：视口给一个稳定上限，卡内各自滚动；短内容也不会把另一栏拉出黑洞 */
-@media (min-width: 1101px) {
-  .ld-ev-main { height: clamp(420px, 54vh, 640px); }
-}
+/* 两栏等高已撤（2026-12-05 证据页 P0）：`ld-ev-main` 曾被钉在 clamp(420px, 54vh, 640px)，
+   时间线内层再吃满剩余高度 = 页面 + 卡内两条滚动条，末行被裁。
+   证据时间线现在整块自然展开、只留页面级滚动（见下方 .ld-ev-main .ld-ev-scroll）。 */
+/* 证据时间线不再内滚（2026-12-05 走查 P0）：
+   原先 `ld-ev-main` 在宽档被钉死 420–640px 高、内层 `.ld-ev-scroll` 再吃满剩余高度，
+   于是同一个用户看到两套滚动条——外层页面滚（实测 2194/844），卡里还有一条 335px
+   视口的细长内滚，把 25 条事件的末行切在半空。整页本来就是滚动宿主，卡不该再自锁高度：
+   列表自然展开，只有一条页面滚动条。
+   保留 `flex-direction: column` 让卡头/工具栏/列表纵向排布，但不再吸收高度。 */
 .ld-ev-main { min-width: 0; display: flex; flex-direction: column; }
-.ld-ev-main .ld-ev-scroll { flex: 1 1 auto; min-height: 0; max-height: none; }
+.ld-ev-main .ld-ev-scroll { flex: 0 0 auto; max-height: none; overflow: visible; }
 .ld-ev-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ld-ev-filterempty { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
@@ -5618,10 +5695,7 @@ const snapshotHint = computed(() => {
    回归 design-system.css 全站规范（8px、主题 token） */
 
 /* ---------- 学习压力曲线（健康度/疲劳度 EWMA，风格对齐用户侧 V2LearningState） ---------- */
-.ld-load__controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 /* 分段控件（42/90 天）走 .mk-seg（shared.css） */
-.ld-load__body { padding: 12px 14px 14px; display: grid; gap: 10px; }
-.ld-load__legend { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .ld-load__dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 5px; }
 /* 与 KPI/折线同源：LSS 正常绿、KTL 常态琥珀、LF 高值红；
    LSB 是有符号差值，图例用绿/红对半表示「正绿负红」，不误导为单一健康色。 */
@@ -5653,6 +5727,14 @@ const snapshotHint = computed(() => {
   border-top: 1px dashed var(--mk-line);
 }
 .ld-cal__panel { min-width: 0; display: grid; align-content: start; gap: 6px; }
+/* 两栏是两个独立小表（左：分桶校准，右：逐条预测对账），但表头处在同一基线上、
+   中间只有 18px 空隙，读起来像一张 8 列的宽表——左栏的「样本」紧贴右栏的「任务」，
+   右栏的「…深度」紧贴「实测」（2026-12-05 走查截图逐字读成「深度实测」）。
+   给右栏加一道竖向分隔 + 左内衬，两段表格在视觉上断开。 */
+.ld-cal__panel + .ld-cal__panel {
+  border-left: 1px solid var(--mk-line);
+  padding-left: 18px;
+}
 .ld-cal__table-head {
   display: grid;
   align-items: center;
@@ -5664,13 +5746,16 @@ const snapshotHint = computed(() => {
   color: var(--mk-faint);
   white-space: nowrap;
 }
-/* 表头文案（预测风险区间 / 实际卡壳率 / 预测·风险/基调/深度）比数据格宽，
-   列宽按表头定，否则 1440 下会两两压字（2026-12-04 走查截图）。 */
-.ld-cal__table-head--left { grid-template-columns: 96px minmax(0, 1fr) 56px; }
-.ld-cal__table-head--right { grid-template-columns: minmax(0, 1fr) 150px 62px 42px; }
+/* 表头文案比数据格宽，列宽按表头定，否则 1440 下会两两压字（2026-12-04 走查截图）。
+   「样本」56 → 72：单元格要放下「1 · 低样本」一行（12.5px/700 实测 58px），
+   原来 56px 只能让「低样本」落到第二行，把整行撑到 41px。
+   「预测 · 风险 / 基调 / 深度」实测 139.6px，150px 只剩 10px 余量、距「实测」8px，
+   读成一串；给到 168px 留出可辨的列间空隙。 */
+.ld-cal__table-head--left { grid-template-columns: 96px minmax(0, 1fr) 72px; }
+.ld-cal__table-head--right { grid-template-columns: minmax(0, 1fr) 168px 62px 42px; }
 .ld-cal__bucket {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) 56px;
+  grid-template-columns: 96px minmax(0, 1fr) 72px;
   align-items: center;
   gap: 8px;
   padding: 3px 0;
@@ -5704,7 +5789,10 @@ const snapshotHint = computed(() => {
 .ld-cal__fill.is-warn { background: var(--mk-amber); }
 .ld-cal__val { flex: 0 0 38px; text-align: right; color: var(--mk-muted); font-variant-numeric: tabular-nums; }
 .ld-cal__n { text-align: right; color: var(--mk-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ld-cal__n em { display: block; font-style: normal; font-size: var(--mk-fs-micro); color: var(--mk-amber); }
+/* 「样本」单元格：数字与「低样本」并排一行（原 em 是 display: block，必然换行）。
+   `1 · 低样本` 一行 58px，列宽 72px 放得下；不再把行高从 21px 撑到 41px。 */
+.ld-cal__n em { font-style: normal; font-size: var(--mk-fs-micro); color: var(--mk-amber); }
+.ld-cal__n em::before { content: ' · '; color: var(--mk-faint); }
 .ld-cal__note { margin: 2px 0 0; font-size: var(--mk-fs-micro); line-height: 1.55; color: var(--mk-faint); }
 .ld-cal__recent { display: grid; }
 .ld-cal__row {
@@ -5747,22 +5835,31 @@ const snapshotHint = computed(() => {
   .ld-pf-grid { grid-template-columns: 1fr; }
   .ld-pf-sub { grid-template-columns: 1fr; gap: 12px; }
   .ld-pf-sub > div + div { border-left: 0; padding-left: 0; }
+  /* 窄屏回落单栏：行为基线卡的通栏 + 卡内双子栏也要一起撤（同特异性、后者生效） */
+  .ld-pf-grid .ld-pf-behavior { grid-column: auto; }
+  .ld-pf-grid .ld-pf-behavior .ld-pf-sub { grid-template-columns: 1fr; gap: 12px; }
+  .ld-pf-grid .ld-pf-behavior .ld-pf-sub > div + div { border-left: 0; padding-left: 0; }
   .ld-insights--cols { columns: 1; }
-.ld-load__hits { grid-template-columns: repeat(2, 1fr); }
-  .ld-global-grid { grid-template-columns: 1fr; }
   .ld-ev-grid { grid-template-columns: 1fr; }
-  /* 窄屏不再锁定视口高，列表限高内滚 */
+  /* 窄屏同样不锁高度：证据时间线整块展开（2026-12-05 与宽档一致，撤 440px 内滚） */
   .ld-ev-main { height: auto; }
-  .ld-ev-main .ld-ev-scroll { max-height: 440px; }
+  .ld-ev-main .ld-ev-scroll { max-height: none; overflow: visible; }
   .ld-pathcards__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* 4:6 双栏在窄屏落单列，避免右侧单列对账表被压成两三个字一行 */
   .ld-cal__grid { grid-template-columns: 1fr; gap: 14px; }
 }
 /* 手机宽度下两列 kv 仍会压邮箱，落单列 */
+/* 窄屏落单列后左右两栏是上下关系，竖分隔线要跟着撤掉，否则会变成一道孤立竖线 */
+@media (max-width: 1100px) {
+  .ld-cal__panel + .ld-cal__panel { border-left: 0; padding-left: 0; }
+}
 @media (max-width: 560px) {
   .ld-pathcards__grid { grid-template-columns: 1fr; }
   .ld-cal__table-head--left,
-  .ld-cal__bucket { grid-template-columns: 78px minmax(0, 1fr) 38px; gap: 6px; }
+  .ld-cal__bucket { grid-template-columns: 78px minmax(0, 1fr) 40px; gap: 6px; }
+  /* 375 下「样本」列已落 40px、放不下「1 · 低样本」：允许它折回两行（窄屏是必要取舍） */
+  .ld-cal__n em::before { content: ''; }
+  .ld-cal__n em { display: block; }
   /* 375 下「预测风险区间」6 字宽于 78px 列：允许表头折行，别压到下一列 */
   .ld-cal__table-head { white-space: normal; }
   /* 375 下四列并排必然压字：对账行改成两行（任务独占一行，预测/实测/判定在第二行），
@@ -5778,14 +5875,15 @@ const snapshotHint = computed(() => {
   .ld-cal__pred { grid-column: 1; grid-row: 2; }
   .ld-cal__outcome { grid-column: 2; grid-row: 2; justify-self: end; }
   .ld-cal__verdict { grid-column: 3; grid-row: 2; }
-  .ld-account { grid-template-columns: 1fr; }
-  .ld-kv--grid2 { grid-template-columns: var(--kv-label) minmax(0, 1fr); }
   .ld-cal__hits { grid-template-columns: 1fr; }
 }
 
 /* ========== 大屏/4K 适配（全站 mk 体系档位：≥2000px 字号放大；zoom 档 ≥2800px→1.15、≥3600px→1.3） ========== */
 @media (min-width: 2000px) {
-  /* 4K 档：三列栅格不变（上排三参数卡 + 叙述通栏）；参数卡内双子栏恢复并排、叙述升三栏 */
+  /* 4K 档：宽到三列也装得下双子栏，恢复三列（行为基线回首行第 3 格、
+     卡内子组仍走 4K 的双子栏规则）；叙述升三栏 */
+  .ld-pf-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ld-pf-grid .ld-pf-behavior { grid-column: auto; }
   .ld-pf-grid .ld-pf-sub { grid-template-columns: 1fr 1fr; }
   .ld-pf-grid .ld-pf-sub > div + div { border-left: 1px solid var(--mk-line); padding-left: 18px; }
   .ld-insights--cols { columns: 3; }

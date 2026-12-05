@@ -72,12 +72,24 @@ for (const file of allViews) {
   }
 }
 
-/* 4) 页头 / KPI 走统一基元，不再各页手写 grid。 */
+/* 4) 页头 / KPI 走统一基元，不再各页手写 grid。
+   2026-12-05：AdminPageHeader 是 MkPageHead 的零差异透传壳（无额外 props/样式/逻辑），
+   却自称「页头唯一入口」——实测 17 页直引 MkPageHead、只有 4 页走包装，
+   等于同一个位置有两套写法，样式调整必然漏改。包装层已删，统一只看 MkPageHead。 */
 const headerPages = ['AuditLogs.vue', 'ExecLogs.vue', 'TokenCost.vue', 'HealthCenter.vue']
 for (const name of headerPages) {
   const file = fileOf(name)
-  if (!has(file, 'AdminPageHeader')) fail(file, '页头必须使用 AdminPageHeader')
+  if (!has(file, 'MkPageHead')) fail(file, '页头必须使用 MkPageHead')
   if (!has(file, 'AdminKpiStrip')) fail(file, 'KPI 读数带必须使用 AdminKpiStrip')
+}
+/* 4b) 页头动作区的控件高度由 MkPageHead 一处锁死（28px）。
+   页面不得再私写 :deep(.mk-pagehead__actions …) 高度补丁——那是逐页打补丁掩盖档位不统一
+   （成本页曾有此补丁，另 5 个带下拉的页头没有，页头高度照样各说一套）。 */
+for (const file of allViews) {
+  const src = read(file)
+  if (/\.mk-pagehead__actions[^{]*\{[^}]*height\s*:/.test(src)) {
+    fail(file, '页头控件高度由 MkPageHead 统一声明，页面不再私写 height 补丁')
+  }
 }
 const health = fileOf('HealthCenter.vue')
 if (!has(health, 'v-if="outboxDeadCount > 0"')) {

@@ -113,7 +113,8 @@ export async function loadTeachingMessagesForIds(
   for (const id of sessionIds) result.set(id, null);
   for (const row of rows) {
     const message = parsePayload(String(row.payload ?? ''));
-    if (!message) continue;
+    // 手写的 client 类型没把 select 与返回列关联：这里查了 sessionId，运行时必有；缺失时原本也会因查不到桶而被丢弃
+    if (!message || row.sessionId === undefined) continue;
     const list = result.get(row.sessionId);
     if (list === null) result.set(row.sessionId, [message]);
     else list?.push(message);
@@ -127,7 +128,8 @@ export async function loadTeachingMessagesForIds(
  * 「messages 为空才水合」的懒规则省查询。
  */
 export async function hydrateTeachingSessionMessages(
-  record: { id: string; messages: TeachingSessionMessage[] },
+  // record.messages 进来时是热表旧列的原值（JSON 文本或空），水合后被就地覆写成解析好的数组
+  record: { id: string; messages: TeachingSessionMessage[] | string | null },
   db: TeachingMessageStoreClient = prisma as unknown as TeachingMessageStoreClient
 ): Promise<void> {
   const messages = await loadTeachingMessages(record.id, db);

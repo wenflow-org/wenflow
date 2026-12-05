@@ -7,7 +7,11 @@
     <!-- 页头（newui/admin pagehead）：页名与侧栏条目一致（2026-10-26 走查：侧栏已改
          「复习积压」——本页回答的是积压量，不是复习机制；页头却还叫「记忆与复习观测」）。
          原状态条与作用域开关整体退役 -->
-    <MkPageHead title="复习积压" />
+    <MkPageHead title="复习积压">
+      <template #actions>
+        <ScopeSegmentedControl v-model="scope" :title="BUSINESS_SCOPE_HINT" @update:model-value="onScopeChange" />
+      </template>
+    </MkPageHead>
     <!-- 页头 KPI 带（2026-09-28）：页级绝对值只在这里出现一次；口径说明进各卡 title。
          B5-F3-2：取数未落定前显「—」+「取数中…」（不渲染裸 0），栅格挂 aria-busy。
          2026-10-12 用户走查「怎么双 kpi」：原为两段栅格（量值五卡 + 碎片率三卡），1920 下
@@ -66,14 +70,6 @@
              与学习组其它列表同形态；搜索只在当前页命中（服务端分页只回本页行），
              列收起只控表头 / 行渲染。 -->
         <div class="mk-card__head-right">
-          <!-- 排除测试账号（2026-12-05 五页统一）：默认开启。本页按 userId 聚合，
-               后端用「虚拟 ∪ 测试」的 id 清单排除，KPI 与表格同源。 -->
-          <MkSwitch
-            v-model="excludeTest"
-            label="排除测试账号"
-            :title="EXCLUDE_TEST_HINT"
-            @update:model-value="onExcludeTestChange"
-          />
           <MkFilterSearch v-model="keyword" placeholder="搜索名称 / 邮箱 / ID" aria-label="搜索学习者" />
           <MkCols
             :col-defs="mrColDefs"
@@ -345,8 +341,8 @@ import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkLearnerCell from '@/components/mk/MkLearnerCell.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
-import MkSwitch from '@/components/mk/MkSwitch.vue'
-import { EXCLUDE_TEST_HINT } from './excludeTest'
+import ScopeSegmentedControl from '@/components/mk/ScopeSegmentedControl.vue'
+import { BUSINESS_SCOPE_HINT, type ScopeValue } from '@/components/mk/scopeSegmented'
 import { useRowMenu } from './useRowMenu'
 import MkCols from '@/components/mk/MkCols.vue'
 import MockSkeletonTable from './SkeletonTable.vue'
@@ -454,9 +450,9 @@ const userPage = ref(1)
 /* 2026-11-09 走查 P4：默认每页条数与学习组其它列表对齐（15），不再是 50。
    初值必须与下面 useListQueryState 的 defaultPageSize 同值，否则首次进入会被改写成 15 并多打一次请求。 */
 const userPageSize = ref(15)
-/** 排除测试账号（2026-12-05 五页统一）：默认 true，列表与 totals 同源收窄。 */
-const excludeTest = ref(true)
-function onExcludeTestChange() {
+/** 数据范围（2026-12-05）：三档互斥，默认只看真实账号；列表与 totals 同源收窄。 */
+const scope = ref<ScopeValue>('real')
+function onScopeChange() {
   userPage.value = 1
   void loadOverview()
 }
@@ -777,9 +773,9 @@ async function loadOverview() {
     const res = await adminMemoryReviewApi.overview({
       limit: userPageSize.value,
       offset: (userPage.value - 1) * userPageSize.value,
-      // 口径随「排除测试账号」开关走（默认排除）：后端用「虚拟 ∪ 测试」的 id 清单排除。
+      // 口径随页头三段器走（2026-12-05）：后端按 scope 解析数据范围。
       // 虚拟学习者的记忆在虚拟学习者详情里看。
-      excludeTest: excludeTest.value,
+      scope: scope.value,
       sort: userSortKey.value,
       order: userSortDir.value
     })

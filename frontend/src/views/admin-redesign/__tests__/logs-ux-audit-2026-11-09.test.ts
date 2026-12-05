@@ -353,14 +353,21 @@ describe('C. AuditLogs 筛选栏：动作 / 失败动作 条件联动', () => {
     window.scrollTo = vi.fn();
   });
 
+  /* 维度名有两种落位（2026-12-05 页头统一）：卡头工具条有可见前缀 .mk-pillselect__k，
+     页头动作区不渲染前缀、维度名只在 aria-label 上（按钮本身已显示当前值）。
+     按「可见前缀，缺则 aria-label」取，一处覆盖两种位置。 */
   const dims = (w: Awaited<ReturnType<typeof mountAudit>>) =>
-    w.findAll('.mk-pillselect__k').map((x) => x.text());
+    w.findAll('.mk-pillselect-wrap').map((wrap) => {
+      const k = wrap.find('.mk-pillselect__k');
+      if (k.exists()) return k.text();
+      return wrap.find('button.mk-pillselect').attributes('aria-label') ?? '';
+    });
 
   it('默认态只有一枚「动作」下拉，无「失败动作」', async () => {
     const w = await mountAudit();
     await nextTick();
     expect(dims(w)).toEqual(['时间范围', '状态', '类别', '动作']);
-    expect(w.findAll('.mk-pillselect__k').filter((x) => x.text() === '失败动作')).toHaveLength(0);
+    expect(dims(w).filter((d) => d === '失败动作')).toHaveLength(0);
     // 两枚同默认值的下拉不再并列：全页只有一枚「全部动作」选项源
     expect(filterOptions(w as never, '动作')[0]).toBe('全部动作');
     w.unmount();

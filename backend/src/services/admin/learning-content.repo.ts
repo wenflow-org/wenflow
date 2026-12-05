@@ -1,6 +1,6 @@
 import prisma from '../../config/database';
 import type { Prisma } from '@prisma/client';
-import { buildNonVirtualUserWhere, buildListUserWhere } from '../../utils/test-account';
+import { buildNonVirtualUserWhere, buildListUserWhere, buildScopeUserWhere, type UserScope } from '../../utils/test-account';
 import { withTransaction } from '../../utils/with-transaction';
 import { logger } from '../../utils/logger';
 import { cleanupPathLearningData } from '../learning/path-learning-data-cleanup';
@@ -207,11 +207,20 @@ export function deleteLearningPath(id: string) {
 }
 
 /** 内容统计（治理页顶部：总数 / 按状态 / 按学科 / 里程碑与任务总量）。
- *  口径随列表页「排除测试账号」开关联动（2026-12-05）：默认只算真实账号
- *  （¬虚拟 ∧ ¬测试）；excludeTest=false 退回仅排除虚拟。includeTest 是按 id 直查用的全量口。
- *  与 GET /paths 的分支同一判据（否则 KPI/分布条与列表不同源）。 */
-export async function getLearningContentStats(includeTest = false, excludeTest = true) {
-  const userWhere = includeTest ? {} : { users: await buildListUserWhere(excludeTest) };
+ *  口径随页头三段器联动（2026-12-05）：scope=real|test|all 与 GET /paths 同一入口解析，
+ *  否则 KPI/分布条与列表不同源。includeTest 是按 id 直查用的全量口。 */
+export async function getLearningContentStats(
+  includeTest = false,
+  excludeTest = true,
+  scope?: UserScope,
+) {
+  const userWhere = includeTest
+    ? {}
+    : {
+        users: scope
+          ? await buildScopeUserWhere(scope)
+          : await buildListUserWhere(excludeTest),
+      };
   return Promise.all([
     prisma.learning_paths.count({ where: userWhere }),
     prisma.learning_paths.groupBy({ by: ['status'], _count: { _all: true }, where: userWhere }),

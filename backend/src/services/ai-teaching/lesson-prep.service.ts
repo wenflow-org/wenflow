@@ -53,6 +53,8 @@ export function pickNextTask(
   const current = milestones.find((milestone) => milestone.subtasks.some((task) => task.id === completedTaskId));
   if (!current) return null;
   const currentTask = current.subtasks.find((task) => task.id === completedTaskId);
+  // 上面 some() 已确认该任务在 current 里，这里只为收窄类型
+  if (!currentTask) return null;
   const inStage = current.subtasks
     .filter((task) => task.id !== completedTaskId && task.order > currentTask.order && task.status !== 'completed')
     .sort((a, b) => a.order - b.order);

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { computed, ref } from 'vue';
 import { normalizeCurrentTask, pickCurrentTask, useCurrentTask } from '../useCurrentTask';

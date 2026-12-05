@@ -510,7 +510,7 @@ export class LearnerKnowledgeMemoryService {
           stability,
           sourceType: 'session-knowledge',
           taskId: session.taskId,
-          milestoneId: session.milestoneId,
+          milestoneId: session.milestoneId ?? undefined,
           pathId: sessionPathId,
           seenAt: sessionSeenAt,
           label: point.name,
@@ -550,7 +550,7 @@ export class LearnerKnowledgeMemoryService {
             stability: status === 'mastered' ? 'stable' : status === 'review' ? 'fragile' : 'developing',
             sourceType: 'derived',
             taskId: session.taskId,
-            milestoneId: session.milestoneId,
+            milestoneId: session.milestoneId ?? undefined,
             pathId: sessionPathId,
             // 与 session-knowledge 同源同口径：只认会话业务结束时间，不回退 updatedAt（真墙钟）
             seenAt: sessionSeenAt,

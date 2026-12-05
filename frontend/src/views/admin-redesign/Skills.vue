@@ -10,7 +10,18 @@
          （侧栏 Skill 组；该独立页 2026-11-01 已整体下线），本页只剩目录，故页头与读数带不再随页签切换。 -->
     <MkPageHead title="Skill 目录">
       <template #actions>
-        <button type="button" class="mk-btn" @click="openBulk">批量模型配置</button>
+        <!-- 统计窗口（2026-12-05 从表格卡头上提）：它驱动上方三张 KPI（目录档案之外的
+             成功率 / 平均耗时 / 需关注），是页面级口径而不是这张表的筛选——放在卡头
+             等于「数在页级、杠杆在卡里」，与学习业务五页把 scope 从工具栏上提是同一条。
+             去掉「窗口」前缀：按钮本身显示「近 7 天」。 -->
+        <MkSelect
+          v-model="statsRange"
+          aria-label="统计窗口"
+          :options="statsRangeOptions"
+        />
+        <!-- 2026-12-05 页头统一：动作区一律 mk-btn--sm（28px）。此前用默认尺寸（35px），
+             与成本页 / 执行日志的 28px 并排时高出一头，页头高度全站对不齐。 -->
+        <button type="button" class="mk-btn mk-btn--sm" @click="openBulk">批量模型配置</button>
       </template>
     </MkPageHead>
     <!-- 读数带槽位（2026-10-14 用户两次校订后的定稿）：**页头之下、内容之上**，读数在前、
@@ -66,8 +77,9 @@
     <div class="mk-card mk-card--fill">
       <div class="mk-card__head">
         <!-- 卡头左组（全站列表页语法：2026-10-15 用户「列表统一设计，搜索放右侧」）：
-             下拉筛选在左、搜索在右。本页左组 = 关注 / 归属 / 窗口 三个维度，
-             与 LearnerCenter / MemoryReview 同一形态（筛选左、搜索右）。 -->
+             下拉筛选在左、搜索在右。本页左组 = 关注 / 归属 / 模型 三个维度（都只筛这张表），
+             与 LearnerCenter / MemoryReview 同一形态（筛选左、搜索右）。
+             「窗口」2026-12-05 已上行到页头：它同时改上方 KPI，不是本表筛选。 -->
         <div class="mk-filter">
           <MkPillSelect
             v-model="focusSelect"
@@ -91,13 +103,6 @@
             :options="modelOptions"
             :active="!!modelFilter"
             mono
-          />
-          <MkPillSelect
-            v-model="statsRange"
-            label="窗口"
-            aria-label="统计窗口"
-            :options="statsRangeOptions"
-            :active="statsRange !== '7d'"
           />
         </div>
         <!-- 卡头右组（全站列表页语法）：搜索 → 排序。排序走下拉 + 方向按钮

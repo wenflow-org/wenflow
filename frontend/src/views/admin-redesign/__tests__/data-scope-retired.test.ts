@@ -148,27 +148,33 @@ beforeEach(() => {
 });
 
 describe('教学组：口径开关已退役', () => {
-  it('教学会话：请求带 excludeTest=true（默认排除测试账号），不挂旧视角开关', async () => {
+  /* 2026-12-05：口径从布尔 excludeTest 改为三档 scope（real|test|all），
+     默认档仍等价于「排除测试账号」。旧视角开关（ds-toggle）依旧不存在，
+     取而代之的是页头的 ScopeSegmentedControl。 */
+  it('教学会话：请求带 scope=real（默认排除测试账号），不挂旧视角开关', async () => {
     tsListMock.mockResolvedValue({ data: { success: true, data: { items: [tsRow()] } } });
     const w = mount(TeachingSessions, { global: { plugins: [mockRouter()] } });
     await flushPromises();
     await nextTick();
     await flushPromises();
-    expect(tsListMock).toHaveBeenCalledWith({ limit: 1000, excludeTest: true });
+    expect(tsListMock).toHaveBeenCalledWith(expect.objectContaining({ limit: 1000, scope: 'real' }));
     // 旧的「真实 / 测试」双视角开关仍然不存在（2026-10-21 撤除的那一套）
     expect(w.find('.ds-toggle').exists()).toBe(false);
+    // 新的三段器在页头（2026-12-05）
+    expect(w.find('.mk-scope').exists()).toBe(true);
     w.unmount();
   });
 
-  it('目标对话：列表与统计都带 excludeTest=true，不挂旧视角开关', async () => {
+  it('目标对话：列表与统计都带 scope=real，不挂旧视角开关', async () => {
     gcListMock.mockResolvedValue({ data: { success: true, data: { conversations: [gcRow()] } } });
     const w = mount(GoalConversations, { global: { plugins: [mockRouter()] } });
     await flushPromises();
     await flushPromises();
-    expect(gcListMock).toHaveBeenCalledWith({ limit: 1000, excludeTest: true });
-    // getStats(includeTest, testOnly, qaOnly, excludeTest)：前三个留空，第四个跟随开关
-    expect(gcStatsMock).toHaveBeenCalledWith(undefined, undefined, undefined, true);
+    expect(gcListMock).toHaveBeenCalledWith(expect.objectContaining({ limit: 1000, scope: 'real' }));
+    // getStats(includeTest, testOnly, qaOnly, excludeTest, scope)：第五位是三档
+    expect(gcStatsMock).toHaveBeenCalledWith(undefined, undefined, undefined, undefined, 'real');
     expect(w.find('.ds-toggle').exists()).toBe(false);
+    expect(w.find('.mk-scope').exists()).toBe(true);
     w.unmount();
   });
 

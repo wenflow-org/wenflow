@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * #15：Skill 设计页「运行预览」默认载荷按 Skill 输入契约（core.yaml inputs）生成。
  * 此前硬编码 {"input": "用一句话介绍你自己"}，与契约不符的 Skill（如 path-task-design 要 milestone）

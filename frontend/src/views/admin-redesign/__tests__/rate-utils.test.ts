@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * rate-utils（成功率口径单点）：
  * - 阈值分档：<90 红 / <97 琥珀 / 其余 ok / 无数据 muted

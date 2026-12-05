@@ -122,7 +122,8 @@ export function mergeSupplementTasks<T extends SupplementTask>(
         dropped.push(task); reasons.typeRepeat += 1; continue;
       }
     }
-    const duplicate = seen.some((t) => titlesTooClose(t?.title, task.title, dupThreshold));
+    const title = task.title;
+    const duplicate = seen.some((t) => titlesTooClose(t?.title, title, dupThreshold));
     if (duplicate) { dropped.push(task); reasons.duplicate += 1; continue; }
     kept.push(task);
     seen.push(task);

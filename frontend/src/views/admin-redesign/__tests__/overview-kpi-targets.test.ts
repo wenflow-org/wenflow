@@ -230,7 +230,10 @@ describe('总览：待办与闭环失败带目标页预筛（2026-10-26）', () 
     await nextTick();
 
     const evalStage = w.findAll('.loop__step').find((s) => s.text().includes('课后评估'))!;
-    expect(evalStage.text()).toContain('1 失败');
+    /* 2026-12-05 口径走查：读数改成点名「评估」维度——原「N 失败」挂在「课后总结」后面，
+       会被读成总结失败，而它其实是评估未生成（总结可能完整）。 */
+    expect(evalStage.text()).toContain('失败 1');
+    expect(evalStage.text()).toContain('评估成功 0');
     await evalStage.trigger('click');
     await flushPromises();
 
@@ -254,5 +257,24 @@ describe('总览：待办与闭环失败带目标页预筛（2026-10-26）', () 
 
     expect(router.currentRoute.value.path).toBe('/admin/teaching-sessions');
     expect(router.currentRoute.value.query.wrap).toBe('degraded');
+  });
+
+  /* 2026-12-05 口径走查：总结「走备用生成」与「评估未生成」是两件独立的事，
+     同一节课可能同时命中。原读数渲染成「31 次降级总结 · 31 次失败」，两个数并列
+     在「课后总结」后面，读者只能理解成总结失败。 */
+  it('待处理事项的课后总结行：总结问题与评估问题各自点名维度，不混成一句话', async () => {
+    const { w } = await mountWithRouter();
+    const base = liveOverviewFull.value!;
+    liveOverviewFull.value = {
+      ...base,
+      wrapup: { ...base.wrapup, sampleSize: 50, summaryFallback: 31, evaluationFailed: 31 },
+    };
+    await nextTick();
+
+    const txt = w.text();
+    expect(txt).toContain('31 次总结为备用生成');
+    expect(txt).toContain('31 次评估未生成');
+    // 不能再出现「N 次降级总结」这种把维度说成总结的写法
+    expect(txt).not.toContain('次降级总结');
   });
 });

@@ -583,7 +583,8 @@ router.get('/:id/memory', async (req: Request, res) => {
     // 管理端无模拟钟上下文，不传则 dueReview 按真实墙钟判定、模拟场景恒 0。解析不出维持现行为。
     const clockAsOf = await resolveInstanceSimulatedNow(profile);
     const memory = await buildLearnerMemorySnapshot(
-      profile.userId,
+      // 模板卡没有关联账号（userId 为空）：传空串，快照函数对空 userId 直接返回空快照
+      profile.userId ?? '',
       clockAsOf ? { limit: 12, now: clockAsOf } : { limit: 12 },
     );
 
@@ -592,7 +593,8 @@ router.get('/:id/memory', async (req: Request, res) => {
     const asOf = clockAsOf ?? simulatedNowOr();
     const dueNames = new Set(memory.dueReview.map((item) => item.name));
     const masteredNames = new Set(memory.mastered.map((item) => item.name));
-    const traces = await findMemoryTracesByUser(profile.userId);
+    // 模板卡没有关联账号，也就没有痕迹可查
+    const traces = profile.userId ? await findMemoryTracesByUser(profile.userId) : [];
     const concepts = buildRetentionSeriesForConcepts(
       traces.map((trace): RetentionConceptInput => ({
         conceptKey: trace.conceptKey,
@@ -724,8 +726,9 @@ router.get('/:id/stories', async (req: Request, res) => {
         profile: {
           id: profile.id,
           userId: profile.userId,
-          userName: profile.users.name,
-          email: profile.users.email,
+          // 模板卡没有关联账号（users 为空）：按「没有」返回，不再读 null 的属性
+          userName: profile.users?.name ?? null,
+          email: profile.users?.email ?? null,
           learningGoal: profile.learningGoal,
           knowledgeLevel: profile.knowledgeLevel,
           profile: profileData,

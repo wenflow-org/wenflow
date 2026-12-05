@@ -126,6 +126,35 @@
   --mk-blue-bg: #eff6ff;         /* 胶囊底（浅）：徽章/幽灵按钮/空态动作。规范用
                                     color-mix(primary 10%)，与本值非同一表达式 → 批次 D */
   --mk-blue-bg-strong: #dbeafe;  /* 胶囊底（深）：上述元素的悬停档 */
+  /* ---- 语义三色 + 触发点缀（2026-12-05 编排页调色收口）----
+     Quiet UI 的「安静」是**容器**安静，不是全站去色。这里锁死三支低饱和语义色相，
+     供编排页（总览架构图 + 阶段连线图 + 三层机制卡）表达「这是哪一类角色」：
+       blue    主干流程 / 主 LLM
+       emerald 共享底座 / 代码硬闸 / 出口移交
+       violet  旁路仿真 / 可选决策门
+       amber   仅触发·循环·截断这类机制点缀（极少量）
+     用法铁律（三条，别越界）：
+       1. 只出现在「角标底色 10–14% 透明」「2px 细色条」「色点 / 半透明连线」三处；
+       2. 不做实心高饱和大色块，不给整张大卡套粗霓虹边框；
+       3. 明暗两档各自定值——暗色档是「微光」而不是把浅色值搬过去。
+     浅色档取 600 级（白底上做文字仍 ≥4.5:1），暗色档取 400 级（深底上才亮得起来）。 */
+  --mk-role-trunk: #2563eb;        /* 主干 / 主 LLM · blue-600 */
+  --mk-role-trunk-ink: #1d4ed8;    /* 主干文字档（比底色再深一级，保证 4.5:1） */
+  --mk-role-base: #047857;         /* 底座 / 硬闸 / 出口 · emerald-700 */
+  --mk-role-base-ink: #047857;
+  --mk-role-bypass: #7c3aed;       /* 旁路 / 决策门 · violet-600 */
+  --mk-role-bypass-ink: #6d28d9;
+  --mk-role-trigger: #b45309;      /* 触发 / 循环 / 截断 · amber-700 */
+  --mk-role-trigger-ink: #b45309;
+  /* 角标底与描边：透明度写在 token 里，组件直接 var() 用，不再逐处 color-mix 各写一档 */
+  --mk-role-trunk-bg: color-mix(in srgb, var(--mk-role-trunk) 10%, transparent);
+  --mk-role-trunk-line: color-mix(in srgb, var(--mk-role-trunk) 26%, transparent);
+  --mk-role-base-bg: color-mix(in srgb, var(--mk-role-base) 10%, transparent);
+  --mk-role-base-line: color-mix(in srgb, var(--mk-role-base) 26%, transparent);
+  --mk-role-bypass-bg: color-mix(in srgb, var(--mk-role-bypass) 10%, transparent);
+  --mk-role-bypass-line: color-mix(in srgb, var(--mk-role-bypass) 26%, transparent);
+  --mk-role-trigger-bg: color-mix(in srgb, var(--mk-role-trigger) 10%, transparent);
+  --mk-role-trigger-line: color-mix(in srgb, var(--mk-role-trigger) 22%, transparent);
   /* ---- 组件级表面/悬停对（亮色档；暗色档见 html[data-theme='dark'] 同名 token）----
      这批取代 shared.css 里「亮色硬编码 + html[data-theme='dark'] 补丁段」的双份维护：
      原来一个颜色写在两处、且补丁块靠选择器权重生效（曾把错误态图标底压成灰色）。
@@ -534,6 +563,16 @@
   --mk-graph-stage-hover-bg: #dbeafe;    /* 阶段链接悬停底 */
   --mk-graph-pills-bg: #f1f5f9;          /* 分段选择器槽底 */
   --mk-graph-pill-on-bg: #ffffff;        /* 分段选择器选中底 */
+  /* 数据范围分段器（2026-12-05）：全站「真实 / 测试 / 全部」共用，亮色档走中性灰阶梯。
+     暗色档见 html.dark 块（那里才是主用场景）。刻意不用语义色：这是「换个范围看」，
+     不是状态；染绿/染蓝会让一颗常规筛选成为全屏最亮的元素——正是本次要拆掉的问题。 */
+  --mk-scope-track-bg: #f4f5f7;              /* 外槽底：比卡面深半级 */
+  --mk-scope-track-line: rgba(15, 23, 42, 0.10);
+  --mk-scope-thumb-bg: #ffffff;              /* 激活滑块 */
+  --mk-scope-thumb-line: rgba(15, 23, 42, 0.12);
+  --mk-scope-thumb-ink: #18181b;             /* 激活项文字 */
+  --mk-scope-idle-ink: #6b7280;              /* 未激活项文字 */
+  --mk-scope-idle-ink-hover: #374151;
   --mk-graph-clear-bg: #e2e8f0;          /* 搜索清除按钮底 */
   --mk-graph-clear-bg-hover: #cbd5e1;    /* 搜索清除按钮悬停底 */
   --mk-graph-flag-purple-bg: #f3e8ff;    /* 内部信令旗标底 */
@@ -603,6 +642,27 @@ html[data-theme='dark'] {
      文字复用它在深底仅 3.26:1。这里提亮到 #7aa2ff（对 #202124 6.47:1 / #141415 7.40:1）。 */
   --mk-blue-text: #7aa2ff;
   --mk-blue-hover: #6a9cf3;
+  /* 语义三色暗色档（2026-12-05 编排页调色收口）：浅色档的 600/700 级压到深底
+     只剩 2–3:1，读不清也「不发光」。这里换成 400 级，并把角标底压到 12–14%
+     ——深底上 10% 太弱、20% 变成实心块，12–14% 才是「微光」。
+     这是 Quiet UI 在暗色下的正确做法：底色仍然中性黑灰，只让语义标识微微发亮。 */
+  --mk-role-trunk: #60a5fa;        /* blue-400 */
+  --mk-role-trunk-ink: #93bbfd;    /* 对 #202124 约 7:1 */
+  --mk-role-base: #34d399;         /* emerald-400 */
+  --mk-role-base-ink: #6ee7b7;
+  --mk-role-bypass: #a78bfa;       /* violet-400 */
+  --mk-role-bypass-ink: #c4b5fd;
+  --mk-role-trigger: #fbbf24;      /* amber-400 */
+  --mk-role-trigger-ink: #fcd34d;
+  /* 暗色档的角标底提高一档（10% → 13%）：深底上等比例透明度看起来比浅色档更弱 */
+  --mk-role-trunk-bg: color-mix(in srgb, var(--mk-role-trunk) 13%, transparent);
+  --mk-role-trunk-line: color-mix(in srgb, var(--mk-role-trunk) 28%, transparent);
+  --mk-role-base-bg: color-mix(in srgb, var(--mk-role-base) 13%, transparent);
+  --mk-role-base-line: color-mix(in srgb, var(--mk-role-base) 28%, transparent);
+  --mk-role-bypass-bg: color-mix(in srgb, var(--mk-role-bypass) 13%, transparent);
+  --mk-role-bypass-line: color-mix(in srgb, var(--mk-role-bypass) 28%, transparent);
+  --mk-role-trigger-bg: color-mix(in srgb, var(--mk-role-trigger) 12%, transparent);
+  --mk-role-trigger-line: color-mix(in srgb, var(--mk-role-trigger) 24%, transparent);
   --mk-green: #4ade80;
   --mk-green-bg: rgba(74, 222, 128, 0.14);
   --mk-amber: #fbbf24;
@@ -777,6 +837,17 @@ html[data-theme='dark'] {
   --mk-graph-stage-hover-bg: rgba(91, 141, 239, 0.26);
   --mk-graph-pills-bg: #202122;
   --mk-graph-pill-on-bg: #393a3c;
+  /* 数据范围分段器暗色档（2026-12-05 用户定稿）：靠明度差，不用亮色。
+     槽 #121418 比页面底(#141415)再深半级 → 读作「嵌进去的一条槽」；
+     滑块 #27272a 只比槽亮一档 + 10% 白描边 → 激活项被读出来但不发光。
+     未激活文字 #71717a 对槽底 ≈4.6:1，过 AA。 */
+  --mk-scope-track-bg: #121418;
+  --mk-scope-track-line: rgba(255, 255, 255, 0.08);
+  --mk-scope-thumb-bg: #27272a;
+  --mk-scope-thumb-line: rgba(255, 255, 255, 0.10);
+  --mk-scope-thumb-ink: #f4f4f5;
+  --mk-scope-idle-ink: #71717a;
+  --mk-scope-idle-ink-hover: #d4d4d8;
   --mk-graph-clear-bg: #313235;
   --mk-graph-clear-bg-hover: #434447;
   --mk-graph-flag-purple-bg: rgba(192, 132, 252, 0.16);

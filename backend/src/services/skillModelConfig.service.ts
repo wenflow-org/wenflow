@@ -21,13 +21,15 @@ export interface SkillModelConfig {
   status?: 'working' | 'placeholder' | 'simplified' | 'mock';
   lastCalledAt?: Date | null;
   tier: string;
-  model?: string;
-  thinkingMode?: string;
-  reasoningEffort?: string;
+  /** DB 列可空：没配模型时行里是 null，与 lastCalledAt / endpoint / apiKey 同口径 */
+  model?: string | null;
+  thinkingMode?: string | null;
+  reasoningEffort?: string | null;
   endpoint?: string | null;
   apiKey?: string | null;
-  temperature: number;
-  maxTokens: number;
+  /** 僵尸列：DB 列本身非空，但 getAll 里会显式置 undefined（不再回显），所以是可选的 */
+  temperature?: number;
+  maxTokens?: number;
   /** 参数覆盖 JSON 原文（{"temperature":..,"topP":..,"maxTokens":..}，null=未覆盖） */
   paramOverrides?: string | null;
   /** 兜底链 JSON 原文：2026-11-04 随降级功能下线不再读写，DB 列保留（不删列）。 */

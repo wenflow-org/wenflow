@@ -35,6 +35,7 @@ import {
   buildSessionRuntime,
   buildSessionSummary,
 } from './virtual-learners.projections';
+import { requireUser } from '../../middleware/require-user';
 
 // ===== 原 virtual-learners.ts L113–L137 =====
 /**
@@ -194,7 +195,7 @@ router.get('/sessions/:sessionId', async (req: Request, res) => {
     }
 
     const conversations = buildSessionConversations(session, logs, goalConversation);
-    const runtime = buildSessionRuntime(session, teachingSession);
+    const runtime = buildSessionRuntime(session, teachingSession ?? undefined);
     const resolvedBudget = resolveSessionBudget({
       stageResults,
       profileData: JSON.parse(session.virtual_learner_profiles.profile || '{}')
@@ -214,8 +215,9 @@ router.get('/sessions/:sessionId', async (req: Request, res) => {
         profile: {
           ...session.virtual_learner_profiles,
           profile: JSON.parse(session.virtual_learner_profiles.profile || '{}'),
-          email: session.virtual_learner_profiles.users.email,
-          userName: session.virtual_learner_profiles.users.name
+          // 模板卡没有关联账号（users 为空）：按「没有」返回
+          email: session.virtual_learner_profiles.users?.email ?? null,
+          userName: session.virtual_learner_profiles.users?.name ?? null
         }
       }
     });
@@ -281,12 +283,16 @@ router.get('/sessions/:sessionId/day-timeline', async (req: Request, res) => {
 router.post('/:id/projection-token', async (req: Request, res) => {
   try {
     const { id } = req.params;
-    const operatorId = req.user?.userId;
+    const operatorId = requireUser(req).userId;
 
     const profile = await findProfileForProjectionToken(id);
 
     if (!profile) {
       return res.status(404).json({ success: false, error: '虚拟用户不存在' });
+    }
+    // 投影令牌指向的是关联账号；模板卡没有关联账号（userId 为空），签不出有效的令牌
+    if (!profile.userId) {
+      return res.status(400).json({ success: false, error: '该档案没有关联账号（模板卡），无法创建前台投影 token' });
     }
 
     const token = signProjectionToken({
@@ -309,8 +315,9 @@ router.post('/:id/projection-token', async (req: Request, res) => {
         grantId: null,
         targetUserId: profile.userId,
         profileId: profile.id,
-        userName: profile.users.name,
-        email: profile.users.email,
+        // 关联账号行缺失时按「没有」返回
+        userName: profile.users?.name ?? null,
+        email: profile.users?.email ?? null,
         expiresIn: '30m'
       }
     });

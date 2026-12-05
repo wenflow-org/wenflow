@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 学习会话窗口口径（2026-12-01）：
  *

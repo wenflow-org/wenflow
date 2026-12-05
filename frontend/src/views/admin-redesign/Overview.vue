@@ -281,8 +281,11 @@
       <div class="mk-card ov-card--chart">
         <div class="mk-card__head">
           <span class="mk-card__title">{{ RECENT_WINDOW_LABEL }}活跃学习者</span>
-          <!-- 2026-11-11（困惑测试 #12）：与用户账号页「近 7 天活跃」同名不同量法，卡头补口径。 -->
-          <span class="mk-card__meta" title="按当日发起教学会话的非虚拟学习者去重（仅登录不算。虚拟学习者账号不计入）。用户账号页的「近 7 天活跃」按最后登录时间统计（含管理员 / 测试账号），两数统计方式不同">单位：人 · 按教学会话去重 · 不含虚拟学习者</span>
+          <!-- 2026-11-11（困惑测试 #12）：与用户账号页「近 7 天活跃」同名不同量法，卡头补口径。
+               2026-12-05 口径走查：本卡数据源已随总览 excludeTest 切到「真实账号」口径
+               （backend activeUsers7d ← bizUserSet），副文不能再说「不含虚拟学习者」——
+               那只描述了旧口径的一半。 -->
+          <span class="mk-card__meta" title="按当日发起教学会话的真实账号去重（仅登录不算。虚拟学习者与测试/审计账号均不计入）。用户账号页的「近 7 天活跃」按最后登录时间统计（含管理员 / 测试账号），两数统计方式不同">单位：人 · 按教学会话去重 · 不含虚拟与测试账号</span>
           <span class="mk-card__head-right">
             <button type="button" class="mk-btn mk-btn--sm" @click="jump('people')">用户账号 →</button>
           </span>
@@ -487,9 +490,14 @@ const loopStages = computed<LoopStage[]>(() => {
          失败数并入同一读数（2026-10-26）：此前「0/1 次完成」旁边另挂「失败 1」徽章，同屏两处说同一件事；
          有失败时本卡直接落到教学会话的评估失败筛选。 */
       name: '课后评估',
+      /* 读数改成显式点名维度（2026-12-05 口径走查）：summaryModel 与 evaluationModel
+         是两个独立事实——「总结由模型生成」与「评估由模型生成」可以一成一败。原读数
+         「最近 50 次总结 · 19 完成 · 31 失败」把两个评估数摆在「总结」这个词下面，
+         读者会算成 19+31=50 的总结成败，而其中 31 其实是评估失败的课，它们的总结
+         可能完整。现在把分母说成「课后总结样本」，并点名 19/31 都是评估维度。 */
       val: evalFailed > 0
-        ? `最近 ${d?.wrapup.sampleSize ?? 0} 次总结 · ${evalOk} 完成 · ${evalFailed} 失败`
-        : `最近 ${d?.wrapup.sampleSize ?? 0} 次总结 · ${evalOk} 完成`,
+        ? `最近 ${d?.wrapup.sampleSize ?? 0} 次课后总结里，评估成功 ${evalOk} · 失败 ${evalFailed}`
+        : `最近 ${d?.wrapup.sampleSize ?? 0} 次课后总结里，评估成功 ${evalOk}`,
       // 视觉修复 2026-10-24：评估失败数 > 0 时阶段卡必须与「路径规划」同档转 alert，
       // 不能继续绿框（同屏「失败 N」+ 绿色阶段卡会被读成互相矛盾）
       tone: evalFailed > 0 ? 'alert' : 'done',
@@ -547,13 +555,17 @@ async function loadLoopExtras() {
   teachState.value = 'loading';
   memState.value = 'loading';
   try {
-    // 与记忆与复习页同口径（2026-10-21 起：全部非虚拟账号）
-    const r = await adminMemoryReviewApi.overview({ limit: 1 });
+    /* 与记忆与复习页同口径（2026-12-05）：跟随 overviewHideTest（默认 true = 排除测试账号）。 */
+    const r = await adminMemoryReviewApi.overview({ limit: 1, excludeTest: overviewHideTest.value });
     memDue.value = Number(r.data?.data?.totals?.due ?? 0);
     memState.value = 'ready';
   } catch { memState.value = 'failed'; /* 不阻塞页面：环上呈现可重试的失败态 */ }
   try {
-    const r = await adminTeachingSessionsApi.list({ limit: 1 });
+    /* 教学会话累计数必须与同卡其余四环同口径（2026-12-05 口径走查）：
+       此前这里没传 excludeTest，后端缺省 true（真实口径 29），而对话 16 / 路径 51 /
+       待复习 31 走 overview/stats 的非虚拟口径（60 条会话）——同一块卡片里两套账号口径，
+       紧邻两环差一倍。 */
+    const r = await adminTeachingSessionsApi.list({ limit: 1, excludeTest: overviewHideTest.value });
     teachTotal.value = Number(r.data?.data?.total ?? 0);
     teachState.value = 'ready';
   } catch { teachState.value = 'failed'; /* 同上 */ }
@@ -958,9 +970,13 @@ const hasWrapupStats = computed(() => {
 const wrapupIssue = computed(() => {
   const w = data.value?.wrapup;
   if (!w || !hasWrapupStats.value) return null;
+  /* 两句都要带维度名（2026-12-05 口径走查）：实测这一行渲染成
+     「最近 50 次课后总结：31 次降级总结 · 31 次失败」，两个 31 碰巧相等却是两件事——
+     前者是总结走了兜底来源，后者是评估没生成，同一节课可能同时命中。原写法「N 次失败」
+     挂在「课后总结」后面，读者只能理解成「总结失败」。 */
   const parts: string[] = [];
-  if (w.summaryFallback > 0) parts.push(`${w.summaryFallback} 次降级总结`);
-  if (w.evaluationFailed > 0) parts.push(`${w.evaluationFailed} 次失败`);
+  if (w.summaryFallback > 0) parts.push(`${w.summaryFallback} 次总结为备用生成`);
+  if (w.evaluationFailed > 0) parts.push(`${w.evaluationFailed} 次评估未生成`);
   if (!parts.length) return null;
   return {
     tone: w.evaluationFailed > 0 ? 'bad' : 'warn',
@@ -977,7 +993,11 @@ async function retryOverview() {
 /** 完课量卡失败态的就地重试：不再依赖整页重试（整页重试只在 data 为空时出现）。 */
 function retryClosure() { void loadClosure() }
 
-// 动态筛选：默认隐藏虚拟学习者与测试/审计账号（后端 excludeTest 已按此过滤）
+/* 动态筛选：默认隐藏虚拟学习者与测试/审计账号。
+   2026-12-05 口径走查：此前这里注释写「后端 excludeTest 已按此过滤」，但 overview/stats
+   当时根本没有 excludeTest 参数，这个 ref 只驱动下面的事件流 isTestAccount 过滤，
+   KPI 卡完全没受影响。现在 getStats / 教学会话 / 记忆复习都按同一 ref 取数，
+   注释与实现才对得上。 */
 const hideTestAccounts = overviewHideTest
 /* KPI 目标：按稳定 key 匹配——只按展示名或数组下标都会在改文案/调顺序时静默跳错页。
    「今日」卡同时带上时间窗，「今日成功率」再带失败筛：卡面读的是今日失败 N 次，

@@ -249,7 +249,10 @@ export async function fetchPriorLearningRecap(params: {  userId: string;
     const attemptCount = effectiveAttempts.length;
 
     // 从教学会话里提取 recap 数据
-    const toRecap = (session: any, relation: TeachingScenarioContext['lastLessonRecap']['relation']) => {
+    const toRecap = (
+      session: any,
+      relation: NonNullable<TeachingScenarioContext['lastLessonRecap']>['relation'],
+    ) => {
       const wrapup = session.wrapup ? parseJsonSafe(session.wrapup) : null;
       if (!wrapup) return null;
       const { topicSummary, actionPlan, unresolvedPoints } = readWrapupSummaryFields(wrapup);

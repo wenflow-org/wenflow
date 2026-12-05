@@ -16,6 +16,13 @@
         <div class="mk-drawer__heading">
           <h3 class="mk-drawer__title" :title="title">{{ title }}</h3>
           <span class="mk-drawer__sub">{{ subText }}</span>
+          <!-- 课堂 ID（2026-12-05 走查 P0）：原先占学习者详情会话列表的独立一列，
+               142px 的等宽机器串把「课堂」主列压到 257px、任务标题整列截断。
+               ID 只在排查时用得上，收进抽屉副标题并给复制入口；列表不再为它让宽。 -->
+          <span v-if="sessionId" class="ld-sess-drawer__id">
+            <code :title="sessionId">{{ sessionId }}</code>
+            <button type="button" class="mk-link ld-sess-drawer__copy" @click="copyId">{{ copied ? '已复制' : '复制 ID' }}</button>
+          </span>
         </div>
         <div class="ld-sess-drawer__actions">
           <button type="button" class="mk-btn mk-btn--sm" @click="emit('expand')">展开全屏监控</button>
@@ -39,14 +46,32 @@
             <p class="ld-sess-block__text">{{ goalDescription }}</p>
           </section>
 
-          <section class="ld-sess-block">
+          <!-- 降级总结（2026-12-05 抽屉走查）：超时 / 收尾失败的课堂，后端 wrapup 走
+               `timeout-fallback` 兜底，四段文字全是占位句——「本次会话未正常结束，为你保留了
+               基础学习记录」「暂未确认掌握的知识点」「未生成学习评价」「重新开始本节…」。
+               这些句子对运营零信息量，却各占一个带标题的段落，把真正有内容的知识点进度
+               和对话记录挤到半屏之下。现在降级时只留一行灰色说明，真实字段（知识点进度）
+               照旧列出，不跟着一起收掉。 -->
+          <p v-if="degraded" class="ld-sess-stalled">{{ degradedLine }}</p>
+
+          <section v-if="!degraded || knowledgeRows.length" class="ld-sess-block">
             <div class="ld-sess-block__head">
               <h4 class="ld-sess-block__h">单课总结</h4>
               <span v-if="wrapupStatus" class="mk-badge" :class="wrapupStatus === 'complete' ? 'mk-badge--ok' : 'mk-badge--warn'">
                 {{ wrapupStatus === 'complete' ? '总结完整' : '降级总结' }}
               </span>
             </div>
-            <template v-if="summaryBlocks.length">
+            <!-- 降级时先出真实的部分：知识点认到哪一步 -->
+            <div v-if="degraded && knowledgeRows.length" class="ld-sess-kps">
+              <div v-for="k in knowledgeRows" :key="k.name" class="ld-sess-kp">
+                <span class="ld-sess-kp__name">{{ k.name }}</span>
+                <span class="mk-minibar ld-sess-kp__bar">
+                  <i class="mk-minibar__fill" :style="{ width: k.progress + '%' }"></i>
+                </span>
+                <span class="ld-sess-kp__pct">{{ k.progress }}%</span>
+              </div>
+            </div>
+            <template v-if="!degraded && summaryBlocks.length">
               <div v-for="b in summaryBlocks" :key="b.label" class="ld-sess-sum">
                 <span class="ld-sess-sum__label">{{ b.label }}</span>
                 <p class="ld-sess-sum__text">{{ b.text }}</p>
@@ -55,9 +80,11 @@
                 <li v-for="(t, i) in takeaways" :key="i">{{ t }}</li>
               </ul>
             </template>
-            <p v-else class="ld-sess-empty">
+            <!-- 空态两行原本同义复读（「暂无总结 / 暂无课后总结」），第二行改成说清
+                 为什么没有——这一栏的空缺在 completed 课堂上是异常，在未终态时是正常的 -->
+            <p v-else-if="!degraded" class="ld-sess-empty">
               {{ '该课堂暂无总结' }}
-              <span class="ld-sess-empty__hint">暂无课后总结。</span>
+              <span class="ld-sess-empty__hint">{{ wrapupEmptyHint }}</span>
             </p>
           </section>
 
@@ -90,6 +117,7 @@ import { adminVirtualLearnersApi } from '@/api/adminApi'
 import { statusText } from './statusText'
 import { buildLessonWrapup } from './cockpitWrapup'
 import { asRecord, firstText } from './cockpitFormat'
+import { copyText } from './clipboard'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import { useOverlay, useMaskClose } from './useOverlay'
@@ -167,7 +195,48 @@ const subText = computed(() => {
   const start = fmtTime(firstText(teaching.value.startTime, payload.value?.createdAt as string))
   return [status, start].filter(Boolean).join(' · ') || '只读预览'
 })
+
+/* 降级总结（2026-12-05 抽屉走查）：超时 / 收尾失败的课堂，后端 wrapup 走 `timeout-fallback`，
+   summary 里四段全是固定占位句。判定直接认 wrapup 自己的降级标记（summary-only /
+   sources.summary 含 fallback），而不是看总结块是否为空——占位句非空，看空判不出来。 */
+const degraded = computed(() => lessonWrapup.value?.degraded === true)
+const rawStatus = computed(() => String(firstText(teaching.value.status, goal.value.status) || '').toLowerCase())
+const degradedLine = computed(() => {
+  const status = statusText(rawStatus.value) || '未完成'
+  const why = rawStatus.value === 'timeout'
+    ? '课堂超时中断'
+    : rawStatus.value === 'failed' || rawStatus.value === 'finalization_failed'
+      ? '课堂异常中断'
+      : '课堂未跑完'
+  return `${status}：${why}，没有生成主题摘要与学习评价，下面是中断前已记录的内容。`
+})
+/** 降级时仍为真的数据：知识点认到哪一步（后端 knowledgeItems 有真实 progress） */
+const knowledgeRows = computed(() => {
+  const w = lessonWrapup.value
+  if (!w) return []
+  return w.knowledgeItems
+    .filter((k) => k && k.name)
+    .map((k) => ({ name: String(k.name), progress: Math.max(0, Math.min(100, Number(k.progress) || 0)) }))
+})
+/* 非降级但缺总结：说清为什么没有，替掉原先同义复读的第二行 */
+const wrapupEmptyHint = computed(() =>
+  degraded.value
+    ? '课堂未跑完，不会生成完整课后总结。'
+    : rawStatus.value === 'completed'
+      ? '课堂已完成但收尾总结缺失，属于异常，建议核查该堂课的收尾流程。'
+      : '课堂未到终态，总结会在结束后生成。'
+)
 const dialogLabel = computed(() => `${title.value} 只读预览`)
+
+/** 复制课堂 ID（列表已撤掉这一列，见模板注释）。沿用共享 clipboard 的降级链。 */
+const copied = ref(false)
+async function copyId() {
+  if (!props.sessionId) return
+  const ok = await copyText(props.sessionId)
+  if (!ok) return
+  copied.value = true
+  window.setTimeout(() => { copied.value = false }, 1500)
+}
 
 /** 全站时间口径 YYYY-MM-DD HH:mm。不复用 cockpitFormat.formatTime：它出 2026/11/10 18:00:00，
  *  与本页其余时间（学习者详情的绝对时间 title）不一致。 */
@@ -217,8 +286,36 @@ useMaskClose(maskRef, () => emit('close'))
 /* 宽屏抽屉：占视口约 58%（1280 宽实测 ~742px），窄屏由 mk-drawer 的 ≤720px 规则接管满宽 */
 .ld-sess-drawer { width: clamp(560px, 58vw, 1040px); }
 .ld-sess-drawer .mk-drawer__title { overflow-wrap: anywhere; }
+/* 课堂 ID 行：等宽小字 + 复制入口，安静地贴在状态/开始时间下面一行 */
+.ld-sess-drawer__id { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 2px; }
+.ld-sess-drawer__id code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mk-mono);
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+}
+.ld-sess-drawer__copy { flex: none; font-size: var(--mk-fs-micro); }
 .ld-sess-drawer__actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .ld-sess-drawer__body { display: grid; gap: 18px; align-content: start; }
+/* 中断课堂的单行说明：静音一档——它不是告警，只是「这堂课没内容」的理由 */
+.ld-sess-stalled {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-md);
+  background: var(--mk-surface-2);
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+}
+/* 降级总结里仍真实的字段：知识点进度（后端中断时也会落 progress） */
+.ld-sess-kps { display: grid; gap: 8px; }
+.ld-sess-kp { display: grid; grid-template-columns: minmax(0, 1fr) 88px 40px; align-items: center; gap: 12px; }
+.ld-sess-kp__name { min-width: 0; overflow-wrap: anywhere; font-size: var(--mk-fs-body); color: var(--mk-ink); }
+.ld-sess-kp__bar { width: 88px; }
+.ld-sess-kp__pct { text-align: right; font-size: var(--mk-fs-micro); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
 
 .ld-sess-block { display: grid; gap: 8px; min-width: 0; }
 .ld-sess-block__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }

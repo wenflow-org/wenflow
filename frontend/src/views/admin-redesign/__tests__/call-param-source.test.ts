@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 生成参数来源词（后端枚举码 → 人话）：这些码只在接口里存在，
  * 直接渲染会让「生效值」胶囊露出 active-prompt / route-fallback 这类黑话。

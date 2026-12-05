@@ -10,6 +10,10 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
+    // 增量缓存：这份配置只用于 vue-tsc 检查（打包走 vite，不读缓存）。缓存在 node_modules/.tmp 下，
+    // 不入库；CI 每次全新检出用不上，只加快本地——实测 38s → 14s，剩余是读全部 SFC 的固定成本。
+    "incremental": true,
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.tsbuildinfo",
     "jsx": "preserve",
     "strict": true,
     "noUnusedLocals": true,

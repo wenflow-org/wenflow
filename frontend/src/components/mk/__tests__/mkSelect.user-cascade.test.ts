@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * MkSelect 在用户侧的级联守卫（2026-10-28）
  *

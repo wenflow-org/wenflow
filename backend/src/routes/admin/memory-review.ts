@@ -34,7 +34,7 @@ import {
   type FragmentationMetrics,
 } from '../../services/admin/memory-review.repo';
 import { authMiddleware } from '../../middleware/auth.middleware';
-import { isTestAccountUser, parseExcludeTest } from '../../utils/test-account';
+import { isTestAccountUser, parseExcludeTest, parseUserScope } from '../../utils/test-account';
 import { logger } from '../../utils/logger';
 import { normalizeConceptKey } from '../../services/memory/memory-trace.service';
 import { reviewPlanService } from '../../services/memory/review-plan.service';
@@ -180,11 +180,12 @@ router.get('/', async (req, res) => {
       // 按 id 直查虚拟账号（学习者详情的记忆侧逃生口，不删数据只改默认视图）
       baseWhere = {};
     } else {
-      /* 默认 = 真实账号（2026-12-05 起排除测试/审计账号）。
-         本页按 userId 聚合（不经过 users 关系），排除清单自己拼：虚拟学习者 ∪ 测试账号，
-         一次全表扫描取回后本地分流（见 repo.listExcludedUserIds 的说明）。
-         excludeTest=false 时退回「仅排除虚拟学习者」。 */
-      excludedUserIds = await listExcludedUserIds(parseExcludeTest(req.query.excludeTest));
+      /* 默认 = 真实账号。2026-12-05 页面改为三档 scope，本函数把三档翻译成「排除谁」
+         （见 repo.listExcludedUserIds 的说明）；旧 excludeTest 仍兼容。 */
+      excludedUserIds = await listExcludedUserIds(
+        parseExcludeTest(req.query.excludeTest),
+        req.query.scope === undefined ? undefined : parseUserScope(req.query.scope),
+      );
       baseWhere = excludedUserIds.length > 0 ? { userId: { notIn: excludedUserIds } } : {};
     }
     const [traceCounts, dueCounts, audits, mergeRecords, unattachedCounts] = await Promise.all([
@@ -302,7 +303,8 @@ router.get('/', async (req, res) => {
 
     const userIds = rows.map((row) => row.userId);
     const users = sortNameById
-      ? userIds.map((id) => sortNameById.get(id)).filter(Boolean)
+      // .filter(Boolean) 不收窄类型：显式类型守卫，去掉按姓名排序分支里查不到的用户（undefined）
+      ? userIds.map((id) => sortNameById.get(id)).filter((row): row is NonNullable<typeof row> => Boolean(row))
       : userIds.length > 0
         ? await findUsersByIdsWithFlags(userIds)
         : [];
