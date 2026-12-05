@@ -133,31 +133,17 @@
       </template>
     </MkDetailHero>
 
-    <!-- 教学建议条（原教学会话抽屉「建议」页签的文案落点，2026-10-01 随抽屉退役迁入座舱）：
-         真实会话控制台接口本就带回 advisory（priority/title/text），数据真实不硬造 -->
-    <div
-      v-if="realAdvisory && pathLifecycleStatus !== 'archived'"
-      class="cp-advisory"
-      :class="[`cp-advisory--${realAdvisory.priority}`, { 'cp-advisory--collapsed': advisoryCollapsed }]"
-      role="note"
-    >
-      <span class="mk-badge" :class="`mk-badge--${realAdvisory.priority === 'high' ? 'bad' : 'warn'}`">教学建议</span>
-      <!-- 2026-11-09 头部降噪：这条横跨全屏、常驻占近 50px，切任何阶段都杵在中间——
-             （a）给「收起 / 展开」，收起后只留标题行、正文进 title，视口立刻还给下方内容区；
-             （b）文案默认单行省略，不再把头部顶高。收起态只作用于当前这条建议
-             （advisoryKey 变化即自动展开，换会话/换建议不会被继承的收起态藏住）。 -->
-      <span class="cp-advisory__text" :title="advisoryFullText">
-        <template v-if="realAdvisory.title">{{ realAdvisory.title }}<template v-if="realAdvisory.text"> · </template></template>{{ realAdvisory.text }}
-      </span>
-      <!-- 学员处置（2026-10-21）：v0 只留痕，座舱如实展示「保留/稍后再看/预览过」 -->
-      <span v-if="learnerAdvisoryResponse" class="mk-badge mk-badge--muted" :title="`学习者处置记录时间：${learnerAdvisoryResponse.at || '未记录'}`">学习者处置 · {{ learnerAdvisoryResponse.label }}</span>
-      <button
-        type="button"
-        class="mk-link cp-advisory__toggle"
-        :aria-expanded="!advisoryCollapsed"
-        @click="advisoryCollapsed = !advisoryCollapsed"
-      >{{ advisoryCollapsed ? '展开' : '收起' }}</button>
-    </div>
+    <!-- 教学建议（2026-12-05 归位，撤掉原全局黄条）：
+         这条建议本质是**某节课上完、做完评估后**的产物（存 teaching_sessions.advisory，
+         每课次一条，同路径可有多条），此前却被抬成横跨四阶段、切哪个页签都杵着的
+         全局黄条 —— 出处彻底断链：读者看不出是哪节课产出的，也没法对应多节课
+         先后给过不同建议的历史场景。
+         现在它归位到触发它的那一节课：
+         · 04 总结 里按当前课次展示完整卡片（出处 / 正文 / 处理状态）
+         · 03 学习 顶栏只留一行轻提示
+         · 课表树与路径层各有一个可定位的指针（见下方 .cp-steptabs__aside 与商店区）
+         这里保留的是**非建议类**的运行时横幅（延伸课观测 / 卡住归因 / 超时读数），
+         它们确实是会话级的，不属于任何一节课。 -->
 
     <!-- 延伸学进行中（assisted 轨）：回合进度实时可见，结束后由下方「延伸学观测」接棒 -->
     <div v-if="extensionRuntime" class="cp-advisory" role="note">
@@ -421,6 +407,17 @@
             <MkSkeleton variant="rows" :count="2" :h="40" :radius="8" />
           </div>
           <template v-else>
+            <!-- 路径层指针（2026-12-05）：整条路径上只要有未定论的建议，就在路径页顶给一行
+                 带出处的定位链接。它不铺正文、不带底色，只回答「有没有、在哪节课」——
+                 读者点一下就到那节课的总结，不必逐课翻。
+                 只指最新一条：多节课各给过建议时，读者要的是「最近那次」；历次都在课表树的标记里。 -->
+            <div v-if="latestAdvisoryLesson && currentAdvisoryMeta" class="cp-stage-meta cp-adv-ptr">
+              <button type="button" class="cp-adv-ptr__btn" @click="jumpToAdvisoryLesson(latestAdvisoryLesson)">
+                第 {{ lessonNumber(latestAdvisoryLesson.taskId) }} 课后有路径调整建议
+                <span class="cp-adv-ptr__status">（{{ ADVISORY_STATUS_TEXT[latestAdvisoryLesson.advisoryStatus] || '待确认' }}）</span>
+                · 定位查看 →
+              </button>
+            </div>
             <PathJourneyPanel
               v-if="hasPath && pathId"
               :path-id="pathId"
@@ -644,6 +641,17 @@
                      长里程碑名被挤成两行短字；作副标题独立成行读感正常 -->
                 <span v-if="viewedLesson.milestone" class="cp-lesson-head__ms">{{ viewedLesson.milestone }}</span>
                 <span v-if="learnTimeline.length" class="cp-lesson-head__count">完整对话 · {{ learnTimeline.length }} 条</span>
+                <!-- 本课有路径建议时给一行轻提示（2026-12-05 归位）：
+                     课堂回放是读得最久的页面，不给指针的话运营不会想到去切总结页；
+                     但不能占独立横幅高度，所以并进标题区做一行弱字 + 链接。
+                     建议本体只在那节课的 04 总结 里，这里不做第二份正文。 -->
+                <button
+                  v-if="viewedLesson.hasAdvisory"
+                  type="button"
+                  class="cp-lesson-head__adv"
+                  :title="ADVISORY_STATUS_TEXT[viewedLesson.advisoryStatus] || '待确认'"
+                  @click="jumpToAdvisoryLesson(viewedLesson)"
+                >本课后有 1 条路径调整建议 · <span class="cp-lesson-head__adv-link">看总结 →</span></button>
               </div>
               <!-- 本课状态横条（2026-12-03）：知识点 + 阶段进度 + 总结入口压成标题下一行，
                    把原第 3 栏的 300px 还给对话与白板。 -->
@@ -797,6 +805,25 @@
             <div v-if="selectedWrapupLesson" class="cp-wrapup-lesson">
               第 {{ lessonNumber(selectedWrapupLesson.taskId) }} 课 · {{ selectedWrapupLesson.title }}
             </div>
+
+            <!-- 路径调整建议（2026-12-05 归位）：建议本就是这节课的课后评估产物，
+                 主阵地就该在这里。此前它被抬成横跨四阶段的全局黄条，出处断链。
+                 三要素齐全：出处（第 X 课后 · 时间）+ 正文 + 处理状态。
+                 配色按 Quiet UI：1px 中性细框，只有状态词用色，不刷黄底。 -->
+            <section v-if="currentAdvisoryMeta" class="cp-advcard" aria-label="路径调整建议">
+              <header class="cp-advcard__head">
+                <span class="cp-advcard__origin">{{ currentAdvisoryMeta.origin }}</span>
+                <span
+                  class="cp-advcard__status"
+                  :class="`cp-advcard__status--${currentAdvisoryMeta.statusKey}`"
+                >{{ currentAdvisoryMeta.statusText }}</span>
+              </header>
+              <p v-if="currentAdvisoryMeta.title" class="cp-advcard__title">{{ currentAdvisoryMeta.title }}</p>
+              <p v-if="currentAdvisoryMeta.text" class="cp-advcard__body">{{ currentAdvisoryMeta.text }}</p>
+              <footer v-if="currentAdvisoryMeta.learnerNote" class="cp-advcard__foot">
+                {{ currentAdvisoryMeta.learnerNote }}
+              </footer>
+            </section>
 
           <!-- 2026-11-30：顶部浅蓝读数条退役——全局课数已在步点右上角，本节轮次/理解率
                在下方卡片头；这里只保留「评估与控制态」这一块高信号信息。 -->
@@ -1338,7 +1365,7 @@ import {
 } from './cockpitPathViews'
 import {
   buildLearnLessons, buildLessonTree, lessonStateLabel, lessonNumberOf,
-  countDoneLessons, type LearnLesson
+  countDoneLessons, type LearnLesson, type TeachHistoryItem
 } from './cockpitLessons'
 import { useCockpitStages, stageFlow, type StageKey } from './cockpitStages'
 import RunStatusPanel from './session-cockpit/RunStatusPanel.vue'
@@ -1775,57 +1802,132 @@ function goSessionAudit() {
   void router.push({ path: '/admin/session-audit', query: { session: sessionId.value } })
 }
 
-/** 真实会话的教学建议（advisory）：接口字段为松类型，仅取有效档位渲染。
- *  既有数据是结构化对象（ui.title / ui.body），旧注释假设的扁平 title/text 从未在生产里出现过，
- *  结果建议条与「学员处置」徽章对真实会话恒不可达。两种形态都吃。 */
-const realAdvisory = computed(() => {
-  /* 真实控制台首屏不预载课时详情（teachingDetail 为空），建议在会话载荷的 teaching 下；
-     单课详情打开后再优先用该课自己的建议。 */
-  const raw = teachingDetail.value?.advisory
-    ?? asRecord(session.value?.teaching).advisory
-    ?? (session.value as Record<string, unknown> | null)?.advisory
+/**
+ * 建议处理状态词表（2026-12-05）。
+ *
+ * 四档来自后端 `advisoryStatusOf`：它合看学习者侧 `learnerResponse.action` 与路径表
+ * `replanReason`（真重排是否发生），因为「学习者点了确认」和「路径真的改了」是两件事。
+ * `adopt_pending` 不能简化成「已采纳」——那会让运营以为路径已经调整过。
+ */
+const ADVISORY_STATUS_TEXT: Record<LearnLesson['advisoryStatus'], string> = {
+  pending: '待确认',
+  adopted: '已采纳并调整路径',
+  adopt_pending: '已确认，待重排',
+  dismissed: '学习者保持原计划',
+}
+
+/**
+ * 真实会话的教学建议（advisory）—— **按课次**解析（2026-12-05 归位）。
+ *
+ * 数据形态（实测）：`teaching_sessions.advisory` 每节课一行，同一路径可有多条
+ * （样例路径 3 条：13:04 / 13:17 / 13:28）。所以建议天然属于「某一节课的课后评估产物」，
+ * 此前被抬成横跨四阶段的全局黄条，出处彻底断链。
+ *
+ * 解析口径：
+ * - 优先读当前查看课的详情（teachingDetail.advisory）—— 左侧切到第几课就是第几课的建议
+ * - 首屏未预载详情时退回会话级 teaching.advisory（即最新那节课的建议）
+ * 既有数据是结构化对象（ui.title / ui.body），旧注释假设的扁平 title/text 从未在生产出现，
+ * 两种形态都吃。
+ */
+function parseAdvisory(raw: unknown): {
+  priority: string
+  title: string
+  text: string
+  status: LearnLesson['advisoryStatus']
+  learnerLabel: string
+  learnerAt: string
+} | null {
   let a: Record<string, unknown> = {}
   if (typeof raw === 'string') { try { a = asRecord(JSON.parse(raw)) } catch { a = {} } } else a = asRecord(raw)
   const ui = asRecord(a.ui)
   const priority = String(a.priority || '')
   const title = String(a.title || ui.title || '')
   const text = String(a.text || ui.body || '')
+  /* shouldSuggest=false 的建议（判据给了但系统认为不必打扰）不展示成「建议」——
+     它会渲染成一条「建议你别调整」，读者只会困惑。判据本身仍留在原文里。 */
+  if (a.shouldSuggest === false) return null
   if (!priority || priority === 'none') return null
   if (!title && !text) return null
-  return { priority, ...(title ? { title } : {}), ...(text ? { text } : {}) }
+  const lr = asRecord(a.learnerResponse)
+  const action = String(lr.action || '')
+  const learnerLabelMap: Record<string, string> = {
+    keep: '学习者选择保持原计划', later: '学习者稍后再看', preview: '学习者预览过调整', adopt: '学习者确认调整',
+  }
+  return {
+    priority, title, text,
+    /* 状态与课表树同一套口径（后端 advisoryStatusOf 已算过，这里只兜底单课详情场景）：
+       adopt 是否有路径重排留痕由后端判定，前端拿到的是最终档位。 */
+    status: 'pending',
+    learnerLabel: learnerLabelMap[action] || '',
+    learnerAt: String(lr.at || ''),
+  }
+}
+/** 当前查看课的建议（左侧切课即跟随）。 */
+const currentLessonAdvisory = computed(() => {
+  const detail = parseAdvisory(teachingDetail.value?.advisory)
+  if (detail) return detail
+  return parseAdvisory(asRecord(session.value?.teaching).advisory
+    ?? (session.value as Record<string, unknown> | null)?.advisory)
 })
-/** 教学建议条的收起态（2026-11-09 头部降噪）：按「建议身份」记忆——建议内容换了（换会话、
-    后端给了新建议）自动回到展开态，不会被上一个会话的收起态把新建议藏起来。 */
-const advisoryCollapsed = ref(false)
-const advisoryKey = computed(() => {
-  const a = realAdvisory.value
-  return a ? `${a.priority}|${a.title || ''}|${a.text || ''}` : ''
+/** 当前查看课在课表里的记录（供出处行取「第 X 课」与状态）。 */
+const currentLessonRow = computed(() => {
+  const id = selectedTeachingSessionId.value || firstText(bindings.value.teachingSessionId)
+  if (id) {
+    const bySession = learnLessons.value.find((l) => l.teachingSessionId === id)
+    if (bySession) return bySession
+  }
+  const taskId = firstText(bindings.value.currentTaskId)
+  return taskId ? learnLessons.value.find((l) => l.taskId === taskId) || null : null
 })
-watch(advisoryKey, () => { advisoryCollapsed.value = false })
-const advisoryFullText = computed(() => {
-  const a = realAdvisory.value
-  if (!a) return ''
-  return [a.title, a.text].filter(Boolean).join(' · ')
+/** 当前课次建议的「出处 + 处理状态」——卡片与轻提示共用。 */
+const currentAdvisoryMeta = computed(() => {
+  const a = currentLessonAdvisory.value
+  if (!a) return null
+  const row = currentLessonRow.value
+  const n = row ? lessonNumber(row.taskId) : null
+  const at = row?.advisoryAt ? msgStamp(row.advisoryAt) : ''
+  /* 状态优先取后端算好的档位（advisoryStatusOf 合看了 learnerResponse 与路径 replanReason），
+     拿不到时退回学习者侧动作的文字。 */
+  const statusKey = row?.advisoryStatus || 'pending'
+  const statusText = ADVISORY_STATUS_TEXT[statusKey] || ADVISORY_STATUS_TEXT.pending
+  return {
+    ...a,
+    lessonNo: n,
+    /** 出处行：`第 5 课后评估建议 · 11-27 22:15`（时间缺失时不写破折号） */
+    origin: [n ? `第 ${n} 课后评估建议` : '课后评估建议', at].filter(Boolean).join(' · '),
+    statusKey,
+    statusText,
+    /** 学习者侧动作作为补充（与运营视角状态并存，二者不是一回事） */
+    learnerNote: a.learnerLabel && a.learnerLabel !== statusText ? a.learnerLabel : '',
+  }
 })
+/** 路径上所有带建议的课次（路径层锚点取最新一条）。 */
+const advisoryLessons = computed(() =>
+  learnLessons.value.filter((l) => l.hasAdvisory && l.teachingSessionId)
+)
+/** 最新一条带建议的课次：路径层锚点只指它，不再逐条铺开。 */
+const latestAdvisoryLesson = computed(() => {
+  const list = advisoryLessons.value
+  if (!list.length) return null
+  return list.reduce((a, b) => (String(b.advisoryAt || '') > String(a.advisoryAt || '') ? b : a))
+})
+/** 点路径层锚点 / 课表树标记：切到 04 总结 并选中那节课。 */
+function jumpToAdvisoryLesson(lesson: LearnLesson): void {
+  if (lesson.teachingSessionId) selectedTeachingSessionId.value = lesson.teachingSessionId
+  void selectStageTab('wrapup')
+  void loadTeachingDetail(lesson.teachingSessionId || undefined, { silent: true })
+}
+
 /* 课堂类型（正课 / 复习课 / 延伸课）的三个显示派生已随 2026-12-05 头部降噪退役：
    类型是**单节课**的属性，挂在页面主标题行（整条路径的 hero）上属层级错配——
    读者会以为整条路径都是复习课。类型信息在「学习」页签的课表与本节标题里给，
    那是读者真正关心它的地方。sessionModeText/BadgeCls/Title 本身仍在 statusText.ts，
    教学会话列表与学习者详情仍在用，这里只是不再在座舱 hero 上消费它们。 */
 
-/** 建议处置（v0 只留痕）：advisory.learnerResponse = 学员对建议的「保留/稍后再看/预览」 */
-const learnerAdvisoryResponse = computed(() => {
-  const raw = teachingDetail.value?.advisory
-    ?? asRecord(session.value?.teaching).advisory
-    ?? session.value?.advisory
-  let obj: Record<string, unknown> = {}
-  if (typeof raw === 'string') { try { obj = asRecord(JSON.parse(raw)) } catch { obj = {} } } else obj = asRecord(raw)
-  const r = asRecord(obj.learnerResponse)
-  const action = String(r.action || '')
-  if (!action) return null
-  const label: Record<string, string> = { keep: '保留原路径', later: '稍后再看', preview: '预览过调整' }
-  return { action, label: label[action] || action, at: String(r.at || '') }
-})
+/* 建议处置的旧派生（learnerAdvisoryResponse）已并入 currentAdvisoryMeta：
+   学习者侧动作现在与运营视角状态同屏展示（二者不是一回事，见 ADVISORY_STATUS_TEXT 注释）。 */
+
+/** 延伸学观测（#124）：只观测不进重排——延伸段学到的内容与负荷在此如实呈现 */
 
 /** 延伸学观测（#124）：只观测不进重排——延伸段学到的内容与负荷在此如实呈现 */
 const extensionObservability = computed(() => {
@@ -2056,14 +2158,23 @@ const learnerOnly = ref(false)
 const fallbackLearnConversationMessages = computed(() => transcriptMessages(asRecord(conversations.value.learning).messages))
 const teachingSessionHistory = computed(() => {
   const history = learningResult.value.teachingSessionHistory
-  if (!Array.isArray(history)) return [] as Array<{ id: string; taskId: string; taskTitle: string; status: string }>
+  if (!Array.isArray(history)) return [] as TeachHistoryItem[]
   const seen = new Set<string>()
   return history.map(asRecord).map((item) => ({
     id: firstText(item.teachingSessionId),
     taskId: firstText(item.taskId),
     taskTitle: firstText(item.taskTitle),
     // 终态随行（completed/discarded/...）：同课多会话时 buildLearnLessons 挑有总结的那条
-    status: normalized(item.status)
+    status: normalized(item.status),
+    /* 建议归位（2026-12-05）：后端 teachingSessionHistoryOf 已按课次下发
+       hasAdvisory / advisoryAt / advisoryStatus（建议本体按 sessionId 存，从不覆盖），
+       这里原样透传给课表树做逐课标记。 */
+    hasAdvisory: item.hasAdvisory === true,
+    advisoryAt: firstText(item.advisoryAt),
+    advisoryStatus: (['pending', 'adopted', 'adopt_pending', 'dismissed'] as const)
+      .includes(item.advisoryStatus as never)
+      ? (item.advisoryStatus as TeachHistoryItem['advisoryStatus'])
+      : undefined,
   })).filter((item) => item.id && !seen.has(item.id) && !!seen.add(item.id))
 })
 const teachingDetailMessages = computed(() => transcriptMessages(teachingDetail.value?.messages))
@@ -2840,19 +2951,30 @@ watch([heroTitle, subPage], ([title, sp]) => {
    不再回写路径名——原行为让顶栏读成「用户账号 / 路径名」，看不出是哪节课。
    只在有学习者来源（subPage.from）的真实课堂里生效；路径列表 / 目标对话等入口
    保持原有的路径名回写（那些入口的上级不是学习者，路径名才是正确对象）。
-   可覆盖的既有标签：空 / 裸 id / 泛型兜底 / 路径名（路径回写可能早于或晚于载荷）。 */
+   可覆盖的既有标签：空 / 裸 id / 泛型兜底 / 路径名（路径回写可能早于或晚于载荷）。
+
+   2026-12-05 修复（走查：左栏选中第 3 课，面包屑还停在入口时的第 5 课）：
+   原先恒取 `session.value.teaching.topic`——那是**最新那节课**的主题，不跟随左侧切课。
+   运营在课表里点来点去，顶上却一直是进来时那一节，容易看串。
+   现在优先取当前查看课的主题（teachingDetail.topic），拿不到才退回会话级最新课。 */
 const classroomCrumbTitle = computed(() => {
   if (!isRealMode.value || realKind.value !== 'teaching') return ''
   if (!subPage.value?.from) return ''
+  const viewed = firstText(String(asRecord(teachingDetail.value).topic || ''))
+  if (viewed) return viewed
   return firstText(String(asRecord(session.value?.teaching).topic || ''))
 })
+/* 可覆盖判据（2026-12-05 补：切课要能改写）。
+   原白名单只认「空 / 裸 id / 几枚泛型名 / 路径名」，于是**第一次**写入课堂主题之后就锁死了：
+   运营在左侧切到第 3 课，面包屑仍停在第 5 课（那个主题不在白名单里，被判「不许覆盖」）。
+   现在只保留一条排除：**路径名不被课堂主题顶掉**（从路径列表进来时，面包屑该是路径名）。
+   其余名字一律允许跟着当前查看的课改写。 */
 watch([classroomCrumbTitle, subPage], ([title, sp]) => {
   if (!title || !sp || sp.id !== sessionId.value || sp.label === title) return
   const pathTitle = firstText(pathDetailTitle.value || '')
-  const overwritable = !sp.label || sp.label === sp.id
-    || sp.label === '目标对话' || sp.label === '真实课堂' || sp.label === '学习路径'
-    || (!!pathTitle && sp.label === pathTitle)
-  if (!overwritable) return
+  /* 路径名不被课堂主题顶掉：从路径列表进来时面包屑该是路径名。
+     除此之外的名字（空 / 裸 id / 泛型占位 / 上一个课堂主题）都允许跟着当前课改写。 */
+  if (!!pathTitle && sp.label === pathTitle) return
   setSubPageLabel(title)
 }, { immediate: true })
 
@@ -4297,11 +4419,9 @@ async function copyRawJson() {
   background: var(--mk-amber-bg); color: var(--mk-amber);
   font-size: var(--mk-fs-micro); line-height: 1.65;
 }
-/* 建议正文：默认单行省略（头部降噪），完整文案始终在 title；收起态只剩标题行 */
-.cp-advisory__text { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cp-advisory--collapsed { padding: 5px 12px; line-height: 1.3; }
-.cp-advisory--collapsed .cp-advisory__text { display: none; }
-.cp-advisory__toggle { flex: none; margin-left: auto; font-size: var(--mk-fs-micro); color: inherit; text-decoration: underline; }
+/* 建议正文的收起/展开那套壳已随 2026-12-05 归位退役（黄条本身就是被撤掉的东西）。
+   剩下的 .cp-advisory 只服务运行时横幅（延伸课观测 / 卡住归因 / 超时读数），其中文本不做省略。 */
+.cp-advisory__text { min-width: 0; flex: 1 1 auto; }
 /* 课时健康读数条（P1#7）：发丝线分隔、label faint、读数 mono 等宽 */
 .cp-advisory .mk-badge { flex: none; }
 
@@ -4441,6 +4561,21 @@ async function copyRawJson() {
   font-size: var(--mk-fs-micro); color: var(--mk-faint);
 }
 .cp-stage-meta--tools { justify-content: flex-end; padding-top: 6px; padding-bottom: 0; }
+/* 路径层建议指针（2026-12-05）：一行弱字 + 可点，无底色无边框。
+   它存在的唯一理由是「刚进页面也能察觉有建议」，所以必须轻到不构成第二条横幅。 */
+.cp-adv-ptr { padding-top: 8px; padding-bottom: 0; }
+.cp-adv-ptr__btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+  cursor: pointer;
+  text-align: left;
+}
+.cp-adv-ptr__btn:hover { color: var(--mk-ink); }
+.cp-adv-ptr__status { color: var(--mk-amber); }
 /* 未进入阶段的居中轻空态：不给灰课表树，也不给死黑空栏 */
 .cp-stage-empty {
   display: grid; gap: 6px; place-items: center; text-align: center;
@@ -5481,6 +5616,22 @@ async function copyRawJson() {
 }
 .cp-lesson-head__state { padding: 2px 9px; border-radius: var(--mk-radius-xs); font-size: var(--mk-fs-micro); font-weight: 800; background: var(--mk-surface-2); color: var(--mk-muted); }
 .cp-lesson-head__state[data-state='done'] { background: var(--mk-green-bg); color: var(--mk-green); }
+/* 本课有建议的轻提示（2026-12-05）：一行弱字 + 可点链接，不占横幅高度。
+   放在标题区（justify-self: start 与其他 meta 行同列），跟着课头一起滚走。 */
+.cp-lesson-head__adv {
+  justify-self: start;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+  cursor: pointer;
+  text-align: left;
+}
+.cp-lesson-head__adv:hover { color: var(--mk-muted); }
+.cp-lesson-head__adv-link { color: var(--mk-blue-text); }
 .cp-lesson-head__state[data-state='active'] { background: var(--mk-blue-bg); color: var(--mk-blue-text); }
 .cp-lesson-head__state[data-state='failed'] { background: var(--mk-red-bg); color: var(--mk-red); }
 
@@ -5530,6 +5681,57 @@ async function copyRawJson() {
   color: var(--mk-muted);
 }
 .cp-wrapup-detail .cp-lesson-wrapup { margin-bottom: 0; }
+
+/* 路径调整建议卡（2026-12-05 归位）：1px 中性细框，只有状态词带色。
+   它是这节课的产物，长在这节课的总结里——不再横跨四阶段当全局黄条。 */
+.cp-advcard {
+  margin: 10px 20px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-md);
+  background: transparent;
+  display: grid;
+  gap: 6px;
+}
+.cp-advcard__head {
+  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+}
+/* 出处是本卡的身份：比正文略重，但不抢标题 */
+.cp-advcard__origin {
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+  color: var(--mk-muted);
+  font-variant-numeric: tabular-nums;
+}
+/* 处理状态：唯一带色的元素。待确认用琥珀，已采纳用中性（已办完不用催），
+   已确认待重排保留琥珀（还差一步），保持原计划用灰（是结论不是待办）。 */
+.cp-advcard__status {
+  font-size: var(--mk-fs-micro);
+  font-weight: 500;
+  color: var(--mk-faint);
+  padding: 0 6px;
+  border-radius: var(--mk-radius-xs);
+  background: var(--mk-surface-2);
+}
+.cp-advcard__status--pending,
+.cp-advcard__status--adopt_pending { color: var(--mk-amber); }
+.cp-advcard__title {
+  margin: 0;
+  font-size: var(--mk-fs-body);
+  font-weight: 600;
+  color: var(--mk-ink);
+}
+.cp-advcard__body {
+  margin: 0;
+  font-size: var(--mk-fs-micro);
+  line-height: 1.7;
+  color: var(--mk-muted);
+}
+/* 学习者侧动作作为补充事实（与运营视角状态不是一回事，二者并存） */
+.cp-advcard__foot {
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+}
 /* 评估与控制态（2026-11-30）：四格核心指标 + 单行控制键值。
    主值放大加粗做视觉锚点；统计/偏差降为浅灰副行，不再把三个数写成一条长句。 */
 .cp-state {

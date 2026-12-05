@@ -94,18 +94,36 @@ describe('页头去重', () => {
   })
 })
 
-describe('教学建议条 · 可收起', () => {
-  it('有收起/展开钮，收起态只剩标题行并收紧行高', () => {
-    expect(CP).toContain('cp-advisory__toggle')
-    expect(CP).toContain('advisoryCollapsed')
-    expect(CP).toMatch(/\.cp-advisory--collapsed \{ padding: 5px 12px;/)
-    expect(CP).toMatch(/\.cp-advisory--collapsed \.cp-advisory__text \{ display: none;/)
+/* 2026-12-05 归位：全局「教学建议」黄条整块撤除。
+   理由：建议本身是**某节课的课后评估产物**（存 teaching_sessions.advisory，每课次一条），
+   被抬成横跨四阶段的常驻横幅后出处断链——读者看不出是哪节课产出的，
+   也没法对应多节课先后给过不同建议的历史场景。
+   现在归位到触发它的课次：04 总结 里出完整卡片，03 学习 顶栏只留一行轻提示，
+   课表树与路径层各有一个可定位的指针。 */
+describe('教学建议 · 归位到课次（2026-12-05）', () => {
+  it('四阶段上方的全局黄条已撤，且不再有收起/展开那套壳', () => {
+    expect(CP).not.toContain('cp-advisory__toggle')
+    expect(CP).not.toContain('advisoryCollapsed')
+    expect(CP).not.toContain('advisoryFullText')
+    // 非建议类的运行时横幅（延伸课观测 / 卡住归因 / 超时）确实属于会话级，保留
+    expect(CP).toContain('extensionObservability')
   })
 
-  it('正文默认单行省略，完整文案始终在 title；收起态按建议身份重置', () => {
-    expect(CP).toMatch(/\.cp-advisory__text \{[\s\S]{0,200}?text-overflow: ellipsis/)
-    expect(CP).toContain(':title="advisoryFullText"')
-    expect(CP).toMatch(/watch\(advisoryKey, \(\) => \{ advisoryCollapsed\.value = false \}\)/)
+  it('04 总结 内的建议卡三要素齐全：出处 + 正文 + 处理状态', () => {
+    expect(CP).toContain('cp-advcard__origin')
+    expect(CP).toContain('cp-advcard__body')
+    expect(CP).toContain('cp-advcard__status')
+    // 出处行由课次序号 + 触发时刻拼成，不是匿名「教学建议」
+    expect(CP).toContain('课后评估建议')
+    expect(CP).toContain('ADVISORY_STATUS_TEXT')
+  })
+
+  it('03 学习 顶栏与路径层各有一个只做定位的轻指针，正文只在总结卡里', () => {
+    expect(CP).toContain('cp-lesson-head__adv')
+    expect(CP).toContain('cp-adv-ptr')
+    // 两处都靠 jumpToAdvisoryLesson 切到该课总结，不复制建议正文
+    expect(CP).toContain('jumpToAdvisoryLesson')
+    expect(CP).toMatch(/function jumpToAdvisoryLesson[\s\S]{0,300}?selectStageTab\('wrapup'\)/)
   })
 })
 

@@ -26,6 +26,18 @@
              完成态只靠静默中性色，选中态只靠左侧 2px 蓝条 + 极淡蓝底。 -->
         <span class="cp-learn-tree__num" aria-hidden="true">{{ String(numberOf(l.taskId)).padStart(2, '0') }}</span>
         <span class="cp-learn-tree__title">{{ l.title }}</span>
+        <!-- 建议标记（2026-12-05 归位）：这节课后产出过路径调整建议。
+             外壳「教学会话」列表的 `有建议` 列看得见这件事，点进详情页左侧却毫无标记——
+             读者看不出是哪一节产出的。这里补一枚极克制的小点 + `建议` 二字：
+             用琥珀是因为它属于「你可以看一眼」而非「出事了」，与全站告警色不同档。
+             悬停给完整类型与处理状态（不占宽度）。 -->
+        <span
+          v-if="l.hasAdvisory"
+          class="cp-learn-tree__adv"
+          :class="`cp-learn-tree__adv--${l.advisoryStatus}`"
+          :title="advisoryTitleOf(l)"
+          aria-label="本课后有路径调整建议"
+        ><i class="cp-learn-tree__adv-dot" aria-hidden="true"></i>建议</span>
       </button>
     </div>
   </nav>
@@ -52,6 +64,23 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{ select: [taskId: string] }>()
+
+/** 建议标记的悬停说明（2026-12-05）：说清「什么时候给的」「现在什么状态」。
+ *  文案与 SessionCockpit 的 ADVISORY_STATUS_TEXT 同源口径，但组件不引父页常量
+ *  （本组件被学习/总结两页共用，不该反向依赖父页状态字典），这里只写最小可读集合。 */
+const ADV_TITLE: Record<LearnLesson['advisoryStatus'], string> = {
+  pending: '待确认',
+  adopted: '已采纳并调整路径',
+  adopt_pending: '已确认，待重排',
+  dismissed: '学习者保持原计划',
+}
+function advisoryTitleOf(l: LearnLesson): string {
+  const at = l.advisoryAt ? new Date(l.advisoryAt) : null
+  const when = at && !Number.isNaN(at.getTime())
+    ? `（${at.getMonth() + 1}-${String(at.getDate()).padStart(2, '0')} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}）`
+    : ''
+  return `本课后评估产出路径调整建议${when} · ${ADV_TITLE[l.advisoryStatus] || '待确认'}`
+}
 </script>
 
 <style scoped>
@@ -143,6 +172,32 @@ const emit = defineEmits<{ select: [taskId: string] }>()
 }
 .cp-learn-tree__lesson.is-active .cp-learn-tree__num { color: var(--mk-blue-text); }
 .cp-learn-tree__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 建议标记（2026-12-05）：琥珀小点 + 弱字，贴在课名右缘。
+   它必须比课名弱、比序号略强——读者扫一列找「哪节有建议」时能一眼命中，
+   但读正文时不会反复拽走注意力。已处理（adopted/dismissed）的再压一档，只用灰点。 */
+.cp-learn-tree__adv {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding-left: 6px;
+  font-size: var(--mk-fs-micro);
+  font-weight: 500;
+  color: var(--mk-amber);
+  white-space: nowrap;
+}
+.cp-learn-tree__adv-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--mk-amber);
+}
+/* 已定论的建议（采纳 / 保持原计划）不再用琥珀催人看：退成灰点 + 灰字 */
+.cp-learn-tree__adv--adopted,
+.cp-learn-tree__adv--dismissed { color: var(--mk-faint); }
+.cp-learn-tree__adv--adopted .cp-learn-tree__adv-dot,
+.cp-learn-tree__adv--dismissed .cp-learn-tree__adv-dot { background: var(--mk-faint); }
 
 /* 总结页变体：可选课与不可选课的差别只留透明度，不再另起一套颜色 */
 .cp-wrapup-tree .cp-learn-tree__lesson.is-unavailable { opacity: 0.42; cursor: default; }

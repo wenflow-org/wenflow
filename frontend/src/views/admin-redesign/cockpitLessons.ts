@@ -22,6 +22,17 @@ export interface LearnLesson {
   teachingSessionId: string
   /** 这节课是否已有总结（由所选课堂会话终态推断，判据见 sessionHasSummary） */
   hasSummary: boolean
+  /**
+   * 这节课后是否产出过路径调整建议（2026-12-05 教学建议归位）。
+   * 建议存在 teaching_sessions.advisory，**每课次各一条、从不覆盖**，所以课表树可以逐课标出
+   * 「哪几节给过建议」。此前该信息只在外壳「教学会话」列表的 `有建议` 列可见，
+   * 点进详情页左侧 01~07 却毫无标记，运营看不出是哪一节产出的。
+   */
+  hasAdvisory: boolean
+  /** 建议触发时刻（供「第 X 课后 · 11-27 22:15」出处行） */
+  advisoryAt: string
+  /** 处理状态（待确认 / 已采纳并调整 / 已确认待重排 / 学习者选择保持原计划） */
+  advisoryStatus: 'pending' | 'adopted' | 'adopt_pending' | 'dismissed'
 }
 
 export interface TeachHistoryItem {
@@ -30,6 +41,10 @@ export interface TeachHistoryItem {
   taskTitle: string
   /** 会话终态（completed/discarded/...）：同课多会话时用于挑选有总结的那条 */
   status?: string
+  /** 该课次是否产出过路径调整建议（2026-12-05；见 LearnLesson.hasAdvisory） */
+  hasAdvisory?: boolean
+  advisoryAt?: string | null
+  advisoryStatus?: 'pending' | 'adopted' | 'adopt_pending' | 'dismissed'
 }
 
 /** 课堂会话终态 → 是否已有总结：completed 是全量总结，timeout / finalization_failed
@@ -67,11 +82,26 @@ export function buildLearnLessons(
       let state: LessonState = 'pending'
       let teachingSessionId = ''
       let hasSummary = false
+      let hasAdvisory = false
+      let advisoryAt = ''
+      let advisoryStatus: LearnLesson['advisoryStatus'] = 'pending'
       if (t.completed) {
         state = 'done'
         const picked = historyByTask.get(t.id)
         teachingSessionId = picked?.id || ''
         hasSummary = sessionHasSummary(picked?.status)
+        /* 建议归位（2026-12-05）：建议是按课次存的，所以课表树可以逐课标出。
+           注意**不跟随分级取优**——那套规则是给「有总结的那条会话」挑代表，
+           而建议可能落在同课的另一条会话上；这里按 taskId 汇总整组历史，
+           任一课次有建议即标真，时刻取最新的那条。 */
+        const group = history.filter((h) => h.taskId === t.id && h.hasAdvisory)
+        if (group.length) {
+          hasAdvisory = true
+          const newest = group.reduce((a, b) =>
+            String(b.advisoryAt || '') > String(a.advisoryAt || '') ? b : a)
+          advisoryAt = String(newest.advisoryAt || '')
+          advisoryStatus = newest.advisoryStatus || 'pending'
+        }
       }
       if (t.id === current.currentTaskId) {
         /* 已完成课不得被 currentTaskId 回写成「进行中/失败」（F2-1 单源）：真实教学会话
@@ -90,7 +120,10 @@ export function buildLearnLessons(
           teachingSessionId = current.currentTeachingId
         }
       }
-      lessons.push({ taskId: t.id, title: t.title, milestone: m.title, state, teachingSessionId, hasSummary })
+      lessons.push({
+        taskId: t.id, title: t.title, milestone: m.title, state, teachingSessionId, hasSummary,
+        hasAdvisory, advisoryAt, advisoryStatus,
+      })
     }
   }
   return lessons

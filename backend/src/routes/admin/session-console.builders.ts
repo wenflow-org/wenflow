@@ -389,6 +389,10 @@ export async function resolvePathView(path: any) {
     completedTasks,
     milestones: buildMilestonesView(milestones),
     createdAt: path.createdAt || null,
+    /* 重排留痕（2026-12-05 教学建议归位）：路径被采纳建议后真正重排过才写 replanReason。
+       前端要回答「那条建议后来怎么了」，光看学习者点没点「确认」不够——
+       点了确认但重排没发生，和重排真的发生了，是两件事。 */
+    replanReason: path.replanReason || null,
   };
 }
 

@@ -639,7 +639,11 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     w.unmount();
   });
 
-  it('无知识数据整卡不渲染（双栏收单栏）；虚拟会话 hero 副文带学习者名；advisory 条保留', async () => {
+  /* 2026-12-05 归位：advisory 不再是一条横跨四阶段的常驻横幅，
+     而是落到触发它的那一节课的 04 总结 里。本夹具只喂了扁平 title/text、
+     没有课次历史，所以这里验的是「全局黄条已不存在」而不是「卡片出现」——
+     卡片渲染由 sessionCockpit.real 的建议用例覆盖。 */
+  it('无知识数据整卡不渲染（双栏收单栏）；虚拟会话 hero 副文带学习者名；全局 advisory 条已撤', async () => {
     const payload = virtualLearningPayload();
     payload.data.advisory = { priority: 'low', title: '节奏偏慢', text: '可适当加快' };
     stableVirtualApi.getVirtualSession.mockResolvedValue(payload);
@@ -651,9 +655,8 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
 
     expect(w.find('.mk-hero__sub').text()).toContain('学习者 王小明');
 
-    // advisory 条（真实会话/虚拟会话通用）迁移后仍在
-    expect(w.find('.cp-advisory').exists()).toBe(true);
-    expect(w.find('.cp-advisory').text()).toContain('节奏偏慢');
+    // 2026-12-05：那条横跨四阶段的常驻黄条已撤（建议归位到课次）
+    expect(w.find('.cp-advisory').exists()).toBe(false);
 
     w.unmount();
   });

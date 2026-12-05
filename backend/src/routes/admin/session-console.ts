@@ -194,9 +194,11 @@ async function buildTeachingConsole(session: any) {
         taskRuntime: { status: session.status },
         /* 同路径课堂清单（2026-10-12 走查：Learn 页签要能就地切换课堂看）：
            前端课程树凭它把每节课映射到课堂会话 id（teachingSessionHistory 契约，
-           与虚拟会话 stageResults.teaching 同形）。 */
+           与虚拟会话 stageResults.teaching 同形）。
+           2026-12-05：advisoryStatus 需要知道「路径是否真的重排过」，见 advisoryStatusOf。 */
         teachingSessionHistory: teachingSessionHistoryOf(
-          session.learningPathId ? await findTeachingSessionsByPathId(session.learningPathId) : []
+          session.learningPathId ? await findTeachingSessionsByPathId(session.learningPathId) : [],
+          !!pathView?.replanReason,
         ),
       },
       blackbox: null,
@@ -209,14 +211,58 @@ async function buildTeachingConsole(session: any) {
 /** 同路径课堂清单 → 前端 teachingSessionHistory 契约（课程树把每节课映射到课堂会话 id）。
  *  只取定位所需字段：单课正文不进清单（点开时由 /:sessionId 按需取）。
  *  导出给虚拟会话详情复用（virtual-learners.ts）：两个控制台必须下发同一形状，否则
- *  「真实会话点得开已上完的课、虚拟会话点不开」又是一处两套说法。 */
-export function teachingSessionHistoryOf(sessions: any[]) {
-  return (sessions || []).map((s: any) => ({
-    teachingSessionId: s.id,
-    taskId: s.taskId,
-    taskTitle: null,
-    status: s.status,
-  }));
+ *  「真实会话点得开已上完的课、虚拟会话点不开」又是一处两套说法。
+ *
+ *  2026-12-05（教学建议归位）：补 advisory 摘要。此前只给 id/taskId/status，前端课表树
+ *  无从判断「哪一节课后产出过路径调整建议」——外壳「教学会话」列表的 `有建议` 列看得见，
+ *  点进详情页左侧 01~07 却没有任何标记。建议本体按课次存在 teaching_sessions.advisory
+ *  （每节一条，实测同路径可有多条，从不覆盖），这里只投影**判定所需的极小摘要**：
+ *  - hasAdvisory：是否存在且 shouldSuggest 为真（无建议的行不占载荷）
+ *  - advisoryAt：触发时刻（取 endTime 优先，其次 updatedAt），供「第 X 课后 · 时间」出处行
+ *  - advisoryStatus：处理状态，由 learnerResponse.action 与路径 replanReason 联合推导
+ *  正文（ui.title / ui.body）不在清单里下发——它只属于触发它的那节课，点开该课再取。
+ */
+export function teachingSessionHistoryOf(sessions: any[], pathHasReplan = false) {
+  return (sessions || []).map((s: any) => {
+    const advisory = parseJsonSafe<any>(s.advisory, null)
+    const hasAdvisory = !!(advisory && advisory.shouldSuggest === true)
+    return {
+      teachingSessionId: s.id,
+      taskId: s.taskId,
+      taskTitle: null,
+      status: s.status,
+      hasAdvisory,
+      ...(hasAdvisory
+        ? {
+            advisoryAt: s.endTime || s.updatedAt || s.createdAt || null,
+            advisoryStatus: advisoryStatusOf(advisory, pathHasReplan),
+          }
+        : {}),
+    }
+  });
+}
+
+/**
+ * 建议处理状态（2026-12-05）。
+ *
+ * 数据现状：`teaching_sessions.advisory.learnerResponse.action` 是学习者侧处置
+ * （keep / later / preview / adopt，2026-10-21 起留痕）；路径真正重排会在
+ * `learning_paths.replanReason` 留痕。B 端要回答的是「这条建议后来怎么了」，所以两处合看：
+ *  - adopt 且路径确有 replanReason → `adopted`（已采纳并调整了路径）
+ *  - adopt 但路径无 replanReason   → `adopt_pending`（学习者确认了，重排尚未发生）
+ *  - keep                          → `dismissed`（学习者选择保持原计划）
+ *  - later / preview               → `pending`（尚未定论）
+ *  - 无 learnerResponse            → `pending`（存量 15 条全部是这一档）
+ * 绝不把「无记录」推断成「已忽略」——那是把沉默当否决。
+ */
+export function advisoryStatusOf(
+  advisory: any,
+  pathHasReplan: boolean,
+): 'pending' | 'adopted' | 'adopt_pending' | 'dismissed' {
+  const action = String(advisory?.learnerResponse?.action || '')
+  if (action === 'adopt') return pathHasReplan ? 'adopted' : 'adopt_pending'
+  if (action === 'keep') return 'dismissed'
+  return 'pending'
 }
 
 async function buildGoalConsole(conversation: any) {
@@ -353,7 +399,7 @@ async function buildGoalConsole(conversation: any) {
             extensionRuntime: extensionRuntimeView(latestTeaching.teachingState),
             taskRuntime: { status: latestTeaching.status },
             /* 同路径课堂清单：前端课程树据此映射每节课的课堂会话 id（Learn 就地切换 / 单课总结） */
-            teachingSessionHistory: teachingSessionHistoryOf(teachingSessions),
+            teachingSessionHistory: teachingSessionHistoryOf(teachingSessions, !!pathView?.replanReason),
           }
         : { teachingSessionId: null, currentTaskId: null, wrapup: null },
       blackbox: null,

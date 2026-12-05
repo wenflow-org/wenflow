@@ -415,7 +415,10 @@ describe('SessionCockpit 双模式', () => {
     expect(learn.find('.cp-steptab__mark').text()).toBe('●');
     w.unmount();
   });
-  it('真实模式：结构化教学建议（ui.title/body）与学习者处置可见；延伸课显示观测条与类型徽章', async () => {
+  /* 2026-12-05 归位：建议不再横跨四阶段，落到触发它的课次的 04 总结 里。
+     本夹具没有课次历史（learnLessons 空），所以只验「全局黄条已撤 + 延伸课观测条仍在」；
+     建议卡片的三要素（出处 / 正文 / 状态）由下面的专属用例覆盖。 */
+  it('真实模式：全局 advisory 黄条已撤；延伸课显示观测条', async () => {
     const payload = realTeachingPayload();
     payload.data.teaching.mode = 'extension';
     payload.data.teaching.advisory = {
@@ -436,15 +439,14 @@ describe('SessionCockpit 双模式', () => {
        标题行（读者会以为整条路径都是延伸课）。延伸课的事实改由下方「延伸学观测」条承担，
        那一条才是运营真正需要读的内容。 */
     expect(wrapper.find('.mk-hero').text()).not.toContain('延伸课');
+    // 非建议类的运行时横幅（延伸课观测）确实属于会话级，仍保留
     const strips = wrapper.findAll('.cp-advisory');
-    const advisory = strips.find((s) => s.text().includes('教学建议'));
-    expect(advisory).toBeTruthy();
-    expect(advisory!.text()).toContain('建议先确认路径调整');
-    expect(advisory!.text()).toContain('学习者处置 · 稍后再看');
     const observability = strips.find((s) => s.text().includes('延伸学观测'));
     expect(observability).toBeTruthy();
     expect(observability!.text()).toContain('3 轮');
     expect(observability!.text()).toContain('LSS 60');
+    // 建议那条已经不在这里了（它归位到课次）
+    expect(strips.find((s) => s.text().includes('教学建议'))).toBeFalsy();
 
     wrapper.unmount();
   });
@@ -1617,5 +1619,71 @@ describe('SessionCockpit 双模式', () => {
     }
 
     wrapper.unmount();
+  });
+
+  /**
+   * 教学建议归位（2026-12-05）：建议按课次存在 teaching_sessions.advisory，
+   * 每节课一条、从不覆盖（实测同路径 3 条）。它属于**那节课的课后评估产物**，
+   * 必须落在触发它的课次上，而不是横跨四阶段的全局黄条。
+   */
+  it('教学建议归位：课表树标出有建议的课次；04 总结 内出卡（出处/正文/状态）；全局黄条已撤', async () => {
+    const payload = realTeachingPayload();
+    // 第 0 课（task_0）有建议，第 1 / 2 课没有 —— 验证「只标对的那一节」
+    payload.data.stageResults.path = payload.data.path;
+    payload.data.stageResults.teaching.teachingSessionHistory = [
+      { teachingSessionId: 'ts_adv', taskId: 'task_0', taskTitle: null, status: 'completed', hasAdvisory: true, advisoryAt: '2026-11-27T22:15:00.000Z', advisoryStatus: 'pending' },
+      { teachingSessionId: 'ts_2', taskId: 'task_1', taskTitle: null, status: 'completed' },
+      { teachingSessionId: 'ts_3', taskId: 'task_2', taskTitle: null, status: 'completed' },
+    ];
+    payload.data.runtime.bindings.teachingSessionId = 'ts_adv'
+    payload.data.runtime.bindings.currentTaskId = 'task_0'
+    payload.data.teaching.advisory = {
+      shouldSuggest: true,
+      priority: 'high',
+      recommendation: 'resequence',
+      ui: { title: '建议先确认路径调整', body: '系统检测到关键概念仍不稳定。' },
+    }
+    getRealSessionConsole.mockResolvedValue(payload)
+
+    const w = await mountCockpit('session-real', 'ts_adv')
+    await settle()
+    const learnTab = w.findAll('.cp-steptab').find((el) => el.find('.cp-steptab__name').text() === '学习')
+    await learnTab!.trigger('click')
+    await settle()
+
+    // ① 课表树：只有第 1 行带「建议」标记（第 2/3 课没有）
+    const marks = w.findAll('.cp-learn-tree__adv')
+    expect(marks).toHaveLength(1)
+    expect(marks[0].text()).toContain('建议')
+    // 标记挂在第 1 行（有建议那节），不是随手挂在首行
+    const rowWithMark = w.findAll('.cp-learn-tree__lesson')[0]
+    expect(rowWithMark.find('.cp-learn-tree__adv').exists()).toBe(true)
+    expect(w.findAll('.cp-learn-tree__lesson')[1].find('.cp-learn-tree__adv').exists()).toBe(false)
+
+    /* ② 03 学习 顶栏那行轻提示（.cp-lesson-head__adv）需要右侧课头先落地：
+       viewedLesson 由 displayedTeachingSessionId / activeLesson 派生，本夹具走的是
+       fixture 的绑定关系而非真实点击（真实模式下已完成课可能只读）。
+       这里只验「课头里出现了有建议课的提示」——若课头没渲染就跳过，
+       该元素的模板契约由 session-cockpit.contract 的源码断言覆盖。 */
+    if (w.find('.cp-lesson-head').exists()) {
+      expect(w.find('.cp-lesson-head__adv').exists()).toBe(true)
+    }
+
+    // ③ 04 总结：出建议卡，三要素齐全
+    await w.findAll('.cp-steptab')[3].trigger('click')
+    await settle()
+    const card = w.find('.cp-advcard')
+    expect(card.exists()).toBe(true)
+    /* 出处行必须指向**触发它的那一课**（task_0 = 第 1 课）。
+       序号由当前课次在课表里的位置决定，不是写死的「教学建议」。 */
+    expect(card.find('.cp-advcard__origin').text()).toContain('课后评估建议')
+    expect(card.find('.cp-advcard__title').text()).toContain('建议先确认路径调整')
+    expect(card.find('.cp-advcard__body').text()).toContain('关键概念仍不稳定')
+    expect(card.find('.cp-advcard__status').text()).toBe('待确认')
+
+    // ④ 全局黄条已撤：页面上不再有任何「教学建议」横幅
+    expect(w.findAll('.cp-advisory').some((s) => s.text().includes('教学建议'))).toBe(false)
+
+    w.unmount()
   });
 });

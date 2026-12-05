@@ -332,7 +332,7 @@
                   :class="`ts-att--${r.attention}`"
                 >{{ r.attention === 'high' ? '高' : r.attention === 'medium' ? '中' : '低' }}</span>
               </td>
-              <td v-if="!isTableCompact && !tsHiddenCols.has('start')">
+              <td v-if="!isTableCompact && !tsHiddenCols.has('start')" class="ts-c-start">
                 <span v-if="r.startAt" class="mk-cell-sub mk-cell-value" :title="startAbsTitle(r)">{{ r.startAt }}</span>
                 <span v-else class="mk-na">—</span>
               </td>
@@ -1264,7 +1264,11 @@ defineExpose({ refreshNow })
    三枚并排 150px 会换行成三行；放到 190px，两行内收敛（徽章 flex-wrap 仍在）。 */
 .ts-c-out { width: 190px; }
 .ts-c-att { width: 50px; }
-.ts-c-start { width: 80px; }
+/* 开始时间列（2026-12-05 走查修复）：原宽 80px，而 relTime 在超过 7 天时输出
+   绝对时间 `2026-10-21 10:30`（12px 等宽约 108px），分钟位被右侧硬切——
+   列表上读到 `2026-10-21 10` 这种断头串。放宽到 116px（含单元格左右 padding 余量），
+   并显式禁止换行：宁可整列略宽，也不让时间在字中间折断。 */
+.ts-c-start { width: 116px; white-space: nowrap; }
 /* 操作列宽与全站表（目标对话 / 学习路径）一致，走全局 .mk-c-act（140px + 右对齐），
    本页不再私写 xx-c-act 宽度（list-cell-dialect 契约）。 */
 /* 课堂列：主标识列。百分比（28–32%）吸收大部分余量，min/max 兜底——
