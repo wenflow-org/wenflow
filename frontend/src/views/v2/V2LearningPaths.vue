@@ -45,12 +45,16 @@
              无任何路径时整区隐藏：空态下五个「0」芯片是噪音（2026-09-24 全新账号走查发现） -->
         <div v-if="cards.length" class="paths__toolbar">
           <div class="filters" role="group" aria-label="按状态筛选">
+            <!-- aria-pressed（2026-12-05 矩阵探针）：这组按钮是单选语义，却只有
+                 `.filter--active` 这个纯视觉标记——读屏用户听不到「当前选中哪个」。
+                 补 pressed 状态，视觉与语义同源（都读 filter === f.key）。 -->
             <button
               v-for="f in filterList"
               :key="f.key"
               type="button"
               class="filter"
               :class="{ 'filter--active': filter === f.key }"
+              :aria-pressed="filter === f.key"
               @click="filter = f.key"
             >
               {{ f.label }} <b>{{ f.count }}</b>
