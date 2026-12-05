@@ -97,10 +97,12 @@ describe('运营中心：空壳「运营待办」页签下线', () => {
     w.unmount()
   })
 
-  it('裸进入把待处理预筛写进 URL；老深链 ?tab=todo 回落「反馈」', async () => {
+  it('裸进入只定「反馈」页签、不预置筛选；老深链 ?tab=todo 回落「反馈」', async () => {
     const bare = await mountAt('/admin/ops-hub')
     expect(bare.router.currentRoute.value.query.tab).toBe('feedback')
-    expect(bare.router.currentRoute.value.query.status).toBe('new')
+    /* 2026-12-05 走查：不再写 ?status=new。默认预筛会让页面一进来就是蓝激活「待处理」胶囊，
+       且待处理为 0 时落成「当前筛选无匹配」异常态。 */
+    expect(bare.router.currentRoute.value.query.status).toBeUndefined()
     expect(bare.w.find(`[role="tab"][aria-selected="true"]`).text()).toBe('反馈')
     bare.w.unmount()
 

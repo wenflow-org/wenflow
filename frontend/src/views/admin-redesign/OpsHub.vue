@@ -300,8 +300,12 @@ onMounted(() => {
 /** 本场景的规范路径（侧栏 id → URL 的唯一映射，见 AdminConsole 的 `scene → /admin/${s}`） */
 const OPS_HUB_PATH = '/admin/ops-hub'
 
-/* 默认落「反馈」页签；裸进入（URL 既无 ?tab 也无 ?status）时把「待处理」预筛写进 URL——
-   「进入运营中心直接看那几条未处理反馈」的可分享/可刷新形态。已有 ?tab 的深链不打扰（尊重调用方意图）。
+/* 默认落「反馈」页签，但**不预置筛选**（2026-12-05 走查）。
+   此前裸进入会把 ?status=new 一并写进 URL（「进来直接看未处理那几条」）。实测两个后果：
+   ① 一进页面左上角就是蓝激活的「状态 待处理」胶囊——用户没点过任何筛选，却像被替自己做了决定；
+   ② 待处理为 0 时落到的不是「暂无反馈」，而是「当前筛选无匹配 + 清除筛选」的异常态，
+      看上去像页面坏了。列表默认给全量（后端顺序=最新在前），要看未处理由用户自己点那一项。
+   已有 ?tab / ?status 的深链不打扰（尊重调用方意图）。
    2026-11-09 走查修复（地址栏停在上一页）：原实现在 onMounted 里写，而场景切换是 AdminConsole 的
    scene watch 异步 push——挂载时 route 往往还停在上一页，**不带 path 的 replace 会以旧 path 解析**
    并把在途 push 顶掉，实测「总览 → 运营中心」地址栏留在 /admin/overview（刷新/分享/后退全落错页）。
@@ -311,7 +315,7 @@ watch(
   (p) => {
     if (!router || p !== OPS_HUB_PATH) return
     if (route?.query.tab || route?.query.status) return
-    void router.replace({ path: OPS_HUB_PATH, query: { ...route.query, tab: 'feedback', status: 'new' } })
+    void router.replace({ path: OPS_HUB_PATH, query: { ...route.query, tab: 'feedback' } })
   },
   { immediate: true }
 )

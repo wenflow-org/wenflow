@@ -172,11 +172,13 @@ describe('运营中心 · 默认预筛等路径就位后再写', () => {
     w.unmount()
   })
 
-  it('路径落到本场景后才补默认预筛（裸进入仍是可刷新/可分享的待处理视图）', async () => {
+  it('路径落到本场景后才补默认页签；裸进入不预置筛选（2026-12-05 走查）', async () => {
     const { w, router } = await mountAt('/admin/ops-hub', OpsHub)
 
     expect(router.currentRoute.value.path).toBe('/admin/ops-hub')
-    expect(router.currentRoute.value.query).toEqual({ tab: 'feedback', status: 'new' })
+    /* 裸进入只定页签：此前还写了 ?status=new，一进页面左上角就是蓝激活「待处理」胶囊，
+       待处理为 0 时落成「当前筛选无匹配 + 清除筛选」的异常态——像页面坏了。 */
+    expect(router.currentRoute.value.query).toEqual({ tab: 'feedback' })
     w.unmount()
   })
 
@@ -187,10 +189,12 @@ describe('运营中心 · 默认预筛等路径就位后再写', () => {
     w.unmount()
   })
 
-  it('源码契约：默认预筛挂在 route.path watch 上，onMounted 不再写 URL', () => {
+  it('源码契约：默认页签挂在 route.path watch 上，onMounted 不再写 URL', () => {
     expect(OPSHUB_SRC).toMatch(/const OPS_HUB_PATH = '\/admin\/ops-hub'/)
     expect(OPSHUB_SRC).toMatch(/watch\(\s*\(\) => route\?\.path,/)
-    expect(OPSHUB_SRC).toContain('void router.replace({ path: OPS_HUB_PATH, query: { ...route.query, tab: \'feedback\', status: \'new\' } })')
+    expect(OPSHUB_SRC).toContain('void router.replace({ path: OPS_HUB_PATH, query: { ...route.query, tab: \'feedback\' } })')
+    // 不得再夹带默认筛选值（见上一条用例的走查记录）
+    expect(OPSHUB_SRC).not.toContain("status: 'new' } })")
     // onMounted 只拉数据，不再碰地址栏
     const onMounted = OPSHUB_SRC.slice(OPSHUB_SRC.indexOf('onMounted(() => {'))
     expect(onMounted.slice(0, 200)).not.toContain('router.replace')
