@@ -2886,10 +2886,11 @@ const heroStatusText = computed(() => {
 const heroStatusTone = computed(() => {
   if (!session.value) return 'muted'
   if (isBlackbox.value) {
-    if (autopilotRunning.value) return 'ok'
+    // 2026-12-05：跑着是常态，同样不用绿实心块；只有中断才上红
+    if (autopilotRunning.value) return 'muted'
     if (autopilotQueued.value || autopilotStopping.value) return 'warn'
     if (isInterruptedTerminal.value) return 'bad'
-    if (terminalStatus.value === 'completed') return 'ok'
+    if (terminalStatus.value === 'completed') return 'muted'
     if (isPaused.value) return 'warn'
     return 'muted'
   }
@@ -2901,13 +2902,18 @@ const heroStatusTone = computed(() => {
   if (heroUsesLessonStatus.value) {
     return sessionStatusBadgeCls(lessonLifecycleStatus.value).replace('mk-badge--', '')
   }
+  /* 2026-12-05 Quiet UI：状态标只区分「正常 / 有问题」。
+     completed 是**常态**，不该举一枚亮绿实心块——一个复盘页 90% 的会话都是 completed，
+     那枚绿标不传递任何信息，只把视线从内容上拉走。改中性。
+     只有 failed 保留红色警示（真异常）；paused / created 保留琥珀（需要人插手）。
+     abandoned 本就中性；进行中（default）也不该是蓝实心块，同样中性。 */
   switch (heroLifecycleState.value) {
-    case 'completed': return 'ok'
+    case 'completed': return 'muted'
     case 'failed': return 'bad'
     case 'abandoned': return 'muted'
     case 'paused':
     case 'created': return 'warn'
-    default: return 'info'
+    default: return 'muted'
   }
 })
 
