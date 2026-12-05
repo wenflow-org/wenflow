@@ -238,7 +238,10 @@
                 <AchIcon :type="grantTarget?.type" size="lg" />
                 <div>
                   <strong>{{ grantTarget?.name }}</strong>
-                  <span class="mk-cell-sub">{{ grantTarget?.description }}</span>
+                  <!-- 与背后表格的触发条件同一支格式化（2026-12-05 走查）：定义侧文案是
+                       「完成第一个任务」，表格经 formatRecordDescription 显示成「完成 1 个任务」，
+                       弹窗原先直出原文——同一个条件在两处两种写法。 -->
+                  <span class="mk-cell-sub">{{ formatRecordDescription(grantTarget?.description) }}</span>
                 </div>
                 <!-- XP 标签与成就定义卡的 .oa-xp 同款（2026-11-02 评审：同一枚奖励标签
                      在定义页是蓝、在发放弹窗是绿） -->
@@ -272,8 +275,10 @@
             <!-- 统一关闭路径：发放中禁关（与 Esc/遮罩/✕ 同守卫） -->
             <button type="button" class="mk-btn" @click="closeGrant">取消</button>
             <button type="button" class="mk-btn mk-btn--primary" :disabled="!grantUserId || granting" @click="confirmGrant">
-              <!-- 按钮直说这次会发多少经验：原先写死「+XP」，读不出数值（2026-11-02 评审） -->
-              {{ granting ? '发放中…' : `确认发放（+${grantTarget?.xpReward ?? 0} XP）` }}
+              <!-- 按钮直说这次会发多少经验：原先写死「+XP」，读不出数值（2026-11-02 评审）。
+                   分隔改用中点（2026-12-05 走查）：全角括号在等宽按钮里左右留白不匀，
+                   右端明显比左端宽；「确认发放 · +10 XP」两段之间只需一个视觉停顿。 -->
+              {{ granting ? '发放中…' : `确认发放 · +${grantTarget?.xpReward ?? 0} XP` }}
             </button>
           </div>
         </div>
@@ -712,14 +717,17 @@ onMounted(() => {
 #oa-panel-records { min-width: 0; max-width: 100%; }
 .oa-defs__scroll { overflow-x: auto; max-width: 100%; min-width: 0; }
 .oa-defs-table { width: 100%; min-width: 760px; --mk-list-row-h: 46px; }
-/* 列宽按角色定比例（2026-12-05 用户验收）：条件列不再吃掉整张表的余量，
-   多余宽度摊给 XP/已解锁/操作这些右对齐列，缩小「条件 → 奖励 XP」的跨列空洞。 */
-.oa-defs-table .ach-c-def-name { width: 20%; }
-.oa-defs-table .ach-c-def-type { width: 8%; }
-.oa-defs-table .ach-c-def-cond { width: 26%; min-width: 0; }
-.oa-defs-table .ach-c-def-xp { width: 9%; }
-.oa-defs-table .ach-c-def-unlocked { width: 17%; }
-.oa-defs-table .ach-c-def-act { width: 20%; }
+/* 列宽按角色定比例（2026-12-05 用户验收）：条件列不再吃掉整张表的余量。
+   数值列收窄到内容量级（2026-12-05 二次走查）：两列各自只有「+100」「12 人」这种三四个字符，
+   原先 9% / 17% 的比例在宽屏上被摊到 280~595px，右对齐的文字孤零零漂在空格子右侧——
+   对齐全站规范（右对齐 + tabular-nums）本身没问题，问题在列宽给得太多。
+   省下的宽度还给成就名与触发条件两条文本列。 */
+.oa-defs-table .ach-c-def-name { width: 24%; }
+.oa-defs-table .ach-c-def-type { width: 9%; }
+.oa-defs-table .ach-c-def-cond { width: 33%; min-width: 0; }
+.oa-defs-table .ach-c-def-xp { width: 7%; }
+.oa-defs-table .ach-c-def-unlocked { width: 10%; }
+.oa-defs-table .ach-c-def-act { width: 17%; }
 /* 解锁记录：成就列收窄，学习者左移，避免标题与学习者之间裂开近半屏空白。 */
 .ach-table .ach-c-title { width: 32%; min-width: 0; }
 .ach-table .ach-c-user { width: 21%; }

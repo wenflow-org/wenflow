@@ -615,6 +615,20 @@ details[open] > .mk-section__summary::before { transform: rotate(90deg); }
   transition: opacity 0.12s;
 }
 .mk-table th.mk-th--sortable:hover .mk-th__caret { opacity: 0.6; }
+/* 非激活态给「双向」指示器（2026-12-05 走查）：单向下箭头在静止时读起来就是「该列已降序」。
+   站内通知的「状态」「发送时间」两列同时挂着淡下箭头，看起来像两列同时在降序，实际只有
+   最后一列生效。未排序时改成上下两枚三角（↕ 语义），方向不再暗示；激活后才收成单向箭头。
+   用伪元素叠一枚反向三角，不增加 DOM，也不影响 aria-sort 语义。 */
+.mk-table th.mk-th--sortable:not([aria-sort='ascending']):not([aria-sort='descending']) .mk-th__caret::after {
+  content: '';
+  display: block;
+  width: 0;
+  height: 0;
+  margin-top: 2px;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid currentColor;
+}
 .mk-table th.mk-th--sortable[aria-sort='ascending'] .mk-th__caret,
 .mk-table th.mk-th--sortable[aria-sort='descending'] .mk-th__caret {
   opacity: 1;

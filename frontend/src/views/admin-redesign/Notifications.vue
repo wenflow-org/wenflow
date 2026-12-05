@@ -31,22 +31,25 @@
             <span>{{ userFilterLabel }}</span>
             <button type="button" class="mk-link" @click="clearUserFilter">清除</button>
           </span>
-          <!-- 已读率（2026-11-02 改）：原先是表格上方一条独立聚合带，同一个数说了三遍
-               （占比条 / 百分数 / 已读-送达），其中分数与页头「共 / 未读」重复；0% 时占比条
-               只剩一条空槽，读起来像坏了。现收成筛选行尾的一枚读数——条与分数都去掉，
-               口径（只反映类型/未读筛选，关键词只过滤本页明细、不参与此比例）移进 title。 -->
-          <span
-            v-if="!failed && total > 0"
-            class="nt-rate-meta"
-            :title="`服务端在「类型 / 仅未读」筛选范围内的已读比例（关键词搜索只过滤本页明细，不参与此比例）`"
-          >已读率 {{ readRate }}%</span>
         </div>
         <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组。
              关键词：后端列表接口无关键词参数（adminApi list 无 search），按当前页客户端过滤；
              口径在 title 里写明，不把「当前页内过滤」读成全量搜索 -->
         <div class="mk-card__head-right">
-          <!-- 嵌入运营中心后页级 KPI 已撤（2026-12-05 方案 A）：总数与未读数收进本页工具栏。 -->
-          <span v-if="!failed" class="mk-card__meta">共 {{ total }} 条 · 未读 {{ unreadTotal }}</span>
+          <!-- 读数合并（2026-12-05 走查）：原「已读率 N%」留在左组筛选行尾、「共 X 条 · 未读 Y」
+               留在右组，三个同源读数被拆在工具栏两头。现统一收在搜索框前的一处，
+               自左向右是「总量 → 未读 → 已读率」，读起来是一条完整的分母句。 -->
+          <span v-if="!failed" class="nt-stats">
+            <span>共 {{ total }} 条</span>
+            <span class="nt-stats__sep" aria-hidden="true">·</span>
+            <span>未读 {{ unreadTotal }}</span>
+            <template v-if="total > 0">
+              <span class="nt-stats__sep" aria-hidden="true">·</span>
+              <!-- 口径（只反映类型/未读筛选，关键词只过滤本页明细、不参与此比例）在 title；
+                   条与分数都去掉——同一批数说了三遍，0% 时占比条只剩一条空槽像坏了（2026-11-02） -->
+              <span :title="`服务端在「类型 / 仅未读」筛选范围内的已读比例（关键词搜索只过滤本页明细，不参与此比例）`">已读率 {{ readRate }}%</span>
+            </template>
+          </span>
           <MkFilterSearch
             v-model="keyword"
             placeholder="搜索标题 / 姓名 / 邮箱"
@@ -149,6 +152,9 @@
                         :disabled="n.busy"
                         @click="menuMarkRead(n)"
                       >标记已读</button>
+                      <!-- 破坏性动作与常规动作之间加一道分隔（2026-12-05 走查）：
+                           两项紧挨时「删除」就在「标记已读」正下方，误点即不可逆。 -->
+                      <div v-if="!n.isRead" class="mk-menu__sep" role="separator" aria-hidden="true"></div>
                       <button
                         type="button"
                         class="mk-menu__item mk-menu__item--danger"
@@ -420,8 +426,10 @@ const statusTone = computed(() => (failed.value ? 'mk-status--bad' : 'mk-status-
 /* kind 词表：后端 deadline-notify.service 新增的 'deadline' 此前未映射，列表直出英文
    （2026-10-23 走查截图为证）→ 补「截止提醒」；未知 kind 仍回落原文。 */
 const kindText = (k: string) => ({ system: '系统', announcement: '公告', achievement: '成就', deadline: '截止提醒' }[k] || k)
-const kindBadge = (k: string) =>
-  k === 'announcement' || k === 'deadline' ? 'mk-badge--warn' : k === 'achievement' ? 'mk-badge--ok' : 'mk-badge--info'
+/* 类型一律中性软标（2026-12-05 走查）：此前 announcement / deadline 挂 --warn（琥珀实心），
+   一屏 14 行连排橙色胶囊，整页视线全被这一列吸走，与「成就定义」的中性灰软标也是两套语言。
+   类型是分类不是严重度——严重度已经由「状态」列的未读蓝点表达。 */
+const kindBadge = (_k: string) => 'mk-badge--muted'
 
 function fmtDate(iso?: string): string {
   if (!iso) return '—'
@@ -658,8 +666,13 @@ void reload()
 </script>
 
 <style scoped>
-/* 嵌入模式（宿主通知与公告页 flex 列内）：占满剩余高度，表格区内滚 */
-.nt-embedded { flex: 1; min-height: 0; overflow: hidden; }
+/* 嵌入模式（宿主运营中心的 flex 列内）：**按内容增高，由宿主整页滚动**（2026-12-05 走查）。
+   此前是 flex:1 + overflow:hidden（表格内滚 + 分页器吸底），1280×720 实测：滚动区仅 409px，
+   14 条只露出 11 条，第 12 条被分页栏拦腰截断 19px；滚动条按站规压到 4px，看起来就是
+   「列表被切了且没有滚动提示」。一页数据量本来就不大（每页 15 条），没必要再套一层内滚盒。
+   宿主 .oh-host 自身是 overflow:auto，子页改为按内容增高后由它承接滚动，
+   列表回归「一条不落、滚一遍看完」的阅读形态。 */
+.nt-embedded { flex: 0 0 auto; height: auto; overflow: visible; }
 /* 筛选行本体走共享 .mk-filter（2026-10-26：本页原私有的 .nt-filter 只差 gap 10 vs 8，
    两份 flex 声明没必要并存）；这里只保留本页特有的「定向用户」片段与已读率行。 */
 /* 「仅未读」开关：布尔开关不是维度筛选，与胶囊并列但不套下拉。
@@ -673,10 +686,32 @@ void reload()
   font-size: var(--mk-admin-fs-aux);
   color: var(--mk-muted);
 }
-.nt-list { flex: 1; min-height: 0; overflow-y: auto; }
-/* 已读率读数（2026-11-02）：从表格上方的独立聚合带收成筛选行尾的一枚小灰字。
-   与页头状态条的 .mk-status__meta 同级，但不借用那个类（它按父级 .mk-status 排版）。 */
-.nt-rate-meta { font-size: var(--mk-admin-fs-aux); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
+/* 列表区不再内滚（见 .nt-embedded 注释）：随内容增高，滚动交给宿主的整页滚动。
+   底部仍留 16px —— 分页条紧随其后，最后一行不能贴住它。
+   选择器带上 .nt-embedded 前缀是必要的一步：全局 `.mk-card--fill > .mk-table-scroll`
+   （fill 布局契约，含 flex:1 + overflow-y:auto）特异性高于单个 .nt-list，只在后面写
+   .nt-list 压不住它。 */
+.nt-embedded .mk-card--fill,
+.nt-embedded .mk-card--fill > .mk-table-scroll { flex: 0 0 auto; min-height: 0; overflow: visible; }
+.nt-embedded .mk-card--fill > .mk-table-scroll {
+  padding-bottom: var(--mk-space-4);
+  /* 内滚取消后，全局给「还有内容」的底部渐隐没有意义（它原本提示盒内还有行）。
+     宿主的整页滚动本身就是可见的提示，留着会在卡片底缘糊一条灰边。 */
+  mask-image: none;
+  -webkit-mask-image: none;
+}
+/* 工具栏读数（2026-12-05 走查合并）：总量 / 未读 / 已读率在同一处，中间用细分隔点。
+   与页头状态条的 .mk-status__meta 同级字号，但不借用那个类（它按父级 .mk-status 排版）。 */
+.nt-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--mk-admin-fs-aux);
+  color: var(--mk-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.nt-stats__sep { color: var(--mk-faint); }
 /* 未读信号（2026-10-26 重新设计）：整行蓝底撤除。
    原实现给每条未读行铺 --mk-blue-bg，而这批通知 90% 未读 → 整张表读成一块浅蓝、
    像全选态；规范里蓝只给交互与选中。未读现在只由「状态」列的蓝点 + 蓝字表达，

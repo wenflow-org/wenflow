@@ -172,57 +172,69 @@
     <!-- 新建 / 编辑公告 -->
     <Teleport to="body">
     <div v-if="createOpen" ref="maskRef" class="mk-modal">
-      <div ref="panelRef" class="mk-modal__panel" role="dialog" :aria-label="editingId ? '编辑公告' : '新建公告'">
+      <div ref="panelRef" class="mk-modal__panel an-modal" role="dialog" :aria-label="editingId ? '编辑公告' : '新建公告'">
         <div class="mk-modal__head">
           <h3 class="mk-modal__title">{{ editingId ? '编辑公告' : '新建公告' }}</h3>
           <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeCreate">✕</button>
         </div>
         <div class="mk-modal__body">
           <label class="mk-field" :class="{ 'mk-field--error': errors.title }">
-            <span class="mk-field__label">标题 <em class="mk-field__req">*</em></span>
+            <!-- 标签行两端对齐（2026-12-05 走查）：计数原先独占输入框下方一整行，
+                 与「标题 *」之间隔着一整行空白。挪到标签右端后，同一行内「必填标记 ←→ 用量」
+                 对齐，表单少两行、纵向也更紧凑。 -->
+            <span class="an-label-split">
+              <span>标题 <em class="mk-field__req">*</em></span>
+              <span class="an-count">{{ form.title.length }} / {{ NOTICE_TITLE_MAX }} 字</span>
+            </span>
             <input v-model="form.title" class="mk-field__input" placeholder="例如：系统维护通知" :maxlength="NOTICE_TITLE_MAX" />
-            <span class="mk-field__hint">{{ form.title.length }} / {{ NOTICE_TITLE_MAX }} 字</span>
             <span v-if="errors.title" class="mk-field__err">{{ errors.title }}</span>
           </label>
-          <label class="mk-field">
-            <span class="mk-field__label">级别</span>
-            <!-- 三选一分组：role=group + aria-label，每个按钮带 aria-pressed（读屏可知当前级别；
-                 选中态不再只靠颜色与描边表达，与 Feedback 状态 pill 同判例） -->
-            <div class="an-severity" role="group" aria-label="公告级别">
-              <button
-                v-for="s in severities"
-                :key="s.id"
-                type="button"
-                class="an-sev"
-                :class="[`an-sev--${s.id}`, { 'an-sev--on': form.severity === s.id }]"
-                :aria-pressed="form.severity === s.id"
-                @click="form.severity = s.id"
-              >
-                {{ s.label }}
-              </button>
-            </div>
-          </label>
-          <label class="mk-field">
-            <span class="mk-field__label">受众</span>
-            <div class="an-severity" role="group" aria-label="公告受众">
-              <button
-                v-for="a in audiences"
-                :key="a.id"
-                type="button"
-                class="an-sev an-sev--audience"
-                :class="{ 'an-sev--on': form.audience === a.id }"
-                :aria-pressed="form.audience === a.id"
-                @click="form.audience = a.id"
-              >
-                {{ a.label }}
-              </button>
-            </div>
-            <span v-if="form.audience === 'admin'" class="mk-field__hint" title="运维、巡检、内部变更建议选「仅管理员」：学习者端横幅不会展示这条。">仅管理员：学习者端不展示</span>
-          </label>
+          <!-- 级别 / 受众同行双列（2026-12-05 走查）：两维各只有 3 个选项、占不到三分之一宽，
+               原先上下各占一整行，表单被拉长两行。左右并排后仍保持「一维一行内自洽」，
+               窄屏（<560px）回落单列。 -->
+          <div class="an-pair">
+            <label class="mk-field">
+              <span class="mk-field__label">级别</span>
+              <!-- 三选一分组：role=group + aria-label，每个按钮带 aria-pressed（读屏可知当前级别；
+                   选中态不再只靠颜色与描边表达，与 Feedback 状态 pill 同判例） -->
+              <div class="an-severity" role="group" aria-label="公告级别">
+                <button
+                  v-for="s in severities"
+                  :key="s.id"
+                  type="button"
+                  class="an-sev"
+                  :class="[`an-sev--${s.id}`, { 'an-sev--on': form.severity === s.id }]"
+                  :aria-pressed="form.severity === s.id"
+                  @click="form.severity = s.id"
+                >
+                  {{ s.label }}
+                </button>
+              </div>
+            </label>
+            <label class="mk-field">
+              <span class="mk-field__label">受众</span>
+              <div class="an-severity" role="group" aria-label="公告受众">
+                <button
+                  v-for="a in audiences"
+                  :key="a.id"
+                  type="button"
+                  class="an-sev an-sev--audience"
+                  :class="{ 'an-sev--on': form.audience === a.id }"
+                  :aria-pressed="form.audience === a.id"
+                  @click="form.audience = a.id"
+                >
+                  {{ a.label }}
+                </button>
+              </div>
+              <span v-if="form.audience === 'admin'" class="mk-field__hint" title="运维、巡检、内部变更建议选「仅管理员」：学习者端横幅不会展示这条。">仅管理员：学习者端不展示</span>
+            </label>
+          </div>
           <label class="mk-field" :class="{ 'mk-field--error': errors.body }">
-            <span class="mk-field__label">正文 <em class="mk-field__req">*</em></span>
+            <span class="an-label-split">
+              <span>正文 <em class="mk-field__req">*</em></span>
+              <span class="an-count">{{ form.body.length }} / 3000 字</span>
+            </span>
             <textarea v-model="form.body" class="mk-field__textarea" rows="4" maxlength="3000"></textarea>
-            <span class="mk-field__hint">{{ form.body.length }} / 3000 字</span>
             <span v-if="errors.body" class="mk-field__err">{{ errors.body }}</span>
           </label>
           <div class="mk-field">
@@ -238,7 +250,10 @@
             <div class="an-exp-quick">
               <button type="button" class="mk-link" @click="setExpiresInDays(7)">7 天后</button>
               <button type="button" class="mk-link" @click="setExpiresInDays(30)">30 天后</button>
-              <button v-if="form.expiresAt" type="button" class="mk-link" @click="form.expiresAt = ''">清空</button>
+              <!-- 「清空」不是第三个快捷档（2026-12-05 走查）：原先与「7 天后 / 30 天后」同为
+                   亮蓝 .mk-link，读起来像第三颗快捷时间，误点后已填的时间被清掉。
+                   清除是「撤销已填值」，不是预设值——改为中性弱化文字，并在右侧隔开一段距离。 -->
+              <button v-if="form.expiresAt" type="button" class="an-exp-clear" @click="form.expiresAt = ''">清空</button>
             </div>
           </div>
           <!-- 2026-11-01 外部评审（三轮）：勾选框「创建后立即发布」与主按钮「创建并发布」是同一件事，
@@ -782,7 +797,30 @@ function expiresLabel(iso: string): string {
 /* 工具条（原型 249-250 .toolbar）：右侧新建主钮（原型 1894-1899） */
 /* 创建人列（原型 1898 创建人 mono sub）：mono 由全局 .mono 承载，此处补字号/弱化色 */
 .an-author { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.an-severity { display: flex; gap: 6px; }
+/* 级别 / 受众同行双列（2026-12-05 走查）：两维各 3 个选项，原先各占一整行。
+   窄屏回落单列（选项仍可换行，不挤压）。
+   弹窗同时加宽到 560px：受众三颗（「全部用户 / 仅学习者 / 仅管理员」）在 480px 的两等分里
+   会折成两行，反而比原单列更高——双列要成立，得先给出足够宽度。 */
+.an-modal { --mk-modal-w: 560px; }
+.an-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+@media (max-width: 560px) {
+  .an-pair { grid-template-columns: minmax(0, 1fr); }
+}
+/* 标签行两端对齐：左「标题 *」/「正文 *」，右用量计数——同一行内完成，不再独占输入框下一行。 */
+.an-count {
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+/* 标签行两端对齐（页面前缀，见 design:check 规则 1：mk- 前缀只给全局原语） */
+.an-label-split {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.an-severity { display: flex; gap: 6px; flex-wrap: wrap; }
 .an-sev {
   padding: 6px 14px;
   border-radius: var(--mk-radius-sm);
@@ -802,8 +840,21 @@ function expiresLabel(iso: string): string {
 /* 破坏性动作统一走全局 .mk-link--danger（红字）：2026-11-02 评审指出「下线」
    在此是琥珀色，而同一后台的「撤回」「删除」是红色，危险动作在同屏有两种颜色。 */
 /* 过期时间快捷档：与字段同宽左对齐，一颗颗小链接，不抢主操作 */
-.an-exp-quick { display: flex; gap: 14px; margin-top: 2px; }
+.an-exp-quick { display: flex; gap: 14px; margin-top: 2px; align-items: center; }
 .an-exp-quick .mk-link { font-size: var(--mk-fs-micro); }
+/* 「清空」不是快捷档（2026-12-05 走查）：中性弱化文字 + 与两枚预设之间隔一段距离，
+   避免被当成第三个时间选项误点。悬停才加深并转成下划线，仍是个可点的次操作。 */
+.an-exp-clear {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+  cursor: pointer;
+}
+.an-exp-clear:hover { color: var(--mk-muted); text-decoration: underline; }
 
 /* 提交前可见的发布语义：低调说明，不抢两个出口按钮 */
 /* ========== 大屏/4K 适配（全站 mk 体系档位：≥2000px 字号放大；zoom 档 ≥2800px→1.15、≥3600px→1.3） ========== */
