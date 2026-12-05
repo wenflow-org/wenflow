@@ -961,10 +961,12 @@ describe('LearnerDetail 路径视角（页级作用域开关）', () => {
     expect(listPaths).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1' }));
   });
 
-  it('证据/图谱/教学会话提供「全部路径」档（2026-11-30）', async () => {
+  /* 2026-12-05 六页签去重：这一档改称「全部路径汇总」——证据页底部原先那组带
+     「全路径汇总」角标的卡撤了，跨路径口径现在只剩这一个入口。 */
+  it('证据/图谱/教学会话/记忆提供「全部路径汇总」档（2026-11-30，2026-12-05 改称）', async () => {
     const w = await mountLd([]);
     const texts = mkSelectLabels(w as never, '路径范围');
-    expect(texts[0]).toBe('全部路径');
+    expect(texts[0]).toBe('全部路径汇总');
   });
 
   it('概览不提供「全部路径」档：概览左栏只读单条路径', async () => {

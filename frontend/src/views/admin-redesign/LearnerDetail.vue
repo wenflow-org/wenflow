@@ -91,10 +91,12 @@
          读者既看不见还有别的路径、也切不过去（只有图谱一处自带路径轨）。本开关驱动
          「概念掌握 / 证据 / 当前进度 / 图谱 / 教学会话」；记忆与行为基线不随它走（见 title）。
 
-         不提供「全部路径」档：学习者模型快照**没有跨路径聚合口径**——不传 pathId 时后端自动回落到
-         「该学习者 status=active 且 updatedAt 最新的那条」（LearnerKnowledgeMemoryService.build 的
-         path 解析：`input.learningPathId ? findUnique : findFirst(active, updatedAt desc)`），是回落不是求和。
-         给一个做不出区别的档位等于假动作，故只做「选哪一条」。 -->
+         概览这类按单条路径读的页签不提供跨路径档：学习者模型快照**没有跨路径聚合口径**——不传 pathId 时
+         后端自动回落到「该学习者 status=active 且 updatedAt 最新的那条」
+         （LearnerKnowledgeMemoryService.build 的 path 解析：
+         `input.learningPathId ? findUnique : findFirst(active, updatedAt desc)`），是回落不是求和。
+         给一个做不出区别的档位等于假动作，故概览只做「选哪一条」。
+         证据 / 图谱 / 教学会话 / 记忆四页签的端点真接受 pathId=null，那一档叫「全部路径汇总」。 -->
     <div class="ld-tabbar">
       <MkSubTabs
         :tabs="tabs.map((t) => ({ key: t.id, label: t.label }))"
@@ -1689,9 +1691,12 @@ async function loadPathOptions(userId: string) {
 const SCOPE_ALL_TABS: LdTab[] = ['evidence', 'graph', 'sessions', 'memory']
 const scopeAllApplies = computed(() => SCOPE_ALL_TABS.includes(tab.value))
 /** 作用域下拉的选项：全部路径 + 路径标题/状态；「当前」改叫「最近活跃」，
- *  与路径卡的浅灰标签同词，避免和页级「正在查看」抢语义。 */
+ *  与路径卡的浅灰标签同词，避免和页级「正在查看」抢语义。
+ *  2026-12-05 六页签去重：这一档改称「全部路径汇总」——证据页底部原先那组带
+ *  「全路径汇总」角标的卡撤了，跨路径口径现在只剩这一个入口，措辞要能承担同一语义
+ *  （不再只是个空泛的「全部路径」）。 */
 const scopeSelectOptions = computed(() => [
-  ...(scopeAllApplies.value ? [{ value: ALL_PATHS_SCOPE, label: '全部路径' }] : []),
+  ...(scopeAllApplies.value ? [{ value: ALL_PATHS_SCOPE, label: '全部路径汇总' }] : []),
   ...pathOptions.value.map((p) => ({
     value: p.id,
     label: `${p.title}（${pathStatusText(p.status)}）${p.id === learnerCurrentPathId.value ? ' · 最近活跃' : ''}`
