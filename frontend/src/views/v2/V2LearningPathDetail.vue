@@ -311,8 +311,15 @@
                     <div class="task__ops">
                   <!-- 逐条微调中不给「开始学习 / 继续学习」（2026-12-05 走查）：
                        编辑态的主操作是「排课」，此时留一颗进入课堂的按钮，点一下就会带着
-                       未保存的编辑意图跳出本页。改用一条静态说明，退出编辑后按钮自动回来。 -->
-                  <span v-if="structuralEditMode" class="task__edit-lock">微调中</span>
+                       未保存的编辑意图跳出本页。改用一条静态说明，退出编辑后按钮自动回来。
+                       2026-12-05 视觉复核：这条说明此前无条件顶掉课次自身状态，右侧四条
+                       课次一律写「微调中」——其中三条是锁定课次，实际一个微调入口都没有，
+                       学生反而看不到「完成当前课次后开放」这条唯一可用的进度线索。
+                       现在只在「常规态本来会给进入课堂按钮」的行上替换，锁定/已完成照旧。 -->
+                  <span
+                    v-if="structuralEditMode && canLearn && task.status !== 'completed' && taskCls(task) !== 'locked'"
+                    class="task__edit-lock"
+                  >微调中</span>
                   <button type="button" v-else-if="task.id === currentTask?.id && canLearn" class="task__cta" @click="goLearn(task.id)">
                     {{ task.status === 'in_progress' ? '继续学习' : '开始学习' }}
                   </button>

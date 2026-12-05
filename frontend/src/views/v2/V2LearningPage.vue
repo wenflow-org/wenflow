@@ -5525,13 +5525,24 @@ onBeforeUnmount(() => {
     font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; cursor: pointer;
   }
   .checkpoint__actions .checkpoint__peer:active { transform: scale(.98); }
-  /* 最后一条消息给右下角伴学球留出空间，避免压住复制键/输入框上沿 */
+  /* 最后一条消息给右下角伴学球留出空间，避免压住复制键/输入框上沿。
+     2026-12-05 视觉复核：这条与 ≤900 档的 `.tutor__scroll { padding: 14px … }` 同权重、
+     且被后者（文件位置更靠后）整条覆盖，78px 预留实际从没生效——最后一条消息的
+     「复制」键一直压在伴学球下面。两处都按 78px 收口。 */
   .tutor__scroll { padding-bottom: 78px; gap: 12px; }
   /* 触屏操作条常显，40px 点击盒在消息流里会撑出一段空白（2026-11-20 用户反馈「消息间隔太大」）：
      点击盒尺寸不动，用上下负边距把占位收回到 ~28px，图标仍落在气泡下沿外侧。
      选择器带 .tutor 前缀，压过后面基础档的 margin-top: 0。 */
   .tutor .msg__content--actions > .msg-actions { margin-top: -8px; margin-bottom: -8px; }
   .peerfab__hint { max-width: 150px; }
+}
+/* 平板档（641–1100）伴学球与发送键重叠（2026-12-05 视觉复核实锤）：
+   这一档输入区是通栏的，发送键就贴在右端；伴学球用桌面档的 bottom:22px 原地不动，
+   于是一整颗 74×52 的球正好扣在 40×40 的发送键上（641/700/768/820 实测命中测试
+   均返回 peerfab），点发送实际点开的是伴学窗。≤640 早就把球抬到 104px 避开输入区，
+   这一档漏了。按同一思路抬到输入盒之上（板/说话条更高时仍由各自的修饰类再抬）。 */
+@media (min-width: 641px) and (max-width: 1100px) {
+  .peerfab { bottom: calc(110px + env(safe-area-inset-bottom, 0px)); }
 }
 /* 窄屏（平板/小窗）：dock 收窄并抬高，避免与底部输入区重叠（长消息上探场景） */
 @media (min-width: 641px) and (max-width: 1100px) {
@@ -6063,8 +6074,11 @@ onBeforeUnmount(() => {
 
 @media (max-width: 900px) {
   /* 锁定视口高度：整页不滚动，tutor 内部滚动、composer 吸底，消除底部空白。
-     flex-grow:0 必须显式置零——.v2-page 全局 flex:1 会把 height:100dvh 拉伸到内容高度。 */
-  .learn { height: calc(var(--vvh, 100dvh) / var(--vp-zoom, 1)); min-height: 0; flex: 0 0 auto; padding-bottom: 0; }
+     flex-grow:0 必须显式置零——.v2-page 全局 flex:1 会把 height:100dvh 拉伸到内容高度。
+     2026-12-05 视觉复核：这一档此前只读 --vvh 不扣 --wf-anb-h，而 ≥1024 的基档是扣了的。
+     公告条一出现（实测 41px），课堂页就比视口高 41px：整条输入区被推到屏幕外，只剩一颗
+     fixed 定位的伴学球还留在视口里，看着像「伴学压住了发送键」。这里与基档同口径扣掉公告条。 */
+  .learn { height: calc((var(--vvh, 100dvh) - var(--wf-anb-h, 0px)) / var(--vp-zoom, 1)); min-height: 0; flex: 0 0 auto; padding-bottom: 0; }
   .learn__body {
     flex: 1;
     min-height: 0;
@@ -6769,7 +6783,7 @@ onBeforeUnmount(() => {
   .gate { margin: 8px 10px 0; flex-wrap: wrap; }
   .gate__actions { width: 100%; justify-content: flex-end; }
   .learn__init { padding: 48px 16px; }
-  .tutor__scroll { --tutor-pad-x: 14px; padding: 14px var(--tutor-pad-x); }
+  .tutor__scroll { --tutor-pad-x: 14px; padding: 14px var(--tutor-pad-x) 78px; }
   .oscene { padding: 12px 14px; }
   .learn__live { font-size: calc(12px * var(--mk-fs-scale)); }
   /* 续课卡主按钮收小（2026-09-26 用户「从这继续按钮还很大」）：
