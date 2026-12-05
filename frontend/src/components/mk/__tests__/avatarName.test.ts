@@ -60,3 +60,29 @@ describe('isIdentifierLike', () => {
     expect(isIdentifierLike('audit user')).toBe(false)
   })
 })
+
+describe('序列化残留的假名字（2026-12-05 矩阵探针）', () => {
+  it('字面量 undefined / null / NaN / [object Object] 当空处理', () => {
+    expect(sanitizeDisplayName('undefined')).toBe('')
+    expect(sanitizeDisplayName('null')).toBe('')
+    expect(sanitizeDisplayName('NaN')).toBe('')
+    expect(sanitizeDisplayName('[object Object]')).toBe('')
+    expect(sanitizeDisplayName('  undefined  ')).toBe('')
+  })
+
+  it('大小写与前后空白都不放过', () => {
+    expect(sanitizeDisplayName('Undefined')).toBe('')
+    expect(sanitizeDisplayName('NULL')).toBe('')
+  })
+
+  it('只是包含这些词的正常姓名不受影响', () => {
+    expect(sanitizeDisplayName('nullson')).toBe('nullson')
+    expect(sanitizeDisplayName('undefinedable')).toBe('undefinedable')
+    expect(sanitizeDisplayName('张三')).toBe('张三')
+  })
+
+  it('displayNameOf 在假名字时回落到邮箱 local part', () => {
+    expect(displayNameOf('undefined', 'audit-u@wenflow.local')).toBe('audit-u')
+    expect(displayNameOf('undefined', '')).toBe('用')
+  })
+})

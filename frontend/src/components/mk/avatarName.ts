@@ -11,9 +11,18 @@
  */
 
 /** 剔除非法/不可渲染字符并压缩空白（不改变合法 CJK / emoji）。 */
+/**
+ * 序列化残留的「假名字」：值为 JS undefined/null 时，后端多处用 String(x) 落库或拼串，
+ * 于是库里存的是这四个字面量本身。它们不是姓名，展示层一律当空处理，
+ * 让调用方回落到邮箱 local part / 「未命名 / 用」。
+ * （2026-12-05 矩阵探针：极值数据态下学习者格会整列显示 undefined。）
+ */
+const PLACEHOLDER_NAMES = new Set(['undefined', 'null', 'nan', '[object object]', 'invalid date']);
+
 export function sanitizeDisplayName(raw: unknown): string {
   if (raw == null) return ''
   const text = typeof raw === 'string' ? raw : String(raw)
+  if (PLACEHOLDER_NAMES.has(text.trim().toLowerCase())) return ''
   let out = ''
   for (const ch of text) {
     const cp = ch.codePointAt(0) ?? 0
