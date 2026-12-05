@@ -458,7 +458,8 @@ const scoreSelect = computed<string>({
   set: (v) => { lowOnly.value = v === 'low' }
 })
 const scoreSelectOptions = computed(() => [
-  { value: '', label: '全部评分' },
+  /* 与「状态」同一判例：「全部评分」在触发器上读成「评分 全部评分」。 */
+  { value: '', label: '全部' },
   { value: 'low', label: `低分 ≤2（${lowCount.value}）` }
 ])
 
