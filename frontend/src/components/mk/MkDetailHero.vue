@@ -10,6 +10,12 @@
       <div v-if="$slots.pills" class="mk-hero__pills">
         <slot name="pills" />
       </div>
+      <!-- 账号事实行（2026-12-05）：身份区的静态账号字段（邮箱 / 角色 / 账号类型 /
+           加入时间 / 最近活跃 / 用户 ID）从右栏独立卡收进这里——它们不随页签切换、
+           也不随路径范围变，本就属于「这个账号是谁」。槽位可选，未用的详情页零改动。 -->
+      <dl v-if="$slots.facts" class="mk-hero__facts">
+        <slot name="facts" />
+      </dl>
     </div>
     <div v-if="$slots.actions" class="mk-hero__actions">
       <slot name="actions" />
@@ -92,6 +98,17 @@ defineProps<{ avatar?: string; title: string; sub?: string; desc?: string; tone?
   gap: 8px;
   flex-wrap: wrap;
   margin-top: 4px;
+}
+/* 账号事实行：内联 kv，低对比——身份区的主体仍是名字与状态标签，
+   这排只是可核对的账号属性，不该和 pills 抢注意力。 */
+.mk-hero__facts {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 6px 0 0;
+  font-size: var(--mk-fs-micro, 12px);
+  color: var(--mk-muted);
 }
 .mk-hero__actions {
   margin-left: auto;

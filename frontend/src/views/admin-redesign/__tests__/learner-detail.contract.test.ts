@@ -410,14 +410,17 @@ describe('页签裁并为 6 个', () => {
 })
 
 describe('账号字段并入概览、移除重复「建议行动」卡', () => {
-  it('概览右栏渲染 6 项账号基础字段卡', () => {
-    expect(template).toContain('账号信息')
+  it('账号基础字段渲染在页头事实行（2026-12-05 从概览右栏卡迁入）', () => {
     expect(Source).toContain('const accountFields = computed')
     for (const label of ['邮箱', '角色', '账号类型', '加入时间', '最近活跃', '用户 ID']) {
       expect(Source).toContain(`label: '${label}'`)
     }
-    // 复用共享 .mk-facts 原语
-    expect(template).toMatch(/class="mk-facts ld-account"/)
+    /* 2026-12-05 六页签去重：六项账号级静态属性从概览右栏的卡搬进页头 hero 的 #facts 槽——
+       它们不随页签、不随路径范围变。概览右栏因此少一张 225px 的卡。
+       （`mk-hero__facts` 这个类在 MkDetailHero 内部，本页只负责填槽。） */
+    expect(template).toContain('<template #facts>')
+    expect(template).toContain('class="ld-hero-fact"')
+    expect(template).not.toContain('class="mk-facts ld-account"')
   })
 
   it('不再挂载 UserAccountPane，也无「建议行动」卡', () => {

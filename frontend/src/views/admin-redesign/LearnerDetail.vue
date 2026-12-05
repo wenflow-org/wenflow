@@ -55,6 +55,26 @@
           {{ recomputing ? '重算中…' : '重算档案' }}
         </button>
       </template>
+      <!-- 账号事实行（2026-12-05 六页签去重）：原先概览右栏有一张 225px 的「账号信息」卡，
+           六项都是账号级静态属性——不随页签、不随路径范围变，页头才是它们的位置。
+           邮箱本来就已在 hero 的 sub 里出现过一次，卡里再列一遍是同一事实两处。
+           复制入口跟着搬：只给邮箱与用户 ID 两项，不逐行铺。 -->
+      <template #facts>
+        <div v-for="f in accountFields" :key="f.label" class="ld-hero-fact">
+          <dt>{{ f.label }}</dt>
+          <dd :title="f.title || undefined">
+            <span :class="{ 'ld-hero-fact__mono': f.label === '用户 ID' }">{{ f.value }}</span>
+            <button
+              v-if="f.copy"
+              type="button"
+              class="ld-copy"
+              :title="`复制${f.label}到剪贴板`"
+              :aria-label="`复制${f.label}`"
+              @click="copyAccountField(f.label, f.copy)"
+            >{{ copyBtnText(f.label) }}</button>
+          </dd>
+        </div>
+      </template>
     </MkDetailHero>
 
     <!-- 页级 statstrip 已撤（2026-10-11 用户走查「拿掉不要了」）：四格读数的实体都在归属页签
@@ -296,50 +316,49 @@
           </MkRowList>
         </section>
 
-        <!-- 最近目标对话（2026-10-19 用户拍板）：对象轴与「最近会话」并列。
-             原挂在「账号与许可」页的「最近活动」里，会话部分与左卡同源同对象、目标部分
-             又不跟页级路径作用域；账号页只留账户与许可后，目标对话迁到概览。 -->
-        <section class="mk-card">
+        <!-- 路径与目标事件（2026-11-30 左分右总；2026-12-05 合卡）：
+             原先「最近目标对话」与「路径与目标事件」是两张 91px / 366px 的卡，读的却是
+             同一段叙事——当前路径下产生过哪些目标对话、路径随后怎么变。合成一张卡：
+             上半段是目标对话（可点进只读座舱），下半段是路径/目标域事件时间线。
+             对象轴与时间轴仍在同一卡内分区，不混排（时间轴只收 isDomainEvidence 的事件，
+             目标对话本身不在其中，合并成一条流会丢 click 入口）。 -->
+        <section v-if="activityFeed.length || recentGoalRows.length || ldGoalLoading || ldGoalError" class="mk-card">
           <div class="mk-card__head">
-            <h3 class="mk-card__title">最近目标对话</h3>
+            <h3 class="mk-card__title">路径与目标事件</h3>
             <span class="mk-card__meta">
               <MkLoading v-if="ldGoalLoading" inline min text="加载中…" />
               <template v-else-if="ldGoalError">加载失败 <button type="button" class="mk-link" @click="retryLdGoals">重试</button></template>
-              <template v-else-if="recentGoalRows.length">{{ goalPreviewMeta }}</template>
+              <template v-else>最近 {{ activityFeed.length }} 条</template>
             </span>
           </div>
-          <!-- 2026-12-02：空态同「最近课堂」收敛为单行，不再卡头「最近 0 条」+ 正文双行重复 -->
-          <MkRowList
-            :empty="!recentGoalRows.length && !ldGoalLoading && !ldGoalError"
-            :empty-text="scopePathId ? '该路径下暂无目标对话' : '暂无目标对话'"
-          >
-            <MkRow
-              v-for="g in recentGoalRows"
-              :key="g.id"
-              clickable
-              :title="g.summary"
-              :sub="g.subText"
-              :time="g.createdAgo"
-              @click="openSessionCockpit(g.id)"
-            >
-              <template #lead>
-                <span class="mk-badge" :class="sessBadgeCls(g.status)">{{ statusText(g.status) || '—' }}</span>
-              </template>
-              <template #trail>
-                <span :title="g.createdAbs || undefined">{{ g.createdAgo }}</span>
-              </template>
-            </MkRow>
-          </MkRowList>
-        </section>
-
-        <!-- 路径与目标事件（2026-11-30 左分右总）：与「最近课堂」「最近目标对话」同属
-             当前选中路径的切片，收在左栏底部；不再和用户全局的账号信息混在右栏。 -->
-        <section v-if="activityFeed.length" class="mk-card">
-          <div class="mk-card__head">
-            <h3 class="mk-card__title">路径与目标事件</h3>
-            <span class="mk-card__meta">最近 {{ activityFeed.length }} 条</span>
+          <!-- 目标对话小节：只在本路径有目标对话时出现（无目标对话不占位、不写空态——
+               下半段的事件时间线已经说明这条路径的历史） -->
+          <div v-if="recentGoalRows.length" class="ld-goalsub">
+            <div class="ld-goalsub__head">
+              <span class="ld-goalsub__title">目标对话</span>
+              <span class="ld-goalsub__meta">{{ goalPreviewMeta }}</span>
+            </div>
+            <MkRowList :empty="false">
+              <MkRow
+                v-for="g in recentGoalRows"
+                :key="g.id"
+                clickable
+                :title="g.summary"
+                :sub="g.subText"
+                :time="g.createdAgo"
+                @click="openSessionCockpit(g.id)"
+              >
+                <template #lead>
+                  <span class="mk-badge" :class="sessBadgeCls(g.status)">{{ statusText(g.status) || '—' }}</span>
+                </template>
+                <template #trail>
+                  <span :title="g.createdAbs || undefined">{{ g.createdAgo }}</span>
+                </template>
+              </MkRow>
+            </MkRowList>
           </div>
-          <div class="ld-sessions">
+          <!-- 路径/目标域事件时间线 -->
+          <div v-if="activityFeed.length" class="ld-sessions">
             <component
               :is="s.clickable ? 'button' : 'div'"
               v-for="(s, i) in activityFeed"
@@ -361,6 +380,8 @@
               <span class="ld-session__time" :title="absTime(s.at)">{{ s.time }}</span>
             </component>
           </div>
+          <!-- 两个小节都空、也没有加载/失败：这一条路径确实没有任何目标与路径事件 -->
+          <p v-else-if="!recentGoalRows.length" class="ld-none">{{ '暂无目标与路径事件' }}</p>
         </section>
 
         <!-- 「学习者画像」kv 卡已撤（2026-10-11 走查）：邮箱与 hero 重复、层级/路径数/注册时间
@@ -447,29 +468,8 @@
 
         <!-- 2026-11-09 页签裁并：原「账号与许可」页签（UserAccountPane）的账户基础字段并入概览右栏，
              复用共享 .mk-facts 六格 kv；原「建议行动」卡与「画像」页签的建议内容重复，已移除。 -->
-        <section class="mk-card">
-          <div class="mk-card__head">
-            <h3 class="mk-card__title">账号信息</h3>
-          </div>
-          <dl class="mk-facts ld-account">
-            <div v-for="f in accountFields" :key="f.label">
-              <span>{{ f.label }}</span>
-              <strong :class="{ 'ld-account__mono': f.label === '用户 ID' }" :title="f.title || undefined">
-                <span class="ld-account__val">{{ f.value }}</span>
-                <!-- 2026-11-11 第二轮：只给身份两项（邮箱 / 用户 ID）一枚复制入口，
-                     不给六格每行都加按钮。clipboard.ts 兼容局域网明文 HTTP。 -->
-                <button
-                  v-if="f.copy"
-                  type="button"
-                  class="ld-copy"
-                  :title="`复制${f.label}到剪贴板`"
-                  :aria-label="`复制${f.label}`"
-                  @click="copyAccountField(f.label, f.copy)"
-                >{{ copyBtnText(f.label) }}</button>
-              </strong>
-            </div>
-          </dl>
-        </section>
+        <!-- 账号信息卡已撤（2026-12-05 六页签去重）：六项账号级静态属性收进页头
+             hero 的事实行（见上方 #facts 槽），概览右栏不再为「这个账号是谁」单开一张卡。 -->
 
         <!-- 「关联实体」卡已撤（2026-10-11 用户走查）：两个入口分别是本页「账号与许可」「证据」
              页签的跳转——同一实体的自有页签不该以"关联记录"形态复读页签栏 -->
@@ -4942,6 +4942,12 @@ const snapshotHint = computed(() => {
 /* （.ld-trend* 柱图样式已随「7 天活跃趋势」假卡移除） */
 /* 最近动态行（原型 .feedrow 词汇：行间 1px line 分隔 + mono 时间列） */
 .ld-sessions { display: grid; }
+/* 目标对话小节（2026-12-05 合卡）：与下方事件时间线之间一道细分隔，标题跟卡内小节同档。
+   单独成小节而不是混进事件流——目标对话行要保留自己的状态徽章与点击入口。 */
+.ld-goalsub { border-bottom: 1px solid var(--mk-line); }
+.ld-goalsub__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 16px 2px; }
+.ld-goalsub__title { font-size: var(--mk-fs-micro); font-weight: 700; letter-spacing: 0.06em; color: var(--mk-muted); }
+.ld-goalsub__meta { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .ld-session {
   display: flex;
   align-items: center;
@@ -4975,15 +4981,14 @@ const snapshotHint = computed(() => {
 .ld-session__main span { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .ld-session__time { font-size: var(--mk-fs-micro); color: var(--mk-faint); white-space: nowrap; }
 
-/* 概览右栏「账号信息」卡（2026-11-09 页签裁并：原「账号与许可」页签的账户字段移入此处）。
-   格布局走共享 .mk-facts；本类只补卡内边距，mono 变体给用户 ID 用。 */
-/* 2026-11-30 左分右总：右栏只有 1fr 宽，账号信息若沿用 .mk-facts 三列，
-   邮箱/用户 ID 会和相邻格挤在一起。这里固定两列，窄栏再降为单列。 */
-.ld-account { padding: 12px 16px 16px; margin: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.ld-account__mono { font-family: var(--mk-mono); color: var(--mk-muted); }
-/* 身份值 + 复制按钮同一行：值自己省略，按钮不参与压缩（六格里只有邮箱/用户 ID 有按钮） */
-.ld-account strong { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.ld-account__val { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 账号事实行（2026-12-05 六页签去重）：原概览右栏「账号信息」卡搬进页头 hero。
+   卡里的六项都是账号级静态属性，不随页签/路径范围变；hero 的 #facts 槽承接一排内联 kv。 */
+.ld-hero-fact { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
+.ld-hero-fact dt { flex: none; color: var(--mk-faint); }
+.ld-hero-fact dd { margin: 0; display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; }
+.ld-hero-fact dd > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mk-muted); }
+.ld-hero-fact__mono { font-family: var(--mk-mono); }
+/* 值 + 复制按钮同一行：值自己省略，按钮不参与压缩（只有邮箱 / 用户 ID 有按钮） */
 .ld-copy {
   flex: none;
   padding: 0 2px;
@@ -5793,7 +5798,6 @@ const snapshotHint = computed(() => {
   .ld-cal__pred { grid-column: 1; grid-row: 2; }
   .ld-cal__outcome { grid-column: 2; grid-row: 2; justify-self: end; }
   .ld-cal__verdict { grid-column: 3; grid-row: 2; }
-  .ld-account { grid-template-columns: 1fr; }
   .ld-cal__hits { grid-template-columns: 1fr; }
 }
 

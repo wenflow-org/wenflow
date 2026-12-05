@@ -1092,10 +1092,15 @@ describe('LearnerDetail 路径视角（页级作用域开关）', () => {
 
 /**
  * 概览对象轴（2026-10-19 用户拍板）：
- * 账号页的「最近活动」把「最近会话」的对象行又列了一遍，已撤；目标对话迁到概览
- * 成为「最近目标对话」，与会话同轴并列；右侧只保留「路径与目标事件」，不再合并同一批会话。
+ * 账号页的「最近活动」把「最近会话」的对象行又列了一遍，已撤；目标对话迁到概览，
+ * 与会话同轴并列；右侧只保留「路径与目标事件」，不再合并同一批会话。
+ *
+ * 2026-12-05 六页签去重：目标对话与路径/目标事件读的是同一段叙事（当前路径下产生过
+ * 哪些目标、路径随后怎么变），原先各占一张卡（91px + 366px）。合成一张卡的两个小节：
+ * 上「目标对话」（保留状态徽章与点击进座舱），下「路径与目标事件」时间线。
+ * 不再是一条合并流——时间线只收 isDomainEvidence，合并会丢掉目标对话的 click 入口。
  */
-describe('LearnerDetail 概览：最近目标对话 + 路径与目标事件', () => {
+describe('LearnerDetail 概览：目标对话 + 路径与目标事件（同卡两节）', () => {
   beforeEach(() => {
     listSessions.mockReset().mockResolvedValue({ data: { data: { items: [] } } });
     getMemoryTraces.mockReset().mockResolvedValue([]);
@@ -1125,11 +1130,13 @@ describe('LearnerDetail 概览：最近目标对话 + 路径与目标事件', ()
     const w = await mountLd([]);
     const titles = w.findAll('.mk-card__title').map((t) => t.text());
     expect(titles).toContain('路径与目标事件');
-    expect(titles).toContain('最近目标对话');
+    // 目标对话不再是独立卡片，而是同一张卡内的一个分节
+    expect(titles).not.toContain('最近目标对话');
+    expect(w.find('.ld-goalsub__title').text()).toBe('目标对话');
     expect(titles).not.toContain('最近动态');
     expect(titles).not.toContain('学习动态');
     expect(titles).not.toContain('证据动态');
-    // 会话预览仍在（对象轴的另一张卡）
+    // 会话预览仍是独立卡（左栏另一对象轴）
     expect(titles).toContain('最近课堂');
   });
 
@@ -1901,9 +1908,12 @@ describe('LearnerDetail · 身份信息复制（2026-11-11 第二轮）', () => 
     copyText.mockClear();
     const w = await mountLd([]);
     await flushPromises();
-    const card = w.findAll('.mk-card').find((c) => c.find('.mk-card__title').text() === '账号信息');
-    expect(card, '账号信息卡应存在').toBeTruthy();
-    const buttons = card!.findAll('.ld-copy');
+    /* 2026-12-05 六页签去重：账号信息不再是概览右栏的卡，六项账号级静态属性
+       收进页头 hero 的事实行（#facts 槽）——不随页签、不随路径范围变，页头才是它
+       的位置；邮箱本就已在 hero 的 sub 里出现过，卡里再列一遍是同一事实两处。 */
+    const facts = w.find('.mk-hero__facts');
+    expect(facts.exists(), '页头账号事实行应存在').toBe(true);
+    const buttons = facts.findAll('.ld-copy');
     expect(buttons.length, '只给邮箱与用户 ID 两枚，不逐行铺').toBe(2);
     expect(buttons.map((b) => b.text())).toEqual(['复制', '复制']);
 
