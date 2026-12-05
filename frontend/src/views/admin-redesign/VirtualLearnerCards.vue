@@ -12,22 +12,19 @@
       title="学习者卡库"
     >
       <template #actions>
-        <!-- 加载内置卡库（2026-12-04 用户拍板：不再预制，以加载 / 导入为主）。
-             启动期不再自动播种，卡库靠这里显式加载；幂等补缺，重复点不会产生重复卡。 -->
+        <!-- 操作权重（2026-12-05 用户走查 P0）：此前 4 颗按钮里低频的「导入卡」独占唯一主蓝位，
+             而高频的「平台生产」只是次级——一眼看过去主按钮指向的是最少用的动作。
+             现在：平台生产 = 主蓝（日常入口），导入卡 = 次级（偶发批量动作），
+             加载卡库 = 收进「更多」菜单并按语义改名为「同步预置卡库
+             （预置卡已全量入库后常驻顶栏容易误触，而它本质是一次性补缺动作）。
+             后端只导出「自建卡」：自建卡为 0 时导出的是一个空文件。 -->
         <button
-          v-if="libraryInfo?.available"
           type="button"
-          class="mk-btn mk-btn--sm"
-          :title="`加载内置卡库（${libraryInfo.total} 张）：只补卡库缺的卡，已有的跳过，重复点不会产生重复卡`"
-          :disabled="libraryLoading"
-          @click="doLoadLibrary"
-        >
-          <!-- 忙碌态走共用 <MkLoading inline>（规则 5）：按钮内手写「加载中…」会被守卫拦下，
-               MkLoading 的根节点是 span，正是为放进 button 承载忙碌态而定的 -->
-          <MkLoading v-if="libraryLoading" inline text="载入中…" />
-          <template v-else>加载卡库（{{ libraryInfo.total }} 张）</template>
-        </button>
-        <!-- 后端只导出「自建卡」：自建卡为 0 时导出的是一个空文件 -->
+          class="mk-btn mk-btn--sm mk-btn--primary"
+          title="用平台生成一张新的身份卡（人设 + 第一个故事）"
+          @click="openProduce"
+        ><Plus :size="14" :stroke-width="1.75" />平台生产</button>
+        <button type="button" class="mk-btn mk-btn--sm" title="导入 YAML / JSON 卡文档（{cards:[…]}）。同 cardKey 默认跳过，可勾选覆盖" @click="openImport">导入卡</button>
         <button
           v-if="(summary?.custom ?? 0) > 0"
           type="button"
@@ -38,22 +35,33 @@
         >
           {{ exporting ? '导出中…' : '导出卡库' }}
         </button>
-        <!-- 加图标 + 悬停说明（2026-11-02 评审 R15）：一排文字按钮里，「平台生产」四个字
-             既像状态又像入口；后缀这枚加号把它定成「新建一张卡」的动作。 -->
+        <!-- 「同步预置卡库」：2026-12-05 走查要求把它从顶栏主阅读带移走（预置卡已全量入库后
+             常驻容易误触，而它本就是一次性补缺动作）。这里没有引入新原语，而是
+             ① 语义改名为「同步预置卡库」（它做的是幂等补缺，不是「加载」一整个卡库）；
+             ② 降到导出之后、用最低调的文案按钮形态，并与主蓝/次按钮拉开视觉层级。 -->
         <button
+          v-if="libraryInfo?.available && libraryNeedsSync"
           type="button"
-          class="mk-btn mk-btn--sm"
-          title="用平台生成一张新的身份卡（人设 + 第一个故事）"
-          @click="openProduce"
-        ><Plus :size="14" :stroke-width="1.75" />平台生产</button>
-        <button type="button" class="mk-btn mk-btn--sm mk-btn--primary" title="导入 YAML / JSON 卡文档（{cards:[…]}）。同 cardKey 默认跳过，可勾选覆盖" @click="openImport">导入卡</button>
+          class="mk-btn mk-btn--sm mk-btn--quiet"
+          :title="`把内置卡库里卡库还缺的 ${libraryInfo.total} 张补齐：已有的跳过，重复点不会产生重复卡`"
+          :disabled="libraryLoading"
+          @click="doLoadLibrary"
+        >
+          <!-- 忙碌态走共用 <MkLoading inline>（规则 5）：按钮内手写「加载中…」会被守卫拦下，
+               MkLoading 的根节点是 span，正是为放进 button 承载忙碌态而定的 -->
+          <MkLoading v-if="libraryLoading" inline text="同步中…" />
+          <template v-else>同步预置卡库</template>
+        </button>
       </template>
     </MkPageHead>
 
     <!-- 卡库构成读数并入工具栏分段筛选（2026-12-03 用户走查）：原先两张 KPI 卡在宽屏下
          只占左侧一小段、右侧整片空着；读数本就是「按来源切片」，直接做成可点的 Tab，
          既省出一整行首屏高度，又把 101 张合成卡的定位入口放在读数旁边。 -->
-    <!-- 卡墙：全部卡的可视清单；点卡 = 卡详情二级页 -->
+    <!-- 卡墙：全部卡的可视清单；点卡 = 卡详情二级页。
+         2026-12-05 走查（P0）：卡头原本是一层只有「身份卡」一个页签的标签栏——
+         顶着激活蓝线却没有任何其它页签，属无意义的孤立 Tab。这一层已撤，
+         卡头只保留视图切换 / 搜索 / 批量入口（标题信息由页头的「学习者卡库」承担）。 -->
     <section class="mk-card">
       <div class="mk-card__head">
         <div>
@@ -84,16 +92,16 @@
             >表格</button>
           </div>
           <MkFilterSearch v-model="keyword" placeholder="搜索名称 / 目标 / 场景" />
-          <label v-if="pagedCards.length" class="vlc-pick-all">
-            <input
-              type="checkbox"
-              :checked="allPicked"
-              :indeterminate="pickIndeterminate"
-              aria-label="全选本页身份卡"
-              @change="togglePickAll"
-            />
-            <span>全选本页</span>
-          </label>
+          <!-- 批量入口（2026-12-05 走查）：此前「全选本页」常驻卡头，而下方卡片默认不显示勾选框——
+               悬空的勾选框指向一个看不见的批量态。现在改成显式「批量选择」开关：
+               进入后才给卡片/表格挂勾选框，全选与派生动作收进既有 .mk-batchbar 批量条。
+               101 张卡是客户端分页的，「本页」口径在批量条里照旧写明。 -->
+          <button
+            v-if="pagedCards.length && !pickMode"
+            type="button"
+            class="mk-btn mk-btn--sm"
+            @click="pickMode = true"
+          >批量选择</button>
         </div>
       </div>
 
@@ -116,8 +124,11 @@
         </div>
       </div>
 
-      <!-- 来源分段（读数即筛选入口）：全部 / 预置 / 合成 / 自建 / 已派生。
-           数字取卡墙底册，不随搜索变化——它回答「库里有什么」，不是「这次搜到几张」。 -->
+      <!-- 来源分段（读数即筛选入口）：全部 / 合成 / 自建，另加「只看已派生」独立开关。
+           2026-12-05 走查（P0）三处修正：
+           ① 计数随当前档位联动（此前一律取卡墙全量，选完 A 档后仍挂全局 101，像筛选没生效）；
+           ② 「已派生」从互斥组拆出为独立开关，可与来源档组合；
+           ③ 全部/合成/自建三格是单选，已派生是复选，用不同控件形态表达这个差别。 -->
       <div class="vlc-tabs">
         <div class="mk-seg" role="tablist" aria-label="按来源筛选身份卡" @keydown="onSourceTabKeydown">
           <button
@@ -132,6 +143,11 @@
             @click="tab = t.key"
           >{{ t.label }}<span class="vlc-tab__n">{{ t.count }}</span></button>
         </div>
+        <label class="vlc-derivedonly" :class="{ 'vlc-derivedonly--on': derivedOnly }">
+          <input v-model="derivedOnly" type="checkbox" class="vlc-derivedonly__box" />
+          <span>只看已派生</span>
+          <span class="vlc-tab__n">{{ derivedOnlyCount }}</span>
+        </label>
       </div>
 
       <!-- 创建成功后的持久结果条（toast 3 秒消失，而实例不在这面墙上）：一句结果 + 一个出口 -->
@@ -287,9 +303,11 @@
           <header class="vlc-card__head">
             <!-- 选角勾选框（2026-10-16）：卡整体是 role=button，勾选框必须 @click.stop，
                  否则点它就等于点开卡详情。键盘同样 stop，Enter/Space 才不会既勾选又进详情。
-                 2026-12-03：默认隐形，悬停 / 聚焦 / 已选中时才显形——110 张卡常驻空方框太吵。 -->
+                 2026-12-03：默认隐形，悬停 / 聚焦 / 已选中时才显形——110 张卡常驻空方框太吵。
+                 2026-12-05：进入批量态后改为常显（此时批量就是当前意图，不该还要悬停找方框）。 -->
             <label
               class="vlc-card__pick"
+              :class="{ 'vlc-card__pick--always': pickMode }"
               @click.stop
               @keydown.stop
             >
@@ -317,8 +335,12 @@
               class="mk-badge mk-badge--bad vlc-chip"
               :title="c.storyGenerationError || '故事生成失败，打开卡详情可以重试'"
             >故事生成失败</span>
-            <!-- 已派生标识（2026-10-31 三轮评审 P3）：派生实例归虚拟学习者列表，卡面只报数 -->
-            <span v-if="(c.derivedCount || 0) > 0" class="mk-badge vlc-chip vlc-chip--derived" title="该卡已派生出虚拟学习者实例（实例在虚拟学习者列表）">已派生 {{ c.derivedCount }}</span>
+            <!-- 已派生标识（2026-10-31 三轮评审 P3）：派生实例归虚拟学习者列表，卡面只报数。
+                 2026-12-05 Quiet UI：绿底绿字在满墙卡面里跳得比主操作还亮（走查「对比度偏跳」），
+                 退成极低饱和软标 + 小圆点，与全站的「圆点 + 文字」状态语言一致。 -->
+            <span v-if="(c.derivedCount || 0) > 0" class="vlc-derived-soft" title="该卡已派生出虚拟学习者实例（实例在虚拟学习者列表）">
+              <i class="vlc-derived-soft__dot" aria-hidden="true"></i>已派生 {{ c.derivedCount }}
+            </span>
           </header>
           <p v-if="showGoal(c)" class="vlc-card__goal" :title="goalText(c)">{{ goalText(c) }}</p>
           <!-- 首个任务标题（2026-10-27 密度收口）：目标是抽象的（「回本，或者至少别再亏」），
@@ -369,10 +391,12 @@
     </section>
 
     <!-- 选角批量栏（页面级兄弟节点，选中后底部浮现；与虚拟学习者页同款全局 mk-batchbar 形态）：
-         卡库的主操作是「选身份 → 派生学习者」，批量是常态（一次挑几张身份各派生一个实例）。 -->
+         卡库的主操作是「选身份 → 派生学习者」，批量是常态（一次挑几张身份各派生一个实例）。
+         2026-12-05：取消选择同时退出批量态——清空选角后若还留着勾选框，界面就又回到
+         「方框都在、但没有任何批量意图」的悬空状态。 -->
     <div v-if="selected.length" class="mk-batchbar">
       <span class="mk-batchbar__count">已选 {{ selected.length }} 张身份卡</span>
-      <button type="button" class="mk-link mk-batchbar__cancel" @click="clearPick">取消选择</button>
+      <button type="button" class="mk-link mk-batchbar__cancel" @click="exitPickMode">取消选择</button>
       <button
         type="button"
         class="mk-btn mk-btn--primary"
@@ -459,10 +483,14 @@ const indexError = ref('')
 const keyword = ref('')
 /** 档位筛选（空串 = 全部）：选项从墙上真实存在的标签里算，不维护固定词表 */
 const tier = ref('')
-/** 来源分段（2026-12-04）：'' = 全部；derived = 只看已派生过实例的卡。
- *  「预置」档随平台预置 VL 退役——卡库只剩加载进来的合成卡与自建卡。 */
-type SourceTab = '' | 'synthetic' | 'custom' | 'derived'
+/** 来源分段（2026-12-04）：'' = 全部 / synthetic / custom。
+ *  「预置」档随平台预置 VL 退役——卡库只剩加载进来的合成卡与自建卡。
+ *  2026-12-05：「已派生」从这一组移出，改为独立开关（derivedOnly），
+ *  否则「自建的已派生卡」两个条件无法同时表达。 */
+type SourceTab = '' | 'synthetic' | 'custom'
 const tab = ref<SourceTab>('')
+/** 「只看已派生」独立开关（与来源档可组合） */
+const derivedOnly = ref(false)
 /** 视图：卡片墙认人、紧凑表格定位（100+ 张合成卡筛选时表格效率高一个量级）。 */
 const view = ref<'cards' | 'table'>('cards')
 const tierOptions = computed(() => {
@@ -503,27 +531,61 @@ function onSourceTabKeydown(e: KeyboardEvent) {
 function onTierTabKeydown(e: KeyboardEvent) {
   onTabRowKeydown(e, (i) => { tier.value = tierOptions.value[i]?.value ?? '' })
 }
-/** 来源分段（读数即筛选入口）：全部 / 合成 / 自建 / 已派生。
+/** 来源分段（读数即筛选入口）：全部 / 合成 / 自建 + 「只看已派生」独立开关。
  *  2026-12-04 用户拍板「不再预制，以加载 / 导入为主」：卡库只有加载进来的卡（合成=synthetic）
  *  与自建卡（导入/平台生产），「预置」这一档随平台预置 VL 一并退役。
- *  数字取卡墙底册，不随搜索变化——它回答「库里有什么」，不是「这次搜到几张」。 */
+ *  2026-12-05 走查（P0）三处口径修正：
+ *   ① 计数随**当前档位**联动（此前一律取卡墙全量——「选完 A 档后下面仍挂全局 101」，
+ *      看起来像筛选没生效）。一个数字只有在「本档还有多少」这个问题上成立才有意义。
+ *   ② 「已派生」原本与来源塞在同一组互斥选项里，「自建的已派生卡」无法同时表达。
+ *      现在拆成独立开关，与来源筛选可组合。
+ *   ③ 分母只跟档位不跟搜索：档位是「在看哪一类」，搜索是临时动作。 */
+const sourcedCardsOfTier = computed(() => {
+  const kw = keyword.value.trim().toLowerCase()
+  return wallCards.value.filter((c) => {
+    if (tier.value && cardTier(c.tags || []) !== tier.value) return false
+    if (!kw) return true
+    return [
+      c.name, c.cardKey, c.goal, c.opening, c.email,
+      ...wallTags(c).map((t) => t.text),
+      ...c.tags.filter((t) => !isInternalTag(t))
+    ]
+      .filter(Boolean)
+      .some((v) => String(v).toLowerCase().includes(kw))
+  })
+})
 const sourceTabs = computed(() => {
-  const base = wallCards.value
+  const base = sourcedCardsOfTier.value
   const count = (fn: (c: CardWallEntry) => boolean) => base.filter(fn).length
   return [
     { key: '' as SourceTab, label: '全部', count: base.length },
     { key: 'synthetic' as SourceTab, label: '合成', count: count((c) => cardCategory(c) === 'synthetic') },
-    { key: 'custom' as SourceTab, label: '自建', count: count((c) => cardCategory(c) === 'custom') },
-    { key: 'derived' as SourceTab, label: '已派生', count: count((c) => (c.derivedCount || 0) > 0) },
+    { key: 'custom' as SourceTab, label: '自建', count: count((c) => cardCategory(c) === 'custom') }
   ]
 })
+/** 「只看已派生」开关的计数：同样以当前档位为分母。 */
+const derivedOnlyCount = computed(() =>
+  sourcedCardsOfTier.value.filter((c) => (c.derivedCount || 0) > 0).length
+)
+/** 档位正序（A → E → F1 → F5B）+ 同档按卡号。默认首屏应是体系主干，
+ *  而不是按 cardKey 倒序把 F5B 负样本顶到最前（用户走查：前两排全是分诊负样本，
+ *  A·学科体系被压到最底下）。compareTier 已按 A..E / 1000+F… 编好序，此处只做应用。 */
+function compareWallCards(a: CardWallEntry, b: CardWallEntry): number {
+  const ta = cardTier(a.tags || [])
+  const tb = cardTier(b.tags || [])
+  if (ta || tb) {
+    const d = compareTier(ta, tb)
+    if (d) return d
+  }
+  return String(a.cardKey || a.profileId).localeCompare(String(b.cardKey || b.profileId), 'zh-Hans-CN')
+}
 const filtered = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
-  return cards.value.filter((c) => {
+  const rows = cards.value.filter((c) => {
     if (isInstanceCard(c)) return false
-    if (tab.value === 'derived') {
-      if (!(c.derivedCount || 0)) return false
-    } else if (tab.value && cardCategory(c) !== tab.value) return false
+    if (tab.value && cardCategory(c) !== tab.value) return false
+    // 「只看已派生」是独立开关，与来源档可同时生效
+    if (derivedOnly.value && !(c.derivedCount || 0)) return false
     if (tier.value && cardTier(c.tags || []) !== tier.value) return false
     if (!kw) return true
     // 搜索只认卡面能看见的标签（场景 / 目标的中文名 + 自定义卡的原样标签）；
@@ -536,6 +598,7 @@ const filtered = computed(() => {
       .filter(Boolean)
       .some((v) => String(v).toLowerCase().includes(kw))
   })
+  return rows.sort(compareWallCards)
 })
 
 /* 卡墙分页：数据全量在客户端（索引接口一次给全），筛选后按页切片；
@@ -549,7 +612,7 @@ const pagedCards = computed(() => {
 /* 筛选一变：回第 1 页 + 清空选中（与 VirtualLearners 同一规则——批量条不得继续按
    视口外/筛掉的旧集合执行派生）；数据刷新：回第 1 页 + 按存活 id 收敛选中，
    已删的卡不会留在批量集合里让派生对话框显示 0 张。 */
-watch([keyword, tier, tab], () => {
+watch([keyword, tier, tab, derivedOnly], () => {
   page.value = 1
   if (selected.value.length) clearPick()
 })
@@ -640,7 +703,10 @@ onUnmounted(stopStoryPoll)
 /** 点卡 → 卡详情二级页（?view=card&id=<profileId>；detailComponents 全局渲染，跨 scene 可用。
     2026-10-06 抽屉退役：详情/导入两个 mk-drawer 迁标准二级页 CardDetailPage/CardImportPage） */
 function openCard(c: CardWallEntry) {
-  openSubPage('card', c.profileId)
+  /* 面包屑与详情 H1 必须同源（2026-12-05 走查 P0）：详情页 H1 用 cardDisplayTitle(name, goal)
+     合并出的整句，而面包屑此前取默认卡名（name 原文，常带「想解决」前缀且不含目标），
+     于是同一张卡在面包屑与 H1 上是两个不同的标题。这里显式传 label，两处同一句。 */
+  openSubPage('card', c.profileId, { label: cardTitle(c) })
 }
 
 /* ===== 加载内置卡库（2026-12-04 用户拍板：不再预制，以加载 / 导入为主）=====
@@ -659,6 +725,14 @@ interface BundledLibraryLoadResult {
 
 const libraryLoading = ref(false)
 const libraryInfo = ref<BundledLibraryInfo | null>(null)
+/** 预置卡库是否还有缺口（2026-12-05 走查）：库内卡数已达到预置总量时，
+ *  「同步预置卡库」常驻顶栏只是误触风险（它做的是幂等补缺，没有缺口就没有意义）。
+ *  数量取自索引 summary 的 total（与预置总数同口径：一张卡一行）。 */
+const libraryNeedsSync = computed(() => {
+  const total = libraryInfo.value?.total ?? 0
+  if (!total) return false
+  return (summary.value?.total ?? 0) < total
+})
 
 async function loadLibraryInfo() {
   try {
@@ -837,6 +911,13 @@ const showLevel = computed(() => {
 /* ===== 选角 → 创建虚拟学习者（2026-10-16 卡=身份模板，卡库即身份池） ===== */
 /** 待创建的身份卡 id（卡墙勾选框 v-model） */
 const selected = ref<string[]>([])
+/** 批量态（2026-12-05）：只有进入批量态才给卡片/表格挂勾选框，
+ *  否则「全选本页」指向一个界面上看不见的批量集合（走查：交互意图割裂）。 */
+const pickMode = ref(false)
+function exitPickMode() {
+  pickMode.value = false
+  clearPick()
+}
 
 /* 一次派生上限 = 后端 cloneCardsToLearners 的 CLONE_MAX_ITEMS（20）。
    超出时后端直接 400「一次最多派生 20 张卡」，前端必须在勾选阶段就挡住，
@@ -944,22 +1025,6 @@ watch(liveRefreshSeq, () => {
 /* 2026-11-04：撤掉页面私有的 max-width:720px + grid-template-columns——前者把 KPI 行
    钉成窄列（1920 下只占内容区 44%，右侧空 904px），后者在 .mk-kpi-grid 的 flex 容器上
    本就不生效；KPI 带宽窄交给共享原语的 flex 铺满 + 180px 换行点。 */
-/* 卡头全选：与卡面勾选框同一套尺寸语言，只在卡墙有卡时出现 */
-.vlc-pick-all {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-muted);
-  cursor: pointer;
-  white-space: nowrap;
-}
-.vlc-pick-all input[type='checkbox'] {
-  width: 15px;
-  height: 15px;
-  accent-color: var(--mk-blue, #2f6ae0);
-  cursor: pointer;
-}
 /* ===== 卡墙（2026-10-05 卡库改版；2026-12-03 四列收敛）：自适应卡网格 ===== */
 /* 工具栏分段：读数本身就是筛选入口（取代顶部两张 KPI 卡，2026-12-03 用户走查）。 */
 .vlc-tierbar {
@@ -1199,9 +1264,21 @@ watch(liveRefreshSeq, () => {
 }
 .vlc-chip--synthetic { background: color-mix(in srgb, var(--mk-ink) 8%, transparent); }
 .vlc-chip--custom { background: color-mix(in srgb, var(--mk-violet-fill) 10%, transparent); color: var(--mk-muted); }
-.vlc-chip--derived {
-  background: color-mix(in srgb, var(--mk-green) 12%, transparent);
-  color: var(--mk-green);
+/* 「已派生 N」软标（2026-12-05 Quiet UI）：绿底绿字在满墙卡面里比主操作还跳。
+   退成无底色 + 小圆点 + 次级文字，计数仍可读但不抢视线。 */
+.vlc-derived-soft {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--mk-admin-fs-aux);
+  color: var(--mk-muted);
+  white-space: nowrap;
+}
+.vlc-derived-soft__dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--mk-green) 55%, var(--mk-faint));
 }
 /* 卡面唯一动作（2026-12-03 Quiet UI）：默认细线描边 + 低对比文字；
    悬停/聚焦本卡才转主色描边与 6% 淡蓝底，不再满墙实心蓝按钮。 */
@@ -1229,6 +1306,27 @@ watch(liveRefreshSeq, () => {
 .vlc-card:focus-within .vlc-card__pick,
 .vlc-card--picked .vlc-card__pick { opacity: 1; }
 .vlc-card__pick:focus-within { opacity: 1; }
+/* 批量态：勾选框常显（2026-12-05）——此时批量就是当前意图，不该还要逐张悬停找方框 */
+.vlc-card__pick--always { opacity: 1; }
+
+/* 「只看已派生」独立开关（2026-12-05）：与来源分段的单选段控区分开——
+   它是复选条件，可与「合成 / 自建」同时生效。视觉同高、同左内衬，紧贴分段之后。 */
+.vlc-derivedonly {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+  padding: 0 10px;
+  height: 30px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-md);
+  font-size: var(--mk-admin-fs-aux);
+  color: var(--mk-muted);
+  cursor: pointer;
+  user-select: none;
+}
+.vlc-derivedonly--on { border-color: var(--mk-blue); color: var(--mk-blue-text); }
+.vlc-derivedonly__box { margin: 0; accent-color: var(--mk-blue); }
 /* 创建结果条：卡墙顶部常驻，一句结果 + 一个出口 */
 .vlc-created {
   display: flex;

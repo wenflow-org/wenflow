@@ -143,10 +143,35 @@ describe('卡库加载内置卡库（2026-12-04 不再预制）', () => {
     w.unmount();
   });
 
-  it('页头「加载卡库」在有库可加载时可见，并带张数', async () => {
+  it('页头「同步预置卡库」在库还有缺口时可见；库已满时自动隐去', async () => {
     const w = await mountPage();
+    /* 2026-12-05 走查 P0：低频的加载动作从「顶栏常驻 + 叫『加载卡库 (100 张)』」
+       改为「有缺口才出现 + 叫『同步预置卡库』」——它做的是幂等补缺，
+       预置卡全量入库后常驻顶栏只是误触风险。 */
     const header = w.findAll('button').map((b) => b.text());
-    expect(header.some((t) => t.includes('加载卡库（100 张）'))).toBe(true);
-    w.unmount();
-  });
-});
+    expect(header.some((t) => t.includes('同步预置卡库'))).toBe(true);
+    // 旧文案不再出现
+    expect(header.some((t) => t.includes('加载卡库（100 张）'))).toBe(false);
+    w.unmount()
+  })
+
+  it('库内卡数已达预置总量时，「同步预置卡库」不再出现在顶栏', async () => {
+    /* 用一张真实形态的卡 + summary.total=100 表达「库已满」——
+       libraryNeedsSync 只读 summary.total 与 libraryInfo.total，不需要真渲染 100 张卡。 */
+    cardsIndexMock.mockImplementation(async () => ({
+      data: {
+        data: {
+          cards: [{
+            profileId: 'p0', userId: 'u0', cardKey: 'golden-0', name: '卡0',
+            goal: '', opening: null, knowledgeLevel: 'beginner', tags: [], preset: true, sourceKind: 'synthetic', email: null,
+          }],
+          summary: { total: 100, builtin: 100, custom: 0, derived: 0 },
+        },
+      },
+    }))
+    const w = await mountPage()
+    const header = w.findAll('button').map((b) => b.text())
+    expect(header.some((t) => t.includes('同步预置卡库'))).toBe(false)
+    w.unmount()
+  })
+})

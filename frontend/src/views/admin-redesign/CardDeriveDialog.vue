@@ -126,7 +126,7 @@
                 <input
                   v-model="note"
                   class="mk-field__input"
-                  placeholder="这批虚拟学习者的用途"
+                  placeholder="可选，用于标记本次实验目的或批次"
                 />
               </label>
 

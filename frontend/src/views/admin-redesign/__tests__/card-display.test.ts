@@ -38,9 +38,25 @@ describe('shortCardKey：卡号短写法', () => {
     expect(shortCardKey('preset-eng-05')).toBe('preset-eng-05')
   })
 
-  it('非「前缀-短号」形态原样返回；空值原样', () => {
+  it('非批次卡的非「前缀-短号」形态原样返回；空值原样', () => {
+    // preset-eng-05 / w6-math-01 的前缀本身是区分信息，砍成 #05 / #01 会让不同卡撞号
     expect(shortCardKey('w6-math-01')).toBe('w6-math-01')
+    expect(shortCardKey('preset-eng-05')).toBe('preset-eng-05')
     expect(shortCardKey('')).toBe('')
+  })
+
+  /* 2026-12-05 走查（P0）：卡库里两种批次卡号并存——`golden-A04-…` 能解析成 #A04，
+     而 `golden-macro-econ-01` 解析不出，此前原样返回 20+ 字符 slug，在卡面上被截断成
+     `golden-phil-sc…`，与相邻的 `#A19` 混排成两种体例。现在批次卡统一收敛成短号。 */
+  it('批次卡（golden-* / frontier-*）解析不出档位时也收敛成短号，不再回吐长 slug', () => {
+    expect(shortCardKey('golden-A04-lin-alg-concepts')).toBe('#A04')
+    expect(shortCardKey('golden-B14-c-pointer')).toBe('#B14')
+    expect(shortCardKey('golden-macro-econ-01')).toBe('#01')
+    expect(shortCardKey('golden-phil-sci-03')).toBe('#03')
+    // 任何批次卡都不该再以原始 slug 出现在卡面
+    for (const key of ['golden-macro-econ-01', 'golden-phil-sci-03']) {
+      expect(shortCardKey(key)).toMatch(/^#/)
+    }
   })
 })
 

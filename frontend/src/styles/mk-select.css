@@ -101,6 +101,14 @@
   transition: border-color 0.12s ease, color 0.12s ease;
 }
 .mk-select--block .mk-select__trigger { width: 100%; min-width: 0; }
+/* 表单里与 .mk-field__input 同高（2026-12-05 走查 P1）：
+   input 是 8px padding + 正文行高 ≈ 36px，而选择器写死 32px——同一行表单里
+   原生输入框比下拉框高 4px，边框上下不对齐，读起来像「控件样式分裂」。
+   block 档（表单场景）统一到同一条高度线；sm 档（表格工具栏）保持紧凑。 */
+.mk-field .mk-select--block .mk-select__trigger,
+.mk-select--block .mk-select__trigger {
+  height: 36px;
+}
 .mk-select--sm .mk-select__trigger { height: 30px; min-width: 0; padding: 0 7px 0 9px; font-size: var(--mk-admin-fs-aux); }
 /* 无边框轻量档（2026-11-05 去肥胖化）：工具条里的筛选/排序与旁边文字行同权重；
    高度保 36（mobile:spec lt36 硬下沿），只撤描边与底色，hover 浮出浅底 */

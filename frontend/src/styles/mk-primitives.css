@@ -1622,6 +1622,19 @@ html[data-theme='dark'] .mk-link,
   transition: background var(--mk-dur-fast) var(--mk-ease-out);
 }
 .mk-empty__action:hover:not(:disabled) { background: var(--mk-blue-fill-hover); }
+/* 次级引导动作（2026-12-05）：子页签空态不该和页头唯一主操作抢焦点。
+   描边 + 次级文字，仍是可点的正常按钮（不是禁用态）。 */
+.mk-empty__action--quiet {
+  border: 1px solid var(--mk-input-line, var(--mk-line));
+  background: transparent;
+  color: var(--mk-ink-soft);
+  font-weight: 400;
+}
+.mk-empty__action--quiet:hover:not(:disabled) {
+  border-color: var(--mk-blue);
+  background: var(--mk-surface-2);
+  color: var(--mk-blue-text);
+}
 .mk-empty__action:active:not(:disabled) { transform: scale(0.98); }
 .mk-empty__action:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
 .mk-empty__action:disabled { cursor: default; opacity: 0.6; }

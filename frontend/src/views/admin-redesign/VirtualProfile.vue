@@ -228,10 +228,15 @@
                       <span class="lsm__track"><i :data-tone="row.tone" :style="{ width: row.pct + '%' }"></i></span>
                     </div>
                   </div>
+                  <!-- 空态统一（2026-12-05 走查 P1）：本页原先四种空态长出四张脸——
+                       运行记录「图居中字贴左」、模拟日程缩成一条贴左裸字、记忆与调度居中图标带大按钮、
+                       能力维度居中无图标双行灰字。根因是部分挂 LINE_EMPTY（左对齐一行式）
+                       而部分走默认居中形态。这里统一走默认居中形态（不带 LINE_EMPTY），
+                       图标/标题/说明/留白一套，--line 只保留给「表格/列表筛选后 0 行」的真内联场景。 -->
                   <MkEmptyState
                     v-else
-                    :class="LINE_EMPTY"
                     title="暂无学习状态读数"
+                    description="完成一次实验运行后，这里会出现该学习者的能力维度读数。"
                     compact
                   />
                 </div>
@@ -246,7 +251,10 @@
                 </div>
                 <div class="vp-cardbody vp-next__body">
                   <p class="vp-next__hint">{{ nextStep.hint }}</p>
-                  <button type="button" class="mk-btn mk-btn--primary" @click="nextStep.action">{{ nextStep.label }}</button>
+                  <!-- 按钮权重（2026-12-05 走查 P2）：页头已经常驻全页唯一主蓝「发起实验」，
+                       概览里再挂一颗同亮的「发起一次实验」，同屏两个主按钮互相抢焦点。
+                       子 Tab 内的引导动作一律退为次级细框。 -->
+                  <button type="button" class="mk-btn mk-btn--sm" @click="nextStep.action">{{ nextStep.label }}</button>
                 </div>
               </section>
 
@@ -285,8 +293,8 @@
                   </div>
                   <MkEmptyState
                     v-else
-                    :class="LINE_EMPTY"
                     title="暂无运行记录"
+                    description="还没有为这个学习者跑过实验。用「发起实验」开一次模拟即可。"
                     compact
                   />
                 </div>
@@ -299,7 +307,11 @@
         <section class="mk-card vp-hero">
           <div class="mk-card__head">
             <h3 class="mk-card__title">人物背景</h3>
-            <span class="mk-card__meta">由身份卡派生</span>
+            <!-- 来源口径（2026-12-05 走查 P0）：这里写死「由身份卡派生」，而头卡的
+                 archetype 兜底值是「自定义样本」——同一份来历在同一屏说了两种。
+                 现在两处统一走 d.sourceCard：派生实例报「由身份卡派生」，
+                 非派生（自定义 / 导入）报「自定义样本」。 -->
+            <span class="mk-card__meta">{{ heroSourceLabel }}</span>
           </div>
           <div class="vp-hero__body">
             <div class="vp-profile-scene">
@@ -307,6 +319,12 @@
               <strong>{{ topScene || topSceneEmpty }}</strong>
             </div>
             <p class="vp-hero__story">{{ d.story || '暂无人物背景' }}</p>
+            <!-- 派生备注（2026-12-05 P0）：备注是「这批实例为什么建」的操作元信息，
+                 不是人物背景。此前它被当成背景兜底顶到大段落，原卡背景整段消失；
+                 现在单独一行轻量展示，与背景互不占位。 -->
+            <p v-if="d.notes" class="vp-hero__notes" :title="d.notes">
+              <span class="vp-hero__notes-k">备注</span>{{ d.notes }}
+            </p>
             <div v-if="d.traits?.length" class="vp-traits">
               <span v-for="t in d.traits" :key="t" class="vp-trait">{{ t }}</span>
             </div>
@@ -451,7 +469,8 @@
             v-else-if="isLive && memoryEmpty"
             title="还没有学到概念"
             description="完成课程后，学到的概念和做过的事会沉淀到这里。"
-            action-text="去故事池跑一节课"
+            action-text="去故事池"
+            action-tone="quiet"
             compact
             @action="activeTab = 'stories'"
           />
@@ -556,8 +575,10 @@
             </h3>
           </div>
           <p class="vp-pane-hint">故事决定这一轮模拟的学习需求。行内「用此故事发起」会预选该故事，发起后可在「运行记录」看阶段与结果。</p>
-          <!-- 批量条（2026-12-01 走查）：全选与复选框同侧，不再甩到卡头最右端跨屏对齐 -->
-          <div v-if="isLive && displayStories.length" class="vp-stories__bulk">
+          <!-- 批量条（2026-12-01 走查）：全选与复选框同侧，不再甩到卡头最右端跨屏对齐。
+               2026-12-05：只有 1 条故事时「全选」没有任何选择意义（勾了也只能得到它本身），
+               悬空摆一个全选框反而让人以为还有别的故事没显示。单条时不出批量条。 -->
+          <div v-if="isLive && displayStories.length > 1" class="vp-stories__bulk">
             <label class="vp-story-select-all" :title="allStoriesSelected ? '取消全选' : '全选所有故事'">
               <input type="checkbox" :checked="allStoriesSelected" @change="toggleAllStories" aria-label="全选故事" />
               <span>{{ selectedStoryKeys.size ? `已选 ${selectedStoryKeys.size}` : '全选' }}</span>
@@ -728,9 +749,20 @@
             </div>
           </div>
           <template v-if="!timelineSessionOptions.length">
-            <p class="vp-timeline__empty" title="跑一个故事后，这里会按天显示日程。">
-              还没有运行记录
-            </p>
+            <!-- 空态统一 + 补动作入口（2026-12-05 走查 P1）：原先这里只有一句贴左裸字
+               「还没有运行记录」，缩成一条极扁横条。
+               模拟日程的前提就是「有一次运行」，所以空态直接给出本页标准动作「发起实验」，
+               整块 Tab 不再沦为没有出路的空白占位条。 -->
+            <MkEmptyState
+              title="还没有运行记录"
+              description="模拟日程会按天展开一次运行的实验时钟与行为节律。先发起实验，跑起来后再回来看日程。"
+            >
+              <button
+                type="button"
+                class="mk-btn mk-btn--sm"
+                @click="openLaunch()"
+              >发起实验</button>
+            </MkEmptyState>
           </template>
           <template v-else>
             <!-- 2026-11-29 正文降噪：日程读数与调用消耗的说明改由各控件 title 承担，
@@ -759,8 +791,11 @@
             >显示最近 {{ RUNS_TAB_WINDOW }} 次</span>
           </div>
           <p class="vp-pane-hint"></p>
-          <MkEmptyState v-if="!allRuns.length" :class="LINE_EMPTY" title="还没有运行记录" />
-          <MkEmptyState v-else-if="!runRows.length" :class="LINE_EMPTY" title="当前筛选无运行：">
+          <!-- 空态统一（2026-12-05 走查 P1）：此前这里是「图居中、文字贴左」的错位布局——
+               MkEmptyState 默认把图标居中，但挂了 LINE_EMPTY 后文字块被改成 text-align:left。
+               两个方向相反的规则叠在同一个节点上，就成了半张脸。现在空态一律走默认居中形态。 -->
+          <MkEmptyState v-if="!allRuns.length" title="还没有运行记录" description="用「发起实验」开一次模拟，运行过程与结果会出现在这里。" />
+          <MkEmptyState v-else-if="!runRows.length" title="当前筛选无运行" description="换一个筛选条件，或查看全部运行记录。">
             <button type="button" class="mk-link" @click="runsFilter = ''">查看全部</button>
           </MkEmptyState>
           <div v-else class="vp-run-flow">
@@ -1309,6 +1344,12 @@ interface StoryItem {
 }
 
 const liveDetail = ref<Detail | null>(null)
+/** 画像头卡的来源短标（2026-12-05 P0）：与头卡 archetype 同源，
+ *  派生实例 = 「由身份卡派生」，其余 = 「自定义样本」（头卡 archetype 的兜底值）。
+ *  同一份来历在同一屏只允许一种说法。 */
+const heroSourceLabel = computed(() =>
+  d.value?.sourceCard?.id ? '由身份卡派生' : '自定义样本'
+)
 /** 主题感知：图表坐标轴/网格线颜色随暗色切换（与 LearnerDetail 负荷曲线同源） */
 const isDark = useIsDark()
 const stories = ref<StoryItem[]>([])
@@ -2046,10 +2087,17 @@ async function loadDetail(id?: string, quiet = false) {
        派生成同一个人名，否则从列表点进详情名字就变了。卡库面向卡池、标题读内容句
        （cardDisplayTitle），是另一批数据行，不在这条链上。 */
     const personaSeed = (p.personaSeed || {}) as Record<string, unknown>
+    /* 人物背景的取值口径（2026-12-05 P0，与后端 getCardDetail 同一条链）：
+       profile 根级 background（批量导入卡）→ personaSeed.background（卡库导入卡）。
+       此前只读 `p.background`，而卡库导入卡的背景落在 personaSeed 里——根级永远为空，
+       于是 `|| raw.notes` 把**派生时填的备注**（如「测试」）顶到了人物背景位，
+       原卡的背景故事整段消失。备注是独立元信息，绝不能当背景兜底。 */
+    const rootBackground = typeof p.background === 'string' ? p.background.trim() : ''
+    const seedBackground = typeof personaSeed.background === 'string' ? personaSeed.background.trim() : ''
     liveDetail.value = {
       name: personaDisplayName(String(personaSeed.nickname || p.nickname || p.name || p.nameHint || raw.userName || id)),
       archetype: String(p.occupation || p.archetype || '自定义样本'),
-      story: String(p.background || raw.notes || '（未填写故事）'),
+      story: rootBackground || seedBackground || '（未填写故事）',
       goal: String(raw.learningGoal || ''),
       level: String(raw.knowledgeLevel || 'beginner'),
       notes: String(raw.notes || ''),
@@ -3468,7 +3516,11 @@ async function quietReload(id: string) {
 .vp-overview__main,
 .vp-overview__side { display: grid; gap: 14px; align-content: start; min-width: 0; }
 /* 画像页：人物背景通栏，画像字段与能力维度并排（同 LearnerDetail 的多列参数卡） */
-.vp-profile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.vp-profile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
+/* 拉伸到同高后，卡内内容区也吃掉剩余高度：否则等高只体现在边框上，
+   内容仍贴顶，短卡内部一大片空白、长卡把卡撑高——视觉上还是「长短腿」。 */
+.vp-profile-grid > .mk-card { display: flex; flex-direction: column; }
+.vp-profile-grid > .mk-card > :last-child { flex: 1 1 auto; }
 /* 概览「下一步」：一句话 + 一颗动作，替掉原先只复读画像类型的空卡 */
 .vp-next__body { display: grid; gap: 10px; justify-items: start; }
 .vp-next__hint { margin: 0; color: var(--mk-muted); font-size: var(--mk-fs-body); line-height: 1.55; }
@@ -3582,6 +3634,14 @@ async function quietReload(id: string) {
   font-size: var(--mk-fs-body);
   line-height: 1.8;
 }
+/* 派生备注：操作元信息，比人物背景轻一档（小字 + 淡色），不抢正文 */
+.vp-hero__notes {
+  margin: 6px 0 0;
+  color: var(--mk-faint);
+  font-size: var(--mk-fs-micro);
+  line-height: 1.6;
+}
+.vp-hero__notes-k { margin-right: 6px; color: var(--mk-muted); }
 .vp-traits { display: flex; gap: 8px; flex-wrap: wrap; }
 /* 特征标签（原型 .chip 词汇：胶囊描边 + surface 底 + muted 字） */
 .vp-trait {
@@ -3685,13 +3745,28 @@ async function quietReload(id: string) {
   gap: 12px;
   padding: 12px 14px;
   min-width: 0;
-  transition: background 0.12s ease;
-}
+  transition: background 0.12s ease;}
 /* 行悬停中性底（原型 .tbl tbody tr:hover 词汇），选中才上蓝。
    选中态此前还画了一个 radio 圈，与左侧批量 checkbox 并排成「两个圆」；
    单选用标题可点 + 行底色表达，圆点撤除（2026-10-24 用户「故事池设计得太乱」）。 */
 .vp-story__row:hover { background: var(--mk-surface-2); }
-.vp-story.is-selected .vp-story__row { background: var(--mk-blue-bg); }
+/* 「当前故事」高亮（2026-12-05 走查 P1）：原先给整行铺 --mk-blue-bg 淡蓝底 + 蓝描边，
+   而唯一一条故事会被自动 `selectedStoryId` 选中，于是满卡只有一条故事时它天生就是蓝的，
+   读者看到复选框没勾却整条发蓝，误以为已处于勾选态。
+   现在：底色撤掉，只留 1px 左侧蓝色轨道 + 稍深描边——「正在看的这一条」与
+   「已勾选（批量）」是两件事，前者用位置标记、后者用复选框，不再共用同一种蓝底语言。 */
+.vp-story.is-selected { border-color: color-mix(in srgb, var(--mk-blue) 42%, var(--mk-line)); }
+.vp-story.is-selected .vp-story__row { background: transparent; }
+.vp-story.is-selected::before {
+  content: '';
+  position: absolute;
+  inset-block: 8px;
+  inset-inline-start: 0;
+  width: 2px;
+  border-radius: var(--mk-radius-xs);
+  background: var(--mk-blue);
+}
+.vp-story { position: relative; overflow: hidden; }
 /* 多选 checkbox（对齐一级页批量操作） */
 .vp-story__checkbox {
   width: 16px;

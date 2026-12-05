@@ -123,12 +123,11 @@
         <p v-if="!d.background && !d.personaFacts.length" class="mk-empty--line">这张卡没有人设字段。</p>
       </div>
     </section>
-      </div>
 
-      <aside class="cd-col cd-col--side">
-    <!-- 概览（2026-12-03 收窄）：核心区只留学习目标与派生状态；
-         账号 / 卡号 / 指纹 / 来源等核对信息移入本栏底部「技术标识」折叠区。
-         放在辅栏顶部，既让人设独占主栏，也把左右两栏的高度拉近。 -->
+    <!-- 概览（2026-12-05 用户走查 P0）：原先在右辅栏顶部，而左主栏只有一张很矮的人设卡，
+         左下半屏空出 60%+ 纯黑；右栏却连叠概览/故事池/已派生实例/技术标识四张。
+         现在概览与「已派生实例」下移到左栏紧接人设，右栏专注故事池与技术标识，
+         两栏高度自然咬合。 -->
     <section class="mk-card">
       <div class="mk-card__head">
         <h3 class="mk-card__title">概览</h3>
@@ -144,6 +143,34 @@
       </div>
     </section>
 
+    <!-- 已派生实例（2026-12-05 从右辅栏下移到左主栏，紧接概览）：与概览同属「这张卡被怎么用」，
+         放一起读才连贯；同时把左栏原本大段空黑填上。点实例直接进画像（from 链落回本卡）。 -->
+    <section class="mk-card">
+      <div class="mk-card__head">
+        <h3 class="mk-card__title">已派生实例</h3>
+        <span class="mk-card__meta">{{ derivedCount }} 个</span>
+      </div>
+      <div class="cd-pad cd-sec">
+        <button
+          v-for="it in derivedInstances.slice(0, 6)"
+          :key="it.profileId"
+          type="button"
+          class="cd-inst"
+          :title="`打开「${it.name}」的虚拟画像`"
+          @click="openInstance(it)"
+        >
+          <span class="cd-inst__name">{{ it.name }}</span>
+          <span class="cd-inst__go">画像 →</span>
+        </button>
+        <!-- 空态文案（2026-12-05 走查）：原「还没有实例，派生会拿到身份卡，可以重新派生」
+             把「派生会拿到身份卡」与「可以重新派生」两句叠在一起，读起来拗口且重复。 -->
+        <p v-if="!derivedCount" class="cd-story__hint">尚未派生虚拟学习者，同一张身份卡支持多次派生。</p>
+        <p v-else-if="derivedCount > derivedInstances.length" class="cd-story__hint">其余 {{ derivedCount - derivedInstances.length }} 个可在虚拟学习者列表查看。</p>
+      </div>
+    </section>
+      </div>
+
+      <aside class="cd-col cd-col--side">
     <!-- 故事池 -->
     <section class="mk-card">
       <div class="mk-card__head">
@@ -151,10 +178,13 @@
       </div>
       <div class="cd-pad cd-sec">
         <article v-for="(s, i) in d.stories" :key="i" class="cd-story">
-          <div class="cd-story__title">{{ plainMathText(s.title || '') || `故事 ${i + 1}` }}</div>
+          <!-- 故事标题（2026-12-05 走查 P0）：合成卡的故事标题与页面 H1 是同一句
+               （都是 cardDisplayTitle 合并出的学习目标）。只有一个故事时再印一遍纯属复读，
+               改印中性序号；多故事时仍保留标题（此时它是区分信息）。 -->
+          <div class="cd-story__title">{{ storyHeading(s, i) }}</div>
           <p v-if="s.opening" class="cd-story__opening">「{{ cleanAuthoringText(plainMathText(s.opening)) }}」</p>
-          <ul v-if="s.followUps.length" class="cd-story__hooks">
-            <li v-for="(h, hi) in s.followUps" :key="hi">{{ plainMathText(cleanAuthoringText(h)) }}</li>
+          <ul v-if="storyHooks(s).length" class="cd-story__hooks">
+            <li v-for="(h, hi) in storyHooks(s)" :key="hi">{{ h }}</li>
           </ul>
           <!-- 标签行（2026-11-07 用户「故事池底部标签与正文重复」）：
                领域与故事标题同值是卡库常态，不再把标题原样再印一枚胶囊；
@@ -204,30 +234,6 @@
           :disabled="storyStarting"
           @click="startStory"
         >{{ storyStarting ? '启动中…' : '+ 新增故事' }}</button>
-      </div>
-    </section>
-
-    <!-- 已派生实例（2026-12-03）：右栏给出实例清单，不再只报一个数。
-         点实例直接进画像（from 链落回本卡）。 -->
-    <section class="mk-card">
-      <div class="mk-card__head">
-        <h3 class="mk-card__title">已派生实例</h3>
-        <span class="mk-card__meta">{{ derivedCount }} 个</span>
-      </div>
-      <div class="cd-pad cd-sec">
-        <button
-          v-for="it in derivedInstances.slice(0, 6)"
-          :key="it.profileId"
-          type="button"
-          class="cd-inst"
-          :title="`打开「${it.name}」的虚拟画像`"
-          @click="openInstance(it)"
-        >
-          <span class="cd-inst__name">{{ it.name }}</span>
-          <span class="cd-inst__go">画像 →</span>
-        </button>
-        <p v-if="!derivedCount" class="cd-story__hint">还没有实例。派生不消耗身份卡，可以重复派生。</p>
-        <p v-else-if="derivedCount > derivedInstances.length" class="cd-story__hint">其余 {{ derivedCount - derivedInstances.length }} 个可在虚拟学习者列表查看。</p>
       </div>
     </section>
 
@@ -630,8 +636,23 @@ function personaValue(label: string, value: string): string {
    标记子句只去标注，同一句里的人物描述照留；全被剔空时回退原文，避免出现空背景。
    标记清单与 virtual-learners/cards/fix-cards.mjs 的 MARK 同源（只取元数据类，不含行为指令）。 */
 const AUTHORING_MARK_RE = /预期：|primary_block_type|support_need|emotion_relationship|not_judgeable|physical_internalized|oneoff_operation|environment_tooling|permission_process|platform_judgment/
+
+/* 合成卡背景的模板前缀（2026-12-05 走查 P0）：
+   卡导入器生成的背景是机械拼接句 ——
+   「「<学习目标>」诉求的虚拟学习者（<掌握类型>型）。起点与卡点：<原文>」。
+   前半句把核心目标又抄了一遍（页面大标题、概览·学习目标、故事池标题都已有），
+   读起来明显是代码拼的。展示层剥掉这层前缀，只留「起点与卡点」之后的角色背景。
+   注意：这是**展示层清洗**，不改库；数据侧同源问题记在报告里。 */
+const TEMPLATE_BG_LEAD_RE = /^[「“"][^」”"]{2,120}[」”"]\s*诉求的虚拟学习者\s*[（(][^）)]{1,20}[）)]\s*[。．.]?\s*起点与卡点[：:]\s*/
+function stripTemplateBackground(text: string): string {
+  const s = String(text || '').trim()
+  if (!s) return s
+  const stripped = s.replace(TEMPLATE_BG_LEAD_RE, '').trim()
+  // 剥离后若只剩空串（整段就是模板），回退原文——宁可长句也不给空背景
+  return stripped || s
+}
 function cleanAuthoringText(text: string): string {
-  const s = String(text || '')
+  const s = stripTemplateBackground(String(text || ''))
   if (!AUTHORING_MARK_RE.test(s)) return s
   const kept = s.split(/(?<=[。！？；\n])/).filter((sent) => !AUTHORING_MARK_RE.test(sent))
   const out = kept.join('').trim()
@@ -650,6 +671,41 @@ const INTENT_ZH: Record<string, string> = { repair: '修复型', negative: '负�
 /** 人设字段里的长文本（背景这类整段说明）不该跟着字段名一起加粗 */
 function isLongFact(f: { label: string; value: string }): boolean {
   return f.label === '背景' || String(f.value || '').trim().length > 30
+}
+
+/** 故事标题：只有一个故事且标题与页面 H1 同句时改印「故事 1」，
+ *  否则（多故事、或标题确有区分度）原样显示（2026-12-05 走查 P0）。 */
+function storyHeading(s: CardDetail['stories'][number], index: number): string {
+  const t = plainMathText(String(s.title || '')).trim()
+  if (!t) return `故事 ${index + 1}`
+  const sameAsPageTitle = t.replace(/\s+/g, '') === String(pageTitle.value || '').replace(/\s+/g, '')
+  if (sameAsPageTitle && (d.value?.stories.length ?? 0) <= 1) return `故事 ${index + 1}`
+  return t
+}
+
+/** 故事追问钩子的展示层去重（2026-12-05 走查 P0）：
+ *  合成卡的 behaviorHooks 是「<提问>——<补充>」的三连模板，其中
+ *  ① 「这次希望拿到什么结果？——<学习目标>」整句就是把标题/学习目标再抄一遍；
+ *  ② 「你现在卡在哪一步？——（补充：<起点与卡点>）」的补充段与左栏「背景」里的起点重复。
+ *  故事卡上方已经给了完整第一人称引文（visibleOpening），下面这三条逐条复述只是噪声。
+ *  规则：先剥掉提问前缀只看补充内容；与标题/引文重合度过高（包含或被包含）的直接不渲染。
+ *  至少保留 1 条——追问钩子是这张故事的结构信息，删空了不如留最强的一条。 */
+function storyHooks(s: CardDetail['stories'][number]): string[] {
+  const title = plainMathText(String(s.title || '')).replace(/\s+/g, '')
+  const opening = plainMathText(String(s.opening || '')).replace(/\s+/g, '')
+  const cleaned = (s.followUps || [])
+    .map((h) => plainMathText(cleanAuthoringText(String(h || ''))).trim())
+    .filter(Boolean)
+  const isRedundant = (line: string) => {
+    // 剥掉「提问——」前缀，只比较补充内容
+    const body = line.replace(/^[^—-]{0,20}[—-]{1,2}\s*/, '').replace(/^[（(]补充[：:]\s*/, '').replace(/[）)]\s*$/, '').replace(/\s+/g, '')
+    if (!body) return false
+    if (title && (body.includes(title) || title.includes(body))) return true
+    if (opening && (opening.includes(body) || body.includes(opening))) return true
+    return false
+  }
+  const kept = cleaned.filter((line) => !isRedundant(line))
+  return kept.length ? kept : cleaned.slice(0, 1)
 }
 
 /** 故事池的元信息胶囊：同标题的领域、中文意图、去重后的预算 */
@@ -760,7 +816,10 @@ watch(liveRefreshSeq, () => { void load() })
 /* 基础属性 4 列紧凑网格：短值不再一行一个 */
 .cd-basic {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* 2026-12-05 走查：原先固定 4 列，字段只有 5 个时第二行只填 1 格，
+     「可用时间」孤零零占半宽、右边整片空着。改为按可用宽度自适应，
+     最少 2 列、每列下限 150px——5 个字段会排成 3+2 或 2+2+1，不再出现半行空洞。 */
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 8px;
 }
 .cd-basic__cell {

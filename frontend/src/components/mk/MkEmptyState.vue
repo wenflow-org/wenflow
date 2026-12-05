@@ -21,11 +21,15 @@
     </span>
     <strong>{{ title }}</strong>
     <span v-if="description">{{ description }}</span>
-    <!-- actionBusy：重试进行中 → 按钮禁用并换成进行中文案（此前各页在 slot 里手拼同一颗按钮） -->
+    <!-- actionBusy：重试进行中 → 按钮禁用并换成进行中文案（此前各页在 slot 里手拼同一颗按钮）。
+         actionTone（2026-12-05）：子页签空态里的引导动作不该和页头唯一主操作抢焦点——
+         一个「发起实验」在页头是主蓝，子 Tab 空态里再挂一颗同亮的，同屏就有两个主按钮。
+         传 action-tone="quiet" 即退为次级细框（描边 + 次级文字），仍可点、仍可聚焦。 -->
     <button
       v-if="actionText"
       type="button"
       class="mk-empty__action"
+      :class="{ 'mk-empty__action--quiet': actionTone === 'quiet' }"
       :disabled="actionBusy"
       @click="$emit('action')"
     >
@@ -49,6 +53,9 @@ withDefaults(
     actionBusy?: boolean
     /** 动作进行中的按钮文案（如「重试中…」） */
     actionBusyText?: string
+    /** 引导动作的视觉权重：primary（默认，实心主蓝）| quiet（次级细框）
+     *  ——子页签空态用 quiet，避免与页头唯一主操作同屏抢焦点（2026-12-05）。 */
+    actionTone?: 'primary' | 'quiet'
     /** 语义：neutral 中性空态 | error 加载失败等错误态（红系图标 + role=alert） */
     tone?: 'neutral' | 'error'
     /** 稀疏页填满视口并垂直居中（对齐 --mk-empty-min-h 口径） */
@@ -61,6 +68,7 @@ withDefaults(
     actionText: '',
     actionBusy: false,
     actionBusyText: '',
+    actionTone: 'primary',
     tone: 'neutral',
     min: false,
     compact: false

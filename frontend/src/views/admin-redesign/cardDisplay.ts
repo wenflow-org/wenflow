@@ -122,6 +122,20 @@ export function shortCardKey(key: string): string {
   // 批次-档位-描述：golden-E10-excel-oneoff / golden-B14-c-pointer → #E10 / #B14
   const tiered = /^[a-z][a-z0-9]*-([A-Za-z]\d{1,4})(?:-[a-z0-9-]+)?$/i.exec(k)
   if (tiered) return `#${tiered[1].toUpperCase()}`
+  /* 2026-12-05 走查（P0）：卡库里两种卡号格式并存——`golden-A04-lin-alg-concepts`
+     能解析出 `#A04`，而 `golden-macro-econ-01` / `golden-phil-sci-03` 这类
+     「批次-主题-序号」解析不出，此前原样返回 20+ 字符 slug，在卡面上被截断成
+     `golden-phil-sc…`，与相邻的 `#A19` 混排成两种体例。
+     处理范围**只限批次卡**（以 golden-/frontier- 这类批次前缀开头）：
+     退到「最后一个数字段」→「首个非批次词」，保证同批卡面长度可比。
+     其它 shape（preset-eng-05 / w6-math-01）原样返回——它们的前缀本身是区分信息，
+     砍成 `#05` / `#01` 反而会让不同卡撞成同一个短号。 */
+  const batch = /^(golden|frontier)-/i.exec(k)
+  if (!batch) return k
+  const tailNum = /-(\d{1,4})$/.exec(k)
+  if (tailNum) return `#${tailNum[1]}`
+  const words = k.split('-').filter((w) => w && !/^(golden|frontier)$/i.test(w))
+  if (words.length) return `#${words[0].slice(0, 4).toUpperCase()}`
   return k
 }
 

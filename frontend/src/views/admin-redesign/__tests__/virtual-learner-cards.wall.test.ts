@@ -137,12 +137,19 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     // 2026-12-03：两张 KPI 卡撤掉，读数与筛选合并为工具栏分段 Tab
     expect(w.findAll('.mk-kpi')).toHaveLength(0);
     const tabs = w.findAll('.vlc-tabs .mk-seg__item').map((x) => x.text().replace(/\s+/g, ''));
-    // 2026-12-04：预置档随平台预置 VL 退役（卡库只剩合成 / 自建 / 已派生）
-    expect(tabs).toEqual(['全部2', '合成0', '自建2', '已派生0']);
+    /* 2026-12-04：预置档随平台预置 VL 退役（卡库只剩合成 / 自建）。
+       2026-12-05 走查 P0：「已派生」从这组互斥单选里拆出，改为独立复选开关
+       （否则「自建的已派生卡」两个条件无法同时表达），故这里只剩三档。 */
+    expect(tabs).toEqual(['全部2', '合成0', '自建2']);
+    // 「只看已派生」是独立开关，与来源档可组合
+    expect(w.find('.vlc-derivedonly').exists()).toBe(true);
     const wall = w.findAll('.vlc-card');
     expect(wall).toHaveLength(2);
-    expect(wall[0].text()).toContain('高一学生小陈');
-    expect(wall[0].text()).toContain('web');
+    /* 2026-12-05：默认按档位正序（无档位的卡落到 cardKey 序），两张卡都是无档位卡，
+       顺序不再等于 mock 数组顺序——按内容断言，不依赖绝对次序。 */
+    const wallText = wall.map((c) => c.text()).join('\n')
+    expect(wallText).toContain('高一学生小陈')
+    expect(wallText).toContain('web')
     // 视图切换：卡片 / 表格
     expect(w.findAll('.vlc-viewseg .mk-seg__item').map((x) => x.text())).toEqual(['卡片', '表格']);
   });
@@ -192,8 +199,11 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     const derive = w.findAll('.vlc-derive-btn');
     expect(derive, '卡面缺创建入口').toHaveLength(2);
 
-    await derive[0].trigger('click');
-    await flushPromises();
+    /* 2026-12-05：卡墙默认按档位正序（无档位的卡退到 cardKey 序），首张不再恒定是 p1。
+       这里按卡面标题定位目标卡，避免测试依赖绝对顺序。 */
+    const targetCard = w.findAll('.vlc-card').find((c) => c.text().includes('高一学生小陈'))!
+    await targetCard.find('.vlc-derive-btn').trigger('click')
+    await flushPromises()
     // 只带这一张卡
     expect(cardsTasksMock).toHaveBeenCalledWith(['p1']);
     // 点它不进卡详情（卡整体是 role=button，必须 stop 冒泡）
@@ -217,7 +227,10 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
 
     await bar.findAll('button').find((b) => b.text() === '派生学习者')!.trigger('click');
     await flushPromises();
-    expect(cardsTasksMock).toHaveBeenCalledWith(['p1', 'p2']);
+    /* 2026-12-05：卡墙改档位正序后，勾选顺序不再恒等于 mock 数组顺序（无档位卡按 cardKey 排）。
+       这里断言集合而非顺序——测试关心的是「两张卡都被带上」。 */
+    const sentIds = (cardsTasksMock.mock.calls[0][0] as string[]).slice().sort()
+    expect(sentIds).toEqual(['p1', 'p2']);
     // 面板 Teleport 到 body（与弹窗同族），任务勾选框要按 body 查
     const tasks = Array.from(document.body.querySelectorAll('.cdd-task__pick input')) as HTMLInputElement[];
     expect(tasks).toHaveLength(2);
@@ -319,8 +332,13 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
   it('点卡 → 卡详情二级页（openSubPage card + profileId，抽屉退役）', async () => {
     const w = await mountPage();
     expect(w.find('.mk-drawer').exists()).toBe(false);
-    await w.findAll('.vlc-card')[0].trigger('click');
-    expect(openSubPageMock).toHaveBeenCalledWith('card', 'p1');
+    /* 2026-12-05：卡墙改档位正序后首张不再恒定是 p1，按卡面标题定位目标卡。 */
+    const targetCard = w.findAll('.vlc-card').find((c) => c.text().includes('高一学生小陈'))!
+    await targetCard.trigger('click');
+    /* 面包屑与详情 H1 必须同源（2026-12-05 P0）：详情 H1 用 cardDisplayTitle(name, goal)
+       合并出的标题，此前面包屑取默认卡名，同一张卡两处两个标题。
+       现在显式传 label = 列表卡面标题（本卡名比目标更短，合并后仍是卡名）。 */
+    expect(openSubPageMock).toHaveBeenCalledWith('card', 'p1', { label: '高一学生小陈' });
   });
 
   /* 2026-10-27 用户「高度不一样，内部的信息密度也不高」：
@@ -679,7 +697,9 @@ describe('批量派生上限与选中清理（2026-11-10）', () => {
   })
 
   it('筛选变化清空选中；数据刷新按存活 id 收敛', () => {
-    expect(Source).toMatch(/watch\(\[keyword, tier, tab\], \(\) => \{[\s\S]*?clearPick\(\)/)
+    /* 2026-12-05：「只看已派生」拆成独立开关后也属于筛选条件，变化时同样要清空选角
+       （否则批量条会继续带着一个已经不在视口里的旧集合）。 */
+    expect(Source).toMatch(/watch\(\[keyword, tier, tab, derivedOnly\], \(\) => \{[\s\S]*?clearPick\(\)/)
     expect(Source).toMatch(/watch\(cards, \(\) => \{[\s\S]*?const alive = new Set/)
   })
 
