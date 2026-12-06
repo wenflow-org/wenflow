@@ -274,3 +274,35 @@ describe('PeerTriggerService：求助词与理解度读数、「帮助」的求�
     expect(isHelpKeywordContradictedByUnderstanding(null, 0.9)).toBe(false);
   });
 });
+
+/**
+ * 求助意图改由决策模型的前置判定裁决（2026-12-06）：本轮带判定时以判定为准，关键词不参与；
+ * 不带判定（未启用 / 超时 / 旧夹具）才退回关键词路径。
+ */
+describe('PeerTriggerService：求助意图以判定为准', () => {
+  const session = () => sessionWith([{ role: 'assistant', content: '上一轮老师讲解' }]);
+  const outputWith = (understanding: number | null) =>
+    output({ reply: '对，这一格按这个口径填。', analysis: { understanding, cognitiveLevel: 'understand' } });
+  const precheckWith = (helpRequest: boolean): Parameters<PeerTriggerService['shouldTrigger']>[3] => ({
+    studentNeed: 'continue', studentNeedConfidence: 0.9, helpRequest, helpConfidence: helpRequest ? 0.9 : 0.1,
+  } as unknown as NonNullable<Parameters<PeerTriggerService['shouldTrigger']>[3]>);
+
+  it('判定为求助：句子里没有关键词也触发', () => {
+    expect(service.shouldTrigger(session(), outputWith(0.8), '这步卡住了，不知道从哪下手', precheckWith(true))).toBe(true);
+  });
+
+  it('判定不是求助：句子里有关键词也不触发', () => {
+    expect(service.shouldTrigger(session(), outputWith(0.3), '这里我搞不懂，帮我讲讲', precheckWith(false))).toBe(false);
+  });
+
+  it('判定路径不再过理解度读数（那一道只管关键词路径的「不会」）', () => {
+    expect(service.shouldTrigger(session(), outputWith(0.9), '这个我不会', precheckWith(true))).toBe(true);
+  });
+
+  it('不带判定 / 旧判定没有求助字段 → 关键词路径照旧', () => {
+    expect(service.shouldTrigger(session(), outputWith(0.8), '这里我搞不懂，帮我讲讲')).toBe(true);
+    const legacy = { studentNeed: 'continue', studentNeedConfidence: 0.9 } as unknown as NonNullable<Parameters<PeerTriggerService['shouldTrigger']>[3]>;
+    expect(service.shouldTrigger(session(), outputWith(0.8), '这里我搞不懂，帮我讲讲', legacy)).toBe(true);
+    expect(service.shouldTrigger(session(), outputWith(0.8), '这步卡住了，不知道从哪下手', legacy)).toBe(false);
+  });
+});

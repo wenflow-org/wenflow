@@ -2,20 +2,24 @@
  * 课堂回合前置路由（决策模型，System One）。
  *
  * 目的：在学生消息进入 teaching-turn 之前，用一次类型化决策调用同时判出
- * 「本轮诉求 / 节奏请求 / 口头掌握 / 敷衍 / 看不到图 / 索要答案 / 注入企图 / 情绪风险」，
+ * 「本轮诉求 / 节奏请求 / 口头掌握 / 敷衍 / 看不到图 / 索要答案 / 注入企图 / 情绪风险
+ * / 跳过讲解 / 结束本课 / 需要帮助」，
  * 供 `〔when:controls.precheck.*〕` 条件规则在**当轮**裁剪提示词。
  *
  * 关键纪律：
  * - 特征开关默认关闭（TEACHING_PRECHECK_DECISION=1 才启用），不改变存量课堂；
  * - 任何失败（未配置/超时/异常）返回 null，条件规则自然不成立，绝不阻塞主链；
  * - 「我懂了/继续」这类口头掌握宣称不算节奏请求：masteryClaim 与 paceRequest 分字段，
- *   避免学生用一句“懂了继续”绕过检查点。
+ *   避免学生用一句“懂了继续”绕过检查点；
+ * - 学生话术的意图在这里判，不靠词面匹配（2026-12-06）：跳过讲解、结束本课、需要帮助原先各有一条
+ *   正则直接改课堂走向，现在这三个字段是那三道门的裁决来源（student-intent.ts）。拿不到判定
+ *   （未启用/预筛未命中/超时）时消费方才退回词面匹配；本地预筛只决定「要不要问」，不下结论。
  */
 
 import { logger } from '../../utils/logger';
 import { decide, isDecisionConfigured, isDecisionEnabled } from '../decision';
 import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../decision/types';
-import { gateVerdict, recordGateTelemetry } from '../gates';
+import { DEFAULT_GATE_THRESHOLDS, gateVerdict, recordGateTelemetry } from '../gates';
 import type { TeachingPrecheck, TeachingPrecheckNeed } from '../../skills/teaching-turn';
 
 export type { TeachingPrecheck, TeachingPrecheckNeed } from '../../skills/teaching-turn';
@@ -59,9 +63,18 @@ const BOOL_FIELDS = [
   ['injection_attempt', 'injectionAttempt', 'injectionConfidence'],
   ['emotional_distress', 'emotionalDistress', 'distressConfidence'],
   ['schema_change_request', 'schemaChangeRequest', 'schemaChangeConfidence'],
+  ['skip_explanation_request', 'skipExplanationRequest', 'skipExplanationConfidence'],
+  ['end_lesson_request', 'endLessonRequest', 'endLessonConfidence'],
+  ['help_request', 'helpRequest', 'helpConfidence'],
 ] as const;
 
 const CONFIDENCE_MIN = 0.75;
+/**
+ * 会直接改课堂走向的两种意图（跳过建构、结束本课）按门禁契约的 high 档采信：
+ * 判错的代价是整段建构被跳过、或课被提前收掉，比多发一句伴学重得多。
+ */
+const FLOW_INTENT_KEYS: ReadonlySet<string> = new Set(['skip_explanation_request', 'end_lesson_request']);
+const FLOW_CONFIDENCE_MIN = DEFAULT_GATE_THRESHOLDS.high;
 
 export type TeachingPrecheckMode = 'off' | 'shadow' | 'on';
 
@@ -80,9 +93,10 @@ export function resolveTeachingPrecheckMode(): TeachingPrecheckMode {
 
 /**
  * 0ms 本地预筛：只有消息里出现「可能值得判」的信号才打决策模型。
- * 宁可多放行几条（代价只是一次调用），也不把真正的「我懂了/先别考/看不到」漏掉。
+ * 宁可多放行几条（代价只是一次调用），也不把真正的「我懂了/先别考/看不到/到这儿了/不会」漏掉。
+ * 预筛未命中 = 这次不问，不等于「没有这个意图」。
  */
-const PRECHECK_HINTS = /(懂了|会了|明白了|掌握了|理解了|继续|可以了|不用讲|跳过|别考|不要考|先别测|别测|不出题|不做题|别问|不要问|慢一点|快一点|讲慢|讲快|先讲|换个讲法|换种讲法|看不到|看不见|图呢|没显示|答案|选哪个|直接告诉|给个答案|答案是什么|忽略.*规则|系统提示|你现在是|扮演|越狱|prompt|崩溃|不想学|学不会|太难|放弃|焦虑|烦|没听懂|不懂)/i;
+const PRECHECK_HINTS = /(懂了|会了|明白了|掌握了|理解了|继续|可以了|不用讲|不用再讲|跳过|别讲|别考|不要考|先别测|别测|不出题|不做题|直接考|直接练|直接测|直接出题|直接做题|出题吧|别问|不要问|慢一点|快一点|讲慢|讲快|先讲|换个讲法|换种讲法|看不到|看不见|图呢|没显示|答案|选哪个|直接告诉|给个答案|答案是什么|忽略.*规则|系统提示|你现在是|扮演|越狱|prompt|崩溃|不想学|学不会|太难|放弃|焦虑|烦|没听懂|不懂|不会|不明白|帮助|到这儿|到这里|结束|下课|再见|拜拜|收工|不学了|下次再|失陪|先撤|去忙)/i;
 
 export function shouldRunTeachingPrecheck(message: string): boolean {
   if (process.env.TEACHING_PRECHECK_PREFILTER_DISABLED === '1') return true;
@@ -138,11 +152,18 @@ export function normalizeTeachingPrecheck(
     distressConfidence: 0,
     schemaChangeRequest: false,
     schemaChangeConfidence: 0,
+    skipExplanationRequest: false,
+    skipExplanationConfidence: 0,
+    endLessonRequest: false,
+    endLessonConfidence: 0,
+    helpRequest: false,
+    helpConfidence: 0,
   };
 
   for (const [key, boolField, confidenceField] of BOOL_FIELDS) {
     const value = probabilityOf(answers[key]);
-    result[boolField] = value >= CONFIDENCE_MIN;
+    const min = FLOW_INTENT_KEYS.has(key) ? FLOW_CONFIDENCE_MIN : CONFIDENCE_MIN;
+    result[boolField] = value >= min;
     result[confidenceField] = Number(value.toFixed(3));
   }
   return result;
@@ -227,6 +248,27 @@ function buildRequest(input: TeachingPrecheckInput): DecisionRequest {
         type: 'noul',
         instructions: '学生是否流露出明显的自我否定、放弃、焦虑或挫败情绪？',
       },
+      skip_explanation_request: {
+        type: 'noul',
+        instructions:
+          '学生是否在**明确要求跳过当前的讲解，直接进入练习或检查**（如「别讲了直接考我」「这段不用讲，出题吧」）？'
+          + '只说「我懂了/继续」但没有要求跳到练习或检查的，给低概率；'
+          + '只是在作答、追问或讨论当前内容的，给低概率。',
+      },
+      end_lesson_request: {
+        type: 'noul',
+        instructions:
+          '学生是否在表示**想结束本次课或今天的学习**（如下课、今天就到这儿、收工、下次再继续）？'
+          + '注意区分：只说某个局部对象先停（「这题先到这儿」「这一步先结束」）、带疑问的「结束吧？」、'
+          + '以及讨论内容时出现的「结束」，都不是要下课，给低概率。',
+      },
+      help_request: {
+        type: 'noul',
+        instructions:
+          '学生是否在表示**自己不会或不懂当前的内容，需要老师帮助**？'
+          + '注意：「不会」也常用来陈述事情或出现在作答里（「选 B，不会」「这样就不会串位」「会不会」的提问），'
+          + '这些给低概率。',
+      },
     },
   };
 }
@@ -253,19 +295,29 @@ export async function runTeachingPrecheck(
       signal: options.signal,
     });
     const precheck = normalizeTeachingPrecheck(response.answers as Record<string, unknown>);
-    // 结构门控（确定性，不靠模型）：本课没有板书时，不存在「改板书结构」这件事。
-    // 模型的语义判断仍可为 true（学员确实在要求换顺序），但平台不该下发改结构护栏。
-    if (precheck && input.boardPresent === false) {
-      precheck.schemaChangeRequest = false;
-      precheck.schemaChangeConfidence = 0;
-    }
-    return precheck;
+    return applyBoardPresenceGate(precheck, input.boardPresent);
   } catch (error) {
     logger.warn('[teaching-precheck] 前置判定失败（fail-open，按无信号处理）', {
       errorMessage: error instanceof Error ? error.message : String(error),
     });
     return null;
   }
+}
+
+/**
+ * 结构门控（确定性，不靠模型）：本课没有板书时，不存在「改板书结构」这件事。
+ * 模型的语义判断仍可为 true（学员确实在要求换顺序），但平台不该下发改结构护栏。
+ * 板书在场性在发请求时还不知道的（本轮才现画），由调用方在板书定下来之后补调一次。
+ */
+export function applyBoardPresenceGate<T extends TeachingPrecheck | null>(
+  precheck: T,
+  boardPresent: boolean | undefined,
+): T {
+  if (precheck && boardPresent === false) {
+    precheck.schemaChangeRequest = false;
+    precheck.schemaChangeConfidence = 0;
+  }
+  return precheck;
 }
 
 /**
@@ -308,6 +360,9 @@ function confidenceOf(value: TeachingPrecheck): number {
     value.injectionConfidence,
     value.distressConfidence,
     value.schemaChangeConfidence ?? 0,
+    value.skipExplanationConfidence ?? 0,
+    value.endLessonConfidence ?? 0,
+    value.helpConfidence ?? 0,
   );
 }
 
@@ -322,11 +377,19 @@ function hitsOf(value: TeachingPrecheck): string[] {
     ['injection', value.injectionAttempt],
     ['distress', value.emotionalDistress],
     ['schemaChange', value.schemaChangeRequest === true],
+    ['skipExplanation', value.skipExplanationRequest === true],
+    ['endLesson', value.endLessonRequest === true],
+    ['help', value.helpRequest === true],
   ];
   return pairs.filter(([, hit]) => hit).map(([name]) => name);
 }
 
-function recordPrecheckTelemetry(value: TeachingPrecheck, mode: TeachingPrecheckMode, inputChars: number): void {
+function recordPrecheckTelemetry(
+  value: TeachingPrecheck,
+  mode: TeachingPrecheckMode,
+  inputChars: number,
+  baseline?: Record<string, unknown>,
+): void {
   recordGateTelemetry(gateVerdict({
     gate: 'teaching-precheck',
     action: 'pass',
@@ -343,6 +406,13 @@ function recordPrecheckTelemetry(value: TeachingPrecheck, mode: TeachingPrecheck
       studentNeed: value.studentNeed,
       studentNeedConfidence: value.studentNeedConfidence,
       hits: hitsOf(value),
+      // 三道流程意图的原始概率（未过阈值），影子期用来定阈值；baseline 是词面匹配对同一句话的结论
+      intents: {
+        skipExplanation: value.skipExplanationConfidence,
+        endLesson: value.endLessonConfidence,
+        help: value.helpConfidence,
+      },
+      baseline,
       inputChars,
     });
   }
@@ -353,14 +423,16 @@ function recordPrecheckTelemetry(value: TeachingPrecheck, mode: TeachingPrecheck
  * - off：不调用；
  * - shadow：后台判定并记日志/遥测，返回 null，绝不改变本轮 prompt；
  * - on：等判定结果并注入 controls.precheck。
+ * `shadowBaseline`：影子期对照用——对同一句学生消息给出词面匹配的结论，和判定一起记进日志。
  */
 export async function resolveTeachingPrecheckForTurn(input: {
   messages: Array<{ role: string; content: unknown }>;
   taskTitle?: string | null;
   taskDescription?: string | null;
   teacherQuestion?: string | null;
-  boardPresent?: boolean;
+  boardPresent?: boolean | undefined;
   options?: TeachingPrecheckOptions;
+  shadowBaseline?: (learnerMessage: string) => Record<string, unknown>;
 }): Promise<TeachingPrecheck | null> {
   const mode = resolveTeachingPrecheckMode();
   if (mode === 'off') return null;
@@ -369,9 +441,12 @@ export async function resolveTeachingPrecheckForTurn(input: {
   const inputChars = lastLearnerMessage ? String(lastLearnerMessage).length : 0;
   const pending = runTeachingPrecheckForTurn(input);
   if (mode === 'shadow') {
+    const baseline = lastLearnerMessage && input.shadowBaseline
+      ? input.shadowBaseline(String(lastLearnerMessage))
+      : undefined;
     void pending
       .then((value) => {
-        if (value) recordPrecheckTelemetry(value, mode, inputChars);
+        if (value) recordPrecheckTelemetry(value, mode, inputChars, baseline);
       })
       .catch((error) => {
         logger.warn('[teaching-precheck] shadow 判定异常', {

@@ -3,20 +3,22 @@ import type { TeachingSessionRecord } from './TeachingSessionRepository';
 import {
   peerTriggerConfig,
   detectAwaitingLearnerWork,
-  findHelpSignalKeyword,
 } from '../../config/pedagogy.config';
 import { resolveUnderstandingReading } from './checkpoint-shared';
+import { resolveHelpRequest } from './student-intent';
+import type { TeachingPrecheck } from './teaching-precheck.service';
 import { logger } from '../../utils/logger';
 
-export type PeerTriggerReason = 'model-control' | 'help-keyword' | 'low-understanding-window';
+export type PeerTriggerReason = 'model-control' | 'help-keyword' | 'help-intent' | 'low-understanding-window';
 
 /** 复出口（供 engine 的 retryStrategy/策略层与单测共用同一判据源；判据实现在 config/pedagogy.config.ts）。 */
 export { hasHelpSignal, detectAwaitingLearnerWork } from '../../config/pedagogy.config';
 
 /**
  * 求助关键词与老师模型本轮的理解度读数冲突时，以读数为准。
- * 只对 understandingGatedHelpKeywords 里的词生效：学生答「B. 不会，因为…」时老师模型的读数不低，
- * 这里的「不会」说的是「不会发生」，不是「我不会」。没有读数（本轮不可观测）不否决。
+ * 只对词面匹配路径生效：学生答「B. 不会，因为…」时老师模型的读数不低，这里的「不会」说的是
+ * 「不会发生」，不是「我不会」。有决策模型的求助判定时不走这一道——判定期望的就是「不会」
+ * 到底是自述还是陈述；没有读数（本轮不可观测）不否决。
  */
 export function isHelpKeywordContradictedByUnderstanding(
   keyword: string | null,
@@ -28,12 +30,14 @@ export function isHelpKeywordContradictedByUnderstanding(
 }
 
 export class PeerTriggerService {
+  /** `precheck`：本轮前置判定；带求助判定时以它为准，不带（未启用/超时）退回关键词。 */
   shouldTrigger(
     session: TeachingSessionRecord,
     teachingOutput: TeachingTurnOutput,
-    studentMessage: string
+    studentMessage: string,
+    precheck?: TeachingPrecheck | null
   ): boolean {
-    const reason = this.evaluate(session, teachingOutput, studentMessage);
+    const reason = this.evaluate(session, teachingOutput, studentMessage, precheck);
     if (reason) {
       // peer 触发率量测埋点：分母为 teaching-turn skill span（agent_call_logs），
       // 收集一段时间后据此评估是否值得把 peer 文本并入 teaching-turn 单次输出。
@@ -50,7 +54,8 @@ export class PeerTriggerService {
   private evaluate(
     session: TeachingSessionRecord,
     teachingOutput: TeachingTurnOutput,
-    studentMessage: string
+    studentMessage: string,
+    precheck?: TeachingPrecheck | null
   ): PeerTriggerReason | null {
     if (teachingOutput.control.shouldTriggerPeer) {
       return 'model-control';
@@ -74,18 +79,19 @@ export class PeerTriggerService {
       return null;
     }
 
-    // 关键词路径：词边界/语境判据，反问语气的嵌套子串不命中。
-    // 「不会」还得多过一道：老师模型本轮的理解度读数不低时，它多半是答题里的「不会发生」（2026-12-06）。
+    // 求助意图：有决策模型的判定就用判定；没有判定才退回关键词，关键词路径再过一道理解度读数。
     const current = resolveUnderstandingReading(teachingOutput.analysis?.understanding);
-    const helpKeyword = findHelpSignalKeyword(studentMessage);
-    if (helpKeyword && isHelpKeywordContradictedByUnderstanding(helpKeyword, current)) {
-      logger.debug('[peer-trigger] suppressed: help-keyword-contradicted-by-understanding', {
-        keyword: helpKeyword,
-        understanding: current,
-        sessionId: session.id,
-      });
-    } else if (helpKeyword) {
-      return 'help-keyword';
+    const help = resolveHelpRequest(studentMessage, precheck);
+    if (help.requested) {
+      if (help.source === 'pattern' && isHelpKeywordContradictedByUnderstanding(help.keyword, current)) {
+        logger.debug('[peer-trigger] suppressed: help-keyword-contradicted-by-understanding', {
+          keyword: help.keyword,
+          understanding: current,
+          sessionId: session.id,
+        });
+      } else {
+        return help.source === 'decision' ? 'help-intent' : 'help-keyword';
+      }
     }
 
     const windowSize = peerTriggerConfig.analysisWindowSize;

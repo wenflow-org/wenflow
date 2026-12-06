@@ -1,4 +1,4 @@
-import { prepareTurnBoardContext, applyTurnVisualsPipeline } from './teaching-turn-engine.visuals';
+import { boardPresenceBeforeTurn, prepareTurnBoardContext, applyTurnVisualsPipeline } from './teaching-turn-engine.visuals';
 import { commitTeachingTurn } from './teaching-turn-engine.commit';
 /**
  * 教学回合引擎（架构审计 §5 行动 #2：AITeachingCoordinator 按领域拆分）
@@ -76,7 +76,6 @@ import {
   buildLearnerStateContext,
   buildPathBackgroundContext,
   buildTeachingControlContext,
-  detectEndIntent,
   determineNextStage,
   extractTeachingStateMetrics,
   withTimeoutSignal,
@@ -111,7 +110,7 @@ import { applyBoardOp } from './board-controller';
 import { BOARD_DESIGN_BASE_INSTRUCTION, boardPromptInputForTeacher, decideBoardAttachment, isDegenerateFirstBoard, openBoard, studentVisibleBoard, type BoardState } from './board-state';
 import { designBoard } from './teaching-board-design.service';
 import { enqueueTurnObservation } from './teaching-observer.service';
-import { resolveTeachingPrecheckForTurn } from './teaching-precheck.service';
+import { startTurnPrecheck } from './student-intent';
 import { resolveSchemaHypothesisState } from './teaching-schema-hypothesis';
 import {
   isLearnerConfusionSignal,
@@ -268,7 +267,6 @@ export async function processStudentMessage(
     );
     const predictionReady: Promise<void> = (context as typeof context & { pendingLearnerPrediction?: Promise<void> })
       .pendingLearnerPrediction ?? Promise.resolve();
-    const endIntent = detectEndIntent(message);
     // 课堂阶段协议（2026-11-26，lesson-phase.ts）：任务课启用——课的结构由代码定（点名→分段建构→整合→
     // 迁移→审错→收束），出题只在整合/迁移/审错各 1 道，板书讲一段露一行。复习/延伸课与有效失败模式
     // 各有自己的流程，不套这条线；LESSON_PHASE_PROTOCOL=0 是应急回退开关（整条线退回旧节奏）。
@@ -335,9 +333,22 @@ export async function processStudentMessage(
   );
 
 
-  const boardCtx: Record<string, any> = { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, isResumeContinue, effectiveInitialKnowledgeState, frozenKnowledgeState, previousClassroomStage: (previousTeachingState.classroomContext?.stage?.current as LearnStage | undefined), turnMemoryWarmup, supplementPromotion, lessonPhaseEnabled, predictionReady, submittedCheckpoint, endIntent, exitTicketState };
+  // 学生意图的前置判定提前起跑（2026-12-06）：结束本课、跳过讲解要在算阶段视图之前拿到裁决，
+  // 所以不等板书准备结束——prepareTurnBoardContext 会在算阶段视图前等它（off/shadow 模式下立即得 null）。
+  // 恢复续讲没有学生新输入：不判，否则会把上一句旧话再判一遍、当成这一轮的意图。
+  const precheckPending = isResumeContinue ? null : startTurnPrecheck({
+    messages: updatedMessages,
+    taskTitle: context.taskTitle,
+    taskDescription: context.taskDescription,
+    // 决策模型要分清「作答」与「改结构」：把老师挂着的待答题和板书在场性一起给它，
+    // 否则学生答错顺序最容易被误判成 schema_change_request（2026-12-04 spike）。
+    teacherQuestion: getPendingCheckpoint(previousTeachingState)?.question ?? null,
+    boardPresent: boardPresenceBeforeTurn(sessionArtifacts, session.taskId),
+  });
+
+  const boardCtx: Record<string, any> = { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, isResumeContinue, effectiveInitialKnowledgeState, frozenKnowledgeState, previousClassroomStage: (previousTeachingState.classroomContext?.stage?.current as LearnStage | undefined), turnMemoryWarmup, supplementPromotion, lessonPhaseEnabled, predictionReady, submittedCheckpoint, exitTicketState, precheckPending };
   await prepareTurnBoardContext(boardCtx);
-  const { boardDesignFailures, boardDesignAttempts, phaseView, phaseState, storedBoard, taskChanged, boardLessonPlan, previousCheckpointRows, previousTeachingAssistantCount, visualOpportunity, taughtSoFar, isFirstTurnOfTask, boardViewForTurn } = boardCtx;
+  const { boardDesignFailures, boardDesignAttempts, phaseView, phaseState, storedBoard, taskChanged, boardLessonPlan, previousCheckpointRows, previousTeachingAssistantCount, visualOpportunity, taughtSoFar, isFirstTurnOfTask, boardViewForTurn, endIntent, precheck } = boardCtx;
   let { board, boardForTurn } = boardCtx;
   // 阶段协议下不再逐轮注入「本轮必须出一次独立检查点」——出题时机由阶段机定，这句指令会和
   // 「本轮 emitCheckpoint=false」正面打架；要补哪个 KC 改在检查阶段的指令里点名。
@@ -352,7 +363,7 @@ export async function processStudentMessage(
   if (linkPlan.action === 'read') {
     emitSupplementProgress('reading-link', linkPlan.url);
   }
-  const [anchorTarget, precheck, studentLinkOutcome] = await Promise.all([
+  const [anchorTarget, studentLinkOutcome] = await Promise.all([
     resolveAnchorProbeTarget({
       userId: session.userId,
       teachingState: previousTeachingState,
@@ -361,15 +372,6 @@ export async function processStudentMessage(
       masteredLastSeenAt: context.anchorMasteredLastSeenAt,
       messageCount: updatedMessages.length,
       now: simulatedNowOr(),
-    }),
-    resolveTeachingPrecheckForTurn({
-      messages: updatedMessages,
-      taskTitle: context.taskTitle,
-      taskDescription: context.taskDescription,
-      // 决策模型要分清「作答」与「改结构」：把老师挂着的待答题和板书在场性一起给它，
-      // 否则学生答错顺序最容易被误判成 schema_change_request（2026-12-04 spike）。
-      teacherQuestion: getPendingCheckpoint(previousTeachingState)?.question ?? null,
-      boardPresent: !!boardForTurn?.figure,
     }),
     linkPlan.action === 'read'
       ? readStudentLink(session.userId, linkPlan.url)
@@ -724,7 +726,7 @@ export async function processStudentMessage(
   emitEarlyReplyDelta(effectiveTeachingOutput.reply);
   const previousClassroomStage = (previousTeachingState.classroomContext?.stage?.current as LearnStage) || 'opening';
   // 恢复续讲首回合不触发伴学（无学生新输入，伴学模拟"同学插话"无意义）
-  const peerTriggered = !isResumeContinue && peerTriggerService.shouldTrigger(session, teachingOutput, message);
+  const peerTriggered = !isResumeContinue && peerTriggerService.shouldTrigger(session, teachingOutput, message, precheck);
   // 恢复续讲无学生输入：后续所有 learnerMessage 语义统一为空，避免 teaching-turn 把伪输入当本轮反馈
   const effectiveLearnerMessage = isResumeContinue ? '' : message;
   let peerMessage: string | undefined;

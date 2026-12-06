@@ -18,7 +18,6 @@ import {
   type LessonContract,
 } from './lesson-contract';
 import {
-  detectLearnerSkipRequest,
   resolveLessonPhaseTurn,
   segmentsFromBoard,
   segmentsFromKcs,
@@ -48,6 +47,8 @@ export interface TurnPhaseParams {
   previousTeachingState: Record<string, any>;
   previousCheckpointRows: unknown[];
   endIntentIsEnd: boolean;
+  /** 学生是否明确要求跳过讲解直接练/考：由调用方按裁决来源定好（student-intent.ts），这里不再看词面 */
+  learnerSkipRequested: boolean;
   message: string;
   exitTicketState: ExitTicket | null;
 }
@@ -56,7 +57,7 @@ export function resolveTurnPhaseView(params: TurnPhaseParams): TurnPhaseResoluti
   const {
     session, board, persistedPhaseState, lessonPhaseEnabled, lessonContract, context,
     previousTeachingAssistantCount, isResumeContinue, submittedCheckpoint, checkpointJudgement,
-    previousTeachingState, previousCheckpointRows, endIntentIsEnd, message, exitTicketState,
+    previousTeachingState, previousCheckpointRows, endIntentIsEnd, learnerSkipRequested, message, exitTicketState,
   } = params;
 
   const taughtSoFar = session.messages
@@ -87,7 +88,7 @@ export function resolveTurnPhaseView(params: TurnPhaseParams): TurnPhaseResoluti
     verdictPassed: submittedCheckpoint ? checkpointJudgement?.passed === true : null,
     pendingCheckpoint: !submittedCheckpoint && !!previousTeachingState.pendingCheckpoint,
     endIntent: endIntentIsEnd,
-    learnerSkipRequested: detectLearnerSkipRequest(message),
+    learnerSkipRequested,
     studentMessage: message,
     contract: lessonContract,
     evidence: collectLessonEvidence({

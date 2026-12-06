@@ -101,7 +101,8 @@ import { applyBoardOp } from './board-controller';
 import { BOARD_DESIGN_BASE_INSTRUCTION, boardPromptInputForTeacher, decideBoardAttachment, isDegenerateFirstBoard, openBoard, studentVisibleBoard, type BoardState } from './board-state';
 import { designBoard } from './teaching-board-design.service';
 import { enqueueTurnObservation } from './teaching-observer.service';
-import { resolveTeachingPrecheckForTurn } from './teaching-precheck.service';
+import { applyBoardPresenceGate, type TeachingPrecheck } from './teaching-precheck.service';
+import { resolveEndIntent, resolveSkipExplanationRequest } from './student-intent';
 import {
   isLearnerConfusionSignal,
   lessonPhaseSummary,
@@ -138,8 +139,21 @@ import {
   figureGateSnapshot,
 } from './teaching-turn-preparation';
 
+/**
+ * 进板书准备之前就知道的板书在场性：本任务已有持久板 → 有；还没有 → 未知（本轮可能要现画）。
+ * 前置判定要在板书准备之前起跑，只能先给它这个；本轮才画出来的板，等板书定下来后
+ * 再由 prepareTurnBoardContext 补一次板书在场性门控。
+ */
+export function boardPresenceBeforeTurn(
+  artifacts: { board?: BoardState | null } | null | undefined,
+  taskId: unknown,
+): boolean | undefined {
+  const stored = artifacts?.board ?? null;
+  return stored && stored.taskId === String(taskId) && stored.figure ? true : undefined;
+}
+
 export async function prepareTurnBoardContext(ctx: Record<string, any>): Promise<void> {
-  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, isResumeContinue, turnInput, effectiveInitialKnowledgeState, frozenKnowledgeState, previousClassroomStage, nextStageDecision, turnMemoryWarmup, supplementPromotion, submittedCheckpoint, endIntent, exitTicketState, boardLessonPlan, lessonPhaseEnabled, predictionReady } = ctx;
+  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, isResumeContinue, turnInput, effectiveInitialKnowledgeState, frozenKnowledgeState, previousClassroomStage, nextStageDecision, turnMemoryWarmup, supplementPromotion, submittedCheckpoint, exitTicketState, boardLessonPlan, lessonPhaseEnabled, predictionReady, precheckPending } = ctx;
   // 共享白板（2026-10-28 接线）：任务级持久板书，不是一次性配图。
   // 首轮先建板、再把「板上真实有什么」送进老师输入；后续轮老师先说、同轮刷新板（方案 A）。
   // 开课消息（analysis.openingMode）是系统欢迎语，不是教学回合：首课首轮时它已经在历史里，
@@ -242,6 +256,12 @@ export async function prepareTurnBoardContext(ctx: Record<string, any>): Promise
   }
   await predictionReady;
 
+  // 学生意图（结束本课 / 跳过讲解）要在算阶段视图之前定下来。前置判定在进板书准备前就起跑了，
+  // 板书设计、学习预测这段时间它一直在并行跑，这里等到它为止；off/shadow 模式下它立即得 null，
+  // 两道门退回词面匹配（student-intent.ts）。
+  const precheck: TeachingPrecheck | null = await (precheckPending ?? Promise.resolve(null));
+  const endIntent = resolveEndIntent(message, precheck);
+
   // 课堂阶段协议（2026-11-26）：本轮所处阶段、能否出题、板书露到哪一段。必须在调老师之前算好——
   // 老师要看着「本轮屏幕上真实露出的板」说话，出题时机也要先在载荷里定下来。
   // 教学段、段数夹取与阶段推进统一在 resolveTurnPhaseView 内收口。
@@ -262,6 +282,7 @@ export async function prepareTurnBoardContext(ctx: Record<string, any>): Promise
     previousTeachingState,
     previousCheckpointRows,
     endIntentIsEnd: endIntent.isEndIntent,
+    learnerSkipRequested: resolveSkipExplanationRequest(message, precheck).requested,
     message,
     exitTicketState,
   });
@@ -286,7 +307,9 @@ export async function prepareTurnBoardContext(ctx: Record<string, any>): Promise
   };
   let boardForTurn: BoardState | null = null;
   boardForTurn = boardViewForTurn(board);
-  Object.assign(ctx, { board, boardDesignFailures, boardDesignAttempts, phaseView, boardForTurn, storedBoard, taskChanged, boardLessonPlan, previousCheckpointRows, previousTeachingAssistantCount, visualOpportunity, taughtSoFar, lessonPhaseEnabled, predictionReady, isFirstTurnOfTask, boardViewForTurn });
+  // 本轮才现画的板：请求判定时板书在场性还不知道，板书定下来后补一次结构门控
+  applyBoardPresenceGate(precheck, !!boardForTurn?.figure);
+  Object.assign(ctx, { board, boardDesignFailures, boardDesignAttempts, phaseView, boardForTurn, storedBoard, taskChanged, boardLessonPlan, previousCheckpointRows, previousTeachingAssistantCount, visualOpportunity, taughtSoFar, lessonPhaseEnabled, predictionReady, isFirstTurnOfTask, boardViewForTurn, precheck, endIntent });
 }
 
 export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promise<void> {
