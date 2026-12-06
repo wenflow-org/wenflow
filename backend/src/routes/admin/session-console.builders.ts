@@ -617,12 +617,48 @@ export function buildTimeline(params: {
     .slice(-200);
 }
 
+/**
+ * 路径生成快照里「这条路径真正引用过」的资料标识（materialId / 来源 URL / 标题）。
+ *
+ * 2026-12-06 数据复查（用户「学习者资料里混着跨路径的 MZ/T 218 与 wf-physics8.md」）：
+ * 控制台原先把账号资料库整体投影出来，goal 阶段看到的份数与这条路径实际用到的资料无关。
+ * 引用全集在 materialRefs.byStage / byTask（生成期逐字核对过），这里取出来做收窄。
+ * 返回 null = 没有快照 / 旧快照不带 materialRefs（无从判断），调用方退回全量；
+ * 返回空集合 = 路径生成过且明确没用任何资料，此时不该再列出账号里的其它文档。
+ */
+export function referencedMaterialKeys(path: any): Set<string> | null {
+  const raw = path?.aiPromptTemplate;
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  let parsed: any;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const refs = parsed?.materialRefs;
+  if (!refs || typeof refs !== 'object') return null;
+  const keys = new Set<string>();
+  const collect = (list: any) => {
+    if (!Array.isArray(list)) return;
+    for (const ref of list) {
+      if (!ref || typeof ref !== 'object') continue;
+      if (ref.materialId) keys.add(`id:${ref.materialId}`);
+      if (ref.sourceUrl) keys.add(`url:${ref.sourceUrl}`);
+      if (ref.sourceTitle) keys.add(`title:${ref.sourceTitle}`);
+    }
+  };
+  for (const list of Object.values(refs.byStage || {}) as any[]) collect(list);
+  for (const list of Object.values(refs.byTask || {}) as any[]) collect(list);
+  return keys;
+}
+
 /** 学习者资料投影（上传附件 + 联网采集）：列表级字段 + brief 摘要节点，正文不进载荷。
- *  brief 是资料理解的一次性结构化产物（Document Summary Index），goal 与 path 生成复用同一份。 */
-export function materialSummaries(userId: string | null | undefined) {
+ *  brief 是资料理解的一次性结构化产物（Document Summary Index），goal 与 path 生成复用同一份。
+ *  referenced：路径引用过的资料标识（见 referencedMaterialKeys）；null/缺省 = 不过滤。 */
+export function materialSummaries(userId: string | null | undefined, referenced: Set<string> | null = null) {
   if (!userId) return [];
   try {
-    return listMaterials(userId).map((m) => {
+    const rows = listMaterials(userId).map((m) => {
       const brief = m.brief || null;
       return {
         id: m.id,
@@ -647,6 +683,12 @@ export function materialSummaries(userId: string | null | undefined) {
             }
           : null,
       };
+    });
+    if (!referenced) return rows;
+    return rows.filter((m) => {
+      if (referenced.has(`id:${m.id}`)) return true;
+      if (m.sourceUrl && referenced.has(`url:${m.sourceUrl}`)) return true;
+      return referenced.has(`title:${m.name}`);
     });
   } catch (error) {
     logger.warn('[admin-session-console] 学习者资料读取失败，控制台按无资料渲染', { userId, error });

@@ -278,9 +278,12 @@ describe('路径头信息收敛（2026-12-01）', () => {
 })
 
 describe('路径阶段折叠与宽屏双栏（2026-12-01）', () => {
-  it('「全部折叠」收进卡片顶栏，不再独占一行', () => {
-    expect(cockpitTemplate).toContain('data-path-tools')
-    expect(PATH_PANEL).toContain('to="[data-path-tools]"')
+  /* 2026-12-01「全部折叠」收进顶栏；2026-12-06 再移到阶段 Tab 栏右缘（与「仅看学习者」同一列）：
+     此前它挂在路径卡头顶，高分屏上飘在右栏正上方，与 Tab 栏那颗开关分处两行。 */
+  it('「全部折叠」挂在阶段 Tab 栏右缘，不再占用路径卡头', () => {
+    expect(cockpitTemplate).toContain('data-stage-tools')
+    expect(cockpitTemplate).not.toContain('data-path-tools')
+    expect(PATH_PANEL).toContain('to="[data-stage-tools]"')
     expect(PATH_PANEL).toContain('@click="toggleAllStages"')
     expect(PATH_PANEL).toMatch(/\{\{ allCollapsed \? '展开全部' : '全部折叠' \}\}/)
     expect(PATH_PANEL).not.toContain('class="pd-toolbar"')
@@ -301,7 +304,10 @@ describe('路径阶段折叠与宽屏双栏（2026-12-01）', () => {
     expect(PATH_PANEL).toMatch(/\.pjp-main \{[^}]*overflow-y: auto;/)
     expect(PATH_PANEL).toMatch(/\.pjp-side \{[^}]*overflow-y: auto;/)
     expect(PATH_PANEL).toContain('@media (max-width: 1023px)')
-    expect(PATH_PANEL).toContain('max-width: 64em')
+    /* 2026-12-06 宽屏复查：里程碑说明不再锁 64em（高分屏上刚过卡片 55% 就折行），
+       右栏 ≥1440 放宽到 minmax(360, 420)，与目标页同宽同线。 */
+    expect(PATH_PANEL).not.toContain('max-width: 64em')
+    expect(PATH_PANEL).toContain('.pjp-body { grid-template-columns: minmax(0, 1fr) minmax(360px, 420px); }')
     expect(COCKPIT).toMatch(/\.cp\.mk-page--fill \.cp-main > \.mk-card > \.pjp \{ overflow: hidden; \}/)
   })
 

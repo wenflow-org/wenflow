@@ -316,8 +316,8 @@
       </button>
 
       <!-- 右侧就地操作：内容跟着当前阶段变，不再另起一层工具条。
-           路径的「全部折叠」住在 PathJourneyPanel 内部的 slot（data-path-tools），
-           这里不重复造一个 —— 同屏两个同义开关只会让人犹豫点哪个。 -->
+           路径的「全部折叠」由 PathJourneyPanel 经 data-stage-tools 挂到这里（2026-12-06），
+           与目标页的「仅看学习者」同一条右缘；不再挂在路径卡头顶、悬在右栏上方。 -->
       <div class="cp-steptabs__aside">
         <label v-if="activeTab === 'goal' && goalConversationMessages.length" class="cp-steptabs__check">
           <input
@@ -327,6 +327,7 @@
           />
           <span>仅看学习者</span>
         </label>
+        <span class="cp-steptabs__tools" data-stage-tools></span>
       </div>
     </div>
 
@@ -397,9 +398,9 @@
         <section v-if="!isBlackbox && activeTab === 'path'" role="tabpanel" :id="`cp-tabpanel-path`" :aria-labelledby="`cp-tab-path`" class="mk-card">
           <div class="cp-stage-meta cp-stage-meta--tools">
             <!-- 右组只留面板治理动作（⋯）。路径难度/体量/截止已收敛到「目标」页：
-                 难度 unknown 对运营没有信息量，体量与截止在目标确认方案里已有同源读数。 -->
+                 难度 unknown 对运营没有信息量，体量与截止在目标确认方案里已有同源读数。
+                 「全部折叠」2026-12-06 已移进上方 Tab 栏右缘（与「仅看学习者」同一列）。 -->
             <span class="cp-path-head-right">
-              <span class="cp-path-tools" data-path-tools></span>
               <span v-if="hasPath && pathId" class="cp-path-acts" data-path-acts></span>
             </span>
           </div>
@@ -4484,8 +4485,6 @@ async function copyRawJson() {
 .cp-cardbody { padding: 12px 14px 16px; }
 /* 路径卡头右组：meta 与面板治理动作同排；面板 Teleport 进来的 ⋯ 就落在这里 */
 .cp-path-head-right { display: inline-flex; align-items: center; gap: 8px; }
-.cp-path-tools { display: inline-flex; align-items: center; }
-.cp-path-tools:empty { display: none; }
 .cp-path-acts { display: inline-flex; align-items: center; }
 
 /* .cp-loop 一族 2026-10-19 随「教学闭环定位」卡下线（用户走查「这不重复吗」→ 拍板删卡）：
@@ -4562,6 +4561,10 @@ async function copyRawJson() {
   cursor: pointer; user-select: none;
 }
 .cp-steptabs__check input { accent-color: var(--mk-blue); }
+/* 路径「全部折叠」的落点（2026-12-06）：与「仅看学习者」同一右缘、同一条基线；
+   非路径页为空时不占位（Teleport 目标在，内容由 PathJourneyPanel 决定）。 */
+.cp-steptabs__tools { display: inline-flex; align-items: center; }
+.cp-steptabs__tools:empty { display: none; }
 
 /* 阶段正文的轻量口径行（2026-12-05）：替代原来的整块 mk-card__head。
    它只报「这一阶段有几条东西」和右缘治理动作，不再复读阶段名。 */
@@ -4673,6 +4676,9 @@ async function copyRawJson() {
 .cp-matview__trunc { margin: 10px 0 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 
 /* ===== Body: main + sidebar ===== */
+/* 2026-12-06 宽屏复查（用户「容器很宽、文字走到一半就折行、右半边空一片」）：
+   右栏不再在高分屏上写死 340，改为 minmax(360, 420) —— 既给右栏够用的宽度
+   （卡片标题不再被砍断），也不让左栏无限拉宽。1280 档保持 340（不缩左栏）。 */
 .cp-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
@@ -4949,8 +4955,9 @@ async function copyRawJson() {
 
 /* 目标页两栏（2026-11-30 宽屏留白）：左对话 1.5fr / 右方案 1fr（最小 360px）。
    对话单行过长不好读，靠 1.5fr 收在舒适区；右侧 sticky，复盘时结论始终在侧。 */
-/* 全局组（目标 / 路径）共用同一副骨架：1fr 主内容 + 320px 固定右栏（2026-12-03 收口），
-   与 PathJourneyPanel 的 .pjp-body 同宽同线，切 Tab 时右侧竖线不移动。 */
+/* 全局组（目标 / 路径）共用同一副骨架：1fr 主内容 + 右栏（2026-12-06 复核），
+   与 PathJourneyPanel 的 .pjp-body 同宽同线，切 Tab 时右侧竖线不移动。
+   1280 档 320px；≥1440 起放宽到 minmax(360, 420)，高分屏右栏不再被压成窄条。 */
 .cp-goal-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 320px;
@@ -4958,9 +4965,18 @@ async function copyRawJson() {
   padding: 0;
   align-items: stretch;
 }
+@media (min-width: 1440px) {
+  .cp-goal-grid:not(.cp-goal-grid--solo) { grid-template-columns: minmax(0, 1fr) minmax(360px, 420px); }
+}
 .cp-goal-grid--solo { grid-template-columns: minmax(0, 1fr); }
 .cp-goal-convo { min-width: 0; padding: 16px 20px 20px; }
-.cp-goal-convo .cp-transcripts--free { padding: 0; max-width: 720px; }
+/* 2026-12-06 用户走查（高分屏）：对话正文原先硬锁 720px，左栏 1100px+ 时右半边整片死黑、
+   轮次分隔线也只画到一半。现在正文吃满左栏；仅在 ≥2560 的超宽屏给一个 1200px 上限，
+   避免一行拉到 1400+（超长行同样读不下去），其余档位一律 w-full。 */
+.cp-goal-convo .cp-transcripts--free { padding: 0; max-width: none; }
+@media (min-width: 2560px) {
+  .cp-goal-convo .cp-transcripts--free { max-width: 1200px; }
+}
 /* 右栏与「路径概览」同材质：铺满列高、只留左侧 1px 分界线，不再套第二层卡片框 */
 .cp-goal-panel {
   display: grid;
@@ -5984,7 +6000,8 @@ async function copyRawJson() {
   .cp-sidebar { position: static; max-height: none; }
 }
 @media (min-width: 2000px) {
-  .cp-body:not(.cp-body--solo) { grid-template-columns: minmax(0, 1fr) 380px; }
+  /* 2026-12-06：右栏随高分屏放宽（原 380 固定）；上界 420 收住，不把正文左栏压窄 */
+  .cp-body:not(.cp-body--solo) { grid-template-columns: minmax(0, 1fr) minmax(360px, 420px); }
 
   .cp-stp__name { font-size: var(--mk-fs-body); }
   .cp-stp__meta { font-size: var(--mk-fs-micro); }
