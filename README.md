@@ -88,7 +88,7 @@ cd wenflow
 ./docker-start.sh
 ```
 
-首次运行会引导填写 `backend/.env` 中的 `AI_API_KEY` 并自动生成其余密钥，启动后访问 [http://localhost](http://localhost)（仅暴露 Nginx 端口）。
+首次运行只需确认管理后台登录口令（留空可自动生成强口令）与端口，**支持不填 API Key 直接启动**：启动后登录 [http://localhost/admin](http://localhost/admin)，在后台欢迎引导中填写模型地址与密钥即可。
 
 ### 本地开发（Windows / Linux / macOS）
 
@@ -100,23 +100,21 @@ git clone https://github.com/wenflow-org/wenflow.git
 cd wenflow
 npm ci && npm --prefix backend ci && npm --prefix frontend ci
 
-# 2) 初始化 backend/.env
-#    Windows：运行交互式向导
-npm run env:setup
-#    Linux / macOS：手工复制并填写（详见 DEPLOYMENT.md）
-#    cp backend/.env.example backend/.env
-
-# 3) 一键启动（生成双库 Client、执行迁移、同步 Prompt 并拉起前后端）
+# 2) 一键启动（自动生成 backend/.env 密钥、建库迁移、同步 Prompt 并拉起服务）
 npm run dev
 ```
 
+支持**无 Key 零配置启动**：如果尚未配置模型密钥，启动后会自动弹出管理后台登录入口（默认开发管理员账号密码会打印在终端中）。登录后按首页引导填入模型接口地址与 API Key 并选择默认模型，即可前往学习端开始使用。
+
+> 如需在启动前预先通过终端配置密钥，可运行跨平台向导 `npm run env:setup`（Windows / macOS / Linux 通用）。
+
 启动后默认入口：
 
+- **管理后台（配置与观测）**：[http://localhost:5173/admin](http://localhost:5173/admin)
 - **学习端**：[http://localhost:5173](http://localhost:5173)
-- **管理后台**：[http://localhost:5173/admin](http://localhost:5173/admin)（使用初始化时设置的管理员账号登录）
 - **后端接口**：[http://localhost:3001](http://localhost:3001)
 
-> 遇到启动问题可先运行只读诊断 `npm run doctor`。完整环境变量说明、无 AI Key 预览模式、局域网调试与生产部署见 [DEPLOYMENT.md](DEPLOYMENT.md)。
+> 遇到启动问题可先运行只读诊断 `npm run doctor`。完整环境变量说明、局域网调试与生产部署见 [DEPLOYMENT.md](DEPLOYMENT.md)。
 
 ---
 

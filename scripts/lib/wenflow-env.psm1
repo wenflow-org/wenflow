@@ -31,13 +31,9 @@ function Get-DefaultEnvEntries {
         LOGIN_MAX_ATTEMPTS = '5'
         LOGIN_LOCK_DURATION_SECONDS = '900'
         JWT_EXPIRES_IN = '7d'
-        AI_API_URL = 'https://api.deepseek.com'
+        AI_API_URL = ''
         AI_API_KEY = ''
-        # 与 backend/config/llm-providers.json 的平台通道、DEPLOYMENT.md 的示例保持一致。
-        # 旧值 deepseek-v4-flash / deepseek-v4-pro 已于 2026-10-18 下线：新部署照抄会在运行时
-        # 解析不到注册模型，上游直接 404。AI_MODEL_REASONING 已不再被后端读取，仅保留兼容键。
-        AI_MODEL = 'deepseek-v4.1-flash'
-        AI_MODEL_REASONING = 'deepseek-v4.1-flash'
+        AI_MODEL = ''
         FRONTEND_URL = 'http://localhost:5173'
         INIT_ADMIN_NAME = 'admin'
         INIT_ADMIN_EMAIL = 'admin@wenflow.local'
@@ -375,29 +371,20 @@ function Assert-RequiredEnvConfiguration {
     $jwtSecret = Get-EnvValue -Path $EnvPath -Key 'JWT_SECRET'
     if ([string]::IsNullOrWhiteSpace($jwtSecret) -or $jwtSecret.Length -lt 32) {
         Write-Host 'JWT_SECRET is missing or shorter than 32 characters.' -ForegroundColor Red
-        Write-Host 'Run ./setup-env.ps1 first.' -ForegroundColor Yellow
+        Write-Host 'Run "npm run env:setup" or "node scripts/setup-env.mjs --auto" first.' -ForegroundColor Yellow
         exit 1
     }
 
-    $aiApiUrl = Get-EnvValue -Path $EnvPath -Key 'AI_API_URL'
-    if (-not (Test-AIConfigValue -Value $aiApiUrl -InvalidValues @('https://api.deepseek.com/'))) {
-        Write-Host 'AI_API_URL is missing or invalid.' -ForegroundColor Red
-        Write-Host 'Run ./setup-env.ps1 and provide a valid AI endpoint.' -ForegroundColor Yellow
+    $encryptionKeys = Get-EnvValue -Path $EnvPath -Key 'SECRET_ENCRYPTION_KEYS'
+    if ([string]::IsNullOrWhiteSpace($encryptionKeys) -or ($encryptionKeys.Trim() -match '^v\d+:$')) {
+        Write-Host 'SECRET_ENCRYPTION_KEYS is missing or incomplete.' -ForegroundColor Red
+        Write-Host 'Run "npm run env:setup" or "node scripts/setup-env.mjs --auto" first.' -ForegroundColor Yellow
         exit 1
     }
 
     $aiApiKey = Get-EnvValue -Path $EnvPath -Key 'AI_API_KEY'
     if (-not (Test-AIConfigValue -Value $aiApiKey -InvalidValues @('sk-your-api-key', 'your-api-key'))) {
-        Write-Host 'AI_API_KEY is missing or still using the example placeholder.' -ForegroundColor Red
-        Write-Host 'Run ./setup-env.ps1 and provide a real AI API key.' -ForegroundColor Yellow
-        exit 1
-    }
-
-    $aiModel = Get-EnvValue -Path $EnvPath -Key 'AI_MODEL'
-    if ([string]::IsNullOrWhiteSpace($aiModel)) {
-        Write-Host 'AI_MODEL is missing.' -ForegroundColor Red
-        Write-Host 'Run ./setup-env.ps1 and provide a default chat model.' -ForegroundColor Yellow
-        exit 1
+        Write-Host 'Note: AI_API_KEY is not set in backend/.env. Starting in UI-setup mode (you can configure models in /admin).' -ForegroundColor DarkYellow
     }
 }
 

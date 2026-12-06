@@ -223,8 +223,8 @@ if ($needsEnvSetup) {
         exit 1
     }
 
-    Write-Host "Backend env is missing required values, launching setup..." -ForegroundColor Yellow
-    & $setupScriptPath -NoPause
+    Write-Host "Bootstrapping backend/.env automatically..." -ForegroundColor Yellow
+    & $setupScriptPath -Auto -NoPause
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }

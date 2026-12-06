@@ -47,16 +47,8 @@ REQUIRED_NODE="$(node -p "require('./package.json').engines.node.replace(/^>=\s*
 NODE_OK="$(node -p "const r=process.argv[1].split('.').map(Number);const c=process.versions.node.split('.').map(Number);(c[0]>r[0]||(c[0]===r[0]&&(c[1]>r[1]||(c[1]===r[1]&&c[2]>=r[2]))))?'ok':'no'" "$REQUIRED_NODE")"
 [ "$NODE_OK" = "ok" ] || die "Node.js 版本过低（$(node -v)），要求 >= ${REQUIRED_NODE}"
 
-if [ ! -f "$BACKEND_ENV" ]; then
-  warn "缺少 backend/.env"
-  cat <<'EOF'
-  请先配置环境变量（至少 JWT_SECRET >= 32 字符、AI_API_KEY）：
-    cp backend/.env.example backend/.env
-    然后编辑 backend/.env
-  不想手工配置的话，可直接用 Docker： ./docker-start.sh
-EOF
-  exit 1
-fi
+info "检查并自动补齐 backend/.env（密钥与本地默认项） ..."
+node "$SCRIPT_DIR/scripts/setup-env.mjs" --auto || die "自动初始化 backend/.env 失败，可手动运行: npm run env:setup"
 
 ensure_deps(){
   local dir="$1" name="$2"
@@ -130,6 +122,12 @@ else
   warn "前端在 120s 内未就绪，请查看上方日志"
 fi
 
+AI_CONFIGURED="$(node -e "fetch('http://localhost:3001/readyz').then(r=>r.json()).then(d=>process.stdout.write(d?.checks?.aiConfiguration==='ok'?'1':'0')).catch(()=>process.stdout.write('0'))")"
+LAUNCH_URL="http://localhost:5173"
+if [ "$AI_CONFIGURED" != "1" ]; then
+  LAUNCH_URL="http://localhost:5173/admin/overview"
+fi
+
 echo
 ok "WenFlow 已启动（Ctrl+C 停止）"
 echo "  前端:     http://localhost:5173"
@@ -137,11 +135,26 @@ echo "  管理后台: http://localhost:5173/admin"
 echo "  后端 API: http://localhost:3001/api"
 echo "  健康检查: http://localhost:3001/health"
 
+if [ "$AI_CONFIGURED" != "1" ]; then
+  echo
+  warn "尚未配置 AI 模型密钥（已无 Key 启动，可在管理后台完成配置）："
+  echo "  1. 打开管理后台: $LAUNCH_URL"
+  ADMIN_NAME="$(awk -F= '/^INIT_ADMIN_NAME=/{print $2; exit}' "$BACKEND_ENV" | tr -d '\r' | sed 's/^["'\'']//;s/["'\'']$//')"
+  ADMIN_PWD="$(awk -F= '/^INIT_ADMIN_PASSWORD=/{print $2; exit}' "$BACKEND_ENV" | tr -d '\r')"
+  [ -z "$ADMIN_NAME" ] && ADMIN_NAME="admin"
+  if [ -z "$ADMIN_PWD" ]; then
+    echo "  2. 开发默认管理员: $ADMIN_NAME / ChangeMe_2026_Admin"
+  else
+    echo "  2. 管理员账号: $ADMIN_NAME（使用 backend/.env 中的 INIT_ADMIN_PASSWORD）"
+  fi
+  echo "  3. 按首页配置引导填写模型地址、API Key 并选择默认模型"
+fi
+
 if [ "$NO_BROWSER" -eq 0 ]; then
   if command -v xdg-open >/dev/null 2>&1; then
-    xdg-open "http://localhost:5173" >/dev/null 2>&1 || true
+    xdg-open "$LAUNCH_URL" >/dev/null 2>&1 || true
   elif command -v open >/dev/null 2>&1; then
-    open "http://localhost:5173" >/dev/null 2>&1 || true
+    open "$LAUNCH_URL" >/dev/null 2>&1 || true
   fi
 fi
 

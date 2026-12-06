@@ -125,30 +125,23 @@ if [ -n "${JWT_SECRET:-}" ] || [ -n "${AI_API_KEY:-}" ]; then
 fi
 
 # ==========================================
-# 2. JWT_SECRET
+# 2. 安全密钥（自动补齐，免手工生成）
 # ==========================================
 
 JWT=$(get_env "JWT_SECRET")
 if [ ${#JWT} -lt 32 ]; then
-    if [ "$NON_INTERACTIVE" = true ] && [ -n "${JWT_SECRET:-}" ]; then
+    if [ -n "${JWT_SECRET:-}" ]; then
         JWT="$JWT_SECRET"
     else
-        echo -e "${YELLOW}> JWT_SECRET 未设置或长度不足（需 >= 32 字符）${NC}"
-        read -r -p "  输入 JWT_SECRET (回车 = 自动生成): " input
-        if [ -z "$input" ]; then
-            JWT=$(generate_secret)
-            echo -e "${GREEN}  已自动生成 JWT_SECRET${NC}"
-        else
-            JWT="$input"
-        fi
-        echo ""
+        JWT=$(generate_secret)
+        echo -e "${GREEN}> 已自动生成 JWT_SECRET${NC}"
     fi
     set_env "JWT_SECRET" "$JWT"
 fi
 echo -e "${GREEN}> JWT_SECRET: 已配置${NC}"
 
 ENCRYPTION_KEYS=$(get_env "SECRET_ENCRYPTION_KEYS")
-if [ -z "$ENCRYPTION_KEYS" ]; then
+if [ -z "$ENCRYPTION_KEYS" ] || echo "$ENCRYPTION_KEYS" | grep -qE '^v[0-9]+:$'; then
     if [ -n "${SECRET_ENCRYPTION_KEYS:-}" ]; then
         set_env "SECRET_ENCRYPTION_CURRENT_KEY_ID" "${SECRET_ENCRYPTION_CURRENT_KEY_ID:-v1}"
         set_env "SECRET_ENCRYPTION_KEYS" "$SECRET_ENCRYPTION_KEYS"
@@ -160,80 +153,76 @@ if [ -z "$ENCRYPTION_KEYS" ]; then
         fi
         set_env "SECRET_ENCRYPTION_CURRENT_KEY_ID" "v1"
         set_env "SECRET_ENCRYPTION_KEYS" "v1:${ENCRYPTION_KEY}"
-        echo -e "${GREEN}> 已生成数据库 Secret 加密密钥${NC}"
+        echo -e "${GREEN}> 已自动生成数据库加密密钥环${NC}"
     fi
 fi
 
 # ==========================================
-# 3. AI_API_KEY
+# 3. 初始管理员与可选 AI 配置
 # ==========================================
 
 AI_KEY=$(get_env "AI_API_KEY")
 if is_placeholder "$AI_KEY"; then
+    set_env "AI_API_KEY" ""
+    AI_KEY=""
     if [ "$NON_INTERACTIVE" = true ] && [ -n "${AI_API_KEY:-}" ]; then
         AI_KEY="$AI_API_KEY"
-    else
+        set_env "AI_API_KEY" "$AI_KEY"
+    elif [ "$NON_INTERACTIVE" != true ]; then
         echo ""
-        echo -e "${YELLOW}> AI_API_KEY 未设置或仍为占位值${NC}"
-        read -r -p "  AI_API_KEY (必填): " input
+        echo -e "${CYAN}> 模型接入配置（推荐在启动后登录 /admin 后台界面完成，回车可直接跳过）${NC}"
+        read -r -p "  AI_API_KEY (回车跳过，无 Key 启动): " input
         if [ -n "$input" ]; then
             AI_KEY="$input"
+            set_env "AI_API_KEY" "$AI_KEY"
         fi
-        echo ""
-    fi
-    if ! is_placeholder "$AI_KEY" && [ -n "$AI_KEY" ]; then
-        set_env "AI_API_KEY" "$AI_KEY"
     fi
 fi
+
 AI_KEY_FINAL=$(get_env "AI_API_KEY")
 if is_placeholder "$AI_KEY_FINAL"; then
-    echo -e "${YELLOW}> AI_API_KEY: 未配置 (AI 功能将不可用)${NC}"
+    echo -e "${YELLOW}> AI_API_KEY: 未配置（将无 Key 启动，请在 /admin 管理后台配置模型）${NC}"
+    # 清理未配置时的示例默认值，让后台界面直接进入引导配置态
+    [ "$(get_env "AI_MODEL")" = "deepseek-v4.1-flash" ] && set_env "AI_MODEL" ""
+    [ "$(get_env "AI_API_URL")" = "https://api.deepseek.com" ] && set_env "AI_API_URL" ""
 else
     echo -e "${GREEN}> AI_API_KEY: 已配置${NC}"
+    if [ "$NON_INTERACTIVE" != true ]; then
+        CURRENT=$(get_env "AI_API_URL")
+        read -r -p "  AI_API_URL (OpenAI 兼容地址) [${CURRENT:-https://api.openai.com/v1}]: " input
+        if [ -n "$input" ]; then
+            set_env "AI_API_URL" "$input"
+        elif [ -z "$CURRENT" ]; then
+            set_env "AI_API_URL" "https://api.openai.com/v1"
+        fi
+
+        CURRENT=$(get_env "AI_MODEL")
+        read -r -p "  AI_MODEL (默认对话模型，可留空进后台再选) [$CURRENT]: " input
+        [ -n "$input" ] && set_env "AI_MODEL" "$input"
+    fi
 fi
 
-# ==========================================
-# 4-7. 交互式可选配置
-# ==========================================
-
+GENERATED_ADMIN_PWD=""
 if [ "$NON_INTERACTIVE" != true ]; then
     echo ""
-
-    CURRENT=$(get_env "AI_API_URL")
-    [ -z "$CURRENT" ] && CURRENT="https://api.deepseek.com"
-    read -r -p "  AI_API_URL [$CURRENT]: " input
-    [ -n "$input" ] && set_env "AI_API_URL" "$input"
-
-    CURRENT=$(get_env "AI_MODEL")
-    [ -z "$CURRENT" ] && CURRENT="deepseek-v4.1-flash"
-    read -r -p "  AI_MODEL [$CURRENT]: " input
-    [ -n "$input" ] && set_env "AI_MODEL" "$input"
-
-    # 平台只有这一个默认模型（2026-11-04 起不再问 AI_MODEL_REASONING：某个 Skill 要不要长思考
-    # 由它的思考模式 / 推理强度决定，不是换一个模型）。旧 .env 里残留的该键不再被后端读取。
-
-    # 向量 / 重排（基础设施模型）：只作首次部署种子与回落，管理台「模型与接入」优先。
-    # 留空 = 不启用语义层（fail-open 回退关键词/窗口），不影响启动。
-    CURRENT=$(get_env "EMBEDDING_API_URL")
-    read -r -p "  EMBEDDING_API_URL (向量模型地址，留空 = 不启用) [$CURRENT]: " input
-    [ -n "$input" ] && set_env "EMBEDDING_API_URL" "$input"
-    CURRENT=$(get_env "EMBEDDING_API_KEY")
-    read -r -p "  EMBEDDING_API_KEY (向量模型密钥，回车沿用当前): " input
-    [ -n "$input" ] && set_env "EMBEDDING_API_KEY" "$input"
-    CURRENT=$(get_env "RERANK_API_URL")
-    read -r -p "  RERANK_API_URL (重排模型地址，留空 = 不启用) [$CURRENT]: " input
-    [ -n "$input" ] && set_env "RERANK_API_URL" "$input"
-
-    echo ""
-
     CURRENT=$(get_env "INIT_ADMIN_NAME")
     [ -z "$CURRENT" ] && CURRENT="admin"
-    read -r -p "  管理员用户名 [$CURRENT]: " input
+    read -r -p "  初始管理员用户名 [$CURRENT]: " input
     [ -n "$input" ] && set_env "INIT_ADMIN_NAME" "$input"
 
-    read -r -p "  管理员密码 (回车保持当前): " input
-    [ -n "$input" ] && set_env "INIT_ADMIN_PASSWORD" "$input"
-
+    EXISTING_ADMIN_PWD=$(get_env "INIT_ADMIN_PASSWORD")
+    if [ -z "$EXISTING_ADMIN_PWD" ]; then
+        read -r -p "  初始管理员密码（>=12 位含大小写+数字；回车 = 自动生成）: " input
+        if [ -n "$input" ]; then
+            set_env "INIT_ADMIN_PASSWORD" "$input"
+        else
+            # 生产容器（NODE_ENV=production）留空不会创建管理员，自动生成强口令避免锁在门外
+            RAW_RAND=$(generate_encryption_key | tr -dc 'A-Za-z0-9' | head -c 12)
+            GENERATED_ADMIN_PWD="Wf26${RAW_RAND}aA9"
+            set_env "INIT_ADMIN_PASSWORD" "$GENERATED_ADMIN_PWD"
+            echo -e "${GREEN}> 已自动生成初始管理员强口令${NC}"
+        fi
+    fi
     echo ""
 fi
 
@@ -354,13 +343,26 @@ else
     ACCESS_URL="http://localhost:${NGINX_PORT}"
 fi
 
+AI_READY_IN_APP=$(curl -sf "http://localhost:${NGINX_PORT}/readyz" 2>/dev/null | grep -o '"aiConfiguration":"ok"' || true)
+
 echo ""
 echo -e "${GREEN}${BOLD}================================${NC}"
 echo -e "${GREEN}${BOLD}  WenFlow 启动完成              ${NC}"
 echo -e "${GREEN}${BOLD}================================${NC}"
 echo ""
-echo -e "  访问地址   ${CYAN}${ACCESS_URL}${NC}"
+echo -e "  用户前台   ${CYAN}${ACCESS_URL}${NC}"
+echo -e "  管理后台   ${CYAN}${ACCESS_URL}/admin${NC}"
 echo -e "  就绪检查   ${CYAN}${ACCESS_URL}/readyz${NC}"
+if [ -n "$GENERATED_ADMIN_PWD" ]; then
+    echo ""
+    echo -e "  ${YELLOW}首次自动生成的管理员凭据（请登录后及时修改或妥善保存）:${NC}"
+    echo -e "    用户名: $(get_env "INIT_ADMIN_NAME")"
+    echo -e "    密  码: ${GENERATED_ADMIN_PWD}"
+fi
+if [ -z "$AI_READY_IN_APP" ]; then
+    echo ""
+    echo -e "  ${YELLOW}下一步: 打开 ${ACCESS_URL}/admin 登录后台，按欢迎引导填写 LLM 地址与 API Key 即可使用。${NC}"
+fi
 echo ""
 echo "管理命令:"
 echo "  docker compose logs -f      # 查看日志"

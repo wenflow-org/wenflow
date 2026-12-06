@@ -88,7 +88,7 @@ cd wenflow
 ./docker-start.sh
 ```
 
-The first run prompts for `AI_API_KEY` and generates remaining secrets in `backend/.env`. Once up, open [http://localhost](http://localhost) (only the Nginx port is exposed).
+On first run, `./docker-start.sh` auto-generates security keys, lets you set or auto-generate the initial admin password, and **allows starting without an AI API key**. Once up, sign in at [http://localhost/admin](http://localhost/admin) and follow the in-app setup guide to connect your LLM endpoint and model.
 
 ### Local development (Windows / Linux / macOS)
 
@@ -100,23 +100,21 @@ git clone https://github.com/wenflow-org/wenflow.git
 cd wenflow
 npm ci && npm --prefix backend ci && npm --prefix frontend ci
 
-# 2) Initialize backend/.env
-#    Windows: interactive wizard
-npm run env:setup
-#    Linux / macOS: create manually (see DEPLOYMENT.md)
-#    cp backend/.env.example backend/.env
-
-# 3) One-command start (generates Prisma clients, runs migrations, syncs prompts, starts both ends)
+# 2) One-command start (auto-creates backend/.env secrets, runs migrations, syncs prompts, starts services)
 npm run dev
 ```
 
+**Zero-key startup supported**: if no model API key is configured yet, `npm run dev` opens the Admin Console automatically and prints the default development admin credentials in your terminal. Sign in at `/admin`, follow the welcome checklist to save your LLM endpoint, API key, and default model, then open the learner app.
+
+> Prefer configuring keys in the terminal beforehand? Run the cross-platform wizard `npm run env:setup` (works on Windows, macOS, and Linux).
+
 Default local addresses:
 
+- **Admin console**: [http://localhost:5173/admin](http://localhost:5173/admin)
 - **Learner app**: [http://localhost:5173](http://localhost:5173)
-- **Admin console**: [http://localhost:5173/admin](http://localhost:5173/admin) (sign in with the admin account created during setup)
 - **Backend API**: [http://localhost:3001](http://localhost:3001)
 
-> If startup fails, run the read-only diagnostic `npm run doctor`. Full environment variables, previewing without an AI key, LAN debugging, and production deployment are documented in [DEPLOYMENT.md](DEPLOYMENT.md) (Chinese).
+> If startup fails, run the read-only diagnostic `npm run doctor`. Full environment variables, LAN debugging, and production deployment are documented in [DEPLOYMENT.md](DEPLOYMENT.md) (Chinese).
 
 ---
 
