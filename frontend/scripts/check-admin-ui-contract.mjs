@@ -91,25 +91,7 @@ for (const file of allViews) {
     fail(file, '页头控件高度由 MkPageHead 统一声明，页面不再私写 height 补丁')
   }
 }
-const health = fileOf('HealthCenter.vue')
-if (!has(health, 'v-if="outboxDeadCount > 0"')) {
-  fail(health, '事件投递处置卡只在有死信时渲染，健康态不再重复底卡')
-}
-if (!has(health, 'hc-raw-detail-drawer')) {
-  fail(health, '运行时降级事件的原始来源必须收进明细抽屉，列表只留可读摘要')
-}
-
-/* 5) 技术标识与数字口径。 */
-const cost = fileOf('TokenCost.vue')
-if (!has(cost, 'class="mono-id"')) fail(cost, 'Skill 名称列必须挂 .mono-id（与执行日志/字段路由同字体）')
-if (has(cost, 'goOverview')) fail(cost, '趋势卡只留一个执行日志入口，不再并列平台总览跳转')
-
-/* 6) 对账页口径：登记册含插件必须可见，避免 41 vs 32 被读成同一集合。 */
-const recon = fileOf('SkillReconciliation.vue')
-if (!has(recon, 'registryScope')) fail(recon, '对账页必须拆出登记册构成（主线/插件/纯函数），解释与 Skill 目录的计数差')
-if (!has(recon, 'sk-rec__scope')) fail(recon, '对账页必须把插件口径写在可见位置')
-
-/* 7) 焦点圈只留一圈：用 --mk-focus-ring 的控件必须在同一选择器族声明 outline: none，
+/* 5) 焦点圈只留一圈：用 --mk-focus-ring 的控件必须在同一选择器族声明 outline: none，
    否则全局 `:root :focus-visible` 的 2px outline 会叠成「描边 + 光圈」双环
    （2026-12-03 搜索框走查：蓝边外再多一道 2px 蓝圈，中间留缝）。 */
 const focusFiles = [

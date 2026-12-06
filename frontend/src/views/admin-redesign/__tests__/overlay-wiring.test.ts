@@ -49,10 +49,10 @@ describe('页签行键盘契约', () => {
     const offenders: string[] = []
     for (const file of vueFiles(srcRoot)) {
       const src = readFileSync(file, 'utf-8')
-      const lists = [...src.matchAll(/role="tablist"([^<>]*)/g)]
-      if (!lists.length) continue
-      for (const m of lists) {
-        if (!m[1].includes('@keydown')) offenders.push(`${file.replace(srcRoot, '')}：tablist 没有 @keydown`)
+      const tags = [...src.matchAll(/<(?:[^>"']|"[^"]*"|'[^']*')*\brole="tablist"(?:[^>"']|"[^"]*"|'[^']*')*>/g)]
+      if (!tags.length) continue
+      for (const m of tags) {
+        if (!m[0].includes('@keydown')) offenders.push(`${file.replace(srcRoot, '')}：tablist 没有 @keydown`)
       }
       // 至少有一处 tabindex 绑定（要么 :tabindex 要么 MkSubTabs 内部实现），
       // 否则整行 N 个页签各占一个 Tab 位、方向键也没有落点
