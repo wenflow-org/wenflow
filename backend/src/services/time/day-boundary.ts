@@ -151,8 +151,10 @@ export function startOfDay(instant: Date, tz: string = appTimeZone): Date {
  * N=1 即「今天」（起点 = 今天 00:00）。
  */
 export function recentDaysStart(days: number, now: Date = new Date(), tz: string = appTimeZone): Date {
+  if (isInvalidDate(now)) return new Date(NaN);
   const span = Number.isFinite(days) && days >= 1 ? Math.floor(days) : 1;
-  return new Date(startOfDay(now, tz).getTime() - (span - 1) * 86400000);
+  const startKey = addDaysToDayKey(dayKeyOf(now, tz), -(span - 1));
+  return parseDayKeyStart(startKey, tz);
 }
 
 /** 日期键加 N 个日历日（日历运算，不受 DST/时区影响）。 */
