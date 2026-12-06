@@ -65,6 +65,9 @@ const stateIn = (phase: LessonPhaseState['phase'], patch: Partial<LessonPhaseSta
   passedPhases: [],
   challengesUpheld: 0,
   targetedKcs: [],
+  advanceCounts: {},
+  lastAdvance: null,
+  advances: [],
   ...patch,
 });
 

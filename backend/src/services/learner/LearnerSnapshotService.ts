@@ -43,13 +43,6 @@ function deriveFatigueRisk(ktl: number, lf: number): 'low' | 'medium' | 'high' {
   return classifyLoad({ ktl, lf }).fatigueRisk;
 }
 
-/** SRL 三阶段（Zimmerman 2000）：活跃会话=performance，完结会话=reflection，否则=forethought */
-function deriveSrlPhase(latestSession: { updatedAt?: Date; status?: string } | null): 'forethought' | 'performance' | 'self-reflection' {
-  if (!latestSession) return 'forethought';
-  if (latestSession.status === 'active' || latestSession.status === 'paused') return 'performance';
-  return 'self-reflection';
-}
-
 /**
  * 全局节奏（**相对量判据**）：由相对形态定，不再用绝对 `lf>=6`/`ktl>=5`。
  * - LSS 是**单课**压力，不在这里决定全局节奏（否则"今天这门课很难"会被当成"这周很累"）；
@@ -474,8 +467,6 @@ export class LearnerSnapshotService {
         encouragement: personalization.config.interaction.encouragementFrequency,
         challenge: personalization.config.interaction.challengeFrequency,
       },
-      // SRL 三阶段（Zimmerman 2000）：活跃会话=performance，刚完结=reflection，否则=forethought
-      srlPhase: deriveSrlPhase(latestSession),
       lessonScopePathId,
       ...(lessonMetrics ? { lessonMetrics } : {}),
     };
@@ -608,7 +599,6 @@ export class LearnerSnapshotService {
         encouragement: personalization.config.interaction.encouragementFrequency,
         challenge: personalization.config.interaction.challengeFrequency,
       },
-      srlPhase: deriveSrlPhase(latestSession),
       lessonScopePathId,
       ...(lessonMetrics ? { lessonMetrics } : {}),
     };

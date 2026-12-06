@@ -48,7 +48,7 @@ npm run dev
 - 重启后端统一使用 `node backend/restart.mjs --port=<端口>`（`--status` 查状态、`--stop` 停服务），不要手工杀端口或用裸 `ts-node` 启动。
 - 起不来或行为异常时先跑 `npm run doctor`；追加 `-- --deep` 可同步执行 Prompts 对账。
 
-局域网调试用 `./start-lan.ps1`（Windows），本机 Nginx 测试部署用 `./start-dev.ps1 -UseNginx`。更细的部署说明见 [DEPLOYMENT.md](./DEPLOYMENT.md)。
+局域网调试用 `./start-lan.ps1`（Windows），本机 Nginx 测试部署用 `./start-dev.ps1 -UseNginx`。更细的部署说明见 [DEPLOYMENT.md](DEPLOYMENT.md)。
 
 ## 三、质量门禁
 
@@ -116,7 +116,7 @@ Windows rename EPERM 有「回退直接写」的处理，`model-providers.servic
 
 ## 四、Prompt 与 Skill 改动铁律（File-as-Truth）
 
-这是本仓库最容易被误改的地方，改动前请先读 [doc/SKILL_PROTOCOL_V4.md](./doc/SKILL_PROTOCOL_V4.md)。
+这是本仓库最容易被误改的地方，改动前请先读 [doc/SKILL_PROTOCOL_V4.md](doc/architecture/SKILL_PROTOCOL_V4.md)。
 
 核心规则：
 
@@ -204,11 +204,11 @@ typecheck 通过，测试无新增失败。
 
 - 提交前务必运行 `npm run security:scan`，确保没有密钥进入提交。
 - 不要在 Issue、PR、日志或截图中粘贴真实的 API Key、JWT_SECRET、数据库文件。
-- 发现安全问题请勿公开提交 Issue，按 [SECURITY.md](./SECURITY.md) 的方式私下联系维护者。
+- 发现安全问题请勿公开提交 Issue，按 [SECURITY.md](SECURITY.md) 的方式私下联系维护者。
 
 ## 九、许可
 
-本项目采用 [MIT License](./LICENSE)。提交贡献即表示你同意以该许可发布你的贡献。
+本项目采用 [MIT License](LICENSE)。提交贡献即表示你同意以该许可发布你的贡献。
 
 Copyright (c) 2026 wenflow-org
 
@@ -216,7 +216,7 @@ Copyright (c) 2026 wenflow-org
 
 ## 附录 A：文档治理（doc/）
 
-`doc/` 只收录**现行有效**的文档，并且只写结论。标题后用状态行标明性质：`> 📌 类型：<活规范｜设计方案｜参考资料｜结果台账>（一句话）`；总索引见 [`doc/README.md`](./doc/README.md)。
+`doc/` 只收录**现行有效**的文档，并且只写结论。标题后用状态行标明性质：`> 📌 类型：<活规范｜设计方案｜参考资料｜结果台账>（一句话）`；总索引见 [`doc/README.md`](doc/README.md)。
 
 | 类型 | 放什么 | 写法 |
 |---|---|---|
@@ -227,10 +227,10 @@ Copyright (c) 2026 wenflow-org
 
 > 历史文档里仍可能出现「设计留痕 / 治理台账」等旧类型名；改到该文档时顺手归一为上述四类。
 
-1. **新文档入库三件套**：加入根 `.gitignore` 的 doc 白名单；登记 [`doc/README.md`](./doc/README.md) 总索引表；标题后写状态行。
+1. **新文档入库三件套**：加入根 `.gitignore` 的 doc 白名单；登记 [`doc/README.md`](doc/README.md) 总索引表；标题后写状态行。
 2. **只留结论，不留过程**：日期、commit 哈希、issue 号、修订记录、批次台账、实施计划、验收过程、迁移叙事不进 `doc/`——这类材料只留本机（`doc/local/`、`docs/` 已 gitignore）。规则变了就把对应条目改写成现行口径，不在文内叠「补记 / 更新 / 已修」。
 3. **「不做」声明与实现一致**：实现与某文档的「不做」声明相悖时，**同一提交内**改掉该声明，不留「声明不做、实现已在」的单向断言；待办走 Issue，不写进文档。
-4. **退役写一句结论**：谁退役、由谁承接、业务依据是什么；不写 commit、日期与同步过程。批量退役登记在协议文档的退役表里（如 [`doc/SKILL_PROTOCOL_V4.md`](./doc/SKILL_PROTOCOL_V4.md) 附录 A）。
+4. **退役写一句结论**：谁退役、由谁承接、业务依据是什么；不写 commit、日期与同步过程。批量退役登记在协议文档的退役表里（如 [`doc/SKILL_PROTOCOL_V4.md`](doc/architecture/SKILL_PROTOCOL_V4.md) 附录 A）。
 5. **死链守卫**：`scripts/check-doc-dead-links.mjs` 已挂 `check:quality` 链尾，校验 `doc/` 全部 tracked md 的仓库内相对链接；新增死链会红 CI。
 6. **慎用 file:line 锚点**：行号漂移是文档过期的主要形态——优先用「符号 / 类名锚点」或只写文件名。
 
@@ -252,4 +252,4 @@ Copyright (c) 2026 wenflow-org
 | 安全审计 | `npm run security:scan` / `permissions:audit` / `secrets:audit` | 只读审计；对应的 `*:repair`、`*:migrate` 才执行写库 |
 | CI 排查 | `npm run ci:status` | 查询最近一次 CI 失败的 Job、步骤与错误输出 |
 
-完整脚本索引见 [`doc/DEV_SCRIPTS.md`](./doc/DEV_SCRIPTS.md)。
+完整脚本索引见 [`doc/DEV_SCRIPTS.md`](doc/guides/DEV_SCRIPTS.md)。

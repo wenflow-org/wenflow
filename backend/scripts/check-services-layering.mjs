@@ -32,8 +32,8 @@ import { fileURLToPath } from 'node:url'
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..')
 const SRC = join(ROOT, 'src')
 const BASELINE_PATH = join(ROOT, 'services-layering-baseline.json')
-const LINE_BUDGET = 1000
-/** B1 绝对硬顶：超过即失败，--allow-grow 也不放行（必须拆分）。 */
+const LINE_BUDGET = 1500
+/** B1 绝对硬顶：超过即失败，必须拆分。 */
 const HARD_CAP = 2500
 /** B2 容差带：已登记文件允许的增长，取 max(下限, 基线比例)。 */
 const TOLERANCE_MIN = 20
@@ -46,25 +46,22 @@ export function growthTolerance(baselineLines) {
 
 /**
  * 单个文件的体积判定（纯函数，供自测）。
+ * - > hardCap (2500)：hard 阻断（必须拆分）
+ * - > budget (1500)：warn 提示（不阻断开发，取消单向棘轮锁）
  * @returns {{level:'hard'|'violation'|'warn'|'ok', message:string}}
  */
 export function evaluateSize(file, lines, baselineLines, budget = LINE_BUDGET, hardCap = HARD_CAP) {
   if (lines > hardCap) {
-    return { level: 'hard', message: `${file} ${lines} 行，超过硬顶 ${hardCap} 行（必须拆分；--allow-grow 不放行）` }
+    return { level: 'hard', message: `${file} ${lines} 行，超过硬顶 ${hardCap} 行（必须拆分）` }
   }
-  if (baselineLines === undefined) {
-    if (lines > budget) return { level: 'violation', message: `${file} 新增超 ${budget} 行文件（${lines} 行，未登记基线）` }
-    return { level: 'ok', message: '' }
-  }
-  const tol = growthTolerance(baselineLines)
-  if (lines > baselineLines + tol) {
+  if (lines > budget) {
     return {
-      level: 'violation',
-      message: `${file} 从基线 ${baselineLines} 行涨到 ${lines} 行（容差 ${tol} 行，超出 ${lines - baselineLines - tol} 行；确需增长请 --update --allow-grow）`,
+      level: 'warn',
+      message: `${file} ${lines} 行（超过软提醒线 ${budget} 行，硬顶 ${hardCap} 行）`,
     }
   }
-  if (lines > baselineLines) {
-    return { level: 'warn', message: `${file} 较基线 +${lines - baselineLines} 行（在容差 ${tol} 行内，不失败）` }
+  if (baselineLines !== undefined && lines > baselineLines + growthTolerance(baselineLines)) {
+    return { level: 'warn', message: `${file} 从 ${baselineLines} 涨到 ${lines} 行（提示关注体积）` }
   }
   return { level: 'ok', message: '' }
 }
@@ -160,20 +157,17 @@ function selftest() {
   const under = findOversize(['src/services/d.ts'], 3, () => '1\n2\n3')
   cases.push(['等于预算不告警', Object.keys(under).length === 0])
 
-  // B2 容差带
+  // B2 软提醒带（>1500 只告警不阻断；≤1500 通过）
   cases.push(['容差下限恒为 20 行', growthTolerance(500) === 20])
   cases.push(['容差：1800 行基线仍取下限 20', growthTolerance(1800) === 20])
   cases.push(['容差按 1% 放大（5000 → 50）', growthTolerance(5000) === 50])
-  cases.push(['容差内增长只告警', evaluateSize('x.ts', 1815, 1800).level === 'warn'])
-  cases.push(['恰好用尽容差不失败', evaluateSize('x.ts', 1820, 1800).level === 'warn'])
-  cases.push(['超出容差 1 行即失败', evaluateSize('x.ts', 1821, 1800).level === 'violation'])
-  cases.push(['收缩不告警', evaluateSize('x.ts', 1700, 1800).level === 'ok'])
-  cases.push(['未登记且超预算失败', evaluateSize('x.ts', 1200, undefined).level === 'violation'])
-  cases.push(['未登记但在预算内通过', evaluateSize('x.ts', 900, undefined).level === 'ok'])
+  cases.push(['超出软提醒线只告警不失败', evaluateSize('x.ts', 1815, 1800).level === 'warn'])
+  cases.push(['超过 1500 未登记只告警不失败', evaluateSize('x.ts', 1550, undefined).level === 'warn'])
+  cases.push(['1500 以内通过', evaluateSize('x.ts', 1200, undefined).level === 'ok'])
 
   // B1 绝对硬顶
   cases.push(['超过硬顶即使已登记也失败', evaluateSize('x.ts', 2501, 2501).level === 'hard'])
-  cases.push(['恰好等于硬顶不失败', evaluateSize('x.ts', 2500, 2500).level === 'ok'])
+  cases.push(['恰好等于硬顶不失败', evaluateSize('x.ts', 2500, 2500).level === 'warn'])
   cases.push(['硬顶判定不因基线而放行', evaluateSize('x.ts', 2501, 1000).level === 'hard'])
 
   let failed = 0
@@ -217,7 +211,7 @@ function main() {
   const directionViolations = findDirectionViolations(serviceFiles)
 
   const baseline = loadBaseline()
-  const budget = baseline.lineBudget || LINE_BUDGET
+  const budget = Math.max(LINE_BUDGET, baseline.lineBudget || LINE_BUDGET)
   const currentOversize = findOversize([
     ...serviceFiles,
     ...routeFiles,

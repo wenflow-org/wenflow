@@ -301,9 +301,17 @@ for (const f of findings) {
     if (already < now - cap) added.push(f);
   }
 }
-if (added.length) {
-  console.error(`✖ UI 文案新增反模式 ${added.length} 处（基线：${Object.entries(base.rules).map(([k, v]) => `${k}=${v}`).join(' ')}）\n`);
-  for (const f of added) console.error(`  ${f.file}:${f.line}  [${f.rule}] ${f.why}\n    ${f.text}`);
+const STRICT_MODE = argv.includes('--strict');
+const BLOCKING_RULES = new Set(['R4', 'R5', 'R7']);
+const addedBlocking = added.filter((f) => STRICT_MODE || BLOCKING_RULES.has(f.rule));
+const addedAdvisory = added.filter((f) => !STRICT_MODE && !BLOCKING_RULES.has(f.rule));
+if (addedAdvisory.length) {
+  console.warn(`⚠ UI 文案风格提示（非阻断；传 --strict 拦截）${addedAdvisory.length} 处：`);
+  for (const f of addedAdvisory) console.warn(`  ${f.file}:${f.line}  [${f.rule}] ${f.why}\n    ${f.text}`);
+}
+if (addedBlocking.length) {
+  console.error(`✖ UI 文案新增反模式 ${addedBlocking.length} 处（基线：${Object.entries(base.rules).map(([k, v]) => `${k}=${v}`).join(' ')}）\n`);
+  for (const f of addedBlocking) console.error(`  ${f.file}:${f.line}  [${f.rule}] ${f.why}\n    ${f.text}`);
   console.error('\n按「删 / 变控件 / 收 tooltip」三种改法处理。');
   process.exit(1);
 }

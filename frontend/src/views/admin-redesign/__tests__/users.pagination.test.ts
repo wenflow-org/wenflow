@@ -117,6 +117,36 @@ describe('Users 客户端分页（mk-pagination）', () => {
     expect(w.text()).not.toContain('用户16');
   });
 
+  /* 2026-12-06 数据复查：本页「共 N 个账号」含测试/审计账号、不含虚拟学习者，
+     平台总览「总用户」只算真实账号——两个数同屏看像打架，范围要写在数旁边。
+     宿主 People 页以 embedded 挂载，页面状态条（mk-status）不渲染，所以范围说明
+     只能落在分页器 note（与「共 N 个账号」同一行、同一处）。 */
+  it('账号范围说明随分页器出现：含测试/审计账号、不含虚拟学习者', async () => {
+    const w = await mountUsers();
+    await nextTick();
+    const note = w.find('.pagination-note');
+    expect(note.exists()).toBe(true);
+    expect(note.text()).toBe('含测试/审计账号（行内标「测试」），不含虚拟学习者');
+    w.unmount();
+  });
+
+  /* 2026-12-07：总览的活跃读数提示语要引用本页「近 7 天活跃」，但它原先只在下拉选项的
+     文案里（下拉收起时看不见）。卡头补一枚同谓词读数：值 = recentLogin(lastLoginAt) 命中数，
+     与「视图 → 近 7 天活跃（N）」同一谓词，不新增第二个分母。 */
+  it('近 7 天活跃读数直接可见（与下拉选项同谓词）', async () => {
+    liveUsers.value = [
+      { ...makeUser(1), lastLoginAt: new Date(Date.now() - 86400000).toISOString() },
+      { ...makeUser(2), lastLoginAt: '2026-01-01T10:00:00.000Z' }
+    ] as unknown as typeof liveUsers.value;
+    const w = await mountUsers();
+    await nextTick();
+    const meta = w.findAll('.mk-card__meta').find((n) => n.text().includes('近 7 天活跃'));
+    expect(meta).toBeTruthy();
+    expect(meta!.text()).toBe('近 7 天活跃 1');
+    expect(meta!.attributes('title')).toContain('按最后登录时间');
+    w.unmount();
+  });
+
   /** 2026-11-08 用户走查：勾选列 ☐ 默认常驻（取代「默认隐藏 + 卡头批量操作按钮」）。
    *  首访即有全选与行内勾选、无「批量操作」按钮、已选 0 时底栏不挂出。 */
   it('选择框列默认常驻：首访即有全选与行内勾选，卡头不再有「批量操作」按钮', async () => {

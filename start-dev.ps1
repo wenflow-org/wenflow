@@ -47,6 +47,20 @@ function Test-ServiceReady {
     return $false
 }
 
+function Test-BackendAiConfigured {
+    param(
+        [string]$ReadyzUrl = 'http://localhost:3001/readyz'
+    )
+
+    try {
+        $raw = (Invoke-WebRequest -Uri $ReadyzUrl -Method Get -UseBasicParsing -TimeoutSec 3).Content
+        $json = $raw | ConvertFrom-Json
+        return ($json.checks.aiConfiguration -eq 'ok')
+    } catch {
+        return $false
+    }
+}
+
 function Get-PortOwnerProcess {
     param(
         [Parameter(Mandatory = $true)]
@@ -485,8 +499,8 @@ if ($needsEnvSetup) {
         exit 1
     }
 
-    Write-Host "Backend env is missing required values, launching setup..." -ForegroundColor Yellow
-    & $setupScriptPath -NoPause
+    Write-Host "Bootstrapping backend/.env automatically (security keys + local defaults)..." -ForegroundColor Yellow
+    & $setupScriptPath -Auto -NoPause
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }
@@ -587,21 +601,27 @@ if ($UseNginx) {
         Write-Host "Nginx health check failed. See runtime/nginx/logs/error.log" -ForegroundColor Yellow
     }
 
+    $aiConfigured = if ($backendReady) { Test-BackendAiConfigured -ReadyzUrl 'http://localhost:3001/readyz' } else { $false }
     $browserUrl = "http://$serverName"
     if ($serverName -eq 'localhost') {
         $browserUrl = 'http://localhost'
     }
+    $launchUrl = if ($aiConfigured) { $browserUrl } else { "$browserUrl/admin/overview" }
 
     if (-not $NoBrowser) {
-        Write-Host "Opening browser..." -ForegroundColor Cyan
-        Start-Process $browserUrl
+        Write-Host "Opening browser: $launchUrl" -ForegroundColor Cyan
+        Start-Process $launchUrl
     }
 
     Write-Host "`nNginx deployment startup finished." -ForegroundColor Green
     Write-Host "Backend health: http://localhost:3001/health"
     Write-Host "Gateway health: http://127.0.0.1/health"
     Write-Host "Frontend UI:    $browserUrl"
+    Write-Host "Admin UI:       $browserUrl/admin"
     Write-Host "Nginx config:   runtime/nginx/$nginxConfigFile"
+    if (-not $aiConfigured) {
+        Write-Host "`n[Onboarding] AI model provider is not configured yet. Complete setup in Admin UI: $browserUrl/admin/overview" -ForegroundColor Yellow
+    }
     exit 0
 }
 
@@ -616,12 +636,29 @@ if ($frontendReady) {
     Write-Host "Frontend did not become ready in time. Check the frontend window for errors." -ForegroundColor Yellow
 }
 
+$aiConfigured = if ($backendReady) { Test-BackendAiConfigured -ReadyzUrl 'http://localhost:3001/readyz' } else { $false }
+$launchUrl = if ($aiConfigured) { 'http://localhost:5173' } else { 'http://localhost:5173/admin/overview' }
+
 if (-not $NoBrowser) {
-    Write-Host "Opening browser..." -ForegroundColor Cyan
-    Start-Process 'http://localhost:5173'
+    Write-Host "Opening browser: $launchUrl" -ForegroundColor Cyan
+    Start-Process $launchUrl
 }
 
 Write-Host "`nDevelopment environment startup finished." -ForegroundColor Green
 Write-Host "Backend health: http://localhost:3001/health"
 Write-Host "Backend API:    http://localhost:3001/api"
 Write-Host "Frontend UI:    http://localhost:5173"
+Write-Host "Admin UI:       http://localhost:5173/admin"
+if (-not $aiConfigured) {
+    $initAdminName = Get-EnvValue -Path $backendEnvPath -Key 'INIT_ADMIN_NAME'
+    if ([string]::IsNullOrWhiteSpace($initAdminName)) { $initAdminName = 'admin' }
+    $customPwd = Read-EnvValue -Path $backendEnvPath -Key 'INIT_ADMIN_PASSWORD'
+    Write-Host "`n[Onboarding] AI model key is not configured yet (zero-key startup ready)." -ForegroundColor Yellow
+    Write-Host "  1. Open Admin Console: $launchUrl" -ForegroundColor Yellow
+    if ([string]::IsNullOrWhiteSpace($customPwd)) {
+        Write-Host "  2. Default dev admin:  $initAdminName / ChangeMe_2026_Admin" -ForegroundColor Yellow
+    } else {
+        Write-Host "  2. Admin account:      $initAdminName (using INIT_ADMIN_PASSWORD from backend/.env)" -ForegroundColor Yellow
+    }
+    Write-Host "  3. Follow the welcome checklist to connect your LLM API endpoint & model." -ForegroundColor Yellow
+}

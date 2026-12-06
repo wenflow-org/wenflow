@@ -93,6 +93,32 @@ export function getFieldLineageWithDeclarations(skillId: string): FieldLineageEn
   return Array.from(merged.values());
 }
 
+/** 全量字段血缘（prompts/field-lineage.yaml ∪ 全仓 core inputs 声明推导） */
+export function getAllFieldLineage(): FieldLineageEntry[] {
+  const merged = new Map<string, FieldLineageEntry>();
+  for (const entry of loadLineageEntries()) {
+    const key = `${entry.skillId}::${entry.field}`;
+    merged.set(key, { ...entry, consumers: [...entry.consumers] });
+  }
+
+  const { files } = scanCoreFiles();
+  for (const core of files) {
+    if (!core.inputs?.length) continue;
+    for (const input of core.inputs) {
+      if (input.kind !== 'skill' || input.skill === core.skillId) continue;
+      const key = `${input.skill}::${input.fieldPath}`;
+      const consumer = `skill:${core.skillId}（inputs 声明）`;
+      const existing = merged.get(key);
+      if (existing) {
+        if (!existing.consumers.includes(consumer)) existing.consumers.push(consumer);
+      } else {
+        merged.set(key, { skillId: input.skill, field: input.fieldPath, consumers: [consumer] });
+      }
+    }
+  }
+  return Array.from(merged.values());
+}
+
 // __dirname 锚定（收尾批 C8）：原 process.cwd()+'../prompts/…' 隐含 cwd=backend/，
 // 测试/服务从其他 cwd 启动即断；仓库根 = 本文件上溯 4 级（与 composers/prompt-files/loader 同法）
 const LINEAGE_FILE = path.resolve(__dirname, '../../../../prompts/field-lineage.yaml');

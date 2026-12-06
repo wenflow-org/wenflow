@@ -13,27 +13,29 @@
 
 ## 快速开始
 
-### 方式一：一键启动（Windows，开发模式）
+### 方式一：跨平台一键启动（推荐，开发模式，支持无 Key 启动）
 
-```powershell
-# 在项目根目录执行
-.\start-dev.ps1
+```bash
+# 在项目根目录执行（Windows / Linux / macOS 通用）
+npm run dev
 ```
 
 脚本会自动：
-- 检查并补齐 `backend/.env`（必要时触发配置向导）
+- 自动创建并补齐 `backend/.env`（自动生成强随机 `JWT_SECRET` 与 `SECRET_ENCRYPTION_KEYS`，**不再要求先填 `AI_API_KEY`**）
 - 自动安装依赖（缺少 `node_modules` 时）
 - 生成双 Prisma Client，并对主库和 System DB 分别执行 `prisma migrate deploy`
 - 自动将核心 agent / skill prompts 从当前代码同步到数据库 ACTIVE 版本
 - 检查开发端口（3001、5173）可用（被占用时报错退出，需要先手动停掉占用进程）
 - 启动后端与前端开发服务
-- 自动打开浏览器
+- 自动打开浏览器：若尚未配置模型密钥，直接打开 `/admin/overview` 欢迎引导并在终端打印默认管理员账号；已配好模型时打开学习端首页
 
-如需跳过 Prisma 初始化：
+如需在 Windows 下跳过 Prisma 初始化：
 
 ```powershell
 .\start-dev.ps1 -SkipPrisma
 ```
+
+（Linux / macOS 对应 `npm run dev -- --skip-prisma`。）
 
 说明：`-SkipPrisma` 也会跳过启动前的 core prompt sync，仅适用于数据库 schema 和 prompts 都已准备好的环境。
 
@@ -101,7 +103,7 @@ cd backend
 ./docker-start.sh
 ```
 
-说明：该脚本会检查 Docker/Compose v2，交互式引导补齐 `backend/.env`（JWT_SECRET、Keyring、AI 密钥、管理员账号），适配 nginx 端口与 `FRONTEND_URL`/`CORS_ORIGIN` 后执行 `docker compose up -d --build`。支持环境变量非交互传入（`JWT_SECRET`、`AI_API_KEY`、`SECRET_ENCRYPTION_KEYS` 等），也支持 `NGINX_PORT` 覆盖默认 80 端口。
+说明：该脚本会检查 Docker/Compose v2，自动生成 `JWT_SECRET` 与加密密钥环，并交互引导设置管理员口令（留空可自动生成强口令）与可选 `AI_API_KEY`（回车可跳过，启动后进 `/admin` 管理后台界面配置），适配 nginx 端口与 `FRONTEND_URL`/`CORS_ORIGIN` 后执行 `docker compose up -d --build`。支持环境变量非交互传入（`JWT_SECRET`、`AI_API_KEY`、`SECRET_ENCRYPTION_KEYS` 等），也支持 `NGINX_PORT` 覆盖默认 80 端口。
 
 Compose 默认发布到 `127.0.0.1`，适合本机试用。远程访问请在宿主机用反向代理提供 HTTPS，并转发至 `127.0.0.1:<NGINX_PORT>`。将 `backend/.env` 中的 `FRONTEND_URL` 和 `CORS_ORIGIN` 配置为外部 HTTPS 地址。生产登录使用 Secure Cookie，浏览器必须通过 HTTPS 访问远程入口。
 
@@ -130,9 +132,9 @@ npm run dev:lan                       # 自动获取局域网 IP
 
 | 配置 | 怎么配 | 不配的后果 |
 |------|--------|-----------|
-| `backend/.env` | Windows 用 `npm run env:setup` 向导生成；Linux/macOS 复制 `.env.example` 后手工生成 JWT/密钥环（见下文「Linux / macOS 手工配置」） | 启动脚本直接退出 |
-| `JWT_SECRET` | 向导可自动生成（≥32 位随机串） | 启动校验失败 |
-| `AI_API_URL` / `AI_API_KEY` / `AI_MODEL` / `AI_MODEL_REASONING` | 向导第 2-4 问；密钥换成所选 provider 的真实值 | Windows `npm run dev` 在空 key/占位值时启动前拦截；后端进程本身可空 key 启动，但 `/readyz` 的 `aiConfiguration` 报 warning，**所有 AI 调用不可用**——目标对话、路径生成、课堂全部无响应 |
+| `backend/.env` | `npm run dev` 或 `npm run env:setup` 自动创建（全平台通用） | 启动时自动补齐 |
+| `JWT_SECRET` | `setup-env.mjs` / `docker-start.sh` 自动生成（≥32 位随机串） | 启动校验失败 |
+| `AI_API_URL` / `AI_API_KEY` / `AI_MODEL` | **推荐启动后进 `/admin` 管理后台页面配置**，也可用 `npm run env:setup` 预填 | **不阻塞启动**：后端以 `aiConfiguration=warning` 启动，`/admin` 总览会弹出配置引导；填入真实密钥并选好默认模型前，目标对话/路径/课堂等 AI 调用不可用 |
 | 初始管理员 | 开发环境不配 `INIT_ADMIN_PASSWORD` 时用内置默认 `ChangeMe_2026_Admin`；生产必须显式设置（≥12 位含大小写与数字） | 生产留空则跳过创建，无管理员可登录 |
 | 数据库 | 默认 `DATABASE_URL=file:./dev.db` + `SYSTEM_DATABASE_URL=file:../system.db`，SQLite 零外部依赖；`npm run dev` 内置迁移部署 | — |
 
@@ -163,35 +165,35 @@ npm run dev:lan                       # 自动获取局域网 IP
 | `JWT_SECRET`（≥32 位） | 必需 | 缺失或强度不足触发 fail-fast 退出 |
 | `SECRET_ENCRYPTION_CURRENT_KEY_ID` / `SECRET_ENCRYPTION_KEYS` | 必需 | `prisma:prepare` 阶段的 `runtime:validate` 强校验，缺失即退出 |
 | `DATABASE_URL` / `SYSTEM_DATABASE_URL` | 必需 | 默认使用本地 SQLite 双库（见「数据库与迁移」） |
-| `AI_API_URL` / `AI_API_KEY` / `AI_MODEL` | 一键启动必需 | 空 Key 时后端仍可返回 `/readyz = ready`（`aiConfiguration = warning`），但 AI 功能不可用；占位符 `sk-your-api-key` 会被判定为未配置 |
+| `AI_API_URL` / `AI_API_KEY` / `AI_MODEL` | UI 或 env 可选 | 允许空 Key 启动（`/readyz` 报 `aiConfiguration = warning`，`/admin` 总览弹出欢迎引导）；需填真实密钥并选择默认模型后 AI 教学才可用 |
 | Embedding / Rerank | 可选 | 留空正常启动，语义检索与重排自动 fail-open 回退关键词检索与窗口截断 |
 | 联网 / 决策 / 生图 / MCP 插件 | 可选 | 新库默认启用 4 个插件 bundle，缺密钥时界面提示「缺少密钥」，全部停用后仍保持 ready；MCP 内置本机工具 `file-reader`，可在插件页停用或移除 |
 | `INIT_ADMIN_PASSWORD` | 开发可选 / 生产必需 | 开发环境留空使用内置默认密码；生产环境留空则跳过初始管理员创建 |
 
-### 无 AI Key 仅预览界面与后台
+### 无 AI Key 直接启动与后台 UI 配置
 
-Windows 下 `npm run dev` 会前置拦截空 `AI_API_KEY`（Linux `start-dev.sh` 不拦截）。若仅需验收界面或管理后台，可绕过一键脚本分步启动：
+`npm run dev`（Windows / Linux / macOS）与 `./docker-start.sh` 均已原生支持**无 AI Key 启动**。未配置密钥时：
 
-```bash
-npm --prefix backend run prisma:prepare
-npm --prefix backend run dev:server   # 3001
-npm --prefix frontend run dev         # 5173
-```
-
-此时后端仍可登录后台、打开插件配置页与各项只读页面；`/readyz` 保留 `aiConfiguration=warning`，所有 AI 调用不可用。
+1. 直接执行 `npm run dev`，脚本会自动打开 `/admin/overview` 欢迎引导页；
+2. 使用终端打印的管理员账号登录（本地开发默认 `admin` / `ChangeMe_2026_Admin`）；
+3. 按总览页引导卡片进入「系统设置 → 模型与接入」，填写接口地址与 API Key、拉取模型清单并设为平台默认，即可立刻使用（或只用来预览界面与后台）。
 
 ### 后端配置（`backend/.env`）
 
-推荐方式：
+推荐方式（跨平台自动补齐密钥环，可选预设模型或回车跳过）：
 
-```powershell
+```bash
 # 项目根目录执行
 npm run env:setup
 ```
 
-> 该向导依赖 Windows PowerShell；Linux/macOS 请按下方「Linux / macOS 手工配置」创建 `backend/.env`。
+如需纯静默自动生成最小可用 `backend/.env`（与 `npm run dev` 首次启动行为一致）：
 
-#### Linux / macOS 手工配置
+```bash
+node scripts/setup-env.mjs --auto
+```
+
+#### 手工配置参考
 
 ```bash
 cp backend/.env.example backend/.env
@@ -421,7 +423,7 @@ INIT_ADMIN_PASSWORD=CHANGE_ME_before_deploy
 
 管理员登录默认 `ADMIN_ACCESS_MODE=private`（仅本机与局域网），可设为 `loopback` 或 `any`，并用 `ADMIN_ALLOWED_IPS` 精确放行；该策略可在管理端「系统设置 → 访问与注册」调整。确有公网远程管理需求时，请配合 VPN 或精确 IP 白名单。
 
-详见 [`doc/ADMIN_OPERATIONS_MANUAL.md`](doc/ADMIN_OPERATIONS_MANUAL.md)。
+详见 [`doc/ADMIN_OPERATIONS_MANUAL.md`](doc/admin/ADMIN_OPERATIONS_MANUAL.md)。
 
 ---
 

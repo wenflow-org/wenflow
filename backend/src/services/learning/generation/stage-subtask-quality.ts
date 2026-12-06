@@ -19,7 +19,7 @@
  */
 
 import { titleSimilarity } from './stage-filler';
-import { titlesTooClose } from './stage-task-supplement';
+import { sameLessonSameAction } from './stage-task-supplement';
 
 /** 收尾动作动词（整理/合并/归因/写/做/产出…） */
 const META_VERB_RE = /(整理|合并|汇总|归类|归因|复盘|回顾|罗列|输出|产出|制作|打包|写|做|列)/;
@@ -57,7 +57,7 @@ export interface CrossStageDroppedTask {
 }
 
 export interface CrossStageDedupOptions {
-  /** 相似度阈值（titlesTooClose：≥阈值或「≥6 字公共前缀/互为包含」即判重）。默认 0.72 */
+  /** 整句相似度阈值（只对「同动作不同对象」以外的情形兜底）。默认 0.72 */
   threshold?: number;
   /** 单阶段最多删除的比例，保底留 1 条（防误删导致整阶段清空）。默认 0.5 */
   maxDropRatio?: number;
@@ -72,7 +72,9 @@ export interface CrossStageDedupOptions {
  * 删掉复读课天然收敛到「内容有多少上多少」，与本轮预算收紧同向。
  *
  * 边界（宁可漏删不误删）：① 只比**前序阶段**，同阶段交给 detectStageFiller；② 单阶段最多删一半且保底留 1 条；
- * ③ 空标题不参与判定。返回按 stageNumber 升序推进、但输出保持入参顺序（下游自带排序/按 id 取用）。
+ * ③ 空标题不参与判定；④ 只认「同一动作 + 同一对象」（`sameLessonSameAction`），不认字面前缀——
+ * 前缀相同只说明材料相同，而「同材料、换判断动作」正是提示词要求分成两节的情形（2026-12-05 修正，
+ * 实测 46 条删除里 40 条是前缀误杀）。返回按 stageNumber 升序推进、但输出保持入参顺序。
  */
 export function dropCrossStageDuplicates<T extends { title?: string }>(
   stages: Array<CrossStageDedupStage<T>>,
@@ -80,6 +82,9 @@ export function dropCrossStageDuplicates<T extends { title?: string }>(
 ): { stages: Array<CrossStageDedupStage<T>>; dropped: CrossStageDroppedTask[] } {
   const threshold = options.threshold ?? 0.72;
   const maxDropRatio = options.maxDropRatio ?? 0.5;
+  // 删课是不可逆动作：只认「同动作 + 同对象」；整句相似只作为同一判据的兜底（标题被改写但仍是同一件事）。
+  const tooClose = (a: string, b: string): boolean =>
+    sameLessonSameAction(a, b) || titleSimilarity(a, b) >= threshold;
   const result = stages.map((stage) => ({
     ...stage,
     subtasks: Array.isArray(stage.subtasks) ? [...stage.subtasks] : [],
@@ -96,7 +101,7 @@ export function dropCrossStageDuplicates<T extends { title?: string }>(
     for (const task of tasks) {
       const title = String(task?.title || '').trim();
       const duplicate = title && dropCount < maxDrop
-        ? priorTitles.find((prior) => titlesTooClose(prior.title, title, threshold))
+        ? priorTitles.find((prior) => tooClose(prior.title, title))
         : undefined;
       if (duplicate) {
         dropCount += 1;
@@ -138,19 +143,27 @@ export function isMetaOnlySubtask(task: SubtaskQualityInput): boolean {
 }
 
 /**
- * 阶段级判定（path-task-design 软校验用）：伪课数 ≥2 才触发纠错重试。
+ * 阶段级判定（path-task-design 软校验用）：伪课成片（≥2）才触发纠错重试。
  *
  * 为什么是 ≥2 而不是 ≥1：阶段尾部保留 1 节「收口」是既有规则允许的（收拢成果、错因回收），
  * 单节不判；真正的问题是**成片出现**（本次实测阶段 4 里 5 节中 3 节）。
+ *
+ * 例外（2026-12-05）：阶段只有 1 节且这一节就是伪课。小目标允许 1 阶段 1 节后这是合法形态，
+ * 而「唯一一节课只有收尾动作」= 整段没有实质内容，正是该规则要挡的东西——旧阈值下永远漏判。
+ * 反馈要的是「换成有新知识点/练习对象的一节课」，不是「多排一节」，不构成课数下限。
  */
 export function assessStageMetaLessons(subtasks: SubtaskQualityInput[]): StageMetaLessonResult {
-  const hits = (Array.isArray(subtasks) ? subtasks : [])
+  const list = Array.isArray(subtasks) ? subtasks : [];
+  const hits = list
     .map((task, index) => (isMetaOnlySubtask(task) ? `任务 ${index + 1}「${String(task?.title || '').trim()}」` : null))
     .filter((item): item is string => !!item);
-  if (hits.length < 2) return { valid: true };
+  if (hits.length < 2 && !(list.length === 1 && hits.length === 1)) return { valid: true };
+  const onlyLesson = list.length === 1;
   return {
     valid: false,
-    failureReason: `META_ONLY_LESSONS_STAGE: 本阶段有 ${hits.length} 个任务只有整理/合并/归因/写卡这类收尾动作，没有新知识点或练习对象`,
+    failureReason: onlyLesson
+      ? 'META_ONLY_LESSONS_STAGE: 本阶段唯一的任务只有整理/合并/归因/写卡这类收尾动作，没有新知识点或练习对象；请把它换成一节有具体学科内容、能独立做对一次的课'
+      : `META_ONLY_LESSONS_STAGE: 本阶段有 ${hits.length} 个任务只有整理/合并/归因/写卡这类收尾动作，没有新知识点或练习对象`,
     violations: hits,
   };
 }

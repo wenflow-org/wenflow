@@ -50,7 +50,7 @@ import {
   readClarificationFromPathInput,
   readMilestonesForRationaleAudit,
   coercePathPlanningParsed,
-  enforceBudgetConservation,
+  reportBudgetConservation,
   buildPathValidationRepairNotice,
   validateScopeBinding,
   buildPromptFriendlyNormalizedInput,
@@ -488,7 +488,8 @@ async function generatePath(
       ? [framingMilestoneRange[0], framingMilestoneRange[1]]
       : (confirmedStages.length > 0
           // 旧数据/重规划兜底：围绕方向数给 ±1 的自然区间，不把方向数当等值契约。
-          ? [Math.max(2, Math.min(8, confirmedStages.length - 1)), Math.max(2, Math.min(8, confirmedStages.length + 1))]
+          // 下限 1（2026-12-05）：单点概念的一站方案不该被兜底区间顶成两站。
+          ? [Math.max(1, Math.min(8, confirmedStages.length - 1)), Math.max(1, Math.min(8, confirmedStages.length + 1))]
           : null);
   // 2026-11-24 契约收窄：即使 hints 里还带着内部软建议 targetMilestones，也不作为精确契约；
   // 数量只按 milestoneRange 校验，避免把 Goal 的方向数重新变成阶段数硬锁。
@@ -601,11 +602,12 @@ ${replan ? renderReplanSection(replan) : ''}
           ? `${userPayload}\n\n【前置拓扑判定参考】独立判定建议 topology="${decisionTopologyHint}"；如无充分反证请优先采用，不要随意改报 subject 以豁免交付物与核心概念复用约束。`
           : userPayload,
     normalizeOutput: (pathData) => {
-      // estimatedHours/estimatedWeeks 合法性钳制：非有限/负值/超合理上限 → 置 null（让下游 0 兜底）
+      // estimatedHours 合法性收敛：非有限/负值/超合理上限 → 置 null（让下游 0 兜底）。
+      // 保留 1 位小数：骨架期总学时是各阶段学时之和，此前取整会把 0.4h 的课标成 1h。
       const clampHours = (v: any): number | null => {
         const n = Number(v);
         if (!Number.isFinite(n) || n <= 0 || n > 10000) return null;
-        return Math.round(n);
+        return Math.round(n * 10) / 10;
       };
       const clampWeeks = (v: any): number | null => {
         const n = Number(v);
@@ -613,14 +615,15 @@ ${replan ? renderReplanSection(replan) : ''}
         return n;
       };
       const estimatedWeeks = clampWeeks(pathData.estimatedWeeks);
-      // 量级守恒硬执行（2026-09-28 P0）：模型系统性欠填学时（实测 90h 预算产出 37h，
-      // 低于 0.6× 下限 54h；提示词规则 30 的「禁止变相砍预算」被无视）。
-      // 代码级确定性校正：[0.6, 1.8]×targetTotalHours 带内按比例缩放，上界受结构容量
-      // （阶段数×每阶段任务上限×单课分钟上界）钳制；容量 < 0.6× 预算时产出缺口声明
-      // （追加到 summary，向用户诚实说明），禁止虚标完整覆盖。
+      // 学时对账（只读，2026-12-05 起不再守恒改写）：路径总学时 = 模型各阶段学时之和。
+      // 此前这里按 [0.6, 1.8]×目标学时等比放大/压缩并按结构容量钳制，实测留下过 0.17× 的
+      // 扭曲（内容原样、标签被硬压）。学时是展示用粗估，不参与阶段数/课数/任务编排；
+      // 参考预算只进对账报告（budgetConservation）供复盘。
       const hints = (input as any)?.metadata?.normalizedInput?.planningHints || null;
-      const conservation = enforceBudgetConservation(pathData.milestones, hints);
-      const estimatedHours = Math.round(conservation.totalAfter) || clampHours(pathData.estimatedHours);
+      const conservation = reportBudgetConservation(pathData.milestones, hints);
+      const estimatedHours = conservation.totalAfter > 0
+        ? Math.round(conservation.totalAfter * 10) / 10
+        : clampHours(pathData.estimatedHours);
       // 里程碑级 materialRefs 覆盖度（只观测）：路径层的任务引用由 path-task-design 产出，
       // 这里零引用不等于整条路径没有资料引用，故不告警、不触发重试。
       if (promptMaterials?.length) {
@@ -657,7 +660,7 @@ ${replan ? renderReplanSection(replan) : ''}
         // 路径拓扑（2026-11-18）：白名单归一必须透传，否则模型输出会被剥掉、前端永远拿不到徽标，
         // path-task-design 也拿不到拓扑形态。缺失时留 null，由编排层回退定帧 hint。
         topology: pathData.topology || null,
-        // 守恒执行层决策留痕（I6-2）：随输出透传，最终落 aiPromptTemplate._generation.budgetConservation。
+        // 学时对账报告随输出透传，最终落 aiPromptTemplate._generation.budgetConservation。
         // 放在输出顶层而非 _debug：_debug 由调用方覆写（rawModelOutput/extractedJson），会被冲掉。
         budgetConservation: conservation.report,
         // materialRefs 在**这里**做逐字核对（normalizeOutput 拿得到 input 侧的投影资料）：

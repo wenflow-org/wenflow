@@ -29,23 +29,69 @@
         <button type="button" class="mk-alert__btn" @click="retryAll">重试</button>
       </div>
 
-      <!-- 连接配置（2026-12-03）：从页顶独立卡与弹窗收进右侧抽屉。
-           主卡只保留一条通道摘要；表单、重试策略、重置都在抽屉里完成。 -->
-      <AdminDetailDrawer
-        v-if="connOpen"
-        class="ac-conn-dlg"
-        title="连接配置"
-        aria-label="配置服务连接"
-        close-label="关闭连接配置"
-        width="min(560px, 100vw)"
-        @close="closeConnDialog"
-      >
-        <template #eyebrow>
-          <span class="ac-drawer-eyebrow">服务连接</span>
-          <span v-if="configUnknown" class="mk-badge mk-badge--warn">读取失败</span>
-          <span v-else-if="connReady" class="mk-badge mk-badge--ok">已就绪</span>
-          <span v-else class="mk-badge mk-badge--warn" :title="connMissingText">待配置</span>
-        </template>
+      <!-- 顶部：紧凑通道与自检栏 -->
+      <section class="mk-card ac-topbar" aria-label="服务通道与全链路自检">
+        <div class="ac-topbar__main">
+          <div class="ac-topbar__channel" :class="`ac-topbar__channel--${connectionState}`">
+            <span class="ac-topbar__dot" aria-hidden="true"></span>
+            <span class="mk-badge mk-badge--default-soft">主通道</span>
+            <span class="mono ac-topbar__host" :title="form.apiUrl || summaryHost">{{ configUnknown ? '配置读取失败' : summaryHost }}</span>
+            <span class="ac-topbar__state">{{ connectionStateLabel }}</span>
+            <span v-if="reliabilitySummary" class="ac-topbar__policy">{{ reliabilitySummary }}</span>
+          </div>
+
+          <button
+            v-for="ch in independentHostPills"
+            :key="ch.host"
+            type="button"
+            class="ac-topbar__pill"
+            :title="`点击配置 ${ch.labels.join('、')} 的独立连接`"
+            @click="infraRef?.openDrawer?.(ch.firstKind, 'connection')"
+          >
+            <span class="ac-topbar__dot" :class="`ac-topbar__dot--${ch.tone}`" aria-hidden="true"></span>
+            <span class="mono ac-topbar__pill-host">{{ ch.host }}</span>
+            <span class="ac-topbar__pill-cap">{{ ch.labels.join(' · ') }}</span>
+          </button>
+        </div>
+
+        <div class="ac-topbar__acts">
+          <button
+            type="button"
+            class="mk-link"
+            :disabled="testing || connectionState === 'unknown' || connectionState === 'missing'"
+            :title="connectionState === 'missing' ? '先补服务地址与密钥' : '探活一次，不写库'"
+            @click="testConn"
+          >{{ testing ? '测试中…' : '测试连通' }}</button>
+          <button type="button" class="mk-link" @click="openConnDialog">连接与策略</button>
+          <button
+            type="button"
+            class="mk-btn mk-btn--sm"
+            :disabled="selfChecking || configUnknown"
+            @click="runFullSelfCheck"
+          >{{ selfChecking ? '自检中…' : '全链路自检' }}</button>
+          <button
+            v-if="!embedded"
+            type="button"
+            class="mk-btn mk-btn--sm"
+            @click="openConfigText"
+          >YAML 配置</button>
+        </div>
+      </section>
+
+      <!-- 连接与策略（居中紧凑弹窗） -->
+      <Teleport to="body">
+        <div v-if="connOpen" ref="connMaskRef" class="mk-modal">
+          <div ref="connPanelRef" class="mk-modal__panel ac-conn-dlg" role="dialog" aria-label="配置服务连接">
+            <div class="mk-modal__head">
+              <div class="ac-conn-dlg__head">
+                <h3 class="mk-modal__title">连接与策略</h3>
+                <span v-if="configUnknown" class="mk-badge mk-badge--warn">读取失败</span>
+                <span v-else-if="connReady" class="mk-badge mk-badge--ok">已就绪</span>
+                <span v-else class="mk-badge mk-badge--warn" :title="connMissingText">待配置</span>
+              </div>
+              <button type="button" class="mk-modal__close" aria-label="关闭连接配置" @click="closeConnDialog">✕</button>
+            </div>
+            <div class="mk-modal__body ac-conn-dlg__body">
 
         <div class="ac-conn-pair">
           <label class="mk-field">
@@ -104,25 +150,27 @@
           <span class="mk-alert__msg">调用策略读取失败</span>
           <button type="button" class="mk-alert__btn" @click="retryConfigLoad">重试</button>
         </div>
-
-        <template #footer>
-          <button
-            type="button"
-            class="mk-btn mk-btn--danger-ghost ac-conn__danger"
-            :disabled="resetting"
-            title="只清本条通道的地址、密钥与模型清单"
-            @click="resetConfig"
-          >{{ resetting ? '重置中…' : '重置此通道' }}</button>
-          <button type="button" class="mk-btn" @click="closeConnDialog">取消</button>
-          <button
-            type="button"
-            class="mk-btn mk-btn--primary"
-            :disabled="saving || fetching || !form.apiUrl.trim() || (!connDirty && !needsSetup)"
-            :title="connDirty || needsSetup ? '保存连接配置（同时保存重试策略）' : '没有未保存的改动'"
-            @click="saveConn"
-          >{{ saving || fetching ? '保存中…' : (needsSetup ? '保存并获取模型' : '保存连接配置') }}</button>
-        </template>
-      </AdminDetailDrawer>
+            </div>
+            <div class="mk-modal__foot">
+              <button
+                type="button"
+                class="mk-btn mk-btn--danger-ghost ac-conn__danger"
+                :disabled="resetting"
+                title="只清本条通道的地址、密钥与模型清单"
+                @click="resetConfig"
+              >{{ resetting ? '重置中…' : '重置此通道' }}</button>
+              <button type="button" class="mk-btn" @click="closeConnDialog">取消</button>
+              <button
+                type="button"
+                class="mk-btn mk-btn--primary"
+                :disabled="saving || fetching || !form.apiUrl.trim() || (!connDirty && !needsSetup)"
+                :title="connDirty || needsSetup ? '保存连接配置（同时保存重试策略）' : '没有未保存的改动'"
+                @click="saveConn"
+              >{{ saving || fetching ? '保存中…' : (needsSetup ? '保存并获取模型' : '保存连接配置') }}</button>
+            </div>
+          </div>
+        </div>
+      </Teleport>
 
       <!-- YAML 配置（2026-12-03）：只读预览。模型增删改仍走模型编辑器，
            这里只回显当前生效配置并允许复制注册表路径，不再承担保存入口。 -->
@@ -142,7 +190,7 @@
           <span class="mono ac-yaml-path" :title="configTextPath || '注册表路径未读取到'">{{ configTextPath || '路径未读取到' }}</span>
         </template>
 
-        <p class="ac-yaml-hint">只读预览。服务地址与密钥请在「连接配置」修改。模型增删改请用模型行的「配置」。</p>
+        <p class="ac-yaml-hint">只读预览，含对话、向量、重排与决策配置，不含密钥。服务地址与密钥请在「连接与策略」修改，模型增删改请用模型行的「配置」。</p>
         <div v-if="configTextError" class="mk-alert" role="alert">
           <span class="mk-alert__msg">{{ configTextError }}</span>
         </div>
@@ -167,6 +215,92 @@
         </template>
       </AdminDetailDrawer>
 
+      <!-- 第二层：2×2 能力槽位矩阵（默认对话 + 向量 + 重排 + 决策） -->
+      <InfraModelsPanel
+        ref="infraRef"
+        :suppress-error="panelFailure"
+        @error-change="infraFailed = $event"
+        @summary-change="onInfraSummary"
+      >
+        <template #primary-slot>
+          <section class="mk-card ac-slot-card">
+            <div class="mk-card__head ac-slot-card__head">
+              <div class="ac-slot-card__id">
+                <h3 class="mk-card__title">对话模型</h3>
+                <span class="ac-slot-type">LLM</span>
+              </div>
+              <span
+                class="mk-badge"
+                :class="configUnknown ? 'mk-badge--warn' : connReady ? 'mk-badge--ok' : 'mk-badge--warn'"
+                :title="connMissingText"
+              >{{ configUnknown ? '读取失败' : connReady ? '已就绪' : '待配置' }}</span>
+            </div>
+
+            <div class="ac-slot-card__face">
+              <div class="ac-slot-card__connline">
+                <span
+                  class="ac-slot-card__dot"
+                  :class="connReady ? 'ac-slot-card__dot--ok' : configUnknown ? 'ac-slot-card__dot--muted' : 'ac-slot-card__dot--warn'"
+                  aria-hidden="true"
+                ></span>
+                <span class="mono ac-slot-card__host" :title="form.apiUrl || summaryHost">{{ configUnknown ? '配置读取失败' : summaryHost }}</span>
+                <span class="ac-slot-card__mode">主通道</span>
+              </div>
+
+              <p class="ac-slot-card__purpose" title="目标澄清、路径规划与课堂教学的默认推理入口">目标澄清、路径规划与课堂教学的默认推理入口</p>
+
+              <div class="ac-slot-card__current">
+                <span class="ac-slot-card__current-label">当前模型</span>
+                <select
+                  v-if="llmModels.length"
+                  class="ac-slot-card__select mono"
+                  :value="defaultModel"
+                  :disabled="saving"
+                  aria-label="切换平台默认对话模型"
+                  @change="onDefaultSelectChange"
+                >
+                  <option v-if="!defaultModel" value="" disabled>选择默认模型</option>
+                  <option v-for="m in llmModels" :key="m.id" :value="m.id">
+                    {{ m.label && m.label !== m.id ? `${m.id} · ${m.label}` : m.id }}
+                  </option>
+                </select>
+                <span v-else class="ac-slot-card__empty">未选择模型</span>
+                <span v-if="llmModels.length > 1" class="ac-slot-card__pool">池内 {{ llmModels.length }} 个</span>
+              </div>
+
+              <span
+                v-if="defaultModel && defaultLlmTest"
+                class="mk-rowres"
+                :class="{ 'mk-rowres--bad': !defaultLlmTest.ok }"
+                :title="defaultLlmTest.text"
+              ><span class="mk-rowres__verdict">{{ defaultLlmTest.ok ? '调用通过' : '调用失败' }}</span><span
+                v-if="defaultLlmTest.ok && defaultLlmTest.latency"
+                class="mk-rowres__meta"
+              >· {{ defaultLlmTest.latency }}</span><span
+                v-else-if="!defaultLlmTest.ok && defaultLlmTest.reason"
+                class="mk-rowres__meta"
+              >· {{ defaultLlmTest.reason }}</span></span>
+
+              <div class="ac-slot-card__acts">
+                <button
+                  v-if="defaultModel && connReady"
+                  type="button"
+                  class="mk-link"
+                  :disabled="selfChecking || testingDefaultLlm"
+                  @click="testDefaultLlm"
+                >{{ testingDefaultLlm ? '测试中…' : '测试' }}</button>
+                <button
+                  type="button"
+                  class="mk-link"
+                  @click="providersRef?.openAdd?.()"
+                >添加模型</button>
+              </div>
+            </div>
+          </section>
+        </template>
+      </InfraModelsPanel>
+
+      <!-- 第三层：对话模型库 -->
       <ModelProvidersPanel
         ref="providersRef"
         :upstream="models"
@@ -176,44 +310,24 @@
         :pull-error="fetchError"
         :pull-stale="pullStale"
         :suppress-error="panelFailure"
-        :connection-host="configUnknown ? '配置读取失败' : summaryHost"
-        :connection-state="connectionState"
-        :connection-meta="connectionMeta"
-        :connection-testing="testing"
-        :show-yaml="!embedded"
-        @test-connection="testConn"
-        @config-connection="openConnDialog"
-        @open-yaml="openConfigText"
         @open-skills="openSkillsForModel"
         @error-change="providersFailed = $event"
         @registered="onProvidersRegistered"
         @default-candidates="onDefaultCandidates"
+        @models-change="onLlmModelsChange"
+        @test-change="onLlmTestChange"
         @fetch-upstream="onFetchClick"
         @set-default="onSetDefault"
         @remove-model="onModelRemoved"
         @changed="persistCatalogSilently"
       >
-        <!-- 连接状态与「修改连接」都已上移页顶的服务连接卡（2026-11-07）：本卡不重复
-             呈现通道事实，卡头只留「＋ 添加模型」。 -->
         <template #head-status />
-
-        <!-- 上游清单只在上游拉取失败时留一行错误；「清单未保存 / 保存清单」
-             整层已撤（2026-11-29）：拉取成功即静默缓存，确认引入时随连接一起落库，
-             不再让一次引入留下两段提交状态。 -->
         <template #models-meta>
           <p v-if="fetchError && !models.length" class="ac-models-meta ac-models__line">
             <span :title="`错误原文：${fetchError}`">获取失败，请检查服务地址与密钥</span>
           </p>
         </template>
       </ModelProvidersPanel>
-
-      <!-- 2026-10-28 用户「按能力角色拆成三个独立卡片」：向量 / 重排不再嵌在对话卡里，
-           各自一张卡、各自一套连接（默认复用主通道，也可独立端点）。 -->
-      <InfraModelsPanel
-        ref="infraRef"
-        :suppress-error="panelFailure"
-        @error-change="infraFailed = $event"
-      />
 
     </div>
   </div>
@@ -228,7 +342,7 @@ import { dump as dumpYaml } from 'js-yaml'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { dataSource, isLive } from './store'
 import ModelProvidersPanel from './ModelProvidersPanel.vue'
-import InfraModelsPanel from './InfraModelsPanel.vue'
+import InfraModelsPanel, { type InfraSlotSummary } from './InfraModelsPanel.vue'
 import {
   liveApiConfig as cfg,
   liveFetchModels,
@@ -236,12 +350,12 @@ import {
   liveSetDefaultModel,
   errMsg,
   liveFailures,
-  loadLiveData,
-  timeAgo
+  loadLiveData
 } from './live'
 import { adminPlatformSettingsApi, adminApiConfigApi, adminModelProvidersApi, adminInfraModelsApi } from '@/api/adminApi'
 import { askConfirm } from './useConfirm'
 import { useEscape } from './useEscape'
+import { useOverlay, useMaskClose } from './useOverlay'
 import AdminDetailDrawer from '@/components/admin/AdminDetailDrawer.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import { copyText } from './clipboard'
@@ -271,9 +385,52 @@ function openSkillsForModel(modelId: string): void {
 }
 
 /** 供应商面板（BYOK）：页头「刷新注册表」与写后重取都走它的 refresh */
-const providersRef = ref<{ refresh?: (force?: boolean) => void; openHostPull?: () => void } | null>(null)
+const providersRef = ref<{
+  refresh?: (force?: boolean) => void
+  openHostPull?: () => void
+  openAdd?: () => void
+  testModelById?: (modelId: string) => Promise<{ ok: boolean; latency: string; reason?: string }>
+} | null>(null)
 /** 向量 / 重排面板：页面级重试时一并重拉 */
-const infraRef = ref<{ load?: () => void } | null>(null)
+const infraRef = ref<{
+  load?: () => void
+  openDrawer?: (kind: 'embedding' | 'rerank' | 'decision', tab?: 'models' | 'connection') => void
+  testAllActive?: () => Promise<Record<'embedding' | 'rerank' | 'decision', { ok: boolean; skipped?: boolean; detail?: string }>>
+} | null>(null)
+
+const llmModels = ref<Array<{ id: string; label?: string }>>([])
+const llmTestResults = ref<Record<string, { ok: boolean; latency: string; reason?: string; text: string }>>({})
+const infraSummaries = ref<InfraSlotSummary[]>([])
+const selfChecking = ref(false)
+const testingDefaultLlm = ref(false)
+
+function onLlmModelsChange(list: Array<{ id: string; label?: string }>): void {
+  llmModels.value = list
+}
+function onLlmTestChange(res: { modelId: string; ok: boolean; latency: string; reason?: string; text: string }): void {
+  llmTestResults.value = {
+    ...llmTestResults.value,
+    [res.modelId]: { ok: res.ok, latency: res.latency, reason: res.reason, text: res.text },
+  }
+}
+function onInfraSummary(list: InfraSlotSummary[]): void {
+  infraSummaries.value = list
+}
+function onDefaultSelectChange(event: Event): void {
+  const target = event.target as HTMLSelectElement | null
+  const next = target?.value
+  if (next && next !== defaultModel.value) void onSetDefault(next)
+}
+const defaultLlmTest = computed(() => (defaultModel.value ? llmTestResults.value[defaultModel.value] ?? null : null))
+async function testDefaultLlm(): Promise<void> {
+  if (!defaultModel.value || testingDefaultLlm.value || !providersRef.value?.testModelById) return
+  testingDefaultLlm.value = true
+  try {
+    await providersRef.value.testModelById(defaultModel.value)
+  } finally {
+    testingDefaultLlm.value = false
+  }
+}
 
 /* ---------- 平台默认模型（P0 2026-11-04） ----------
    为什么这里要有：默认模型只认 DB `platform_api_configs.defaultModel`，文件里的 `defaults`
@@ -557,6 +714,9 @@ function retryConfigLoad() {
     只在「配置为空且通道首次展开」这条分支触发，所以平时看不见，空态才炸。
     声明提前到首次使用之前，从根上消掉这段暂时性死区。 */
 const connOpen = ref(false)
+const connPanelRef = ref<HTMLElement | null>(null)
+const connMaskRef = ref<HTMLElement | null>(null)
+useOverlay(connOpen, connPanelRef)
 
 function applyLiveConfig() {
   if (!cfg.value) return
@@ -570,10 +730,13 @@ function applyLiveConfig() {
   savedApiUrl.value = cfg.value.apiUrl
   modelsFetchedOnce.value = true
   dirty.value = new Set()
-  /* 首次部署（启动脚本没给 AI_API_URL、库里也没有）：直接展开连接表单。
+  /* 首次部署（启动脚本没给 AI_API_URL、库里也没有，或由欢迎引导带 ?setup=1 跳转且尚未配置 Key）：直接展开连接表单。
      这条判断必须放在这里而不是 setup 里——配置是异步拉回来的，初始那一拍 form.apiUrl
      恒为空，放在 setup 会让「已配好的通道」也一进来就展开。 */
-  if (props.active && !cfg.value.apiUrl.trim()) connOpen.value = true
+  const setupRequested = router?.currentRoute?.value?.query?.setup === '1'
+  if (props.active && (!cfg.value.apiUrl.trim() || (setupRequested && !cfg.value.apiKeyConfigured))) {
+    connOpen.value = true
+  }
 }
 
 watch(
@@ -596,6 +759,15 @@ watch(
     if (!reliability.value) void loadReliability()
   },
   { immediate: true, deep: true }
+)
+
+watch(
+  () => [props.active, router?.currentRoute?.value?.query?.setup, cfg.value?.apiKeyConfigured] as const,
+  ([active, setup, configured]) => {
+    if (active && setup === '1' && configLoaded.value && !configured) {
+      connOpen.value = true
+    }
+  }
 )
 
 // 路由离开守卫:与其他管理页(Skill 详情页等)同款,未保存修改不静默丢失
@@ -674,13 +846,82 @@ const connectionState = computed<'ready' | 'missing' | 'failed' | 'unknown'>(() 
   if (lastTestFailed.value) return 'failed'
   return connReady.value ? 'ready' : 'missing'
 })
-const connectionMeta = computed(() => {
-  if (lastTestMs.value != null) return `最近测试 ${lastTestMs.value}ms`
-  if (lastTestFailed.value) return '最近测试失败'
-  const checkedAt = cfg.value?.lastCheckedAt
-  if (checkedAt) return `上次检查 ${timeAgo(checkedAt)}`
-  return '尚未测试'
+const connectionStateLabel = computed(() => {
+  if (connectionState.value === 'unknown') return '读取失败'
+  if (connectionState.value === 'failed') return '连接失败'
+  if (connectionState.value === 'missing') {
+    return form.apiUrl.trim() ? '缺密钥' : '待配置'
+  }
+  return '已就绪'
 })
+const reliabilitySummary = computed(() => {
+  if (!reliability.value) return ''
+  const rpm = reliability.value.platformRpmLimit > 0 ? `RPM ${reliability.value.platformRpmLimit}` : '不限 RPM'
+  return `最大重试 ${reliability.value.maxUpstreamAttempts} 次 · 间隔 ${reliability.value.retryBaseDelayMs}ms · ${rpm}`
+})
+
+const independentHostPills = computed(() => {
+  const primaryHost = summaryHost.value
+  const map = new Map<string, {
+    host: string
+    firstKind: 'embedding' | 'rerank' | 'decision'
+    labels: string[]
+    tone: 'ok' | 'warn' | 'muted'
+  }>()
+  for (const s of infraSummaries.value) {
+    if (s.connectionMode !== 'own') continue
+    if (!s.host || s.host === '未配置地址' || s.host === primaryHost) continue
+    const existing = map.get(s.host)
+    if (existing) {
+      existing.labels.push(s.label.replace('模型', ''))
+      if (s.statusTone === 'warn') existing.tone = 'warn'
+    } else {
+      map.set(s.host, {
+        host: s.host,
+        firstKind: s.kind,
+        labels: [s.label.replace('模型', '')],
+        tone: s.statusTone,
+      })
+    }
+  }
+  return [...map.values()]
+})
+
+async function runFullSelfCheck(): Promise<void> {
+  if (selfChecking.value) return
+  selfChecking.value = true
+  try {
+    const llmTask = defaultModel.value && connReady.value && providersRef.value?.testModelById
+      ? providersRef.value.testModelById(defaultModel.value)
+      : Promise.resolve(null)
+    const infraTask = infraRef.value?.testAllActive
+      ? infraRef.value.testAllActive()
+      : Promise.resolve(null)
+    const [llmRes, infraRes] = await Promise.all([llmTask, infraTask])
+    let passed = 0
+    let failed = 0
+    if (llmRes) {
+      if (llmRes.ok) passed += 1
+      else failed += 1
+    }
+    if (infraRes) {
+      for (const r of Object.values(infraRes)) {
+        if (r.skipped) continue
+        if (r.ok) passed += 1
+        else failed += 1
+      }
+    }
+    if (!passed && !failed) {
+      toast.info('暂无可自检的已配置模型')
+    } else if (!failed) {
+      toast.success(`全链路自检通过（${passed} 项）`)
+    } else {
+      toast.error(`全链路自检完成：${passed} 项通过，${failed} 项失败`)
+    }
+  } finally {
+    selfChecking.value = false
+  }
+}
 
 /** 收起态摘要里的地址：只留主机（完整地址进 title 与弹窗），长 URL 不再拖在卡片头上 */
 const summaryHost = computed(() => {
@@ -698,8 +939,9 @@ function openConnDialog(): void {
   connOpen.value = true
 }
 
-/* 抽屉没有遮罩：Esc 关闭，未保存改动先问；焦点由 AdminDetailDrawer 接管。 */
+/* 弹窗：Esc 或点击遮罩关闭，未保存改动先问；焦点由 useOverlay 接管。 */
 useEscape(() => connOpen.value, closeConnDialog)
+useMaskClose(connMaskRef, closeConnDialog)
 
 /** 关窗：有未保存改动先问一句（原内联态是「先保存再收起」——改动不能藏进一次关闭里） */
 function closeConnDialog(): void {
@@ -754,6 +996,7 @@ interface ProviderView extends Record<string, unknown> {
   models?: ProviderModelView[]
 }
 interface InfraEntryView extends Record<string, unknown> {
+  provider?: string
   connectionMode?: 'inherit' | 'own'
   endpoint?: string
   model?: string
@@ -762,6 +1005,7 @@ interface InfraEntryView extends Record<string, unknown> {
   timeoutMs?: number
   batchSize?: number | null
   dimensions?: number | null
+  authStyle?: string
 }
 
 const configTextOpen = ref(false)
@@ -780,8 +1024,8 @@ function parseProviderRows(res: { data?: unknown }): ProviderView[] {
   const body = responseBody(res)
   return Array.isArray(body.providers) ? body.providers as ProviderView[] : []
 }
-function parseInfraView(res: { data?: unknown }): { embedding?: InfraEntryView; rerank?: InfraEntryView } {
-  return responseBody(res) as { embedding?: InfraEntryView; rerank?: InfraEntryView }
+function parseInfraView(res: { data?: unknown }): { embedding?: InfraEntryView; rerank?: InfraEntryView; decision?: InfraEntryView } {
+  return responseBody(res) as { embedding?: InfraEntryView; rerank?: InfraEntryView; decision?: InfraEntryView }
 }
 
 function yamlModelFromView(m: ProviderModelView): YamlModel {
@@ -816,7 +1060,18 @@ function yamlInfraFromView(e: InfraEntryView | undefined): YamlInfra {
   return out
 }
 
-function serializeConfigText(platform: ProviderView | undefined, infra: { embedding?: InfraEntryView; rerank?: InfraEntryView }): string {
+function yamlDecisionFromView(e: InfraEntryView | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    provider: e?.provider ?? 'startlux',
+    endpoint: e?.endpoint ?? '',
+    model: e?.model ?? '',
+  }
+  if (e?.authStyle) out.authStyle = e.authStyle
+  if (e?.timeoutMs != null) out.timeoutMs = e.timeoutMs
+  return out
+}
+
+function serializeConfigText(platform: ProviderView | undefined, infra: { embedding?: InfraEntryView; rerank?: InfraEntryView; decision?: InfraEntryView }): string {
   const current = cfg.value
   const body = dumpYaml({
     defaultModel: current?.defaultModel ?? '',
@@ -824,9 +1079,10 @@ function serializeConfigText(platform: ProviderView | undefined, infra: { embedd
     models: (platform?.models ?? []).map(yamlModelFromView),
     embedding: yamlInfraFromView(infra.embedding),
     rerank: yamlInfraFromView(infra.rerank),
+    decision: yamlDecisionFromView(infra.decision),
   }, { lineWidth: 72, noRefs: true })
   // 服务地址与密钥不写进正文：框里出现的每个字段都必须是保存后立即生效的字段。
-  return `# 服务地址与密钥请在「连接配置」修改。本配置只同步模型清单、默认模型与向量 / 重排参数。\n${body}`
+  return `# 服务地址与密钥请在「连接与策略」修改。本配置只同步对话、向量、重排与决策模型参数。\n${body}`
 }
 
 async function openConfigText(): Promise<void> {
@@ -1102,6 +1358,180 @@ async function resetConfig() {
 /* 置顶告警（接入域读取失败）横跨全部列，不占卡位把卡片挤换行 */
 .ac-conn-body > .mk-alert { grid-column: 1 / -1; }
 
+/* 顶部：紧凑通道与自检栏 */
+.ac-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+}
+.ac-topbar__main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.ac-topbar__channel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.ac-topbar__dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--mk-faint);
+}
+.ac-topbar__channel--ready .ac-topbar__dot,
+.ac-topbar__dot--ok { background: var(--mk-green); }
+.ac-topbar__channel--missing .ac-topbar__dot,
+.ac-topbar__dot--warn { background: var(--mk-amber); }
+.ac-topbar__channel--failed .ac-topbar__dot,
+.ac-topbar__channel--unknown .ac-topbar__dot { background: var(--mk-red); }
+.ac-topbar__dot--muted { background: var(--mk-faint); }
+.ac-topbar__host {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mk-ink);
+  font-size: var(--mk-fs-micro);
+}
+.ac-topbar__state {
+  flex: none;
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+  color: var(--mk-muted);
+}
+.ac-topbar__channel--ready .ac-topbar__state { color: var(--mk-green); }
+.ac-topbar__channel--missing .ac-topbar__state { color: var(--mk-amber); }
+.ac-topbar__channel--failed .ac-topbar__state,
+.ac-topbar__channel--unknown .ac-topbar__state { color: var(--mk-red); }
+.ac-topbar__policy {
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+  font-variant-numeric: tabular-nums;
+}
+.ac-topbar__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface-2);
+  color: var(--mk-ink);
+  font-size: var(--mk-fs-micro);
+  cursor: pointer;
+}
+.ac-topbar__pill:hover { border-color: var(--mk-blue); }
+.ac-topbar__pill:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
+.ac-topbar__pill-host { color: var(--mk-ink); }
+.ac-topbar__pill-cap { color: var(--mk-muted); }
+.ac-topbar__acts {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+}
+
+/* 第二层：默认对话模型槽位卡（与 InfraModelsPanel 4 列槽位卡同形） */
+.ac-slot-card { display: flex; flex-direction: column; flex: none; height: 100%; }
+.ac-slot-card__head { align-items: center; }
+.ac-slot-card__id { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.ac-slot-type {
+  padding: 1px 7px;
+  border-radius: var(--mk-radius-sm);
+  background: color-mix(in srgb, var(--mk-blue) 10%, transparent);
+  color: var(--mk-blue-text);
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.ac-slot-card__face {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--mk-line);
+  flex: 1 1 auto;
+}
+.ac-slot-card__connline { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.ac-slot-card__dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--mk-faint);
+}
+.ac-slot-card__dot--ok { background: var(--mk-green); }
+.ac-slot-card__dot--warn { background: var(--mk-amber); }
+.ac-slot-card__dot--muted { background: var(--mk-faint); }
+.ac-slot-card__host {
+  flex: 1 1 100px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mk-ink);
+  font-size: var(--mk-fs-micro);
+}
+.ac-slot-card__mode {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-xs);
+  color: var(--mk-muted);
+  font-size: var(--mk-fs-micro);
+  font-weight: 500;
+}
+.ac-slot-card__purpose {
+  margin: 0;
+  color: var(--mk-muted);
+  font-size: var(--mk-fs-micro);
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ac-slot-card__current {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 -14px;
+  padding: 7px 14px;
+  border-top: 1px solid var(--mk-line);
+  border-bottom: 1px solid var(--mk-line);
+}
+.ac-slot-card__current-label { flex: none; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
+.ac-slot-card__select {
+  flex: 1 1 120px;
+  min-width: 0;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface);
+  color: var(--mk-ink);
+  font-size: var(--mk-fs-micro);
+}
+.ac-slot-card__select:focus-visible {
+  outline: none;
+  border-color: var(--mk-blue);
+  box-shadow: var(--mk-focus-ring);
+}
+.ac-slot-card__empty { color: var(--mk-muted); font-size: var(--mk-fs-body); }
+.ac-slot-card__pool { margin-left: auto; color: var(--mk-faint); font-size: var(--mk-fs-micro); white-space: nowrap; }
+.ac-slot-card__acts { display: flex; align-items: center; justify-content: flex-start; gap: 12px; margin-top: auto; }
+
 /* 2026-11-29 走查：地址与密钥各占一整行——并排时 URL 被截断、两串长值挤在 560px 里。
    三个数字策略仍一行三列（短值，并排可读）。 */
 .ac-conn-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
@@ -1123,6 +1553,9 @@ async function resetConfig() {
 /* 危险动作贴左端（2026-11-29 修正：原 margin-left:auto 把整组推到右侧，
    重置与取消/保存紧挨着）；右侧留给取消 + 保存。 */
 .ac-conn__danger { margin-right: auto; white-space: nowrap; }
+.ac-conn-dlg { width: min(580px, 96vw); }
+.ac-conn-dlg__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.ac-conn-dlg__body { display: grid; gap: 14px; }
 
 /* 右侧抽屉（2026-12-03）：连接与 YAML 共用 AdminDetailDrawer 的头部/底栏，
    页面只补内容节奏。 */

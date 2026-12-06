@@ -87,6 +87,43 @@ describe('filterAnswerLeakingKeywords（答案键泄漏检测，与判分同口�
     expect(leakedKeywords).toEqual(['重新 保存']);
   });
 
+  /**
+   * 2026-12-05：判分力下限。
+   *
+   * 实测被剔除的 127 条要点里 91 条含 ≤2 字写法（`就`/`水`/`超`/`结论`）。这些写法在
+   * 「组内任一写法出现即满足」的判分口径下等于送分——`就` 几乎出现在任何中文作答里。
+   * 但要与「泄漏」分开：泄漏是模型把答案写进题干，这里是模型给的要点本身不成立。
+   */
+  describe('判分力下限（要点本身不成立）', () => {
+    it('单字写法 → 判为不可用，与泄漏分开记账', () => {
+      const { keptKeywords, leakedKeywords, unusableKeywords } = filterAnswerLeakingKeywords({
+        expectedKeywords: ['就', '两个月'],
+        visibleTexts: ['这道题你怎么看？'],
+      });
+      expect(unusableKeywords).toEqual(['就']);
+      expect(leakedKeywords).toEqual([]);
+      expect(keptKeywords).toEqual(['两个月']);
+    });
+
+    it('双字学科词是有效的，不得按「过短」误杀（分类/结论这类）', () => {
+      const { keptKeywords, unusableKeywords } = filterAnswerLeakingKeywords({
+        expectedKeywords: ['分类', '结论'],
+        visibleTexts: ['你判断一下。'],
+      });
+      expect(unusableKeywords).toEqual([]);
+      expect(keptKeywords).toEqual(['分类', '结论']);
+    });
+
+    it('同义组里只要有一条够长就整组保留（「两个月|超」不该丢）', () => {
+      const { keptKeywords, unusableKeywords } = filterAnswerLeakingKeywords({
+        expectedKeywords: ['两个月|超'],
+        visibleTexts: ['你判断一下。'],
+      });
+      expect(unusableKeywords).toEqual([]);
+      expect(keptKeywords).toEqual(['两个月|超']);
+    });
+  });
+
   it('概念名豁免：考点即概念名（说出概念名型简答），题干/reply 提到概念不误杀', () => {
     const { keptKeywords, leakedKeywords } = filterAnswerLeakingKeywords({
       expectedKeywords: ['快速排序'],

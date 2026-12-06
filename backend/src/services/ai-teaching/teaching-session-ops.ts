@@ -367,8 +367,11 @@ export async function submitCheckpoint(
           // 简答不落原文（可能含学生隐私细节），只留长度特征
           ...(payload.answerText ? { answerText: undefined } : {}),
         },
-        // #85 双臂 A 臂：提交回合后的后续护栏同样受会话级开关控制（此前只覆盖聊天回合）
-        ...(turnOptions.failedConceptFollowupGuard === false ? { failedConceptFollowupGuard: false } : {}),
+        // #85 双臂：提交回合后的后续护栏跟随会话级开关（此前只透传 A 臂的 false；2026-12-06 起护栏
+        // 默认关闭，B 臂要显式传 true 才启用，两个方向都原样透传）
+        ...(turnOptions.failedConceptFollowupGuard !== undefined
+          ? { failedConceptFollowupGuard: turnOptions.failedConceptFollowupGuard }
+          : {}),
         idempotencyKey,
         // 账本存的是检查点对外结果而非回合原始载荷：重放时直接返回同一形状
         ...(idempotencyKey ? { settlementResult: (base: any) => buildCheckpointSubmitResult(base) } : {}),

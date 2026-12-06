@@ -440,7 +440,26 @@ export interface AnswerKeywordLeakScreen {
   keptKeywords: string[];
   /** 命中泄漏被剔除的要点（原始写法，供遥测/日志复核） */
   leakedKeywords: string[];
+  /**
+   * 判分力不足、被剔除的要点（2026-12-05）。
+   *
+   * 病根：判分口径是「组内任一写法出现即满足」，于是 `就`/`水`/`结论`/`判断` 这类 ≤2 字写法
+   * 让要点形同虚设——任何作答都命中。实测被剔除的 127 条要点里 91 条含 ≤2 字写法。
+   * 这类要点留着是假判分，但不能和「泄漏」混为一谈：泄漏是模型把答案写进了题干，
+   * 这里是模型给的要点本身不成立。分开记账，提示词侧才有得修。
+   */
+  unusableKeywords: string[];
 }
+
+/**
+ * 要点里最短写法低于这个长度就认为不具判分力。
+ *
+ * 2026-12-05 定为 2（只拦**单字**）：`分类`/`结论`/`判断` 这类双字词虽是虚词但仍可能承载
+ * 学科判断（此前把阈值试成 3 时，`分类` 被误杀，正是本条要避免的误伤）；
+ * 真正的送分点是 `就`/`水`/`超` 这种单字——任何作答都能命中。
+ * 双字虚词交给提示词侧（要求要点含学科名词），不在这里一刀切。
+ */
+export const KEYWORD_MIN_ALTERNATIVE_CHARS = 2;
 
 /**
  * 简答答案键泄漏检测（纯函数，供单测）。
@@ -462,6 +481,7 @@ export function filterAnswerLeakingKeywords(params: {
     .filter(Boolean);
   const keptKeywords: string[] = [];
   const leakedKeywords: string[] = [];
+  const unusableKeywords: string[] = [];
   for (const keyword of params.expectedKeywords || []) {
     const raw = String(keyword ?? '').trim();
     if (!raw) continue;
@@ -479,10 +499,16 @@ export function filterAnswerLeakingKeywords(params: {
       keptKeywords.push(raw);
       continue;
     }
+    // 判分力下限（2026-12-05）：组内**所有**写法都短于阈值时才判——「|」并列是给同义写法用的，
+    // 只要有一条够长（如「两个月|超期」），这组仍能区分答对答错，不该整组丢。
+    if (alternatives.every((alt) => alt.length < KEYWORD_MIN_ALTERNATIVE_CHARS)) {
+      unusableKeywords.push(raw);
+      continue;
+    }
     const leaked = haystacks.some((haystack) => alternatives.some((alt) => haystack.includes(alt)));
     (leaked ? leakedKeywords : keptKeywords).push(raw);
   }
-  return { keptKeywords, leakedKeywords };
+  return { keptKeywords, leakedKeywords, unusableKeywords };
 }
 
 export type NormalizedCheckpoint = NonNullable<TeachingTurnOutput['control']['checkpoint']>;
@@ -560,7 +586,7 @@ export function screenCheckpointOutput(
   }
   const keywords = checkpoint.expectedKeywords;
   if (keywords && keywords.length > 0) {
-    const { keptKeywords, leakedKeywords } = filterAnswerLeakingKeywords({
+    const { keptKeywords, leakedKeywords, unusableKeywords } = filterAnswerLeakingKeywords({
       expectedKeywords: keywords,
       visibleTexts: [
         checkpoint.question,
@@ -570,6 +596,22 @@ export function screenCheckpointOutput(
       ],
       conceptName,
     });
+    // 判分力不足的要点单独记账（2026-12-05）：与「泄漏」分开，否则看台账永远看不出
+    // 「模型给的要点本身就不成立」这层根因（实测被剔的 127 条里 91 条含 ≤2 字写法）。
+    if (unusableKeywords.length > 0) {
+      logger.warn('[TeachingTurnAgent] 简答答案键要点不具判分力（写法过短），已剔除', {
+        unusable: unusableKeywords,
+        kept: keptKeywords,
+      });
+      recordDegradation({
+        source: 'ai-teaching/teaching-turn-checkpoint',
+        faultCategory: 'MODEL_ANSWER_KEY_WEAK',
+        severity: 'P2_DEGRADED',
+        impactedDimensions: ['checkpoint.expectedKeywords'],
+        mitigationApplied: 'strip-unusable-keywords',
+        rootCauseMessage: unusableKeywords.join('; '),
+      });
+    }
     if (leakedKeywords.length > 0) {
       logger.warn('[TeachingTurnAgent] 简答答案键要点泄漏到学生可见文本，已剔除', {
         leaked: leakedKeywords,
@@ -583,9 +625,30 @@ export function screenCheckpointOutput(
         mitigationApplied: keptKeywords.length > 0 ? 'strip-leaked-keywords' : 'drop-answer-key-model-reference',
         rootCauseMessage: leakedKeywords.join('; '),
       });
+    }
+    if (leakedKeywords.length > 0 || unusableKeywords.length > 0) {
       if (keptKeywords.length === 0) {
         // 全空 → 无标准键形态：expectedKeywords 整字段省略（judgeCheckpointAnswer 对
-        // 无键返回 null → 调用方标 judgedBy='model-reference'，不冒充独立传感器）
+        // 无键返回 null → 调用方标 judgedBy='model-reference'，不冒充独立传感器）。
+        //
+        // 2026-12-05：这条路只在「所有要点都不成立」时走。此时这道题已经无法代码判分，
+        // 把它降级成 model-reference 会让学生看到一道「答什么都算对」的题——比不出题更伤。
+        // 所以这里**不出题**（返回 null = 本轮回退为不出题），下一次出题时机再给一道合格的。
+        const allUnusable = keptKeywords.length === 0 && unusableKeywords.length > 0 && leakedKeywords.length === 0;
+        if (allUnusable) {
+          logger.warn('[TeachingTurnAgent] 简答答案键全部要点不具判分力，本轮不出题（避免送分题上屏）', {
+            unusable: unusableKeywords,
+          });
+          recordDegradation({
+            source: 'ai-teaching/teaching-turn-checkpoint',
+            faultCategory: 'MODEL_ANSWER_KEY_WEAK',
+            severity: 'P2_DEGRADED',
+            impactedDimensions: ['checkpoint.expectedKeywords'],
+            mitigationApplied: 'drop-checkpoint-all-keywords-unusable',
+            rootCauseMessage: unusableKeywords.join('; '),
+          });
+          return null;
+        }
         const { expectedKeywords: _dropped, ...withoutKey } = checkpoint;
         void _dropped;
         return withoutKey;
@@ -615,6 +678,58 @@ export function isVerbatimEvidence(evidence: unknown, learnerMessage: unknown): 
   const haystack = normalizeForQuote(learnerMessage);
   if (!haystack) return false;
   return haystack.includes(quote);
+}
+
+/** 逐字核对失败的成因（2026-12-05：三种成因的处理完全不同，必须分开看） */
+export type VerbatimMissCause =
+  /** 本轮没有学生输入（续讲/系统触发轮）——无从核对，不是模型的错 */
+  | 'no-learner-message'
+  /** evidence 太短（<2 字），无法定位 */
+  | 'evidence-too-short'
+  /** 模型把原话改写过（转述/缩写/补标点）——证据方向可信，但不是逐字 */
+  | 'paraphrased';
+
+/**
+ * 判定 evidence 为何没通过逐字核对。
+ *
+ * 为什么要这一步：实测 `MODEL_AFFIRMATION`/台账里 455 次"误解台账 evidence 逐字核对未通过"，
+ * 其中 449 次是**一条不剩全丢**。只看这个数字会以为「模型从来给不出证据」，
+ * 但抽样核对通过成功的调用是 6/6 命中——说明判据没问题，是这批轮次的成因不同：
+ * 有的轮次学生根本没说话（`no-learner-message`），有的是模型做了转述（`paraphrased`）。
+ * 两者都不该按「编造证据」处理，也不该继续占用同一个告警名。
+ */
+export function classifyVerbatimMiss(
+  evidence: unknown,
+  learnerMessage: unknown,
+): VerbatimMissCause | null {
+  if (isVerbatimEvidence(evidence, learnerMessage)) return null;
+  if (!normalizeForQuote(learnerMessage)) return 'no-learner-message';
+  if (normalizeForQuote(evidence).length < 2) return 'evidence-too-short';
+  return 'paraphrased';
+}
+
+/**
+ * 转述容忍度：evidence 里有足够长的连续片段出现在学生原话里，说明这条证据**指向**学生说过的话，
+ * 只是模型做了改写。
+ *
+ * 实测病根形态（2026-12-05）：`EV: 这假设'获客渠道稳定且转化率高'成立；客单价翻倍，得先证明…`
+ * 对 `LM: 客户数从400涨到1000，这假设'获客渠道稳定且转化率高'成立；客单价翻倍，得先证明…`
+ * ——模型掐头了，但引号内那段是逐字的学生原话，语义完全对得上。
+ * 丢弃它等于把一条真证据当编造，而不丢弃又违背「证据必须可定位」。
+ * 折中：允许「evidence 的某个 ≥8 字窗口出现在学生原话里」，同时把该条标成 paraphrased，
+ * 台账可查——证据仍然可定位，只是不是整段逐字。
+ */
+export const PARAPHRASE_WINDOW_CHARS = 8;
+
+export function isLocatableEvidence(evidence: unknown, learnerMessage: unknown): boolean {
+  if (isVerbatimEvidence(evidence, learnerMessage)) return true;
+  const quote = normalizeForQuote(evidence).replace(/\s+/g, '');
+  const haystack = normalizeForQuote(learnerMessage).replace(/\s+/g, '');
+  if (quote.length < PARAPHRASE_WINDOW_CHARS || !haystack) return false;
+  for (let i = 0; i + PARAPHRASE_WINDOW_CHARS <= quote.length; i += 1) {
+    if (haystack.includes(quote.slice(i, i + PARAPHRASE_WINDOW_CHARS))) return true;
+  }
+  return false;
 }
 
 /**
@@ -660,13 +775,39 @@ export function normalizeMisconceptions(value: any, learnerMessage = ''): { misc
       evidence: typeof item.evidence === 'string' ? item.evidence.trim().slice(0, 300) : '',
       status: item.status === 'confirmed' || item.status === 'addressed' ? String(item.status) : 'suspected',
     }));
-  // 逐字核对：evidence 定位不到学生原话 → 丢弃该条（不是清空 evidence，而是整条不要）
-  const items = mapped.filter((item: any) => isVerbatimEvidence(item.evidence, learnerMessage));
+  // 证据可定位性核对（2026-12-05 放宽为「逐字 或 转述窗口」）：
+  //   - 逐字命中 → 照常保留；
+  //   - 只有 ≥8 字窗口命中（模型改写过）→ 保留但标 evidenceParaphrased，台账可查；
+  //   - 完全定位不到学生原话 → 丢弃该条（不是清空 evidence，而是整条不要）。
+  // 放宽原因：实录 455 次「逐字核对未通过」里 449 次一条不剩全丢，其中典型形态是模型掐掉了
+  // 学生句首（`EV: 这假设'获客渠道稳定'成立…` 对 `LM: 客户数从400涨到1000，这假设'获客渠道稳定'成立…`），
+  // 引号内那段确实是逐字原话。这条证据是真的，只是不完整——丢弃等于把真证据当编造。
+  const items = mapped
+    .map((item: any) => {
+      const cause = classifyVerbatimMiss(item.evidence, learnerMessage);
+      if (cause === null) return item;
+      if (cause === 'paraphrased' && isLocatableEvidence(item.evidence, learnerMessage)) {
+        return { ...item, evidenceParaphrased: true };
+      }
+      return null;
+    })
+    .filter((item: any): item is NonNullable<typeof item> => item !== null);
   if (items.length < mapped.length) {
-    logger.warn('[TeachingTurnAgent] 误解台账 evidence 逐字核对未通过，已丢弃', {
+    const causes = mapped
+      .map((item: any) => classifyVerbatimMiss(item.evidence, learnerMessage))
+      .filter((cause): cause is VerbatimMissCause => cause !== null);
+    const tally = causes.reduce<Record<string, number>>((acc, cause) => {
+      acc[cause] = (acc[cause] || 0) + 1;
+      return acc;
+    }, {});
+    logger.warn('[TeachingTurnAgent] 误解台账 evidence 无法定位到学生原话，已丢弃', {
       reported: mapped.length,
       kept: items.length,
       dropped: mapped.length - items.length,
+      // 成因拆开（2026-12-05）：`no-learner-message` 是续讲轮的正常现象，
+      // `paraphrased` 是模型改写，`evidence-too-short` 是给得太短——三者处理方式完全不同。
+      causes: tally,
+      hadLearnerMessage: Boolean(normalizeForQuote(learnerMessage)),
     });
   }
   return items.length > 0 ? { misconceptions: items } : {};

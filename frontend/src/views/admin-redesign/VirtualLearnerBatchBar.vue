@@ -1,19 +1,15 @@
 <template>
-  <!-- 底部命令栏（全局 mk-batchbar：选中 ≥1 人后由父页 v-if 挂出）
-       2026-11-08 用户走查（图2「一串冰糖葫芦 / 一排红色自毁按钮」）：
-       ① 去掉每颗按钮重复的「批量」前缀——左侧「已选 N 项」已说明这是批量动作；
-       ② 按语义分三档并加竖线隔离：正向主操作（启动故事，蓝底白字）→ 常规（开/停自动驾驶，
-          中性灰底）→ 危险区（终止 / 删除，红字细框 / 实心红）；
-       ③ 「清理无响应」是全局维护动作（右上角「维护」菜单里已有），且只在勾选含无响应项时才有意义，
-          不再常驻命令栏——见父页 reclaim 入口；
-       ④ 进度读数单独成弱化文本，不再把每颗按钮的文案都替换成「处理中…」而看不出谁在跑。 -->
-  <div class="mk-batchbar">
+  <!-- 批量命令栏（选中 ≥1 人后由父页挂出）
+       2026-12-06 列表页走查：原先固定悬浮在页面底部，和分页器、批量结果条挤在同一水平线。
+       父页改为「勾选后在卡头原筛选栏位置原地展开」——inline 档去掉 fixed/浮起外框，
+       与表格工具栏共用同一行。 -->
+  <div class="mk-batchbar" :class="{ 'mk-batchbar--inline': inline }">
     <span class="mk-batchbar__count">已选 {{ selected.length }} 项</span>
     <button type="button" class="mk-link mk-batchbar__cancel" @click="emit('update:selected', [])">取消选择</button>
     <span v-if="batchActionBusy" class="mk-batchbar__progress">处理中{{ batchProgress }}</span>
     <span class="mk-batchbar__sep" aria-hidden="true"></span>
     <button type="button" class="mk-batchbar__primary" :disabled="batchActionBusy" :title="'为每个选中的虚拟学习者启动其全部故事的实验会话（一个故事一个会话）'" @click="batchLaunchAllStories">
-      ▶ 启动故事
+      批量发起实验
     </button>
     <button type="button" class="mk-batchbar__btn" :disabled="batchActionBusy" :title="'对选中虚拟人全部故事的最新会话开启自动驾驶（不新建会话，已运行的自动跳过）'" @click="batchAutopilotStart">
       开启自动驾驶
@@ -72,6 +68,8 @@ const props = defineProps<{
   selected: string[]
   /** 全量行数据（用于统计故事数/会话数） */
   samples: Sample[]
+  /** 内联档：嵌在列表卡头/表格工具栏里，不再固定悬浮在视口底部 */
+  inline?: boolean
 }>()
 const emit = defineEmits<{
   (e: 'update:selected', value: string[]): void

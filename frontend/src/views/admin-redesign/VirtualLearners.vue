@@ -126,7 +126,7 @@
     <div class="vl-cardwrap">
     <div class="mk-card mk-card--fill vl-card">
       <div class="mk-card__head">
-        <div class="mk-filter">
+        <div v-if="!selected.length" class="mk-filter">
           <!-- 生命周期筛选（原页头状态条的 meta-link 迁入，2026-10-04；2026-10-27 统一）：
                生命周期是单选维度 → 胶囊下拉，常驻 chip 组退场；计数进 option 文案，
                唯「全部」不显（总数单源=分页器「共 N 条」）。 -->
@@ -148,7 +148,7 @@
             :active="onlyAbnormal"
           />
         </div>
-        <div class="mk-card__head-right">
+        <div v-if="!selected.length" class="mk-card__head-right">
           <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位 -->
           <MkFilterSearch v-model="keyword" placeholder="搜索名称 / 倾向" />
           <!-- CP1：筛选命中数单源住在分页器（「共 N 条」），卡头不再渲染「X / N 人」；
@@ -165,6 +165,16 @@
             共 {{ liveVirtualsTotal }} 位学习者 · 本次载入 {{ samples.length }} 位
           </span>
         </div>
+        <!-- 批量条（2026-12-06 列表页走查）：勾选 ≥1 行时不再从视口底部浮出，
+             直接在卡头原筛选栏位置原地切换成单行命令栏，前端不再和分页器抢同一条水平线。 -->
+        <VirtualLearnerBatchBar
+          v-else-if="isLive"
+          inline
+          v-model:selected="selected"
+          :samples="samples"
+          @reclaim="onBatchReclaim"
+          @summary="onBatchSummary"
+        />
       </div>
 
       <p
@@ -395,14 +405,8 @@
          功能看看放在右上角维护？」）。原先是列表下方一整张卡：低频设置占满整行、下半截
          全空，首屏还要滚过它才看得到分页器。设置不占版面，需要时从维护菜单展开。 -->
 
-    <!-- 批量操作条（全局 mk-batchbar：选中后底部浮现） -->
-    <VirtualLearnerBatchBar
-      v-if="isLive && selected.length"
-      v-model:selected="selected"
-      :samples="samples"
-      @reclaim="onBatchReclaim"
-      @summary="onBatchSummary"
-    />
+    <!-- 批量操作条已上移到卡头（2026-12-06）：勾选 ≥1 行时原地替换筛选栏，
+         不再悬浮在视口底部和分页器 / 批量结果条挤在同一条水平线。 -->
 
     <!-- 一键回收 / 按创建时间清理 / 启动 / 单步测试 / 从卡库派生：拆分为独立子组件（各自 Teleport 到 body）。
          2026-10-25：「新建 / 批量新建」两个弹窗随「不播种、都派生」一起退役——建号只在卡库

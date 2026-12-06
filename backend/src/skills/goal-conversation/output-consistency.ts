@@ -67,11 +67,14 @@ function formatLike(original: string, n: number): string {
   return /^[0-9０-９]+$/.test(original) ? String(n) : formatCount(n);
 }
 
-/** 阶段总数：以结构化 key_stages 为准（至少 2 段才算一份可核对的方案）。 */
+/**
+ * 阶段总数：以结构化 key_stages 为准（至少 1 段即可核对——单点概念可以只有一站）。
+ * 0 段 = 没有可核对的结构，返回 null 不做改写。
+ */
 export function resolveProposalStageCount(proposal: Record<string, any> | null | undefined): number | null {
   const stages = Array.isArray(proposal?.key_stages) ? proposal!.key_stages : [];
   const count = stages.filter((item: unknown) => typeof item === 'string' && item.trim().length > 0).length;
-  return count >= 2 ? count : null;
+  return count >= 1 ? count : null;
 }
 
 /**

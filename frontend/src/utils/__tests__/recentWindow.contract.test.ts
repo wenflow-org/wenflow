@@ -48,8 +48,14 @@ describe('近 7 天窗口契约', () => {
     expect(overview).toContain('{{ RECENT_WINDOW_LABEL }}活跃学习者');
   });
 
-  it('后端运营看板同用滚动 7 天（now - 7d，而非自然周）', () => {
-    expect(backend).toContain('const RECENT_WINDOW_DAYS = 7');
-    expect(backend).toContain('nowTs - RECENT_WINDOW_DAYS * 86400000');
+  it('后端运营看板同用 7 个本地日桶（今天 + 前 6 天，与前端 recentDays 逐日对齐）', () => {
+    /* 2026-12-06 数据复查：原断言锁的是 `nowTs - RECENT_WINDOW_DAYS * 86400000`（滚动 168h），
+       而前端 recentDays 生成的是 7 个本地日桶，执行日志 / 成本也按日桶算——
+       同一个「近 7 天」两套起点，总览 210 次与执行日志 162 次并存。
+       现在后端改走 day-boundary 的 recentDaysStart（与执行日志路由 / 预热同源），
+       断言跟着实现改：锁「日桶」这个算法，不再锁某个算式。 */
+    expect(backend).toContain('const RECENT_WINDOW_DAYS = 7')
+    expect(backend).toContain('recentDaysStart(RECENT_WINDOW_DAYS)')
+    expect(backend, '滚动窗应退役').not.toContain('nowTs - RECENT_WINDOW_DAYS * 86400000')
   });
 });

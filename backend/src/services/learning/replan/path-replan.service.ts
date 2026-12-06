@@ -12,7 +12,6 @@ import { executeSkill } from '../../../skills';
 import { stageDesignerDefinition } from '../../../skills/path-task-design';
 import { getRequestContext, runWithContext } from '../../../gateway/api-gateway/context';
 import { assertGenerationRunFence, assertStageTasksPresent } from '../path-generation-status';
-import { clampStageTasksToHints } from '../path-planning-hints';
 import { extractPromptMaterials, STAGE_MATERIAL_LIMITS } from '../../materials/material-prompt-projection';
 import { summarizeSectionRefPositions } from '../../materials/material-refs';
 import {
@@ -68,15 +67,11 @@ import {
   PathReplanNoTargetStageError,
   REPLAN_TASK_RATIO,
   REPLAN_TASK_RATIO_DEFAULT,
-  REPLAN_TASK_COUNT_MIN,
-  REPLAN_TASK_COUNT_CAP,
-  REPLAN_ANCHOR_MINUTES_FALLBACK,
   ReplanTaskDraft,
   resolveReplanTaskRatio,
   resolveAdvisoryAction,
   FLEXIBLE_TASK_TYPES,
   resolveTaskAdjustability,
-  buildReplanTaskCount,
   resolveStageReplanTarget,
   redesignMilestoneTasks,
 } from './path-replan.redesign';
@@ -84,14 +79,10 @@ export {
   PathReplanNoTargetStageError,
   REPLAN_TASK_RATIO,
   REPLAN_TASK_RATIO_DEFAULT,
-  REPLAN_TASK_COUNT_MIN,
-  REPLAN_TASK_COUNT_CAP,
-  REPLAN_ANCHOR_MINUTES_FALLBACK,
   type ReplanTaskDraft,
   resolveReplanTaskRatio,
   resolveAdvisoryAction,
   resolveTaskAdjustability,
-  buildReplanTaskCount,
 } from './path-replan.redesign';
 
 function resolveDownstreamReplanTargets(
@@ -676,7 +667,6 @@ export async function rollbackPathReplan(data: {
         feedback: task.feedback,
         cognitiveLoad: task.cognitiveLoad,
         cognitiveLevel: task.cognitiveLevel,
-        icapLevel: task.icapLevel,
         coreConcept: task.coreConcept,
         linkedConceptId: task.linkedConceptId,
         linkedConceptName: task.linkedConceptName,

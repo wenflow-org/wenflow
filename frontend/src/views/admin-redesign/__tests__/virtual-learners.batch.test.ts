@@ -502,8 +502,9 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
     w.unmount();
   });
 
-  /** 2026-11-08 用户走查（图2）：命令栏去「批量」前缀、按语义分三档、已选 0 时隐藏。 */
-  it('勾选后弹出命令栏：已选数量 + 无「批量」前缀 + 取消选择即收起', async () => {
+  /** 2026-12-06 列表页走查：命令栏从视口底部上移到卡头筛选栏原位；2026-11-08 的分档与
+      危险隔离不变，主动作与列表行统一叫「批量发起实验」。 */
+  it('勾选后卡头原地展开命令栏：已选数量 + 统一「批量发起实验」+ 取消选择即收起', async () => {
     liveVirtuals.value = [makeVirtual(1), makeVirtual(2)];
     const w = await mountPage();
     expect(w.text()).not.toContain('已选');
@@ -512,19 +513,21 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
     await boxes[0].setValue(true);
     await nextTick();
     expect(w.text()).toContain('已选 1 项');
-    // 文案精简：不再逐颗重复「批量」
-    expect(w.text()).not.toContain('批量');
-    expect(w.text()).toContain('启动故事');
+    // 命名统一（2026-12-06）：主动作与列表行/详情页同词，批量前缀只出现一次
+    expect(w.text()).toContain('批量发起实验');
     expect(w.text()).toContain('开启自动驾驶');
     expect(w.text()).toContain('停止自动驾驶');
     expect(w.text()).toContain('终止');
+    expect(w.text()).not.toContain('批量启动');
     const del = findBtn(w, '删除');
     expect((del.element as HTMLButtonElement).disabled).toBe(false);
     // 色彩语义：正向主操作用 primary 档，终止/删除各用危险档，常规动作用中性档
-    expect(findBtn(w, '启动故事').classes()).toContain('mk-batchbar__primary')
+    expect(findBtn(w, '批量发起实验').classes()).toContain('mk-batchbar__primary')
     expect(findBtn(w, '开启自动驾驶').classes()).toContain('mk-batchbar__btn')
     expect(findBtn(w, '终止').classes()).toContain('mk-batchbar__danger-ghost')
     expect(del.classes()).toContain('mk-batchbar__danger')
+    // 命令栏嵌进卡头（inline 档），不再固定悬浮在视口底部
+    expect(w.find('.mk-batchbar.mk-batchbar--inline').exists()).toBe(true)
     // 危险区与常规区之间有竖线隔离
     expect(w.findAll('.mk-batchbar__sep').length).toBeGreaterThanOrEqual(2)
     await findBtn(w, '取消选择').trigger('click');

@@ -171,9 +171,12 @@ export function evidenceConfidenceTone(score: number): 'ok' | 'warn' | 'info' {
   return 'info'
 }
 
-/** 概念证据密度 hover 文案：说明数字来源（确定性事件计数 + AI 蒸馏，去重后取最大） */
+/** 概念证据密度 hover 文案：说明数字来源（确定性事件计数 + AI 蒸馏，去重后取最大）。
+ *  2026-12-06 计数口径：count 是概念记录累计的证据数（跨全部历史），而点开后筛的时间线
+ *  只列最近一批事件——「12 条」与「3/25 条」同屏会被读成打架。这里先说清两个数的关系，
+ *  时间线结论行再就地给出本次窗口的命中数。 */
 export function evidenceDensityTooltip(label: string, count: number): string {
   if (count <= 0) return `${label}：暂无关联学习事件`
-  return `${label}：关联 ${count} 条学习事件（统计自教学会话、任务完成、总结与评估）`
+  return `${label}：累计 ${count} 条学习事件（跨全部历史）。时间线只列最近一批事件，命中数会少于这个数。`
 }
 

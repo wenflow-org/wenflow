@@ -68,7 +68,6 @@ describe('LearnerProjectionService.toGuidanceProjection', () => {
       recentTrend: 'stable',
       fatigueRisk: 'low',
       recommendedPacing: 'moderate',
-      srlPhase: 'perform',
       recentSessionQuality: 'Q'.repeat(500),
       recommendedInteraction: { style: 'socratic' },
     };

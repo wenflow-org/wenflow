@@ -81,14 +81,21 @@ describe('VirtualProfile 概览 · 零运行画像', () => {
     w.unmount()
   })
 
-  it('零运行：五环全部中性待办，不再误点亮入口环，也不再重复「尚未运行」', async () => {
+  it('零运行：五环全部中性待办，右栏只留一张「下一步」引导卡（不再叠空「最近运行」）', async () => {
     const w = await mountOverview()
     expect(w.findAll('.loop__step--active')).toHaveLength(0)
     expect(w.findAll('.loop__step--idle')).toHaveLength(5)
     expect(w.findAll('.loop__step--done')).toHaveLength(0)
     expect(w.text()).not.toContain('尚未运行')
+    /* 2026-12-06 走查：原先「下一步」+「最近运行」空态并列，同一句「发起实验」复读两次。
+       现在无运行记录时只渲染一张引导卡，按钮就近保留。 */
+    expect(w.find('.vp-overview__side .mk-card').exists()).toBe(true)
+    expect(w.findAll('.vp-overview__side .mk-card')).toHaveLength(1)
+    expect(w.find('.vp-next').exists()).toBe(true)
     const empties = w.findAllComponents(MkEmptyState).map((c) => c.props('title'))
-    expect(empties).toContain('暂无运行记录')
+    expect(empties).not.toContain('暂无运行记录')
+    // 该 fixture 没有 storyPool：没有故事时按钮落到「去故事池」；有故事则是「发起实验」
+    expect(w.find('.vp-next button').text()).toBe('去故事池')
     w.unmount()
   })
 

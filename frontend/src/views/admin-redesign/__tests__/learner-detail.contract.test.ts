@@ -100,7 +100,8 @@ describe('证据页 · 时间线不再憋在小盒子里', () => {
     /* 2026-12-05：趋势与建议 8 项从「4 行 × 2 组」回到单列（合并进画像「课程控制」
        的右侧子组，那张卡本身已是双列栅格），.ld-kv--grid2 随之退役。 */
     expect(LD).not.toContain('ld-kv--grid2')
-    expect(LD).toMatch(/\.ld-cstatus\.is-fragile \{[^}]*var\(--mk-amber-bg\)/)
+    /* 2026-12-06 降噪：记忆薄弱从实心琥珀底改成「圆点 + 文字」，色仍为琥珀；其余档保持低饱和底。 */
+    expect(LD).toMatch(/\.ld-cstatus\.is-fragile \{[^}]*color: var\(--mk-amber\)/)
     expect(LD).toMatch(/\.ld-cstatus\.is-mastered \{[^}]*color-mix/)
     expect(LD).not.toContain('ld-bar__fill--evidence')
   })

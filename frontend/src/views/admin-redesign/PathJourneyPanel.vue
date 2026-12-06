@@ -72,8 +72,10 @@
            锁定阶段仍默认收起。所有任务行常驻在展开的阶段体内，任务本身可点进「学习」定位。
            2026-10-12 拍板撤「总体进度」与「技术细节」：阶段头自带「N / M 任务」，
            工程标识（路径 id / 生成运行 id）不进运营页面。 -->
-      <!-- 全部折叠收进卡片顶栏（2026-12-01）：不再单独占一整行，和路径状态/⋯ 动作同排 -->
-      <Teleport to="[data-path-tools]">
+      <!-- 全部折叠（2026-12-01 收进顶栏；2026-12-06 移到阶段 Tab 栏右缘）：
+           原先挂在路径卡头顶，高分屏上飘在右栏正上方、与「仅看学习者」分处两行；
+           现在 Teleport 到 Tab 栏右侧的 data-stage-tools，与目标页那条右缘对齐。 -->
+      <Teleport to="[data-stage-tools]">
         <button v-if="stages.length" type="button" class="mk-btn mk-btn--ghost mk-btn--sm" :aria-pressed="allCollapsed" @click="toggleAllStages">
           {{ allCollapsed ? '展开全部' : '全部折叠' }}
         </button>
@@ -760,8 +762,17 @@ async function retryGeneration() {
 .pjp { display: flex; flex-direction: column; min-height: 0; height: 100%; }
 /* 骨架版式（形状）走 MkSkeleton；本类只管外层堆叠 */
 .pd-skel { display: grid; gap: 14px; }
-/* 宽屏：左阶段树独立滚动 / 右资料与概览独立滚动；<1280 右栏折到顶部 */
+/* 宽屏：左阶段树独立滚动 / 右资料与概览独立滚动；<1280 右栏折到顶部。
+   2026-12-06 宽屏复查（用户「里程碑说明在卡片刚过 55% 就折行、右栏被挤出屏幕」）：
+   右栏 1280 档仍是 320；≥1440 起放宽到 minmax(360, 420)，与目标页右栏同宽同线，
+   高分屏上的「6 个里程碑 · 5 节课」不再被截断。 */
 .pjp-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; }
+@media (min-width: 1440px) {
+  .pjp-body { grid-template-columns: minmax(0, 1fr) minmax(360px, 420px); }
+}
+@media (min-width: 2800px) {
+  .pjp-body { grid-template-columns: minmax(0, 1fr) 440px; }
+}
 .pjp-main { min-width: 0; min-height: 0; overflow-y: auto; padding: 12px 20px 16px; }
 .pjp-side {
   min-width: 0;
@@ -806,12 +817,14 @@ async function retryGeneration() {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.pjp-mat__meta { font-size: var(--mk-fs-micro); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
+.pjp-mat__meta { min-width: 0; overflow-wrap: anywhere; font-size: var(--mk-fs-micro); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
 .pjp-side__empty { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .pjp-overview { margin: 0; display: grid; gap: 8px; }
 .pjp-overview > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.pjp-overview dt { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.pjp-overview dd { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-ink); font-weight: 600; text-align: right; }
+.pjp-overview dt { font-size: var(--mk-fs-micro); color: var(--mk-faint); flex: none; }
+/* 2026-12-06：原 dd 不收缩，「6 个里程碑 · 5 节课」在窄右栏里把卡片顶出屏幕右缘
+   （右边框消失、末尾被裁）。允许收缩 + 任意断行，值仍右对齐。 */
+.pjp-overview dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--mk-fs-micro); color: var(--mk-ink); font-weight: 600; text-align: right; }
 @media (max-width: 1023px) {
   /* 与 Goal 页同一断点、同一堆叠顺序（2026-12-03）：先正文后概览，不再把右栏翻到顶部 */
   .pjp-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; }
@@ -871,8 +884,10 @@ async function retryGeneration() {
 /* 阶段内容层（#54）：描述/目标/核心概念/预计学时；与任务行同栏，底部分隔开 */
 .pd-stage__brief { display: grid; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--mk-line); }
 /* 宽屏阅读区：阶段说明/目标限 64em，右栏 320px 之外再多出来的宽度也不把正文拉成百字长行 */
-.pd-stage__desc { margin: 0; max-width: 64em; color: var(--mk-muted); font-size: var(--mk-fs-body); }
-.pd-stage__goal { margin: 0; max-width: 64em; color: var(--mk-ink); font-size: var(--mk-fs-body); }
+/* 里程碑说明与目标（2026-12-06 宽屏复查）：原锁 64em，高分屏上在卡片刚过 55% 就折行、
+   与下方满宽的任务行列节奏脱节。现在随左栏满宽；状态标在阶段头独立一行，不需要右侧让位。 */
+.pd-stage__desc { margin: 0; color: var(--mk-muted); font-size: var(--mk-fs-body); }
+.pd-stage__goal { margin: 0; color: var(--mk-ink); font-size: var(--mk-fs-body); }
 .pd-stage__brief-label { margin-right: 6px; color: var(--mk-faint); font-size: var(--mk-fs-micro); font-weight: 600; }
 .pd-stage__brief-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pd-stage__hours { color: var(--mk-faint); font-size: var(--mk-fs-micro); font-family: var(--mk-mono); }

@@ -2,50 +2,83 @@
 
 **Say what you want to solve first, then start learning.**
 
-WenFlow is an open-source, self-hostable AI-native learning platform. Starting from a learner's real problem, it carries the work through goal clarification, path planning, round-based teaching, forgetting-curve review, and learning-load pacing.
+WenFlow is an open-source, self-hostable AI-native learning platform. Rather than shipping preset courses or static question banks, it starts from a real problem you want to solve—clarifying scope through dialogue, planning a staged path, teaching in a round-based classroom with a live whiteboard, and closing the loop with spaced review and learning-load pacing.
 
 [![Demo](https://img.shields.io/badge/demo-wenflow.org-2563eb.svg)](https://wenflow.org)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/wenflow-org/wenflow/actions/workflows/quality-check.yml/badge.svg?branch=main)](https://github.com/wenflow-org/wenflow/actions/workflows/quality-check.yml)
 
-English · [中文](README.md) · [Quick start](#quick-start)
+English · [中文](README.md) · [Why WenFlow](#why-wenflow) · [How it works](#how-it-works) · [Quick start](#quick-start) · [Architecture and docs](#architecture-and-docs)
 
-> Try it at [wenflow.org](https://wenflow.org). The demo is for evaluation only; accounts and data are purged periodically, so do not store anything important there.
+> Live demo: [wenflow.org](https://wenflow.org) · [Vision page](https://wenflow.org/vision) (Chinese). The demo is for evaluation only and purges accounts and data periodically—do not store anything important there.
 
-## What WenFlow is for
+---
 
-WenFlow ships no preset courses or question banks. Every learning path and every lesson is generated around the learner's actual problem. Repetitive work such as software steps or batch file processing is better delegated to AI directly; WenFlow focuses on complex goals that require independent judgment and a working understanding of fundamentals—family communication, business decisions, or systematically learning a new field.
+## Why WenFlow
 
-A general AI assistant can return an answer quickly, but defining the goal, planning the work, checking mastery, and reviewing later still fall to the learner. The core differences:
+AI has made retrieving information and generating answers practically free. What still stalls self-directed learners is rarely a lack of content:
+
+- **With a general AI chat**: it is easy to mistake reading a fluent explanation for actually understanding it—when a real decision or edge case shows up later, you still can't apply it. Scoping, tracking progress, checking mastery, and scheduling reviews all fall back on you.
+- **With preset courses or reading lists**: people hoard courses and checklists before deciding what matters today. Generic syllabi miss your immediate context, leading to early burnout or dropping off halfway.
+
+WenFlow focuses on **complex goals that cannot simply be outsourced to an AI agent**—things where you need your own judgment and mental models (business decisions, parenting communication, entering a new field). Three deliberate design choices shape the system:
+
+1. **Clarify the problem before building a path**: instead of handing out a fixed curriculum, multi-turn questioning pins down your context, boundaries, acceptance criteria, and daily time before generating staged tasks.
+2. **Round-based teaching instead of free-form chat**: each lesson advances through structured rounds (*explain → ask → check*) with a synchronized whiteboard. When you get stuck, the system switches explanations or fills prerequisite gaps rather than blindly moving on.
+3. **Review and fatigue in the same loop**: mastery evidence writes back into your learner model so weak points return on an **FSRS-6** spaced-repetition schedule, while daily load and fatigue tracking nudge you to slow down before burning out.
 
 | Dimension | General AI assistant | WenFlow |
 |---|---|---|
-| Goal definition | You work out the scope and success criteria yourself | Multi-turn questioning pins down boundaries and acceptance criteria; the learner confirms before work proceeds |
-| Path planning | You record and push the plan yourself | A staged learning path with a concrete task for today |
-| Teaching | Single-turn Q&A; mastery is not checked by default | Round-based teaching: explanation, in-turn questions, and immediate checks; when blocked, the lesson switches approach or fills prerequisite gaps |
-| Memory and review | Cross-session progress is not tracked by default | Weak points are recorded and revisited in later lessons; reviews follow the forgetting curve |
-| Pacing | Learning intensity and fatigue are invisible | Learning load and fatigue trends are tracked; the system suggests slowing down under excessive load |
+| **Goal scoping** | You define boundaries and acceptance criteria yourself | Multi-turn questioning pins down scope, baseline, and time before planning |
+| **Path planning** | You track and push your own checklist | Generates a staged path with concrete daily tasks, replanned from real progress |
+| **Classroom** | Single-turn Q&A with no mastery checks by default | Round-based teaching + live whiteboard, with calculation self-checks and anti-spoiler guards |
+| **Memory & review** | Weak points across sessions are forgotten | Logs concept mastery evidence, connects weak spots into later lessons, and schedules FSRS-6 reviews |
+| **Pacing** | Blind to workload and fatigue | Models daily load and fatigue trends to pace new material vs. light review |
 
-The thinking behind the project is on the [vision page](https://wenflow.org/vision) (Chinese).
+---
 
-## End-to-end example
+## How it works
 
-Take the goal "I'm curious about behavioral economics but haven't decided where to go deep; I want to map the field first." The flow from a vague interest to the first lesson:
+### 1. From one sentence to a closed learning loop
 
-| ![Goal clarification and plan confirmation: five fields confirmed, one platform draft, with three directions reviewed in the dialog](doc/images/goal-clarification.png) | ![Learning path: three stages, with the first stage's five lessons ready](doc/images/learning-path.png) |
+Taking *"I want to map out behavioral economics before deciding where to go deep"* as an example:
+
+| ① Goal clarification & confirmation | ② Dynamic staged path |
 |---|---|
-| ![Classroom whiteboard: expected values for four options laid out cell by cell](doc/images/round-based-learning.png) | ![Learning state: learning load, fatigue, and overall state](doc/images/learning-state.png) |
+| ![Goal clarification and plan confirmation dialog](doc/images/goal-clarification.png) | ![Learning path with three stages and five ready lessons in stage one](doc/images/learning-path.png) |
+| ③ Round-based classroom & whiteboard | ④ Load, fatigue & review pacing |
+| ![Classroom whiteboard laying out structured comparisons](doc/images/round-based-learning.png) | ![Learning state tracking load, fatigue, and overall readiness](doc/images/learning-state.png) |
 
-- **① Goal clarification and plan confirmation (top left)**: the system starts from "curious, but not sure which direction to take": it confirms motivation and starting point, then asks about daily time. The left panel confirms five fields and marks one (success criteria) as a platform draft; the expected timeline is still open. Once the plan is ready, the confirmation dialog shows the expected outcome and three directions for review before the learner confirms and generates the path.
-- **② Path generation (top right)**: after confirmation, the system expands the outline into stages and lessons: three stages, with the first stage's five lessons ready. The lessons use lotteries A and B to establish expected value as a ruler, then locate anchoring, the endowment effect, and default options, and finish with five unseen scenarios; later stages unlock based on performance.
-- **③ Round-based classroom (bottom left)**: the first lesson opens with "a 1% chance at ¥500, or a certain ¥4." The whiteboard lays out four options — probabilities, payouts, formulas, and expected values (¥5 / ¥4 / ¥1,200 / ¥400) — cell by cell. Hearing "I'd rather not walk away empty-handed," the AI separates one draw's luck from the long-run average, then asks the learner to convert premiums and out-of-pocket costs into the same expected-cost frame, and finally changes the premium to ¥300 for a fresh calculation.
-- **④ Learning state (bottom right)**: ten minutes in, learning load is 26.1 and fatigue 7.7. By fatigue ÷ load the overall state is 18.4, "energetic"; the page suggests continuing with new material and points to the next step: start from an anchoring phenomenon and explain which standard rationality assumption it violates.
+1. **Goal clarification**: dialogue confirms motivation, baseline, and daily time into a live learner profile; a confirmation dialog lets you review expected outcomes and direction outlines before generating the path.
+2. **Staged path**: stage one's lessons are generated upfront (and can be tweaked before starting), while later stages remain outlined and unlock or replan dynamically based on performance.
+3. **Round-based classroom & whiteboard**: lessons alternate between explanation and in-turn checks while the whiteboard builds comparison tables or causal diagrams step by step. Built-in guards re-verify math, prevent answer spoilers, and support post-lesson *extension mode* to dig deeper.
+4. **State assessment & feedback**: finishing a lesson produces structured feedback and a path-adjustment advisory (accelerate or slow down), updates FSRS-6 scheduling, and recommends either new material or light consolidation.
 
-Learners can also upload lecture notes or books to their personal library; the classroom retrieves and cites the original passages during teaching.
+<details>
+<summary>Screenshot: Post-lesson feedback and replanning advisory</summary>
+
+![Post-lesson feedback showing concept mastery, summary, and replanning advisory](doc/images/learning-loop-overview.png)
+
+</details>
+
+### 2. Personal library, multi-model routing, and admin observability
+
+- **Personal library (`/library`)**: upload lecture notes or books for chunking and vector indexing (Embedding + Rerank); relevant passages are retrieved and cited automatically during matching stages.
+- **Multi-model gateway & plugins**: unified OpenAI-compatible gateway supporting Chat, Embedding, and Rerank slots, single platform default + user BYOK (Bring Your Own Key), structured outputs, and thinking-mode control, plus plugins for web search, web fetch, decision routing, text-to-image, and MCP tools.
+- **Admin & virtual lab console (`/admin`)**: a dedicated observability and operations console backed 100% by live APIs—covering platform overview, token cost analytics, execution traces, orchestration & field lineage, Prompt A/B experiments, and the **Virtual Learner Lab** (200 on-demand golden persona cards, cross-day simulation, and an independent LLM judge).
+
+<details>
+<summary>Screenshot: Admin console (/admin) platform overview</summary>
+
+![Admin platform overview showing teaching loop funnel, Skill usage, and alerts](doc/images/admin-overview.png)
+
+</details>
+
+---
 
 ## Quick start
 
-You only need one OpenAI-compatible API key. The default configuration targets [DeepSeek](https://platform.deepseek.com/); an administrator can switch to any compatible provider, and learners can configure their own key in personal settings. Other server-side secrets are generated as described in [DEPLOYMENT.md](DEPLOYMENT.md) (Chinese).
+All you need is an OpenAI-compatible API key. The default configuration targets [DeepSeek](https://platform.deepseek.com/); administrators can switch providers in `/admin`, and learners can supply their own key (BYOK) in personal settings.
 
 ### Docker (Linux / macOS)
 
@@ -55,7 +88,7 @@ cd wenflow
 ./docker-start.sh
 ```
 
-The first run prompts for `AI_API_KEY` and generates the remaining secrets in `backend/.env`. When startup completes, open [http://localhost](http://localhost).
+On first run, `./docker-start.sh` auto-generates security keys, lets you set or auto-generate the initial admin password, and **allows starting without an AI API key**. Once up, sign in at [http://localhost/admin](http://localhost/admin) and follow the in-app setup guide to connect your LLM endpoint and model.
 
 ### Local development (Windows / Linux / macOS)
 
@@ -67,65 +100,70 @@ git clone https://github.com/wenflow-org/wenflow.git
 cd wenflow
 npm ci && npm --prefix backend ci && npm --prefix frontend ci
 
-# 2) Initialize backend/.env
-#    Windows: interactive wizard
-npm run env:setup
-#    Linux / macOS: create the file manually (see DEPLOYMENT.md)
-#    cp backend/.env.example backend/.env
-
-# 3) One-command start (migrates both databases, syncs built-in prompts, starts both ends)
+# 2) One-command start (auto-creates backend/.env secrets, runs migrations, syncs prompts, starts services)
 npm run dev
 ```
 
-Default addresses:
+**Zero-key startup supported**: if no model API key is configured yet, `npm run dev` opens the Admin Console automatically and prints the default development admin credentials in your terminal. Sign in at `/admin`, follow the welcome checklist to save your LLM endpoint, API key, and default model, then open the learner app.
 
-- Learner app: [http://localhost:5173](http://localhost:5173)
-- Admin console: [http://localhost:5173/admin](http://localhost:5173/admin) (sign in with the administrator account created during setup)
-- Backend API: [http://localhost:3001](http://localhost:3001)
+> Prefer configuring keys in the terminal beforehand? Run the cross-platform wizard `npm run env:setup` (works on Windows, macOS, and Linux).
 
-> If startup fails, run the read-only diagnostic `npm run doctor` first. Environment variables, manual Linux/macOS setup, previewing without an AI key, LAN debugging, and production deployment are covered in [DEPLOYMENT.md](DEPLOYMENT.md) (Chinese).
+Default local addresses:
 
-## Architecture and stack
+- **Admin console**: [http://localhost:5173/admin](http://localhost:5173/admin)
+- **Learner app**: [http://localhost:5173](http://localhost:5173)
+- **Backend API**: [http://localhost:3001](http://localhost:3001)
 
-### Core mechanisms
+> If startup fails, run the read-only diagnostic `npm run doctor`. Full environment variables, LAN debugging, and production deployment are documented in [DEPLOYMENT.md](DEPLOYMENT.md) (Chinese).
 
-| Module | Implementation | Design doc |
-| --- | --- | --- |
-| Classroom turn protocol | Explain → ask → check; when the learner is repeatedly blocked, the lesson switches to guided reinforcement, and post-lesson mastery evidence is written back to the learner profile | [Agent / Skill overview](doc/AGENT_SKILL_MANUAL.md) |
-| Learner model | Aggregates long-term profile, recent state, and path-level memory (FSRS-6 review scheduling) into a learner snapshot for teaching and replanning | [Learner model architecture](doc/LEARNER_MODEL_ARCHITECTURE.md) |
-| Learning-load model | Borrows the load / fatigue / state model from endurance training, advances daily, and judges pace from relative change | [Learner center and state fusion](doc/LEARNER_CENTER_AND_STATE_FUSION.md) |
-| Path production and replanning | Defines stage-path generation rules and dynamic replanning triggers | [Contract](doc/PATH_PRODUCTION_REPLAN_CONTRACT.md) |
-| Classroom whiteboard | A multimedia aid that draws structured comparisons and causal diagrams as the lesson advances, reducing pure-text cognitive load | [Diagram pedagogy research](doc/DIAGRAM_PEDAGOGY_RESEARCH.md) |
-| Virtual learner lab | Derives virtual learners from role cards for black-box end-to-end simulation, with an independent judge scoring teaching quality (known biases are documented) | [Design](doc/VIRTUAL_LEARNER_DESIGN.md) · [Chain](doc/VIRTUAL_LEARNER_CHAIN.md) |
-| Prompts and Skills | File-as-Truth: YAML source → compiled artifacts → database runtime mirror, with gated checks and one-step rollback | [Skill Protocol v4](doc/SKILL_PROTOCOL_V4.md) · [Development guide](doc/SKILL_DEVELOPMENT_GUIDE.md) |
-| Model gateway | OpenAI-compatible access with per-Agent / per-Skill model routing, SSE streaming, retry budgets, and thinking-mode control | [Gateway design](doc/MODEL_GATEWAY_DESIGN.md) |
-| Educational theory map | Records the theoretical source, references, and code location for each teaching mechanism | [Educational theory map](doc/EDUCATIONAL_THEORY_MAP.md) |
-| Admin console | A separate operations and observability console (`/admin`) covering cost, latency, execution traces, simulation review, and operations dashboards; all data comes from real APIs | [Page manifest](frontend/src/views/admin-redesign/manifest.ts) |
+---
+
+## Architecture and docs
 
 ### Tech stack
 
 | Layer | Choice |
 | --- | --- |
-| Frontend | Vue 3 + TypeScript + Vite + Pinia |
-| Backend | Node.js + Express + TypeScript + Prisma |
-| Database | Dual SQLite databases (business DB + System DB); no external database required |
-| Agent / Skill | Five top-level Agents (goal / path / teaching / profile / simulation) + Skill execution layer + flow orchestrator + persisted event chain |
-| Security | JWT + CSRF + login rate limiting + AES-256-GCM encryption at rest for secrets + sensitive-storage permission audits |
-| Deployment | Docker (Nginx + backend, exposing only the Nginx port) or local `npm run dev` |
+| **Frontend** | Vue 3 + TypeScript + Vite + Pinia |
+| **Backend** | Node.js + Express + TypeScript + Prisma |
+| **Database** | Dual SQLite databases (business DB + System DB; optional split telemetry DB); zero external DB dependencies |
+| **Agent / Skill** | Five top-level Agents (goal / path / teaching / profile / simulation) + Skill execution layer + orchestrator + persisted event chain |
+| **Prompt management** | File-as-Truth: `prompts/core/*.yaml` source → in-memory compilation → database runtime mirror (with gate checks & A/B testing) |
+| **Security** | JWT + CSRF + login rate limiting + AES-256-GCM encryption at rest for secrets + permission audits |
+| **Deployment** | Docker (Nginx + backend) or local `npm run dev` |
+
+<details>
+<summary>Expand: Core modules and design documentation</summary>
+
+| Area | Docs | Focus |
+| --- | --- | --- |
+| **Architecture** | [Skill Protocol v4](doc/architecture/SKILL_PROTOCOL_V4.md) · [Agent / Skill manual](doc/architecture/AGENT_SKILL_MANUAL.md) | Top-level Agents, Skill protocol, field routing, and execution boundaries |
+| **Model gateway** | [Gateway design](doc/architecture/MODEL_GATEWAY_DESIGN.md) | Provider registry, routing resolution, SSE streaming, retry budgets, and thinking mode |
+| **Paths & knowledge** | [Goal / Path contract](doc/architecture/GOAL_PATH_CLARIFICATION_CONTRACT.md) · [Path production & replanning](doc/architecture/PATH_PRODUCTION_REPLAN_CONTRACT.md) · [KC graph](doc/architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md) | Clarification gating, stage generation, replanning triggers, and concept identity |
+| **Learner model** | [Learner model architecture](doc/architecture/LEARNER_MODEL_ARCHITECTURE.md) · [State fusion & load](doc/architecture/LEARNER_CENTER_AND_STATE_FUSION.md) · [State review](doc/architecture/LEARNER_STATE_REVIEW_DESIGN.md) | Snapshot contract, FSRS-6 scheduling, and load / fatigue / readiness modeling |
+| **Virtual lab** | [Virtual learner design](doc/virtual-lab/VIRTUAL_LEARNER_DESIGN.md) · [Chain SoT](doc/virtual-lab/VIRTUAL_LEARNER_CHAIN.md) · [Simulated day](doc/virtual-lab/VIRTUAL_LEARNER_SIMULATED_DAY_DESIGN.md) | Persona card derivation, cross-day simulation, and black-box evaluation |
+| **Pedagogy** | [Educational theory map](doc/pedagogy/EDUCATIONAL_THEORY_MAP.md) · [Diagram research](doc/pedagogy/DIAGRAM_PEDAGOGY_RESEARCH.md) | Theoretical references and evidence grading for classroom diagrams |
+| **Guides & ops** | [Skill dev guide](doc/guides/SKILL_DEVELOPMENT_GUIDE.md) · [Prompt guide](doc/guides/PROMPT_ADJUSTMENT_GUIDE.md) · [Dev scripts](doc/guides/DEV_SCRIPTS.md) · [Admin ops manual](doc/admin/ADMIN_OPERATIONS_MANUAL.md) | Extending Skills, tuning prompts, script index, and operations |
+
+</details>
+
+### Documentation
+
+- **Documentation index**: [doc/README.md](doc/README.md) (categorized map and route directory, Chinese)
+- **Deployment & security**: [DEPLOYMENT.md](DEPLOYMENT.md) · [SECURITY.md](SECURITY.md)
+- **Contributing**: [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Changelog**: [CHANGELOG.md](CHANGELOG.md)
+
+---
 
 ## Project status
 
-WenFlow is independently developed and has been iterating since its first release in April 2026. It is an early experimental stage for validating teaching mechanisms; API contracts, database schemas, and prompt protocols may change. Functional validation currently relies primarily on the built-in virtual learner lab.
+WenFlow is independently developed and has been iterating continuously since its initial release in April 2026. The end-to-end pipeline—from goal clarification, path planning, and round-based teaching to the observability console and virtual learner lab—is operational, with full source code and design documentation open under MIT.
 
-- `main`: stable branch (the default clone target)
-- `develop`: main development branch (latest features and day-to-day commits)
+Whether you want to self-host an AI learning workspace centered around your own problems, or study and extend the multi-agent teaching orchestration, learner modeling, and simulation evaluation architecture, feel free to deploy, inspect, or fork it.
 
-## Documentation
-
-- **Architecture and design index**: [doc/README.md](doc/README.md) (repository structure, page map, and module design specs)
-- **Deployment and operations**: [DEPLOYMENT.md](DEPLOYMENT.md) · [SECURITY.md](SECURITY.md) · [doc/ADMIN_OPERATIONS_MANUAL.md](doc/ADMIN_OPERATIONS_MANUAL.md)
-- **Development and scripts**: [CONTRIBUTING.md](CONTRIBUTING.md) · [doc/DEV_SCRIPTS.md](doc/DEV_SCRIPTS.md)
-- **Changelog**: [CHANGELOG.md](CHANGELOG.md)
+- `main`: stable branch (default clone target)
+- `develop`: primary development branch
 
 ## License
 

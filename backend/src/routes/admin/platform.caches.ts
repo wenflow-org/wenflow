@@ -2,7 +2,7 @@
 import express, { Request, Response } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { getPlatformSettings, updatePlatformSettings } from '../../services/platform-settings.service';
-import { startOfDay } from '../../services/time/day-boundary';
+import { startOfDay, recentDaysStart } from '../../services/time/day-boundary';
 import {
   getAgentManifest,
   getCanonicalAgentId,
@@ -153,11 +153,24 @@ export async function getExecLogsRowsCached(key: string, compute: () => Promise<
   return getExecLogsCached(execLogsRowsCache, execLogsRowsInflight, key, compute, EXEC_LOGS_ROWS_TTL_MS, force);
 }
 
+/** 执行日志「近 7 天」窗口起点：今天 + 前 6 个本地日（7 个日桶）。
+ *
+ *  2026-12-06 数据复查（同一页 137 vs 93 打架的根因）：路由的 timeRange 分支已在
+ *  2026-12-03 改成 `today - 6 天`（7 个日桶，与成本分析 / 侧栏同名口径），但**默认视图
+ *  预热**这里仍是 `today - 7 天`（8 个日桶）。统计缓存键不含 limit，于是浏览器默认视图
+ *  （timeRange=week&limit=200）命中预热的 8 日桶，而「仅失败」筛选
+ *  （timeRange=week&status=failed）走实时 7 日桶——同一页出现 368/137 与 162/93 两套数，
+ *  侧栏角标、总览待办也继承了那一个多出来的日桶。
+ *  现在窗口起点只此一处定义，路由与预热都调它，改口径不会再分叉。 */
+export function execLogsWeekStart(now: Date = new Date()): Date {
+  return recentDaysStart(7, now);
+}
+
 /** 默认视图 where：周窗/今日两档（与路由 timeRange 分支同构；壳层 span 样本用 week、
  *  执行日志页默认筛选用 today）。canary 排除子句与路由默认视图逐字对齐。 */
 export function defaultExecLogsWhereFor(timeRange: 'week' | 'today'): { where: any; statsWhere: any; canaryWhere: any } {
   const today = startOfDay(new Date());
-  const gte = timeRange === 'week' ? new Date(today.getTime() - 7 * 86400000) : today;
+  const gte = timeRange === 'week' ? execLogsWeekStart() : today;
   const where: any = {
     AND: [{ NOT: { agentId: 'path-agent' } }, { sourceEntry: { not: 'system-canary' } }],
     calledAt: { gte },

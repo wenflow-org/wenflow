@@ -8,7 +8,7 @@ import { executeSkill } from '../../skills';
 import { callPrompt } from '../../composers/prompt-composer';
 import { goalConversationAgentDefinition } from '../../skills/goal-conversation';
 import { validatePathPlanningOutput } from '../../skills/path-planning';
-import { validateStageDesignerOutput, withLoadTargetForMilestone } from '../../skills/path-task-design';
+import { validateStageDesignerOutput } from '../../skills/path-task-design';
 import { virtualLearnerGoalDialogueSimulatorDefinition } from '../../skills/simulation-goal-dialogue';
 import { virtualLearnerPersonaDesignerDefinition } from '../../skills/simulation-persona-designer';
 import { resolveStorySessionDemand } from '../../virtual-lab/story-demand';
@@ -499,7 +499,7 @@ ${JSON.stringify({
       requireActivePrompt: false,
       caller: { skillId: 'path-task-design' },
       buildUserPayload: () => ({
-        milestone: withLoadTargetForMilestone(promptInput.milestone, promptInput.cognitiveCore),
+        milestone: promptInput.milestone,
         previousMilestone: promptInput.previousMilestone || null,
         cognitiveCore: promptInput.cognitiveCore,
         normalizedInput: enrichedNormalizedInput,

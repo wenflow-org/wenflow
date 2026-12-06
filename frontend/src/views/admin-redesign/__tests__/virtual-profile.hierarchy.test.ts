@@ -1,8 +1,8 @@
 /**
- * 虚拟学习者层级收口（2026-10-24「做完整修复」）：
- *  1. 画像页头补页面级「运行」——此前启动入口只在故事行，从学习详情反跳进来没有下一步；
- *  2. ⋯「记忆与复习」走 openSubPage（保留来源、可返回），落点与菜单同名（memory 页签），
- *     不再 router.push 到另一个组的一级页并丢掉上下文；
+ * 虚拟学习者层级收口（2026-10-24「做完整修复」，2026-12-06 收口到头卡）：
+ *  1. 画像页头固定「发起实验」入口——从学习详情反跳进来也有下一步；
+ *  2. 跨页动作（学习详情 / 查看来源卡）统一收进头卡右侧 ⋯，Tab 行右端 ⋯ 撤除；
+ *     与 Tab 同名的「画像与偏好 / 记忆与复习」不再重复出现（记忆入口留在记忆页签卡头）；
  *  3. 派生实例的卡入口打开 derivedFrom 原卡（见 card-learner-cross-link.test.ts）。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -118,22 +118,34 @@ describe('画像页 · 页面级发起实验', () => {
   })
 })
 
-describe('画像页 · 账号级记忆入口', () => {
-  it('⋯ 记忆与复习：openSubPage 到学习详情 memory 页签，并保留来源（可返回画像）', async () => {
+describe('画像页 · 跨页入口（头卡 ⋯）', () => {
+  it('Tab 行不再挂 ⋯；头卡 ⋯ 的「学习详情」走 openSubPage 并保留来源', async () => {
     const w = await mountProfile()
-    await w.find('.vp-tabsrow__ops .mk-menu__btn').trigger('click')
+    expect(w.find('.vp-tabsrow__ops').exists()).toBe(false)
+    await w.find('.vp-hero__more .mk-menu__btn').trigger('click')
     await nextTick()
-    const item = menuItem(w, '记忆与复习')
+    const item = menuItem(w, '学习详情')
     expect(item).toBeTruthy()
     await item!.trigger('click')
     expect(subPage.value).toEqual({
       view: 'learner',
       id: 'u1',
       includeTest: true,
-      tab: 'memory',
       from: { view: 'virtual', id: 'p1', label: '画像' },
     })
     expect(w.emitted('click')).toBeUndefined()
+    w.unmount()
+  })
+
+  it('头卡 ⋯ 不再重复 Tab 同名项（画像与偏好 / 记忆与复习）', async () => {
+    const w = await mountProfile()
+    await w.find('.vp-hero__more .mk-menu__btn').trigger('click')
+    await nextTick()
+    const labels = w.findAll('.mk-menu__pop .mk-menu__item').map((b) => b.text())
+    expect(labels.some((t) => t.includes('画像与偏好'))).toBe(false)
+    expect(labels.some((t) => t.includes('记忆与复习'))).toBe(false)
+    // 编辑能力不丢：动作改名「编辑画像」，说明它是动作而不是 Tab
+    expect(labels.some((t) => t.includes('编辑画像'))).toBe(true)
     w.unmount()
   })
 

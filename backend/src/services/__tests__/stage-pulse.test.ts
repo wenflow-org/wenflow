@@ -22,8 +22,11 @@ function stubPrisma(groupRows: Array<{ agentId: string; n: number }>, rawRows: A
   }
 }
 
-jest.mock('../../config/database', () => ({ prisma: {} as unknown }))
-import { prisma } from '../../config/database'
+jest.mock('../../config/telemetry-database', () => {
+  const stub = {} as unknown
+  return { __esModule: true, default: stub, telemetryPrisma: stub }
+})
+import telemetryPrisma from '../../config/telemetry-database'
 
 const NOW = Date.now()
 
@@ -33,7 +36,7 @@ describe('loadStagePulse', () => {
   })
 
   function install(stub: ReturnType<typeof stubPrisma>) {
-    Object.assign(prisma as object, stub)
+    Object.assign(telemetryPrisma as object, stub)
   }
 
   it('同一阶段的多个 agentId 求和，不重复计入别的阶段', async () => {

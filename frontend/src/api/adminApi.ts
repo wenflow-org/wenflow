@@ -695,6 +695,8 @@ export const adminSkillWorkbenchApi = {
 export const adminFieldRoutingsApi = {
   getStages: async () => adminAxios.get('/admin/field-routings/stages'),
 
+  getLineage: async () => adminAxios.get('/admin/field-routings/lineage'),
+
   getStageDetail: async (stage: string) =>
     adminAxios.get(`/admin/field-routings/stages/${encodeURIComponent(stage)}`),
 

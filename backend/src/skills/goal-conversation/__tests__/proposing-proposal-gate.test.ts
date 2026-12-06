@@ -80,9 +80,16 @@ describe('#162 proposing 门禁：提案为空不得进入 proposing', () => {
     expect(parsed.internal.core.stage).toBe('proposing');
   });
 
-  it('提案只有 1 个阶段（key_stages 不足 2）→ 压回 understanding', () => {
+  it('提案只有 1 个阶段 → 停在 proposing（单点概念一站即可，2026-12-05 起 ≥2 下限退役）', () => {
     const parsed = parseGoalConversationResponse(proposingContent({
       confirmedProposal: { ...COMPLETE_PROPOSAL, key_stages: ['字段对齐'] },
+    }));
+    expect(parsed.internal.core.stage).toBe('proposing');
+  });
+
+  it('提案 key_stages 为空 → 压回 understanding（1 条有效即算有方案，0 条仍不算）', () => {
+    const parsed = parseGoalConversationResponse(proposingContent({
+      confirmedProposal: { ...COMPLETE_PROPOSAL, key_stages: [] },
     }));
     expect(parsed.internal.core.stage).toBe('understanding');
   });

@@ -19,8 +19,8 @@
           aria-label="统计窗口"
           :options="statsRangeOptions"
         />
-        <!-- 2026-12-05 页头统一：动作区一律 mk-btn--sm（28px）。此前用默认尺寸（35px），
-             与成本页 / 执行日志的 28px 并排时高出一头，页头高度全站对不齐。 -->
+        <!-- 2026-12-05 页头统一：动作区一律 mk-btn--sm（高度 = --mk-ctrl-h，与工具条同一档）。
+             此前用默认尺寸（35px），与成本页 / 执行日志的页头按钮并排时高出一头。 -->
         <button type="button" class="mk-btn mk-btn--sm" @click="openBulk">批量模型配置</button>
       </template>
     </MkPageHead>
@@ -47,7 +47,7 @@
         label="成功率"
         :value="rangeRefreshing ? '…' : (overallRateText ?? '—')"
         :tone="overallRateTone"
-        :title="`统计窗口：${rangeLabel} · 含虚拟学习者。${RATE_THRESHOLD_NOTE || ''}（总览页 Top 5 只统计真实账号发起的调用，故同一 Skill 两页次数不同）`"
+        :title="`统计窗口：${rangeLabel} · 含虚拟学习者。${RATE_THRESHOLD_NOTE || ''}（总览页 Top 5 只数真实与测试账号（不含虚拟学习者），故同一 Skill 两页次数不同）`"
       />
       <MkKpi
         label="平均耗时"
@@ -185,7 +185,7 @@
               </th>
               <!-- 调用次数 / 成功率：右对齐 + 可排序（A 项：补齐两列表头，与数字列口径一致） -->
               <th scope="col" class="sk-c-calls mk-th--right mk-num mk-th--sortable" :aria-sort="sortState('calls')" @click="toggle('calls')">
-                <button type="button" class="mk-th__btn" :title="`统计窗口：${rangeLabel} · 含虚拟学习者（与总览 Top 5 的真实账号统计不同）`" @click.stop="toggle('calls')">调用次数<span class="mk-th__caret" aria-hidden="true"></span></button>
+                <button type="button" class="mk-th__btn" :title="`统计窗口：${rangeLabel} · 含虚拟学习者（与总览 Top 5 只数真实与测试账号的统计方式不同）`" @click.stop="toggle('calls')">调用次数<span class="mk-th__caret" aria-hidden="true"></span></button>
               </th>
               <th scope="col" class="sk-c-rate mk-th--right mk-num mk-th--sortable" :aria-sort="sortState('rate')" @click="toggle('rate')">
                 <button type="button" class="mk-th__btn" :title="`统计窗口：${rangeLabel} · 含虚拟学习者。${RATE_THRESHOLD_NOTE || ''}`" @click.stop="toggle('rate')">成功率<span class="mk-th__caret" aria-hidden="true"></span></button>

@@ -8,6 +8,9 @@
            后端钳制截断时（曾 200，后修至 1000）真总数只在 title 里，与学习状态页
            「学习者账号 N」可见口径打架（269 vs 200）。现按 LearnerCenter 同款句式：
            截断时显「共 TOTAL 人 · 已载 M」，未截断时维持单数。 -->
+      <!-- 2026-12-06 数据复查：本页列全部非虚拟账号（测试/审计照常列、行内标「测试」），
+           与平台总览「总用户」（只算真实账号）并存。范围说明放在分页器 note（唯一可见处，
+           状态条在宿主 People 页以 embedded 挂载时不渲染），此处不再复读。 -->
       <span class="mk-status__meta" :title="isLive ? (liveUsersTotal > users.length ? '共 ' + liveUsersTotal + ' 人，当前显示前 ' + users.length + ' 人' : '共 ' + liveUsersTotal + ' 人') : undefined">
         共 {{ isLive && liveUsersTotal > users.length ? liveUsersTotal + ' 人 · 当前显示 ' + users.length : users.length }} 人
       </span>
@@ -53,6 +56,14 @@
             :default-hidden="['created']"
             v-model:hidden="hiddenCols"
           />
+          <!-- 2026-12-07：近 7 天活跃原先只在「视图」下拉的选项里（下拉收起时看不见），
+               而总览的活跃读数提示语要引用它。这里补一枚同谓词读数（recentLogin(lastLoginAt)），
+               数与其选项计数同源，不新增第二个分母。 -->
+          <span
+            v-if="isLive && pill !== 'deleted'"
+            class="mk-card__meta"
+            :title="`按最后登录时间：近 7 天登录过即计入（含管理员 / 测试账号）。总览「近 7 天活跃学习者」按当日发起教学会话的真实账号去重，两数统计方式不同`"
+          >近 7 天活跃 {{ activeToday }}</span>
         </div>
       </div>
 
@@ -230,6 +241,7 @@
         :total="isDeletedView ? deletedTotal : filtered.length"
         :showTotal="true"
         unit="个账号"
+        note="含测试/审计账号（行内标「测试」），不含虚拟学习者"
       />
     </div>
 

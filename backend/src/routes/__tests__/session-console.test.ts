@@ -384,6 +384,66 @@ describe('GET /api/admin/session-console/:sessionId', () => {
     expect(data2.runtime.stageStatus.goal.ready).toBe(false);
   });
 
+  /* 2026-12-06 数据复查（用户「学习者资料里混着跨路径的 MZ/T 218 与 wf-physics8.md」）：
+     控制台原先把账号资料库整体投影出来。现在按本路径生成快照里的 materialRefs 收窄：
+     引用过的才列；快照没记引用（旧数据）才退回全量，避免把「无从判断」当成「一份都没用」。 */
+  it('学习者资料按本路径引用收窄：只列 materialRefs 引用过的，旧快照退回全量', async () => {
+    const material = (id: string, name: string) => ({
+      id,
+      name,
+      ext: 'md',
+      format: 'markdown',
+      size: 1024,
+      charCount: 2048,
+      structure: { headingCount: 3 },
+      anchors: [],
+      warnings: [],
+      createdAt: '2026-08-01T10:00:00.000Z',
+      origin: 'upload' as const,
+      brief: null,
+    });
+    mockListMaterials.mockReturnValue([
+      material('mat_a', '《乡土中国》复习提纲.md'),
+      material('mat_b', 'MZ/T 218 适老化文档.md'),
+      material('mat_c', 'wf-physics8.md'),
+    ]);
+    mockPrisma.goal_conversations.findUnique.mockResolvedValue(goalConversationRow());
+    mockPrisma.milestones.findMany.mockResolvedValue([]);
+    mockPrisma.teaching_sessions.findMany.mockResolvedValue([]);
+    mockPrisma.learner_evidence.findMany.mockResolvedValue([]);
+
+    // 快照里有引用：只引用 mat_a
+    mockPrisma.learning_paths.findUnique.mockResolvedValue({
+      id: 'lp_1',
+      status: 'active',
+      createdAt: new Date('2026-08-11T11:00:00.000Z'),
+      aiPromptTemplate: JSON.stringify({
+        materialRefs: { byStage: { '1': [{ materialId: 'mat_a', sectionTitle: '差序格局' }] }, byTask: {} },
+      }),
+    });
+    const handler = getRouteHandler('/:sessionId', 'get');
+    const res = createResponse();
+    await handler({ params: { sessionId: 'gc_1' } }, res);
+    let materials = res.json.mock.calls[0][0].data.materials;
+    expect(materials.map((m: any) => m.id)).toEqual(['mat_a']);
+    expect(materials.map((m: any) => m.name)).not.toContain('MZ/T 218 适老化文档.md');
+
+    // 旧快照（无 materialRefs）：无从判断 → 退回全量
+    mockPrisma.learning_paths.findUnique.mockResolvedValue({
+      id: 'lp_1',
+      status: 'active',
+      createdAt: new Date('2026-08-11T11:00:00.000Z'),
+      aiPromptTemplate: JSON.stringify({ sceneFraming: { normalizedInput: {} } }),
+    });
+    const res2 = createResponse();
+    await handler({ params: { sessionId: 'gc_1' } }, res2);
+    materials = res2.json.mock.calls[0][0].data.materials;
+    expect(materials).toHaveLength(3);
+    // 夹具回位：后面的用例按空仓断言
+    mockListMaterials.mockReturnValue([]);
+  });
+
+
   // 2026-12-05 目标页右栏同步：后台不再读 understanding 手拼字段，而是直接透出
   // C 端 collectedData.confirmedProposal + lastConfirmation，前端复用同一确认面板。
   it('goal.proposal：透出 confirmedProposal 与 lastConfirmation；无提案 → null', async () => {

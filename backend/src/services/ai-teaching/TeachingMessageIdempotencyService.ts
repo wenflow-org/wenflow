@@ -148,18 +148,20 @@ function classify(
     throw new TeachingMessageInFlightError(row.updatedAt);
   }
   // failed 或僵死 processing：允许同 key 重试（抢回处理权）。
-  return takeover(input, row.status);
+  return takeover(input, row.status, row.updatedAt);
 }
 
 async function takeover(
   input: ReserveTeachingOperationInput,
-  previousStatus: string
+  previousStatus: string,
+  previousUpdatedAt: Date
 ): Promise<TeachingOperationReservation> {
   const updated = await prisma.teaching_message_operations.updateMany({
     where: {
       sessionId: input.sessionId,
       idempotencyKey: input.idempotencyKey,
       status: previousStatus,
+      updatedAt: previousUpdatedAt,
     },
     data: { status: 'processing', resultJson: null, revision: null, errorCode: null, updatedAt: new Date() },
   });

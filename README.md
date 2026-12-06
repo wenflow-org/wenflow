@@ -2,50 +2,83 @@
 
 **先说清你想解决的事，再开始学习。**
 
-问流 WenFlow 是一款开源、可自托管的 AI 原生学习平台，围绕学习者的真实问题，完成目标澄清、路径规划、回合式教学、遗忘曲线复习与学习负荷调控的完整闭环。
+WenFlow（问流）是一款开源、可自托管的 AI 原生学习平台。它不设预置课程和固定题库，而是从你当下想解决的具体问题出发，经过目标澄清、路径规划、带随堂白板的回合式教学，把掌握证据、遗忘曲线复习与学习负荷调控串成一个完整闭环。
 
 [![Demo](https://img.shields.io/badge/demo-wenflow.org-2563eb.svg)](https://wenflow.org)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/wenflow-org/wenflow/actions/workflows/quality-check.yml/badge.svg?branch=main)](https://github.com/wenflow-org/wenflow/actions/workflows/quality-check.yml)
 
-[English](README_EN.md) · 中文 · [快速开始](#快速开始)
+[English](README_EN.md) · 中文 · [设计思路](#为什么要做-wenflow) · [工作流程](#工作流程) · [快速开始](#快速开始) · [架构与文档](#架构与文档)
 
-> 在线体验：[wenflow.org](https://wenflow.org)。Demo 站点仅用于功能演示，账号与数据会定期清理，请勿存放重要信息。
+> 在线体验：[wenflow.org](https://wenflow.org) · [设计愿景](https://wenflow.org/vision)。Demo 站点仅用于功能体验，账号与数据会定期清理，请勿存放重要信息。
 
-## 核心定位
+---
 
-WenFlow 不设预置课程与题库，所有学习路径与单节内容均围绕学习者的实际问题动态生成。对于软件操作步骤或批量文件处理等重复性工作，交由 AI 直接执行更具效率；本平台聚焦需要独立判断与建立底层认知的复杂目标，例如家庭教育沟通、业务决策分析或系统掌握某一新领域。
+## 为什么要做 WenFlow
 
-直接向通用 AI 助手提问能够快速获取答案，但目标界定、进度规划、掌握度检验与后续复习仍需学习者自行承担。两者的核心差异如下：
+AI 已经把“获取知识”和“拿到答案”的成本压得很低，但真正把人卡住的，往往不是找不到资料：
+
+- **直接找通用 AI 聊**：聊的时候很容易产生“我都看懂了”的错觉，合上对话框面对真问题时依然用不出来；目标边界、学习节奏、阶段检验和后续复习也全得靠自己记、自己推。
+- **按传统网课或书单学**：一上来先囤课、列书单，通用大纲和自己眼下的真实场景错位，往往学不到一半就因为太枯燥或用不上而停下来；或者前两天用力过猛，后面直接放弃。
+
+因此，WenFlow 把关注点放在**那些无法直接外包给 AI 代劳、需要你自己建立底层认知和独立判断的问题**（比如业务决策、复杂领域入门、教育与沟通等），并在产品上做了几项明确取舍：
+
+1. **先问清问题，再生成路径**：不假设你一上来就有完整计划，也不给你塞通用课表；通过多轮追问明确背景、边界、验收标准和每天可用时间，确认后再拆成阶段任务。
+2. **用回合式课堂替代自由聊天框**：每节课按「讲解 → 提问 → 检查」推进，随堂白板会跟着讲解节奏展开结构化对照与关系图；一旦发现卡住，系统会切换讲法或补足前置概念，而不是一直顺着往下讲。
+3. **把复习和疲劳算进系统里**：课后将掌握度写回学习者模型，薄弱点按 **FSRS-6** 遗忘曲线重新安排回顾；同时按日追踪学习负荷与疲劳趋势，状态透支时主动提示放缓节奏或改做轻量巩固。
 
 | 维度 | 通用 AI 助手 | WenFlow |
 |---|---|---|
-| 目标界定 | 需自行梳理范围与预期标准 | 多轮追问明确边界与验收标准，经学习者确认后推进 |
-| 路径规划 | 计划需自行记录与推动 | 生成分阶段学习路径，明确当日可执行任务 |
-| 课堂教学 | 单轮问答，默认不检验掌握情况 | 回合式教学：分段讲解、随堂提问与即时检验，受阻时切换讲法或补足前置概念 |
-| 记忆与复习 | 默认不追踪跨会话进度 | 记录薄弱知识点并在后续课程衔接巩固，按遗忘曲线安排复习 |
-| 节奏控制 | 不感知学习强度与疲劳状态 | 追踪学习负荷与学习疲劳趋势，在过度负荷时提示放缓节奏 |
+| **目标界定** | 需要自己想清楚范围、前提和完成标准 | 多轮追问收敛边界与验收标准，确认后才进入路径规划 |
+| **学习路径** | 计划靠自己整理和督促推进 | 动态生成分阶段路径与今日可执行任务，后续按表现重排 |
+| **课堂机制** | 单轮问答，默认不检验是否真会用 | 回合式教学 + 动态白板，含算式复算、防剧透与随堂检验护栏 |
+| **记忆与复习** | 默认不追踪跨会话的薄弱点 | 沉淀概念掌握证据，薄弱点在后续课程衔接，并按遗忘曲线安排复习 |
+| **节奏控制** | 不感知学习强度与疲劳变化 | 结合负荷与疲劳状态调节推进速度，避免前期透支后放弃 |
 
-设计理念详见[愿景页](https://wenflow.org/vision)。
+---
 
-## 完整流程示例
+## 工作流程
 
-以「想先摸清行为经济学整体版图，再决定深入方向」为例，展示从一句模糊的兴趣到进入首节课的完整流程：
+### 1. 从一句话到一个完整学习闭环
 
-| ![目标澄清与方案确认：左侧学情画像 5 项已确认、1 项平台暂定，弹窗内核对 3 个方向](doc/images/goal-clarification.png) | ![学习路径：3 个阶段，首阶段 5 节课](doc/images/learning-path.png) |
+以「想先摸清行为经济学整体版图，再决定深入方向」为例，整个过程分四步走完：
+
+| ① 目标澄清与方案确认（目标规划） | ② 动态阶段路径（学习路径） |
 |---|---|
-| ![课堂白板：甲、乙、丙、丁四个方案的期望值逐格对照](doc/images/round-based-learning.png) | ![学习状态：学习负荷、学习疲劳与整体状态](doc/images/learning-state.png) |
+| ![目标澄清与方案确认：学情画像与方向大纲确认弹窗](doc/images/goal-clarification.png) | ![学习路径：3 个阶段，首阶段 5 节课已备好](doc/images/learning-path.png) |
+| ③ 回合式课堂与白板（学习台） | ④ 负荷、疲劳与复习调控（学习状态） |
+| ![课堂白板：随讲解展开的结构化对照表](doc/images/round-based-learning.png) | ![学习状态：学习负荷、学习疲劳与整体状态趋势](doc/images/learning-state.png) |
 
-- **① 目标澄清与方案确认（左上）**：从「挺好奇，但没想好深入哪个方向」开始追问：先确认动机与起点，再问每天可投入的时间。左侧学情画像确认 5 项，另有 1 项（成功标准）由平台暂定，期望周期留待补充；方案成形后，点「查看并确认」打开弹窗，核对预计产出与 3 个方向的大纲，再点「确认，生成我的路径」。
-- **② 路径生成（右上）**：确认后系统据此细化阶段与课时，生成 3 个阶段。首阶段 5 节课已备好：先用抽奖 A / B 立起「期望收益」这把尺子，再依次定位锚定、禀赋效应与默认选项，最后用五个没见过的新场景做判别；后两个阶段按实际表现解锁。
-- **③ 回合式课堂（左下）**：首节课从「1% 拿 500 元，还是确定拿 4 元」开始。白板把甲、乙、丙、丁四个方案的出险概率、对应金额、期望算式与期望值逐格列出（5 元 / 4 元 / 1200 元 / 400 元）；顺着「我怕白盼一场」的回答，AI 先区分「这一把的手气」与「长期平均」，再让学习者把保费与出险自付折算成同一件事的期望成本，最后换一个 300 元保费的新条件要求重算。
-- **④ 学习状态评估（右下）**：本节进行 10 分钟，学习负荷 26.1、学习疲劳 7.7；按「疲劳 ÷ 负荷」判档，整体状态 18.4 属精力充沛，页面建议按计划推进新内容，并把下一步指向「从锚定现象入手，用一个具体例子说清它偏离了哪条标准理性假设」。
+1. **目标澄清**：不急着开讲，先通过对话把动机、已有基础和每天能抽出的时间对齐，形成左侧学情画像；大纲成形后在弹窗核对预计产出与方向拆分，确认后才触发路径生成。
+2. **阶段路径**：首阶段直接生成可执行课节（支持开课前微调任务），后续阶段保留骨架并在前序完成后结合实际掌握情况动态解锁或重排。
+3. **回合式课堂与白板**：课堂按步骤推进讲解与随堂提问，左侧白板按教学意图分步展开对照表或因果图；内置算式复算、防剧透与答案泄漏检测，课后也可开启「延伸学」就本课内容继续追问深挖。
+4. **状态评估与反馈**：学完自动生成课后学习反馈与下一步重排建议（加速推进或放慢巩固），并将掌握证据写回个人画像和 FSRS-6 复习队列，在学习状态页结合近 7 天负荷/疲劳趋势给出当日安排建议。
 
-此外，学习者可在个人资料库上传课程讲义或专业书籍，教学过程中将通过检索自动引用原文段落。
+<details>
+<summary>查看截图：课后学习反馈与路径调整建议</summary>
+
+![课后学习反馈：汇总知识点掌握、主题总结与下一步重排建议](doc/images/learning-loop-overview.png)
+
+</details>
+
+### 2. 资料库、多模型路由与可观测后台
+
+- **个人资料库（`/library`）**：支持上传课程讲义或专业书籍，切块后建立向量索引（Embedding + Rerank 语义重排），教学时自动检索并引用对应阶段的原文段落。
+- **多模型与插件扩展**：统一 OpenAI 兼容网关，支持对话 / 向量 / 重排三类模型槽位、单默认模型与学习者自有 Key（BYOK）、结构化输出与思考模式控制；支持接入联网搜索、网页抓取、决策路由、文生图及 MCP 工具。
+- **管理与仿真后台（`/admin`）**：独立可观测控制台，数据全部来自真实 API，涵盖平台总览、Token 成本分析、Agent 执行链路与审计日志、引擎编排图与字段血缘、Prompt A/B 实验，以及**虚拟学习者实验室**（内置可按需加载的 200 张金标学习者卡库、跨日仿真与独立 LLM 裁判）。
+
+<details>
+<summary>查看截图：管理后台（/admin）平台总览</summary>
+
+![管理后台平台总览：教学闭环漏斗、Skill 调用分布与待处理告警](doc/images/admin-overview.png)
+
+</details>
+
+---
 
 ## 快速开始
 
-运行只需一个兼容 OpenAI 接口协议的 API Key。系统默认按 [DeepSeek](https://platform.deepseek.com/) 配置，可在管理后台切换至任意兼容供应商，亦支持学习者在个人设置中配置自有 Key；其余服务端密钥按 [DEPLOYMENT.md](DEPLOYMENT.md) 生成。
+只需一个兼容 OpenAI 协议的 API Key 即可启动。系统默认按 [DeepSeek](https://platform.deepseek.com/) 配置，管理员可在后台切换至任意兼容供应商，学习者也可在个人设置里填写自有 Key（BYOK）。
 
 ### Docker 部署（Linux / macOS）
 
@@ -55,11 +88,11 @@ cd wenflow
 ./docker-start.sh
 ```
 
-首次运行将引导补全 `backend/.env`：填写 `AI_API_KEY`，其余密钥自动生成。启动完成后访问 [http://localhost](http://localhost)。
+首次运行只需确认管理后台登录口令（留空可自动生成强口令）与端口，**支持不填 API Key 直接启动**：启动后登录 [http://localhost/admin](http://localhost/admin)，在后台欢迎引导中填写模型地址与密钥即可。
 
 ### 本地开发（Windows / Linux / macOS）
 
-前置条件：**Node.js >= 22.23.4**（执行 `node -v` 确认）。
+环境要求：**Node.js >= 22.23.4**（可通过 `node -v` 确认）。
 
 ```bash
 # 1) 克隆仓库并安装依赖（请使用 npm ci，勿用 npm install）
@@ -67,65 +100,70 @@ git clone https://github.com/wenflow-org/wenflow.git
 cd wenflow
 npm ci && npm --prefix backend ci && npm --prefix frontend ci
 
-# 2) 初始化 backend/.env
-#    Windows：交互式向导
-npm run env:setup
-#    Linux / macOS：手工创建并填写（见 DEPLOYMENT.md）
-#    cp backend/.env.example backend/.env
-
-# 3) 一键启动（执行双库迁移、同步内置 Prompt 并拉起前后端）
+# 2) 一键启动（自动生成 backend/.env 密钥、建库迁移、同步 Prompt 并拉起服务）
 npm run dev
 ```
 
-默认访问地址：
+支持**无 Key 零配置启动**：如果尚未配置模型密钥，启动后会自动弹出管理后台登录入口（默认开发管理员账号密码会打印在终端中）。登录后按首页引导填入模型接口地址与 API Key 并选择默认模型，即可前往学习端开始使用。
 
-- 学习端：[http://localhost:5173](http://localhost:5173)
-- 管理后台：[http://localhost:5173/admin](http://localhost:5173/admin)（使用初始化阶段设置的管理员账号登录）
-- 后端接口：[http://localhost:3001](http://localhost:3001)
+> 如需在启动前预先通过终端配置密钥，可运行跨平台向导 `npm run env:setup`（Windows / macOS / Linux 通用）。
 
-> 启动异常时优先运行只读诊断命令 `npm run doctor`。环境变量清单、Linux/macOS 手工配置、无 AI Key 预览、局域网调试与生产部署，详见 [DEPLOYMENT.md](DEPLOYMENT.md)。
+启动后默认入口：
 
-## 架构与技术栈
+- **管理后台（配置与观测）**：[http://localhost:5173/admin](http://localhost:5173/admin)
+- **学习端**：[http://localhost:5173](http://localhost:5173)
+- **后端接口**：[http://localhost:3001](http://localhost:3001)
 
-### 核心机制
+> 遇到启动问题可先运行只读诊断 `npm run doctor`。完整环境变量说明、局域网调试与生产部署见 [DEPLOYMENT.md](DEPLOYMENT.md)。
 
-| 模块 | 核心实现 | 设计文档 |
-| --- | --- | --- |
-| 课堂回合协议 | 按「讲解 → 提问 → 检查」推进；连续受阻时切换「伴学补强」，课后掌握证据写回学习者画像 | [Agent / Skill 全景](doc/AGENT_SKILL_MANUAL.md) |
-| 学习者模型 | 聚合长期画像、近期状态与路径级记忆（FSRS-6 复习调度）为学习者快照，供教学与重排调用 | [学习者模型架构](doc/LEARNER_MODEL_ARCHITECTURE.md) |
-| 学习负荷模型 | 借鉴耐力训练的负荷 / 疲劳 / 状态建模思路，按日演进，基于相对变化量评估学习节奏 | [学习者中心与状态融合](doc/LEARNER_CENTER_AND_STATE_FUSION.md) |
-| 路径生产与重排 | 定义阶段路径生成规则与动态重排触发条件 | [契约](doc/PATH_PRODUCTION_REPLAN_CONTRACT.md) |
-| 课堂白板 | 作为课堂多媒体辅助手段，随教学回合动态绘制结构化对照与因果图示，降低纯文本认知负荷 | [教学图研究](doc/DIAGRAM_PEDAGOGY_RESEARCH.md) |
-| 虚拟学习者实验室 | 基于角色卡派生虚拟学习者执行黑盒全链路仿真，由独立裁判评估教学质量（已知偏置详见设计文档） | [设计](doc/VIRTUAL_LEARNER_DESIGN.md) · [链路](doc/VIRTUAL_LEARNER_CHAIN.md) |
-| 提示词与 Skill | File-as-Truth 机制：YAML 真源 → 内存编译 → 数据库运行镜像（无 md 产物层），内置门禁校验与一键回滚 | [Skill 协议 v4](doc/SKILL_PROTOCOL_V4.md) · [开发指南](doc/SKILL_DEVELOPMENT_GUIDE.md) |
-| 模型网关 | OpenAI 兼容协议接入，支持按 Agent / Skill 路由模型、SSE 流式、重试预算与思考模式控制 | [网关设计](doc/MODEL_GATEWAY_DESIGN.md) |
-| 教育理论映射 | 为各项教学机制登记理论来源、参考文献与代码落点 | [教育理论地图](doc/EDUCATIONAL_THEORY_MAP.md) |
-| 管理后台 | 独立运营与可观测后台（`/admin`），涵盖成本、耗时、执行链路、仿真评审与运营面板，全量由真实 API 驱动 | [页面清单](frontend/src/views/admin-redesign/manifest.ts) |
+---
+
+## 架构与文档
 
 ### 技术栈
 
 | 层级 | 技术选型 |
 | --- | --- |
-| 前端 | Vue 3 + TypeScript + Vite + Pinia |
-| 后端 | Node.js + Express + TypeScript + Prisma |
-| 数据库 | SQLite 双库架构（业务库 + System DB），零外部数据库依赖 |
-| Agent / Skill | 5 个顶层 Agent（目标 / 路径 / 教学 / 画像 / 仿真）+ Skill 执行层 + 流程编排器 + 持久化事件链 |
-| 安全 | JWT + CSRF + 登录限流 + Secret AES-256-GCM 静态加密 + 敏感存储权限审计 |
-| 部署 | Docker（Nginx + 后端，仅暴露 Nginx 端口）或本地 `npm run dev` |
+| **前端** | Vue 3 + TypeScript + Vite + Pinia |
+| **后端** | Node.js + Express + TypeScript + Prisma |
+| **数据库** | SQLite 双库架构（业务库 + System DB；支持拆分独立遥测库），零外部数据库依赖 |
+| **Agent / Skill** | 5 个顶层 Agent（目标 / 路径 / 教学 / 画像 / 仿真）+ Skill 执行层 + 编排器 + 持久化事件链 |
+| **提示词管理** | File-as-Truth：`prompts/core/*.yaml` 真源 → 内存编译 → 数据库运行镜像（支持校验门禁与 A/B 实验） |
+| **安全** | JWT + CSRF + 登录限流 + Secret AES-256-GCM 静态加密 + 敏感存储权限审计 |
+| **部署** | Docker（Nginx + 后端）或本地 `npm run dev` |
 
-## 项目状态
+<details>
+<summary>展开查看：核心模块与设计文档</summary>
 
-WenFlow 由个人独立研发，自 2026 年 4 月发布首个版本以来持续迭代。目前处于用于验证教学机制的早期实验阶段，接口契约、数据表结构与提示词协议均可能调整。当前功能验证以内置虚拟学习者实验室为主。
+| 领域 | 文档 | 说明 |
+| --- | --- | --- |
+| **核心架构** | [Skill 协议 v4](doc/architecture/SKILL_PROTOCOL_V4.md) · [Agent / Skill 全景](doc/architecture/AGENT_SKILL_MANUAL.md) | 顶层 Agent、Skill 协议、字段路由与执行边界 |
+| **模型网关** | [网关设计](doc/architecture/MODEL_GATEWAY_DESIGN.md) | 供应商注册表、路由解析、SSE 流式、重试预算与思考模式 |
+| **路径与知识** | [Goal / Path 澄清契约](doc/architecture/GOAL_PATH_CLARIFICATION_CONTRACT.md) · [路径生产与重排](doc/architecture/PATH_PRODUCTION_REPLAN_CONTRACT.md) · [KC 图谱](doc/architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md) | 澄清门控、阶段生成、重排条件与概念身份注册 |
+| **学习者模型** | [学习者模型架构](doc/architecture/LEARNER_MODEL_ARCHITECTURE.md) · [状态融合与负荷](doc/architecture/LEARNER_CENTER_AND_STATE_FUSION.md) · [状态评审设计](doc/architecture/LEARNER_STATE_REVIEW_DESIGN.md) | 快照契约、FSRS-6 复习调度与负荷/疲劳/状态模型 |
+| **虚拟实验室** | [虚拟学习者设计](doc/virtual-lab/VIRTUAL_LEARNER_DESIGN.md) · [链路 SoT](doc/virtual-lab/VIRTUAL_LEARNER_CHAIN.md) · [模拟日期](doc/virtual-lab/VIRTUAL_LEARNER_SIMULATED_DAY_DESIGN.md) | 角色卡派生、跨日仿真与黑盒评测纪律 |
+| **教学研究** | [教育理论地图](doc/pedagogy/EDUCATIONAL_THEORY_MAP.md) · [教学图研究](doc/pedagogy/DIAGRAM_PEDAGOGY_RESEARCH.md) | 教学机制理论溯源与白板图型证据分级 |
+| **开发与运维** | [Skill 开发指南](doc/guides/SKILL_DEVELOPMENT_GUIDE.md) · [Prompt 调整指引](doc/guides/PROMPT_ADJUSTMENT_GUIDE.md) · [开发脚本手册](doc/guides/DEV_SCRIPTS.md) · [管理端手册](doc/admin/ADMIN_OPERATIONS_MANUAL.md) | 扩展 Skill、调整提示词、脚本工具与后台运维规范 |
+
+</details>
+
+### 文档索引
+
+- **设计文档总索引**：[doc/README.md](doc/README.md)（含分类导航、仓库目录地图及前后台页面清单）
+- **部署与安全**：[DEPLOYMENT.md](DEPLOYMENT.md) · [SECURITY.md](SECURITY.md)
+- **开发规范**：[CONTRIBUTING.md](CONTRIBUTING.md)
+- **更新日志**：[CHANGELOG.md](CHANGELOG.md)
+
+---
+
+## 关于项目
+
+WenFlow 由个人独立开发，自 2026 年 4 月首个版本以来持续迭代至今。从目标澄清、路径规划、回合式课堂到可观测管理后台和虚拟学习者实验室，整条主链路已完整跑通，代码与设计文档全部公开。
+
+无论是想自托管一个围绕自身问题推进的 AI 学习环境，还是拆解参考其中的多 Agent 教学编排、学习者状态建模与仿真评测体系，都欢迎直接部署体验或二次改造。
 
 - `main`：稳定分支（默认克隆分支）
-- `develop`：主开发分支（包含最新特性与日常提交）
-
-## 文档索引
-
-- **架构与设计总索引**：[doc/README.md](doc/README.md)（含仓库结构、页面地图及各模块设计规范）
-- **部署与运维**：[DEPLOYMENT.md](DEPLOYMENT.md) · [SECURITY.md](SECURITY.md) · [doc/ADMIN_OPERATIONS_MANUAL.md](doc/ADMIN_OPERATIONS_MANUAL.md)
-- **开发规范与脚本**：[CONTRIBUTING.md](CONTRIBUTING.md) · [doc/DEV_SCRIPTS.md](doc/DEV_SCRIPTS.md)
-- **更新日志**：[CHANGELOG.md](CHANGELOG.md)
+- `develop`：主开发分支
 
 ## License
 

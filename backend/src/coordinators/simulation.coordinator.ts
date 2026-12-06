@@ -558,7 +558,9 @@ class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
             action.checkpointId,
             action.payload,
             params.teachingRevision,
-            { ...(params.failedConceptFollowupGuard === false ? { failedConceptFollowupGuard: false } : {}) }
+            { ...(params.failedConceptFollowupGuard !== undefined
+              ? { failedConceptFollowupGuard: params.failedConceptFollowupGuard }
+              : {}) }
           )
         );
         return normalizeCheckpointSubmitTurn(submitResult, {
@@ -582,7 +584,9 @@ class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
         params.learnerMessage,
         {
           expectedRevision: params.teachingRevision,
-          ...(params.failedConceptFollowupGuard === false ? { failedConceptFollowupGuard: false } : {}),
+          ...(params.failedConceptFollowupGuard !== undefined
+            ? { failedConceptFollowupGuard: params.failedConceptFollowupGuard }
+            : {}),
         }
       )
     );

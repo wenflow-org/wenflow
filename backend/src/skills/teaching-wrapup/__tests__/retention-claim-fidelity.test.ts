@@ -22,6 +22,7 @@ import {
   findUnsupportedRetentionClaims,
   stripUnsupportedRetentionClaims,
   hasReviewHints,
+  buildWrapupUserPrompt,
   type SessionWrapupInput,
   type SessionWrapupSummary,
 } from '../index'
@@ -207,5 +208,30 @@ describe('SessionWrapupAgent：违规输出经剥离后不渲染给学生（确�
     })
     const result = await sessionWrapupAgent.generate(INPUT_WITH_HINTS as any)
     expect(result.summary.metricInterpretation.longTerm).toContain('42%')
+  })
+})
+/**
+ * 2026-12-05：根因是**输入侧**，不是输出侧。
+ *
+ * 此前无 reviewHints 时 payload 仍写「【记忆保持率提示】null」——标签本身就在提示模型
+ * 去写「保持率」。提示词里早就明令「未提供时一律不得出现保持率表述」，但模型仍反复写
+ * 「学生长期记忆保持率良好（85%/lsb 4.6）」，下游剥离了 217 次（同一个模板句反复出现）。
+ * 治本：没有数据时整个分区不出现；有数据时才出现并带数值。
+ */
+describe('保持率分区只在有数据时出现（2026-12-05 根因修复）', () => {
+  it('无 reviewHints → payload 里不出现该分区（连标签都没有）', () => {
+    const prompt = buildWrapupUserPrompt(INPUT_NO_HINTS as any, 'primary');
+    expect(prompt).not.toContain('【记忆保持率提示】');
+  })
+
+  it('evaluation-fallback 模式同样不出现', () => {
+    const prompt = buildWrapupUserPrompt(INPUT_NO_HINTS as any, 'evaluation-fallback');
+    expect(prompt).not.toContain('【记忆保持率提示】');
+  })
+
+  it('有 reviewHints → 分区出现且带 retrievability 数值', () => {
+    const prompt = buildWrapupUserPrompt(INPUT_WITH_HINTS as any, 'primary');
+    expect(prompt).toContain('【记忆保持率提示】');
+    expect(prompt).toContain('retrievability');
   })
 })

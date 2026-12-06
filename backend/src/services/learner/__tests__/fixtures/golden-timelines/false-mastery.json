@@ -9,8 +9,7 @@
       "metrics": { "lss": 5, "ktl": 6, "lf": 4, "lsb": 0 },
       "recentTrend": "flat",
       "fatigueRisk": "low",
-      "recommendedPacing": "steady",
-      "srlPhase": "perform"
+      "recommendedPacing": "steady"
     },
     "learningControlState": { "paceMode": "steady" },
     "knowledgeMemory": {

@@ -47,6 +47,7 @@ import {
   TimelineEntry,
   buildTimeline,
   materialSummaries,
+  referencedMaterialKeys,
   learnerBlock,
 } from './session-console.builders';
 
@@ -322,8 +323,10 @@ async function buildGoalConsole(conversation: any) {
     /* 学习者资料（2026-10-11 走查）：goal 阶段会把学习者**携带的资料**（上传附件）与**系统联网采集**
        的资料一起纳入上下文，path 生成也复用它们。这些结果此前在任何管理页都看不到 —— 落盘在
        data/uploads/materials/<userId>/，只在管线内部被读。此处按用户投影一份列表级摘要（不含正文：
-       单份正文可达 100k 字符）。取数失败不阻断控制台（fail-open 空列表）。 */
-    materials: materialSummaries(conversation.userId),
+       单份正文可达 100k 字符）。取数失败不阻断控制台（fail-open 空列表）。
+       2026-12-06：按本路径真正引用过的资料收窄（referencedMaterialKeys）——账号资料库里
+       属于其它路径的文档不再出现在这条会话里。 */
+    materials: materialSummaries(conversation.userId, referencedMaterialKeys(path)),
     teaching: latestTeaching
       ? {
           teachingSessionId: latestTeaching.id,

@@ -5,40 +5,30 @@
          已收进该卡右上的图标钮——它只在那张卡里有意义，挂在全局页头会让每个页签都看着有个
          与己无关的动作。顶栏的全局刷新广播刷「模型与接入 / 会话安全 / 访问与注册」三个
          有读数的面板；数据导出页签无自动读数，广播为空操作（2026-11-22 审计核对后如实标注）。 -->
-    <MkPageHead title="系统设置" />
-
-    <!-- 五个页签由两类东西合并而来（2026-11-01 用户「这四个拆出来，和模型与接入作为一个页面」）：
-         模型与接入原为独立场景，数据导出 / 会话安全 / 访问与注册原为运营中心的
-         第二组页签。合并的由头是那个宿主把两类后果完全不同的动作放在一起——
-         改文案 vs 导全库/踢会话，且旧页名「模型与接入」装不下后三项。
-         2026-11-11 用户「运维工具，这一个孤零零的是干什么的」：事件投递失败处置已并回健康中心，
-         本页不再留一个只装死信表的设置页签。
-         2026-12-03：插件从侧栏 Skill 组并入第二页签（模型与接入 → 插件 → 数据导出 →
-         会话安全 → 访问与安全）——插件是全局能力/密钥，不是 Skill 目录的下级。 -->
-    <div class="ss-tabbar">
-      <div class="tabs" role="tablist" aria-label="系统设置视图切换" @keydown="onTabKeydown">
+    <MkPageHead title="系统设置">
+      <template v-if="tab === 'api'" #actions>
         <button
-          v-for="(t, i) in SS_TABS"
-          :key="t.key"
           type="button"
-          class="tab"
-          role="tab"
-          :id="`ss-tab-${t.key}`"
-          :ref="(el) => setTabRef(el, i)"
-          :tabindex="tab === t.key ? 0 : -1"
-          :aria-controls="`ss-panel-${t.key}`"
-          :aria-selected="tab === t.key"
-          @click="switchTab(t.key)"
-        >{{ t.label }}</button>
-      </div>
-      <!-- 整页模型配置的文本入口放在页签栏右侧（2026-11-30）：它改的是「模型与接入」
-           整页，不只是服务连接；不再塞进服务连接卡头造成从属误读。 -->
+          class="mk-btn mk-btn--sm"
+          @click="apiRef?.openConfigText?.()"
+        >YAML 配置</button>
+      </template>
+    </MkPageHead>
+
+    <div class="tabs" role="tablist" aria-label="系统设置视图切换" @keydown="onTabKeydown">
       <button
-        v-if="tab === 'api'"
+        v-for="(t, i) in SS_TABS"
+        :key="t.key"
         type="button"
-        class="mk-btn mk-btn--sm ss-tabbar__action"
-        @click="apiRef?.openConfigText?.()"
-      >YAML 配置</button>
+        class="tab"
+        role="tab"
+        :id="`ss-tab-${t.key}`"
+        :ref="(el) => setTabRef(el, i)"
+        :tabindex="tab === t.key ? 0 : -1"
+        :aria-controls="`ss-panel-${t.key}`"
+        :aria-selected="tab === t.key"
+        @click="switchTab(t.key)"
+      >{{ t.label }}</button>
     </div>
 
     <!-- 模型与接入：懒挂载 + v-show 常驻。
@@ -236,18 +226,6 @@ defineExpose({ pageLabel })
    此前收成 1120px 居中，宽屏下页头/页签与面包屑脱节、两侧两块死灰，还把「会话安全」
    表格右侧的状态/操作列挤掉了。表单过长不再靠缩整页解决，改为在各面板内部
    分列（访问与安全 30/70、向量/重排两栏、对话模型四列表格）。 */
-
-/* 页签栏 + 右侧整页动作：底线由外框统一给，.tabs 自身不再重复一条 */
-.ss-tabbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  border-bottom: 1px solid var(--mk-line);
-}
-.ss-tabbar .tabs { flex: 1 1 720px; border-bottom: 0; }
-.ss-tabbar__action { flex: none; }
 
 /* 窄屏：面板内部滚动会缩成一条缝，退回内容高度交给页面滚 */
 @media (max-width: 900px) {

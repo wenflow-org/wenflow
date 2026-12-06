@@ -127,7 +127,7 @@ describeLLM('profile golden timelines（LLM 契约层，PROFILE_GOLDEN_LLM=1 才
       learnerDigest: {
         level: null,
         metrics: { lss: 4, ktl: 5, lf: 3, lsb: 0 },
-        trend: 'improving', fatigue: 'low', pacing: 'steady', srlPhase: 'perform',
+        trend: 'improving', fatigue: 'low', pacing: 'steady',
       },
       knowledgeDigest: {
         mastered: ['深拷贝与浅拷贝的边界'], fragile: [], struggling: [], prerequisiteGaps: [],

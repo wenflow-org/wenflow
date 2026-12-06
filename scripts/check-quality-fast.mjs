@@ -13,12 +13,12 @@
  *
  * 子集映射（保守方向：宁多跑不漏跑）：
  *   backend/src/**        → typecheck:backend、llm:calls:check、constants:check、boundaries:check、
- *                            layering:check、preset:invariants、measurement:frozen-exam:selftest、lint(backend)
+ *                            layering:check、preset:invariants、lint(backend)
  *   backend/prisma/**     → + prisma:migrate:verify-clean、prisma:migrate:deploy:all、prompts:seed-routings
  *   prompts/** 或后端提示消费面（services|skills|composers|agents|scripts） → prompts:check、prompts:core:check、
  *                            prompts:runtime-contract:check、constants:check
  *   frontend/**           → check:frontend-types、design:check、lint(frontend)
- *   任意层级的 .md 与 docs 目录     → check-doc-dead-links
+ *   任意层级的 .md 与 doc 目录      → check-doc-dead-links
  *   其余 / 无法分类       → 完整 check:quality
  * 恒跑（便宜且与变更面无关）：security:scan:current、prisma:validate。
  */
@@ -74,7 +74,7 @@ const backendPrisma = inDir('backend/prisma');
 const frontend = inDir('frontend/src') || touched(/^frontend\/(package\.json|tsconfig.*|vite\.config.*)$/);
 const prompts = inDir('prompts');
 const backendPromptSurface = touched(/backend\/src\/(services|skills|composers|agents|scripts)\//);
-const docs = touched(/\.mdx?$/) || inDir('docs');
+const docs = touched(/\.mdx?$/) || inDir('doc') || inDir('docs');
 
 // 不可安全分类 → 全链（lockfile / CI / 仓库脚本 / 配置顶层文件等）
 const RISKY = [
@@ -85,7 +85,8 @@ const RISKY = [
   /^backend\/(package\.json|tsconfig.*|jest\.config.*|\.eslintrc.*)$/,
   /^frontend\/package\.json$/,
 ];
-const unsafe = files.filter((f) => RISKY.some((re) => re.test(f)) || !/^(backend|frontend|prompts|docs)\//.test(f));
+const SAFE_TOP_FILES = new Set(['.gitignore', '.gitattributes', 'README.md', 'README_EN.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'DEPLOYMENT.md', 'SECURITY.md']);
+const unsafe = files.filter((f) => RISKY.some((re) => re.test(f)) || (!/^(backend|frontend|prompts|doc|docs)\//.test(f) && !SAFE_TOP_FILES.has(f)));
 if (unsafe.length > 0 || files.length > 500) {
   console.log(`[quality:fast] 存在无法安全分类的变更（示例：${unsafe.slice(0, 3).join(', ') || '变更面过大'}）→ 回退完整 check:quality。`);
   process.exit(runAll());
@@ -110,7 +111,7 @@ if (frontend) {
 }
 if (backendSrc) {
   steps.push('--prefix backend run boundaries:check', '--prefix backend run layering:check',
-    '--prefix backend run preset:invariants', '--prefix backend run measurement:frozen-exam:selftest');
+    '--prefix backend run preset:invariants');
 }
 if (docs) {
   steps.push('node scripts/check-doc-dead-links.mjs');

@@ -51,7 +51,6 @@ export const stageDesignerRuntimeDefinition: RuntimeDefinitionRecord = {
       'subtasks[].linkedConcept',
       'subtasks[].knowledgeType',
       'subtasks[].cognitiveLevel',
-      'subtasks[].icapLevel',
       'subtasks[].transferable',
       // 资料引用（逐字核对后保留的才落库；无资料时不出该键）
       'subtasks[].materialRefs',

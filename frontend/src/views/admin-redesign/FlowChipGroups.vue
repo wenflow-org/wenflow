@@ -32,7 +32,7 @@
           @mouseleave="$emit('hover-family', '')"
         >
           <i class="dfg-group__dot" :style="{ background: g.hue }"></i>
-          <span class="dfg-group__name mono">{{ g.family }}</span>
+          <span class="dfg-group__name" :title="g.family">{{ familyZh(g.family) }}</span>
           <span class="dfg-group__count">{{ g.count }} 字段</span>
           <span v-if="g.hasHandoff" class="dfg-group__flag" title="组内字段有跨 Skill / 阶段移交">移交</span>
           <span v-if="g.hasAccumulate" class="dfg-group__flag dfg-group__flag--accum" title="组内有累积进学习者状态的字段">累积</span>
@@ -66,7 +66,7 @@
           @mouseleave="$emit('hover-chip', '')"
         >
           <i class="dfg-chip__dot" :style="{ background: c.hue }"></i>
-          <span class="dfg-chip__name mono">{{ c.short }}</span>
+          <span class="dfg-chip__name">{{ cleanFieldDescription(c.description, c.short) }}</span>
           <span v-if="(role === 'entry' || role === 'exit') && c.valueType" class="dfg-chip__type">{{ c.valueType }}</span>
           <span v-if="c.internal" class="dfg-chip__flag" title="内部字段">内部</span>
           <span v-if="c.accumulate" class="dfg-chip__flag dfg-chip__flag--accum" title="累积进学习者状态">累积</span>
@@ -80,6 +80,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { groupChips, type FlowChip } from './dataFlow'
+import { cleanFieldDescription, familyZh } from './orchestratorCopy'
 
 const props = defineProps<{
   chips: FlowChip[]

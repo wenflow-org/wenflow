@@ -17,7 +17,7 @@ function fakeTasks(stage: number, defs: Array<[string, string, number]>) {
   return defs.map(([id, title, minutes], i) => ({
     id, title, description: `${title}-desc`, taskType: 'practice', estimatedMinutes: minutes,
     acceptanceCriteria: 'ok', order: i, status: 'todo', completedAt: null, rating: null,
-    feedback: null, cognitiveLoad: 'medium', cognitiveLevel: 'understand', icapLevel: 'active',
+    feedback: null, cognitiveLoad: 'medium', cognitiveLevel: 'understand',
     coreConcept: 'c1', linkedConceptId: 'concept-1', linkedConceptName: 'c1', conceptId: null,
     knowledgeType: 'concept', displayLabel: null, transferable: false, learningObjectives: null,
     annotationConfidence: null,
@@ -108,7 +108,7 @@ describe('buildRollbackPlan', () => {
     const restoredA = plan.tasksToRestore.find((t) => t.id === 'st_1_a')!;
     expect(restoredA.title).toBe('旧任务A');
     expect(restoredA.estimatedMinutes).toBe(30);
-    expect(plan.pathEstimatedHoursAfter).toBe(3); // 30+60+45=135min
+    expect(plan.pathEstimatedHoursAfter).toBe(2.3); // 30+60+45=135min → 2.25h，如实取 1 位小数（旧口径 ceil 成 3h）
     expect(plan.warnings).toEqual([]);
   });
 

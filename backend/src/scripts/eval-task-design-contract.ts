@@ -7,8 +7,8 @@
  * 对所有新会话静默失效。修复后 skillNature 恢复透传——本脚本构造一个契约会话的
  * Excel 周报合并 milestone，直接调 path-task-design，验证：
  *  ① 出现「AI 代跑 / 工具全量 / 现成公式 / 步骤卡」类三段式第②段（修复前不会出现）；
- *  ② icapLevel 全部落在 active|constructive 两档（收档口径，interactive/passive 不再出现）；
- *  ③ 首任务仍是 acquire/deconstruct 或微样本破冰（概念门槛 gate 不受透传影响）。
+ *  ② 首任务仍是 acquire/deconstruct 或微样本破冰（概念门槛 gate 不受透传影响）。
+ *（历史检查项「icapLevel 全落两档」随 icapLevel 字段于 2026-12-05 退役而移除。）
  *
  * 用法：npx ts-node --transpile-only src/scripts/eval-task-design-contract.ts
  */
@@ -36,7 +36,6 @@ const cognitiveCore = {
     canonicalArtifacts: ['字段映射表', '去重前后行数核对表'],
     commonMisconceptions: ['以为大标题行必须先手工删掉才能读'],
   },
-  loadProfile: { stageLoadDistribution: [{ stageNumber: 1, loadTarget: 'low', zpdDistance: 'close' }] },
 };
 
 const clarification = {
@@ -106,23 +105,19 @@ async function main(): Promise<void> {
   console.log(`[eval-task-design] 产出 ${tasks.length} 个任务`);
 
   let proxyHits = 0;
-  const icapValues = new Set<string>();
   tasks.forEach((t: any, i: number) => {
     const text = `${t.title || ''} ${t.description || ''} ${t.acceptanceHint || ''} ${t.materialPayload || ''}`;
     const hit = AI_PROXY_MARKERS.find((m) => text.includes(m));
     if (hit) proxyHits += 1;
-    icapValues.add(String(t.icapLevel));
-    console.log(`  ${i + 1}. [${t.type}/${t.icapLevel}/${t.estimatedMinutes}m] ${String(t.title).slice(0, 46)}${hit ? `  ← AI代跑标记「${hit}」` : ''}`);
+    console.log(`  ${i + 1}. [${t.type}/${t.estimatedMinutes}m] ${String(t.title).slice(0, 46)}${hit ? `  ← AI代跑标记「${hit}」` : ''}`);
   });
 
   const firstType = String(tasks[0]?.type);
   const checks = {
     aiProxySegment: proxyHits >= 1,
-    icapTwoTiers: [...icapValues].every((v) => v === 'active' || v === 'constructive'),
     firstTaskGate: ['acquire', 'deconstruct', 'execute'].includes(firstType),
   };
   console.log(`[eval-task-design] AI代跑三段式第②段出现=${checks.aiProxySegment}（${proxyHits} 处）`);
-  console.log(`[eval-task-design] icap 全落 2 档=${checks.icapTwoTiers}（实际值：${[...icapValues].join(',')}）`);
   console.log(`[eval-task-design] 首任务类型=${firstType}（gate 合法=${checks.firstTaskGate}）`);
   const allPass = Object.values(checks).every(Boolean);
   console.log(allPass ? '[eval-task-design] PASS' : '[eval-task-design] FAIL');

@@ -77,7 +77,26 @@ export interface AffirmationStripResult {
 }
 
 /**
- * 对「code 判错」回合的老师回复做肯定语句子级剥离（纯函数，供单测）。
+ * 子句切分（保留分隔符；含破折号）。
+ *
+ * 为什么需要细到子句：真课实录里被判错的回合，模型写的是
+ *   「对，这题答对了——你把两步连成一条链说清了：先点明「小计」…所以得数偏大。」
+ * 整句删除会把「为什么错/对在哪一步」这段**唯一有教学价值的内容**一起删掉，
+ * 学生收到的是一句空的「不对」。只删含肯定语的子句，其余保留。
+ */
+function splitIntoClauses(sentence: string): string[] {
+  return String(sentence).split(/(?<=[，,、；;：:—\n])/).filter((part) => part !== '');
+}
+
+/** 子句被剔除后，若整段只剩标点/连接词，视为无可保留内容 */
+const CLAUSE_ONLY_PUNCTUATION_RE = /^[\s，,、；;：:—\-。！!？?～~…]*$/;
+
+/**
+ * 对「code 判错」回合的老师回复做肯定语处理（纯函数，供单测）。
+ *
+ * 2026-12-05 改为**子句级**：只剥掉承载肯定语的那个子句，同句里的解释与下一步动作保留。
+ * 此前是整句剥离——实测把「答对了——因为你把两步连起来了」整句删光，学生只剩「不对」，
+ * 既不知道错在哪，也丢掉了老师讲对的那部分理解（该轮学生其实过程对、结论错）。
  * 输入非字符串/空白回复一律原样返回（applied=false）。
  */
 export function stripAffirmationsOnFailedVerdict(reply: unknown): AffirmationStripResult {
@@ -88,11 +107,20 @@ export function stripAffirmationsOnFailedVerdict(reply: unknown): AffirmationStr
   const kept: string[] = [];
   const stripped: string[] = [];
   for (const part of parts) {
-    if (isAffirmativeSentence(part)) {
-      stripped.push(part.trim());
-    } else {
+    if (!isAffirmativeSentence(part)) {
       kept.push(part);
+      continue;
     }
+    // 整句就是肯定语（没有可保留的子句）→ 与旧行为一致：整句丢弃
+    const clauses = splitIntoClauses(part);
+    const keptClauses = clauses.filter((clause) => !isAffirmativeSentence(clause));
+    const salvage = keptClauses.join('').trim();
+    if (CLAUSE_ONLY_PUNCTUATION_RE.test(salvage) || salvage.length < REPLY_FLOOR_CHARS) {
+      stripped.push(part.trim());
+      continue;
+    }
+    stripped.push(part.trim());
+    kept.push(salvage);
   }
   if (stripped.length === 0) return { reply: value, stripped, applied: false };
   const remaining = kept.join('').replace(/\n{3,}/g, '\n\n').trim();
@@ -408,13 +436,17 @@ export function describeCorrectAnswer(
  * - 仅在**本回合当前知识点命中会话内 code 失败概念**时剥离（精确或 ≥4 字的包含匹配），
  *   避免把其它已掌握概念的正常肯定误剥；
  * - 本回合已由提交硬门处理（judgingThisTurn）时返回 false，防重复剥离与重复遥测。
+ *
+ * 2026-12-06：护栏本身默认关闭（见 teaching-turn-reply-guards 的回放记录）；调用方传 judgingThisTurn
+ * 的口径同步放宽为「本回合带检查点裁决」——学生刚答对的那一次还没进 checkpointHistory，
+ * 只读上一轮历史会把肯定新对答的句子当成「仍在替旧错答盖章」。
  */
 export function shouldGuardReplyForFailedConcept(params: {
   /** 本回合的知识点（模型输出的 knowledge.currentPoint） */
   currentPoint?: unknown;
   /** 会话内 code 判失败的检查点概念名（buildCheckpointCodeArbitration.codeFailedConceptNames） */
   failedConceptNames?: readonly string[] | null;
-  /** 本回合是否为「提交检查点且 code 判错」的回合（该轮走提交硬门） */
+  /** 本回合是否带检查点裁决（答对答错都由提交轮硬门负责，不走这里） */
   judgingThisTurn?: boolean;
 }): boolean {
   if (params.judgingThisTurn) return false;

@@ -6,7 +6,7 @@ import { executeSkill } from '../../../skills';
 import { stageDesignerDefinition } from '../../../skills/path-task-design';
 import { getRequestContext, runWithContext } from '../../../gateway/api-gateway/context';
 import { assertGenerationRunFence, assertStageTasksPresent } from '../path-generation-status';
-import { clampStageTasksToHints } from '../path-planning-hints';
+import { clampStageTasksToHints, withPlanningHintsForPrompt } from '../path-planning-hints';
 import { extractPromptMaterials, STAGE_MATERIAL_LIMITS } from '../../materials/material-prompt-projection';
 import { summarizeSectionRefPositions } from '../../materials/material-refs';
 import {
@@ -25,6 +25,7 @@ import {
   parsePathCognitiveDesign,
   parsePathPromptTemplate,
   resolvePersistedNormalizedInput,
+  taskMinutesToDisplayHours,
 } from '../learning.helpers';
 import {
   appendReplanSnapshot,
@@ -77,12 +78,12 @@ export class PathReplanNoTargetStageError extends Error {
   }
 }
 
-/* ---------------- 重排规模锚（2026-10-15 双向化） ----------------
-   背景（审计 §七）：重排此前**不向 path-task-design 传任务数锚**，designer 于是掉到「全缺默认 3-6 个」，
-   而源阶段常只有 2 个 → 只能膨胀；且阶段学时段落是「改完任务后反向汇总」，没有任何"先定规模"的入口。
-   这里按「目标阶段学时 × 系数」反推任务数，注入 `planningHints.targetSubtasksForStage`
-   （path-task-design 规则 8 视作**恰好该数**）→ 系数 <1 即压缩、>1 即补强、=1 即等量重排。
-   提示词侧规则 77 的「不能减课缩分钟」按 `repairHints.replanRatio < 1` 分叉（见 path-task-design.yaml）。
+/* ---------------- 重排规模信号（2026-10-15 双向化；2026-12-05 学时降维） ----------------
+   重排的规模意图只通过 `repairHints.replanRatio` 交给模型：<1 压缩、>1 补强、=1 等量重排；
+   提示词侧「不能减课缩分钟」按 `repairHints.replanRatio < 1` 分叉（见 path-task-design.yaml）。
+   此前另有一套「目标阶段学时 × 系数 → 目标课数」：把它注入 planningHints 的阶段目标课数键（而
+   提示词明文叫模型不得按它凑数或压缩），再拿这个数当硬上界从尾部裁课。学时已是展示用粗估，
+   不再反推课数；重排与生成同口径——课数由模型的认知闭环决定，代码只钳单课分钟上界。
 
    键必须同时覆盖**两套词汇**：上游建议动作（`replanSignal.recommendation` =
    keep/reinforce/slow_down/resequence/accelerate，见 LearnerSnapshotService）与请求 `mode`
@@ -98,9 +99,6 @@ export const REPLAN_TASK_RATIO: Record<string, number> = {
   keep: 1,
 };
 export const REPLAN_TASK_RATIO_DEFAULT = 1;
-export const REPLAN_TASK_COUNT_MIN = 1;
-export const REPLAN_TASK_COUNT_CAP = 8;
-export const REPLAN_ANCHOR_MINUTES_FALLBACK = 60;
 
 /**
  * path-task-design 产出的任务草稿。模型给的是自由 JSON，字段全可选；下方落库处逐字段兜底，
@@ -116,7 +114,6 @@ export type ReplanTaskDraft = {
   acceptanceHint?: string;
   knowledgeType?: string | null;
   cognitiveLevel?: string | null;
-  icapLevel?: string | null;
   transferable?: boolean | null;
   linkedConcept?: string | null;
   /** 任务级可调整性（path-task-design 2026-10-17 输出）：压缩时保护 core、优先删减 flexible */
@@ -158,27 +155,6 @@ export function resolveTaskAdjustability(
   const tagged = byTask?.[String(task?.id || '')];
   if (tagged === 'core' || tagged === 'flexible') return tagged;
   return FLEXIBLE_TASK_TYPES.has(String(task?.taskType || '')) ? 'flexible' : 'core';
-}
-
-/**
- * 由「目标阶段学时 × 系数」反推本次要生成的任务数。
- * `completedMinutes` 是被保留的已完成任务耗时，不占新任务预算（它们原样留在阶段里）。
- * 无学时锚（estimatedHours 缺失/非正）→ 返回 0 = **不注入**（保持旧行为，避免误伤无锚路径）。
- */
-export function buildReplanTaskCount(input: {
-  estimatedHours: number | null | undefined;
-  completedMinutes: number;
-  ratio: number;
-  anchorMinutes?: number | null;
-  cap?: number | null;
-}): number {
-  const hours = Number(input.estimatedHours);
-  if (!Number.isFinite(hours) || hours <= 0) return 0;
-  const anchor = Number(input.anchorMinutes) > 0 ? Number(input.anchorMinutes) : REPLAN_ANCHOR_MINUTES_FALLBACK;
-  const cap = Number(input.cap) > 0 ? Math.max(REPLAN_TASK_COUNT_MIN, Number(input.cap)) : REPLAN_TASK_COUNT_CAP;
-  const targetMinutes = Math.max(0, Math.round(hours * 60 * input.ratio) - Math.max(0, input.completedMinutes));
-  const count = Math.round(targetMinutes / anchor);
-  return Math.min(cap, Math.max(REPLAN_TASK_COUNT_MIN, count));
 }
 
 export function resolveStageReplanTarget(path: any, requestedStageNumber?: number | null) {
@@ -235,26 +211,11 @@ export async function redesignMilestoneTasks(
     ? parsedTemplate.sceneFraming
     : null;
   const completedTasks = (milestone.subtasks || []).filter((task: any) => task.status === 'completed');
-  // 保留的已完成任务耗时（不算进新任务预算；下方 stageNewHours 汇总时也用同一个值）
+  // 保留的已完成任务耗时（下方 stageNewHours 汇总时用同一个值）
   const completedMinutes = completedTasks.reduce((sum: number, t: any) => sum + (Number(t?.estimatedMinutes) || 0), 0);
-  // 重排规模锚：系数 → 任务数（见文件头说明）。无学时锚时不注入，保持旧行为。
+  // 重排规模信号：系数经 repairHints.replanRatio 交给模型（见文件头说明）。
   const replanRatio = resolveReplanTaskRatio(data.mode, resolveAdvisoryAction(data.evidence));
   const sourceHints = (normalizedInput as any)?.planningHints || null;
-  const targetTaskCount = buildReplanTaskCount({
-    estimatedHours: milestone.estimatedHours,
-    completedMinutes,
-    ratio: replanRatio,
-    anchorMinutes: Number(sourceHints?.targetMinutesPerTask) || Number(sourceHints?.subtaskMinutesRange?.[1]) || null,
-    cap: Number(sourceHints?.subtasksPerStageRange?.[1]) || null,
-  });
-  // 目标数同时作为**硬区间上界**：模型不听话时由 clampStageTasksToHints 兜底裁到该数（生成链同款）
-  const replanHints = targetTaskCount > 0
-    ? {
-        ...(sourceHints || {}),
-        targetSubtasksForStage: targetTaskCount,
-        subtasksPerStageRange: [REPLAN_TASK_COUNT_MIN, targetTaskCount] as [number, number],
-      }
-    : null;
   const sortedMilestones = [...(path.milestones || [])].sort((a: any, b: any) => a.stageNumber - b.stageNumber);
   const milestoneIndex = sortedMilestones.findIndex((m: any) => m.id === milestone.id);
   const previousMilestone = milestoneIndex > 0 ? sortedMilestones[milestoneIndex - 1] : null;
@@ -286,7 +247,7 @@ export async function redesignMilestoneTasks(
       coreConcept: milestone.coreConceptId || null,
       description: milestone.description || null,
       goal: milestone.goal || null,
-      // 2026-11-24 时间降维：任务设计输入不再暴露学时；重排规模仍由 replanHints 决定。
+      // 2026-11-24 时间降维：任务设计输入不暴露学时；重排规模只经 repairHints.replanRatio 表达。
     },
     ...(previousMilestone ? {
       previousMilestone: {
@@ -297,16 +258,13 @@ export async function redesignMilestoneTasks(
     } : {}),
     cognitiveCore: pathCognitiveDesign,
     ...(stageMaterials ? { materials: stageMaterials } : {}),
-    // 规模锚（与生成链同构：planningHints 嵌在 normalizedInput 下，path-task-design 规则 8/77 读它）
-    normalizedInput: replanHints
-      ? { ...((normalizedInput as any) || {}), planningHints: replanHints }
-      : normalizedInput,
+    // 与生成链同一份「去配额」清单：学时 / 课数配额键不进提示词，模型只看体量档与单次坐姿上限
+    normalizedInput: withPlanningHintsForPrompt(normalizedInput),
     repairHints: {
       reason: data.reason || null,
       triggerSource: data.triggerSource || null,
       evidence: data.evidence || null,
       replanRatio,
-      replanTargetTaskCount: targetTaskCount || null,
       learnerReplanProjection,
       preserveCompletedTasks: completedTasks.map((task: any) => ({ id: task.id, title: task.title })),
       preserveCoreTasks: preserveCoreTasks.length ? preserveCoreTasks : null,
@@ -317,9 +275,11 @@ export async function redesignMilestoneTasks(
     executeSkill(stageDesignerDefinition, stageDesignerInput)
   );
 
+  // 与生成链同口径：只钳单课分钟上界（学习者自己说的单次时长），课数不裁
   const newTasks = clampStageTasksToHints<ReplanTaskDraft>(
     Array.isArray(stageResult?.subtasks) ? (stageResult.subtasks as ReplanTaskDraft[]) : [],
-    replanHints,
+    sourceHints,
+    { skipCountCap: true },
   );
   assertStageTasksPresent(milestone.stageNumber, newTasks);
 
@@ -403,7 +363,6 @@ export async function redesignMilestoneTasks(
           conceptId: resolveReplanCanonicalConceptId(kcSync, resolvedConcept.linkedConceptName),
           knowledgeType: taskData.knowledgeType || null,
           cognitiveLevel: taskData.cognitiveLevel || null,
-          icapLevel: taskData.icapLevel || null,
           displayLabel,
           learningObjectives: null,
           transferable: taskData.transferable ?? false,
@@ -415,11 +374,14 @@ export async function redesignMilestoneTasks(
       });
     }
 
-    // 阶段/路径估时回写：本阶段任务分钟汇总（ceil 整小时）；路径=Σ各阶段（含未重设计阶段既有任务）
+    // 阶段/路径估时回写：学时 = 任务分钟如实累加（与展示口径同一换算，此前向上取整到整小时）；
+    // 路径 = 全部任务分钟 + 未重设计阶段的既有估值。
     const redesignTotalMinutes = (newTasks as Array<{ estimatedMinutes?: number }>)
       .reduce((sum, t) => sum + (Number(t?.estimatedMinutes) || 0), 0);
     // 保留的已完成任务也计入本阶段时长
-    const stageNewHours = newTasks.length > 0 ? Math.max(1, Math.ceil((redesignTotalMinutes + completedMinutes) / 60)) : null;
+    const stageNewHours = newTasks.length > 0
+      ? taskMinutesToDisplayHours(redesignTotalMinutes + completedMinutes)
+      : null;
     if (stageNewHours !== null) {
       await tx.milestones.update({
         where: { id: milestone.id },
@@ -443,8 +405,8 @@ export async function redesignMilestoneTasks(
       0
     );
     const pathTotalMinutes = allPathTasks.reduce((sum, t: any) => sum + (Number(t?.estimatedMinutes) || 0), 0);
-    const pathHoursFromTasks = allPathTasks.length > 0 ? Math.max(1, Math.ceil(pathTotalMinutes / 60)) : 0;
-    const pathHours = pathHoursFromTasks + Math.ceil(undesignedHours);
+    const pathHoursFromTasks = allPathTasks.length > 0 ? taskMinutesToDisplayHours(pathTotalMinutes) : 0;
+    const pathHours = Math.round((pathHoursFromTasks + undesignedHours) * 10) / 10;
 
     // 可调整性 sidecar 合并：保留已完成任务的标注，清掉被本次重排删除任务的旧键
     const staleAdjustabilityIds = (milestone.subtasks || [])

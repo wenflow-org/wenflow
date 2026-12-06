@@ -44,6 +44,7 @@ import { runManualLogTriage } from './platform-log-triage';
 import {
   execLogsStatsKey,
   execLogsRowsKey,
+  execLogsWeekStart,
   getExecLogsStatsCached,
   getExecLogsRowsCached,
 } from './platform.caches';
@@ -254,9 +255,11 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
         case 'week': {
           /* 2026-12-03 口径对齐：近 7 天 = 今天 + 前 6 个本地日（7 个日桶）。
              原 −7 天实际含 8 个日桶，与成本分析 / 侧栏同名的「近 7 天」对不上账；
-             失败口径统一为 success=false（含超时），与成本 summary、执行日志列表同判据。 */
-          const weekAgo = new Date(today.getTime() - 6 * 86400000);
-          where.calledAt = { gte: weekAgo };
+             失败口径统一为 success=false（含超时），与成本 summary、执行日志列表同判据。
+             2026-12-06：起点改调 execLogsWeekStart（与默认视图预热同源）——
+             此前这里改了 −6，预热仍写 −7；统计缓存键不含 limit，默认视图命中预热的
+             8 日桶、「仅失败」走实时 7 日桶，同一页 368/137 与 162/93 并存。 */
+          where.calledAt = { gte: execLogsWeekStart() };
           break;
         }
         case 'month': {

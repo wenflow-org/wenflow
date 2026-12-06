@@ -71,7 +71,7 @@ async function main() {
   // ── backend/.env ──────────────────────────────────────────
   const env = readEnvFile(envPath);
   if (!env) {
-    fail('backend/.env 不存在', '', 'npm run env:setup（Windows）或 cp backend/.env.example backend/.env 后填写');
+    fail('backend/.env 不存在', '', '运行 npm run env:setup（跨平台），或直接运行 npm run dev 自动生成');
   } else {
     pass('backend/.env 存在');
 
@@ -89,8 +89,8 @@ async function main() {
     const aiKey = env.get('AI_API_KEY') || '';
     const aiPlaceholder = /^(your[-_].*|changeme|sk-xxx|\$\{.*\})$/i.test(aiKey);
     if (!aiUrl || !aiKey || aiPlaceholder) {
-      warn('AI 网关未配置或为占位值', `AI_API_URL=${aiUrl || '(空)'}，AI_API_KEY=${aiKey ? '(已填)' : '(空)'}`,
-        'AI 教学功能不可用；填真实网关地址与 Key 后重启后端');
+      warn('AI 网关尚未配置', `AI_API_URL=${aiUrl || '(空)'}，AI_API_KEY=${aiKey ? '(已填)' : '(空)'}`,
+        '无 Key 启动不受影响；如未在管理后台配置，请登录后打开 /admin 系统设置完成配置');
     } else {
       pass('AI 网关已配置');
     }

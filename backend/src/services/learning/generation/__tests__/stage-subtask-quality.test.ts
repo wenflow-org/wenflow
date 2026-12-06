@@ -73,6 +73,20 @@ describe('assessStageMetaLessons（阶段级）', () => {
   it('空阶段不报违规', () => {
     expect(assessStageMetaLessons([]).valid).toBe(true);
   });
+
+  it('只有 1 节且这一节是伪课 → 判违规（1 阶段 1 节合法后，整段没有实质内容不能漏判）', () => {
+    const result = assessStageMetaLessons([{ title: '写一张时态自检表' }]);
+    expect(result.valid).toBe(false);
+    expect(result.failureReason).toContain('META_ONLY_LESSONS_STAGE');
+    // 反馈要的是「换成有内容的一节课」，不是「多排一节」——不得变成课数下限
+    expect(result.failureReason).toContain('唯一的任务');
+    expect(result.violations).toEqual(['任务 1「写一张时态自检表」']);
+  });
+
+  it('只有 1 节的真实学习课照常通过（不因课数少而判违规）', () => {
+    expect(assessStageMetaLessons([{ title: '限时做一组 20 道时态选择题' }]).valid).toBe(true);
+    expect(assessStageMetaLessons([{ title: '整理两列对照卡：现在完成时 vs 一般过去时', description: '对照例题里的时间轴逐句练习' }]).valid).toBe(true);
+  });
 });
 
 describe('dropCrossStageDuplicates（跨阶段复读删除）', () => {
@@ -156,6 +170,45 @@ describe('dropCrossStageDuplicates（跨阶段复读删除）', () => {
     ];
     const { stages } = dropCrossStageDuplicates(input);
     expect(stages.map((s) => s.stageNumber)).toEqual([3, 1, 2]);
+  });
+
+  /**
+   * 2026-12-05 回归：前缀误杀。
+   *
+   * 旧判据除 0.72 相似度外还有「≥6 字公共前缀/互为包含」，于是**同一材料、不同判断动作**
+   * 的两节合法课被判复读整条删掉。实测 46 条删除里 40 条走的是这条分支，相似度只有 0.03–0.46。
+   * 这几种形态正是 path-task-design 提示词要求「必须分成两节」的——删掉等于把认知递进压平。
+   */
+  describe('不删「同对象、换判断动作」的合法课（前缀误杀回归）', () => {
+    it.each([
+      {
+        note: '两种判断方向（共振结构式标电子给向 vs 画吸电子路径）',
+        a: '用共振结构式标出 -SH、-CO2H 的电子给向',
+        b: '用共振结构式画出 -NO2、-CN 的吸电子路径',
+      },
+      {
+        note: '同对象不同判断（标电子给向 vs 判活化钝化）',
+        a: '给这五个分子标出电子给向',
+        b: '给这五个分子判活化或钝化',
+      },
+      {
+        note: '讲解→连判（真实路径 lp_1795206803647 阶段 2 被删的两节之一）',
+        a: 'legacy-api-3 的三条路标分别落在哪台节点，各该动 Pod 还是动节点',
+        b: 'legacy-api-3 三条路标连判，指出各自该动 Pod 还是节点',
+      },
+      {
+        note: '检查 vs 改写（同一份要求，动作不同）',
+        a: '拿《物理学报》对数据集自明性的要求，回查一篇锂电池摘要的结果句追不追得到底',
+        b: '拿《物理学报》对数据集自明性的要求，改写自己的摘要结果句',
+      },
+    ])('$note', ({ a, b }) => {
+      const { dropped, stages } = dropCrossStageDuplicates([
+        { stageNumber: 1, subtasks: [{ title: a }] },
+        { stageNumber: 2, subtasks: [{ title: b }] },
+      ]);
+      expect(dropped).toHaveLength(0);
+      expect(stages[1].subtasks).toHaveLength(1);
+    });
   });
 });
 

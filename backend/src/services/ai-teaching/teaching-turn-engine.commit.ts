@@ -458,7 +458,7 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
       });
       recordDegradation({
         source: 'ai-teaching/teaching-turn-checkpoint',
-        faultCategory: 'SCHEMA_VIOLATION',
+        faultCategory: 'MODEL_OUTPUT_REWRITTEN',
         severity: 'P2_DEGRADED',
         impactedDimensions: ['checkpoint.answerKey'],
         mitigationApplied: 'flag-answer-on-board-face',
@@ -522,7 +522,7 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
       });
       recordDegradation({
         source: 'ai-teaching/teaching-turn-checkpoint',
-        faultCategory: 'SCHEMA_VIOLATION',
+        faultCategory: 'CHECKPOINT_SUPPRESSED',
         severity: 'P2_DEGRADED',
         impactedDimensions: ['checkpoint.question'],
         mitigationApplied: 'suppress-duplicate-checkpoint',
@@ -551,7 +551,7 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
       });
       recordDegradation({
         source: 'ai-teaching/teaching-turn-checkpoint',
-        faultCategory: 'SCHEMA_VIOLATION',
+        faultCategory: 'CHECKPOINT_SUPPRESSED',
         severity: 'P2_DEGRADED',
         impactedDimensions: ['checkpoint.question'],
         mitigationApplied: 'suppress-consecutive-recall-checkpoint',

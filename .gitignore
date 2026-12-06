@@ -54,6 +54,9 @@ dist-ssr
 !backend/prisma/migrations/**
 !backend/prisma/system/migrations/**
 
+# Prisma generated clients (built locally/in CI via prisma:generate)
+backend/src/generated/
+
 # Backups
 *.sql
 !backend/prisma/migrations/**/*.sql
@@ -219,58 +222,18 @@ test_dialogue.py
 
 nul
 
-# Local architecture docs (track only current spec/result docs; archive, history, design drafts, survey snapshots & changelogs stay untracked locally)
+# Local architecture docs (track only organized spec/guide directories & generated pipeline maps)
 doc/*
-# 例外：管理端视觉层规范（terminology-guard 等守卫按路径做存在性校验）
-!doc/ADMIN_VISUAL_LAYER_SPEC.md
-# 例外：Prompt 缓存优化技术文档（缓存口径与运维配置的权威引用）
-!doc/PROMPT_CACHE_OPTIMIZATION.md
-!doc/SKILL_PROTOCOL_V4.md
-# 例外：全管线索引（pipeline:map 生成、pipeline:map:check 校验）
+!doc/README.md
 !doc/PIPELINE_MAP.md
 !doc/PIPELINE_PROMPTS.md
 !doc/pipeline-map.json
-!doc/README.md
-!doc/EDUCATIONAL_THEORY_MAP.md
-# 例外：教学图证据分级与图型盘点（README 文档表按路径引用）
-!doc/DIAGRAM_PEDAGOGY_RESEARCH.md
-# 例外：Goal / Path 澄清契约（目标澄清与路径规划的现行契约）
-!doc/GOAL_PATH_CLARIFICATION_CONTRACT.md
-!doc/PATH_PRODUCTION_REPLAN_CONTRACT.md
-!doc/PATH_PRODUCTION_REPLAN_CONTRACT.en.md
-!doc/VIRTUAL_LEARNER_CHAIN.md
-!doc/VIRTUAL_LEARNER_DESIGN.md
-!doc/LEARNER_MODEL_ARCHITECTURE.md
-!doc/LEARNER_MODEL_ARCHITECTURE.en.md
-!doc/LEARNER_STATE_REVIEW_DESIGN.md
-!doc/ADMIN_TERMINOLOGY_AUDIT.md
-!doc/ADMIN_OPERATIONS_MANUAL.md
-!doc/AGENT_IO_DESIGN_V3.md
-!doc/SKILL_DEVELOPMENT_GUIDE.md
-# 例外：Prompt 调整指引（prompts/_README.md「如何修改 Prompt」按路径引用它）
-!doc/PROMPT_ADJUSTMENT_GUIDE.md
-!doc/AGENT_SKILL_MANUAL.md
-!doc/UPGRADE_DIRECTION_20Q.md
-!doc/LEARNER_CENTER_AND_STATE_FUSION.md
-!doc/MODEL_GATEWAY_DESIGN.md
-# 例外：KC 概念身份/图 与 多路径信号作用域（协议与架构文档按路径引用）
-!doc/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md
-!doc/KC_MULTIPATH_AND_LEARNER_SIGNAL_SCOPE.md
-# 例外：管理端列宽规范（活规范）
-!doc/ADMIN_COLUMN_WIDTH_SPEC.md
-# 例外：管理端表头规范（活规范：守卫按路径做存在性校验）
-!doc/ADMIN_TABLE_HEADER_SPEC.md
-# 例外：模型接入与配置设计（模型设置弹层/默认模型单档化的设计依据）
-!doc/MODEL_SETUP_AND_CONFIG_DESIGN.md
-# 例外：虚拟学习者日期模拟（接口契约 + 设计）
-!doc/VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT.md
-!doc/VIRTUAL_LEARNER_SIMULATED_DAY_DESIGN.md
-# 例外：会话大 JSON 增量化设计
-!doc/SESSION_JSON_INCREMENTAL_DESIGN.md
-# 例外：开发脚本手册
-!doc/DEV_SCRIPTS.md
-# 例外：平台测量语料（冻结考卷语料 + 双臂协议；runner/CI 包装测试按路径校验该语料 sha256）
-!doc/measurement/
+!doc/images/
+!doc/architecture/
+!doc/guides/
+!doc/admin/
+!doc/virtual-lab/
+!doc/pedagogy/
 doc/local/
 
 # Playwright MCP 会话临时文件
@@ -334,6 +297,8 @@ backend/scripts/measurement-verify/out/
 .tmp-batch/
 backend/.tmp-*
 backend/scripts/tmp-*
+# 探针脚本的一次性运行产物（probe-*.json 等；可复跑，不入库）
+backend/tmp/
 *.out.txt
 .tmp-*
 backend/scripts/measurement-probe/out*/

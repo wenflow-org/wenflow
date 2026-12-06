@@ -1,7 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import prisma from '../../../config/database';
 import { logger } from '../../../utils/logger';
-import { clampMilestonesWithLog } from './path-budget-clamp';
 import { ownerContextOverride } from './owner-context';
 import { withTransaction } from '../../../utils/with-transaction';
 import { executeSkill } from '../../../skills';
@@ -181,7 +180,8 @@ export function normalizeCognitiveDesign(
         role: index === 0 ? 'hub' : 'supporting',
         description: index === 0
           ? `优先围绕「${name}」建立第一层可迁移能力。`
-          : `作为后续阶段补充，用来支撑「${name}」相关任务推进。`
+          // 不写「后续阶段」：单阶段路径（2026-12-05 起合法）没有后续阶段，支撑概念照样成立
+          : `支撑概念，用来支撑「${name}」相关任务推进。`
       });
     });
   }
@@ -199,7 +199,6 @@ export function normalizeCognitiveDesign(
       : fallbackDomain,
     coreConcepts: normalizedConcepts,
     ...(candidate?.prerequisiteTree ? { prerequisiteTree: candidate.prerequisiteTree } : {}),
-    ...(candidate?.loadProfile ? { loadProfile: candidate.loadProfile } : {}),
     ...(candidate?.domainAnchors ? { domainAnchors: candidate.domainAnchors } : {}),
     ...(candidate?.topology ? { topology: candidate.topology } : {}),
   };
@@ -319,7 +318,6 @@ export function buildPathCognitiveDesign(data: GeneratePathData, analysis: any):
         : getSceneFramingFallbackDomain(sceneFraming) || analysis?.subject || data.description,
       coreConcepts: generatedCoreConcepts,
       prerequisiteTree: (generatedCognitiveDesign as any)?.prerequisiteTree ?? undefined,
-      loadProfile: (generatedCognitiveDesign as any)?.loadProfile ?? undefined,
       domainAnchors: normalizeDomainAnchors((generatedCognitiveDesign as any)?.domainAnchors),
       topology: normalizePathTopology((generatedCognitiveDesign as any)?.topology) ?? undefined,
     },

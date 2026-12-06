@@ -272,6 +272,22 @@ describe('卡头工具条几何', () => {
     expect(cols).toMatch(/mk-cols__reset[^>]*>\s*恢复默认/)
   })
 
+  /* 2026-12-06 用户「这个右上角没有统一设计」（卡库截图：页头三颗按钮压在
+     卡片/表格 + 搜索 + 批量选择 同一列上）：页头此前是「工具条减 4」的紧凑档，
+     与紧挨着的工具栏差 4px。现在取消紧凑档，页头动作区直接用令牌本身。 */
+  it('页头动作区与工具条同一档：页头按钮/下拉/范围器都取 --mk-ctrl-h，不再减 4', () => {
+    const pagehead = readFileSync(
+      resolve(__dirname, '../../../components/mk/MkPageHead.vue'),
+      'utf8'
+    ).replace(/\r\n/g, '\n')
+    expect(pagehead).toMatch(/\.mk-pagehead__actions :deep\(\.mk-btn\) \{\n\s*height: var\(--mk-ctrl-h\)/)
+    expect(pagehead).toMatch(/\.mk-pagehead__text \{ min-width: 0; min-height: var\(--mk-ctrl-h\)/)
+    expect(pagehead, '紧凑档（减 4px）应退役').not.toMatch(/calc\(var\(--mk-ctrl-h\) - 4px\)/)
+    // 数据范围器（真实/仿真/全部）与工具条同档；滑块 = 外槽减内衬与描边 6
+    expect(block('.mk-scope')).toContain('height: var(--mk-ctrl-h)')
+    expect(block('.mk-scope__item')).toContain('height: calc(var(--mk-ctrl-h) - 6px)')
+  })
+
   it('搜索框按占位文本自适应，长占位不再被裁', () => {
     const b = block('.mk-card__head-right .mk-search > .mk-filter__input')
     expect(b).toContain('field-sizing: content')

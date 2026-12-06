@@ -23,6 +23,65 @@
       </template>
     </MkPageHead>
 
+    <!-- 首次无 Key / 未选默认模型时的引导卡：仅在 apiConfig 已成功加载且主通道未就绪时出现，配好后自动退场 -->
+    <section v-if="showOnboarding" class="mk-card ov-onboard" aria-label="首次使用引导">
+      <div class="mk-card__head">
+        <div class="ov-onboard__head-id">
+          <span class="mk-badge mk-badge--warn">首次初始化</span>
+          <span class="mk-card__title">欢迎使用问流后台，完成模型接入后即可开启完整教学体验</span>
+        </div>
+        <button type="button" class="mk-link ov-onboard__dismiss" @click="dismissOnboarding">暂先收起</button>
+      </div>
+      <div class="ov-onboard__body">
+        <p class="ov-onboard__sub">当前已允许无密钥浏览界面。按以下步骤接好对话模型，目标澄清、路径生成与课堂教学即可正常运转。</p>
+        <div class="ov-onboard__steps">
+          <div class="ov-onboard__step" :class="{ 'ov-onboard__step--done': onboardConnReady }">
+            <div class="ov-onboard__step-top">
+              <strong class="ov-onboard__step-title">1. 服务连接与密钥</strong>
+              <span class="mk-badge" :class="onboardConnReady ? 'mk-badge--ok' : 'mk-badge--warn'">{{ onboardConnReady ? '已连接' : '待配置' }}</span>
+            </div>
+            <p class="ov-onboard__step-desc">填入兼容接口地址与 API 密钥，并测试连通性</p>
+            <div class="ov-onboard__step-acts">
+              <button
+                type="button"
+                class="mk-btn mk-btn--sm"
+                :class="{ 'mk-btn--primary': !onboardConnReady }"
+                @click="openModelSetup(true)"
+              >{{ onboardConnReady ? '查看连接' : '去配置' }}</button>
+            </div>
+          </div>
+
+          <div class="ov-onboard__step" :class="{ 'ov-onboard__step--done': onboardModelReady }">
+            <div class="ov-onboard__step-top">
+              <strong class="ov-onboard__step-title">2. 默认对话模型</strong>
+              <span class="mk-badge" :class="onboardModelReady ? 'mk-badge--ok' : 'mk-badge--warn'">{{ onboardModelReady ? '已设定' : '待选择' }}</span>
+            </div>
+            <p class="ov-onboard__step-desc">{{ onboardModelReady ? `当前默认：${liveApiConfig?.defaultModel}` : '从上游模型列表引入模型，设为平台默认' }}</p>
+            <div class="ov-onboard__step-acts">
+              <button
+                type="button"
+                class="mk-btn mk-btn--sm"
+                :class="{ 'mk-btn--primary': onboardConnReady && !onboardModelReady }"
+                @click="openModelSetup(false)"
+              >{{ onboardModelReady ? '管理模型' : '去选择' }}</button>
+            </div>
+          </div>
+
+          <div class="ov-onboard__step">
+            <div class="ov-onboard__step-top">
+              <strong class="ov-onboard__step-title">3. 扩展能力与工具</strong>
+              <span class="mk-badge mk-badge--muted">按需启用</span>
+            </div>
+            <p class="ov-onboard__step-desc">向量、重排模型与联网搜索等能力按需启用，未配也会平稳降级</p>
+            <div class="ov-onboard__step-acts">
+              <button type="button" class="mk-btn mk-btn--sm" @click="openSceneWith('system-settings', { tab: 'addons' })">插件与扩展</button>
+              <button type="button" class="mk-link" @click="openLearnerHome">打开学习端</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- KPI：统一走共享 MkKpi（clickable 渲染真 <button>，Enter/Space/焦点环天然可用）+ .mk-kpi-grid。
          卡面副行 = 口径短语（live.ts kpis.hint：范围 / 分母 / 筛选），数值类（趋势、分解、对照、
          总用户数、活跃 Skill 数）一律随长释进 tooltip——2026-10-19 用户走查「hint 在报读数」，
@@ -408,6 +467,7 @@ import {
   liveOverviewFull, overviewHideTest, refreshLiveOverview, liveLoading, liveRefreshing,
   liveVirtualRunStats, liveVirtualStatsError, liveVirtualStatsLoaded, liveVirtualStatsLoading,
   liveVirtualSessionStats, liveAutopilotConcurrency, liveFailures,
+  liveApiConfig,
   retryLiveVirtualStats, loadLiveData,
   skillDisplayName,
   recentActivityText, type LiveOverviewFull
@@ -432,6 +492,31 @@ type Tone = 'ok' | 'warn' | 'bad' | 'muted';
 type BriefData = LiveOverviewFull;
 
 const data = computed<BriefData | null>(() => liveOverviewFull.value);
+
+/* ===== 首次初始化欢迎引导（无 Key 启动后直达 /admin 引导配置）===== */
+const ONBOARD_DISMISS_KEY = 'wenflow_admin_onboard_dismissed';
+function readDismissedState(): boolean {
+  try { return sessionStorage.getItem(ONBOARD_DISMISS_KEY) === '1'; } catch { return false; }
+}
+const onboardDismissed = ref(readDismissedState());
+const onboardConnReady = computed(() => Boolean(liveApiConfig.value?.apiUrl?.trim() && liveApiConfig.value?.apiKeyConfigured));
+const onboardModelReady = computed(() => Boolean(liveApiConfig.value?.defaultModel?.trim()));
+const showOnboarding = computed(() => {
+  if (onboardDismissed.value) return false;
+  if (liveFailures.value.apiConfig || !liveApiConfig.value) return false;
+  return !onboardConnReady.value || !onboardModelReady.value;
+});
+function dismissOnboarding() {
+  onboardDismissed.value = true;
+  try { sessionStorage.setItem(ONBOARD_DISMISS_KEY, '1'); } catch { /* ignore */ }
+}
+function openModelSetup(autoOpenModal: boolean) {
+  openSceneWith('system-settings', autoOpenModal ? { tab: 'api', setup: '1' } : { tab: 'api' });
+}
+function openLearnerHome() {
+  if (appRouter) void appRouter.push({ path: '/', query: {} });
+  else window.location.assign('/');
+}
 
 /* ===== 教学闭环条（原型 .loop）=====
    五环规模：对话/路径/评估在 overview/stats 里（随轮询刷新）；
@@ -883,6 +968,9 @@ const simTitle = computed(() => {
 /* 全页唯一的告警面是「待处理事项」卡：原顶部状态条的取色/结论/动作逻辑随横幅一并退役
    （2026-11-11 用户「功能重叠了，上方的就不要了，放到下面的待处理卡片里面吧」）。 */
 const failed7d = computed(() => Number(data.value?.usage?.failed7d ?? 0))
+/* 执行日志同窗失败行数（全账号、含网关层）：与 failed7d 是两个范围，只用于悬停说明
+   把「8 次」与侧栏「93」对上。旧快照没这个字段时为 undefined（说明里省略该句）。 */
+const logFailed7d = computed(() => data.value?.usage?.logFailed7d)
 
 /* ===================== row3 第三卡：虚拟学习者看板 =====================
    与状态条的「仿真 ·」读数同源（live.ts 的 virtuals 域与运行统计域），本页 boot 时就已拉取。
@@ -1271,7 +1359,15 @@ const todoItems = computed<TodoItem[]>(() => {
       key: 'failures',
       text,
       main: text,
-      title: `真实学习者口径：${text}。点击落到执行日志的失败筛选（日志含虚拟学习者 / 测试账号，总数会更多）`,
+      /* 2026-12-06 复查：原写「真实学习者口径」，但后端这份聚合走的是**非虚拟口径**
+         （realUserSet = 非虚拟账号，测试/审计账号照常计入，见 platform-overview.service.ts
+         「运行量口径」注释），只有虚拟学习者被剔除。文案按实际口径写，避免读者
+         把它当「真实账号 24 次」再对照用户账号页的数。
+         2026-12-07：再补执行日志同窗失败总数——侧栏角标「93」与本卡「8」同屏看像打架，
+         说明里直接给出 93，读者不必自己换算两套范围。旧快照没有这个字段时退回原措辞。 */
+      title: logFailed7d.value === undefined
+        ? `按非虚拟账号统计（含测试/审计账号），且只数 Skill/Agent 执行（不含网关层）：${text}。点击落到执行日志的失败筛选，日志另含虚拟学习者与网关层记录，总数会更多`
+        : `按非虚拟账号统计（含测试/审计账号），且只数 Skill/Agent 执行（不含网关层）：${text}。点击落到执行日志的失败筛选。同窗日志的失败共 ${logFailed7d.value} 次（另含虚拟学习者与网关层记录）`,
       tone: todayFailed.value > 0 ? 'bad' : 'warn',
       actLabel: '去排查',
       action: todayFailed.value > 0 ? investigateTodayFailures : () => jumpToFailures(''),
@@ -1444,6 +1540,34 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
 /* 2026-12-03：总览要锁进一屏。底部 48px 是长页滚动到底的呼吸位，本页内容已满高，
    留 20px 即可（与 fill 页同一 token）；卡片体同步 18 → 14，三行各收 12px。 */
 .ov-page { padding-bottom: var(--mk-page-pad-b-fill); }
+.ov-onboard__head-id { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ov-onboard__dismiss { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.ov-onboard__body { padding: 14px; display: grid; gap: 12px; }
+.ov-onboard__sub { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.ov-onboard__steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.ov-onboard__step {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  padding: 12px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-md);
+  background: color-mix(in srgb, var(--mk-surface-2) 50%, var(--mk-surface));
+}
+.ov-onboard__step--done {
+  border-color: color-mix(in srgb, var(--mk-green) 35%, var(--mk-line));
+}
+.ov-onboard__step-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ov-onboard__step-title { font-size: var(--mk-fs-body); font-weight: 600; color: var(--mk-ink); }
+.ov-onboard__step-desc { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.5; }
+.ov-onboard__step-acts { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+@media (max-width: 960px) {
+  .ov-onboard__steps { grid-template-columns: minmax(0, 1fr); }
+}
 .ov-card__body { padding: 14px; }
 /* 卡内 0 行空态（2026-10-24 用户「最近事件设计有问题」）：卡体转 flex 列，空态吃掉剩余高度并居中——
    此前「暂无动态」这类小字被 flex:1 的列表容器顶到卡底，卡头之下两百多像素空白。

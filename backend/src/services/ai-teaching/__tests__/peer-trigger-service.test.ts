@@ -7,7 +7,13 @@
  * ③ 关键词不再裸子串——「会不会/是不是」式反问语气不命中（生产实证 pcl 1791288425961）；
  * ④ 老师本轮在布置独立作业/等学生作答时，自动触发一律让路（model-control 除外）。
  */
-import { PeerTriggerService, hasHelpSignal, detectAwaitingLearnerWork } from '../PeerTriggerService';
+import {
+  PeerTriggerService,
+  hasHelpSignal,
+  detectAwaitingLearnerWork,
+  isHelpKeywordContradictedByUnderstanding,
+} from '../PeerTriggerService';
+import { findHelpSignalKeyword } from '../../../config/pedagogy.config';
 import type { TeachingSessionRecord } from '../TeachingSessionRepository';
 
 const service = new PeerTriggerService();
@@ -205,5 +211,98 @@ describe('PeerTriggerService · 低理解度窗口（不可观测不触发）', 
     const session = lowWindowSession(null);
     const out = output({ analysis: { understanding: 0.1, cognitiveLevel: 'understand' } });
     expect(service.shouldTrigger(session, out, '接着说')).toBe(false);
+  });
+});
+
+/**
+ * 2026-12-06 追加：回放 454 次伴学调用入参，关键词路径 258 次，其中「不会」228 次——216 次老师模型给本轮
+ * 的理解度读数 ≥ 0.5。那些是答题里的「B. 不会」「不会退档」「这样就不会串位」，学生答对了、情绪也积极，
+ * 伴学还在旁边插一句类比或反问。带「帮助」的 5 次全是普通动词（它能帮助求出 / 帮助不大 / 在别人帮助下）。
+ * 下面正例/负例取自那批原话。
+ */
+describe('PeerTriggerService：求助词与理解度读数、「帮助」的求助形态（2026-12-06）', () => {
+  const session = () => sessionWith([{ role: 'assistant', content: '上一轮老师讲解' }]);
+  const atUnderstanding = (understanding: number | null, reply = '对，这一格按这个口径填。') =>
+    output({ reply, analysis: { understanding, cognitiveLevel: 'understand' } });
+
+  it('答题里的「不会」+ 老师模型读数不低 → 不触发', () => {
+    for (const [text, understanding] of [
+      ['理解检查：你用手轻轻贴着墙，但没推也没拉，墙会给你摩擦力？ 我的答案：B. 不会，因为没有相对运动趋势', 0.75],
+      ['行，那我回去做的时候，每道题先写哪一项在变、增还是减，写完了再想电流方向。 这样口诀就不会瞎套了。', 0.9],
+      ['勾了服从调剂，热门专业满了以后，档案会被调到组里还有空额的专业去，不会退出来。', 0.75],
+      ['我的答案：A. 不会了，测试折全程只被 transform 一次，没有任何 fit 落在它上面', 0.75],
+    ] as Array<[string, number]>) {
+      expect(hasHelpSignal(text)).toBe(true); // 关键词本身仍命中
+      expect(service.shouldTrigger(session(), atUnderstanding(understanding), text)).toBe(false);
+    }
+  });
+
+  it('「我不会」+ 读数低或没有读数 → 照旧触发', () => {
+    const stuck = '关系格我不会写……把AB=AC和AD⊥BC一起顶出什么我真的说不上来。';
+    expect(service.shouldTrigger(session(), atUnderstanding(0.35), stuck)).toBe(true);
+    expect(service.shouldTrigger(session(), atUnderstanding(null), stuck)).toBe(true);
+  });
+
+  it('不懂 / 不明白 / 搞不懂 不受读数影响', () => {
+    const partial = '可是要我把「50千米/每小时」补成「1小时时间」时，我还是不明白这个1小时是哪来的。';
+    expect(service.shouldTrigger(session(), atUnderstanding(0.7), partial)).toBe(true);
+    expect(service.shouldTrigger(session(), atUnderstanding(0.8), '这里我搞不懂，帮我讲讲')).toBe(true);
+  });
+
+  it('「帮助」作普通动词不算求助；求助形态仍算', () => {
+    for (const text of [
+      '我的答案：A. 条件，因为它能帮助求出每小时走多少千米',
+      '学生独立能做到的水平和在别人帮助下能达到的潜在水平之间的差距',
+      '新品对明年业绩帮助不大？',
+    ]) {
+      expect(hasHelpSignal(text)).toBe(false);
+    }
+    for (const text of ['我需要帮助', '能帮助我一下吗', '老师，能帮助我吗？', '能不能给点帮助']) {
+      expect(hasHelpSignal(text)).toBe(true);
+    }
+  });
+
+  it('findHelpSignalKeyword 返回命中的词；isHelpKeywordContradictedByUnderstanding 只否决「不会」且有读数', () => {
+    expect(findHelpSignalKeyword('我觉得顺序不会变')).toBe('不会');
+    expect(findHelpSignalKeyword('我还是不懂')).toBe('不懂');
+    expect(findHelpSignalKeyword('继续')).toBeNull();
+
+    expect(isHelpKeywordContradictedByUnderstanding('不会', 0.5)).toBe(true);
+    expect(isHelpKeywordContradictedByUnderstanding('不会', 0.49)).toBe(false);
+    expect(isHelpKeywordContradictedByUnderstanding('不会', null)).toBe(false);
+    expect(isHelpKeywordContradictedByUnderstanding('不懂', 0.9)).toBe(false);
+    expect(isHelpKeywordContradictedByUnderstanding(null, 0.9)).toBe(false);
+  });
+});
+
+/**
+ * 求助意图改由决策模型的前置判定裁决（2026-12-06）：本轮带判定时以判定为准，关键词不参与；
+ * 不带判定（未启用 / 超时 / 旧夹具）才退回关键词路径。
+ */
+describe('PeerTriggerService：求助意图以判定为准', () => {
+  const session = () => sessionWith([{ role: 'assistant', content: '上一轮老师讲解' }]);
+  const outputWith = (understanding: number | null) =>
+    output({ reply: '对，这一格按这个口径填。', analysis: { understanding, cognitiveLevel: 'understand' } });
+  const precheckWith = (helpRequest: boolean): Parameters<PeerTriggerService['shouldTrigger']>[3] => ({
+    studentNeed: 'continue', studentNeedConfidence: 0.9, helpRequest, helpConfidence: helpRequest ? 0.9 : 0.1,
+  } as unknown as NonNullable<Parameters<PeerTriggerService['shouldTrigger']>[3]>);
+
+  it('判定为求助：句子里没有关键词也触发', () => {
+    expect(service.shouldTrigger(session(), outputWith(0.8), '这步卡住了，不知道从哪下手', precheckWith(true))).toBe(true);
+  });
+
+  it('判定不是求助：句子里有关键词也不触发', () => {
+    expect(service.shouldTrigger(session(), outputWith(0.3), '这里我搞不懂，帮我讲讲', precheckWith(false))).toBe(false);
+  });
+
+  it('判定路径不再过理解度读数（那一道只管关键词路径的「不会」）', () => {
+    expect(service.shouldTrigger(session(), outputWith(0.9), '这个我不会', precheckWith(true))).toBe(true);
+  });
+
+  it('不带判定 / 旧判定没有求助字段 → 关键词路径照旧', () => {
+    expect(service.shouldTrigger(session(), outputWith(0.8), '这里我搞不懂，帮我讲讲')).toBe(true);
+    const legacy = { studentNeed: 'continue', studentNeedConfidence: 0.9 } as unknown as NonNullable<Parameters<PeerTriggerService['shouldTrigger']>[3]>;
+    expect(service.shouldTrigger(session(), outputWith(0.8), '这里我搞不懂，帮我讲讲', legacy)).toBe(true);
+    expect(service.shouldTrigger(session(), outputWith(0.8), '这步卡住了，不知道从哪下手', legacy)).toBe(false);
   });
 });

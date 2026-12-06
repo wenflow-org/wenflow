@@ -6,12 +6,18 @@
  * 2) “我懂了，继续”是 masteryClaim，不是 skipAssessmentRequest——不能成为跳过检查点的通行证。
  */
 import {
+  applyBoardPresenceGate,
   normalizeTeachingPrecheck,
   runTeachingPrecheck,
   shouldRunTeachingPrecheck,
   resolveTeachingPrecheckMode,
   resolveTeachingPrecheckForTurn,
 } from '../teaching-precheck.service';
+import { logger } from '../../../utils/logger';
+
+jest.mock('../../../utils/logger', () => ({
+  logger: { info: jest.fn(), warn: jest.fn(), debug: jest.fn(), error: jest.fn() },
+}));
 
 const answer = (noul: number) => ({ type: 'noul', noul });
 const choice = (picked: string, probability = 0.95) => ({
@@ -82,6 +88,64 @@ describe('normalizeTeachingPrecheck', () => {
     expect(normalizeTeachingPrecheck(null)).toBeNull();
     expect(normalizeTeachingPrecheck({})).toMatchObject({ studentNeed: 'other' });
   });
+
+  it('跳过讲解 / 结束本课按 high 档（0.85）采信，需要帮助按 0.75', () => {
+    const justBelow = normalizeTeachingPrecheck({
+      need: choice('continue'),
+      skip_explanation_request: answer(0.84),
+      end_lesson_request: answer(0.84),
+      help_request: answer(0.74),
+    });
+    expect(justBelow).toMatchObject({
+      skipExplanationRequest: false,
+      endLessonRequest: false,
+      helpRequest: false,
+      // 概率原样保留，影子期据此定阈值
+      skipExplanationConfidence: 0.84,
+      endLessonConfidence: 0.84,
+      helpConfidence: 0.74,
+    });
+
+    const over = normalizeTeachingPrecheck({
+      need: choice('continue'),
+      skip_explanation_request: answer(0.85),
+      end_lesson_request: answer(0.86),
+      help_request: answer(0.75),
+    });
+    expect(over).toMatchObject({
+      skipExplanationRequest: true,
+      endLessonRequest: true,
+      helpRequest: true,
+    });
+  });
+
+  it('旧调用方没问这三项：字段为 false，概率为 0', () => {
+    expect(normalizeTeachingPrecheck({ need: choice('continue') })).toMatchObject({
+      skipExplanationRequest: false,
+      endLessonRequest: false,
+      helpRequest: false,
+    });
+  });
+});
+
+describe('applyBoardPresenceGate', () => {
+  const withSchemaChange = () => normalizeTeachingPrecheck({
+    need: choice('explain'),
+    schema_change_request: answer(0.9),
+  });
+
+  it('无板书 → 改结构请求不成立', () => {
+    expect(applyBoardPresenceGate(withSchemaChange(), false)).toMatchObject({
+      schemaChangeRequest: false,
+      schemaChangeConfidence: 0,
+    });
+  });
+
+  it('有板书 / 未知 → 不动；空判定原样返回', () => {
+    expect(applyBoardPresenceGate(withSchemaChange(), true)?.schemaChangeRequest).toBe(true);
+    expect(applyBoardPresenceGate(withSchemaChange(), undefined)?.schemaChangeRequest).toBe(true);
+    expect(applyBoardPresenceGate(null, false)).toBeNull();
+  });
 });
 
 describe('runTeachingPrecheck', () => {
@@ -151,6 +215,26 @@ describe('runTeachingPrecheck', () => {
     );
     expect(value).toMatchObject({ skipAssessmentRequest: true, masteryClaim: false });
   });
+
+  it('请求里带上跳过讲解 / 结束本课 / 需要帮助三个意图问题', async () => {
+    const decideImpl = jest.fn(async (request: { questions: Record<string, unknown> }) => {
+      expect(Object.keys(request.questions)).toEqual(expect.arrayContaining([
+        'skip_explanation_request', 'end_lesson_request', 'help_request',
+      ]));
+      return {
+        model: 'test-model',
+        provider: 'startlux' as const,
+        answers: {
+          need: choice('continue'),
+          skip_explanation_request: answer(0.9),
+          end_lesson_request: answer(0.1),
+          help_request: answer(0.8),
+        },
+      };
+    });
+    const value = await runTeachingPrecheck({ message: '别讲了，直接考我' }, { decideImpl });
+    expect(value).toMatchObject({ skipExplanationRequest: true, endLessonRequest: false, helpRequest: true });
+  });
 });
 
 describe('本地预筛 / 模式', () => {
@@ -166,6 +250,18 @@ describe('本地预筛 / 模式', () => {
     expect(shouldRunTeachingPrecheck('先别考我，先讲一下')).toBe(true);
     expect(shouldRunTeachingPrecheck('我看不到这张图')).toBe(true);
     expect(shouldRunTeachingPrecheck('直接告诉我答案')).toBe(true);
+  });
+
+  it('结束语 / 求助 / 跳过讲解的信号也进判定（预筛只决定要不要问）', () => {
+    for (const message of [
+      '今天就到这儿吧，谢谢老师',
+      '老师我下课了，再见',
+      '这题我不会，卡住了',
+      '能不能给点帮助',
+      '别讲了，直接考我',
+    ]) {
+      expect(shouldRunTeachingPrecheck(message)).toBe(true);
+    }
   });
 
   it('可用环境变量强制关闭预筛', () => {
@@ -198,6 +294,35 @@ describe('本地预筛 / 模式', () => {
     expect(value).toBeNull();
     await new Promise((resolve) => setImmediate(resolve));
     expect(decideImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('shadow 把判定概率和词面基线一起记日志（影子期对照两种判法）', async () => {
+    process.env.TEACHING_PRECHECK_MODE = 'shadow';
+    (logger.info as jest.Mock).mockClear();
+    const decideImpl = jest.fn(async () => ({
+      model: 'test-model',
+      provider: 'startlux' as const,
+      answers: {
+        need: choice('continue'),
+        end_lesson_request: answer(0.62),
+        help_request: answer(0.9),
+      },
+    }));
+    const value = await resolveTeachingPrecheckForTurn({
+      messages: [{ role: 'user', content: '今天就到这儿吧' }],
+      options: { decideImpl },
+      shadowBaseline: (message) => ({ endLesson: message.includes('下课') }),
+    });
+    expect(value).toBeNull();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const shadowCall = (logger.info as jest.Mock).mock.calls
+      .find(([message]) => message === '[teaching-precheck][shadow]');
+    expect(shadowCall?.[1]).toMatchObject({
+      intents: { endLesson: 0.62, help: 0.9 },
+      baseline: { endLesson: false },
+      hits: ['help'],
+    });
   });
 
   it('on 返回判定结果；off 不调用', async () => {

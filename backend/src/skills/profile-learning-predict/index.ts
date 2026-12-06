@@ -180,12 +180,13 @@ export async function learningPredictor(
       // 新契约把自由描述放 toneDetail；兼容旧契约时才从 predictedTone 读取自由文本。
       const toneText = explicitToneDetail || rawTone;
       const toneInferred = inferToneEnum(toneText);
-      // 语义可分类 → 用推断枚举（「反复卡壳」不再落 smooth）；纯无法分类/缺失 → 保持历史兜底 smooth，
-      // 但原文经 toneDetail 透传（不再静默抹掉）。显式 smooth 与 detail 的负向语义冲突时取非乐观侧。
-      const tone: (typeof TONES)[number] =
-        toneExact === 'smooth' && (toneInferred === 'struggle' || toneInferred === 'fatigue')
-          ? toneInferred
-          : toneExact ?? toneInferred ?? 'smooth';
+      // 模型给了严格枚举就以它为准；只有模型给的是自由描述/缺失时才退到关键词推断（纯无法分类保持历史兜底
+      // smooth，原文经 toneDetail 透传）。
+      // 2026-12-06 之前还有一条「显式 smooth 但 detail 里出现卡壳/疲劳字样就改判」——留存语料回放
+      // （2,865 次成功预测，predictedTone 全部是严格枚举）：它改写了 272 次（9.5%），每次都与模型自己的结论
+      // 相反——模型写的是「整体顺畅…可能短暂放慢，但不至于反复卡壳」「疲劳低」，被关键词读成吃力/疲劳，
+      // 再带进教学回合与开场的提示词。关键词推断对模型输出的覆写，272 次里没有一次是对的。
+      const tone: (typeof TONES)[number] = toneExact ?? toneInferred ?? 'smooth';
 
       const depthExact = DEPTHS.includes(rawDepth as (typeof DEPTHS)[number])
         ? (rawDepth as (typeof DEPTHS)[number])

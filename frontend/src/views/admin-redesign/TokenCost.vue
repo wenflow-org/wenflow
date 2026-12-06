@@ -12,7 +12,7 @@
              仿真花费要能单独看，也要能和真实消耗合成总额。 -->
         <!-- 账号口径（2026-12-05 统一为全站三段器）：真实 / 仿真 / 全部。
              此前是本地 mk-seg，文案里重复「仅」字、激活态刷亮底，与 Quiet UI 打架；
-             现在与学习业务五页共用 ScopeSegmentedControl（明暗差材质、28px 等高）。
+             现在与学习业务五页共用 ScopeSegmentedControl（明暗差材质、与工具条同一档高度）。
              顺序也改成与其他页一致的「窄 → 窄 → 宽」，默认落「真实」——
              先看真人花了多少，再决定要不要把仿真一起算进来。 -->
         <ScopeSegmentedControl
@@ -1055,10 +1055,10 @@ const trendCols = computed(() => trend.value.map((d) => {
    卡片在窄视口下易贴底被裁。.mk-page 全局已留 48px 呼吸位；这里再兜底一层最小底部留白，
    确保最后一行的 3px 不被视口/外层容器直接截断（不引入二次滚动）。 */
 .tc-page { padding-bottom: calc(var(--mk-page-pad-b) + 16px); }
-/* 页头动作区等高已上移到 MkPageHead（2026-12-05）：本页原有一条局部 :deep 把
-   页头 MkSelect 压到 28px，另 5 个带下拉的页头没这条补丁，页头高度照样各说一套。
-   现在由 MkPageHead 统一声明 mk-select__trigger / mk-pillselect__trigger / mk-btn 的 28px，
-   这里不再重复。 */
+/* 页头动作区等高已上移到 MkPageHead（2026-12-05）：本页原有一条局部 :deep 给页头
+   MkSelect 单独压高度，另 5 个带下拉的页头没这条补丁，页头高度照样各说一套。
+   现在由 MkPageHead 统一声明 mk-select__trigger / mk-pillselect__trigger / mk-btn 的高度
+   （= --mk-ctrl-h），这里不再重复。 */
 /* 窗口 pill 随页头动作区排布（2026-10-16）：与「导出报表/刷新」同一行，窄屏由
    MkPageHead__actions 的 flex-wrap 自动折行；不再有独立的描边筛选条。
    2026-12-05：`.tc-stats-at` 与 `.tc-scope` 已随改动删除——统计时刻改走页头 sub

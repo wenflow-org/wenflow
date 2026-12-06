@@ -1,4 +1,4 @@
-import { inferMaxWeeksFromTimeHorizon, derivePlanningHints, derivePlannedOutline, buildFramedNormalizedInput, clampStageMinutesToBudget, orderStageTasksByTopology, remapStageTaskReferences } from '../path-planning-hints';
+import { inferMaxWeeksFromTimeHorizon, derivePlanningHints, derivePlannedOutline, buildFramedNormalizedInput, orderStageTasksByTopology, remapStageTaskReferences } from '../path-planning-hints';
 import { paceSignalRangeConfig } from '../../../config/pedagogy.config';
 
 /**
@@ -13,7 +13,8 @@ describe('derivePlannedOutline（方向切口，不再承诺阶段数）', () =>
     });
     expect(result.plannedMilestones).toBeNull();
     expect(result.stages).toHaveLength(4);
-    expect(result.milestoneRange).toEqual([2, 4]);
+    // small 下界 1（2026-12-05）：方向数 4 ≥3 仍按方向数给内部建议值，区间为 [min(1,4), max(3,4)]
+    expect(result.milestoneRange).toEqual([1, 4]);
   });
 
   it('scope 与方向自洽时不缩水（medium + 4 条方向 → 方向保留 4 条）', () => {
@@ -28,9 +29,17 @@ describe('derivePlannedOutline（方向切口，不再承诺阶段数）', () =>
 
   it('缺 scope_size 时仍不承诺精确数，给自然范围', () => {
     expect(derivePlannedOutline({ key_stages: ['一'] }).plannedMilestones).toBeNull();
-    expect(derivePlannedOutline({ key_stages: ['一'] }).milestoneRange).toEqual([3, 6]);
+    // 单条方向不被下界顶成 3 站（2026-12-05）：区间下界取 min(3, 方向数)
+    expect(derivePlannedOutline({ key_stages: ['一'] }).milestoneRange).toEqual([1, 6]);
     expect(derivePlannedOutline({ key_stages: [] }).plannedMilestones).toBeNull();
     expect(derivePlannedOutline({ key_stages: [] }).milestoneRange).toBeNull();
+  });
+
+  it('单点概念的一站方案：各体量档的区间下界都放到 1（允许 1 阶段）', () => {
+    expect(derivePlannedOutline({ key_stages: ['只攻 p-π 共轭判别'], scope_size: 'micro' }).milestoneRange).toEqual([1, 2]);
+    expect(derivePlannedOutline({ key_stages: ['只攻 p-π 共轭判别'], scope_size: 'small' }).milestoneRange).toEqual([1, 3]);
+    expect(derivePlannedOutline({ key_stages: ['只攻 p-π 共轭判别'], scope_size: 'medium' }).milestoneRange).toEqual([1, 5]);
+    expect(derivePlannedOutline({ key_stages: ['只攻 p-π 共轭判别'], scope_size: 'large' }).milestoneRange).toEqual([1, 8]);
   });
 
   it('不再正则剔除「操作性阶段」：原样保留（方案乙——交给 LLM 判断）', () => {
@@ -80,6 +89,15 @@ describe('体量与节奏分轴（A′）：scope 只给内容边界，方向数
   it('无 scope 时按内容区间下界给内部建议值', () => {
     expect(derivePlanningHints(null, null, null, null, ['一', '二', '三'], null, null).targetMilestones).toBe(3);
     expect(derivePlanningHints(null, null, null, null, [], null, null).targetMilestones).toBe(3);
+  });
+
+  it('方向数 <3 时建议值 = 方向数，不再被档位下界顶高（2026-12-05 松绑）', () => {
+    const one = derivePlanningHints(null, null, null, null, ['一'], null, 'small');
+    expect(one.targetMilestones).toBe(1);
+    expect(one.milestoneRange).toEqual([1, 3]);
+    const two = derivePlanningHints(null, null, null, null, ['一', '二'], null, 'medium');
+    expect(two.targetMilestones).toBe(2);
+    expect(two.milestoneRange).toEqual([2, 5]);
   });
 });
 
@@ -203,10 +221,16 @@ describe('scope_size（问题规模钳制里程碑数）', () => {
     expect(hints.targetMilestones).toBe(5);
     expect(hints.scopeSize).toBeNull();
   });
-  it('scope_size 改变 subtasksPerStageRange：micro 兜底不再落到 1', () => {
+  it('scope_size 改变 subtasksPerStageRange：micro 的每阶段任务数下界为 1（2026-12-05 起 1 阶段 1–2 节合法）', () => {
     const hints = derivePlanningHints('三个月', null, null, null, ['S1', 'S2'], null, 'micro');
-    expect(hints.targetSubtasksPerStage).toBe(2);
-    expect(hints.subtasksPerStageRange).toEqual([2, 3]);
+    // 无学时信号：取体量档下界 1（不再硬抬到 2）；该值不进提示词、不裁课数
+    expect(hints.targetSubtasksPerStage).toBe(1);
+    expect(hints.subtasksPerStageRange).toEqual([1, 3]);
+  });
+  it('small 的每阶段任务数下界同样为 1', () => {
+    const hints = derivePlanningHints('三个月', null, null, null, ['S1', 'S2'], null, 'small');
+    expect(hints.targetSubtasksPerStage).toBe(1);
+    expect(hints.subtasksPerStageRange).toEqual([1, 6]); // 上界取 max(scope small 3, pace extended 6)
   });
 });
 
@@ -223,9 +247,10 @@ describe('targetMilestones 降级为建议值 + milestoneRange 为权威区间�
     expect(hints.milestoneRange).toEqual([3, 6]);
   });
 
-  it('单条方向不再抬成两点契约；≥3 条只受硬顶 8 兜底', () => {
+  it('单条方向不再抬成三点建议值；≥3 条只受硬顶 8 兜底', () => {
     const low = derivePlanningHints(null, null, null, null, ['S1']);
-    expect(low.targetMilestones).toBe(3);
+    expect(low.targetMilestones).toBe(1);
+    expect(low.milestoneRange).toEqual([1, 6]); // 下界 = min(自然范围 3, 方向数 1)
     const mid = derivePlanningHints(null, null, null, null, Array.from({ length: 12 }, (_, i) => `S${i}`));
     expect(mid.targetMilestones).toBe(8);
     const wide = derivePlanningHints('三个月', null, null, null, Array.from({ length: 12 }, (_, i) => `S${i}`));
@@ -241,8 +266,8 @@ describe('targetSubtasksPerStage（每阶段任务数，总学时/里程碑数�
       { totalWeeks: 12, estimatedHours: 12, sessionsPerWeek: null, sessionsLengthMin: null }
     );
     expect(hints.targetSubtasksPerStage).toBe(4);
-    // 2026-09-28 去等分：单点 [4,4] 改为锚 ±3 带（各阶段按自身学时占比在带内定数）
-    expect(hints.subtasksPerStageRange).toEqual([2, 6]);
+    // 2026-09-28 去等分：单点 [4,4] 改为锚 ±3 带（各阶段按自身学时占比在带内定数；下限 1）
+    expect(hints.subtasksPerStageRange).toEqual([1, 6]);
   });
 
   it('estimatedHours 缺失但频率信息完整时由 totalWeeks×sessionsPerWeek×分钟/60 推算总学时', () => {
@@ -252,8 +277,8 @@ describe('targetSubtasksPerStage（每阶段任务数，总学时/里程碑数�
       { totalWeeks: 4, estimatedHours: null, sessionsPerWeek: 2, sessionsLengthMin: 60 }
     );
     expect(hints.targetSubtasksPerStage).toBe(2);
-    // 去等分带（锚 2 → [2,5]）
-    expect(hints.subtasksPerStageRange).toEqual([2, 5]);
+    // 去等分带（锚 2 → [1,5]，下限 1）
+    expect(hints.subtasksPerStageRange).toEqual([1, 5]);
   });
 
   it('estimatedHours 与频率都缺失时用 pace 档位下限兜底（不再 null）', () => {
@@ -277,12 +302,12 @@ describe('targetSubtasksPerStage（每阶段任务数，总学时/里程碑数�
     expect(high.subtasksPerStageRange).toEqual([4, 7]);
     expect(high.subtaskMinutesRange[1]).toBeLessThanOrEqual(90);
     expect(high.targetTotalHours).toBe(30);
-    // 1.4h / 4 里程碑 → ~0.35，下限硬编码 2
+    // 1.4h / 4 里程碑 → 0.35 → 取下限 1（2026-12-05 起不再硬抬到 2：一节课量级就是 1 节）
     const low = derivePlanningHints(
       null, null, null, null, ['S1', 'S2', 'S3', 'S4'],
       { totalWeeks: null, estimatedHours: 1.4, sessionsPerWeek: null, sessionsLengthMin: null }
     );
-    expect(low.targetSubtasksPerStage).toBe(2);
+    expect(low.targetSubtasksPerStage).toBe(1);
   });
 
   it('perStageFromHours 上界被 pace 夹住（small + extended）：16h/3≈5 → 5', () => {
@@ -304,21 +329,26 @@ describe('targetSubtasksPerStage（每阶段任务数，总学时/里程碑数�
   });
 });
 
-describe('缺陷修复：学时未知时每阶段任务数不再落到 1', () => {
-  it('scope=micro 且 estimatedHours 缺失 → targetSubtasksPerStage >= 2 且落在返回区间内', () => {
+/**
+ * 每阶段任务数的内部建议值（2026-12-05 口径）：下限为 1。
+ * 历史：这里曾把「落到 1」当缺陷修成硬下限 2——那正是小目标被凑成 2 节的来源之一。
+ * 现在「1 阶段 1–2 节」是合法形态：micro/小体量取体量档下界 1，无信号时才用 pace 档下界。
+ * 该值不进提示词、不裁课数，只剩 exam 路径的补课判据一个行为出口（对 <2 的锚本就不触发）。
+ */
+describe('每阶段任务数下限：micro 允许 1，无信号时仍取 pace 档下界', () => {
+  it('scope=micro 且 estimatedHours 缺失 → targetSubtasksPerStage = 1 且落在返回区间内', () => {
     const micro = derivePlanningHints('三个月', null, null, null, ['S1', 'S2'], null, 'micro');
-    expect(micro.targetSubtasksPerStage).toBeGreaterThanOrEqual(2);
+    expect(micro.targetSubtasksPerStage).toBe(1);
     expect(micro.subtasksPerStageRange[0]).toBeLessThanOrEqual(micro.targetSubtasksPerStage as number);
     expect(micro.subtasksPerStageRange[1]).toBeGreaterThanOrEqual(micro.targetSubtasksPerStage as number);
-    expect(micro.subtasksPerStageRange).toEqual([2, 3]);
+    expect(micro.subtasksPerStageRange).toEqual([1, 3]);
   });
 
-  it('无 scope 且学时/频率都缺失 → 目标仍 >= 2 且不塌成单点区间', () => {
+  it('无 scope 且学时/频率都缺失 → 目标取 pace 档下界（standard 3），区间不塌成单点', () => {
     const hints = derivePlanningHints(null, null, null, null, ['S1', 'S2', 'S3'], null);
-    expect(hints.targetSubtasksPerStage).toBeGreaterThanOrEqual(2);
+    expect(hints.targetSubtasksPerStage).toBe(3);
     expect(hints.subtasksPerStageRange[0]).toBeLessThanOrEqual(hints.targetSubtasksPerStage as number);
     expect(hints.subtasksPerStageRange[1]).toBeGreaterThanOrEqual(hints.targetSubtasksPerStage as number);
-    // 旧行为会把区间精确化成 [target,target]，现在兜底保留 [≥2, cap]
     expect(hints.subtasksPerStageRange).toEqual([3, 5]);
   });
 
@@ -328,8 +358,8 @@ describe('缺陷修复：学时未知时每阶段任务数不再落到 1', () =>
       { totalWeeks: 12, estimatedHours: 12, sessionsPerWeek: null, sessionsLengthMin: null }
     );
     expect(hints.targetSubtasksPerStage).toBe(4);
-    // 去等分带（锚 4 → [2,7] 被 cap 6 夹住）
-    expect(hints.subtasksPerStageRange).toEqual([2, 6]);
+    // 去等分带（锚 4 → [1,7] 被 cap 6 夹住）
+    expect(hints.subtasksPerStageRange).toEqual([1, 6]);
     expect(hints.milestoneRange).toEqual([3, 6]);
     expect(hints.maxWeeks).toBe(15);
   });
@@ -442,6 +472,19 @@ describe('derivePlanningHints：紧预算同时收紧建议值与区间上界（
     expect(tight.milestoneRange).toEqual([2, 4]);
   });
 
+  it('紧预算不再把小目标顶成 ≥2 阶段 × ≥2 节（2026-12-05：下限随档位降到 1）', () => {
+    const micro = derivePlanningHints(null, null, '每天15分钟', 'per_day', ['只攻共轭判别'], null, 'micro');
+    expect(micro.targetMilestones).toBe(1);
+    expect(micro.milestoneRange).toEqual([1, 2]);
+    expect(micro.subtasksPerStageRange).toEqual([1, 2]);
+    const small = derivePlanningHints(null, null, '每天15分钟', 'per_day', ['只攻共轭判别'], null, 'small');
+    expect(small.targetMilestones).toBe(1);
+    expect(small.milestoneRange[0]).toBe(1);
+    // 下界 1；上界仍按「max(scope, pace) 再减 1」收紧（standard 档 5 → 4）
+    expect(small.subtasksPerStageRange[0]).toBe(1);
+    expect(small.subtasksPerStageRange[1]).toBe(4);
+  });
+
   it('非紧预算不受影响（medium 5 段 → 5）', () => {
     const normal = derivePlanningHints(null, null, '每天60分钟', 'per_day', ['一', '二', '三', '四', '五'], null, 'medium');
     expect(normal.targetMilestones).toBe(5);
@@ -518,49 +561,6 @@ describe('derivePlanningHints：承诺为顶（cadence 总量不被「按每日�
     );
     // cadence 推出 12h 但模型自报 16h（>12×1.25）→ 不钳制，16h 生效（既有语义保持）
     expect(hints.targetTotalHours).toBe(16);
-  });
-});
-
-/**
- * 阶段分钟预算确定性夹（2026-10-25 承诺二次违约修复）。
- * 实证 uqcit3l：hints 全对（总量 2h / 每阶段 0.7h / 每任务 20 分钟 / 区间 9-30），
- * 模型仍排出 80+60+113=253 分钟 ≈ 承诺 120 分钟的 2.1 倍。
- */
-describe('clampStageMinutesToBudget：阶段总量超预算时确定性压缩', () => {
-  it('未超预算 → 原样返回（零行为变化）', () => {
-    const tasks = [{ estimatedMinutes: 20 }, { estimatedMinutes: 25 }];
-    expect(clampStageMinutesToBudget(tasks, 60, { minMinutes: 9, maxMinutes: 30 })).toBe(tasks);
-  });
-
-  it('uqcit3l 场景：80+60+113 的阶段被压到预算内（45 = 36×1.25）', () => {
-    const tasks = [
-      { estimatedMinutes: 80, title: 'a' },
-      { estimatedMinutes: 60, title: 'b' },
-      { estimatedMinutes: 113, title: 'c' },
-    ];
-    const out = clampStageMinutesToBudget(tasks, 45, { minMinutes: 9, maxMinutes: 30 });
-    const total = out.reduce((s, t) => s + Number(t.estimatedMinutes), 0);
-    expect(total).toBeLessThanOrEqual(45);
-    expect(out.length).toBeGreaterThanOrEqual(1);
-    // 每任务不低于下限、不高于上界
-    for (const t of out) {
-      expect(t.estimatedMinutes).toBeGreaterThanOrEqual(9);
-      expect(t.estimatedMinutes).toBeLessThanOrEqual(30);
-    }
-  });
-
-  it('任务数过多压不动时从尾部截断（宁少勿撑破承诺）', () => {
-    const tasks = Array.from({ length: 6 }, (_, i) => ({ estimatedMinutes: 30, title: `t${i}` }));
-    const out = clampStageMinutesToBudget(tasks, 40, { minMinutes: 10, maxMinutes: 30 });
-    expect(out.reduce((s, t) => s + Number(t.estimatedMinutes), 0)).toBeLessThanOrEqual(40);
-    expect(out.length).toBeLessThan(tasks.length);
-    expect(out.length).toBeGreaterThanOrEqual(1);
-  });
-
-  it('预算无效（null/0/负数）→ 原样返回', () => {
-    const tasks = [{ estimatedMinutes: 80 }];
-    expect(clampStageMinutesToBudget(tasks, null)).toBe(tasks);
-    expect(clampStageMinutesToBudget(tasks, 0)).toBe(tasks);
   });
 });
 

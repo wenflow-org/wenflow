@@ -552,7 +552,38 @@ describe('LearnerDetail 证据时间线分段切换（2026-11-09 纵向压缩）
       domain: [],
       loadCurve: [],
       calibrationDetails: [
-        { type: 'prediction', detail: '判分前预测：卡壳风险 40%', happenedAt: '2026-10-01T09:00:00Z' },
+        {
+          type: 'checkpoint:result',
+          kind: 'checkpoint',
+          detail: '预测 0% · 实际 通过（作答覆盖全部要点）',
+          predictedPct: 0,
+          passed: true,
+          rationale: '作答覆盖全部要点',
+          conceptKey: 'cpt_aaa',
+          conceptName: '概念甲',
+          happenedAt: '2026-10-01T09:00:00Z',
+        },
+        {
+          type: 'task:difficulty:adjustment',
+          kind: 'difficulty',
+          detail: '上调 5 → 6',
+          direction: '上调',
+          baseline: 5,
+          adjusted: 6,
+          applied: true,
+          reasons: ['课堂压力高', '概念记忆脆弱', '前置知识缺口', '可加速推进'],
+          happenedAt: '2026-10-02T09:00:00Z',
+        },
+        {
+          type: 'checkpoint:result',
+          kind: 'checkpoint',
+          detail: '预测 70% · 实际 未通过（选项集合不一致（正确 B，作答 C））',
+          predictedPct: 70,
+          passed: false,
+          rationale: '选项集合不一致（正确 B，作答 C）',
+          conceptKey: 'cpt_bbb',
+          happenedAt: '2026-10-03T09:00:00Z',
+        },
       ],
     });
     const w = await mountLd([]);
@@ -567,14 +598,30 @@ describe('LearnerDetail 证据时间线分段切换（2026-11-09 纵向压缩）
     expect(w.find('#ld-panel-evidence .ld-evidence').exists()).toBe(true);
     expect(w.find('#ld-panel-evidence .ld-calib').exists()).toBe(false);
 
-    // 切到校准记录：校准行出现，事件列表让位
+    // 切到校准记录：标准表出现（类型 / 预测·调整 / 实测·状态 / 偏差判定 / 依据 / 时间），事件列表让位
     const calibBtn = w.findAll('#ld-panel-evidence .mk-seg__item').find((b) => b.text().startsWith('校准记录'))!;
     await calibBtn.trigger('click');
     await nextTick();
     expect(w.find('#ld-panel-evidence .ld-calib').exists()).toBe(true);
-    expect(w.find('#ld-panel-evidence .ld-calib').text()).toContain('判分前预测');
+    expect(w.find('#ld-panel-evidence .ld-calib').text()).toContain('偏差判定');
     expect(w.find('#ld-panel-evidence .ld-evidence').exists()).toBe(false);
-
+    // 预测 0% 却通过 → 偏差判定列标「严重低估」，依据列收成短句；概念显示可读名而不是 cpt_ 内部 id
+    const rows = w.findAll('.ld-calib__table tbody tr');
+    expect(rows.length).toBe(3);
+    expect(rows[0].find('.ld-calib__verdict').text()).toBe('严重低估');
+    expect(rows[0].find('.ld-calib__basis-btn').text()).toBe('作答覆盖要点');
+    expect(rows[0].find('.ld-calib__concept').text()).toBe('概念甲');
+    // 多理由只露前两条，其余收进展开态
+    expect(rows[1].find('.ld-calib__value').text()).toContain('5 → 6');
+    expect(rows[1].find('.ld-calib__basis-btn').text()).toBe('课堂压力高、概念记忆脆弱 等 4 项');
+    // 选项不一致 → 短句优先给「作答哪个、正确哪个」
+    expect(rows[2].find('.ld-calib__verdict').text()).toBe('高估');
+    expect(rows[2].find('.ld-calib__basis-btn').text()).toBe('作答 C，正确 B');
+    // 类型筛选：检查点预测只留预测行
+    const typeBtn = w.findAll('.ld-calib__seg .mk-seg__item').find((b) => b.text().includes('检查点预测'))!;
+    await typeBtn.trigger('click');
+    await nextTick();
+    expect(w.findAll('.ld-calib__table tbody tr').length).toBe(2);
     // 列表容器限高内滚（源码级已锁 440px，这里锁容器存在）
     expect(w.find('#ld-panel-evidence .ld-ev-scroll').exists()).toBe(true);
   });
@@ -2508,7 +2555,7 @@ describe('LearnerDetail 证据页：概念与证据表联动时间线', () => {
     }
   });
 
-  it('概念表按风险排序：记忆薄弱在首行，状态 / 掌握度 / 证据同表', async () => {
+  it('概念表按风险排序：记忆薄弱在首行，最近证据 / 状态 / 掌握度 / 证据同表', async () => {
     const detailMock = vi.mocked(liveGetLearnerDetail);
     const origDetail = detailMock.getMockImplementation();
     detailMock.mockResolvedValue(scopedDetail() as never);
@@ -2519,7 +2566,9 @@ describe('LearnerDetail 证据页：概念与证据表联动时间线', () => {
       expect(rows.length).toBe(2);
       // 进行中（递归）排已掌握（变量）之前，闭包属于另一条路径不出现
       expect(rows.map((r) => r.find('strong').text())).toEqual(['递归', '变量']);
-      expect(rows[0].findAll('td').map((td) => td.text())).toEqual(['递归', '进行中', '60%', '1 条 →']);
+      // 2026-12-06：概念名与状态列之间补「最近证据」（台账 lastSeenAt；夹具无该字段时为 —）
+      expect(rows[0].findAll('td').map((td) => td.text())).toEqual(['递归', '—', '进行中', '60%', '1 条 →']);
+      expect(w.find('.ld-ce__table thead').text()).toContain('最近证据');
       expect(w.find('.ld-ce__table thead').text()).toContain('掌握度');
       expect(w.find('.ld-ce__table thead').text()).toContain('证据');
       w.unmount();

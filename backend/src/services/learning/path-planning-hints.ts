@@ -144,10 +144,14 @@ export function derivePlanningHints(
   // 不再投影进提示词、也不再作为 validator 的精确数量契约。Path 的实际阶段数由
   // cognitiveCore 的自然盲区 + milestoneRange 决定；用户可在路径页调整。
   const keyStageLocked = keyStageCount >= 3 && scope !== 'micro';
+  // 2026-12-05 下限松绑：模型（经用户确认）给出的方向数不再被体量档下界顶高——
+  // 此前 `max(milestoneRange[0], keyStageCount)` 会把单点概念的 1 站顶成 small 的 2 站 /
+  // 无标签的 3 站，validator 再按区间把 1 阶段路径打回，逼出凑数的第二站。
+  // 现在下界以方向数为准（区间下界 = min(档位下界, 方向数)），上界仍由体量档封顶。
   let targetMilestones: number | null = keyStageCount > 0
     ? keyStageLocked
       ? Math.min(HARD_MILESTONE_CAP, keyStageCount)
-      : Math.min(milestoneRange[1], Math.max(milestoneRange[0], keyStageCount))
+      : Math.min(milestoneRange[1], keyStageCount)
     // 无方向信号时用内容区间下界做内部容量护栏（不读学时）；仍不投影进提示词。
     : milestoneRange[0];
 
@@ -454,6 +458,10 @@ export function derivePlanningHints(
   // 而 capacity.sessionMinutes 在无结构化字段时也会用同一份原话解析，所以此处的
   // oneSessionMinutes 必然来自真实信号，不需要额外守卫。
   const structuredHoursFromSessions = totalSessions !== null && oneSessionMinutes !== null;
+  // 日历算术本身不再产出目标学时（2026-12-05）：目标层不采集总学时/总周数，「三个月、每次
+  // 半小时」只是时间窗口与单次时长，不等于一份 45 小时的学习计划——按「每次分钟 × 周数 × 7」
+  // 合成目标，再让下游的守恒/夹取去凑它，是把日历容量当成了内容体量。inferredBudgetCap
+  // 只保留两个用途：给显式的结构化总量当现实上限，以及进 budgetDerivation 留痕。
   const estimatedHoursTotalRaw =
     structuredHoursTotal !== null && inferredBudgetCap !== null
       // R1-d（rw-school-11/exam-12 target=1h 案例）：结构化锚也可能被污染成荒谬小值，
@@ -464,7 +472,7 @@ export function derivePlanningHints(
           : Math.max(Math.min(structuredHoursTotal, inferredBudgetCap), inferredBudgetCap * 0.25))
       : structuredHoursTotal !== null
         ? structuredHoursTotal
-        : inferredBudgetCap;
+        : null;
   // 「承诺为顶」（2026-10-25 方向改造 / issue #138 决策 A：uqcit3l 实证 target 3.5h 把
   // 模型合规的 2h 承诺 floor 抬到 3.4h）：goal 层与用户谈定的节奏总量
   // （sessionsPerWeek × 单次分钟 × 总周数，如「4 周每周半小时」= 2h）是对用户的契约。
@@ -616,12 +624,14 @@ export function derivePlanningHints(
   const targetTotalHours = estimatedHoursTotal;
   // perStage 从总学时反推时，上限必须被 subtasksPerStageRange 钳制：scope_size 是"问题多大"的硬约束，
   // 不能因为 goal 碰巧推断出 estimatedHours 就突破 scope 的任务密度上限（否则 micro/small 又会被撑大）。
-  // 下限保持宽松（硬编码 2），允许比 pace 默认更少，不被抬升。
+  // 下限为 1（2026-12-05，此前硬编码 2）：一节课量级的阶段锚不该被抬成 2 个任务。
   // 2026-11-11：除数不能再写死 1.0h/任务——单课上限已被单次时长校准（20/25/35/60min），
   // 用 1h 反推会把 8h/4 阶段算成 2 个任务/阶段，再被 25min 上限压成 50min。
   const subtasksCap = subtasksPerStageRange[1];
+  // 一次时长缺失时：总学时按 capacity 默认档（40 分钟）折算，锚也用同一默认值——
+  // 此前这里固定 60，与折算口径不一致，只是被旧的下限 2 掩盖（下限退役后单测暴露）。
   const perTaskMinutesAnchor = sessionLengthSource === 'unknown'
-    ? 60
+    ? (oneSessionMinutes !== null ? oneSessionMinutes : 60)
     : Math.min(
         subtaskMinutesRange[1],
         Math.max(
@@ -634,13 +644,13 @@ export function derivePlanningHints(
     targetMilestones !== null && estimatedHoursTotal !== null
       ? Math.min(
           subtasksCap,
-          Math.max(2, Math.round((estimatedHoursTotal * 60) / (targetMilestones * perTaskMinutesAnchor))),
+          Math.max(1, Math.round((estimatedHoursTotal * 60) / (targetMilestones * perTaskMinutesAnchor))),
         )
       : null;
-  // 无总学时信息时兜底：单阶段至少 2 个任务（预算未知时保守，但不再落到 1），
-  // 上限仍受 subtasksPerStageRange 钳制。避免 micro + 学时缺失时产出"2 里程碑 × 1 任务"的空壳路径。
+  // 无总学时信息时兜底：取体量档给的单阶段任务数下界（下限 1，2026-12-05 起不再硬抬到 2），
+  // 上限仍受 subtasksPerStageRange 钳制。该值不进提示词、不裁课数，只作内部容量护栏。
   const paceFloor = subtasksPerStageRange[0];
-  const fallbackPerStage = Math.min(subtasksCap, Math.max(paceFloor, 2));
+  const fallbackPerStage = Math.min(subtasksCap, Math.max(1, paceFloor));
   const targetSubtasksPerStage: number | null =
     perStageFromHours ?? (targetMilestones !== null ? fallbackPerStage : null);
   // 2026-09-28 去等分：学时反推的锚从单点 [t,t] 改为 ±3 带。单点锚 + path-task-design
@@ -649,7 +659,7 @@ export function derivePlanningHints(
   // 按本阶段学时定数，全局锚只兜底无学时信息的阶段。
   const effectiveSubtasksPerStageRange: [number, number] = targetSubtasksPerStage !== null
     ? (perStageFromHours !== null
-        ? [Math.max(2, targetSubtasksPerStage - 3), Math.min(subtasksCap, targetSubtasksPerStage + 3)]
+        ? [Math.max(1, targetSubtasksPerStage - 3), Math.min(subtasksCap, targetSubtasksPerStage + 3)]
         : [fallbackPerStage, subtasksCap])
     : subtasksPerStageRange;
     // 注（有意豁免，非遗漏）：上面任务区间在 subtasksCap=2（一节课量级）时允许塌成 [2,2] 单点
@@ -684,7 +694,7 @@ export function derivePlanningHints(
   // 相差 68%，两个字段都不带来源，只能记「hints 内部不自洽」；实际是容量夹（22.4 = 14 课 ×
   // 96min / 60）。留痕后「推导错」与「容量夹」当场可分。
   // 注意口径：本字段记的是**锚的夹**（用 effectiveSubtasksPerStageRange[1]，与上一行同源）；
-  // 最终交付侧的夹是 skills/path-planning 的 enforceBudgetConservation（用 subtasksPerStageRange[1]），
+  // 交付侧另有只读对账 skills/path-planning 的 reportBudgetConservation（用 subtasksPerStageRange[1]），
   // 两者在 effective 上界 < 原上界时会不同——所以两处都留痕，不做合并（合并即掩盖分歧）。
   const budgetDerivation: BudgetDerivation | null = estimatedHoursTotal !== null
     ? (() => {

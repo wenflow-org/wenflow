@@ -119,7 +119,7 @@ describe('发起实验弹窗：故事单选 + 双出口，低频调参折进更�
     w.unmount();
   });
 
-  it('故事行「用此故事发起」可预填：open(target, storyId) 直接选中该故事', async () => {
+  it('故事行「运行此故事」可预填：open(target, storyId) 直接选中该故事', async () => {
     const w = mount(VirtualLearnerLaunch, mountOpts);
     await (w.vm as unknown as { open: (s: unknown, preset?: string) => Promise<void> })
       .open({ id: 'p1', name: '小陈', storyCount: 2 }, 's2');

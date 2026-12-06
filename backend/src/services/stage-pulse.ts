@@ -15,7 +15,7 @@
  *
  * 只读、无副作用。attribution 口径写在下方 STAGE_AGENT_PREFIXES 里。
  */
-import { prisma } from '../config/database';
+import telemetryPrisma from '../config/telemetry-database';
 
 export interface StagePulse {
   calls: number
@@ -48,7 +48,7 @@ export async function loadStagePulse(
   const allIds = [...new Set(Object.values(stageAgentIds).flat().filter(Boolean))]
   if (!allIds.length) return {}
 
-  const rows = await prisma.agent_call_logs.groupBy({
+  const rows = await telemetryPrisma.agent_call_logs.groupBy({
     by: ['agentId'],
     where: {
       agentId: { in: allIds },
@@ -60,7 +60,7 @@ export async function loadStagePulse(
   // 失败数与最近时间需要额外归并：groupBy 不便同时按 success 分组，
   // 这里用一条最小列查询（只取 agentId / success / calledAt）在内存里合并。
   // 7 天窗口实测千级行，成本可接受。
-  const raw = await prisma.agent_call_logs.findMany({
+  const raw = await telemetryPrisma.agent_call_logs.findMany({
     where: {
       agentId: { in: allIds },
       calledAt: { gte: since },

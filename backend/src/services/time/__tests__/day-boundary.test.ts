@@ -14,6 +14,7 @@ import {
   parseDayKeyStart,
   startOfDay,
   endOfDay,
+  recentDaysStart,
   parseDayKeyRange,
   dayDiffInDays,
   formatLocal,
@@ -27,6 +28,21 @@ describe('day-boundary：日界口径', () => {
   it('默认应用时区是 Asia/Shanghai（可由平台设置覆盖）', () => {
     expect(DEFAULT_APP_TIME_ZONE).toBe('Asia/Shanghai');
     expect(getAppTimeZone()).toBe(DEFAULT_APP_TIME_ZONE);
+  });
+
+  it('recentDaysStart：近 N 天 = 今天 + 前 N-1 个本地日（全站唯一窗口算法）', () => {
+    /* 2026-12-06 数据复查的判据：执行日志路由、默认视图预热、总览三处同名「近 7 天」
+       此前各写一套（-6d 日桶 / -7d 日桶 / now-7×24h 滚动），同一页出现 368/137 与 162/93。
+       现在唯一入口是这个纯函数，这条用例锁的就是「7 天 = 7 个日桶」本身。 */
+    const now = new Date('2026-12-06T03:10:00+08:00'); // 本地 03:10
+    expect(recentDaysStart(7, now, SH).toISOString()).toBe('2026-11-29T16:00:00.000Z'); // 本地 11-30 00:00
+    expect(recentDaysStart(1, now, SH).toISOString()).toBe('2026-12-05T16:00:00.000Z'); // 本地 12-06 00:00 = 今天
+    // 非法的 days 退回「今天」，不外溢成负窗口
+    expect(recentDaysStart(0, now, SH).toISOString()).toBe('2026-12-05T16:00:00.000Z');
+    expect(recentDaysStart(NaN, now, SH).toISOString()).toBe('2026-12-05T16:00:00.000Z');
+    // 与 startOfDay 的关系：差 (N-1) 个本地日
+    const start = startOfDay(now, SH);
+    expect(start.getTime() - recentDaysStart(7, now, SH).getTime()).toBe(6 * DAY_BOUNDARY_DAY_MS);
   });
 
   it('dayKeyOf：同一瞬时在不同时区归属不同日（UTC+8 下 16:00Z 已是次日）', () => {

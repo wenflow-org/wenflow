@@ -3,7 +3,10 @@
     <header class="orch-drawer__head">
       <div class="orch-drawer__title-wrap">
         <span class="orch-drawer__eyebrow">{{ eyebrowText }}</span>
-        <h4 class="orch-drawer__title mono">{{ titleText }}</h4>
+        <div class="orch-drawer__title-row">
+          <h4 class="orch-drawer__title" :class="{ mono: mode === 'field' }">{{ titleText }}</h4>
+          <span v-if="subtitleTag" class="orch-drawer__id mono">{{ subtitleTag }}</span>
+        </div>
       </div>
       <button type="button" class="mk-btn mk-btn--sm" title="关闭检视" @click="emit('close')">✕</button>
     </header>
@@ -11,10 +14,59 @@
     <div class="orch-drawer__body">
       <!-- 模式 1：阶段检视 -->
       <template v-if="mode === 'stage' && stage">
-        <!-- 2026-12-05 走查 Request D：三层协同清单已上提到阶段页顶部（StageMechanismCards），
-             那里三张结构化卡片平铺、一处讲完。抽屉若再列一遍，同一份清单在读屏里出现两次，
-             点开抽屉只为看「产出数据族」却先滚过一屏重复内容。此处只留抽屉独有的部分。 -->
-        <p class="orch-drawer__sub">{{ stage.name }} · {{ stage.skills.length }} 个编排 Skill</p>
+        <!-- 阶段近 N 天运行读数 KPI 带 -->
+        <div class="orch-kpi-strip">
+          <div class="orch-kpi-card">
+            <span class="orch-kpi-card__label">近 {{ stagePulseDays || 7 }} 天调用</span>
+            <strong class="orch-kpi-card__val">{{ stagePulse?.calls ?? 0 }}</strong>
+          </div>
+          <div class="orch-kpi-card">
+            <span class="orch-kpi-card__label">成功率</span>
+            <strong class="orch-kpi-card__val">{{ pulseSuccessRate }}</strong>
+          </div>
+          <div class="orch-kpi-card">
+            <span class="orch-kpi-card__label">异常 / 失败</span>
+            <strong class="orch-kpi-card__val" :class="{ 'is-warn': (stagePulse?.failed ?? 0) > 0 }">{{ stagePulse?.failed ?? 0 }}</strong>
+          </div>
+        </div>
+
+        <!-- 对外移交出口 -->
+        <section v-if="stageFlow?.exitTo && stageFlow.exit.length" class="orch-drawer__sec">
+          <div class="orch-drawer__sec-head">
+            <h5 class="orch-drawer__sec-title">对外移交出口</h5>
+            <span class="orch-drawer__sec-meta">移交 → {{ stageZh(stageFlow.exitTo.stageId) }} · 共 {{ stageFlow.exit.length }} 字段</span>
+          </div>
+          <div class="orch-drawer__chips">
+            <button
+              v-for="fam in exitFamilies"
+              :key="fam.key"
+              type="button"
+              class="orch-drawer-chip"
+              :style="{ '--hz': fam.hue }"
+              :title="fam.rawTitle"
+              @click="emit('open-journey', stage.id, fam.focusFamily)"
+            >
+              <i class="orch-drawer-chip__dot" :style="{ background: fam.hue }"></i>
+              <span>{{ fam.label }}</span>
+              <b>{{ fam.count }}</b>
+            </button>
+          </div>
+        </section>
+
+        <!-- 编排节点与代码硬闸摘要 -->
+        <section class="orch-drawer__sec">
+          <div class="orch-drawer__sec-head">
+            <h5 class="orch-drawer__sec-title">编排节点与硬闸</h5>
+            <span class="orch-drawer__sec-meta">{{ stage.skills.length }} Skill · {{ codeGateCount }} 硬闸</span>
+          </div>
+          <ul v-if="stage.skills.length" class="orch-drawer__list">
+            <li v-for="sk in stage.skills" :key="sk.id" class="orch-drawer__item orch-drawer__item--row">
+              <span class="orch-drawer__item-name">{{ sk.name }}</span>
+              <span class="orch-drawer__item-code mono" :title="sk.id">{{ sk.id }}</span>
+            </li>
+          </ul>
+          <p v-else class="orch-drawer__empty">本阶段暂无挂载 Skill</p>
+        </section>
 
         <section v-if="decisionGates.length" class="orch-drawer__sec">
           <h5 class="orch-drawer__sec-title">决策门运行读数</h5>
@@ -33,45 +85,62 @@
           </ul>
         </section>
 
-        <section v-if="stageFlow?.families.length" class="orch-drawer__sec">
+        <section v-if="displayFamilies.length" class="orch-drawer__sec">
           <h5 class="orch-drawer__sec-title">产出数据族</h5>
           <div class="orch-drawer__chips">
             <button
-              v-for="fam in stageFlow.families"
-              :key="fam.name"
+              v-for="fam in displayFamilies"
+              :key="fam.key"
               type="button"
               class="orch-drawer-chip"
               :style="{ '--hz': fam.hue }"
-              @click="emit('open-journey', stage.id, fam.name)"
+              :title="fam.rawTitle"
+              @click="emit('open-journey', stage.id, fam.focusFamily)"
             >
               <i class="orch-drawer-chip__dot" :style="{ background: fam.hue }"></i>
-              <span class="mono">{{ fam.name }}</span>
+              <span>{{ fam.label }}</span>
               <b>{{ fam.count }}</b>
             </button>
           </div>
         </section>
-
-        <footer class="orch-drawer__actions">
-          <button type="button" class="mk-btn mk-btn--primary mk-btn--sm" @click="emit('open-journey', stage.id)">
-            进入字段流转 →
-          </button>
-          <button type="button" class="mk-btn mk-btn--sm" @click="emit('open-routing', stage.id)">
-            字段流转表
-          </button>
-          <button type="button" class="mk-btn mk-btn--sm" @click="emit('open-file', stage.id)">
-            编排文件
-          </button>
-        </footer>
       </template>
 
       <!-- 模式 2：边数据包检视 -->
       <template v-else-if="mode === 'packet' && packet">
         <p class="orch-drawer__sub">
-          <span class="mono">{{ packet.fromId }}</span> → <span class="mono">{{ packet.toId }}</span>
-          · 共 {{ packetFields.length }} 个移交字段
+          {{ stageZh(packet.fromId) }} → {{ stageZh(packet.toId) }} · 共 {{ totalPacketCount }} 个移交字段
         </p>
+
+        <div v-if="packetGroups.length > 1" class="orch-drawer__tabs" role="tablist" aria-label="移交数据族" @keydown="onPacketTabKeydown">
+          <button
+            type="button"
+            role="tab"
+            class="orch-drawer__tab"
+            :class="{ 'is-on': selectedPacketFamily === 'all' }"
+            :aria-selected="selectedPacketFamily === 'all'"
+            :tabindex="selectedPacketFamily === 'all' ? 0 : -1"
+            @click="selectedPacketFamily = 'all'"
+          >全部 {{ totalPacketCount }}</button>
+          <button
+            v-for="g in packetGroups"
+            :key="g.family"
+            type="button"
+            role="tab"
+            class="orch-drawer__tab"
+            :class="{ 'is-on': selectedPacketFamily === g.family }"
+            :aria-selected="selectedPacketFamily === g.family"
+            :tabindex="selectedPacketFamily === g.family ? 0 : -1"
+            :title="g.family"
+            @click="selectedPacketFamily = g.family"
+          >
+            <i class="orch-drawer-chip__dot" :style="{ background: g.hue }"></i>
+            <span>{{ familyZh(g.family) }}</span>
+            <b>{{ g.count }}</b>
+          </button>
+        </div>
+
         <section class="orch-drawer__sec">
-          <h5 class="orch-drawer__sec-title">数据族字段明细（查看端到端影响范围）</h5>
+          <h5 class="orch-drawer__sec-title">移交字段明细</h5>
           <ul class="orch-drawer__list">
             <li
               v-for="chip in packetFields"
@@ -80,29 +149,28 @@
               @click="emit('select-field', chip.fieldId)"
             >
               <div class="orch-drawer__gate-row">
-                <span class="mono">{{ chip.fieldId }}</span>
+                <strong class="orch-drawer__field-title">{{ cleanFieldDescription(chip.description, chip.fieldId) }}</strong>
                 <span v-if="chip.internal" class="orch-gate-status orch-gate-status--idle">内部</span>
               </div>
-              <span v-if="chip.description" class="orch-drawer__item-sub">{{ chip.description }}</span>
+              <span class="orch-drawer__field-key mono" :title="chip.fieldId">{{ chip.fieldId }}</span>
             </li>
             <li v-if="!packetFields.length" class="orch-drawer__empty">暂无明细字段</li>
           </ul>
         </section>
-        <footer class="orch-drawer__actions">
-          <button
-            type="button"
-            class="mk-btn mk-btn--primary mk-btn--sm"
-            @click="emit('open-journey', packet.fromId, packet.family)"
-          >
-            在字段旅程中聚焦 →
-          </button>
-        </footer>
       </template>
 
       <!-- 模式 3：全局字段血缘与影响面 -->
       <template v-else-if="mode === 'field' && blastRadius">
+        <div class="orch-chain" aria-label="字段流转链路">
+          <span class="orch-chain__step">产出方 {{ blastRadius.writers.length }}</span>
+          <span class="orch-chain__arrow" aria-hidden="true">→</span>
+          <span class="orch-chain__step">跨阶段移交 {{ blastRadius.handoffs.length }}</span>
+          <span class="orch-chain__arrow" aria-hidden="true">→</span>
+          <span class="orch-chain__step">下游消费 {{ blastRadius.readers.length + realConsumers.length }}</span>
+        </div>
+
         <div class="orch-drawer__badges">
-          <span class="orch-layer-badge" :style="{ borderColor: blastRadius.hue }">{{ blastRadius.family }}</span>
+          <span class="orch-layer-badge" :style="{ borderColor: blastRadius.hue }">{{ familyZh(blastRadius.family) }}</span>
           <span v-if="blastRadius.valueType" class="orch-gate-status orch-gate-status--idle mono">{{ blastRadius.valueType }}</span>
           <span
             class="orch-gate-status"
@@ -112,7 +180,7 @@
           </span>
           <span v-if="blastRadius.isDrift" class="orch-gate-status orch-gate-status--disabled">声明不一致</span>
         </div>
-        <p v-if="blastRadius.description" class="orch-drawer__sub">{{ blastRadius.description }}</p>
+        <p v-if="blastRadius.description" class="orch-drawer__sub">{{ cleanFieldDescription(blastRadius.description) }}</p>
 
         <section class="orch-drawer__sec">
           <h5 class="orch-drawer__sec-title">写入方（Producers）</h5>
@@ -144,32 +212,130 @@
           </ul>
         </section>
 
-        <footer class="orch-drawer__actions">
-          <button
-            type="button"
-            class="mk-btn mk-btn--primary mk-btn--sm"
-            title="复制文件、字段声明与路由行，直接交给 AI 修改编排文件"
-            @click="emit('copy-locator')"
-          >复制字段定位（供 AI 修改）</button>
-          <button
-            v-for="s in blastRadius.stages"
-            :key="s.stageId"
-            type="button"
-            class="mk-btn mk-btn--sm"
-            @click="emit('open-journey', s.stageId, blastRadius.family)"
-          >
-            {{ s.stageId }} 旅程 →
-          </button>
-        </footer>
+        <section v-if="realConsumers.length" class="orch-drawer__sec">
+          <h5 class="orch-drawer__sec-title">系统真实消费者</h5>
+          <ul class="orch-drawer__list">
+            <li v-for="c in realConsumers" :key="c" class="orch-drawer__item">
+              <span>{{ c }}</span>
+            </li>
+          </ul>
+        </section>
+
+        <section v-if="activeRouting" class="orch-drawer__sec">
+          <h5 class="orch-drawer__sec-title">低代码路由编排</h5>
+          <p v-if="activeRouting.locked || !stageWritable" class="orch-edit-lock">
+            {{ activeRouting.locked ? '该字段为平台锁定项，仅支持只读检视' : '当前编排文件为只读状态' }}
+          </p>
+          <div v-else class="orch-edit-form">
+            <label class="mk-field">
+              <span class="mk-field__label">渲染策略</span>
+              <select v-model="editForm.render" class="mk-field__input">
+                <option value="visible">对学习者/提示词可见</option>
+                <option value="hidden">仅后台流转（隐藏）</option>
+              </select>
+            </label>
+            <div class="mk-field">
+              <span class="mk-field__label">跨阶段移交目标</span>
+              <div class="orch-edit-targets">
+                <label v-for="t in HANDOFF_STAGE_OPTIONS" :key="t.id" class="orch-edit-check">
+                  <input v-model="editForm.handoff" type="checkbox" :value="t.id" />
+                  <span>{{ t.label }}</span>
+                </label>
+              </div>
+            </div>
+            <div class="orch-edit-flags">
+              <label class="orch-edit-check">
+                <input v-model="editForm.internal" type="checkbox" />
+                <span>内部字段</span>
+              </label>
+              <label class="orch-edit-check">
+                <input v-model="editForm.accumulate" type="checkbox" />
+                <span>跨轮累积</span>
+              </label>
+            </div>
+            <label class="mk-field">
+              <span class="mk-field__label">业务备注</span>
+              <input v-model="editForm.notes" class="mk-field__input" placeholder="补充字段用途或交接说明" />
+            </label>
+            <div class="orch-edit-actions">
+              <button
+                type="button"
+                class="mk-btn mk-btn--primary mk-btn--sm"
+                :disabled="savingRouting || !editDirty"
+                @click="saveRouting"
+              >{{ savingRouting ? '保存中…' : '保存路由' }}</button>
+            </div>
+          </div>
+        </section>
       </template>
     </div>
+
+    <!-- 吸底操作栏：始终可点，不随正文滚出视口 -->
+    <footer class="orch-drawer__foot">
+      <template v-if="mode === 'stage' && stage">
+        <button type="button" class="mk-btn mk-btn--primary mk-btn--sm" @click="emit('open-journey', stage.id)">
+          进入字段流转 →
+        </button>
+        <button type="button" class="mk-btn mk-btn--sm" @click="emit('open-file', stage.id)">
+          编排文件
+        </button>
+      </template>
+      <template v-else-if="mode === 'packet' && packet">
+        <button
+          type="button"
+          class="mk-btn mk-btn--primary mk-btn--sm"
+          @click="emit('open-journey', packet.fromId, selectedPacketFamily === 'all' ? packet.family : selectedPacketFamily)"
+        >
+          在字段流转中聚焦 →
+        </button>
+      </template>
+      <template v-else-if="mode === 'field' && blastRadius">
+        <button
+          type="button"
+          class="mk-btn mk-btn--primary mk-btn--sm"
+          title="复制文件、字段声明与路由行，直接交给 AI 修改编排文件"
+          @click="emit('copy-locator')"
+        >复制字段定位（供 AI 修改）</button>
+        <button
+          v-for="s in blastRadius.stages"
+          :key="s.stageId"
+          type="button"
+          class="mk-btn mk-btn--sm"
+          @click="emit('open-journey', s.stageId, blastRadius.family)"
+        >
+          {{ s.stageId }} 流转 →
+        </button>
+      </template>
+    </footer>
   </aside>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { adminFieldRoutingsApi } from '@/api/adminApi'
 import { groupChips, type StageFlow } from './dataFlow'
 import type { FieldBlastRadius, OrphanKind } from './orchestratorSearch'
+import { cleanFieldDescription, edgeZh, familyZh, isUiCopyFamily, stageZh } from './orchestratorCopy'
+import { toast } from '@/utils/toast'
+
+export interface FieldLineageEntry {
+  skillId: string
+  field: string
+  consumers: string[]
+  note?: string
+}
+
+export interface EditableRouting {
+  agentId: string
+  fieldId: string
+  render: 'visible' | 'hidden'
+  handoff: string[]
+  internal: boolean
+  accumulate: boolean
+  visibilityPreset: string | null
+  notes: string | null
+  locked: boolean
+}
 
 export type GateRuntimeStatus = 'active' | 'idle' | 'disabled' | 'not-configured'
 export interface GateTelemetryItem {
@@ -194,9 +360,14 @@ const props = defineProps<{
   mode: 'stage' | 'packet' | 'field' | null
   stage?: { id: string; name: string; agentId: string; skills: Array<{ id: string; name: string }> } | null
   stageFlow?: StageFlow | null
+  stagePulse?: { calls: number; failed: number; lastAt: string | null } | null
+  stagePulseDays?: number
   packet?: { fromId: string; toId: string; family: string } | null
   blastRadius?: FieldBlastRadius | null
   gateOverview?: GateTelemetryOverview | null
+  lineageEntries?: FieldLineageEntry[]
+  activeRouting?: EditableRouting | null
+  stageWritable?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -206,36 +377,140 @@ const emit = defineEmits<{
   'open-file': [stageId: string]
   'select-field': [fieldId: string]
   'copy-locator': []
+  'routing-saved': []
 }>()
 
 const eyebrowText = computed(() => {
-  // 2026-12-05 走查 Request D：阶段模式不再列三层清单（已上提到页顶），改名点明抽屉真正的内容
   if (props.mode === 'stage') return '阶段运行读数与出口'
-  if (props.mode === 'packet') return '边数据包明细'
+  if (props.mode === 'packet') return '跨阶段移交数据包'
   if (props.mode === 'field') return '跨阶段字段影响范围'
   return ''
 })
 
 const titleText = computed(() => {
-  if (props.mode === 'stage') return props.stage?.agentId || ''
-  if (props.mode === 'packet') return props.packet?.family || ''
+  if (props.mode === 'stage') return stageZh(props.stage?.id || '')
+  if (props.mode === 'packet' && props.packet) {
+    return edgeZh(props.packet.fromId, props.packet.toId)
+  }
   if (props.mode === 'field') return props.blastRadius?.fieldId || ''
   return ''
 })
+
+const subtitleTag = computed(() => {
+  if (props.mode === 'stage') return props.stage?.agentId || ''
+  return ''
+})
+
+const pulseSuccessRate = computed(() => {
+  const calls = props.stagePulse?.calls ?? 0
+  const failed = props.stagePulse?.failed ?? 0
+  if (!calls) return '—'
+  const ok = Math.max(0, calls - failed)
+  return `${Math.round((ok / calls) * 100)}%`
+})
+
+interface DisplayFamilyItem {
+  key: string
+  label: string
+  count: number
+  hue: string
+  focusFamily?: string
+  rawTitle: string
+}
+
+function foldFamilies(raw: Array<{ name: string; count: number; hue: string }>): DisplayFamilyItem[] {
+  const out: DisplayFamilyItem[] = []
+  let uiCopyCount = 0
+  let uiCopyHue = ''
+  const uiCopyRaw: string[] = []
+  for (const f of raw) {
+    if (isUiCopyFamily(f.name)) {
+      uiCopyCount += f.count
+      if (!uiCopyHue) uiCopyHue = f.hue
+      uiCopyRaw.push(`${f.name} (${f.count})`)
+    } else {
+      out.push({
+        key: f.name,
+        label: familyZh(f.name),
+        count: f.count,
+        hue: f.hue,
+        focusFamily: f.name,
+        rawTitle: `${f.name} · ${f.count} 个字段`,
+      })
+    }
+  }
+  if (uiCopyCount > 0) {
+    out.push({
+      key: '__ui_copy__',
+      label: '界面展示文案',
+      count: uiCopyCount,
+      hue: uiCopyHue || 'var(--mk-muted)',
+      focusFamily: undefined,
+      rawTitle: `含 ${uiCopyRaw.join('、')}`,
+    })
+  }
+  return out
+}
+
+const displayFamilies = computed(() => foldFamilies(props.stageFlow?.families || []))
+const exitFamilies = computed(() => {
+  if (!props.stageFlow?.exit?.length) return []
+  return foldFamilies(
+    groupChips(props.stageFlow.exit).map((g) => ({ name: g.family, count: g.count, hue: g.hue }))
+  )
+})
+
+const selectedPacketFamily = ref('all')
+watch(
+  () => props.packet,
+  () => {
+    selectedPacketFamily.value = 'all'
+  }
+)
+
+const packetGroups = computed(() => {
+  if (!props.stageFlow) return []
+  return groupChips(props.stageFlow.exit)
+})
+const totalPacketCount = computed(() => packetGroups.value.reduce((sum, g) => sum + g.count, 0))
+
+/** 数据族页签的键盘契约：方向键循环、Home/End 到两端，并同步 roving tabindex。 */
+function onPacketTabKeydown(e: KeyboardEvent) {
+  const keys = ['all', ...packetGroups.value.map((g) => g.family)]
+  const cur = Math.max(0, keys.indexOf(selectedPacketFamily.value))
+  let next = cur
+  if (e.key === 'ArrowRight') next = (cur + 1) % keys.length
+  else if (e.key === 'ArrowLeft') next = (cur - 1 + keys.length) % keys.length
+  else if (e.key === 'Home') next = 0
+  else if (e.key === 'End') next = keys.length - 1
+  else return
+  e.preventDefault()
+  selectedPacketFamily.value = keys[next]
+  nextTick(() => {
+    const tabs = (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="tab"]')
+    tabs[next]?.focus()
+  })
+}
 
 const stageGates = computed(() => {
   if (!props.stage || !props.gateOverview?.gates) return []
   return props.gateOverview.gates.filter((g) => g.stage === props.stage?.id)
 })
-/* 代码硬闸已随三层清单上提到阶段页顶部（StageMechanismCards）：抽屉里只留决策门的运行读数
-   （调用 / 回退 / 均值），那是页顶卡片放不下的部分。 */
+const codeGateCount = computed(() => stageGates.value.filter((g) => g.kind === 'code-gate').length)
 const decisionGates = computed(() => stageGates.value.filter((g) => g.kind === 'decision-gate'))
 
 const packetFields = computed(() => {
   if (!props.packet || !props.stageFlow) return []
-  const group = groupChips(props.stageFlow.exit).find((g) => g.family === props.packet?.family)
+  if (selectedPacketFamily.value === 'all') return props.stageFlow.exit
+  const group = packetGroups.value.find((g) => g.family === selectedPacketFamily.value)
   return group?.chips || []
 })
+
+function onDrawerKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && props.mode) emit('close')
+}
+onMounted(() => window.addEventListener('keydown', onDrawerKeydown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onDrawerKeydown))
 
 function statusLabel(status: GateRuntimeStatus): string {
   switch (status) {
@@ -251,14 +526,100 @@ function orphanLabel(kind: OrphanKind): string {
   if (kind === 'write-only') return '只写未消费'
   return '只读未产出'
 }
+
+const realConsumers = computed(() => {
+  const br = props.blastRadius
+  const entries = props.lineageEntries || []
+  if (!br || !entries.length) return []
+  const writerSkills = new Set(br.writers.map((w) => w.stepName.replace(/^skill:/, '')))
+  const rootSeg = br.fieldId.split('.')[0]
+  const out: string[] = []
+  for (const e of entries) {
+    if (!writerSkills.has(e.skillId)) continue
+    if (e.field === '*' || e.field === br.fieldId || e.field === rootSeg || br.fieldId.startsWith(`${e.field}.`)) {
+      for (const c of e.consumers) {
+        if (!out.includes(c)) out.push(c)
+      }
+    }
+  }
+  return out
+})
+
+const HANDOFF_STAGE_OPTIONS = [
+  { id: 'goal', label: '01 目标澄清' },
+  { id: 'path', label: '02 路径规划' },
+  { id: 'teaching', label: '03 课堂教学' },
+  { id: 'profile', label: '学情底座' },
+  { id: 'simulation', label: '仿真评测' },
+]
+
+const savingRouting = ref(false)
+const editForm = reactive({
+  render: 'visible' as 'visible' | 'hidden',
+  handoff: [] as string[],
+  internal: false,
+  accumulate: false,
+  notes: '',
+})
+
+watch(
+  () => props.activeRouting,
+  (r) => {
+    if (!r) return
+    editForm.render = r.render
+    editForm.handoff = [...r.handoff]
+    editForm.internal = r.internal
+    editForm.accumulate = r.accumulate
+    editForm.notes = r.notes || ''
+  },
+  { immediate: true }
+)
+
+const editDirty = computed(() => {
+  const r = props.activeRouting
+  if (!r) return false
+  if (editForm.render !== r.render) return true
+  if (editForm.internal !== r.internal) return true
+  if (editForm.accumulate !== r.accumulate) return true
+  if (editForm.notes.trim() !== (r.notes || '').trim()) return true
+  const a = [...editForm.handoff].sort().join(',')
+  const b = [...r.handoff].sort().join(',')
+  return a !== b
+})
+
+async function saveRouting() {
+  const r = props.activeRouting
+  if (!r || savingRouting.value || !editDirty.value) return
+  savingRouting.value = true
+  try {
+    await adminFieldRoutingsApi.patchRouting(r.agentId, r.fieldId, {
+      render: editForm.render,
+      handoff: [...editForm.handoff],
+      internal: editForm.internal,
+      accumulate: editForm.accumulate,
+      notes: editForm.notes.trim() || null,
+    })
+    emit('routing-saved')
+  } catch (e) {
+    toast.error(`保存路由失败：${e instanceof Error ? e.message : String(e)}`)
+  } finally {
+    savingRouting.value = false
+  }
+}
 </script>
 
 <style scoped>
 .orch-drawer {
-  width: 360px;
-  flex: 0 0 360px;
+  position: fixed;
+  top: 52px;
+  right: 0;
+  bottom: 0;
+  z-index: var(--mk-z-drawer, 240);
+  width: 480px;
+  max-width: 92vw;
   border-left: 1px solid var(--mk-line);
   background: var(--mk-surface);
+  box-shadow: var(--mk-shadow-drawer);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -268,32 +629,110 @@ function orphanLabel(kind: OrphanKind): string {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 12px 14px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--mk-line);
 }
 .orch-drawer__title-wrap { min-width: 0; }
 .orch-drawer__eyebrow { display: block; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.orch-drawer__title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
 .orch-drawer__title {
-  margin: 2px 0 0;
+  margin: 0;
   font-size: var(--mk-fs-body);
   font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.orch-drawer__id {
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+}
 .orch-drawer__body {
   flex: 1 1 auto;
   overflow-y: auto;
-  padding: 12px 14px 16px;
+  padding: 14px 16px 18px;
   display: grid;
   gap: 14px;
   align-content: start;
 }
+.orch-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.orch-kpi-card {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--mk-radius-md);
+  border: 1px solid var(--mk-line);
+  background: var(--mk-surface-2);
+}
+.orch-kpi-card__label { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.orch-kpi-card__val {
+  font-size: var(--mk-fs-body);
+  font-weight: 700;
+  color: var(--mk-ink);
+  font-variant-numeric: tabular-nums;
+}
+.orch-kpi-card__val.is-warn { color: var(--mk-amber); }
+.orch-drawer__tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.orch-drawer__tabs::-webkit-scrollbar { display: none; }
+.orch-drawer__tab {
+  flex: none;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid var(--mk-line);
+  border-radius: 999px;
+  background: var(--mk-surface-2);
+  color: var(--mk-muted);
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  cursor: pointer;
+}
+.orch-drawer__tab.is-on {
+  border-color: var(--mk-blue);
+  color: var(--mk-ink);
+  background: color-mix(in srgb, var(--mk-blue) 10%, var(--mk-surface));
+}
+.orch-chain {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: var(--mk-radius-md);
+  border: 1px solid var(--mk-line);
+  background: var(--mk-surface-2);
+  font-size: var(--mk-fs-micro);
+}
+.orch-chain__step {
+  font-weight: 600;
+  color: var(--mk-ink);
+  font-variant-numeric: tabular-nums;
+}
+.orch-chain__arrow { color: var(--mk-faint); }
 .orch-drawer__sub { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.5; }
 .orch-drawer__sec { display: grid; gap: 8px; }
+.orch-drawer__sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .orch-drawer__sec-title { margin: 0; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted); }
-/* 三层清单上提到页顶后，抽屉只剩一行徽章用法（字段影响面里的数据族名）。
-   layer-group / layer-badge 那组容器与三色变体随之删除——留着就是死样式。 */
+.orch-drawer__sec-meta { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-variant-numeric: tabular-nums; }
 .orch-layer-badge {
   display: inline-flex;
   align-items: center;
@@ -306,19 +745,47 @@ function orphanLabel(kind: OrphanKind): string {
 .orch-drawer__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .orch-drawer__item {
   display: grid;
-  gap: 2px;
-  padding: 6px 8px;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 10px;
   border-radius: var(--mk-radius-sm);
   background: color-mix(in srgb, var(--mk-line) 28%, transparent);
   font-size: var(--mk-fs-micro);
 }
+.orch-drawer__item--row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.orch-drawer__item-name { font-weight: 600; color: var(--mk-ink); white-space: nowrap; }
+.orch-drawer__item-code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mk-faint);
+}
 .orch-drawer__item--clickable { cursor: pointer; }
 .orch-drawer__item--clickable:hover { outline: 1px solid var(--mk-blue); }
-.orch-drawer__item-sub { color: var(--mk-muted); line-height: 1.4; }
+.orch-drawer__field-title {
+  color: var(--mk-ink);
+  font-weight: 600;
+  line-height: 1.45;
+  min-width: 0;
+}
+.orch-drawer__field-key {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mk-faint);
+}
 .orch-drawer__telemetry { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 .orch-drawer__empty { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.orch-drawer__gate-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.orch-drawer__gate-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .orch-gate-status {
+  flex: none;
   font-size: var(--mk-fs-micro);
   padding: 1px 6px;
   border-radius: 999px;
@@ -345,5 +812,32 @@ function orphanLabel(kind: OrphanKind): string {
   cursor: pointer;
 }
 .orch-drawer-chip__dot { width: 6px; height: 6px; border-radius: 50%; }
-.orch-drawer__actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px; }
+.orch-drawer__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--mk-line);
+  background: var(--mk-surface);
+}
+.orch-edit-lock {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface-2);
+  color: var(--mk-muted);
+  font-size: var(--mk-fs-micro);
+}
+.orch-edit-form { display: grid; gap: 10px; }
+.orch-edit-targets { display: flex; flex-wrap: wrap; gap: 6px 12px; padding-top: 2px; }
+.orch-edit-flags { display: flex; flex-wrap: wrap; gap: 14px; }
+.orch-edit-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-ink);
+  cursor: pointer;
+}
+.orch-edit-actions { display: flex; justify-content: flex-end; }
 </style>
