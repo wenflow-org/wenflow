@@ -436,13 +436,17 @@ export function describeCorrectAnswer(
  * - 仅在**本回合当前知识点命中会话内 code 失败概念**时剥离（精确或 ≥4 字的包含匹配），
  *   避免把其它已掌握概念的正常肯定误剥；
  * - 本回合已由提交硬门处理（judgingThisTurn）时返回 false，防重复剥离与重复遥测。
+ *
+ * 2026-12-06：护栏本身默认关闭（见 teaching-turn-reply-guards 的回放记录）；调用方传 judgingThisTurn
+ * 的口径同步放宽为「本回合带检查点裁决」——学生刚答对的那一次还没进 checkpointHistory，
+ * 只读上一轮历史会把肯定新对答的句子当成「仍在替旧错答盖章」。
  */
 export function shouldGuardReplyForFailedConcept(params: {
   /** 本回合的知识点（模型输出的 knowledge.currentPoint） */
   currentPoint?: unknown;
   /** 会话内 code 判失败的检查点概念名（buildCheckpointCodeArbitration.codeFailedConceptNames） */
   failedConceptNames?: readonly string[] | null;
-  /** 本回合是否为「提交检查点且 code 判错」的回合（该轮走提交硬门） */
+  /** 本回合是否带检查点裁决（答对答错都由提交轮硬门负责，不走这里） */
   judgingThisTurn?: boolean;
 }): boolean {
   if (params.judgingThisTurn) return false;

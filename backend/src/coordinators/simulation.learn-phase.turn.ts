@@ -79,7 +79,8 @@ export async function executeLearningSessionTurn(ctx: SimulationOrchestrator, st
           teachingRevision,
           pendingCheckpoint,
           checkpointAnswer: virtualReplyOutput?.checkpointAnswer || null,
-          failedConceptFollowupGuard: experimentArm !== 'A',
+          // #85 双臂：A 臂关、B 臂开；没有臂标签时不传（与真实课堂同一缺省口径——2026-12-06 起护栏默认关闭）
+          failedConceptFollowupGuard: experimentArm === 'A' ? false : experimentArm === 'B' ? true : undefined,
         });
         teachingRevision = aiResult.revision;
         

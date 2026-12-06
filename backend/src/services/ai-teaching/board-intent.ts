@@ -227,14 +227,27 @@ const BOARD_TEXT_KEYS = new Set(['label', 'sub', 'head', 'title', 'name', 'text'
 const normBoardText = (s: unknown): string =>
   String(s ?? '').toLowerCase().replace(/[\s，。、；：！？,.;:!?（）()【】[\]"'“”‘’—-]/g, '');
 
-/** 收集板面 spec 里的文本片段（label/sub/head 等内容字段；id/kind/palette 等元数据不参与） */
-export function collectSpecTextFragments(spec: unknown, depth = 0): string[] {
+/**
+ * 收集板面 spec 里的文本片段（label/sub/head 等内容字段；id/kind/palette 等元数据不参与）。
+ * `matrixCells`：阶段协议的矩阵板把正文写在 cells[].t（键名不在内容键名表里）。核对老师指认时要带上它——
+ * 不带的话板面文本只剩行列名、标题和图例，老师指认格内原文就会被判「板面上找不到」
+ * （2026-12-06 回放：阶段协议后 8 次指认落空里 7 次是误报，多数是这种）。其余调用方（换例重绘、答案提前
+ * 暴露扫描）口径不变，不传。
+ */
+export function collectSpecTextFragments(
+  spec: unknown,
+  depth = 0,
+  options?: { matrixCells?: boolean },
+): string[] {
   if (depth > 6) return [];
-  if (Array.isArray(spec)) return spec.flatMap((v) => collectSpecTextFragments(v, depth + 1));
+  if (Array.isArray(spec)) return spec.flatMap((v) => collectSpecTextFragments(v, depth + 1, options));
   if (spec && typeof spec === 'object') {
     return Object.entries(spec as Record<string, unknown>).flatMap(([k, v]) => {
+      if (options?.matrixCells && k === 'cells' && Array.isArray(v)) {
+        return v.map((cell) => normBoardText((cell as { t?: unknown } | null)?.t)).filter((text) => text.length > 0);
+      }
       if (!BOARD_TEXT_KEYS.has(k) && typeof v === 'string') return [];
-      return collectSpecTextFragments(v, depth + 1);
+      return collectSpecTextFragments(v, depth + 1, options);
     });
   }
   if (typeof spec === 'string') return spec.trim() ? [normBoardText(spec)] : [];
@@ -576,8 +589,10 @@ export function findUnmatchedBoardReferences(input: {
     if (priorNorm && priorNorm.includes(norm)) return; // 纯对话引用（从未上过板）：教师在引用此前说过的话
     misses.push(raw.trim().slice(0, 40));
   };
-  // 形态一：指认词在前——看板上「X」/右栏「X」
-  for (const match of reply.matchAll(/((?:(?:看)?板上|板面|白板|右栏|左栏|那格|那一格|那一行|那一帧|那一支|那条线|那一条线|节点)[^「」]{0,8})「([^「」]{1,40})」/g)) {
+  // 形态一：指认词在前——看板上「X」/右栏「X」。
+  // 指认词与引号之间不跨句读和破折号（2026-12-06）：实录里被拿去核对的多是下一句的引语——
+  // 「那一格。\n\n「牌子初判」」「甲那格更大——这就是「只按期望收益选」这条标准」「那格，填的是「万物的本原是什么」」。
+  for (const match of reply.matchAll(/((?:(?:看)?板上|板面|白板|右栏|左栏|那格|那一格|那一行|那一帧|那一支|那条线|那一条线|节点)[^「」，。；！？—]{0,8})「([^「」]{1,40})」/g)) {
     check(match[2]);
   }
   // 形态二：指认词在后——标着「X」的那条线
@@ -693,7 +708,9 @@ export function maskMismatchedBoardNumberLabels<T>(spec: T, bindings: ReadonlyAr
  */
 const POSITION_ROW_RE = /((?:左栏|右栏)的?)?第\s*([0-9一二两三四五六七八九十]+)\s*(?:行|格)/g;
 const POSITION_FRAME_RE = /第\s*([0-9一二两三四五六七八九十]+)\s*帧/g;
-const SLOT_PROMISE_RE = /空槽|空白格|留白|留了\s*(?:个|一)?\s*空|空着的?[一那]?[格行]?/;
+// 空槽承诺里的「空着」必须带着槽位名词（2026-12-06）：此前名词可省，裸「空着」也算承诺——
+// 「逾期违约金比例却空着」「不是空着浪费」说的是材料和时间表里的空白，每次白花一轮重调。
+const SLOT_PROMISE_RE = /空槽|空白格|留白|留了\s*(?:个|一)?\s*空|空着的?[一那]?[格行]/;
 const BLANKISH_ITEM_RE = /\?|？|＿|__|待填|留白|空着|待你填|由你填|（空）|\(空\)|^—+$|^—\s|—$/;
 
 const CN_DIGIT: Record<string, number> = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };

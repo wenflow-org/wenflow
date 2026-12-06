@@ -499,6 +499,31 @@ export interface CheckpointCodeJudgement {
   judgedBy: 'code' | 'model-rubric' | 'model-reference';
   passed: boolean;
   detail: string;
+  /**
+   * 简答的 code 裁决是否经过模型语义复核（2026-12-06）。缺省 = 无需标注（选择题的选项集合比对是精确的，
+   * 或简答已由复核确认）；`false` = 复核缺席（上游超时/输出非法），裁决只剩「要点词面是否出现」。
+   * 词面未命中既可能是真漏要点，也可能只是学生换了个说法，代码分不出来——下游据此决定要不要
+   * 信这条裁决去改写老师回复（见 isCheckpointVerdictTrustedForReplyGate），裁决本身照常生效。
+   */
+  reviewedByModel?: boolean;
+}
+
+/**
+ * 回复改写硬门（剥肯定语 / 补裁决句 / 换确定性确认 / 剥答案指认）只认「可信裁决」。
+ *
+ * 2026-12-06 实录：阶段协议后 6 次简答复核缺席（上游重试额度耗尽 ×4、输出非 JSON ×2），词面负裁决
+ * 被原样保留；其中一轮学生第二次作答已经把「同一把尺子、概率拉满的特例」说清，老师给的是
+ * 「这块还差半步——『同一个问题』这半你说对了」，代码在前面硬加了一句「这题还没对。」。
+ * 另两轮是反方向：关键词全命中的简答被判对，老师写出了具体错因，整段被换成「对，这道答对了。」。
+ * 选择题的选项集合比对没有这个问题；简答的关键词裁决只有经模型复核确认后才拿来改写老师的口吻。
+ */
+export function isCheckpointVerdictTrustedForReplyGate(
+  checkpoint: Pick<TeachingCheckpoint, 'type'> | null | undefined,
+  judgement: Pick<CheckpointCodeJudgement, 'judgedBy' | 'reviewedByModel'> | null | undefined,
+): boolean {
+  if (!checkpoint || !judgement || judgement.judgedBy !== 'code') return false;
+  if (checkpoint.type !== 'short_answer') return true;
+  return judgement.reviewedByModel !== false;
 }
 
 /* ────────────────────────── 掌握聚合仲裁（F1 修复轮 b，2026-10-06） ──────────────────────────
@@ -830,10 +855,13 @@ export async function resolveCheckpointJudgement(
     ?? await judgeShortAnswerByRubricModel(checkpoint, submission, base, judgeCall);
   if (base.passed === true) {
     if (modelVerdict && modelVerdict.passed === false) return modelVerdict;
-    return base;
+    // 复核通过 → 原裁决经模型确认；复核缺席 → 词面全命中的正裁决同样未经语义复核（反证、因果倒置
+    // 靠复核兜），如实标注，交给回复硬门决定要不要信（isCheckpointVerdictTrustedForReplyGate）。
+    return modelVerdict ? base : { ...base, reviewedByModel: false };
   }
-  // 复核缺席（失败/输出非法/无作答）→ 保守保留 code 负裁决（与升级前行为一致），不退回 model-reference
-  return modelVerdict ?? base;
+  // 复核缺席（失败/输出非法/无作答）→ 保守保留 code 负裁决（与升级前行为一致），不退回 model-reference；
+  // 但标注「未经语义复核」——词面未命中也可能是学生换了个说法，老师回复不该被它改写。
+  return modelVerdict ?? { ...base, reviewedByModel: false };
 }
 
 /**
@@ -954,10 +982,15 @@ export function stripCheckpointAnswerKeys<T extends Record<string, any> | null |
  * 判定（可复算）：回复含选择题询问形态 + **三个豁免**（本轮有带 options 的 control.checkpoint /
  * 正文有内联选项列表 A.B. 或 ①② / 非询问用法）→ 判「裸选择题」。引擎据此带修复指令重调一次，
  * 复检仍缺→打遥测放行（提示词 rule 97/243 同域软约束兜底，绝不阻塞课堂）。
+ *
+ * 2026-12-06 收窄（留存语料回放，10-09～12-05，27,357 条教学回合产出）：旧实现 147 次命中，只有 1 次
+ * 是真盲答（「下面哪一项是必须问清的？」后文没有选项）。其余要么「选一个」承接的是上一句已给的选项
+ * （「是 A 还是 B？选一个」）或根本不是出题（「只能选一个」「看【日期/时间栏】选一个」），要么「下面」
+ * 是方位/指代用法（「最下面一行」「拿下面这道题的题干」「表下面加一行注明」）。每次误报都白花一轮重调。
+ * 现在只认「下面/以下/下列/如下 + 哪个/哪一项」紧邻这一种问法，「选一个」不再触发；豁免条件不变。
  */
 
-const CHOICE_ASK_PATTERN
-  = /(?:下面|以下|如下|下列)[^。！？?]{0,24}(?:哪个|哪一[个项句条组帧行种])|(?:从中|在其中)?(?:选一[个下]|选出最|选出正确)/;
+const CHOICE_ASK_PATTERN = /(?:下面|以下|下列|如下)(?:哪个|哪一[个项句条组帧行种])/;
 
 const INLINE_OPTIONS_PATTERN = /A[.、:：][^?？。]{1,60}B[.、:：]/;
 const INLINE_CIRCLED_COUNT_THRESHOLD = 2;

@@ -103,6 +103,12 @@ describe('#84 护栏接线（源码守卫）', () => {
   it('引擎在提交轮硬门之后接线后续回合护栏，并使用单列遥测类别', () => {
     expect(engineSource).toContain('shouldGuardReplyForFailedConcept');
     expect(engineSource).toContain("faultCategory: 'MODEL_AFFIRMATION_AFTER_FAILED_CHECKPOINT'");
-    expect(engineSource).toContain('buildCheckpointCodeArbitration(previousTeachingState.checkpointHistory)');
+    expect(engineSource).toContain('buildCheckpointCodeArbitration(');
+    expect(engineSource).toContain('previousTeachingState.checkpointHistory');
+  });
+
+  it('2026-12-06 起默认关闭：只有显式传 true 才启用，且不碰带本回合裁决的回合', () => {
+    expect(engineSource).toContain('failedConceptFollowupGuard === true');
+    expect(engineSource).toContain('!judgedThisTurn');
   });
 });

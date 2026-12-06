@@ -7,7 +7,7 @@
  *  2) 换题信号要同时读**老师上一句**（老师主动换的数据）与**学生这一句**；
  *  3) 「要学生说的那句结论」按意图从板上撤掉，但材料与步骤一个不少。
  */
-import { decideBoardIntent, applyBoardIntent, numbersOnBoard, describeIntentForTeacher, guardTitleAgainstContent, shouldSkipExampleRefresh, mergeCorrectionNotes, buildCorrectionDirective, collectTurnBoardFaceText, findUnmatchedBoardReferences, referencesBoardWithoutBoardAvailable } from '../board-intent';
+import { decideBoardIntent, applyBoardIntent, numbersOnBoard, describeIntentForTeacher, guardTitleAgainstContent, shouldSkipExampleRefresh, mergeCorrectionNotes, buildCorrectionDirective, collectSpecTextFragments, collectTurnBoardFaceText, findUnmatchedBoardReferences, referencesBoardWithoutBoardAvailable } from '../board-intent';
 import { deriveBoardFigure, openBoard, describeBoardForTeacher } from '../board-state';
 
 const splitBoard = {
@@ -533,6 +533,63 @@ describe('findUnmatchedBoardReferences（指认落空判定）', () => {
       boardText: '期限格 补偿格',
     }).misses).toEqual([]);
     expect(findUnmatchedBoardReferences({ reply: '', boardText: '' }).misses).toEqual([]);
+  });
+
+  it('真实误报样本（2026-12-06 回放）：矩阵格内的文本就是板面文本，不该判「板面上找不到」', () => {
+    // 阶段协议后 8 次指认落空，6 次是老师指认矩阵格里的原文，而格内文本（cells[].t）没被采集
+    const philosophy = {
+      rowLabels: ['① 泰勒斯', '② 赫拉克利特', '③ 柏拉图', '④ 苏格拉底'],
+      colLabels: ['转述措辞', '回答的问题', '依据词'],
+      cells: [
+        { r: 0, c: 0, t: '万物的本原是水', tone: 'key' },
+        { r: 0, c: 1, t: '万物的本原是什么', tone: 'hit' },
+        { r: 3, c: 2, t: '什么是虔敬／勇敢／正义', tone: 'key' },
+      ],
+    };
+    const attribution = {
+      rowLabels: ['家长原话', '① 写作业慢', '② 抄写课间'],
+      colLabels: ['可控—不可控', '稳定—不稳定'],
+      cells: [
+        { r: 0, c: 0, t: '不肯用力', tone: 'key' },
+        { r: 1, c: 0, t: '卡在哪一步未查明', tone: 'hit' },
+      ],
+    };
+    const face = (spec: unknown) => collectSpecTextFragments(spec, 0, { matrixCells: true }).join(' ');
+    // 11-26 12:29:20
+    expect(findUnmatchedBoardReferences({
+      reply: '先说「① 泰勒斯」这一行。板上「转述措辞」那格写的是「万物的本原是水」——注意「本原」这两个字。',
+      boardText: face(philosophy),
+    }).misses).toEqual([]);
+    // 11-26 12:44:59
+    expect(findUnmatchedBoardReferences({
+      reply: '最后一行「④ 苏格拉底」：看「依据词」那格，写的是「什么是虔敬／勇敢／正义」。',
+      boardText: face(philosophy),
+    }).misses).toEqual([]);
+    // 11-26 11:45:44
+    expect(findUnmatchedBoardReferences({
+      reply: '家长原话那格写「不肯用力」，等于说孩子随时能拧过来；可①那格是「卡在哪一步未查明」。',
+      boardText: face(attribution),
+    }).misses).toEqual([]);
+  });
+
+  it('collectSpecTextFragments：matrixCells 只在显式要求时采集格内文本，其余调用方口径不变', () => {
+    const spec = { title: '四句转述', rowLabels: ['① 泰勒斯'], colLabels: ['转述措辞'], cells: [{ r: 0, c: 0, t: '万物的本原是水', tone: 'key' }] };
+    const byDefault = collectSpecTextFragments(spec);
+    expect(byDefault).toEqual(expect.arrayContaining(['四句转述', '①泰勒斯', '转述措辞']));
+    expect(byDefault.some((fragment) => fragment.includes('本原'))).toBe(false);
+    expect(collectSpecTextFragments(spec, 0, { matrixCells: true })).toEqual(expect.arrayContaining(['万物的本原是水']));
+  });
+
+  it('指认词与引号之间隔了分句边界 → 不是指认', () => {
+    // 11-29 11:25:53：引号里是老师接下去要立的标准，不是被指认的板面元素
+    expect(findUnmatchedBoardReferences({
+      reply: '把「甲抽奖」和「乙抽奖」的期望值并排看，甲那格更大——这就是「只按期望收益选」这条标准给出的结论：选甲。',
+      boardText: '甲抽奖 乙抽奖 期望值',
+    }).misses).toEqual([]);
+    expect(findUnmatchedBoardReferences({
+      reply: '所以这一行「回答的问题」那格，填的是「万物的本原是什么」。',
+      boardText: '回答的问题',
+    }).misses).toEqual([]);
   });
 });
 

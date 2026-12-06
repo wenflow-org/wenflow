@@ -200,14 +200,24 @@ describe('profile-learning-predict P1-13：自由描述透传（toneDetail/depth
     expect(inferToneEnum('卡壳')).toBe('struggle');
   });
 
-  it('显式 smooth 枚举与 toneDetail 负向语义冲突时取非乐观侧', async () => {
-    const result = await normalizeWith({
-      stallRisk: 0.5,
-      predictedTone: 'smooth',
-      toneDetail: '预计在方法选择环节反复卡壳',
-    });
-    expect(result.output?.predictedTone).toBe('struggle');
-    expect(result.output?.toneDetail).toContain('反复卡壳');
+  it('模型给了严格枚举就以它为准：detail 里的「可能放慢/不会卡壳/疲劳低」不再改判（2026-12-06）', async () => {
+    // 留存语料回放（2,865 次成功预测，predictedTone 全是严格枚举）：旧逻辑按 toneDetail 的关键词改写了 272 次，
+    // 每次都与模型自己的结论相反。下面四条都是语料原文。
+    const realDetails = [
+      // 10-9 18:35:53：「不会形成持续卡壳」被读成吃力
+      '整体预计较顺畅，能结合已有陪伴判断卡辨认共同参与信号；在涉及画面与声音协调的情境中可能短暂犹豫，但不会形成持续卡壳。',
+      // 10-8 19:02:00：「唯一可能放慢的是…但风险不高」被读成吃力
+      '和弦图符号到位置的翻译已稳定，段落分界与和弦定位属于同一类视觉标记任务，预计整体顺畅；唯一可能放慢的是段落边界与和弦标记重叠处的归属判断，但风险不高。',
+      // 10-9 15:25:59：「无疲劳信号」被读成疲劳
+      '任务概念清晰、学习目标明确，且当前无疲劳信号干扰，预计学习过程整体顺畅。',
+      // 10-11 05:04:41：「疲劳信号(疲劳低)」被读成疲劳
+      '无历史摘要与疲劳信号(疲劳低),任务属基础概念辨认,预计整体顺畅;但横纵轴与曲线名称存在混淆风险,需轻量确认。',
+    ];
+    for (const toneDetail of realDetails) {
+      const result = await normalizeWith({ stallRisk: 0.35, predictedTone: 'smooth', toneDetail });
+      expect(result.output?.predictedTone).toBe('smooth');
+      expect(result.output?.toneDetail).toBe(toneDetail);
+    }
   });
 
   it('buildUserPayload：稳定键前置，只传 taskContext 时首键仍为 fatigueSignal', async () => {
