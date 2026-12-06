@@ -253,7 +253,7 @@ describe('AdminConsole 导航冒烟', { timeout: 45_000 }, () => {
         Object.defineProperty(back, 'scrollTop', { configurable: true, writable: true, value: 0 });
       }
       expect(back!.scrollTop).toBe(420);
-    }, { timeout: 4000 });
+    }, { timeout: 10000 });
   });
 
   it('详情打开期间列表 query 变了 → 返回不回填旧滚动位置', async () => {

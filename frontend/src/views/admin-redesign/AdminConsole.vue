@@ -476,9 +476,13 @@ function restoreListScroll(key: string) {
   LIST_SCROLL_MEMORY.delete(key)
   if (saved.page <= 0 && saved.table <= 0) return
   /* 返回的列表是异步 chunk：骨架没有内容高度时写 scrollTop 会被钳回 0。
-     逐帧重试到写入生效（1.5s 上限，同 router 的 applyDockScrollTop）。 */
-  const deadline = Date.now() + 1500
+     逐帧重试到写入生效（10s 上限，同 router 的 applyDockScrollTop；CI 覆盖率插桩下
+     列表 chunk 挂载可能 >1.5s，时限太短会永远等不到可写节点）。 */
+  const targetScene = scene.value
+  const deadline = Date.now() + 10000
   const attempt = () => {
+    /* 等待期间用户又切走/进了别的二级页：不能把旧位置写到新页面上 */
+    if (scene.value !== targetScene || subPage.value) return
     const page = currentListPage()
     if (!page || !page.isConnected || Date.now() > deadline) return
     if (saved.page > 0) page.scrollTop = saved.page
