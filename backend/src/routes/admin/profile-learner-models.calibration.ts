@@ -41,6 +41,22 @@ export interface CalibrationDetailItem {
   happenedAt: string;
 }
 
+interface CalibrationPayload {
+  predictedMastery?: number | string;
+  predictionSource?: string;
+  passed?: boolean;
+  detail?: unknown;
+  rating?: string;
+  masteryScore?: number | string;
+  direction?: string;
+  baseline?: number | string;
+  adjusted?: number | string;
+  applied?: boolean;
+  reasons?: unknown;
+  conceptKey?: string;
+  conceptName?: string;
+}
+
 export function buildCalibrationDetail(row: {
   evidenceType: string;
   payload: string | null;
@@ -48,7 +64,7 @@ export function buildCalibrationDetail(row: {
   taskId?: string | null;
   occurredAt: Date;
 }): CalibrationDetailItem {
-  const payload = safeJsonParse<Record<string, any>>(row.payload) || {};
+  const payload = safeJsonParse<CalibrationPayload>(row.payload) || {};
   let detail = '';
   let structured: Partial<CalibrationDetailItem> = { kind: 'checkpoint' };
   if (row.evidenceType === 'checkpoint:result') {

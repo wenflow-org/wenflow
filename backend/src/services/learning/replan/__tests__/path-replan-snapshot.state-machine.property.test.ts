@@ -8,7 +8,7 @@
  *  3. 范围隔离：taskIdsToDelete 只包含快照覆盖阶段内的新增任务，绝不误删快照外阶段或快照固有任务；
  *  4. LIFO 上限与不可变性：readReplanSnapshots(template).length <= KEEP_LATEST_SNAPSHOTS，
  *     最新快照位于下标 0，appendReplanSnapshot 不修改入参模板对象；
- *  5. 工时守恒：当恢复任务分钟数之和 > 0 时，pathEstimatedHoursAfter === Math.ceil(sum / 60)。
+ *  5. 工时守恒：当恢复任务分钟数之和 > 0 时，pathEstimatedHoursAfter === taskMinutesToDisplayHours(sum)。
  */
 import fc from 'fast-check';
 import {
@@ -19,6 +19,7 @@ import {
   latestReplanSnapshot,
   readReplanSnapshots,
 } from '../path-replan-snapshot';
+import { taskMinutesToDisplayHours } from '../../learning.helpers';
 
 interface SimTask {
   id: string;
@@ -215,7 +216,8 @@ describe('path-replan-snapshot · 状态机性质', () => {
                   0,
                 );
                 if (totalMinutes > 0) {
-                  expect(plan.pathEstimatedHoursAfter).toBe(Math.ceil(totalMinutes / 60));
+                  // 学时降维（2026-12-05）：展示口径为 1 位小数，不再向上取整
+                  expect(plan.pathEstimatedHoursAfter).toBe(taskMinutesToDisplayHours(totalMinutes));
                 }
 
                 // 将回退计划应用到模拟状态

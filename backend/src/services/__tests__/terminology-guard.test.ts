@@ -1,7 +1,7 @@
 /**
  * 前端术语单源守卫（阶段 1D + 治理强化）
  *
- * 职责（doc/ADMIN_TERMINOLOGY_AUDIT.md §4）：
+ * 职责（doc/admin/ADMIN_TERMINOLOGY_AUDIT.md §4）：
  * 1. terms.ts 常量表存在且包含统一后的关键术语（不一致族 / 同步族 / 状态族 / 健康族）；
  * 2. 不一致族各义常量值互不相同（文件与线上 / 哈希 / 运行时不得合并文案）；
  * 3. 不一致/同步族关键页面必须 import terms.ts（文案单源引用）；
@@ -181,7 +181,7 @@ describe('前端术语单源守卫（阶段 1D）', () => {
       while ((m = re.exec(src)) !== null) refs.add(m[0]);
     }
     // 守卫自身/术语表引用的真源
-    refs.add('doc/ADMIN_TERMINOLOGY_AUDIT.md');
+    refs.add('doc/admin/ADMIN_TERMINOLOGY_AUDIT.md');
     expect(refs.size).toBeGreaterThan(0);
     for (const r of refs) {
       expect(fs.existsSync(path.join(REPO_ROOT, r))).toBe(true);

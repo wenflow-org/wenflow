@@ -43,7 +43,7 @@ const payload = {
   ],
   docs: [
     { title: '编排文件运营阅读指南', path: 'prompts/orchestration/_README.md', desc: '怎么看字段路由' },
-    { title: 'Skill 协议 V4', path: 'doc/SKILL_PROTOCOL_V4.md', desc: '协议定义' },
+    { title: 'Skill 协议 V4', path: 'doc/architecture/SKILL_PROTOCOL_V4.md', desc: '协议定义' },
   ],
 }
 
