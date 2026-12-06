@@ -10,6 +10,7 @@ import { dayKeyOf } from '../../services/time/day-boundary';
 import { checkIsAdmin } from '../../services/admin-access.service';
 import { withUserSimulatedClock as withLearnerSimulatedClock } from '../../services/virtual-lab/simulated-clock-scope';
 import { parseExcludeTest, parseUserScope } from '../../utils/test-account';
+import { buildCalibrationDetail, type CalibrationDetailItem } from './profile-learner-models.calibration';
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -321,46 +322,11 @@ router.get('/:userId/evidence', async (req, res) => {
 
     // 校准/复习明细（2026-10-21）：checkpoint:result 带判分前预测（predictedMastery/predictionSource），
     // review:completed 带逐概念 rating——此前只在 learner_evidence.payload 里，管理端任何页面都读不到。
-    // 这里给一份人读摘要（不搬整包 payload），供证据页「校准明细」卡直接展示。
-    let calibrationDetails: Array<{
-      type: string;
-      detail: string;
-      sessionId?: string;
-      taskId?: string;
-      conceptKey?: string;
-      happenedAt: string;
-    }> = [];
+    // 2026-12-06 证据页改表：纯文本摘要读不出「哪条判准了」，改由 buildCalibrationDetail 拆结构化字段。
+    let calibrationDetails: CalibrationDetailItem[] = [];
     try {
       const rows = await findCalibrationEvidence(req.params.userId, evidencePathId);
-      calibrationDetails = rows.map((row) => {
-        const payload = safeJsonParse<Record<string, any>>(row.payload) || {};
-        let detail = '';
-        if (row.evidenceType === 'checkpoint:result') {
-          const predicted = Number(payload.predictedMastery);
-          const source = String(payload.predictionSource || '');
-          const predictedText = Number.isFinite(predicted)
-            ? `预测 ${Math.round(predicted * 100)}%${source === 'kt-estimate' ? '（KT 估算）' : source === 'knowledge-state' ? '（知识状态）' : ''}`
-            : '无预测';
-          detail = `${predictedText} · 实际 ${payload.passed === true ? '通过' : '未通过'}${payload.detail ? `（${String(payload.detail)}）` : ''}`;
-        } else if (row.evidenceType === 'review:completed') {
-          const ratingZh: Record<string, string> = { again: '重来', hard: '困难', good: '良好', easy: '轻松' };
-          detail = `复习「${String(payload.conceptKey || '未命名概念')}」→ ${ratingZh[String(payload.rating)] || String(payload.rating || '—')}（掌握 ${Math.round(Number(payload.masteryScore ?? 0) * 100)}%）`;
-        } else {
-          // 真实载荷的 direction 是 decrease/increase（旧映射只认 down/up，于是英文原样漏出）
-          const dirZh: Record<string, string> = {
-            up: '上调', increase: '上调', down: '下调', decrease: '下调', keep: '维持',
-          };
-          detail = `${dirZh[String(payload.direction)] || String(payload.direction || '—')} ${payload.baseline ?? '—'} → ${payload.adjusted ?? '—'}${payload.applied === false ? '（未生效）' : ''}`;
-        }
-        return {
-          type: row.evidenceType,
-          detail,
-          sessionId: row.sessionId || undefined,
-          taskId: row.taskId || undefined,
-          conceptKey: typeof payload.conceptKey === 'string' ? payload.conceptKey : undefined,
-          happenedAt: row.occurredAt.toISOString(),
-        };
-      });
+      calibrationDetails = rows.map((row) => buildCalibrationDetail(row));
     } catch {
       calibrationDetails = [];
     }

@@ -682,6 +682,7 @@
               <thead>
                 <tr>
                   <th scope="col">概念</th>
+                  <th scope="col">最近证据</th>
                   <th scope="col">状态</th>
                   <th scope="col" class="mk-num">掌握度</th>
                   <th scope="col" class="mk-num">证据</th>
@@ -690,6 +691,10 @@
               <tbody>
                 <tr v-for="c in conceptRowsVisible" :key="c.label">
                   <td><strong :title="c.label">{{ c.label }}</strong></td>
+                  <td class="ld-ce__time" :title="c.lastSeenAt ? absTime(c.lastSeenAt) : ''">
+                    <span v-if="c.lastSeenAt">{{ timeAgo(c.lastSeenAt) }}</span>
+                    <span v-else class="mk-na">—</span>
+                  </td>
                   <td>
                     <span class="ld-cstatus" :class="conceptStatusCls(c.statusKey)">{{ c.statusLabel }}</span>
                   </td>
@@ -904,8 +909,10 @@
           <div class="mk-card__head">
             <h3 class="mk-card__title">证据时间线</h3>
             <!-- 概念筛选（2026-12-03）：与上方概念表的「N 条 →」同一状态；选项带掌握度与条数，
-                 选中后只留与该概念关联的事件，不再让右侧密度表成为断链孤岛。 -->
-            <div class="mk-card__head-right ld-ev-tools">
+                 选中后只留与该概念关联的事件，不再让右侧密度表成为断链孤岛。
+                 2026-12-06：校准记录是路径全量、按概念筛不动它，切到该视图时收起这颗筛选，
+                 并在视图内显式说明（避免「挂着一个概念筛选、列表却全量」的误导）。 -->
+            <div v-if="timelineView === 'events'" class="mk-card__head-right ld-ev-tools">
               <MkSelect
                 v-model="evidenceConcept"
                 :options="evidenceConceptOptions"
@@ -953,7 +960,7 @@
               class="mk-section__conclusion"
               :title="EVIDENCE_CONCLUSION_TITLE"
             >
-              <template v-if="evidenceConcept">概念「{{ evidenceConcept }}」关联 {{ evidenceFiltered.length }} / {{ evidence.length }} 条</template>
+              <template v-if="evidenceConcept">概念「{{ evidenceConcept }}」关联 {{ evidenceFiltered.length }} / {{ evidence.length }} 条<template v-if="evidenceConceptLedgerCount != null">（最近事件窗口，累计 {{ evidenceConceptLedgerCount }} 条）</template></template>
               <template v-else>学习事件 {{ evidence.length }} 条（教学 + 目标 / 路径）</template>
               ，其中
               {{ evidenceFiltered.filter((e) => evidenceLowConfidence(e.score) && !isDomainEvidence(e.title)).length }} 条置信度低于 50%。<MkHint :text="EVIDENCE_CONCLUSION_TITLE" label="学习事件" />
@@ -1004,11 +1011,15 @@
                     <!-- 只有教学/评估类事件才有「掌握度置信」这条轴；路径创建/生成的过程完成度
                          不是学习成败，画 100% 绿条会被读成掌握度。 -->
                     <span v-if="!isDomainEvidence(e.title)" class="ld-ev__conf" :title="evidenceFullTooltip(e.title, e.signal, e.score, { sessionId: e.sessionId, taskId: e.taskId, happenedAt: e.happenedAt })">
-                      <i
-                        class="ld-ev__confbar"
-                        :class="`is-${evidenceConfidenceTone(e.score)}`"
-                        :style="{ width: Math.max(3, Math.round(e.score * 100)) + '%' }"
-                      ></i>
+                      <!-- 2026-12-06：原先条的宽度 = 置信百分比，0% 退化成一颗小点、60% 却是半条，
+                           左缘对不齐也读不出「满格是多少」。改成固定轨道 + 内填百分比。 -->
+                      <span class="ld-ev__track" aria-hidden="true">
+                        <i
+                          class="ld-ev__confbar"
+                          :class="`is-${evidenceConfidenceTone(e.score)}`"
+                          :style="{ width: Math.max(0, Math.round(e.score * 100)) + '%' }"
+                        ></i>
+                      </span>
                       <em>置信 {{ Math.round(e.score * 100) }}%</em>
                     </span>
                     <span v-if="e.concepts.length" class="ld-chips">
@@ -1035,36 +1046,111 @@
               </p>
             </div>
           </template>
-          <!-- 校准记录视图 -->
+          <!-- 校准记录视图（2026-12-06 用户走查：原始日志一行一坨读不出误判）：
+               改成标准表：类型 / 预测·调整 / 实测·状态 / 偏差判定 / 依据 / 时间。
+               类型筛选把「检查点预测」与「难度调整」分开；偏差判定列把
+               「预测 0% 却通过」这类高价值校准样本一秒拎出来。 -->
           <template v-else>
             <div class="ld-ev-scroll">
-              <!-- 校准明细（2026-10-21）：判分前预测、逐概念复习 rating、难度调整此前只存在于
-                   learner_evidence.payload，证据页只有一行泛化标题；这里给出人读摘要。
-                   2026-11-01 外部评审 P2：与上方「学习事件 N 条」并列会被读成同一列表的前后不一致——
-                   其实校准三类不在事件时间线里（两个不相交集合），标题就地写明统计对象；
-                   title 里写死的「最近 30 条」也随之改成按当前条数表述，避免第三个数字漂移。 -->
               <div v-if="calibrationDetails.length" class="ld-calib">
-                <span
-                  class="ld-calib__head"
-                  :title="`校准记录＝判分前预测 · 复习结果（FSRS rating） · 难度调整。接口按发生时间倒序最多取 30 条，当前 ${calibrationDetails.length} 条。与学习事件时间线是两个不相交的集合`"
-                >
-                  校准记录 {{ calibrationDetails.length }} 条（判分预测 / 复习评分 / 难度调整）
-                </span>
-                <ul class="ld-calib__list">
-                  <li v-for="(c, i) in calibrationDetails" :key="i" class="ld-calib__item">
-                    <span class="mk-badge mk-badge--sm" :class="calibBadgeCls(c.type)">{{ calibTypeText(c.type) }}</span>
-                    <span
-                      class="ld-calib__text"
-                      :class="{ 'is-expanded': expandedCalib === i }"
-                      :title="c.detail"
-                      role="button"
-                      tabindex="0"
-                      @click="expandedCalib = expandedCalib === i ? null : i"
-                      @keydown.enter.prevent="expandedCalib = expandedCalib === i ? null : i"
-                    >{{ c.detail }}</span>
-                    <span class="ld-calib__time" :title="absTime(c.happenedAt)">{{ timeAgo(c.happenedAt) }}</span>
-                  </li>
-                </ul>
+                <div class="ld-calib__bar">
+                  <span
+                    class="ld-calib__head"
+                    :title="`校准记录＝判分前预测 · 复习结果（FSRS rating） · 难度调整。接口按发生时间倒序最多取 30 条，当前 ${calibrationDetails.length} 条。与学习事件时间线是两个不相交的集合`"
+                  >校准记录 {{ calibRows.length }} / {{ calibrationDetails.length }} 条</span>
+                  <div class="mk-seg ld-calib__seg" role="group" aria-label="按校准类型筛选">
+                    <button
+                      v-for="t in calibTypeTabs"
+                      :key="t.key"
+                      type="button"
+                      class="mk-seg__item"
+                      :class="{ 'mk-seg__item--active': calibTypeFilter === t.key }"
+                      :aria-pressed="calibTypeFilter === t.key"
+                      @click="calibTypeFilter = t.key"
+                    >{{ t.label }} {{ t.count }}</button>
+                  </div>
+                </div>
+                <!-- 概念筛选只作用于事件时间线；校准记录是路径全量，切过来时显式说明，
+                     不再让上方那颗概念筛选读起来像对整卡生效。 -->
+                <p v-if="evidenceConcept" class="ld-calib__scope" role="note">
+                  校准记录为路径全量视图，不受概念「{{ evidenceConcept }}」筛选影响（概念筛选只作用于事件时间线）
+                </p>
+                <div v-if="calibRows.length" class="mk-table-scroll">
+                  <table class="mk-table mk-table--dense ld-calib__table">
+                    <colgroup>
+                      <col class="ld-calib__col-type" />
+                      <col class="ld-calib__col-value" />
+                      <col class="ld-calib__col-status" />
+                      <col class="ld-calib__col-verdict" />
+                      <col />
+                      <col class="ld-calib__col-time" />
+                    </colgroup>
+                    <thead>
+                      <tr>
+                        <th scope="col">类型</th>
+                        <th scope="col">预测 / 调整</th>
+                        <th scope="col">实测 / 状态</th>
+                        <th scope="col">偏差判定</th>
+                        <th scope="col">依据</th>
+                        <th scope="col" class="mk-num">时间</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="(c, i) in calibRows" :key="calibRowKey(c, i)">
+                        <td>
+                          <span class="mk-badge mk-badge--sm" :class="calibBadgeCls(c.type)">{{ calibTypeText(c.type) }}</span>
+                          <span v-if="c.conceptName || c.conceptKey" class="ld-calib__concept" :title="c.conceptKey">{{ c.conceptName || c.conceptKey }}</span>
+                        </td>
+                        <td class="ld-calib__value">
+                          <template v-if="calibKind(c) === 'checkpoint'">
+                            <strong>{{ c.predictedPct != null ? `${c.predictedPct}%` : '—' }}</strong>
+                            <span v-if="calibSourceShort(c)" class="ld-calib__src">{{ calibSourceShort(c) }}</span>
+                          </template>
+                          <template v-else-if="calibKind(c) === 'review'">
+                            <strong>{{ c.rating ? (CALIB_RATING_ZH[String(c.rating)] || c.rating) : '—' }}</strong>
+                          </template>
+                          <template v-else>
+                            <strong>{{ c.baseline ?? '—' }} → {{ c.adjusted ?? '—' }}</strong>
+                            <span class="ld-calib__src">{{ c.direction || '—' }}</span>
+                          </template>
+                        </td>
+                        <td>
+                          <template v-if="calibKind(c) === 'checkpoint'">
+                            <span class="ld-calib__status" :class="c.passed ? 'is-ok' : 'is-bad'">{{ c.passed ? '通过' : '未通过' }}</span>
+                          </template>
+                          <template v-else-if="calibKind(c) === 'review'">
+                            <span class="ld-calib__status">掌握 {{ c.masteryPct != null ? `${c.masteryPct}%` : '—' }}</span>
+                          </template>
+                          <template v-else>
+                            <span class="ld-calib__status" :class="c.applied ? '' : 'is-muted'">{{ c.applied ? '已生效' : '未生效' }}</span>
+                          </template>
+                        </td>
+                        <td>
+                          <span
+                            v-if="calibVerdict(c).text"
+                            class="ld-calib__verdict"
+                            :class="`is-${calibVerdict(c).cls}`"
+                            :title="calibVerdict(c).title"
+                          >{{ calibVerdict(c).text }}</span>
+                          <span v-else class="mk-na">—</span>
+                        </td>
+                        <td class="ld-calib__basis">
+                          <button
+                            v-if="calibBasis(c)"
+                            type="button"
+                            class="ld-calib__basis-btn"
+                            :class="{ 'is-expanded': expandedCalibKeys.has(calibRowKey(c, i)) }"
+                            :title="calibBasisFull(c)"
+                            @click="toggleCalibBasis(calibRowKey(c, i))"
+                          >{{ expandedCalibKeys.has(calibRowKey(c, i)) ? calibBasisFull(c) : calibBasis(c) }}</button>
+                          <span v-else class="mk-na">—</span>
+                        </td>
+                        <td class="mk-num ld-calib__time" :title="absTime(c.happenedAt)">{{ timeAgo(c.happenedAt) }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p v-else class="ld-none">该类型暂无记录</p>
               </div>
               <p v-else class="ld-none">
                 {{ '暂无校准记录' }}
@@ -1533,8 +1619,99 @@ function retryEvidence() {
 /** 校准/复习明细（2026-10-21）：检查点判分前预测、逐概念复习 rating、难度调整——**
  *  此前只在 learner_evidence.payload，证据页只有一行泛化标题。 */
 const calibrationDetails = ref<CalibrationDetailItem[]>([])
-/** 校准记录长句默认单行省略；点一下就地展开全文（悬停 title 仍保留）。 */
-const expandedCalib = ref<number | null>(null)
+/* 校准记录改表（2026-12-06）：按发生时间归档后行序会随筛选变，展开态不能再用数组下标，
+   用「类型 + 时刻 + 任务」做稳定键；同时给一档类型筛选（全部 / 检查点 / 复习 / 难度）。 */
+const expandedCalibKeys = ref(new Set<string>())
+const calibTypeFilter = ref<'all' | 'checkpoint' | 'review' | 'difficulty'>('all')
+const CALIB_RATING_ZH: Record<string, string> = { again: '重来', hard: '困难', good: '良好', easy: '轻松' }
+function calibRowKey(c: CalibrationDetailItem, i: number): string {
+  return `${c.type}|${c.happenedAt}|${c.taskId || ''}|${i}`
+}
+function calibKind(c: CalibrationDetailItem): 'checkpoint' | 'review' | 'difficulty' {
+  if (c.kind) return c.kind
+  if (c.type === 'checkpoint:result') return 'checkpoint'
+  if (c.type === 'review:completed') return 'review'
+  return 'difficulty'
+}
+const calibTypeTabs = computed(() => {
+  const counts = { checkpoint: 0, review: 0, difficulty: 0 }
+  for (const c of calibrationDetails.value) counts[calibKind(c)] += 1
+  return [
+    { key: 'all' as const, label: '全部', count: calibrationDetails.value.length },
+    { key: 'checkpoint' as const, label: '检查点预测', count: counts.checkpoint },
+    { key: 'review' as const, label: '复习评分', count: counts.review },
+    { key: 'difficulty' as const, label: '难度调整', count: counts.difficulty },
+  ].filter((t) => t.key === 'all' || t.count > 0)
+})
+const calibRows = computed(() =>
+  calibTypeFilter.value === 'all'
+    ? calibrationDetails.value
+    : calibrationDetails.value.filter((c) => calibKind(c) === calibTypeFilter.value)
+)
+function toggleCalibBasis(key: string) {
+  const next = new Set(expandedCalibKeys.value)
+  if (next.has(key)) next.delete(key); else next.add(key)
+  expandedCalibKeys.value = next
+}
+/** 预测来源短标（表列里只放 2 字，长解释进悬停）。 */
+function calibSourceShort(c: CalibrationDetailItem): string {
+  if (c.predictionSource === 'kt-estimate') return 'KT'
+  if (c.predictionSource === 'knowledge-state') return '知识状态'
+  return ''
+}
+/**
+ * 偏差判定（2026-12-06）：看校准记录的核心诉求是「哪条判准了、哪条翻车」。
+ * 判分预测是 0–100% 的掌握度，实测只有通过/未通过——以 50% 为「预期通过」的分界：
+ * 预测 ≥50% 却没过 = 高估；预测 <50% 却过了 = 低估；极端档（≥80% / ≤20%）标「严重」。
+ * 只做提示，不改任何判定；没有预测的旧记录显「—」。
+ */
+function calibVerdict(c: CalibrationDetailItem): { text: string; cls: string; title: string } {
+  if (calibKind(c) !== 'checkpoint') return { text: '', cls: 'none', title: '' }
+  const pct = c.predictedPct
+  if (pct == null) return { text: '无预测', cls: 'none', title: '该条没有判分前预测，无法判断偏差' }
+  const passed = c.passed === true
+  const expected = pct >= 50
+  if (passed === expected) {
+    return { text: '吻合', cls: 'ok', title: `预测 ${pct}% 与实际「${passed ? '通过' : '未通过'}」方向一致` }
+  }
+  const severe = (passed && pct <= 20) || (!passed && pct >= 80)
+  const text = passed ? (severe ? '严重低估' : '低估') : (severe ? '严重高估' : '高估')
+  return {
+    text,
+    cls: severe ? 'bad' : 'warn',
+    title: `预测 ${pct}% 与实际「${passed ? '通过' : '未通过'}」相反${severe ? '，偏差极端' : ''}`,
+  }
+}
+/**
+ * 依据摘要（2026-12-06）：判分理由原样是机械日志（「选项集合与答案键一致 (B)」、
+ * 三层嵌套括号的模型复核说明），一行读不下来。表里只放短句，点开看原文：
+ *  - 选项判定 →「选项命中 B」（字母是真正有用的信息，不能被括号裁掉）；
+ *  - 语义复核 →「词面未全命中，语义复核」；
+ *  - 其余取第一个逗号前的分句，超过 28 字截断。
+ */
+function calibBasisFull(c: CalibrationDetailItem): string {
+  if (calibKind(c) === 'difficulty') return (c.reasons || []).join(' · ') || c.detail || ''
+  const raw = String(c.rationale || '').trim()
+  return raw
+}
+function calibBasis(c: CalibrationDetailItem): string {
+  if (calibKind(c) === 'difficulty') {
+    const reasons = c.reasons || []
+    if (!reasons.length) return ''
+    // 真实记录常带 4–6 条理由，全塞进一格会挤掉别的列；表里只给前两条，其余进展开态
+    return reasons.length > 2 ? `${reasons.slice(0, 2).join('、')} 等 ${reasons.length} 项` : reasons.join('、')
+  }
+  const raw = calibBasisFull(c)
+  if (!raw) return ''
+  const option = /选项集合与答案键一致\s*[（(]\s*([A-Za-z])/.exec(raw)
+  if (option) return `选项命中 ${option[1].toUpperCase()}`
+  const mismatch = /选项集合不一致\s*[（(]\s*正确\s*([A-Za-z]+)[，,]\s*作答\s*([A-Za-z]+)/.exec(raw)
+  if (mismatch) return `作答 ${mismatch[2].toUpperCase()}，正确 ${mismatch[1].toUpperCase()}`
+  if (/语义复核/.test(raw)) return '词面未全命中，语义复核'
+  if (/作答包含全部要点|作答覆盖全部要点/.test(raw)) return '作答覆盖要点'
+  const firstClause = raw.split(/[，。；;（(]/)[0].trim()
+  return firstClause.length > 28 ? `${firstClause.slice(0, 28)}…` : firstClause
+}
 /** 证据时间线卡的分段视图：默认事件时间线，切换查看校准记录（2026-11-09 压缩） */
 const timelineView = ref<'events' | 'calibration'>('events')
 const memoryTraces = ref<MemoryTraceRow[]>([])
@@ -1990,7 +2167,8 @@ function resetDerivedState(id: string) {
   rawDetail.value = null
   liveEvidence.value = []
   calibrationDetails.value = []
-  expandedCalib.value = null
+  expandedCalibKeys.value = new Set()
+  calibTypeFilter.value = 'all'
   /* 换人时证据时间线回到默认「事件时间线」：此前该 ref 不重置，从有校准记录的账号切到
      只验证过事件（校准 0 条）的账号，会停在空 Tab 显示「暂无校准记录」，与「事件时间线 2」打架。 */
   timelineView.value = 'events'
@@ -3652,6 +3830,14 @@ const evidenceFiltered = computed(() => {
   if (!label) return evidence.value
   return evidence.value.filter((e) => e.concepts.some((c) => c.trim() === label))
 })
+/* 概念台账的累计证据数（跨全部历史）——时间线只列最近一批事件，两个数同屏时
+   结论行把台账值一并给出（2026-12-06 计数口径），读者不再以为有一处算错了。 */
+const evidenceConceptLedgerCount = computed<number | null>(() => {
+  const label = evidenceConcept.value.trim()
+  if (!label) return null
+  const row = conceptStats.value.find((c) => c.label.trim() === label)
+  return row ? row.count : null
+})
 const evidenceMainEl = ref<HTMLElement | null>(null)
 function filterEvidenceByConcept(label: string) {
   evidenceConcept.value = label
@@ -4018,7 +4204,7 @@ function masteryTitle(stat: { masteryPct: number | null; count: number }): strin
  *  于是同一页里概览说「54 个」、证据页「展开全部 N 个概念」却永远到不了 16 以上——
  *  读者会以为证据缺了一大半。折叠本来就是 `.ld-ce__more` 按钮 + CONCEPT_ROW_PREVIEW
  *  负责的事（默认 6 行、可展开），数据层再切一刀只会让「展开全部」名不副实。 */
-const conceptStats = computed<{ label: string; count: number; tone: ConceptBarTone; width: number; masteryPct: number | null }[]>(() => {
+const conceptStats = computed<{ label: string; count: number; tone: ConceptBarTone; width: number; masteryPct: number | null; lastSeenAt: string | null }[]>(() => {
   const km = knowledgeMemory.value as Record<string, unknown> | null
   // 2026-11-11：与概念信号口径一致，按当前路径的 sourcePaths 收窄。
   const ledger = conceptLedgerScoped.value
@@ -4031,6 +4217,9 @@ const conceptStats = computed<{ label: string; count: number; tone: ConceptBarTo
         tone: bandTone(ledgerBandOf(item)),
         /* 数值掌握度（2026-11-09 补）：三档 familiarity 看不出「0.9 掉到 0.35」的退化。 */
         masteryPct: masteryPctOf(item),
+        /* 2026-12-06：台账带的 lastSeenAt——概念名与右侧状态列之间原本空出 60%，
+           补一列「最近证据」既填掉空带，也回答「这条数是什么时候的」。 */
+        lastSeenAt: typeof item.lastSeenAt === 'string' && item.lastSeenAt ? item.lastSeenAt : null,
         /* 0 条就画 0 宽：原先给 8% 的「可见性下限」，于是标着「暂无」的四行各挂一小截
            有色条，读起来像"有证据但很少"（2026-11-02 评审 R23）。 */
         width: Number(item.evidenceCount || 0) > 0
@@ -4049,6 +4238,7 @@ const conceptStats = computed<{ label: string; count: number; tone: ConceptBarTo
         tone: 'muted' as ConceptBarTone,
         // 老快照回退：0 同样是「无信号」哨兵（与台账口径一致），不显示成「掌握 0%」
         masteryPct: Number(s.masteryScore || 0) > 0 ? Math.round(Number(s.masteryScore) * 100) : null,
+        lastSeenAt: null,
         width: Math.max(8, Math.round((Number(s.masteryScore || 0) * 100 / max) * 100))
       }))
   }
@@ -4795,15 +4985,58 @@ const snapshotHint = computed(() => {
 <style scoped>
 .ld { gap: 16px; }
 /* 校准明细（2026-10-21）：证据页里的一小块「预测 vs 实际 / 复习 rating / 难度调整」 */
-.ld-calib { display: grid; gap: 6px; margin: 10px 0 14px; padding: 10px 12px; border: 1px solid var(--mk-line); border-radius: 8px; background: var(--mk-surface-2); }
+/* 校准记录（2026-12-06 用户走查改表）：原先一行一坨纯文本 + 悬在 1200px 外的时间。
+   现在标准表：类型筛选条 + 6 列（类型 / 预测·调整 / 实测·状态 / 偏差判定 / 依据 / 时间），
+   行分割线与悬停底由 .mk-table 提供，数字列表头右对齐、tabular-nums。 */
+.ld-calib { display: grid; gap: 8px; margin: 10px 0 14px; }
+.ld-calib__bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 0 16px; }
+.ld-calib__seg { justify-self: start; }
 .ld-calib__head { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-faint); }
+.ld-calib__scope {
+  margin: 0; padding: 0 16px;
+  font-size: var(--mk-fs-micro); color: var(--mk-muted);
+}
+.ld-calib__table { width: 100%; table-layout: fixed; }
+.ld-calib__col-type { width: 172px; }
+.ld-calib__col-value { width: 128px; }
+.ld-calib__col-status { width: 96px; }
+.ld-calib__col-verdict { width: 92px; }
+.ld-calib__col-time { width: 84px; }
+.ld-calib__concept {
+  display: block; max-width: 100%; margin-top: 2px;
+  font-size: var(--mk-fs-micro); font-weight: 400; color: var(--mk-faint);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ld-calib__value { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ld-calib__value strong { font-weight: 600; color: var(--mk-ink); }
+.ld-calib__src { margin-left: 6px; font-size: var(--mk-fs-micro); font-weight: 400; color: var(--mk-faint); }
+.ld-calib__status { font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-muted); white-space: nowrap; }
+.ld-calib__status.is-ok { color: var(--mk-green); }
+.ld-calib__status.is-bad { color: var(--mk-red); }
+.ld-calib__status.is-muted { color: var(--mk-faint); font-weight: 400; }
+/* 偏差判定：吻合走中性灰，低估/高估低饱和琥珀，严重档淡红——只提示，不刷实心块。 */
+.ld-calib__verdict {
+  display: inline-flex; align-items: center;
+  font-size: var(--mk-fs-micro); font-weight: 600;
+  color: var(--mk-muted);
+  white-space: nowrap;
+}
+.ld-calib__verdict.is-ok { color: var(--mk-muted); }
+.ld-calib__verdict.is-warn { color: var(--mk-amber); }
+.ld-calib__verdict.is-bad { color: var(--mk-red); }
+/* 依据摘要：默认一行省略，点一下原地展开全文（不再把三层括号塞进一列） */
+.ld-calib__basis { min-width: 0; }
+.ld-calib__basis-btn {
+  display: block; width: 100%; padding: 0; border: 0; background: none;
+  font: inherit; color: var(--mk-muted); text-align: left; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ld-calib__basis-btn:hover { color: var(--mk-ink); }
+.ld-calib__basis-btn.is-expanded { white-space: normal; overflow-wrap: anywhere; color: var(--mk-ink); cursor: zoom-out; }
+.ld-calib__basis-btn:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; border-radius: var(--mk-radius-xs); }
+.ld-calib__time { font-size: var(--mk-fs-micro); color: var(--mk-faint); text-align: right; }
 /* 事件列表小节标题（2026-10-31 外部评审 P2-6）：与校准明细同级的小标题，随列表滚动区外常驻 */
 .ld-ev-listhead { padding: 0 16px 6px; }
-.ld-calib__list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.ld-calib__item { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.ld-calib__text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: help; }
-.ld-calib__text.is-expanded { white-space: normal; overflow: visible; cursor: zoom-out; }
-.ld-calib__time { flex: 0 0 auto; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .ld-ev-switch { padding: 10px 16px 4px; }
 /* 证据时间线卡（2026-11-09 压缩）：分段切换置顶，列表容器限高内滚。
    2026-11-09 二次走查：原为硬性 440px——8 条事件刚过线就出滚动条，第 5 条被切一半，
@@ -5412,15 +5645,21 @@ const snapshotHint = computed(() => {
 .ld-ce__note { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 /* 表格与容器同宽（2026-12-05 走查）：此前锁 1120px 上限，宽屏下表头只铺到容器
    约 3/4、右侧空出一条空白带，与卡头右端的提示文字错位。现在概念列吃剩余宽度，
-   三列读数定宽，任何视口都铺满且右缘与卡头对齐。 */
+   三列读数定宽，任何视口都铺满且右缘与卡头对齐。
+   2026-12-06：概念列原吃满剩余宽度，宽屏下概念名与状态列之间空出 60% 死黑；
+   补一列「最近证据」（台账 lastSeenAt）并把列宽按内容重排：概念 26%（够最长概念名）→
+   最近证据 15% → 状态 18% → 掌握度 16% → 证据 25%（右对齐，贴住表右缘），
+   读数不再被甩到最右，空带也不会全堆在概念与状态之间。 */
 .ld-ce__table { margin: 0; width: 100%; --mk-list-row-h: 40px; }
 @media (min-width: 900px) {
   .ld-ce__table { table-layout: fixed; }
-  .ld-ce__table th:first-child { width: auto; }
-  .ld-ce__table th:nth-child(2) { width: 120px; }
-  .ld-ce__table th:nth-child(3) { width: 110px; }
-  .ld-ce__table th:nth-child(4) { width: 110px; }
+  .ld-ce__table th:nth-child(1) { width: 26%; }
+  .ld-ce__table th:nth-child(2) { width: 15%; }
+  .ld-ce__table th:nth-child(3) { width: 18%; }
+  .ld-ce__table th:nth-child(4) { width: 16%; }
+  .ld-ce__table th:nth-child(5) { width: 25%; }
 }
+.ld-ce__time { font-size: var(--mk-fs-micro); color: var(--mk-muted); white-space: nowrap; }
 .ld-ce__ev { font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ld-ce__more { justify-self: start; font-size: var(--mk-fs-micro); }
 /* 状态胶囊：只有「记忆薄弱」保留警示色，其余压成低饱和中性底（2026-12-03）。 */
@@ -5438,7 +5677,10 @@ const snapshotHint = computed(() => {
 }
 .ld-cstatus.is-mastered { background: color-mix(in srgb, var(--mk-green) 10%, transparent); }
 .ld-cstatus.is-learning { background: color-mix(in srgb, var(--mk-blue) 8%, transparent); }
-.ld-cstatus.is-fragile { background: var(--mk-amber-bg); color: var(--mk-amber); }
+/* 2026-12-06 降噪：「记忆脆弱」原是一块实心琥珀底，与时间线里三颗高饱和实心标一起抢视线。
+   现在与信号徽章同语言——圆点 + 文字，色只落在 6px 点上。 */
+.ld-cstatus.is-fragile { background: none; color: var(--mk-amber); padding: 0; gap: 5px; }
+.ld-cstatus.is-fragile::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 /* 单列诊断 Tab：一次只展开一组，默认前 5 条；展开后组内限高内滚。 */
 .ld-sig-block { display: grid; gap: 8px; border-top: 1px solid var(--mk-line); padding-top: 12px; }
 .ld-sig-tabs { justify-self: start; }
@@ -5540,58 +5782,85 @@ const snapshotHint = computed(() => {
 .ld-ev__top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ld-ev__main strong { font-size: var(--mk-fs-micro); }
 .ld-ev__detail { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-/* 信号徽章：与圆点同色的浅底小标 */
+/* 信号徽章（2026-12-06 降噪）：原先是高饱和实心块（记忆脆弱 / 证据不足 / 挣扎 各一大片
+   亮橙亮红），与全站 Quiet UI 的低饱和软标口径不一致。现在统一成「圆点 + 文字」，
+   色仍语义化，但不再抢标题；行内扫读时色只在 6px 点上出现。 */
 .ld-ev__signal {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: var(--mk-fs-micro);
-  font-weight: 700;
-  padding: 1px 7px;
-  border-radius: var(--mk-radius-sm);
+  font-weight: 600;
+  padding: 0;
+  border-radius: 0;
+  background: none;
 }
-.ld-ev__signal.is-ok { background: var(--mk-green-bg); color: var(--mk-green); }
-.ld-ev__signal.is-warn { background: var(--mk-amber-bg); color: var(--mk-amber); }
-.ld-ev__signal.is-bad { background: var(--mk-red-bg); color: var(--mk-red); }
-.ld-ev__signal.is-muted { background: var(--mk-surface-2); color: var(--mk-muted); }
-/* 证据不足徽章（pill 语气：胶囊琥珀） */
+.ld-ev__signal::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: currentColor;
+}
+.ld-ev__signal.is-ok { color: var(--mk-green); }
+.ld-ev__signal.is-warn { color: var(--mk-amber); }
+.ld-ev__signal.is-bad { color: var(--mk-red); }
+.ld-ev__signal.is-muted { color: var(--mk-muted); }
+/* 证据不足徽章（2026-12-06 降噪：软标 → 圆点文字，不再铺实心琥珀底） */
 .ld-ev__lack {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   flex-shrink: 0;
   font-size: var(--mk-fs-micro);
-  font-weight: 700;
+  font-weight: 600;
   color: var(--mk-amber);
-  background: var(--mk-amber-bg);
-  border-radius: var(--mk-radius-sm);
-  padding: 1px 8px;
+  background: none;
+  padding: 0;
 }
-/* 置信度迷你条：绿(≥80%) / 蓝(50-79%) / 琥珀(<50%) */
+.ld-ev__lack::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+/* 置信度迷你条（2026-12-06）：固定轨道 64px + 内填百分比；绿(≥80%) / 蓝(50-79%) / 琥珀(<50%)。
+   此前条的宽度本身就是百分比，0% 只剩一小点、60% 半条，左缘对不齐也读不出满格。 */
 .ld-ev__conf {
   display: flex;
   align-items: center;
   gap: 7px;
-  max-width: 200px;
+  width: 150px;
+  flex: none;
   cursor: help;
 }
-.ld-ev__confbar {
+.ld-ev__track {
   display: block;
+  width: 64px;
   height: 5px;
+  flex: none;
   border-radius: var(--mk-radius-pill);
   background: var(--mk-surface-2);
   overflow: hidden;
-  position: relative;
 }
-.ld-ev__confbar::after {
-  content: '';
-  position: absolute;
-  inset: 0;
+.ld-ev__confbar {
+  display: block;
+  height: 100%;
   border-radius: var(--mk-radius-pill);
+  transition: width 0.2s var(--mk-ease-out);
 }
-.ld-ev__confbar.is-ok::after { background: var(--mk-green); }
-.ld-ev__confbar.is-warn::after { background: var(--mk-amber); }
-.ld-ev__confbar.is-info::after { background: var(--mk-blue); }
+.ld-ev__confbar.is-ok { background: var(--mk-green); }
+.ld-ev__confbar.is-warn { background: var(--mk-amber); }
+.ld-ev__confbar.is-info { background: var(--mk-blue); }
 .ld-ev__conf em { font-style: normal; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* 来源行：会话/任务短 ID + 中文标签混排，走正文无衬线（等宽只给纯 id 串） */
+/* 来源行：会话/任务短 ID + 中文标签混排，走正文无衬线（等宽只给纯 id 串）。
+   2026-12-06：原 faint + 0.85 透明度，暗色下几乎读不出是哪节课；提到 muted、去掉透明度。 */
 .ld-ev__src {
   font-size: var(--mk-fs-micro);
-  color: var(--mk-faint);
-  opacity: 0.85;
+  color: var(--mk-muted);
 }
 /* 可见入口：整行是按钮，这枚文案不单独聚焦（避免交互控件嵌套），但给出明确动作 */
 .ld-ev__go { margin-left: 8px; color: var(--mk-blue-text); font-weight: 600; white-space: nowrap; }
@@ -5967,11 +6236,12 @@ const snapshotHint = computed(() => {
 
 /* ================= 暗色模式（D1 补完）：学习者详情 ================= */
 html[data-theme='dark'] {
-  /* 进度条/概念账本/校准行 深底（行分隔线已走 --mk-line token，随主题自适应，不再需要覆写） */
+  /* 补漏：概念账本/校准行的下边线 */
   .ld-progress__bar,
   .ld-cal__bucket,
   .ld-ev__signal.is-muted { border-bottom-color: var(--wf-border-light); }
-  /* 补漏：置信条（已 token 化） */
-  .ld-ev__confbar { background: var(--wf-bg-hover); }
+  /* 2026-12-06 修正：原有一条 `.ld-ev__confbar { background: var(--wf-bg-hover) }` 补漏，
+     在暗色下把 is-ok/is-warn/is-info 三条色阶全部盖成行底色——置信条整条看不见，
+     0% 与 100% 只剩读数文字。色阶本身已走 --mk-green/amber/blue 主题 token，无需覆写。 */
 }
 </style>

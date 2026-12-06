@@ -1624,10 +1624,25 @@ export interface LoadCurvePoint {
 
 export interface CalibrationDetailItem {
   type: string
+  /** 判分预测 / 复习评分 / 难度调整（2026-12-06 证据页改表：按类型分列渲染） */
+  kind?: 'checkpoint' | 'review' | 'difficulty'
   detail: string
+  predictedPct?: number | null
+  predictionSource?: string | null
+  passed?: boolean | null
+  direction?: string | null
+  baseline?: number | null
+  adjusted?: number | null
+  applied?: boolean | null
+  rating?: string | null
+  masteryPct?: number | null
+  rationale?: string | null
+  reasons?: string[]
   sessionId?: string
   taskId?: string
   conceptKey?: string
+  /** 概念的人类可读名（payload.conceptName）；复习记录没有，落回 conceptKey */
+  conceptName?: string
   happenedAt: string
 }
 
