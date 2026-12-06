@@ -421,7 +421,7 @@ INIT_ADMIN_PASSWORD=CHANGE_ME_before_deploy
 
 管理员登录默认 `ADMIN_ACCESS_MODE=private`（仅本机与局域网），可设为 `loopback` 或 `any`，并用 `ADMIN_ALLOWED_IPS` 精确放行；该策略可在管理端「系统设置 → 访问与注册」调整。确有公网远程管理需求时，请配合 VPN 或精确 IP 白名单。
 
-详见 [`doc/ADMIN_OPERATIONS_MANUAL.md`](doc/ADMIN_OPERATIONS_MANUAL.md)。
+详见 [`doc/ADMIN_OPERATIONS_MANUAL.md`](doc/admin/ADMIN_OPERATIONS_MANUAL.md)。
 
 ---
 

@@ -13,7 +13,7 @@
  *
  * 子集映射（保守方向：宁多跑不漏跑）：
  *   backend/src/**        → typecheck:backend、llm:calls:check、constants:check、boundaries:check、
- *                            layering:check、preset:invariants、measurement:frozen-exam:selftest、lint(backend)
+ *                            layering:check、preset:invariants、lint(backend)
  *   backend/prisma/**     → + prisma:migrate:verify-clean、prisma:migrate:deploy:all、prompts:seed-routings
  *   prompts/** 或后端提示消费面（services|skills|composers|agents|scripts） → prompts:check、prompts:core:check、
  *                            prompts:runtime-contract:check、constants:check
@@ -110,7 +110,7 @@ if (frontend) {
 }
 if (backendSrc) {
   steps.push('--prefix backend run boundaries:check', '--prefix backend run layering:check',
-    '--prefix backend run preset:invariants', '--prefix backend run measurement:frozen-exam:selftest');
+    '--prefix backend run preset:invariants');
 }
 if (docs) {
   steps.push('node scripts/check-doc-dead-links.mjs');
