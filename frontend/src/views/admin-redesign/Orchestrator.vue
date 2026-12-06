@@ -121,31 +121,39 @@
                 aria-hidden="true"
               >
                 <defs>
-                  <marker id="orch-arrow-trunk" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <marker id="orch-arrow-trunk" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto">
                     <path d="M 0 1 L 10 5 L 0 9 z" style="fill: var(--mk-role-trunk)" />
                   </marker>
-                  <marker id="orch-arrow-hot" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <marker id="orch-arrow-hot" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto">
                     <path d="M 0 1 L 10 5 L 0 9 z" style="fill: var(--mk-blue)" />
                   </marker>
-                  <marker id="orch-arrow-base" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <marker id="orch-arrow-base" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto">
                     <path d="M 0 1 L 10 5 L 0 9 z" style="fill: var(--mk-role-base)" />
                   </marker>
-                  <marker id="orch-arrow-bypass" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <marker id="orch-arrow-bypass" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto">
                     <path d="M 0 1 L 10 5 L 0 9 z" style="fill: var(--mk-role-bypass)" />
                   </marker>
-                  <marker id="orch-arrow-start" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <marker id="orch-arrow-start" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto">
                     <path d="M 0 1 L 10 5 L 0 9 z" style="fill: var(--mk-muted)" />
                   </marker>
                 </defs>
-                <path
-                  v-for="e in flowEdges"
-                  :key="e.id"
-                  :d="e.d"
-                  fill="none"
-                  class="orch-edge"
-                  :class="[`orch-edge--${e.kind}`, { 'is-hot': edgeHot(e), 'is-dim': !!topoHover && !edgeHot(e) }]"
-                  :marker-end="`url(#${edgeHot(e) ? 'orch-arrow-hot' : `orch-arrow-${e.kind}`})`"
-                />
+                <g v-for="e in flowEdges" :key="e.id">
+                  <path
+                    :d="e.d"
+                    fill="none"
+                    class="orch-edge"
+                    :class="[`orch-edge--${e.kind}`, { 'is-hot': edgeHot(e), 'is-dim': !!topoHover && !edgeHot(e) }]"
+                    :marker-end="`url(#${edgeHot(e) ? 'orch-arrow-hot' : `orch-arrow-${e.kind}`})`"
+                  />
+                  <circle
+                    v-if="e.sx != null && e.sy != null"
+                    :cx="e.sx"
+                    :cy="e.sy"
+                    r="3"
+                    class="orch-edge-dot"
+                    :class="[`orch-edge-dot--${e.kind}`, { 'is-hot': edgeHot(e), 'is-dim': !!topoHover && !edgeHot(e) }]"
+                  />
+                </g>
               </svg>
 
               <!-- 纵向/反馈连线微标签 -->
@@ -184,7 +192,6 @@
                       @dblclick="openStageOverview(id)"
                     >
                       <span class="orch-port orch-port--left" aria-hidden="true"></span>
-                      <span class="orch-port orch-port--bottom" aria-hidden="true"></span>
                       <span v-if="idx < trunkStageIds.length - 1" class="orch-port orch-port--right" aria-hidden="true"></span>
                       <div class="orch-node__head">
                         <span class="orch-node__idx">{{ String(idx + 1).padStart(2, '0') }}</span>
@@ -244,7 +251,6 @@
                   @click="inspectStage('profile')"
                   @dblclick="openStageOverview('profile')"
                 >
-                  <span class="orch-port orch-port--top" aria-hidden="true"></span>
                   <div class="orch-node__head">
                     <span class="mk-badge mk-badge--muted">共享底座</span>
                     <strong class="orch-node__title">学情与记忆底座</strong>
@@ -273,7 +279,6 @@
                   @click="inspectStage('simulation')"
                   @dblclick="openStageOverview('simulation')"
                 >
-                  <span class="orch-port orch-port--top" aria-hidden="true"></span>
                   <div class="orch-node__head">
                     <span class="mk-badge mk-badge--muted">外围旁路</span>
                     <strong class="orch-node__title">仿真与评测</strong>
@@ -363,6 +368,8 @@
         :mode="inspectorMode"
         :stage="inspectedStage"
         :stage-flow="inspectedStageFlow"
+        :stage-pulse="inspectedStage ? pulseOf(inspectedStage.id) : null"
+        :stage-pulse-days="stagePulseDays"
         :packet="inspectedPacket"
         :blast-radius="inspectedBlastRadius"
         :gate-overview="gateOverview"
@@ -476,6 +483,7 @@ function defaultSubPane(_id: string): OrchSubPane {
 }
 /** 阶段页签：切过去并落在该阶段默认视图。 */
 function selectStageTab(id: string) {
+  if (inspectorMode.value !== 'field') closeInspector()
   active.value = id
   pane.value = defaultSubPane(id)
   flowKey.value++
@@ -1102,11 +1110,11 @@ function openPacket(fromId: string, family: string) {
 const topoHover = ref('')
 const TOPO_HOT: Record<string, string[]> = {
   start: ['start', 'goal'],
-  goal: ['goal', 'start', 'edge:goal-path', 'path', 'profile', 'simulation'],
-  path: ['path', 'edge:goal-path', 'edge:path-teaching', 'goal', 'teaching', 'profile', 'simulation'],
+  goal: ['goal', 'start', 'edge:goal-path', 'path', 'profile'],
+  path: ['path', 'edge:goal-path', 'edge:path-teaching', 'goal', 'teaching', 'profile'],
   teaching: ['teaching', 'edge:path-teaching', 'path', 'profile', 'simulation'],
   profile: ['profile', 'goal', 'path', 'teaching'],
-  simulation: ['simulation', 'goal', 'path', 'teaching'],
+  simulation: ['simulation', 'teaching'],
   'edge:goal-path': ['edge:goal-path', 'goal', 'path'],
   'edge:path-teaching': ['edge:path-teaching', 'path', 'teaching'],
 }
@@ -1121,6 +1129,8 @@ interface FlowEdge {
   nodes: string[]
   d: string
   kind: 'start' | 'trunk' | 'base' | 'bypass'
+  sx?: number
+  sy?: number
   label?: string
   lx?: number
   ly?: number
@@ -1183,6 +1193,9 @@ function computeFlowEdges() {
     ].join(' ')
   }
 
+  const zoneEl = root.querySelector<HTMLElement>('.orch-zone--core')
+  const zoneBottom = zoneEl ? zoneEl.getBoundingClientRect().bottom - rr.top : (goal?.bottom ?? 0)
+
   const edges: FlowEdge[] = []
   if (start && goal) {
     edges.push({
@@ -1190,7 +1203,7 @@ function computeFlowEdges() {
       key: 'start-goal',
       nodes: ['start', 'goal'],
       kind: 'start',
-      d: `M ${start.right} ${start.cy} L ${goal.left - 5} ${goal.cy}`,
+      d: `M ${start.right} ${start.cy} L ${goal.left - 6} ${goal.cy}`,
     })
   }
   if (goal && path) {
@@ -1199,7 +1212,7 @@ function computeFlowEdges() {
       key: 'edge:goal-path',
       nodes: ['goal', 'path'],
       kind: 'trunk',
-      d: `M ${goal.right} ${goal.cy} L ${path.left - 5} ${path.cy}`,
+      d: `M ${goal.right} ${goal.cy} L ${path.left - 6} ${path.cy}`,
     })
   }
   if (path && teaching) {
@@ -1208,77 +1221,82 @@ function computeFlowEdges() {
       key: 'edge:path-teaching',
       nodes: ['path', 'teaching'],
       kind: 'trunk',
-      d: `M ${path.right} ${path.cy} L ${teaching.left - 5} ${teaching.cy}`,
+      d: `M ${path.right} ${path.cy} L ${teaching.left - 6} ${teaching.cy}`,
     })
   }
   if (profile) {
+    const laneMidY = (zoneBottom + profile.top) / 2
     if (goal) {
-      const x1 = goal.cx
+      const x1 = clampX(goal.cx, profile.left + 32, profile.right - 32)
       const y1 = goal.bottom
-      const x2 = clampX(goal.cx, profile.left + 32, profile.right - 32)
-      const y2 = profile.top - 5
-      const midY = (y1 + y2) / 2
+      const y2 = profile.top - 6
       edges.push({
         id: 'goal-profile',
         key: 'goal-profile',
         nodes: ['goal', 'profile'],
         kind: 'base',
-        d: orthoPath(x1, y1, x2, y2, midY),
+        sx: x1,
+        sy: y1,
+        d: orthoPath(x1, y1, x1, y2, laneMidY),
         label: '沉淀画像',
-        lx: (x1 + x2) / 2,
-        ly: midY,
+        lx: x1,
+        ly: laneMidY,
       })
     }
     if (path) {
-      const x1 = clampX(path.cx, profile.left + 32, profile.right - 32)
+      const x2 = clampX(path.cx, profile.left + 32, profile.right - 32)
       const y1 = profile.top
-      const x2 = path.cx
-      const y2 = path.bottom + 5
-      const midY = (y1 + y2) / 2
+      const y2 = path.bottom + 6
       edges.push({
         id: 'profile-path',
         key: 'profile-path',
         nodes: ['profile', 'path'],
         kind: 'base',
-        d: orthoPath(x1, y1, x2, y2, midY),
+        sx: x2,
+        sy: y1,
+        d: orthoPath(x2, y1, x2, y2, laneMidY),
         label: '反哺调优',
-        lx: (x1 + x2) / 2,
-        ly: midY,
+        lx: x2,
+        ly: laneMidY,
       })
     }
     if (teaching) {
-      const x1 = teaching.cx - 24
+      const x1 = teaching.cx - 32
       const y1 = teaching.bottom
-      const x2 = profile.right - 36
-      const y2 = profile.top - 5
-      const midY = y1 + (y2 - y1) * 0.42
+      const x2 = Math.max(path ? path.cx + 120 : profile.right - 36, profile.right - 36)
+      const y2 = profile.top - 6
+      const upperY = zoneBottom + 26
       edges.push({
         id: 'teaching-profile',
         key: 'teaching-profile',
         nodes: ['teaching', 'profile'],
         kind: 'base',
-        d: orthoPath(x1, y1, x2, y2, midY),
+        sx: x1,
+        sy: y1,
+        d: orthoPath(x1, y1, x2, y2, upperY),
         label: '沉淀 / 反哺',
         lx: (x1 + x2) / 2,
-        ly: midY,
+        ly: upperY,
       })
     }
   }
   if (sim && teaching) {
     const x1 = sim.cx
     const y1 = sim.top
-    const x2 = teaching.cx + 24
-    const y2 = teaching.bottom + 5
-    const midY = y2 + (y1 - y2) * 0.58
+    const x2 = teaching.cx + 32
+    const y2 = teaching.bottom + 6
+    const lowerY = sim.top - 26
     edges.push({
       id: 'sim-teaching',
       key: 'sim-teaching',
       nodes: ['simulation', 'teaching'],
       kind: 'bypass',
-      d: orthoPath(x1, y1, x2, y2, midY),
+      sx: x1,
+      sy: y1,
+      d: orthoPath(x1, y1, x2, y2, lowerY),
       label: '虚拟注入 · 评测',
       lx: (x1 + x2) / 2,
-      ly: midY,
+      ly: lowerY,
     })
   }
   flowEdges.value = edges
@@ -1300,6 +1318,7 @@ watch(
 
 /** 总览拓扑节点点击：进入该阶段的字段旅程（比列目录更直接；Skill 详情仍从旅程卡头进入） */
 function openStageOverview(id: string) {
+  if (inspectorMode.value !== 'field') closeInspector()
   pendingFocusFamily.value = ''
   active.value = id
   pane.value = 'journey'
@@ -1407,7 +1426,9 @@ function handoffFamiliesTitle(fromId: string, toId: string): string {
    第三列，而是右侧浮层；高度铺满视口，样式由子组件提供（宽 360 + 左边线）。 */
 .orch-inspector-drawer {
   position: fixed;
-  inset: 0;
+  top: 52px;
+  right: 0;
+  bottom: 0;
   z-index: var(--mk-z-drawer, 240);
 }
 /* 二级页签（阶段内：字段旅程 / 字段路由）：与一级同语言、弱一档（字号更小 + 不占满行宽）。
@@ -1509,7 +1530,7 @@ html[data-theme='dark'] {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 56px;
+  gap: 96px;
 }
 
 .orch-zone {
@@ -1558,6 +1579,13 @@ html[data-theme='dark'] {
   opacity: 1;
 }
 .orch-edge.is-dim { opacity: 0.18; }
+.orch-edge-dot { transition: fill 0.15s ease, opacity 0.15s ease; }
+.orch-edge-dot--start { fill: var(--mk-muted); }
+.orch-edge-dot--trunk { fill: var(--mk-role-trunk); }
+.orch-edge-dot--base { fill: var(--mk-role-base); }
+.orch-edge-dot--bypass { fill: var(--mk-role-bypass); }
+.orch-edge-dot.is-hot { fill: var(--mk-blue); opacity: 1; }
+.orch-edge-dot.is-dim { opacity: 0.18; }
 
 .orch-edge-tag {
   position: absolute;
@@ -1603,17 +1631,17 @@ html[data-theme='dark'] {
 .orch-corridor {
   position: relative;
   z-index: 3;
-  flex: 0 1 168px;
-  min-width: 140px;
-  max-width: 184px;
+  flex: 1 1 180px;
+  min-width: 164px;
+  max-width: 224px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 .orch-corridor--start {
-  flex: 0 0 34px;
-  min-width: 34px;
-  max-width: 34px;
+  flex: 0 0 54px;
+  min-width: 54px;
+  max-width: 54px;
 }
 
 .orch-node {
@@ -1669,8 +1697,6 @@ html[data-theme='dark'] {
 }
 .orch-port--left { left: -4px; top: 50%; transform: translateY(-50%); }
 .orch-port--right { right: -4px; top: 50%; transform: translateY(-50%); }
-.orch-port--top { top: -4px; left: 50%; transform: translateX(-50%); }
-.orch-port--bottom { bottom: -4px; left: 50%; transform: translateX(-50%); }
 
 .orch-node__head { display: flex; align-items: center; gap: 7px; flex-wrap: nowrap; min-width: 0; }
 .orch-node__idx {

@@ -20,7 +20,7 @@
         <div class="dfg-toolbar__status">
           <span class="dfg-stage-dot" :style="{ background: toneOf(flow?.stageId || '').hue }"></span>
           <!-- 阶段名走 id（2026-11-10 与总览列头同语言），中文全名留在下方入口/出口的悬停句里 -->
-          <strong class="dfg-title">{{ flow?.stageId || '' }}&nbsp;<span class="dfg-title__agent mono">{{ flow?.agentId }}</span></strong>
+          <strong class="dfg-title">{{ stageZh(flow?.stageId || '') }}&nbsp;<span class="dfg-title__agent mono">{{ flow?.agentId }}</span></strong>
           <span
             class="dfg-meta"
             :title="`步 = 入口闸口（有分发时）+ 编排链节点：Skill / 代码服务 / 跨阶段引用。与页签上的「N 个」名册 Skill 数不同源，不能直接比较`"
@@ -168,7 +168,7 @@
                 class="dfg-gate__src"
                 :title="`前往 ${flow.entryFrom?.stageName}（${flow.entryFrom?.stageId}-agent），看这些字段在那边是怎么产出的`"
                 @click="switchStage(flow.entryFrom!.stageId)"
-              >入口 · 来自 {{ flow.entryFrom?.stageId }}<span class="dfg-gate__jump">↗</span></button>
+              >入口 · 来自 {{ stageZh(flow.entryFrom?.stageId || '') }}<span class="dfg-gate__jump">↗</span></button>
               <!-- 入口卡与出口卡同构：字段数由右侧「N 字段」徽章给出，对端 agent 由上面卡题
                    title 给出——此处不再复读一句「N 个字段经 X-agent 移交本阶段」
                    （2026-11-02 走查：出口卡那句已同批删除） -->
@@ -281,8 +281,8 @@
               <span v-if="step.unresolved" class="dfg-step__badge dfg-step__badge--warn" :title="UNRESOLVED_HINT">未解析</span>
               <span class="dfg-step__agent mono">{{ step.agentId }}</span>
               <span class="dfg-step__spacer"></span>
-              <span v-if="step.condition" class="dfg-step__cond" :title="step.condition">触发：{{ step.condition }}</span>
-              <span v-if="step.loopOver" class="dfg-step__cond">循环：{{ step.loopOver }}</span>
+              <span v-if="step.condition" class="dfg-step__cond" :title="`触发条件原文：${step.condition}`">触发：{{ conditionText(step.condition) }}</span>
+              <span v-if="step.loopOver" class="dfg-step__cond" :title="`循环对象原文：${step.loopOver}`">循环：{{ loopText(step.loopOver) }}</span>
               <span class="dfg-step__count">{{ step.outputChips.length }} 产出</span>
               <button type="button" v-for="p in farPorts[step.agentId] || []" :key="p.dir + p.peer" class="dfg-step__port" @click="focusCard(p.peer)">{{ p.dir === 'out' ? '↳' : '来自' }} {{ p.peerLabel }}<b>{{ p.count }}</b></button>
             </header>
@@ -348,7 +348,7 @@
                 class="dfg-gate__src"
                 :title="`前往 ${flow.exitTo?.stageName}（${flow.exitTo?.stageId}-agent），看这些字段在那边是怎么被消费的`"
                 @click="switchStage(flow.exitTo.stageId)"
-              >出口 · 交给 {{ flow.exitTo.stageId }}<span class="dfg-gate__jump">↗</span></button>
+              >出口 · 移交 {{ stageZh(flow.exitTo.stageId) }}<span class="dfg-gate__jump">↗</span></button>
               <strong v-else title="本阶段是链尾：字段最终写回学习者状态库，不再移交给下一阶段">出口 · 写回学习者状态</strong>
             </div>
             <span class="dfg-gate__count">{{ flow.exit.length }} 字段</span>
@@ -558,6 +558,7 @@ import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import FlowChipGroups from './FlowChipGroups.vue'
 import FieldLineageBar from './FieldLineageBar.vue'
 import { AGENT_TONES, openSubPage } from './store'
+import { stageZh } from './orchestratorCopy'
 
 /* ================= props / emits（与 FieldFlowGraph 同接口，Orchestrator 无缝替换） ================= */
 const props = defineProps<{ stage: string; focusFamily?: string; driftFields?: string[] }>()
@@ -1689,7 +1690,9 @@ function stepHue(step: FlowStep): string {
   /* 三段并列的折档判据挂在本层（容器查询，见 .dfg-cols 上方注释） */
   container-type: inline-size;
   /* 画布底：亮色无底（none）、暗色纵向渐变；此前只有暗色档、亮色缺配对 */
-  background: var(--mk-graph-pipe-bg);
+  background-color: var(--mk-surface-2);
+  background-image: radial-gradient(color-mix(in srgb, var(--mk-line) 80%, transparent) 1px, transparent 1px);
+  background-size: 20px 20px;
   /* 滚动条槽位常驻：缩放让滚动条出现/消失，否则 clientWidth 会跳，基准宽（= clientWidth）
      跟着抖，画布宽度与量测基准都要重算一遍 */
   scrollbar-gutter: stable;

@@ -281,7 +281,15 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
 
 <style scoped>
 /* 单列显式 minmax(0,1fr)：隐式 auto 轨道的下限是 max-content，表格的最小宽度会顶穿容器。 */
-.sfb { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
+.sfb {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+}
 /* 单条工具栏（2026-12-05 收尾第 3 轮）：视图切换 + 搜索 + 两枚筛选 + 清除 + 读数，全在一行。
    读数用 margin-left: auto 贴右缘 —— 它不再独占一行居中飘着（那样会在表格上方留一条
    只有两个数字的空白带，还把页面的左右基准线切成第三段）。窄屏自动折行。 */
