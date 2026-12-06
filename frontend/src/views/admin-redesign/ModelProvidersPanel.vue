@@ -20,11 +20,11 @@
          与「向量模型 / 重排模型」同一套角色命名；「推理」不再是一类模型。 -->
     <div class="mk-card__head">
       <div class="mpp-head__id">
-        <h3 class="mk-card__title">对话模型</h3>
+        <h3 class="mk-card__title">对话模型库</h3>
         <MkHint :text="registryPathTitle" label="模型注册表文件">
           <span class="mpp-type mpp-type--platform" :title="registryPathTitle">LLM</span>
         </MkHint>
-        <!-- 宿主注入的连接状态（「连接正常 · N 前」）：与通道身份同一行 -->
+        <span v-if="selected" class="mk-badge mk-badge--muted">{{ selected.models.length }} 个</span>
         <slot v-if="selected" name="head-status" />
       </div>
       <div class="mk-card__head-right mpp-head__conn">
@@ -69,28 +69,6 @@
            不再出现「地址与密钥沿用服务连接」这类补丁式说明。多供应商能力仍留在注册表文件里，
            运行时照常解析，只是不在这页做切换入口。 -->
       <template v-if="selected">
-        <!-- 服务连接（2026-12-03）：从页顶独立卡并入主推理引擎卡。
-             一条浅灰通道条只回答「接在哪 / 通不通 / 最近什么时候测过」，
-             编辑与测试仍在宿主抽屉里；卡面不再让连接和模型抢同一层视觉。 -->
-        <div class="mpp-channel" :class="`mpp-channel--${connectionState}`">
-          <span class="mpp-channel__dot" aria-hidden="true"></span>
-          <span class="mpp-channel__label">服务连接</span>
-          <span class="mono mpp-channel__host" :title="connectionHost">{{ connectionHost }}</span>
-          <span class="mpp-channel__state">{{ connectionStateLabel }}</span>
-          <span v-if="connectionMeta" class="mpp-channel__meta">{{ connectionMeta }}</span>
-          <div class="mpp-channel__acts">
-            <button
-              type="button"
-              class="mk-link"
-              :disabled="connectionTesting || connectionState === 'unknown' || connectionState === 'missing'"
-              :title="connectionState === 'missing' ? '先补服务地址与密钥' : '探活一次，不写库'"
-              @click="emit('test-connection')"
-            >{{ connectionTesting ? '测试中…' : '测试连接' }}</button>
-            <button type="button" class="mk-link" @click="emit('config-connection')">连接配置</button>
-            <button v-if="showYaml" type="button" class="mk-link" @click="emit('open-yaml')">YAML</button>
-          </div>
-        </div>
-
         <section id="mpp-platform-panel-models" class="mpp-models">
           <!-- 上游拉取失败（清单状态不再单独上屏）与卡头徽标同源，跟着列表一起看 -->
           <slot name="models-meta" />
@@ -337,13 +315,6 @@ const props = withDefaults(defineProps<{
   pullStale?: boolean
   /** 宿主已经用页面级错误态接管本次失败：子面板不再重复渲染自己的错误块 */
   suppressError?: boolean
-  /** 服务连接摘要（宿主持有地址 / 密钥 / 最近测试状态） */
-  connectionHost?: string
-  connectionState?: 'ready' | 'missing' | 'failed' | 'unknown'
-  connectionMeta?: string
-  connectionTesting?: boolean
-  /** 独立页才给 YAML 入口；嵌入系统设置时宿主页签已有 */
-  showYaml?: boolean
 }>(), {
   upstream: () => [],
   upstreamTypes: () => ({}),
@@ -351,11 +322,6 @@ const props = withDefaults(defineProps<{
   pullLoading: false,
   pullError: '',
   pullStale: false,
-  connectionHost: '未配置服务地址',
-  connectionState: 'unknown',
-  connectionMeta: '',
-  connectionTesting: false,
-  showYaml: false,
 })
 
 const emit = defineEmits<{
@@ -365,6 +331,10 @@ const emit = defineEmits<{
   registered: [ids: string[]]
   /** 平台默认的候选（本页可见的对话模型）：宿主据此种/校正默认 */
   defaultCandidates: [ids: string[]]
+  /** 对话模型列表变化（供默认对话模型槽位卡渲染下拉选项） */
+  'models-change': [models: Array<{ id: string; label?: string }>]
+  /** 单个模型测试结果变化（供全链路就绪条与默认槽位卡同步） */
+  'test-change': [result: { modelId: string; ok: boolean; latency: string; reason?: string; text: string }]
   /** ③ 点「添加模型」时清单还没拉过：请宿主先做 ②（拉取 + 落盘连接，成功后宿主会开勾选浮窗）。
       这条把原先「静默转手动录入」的死路补成一步可预期的动作。 */
   /** open = 打开弹窗时顺带拉的一次（只读）；refetch = 用户点「获取模型 / 重新获取」 */
@@ -378,10 +348,6 @@ const emit = defineEmits<{
   removeModel: [modelId: string]
   /** 本面板读取失败状态变化：宿主据此决定是否用页面级错误态接管，避免同屏两套错误 */
   'error-change': [failed: boolean]
-  /** 服务连接动作（宿主持有连接表单 / 测试状态） */
-  'test-connection': []
-  'config-connection': []
-  'open-yaml': []
   /** 路由使用下钻：宿主负责带 ?model= 跳到 Skill 目录 */
   openSkills: [modelId: string]
 }>()
@@ -427,15 +393,7 @@ const registryPathTitle = computed(() => {
 
 const registeredIds = computed(() => new Set(selected.value?.models.map((m) => m.id) ?? []))
 /** 添加入口的悬停全文：它自带「先拉清单」这一步（这条暗规则写在按钮上，不藏） */
-const pullAddTitle = '按服务连接条中的服务地址与密钥向上游拉取模型清单，拉到后勾选要挂载的模型'
-
-/* ---------- 服务连接条（2026-12-03 从独立卡并入本卡） ---------- */
-const connectionStateLabel = computed(() => {
-  if (props.connectionState === 'unknown') return '读取失败'
-  if (props.connectionState === 'failed') return '连接失败'
-  if (props.connectionState === 'missing') return '缺密钥'
-  return '已就绪'
-})
+const pullAddTitle = '按服务通道中的地址与密钥向上游拉取模型清单，勾选要挂载的模型'
 
 /* ---------- 路由使用（2026-12-03） ---------- */
 const EMPTY_USAGE: ModelUsage = { inherited: 0, explicit: 0, total: 0 }
@@ -542,6 +500,7 @@ function emitRegistered(): void {
   emit('registered', providers.value.flatMap((p) => p.models.map((m) => m.id)))
   // 默认候选 = 本页可见的对话模型（平台通道）；停用通道不参与
   emit('defaultCandidates', selected.value?.enabled ? selected.value.models.map((m) => m.id) : [])
+  emit('models-change', (selected.value?.models ?? []).map((m) => ({ id: m.id, label: m.label })))
 }
 
 function modelWarnings(m: ModelLike): string[] {
@@ -654,24 +613,33 @@ async function reloadAfterDialog(warnings: string[]): Promise<void> {
   emit('changed')
 }
 
-async function testModel(p: ProviderView, modelId: string): Promise<void> {
-  /* 测试进行中不再接受第二次点（按钮已按 testingId 禁用，这里再挡一次
-     同一 tick 内的双击/回车重复触发）。 */
-  if (testingId.value) return
+async function testModelById(modelId: string): Promise<{ ok: boolean; latency: string; reason?: string; text: string }> {
+  const p = selected.value
+  if (!p || !modelId) {
+    return { ok: false, latency: '', reason: '未选择模型', text: '未选择模型' }
+  }
   testingId.value = modelId
   actionError.value = ''
   try {
     const res = await adminModelProvidersApi.test(p.id, { modelId })
-    testResults.value = {
-      ...testResults.value,
-      [modelId]: { ok: true, latency: `${res?.data?.data?.durationMs ?? 0}ms`, text: res?.data?.data?.content ?? '' }
-    }
+    const entry = { ok: true, latency: `${res?.data?.data?.durationMs ?? 0}ms`, text: res?.data?.data?.content ?? '' }
+    testResults.value = { ...testResults.value, [modelId]: entry }
+    emit('test-change', { modelId, ...entry })
+    return entry
   } catch (e) {
     const text = errMsg(e)
-    testResults.value = { ...testResults.value, [modelId]: { ok: false, latency: '', text, reason: testFailureReason(text) } }
+    const entry = { ok: false, latency: '', text, reason: testFailureReason(text) }
+    testResults.value = { ...testResults.value, [modelId]: entry }
+    emit('test-change', { modelId, ...entry })
+    return entry
   } finally {
-    testingId.value = ''
+    if (testingId.value === modelId) testingId.value = ''
   }
+}
+
+async function testModel(_p: ProviderView, modelId: string): Promise<void> {
+  if (testingId.value) return
+  await testModelById(modelId)
 }
 
 /** ③ 入口一「从上游清单添加」：清单拉过就开勾选浮窗；没拉过就先把 ② 做掉
@@ -785,7 +753,7 @@ onMounted(() => {
   void loadUsage()
 })
 
-defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd })
+defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelById })
 </script>
 
 <style scoped>
@@ -810,68 +778,6 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd })
    2026-11-05 用户「连接设置和添加模型合并到一起吧，只保留添加模型」后，
    连接整段搬进了那张弹窗，右组只负责不被压扁、窄屏可折行。 */
 .mpp-head__conn { flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
-
-/* 服务连接条（2026-12-03）：纯白元信息条，只用下方 1px 线与模型表分界。
-   不再用灰底通栏——白卡里套灰盒会读成第二层卡片，与全站「纯白 + 细线」材质冲突。 */
-.mpp-channel {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 8px 2px 10px;
-  border: 0;
-  border-bottom: 1px solid var(--mk-line);
-  border-radius: 0;
-  background: transparent;
-}
-.mpp-channel__dot {
-  width: 7px;
-  height: 7px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--mk-faint);
-}
-.mpp-channel--ready .mpp-channel__dot { background: var(--mk-green); }
-.mpp-channel--missing .mpp-channel__dot { background: var(--mk-amber); }
-.mpp-channel--failed .mpp-channel__dot,
-.mpp-channel--unknown .mpp-channel__dot { background: var(--mk-red); }
-.mpp-channel__label {
-  flex: none;
-  font-size: var(--mk-fs-micro);
-  font-weight: 600;
-  color: var(--mk-muted);
-}
-.mpp-channel__host {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--mk-ink);
-  font-size: var(--mk-fs-micro);
-}
-.mpp-channel__state {
-  flex: none;
-  font-size: var(--mk-fs-micro);
-  font-weight: 600;
-  color: var(--mk-muted);
-}
-.mpp-channel--ready .mpp-channel__state { color: var(--mk-green); }
-.mpp-channel--missing .mpp-channel__state { color: var(--mk-amber); }
-.mpp-channel--failed .mpp-channel__state,
-.mpp-channel--unknown .mpp-channel__state { color: var(--mk-red); }
-.mpp-channel__meta {
-  flex: none;
-  font-size: var(--mk-fs-micro);
-  color: var(--mk-faint);
-  font-variant-numeric: tabular-nums;
-}
-.mpp-channel__acts {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-left: auto;
-  flex: none;
-}
 
 .mpp-models { display: grid; gap: 10px; min-width: 0; }
 /* 卡头左组：通道名 + 类型 + 连接状态（2026-10-27 由详情头并入卡头） */
@@ -900,8 +806,8 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd })
 .mpp-models__list { display: grid; margin: 0 -16px; }
 .mpp-models__head {
   display: grid;
-  grid-template-columns: minmax(200px, 1.3fr) minmax(180px, 1.2fr) 124px minmax(90px, 0.55fr) 190px;
-  gap: 18px;
+  grid-template-columns: minmax(220px, 1.4fr) minmax(160px, 1.1fr) 136px minmax(96px, 0.6fr) 188px;
+  gap: 16px;
   align-items: center;
   padding: 0 16px 6px;
   border-bottom: 1px solid var(--mk-line);
@@ -912,9 +818,9 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd })
 .mpp-models__head-act { text-align: right; }
 .mpp-model-row {
   display: grid;
-  grid-template-columns: minmax(200px, 1.3fr) minmax(180px, 1.2fr) 124px minmax(90px, 0.55fr) 190px;
+  grid-template-columns: minmax(220px, 1.4fr) minmax(160px, 1.1fr) 136px minmax(96px, 0.6fr) 188px;
   align-items: center;
-  gap: 18px;
+  gap: 16px;
   min-height: 52px;
   padding: 9px 16px;
   border-bottom: 1px solid var(--mk-line);
@@ -1005,7 +911,5 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd })
     justify-content: flex-start;
     row-gap: 4px;
   }
-  .mpp-channel { flex-wrap: wrap; }
-  .mpp-channel__acts { margin-left: 0; width: 100%; }
 }
 </style>

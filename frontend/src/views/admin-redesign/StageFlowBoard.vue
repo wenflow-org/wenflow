@@ -89,6 +89,7 @@
       :chips="filteredChips"
       :drift-field-ids="driftFieldIds"
       :prompt-role-meta="promptRoleMeta"
+      :lineage-entries="lineageEntries"
       @open="emit('open-field', $event)"
     />
 
@@ -134,6 +135,8 @@ const props = defineProps<{
   driftFieldIds: Set<string>
   promptRoleMeta: RoleMeta[]
   focusFamily: string
+  focusSkill?: string
+  lineageEntries?: Array<{ skillId: string; field: string; consumers: string[]; note?: string }>
   reloadTick: number
   /** 跨阶段字段索引（Orchestrator 的 globalFieldIndex）：同一框里给出「别的阶段也用到」 */
   globalIndex?: Array<{ stageId: string; stageName: string; fieldId: string }>
@@ -198,6 +201,16 @@ const familyCount = computed(() => new Set(props.chips.map((c) => c.family)).siz
 const keyword = ref('')
 const roleFilter = ref('')
 const producerFilter = ref('')
+
+watch(
+  () => props.focusSkill,
+  (sk) => {
+    if (sk && sk.trim()) {
+      keyword.value = sk.trim()
+    }
+  },
+  { immediate: true }
+)
 
 const roleOptions = computed(() => {
   const ids = new Set(props.chips.map((c) => c.role).filter(Boolean))

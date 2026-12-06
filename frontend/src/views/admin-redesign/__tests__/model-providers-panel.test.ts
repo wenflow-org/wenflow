@@ -167,12 +167,12 @@ describe('ModelProvidersPanel', () => {
     // 也不再有一行「地址与密钥沿用…」的补丁式说明（连接只在页顶服务连接卡）
     expect(w.find('.mpp-provmeta').exists()).toBe(false)
     expect(w.text()).not.toContain('沿用「服务连接」')
-    // 卡头是能力卡身份：对话模型 + LLM，连接状态由宿主注入
-    expect(w.find('.mk-card__head').text()).toContain('对话模型')
+    // 卡头是能力卡身份：对话模型库 + LLM + 挂载数量，连接状态已上提至宿主服务通道区
+    expect(w.find('.mk-card__head').text()).toContain('对话模型库')
     expect(w.find('.mk-card__head').find('.mpp-type').text()).toBe('LLM')
     expect(w.find('.mk-card__head').text()).not.toContain('一条通道 =')
-    // 状态徽标只出「能不能用」，这一档由下面的连接徽标回答 → 不出徽标
-    expect(w.find('.mk-card__head').findAll('.mk-badge')).toHaveLength(0)
+    expect(w.find('.mk-card__head').find('.mk-badge').text()).toBe('2 个')
+    expect(w.find('.mpp-channel').exists()).toBe(false)
     /* 2026-11-05 用户「连接设置和添加模型合并到一起吧，只保留添加模型」：
        卡头右组只剩「＋ 添加模型」——连接（地址 / 密钥 / 重试 / 重置）搬进了弹窗，
        所以卡面既没有连接槽，也没有「连接设置」按钮。 */
@@ -434,23 +434,13 @@ describe('ModelProvidersPanel', () => {
     expect(usage.findAll('.mpp-usage__line')).toHaveLength(1)
   })
 
-  it('服务连接条：主机、状态、测试读数与三个入口', async () => {
-    const w = await mountPanel({
-      connectionHost: 'newapi.wenflow.org',
-      connectionState: 'ready',
-      connectionMeta: '最近测试 412ms',
-      showYaml: true
-    })
-    const strip = w.find('.mpp-channel')
-    expect(strip.text()).toContain('newapi.wenflow.org')
-    expect(strip.text()).toContain('已就绪')
-    expect(strip.text()).toContain('最近测试 412ms')
-    await strip.findAll('button').find((b) => b.text() === '测试连接')!.trigger('click')
-    await strip.findAll('button').find((b) => b.text() === '连接配置')!.trigger('click')
-    await strip.findAll('button').find((b) => b.text() === 'YAML')!.trigger('click')
-    expect(w.emitted('test-connection')).toHaveLength(1)
-    expect(w.emitted('config-connection')).toHaveLength(1)
-    expect(w.emitted('open-yaml')).toHaveLength(1)
+  it('暴露 testModelById 并发出 models-change / test-change 供宿主槽位卡同步', async () => {
+    const w = await mountPanel()
+    expect(w.emitted('models-change')).toBeTruthy()
+    const vm = w.vm as unknown as { testModelById: (id: string) => Promise<{ ok: boolean; latency: string }> }
+    const res = await vm.testModelById('deepseek-v4-flash')
+    expect(res.ok).toBe(true)
+    expect(w.emitted('test-change')).toBeTruthy()
   })
 
   it('配置告警不只给图标：别名未引用的模型在状态列写明「未被引用」，细节留在 title', async () => {

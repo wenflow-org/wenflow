@@ -40,6 +40,7 @@ import { writeNodeConfigChangeToSystemDb, summarizeTextDigest } from '../../serv
 import { loadSkillsBookRaw } from '../../services/skill-registry/skills-file';
 import { analyzeCoreFieldsSync, type CoreFieldsSyncSkillReport } from '../../services/prompt-manifest/check-core-fields-sync';
 import { loadCoreFile } from '../../services/prompt-lab/core-file-loader';
+import { getAllFieldLineage } from '../../services/prompt-lab/field-lineage';
 
 const router = Router();
 
@@ -162,6 +163,19 @@ function serializeContract(row: any) {
 }
 
 // ============================================================
+// GET /api/admin/field-routings/lineage
+// 返回全量字段血缘（prompts/field-lineage.yaml ∪ 全仓 core inputs 声明推导）
+// ============================================================
+router.get('/lineage', (_req: Request, res: Response) => {
+  try {
+    return res.json({ success: true, data: { entries: getAllFieldLineage() } });
+  } catch (error) {
+    logger.error('获取字段血缘注册表失败', { error });
+    return res.status(500).json({ success: false, error: { message: '获取字段血缘失败' } });
+  }
+});
+
+// ============================================================
 // GET /api/admin/field-routings/stages
 // 返回支持的 stage 清单 + 元信息（派生自 prompts/orchestration/*.yaml）
 // ============================================================
@@ -179,6 +193,19 @@ router.get('/stages', async (_req: Request, res: Response) => {
       renderValues: RENDER_VALUES,
     },
   });
+});
+
+// ============================================================
+// GET /api/admin/field-routings/lineage
+// 返回全量字段血缘（prompts/field-lineage.yaml ∪ 全仓 core inputs 声明推导）
+// ============================================================
+router.get('/lineage', (_req: Request, res: Response) => {
+  try {
+    return res.json({ success: true, data: { entries: getAllFieldLineage() } });
+  } catch (error) {
+    logger.error('获取字段血缘注册表失败', { error });
+    return res.status(500).json({ success: false, error: { message: '获取字段血缘失败' } });
+  }
 });
 
 // ============================================================

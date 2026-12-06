@@ -95,7 +95,18 @@
                   :class="`ft__to--${t.kind}`"
                   :title="flowTitle(t)"
                 >{{ t.label }}</span>
-                <span v-if="!r.flows.length" class="ft__to ft__to--none">留在本阶段</span>
+                <span v-if="!r.flows.length && !r.consumers.length" class="ft__to ft__to--none">留在本阶段</span>
+                <span
+                  v-for="c in r.consumers.slice(0, 2)"
+                  :key="c"
+                  class="ft__to ft__to--consumer"
+                  :title="r.consumers.join('\n')"
+                >{{ shortConsumer(c) }}</span>
+                <span
+                  v-if="r.consumers.length > 2"
+                  class="ft__to ft__to--none"
+                  :title="r.consumers.join('\n')"
+                >+{{ r.consumers.length - 2 }}</span>
               </div>
             </td>
             <td class="ft__marks">
@@ -126,6 +137,7 @@ const props = defineProps<{
   chips: FlowChip[]
   driftFieldIds: Set<string>
   promptRoleMeta: RoleMeta[]
+  lineageEntries?: Array<{ skillId: string; field: string; consumers: string[]; note?: string }>
 }>()
 
 const emit = defineEmits<{ open: [chip: FlowChip] }>()
@@ -235,6 +247,33 @@ interface MergedRow {
   drift: boolean
   producers: Array<{ agentId: string; label: string }>
   flows: FlowChip['toTags']
+  consumers: string[]
+}
+
+function matchConsumers(producers: Array<{ agentId: string }>, fieldId: string): string[] {
+  const entries = props.lineageEntries || []
+  if (!entries.length) return []
+  const skillIds = new Set(producers.map((p) => p.agentId.replace(/^skill:/, '')))
+  const rootSeg = fieldId.split('.')[0]
+  const out: string[] = []
+  for (const e of entries) {
+    if (!skillIds.has(e.skillId)) continue
+    if (e.field === '*' || e.field === fieldId || e.field === rootSeg || fieldId.startsWith(`${e.field}.`)) {
+      for (const c of e.consumers) {
+        if (!out.includes(c)) out.push(c)
+      }
+    }
+  }
+  return out
+}
+
+function shortConsumer(raw: string): string {
+  return raw
+    .replace(/^frontend:\s*/i, '前端 ')
+    .replace(/^backend:\s*/i, '后端 ')
+    .replace(/^skill:/i, 'Skill ')
+    .replace(/（[^）]*）$/, '')
+    .trim()
 }
 
 /** 按 fieldId 合并：把同一字段的多条 routing 折成一行。
@@ -258,6 +297,7 @@ function mergeByField(chips: FlowChip[]): MergedRow[] {
         drift: props.driftFieldIds.has(c.fieldId),
         producers: [],
         flows: [],
+        consumers: [],
       }
       map.set(c.fieldId, row)
     }
@@ -302,6 +342,7 @@ function mergeByField(chips: FlowChip[]): MergedRow[] {
         if (f.kind === 'bridge') f.label = '本阶段基座'
       }
     }
+    row.consumers = matchConsumers(row.producers, row.fieldId)
   }
   return [...map.values()]
 }
@@ -553,6 +594,11 @@ function marksOf(r: MergedRow): string[] {
   border-color: color-mix(in srgb, var(--mk-blue) 26%, var(--mk-line));
   background: color-mix(in srgb, var(--mk-blue) 7%, transparent);
   color: var(--mk-blue-text);
+}
+.ft__to--consumer {
+  border-color: color-mix(in srgb, var(--mk-role-base, var(--mk-green)) 28%, var(--mk-line));
+  background: color-mix(in srgb, var(--mk-role-base, var(--mk-green)) 7%, transparent);
+  color: var(--mk-ink);
 }
 .ft__to--none { color: var(--mk-faint); background: none; border-style: dashed; }
 
