@@ -883,6 +883,9 @@ const simTitle = computed(() => {
 /* 全页唯一的告警面是「待处理事项」卡：原顶部状态条的取色/结论/动作逻辑随横幅一并退役
    （2026-11-11 用户「功能重叠了，上方的就不要了，放到下面的待处理卡片里面吧」）。 */
 const failed7d = computed(() => Number(data.value?.usage?.failed7d ?? 0))
+/* 执行日志同窗失败行数（全账号、含网关层）：与 failed7d 是两个范围，只用于悬停说明
+   把「8 次」与侧栏「93」对上。旧快照没这个字段时为 undefined（说明里省略该句）。 */
+const logFailed7d = computed(() => data.value?.usage?.logFailed7d)
 
 /* ===================== row3 第三卡：虚拟学习者看板 =====================
    与状态条的「仿真 ·」读数同源（live.ts 的 virtuals 域与运行统计域），本页 boot 时就已拉取。
@@ -1274,8 +1277,12 @@ const todoItems = computed<TodoItem[]>(() => {
       /* 2026-12-06 复查：原写「真实学习者口径」，但后端这份聚合走的是**非虚拟口径**
          （realUserSet = 非虚拟账号，测试/审计账号照常计入，见 platform-overview.service.ts
          「运行量口径」注释），只有虚拟学习者被剔除。文案按实际口径写，避免读者
-         把它当「真实账号 24 次」再对照用户账号页的数。 */
-      title: `按非虚拟账号统计（含测试/审计账号），且只数 Skill/Agent 执行（不含网关层）：${text}。点击落到执行日志的失败筛选，日志另含虚拟学习者与网关层记录，总数会更多`,
+         把它当「真实账号 24 次」再对照用户账号页的数。
+         2026-12-07：再补执行日志同窗失败总数——侧栏角标「93」与本卡「8」同屏看像打架，
+         说明里直接给出 93，读者不必自己换算两套范围。旧快照没有这个字段时退回原措辞。 */
+      title: logFailed7d.value === undefined
+        ? `按非虚拟账号统计（含测试/审计账号），且只数 Skill/Agent 执行（不含网关层）：${text}。点击落到执行日志的失败筛选，日志另含虚拟学习者与网关层记录，总数会更多`
+        : `按非虚拟账号统计（含测试/审计账号），且只数 Skill/Agent 执行（不含网关层）：${text}。点击落到执行日志的失败筛选。同窗日志的失败共 ${logFailed7d.value} 次（另含虚拟学习者与网关层记录）`,
       tone: todayFailed.value > 0 ? 'bad' : 'warn',
       actLabel: '去排查',
       action: todayFailed.value > 0 ? investigateTodayFailures : () => jumpToFailures(''),

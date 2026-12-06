@@ -130,6 +130,23 @@ describe('Users 客户端分页（mk-pagination）', () => {
     w.unmount();
   });
 
+  /* 2026-12-07：总览的活跃读数提示语要引用本页「近 7 天活跃」，但它原先只在下拉选项的
+     文案里（下拉收起时看不见）。卡头补一枚同谓词读数：值 = recentLogin(lastLoginAt) 命中数，
+     与「视图 → 近 7 天活跃（N）」同一谓词，不新增第二个分母。 */
+  it('近 7 天活跃读数直接可见（与下拉选项同谓词）', async () => {
+    liveUsers.value = [
+      { ...makeUser(1), lastLoginAt: new Date(Date.now() - 86400000).toISOString() },
+      { ...makeUser(2), lastLoginAt: '2026-01-01T10:00:00.000Z' }
+    ] as unknown as typeof liveUsers.value;
+    const w = await mountUsers();
+    await nextTick();
+    const meta = w.findAll('.mk-card__meta').find((n) => n.text().includes('近 7 天活跃'));
+    expect(meta).toBeTruthy();
+    expect(meta!.text()).toBe('近 7 天活跃 1');
+    expect(meta!.attributes('title')).toContain('按最后登录时间');
+    w.unmount();
+  });
+
   /** 2026-11-08 用户走查：勾选列 ☐ 默认常驻（取代「默认隐藏 + 卡头批量操作按钮」）。
    *  首访即有全选与行内勾选、无「批量操作」按钮、已选 0 时底栏不挂出。 */
   it('选择框列默认常驻：首访即有全选与行内勾选，卡头不再有「批量操作」按钮', async () => {

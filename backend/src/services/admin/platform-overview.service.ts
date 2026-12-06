@@ -250,6 +250,8 @@ type AgentScanRow = {
 type SevenDayScans = {
   agentScan7d: AgentScanRow[];
   llmScan7d: Array<{ userId: string | null; resolvedModel: string | null; _count: { _all: number }; _sum: { totalTokens: number | null } }>;
+  /** 执行日志同窗失败行数（全部账号、含网关层，判据与执行日志页「状态 → 仅失败」同源）。 */
+  logFailed7d: number;
 };
 let sevenDayScanCache: { payload: SevenDayScans; cachedAt: number } | null = null;
 let sevenDayScanInflight: Promise<SevenDayScans> | null = null;
@@ -298,7 +300,22 @@ async function getSevenDayScans(
        后者落库前经 summarizeSkillPayload 深度裁剪（internal.ext 变成 '[max-depth]'），
        来源字段结构性丢失，导致 summaryFallback 恒 0。 */
 
-    return { agentScan7d, llmScan7d };
+    /* 单扫 3：执行日志同窗失败行数（计数，不拉行）。
+       2026-12-06 数据复查：总览待办写「近 7 天 8 次」，执行日志侧栏写「93」，
+       同一件事两个数、只靠文案解释「还有虚拟学习者和网关层」。把这个数直接取回来，
+       读者不必自己换算。判据与日志路由的 status=failed 完全一致：
+       success=false（含超时）+ 排除 path-agent 阶段事件 + 排除 system-canary 探针。
+       与账号口径无关（全账号），所以能和上面两笔一起进 10 分钟共享缓存。 */
+    const logFailed7d = await telemetryPrisma.agent_call_logs.count({
+      where: {
+        calledAt: { gte: sevenDaysAgo },
+        success: false,
+        NOT: { agentId: 'path-agent' },
+        sourceEntry: { not: 'system-canary' },
+      },
+    });
+
+    return { agentScan7d, llmScan7d, logFailed7d };
   })();
   sevenDayScanInflight = computation;
   try {
@@ -558,7 +575,7 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
       })
     ]);
 
-    const { agentScan7d, llmScan7d } = sevenDayScans;
+    const { agentScan7d, llmScan7d, logFailed7d } = sevenDayScans;
     /* 口径防御（2026-12-02）：getSevenDayScans 有 10 分钟缓存，账号 flag 变更后缓存可能短暂
        仍含已转虚拟的账号，导致「7 天活跃」大于「总用户数」。这里再按当前 bizUserSet 过滤一次，
        保证 7 天活跃 ⊆ 总用户，两处 KPI 不再一个像含测试、一个像只算真实。 */
@@ -826,6 +843,9 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
     const usage = {
       calls7d: agent7dTotal,
       failed7d: realFailureRows.length,
+      /* 执行日志同窗失败行数（全账号、含网关层）：与 failed7d（非虚拟 + 不含网关）是两个
+         范围，前端把它写在失败待办的悬停说明里，让「8 次」与侧栏「93」对得上，不必读者换算。 */
+      logFailed7d,
       totalTokens7d: usageTokens7d,
       models7d,
       failures7d,

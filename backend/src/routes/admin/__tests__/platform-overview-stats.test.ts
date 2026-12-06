@@ -432,6 +432,35 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
     expect(payload.users.activeTodayBaseline).toBe(0);
   });
 
+  /* 2026-12-06 数据复查：总览待办写「近 7 天 8 次」（非虚拟、不含网关），侧栏角标写
+     「93」（全部账号、含网关）。同一件事两个数，说明里原只写「总数会更多」，读者得自己换算。
+     新增 usage.logFailed7d = 执行日志「状态 → 仅失败」同判据的窗口计数：
+     success:false（含超时）+ 排除 path-agent 阶段事件 + 排除 system-canary 探针。 */
+  it('logFailed7d：与执行日志「仅失败」同判据（全账号、含网关），不顶替 failed7d', async () => {
+    // 窗口内没有业务执行行 → failed7d = 0；日志失败行数由 count 单独给
+    mockAgentCallLogs.findMany.mockImplementation(() => Promise.resolve([]));
+    mockAgentCallLogs.count.mockImplementation((args: any) =>
+      args?.where?.calledAt && args.where.success === false ? Promise.resolve(93) : Promise.resolve(0)
+    );
+
+    const handler = getRouteHandler('/overview/stats', 'get');
+    const res = createResponse();
+    await handler({}, res);
+
+    const usage = res.json.mock.calls[0][0].data.usage;
+    expect(usage.logFailed7d).toBe(93);
+    expect(usage.failed7d).toBe(0);
+
+    const failedCount = mockAgentCallLogs.count.mock.calls.find(([a]: any) => a?.where?.calledAt);
+    expect(failedCount?.[0].where).toMatchObject({
+      success: false,
+      NOT: { agentId: 'path-agent' },
+      sourceEntry: { not: 'system-canary' },
+    });
+    expect(failedCount?.[0].where.calledAt.gte).toBeInstanceOf(Date);
+    expect((failedCount![0].where.calledAt.gte as Date).getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
   it('缓存去重：TTL 内二次请求命中缓存不重复计算；并发请求共享同一次在途计算', async () => {
     mockAgentCallLogs.findMany.mockImplementation((args: any) =>
       args?.select?.output ? Promise.resolve([]) : Promise.resolve([])

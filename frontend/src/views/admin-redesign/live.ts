@@ -956,6 +956,8 @@ export interface LiveOverviewFull {
   usage: {
     calls7d: number
     failed7d: number
+    /** 执行日志同窗失败行数（全部账号、含网关层）：failed7d 是它的子集，两者可并存但要标范围 */
+    logFailed7d?: number
     totalTokens7d: number
     models7d: { model: string; calls: number; tokens: number }[]
     failures7d: { category: string; count: number }[]
@@ -1304,6 +1306,7 @@ async function fetchLiveOverview(): Promise<OverviewHead> {
   const usageRaw = (stats.usage || {}) as {
     calls7d?: number
     failed7d?: number
+    logFailed7d?: number
     totalTokens7d?: number
     models7d?: { model: string; calls: number; tokens: number }[]
     failures7d?: { category: string; count: number }[]
@@ -1318,6 +1321,8 @@ async function fetchLiveOverview(): Promise<OverviewHead> {
   const usage = {
     calls7d: Number(usageRaw.calls7d || 0),
     failed7d: Number(usageRaw.failed7d || 0),
+    // 旧快照没有这个字段：留 undefined，页面据此把「同窗共 N 次」那句省略，不显 0
+    logFailed7d: usageRaw.logFailed7d === undefined ? undefined : Number(usageRaw.logFailed7d || 0),
     totalTokens7d: Number(usageRaw.totalTokens7d || 0),
     models7d: (usageRaw.models7d || []).slice(0, 5),
     failures7d: (usageRaw.failures7d || []).slice(0, 5),

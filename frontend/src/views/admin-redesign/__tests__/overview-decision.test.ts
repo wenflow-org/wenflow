@@ -128,4 +128,22 @@ describe('总览 · 决策信息设计（2026-12-02）', () => {
     expect(wrap!.text()).toContain('教学会话');
     w.unmount();
   });
+
+  /* 2026-12-06 数据复查：待办的「近 7 天 8 次」（非虚拟、不含网关）与侧栏角标「93」
+     （全部账号、含网关）同屏看像打架。说明里直接写出执行日志同窗失败数，读者不必换算；
+     旧快照没有这个字段时退回原措辞，不把缺字段渲染成 0。 */
+  it('失败待办说明给出执行日志同窗失败数；缺字段时退回原措辞', async () => {
+    const w = await mountOverview();
+    const base = liveOverviewFull.value!;
+    liveOverviewFull.value = { ...base, usage: { ...base.usage, failed7d: 8, logFailed7d: 93 } };
+    await nextTick();
+    const title = w.find('.todo-text').attributes('title');
+    expect(title).toContain('同窗日志的失败共 93 次');
+    expect(title).toContain('另含虚拟学习者与网关层记录');
+
+    liveOverviewFull.value = { ...base, usage: { ...base.usage, failed7d: 8, logFailed7d: undefined } };
+    await nextTick();
+    expect(w.find('.todo-text').attributes('title')).toContain('总数会更多');
+    w.unmount();
+  });
 });

@@ -56,6 +56,14 @@
             :default-hidden="['created']"
             v-model:hidden="hiddenCols"
           />
+          <!-- 2026-12-07：近 7 天活跃原先只在「视图」下拉的选项里（下拉收起时看不见），
+               而总览的活跃读数提示语要引用它。这里补一枚同谓词读数（recentLogin(lastLoginAt)），
+               数与其选项计数同源，不新增第二个分母。 -->
+          <span
+            v-if="isLive && pill !== 'deleted'"
+            class="mk-card__meta"
+            :title="`按最后登录时间：近 7 天登录过即计入（含管理员 / 测试账号）。总览「近 7 天活跃学习者」按当日发起教学会话的真实账号去重，两数统计方式不同`"
+          >近 7 天活跃 {{ activeToday }}</span>
         </div>
       </div>
 
