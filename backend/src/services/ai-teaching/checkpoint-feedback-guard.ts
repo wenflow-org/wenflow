@@ -71,7 +71,8 @@ export interface AffirmationStripResult {
   /** 处理后的回复（applied=false 时与入参同值） */
   reply: string;
   /** 命中肯定语、被（或本应被）剥离的句子（遥测样本） */
-  stripped: string[];  /** 是否实际改写了回复（false=只命中不剥：整句全中/残余过短，保底放行原文） */
+  stripped: string[];
+  /** 是否实际改写了回复（false=只命中不剥：整句全中/残余过短，保底放行原文） */
   applied: boolean;
 }
 

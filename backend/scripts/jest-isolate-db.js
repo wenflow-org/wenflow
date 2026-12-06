@@ -15,6 +15,12 @@
  * 需要带数据的真实库的测试要么是门控的集成测试（RUN_DB_INTEGRATION_TESTS=1，保持原行为），
  * 要么自建临时库。
  *
+ * 日志目录同理（2026-12-06）：utils/logger.ts 在模块顶层就建目录、挂文件 transport，单测里的每条
+ * warn/info 都会写进 backend/logs 的正式日志。正式日志 17.2 万行里有 5.0 万行不带请求上下文，其中
+ * 混着大量用例告警（如「figure 被归一化拒绝」6368 行，真实课堂只有 2 次），按日志排查线上问题时
+ * 得先剔掉它们。调用方没有显式指定 LOG_DIR 时，日志指到同一个进程专用目录下的 logs/，随目录一起被
+ * 清扫；与库地址分开决策——库地址被显式指定时（CI 的 ci-*.db）日志照样隔离。
+ *
  * jest 沙箱的两条约束决定了下面的写法（jest 29.7，jest-util/createProcessObject.js）：
  * - 每个测试文件各有一份沙箱，process.env 是真实 env 的拷贝，这里的写入留不到下一个测试文件，
  *   所以每个测试文件都会重新执行本模块：目录按「PID + 进程启动时刻」认领，拷贝模板只在首次认领时做；
@@ -55,6 +61,11 @@ function decideDatabaseEnv(env) {
   if (env.RUN_DB_INTEGRATION_TESTS === '1') return 'keep';
   if (env.DATABASE_URL !== undefined || env.SYSTEM_DATABASE_URL !== undefined) return 'keep';
   return 'isolate';
+}
+
+/** 纯决策：'isolate'（日志改指临时目录）或 'keep'（调用方自己的 LOG_DIR，不动）。 */
+function decideLogDirEnv(env) {
+  return env.LOG_DIR !== undefined ? 'keep' : 'isolate';
 }
 
 /** 两个库地址。 */
@@ -174,18 +185,31 @@ function applyDatabaseEnv(
   return true;
 }
 
+/**
+ * 把日志目录指到本进程的临时目录（库地址隔离与否都适用：目录没认领过就在这里认领，不拷库）。
+ * 目录名由 logger 自己建（utils/logger.ts 的 mkdirSync），这里只给路径。
+ */
+function applyLogDirEnv(env = process.env, { tmpBase = os.tmpdir() } = {}) {
+  if (decideLogDirEnv(env) !== 'isolate') return false;
+  env.LOG_DIR = path.join(claimProcessDir(tmpBase), 'logs');
+  return true;
+}
+
 module.exports = {
   DIR_PREFIX,
   SAME_PROCESS_TOLERANCE_MS,
   SCHEMAS,
   decideDatabaseEnv,
+  decideLogDirEnv,
   createIsolatedDatabaseEnv,
   migrationsStamp,
   ensureMigratedTemplate,
   claimProcessDir,
   sweepStaleDirs,
   applyDatabaseEnv,
+  applyLogDirEnv,
 };
 
 // 作为 setupFiles 被 require 时即生效；地址已被调用方指定时是空操作。
 applyDatabaseEnv();
+applyLogDirEnv();

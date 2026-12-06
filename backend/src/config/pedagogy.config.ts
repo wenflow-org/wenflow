@@ -16,6 +16,23 @@ export const peerTriggerConfig = {
    *  判据见 hasHelpSignal。**刻意不做更宽的"反问框字"排除**（2026-10-07 复核实测：按 会/要/能/是/该
    *  前缀排除会把「需要帮助」「能帮助我吗」「我还是不懂」「还是不会」等 164/427 条真求助静默丢弃）。 */
   helpKeywords: ['不懂', '不会', '帮助', '不明白', '搞不懂'],
+  /**
+   * 关键词的求助形态约束（正则源串）：命中这些关键词时，整句还得匹配对应形态才算求助。
+   * 「帮助」作普通动词太常见——「它能帮助求出」「对明年业绩帮助不大」「在别人帮助下达到的水平」都不是在求助
+   * （2026-12-06 回放伴学调用入参：带「帮助」的 5 次全是这一种）。只认「需要/请求…帮助」和「帮助我 / 帮助一下」。
+   */
+  helpKeywordRequestForms: {
+    '帮助': '(需要|请求|寻求|想要|要点|要些|能给|给点|给些|找[^，。]{0,3})(点|些|一点|个)?帮助|帮助(我|一下)',
+  } as Record<string, string>,
+  /**
+   * 与老师模型本轮理解度读数对不上就不算求助的关键词。
+   * 「不会」歧义最大：答题时的「B. 不会」「不会退档」「这样就不会串位」说的是「不会发生」。2026-12-06 回放
+   * 454 次伴学调用入参——关键词路径 258 次，「不会」占 228 次，其中 216 次老师模型给本轮的理解度读数 ≥ 0.5：
+   * 学生答对了、情绪也是积极的，伴学还在旁边插一句类比或反问。读数不低时「不会」不再单独触发；
+   * 读数低或没有读数时照旧，不懂 / 不明白 / 搞不懂 不受影响。
+   */
+  understandingGatedHelpKeywords: ['不会'],
+  helpKeywordUnderstandingCap: 0.5,
   /** 老师「布置独立作业 / 等待学生自己作答」意图的回复特征（P1-14 修复②）。
    *  命中即认为本轮老师在等学生作答 → 伴学不再自动触发（model-control 除外），策略层降级为鼓励式。
    *  方向刻意是「宁误判为等待，不误发解题钥匙」：出现明确的独立完成/不给提示/等你交答案信号即命中。
@@ -50,15 +67,32 @@ export const peerTriggerConfig = {
  * 本次出现作废（会不会 / 懂不懂 / 明白不明白）。其余出现一律算求助。
  * 刻意不做更宽的前缀排除：需要帮助、能帮助我吗、我还是不懂、还是不会都是常见真求助，
  * 不能因为左邻单字恰好是会/要/能/是/该就静默丢弃。
+ *
+ * 2026-12-06：加了 helpKeywordRequestForms（「帮助」只认求助形态）。上两段针对的是「不X」类关键词，
+ * 这一条针对的是普通动词用法，两者互不影响；「我还是不会」这类仍然算命中——它要不要触发伴学，
+ * 由触发层结合老师模型本轮的理解度读数裁决（understandingGatedHelpKeywords）。
  */
 export function hasHelpSignal(
   studentMessage: string,
   config: typeof peerTriggerConfig = peerTriggerConfig,
 ): boolean {
+  return findHelpSignalKeyword(studentMessage, config) !== null;
+}
+
+/**
+ * 命中的第一个求助关键词（按 helpKeywords 顺序）；没有返回 null。
+ * 判据与 hasHelpSignal 同一口径；返回命中的是哪个词，供触发层按词做后续裁决。
+ */
+export function findHelpSignalKeyword(
+  studentMessage: string,
+  config: typeof peerTriggerConfig = peerTriggerConfig,
+): string | null {
   const text = String(studentMessage || '');
-  if (!text) return false;
+  if (!text) return null;
   for (const keyword of config.helpKeywords) {
     if (!keyword) continue;
+    const requestForm = config.helpKeywordRequestForms?.[keyword];
+    if (requestForm && !new RegExp(requestForm).test(text)) continue;
     const negatedRest = keyword.startsWith('不') ? keyword.slice(1) : '';
     let from = 0;
     while (from <= text.length - keyword.length) {
@@ -67,11 +101,11 @@ export function hasHelpSignal(
       const isAnotAFrame = negatedRest.length > 0
         && at >= negatedRest.length
         && text.slice(at - negatedRest.length, at) === negatedRest;
-      if (!isAnotAFrame) return true;
+      if (!isAnotAFrame) return keyword;
       from = at + 1;
     }
   }
-  return false;
+  return null;
 }
 
 /**

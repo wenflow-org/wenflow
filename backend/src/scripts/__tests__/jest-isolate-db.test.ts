@@ -20,6 +20,7 @@ interface IsolateDbModule {
   STALE_DIR_TTL_MS: number;
   SCHEMAS: SchemaSpec[];
   decideDatabaseEnv(env: Record<string, string | undefined>): 'isolate' | 'keep';
+  decideLogDirEnv(env: Record<string, string | undefined>): 'isolate' | 'keep';
   createIsolatedDatabaseEnv(dir: string): Record<string, string>;
   migrationsStamp(root?: string): string;
   ensureMigratedTemplate(opts?: {
@@ -38,6 +39,7 @@ interface IsolateDbModule {
     env: Record<string, string | undefined>,
     opts?: { tmpBase?: string; ensureTemplate?: () => string }
   ): boolean;
+  applyLogDirEnv(env: Record<string, string | undefined>, opts?: { tmpBase?: string }): boolean;
 }
 
 const isolateDb = require('../../../scripts/jest-isolate-db') as IsolateDbModule;
@@ -275,6 +277,46 @@ describe('jest 库地址隔离（jest-isolate-db）', () => {
       expect(isolateDb.applyDatabaseEnv(env, { tmpBase, ensureTemplate: () => { throw new Error('must not run'); } })).toBe(false);
       expect(env).toEqual({ DATABASE_URL: 'file:./ci-main.db', SYSTEM_DATABASE_URL: 'file:./ci-system.db' });
       expect(fs.readdirSync(tmpBase)).toEqual([]);
+    });
+  });
+
+  /**
+   * 日志目录隔离（2026-12-06）：utils/logger.ts 在模块顶层就挂文件 transport，不隔离的话单测里的
+   * warn/info 全写进 backend/logs 的正式日志。与库地址分开决策。
+   */
+  describe('applyLogDirEnv：单测日志不写进正式日志', () => {
+    it('没显式指定 LOG_DIR → 指到本进程的临时目录（库地址已被显式指定时也一样）', () => {
+      const env: Record<string, string | undefined> = { DATABASE_URL: 'file:./ci-main.db' };
+
+      expect(isolateDb.decideLogDirEnv({})).toBe('isolate');
+      expect(isolateDb.applyLogDirEnv(env, { tmpBase })).toBe(true);
+
+      const dir = path.join(tmpBase, `${isolateDb.DIR_PREFIX}${process.pid}`);
+      expect(env.LOG_DIR).toBe(path.join(dir, 'logs'));
+      // 只认领目录、给路径：不拷库（库地址是调用方的），目录本身由 logger 建
+      expect(fs.existsSync(env.LOG_DIR as string)).toBe(false);
+      expect(fs.readdirSync(dir)).toEqual(['owner-start']);
+    });
+
+    it('调用方已显式指定 LOG_DIR → 原样保留', () => {
+      const env = { LOG_DIR: 'logs-ci' };
+
+      expect(isolateDb.decideLogDirEnv(env)).toBe('keep');
+      expect(isolateDb.applyLogDirEnv(env, { tmpBase })).toBe(false);
+      expect(env).toEqual({ LOG_DIR: 'logs-ci' });
+      expect(fs.readdirSync(tmpBase)).toEqual([]);
+    });
+
+    it('日志目录与隔离库在同一个进程目录下（清扫时一并删掉）', () => {
+      const templateDir = fs.mkdtempSync(path.join(tmpBase, 'template-'));
+      for (const { file } of isolateDb.SCHEMAS) fs.writeFileSync(path.join(templateDir, file), 'migrated');
+      const env: Record<string, string | undefined> = {};
+
+      isolateDb.applyDatabaseEnv(env, { tmpBase, ensureTemplate: () => templateDir });
+      isolateDb.applyLogDirEnv(env, { tmpBase });
+
+      const dbFile = path.normalize((env.DATABASE_URL as string).replace(/^file:/, ''));
+      expect(path.dirname(path.normalize(env.LOG_DIR as string))).toBe(path.dirname(dbFile));
     });
   });
 });

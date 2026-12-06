@@ -319,6 +319,36 @@ describe('lesson-phase：全课生命周期（full 六阶段）', () => {
     expect(view.revealLevel).toBe(3);
   });
 
+  /**
+   * 2026-12-06 收窄：只认明确冲着老师说的跳过请求。下面负例全部取自仿真学习者语料里被旧判据
+   * 误判的原话（384 条命中里只有 1 条真），它们都会让整段建构被跳过。
+   */
+  it('跳过请求只认显式形态：答题/确认/聊到考试都不算', () => {
+    for (const text of [
+      '别讲了直接出题',
+      '这个不用讲了，直接测我吧',
+      '跳过讲解，直接练',
+      '老师别再讲这个了',
+      '这题我会了，不用再说吧？',
+    ]) {
+      expect(detectLearnerSkipRequest(text)).toBe(true);
+    }
+
+    for (const text of [
+      '嗯，我懂了。',
+      '道理我懂了，但我怕自己记混了，到时候又瞎判断。',
+      '下个月就考了，回路阻抗那条我记不住。',
+      '信度……我先选 B：多次测量结果的一致性与稳定性。',
+      '我会先看报名起止时间和考试日期，这两个时间对得上，应该就是当前批次。',
+      '行，那我现在就去早读把这个流程练熟，应该能坚持几天。',
+      '所以晚班缺口就定在18:00到22:00这四小时。',
+      '好的，那这节课就到这里，我回去练。',
+      '更不用说了，其实我最近老被那种“差不多”的说法绕晕。',
+    ]) {
+      expect(detectLearnerSkipRequest(text)).toBe(false);
+    }
+  });
+
   it('回合上限：上到 30 轮还没走完也强制收束，课不会永远收不了尾', () => {
     const state = normalizeLessonPhaseState({
       version: 1, phase: 'build', phaseTurns: 0, totalTurns: 30, segment: 1, segments: SEGMENTS, checksInPhase: 0, segmentDone: false,

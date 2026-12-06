@@ -2,8 +2,8 @@ import type { TeachingTurnOutput } from '../../skills/teaching-turn';
 import type { TeachingSessionRecord } from './TeachingSessionRepository';
 import {
   peerTriggerConfig,
-  hasHelpSignal,
   detectAwaitingLearnerWork,
+  findHelpSignalKeyword,
 } from '../../config/pedagogy.config';
 import { resolveUnderstandingReading } from './checkpoint-shared';
 import { logger } from '../../utils/logger';
@@ -11,7 +11,21 @@ import { logger } from '../../utils/logger';
 export type PeerTriggerReason = 'model-control' | 'help-keyword' | 'low-understanding-window';
 
 /** 复出口（供 engine 的 retryStrategy/策略层与单测共用同一判据源；判据实现在 config/pedagogy.config.ts）。 */
-export { hasHelpSignal, detectAwaitingLearnerWork };
+export { hasHelpSignal, detectAwaitingLearnerWork } from '../../config/pedagogy.config';
+
+/**
+ * 求助关键词与老师模型本轮的理解度读数冲突时，以读数为准。
+ * 只对 understandingGatedHelpKeywords 里的词生效：学生答「B. 不会，因为…」时老师模型的读数不低，
+ * 这里的「不会」说的是「不会发生」，不是「我不会」。没有读数（本轮不可观测）不否决。
+ */
+export function isHelpKeywordContradictedByUnderstanding(
+  keyword: string | null,
+  understanding: number | null,
+): boolean {
+  if (!keyword || understanding === null) return false;
+  if (!peerTriggerConfig.understandingGatedHelpKeywords.includes(keyword)) return false;
+  return understanding >= peerTriggerConfig.helpKeywordUnderstandingCap;
+}
 
 export class PeerTriggerService {
   shouldTrigger(
@@ -60,8 +74,17 @@ export class PeerTriggerService {
       return null;
     }
 
-    // 关键词路径（P1-14 修复①）：词边界/语境判据，反问语气的嵌套子串不命中。
-    if (hasHelpSignal(studentMessage)) {
+    // 关键词路径：词边界/语境判据，反问语气的嵌套子串不命中。
+    // 「不会」还得多过一道：老师模型本轮的理解度读数不低时，它多半是答题里的「不会发生」（2026-12-06）。
+    const current = resolveUnderstandingReading(teachingOutput.analysis?.understanding);
+    const helpKeyword = findHelpSignalKeyword(studentMessage);
+    if (helpKeyword && isHelpKeywordContradictedByUnderstanding(helpKeyword, current)) {
+      logger.debug('[peer-trigger] suppressed: help-keyword-contradicted-by-understanding', {
+        keyword: helpKeyword,
+        understanding: current,
+        sessionId: session.id,
+      });
+    } else if (helpKeyword) {
       return 'help-keyword';
     }
 
@@ -78,7 +101,6 @@ export class PeerTriggerService {
       const readings = recentAnalyses
         .map((item) => resolveUnderstandingReading(item.understanding))
         .filter((value): value is number => value !== null);
-      const current = resolveUnderstandingReading(teachingOutput.analysis.understanding);
       if (current !== null && readings.length > 0) {
         const avgUnderstanding = readings.reduce((sum, value) => sum + value, 0) / readings.length;
         if (avgUnderstanding < peerTriggerConfig.understandingThreshold && current < peerTriggerConfig.understandingThreshold) {
