@@ -117,6 +117,19 @@ describe('Users 客户端分页（mk-pagination）', () => {
     expect(w.text()).not.toContain('用户16');
   });
 
+  /* 2026-12-06 数据复查：本页「共 N 个账号」含测试/审计账号、不含虚拟学习者，
+     平台总览「总用户」只算真实账号——两个数同屏看像打架，范围要写在数旁边。
+     宿主 People 页以 embedded 挂载，页面状态条（mk-status）不渲染，所以范围说明
+     只能落在分页器 note（与「共 N 个账号」同一行、同一处）。 */
+  it('账号范围说明随分页器出现：含测试/审计账号、不含虚拟学习者', async () => {
+    const w = await mountUsers();
+    await nextTick();
+    const note = w.find('.pagination-note');
+    expect(note.exists()).toBe(true);
+    expect(note.text()).toBe('含测试/审计账号（行内标「测试」），不含虚拟学习者');
+    w.unmount();
+  });
+
   /** 2026-11-08 用户走查：勾选列 ☐ 默认常驻（取代「默认隐藏 + 卡头批量操作按钮」）。
    *  首访即有全选与行内勾选、无「批量操作」按钮、已选 0 时底栏不挂出。 */
   it('选择框列默认常驻：首访即有全选与行内勾选，卡头不再有「批量操作」按钮', async () => {
