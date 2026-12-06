@@ -9,8 +9,7 @@
       "metrics": { "lss": 8, "ktl": 8, "lf": 9, "lsb": 0 },
       "recentTrend": "declining",
       "fatigueRisk": "high",
-      "recommendedPacing": "recover",
-      "srlPhase": "reflect"
+      "recommendedPacing": "recover"
     },
     "learningControlState": { "paceMode": "recover" },
     "knowledgeMemory": {

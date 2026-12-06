@@ -77,4 +77,24 @@ describe('findDanglingBoardPositionReferences（位置/槽位指认存在性）'
     expect(findDanglingBoardPositionReferences({ reply: '右栏第 5 行', spec: { note: '文字说明' } }).misses).toEqual([]);
     expect(findDanglingBoardPositionReferences({ reply: '', spec: u01l2Rev2 }).misses).toEqual([]);
   });
+
+  it('裸「空着」说的是材料/时间表里的空白，不算空槽承诺（2026-12-06 真实误报）', () => {
+    const noBlank = { right: { rows: [{ label: '营业收入' }, { label: '营业成本' }] } };
+    for (const reply of [
+      // 11-20 04:29:09
+      '所以现在问你一个小的：如果这份采购合同里交货期写得明明白白、逾期违约金比例却空着，供应商晚交10天，你手上最能拿来主张的是什么？',
+      // 11-20 05:21:27
+      '4.5 分钟的过渡你不塞内容——这个是主动留出的缓冲，不是空着浪费。',
+      // 11-20 04:53:38
+      'A条那边你抓住了关键：补偿一处空着，是要让HR补的。',
+    ]) {
+      expect(findDanglingBoardPositionReferences({ reply, spec: noBlank }).misses).toEqual([]);
+    }
+  });
+
+  it('带着槽位名词的「空着」仍算空槽承诺（板上无待填位 → 命中）', () => {
+    const noBlank = { right: { rows: [{ label: '营业收入' }, { label: '营业成本' }] } };
+    expect(findDanglingBoardPositionReferences({ reply: '右栏有个空着的格，你把它补上。', spec: noBlank }).misses)
+      .toEqual(['空着的格']);
+  });
 });

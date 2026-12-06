@@ -4,7 +4,8 @@
  * 做什么：课末收束时按「本次开课距上次活跃」计算休眠档位（churn-signals 四档）——
  *   - bucket != active → 写一条 learner_evidence（evidenceType='churn:risk'）；
  *   - cooling/dormant → 追加一条站内轻提醒（lost 只记录不打扰——可能已流失的人不发触达）；
- *   - active → 什么都不写（每课一行没有信息量）。
+ *   - active → 什么都不写（每课一行没有信息量）；
+ *   - 开课前没有任何活跃记录（首次上课）→ 什么都不写：没有「上次」就谈不上休眠。
  * 防重：同一用户 7 天内已有 churn:risk 证据则整体跳过（连上几天课不重复提醒/记录）。
  * 「上次活跃」口径与离线审计脚本一致：teaching_sessions.startTime 与 learner_evidence.occurredAt
  * 取较新者（均取早于本次开课的最近一条）。
@@ -66,6 +67,12 @@ export async function recordChurnRiskAtFinalize(params: {
       : null;
 
     const signal = computeDormancy({ lastActiveAt, now: at });
+    // 首次上课：开课前没有任何活跃记录 → 不是休眠，不落证据。computeDormancy 对「从未活跃」
+    // 按最坏档返回 lost/risk=1，只靠 daysSinceActive=null 让调用方区分；漏掉这一判空会把每个
+    // 新学习者第一节课都写成流失风险（risk=1），并随画像进课堂提示词。
+    if (signal.daysSinceActive === null) {
+      return { recorded: false, bucket: signal.bucket, risk: signal.risk, daysSinceActive: null, reason: 'no-prior-activity' };
+    }
     if (signal.bucket === 'active') return { recorded: false, bucket: signal.bucket, reason: 'active' };
 
     const atMs = at.getTime();

@@ -86,13 +86,13 @@ describe('空间利用 · 零挤压零空框', () => {
     expect(trunk).toContain('max-width: 320px')
   })
 
-  it('走廊是固定宽度，箭头有住所，不会膨胀成空带', () => {
+  it('走廊有上下限（180/164/224），箭头有住所，不会膨胀成空带', () => {
     const corridor = ruleOf('.orch-corridor')
-    expect(corridor).toContain('flex: 0 1 168px')
-    expect(corridor).toContain('min-width: 140px')
-    expect(corridor).toContain('max-width: 184px')
-    expect(ruleOf('.orch-corridor--start')).toContain('flex: 0 0 34px')
-    expect(ruleOf('.orch-corridor--start')).toContain('max-width: 34px')
+    expect(corridor).toContain('flex: 1 1 180px')
+    expect(corridor).toContain('min-width: 164px')
+    expect(corridor).toContain('max-width: 224px')
+    expect(ruleOf('.orch-corridor--start')).toContain('flex: 0 0 54px')
+    expect(ruleOf('.orch-corridor--start')).toContain('max-width: 54px')
   })
 
   it('节点不为了等高把自己撑出空底', () => {

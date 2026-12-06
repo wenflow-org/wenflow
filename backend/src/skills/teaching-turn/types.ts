@@ -58,6 +58,16 @@ export interface TeachingPrecheck {
    */
   schemaChangeRequest?: boolean;
   schemaChangeConfidence?: number;
+  /**
+   * 学生话术的三道流程意图（2026-12-06）：跳过讲解直接练/考、结束本次课、表示不会需要帮助。
+   * 由阶段机 / 伴学触发取用；可选：没有该字段表示「这次没有判定」，消费方退回词面匹配。
+   */
+  skipExplanationRequest?: boolean;
+  skipExplanationConfidence?: number;
+  endLessonRequest?: boolean;
+  endLessonConfidence?: number;
+  helpRequest?: boolean;
+  helpConfidence?: number;
 }
 
 /**

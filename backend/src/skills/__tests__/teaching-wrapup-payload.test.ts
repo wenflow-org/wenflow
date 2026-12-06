@@ -66,7 +66,8 @@ describe('teaching-wrapup payload snapshot parity', () => {
     expect(payload).toContain('【结束原因】task-completed')
     expect(payload).toContain('【知识点状态】')
     expect(payload).toContain('【知识点变化】')
-    expect(payload).toContain('【记忆保持率提示】')
+    // 2026-12-05：无 reviewHints 时该分区整段不出现（见下一个用例的说明）
+    expect(payload).not.toContain('【记忆保持率提示】')
     expect(payload).toContain('【学习状态】')
     expect(payload).toContain('【课堂证据】')
     expect(payload).toContain('【最近对话片段】')
@@ -74,11 +75,21 @@ describe('teaching-wrapup payload snapshot parity', () => {
     expect(payload).toMatchSnapshot()
   })
 
-  it('reviewHints 缺失 → 【记忆保持率提示】渲染 null（模型无从引用）', async () => {
+  /**
+   * 2026-12-05 行为变更（旧断言是「渲染 null」，被**根因修复**推翻）。
+   *
+   * 病根：无数据时 payload 仍写「【记忆保持率提示】null」——**标签本身**就在提示模型去写「保持率」。
+   * 提示词里早已明令「未提供时一律不得出现保持率表述」，模型仍反复写
+   * 「学生长期记忆保持率良好（85%/lsb 4.6）」，下游剥离了 217 次（同一个模板句反复出现）。
+   * 现在的约定：没有数据 → 整个分区不出现（没提到的东西模型不会去写）；
+   * 有数据 → 分区出现并带 concept/retrievability，规则允许引用 1-2 条。
+   */
+  it('reviewHints 缺失 → 该分区整段不出现（不写 null，不提示模型去编）', async () => {
     await sessionWrapupAgent.generate(MINIMAL_INPUT as any)
     const [spec] = mockCallPrompt.mock.calls[0]
     const payload = spec.buildUserPayload(MINIMAL_INPUT, {})
-    expect(payload).toContain('【记忆保持率提示】null')
+    expect(payload).not.toContain('【记忆保持率提示】')
+    expect(payload).not.toContain('记忆保持率')
   })
 
   it('reviewHints 在场 → 【记忆保持率提示】携带 concept/retrievability（P1-10 管道打通）', async () => {

@@ -115,152 +115,101 @@ export function coercePathPlanningParsed(parsed: any, materials?: PromptMaterial
 }
 
 /**
- * 量级守恒硬执行（2026-09-28 P0，真实案例驱动）。
+ * 学时对账（只读）。学时是展示用的粗估标签，不参与阶段数 / 课数 / 任务编排
+ * （path-planning 契约「时间不参与配平」）：这里不改写模型给出的任何阶段学时，只产出
+ *   - 路径总学时 = 模型各阶段学时之和（骨架期展示用；阶段设计完成后由任务分钟回写）；
+ *   - 一份对账报告，随生成记录落库，回答「模型计划了多少、相对参考预算差多少」。
  *
- * 背景：模型系统性欠填学时——mastery-eng（每天 30min × 半年 = 90h）实际产出 37h，
- * 低于守恒下限 0.6×90=54h，且多数阶段低于每阶段锚 7h；提示词规则 30 的
- * 「连续多个阶段贴下限视为变相砍预算」被无视。与 9/27「收缩比 0.07-0.26」同根。
+ * 这里不做的事（已退役）：按 [0.6, 1.8]×目标学时等比放大 / 压缩阶段学时，再按结构容量
+ * （阶段数 × 每阶段任务上限 × 单课分钟上限）钳制。那套守恒硬执行只改标签、不动内容，
+ * 实测留下过 0.17× 的扭曲（内容原样、学时被硬压），还和课数 / 分钟两张皮。
+ * `wouldClamp` 沿用旧规则的分类口径，只用于复盘「旧机制本会怎么改」，不代表发生过任何改写。
  *
- * 规则（确定性代码，不再信任模型自觉）：
- * - sum(milestone.estimatedHours) < 0.6×targetTotalHours → 按比例放大；
- * - sum > 1.8×targetTotalHours → 按比例缩小；
- * - 放大/缩小的上界受**结构容量**钳制：阶段数 × 每阶段任务上限（subtasksPerStageRange[1]）
- *   × 单课分钟上界（subtaskMinutesRange[1]，已按用户会话档校准）；
- * - 容量 < 0.6×预算 → 只放大到容量，`report.clampReason = 'capacity'` 留痕。
- *   **不再向用户拼「容量说明」**（2026-11-25 实跑）：那段文案把「坐学次数/阶段结构容量」
- *   这类内部口径印在路径摘要里，还会拿日历预算反过来责怪一份 4-5 小时就能学完的设计
- *   「装不下 12 小时」，并误称「其余主题另行安排」。用户侧只保留真实内容与路径级说明。
- *   取舍：欠填时仍可能被放大到容量（历史法考 56h 案例的兜底），但不写内部算术。
- *
- * 直接原地改写 milestone.estimatedHours（一位小数）；下游 stage-enrichment 按改写后的
- * 阶段学时逐阶段反推任务数，守恒由此传导为课数。
+ * 三层学时口径（禁止混用）：
+ * 1. **模型计划的学时**：path-planning 各阶段 estimatedHours 之和，展示用粗估；
+ * 2. **参考预算**（planningHints.targetTotalHours）：只有显式给定时才存在（虚拟学习者场景卡、
+ *    旧会话的结构化课次）；仅用于对账，不触发任何改写；
+ * 3. **明确硬时间限制**：deadline——路径按主干优先级裁剪范围（提示词层处理），不折算学时。
  */
 
-/**
- * 守恒执行层的决策留痕（2026-09-29 I6-2）。
- *
- * 为什么需要：实审能判「norm 掉到带下」，判不了是 `enforceBudgetConservation`、
- * `clampStageTasksToHints` 还是结构容量上限压的——三者都会改学时/课数，且此前
- * report 只进日志（还只在有 gapNote 时打），路径落库后无从复核。
- * 现在本报告随 path-planning 输出落进 `aiPromptTemplate._generation.budgetConservation`。
- */
-
-/**
- * 三层学时口径（2026-11-21，禁止混用）：
- * 1. **规划目标带**（本常量）：提示词让模型自检的 aim band，来自内容体量锚；
- *    不是对学习者的硬承诺，也不是代码判死的边界。
- * 2. **平台确定性校正容差**（PLATFORM_BUDGET_CORRECTION_BAND）：代码在落库前兜底
- *    放大/缩小的容差；只用于「模型明显欠填/超填」的确定性校正，不写成用户文案。
- * 3. **明确硬时间限制**：用户明说的总可投入时间或 deadline——这是硬约束，路径不得超出，
- *    也不得反向按日历容量铺满（见 path-planning-hints 的 objectiveScopeHours 口径）。
- */
-export const PLANNING_TARGET_BAND = { min: 0.7, max: 1.2 } as const;
-export const PLATFORM_BUDGET_CORRECTION_BAND = { min: 0.6, max: 1.8 } as const;
+export type BudgetWouldClamp = 'capacity' | 'ceiling' | 'floor' | 'perStageCap' | 'none';
 
 export interface BudgetConservationReport {
+  /** 参考预算（显式给定）；没有则整份报告为 null */
   target: number;
+  /** 旧规则口径的「计划量」：缺失学时的阶段按每阶段锚补齐后再求和，只用于分类 */
   before: number;
+  /** 实际落库的路径总学时：模型原样汇总，不做任何改写 */
   after: number;
+  /** 旧口径的结构容量（阶段数 × 每阶段任务上限 × 单课分钟上限 / 60），只作复盘参照 */
   capacitySum: number;
-  scaled: boolean;
   /**
-   * 夹的来源：capacity=结构容量顶住（装不下）；ceiling=1.8× 上限；floor=0.6× 下限；
-   * perStageCap=单阶段容量上界夹（某阶段学时 > perStageCap 被压到上界）；
-   * none=**未触发校正**（落带内）。
-   * ⚠ 读法：`none` 不等于「容量够」。本字段只回答「谁动了学时」，容量是否装得下要看
-   * hints.capacityDeficit（实测 1.3h 目标 / 1h 容量：缺口 25% 但 before 落带内 → none）。
+   * 旧守恒规则若仍在，本会触发的分支——只作复盘口径，不代表发生过改写：
+   * capacity=结构容量顶住；ceiling=1.8× 上限；floor=0.6× 下限；
+   * perStageCap=单阶段容量上界；none=带内未动。
    */
-  clampReason: 'capacity' | 'ceiling' | 'floor' | 'perStageCap' | 'none';
-  /** 每阶段容量上界（小时）= 每阶段任务上界 × 单任务分钟上界 / 60 */
+  wouldClamp: BudgetWouldClamp;
+  /** 旧口径的每阶段容量上界（小时） */
   perStageCapHours: number;
-  /** 逐阶段夹前→夹后（一位小数），用于核对「哪几个阶段被顶到容量」 */
+  /** 逐阶段学时（一位小数）；before 与 after 恒等 */
   perStage: Array<{ stage: number; before: number; after: number }>;
 }
 
-export function enforceBudgetConservation(
+/** 已退役的守恒带（旧规则下界 / 上限倍数），只在 wouldClamp 的复盘分类里演算。 */
+const RETIRED_CONSERVATION_FLOOR = 0.6;
+const RETIRED_CONSERVATION_CEILING = 1.8;
+
+export function reportBudgetConservation(
   milestones: any,
   hints: any,
 ): { totalAfter: number; report: BudgetConservationReport | null } {
   const round1 = (v: number) => Math.round(v * 10) / 10;
-  const noop = { totalAfter: 0, report: null as any };
+  const noop = { totalAfter: 0, report: null as BudgetConservationReport | null };
   if (!Array.isArray(milestones) || milestones.length === 0) return noop;
   const target = Number(hints?.targetTotalHours);
-  // 垃圾锚防护（2026-09-29 R4）：target < 2h 只对 1-2 阶段的「一节课」路径成立
-  // （path-planning 规则 43：一次性操作 estimatedHours ≤ 1）。≥3 阶段却锚 <2h
-  // = 周期/预算推导污染（实测 rw-exam-12 target=1h 把模型 70h 合规输出夹到 4.9h），
-  // 此时按模型原样汇总，不执行守恒。
+  const hours: number[] = milestones.map((m: any) => {
+    const v = Number(m?.estimatedHours);
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  });
+  const totalAfter = round1(hours.reduce((acc: number, h: number) => acc + h, 0));
+  // 无参考预算（或垃圾锚）：没有对账对象，报告为 null，只汇总。
+  // 垃圾锚防护（2026-09-29 R4）：target < 2h 只对 1-2 阶段的「一节课」路径成立；
+  // ≥3 阶段却锚 <2h = 周期/预算推导污染（实测 rw-exam-12 target=1h）。
   const junkAnchor = Number.isFinite(target) && target > 0 && target < 2 && milestones.length >= 3;
   if (!Number.isFinite(target) || target <= 0 || junkAnchor) {
-    // 无预算锚（或垃圾锚）：只汇总，不做校正（保持历史行为）
-    const sum = milestones.reduce((acc: number, m: any) => acc + (Number(m?.estimatedHours) || 0), 0);
-    return { totalAfter: round1(sum), report: null };
+    return { totalAfter, report: null };
   }
+  // ---- 以下只是旧规则的分类演算：结果只进报告，不回写 milestones ----
   const perStageCap = ((Number(hints?.subtasksPerStageRange?.[1]) || 8) * (Number(hints?.subtaskMinutesRange?.[1]) || 60)) / 60;
   const n = milestones.length;
   const capacitySum = perStageCap * n;
   const stageAnchor = Math.min(Number(hints?.targetHoursPerMilestone) || target / n, perStageCap);
-  // 缺失/非法学时先补到每阶段锚（不允许 0 学时阶段参与守恒）
-  const hours = milestones.map((m: any) => {
-    const v = Number(m?.estimatedHours);
-    return Number.isFinite(v) && v > 0 ? v : Math.max(0.5, stageAnchor);
-  });
-  const before = hours.reduce((a: number, b: number) => a + b, 0);
-  const floor = PLATFORM_BUDGET_CORRECTION_BAND.min * target;
-  const ceiling = PLATFORM_BUDGET_CORRECTION_BAND.max * target;
+  const filled = hours.map((h: number) => (h > 0 ? h : Math.max(0.5, stageAnchor)));
+  const before = round1(filled.reduce((acc: number, h: number) => acc + h, 0));
+  const floor = RETIRED_CONSERVATION_FLOOR * target;
+  const ceiling = RETIRED_CONSERVATION_CEILING * target;
   const effectiveCeiling = Math.min(ceiling, capacitySum);
-  let clampReason: BudgetConservationReport['clampReason'] = 'none';
-  // 放大用「按剩余空间比例」的迭代重分配：均匀因子会在部分阶段已顶容量时填不到 target
-  // （实测 37h→56h 目标只到 49h，因为 7h 顶格阶段吃不了因子）。收缩用均匀因子即可。
-  let work = [...hours];
-  if (before < floor && effectiveCeiling > before) {
-    const desired = Math.min(target, effectiveCeiling);
-    for (let pass = 0; pass < 6; pass++) {
-      const sum = work.reduce((a: number, b: number) => a + b, 0);
-      if (sum >= desired - 0.05) break;
-      const headroom = work.reduce((a: number, h: number) => a + Math.max(0, perStageCap - h), 0);
-      if (headroom <= 0.01) break;
-      const deficit = Math.min(desired - sum, headroom);
-      work = work.map((h: number) => h + deficit * (Math.max(0, perStageCap - h) / headroom));
-    }
-  } else if (before > effectiveCeiling) {
-    const factor = effectiveCeiling / before;
-    work = work.map((h: number) => Math.max(0.5, h * factor));
-  }
-  // 夹的来源判定（先容量、后上下限）：容量顶住时，放大到不了 target、收缩也由容量决定，
-  // 都归 'capacity'——否则会把「装不下」误记成「模型超填被 1.8× 压」。
+  let wouldClamp: BudgetWouldClamp = 'none';
   if (capacitySum < floor || (before > effectiveCeiling && capacitySum < ceiling)) {
-    clampReason = 'capacity';
+    wouldClamp = 'capacity';
   } else if (before < floor && effectiveCeiling > before) {
-    clampReason = 'floor';
+    wouldClamp = 'floor';
   } else if (before > effectiveCeiling) {
-    clampReason = 'ceiling';
+    wouldClamp = 'ceiling';
   }
-  const after = work.map((h: number) => round1(Math.max(0.5, Math.min(perStageCap, h))));
-  // 逐阶段上界夹（上方 Math.min(perStageCap, h)）此前不计入 clampReason——实测
-  // lp_1791817016486_mot0ov1：stage4 14h→12h 被夹、总量 60→58，clampReason 却是 'none'
-  // （记账失真）。总量原因已有判定时保留（更强），仅在未触发时补记逐阶段夹。
-  if (clampReason === 'none' && hours.some((h: number) => h > perStageCap + 0.05)) {
-    clampReason = 'perStageCap';
+  if (wouldClamp === 'none' && filled.some((h: number) => h > perStageCap + 0.05)) {
+    wouldClamp = 'perStageCap';
   }
-  milestones.forEach((m: any, i: number) => {
-    if (m && typeof m === 'object') m.estimatedHours = after[i];
-  });
-  const totalAfter = round1(after.reduce((a: number, b: number) => a + b, 0));
   return {
     totalAfter,
     report: {
       target: round1(target),
-      before: round1(before),
+      before,
       after: totalAfter,
       capacitySum: round1(capacitySum),
-      scaled: Math.abs(totalAfter - before) > 0.05,
-      clampReason,
+      wouldClamp,
       perStageCapHours: round1(perStageCap),
-      perStage: hours.map((h: number, i: number) => ({
-        stage: i + 1,
-        before: round1(h),
-        after: after[i],
-      })),
+      perStage: hours.map((h: number, i: number) => ({ stage: i + 1, before: round1(h), after: round1(h) })),
     },
   };
 }

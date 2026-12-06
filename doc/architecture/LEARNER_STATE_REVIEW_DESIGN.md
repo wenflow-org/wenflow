@@ -102,7 +102,7 @@ interface LearnerStateReviewInput {
     trend: 'improving' | 'stable' | 'declining'
     fatigue: 'low' | 'medium' | 'high'
     pacing: 'slow' | 'moderate' | 'fast'
-    srlPhase: 'forethought' | 'performance' | 'self-reflection'
+    // srlPhase 已于 2026-12-05 退役：由会话状态粗派生的阶段标签没有任何消费点，见 EDUCATIONAL_THEORY_MAP ⑫
   }
   pathDigest: {
     title: string

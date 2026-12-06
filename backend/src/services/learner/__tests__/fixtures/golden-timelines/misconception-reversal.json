@@ -16,8 +16,7 @@
       },
       "recentTrend": "improving",
       "fatigueRisk": "low",
-      "recommendedPacing": "steady",
-      "srlPhase": "perform"
+      "recommendedPacing": "steady"
     },
     "learningControlState": {
       "paceMode": "steady"

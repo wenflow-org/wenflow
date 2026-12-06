@@ -181,10 +181,6 @@ fields:
     promptRole: soft-info
     valueType: string
     description: 认知层次（Bloom 等级）
-  - fieldId: subtasks.icapLevel
-    promptRole: soft-info
-    valueType: string
-    description: ICAP 参与层级（passive / active / constructive / interactive），落 subtasks.icapLevel
   - fieldId: subtasks.transferable
     promptRole: soft-info
     valueType: boolean
@@ -201,7 +197,7 @@ fields:
   # === skill:path-task-design 产出归属注记（2026-10-24 契约同步批） ===
   # path-planning 仅产出阶段骨架（milestones 不含 subtask）；subtasks.* 的实际逐阶段产出者是
   # path-task-design，路由归属见 routings 中既有「path-task-design → path-agent」块
-  # （本批补齐该块缺的 icapLevel/description/materialRefs 三项）。
+  # （本批补齐该块缺的 description/materialRefs 两项；icapLevel 行已于 2026-12-05 随字段退役删除）。
 
   # === skill:path-reviewer 产出（CIDDP 质量评审；2026-10-24 契约同步批补齐；2026-11-22 档位制） ===
   - fieldId: score
@@ -496,14 +492,8 @@ routings:
     handoff: [path-agent]
     internal: false
     accumulate: false
-  # 2026-10-24 契约同步批：补齐该产出者块缺失的三项
-  - agentId: skill:path-task-design
-    fieldId: subtasks.icapLevel
-    render: visible
-    handoff: [path-agent]
-    internal: false
-    accumulate: false
-    notes: ICAP 非递减约束（active→constructive→interactive）
+  # 2026-10-24 契约同步批：补齐该产出者块缺失的字段
+  #（其后的 icapLevel 行已随字段于 2026-12-05 退役删除）
   - agentId: skill:path-task-design
     fieldId: subtasks.description
     render: visible

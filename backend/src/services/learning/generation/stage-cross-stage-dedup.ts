@@ -3,7 +3,7 @@
  *
  * 背景：`detectCrossStageFiller` 早就能算出「M1-2 与 M2-1 相似度 0.739」，但它按设计只观测不阻断，
  * 主生成路径上没有执行动作——于是「阶段 1 教非谓语动词、阶段 3 又重新排一遍同一批对话」照旧落库。
- * 这里补上执行：后一阶段若与前序阶段近似同题（titlesTooClose：≥阈值或 ≥6 字公共前缀），直接删除。
+ * 这里补上执行：后一阶段若与前序阶段**近似同题**（整句相似度 ≥ 阈值），直接删除。
  * 与本轮预算口径收紧同向——`targetSubtasksForStage` 已是上限，删掉复读课即自然收敛到内容真实长度。
  *
  * 拆出原因：`stage-enrichment.ts` 已超基线且只许缩短（超大文件棘轮），而这一簇是自洽的一步后处理，
@@ -15,7 +15,11 @@ import { recordDegradation } from '../../../skills/degradation-telemetry';
 
 /**
  * 阈值（2026-11-02）：0.72 与 `detectCrossStageFiller` 的观测阈值(0.7)同量级，
- * 略微收紧以免误删合法的「同对象第二遍带整合视角」；titlesTooClose 另含「≥6 字公共前缀/互为包含」判据。
+ * 略微收紧以免误删合法的「同对象第二遍带整合视角」。
+ *
+ * 2026-12-05：删课路径**不再**走「≥6 字公共前缀/互为包含」那条判据——实测 46 条删除里 40 条
+ * 是前缀误杀，且删的正是提示词要求分成两节的「同对象、不同判断动作」。理由见
+ * `CrossStageDedupOptions.allowPrefixMatch`。
  */
 export const CROSS_STAGE_DEDUP_THRESHOLD = 0.72;
 

@@ -10,7 +10,6 @@ import { stageDesignerDefinition } from '../../../skills/path-task-design';
 import {
   applyGranularityBoundsToHints,
   clampHintsToOneSitting,
-  clampStageMinutesToBudget,
   clampStageTasksToHints,
   ONE_SITTING_MAX_HOURS,
   orderStageTasksByTopology,
@@ -19,12 +18,9 @@ import {
 } from '../path-planning-hints';
 import {
   appendDescriptionNote,
-  buildCapacityDeficitNote,
-  buildPathFillNote,
   reconcileDeliveryConservation,
 } from './path-fill-note';
 import { auditStageBudget } from './stage-budget-invariant';
-import { resolveTargetTotalHoursFromData } from './path-budget-clamp';
 import { auditGeneratedPath, reorderStageTasks } from './path-structure-integration';
 import { sanitizeUserFacingText } from '../user-facing-text';
 import { detectStageFiller, isStageFiller, detectCrossStageFiller, isCrossStageFiller } from './stage-filler';
@@ -64,6 +60,7 @@ import {
   resolveMilestoneConcept,
   resolvePersistedNormalizedInput,
   resolveTaskConcept,
+  taskMinutesToDisplayHours,
 } from '../learning.helpers';
 import type { GeneratePathData } from '../learning.types';
 import { createDomainEvent } from '../../../events/contracts';
@@ -133,7 +130,7 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
         // 2026-10-26 迭代 1：ceil 改保留一位小数（见下方 stageHours 同源修复说明）；
         // 下限同为 0.1 而非 1（短课路径不该被抬到 1 小时，见下方说明）。
         const stageNormalizedHours = stageTasks.length > 0
-          ? Math.max(0.1, Math.round((stageTotalMinutes / 60) * 10) / 10)
+          ? taskMinutesToDisplayHours(stageTotalMinutes)
           : null;
 
         for (let j = 0; j < stageTasks.length; j++) {
@@ -202,7 +199,6 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
               conceptId: canonicalConceptIdsByName.get(normalizeConceptKey(resolvedConcept.linkedConceptName)) ?? null,
               knowledgeType: taskData.knowledgeType || null,
               cognitiveLevel: taskData.cognitiveLevel || null,
-              icapLevel: taskData.icapLevel || null,
               displayLabel,
               learningObjectives: null,
               transferable: taskData.transferable ?? false,
@@ -242,7 +238,7 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
         // 比值 0.43）。下限应服从单次可用时间：锚到本阶段任务的真实分钟，仅保留「不能为 0」
         // 这一条底线。
         const stageHours = stageTasks.length > 0
-          ? Math.max(0.1, Math.round((stageTotalMinutes / 60) * 10) / 10)
+          ? taskMinutesToDisplayHours(stageTotalMinutes)
           : null;
         stageHoursForAudit.push({
           stageNumber: milestone.stageNumber,
@@ -300,62 +296,15 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
       // 路径总学时 = 全部任务分钟一次换算（2026-11-11 R9）：逐阶段 round 再相加会把
       // 375min 算成 6.4h（1.7+1.7+1.3+1.7），与任务明细对不上。
       pathNormalizedHours = pathTotalMinutes > 0
-        ? Math.max(0.1, Math.round((pathTotalMinutes / 60) * 10) / 10)
+        ? taskMinutesToDisplayHours(pathTotalMinutes)
         : 0;
-      // 终局预算夹（Frontier-100 R1 实证 F81：目标 3h，core 骨架 3h，stageDesign 按任务分钟
-      // 回写后 4.5h）：core 夹只作用于骨架，逐阶段 1.25× 容差累加仍可把总量放大到目标 1.5×。
-      // 全路径生成收尾时按目标等比缩放任务分钟与阶段学时，避免「夹在 core、涨在 stage」。
-      const isFullPathRun = !appendOnly && !progressive && !restrictMilestoneIds;
-      const finalTargetHours = (() => {
-        const fromHints = resolveTargetTotalHoursFromData(data);
-        if (fromHints) return fromHints;
-        const fromConservation = Number((parsedTemplate as any)?.budgetConservation?.target);
-        if (Number.isFinite(fromConservation) && fromConservation > 0) return fromConservation;
-        const fromPlanning = Number((normalizedInput as any)?.planningHints?.targetTotalHours);
-        return Number.isFinite(fromPlanning) && fromPlanning > 0 ? fromPlanning : null;
-      })();
-      if (isFullPathRun && finalTargetHours && pathNormalizedHours > finalTargetHours * 1.15) {
-        const beforeHours = Math.round(pathNormalizedHours * 10) / 10;
-        const beforeMinutes = pathTotalMinutes;
-        const scale = finalTargetHours / pathNormalizedHours;
-        let scaledTotalMinutes = 0;
-        for (const milestone of learningPath.milestones) {
-          const tasks = await tx.subtasks.findMany({
-            where: { milestoneId: milestone.id },
-            select: { id: true, estimatedMinutes: true },
-          });
-          let stageMinutes = 0;
-          for (const task of tasks) {
-            const raw = Number(task.estimatedMinutes) || 0;
-            if (raw <= 0) continue;
-            const next = Math.max(5, Math.min(90, Math.round(raw * scale)));
-            await tx.subtasks.update({ where: { id: task.id }, data: { estimatedMinutes: next } });
-            stageMinutes += next;
-          }
-          if (tasks.length > 0) {
-            const nextHours = Math.max(0.1, Math.round((stageMinutes / 60) * 10) / 10);
-            await tx.milestones.update({ where: { id: milestone.id }, data: { estimatedHours: nextHours } });
-            const audit = stageHoursForAudit.find((item) => item.stageNumber === milestone.stageNumber);
-            if (audit) audit.estimatedHours = nextHours;
-          }
-          scaledTotalMinutes += stageMinutes;
-        }
-        pathTotalMinutes = scaledTotalMinutes;
-        pathNormalizedHours = Math.max(0.1, Math.round((scaledTotalMinutes / 60) * 10) / 10);
-        logger.warn('[path-budget-final-clamp] 任务实排超目标，已按目标等比缩放', {
-          runId,
-          pathId: learningPath.id,
-          targetHours: finalTargetHours,
-          beforeHours,
-          afterHours: pathNormalizedHours,
-          beforeMinutes,
-          afterMinutes: scaledTotalMinutes,
-        });
-      }
+      // 终局预算夹已退役（2026-12-05）：此前全路径生成收尾时若任务实排超过目标 1.15 倍，会把
+      // 每节课的分钟与阶段学时一并等比缩放。学时是展示用粗估（= 任务分钟之和），不再按目标
+      // 改数字；参考预算只进对账报告（budgetConservation）。
       // 容量对表（2026-09-30 b3 评审实证：rw-school5-62 每天 60 分钟 × 25 天 = 25h 容量，
       // 路径却排了 41h——总量超容量 1.64 倍且没有任何环节拦截，学习者问「每天一小时够吗」
       // 时平台给的是排不完的计划）。结构化容量（sessionsLengthMin × totalSessions）存在时
-      // 如实记账并 warn：优先保证可执行性口径，裁剪策略留给后续决策（本轮先让事实可见）。
+      // 如实记账并 warn：优先保证可执行性口径，不裁剪——超出只做可见提示（见下）。
       const capacityMinutes = (() => {
         const td = (normalizedInput as any)?.timeDimensions;
         const len = Number(td?.sessionsLengthMin);
@@ -379,72 +328,33 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
           ...capacityOverload,
         });
       }
-      // 超载对外声明（2026-10-02 小陈案例 P0-2）：60h 预算排出 101h 只留在内部日志，
+      // 超出可用时间的对外声明（2026-10-02 小陈案例 P0-2）：60h 预算排出 101h 只留在内部日志，
       // 学习者看到的是一份排不完的计划且无任何提示。追加到 description（前端路径详情直接读），
       // 事实口径、不擅自裁剪——裁剪策略（缩范围 vs 摊长期限）是产品拍板项。
+      // 学时降维（2026-12-05）后这是唯一保留的学时类提示：它只在学习者给出显式的结构化时间
+      // （课次，或「每周几次 × 周数」）时成立；没有显式预算就没有「超出」可言。
+      // 此前另有两段随守恒机制一起退役：【课时容量提示】（按已不再执行的结构容量判「装不下」）
+      // 与【课时说明】（拿模型的粗估标签当计划、指责任务分钟「缩水」）——两者都是内部算术入文案。
+      // 单阶段路径没有「前几个阶段 / 后面的」可分（2026-12-05 允许 1 阶段后补的分支）。
       const overloadDeclaration = capacityOverload
-        ? `【时间预算提示】按你当前的学习节奏，这份路径全部学完约需 ${Math.round(pathTotalMinutes / 60)} 小时，超出你可用时间的约 ${Math.round((capacityOverload.ratio - 1) * 100)}%。目标本身不受影响，但按原节奏会超出期限：可以先专注前几个阶段，学完再续后面的，或适当增加每周学习时间。`
-        : null;
-      // 结构容量缺口披露（2026-11-11）：用户明确“每次只能 20 分钟”时，单课硬上限会决定
-      // 结构最多装多少；装不下不是靠拉长单课或塞同质任务解决，而是如实告诉用户要加坐学/拆阶段。
-      // 只在全路径生成时写，避免追加/渐进模式把片段缺口误报成整条路径。
-      const planningCapacityDeficit = (normalizedInput as any)?.planningHints?.capacityDeficit;
-      const capacityDeficitNote = isFullPathRun && planningCapacityDeficit
-        ? buildCapacityDeficitNote({
-            deficitRatio: Number(planningCapacityDeficit.deficitRatio),
-            requestedHours: Number(planningCapacityDeficit.requestedHours),
-            capacityHours: Number(planningCapacityDeficit.capacityHours),
-            sessionMinutes: Number((normalizedInput as any)?.timeDimensions?.sessionsLengthMin) || null,
-          })
+        ? `【时间预算提示】按你当前的学习节奏，这份路径全部学完约需 ${Math.round(pathTotalMinutes / 60)} 小时，超出你可用时间的约 ${Math.round((capacityOverload.ratio - 1) * 100)}%。目标本身不受影响，但按原节奏会超出期限：${
+          allMilestones.length > 1
+            ? '可以先专注前几个阶段，学完再续后面的，或适当增加每周学习时间。'
+            : '可以先专注其中最核心的部分，或适当增加每周学习时间。'
+        }`
         : null;
       const existingDescription = String(learningPath.description || '');
-      // #55 路径级欠交付声明：计划→实际这一跳此前完全静默（阶段级只覆盖低于自身锚 70% 的阶段，
-      // 路径级只有「超容量」一个方向）。计划优先取守恒层 after（容量夹取后的真实计划），无则退骨架锚。
-      // 只在**全路径生成**时评估：追加/渐进模式的本轮任务只是片段，用它算路径交付会把
-      // 「只做了第 3 阶段」误判成「整条路径只交付 23%」。
-      const fullPathRun = !appendOnly && !progressive && !restrictMilestoneIds;
-      const plannedAfterHours = Number((parsedTemplate as any)?.budgetConservation?.after) > 0
-        ? Number((parsedTemplate as any)?.budgetConservation?.after)
-        : plannedAnchorHours;
-      const pathFillNote = fullPathRun
-        ? buildPathFillNote({
-            plannedHours: plannedAfterHours,
-            deliveredHours: pathNormalizedHours,
-            existingDescription,
-          })
+      const descriptionWithNotes = overloadDeclaration && !existingDescription.includes('【时间预算提示】')
+        ? appendDescriptionNote(existingDescription, overloadDeclaration)
         : null;
-      if (pathFillNote) {
-        logger.warn('[stage-enrichment] 路径实际交付低于计划，已追加路径级课时说明', {
-          pathId: learningPath.id,
-          plannedHours: plannedAfterHours,
-          deliveredHours: pathNormalizedHours,
-          ratio: plannedAfterHours > 0
-            ? Math.round((pathNormalizedHours / plannedAfterHours) * 100) / 100
-            : null,
-        });
-      }
-      // 两个方向的声明可同时成立（计划很宽、交付已超容量但仍低于计划 70%），各自按标记幂等追加
-      const descriptionNotes: string[] = [];
-      if (overloadDeclaration && !existingDescription.includes('【时间预算提示】')) {
-        descriptionNotes.push(overloadDeclaration);
-      }
-      if (capacityDeficitNote && !existingDescription.includes('【课时容量提示】') && !existingDescription.includes('容量说明')) {
-        descriptionNotes.push(capacityDeficitNote);
-      }
-      if (pathFillNote) descriptionNotes.push(pathFillNote);
-      const descriptionWithNotes = descriptionNotes.reduce<string | null>(
-        (description, note) => appendDescriptionNote(description ?? existingDescription, note),
-        null,
-      );
-      // 实际交付落库：审计脚本据此区分「已声明缩水」与「静默缺陷」（存量路径无此字段时回退读描述标记）。
+      // 实际交付落库：审计脚本据此对账「模型计划的学时 vs 实际拆出的任务分钟」。
       // 同样只在全路径生成时写——部分片段写进去会被读成整条路径的交付量。
+      const fullPathRun = !appendOnly && !progressive && !restrictMilestoneIds;
       const reconciledConservation = fullPathRun
         ? reconcileDeliveryConservation({
             conservation: (parsedTemplate as any)?.budgetConservation,
             deliveredHours: pathNormalizedHours,
-            // 阶段级声明已下线（2026-10-25）：仅路径级【课时说明】计 path，其余 none；
-            // 存量行的阶段级声明由 delivery-ratio 审计侧识别，不在此重复记账
-            declaration: pathFillNote ? 'path' : 'none',
+            declaration: 'none',
           })
         : null;
       if (pathSchoolAnchor && ctxState.anchorGoalNotes > 0) {

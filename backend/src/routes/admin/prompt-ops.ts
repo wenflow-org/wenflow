@@ -19,9 +19,6 @@ import { randomUUID } from 'crypto';
 import { listAllActiveAgentPrompts, findEnabledEvalCasesByIds, listEnabledEvalCasesByAgent, createEvalRun } from '../../services/admin/prompt-ops.repo';
 import { logger } from '../../utils/logger';
 import { getCanonicalAgentId } from '../../services/agent-manifest.service';
-// 试跑载荷要与真实链路同形：loadTarget 在真实链路里由 skill 的 withLoadTargetForMilestone 从
-// cognitiveCore.loadProfile.stageLoadDistribution 注入——这里复用同一个函数，否则试跑永远
-// 走不到规则 39（loadTarget 分支），也就验不出该规则是否被改坏（审计 P2「试跑载荷缺 materials/loadTarget」）
 import { parsePromptSchema } from '../../services/prompt-schema';
 import { listTopLevelAgents, listSkillsOfAgent } from '../../services/agent-manifest.service';
 

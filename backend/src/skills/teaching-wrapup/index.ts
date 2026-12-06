@@ -513,7 +513,16 @@ export function buildWrapupUserPrompt(input: SessionWrapupInput, mode: 'primary'
 【结束原因】${input.sessionStructure?.endReason || '无'}
 【知识点状态】${JSON.stringify(input.knowledgePoints)}
 【知识点变化】${JSON.stringify(input.knowledgeContext?.delta || null)}
-【记忆保持率提示】${JSON.stringify(input.knowledgeContext?.reviewHints || null)}
+${(() => {
+    const hints = input.knowledgeContext?.reviewHints;
+    // 2026-12-05 根因修复：此前无数据时输出「【记忆保持率提示】null」——**标签本身**就在提示
+    // 模型去写「保持率」。实测提示词里早已明令「未提供时一律不得出现保持率表述」，但模型仍反复
+    // 写「学生长期记忆保持率良好（85%/lsb 4.6）」，被下游剥离 217 次（同一个模板句反复出现）。
+    // 改法：无数据时**整个分区不出现**（没提到的东西模型不会去写）；有数据时写明可用哪几条。
+    return Array.isArray(hints) && hints.length > 0
+      ? `【记忆保持率提示】${JSON.stringify(hints)}`
+      : '';
+  })()}
 【课堂证据】${JSON.stringify(input.sessionEvidence || null)}
 【最近对话片段】${transcript}
 
@@ -548,7 +557,16 @@ tier 只能取 low | mid | high（档位定义见 system prompt 的评分参考�
 【结束原因】${input.sessionStructure?.endReason || '无'}
 【知识点状态】${JSON.stringify(input.knowledgePoints)}
 【知识点变化】${JSON.stringify(input.knowledgeContext?.delta || null)}
-【记忆保持率提示】${JSON.stringify(input.knowledgeContext?.reviewHints || null)}
+${(() => {
+    const hints = input.knowledgeContext?.reviewHints;
+    // 2026-12-05 根因修复：此前无数据时输出「【记忆保持率提示】null」——**标签本身**就在提示
+    // 模型去写「保持率」。实测提示词里早已明令「未提供时一律不得出现保持率表述」，但模型仍反复
+    // 写「学生长期记忆保持率良好（85%/lsb 4.6）」，被下游剥离 217 次（同一个模板句反复出现）。
+    // 改法：无数据时**整个分区不出现**（没提到的东西模型不会去写）；有数据时写明可用哪几条。
+    return Array.isArray(hints) && hints.length > 0
+      ? `【记忆保持率提示】${JSON.stringify(hints)}`
+      : '';
+  })()}
 【学习状态】${input.learningState ? JSON.stringify(input.learningState) : '无'}
 【课堂证据】${JSON.stringify(input.sessionEvidence || null)}
 【最近对话片段】${transcript}

@@ -1045,3 +1045,37 @@ describe('scrubAnswerBearingFigure（出题轮摘掉图上答案标注）', () =
     expect(scrubAnswerBearingFigure(null, true)).toBeNull();
   });
 });
+
+/**
+ * 2026-12-05：拒图判据收紧的回归。
+ *
+ * 旧判据是「右栏头含 依据|来源|出处 就整图拒绝」，实测误杀面很大——
+ * 台账里 `条款依据`、`假设顺序（先讲调减依据）`、`材料原句（依据）` 全被拒，
+ * 这些都是正常的正误并排（左栏错法、右栏正确依据），拒掉之后这节课就没对比图了。
+ * 新判据只拒「右栏整列是判定结果」——那才是把答案印在题干下方。
+ */
+describe('split-compare 只拒判定列，不拒「提到依据」的正误对比（2026-12-05）', () => {
+  it('右栏是正确依据（栏头含「依据」但每行不是判定）→ 放行', async () => {
+    const out = await runWithFigure({
+      kind: 'split-compare',
+      spec: {
+        title: '竞业限制条款：错读 vs 依据原文',
+        left: { head: '常见误读', rows: [{ label: '签了就不能去同行' }, { label: '违约金随便定' }] },
+        right: { head: '条款依据', rows: [{ label: '限于高管与保密义务人员', sub: '第二十四条' }, { label: '不得超过约定总额的合理比例', sub: '第二十五条' }] },
+      },
+    });
+    expect(out.figure?.kind).toBe('split-compare');
+  });
+
+  it('右栏是「有：/没有：」整列判定 → 仍然拒绝（答案不能印在题干下）', async () => {
+    const out = await runWithFigure({
+      kind: 'split-compare',
+      spec: {
+        title: '逐句核依据',
+        left: { head: '回复里的话', rows: [{ label: '好的，我来安排。' }, { label: '以北京为例……' }] },
+        right: { head: '依据', rows: [{ label: '有：用户说帮我订票' }, { label: '没有：上文未出现北京' }] },
+      },
+    });
+    expect(out.figure).toBeUndefined();
+  });
+});

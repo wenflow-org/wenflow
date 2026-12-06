@@ -21,7 +21,6 @@ export interface ReviewProjection {
     trend?: string;
     fatigue?: string;
     pacing?: string;
-    srlPhase?: string;
   };
   knowledgeDigest: {
     mastered: string[];
@@ -90,7 +89,6 @@ export class LearnerProjectionService {
         recentTrend: dynamicState?.recentTrend,
         fatigueRisk: dynamicState?.fatigueRisk,
         recommendedPacing: dynamicState?.recommendedPacing,
-        srlPhase: dynamicState?.srlPhase,
       },
       learningControlState: anySnapshot?.learningControlState,
       replanSignal: anySnapshot?.replanSignal,
@@ -183,7 +181,6 @@ export class LearnerProjectionService {
         trend: anySnapshot?.dynamicState?.recentTrend,
         fatigue: anySnapshot?.dynamicState?.fatigueRisk,
         pacing: anySnapshot?.dynamicState?.recommendedPacing,
-        srlPhase: anySnapshot?.dynamicState?.srlPhase,
       },
       knowledgeDigest: {
         mastered: (globalSignals.masteredConcepts ?? []).slice(0, 12),

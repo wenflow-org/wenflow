@@ -19,6 +19,13 @@ import prisma from '../config/database';
 
 export type DegradationFaultCategory =
   | 'NETWORK_TIMEOUT'
+  /**
+   * 模型输出的**结构**不合契约（缺字段/类型不对/JSON 解析失败等），属于模型侧格式问题。
+   *
+   * 2026-12-05 拆分：此前这个类别被当成万能筐，装了 480 条业务判定（掌握度降档、板书指代
+   * 落空、建议剥离、看板跳过刷新…）。后果是「哪条规则在改数据」在台账上查不出来——所有
+   * 改动同名。现在业务判定一律用下面各自的类别；本类别只留真正的结构违约。
+   */
   | 'SCHEMA_VIOLATION'
   | 'RATE_LIMITED'
   | 'UPSTREAM_EMPTY'
@@ -27,8 +34,32 @@ export type DegradationFaultCategory =
   | 'DB_WRITE_FAILED'
   | 'PARSE_FAILED'
   | 'MODEL_ARITHMETIC_MISMATCH'
+  /** 回复/板面元素指认在当轮板面上找不到（看板指代落空、无板却指板、位置越界） */
+  | 'MODEL_BOARD_REFERENCE_MISMATCH'
+  /** 正文出了一道选择题却没有随文给选项/材料，或检查点缺选项（不可作答的题） */
+  | 'MODEL_QUESTION_UNFURNISHED'
+  /** 学员已实质作答，教师却原样重复同一问句（不推进的原地打转） */
+  | 'MODEL_QUESTION_REPEATED'
+  /** 收束把知识点标成 mastered，但课内负证据（判错/跳过/误解命中）与它相悖 */
+  | 'WRAPUP_MASTERY_CONTRADICTED'
+  /** 收束把知识点标成 mastered，但课内没有任何独立正面证据（复述/零证据/单例通过） */
+  | 'WRAPUP_MASTERY_UNSUPPORTED'
+  /** 收束的建议/行动计划里带问题指控，但整节课零负证据（无据可挂的假批评） */
+  | 'WRAPUP_ADVICE_UNFOUNDED'
+  /** 收束引用了输入未提供的记忆保持率数值（无数据支撑的量化断言） */
+  | 'WRAPUP_RETENTION_UNSUPPORTED'
+  /** 看板变体刷新只由「新数字」触发，而教师回复仍指旧板面内容（跳过刷新以免画面与话术打架） */
+  | 'BOARD_REFRESH_STALE_OVERLAP'
+  /** 锚点候选被跳过（时间戳域不匹配等）——留痕用，非模型错误 */
+  | 'ANCHOR_CANDIDATE_SKIPPED'
+  /** 检查点被抑制：连续回忆型 / 与上一题重复 / 简答带选项需降级 */
+  | 'CHECKPOINT_SUPPRESSED'
+  /** 模型输出被确定性规则改写（板书行列称谓按标签改回、补裁决首句等）——留痕用，非模型错误 */
+  | 'MODEL_OUTPUT_REWRITTEN'
   /** 模型把答案键（expectedKeywords 要点）写进了学生可见文本（题干/选项/hint/reply）——照抄即可骗过判分 */
   | 'MODEL_ANSWER_LEAK'
+  /** 简答答案键要点本身不具判分力（组内所有写法都过短，任何作答都能命中）——留着就是假判分 */
+  | 'MODEL_ANSWER_KEY_WEAK'
   /** 新检查点在展示前缺少可用答案键（选择题无 correctOptionIds / id 不在 options 内）——丢弃该题，避免不可判分的题上屏 */
   | 'MODEL_ANSWER_KEY_MISSING'
   /** 检查点题面要求判断「下面哪句/哪项」却没有给出选项/材料（2026-12-04 深测 P0-2）——丢弃该题，避免不可作答的卡上屏 */

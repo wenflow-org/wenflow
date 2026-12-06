@@ -111,13 +111,14 @@
           {{ stageZh(packet.fromId) }} → {{ stageZh(packet.toId) }} · 共 {{ totalPacketCount }} 个移交字段
         </p>
 
-        <div v-if="packetGroups.length > 1" class="orch-drawer__tabs" role="tablist" aria-label="移交数据族">
+        <div v-if="packetGroups.length > 1" class="orch-drawer__tabs" role="tablist" aria-label="移交数据族" @keydown="onPacketTabKeydown">
           <button
             type="button"
             role="tab"
             class="orch-drawer__tab"
             :class="{ 'is-on': selectedPacketFamily === 'all' }"
             :aria-selected="selectedPacketFamily === 'all'"
+            :tabindex="selectedPacketFamily === 'all' ? 0 : -1"
             @click="selectedPacketFamily = 'all'"
           >全部 {{ totalPacketCount }}</button>
           <button
@@ -128,6 +129,7 @@
             class="orch-drawer__tab"
             :class="{ 'is-on': selectedPacketFamily === g.family }"
             :aria-selected="selectedPacketFamily === g.family"
+            :tabindex="selectedPacketFamily === g.family ? 0 : -1"
             :title="g.family"
             @click="selectedPacketFamily = g.family"
           >
@@ -309,7 +311,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { adminFieldRoutingsApi } from '@/api/adminApi'
 import { groupChips, type StageFlow } from './dataFlow'
 import type { FieldBlastRadius, OrphanKind } from './orchestratorSearch'
@@ -471,6 +473,24 @@ const packetGroups = computed(() => {
   return groupChips(props.stageFlow.exit)
 })
 const totalPacketCount = computed(() => packetGroups.value.reduce((sum, g) => sum + g.count, 0))
+
+/** 数据族页签的键盘契约：方向键循环、Home/End 到两端，并同步 roving tabindex。 */
+function onPacketTabKeydown(e: KeyboardEvent) {
+  const keys = ['all', ...packetGroups.value.map((g) => g.family)]
+  const cur = Math.max(0, keys.indexOf(selectedPacketFamily.value))
+  let next = cur
+  if (e.key === 'ArrowRight') next = (cur + 1) % keys.length
+  else if (e.key === 'ArrowLeft') next = (cur - 1 + keys.length) % keys.length
+  else if (e.key === 'Home') next = 0
+  else if (e.key === 'End') next = keys.length - 1
+  else return
+  e.preventDefault()
+  selectedPacketFamily.value = keys[next]
+  nextTick(() => {
+    const tabs = (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="tab"]')
+    tabs[next]?.focus()
+  })
+}
 
 const stageGates = computed(() => {
   if (!props.stage || !props.gateOverview?.gates) return []

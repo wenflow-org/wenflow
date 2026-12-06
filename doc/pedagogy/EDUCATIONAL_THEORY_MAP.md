@@ -55,8 +55,8 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 ### ⑤ ICAP 框架（Interactive-Constructive-Active-Passive）
 - **文献**：Chi & Wylie (2014) *The ICAP framework: Linking cognitive engagement to active learning outcomes*（[DOI 10.1080/00461520.2014.965823](https://doi.org/10.1080/00461520.2014.965823)）；Chi (2009) 前身（[DOI 10.1111/j.1756-8765.2008.01005.x](https://doi.org/10.1111/j.1756-8765.2008.01005.x)）。✅ Crossref 核实
 - **核心观点**：学习活动按认知参与度分四档：**交互 > 建构 > 主动 > 被动**；建构（自己解释/产出）与交互（对话协商）显著优于被动接受。
-- **Wenflow 落点**：**已实现（未显式挂理论名）**——`path-task-design.yaml`（subtask 7 类型 + "ICAP 档位映射（用于自检）"："acquire/execute 只做阅读→active、要求复述解释→constructive；deconstruct/diagnose/refine/model 默认 constructive；consolidate 整合或讨论→constructive/interactive"；"ICAP 递进约束：同一阶段 subtasks 的 icapLevel 非递减，首阶段首任务最低 active"）。teaching-turn 的产出请求实际是建构/交互驱动。
-- **建议**：为 teaching-turn 提问阶梯补 ICAP 档位标注；设计"ICAP 最低档门槛"（每轮至少 Active 以上）。
+- **Wenflow 落点**：**概念层落地，字段层已退役（2026-12-05）**——课堂阶段形态以它为设计依据（`CLASSROOM_PHASE_PROTOCOL_2026-11-26.md`：填空是 Active、成句解释前身是 Constructive；`teaching-turn` 的产出请求是建构/交互驱动）。任务层曾有逐任务自贴的 `icapLevel` 标签（`path-task-design.yaml` 的档位映射与「同阶段非递减」约束），自引入起没有任何运行时读者：模型自贴的参与度标签不是参与度证据，只增加输出负担，已连同库表列一并删除（迁移 `20261205120000_drop_subtasks_icap_level`，防回流守卫 `backend/src/skills/__tests__/retired-fields.test.ts`）。
+- **建议**：不再以字段形式给任务贴参与度档位；若要做「ICAP 最低档门槛」（每轮至少 Active 以上），应落在课堂回合的产出请求形态上，并以学习者的实际产出为证据。
 
 ### ⑥ 心流理论（Flow Theory）
 - **文献**：Csikszentmihalyi (1975) *Beyond Boredom and Anxiety*；(1990) *Flow*。Schaffer (2013) 七条件。✅ Wikipedia 核实
@@ -88,7 +88,7 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 ### ⑩ 交错学习（Interleaving）
 - **文献**：Rohrer & Taylor (2007) *The shuffling of mathematics problems improves learning*（[DOI 10.1007/s11251-007-9015-8](https://doi.org/10.1007/s11251-007-9015-8)）；Rohrer (2006) 分块 vs 混合。✅ Wikipedia 核实
 - **核心观点**：混合不同类型练习 > 分块练习（学会"何时用哪个方法"）；与间隔效应同为 desirable difficulty 家族。
-- **Wenflow 落点**：**部分**——`teaching-turn.yaml`「复习题的策略选择框架（交错学习）」已实现"不预告方法 + 对比式回捞"；跨里程碑 hub 回捞（`path-planning.yaml`"hub concept 必须被非首阶段 milestone 显式复用"）与 consolidate 任务（`path-task-design.yaml`"每阶段至少 1 个 consolidate 类型任务回捞前一阶段概念"）仍是间隔/检索而非交错；`teaching-turn.yaml`"knowledge.points 最多 5 个单焦点主讲"约束与回合内交错存在张力。
+- **Wenflow 落点**：**部分**——`teaching-turn.yaml`「复习题的策略选择框架（交错学习）」已实现"不预告方法 + 对比式回捞"；跨里程碑 hub 回捞（`path-planning.yaml`"hub concept 必须被非首阶段 milestone 显式复用"）与 consolidate 任务（`path-task-design.yaml`「consolidate **不强制每阶段 ≥1**：只有真正收束一个判断能力时才用」；2026-11 起不再逐阶段回捞）仍是间隔/检索而非交错；`teaching-turn.yaml`"knowledge.points 最多 5 个单焦点主讲"约束与回合内交错存在张力。
 - **建议**：交错应在**任务/会话粒度**落地（学习预算台账的轮换编排、复习课混合概念），不破坏回合内单焦点。
 
 ### ⑪ 有效失败（Productive Failure）
@@ -100,8 +100,8 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 ### ⑫ 自我调节学习（Self-Regulated Learning, SRL）
 - **文献**：Zimmerman (1989) *Models of self-regulated learning*（[DOI 10.1007/978-1-4612-3618-4_1](https://doi.org/10.1007/978-1-4612-3618-4_1)）；Zimmerman & Risemberg (1997)（[DOI 10.1006/ceps.1997.0919](https://doi.org/10.1006/ceps.1997.0919)）。✅ Crossref 核实
 - **核心观点**：三阶段循环——**前思（Forethought：规划/目标）/ 表现（Performance：自我监控）/ 反思（Self-Reflection：归因/调整）**。
-- **Wenflow 落点**：**部分**——① metacognitive knowledgeType 完整链路（`teaching-turn.yaml`"knowledgeType=metacognitive 优先 reflect/diagnose/motivate"；`pedagogy.config.ts` metacognitive 块）；画像 `metacognitionLevel`（`learner-model-agent/types.ts`）。② **三阶段已有字段与派生**：`agents/learner-model-agent/types.ts:171` `srlPhase: 'forethought' | 'performance' | 'self-reflection'`（注释引 Zimmerman 2000），`services/learner/LearnerSnapshotService.ts:44` `deriveSrlPhase(latestSession)`——无会话→forethought、active/paused→performance、其余→self-reflection，在快照 `:425` / `:549` 两条路径写入；投影层透传 `LearnerProjectionService.ts:145`（learner-state-review 诊断载荷）。
-- **缺口**：无**用户可见**的三阶段视图（`frontend/src` 无 `srlPhase` 消费点；`grep -rni srl prompts/` 无命中——提示词层不引用该字段）；判据是**会话状态粗派生**而非学习者自我监控证据；三阶段**未接干预路由**（前思/表现/反思无对应教学动作）。
+- **Wenflow 落点**：**部分**——① metacognitive knowledgeType 完整链路（`teaching-turn.yaml`"knowledgeType=metacognitive 优先 reflect/diagnose/motivate"；`pedagogy.config.ts` metacognitive 块）；画像 `metacognitionLevel`（`learner-model-agent/types.ts`）。② **`srlPhase` 字段已退役（2026-12-05）**：原实现由最新会话状态粗派生（无会话→forethought、active/paused→performance、其余→self-reflection）并投影进诊断载荷，但提示词、前端、规则都没有消费点——只按会话状态贴的阶段标签不构成自我调节证据，已连同 `deriveSrlPhase` 与投影一并删除（`LearnerSnapshotService.ts` / `LearnerProjectionService.ts` / `profile-learner-model-agent/types.ts`）。
+- **缺口**：三阶段循环尚无实证落点——判据若要做，应来自学习者自我监控的证据（计划 / 监控 / 反思的实际产出），而不是会话状态；三阶段**未接干预路由**（前思/表现/反思无对应教学动作）。
 - **建议**：wrapup actionPlan 可作为反思阶段产物，下一节开场承接（`teaching-turn.yaml`"开场承接检索题"）即下一循环的前思输入；learn agent 出口提供 SRL 三阶段状态视图（字段/派生已就位，缺呈现与阶段化动作）。
 
 ### ⑬ 元认知训练（Metacognition）
@@ -175,7 +175,6 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 ### 已实现且命名（理论条目 + 代码命名）
 现行 5 个教学理论条目（认知负荷 / 最近发展区+支架 / 费曼技巧+检索练习 / 有效失败 / 间隔效应与复习闭环）**全部有代码落点**；另已在代码中命名的：
 
-- **ICAP ⑤**：`path-task-design.yaml`（subtask 类型 ICAP 档位映射 + 阶段内非递减约束 + 首阶段首任务最低 active）
 - **有效失败 ⑪**：`teaching-turn.yaml`「有效失败模式（Productive Failure）」（Phase 1 生成期 / Phase 2 整合期 / 逃生舱）
 - **预测校准 ⑯**：`learning-predictor` + `PredictionCalibrationService`
 - **测试效应复习闭环 ⑨**：`review:completed` + 复习课降级
@@ -195,7 +194,8 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 | 成长型思维 ③ | `teaching-turn.yaml:128` 成长型思维语言规范（过程表扬 / 归因于策略 / "还没"框架 / 禁特质语言），并进自检五件事第 ④ 条 | wrapup 反馈语言未接同一规范 |
 | 心流 ⑥ | `teaching-turn.yaml:97` 认知负荷三路由（0.6–0.8「愤悱带」即挑战-技能平衡带） | 未按心流命名；无挑战-技能平衡的可视化 |
 | 交错学习 ⑩ | `teaching-turn.yaml:111` 复习题策略选择框架（不预告方法 + 对比式回捞） | 任务/会话粒度的轮换编排（预算台账）未做 |
-| SRL ⑫ | `agents/learner-model-agent/types.ts:171` `srlPhase` 字段 + `services/learner/LearnerSnapshotService.ts:44` `deriveSrlPhase`（快照 `:425`/`:549` 写入，投影 `LearnerProjectionService.ts:145` 透传） | 无用户可见三阶段视图；判据只按会话状态粗派生（非自我监控证据）；三阶段未接干预路由 |
+| ICAP ⑤ | 课堂阶段形态以它为设计依据（`CLASSROOM_PHASE_PROTOCOL_2026-11-26.md`：填空=Active、成句解释=Constructive）；`teaching-turn` 的产出请求为建构/交互驱动 | 未在代码/字段层命名；无可核验的参与度证据（原逐任务自贴的 `icapLevel` 因无读者已于 2026-12-05 退役） |
+| SRL ⑫ | metacognitive knowledgeType 链路 + 画像 `metacognitionLevel`（`profile-learner-model-agent/types.ts`）；wrapup actionPlan → 下一节开场承接构成「反思→前思」的事实循环 | 原 `srlPhase` 会话状态标签已于 2026-12-05 退役（无消费点）；三阶段未接干预路由，缺自我监控证据 |
 | 睡眠巩固 ⑭ | `services/memory/memory-trace.service.ts:191` `snapToActiveWindow`（23-07 睡眠区让位、首次提取保证跨 1 睡眠周期）+ `services/memory/actr.ts:28` 跨日递增调度 | 与"今日复习"/睡眠建议无联动；无就寝时间感知的提醒；到期日跳过夜间无用户可读解释 |
 | 元认知训练 ⑬ | `services/learner/calibration.service.ts:20` `computeCalibrationBias` → 画像覆盖 `selfAssessmentAccuracy`（`profile-aggregator.ts:178-180`）→ 教学链消费（`teaching-session-lifecycle.ts:1130`）；管理端可见（`LearnerDetail.vue:1827`） | 无面向学习者的"自评→对照→校准"训练环节；`selfAssessmentSignal` 仍是隐藏信号 |
 

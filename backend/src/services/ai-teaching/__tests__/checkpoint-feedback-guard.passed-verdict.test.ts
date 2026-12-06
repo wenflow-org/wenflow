@@ -89,6 +89,13 @@ describe('护栏接线（源码守卫）', () => {
   it('引擎在 passed=true 的提交轮调用对称护栏并记录遥测', () => {
     expect(engineSource).toContain('repairContradictedPassedVerdict');
     expect(engineSource).toContain("faultCategory: 'MODEL_NEGATION_ON_PASSED_CHECKPOINT'");
-    expect(engineSource).toContain('checkpointJudgement.passed === true');
+    expect(engineSource).toContain('checkpointJudgement!.passed === true');
+  });
+
+  it('对称护栏只在裁决可信时生效（简答仅有词面判定时不动模型的话术）', () => {
+    const flat = engineSource.replace(/\r\n/g, '\n');
+    expect(flat).toContain(
+      'if (rawTeachingOutput?.reply && submittedCheckpoint\n    && verdictTrusted\n    && checkpointJudgement!.passed === true)',
+    );
   });
 });

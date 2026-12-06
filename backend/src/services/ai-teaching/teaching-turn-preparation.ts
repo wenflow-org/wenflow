@@ -399,7 +399,7 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
           });
           recordDegradation({
             source: 'ai-teaching/generate-opening',
-            faultCategory: 'SCHEMA_VIOLATION',
+            faultCategory: 'MODEL_OUTPUT_REWRITTEN',
             severity: 'P2_DEGRADED',
             impactedDimensions: ['opening.message'],
             mitigationApplied: 'regenerate-opening-prior-claim-grounded',

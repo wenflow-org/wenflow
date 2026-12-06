@@ -10,27 +10,29 @@ import { stageDesignerDefinition } from '../../../skills/path-task-design';
 import {
   applyGranularityBoundsToHints,
   clampHintsToOneSitting,
-  clampStageMinutesToBudget,
   clampStageTasksToHints,
   ONE_SITTING_MAX_HOURS,
+  planningHintsForPrompt,
   orderStageTasksByTopology,
   remapStageTaskReferences,
   repairForwardReferences,
 } from '../path-planning-hints';
 import {
   appendDescriptionNote,
-  buildCapacityDeficitNote,
-  buildPathFillNote,
   reconcileDeliveryConservation,
 } from './path-fill-note';
 import { auditStageBudget } from './stage-budget-invariant';
-import { resolveTargetTotalHoursFromData } from './path-budget-clamp';
 import { auditGeneratedPath, reorderStageTasks } from './path-structure-integration';
 import { sanitizeUserFacingText } from '../user-facing-text';
 import { detectStageFiller, isStageFiller, detectCrossStageFiller, isCrossStageFiller } from './stage-filler';
 import { buildSupplementRequest, mergeSupplementTasks, needsLessonSupplement } from './stage-task-supplement';
 import { applyCrossStageDedup, buildExistingStageTitles } from './stage-cross-stage-dedup';
 import { detectCrossStageActionRepeat } from './stage-cross-stage-action';
+// 2026-12-05：删除 stage-lead-analysis / stage-intra-action 两道确定性闸。
+// 它们的判据是「第 1 课是不是只做对照」「相邻两课是不是同动作换材料」——纯语义判断，
+// 靠中文词表实现，正是要收回的那类断言。同批规则已在 path-task-design 提示词里立好
+// （对照/识别课不得单独成课、相邻课练习对象不得重叠、挑错载体每阶段≤1、只有判断方向变了
+// 才另起一课），由模型自己推理；代码层只保留能判定的结构性动作。
 import {
   supplementZeroRefStage,
   createZeroRefSupplementGate,
@@ -127,28 +129,9 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
       // 替换共享 baseInput 里的全局 planningHints（全局锚按总学时均摊 + 「恰好 N 课」规则
       // = 5×10 式等分的来源）。clamp 用同一份逐阶段 hints，保证锚与硬上界一致。
       const stageHints = buildStageHints(milestone);
-      // 时间降维（2026-11-24）：stageHints 仍用于代码侧 clamps/补课护栏，但**不把小时/任务数配额
-      // 交给提示词**——模型只应看到内容体量档与单次坐姿上限，课数由结束节点决定。
-      const promptHints = stageHints ? { ...(stageHints as Record<string, any>) } : null;
-      if (promptHints) {
-        for (const key of [
-          'targetSubtasksForStage',
-          'stageMinutesBudget',
-          'targetTotalHours',
-          'targetHoursPerMilestone',
-          'targetMinutesPerTask',
-          'targetSubtasksPerStage',
-          'targetMilestones',
-          'subtasksPerStageRange',
-          'conceptRange',
-          'maxWeeks',
-          'maxWeeksSource',
-          'paceSignal',
-          'capacityDeficit',
-        ]) {
-          delete promptHints[key];
-        }
-      }
+      // 时间降维（2026-11-24）：stageHints 仍用于代码侧补课护栏，但**不把小时/任务数配额交给提示词**
+      // ——模型只应看到内容体量档与单次坐姿上限，课数由结束节点决定（清单与重排链共用同一份）。
+      const promptHints = stageHints ? planningHintsForPrompt(stageHints) : null;
       const stageNormalizedInput = promptHints && (normalizedInput as any)
         ? { ...(normalizedInput as any), planningHints: promptHints }
         : normalizedInput;
@@ -215,23 +198,9 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
           goal: milestone.goal || null,
           // 2026-11-24 时间降维：estimate-hours 不再是任务设计输入（避免用学时反推课数/分钟）。
           // 保留在 paths/milestones 表供展示与汇总；任务设计只看独立认知闭环。
-          // 2026-11-20：loadTarget 存在 cognitiveCore.loadProfile 里，此前没进 milestone 输入，
-          // 导致 path-task-design 的「low 时每任务 ≤1 个新概念」规则永远不触发（语法阶段 1
-          // 第 1 课挂 3 个 KC 的实证）。这里按 stageNumber 取当前阶段的负荷档位注入。
-          loadTarget: (() => {
-            const distribution = (parsedTemplate as any)?.cognitiveCore?.loadProfile?.stageLoadDistribution;
-            const entry = Array.isArray(distribution)
-              ? distribution.find((item: any) => Number(item?.stageNumber) === Number(milestone.stageNumber))
-              : null;
-            return entry?.loadTarget ?? null;
-          })(),
-          zpdDistance: (() => {
-            const distribution = (parsedTemplate as any)?.cognitiveCore?.loadProfile?.stageLoadDistribution;
-            const entry = Array.isArray(distribution)
-              ? distribution.find((item: any) => Number(item?.stageNumber) === Number(milestone.stageNumber))
-              : null;
-            return entry?.zpdDistance ?? null;
-          })(),
+          // 2026-12-05 僵尸字段清理：loadTarget / zpdDistance 不再注入——它们是 path-planning 自贴的
+          // 序数标签，再拿来驱动任务层的概念配额属于自我指涉；首站负荷规则改为按阶段位次直接生效
+          //（见 path-task-design.yaml「单课概念负荷」）。
         },
         ...(previousMilestone ? {
           previousMilestone: {
@@ -315,12 +284,24 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
       const stageResult = await executeSkill(stageDesignerDefinition, stageDesignerInput);
 
       const rawStageTasks = Array.isArray(stageResult?.subtasks) ? stageResult.subtasks : [];
-      // hints 硬执行：模型把 subtasksPerStageRange 当软参考（实测 hints=[2,2] 仍给 5 任务/段），
-      // 这里按上界兜底裁剪，否则体量锚在上端失效（输出不随锚变化 ⇒ 连校准都测不了）。
+      // hints 执行：这里只钳**单课分钟上界**（subtaskMinutesRange[1]）。任务数上界裁剪自 2026-11-26 起
+      // 对全部路径跳过（skipCountCap，并非只给教材路径）——课数由模型的认知闭环决定，代码不再删课。
       let stageTasks = clampStageTasksToHints(rawStageTasks, stageHints || (normalizedInput as any)?.planningHints, { skipCountCap: true });
       if (stageTasks.length !== rawStageTasks.length) {
         logger.warn(`[stage-hints-clamp] 任务数按 hints 兜底裁剪：stage${milestone.stageNumber} ${rawStageTasks.length} → ${stageTasks.length}`);
       }
+      // 代码覆写留痕：模型的原始产出被哪条确定性规则改动过。只记录、随 stageDesigns 落库，
+      // 供复盘「这一段是模型自己排的，还是代码改的」——此前只有日志，落库后无从核对。
+      const minutesCappedCount = rawStageTasks.filter((task, index) => (
+        Number((task as { estimatedMinutes?: unknown })?.estimatedMinutes) > 0
+        && Number((stageTasks[index] as { estimatedMinutes?: unknown })?.estimatedMinutes) > 0
+        && Number((stageTasks[index] as { estimatedMinutes?: unknown })?.estimatedMinutes)
+          < Number((task as { estimatedMinutes?: unknown })?.estimatedMinutes)
+      )).length;
+      const codeOverrides: Record<string, unknown> = {
+        countClamp: { skipped: true },
+        ...(minutesCappedCount > 0 ? { minutesCap: { tasksCapped: minutesCappedCount } } : {}),
+      };
       // 补课（2026-09-30）：targetSubtasksForStage 是**下限**（提示词规则 30 早已写明），
       // 但模型惯性仍用长课时顶掉课数（法考案例：每阶段要 30 课、8 阶段 7 个只给 5-10 课，
       // 实交付 0.18×自述预算）。不足锚的 70% 时做**一次**补课调用，补的是清单外的新方向；
@@ -477,13 +458,17 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
       // 永远无法执行的标准，只能放水（学习者复述形容词即通关）。这里确定性检测越界验收，
       // 命中则带 repairHints.acceptanceFixes 重调**一次**；重调仍越界则放行并留审计
       // （不阻塞、不改写文本——自动拼接前缀会改写语义，比越界更糟）。
+      // 2026-12-05：检测改为**与 platformJudgment 无关，始终生效**——文字课堂既没有音视频通道，
+      // 也不判手绘动作质量，这跟这条路径被归到哪一类（judgeable_output / not_judgeable）无关。
+      // 此前只在 not_judgeable 时检测，于是汇报类路径的「录音回放能指出每段落在骨架中的位置」漏检。
       const stagePlatformJudgment = (stageNormalizedInput as any)?.learnerProfile?.platformJudgment;
-      if (stagePlatformJudgment === 'not_judgeable') {
+      {
         const violations = detectUnjudgeableAcceptance(stageTasks as Array<Record<string, unknown>>);
         if (violations.length > 0) {
-          logger.warn('[stage-judgeability] not_judgeable 验收越界，带修复提示重调一次', {
+          logger.warn('[stage-judgeability] 验收越界（音视频/身体动作类），带修复提示重调一次', {
             pathId: learningPath.id,
             stageNumber: milestone.stageNumber,
+            platformJudgment: stagePlatformJudgment ?? null,
             violations: violations.map((v) => v.taskTitle),
           });
           const retryResult = await executeSkill(stageDesignerDefinition, {
@@ -491,7 +476,8 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
             repairHints: {
               acceptanceFixes: {
                 reason: '以下任务的验收标准要求平台判定它看不到/听不到的身体动作或声音属性，平台只能依据学习者的文字记录判断',
-                rules: '验收必须改写为「平台不判动作质量，只接收学习者自述/复盘」；不得要求打卡、记录练习量或用自评练习事实冒充动作验收；若任务无法删除，保留原理/归因说明，不得生成训练计划或打卡课表',
+                rules: '验收必须改写为「平台不判动作质量，只接收学习者自述/复盘」；不得要求打卡、记录练习量或用自评练习事实冒充动作验收；若任务无法删除，保留原理/归因说明，不得生成训练计划或打卡课表。' +
+                  '涉及口头表达时唯一允许的文本等价物是「让学习者把开口说的内容逐字转写贴进来」，验收落在转写文本上；不得写「录音回放能指出…」「录像里看到…」。',
                 tasks: violations,
               },
             },
@@ -578,13 +564,18 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
       // power-train S1 先 execute(踩五档功率) 后 diagnose(定恢复放行判据，用户腿酸未恢复)。
       // 稳定排序，同档内保留模型给的相对顺序；已是正序时恒等变换（零行为变化）。
       const orderedTasks = orderStageTasksByTopology(stageTasks as Array<{ type?: string }>);
-      if (orderedTasks.some((task, index) => task !== stageTasks[index])) {
+      const movedCount = orderedTasks.filter((task, index) => task !== stageTasks[index]).length;
+      if (movedCount > 0) {
+        const typeSequence = (tasks: unknown[]): string[] => tasks.map((task) => String((task as { type?: unknown } | null)?.type || '?'));
+        const typesBefore = typeSequence(stageTasks);
+        const typesAfter = typeSequence(orderedTasks);
         logger.warn('[stage-topology] 阶段内认知动作顺序倒挂，已确定性重排', {
           pathId: learningPath.id,
           stageNumber: milestone.stageNumber,
-          before: (stageTasks as any[]).map((t) => String(t?.type || '?')),
-          after: orderedTasks.map((t) => String(t?.type || '?')),
+          before: typesBefore,
+          after: typesAfter,
         });
+        codeOverrides.topology = { before: typesBefore, after: typesAfter, moved: movedCount };
         // 重排必须同步改写描述里的「任务 N」引用，否则原「沿用任务 1」会变成自指
         // （2026-10-26 实测：重排后 5/10 条路径被判 prerequisiteGap，根因全是编号失配）。
         stageTasks = remapStageTaskReferences(stageTasks as any[], orderedTasks as any[]) as typeof stageTasks;
@@ -600,31 +591,9 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
         });
         stageTasks = forwardRepair.tasks as typeof stageTasks;
       }
-      // 阶段分钟预算确定性夹（2026-10-25 承诺二次违约修复）：模型对 hints 的分钟锚
-      // 遵从率低（实证 uqcit3l：hints 全对——总量 2h/阶段 0.7h/每任务 20 分钟/区间 9-30，
-      // 模型仍排出 80+60+113=253 分钟 ≈ 承诺 2.1 倍）。提示词规则之外再加一道代码夹，
-      // 在所有补课/置换之后、落库之前执行；只治注水方向，未超预算零变化。
-      const stageBudgetMinutes = Number((stageHints as any)?.stageMinutesBudget);
-      if (Number.isFinite(stageBudgetMinutes) && stageBudgetMinutes > 0) {
-        const beforeMinutes = stageTasks.reduce((sum: number, t: any) => sum + (Number(t?.estimatedMinutes) || 0), 0);
-        const clampedTasks = clampStageMinutesToBudget(stageTasks, stageBudgetMinutes, {
-          minMinutes: Number((stageHints as any)?.subtaskMinutesRange?.[0]) || 5,
-          maxMinutes: Number((stageHints as any)?.subtaskMinutesRange?.[1]) || 30,
-        });
-        const afterMinutes = clampedTasks.reduce((sum: number, t: any) => sum + (Number(t?.estimatedMinutes) || 0), 0);
-        if (afterMinutes !== beforeMinutes || clampedTasks.length !== stageTasks.length) {
-          logger.warn('[stage-budget-clamp] 阶段分钟超承诺预算，已确定性压缩', {
-            pathId: learningPath.id,
-            stageNumber: milestone.stageNumber,
-            budgetMinutes: stageBudgetMinutes,
-            beforeMinutes,
-            afterMinutes,
-            tasksBefore: stageTasks.length,
-            tasksAfter: clampedTasks.length,
-          });
-        }
-        stageTasks = clampedTasks;
-      }
+      // 阶段分钟预算夹已退役（2026-12-05）：此前按「阶段学时 × 1.25」给每节课的分钟等比压缩，
+      // 压不动时还会从尾部删课。学时是展示用粗估，不再反过来约束模型拆出的课；单课分钟上界
+      //（学习者自己说的单次时长）已由上面的 clampStageTasksToHints 处理。
       // 引用覆盖守卫（2026-10-17）：有资料却零引用 = 本阶段任务没有长在资料上
       //（20 goal 复核实证：cpa/mbsr 末阶段）。缺口可见化之后**定向补课**（#119 优化项 1，2026-10-19）：
       // 在路径级闸（每路径最多 1 次调用）下再调一次 path-task-design，只收「带引用且 sectionId
@@ -742,6 +711,8 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
           subtasks: stageTasks,
         },
         ...(supplementAudit ? { supplement: supplementAudit } : {}),
+        // 代码覆写留痕：任务数裁剪是否跳过、拓扑是否重排、分钟是否被夹
+        codeOverrides,
         // 零引用补课审计（#119 优化项 1）：原始产出里留档，复算时可对照 prompt_call_logs 复核
         ...(materialSupplement ? { materialSupplement } : {}),
       };

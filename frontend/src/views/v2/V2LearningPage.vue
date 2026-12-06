@@ -1459,13 +1459,14 @@ function onPageKeydown(e: KeyboardEvent) {
 const taskTitle = ref('');
 const pathName = ref('');
 /** 本节在当前阶段的序号（「第 N / M 节」）。数据来自任务详情自带的 milestones.subtasks，
-    不新增请求；拿不到（旧数据/直进课堂）就不渲染，不猜。 */
+    不新增请求；拿不到（旧数据/直进课堂）就不渲染，不猜。
+    只有 1 节的阶段（2026-12-05 起合法：小目标允许 1 阶段 1–2 节）照常显示「第 1 / 1 节」。 */
 const stageProgress = ref<{ index: number; total: number } | null>(null);
 function updateStageProgress(task: Record<string, any> | null) {
   const list = task?.milestones?.subtasks
     || task?.milestone?.subtasks
     || task?.week?.subtasks;
-  if (!Array.isArray(list) || list.length < 2) {
+  if (!Array.isArray(list) || list.length < 1) {
     stageProgress.value = null;
     return;
   }

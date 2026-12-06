@@ -4,7 +4,9 @@
  * 契约：
  *  - `simulationConfig.experimentArm='A'` → 教学回合显式传 failedConceptFollowupGuard=false
  *    （复现 #84 护栏前口径）；
- *  - 缺省 / 'B' → 不传（引擎默认开启护栏，正常路径零变化）；
+ *  - 'B' → 显式传 true（2026-12-06 起引擎缺省关闭该护栏——17 天 45 次命中无一真命中——
+ *    B 臂要显式开启才保持「对照臂开护栏」的实验口径）；
+ *  - 缺省 → 不传（与真实课堂同一缺省口径：关闭）；
  *  - 臂标签只在会话级 simulationConfig，不改任何全局开关。
  */
 const mockVirtualSessionFindUnique = jest.fn()
@@ -176,12 +178,47 @@ describe('#85 双臂：experimentArm 透传到教学回合', () => {
     expect(options.failedConceptFollowupGuard).toBe(false)
   })
 
-  it('B 臂 → 不传该开关（引擎默认开启护栏）', async () => {
+  it('B 臂 → 显式传 true（引擎缺省已关闭护栏，对照臂要显式开启）', async () => {
     setArm('B')
     await coordinator.executeLearningStep('simulation-1')
 
     const options = mockProcessStudentMessage.mock.calls[0][2] as Record<string, unknown>
-    expect(options.failedConceptFollowupGuard).toBeUndefined()
+    expect(options.failedConceptFollowupGuard).toBe(true)
+  })
+
+  it('B 臂也覆盖检查点提交回合（submitCheckpoint 收到 true）', async () => {
+    setArm('B')
+    mockGetSessionDetail.mockResolvedValue({
+      id: 'teaching-1',
+      pendingCheckpoint: {
+        id: 'cp-1',
+        type: 'single_choice',
+        question: '下列哪个是函数？',
+        options: [{ id: 'A', text: 'y=x' }, { id: 'B', text: 'x+1' }],
+      },
+    })
+    mockExecuteSkill.mockResolvedValue({
+      reply: '我选 A。',
+      learnerState: {},
+      learnerFeedback: { selfReportedTaskDone: false, wantsMoreHelp: false, stopAsking: false, remainingBlockers: [] },
+      checkpointAnswer: { selectedOptionIds: ['A'] },
+    })
+    mockSubmitCheckpoint.mockResolvedValue({
+      revision: 2,
+      passed: true,
+      checkpointResolution: { passed: true },
+      aiResponse: '对，选 A。',
+      isCompletion: false,
+      autoEnded: false,
+      analysis: {},
+      knowledgePoints: [],
+      strategies: [],
+    })
+
+    await coordinator.executeLearningStep('simulation-1')
+
+    expect(mockSubmitCheckpoint).toHaveBeenCalledTimes(1)
+    expect(mockSubmitCheckpoint.mock.calls[0][4]).toEqual({ failedConceptFollowupGuard: true })
   })
 
   it('A 臂也覆盖检查点提交回合（submitCheckpoint 收到同一开关）', async () => {
@@ -219,7 +256,7 @@ describe('#85 双臂：experimentArm 透传到教学回合', () => {
     expect(mockSubmitCheckpoint.mock.calls[0][4]).toEqual({ failedConceptFollowupGuard: false })
   })
 
-  it('无臂标签 → 默认口径（不传开关）', async () => {
+  it('无臂标签 → 默认口径（不传开关，护栏关闭）', async () => {
     await coordinator.executeLearningStep('simulation-1')
 
     const options = mockProcessStudentMessage.mock.calls[0][2] as Record<string, unknown>

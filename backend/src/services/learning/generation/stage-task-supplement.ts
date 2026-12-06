@@ -122,6 +122,9 @@ export function mergeSupplementTasks<T extends SupplementTask>(
         dropped.push(task); reasons.typeRepeat += 1; continue;
       }
     }
+    // 补课去重保留「≥6 字公共前缀」判据：这里丢的是**新补进来的候选**，误丢的代价是
+    // 「这节课没补上」，可逆且不伤已有内容；而跨阶段删课（dropCrossStageDuplicates）丢的是
+    // 已生成的课，不可逆，那边已改为只认整句等价（2026-12-05）。
     const title = task.title;
     const duplicate = seen.some((t) => titlesTooClose(t?.title, title, dupThreshold));
     if (duplicate) { dropped.push(task); reasons.duplicate += 1; continue; }
@@ -144,12 +147,69 @@ export function titlesTooClose(a: string | undefined, b: string, threshold: numb
   // 公共前缀判据（2026-09-30 b2 评审实证）：「搭建单调性证明的符号推理链骨架」vs「完整推理链框架」
   // 相似度只有 0.47，却共用 8 字题干——这类「同一题干+换尾缀」是补课换皮的主要形态，
   // 纯相似度拦不住。≥6 字公共前缀或互为包含即判重复。
+  //
+  // 只给「可逆动作」用（补课丢候选、同阶段补课的近重复丢弃）。**删已生成课**不要用这条：
+  // 见 `sameLessonSameAction`。
   const na = a.replace(/[\s，。、；：:；,.;/／·\-—－()（）[\]【】"'“”‘’]/g, '');
   const nb = b.replace(/[\s，。、；：:；,.;/／·\-—－()（）[\]【】"'“”‘’]/g, '');
   if (na.length < 6 || nb.length < 6) return false;
   let prefix = 0;
   while (prefix < Math.min(na.length, nb.length) && na[prefix] === nb[prefix]) prefix += 1;
   return prefix >= 6 || na.includes(nb) || nb.includes(na);
+}
+
+/**
+ * 动作词面（与 `stage-cross-stage-action` 的 FAMILY_PATTERNS 同源口径，只取动词/动宾短语本身）。
+ *
+ * 用途：把标题拆成「动作」与「对象」两层，判断两节课是不是**同一个动作做同一个对象**。
+ * 反复核对过三类真实样本的区分度（2026-12-05）：
+ *   真复读（应删）：「回放被岔开的对话，定位非谓语动词误用」vs「…复查非谓语动词」→ 共同动作「回放」
+ *   合法递进（不该删）：「给这五个分子标出电子给向」vs「…判活化或钝化」→ 动作不重合
+ *   合法递进（不该删）：「…回查一篇摘要的结果句」vs「…改写自己的摘要结果句」→ 动作不重合
+ * 所以「对象相近」单独不够，必须同时有共同动作才算复读。
+ */
+const ACTION_VOCAB = [
+  '回放', '复查', '回查', '定位', '指认', '认出', '识别', '标出', '逐句', '逐轮', '对上号',
+  '找出', '说出', '抽掉', '拿掉', '缺了', '缺哪', '断在', '露馅', '失效', '对比', '差异',
+  '设计', '映射', '对应到', '架构', '画图', '画出', '搭建', '配置', '配成', '跑通', '创建',
+  '导出', '写成', '成稿', '答辩', '汇报', '讲述', '产出', '新情形', '迁移', '综合实战',
+  '自选', '真实场景', '连判', '查看', '执行', '分析', '拆解', '拆分', '核对', '检查',
+  '回顾', '整理', '重写', '改写', '应用', '练习', '提炼', '归纳', '复述', '讲解', '标注',
+];
+
+function actionTokens(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const word of ACTION_VOCAB) if (String(text || '').includes(word)) out.add(word);
+  return out;
+}
+
+function stripActionTokens(text: string): string {
+  let out = String(text || '');
+  for (const word of ACTION_VOCAB) out = out.split(word).join(' ');
+  return out.replace(/[\s，。、；：:；,.;/／·\-—－()（）[\]【】"'“”‘’]/g, '');
+}
+
+/**
+ * 两节课是否**同一个动作 + 同一个对象**（跨阶段删课的唯一判据）。
+ *
+ * 与 `titlesTooClose` 的分工：那条是「像不像」（字面），这条是「是不是同一件事」（结构）。
+ * 删课不可逆，只认后者——字面相似会把「同一材料上换了判断动作」的两节合法课判成复读
+ * （实测：`用共振结构式标出 -SH…` vs `…画出 -NO2 的吸电子路径` 相似度 0.24，
+ * 但共享 6 字前缀，旧判据照样删掉）。
+ *
+ * 判定 = ① 去动作后对象相似度 ≥ objectThreshold；且 ② 至少一个动作词重合。
+ * 两者缺一不判：只满足①是「同一对象不同动作」（合法递进），只满足②是「同一动作不同对象」（合法迁移）。
+ */
+export function sameLessonSameAction(
+  a: string | undefined,
+  b: string | undefined,
+  options: { objectThreshold?: number } = {},
+): boolean {
+  if (!a || !b) return false;
+  const objectThreshold = options.objectThreshold ?? 0.6;
+  const shared = [...actionTokens(a)].filter((word) => actionTokens(b).has(word));
+  if (shared.length === 0) return false;
+  return titleSimilarity(stripActionTokens(a), stripActionTokens(b)) >= objectThreshold;
 }
 
 /** 补课调用的输入形状（提示词侧按 supplementRequest 规则消费） */

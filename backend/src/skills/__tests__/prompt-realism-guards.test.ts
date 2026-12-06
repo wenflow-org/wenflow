@@ -300,7 +300,8 @@ describe('goal/path/stage prompt realism guards', () => {
     expect(planning).toContain('不得把后序阶段的概念塞进 M1 的例句并作为验收判据')
     expect(planning).toContain('M1 自检（输出前必做）')
     expect(planning).toContain('M1 只取 keyStages 第 1 条的能力，不照抄 `firstDeliverable`')
-    expect(planning).toContain('首站材料复杂度服从 loadTarget')
+    // 2026-12-05：首站材料复杂度规则不再挂在 loadTarget 标签上，改为对首站直接生效
+    expect(planning).toContain('首站材料复杂度受限')
     expect(taskDesign).toContain('只有当前阶段是末阶段')
     expect(taskDesign).toContain('阶段概念边界')
     expect(taskDesign).toContain('只能作为**不考核的背景材料**出现')
@@ -330,12 +331,14 @@ describe('goal/path/stage prompt realism guards', () => {
     expect(planning).toContain('标题写「从句与非谓语」，goal 就不能只验从句')
   })
 
-  it('path-task-design：前置顺序、末课材料前提、收口课认知层级与 loadTarget 回退', () => {
+  it('path-task-design：前置顺序、末课材料前提、收口课认知层级与首站概念负荷', () => {
     const taskDesign = prompt('skill:path-task-design')
     expect(taskDesign).toContain('阶段内前置顺序自检')
     expect(taskDesign).toContain('不得假设用户手头有正在读的真实材料/正在做的任务')
     expect(taskDesign).toContain('收口课不默认标 create')
-    expect(taskDesign).toContain('缺省时读 `cognitiveCore.loadProfile.stageLoadDistribution`')
+    // 2026-12-05：概念负荷按阶段位次直接生效，不再回读 loadTarget / loadProfile 标签
+    expect(taskDesign).toContain('每任务只**新建立 1 个概念**')
+    expect(taskDesign).toContain('首阶段（`pathStageMap.currentStageNumber = 1`')
     // 2026-11-20 密度：low 负荷下，两个未建立概念必须拆成两节；≥4 个平级子类按 2-3 个一组拆
     expect(taskDesign).toContain('若一个任务必须同时用到两个尚未建立的概念')
     expect(taskDesign).toContain('各自只推进一个概念')

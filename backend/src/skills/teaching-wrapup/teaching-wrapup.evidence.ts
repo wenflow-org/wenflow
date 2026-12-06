@@ -240,13 +240,31 @@ export function verifyKnowledgeEvidence(
  *   - 概念无任何匹配行 → 判不了，不动（证据不足不惩罚学生，与 ④ 同纪律）。
  * 降档形态与 ④ 一致：mastered → learning、progress 封顶 79，另打 negativeEvidenceDowngraded 标记。
  */
+/**
+ * 一次降档的可追溯证据（2026-12-05）。
+ *
+ * 此前降档只返回概念名，台账上写着「mastered claims contradicted by lesson negative
+ * evidence: 判断期限起算点」——**看不出是哪一次判错造成的**，复盘时无法核对是对的还是误降。
+ * 降档是不可逆的状态改写（mastered → learning、进度封顶 79），必须能一路查到来源行。
+ */
+export interface MasteryDowngradeTrace {
+  /** 被降档的知识点名 */
+  name: string;
+  /** 触发原因：课内有反面记录 / 命中误解台账 */
+  cause: 'negative-checkpoint' | 'misconception-hit';
+  /** 参考来源（检查点行）的定位信息：概念名 + 提交时间 + 判定结果 */
+  evidence: Array<{ conceptName: string; submittedAt: string; passed: boolean | null; skipped: boolean; checkpointId?: string }>;
+  /** 最后一条正面记录时间（有则说明「先错后对」也被降档，可据此复核是否合理） */
+  lastPositiveAt: string | null;
+}
+
 export function downgradeMasteredOnNegativeEvidence(
   summary: SessionWrapupSummary,
   evidence: { checkpointHistory?: unknown; misconceptionConceptNames?: string[] },
-): { summary: SessionWrapupSummary; downgraded: string[] } {
+): { summary: SessionWrapupSummary; downgraded: string[]; traces: MasteryDowngradeTrace[] } {
   // summary-only 等兜底路径可能没有 summary/knowledgeItems——无点可核，原样返回
   if (!summary || !Array.isArray((summary as { knowledgeItems?: unknown }).knowledgeItems)) {
-    return { summary, downgraded: [] };
+    return { summary, downgraded: [], traces: [] };
   }
   const normalize = (value: unknown): string =>
     String(value ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
@@ -258,6 +276,7 @@ export function downgradeMasteredOnNegativeEvidence(
     .map((name) => normalize(name))
     .filter(Boolean);
   const downgraded: string[] = [];
+  const traces: MasteryDowngradeTrace[] = [];
   const knowledgeItems = (summary.knowledgeItems || []).map((item) => {
     if (item?.status !== 'mastered') return item;
     const key = normalize(item.name);
@@ -267,7 +286,8 @@ export function downgradeMasteredOnNegativeEvidence(
     if (active.length === 0 && !misconceptionKeys.includes(key)) return item;
     const negative = active.filter((row) => row?.passed === false || row?.skipped === true);
     const positive = active.filter((row) => row?.passed === true);
-    let contradicted = misconceptionKeys.includes(key);
+    const misconceptionHit = misconceptionKeys.includes(key);
+    let contradicted = misconceptionHit;
     if (!contradicted && negative.length > 0) {
       if (positive.length === 0) {
         contradicted = true;
@@ -281,6 +301,19 @@ export function downgradeMasteredOnNegativeEvidence(
     }
     if (!contradicted) return item;
     downgraded.push(item.name);
+    traces.push({
+      name: item.name,
+      cause: misconceptionHit && negative.length === 0 ? 'misconception-hit' : 'negative-checkpoint',
+      evidence: negative.slice(0, 3).map((row) => ({
+        conceptName: String(row?.conceptName ?? row?.conceptKey ?? ''),
+        submittedAt: String(row?.submittedAt ?? ''),
+        passed: typeof row?.passed === 'boolean' ? row.passed : null,
+        skipped: row?.skipped === true,
+        ...(typeof row?.checkpointId === 'string' ? { checkpointId: row.checkpointId } : {}),
+      })),
+      lastPositiveAt: positive
+        .map((row) => String(row?.submittedAt ?? '')).sort().pop() || null,
+    });
     return {
       ...item,
       status: 'learning' as const,
@@ -288,7 +321,11 @@ export function downgradeMasteredOnNegativeEvidence(
       negativeEvidenceDowngraded: true,
     };
   });
-  return { summary: downgraded.length > 0 ? { ...summary, knowledgeItems } : summary, downgraded };
+  return {
+    summary: downgraded.length > 0 ? { ...summary, knowledgeItems } : summary,
+    downgraded,
+    traces,
+  };
 }
 
 /* ──────────── 掌握证据强度门（修复批 10-D2，交流体验评审 §19.2#2 证据通胀） ────────────
@@ -311,9 +348,11 @@ export function capMasteredOnInsufficientEvidence(
   recallDowngraded: string[];
   unverifiedDowngraded: string[];
   singlePassCapped: string[];
+  /** 每个降档点的可追溯说明（2026-12-05：台账要能回答「凭什么降这个点」） */
+  traces: Array<{ name: string; cause: 'recall-only' | 'no-lesson-evidence' | 'single-pass-capped'; detail: string }>;
 } {
   if (!summary || !Array.isArray((summary as { knowledgeItems?: unknown }).knowledgeItems)) {
-    return { summary, recallDowngraded: [], unverifiedDowngraded: [], singlePassCapped: [] };
+    return { summary, recallDowngraded: [], unverifiedDowngraded: [], singlePassCapped: [], traces: [] };
   }
   const normalize = (value: unknown): string =>
     String(value ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
@@ -323,6 +362,7 @@ export function capMasteredOnInsufficientEvidence(
   const recallDowngraded: string[] = [];
   const unverifiedDowngraded: string[] = [];
   const singlePassCapped: string[] = [];
+  const traces: Array<{ name: string; cause: 'recall-only' | 'no-lesson-evidence' | 'single-pass-capped'; detail: string }> = [];
   const knowledgeItems = (summary.knowledgeItems || []).map((item) => {
     if (item?.status !== 'mastered') return item;
     const key = normalize(item.name);
@@ -332,6 +372,11 @@ export function capMasteredOnInsufficientEvidence(
     const passedRows = active.filter((row) => row?.passed === true);
     if (active.length > 0 && passedRows.length > 0 && passedRows.every((row) => row?.answerAlreadyGiven === true)) {
       recallDowngraded.push(item.name);
+      traces.push({
+        name: item.name,
+        cause: 'recall-only',
+        detail: `${passedRows.length} 次通过全部是复述（answerAlreadyGiven），无独立产出`,
+      });
       return {
         ...item,
         status: 'learning' as const,
@@ -345,6 +390,11 @@ export function capMasteredOnInsufficientEvidence(
         : '';
       if (evidenceText.length < 6) {
         unverifiedDowngraded.push(item.name);
+        traces.push({
+          name: item.name,
+          cause: 'no-lesson-evidence',
+          detail: `本课无该概念的检查点行，knowledgeItem.evidence 归一后仅 ${evidenceText.length} 字`,
+        });
         return {
           ...item,
           status: 'learning' as const,
@@ -358,6 +408,11 @@ export function capMasteredOnInsufficientEvidence(
       const progress = Number(item.progress) || 0;
       if (progress > 89) {
         singlePassCapped.push(item.name);
+        traces.push({
+          name: item.name,
+          cause: 'single-pass-capped',
+          detail: `仅 1 行独立通过，原 progress=${progress}，封顶 89`,
+        });
         return { ...item, progress: 89, singlePassEvidenceCapped: true };
       }
     }
@@ -369,6 +424,7 @@ export function capMasteredOnInsufficientEvidence(
     recallDowngraded,
     unverifiedDowngraded,
     singlePassCapped,
+    traces,
   };
 }
 

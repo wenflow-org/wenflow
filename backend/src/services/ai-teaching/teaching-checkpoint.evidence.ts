@@ -345,7 +345,7 @@ export async function resolveAnchorProbeTarget(params: {
     if (crossDomain.length > 0) {
       recordDegradation({
         source: 'ai-teaching/anchor-probe',
-        faultCategory: 'SCHEMA_VIOLATION',
+        faultCategory: 'ANCHOR_CANDIDATE_SKIPPED',
         severity: 'P3_NOTICE',
         impactedDimensions: ['anchorProbe.delayed.completedAt'],
         mitigationApplied: 'skip-cross-domain-candidate',

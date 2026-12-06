@@ -239,7 +239,7 @@ export interface RunTeachingTurnParams {
   teachingRevision: number | undefined;
   pendingCheckpoint: PendingTeachingCheckpoint | null;
   checkpointAnswer: SimulatorCheckpointAnswer | null;
-  /** #85 双臂协议 A 臂：关闭失败检查点概念的后续肯定语护栏（缺省开启） */
+  /** #85 双臂协议：A 臂传 false、B 臂传 true；缺省不传（2026-12-06 起该护栏默认关闭） */
   failedConceptFollowupGuard?: boolean;
 }
 

@@ -9,7 +9,6 @@
  */
 import prisma from '../../../config/database';
 import { logger } from '../../../utils/logger';
-import { clampMilestonesWithLog } from './path-budget-clamp';
 import { ownerContextOverride } from './owner-context';
 import { withTransaction } from '../../../utils/with-transaction';
 import { executeSkill } from '../../../skills';
@@ -260,7 +259,9 @@ export async function analyzePathForReviewExperiment(data: GeneratePathData): Pr
 
 async function persistGeneratedPath(data: GeneratePathData, analysis: any, milestonesData: any[], runId?: string) {
   const cognitiveDesign = buildPathCognitiveDesign(data, analysis);
-  const normalizedMilestonesData = clampMilestonesWithLog(normalizeMilestonesWithConcepts(milestonesData, cognitiveDesign), data, runId);
+  // 阶段学时按模型原样落库（2026-12-05）：此前这里还有一道「总量超目标 1.15 倍即等比下压」
+  // 的 core 夹，与守恒层同属学时硬改写，一并退役——学时是展示用粗估，不再按目标改数字。
+  const normalizedMilestonesData = normalizeMilestonesWithConcepts(milestonesData, cognitiveDesign);
   const topology = normalizePathTopology((analysis as any)?.topology);
   const topologyPolicy = resolvePathTopologyPolicy(topology);
   // Phase 3：有澄清契约时，rationale 不闭环不得落库（重试已在 skill 校验层做过一次）。
@@ -348,9 +349,9 @@ async function persistGeneratedPath(data: GeneratePathData, analysis: any, miles
         // 新版本覆盖后，迟到评审按版本栅栏丢弃，不修改新路径。
         pathVersion: runId ?? null,
         ...(pendingPathReview ? { pathReview: pendingPathReview } : {}),
-        // 守恒决策留痕（I6-2）：此前 report 只进日志（且仅在有 gapNote 时打），
-        // 路径落库后「是谁把学时夹下来的」无从复核（enforceBudgetConservation /
-        // clampStageTasksToHints / 结构容量上限三者都会改）。这里随生成记录落库。
+        // 学时对账留痕（I6-2；2026-12-05 起只读）：报告回答「旧守恒规则若仍在，本会触发哪个分支」，
+        // 学时本身不再被改写（改写的只有单课分钟上界钳制，见 stageDesignRawOutputs.codeOverrides）。
+        // 这里随生成记录落库，供复盘。
         budgetConservation: (analysis as any)?.budgetConservation || null,
         sourceConversationId: data.sourceConversationId || null,
         triggerSource: data.sourceConversationId ? 'goal-conversation' : data.source === 'learn' ? 'ai-teaching' : data.source === 'replan' ? 'system' : 'api',

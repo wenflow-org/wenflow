@@ -168,7 +168,6 @@ sandbox:goal-agent.understanding.urgency
 | `subtasks.knowledgeType` | string | path-agent |
 | `subtasks.cognitiveLevel` | string | path-agent |
 | `subtasks.transferable` | boolean | path-agent |
-| `subtasks.icapLevel` | string | path-agent |
 | `subtasks.description` | string | path-agent |
 | `subtasks.materialRefs` | array<object> | path-agent |
 | `score` | number | path-agent |

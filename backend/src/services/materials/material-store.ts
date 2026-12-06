@@ -58,6 +58,18 @@ export interface MaterialRecord {
    * 自动选材链只看 `action === 'reject'`；显式挂载不因它被删。
    */
   quality?: MaterialGateVerdict | null;
+  /**
+   * 绝对适配门的判决缓存：键 = 学习目标文本的 SHA-1。与 brief 同一思路——判过一次就持久化，
+   * 同一目标的重复生成 / 重排不再打决策模型；只留最近若干个目标（写入见 material-fit.service）。
+   */
+  fitScores?: Record<string, MaterialFitScoreEntry>;
+}
+
+export interface MaterialFitScoreEntry {
+  goalFit: number;
+  subjectMatch: number | null;
+  /** 判决时间（ISO）；过期后由 material-fit.service 重新判。 */
+  scoredAt: string;
 }
 
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

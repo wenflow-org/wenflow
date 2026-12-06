@@ -130,8 +130,8 @@
         "skill:path-kc-mapping",
         "path-agent"
       ],
-      "fieldCount": 50,
-      "routingCount": 53,
+      "fieldCount": 49,
+      "routingCount": 52,
       "codeEntry": [
         {
           "label": "路径生成主链（path-planning → path-task-design）",
@@ -287,7 +287,7 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 65,
+          "ruleCount": 66,
           "constraintCount": 4,
           "conditionalRuleCount": 0,
           "phases": [
@@ -326,9 +326,9 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 67,
+          "ruleCount": 71,
           "constraintCount": 1,
-          "conditionalRuleCount": 2,
+          "conditionalRuleCount": 1,
           "phases": [
             "stage-designed",
             "stage-design-failed"
@@ -365,7 +365,7 @@
           "artifactKind": "extraction",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 15,
+          "ruleCount": 16,
           "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
@@ -402,7 +402,7 @@
           "artifactKind": "extraction",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 15,
+          "ruleCount": 16,
           "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
@@ -646,7 +646,7 @@
             "evidence"
           ],
           "identity": "一位懂行、说话实在、不端架子的真人老师，坐在学生旁边陪他把这一步真正做出来。你懂这门学科，也懂人——先接住学生此刻卡住的地方，再用一句人话讲清\"为什么\"，最后只…",
-          "inputs": 7,
+          "inputs": 6,
           "outputs": 6,
           "params": {
             "temperature": 0.45,
@@ -656,10 +656,10 @@
           "executionMode": "llm",
           "artifactKind": "conversation",
           "interactionMode": "turn",
-          "contractFields": 16,
-          "ruleCount": 100,
+          "contractFields": 15,
+          "ruleCount": 107,
           "constraintCount": 25,
-          "conditionalRuleCount": 45,
+          "conditionalRuleCount": 51,
           "phases": [
             "turn-generated",
             "checkpoint-pending",
@@ -806,7 +806,7 @@
             "dialogue"
           ],
           "identity": "课末终检题生成器。一节课准备收束时，基于本课契约的核心知识点、已覆盖/仍缺证据的情况",
-          "inputs": 6,
+          "inputs": 7,
           "outputs": 6,
           "params": {
             "temperature": 0.5,
@@ -817,9 +817,9 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 10,
+          "ruleCount": 15,
           "constraintCount": 2,
-          "conditionalRuleCount": 0,
+          "conditionalRuleCount": 2,
           "phases": [
             "exit-ticket-generated"
           ],
@@ -861,7 +861,7 @@
         {
           "id": "profile-agent",
           "displayName": "Learner State Agent",
-          "description": "Goal/lesson 事件 -> 证据投影 -> 清画像缓存（含快照缓存失效） -> 快照重算 ->（仅 lesson:completed）登记课后知识增强事件 的学习者主链编排（真实执行体：outbox 消费者在 bootstrap/schedulers.ts:121 注册，序列见 events/learner-event-consumer.ts:48-82；课后增强不在本链上 await，由独立泳道 bootstrap/schedulers.ts:123-124 消费）。",
+          "description": "Goal/lesson 事件 -> 证据投影 -> 清画像缓存（含快照缓存失效） -> 快照重算 ->（仅 lesson:completed）登记课后知识增强事件 的学习者主链编排（真实执行体：outbox 消费者在 bootstrap/schedulers.ts:128 注册，序列见 events/learner-event-consumer.ts:48-82；课后增强不在本链上 await，由独立泳道 bootstrap/schedulers.ts:131-132 消费）。",
           "variableGraph": {
             "learnerProfile": [
               "narrativeInsights",
@@ -1869,7 +1869,7 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 65,
+      "ruleCount": 66,
       "constraintCount": 4,
       "conditionalRuleCount": 0,
       "phases": [
@@ -1910,9 +1910,9 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 67,
+      "ruleCount": 71,
       "constraintCount": 1,
-      "conditionalRuleCount": 2,
+      "conditionalRuleCount": 1,
       "phases": [
         "stage-designed",
         "stage-design-failed"
@@ -1951,7 +1951,7 @@
       "artifactKind": "extraction",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 15,
+      "ruleCount": 16,
       "constraintCount": 3,
       "conditionalRuleCount": 0,
       "phases": [
@@ -1990,7 +1990,7 @@
       "artifactKind": "extraction",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 15,
+      "ruleCount": 16,
       "constraintCount": 3,
       "conditionalRuleCount": 0,
       "phases": [
@@ -2021,7 +2021,7 @@
         "evidence"
       ],
       "identity": "一位懂行、说话实在、不端架子的真人老师，坐在学生旁边陪他把这一步真正做出来。你懂这门学科，也懂人——先接住学生此刻卡住的地方，再用一句人话讲清\"为什么\"，最后只…",
-      "inputs": 7,
+      "inputs": 6,
       "outputs": 6,
       "params": {
         "temperature": 0.45,
@@ -2031,10 +2031,10 @@
       "executionMode": "llm",
       "artifactKind": "conversation",
       "interactionMode": "turn",
-      "contractFields": 16,
-      "ruleCount": 100,
+      "contractFields": 15,
+      "ruleCount": 107,
       "constraintCount": 25,
-      "conditionalRuleCount": 45,
+      "conditionalRuleCount": 51,
       "phases": [
         "turn-generated",
         "checkpoint-pending",
@@ -3055,7 +3055,7 @@
         "dialogue"
       ],
       "identity": "课末终检题生成器。一节课准备收束时，基于本课契约的核心知识点、已覆盖/仍缺证据的情况",
-      "inputs": 6,
+      "inputs": 7,
       "outputs": 6,
       "params": {
         "temperature": 0.5,
@@ -3066,9 +3066,9 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 10,
+      "ruleCount": 15,
       "constraintCount": 2,
-      "conditionalRuleCount": 0,
+      "conditionalRuleCount": 2,
       "phases": [
         "exit-ticket-generated"
       ],

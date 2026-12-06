@@ -515,7 +515,7 @@ describe('resolveCheckpointJudgement：简答分级判分', () => {
     expect(result?.passed).toBe(false);
   });
 
-  it('模型复核失败 → fail-open 保守回退 code 负裁决 + P3 降级留痕', async () => {
+  it('模型复核失败 → fail-open 保守回退 code 负裁决 + P3 降级留痕，并标注「未经语义复核」', async () => {
     const judgeCall = jest.fn().mockRejectedValue(new Error('RUBRIC_JUDGE_OUTPUT_NOT_JSON'));
     const base = { judgedBy: 'code' as const, passed: false, detail: '缺少要点：手动/人工' };
     const result = await resolveCheckpointJudgement(
@@ -524,8 +524,21 @@ describe('resolveCheckpointJudgement：简答分级判分', () => {
       base,
       judgeCall,
     );
-    expect(result).toBe(base);
+    // 裁决本身照常生效（passed=false 不变），只是多一个如实标注
+    expect(result).toEqual({ ...base, reviewedByModel: false });
     expect(recordDegradation).toHaveBeenCalledTimes(1);
+  });
+
+  it('词面全命中但复核缺席 → 正裁决同样标注「未经语义复核」', async () => {
+    const judgeCall = jest.fn().mockRejectedValue(new Error('RUBRIC_JUDGE_TIMEOUT'));
+    const base = { judgedBy: 'code' as const, passed: true, detail: '作答包含全部要点' };
+    const result = await resolveCheckpointJudgement(
+      shortAnswerCheckpoint,
+      { answerText: '我觉得应该重新跑一遍，而且手动核对结果' },
+      base,
+      judgeCall,
+    );
+    expect(result).toEqual({ ...base, reviewedByModel: false });
   });
 
   it('选择题 code 判负 → 不升级（确定性比对保留）', async () => {

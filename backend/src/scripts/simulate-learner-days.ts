@@ -170,7 +170,6 @@ async function main(): Promise<void> {
         confidenceTrend: 'stable', recentSessionQuality: 'mixed',
         recommendedPacing: derivePacing(globalMetrics.lf, globalMetrics.ktl),
         recommendedInteraction: { hintTiming: 'delayed', encouragement: 'medium', challenge: 'medium' },
-        srlPhase: 'performance',
       } as any,
       knowledgeMemory: baseKnowledge,
       ...(pathState ? { lessonMetrics: { lss: pathState.lss, ktl: pathState.ktl, lf: pathState.lf, lsb: pathState.lsb } } : {}),
@@ -358,7 +357,6 @@ async function main(): Promise<void> {
             metrics: aggregateDay1.metrics, recentTrend: 'stable', fatigueRisk: aggregateDay1.metrics.lf >= 6 ? 'high' : 'low',
             confidenceTrend: 'stable', recentSessionQuality: 'mixed', recommendedPacing: 'moderate',
             recommendedInteraction: { hintTiming: 'delayed', encouragement: 'medium', challenge: 'medium' },
-            srlPhase: 'performance',
           } as any,
           knowledgeMemory: baseKnowledge,
           lessonMetrics: { lss: pathAState.lss, ktl: pathAState.ktl, lf: pathAState.lf, lsb: pathAState.lsb },
@@ -388,7 +386,6 @@ async function main(): Promise<void> {
         metrics: aggregateDay1?.metrics ?? tiredMetrics, recentTrend: 'stable', fatigueRisk: 'low',
         confidenceTrend: 'stable', recentSessionQuality: 'mixed', recommendedPacing: 'moderate',
         recommendedInteraction: { hintTiming: 'delayed', encouragement: 'medium', challenge: 'medium' },
-        srlPhase: 'performance',
       } as any,
       knowledgeMemory: baseKnowledge,
     });

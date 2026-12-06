@@ -39,13 +39,19 @@ describe('I6-3 预算派生链：hints 产出且随 hints 落库', () => {
   });
 });
 
-describe('I6-2 守恒决策留痕：skill 产出 → analysis → 生成记录', () => {
+describe('I6-2 学时对账留痕：skill 产出 → analysis → 生成记录（且 skill 不改写学时）', () => {
   it('skill 输出带 budgetConservation（挂在顶层，不是会被覆写的 _debug）', () => {
     expect(SKILL).toContain('budgetConservation: conservation.report');
   });
 
-  it('守恒报告含夹的来源与逐阶段留痕（可判「是谁夹的」）', () => {
-    for (const key of ['clampReason', 'perStageCapHours', 'perStage']) {
+  it('对账是只读的：skill 调用 reportBudgetConservation，旧的可写入口已不存在', () => {
+    expect(SKILL).toContain('reportBudgetConservation(pathData.milestones, hints)');
+    expect(SKILL).not.toContain('enforceBudgetConservation');
+    expect(SKILL).not.toContain('m.estimatedHours = after[i]');
+  });
+
+  it('对账报告含「旧规则本会怎么改」的分类与逐阶段留痕', () => {
+    for (const key of ['wouldClamp', 'perStageCapHours', 'perStage']) {
       expect(SKILL).toContain(key);
     }
     // 五类来源齐全：容量 / 1.8× 上限 / 0.6× 下限 / 单阶段上界夹 / 未动

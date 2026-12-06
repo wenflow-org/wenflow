@@ -19,6 +19,8 @@
  * - 路径总时按回退后任务分钟重新汇总。
  */
 
+import { taskMinutesToDisplayHours } from '../learning.helpers';
+
 /** 宽松行类型：入参来自 Prisma 查询结果与 JSON 模板，字段按需取值并显式收敛 */
 type LooseRow = Record<string, unknown>;
 
@@ -54,7 +56,6 @@ export interface ReplanTaskSnapshot {
   feedback: string | null;
   cognitiveLoad: string;
   cognitiveLevel: string | null;
-  icapLevel: string | null;
   coreConcept: string | null;
   linkedConceptId: string | null;
   linkedConceptName: string | null;
@@ -114,7 +115,6 @@ function toTaskSnapshot(t: LooseRow): ReplanTaskSnapshot {
     feedback: asString(t.feedback),
     cognitiveLoad: asString(t.cognitiveLoad) ?? 'medium',
     cognitiveLevel: asString(t.cognitiveLevel),
-    icapLevel: asString(t.icapLevel),
     coreConcept: asString(t.coreConcept),
     linkedConceptId: asString(t.linkedConceptId),
     linkedConceptName: asString(t.linkedConceptName),
@@ -288,8 +288,9 @@ export function buildRollbackPlan(
     conceptId: m.conceptId,
   }));
 
+  // 与展示口径同一换算（1 位小数，不向上取整）：回退后的路径学时同样只是任务分钟的如实汇总
   const totalMinutes = tasksToRestore.reduce((sum, t) => sum + (Number(t.estimatedMinutes) || 0), 0);
-  const pathEstimatedHoursAfter = totalMinutes > 0 ? Math.ceil(totalMinutes / 60) : snapshot.pathEstimatedHours;
+  const pathEstimatedHoursAfter = totalMinutes > 0 ? taskMinutesToDisplayHours(totalMinutes) : snapshot.pathEstimatedHours;
 
   if (progressLocked > 0) {
     warnings.push(`${progressLocked} 个任务已开始学习，回退保留其完成进度`);

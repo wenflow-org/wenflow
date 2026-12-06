@@ -256,9 +256,14 @@ export function inferPaceSignal(timeHorizon: string | null): PlanningPaceSignal 
 /** 问题规模（goal 层 scope_size）→ 路径体量（里程碑数 + 每阶段子任务数） */
 export type ScopeSize = 'micro' | 'small' | 'medium' | 'large';
 
+/**
+ * 问题规模（goal 层 scope_size）→ 路径体量参考带（里程碑数 + 每阶段子任务数）。
+ * 下界只是「无方向信号时」的内部护栏：模型给出 key_stages 时，下界取 min(档位下界, 方向数)
+ * （2026-12-05 松绑）。micro / small 的下界为 1——单点概念可以落成 1 阶段 1–2 节。
+ */
 export const SCOPE_SIZE_RANGES: Record<ScopeSize, { milestoneRange: [number, number]; subtasksPerStageRange: [number, number] }> = {
   micro:  { milestoneRange: [1, 2], subtasksPerStageRange: [1, 3] },
-  small:  { milestoneRange: [2, 3], subtasksPerStageRange: [2, 3] },
+  small:  { milestoneRange: [1, 3], subtasksPerStageRange: [1, 3] },
   medium: { milestoneRange: [3, 5], subtasksPerStageRange: [3, 5] },
   large:  { milestoneRange: [4, 8], subtasksPerStageRange: [4, 6] },
 };
@@ -574,7 +579,6 @@ export function clampStageTasksToHints<T extends { estimatedMinutes?: number }>(
 }
 
 export {
-  clampStageMinutesToBudget,
   orderStageTasksByTopology,
   remapStageTaskReferences,
   repairForwardReferences,
@@ -603,3 +607,39 @@ export function clampHintsToOneSitting(hints: PlanningHints): PlanningHints {
   };
 }
 
+/**
+ * 不交给提示词的学时 / 课数配额键（时间降维）：模型只应看到内容体量档与单次坐姿上限，
+ * 课数由结束节点决定。生成链与重排链共用同一份清单——此前只有生成链在剥，重排链把
+ * 「目标课数」原样塞给提示词、再用它硬裁，同一个数字一边叫模型别用一边拿来截断。
+ */
+export const PLANNING_HINT_KEYS_HIDDEN_FROM_PROMPT: readonly string[] = [
+  'targetSubtasksForStage',
+  'stageMinutesBudget',
+  'targetTotalHours',
+  'targetHoursPerMilestone',
+  'targetMinutesPerTask',
+  'targetSubtasksPerStage',
+  'targetMilestones',
+  'subtasksPerStageRange',
+  'conceptRange',
+  'maxWeeks',
+  'maxWeeksSource',
+  'paceSignal',
+  'capacityDeficit',
+];
+
+/** 去掉配额键后的 planningHints；入参不是对象时返回 null（调用方保持原输入不变）。 */
+export function planningHintsForPrompt(hints: unknown): Record<string, unknown> | null {
+  if (!hints || typeof hints !== 'object' || Array.isArray(hints)) return null;
+  const out: Record<string, unknown> = { ...(hints as Record<string, unknown>) };
+  for (const key of PLANNING_HINT_KEYS_HIDDEN_FROM_PROMPT) delete out[key];
+  return out;
+}
+
+/** 给任务设计输入换上「去配额」的 planningHints；没有可换的就原样返回。 */
+export function withPlanningHintsForPrompt(normalizedInput: unknown): unknown {
+  if (!normalizedInput || typeof normalizedInput !== 'object' || Array.isArray(normalizedInput)) return normalizedInput;
+  const input = normalizedInput as Record<string, unknown>;
+  const promptHints = planningHintsForPrompt(input.planningHints);
+  return promptHints ? { ...input, planningHints: promptHints } : normalizedInput;
+}

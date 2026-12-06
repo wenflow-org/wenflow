@@ -9,7 +9,8 @@
  * - 只用于**自动选材**；显式挂载（materialIds）不经过本门。
  * - Rerank 只做相对排序，不用它的原始分数当绝对阈值；绝对判断只认决策模型的 noul。
  * - 离线/后台路径：调用发生在路径生成里，不在课堂同步链路上；结果按
- *   (query, contentHash) 缓存，重复生成不重复打模型。
+ *   (query, contentHash) 缓存：进程内 10 分钟，另持久化到资料记录（`fitScores`，仿 brief 的
+ *   惰性生成先例），同一目标的重复生成 / 重启后不再打模型。
  * - 未配置/测试环境默认关闭；已配置但打分失败时默认 fail-closed（宁可不挂），
  *   可用 MATERIAL_FIT_GATE_FAIL_OPEN=1 回退为放行。
  */
@@ -18,7 +19,7 @@ import { logger } from '../../utils/logger';
 import { decide, isDecisionConfigured, isDecisionEnabled } from '../decision';
 import type { DecisionAnswer, DecisionCallOptions, DecisionRequest } from '../decision/types';
 import { gateVerdict, recordGateTelemetry } from '../gates';
-import type { MaterialRecord } from './material-store';
+import { updateRecord, type MaterialFitScoreEntry, type MaterialRecord } from './material-store';
 import { materialSelectionText } from './material-selection.service';
 
 export type MaterialFitGateReason =
@@ -40,12 +41,19 @@ export interface MaterialFitGateOptions {
   timeoutMs?: number;
   /** 测试注入；缺省 services/decision.decide。 */
   decideImpl?: MaterialFitDecideFn;
+  /** 测试注入；缺省把判决写回资料记录（updateRecord）。 */
+  persistScoreImpl?: MaterialFitScorePersister;
 }
 
 export type MaterialFitDecideFn = (
   request: DecisionRequest,
   options?: Pick<DecisionCallOptions, 'timeoutMs' | 'signal'>,
 ) => Promise<{ answers: Record<string, DecisionAnswer>; model?: string }>;
+
+export type MaterialFitScorePersister = (
+  record: MaterialRecord,
+  scores: Record<string, MaterialFitScoreEntry>,
+) => void;
 
 export interface MaterialFitGateResult {
   kept: MaterialRecord[];
@@ -60,6 +68,10 @@ export interface MaterialFitGateResult {
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 500;
 const MAX_RECORDS_PER_CALL = 8;
+/** 资料记录上持久化的判决有效期：目标文本与资料内容都没变，判决没必要跟着进程重启作废。 */
+const PERSISTED_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+/** 每份资料只留最近这么多目标的判决（同一份资料会被不同目标反复问）。 */
+const PERSISTED_MAX_ENTRIES = 16;
 
 interface ScoreEntry {
   goalFit: number;
@@ -73,9 +85,58 @@ function sha1(text: string): string {
   return crypto.createHash('sha1').update(text).digest('hex');
 }
 
-function cacheKey(query: string, record: MaterialRecord): string {
-  return `${sha1(String(query || ''))}:${record.contentHash || record.id}`;
+function queryKey(query: string): string {
+  return sha1(String(query || ''));
 }
+
+function cacheKey(query: string, record: MaterialRecord): string {
+  return `${queryKey(query)}:${record.contentHash || record.id}`;
+}
+
+function readPersisted(query: string, record: MaterialRecord): Omit<ScoreEntry, 'expiresAt'> | null {
+  const entry = record.fitScores?.[queryKey(query)];
+  if (!entry || typeof entry.goalFit !== 'number' || !Number.isFinite(entry.goalFit)) return null;
+  const scoredAt = Date.parse(entry.scoredAt);
+  if (!Number.isFinite(scoredAt) || scoredAt + PERSISTED_TTL_MS <= Date.now()) return null;
+  return {
+    goalFit: entry.goalFit,
+    subjectMatch: typeof entry.subjectMatch === 'number' && Number.isFinite(entry.subjectMatch)
+      ? entry.subjectMatch
+      : null,
+  };
+}
+
+/**
+ * 判决写回资料记录。缓存写失败只记日志——它只是省调用，不能反过来挡住选材。
+ * 读-改-写交给 updateRecord（以盘上记录为准合并），这里只负责裁到条数上限。
+ */
+function persistScore(
+  query: string,
+  record: MaterialRecord,
+  entry: Omit<ScoreEntry, 'expiresAt'>,
+  persistImpl: MaterialFitScorePersister,
+): void {
+  try {
+    const existing = record.fitScores && typeof record.fitScores === 'object' ? record.fitScores : {};
+    const merged: Record<string, MaterialFitScoreEntry> = {
+      ...existing,
+      [queryKey(query)]: { ...entry, scoredAt: new Date().toISOString() },
+    };
+    const kept = Object.entries(merged)
+      .sort((a, b) => Date.parse(b[1].scoredAt) - Date.parse(a[1].scoredAt))
+      .slice(0, PERSISTED_MAX_ENTRIES);
+    persistImpl(record, Object.fromEntries(kept));
+  } catch (error) {
+    logger.warn('[material-fit] 适配判决写回资料记录失败（不影响本次选材）', {
+      material: record.name,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+const defaultPersister: MaterialFitScorePersister = (record, scores) => {
+  updateRecord(record.userId, record.id, { fitScores: scores });
+};
 
 function readThreshold(): number {
   const raw = Number(process.env.MATERIAL_FIT_GATE_MIN_SCORE);
@@ -105,12 +166,14 @@ export function isMaterialFitGateEnabled(): boolean {
 function readCached(query: string, record: MaterialRecord): ScoreEntry | null {
   const key = cacheKey(query, record);
   const hit = scoreCache.get(key);
-  if (!hit) return null;
-  if (hit.expiresAt < Date.now()) {
-    scoreCache.delete(key);
-    return null;
-  }
-  return hit;
+  if (hit && hit.expiresAt >= Date.now()) return hit;
+  if (hit) scoreCache.delete(key);
+  // 进程内没有（重启 / 超过 10 分钟）→ 读资料记录上持久化的判决，并回填进程内缓存
+  const persisted = readPersisted(query, record);
+  if (!persisted) return null;
+  const entry: ScoreEntry = { ...persisted, expiresAt: Date.now() + CACHE_TTL_MS };
+  scoreCache.set(key, entry);
+  return entry;
 }
 
 function writeCached(query: string, record: MaterialRecord, entry: Omit<ScoreEntry, 'expiresAt'>): void {
@@ -182,6 +245,7 @@ export async function applyMaterialFitGate(
   const decideImpl: MaterialFitDecideFn = options.decideImpl
     ?? ((request, callOptions) => decide(request, callOptions) as Promise<{ answers: Record<string, DecisionAnswer>; model?: string }>);
   const timeoutMs = options.timeoutMs ?? readTimeoutMs();
+  const persistImpl = options.persistScoreImpl ?? defaultPersister;
   const scores: Record<string, number> = {};
   const failed: string[] = [];
   const targets = records.slice(0, MAX_RECORDS_PER_CALL);
@@ -196,6 +260,7 @@ export async function applyMaterialFitGate(
       const result = await scoreRecord(options.query, record, decideImpl, timeoutMs);
       scores[record.id] = result.goalFit;
       writeCached(options.query, record, result);
+      persistScore(options.query, record, { goalFit: result.goalFit, subjectMatch: result.subjectMatch }, persistImpl);
     } catch (error) {
       failed.push(record.id);
       logger.warn('[material-fit] 单份资料适配判定失败', {

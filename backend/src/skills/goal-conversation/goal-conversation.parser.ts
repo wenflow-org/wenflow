@@ -251,6 +251,10 @@ export function hasThinProposalPayload(payload: {
   const isNonEmptyString = (v: any): boolean => typeof v === 'string' && v.trim().length > 0;
   const isNonEmptyArray = (v: any): boolean =>
     Array.isArray(v) && v.filter((item) => typeof item === 'string' && item.trim().length > 0).length >= 2;
+  // key_stages 至少 1 个有效阶段（2026-12-05）：单点概念可以只有一站，2 段下限退役——
+  // 此前模型如实给出 1 站会被判「方案太薄」压回 understanding，逼出凑数的第二站。
+  const isStageList = (v: any): boolean =>
+    Array.isArray(v) && v.filter((item) => typeof item === 'string' && item.trim().length > 0).length >= 1;
 
   // real_problem 必须是具体诊断：过短（<6 字）视为症状级；与 surface_goal 的**二字组重叠率**
   // ≥0.6 视为同义改写（未完成诊断），两者都不能满足推进硬条件。二字组（character bigram）
@@ -300,7 +304,7 @@ export function hasThinProposalPayload(payload: {
       if (fieldId.startsWith('confirmedProposal.')) {
         const path = fieldId.slice('confirmedProposal.'.length);
         const v = valueAt(confirmedProposal, path);
-        if (path === 'key_stages') return isNonEmptyArray(v);
+        if (path === 'key_stages') return isStageList(v);
         if (path === 'out_of_scope') return Array.isArray(v);
         return isNonEmptyString(v);
       }
@@ -364,7 +368,7 @@ export function hasThinProposalPayload(payload: {
   const hasFirstDeliverable = typeof confirmedProposal.first_deliverable === 'string'
     && confirmedProposal.first_deliverable.trim().length > 0;
   const hasKeyStages = Array.isArray(confirmedProposal.key_stages)
-    && confirmedProposal.key_stages.filter((item: any) => typeof item === 'string' && item.trim().length > 0).length >= 2;
+    && confirmedProposal.key_stages.filter((item: any) => typeof item === 'string' && item.trim().length > 0).length >= 1;
   const hasOutOfScope = Array.isArray(confirmedProposal.out_of_scope);
   const hasStructuredOutline = structuredData && typeof structuredData === 'object' && Object.keys(structuredData).length > 0;
 

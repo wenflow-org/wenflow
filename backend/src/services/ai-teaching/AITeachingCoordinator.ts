@@ -155,8 +155,9 @@ export interface ProcessStudentMessageOptions {
   expectedRevision?: number;
   /**
    * 失败检查点概念的后续回合肯定语护栏（#84，commit 36fc5662）。
-   * 默认开启；仅冻结考卷双臂协议（#85）的 A 臂显式传入 false 以复现护栏前口径。
-   * 不对外暴露为产品开关——除对照实验外不应关闭。
+   * 2026-12-06 起默认关闭，只有显式传 `true` 才启用：保留日志 17 天 45 次命中无一真命中
+   * （≥31 次落在当回合自己就判通过的回合上）。冻结考卷双臂协议（#85）的 B 臂显式传 `true`
+   * 以保持实验口径；A 臂沿用 `false`。不对外暴露为产品开关。
    */
   failedConceptFollowupGuard?: boolean;
   /** 前端交互特征（认知负荷量测 · 前端情报层）：随学生消息落库并注入教学上下文 */
