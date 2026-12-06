@@ -23,20 +23,31 @@ import type { PathGenerationPhase } from './path-generation-status';
  *   与 path-task-design 逐任务产出的 estimatedMinutes 系统性脱节（无生成后校准），
  *   长期出现「路径 40h 但任务合计 12h」之类的偏差。
  * - 展示改由任务分钟汇总推导：
- *   阶段小时 = 该阶段任务分钟/60 向上取整（阶段级粗粒度，允许整点）；
+ *   阶段小时 = 该阶段任务分钟/60（1 位小数，下限 0.1）；
  *   路径小时 = **全部任务分钟合计/60**（1 位小数）＋无任务阶段的 LLM 原值
  *   —— 不再 Σ 阶段取整值：零头各自进位会把总量抬高（走查 P8：
  *   375min=6.25h 被算成 2+2+3=7h）。
+ * - 阶段小时此前向上取整到整小时（至少 1h）：一节 25 分钟的课会显示成 1 小时，
+ *   小目标被虚标 2 倍以上（2026-12-05 学时降维后改为如实累加，与落库口径一致）。
  * - 无任务或生成中（骨架期）时保留 LLM 原值（此时任务分钟尚不存在，原估是唯一参考）。
  * 原始 LLM 估算保留在 estimatedHoursRaw 供内部评估/诊断使用。
  */
+/**
+ * 展示学时的唯一换算口径：任务分钟如实累加 → 小时（1 位小数，下限 0.1）。
+ * 不向上取整、不夹上下限——生成落库、重排回写、回退重算、展示归一四处同式，
+ * 改这一处即全链生效（学时降维 2026-12-05）。
+ */
+export function taskMinutesToDisplayHours(totalMinutes: number): number {
+  return Math.max(0.1, Math.round((totalMinutes / 60) * 10) / 10);
+}
+
 export function normalizePathHoursFromTasks(
   path: { estimatedHours?: number | null; milestones?: Array<Record<string, any>> }
 ): { estimatedHours: number | null; estimatedHoursRaw: number | null; milestones: Array<Record<string, any>> } {
   const milestones = Array.isArray(path.milestones) ? path.milestones : [];
   const hasAnyTask = milestones.some((m: any) => Array.isArray(m?.subtasks) && m.subtasks.length > 0);
 
-  // 阶段级归一：任务分钟 → 整小时（ceil）。无任务的阶段保留 LLM 原值。
+  // 阶段级归一：任务分钟 → 小时（1 位小数）。无任务的阶段保留 LLM 原值。
   const normalizedMilestones = milestones.map((m: any) => {
     const tasks = Array.isArray(m?.subtasks) ? m.subtasks : [];
     const rawHours = typeof m?.estimatedHours === 'number' && m.estimatedHours > 0 ? m.estimatedHours : null;
@@ -44,7 +55,7 @@ export function normalizePathHoursFromTasks(
       return { ...m, estimatedHours: rawHours, estimatedHoursRaw: rawHours };
     }
     const totalMinutes = tasks.reduce((sum: number, t: any) => sum + (Number(t?.estimatedMinutes) || 0), 0);
-    const normalized = Math.max(1, Math.ceil(totalMinutes / 60));
+    const normalized = taskMinutesToDisplayHours(totalMinutes);
     return { ...m, estimatedHours: normalized, estimatedHoursRaw: rawHours };
   });
 
@@ -64,7 +75,7 @@ export function normalizePathHoursFromTasks(
   }, 0);
   const normalizedPathHours = Math.round(((totalTaskMinutes / 60) + tasklessStageHours) * 10) / 10;
   return {
-    estimatedHours: Math.max(1, normalizedPathHours),
+    estimatedHours: Math.max(0.1, normalizedPathHours),
     estimatedHoursRaw: rawPathHours,
     milestones: normalizedMilestones,
   };
@@ -501,11 +512,7 @@ export function parsePathCognitiveDesign(raw: string | null): PathCognitiveDesig
     return {
       cognitiveDomain,
       coreConcepts,
-      // 这两个键此前被丢掉：`cognitiveCore` 会被整份交给 path-task-design，而 stage 侧
-      // withLoadTargetForMilestone 依赖 `cognitiveCore.loadProfile.stageLoadDistribution`
-      // 才能挂出 `milestone.loadTarget`（CLT 负荷调整与规则 #13 的唯一输入）。
-      // 丢掉 ⇒ 生产与重规划两处 loadTarget 永不生效（审计 P1 §2.3a）。
-      ...(candidate.loadProfile !== undefined ? { loadProfile: candidate.loadProfile } : {}),
+      // loadProfile 已退役（2026-12-05）：path-planning 自贴的负荷序数标签不再落库、不再下发。
       ...(candidate.prerequisiteTree !== undefined ? { prerequisiteTree: candidate.prerequisiteTree } : {}),
       // 2026-11-19 端到端审计：本函数是「落库后读回 cognitiveCore」的唯一入口。白名单漏字段，
       // domainAnchors/topology 就会在 stage-enrichment 与 replan 侧凭空消失（生成侧有、读侧没有）。

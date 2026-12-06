@@ -326,7 +326,7 @@ export function normalizeCheckpointWithTelemetry<T extends Pick<TeachingCheckpoi
   if (normalized.type !== declaredType) {
     recordDegradation({
       source: 'ai-teaching/teaching-turn-checkpoint',
-      faultCategory: 'SCHEMA_VIOLATION',
+      faultCategory: 'CHECKPOINT_SUPPRESSED',
       severity: 'P2_DEGRADED',
       impactedDimensions: ['checkpoint.type'],
       mitigationApplied: 'normalize-short-answer-with-options-to-choice',

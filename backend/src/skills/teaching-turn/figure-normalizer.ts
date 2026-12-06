@@ -42,7 +42,20 @@ import {
 export { scrubAnswerBearingFigure } from './figure-normalizer.primitives';
 
 
+/**
+ * 上一次拒图的原因（模块级，只用于日志归因，不参与任何判定）。
+ *
+ * 2026-12-05：拒图原因此前完全没进日志，只剩「被拒绝」一个结论——于是「验证器太严」
+ * 和「模型结构给错」无法区分，每次复盘都只能猜。`normalizeFigure` 有十余条 `return null`
+ * 分支，逐条加参数会污染调用方签名，所以放一个只写不读判定的诊断变量。
+ */
+let lastRejectionReason: string | null = null;
+/** 位置线拒图的具体分支（同上，只用于日志归因） */
+let lastPositionLineRejection: string | null = null;
+
 export function normalizeFigureOrLog(raw: unknown): { figure: NonNullable<TeachingTurnOutput['figure']> } | null {
+  lastRejectionReason = null;
+  lastPositionLineRejection = null;
   const result = normalizeFigure(raw);
   if (!result && raw && typeof raw === 'object') {
     const record = raw as Record<string, unknown>;
@@ -50,6 +63,7 @@ export function normalizeFigureOrLog(raw: unknown): { figure: NonNullable<Teachi
       kind: typeof record.kind === 'string' ? record.kind : null,
       keys: Object.keys(record).slice(0, 12),
       hasSpec: Boolean(record.spec),
+      reason: lastRejectionReason,
     });
   }
   return result;
@@ -60,12 +74,20 @@ function normalizeFigure(raw: unknown): { figure: NonNullable<TeachingTurnOutput
   const record = raw as Record<string, unknown>;
   const kindRaw = typeof record.kind === 'string' ? record.kind.trim().toLowerCase() : '';
   const kind = kindRaw || 'position-line';
-  if (!FIGURE_KINDS.has(kind) || !isFigureKindEnabled(kind)) return null;
+  if (!FIGURE_KINDS.has(kind)) {
+    lastRejectionReason = `unknown-kind: ${kind}`;
+    return null;
+  }
+  if (!isFigureKindEnabled(kind)) {
+    lastRejectionReason = `kind-disabled: ${kind}`;
+    return null;
+  }
   // 文字装框类图型退役（用户 2026-10-23：「这不叫图，叫制表信息」）。
   // grid/compare/bins/ladder 的本质是「带边框的排版文字」，学生读的是框里的句子，
   // 不是几何；这类内容用正文 Markdown 表格更清楚，也不该占掉一节课的出图名额。
   if (RETIRED_FIGURE_KINDS.has(kind)) {
     logger.warn('[teaching-figure] 图型已退役（文字装框类），本轮不出图', { kind });
+    lastRejectionReason = `retired-kind: ${kind}`;
     return null;
   }
   const caption = toFigureText(record.caption, FIGURE_CAPTION_MAX);
@@ -75,16 +97,25 @@ function normalizeFigure(raw: unknown): { figure: NonNullable<TeachingTurnOutput
 
   if (kind === 'position-line') {
     const figure = normalizePositionLineFigure(record);
+    if (!figure) {
+      // 位置线是本平台最常用的图型，拒掉的具体原因必须能查（无有效 marks / 计数单位 /
+      // 跨量纲混画 / 域为空等分支都在 normalizePositionLineFigure 里）
+      lastRejectionReason = `position-line-invalid: ${lastPositionLineRejection ?? 'unknown'}`;
+    }
     return figure ? { figure: { ...figure, caption, ...(why ? { why } : {}), ...(palette ? { palette } : {}) } } : null;
   }
   const specRaw = record.spec && typeof record.spec === 'object' ? (record.spec as Record<string, unknown>) : record;
   const spec = normalizeFigureSpec(kind as TeachingFigureKind, specRaw);
-  if (!spec) return null;
+  if (!spec) {
+    lastRejectionReason = `spec-invalid: ${kind}`;
+    return null;
+  }
   // V8：图内算式复算，算错整张拒绝（见 specArithmeticErrors 注释）
   const arithmeticErrors: string[] = [];
   specArithmeticErrors(spec, arithmeticErrors);
   if (arithmeticErrors.length) {
     logger.warn('[teaching-turn] 图内算式复算不一致，整图丢弃', { kind, errors: arithmeticErrors.slice(0, 3) });
+    lastRejectionReason = `arithmetic-mismatch: ${arithmeticErrors.slice(0, 2).join('; ')}`;
     return null;
   }
   return { figure: { engine: 'svg', kind: kind as TeachingFigureKind, caption, ...(why ? { why } : {}), spec, ...(palette ? { palette } : {}) } };
@@ -141,7 +172,10 @@ function normalizePositionLineFigure(record: Record<string, unknown>): Omit<Teac
     marks.push({ at, label, dir });
     if (marks.length >= FIGURE_MARKS_MAX) break;
   }
-  if (!marks.length) return null;
+  if (!marks.length) {
+    lastPositionLineRejection = 'no-valid-marks';
+    return null;
+  }
 
   const axisRecord = record.axis && typeof record.axis === 'object' ? (record.axis as Record<string, unknown>) : null;
   const unit = normalizeAxisUnit(axisRecord?.unit);
@@ -152,7 +186,10 @@ function normalizePositionLineFigure(record: Record<string, unknown>): Omit<Teac
   const COUNTER_UNITS = new Set([
     '题', '题号', '道', '道题', '个', '条', '种', '类', '项', '步', '次', '序号', '排名',
   ]);
-  if (unit && COUNTER_UNITS.has(unit.trim())) return null;
+  if (unit && COUNTER_UNITS.has(unit.trim())) {
+    lastPositionLineRejection = `counter-unit: ${unit}`;
+    return null;
+  }
   const ticks: Array<{ at: number; label: string | null }> = [];
   for (const item of Array.isArray(axisRecord?.ticks) ? (axisRecord?.ticks as unknown[]) : []) {
     if (!item || typeof item !== 'object') continue;
@@ -205,7 +242,10 @@ function normalizePositionLineFigure(record: Record<string, unknown>): Omit<Teac
     toFiniteNumber(axisRecord?.min),
     toFiniteNumber(axisRecord?.max),
   ].filter((v): v is number => v !== null);
-  if (!allValues.length) return null;
+  if (!allValues.length) {
+    lastPositionLineRejection = 'empty-domain';
+    return null;
+  }
   const lo = Math.min(...allValues);
   const hi = Math.max(...allValues);
   // 单点/零宽域：给一个人造跨度，否则除零（刻度仍是诚实的最小刻度）
@@ -222,6 +262,7 @@ function normalizePositionLineFigure(record: Record<string, unknown>): Omit<Teac
   const TIME_UNITS = new Set(['秒', '毫秒', 'ms', 's', '分', '分钟', '小时', '时', '天', '日', '周', '星期', '月', '年']);
   const MAGNITUDE_SPAN = /(幅度|涨跌|涨|跌|差值|差距|差额|百分比|个点|转化率|%)/;
   if (unit && TIME_UNITS.has(unit.trim().toLowerCase()) && spans.some((s) => MAGNITUDE_SPAN.test(s.label))) {
+    lastPositionLineRejection = 'time-axis-magnitude-span';
     return null;
   }
 
@@ -230,6 +271,7 @@ function normalizePositionLineFigure(record: Record<string, unknown>): Omit<Teac
   const RANGE_EDGE = /(最高|最低|最大|最小)/;
   const edgeMarks = dedupedMarks.filter((m) => RANGE_EDGE.test(m.label));
   if (dedupedMarks.length < 3 && ticks.length === 0 && spans.length >= 1 && edgeMarks.length >= 2) {
+    lastPositionLineRejection = 'disguised-range-bar';
     return null;
   }
 
@@ -364,12 +406,23 @@ function normalizeSplitCompareSpec(raw: Record<string, unknown>): Record<string,
   // 以「有：/没有：」开头的，整图拒绝——对账该用 matrix（判定格留白让学生填）或直接写正文。
   const rightHead = String(right.head || '');
   const rightRows = right.rows as Array<Record<string, unknown>>;
-  const verdictRows = rightRows.filter((r) => /^(有|没有)[：:]/.test(String(r.label || ''))).length;
-  if (/(有没有|依据|来源|出处|接的是上文哪)/.test(rightHead) || (rightRows.length >= 2 && verdictRows >= 2)) {
-    logger.warn('[TeachingTurnAgent] split-compare 装逐句对账表（句子 vs 来源判断），整图拒绝——对账用 matrix 留白或正文', {
+  // 「逐句对账表」的判据（2026-12-05 收紧）：
+  //   要拒绝的是**右栏整列是判定结果**（句子 → 有/没有依据），因为判定的瞬间学生就看到了答案；
+  //   而不是任何提到「依据/来源」的对照。此前只要右栏头含「依据|来源|出处」就整图拒绝，
+  //   实测误杀面很大：`条款依据`、`假设顺序（先讲调减依据）`、`材料原句（依据）` 这些都是
+  //   正常的正误并排（左栏错误做法、右栏正确依据），拒掉之后这节课就没有对比图可看了。
+  //   现在要求**两条同时成立**才拒：① 右栏整列是判定式（有：/没有： 或 是/否/成立/不成立开头的短行）；
+  //   ② 右栏行数 ≥2 且占比 ≥60%（单条判定不构成"对账表"）。
+  const verdictRowRe = /^(?:有|没有|无|是|否|成立|不成立|对|错|可以|不可以)[：:，,\s]/;
+  const verdictRows = rightRows.filter((r) => verdictRowRe.test(String(r.label || ''))).length;
+  const verdictShare = rightRows.length > 0 ? verdictRows / rightRows.length : 0;
+  const headNamesVerdict = /(有没有|是否有|对不对|成立吗|能不能)/.test(rightHead);
+  if ((headNamesVerdict && rightRows.length >= 2) || (rightRows.length >= 2 && verdictRows >= 2 && verdictShare >= 0.6)) {
+    logger.warn('[TeachingTurnAgent] split-compare 右栏整列是判定结果（会把答案印在题干下方），整图拒绝——对账用 matrix 留白或正文', {
       rightHead,
       verdictRows,
       rightRows: rightRows.length,
+      verdictShare: Math.round(verdictShare * 100) / 100,
     });
     return null;
   }

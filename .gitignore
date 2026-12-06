@@ -334,6 +334,8 @@ backend/scripts/measurement-verify/out/
 .tmp-batch/
 backend/.tmp-*
 backend/scripts/tmp-*
+# 探针脚本的一次性运行产物（probe-*.json 等；可复跑，不入库）
+backend/tmp/
 *.out.txt
 .tmp-*
 backend/scripts/measurement-probe/out*/

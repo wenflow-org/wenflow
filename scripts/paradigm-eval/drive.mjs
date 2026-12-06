@@ -308,7 +308,7 @@ async function driveCell(personaId, runIndex) {
         id: d.id, name: d.name || d.title, status: d.status, estimatedHours: d.estimatedHours,
         stages: (d.stages || d.milestones || []).map(s => ({
           stageNumber: s.stageNumber, title: s.title, goal: s.goal, estimatedHours: s.estimatedHours,
-          subtasks: (s.subtasks || []).map(t => ({ title: t.title, taskType: t.taskType, estimatedMinutes: t.estimatedMinutes, acceptanceCriteria: t.acceptanceCriteria, icapLevel: t.icapLevel })),
+          subtasks: (s.subtasks || []).map(t => ({ title: t.title, taskType: t.taskType, estimatedMinutes: t.estimatedMinutes, acceptanceCriteria: t.acceptanceCriteria })),
         })),
       };
       // 就绪但零课：core 成功而 stageDesign 未落地（如重试耗尽），同样是未完成。

@@ -71,13 +71,31 @@ export interface AffirmationStripResult {
   /** 处理后的回复（applied=false 时与入参同值） */
   reply: string;
   /** 命中肯定语、被（或本应被）剥离的句子（遥测样本） */
-  stripped: string[];
-  /** 是否实际改写了回复（false=只命中不剥：整句全中/残余过短，保底放行原文） */
+  stripped: string[];  /** 是否实际改写了回复（false=只命中不剥：整句全中/残余过短，保底放行原文） */
   applied: boolean;
 }
 
 /**
- * 对「code 判错」回合的老师回复做肯定语句子级剥离（纯函数，供单测）。
+ * 子句切分（保留分隔符；含破折号）。
+ *
+ * 为什么需要细到子句：真课实录里被判错的回合，模型写的是
+ *   「对，这题答对了——你把两步连成一条链说清了：先点明「小计」…所以得数偏大。」
+ * 整句删除会把「为什么错/对在哪一步」这段**唯一有教学价值的内容**一起删掉，
+ * 学生收到的是一句空的「不对」。只删含肯定语的子句，其余保留。
+ */
+function splitIntoClauses(sentence: string): string[] {
+  return String(sentence).split(/(?<=[，,、；;：:—\n])/).filter((part) => part !== '');
+}
+
+/** 子句被剔除后，若整段只剩标点/连接词，视为无可保留内容 */
+const CLAUSE_ONLY_PUNCTUATION_RE = /^[\s，,、；;：:—\-。！!？?～~…]*$/;
+
+/**
+ * 对「code 判错」回合的老师回复做肯定语处理（纯函数，供单测）。
+ *
+ * 2026-12-05 改为**子句级**：只剥掉承载肯定语的那个子句，同句里的解释与下一步动作保留。
+ * 此前是整句剥离——实测把「答对了——因为你把两步连起来了」整句删光，学生只剩「不对」，
+ * 既不知道错在哪，也丢掉了老师讲对的那部分理解（该轮学生其实过程对、结论错）。
  * 输入非字符串/空白回复一律原样返回（applied=false）。
  */
 export function stripAffirmationsOnFailedVerdict(reply: unknown): AffirmationStripResult {
@@ -88,11 +106,20 @@ export function stripAffirmationsOnFailedVerdict(reply: unknown): AffirmationStr
   const kept: string[] = [];
   const stripped: string[] = [];
   for (const part of parts) {
-    if (isAffirmativeSentence(part)) {
-      stripped.push(part.trim());
-    } else {
+    if (!isAffirmativeSentence(part)) {
       kept.push(part);
+      continue;
     }
+    // 整句就是肯定语（没有可保留的子句）→ 与旧行为一致：整句丢弃
+    const clauses = splitIntoClauses(part);
+    const keptClauses = clauses.filter((clause) => !isAffirmativeSentence(clause));
+    const salvage = keptClauses.join('').trim();
+    if (CLAUSE_ONLY_PUNCTUATION_RE.test(salvage) || salvage.length < REPLY_FLOOR_CHARS) {
+      stripped.push(part.trim());
+      continue;
+    }
+    stripped.push(part.trim());
+    kept.push(salvage);
   }
   if (stripped.length === 0) return { reply: value, stripped, applied: false };
   const remaining = kept.join('').replace(/\n{3,}/g, '\n\n').trim();

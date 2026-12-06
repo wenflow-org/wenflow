@@ -20,7 +20,6 @@ import { stageDesignerDefinition } from '../../../skills/path-task-design';
 import {
   applyGranularityBoundsToHints,
   clampHintsToOneSitting,
-  clampStageMinutesToBudget,
   clampStageTasksToHints,
   ONE_SITTING_MAX_HOURS,
   orderStageTasksByTopology,
@@ -29,12 +28,9 @@ import {
 } from '../path-planning-hints';
 import {
   appendDescriptionNote,
-  buildCapacityDeficitNote,
-  buildPathFillNote,
   reconcileDeliveryConservation,
 } from './path-fill-note';
 import { auditStageBudget } from './stage-budget-invariant';
-import { resolveTargetTotalHoursFromData } from './path-budget-clamp';
 import { auditGeneratedPath, reorderStageTasks } from './path-structure-integration';
 import { sanitizeUserFacingText } from '../user-facing-text';
 import { detectStageFiller, isStageFiller, detectCrossStageFiller, isCrossStageFiller } from './stage-filler';
@@ -395,14 +391,30 @@ async function enrichLearningPathWithAndersonInner(
       );
       if (afterHints && afterHints !== beforeHints) {
         (normalizedInput as any).planningHints = afterHints;
-        logger.info('[stage-enrichment] 颗粒度硬上界再钳生效', {
-          pathId: learningPath.id,
-          scopeSizeRaw: typeof scopeSizeRaw === 'string' ? scopeSizeRaw.slice(0, 60) : null,
-          targetTotalHours: afterHints.targetTotalHours,
-          milestoneRange: afterHints.milestoneRange,
-          subtasksPerStageRange: afterHints.subtasksPerStageRange,
-          subtaskMinutesRange: afterHints.subtaskMinutesRange,
-        });
+        // 2026-12-05：这里此前只要进函数就报「生效」——`applyGranularityBoundsToHints` 恒返回
+        // 新对象（`{...hints}`），所以 `afterHints !== beforeHints` 永远为真，329 条路径、
+        // 377 条日志里大量其实一个字段都没变。日志说「生效」而实际零改动，会让人误判
+        // 「模型产出一直在被代码压」——真实的覆写量反而查不出来。现在只记**真的变了**的字段。
+        const changedKeys: string[] = [];
+        const beforeRecord = beforeHints as unknown as Record<string, unknown>;
+        const afterRecord = afterHints as unknown as Record<string, unknown>;
+        const pick = (k: string) => JSON.stringify(beforeRecord?.[k]) !== JSON.stringify(afterRecord?.[k]);
+        for (const key of [
+          'targetTotalHours', 'milestoneRange', 'subtasksPerStageRange', 'subtaskMinutesRange',
+          'targetMilestones', 'targetSubtasksPerStage', 'targetHoursPerMilestone',
+          'targetMinutesPerTask', 'capacityDeficit',
+        ]) {
+          if (pick(key)) changedKeys.push(key);
+        }
+        if (changedKeys.length > 0) {
+          logger.info('[stage-enrichment] 颗粒度硬上界再钳生效', {
+            pathId: learningPath.id,
+            scopeSizeRaw: typeof scopeSizeRaw === 'string' ? scopeSizeRaw.slice(0, 60) : null,
+            changedKeys,
+            before: Object.fromEntries(changedKeys.map((key) => [key, beforeRecord[key]])),
+            after: Object.fromEntries(changedKeys.map((key) => [key, afterRecord[key]])),
+          });
+        }
       }
     }
     // 出口不变量 B 的**下游一半**（2026-09-21）：Path 层已自检为"一次性操作"时，
@@ -528,7 +540,9 @@ async function enrichLearningPathWithAndersonInner(
       // 四阶段累计 227 分钟 vs 计划 132 分钟，承诺在 stageDesign 层二次违约）。
       // 传给 path-task-design 一个显式上限：本阶段任务分钟总和不得超过阶段锚的 1.25 倍
       // （超出部分说明该阶段装不下，应减任务/缩分钟，而不是把承诺撑破）。
-      const targetSubtasks = Math.max(2, Math.min(cap, Math.round(stageAnchorMinutes / anchorMinutes)));
+      // 下限 1（2026-12-05，此前 max(2)）：一节课量级的阶段锚不再被抬成 2 个任务——
+      // 该值只剩一个行为出口（exam 路径的补课判据），而补课对 <2 的锚本就不触发。
+      const targetSubtasks = Math.max(1, Math.min(cap, Math.round(stageAnchorMinutes / anchorMinutes)));
       // 预算下限必须 ≥ 最小任务数 × 单任务下限，否则「预算比最小任务量还小」——
       // 模型只能二选一：超预算或把任务缩到不可执行（2026-10-26 迭代 2 实证 phil-sci：
       // 阶段锚 0.5h → 预算 20 分钟，但 2 个任务 × 9 分钟下限 = 18 分钟起，

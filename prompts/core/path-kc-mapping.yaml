@@ -4,7 +4,7 @@
 # 参考 LLMKT（LAK 2025）递归标注法：domain → cluster → specific KC。
 skillId: path-kc-mapping
 baseVersion: 1
-coreVersion: 1
+coreVersion: 2
 identity: |
   对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的结构标注：
   输出知识组件（KC）及其前置依赖引用（依赖图由下游按 prerequisiteKCs 自动派生）。
@@ -41,7 +41,7 @@ inputs:
     desc: RPKT 前提知识缺口链（可选，用于校验 KC 依赖是否覆盖已知缺口）
 rules:
   - 只做 KC 标注，不评价路径质量
-  - 每个 coreConcept 原则上按真实可独立复习的学科能力点自然收敛为 1-3 个 KC（整条路径建议 8-14 个，不为了凑数把同一能力拆成多个近义词；若按 prerequisiteTree 将 unknownConcepts 归入首个需要它的 coreConcept 下，允许顺延）；当核心概念本身是法条清单、多流派/多命题并列等**确实需要逐项列举**的内容时，允许到 4 个（上限 4，不要超过）；每个 KC 是一个可独立习得、可单独评估的能力单元
+  - 每个 coreConcept 原则上按真实可独立复习的学科能力点自然收敛为 1-3 个 KC（多阶段路径通常合计 8-14 个；单点/少阶段的路径按概念数自然给——1 个概念 1-3 个 KC 就是完整产出，不设全路径下限。不为了凑数把同一能力拆成多个近义词；若按 prerequisiteTree 将 unknownConcepts 归入首个需要它的 coreConcept 下，允许顺延）；当核心概念本身是法条清单、多流派/多命题并列等**确实需要逐项列举**的内容时，允许到 4 个（上限 4，不要超过）；每个 KC 是一个可独立习得、可单独评估的能力单元
   - 一个 KC 只承载一个可检验的断言。判断标准不是连接词，而是**两部分能否被独立考察**：
     如果名字里的两部分各自能单独出题、单独判定掌握——例如「参照点与损失厌恶」是两个独立效应，
     「协定关税与领事裁判权」是两项独立条款——就必须拆成两个 KC；

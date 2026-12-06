@@ -145,7 +145,8 @@ export const paceSignalRangeConfig = {
   compact: {
     milestoneRange: [2, 3] as [number, number],
     conceptRange: [2, 3] as [number, number],
-    subtasksPerStageRange: [2, 4] as [number, number],
+    // 下界 1（2026-12-05）：半天/一天量级的目标可以只有一节课，不再硬抬到每阶段 2 节。
+    subtasksPerStageRange: [1, 4] as [number, number],
     defaultMinutesRange: [15, 45] as [number, number],
     maxWeeks: 2,
   },
@@ -182,10 +183,12 @@ export const tightBudgetConfig = {
     per_week: 90,
     per_session: 30,
   } as Record<string, number>,
+  // 收紧后的下界（2026-12-05 由 [2,3]/[2,2]/[2,3] 下调）：旧下界会把 micro 的 [1,2] 反而抬成 [2,3]，
+  // 紧预算的小目标被顶成至少 2 阶段 × 2 节。时间越紧越该允许「1 阶段 1–2 节」。
   rangeReductionFloors: {
-    milestoneRange: [2, 3] as [number, number],
-    conceptRange: [2, 2] as [number, number],
-    subtasksPerStageRange: [2, 3] as [number, number],
+    milestoneRange: [1, 2] as [number, number],
+    conceptRange: [1, 1] as [number, number],
+    subtasksPerStageRange: [1, 2] as [number, number],
   },
 }
 

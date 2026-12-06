@@ -108,14 +108,7 @@ export function normalizeSubtasks(raw: any, fallbackConcept: string | null) {
       cognitiveLevel: ['remember', 'understand', 'apply', 'analyze', 'evaluate', 'create'].includes(item?.cognitiveLevel)
         ? item.cognitiveLevel
         : null,
-      // ICAP 收 2 档（2026-11-22）：1:1 平台 interactive 不可达（并入 constructive）、
-      // passive 永不产出——历史输出的 interactive 按 1:1 口径降级为 constructive，passive 归 active。
-      icapLevel: (() => {
-        const raw = item?.icapLevel;
-        if (raw === 'constructive' || raw === 'interactive') return 'constructive';
-        if (raw === 'active' || raw === 'passive') return 'active';
-        return null;
-      })(),
+      // icapLevel 已退役（2026-12-05）：模型自贴的参与度标签没有任何运行时读者，只增加输出负担。
       transferable: !!item?.transferable,
       // 动态规划（2026-10-17）：任务级可调整性，重排压缩时据此保护骨干（core）、
       // 优先删减 flexible。白名单归一必须带上，否则模型输出会被剥掉（与 materialRefs 同坑）。
@@ -284,23 +277,6 @@ export function validateStageChecklistCoverage(parsed: any, input: any) {
 }
 
 /**
- * 规则 39 以 `milestone.loadTarget` 为键，但 path 层只把它写在
- * `cognitiveCore.loadProfile.stageLoadDistribution[]`（按 stageNumber 索引）里——
- * 此前两个调用点都不注入该键 ⇒ 规则永不生效（审计 §3.19 P1⑤）。
- * 这里按 stageNumber 取回并挂到 milestone 上；找不到就不加（规则文本本就写"若输入提供"）。
- */
-export function withLoadTargetForMilestone(milestone: any, cognitiveCore: any): any {
-  if (!milestone || typeof milestone !== 'object') return milestone;
-  if (normalizeString(milestone.loadTarget)) return milestone; // 已提供则不覆盖
-  const distribution = cognitiveCore?.loadProfile?.stageLoadDistribution;
-  const stageNumber = Number(milestone.stageNumber ?? milestone.stage);
-  if (!Array.isArray(distribution) || !Number.isFinite(stageNumber)) return milestone;
-  const hit = distribution.find((item: any) => Number(item?.stageNumber) === stageNumber);
-  const loadTarget = normalizeString(hit?.loadTarget);
-  return loadTarget ? { ...milestone, loadTarget } : milestone;
-}
-
-/**
  * materialRefs：任务 → 资料条目（**逐字核对**，编造的引用丢弃）。
  * 输入里带了投影后的 materials（由 stage-enrichment 注入）。
  *
@@ -375,7 +351,7 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
             // 拓扑（2026-11-18 引入，2026-11-19 审计修复）：yaml 声明 sandbox:path.pathTopology，
             // 规则「按拓扑定任务形态」直接读它；本白名单漏带 ⇒ 编排层传了也在边界被裁掉。
             pathTopology: payload.pathTopology || null,
-            milestone: withLoadTargetForMilestone(payload.milestone, payload.cognitiveCore),
+            milestone: payload.milestone || null,
             previousMilestone: payload.previousMilestone || null,
             repairHints: payload.repairHints || null,
             // 动态规划信号（2026-10-17）：上一阶段真实学习结果。此前 progressive 模式在
@@ -390,7 +366,7 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
             allPreviousStageTasks: payload.allPreviousStageTasks || null,
           }
         : {
-            milestone: withLoadTargetForMilestone(payload.milestone, payload.cognitiveCore),
+            milestone: payload.milestone || null,
             previousMilestone: payload.previousMilestone || null,
             pathStageMap: payload.pathStageMap || null,
             schoolAnchor: payload.schoolAnchor || null,

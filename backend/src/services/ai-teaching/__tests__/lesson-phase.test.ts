@@ -420,6 +420,108 @@ describe('lesson-phase：教学段派生与状态归一', () => {
   });
 });
 
+describe('lesson-phase 推进原因留痕（只记录，不改推进决策）', () => {
+  const plain = { segmentDone: false, checkpointEmitted: false, isSubmission: false, verdictPassed: null, checkpointVoided: false };
+
+  it('点名一轮进入建构记 orient_done；模型自己说讲完记 segment_done；没说讲完却讲满 3 轮记 segment_cap', () => {
+    let state: LessonPhaseState | null = null;
+    let view = resolveLessonPhaseTurn(state, baseContext())!;
+    expect(view.state.lastAdvance).toBeNull();
+    state = settleLessonPhase(view.state, plain);
+
+    view = resolveLessonPhaseTurn(state, baseContext({ teachingTurns: state.totalTurns }))!;
+    expect(view.state.lastAdvance).toMatchObject({ from: 'orient', to: 'build', reason: 'orient_done' });
+    // 第 1 段：模型声明讲完 → 第 2 段
+    state = settleLessonPhase(view.state, { ...plain, segmentDone: true });
+    view = resolveLessonPhaseTurn(state, baseContext({ teachingTurns: state.totalTurns }))!;
+    expect(view.state).toMatchObject({ phase: 'build', segment: 2 });
+    expect(view.state.lastAdvance).toMatchObject({ from: 'build', fromSegment: 1, to: 'build', toSegment: 2, reason: 'segment_done' });
+
+    // 第 2 段：学生持续追问、模型一直没说讲完 → 讲满 3 轮被推到第 3 段
+    for (let turn = 0; turn < 3; turn += 1) {
+      state = settleLessonPhase(view.state, plain);
+      view = resolveLessonPhaseTurn(state, baseContext({ teachingTurns: state.totalTurns }))!;
+    }
+    expect(view.state).toMatchObject({ phase: 'build', segment: 3 });
+    expect(view.state.lastAdvance).toMatchObject({ from: 'build', fromSegment: 2, to: 'build', toSegment: 3, reason: 'segment_cap' });
+    expect(view.state.advanceCounts).toEqual({ orient_done: 1, segment_done: 1, segment_cap: 1 });
+    // 时间线：第几回合、从哪推到哪、因为什么——复盘一整节课看这个
+    expect(view.state.advances.map((item) => `${item.from}${item.fromSegment}>${item.to}${item.toSegment}:${item.reason}@${item.totalTurns}`))
+      .toEqual(['orient1>build1:orient_done@1', 'build1>build2:segment_done@2', 'build2>build3:segment_cap@5']);
+  });
+
+  it('学生要求直接练/考 → learner_skip；学生要下课 → end_intent；外部强制收口 → forced_close', () => {
+    const inBuild = normalizeLessonPhaseState({
+      version: 1, phase: 'build', phaseTurns: 0, totalTurns: 4, segment: 1, segments: SEGMENTS,
+    })!;
+    const skipped = resolveLessonPhaseTurn(inBuild, baseContext({ teachingTurns: 4, learnerSkipRequested: true, studentMessage: '别讲了直接考我' }))!;
+    expect(skipped.state.lastAdvance).toMatchObject({ to: 'integrate', reason: 'learner_skip' });
+
+    const ending = resolveLessonPhaseTurn(inBuild, baseContext({ teachingTurns: 4, endIntent: true }))!;
+    expect(ending.state.lastAdvance).toMatchObject({ from: 'build', to: 'close', reason: 'end_intent' });
+
+    const forced = resolveLessonPhaseTurn(inBuild, baseContext({ teachingTurns: 4, forcedClose: true }))!;
+    expect(forced.state.lastAdvance).toMatchObject({ from: 'build', to: 'close', reason: 'forced_close' });
+  });
+
+  it('检查通过记 check_passed；整课讲满 30 轮强制收束记 turn_cap', () => {
+    const inIntegrate = normalizeLessonPhaseState({
+      version: 1, phase: 'integrate', phaseTurns: 1, totalTurns: 8, segment: 3, segments: SEGMENTS, phasePassed: true,
+    })!;
+    const passed = resolveLessonPhaseTurn(inIntegrate, baseContext({ teachingTurns: 8 }))!;
+    expect(passed.state.lastAdvance).toMatchObject({ from: 'integrate', to: 'transfer', reason: 'check_passed' });
+
+    const exhausted = normalizeLessonPhaseState({
+      version: 1, phase: 'build', phaseTurns: 0, totalTurns: 30, segment: 2, segments: SEGMENTS,
+    })!;
+    const capped = resolveLessonPhaseTurn(exhausted, baseContext({ teachingTurns: 30 }))!;
+    expect(capped.state.phase).toBe('close');
+    expect(capped.state.lastAdvance).toMatchObject({ from: 'build', to: 'close', reason: 'turn_cap', totalTurns: 30 });
+  });
+
+  it('没有推进就不记：续讲轮、同一阶段同一分段的回合都不产生原因', () => {
+    const inBuild = normalizeLessonPhaseState({
+      version: 1, phase: 'build', phaseTurns: 0, totalTurns: 4, segment: 1, segments: SEGMENTS,
+    })!;
+    const view = resolveLessonPhaseTurn(inBuild, baseContext({ teachingTurns: 4 }))!;
+    expect(view.state.phase).toBe('build');
+    expect(view.state.lastAdvance).toBeNull();
+    expect(view.state.advanceCounts).toEqual({});
+    expect(view.state.advances).toEqual([]);
+    // 续讲轮即便状态里已记「本段讲完」，也不推进（segmentDone 属于状态，不是回合上下文）
+    const segmentDoneState = normalizeLessonPhaseState({
+      version: 1, phase: 'build', phaseTurns: 0, totalTurns: 4, segment: 1, segments: SEGMENTS, segmentDone: true,
+    })!;
+    const resumed = resolveLessonPhaseTurn(segmentDoneState, baseContext({ teachingTurns: 4, isResume: true }))!;
+    expect(resumed.state).toMatchObject({ phase: 'build', segment: 1 });
+    expect(resumed.state.lastAdvance).toBeNull();
+  });
+
+  it('存量状态缺这两项按「没推进过」读回；合法的留痕可往返，脏值丢弃', () => {
+    const legacy = normalizeLessonPhaseState({ phase: 'build', segments: SEGMENTS })!;
+    expect(legacy.advanceCounts).toEqual({});
+    expect(legacy.lastAdvance).toBeNull();
+    expect(legacy.advances).toEqual([]);
+
+    const advance = { from: 'build', fromSegment: 1, to: 'build', toSegment: 2, reason: 'segment_cap', totalTurns: 7 } as const;
+    const round = normalizeLessonPhaseState({
+      phase: 'build', segments: SEGMENTS,
+      advanceCounts: { segment_cap: 2, orient_done: 1, not_a_reason: 5, segment_done: 0 },
+      lastAdvance: advance,
+      advances: [advance, { from: 'build', to: 'nope', reason: 'segment_cap' }, null],
+    })!;
+    expect(round.advanceCounts).toEqual({ segment_cap: 2, orient_done: 1 });
+    expect(round.lastAdvance).toEqual(advance);
+    expect(round.advances).toEqual([advance]);
+
+    const dirty = normalizeLessonPhaseState({
+      phase: 'build', segments: SEGMENTS,
+      lastAdvance: { from: 'build', to: 'nope', reason: 'segment_cap' },
+    })!;
+    expect(dirty.lastAdvance).toBeNull();
+  });
+});
+
 describe('知识点点名检查（知识看板证据的点名门）', () => {
   it('从 KC 名里抽出实义片段', () => {
     expect(kcMentionTokens('识别柠檬酸循环场所')).toContain('柠檬酸循环');

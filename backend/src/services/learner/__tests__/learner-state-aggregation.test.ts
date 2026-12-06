@@ -281,7 +281,6 @@ describe('deriveLearningControlState（单课压力起作用的地方 = 课内�
     recentSessionQuality: 'mixed',
     recommendedPacing: 'moderate',
     recommendedInteraction: { hintTiming: 'delayed', encouragement: 'medium', challenge: 'medium' },
-    srlPhase: 'performance',
     ...overrides,
   });
   const knowledgeMemory = (overrides: Partial<any> = {}) => ({
@@ -397,7 +396,6 @@ describe('deriveLearningControlState · 严重度判据（#59/#60 第 5 条）',
     recentSessionQuality: 'mixed',
     recommendedPacing: 'moderate',
     recommendedInteraction: { hintTiming: 'delayed', encouragement: 'medium', challenge: 'medium' },
-    srlPhase: 'performance',
     ...overrides,
   });
   const memory = (signals: Record<string, unknown>) => ({

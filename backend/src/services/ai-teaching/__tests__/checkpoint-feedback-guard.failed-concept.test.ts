@@ -63,6 +63,33 @@ describe('shouldGuardReplyForFailedConcept', () => {
       expect(screened.reply).not.toContain('这一关你走通了');
     }
   });
+
+  /**
+   * 2026-12-05：子句级剥离。
+   *
+   * 真课实录（MODEL_AFFIRMATION_AFTER_FAILED_CHECKPOINT 45 次命中之一）：
+   * 「对，这题答对了——你把两步连成一条链说清了：先点明「小计」那个数本来就是它上面明细行攒出来的…」
+   * 这轮学生**过程对、结论错**。整句剥离会把「对在哪一步」这段唯一有教学价值的内容一起删掉，
+   * 学生只收到一句空的「不对」。改为只剥肯定语那个子句，解释保留。
+   */
+  it('只剥肯定语子句，同句的解释与下一步保留（子句级，不整句删）', () => {
+    const reply = '对，这题答对了——你把两步连成一条链说清了：先点明「小计」本来就是上面明细行攒出来的，再往下推一步就得数偏大。不过最后那句结论把方向说反了，再想一遍：加总的方向是哪边？';
+    const screened = stripAffirmationsOnFailedVerdict(reply);
+    expect(screened.applied).toBe(true);
+    expect(screened.reply).not.toContain('答对了');
+    // 解释部分必须留下：这是学生已经做对的那一步
+    expect(screened.reply).toContain('小计');
+    expect(screened.reply).toContain('明细行');
+    // 下一步动作也要留下
+    expect(screened.reply).toContain('加总的方向');
+  });
+
+  it('整句就是肯定语时仍整句丢弃（无可保留内容，与旧行为一致）', () => {
+    const screened = stripAffirmationsOnFailedVerdict('对，这题答对了。');
+    expect(screened.stripped.length).toBe(1);
+    // 剥完剩不下东西 → 保底放行原文（宁可话术不完美，也不能把一轮回复清空）
+    expect(screened.applied).toBe(false);
+  });
 });
 
 describe('#84 护栏接线（源码守卫）', () => {

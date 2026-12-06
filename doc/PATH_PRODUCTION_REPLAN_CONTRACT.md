@@ -69,13 +69,13 @@ learning.service 调用 path-agent 时，除基础字段外需透传：
 | `regenerate` + `mode=rebuild-all` | ✅ | 显式「整条重来」：即使有 `completed` 也走 replace-path 整建（旧课堂/记录孤儿化保留在库）；有 `in_progress` → 409 `PATH_MUTATION_HAS_IN_PROGRESS` |
 | `regenerate` + `adjustments` | ✅ | `adjustments` **不是分支开关**（分支由学习进度决定）；它作为 `reason` 与 `normalizedInput.understanding.adjustments` 注入，重规划时最高优先级 |
 | `replan` + `mode=overwrite` | ✅ 默认模式 | 就地重设计**单个目标阶段**（resolveStageReplanTarget 定位当前活动阶段）：删除该阶段未完成任务、保留已完成（order 续排）、冻结学习证据、rollbackSnapshot 可恢复；发 `path:adjusted` 事件 |
-| `replan` + `mode=compress` | ✅ 压缩模式 | 同为单阶段重设计，但把目标阶段压到更少任务：任务数系数 0.5（`REPLAN_TASK_RATIO.compress`，经 `resolveReplanTaskRatio` 注入 `planningHints.targetSubtasksForStage`）；压缩时保护 core 任务、优先删减 flexible |
+| `replan` + `mode=compress` | ✅ 压缩模式 | 同为单阶段重设计，但把压缩意图交给模型：`REPLAN_TASK_RATIO.compress = 0.5` 经 `resolveReplanTaskRatio` 注入 **`repairHints.replanRatio`**（提示词按 `<1` 分叉：只合并同质步骤、删重复巩固，不删真实交付物与业务判断任务），压缩时保护 core 任务、优先删减 flexible。**代码不再按学时×系数反推目标课数、也不按它裁课**——学时只是展示用粗估，课数由模型的认知闭环决定（2026-12-05） |
 | `replan` + `mode=new_version` | ❌ 未实现（抛 `PATH_VERSIONING_NOT_SUPPORTED` 409） | 版本化/回退**不实现**（用户侧无需旧版本，overwrite + 冻结语义已满足） |
 
 契约字段：
 
 - `triggerSource`: `goal-conversation|learner-model-agent|ai-teaching|admin|system|api`
-- `mode`: replan 用 `new_version|overwrite|compress`（服务端默认 `overwrite`；`new_version` 抛 `PATH_VERSIONING_NOT_SUPPORTED`；`compress` 把目标阶段压到更少任务，任务数系数 0.5）；regenerate 另接受 `rebuild-all`（显式整条重建）
+- `mode`: replan 用 `new_version|overwrite|compress`（服务端默认 `overwrite`；`new_version` 抛 `PATH_VERSIONING_NOT_SUPPORTED`；`compress` 经 `repairHints.replanRatio=0.5` 把压缩意图交给模型，不注入课数配额）；regenerate 另接受 `rebuild-all`（显式整条重建）
 - `evidence`: 自定义证据对象
 - `adjustments`（regenerate 专用）: 用户补充说明文本
 
@@ -117,3 +117,17 @@ learning.service 调用 path-agent 时，除基础字段外需透传：
 - **重调（replan-stage）的拦截条件是「范围内有未结束课堂」**（409 `PATH_MUTATION_HAS_OPEN_SESSION`，响应附课堂清单，前端据此走「一键清场 → 自动重试」闭环）。**不再单看 `in_progress` 标记**——end_only 放弃收尾与超时收尾会把任务留在 `in_progress` 当化石标记，拿它挡路会让「清场 → 重试」永久 409（`path-mutation-safety.ts:260-277`）
 - **replace-path 的拦截条件是「有学习进度（`completed`/`in_progress`）或已完成课堂证据」**（409）；用户主动整条重建（`mode=rebuild-all`）时 `allowCompleted` 放行已完成，仅拦 `in_progress`
 - 默认重调模式为 `overwrite`
+- **重排不静默改写学时**（2026-12-05）：阶段/路径的 `estimatedHours` 回写 = 任务分钟如实累加（1 位小数，下限 0.1），与生成链、展示口径同一换算；重排链路没有任何「按目标学时放大/压缩」或「向上取整到整小时」的代码。重排前后内容快照与回退（`path-replan-snapshot`）同样只按任务分钟重算。
+- **重排与生成同口径**：`normalizedInput.planningHints` 经 `planningHintsForPrompt` 剥掉学时/课数配额键后再交给模型；课数上界一律不裁（`clampStageTasksToHints(..., { skipCountCap: true })`），只钳单课分钟上界（学习者自述的单次坐姿上限）。
+
+## 代码覆写留痕（`codeOverrides`）
+
+阶段设计落库时，每阶段的原始产出旁会带一份 `codeOverrides`（`aiPromptTemplate.stageDesigns` → `stageDesignRawOutputs['stage-N']`），只记录**代码确定性地改动过什么**，让复盘不用靠读日志倒推：
+
+| 键 | 含义 |
+|---|---|
+| `countClamp` | 任务数裁剪。改造后恒为 `{ skipped: true }`——课数由模型的认知闭环决定，代码不再按 hints 裁剪；字段保留是为了让"确实没裁"成为可核验的事实，而不是沉默 |
+| `topology` | 拓扑重排（`before` / `after` / `moved`）。仅当代码为了让先修概念先出现而调整了任务顺序时出现 |
+| `minutesCap` | 单课分钟被夹到学习者自述的单次坐姿上限时记录被夹课数（`{ tasksCapped: n }`） |
+
+约束：留痕不参与任何判定，也不回写任务本身；没有覆写就不写键（不产生空对象噪声）。

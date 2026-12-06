@@ -1,14 +1,15 @@
 /* eslint-disable no-console, @typescript-eslint/no-explicit-any -- 一次性验收 CLI */
 /**
- * stage 节点端到端探针（审计 P0 §1.4 / P1 §2.3a / §2.3b / §2.3c）。
+ * stage 节点端到端探针（审计 P0 §1.4 / P1 §2.3b / §2.3c）。
  *
  * 与生产的同源性：
  *   ① 真生成一条路径（真 LLM）→ 读回**真实落库**的 aiPromptTemplate
- *   ② 用生产的 `parsePathCognitiveDesign` 解析它（§2.3a 的修复点：loadProfile 是否还在）
+ *   ② 用生产的 `parsePathCognitiveDesign` 解析它
  *   ③ 把结果按 `stage-enrichment` 的形状喂给**真实 path-task-design skill**（真 LLM），
- *      再读回真实下发的 userPayload 核对：loadTarget 是否注入（§2.3a）、
- *      normalizedInput.resources.materials 是否已被剥离（§2.3c）、顶层 materials 是否在（§1.4 声明的通道）
+ *      再读回真实下发的 userPayload 核对：normalizedInput.resources.materials 是否已被剥离（§2.3c）、
+ *      顶层 materials 是否在（§1.4 声明的通道）
  *   ④ 无资料再跑一次，核对模型编造的 materialRefs 是否被删（§2.3b）
+ *（原 §2.3a「loadTarget 注入」观测项随 loadProfile/loadTarget 于 2026-12-05 退役而移除。）
  *
  * 用法：npx ts-node --transpile-only src/scripts/probe-stage-e2e.ts [--user=<userId>] [--keep]
  */
@@ -66,17 +67,13 @@ async function main() {
   const pathId = generated?.id || generated?.path?.id || null;
   console.log('[probe] ① pathId =', pathId, '| milestones =', generated?.milestones?.length ?? 'n/a');
 
-  // ② 真实落库模板 → 生产解析（§2.3a 修复点）
+  // ② 真实落库模板 → 生产解析
   const row = pathId
     ? await prisma.learning_paths.findUnique({ where: { id: pathId }, select: { aiPromptTemplate: true, milestones: { orderBy: { stageNumber: 'asc' }, select: { stageNumber: true, title: true, coreConceptId: true } } } })
     : null;
   const design: any = parsePathCognitiveDesign(row?.aiPromptTemplate || null);
-  const dist = design?.loadProfile?.stageLoadDistribution;
   console.log('[probe] ② parsePathCognitiveDesign：cognitiveDomain =', design?.cognitiveDomain ?? '(null)',
-    '| loadProfile.stageLoadDistribution =', Array.isArray(dist) ? `${dist.length} 项` : '(缺失)');
-  if (!Array.isArray(dist) || dist.length === 0) {
-    console.log('[probe] ⚠ 真实路径的 cognitiveDesign 里没有 loadProfile（模型未产出）——loadTarget 无输入可挂，本步无法观测');
-  }
+    '| coreConcepts =', Array.isArray(design?.coreConcepts) ? `${design.coreConcepts.length} 个` : '(缺失)');
 
   const firstMilestone = row?.milestones?.[0];
   const milestone = {
@@ -108,10 +105,9 @@ async function main() {
   // **顶层** materials 也算进去，得到假阳性。
   const parsedCalls = calls.map((c) => { try { return JSON.parse(c.userPayload || ''); } catch { return null; } }).filter(Boolean) as any[];
   const withMat = parsedCalls.find((p) => Array.isArray(p.materials) && p.materials.length > 0) || null;
-  const hasLoadTarget = Boolean(withMat?.milestone?.loadTarget) || parsedCalls.some((p) => p.milestone?.loadTarget);
   const nestedStill = parsedCalls.some((p) => p.normalizedInput?.resources?.materials !== undefined);
   console.log(`[probe]   带资料的载荷 = ${withMat ? '有' : '无'} | 顶层 materials 数组 = ${Array.isArray(withMat?.materials) ? withMat.materials.length : 'n/a'}`);
-  console.log(`[probe]   载荷含 loadTarget = ${hasLoadTarget} | 嵌套 resources.materials 仍在 = ${nestedStill}`);
+  console.log(`[probe]   嵌套 resources.materials 仍在 = ${nestedStill}`);
   if (Array.isArray(tasks)) {
     const withRefs = tasks.filter((t: any) => Array.isArray(t.materialRefs) && t.materialRefs.length > 0);
     console.log(`[probe]   落库任务带 materialRefs = ${withRefs.length}/${tasks.length}（有资料时应 >0 且逐字核对）`);
@@ -127,9 +123,9 @@ async function main() {
   console.log(`[probe] ④ 无资料：产出 tasks = ${Array.isArray(tasksNoMat) ? tasksNoMat.length : 'n/a'} | 残留 materialRefs 的任务数 = ${fabricated}（应为 0）`);
   void noMatStarted;
 
-  const ok = (!Array.isArray(dist) || dist.length === 0 ? true : hasLoadTarget) && !nestedStill && Boolean(withMat) && fabricated === 0;
+  const ok = !nestedStill && Boolean(withMat) && fabricated === 0;
   console.log(ok
-    ? '[probe] PASS stage 载荷：单一资料投递 + 无编造引用' + (Array.isArray(dist) && dist.length ? ' + loadTarget 注入' : '')
+    ? '[probe] PASS stage 载荷：单一资料投递 + 无编造引用'
     : '[probe] CHECK 见上方逐项');
 
   if (pathId && !hasFlag('keep')) {

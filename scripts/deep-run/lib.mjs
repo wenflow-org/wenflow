@@ -175,7 +175,7 @@ export function pathSnapshot(userId, sinceIso) {
   if (!lp) return null;
   const milestones = qa('SELECT id, stageNumber, title, description, estimatedHours, status FROM milestones WHERE learningPathId=? ORDER BY stageNumber', [lp.id]);
   const tasks = qa(`SELECT s.id, s.milestoneId, s.title, s.description, s.taskType, s.estimatedMinutes, s.acceptanceCriteria,
-                    s."order" AS sortOrder, s.status, s.cognitiveLevel, s.icapLevel, s.knowledgeType, s.transferable
+                    s."order" AS sortOrder, s.status, s.cognitiveLevel, s.knowledgeType, s.transferable
                     FROM subtasks s JOIN milestones m ON m.id=s.milestoneId WHERE m.learningPathId=? ORDER BY m.stageNumber, s."order"`, [lp.id]);
   const totalMinutes = tasks.reduce((s, t) => s + (t.estimatedMinutes || 0), 0);
   return { pathId: lp.id, title: lp.title, name: lp.name, subject: lp.subject, status: lp.status, difficulty: lp.difficulty, estimatedHours: lp.estimatedHours, milestones, tasks, totalMinutes, taskCount: tasks.length, milestoneCount: milestones.length };

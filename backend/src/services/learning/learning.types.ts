@@ -255,8 +255,6 @@ export interface PathCognitiveDesign {
   topology?: PathTopology;
   /** RPKT 前提知识缺口链（可选，path-planning 产出；供 path-task-design/path-kc-mapping/path-reviewer 消费） */
   prerequisiteTree?: unknown;
-  /** CLT 认知负荷画像（可选，path-planning 产出；供 path-task-design 按 loadTarget 调整子任务设计） */
-  loadProfile?: unknown;
 }
 
 export type NewPathTaskType = typeof NEW_PATH_TASK_TYPES[number];

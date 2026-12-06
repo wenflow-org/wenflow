@@ -560,7 +560,7 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promis
         });
         recordDegradation({
           source: 'ai-teaching/board-refresh',
-          faultCategory: 'SCHEMA_VIOLATION',
+          faultCategory: 'BOARD_REFRESH_STALE_OVERLAP',
           severity: 'P2_DEGRADED',
           impactedDimensions: ['board.revision'],
           mitigationApplied: 'skip-example-refresh-stale-overlap',

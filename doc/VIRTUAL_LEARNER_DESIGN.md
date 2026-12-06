@@ -183,11 +183,13 @@ learnerMemory: ← 长期记忆注入（见 §7）
 persona.availableTime / cognitiveLoadTolerance
    └─ simulation.path-phase.ts 组装 learnerLoadProfile
         └─ derivePlanningHints（path-planning-hints.ts）
-             └─ 命中"紧/低" ⇒ milestoneRange 砍到 [≤2, ≤2] + targetMilestones ≤ 2
-                  └─ validator 对 lo==hi 即精确校验 ⇒ 里程碑数被"卡死"
+             └─ 命中"紧/低" ⇒ milestoneRange 与每阶段任务数各降一档（下界随 tightBudgetConfig.rangeReductionFloors）
+                  └─ 出口收束：里程碑区间保持非单点 ⇒ 数量不被代码拍死
 ```
 
-实测（§11-1/2）：`availableTime=minimal` ⇒ `milestoneRange=[2,2]` ⇒ 产出**恰好 2 段**，与模型意愿无关。
+实测（§11-1/2）：`availableTime=minimal` 在旧口径下会写成 `milestoneRange=[2,2]`（单点区间 ⇒ validator 退化成精确校验 ⇒ 产出**恰好 2 段**，与模型意愿无关）。
+
+**2026-12-05 起口径**：紧预算分支只**下调一档**，且下界由 `tightBudgetConfig.rangeReductionFloors` 决定（现为 `[1,2] / [1,1] / [1,2]`）；`applyGranularityBoundsToHints` 的 `lo = max(1, min(lo, cap-1))` 也不会把 1 段顶回 2 段。同时目标层的 `keyStages` 下限从 2 降到 1（`goal-proposal-guard` / `goal-conversation.parser` / `path-planning` 兜底区间），所以**「单点概念 → 1 阶段 1–2 节」现在是一条合法产出**；`ONE_SITTING_BOUNDS` 的 `[1,2]/[1,2]` 也允许一节课量级的路径只有 1 节。
 
 **同时**：真实用户链路**不构造** `learnerLoadProfile`（本地 116 个真实用户会话中 **0 个**带负荷画像）⇒ **这条收紧只影响虚拟学习者（评测语料）**。
 
@@ -219,7 +221,7 @@ persona.availableTime / cognitiveLoadTolerance
 | 12 | **人设字段重复** | `cognitiveLoadTolerance` ↔ `overloadReaction` 同义 |
 | 13 | **生成器偏向"时间紧"** | §11-2；prompt 示例 JSON 以 `"availableTime": "minimal"` 为例 |
 | 14 | **`goalSeed` 形状漂移** | 老故事 8 键，新故事另含 `primaryBlockType`/`recurrence`/`block_type_evidence`（消费方需兼容） |
-| 15 | **紧预算分支会"放大" micro 路径** | `tightBudgetConfig.rangeReductionFloors.milestoneRange = [2,3]` ⇒ `micro` 的 `[1,2]` 被抬成 `[2,3]`（下调用了 `max(floor, x-1)`，floors 反而成了抬升地板） | 与"紧预算应更小"的意图相反 |
+| 15 | **紧预算分支会"放大" micro 路径** | `tightBudgetConfig.rangeReductionFloors.milestoneRange = [2,3]` ⇒ `micro` 的 `[1,2]` 被抬成 `[2,3]`（下调用了 `max(floor, x-1)`，floors 反而成了抬升地板）。**已修（2026-12-05）**：floors 下调为 `[1,2] / [1,1] / [1,2]`，micro 的 `[1,2]` 不再被抬高 | ~~与"紧预算应更小"的意图相反~~ 现与意图一致 |
 
 ---
 

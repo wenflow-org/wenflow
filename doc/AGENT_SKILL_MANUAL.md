@@ -198,17 +198,18 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 #### `path-planning`（路径规划 Skill）
 
 - **一句话缘由**：先构建**隐藏的底层认知结构**（`cognitiveCore`），再把它投影成 milestone 阶段骨架——让路径是"认知递进"而非"任务罗列/功能目录"。
-- **关键输入/输出**：输入 `normalizedInput`（路径定帧主真相源）+ `confirmedProposal` + 对话历史 + `replan`/`adjustments`；输出 `name/summary/totalMilestones/estimatedHours/estimatedWeeks`、`cognitiveCore`（cognitiveDomain/coreConcepts/prerequisiteTree/loadProfile）、`milestones[]`。
+- **关键输入/输出**：输入 `normalizedInput`（路径定帧主真相源）+ `confirmedProposal` + 对话历史 + `replan`/`adjustments`；输出 `name/summary/pathDeliverable/totalMilestones/topology/estimatedHours?`、`cognitiveCore`（cognitiveDomain/coreConcepts/prerequisiteTree/domainAnchors/topology）、`milestones[]`。
 - **设计意图/边界**：优先围绕**用户要产出的真实交付物**组织路径；只写阶段级，**不含 subtask/验收点/周计划**（交给 path-task-design）；`cognitiveDesign` 是已退役的兼容镜像，由 normalize 层用 `cognitiveCore` 自动补齐（`AGENTS_SELF_INTRO.md`）。`confirmation` 前置：`confirmedProposal` 未确认时不生成。
 - **依据**：core identity、`path.yaml`、`AGENTS_SELF_INTRO.md`。
 
 #### `path-task-design`（阶段设计 Skill）
 
-- **一句话缘由**：围绕一个**已确定的 milestone**，生成一组可执行但不过度教学化的 subtasks，并为每个任务标注知识类型/认知层级/ICAP 档位。
-- **关键输入/输出**：输入 `milestone`（loopOver 逐阶段）+ `previousMilestone`（consolidate 回捞）+ `cognitiveCore` + `normalizedInput`；输出 `subtasks[]`（title/type/estimatedMinutes/acceptanceHint/linkedConcept/knowledgeType/cognitiveLevel/icapLevel/transferable）。
+- **一句话缘由**：围绕一个**已确定的 milestone**，生成一组可执行但不过度教学化的 subtasks，并为每个任务标注知识类型/认知层级等轻量标签。
+- **关键输入/输出**：输入 `milestone`（loopOver 逐阶段）+ `previousMilestone`（consolidate 回捞）+ `cognitiveCore` + `normalizedInput`；输出 `subtasks[]`（title/type/estimatedMinutes/acceptanceHint/linkedConcept/knowledgeType/cognitiveLevel/transferable/adjustability）。
 - **设计意图/边界**：
-  - **为什么从 path-planning 拆出**：单次输出过长会威胁字段覆盖；loopOver 逐阶段生成让单次上下文聚焦、固定前缀稳定；且 subtasks 异步生成，不阻塞路径骨架先落地。
-  - `acquire/execute→active`、`deconstruct/diagnose/refine/model→constructive`、`consolidate→constructive/interactive`，同阶段 ICAP 非递减（[`EDUCATIONAL_THEORY_MAP.md`](./EDUCATIONAL_THEORY_MAP.md) ICAP ⑤）。
+  - **为什么从 path-planning 拆出**：单次输出过长会威胁字段覆盖；loopOver 逐阶段生成让单阶段上下文聚焦、固定前缀稳定；且 subtasks 异步生成，不阻塞路径骨架先落地。
+  - **课数由模型的认知闭环决定**：阶段内至少 1 个任务，无配额下限，代码不再按 hints 裁课数（`clampStageTasksToHints` 只钳单课分钟上界；1 阶段 1 节是合法形态）。
+  - **「单课概念负荷」按阶段位次直接生效**：首阶段与零基础学习者每任务只新建立 1 个概念、以建立概念的任务为主；并列教授 ≥4 个平级子类时按 2-3 个一组拆课。负荷规则不读任何自贴标签——`loadTarget` / `zpdDistance` / `icapLevel` 已于 2026-12-05 作为僵尸字段退役（见 [`EDUCATIONAL_THEORY_MAP.md`](./EDUCATIONAL_THEORY_MAP.md) ⑤⑫ 与守卫 `backend/src/skills/__tests__/retired-fields.test.ts`）。
   - 不重新规划整条路径。
 - **依据**：core identity、`EDUCATIONAL_THEORY_MAP.md`。
 
@@ -427,7 +428,7 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 - 学习者模型架构：[`LEARNER_MODEL_ARCHITECTURE.md`](./LEARNER_MODEL_ARCHITECTURE.md)
 - 状态评审 / 诊断层设计：[`LEARNER_STATE_REVIEW_DESIGN.md`](./LEARNER_STATE_REVIEW_DESIGN.md)
 - 20 问分级结论（定位 §1 / 路线取舍 §6）：[`UPGRADE_DIRECTION_20Q.md`](./UPGRADE_DIRECTION_20Q.md)
-- 教育理论地图（ICAP/SRL/检索练习落点）：[`EDUCATIONAL_THEORY_MAP.md`](./EDUCATIONAL_THEORY_MAP.md)
+- 教育理论地图（认知负荷/检索练习/ICAP 与 SRL 的现状落点）：[`EDUCATIONAL_THEORY_MAP.md`](./EDUCATIONAL_THEORY_MAP.md)
 - 数据源：`prompts/core/*.yaml`、`prompts/orchestration/*.yaml`、`prompts/skills.yaml`、`backend/src/coordinators/*.definition.ts`
 
 ---

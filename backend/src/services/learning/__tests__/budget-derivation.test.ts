@@ -10,7 +10,7 @@
  *
  * 口径分工（刻意不合并，合并即掩盖分歧）：
  *   · 本字段的 structureStageCapacityHours 用 effectiveSubtasksPerStageRange[1]（与 targetHoursPerMilestone 同源）；
- *   · 交付侧的夹是 skills/path-planning 的 enforceBudgetConservation，用 subtasksPerStageRange[1]。
+ *   · 交付侧的对账是 skills/path-planning 的 reportBudgetConservation（只读，用 subtasksPerStageRange[1]）。
  */
 import { derivePlanningHints, type BudgetDerivation } from '../path-planning-hints';
 
@@ -67,13 +67,12 @@ describe('预算派生链 budgetDerivation', () => {
     expect(h.budgetDerivation!.totalHours).toBe(36); // 12×3×60/60
   });
 
-  it('来源可辨：无结构化字段、由「每日分钟×周期」兜底 → inferred_daily_minutes', () => {
-    // timeHorizon='3个月' + timePerSession='每天1小时' ⇒ 兜底 90h
+  it('来源可辨：只有时间窗口 + 单次时长（无结构化字段）→ 不再按「每日分钟 × 周期」合成目标', () => {
+    // timeHorizon='3个月' + timePerSession='每天1小时'：此前按「每日分钟 × 周数 × 7」兜底成 90h 目标。
+    // 目标层不采集总学时，时间窗口只是上限——现在既没有目标学时，也没有派生链。
     const h = derivePlanningHints('3个月', '每天1小时', null, null, [], null, null, null, null);
-    const d = h.budgetDerivation!;
-    expect(d.source).toBe('inferred_daily_minutes');
-    expect(d.structuredHours).toBeNull();
-    expect(d.inferredCapHours).toBeGreaterThan(0);
+    expect(h.budgetDerivation).toBeNull();
+    expect(h.targetTotalHours).toBeNull();
   });
 
   it('完全无时长信号：hints 无锚，派生链为 null（不编造来源）', () => {

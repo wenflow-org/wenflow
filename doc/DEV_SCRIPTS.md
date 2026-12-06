@@ -145,19 +145,21 @@ node scripts/<名字>.mjs [参数]
 | `probe-prerequisite-e2e` | 前置探测结果 goal→path 接线 |
 | `probe-motivation-fields-e2e` | 动机字段 `motivation_signal` / `mi_frames` 落库 |
 | `probe-replan-payload-e2e` | 重规划载荷含评审反馈 + 旧路径 |
-| `probe-stage-e2e` | stage 节点（materials / loadTarget / 无资料不核对） |
+| `probe-stage-e2e` | stage 节点（materials 单一投递 / 无资料不核对；原 loadTarget 观测项随字段退役移除） |
 | `probe-adjustments-e2e` | 用户「补充说明重新生成」链路 |
 | `probe-peer-contract-e2e` / `probe-opening-e2e` / `probe-guidance-e2e` / `probe-consolidator-e2e` | 课堂各 skill |
 | `probe-probe-scoring-e2e` / `probe-triage-advisory-e2e` | 探测题确定性判分 / 分诊只落库 |
 | `probe-material-{upload,path-e2e,teaching-turn,learn-wiring}` | 附件 → 路径 → 任务 → 课堂 全链 |
 | `probe-teaching-visual-{courses,replay,replay-calls}` | 教学配图时机（自然发言下老师是否主动配图）/ 配图 prompt 重放出图 / 模型级重放（真实 payload + ACTIVE 提示词是否仍输出 `visual`） |
+| `probe-refactor-cross-size` | 跨体量路径生成（6 例：单点操作→整科；校验阶段/任务数、学时=任务分钟、`codeOverrides` 留痕、僵尸字段零泄漏） |
+| `probe-classroom-advance-trace` | 课堂阶段推进原因码落库（真实开课 N 回合，校验 `advanceCounts` / `lastAdvance` / `advances` 时间线） |
 | `probe-session-eval-shadow` | 会话评估影子（真实数据，不调 LLM） |
 
 > 探针的共同设计：**走生产入口**（不另写组装路径）+ **只读或可清理**（`--keep` 决定是否留数据）。
 
 ### 3.4 数据回填 / 修复（默认 dry-run）
 
-`backfill-concept-{graph,registry}`（概念图边 / 概念身份）· `backfill-{metric-path-identity,path-subject}` · `consolidate-misconceptions`（误解台账归并）· `dedupe-memory-traces` · `repair-learning-metric-scale` · `cleanup-{field-routings,orphan-field-routings,retired-field-data}` · `kc-annotation-refresh`（用**当前已发布**契约重跑既有路径；默认**拒绝**重跑有痕迹的路径）
+`backfill-concept-{graph,registry}`（概念图边 / 概念身份）· `backfill-{metric-path-identity,path-subject}` · `consolidate-misconceptions`（误解台账归并）· `dedupe-memory-traces` · `repair-learning-metric-scale` · `cleanup-{field-routings,orphan-field-routings,orphan-icap-routing,retired-field-data,old-learning-data}` · `kc-annotation-refresh`（用**当前已发布**契约重跑既有路径；默认**拒绝**重跑有痕迹的路径） · `cleanup-old-learning-data`（2026-12-05 改造口径切换：按 `--apply` 清改造前的路径/课次/目标对话与派生学习者状态，保留账号/配置/概念层；默认 dry-run，截止时间 `CLEANUP_CUTOFF` 可覆盖）
 
 ### 3.5 离线评测（`eval-*`，不落库）
 

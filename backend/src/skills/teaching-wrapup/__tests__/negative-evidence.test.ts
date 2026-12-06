@@ -38,6 +38,44 @@ describe('downgradeMasteredOnNegativeEvidence', () => {
     expect(item.negativeEvidenceDowngraded).toBe(true)
   })
 
+  /**
+   * 2026-12-05：降档必须可追溯。
+   *
+   * 此前台账只记概念名（`mastered claims contradicted by …: 判断期限起算点`），
+   * 复盘时看不出是哪一次判错造成的，也无法核对是不是误降——而这是不可逆的状态改写。
+   */
+  it('降档带出来源行（概念名/时间/判定），台账可追溯到具体哪一行', () => {
+    const result = downgradeMasteredOnNegativeEvidence(
+      summaryWith([{ name: '核对基本条款一致性', status: 'mastered', progress: 100, evidence: '学员复述过口径' }]),
+      {
+        checkpointHistory: [
+          { conceptName: '核对基本条款一致性', passed: false, submittedAt: '2026-11-13T10:00:00Z', checkpointId: 'cp-7' },
+        ],
+      },
+    )
+    expect(result.traces).toHaveLength(1)
+    expect(result.traces[0]).toMatchObject({
+      name: '核对基本条款一致性',
+      cause: 'negative-checkpoint',
+      lastPositiveAt: null,
+    })
+    expect(result.traces[0].evidence[0]).toMatchObject({
+      conceptName: '核对基本条款一致性',
+      submittedAt: '2026-11-13T10:00:00Z',
+      passed: false,
+      skipped: false,
+      checkpointId: 'cp-7',
+    })
+  })
+
+  it('误解台账命中（无检查点行）→ cause 标 misconception-hit，可区分于判错', () => {
+    const result = downgradeMasteredOnNegativeEvidence(
+      summaryWith([{ name: '成果归属口径', status: 'mastered', progress: 100, evidence: '学员说清了' }]),
+      { checkpointHistory: [], misconceptionConceptNames: ['成果归属口径'] },
+    )
+    expect(result.traces[0]).toMatchObject({ name: '成果归属口径', cause: 'misconception-hit', evidence: [] })
+  })
+
   it('先失败后通过（更晚 passed=true）→ 掌握成立，不降档', () => {
     const result = downgradeMasteredOnNegativeEvidence(
       summaryWith([{ name: '试用期上限口径', status: 'mastered', progress: 90, evidence: '学员说对了' }]),
@@ -182,6 +220,7 @@ describe('capMasteredOnInsufficientEvidence', () => {
       recallDowngraded: [],
       unverifiedDowngraded: [],
       singlePassCapped: [],
+      traces: [],
     })
   })
 })

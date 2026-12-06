@@ -52,7 +52,7 @@
 | 通用维度 | 为什么通用（学习支持服务视角） | 本项目实现 | 真实证据 |
 |---|---|---|---|
 | **认知 / 知识状态** | 决定"教什么、补什么"：已掌握/脆弱/前置缺口 | ✅ 已实现 | `LearnerKnowledgeMemoryService.ts:83`（`globalSignals`）/ `memory_traces`（`schema.prisma:677`，`@@unique([userId, conceptKey])`）/ `concept-belief.service.ts:125` BKT |
-| **元认知** | 自评准不准决定"要不要给校准反馈"；SRL 阶段决定支架 | ✅ 已实现（自评准确度 + SRL 命名） | `calibration.service.ts:20` `computeCalibrationBias`；`LearnerSnapshotService.ts:39` `deriveSrlPhase`；`types.ts:20` `selfAssessmentAccuracy` |
+| **元认知** | 自评准不准决定"要不要给校准反馈"；SRL 阶段决定支架 | 🟡 部分（自评准确度有；SRL 阶段未接线） | `calibration.service.ts:20` `computeCalibrationBias`；`types.ts:20` `selfAssessmentAccuracy`。原 `srlPhase` 由会话状态粗派生、无任何消费点，已于 2026-12-05 退役（见 `EDUCATIONAL_THEORY_MAP.md` ⑫） |
 | **情感 / 动机** | 疲劳、焦虑、动机决定"还能不能上强度" | 🟡 部分（疲劳/情绪有，SDT 三需求/成长型思维缺） | `learning-state.service.ts` LSS/LF；`types.ts:49` `EmotionalProfile`；缺口见 `EDUCATIONAL_THEORY_MAP.md:31`（归属感缺失） |
 | **行为** | 节奏、求助、坚持度影响交互设计 | 🟡 部分（有字段，部分为死默认） | `types.ts:23` `BehavioralBaseline`；`UPGRADE_DIRECTION_20Q.md:226` 指 `frustrationTolerance`/`BehavioralBaseline` 是死默认 |
 | **社会 / 归属** | 同伴与归属感影响坚持 | ❌ 未建模 | `EDUCATIONAL_THEORY_MAP.md:31`：归属缺失，"peer 是教学功能非关系" |

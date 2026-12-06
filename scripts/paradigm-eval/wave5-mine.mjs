@@ -84,7 +84,7 @@ for (const c of cells) {
   const ms = db.prepare('SELECT id, stageNumber, title, goal, estimatedHours FROM milestones WHERE learningPathId=? ORDER BY stageNumber').all(p.id);
   const tasks = [];
   for (const m of ms) {
-    for (const t of db.prepare('SELECT title, taskType, estimatedMinutes, "order", icapLevel FROM subtasks WHERE milestoneId=? ORDER BY "order"').all(m.id)) {
+    for (const t of db.prepare('SELECT title, taskType, estimatedMinutes, "order" FROM subtasks WHERE milestoneId=? ORDER BY "order"').all(m.id)) {
       tasks.push({ ...t, stage: m.stageNumber, stageTitle: m.title });
     }
   }

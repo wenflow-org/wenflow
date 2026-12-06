@@ -22,7 +22,7 @@ if (forcedPath) {
   if (!lp) { log('指定路径不存在: ' + forcedPath); process.exit(1); }
   const milestones = qa('SELECT id, stageNumber, title, description, estimatedHours, status FROM milestones WHERE learningPathId=? ORDER BY stageNumber', [lp.id]);
   const tasks = qa(`SELECT s.id, s.milestoneId, s.title, s.description, s.taskType, s.estimatedMinutes, s.acceptanceCriteria,
-                    s."order" AS sortOrder, s.status, s.cognitiveLevel, s.icapLevel, s.knowledgeType, s.transferable
+                    s."order" AS sortOrder, s.status, s.cognitiveLevel, s.knowledgeType, s.transferable
                     FROM subtasks s JOIN milestones m ON m.id=s.milestoneId WHERE m.learningPathId=? ORDER BY m.stageNumber, s."order"`, [lp.id]);
   snap = { pathId: lp.id, title: lp.title, name: lp.name, subject: lp.subject, status: lp.status, difficulty: lp.difficulty, estimatedHours: lp.estimatedHours, milestones, tasks, totalMinutes: tasks.reduce((s, t) => s + (t.estimatedMinutes || 0), 0), taskCount: tasks.length, milestoneCount: milestones.length };
 } else {

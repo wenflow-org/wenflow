@@ -1,19 +1,22 @@
 /**
- * 重排规模锚（2026-10-15 双向化）
+ * 重排规模信号（2026-10-15 双向化；2026-12-05 学时降维）
  *
- * 审计 §七 的结论：重排此前不向 path-task-design 传任务数锚 → designer 掉到「全缺默认 3-6」，
- * 源阶段只有 2 个任务时**只能膨胀**；提示词规则 77 又明令「只能加课数，不能减课缩分钟」。
- * 这两条把重排焊成了单向变长。修法是按「目标阶段学时 × 系数」反推任务数注入
- * `planningHints.targetSubtasksForStage`，系数<1 即压缩。
+ * 审计 §七 的结论：重排此前不向 path-task-design 传规模意图 → designer 掉到「全缺默认 3-6」，
+ * 源阶段只有 2 个任务时**只能膨胀**。双向化时补的修法是「目标阶段学时 × 系数 → 任务数」，
+ * 注入 `planningHints.targetSubtasksForStage` 再当硬上界从尾部裁课。
+ *
+ * 学时降维后这套反推退役：学时只是展示用粗估，不该反过来决定课数（同一个数字一边叫模型
+ * 「不得按它凑数或压缩」、一边拿它截断，自相矛盾）。现在规模意图只经 `repairHints.replanRatio`
+ * 交给模型，课数由模型的认知闭环决定，代码只钳单课分钟上界——与生成链同口径。
  */
+import { readFileSync } from 'fs';
 import {
-  REPLAN_ANCHOR_MINUTES_FALLBACK,
-  REPLAN_TASK_COUNT_CAP,
   REPLAN_TASK_RATIO,
-  buildReplanTaskCount,
   resolveAdvisoryAction,
   resolveReplanTaskRatio,
 } from '../path-replan.service';
+import { clampStageTasksToHints } from '../../path-planning-hints';
+import { taskMinutesToDisplayHours } from '../../learning.helpers';
 
 describe('resolveReplanTaskRatio（两套词汇都要认）', () => {
   it('建议动作（evidence.advisoryAction）优先于 mode', () => {
@@ -59,38 +62,73 @@ describe('resolveAdvisoryAction（老客户端兼容）', () => {
   });
 });
 
-describe('buildReplanTaskCount（学时×系数 → 任务数）', () => {
-  const base = { estimatedHours: 6, completedMinutes: 0, ratio: 1, anchorMinutes: 60 };
+describe('重排课数不再由学时反推（源码守卫）', () => {
+  const redesign = readFileSync('src/services/learning/replan/path-replan.redesign.ts', 'utf8');
+  const service = readFileSync('src/services/learning/replan/path-replan.service.ts', 'utf8');
+  const chain = redesign + '\n' + service;
 
-  it('系数 <1 产出更少任务、>1 更多任务（双向都能表达）', () => {
-    const compressed = buildReplanTaskCount({ ...base, ratio: 0.5 });
-    const equal = buildReplanTaskCount({ ...base, ratio: 1 });
-    const reinforced = buildReplanTaskCount({ ...base, ratio: 1.35 });
-    expect(compressed).toBeLessThan(equal);
-    expect(equal).toBeLessThan(reinforced);
-    expect(compressed).toBe(3);
-    expect(equal).toBe(6);
+  it('规模意图只经 repairHints.replanRatio 交给模型', () => {
+    expect(redesign).toContain('replanRatio,');
+    expect(redesign).toContain('resolveReplanTaskRatio(data.mode, resolveAdvisoryAction(data.evidence))');
   });
 
-  it('已完成任务不占新任务预算（压缩后可能只剩 1 个）', () => {
-    expect(buildReplanTaskCount({ ...base, completedMinutes: 120, ratio: 1 })).toBe(4);
-    expect(buildReplanTaskCount({ ...base, completedMinutes: 240, ratio: 0.5 })).toBe(1);
+  it('「学时×系数 → 目标课数」及其注入键已退役', () => {
+    for (const gone of ['buildReplanTaskCount', 'REPLAN_TASK_COUNT_MIN', 'REPLAN_TASK_COUNT_CAP',
+      'REPLAN_ANCHOR_MINUTES_FALLBACK', 'replanTargetTaskCount', 'targetSubtasksForStage']) {
+      expect(chain).not.toContain(gone);
+    }
   });
 
-  it('下限 1、上限取 cap，且 cap 优先于默认 8', () => {
-    expect(buildReplanTaskCount({ ...base, estimatedHours: 0.1, ratio: 0.5 })).toBe(1);
-    expect(buildReplanTaskCount({ ...base, ratio: 5 })).toBe(REPLAN_TASK_COUNT_CAP);
-    expect(buildReplanTaskCount({ ...base, ratio: 1, cap: 3 })).toBe(3);
+  it('提示词输入与生成链同一份去配额 hints；课数上界不裁', () => {
+    expect(redesign).toContain('normalizedInput: withPlanningHintsForPrompt(normalizedInput)');
+    expect(redesign).toContain('{ skipCountCap: true }');
   });
 
-  it('无学时锚 → 返回 0 = 不注入，保持旧行为', () => {
-    expect(buildReplanTaskCount({ ...base, estimatedHours: null })).toBe(0);
-    expect(buildReplanTaskCount({ ...base, estimatedHours: 0 })).toBe(0);
-    expect(buildReplanTaskCount({ ...base, estimatedHours: Number.NaN })).toBe(0);
+  it('学时回写用展示口径的同一换算，不再向上取整到整小时', () => {
+    expect(redesign).toContain('taskMinutesToDisplayHours(redesignTotalMinutes + completedMinutes)');
+    expect(redesign).toContain('taskMinutesToDisplayHours(pathTotalMinutes)');
+    expect(redesign).not.toContain('Math.ceil(');
+  });
+});
+
+describe('clampStageTasksToHints（重排口径）：课数不裁，单课分钟上界仍钳', () => {
+  type Draft = { title: string; estimatedMinutes: number };
+
+  const hints = { subtasksPerStageRange: [2, 4] as [number, number], subtaskMinutesRange: [15, 45] as [number, number] };
+
+  it('skipCountCap：模型给 6 节就是 6 节（旧口径会裁成 4 节）', () => {
+    const tasks: Draft[] = Array.from({ length: 6 }, (_, i) => ({ title: `T${i + 1}`, estimatedMinutes: 30 }));
+    const out = clampStageTasksToHints(tasks, hints, { skipCountCap: true });
+    expect(out).toHaveLength(6);
+    expect(out.map((t) => t.title)).toEqual(['T1', 'T2', 'T3', 'T4', 'T5', 'T6']);
   });
 
-  it('锚缺失时落到兜底分钟数', () => {
-    const count = buildReplanTaskCount({ ...base, anchorMinutes: null });
-    expect(count).toBe(Math.round((6 * 60) / REPLAN_ANCHOR_MINUTES_FALLBACK));
+  it('单课分钟超过学习者自述的单次坐姿上限时仍钳到上界（只动分钟，不动课数）', () => {
+    const tasks: Draft[] = [
+      { title: 'A', estimatedMinutes: 90 },
+      { title: 'B', estimatedMinutes: 30 },
+    ];
+    const out = clampStageTasksToHints(tasks, hints, { skipCountCap: true });
+    expect(out.map((t) => t.estimatedMinutes)).toEqual([45, 30]);
+    expect(tasks[0].estimatedMinutes).toBe(90); // 不改入参
+  });
+
+  it('对照：不跳过时课数上界仍生效（生成链的兜底语义未变）', () => {
+    const tasks: Draft[] = Array.from({ length: 6 }, (_, i) => ({ title: `T${i + 1}`, estimatedMinutes: 30 }));
+    expect(clampStageTasksToHints(tasks, hints)).toHaveLength(4);
+  });
+});
+
+describe('taskMinutesToDisplayHours：学时 = 任务分钟如实累加', () => {
+  it('1 位小数、四舍五入，不向上取整', () => {
+    expect(taskMinutesToDisplayHours(25)).toBe(0.4); // 旧口径：1
+    expect(taskMinutesToDisplayHours(135)).toBe(2.3); // 旧口径：3
+    expect(taskMinutesToDisplayHours(375)).toBe(6.3); // 旧口径 2+2+3=7
+    expect(taskMinutesToDisplayHours(120)).toBe(2);
+  });
+
+  it('下限 0.1：有任务就不会显示 0', () => {
+    expect(taskMinutesToDisplayHours(0)).toBe(0.1);
+    expect(taskMinutesToDisplayHours(3)).toBe(0.1);
   });
 });

@@ -106,10 +106,16 @@ export function buildGenerationProgress(
   const done = isPositiveInt(lifecycle.completedStages) ? lifecycle.completedStages : 0;
   const total = isPositiveInt(lifecycle.totalStages) ? lifecycle.totalStages : 0;
   const clampedDone = total > 0 ? Math.min(done, total) : done;
+  // 阶段全部就绪 = 没有「后续阶段」可说。单阶段路径（2026-12-05 起合法）与多阶段路径
+  // 设计全部完成后的收尾窗口（KC 映射 / 落库）都会出现「可学 + 设计仍在跑」，此时若照搬
+  // 「后续第 N 阶段正在准备」，单阶段路径会显示「后续第 1 阶段正在准备（已就绪 1/1）」。
+  const allStagesReady = total > 0 && clampedDone >= total;
 
   let primary: string;
   if (lifecycle.phase === 'core') {
     primary = '正在生成路径…';
+  } else if (lifecycle.canStartLearning === true && allStagesReady) {
+    primary = `课程正在收尾（已就绪 ${clampedDone}/${total}）…`;
   } else if (lifecycle.canStartLearning === true) {
     // 渐进式：已有阶段可学，后续阶段在后台准备。绝不能再说「整条路径还在生成」，
     // 那会与页面上可点「开始学习」的事实矛盾。
@@ -136,13 +142,15 @@ export function buildGenerationProgress(
   const waited = age === null ? null : formatWaited(age);
   // 只有心跳年龄可算（DTO 没有 startedAt）——措辞必须只声称「最近一次进展在 X 前」，
   // 不能写成「已等待 X」（那是整场生成的时长，会被读者当成同一件事）。
-  const secondary = lifecycle.canStartLearning === true
-    ? (age !== null && age > HEARTBEAT_NOTICE_MS && waited
-      ? `已就绪的课程可以继续学习。后续设计最近一次进展在 ${waited} 前。`
-      : '已就绪的课程可以继续学习，后续阶段会在后台补齐。')
-    : (age !== null && age > HEARTBEAT_NOTICE_MS && waited
-      ? `最近一次进展在 ${waited} 前，仍在生成。`
-      : '你也可以先去别的页面看看。');
+  const secondary = lifecycle.canStartLearning === true && allStagesReady
+    ? '已就绪的课程可以继续学习，稍等片刻即可。'
+    : lifecycle.canStartLearning === true
+      ? (age !== null && age > HEARTBEAT_NOTICE_MS && waited
+        ? `已就绪的课程可以继续学习。后续设计最近一次进展在 ${waited} 前。`
+        : '已就绪的课程可以继续学习，后续阶段会在后台补齐。')
+      : (age !== null && age > HEARTBEAT_NOTICE_MS && waited
+        ? `最近一次进展在 ${waited} 前，仍在生成。`
+        : '你也可以先去别的页面看看。');
 
   return { primary, secondary };
 }
@@ -169,6 +177,8 @@ export function genStageLabel(lifecycle: GenerationLifecycleLike): string {
   const clampedDone = total > 0 ? Math.min(done, total) : done;
   if (lifecycle.phase === 'core') return '规划阶段与课时';
   if (lifecycle.canStartLearning === true) {
+    // 阶段全部就绪时没有「后续阶段」（单阶段路径的收尾窗口）
+    if (total > 0 && clampedDone >= total) return '课程收尾中';
     return total > 0 ? `后续阶段准备中（已就绪 ${clampedDone}/${total}）` : '后续阶段准备中';
   }
   if (total > 0 && clampedDone >= total) return '课时正在写入';

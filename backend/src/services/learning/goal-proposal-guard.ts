@@ -5,7 +5,7 @@
  * （或只给了半截）时，确认按钮/自然语言确认都不应代签，否则 bindGeneratingPath 拿到的
  * confirmedProposal 是 null，直接生成一条从未被确认过的路径。
  * 字段口径与 skill 侧 proposal-output 门禁一致（learning_direction / first_deliverable /
- * key_stages，后者至少 2 个有效阶段）。
+ * key_stages，后者至少 1 个有效阶段——单点概念可以只有一站，2026-12-05 起 2 段下限退役）。
  */
 import { logger } from '../../utils/logger';
 
@@ -17,7 +17,7 @@ export function isConfirmableProposal(proposal: unknown): boolean {
   const stages = Array.isArray(record.key_stages)
     && (record.key_stages as unknown[]).filter(
       (stage) => typeof stage === 'string' && (stage as string).trim().length > 0
-    ).length >= 2;
+    ).length >= 1;
   return direction && deliverable && stages;
 }
 

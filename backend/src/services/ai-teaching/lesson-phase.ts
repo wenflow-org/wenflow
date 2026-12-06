@@ -49,6 +49,42 @@ export interface LessonSegment {
 /** full = 完整六阶段；compact = 单段小课（点名 → 建构 → 迁移 → 收束） */
 export type LessonProfile = 'full' | 'compact';
 
+/**
+ * 阶段/分段为什么推进（只留痕，不参与推进决策）。
+ * 诊断的问题是「这节课是模型自己走下来的，还是被回合上限推走的」：
+ *   - segment_cap：分段讲满回合上限被推走——模型没说讲完，是代码推的；
+ *   - segment_done：模型自己声明本段讲完；
+ *   - orient_cap：点名讲满两轮被推进建构；orient_done：点名一轮学生不困惑，自然进入；
+ *   - learner_skip：学生明确要求直接练/考；check_passed / check_attempted：检查通过 / 本阶段已出过一道题；
+ *   - turn_cap：整课回合上限，强制收束；end_intent：学生要下课；forced_close：外部强制收口。
+ */
+export type LessonAdvanceReason =
+  | 'orient_done'
+  | 'orient_cap'
+  | 'learner_skip'
+  | 'segment_done'
+  | 'segment_cap'
+  | 'check_passed'
+  | 'check_attempted'
+  | 'turn_cap'
+  | 'end_intent'
+  | 'forced_close';
+
+const ADVANCE_REASONS: readonly LessonAdvanceReason[] = [
+  'orient_done', 'orient_cap', 'learner_skip', 'segment_done', 'segment_cap',
+  'check_passed', 'check_attempted', 'turn_cap', 'end_intent', 'forced_close',
+];
+
+export interface LessonPhaseAdvance {
+  from: LessonPhase;
+  fromSegment: number;
+  to: LessonPhase;
+  toSegment: number;
+  reason: LessonAdvanceReason;
+  /** 推进发生时本课已过的教师回合数 */
+  totalTurns: number;
+}
+
 export interface LessonPhaseState {
   version: 1;
   profile: LessonProfile;
@@ -72,7 +108,15 @@ export interface LessonPhaseState {
   challengesUpheld: number;
   /** 本课各道检查已经考核过的核心知识点（按考核先后）：新检查优先考还没考过的 */
   targetedKcs: string[];
+  /** 本课各原因推进的累计次数 */
+  advanceCounts: Partial<Record<LessonAdvanceReason, number>>;
+  /** 最近一次推进；没推进过为 null */
+  lastAdvance: LessonPhaseAdvance | null;
+  /** 本课推进时间线（按发生先后；一节课最多 30 回合，64 条足够不截断真实课堂） */
+  advances: LessonPhaseAdvance[];
 }
+
+const MAX_ADVANCES = 64;
 
 export const LESSON_PHASE_TURN_CAP = 30;
 /** 一段最多讲几个教师回合（学生持续追问时不无限停留） */
@@ -198,6 +242,41 @@ export function normalizeLessonPhaseState(raw: unknown): LessonPhaseState | null
     targetedKcs: Array.isArray(record.targetedKcs)
       ? record.targetedKcs.filter((item): item is string => typeof item === 'string' && !!item.trim())
       : [],
+    // 存量课堂没有这几项：按「没推进过」读回，不因缺字段判整份状态失效
+    advanceCounts: normalizeAdvanceCounts(record.advanceCounts),
+    lastAdvance: normalizeLastAdvance(record.lastAdvance),
+    advances: normalizeAdvances(record.advances),
+  };
+}
+
+function normalizeAdvances(raw: unknown): LessonPhaseAdvance[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(-MAX_ADVANCES).map(normalizeLastAdvance).filter((item): item is LessonPhaseAdvance => item !== null);
+}
+
+function normalizeAdvanceCounts(raw: unknown): Partial<Record<LessonAdvanceReason, number>> {
+  if (!raw || typeof raw !== 'object') return {};
+  const counts: Partial<Record<LessonAdvanceReason, number>> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!(ADVANCE_REASONS as readonly string[]).includes(key)) continue;
+    const count = Number(value);
+    if (Number.isFinite(count) && count > 0) counts[key as LessonAdvanceReason] = Math.floor(count);
+  }
+  return counts;
+}
+
+function normalizeLastAdvance(raw: unknown): LessonPhaseAdvance | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const record = raw as Record<string, unknown>;
+  if (!isLessonPhase(record.from) || !isLessonPhase(record.to)) return null;
+  if (typeof record.reason !== 'string' || !(ADVANCE_REASONS as readonly string[]).includes(record.reason)) return null;
+  return {
+    from: record.from,
+    fromSegment: Math.max(1, Number(record.fromSegment) || 1),
+    to: record.to,
+    toSegment: Math.max(1, Number(record.toSegment) || 1),
+    reason: record.reason as LessonAdvanceReason,
+    totalTurns: Math.max(0, Number(record.totalTurns) || 0),
   };
 }
 
@@ -289,6 +368,9 @@ function initialLessonPhaseState(segments: LessonSegment[], exploratory: boolean
     passedPhases: [],
     challengesUpheld: 0,
     targetedKcs: [],
+    advanceCounts: {},
+    lastAdvance: null,
+    advances: [],
   };
 }
 
@@ -345,6 +427,29 @@ function segmentTitle(state: LessonPhaseState, index: number): string {
   return state.segments.find((segment) => segment.index === index)?.title ?? '';
 }
 
+/** 把本次推进的原因记进状态（只留痕，不改任何推进决策）。阶段与分段都没变就不算推进。 */
+function recordAdvance(
+  state: LessonPhaseState,
+  previous: LessonPhaseState,
+  reason: LessonAdvanceReason | null,
+): LessonPhaseState {
+  if (reason === null || (state.phase === previous.phase && state.segment === previous.segment)) return state;
+  const advance: LessonPhaseAdvance = {
+    from: previous.phase,
+    fromSegment: previous.segment,
+    to: state.phase,
+    toSegment: state.segment,
+    reason,
+    totalTurns: state.totalTurns,
+  };
+  return {
+    ...state,
+    advanceCounts: { ...previous.advanceCounts, [reason]: (previous.advanceCounts[reason] ?? 0) + 1 },
+    lastAdvance: advance,
+    advances: [...previous.advances, advance].slice(-MAX_ADVANCES),
+  };
+}
+
 /**
  * 回合开始：算出本轮所处的阶段与给老师的指令。
  *
@@ -363,6 +468,7 @@ export function resolveLessonPhaseTurn(
   let state: LessonPhaseState = { ...previous };
   const skip = ctx.learnerSkipRequested && !ctx.isResume;
   const forcedClose = ctx.forcedClose === true;
+  let advanceReason: LessonAdvanceReason | null = null;
 
   const advanceFrom = (phase: LessonPhase): LessonPhaseState => {
     const next = nextPhaseOf(state, phase);
@@ -371,8 +477,10 @@ export function resolveLessonPhaseTurn(
 
   if (ctx.forcedClose) {
     state = enterPhase(state, 'close', state.segment);
+    advanceReason = 'forced_close';
   } else if (!ctx.isResume && ctx.endIntent && state.phase !== 'close') {
     state = enterPhase(state, 'close', state.segment);
+    advanceReason = 'end_intent';
   } else if (state.phase === 'orient') {
     // 困惑不消耗点名的唯一一轮：学生说「不知道/啥意思」时先在点名里把材料摆出来，
     // 下一轮再进入建构（最多多留一轮，phaseTurns>=2 强制推进，避免卡在点名）。
@@ -380,6 +488,8 @@ export function resolveLessonPhaseTurn(
       && (skip
         || state.phaseTurns >= 2
         || (state.phaseTurns >= 1 && !isLearnerConfusionSignal(ctx.studentMessage)))) {
+      // 原因在改写 state 之前取：enterPhase 会把 phaseTurns 清零
+      advanceReason = skip ? 'learner_skip' : (state.phaseTurns >= 2 ? 'orient_cap' : 'orient_done');
       state = skip
         ? enterPhase(state, state.profile === 'compact' ? 'transfer' : 'integrate', state.segments.length)
         : enterPhase(state, 'build', 1);
@@ -390,7 +500,10 @@ export function resolveLessonPhaseTurn(
       && state.phaseTurns < 2;
     if (!ctx.isResume && skip) {
       state = enterPhase(state, state.profile === 'compact' ? 'transfer' : 'integrate', state.segments.length);
+      advanceReason = 'learner_skip';
     } else if (!ctx.isResume && !holdNoviceCompact && (state.phaseTurns >= BUILD_SEGMENT_TURN_CAP || state.segmentDone)) {
+      // 模型自己说「讲完了」记 segment_done（它的主动收段）；没说讲完却到了回合上限才是被推走
+      advanceReason = state.segmentDone ? 'segment_done' : 'segment_cap';
       state = state.segment < state.segments.length
         ? enterPhase(state, 'build', state.segment + 1)
         : advanceFrom('build');
@@ -398,15 +511,19 @@ export function resolveLessonPhaseTurn(
   } else if (CHECK_PHASES.includes(state.phase)) {
     if (state.totalTurns >= LESSON_PHASE_TURN_CAP) {
       state = enterPhase(state, 'close', state.segments.length);
+      advanceReason = 'turn_cap';
     } else if (!ctx.isResume && !ctx.isSubmission && !ctx.pendingCheckpoint && (state.phasePassed || state.checksInPhase >= 1)) {
       // 提交轮（反馈轮）仍留在本阶段：通过与否都在反馈之后、下一回合开始时才推进
+      advanceReason = state.phasePassed ? 'check_passed' : 'check_attempted';
       state = advanceFrom(state.phase);
     }
   }
 
   if (!forcedClose && state.phase !== 'close' && state.totalTurns >= LESSON_PHASE_TURN_CAP) {
     state = enterPhase(state, 'close', state.segments.length);
+    advanceReason = 'turn_cap';
   }
+  state = recordAdvance(state, previous, advanceReason);
 
   const segmentCount = state.segments.length;
   const inCheck = CHECK_PHASES.includes(state.phase) ? state.phase as LessonCheckKind : null;

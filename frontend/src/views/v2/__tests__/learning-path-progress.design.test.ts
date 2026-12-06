@@ -100,3 +100,55 @@ describe('genStageLabel · 渐进式', () => {
       .toBe('规划阶段与课时');
   });
 });
+
+/**
+ * 单阶段路径（2026-12-05 起合法：小目标允许 1 阶段 1–2 节）与多阶段路径设计全部完成后的
+ * 收尾窗口（KC 映射 / 落库）都会出现「可学 + 设计仍在跑 + 阶段已全部就绪」。
+ * 此时没有「后续阶段」可说——照搬渐进式文案会出现「后续第 1 阶段正在准备（已就绪 1/1）」。
+ */
+describe('阶段全部就绪的收尾窗口：不提「后续阶段」', () => {
+  const singleStageFinishing = {
+    phase: 'stage_design', status: 'processing', canStartLearning: true,
+    completedStages: 1, totalStages: 1, currentStageNumber: 1,
+  };
+
+  it('主行说收尾，不说「后续第 1 阶段正在准备」', () => {
+    const copy = buildGenerationProgress(singleStageFinishing);
+    expect(copy.primary).toBe('课程正在收尾（已就绪 1/1）…');
+    expect(copy.primary).not.toContain('后续');
+  });
+
+  it('副行不承诺「后续阶段会在后台补齐」', () => {
+    const copy = buildGenerationProgress(singleStageFinishing);
+    expect(copy.secondary).toBe('已就绪的课程可以继续学习，稍等片刻即可。');
+    expect(copy.secondary).not.toContain('后续阶段');
+  });
+
+  it('心跳很久时同样不出现「后续设计」', () => {
+    const copy = buildGenerationProgress({ ...singleStageFinishing, heartbeatAt: new Date(Date.now() - 220_000).toISOString() });
+    expect(copy.secondary).not.toContain('后续');
+  });
+
+  it('多阶段路径全部设计完成后的收尾窗口走同一文案', () => {
+    const copy = buildGenerationProgress({
+      phase: 'stage_design', status: 'processing', canStartLearning: true,
+      completedStages: 4, totalStages: 4, currentStageNumber: 4,
+    });
+    expect(copy.primary).toBe('课程正在收尾（已就绪 4/4）…');
+  });
+
+  it('仍有未就绪阶段时保持渐进式文案不变', () => {
+    const copy = buildGenerationProgress({
+      phase: 'stage_design', status: 'processing', canStartLearning: true,
+      completedStages: 1, totalStages: 2, currentStageNumber: 2,
+    });
+    expect(copy.primary).toBe('后续第 2 阶段正在准备（已就绪 1/2）…');
+    expect(copy.secondary).toBe('已就绪的课程可以继续学习，后续阶段会在后台补齐。');
+  });
+
+  it('genStageLabel：全部就绪说「课程收尾中」', () => {
+    expect(genStageLabel(singleStageFinishing)).toBe('课程收尾中');
+    expect(genStageLabel({ ...singleStageFinishing, completedStages: 1, totalStages: 3 }))
+      .toBe('后续阶段准备中（已就绪 1/3）');
+  });
+});

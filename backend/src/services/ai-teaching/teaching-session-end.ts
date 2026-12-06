@@ -401,11 +401,23 @@ export async function endSession(
       });
       recordDegradation({
         source: 'ai-teaching/teaching-session-lifecycle',
-        faultCategory: 'SCHEMA_VIOLATION',
+        faultCategory: 'WRAPUP_MASTERY_CONTRADICTED',
         severity: 'P2_DEGRADED',
         impactedDimensions: ['wrapup.summary.knowledgeItems'],
         mitigationApplied: 'downgrade-mastered-on-negative-evidence',
-        rootCauseMessage: `mastered claims contradicted by lesson negative evidence: ${negativeAdjusted.downgraded.join('、').slice(0, 200)}`,
+        // 2026-12-05：台账必须能追溯到具体哪次判定/哪条误解。此前只记概念名，
+        // 复盘只能看到「这个点被降了」，看不到「因为哪一行」，也无法核对是不是误降。
+        rootCauseMessage: negativeAdjusted.traces
+          .map((trace) => {
+            const detail = trace.evidence.length > 0
+              ? trace.evidence
+                .map((row) => `${row.conceptName}${row.submittedAt ? `@${row.submittedAt}` : ''}=${row.skipped ? 'skipped' : row.passed === false ? 'failed' : 'passed'}`)
+                .join(', ')
+              : 'misconception-ledger-hit';
+            return `${trace.name}[${trace.cause}: ${detail}]${trace.lastPositiveAt ? ` (last pass ${trace.lastPositiveAt})` : ''}`;
+          })
+          .join(' ｜ ')
+          .slice(0, 480),
       });
     }
     // 掌握证据强度门（修复批 10-D2，交流体验评审 §19.2#2）：批 6 闸拦反面，这闸拦「零/弱
@@ -437,11 +449,16 @@ export async function endSession(
       });
       recordDegradation({
         source: 'ai-teaching/teaching-session-lifecycle',
-        faultCategory: 'SCHEMA_VIOLATION',
+        faultCategory: 'WRAPUP_MASTERY_UNSUPPORTED',
         severity: 'P2_DEGRADED',
         impactedDimensions: ['wrapup.summary.knowledgeItems'],
         mitigationApplied: 'cap-mastered-on-insufficient-evidence',
-        rootCauseMessage: `mastered claims lack independent lesson evidence: recall-only=[${evidenceAdjusted.recallDowngraded.join('、').slice(0, 100)}] no-evidence=[${evidenceAdjusted.unverifiedDowngraded.join('、').slice(0, 100)}] single-pass-capped=[${evidenceAdjusted.singlePassCapped.join('、').slice(0, 100)}]`,
+        rootCauseMessage: evidenceAdjusted.traces.length > 0
+          ? evidenceAdjusted.traces
+            .map((trace) => `${trace.name}[${trace.cause}: ${trace.detail}]`)
+            .join(' ｜ ')
+            .slice(0, 480)
+          : `mastered claims lack independent lesson evidence: recall-only=[${evidenceAdjusted.recallDowngraded.join('、').slice(0, 100)}] no-evidence=[${evidenceAdjusted.unverifiedDowngraded.join('、').slice(0, 100)}] single-pass-capped=[${evidenceAdjusted.singlePassCapped.join('、').slice(0, 100)}]`,
       });
     }
     // 无据问题指控剥离（修复批 15-①，wrapup 归因偏差 agnes 形态）：零负证据课的改进建议/
@@ -459,7 +476,7 @@ export async function endSession(
       });
       recordDegradation({
         source: 'ai-teaching/teaching-session-lifecycle',
-        faultCategory: 'SCHEMA_VIOLATION',
+        faultCategory: 'WRAPUP_ADVICE_UNFOUNDED',
         severity: 'P2_DEGRADED',
         impactedDimensions: ['wrapup.summary.advice'],
         mitigationApplied: 'strip-unfounded-problem-advice',

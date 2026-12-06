@@ -93,8 +93,20 @@ describe('hasThinProposalPayload：硬必需字段缺失', () => {
     expect(result.missing.join('；')).toContain('time_per_session');
   });
 
-  it('key_stages 只有 1 条 → thin（需 ≥2）', () => {
+  it('key_stages 只有 1 条 → 不 thin（单点概念可以只有一站，2026-12-05 起 ≥1）', () => {
     const result = hasThinProposalPayload(payloadWith({ key_stages: ['只有一个阶段'] }));
+    expect(result.thin).toBe(false);
+    expect(result.missing).not.toContain('confirmedProposal.key_stages');
+  });
+
+  it('key_stages 为空 → thin', () => {
+    const result = hasThinProposalPayload(payloadWith({ key_stages: [] }));
+    expect(result.thin).toBe(true);
+    expect(result.missing.join('；')).toContain('key_stages');
+  });
+
+  it('key_stages 全是空白串 → thin（条数按有效字符串计）', () => {
+    const result = hasThinProposalPayload(payloadWith({ key_stages: ['  ', ''] }));
     expect(result.thin).toBe(true);
     expect(result.missing.join('；')).toContain('key_stages');
   });

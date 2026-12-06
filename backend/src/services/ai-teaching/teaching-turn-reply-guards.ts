@@ -62,7 +62,8 @@ export async function runTeachingReplyGuards(params: TeachingReplyGuardParams): 
   // 先一口气跑完所有确定性检测器，将命中的问题拼接成一条统一修复指令，最多触发 1 次模型重调，
   // 避免多缺陷同时命中时串行重调 2–7 次（高达 150s 延迟）或后一次修复破坏前一次修复。
   interface CollectedGuardIssue {
-    faultCategory: 'MODEL_ARITHMETIC_MISMATCH' | 'SCHEMA_VIOLATION';
+    faultCategory: 'MODEL_ARITHMETIC_MISMATCH' | 'MODEL_QUESTION_UNFURNISHED'
+      | 'MODEL_BOARD_REFERENCE_MISMATCH' | 'MODEL_QUESTION_REPEATED';
     impactedDimensions: string[];
     mitigationOnRepair: string;
     mitigationOnFallback: string;
@@ -106,7 +107,7 @@ export async function runTeachingReplyGuards(params: TeachingReplyGuardParams): 
       snippet: bareChoice.snippet,
     });
     issues.push({
-      faultCategory: 'SCHEMA_VIOLATION',
+      faultCategory: 'MODEL_QUESTION_UNFURNISHED',
       impactedDimensions: ['teachingReply.choiceQuestion', `task:${context.taskId}`],
       mitigationOnRepair: 'retry-supply-options-instruction',
       mitigationOnFallback: 'flagged-only',
@@ -127,7 +128,7 @@ export async function runTeachingReplyGuards(params: TeachingReplyGuardParams): 
       question: String(checkpointDraft.question ?? '').slice(0, 80),
     });
     issues.push({
-      faultCategory: 'SCHEMA_VIOLATION',
+      faultCategory: 'MODEL_QUESTION_UNFURNISHED',
       impactedDimensions: ['checkpoint.expectedKeywords', `task:${context.taskId}`],
       mitigationOnRepair: 'retry-supply-answer-key',
       mitigationOnFallback: 'drop-checkpoint',
@@ -175,7 +176,7 @@ export async function runTeachingReplyGuards(params: TeachingReplyGuardParams): 
         misses: boardRefMisses.misses,
       });
       issues.push({
-        faultCategory: 'SCHEMA_VIOLATION',
+        faultCategory: 'MODEL_BOARD_REFERENCE_MISMATCH',
         impactedDimensions: ['teachingReply.boardReference', `task:${context.taskId}`],
         mitigationOnRepair: 'retry-board-reference-instruction',
         mitigationOnFallback: 'flagged-only',
@@ -202,7 +203,7 @@ export async function runTeachingReplyGuards(params: TeachingReplyGuardParams): 
         misses: positionMisses.misses,
       });
       issues.push({
-        faultCategory: 'SCHEMA_VIOLATION',
+        faultCategory: 'MODEL_BOARD_REFERENCE_MISMATCH',
         impactedDimensions: ['teachingReply.boardPositionRef', `task:${context.taskId}`],
         mitigationOnRepair: 'retry-board-position-ref-instruction',
         mitigationOnFallback: 'flagged-only',
@@ -224,7 +225,7 @@ export async function runTeachingReplyGuards(params: TeachingReplyGuardParams): 
         snippet: absentBoardRef.snippet,
       });
       issues.push({
-        faultCategory: 'SCHEMA_VIOLATION',
+        faultCategory: 'MODEL_BOARD_REFERENCE_MISMATCH',
         impactedDimensions: ['teachingReply.boardReference', `task:${context.taskId}`],
         mitigationOnRepair: 'retry-board-absent-instruction',
         mitigationOnFallback: 'flagged-only',
@@ -249,7 +250,7 @@ export async function runTeachingReplyGuards(params: TeachingReplyGuardParams): 
       repeated: repeatedQuestion.repeated,
     });
     issues.push({
-      faultCategory: 'SCHEMA_VIOLATION',
+      faultCategory: 'MODEL_QUESTION_REPEATED',
       impactedDimensions: ['teachingReply.questionLoop', `task:${context.taskId}`],
       mitigationOnRepair: 'retry-answered-advance-instruction',
       mitigationOnFallback: 'flagged-only',
@@ -347,7 +348,7 @@ export async function runTeachingReplyGuards(params: TeachingReplyGuardParams): 
       });
       recordDegradation({
         source: 'ai-teaching/teaching-turn-engine',
-        faultCategory: 'SCHEMA_VIOLATION',
+        faultCategory: 'MODEL_OUTPUT_REWRITTEN',
         severity: 'P2_DEGRADED',
         impactedDimensions: ['teachingReply.boardDeixis'],
         mitigationApplied: 'fix-board-axis-deixis-by-label',
@@ -430,7 +431,7 @@ export async function runTeachingReplyGuards(params: TeachingReplyGuardParams): 
         });
         recordDegradation({
           source: 'ai-teaching/teaching-turn-engine',
-          faultCategory: 'SCHEMA_VIOLATION',
+          faultCategory: 'MODEL_OUTPUT_REWRITTEN',
           severity: 'P2_DEGRADED',
           impactedDimensions: ['teachingReply.verdict', `task:${context.taskId}`],
           mitigationApplied: 'prepend-deterministic-verdict-opening',
