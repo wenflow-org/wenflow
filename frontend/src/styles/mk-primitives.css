@@ -1757,14 +1757,15 @@ html[data-theme='dark'] .mk-link,
    只靠明暗差，不用绿、不用蓝、不刷亮白块。绿/蓝会把「换个范围看」画成「状态告警」。
 
    外槽底色比页面底再深半级 → 读作「嵌进去的一条槽」，而不是又一块卡片。
-   高度 = 工具条档减 4（基准 28），与页头相邻下拉/按钮严格等高（成本分析页实测：32px 的下拉并排会上下错字）。
-   2026-12-06 改成跟 --mk-ctrl-h 同源：原先写死 28，2K/4K 字号抬到 14/16 后槽还是 28，
-   里外两层字都挤出框外（页头那次统一只解决了 1080p）。 */
+   高度 = 工具条档（--mk-ctrl-h），与页头下拉/按钮严格等高。
+   2026-12-06 二次走查（用户「这个右上角没有统一设计」）：原先比工具条矮 4（28），
+   而页头已同步取消紧凑档抬到 32，两者并排会上下错字（成本分析页实测）；
+   现在全站只有一种可点控件高度，里外两层随 --mk-ctrl-h 同比抬。 */
 .mk-scope {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  height: calc(var(--mk-ctrl-h) - 4px);
+  height: var(--mk-ctrl-h);
   padding: 2px;
   box-sizing: border-box;
   border: 1px solid var(--mk-scope-track-line);
@@ -1775,7 +1776,7 @@ html[data-theme='dark'] .mk-link,
 }
 .mk-scope__item {
   /* 滑块 = 外槽减上下内衬与描边（2×2 + 2×1 = 6），再留 4 给字距 */
-  height: calc(var(--mk-ctrl-h) - 10px);
+  height: calc(var(--mk-ctrl-h) - 6px);
   padding: 0 10px;
   border: 1px solid transparent;
   border-radius: 4px;

@@ -19,8 +19,8 @@
           aria-label="统计窗口"
           :options="statsRangeOptions"
         />
-        <!-- 2026-12-05 页头统一：动作区一律 mk-btn--sm（28px）。此前用默认尺寸（35px），
-             与成本页 / 执行日志的 28px 并排时高出一头，页头高度全站对不齐。 -->
+        <!-- 2026-12-05 页头统一：动作区一律 mk-btn--sm（高度 = --mk-ctrl-h，与工具条同一档）。
+             此前用默认尺寸（35px），与成本页 / 执行日志的页头按钮并排时高出一头。 -->
         <button type="button" class="mk-btn mk-btn--sm" @click="openBulk">批量模型配置</button>
       </template>
     </MkPageHead>

@@ -35,11 +35,11 @@ defineProps<{ title: string; sub?: string; hint?: string }>();
   flex-wrap: wrap;
   padding: 2px 2px 0;
 }
-/* 标题块最小高度 = 动作区控件高度（2026-12-05）：页名行盒 25px，比 28px 的按钮/下拉矮 3px，
-   于是「有动作区」的页头 30px、「没动作区」的 27px，换页时下方所有内容跟着跳 3px。
+/* 标题块最小高度 = 动作区控件高度（2026-12-05）：页名行盒 25px，比页头按钮矮，
+   于是「有动作区」的页头 30px、「没动作区」的 27px，换页时下方所有内容跟着跳。
    给下沿而不是给 .mk-pagehead 加 min-height：后者在带副文的页会和文字块抢高度。
    取与动作区同一个表达式，2K/4K 抬档时上下沿仍然同步。 */
-.mk-pagehead__text { min-width: 0; min-height: calc(var(--mk-ctrl-h) - 4px); }
+.mk-pagehead__text { min-width: 0; min-height: var(--mk-ctrl-h); }
 .mk-pagehead__title {
   margin: 0;
   /* 页名 20px / 600（2026-12-03 四档排版）：比 KPI 大数字小一档、比正文大一档。
@@ -65,17 +65,19 @@ defineProps<{ title: string; sub?: string; hint?: string }>();
 }
 /* ===== 页头动作区等高（2026-12-05 用户「右上角的头部，都统一了吧」）=====
    动作区是「用户能点的东西」的队列，一排控件必须同高——否则页头高度随各页控件组合跳变。
-   页头是**紧凑档**：比工具条（--mk-ctrl-h）矮一档，读作「页级操作」而非「表格工具」。
-   基准 28px（工具条 32 减 4），并随 --mk-ctrl-h 同比抬（2560 → 36、3400 → 42），
-   否则字号抬到 16px 后，28px 的框会把粗体按钮文字裁掉（2026-12-06 走查实测）。
+   2026-12-06 二次走查（用户「这个右上角没有统一设计」）：此前页头做成「紧凑档」
+   （工具条 32 减 4 = 28），于是页头按钮与紧挨着的表格工具栏（搜索框 / 批量按钮 / 分段器
+   32）在右上角同一列上差出 4px，同一屏里出现两种控件高度。
+   现在取消紧凑档：页头动作区直接用 --mk-ctrl-h，与工具条、详情页 hero、弹层表单同一档，
+   全站只有一种可点控件高度。标题块同步取同一表达式，页名与按钮仍齐平。
    覆盖范围：MkSelect / MkPillSelect / 分段器 / mk-btn / 执行日志的自定义时间输入框。
    用 :deep 是因为这些是子组件内部节点，scoped 样式本来够不到。
-   字级同步降到 micro：小号框里塞正文会显得上下挤。 */
+   字级仍是 micro：页头动作是页级操作，不该用正文级字重抢注意力。 */
 .mk-pagehead__actions :deep(.mk-select__trigger),
 .mk-pagehead__actions :deep(.mk-pill),
 .mk-pagehead__actions :deep(.mk-scope),
 .mk-pagehead__actions :deep(.mk-filter__input) {
-  height: calc(var(--mk-ctrl-h) - 4px);
+  height: var(--mk-ctrl-h);
 }
 .mk-pagehead__actions :deep(.mk-select__trigger),
 .mk-pagehead__actions :deep(.mk-pill),
@@ -84,17 +86,17 @@ defineProps<{ title: string; sub?: string; hint?: string }>();
   font-size: var(--mk-fs-micro);
 }
 .mk-pagehead__actions :deep(.mk-btn) {
-  height: calc(var(--mk-ctrl-h) - 4px);
+  height: var(--mk-ctrl-h);
 }
-/* 自定义时间那组的两个标签（「开始时间 / 结束时间」）是纯文字：同样按 28px 基线居中，
+/* 自定义时间那组的两个标签（「开始时间 / 结束时间」）是纯文字：同样按控件高居中，
    否则 label 在 flex 里拉伸后输入框看着偏下。 */
 .mk-pagehead__actions :deep(.mk-cell-sub) {
   line-height: 1.2;
 }
-/* 动作区里偶有文字注记（如「更新于 刚刚」）：按 28px 基线居中，不再把整行撑高。
+/* 动作区里偶有文字注记（如「更新于 刚刚」）：按控件高居中，不再把整行撑高。
    新页面请优先把它放 sub / hint —— 动作区只放可点的东西。 */
 .mk-pagehead__actions :deep(> span) {
   align-self: center;
-  line-height: calc(var(--mk-ctrl-h) - 4px);
+  line-height: var(--mk-ctrl-h);
 }
 </style>
