@@ -1,6 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- 动态对话模型输出解析与修复 */
 import { logger } from '../../utils/logger';
-import { reconcileGoalConversationOutput } from './output-consistency';
+import {
+  isProposalConfirmChip,
+  PROPOSAL_CONFIRM_CHIP_PATTERN,
+  reconcileGoalConversationOutput,
+} from './output-consistency';
 import { mergeStateDelta } from './delta-merge';
 import { extractStructuredPayload, type GoalStructuredFailureType, type StructuredParseResult, validateGoalConversationStructuredOutput } from './structured-validator';
 import { isPlaceholderValue, mergeUnderstanding, sanitizeUnderstanding, buildCollected } from '../../skills/goal-understanding-composer';
@@ -81,27 +85,9 @@ export function enforceSingleQuestionForUnderstanding(text: string, stage: 'unde
 
 /**
  * 快选里的「确认/放行」语义（2026-10-31 用户走查）。
- *
- * 为什么在 proposing 阶段剔掉：界面在 proposing 已有一处显式确认入口
- * （`V2GoalConversation.vue` 的 `.proposal-invite` 条 → 方案卡内确认），那里写明
- * 「确认动作仍只发生在卡内」。快选再给一条「就按这个方向来」= 同屏两个并列的确认动作，
- * 用户不知道点哪个（用户原话：「又有快选，又有确认方案，到底让用户干什么」）。
- *
- * 而且那条快选点下去**并不会确认**：快选文本照原样发出后只是普通回复（打字确认由
- * goal-confirm-adjudicator 裁决，模型不猜字面），模型自报 ready 又被强制回落 proposing，
- * 用户看到的是点了没反应。剔除确认类快选让「确认动作只发生在卡内」，入口与出口一致。
- *
- * 判据取实测语料（prompt_call_logs 里 136 个 proposing 回合的快选原文）：
- * 确认项都以「就按这个…/方向对…/可以，就按…」这类确认意图开头，调整项则不带；
- * 宁可多剔（少一个可点的调整捷径，用户仍可打字）也不漏剔（漏剔＝原样复现用户报的那个状态）。
+ * 正则定义已收口到 `./output-consistency`（单一真理源），此处仅透传导出以保持既有导入兼容。
  */
-export const PROPOSAL_CONFIRM_CHIP_PATTERN =
-  /(就按|直接按|按)(这个|这版|这样|此方案|这个方案|你的|你说的|你建议的)|^(确认|确定|同意|可以|行|好的?|没问题|就这(么|样)|生成|开始吧)|方向(对|没错|可以)|(^|[，,、\s])确认([，,、\s]|$)/;
-
-/** 该快选是否在表达「确认/放行方案」 */
-export function isProposalConfirmChip(text: string): boolean {
-  return PROPOSAL_CONFIRM_CHIP_PATTERN.test(String(text ?? '').trim());
-}
+export { PROPOSAL_CONFIRM_CHIP_PATTERN, isProposalConfirmChip };
 
 /**
  * proposing 阶段的快选归一化：剔除确认语义项，且**不再凭空补齐**。

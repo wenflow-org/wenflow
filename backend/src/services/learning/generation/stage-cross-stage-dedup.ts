@@ -48,16 +48,26 @@ export interface StageDesignLike {
   subtasks: unknown[];
 }
 
+export type CrossStageDedupMode = 'observe' | 'drop';
+
+export function resolveCrossStageDedupMode(explicit?: CrossStageDedupMode): CrossStageDedupMode {
+  if (explicit === 'observe' || explicit === 'drop') return explicit;
+  return process.env.CROSS_STAGE_DEDUP_MODE === 'drop' ? 'drop' : 'observe';
+}
+
 /**
- * 执行跨阶段复读闸：就地改写 `stageDesignOutputs` 里各阶段的 subtasks，返回删除条数。
- * 返回 0 表示无复读（调用方可据此跳过后续处理，日志也只在真有删除时打）。
+ * 执行跨阶段复读闸（2026-12-06 默认降级为非破坏性观测）：
+ * - mode === 'observe'（默认）：只记录告警与降级台账，不再不可逆删除已生成的课，返回 0；
+ * - mode === 'drop'（显式传参或 CROSS_STAGE_DEDUP_MODE=drop）：就地删除复读任务并返回删除条数。
  */
 export function applyCrossStageDedup(input: {
   pathId: string;
   existingStageTitles: Map<number, string[]>;
   stageDesignOutputs: StageDesignLike[];
+  mode?: CrossStageDedupMode;
 }): number {
   const { pathId, existingStageTitles, stageDesignOutputs } = input;
+  const mode = resolveCrossStageDedupMode(input.mode);
   const designedByNumber = new Map(stageDesignOutputs.map((stage) => [stage.stageNumber, stage]));
   const dedupStages = [...new Set([
     ...existingStageTitles.keys(),
@@ -74,30 +84,36 @@ export function applyCrossStageDedup(input: {
   // 闸门只读 title；StageDesignLike.subtasks 是 unknown[]，这里按闸门要求的最小任务形状收窄
   const dedup = dropCrossStageDuplicates(dedupStages as CrossStageDedupStage<{ title?: string }>[], { threshold: CROSS_STAGE_DEDUP_THRESHOLD });
   if (dedup.dropped.length === 0) return 0;
-  for (const stage of dedup.stages) {
-    const target = designedByNumber.get(stage.stageNumber);
-    if (target) target.subtasks = stage.subtasks;
+
+  if (mode === 'drop') {
+    for (const stage of dedup.stages) {
+      const target = designedByNumber.get(stage.stageNumber);
+      if (target) target.subtasks = stage.subtasks;
+    }
   }
-  logger.warn('[stage-cross-stage-dedup] 删除跨阶段复读任务', {
-    pathId,
-    dropped: dedup.dropped.length,
-    designedTasks: stageDesignOutputs.reduce((n, stage) => n + stage.subtasks.length, 0),
-    samples: dedup.dropped.slice(0, 5).map(
-      (dropped) => `M${dropped.stageNumber}「${dropped.title.slice(0, 22)}」≈M${dropped.duplicateOfStage}(${dropped.similarity})`,
-    ),
-  });
-  // 删课留痕（2026-11-08）：此前被删任务只进 logger，内容随内存对象无声蒸发——
-  // 用户看不到「为什么少了课」，运营查不到删了什么。降级台账落全量被删标题，可查询。
+
+  logger.warn(
+    mode === 'drop' ? '[stage-cross-stage-dedup] 删除跨阶段复读任务' : '[stage-cross-stage-dedup] 检出跨阶段近似复读任务（observe 模式保留不删）',
+    {
+      pathId,
+      mode,
+      detected: dedup.dropped.length,
+      designedTasks: stageDesignOutputs.reduce((n, stage) => n + stage.subtasks.length, 0),
+      samples: dedup.dropped.slice(0, 5).map(
+        (dropped) => `M${dropped.stageNumber}「${dropped.title.slice(0, 22)}」≈M${dropped.duplicateOfStage}(${dropped.similarity})`,
+      ),
+    },
+  );
   recordDegradation({
     source: 'generation/stage-cross-stage-dedup',
     faultCategory: 'CONTENT_DEDUP_DROPPED',
     severity: 'P3_NOTICE',
     impactedDimensions: ['stage-tasks'],
-    mitigationApplied: 'drop-cross-stage-duplicate-titles',
-    rootCauseMessage: `pathId=${pathId} dropped=${dedup.dropped.length}: ${dedup.dropped
+    mitigationApplied: mode === 'drop' ? 'drop-cross-stage-duplicate-titles' : 'observe-cross-stage-duplicate-titles',
+    rootCauseMessage: `pathId=${pathId} mode=${mode} count=${dedup.dropped.length}: ${dedup.dropped
       .slice(0, 10)
       .map((dropped) => `M${dropped.stageNumber}「${dropped.title}」≈M${dropped.duplicateOfStage}(${dropped.similarity})`)
       .join('；')}`,
   });
-  return dedup.dropped.length;
+  return mode === 'drop' ? dedup.dropped.length : 0;
 }

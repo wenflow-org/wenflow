@@ -86,8 +86,11 @@ export function normalizeOutput(parsed: Record<string, any>, input: TeachingTurn
   const control = parsed.control && typeof parsed.control === 'object' ? parsed.control : {};
   const points = Array.isArray(knowledge.points) ? knowledge.points : [];
   const fallbackStrategies = deriveFallbackStrategies(input);
-  const acceptanceEvidence = evaluateAcceptanceCriteriaEvidence(input);
-  const taskCompletionEvidence = evaluateCompletionByTaskProfile(input);
+  // acceptance-evidence-evaluator（44 条正则）已退役且生产零消费；仅在显式开启
+  // ENABLE_RETIRED_ACCEPTANCE_EVIDENCE=1 时计算观测信号，默认不再每轮空跑 44 条正则。
+  const runRetiredEvaluator = process.env.ENABLE_RETIRED_ACCEPTANCE_EVIDENCE === '1';
+  const acceptanceEvidence = runRetiredEvaluator ? evaluateAcceptanceCriteriaEvidence(input) : null;
+  const taskCompletionEvidence = runRetiredEvaluator ? evaluateCompletionByTaskProfile(input) : null;
   const normalizedStrategies = Array.isArray(pedagogy.strategies)
     ? Array.from(new Set(pedagogy.strategies
         .map((item: any) => normalizeAllowedStrategy(item))
@@ -171,21 +174,23 @@ export function normalizeOutput(parsed: Record<string, any>, input: TeachingTurn
     && observableEvidence.substantiveUserTurn;
 
   // 观测信号：规则判定（关键词匹配）结果，仅用于与 LLM 判定对比，不参与完成门禁
-  const completionEvidenceSatisfied = acceptanceEvidence.hasCriteria
-    ? acceptanceEvidence.matched
-    : taskCompletionEvidence.matched;
+  if (acceptanceEvidence && taskCompletionEvidence) {
+    const completionEvidenceSatisfied = acceptanceEvidence.hasCriteria
+      ? acceptanceEvidence.matched
+      : taskCompletionEvidence.matched;
 
-  // 观测：LLM 语义判定与规则判定（关键词匹配）的分歧，用于评估"LLM 判定方案"的收敛质量
-  if (requestedCompletionCandidate && !completionEvidenceSatisfied) {
-    logger.warn('[TeachingTurnAgent] completionCandidate 与规则证据判定分歧（观测信号，不再拦截）', {
-      taskTitle: input.scenario.taskTitle,
-      taskType: input.scenario.taskType,
-      acceptanceCriteria: acceptanceEvidence.acceptanceCriteria,
-      acceptanceMatched: acceptanceEvidence.matched,
-      acceptanceDecision: acceptanceEvidence.decision,
-      taskCompletionMatched: taskCompletionEvidence.matched,
-      taskCompletionReason: taskCompletionEvidence.reason,
-    });
+    // 观测：LLM 语义判定与规则判定（关键词匹配）的分歧，用于评估"LLM 判定方案"的收敛质量
+    if (requestedCompletionCandidate && !completionEvidenceSatisfied) {
+      logger.warn('[TeachingTurnAgent] completionCandidate 与规则证据判定分歧（观测信号，不再拦截）', {
+        taskTitle: input.scenario.taskTitle,
+        taskType: input.scenario.taskType,
+        acceptanceCriteria: acceptanceEvidence.acceptanceCriteria,
+        acceptanceMatched: acceptanceEvidence.matched,
+        acceptanceDecision: acceptanceEvidence.decision,
+        taskCompletionMatched: taskCompletionEvidence.matched,
+        taskCompletionReason: taskCompletionEvidence.reason,
+      });
+    }
   }
 
   // 最近一条用户消息：误解台账的逐字核对窗（confusionPoints 现在与之同源，见 resolveConfusionPoints）
@@ -273,18 +278,22 @@ export function normalizeOutput(parsed: Record<string, any>, input: TeachingTurn
       // 课堂阶段协议（2026-11-26）：build 阶段教师声明「本段讲完了」（学生岔开提问时保持 false）。
       // 同为白名单投影：不透传引擎永远收不到，分段只能靠 3 轮兜底推进。
       ...(control.segmentDone === true ? { segmentDone: true } : {}),
-      completionCandidateEvidence: acceptanceEvidence.hasCriteria
-        ? acceptanceEvidence
-        : {
-            hasCriteria: false,
-            acceptanceCriteria: null,
-            anchorTokens: [],
-            matchedTokens: [],
-            matchedRatio: taskCompletionEvidence.matched ? 1 : 0,
-            learnerEvidenceExcerpt: taskCompletionEvidence.learnerEvidenceExcerpt,
-            decision: taskCompletionEvidence.matched ? 'accepted' : 'rejected',
-            reason: taskCompletionEvidence.reason,
-          },
+      ...(acceptanceEvidence && taskCompletionEvidence
+        ? {
+            completionCandidateEvidence: acceptanceEvidence.hasCriteria
+              ? acceptanceEvidence
+              : {
+                  hasCriteria: false,
+                  acceptanceCriteria: null,
+                  anchorTokens: [],
+                  matchedTokens: [],
+                  matchedRatio: taskCompletionEvidence.matched ? 1 : 0,
+                  learnerEvidenceExcerpt: taskCompletionEvidence.learnerEvidenceExcerpt,
+                  decision: taskCompletionEvidence.matched ? 'accepted' : 'rejected',
+                  reason: taskCompletionEvidence.reason,
+                },
+          }
+        : {}),
       ...(screenedCheckpoint ? { checkpoint: screenedCheckpoint } : {}),
       ...(normalizeWarmupOutcomes(control.warmupOutcomes) ?? {}),
       ...(normalizeSupplement(control.supplement) ?? {}),

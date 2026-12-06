@@ -359,11 +359,8 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
 
     // 核心断言：不再被关键词拦截
     expect(normalized.control.isCompletionCandidate).toBe(true)
-    // 观测信号仍在：规则判定结果为 rejected（措辞不匹配），但不再影响完成判定
-    expect(normalized.control.completionCandidateEvidence).toMatchObject({
-      hasCriteria: true,
-      decision: 'rejected',
-    })
+    // 已退役的 44 条正则评估器默认关闭，不再每轮计算 completionCandidateEvidence
+    expect(normalized.control.completionCandidateEvidence).toBeUndefined()
   })
 
   it('LLM 判定未完成（isCompletionCandidate=false）时保持不完成', async () => {
@@ -402,7 +399,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
     expect(validation).toEqual({ valid: true })
   })
 
-  it('validateParsedOutput：LLM 未完成但回复宣称完成时仍报 MISMATCH（保留防虚假完成）', async () => {
+  it('validateParsedOutput：LLM 未完成但回复宣称完成时降级为观测（不硬拒整轮，交由下游 completionReady 裁决）', async () => {
     await teachingTurnAgentHandler(EDITING_INPUT as any)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
@@ -417,7 +414,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
       control: { isCompletionCandidate: false, shouldTriggerPeer: false },
     }, input)
 
-    expect(validation).toEqual({ valid: false, failureReason: 'TEACHING_TURN_REPLY_COMPLETION_MISMATCH' })
+    expect(validation).toEqual({ valid: true })
   })
 
   it('validateParsedOutput：回复含「已完成一半」的进度陈述但非完成候选时不判废（#163）', async () => {
@@ -476,7 +473,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
     expect(validation).toEqual({ valid: true })
   })
 
-  it('validateParsedOutput：句末「进入下一环节。」推进结论仍报 MISMATCH', async () => {
+  it('validateParsedOutput：句末「进入下一环节。」推进结论降级为观测，不再硬拒整轮', async () => {
     await teachingTurnAgentHandler(EDITING_INPUT as any)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
@@ -491,7 +488,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
       control: { isCompletionCandidate: false, shouldTriggerPeer: false },
     }, input)
 
-    expect(validation).toEqual({ valid: false, failureReason: 'TEACHING_TURN_REPLY_COMPLETION_MISMATCH' })
+    expect(validation).toEqual({ valid: true })
   })
 
   it('validateParsedOutput：句末「已经完成。」非完成候选时不新判废（#163 收窄不得新增命中）', async () => {
@@ -514,7 +511,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
     expect(validation).toEqual({ valid: true })
   })
 
-  it('validateParsedOutput：句末「满足要求。」（不含「已」）非完成候选时仍报 MISMATCH（#163 找回护栏覆盖）', async () => {
+  it('validateParsedOutput：句末「满足要求。」（不含「已」）非完成候选时降级为观测，不再硬拒', async () => {
     await teachingTurnAgentHandler(EDITING_INPUT as any)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
@@ -529,7 +526,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
       control: { isCompletionCandidate: false, shouldTriggerPeer: false },
     }, input)
 
-    expect(validation).toEqual({ valid: false, failureReason: 'TEACHING_TURN_REPLY_COMPLETION_MISMATCH' })
+    expect(validation).toEqual({ valid: true })
   })
 
   it('validateParsedOutput：句末子步进度陈述（「已完成。」）非完成候选时不判废（#163 收窄到范围主语）', async () => {
@@ -559,7 +556,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
     }
   })
 
-  it('validateParsedOutput：带范围主语的句末收束结论仍报 MISMATCH（#163 不放过真收束）', async () => {
+  it('validateParsedOutput：带范围主语的句末收束结论降级为观测，不再硬拒整轮', async () => {
     await teachingTurnAgentHandler(EDITING_INPUT as any)
 
     const [spec, input] = mockCallPrompt.mock.calls[0]
@@ -577,7 +574,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
 
       expect({ reply, validation }).toEqual({
         reply,
-        validation: { valid: false, failureReason: 'TEACHING_TURN_REPLY_COMPLETION_MISMATCH' },
+        validation: { valid: true },
       })
     }
   })

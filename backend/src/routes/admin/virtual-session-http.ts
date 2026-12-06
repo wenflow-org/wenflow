@@ -10,6 +10,14 @@ export function virtualSessionErrorStatus(error: unknown, fallback = 500) {
   const err = asErrorLike(error);
   if (typeof err.statusCode === 'number') return err.statusCode;
   if (typeof err.status === 'number') return err.status;
+
+  // 类型化错误码优先于中文文案启发式
+  const code = typeof err.code === 'string' ? err.code.trim().toUpperCase() : '';
+  if (code === 'NOT_FOUND' || code.endsWith('_NOT_FOUND')) return 404;
+  if (code === 'FORBIDDEN') return 403;
+  if (code === 'VALIDATION_ERROR' || code.startsWith('INVALID_')) return 400;
+  if (code === 'CONFLICT' || code.endsWith('_CONFLICT') || code.endsWith('_STATE_CHANGED')) return 409;
+
   const message = String(err.message || '');
   if (message.includes('不存在')) return 404;
   if (message.includes('不合法') || message.includes('缺少') || message.includes('不支持')) return 400;

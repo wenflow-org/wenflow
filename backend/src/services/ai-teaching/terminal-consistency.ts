@@ -42,10 +42,9 @@ function itemText(item: KnowledgeItemLike): string {
 }
 
 /**
- * wrapup 知识点终态一致性：证据里出现相悖表述时，禁止该点继续输出 mastered / ≥90%。
- * - 命中且 status='mastered' → 降级 learning；
- * - 命中且 progress ≥ 90 → 封顶 89；
- * - 无可核对文本（evidence/reason 都空）→ 不动（证据不足不反过来惩罚）。
+ * wrapup 知识点终态一致性（降级为观测标记）：
+ * 证据里出现相悖表述时，不再用关键词静默改写 status/progress（避免「仍会」类未来风险表述
+ * 误伤真实掌握度证据），仅保留原状态/进度并打上 `terminalConsistencyFlagged: true` 供观测。
  */
 export function applyKnowledgeTerminalConsistency<T extends KnowledgeItemLike>(
   knowledgeItems: T[] | undefined,
@@ -65,9 +64,7 @@ export function applyKnowledgeTerminalConsistency<T extends KnowledgeItemLike>(
     downgraded.push(String(item.name || item.status || 'unknown'));
     return {
       ...item,
-      ...(needsStatusDowngrade ? { status: 'learning' } : {}),
-      ...(needsCap ? { progress: CONTRADICTION_PROGRESS_CAP } : {}),
-      terminalConsistencyDowngraded: true,
+      terminalConsistencyFlagged: true,
     } as T;
   });
   return { knowledgeItems: items, downgraded };

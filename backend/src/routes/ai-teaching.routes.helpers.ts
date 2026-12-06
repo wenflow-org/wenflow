@@ -228,10 +228,14 @@ export const settleIdempotentOperation = async (
 
 export const resolveTeachingError = (error: any, fallbackMessage: string): { status: number; code: string; message: string } => {
   const message = error instanceof Error ? error.message : String(error || fallbackMessage);
-  let status = Number.isInteger(error?.status) && error.status >= 400 && error.status < 500
-    ? error.status
-    : 500;
-  let code = typeof error?.code === 'string' ? error.code : 'INTERNAL_ERROR';
+  const hasExplicitClientStatus = Number.isInteger(error?.status) && error.status >= 400 && error.status < 500;
+  let status = hasExplicitClientStatus ? error.status : 500;
+  let code = typeof error?.code === 'string' && error.code.trim().length > 0 ? error.code : 'INTERNAL_ERROR';
+
+  // 类型化错误码优先于中文文案启发式，避免修改错误提示语意外改变 HTTP 状态码契约
+  if (hasExplicitClientStatus && code !== 'INTERNAL_ERROR') {
+    return { status, code, message };
+  }
 
   if (isTeachingSessionConflictError(error)) {
     status = 409;

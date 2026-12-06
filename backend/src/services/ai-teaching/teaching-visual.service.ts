@@ -616,17 +616,34 @@ export function buildVisualOpportunity(
   messages: TeachingSessionMessage[] | null | undefined,
   taskHint?: string | null,
   taskMaterial?: string | null,
+  options?: { explicitVisualNeed?: boolean | null; explicitKindHint?: string | null },
 ): VisualOpportunity | null {
   if (!isTeachingVisualEnabled() && !isTeachingDiagramOpportunityEnabled()) return null;
+  if (options?.explicitVisualNeed === false) return null;
+
   const list = Array.isArray(messages) ? messages : [];
   const lastAssistant = [...list].reverse().find((message) => message?.role === 'assistant');
   const figureCount = countTeachingFigures(list);
   const figureCapReached = figureCount >= resolveFigureMaxPerSession();
   const lastHasFigure = lastAssistantHasFigure(list);
-  // 形状路由：按「任务标题 + 上一轮讲解」判这段内容该用哪种几何（靶盘/闭环/交集/二分/辐射/…）
-  // 任务标题优先：它决定这节课要处理哪种关系；上一轮讲解只作补充，避免正文里的普通名词（需求/市场）抢先路由。
   const kindHint = chooseFigureKind(taskHint) ?? chooseFigureKind(lastAssistant?.content);
   const kindHintLine = figureKindHintLine(kindHint);
+
+  if (options?.explicitVisualNeed === true) {
+    if (figureCapReached) return null;
+    const resolvedKind = options.explicitKindHint ?? kindHint?.kind ?? null;
+    return {
+      suggested: true,
+      reason: 'structure-content',
+      kindHint: resolvedKind,
+      ruleWhy: '上游模型/前置判定显式建议本轮配图',
+      instruction:
+        '上游已明确建议本轮配图：结合当前概念与结构选择最合适的 figure 或 diagram，'
+        + '图内用中文标签直接承载教学信息，caption 写一句给学生看的说明。'
+        + kindHintLine + '\n'
+        + FIGURE_KIND_GUIDE,
+    };
+  }
   // 2026-11-24「空气读数课」：任务材料是一张带逐格数值的数据表时，matrix/无几何线索
   // 都不该被建议出图——matrix 只画 ✓/—/≡ 的对账判定，喂不进 23/27 这类数字；
   // 模型挑了 matrix 后又会遵守「图文互锁」拒绝在正文贴数，整节课就成了隔空对暗号。

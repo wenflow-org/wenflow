@@ -68,7 +68,7 @@ function summaryWith(overrides: Partial<SessionWrapupSummary>): SessionWrapupSum
 }
 
 describe('validateSessionWrapupParsedOutput：无 reviewHints 时的保持率话术校验', () => {
-  it('违规样本（pcl_b863d7d9）：metricInterpretation.longTerm 带「保持率 + 数值」→ 校验失败', () => {
+  it('违规样本（pcl_b863d7d9）：metricInterpretation.longTerm 带「保持率 + 数值」→ 不硬拒整份总结（交由小句剥离）', () => {
     const summary = summaryWith({
       metricInterpretation: {
         session: '本节课学习压力大，学生处于高认知负荷状态（ktl 7.8）。',
@@ -76,14 +76,13 @@ describe('validateSessionWrapupParsedOutput：无 reviewHints 时的保持率话
       },
     })
     const result = validateSessionWrapupParsedOutput({ summary, evaluation: EVALUATION }, INPUT_NO_HINTS)
-    expect(result.valid).toBe(false)
-    expect((result as any).failureReason).toContain('SESSION_WRAPUP_UNSUPPORTED_RETENTION_CLAIM')
+    expect(result).toEqual({ valid: true })
   })
 
-  it('违规样本：actionPlan 里「记得七成」类表述同样命中', () => {
+  it('违规样本：actionPlan 里「记得七成」类表述同样不硬拒（交由小句剥离）', () => {
     const summary = summaryWith({ actionPlan: ['上次学的闭包现在大概记得七成，本周内复习一次更稳。'] })
     const result = validateSessionWrapupParsedOutput({ summary, evaluation: EVALUATION }, INPUT_NO_HINTS)
-    expect(result.valid).toBe(false)
+    expect(result).toEqual({ valid: true })
   })
 
   it('合规样本（pcl_ca05e333）：声明"未提供数值、不引用百分比"→ 通过（不误伤）', () => {

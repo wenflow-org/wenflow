@@ -148,7 +148,7 @@ export function parseSessionMinutes(value: string | null | undefined): number | 
     if (n !== null) return Math.round(n);
   }
   if (/半\s*小时/.test(text)) return 30;
-  const bare = text.match(new RegExp(`(${NUM})`));
+  const bare = text.match(new RegExp(`^(${NUM})$`));
   if (bare) {
     const n = parseCnNum(bare[1]);
     if (n !== null) return Math.round(n);

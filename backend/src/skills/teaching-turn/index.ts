@@ -507,7 +507,9 @@ export function validateTeachingTurnOutput(parsed: any, input: TeachingTurnInput
   const completionLanguageAllowed = rawCompletionCandidate;
 
   if (hasPrematureCompletionLanguage && !completionLanguageAllowed) {
-    return { valid: false, failureReason: 'TEACHING_TURN_REPLY_COMPLETION_MISMATCH' };
+    logger.warn('[skill:teaching-turn] 未宣称完成候选时正文出现收束措辞（已降级为观测，交由下游 completionReady 裁决）', {
+      replyPreview: reply.slice(0, 80),
+    });
   }
 
   // 有板指代漂移守卫（2026-11-04 无板任务实锤：模型讲「左边那栏…右边第 4 条给了个答案」，

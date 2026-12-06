@@ -30,6 +30,27 @@
 
 export type SelfAssessmentSignal = 'high' | 'medium' | 'low';
 
+import { decide, isDecisionConfigured, isDecisionEnabled } from '../decision';
+import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../decision/types';
+
+export interface SelfAssessmentVerdict {
+  signal: SelfAssessmentSignal | null;
+  source: 'decision' | 'pattern';
+  confidence?: number;
+}
+
+export interface SelfAssessmentResolveOptions {
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  decideImpl?: (
+    request: DecisionRequest,
+    options?: DecisionCallOptions
+  ) => Promise<Pick<DecisionResponse, 'answers' | 'model' | 'provider'>>;
+}
+
+const SELF_ASSESSMENT_CONFIDENCE_MIN = 0.75;
+const SELF_ASSESSMENT_TIMEOUT_MS = 1800;
+
 /**
  * 「过去框架」：命中点前面（同一分句内）是「上次 / 之前 / 当时……」，说明在回顾当时的状态，
  * 不是本轮自评——「之前没搞懂，现在懂了」该算 high，「上次觉得都看懂了，结果忘了」不该算 high。
@@ -214,4 +235,72 @@ export function deriveSelfAssessmentSignal(learnerMessage: string | null | undef
 export function selfAssessmentSignalField(learnerMessage: string | null | undefined): { selfAssessmentSignal?: SelfAssessmentSignal } {
   const signal = deriveSelfAssessmentSignal(learnerMessage);
   return signal ? { selfAssessmentSignal: signal } : {};
+}
+
+/**
+ * 独立自评信号判别（避开主教学模型同轮光环效应，Strict Fail-Open）：
+ * 仅把学生本轮原话送入决策模型 / 限 max_tokens 分类槽位，绝不传入老师回复或 understanding 评分；
+ * 仅当 `SELF_ASSESSMENT_DECISION=1` 或显式注入 `options.decideImpl` 时调用决策模型。
+ */
+export async function resolveSelfAssessmentSignal(
+  learnerMessage: string | null | undefined,
+  options?: SelfAssessmentResolveOptions,
+): Promise<SelfAssessmentVerdict> {
+  const fallback = (): SelfAssessmentVerdict => ({
+    signal: deriveSelfAssessmentSignal(learnerMessage) ?? null,
+    source: 'pattern',
+  });
+
+  const text = typeof learnerMessage === 'string' ? learnerMessage.trim() : '';
+  if (!text) return fallback();
+
+  const useDecision = Boolean(options?.decideImpl)
+    || (process.env.SELF_ASSESSMENT_DECISION === '1' && isDecisionEnabled() && isDecisionConfigured());
+  if (!useDecision) return fallback();
+
+  const decideFn = options?.decideImpl ?? decide;
+  try {
+    const response = await decideFn(
+      {
+        state: { studentMessage: text.slice(0, 600) },
+        questions: {
+          self_assessment: {
+            type: 'choice',
+            question: '学生这句话是否包含对自己当前掌握/理解程度的明确第一人称自评？',
+            instructions: '只看学生自己的明确自评：不要把“好的/嗯/继续”或对题目本身的描述当成自评。过去回顾（如“上次没懂，现在懂了”）按当前状态判。',
+            criteria: {
+              high: '明确表示自己懂了、学会了、有把握',
+              medium: '表示一知半解、有点懂但不确定、或同一句话里既说懂又说没懂',
+              low: '明确表示自己没听懂、不会、卡住了、没思路',
+              none: '没有明确的自我掌握度评价（如纯礼貌应答、直接作答或仅提问）',
+            },
+          },
+        },
+      },
+      { timeoutMs: options?.timeoutMs ?? SELF_ASSESSMENT_TIMEOUT_MS, signal: options?.signal },
+    );
+
+    const ans = response?.answers?.self_assessment;
+    const choice = typeof ans?.choice === 'string' ? ans.choice : '';
+    const probs = ans?.probabilities && typeof ans.probabilities === 'object'
+      ? Object.values(ans.probabilities).map(Number).filter(Number.isFinite)
+      : [];
+    const confidence = probs.length > 0
+      ? Math.max(...probs)
+      : (typeof ans?.confidence === 'number' && Number.isFinite(ans.confidence) ? ans.confidence : 0);
+
+    if (
+      (choice === 'high' || choice === 'medium' || choice === 'low' || choice === 'none')
+      && confidence >= SELF_ASSESSMENT_CONFIDENCE_MIN
+    ) {
+      return {
+        signal: choice === 'none' ? null : choice,
+        source: 'decision',
+        confidence: Number(confidence.toFixed(3)),
+      };
+    }
+    return fallback();
+  } catch {
+    return fallback();
+  }
 }

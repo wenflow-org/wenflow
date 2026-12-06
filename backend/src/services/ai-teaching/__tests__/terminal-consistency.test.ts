@@ -13,13 +13,13 @@ import {
 } from '../terminal-consistency';
 
 describe('applyKnowledgeTerminalConsistency', () => {
-  it('证据含「仍会」且标 mastered/95% → 降级 learning + 封顶 89', () => {
+  it('证据含「仍会」且标 mastered/95% → 保留原状态与进度，仅打观测标记', () => {
     const { knowledgeItems, downgraded } = applyKnowledgeTerminalConsistency([
       { name: '向量组线性相关', status: 'mastered', progress: 95, evidence: '学生说「这类题我仍会搞混符号」' },
     ]);
     expect(downgraded).toEqual(['向量组线性相关']);
     expect(knowledgeItems[0]).toEqual(
-      expect.objectContaining({ status: 'learning', progress: CONTRADICTION_PROGRESS_CAP }),
+      expect.objectContaining({ status: 'mastered', progress: 95, terminalConsistencyFlagged: true }),
     );
   });
 

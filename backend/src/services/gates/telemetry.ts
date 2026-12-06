@@ -122,10 +122,36 @@ export function resetGateStatsForTests(): void {
 
 /** 给调用方拼 fallback 原因用，避免各门自己发明字符串。 */
 export function fallbackOf(error: unknown): GateFallback {
-  const message = String((error as { message?: unknown })?.message ?? error ?? '');
+  const err = error as { name?: unknown; code?: unknown; message?: unknown; cause?: { name?: unknown; code?: unknown; message?: unknown } } | null | undefined;
+  const code = String(err?.code ?? '').trim().toUpperCase();
+  const causeCode = String(err?.cause?.code ?? '').trim().toUpperCase();
+  const name = String(err?.name ?? '');
+  const causeName = String(err?.cause?.name ?? '');
+
+  // 类型化错误码 / 错误名优先于中文文案启发式
+  if (code === 'DECISION_DISABLED' || causeCode === 'DECISION_DISABLED') return 'disabled';
+  if (code === 'DECISION_PROVIDER_NOT_CONFIGURED' || causeCode === 'DECISION_PROVIDER_NOT_CONFIGURED') {
+    return 'not-configured';
+  }
+  if (
+    name === 'AbortError'
+    || causeName === 'AbortError'
+    || code === 'ETIMEDOUT'
+    || code === 'ECONNABORTED'
+    || code === 'ABORT_ERR'
+    || code.includes('TIMEOUT')
+    || causeCode === 'ETIMEDOUT'
+    || causeCode === 'ECONNABORTED'
+    || causeCode === 'ABORT_ERR'
+    || causeCode.includes('TIMEOUT')
+  ) {
+    return 'timeout';
+  }
+
+  const message = String(err?.message ?? error ?? '');
   // 决策 provider 的超时/未配置信息在 DecisionError.cause 里；只看顶层 message 会把
   // 「所有 provider 均调用失败」误判成 error，遥测里就看不到真实降级原因。
-  const causeMessage = String((error as { cause?: { message?: unknown } })?.cause?.message ?? '');
+  const causeMessage = String(err?.cause?.message ?? '');
   const text = `${message} ${causeMessage}`;
   if (/timeout|timed out|abort|超时/i.test(text)) return 'timeout';
   if (/not.?configured|未配置|没有可用/i.test(text)) return 'not-configured';

@@ -12,6 +12,8 @@
 |---|---|---|
 | [SKILL_PROTOCOL_V4.md](architecture/SKILL_PROTOCOL_V4.md) | 活规范 | Skill 协议 SSOT（`prompts/core/*.yaml` / 内存编译 / 字段路由与守门） |
 | [AGENT_SKILL_MANUAL.md](architecture/AGENT_SKILL_MANUAL.md) | 活规范 | Agent / Skill 全景与设计缘由 |
+| [LLM_GUARDRAIL_AND_DECISION_POLICY.md](architecture/LLM_GUARDRAIL_AND_DECISION_POLICY.md) | 活规范 | LLM 门禁与决策模型架构规范（四层边界、红线与微模型实验流程） |
+| [CORE_PROTOCOL_INVARIANTS.md](architecture/CORE_PROTOCOL_INVARIANTS.md) | 活规范 | 核心协议与领域不变量清单（含属性测试索引与已修复反例） |
 | [MODEL_GATEWAY_DESIGN.md](architecture/MODEL_GATEWAY_DESIGN.md) | 活规范 | 模型网关 SSOT（注册表、路由解析、生成参数、可靠性与传输层） |
 | [GOAL_PATH_CLARIFICATION_CONTRACT.md](architecture/GOAL_PATH_CLARIFICATION_CONTRACT.md) | 活规范 | Goal / Path 澄清契约：字段、服务端门控与 Path 消费方式 |
 | [PATH_PRODUCTION_REPLAN_CONTRACT.md](architecture/PATH_PRODUCTION_REPLAN_CONTRACT.md) | 活规范 | 路径生产与重规划契约 |

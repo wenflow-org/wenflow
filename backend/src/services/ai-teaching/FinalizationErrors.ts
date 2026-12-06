@@ -49,16 +49,32 @@ export function classifyFinalizationError(error: unknown): FinalizationErrorInfo
       category: 'conflict'
     };
   }
-  if (code.includes('TIMEOUT') || message.includes('timeout') || message.includes('超时')) {
+  // 类型化 code / HTTP status 优先于中文错误文案启发式，避免文案调整破坏分类契约
+  const upperCode = code.toUpperCase();
+  if (upperCode === 'ETIMEDOUT' || upperCode === 'ECONNABORTED' || upperCode.includes('TIMEOUT')) {
     return { code: 'FINALIZATION_PROVIDER_TIMEOUT', status: 504, retryable: true, category: 'upstream' };
   }
-  if (status === 429 || message.includes('rate limit') || message.includes('限流')) {
+  if (upperCode === 'RATE_LIMITED' || upperCode === 'TOO_MANY_REQUESTS' || status === 429) {
     return { code: 'FINALIZATION_PROVIDER_RATE_LIMITED', status: 503, retryable: true, category: 'upstream' };
   }
-  if (status === 401 || status === 403 || message.includes('api key') || message.includes('认证')) {
+  if (upperCode === 'AUTH_INVALID' || upperCode === 'UNAUTHORIZED' || upperCode === 'FORBIDDEN' || status === 401 || status === 403) {
     return { code: 'FINALIZATION_PROVIDER_AUTH_INVALID', status: 503, retryable: false, category: 'upstream' };
   }
-  if (status >= 500 || message.includes('unavailable') || message.includes('不可用')) {
+  if (upperCode === 'SERVICE_UNAVAILABLE' || upperCode === 'UPSTREAM_UNAVAILABLE' || status >= 500) {
+    return { code: 'FINALIZATION_PROVIDER_UNAVAILABLE', status: 503, retryable: true, category: 'upstream' };
+  }
+
+  // 遗留无 code/status 异常的文案兜底
+  if (message.includes('timeout') || message.includes('超时')) {
+    return { code: 'FINALIZATION_PROVIDER_TIMEOUT', status: 504, retryable: true, category: 'upstream' };
+  }
+  if (message.includes('rate limit') || message.includes('限流')) {
+    return { code: 'FINALIZATION_PROVIDER_RATE_LIMITED', status: 503, retryable: true, category: 'upstream' };
+  }
+  if (message.includes('api key') || message.includes('认证')) {
+    return { code: 'FINALIZATION_PROVIDER_AUTH_INVALID', status: 503, retryable: false, category: 'upstream' };
+  }
+  if (message.includes('unavailable') || message.includes('不可用')) {
     return { code: 'FINALIZATION_PROVIDER_UNAVAILABLE', status: 503, retryable: true, category: 'upstream' };
   }
   return { code: 'FINALIZATION_PERSISTENCE_FAILED', status: 500, retryable: true, category: 'persistence' };

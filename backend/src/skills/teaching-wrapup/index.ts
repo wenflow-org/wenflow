@@ -422,17 +422,10 @@ export function validateSessionWrapupParsedOutput(parsed: unknown, input?: Sessi
     return { valid: false as const, failureReason: 'SESSION_WRAPUP_EVALUATION_INVALID' };
   }
 
-  if (input) {
-    const unsupported = findUnsupportedRetentionClaims(record.summary, hasReviewHints(input));
-    if (unsupported.length > 0) {
-      return {
-        valid: false as const,
-        failureReason:
-          'SESSION_WRAPUP_UNSUPPORTED_RETENTION_CLAIM: 输入未提供记忆保持率（reviewHints），'
-          + `summary 不得出现带数值的保持率/记得成数表述，请删除后重写。命中：${unsupported.slice(0, 3).join(' ｜ ')}`,
-      };
-    }
-  }
+  // 保持率数值断言不再在此处 valid:false 硬拒并整份重生成：
+  // SessionWrapupAgent.generate() 会在后处理阶段调用 stripUnsupportedRetentionClaims
+  // 按小句手术式剥离违规句，保住其余合法总结且不触发 fallback。
+  void input;
 
   return { valid: true as const };
 }

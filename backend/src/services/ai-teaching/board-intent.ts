@@ -60,6 +60,12 @@ export interface IntentSignals {
   lastTeacherText?: string | null;
   /** 当前板面上的数字集合（由调用方给出，缺省则不判换题） */
   boardNumbers?: ReadonlyArray<string> | null;
+  /**
+   * 结构化优先（2026-12-06）：当上游模型已明确输出板书动作时，直接采信而不走散文正则猜词。
+   */
+  explicitBoardAction?: 'keep' | 'update' | 'replace' | 'none' | null;
+  /** 结构化优先：上游模型明确给出的本轮设问类型。 */
+  explicitAskAbout?: BoardAskAbout | null;
 }
 
 const SCENE_WORDS =
@@ -148,37 +154,57 @@ export function decideBoardIntent(signals: IntentSignals): BoardIntent {
 
   const source = teacher.trim() ? teacher : student;
   const fresh = numbersIn(source).filter((n) => !boardNums.has(n));
+
+  const explicitAction = signals.explicitBoardAction;
+  const hasExplicitAction =
+    explicitAction === 'keep' || explicitAction === 'update' || explicitAction === 'replace' || explicitAction === 'none';
+
   // 现场词看**两个人**：数字只认老师（学生话里的数是他的得数），但「挪到水银里」这类
   // 现场变化常常先由学生提出，老师这一句只是在复述旧现场——只看老师会让板落后一轮。
-  const sceneChanged = SCENE_WORDS.test(teacher) || SCENE_WORDS.test(student);
+  const sceneChanged = !hasExplicitAction && (SCENE_WORDS.test(teacher) || SCENE_WORDS.test(student));
   // 时间线题里「假设/假如」本身就足够强：模型会用各种说法包裹它（只随便给一点/换个条件推一推），
   // 继续按搭配词匹配只会漏。非时间线题仍要求「假设 + 形状」两个信号。
-  const hypotheticalOrder =
+  const hypotheticalOrder = !hasExplicitAction && (
     (kind === 'state-strip' && (COUNTERFACTUAL_DETAIL.test(teacher) || HYPOTHETICAL_LEAD.test(teacher))) ||
-    (HYPOTHETICAL_LEAD.test(teacher) && HYPOTHETICAL_SHAPE.test(teacher));
-  const variantChanged =
-    !NOT_EXAMPLE_CHANGE.test(source) && (VARIANT_WORDS.test(teacher) || hypotheticalOrder);
-  // 换场景不要求出现新数字；换例子也可以只靠「改成/拿掉」这类词（语言类课堂没有数字）
-  const exampleChange: ExampleChange = sceneChanged
-    ? 'scene'
-    : fresh.length || variantChanged
-      ? 'variant'
-      : 'none';
-  // 换例信号的来源档位（修复批 4b）：显式换词 > 反事实 > 纯新数字 > 无。shouldSkipExampleRefresh
-  // 只对最弱的 variant-numbers 做二次确认——它最容易把「同例深挖」误判成换例。
-  // 反事实排在显式换词之前：「假设…倒过来」里的「假设」也命中换词表，但反事实是更具体的信号。
-  const changeSignal: BoardIntent['changeSignal'] = sceneChanged
-    ? 'scene'
-    : hypotheticalOrder
-      ? 'hypothetical'
-      : VARIANT_WORDS.test(teacher) && !NOT_EXAMPLE_CHANGE.test(source)
-        ? 'variant-words'
-        : fresh.length
-          ? 'variant-numbers'
-          : 'none';
+    (HYPOTHETICAL_LEAD.test(teacher) && HYPOTHETICAL_SHAPE.test(teacher))
+  );
+  const variantChanged = !hasExplicitAction
+    && !NOT_EXAMPLE_CHANGE.test(source)
+    && (VARIANT_WORDS.test(teacher) || hypotheticalOrder);
 
-  const askAbout = defaultAskAbout(kind, taskType);
-  const reasonParts: string[] = [`图型 ${kind || '?'}/${taskType || '?'} → 问「${askAbout}」`];
+  // 结构化字段优先：上游给出 explicitBoardAction 时直接映射，绕开散文关键词猜词
+  const exampleChange: ExampleChange = hasExplicitAction
+    ? (explicitAction === 'replace' ? 'scene' : explicitAction === 'update' ? 'variant' : 'none')
+    : sceneChanged
+      ? 'scene'
+      : fresh.length || variantChanged
+        ? 'variant'
+        : 'none';
+
+  const changeSignal: BoardIntent['changeSignal'] = hasExplicitAction
+    ? (explicitAction === 'replace' ? 'scene' : explicitAction === 'update' ? 'variant-words' : 'none')
+    : sceneChanged
+      ? 'scene'
+      : hypotheticalOrder
+        ? 'hypothetical'
+        : VARIANT_WORDS.test(teacher) && !NOT_EXAMPLE_CHANGE.test(source)
+          ? 'variant-words'
+          : fresh.length
+            ? 'variant-numbers'
+            : 'none';
+
+  const validExplicitAskAbout =
+    signals.explicitAskAbout === 'fork'
+    || signals.explicitAskAbout === 'condition'
+    || signals.explicitAskAbout === 'order'
+    || signals.explicitAskAbout === 'mapping'
+    || signals.explicitAskAbout === 'none';
+  const askAbout = validExplicitAskAbout ? signals.explicitAskAbout! : defaultAskAbout(kind, taskType);
+  const reasonParts: string[] = [
+    hasExplicitAction
+      ? `结构化板书动作 ${explicitAction} → 问「${askAbout}」`
+      : `图型 ${kind || '?'}/${taskType || '?'} → 问「${askAbout}」`,
+  ];
   if (exampleChange === 'variant') {
     reasonParts.push(
       fresh.length ? `老师宣布了新数据 ${fresh.slice(0, 4).join('/')} → 同结构换数` : '老师换了例子（无新数值）→ 同结构改写',

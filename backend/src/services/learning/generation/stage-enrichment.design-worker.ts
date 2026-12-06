@@ -378,136 +378,28 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
       // 跨阶段动作族复读拦截（2026-11-18 外评）：标题相似度闸抓不到「换材料重做同一动作」。
       // 阶段 2 若只把阶段 1 的「指认组件 / 抽掉组件看露馅」换一段记录再做一遍，带修复提示重调一次；
       // 重调仍重复则保留原产出并留痕（宁可留痕，不静默清空阶段）。
-      if (globalStageIndex > 0) {
-        // 渐进/追加 run 只设计当前阶段，stageDesignOutputs 里没有前序阶段 → 从全量快照的
-        // 已落库任务补齐，否则跨阶段动作族复读闸在渐进模式下对新路径全程空转。
-        const priorTasks = [
-          ...allMilestones
-            .slice(0, globalStageIndex)
-            .flatMap((m) => (Array.isArray((m as any).subtasks) ? (m as any).subtasks : []))
-            .map((task: any) => ({
-              title: task.title,
-              type: task.taskType ?? null,
-              description: task.description ?? null,
-            })),
-          ...stageDesignOutputs
-            .filter((stage) => stage.stageNumber < milestone.stageNumber)
-            .flatMap((stage) => stage.subtasks as Array<Record<string, unknown>>),
-        ];
-        const actionRepeat = detectCrossStageActionRepeat(
-          stageTasks as Array<Record<string, unknown>>,
-          priorTasks,
-        );
-        if (actionRepeat.repeated) {
-          logger.warn('[stage-action-diversity] 检出跨阶段动作族重复，带修复提示重调一次', {
-            pathId: learningPath.id,
-            stageNumber: milestone.stageNumber,
-            repeatedFamilies: actionRepeat.repeatedFamilies,
-            previousExamples: actionRepeat.previousExamples,
-          });
-          // produce（论文/成稿产出）留给最后一个阶段，前序阶段不再把「写正文」当新动作族。
-          const availableFamilies = (['diagnose', 'design', 'build', 'produce', 'transfer'] as const)
-            .filter((family) => family !== 'produce' || isFinalStage)
-            .filter((family) => !actionRepeat.previousFamilies.includes(family));
-          const retryResult = await executeSkill(stageDesignerDefinition, {
-            ...stageDesignerInput,
-            repairHints: {
-              actionDiversityFixes: {
-                reason: '本阶段任务与前序阶段使用了同一动作族，只是换了材料；学习者会感到同一节课又上了一遍',
-                previousFamilies: actionRepeat.previousFamilies,
-                repeatedFamilies: actionRepeat.repeatedFamilies,
-                previousExamples: actionRepeat.previousExamples,
-                requiredNewFamilies: availableFamilies,
-                rules: `重写本阶段任务：至少引入一个新动作族（${isFinalStage ? '诊断/纠错、设计/映射、搭建/配置、论证/产出、迁移/综合' : '诊断/纠错、设计/映射、搭建/配置、迁移/综合；论文正文产出留给最后一个阶段'}），不得再让学习者在另一段记录里指认组件、对比缺失组件或重做前序动作；材料可以换，但动作必须升级。`,
-              },
-            },
-          } as any).catch((error: unknown) => {
-            logger.warn('[stage-action-diversity] 修复重调失败，保留原产出', {
-              pathId: learningPath.id,
-              stageNumber: milestone.stageNumber,
-              error: String(error).slice(0, 200),
-            });
-            return null;
-          });
-          const retryTasks = Array.isArray((retryResult as any)?.subtasks)
-            ? (retryResult as any).subtasks as Array<Record<string, unknown>>
-            : [];
-          if (retryTasks.length > 0) {
-            const after = detectCrossStageActionRepeat(retryTasks, priorTasks);
-            if (!after.repeated) {
-              stageTasks = clampStageTasksToHints(retryTasks, stageHints || (normalizedInput as any)?.planningHints, { skipCountCap: true });
-              logger.warn('[stage-action-diversity] 修复重调采纳', {
-                pathId: learningPath.id,
-                stageNumber: milestone.stageNumber,
-                beforeFamilies: actionRepeat.repeatedFamilies,
-                afterFamilies: after.currentFamilies,
-              });
-            } else {
-              logger.warn('[stage-action-diversity] 修复重调仍重复，保留原产出', {
-                pathId: learningPath.id,
-                stageNumber: milestone.stageNumber,
-                families: after.repeatedFamilies,
-              });
-            }
-          }
-        }
-      }
-      // 验收越界拦截（2026-10-26 外部评审 #4/#5）：platformJudgment=not_judgeable 时，
-      // 验收词必须落在「学习者文字自述 + 可记录练习事实」上——平台是纯文本的，琴声/手型
-      // 进不了系统，「声音清晰无闷响」「手型标准」这类判据给了下游 teaching 判官一个
-      // 永远无法执行的标准，只能放水（学习者复述形容词即通关）。这里确定性检测越界验收，
-      // 命中则带 repairHints.acceptanceFixes 重调**一次**；重调仍越界则放行并留审计
-      // （不阻塞、不改写文本——自动拼接前缀会改写语义，比越界更糟）。
-      // 2026-12-05：检测改为**与 platformJudgment 无关，始终生效**——文字课堂既没有音视频通道，
-      // 也不判手绘动作质量，这跟这条路径被归到哪一类（judgeable_output / not_judgeable）无关。
-      // 此前只在 not_judgeable 时检测，于是汇报类路径的「录音回放能指出每段落在骨架中的位置」漏检。
+      const priorTasks: Array<Record<string, unknown>> = globalStageIndex > 0
+        ? [
+            ...allMilestones
+              .slice(0, globalStageIndex)
+              .flatMap((m) => (Array.isArray((m as any).subtasks) ? (m as any).subtasks : []))
+              .map((task: any) => ({
+                title: task.title,
+                type: task.taskType ?? null,
+                description: task.description ?? null,
+              })),
+            ...stageDesignOutputs
+              .filter((stage) => stage.stageNumber < milestone.stageNumber)
+              .flatMap((stage) => stage.subtasks as Array<Record<string, unknown>>),
+          ]
+        : [];
+      const actionRepeat = globalStageIndex > 0
+        ? detectCrossStageActionRepeat(stageTasks as Array<Record<string, unknown>>, priorTasks)
+        : null;
+
       const stagePlatformJudgment = (stageNormalizedInput as any)?.learnerProfile?.platformJudgment;
-      {
-        const violations = detectUnjudgeableAcceptance(stageTasks as Array<Record<string, unknown>>);
-        if (violations.length > 0) {
-          logger.warn('[stage-judgeability] 验收越界（音视频/身体动作类），带修复提示重调一次', {
-            pathId: learningPath.id,
-            stageNumber: milestone.stageNumber,
-            platformJudgment: stagePlatformJudgment ?? null,
-            violations: violations.map((v) => v.taskTitle),
-          });
-          const retryResult = await executeSkill(stageDesignerDefinition, {
-            ...stageDesignerInput,
-            repairHints: {
-              acceptanceFixes: {
-                reason: '以下任务的验收标准要求平台判定它看不到/听不到的身体动作或声音属性，平台只能依据学习者的文字记录判断',
-                rules: '验收必须改写为「平台不判动作质量，只接收学习者自述/复盘」；不得要求打卡、记录练习量或用自评练习事实冒充动作验收；若任务无法删除，保留原理/归因说明，不得生成训练计划或打卡课表。' +
-                  '涉及口头表达时唯一允许的文本等价物是「让学习者把开口说的内容逐字转写贴进来」，验收落在转写文本上；不得写「录音回放能指出…」「录像里看到…」。',
-                tasks: violations,
-              },
-            },
-          } as any).catch((error: unknown) => {
-            logger.warn('[stage-judgeability] 验收修复重调失败，保留原产出', {
-              pathId: learningPath.id,
-              stageNumber: milestone.stageNumber,
-              error: String(error).slice(0, 200),
-            });
-            return null;
-          });
-          const retryTasks = Array.isArray((retryResult as any)?.subtasks) ? (retryResult as any).subtasks as Array<Record<string, unknown>> : [];
-          if (retryTasks.length > 0) {
-            const remaining = detectUnjudgeableAcceptance(retryTasks);
-            if (remaining.length < violations.length) {
-              stageTasks = clampStageTasksToHints(retryTasks, stageHints || (normalizedInput as any)?.planningHints, { skipCountCap: true });
-              logger.warn('[stage-judgeability] 验收修复重调采纳', {
-                pathId: learningPath.id,
-                stageNumber: milestone.stageNumber,
-                before: violations.length,
-                after: remaining.length,
-              });
-            }
-          }
-        }
-      }
-      // 工件生产课拦截（2026-11-09 外评「伪 PBL 造表味」结构手术第 1 刀）：非创作类学科的
-      // 任务被写成「产出XX清单/定稿/回写」时，带修复提示重调一次；仍命中放行留痕
-      // （不阻塞、不改写文本——与验收越界守卫同一形状：误伤代价=一次重调，漏检代价=
-      // 学习者花一节课替系统做表）。创作类学科（代码/文章/攻略等）工件即目标，不拦。
+      const judgeabilityViolations = detectUnjudgeableAcceptance(stageTasks as Array<Record<string, unknown>>);
+
       const artifactCraftText = [
         (normalizedInput as any)?.problemSpace?.realProblem,
         (normalizedInput as any)?.problemSpace?.scenario,
@@ -516,45 +408,97 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
         (normalizedInput as any)?.subject,
         (normalizedInput as any)?.goal,
       ].filter((v) => typeof v === 'string' && v.trim()).join(' ');
-      if (!looksLikeCraftSubject(artifactCraftText)) {
-        const artifactViolations = detectArtifactProductionTasks(stageTasks as Array<Record<string, unknown>>);
-        if (artifactViolations.length > 0) {
-          logger.warn('[stage-artifact] 非创作类路径检出文书生产课，带修复提示重调一次', {
+      const isCraftSubject = looksLikeCraftSubject(artifactCraftText);
+      const artifactViolations = !isCraftSubject
+        ? detectArtifactProductionTasks(stageTasks as Array<Record<string, unknown>>)
+        : [];
+
+      const mergedRepairHints: Record<string, unknown> = {};
+      if (actionRepeat?.repeated) {
+        logger.warn('[stage-action-diversity] 检出跨阶段动作族重复，合并进单次修复重调', {
+          pathId: learningPath.id,
+          stageNumber: milestone.stageNumber,
+          repeatedFamilies: actionRepeat.repeatedFamilies,
+          previousExamples: actionRepeat.previousExamples,
+        });
+        const availableFamilies = (['diagnose', 'design', 'build', 'produce', 'transfer'] as const)
+          .filter((family) => family !== 'produce' || isFinalStage)
+          .filter((family) => !actionRepeat.previousFamilies.includes(family));
+        mergedRepairHints.actionDiversityFixes = {
+          reason: '本阶段任务与前序阶段使用了同一动作族，只是换了材料；学习者会感到同一节课又上了一遍',
+          previousFamilies: actionRepeat.previousFamilies,
+          repeatedFamilies: actionRepeat.repeatedFamilies,
+          previousExamples: actionRepeat.previousExamples,
+          requiredNewFamilies: availableFamilies,
+          rules: `重写本阶段任务：至少引入一个新动作族（${isFinalStage ? '诊断/纠错、设计/映射、搭建/配置、论证/产出、迁移/综合' : '诊断/纠错、设计/映射、搭建/配置、迁移/综合；论文正文产出留给最后一个阶段'}），不得再让学习者在另一段记录里指认组件、对比缺失组件或重做前序动作；材料可以换，但动作必须升级。`,
+        };
+      }
+      if (judgeabilityViolations.length > 0) {
+        logger.warn('[stage-judgeability] 验收越界（音视频/身体动作类），合并进单次修复重调', {
+          pathId: learningPath.id,
+          stageNumber: milestone.stageNumber,
+          platformJudgment: stagePlatformJudgment ?? null,
+          violations: judgeabilityViolations.map((v) => v.taskTitle),
+        });
+        mergedRepairHints.acceptanceFixes = {
+          reason: '以下任务的验收标准要求平台判定它看不到/听不到的身体动作或声音属性，平台只能依据学习者的文字记录判断',
+          rules: '验收必须改写为「平台不判动作质量，只接收学习者自述/复盘」；不得要求打卡、记录练习量或用自评练习事实冒充动作验收；若任务无法删除，保留原理/归因说明，不得生成训练计划或打卡课表。' +
+            '涉及口头表达时唯一允许的文本等价物是「让学习者把开口说的内容逐字转写贴进来」，验收落在转写文本上；不得写「录音回放能指出…」「录像里看到…」。',
+          tasks: judgeabilityViolations,
+        };
+      }
+      if (artifactViolations.length > 0) {
+        logger.warn('[stage-artifact] 非创作类路径检出文书生产课，合并进单次修复重调', {
+          pathId: learningPath.id,
+          stageNumber: milestone.stageNumber,
+          violations: artifactViolations.map((v) => v.taskTitle),
+        });
+        mergedRepairHints.artifactFixes = {
+          reason: '以下任务是「文书生产课」（让学习者产出清单/卡片/流程图/定稿），而清单一类文档是给学生的教具，不是要花一节课生产的功课',
+          rules: '改写成综合实战：把本阶段学的判断与方法在无提示条件下连续应用到带陷阱的新例上并验收做对质量（如「5 个真题分子不看提示连判并写依据」「综合分录 10 题做对 7 道」）；标题/描述/验收里不得出现「产出/定稿/回写/固化 + 清单/卡/流程图」组合；错题要点由平台课后自动生成，不占课时',
+          tasks: artifactViolations,
+        };
+      }
+
+      // 三合一合并修复：最多重调 1 次 stage designer，避免串联 3 次 64k 全量重生成。
+      if (Object.keys(mergedRepairHints).length > 0) {
+        const retryResult = await executeSkill(stageDesignerDefinition, {
+          ...stageDesignerInput,
+          repairHints: mergedRepairHints,
+        } as any).catch((error: unknown) => {
+          logger.warn('[stage-repair] 合并修复重调失败，保留原产出', {
             pathId: learningPath.id,
             stageNumber: milestone.stageNumber,
-            violations: artifactViolations.map((v) => v.taskTitle),
+            hints: Object.keys(mergedRepairHints),
+            error: String(error).slice(0, 200),
           });
-          const artifactRetry = await executeSkill(stageDesignerDefinition, {
-            ...stageDesignerInput,
-            repairHints: {
-              artifactFixes: {
-                reason: '以下任务是「文书生产课」（让学习者产出清单/卡片/流程图/定稿），而清单一类文档是给学生的教具，不是要花一节课生产的功课',
-                rules: '改写成综合实战：把本阶段学的判断与方法在无提示条件下连续应用到带陷阱的新例上并验收做对质量（如「5 个真题分子不看提示连判并写依据」「综合分录 10 题做对 7 道」）；标题/描述/验收里不得出现「产出/定稿/回写/固化 + 清单/卡/流程图」组合；错题要点由平台课后自动生成，不占课时',
-                tasks: artifactViolations,
-              },
-            },
-          } as any).catch((error: unknown) => {
-            logger.warn('[stage-artifact] 文书课修复重调失败，保留原产出', {
+          return null;
+        });
+        const retryTasks = Array.isArray((retryResult as any)?.subtasks)
+          ? (retryResult as any).subtasks as Array<Record<string, unknown>>
+          : [];
+        if (retryTasks.length > 0) {
+          const beforeScore = (actionRepeat?.repeated ? 1 : 0) + judgeabilityViolations.length + artifactViolations.length;
+          const afterActionRepeat = globalStageIndex > 0 ? detectCrossStageActionRepeat(retryTasks, priorTasks) : null;
+          const afterJudgeability = detectUnjudgeableAcceptance(retryTasks);
+          const afterArtifact = !isCraftSubject ? detectArtifactProductionTasks(retryTasks) : [];
+          const afterScore = (afterActionRepeat?.repeated ? 1 : 0) + afterJudgeability.length + afterArtifact.length;
+          if (afterScore < beforeScore) {
+            stageTasks = clampStageTasksToHints(retryTasks, stageHints || (normalizedInput as any)?.planningHints, { skipCountCap: true });
+            logger.warn('[stage-repair] 合并修复重调采纳', {
               pathId: learningPath.id,
               stageNumber: milestone.stageNumber,
-              error: String(error).slice(0, 200),
+              hints: Object.keys(mergedRepairHints),
+              beforeScore,
+              afterScore,
             });
-            return null;
-          });
-          const artifactRetryTasks = Array.isArray((artifactRetry as any)?.subtasks)
-            ? (artifactRetry as any).subtasks as Array<Record<string, unknown>>
-            : [];
-          if (artifactRetryTasks.length > 0) {
-            const artifactRemaining = detectArtifactProductionTasks(artifactRetryTasks);
-            if (artifactRemaining.length < artifactViolations.length) {
-              stageTasks = clampStageTasksToHints(artifactRetryTasks, stageHints || (normalizedInput as any)?.planningHints);
-              logger.warn('[stage-artifact] 文书课修复重调采纳', {
-                pathId: learningPath.id,
-                stageNumber: milestone.stageNumber,
-                before: artifactViolations.length,
-                after: artifactRemaining.length,
-              });
-            }
+          } else {
+            logger.warn('[stage-repair] 合并修复重调未改善问题数，保留原产出', {
+              pathId: learningPath.id,
+              stageNumber: milestone.stageNumber,
+              beforeScore,
+              afterScore,
+            });
           }
         }
       }

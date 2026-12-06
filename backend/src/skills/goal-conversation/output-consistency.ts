@@ -130,9 +130,17 @@ export function reconcileSuccessCriteriaCount(
   return { understanding: next, changed };
 }
 
-/** 确认类快选（含「就按五站走」这种带数量的放行语）。 */
-const CONFIRM_CHIP_RE =
-  /^(就按|直接按|按).{0,18}(走|排|来|办|开始)$|^(确认|确定|同意|可以|行|好的?|没问题|就这(?:么|样)|生成|开始吧)|(?:^|[，,、\s])确认(?:[，,、\s]|$)/;
+/**
+ * 确认类快选单一真理源（合并原 goal-conversation.parser 与 output-consistency 双份正则）：
+ * 既覆盖「就按这个/此方案/你建议的」「方向对/没错/可以」，也覆盖「就按五站走」等带数量的放行语。
+ */
+export const PROPOSAL_CONFIRM_CHIP_PATTERN =
+  /(就按|直接按|按)(这个|这版|这样|此方案|这个方案|你的|你说的|你建议的)|^(就按|直接按|按).{0,18}(走|排|来|办|开始)$|^(确认|确定|同意|可以|行|好的?|没问题|就这(?:么|样)|生成|开始吧)|方向(对|没错|可以)|(?:^|[，,、\s])确认(?:[，,、\s]|$)/;
+
+/** 该快选是否在表达「确认/放行方案」 */
+export function isProposalConfirmChip(text: string): boolean {
+  return PROPOSAL_CONFIRM_CHIP_PATTERN.test(String(text ?? '').trim());
+}
 
 function normalizeChipText(text: string): string {
   return String(text || '').replace(/[\s，,。.、；;：:！!？?]/g, '').toLowerCase();
@@ -152,7 +160,7 @@ export function reconcileProposingQuickReplies(
   for (const item of quickReplies) {
     const text = String(item?.text || '').trim();
     if (!text) continue;
-    if (CONFIRM_CHIP_RE.test(text)) continue;
+    if (isProposalConfirmChip(text)) continue;
     const key = normalizeChipText(text);
     if (seen.has(key)) continue;
     seen.add(key);

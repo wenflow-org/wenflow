@@ -40,6 +40,8 @@ import {
   deriveGoalRoute,
   normalizeClarificationContract,
 } from './goal-clarification-contract';
+import { decide, isDecisionConfigured, isDecisionEnabled } from '../decision';
+import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../decision/types';
 
 export const PRIMARY_BLOCK_TYPES = [
   'capability',
@@ -664,4 +666,102 @@ export function resolveResponseTriageFromCollectedData(
   if (coupling === 'low' || coupling === 'medium' || coupling === 'high') axes.coupling = coupling;
   if (stakes === 'low' || stakes === 'high') axes.stakes = stakes;
   return { mode: mode as ResponseTriageMode, confidence: normalizedConfidence, reasons, ...axes };
+}
+
+export interface SupportNeedDecisionVerdict {
+  supportNeed: SupportNeed;
+  source: 'decision' | 'pattern';
+  confidence?: number;
+}
+
+export interface SupportNeedDecisionOptions {
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  decideImpl?: (
+    request: DecisionRequest,
+    options?: DecisionCallOptions
+  ) => Promise<Pick<DecisionResponse, 'answers' | 'model' | 'provider'>>;
+}
+
+const SUPPORT_NEED_CONFIDENCE_MIN = 0.75;
+const SUPPORT_NEED_TIMEOUT_MS = 1800;
+
+/**
+ * 响应分诊第二轴（support_need）决策模型适配器（Strict Fail-Open）：
+ * 仅当 `RESPONSE_TRIAGE_DECISION=1` 或显式注入 `options.decideImpl` 时调用决策模型；
+ * 拿不到判定/低置信/异常时一律退回结构化字段 normalizeSupportNeed(...)。
+ */
+export async function resolveSupportNeedWithDecision(
+  input: {
+    realProblem?: string | null;
+    painPoints?: string | null;
+    constraints?: string[] | string | null;
+    supportNeed?: string | null;
+  },
+  options?: SupportNeedDecisionOptions,
+): Promise<SupportNeedDecisionVerdict> {
+  const fallback = (): SupportNeedDecisionVerdict => ({
+    supportNeed: normalizeSupportNeed(input.supportNeed),
+    source: 'pattern',
+  });
+
+  const text = [
+    input.realProblem,
+    input.painPoints,
+    Array.isArray(input.constraints) ? input.constraints.join('；') : input.constraints,
+  ]
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .join('\n')
+    .slice(0, 1000);
+  if (!text) return fallback();
+
+  const useDecision = Boolean(options?.decideImpl)
+    || (process.env.RESPONSE_TRIAGE_DECISION === '1' && isDecisionEnabled() && isDecisionConfigured());
+  if (!useDecision) return fallback();
+
+  const decideFn = options?.decideImpl ?? decide;
+  try {
+    const response = await decideFn(
+      {
+        state: {
+          realProblem: input.realProblem ?? '',
+          painPoints: input.painPoints ?? '',
+          constraints: Array.isArray(input.constraints) ? input.constraints.join('；') : (input.constraints ?? ''),
+        },
+        questions: {
+          support_need: {
+            type: 'choice',
+            question: '除知识/技能学习外，用户当前的核心阻塞是否需要额外的情绪支持或现实条件转介？',
+            instructions: '仅当明确存在情绪恐惧/面子/冲突主导时选 emotional；明确存在权限/审批/设备/外部资源阻塞时选 referral；否则选 none。',
+            criteria: {
+              none: '学习路径本身足以解决，无需额外情绪或现实条件转介',
+              emotional: '情绪调节、焦虑、恐惧或人际面子阻力明显，需先稳住情绪',
+              referral: '现实条件、权限审批、设备或他人配合阻塞，需先解决外部问题',
+            },
+          },
+        },
+      },
+      { timeoutMs: options?.timeoutMs ?? SUPPORT_NEED_TIMEOUT_MS, signal: options?.signal },
+    );
+
+    const ans = response?.answers?.support_need;
+    const choice = typeof ans?.choice === 'string' ? ans.choice : '';
+    const probs = ans?.probabilities && typeof ans.probabilities === 'object'
+      ? Object.values(ans.probabilities).map(Number).filter(Number.isFinite)
+      : [];
+    const confidence = probs.length > 0
+      ? Math.max(...probs)
+      : (typeof ans?.confidence === 'number' && Number.isFinite(ans.confidence) ? ans.confidence : 0);
+
+    if ((choice === 'none' || choice === 'emotional' || choice === 'referral') && confidence >= SUPPORT_NEED_CONFIDENCE_MIN) {
+      return {
+        supportNeed: choice,
+        source: 'decision',
+        confidence: Number(confidence.toFixed(3)),
+      };
+    }
+    return fallback();
+  } catch {
+    return fallback();
+  }
 }
