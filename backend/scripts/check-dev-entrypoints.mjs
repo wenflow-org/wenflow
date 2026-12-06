@@ -63,7 +63,7 @@ const ALLOWLIST_FILES = new Map([
   ['backend/restart.mjs', '唯一入口：内部本来就要 netstat + taskkill'],
   ['backend/scripts/check-dev-entrypoints.mjs', '门禁自身：规则字符串会自匹配'],
   ['docker-start.sh', '容器内「端口是否已监听」探测，不管理 node 进程生命周期'],
-  ['doc/DEV_SCRIPTS.md', '运维手册口径由另一条线维护（#80 已登记该处已过时）；门禁不越权改它'],
+  ['doc/guides/DEV_SCRIPTS.md', '运维手册口径由另一条线维护（#80 已登记该处已过时）；门禁不越权改它'],
 ]);
 
 /** 目录级豁免：历史快照按只读留档，描述的是当时流程。 */
