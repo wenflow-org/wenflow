@@ -79,7 +79,7 @@ describe('画像页 → 来源卡（双向互链）', () => {
   it('身份卡本身：菜单叫「查看身份卡」，点击带 from 指向本画像（返回靠面包屑回跳）', async () => {
     const w = await mountProfile();
     expect(w.text()).toContain('高一学生小陈');
-    const trigger = w.find('.vp-tabsrow__ops .mk-menu__btn');
+    const trigger = w.find('.vp-hero__more .mk-menu__btn');
     expect(trigger.exists()).toBe(true);
     await trigger.trigger('click');
     await nextTick();
@@ -104,7 +104,7 @@ describe('画像页 → 来源卡（双向互链）', () => {
       sessions: []
     } as never);
     const w = await mountProfile();
-    await w.find('.vp-tabsrow__ops .mk-menu__btn').trigger('click');
+    await w.find('.vp-hero__more .mk-menu__btn').trigger('click');
     await nextTick();
     const item = w.findAll('.mk-menu__pop .mk-menu__item').find((b) => b.text().includes('查看来源卡'));
     expect(item).toBeTruthy();
@@ -119,7 +119,7 @@ describe('画像页 → 来源卡（双向互链）', () => {
     const w = await mountProfile();
     // 详情 mock 未给 userId → 两条账号级入口隐藏
     expect(w.text()).not.toContain('查真实学习者详情');
-    await w.find('.vp-tabsrow__ops .mk-menu__btn').trigger('click');
+    await w.find('.vp-hero__more .mk-menu__btn').trigger('click');
     await nextTick();
     const labels = w.findAll('.mk-menu__pop .mk-menu__item').map((b) => b.text());
     expect(labels.some((t) => t.includes('查看身份卡'))).toBe(true);

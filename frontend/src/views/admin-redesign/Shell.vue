@@ -285,10 +285,12 @@
       <main ref="contentEl" class="mshell__content">
         <slot />
       </main>
-      <!-- 滚动修复 #9：回到顶部（>2 屏长页出现，全站统一由 Shell 挂载）
+      <!-- 滚动修复 #9：回到顶部（真正下滚 >400px 才出现，全站统一由 Shell 挂载）
            隐藏态只靠 opacity:0 + pointer-events:none 不足（2026-10-06 审核 §主题 6）：
            按钮仍在 Tab 序里，键盘用户每次进页第一个 Tab 就落在完全看不见的控件上。
-           tabindex/aria-hidden 随可见态翻转，双保险。 -->
+           tabindex/aria-hidden 随可见态翻转，双保险。
+           2026-12-06 列表页走查：原「↑ 回到顶部」文字胶囊压在分页器上；收成 36×36 纯图标，
+           bottom 抬到 68px 让出分页栏，短页不再渲染。 -->
       <button
         type="button"
         class="mk-backtop"
@@ -296,17 +298,17 @@
         :tabindex="backtopVisible ? 0 : -1"
         :aria-hidden="!backtopVisible"
         aria-label="回到顶部"
+        title="回到顶部"
         @click="backToTop"
       >
         <span class="mk-backtop__icon" aria-hidden="true">↑</span>
-        <span>回到顶部</span>
       </button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ChevronLeft, CircleHelp, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, RotateCw, Search, Sun } from 'lucide-vue-next'
 import { MOCK_SCENES, type MockSceneDef } from './manifest'
 import type { Router } from 'vue-router'
@@ -328,9 +330,12 @@ const emit = defineEmits<{
 const COLLAPSE_LOCK_HINT = '窄屏下侧栏保持图标轨'
 const GLOSSARY_BTN_LABEL = '运营术语表 / 这是什么'
 
-/* 滚动修复 #9：回到顶部按钮（内容区滚动时出现）；
+/* 滚动修复 #9：回到顶部按钮（内容区真正下滚后才出现）；
    应用式布局下真正滚动的是页面级容器（admin 为 .mk-page），
-   而非 .mshell__content —— 故运行时解析实际滚动宿主，并以捕获阶段监听其滚动。 */
+   而非 .mshell__content —— 故运行时解析实际滚动宿主，并以捕获阶段监听其滚动。
+   2026-12-06 列表页走查：原先阈值 200 且只在滚动事件里更新——从长页切到短页时
+   宿主不再产生 scroll 事件，按钮会停在上一页的可见态、压住分页器。现在阈值 400，
+   并额外监听导航切换与内容区尺寸变化，短页（scrollTop 恒 0）一律收起。 */
 const contentEl = ref<HTMLElement | null>(null)
 const backtopVisible = ref(false)
 
@@ -345,7 +350,7 @@ function scrollHost(): HTMLElement | null {
 }
 function onScroll() {
   const host = scrollHost()
-  backtopVisible.value = !!host && host.scrollTop > 200
+  backtopVisible.value = !!host && host.scrollTop > 400
 }
 function backToTop() {
   const host = scrollHost()
@@ -368,6 +373,14 @@ function backToTop() {
     if (host.scrollTop >= before - 1) host.scrollTop = 0
   }, 250)
 }
+
+/* 导航/页码切换后重算回顶按钮：短页没有 scroll 事件，只在滚动里更新会停在上一页的可见态。
+   crumb 覆盖同 current 下的列表→详情切换。 */
+watch(
+  () => [props.current, props.crumb] as const,
+  () => nextTick(() => onScroll()),
+  { flush: 'post' }
+)
 
 /* 导航溢出提示（2026-12-03 多分辨率走查 P1-5）：1280×720 / 1536×864 / 1024×768 下侧栏
    一屏放不完，「观测与排查」4 项落在滚动区里；滚动条几乎不可见，底部的「收起导航」又长得

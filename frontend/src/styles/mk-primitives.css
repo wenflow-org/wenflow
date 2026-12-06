@@ -2535,24 +2535,29 @@ body.admin-route code {
 }
 body.admin-route pre { border: 0; }
 
-/* ----- 回到顶部浮动按钮（滚动规范 #9：页面 >2 屏时出现；Shell 挂载，全局可用） ----- */
+/* ----- 回到顶部浮动按钮（滚动规范 #9：真正下滚 >400px 才出现；Shell 挂载，全局可用） -----
+   2026-12-06 列表页走查：原文字胶囊（↑ 回到顶部）在短页上仍常驻、压住分页器与批量条。
+   现在：36×36 纯图标、bottom 抬到 68px 让出分页栏；可见性由 Shell 按 scrollTop > 400 控制，
+   短页（内容不满一屏）永远不出现。 */
 .mk-backtop {
   position: fixed;
   right: 22px;
-  bottom: 26px;
+  /* 分页栏 / 表格底栏常驻视口底部，按钮抬到其上方，避免遮挡页码与「下一页」 */
+  bottom: 68px;
   /* 悬浮控件应低于菜单/抽屉/弹窗：菜单为 --mk-z-menu(60)，
      回顶按钮若更高会在展开的行/列菜单之上盖住菜单，故降到 40 */
   z-index: 40;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
   border: 1px solid var(--mk-line, #e6ebf4);
-  border-radius: 999px;
+  border-radius: var(--mk-radius-md);
   background: var(--mk-surface, #fff);
   color: var(--mk-muted, #5b6577);
   font: inherit;
-  font-size: var(--mk-fs-micro);
+  font-size: var(--mk-fs-body);
   font-weight: 700;
   /* 2026-10-01：删去 fallback 字面量 `0 12px 32px rgba(15,23,42,.16)`——那是三档之外的
      第四档（12/32），且 --mk-shadow-pop 在 main.css :root 恒有定义，fallback 永不生效。 */
@@ -2565,15 +2570,7 @@ body.admin-route pre { border: 0; }
 }
 .mk-backtop--show { opacity: 1; pointer-events: auto; transform: none; }
 .mk-backtop:hover { color: var(--mk-blue, #2f6ae0); border-color: color-mix(in srgb, var(--mk-blue) 40%, var(--mk-line)); }
-.mk-backtop__icon { font-size: var(--mk-fs-micro); line-height: 1; }
-@media (min-width: 2000px) {
-  .mk-backtop { padding: 10px 16px; right: 28px; bottom: 32px; }
-  .mk-backtop__icon { font-size: var(--mk-fs-micro); }
-}
-@media (min-width: 2800px) {
-  .mk-backtop { padding: 12px 19px; right: 34px; bottom: 38px; }
-
-}
+.mk-backtop__icon { line-height: 1; }
 
 /* 减少动态偏好：全局关闭动画/过渡（无障碍底线，抽屉/弹窗等覆盖层同样生效） */
 @media (prefers-reduced-motion: reduce) {
@@ -2622,6 +2619,25 @@ body.admin-route pre { border: 0; }
   box-shadow: var(--mk-shadow-pop);
   font-size: var(--mk-fs-body);
   animation: mk-bar-in var(--mk-dur) var(--mk-ease-out);
+}
+/* 内联档（2026-12-06）：列表勾选后在卡头原筛选栏位置展开，不再固定悬浮——
+   去掉定位/浮起外框，与表格工具栏同一行，避让底部分页器与批量结果条。 */
+.mk-batchbar--inline {
+  position: static;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  flex: 1 1 100%;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  animation: none;
+  flex-wrap: wrap;
+  row-gap: 6px;
 }
 @keyframes mk-fade-in {
   from { opacity: 0; }

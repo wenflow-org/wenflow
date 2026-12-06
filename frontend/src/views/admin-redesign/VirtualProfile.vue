@@ -35,45 +35,78 @@
         <!-- 质量徽章已随裁判独立面移除（2026-09-27）：VL 页面不再展示裁判/保真分 -->
       </template>
       <template #actions>
-        <!-- 页面级动作归页头右缘，与 LearnerDetail 的「虚拟档案 →」对称（都是 MkDetailHero #actions）。
-             默认档按钮（hero 位不用 sm，判例 2026-10-20）。 -->
-        <!-- 页面级主操作（2026-10-31 四轮评审 R4）：已有活跃会话时主位是「打开座舱」——
-             管理员此刻的第一诉求是看进度，蓝色「发起实验」会诱使误触新建一套重复会话
-             （沈舟/韩磊 故事/路径: 2/1 正是重复运行的产物）；新实验降级为次钮「再发起一次」。
-             无活跃会话时主位是同名主操作「发起实验」，复用列表的启动抽屉。
-             2026-12-05 职责收口：这一层只「发车」，推进 / 暂停 / 参数调整全部留给座舱。 -->
-        <template v-if="isLive && activeSessionId">
+        <!-- 页面级动作归页头右缘（2026-12-06 走查）：跨页与账号级动作统一收在这里，
+             Tab 行右端的 ⋯ 菜单撤除（它装着与 Tab 同名的「画像与偏好 / 记忆与复习」，
+             还把高频的座舱入口藏成角标）。现在头卡固定三段：
+             [发起实验]（全页唯一主蓝，任何 Tab 下都能就近发车） → [进入座舱]（有活跃会话时）
+             → [⋯]（学习详情 / 查看来源卡 / 编辑画像 等次级跳转）。
+             2026-10-31 R4 的「有活跃会话时主位换座舱」保留语义：座舱始终在次位可点，
+             但发起实验不再被挤走——宽屏下鼠标不必再回到最右上角。 -->
+        <template v-if="isLive">
           <button
             type="button"
             class="mk-btn mk-btn--primary"
+            :disabled="!stories.length"
+            :title="stories.length
+              ? '发起一次新的实验：选一个故事，建会话并进入座舱（不影响已有会话）'
+              : '先生成故事才能发起实验：到「故事池」生成或导入故事'"
+            @click="openLaunch()"
+          >发起实验</button>
+          <button
+            v-if="activeSessionId"
+            type="button"
+            class="mk-btn"
             title="打开当前活跃会话的座舱：查看对话、推进/暂停/终止等实时控制"
             @click="goCockpit()"
           >进入座舱</button>
-          <button
-            v-if="stories.length"
-            type="button"
-            class="mk-btn"
-            title="不影响当前会话：另选故事发起一次新实验"
-            @click="openLaunch()"
-          >再发起一次</button>
+          <div class="mk-menu vp-hero__more">
+            <button
+              type="button"
+              class="mk-menu__btn"
+              aria-label="更多操作"
+              aria-haspopup="menu"
+              :aria-expanded="openMenu === 'hero'"
+              @click.stop="toggleMenu('hero')"
+            >⋯</button>
+            <div v-if="openMenu === 'hero'" class="mk-menu__pop" :style="popStyle" @click.stop>
+              <button
+                v-if="d.userId"
+                type="button"
+                class="mk-menu__item"
+                title="同一账号的学习视图：概念 / 证据 / 图谱 / 教学会话"
+                @click="closeMenu(); goRealLearner()"
+              >学习详情</button>
+              <button
+                type="button"
+                class="mk-menu__item"
+                :title="d.sourceCard
+                  ? `查看来源卡：本档案由身份卡「${d.sourceCard.name}」克隆而来，打开原卡（人设 / 故事池）`
+                  : '查看身份卡：本档案自己就是一张身份卡（人设 / 故事池 / 已备故事）'"
+                @click="closeMenu(); goSourceCard()"
+              >{{ d.sourceCard ? '查看来源卡' : '查看身份卡' }}</button>
+              <button
+                type="button"
+                class="mk-menu__item"
+                title="编辑画像与偏好：修改名称、长期倾向、知识水平、个性特质等"
+                @click="closeMenu(); editOpen = true"
+              >编辑画像</button>
+              <!-- 会话生命周期动作（原 Tab 行 ⋯ 里的 暂停/继续/终止 等）：仍归这个账号级菜单 -->
+              <template v-if="heroMenuControls.length">
+                <div class="mk-menu__sep" aria-hidden="true"></div>
+                <button
+                  v-for="c in heroMenuControls"
+                  :key="c.key"
+                  type="button"
+                  class="mk-menu__item"
+                  :class="{ 'mk-menu__item--danger': c.tone === 'danger' }"
+                  :disabled="sessionBusy"
+                  :title="c.hint"
+                  @click="runLifeAction(c); closeMenu()"
+                >{{ c.label }}</button>
+              </template>
+            </div>
+          </div>
         </template>
-        <button
-          v-else-if="isLive"
-          type="button"
-          class="mk-btn mk-btn--primary"
-          :disabled="!stories.length"
-          :title="stories.length
-            ? '发起一次新的实验：选一个故事，建会话并进入座舱（不影响已有会话）'
-            : '先生成故事才能发起实验：到「故事池」生成或导入故事'"
-          @click="openLaunch()"
-        >发起实验</button>
-        <button
-          v-if="d.userId"
-          type="button"
-          class="mk-btn"
-          title="同一账号的学习视图：概念 / 证据 / 图谱 / 教学会话"
-          @click="goRealLearner()"
-        >学习详情 →</button>
       </template>
     </MkDetailHero>
 
@@ -91,53 +124,11 @@
     </div>
 
 
-    <!-- 分页：故事池是主工作区，画像/运行/验收各归其页（数量即 tab 角标，不再单设 KPI 行）；
-         ⋯ 账号级低频操作常驻 tabs 行右端——每个 tab 都能到达，不依赖操作台是否存在 -->
+    <!-- 二级页签（原型 subtabs 下划线式，同 LearnerDetail/UserDetail）：数量即 tab 角标。
+         2026-12-06：原右端 ⋯ 菜单撤除——它装着与 Tab 同名的「画像与偏好 / 记忆与复习」，
+         还把高频的「进入座舱」藏成角标；跨页动作已统一收进头卡右侧 [⋯]。 -->
     <div class="vp-tabsrow">
-      <!-- 二级页签（原型 subtabs 下划线式，同 LearnerDetail/UserDetail）：角标保留「数量即 tab 角标」决策 -->
       <MkSubTabs v-model="activeTab" :tabs="tabs" />
-      <!-- 右组只留账号级 ⋯（2026-10-24）：跨页入口已上移到页头右缘——页签行里的
-           按钮读起来像页签级控件，而它是页面级动作 -->
-      <div class="vp-tabsrow__actions">
-        <div v-if="isLive" class="mk-menu vp-tabsrow__ops">
-          <button
-            type="button"
-            class="mk-menu__btn"
-            aria-label="更多操作"
-            aria-haspopup="menu"
-            :aria-expanded="openMenu === 'ops'"
-            @click.stop="toggleMenu('ops')"
-          >⋯</button>
-          <div v-if="openMenu === 'ops'" class="mk-menu__pop" :style="popStyle" @click.stop>
-            <button
-              v-for="c in lifeControls"
-              :key="c.key"
-              type="button"
-              class="mk-menu__item"
-              :class="{ 'mk-menu__item--danger': c.tone === 'danger' }"
-              :disabled="sessionBusy"
-              :title="c.hint"
-              @click="runLifeAction(c); closeMenu()"
-            >{{ c.label }}</button>
-            <div v-if="lifeControls.length" class="mk-menu__sep" aria-hidden="true"></div>
-            <button type="button" class="mk-menu__item" title="编辑画像与偏好：修改名称、长期倾向、知识水平、个性特质等" @click="closeMenu(); editOpen = true">画像与偏好</button>
-            <!-- 双向互链（卡库 ↔ 虚拟学习者）：带 from 使卡页面包屑拼出「画像 / 卡」并支持
-                 点面包屑回本页（子页返回机制，不自造返回钮）。派生实例打开 derivedFrom 原卡。 -->
-            <div class="mk-menu__sep" aria-hidden="true"></div>
-            <button
-              type="button"
-              class="mk-menu__item"
-              :title="d.sourceCard
-                ? `查看来源卡：本档案由身份卡「${d.sourceCard.name}」克隆而来，打开原卡（人设 / 故事池）`
-                : '查看身份卡：本档案自己就是一张身份卡（人设 / 故事池 / 已备故事）'"
-              @click="closeMenu(); goSourceCard()"
-            >{{ d.sourceCard ? '查看来源卡' : '查看身份卡' }}</button>
-            <!-- 账号级入口（#74）：打开学习详情的「记忆与复习」页签；来源记忆保留，可返回画像 -->
-            <div v-if="d.userId" class="mk-menu__sep" aria-hidden="true"></div>
-            <button v-if="d.userId" type="button" class="mk-menu__item" title="打开该账号的学习详情 · 记忆与复习页签：到期与记忆强度明细（画像这页只列本档案的记忆痕迹）" @click="closeMenu(); goMemoryReview()">记忆与复习</button>
-          </div>
-        </div>
-      </div>
     </div>
 
     <!-- 统一操作台：按钮不再散落（头部/卡头/卡片三处），按两类固定槽位集中
@@ -244,7 +235,10 @@
             </div>
 
             <div class="vp-overview__side">
-              <!-- 概览不重复画像字段（画像页签有完整字段）：这里只回答「现在该做什么」 -->
+              <!-- 未运行态只留一张引导卡（2026-12-06 走查）：此前「下一步」放一颗
+                   「发起一次实验」按钮，紧挨着的「最近运行」空态又写一遍「用『发起实验』
+                   开一次模拟即可」——同一句引导拆成两张卡复读，右栏一半是空的。
+                   现在：无运行记录 → 下一步 + 就近「发起实验」；有运行记录 → 只显示最近运行。 -->
               <section v-if="!allRuns.length" class="mk-card vp-next">
                 <div class="mk-card__head">
                   <h3 class="mk-card__title">下一步</h3>
@@ -252,15 +246,15 @@
                 <div class="vp-cardbody vp-next__body">
                   <p class="vp-next__hint">{{ nextStep.hint }}</p>
                   <!-- 按钮权重（2026-12-05 走查 P2）：页头已经常驻全页唯一主蓝「发起实验」，
-                       概览里再挂一颗同亮的「发起一次实验」，同屏两个主按钮互相抢焦点。
-                       子 Tab 内的引导动作一律退为次级细框。 -->
+                       概览里再挂一颗同亮的按钮会互相抢焦点；这里保持次级细框，但动作就近可达。 -->
                   <button type="button" class="mk-btn mk-btn--sm" @click="nextStep.action">{{ nextStep.label }}</button>
                 </div>
               </section>
 
               <!-- 最近一次运行：概览层回答「上次跑到哪」，读数与运行页签同源同文案。
-                   页级读数条撤除后，通过率 / 覆盖场景作为脚注留在这里（有上下文可读）。 -->
-              <section class="mk-card">
+                   页级读数条撤除后，通过率 / 覆盖场景作为脚注留在这里（有上下文可读）。
+                   2026-12-06：这张卡只在确有运行时出现——空态已并入上方引导卡。 -->
+              <section v-else class="mk-card">
                 <div class="mk-card__head">
                   <h3 class="mk-card__title">最近运行</h3>
                   <span
@@ -291,12 +285,6 @@
                     >进入座舱</button>
                     <p v-if="runSummary" class="vp-lastrun__summary" :title="runSummaryTitle">{{ runSummary }}</p>
                   </div>
-                  <MkEmptyState
-                    v-else
-                    title="暂无运行记录"
-                    description="还没有为这个学习者跑过实验。用「发起实验」开一次模拟即可。"
-                    compact
-                  />
                 </div>
               </section>
             </div>
@@ -391,6 +379,10 @@
             <h3 class="mk-card__title">运行预算</h3>
             <span class="mk-card__meta">新运行默认值</span>
           </div>
+          <!-- 表单 + 保存同框（2026-12-06 走查）：原来保存按钮在整卡右下角，
+               表单只占左侧 2 栏，按钮和最后一个输入之间隔了半张卡。现在两者同住
+               一个 720px 宽的面板，保存贴齐表单右下角。 -->
+          <div class="vp-budget-panel">
           <div class="vp-budget">
             <label class="mk-field" :class="{ 'mk-field--error': budgetErrors.maxRetriesPerStep }">
               <span class="mk-field__label">单步最大重试</span>
@@ -429,6 +421,7 @@
             <button type="button" class="mk-btn mk-btn--primary" :disabled="budgetSaving || !budgetDirty" @click="saveBudget">
               {{ budgetSaving ? '保存中…' : '保存预算' }}
             </button>
+          </div>
           </div>
         </section>
 
@@ -578,7 +571,7 @@
               <span v-if="storyFilter" class="mk-card__meta">命中 {{ displayStories.length }}</span>
             </h3>
           </div>
-          <p class="vp-pane-hint">故事决定这一轮模拟的学习需求。行内「用此故事发起」会预选该故事，发起后可在「运行记录」看阶段与结果。</p>
+          <p class="vp-pane-hint">故事决定这一轮模拟的学习需求。行内「运行此故事」会预选该故事，发起后可在「运行记录」看阶段与结果。</p>
           <!-- 批量条（2026-12-01 走查）：全选与复选框同侧，不再甩到卡头最右端跨屏对齐。
                2026-12-05：只有 1 条故事时「全选」没有任何选择意义（勾了也只能得到它本身），
                悬空摆一个全选框反而让人以为还有别的故事没显示。单条时不出批量条。 -->
@@ -588,9 +581,9 @@
               <span>{{ selectedStoryKeys.size ? `已选 ${selectedStoryKeys.size}` : '全选' }}</span>
             </label>
             <template v-if="selectedStoryKeys.size">
-              <button type="button" class="mk-btn mk-btn--sm mk-btn--primary" :disabled="running" title="为每个勾选的故事启动一次新的实验运行" @click="batchRunStories">批量运行</button>
-              <button type="button" class="mk-btn mk-btn--sm" :disabled="storyBusy" title="对勾选故事的最新运行开启自动驾驶（不新建运行，已运行的自动跳过）" @click="batchAutopilotStories('start')">批量启动</button>
-              <button type="button" class="mk-btn mk-btn--sm" :disabled="storyBusy" title="停止勾选故事最新运行的自动驾驶（学习进度保留）" @click="batchAutopilotStories('stop')">批量停止</button>
+              <button type="button" class="mk-btn mk-btn--sm mk-btn--primary" :disabled="running" title="为每个勾选的故事启动一次新的实验运行" @click="batchRunStories">批量发起实验</button>
+              <button type="button" class="mk-btn mk-btn--sm" :disabled="storyBusy" title="对勾选故事的最新运行开启自动驾驶（不新建运行，已运行的自动跳过）" @click="batchAutopilotStories('start')">开启自动驾驶</button>
+              <button type="button" class="mk-btn mk-btn--sm" :disabled="storyBusy" title="停止勾选故事最新运行的自动驾驶（学习进度保留）" @click="batchAutopilotStories('stop')">停止自动驾驶</button>
               <button type="button" class="mk-btn mk-btn--sm mk-btn--danger" :disabled="storyBusy" title="删除勾选的故事（不可恢复）" @click="batchRemoveStories">批量删除</button>
             </template>
           </div>
@@ -633,7 +626,7 @@
                    可聚焦后代包进可点区域造成误触，判例见 VirtualLearners 名称格）；入口收敛到
                    标题格 role=button + Enter/Space，checkbox 与操作区不再落在 role=button 之内 -->
               <div class="vp-story__row">
-                <label class="vp-story__checkbox" :class="{ 'is-checked': selectedStoryKeys.has(storyKey(s, i)) }" :title="selectedStoryKeys.has(storyKey(s, i)) ? '取消勾选' : '勾选（可批量运行/删除）'" @click.stop>
+                <label class="vp-story__checkbox" :class="{ 'is-checked': selectedStoryKeys.has(storyKey(s, i)) }" :title="selectedStoryKeys.has(storyKey(s, i)) ? '取消勾选' : '勾选（可批量发起实验 / 删除）'" @click.stop>
                   <input
                     type="checkbox"
                     :checked="selectedStoryKeys.has(storyKey(s, i))"
@@ -648,7 +641,7 @@
                       role="button"
                       tabindex="0"
                       :aria-pressed="selectedStoryId === (s.id || String(i))"
-                      :title="s.latestRun?.sessionId ? '进入该故事最新运行座舱' : '选中该故事。还没有运行，可用「用此故事发起」开一次实验'"
+                      :title="s.latestRun?.sessionId ? '进入该故事最新运行座舱' : '选中该故事。还没有运行，可用「运行此故事」开一次实验'"
                       @click="selectStory(s, i)"
                       @keydown.enter.prevent="selectStory(s, i)"
                       @keydown.space.prevent="selectStory(s, i)"
@@ -690,7 +683,7 @@
                 </div>
                 <div class="vp-story__ops">
                   <!-- 2026-12-05 入口收口：故事行不再亮实心蓝主按钮——
-                       行内只留「用此故事发起」（细线次按钮，预填该故事开抽屉）与
+                       行内只留「运行此故事」（细线次按钮，预填该故事开抽屉）与
                        「进入座舱」（已有会话时查看进度）。主操作全页唯一，在页头。 -->
                   <button
                     v-if="['running', 'paused'].includes(storyRunState(s)) && s.latestRun?.sessionId"
@@ -700,7 +693,7 @@
                     @click="openSessionCockpit(String(s.latestRun.sessionId))"
                   >进入座舱</button>
                   <button v-else type="button" class="mk-btn mk-btn--sm" :disabled="running" :title="'用这个故事发起一次新实验：抽屉里已预选该故事'" @click="runStory(s, i)">
-                    {{ running ? '进行中…' : '用此故事发起' }}
+                    {{ running ? '进行中…' : '运行此故事' }}
                   </button>
                   <!-- 低频操作收进 ⋯ 菜单：卡片只留上面这一颗主操作 -->
                   <div class="mk-menu">
@@ -1404,9 +1397,9 @@ async function batchRunStories() {
   // 与批量自动驾驶/删除保持一致：批量会话会为每个故事各建一个真实 LLM 会话，
   // 属于高成本、难回滚的操作，先让用户确认数量与预算消耗，避免误点批量勾选
   const ok = await askConfirm({
-    title: '批量运行故事',
+    title: '批量发起实验',
     message: `将为勾选的 ${targets.length} 个故事各创建一个真实 LLM 运行并自动运行，将消耗 AI 调用预算。`,
-    confirmText: '批量运行',
+    confirmText: '批量发起实验',
     danger: false
   })
   if (!ok) return
@@ -1442,7 +1435,7 @@ async function batchAutopilotStories(action: 'start' | 'stop') {
   const withSession = targets.filter((t) => t.s.latestRun?.sessionId)
   const noSession = targets.length - withSession.length
   if (!withSession.length) {
-    toast.error(action === 'start' ? '勾选的故事都没有运行，请先「批量运行」创建运行' : '勾选的故事都没有运行，无需停止')
+    toast.error(action === 'start' ? '勾选的故事都没有运行，请先「批量发起实验」创建运行' : '勾选的故事都没有运行，无需停止')
     return
   }
   const verb = action === 'start' ? '启动自动驾驶' : '停止自动驾驶'
@@ -2083,9 +2076,10 @@ async function loadDetail(id?: string, quiet = false) {
       storiesLoadFailed.value = storiesRequestFailed && stories.value.length === 0 && !storyPool.length
     }
 
-    if (stories.value.length === 1) {
-      selectedStoryId.value = stories.value[0].id || '0'
-    } else if (selectedStoryId.value && !stories.value.some((s, i) => (s.id || String(i)) === selectedStoryId.value)) {
+    /* 2026-12-06：不再自动把唯一一条故事设为「当前运行目标」——它会让满卡唯一的
+       卡片天生带蓝色选中轨，与左侧未勾选的复选框读成两种选态。selectedStory 在只有
+       一条故事时本来就回落到 list[0]，发起抽屉无需预选也能取到它。 */
+    if (selectedStoryId.value && !stories.value.some((s, i) => (s.id || String(i)) === selectedStoryId.value)) {
       selectedStoryId.value = null
     }
 
@@ -2554,7 +2548,7 @@ async function removeStory(index: number, title = '') {
   }
 }
 
-/* 故事行「用此故事发起」：不再直接建会话——打开启动抽屉并预选该故事，
+/* 故事行「运行此故事」：不再直接建会话——打开启动抽屉并预选该故事，
    初始条件（模式 / 对抗度）与全人设入口保持一致（2026-12-05 入口收口）。 */
 async function runStory(story?: StoryItem, index?: number) {
   const id = subPage.value?.id
@@ -2636,6 +2630,9 @@ const lifeStage = computed(() => {
 const lifeControls = computed(() =>
   vlabControlsFor(lifeState.value, { stage: lifeStage.value }).filter((c) => lifeHandlers[c.key])
 )
+/** 头卡 ⋯ 里的会话动作：座舱入口已由头卡次按钮承担（有活跃会话才出现），
+   菜单不再重复一条「座舱 →」——这正是原来藏在 Tab 行角标里的那个盲盒入口。 */
+const heroMenuControls = computed(() => lifeControls.value.filter((c) => c.key !== 'cockpit'))
 function runLifeAction(c: VsControlDef) {
   const fn = lifeHandlers[c.key]
   if (!fn) return
@@ -2957,7 +2954,7 @@ const nextStep = computed(() => {
     return {
       state: '未运行',
       hint: '故事已就绪；跑一次后，运行记录、模拟日程与记忆数据会开始积累。',
-      label: '发起一次实验',
+      label: '发起实验',
       action: () => openLaunch()
     }
   }
@@ -3503,9 +3500,7 @@ async function quietReload(id: string) {
    与 LearnerDetail 的 .ld-tabbar 同构：页签吃掉剩余宽度，右组不换行挤压页签。 */
 .vp-tabsrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .vp-tabsrow :deep(.mk-subtabs) { flex: 1 1 auto; min-width: 0; }
-/* 右组：账号级 ⋯ 贴右缘（跨页入口在页头右缘，2026-10-24 上移） */
-.vp-tabsrow__actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
-.vp-tabsrow__ops { margin-left: 0; }
+/* 2026-12-06：右端 ⋯ 已撤（跨页动作归头卡），__actions/__ops 两条选择器随之删除 */
 /* 内联空态已改用共享 .mk-empty--line（审核 2026-10-06 低 [97]）：原 .vp-none 私有基类删除 */
 
 .vp-body { display: grid; gap: 14px; }
@@ -3631,6 +3626,15 @@ async function quietReload(id: string) {
 .vp-meterrow .mk-minibar { width: 96px; flex: none; }
 .vp-meterrow__val { font-size: var(--mk-fs-micro); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
 
+/* 头卡 ⋯：与同排 mk-btn 同高同框（默认 mk-menu__btn 是 28×28 的透明角标，
+   放在页头动作区里比旁边的按钮矮一头）。 */
+.vp-hero__more .mk-menu__btn {
+  width: var(--mk-ctrl-h);
+  height: var(--mk-ctrl-h);
+  border-color: var(--mk-line);
+  border-radius: var(--mk-radius-sm);
+  color: var(--mk-muted);
+}
 .vp-hero__body {
   padding: 18px 20px 20px;
   display: grid;
@@ -3689,12 +3693,28 @@ async function quietReload(id: string) {
 
 /* 运行预算卡片：4 字段网格 + 底部保存操作条。
    2026-12-01 宽屏走查：四个两位数/短值在 4K 下被拉成近 1000px 输入框，表单区收窄到 760px。 */
+/* 预算面板：表单与「保存预算」同框，统一 720px 宽（2026-12-06 走查）——
+   此前表单 max 760、页脚横跨整卡，保存按钮落在全宽最右侧，与输入区隔了半张卡。 */
+.vp-budget-panel { max-width: 720px; }
+/* 页脚不再铺一条只到 720px 的灰底横带：保存按钮贴着表单右缘，视觉上仍是同一块表单。 */
+.vp-budget-panel .mk-card__foot {
+  padding: 10px 18px;
+  border-top: 0;
+  background: transparent;
+}
 .vp-budget {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px 18px;
   padding: 16px 18px;
-  max-width: 760px;
+}
+/* 四个控件统一完整矩形框（2026-12-06：输入框与 block 下拉都走 --mk-field-h + 1px 描边，
+   防空态/主题覆写回退成单条底边线）。 */
+.vp-budget .mk-field__input,
+.vp-budget .mk-select--block .mk-select__trigger {
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface);
 }
 /* 窄屏两栏堆叠（与 LearnerDetail 1100px 断点同档）：主内容在前，侧栏在后 */
 @media (max-width: 1100px) {
@@ -3758,12 +3778,10 @@ async function quietReload(id: string) {
    选中态此前还画了一个 radio 圈，与左侧批量 checkbox 并排成「两个圆」；
    单选用标题可点 + 行底色表达，圆点撤除（2026-10-24 用户「故事池设计得太乱」）。 */
 .vp-story__row:hover { background: var(--mk-surface-2); }
-/* 「当前故事」高亮（2026-12-05 走查 P1）：原先给整行铺 --mk-blue-bg 淡蓝底 + 蓝描边，
-   而唯一一条故事会被自动 `selectedStoryId` 选中，于是满卡只有一条故事时它天生就是蓝的，
-   读者看到复选框没勾却整条发蓝，误以为已处于勾选态。
-   现在：底色撤掉，只留 1px 左侧蓝色轨道 + 稍深描边——「正在看的这一条」与
-   「已勾选（批量）」是两件事，前者用位置标记、后者用复选框，不再共用同一种蓝底语言。 */
-.vp-story.is-selected { border-color: color-mix(in srgb, var(--mk-blue) 42%, var(--mk-line)); }
+/* 「当前故事」标记（2026-12-06 走查 P1 二次）：底色与蓝描边全部撤掉，只保留 2px
+   左侧蓝轨——「正在看的这一条」是位置标记，「已勾选」是复选框，两种选态不再共用蓝色语言。
+   唯一一条故事也不再自动选中（见 loadDetail 里的 selectedStoryId 处理）。 */
+.vp-story.is-selected { border-color: var(--mk-line); }
 .vp-story.is-selected .vp-story__row { background: transparent; }
 .vp-story.is-selected::before {
   content: '';
@@ -4211,8 +4229,8 @@ html[data-theme='dark'] {
   /* （原 .vp-top/.vp-tab/.vp-tab.is-active 死选择器已删：模板用的是 vp-tabsrow/vp-tabs/vp-tab__count，
      这三条从未命中任何元素）
      （chip/标签/徽章/kv/记忆统计/完成项等已 token 化：--mk-surface/-line/-green-bg 等随主题自适应，
-     原逐一覆写已随之删除；仅保留 token 覆盖不到的悬停/选中蓝调） */
-  .vp-story.is-selected .vp-story__row { background: rgba(91, 141, 239, 0.12); }
-  .vp-story.is-selected { background: rgba(91, 141, 239, 0.1); border-color: rgba(91, 141, 239, 0.35); }
+     原逐一覆写已随之删除。）
+     2026-12-06：原这里把 is-selected 又铺回蓝底蓝框——深色主题下「复选框没勾、整条发蓝」
+     就是从这里来的；选中态现只由左侧 2px 蓝轨表达，无需暗色覆写。 */
 }
 </style>
