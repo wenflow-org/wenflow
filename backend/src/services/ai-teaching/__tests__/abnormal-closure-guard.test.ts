@@ -386,6 +386,9 @@ describe('弃跑/非正常终态收束：只闭合状态机，不写正式轨', 
       { forceLearnerSnapshotRefresh: true }
     );
     expect(mockRefreshDashboardGuidance).toHaveBeenCalledTimes(1);
+    // 评审带上课的路径：评审落在这条路径的键下，下节课才读得到这节课的诊断洞察
+    expect(mockRefreshLearnerStateReview).toHaveBeenCalledTimes(1);
+    expect(mockRefreshLearnerStateReview).toHaveBeenCalledWith('user-1', 'path-1');
     expect(mockPrepareNextLesson).toHaveBeenCalledTimes(1);
   });
 

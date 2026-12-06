@@ -4,6 +4,7 @@ import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { runBackgroundTask } from '../background-task-tracker.service';
 import { executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
+import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import { normalizeConceptKey } from '../memory/memory-trace.service';
 import { conceptRegistryService } from './concept-registry.service';
 import {
@@ -39,8 +40,8 @@ import {
   findSameFormGroups,
   maxDateOf,
   mergeBeliefEntries,
+  mergeMisconceptionStatuses,
   minDateOf,
-  MISCONCEPTION_STATUS_RANK,
   pickDeterministicWinner,
   planMerge,
   validateConsolidation,
@@ -69,6 +70,44 @@ export interface ConsolidationTx {
 }
 
 export type RunTransaction = <T>(work: (tx: ConsolidationTx) => Promise<T>) => Promise<T>;
+
+/**
+ * 唯一约束冲突之后的「并发重放」核实（2026-12-06）。
+ *
+ * 归并事务里除了凭据 create，还有证据改指、误解并入、信念投影 upsert——任何一处撞唯一约束都会以
+ * P2002 冒出来。把它们一律当成「并发重放、按已执行返回」是假成功：事务其实整体回滚、数据没动，
+ * 而 applyConfirmed 把 already_applied 当终态，这条建议从此从待办里消失，碎片永久残留。
+ * 所以冲突之后另起一个只读事务核实：凭据确已由并发方写下（且未回滚）、源侧数据确已迁走，才认账。
+ * 核实本身失败（读库也挂了）一律不认——宁可报 error 留在待办里，也不假成功。
+ */
+async function confirmConcurrentReplay(
+  this: any,
+  verify: (tx: ConsolidationTx) => Promise<boolean>,
+): Promise<boolean> {
+  try {
+    return Boolean(await this.txRunner()(verify));
+  } catch {
+    return false;
+  }
+}
+
+/** 冲突后核实未通过时的统一留痕：这条建议必须回到待办，而不是被当成已执行 */
+function reportUnverifiedUniqueViolation(error: unknown, context: Record<string, unknown>): string {
+  const cause = degradationCause(error);
+  logger.warn('[profile-concept-consolidate] 撞唯一约束但未能证实为并发重放，按失败处理（事务已回滚，未改动数据）', {
+    ...context,
+    error: cause,
+  });
+  recordDegradation({
+    source: 'learner/concept-consolidator',
+    faultCategory: 'UNKNOWN',
+    severity: 'P2_DEGRADED',
+    impactedDimensions: ['memory_traces.conceptKey'],
+    mitigationApplied: 'report-error-on-unverified-unique-violation',
+    rootCauseMessage: cause,
+  });
+  return cause;
+}
 
 /** 把 prisma 交互式事务 client 绑定成 ConsolidationTx（缺省实现） */
 function consolidationTxFrom(client: any): ConsolidationTx {
@@ -104,6 +143,7 @@ export async function applyKeyMergeImpl(this: any,
       return { status: 'invalid', applied: false };
     }
     const eventId = ConceptConsolidatorService.keyMergeEventId(userId, fromKey, toKey);
+    const evidenceKey = `${MERGE_RECORD_EVIDENCE_KEY}:${toKey}`;
     try {
       const result = await this.txRunner()(async (tx: ConsolidationTx) => {
         // ① 执行前快照：memory_traces 双行整行（回滚凭据），随后迁移
@@ -117,7 +157,6 @@ export async function applyKeyMergeImpl(this: any,
         //    a) 凭据已标记 rolledBackAt——回滚已把数据还原，残余真实存在，重新 apply 是正当出口；
         //    b) 凭据仍在但 fromKey 行复现——数据在凭据之外被还原的失配态，放行自愈
         //       （忠实重放绝不会带着 fromRow 走到迁移，幂等不受影响）。
-        const evidenceKey = `${MERGE_RECORD_EVIDENCE_KEY}:${toKey}`;
         const existing = await tx.findEvidenceCredential({
           where: { eventId_evidenceKey: { eventId, evidenceKey } },
           select: { id: true, payload: true },
@@ -218,9 +257,8 @@ export async function applyKeyMergeImpl(this: any,
               occurrenceCount: { increment: Number(row.occurrenceCount || 0) },
               firstSeenAt: minDateOf([row.firstSeenAt, target.firstSeenAt]) ?? target.firstSeenAt,
               lastSeenAt: maxDateOf([row.lastSeenAt, target.lastSeenAt]) ?? target.lastSeenAt,
-              status: (MISCONCEPTION_STATUS_RANK[String(row.status)] ?? 0) > (MISCONCEPTION_STATUS_RANK[String(target.status)] ?? 0)
-                ? row.status
-                : target.status,
+              // 任一条仍活跃就保持活跃：并入重复行不能把误解顺手结案（见 mergeMisconceptionStatuses）
+              status: mergeMisconceptionStatuses(row.status, target.status),
               confidence: Math.max(Number(row.confidence || 0), Number(target.confidence || 0)),
             },
           });
@@ -347,9 +385,21 @@ export async function applyKeyMergeImpl(this: any,
       }
       return result;
     } catch (error) {
-      // 并发重放：凭据唯一约束冲突 → 事务整体回滚 → 按已执行返回
+      // 并发重放：凭据唯一约束冲突 → 事务整体回滚 → 核实后按已执行返回
       if (ConceptConsolidatorService.isUniqueViolation(error)) {
-        return { status: 'already_applied', applied: false, mergeId: eventId };
+        const replayed = await confirmConcurrentReplay.call(this, async (tx) => {
+          const committed = await tx.findEvidenceCredential({
+            where: { eventId_evidenceKey: { eventId, evidenceKey } },
+            select: { id: true, payload: true },
+          });
+          const record = committed?.payload ? parseMergeRecord(committed.payload) : null;
+          if (!record || record.rolledBackAt) return false;
+          const rows = await tx.findTraces({ where: { userId, conceptKey: { in: [fromKey, toKey] } } });
+          return !rows.some((row: TraceRow) => String(row.conceptKey) === fromKey);
+        });
+        if (replayed) return { status: 'already_applied', applied: false, mergeId: eventId };
+        const cause = reportUnverifiedUniqueViolation(error, { userId, fromKey, toKey });
+        return { status: 'error', applied: false, error: cause };
       }
       logger.warn('[profile-concept-consolidate] key 级归并执行失败（事务回滚，未改动数据）', {
         userId, fromKey, toKey,
@@ -488,8 +538,24 @@ export async function applyKeyDropImpl(this: any,
         return { status: 'applied' as const, applied: true, dropId: eventId };
       });
     } catch (error) {
+      // 并发重放：凭据唯一约束冲突 → 事务整体回滚 → 核实后按已执行返回
       if (ConceptConsolidatorService.isUniqueViolation(error)) {
-        return { status: 'already_applied', applied: false, dropId: eventId };
+        const replayed = await confirmConcurrentReplay.call(this, async (tx) => {
+          const committed = await tx.findEvidenceCredential({
+            where: { eventId_evidenceKey: { eventId, evidenceKey } },
+            select: { id: true, payload: true },
+          });
+          const record = committed?.payload ? parseMergeRecord(committed.payload) : null;
+          if (!record || record.rolledBackAt) return false;
+          const [remainingTraces, remainingMisconceptions] = await Promise.all([
+            tx.findTraces({ where: { userId, conceptKey: key } }),
+            tx.findMisconceptionRows({ where: { userId, conceptKey: key } }),
+          ]);
+          return remainingTraces.length === 0 && remainingMisconceptions.length === 0;
+        });
+        if (replayed) return { status: 'already_applied', applied: false, dropId: eventId };
+        const cause = reportUnverifiedUniqueViolation(error, { userId, conceptKey: key });
+        return { status: 'error', applied: false, error: cause };
       }
       logger.warn('[profile-concept-consolidate] 散键清理执行失败（事务回滚，未改动数据）', {
         userId, conceptKey: key,

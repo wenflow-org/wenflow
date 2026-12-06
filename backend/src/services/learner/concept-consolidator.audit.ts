@@ -4,6 +4,7 @@ import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { runBackgroundTask } from '../background-task-tracker.service';
 import { executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
+import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import { normalizeConceptKey } from '../memory/memory-trace.service';
 import { conceptRegistryService } from './concept-registry.service';
 import {
@@ -40,7 +41,6 @@ import {
   maxDateOf,
   mergeBeliefEntries,
   minDateOf,
-  MISCONCEPTION_STATUS_RANK,
   pickDeterministicWinner,
   planMerge,
   validateConsolidation,
@@ -197,6 +197,18 @@ export async function listAppliedDropsImpl(this: any,
     return options.includeRolledBack ? drops : drops.filter((item) => !item.rolledBackAt);
   }
 
+export interface PreGateResult {
+  merged: number;
+  autoExecuted: number;
+  /** 正挂人审队列的同形对（任一方向）——consolidate 用它区分「留人工」与「归并失败残余」 */
+  queuedPairKeys: Set<string>;
+  /**
+   * 审计读不出来（读库失败 / 载荷损坏）。为 true 时本轮什么都没做，调用方必须整轮跳过：
+   * 既不能归并（不知道哪些对留人工），也不能调 LLM（不知道驳回与已执行历史）。
+   */
+  auditUnavailable: boolean;
+}
+
   /**
    * 预闸门（D）：LLM observe 之前的确定性出口。
    * ① 同形残余归并（纯字形差异）：组内收敛到单一键——自动档建议拍板的 canonical 优先，
@@ -206,16 +218,37 @@ export async function listAppliedDropsImpl(this: any,
    * **人审边界（复核修正）**：正挂在人审队列（audit.ambiguous）里的同形对**不进预闸门**——
    * ambiguous 恒为人审项（:499 声明），人工 apply/reject 才出队（applyConfirmed 移出终态对），
    * 预闸门绝不绕过人工确认自动归并挂队中的对。
-   * 单条失败只告警不中断：失败留下的同形残余会在 consolidate 里挡住本轮 LLM（见闸门判断；
-   * 挂队中的对不算失败残余，不阻断 observe）。只把 `applied` 计入 merged——already_applied
-   * 意味着残余未真正清理（复核修正：不得假成功）。
-   */
+ * 单条失败只告警不中断：失败留下的同形残余会在 consolidate 里挡住本轮 LLM（见闸门判断；
+ * 挂队中的对不算失败残余，不阻断 observe）。只把 `applied` 计入 merged——already_applied
+ * 意味着残余未真正清理（复核修正：不得假成功）。
+ *
+ * **审计不可读时整轮不做**（2026-12-06 修正）：此前是 `getAudit().catch(() => null)`——读库失败
+ * 或载荷损坏都当成「没有审计」，于是人审队列为空、挂队对失去保护，照样被确定性归并。
+ * 一次读库抖动就把「留人工」降级成「自动执行」。现在读不出来直接返回 auditUnavailable。
+ */
 export async function runPreGateImpl(this: any, 
     userId: string,
     candidates: ConceptCandidate[],
-  ): Promise<{ merged: number; autoExecuted: number; queuedPairKeys: Set<string> }> {
-    const audit = await this.getAudit(userId).catch(() => null);
-    const autoTargets = new Map<string, string>();
+  ): Promise<PreGateResult> {
+  let audit: ConceptConsolidationAudit | null;
+  try {
+    audit = await this.readAuditForGate(userId);
+  } catch (error) {
+    const cause = degradationCause(error);
+    logger.warn('[profile-concept-consolidate] 预闸门：归并审计不可读，本轮跳过（不归并、不调 LLM）', {
+      userId, error: cause,
+    });
+    recordDegradation({
+      source: 'learner/concept-consolidator',
+      faultCategory: /JSON|CORRUPT/i.test(cause) ? 'PARSE_FAILED' : 'DB_READ_FAILED',
+      severity: 'P2_DEGRADED',
+      impactedDimensions: ['memory_traces.conceptKey', 'concept-merge-audits-v1'],
+      mitigationApplied: 'skip-round-when-audit-unreadable',
+      rootCauseMessage: cause,
+    });
+    return { merged: 0, autoExecuted: 0, queuedPairKeys: new Set<string>(), auditUnavailable: true };
+  }
+  const autoTargets = new Map<string, string>();
     for (const proposal of classifyProposals(audit?.proposals ?? [])) {
       if (proposal.track !== 'auto') continue;
       for (const alias of proposal.aliases) autoTargets.set(alias, proposal.canonical);
@@ -257,7 +290,7 @@ export async function runPreGateImpl(this: any,
         }
       }
     }
-    return { merged, autoExecuted, queuedPairKeys };
+    return { merged, autoExecuted, queuedPairKeys, auditUnavailable: false };
   }
 
   /** 事务内读审计（apply 引擎用：执行前快照的基准） */

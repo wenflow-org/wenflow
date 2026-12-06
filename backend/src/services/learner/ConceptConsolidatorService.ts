@@ -38,7 +38,9 @@ import {
  *   也不改 `label` 展示（只收敛调度键）。
  *
  * 纪律（照抄 profile-state-review）：LLM 只出**可证伪建议**，合并由代码执行，全程审计可回滚。
- * 分两档：P1 观察（默认，只记录建议、一个字节都不动）；P2 执行（需要显式开关）。
+ * 分两档：P1 观察（默认，LLM 只出建议）；P2 执行（需要显式开关）。
+ * 注意：observe 并非「一个字节都不动」——outlet 3) 的预闸门会在 LLM 之前自动执行**纯字形同形**的
+ * 确定性归并（写库、删行、留凭据）。除此之外 observe 不执行任何 LLM 建议。
  *
  * 词面闸门（P2-24 修复，2026-10-06 审计）：yaml rule 7 声明「字面高度接近才给 merges」——
  * 该闸门现在在 `validateConsolidation` 里**决定 merges 成员资格**（词面远距的猜测降级进
@@ -108,7 +110,6 @@ import {
   maxDateOf,
   mergeBeliefEntries,
   minDateOf,
-  MISCONCEPTION_STATUS_RANK,
   pickDeterministicWinner,
   planMerge,
   validateConsolidation,
@@ -244,7 +245,7 @@ class ConceptConsolidatorService {
 
   constructor(private readonly deps: ConceptConsolidatorDeps = defaultDeps) {}
 
-  /** 读取最近一次审计（供后台看准确率） */
+  /** 读取最近一次审计（供后台看准确率）。读不到或载荷损坏一律按「没有审计」处理；预闸门不走这里。 */
   async getAudit(userId: string): Promise<ConceptConsolidationAudit | null> {
     const row = await this.deps.readAudit(consolidationAuditKey(userId));
     if (!row?.payload) return null;
@@ -253,6 +254,21 @@ class ConceptConsolidatorService {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * 预闸门专用的审计读取：区分「还没有审计」（返回 null）与「审计读不出来」（抛错）。
+   *
+   * 预闸门靠 `audit.ambiguous` 知道哪些同形对正挂人审。读不出来时若按空审计继续，
+   * 就等于绕过人工确认把这些对自动归并（删行、留凭据），所以这里不能像 `getAudit`
+   * 那样把读库失败和载荷损坏都吞成 null。
+   */
+  private async readAuditForGate(userId: string): Promise<ConceptConsolidationAudit | null> {
+    const row = await this.deps.readAudit(consolidationAuditKey(userId));
+    if (!row?.payload) return null;
+    const parsed = JSON.parse(row.payload) as ConceptConsolidationAudit;
+    if (!parsed || typeof parsed !== 'object') throw new Error('CONSOLIDATION_AUDIT_CORRUPT');
+    return parsed;
   }
 
   /**
@@ -319,8 +335,9 @@ class ConceptConsolidatorService {
   }
 
   /**
-   * 观察/执行一次归并（默认 observe：只记录建议，不动 memory_traces）。
-   * `mode: 'apply'` 才会执行，且只执行 autoApplicable 的建议。
+   * 观察/执行一次归并。
+   * 默认 observe：LLM 只出建议；唯一的写入是预闸门的纯字形同形确定性归并（见类头 outlet 3)）。
+   * `mode: 'apply'` 才会执行建议，且只执行 autoApplicable 的建议。
    */
   async consolidate(
     userId: string,
@@ -340,6 +357,11 @@ class ConceptConsolidatorService {
     // 都不需要语义判断，也就不需要 LLM——先确定性吃掉，归并后重建候选。
     // 挂人审队列（ambiguous）的同形对被 runPreGate 明确跳过（恒为人审项）。
     const preGate = await this.runPreGate(userId, candidates);
+    if (preGate.auditUnavailable) {
+      // 审计读不出来：人审队列、驳回留痕、已执行抑制集都无从得知。本轮既不归并也不调 LLM——
+      // 否则会拿一份「不知道历史」的新审计覆盖旧审计（人审队列与驳回记录随之丢失）。
+      return null;
+    }
     if (preGate.merged > 0) {
       candidates = await this.buildProjection(userId);
       if (candidates.length < 2) return await this.getAudit(userId);

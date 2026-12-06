@@ -599,7 +599,8 @@ export async function completeTask(data: CompleteTaskData) {
       scheduleEagerSnapshotRefresh();
     }
     dashboardGuidanceSnapshotService.refreshInBackground(data.userId, 'task-completed');
-    learnerStateReviewService.refreshInBackground(data.userId);
+    // 状态评审带上课的路径（评审针对它出结论并落库，下节课按同一个键读诊断洞察）
+    learnerStateReviewService.refreshInBackground(data.userId, pathId);
     conceptConsolidatorService.refreshInBackground(data.userId);
 
     return {

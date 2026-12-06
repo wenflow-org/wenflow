@@ -184,4 +184,73 @@ describe('LearnerStateReviewService (Slice 2a)', () => {
       expect(audit?.observed).toBe(true)
     })
   })
+
+  describe('评审针对的路径（2026-12-06：课末评审带上课的 pathId）', () => {
+    /** 聚合层在本套件里是 mock：这里给一条指定路径的聚合结果，锁定评审如何使用它 */
+    function assembledFor(pathId: string) {
+      return {
+        primaryPath: { id: pathId, title: pathId },
+        paths: [{ id: pathId }],
+        sessions: [],
+        learnerSnapshot: {
+          dynamicState: { metrics: { lss: 4, ktl: 5, lf: 3, lsb: 1 }, recentTrend: 'stable', fatigueRisk: 'low', recommendedPacing: 'moderate' },
+          knowledgeMemory: {
+            globalSignals: { masteredConcepts: [], fragileConcepts: [], strugglingConcepts: [] },
+            currentPath: { learningPathId: pathId, pathTitle: pathId, progress: {}, currentPosition: {}, prerequisiteGaps: [] },
+          },
+        },
+        learningState: {},
+        warnings: [],
+      }
+    }
+
+    it('带 pathId：交给聚合层按该路径选主路径（不再只当快照锚点），评审与落库键都在这条路径上', async () => {
+      (assembleLearningState as jest.Mock).mockResolvedValue(assembledFor('lp-lesson'))
+
+      const payload = await learnerStateReviewService.refresh('u1', 'lp-lesson')
+
+      expect(assembleLearningState).toHaveBeenCalledWith('u1', { snapshotScope: 'path', primaryPathId: 'lp-lesson' })
+      expect(payload?.pathId).toBe('lp-lesson')
+      const call = upsert.mock.calls.at(-1)![0]
+      expect(call.where.projectionKey).toBe(reviewProjectionKey('u1', 'lp-lesson'))
+      expect(call.create.pathId).toBe('lp-lesson')
+    })
+
+    it('不带 pathId：与旧行为一致（聚合层不指定主路径，落默认主路径的键）', async () => {
+      await learnerStateReviewService.refresh('u1')
+
+      expect(assembleLearningState).toHaveBeenCalledWith('u1', { snapshotScope: 'path', primaryPathId: null })
+      expect(upsert.mock.calls.at(-1)![0].where.projectionKey).toBe(reviewProjectionKey('u1', 'lp1'))
+    })
+
+    it('指定的路径认不出来（非本用户 active 路径，如刚好学完的路径）：评审落在聚合层退回的主路径上——内容与键不分离', async () => {
+      (assembleLearningState as jest.Mock).mockResolvedValue(assembledFor('lp-fallback'))
+
+      const payload = await learnerStateReviewService.refresh('u1', 'lp-just-completed')
+
+      // 绝不把「别的路径的评审内容」写到一个读得到这条路径的键下
+      expect(payload?.pathId).toBe('lp-fallback')
+      expect(upsert.mock.calls.at(-1)![0].where.projectionKey).toBe(reviewProjectionKey('u1', 'lp-fallback'))
+      expect(upsert.mock.calls.at(-1)![0].create.pathId).toBe('lp-fallback')
+    })
+
+    it('不同路径的评审不再互相去重（旧实现两条路径共用 :global 一个在途键，第二条直接拿第一条的结果）', async () => {
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      ;(assembleLearningState as jest.Mock).mockImplementation(async (_userId: string, options: { primaryPathId?: string | null }) => {
+        await gate
+        return assembledFor(options.primaryPathId ?? 'lp-default')
+      })
+
+      const first = learnerStateReviewService.refresh('u1', 'lp-a')
+      const second = learnerStateReviewService.refresh('u1', 'lp-b')
+      release()
+      const [a, b] = await Promise.all([first, second])
+
+      expect(assembleLearningState).toHaveBeenCalledTimes(2)
+      expect([a?.pathId, b?.pathId]).toEqual(['lp-a', 'lp-b'])
+      const keys = upsert.mock.calls.map((call) => call[0].where.projectionKey)
+      expect(keys).toEqual(expect.arrayContaining([reviewProjectionKey('u1', 'lp-a'), reviewProjectionKey('u1', 'lp-b')]))
+    })
+  })
 })

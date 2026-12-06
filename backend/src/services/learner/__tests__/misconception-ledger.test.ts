@@ -13,9 +13,12 @@ import {
   planMisconceptionConsolidation,
   recordMisconceptions,
   consolidateMisconceptions,
+  markMisconceptionsAddressed,
   type MisconceptionLedgerDeps,
   type MisconceptionMergeRow,
 } from '../misconception-ledger.service';
+import prisma from '../../../config/database';
+import { logger } from '../../../utils/logger';
 
 function row(over: Partial<MisconceptionMergeRow> & { id: string }): MisconceptionMergeRow {
   return {
@@ -269,6 +272,67 @@ describe('recordMisconceptions（写路径按标签锚点去重）', () => {
     };
     await expect(recordMisconceptions('u1', 's1', [{ conceptKey: 'KC', hypothesis: 'h', confidence: 50 }], boom))
       .resolves.toBeUndefined();
+  });
+
+  it('逐条隔离：中间一条写失败不影响其余条目（此前一条挂掉、后面全部丢失，日志条数还是传入总数）', async () => {
+    const { deps } = makeDeps([]);
+    const flaky: MisconceptionLedgerDeps = {
+      ...deps,
+      findByAnchor: async ({ conceptKey }) => {
+        if (conceptKey === 'KC_BAD') throw new Error('db down');
+        return null;
+      },
+    };
+    const created: string[] = [];
+    const recording: MisconceptionLedgerDeps = {
+      ...flaky,
+      insertRow: async (write) => { created.push(write.conceptKey); return {}; },
+    };
+    await expect(recordMisconceptions('u1', 's1', [
+      { conceptKey: 'KC_GOOD_1', hypothesis: 'h1', confidence: 50 },
+      { conceptKey: 'KC_BAD', hypothesis: 'h2', confidence: 50 },
+      { conceptKey: 'KC_GOOD_2', hypothesis: 'h3', confidence: 50 },
+    ], recording)).resolves.toBeUndefined();
+    expect(created).toEqual(['KC_GOOD_1', 'KC_GOOD_2']);
+  });
+
+  it('置信度不在五档内 → 按 50 记入并留痕（不再静默抬成「中等确信」）', async () => {
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const { deps } = makeDeps([]);
+    const created: MisconceptionMergeRow[] = [];
+    await recordMisconceptions('u1', 's1', [
+      { conceptKey: 'KC', hypothesis: 'h', confidence: 0.8 },
+    ], { ...deps, insertRow: async (write) => { created.push(write); return {}; } });
+
+    expect(created[0].confidence).toBe(50);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('置信度不在五档'), expect.objectContaining({ count: 1 }));
+    warn.mockRestore();
+  });
+});
+
+describe('markMisconceptionsAddressed（课末结算）', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('命中 0 行、但台账里有仅差写法的活跃误解 → 告警（不再静默未生效）', async () => {
+    jest.spyOn(prisma.misconception_ledger, 'updateMany').mockResolvedValue({ count: 0 } as never);
+    jest.spyOn(prisma.misconception_ledger, 'findMany')
+      .mockResolvedValue([{ conceptKey: '一元二次方程：判别式' }] as never);
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+
+    await expect(markMisconceptionsAddressed('u1', ['一元二次方程'])).resolves.toBe(0);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('仅差写法的活跃误解'),
+      expect.objectContaining({ nearMiss: 1, ledgerKeys: ['一元二次方程：判别式'] }),
+    );
+  });
+
+  it('命中 0 行且没有相近的活跃误解 → 不告警（掌握的概念本来就没有误解，属常态）', async () => {
+    jest.spyOn(prisma.misconception_ledger, 'updateMany').mockResolvedValue({ count: 0 } as never);
+    jest.spyOn(prisma.misconception_ledger, 'findMany').mockResolvedValue([{ conceptKey: '完全无关的概念' }] as never);
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+
+    await markMisconceptionsAddressed('u1', ['一元二次方程']);
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 

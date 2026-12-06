@@ -18,7 +18,9 @@ import prisma from '../../config/database';
 import { createHash } from 'crypto';
 import { logger } from '../../utils/logger';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
+import { normalizeConceptKey } from '../memory/concept-key';
 import { conceptRegistryService } from './concept-registry.service';
+import { mergeMisconceptionStatuses } from './concept-consolidator.rules';
 import { isPlaceholderConceptKey, type CheckpointConceptAttribution } from '../ai-teaching/checkpoint-shared';
 
 /**
@@ -276,6 +278,9 @@ async function findLedgerRow(
   };
 }
 
+/** 置信度的合法档位；模型给出档外的值时按 50 记入并留痕（见 recordMisconceptions） */
+const MISCONCEPTION_CONFIDENCE_STEPS = [0, 25, 50, 75, 100];
+
 /** 批量记录误解：upsert 按 (userId, conceptKey, 去重锚点) 去重；best-effort，失败不抛 */
 export async function recordMisconceptions(
   userId: string,
@@ -284,13 +289,19 @@ export async function recordMisconceptions(
   deps: MisconceptionLedgerDeps = defaultMisconceptionLedgerDeps,
 ): Promise<void> {
   if (!items || items.length === 0) return;
-  try {
-    const now = new Date();
-    for (const item of items) {
+  const now = new Date();
+  const failed: Array<{ conceptKey: string; error: string }> = [];
+  const offScaleConfidence: Array<{ conceptKey: string; raw: unknown }> = [];
+  for (const item of items) {
+    // 逐条隔离（2026-12-06）：此前 try 包住整个循环——第 k 条写失败，后面几条全部丢失，
+    // 而日志里的条数仍是传入总数，丢了多少无从得知。
+    try {
       const anchor = misconceptionDedupeAnchor(item.hypothesis, item.canonicalLabel);
       const conceptId = await deps.resolveConceptId(userId, item.conceptKey);
       const existing = await findLedgerRow(deps, userId, item, anchor);
-      const confidence = [0, 25, 50, 75, 100].includes(item.confidence) ? item.confidence : 50;
+      const onScale = MISCONCEPTION_CONFIDENCE_STEPS.includes(item.confidence);
+      if (!onScale) offScaleConfidence.push({ conceptKey: item.conceptKey, raw: item.confidence });
+      const confidence = onScale ? item.confidence : 50;
       if (existing) {
         await deps.applyReobservation({
           id: existing.id,
@@ -322,13 +333,34 @@ export async function recordMisconceptions(
           resolvedAt: null,
         });
       }
+    } catch (error) {
+      failed.push({ conceptKey: String(item?.conceptKey ?? ''), error: degradationCause(error) });
     }
-  } catch (error) {
-    logger.warn('[misconception-ledger] 误解记录失败（best-effort，不阻断回合）', {
+  }
+  if (offScaleConfidence.length > 0) {
+    // 协议漂移可见化：模型若按 0–1 给置信度，会被静默抬成「中等确信」，影响注入排序与误解压制强度
+    logger.warn('[misconception-ledger] 置信度不在五档（0/25/50/75/100）内，已按 50 记入', {
       userId,
       sessionId,
-      count: items.length,
-      error: error instanceof Error ? error.message : String(error),
+      count: offScaleConfidence.length,
+      items: offScaleConfidence.slice(0, 5),
+    });
+  }
+  if (failed.length > 0) {
+    recordDegradation({
+      source: 'learner/misconception-ledger',
+      faultCategory: 'DB_WRITE_FAILED',
+      severity: 'P2_DEGRADED',
+      impactedDimensions: ['misconception.ledger'],
+      mitigationApplied: 'drop-failed-misconceptions-continue-rest',
+      rootCauseMessage: `${failed.length}/${items.length} failed; first: ${failed[0].conceptKey} — ${failed[0].error}`,
+    });
+    logger.warn('[misconception-ledger] 误解记录部分失败（best-effort，不阻断回合；其余条目已写入）', {
+      userId,
+      sessionId,
+      total: items.length,
+      failed: failed.length,
+      failures: failed.slice(0, 5),
     });
   }
 }
@@ -368,6 +400,39 @@ export async function getActiveForConcepts(
 }
 
 /**
+ * 结算命中 0 行时的「名字对不上」检测（2026-12-06）。
+ *
+ * 结算按 conceptKey **精确**匹配；结算名单来自课末掌握判定（自由文本），台账行是当初写入时的写法。
+ * 两者只差个别写法（别名、标点、冒号从句）时一条也命不中——而命中 0 行既不报错也不留痕，
+ * 这些误解会永远停在活跃态：继续注入后续课堂、继续压低 FSRS。
+ * 这里只检测并告警，不替结算放宽匹配：归一后同名不一定是同一个概念，放宽与否是另一个决定。
+ */
+async function warnIfSettlementMissedByName(userId: string, keys: string[], source: string): Promise<void> {
+  try {
+    const wanted = new Set(keys.map((key) => normalizeConceptKey(key)).filter(Boolean));
+    const active = await prisma.misconception_ledger.findMany({
+      where: { userId, status: { not: 'addressed' } },
+      select: { conceptKey: true },
+      take: 500,
+    });
+    const nearMiss = active.filter((row) => wanted.has(normalizeConceptKey(String(row.conceptKey || ''))));
+    if (nearMiss.length === 0) return;
+    logger.warn('[misconception-ledger] 误解结算命中 0 行，但台账里有仅差写法的活跃误解（未结算）', {
+      userId,
+      source,
+      nearMiss: nearMiss.length,
+      ledgerKeys: [...new Set(nearMiss.map((row) => row.conceptKey))].slice(0, 8),
+      settledKeys: keys.slice(0, 8),
+    });
+  } catch (error) {
+    logger.warn('[misconception-ledger] 误解结算未命中检测失败（不影响结算返回值）', {
+      userId,
+      error: degradationCause(error),
+    });
+  }
+}
+
+/**
  * 误解结算（G-R-R 三态的最后一态，2026-09-26 补全）：把指定概念上的活跃误解（suspected/confirmed）
  * 置为 addressed + resolvedAt。挂点 = 课末收束（learnerReplanProjection.mastery.strongConcepts）——
  * 学生已展示掌握的概念，历史误解视为已消除。
@@ -384,6 +449,7 @@ export async function markMisconceptionsAddressed(
 ): Promise<number> {
   const keys = (conceptKeys || []).map((key) => String(key || '').trim()).filter(Boolean);
   if (!userId || keys.length === 0) return 0;
+  const source = options.source ?? 'lesson:mastery';
   try {
     const result = await prisma.misconception_ledger.updateMany({
       where: { userId, conceptKey: { in: keys }, status: { not: 'addressed' } },
@@ -391,14 +457,16 @@ export async function markMisconceptionsAddressed(
     });
     if (result.count > 0) {
       logger.info('[misconception-ledger] 误解已结算为 addressed', {
-        userId, count: result.count, concepts: keys.slice(0, 5), source: options.source ?? 'lesson:mastery',
+        userId, count: result.count, concepts: keys.slice(0, 5), source,
       });
+    } else {
+      await warnIfSettlementMissedByName(userId, keys, source);
     }
     return result.count;
   } catch (error) {
     recordDegradation({
       source: 'learner/misconception-ledger',
-      faultCategory: 'DB_READ_FAILED',
+      faultCategory: 'DB_WRITE_FAILED',
       severity: 'P3_NOTICE',
       impactedDimensions: ['misconception.settlement'],
       mitigationApplied: 'skip-addressed-settlement',
@@ -538,9 +606,8 @@ export function planMisconceptionConsolidation(
         occurrenceCount: bucket.reduce((sum, r) => sum + r.occurrenceCount, 0),
         confidence: Math.max(...bucket.map((r) => r.confidence)),
         // status 只升不降：全 addressed 才算 addressed，任一 confirmed 即 confirmed
-        status: bucket.every((r) => r.status === 'addressed')
-          ? 'addressed'
-          : (bucket.some((r) => r.status === 'confirmed') ? 'confirmed' : 'suspected'),
+        //（口径与概念归并的冲突行并入共用 mergeMisconceptionStatuses——两处各写一份时曾方向相反）
+        status: mergeMisconceptionStatuses(...bucket.map((r) => r.status)),
         firstSeenAt: new Date(Math.min(...bucket.map((r) => r.firstSeenAt.getTime()))),
         lastSeenAt: new Date(Math.max(...bucket.map((r) => r.lastSeenAt.getTime()))),
         lastSessionId: latest.lastSessionId,

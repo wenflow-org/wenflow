@@ -151,6 +151,19 @@ class LearnerStateReviewService {
     }
   }
 
+  /**
+   * 刷新某条路径的状态评审。`pathId` = 本次评审**针对**的路径（调用点传刚上完课的那条）。
+   *
+   * 该路径确属本用户且 active 时，任务进度、快照锚点、最近会话、诊断/信念/校准所用的键、
+   * 落库键全部按它；否则维持默认选法（assembleLearningState 的 pickPrimaryPath）。
+   * 评审内容与落库键因此永远是同一条路径——教学侧按当前课的 pathId 读
+   * （TeachingContextBuilder → getActiveInsights），两边才对得上。
+   *
+   * 2026-12-06 前两个调用点都不传 pathId，评审一律落在「最近更新且有可做任务的 active 路径」上：
+   * 多路径用户在另一条路径上课时，这节课的诊断落到了别的路径的键下，课堂读不到；
+   * 代码裁决锚题证据（learner_evidence 按 pathId 存）也读的是别的路径的。
+   * 不传 pathId = 只刷新默认主路径的评审（与旧行为一致）。
+   */
   async refresh(userId: string, pathId?: string | null): Promise<LearnerStateReviewPayload | null> {
     const key = reviewProjectionKey(userId, pathId);
     const pending = this.inflight.get(key);
@@ -174,7 +187,10 @@ class LearnerStateReviewService {
   }
 
   private async perform(userId: string, pathId?: string | null): Promise<LearnerStateReviewPayload | null> {
-    const assembled = await assembleLearningState(userId, { snapshotScope: 'path', pathId });
+    // 不再把 pathId 当「快照锚点」单独传（assembleLearningState 的 #205 语义）：非 active 的 pathId
+    // 会把锚点打回 global，而评审其余部分仍按默认主路径——一份评审两套口径。指定主路径后
+    // 锚点自然跟随（active 才生效），下方全部读写也就都落在 primaryPath 这一条路径上。
+    const assembled = await assembleLearningState(userId, { snapshotScope: 'path', primaryPathId: pathId ?? null });
     if (!assembled || !assembled.primaryPath) return null;
 
     const { paths, sessions, primaryPath, learnerSnapshot, learningState, warnings } = assembled;

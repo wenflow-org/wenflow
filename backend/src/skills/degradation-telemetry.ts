@@ -23,6 +23,8 @@ export type DegradationFaultCategory =
   | 'RATE_LIMITED'
   | 'UPSTREAM_EMPTY'
   | 'DB_READ_FAILED'
+  /** 写入失败（与读失败分开记：丢的是已经发生的学习证据，不是一次查询） */
+  | 'DB_WRITE_FAILED'
   | 'PARSE_FAILED'
   | 'MODEL_ARITHMETIC_MISMATCH'
   /** 模型把答案键（expectedKeywords 要点）写进了学生可见文本（题干/选项/hint/reply）——照抄即可骗过判分 */
