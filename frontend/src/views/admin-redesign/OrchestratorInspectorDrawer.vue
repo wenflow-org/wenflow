@@ -60,13 +60,14 @@
             {{ stageZh(packet.fromId) }} → {{ stageZh(packet.toId) }} · 共 {{ totalPacketCount }} 个移交字段
           </p>
 
-          <div v-if="packetGroups.length > 1" class="orch-drawer__tabs" role="tablist" aria-label="移交数据族">
+          <div v-if="packetGroups.length > 1" class="orch-drawer__tabs" role="tablist" aria-label="移交数据族" @keydown="onPacketTabKeydown">
             <button
               type="button"
               role="tab"
               class="orch-drawer__tab"
               :class="{ 'is-on': selectedPacketFamily === 'all' }"
               :aria-selected="selectedPacketFamily === 'all'"
+              :tabindex="selectedPacketFamily === 'all' ? 0 : -1"
               @click="selectedPacketFamily = 'all'"
             >全部 {{ totalPacketCount }}</button>
             <button
@@ -77,6 +78,7 @@
               class="orch-drawer__tab"
               :class="{ 'is-on': selectedPacketFamily === g.family }"
               :aria-selected="selectedPacketFamily === g.family"
+              :tabindex="selectedPacketFamily === g.family ? 0 : -1"
               :title="g.family"
               @click="selectedPacketFamily = g.family"
             >
@@ -259,7 +261,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { adminFieldRoutingsApi } from '@/api/adminApi'
 import { groupChips, type StageFlow } from './dataFlow'
 import type { FieldBlastRadius, OrphanKind } from './orchestratorSearch'
@@ -386,6 +388,25 @@ const subtitleTag = computed(() => {
 })
 
 const selectedPacketFamily = ref('all')
+
+/** 页签行方向键切换：roving tabindex 的落点，Home/End 跳到首/尾。 */
+function onPacketTabKeydown(e: KeyboardEvent) {
+  const options = ['all', ...packetGroups.value.map((g) => g.family)]
+  const cur = Math.max(0, options.indexOf(selectedPacketFamily.value))
+  const delta = e.key === 'ArrowRight' ? 1
+    : e.key === 'ArrowLeft' ? -1
+      : e.key === 'Home' ? -cur
+        : e.key === 'End' ? options.length - 1 - cur
+          : 0
+  if (!delta) return
+  e.preventDefault()
+  const next = (cur + delta + options.length) % options.length
+  selectedPacketFamily.value = options[next]
+  void nextTick(() => {
+    const tabs = (e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('[role="tab"]')
+    tabs[next]?.focus()
+  })
+}
 watch(
   () => props.packet,
   () => {

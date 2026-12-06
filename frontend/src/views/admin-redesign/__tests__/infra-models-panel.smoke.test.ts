@@ -211,7 +211,8 @@ describe('InfraModelsPanel · 2×2 能力槽位与单层抽屉', () => {
     const wrapper = mountPanel()
     await flushPromises()
     const drawer = await openConfigDrawer(wrapper, 0, 'models')
-    expect(drawer.find('.mk-modal__title').text()).toContain('向量模型 · 配置')
+    // 与 ModelEditorDialog 同形（能力名 + 设置 · 模型 ID），不再写空泛的「· 配置」
+    expect(drawer.find('.mk-modal__title').text()).toContain('向量模型设置 · BAAI/bge-large-zh-v1.5')
 
     const list = poolRows(wrapper)
     expect(list).toHaveLength(3)

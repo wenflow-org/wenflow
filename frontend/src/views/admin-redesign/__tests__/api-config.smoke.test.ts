@@ -218,7 +218,7 @@ async function openPlatformSettings(wrapper: Awaited<ReturnType<typeof mountApiC
  */
 async function openConnSettings(wrapper: Awaited<ReturnType<typeof mountApiConfig>>) {
   if (!wrapper.find('.ac-conn-dlg').exists()) {
-    await wrapper.findAll('button').find((b) => b.text() === '连接配置')!.trigger('click');
+    await wrapper.findAll('button').find((b) => b.text() === '连接与策略')!.trigger('click');
     await nextTick();
     await flushPromises();
   }
@@ -355,7 +355,7 @@ describe('ApiConfig P1 修复批', () => {
      2026-11-09 用户走查（图 1）：卡面那行长 URL + 重试参数、点开后在页面里原地展开的大表单
      都把模型清单顶得很重。现在收起态只留一句摘要（主机；缺密钥才补提示），
      编辑一律进「配置服务连接」弹窗；有未保存改动时关窗要先确认。 */
-  it('服务连接卡常驻页顶：收起态只留一句摘要（主机 + 密钥），编辑进弹窗；有未保存改动时关窗要确认', async () => {
+  it('通道条常驻页顶：摘要含主机 / 状态 / 策略，编辑进弹窗；有未保存改动时关窗要确认', async () => {
     liveApiConfig.value = {
       apiUrl: 'https://api.example.com/v1',
       apiKeyConfigured: true,
@@ -371,16 +371,15 @@ describe('ApiConfig P1 修复批', () => {
     const wrapper = await mountApiConfig();
 
     // 服务连接已并入主推理引擎卡：通道条在模型表之前，不再有独立卡。
-    const strip = wrapper.find('.mpp-channel');
+    const strip = wrapper.find('.ac-topbar');
     expect(strip.exists()).toBe(true);
     expect(wrapper.find('.ac-conn').exists()).toBe(false);
     expect(strip.text()).toContain('api.example.com');
     expect(strip.text()).toContain('已就绪');
-    expect(strip.text()).toContain('上次检查');
-    // 完整地址进 title，重试参数不上屏（它们属于抽屉里的表单）
-    expect(strip.find('.mpp-channel__host').attributes('title')).toBe('api.example.com');
+    // 完整地址进 title；策略只给一句摘要，改参数仍要进弹窗
+    expect(strip.find('.ac-topbar__host').attributes('title')).toContain('api.example.com');
     expect(strip.text()).not.toContain('/v1');
-    expect(strip.text()).not.toContain('重试');
+    expect(strip.text()).toContain('最大重试');
     expect(wrapper.find('.ac-conn-dlg').exists()).toBe(false);
     // 危险动作（重置此通道）只在抽屉里出现
     expect(wrapper.findAll('button').some((b) => b.text().includes('重置此通道'))).toBe(false);
@@ -395,7 +394,7 @@ describe('ApiConfig P1 修复批', () => {
     await wrapper.find('.ac-conn-dlg input[placeholder="https://api.example.com/v1"]').setValue('https://new.example.com/v1');
     await nextTick();
     expect(connSaveBtn(wrapper).attributes('disabled')).toBeUndefined();
-    await wrapper.find('.ac-conn-dlg .admin-drawer__close').trigger('click');
+    await wrapper.find('.ac-conn-dlg .mk-modal__close').trigger('click');
     await nextTick();
     expect(confirmState.open).toBe(true);
     expect(confirmState.title).toContain('放弃');
@@ -476,7 +475,7 @@ describe('ApiConfig P1 修复批', () => {
        它讲的是「这条能力接在哪」，不是「配没配好」，两者不冲突。 */
     expect(wrapper.findAll('.mpp-eng .mk-card__head .mk-badge')).toHaveLength(4);
     expect(wrapper.findAll('.mpp-eng .mk-card__head .mk-badge').map((b) => b.text()))
-      .toEqual(['已就绪', '已就绪', '可选', '已就绪']);
+      .toEqual(['已就绪', '已就绪', '按需', '已就绪']);
     expect(wrapper.find('.mpp-eng').text()).not.toContain('配置来源');
     expect(wrapper.find('.mpp-eng .mk-card__head').text()).not.toContain('已配置');
     wrapper.unmount();
@@ -493,7 +492,7 @@ describe('ApiConfig P1 修复批', () => {
     const panel = wrapper.find('.mpp');
     expect(panel.exists()).toBe(true);
     // 2026-10-28 三卡重构：本卡标题是能力角色，不再是通道名
-    expect(panel.find('.mk-card__head .mk-card__title').text()).toBe('对话模型');
+    expect(panel.find('.mk-card__head .mk-card__title').text()).toBe('对话模型库');
     // 2026-11-11 路径 A：供应商条整段撤掉，这页只有平台通道；自建通道仍可由注册表文件配置
     expect(wrapper.find('.mpp-list').exists()).toBe(false);
     expect(wrapper.findAll('.mpp-item')).toHaveLength(0);
@@ -504,9 +503,9 @@ describe('ApiConfig P1 修复批', () => {
     expect(detail.find('.mpp-type').text()).toBe('LLM');
     // 2026-11-07 用户「提回去」：连接回到页顶常驻卡，模型卡面上不再重复地址
     // 2026-11-09：收起态只留主机，完整地址进 title（模型卡面依旧一个字都不印）
-    expect(wrapper.find('.mpp-channel').exists()).toBe(true);
-    expect(wrapper.find('.mpp-channel').text()).toContain('api.example.com');
-    expect(wrapper.find('.mpp-channel__host').attributes('title')).toBe('api.example.com');
+    expect(wrapper.find('.ac-topbar').exists()).toBe(true);
+    expect(wrapper.find('.ac-topbar').text()).toContain('api.example.com');
+    expect(wrapper.find('.ac-topbar__host').attributes('title')).toContain('api.example.com');
     expect(wrapper.find('.ac-ps').exists()).toBe(false);
     expect(wrapper.find('.ac-conn-open').exists()).toBe(false);
     expect(wrapper.find('.ac-conn-setup').exists()).toBe(false);
@@ -548,8 +547,8 @@ describe('ApiConfig P1 修复批', () => {
   });
 
   /* 2026-10-27 用户「把 tab 解散了」：平台详情不再分二级页签，按接入顺序平铺；
-     2026-10-28 基础设施并入模型表、平台默认整块撤出。 */
-  it('单页四卡：服务连接 / 对话模型 / 向量与重排能力卡常驻', async () => {
+     2026-12-06：页面固定为「通道条 + 对话模型库 + 2×2 能力槽位（默认/向量/重排/决策）」。 */
+  it('单页：通道条 + 对话模型库 + 2×2 能力槽位常驻', async () => {
     const wrapper = await mountApiConfig();
     await flushPromises();
     // 一级页签已撤；供应商面板与调用策略同屏
@@ -558,11 +557,13 @@ describe('ApiConfig P1 修复批', () => {
     // 2026-11-07 用户「提回去」：连接参数回到页顶常驻卡，不再藏进弹窗
     expect(wrapper.text()).not.toContain('全站调用策略');
     expect(wrapper.findAll('.ac-policy__num')).toHaveLength(0);
-    expect(wrapper.find('.mpp-channel').exists()).toBe(true);
+    expect(wrapper.find('.ac-topbar').exists()).toBe(true);
     expect(wrapper.find('.ac-conn').exists()).toBe(false);
     expect(wrapper.find('#mpp-platform-panel-conn').exists()).toBe(false);
-    // 2026-12-03 用户「主推理引擎 + 3 列辅助运行时」：对话卡 + 向量 / 重排 / 决策三卡。
-    expect(wrapper.findAll('#ac-panel-access .mk-card')).toHaveLength(4);
+    // 2026-12-06 结构：顶部通道条 + 对话模型卡 + 向量 / 重排 / 决策三张能力卡 + 对话模型库。
+    expect(wrapper.find('.ac-slot-card').exists()).toBe(true);
+    expect(wrapper.findAll('.ac-slot-card .mk-card__title').map((t) => t.text())).toContain('对话模型');
+    expect(wrapper.findAll('.mpp-eng')).toHaveLength(3);
     expect(wrapper.find('.mpp #mpp-platform-panel-models').exists()).toBe(true);
     expect(wrapper.find('.mpp-config').exists()).toBe(false);
     // 单列（2026-11-04 用户「还是不要左右结构了，把链接做到这个卡片右上角吧」）：
@@ -815,7 +816,7 @@ describe('ApiConfig P1 修复批', () => {
     expect(wrapper.text()).not.toContain('测试连通性');
     expect(wrapper.find('.ac-conn-modal__test').exists()).toBe(false);
     // 卡头动作区的「测试连接」在，且只读（不落盘）
-    const testBtn = wrapper.findAll('.mpp-channel__acts button').find((b) => b.text() === '测试连接')!;
+    const testBtn = wrapper.findAll('.ac-topbar__acts button').find((b) => b.text() === '测试连通')!;
     expect(testBtn).toBeTruthy();
     testConnectionMock.mockResolvedValue({ data: { data: { connected: true, modelsCount: 2, models: ['m-1', 'm-2'] } } });
     await testBtn.trigger('click');
@@ -867,7 +868,7 @@ describe('ApiConfig P1 修复批', () => {
     expect(wrapper.find('.mpp-models').text()).not.toContain('保存')
     // 重置此通道跟着「连接」这一段走：在页顶连接卡的保存行右端，不在模型卡里
     await openConnSettings(wrapper)
-    expect(wrapper.find('.ac-conn-dlg .admin-drawer__foot').text()).toContain('重置此通道')
+    expect(wrapper.find('.ac-conn-dlg .mk-modal__foot').text()).toContain('重置此通道')
     expect(wrapper.find('.mpp').text()).not.toContain('重置此通道')
     wrapper.unmount()
   })
@@ -876,7 +877,7 @@ describe('ApiConfig P1 修复批', () => {
   it('#13：重置入口在页顶连接卡，确认后调用 reset API；取消则不调用', async () => {
     const wrapper = await mountApiConfig();
     await openConnSettings(wrapper)
-    const btn = wrapper.findAll('.ac-conn-dlg .admin-drawer__foot button').find((b) => b.text() === '重置此通道');
+    const btn = wrapper.findAll('.ac-conn-dlg .mk-modal__foot button').find((b) => b.text() === '重置此通道');
     expect(btn, '连接卡里应有重置入口').toBeTruthy();
 
     // 取消 → 不触发
@@ -929,17 +930,17 @@ describe('ApiConfig P1 修复批', () => {
     await flushPromises();
 
     // 服务连接在主卡内；模型卡（.mpp）本身没有任何连接表单
-    expect(wrapper.find('.mpp .mpp-channel').exists()).toBe(true);
+    expect(wrapper.find('.ac-topbar').exists()).toBe(true);
     expect(wrapper.find('.mpp .ac-conn-dlg').exists()).toBe(false);
     expect(wrapper.find('.mpp input[placeholder="https://api.example.com/v1"]').exists()).toBe(false);
     expect(wrapper.find('.ac-conn-open').exists()).toBe(false);
     expect(wrapper.find('.mpp .ac-policy--inline').exists()).toBe(false);
 
     // 通道条默认态：主机 + 已就绪，不写「密钥已配置」。
-    expect(wrapper.find('.mpp-channel__host').text()).toBe('api.example.com');
-    expect(wrapper.find('.mpp-channel').text()).not.toContain('密钥已配置');
+    expect(wrapper.find('.ac-topbar__host').text()).toBe('api.example.com');
+    expect(wrapper.find('.ac-topbar').text()).not.toContain('密钥已配置');
     await openConnSettings(wrapper);
-    expect(wrapper.find('.mpp-channel__host').exists()).toBe(true);
+    expect(wrapper.find('.ac-topbar__host').exists()).toBe(true);
     // 地址 / 重试口径都在连接卡里
     expect((wrapper.find('.ac-conn-dlg input[placeholder="https://api.example.com/v1"]').element as HTMLInputElement).value)
       .toBe('https://api.example.com/v1');
@@ -951,7 +952,7 @@ describe('ApiConfig P1 修复批', () => {
     // 2026-11-02 评审：「0 = 不限」「含首次」原先只藏在标签 title 里，改成每个字段下的可见提示
     expect(policy[0].find('.mk-field__hint').text()).toContain('含首次调用');
     expect(policy[2].find('.mk-field__hint').text()).toContain('0 表示不限');
-    const connText = wrapper.find('.mpp-channel').text();
+    const connText = wrapper.find('.ac-topbar').text();
     expect(connText).not.toContain('所有供应商共用');
     expect(connText).not.toContain('传输重试');
     expect(connText).not.toContain('Retry-After');
@@ -1114,7 +1115,7 @@ describe('YAML 配置（只读预览）', () => {
   }
   async function openYaml() {
     const wrapper = await mountApiConfig()
-    await wrapper.findAll('button').find((b) => b.text() === 'YAML')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === 'YAML 配置')!.trigger('click')
     await settle()
     return wrapper
   }

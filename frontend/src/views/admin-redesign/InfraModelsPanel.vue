@@ -95,19 +95,21 @@
           <div ref="cfgPanelRef" class="mk-modal__panel infra-cfg-modal" role="dialog" :aria-label="`${kindLabel(drawerEntry.kind)}配置`">
             <div class="mk-modal__head">
               <div class="infra-cfg-modal__head">
-                <h3 class="mk-modal__title">{{ kindLabel(drawerEntry.kind) }} · 配置</h3>
+                <h3 class="mk-modal__title">{{ drawerTitle }}</h3>
                 <span class="mk-badge" :class="statusOf(drawerEntry).cls" :title="statusOf(drawerEntry).title">{{ statusOf(drawerEntry).label }}</span>
                 <span class="mpp-eng__mode">{{ connBadgeText(drawerEntry) }}</span>
               </div>
               <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeDrawer">✕</button>
             </div>
             <div class="mk-modal__body">
-              <div class="mpp-drawer-tabs" role="tablist" aria-label="配置分区">
+              <div class="mpp-drawer-tabs" role="tablist" aria-label="配置分区" @keydown="onDrawerTabKeydown">
                 <button
                   type="button"
                   class="mpp-drawer-tab"
                   :class="{ 'mpp-drawer-tab--active': drawerTab === 'models' }"
                   role="tab"
+                  ref="modelsTabRef"
+                  :tabindex="drawerTab === 'models' ? 0 : -1"
                   :aria-selected="drawerTab === 'models'"
                   @click="drawerTab = 'models'"
                 >模型与参数</button>
@@ -116,6 +118,8 @@
                   class="mpp-drawer-tab"
                   :class="{ 'mpp-drawer-tab--active': drawerTab === 'connection' }"
                   role="tab"
+                  ref="connectionTabRef"
+                  :tabindex="drawerTab === 'connection' ? 0 : -1"
                   :aria-selected="drawerTab === 'connection'"
                   @click="switchToConnTab"
                 >连接设置</button>
@@ -386,7 +390,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import PullModelsDialog from './PullModelsDialog.vue'
 import {
   adminInfraModelsApi,
@@ -444,6 +448,27 @@ const saving = ref(false)
 /** 单层统一配置抽屉 */
 const drawerKind = ref<InfraKind | null>(null)
 const drawerTab = ref<'models' | 'connection'>('models')
+
+/** 配置弹窗标题：能力名 + 当前模型 ID（与成本页「模型设置 · id」同一形态）。 */
+const drawerTitle = computed(() => {
+  if (!drawerEntry.value) return ''
+  const id = drawerEntry.value.model || '未选择模型'
+  return `${kindLabel(drawerEntry.value.kind)}设置 · ${id}`
+})
+
+const modelsTabRef = ref<HTMLButtonElement | null>(null)
+const connectionTabRef = ref<HTMLButtonElement | null>(null)
+/** 页签行方向键/Home/End 切换，焦点跟随（roving tabindex 的落点）。 */
+function onDrawerTabKeydown(e: KeyboardEvent) {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
+  e.preventDefault()
+  const next = e.key === 'Home' ? 'models' : e.key === 'End' ? 'connection' : (drawerTab.value === 'models' ? 'connection' : 'models')
+  if (next === 'models') drawerTab.value = 'models'
+  else switchToConnTab()
+  void nextTick(() => {
+    (next === 'models' ? modelsTabRef.value : connectionTabRef.value)?.focus()
+  })
+}
 const drawerEntry = computed(() => (drawerKind.value && view.value ? view.value[drawerKind.value] : null))
 const cfgPanelRef = ref<HTMLElement | null>(null)
 const cfgMaskRef = ref<HTMLElement | null>(null)

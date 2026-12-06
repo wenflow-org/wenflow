@@ -487,7 +487,7 @@ describe('模型与接入 · UI 配置流程检查', () => {
     await pills[0].trigger('click')
     await flushPromises()
     expect(w.find('.infra-cfg-modal').exists()).toBe(true)
-    expect(w.find('.infra-cfg-modal').text()).toContain('决策模型 · 配置')
+    expect(w.find('.infra-cfg-modal').text()).toContain('决策模型设置 · startlux-decision-27b-autoth')
     expect(w.find('.mpp-drawer-tab--active').text()).toBe('连接设置')
     w.unmount()
   })

@@ -22,6 +22,7 @@ import { nextTick } from 'vue'
 // ?raw 读源码：接线断言（openSubPage('skill') / 无 SkillDrawer 引用）对源文本做白盒校验
 import SkillsSource from '../Skills.vue?raw'
 import OrchestratorSource from '../Orchestrator.vue?raw'
+import InspectorDrawerSource from '../OrchestratorInspectorDrawer.vue?raw'
 import { DETAIL_COMPONENTS } from '../AdminConsole.vue'
 import SkillDetail from '../SkillDetail.vue'
 import Skills from '../Skills.vue'
@@ -274,21 +275,24 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
     w.unmount()
   })
 
-  it('Orchestrator.vue 总览点 Agent 在右区检查器联动，且不再引用 SkillDrawer', () => {
+  it('Orchestrator.vue 总览点节点开检视抽屉，且不再引用 SkillDrawer', () => {
     expect(OrchestratorSource).not.toContain('SkillDrawer')
-    /* 2026-12-05 第八轮：点节点卡不再开抽屉、也不再在页底展开摘要条——
-       改成右区常驻检查器原地切换（它本身就是 36% 宽整高面板，不会盖住任何卡）。 */
+    /* 2026-12-05 第三次重构：单点开页级检视抽屉，双击才进阶段工作台；
+       常驻右栏与「页底摘要条」都已退役。 */
     expect(OrchestratorSource).toContain('function openStageOverview')
-    expect(OrchestratorSource).toContain('@click="selectStage(trunkStageIds[0])"')
-    expect(OrchestratorSource).toContain('@click="inspectStage(summaryStageId)"')
-    // 检查器的两套骨架：阶段 / 通道
-    expect(OrchestratorSource).toContain('orch-inspect__title')
-    expect(OrchestratorSource).toContain('summaryEntryText')
-    expect(OrchestratorSource).toContain('summaryExitText')
+    expect(OrchestratorSource).toContain('@click="inspectStage(id)"')
+    expect(OrchestratorSource).toContain('@click="inspectPacket(id, trunkStageIds[idx + 1])"')
+    expect(OrchestratorSource).toContain('@dblclick="openStageOverview(id)"')
+    // 抽屉由页级挂载，阶段 / 数据包两种模式共用一个壳
+    expect(OrchestratorSource).toContain('class="orch-inspector-drawer"')
+    expect(OrchestratorSource).toContain(':mode="inspectorMode"')
+    expect(InspectorDrawerSource).toContain('class="orch-drawer"')
+    expect(InspectorDrawerSource).toContain('mode === \'stage\'')
+    expect(InspectorDrawerSource).toContain('mode === \'packet\'')
     // Agent 卡：中文业务名当主标题，英文 agent id 作旁注
     expect(OrchestratorSource).toContain('orch-node orch-node--trunk')
-    expect(OrchestratorSource).toContain('{{ trunkStageIds[0] }}-agent')
-    expect(OrchestratorSource).toContain('TRUNK_COPY[trunkStageIds[0]].title')
+    expect(OrchestratorSource).toContain('{{ id }}-agent')
+    expect(OrchestratorSource).toContain('TRUNK_COPY[id].title')
   })
 
   it('编排图页首 KPI 带与告警条已撤（2026-10-12 用户走查）：读数进卡头 meta，页级告警迁健康中心', () => {
@@ -324,13 +328,14 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
     expect(OrchestratorSource).not.toContain('适应宽度 ·')
   })
 
-  it('总览顶部补一行系统定位，布局靠 grid 自适应', () => {
-    // 2026-12-05 第八轮：lede 从卡片级 .orch-overview__lede 移进左区 .orch-arch__lede
-    expect(OrchestratorSource).toContain('class="orch-arch__lede"')
-    expect(OrchestratorSource).toContain('主干负责「澄清 → 规划 → 教学」')
-    expect(OrchestratorSource).toContain('共享底座沉淀学情并反向校准路径与课堂')
-    // 布局靠 grid 自适应，不靠固定 px 画布宽
-    expect(OrchestratorSource).toMatch(/\.orch-workbench\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1\.8fr\)/)
+  it('总览用区标签交代系统定位，布局靠画布自适应', () => {
+    // 第三次重构后定位文案收进三个业务区的区标签（卡内不再挂一整行 lede）
+    expect(OrchestratorSource).toContain('核心学习主干 · 01 → 02 → 03')
+    expect(OrchestratorSource).toContain('共享底座')
+    expect(OrchestratorSource).toContain('外围旁路')
+    // 布局靠画布宽度区间 + 滚动，不靠固定 px 画布宽
+    expect(OrchestratorSource).toMatch(/\.orch-diagram\s*\{[^}]*max-width:\s*1380px/)
+    expect(OrchestratorSource).toMatch(/\.orch-canvas\s*\{[^}]*overflow:\s*auto/)
   })
 
   it('编排图导航两级页签（2026-10-26：字段旅程补回阶段内页签）', () => {
@@ -376,18 +381,16 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
     expect(OrchestratorSource).toContain('if (!curStage && !curTab) return')
   })
 
-  /* 2026-11-10 用户「阶段换成英文名，和 agent 一样」：页签与画布列头都用阶段 id，
-     中文全名只留在悬停 title 里（与 goal-agent 同一语言，读起来是一对）。 */
-  it('编排图阶段名用英文 id，中文全名退到悬停', () => {
+  /* 2026-11-10 用户「阶段换成英文名，和 agent 一样」；2026-12-05 第三次重构再把
+     页签改回带序号的中文业务名（「01 目标澄清」），英文 agent 名退成卡片旁注与悬停。 */
+  it('页签用中文序号名，英文 agent 名作旁注与悬停', () => {
     expect(OrchestratorSource).toContain('{{ stageTabLabel(s) }}')
-    expect(OrchestratorSource).toContain('const stageTabLabel = (s: Stage) => s.id')
-    /* 2026-12-05 重构：中文职责升为唯一主标题（英文 agent 名退成标题右侧旁注）——
-       原先卡上最大最亮的是 goal-agent / path-agent，真正交代业务的中文反而灰暗退居二线。
-       第八轮改双栏后类名从 orch-agent__* 换成 orch-node__*。 */
+    expect(OrchestratorSource).toContain('const STAGE_TAB_COPY')
+    expect(OrchestratorSource).toContain("goal: '01 目标澄清'")
     expect(OrchestratorSource).toContain('class="orch-node__title"')
     expect(OrchestratorSource).toContain('class="orch-node__id mono"')
-    expect(OrchestratorSource).toContain('TRUNK_COPY[trunkStageIds[0]].title')
-    expect(OrchestratorSource).toContain('TRUNK_COPY[trunkStageIds[0]].duty')
+    expect(OrchestratorSource).toContain('TRUNK_COPY[id].title')
+    expect(OrchestratorSource).toContain('TRUNK_COPY[id].duty')
     // 悬停仍是业务名（中文）在先
     expect(OrchestratorSource).toContain('function stageTabTitle(s: Stage): string')
     expect(OrchestratorSource).toContain('return [s.name,')
@@ -403,7 +406,7 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
        它只复述「这张卡可点」，属交互说明书，且三张卡同文案（copy:check R6）。
        卡片自解释：标题 + 职责 + 零件名 + 脉搏，读者不必悬停才知道是什么。 */
     expect(OrchestratorSource).toContain('class="orch-node__pulse"')
-    expect(OrchestratorSource).toContain('{{ TRUNK_COPY[trunkStageIds[0]].duty }}')
+    expect(OrchestratorSource).toContain('{{ TRUNK_COPY[id].duty }}')
     expect(OrchestratorSource, '说明书式 title 又回来了').not.toContain('查看它的承接与交付')
     // 2026-11-10 用户「入出、必填产出 都去掉」：总览不再挂字段读数
   })
