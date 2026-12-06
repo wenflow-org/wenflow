@@ -4996,12 +4996,17 @@ const snapshotHint = computed(() => {
   margin: 0; padding: 0 16px;
   font-size: var(--mk-fs-micro); color: var(--mk-muted);
 }
+/* 校准表列宽走百分比（2026-12-06 高分屏回看）：原先 132/128/96/92/auto/84 是钉死的 px，
+   1280 下刚好，但 4K 画布（管理员宽 3540）里类型列仍是 172px——14–16px 的字放不下，
+   概念名被截成省略号，而「依据」列独吞 2923px（84%），又回到单列死黑。
+   按 17/12/9/9/45/8 分宽：1280 下与旧值几乎一致（176/124/93/93/466/83），
+   2560/4K 随画布同比放大，六列一起长、不再出现某一列独占剩余宽度。 */
 .ld-calib__table { width: 100%; table-layout: fixed; }
-.ld-calib__col-type { width: 172px; }
-.ld-calib__col-value { width: 128px; }
-.ld-calib__col-status { width: 96px; }
-.ld-calib__col-verdict { width: 92px; }
-.ld-calib__col-time { width: 84px; }
+.ld-calib__col-type { width: 17%; }
+.ld-calib__col-value { width: 12%; }
+.ld-calib__col-status { width: 9%; }
+.ld-calib__col-verdict { width: 9%; }
+.ld-calib__col-time { width: 8%; }
 .ld-calib__concept {
   display: block; max-width: 100%; margin-top: 2px;
   font-size: var(--mk-fs-micro); font-weight: 400; color: var(--mk-faint);
@@ -5829,12 +5834,14 @@ const snapshotHint = computed(() => {
 }
 /* 置信度迷你条（2026-12-06）：固定轨道 64px + 内填百分比；绿(≥80%) / 蓝(50-79%) / 琥珀(<50%)。
    此前条的宽度本身就是百分比，0% 只剩一小点、60% 半条，左缘对不齐也读不出满格。 */
+/* 置信行：轨道定宽 64px 让各行左缘对齐；文字按内容宽度走（2026-12-06 高分屏回看：
+   原先整块钉 150px，4K 档字号 16px 时「置信 100%」把内容撑到 151px 顶破容器）。 */
 .ld-ev__conf {
   display: flex;
   align-items: center;
   gap: 7px;
-  width: 150px;
-  flex: none;
+  width: max-content;
+  max-width: 100%;
   cursor: help;
 }
 .ld-ev__track {
