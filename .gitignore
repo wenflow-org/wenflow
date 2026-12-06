@@ -54,6 +54,9 @@ dist-ssr
 !backend/prisma/migrations/**
 !backend/prisma/system/migrations/**
 
+# Prisma generated clients (built locally/in CI via prisma:generate)
+backend/src/generated/
+
 # Backups
 *.sql
 !backend/prisma/migrations/**/*.sql
