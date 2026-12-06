@@ -339,7 +339,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
    点「显示密钥」后切到 <Eye> 是空白图标（f66cd78d 漏了孪生图标，2026-09-29 补） */
 import { Eye, EyeOff } from 'lucide-vue-next'
 import { dump as dumpYaml } from 'js-yaml'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { dataSource, isLive } from './store'
 import ModelProvidersPanel from './ModelProvidersPanel.vue'
 import InfraModelsPanel, { type InfraSlotSummary } from './InfraModelsPanel.vue'
@@ -378,7 +378,6 @@ defineOptions({ name: 'ApiConfigPage' })
 const props = withDefaults(defineProps<{ embedded?: boolean; active?: boolean }>(), { embedded: false, active: true })
 void props
 
-const route = useRoute()
 const router = useRouter()
 /** 路由使用下钻：模型页只带模型 id，筛选与清除由 Skill 目录自己的 URL 状态接管 */
 function openSkillsForModel(modelId: string): void {
@@ -734,7 +733,7 @@ function applyLiveConfig() {
   /* 首次部署（启动脚本没给 AI_API_URL、库里也没有，或由欢迎引导带 ?setup=1 跳转且尚未配置 Key）：直接展开连接表单。
      这条判断必须放在这里而不是 setup 里——配置是异步拉回来的，初始那一拍 form.apiUrl
      恒为空，放在 setup 会让「已配好的通道」也一进来就展开。 */
-  const setupRequested = route?.query?.setup === '1'
+  const setupRequested = router?.currentRoute?.value?.query?.setup === '1'
   if (props.active && (!cfg.value.apiUrl.trim() || (setupRequested && !cfg.value.apiKeyConfigured))) {
     connOpen.value = true
   }
@@ -763,7 +762,7 @@ watch(
 )
 
 watch(
-  () => [props.active, route?.query?.setup, cfg.value?.apiKeyConfigured] as const,
+  () => [props.active, router?.currentRoute?.value?.query?.setup, cfg.value?.apiKeyConfigured] as const,
   ([active, setup, configured]) => {
     if (active && setup === '1' && configLoaded.value && !configured) {
       connOpen.value = true
