@@ -80,6 +80,8 @@ function buildGoalSkillOutput(overrides: Record<string, any> = {}) {
             needsMaterial: { kind: 'standard', title: '内部汇报规范', why: '需要原文对照结构要求', queries: [], origin: 'private' },
             prerequisiteCheckResults: [{ questionId: 'q1', correct: true }],
           },
+          // 状态机提案动作：orchestration/goal.yaml 已声明 handoff→path，金样必须覆盖可解析性
+          proposalAction: 'keep',
           confirmedProposal: {
             learning_direction: '汇报逻辑框架',
             first_deliverable: '一次完整汇报',
@@ -158,7 +160,7 @@ describe('assembleGoalHandoff（配置式 goal→path 值抽取）', () => {
     const flat = extractFieldsByPath(output, rows)
     const registered = rows.filter((r) => r.pathInRawOutput).map((r) => r.fieldId)
     expect(registered.length).toBeGreaterThan(20)
-    expect(registered.every((fieldId) => fieldId in flat)).toBe(true)
+    expect(registered.filter((fieldId) => !(fieldId in flat))).toEqual([])
   })
 
   // 回归守卫（#189）：挂在 skill 名下、声明 handoff→path 的字段此前抽取不到（抽取器只读 agent 名下行）

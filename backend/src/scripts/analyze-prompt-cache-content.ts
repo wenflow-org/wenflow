@@ -17,7 +17,6 @@ const ZERO_CACHE_SKILLS = [
   'skill:teaching-replan-attribution',
   'skill:profile-concept-consolidate',
   'skill:profile-state-review',
-  'skill:profile-progress-report',
   'skill:profile-concept-load',
 ];
 

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "npm run prisma:prepare && npm run dev:server",
     "dev:server": "node restart.mjs",
+    "dev:watch": "node restart.mjs --watch",
     "build": "node scripts/clean-dist.js && tsc -p tsconfig.build.json && node scripts/copy-system-prisma-client.js",
     "start": "node dist/index.js",
     "test": "jest",
