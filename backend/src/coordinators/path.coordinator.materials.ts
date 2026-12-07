@@ -111,7 +111,10 @@ export function admitCollectedWebPackImpl(this: any, result: MaterialPackResult)
     if (!result?.pack || result.status !== 'partial') return result;
     const covered = Array.isArray(result.coverage?.covered) ? result.coverage.covered.length : 0;
     const missing = Array.isArray(result.coverage?.missing) ? result.coverage.missing.length : 0;
-    if (covered > 0 && missing > covered) {
+    // 口径（2026-12-07）：covered/missing 两边都是「期望主题」，covered=0 表示一条目标主题都没覆盖，
+    // 同样属于「缺口多于已覆盖」。旧判据 `covered > 0 && missing > covered` 在主题口径下会漏掉
+    // 「0 覆盖」这一档；expectedTopics 为空时 missing=0，不触发。
+    if (missing > 0 && missing > covered) {
       return {
         status: 'not_found',
         pack: null,

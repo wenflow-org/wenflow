@@ -102,6 +102,11 @@ export interface MaterialProvenance {
 }
 
 export interface MaterialCoverage {
+  /**
+   * 已覆盖的**期望主题**（来自 need.queries / expectedTopics，不是章节标题）。
+   * 2026-12-07 起 covered/missing 统一为同一单位：covered.length + missing.length
+   * 等于期望主题总数；准入判据 `missing > covered` 才是一次同口径比较。
+   */
   covered: string[];
   missing: string[];
 }

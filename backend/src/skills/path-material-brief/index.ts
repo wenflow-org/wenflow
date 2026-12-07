@@ -15,6 +15,7 @@ import type {
   MaterialBrief,
   MaterialBriefRequest,
   MaterialBriefResult,
+  MaterialBriefSectionInput,
   MaterialBriefTocEntry,
 } from './types';
 
@@ -37,20 +38,53 @@ function asTrimmedString(value: unknown, maxChars?: number): string | null {
   return maxChars !== undefined && text.length > maxChars ? text.slice(0, maxChars) : text;
 }
 
-/** 代码级钳制：规模硬约束与字段形状不依赖模型自觉。 */
-export function normalizeMaterialBrief(raw: unknown): MaterialBrief | null {
+/**
+ * 代码级钳制：规模硬约束与字段形状不依赖模型自觉。
+ *
+ * 2026-12-07：`coordinate`（来自解析层 anchors 的文档级章节坐标）给出时，
+ * toc 的 **id/title 由坐标决定**，模型只提供各章 gist（按 id 对齐）；模型自抄的
+ * 目录标题被忽略——目录不再受 24k 采样截断影响，也不会再出现 id 缺失。
+ * 坐标缺失（纯 txt / 旧记录）时回退旧口径：模型目录照抄、按 title 去重。
+ */
+export function normalizeMaterialBrief(
+  raw: unknown,
+  coordinate?: readonly MaterialBriefSectionInput[] | null
+): MaterialBrief | null {
   const brief = asRecord(raw);
   const tocSource = Array.isArray(brief.toc) ? brief.toc : [];
-  const toc: MaterialBriefTocEntry[] = [];
-  const seenTitles = new Set<string>();
+  const gistById = new Map<string, string>();
+  const gistByTitle = new Map<string, string>();
   for (const entry of tocSource) {
-    if (toc.length >= TOC_LIMIT) break;
     const record = asRecord(entry);
+    const gist = asTrimmedString(record.gist, GIST_CHARS) || '';
+    const id = asTrimmedString(record.id) || asTrimmedString(record.sectionId);
+    if (id) gistById.set(id, gist);
     const title = asTrimmedString(record.title);
-    if (!title || seenTitles.has(title)) continue;
-    seenTitles.add(title);
-    toc.push({ title, gist: asTrimmedString(record.gist, GIST_CHARS) || '' });
+    if (title) gistByTitle.set(title, gist);
   }
+
+  const toc: MaterialBriefTocEntry[] = [];
+  if (coordinate && coordinate.length > 0) {
+    for (const section of coordinate) {
+      if (toc.length >= TOC_LIMIT) break;
+      const id = asTrimmedString(section.id);
+      const title = asTrimmedString(section.title);
+      if (!id || !title) continue;
+      toc.push({ id, title, gist: gistById.get(id) || gistByTitle.get(title) || '' });
+    }
+  } else {
+    const seenTitles = new Set<string>();
+    for (const entry of tocSource) {
+      if (toc.length >= TOC_LIMIT) break;
+      const record = asRecord(entry);
+      const title = asTrimmedString(record.title);
+      if (!title || seenTitles.has(title)) continue;
+      seenTitles.add(title);
+      const id = asTrimmedString(record.id) || asTrimmedString(record.sectionId);
+      toc.push({ ...(id ? { id } : {}), title, gist: asTrimmedString(record.gist, GIST_CHARS) || '' });
+    }
+  }
+
   return {
     docType: asTrimmedString(brief.docType),
     subject: asTrimmedString(brief.subject),
@@ -85,7 +119,9 @@ export async function generateMaterialBriefDraft(input: MaterialBriefRequest): P
       const status = obj.status === 'not_found' ? 'not_found' : 'ok';
       return {
         status,
-        brief: status === 'not_found' ? null : normalizeMaterialBrief(asRecord(obj.brief)),
+        brief: status === 'not_found'
+          ? null
+          : normalizeMaterialBrief(asRecord(obj.brief), input.sections ?? null),
       notes: Array.isArray(obj.notes)
         ? (obj.notes as unknown[]).map((note) => asTrimmedString(note)).filter((note): note is string => !!note)
         : [],
@@ -108,9 +144,9 @@ export const materialBriefDefinition: SkillDefinition = {
   displayName: '资料理解摘要器 Skill',
   version: '1.0.0',
   category: 'analysis',
-  description: 'Document Summary Index 摘要节点：对上传资料一次性产出结构化理解 brief（是什么/讲什么/目录/核心概念/天然切分维度），持久化在资料记录上供 goal/path 复用',
+  description: 'Document Summary Index 摘要节点：对上传资料一次性产出结构化理解 brief（是什么/讲什么/目录/核心概念/文档组织维度），持久化在资料记录上供 goal/path 复用',
   status: 'working',
-  capabilities: ['material-understanding', 'document-summary', 'toc-extraction', 'learning-segmentation'],
+  capabilities: ['material-understanding', 'document-summary', 'toc-extraction', 'document-structure'],
   inputSchema: {
     type: 'object',
     properties: {

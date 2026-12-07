@@ -6,6 +6,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import {
+  MATERIAL_VECTOR_INDEX_VERSION,
   hashMaterialMarkdown,
   isVectorIndexFresh,
   readVectorIndex,
@@ -22,7 +23,7 @@ let tmpRoot = '';
 
 function makeIndex(markdown: string, overrides: Partial<MaterialVectorIndex> = {}): MaterialVectorIndex {
   return {
-    version: 1,
+    version: MATERIAL_VECTOR_INDEX_VERSION,
     model: 'BAAI/bge-m3',
     dimensions: 3,
     builtAt: new Date().toISOString(),
@@ -80,6 +81,11 @@ describe('material-vector-store', () => {
   it('模型变化 → 索引判为过期（防跨模型向量混算）', () => {
     const index = makeIndex('正文A');
     expect(isVectorIndexFresh(index, '正文A', 'BAAI/bge-large-zh-v1.5')).toBe(false);
+  });
+
+  it('结构版本变化 → 索引判为过期（v1 无 sectionId，需重建）', () => {
+    const index = makeIndex('正文A', { version: 1 as unknown as MaterialVectorIndex['version'] });
+    expect(isVectorIndexFresh(index, '正文A', 'BAAI/bge-m3')).toBe(false);
   });
 
   it('删除后读回 null', () => {

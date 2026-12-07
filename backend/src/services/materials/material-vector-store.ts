@@ -21,9 +21,16 @@ export interface IndexedChunk extends MaterialChunk {
   vector: number[];
 }
 
+/**
+ * 向量索引结构版本。
+ * v2（2026-12-07）：块带 `sectionId`（文档级章节坐标）。旧索引没有该字段，
+ * 按版本判过期、下次访问时重建（一次成本，换取向量召回与章节窗口共用同一坐标）。
+ */
+export const MATERIAL_VECTOR_INDEX_VERSION = 2;
+
 export interface MaterialVectorIndex {
-  /** 结构版本，便于将来迁移。 */
-  version: 1;
+  /** 结构版本，便于将来迁移（当前值见 MATERIAL_VECTOR_INDEX_VERSION）。 */
+  version: number;
   /** 产生向量的模型 id（换模型即失效，避免跨模型向量混算）。 */
   model: string;
   dimensions: number;
@@ -54,7 +61,10 @@ export function readVectorIndex(userId: string, id: string): MaterialVectorIndex
   for (const candidate of readCandidates(userId, id)) {
     try {
       const parsed = JSON.parse(fs.readFileSync(candidate, 'utf-8')) as MaterialVectorIndex;
-      if (parsed && parsed.version === 1 && Array.isArray(parsed.chunks)) return parsed;
+      // 旧版本索引照样读回（由 isVectorIndexFresh 判过期后重建），避免读侧直接丢成「无索引」。
+      if (parsed && typeof parsed.version === 'number'
+        && parsed.version <= MATERIAL_VECTOR_INDEX_VERSION
+        && Array.isArray(parsed.chunks)) return parsed;
     } catch {
       // 该候选不存在或损坏，试下一个
     }
@@ -69,6 +79,8 @@ export function isVectorIndexFresh(
   model: string
 ): boolean {
   if (!index) return false;
+  // 结构版本不符（如新增 sectionId 前的 v1 索引）→ 视为过期，由调用方重建。
+  if (index.version !== MATERIAL_VECTOR_INDEX_VERSION) return false;
   return index.sourceHash === hashMaterialMarkdown(markdown) && (!model || index.model === model);
 }
 

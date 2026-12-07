@@ -47,4 +47,41 @@ describe('normalizeMaterialBrief 钳制', () => {
     expect(empty!.toc).toEqual([]);
     expect(empty!.subject).toBeNull();
   });
+
+  it('给出文档坐标时：toc 的 id/title 以坐标为准，只按 id 取模型 gist', () => {
+    const brief = normalizeMaterialBrief(
+      {
+        overview: '概览',
+        toc: [
+          { id: 's-2', gist: '第二章' },
+          { id: 's-9', gist: '坐标外的章节' },
+          // 模型改了标题也必须被坐标覆盖
+          { id: 's-1', title: '被篡改的标题', gist: '第一章' },
+        ],
+      },
+      [
+        { id: 's-1', title: '健康领域' },
+        { id: 's-2', title: '语言领域' },
+      ]
+    );
+
+    expect(brief!.toc).toEqual([
+      { id: 's-1', title: '健康领域', gist: '第一章' },
+      { id: 's-2', title: '语言领域', gist: '第二章' },
+    ]);
+  });
+
+  it('坐标存在但模型只回标题时：按标题回填 gist', () => {
+    const brief = normalizeMaterialBrief(
+      { toc: [{ title: '语言领域', gist: '语言表达' }] },
+      [
+        { id: 's-1', title: '健康领域' },
+        { id: 's-2', title: '语言领域' },
+      ]
+    );
+    expect(brief!.toc).toEqual([
+      { id: 's-1', title: '健康领域', gist: '' },
+      { id: 's-2', title: '语言领域', gist: '语言表达' },
+    ]);
+  });
 });

@@ -22,6 +22,8 @@
 
 import { searchWeb } from '../../services/search';
 import { fetchWeb } from '../../services/fetch';
+import { rerankDocuments } from '../../services/embedding';
+import { chunkMaterialMarkdown } from '../../services/materials/material-chunker';
 import { ingestWebMaterial as ingestWebMaterialService } from '../../services/materials/material-web-ingest.service';
 import { gateMaterialDocument, type MaterialGateVerdict } from '../../services/materials/material-quality-gate';
 import type { MaterialRecord } from '../../services/materials/material-store';
@@ -67,8 +69,15 @@ export interface MaterialCollectorProviderDeps {
    * 返回 null = 未启用或判定失败（fail-open，按放行处理）。
    * 可选：未注入时跳过闸门（单测只需关注 search/fetch/extract）。
    */
-  gateMaterial?: (input: { topic: string; title: string; url: string; text: string })
+  gateMaterial?: (input: { topic: string; title: string; url: string; text: string; expectedTopics?: string[] | null })
     => Promise<MaterialGateVerdict | null>;
+  /**
+   * 长网页精排（2026-12-07）：正文超过抽取预算时，先按段落切块、用 rerank 选与目标最相关的片段，
+   * 再拼成高信噪比正文交给抽取器（替代「按前 6000 字硬截断」）。
+   * 未配置/失败 → 调用方回退头部截断（fail-open）。
+   */
+  rerank?: (input: { query: string; documents: string[] })
+    => Promise<Array<{ index: number; score: number }>>;
 }
 
 /** 依赖注入别名（对外可读名） */
@@ -117,6 +126,9 @@ const DEFAULT_CHUNKS_PER_SOURCE = 3;
  * 业界做法是"先切片再按查询取相关 span"；这里先做最小确定性版本：截断 + 明示已截断。
  */
 const MAX_EXTRACTION_CHARS = 6000;
+/** 长文精排：段落块大小与候选上限（只影响超预算正文的选段，不改变短文行为）。 */
+const EXTRACTION_RERANK_CHUNK_CHARS = 900;
+const EXTRACTION_RERANK_MAX_CHUNKS = 120;
 
 /** 文档型 URL：这些扩展名基本等同于"资料原文"（而非通知/导航页） */
 const DOCUMENT_URL_SUFFIXES = ['.pdf', '.doc', '.docx', '.docm', '.odt', '.rtf', '.ppt', '.pptx', '.xls', '.xlsx', '.csv'];
@@ -374,9 +386,71 @@ function truncateForExtraction(text: string): string {
 （正文过长，已截断：仅提供前 ${MAX_EXTRACTION_CHARS} 字，后续内容未提供，不要补全）`;
 }
 
-function expectedTopicsOf(need: MaterialNeed, options: MaterialCollectorOptions): string[] {
+/**
+ * 抽取输入准备（2026-12-07）：超预算正文先按段落切块、用 rerank 选与目标最相关的片段，
+ * 再按原文顺序拼回；精排不可用/失败时回退头部截断（fail-open，不阻塞采集）。
+ *
+ * 为什么不是直接硬截：抓回来的长网页（考纲/指南/手册）关键章节常在正文中后段，
+ * 按前 6000 字截断会让抽取器「只读了目录和前言」，产出泛化要点。
+ */
+async function prepareExtractionText(input: {
+  text: string;
+  need: MaterialNeed;
+  deps: MaterialCollectorProviderDeps;
+  notes: string[];
+}): Promise<string> {
+  const text = String(input.text || '');
+  if (text.length <= MAX_EXTRACTION_CHARS) return text;
+  const query = Array.from(new Set([
+    normalizeText(input.need.title),
+    ...(input.need.queries ?? []).map(normalizeText),
+    normalizeText(input.need.why),
+  ].filter(Boolean))).join(' ');
+  if (!query || !input.deps.rerank) return truncateForExtraction(text);
+  try {
+    const chunks = chunkMaterialMarkdown(text, {
+      maxChars: EXTRACTION_RERANK_CHUNK_CHARS,
+      overlapChars: 0,
+      maxChunks: EXTRACTION_RERANK_MAX_CHUNKS,
+    });
+    if (chunks.length <= 1) return truncateForExtraction(text);
+    const scored = await input.deps.rerank({ query, documents: chunks.map((chunk) => chunk.text) });
+    const scoreByIndex = new Map(scored.map((item) => [item.index, item.score]));
+    const ranked = chunks
+      .map((chunk, index) => ({ chunk, index, score: scoreByIndex.get(index) ?? Number.NEGATIVE_INFINITY }))
+      .sort((left, right) => (right.score - left.score) || (left.index - right.index));
+    const picked: Array<{ chunk: (typeof chunks)[number]; index: number }> = [];
+    let used = 0;
+    for (const item of ranked) {
+      const cost = item.chunk.text.length + 2;
+      if (used + cost > MAX_EXTRACTION_CHARS) continue;
+      picked.push(item);
+      used += cost;
+    }
+    if (picked.length === 0) return truncateForExtraction(text);
+    picked.sort((left, right) => left.index - right.index);
+    const joined = picked.map((item) => item.chunk.text).join('\n\n');
+    if (picked.length >= chunks.length) return joined;
+    input.notes.push(`正文超预算，已按目标相关性节选 ${picked.length}/${chunks.length} 段（${joined.length} 字）`);
+    return `${joined}
+
+（正文过长，已按与目标的相关性节选 ${picked.length}/${chunks.length} 段；未提供的部分不要补全）`;
+  } catch (error) {
+    input.notes.push(`长文精排失败，回退头部截断：${errorMessage(error)}`);
+    return truncateForExtraction(text);
+  }
+}
+
+/**
+ * 期望覆盖主题：只看检索词（options.expectedTopics 覆盖 need.queries）。
+ *
+ * 2026-12-07：**不再把 need.kind 计入**。kind 是资料类型（指南/标准/教材），不是主题；
+ * 它几乎不可能原样出现在章节标题或要点正文里，却会稳定制造一条 missing，
+ * 让所有带 kind 的采集包恒为 partial，并污染下游 completeness 投影与准入判据。
+ */
+export function expectedTopicsOf(need: MaterialNeed, options: MaterialCollectorOptions): string[] {
   const explicit = (options.expectedTopics ?? need.queries ?? []).map(normalizeText).filter(Boolean);
-  return need.kind ? Array.from(new Set([normalizeText(need.kind), ...explicit])).filter(Boolean) : Array.from(new Set(explicit));
+  return Array.from(new Set(explicit));
 }
 
 /** 归一化便于 substring 比对：去空白 + 小写（引文可能被换行/空格切碎） */
@@ -401,11 +475,40 @@ function resolveDeps(partial?: Partial<MaterialCollectorProviderDeps>): Material
     extract: partial?.extract ?? createPromptExtractor(),
     ingestWebMaterial: partial?.ingestWebMaterial ?? ingestWebMaterialService,
     gateMaterial: partial?.gateMaterial ?? gateMaterialDocument,
+    rerank: partial?.rerank ?? (async ({ query, documents }) => {
+      const response = await rerankDocuments({ query, documents });
+      return response.results.map((item) => ({ index: item.index, score: item.relevanceScore }));
+    }),
   };
 }
 
 function notFound(coverage: MaterialCoverage, notes: string[]): MaterialPackResult {
   return { status: 'not_found', pack: null, provenance: [], coverage, notes };
+}
+
+/**
+ * 语义覆盖判定（2026-12-07）：质量闸门在同一份正文上已经跑了决策模型，
+ * 让它顺手判定「正文是否覆盖各期望主题」，比事后用字面匹配裁决覆盖率可靠得多
+ * （`queries=["五大领域"]` 撞不上章节「健康领域」就是字面口径的典型误杀）。
+ *
+ * 只接受**主题全集**的判定结果：闸门没收到 expectedTopics、或某条主题判失败时，
+ * 返回 null 由调用方回退字面口径（fail-open，不因闸门缺失而阻断采集）。
+ */
+function coverageFromGate(
+  verdict: MaterialGateVerdict | null,
+  need: MaterialNeed,
+  options: MaterialCollectorOptions
+): MaterialCoverage | null {
+  const topicCoverage = verdict?.topicCoverage;
+  if (!topicCoverage) return null;
+  const expected = expectedTopicsOf(need, options);
+  if (expected.length === 0) return { covered: [], missing: [] };
+  const decided = new Set([...topicCoverage.covered, ...topicCoverage.missing]);
+  if (expected.some((topic) => !decided.has(topic))) return null;
+  return {
+    covered: expected.filter((topic) => topicCoverage.covered.includes(topic)),
+    missing: expected.filter((topic) => topicCoverage.missing.includes(topic)),
+  };
 }
 
 /**
@@ -420,18 +523,33 @@ function assemblePack(input: {
   text: string;
   options: MaterialCollectorOptions;
   notes: string[];
-}): { pack: MaterialPack; provenance: MaterialProvenance[]; missing: string[] } | null {
-  const { need, sourceUrl, sourceTier, draft, text, options, notes } = input;
+  /**
+   * 语义覆盖判定（决策模型 / gateMaterial 产出）。给定时覆盖确定性字面口径；
+   * 缺失（未启用决策模型 / 判定失败）时回退字面匹配，保持 fail-open。
+   */
+  coverageOverride?: MaterialCoverage | null;
+}): { pack: MaterialPack; provenance: MaterialProvenance[]; coverage: MaterialCoverage } | null {
+  const { need, sourceUrl, sourceTier, draft, text, options, notes, coverageOverride } = input;
   const verifyQuotes = options.verifyQuotes !== false;
   const expectedTopics = expectedTopicsOf(need, options);
 
-  const sections: MaterialSection[] = (draft.sections ?? [])
-    .map((section, index) => ({
-      id: normalizeText(section?.id) || `s-${index + 1}`,
-      title: normalizeText(section?.title),
-      summary: normalizeText(section?.summary),
-    }))
-    .filter((section) => section.title.length > 0);
+  // 章节：先过滤无标题项、再连续编号并去重。此前先 map 编号再 filter，无标题章节被清掉后会跳号；
+  // 模型复写同一 id 时也不会被修正，下游按 id 反查章节会配错标题。
+  const sections: MaterialSection[] = [];
+  const usedSectionIds = new Set<string>();
+  for (const section of draft.sections ?? []) {
+    const title = normalizeText(section?.title);
+    if (!title) continue;
+    let id = normalizeText(section?.id);
+    if (!id || usedSectionIds.has(id)) {
+      // 缺 id / 复写同一 id：从「下一个连续序号」起找空位，避免跳号与重名。
+      let ordinal = sections.length + 1;
+      while (usedSectionIds.has(`s-${ordinal}`)) ordinal += 1;
+      id = `s-${ordinal}`;
+    }
+    usedSectionIds.add(id);
+    sections.push({ id, title, summary: normalizeText(section?.summary) });
+  }
 
   const keyPoints: MaterialKeyPoint[] = [];
   const provenance: MaterialProvenance[] = [];
@@ -460,12 +578,23 @@ function assemblePack(input: {
   if (quoteNotVerified > 0) notes.push(`因引文无法在正文中原样找到而丢弃要点 ${quoteNotVerified} 条`);
   if (keyPoints.length === 0) return null;
 
-  const covered = Array.from(new Set([...sections.map((section) => section.title), ...keyPoints.map((point) => point.text)]));
-  const missing = expectedTopics.filter(
-    (topic) => !covered.some((entry) => entry.includes(topic) || topic.includes(entry))
-  );
-
   const tldr = normalizeText(draft.tldr) || sections.slice(0, 3).map((section) => section.summary || section.title).filter(Boolean).join('；');
+
+  // 覆盖口径（2026-12-07）：covered / missing **两边统一为「期望主题」**，不再拿
+  // 「条目数（章节标题+要点）」去和「主题数」比较——那是两个单位，admission 的
+  // `missing > covered` 因而会误杀正常资料。可核对文本同时补上章节摘要与 tldr：
+  // 此前只算标题/要点正文，摘要里已覆盖的主题会被误记为缺口。
+  const coverageText = [
+    ...sections.map((section) => `${section.title} ${section.summary}`),
+    ...keyPoints.map((point) => `${point.text} ${point.cite}`),
+    tldr,
+  ].filter(Boolean).join('\n');
+  // 与引文核对同一套归一（去空白 + 小写）：英文主题/跨行标题不再因大小写或空格漏匹配。
+  const coverageHaystack = normalizeForMatch(coverageText);
+  const covered = coverageOverride?.covered
+    ?? expectedTopics.filter((topic) => coverageHaystack.includes(normalizeForMatch(topic)));
+  const missing = coverageOverride?.missing
+    ?? expectedTopics.filter((topic) => !coverageHaystack.includes(normalizeForMatch(topic)));
 
   const pack: MaterialPack = {
     title: normalizeText(draft.title) || need.title,
@@ -484,7 +613,7 @@ function assemblePack(input: {
     keyPoints,
   };
 
-  return { pack, provenance, missing };
+  return { pack, provenance, coverage: { covered, missing } };
 }
 
 /**
@@ -562,8 +691,16 @@ export async function collectMaterialPack(
         format: 'markdown',
         ttl: options.ttlSeconds ?? DEFAULT_TTL_SECONDS,
         purpose: `采集外部权威资料：${title}`,
-        // 查询定向抽取（2026-09-22）：只取与目标资料相关的片段，避免把整页导航/模板喂给抽取器
-        query: [title, normalizeText(need.publisher), normalizeText(need.kind)].filter(Boolean).join(' '),
+        // 查询定向抽取（2026-09-22）：只取与目标资料相关的片段，避免把整页导航/模板喂给抽取器。
+        // 2026-12-07：把 need.queries / need.why 并入抓取查询——此前只用 title/publisher/kind，
+        // 「要学哪一块」的信息止步于检索、没进正文抽取，长文档仍按通用语义取片段。
+        query: Array.from(new Set([
+          title,
+          ...(need.queries ?? []).map(normalizeText),
+          normalizeText(need.why),
+          normalizeText(need.publisher),
+          normalizeText(need.kind),
+        ].filter(Boolean))).join(' '),
         chunksPerSource: options.chunksPerSource ?? DEFAULT_CHUNKS_PER_SOURCE,
         extractDepth: options.extractDepth ?? 'advanced',
       },
@@ -603,8 +740,13 @@ export async function collectMaterialPack(
     try {
       const verdicts = await Promise.all(
         usable.map((item) =>
-          gate({ topic: title, title: normalizeText(item.title), url: item.url, text: String(item.text) })
-            .catch(() => null)
+          gate({
+            topic: title,
+            title: normalizeText(item.title),
+            url: item.url,
+            text: String(item.text),
+            expectedTopics,
+          }).catch(() => null)
         )
       );
       const kept: FetchContentItem[] = [];
@@ -646,8 +788,9 @@ export async function collectMaterialPack(
         url: sourceUrl,
         title: normalizeText(item.title),
         publishedAt: item.publishedAt,
-        // 超长正文先截断：模型输出规模有限，整份文档塞进去会把 JSON 挤爆（实测 29k 字必失败）
-        text: truncateForExtraction(String(item.text)),
+        // 超长正文先做相关性节选：模型输出规模有限，整份文档塞进去会把 JSON 挤爆
+        // （实测 29k 字必失败）；硬截前 6000 字又会漏掉中后段关键章节（2026-12-07）。
+        text: await prepareExtractionText({ text: String(item.text), need: { ...need, title }, deps, notes }),
       },
     };
     try {
@@ -683,6 +826,9 @@ export async function collectMaterialPack(
   const sourceUrl = normalizeText(chosen.finalUrl) || chosen.url;
 
   // --- 4) 组装（确定性；无引文要点丢弃） ---
+  // 覆盖判定优先用质量闸门的语义结果（同一份正文只判一次），缺失时回退字面口径。
+  const gateVerdict = qualityByUrl.get(chosen.url) ?? qualityByUrl.get(sourceUrl) ?? null;
+  const coverageOverride = coverageFromGate(gateVerdict, need, options);
   const assembled = assemblePack({
     need: { ...need, title },
     sourceUrl,
@@ -691,14 +837,14 @@ export async function collectMaterialPack(
     text: String(chosen.text),
     options,
     notes,
+    coverageOverride,
   });
 
   if (!assembled) {
     return notFound(emptyCoverage, [...notes, '抽取要点全部无有效引文，显式返回 not_found（无引文要点不得进入 pack）']);
   }
 
-  const { pack, provenance, missing } = assembled;
-  const coverage: MaterialCoverage = { covered: pack.sections.map((section) => section.title), missing };
+  const { pack, provenance, coverage } = assembled;
 
   // --- 5) 入库（活的 path 批次 A）：抓到的**全文**（非 6000 字抽取截断版）落成用户库正式资料。
   // 成功后回填 pack.materialId——同代 materialRefs 即为「库资料」引用（章节取回/brief/重建复用全打通）。
@@ -733,7 +879,7 @@ export async function collectMaterialPack(
   const degraded =
     (fetchResponse.errors?.length ?? 0) > 0 ||
     usable.length < selected.length ||
-    missing.length > 0 ||
+    coverage.missing.length > 0 ||
     notes.some((note) => note.startsWith('因'));
 
   return {

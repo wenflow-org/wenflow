@@ -37,11 +37,13 @@ function makeDeps(overrides: {
   search?: (query: unknown, options?: unknown) => Promise<SearchResponse>;
   fetch?: (request: unknown, options?: unknown) => Promise<FetchResponse>;
   extract?: ((input: unknown) => Promise<MaterialExtractionDraft | null>) | undefined;
+  rerank?: (input: { query: string; documents: string[] }) => Promise<Array<{ index: number; score: number }>>;
 }) {
   return {
     searchWeb: jest.fn(overrides.search ?? (async () => searchResponse([]))),
     fetchWeb: jest.fn(overrides.fetch ?? (async () => fetchResponse([]))),
     extract: jest.fn(overrides.extract ?? (async () => null)),
+    ...(overrides.rerank ? { rerank: jest.fn(overrides.rerank) } : {}),
   };
 }
 
@@ -112,11 +114,124 @@ describe('path-material-collect 编排', () => {
         quote: '健康领域包含身心状况、动作发展',
       },
     ]);
-    expect(result.coverage).toEqual({ covered: ['健康领域'], missing: [] });
+    // 覆盖口径（2026-12-07）：covered/missing 是**期望主题**，不是章节标题。
+    // baseNeed 没有 queries → 期望主题为空 → 两边都是空数组。
+    expect(result.coverage).toEqual({ covered: [], missing: [] });
 
     // 依赖注入：不触达真实 search/fetch（jest.mock 的 services 未被调用）
     expect(searchWebMock).not.toHaveBeenCalled();
     expect(fetchWebMock).not.toHaveBeenCalled();
+  });
+
+  it('覆盖口径：kind 不再算主题，queries 命中才进 covered', async () => {
+    const deps = makeDeps({
+      search: async () => searchResponse([searchItem()]),
+      fetch: async () => fetchResponse([contentItem()]),
+      extract: async (): Promise<MaterialExtractionDraft> => ({
+        sections: [{ id: 's-1', title: '健康领域', summary: '身心状况与动作发展' }],
+        keyPoints: [{ text: '健康领域包含身心状况、动作发展', cite: '健康领域包含身心状况、动作发展' }],
+      }),
+    });
+
+    const result = await collectMaterialPack(
+      { title: '《3-6 岁儿童学习与发展指南》', kind: '指南', queries: ['身心状况', '社会适应'] },
+      { deps, now: FIXED_NOW }
+    );
+
+    // kind=指南 不再是主题；两条 queries 里只有「身心状况」能在章节摘要里命中。
+    expect(result.coverage).toEqual({ covered: ['身心状况'], missing: ['社会适应'] });
+    expect(result.status).toBe('partial');
+  });
+
+  it('闸门给出主题级覆盖时，用语义结果覆盖字面匹配', async () => {
+    const need = { title: '《3-6 岁儿童学习与发展指南》', queries: ['五大领域'] };
+    const deps = {
+      ...makeDeps({
+        search: async () => searchResponse([searchItem()]),
+        fetch: async () => fetchResponse([contentItem()]),
+        extract: async (): Promise<MaterialExtractionDraft> => ({
+          sections: [{ id: 's-1', title: '健康领域', summary: '身心状况与动作发展' }],
+          keyPoints: [{ text: '健康领域包含身心状况、动作发展', cite: '健康领域包含身心状况、动作发展' }],
+        }),
+      }),
+      // 「五大领域」在字面上撞不上「健康领域」，但决策模型判它覆盖。
+      gateMaterial: async () => ({
+        action: 'accept' as const,
+        usable: 1,
+        defect: 'ok' as const,
+        genre: 'reference' as const,
+        topicMatch: 1,
+        hasProse: 1,
+        reason: '通过',
+        topicCoverage: { covered: ['五大领域'], missing: [] },
+      }),
+    };
+
+    const result = await collectMaterialPack(need, { deps, now: FIXED_NOW });
+
+    expect(result.coverage).toEqual({ covered: ['五大领域'], missing: [] });
+    expect(result.status).toBe('ok');
+    expect(result.notes.some((note) => note.includes('质量闸门'))).toBe(false);
+  });
+
+  it('长文超预算时按 rerank 选段，而不是只截前 6000 字', async () => {
+    const filler = (label: string) => Array.from(
+      { length: 260 },
+      (_, index) => `第${index}条 ${label}的背景与展开说明。`
+    ).join('');
+    const longText = [
+      '# 一、前言',
+      filler('前言'),
+      '# 二、中段',
+      filler('中段'),
+      '# 三、关键章节',
+      '关键结论：学习者应掌握自然后果法，并在真实情境中说明判断依据。',
+    ].join('\n');
+
+    let extractedText = '';
+    const deps = makeDeps({
+      search: async () => searchResponse([searchItem()]),
+      fetch: async () => fetchResponse([contentItem({ text: longText })]),
+      extract: async (input): Promise<MaterialExtractionDraft> => {
+        extractedText = (input as { source: { text: string } }).source.text;
+        return {
+          sections: [{ id: 's-1', title: '关键章节', summary: '自然后果法' }],
+          keyPoints: [{ text: '关键结论', cite: '关键结论：学习者应掌握自然后果法，并在真实情境中说明判断依据。' }],
+        };
+      },
+      // 关键章节块排第一，其余块低分；若仍走头部截断，关键章节不会出现在抽取输入里。
+      rerank: async ({ documents }) => documents.map((doc, index) => ({
+        index,
+        score: doc.includes('关键结论') ? 10 : 0.1,
+      })),
+    });
+
+    const result = await collectMaterialPack(baseNeed, { deps, now: FIXED_NOW });
+
+    expect(extractedText).toContain('关键结论');
+    expect(extractedText).toContain('已按与目标的相关性节选');
+    expect(result.notes.some((note) => note.includes('节选'))).toBe(true);
+    expect(result.pack?.sections.map((section) => section.id)).toEqual(['s-1']);
+  });
+
+  it('sections 过滤空标题后连续编号，重复 id 被纠正', async () => {
+    const deps = makeDeps({
+      search: async () => searchResponse([searchItem()]),
+      fetch: async () => fetchResponse([contentItem()]),
+      extract: async (): Promise<MaterialExtractionDraft> => ({
+        sections: [
+          { id: 's-1', title: '' },
+          { id: 's-1', title: '健康领域' },
+          { id: 's-1', title: '语言领域' },
+        ],
+        keyPoints: [{ text: '要点', cite: '健康领域包含身心状况、动作发展' }],
+      }),
+    });
+
+    const result = await collectMaterialPack(baseNeed, { deps, now: FIXED_NOW });
+
+    expect(result.pack?.sections.map((section) => section.id)).toEqual(['s-1', 's-2']);
+    expect(result.pack?.sections.map((section) => section.title)).toEqual(['健康领域', '语言领域']);
   });
 
   it('ttl 缓存复用参数透传 + 候选去重（同 URL 只抓一次）', async () => {

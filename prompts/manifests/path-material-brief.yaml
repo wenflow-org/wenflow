@@ -37,7 +37,7 @@ tags:
   - v4
 notes: >
   资料理解层（Document Summary Index 模式的每资料摘要节点）：上传资料解析入库后，
-  由本 core 一次性产出结构化理解 brief（是什么/讲什么/目录/核心概念/天然切分维度），
+  由本 core 一次性产出结构化理解 brief（是什么/讲什么/目录/核心概念/文档组织维度），
   持久化在资料记录上，goal 对话与 path 生成处处复用；
   正文深内容由按章节取回机制解决，本 core 不搬运大段原文。
   惰性生成 + 缓存的确定性编排由 backend/src/services/materials/material-brief.service.ts

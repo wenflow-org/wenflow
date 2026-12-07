@@ -14,6 +14,7 @@
  */
 import { readMaterial, type MaterialRecord } from './material-store';
 import { isProseTextLine, stripLineMarkers } from './document-parser.types';
+import { buildSectionCoordinate, normalizeSectionTitle } from './material-section-coordinate';
 import { classifySourceTier } from '../../skills/path-material-collect';
 import { logger } from '../../utils/logger';
 import { selectMaterials } from './material-selection.service';
@@ -63,27 +64,23 @@ function clamp(text: string, max: number): string {
   return value.length > max ? `${value.slice(0, max)}…` : value;
 }
 
-/** 由章节锚点（officeparser chunks）建 sections：按标题去重，保留首次出现的顺序。 */
+/** 由章节锚点（officeparser chunks）建 sections：坐标由 `buildSectionCoordinate` 统一编号。
+ * 该函数与向量切块（`material-chunker`）共用同一套 s-N，不再各自编号。 */
 function buildSections(markdown: string, anchors: MaterialRecord['anchors']): MaterialSection[] {
-  const seen = new Set<string>();
-  const sections: MaterialSection[] = [];
-  for (const anchor of anchors) {
-    const title = String(anchor?.heading || '').trim();
-    if (!title || title === '（无标题）' || seen.has(title)) continue;
-    seen.add(title);
-    sections.push({
-      id: `s-${sections.length + 1}`,
-      title: clamp(title, 60),
-      summary: clamp(String(anchor?.preview || ''), 120),
-    });
-    if (sections.length >= MAX_PACK_SECTIONS) break;
-  }
+  const sections: MaterialSection[] = buildSectionCoordinate(anchors, { limit: MAX_PACK_SECTIONS })
+    .map((entry) => ({
+      id: entry.id,
+      title: clamp(entry.title, 60),
+      summary: clamp(entry.preview, 120),
+    }));
 
   // 标题结构不足（纯段落文档，或正文没有小标题）→ 用正文行补齐，保持"可引用"的语义
+  const seen = new Set(sections.map((section) => normalizeSectionTitle(section.title)));
   for (const line of paragraphLines(markdown)) {
     if (sections.length >= MAX_PACK_SECTIONS) break;
-    if (seen.has(line)) continue;
-    seen.add(line);
+    const key = normalizeSectionTitle(line);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
     sections.push({ id: `s-${sections.length + 1}`, title: clamp(line, 60), summary: '' });
   }
   return sections;
