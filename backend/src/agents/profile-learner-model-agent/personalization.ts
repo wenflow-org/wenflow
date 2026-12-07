@@ -65,10 +65,19 @@ export class PersonalizationEngine {
       parts.push('学习者元认知能力较弱，请给出明确的学习步骤');
     }
     if (emotional.confidenceLevel === 'anxious') {
-      parts.push('学习者自信心不足，请多给予正向反馈和鼓励');
+      parts.push('学习者自信心不足，请低威胁起手、多给正向反馈，并优先安排一次可完成的小胜');
     }
     if (preferences.theoryVsPractice === 'practice-first') {
       parts.push('学习者偏好"先练后讲"，请先安排动手任务');
+    }
+    if (cognitive.priorKnowledgeStructure === 'scattered') {
+      parts.push('学习者已有零散知识但未成体系，先给全局心智地图（先行组织者），再填细节');
+    }
+    if (cognitive.confusionPattern === 'application-difficulty') {
+      parts.push('学习者常“看懂但用不出”，少复述概念，直接上变式与迁移判断');
+    }
+    if (cognitive.confusionPattern === 'terminology-barrier') {
+      parts.push('学习者容易被术语/前置定义挡住，先做概念降维与前置搭桥，不要逐条念定义');
     }
     if (narrativeInsights.contentReceptionPattern) {
       parts.push(`内容接受方式：${narrativeInsights.contentReceptionPattern}`);
@@ -105,6 +114,9 @@ export class PersonalizationEngine {
     }
     if (cognitive.confusionPattern === 'concept-confusion') {
       emphasisAreas.push('概念对比辨析');
+    }
+    if (cognitive.confusionPattern === 'terminology-barrier') {
+      emphasisAreas.push('概念降维与前置术语');
     }
     if (cognitive.priorKnowledgeStructure === 'scattered') {
       emphasisAreas.push('知识体系梳理');

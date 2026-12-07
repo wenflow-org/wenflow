@@ -689,6 +689,8 @@ export class ProfileAggregator {
         ? '概念本身未必难，但一到迁移应用就容易卡住，需要更多变式练习。'
         : profile.cognitive.confusionPattern === 'concept-confusion'
           ? '容易在相近概念之间混淆，需要先做概念边界辨析。'
+          : profile.cognitive.confusionPattern === 'terminology-barrier'
+            ? '容易被术语和前置定义挡住，需要先把术语降维成可理解的判断动作。'
           // 2026-11-09 口径统一（收尾）：这里原先是绝对阈值 `lf > 5`，与 fatigueRisk 的
           // ACWR 判据不同源，会出现「画像说高负荷、dynamicState.fatigueRisk 说 low」。
           : classifyLoad(profile.learning).fatigueRisk !== 'low'

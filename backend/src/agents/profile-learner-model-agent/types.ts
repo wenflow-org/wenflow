@@ -3,7 +3,7 @@
  */
 
 export type MetacognitionLevel = 'high' | 'medium' | 'low';
-export type ConfusionPattern = 'concept-confusion' | 'application-difficulty' | 'principle-misunderstanding' | 'none';
+export type ConfusionPattern = 'concept-confusion' | 'application-difficulty' | 'principle-misunderstanding' | 'terminology-barrier' | 'none';
 export type TheoryVsPractice = 'theory-first' | 'practice-first' | 'balanced';
 export type SessionLength = 'short' | 'medium' | 'long';
 export type MotivationTrigger = 'interest' | 'problem-solving' | 'external-pressure' | 'career';

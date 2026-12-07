@@ -144,6 +144,14 @@ describe('goal/path/stage prompt realism guards', () => {
     expect(md).toContain('绝不输出 confirmedProposal 或假打卡任务')
   })
 
+  it('goal-conversation：first_deliverable 锚定认知可见物，不排线下打卡/物质采购', () => {
+    const md = prompt('skill:goal-conversation')
+    expect(md).toContain('不是线下打卡、代办业务、拍视频或去线下买材料')
+    // 习惯类 2 微步线下签约已于 v19 退役，不得回潮
+    expect(md).not.toContain('线下签约')
+    expect(md).toContain('准入红线')
+  })
+
   it('path-planning：交付物归属唯一（含论文正文只在最后一站）', () => {
     const md = prompt('skill:path-planning')
     expect(md).toContain('交付物归属唯一')
