@@ -98,6 +98,7 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
   { term: 'KTL', category: 'concept', def: 'Knowledge Training Load 学习负荷——LSS 的慢 EWMA（λ=0.95、半衰期≈13.5 天），高=负荷重。注意与会话级 sessionKtl（本节知识获得质量，高=好）同名不同义；成就体系自 2026-10-23 起改用「已掌握知识点数」，不再读 KTL', where: '学习状态→学习指标；完课卡→长期指标与会话级 sessionKtl' },
   { term: '已掌握知识点', category: 'concept', def: '记忆痕迹（memory_traces）中 masteryScore ≥ 0.8 且 extractionCount > 0 的概念数，即真正提取过、掌握度达阈值的学习证据；成就「知识小成/大成/宗师」分别要求 3/5/10 个', where: '成就管理→成就定义' },
   { term: '记忆痕迹', category: 'concept', def: '一条「概念 × 学习者」的记忆记录（含掌握度、稳定性、复习计划），是间隔复习的最小单位；不是会话数、也不是知识点总数', where: '复习积压 → 记忆痕迹列' },
+  { term: '未初始化', category: 'concept', def: '该条记忆痕迹还没有被复习过，因此没有 FSRS 记忆强度读数（strength 为空）。它不是故障，也不代表没学过——只是还没进入间隔复习的排期，首次复习后才有强度。这类痕迹不计入「记忆强度」的平均值', where: '复习积压 → 记忆痕迹列下方；学习者详情 → 记忆与复习' },
   { term: '措辞重复率', category: 'concept', def: '含义相同、措辞重复的记忆记录占比（重复族痕迹 ÷ 总痕迹）；达到 20% 标需关注，说明概念归并没有跟上', where: '复习积压 → 措辞重复率卡' },
   { term: '任务类型', category: 'concept', def: '认知弧里的任务形态（获取 / 拆解 / 建模 / 执行 / 诊断 / 打磨 / 巩固 / 反思 / 评估），与会话的「课型」（正课 / 复习课 / 延伸课）是两个维度', where: '教学会话 → 会话列副行「任务 X」' },
 
@@ -163,7 +164,9 @@ export interface GlossaryDoc {
 
 export const GLOSSARY_DOCS: GlossaryDoc[] = [
   { title: '编排文件运营阅读指南', path: 'prompts/orchestration/_README.md', desc: '字段路由表怎么看、角色人话表、流转怎么读（运营向）' },
-  { title: 'Skill 协议 V4', path: 'doc/SKILL_PROTOCOL_V4.md', desc: 'Skill/契约/字段的完整协议定义' },
+  /* 2026-12-08：路径曾是 doc/SKILL_PROTOCOL_V4.md，文件实际在 doc/architecture/ 下——
+     原路径指向一个不存在的文件（外部走查逐条核对发现）。 */
+  { title: 'Skill 协议 V4', path: 'doc/architecture/SKILL_PROTOCOL_V4.md', desc: 'Skill/契约/字段的完整协议定义' },
 ];
 // 2026-08-29 清理：DRIFT_EXPLAINED / HEALTH_CENTER_DESIGN / FIELD_ROUTING_UX_REDESIGN 三个条目指向的
 // 文档已不存在（.gitignore 白名单死条目同步清理），按现状移除死链接。

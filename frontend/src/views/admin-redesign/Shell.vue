@@ -312,12 +312,13 @@ import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref
 import { ChevronLeft, CircleHelp, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, RotateCw, Search, Sun } from 'lucide-vue-next'
 import { MOCK_SCENES, type MockSceneDef } from './manifest'
 import type { Router } from 'vue-router'
-import { liveNavBadges, liveNavDots, exceptionNavBadges, loadLiveData, liveLoading } from './live'
+import { liveNavBadges, liveNavDots, exceptionNavBadges, loadLiveData, liveLoading, liveFailures } from './live'
 import { adminAuthApi, clearAdminSession } from '@/api/adminApi'
 import { askConfirm } from './useConfirm'
 import { useEscape, hasActiveEscapeLayer } from './useEscape'
 import { useOverlay, useMaskClose } from './useOverlay'
 import { readTheme, writeTheme, applyDocumentTheme } from '@/utils/theme'
+import { toast } from '@/utils/toast'
 
 const props = defineProps<{ current: string; crumb?: string; crumbTitle?: string; crumbClickable?: boolean; release?: boolean }>()
 const emit = defineEmits<{
@@ -651,9 +652,38 @@ function toggleCollapse() {
   try { localStorage.setItem(COLLAPSE_KEY, collapsed.value ? '1' : '0') } catch { /* ignore */ }
 }
 
-function refreshData() {
+/* 刷新反馈里的失败域人话名（2026-12-08）：域键是 live.ts 内部标识，直接甩给用户
+   读不懂；表只覆盖会出现在顶栏刷新里的那一组，缺项回落原键。 */
+const LIVE_DOMAIN_LABEL: Record<string, string> = {
+  spans: '链路',
+  skills: 'Skill 统计',
+  overview: '总览',
+  users: '用户',
+  learners: '学习者',
+  virtuals: '虚拟学习者',
+  apiConfig: '接入配置',
+  topology: '编排拓扑',
+  catalog: 'Skill 目录',
+  registration: '注册开关',
+  announcements: '公告',
+  opsPending: '运营待办',
+  healthSummary: '健康中心',
+  virtualStats: '仿真统计',
+}
+
+/* 顶栏「刷新真实数据」（2026-12-08 外部走查）：此前只转图标、成功失败都无 toast，
+   而 prefers-reduced-motion 下图标旋转会被全局压成 0.01ms——用户可能完全看不到反馈。
+   现在按结果给一条 toast：全部成功 / 部分失败（点名失败域）；旋转动画保留。 */
+async function refreshData() {
   if (liveLoading.value) return
-  void loadLiveData(true)
+  await loadLiveData(true)
+  const failed = Object.entries(liveFailures.value)
+  if (failed.length) {
+    const names = failed.map(([k]) => LIVE_DOMAIN_LABEL[k] || k).join('、')
+    toast.warning(`刷新完成，部分数据未更新：${names}`)
+  } else {
+    toast.success('数据已刷新')
+  }
 }
 
 function badgeOf(item: MockSceneDef): string {

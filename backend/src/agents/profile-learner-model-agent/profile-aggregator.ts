@@ -373,11 +373,14 @@ export class ProfileAggregator {
       if (sessions.length === 0) return null;
 
       const totalDuration = sessions.reduce((sum, s) => sum + (s.duration || 0), 0);
-      const [totalSessions, totalMessages, conceptsStruggled, conceptsMastered] = await Promise.all([
+      const [totalSessions, settledSessions, totalMessages, conceptsStruggled, conceptsMastered] = await Promise.all([
         // 2026-11-09 画像链路核查：totalSessions 原先是 `sessions.length`，而 sessions 带 `take: 50`，
         // 于是「总课堂数」在 50 节以上会被截成 50。总数改用独立 count；消息数/时长仍是最近 50 节窗口
         // （它们要逐会话聚合，全量代价高，且标签已注明「近 50 节」）。
         prisma.teaching_sessions.count({ where: { userId } }),
+        /* 已结算课程（2026-12-08 走查 V-4）：置信度需要一条「课真的跑完了」的证据。
+           只认 status='completed' 且 endTime 非空——timeout/abandoned/discarded 没有可评估的产出。 */
+        prisma.teaching_sessions.count({ where: { userId, status: 'completed', endTime: { not: null } } }),
         this.countSessionMessages(sessions.map((s) => s.id)),
         this.fetchStruggledConcepts(userId),
         this.fetchMasteredConcepts(userId)
@@ -385,6 +388,7 @@ export class ProfileAggregator {
 
       return {
         totalSessions,
+        settledSessions,
         totalMessages,
         avgSessionDuration: sessions.length > 0 ? totalDuration / sessions.length : 0,
         topicsExplored: Array.from(new Set(sessions.map((s) => (s.topic || '').trim()).filter(Boolean))).slice(0, MAX_HISTORY_LABELS),
@@ -835,25 +839,54 @@ export class ProfileAggregator {
     return 'medium';
   }
   
+  /**
+   * 画像置信度（0~1）＝「这份评估有多少证据支撑」，不是掌握程度。
+   *
+   * 2026-12-08（外部走查 V-4）：原算法只数课堂数、masteryByTopic（全仓恒为 {}）、
+   * 元认知档位。后两项几乎永不命中，于是置信度≈min(1, 课堂数/10)——一个刚完整上完课、
+   * 知识点已标 mastered 的学习者，只要课次不足 5 节就显示「证据不足 / 置信度 10%」，
+   * 与「完课量」并排会被读成「学员没学会」。
+   *
+   * 现在补两条真实可用的结算证据（都在 fetchSessionData 里已取到）：
+   * ① 已结算课程：status='completed' 且 endTime 非空 —— 一节课真正跑完，产出可评估；
+   * ② 已掌握概念：memory_traces 中 masteryScore ≥ 阈值且 extractionCount > 0 —— 真正提取过。
+   * 两者都是「有证据」而非「学得好」，加进去只抬高证据量，不改掌握判定。
+   * 课次项保留，仍按 10 节饱和；四项等权平均，样本不足时不再只剩一个 0.1。
+   */
   private calculateConfidence(profile: LearnerModelProfile): number {
     let score = 0;
     let count = 0;
-    
-    if (profile.history.totalSessions > 0) {
-      score += Math.min(1, profile.history.totalSessions / 10);
+
+    const sessions = profile.history.totalSessions;
+    if (sessions > 0) {
+      score += Math.min(1, sessions / 10);
       count++;
     }
-    
+
+    // 已结算课程：真跑完的课次（区别于只有 active/timeout 的空壳会话）
+    const settled = Number(profile.history.settledSessions ?? 0);
+    if (settled > 0) {
+      score += Math.min(1, settled / 5);
+      count++;
+    }
+
+    // 已掌握概念：真正提取过、达掌握阈值的概念数（1 个起给分，5 个饱和）
+    const mastered = profile.history.conceptsMastered?.length ?? 0;
+    if (mastered > 0) {
+      score += Math.min(1, mastered / 5);
+      count++;
+    }
+
     if (Object.keys(profile.learning.masteryByTopic).length > 0) {
       score += 0.5;
       count++;
     }
-    
+
     if (profile.cognitive.metacognitionLevel !== 'medium') {
       score += 0.5;
       count++;
     }
-    
+
     return count > 0 ? score / count : 0.3;
   }
   

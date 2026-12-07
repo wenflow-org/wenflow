@@ -9,11 +9,15 @@
              身份一律在卡库里生产（导入卡 / 平台生产 / 预置一键加载），本页只负责把身份卡派生成
              实例并运行 → 主操作「从卡库派生」在本页弹层里选卡（2026-10-26：原跳卡库会把
              创建完的人留在卡墙，还得自己找回来）。 -->
+        <!-- 2026-12-08（外部走查）：卡库索引要打一圈后端，慢网下 await 期间零反馈，
+             按钮看着像点了没动。补忙碌态：禁用 + 文案变「加载卡库…」。 -->
         <button
           type="button"
           class="mk-btn mk-btn--sm mk-btn--primary"
+          :disabled="deriving"
+          :aria-busy="deriving ? 'true' : undefined"
           @click="openDerivePicker"
-        >派生学习者</button>
+        >{{ deriving ? '加载卡库…' : '派生学习者' }}</button>
         <div class="vl-headmenu">
           <button
             type="button"
@@ -896,9 +900,13 @@ const deriveRef = ref<InstanceType<typeof CardDeriveDialog> | null>(null)
 const deriveCards = ref<Array<{ profileId: string; name: string; goal?: string; summary?: string; cardKey?: string; tags?: string[]; preset?: boolean; sourceKind?: string | null }>>([])
 /** 刚创建的实例 id（短暂高亮） */
 const freshIds = ref<string[]>([])
+/** 卡库索引在途（2026-12-08）：慢网下按钮无反馈会被当成死按钮 */
+const deriving = ref(false)
 
 async function openDerivePicker() {
   headMenu.value = ''
+  if (deriving.value) return
+  deriving.value = true
   try {
     const res = await adminVirtualLearnersApi.cardsIndex()
     const d = (res.data?.data ?? res.data) as { cards?: Array<{ profileId: string; name: string; goal?: string; cardKey?: string; tags?: string[]; preset?: boolean; sourceKind?: string | null }> }
@@ -920,6 +928,8 @@ async function openDerivePicker() {
   } catch (e) {
     toast.error(errMsg(e) || '卡库加载失败')
     return
+  } finally {
+    deriving.value = false
   }
   if (!deriveCards.value.length) {
     toast.info('卡库里还没有身份卡')

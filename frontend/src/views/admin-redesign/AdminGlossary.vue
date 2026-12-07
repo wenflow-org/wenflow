@@ -113,12 +113,25 @@
         </div>
       </section>
 
-      <!-- 文档链接：延伸阅读，也参与搜索与分类筛选（不再只挂在「全部」里） -->
+      <!-- 文档链接：延伸阅读，也参与搜索与分类筛选（不再只挂在「全部」里）。
+           2026-12-08（外部走查）：原先整卡是不可点的 div，路径既开不了也复制不了，
+           用户只能看见一个 eye-candy。这些文档是仓库内文件、不在 HTTP 静态目录下，
+           后台也没有文档阅读器，所以给每一行「复制路径」——与 YAML 配置抽屉同一套
+           「仓库内文件 → 复制路径」文法，点一下就能贴到编辑器/终端打开。 -->
       <section v-if="showCategory('docs') && filteredDocs.length" id="mg-docs" class="mg__section">
         <h2 class="mg__section-title" tabindex="-1">文档链接</h2>
         <div class="mg__grid">
           <div v-for="d in filteredDocs" :key="d.path" class="mg__term">
-            <span class="mg__term-name"><span class="mg__term-text"><template v-for="(seg, i) in hlSegs(d.title)" :key="i"><mark v-if="seg.hit" class="mg__hl">{{ seg.text }}</mark><template v-else>{{ seg.text }}</template></template></span><span class="mg__term-en mono">{{ d.path }}</span></span>
+            <span class="mg__term-name">
+              <span class="mg__term-text"><template v-for="(seg, i) in hlSegs(d.title)" :key="i"><mark v-if="seg.hit" class="mg__hl">{{ seg.text }}</mark><template v-else>{{ seg.text }}</template></template></span>
+              <button
+                type="button"
+                class="mg__docpath mono"
+                :title="`复制仓库内路径：${d.path}`"
+                :aria-label="`复制 ${d.title} 的仓库内路径`"
+                @click="copyDocPath(d.path)"
+              >{{ d.path }}</button>
+            </span>
             <span class="mg__term-def"><template v-for="(seg, i) in hlSegs(d.desc)" :key="i"><mark v-if="seg.hit" class="mg__hl">{{ seg.text }}</mark><template v-else>{{ seg.text }}</template></template></span>
           </div>
         </div>
@@ -153,6 +166,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { adminGlossaryApi } from '@/api/adminApi'
+import { copyText } from './clipboard'
+import { toast } from '@/utils/toast'
 import type { CompletionMeta, GlossaryTerm } from './glossaryMeta'
 import { errMsg } from './live'
 import MkLoading from '@/components/mk/MkLoading.vue'
@@ -380,6 +395,13 @@ function applyQuery() {
   if (category.value !== cat) category.value = cat
 }
 
+/** 文档链接是仓库内文件，后台没有文档阅读器可跳：复制路径供用户去编辑器打开。
+    （2026-12-08 外部走查：此前整卡不可点，路径也拿不到。） */
+async function copyDocPath(path: string) {
+  const ok = await copyText(path)
+  if (ok) toast.success('文档路径已复制')
+  else toast.error('复制失败，请手动选中路径')
+}
 let queryTimer: ReturnType<typeof setTimeout> | undefined
 /** 视图 → URL：键盘输入去抖 250ms；分类切换即时（同一去抖窗口内合并） */
 function syncQueryToUrl() {
@@ -484,6 +506,22 @@ onMounted(() => {
 /* 标题里包一层：命中高亮把文字切成多段时，各段仍是同一个 flex 项，不会被父级 gap 拉开 */
 .mg__term-text { min-width: 0; }
 .mg__term-en { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 600; }
+/* 文档路径是可点复制（2026-12-08）：用等宽 + 虚下划线表达「这是一条能拿到手的路径」，
+   不再是看起来像链接、实际不可点的灰字。 */
+.mg__docpath {
+  border: 0;
+  background: none;
+  padding: 0;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-accent-deep);
+  font-weight: 600;
+  text-decoration: underline dashed;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.mg__docpath:hover { color: var(--mk-blue-text); }
 .mg__term-def { font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.6; overflow-wrap: anywhere; }
 /* 出处 chip 在浅蓝底上：--mk-blue 只有 4.39:1，改 accent-deep（亮色 5.68 / 暗色自动翻转） */
 .mg__term-where { font-style: normal; color: var(--mk-accent-deep); }

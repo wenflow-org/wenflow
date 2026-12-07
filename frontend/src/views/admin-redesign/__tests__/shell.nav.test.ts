@@ -17,6 +17,7 @@ vi.mock('@/api/adminApi', () => ({
 vi.mock('../live', () => ({
   loadLiveData: vi.fn(async () => undefined),
   liveLoading: ref(false),
+  liveFailures: ref<Record<string, string>>({}),
   liveNavBadges: ref<Record<string, string>>({}),
   liveNavDots: ref<Record<string, string>>({}),
   alarmNavBadges: new Set<string>(['execution-logs']),

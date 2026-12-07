@@ -100,6 +100,13 @@ describe('总览完课量 KPI（#105）', () => {
     expect(card!.find('.mk-kpi__hint').exists()).toBe(false);
   });
 
+  it('卡名带口径「（累计）」：同排前四张是今日，本卡是全时累计（2026-12-08 外部走查 V-1）', async () => {
+    const wrapper = await mountOverview();
+    const card = closureCard(wrapper);
+    // 卡名必须自带时间窗口，否则「完课量 107」与「今日调用 0」并排会被读成同一口径
+    expect(card!.find('.mk-kpi__label').text()).toContain('累计');
+  });
+
   it('轨道残桶不静默丢弃：账号转真实后 track=virtual-learner 的记录如实列出，各桶相加 = total', async () => {
     /* 2026-11-11 困惑测试 #3 的真实数据形态：13 条完课里 2 条 human、11 条是账号当时为虚拟
        学习者时写入的 virtual-learner 轨道（账号事后转真实），virtualCount=0。原实现只显示

@@ -218,7 +218,11 @@
         <table class="mk-table mk-table--dense mk-table--click">
           <thead>
             <tr>
-              <th scope="col" class="vlc-c-check">
+              <!-- 勾选列受 pickMode 门控（2026-12-08 外部走查）：卡墙已改成「显式批量
+                   选择才浮出勾选框」，表格视图这一列却始终渲染——非批量态点它就会进入
+                   「方框都在、但没有任何批量意图」的悬空状态，正是 pickMode 要治的病。
+                   两个视图现在同一套门控。 -->
+              <th v-if="pickMode" scope="col" class="vlc-c-check">
                 <input
                   type="checkbox"
                   :checked="allPicked"
@@ -245,7 +249,7 @@
               @keydown.enter.prevent="openCard(c)"
               @keydown.space.prevent="openCard(c)"
             >
-              <td class="vlc-c-check" @click.stop>
+              <td v-if="pickMode" class="vlc-c-check" @click.stop>
                 <input
                   type="checkbox"
                   :checked="selected.includes(c.profileId)"

@@ -52,6 +52,9 @@ export interface EmotionalProfile {
 
 export interface InteractionHistory {
   totalSessions: number;
+  /** 已结算课程数（status='completed' 且 endTime 非空）：真正跑完、产出可评估的课次。
+   *  2026-12-08：置信度用它作为「有证据」的判据之一，替代此前只看总课次的口径。缺省 0。 */
+  settledSessions?: number;
   totalMessages: number;
   avgSessionDuration: number;
   topicsExplored: string[];
