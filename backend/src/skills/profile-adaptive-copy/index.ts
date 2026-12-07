@@ -136,7 +136,7 @@ function buildPrompt(input: AdaptiveGuidanceCopyInput): string {
     : JSON.stringify(ordered);
 }
 
-function isEmptyState(input: AdaptiveGuidanceCopyInput): boolean {
+export function isEmptyState(input: AdaptiveGuidanceCopyInput): boolean {
   if (!input.path) return true;
   const tasks = input.learningState?.tasks;
   // 旧调用方/测试载荷可能没有 tasks 字段：有路径且无计数时按非空处理，避免误伤。
@@ -254,6 +254,33 @@ export async function adaptiveGuidanceCopy(
   input: AdaptiveGuidanceCopyInput
 ): Promise<AdaptiveGuidanceCopyResult> {
   const startTime = Date.now();
+
+  // 空态（无路径 / 无任务）是 100% 确定性的静态场景：没有模型需要「判断」的语义，
+  // 只有一套固定引导。此前为了这一句「先定一个目标」仍会调用一次大模型，且提示词里
+  // 还要用两条硬约束防它凑数/编预警。现在在调模型前短路，直接返回 buildFallback 的
+  // 确定性文案；dashboard / learning-state 两个调用方共享同一口径。
+  if (isEmptyState(input)) {
+    const output = buildFallback(input);
+    const duration = Date.now() - startTime;
+    return {
+      success: true,
+      output,
+      duration,
+      quality: 'fallback',
+      cached: false,
+      debug: {
+        skillId: 'profile-adaptive-copy',
+        model: null,
+        systemPromptVersion: null,
+        userPayload: '',
+        rawModelOutput: '',
+        normalizedOutput: output,
+        durationMs: duration,
+        cached: false,
+      },
+    };
+  }
+
   const userPayload = buildPrompt(input);
 
   try {

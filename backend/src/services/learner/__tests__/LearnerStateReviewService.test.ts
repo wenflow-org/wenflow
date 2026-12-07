@@ -25,6 +25,7 @@ jest.mock('../../../utils/logger', () => ({
 import { executeSkillWithResult } from '../../../skills'
 import { assembleLearningState } from '../assemble-learning-state'
 import { learnerStateReviewService, reviewProjectionKey } from '../LearnerStateReviewService'
+import { insightCalibrationService } from '../insight-calibration.service'
 
 describe('LearnerStateReviewService (Slice 2a)', () => {
   beforeEach(() => {
@@ -85,6 +86,25 @@ describe('LearnerStateReviewService (Slice 2a)', () => {
     const payload = await learnerStateReviewService.refresh('u1', 'lp1')
     expect(payload?.source).toBe('rules')
     expect(payload?.diagnosis).toBeNull()
+  })
+
+  it('校准口径：洞察命中率排除 claims/replan，claims 单独统计', async () => {
+    const spy = jest
+      .spyOn(insightCalibrationService, 'getReliability')
+      .mockResolvedValue({ n: 0, hits: 0, misses: 0, hitRate: null })
+    try {
+      await learnerStateReviewService.refresh('u1', 'lp1')
+      // 洞察命中率不得混入可证伪断言或重排归因
+      expect(spy).toHaveBeenCalledWith('u1', 'lp1', {
+        excludeInsightTypes: ['replan_attribution', 'falsifiable_claim'],
+      })
+      // 可证伪断言自己的命中率单独成列
+      expect(spy).toHaveBeenCalledWith('u1', 'lp1', {
+        onlyInsightTypes: ['falsifiable_claim'],
+      })
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('上一轮洞察回注 priorInsights（回归 §3.19 P0④：此前硬编码 []）', async () => {

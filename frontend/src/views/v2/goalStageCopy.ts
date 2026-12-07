@@ -7,12 +7,12 @@
  *    跨五层管道，比例失衡，2026-11-08 全链退役；
  *  - 同日一度把按钮谦卑成「查看方案」→ 用户纠偏：模型 proposing 文本明确指引「你点确认」，
  *    入口条若不带确认入口，确认按钮就被藏进面板，用户看不到、只好打字说「方案可行」——
- *    可他连方案全文都还没看过。**打字裁决（goal-confirm-adjudicator）是对话流的次通道，
- *    入口条「查看并确认」→ 面板内的确认按钮才是主通道**（2026-11-08 用户裁定，恢复 11-05 口径）。
+ *    可他连方案全文都还没看过。**入口条「查看并确认」→ 面板内的确认按钮是唯一主通道**；
+ *    打字只用于继续讨论或微调方向（2026-11-08 用户裁定，恢复 11-05 口径；2026-12-07 收口）。
  *
  * 现在的口径：proposing 期间入口条恒定「查看并确认」（点开面板即可确认），打字仅用于继续讨论或微调方向，
  * 不再触发直接确认生成路径；唯一主确认通道为界面按钮「查看并确认」→ 面板内确认提交。
- * 唯一的动态 hint 是「未答自测」计数——那是代码可判的结构事实，不是语义判断。
+ * 静态前置自测退役后，入口条不再有动态计数提示。
  */
 
 export interface ProposalEntryCopy {
@@ -22,18 +22,8 @@ export interface ProposalEntryCopy {
   button: string;
 }
 
-/**
- * 入口条文案：`unansweredProbes`（2026-11-02 业务口径）——自测题只长在预览面板里，
- * 用户不开面板就看不到题，也谈不上作答；有题未答时入口条把这件事挑明，别让「可选」
- * 变成「不可见」。无未答题时不给提示句（2026-11-03 用户反馈「不要这种写法」）。
- */
-export function proposalEntryCopy(unansweredProbes = 0): ProposalEntryCopy {
-  if (unansweredProbes > 0) {
-    return {
-      hint: `还有 ${unansweredProbes} 道快速自测可先答，用来校准起点`,
-      button: '查看并确认',
-    };
-  }
+/** 入口条文案：恒定「查看并确认」，不再挂任何自测计数。 */
+export function proposalEntryCopy(): ProposalEntryCopy {
   return {
     hint: '',
     button: '查看并确认',

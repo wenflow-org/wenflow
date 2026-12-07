@@ -69,12 +69,12 @@
 
           <div class="ov-onboard__step">
             <div class="ov-onboard__step-top">
-              <strong class="ov-onboard__step-title">3. 扩展能力与工具</strong>
+              <strong class="ov-onboard__step-title">3. 外部接入与检索</strong>
               <span class="mk-badge mk-badge--muted">按需启用</span>
             </div>
             <p class="ov-onboard__step-desc">向量、重排模型与联网搜索等能力按需启用，未配也会平稳降级</p>
             <div class="ov-onboard__step-acts">
-              <button type="button" class="mk-btn mk-btn--sm" @click="openSceneWith('system-settings', { tab: 'addons' })">插件与扩展</button>
+              <button type="button" class="mk-btn mk-btn--sm" @click="openSceneWith('system-settings', { tab: 'api' })">外部接入</button>
               <button type="button" class="mk-link" @click="openLearnerHome">打开学习端</button>
             </div>
           </div>

@@ -2,7 +2,7 @@
  * Q11b：严格 JSON Schema 接线到 skill-output-validator 的纯单测（无 DB / 无 IO）。
  *
  * 覆盖：
- * - 严格路径：嵌套 object 通过/失败、结构化 enum 通过/失败、additionalProperties:false 拒绝、
+ * - 严格路径：嵌套 object 通过/失败、结构化 enum 通过/失败、表外属性只记录不删键（不判失败）、
  *   嵌套必填/类型失败码带 `path`；
  * - 门禁/回退：存在 enum-values-unavailable / object-properties-unavailable 降级限制时，
  *   行为与旧的宽容路径完全一致（不被空 object schema 误拒、额外属性不拦、enum 仍从 desc 解析）。
@@ -127,28 +127,28 @@ describe('Q11b 严格路径：结构化 enum', () => {
   });
 });
 
-describe('Q11b 严格路径：additionalProperties:false', () => {
-  it('顶层表外属性报 unknown-property', () => {
-    const result = validateOutputAgainstFields({ ...VALID_NESTED, extra: 1 }, NESTED_FIELDS);
-    expect(result.valid).toBe(false);
-    expect(result.issues).toEqual([
-      {
-        field: 'extra',
-        code: 'unknown-property',
-        expected: 'goalSeed|reply',
-        actual: 1,
-        path: 'extra',
-      },
-    ]);
+describe('Q11b 严格路径：表外属性只记录、不判失败、不删键', () => {
+  it('顶层表外属性被记录、仍判通过、且原样保留', () => {
+    const parsed = { ...VALID_NESTED, extra: 1 };
+    const result = validateOutputAgainstFields(parsed, NESTED_FIELDS);
+    expect(result.valid).toBe(true);
+    expect(result.issues).toEqual([]);
+    expect(result.unknownKeys).toEqual(['extra']);
+    // 2026-12-07 用户校正：不删键——fields 表比真实契约窄，删掉会丢下游仍在读的透传字段
+    expect(parsed.extra).toBe(1);
   });
 
-  it('嵌套表外属性报 unknown-property 并带 path', () => {
-    const result = validateOutputAgainstFields(
-      { goalSeed: { primaryBlockType: 'concept', rationale: 'x', extraNested: true }, reply: 'y' },
-      NESTED_FIELDS
-    );
-    expect(result.valid).toBe(false);
-    expect(result.issues.some((i) => i.code === 'unknown-property' && i.path === 'goalSeed.extraNested')).toBe(true);
+  it('嵌套表外属性被记录、仍判通过、且原样保留', () => {
+    const parsed = {
+      goalSeed: { primaryBlockType: 'concept', rationale: 'x', extraNested: true },
+      reply: 'y',
+    };
+    const result = validateOutputAgainstFields(parsed, NESTED_FIELDS);
+    expect(result.valid).toBe(true);
+    expect(result.unknownKeys).toEqual(['goalSeed.extraNested']);
+    expect(parsed.goalSeed.extraNested).toBe(true);
+    // 其它字段不受影响
+    expect(parsed.goalSeed.rationale).toBe('x');
   });
 });
 

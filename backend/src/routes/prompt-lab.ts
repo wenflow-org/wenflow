@@ -496,11 +496,20 @@ router.get('/core/:skillId', async (req, res) => {
       return res.status(404).json({ error: `核心文件不存在: prompts/core/${skillId}.yaml` });
     }
     const loaded = loadCoreFile(skillId);
+    let compiledBody: string | null = null;
+    if (loaded?.core) {
+      try {
+        compiledBody = compileCoreFile(loaded.core).body;
+      } catch {
+        compiledBody = null;
+      }
+    }
     res.json({
       success: true,
       skillId,
       raw,
       core: loaded?.core ?? null,
+      compiledBody,
       diagnostics: loaded?.diagnostics ?? [],
       coreHash: loaded?.core ? computeCoreHash(loaded.core) : null,
     });

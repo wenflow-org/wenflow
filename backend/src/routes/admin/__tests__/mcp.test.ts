@@ -102,7 +102,7 @@ describe('admin MCP routes', () => {
     expect(updated.apiKey).toBeUndefined();
   });
 
-  it('本机文件工具回显白名单与单文件上限', async () => {
+  it('本机进程条目仍可回读，但不再回显文件白名单配置（通道已下线）', async () => {
     mockGateway.getConfig.mockReturnValue({
       tools: [{
         id: 'file-reader', name: '文件读取', type: 'filesystem', endpoint: 'local',
@@ -114,59 +114,32 @@ describe('admin MCP routes', () => {
     const res = createResponse();
     await handler({}, res);
     const tool = res.json.mock.calls[0][0].data.tools[0];
-    expect(tool.config).toEqual({ allowedPaths: ['./uploads', './data'], maxFileSize: 10485760 });
+    // 2026-12-06：文件读取收回系统原生能力，管理端不再暴露白名单/上限这套配置
+    expect(tool.config).toBeUndefined();
+    expect(tool.endpoint).toBe('local');
   });
 
-  it('本机文件工具没有白名单时拒绝启用', async () => {
+  it('拒绝把 endpoint=local 的新工具写回 MCP（本机文件读取通道已下线）', async () => {
     const handler = getRouteHandler('/tools', 'post');
     const res = createResponse();
     await handler({
-      body: { id: 'file-x', name: '文件', type: 'filesystem', endpoint: 'local', enabled: true, config: { allowedPaths: [] } },
+      body: { id: 'file-x', name: '文件', type: 'filesystem', endpoint: 'local', enabled: true },
     }, res);
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
-      error: expect.stringContaining('allowedPaths'),
+      error: expect.stringContaining('本机文件读取已收回系统原生能力'),
     }));
     expect(mockGateway.updateConfig).not.toHaveBeenCalled();
   });
 
-  it('本机文件工具带白名单可创建，并拒绝根目录', async () => {
-    const handler = getRouteHandler('/tools', 'post');
-    let res = createResponse();
+  it('PUT 也不能把已有工具改成 local', async () => {
+    const handler = getRouteHandler('/tools/:id', 'put');
+    const res = createResponse();
     await handler({
-      body: { id: 'file-ok', name: '文件', type: 'filesystem', endpoint: 'local', config: { allowedPaths: ['/'], maxFileSize: 1024 } },
+      params: { id: 'remote-http' },
+      body: { endpoint: 'local' },
     }, res);
     expect(res.status).toHaveBeenCalledWith(400);
-
-    res = createResponse();
-    await handler({
-      body: { id: 'file-ok', name: '文件', type: 'filesystem', endpoint: 'local', config: { allowedPaths: ['./uploads'], maxFileSize: 1024 } },
-    }, res);
-    expect(mockGateway.updateConfig).toHaveBeenCalledWith(expect.objectContaining({
-      tools: expect.arrayContaining([expect.objectContaining({
-        id: 'file-ok',
-        config: { allowedPaths: ['./uploads'], maxFileSize: 1024 },
-      })]),
-    }));
-  });
-
-  it('本机文件工具拒绝超过 32 条白名单及 Windows 根 / .. 路径变体', async () => {
-    const handler = getRouteHandler('/tools', 'post');
-    for (const badPath of ['C:\\', 'C:/', '\\\\host\\share', '../secret', 'uploads/..', '.\\']) {
-      const res = createResponse();
-      await handler({
-        body: { id: 'file-bad', name: '文件', type: 'filesystem', endpoint: 'local', config: { allowedPaths: [badPath] } },
-      }, res);
-      expect(res.status).toHaveBeenCalledWith(400);
-    }
-
-    const tooManyPaths = Array.from({ length: 33 }, (_, i) => `./dir-${i}`);
-    tooManyPaths[32] = '../escape';
-    const res33 = createResponse();
-    await handler({
-      body: { id: 'file-33', name: '文件', type: 'filesystem', endpoint: 'local', config: { allowedPaths: tooManyPaths } },
-    }, res33);
-    expect(res33.status).toHaveBeenCalledWith(400);
     expect(mockGateway.updateConfig).not.toHaveBeenCalled();
   });
 

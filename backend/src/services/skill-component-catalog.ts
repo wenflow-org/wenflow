@@ -1,12 +1,8 @@
-// 外挂能力白名单（Addons「外挂能力」页展示口径）。
-// 原「额外能力」组件（text-structure-analyzer / retrieval / web-extractor /
-// image-analyzer / memory-search / smart-search）经调用调查确认生产零调用，
-// 已于 2026-07 退役删除；集合按新定位恢复——后续接入的新能力（如生图、网页搜索，
-// 无论以 MCP 工具还是能力 Skill 形态注册）在此登记，管理台自动列出。
-// 当前仅 mcp-tool（MCP 工具调用通道）为真实可用项，其余为未来能力占位。
+// 外挂能力白名单（系统设置「模型与外部接入」里联网搜索的展示口径）。
+// 2026-12-06：插件页签下线。生图与 MCP 本机文件读取不再作为外挂能力暴露——
+// 文件解析是系统原生能力；MCP 扩展口等出现真实外部系统需求再回来。
+// 联网搜索 / 抓取 / 资料采集仍在此登记，供健康中心与运行时统计共用。
 export const EXTRA_CAPABILITY_SKILLS: readonly string[] = [
-  'mcp-tool',
-  'text-to-image',
   'web-search',
   'web-fetch',
   'decision-gate',

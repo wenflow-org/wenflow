@@ -120,21 +120,21 @@ async function analyzePathWithAgent(data: GeneratePathData): Promise<any> {
         : undefined
     };
 
-    // path 输入定帧：skill:path-scene-framing 已移除（LLM 环节信息零增量、输出被 seed 覆盖），
-    // normalizedInput 由确定性 buildFramedNormalizedInput 清洗并附加 planningHints。
-    // API/裸输入模式（无结构化 normalizedInput）用最小兜底结构，保证 planningHints 不缺失。
-    // 定帧会白名单重建 resources（裁掉 path-material-collect 的 materials），故先取出、定帧后回挂。
+    // 去归一化直连：若上游已附带 planningHints 则直接透传消费，不再二次定帧；
+    // 仅裸 API 调用缺少 planningHints 时补算一次体量边界。
     const incomingNormalizedInput = data.userProfile?.normalizedInput || null;
     const incomingMaterials = incomingNormalizedInput?.resources?.materials
       ?? incomingNormalizedInput?.materials
       ?? null;
-    const framedNormalizedInput = buildFramedNormalizedInput(incomingNormalizedInput)
-      || buildFramedNormalizedInput({
-        version: '1.0',
-        learnerProfile: { surfaceGoal: data.description },
-        problemSpace: { realProblem: data.description },
-        resources: { timeBudget: data.userProfile?.timePerDay || null },
-      });
+    const framedNormalizedInput = incomingNormalizedInput?.planningHints
+      ? { ...incomingNormalizedInput }
+      : (buildFramedNormalizedInput(incomingNormalizedInput)
+        || buildFramedNormalizedInput({
+          version: '1.0',
+          learnerProfile: { surfaceGoal: data.description },
+          problemSpace: { realProblem: data.description },
+          resources: { timeBudget: data.userProfile?.timePerDay || null },
+        }));
     if (framedNormalizedInput) {
       if (Array.isArray(incomingMaterials) && incomingMaterials.length > 0) {
         framedNormalizedInput.resources = {
@@ -361,19 +361,8 @@ async function persistGeneratedPath(data: GeneratePathData, analysis: any, miles
 
   // subject 兜底：path-planning 的 analysis.subject 可能是目标原文（其 analyzeInput 用 input.goal），
   // 过长会污染教学 prompt / 管理端列表 / Dashboard 副标题，超阈值时用清洗后的路径名兜底。
-  // 名称清洗走 cleanPathTitleDetailed：**交付口径水平词会被剔除**（见 path-naming.ts），
-  // 并在命中时打结构化告警——这是"提示词是否被遵守"的可观测信号（改写后应趋近 0）。
-  const pathTitleCleanup = cleanPathTitleDetailed(analysis.pathName || `${analysis.subject || '个性化'}学习路径`);
-  const pathTitle = pathTitleCleanup.title;
-  if (pathTitleCleanup.strippedLevelWords.length > 0) {
-    logger.warn('[path-naming] 路径名含交付口径水平词，已剔除', {
-      userId: data.userId,
-      pathId: data.existingPathId || null,
-      raw: analysis.pathName,
-      cleaned: pathTitle,
-      stripped: pathTitleCleanup.strippedLevelWords,
-    });
-  }
+  // 名称清洗只去模板尾巴「学习路径/学习计划」；水平词不再按词表剥离（2026-12-07）。
+  const pathTitle = cleanPathTitleDetailed(analysis.pathName || `${analysis.subject || '个性化'}学习路径`).title;
   const pathSubject = resolvePathSubject(analysis.subject, pathTitle);
 
   // 持久化 description 面向学习者（列表/详情在缺 summary 时回退渲染它）：优先路径 summary

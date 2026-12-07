@@ -10,7 +10,8 @@
  * 本文件刻意**不 mock PeerTriggerService**（走真实触发判定），只 mock 外部协作者
  * （LLM/上下文/仓储/观测），断言：
  *  ① 实录同型样本：老师布置独立作业 + 学生含「不会」子串 → 引擎不调用伴学（不被误触发）；
- *  ② model-control（老师显式要求）时伴学仍可触发，但策略降级为 encourage 且 peerHistory 已转发。
+ *  ② model-control（老师显式要求、且不在等作答）时伴学可触发，peerHistory 已转发；
+ *     老师等作答时 model-control 也被压掉（2026-12-07）。
  */
 const mockClaimOperation = jest.fn();
 const mockCommitTurnState = jest.fn();
@@ -177,7 +178,7 @@ describe('教学链路 contextEnvelope 会话亲和（2026-10-08 缓存键退化
       if (definition === mockPeerDefinition) {
         return { internal: { ext: { peer: { message: '嗯', strategy: 'analogy', followUpQuestions: [] } } } };
       }
-      return turnSkillResult(PCL_TUTOR_REPLY, { shouldTriggerPeer: true });
+      return turnSkillResult('对，这一栏填的是具体的几何量。', { shouldTriggerPeer: true });
     });
 
     await processStudentMessage('sess-peer-1', PCL_STUDENT_MESSAGE, {
@@ -215,7 +216,7 @@ describe('P1-14 实录同型样本：老师布置独立作业 + 学生含「不�
 });
 
 describe('P2-11：引擎路径伴学历史转发 + P1-14 修复③策略降级', () => {
-  it('model-control 触发时：peerInput 带 peerHistory（peer 标记消息 + 内嵌插话），策略降级为 encourage', async () => {
+  it('model-control 触发时：peerInput 带 peerHistory（peer 标记消息 + 内嵌插话）', async () => {
     const session = sessionRecord({
       messages: [
         { role: 'assistant', content: '上一轮老师讲解', timestamp: new Date(Date.now() - 120_000).toISOString(), peerMessage: '小启：先说说你的直觉' },
@@ -224,11 +225,12 @@ describe('P2-11：引擎路径伴学历史转发 + P1-14 修复③策略降级',
       ],
     });
     mockClaimOperation.mockResolvedValue(claim(session));
+    const TUTOR_REPLY = '对，这一栏填的是具体的几何量。';
     mockExecuteSkill.mockImplementation(async (definition: any) => {
       if (definition === mockPeerDefinition) {
-        return { internal: { ext: { peer: { message: '你先自己写，写完咱俩对一对。', strategy: 'encourage', followUpQuestions: [] } } } };
+        return { internal: { ext: { peer: { message: '换个角度想想。', strategy: 'counterexample', followUpQuestions: [] } } } };
       }
-      return turnSkillResult(PCL_TUTOR_REPLY, { shouldTriggerPeer: true });
+      return turnSkillResult(TUTOR_REPLY, { shouldTriggerPeer: true });
     });
 
     await processStudentMessage('sess-peer-1', PCL_STUDENT_MESSAGE, {
@@ -238,15 +240,30 @@ describe('P2-11：引擎路径伴学历史转发 + P1-14 修复③策略降级',
     const peerCalls = mockExecuteSkill.mock.calls.filter(([definition]) => definition === mockPeerDefinition);
     expect(peerCalls).toHaveLength(1);
     const peerInput = (peerCalls[0][1] as any).input;
-    // P1-14 修复③：老师本轮在布置独立作业 → 策略降级（不再 counterexample）
-    expect(peerInput.strategy).toBe('encourage');
-    expect(peerInput.tutorLatestReply).toContain('完全不给提示');
+    expect(peerInput.strategy).toBe('counterexample'); // apply 层级，老师未在等作答
+    expect(peerInput.tutorLatestReply).toBe(TUTOR_REPLY);
     // P2-11：伴学历史已转发（此前恒为空）
     expect(peerInput.peerHistory).toEqual([
       { role: 'assistant', content: '小启：先说说你的直觉' },
       { role: 'user', content: '小启我觉得是公共边' },
       { role: 'assistant', content: '对，公共边是缺口' },
     ]);
+  });
+
+  it('老师等作答时即使 model-control 也不调用伴学（2026-12-07 压掉误触发）', async () => {
+    const session = sessionRecord();
+    mockClaimOperation.mockResolvedValue(claim(session));
+    mockExecuteSkill.mockImplementation(async (definition: any) => {
+      if (definition === mockPeerDefinition) {
+        return { internal: { ext: { peer: { message: '你先自己写。', strategy: 'encourage', followUpQuestions: [] } } } };
+      }
+      return turnSkillResult(PCL_TUTOR_REPLY, { shouldTriggerPeer: true, awaitingLearnerResponse: true });
+    });
+
+    await processStudentMessage('sess-peer-1', '继续', { operationClaim: claim(session) as never });
+
+    const peerCalls = mockExecuteSkill.mock.calls.filter(([definition]) => definition === mockPeerDefinition);
+    expect(peerCalls).toHaveLength(0);
   });
 
   it('无伴学历史时 peerHistory 为空数组（规则 11 不凭空假设追问次数）', async () => {

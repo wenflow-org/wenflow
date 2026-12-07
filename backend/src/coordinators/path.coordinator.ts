@@ -270,6 +270,7 @@ class PathCoordinator {
         learningSignal: str('understanding.learning_signal', visibleSummary?.learningSignal),
         goalOrientation: str('understanding.goal_orientation', visibleSummary?.goalOrientation),
         constraintsAndBoundaries: arr('understanding.constraints_and_boundaries', visibleSummary?.constraintsAndBoundaries),
+        suspectedPrerequisites: arr('understanding.suspected_prerequisites', visibleSummary?.suspectedPrerequisites),
       },
       problemSpace: {
         realProblem: str('understanding.real_problem', visibleSummary?.realProblem),

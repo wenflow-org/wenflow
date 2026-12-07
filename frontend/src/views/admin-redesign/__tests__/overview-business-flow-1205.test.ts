@@ -70,7 +70,8 @@ describe('业务闭环画布 · 结构', () => {
     // 零件名来自名册，短名上屏、全名放 title
     expect(bare).toContain('v-for="p in stageParts(id)"')
     expect(bare).toContain('stagePartFull(id, p)')
-    expect(bare).toContain('+{{ stageMoreOf(id) }}')
+    // 2026-12-06：卡片不再截到 3 个零件（+N 折叠退役），整份名册直接铺开
+    expect(bare).not.toContain('stageMoreOf')
     expect(bare).toContain('沉淀掌握度、错因与复习排期，反向校准路径规划与课堂引导')
   })
 

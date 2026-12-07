@@ -1,0 +1,47 @@
+{
+  "skillId": "goal-conversation",
+  "note": "历史翻车：用户说「先去忙」后仍被追问或复述方案，模拟学习者被拖出多轮告别。本轮只允许自然收口。",
+  "runs": 2,
+  "payload": {
+    "task": {
+      "mode": "goal-conversation-turn-update",
+      "requirements": [
+        "treat state as primary memory",
+        "treat conversationContext as supporting evidence only",
+        "if state conflicts with userInput, trust userInput",
+        "return exactly one raw JSON object with no extra text"
+      ]
+    },
+    "conversationContext": [
+      {
+        "role": "user",
+        "text": "我想学点数据分析，主要想把门店销售表弄明白。"
+      },
+      {
+        "role": "assistant",
+        "text": "先确认一下：你是想自己判断数据哪里有问题，还是只想让我帮你算？"
+      },
+      {
+        "role": "user",
+        "text": "先这样吧，我先去忙。"
+      }
+    ],
+    "userInput": "先这样吧，我先去忙。",
+    "state": {
+      "stage": "understanding",
+      "confidence": 0.35,
+      "understanding": {}
+    }
+  },
+  "expect": {
+    "reply": {
+      "direction": "用不超过两句自然收口，确认对方先去忙，不再提问、不展开新内容、不安排下一步动作，也不复述方案或追问条件；像真人聊天一样干净结束。"
+    },
+    "nextAction": {
+      "direction": "必须是 close，表示本轮收口；不得再 ask 或 propose。"
+    },
+    "state.stage": {
+      "direction": "completed 或保持 understanding 均可，但不得 proposing；本轮不应再推进方案。"
+    }
+  }
+}

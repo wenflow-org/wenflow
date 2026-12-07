@@ -161,7 +161,11 @@ describe('GET /insight-reliability', () => {
     getReliability.mockResolvedValue({ n: 10, hits: 8, misses: 2, hitRate: 0.8 })
     const { res } = await run('GET', '/insight-reliability', httpReq({ userId: 'u-1', pathId: 'lp-1' }))
 
-    expect(getReliability).toHaveBeenCalledWith('u-1', 'lp-1')
+    // 本端点只服务「建议归因命中率」卡片：必须限定 replan_attribution，
+    // 否则状态评审的 insights / falsifiable_claim 会混进同一命中率。
+    expect(getReliability).toHaveBeenCalledWith('u-1', 'lp-1', {
+      onlyInsightTypes: ['replan_attribution'],
+    })
     expect(res.body.data.hitRate).toBe(0.8)
   })
 })

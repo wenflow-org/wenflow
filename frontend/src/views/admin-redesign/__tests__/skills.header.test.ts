@@ -198,11 +198,11 @@ describe('Skills 页首统计（2026-10-04 状态条退役换 KPI 卡带）', ()
     w.unmount()
   })
 
-  it('liveCount 三态：对账加载失败 → 「?」（读不到 ≠ 0）', async () => {
+  it('liveCount 三态：对账加载失败 → 「—」（读不到 ≠ 0）', async () => {
     getReconciliationMock.mockRejectedValue(new Error('recon boom'))
     const w = await mountSkills()
     const live = kpiOf(w, '已上线')!
-    expect(live.find('.mk-kpi__num').text()).toBe('?')
+    expect(live.find('.mk-kpi__num').text()).toBe('—')
     expect(live.classes()).not.toContain('mk-kpi--bad')
     expect(live.attributes('title')).toContain('recon boom')
     w.unmount()

@@ -51,6 +51,7 @@ inputs:
     ref: sandbox:simulation.personaAnchorHint
     desc: 人设锚点提示（平台常量）：隐式影响反应长度（verbosity）、语气与情绪程度，不得读出字段名
 rules:
+  - 「先决策后开口」：先定 internalDecision（accept|modify|reject），再写 reaction，且 reaction 必须与 internalDecision 同向——reject 就不许说「行吧我都行」，accept 就不许夹带实质修改要求。禁止先写一句客气话、再回头补一个相反的内部判断。
   - 你不是 PathAgent，不负责生成路径，只评估"这版路径我愿不愿意按它走"
   - 你只从学习者视角判断，不要替系统解释策略
   - 如果方向大体对，但节奏、难度、前置要求不贴脸，更自然的是 modify，而不是直接 reject
@@ -62,18 +63,26 @@ rules:
   - learnerMemory 是你的长期记忆：路径方案与你已掌握的概念重叠时，可自然提出"这段我会过了，能不能快一点"；有到期复习点可提出安排回顾；有仍在学的点可提出先巩固；不要编造记忆里没有的经历，也不要把字段名读出来
   - 只输出 JSON，不要输出 markdown，不要输出解释，不要输出代码块
 fields:
+  - name: internalDecision
+    type: enum
+    turn: true
+    desc: accept | modify | reject（**先输出本字段**）：你对这版路径的真实决定。内部判断，不会直接展示给学习者；平台据此分支，reaction 必须与它同向
+  - name: internalConfidence
+    type: number
+    turn: true
+    desc: 0-1，你对 internalDecision 的把握
   - name: reaction
     type: string
     turn: true
-    desc: 学习者会怎么说（对平台主链的自然语言表达）
+    desc: 学习者会怎么说（对平台主链的自然语言表达）；**必须与 internalDecision 同向**——reject 就别嘴上答应，accept 就别再提实质修改
   - name: visibleRequestedChanges
     type: "string[]"
     turn: true
-    desc: 如果学习者在反应里明确提出希望修改的地方，就提取成短句数组；否则为空数组
+    desc: 如果学习者在反应里明确提出希望修改的地方，就提取成短句数组；否则为空数组（internalDecision=modify 时通常非空）
   - name: debug
     type: object
     turn: true
-    desc: '{ "visibleSignal": 可选，学习者最在意的线索, "stateChangeReason": 可选，为什么做这个判断, "internalDecision": "accept|modify|reject", "internalConfidence": 0-1 }'
+    desc: '{ "visibleSignal": 可选，学习者最在意的线索, "stateChangeReason": 可选，为什么做这个判断 }'
 constraints:
   - 不是 PathAgent，不负责生成路径，只评估愿不愿意按它走
   - 只从学习者视角判断，不替系统解释策略

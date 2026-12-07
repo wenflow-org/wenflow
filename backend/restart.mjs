@@ -13,6 +13,7 @@
  *
  * 用法：
  *   node backend/restart.mjs [--port=3011] [--skip-type-check] [--ready-timeout=180]
+ *   node backend/restart.mjs --watch  [--port=3011] [--skip-type-check] [--ready-timeout=180]
  *   node backend/restart.mjs --stop   [--port=3011]
  *   node backend/restart.mjs --status [--port=3011]
  *
@@ -67,6 +68,7 @@ const PORT = (() => {
 const SKIP_TYPE_CHECK = arg('skip-type-check', false) === true;
 const MODE_STOP = arg('stop', false) === true;
 const MODE_STATUS = arg('status', false) === true;
+const MODE_WATCH = arg('watch', false) === true;
 
 // 就绪窗口（秒）：本机冷启动要跑技能完成度诊断文件扫描、Token 成本缓存预热、管理端冷读预热等，
 // 偶尔 90~100s 才就绪；窗口偏紧会对「其实已起来」的服务误报超时。默认抬到 180s，可用 --ready-timeout 覆盖。
@@ -120,6 +122,50 @@ async function probe(pathname, timeoutMs = 3000) {
     .catch(() => ({ ok: false, status: 0, body: '' }));
 }
 
+function runTypeCheck() {
+  if (SKIP_TYPE_CHECK) return true;
+  log('tsc 快检（tsconfig.typecheck.json，与 CI typecheck 同源）…');
+  const check = spawnSync(
+    process.execPath,
+    ['node_modules/typescript/bin/tsc', '--noEmit', '-p', 'tsconfig.typecheck.json'],
+    { cwd: HERE, stdio: 'inherit' }
+  );
+  return check.status === 0;
+}
+
+function spawnBackendChild({ detached = true } = {}) {
+  fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true });
+  const out = fs.openSync(LOG_FILE, 'a');
+  const err = fs.openSync(`${LOG_FILE}.err`, 'a');
+  const child = spawn(process.execPath, ['node_modules/ts-node/dist/bin.js', '--transpile-only', 'src/index.ts'], {
+    cwd: HERE,
+    env: {
+      ...process.env,
+      PORT: String(PORT),
+      PROMPT_HOT_RELOAD: process.env.PROMPT_HOT_RELOAD ?? '1',
+    },
+    detached,
+    stdio: ['ignore', out, err],
+  });
+  fs.closeSync(out);
+  fs.closeSync(err);
+  if (detached) {
+    child.unref();
+  }
+  return child;
+}
+
+async function waitForReady(timeoutSec = READY_TIMEOUT_SEC) {
+  log(`等待 /readyz（最长 ${timeoutSec}s）…`);
+  const deadline = Date.now() + timeoutSec * 1000;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const ready = await probe('/readyz').then((r) => r.ok);
+    if (ready) return true;
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------- --status
 if (MODE_STATUS) {
   const pid = findListenerPid(PORT);
@@ -151,20 +197,126 @@ if (MODE_STOP) {
   process.exit(0);
 }
 
+// ---------------------------------------------------------------- --watch
+if (MODE_WATCH) {
+  const WATCH_EXTS = new Set(['.ts', '.tsx', '.js', '.mjs', '.cjs', '.json']);
+  const isWatchedSrcFile = (filename) => {
+    if (!filename) return false;
+    const rel = String(filename).replace(/\\/g, '/');
+    if (
+      rel.includes('__tests__/') ||
+      rel.includes('generated/') ||
+      /\.(test|spec)\.[cm]?[jt]sx?$/i.test(rel)
+    ) {
+      return false;
+    }
+    return WATCH_EXTS.has(path.extname(rel).toLowerCase());
+  };
+
+  if (!runTypeCheck()) {
+    console.error('[watch] 首次类型检查未过，取消启动（--skip-type-check 可跳过）');
+    process.exit(1);
+  }
+
+  const existingPid = findListenerPid(PORT);
+  if (existingPid) {
+    await stopListener(existingPid, PORT);
+  }
+
+  let currentChild = spawnBackendChild({ detached: false });
+  log(`已启动 PID=${currentChild.pid}，日志 ${LOG_FILE}`);
+  const initialReady = await waitForReady();
+  if (!initialReady) {
+    console.error(`[watch] 首次启动超时未就绪——查看 ${LOG_FILE} / ${LOG_FILE}.err`);
+    process.exit(1);
+  }
+  log(`[watch] 就绪：http://127.0.0.1:${PORT}（源码监听中；prompts/ 走进程内热重载，不触发重启）`);
+
+  let reloading = false;
+  let pendingReload = false;
+  let shuttingDown = false;
+  let debounceTimer = null;
+  const changedFiles = new Set();
+
+  const stopCurrentChild = async () => {
+    const pidToStop = findListenerPid(PORT) ?? currentChild?.pid ?? null;
+    if (pidToStop) {
+      await stopListener(pidToStop, PORT, { quiet: true });
+    }
+    currentChild = null;
+  };
+
+  const performWatchReload = async () => {
+    if (shuttingDown) return;
+    if (reloading) {
+      pendingReload = true;
+      return;
+    }
+    reloading = true;
+    do {
+      pendingReload = false;
+      const files = Array.from(changedFiles);
+      changedFiles.clear();
+      const startedAt = Date.now();
+      log(`[watch] 检测到源码变更（${files.slice(0, 3).join(', ')}${files.length > 3 ? ` 等 ${files.length} 个` : ''}），准备热重启…`);
+
+      if (!runTypeCheck()) {
+        console.error('[watch] 类型检查未过，保留当前运行中的后端进程存活；修复后自动重试');
+        continue;
+      }
+
+      await stopCurrentChild();
+      currentChild = spawnBackendChild({ detached: false });
+      log(`[watch] 已重启 PID=${currentChild.pid}`);
+      const ready = await waitForReady();
+      if (ready) {
+        const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
+        log(`[watch] 重载就绪：http://127.0.0.1:${PORT}（耗时 ${elapsedSec}s）`);
+      } else {
+        console.error(`[watch] 重载超时未就绪——查看 ${LOG_FILE} / ${LOG_FILE}.err`);
+      }
+    } while (pendingReload && !shuttingDown);
+    reloading = false;
+  };
+
+  const srcDir = path.join(HERE, 'src');
+  const watcher = fs.watch(srcDir, { recursive: true }, (_eventType, filename) => {
+    if (shuttingDown || !isWatchedSrcFile(filename)) return;
+    changedFiles.add(String(filename).replace(/\\/g, '/'));
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      void performWatchReload();
+    }, 500);
+  });
+
+  const cleanupAndExit = async (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    log(`[watch] 收到 ${signal}，正在关闭监听与后端进程…`);
+    if (debounceTimer) clearTimeout(debounceTimer);
+    try {
+      watcher.close();
+    } catch {
+      /* ignore */
+    }
+    await stopCurrentChild();
+    process.exit(0);
+  };
+
+  process.on('SIGINT', () => void cleanupAndExit('SIGINT'));
+  process.on('SIGTERM', () => void cleanupAndExit('SIGTERM'));
+  await new Promise(() => {});
+}
+
 // ---------------------------------------------------------------- 默认：重启
 // 1) 类型快检（--transpile-only 运行时不做类型检查，类型错误只等 CI 才炸）
 //    配置必须与 CI check:quality → typecheck:backend 同源：两边都走 tsconfig.typecheck.json
 //    （它 extends tsconfig.build.json，检查范围与构建一致；用 tsconfig.json 会把 CI 明确排除的
 //    src/scripts/** 也纳入，两个信号互相矛盾，#126）。该配置带增量缓存，未改动或小改动时秒级返回。
-if (!SKIP_TYPE_CHECK) {
-  log('tsc 快检（tsconfig.typecheck.json，与 CI typecheck 同源）…');
-  const check = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', '--noEmit', '-p', 'tsconfig.typecheck.json'], {
-    cwd: HERE, stdio: 'inherit'
-  });
-  if (check.status !== 0) {
-    console.error('[restart] 类型检查未过（tsconfig.typecheck.json，与 CI 同源），取消重启（--skip-type-check 可跳过）');
-    process.exit(1);
-  }
+if (!runTypeCheck()) {
+  console.error('[restart] 类型检查未过（tsconfig.typecheck.json，与 CI 同源），取消重启（--skip-type-check 可跳过）');
+  process.exit(1);
 }
 
 // 2) 杀旧进程（按监听端口找 PID）
@@ -174,28 +326,14 @@ if (oldPid) {
 }
 
 // 3) 启动（独立进程；PORT 必须显式传给子进程——index.ts 读 process.env.PORT，缺省 3001）
-fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true });
-const out = fs.openSync(LOG_FILE, 'a');
-const err = fs.openSync(`${LOG_FILE}.err`, 'a');
-const child = spawn(process.execPath, ['node_modules/ts-node/dist/bin.js', '--transpile-only', 'src/index.ts'], {
-  cwd: HERE,
-  env: { ...process.env, PORT: String(PORT) },
-  detached: true,
-  stdio: ['ignore', out, err]
-});
-child.unref();
+const child = spawnBackendChild({ detached: true });
 log(`已启动 PID=${child.pid}，日志 ${LOG_FILE}`);
 
 // 4) readyz 轮询
-log(`等待 /readyz（最长 ${READY_TIMEOUT_SEC}s）…`);
-const deadline = Date.now() + READY_TIMEOUT_SEC * 1000;
-while (Date.now() < deadline) {
-  await new Promise((r) => setTimeout(r, 2000));
-  const ready = await probe('/readyz').then((r) => r.ok);
-  if (ready) {
-    log(`就绪：http://127.0.0.1:${PORT} （日志 ${LOG_FILE}）`);
-    process.exit(0);
-  }
+const ready = await waitForReady();
+if (ready) {
+  log(`就绪：http://127.0.0.1:${PORT} （日志 ${LOG_FILE}）`);
+  process.exit(0);
 }
 console.error(`[restart] 超时未就绪——查看 ${LOG_FILE} / ${LOG_FILE}.err`);
 process.exit(1);

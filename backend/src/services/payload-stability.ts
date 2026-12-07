@@ -83,10 +83,6 @@ export const PAYLOAD_STABILITY: Readonly<Record<string, PayloadStabilitySpec>> =
     stable: ['task'],
     note: 'task 常量前置；conversationContext 是追加式历史，state/userInput 每轮重写后置',
   },
-  'profile-progress-report': {
-    stable: ['signals', 'metrics'],
-    note: '信号与指标为输入摘要；task 后置',
-  },
   'profile-learning-predict': {
     stable: ['fatigueSignal', 'knowledgeStateSummary'],
     note: '疲劳信号与历史摘要稳定；taskContext 与硬证据键（contractGaps/checkpointEvidence/retentionHints/paceMode，声明序）后置',

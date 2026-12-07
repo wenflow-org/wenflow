@@ -8,7 +8,7 @@
  *   4) 主题一致性低于阈值 → 拒收（版本错配/同名不同主题）。
  */
 
-import { classifyMaterialVerdict, sampleForGate } from '../material-quality-gate';
+import { classifyMaterialVerdict, classifyTopicCoverage, sampleForGate } from '../material-quality-gate';
 import type { DecisionAnswer } from '../../decision';
 
 function answer(
@@ -140,6 +140,24 @@ describe('classifyMaterialVerdict', () => {
       { usableMin: 0.8 }
     );
     expect(strict.action).toBe('reject');
+  });
+});
+
+describe('classifyTopicCoverage', () => {
+  it('按 topic_<i> 的 noul 概率切分 covered/missing', () => {
+    const coverage = classifyTopicCoverage(
+      {
+        topic_0: { type: 'noul', noul: 0.9 },
+        topic_1: { type: 'noul', noul: 0.1 },
+      },
+      ['身心状况', '社会适应']
+    );
+    expect(coverage).toEqual({ covered: ['身心状况'], missing: ['社会适应'] });
+  });
+
+  it('缺答时返回 null（判不了 ≠ 没覆盖）', () => {
+    expect(classifyTopicCoverage({ topic_0: { type: 'noul', noul: 0.9 } }, ['A', 'B'])).toBeNull();
+    expect(classifyTopicCoverage({}, [])).toBeNull();
   });
 });
 

@@ -13,12 +13,23 @@
  */
 import { logger } from '../../utils/logger';
 import { generateMaterialBriefDraft } from '../../skills/path-material-brief';
-import type { MaterialBrief } from '../../skills/path-material-brief/types';
+import type { MaterialBrief, MaterialBriefSectionInput } from '../../skills/path-material-brief/types';
+import { chunkMaterialMarkdown } from './material-chunker';
+import { buildSectionCoordinate } from './material-section-coordinate';
 import { readMaterial, updateRecord, type MaterialRecord } from './material-store';
 import { selectRepresentativeText } from './material-semantic.service';
 
 /** brief 生成的输入正文上限（超出采样并附截断标记）。 */
 const BRIEF_INPUT_CHARS = 24_000;
+/**
+ * 已由代码直出章节坐标时的正文预算（2026-12-07）：目录不再靠模型通读全文，
+ * 只需覆盖 overview/coreConcepts 的语义面，12k 足够且明显省 token。
+ */
+const BRIEF_INPUT_CHARS_WITH_SECTIONS = 12_000;
+/** 传给模型写 gist 的每章代表片段长度。 */
+const BRIEF_SECTION_EXCERPT_CHARS = 320;
+/** brief 目录上限（与 prompt 的 toc≤30 对齐）。 */
+const BRIEF_MAX_SECTIONS = 30;
 /** 单份 brief 生成的超时硬上限。 */
 const BRIEF_TIMEOUT_MS = 45_000;
 /** 代表采样（嵌入）的等待预算——超出即退回头部截断，不挤占 brief 的 LLM 预算。 */
@@ -27,14 +38,46 @@ const BRIEF_SAMPLE_TIMEOUT_MS = 15_000;
 const inflight = new Map<string, Promise<MaterialBrief | null>>();
 
 /**
+ * 文档级章节坐标 + 每章代表片段（确定性，无 LLM）：
+ * 标题与 id 来自解析层 anchors，片段来自同一套切块坐标的首块正文。
+ * anchors 缺失（纯 txt / 旧记录）→ 返回空数组，prompt 走旧的「模型自抄目录」口径。
+ */
+function buildBriefSections(record: MaterialRecord, markdown: string): MaterialBriefSectionInput[] {
+  const coordinate = buildSectionCoordinate(record.anchors, { limit: BRIEF_MAX_SECTIONS });
+  if (coordinate.length === 0) return [];
+  let excerptById = new Map<string, string>();
+  try {
+    const chunks = chunkMaterialMarkdown(markdown, { maxChunks: 400, sectionCoordinate: coordinate });
+    excerptById = new Map();
+    for (const chunk of chunks) {
+      if (!chunk.sectionId || excerptById.has(chunk.sectionId)) continue;
+      const text = String(chunk.text || '')
+        .replace(/^#{1,6}\s*/, '')
+        .trim();
+      if (text) excerptById.set(chunk.sectionId, text.slice(0, BRIEF_SECTION_EXCERPT_CHARS));
+    }
+  } catch (error) {
+    logger.warn('[path-material-brief] 章节片段抽取失败（只带标题，不带片段）', {
+      materialId: record.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+  return coordinate.map((section) => ({
+    id: section.id,
+    title: section.title,
+    excerpt: excerptById.get(section.id) || section.preview || '',
+  }));
+}
+
+/**
  * 超长正文的 brief 输入组装：优先**语义代表采样**（选与原文档各主题最相关的块，
  * 避免"开头是目录/前言 → 只理解到目录"），采样不可用（未启用/嵌入失败）时退回头部截断。
- * 两条路都保证输入 ≤ BRIEF_INPUT_CHARS 量级（采样按预算拼、截断按字切）。
+ * 两条路都保证输入 ≤ budget 量级（采样按预算拼、截断按字切）。
  */
-async function composeBriefInput(record: MaterialRecord, markdown: string): Promise<string> {
-  if (markdown.length <= BRIEF_INPUT_CHARS) return markdown;
+async function composeBriefInput(record: MaterialRecord, markdown: string, budgetChars: number): Promise<string> {
+  if (markdown.length <= budgetChars) return markdown;
   try {
-    const sampled = await selectRepresentativeText(record, markdown, BRIEF_INPUT_CHARS, {
+    const sampled = await selectRepresentativeText(record, markdown, budgetChars, {
       timeoutMs: BRIEF_SAMPLE_TIMEOUT_MS,
     });
     if (sampled && sampled.trim()) return sampled;
@@ -45,7 +88,17 @@ async function composeBriefInput(record: MaterialRecord, markdown: string): Prom
       error: error instanceof Error ? error.message : String(error),
     });
   }
-  return `${markdown.slice(0, BRIEF_INPUT_CHARS)}\n\n（已截断：仅提供前 ${BRIEF_INPUT_CHARS} 字）`;
+  return `${markdown.slice(0, budgetChars)}\n\n（已截断：仅提供前 ${budgetChars} 字）`;
+}
+
+/** brief 是否含可用于下游的语义（空壳不落盘：目录坐标由代码填，gist 全空等于没理解）。 */
+function hasBriefSubstance(brief: MaterialBrief | null): brief is MaterialBrief {
+  if (!brief) return false;
+  return Boolean(
+    brief.overview
+    || brief.coreConcepts.length > 0
+    || brief.toc.some((entry) => entry.gist)
+  );
 }
 
 function inflightKey(userId: string, id: string): string {
@@ -79,9 +132,15 @@ export async function getOrGenerateMaterialBrief(record: MaterialRecord): Promis
     try {
       const { markdown } = readMaterial(record.userId, record.id) ?? { markdown: '' };
       if (!markdown.trim()) return null;
-      const inputText = await composeBriefInput(record, markdown);
+      // 章节坐标由代码直出（anchors）；有坐标时目录不再依赖模型通读全文，输入预算也收紧。
+      const sections = buildBriefSections(record, markdown);
+      const inputText = await composeBriefInput(
+        record,
+        markdown,
+        sections.length > 0 ? BRIEF_INPUT_CHARS_WITH_SECTIONS : BRIEF_INPUT_CHARS
+      );
       const result = await Promise.race([
-        generateMaterialBriefDraft({ name: record.name, markdown: inputText }),
+        generateMaterialBriefDraft({ name: record.name, markdown: inputText, sections }),
         sleep(BRIEF_TIMEOUT_MS),
       ]);
       if (!result) {
@@ -93,6 +152,16 @@ export async function getOrGenerateMaterialBrief(record: MaterialRecord): Promis
       }
       if (result.status !== 'ok' || !result.brief) {
         logger.info('[path-material-brief] not_found，不生成 brief', {
+          userId: record.userId,
+          materialId: record.id,
+          notes: result.notes,
+        });
+        return null;
+      }
+      // 空壳 brief（overview/gist/concepts 全空）不落盘：下游会把「有 brief」当成「已理解」，
+      // 落一个只有坐标、没有语义的对象比 null 更误导。
+      if (!hasBriefSubstance(result.brief)) {
+        logger.info('[path-material-brief] 空壳 brief，不落盘（下次消费重试）', {
           userId: record.userId,
           materialId: record.id,
           notes: result.notes,

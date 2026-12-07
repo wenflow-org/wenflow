@@ -15,6 +15,7 @@ import { ReadinessService } from './services/readiness.service';
 import { ApplicationLifecycle, resolveShutdownDeadlineMs } from './services/application-lifecycle.service';
 import { applyServerTimeouts } from './config/server-timeouts';
 import { aiTeachingOrchestrator } from './services/ai-teaching/AITeachingCoordinator';
+import { promptHotReloadService } from './services/prompt-hot-reload.service';
 import { backgroundTaskTracker } from './services/background-task-tracker.service';
 import { telemetryWriter } from './services/telemetry-writer.service';
 import { logRetentionService } from './services/log-retention.service';
@@ -125,6 +126,7 @@ export async function startServer() {
       runAdminPageColdWarmup,
       markReady: () => lifecycle.markReady(),
     }, handles);
+    promptHotReloadService.start();
     logger.info(`🚀 Server is running on port ${PORT}`);
     logger.info(`📚 API Documentation: http://localhost:${PORT}/api`);
     logger.info(`🤖 EduClaw Gateway: Agent-Driven Architecture`);
@@ -152,6 +154,7 @@ export async function shutdown(signal: string) {
     stopSchedulers: async () => {
       if (handles.stopEnrichmentRetry) handles.stopEnrichmentRetry();
       handles.stopEnrichmentRetry = null;
+      promptHotReloadService.stop();
       await logRetentionService.stop();
       await auditCleanupService.stop();
       await virtualSessionReclaimService.stop();

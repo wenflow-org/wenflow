@@ -59,7 +59,6 @@ describe('payload 稳定前缀 SSOT', () => {
       'simulation-path-evaluate',
       'simulation-persona-designer',
       'teaching-opening',
-      'profile-progress-report',
       'profile-learning-predict',
     ]) {
       expect(PAYLOAD_STABILITY[skillId]).toBeDefined();

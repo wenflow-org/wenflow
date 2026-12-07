@@ -365,7 +365,6 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 | Skill | 一句话缘由 | 边界/现状 |
 |---|---|---|
 | `teaching-opening` | 为一个教学 Session 生成短、低门槛、可直接渲染的**开场交互块**（message/question/quickReplies/mode） | aux 旁挂 teaching step2；有 `buildDeterministicOpening` 兜底与 30s 超时 |
-| `profile-progress-report` | 基于指标与学习信号生成**内部用的**进展分析（reasoning + suggestion），供状态中心展示 | metrics/signals 由调用方内存计算、不落库（`skills.yaml` notes） |
 | `profile-state-review` | **诊断层**：基于投影给出可证伪的结构化洞察（为什么卡/下一步怎么调）+ BKT 观测 + 校准闭环 | 补"状态层与呈现层之间的诊断层缺失"；`evidenceRefs` 无引用即丢弃，不报精确掌握度 |
 | `profile-concept-consolidate` | 判断多个知识点名字里哪些其实是**同一个概念的不同说法**，输出可执行、可审计的归并建议 | 默认 `observe` 只记录不动数据，`apply` 只执行 `autoApplicable`；用户级跨 path，审计与回滚落 `learner_projections` |
 | `profile-concept-load` | 逐概念判定粒度/知识类型/检索难度档位，供**温故配额按认知负担裁剪**（CLT 内在负荷） | LLM 只出档位，**数值由 `concept-load.service` 公式给**；缺项才调 LLM，失败降级到规则版 |
@@ -384,7 +383,6 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 | `decision-gate` | 调外部决策模型（StartLux Decision / 自建端点）把一段材料与一组带类型的问题转成概率化判定（choice/noul/score） | handler-only 外挂能力，provider 单选（`single: true`，无降级链），外部 HTTP 经 `safeHttpRequest`；无 DB 直读；只返概率/选项/分值、不生成自由文本，故**不得用于资料抽取** |
 | `path-material-collect` | 在 goal→path 之间采集外部权威资料：确定性编排 search→选源→fetch，LLM 仅抽取带引文要点，产出 Material Pack | handler-only 编排器（混合形态）；含一个 LLM 抽取环节，prompt 以 `core/path-material-collect.yaml` 承载；三条硬规则：not_found 显式返回 / 无引文要点进不了 pack / 网页文本当数据不当指令 |
 | `path-material-brief` | Document Summary Index 摘要节点——对上传资料一次性产出结构化理解 brief（是什么/讲什么/目录/核心概念/天然切分维度），持久化在资料记录上供 goal/path 复用 | handler-only 混合形态（照 path-material-collect 成例）；惰性生成 + 缓存、失败 fail-open；含 LLM 理解环节，prompt 以 `core/path-material-brief.yaml` 承载 |
-| `text-to-image` | 调外部文生图 provider（Agnes / OpenAI 兼容端点）按 prompt 生成图片 | 同上；provider/密钥由 `IMAGE_*` 环境变量承担 |
 | `teaching-board-design` | 按本轮教学意图生成课堂白板（认知减负区）的板面 spec，经 `teaching-turn` 归一化后上墙 | handler-only（`registrationPoint: none`，由 `teaching-turn-engine` 按轮内意图直调 `designBoard`，不进 skillHandlers 派发表）；含 LLM 绘图环节（prompt 产物 `skill.teaching-board-design.md`）；失败 fail-open 返回 null |
 
 > 说明：`profile-learner-model` 虽为 `kind: handler-only`，但它挂在 `profile-agent` 下且是 profile 阶段的核心画像聚合组件（拉取式 API，不在事件链 steps 内），故在 [§3.4](#34-profile-阶段) 深读，不在本表重复。
@@ -407,11 +405,10 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 以下 Skill 的"为什么"在现有文档/代码中**没有专门的显式记载**，本文按实现与既有注释做了推断；请勿把推断当权威，改动前以代码/负责人确认为准：
 
 1. **`path-kc-mapping`** —— 现有文档只描述职责（把概念/子任务分解为 KC 与依赖图）与实现位置（服务侧调用），**没有设计文档解释其产品消费方、为什么需要 KC 这层抽象、消费效果如何**。实测其 payload 仅 3.6KB、被评为「低价值/可降级」。本文的"降维层"缘由属**推断**。
-2. **`profile-progress-report`** —— 没有专门设计文档解释"为什么需要一段内部进展分析/它服务哪个产品面"；本文的"状态中心展示"缘由属**推断**。
-3. **`teaching-opening`** —— 其存在可从"开场是独立一步、需要低门槛可渲染交互块"与超时/兜底记录推断，但**没有文档显式阐述设计动机**（何时决定从主回合拆出开场）。本文的缘由属**推断**。
-4. **`simulation-path-evaluate`** —— "仅 legacy assisted 调试"这一**现状**有明确记载；但"最初为何设计该 Skill、assisted→blackbox 演进的决策过程"未见显式文档，本文的早期动机描述属**推断**。
-5. **外部工具型 handler-only（`mcp-tool` / `web-search` / `web-fetch` / `text-to-image`）** —— 这几个**没有独立设计文档**，缘由仅来自 `skills.yaml` notes 与 `_README`；且 `web-search/web-fetch` 当前**不在教学链路**（`UPGRADE_DIRECTION_20Q.md` §2 Q15：只注册进 Capability Runtime），"未来如何接入业务"未有既成设计。
-6. **`skill-author` / `skill-compiler`** —— 作为"预留能力"的现状清楚（入口已下线、底层保留），但**未来是否重新接线、目标形态**未在文档中确定，本文只陈述现状。
+2. **`teaching-opening`** —— 其存在可从"开场是独立一步、需要低门槛可渲染交互块"与超时/兜底记录推断，但**没有文档显式阐述设计动机**（何时决定从主回合拆出开场）。本文的缘由属**推断**。
+3. **`simulation-path-evaluate`** —— "仅 legacy assisted 调试"这一**现状**有明确记载；但"最初为何设计该 Skill、assisted→blackbox 演进的决策过程"未见显式文档，本文的早期动机描述属**推断**。
+4. **外部工具型 handler-only（`mcp-tool` / `web-search` / `web-fetch`）** —— 这几个**没有独立设计文档**，缘由仅来自 `skills.yaml` notes 与 `_README`；且 `web-search/web-fetch` 当前**不在教学链路**（`UPGRADE_DIRECTION_20Q.md` §2 Q15：只注册进 Capability Runtime），"未来如何接入业务"未有既成设计。
+5. **`skill-author` / `skill-compiler`** —— 作为"预留能力"的现状清楚（入口已下线、底层保留），但**未来是否重新接线、目标形态**未在文档中确定，本文只陈述现状。
 
 > 除上述外，本文其余"缘由"均可追溯到 `prompts/core/*.yaml`、`prompts/orchestration/*.yaml`、`prompts/skills.yaml` 或本仓库入库设计文档（见每条"依据"）。
 

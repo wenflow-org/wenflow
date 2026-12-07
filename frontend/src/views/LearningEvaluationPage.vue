@@ -497,6 +497,8 @@ interface TranscriptCheckpoint {
   type?: string;
   options?: Array<{ id: string; text: string }>;
   selectedOptionIds?: string[];
+  /** 简答作答原文（历史行不带：服务端按隐私约定不落原文；此处由对话回放兜底取） */
+  answerText?: string;
   passed?: boolean;
   submittedAt?: string;
 }
@@ -506,9 +508,19 @@ const transcriptCheckpoints = computed<TranscriptCheckpoint[]>(() => {
   return (history as TranscriptCheckpoint[]).filter((c) => c && (c.question || c.title));
 });
 
-const missedCheckpoints = computed<TranscriptCheckpoint[]>(() =>
-  transcriptCheckpoints.value.filter((c) => c.passed === false)
-);
+/** 同一道检查点可能重答多次：历史按时间追加，按 checkpointId 取最后一次。
+    之前直接 filter(passed===false)，同题两次未通过会在「错题与巩固」里重复出现。 */
+const missedCheckpoints = computed<TranscriptCheckpoint[]>(() => {
+  const latest = new Map<string, TranscriptCheckpoint>();
+  for (const checkpoint of transcriptCheckpoints.value) {
+    if (checkpoint.passed !== false) continue;
+    const key = checkpoint.checkpointId?.trim()
+      || `${checkpoint.question || checkpoint.title || ''}`;
+    if (!key) continue;
+    latest.set(key, checkpoint);
+  }
+  return [...latest.values()];
+});
 
 const probeDueMap = ref<Record<string, string>>({});
 async function loadRetentionProbeSchedule() {
@@ -542,12 +554,34 @@ const reviewScheduleItems = computed(() => {
 });
 
 function formatChosenOptions(cp: TranscriptCheckpoint): string {
+  const answerText = cp.answerText?.trim();
+  if (answerText) return answerText;
   const chosen = cp.selectedOptionIds || [];
-  if (!chosen.length) return '已提交作答';
-  const opts = cp.options || [];
-  return chosen
-    .map((id) => opts.find((o) => o.id === id)?.text || id)
-    .join('、');
+  if (chosen.length) {
+    const opts = cp.options || [];
+    return chosen
+      .map((id) => opts.find((o) => o.id === id)?.text || id)
+      .join('、');
+  }
+  // 简答题：服务端按隐私约定不落作答原文，但学员当时的原话就在课堂对话里
+  //（提交时以「我的答案：…」落成 user 消息）。从对话回放取最近一条，避免这里只剩
+  // 「已提交作答」这种对用户毫无信息量的占位。
+  return lookupAnswerFromTranscript(cp) || '已提交作答';
+}
+
+/** 在课堂对话里回捞简答作答：取检查点提交时间之前最近的一条学员消息。 */
+function lookupAnswerFromTranscript(cp: TranscriptCheckpoint): string {
+  const messages = sessionDetail.value?.messages || [];
+  const deadline = toTs(cp.submittedAt);
+  const candidates = messages.filter((m) => m.role === 'user');
+  if (!candidates.length) return '';
+  const picked = (deadline
+    ? [...candidates].reverse().find((m) => !toTs(m.timestamp) || toTs(m.timestamp) <= deadline)
+    : candidates[candidates.length - 1]) || candidates[candidates.length - 1];
+  const text = String(picked?.content || '').trim();
+  if (!text) return '';
+  // 去掉提交时加的内部模板前缀，只留学员自己的话。
+  return text.replace(/^我的答案[:：]\s*/, '');
 }
 
 function jumpToTranscript() {

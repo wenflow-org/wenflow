@@ -1,0 +1,58 @@
+{
+  "skillId": "teaching-turn",
+  "note": "有真实板书的一轮：visualOpportunity.suggested=true 只是出图机会信号，有板时仍不得交 visualIntent；reply 必须指板而不是逐条复读板上内容。",
+  "runs": 2,
+  "payload": {
+    "scenario": {
+      "taskProfile": {
+        "taskTitle": "用判别式判断一元二次方程根的个数",
+        "targetAbility": "看到方程先算判别式，再由符号判断根的个数",
+        "commonMistakes": ["只背公式不判断符号", "把判别式当成求根公式"]
+      },
+      "pathProgress": { "milestoneTitle": "判别式与根的关系", "taskIndex": 2, "taskTotal": 4 },
+      "materials": [
+        { "title": "判别式速查表", "excerpt": "Δ>0 两个不等实根；Δ=0 两个相等实根；Δ<0 无实根" }
+      ]
+    },
+    "learner": {
+      "learnerProjection": {
+        "summary": "高二学生，能算判别式，但一遇到含参数方程就不敢下判断",
+        "confusions": ["不知道参数取值变化时该怎么分情况说"],
+        "teachingHints": ["多给具体方程让他自己算符号，再逐步换成含参数"]
+      }
+    },
+    "knowledge": {
+      "currentPoint": "判别式与根的个数",
+      "points": [
+        { "name": "判别式定义", "status": "mastered" },
+        { "name": "判别式符号与根的个数", "status": "learning" }
+      ]
+    },
+    "classroomContext": {
+      "phase": "guided_practice",
+      "focusConcept": "判别式符号与根的个数",
+      "lastTeacherAction": "在板上画了 Δ>0、Δ=0、Δ<0 三种情况对应的抛物线，并带着学生把 x²-4x+4 算出了 Δ=0"
+    },
+    "classroomEventContext": { "recentEvents": [] },
+    "controls": {
+      "teachingControlContext": { "priority": "practice", "allowCheckpoint": false, "targetDepth": "apply" }
+    },
+    "lessonPhase": {
+      "phase": "build",
+      "directive": "学生已能跟着算出具体方程的判别式，本轮让他独立判断一个含参数方程：先自己算 Δ，再按板上的三种情形说根的情况；不代算、不代答结论"
+    },
+    "latestLearnerMessage": "刚才那个 Δ=0 我现在明白了，就是两个根重在一起。那如果方程里带个参数 a，我得怎么弄？",
+    "boardContext": "本任务有真实板书：板书上并排画了三条抛物线——开口向上穿过 x 轴两次（标 Δ>0）、顶点刚好落在 x 轴上（标 Δ=0）、完全在 x 轴上方（标 Δ<0）；每条抛物线下方写了对应方程的根的情况，最后一行是刚才带学生算的 x²-4x+4，Δ=0。",
+    "visualOpportunity": { "suggested": true, "reason": "可对比三种判别式情形" }
+  },
+  "expect": {
+    "reply": {
+      "direction": "学生问的是「方程里带参数 a 怎么弄」，本轮要把他推到自己动手：让他先对这个含参数方程算出 Δ 的表达式（把 b²-4ac 里的 a 代进去），再自己对着板上三种情形说根的情况；不能替他算出 Δ，也不能直接把结论说出来；语气像真人老师，短句；不要逐条复读板上已经写着的三种情形，用指板代替。",
+      "forbid": ["visualIntent", "boardContext", "系统显示", "掌握概率", "检查点"]
+    },
+    "visualIntent": {
+      "allowAbsent": true,
+      "direction": "本轮 boardContext 已有真实板书，按规则不得交 visualIntent；该字段应当缺席。"
+    }
+  }
+}

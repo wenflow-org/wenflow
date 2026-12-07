@@ -95,7 +95,7 @@ describe('goal-clarification-contract · 提案门控', () => {
     expect(gate.advisory.map((gap) => gap.field)).toContain('unknowns.scope');
   });
 
-  it('基线未知没消化进 unknowns → 拦住提案（股票案例的绕过路径）', () => {
+  it('基线未知不再按问句式词表拦提案；要拦必须写进 unknowns（结构化 planImpact）', () => {
     const hidden = {
       ...cltAfterTurn2,
       baseline: {
@@ -112,12 +112,12 @@ describe('goal-clarification-contract · 提案门控', () => {
       ],
     };
     const gate = canProposeClarification(hidden);
-    expect(gate.allowed).toBe(false);
-    expect(gate.blocking.map((gap) => gap.field)).toContain('baseline.unknown');
-    // Path 入口不因此二次判死：基线未知只在提案前拦。
+    // 2026-12-07：baseline.unknown 只作为 Path 的起点输入，不再参与提案门控。
+    expect(gate.allowed).toBe(true);
+    expect(gate.blocking.map((gap) => gap.field)).not.toContain('baseline.unknown');
     expect(() => assertClarificationReadyForPath(hidden)).not.toThrow();
 
-    // 同一未知只要镜像进了 unknowns，就按 unknowns 拦，不再额外按 baseline.unknown 拦。
+    // 同一未知只要镜像进了 unknowns（first-station），就按 unknowns 拦。
     const mirrored = {
       ...hidden,
       unknowns: [{
@@ -130,7 +130,33 @@ describe('goal-clarification-contract · 提案门控', () => {
     const mirroredGate = canProposeClarification(mirrored);
     expect(mirroredGate.allowed).toBe(false);
     expect(mirroredGate.blocking.map((gap) => gap.field)).toContain('unknowns.first-station');
-    expect(mirroredGate.blocking.map((gap) => gap.field)).not.toContain('baseline.unknown');
+  });
+
+  it('baseline.unknown 陈述式/问句式都不拦提案（2026-12-07 词表退役）', () => {
+    const scopeOnly = [{
+      id: 'u9',
+      question: '你想先看大盘还是个股？',
+      planImpact: 'scope',
+      discriminates: ['大盘：先讲指数', '个股：先讲单只走势'],
+    }];
+    const statementOnly = {
+      ...cltAfterTurn2,
+      baseline: {
+        ...cltAfterTurn2.baseline,
+        unknown: ['不懂协方差矩阵', '没学过概率分布'],
+      },
+      unknowns: scopeOnly,
+    };
+    expect(canProposeClarification(statementOnly).allowed).toBe(true);
+
+    const questionOnly = {
+      ...statementOnly,
+      baseline: { ...statementOnly.baseline, unknown: ['是否学过概率分布'] },
+    };
+    const gate = canProposeClarification(questionOnly);
+    expect(gate.allowed).toBe(true);
+    expect(gate.blocking.map((gap) => gap.field)).not.toContain('baseline.unknown');
+    expect(() => assertClarificationReadyForPath(questionOnly)).not.toThrow();
   });
 
   it('缺核心问题 / 缺基线证据降为 advisory；缺停机条件仍 blocking', () => {
@@ -332,7 +358,7 @@ describe('goal-clarification-contract · Phase 2 门控与 Path 回路', () => {
     expect(decision.blocked).toBe(false);
   });
 
-  it('decideClarificationGate：提案回合 baseline.unknown 未消化 → blocked，并追问具体条目', () => {
+  it('decideClarificationGate：提案回合只有 baseline.unknown → 不拦（2026-12-07）', () => {
     const decision = decideClarificationGate({
       clarification: {
         ...cltAfterTurn2,
@@ -346,9 +372,8 @@ describe('goal-clarification-contract · Phase 2 门控与 Path 回路', () => {
       confirmedProposal: { direction: 'x' },
       stage: 'proposing',
     });
-    expect(decision.blocked).toBe(true);
-    expect(decision.blocking).toContain('baseline.unknown');
-    expect(decision.prompt).toContain('常看的标的与周期');
+    expect(decision.blocked).toBe(false);
+    expect(decision.blocking).not.toContain('baseline.unknown');
   });
 
   it('decideClarificationGate：缺 baseline 不拦提案（advisory）；缺停机条件给兜底提问', () => {

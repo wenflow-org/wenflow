@@ -46,6 +46,8 @@ export interface GoalPathVisibleSummary {
   goalOrientation: string | null;
   painPoints: string[];
   constraintsAndBoundaries: string[];
+  /** 疑似前置风险（goal 标出的未验证假设，≤2 条）；不得当已确认缺口直接加站 */
+  suspectedPrerequisites: string[];
   scenario: string | null;
   currentPainPoint: string | null;
   currentBaseline: {
@@ -305,6 +307,7 @@ export function buildGoalPathVisibleSummary(params: {
     goalOrientation: normalizeString(understanding?.goal_orientation),
     painPoints,
     constraintsAndBoundaries,
+    suspectedPrerequisites: normalizeStringArray(understanding?.suspected_prerequisites),
     scenario,
     currentPainPoint,
     currentBaseline,

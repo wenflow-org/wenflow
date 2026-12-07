@@ -35,9 +35,9 @@ fields:
     valueType: number
     description: 本轮理解程度 0-1
   - fieldId: analysis.confusionPoints
-    promptRole: hidden-inference
+    promptRole: derived-presentation
     valueType: array<string>
-    description: 本轮检测到的困惑点
+    description: 本轮检测到的困惑点（**代码派生**：由 analysis.misconceptions 的逐字证据生成，非 LLM 直出；软通道，仅遥测/复盘）
   - fieldId: analysis.engagement
     promptRole: hidden-inference
     valueType: number
@@ -46,14 +46,18 @@ fields:
     promptRole: hidden-inference
     valueType: string
     description: 情绪状态推断（enum positive|neutral|frustrated|confused|bored）
-  - fieldId: analysis.loadIndex
+  - fieldId: analysis.loadBand
     promptRole: hidden-inference
+    valueType: string
+    description: 本轮认知负荷档位（enum under|flow|hint|overload|unknown；模型输出，权威档位）
+  - fieldId: analysis.loadIndex
+    promptRole: derived-presentation
     valueType: number
-    description: 本轮合成认知负荷 0-1（语义挣扎为主，结构/节奏为强化信号；干预路由与课后 session_load 聚合消费）
+    description: 本轮合成认知负荷 0-1（**代码派生**：由 loadBand 按唯一映射生成，非 LLM 直出；干预路由与课后 session_load 聚合消费）
   - fieldId: analysis.loadBasis
     promptRole: hidden-inference
     valueType: string
-    description: loadIndex 的主要判断依据（enum semantic|structure|pacing|combined|absent；无证据时 loadIndex=0.5/loadBasis=absent）
+    description: loadBand 的判据来源（enum semantic|absent；无证据时 unknown/absent）
   - fieldId: analysis.misconceptions
     promptRole: hidden-inference
     valueType: array<object>
@@ -63,9 +67,9 @@ fields:
     valueType: object
     description: 回合级知识状态估计（θ−d 路由信号）：conceptMastery[{conceptKey,kcId,mastery 0-1,evidence}] + currentTaskDifficulty 0-1 + recommendation(consolidate|advance|challenge|scaffold)
   - fieldId: analysis.selfAssessmentSignal
-    promptRole: hidden-inference
+    promptRole: derived-presentation
     valueType: string
-    description: 隐藏自评信号（enum high|medium|low；只从学生自然语言静默提取，无信号不输出；用于后台校准闭环）
+    description: 隐藏自评信号（**代码派生**：从学生本轮原话确定性提取，非 LLM 直出；enum high|medium|low；无信号不输出）
   - fieldId: analysis.helpSeekingType
     promptRole: hidden-inference
     valueType: string
@@ -74,6 +78,10 @@ fields:
     promptRole: hidden-inference
     valueType: array<object>
     description: PF（productiveFailure）模式下学生解法尝试台账 [{method,outcome(stuck|partial|wrong|success),evidence}]；非 PF 模式不输出
+  - fieldId: analysis.studentNeed
+    promptRole: hidden-inference
+    valueType: string
+    description: 本轮学生诉求语义分型（enum answer|clarify|example|deeper|prerequisite_gap|off_topic|goal_change|test_out）；驱动支线仲裁 lesson-contract.resolveBranchDecision
   - fieldId: knowledge.confirmCheck
     promptRole: derived-presentation
     valueType: object
@@ -110,6 +118,18 @@ fields:
     promptRole: control-signal
     valueType: boolean
     description: 是否触发伴学回合
+  - fieldId: control.awaitingLearnerResponse
+    promptRole: control-signal
+    valueType: boolean
+    description: 本轮是否在等学员作答/提交产出（收束门与伴学触发共用；true 时伴学不插话）
+  - fieldId: control.voidCheckpoint
+    promptRole: control-signal
+    valueType: boolean
+    description: 判定刚发出的检查点应作废时置 true（编排层撤销待答检查点并留痕）
+  - fieldId: control.segmentDone
+    promptRole: control-signal
+    valueType: boolean
+    description: lessonPhase 建构阶段本段是否讲完（仅阶段协议下输出）
   - fieldId: control.checkpoint
     promptRole: control-signal
     valueType: object
@@ -230,6 +250,14 @@ fields:
     promptRole: hidden-inference
     valueType: string
     description: 评估依据（引用 1-2 个关键证据）
+  - fieldId: evaluation.metricTiers
+    promptRole: derived-presentation
+    valueType: object
+    description: 三项指标的离散档位 {sessionKtl, sessionLss, sessionLf}（**代码派生**：由档位对象/决策模型归一，非独立 LLM 字段）
+  - fieldId: evaluation.metricMetadata
+    promptRole: derived-presentation
+    valueType: object
+    description: 效度元数据（**后端固定注入**，2026-12-07 起不再由 LLM 输出；isDirectMeasurement=false + proxyBasis）
   - fieldId: summary.keyTakeaways
     promptRole: public-reply
     valueType: array<string>
@@ -547,11 +575,10 @@ routings:
     accumulate: true
   - agentId: skill:teaching-wrapup
     fieldId: summary.metricInterpretation
-    render: hidden
+    render: visible
     handoff: [teaching-agent]
     internal: false
     accumulate: true
-    visibilityPreset: agent-internal
   - agentId: skill:teaching-wrapup
     fieldId: summary.summaryVersion
     render: hidden

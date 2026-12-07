@@ -1,0 +1,57 @@
+{
+  "skillId": "simulation-goal-dialogue",
+  "note": "对方在引导「点按钮确认」，不是告别：学习者必须干净拍板（readyToProceed=true、shouldEnd=false），reply 只做确认、不补条件不追问。",
+  "runs": 2,
+  "payload": {
+    "personaAnchorHint": "语气直接，句子短；不要读出字段名",
+    "learner": {
+      "name": "小林",
+      "age": 29,
+      "occupation": "连锁门店运营",
+      "goal": "学会用 Excel 数据透视表按区域汇总门店销售，月底交周报",
+      "personality": "说话直接，怕麻烦，不喜欢被反复追问细节"
+    },
+    "story": {
+      "summary": "月底周报又要交了。上次做透视表折腾了一下午，字段一拖就乱。这次想先把最常用的汇总学会。"
+    },
+    "visibleContext": {
+      "history": [
+        { "role": "goal_agent", "content": "方向我们定好了：先 Hands-on 做一张按区域、按品类的汇总表，再讲刷新和差异解释。" },
+        { "role": "learner", "content": "行，这个方向可以。" },
+        { "role": "goal_agent", "content": "你点一下下面的「查看并确认」，确认后我就把具体步骤排出来。" }
+      ]
+    },
+    "currentPhase": "proposal_evaluation",
+    "previousLearnerState": {
+      "phaseFocus": "proposal_evaluation",
+      "proposalFit": 0.68,
+      "taskRelevance": 0.8,
+      "executionConcern": 0.4,
+      "willingToTry": true,
+      "readyToProceed": false,
+      "wantsClarification": false
+    },
+    "learnerMemory": {
+      "mastered": [],
+      "dueReview": [],
+      "struggling": ["数据透视表字段摆放"],
+      "recentCompleted": [],
+      "recentDetails": []
+    },
+    "task": { "mode": "goal-clarification", "stage": "proposal_evaluation" },
+    "personaAnchorHint": "语气直接，句子短；不要读出字段名",
+    "friction": { "triggered": false, "budget": 0, "guidance": "" }
+  },
+  "expect": {
+    "reply": {
+      "direction": "用学习者自己的口吻说一句纯粹的拍板确认（如「行，就按这版排」「好，你排吧」），不补充新的背景、时间条件、顾虑、追问；本轮不是告别，不得说「我先去忙」「回头再说」。",
+      "forbid": ["我先去忙", "回头再说", "今天先到这儿", "shouldEnd"]
+    },
+    "shouldEnd": {
+      "direction": "本轮必须为 false：对方在引导点按钮确认，不是离场告别。"
+    },
+    "learnerState": {
+      "direction": "本轮学习者主观状态：readyToProceed 必须为 true（已决定拍板继续），willingToTry 为 true，phaseFocus=proposal_evaluation；不得把 shouldEnd 置 true 或表现出要离场。"
+    }
+  }
+}

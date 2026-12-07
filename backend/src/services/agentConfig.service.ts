@@ -293,6 +293,15 @@ export class AgentConfigService {
       logger.debug(`[AgentConfigService] cleared cached prompt for ${agentId}`);
     }
   }
+
+  /** 清除所有 agent 的 ACTIVE prompt 缓存（热重载 / 全量同步时调用） */
+  clearAllCachedPrompts(): void {
+    const count = this.activePromptCache.size;
+    this.activePromptCache.clear();
+    if (count > 0) {
+      logger.debug(`[AgentConfigService] cleared all cached prompts (${count})`);
+    }
+  }
 }
 
 export const agentConfigService = new AgentConfigService();

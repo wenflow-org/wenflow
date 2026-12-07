@@ -56,11 +56,14 @@ describe('Q11 点亮：profile-concept-load 走严格路径', () => {
     ).toBe(true);
   });
 
-  it('未知子字段被拦（unknown-property，additionalProperties:false）', () => {
+  it('未知子字段只记录路径（不判失败，也不删键）', () => {
     const bad = { concepts: [{ ...validOutput.concepts[0], sneaky: 'x' }] };
     const result = validateOutputAgainstFields(bad, fields!);
-    expect(result.valid).toBe(false);
-    expect(result.issues.some((i) => i.code === 'unknown-property')).toBe(true);
+    expect(result.valid).toBe(true);
+    expect(result.issues).toEqual([]);
+    expect(result.unknownKeys).toEqual(['concepts[0].sneaky']);
+    // 2026-12-07：未知键一律保留——fields 表比真实契约窄，删键会丢下游透传字段
+    expect((bad.concepts[0] as Record<string, unknown>).sneaky).toBe('x');
   });
 
   it('缺嵌套必填子字段被拦（missing-nested-required，带 path）', () => {

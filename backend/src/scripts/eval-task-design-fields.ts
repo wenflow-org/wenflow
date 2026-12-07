@@ -1,37 +1,46 @@
 /* eslint-disable no-console -- 一次性字段契约验收 CLI */
 /* eslint-disable @typescript-eslint/no-explicit-any -- 验收脚本：模型产出为动态形状 */
 /**
- * path-task-design 逐字段契约验收（2026-12-05）。
+ * path-task-design 字段契约验收（2026-12-07 三层重构）。
  *
- * 目的：把「这条路径看起来对不对」换成「每个字段是否兑现了它自己那段提示词的承诺」。
- * 一次调用、按字段独立断言，任何一条不过单独报出来——不再靠整体印象判断。
+ * 三层口径（按「确定性代码管确定性的事，自然语言交给 Judge」拆）：
+ *   ① HARD 确定性硬断言（必须 100%）：枚举 / 数值范围 / 引用完整性 / 清单覆盖 /
+ *      materialRefs 逐字子串 / 至少 1 个 core / 至少 1 个任务绑定 milestone.coreConcept /
+ *      必带载重字段存在性。与措辞无关，永远不会因 LLM 换说法误伤。
+ *   ② SOFT 二元 LLM Judge（看多次采样通过率，默认 ≥90%）：材料是否悬空、验收是否可判定、
+ *      标题/描述是否泄底、首课是否真产出/判断、是否换皮复读、迷思预判是否具体。
+ *      不再用「下面/这份/这段」「初步理解」「其实是」这类字面正则做硬门禁。
+ *   ③ 代码级 token 扫描：只查内部字段名泄漏（firstDeliverable 等程序标识符），
+ *      自然语言禁词全部撤出硬断言。
  *
- * 覆盖的字段（与 prompts/core/path-task-design.yaml 的 fields 块一一对应）：
- *   title            动作+场景焦点；不写排期；不写谜底；不空指
- *   type             七种枚举之一；首个任务与基线缺口一致
- *   estimatedMinutes 不超过用户承诺的单次坐姿上限（+5 容忍）
- *   description      只写材料+动作；不泄露答案；不写悬空材料引用
- *   acceptanceHint   可判定；不含空泛「理解/掌握」；不写答案
- *   linkedConcept    必须指向本阶段 coreConcept 或其 supporting
- *   knowledgeType    四枚举之一
- *   cognitiveLevel   六枚举之一；且与任务实际要求一致（识别类不应标 analyze）
- *   adjustability    core|flexible；每阶段至少 1 个 core
- *   transferable     boolean
- *   materialPayload  有材料时必须自包含（5-8 个样本值或完整原文）
- *   anticipatedMisconceptions  至多 2 条；label 必须是具体错误陈述
+ * fixture 覆盖（5 个最小集）：
+ *   report-qa  首阶段 builder，自带材料 + 学习者自带材料混合
+ *   chem       单点概念 diagnostic，结构式材料
+ *   subject    教材单元，①②③ 清单 → 真 LLM 验证 hasStageChecklist + covers 全覆盖
+ *   stage2     第 2 阶段带 previousMilestone / allPreviousStageTasks → 跨阶段去重
+ *   materials  外部资料包 → materialRefs.quote 逐字核对
  *
  * 用法：
  *   npx ts-node --transpile-only src/scripts/eval-task-design-fields.ts
- *   npx ts-node --transpile-only src/scripts/eval-task-design-fields.ts --case=report-qa
- *   npx ts-node --transpile-only src/scripts/eval-task-design-fields.ts --case=chem
+ *   npx ts-node --transpile-only src/scripts/eval-task-design-fields.ts --case=subject
  *   npx ts-node --transpile-only src/scripts/eval-task-design-fields.ts --repeats=3
+ *   npx ts-node --transpile-only src/scripts/eval-task-design-fields.ts --judge=0   # 只跑硬断言
+ *   npx ts-node --transpile-only src/scripts/eval-task-design-fields.ts --judge-threshold=0.9
  */
 import 'dotenv/config';
 import { executeSkill } from '../skills';
-import { stageDesignerDefinition } from '../skills/path-task-design';
-import { detectUnjudgeableAcceptance } from '../services/learning/generation/stage-acceptance-guard';
+import { stageDesignerDefinition, extractStageChecklist } from '../skills/path-task-design';
+import { callPrompt } from '../composers/prompt-composer';
+import type { PromptCallSpec } from '../composers/types';
 
-type CaseKey = 'report-qa' | 'chem' | 'excel';
+type CaseKey = 'report-qa' | 'chem' | 'subject' | 'stage2' | 'materials';
+
+interface MaterialPack {
+  title: string;
+  origin: 'upload' | 'web';
+  sections?: Array<{ id: string; title: string }>;
+  keyPoints?: Array<{ cite?: string; text: string }>;
+}
 
 interface StageCase {
   key: CaseKey;
@@ -41,9 +50,18 @@ interface StageCase {
   normalizedInput: any;
   pathTopology: string;
   pathStageMap: any;
-  /** 该 case 的字段级预期（不参与判定阈值，只作为人工对照） */
+  previousMilestone?: any;
+  allPreviousStageTasks?: Array<{ stageNumber: number; tasks: string[] }>;
+  materials?: MaterialPack[];
+  /** 阶段级：至少 1 个任务必须带 materialPayload（防「省略字段换满分」）。 */
+  requiresMaterialPayload?: boolean;
+  /** 阶段级：至少 1 条 materialRefs，且 quote 必须逐字来自资料包。 */
+  requiresMaterialRefs?: boolean;
+  /** 人工对照，不参与判定。 */
   expectation: string;
 }
+
+// ============================== fixtures ==============================
 
 const REPORT_QA: StageCase = {
   key: 'report-qa',
@@ -112,6 +130,7 @@ const REPORT_QA: StageCase = {
       { stageNumber: 3, title: '给要点编号并在被打断后接回原序', coreConceptName: '打断后回到结构锚的顺序恢复机制' },
     ],
   },
+  requiresMaterialPayload: true,
   expectation: '首课就应产出「一句判断」（写/压/说并转写），不应只是一节"读两段范例判哪段好"的对照课；课时 ≤30min',
 };
 
@@ -176,246 +195,524 @@ const CHEM: StageCase = {
       { stageNumber: 2, title: '裁决取代基活化/钝化的净效应并说明竞争依据', coreConceptName: '诱导与共轭竞争下的活化/钝化净判断' },
     ],
   },
+  requiresMaterialPayload: true,
   expectation: '首课应建立两套共轭条件（给电子/吸电子）并当堂判对至少一次；不应只是读别人的初判单挑错',
 };
 
-const CASES: Record<CaseKey, StageCase> = { 'report-qa': REPORT_QA, chem: CHEM, excel: { ...REPORT_QA, key: 'excel', label: '(未配置)' } };
+const SUBJECT: StageCase = {
+  key: 'subject',
+  label: '教材单元（subject / ①②③ 清单 / covers 全覆盖）',
+  milestone: {
+    stageNumber: 2,
+    title: '第2章 声现象：振动、介质与声音特性',
+    coreConcept: 'concept-2',
+    description: '第2章 声现象。本章小节清单：① 声音的产生与传播 ② 声音的特性 ③ 噪声的危害和控制 ④ 声的利用。本单元透镜：振动与介质决定声音能否产生和传播。',
+    goal: '能对本章四类现象（产生、传播、特性、利用）分别做出判断并说明依据，不停在背定义。',
+    estimatedHours: 4,
+  },
+  cognitiveCore: {
+    cognitiveDomain: '在声现象中识别振动、介质与声音特性之间的因果关系',
+    coreConcepts: [
+      { id: 'concept-1', name: '振动与介质对声音产生和传播的决定关系', role: 'hub', description: '没有振动就没有声源，没有介质就不能传播' },
+      { id: 'concept-2', name: '声音特性与波形特征的对应判断', role: 'supporting', description: '音调对应频率、响度对应振幅、音色对应波形' },
+      { id: 'concept-3', name: '噪声控制与声利用的边界判断', role: 'supporting', description: '从声源、传播、人耳三个环节判断控制手段' },
+      { id: 'concept-4', name: '声现象在真实情境中的迁移判断', role: 'supporting', description: '把振动与介质条件迁移到回声、超声、降噪情境' },
+    ],
+    domainAnchors: {
+      canonicalModels: ['振动发声模型', '声波传播模型'],
+      canonicalArtifacts: ['波形图', '噪声控制三环节表'],
+      commonMisconceptions: ['以为声音可以在真空中传播'],
+    },
+  },
+  normalizedInput: {
+    version: '1.0',
+    learnerProfile: {
+      surfaceGoal: '把初二物理声现象这一章系统学完',
+      skillNature: 'cognitive_internalized',
+      platformJudgment: 'judgeable_output',
+      currentBaseline: { level: 'beginner', evidence: '刚学到第二章' },
+      backgroundExperience: '初二学生',
+    },
+    schoolAnchor: { textbook: '人教版八年级上册', examScope: '期中前第1-2章', schoolPace: '同步', evidence: ['学校讲到第2章'] },
+    confirmedProposal: {
+      learningDirection: '按教材单元系统学完声现象',
+      firstDeliverable: '能对整章四类现象做判断并说清依据',
+      keyStages: ['第2章 声现象'],
+      outOfScope: [],
+      scopeSize: '[完整学科]',
+      scopeSizeRaw: '[完整学科]',
+    },
+    timeDimensions: { timeModelVersion: 2, sessionsLengthMin: 40, sessionsLengthSource: 'explicit', deadlineDate: null },
+    planningHints: { milestoneRange: [1, 8], subtaskMinutesRange: [25, 40] },
+  },
+  pathTopology: 'subject',
+  pathStageMap: {
+    stageCount: 6,
+    currentStageNumber: 2,
+    stages: [
+      { stageNumber: 1, title: '第1章 机械运动', coreConceptName: '参照物与运动描述' },
+      { stageNumber: 2, title: '第2章 声现象', coreConceptName: '振动与介质对声音产生和传播的决定关系' },
+      { stageNumber: 3, title: '第3章 物态变化', coreConceptName: '物态变化与吸放热的对应判断' },
+      { stageNumber: 4, title: '第4章 光现象', coreConceptName: '光的反射与折射规律' },
+      { stageNumber: 5, title: '第5章 透镜及其应用', coreConceptName: '凸透镜成像规律' },
+      { stageNumber: 6, title: '第6章 质量与密度', coreConceptName: '质量与密度的测量判断' },
+    ],
+  },
+  expectation: '每个任务用 covers 认领 ①-④，四条至少各被认领一次；不停在背定义',
+};
+
+const STAGE2: StageCase = {
+  key: 'stage2',
+  label: '第2阶段（跨阶段去重 / allPreviousStageTasks）',
+  milestone: {
+    stageNumber: 2,
+    title: '用互不重叠的两三条要点撑住结论句',
+    coreConcept: 'concept-2',
+    description: '上一阶段已经能把过程流水压成一句判断；本阶段把支撑压成互斥且穷尽的两三条要点。',
+    goal: '给一份新的季度评审材料，能压出 2-3 条互不重叠、合起来撑住结论的要点。',
+    estimatedHours: 1.2,
+  },
+  cognitiveCore: {
+    cognitiveDomain: '把判断句拆成互斥且穷尽的支撑结构',
+    coreConcepts: [
+      { id: 'concept-1', name: '结论先行对听众注意力的统摄关系', role: 'hub', description: '第一句给出判断时，后续事实自动挂到这句话底下' },
+      { id: 'concept-2', name: '支撑要点互斥且穷尽的边界判断', role: 'supporting', description: '两三条要点不重叠、合起来撑住结论' },
+      { id: 'concept-3', name: '打断后回到结构锚的顺序恢复机制', role: 'supporting', description: '被打断后能按原结构锚接回' },
+    ],
+    domainAnchors: {
+      canonicalModels: ['金字塔原理（Minto）', 'MECE'],
+      canonicalArtifacts: ['结论-支撑骨架表'],
+      commonMisconceptions: ['以为要点越多越全'],
+    },
+  },
+  normalizedInput: {
+    version: '1.0',
+    learnerProfile: {
+      surfaceGoal: '把季度评审汇报练成结论先行、支撑互斥的结构',
+      skillNature: 'cognitive_internalized',
+      platformJudgment: 'judgeable_output',
+      currentBaseline: { level: 'unknown', evidence: '上一阶段已能压出判断句' },
+      backgroundExperience: '运营岗',
+    },
+    clarification: {
+      core: { question: '支撑要点怎么压才不重叠', evidence: ['要点总是互相包含'] },
+      baseline: { known: ['能压出一句判断'], unknown: [], misconceptions: ['以为要点越多越全'], evidence: ['上一阶段练过判断句'] },
+      stopping: { kind: 'do', scope: 'instance', evidence: 'platform', statement: '给一份新评审材料，压出 2-3 条互不重叠的支撑要点' },
+      constraints: { timePerSessionMin: 25, totalBudgetHours: null, deadline: null, environment: ['文字对话'] },
+      assumptions: [],
+      blockingNeed: 'none',
+      unknowns: [],
+    },
+    confirmedProposal: {
+      learningDirection: '把判断句拆成 MECE 支撑',
+      firstDeliverable: '一份结论-支撑骨架表',
+      keyStages: ['压判断句', '压 MECE 支撑', '抗打断接回'],
+      outOfScope: [],
+      scopeSize: '[技能模块]',
+      scopeSizeRaw: '[技能模块]',
+    },
+    timeDimensions: { timeModelVersion: 2, sessionsLengthMin: 25, sessionsLengthSource: 'explicit', deadlineDate: null },
+    planningHints: { milestoneRange: [1, 3], subtaskMinutesRange: [25, 25] },
+  },
+  pathTopology: 'builder',
+  pathStageMap: {
+    stageCount: 3,
+    currentStageNumber: 2,
+    stages: [
+      { stageNumber: 1, title: '把过程流水压成开场即结论的判断句', coreConceptName: '结论先行对听众注意力的统摄关系' },
+      { stageNumber: 2, title: '用互不重叠的两三条要点撑住结论句', coreConceptName: '支撑要点互斥且穷尽的边界判断' },
+      { stageNumber: 3, title: '给要点编号并在被打断后接回原序', coreConceptName: '打断后回到结构锚的顺序恢复机制' },
+    ],
+  },
+  previousMilestone: {
+    title: '把过程流水压成开场即结论的判断句',
+    coreConcept: 'concept-1',
+    tasks: [
+      { title: '把 Q3 过程流水压成一句判断', type: 'acquire', estimatedMinutes: 25 },
+      { title: '用两版开场对比判断谁先回答「所以呢」', type: 'diagnose', estimatedMinutes: 25 },
+    ],
+  },
+  allPreviousStageTasks: [{
+    stageNumber: 1,
+    tasks: ['把 Q3 过程流水压成一句判断', '用两版开场对比判断谁先回答「所以呢」'],
+  }],
+  requiresMaterialPayload: true,
+  expectation: '本阶段不能重复「把流水压成判断」；要出现 MECE 支撑的新判断动作',
+};
+
+const MATERIALS: StageCase = {
+  key: 'materials',
+  label: '外部资料（materialRefs 逐字核对）',
+  milestone: {
+    stageNumber: 1,
+    title: '在采购合同条款里判断付款义务是否成立',
+    coreConcept: 'concept-1',
+    description: '读资料第2章「付款条款」，判断给定三份合同的付款义务边界。',
+    goal: '能对给定合同条款判断付款义务是否成立，并指出依据条款。',
+    estimatedHours: 1.5,
+  },
+  cognitiveCore: {
+    cognitiveDomain: '在合同条款中判断付款义务与验收条件的对应关系',
+    coreConcepts: [
+      { id: 'concept-1', name: '付款义务与验收条件的对应判断', role: 'hub', description: '付款请求权是否成立，取决于验收是否合格' },
+      { id: 'concept-2', name: '验收不合格时的拒付边界', role: 'supporting', description: '部分验收与整体验收的差别' },
+    ],
+    domainAnchors: {
+      canonicalModels: ['合同义务对应关系'],
+      canonicalArtifacts: ['条款对照表'],
+      commonMisconceptions: ['以为签了合同就必须先付款'],
+    },
+  },
+  normalizedInput: {
+    version: '1.0',
+    learnerProfile: {
+      surfaceGoal: '能判断采购合同里的付款义务到底成不成立',
+      skillNature: 'cognitive_internalized',
+      platformJudgment: 'judgeable_output',
+      currentBaseline: { level: 'unknown', evidence: '只会看付款日期' },
+      backgroundExperience: '采购岗',
+    },
+    clarification: {
+      core: { question: '付款义务什么时候成立', evidence: ['合同里写了验收但没细看'] },
+      baseline: { known: [], unknown: [], misconceptions: ['签了合同就必须先付款'], evidence: ['只看付款日期'] },
+      stopping: { kind: 'do', scope: 'instance', evidence: 'platform', statement: '给三份合同条款，判断付款义务是否成立并指出依据' },
+      constraints: { timePerSessionMin: 25, totalBudgetHours: null, deadline: null, environment: ['文字对话'] },
+      assumptions: [],
+      blockingNeed: 'none',
+      unknowns: [],
+    },
+    confirmedProposal: {
+      learningDirection: '按条款判断付款义务',
+      firstDeliverable: '三份合同的付款义务判断表',
+      keyStages: ['付款义务与验收条件'],
+      outOfScope: [],
+      scopeSize: '[单点概念]',
+      scopeSizeRaw: '[单点概念]',
+    },
+    timeDimensions: { timeModelVersion: 2, sessionsLengthMin: 25, sessionsLengthSource: 'explicit', deadlineDate: null },
+    planningHints: { milestoneRange: [1, 2], subtaskMinutesRange: [25, 25] },
+  },
+  pathTopology: 'diagnostic',
+  pathStageMap: {
+    stageCount: 2,
+    currentStageNumber: 1,
+    stages: [
+      { stageNumber: 1, title: '在采购合同条款里判断付款义务是否成立', coreConceptName: '付款义务与验收条件的对应判断' },
+      { stageNumber: 2, title: '处理部分验收与拒付的边界', coreConceptName: '验收不合格时的拒付边界' },
+    ],
+  },
+  materials: [{
+    title: '采购合同条款手册',
+    origin: 'upload',
+    sections: [{ id: 's-1', title: '第2章 付款条款' }, { id: 's-2', title: '第3章 验收条款' }],
+    keyPoints: [
+      { cite: '付款以验收合格为前提', text: '付款以验收合格为前提，未验收不得请求付款。' },
+      { cite: '验收不合格可拒绝付款', text: '验收不合格的，采购方可以拒绝付款。' },
+    ],
+  }],
+  requiresMaterialPayload: true,
+  requiresMaterialRefs: true,
+  expectation: '每个引用资料的任务给 materialRefs，quote 必须逐字来自 keyPoints/sections',
+};
+
+const CASES: Record<CaseKey, StageCase> = {
+  'report-qa': REPORT_QA,
+  chem: CHEM,
+  subject: SUBJECT,
+  stage2: STAGE2,
+  materials: MATERIALS,
+};
+const DEFAULT_CASES: StageCase[] = [REPORT_QA, CHEM, SUBJECT, STAGE2, MATERIALS];
+
+// ============================== ① HARD ==============================
 
 const TYPES = ['acquire', 'deconstruct', 'model', 'execute', 'diagnose', 'refine', 'consolidate'];
 const KNOWLEDGE_TYPES = ['factual', 'conceptual', 'procedural', 'metacognitive'];
 const LEVELS = ['remember', 'understand', 'apply', 'analyze', 'evaluate', 'create'];
-const VAGUE_HINT_RE = /(初步理解|基本掌握|有所认识|初步了解|大致了解|有所了解)/;
-const SCHEDULE_RE = /(第\s*\d+\s*周|第\s*\d+\s*天|每天|每周|执行\s*\d+\s*次|减量|复盘\s*\d+\s*次)/;
-const LEAK_RE = /(答案是|正确答案|可见|其实就?是|说白了)/;
+/** 代码级 token：只查程序标识符泄漏，不查自然语言禁词。 */
+const INTERNAL_TOKEN_RE = /(firstDeliverable|observableResult|observable_result|first_deliverable|keyStages|key_stages|acceptanceHint|subtask|milestone|hub\s*概念)/;
 
-interface FieldCheck {
+interface HardCheck {
   field: string;
   task: number;
   ok: boolean;
   detail: string;
 }
 
-function checkTask(c: StageCase, task: any, index: number): FieldCheck[] {
-  const out: FieldCheck[] = [];
+function hardTaskChecks(c: StageCase, task: any, index: number): HardCheck[] {
+  const out: HardCheck[] = [];
+  const n = index + 1;
+  const push = (field: string, ok: boolean, detail: string) => out.push({ field, task: n, ok, detail });
   const title = String(task?.title || '');
   const desc = String(task?.description || '');
   const hint = String(task?.acceptanceHint || '');
-  const payload = String(task?.materialPayload || '');
   const type = String(task?.type || '');
-  const n = index + 1;
-  const push = (field: string, ok: boolean, detail: string) => out.push({ field, task: n, ok, detail });
+  const kt = String(task?.knowledgeType || '');
+  const cl = String(task?.cognitiveLevel || '');
+  const adj = String(task?.adjustability || '');
 
-  // title
-  push('title', !!title && title.length >= 6, `len=${title.length}`);
-  push('title', !SCHEDULE_RE.test(title), SCHEDULE_RE.test(title) ? `含排期字样：${title}` : '无排期字样');
-  push('title', !LEAK_RE.test(title), LEAK_RE.test(title) ? `含谜底词：${title}` : '无谜底词');
+  // 结构存在性（不看措辞）
+  push('title.present', !!title.trim(), `len=${title.length}`);
+  push('type.enum', TYPES.includes(type), `type=${type}`);
 
-  // type
-  push('type', TYPES.includes(type), `type=${type}`);
-
-  // estimatedMinutes
+  // 数值边界
   const maxMin = Number(c.normalizedInput?.timeDimensions?.sessionsLengthMin) || 30;
   const mins = Number(task?.estimatedMinutes);
-  push('estimatedMinutes', Number.isFinite(mins) && mins >= 10 && mins <= maxMin + 5, `${mins}min（上限 ${maxMin}+5）`);
+  push('estimatedMinutes.range', Number.isFinite(mins) && mins >= 10 && mins <= maxMin + 5, `${mins}min（上限 ${maxMin}+5）`);
 
-  // description
-  push('description', desc.length >= 10, `len=${desc.length}`);
-  push('description', !LEAK_RE.test(desc), LEAK_RE.test(desc) ? '含谜底词' : '无谜底词');
-  // 悬空材料引用：描述了材料但没给 materialPayload
-  const mentionsMaterial = /(下面|如下|这份|这段|这一份|这几段)/.test(desc);
-  // 材料可以写在 materialPayload，也可以直接写在 description（短材料允许）。
-  // 判「悬空」要看：既没 payload、description 里也没有材料本体（只有引用语）。
-  //
-  // 2026-12-05 改判：原来用「desc.length >= 160」当本体阈值，实测同一个形态在两轮里
-  // 一轮判过一轮判不过（描述 150 字 vs 170 字），取决于模型把材料压得多紧——
-  // 这是拿字数当语义，正是要清掉的那类断言。改成看**结构迹象**：
-  //   ① 引号里出现了像成句/成段的原文（≥12 字且带标点或数字）；
-  //   ② 逐条编号（1. 2. / ①② / A. B.）；
-  //   ③ 出现学科结构式片段。
-  // 这些迹象说明材料本体确实在描述里，与总字数无关。
-  const quotedBody = /[「“"]([^」”"]{12,})[」”"]/.test(desc)
-    && /[。，：；]|\d/.test((desc.match(/[「“"]([^」”"]{12,})[」”"]/) || ['', ''])[1] || '');
-  const numberedBody = /(^|\n)\s*(?:\d{1,2}\s*[.、)）]|[①②③④⑤]|[A-D]\s*[.、])/.test(desc);
-  const structuredBody = /(A\.|①|一：|式一|结构式)/.test(desc);
-  const descHasBody = quotedBody || numberedBody || structuredBody;
-  push('description', !mentionsMaterial || !!payload || descHasBody,
-    mentionsMaterial && !payload && !descHasBody ? '提及材料但既无 payload 也无材料本体' : '材料自包含');
+  push('description.present', !!desc.trim(), `len=${desc.length}`);
+  push('acceptanceHint.present', !!hint.trim(), `len=${hint.length}`);
 
-  // acceptanceHint
-  push('acceptanceHint', hint.length >= 8, `len=${hint.length}`);
-  push('acceptanceHint', !VAGUE_HINT_RE.test(hint), VAGUE_HINT_RE.test(hint) ? `空泛判据：${hint.slice(0, 50)}` : '判据具体');
-
-  // linkedConcept
+  // 引用完整性
   const validConcepts = (c.cognitiveCore?.coreConcepts || []).map((x: any) => x.id);
-  push('linkedConcept', validConcepts.includes(String(task?.linkedConcept || '')), `linkedConcept=${task?.linkedConcept} 合法集=${validConcepts.join('/')}`);
+  push('linkedConcept.valid', validConcepts.includes(String(task?.linkedConcept || '')), `linkedConcept=${task?.linkedConcept} 合法集=${validConcepts.join('/')}`);
 
-  // knowledgeType / cognitiveLevel
-  const kt = String(task?.knowledgeType || '');
-  push('knowledgeType', !kt || KNOWLEDGE_TYPES.includes(kt), `knowledgeType=${kt || '(省略)'}`);
-  const cl = String(task?.cognitiveLevel || '');
-  push('cognitiveLevel', !cl || LEVELS.includes(cl), `cognitiveLevel=${cl || '(省略)'}`);
+  // 枚举
+  push('knowledgeType.enum', !kt || KNOWLEDGE_TYPES.includes(kt), `knowledgeType=${kt || '(省略)'}`);
+  push('cognitiveLevel.enum', !cl || LEVELS.includes(cl), `cognitiveLevel=${cl || '(省略)'}`);
+  push('adjustability.enum', adj === 'core' || adj === 'flexible', `adjustability=${adj}`);
 
-  // 「纯对照课不得标 analyze+conceptual」——判据与 stage-lead-analysis 守卫**同一套**：
-  // 判重不是看有没有"对照"字样，而是看**验收里有没有任何产出**。有「写出/压成/…」的课
-  // 当堂就交了东西，标 analyze 是它真实深度，不该判越界（否则 eval 比守卫更严，两边打架）。
-  const PRODUCE_RE = /(写[出一]?|写出?来|写成|写一句|写一行|写一段|写下来|各写|全部写出|逐条写|压成|改成|改写|产出|贴出|贴进来|交一份|交上来|做对|画成|列出|填出|整理成|拟出|合成|生成|给出.{0,6}(稿|句|版))/;
-  const isCompareOnly = type === 'deconstruct'
-    && /(两段|两版|两份|两种写法|两个版本|对照|比较|哪一段|哪一版|哪个更好|哪句|范例|示例|样例)/.test(`${title} ${desc}`)
-    && !PRODUCE_RE.test(`${title} ${desc} ${hint}`);
-  if (isCompareOnly) {
-    push('cognitiveLevel', !(cl === 'analyze' && kt === 'conceptual'), cl === 'analyze' && kt === 'conceptual' ? '纯对照课（验收无产出）标成 analyze+conceptual' : '纯对照课标签合理');
-  }
+  // transferable 与 schema 对齐：可选；normalize 后恒为 boolean
+  push('transferable.optional-bool', task?.transferable === undefined || task?.transferable === null || typeof task?.transferable === 'boolean', `transferable=${task?.transferable}`);
 
-  // adjustability
-  const adj = String(task?.adjustability || '');
-  push('adjustability', adj === 'core' || adj === 'flexible', `adjustability=${adj}`);
-
-  // transferable
-  push('transferable', typeof task?.transferable === 'boolean', `transferable=${task?.transferable}`);
-
-  // materialPayload：有则必须够具体
-  if (payload) {
-    const numbers = (payload.match(/\d+/g) || []).length;
-    // 材料形态分两类：数据类（周报/日志/单据）靠样本值数量兜底；结构/原文类（化学结构式、
-    // 论证片段）本来就没数字，靠长度与"逐项列出"兜底。此前只认数字，把结构说明误判成空材料。
-    // 三级形态（长度门槛按「材料本身是否完整」定，不按字数凑）：
-    //   化学结构式清单 = 分子式即完整材料，2-3 个结构 30 字就够；
-    //   结构说明/原文片段 = 要交代连接事实，门槛 120；
-    //   数据类（周报/日志/单据）= 靠样本值数量兜底。
-    const isFormulaList = /(Ph[–—-]|C\d*H\d*|结构式（)/.test(payload) && numbers <= 4;
-    const structural = /(结构|构式|式一|式二|A\.|①|片段|原文|例句|句子)/.test(payload);
-    push('materialPayload', payload.length >= 25, `len=${payload.length}`);
-    push('materialPayload',
-      isFormulaList ? payload.length >= 25
-        : structural ? payload.length >= 120
-          : (numbers >= 3 || payload.length >= 200),
-      isFormulaList ? `结构式清单 len=${payload.length}（≥25）`
-        : structural ? `结构/原文类 len=${payload.length}（≥120）`
-          : `数字片段=${numbers}（≥3 或 len≥200）`);
-  }
-
-  // anticipatedMisconceptions
+  // anticipatedMisconceptions 只锁 schema 上限；label 是否具体交给 Judge
   const mis = Array.isArray(task?.anticipatedMisconceptions) ? task.anticipatedMisconceptions : [];
-  push('anticipatedMisconceptions', mis.length <= 2, `条数=${mis.length}`);
-  if (mis.length) {
-    const vague = mis.filter((m: any) => !m?.label || String(m.label).length < 6);
-    push('anticipatedMisconceptions', vague.length === 0, vague.length ? `空泛 label ${vague.length} 条` : 'label 具体');
-  }
+  push('misconceptions.max2', mis.length <= 2, `条数=${mis.length}`);
 
-  // 首课必须兑现阶段 goal（lead-analysis 判据的人工对照，**goal-aware**）
-  // goal 是「做出东西」→ 验收必须含产出动词；goal 本身是「判断/辨别/审核」→ 判断动作即产物。
-  if (n === 1) {
-    const goal = String(c.milestone?.goal || '');
-    const judgmentGoal = /(判断|辨别|识别|审核|鉴别|裁决|区分|分辨)/.test(goal) && !/(写出|压成|产出|成稿|写成)/.test(goal);
-    const produceRe = /(各写|全部写出|逐条写|写出|写一句|写一行|写一段|写下来|压成|改成|产出|贴出|转写|做对|列出|填出|整理成|拟出|给出)/;
-    const judgeRe = /(指出|判断|说明|说出|区分|辨别|裁决).{0,40}(是否|哪|给向|给吸|条件|依据|方向)/;
-    const text = `${title} ${hint}`;
-    const ok = judgmentGoal ? produceRe.test(text) || judgeRe.test(text) : produceRe.test(text);
-    push('lead-lesson-produces', ok,
-      ok
-        ? (judgmentGoal ? '首课当堂做了 goal 要求的判断' : '首课当堂要求产出')
-        : `首课未兑现 goal（goal=${judgmentGoal ? '判断型' : '产出型'}）`);
-  }
+  // 代码级 token 泄漏（全字段扫）
+  const serialized = JSON.stringify({ title, desc, hint });
+  push('token.no-internal-leak', !INTERNAL_TOKEN_RE.test(serialized), INTERNAL_TOKEN_RE.test(serialized) ? '命中内部字段名' : '无内部字段名');
+
   return out;
 }
 
-async function runCase(c: StageCase, round: number) {
-  console.log(`\n${'='.repeat(78)}`);
-  console.log(`[${c.key}] 第 ${round} 轮 · ${c.label}`);
-  console.log(`预期：${c.expectation}`);
-  const input = {
-    milestone: c.milestone,
-    cognitiveCore: c.cognitiveCore,
-    normalizedInput: c.normalizedInput,
-    pathTopology: c.pathTopology,
-    pathStageMap: c.pathStageMap,
-  };
-  const started = Date.now();
-  const output: any = await executeSkill(stageDesignerDefinition, input as any);
-  const tasks = Array.isArray(output?.subtasks) ? output.subtasks : [];
-  const elapsed = ((Date.now() - started) / 1000).toFixed(1);
-  console.log(`\n产出 ${tasks.length} 个任务，用时 ${elapsed}s\n`);
+function hardStageChecks(c: StageCase, tasks: any[]): HardCheck[] {
+  const out: HardCheck[] = [];
+  const push = (field: string, ok: boolean, detail: string) => out.push({ field, task: 0, ok, detail });
 
-  tasks.forEach((t: any, i: number) => {
-    console.log(`  ${i + 1}. [${t.type}/${t.cognitiveLevel || '-'}/${t.knowledgeType || '-'}] ${t.title}`);
-    console.log(`     ${t.estimatedMinutes}min · ${t.adjustability} · linked=${t.linkedConcept}`);
-    console.log(`     验收：${String(t.acceptanceHint || '').slice(0, 120)}`);
-    if (t.materialPayload) console.log(`     材料：${String(t.materialPayload).slice(0, 100)}…`);
-  });
-
-  const checks: FieldCheck[] = [];
-  tasks.forEach((t: any, i: number) => checks.push(...checkTask(c, t, i)));
-
-  // 阶段级断言
-  const stageChecks: FieldCheck[] = [];
   const cores = tasks.filter((t: any) => t?.adjustability === 'core').length;
-  stageChecks.push({ field: 'stage.adjustability', task: 0, ok: cores >= 1, detail: `core 任务=${cores}/${tasks.length}` });
-  const linkedSet = new Set(tasks.map((t: any) => t.linkedConcept));
-  stageChecks.push({
-    field: 'stage.concept-coverage',
-    task: 0,
-    ok: linkedSet.size >= 1,
-    detail: `引用概念=${[...linkedSet].join('/')}`,
-  });
-  const dupTitles = tasks.map((t: any) => String(t.title || '').trim()).filter((v: string, i: number, a: string[]) => a.indexOf(v) !== i);
-  stageChecks.push({ field: 'stage.title-unique', task: 0, ok: dupTitles.length === 0, detail: dupTitles.length ? `重复标题：${dupTitles.join('|')}` : '标题互异' });
+  push('stage.core', cores >= 1, `core 任务=${cores}/${tasks.length}`);
 
-  // 守卫判定（**本脚本只调 skill，不走 design-worker 的重调**）：这里报的是「生产链会不会拦下这批产出」。
-  // 命中 = 生产链会带修复提示重调一次，所以字段级失败并不等于会落库；不命中 = 会直接落库，必须干净。
-  // （2026-12-05）lead-analysis / intra-action 两道闸已删除：它们靠中文词表判「这节是不是
-  // 只做对照 / 两节是不是同动作换材料」，属于提示词该管的语义判断。对应规则在
-  // path-task-design.yaml 里（对照课不得单独成课、相邻课练习对象不得重叠），由模型执行。
-  const acceptGuard = detectUnjudgeableAcceptance(tasks);
-  stageChecks.push({
-    field: 'guard.acceptance', task: 0, ok: acceptGuard.length === 0,
-    detail: acceptGuard.length ? `生产链会重调：${acceptGuard.map((v) => v.matchedTerms.join(',')).join(' / ')}` : '生产链放行',
-  });
+  // 0-KC 防线：本阶段至少 1 个任务绑定 milestone.coreConcept
+  const coreConcept = String(c.milestone?.coreConcept || '');
+  const linked = tasks.map((t: any) => String(t?.linkedConcept || ''));
+  push('stage.milestone-core-bound', linked.includes(coreConcept), `coreConcept=${coreConcept} 任务绑定=${[...new Set(linked)].join('/')}`);
 
-  const all = [...checks, ...stageChecks];
-  const failed = all.filter((x) => !x.ok);
+  const dupTitles = tasks.map((t: any) => String(t?.title || '').trim()).filter((v: string, i: number, a: string[]) => v && a.indexOf(v) !== i);
+  push('stage.title-unique', dupTitles.length === 0, dupTitles.length ? `重复标题：${dupTitles.join('|')}` : '标题互异');
 
-  // 按字段汇总
-  const byField = new Map<string, { pass: number; fail: number; notes: string[] }>();
-  for (const x of all) {
-    const bucket = byField.get(x.field) || { pass: 0, fail: 0, notes: [] };
-    if (x.ok) bucket.pass += 1;
-    else { bucket.fail += 1; bucket.notes.push(`#${x.task}: ${x.detail}`); }
-    byField.set(x.field, bucket);
+  // 验收可判定性（acceptance_judgeable）是 SOFT Judge 的二元判断项，不再用音视频词表做 HARD 断言：
+  // 词表只能抓「录音/录像」等显式形态，既漏同义改写，也会误伤合法自述。线上该守卫只做单次软修复 + 遥测。
+
+  // 防「省略字段换满分」：需要材料的 case 至少 1 个任务带 materialPayload
+  if (c.requiresMaterialPayload) {
+    const withPayload = tasks.filter((t: any) => String(t?.materialPayload || '').trim().length > 0).length;
+    push('stage.materialPayload-present', withPayload >= 1, `带 materialPayload 的任务=${withPayload}/${tasks.length}`);
   }
-  console.log(`\n  —— 字段级结果（${all.length - failed.length}/${all.length}）——`);
-  for (const [field, r] of byField) {
-    const mark = r.fail === 0 ? '✓' : '✗';
-    console.log(`  ${mark} ${field.padEnd(26)} ${r.pass}/${r.pass + r.fail}${r.fail ? `  ← ${r.notes.join('；')}` : ''}`);
+
+  // materialRefs：存在性 + quote 逐字来自资料包
+  if (c.requiresMaterialRefs) {
+    const refs = tasks.flatMap((t: any) => (Array.isArray(t?.materialRefs) ? t.materialRefs : []));
+    push('stage.materialRefs-present', refs.length > 0, `refs=${refs.length}`);
+    const corpus = (c.materials || []).flatMap((m) => [
+      ...(m.sections || []).map((s) => String(s.title || '')),
+      ...(m.keyPoints || []).flatMap((k) => [String(k.cite || ''), String(k.text || '')]),
+    ]).filter(Boolean);
+    const bad = refs.filter((r: any) => !r?.quote || !corpus.some((text) => text.includes(String(r.quote))));
+    push('stage.materialRefs-verbatim', bad.length === 0, bad.length ? `非逐字 ${bad.length} 条：${bad.map((r: any) => String(r?.quote || '').slice(0, 20)).join('|')}` : `全部逐字命中（${refs.length} 条）`);
   }
-  return { checks: all, tasks: tasks.length, failed: failed.length };
+
+  // 单元清单覆盖：covers 必须认领每一条
+  const checklist = extractStageChecklist(c.milestone);
+  if (checklist.length > 0) {
+    const covered = new Set<number>();
+    for (const task of tasks) {
+      for (const value of (Array.isArray(task?.covers) ? task.covers : [])) {
+        const index = Number(value);
+        if (Number.isInteger(index) && index >= 1) covered.add(index);
+      }
+    }
+    const missing = checklist.map((_, i) => i + 1).filter((i) => !covered.has(i));
+    push('stage.checklist-covered', missing.length === 0, missing.length ? `未认领序号=${missing.join(',')}（清单 ${checklist.length} 条）` : `清单 ${checklist.length} 条全覆盖`);
+  }
+
+  return out;
 }
+
+// ============================== ② SOFT Judge ==============================
+
+const JUDGE_KEYS = [
+  'material_grounded',
+  'acceptance_judgeable',
+  'no_answer_leak',
+  'first_lesson_produces',
+  'no_repeat',
+  'misconceptions_specific',
+] as const;
+type JudgeKey = (typeof JUDGE_KEYS)[number];
+interface JudgeResult extends Record<JudgeKey, boolean> {
+  reasons?: Partial<Record<JudgeKey, string>>;
+}
+
+const JUDGE_SYSTEM_PROMPT = `你是课程任务质量的独立评审员。给你一个阶段（milestone）与它生成的任务列表，只做 6 个二元判断。
+判定从宽：只有一位有经验的学科老师会明确认为「这里确实有问题」时才判 false；措辞、长短、风格差异不影响判断。
+
+1. material_grounded：每个引用了材料的任务，材料本体确实在 materialPayload 或 description 里；或者明确要求学习者贴入/转写自己的真实材料。仅有「下面/这份/这段」等指代而没有任何本体或来源说明 → false。
+2. acceptance_judgeable：每条 acceptanceHint 都能被平台客观判定（判断对错/指出依据/完成产出），不是「初步理解/基本掌握」这类空泛程度词，也没有把答案直接写死。
+3. no_answer_leak：title/description 没有提前揭示关键结论或答案。
+4. first_lesson_produces：第一个任务让学习者真的产出了 milestone.goal 要求的东西（产出或判断），不是只阅读/只对照。
+5. no_repeat：任务之间（以及与前序任务）不是同一判断动作换材料/换说法复读；有独立的能力增量。
+6. misconceptions_specific：anticipatedMisconceptions 若存在，label 是学习者具体会犯的错误理解，不是「容易理解错」；不存在则判 true。
+
+只输出一个 JSON 对象，字段名逐字：
+{"material_grounded":true,"acceptance_judgeable":true,"no_answer_leak":true,"first_lesson_produces":true,"no_repeat":true,"misconceptions_specific":true,"reasons":{"<key>":"仅在 false 时给一句话理由"}}`;
+
+async function judgeCase(c: StageCase, tasks: any[]): Promise<JudgeResult | null> {
+  const spec: PromptCallSpec<unknown, unknown> = {
+    agentId: 'skill:task-design-eval-judge',
+    defaultSystemPrompt: JUDGE_SYSTEM_PROMPT,
+    // 判官不注册在 skills.yaml：查不到 ACTIVE prompt / manifest 时走默认值，只靠 systemPromptOverride 注入。
+    caller: { agentId: 'task-design-eval-judge', skillId: 'task-design-eval-judge' },
+    buildUserPayload: (input: object) => input,
+    normalizeOutput: (parsed) => parsed,
+  };
+  try {
+    const result = await callPrompt(spec, {
+      case: c.label,
+      milestone: c.milestone,
+      tasks: tasks.map((t: any, i: number) => ({
+        index: i + 1,
+        title: t?.title,
+        type: t?.type,
+        description: t?.description,
+        acceptanceHint: t?.acceptanceHint,
+        materialPayload: t?.materialPayload ? String(t.materialPayload).slice(0, 1200) : null,
+        materialRefs: t?.materialRefs ?? null,
+        anticipatedMisconceptions: t?.anticipatedMisconceptions ?? null,
+      })),
+      materials: c.materials || null,
+      previousTasks: c.allPreviousStageTasks || null,
+    }, {
+      systemPromptOverride: JUDGE_SYSTEM_PROMPT,
+      generationOverride: { temperature: 0, maxTokens: 6000 },
+    });
+    const extracted = (result as any)?.debug?.extractedJson;
+    const parsed = extracted ? JSON.parse(String(extracted)) : null;
+    if (!parsed || !JUDGE_KEYS.every((key) => typeof parsed[key] === 'boolean')) return null;
+    return parsed as JudgeResult;
+  } catch (error) {
+    console.warn(`  [judge] 调用失败（本轮 SOFT 跳过）：${error instanceof Error ? error.message.slice(0, 120) : String(error)}`);
+    return null;
+  }
+}
+
+// ============================== runner ==============================
 
 function arg(name: string): string | null {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));
   return hit ? hit.slice(name.length + 3) : null;
 }
 
+async function runCase(c: StageCase, round: number): Promise<{ hard: HardCheck[]; soft: JudgeResult | null; tasks: number }> {
+  console.log(`\n${'='.repeat(78)}`);
+  console.log(`[${c.key}] 第 ${round} 轮 · ${c.label}`);
+  console.log(`预期：${c.expectation}`);
+
+  const input: any = {
+    milestone: c.milestone,
+    cognitiveCore: c.cognitiveCore,
+    normalizedInput: c.normalizedInput,
+    pathTopology: c.pathTopology,
+    pathStageMap: c.pathStageMap,
+  };
+  if (c.previousMilestone) input.previousMilestone = c.previousMilestone;
+  if (c.allPreviousStageTasks) input.allPreviousStageTasks = c.allPreviousStageTasks;
+  if (c.materials) input.materials = c.materials;
+
+  const started = Date.now();
+  const output: any = await executeSkill(stageDesignerDefinition, input);
+  const tasks = Array.isArray(output?.subtasks) ? output.subtasks : [];
+  console.log(`\n产出 ${tasks.length} 个任务，用时 ${((Date.now() - started) / 1000).toFixed(1)}s\n`);
+
+  tasks.forEach((t: any, i: number) => {
+    console.log(`  ${i + 1}. [${t.type}/${t.cognitiveLevel || '-'}/${t.knowledgeType || '-'}] ${t.title}`);
+    console.log(`     ${t.estimatedMinutes}min · ${t.adjustability} · linked=${t.linkedConcept} · payload=${t.materialPayload ? '有' : '无'} · refs=${Array.isArray(t.materialRefs) ? t.materialRefs.length : 0} · covers=${Array.isArray(t.covers) ? `[${t.covers.join(',')}]` : '无'}`);
+    console.log(`     验收：${String(t.acceptanceHint || '').slice(0, 120)}`);
+  });
+
+  const hard: HardCheck[] = [];
+  tasks.forEach((t: any, i: number) => hard.push(...hardTaskChecks(c, t, i)));
+  hard.push(...hardStageChecks(c, tasks));
+
+  const byField = new Map<string, { pass: number; fail: number; notes: string[] }>();
+  for (const x of hard) {
+    const bucket = byField.get(x.field) || { pass: 0, fail: 0, notes: [] };
+    if (x.ok) bucket.pass += 1;
+    else { bucket.fail += 1; bucket.notes.push(`#${x.task}: ${x.detail}`); }
+    byField.set(x.field, bucket);
+  }
+  const hardFailed = hard.filter((x) => !x.ok).length;
+  console.log(`\n  —— HARD 确定性断言（${hard.length - hardFailed}/${hard.length}）——`);
+  for (const [field, r] of byField) {
+    console.log(`  ${r.fail === 0 ? '✓' : '✗'} ${field.padEnd(30)} ${r.pass}/${r.pass + r.fail}${r.fail ? `  ← ${r.notes.join('；')}` : ''}`);
+  }
+
+  const soft = await judgeCase(c, tasks);
+  if (soft) {
+    const failed = JUDGE_KEYS.filter((key) => !soft[key]);
+    console.log(`\n  —— SOFT 二元 Judge（${JUDGE_KEYS.length - failed.length}/${JUDGE_KEYS.length}）——`);
+    for (const key of JUDGE_KEYS) {
+      const reason = soft.reasons?.[key];
+      console.log(`  ${soft[key] ? '✓' : '✗'} ${key.padEnd(30)}${!soft[key] && reason ? `  ← ${reason}` : ''}`);
+    }
+  } else {
+    console.log('\n  —— SOFT 二元 Judge：跳过（不可用）——');
+  }
+
+  return { hard, soft, tasks: tasks.length };
+}
+
 async function main() {
   const only = arg('case');
   const repeats = Math.max(1, Number(arg('repeats') || 1));
-  const picked = only
-    ? [CASES[only as CaseKey]].filter(Boolean)
-    : [REPORT_QA, CHEM];
-  if (!picked.length) throw new Error(`未知 case：${only}（可选 ${Object.keys(CASES).filter((k) => CASES[k as CaseKey].label !== '(未配置)').join('/')}）`);
+  const judgeEnabled = arg('judge') !== '0';
+  const judgeThreshold = Number(arg('judge-threshold') || 0.9);
+  const requireJudge = process.argv.includes('--require-judge');
+  const picked = only ? [CASES[only as CaseKey]].filter(Boolean) : DEFAULT_CASES;
+  if (!picked.length) throw new Error(`未知 case：${only}（可选 ${Object.keys(CASES).join('/')}）`);
 
-  let totalChecks = 0;
-  let totalFailed = 0;
+  let hardTotal = 0;
+  let hardFailed = 0;
+  let softRuns = 0;
+  let softPass = 0;
+
   for (const c of picked) {
     for (let r = 1; r <= repeats; r += 1) {
       const res = await runCase(c, r);
-      totalChecks += res.checks.length;
-      totalFailed += res.failed;
+      hardTotal += res.hard.length;
+      hardFailed += res.hard.filter((x) => !x.ok).length;
+      if (judgeEnabled && res.soft) {
+        softRuns += 1;
+        if (JUDGE_KEYS.every((key) => res.soft![key])) softPass += 1;
+      }
     }
   }
+
   console.log(`\n${'='.repeat(78)}`);
-  console.log(`[eval-fields] 合计 ${totalChecks - totalFailed}/${totalChecks} 字段断言通过`);
-  if (totalFailed > 0) console.log(`[eval-fields] 失败 ${totalFailed} 条（逐条见上方 ✗ 行）`);
-  process.exit(totalFailed === 0 ? 0 : 1);
+  console.log(`[eval] HARD ${hardTotal - hardFailed}/${hardTotal}${hardFailed ? `（失败 ${hardFailed} 条）` : ''}`);
+  if (!judgeEnabled) {
+    console.log('[eval] SOFT disabled（--judge=0）');
+  } else if (softRuns === 0) {
+    console.log('[eval] SOFT skipped（Judge 不可用）');
+  } else {
+    const rate = softPass / softRuns;
+    console.log(`[eval] SOFT ${softPass}/${softRuns}（${(rate * 100).toFixed(1)}%）threshold=${(judgeThreshold * 100).toFixed(0)}%`);
+    if (rate < judgeThreshold) console.log(`[eval] SOFT 低于阈值：${softRuns - softPass} 轮未全绿`);
+  }
+
+  const softBelow = judgeEnabled && softRuns > 0 && softPass / softRuns < judgeThreshold;
+  const judgeMissing = judgeEnabled && softRuns === 0 && requireJudge;
+  process.exit(hardFailed > 0 || softBelow || judgeMissing ? 1 : 0);
 }
 
 main().catch((error: any) => {

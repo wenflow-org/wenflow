@@ -13,12 +13,23 @@
  */
 
 import { isProseTextLine } from './document-parser.types';
+import {
+  normalizeSectionTitle,
+  type MaterialSectionCoordinateEntry,
+} from './material-section-coordinate';
 
 export interface MaterialChunk {
   /** 稳定 id（c-1、c-2…按正文顺序），供引用回指。 */
   id: string;
   /** 块所属标题（无标题块用块首行兜底）。 */
   title: string;
+  /**
+   * 文档级章节坐标（s-1、s-2…；2026-12-07）。
+   * 由 `material-section-coordinate` 从解析层 anchors 统一编号，与 pack.sections[].id
+   * 共用同一套 ID——向量召回、章节窗口、路径引用不再各干各的。
+   * anchors 缺失（纯 txt / 旧记录）时为 undefined。
+   */
+  sectionId?: string;
   /** 块正文（含标题行）。 */
   text: string;
   /** 正文长度（字符）。 */
@@ -34,6 +45,12 @@ export interface ChunkOptions {
   overlapChars?: number;
   /** 最多产出块数，默认 200。 */
   maxChunks?: number;
+  /**
+   * 文档级章节坐标（来自 `buildSectionCoordinate(record.anchors)`）。
+   * 给出时每个块会挂上所属 sectionId；按「标题出现顺序」对齐，不按标题反查
+   * （同一标题在文档里重复出现时，标题反查会错配到第一次出现的位置）。
+   */
+  sectionCoordinate?: readonly MaterialSectionCoordinateEntry[];
 }
 
 export const DEFAULT_CHUNK_CHARS = 900;
@@ -127,19 +144,49 @@ export function chunkMaterialMarkdown(markdown: string, options: ChunkOptions = 
   const maxChars = Math.max(200, options.maxChars ?? DEFAULT_CHUNK_CHARS);
   const overlapChars = Math.max(0, Math.min(options.overlapChars ?? DEFAULT_CHUNK_OVERLAP, Math.floor(maxChars / 3)));
   const maxChunks = Math.max(1, options.maxChunks ?? MAX_MATERIAL_CHUNKS);
+  const coordinate = options.sectionCoordinate ?? [];
+  /** 顺序游标：只能向后推进，同名重复标题不重复推进（避免错配到前一次出现）。 */
+  let sectionCursor = -1;
+
+  /**
+   * 把块内标题行对齐到文档坐标。标题先剥装饰（HTML/加粗/ATX 井号）再归一，
+   * 与 `extractMarkdownAnchors` / officeparser 的 heading 文本口径对齐。
+   */
+  const resolveSectionId = (rawTitle: string): string | undefined => {
+    if (coordinate.length === 0) return undefined;
+    const key = normalizeSectionTitle(
+      String(rawTitle || '')
+        .replace(/<[^>]+>/g, '')
+        .replace(/\*\*/g, '')
+        .replace(/^#{1,6}\s*/, '')
+        .replace(/#+\s*$/, '')
+    );
+    if (!key) return sectionCursor >= 0 ? coordinate[sectionCursor]?.id : undefined;
+    if (sectionCursor >= 0 && normalizeSectionTitle(coordinate[sectionCursor]?.title || '') === key) {
+      return coordinate[sectionCursor]?.id;
+    }
+    for (let index = sectionCursor + 1; index < coordinate.length; index += 1) {
+      if (normalizeSectionTitle(coordinate[index]?.title || '') === key) {
+        sectionCursor = index;
+        return coordinate[index]?.id;
+      }
+    }
+    // 未在坐标里的标题：归入当前已命中的章节（正文仍属于该章），不推进游标。
+    return sectionCursor >= 0 ? coordinate[sectionCursor]?.id : undefined;
+  };
 
   const text = String(markdown || '').replace(/\r\n?/g, '\n');
   if (!text.trim()) return [];
 
   // 切成「节」：标题行开新节，其余行归入当前节
-  interface Section { title: string; lines: string[]; }
+  interface Section { title: string; lines: string[]; sectionId?: string; }
   const sections: Section[] = [];
   let current: Section = { title: '', lines: [] };
   for (const raw of text.split('\n')) {
     if (!keepLine(raw)) continue;
     if (isHeadingLine(raw)) {
       if (current.lines.length || current.title) sections.push(current);
-      current = { title: raw.trim(), lines: [raw] };
+      current = { title: raw.trim(), lines: [raw], sectionId: resolveSectionId(raw) };
     } else {
       current.lines.push(raw);
     }
@@ -147,13 +194,14 @@ export function chunkMaterialMarkdown(markdown: string, options: ChunkOptions = 
   if (current.lines.length || current.title) sections.push(current);
 
   const chunks: MaterialChunk[] = [];
-  const emit = (title: string, body: string): void => {
+  const emit = (title: string, body: string, sectionId?: string): void => {
     const trimmed = body.trim();
     if (!trimmed) return;
     const fallback = trimmed.split('\n')[0]?.trim() || '';
     chunks.push({
       id: `c-${chunks.length + 1}`,
       title: (title || fallback).slice(0, 80),
+      ...(sectionId ? { sectionId } : {}),
       text: trimmed,
       charCount: trimmed.length,
       index: chunks.length,
@@ -162,10 +210,12 @@ export function chunkMaterialMarkdown(markdown: string, options: ChunkOptions = 
 
   let buffer = '';
   let bufferTitle = '';
+  let bufferSectionId: string | undefined;
   const flush = (): void => {
-    if (buffer) emit(bufferTitle, buffer);
+    if (buffer) emit(bufferTitle, buffer, bufferSectionId);
     buffer = '';
     bufferTitle = '';
+    bufferSectionId = undefined;
   };
 
   for (const section of sections) {
@@ -182,7 +232,7 @@ export function chunkMaterialMarkdown(markdown: string, options: ChunkOptions = 
         overlapChars
       );
       for (const part of parts) {
-        emit(section.title, part);
+        emit(section.title, part, section.sectionId);
         if (chunks.length >= maxChunks) return chunks;
       }
       continue;
@@ -191,7 +241,10 @@ export function chunkMaterialMarkdown(markdown: string, options: ChunkOptions = 
     // 合并进当前缓冲；装不下先落块
     if (buffer && buffer.length + body.length + 2 > maxChars) flush();
     buffer = buffer ? `${buffer}\n\n${body}` : body;
-    if (!bufferTitle) bufferTitle = section.title;
+    if (!bufferTitle) {
+      bufferTitle = section.title;
+      bufferSectionId = section.sectionId;
+    }
   }
   flush();
   return chunks;

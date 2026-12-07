@@ -3,7 +3,6 @@ import { logger } from '../../utils/logger';
 import { getFallbackStrategies, normalizeStrategy } from '../../skills/teaching-strategy-selector';
 import { findArithmeticMismatches, type ArithmeticMismatch } from '../../services/ai-teaching/teaching-arithmetic-guard';
 import { normalizeForKeywordMatch, resolveCheckpointStemGap, resolveUnderstandingReading } from '../../services/ai-teaching/checkpoint-shared';
-import { selfAssessmentSignalField } from '../../services/ai-teaching/self-assessment-signal';
 import { enforceMasteryPromotionLock } from '../../services/ai-teaching/teaching-precheck-arbiter';
 import { LOAD_BAND_INDEX, isLoadBand, resolveLoadBand } from '../../services/learning/load-band';
 import { recordDegradation } from '../degradation-telemetry';
@@ -217,8 +216,6 @@ export function normalizeOutput(parsed: Record<string, any>, input: TeachingTurn
       ...(normalizeMisconceptions(analysis.misconceptions, lastLearnerMessage)),
       ...(normalizeKtEstimate(analysis.ktEstimate)),
       ...(normalizeRsmAttempts(analysis.rsmAttempts)),
-      // 隐藏自评信号不采信模型的自填值：改由代码从学生本轮原话确定性提取（根因与口径见 self-assessment-signal.ts 头注）
-      ...selfAssessmentSignalField(lastLearnerMessage),
       ...(normalizeHelpSeekingType(analysis.helpSeekingType)),
       // 学生诉求分型（2026-11-19）：白名单投影，非法值不落键（引擎回退 answer）。
       ...((ALLOWED_STUDENT_NEEDS as readonly string[]).includes(String(analysis.studentNeed || ''))
@@ -278,6 +275,9 @@ export function normalizeOutput(parsed: Record<string, any>, input: TeachingTurn
       // 课堂阶段协议（2026-11-26）：build 阶段教师声明「本段讲完了」（学生岔开提问时保持 false）。
       // 同为白名单投影：不透传引擎永远收不到，分段只能靠 3 轮兜底推进。
       ...(control.segmentDone === true ? { segmentDone: true } : {}),
+      // 结构化「本轮在等学员作答」（2026-12-07）：收束入口 409 只认这个声明 + pendingCheckpoint，
+      // 不再扫正文问号。缺省 false（不声明 = 不等待）。
+      ...(control.awaitingLearnerResponse === true ? { awaitingLearnerResponse: true } : {}),
       ...(acceptanceEvidence && taskCompletionEvidence
         ? {
             completionCandidateEvidence: acceptanceEvidence.hasCriteria

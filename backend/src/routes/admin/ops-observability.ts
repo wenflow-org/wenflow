@@ -79,7 +79,12 @@ router.get('/insight-reliability', async (req, res) => {
       return res.status(400).json({ success: false, error: { message: '缺少 userId' } });
     }
     const pathId = typeof req.query.pathId === 'string' && req.query.pathId ? req.query.pathId : null;
-    const reliability = await insightCalibrationService.getReliability(userId, pathId);
+    // 本端点只服务管理端「建议归因命中率」卡片（replan_attribution）。
+    // 不传 onlyInsightTypes 会把状态评审的 insights / falsifiable_claim 一起算进来，
+    // 指标口径与卡片标题不一致——这里显式只取 replan_attribution。
+    const reliability = await insightCalibrationService.getReliability(userId, pathId, {
+      onlyInsightTypes: ['replan_attribution'],
+    });
     res.json({ success: true, data: reliability });
   } catch (error: unknown) {
     res.status(500).json({ success: false, error: { message: error instanceof Error ? error.message : '读取洞察可靠性失败' } });

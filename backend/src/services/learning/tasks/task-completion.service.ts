@@ -565,8 +565,9 @@ export async function completeTask(data: CompleteTaskData) {
     }
 
     // 基于学习者状态中心生成学习报告。
-    // 2026-11-21 止血：其中 reasoning/suggestion 的 LLM 生成（profile-progress-report）已停调用
-    // ——前端零消费、每次任务完成白跑一次 LLM；服务层固定回传 null，仅保留免 LLM 的规则化 recommendations。
+    // 2026-11-21 止血 + 2026-12-07 完整退役：其中 reasoning/suggestion 的 LLM 生成
+    // （profile-progress-report）已停调用——前端零消费、每次任务完成白跑一次 LLM；
+    // 服务层固定回传 null，仅保留免 LLM 的规则化 recommendations。
     let learningReport: { reasoning?: string | null; suggestion?: string | null; recommendations?: string[] } | undefined;
 
     try {

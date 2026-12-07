@@ -198,12 +198,21 @@ describe('条件条款路径 ↔ 真实装配对账（teaching-turn.yaml 的 〔
 
     // skipAssessmentRequest=true 会经代码硬闸把 emitCheckpoint 压为 false（两者互斥），
     // 故满载回合中 `controls.emitCheckpoint === true` 为 false；下方另补一条未请求跳过时的正例。
+    // 2026-12-06：yaml 同时声明了 stage=intervention 与 stage=opening 两条互斥条款，
+    // 单值 stage 只能命中一条；夹具停在 intervention，故 opening 那条预期为 false。
+    // 2026-12-07：`boardPresent === true` 与 `boardPresent !== true` 是一对互补条件，
+    // 单值布尔只能命中一条；本夹具没有板书（无 board/figure 载荷），故 `=== true` 那条预期为 false。
+    const exclusiveWhens = new Set([
+      'controls.emitCheckpoint === true',
+      "classroomContext.stage.current === 'opening'",
+      'boardPresent === true',
+    ]);
     expect(
       WHENS.map((when) => ({ when, met: isConditionMet(when, input) })),
     ).toEqual(
       WHENS.map((when) => ({
         when,
-        met: !when.startsWith('!') && when !== 'controls.emitCheckpoint === true',
+        met: !when.startsWith('!') && !exclusiveWhens.has(when),
       })),
     );
 
@@ -216,11 +225,13 @@ describe('条件条款路径 ↔ 真实装配对账（teaching-turn.yaml 的 〔
     expect(isConditionMet('controls.emitCheckpoint === true', emitInput)).toBe(true);
   });
 
-  it('真实装配的空载回合：正向条件全部不成立，只剩「自由流模式」与「任务上下文恒在」两类', async () => {
+  it('真实装配的空载回合：正向条件只剩「无板回合」「自由流模式」与「任务上下文恒在」三类', async () => {
     const input = await buildTeachingTurnInput(SESSION_BARE, SKELETON as never, {});
 
     const met = WHENS.filter((when) => isConditionMet(when, input));
-    expect(met.filter((when) => when !== '!lessonPhase')).toEqual([
+    // `boardPresent !== true` 在空载回合恒成立：本轮屏幕上没有板书，文本自足规则本就该下发。
+    expect(met.filter((when) => when !== '!lessonPhase').sort()).toEqual([
+      'boardPresent !== true',
       'scenario.currentTaskContext.description || scenario.currentTaskContext.acceptanceCriteria',
     ]);
     expect(met.filter((when) => when === '!lessonPhase')).toHaveLength(

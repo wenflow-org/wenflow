@@ -160,6 +160,8 @@ function compileFieldSchema(
       return compileObjectSchema(field, limitations);
     case 'string[]':
       return withDescription({ type: 'array', items: { type: 'string' } }, field.desc);
+    case 'number[]':
+      return withDescription({ type: 'array', items: { type: 'number' } }, field.desc);
     case 'object[]':
       return withDescription(
         { type: 'array', items: compileObjectSchema(field, limitations, false) },

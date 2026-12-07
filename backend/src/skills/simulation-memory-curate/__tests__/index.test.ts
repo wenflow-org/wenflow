@@ -116,6 +116,8 @@ describe('simulation-memory-curate', () => {
       const normalized = normalizeMemoryCuratorOutput({
         masteredConcepts: [{ name: '剪辑节奏', evidence: '我自己剪了一段能对上', confidence: 0.9 }],
         struggleConcepts: [{ name: '调色', blocker: '白平衡搞不定', severity: 'high' }],
+        // 高 confidence 需要真实迁移证据托底（2026-12-07：缺条目等同 none，会被压到 0.6）
+        transferEvidence: [{ concept: '剪辑节奏', kind: 'new_context', evidence: '换了另一段素材也能卡上点' }],
         selfCalibration: '自评偏高，打八折',
         memoryDelta: '这课我掌握了剪辑节奏，但调色还不行。',
       }, baseInput);
@@ -159,6 +161,30 @@ describe('simulation-memory-curate', () => {
         memoryDelta: '',
       }, baseInput);
       expect(normalized.masteredConcepts[0].confidence).toBe(0.9);
+    });
+
+    it('远迁移门：mastered 概念缺 transferEvidence 条目等同 none（2026-12-07 补漏）', () => {
+      // 模型漏写某概念的迁移证据时，旧实现 transfer?.kind==='none' 恒假、不压分，
+      // confidence 0.9 会被下游直接写成已掌握——没有任何迁移证据也能虚报掌握。
+      const normalized = normalizeMemoryCuratorOutput({
+        masteredConcepts: [{ name: '剪辑节奏', evidence: '能跟着做', confidence: 0.9 }],
+        struggleConcepts: [],
+        // 只登记了另一个概念，剪辑节奏没有条目
+        transferEvidence: [{ concept: '转场', kind: 'new_context', evidence: '换场景仍能做对' }],
+        selfCalibration: '较准',
+        memoryDelta: '',
+      }, baseInput);
+      expect(normalized.masteredConcepts[0].confidence).toBe(0.6);
+    });
+
+    it('远迁移门：transferEvidence 整个字段缺席时 mastered 也压到 0.6', () => {
+      const normalized = normalizeMemoryCuratorOutput({
+        masteredConcepts: [{ name: '剪辑节奏', evidence: '能跟着做', confidence: 0.9 }],
+        struggleConcepts: [],
+        selfCalibration: '较准',
+        memoryDelta: '',
+      }, baseInput);
+      expect(normalized.masteredConcepts[0].confidence).toBe(0.6);
     });
 
     it('LLM 明确判空（合法空数组）→ 原样采信，不回退自评伪掌握（外部评审 P1.5 翻转旧判例）', () => {

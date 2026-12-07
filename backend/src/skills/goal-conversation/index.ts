@@ -73,6 +73,8 @@ export interface GoalConversationInternal {
       clarification?: any;
       /** 模型判断本轮该 ask / propose / close；门控在缺口未闭合时统一改写为 ask */
       nextAction?: 'ask' | 'propose' | 'close';
+      /** 草稿动作：keep/缺席=不变，update=按本轮刷新，clear=显式清空并退回 understanding */
+      proposalAction?: 'keep' | 'update' | 'clear';
     };
   };
 }
@@ -208,7 +210,7 @@ export interface GoalUploadedMaterialSummary {
     audience: string | null;
     /** 全文浓缩概括（≤200 字）。 */
     overview: string | null;
-    /** 天然学习切分维度（≤4 条）。 */
+    /** 文档组织维度（≤4 条）。 */
     naturalDivisions: string[];
     /** 目录（≤12 条，title 照抄原文）。 */
     toc: Array<{ title: string; gist: string }>;
@@ -220,9 +222,10 @@ const UPLOADED_MATERIALS_NOTE =
   'uploadedMaterials 字段是用户显式挂载的资料清单及其理解摘要（brief）：已收到，路径生成只会使用这里挂载的资料（挂载的每一份都进路径主线）。'
   + 'selectedForPath=true 表示该份已进入路径主线。'
   + '若 libraryOmitted>0，说明资料库还有未挂载的资料，路径不会使用它们；用户想让某份资料进路径时，请提示在对话输入框回形针处挂载。'
-  + '你可基于 brief 的 subject/overview/toc 与用户澄清学习范围（「全面学习整份资料」还是「重点学某些章节」），'
-  + '并可参考 naturalDivisions 建议切分维度；除摘要所载信息外，正文细节你尚未读取——'
-  + '禁止假装读过或凭记忆引用正文细节；这些资料无需在 needsMaterial 中重复声明（下游会直接使用挂载文件）。';
+  + '你可基于 brief 的 subject/overview 与用户确认覆盖范围（「整份都学」还是「只看某一类场景」）；'
+  + 'naturalDivisions/toc 只用于和用户确认范围，不得按目录逐章拆知识点（拆课是下游 path 的职责）。'
+  + '除摘要所载信息外，正文细节你尚未读取——禁止假装读过或凭记忆引用正文细节；'
+  + '这些资料无需在 needsMaterial 中重复声明（下游会直接使用挂载文件）。';
 
 export function buildGoalConversationUserPayload(input: {
   userInput: string;
@@ -409,7 +412,6 @@ import {
   normalizeProposingQuickReplies,
   inferQuickRepliesFromList,
   buildConfirmationBlock,
-  applyPrerequisiteProbeAnswerKey,
   GOAL_STAGE_CONFIDENCE_BANDS,
   normalizeStageAndConfidence,
   buildMissingFieldQuestion,

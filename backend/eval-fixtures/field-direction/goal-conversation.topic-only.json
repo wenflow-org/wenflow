@@ -1,0 +1,40 @@
+{
+  "skillId": "goal-conversation",
+  "note": "历史翻车：用户只给「我想学股票」这类主题词，模型直接出方案或泛泛列书目。本轮必须先补一条基线证据，再问一个能决定第一站的问题。",
+  "runs": 2,
+  "payload": {
+    "task": {
+      "mode": "goal-conversation-turn-update",
+      "requirements": [
+        "treat state as primary memory",
+        "treat conversationContext as supporting evidence only",
+        "if state conflicts with userInput, trust userInput",
+        "return exactly one raw JSON object with no extra text"
+      ]
+    },
+    "conversationContext": [
+      {
+        "role": "user",
+        "text": "我想学股票，怎么开始？"
+      }
+    ],
+    "userInput": "我想学股票，怎么开始？",
+    "state": {
+      "stage": "understanding",
+      "confidence": 0.2,
+      "understanding": {}
+    }
+  },
+  "expect": {
+    "reply": {
+      "direction": "先接住「学股票」这个主题，只问一个具体、能决定第一站的问题（例如想判断公司价值、看懂行情数据，还是理解某种交易决策），不要直接给完整学习方案、不要泛泛列书单或课程目录，也不要一次问多个问题。"
+    },
+    "nextAction": {
+      "direction": "必须是 ask；基线证据不足时不得 propose 或 close。"
+    },
+    "confirmedProposal": {
+      "allowAbsent": true,
+      "direction": "必须缺席；只给主题的回合不得直接输出确认方案。"
+    }
+  }
+}

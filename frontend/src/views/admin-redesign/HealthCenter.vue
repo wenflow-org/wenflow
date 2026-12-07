@@ -289,7 +289,7 @@ import ServerToolsPanel from './ServerToolsPanel.vue'
 /* 对账报告只由 SkillReconciliation 自取：AdminConsole 的 <component :is> 不传 props，
    页面声明 prop 分支只会得到一份永远为空的报告。 */
 
-/** 插件数（MCP + 能力 Skill）：健康中心/对账的登记总数含它们，Skill 运行页不含——口径标注用 */
+/** 外部能力 Skill 数（联网搜索/抓取/资料采集）：登记总数含它们，Skill 运行页不含——口径标注用 */
 const extraCapabilityCount = EXTRA_CAPABILITY_SKILLS.length
 
 /** 只读观测不计入「需处理」：漂移卡仅统计契约漂移 + W4 哈希漂移 */
@@ -308,10 +308,10 @@ const reconAbnormal = computed(() => {
 })
 const completionLive = computed(() => displayReport.value?.completion?.live || 0)
 /** 第 4 卡（完成度未达标）title：value=未达标数（需处理语义，0=好），达成数（已上线 N/M）下沉 hint；
-    阈值/口径在 title 披露——live 为完成度最高档，登记总数含插件 */
+    阈值/口径在 title 披露——live 为完成度最高档，登记总数含外部能力 */
 const completionCardTitle = computed(() => {
   const total = reconciliation.value.total
-  return `未完成上线的技能 ${global.value.abnormalSkills} 个，已上线 ${completionLive.value}/${total}（含插件）`
+  return `未完成上线的技能 ${global.value.abnormalSkills} 个，已上线 ${completionLive.value}/${total}（含外部能力）`
 })
 
 /** 概要卡 tooltip：解释口径，避免红色数字误读 */
@@ -338,7 +338,7 @@ const reconCardTitle = computed(() => {
   if (r.unwired > 0) excluded.push(`接线不一致 ${r.unwired}（见健康检查「接线一致性核查 W3」一行）`)
   const exclNote = excluded.length ? `。另有未计入本卡：${excluded.join('、')}` : ''
   const note = r.zombieSkillActive > 0 ? `（另有 ${r.zombieSkillActive} 条失效生效版本，与健康检查「生效版本检查」是同一批数据，不重复计数）` : ''
-  const scope = extraCapabilityCount > 0 ? `（登记总数含 ${extraCapabilityCount} 个插件，Skill 运行页不含）` : ''
+  const scope = extraCapabilityCount > 0 ? `（登记总数含 ${extraCapabilityCount} 个外部能力，Skill 运行页不含）` : ''
   return parts.join(' · ') + exclNote + note + scope
 })
 /** 页头注记只报报告新鲜度；相对时间为主口径，绝对时间放 title（全站时间口径） */

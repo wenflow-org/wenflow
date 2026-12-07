@@ -44,18 +44,49 @@ const activeContract = {
   outputEnvelope: 'adapter',
 }
 
+/**
+ * 2026-12-06 澄清契约：clarification 是唯一事实源，nextQuestions 已从 core fields 退场
+ * （由后端按 clarification.unknowns 派生）。仍在断言 nextQuestions 的旧夹具里那个键会被就地剥离
+ * （不判失败），所以断言应看派生结果而不是「校验报错」。
+ */
 const validStructuredContent = JSON.stringify({
   reply: '我们先确认你的学习目标。',
   state: {
     stage: 'understanding',
     confidence: 0.66,
-    done: false,
   },
   understanding: {
-    real_problem: '学习 TypeScript',
-    background: { current_level: 'beginner' },
+    targetDiscipline: 'TypeScript',
   },
-  nextQuestions: ['你每周能投入多少时间？'],
+  nextAction: 'ask',
+  clarification: {
+    core: {
+      question: '想先弄懂类型系统还是先用它写出可运行的脚本',
+      evidence: ['学习 TypeScript'],
+    },
+    baseline: {
+      known: [],
+      unknown: ['更想先补哪一块'],
+      misconceptions: [],
+      evidence: ['学习 TypeScript'],
+    },
+    stopping: {
+      kind: 'do',
+      scope: 'class',
+      evidence: 'platform',
+      statement: '能不看提示写出带泛型约束的函数并通过类型检查',
+    },
+    assumptions: [],
+    blockingNeed: 'none',
+    unknowns: [
+      {
+        id: 'first-station',
+        question: '你每周能投入多少时间？',
+        planImpact: 'first-station',
+        discriminates: ['时间充裕先补体系', '时间紧先解当下问题'],
+      },
+    ],
+  },
   quickReplies: ['每周五小时', '每周十小时'],
 })
 
@@ -116,24 +147,37 @@ describe('goal-conversation runtime envelope contract', () => {
     }))
   })
 
-  it('顶层 needsMaterial 通过校验并落到 understanding（goal→path 资料采集缝）', async () => {
+  it('needsMaterial 通过校验并落到 understanding（goal→path 资料采集缝）', async () => {
     const contentWithNeed = JSON.stringify({
       reply: '这条路依赖《3-6 岁儿童学习与发展指南》。',
-      state: { stage: 'proposing', confidence: 0.9, done: false },
-      understanding: { real_problem: '按指南设计活动' },
-      nextQuestions: ['要不要先读指南？'],
+      state: { stage: 'proposing', confidence: 0.9 },
+      // goal→path 资料采集缝：2026-12-06 契约把 needsMaterial 收进 understanding（core fields 严格校验）
+      understanding: {
+        targetDiscipline: '幼儿园活动设计',
+        needsMaterial: {
+          kind: '指南',
+          title: '《3-6 岁儿童学习与发展指南》',
+          why: '活动设计要有官方依据',
+          origin: 'public',
+          queries: ['3-6岁儿童学习与发展指南'],
+        },
+      },
+      nextAction: 'propose',
+      clarification: {
+        core: { question: '按指南把领域目标落到一次活动上', evidence: ['按指南设计活动'] },
+        baseline: { known: ['带过小班'], unknown: [], misconceptions: [], evidence: ['按指南设计活动'] },
+        stopping: { kind: 'do', scope: 'instance', evidence: 'platform', statement: '产出一份可执行的活动方案' },
+        assumptions: [],
+        blockingNeed: 'none',
+        unknowns: [],
+      },
+      quickReplies: ['先读指南', '直接给方案'],
       confirmedProposal: {
         learning_direction: '指南落地',
         first_deliverable: '一份活动方案',
         key_stages: ['读懂领域', '设计活动'],
         out_of_scope: [],
         scope_size: 'small',
-      },
-      needsMaterial: {
-        kind: '指南',
-        title: '《3-6 岁儿童学习与发展指南》',
-        why: '活动设计要有官方依据',
-        queries: ['3-6岁儿童学习与发展指南'],
       },
     })
     executeMock.mockResolvedValue({

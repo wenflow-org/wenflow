@@ -155,7 +155,7 @@ describe('skills-readiness：W3 接线双向', () => {
       makeEntry({ skillId: 'profile-learner-model', kind: 'handler-only', coordinator: { agentId: 'profile-agent', steps: [] } }),
       makeEntry({ skillId: 'simulation-epistemic-grounding', coordinator: { agentId: 'simulation-agent', steps: [] } }),
       // 无 coordinator 块的 aux（service 直调）与 platform-direct
-      makeEntry({ skillId: 'profile-progress-report', kind: 'aux' }),
+      makeEntry({ skillId: 'profile-state-review', kind: 'aux' }),
       makeEntry({ skillId: 'semantic-freeze-judge', kind: 'aux', registrationPoint: 'platform-direct' }),
     ]);
     const check = analyzeW3(book, mockDefinitions);

@@ -12,8 +12,8 @@ import {
   buildOpeningActionChips,
   buildRecoveredOpening,
   ensureOpeningActionLine,
-  isUnanswerableOpeningQuestion,
 } from '../teaching-session-views';
+import { resolveOpeningMode } from '../teaching-turn-preparation';
 import type { TeachingScenarioContext } from '../TeachingContextBuilder';
 import type { TeachingSessionRecord } from '../TeachingSessionRepository';
 import type { TeachingOpening } from '../AITeachingCoordinator';
@@ -27,6 +27,29 @@ const context = {
 } as unknown as TeachingScenarioContext;
 
 const texts = (opening: { quickReplies: Array<{ text: string }> }) => opening.quickReplies.map((q) => q.text);
+
+describe('resolveOpeningMode：lessonPhase 与第 1 屏 orient 对齐', () => {
+  const base = {
+    taskType: 'tutor',
+    confidenceLevel: 'normal',
+    recentTrend: 'improving',
+    recommendedPacing: 'normal',
+  };
+
+  it('lessonPhase 下强制 example-first（不抛带候选的预测题，与 orient 的开放式问题一致）', () => {
+    expect(resolveOpeningMode({ ...base, lessonPhasePlanned: true })).toBe('example-first');
+  });
+
+  it('非 lessonPhase 时保留 predict 的业务口径', () => {
+    expect(resolveOpeningMode({ ...base, lessonPhasePlanned: false })).toBe('predict');
+  });
+
+  it('非 lessonPhase 时焦虑/项目/实践仍走 example-first，稳定趋势走 self-assess', () => {
+    expect(resolveOpeningMode({ ...base, lessonPhasePlanned: false, confidenceLevel: 'anxious' })).toBe('example-first');
+    expect(resolveOpeningMode({ ...base, lessonPhasePlanned: false, taskType: 'practice' })).toBe('example-first');
+    expect(resolveOpeningMode({ ...base, lessonPhasePlanned: false, recentTrend: 'stable' })).toBe('self-assess');
+  });
+});
 
 describe('ensureOpeningActionLine：开场恒有可点动作', () => {
   it('模型省略 quickReplies 时按本课核心概念补齐；非 predict 模式有动作则 question 让位', () => {
@@ -44,7 +67,7 @@ describe('ensureOpeningActionLine：开场恒有可点动作', () => {
     expect(result.mode).toBe('self-assess');
   });
 
-  it('question 里出现动作指向词（没有对应控件）时整句丢弃', () => {
+  it('非 predict 且有动作出口时 question 让位（一条行动线），不再按动作词表丢弃', () => {
     const result = ensureOpeningActionLine({
       message: '开场定位。',
       question: '看着这四列，你觉得哪一列最容易被算错？也可以直接往下走。',
@@ -84,7 +107,7 @@ describe('ensureOpeningActionLine：predict 的选项是立场，不是流程预
   const message = '「万物是水」「人不能两次踏入同一条河」「美是美的理念」「未经省察的人生不值得过」四句摆在一起。';
   const question = '这四句里，哪一句的问法可能被换过？';
 
-  it('模型抄了流程词选项 → 用本屏真实候选补成立场；总数硬限 3（2026-11-27 单行纪律）', () => {
+  it('模型抄了流程词选项 → 不再按词表丢弃，原样保留（2026-12-07 词组表退役）', () => {
     const result = ensureOpeningActionLine({
       message,
       question,
@@ -93,12 +116,10 @@ describe('ensureOpeningActionLine：predict 的选项是立场，不是流程预
     }, context);
 
     expect(texts(result)).toEqual([
-      '我猜是「万物是水」',
-      '我猜是「人不能两次踏入同一条河」',
-      '我猜是「美是美的理念」',
+      '让我先判断一下',
+      '给个提示再判断',
+      '我先猜一个，你验证',
     ]);
-    // 3 个立场已占满一行，不再挂第 4 个孤儿「拿不准」
-    expect(texts(result)).not.toContain('拿不准，给点线索');
     // predict 下问题是这条行动线的题干，保留
     expect(result.question).toBe(question);
   });
@@ -143,7 +164,7 @@ describe('ensureOpeningActionLine：predict 的选项是立场，不是流程预
     ]);
   });
 
-  it('抽不到可枚举候选 → 不出选项，让 question 单独成一条行动线', () => {
+  it('模型给的流程词选项也照常上屏（不再抽本屏候选替换）', () => {
     const result = ensureOpeningActionLine({
       message: '这节课我们聊聊什么是好的论证。',
       question: '你觉得一段论证要站得住，最少需要什么？',
@@ -151,7 +172,7 @@ describe('ensureOpeningActionLine：predict 的选项是立场，不是流程预
       mode: 'predict',
     }, context);
 
-    expect(result.quickReplies).toEqual([]);
+    expect(texts(result)).toEqual(['我先判断一下', '拿不准，给点线索']);
     expect(result.question).toBe('你觉得一段论证要站得住，最少需要什么？');
   });
 });
@@ -217,10 +238,10 @@ describe('确定性开场不再输出万能空话', () => {
  * 先讲「时间标志词」/拿第1句试标信号/跳过自评，直接练六句。
  * 学生：这两个表达式从哪来？这句话要我怎么答？「自评」哪来的？
  */
-describe('ensureOpeningActionLine：开场不出答不了的题', () => {
+describe('ensureOpeningActionLine：question 让位与悬空「自评」清理', () => {
   const realMessage = '你之前说，选项看着都像对的，最后只能凭语感选。这节课拿六个考试句子，把「时间标志词」和「动作性质」变成你排除选项的依据。';
 
-  it('实测那句判答式 + 引用未展示材料的 question → 丢弃，且 chip 里悬空的「自评」被剥掉', () => {
+  it('有动作出口时 question 让位；chip 里悬空的「自评」被剥掉（不再按词表判答不了）', () => {
     const result = ensureOpeningActionLine({
       message: realMessage,
       question: '「since 2019」和「last Friday」在你眼里是同一类信号吗？',
@@ -247,20 +268,7 @@ describe('ensureOpeningActionLine：开场不出答不了的题', () => {
     expect(texts(result)).toEqual(['先讲「时间标志词」']);
   });
 
-  it('引号里的材料若本屏已经出现过 → 不算「答不了」', () => {
-    expect(isUnanswerableOpeningQuestion(
-      '看到 「I have already finished the report」 里的 already，你想到了什么？',
-      '这节课拿六个句子，先看第一句 「I have already finished the report」。',
-    )).toBe(false);
-  });
-
-  it('无引号的判答式提问（是不是/对吗/哪一类）→ 判为答不了', () => {
-    for (const q of ['这两个信号是不是同一类？', '这样判断对吗？', '它属于哪一类时态？']) {
-      expect(isUnanswerableOpeningQuestion(q, realMessage)).toBe(true);
-    }
-  });
-
-  it('question 被丢且模型没给 action 时，确定性自评 chip 也不留悬空的「自评」', () => {
+  it('没有 question 时，确定性自评 chip 也不留悬空的「自评」', () => {
     const result = ensureOpeningActionLine({
       message: realMessage,
       question: '这两个信号是不是同一类？',

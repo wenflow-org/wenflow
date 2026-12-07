@@ -14,30 +14,23 @@
  * （矩阵格内文本没被采集、指认词与引号之间隔着分句）——各检测器的收窄口径写在它自己的位置上。
  */
 import { logger } from '../../utils/logger';
-import { executeSkill } from '../../skills';
-import { teachingTurnAgentDefinition } from '../../skills/teaching-turn';
 import type { TeachingTurnOutput } from '../../skills/teaching-turn';
 import { recordDegradation } from '../../skills/degradation-telemetry';
 import type { ProcessStudentMessageOptions } from './AITeachingCoordinator';
 import type { TeachingSessionRecord, TeachingSessionMessage } from './TeachingSessionRepository';
 import type { TeachingScenarioContext } from './TeachingContextBuilder';
-import { withTimeoutSignal } from './teaching-classroom-flow';
-import { buildTeachingTurnInput, extractTeachingOutput } from './teaching-turn-shared';
-import { findArithmeticMismatches, describeMismatchesForRepair } from './teaching-arithmetic-guard';
-import { buildCheckpointCodeArbitration, findUnfurnishedChoiceQuestion, isCheckpointVerdictTrustedForReplyGate, type TeachingCheckpoint } from './teaching-checkpoint';
+import { findArithmeticMismatches } from './teaching-arithmetic-guard';
+import { findUnfurnishedChoiceQuestion, isCheckpointVerdictTrustedForReplyGate, type TeachingCheckpoint } from './teaching-checkpoint';
 import { parseSessionArtifacts } from './checkpoint-shared';
 import { collectSpecTextFragments, findUnmatchedBoardReferences, findDanglingBoardPositionReferences, referencesBoardWithoutBoardAvailable } from './board-intent';
 import type { BoardState } from './board-state';
 import { fixBoardAxisDeixis } from './board-lesson';
 import { findPreviousAssistantReply } from './teaching-repetition-guard';
 import { findRepeatedQuestionAfterAnswer } from './question-loop-guard';
-import { buildGroundedFailedCheckpointReply, ensureVerdictOpening, repairContradictedAnswerClaims, repairContradictedPassedVerdict, shouldGuardReplyForFailedConcept, stripAffirmationsOnFailedVerdict, stripUngroundedAnswerClaims } from './checkpoint-feedback-guard';
-import { ARITHMETIC_REPAIR_BUDGET_MS, ARITHMETIC_REPAIR_TIMEOUT_MS } from './teaching-turn-preparation';
+import { buildGroundedFailedCheckpointReply, ensureVerdictOpening, repairContradictedAnswerClaims, repairContradictedPassedVerdict, stripAffirmationsOnFailedVerdict, stripUngroundedAnswerClaims } from './checkpoint-feedback-guard';
 
 export interface TeachingReplyGuardParams {
   rawTeachingOutput: TeachingTurnOutput | null;
-  turnInput: Awaited<ReturnType<typeof buildTeachingTurnInput>>;
-  turnStartedAt: number;
   session: TeachingSessionRecord;
   context: TeachingScenarioContext;
   board: BoardState | null;
@@ -52,76 +45,60 @@ export interface TeachingReplyGuardParams {
   exitTicketVerdict: { passed: boolean; detail: string | null } | null;
   /** 本轮判分的课末终检题（已判分时给出）：核对模型解释里的答案指认是否与答案键一致 */
   exitTicketForVerdict?: { question?: string; options?: Array<{ id: string; text: string }>; correctOptionIds?: string[] } | null;
-  previousTeachingState: Record<string, any>;
-  /** #84 后续回合肯定语护栏：缺省关闭，仅显式 `true` 时启用（#85 双臂 B 臂）。2026-12-06 起改默认。 */
-  failedConceptFollowupGuard?: boolean;
 }
 
 export async function runTeachingReplyGuards(params: TeachingReplyGuardParams): Promise<TeachingTurnOutput | null> {
   const {
-    turnInput, turnStartedAt, session, context, board, boardForTurn,
+    session, context, board, boardForTurn,
     updatedMessages, message, submittedCheckpoint, checkpointJudgement,
-    exitTicketTurn, exitTicketVerdict, previousTeachingState, failedConceptFollowupGuard,
+    exitTicketTurn, exitTicketVerdict,
     checkpointAnswerKeyShared, exitTicketForVerdict,
   } = params;
   let rawTeachingOutput = params.rawTeachingOutput;
-  // 6 项确定性回复守卫（2026-12-02 合并为「单次收集 + 最多 1 次修复重调」；2026-12-06 移除「简答缺 expectedKeywords」）：
-  // 先一口气跑完所有确定性检测器，将命中的问题拼接成一条统一修复指令，最多触发 1 次模型重调，
-  // 避免多缺陷同时命中时串行重调 2–7 次（高达 150s 延迟）或后一次修复破坏前一次修复。
-  interface CollectedGuardIssue {
-    faultCategory: 'MODEL_ARITHMETIC_MISMATCH' | 'MODEL_QUESTION_UNFURNISHED'
-      | 'MODEL_BOARD_REFERENCE_MISMATCH' | 'MODEL_QUESTION_REPEATED';
-    impactedDimensions: string[];
-    mitigationOnRepair: string;
-    mitigationOnFallback: string;
-    rootCauseMessage: string;
-    instruction: string;
-    verify: (candidate: TeachingTurnOutput) => boolean;
-    onUnrepaired?: (current: TeachingTurnOutput | null) => TeachingTurnOutput | null;
-  }
-
-  const issues: CollectedGuardIssue[] = [];
+  // 2026-12-07 语义检测降级：下面四类只打遥测，不再触发整轮修复重调。
+  // 依据（留存语料回放）：裸选择题 147 次命中仅 1 次真盲答、已答不推进 20 次命中绝大多数误报、
+  // 板面指认 8 次命中 7 次误报、算式旧实现 76 次命中 75 次误报；每次误报白花约 3.7 万
+  // prompt token、+9~20 秒。语义质量交给离线评审（与 path-reviewer 同模式），线上绝不为
+  // 措辞误判重跑模型；算式复算仍保留在检查点/课后结算等确定性消费点。
   const replyText = rawTeachingOutput?.reply;
   // 上一条老师回复（已答不推进检测器要看「上一轮问了什么」）
   const prevAssistant = findPreviousAssistantReply(updatedMessages);
 
-  // 1. 算式复算
+  // 1. 算式复算（仅遥测）
   const mismatches = findArithmeticMismatches(replyText);
   if (mismatches.length > 0) {
-    logger.warn('[AITeaching] 回复算式复算不匹配，纳入联合修复', {
+    logger.warn('[AITeaching] 回复算式复算不匹配（flagged-only，不重调）', {
       userId: context.userId,
       taskId: context.taskId,
       mismatches: mismatches.map((m) => m.expr),
     });
-    issues.push({
+    recordDegradation({
+      source: 'ai-teaching/teaching-turn-engine',
       faultCategory: 'MODEL_ARITHMETIC_MISMATCH',
+      severity: 'P2_DEGRADED',
       impactedDimensions: ['teachingReply.arithmetic', `task:${context.taskId}`],
-      mitigationOnRepair: 'retry-corrective-instruction',
-      mitigationOnFallback: 'flagged-only',
+      mitigationApplied: 'flagged-only',
       rootCauseMessage: mismatches.map((m) => m.expr).join('; '),
-      instruction: `回复中的算式有误：${describeMismatchesForRepair(mismatches)}。请只修正上述算式及受其影响的数值与结论表述。`,
-      verify: (c) => Boolean(c.reply) && findArithmeticMismatches(c.reply).length === 0,
     });
   }
 
-  // 2. 裸选择题（选项已随文/随卡片给出的形态由 findUnfurnishedChoiceQuestion 自己豁免）
+  // 2. 裸选择题（仅遥测；选项已随文/随卡片给出的形态由 findUnfurnishedChoiceQuestion 自己豁免）
   const hasCheckpointOptions = (output: TeachingTurnOutput | null) =>
     !!(output?.control?.checkpoint?.options?.length);
   const bareChoice = findUnfurnishedChoiceQuestion(replyText, hasCheckpointOptions(rawTeachingOutput));
   if (bareChoice) {
-    logger.warn('[AITeaching] 正文裸选择题（无选项/无材料），纳入联合修复', {
+    logger.warn('[AITeaching] 正文裸选择题（flagged-only，不重调）', {
       userId: context.userId,
       taskId: context.taskId,
       snippet: bareChoice.snippet,
     });
-    issues.push({
+    recordDegradation({
+      source: 'ai-teaching/teaching-turn-engine',
       faultCategory: 'MODEL_QUESTION_UNFURNISHED',
+      severity: 'P2_DEGRADED',
       impactedDimensions: ['teachingReply.choiceQuestion', `task:${context.taskId}`],
-      mitigationOnRepair: 'retry-supply-options-instruction',
-      mitigationOnFallback: 'flagged-only',
+      mitigationApplied: 'flagged-only',
       rootCauseMessage: `bare choice question without options/material: ${bareChoice.snippet}`,
-      instruction: `正文里出了一道选择题（「${bareChoice.snippet}」），但选项没有随文给出：要么把选项完整列出（逐项编号或 A/B/C 随文给出），要么改成不需要选项的问法。`,
-      verify: (c) => Boolean(c.reply) && !findUnfurnishedChoiceQuestion(c.reply, hasCheckpointOptions(c)),
     });
   }
 
@@ -157,24 +134,18 @@ export async function runTeachingReplyGuards(params: TeachingReplyGuardParams): 
       priorBoardText,
     });
     if (boardRefMisses.misses.length > 0) {
-      logger.warn('[AITeaching] 板面指认与当前板面不符，纳入联合修复', {
+      logger.warn('[AITeaching] 板面指认与当前板面不符（flagged-only，不重调）', {
         userId: context.userId,
         taskId: context.taskId,
         misses: boardRefMisses.misses,
       });
-      issues.push({
+      recordDegradation({
+        source: 'ai-teaching/teaching-turn-engine',
         faultCategory: 'MODEL_BOARD_REFERENCE_MISMATCH',
+        severity: 'P2_DEGRADED',
         impactedDimensions: ['teachingReply.boardReference', `task:${context.taskId}`],
-        mitigationOnRepair: 'retry-board-reference-instruction',
-        mitigationOnFallback: 'flagged-only',
+        mitigationApplied: 'flagged-only',
         rootCauseMessage: `board references not found on current board: ${boardRefMisses.misses.join(' | ').slice(0, 160)}`,
-        instruction: `回复指认了当前板面上找不到的元素（${boardRefMisses.misses.map((m) => `「${m}」`).join('、')}）：要么改为当前板面真实存在的元素（引号内逐字使用板面现有文本），要么删去对不存在元素的指认。`,
-        verify: (c) => Boolean(c.reply) && findUnmatchedBoardReferences({
-          reply: c.reply,
-          boardText: boardFaceText,
-          priorTeacherText,
-          priorBoardText,
-        }).misses.length === 0,
       });
     }
 
@@ -184,144 +155,60 @@ export async function runTeachingReplyGuards(params: TeachingReplyGuardParams): 
       spec: positionSpec,
     });
     if (positionMisses.misses.length > 0) {
-      logger.warn('[AITeaching] 板面位置指认越界/空槽承诺无空位，纳入联合修复', {
+      logger.warn('[AITeaching] 板面位置指认越界/空槽承诺无空位（flagged-only，不重调）', {
         userId: context.userId,
         taskId: context.taskId,
         misses: positionMisses.misses,
       });
-      issues.push({
+      recordDegradation({
+        source: 'ai-teaching/teaching-turn-engine',
         faultCategory: 'MODEL_BOARD_REFERENCE_MISMATCH',
+        severity: 'P2_DEGRADED',
         impactedDimensions: ['teachingReply.boardPositionRef', `task:${context.taskId}`],
-        mitigationOnRepair: 'retry-board-position-ref-instruction',
-        mitigationOnFallback: 'flagged-only',
+        mitigationApplied: 'flagged-only',
         rootCauseMessage: `dangling board position references: ${positionMisses.misses.join(' | ').slice(0, 160)}`,
-        instruction: `回复指认了不存在的板面位置（${positionMisses.misses.map((m) => `「${m}」`).join('、')}）：请改到真实存在的行/格/帧上，或删去该位置指认改用口头讲解。`,
-        verify: (c) => Boolean(c.reply) && findDanglingBoardPositionReferences({
-          reply: c.reply,
-          spec: positionSpec,
-        }).misses.length === 0,
       });
     }
   } else {
-    // 6. 无板面时的板面指认检测
+    // 6. 无板面时的板面指认检测（仅遥测）
     const absentBoardRef = referencesBoardWithoutBoardAvailable(replyText);
     if (absentBoardRef) {
-      logger.warn('[AITeaching] 本课无板面而回复指认板面，纳入联合修复', {
+      logger.warn('[AITeaching] 本课无板面而回复指认板面（flagged-only，不重调）', {
         userId: context.userId,
         taskId: context.taskId,
         snippet: absentBoardRef.snippet,
       });
-      issues.push({
+      recordDegradation({
+        source: 'ai-teaching/teaching-turn-engine',
         faultCategory: 'MODEL_BOARD_REFERENCE_MISMATCH',
+        severity: 'P2_DEGRADED',
         impactedDimensions: ['teachingReply.boardReference', `task:${context.taskId}`],
-        mitigationOnRepair: 'retry-board-absent-instruction',
-        mitigationOnFallback: 'flagged-only',
+        mitigationApplied: 'flagged-only',
         rootCauseMessage: `board referenced but no board exists: ${absentBoardRef.snippet}`,
-        instruction: `本课当前没有任何板面，回复却指认了板面/图示（「${absentBoardRef.snippet}」）：请删去对板面/图示的指认，改用口头完整描述。`,
-        verify: (c) => Boolean(c.reply) && !referencesBoardWithoutBoardAvailable(c.reply),
       });
     }
   }
 
-  // 7. 已答不推进守卫（上一条老师回复 prevAssistant 已在检测器之前取好）
+  // 7. 已答不推进守卫（仅遥测；上一条老师回复 prevAssistant 已在检测器之前取好）
   const repeatedQuestion = findRepeatedQuestionAfterAnswer({
     priorTeacherReply: prevAssistant,
     learnerReply: message,
     currentReply: replyText,
   });
   if (repeatedQuestion) {
-    logger.warn('[AITeaching] 学员已作答而教师原样重复同一问句，纳入联合修复', {
+    logger.warn('[AITeaching] 学员已作答而教师原样重复同一问句（flagged-only，不重调）', {
       userId: context.userId,
       taskId: context.taskId,
       repeated: repeatedQuestion.repeated,
     });
-    issues.push({
+    recordDegradation({
+      source: 'ai-teaching/teaching-turn-engine',
       faultCategory: 'MODEL_QUESTION_REPEATED',
+      severity: 'P2_DEGRADED',
       impactedDimensions: ['teachingReply.questionLoop', `task:${context.taskId}`],
-      mitigationOnRepair: 'retry-answered-advance-instruction',
-      mitigationOnFallback: 'flagged-only',
+      mitigationApplied: 'flagged-only',
       rootCauseMessage: `question repeated after substantive learner answer: ${repeatedQuestion.repeated}`,
-      instruction: `学员已回答你的提问（「${repeatedQuestion.repeated}」），请不要原样重复同一问句：第一句先给出明确反馈，然后推进到下一步。`,
-      verify: (c) => Boolean(c.reply) && !findRepeatedQuestionAfterAnswer({
-        priorTeacherReply: prevAssistant,
-        learnerReply: message,
-        currentReply: c.reply,
-      }),
     });
-  }
-
-  if (issues.length > 0) {
-    let candidateOutput: TeachingTurnOutput | null = null;
-    if (Date.now() - turnStartedAt < ARITHMETIC_REPAIR_BUDGET_MS) {
-      try {
-        (turnInput.scenario as Record<string, unknown>).repairInstruction =
-          `你上一条回复存在以下需要修正的问题：\n${issues.map((item, idx) => `${idx + 1}. ${item.instruction}`).join('\n')}\n本轮必须输出修正后的完整回复：只修正上述问题，其余内容（知识看板、检查点、control 字段、语气、篇幅）原样保留；不得缩短回复或趁机改写无关内容；绝不可向学生提及任何校验或系统检查。`;
-        const repairResult = await withTimeoutSignal(
-          (signal) => executeSkill(teachingTurnAgentDefinition, turnInput, {
-            contextEnvelope: {
-              schemaVersion: 'context-envelope/v1',
-              principal: { userId: session.userId },
-              session: { sessionId: session.id, conversationId: session.id, taskId: session.taskId },
-            },
-            abortSignal: signal,
-          }),
-          ARITHMETIC_REPAIR_TIMEOUT_MS,
-          'REPLY_GUARDS_REPAIR_TIMEOUT: 回复守卫联合修复重调超时',
-        );
-        if (repairResult.success) {
-          candidateOutput = extractTeachingOutput(repairResult);
-        }
-      } catch (error) {
-        logger.warn('[AITeaching] 回复守卫联合修复重调失败，按原回复放行', {
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
-
-    const countVerified = (output: TeachingTurnOutput | null) =>
-      output ? issues.filter((item) => item.verify(output)).length : 0;
-    const rawVerified = countVerified(rawTeachingOutput);
-    const candidateVerified = countVerified(candidateOutput);
-    const candidateUsable = Boolean(candidateOutput?.reply);
-    // 2026-12-02：只有两种情况允许用修复候选替换原回复——
-    // ① 原回复为空（模型没给出回复），候选至少有内容；
-    // ② 候选通过的检查项**严格多于**原回复（修复确实变好）。
-    // 此前只要候选有 reply 就整体替换：候选把 1 个问题修成 4 个也会被采纳，
-    // 等于让"未通过任何 guard 的候选"覆盖问题更少的原回复。持平也保留原回复，
-    // 避免修复顺带引入新问题却无收益。
-    const acceptCandidate = candidateUsable && (
-      !rawTeachingOutput?.reply ? true : candidateVerified > rawVerified
-    );
-    if (candidateUsable && !acceptCandidate) {
-      logger.warn('[AITeaching] 回复守卫修复候选未优于原回复，保留原回复', {
-        sessionId: session.id,
-        taskId: context.taskId,
-        rawVerified,
-        candidateVerified,
-        issueCount: issues.length,
-      });
-    }
-    const keptOutput = acceptCandidate ? candidateOutput : rawTeachingOutput;
-    for (const item of issues) {
-      const itemVerified = Boolean(keptOutput && item.verify(keptOutput));
-      recordDegradation({
-        source: 'ai-teaching/teaching-turn-engine',
-        faultCategory: item.faultCategory,
-        severity: 'P2_DEGRADED',
-        impactedDimensions: item.impactedDimensions,
-        // 拒绝了候选时不能记「已修复」：实际生效的是原回复的兜底口径。
-        mitigationApplied: acceptCandidate && itemVerified ? item.mitigationOnRepair : item.mitigationOnFallback,
-        rootCauseMessage: item.rootCauseMessage,
-      });
-    }
-    if (acceptCandidate) {
-      rawTeachingOutput = candidateOutput;
-    }
-    for (const item of issues) {
-      if (item.onUnrepaired && (!rawTeachingOutput || !item.verify(rawTeachingOutput))) {
-        rawTeachingOutput = item.onUnrepaired(rawTeachingOutput);
-      }
-    }
   }
   // 指称修正（2026-11-26）：老师把「列」说成「行」（或反之）时按板上标签原文改回，不重调模型。
   // 实录里老师两次说「「[H] 由谁产生」那一行」而它是列——学生按「行」去找找不到，指令不可执行。
@@ -492,53 +379,6 @@ export async function runTeachingReplyGuards(params: TeachingReplyGuardParams): 
         rootCauseMessage: exitRepair.stripped.slice(0, 3).join(' ｜ '),
       });
       rawTeachingOutput = { ...rawTeachingOutput, reply: exitRepair.reply };
-    }
-  }
-  // 失败检查点概念的**后续回合**肯定语护栏（#84，2026-10-19 实证）：提交轮硬门只管当轮——
-  // zhongkao-streaming 批实测两次 code failed（缺要点）后，老师在随后自由回合仍称
-  // 「你答对了/这一关你走通了」。口径收紧（精度优先）：仅当本回合知识点命中会话内
-  // code 失败概念时剥离；遥测单列一类，不污染切口2 一致性口径。
-  //
-  // 2026-12-06 起默认关闭，只有显式传 true 才启用（#85 双臂的 B 臂仍显式开启，实验口径不变）。
-  // 保留日志回放：17 天共 45 次命中，≥31 次落在**当回合自己就判通过**的提交回合上——它读的是上一轮的
-  // checkpointHistory，学生刚答对的那一次还没进去，于是「对，这道答对了——你把 O₂ 定位在第三阶段…」
-  // 被剥成「对，¹⁸O 跟着 O₂…」；剥两句的那条回复结尾剩下半句「这条「产物反推场所」的线，」。
-  // 余下读得到的无裁决回合（9 条）也都是老师在肯定学生这一轮的新作答。45 次里没有一次真命中：
-  // 这道护栏靠概念名匹配，分不出「还在替旧的错答盖章」和「在肯定新的对答」，而后者才是出错后的常态。
-  // 启用时也不再碰任何带本回合裁决的回合（答对答错都由提交轮硬门负责），并把本回合裁决并入仲裁。
-  const judgedThisTurn = !!(submittedCheckpoint && checkpointJudgement);
-  if (failedConceptFollowupGuard === true && rawTeachingOutput?.reply && !judgedThisTurn) {
-    const failedConceptNames = buildCheckpointCodeArbitration(
-      previousTeachingState.checkpointHistory,
-      checkpointJudgement ?? null,
-      submittedCheckpoint,
-    ).codeFailedConceptNames;
-    if (shouldGuardReplyForFailedConcept({
-      currentPoint: rawTeachingOutput.knowledge?.currentPoint,
-      failedConceptNames,
-      judgingThisTurn: judgedThisTurn,
-    })) {
-      const screened = stripAffirmationsOnFailedVerdict(rawTeachingOutput.reply);
-      if (screened.stripped.length > 0) {
-        logger.warn('[AITeaching] 失败检查点概念的后续回合仍含肯定语（#84 护栏）', {
-          sessionId: session.id,
-          currentPoint: rawTeachingOutput.knowledge?.currentPoint,
-          failedConceptNames: failedConceptNames.slice(0, 3),
-          strippedCount: screened.stripped.length,
-          applied: screened.applied,
-        });
-        recordDegradation({
-          source: 'ai-teaching/teaching-turn-engine',
-          faultCategory: 'MODEL_AFFIRMATION_AFTER_FAILED_CHECKPOINT',
-          severity: 'P2_DEGRADED',
-          impactedDimensions: ['teachingReply.affirmation', `task:${context.taskId}`],
-          mitigationApplied: screened.applied ? 'strip-affirmation-sentences' : 'flagged-only',
-          rootCauseMessage: screened.stripped.slice(0, 3).join(' ｜ '),
-        });
-        if (screened.applied) {
-          rawTeachingOutput = { ...rawTeachingOutput, reply: screened.reply };
-        }
-      }
     }
   }
   return rawTeachingOutput;

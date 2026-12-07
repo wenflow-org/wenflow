@@ -29,7 +29,7 @@
  */
 
 import { logger } from '../../utils/logger';
-import { decide, isDecisionConfigured, isDecisionEnabled, type DecisionAnswer } from '../decision';
+import { decide, isDecisionConfigured, isDecisionEnabled, type DecisionAnswer, type DecisionQuestion } from '../decision';
 import { gateVerdict, recordGateTelemetry } from '../gates';
 
 /** 与 eval-goal-material-gate.ts 的启发式分类保持同一套口径，便于对账。 */
@@ -80,6 +80,18 @@ export interface MaterialGateVerdict {
   reason: string;
   /** 命中该结论的 provider（alibaba / cloudflare / custom …），便于排障 */
   provider?: string;
+  /**
+   * 主题级覆盖判定（2026-12-07）：调用方传了 `expectedTopics` 才有。
+   * 语义判定的「正文覆盖了哪几条期望主题」，供采集链的 coverage/准入使用——
+   * 替代原先「检索词与章节标题做子串匹配」的脆弱口径。
+   */
+  topicCoverage?: MaterialTopicCoverage | null;
+}
+
+/** 期望主题的覆盖/缺口（两边都取自调用方给的 expectedTopics，单位一致）。 */
+export interface MaterialTopicCoverage {
+  covered: string[];
+  missing: string[];
 }
 
 export interface MaterialGateInput {
@@ -88,9 +100,16 @@ export interface MaterialGateInput {
   title: string;
   url: string;
   text: string;
+  /**
+   * 期望覆盖的主题（可选；如 need.queries）。给出时闸门额外判一次主题级覆盖，
+   * 结果落在 verdict.topicCoverage；不给则 verdict.topicCoverage 为 null。
+   */
+  expectedTopics?: string[] | null;
 }
 
 const REJECT_DEFECTS: readonly MaterialDefect[] = ['bot_wall', 'navigation_only', 'mojibake', 'video_page'];
+/** 闸门里最多判几条期望主题（need.queries 约定 1-3 条，这里留余量但限制载荷膨胀）。 */
+const MAX_GATE_TOPICS = 6;
 const DEFECT_CRITERIA: Record<string, string> = {
   ok: '成段的实质正文，学习者能正常阅读并获得知识',
   bot_wall: '机器人验证、访问拦截、要求开启 JavaScript 的中间页',
@@ -215,6 +234,27 @@ export function classifyMaterialVerdict(
   return { ...base, action: 'accept', reason: '通过' };
 }
 
+/**
+ * 主题级覆盖：`topic_<i>` 的 noul 概率 ≥ 阈值即算覆盖。
+ * 任一主题缺答（provider 少回/回错 key）时返回空覆盖集合，调用方据此回退字面口径，
+ * 不把「判不了」当成「没覆盖」。
+ */
+export function classifyTopicCoverage(
+  answers: Record<string, DecisionAnswer> | null | undefined,
+  expectedTopics: readonly string[],
+  coveredMin = 0.5
+): MaterialTopicCoverage | null {
+  if (!expectedTopics.length) return null;
+  const covered: string[] = [];
+  const missing: string[] = [];
+  for (let index = 0; index < expectedTopics.length; index += 1) {
+    const probability = answers?.[`topic_${index}`]?.noul;
+    if (typeof probability !== 'number') return null;
+    (probability >= coveredMin ? covered : missing).push(expectedTopics[index]);
+  }
+  return { covered, missing };
+}
+
 export async function gateMaterialDocument(
   input: MaterialGateInput,
   options: { timeoutMs?: number; signal?: AbortSignal } = {}
@@ -226,6 +266,21 @@ export async function gateMaterialDocument(
   }
 
   try {
+    // 主题级覆盖（2026-12-07）：每个期望主题一问，避免 choice 只能单选导致的丢标签。
+    // 上限 6 条：采集链的 need.queries 声明就是 1-3 条，留余量但不让闸门载荷膨胀。
+    const expectedTopics = (input.expectedTopics ?? [])
+      .map((item) => String(item || '').trim())
+      .filter(Boolean)
+      .slice(0, MAX_GATE_TOPICS);
+    const topicQuestions: Record<string, DecisionQuestion> = {};
+    expectedTopics.forEach((topic, index) => {
+      topicQuestions[`topic_${index}`] = {
+        type: 'noul',
+        question: `这段正文是否实质覆盖了主题「${topic}」？`,
+        instructions: '只有正文里存在围绕该主题展开的论述（不是出现同名词）才给高概率；只是在标题/导航/目录里被提到给低概率。',
+      };
+    });
+
     const response = await decide(
       {
         state: {
@@ -233,6 +288,7 @@ export async function gateMaterialDocument(
           页面标题: input.title,
           来源URL: input.url,
           正文节选: sampleForGate(text),
+          ...(expectedTopics.length ? { 期望覆盖主题: expectedTopics } : {}),
         },
         questions: {
           usable: {
@@ -261,6 +317,7 @@ export async function gateMaterialDocument(
             instructions:
               '这段正文里是否存在成段的连续论述（至少连续两三百字围绕同一主题展开，而不是导航项、短句堆叠、按钮文字、列表或评论区）？存在给高概率，只有碎片式页面元素给低概率。',
           },
+          ...topicQuestions,
         },
       },
       options
@@ -272,6 +329,7 @@ export async function gateMaterialDocument(
       proseMin: threshold('MATERIAL_GATE_PROSE_MIN', 0.5),
       rejectGenres: rejectGenresFromEnv(),
     });
+    const topicCoverage = classifyTopicCoverage(response.answers, expectedTopics, threshold('MATERIAL_GATE_TOPIC_COVER_MIN', 0.5));
     recordGateTelemetry(gateVerdict({
       gate: 'material-quality',
       action: verdict.action === 'accept' ? 'pass' : verdict.action === 'cap' ? 'cap' : 'drop',
@@ -285,9 +343,12 @@ export async function gateMaterialDocument(
         usable: verdict.usable,
         topicMatch: verdict.topicMatch,
         hasProse: verdict.hasProse,
+        topicCoverage: topicCoverage
+          ? { covered: topicCoverage.covered.length, missing: topicCoverage.missing.length }
+          : null,
       },
     }), { log: 'anomaly' });
-    return { ...verdict, provider: response.provider };
+    return { ...verdict, provider: response.provider, topicCoverage };
   } catch (error) {
     logger.warn('[material-quality-gate] 判定失败（fail-open，按放行处理）', {
       url: input?.url,

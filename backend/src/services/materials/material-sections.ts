@@ -30,6 +30,8 @@ export interface MaterialSectionWindow {
 export interface ActiveTaskMaterialExcerpt {
   materialId: string;
   materialName: string;
+  /** 文档级章节坐标（s-N）；结构化引用或语义召回命中时携带。 */
+  sectionId?: string | null;
   sectionTitle: string | null;
   quote: string | null;
   anchor: MaterialSectionWindow['anchor'];

@@ -39,9 +39,9 @@ export interface LearnerProgressResult {
   signal: LearningSignal;
   metrics: ProgressMetrics;
   recommendations: string[];
-  // 2026-11-21 止血：profile-progress-report 的唯一下游（completeTask 的 learningReport）
-  // 前端零消费，但每次任务完成都白跑一次 LLM。服务层停调用，字段固定回传 null
-  // 保住外部响应形状；提示词声明（prompts/core/profile-progress-report.yaml）保留以便回滚。
+  // 2026-11-21 止血 + 2026-12-07 完整退役：profile-progress-report 的唯一下游
+  // （completeTask 的 learningReport）前端零消费，但每次任务完成都白跑一次 LLM。
+  // 服务层停调用后字段固定回传 null 保住外部响应形状；skill 已从注册表/提示词清单移除。
   reasoning: string | null;
   suggestion: string | null;
 }
@@ -65,7 +65,7 @@ class LearnerProgressService {
       signal,
       metrics,
       recommendations,
-      // profile-progress-report 已停调用（前端零消费、白跑 LLM）：字段回传 null 保持响应形状
+      // profile-progress-report 已完整退役（前端零消费、白跑 LLM）：字段回传 null 保持响应形状
       reasoning: null,
       suggestion: null
     };

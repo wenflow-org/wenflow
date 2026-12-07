@@ -210,30 +210,22 @@ describe('教学回合超时取消（175-3）', () => {
     expect(abortedAtRelease).toBe(true);
   });
 
-  it('算式修复重调超时：重调的 signal 同样被 abort（随后放行原回复）', async () => {
+  it('算式算错只打遥测：不触发第二轮重调，原回复直接放行', async () => {
     const signals: Array<AbortSignal | undefined> = [];
-    let call = 0;
     mockTurnSkill.mockImplementation((_def: unknown, _input: unknown, options?: { abortSignal?: AbortSignal }) => {
-      call += 1;
       signals.push(options?.abortSignal);
-      // 首轮给出被确定性复算判定有误的算式（12×12 应为 144）→ 触发修复重调
-      if (call === 1) return Promise.resolve(turnSkillResult('我们算一下：12 × 12 = 134。'));
-      return new Promise(() => { /* 重调挂起 */ });
+      // 12×12 应为 144；2026-12-07 起语义检测只记遥测，不再为它重调一轮。
+      return Promise.resolve(turnSkillResult('我们算一下：12 × 12 = 134。'));
     });
 
     const session = sessionRecord();
     mockClaimOperation.mockResolvedValue(claim(session));
 
-    const pending = processStudentMessage('sess-1', '我算算看', {
+    const result = await processStudentMessage('sess-1', '我算算看', {
       operationClaim: claim(session) as never,
     });
-    // 修复重调阈值 90s（ARITHMETIC_REPAIR_TIMEOUT_MS）
-    await jest.advanceTimersByTimeAsync(90_001);
-    const result = await pending;
 
-    expect(signals).toHaveLength(2);
-    expect(signals[1]?.aborted).toBe(true);
-    // 修复失败不阻塞课堂：按原回复放行
+    expect(signals).toHaveLength(1);
     expect(result.aiResponse).toContain('12 × 12 = 134');
   });
 });

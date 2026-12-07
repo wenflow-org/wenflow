@@ -88,7 +88,6 @@ import {
   resolveCheckpointDraft,
 } from './blackbox-checkpoint'
 import { computeStageCoverage, normalizeObservedStage } from './run-outcome'
-import { buildProbeAnswers, type ProbePrompt } from './probe-answers'
 import { detectTeacherOverload } from './cognitive-load'
 import { shouldFreezeSimulatorRoute } from './simulator-route-policy'
 import type {
@@ -525,25 +524,9 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
           return { action, result: await this.act(sessionId, operatorId, action) }
         }
         const shouldConfirm = latest.availableActions.includes('confirm_proposal') && output?.learnerState?.readyToAdvance === true
-        // C1（2026-11-21）：确认时把前置自测作答一起提交。题目在上一轮观测的旁路诊断里
-        // （platform-user-adapter 从 confirmedProposal 抽取，含判分键，不回流学习者）；
-        // 作答按画像 struggleConcepts 确定性生成：卡点命中→故意答错，否则答对。
-        const lastDiagnostic = state.blackbox?.refereeTrace?.slice(-1)[0]?.diagnostic as Record<string, unknown> | undefined
-        const probePrompts = Array.isArray(lastDiagnostic?.probePrompts)
-          ? lastDiagnostic.probePrompts as ProbePrompt[]
-          : []
-        const probeAnswers = shouldConfirm
-          ? buildProbeAnswers(
-              probePrompts,
-              Array.isArray(learner?.struggleConcepts)
-                ? learner.struggleConcepts.filter((item): item is string => typeof item === 'string' && !!item.trim())
-                : []
-            )
-          : []
         action = {
           type: shouldConfirm ? 'confirm_proposal' : 'chat',
-          text: output.reply,
-          ...(shouldConfirm && probeAnswers.length ? { probeAnswers } : {})
+          text: output.reply
         }
         await this.persistPrivateState(session, state, 'goal', output.learnerState, {
           emotion: output.emotion,

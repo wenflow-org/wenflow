@@ -48,26 +48,22 @@ export interface StageDesignLike {
   subtasks: unknown[];
 }
 
-export type CrossStageDedupMode = 'observe' | 'drop';
-
-export function resolveCrossStageDedupMode(explicit?: CrossStageDedupMode): CrossStageDedupMode {
-  if (explicit === 'observe' || explicit === 'drop') return explicit;
-  return process.env.CROSS_STAGE_DEDUP_MODE === 'drop' ? 'drop' : 'observe';
-}
+/** 2026-12-07：删除模式退役，仅保留观测口径。 */
+export type CrossStageDedupMode = 'observe';
 
 /**
- * 执行跨阶段复读闸（2026-12-06 默认降级为非破坏性观测）：
- * - mode === 'observe'（默认）：只记录告警与降级台账，不再不可逆删除已生成的课，返回 0；
- * - mode === 'drop'（显式传参或 CROSS_STAGE_DEDUP_MODE=drop）：就地删除复读任务并返回删除条数。
+ * 执行跨阶段复读观测（2026-12-07：删除路径整体退役）：
+ * 只记录告警与降级台账，**永不**删除已生成的课，返回固定 0。
+ *
+ * 此前保留 `CROSS_STAGE_DEDUP_MODE=drop` 开关，但删课依据是标题相似度（中文语义），
+ * 误删不可逆；改为「先观测、复现后按样本修」，不再预置破坏性分支。
  */
 export function applyCrossStageDedup(input: {
   pathId: string;
   existingStageTitles: Map<number, string[]>;
   stageDesignOutputs: StageDesignLike[];
-  mode?: CrossStageDedupMode;
 }): number {
   const { pathId, existingStageTitles, stageDesignOutputs } = input;
-  const mode = resolveCrossStageDedupMode(input.mode);
   const designedByNumber = new Map(stageDesignOutputs.map((stage) => [stage.stageNumber, stage]));
   const dedupStages = [...new Set([
     ...existingStageTitles.keys(),
@@ -85,35 +81,24 @@ export function applyCrossStageDedup(input: {
   const dedup = dropCrossStageDuplicates(dedupStages as CrossStageDedupStage<{ title?: string }>[], { threshold: CROSS_STAGE_DEDUP_THRESHOLD });
   if (dedup.dropped.length === 0) return 0;
 
-  if (mode === 'drop') {
-    for (const stage of dedup.stages) {
-      const target = designedByNumber.get(stage.stageNumber);
-      if (target) target.subtasks = stage.subtasks;
-    }
-  }
-
-  logger.warn(
-    mode === 'drop' ? '[stage-cross-stage-dedup] 删除跨阶段复读任务' : '[stage-cross-stage-dedup] 检出跨阶段近似复读任务（observe 模式保留不删）',
-    {
-      pathId,
-      mode,
-      detected: dedup.dropped.length,
-      designedTasks: stageDesignOutputs.reduce((n, stage) => n + stage.subtasks.length, 0),
-      samples: dedup.dropped.slice(0, 5).map(
-        (dropped) => `M${dropped.stageNumber}「${dropped.title.slice(0, 22)}」≈M${dropped.duplicateOfStage}(${dropped.similarity})`,
-      ),
-    },
-  );
+  logger.warn('[stage-cross-stage-dedup] 检出跨阶段近似复读任务（observe，保留不删）', {
+    pathId,
+    detected: dedup.dropped.length,
+    designedTasks: stageDesignOutputs.reduce((n, stage) => n + stage.subtasks.length, 0),
+    samples: dedup.dropped.slice(0, 5).map(
+      (dropped) => `M${dropped.stageNumber}「${dropped.title.slice(0, 22)}」≈M${dropped.duplicateOfStage}(${dropped.similarity})`,
+    ),
+  });
   recordDegradation({
     source: 'generation/stage-cross-stage-dedup',
     faultCategory: 'CONTENT_DEDUP_DROPPED',
     severity: 'P3_NOTICE',
     impactedDimensions: ['stage-tasks'],
-    mitigationApplied: mode === 'drop' ? 'drop-cross-stage-duplicate-titles' : 'observe-cross-stage-duplicate-titles',
-    rootCauseMessage: `pathId=${pathId} mode=${mode} count=${dedup.dropped.length}: ${dedup.dropped
+    mitigationApplied: 'observe-cross-stage-duplicate-titles',
+    rootCauseMessage: `pathId=${pathId} count=${dedup.dropped.length}: ${dedup.dropped
       .slice(0, 10)
       .map((dropped) => `M${dropped.stageNumber}「${dropped.title}」≈M${dropped.duplicateOfStage}(${dropped.similarity})`)
       .join('；')}`,
   });
-  return mode === 'drop' ? dedup.dropped.length : 0;
+  return 0;
 }

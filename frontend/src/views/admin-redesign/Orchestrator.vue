@@ -52,7 +52,7 @@
          「字段路由」降为该阶段内的二级页签（见下方 orch-stage-view）。
          声明漂移 / 变更审计不在本页：前者并回健康中心检查项，后者归审计日志。
          键盘契约（审核 #97）：role=tablist/tab 兑现 roving tabindex + 左右方向键循环切换。 -->
-    <div class="orch-top-bar">
+    <div v-if="stages.length || !topoFailure" class="orch-top-bar">
       <div class="tabs orch-top-tabs" role="tablist" aria-label="字段流转视图" @keydown="onTopTabKeydown">
         <button
           id="orch-tab-overview"
@@ -99,9 +99,9 @@
           <h3 class="mk-card__title">管线总览</h3>
           <div class="mk-card__head-right">
             <div class="orch-legend" aria-label="连线图例">
-              <span class="orch-legend__item"><i class="orch-legend__line orch-legend__line--trunk" aria-hidden="true"></i>主干移交</span>
-              <span class="orch-legend__item"><i class="orch-legend__line orch-legend__line--base" aria-hidden="true"></i>学情闭环</span>
-              <span class="orch-legend__item"><i class="orch-legend__line orch-legend__line--bypass" aria-hidden="true"></i>仿真注入</span>
+              <span class="orch-legend__item" title="主干移交：阶段之间的主链交付"><i class="orch-legend__line orch-legend__line--trunk" aria-hidden="true"></i>主干</span>
+              <span class="orch-legend__item" title="学情闭环：底座向主干反向校准"><i class="orch-legend__line orch-legend__line--base" aria-hidden="true"></i>闭环</span>
+              <span class="orch-legend__item" title="仿真注入：虚拟学习者旁路驱动"><i class="orch-legend__line orch-legend__line--bypass" aria-hidden="true"></i>旁路</span>
             </div>
             <span v-if="stages.length" class="mk-card__meta" :title="skillKpiTitle">{{ stages.length }} 阶段 · {{ totalSkills }} 个编排节点</span>
           </div>
@@ -205,7 +205,6 @@
                       <p class="orch-node__duty">{{ TRUNK_COPY[id].duty }}</p>
                       <div class="orch-node__parts">
                         <span v-for="p in stageParts(id)" :key="p" class="orch-node__part mono" :title="stagePartFull(id, p)">{{ p }}</span>
-                        <span v-if="stageMoreOf(id) > 0" class="orch-node__part orch-node__part--more">+{{ stageMoreOf(id) }}</span>
                       </div>
                       <div class="orch-node__foot">
                         <span>{{ agentMetaOf(id) }}</span>
@@ -263,7 +262,6 @@
                   <p class="orch-node__duty">沉淀掌握度、错因与复习排期，反向校准路径规划与课堂引导</p>
                   <div class="orch-node__parts">
                     <span v-for="p in stageParts('profile')" :key="p" class="orch-node__part mono" :title="stagePartFull('profile', p)">{{ p }}</span>
-                    <span v-if="stageMoreOf('profile') > 0" class="orch-node__part orch-node__part--more">+{{ stageMoreOf('profile') }}</span>
                   </div>
                   <div class="orch-node__foot">
                     <span>{{ agentMetaOf('profile') }}</span>
@@ -291,7 +289,6 @@
                   <p class="orch-node__duty">虚拟学习者注入主干流程并产出质量评审</p>
                   <div class="orch-node__parts">
                     <span v-for="p in stageParts('simulation')" :key="p" class="orch-node__part mono" :title="stagePartFull('simulation', p)">{{ p }}</span>
-                    <span v-if="stageMoreOf('simulation') > 0" class="orch-node__part orch-node__part--more">+{{ stageMoreOf('simulation') }}</span>
                   </div>
                   <div class="orch-node__foot">
                     <span>{{ agentMetaOf('simulation') }}</span>
@@ -314,16 +311,6 @@
          未访问过的页签仍不挂载（不在首屏白拉数据）。阶段切换仍按原契约重取
          （DataFlowGraph 的 :key 与 FieldRoutingTable 的 watch(stage)）。 -->
     <div v-if="pane !== 'overview'" id="orch-stage-view" role="tabpanel" :aria-labelledby="`orch-tab-${active}`" class="orch-stage-view">
-    <!-- 三层机制提到阶段页顶部（2026-12-05 用户走查 Request D）：它原只活在右侧检视抽屉里，
-         点开才看得到、收起就忘，而它恰是理解「本阶段字段由谁产出、谁在把关」的第一性问题。
-         三张结构化卡片平铺，一处讲完，抽屉里不再复读。 -->
-    <StageMechanismCards :stage="current || null" :gate-overview="gateOverview" />
-
-    <!-- 流转工作台（2026-12-05 用户走查 Request D + 第二轮收尾）：
-         原先三层机制卡下方还挂着一整条只剩「字段流转」一项的二级页签栏，
-         再往下才是「分组表 | 连线图」切换——三层导航叠着，白吃两层垂直高度。
-         现撤掉那条孤立页签栏：「分组表 | 连线图」与「查看编排文件」并进工作台
-         自己的一条工具栏（见 StageFlowBoard）。 -->
     <div
       v-if="current && visitedPanes.has('journey')"
       id="orch-pane-journey"
@@ -341,11 +328,16 @@
         :lineage-entries="lineageEntries"
         :reload-tick="flowKey"
         :global-index="globalFieldIndex"
+        :mechanism-summary="stageMechanismSummary"
         @changed="onRoutingChanged"
         @stage="onStageChange"
         @open-field="(c) => inspectField(c.fieldId)"
         @open-global-field="onOpenGlobalField"
-      />
+      >
+        <template #mechanisms>
+          <StageMechanismCards :stage="current || null" :gate-overview="gateOverview" />
+        </template>
+      </StageFlowBoard>
     </div>
     </div><!-- /orch-stage-view -->
 
@@ -375,6 +367,8 @@
         :gate-overview="gateOverview"
         :lineage-entries="lineageEntries"
         :active-routing="inspectedRouting"
+        :active-chip="inspectedChip"
+        :prompt-role-meta="promptRoleMeta"
         :stage-writable="inspectedStageWritable"
         @close="closeInspector"
         @open-journey="onDrawerOpenJourney"
@@ -596,6 +590,7 @@ async function loadDrift() {
 const driftCount = computed(() => driftReport.value.totalDriftCount ?? driftReport.value.items.length)
 /** 页头副文：编排文件份数 · 运行时定义条数（读不到显「—」，不冒充 0） */
 const defsNote = computed(() => {
+  if (topoFailure.value && !stages.value.length) return '编排数据未加载'
   if (!defsLoaded.value && !defsFailed.value) return ''
   if (!orchCount.value && !skillDefCount.value && !defsFailed.value) return ''
   return `编排 ${orchCount.value} 份 · 定义 ${defsFailed.value ? '—' : skillDefCount.value} 条`
@@ -835,6 +830,12 @@ async function loadGateTelemetry() {
 function gateSummaryOf(stageId: string) {
   return gateOverview.value?.byStage?.[stageId] || null
 }
+const stageMechanismSummary = computed(() => {
+  const s = current.value
+  if (!s) return ''
+  const g = gateSummaryOf(s.id)
+  return `主 LLM ${s.skills.length} · 硬闸 ${g?.codeGates ?? 0} · 决策门 ${g?.decisionGates ?? 0}`
+})
 
 /* ===== 阶段运行脉搏（近 7 天真实调用量） =====
    数据源是 agent_call_logs 的时间窗口聚合，**不是** gateOverview.byStage.calls：
@@ -898,6 +899,11 @@ const inspectedBlastRadius = computed(() => {
   return buildFieldBlastRadius(globalFieldIndex.value, inspectedFieldId.value)
 })
 const inspectedStageWritable = computed(() => Boolean(stageDetailsById.value[active.value]?.writable))
+const inspectedChip = computed(() => {
+  if (inspectorMode.value !== 'field' || !inspectedFieldId.value) return null
+  const chips = stageFlowById.value[active.value]?.routings || []
+  return chips.find((c) => c.fieldId === inspectedFieldId.value) || null
+})
 const inspectedRouting = computed<EditableRouting | null>(() => {
   if (inspectorMode.value !== 'field' || !inspectedFieldId.value) return null
   const detail = stageDetailsById.value[active.value]
@@ -1074,7 +1080,6 @@ function agentMetaOf(stageId: string): string {
    判据是**剩余部分本身是否还是个复合词**（还含 `-`）：是复合词说明阶段前缀只是
    冗余限定语，可以剥；是单词说明阶段前缀就是它名字的一部分，必须保留。
    卡片宽度只有 ~290px，超长 id 靠 ellipsis 收，全名始终在 title 里。 */
-const STAGE_PARTS_LIMIT = 3
 /** 阶段前缀剥离：只在剩余部分仍是复合词时剥 */
 function shortSkillName(stageId: string, skillId: string): string {
   const bare = skillId.replace(/^skill:/, '')
@@ -1085,11 +1090,7 @@ function shortSkillName(stageId: string, skillId: string): string {
 }
 function stageParts(stageId: string): string[] {
   const skills = stageOf(stageId)?.skills || []
-  return skills.slice(0, STAGE_PARTS_LIMIT).map((s) => shortSkillName(stageId, s.id))
-}
-function stageMoreOf(stageId: string): number {
-  const total = stageOf(stageId)?.skills.length || 0
-  return Math.max(0, total - STAGE_PARTS_LIMIT)
+  return skills.map((s) => shortSkillName(stageId, s.id))
 }
 /** 零件全名（title 用）：卡片里显示的是剥过前缀的短名，悬停给原始 id */
 function stagePartFull(stageId: string, shown: string): string {
@@ -1741,7 +1742,6 @@ html[data-theme='dark'] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.orch-node__part--more { color: var(--mk-faint); }
 .orch-node__foot {
   display: flex;
   align-items: center;
@@ -1818,6 +1818,26 @@ html[data-theme='dark'] {
 .orch-diagram.is-focus .orch-node:not(.is-hot),
 .orch-diagram.is-focus .orch-edge-pill:not(.is-hot) {
   opacity: 0.35;
+}
+
+/* 常规桌面（≤1500px，含侧栏展开的 1280 笔记本）：画布按容器收窄。
+   原 1080px 下限 + 248px 主干卡 + 164px 走廊在 1280 视口会把 03 卡和仿真卡切出右缘；
+   这里把节点/走廊/内边距统一降一档，让五块在一屏内完整可读。 */
+@media (max-width: 1500px) {
+  .orch-canvas { padding: 20px 24px; }
+  .orch-zone { padding: 16px 16px 14px; }
+  .orch-diagram { min-width: 0; gap: 36px; }
+  .orch-node { padding: 10px 12px; }
+  .orch-node--start { width: 96px; flex-basis: 96px; padding: 8px 10px; }
+  .orch-node--trunk { flex: 1 1 220px; min-width: 200px; max-width: 280px; }
+  .orch-corridor { flex: 1 1 120px; min-width: 96px; max-width: 150px; }
+  .orch-corridor--start { flex: 0 0 44px; min-width: 44px; max-width: 44px; }
+  .orch-tier--support { gap: 18px; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+  /* 卡片变窄后底栏的「N Skill · N 硬闸 · N 决策门」会顶到按钮被截成省略号；
+     折行比截断好读，按钮仍靠右。 */
+  .orch-node__foot { flex-wrap: wrap; row-gap: 4px; }
+  .orch-node__foot > span { white-space: normal; overflow: visible; }
+  .orch-node__enter { margin-left: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -21,6 +21,7 @@ import { logger } from '../../utils/logger';
 import { getCanonicalAgentId } from '../../services/agent-manifest.service';
 import { parsePromptSchema } from '../../services/prompt-schema';
 import { listTopLevelAgents, listSkillsOfAgent } from '../../services/agent-manifest.service';
+import { promptHotReloadService } from '../../services/prompt-hot-reload.service';
 
 const router = Router();
 router.use(rejectPromptOpsRuntimeMutation);
@@ -461,6 +462,28 @@ router.get('/skill-catalog', async (_req: Request, res: Response) => {
       error: error.message || '加载 skill 目录失败',
     });
   }
+});
+
+router.get('/reload-status', (_req: Request, res: Response) => {
+  return res.json({
+    success: true,
+    data: promptHotReloadService.getStatus(),
+  });
+});
+
+router.post('/reload', async (_req: Request, res: Response) => {
+  const result = await promptHotReloadService.reloadNow('manual');
+  if (!result.ok) {
+    return res.status(500).json({
+      success: false,
+      error: { message: result.error || '提示词热重载失败' },
+      data: result,
+    });
+  }
+  return res.json({
+    success: true,
+    data: result,
+  });
 });
 
 export default router;

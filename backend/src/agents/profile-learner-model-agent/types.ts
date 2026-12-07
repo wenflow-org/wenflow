@@ -3,7 +3,7 @@
  */
 
 export type MetacognitionLevel = 'high' | 'medium' | 'low';
-export type ConfusionPattern = 'concept-confusion' | 'application-difficulty' | 'principle-misunderstanding' | 'none';
+export type ConfusionPattern = 'concept-confusion' | 'application-difficulty' | 'principle-misunderstanding' | 'terminology-barrier' | 'none';
 export type TheoryVsPractice = 'theory-first' | 'practice-first' | 'balanced';
 export type SessionLength = 'short' | 'medium' | 'long';
 export type MotivationTrigger = 'interest' | 'problem-solving' | 'external-pressure' | 'career';
@@ -97,6 +97,8 @@ export interface LearnerGoalNarratives {
   backgroundExperience?: string;
   painPoints?: string[];
   learningSignal?: unknown;
+  /** goal 标出的疑似前置（未验证假设，≤2 条）；Teaching 首课据此自然验证，不作硬缺口 */
+  suspectedPrerequisites?: string[];
   currentLevel?: string;
   availableTime?: string;
 }

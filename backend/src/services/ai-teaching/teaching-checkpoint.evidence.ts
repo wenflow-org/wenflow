@@ -309,8 +309,16 @@ export async function resolveAnchorProbeTarget(params: {
   masteredLastSeenAt?: Record<string, string> | null;
   messageCount: number;
   now: Date;
+  /**
+   * 本节契约还缺独立证据的 KC（2026-12-07）。非空时本轮**不出锚题**——探针复用检查点槽位，
+   * 锚题探的是上一课已掌握/在挣扎的概念，一旦抢占，契约缺口这个 KC 就落不了证据，
+   * 整节课 met=false，最后卡住「完成任务」。契约缺口优先于测量深化。
+   */
+  contractGapKcs?: readonly string[] | null;
 }): Promise<AnchorProbePlan | null> {
   if (!params.emitCheckpoint) return null;
+  // 契约缺口轮让位：把本轮唯一的检查点槽位留给契约要求的 KC。
+  if (Array.isArray(params.contractGapKcs) && params.contractGapKcs.length > 0) return null;
   try {
     const rows = await prisma.learner_evidence.findMany({
       where: { userId: params.userId, evidenceType: 'anchor:result' },

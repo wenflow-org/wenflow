@@ -392,7 +392,7 @@ coreHash 写入侧 = 编译发布流程（与 sourceHash 同批落库）；判�
 
 - generator：teaching-opening
 - extractor：skill-compiler、profile-state-review
-- copywriter：profile-progress-report、skill-author
+- copywriter：skill-author
 - distiller：profile-concept-consolidate、profile-concept-load、teaching-replan-attribution
 
 **平台直调（`registrationPoint: platform-direct`，service 直调、不进业务编排链）**

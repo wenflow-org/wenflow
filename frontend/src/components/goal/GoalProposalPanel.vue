@@ -39,28 +39,6 @@
         </ol>
       </div>
 
-      <div v-if="proposal.probes.length" class="proposal__probes">
-        <span class="proposal__stages-label">快速自测（可选）</span>
-        <div v-for="p in proposal.probes" :key="p.probeId" class="probe">
-          <p class="probe__q">{{ p.question }}</p>
-          <div class="probe__opts">
-            <button
-              v-for="o in p.options"
-              :key="o.id"
-              type="button"
-              class="probe__opt"
-              :class="{ 'probe__opt--on': probeAnswers[p.probeId] === o.id }"
-              :disabled="readonly || readonlyReview || probeDisabled"
-              @click="$emit('pick-probe', { probe: p, optionId: o.id })"
-            ><b>{{ o.id }}</b> {{ o.text }}</button>
-          </div>
-        </div>
-        <p v-if="probeReceipt && !readonly" class="probe__receipt">{{ probeReceipt }}</p>
-        <p v-if="!readonly && droppedProbeAnswers" class="probe__receipt probe__receipt--warn">
-          方案更新后题目变了，之前答过的 {{ droppedProbeAnswers }} 道已失效，请重新作答。
-        </p>
-      </div>
-
       <div v-if="error && !readonly && !readonlyReview" class="errorbar">
         确认失败，请重试。<button type="button" class="errorbar__retry" @click="$emit('retry')">重试</button>
       </div>
@@ -94,7 +72,7 @@ import { stageHead, stageTail, type GoalProposal } from './goalProposal'
 
 const props = withDefaults(defineProps<{
   proposal: GoalProposal | null
-  /** 管理台只读：隐藏关闭 / 确认 / 补充 / 错误与自测交互 */
+  /** 管理台只读：隐藏关闭 / 确认 / 补充 / 错误交互 */
   readonly?: boolean
   /** 管理台嵌入右栏：去掉弹窗外框与最大宽度，head 可省略 */
   embedded?: boolean
@@ -106,10 +84,6 @@ const props = withDefaults(defineProps<{
   title?: string
   closable?: boolean
   materialCount?: number
-  probeAnswers?: Record<string, string>
-  probeDisabled?: boolean
-  probeReceipt?: string
-  droppedProbeAnswers?: number
   error?: string
   /** 确认提交中：主按钮原位变「正在创建路径…」，不再卸载弹窗 */
   confirming?: boolean
@@ -122,10 +96,6 @@ const props = withDefaults(defineProps<{
   title: '为你整理的学习方向',
   closable: true,
   materialCount: 0,
-  probeAnswers: () => ({}),
-  probeDisabled: false,
-  probeReceipt: '',
-  droppedProbeAnswers: 0,
   error: '',
   confirming: false,
 })
@@ -135,7 +105,6 @@ defineEmits<{
   confirm: []
   supplement: []
   retry: []
-  'pick-probe': [payload: { probe: GoalProposal['probes'][number]; optionId: string }]
 }>()
 
 const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.readonlyReview ? '路径预览 · 已确认' : '路径预览 · 请确认'))
@@ -273,54 +242,6 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
 }
 .pstep > div { font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.5; color: color-mix(in srgb, var(--mk-ink) 84%, transparent); }
 .pstep strong { font-weight: 700; color: var(--mk-ink); }
-.proposal__probes { display: grid; gap: 10px; width: 100%; text-align: left; }
-.probe {
-  display: grid;
-  gap: 10px;
-  padding: 13px 14px;
-  border: 1px solid var(--mk-line);
-  border-radius: 12px;
-  background: var(--mk-surface);
-}
-.proposal--embedded .probe { padding: 10px; }
-.probe__q { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; color: var(--mk-ink); line-height: 1.55; }
-.probe__receipt { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--mk-muted); }
-.probe__receipt--warn { color: var(--mk-amber); }
-.probe__opts { display: grid; gap: 8px; }
-.probe__opt {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  text-align: left;
-  padding: 10px 12px;
-  border: 1px solid var(--mk-line);
-  border-radius: 8px;
-  background: var(--mk-surface);
-  font: inherit;
-  font-size: calc(13px * var(--mk-fs-scale));
-  color: var(--mk-ink);
-  cursor: pointer;
-  transition: border-color 0.15s, background 0.15s, transform var(--mk-dur-fast) var(--mk-ease-out);
-}
-.probe__opt b {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 6px;
-  display: grid;
-  place-items: center;
-  font-size: calc(12px * var(--mk-fs-scale));
-  background: color-mix(in srgb, var(--mk-ink) 8%, transparent);
-  color: var(--mk-muted);
-}
-.probe__opt:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--mk-blue) 40%, var(--mk-line));
-  background: color-mix(in srgb, var(--mk-blue) 4%, var(--mk-surface));
-}
-.probe__opt:active:not(:disabled) { transform: scale(0.98); }
-.probe__opt--on { border-color: var(--mk-blue); background: color-mix(in srgb, var(--mk-blue) 7%, var(--mk-surface)); }
-.probe__opt--on b { background: var(--mk-blue); color: var(--mk-on-fill); }
-.probe__opt:disabled { cursor: default; opacity: 0.92; }
 .proposal__note { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--mk-muted); }
 .errorbar {
   display: flex;

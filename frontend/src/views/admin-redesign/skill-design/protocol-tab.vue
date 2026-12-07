@@ -63,7 +63,13 @@
           <section class="sdp-io">
             <header class="sdp-io__head">
               <h4 class="sdp-io__title">输出契约</h4>
-              <span class="sdp-io__count">{{ readOutputs.length }}</span>
+              <span class="sdp-io__count">{{ nestedOutputCount > 0 ? `${readOutputs.length} 顶层 · ${nestedOutputCount} 子字段` : readOutputs.length }}</span>
+              <button
+                v-if="nestedOutputCount > 0"
+                type="button"
+                class="mk-link sdp-io__toggle"
+                @click="toggleAllChildren"
+              >{{ allCollapsed ? '展开子字段' : '收起子字段' }}</button>
             </header>
             <div v-if="readOutputs.length" class="sdp-tbl__scroll">
               <table class="sdp-tbl sdp-tbl--no-src">
@@ -80,10 +86,42 @@
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="(f, i) in readOutputs" :key="`out-${f.name}-${i}`">
-                    <td class="mono sdp-tbl__name" :title="f.name || ''">{{ f.name || '—' }}</td>
-                    <td class="mono sdp-tbl__type">{{ f.type || '—' }}</td>
-                    <td class="sdp-tbl__desc" :title="cleanDesc(f.desc || '')">{{ cleanDesc(f.desc || '—') }}</td>
+                  <tr
+                    v-for="row in outputTreeRows"
+                    :key="row.key"
+                    :class="{ 'sdp-tbl__row--nested': row.depth > 0 }"
+                  >
+                    <td
+                      class="mono sdp-tbl__name"
+                      :style="row.depth > 0 ? { paddingLeft: `${8 + row.depth * 18}px` } : undefined"
+                      :title="row.field.name || ''"
+                    >
+                      <button
+                        v-if="row.hasChildren"
+                        type="button"
+                        class="sdp-tree-btn"
+                        :aria-expanded="!collapsedKeys.has(row.key)"
+                        :aria-label="`${collapsedKeys.has(row.key) ? '展开' : '收起'} ${row.field.name || '子字段'}`"
+                        @click="toggleNode(row.key)"
+                      >{{ collapsedKeys.has(row.key) ? '▸' : '▾' }}</button>
+                      <span v-else-if="row.depth > 0" class="sdp-tree-branch" aria-hidden="true">└</span>
+                      <span>{{ row.field.name || '—' }}</span>
+                      <span v-if="row.hasChildren" class="sdp-tree-count">{{ row.childCount }} 项</span>
+                    </td>
+                    <td class="mono sdp-tbl__type">
+                      <span>{{ row.field.type || '—' }}</span>
+                      <span v-if="row.field.enumValues?.length" class="sdp-enum-count">枚举 {{ row.field.enumValues.length }}</span>
+                    </td>
+                    <td class="sdp-tbl__desc sdp-tbl__desc--full" :title="cleanDesc(row.field.desc || '')">
+                      <div>{{ cleanDesc(row.field.desc || '—') }}</div>
+                      <div v-if="row.field.enumValues?.length" class="sdp-enum-list">
+                        <span
+                          v-for="val in row.field.enumValues"
+                          :key="val"
+                          class="sdp-enum-chip mono"
+                        >{{ val }}</span>
+                      </div>
+                    </td>
                   </tr>
                 </tbody>
               </table>
@@ -166,8 +204,16 @@
 
         <template v-if="sourceView === 'prompt'">
           <div class="sdp-src__meta">
-            <span>{{ promptState }}</span>
-            <button type="button" class="mk-link" @click="emit('open-prompt')">查看 Prompt</button>
+            <span>{{ promptMetaLabel }}</span>
+            <div class="sdp-src__actions">
+              <button
+                v-if="compiledDiffersFromLive"
+                type="button"
+                class="mk-link"
+                @click="promptVariant = promptVariant === 'compiled' ? 'live' : 'compiled'"
+              >{{ promptVariant === 'compiled' ? '看线上生效版' : '看 YAML 编译版' }}</button>
+              <button type="button" class="mk-link" @click="emit('open-prompt')">查看 Prompt</button>
+            </div>
           </div>
           <!-- P0 错误态（2026-11-11）：拉取失败时此前只剩一句「暂无生效 Prompt。」——
                把「请求失败」读成「确实没有生效版本」。失败给可读原因 + 重试，空态只在成功但无版本时出现。 -->
@@ -175,7 +221,7 @@
             <span class="mk-alert__msg">生效 Prompt 加载失败：{{ promptError }}</span>
             <button type="button" class="mk-alert__btn" @click="emit('reload')">重试</button>
           </div>
-          <pre v-else class="sdp-pw__pre sdp-pw__pre--scroll">{{ systemPrompt || '暂无生效 Prompt。' }}</pre>
+          <pre v-else class="sdp-pw__pre sdp-pw__pre--scroll">{{ displayedPrompt || '暂无生效 Prompt。' }}</pre>
         </template>
 
         <template v-else>
@@ -240,11 +286,30 @@ function onSourceTabKeydown(e: KeyboardEvent) {
   onTabRowKeydown(e, (i) => { sourceView.value = i === 0 ? 'prompt' : 'yaml' })
 }
 
-interface CoreField { name?: string; type?: string; ref?: string; desc?: string; note?: string }
+interface CoreField {
+  name?: string
+  type?: string
+  ref?: string
+  desc?: string
+  note?: string
+  required?: boolean
+  enumValues?: string[]
+  properties?: CoreField[]
+}
+interface OutputTreeRow {
+  key: string
+  field: CoreField
+  depth: number
+  hasChildren: boolean
+  childCount: number
+}
 const coreText = ref('')
+const coreCompiledBody = ref('')
 const coreSnap = ref<Record<string, unknown> | null>(null)
 const coreLoaded = ref(false)
 const coreMissing = ref(false)
+const promptVariant = ref<'compiled' | 'live'>('compiled')
+const collapsedKeys = ref<Set<string>>(new Set())
 let coreRequested = false
 
 /** core YAML 的 inputs 声明（来源前缀人话） */
@@ -252,6 +317,87 @@ const readInputs = computed<CoreField[]>(() => (coreSnap.value?.inputs ?? []) as
 /** core YAML 的 fields 声明 = 这个 Skill 的产出契约。
  *  2026-12-05：此前只能切到 YAML 源码里逐行找 fields，运营/开发无法在上半屏看清输出边界。 */
 const readOutputs = computed<CoreField[]>(() => (coreSnap.value?.fields ?? []) as CoreField[])
+
+function flattenOutputFields(
+  fields: CoreField[],
+  collapsed: Set<string>,
+  depth = 0,
+  prefix = ''
+): OutputTreeRow[] {
+  const rows: OutputTreeRow[] = []
+  fields.forEach((field, idx) => {
+    const key = prefix ? `${prefix}.${field.name || idx}` : `${field.name || idx}`
+    const children = Array.isArray(field.properties) ? field.properties : []
+    const hasChildren = children.length > 0
+    rows.push({ key, field, depth, hasChildren, childCount: children.length })
+    if (hasChildren && !collapsed.has(key)) {
+      rows.push(...flattenOutputFields(children, collapsed, depth + 1, key))
+    }
+  })
+  return rows
+}
+
+function countNestedFields(fields: CoreField[]): number {
+  let count = 0
+  for (const f of fields) {
+    if (Array.isArray(f.properties) && f.properties.length > 0) {
+      count += f.properties.length + countNestedFields(f.properties)
+    }
+  }
+  return count
+}
+
+function collectParentKeys(fields: CoreField[], prefix = ''): string[] {
+  const keys: string[] = []
+  fields.forEach((f, idx) => {
+    const key = prefix ? `${prefix}.${f.name || idx}` : `${f.name || idx}`
+    if (Array.isArray(f.properties) && f.properties.length > 0) {
+      keys.push(key)
+      keys.push(...collectParentKeys(f.properties, key))
+    }
+  })
+  return keys
+}
+
+const outputTreeRows = computed(() => flattenOutputFields(readOutputs.value, collapsedKeys.value))
+const nestedOutputCount = computed(() => countNestedFields(readOutputs.value))
+const parentKeys = computed(() => collectParentKeys(readOutputs.value))
+const allCollapsed = computed(
+  () => parentKeys.value.length > 0 && parentKeys.value.every((k) => collapsedKeys.value.has(k))
+)
+
+function toggleNode(key: string) {
+  const next = new Set(collapsedKeys.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  collapsedKeys.value = next
+}
+
+function toggleAllChildren() {
+  collapsedKeys.value = allCollapsed.value ? new Set() : new Set(parentKeys.value)
+}
+
+const compiledDiffersFromLive = computed(() =>
+  Boolean(
+    coreCompiledBody.value.trim() &&
+      props.systemPrompt.trim() &&
+      coreCompiledBody.value.trim() !== props.systemPrompt.trim()
+  )
+)
+
+const displayedPrompt = computed(() => {
+  if (coreCompiledBody.value && promptVariant.value === 'compiled') {
+    return coreCompiledBody.value
+  }
+  return props.systemPrompt
+})
+
+const promptMetaLabel = computed(() => {
+  if (compiledDiffersFromLive.value && promptVariant.value === 'compiled') {
+    return '按当前 YAML 编译 · 与线上生效不同'
+  }
+  return props.promptState
+})
 function cleanDesc(raw: string): string {
   return raw.replace(/\*\*([^*]+)\*\*/g, '$1')
 }
@@ -314,13 +460,17 @@ async function ensureCoreLoaded() {
     const res = await adminPromptWorkbenchApi.getCore(id)
     if (id !== props.skillId) return
     coreText.value = res.data?.raw || ''
+    coreCompiledBody.value = res.data?.compiledBody || ''
     coreSnap.value = (res.data?.core || null) as Record<string, unknown> | null
     coreLoaded.value = true
     coreMissing.value = false
   } catch (e) {
     if (id !== props.skillId) return
     coreText.value = ''
+    coreCompiledBody.value = ''
     coreSnap.value = null
+    promptVariant.value = 'compiled'
+    collapsedKeys.value = new Set()
     coreLoaded.value = false
     coreMissing.value = true
     const status = (e as { response?: { status?: number } })?.response?.status
@@ -373,7 +523,10 @@ watch(
     coreLoaded.value = false
     coreMissing.value = false
     coreText.value = ''
+    coreCompiledBody.value = ''
     coreSnap.value = null
+    promptVariant.value = 'compiled'
+    collapsedKeys.value = new Set()
     void ensureCoreLoaded()
   },
   { immediate: true }
@@ -421,6 +574,7 @@ watch(
 }
 .sdp-io__title { margin: 0; font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-ink); }
 .sdp-io__count { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-variant-numeric: tabular-nums; }
+.sdp-io__toggle { margin-left: auto; font-size: var(--mk-fs-micro); }
 /* 来源单一时收进副标题，不再逐行复读 */
 .sdp-io__sub { margin-left: auto; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 
@@ -467,6 +621,74 @@ watch(
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
+.sdp-tbl__desc--full {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+}
+.sdp-tbl__row--nested {
+  background: color-mix(in srgb, var(--mk-line) 12%, transparent);
+}
+.sdp-tree-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 4px;
+  padding: 0;
+  border: 1px solid var(--mk-line);
+  border-radius: 4px;
+  background: var(--mk-surface);
+  color: var(--mk-muted);
+  font-size: var(--mk-fs-micro);
+  line-height: 1;
+  cursor: pointer;
+}
+.sdp-tree-btn:hover {
+  color: var(--mk-ink);
+  border-color: var(--mk-muted);
+}
+.sdp-tree-btn:focus-visible {
+  outline: none;
+  border-color: var(--mk-blue);
+  box-shadow: var(--mk-focus-ring);
+}
+.sdp-tree-branch {
+  margin-right: 6px;
+  color: var(--mk-faint);
+}
+.sdp-tree-count {
+  margin-left: 6px;
+  font-size: var(--mk-fs-micro);
+  font-weight: 400;
+  color: var(--mk-faint);
+}
+.sdp-enum-count {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border: 1px solid var(--mk-line);
+  border-radius: 4px;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+}
+.sdp-enum-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.sdp-enum-chip {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--mk-line);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--mk-line) 20%, var(--mk-surface));
+  color: var(--mk-ink);
+  font-size: var(--mk-fs-micro);
+  line-height: 1.4;
+}
 /* 流程：契约卡内的一段，不再单独成卡 */
 .sdp-flow {
   display: grid;
@@ -502,6 +724,11 @@ watch(
   padding-top: 10px;
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
+}
+.sdp-src__actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 /* 编译后 Prompt：容器内滚动展示全文 */
 .sdp-pw__pre { margin: 0; }

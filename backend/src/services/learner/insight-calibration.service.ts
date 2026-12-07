@@ -94,6 +94,26 @@ export function evaluateClaimExpectation(expectText: string | undefined, stillUn
   return positive ? !stillUnstable : stillUnstable;
 }
 
+/**
+ * 按 checkOn 选择结算机会点。
+ * - 调用方未提供 opportunities：保持旧口径（所有 pending 统一看通用 opportunityAt）。
+ * - 提供了 opportunities：next_task 只认 task，next_lesson 只认 lesson；对应机会缺失时返回
+ *   null（保持 pending），避免「下一节课发生了」被当成「下一个任务也发生了」。
+ * - next_review / 无 checkOn：review 专属时钟尚未接入，仍走通用 opportunityAt。
+ */
+function resolveOpportunityAt(
+  record: Pick<InsightRecord, 'checkOn'>,
+  context: {
+    opportunityAt: string | null;
+    opportunities?: { task?: string | null; lesson?: string | null };
+  },
+): string | null {
+  if (!context.opportunities) return context.opportunityAt;
+  if (record.checkOn === 'next_task') return context.opportunities.task ?? null;
+  if (record.checkOn === 'next_lesson') return context.opportunities.lesson ?? null;
+  return context.opportunityAt;
+}
+
 class InsightCalibrationService {
   async getRecords(userId: string, pathId?: string | null): Promise<InsightRecord[]> {
     const row = await prisma.learner_projections.findUnique({
@@ -146,15 +166,23 @@ class InsightCalibrationService {
   /**
    * 核对 pending 记录：机会事件到达后按「相关概念是否仍不稳」判定 hit/miss/unknown。
    * 未到机会事件的保持 pending。
-   * 2026-11-21 可证伪断言（insightType='falsifiable_claim'）：同用机会事件触发（v1 不细分
-   * checkOn 的三种时机，先统一在下一个机会点结算；checkOn 存档供审计），但结算方向由
-   * expect 决定（evaluateClaimExpectation）——正向期望（「已能独立完成」）要概念**已稳**
+   * 2026-11-21 可证伪断言（insightType='falsifiable_claim'）：同用机会事件触发，但结算方向
+   * 由 expect 决定（evaluateClaimExpectation）——正向期望（「已能独立完成」）要概念**已稳**
    * 才算命中，默认（风险预告「仍不稳」）要概念**仍不稳**才算命中。
+   * 2026-12-07 checkOn 分时：显式提供 `opportunities.task/lesson` 时，next_task 只认任务完成
+   * 机会、next_lesson 只认课堂收束机会（另一侧未发生则保持 pending）；next_review 与无
+   * checkOn 的记录仍走通用 `opportunityAt`（review 专属时钟尚未接入）。
    */
   async resolvePending(
     userId: string,
     pathId: string | null,
-    context: { opportunityAt: string | null; struggling: string[]; fragile: string[] },
+    context: {
+      opportunityAt: string | null;
+      /** 分时机会（可选）：显式提供时按 checkOn 选择对应时机；缺省保持旧的「通用机会点」口径 */
+      opportunities?: { task?: string | null; lesson?: string | null };
+      struggling: string[];
+      fragile: string[];
+    },
   ): Promise<InsightRecord[]> {
     const records = await this.getRecords(userId, pathId);
     if (!records.some((r) => r.outcome === 'pending')) return records;
@@ -162,12 +190,13 @@ class InsightCalibrationService {
     const unstable = new Set(
       [...(context.struggling || []), ...(context.fragile || [])].map(normalizeKey).filter(Boolean),
     );
-    const opportunityMs = context.opportunityAt ? new Date(context.opportunityAt).getTime() : NaN;
     const now = new Date().toISOString();
     let changed = false;
 
     for (const record of records) {
       if (record.outcome !== 'pending') continue;
+      const opportunityAt = resolveOpportunityAt(record, context);
+      const opportunityMs = opportunityAt ? new Date(opportunityAt).getTime() : NaN;
       const predictedMs = new Date(record.predictedAt).getTime();
       const hasOpportunity = Number.isFinite(opportunityMs) && Number.isFinite(predictedMs) && opportunityMs > predictedMs;
       if (!hasOpportunity) continue;

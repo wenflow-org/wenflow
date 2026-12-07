@@ -99,13 +99,6 @@ export const GATE_CATALOG: readonly GateCatalogEntry[] = [
     description: '主模型漏填 warmupOutcomes 时补回 FSRS 回忆等级。',
   },
   {
-    id: 'teaching-turn-affect-load-decision',
-    stage: 'teaching',
-    kind: 'decision-gate',
-    label: '情绪与负荷独立判',
-    description: '异构判定本轮情绪状态与认知负荷档位。',
-  },
-  {
     id: 'teaching-wrapup-metrics-decision',
     stage: 'teaching',
     kind: 'decision-gate',

@@ -145,13 +145,15 @@ describe('teaching-wrapup 零证据兜底：确定式（不靠 LLM 依从）', (
     });
     const result = await sessionWrapupAgent.generate(asInput({ ...NORMAL_INPUT, knowledgePoints: [] }));
 
-    expect(result.evaluation).toEqual({
+    expect(result.evaluation).toMatchObject({
       sessionLss: 3,
       sessionKtl: 3,
       sessionLf: 3,
       confidence: 0.1,
       reasoning: '无对话证据',
     });
+    // metricMetadata 由后端固定注入（2026-12-07），零证据路径同样带效度标注
+    expect(result.evaluation?.metricMetadata?.sessionLss.isDirectMeasurement).toBe(false);
     expect(result.evaluationSource).toBe('model');
   });
 

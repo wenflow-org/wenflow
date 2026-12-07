@@ -307,30 +307,30 @@ const routes: RouteRecordRaw[] = [
   {
     // 旧的模型与接入独立页：2026-11-01 起它是「系统设置」的首屏页签。
     // 旧键的改投全部收在这一处（原先 ApiConfig.vue 里还有一份，两处各写一遍）：
-    //   addons      → 系统设置「插件」页签（2026-12-03 从独立页并回）
+    //   addons      → 首页签「模型与外部接入」（2026-12-06 插件页签下线，联网搜索并入本页）
     //   virtual     → 虚拟学习者（旧实现还会经 components 层再兜一次）
     //   security    → 本页「访问与注册」页签（2026-10-27 的落点，保持不变）
-    //   其余旧键     → 首页签「模型与接入」（model/registry/connection/overview/runtime/routing 等）
+    //   其余旧键     → 首页签「模型与外部接入」（model/registry/connection/overview/runtime/routing 等）
     path: '/admin/api-config',
     redirect: (to) => {
       const tab = typeof to.query.tab === 'string' ? to.query.tab : ''
       const rest = { ...to.query }
       delete rest.tab
-      if (tab === 'addons') return { path: '/admin/system-settings', query: { ...rest, tab: 'addons' } }
+      if (tab === 'addons') return { path: '/admin/system-settings', query: { ...rest, tab: 'api' } }
       if (tab === 'virtual') return { path: '/admin/virtual-learners', query: rest }
       if (tab === 'security') return { path: '/admin/system-settings', query: { ...rest, tab: 'access' } }
       return { path: '/admin/system-settings', query: { ...rest, tab: 'api' } }
     }
   },
   {
-    // 插件 2026-12-03 从侧栏 Skill 组并入「系统设置 → 插件」页签。
-    // 旧独立页与旧外部别名都改投页签，深链参数原样带走。
+    // 插件独立页 / 旧外部能力别名（2026-12-06 下线）：
+    // 联网搜索已并入「模型与外部接入」，旧深链统一落到首页签，其余参数原样带走。
     path: '/admin/addons',
-    redirect: (to) => ({ path: '/admin/system-settings', query: { ...to.query, tab: 'addons' } })
+    redirect: (to) => ({ path: '/admin/system-settings', query: { ...to.query, tab: 'api' } })
   },
   {
     path: '/admin/external-capabilities',
-    redirect: (to) => ({ path: '/admin/system-settings', query: { ...to.query, tab: 'addons' } })
+    redirect: (to) => ({ path: '/admin/system-settings', query: { ...to.query, tab: 'api' } })
   },
   {
     path: '/admin/orchestration',
@@ -532,8 +532,8 @@ router.beforeEach(async (to, _from, next) => {
      审计日志里写死的地址）一律路由级改投，别等 OpsHub 挂载后用 watch 兜——那样用户会先
      看到一个已经不存在这些页签的运营中心。?user= 等定位参数原样带走。
      2026-11-11：运维工具页签下线，?tab=tools 与 /admin/system-settings?tab=tools 改投健康中心。
-     2026-12-03：插件页签并入系统设置；/admin/addons 与 /admin/api-config?tab=addons 在
-     别名区直接改投 /admin/system-settings?tab=addons。
+     2026-12-06：插件页签下线；/admin/addons、/admin/external-capabilities 与
+     /admin/api-config?tab=addons 在别名区直接改投 /admin/system-settings?tab=api。
      注意 /admin/api-config?tab=addons|virtual|security 的改投**不在这里**：
      它们走别名区的函数式 redirect，进 beforeEach 时 path 早已不是 api-config。 */
   if (to.path === '/admin/ops-hub' && typeof to.query.tab === 'string') {

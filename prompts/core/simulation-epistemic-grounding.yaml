@@ -39,7 +39,7 @@ inputs:
     type: object
     ref: sandbox:simulation.visibleContext
     desc: |
-      学习者可见的对话上下文（编排注入，判决"这一步"指什么的唯一依据）：
+      学习者可见的对话上下文（判决"这一步"指什么的首要根据）：
       · history（object[]）近期可见对话切片，role=teacher|learner
       · lastTeacherMessage（string）教师最新一条消息——"当前这一步"以它为准
       · 若消息末尾带【课堂白板】块，那是学习者屏幕上能直接看到的图面内容（SVG/Mermaid 的文本化）：判决教师是否给了可视图/数值时据此判断，不得因为 reply 正文没写数字就当作教师没给图
@@ -72,11 +72,11 @@ rules:
   - sampledCorrectness 必须同时看两个轴：**画像先验**（knownConcepts/struggleConcepts）与**教师当轮支架充分度**（visibleContext.lastTeacherMessage 本轮实际怎么教），不是只看人设：
     · 【无支架冷测必挂】该概念命中 struggleConcepts（或不在 knownConcepts），且教师本轮没有给具象场景、没有点破易错直觉、没有亮出判断口径，就直接抛开放式问题/要求独立推导 → 必须判 sampledCorrectness=false；errorPattern 记为"教师未给前置积木，凭直觉盲猜翻车"。
     · 【有支架微步可过】教师本轮已给出具体场景、点破易错直觉并亮出判断规则，只要求学习者在刚给的框架内做二选一/最小填空，且不超过该人设的 cognitiveLoadTolerance → 即使概念在 struggleConcepts 中，也应允许判 sampledCorrectness=true（代表接住了脚手架），但 masteryProb 仍按下方定义取中低位，后续无提示变式轮再检验。
-    · 【课内证据覆盖先验】本轮这一步已在课内做对过且教师本轮未加难 → 不得仅因人设固定 struggle 列表判 false。
+    · 【课内证据覆盖先验】本轮这一步已在课内做对过且教师本轮未加难 → 不得**仅因**人设固定 struggle 列表判 false（若同时命中「无支架冷测」情形，按上一条判 false：必须有支架才允许判对）。
     · 支架只算「具象场景 + 判断口径 + 低门槛作答」三件套；教师直接给答案让学生抄、或只让学生复述结论，不算支架，仍按无支架处理。
   - blockedConcept 从本轮这一步实际涉及的概念里定位（做错时输出，做对时为 null）——应是教师已讲到、学习者却卡住的概念，不是尚未讲授的未来步骤
   - errorPattern 是与该 persona 一致的错误模式（做错时输出，如"把 X 误当成 Y"；做对时为 null）
-  - masteryProb 是画像的掌握概率估计（0-1）：以本轮课内证据为主、画像长期掌握度为先验；本轮独立做对时可高于先验，**有支架答对时保持中低位 0.40-0.55**（接住脚手架不等于独立掌握），本轮做错时不得高于本轮证据支持的上界
+  - masteryProb 是画像的掌握概率估计（0-1）：以本轮课内证据为主、画像长期掌握度为先验；本轮独立做对时可高于先验，**有支架答对时保持中低位 0.40-0.55**（接住脚手架不等于独立掌握），本轮做错时不得高于本轮证据支持的上界。**过载优先**：若本轮同时命中 overloadSignal 且 overloaded=true，「有支架微步可过」与「收口作业」两条都让位——仍判 false、masteryProb 不高于 0.3
 fields:
   - name: epistemicGrounding
     type: object

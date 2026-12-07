@@ -44,52 +44,6 @@ export function buildOpeningActionChips(
 }
 
 /**
- * question 里的动作指向词：question 不配控件，写出动作就是许一个点不动的承诺
- * （2026-11-02 用户反馈实锤：开场写着"也可以直接往下走"，页面上没有任何可点控件）。
- * 命中即确定性丢弃整句——不做片段手术，避免留下半个残句。
- */
-export const OPENING_QUESTION_ACTION_TELL =
-  // 「先做/先看」要区分祈使与提问：2026-11-27 真课「第一步先做的是哪件事？」
-  // 被误判成动作指令，question 与 3 个立场选项一起被丢掉，开场只剩一段独白。
-  /(直接(动手|往下|开始|来|试|做)|先(动手|写|做(?!的)|试|看一遍|练一遍)|现在(就)?(开始|动手)|马上(开始|动手))/;
-
-/**
- * 开场 question 的第二类「答不了」形态：**判答式提问**。
- *
- * 2026-11-02 实测：开场白写着「这节课拿六个考试句子，把时间标志词和动作性质变成你排除选项的依据」，
- * 下一行却问「「since 2019」和「last Friday」在你眼里是同一类信号吗？」，而页面上只有三个动作
- * chip（先讲「时间标志词」/拿第1句试标信号/跳过自评，直接练六句）——学生既答不了这句、也看不出
- * 这两个表达式从哪来（它们在本屏从未出现，是任务里第 3、5 句的片段）。
- *
- * 开场 question 没有作答控件（想答只能自己打字），它的定位是「你可以想想」的一行引导；
- * 写成需要判定/选择的题，就等于把一道没有答题卡的题摆在动作选项上方。
- */
-export const OPENING_QUESTION_QUIZ_TELL =
-  /(是不是|是否是|同一类|同一个|一样吗|一样不|对吗|对不对|算不算|属于哪|哪一(?:个|种|类)|哪个更)/;
-
-/** question 里带引号的片段：只有含 ASCII 字母/数字才算「引了材料」（「退款口径」这类中文概念名不算） */
-export const QUOTED_SPAN_RE = /[「『“"]([^」』”"]{2,60})[」』”"]/g;
-export const MATERIAL_LIKE_RE = /[A-Za-z0-9]/;
-
-/**
- * 开场 question 是否该丢（确定性）：
- * ① 判答式提问；② 引了本屏还没出现过的材料（带引号的拉丁/数字片段）。
- * 宁可不出题，也不留一道学生答不了、又和开场白对不上的问题。
- */
-export function isUnanswerableOpeningQuestion(question: string, message: string): boolean {
-  const q = String(question || '').trim();
-  if (!q) return false;
-  if (OPENING_QUESTION_QUIZ_TELL.test(q)) return true;
-  const seen = String(message || '');
-  for (const match of q.matchAll(QUOTED_SPAN_RE)) {
-    const quoted = match[1];
-    if (!MATERIAL_LIKE_RE.test(quoted)) continue;
-    if (!seen.includes(quoted)) return true;
-  }
-  return false;
-}
-
-/**
  * question 被丢掉后，「自评」这个词就失去了指代对象（「跳过自评，直接练六句」里的自评从没出现过）。
  * 只在没有 question 时剥掉这半句，chip 其余内容（本课内容 + 动作）保留。
  */
@@ -102,26 +56,8 @@ export function stripDanglingSelfAssess(text: string): string {
 }
 
 /**
- * 开场选项的流程词/空转项（2026-11-26）：点了不会产生可判内容，只会让老师再回一句
- * 「那你猜吧」——实测 flash 会把提示词里的示例原句直接抄成选项，必须确定性拦掉。
- */
-export const OPENING_META_CHIP_RE =
-  /^(让我?先判断|我先判断一下|我先猜一个|我先想想|我准备好了|开始吧|给个?提示再判断|给点?线索再判断)/;
-/** 降阶项：允许存在，但至多一个且排在最后（它不是立场，不能和候选混排）。 */
-export const OPENING_HINT_CHIP_RE = /(拿不准|不确定|不会|给点?(?:提示|线索)|给个?(?:提示|线索))/;
-
-export function isMetaOpeningChip(text: string): boolean {
-  return OPENING_META_CHIP_RE.test(String(text || '').trim());
-}
-
-export function isOpeningHintChip(text: string): boolean {
-  const t = String(text || '').trim();
-  return OPENING_HINT_CHIP_RE.test(t) && !isMetaOpeningChip(t);
-}
-
-/**
  * 从开场文本里抽「可以直接点的候选」：引号里的本课句子/术语 + ①②③④ 编号项。
- * 只用于 predict 兜底——模型没给或给的是流程词时，用这一屏真实出现过的候选补位。
+ * 只用于 predict 兜底——模型没给候选项时，用这一屏真实出现过的候选补位。
  */
 export function extractOpeningCandidates(text: string): string[] {
   const raw = String(text || '');
@@ -133,8 +69,6 @@ export function extractOpeningCandidates(text: string): string[] {
   for (const item of found) {
     const value = item.replace(/[。；;，,]$/, '').trim();
     if (value.length < 2 || value.length > 24 || seen.has(value)) continue;
-    // 候选必须是「这一屏里真实出现的具体内容」，不要抽到流程词。
-    if (isMetaOpeningChip(value)) continue;
     seen.add(value);
     out.push(value);
     if (out.length >= 4) break;
@@ -165,9 +99,9 @@ export function hasDirectQuestionInMessage(message: string): boolean {
 
 /**
  * 开场「一条行动线」契约的确定性兜底（2026-11-02 用户反馈「开场很不舒服」）：
- * - predict：选项必须是本题的具体立场/候选；流程词一律丢弃，抽不到候选就让 question 单独成线；
+ * - predict：选项优先用模型给的立场，抽不到候选就让 question 单独成线；
  * - 其它模式：至少 1 个可执行动作（模型没给就按本课内容补 buildOpeningActionChips）；
- * - question 里不得出现动作指向词/答不了的判定式提问，命中即丢；
+ * - 2026-12-07：question 的动作词/判答式词表判定退役，问题保留，不再按词面丢弃；
  * - mode 非法时回落到 example-first。
  * 放在 generateOpening 出参口，保证开场第一屏只有一条能推进的行动线。
  */
@@ -185,13 +119,10 @@ export function ensureOpeningActionLine(
     .map((item) => (typeof item === 'string' ? item : item?.text))
     .map((text) => String(text ?? '').trim())
     .filter((text) => text.length > 0)
-    .filter((text) => !isMetaOpeningChip(text))
     .slice(0, mode === 'predict' ? 5 : 3)
     .map((text) => ({ text }));
-  // question 的可用性：动作指向词（自己许愿点不动的动作）+ 判答式/引未展示材料的提问，都丢。
-  const keepQuestion = !!rawQuestion
-    && !OPENING_QUESTION_ACTION_TELL.test(rawQuestion)
-    && !isUnanswerableOpeningQuestion(rawQuestion, message);
+  // 2026-12-07：question 的「动作指向词/判答式/引未展示材料」词表判定已退役——不再丢问题。
+  const keepQuestion = !!rawQuestion;
   /* message 缺失时用 question 顶替，并把 question 位清空（2026-11-02 走查）：
      message 与 question 是同一屏上的两句话，任一侧为空时另一侧就是唯一的那句；
      让两者同时承载同一句，会让它在「气泡 + 面板」各出现一次——正是用户看到的「两个问题」。 */
@@ -204,17 +135,13 @@ export function ensureOpeningActionLine(
   const messageHasDirectQuestion = Boolean(message) && hasDirectQuestionInMessage(message);
   let replies: Array<{ text: string }>;
   if (mode === 'predict') {
-    // 预测题：选项必须是**本题的立场/候选**；流程词已在上方滤掉。
-    // 模型没给候选时，从这一屏文本里抽真实出现过的句子/编号项补位；
-    // 连候选都抽不到 → 不出选项，让 question 单独成一条行动线（绝不硬造「我先判断一下」）。
+    // 预测题：选项优先用模型给的立场；模型没给时，从这一屏文本里抽真实出现过的句子/编号项补位；
+    // 连候选都抽不到 → 不出选项，让 question 单独成一条行动线（绝不硬造立场）。
     if (keepQuestion) {
-      const stances = provided
-        .filter((item) => !isOpeningHintChip(item.text))
-        .map((item) => ({ text: compactOpeningChip(item.text) }));
-      const hint = provided.find((item) => isOpeningHintChip(item.text));
-      replies = stances.length
-        ? stances
-        : predictStanceChips(`${messageText}\n${rawQuestion}`).map((item) => ({ text: compactOpeningChip(item.text) }));
+      replies = provided.map((item) => ({ text: compactOpeningChip(item.text) }));
+      if (!replies.length) {
+        replies = predictStanceChips(`${messageText}\n${rawQuestion}`).map((item) => ({ text: compactOpeningChip(item.text) }));
+      }
       // 去重 + 总数硬限 3（含「拿不准」线索）：3 个立场就不要再挂第 4 个孤儿按钮。
       const seen = new Set<string>();
       replies = replies.filter((item) => {
@@ -224,13 +151,9 @@ export function ensureOpeningActionLine(
         return true;
       }).slice(0, 3);
       if (replies.length && replies.length < 3) {
-        replies.push({ text: compactOpeningChip((hint ?? { text: '拿不准，给点线索' }).text) });
-      } else if (!replies.length && hint) {
-        // 连候选都没有时不硬造立场；模型自己给了降阶入口才保留。
-        replies = [{ text: compactOpeningChip(hint.text) }];
+        replies.push({ text: compactOpeningChip('拿不准，给点线索') });
       }
     } else {
-      // question 被丢弃时，立场选项失去指代（学生没被问到任何东西）→ 不出选项。
       replies = [];
     }
   } else {
@@ -252,14 +175,12 @@ export function ensureOpeningActionLine(
   const questionOut = message && keepQuestion && (mode === 'predict' || replies.length === 0)
     ? rawQuestion
     : '';
-  const finalReplies = (questionOut ? replies : replies.map((item) => ({ text: stripDanglingSelfAssess(item.text) })))
-    .filter((item) => !isMetaOpeningChip(item.text));
+  const finalReplies = questionOut ? replies : replies.map((item) => ({ text: stripDanglingSelfAssess(item.text) }));
   // 动作模式被流程词清空后仍有兜底：按本课内容补动作；predict 与「message 已直出问题」不补。
   const safeReplies = finalReplies.length || mode === 'predict' || messageHasDirectQuestion
     ? finalReplies
     : buildOpeningActionChips(context, mode)
-      .map((item) => ({ text: questionOut ? item.text : stripDanglingSelfAssess(item.text) }))
-      .filter((item) => !isMetaOpeningChip(item.text));
+      .map((item) => ({ text: questionOut ? item.text : stripDanglingSelfAssess(item.text) }));
   return {
     message: messageText,
     question: questionOut,

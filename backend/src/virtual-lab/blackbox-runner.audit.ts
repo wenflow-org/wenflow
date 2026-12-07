@@ -532,9 +532,7 @@ export function sanitizeDiagnostic(runner: BlackboxRunnerHost, value: unknown): 
       // 全流程 VL：裁判需要看到「课后回学习台」的页面口径与跨路径切换，才能判断平台流程是否连贯
       'flowHome', 'flowSwitch', 'finalizeGate', 'finalizeGateCount', 'finalizeGateMessage', 'finalization',
       // 路径生成失败恢复：与真人页面同口径（lifecycle/重试类型/重试次数）
-      'generation', 'retryAllowed', 'retryType', 'pathRetry',
-      // C1：前置自测题（含判分键）只留在旁路诊断，供 runner 生成作答计划
-      'probePrompts'
+      'generation', 'retryAllowed', 'retryType', 'pathRetry'
     ]
     const sanitize = (item: unknown, depth = 0): unknown => {
       if (depth > 3) return '[truncated]'

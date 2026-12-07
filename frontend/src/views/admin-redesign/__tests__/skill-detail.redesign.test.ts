@@ -1139,4 +1139,74 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
     expect(subPage.value).toBeNull()
     w.unmount()
   })
+
+  it('输出契约：递归渲染 properties 子字段、enumValues 枚举标签，并支持按当前 YAML 编译切换线上生效版', async () => {
+    coreMock.mockResolvedValueOnce({
+      data: {
+        raw: 'skillId: skill-a\n',
+        compiledBody: '## 身份\nYAML COMPILED BODY',
+        core: {
+          skillId: 'skill-a',
+          inputs: [],
+          fields: [
+            {
+              name: 'understanding',
+              type: 'object',
+              desc: '对学习者的结构化理解',
+              properties: [
+                {
+                  name: 'pain_points',
+                  type: 'string[]',
+                  desc: '当前主要卡点'
+                },
+                {
+                  name: 'urgency',
+                  type: 'string',
+                  desc: '紧迫程度',
+                  enumValues: ['low', 'medium', 'high']
+                }
+              ]
+            }
+          ]
+        }
+      }
+    })
+    const w = mountDetail()
+    await settle()
+    await w.findAll('.mk-subtab')[1].trigger('click')
+    await nextTick()
+
+    const bloc = w.findAll('.skd-bloc')[0]
+    const outIo = bloc.findAll('.sdp-io')[1]
+    expect(outIo.find('.sdp-io__count').text()).toBe('1 顶层 · 2 子字段')
+
+    const rows = outIo.findAll('tbody tr')
+    expect(rows.length).toBe(3)
+    expect(rows[0].text()).toContain('understanding')
+    expect(rows[0].text()).toContain('2 项')
+    expect(rows[1].classes()).toContain('sdp-tbl__row--nested')
+    expect(rows[1].text()).toContain('pain_points')
+    expect(rows[2].text()).toContain('urgency')
+    expect(rows[2].text()).toContain('枚举 3')
+    expect(rows[2].findAll('.sdp-enum-chip').map((c) => c.text())).toEqual(['low', 'medium', 'high'])
+
+    // 折叠子字段 → 仅剩 1 行；再展开 → 恢复 3 行
+    await outIo.find('.sdp-io__toggle').trigger('click')
+    await nextTick()
+    expect(outIo.findAll('tbody tr').length).toBe(1)
+    expect(outIo.find('.sdp-io__toggle').text()).toBe('展开子字段')
+    await outIo.find('.sdp-io__toggle').trigger('click')
+    await nextTick()
+    expect(outIo.findAll('tbody tr').length).toBe(3)
+
+    // 源码卡默认展示按当前 YAML 编译的结果，并可切换查看线上生效版
+    expect(bloc.find('.sdp-pw__pre').text()).toContain('YAML COMPILED BODY')
+    expect(bloc.find('.sdp-src__meta').text()).toContain('按当前 YAML 编译 · 与线上生效不同')
+    const toggleBtn = bloc.findAll('.sdp-src__actions .mk-link').find((b) => b.text() === '看线上生效版')!
+    await toggleBtn.trigger('click')
+    await nextTick()
+    expect(bloc.find('.sdp-pw__pre').text()).toContain('SYSTEM PROMPT BODY')
+
+    w.unmount()
+  })
 })

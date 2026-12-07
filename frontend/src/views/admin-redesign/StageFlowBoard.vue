@@ -80,8 +80,25 @@
         <span v-if="filterActive" class="sfb__hit">{{ filteredChips.length }} / {{ chipCount }} 条</span>
       </template>
 
+      <button
+        v-if="mechanismSummary"
+        type="button"
+        class="sfb__mech-btn"
+        :class="{ 'is-on': showMechanisms }"
+        :aria-expanded="showMechanisms"
+        title="本阶段三层机制：主 LLM / 代码硬闸 / 可选决策门"
+        @click="showMechanisms = !showMechanisms"
+      >
+        <span>{{ mechanismSummary }}</span>
+        <span aria-hidden="true">{{ showMechanisms ? '▴' : '▾' }}</span>
+      </button>
+
       <!-- 读数靠右但不居中漂浮：它是这组控件的注脚，不是标题 -->
       <span class="sfb__count" :title="countHint">{{ chipCount }} 条字段路由 · {{ familyCount }} 个数据族</span>
+    </div>
+
+    <div v-if="showMechanisms" class="sfb__mech-panel">
+      <slot name="mechanisms" />
     </div>
 
     <StageFieldTable
@@ -140,6 +157,7 @@ const props = defineProps<{
   reloadTick: number
   /** 跨阶段字段索引（Orchestrator 的 globalFieldIndex）：同一框里给出「别的阶段也用到」 */
   globalIndex?: Array<{ stageId: string; stageName: string; fieldId: string }>
+  mechanismSummary?: string
 }>()
 
 const emit = defineEmits<{
@@ -163,6 +181,7 @@ function readPref(): View {
   }
 }
 const view = ref<View>(readPref())
+const showMechanisms = ref(false)
 
 function setView(next: View) {
   view.value = next
@@ -187,9 +206,10 @@ function onViewKeydown(e: KeyboardEvent) {
   root?.querySelector<HTMLElement>(`[data-view-idx="${VIEWS.indexOf(next)}"]`)?.focus()
 }
 
-/* 切阶段时回到读者偏好的视图（不清空偏好） */
+/* 切阶段时回到读者偏好的视图（不清空偏好）并收起三层机制 */
 watch(() => props.stage, () => {
   view.value = readPref()
+  showMechanisms.value = false
 })
 
 const chipCount = computed(() => props.chips.length)
@@ -282,9 +302,8 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
 <style scoped>
 /* 单列显式 minmax(0,1fr)：隐式 auto 轨道的下限是 max-content，表格的最小宽度会顶穿容器。 */
 .sfb {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: 10px;
   min-width: 0;
   flex: 1 1 auto;
@@ -293,7 +312,34 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
 /* 单条工具栏（2026-12-05 收尾第 3 轮）：视图切换 + 搜索 + 两枚筛选 + 清除 + 读数，全在一行。
    读数用 margin-left: auto 贴右缘 —— 它不再独占一行居中飘着（那样会在表格上方留一条
    只有两个数字的空白带，还把页面的左右基准线切成第三段）。窄屏自动折行。 */
-.sfb__bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.sfb__bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex: none; }
+.sfb__mech-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface);
+  color: var(--mk-muted);
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.sfb__mech-btn:hover,
+.sfb__mech-btn.is-on {
+  border-color: var(--mk-blue);
+  color: var(--mk-ink);
+}
+.sfb__mech-panel {
+  flex: none;
+  padding: 10px 12px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-md);
+  background: var(--mk-surface-2);
+}
 .sfb__views { display: inline-flex; padding: 2px; border-radius: var(--mk-radius-md); background: color-mix(in srgb, var(--mk-line) 34%, transparent); }
 .sfb__view {
   padding: 4px 12px;

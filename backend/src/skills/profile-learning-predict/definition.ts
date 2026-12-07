@@ -22,7 +22,9 @@ export const learningPredictorRuntimeDefinition: RuntimeDefinitionRecord = {
     properties: {
       stallRisk: { type: 'number', description: '卡壳风险 0-1' },
       predictedTone: { type: 'string', description: 'smooth|struggle|fatigue' },
+      toneDetail: { type: 'string', description: '学习基调的自由描述原文（枚举仅作机器判定）' },
       suggestedDepth: { type: 'string', description: 'shallow|standard|deep' },
+      depthDetail: { type: 'string', description: '建议深度的自由描述原文（枚举仅作机器判定）' },
       focusConcepts: { type: 'array', description: '建议聚焦概念' },
       rationale: { type: 'string', description: '一句话预测依据' },
     },

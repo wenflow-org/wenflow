@@ -102,7 +102,7 @@ export function validateGoalConversationStructuredOutput(
     'understanding', 'nextQuestions', 'quickReplies', 'confirmedProposal', 'confidenceScores', 'structuredData',
     // 澄清契约 shadow 观测（2026-11-20 Phase 1）：只透传给服务端记录「本应拦截的提案」，
     // 不改变用户可见行为；不是对话推进的权威字段。
-    'clarification', 'nextAction',
+    'clarification', 'nextAction', 'proposalAction',
     // goal→path 资料采集缝：hidden 顶层输出（不向用户展示，由 path-material-collect 消费）
     'needsMaterial',
     // 动机信号/动机帧（规则：hidden，静默累积）：规范位置在 state 下，但模型可能直接写在顶层
@@ -140,6 +140,18 @@ export function validateGoalConversationStructuredOutput(
       dialogueText,
       failureType: 'invalid_top_level_keys',
       violations: [`存在未允许的顶层字段: ${invalidTopLevelKeys.join(', ')}`]
+    };
+  }
+
+  if (parsedJson.proposalAction !== undefined
+    && !['keep', 'update', 'clear'].includes(String(parsedJson.proposalAction))) {
+    return {
+      valid: false,
+      parseMode,
+      parsedJson,
+      dialogueText,
+      failureType: 'invalid_goal_payload',
+      violations: ['proposalAction 必须是 keep / update / clear 之一']
     };
   }
 
@@ -183,13 +195,21 @@ export function validateGoalConversationStructuredOutput(
   // 兼容新旧两版结构：新版 understanding 等字段在顶层；旧版在 goalConversation 包装层；
   // 同时兼容模型按输入 shape 回写、把 understanding/nextQuestions 嵌进 state 的情况（统一协议 v2 止血）。
   // 优先级：顶层 > goalConversation 包装 > state.xxx
+  //
+  // 2026-12-06 澄清契约：clarification 是唯一事实源，nextQuestions 由后端从
+  // clarification.unknowns 派生。只输出 clarification 的响应是合法形态——
+  // 此处接受「显式 nextQuestions」或「clarification 对象」二者之一。
   const payload: any = goalConversation || parsedJson;
   const hasUnderstanding =
     (payload.understanding && typeof payload.understanding === 'object')
     || (parsedJson.state?.understanding && typeof parsedJson.state.understanding === 'object');
+  const hasClarification =
+    (payload.clarification && typeof payload.clarification === 'object')
+    || (parsedJson.state?.clarification && typeof parsedJson.state.clarification === 'object');
   const hasNextQuestions =
     Array.isArray(payload.nextQuestions)
-    || Array.isArray(parsedJson.state?.nextQuestions);
+    || Array.isArray(parsedJson.state?.nextQuestions)
+    || hasClarification;
 
   if (!hasUnderstanding && !options.deltaMode) {
     return {
@@ -208,7 +228,7 @@ export function validateGoalConversationStructuredOutput(
       parsedJson,
       dialogueText,
       failureType: 'missing_required_fields',
-      violations: ['缺少 nextQuestions 数组 (查找位置：顶层 | goalConversation.nextQuestions | state.nextQuestions)']
+      violations: ['缺少 nextQuestions 数组或 clarification 对象 (查找位置：顶层 | goalConversation | state)']
     };
   }
 

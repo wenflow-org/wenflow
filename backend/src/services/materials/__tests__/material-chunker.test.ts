@@ -119,6 +119,29 @@ describe('chunkMaterialMarkdown', () => {
     expect(chunks.length).toBeLessThan(MAX_MATERIAL_CHUNKS);
     expect(chunks.map((c) => c.text).join('\n')).toContain('第900条');
   });
+
+  it('给定文档坐标时块挂 sectionId：按标题出现顺序对齐，未知标题归入当前章', () => {
+    const coordinate = [
+      { id: 's-1', title: '健康领域', preview: '' },
+      { id: 's-2', title: '语言领域', preview: '' },
+    ];
+    const md = [
+      '# 健康领域',
+      body(220, '健康'),
+      '# 语言领域',
+      body(220, '语言'),
+      '## 附注（坐标里没有）',
+      body(220, '附注'),
+    ].join('\n');
+    const chunks = chunkMaterialMarkdown(md, { maxChars: 300, sectionCoordinate: coordinate });
+
+    expect(chunks.map((chunk) => chunk.sectionId)).toEqual(['s-1', 's-2', 's-2']);
+  });
+
+  it('不给文档坐标时块不带 sectionId（旧行为不变）', () => {
+    const chunks = chunkMaterialMarkdown('# 健康领域\n身体与动作发展。');
+    expect(chunks[0].sectionId).toBeUndefined();
+  });
 });
 
 describe('chunkEmbedText', () => {

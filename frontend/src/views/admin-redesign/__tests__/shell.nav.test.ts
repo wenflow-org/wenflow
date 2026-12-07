@@ -41,7 +41,7 @@ describe('Shell 导航', () => {
   it('导航分组齐全且顺序稳定（总览/运营中心为置顶入口，不进分组）', () => {
     const wrapper = mountShell();
     // 分组标题自 2026-09-27 起降级为纯文字标签（.mshell__caption），不再是可折叠按钮
-    // 2026-12-03：按日常使用频率重排；运营中心置顶、插件并入系统设置
+    // 2026-12-03：按日常使用频率重排；运营中心置顶（2026-12-06 插件页签下线，联网搜索并入模型与外部接入）
     const groups = wrapper.findAll('.mshell__caption').map((n) => n.text());
     expect(groups).toEqual(['学习业务', '仿真评测', '引擎编排', '观测排查', '系统与安全']);
     // 分组标题恒为沉默灰：当前页所在组也不加 active 类（2026-12-03）
@@ -76,9 +76,9 @@ describe('Shell 导航', () => {
     expect(wrapper.emitted('navigate')?.[0]).toEqual(['skills']);
   });
 
-  it('页面搜索匹配检索词（keywords）：搜「密钥」「插件」都命中系统设置', async () => {
+  it('页面搜索匹配检索词（keywords）：搜「密钥」「外部接入」都命中系统设置', async () => {
     const wrapper = mountShell();
-    for (const q of ['密钥', '插件']) {
+    for (const q of ['密钥', '外部接入']) {
       await wrapper.find('.mshell__search-input').setValue(q);
       const hits = wrapper.findAll('.mshell__search-hit-label').map((n) => n.text());
       expect(hits, `搜「${q}」`).toContain('系统设置');

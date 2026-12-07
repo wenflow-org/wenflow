@@ -15,8 +15,6 @@ export type LearnerAction =
   | {
       type: 'confirm_proposal'
       text: string
-      /** 前置自测作答（随确认一次性提交；见 virtual-lab/probe-answers.ts） */
-      probeAnswers?: Array<{ probeId: string; userAnswer: string; targetConcept?: string }>
     }
   | { type: 'start_learning'; taskId?: string }
   | { type: 'confirm_complete' }

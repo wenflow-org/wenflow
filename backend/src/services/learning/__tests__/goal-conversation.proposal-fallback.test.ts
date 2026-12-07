@@ -221,4 +221,38 @@ describe('#159 响应回填已持久化的 confirmedProposal', () => {
     const ext = result.internal.ext.goalConversation;
     expect(ext.confirmedProposal.learning_direction).toBe('复盘写作（新版）');
   });
+
+  it('proposalAction=clear：清空旧提案并停在 understanding，不被自动提升回 proposing', async () => {
+    mockExecuteSkill.mockResolvedValue({
+      userVisible: '明白，那先放下复盘写作。你真正想学的是？',
+      debug: { structuredOutputValid: true },
+      internal: {
+        core: { stage: 'understanding', confidence: 0.6, isCompleted: false },
+        ext: {
+          goalConversation: {
+            understanding: { real_problem: '想搞懂习惯回路' },
+            nextQuestions: ['你更想弄懂机制还是先改自己的执行？'],
+            quickReplies: [],
+            collected: {},
+            confirmedProposal: null,
+            proposalAction: 'clear',
+          },
+        },
+      },
+      runtimeEnvelope: null,
+    });
+
+    const result = await goalConversationService.continueConversation(
+      'conv-1',
+      '不对，其实我真正想学的是行为心理学里的习惯回路',
+      'user-1'
+    );
+
+    expect(result.internal.core.stage).toBe('understanding');
+    expect(result.internal.ext.goalConversation.confirmedProposal).toBeNull();
+    const persisted = JSON.parse(conversationRecord.collectedData);
+    expect(persisted.confirmedProposal).toBeNull();
+    expect(persisted.stage).toBe('understanding');
+    expect(typeof persisted.convergenceWindowStartUserTurn).toBe('number');
+  });
 });

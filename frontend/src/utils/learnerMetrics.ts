@@ -139,3 +139,71 @@ export const LEARNER_METRIC_BAND_HUNDRED: Record<LearnerMetricKey, { band: strin
   // 0–100 与 0–10 两档的 LSB 文案一致（同为差值语义，不涉刻度）——直接引用基础定义，避免抄两份
   lsb: { band: learnerMetric('lsb').band, bandTitle: learnerMetric('lsb').bandTitle },
 }
+
+/* ---------------------------------------------------------------------------
+ * 长期状态分档（0–100 展示刻度）
+ *
+ * 2026-12-07 真人测试：完结卡沿用「LSB 绝对差」分档，0 分判「轻微失衡」；学习状态页用
+ * 「疲劳 ÷ 负荷」比值分档，同一个 0 分判「最优训练区」。同一份数据两页相反，用户无法判断。
+ * 这里把学习状态页的口径抽成纯函数，完结卡与状态页共用，避免以后再各写一套。
+ * ------------------------------------------------------------------------- */
+
+export const LOAD_ACWR = { high: 1.5, medium: 1.15, recovered: 0.85, minKtl: 2.5 } as const
+
+export function acwrOf(ktl?: number | null, lf?: number | null): number | null {
+  if (typeof ktl !== 'number' || typeof lf !== 'number') return null
+  if (!Number.isFinite(ktl) || !Number.isFinite(lf)) return null
+  return ktl >= LOAD_ACWR.minKtl ? lf / ktl : null
+}
+
+export type LongTermBandTone = 'good' | 'normal' | 'warn'
+export interface LongTermBand {
+  key: 'fresh' | 'optimal' | 'draining' | 'overloaded' | 'pending'
+  level: string
+  tone: LongTermBandTone
+}
+
+/** 整体状态分档：与学习状态页 `stateBandOf` 同源（比值，不看绝对差）。 */
+export function longTermStateBandOf(
+  ktl?: number | null,
+  lf?: number | null,
+  mature?: boolean,
+): LongTermBand {
+  const acwr = acwrOf(ktl, lf)
+  if (mature === false || acwr === null) {
+    return { key: 'pending', level: '积累中', tone: 'normal' }
+  }
+  if (typeof lf === 'number' && lf > 85) return { key: 'overloaded', level: '疲劳过高', tone: 'warn' }
+  if (typeof lf === 'number' && lf > 60) return { key: 'draining', level: '疲劳累积', tone: 'normal' }
+  if (acwr >= LOAD_ACWR.high) return { key: 'overloaded', level: '疲劳过高', tone: 'warn' }
+  if (acwr >= LOAD_ACWR.medium) return { key: 'draining', level: '需要减量', tone: 'normal' }
+  if (acwr <= LOAD_ACWR.recovered) return { key: 'fresh', level: '精力充沛', tone: 'good' }
+  return { key: 'optimal', level: '最优训练区', tone: 'good' }
+}
+
+/** 长期读数（0–100）的档位文案/配色：阈值与学习状态页 `toneOf` 对齐。 */
+export function longTermMetricLevelOf(
+  key: LearnerMetricKey,
+  value: number | null | undefined,
+  opts: { ktl?: number | null; lf?: number | null; mature?: boolean } = {},
+): LongTermBand {
+  if (value == null || !Number.isFinite(value)) {
+    return { key: 'pending', level: '积累中', tone: 'normal' }
+  }
+  if (key === 'lsb') return longTermStateBandOf(opts.ktl, opts.lf, opts.mature)
+  if (key === 'ktl') {
+    if (opts.mature === false || value === 0) return { key: 'pending', level: '积累中', tone: 'normal' }
+    if (value >= 70) return { key: 'overloaded', level: '偏高', tone: 'warn' }
+    if (value <= 40) return { key: 'fresh', level: '较低', tone: 'good' }
+    return { key: 'optimal', level: '适中', tone: 'normal' }
+  }
+  if (key === 'lss') {
+    if (value <= 50) return { key: 'fresh', level: '适中', tone: 'good' }
+    if (value <= 75) return { key: 'draining', level: '偏高', tone: 'normal' }
+    return { key: 'overloaded', level: '过高', tone: 'warn' }
+  }
+  // lf
+  if (value <= 60) return { key: 'fresh', level: '较低', tone: 'good' }
+  if (value <= 85) return { key: 'draining', level: '偏高', tone: 'normal' }
+  return { key: 'overloaded', level: '过高', tone: 'warn' }
+}

@@ -7,18 +7,10 @@
  * 的映射，C 端与后台都从这里取。
  */
 
-export interface GoalProposalProbe {
-  probeId: string
-  targetConcept: string
-  question: string
-  options: Array<{ id: string; text: string }>
-}
-
 export interface GoalProposal {
   outcome: string
   stages: string[]
   stageCount: number
-  probes: GoalProposalProbe[]
 }
 
 /* 占位值判据：必须是「整个值就是占位符」才过滤，不能命中正文里的普通词。 */
@@ -51,28 +43,6 @@ function toList(input: unknown): string[] {
   return out
 }
 
-function toProbes(raw: unknown): GoalProposalProbe[] {
-  if (!Array.isArray(raw)) return []
-  return raw
-    .map((p: Record<string, unknown>) => {
-      const options = Array.isArray(p?.options)
-        ? p.options.map((o: Record<string, unknown>) => ({
-            id: typeof o?.id === 'string' ? o.id : '',
-            text: typeof o?.text === 'string' ? o.text : String(o?.text ?? ''),
-          })).filter((o) => o.id && o.text)
-        : []
-      if (!options.length) return null
-      return {
-        probeId: typeof p?.probeId === 'string' ? p.probeId : '',
-        targetConcept: typeof p?.targetConcept === 'string' ? p.targetConcept : '',
-        question: typeof p?.question === 'string' ? p.question : '',
-        options,
-      }
-    })
-    .filter((p): p is GoalProposalProbe => !!p && !!p.probeId && !!p.question)
-    .slice(0, 2)
-}
-
 /**
  * 原始 confirmedProposal（goal-conversation ext / collectedData）→ 确认面板结构。
  * `understanding` 只在原始提案缺字段时兜底，与 C 端历史口径保持一致。
@@ -94,9 +64,8 @@ export function normalizeGoalProposal(raw: unknown, understanding?: Record<strin
   const stages = (previewStages.length ? previewStages : toList(cp.key_stages ?? cp.stages ?? cp.outline))
     .slice(0, plannedMilestones ?? 6)
   const stageCount = plannedMilestones ?? stages.length
-  const probes = toProbes(cp.prerequisiteDiagnostics ?? cp.prerequisite_diagnostics ?? cp.prerequisite_diagnostics_list)
   if (!problem && !outcome && stages.length === 0) return null
-  return { outcome, stages, stageCount, probes }
+  return { outcome, stages, stageCount }
 }
 
 /** 阶段文案拆「标签：描述」两档字重；没有冒号时整句归描述。 */

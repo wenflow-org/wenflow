@@ -176,6 +176,8 @@ export function reconcileProposingQuickReplies(
 export function stripDefaultTimeClaim(understanding: Record<string, any>): { understanding: Record<string, any>; removed: boolean } {
   const source = understanding?.time_dimensions?.sessionsLengthSource;
   if (source !== 'default') return { understanding, removed: false };
+  // 只删「明显是平台默认值」的文案，不能按 source=default 无条件删：time_per_session 仍是
+  // orchestration/goal.yaml 路由给 Path 的字段，删空会把排课默认时长也一起断掉。
   const looksDefault = (value: unknown) =>
     typeof value === 'string' && /(默认|未明确|未提及|暂按|平台先按)/.test(value);
   let removed = false;

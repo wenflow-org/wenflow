@@ -237,10 +237,20 @@ async function buildTeachingScenarioContextImpl(
   const prerequisiteAnchor = primaryConcepts.length > 0
     ? primaryConcepts
     : [normalizeConcept(resolvedConcept.name)].filter((name): name is string => !!name);
-  const prerequisiteConcepts = pickPrerequisiteConcepts(
-    learnerSnapshot.knowledgeMemory.currentPath?.prerequisiteGaps || [],
-    prerequisiteAnchor,
-  );
+  const suspectedPrerequisites = Array.isArray((learnerSnapshot.profile as any)?.narratives?.suspectedPrerequisites)
+    ? ((learnerSnapshot.profile as any).narratives.suspectedPrerequisites as unknown[])
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .slice(0, 2)
+    : [];
+  // goal 的疑似前置只作首课假设：并入 prerequisiteConcepts 后，教学侧沿用既有
+  // prerequisite_gap 分支（1 个自然问题确认 → ≤3 轮微补），不额外发问卷。
+  const prerequisiteConcepts = Array.from(new Set([
+    ...pickPrerequisiteConcepts(
+      learnerSnapshot.knowledgeMemory.currentPath?.prerequisiteGaps || [],
+      prerequisiteAnchor,
+    ),
+    ...suspectedPrerequisites,
+  ])).slice(0, 6);
 
   const canStartLearning = previousSession?.status === 'active'
     ? true

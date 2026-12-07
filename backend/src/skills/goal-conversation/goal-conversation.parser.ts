@@ -6,6 +6,10 @@ import {
   reconcileGoalConversationOutput,
 } from './output-consistency';
 import { mergeStateDelta } from './delta-merge';
+import {
+  deriveLegacyUnderstandingFromClarification,
+  deriveNextQuestionsFromClarification,
+} from './clarification-derivation';
 import { extractStructuredPayload, type GoalStructuredFailureType, type StructuredParseResult, validateGoalConversationStructuredOutput } from './structured-validator';
 import { isPlaceholderValue, mergeUnderstanding, sanitizeUnderstanding, buildCollected } from '../../skills/goal-understanding-composer';
 import { buildDefaultRuntimeContract, type RuntimeContract } from '../../services/prompt-lab/runtime-contract';
@@ -130,26 +134,6 @@ ${parsedJson.pain_points || parsedJson.understanding?.pain_points ? `你的痛�
 确认这个方向对吗？如有补充可以告诉我。`;
 }
 
-/** 前置探测题判分确定性比对：用 confirmedProposal.prerequisiteDiagnostics 的 correctOption 覆盖 LLM 判分（防"自己出题自己判"） */
-export function applyPrerequisiteProbeAnswerKey(understanding: any, confirmedProposal: any): any {
-  if (!understanding || typeof understanding !== 'object') return understanding;
-  const results = understanding.prerequisiteCheckResults;
-  if (!Array.isArray(results) || results.length === 0) return understanding;
-  const probes = confirmedProposal && typeof confirmedProposal === 'object'
-    ? confirmedProposal.prerequisiteDiagnostics
-    : null;
-  if (!Array.isArray(probes) || probes.length === 0) return understanding;
-  let changed = false;
-  const resolved = results.map((result: any) => {
-    if (!result || typeof result !== 'object') return result;
-    const probe = probes.find((p: any) => p && typeof p === 'object' && p.probeId === result.probeId);
-    if (!probe || typeof probe.correctOption !== 'string' || typeof result.userAnswer !== 'string') return result;
-    const deterministic = result.userAnswer === probe.correctOption;
-    if (result.isCorrect !== deterministic) changed = true;
-    return { ...result, isCorrect: deterministic };
-  });
-  return changed ? { ...understanding, prerequisiteCheckResults: resolved } : understanding;
-}
 
 /**
  * 各 stage 的置信度档位上下界（172-1 的单一置信度口径）。
@@ -242,33 +226,12 @@ export function hasThinProposalPayload(payload: {
   const isStageList = (v: any): boolean =>
     Array.isArray(v) && v.filter((item) => typeof item === 'string' && item.trim().length > 0).length >= 1;
 
-  // real_problem 必须是具体诊断：过短（<6 字）视为症状级；与 surface_goal 的**二字组重叠率**
-  // ≥0.6 视为同义改写（未完成诊断），两者都不能满足推进硬条件。二字组（character bigram）
-  // 比旧的单字包含稳：逐字符 includes 把「的/是/我」这类高频虚词也计入重叠，真诊断容易被
-  // 误判成改写（2026-11-08 thinCheck 判据升级，此前零测试锁定）。
-  const isSubstantiveRealProblem = (real: any, surface: any): boolean => {
-    if (!isNonEmptyString(real) || !isNonEmptyString(surface)) return isNonEmptyString(real);
-    const r = real.trim().replace(/\s+/g, '');
-    if (r.length < 6) return false;
-    const s = surface.trim().replace(/\s+/g, '');
-    const bigrams = (text: string): Set<string> => {
-      const set = new Set<string>();
-      for (let i = 0; i < text.length - 1; i += 1) set.add(text.slice(i, i + 2));
-      return set;
-    };
-    const rg = bigrams(r);
-    const sg = bigrams(s);
-    if (rg.size === 0) return true;
-    let hit = 0;
-    for (const g of rg) if (sg.has(g)) hit += 1;
-    return hit / rg.size < 0.6;
-  };
+  // real_problem 只做结构判定（2026-12-07）：非空即视为已填写。
+  // 此前用“长度 <6 字 / 与 surface_goal 二字组重叠 ≥0.6”猜它是不是“真诊断”，
+  // 会把如实复述用户原话的输入压回 understanding；诊断质量交给提示词与后续产品优化。
 
-  // 时间字段"未明确/不清楚/不知道/无"不满足硬条件
-  const isUsableTime = (v: any): boolean => {
-    if (!isNonEmptyString(v)) return false;
-    return !/^(未明确|不清楚|不知道|无|没有)$/.test(v.trim());
-  };
+  // 时间字段只做结构判定（2026-12-07）：非空即视为已采集。此前用「未明确/不清楚/不知道/无」
+  // 词表猜语义，会把模型如实写出的“未明确”判成缺失、反复追问；这类判断交回模型与后续产品优化。
 
   // 缺失字段收集（排障用）：checkField 返回 false 时记录 fieldId
   const missing: string[] = [];
@@ -280,10 +243,10 @@ export function hasThinProposalPayload(payload: {
         const path = fieldId.slice('understanding.'.length);
         const v = valueAt(understanding, path);
         if (path === 'real_problem') {
-          return isSubstantiveRealProblem(v, valueAt(understanding, 'surface_goal'));
+          return isNonEmptyString(v);
         }
         if (path === 'available_resources.time_budget' || path === 'available_resources.time_horizon') {
-          return isUsableTime(v);
+          return isNonEmptyString(v);
         }
         return isNonEmptyString(v) || isNonEmptyArray(v);
       }
@@ -306,14 +269,10 @@ export function hasThinProposalPayload(payload: {
     const th = valueAt(understanding, 'available_resources.time_horizon');
     const tps = valueAt(understanding, 'available_resources.time_per_session');
     const sessionsMin = valueAt(understanding, 'time_dimensions.sessionsLengthMin');
-    const hasTimeAny = isUsableTime(tb) || isUsableTime(th) || isUsableTime(tps)
+    const hasTimeAny = isNonEmptyString(tb) || isNonEmptyString(th) || isNonEmptyString(tps)
       || (typeof sessionsMin === 'number' && Number.isFinite(sessionsMin) && sessionsMin > 0);
     if (!hasTimeAny) {
-      missing.push(
-        tb || th || tps
-          ? 'available_resources.time_budget/time_horizon/time_per_session(未明确)'
-          : 'available_resources.time_budget/time_horizon/time_per_session(缺失)'
-      );
+      missing.push('available_resources.time_budget/time_horizon/time_per_session(缺失)');
     }
 
     const nonTimeFields = requiredFields.filter(
@@ -337,13 +296,11 @@ export function hasThinProposalPayload(payload: {
     return { thin: !allRequiredHit, missing };
   }
 
-  // 兜底：原硬编码逻辑
-  // real_problem 与路由分支同口径用实质性判据（2026-11-08 一致性修复：症状级/同义改写
-  // 的豁免不能因走哪份字段清单而不同）
-  const hasRealProblem = isSubstantiveRealProblem(understanding.real_problem, understanding.surface_goal);
-  const hasTimeBudget = isUsableTime(valueAt(understanding, 'available_resources.time_budget'));
-  const hasTimeHorizon = isUsableTime(valueAt(understanding, 'available_resources.time_horizon'));
-  const hasTimePerSession = isUsableTime(valueAt(understanding, 'available_resources.time_per_session'))
+  // 兜底：原硬编码逻辑（real_problem 只判非空，2026-12-07）
+  const hasRealProblem = isNonEmptyString(understanding.real_problem);
+  const hasTimeBudget = isNonEmptyString(valueAt(understanding, 'available_resources.time_budget'));
+  const hasTimeHorizon = isNonEmptyString(valueAt(understanding, 'available_resources.time_horizon'));
+  const hasTimePerSession = isNonEmptyString(valueAt(understanding, 'available_resources.time_per_session'))
     || (typeof valueAt(understanding, 'time_dimensions.sessionsLengthMin') === 'number'
       && Number(valueAt(understanding, 'time_dimensions.sessionsLengthMin')) > 0);
   const hasAnyTime = hasTimeBudget || hasTimeHorizon || hasTimePerSession;
@@ -482,6 +439,7 @@ export function parseGoalConversationResponse(
   // shadow 观测（Phase 1）：只透传，不参与 stage/提案门禁。
   let clarification: any = undefined;
   let nextAction: 'ask' | 'propose' | 'close' | undefined;
+  let proposalAction: 'keep' | 'update' | 'clear' | undefined;
   let nextQuestions: string[] = [];
   let understanding = { ...(previousUnderstanding || {}) };
   let normalizedPayload: Record<string, any> = {};
@@ -550,10 +508,13 @@ export function parseGoalConversationResponse(
     confidenceScores = normalizedPayload.confidenceScores;
     clarification = normalizedPayload.clarification;
     nextAction = normalizeNextAction(normalizedPayload.nextAction);
+    proposalAction = normalizeProposalAction(normalizedPayload.proposalAction);
 
     if (!understanding || Object.keys(understanding).length === 0) {
       understanding = mergeUnderstanding(previousUnderstanding, normalizedPayload);
     }
+    understanding = deriveLegacyUnderstandingFromClarification(understanding, clarification);
+    nextQuestions = deriveNextQuestionsFromClarification(nextQuestions, clarification);
   } else {
     if (content.includes('【确认方案】')) {
       stage = 'proposing';
@@ -589,6 +550,14 @@ export function parseGoalConversationResponse(
         ? stageControlOptions.previousConfidence
         : 0.2);
 
+  const explicitClear = proposalAction === 'clear';
+  if (explicitClear) {
+    // 显式清空：用户换了根本目标。旧草稿不得复活，也不得被状态机自动提升回 proposing。
+    confirmedProposal = null;
+    if (stage === 'proposing' || stage === 'ready') stage = 'understanding';
+    if (nextAction === 'propose') nextAction = 'ask';
+  }
+
   const stageControl = normalizeStageAndConfidence(stage, confidence, stageControlOptions);
   stage = stageControl.stage;
   confidence = stageControl.confidence;
@@ -596,10 +565,12 @@ export function parseGoalConversationResponse(
   // 提案的跨轮口径是「缺席=不变」：模型本轮没复述 confirmedProposal（delta 模式常态，
   // 或只是没再贴一遍）时，门禁要看上一轮落库的那份，否则同一个已有提案的会话会在
   // 每轮不复述时被误判「提案为空」而压回 understanding（#159 同类跨轮语义）。
+  // proposalAction=clear 是唯一例外：本轮就是要把上一份清掉，不能回退。
   const previousConfirmedProposal = stageControlOptions?.previousState?.confirmedProposal ?? null;
+  const effectiveConfirmedProposal = explicitClear ? null : (confirmedProposal ?? previousConfirmedProposal);
   const thinCheck = hasThinProposalPayload({
     understanding,
-    confirmedProposal: confirmedProposal ?? previousConfirmedProposal,
+    confirmedProposal: effectiveConfirmedProposal,
     structuredData,
   });
   if (stage === 'proposing' && thinCheck.thin) {
@@ -618,14 +589,6 @@ export function parseGoalConversationResponse(
   }
 
   understanding = sanitizeUnderstanding(understanding);
-  // 探测题判分确定性比对：correctOption 覆盖 LLM 判分，防"自己出题自己判"的自洽偏差。
-  // 本轮未重复输出 confirmedProposal（delta 缺席=不变，或模型只是没再复述）时回退上一轮：
-  // 否则判分键丢失，LLM 的 isCorrect 无人覆盖，确定性判分静默失效、探测题等于白做。
-  understanding = applyPrerequisiteProbeAnswerKey(
-    understanding,
-    confirmedProposal ?? stageControlOptions?.previousState?.confirmedProposal ?? null,
-  );
-
   dialogueText = normalizeDialogueText(dialogueText);
   if (parsedJson?.reply) {
     dialogueText = normalizeDialogueText(String(parsedJson.reply));
@@ -679,7 +642,8 @@ export function parseGoalConversationResponse(
           miFrames,
           // shadow 观测：仅在模型本轮确实产出时透出，保持既有 DTO 形状不变。
           ...(clarification !== undefined ? { clarification } : {}),
-          ...(nextAction ? { nextAction } : {})
+          ...(nextAction ? { nextAction } : {}),
+          ...(proposalAction ? { proposalAction } : {})
         }
       }
     }
@@ -723,12 +687,18 @@ export function normalizeGoalConversationModelPayload(parsedJson: any): Record<s
     // 澄清契约 shadow（Phase 1）：仅透传观测，不参与状态合并与阶段推进。
     clarification: topLevel.clarification ?? legacy.clarification ?? state.clarification,
     nextAction: topLevel.nextAction ?? legacy.nextAction ?? state.nextAction,
+    proposalAction: topLevel.proposalAction ?? legacy.proposalAction ?? state.proposalAction,
   };
 }
 
 export function normalizeNextAction(value: unknown): 'ask' | 'propose' | 'close' | undefined {
   const text = typeof value === 'string' ? value.trim() : '';
   return text === 'ask' || text === 'propose' || text === 'close' ? text : undefined;
+}
+
+export function normalizeProposalAction(value: unknown): 'keep' | 'update' | 'clear' | undefined {
+  const text = typeof value === 'string' ? value.trim() : '';
+  return text === 'keep' || text === 'update' || text === 'clear' ? text : undefined;
 }
 
 export function buildStructuredOutputErrorMessage(attemptCount: number): string {
@@ -785,13 +755,21 @@ export function assessGoalConvergenceOverdue(
   parsed: any,
   input: any,
 ): { valid: boolean; failureReason?: string; violations?: string[] } {
+  // 显式大幅转向本身会退回 understanding 并清空草稿；这不是“迟迟不收敛”，
+  // 本轮不能触发收敛窗口重试（否则平台会把用户刚换的新方向又顶回旧方案）。
+  if (String(parsed?.proposalAction ?? parsed?.state?.proposalAction ?? '') === 'clear') {
+    return { valid: true };
+  }
   const stage = String(parsed?.state?.stage ?? parsed?.stage ?? '');
   if (stage === 'proposing' || stage === 'completed' || stage === 'ready') return { valid: true };
   if (parsed?.confirmedProposal || parsed?.state?.confirmedProposal) return { valid: true };
 
   const history = Array.isArray(input?.conversationHistory) ? input.conversationHistory : [];
   const priorUserTurns = history.filter((m: any) => String(m?.role || '') === 'user').length;
-  const userTurns = priorUserTurns + 1;
+  // 转向重置：clear 那一轮把窗口起点记到当时的用户轮次；之后按“起点之后”的轮数计。
+  const rawStart = Number(input?.previousState?.convergenceWindowStartUserTurn);
+  const startTurn = Number.isFinite(rawStart) && rawStart > 0 ? rawStart : 0;
+  const userTurns = priorUserTurns + 1 - startTurn;
   if (userTurns < 5) return { valid: true };
 
   return {

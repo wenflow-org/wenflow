@@ -41,6 +41,8 @@ jest.mock('../../utils/logger', () => ({
 }))
 
 jest.mock('../../composers/prompt-files/loader', () => ({
+  // core-prompt-metadata 在模块加载时用 PROMPTS_DIR 定位 manifests；mock 必须提供真值
+  PROMPTS_DIR: require('path').resolve(__dirname, '../../../../prompts'),
   loadAllPromptFiles: (...args: unknown[]) => mockLoadAllPromptFiles(...args),
   // path-planning 在模块加载时调用 loadPromptFile(agentId) 取编译产物，mock 需覆盖
   loadPromptFile: () => null,
@@ -48,7 +50,8 @@ jest.mock('../../composers/prompt-files/loader', () => ({
 
 jest.mock('../../services/agent-manifest.service', () => ({
   getCanonicalAgentId: (id: string) => id,
-  getAgentManifest: () => null,
+  // 模块加载时 field-routing 校验会用它确认 handoff 目标存在；返回真值即可，不派生真实成员
+  getAgentManifest: (id: string) => ({ id }),
   listTopLevelAgents: () => [],
   listSkillsOfAgent: () => [],
 }))

@@ -19,7 +19,7 @@ import type { TeachingSessionMessage } from './TeachingSessionRepository';
 import type { LessonReport } from './lesson-contract';
 import { parseExitTicketSubmission, type ExitTicket, type LessonContract, type LessonEvidence } from './lesson-contract';
 import { buildLessonAnchor } from './lesson-anchor';
-import { judgeCheckpointAnswer } from './teaching-checkpoint';
+import { judgeCheckpointAnswer, resolveCheckpointJudgement } from './teaching-checkpoint';
 
 /**
  * 检查点题面只存在 pendingCheckpoint 里，教师回复正文不打印题面时，学员可见历史会出现
@@ -239,17 +239,43 @@ const OPENING_PRIOR_CLAIM_CONSTRAINT = '本课没有任何可核验的上一课�
   + '的过往（「你之前没细看过这类合同」「你肯定没接触过」——断言学习者没做过某事同样是编造'
   + '经历）；如需衔接，改用条件式表述（「如果你之前接触过/没接触过…」），或直接锚定本课材料开场。';
 
+/**
+ * 开场模式判定（2026-12-07 抽出为纯函数，便于钉住 lessonPhase 下的对齐行为）：
+ * - lessonPhase 的 orient 指令要求「点名部件 + 一个聚焦的开放式思考问题」，并禁止二选一送分；
+ * - predict 模式会在第 0 屏抛带候选的预测题，与第 1 屏 directive 相反 → lessonPhase 下统一 example-first
+ *   （question/quickReplies 留空，正文直出材料切入点 + 开放问题）。
+ */
+export function resolveOpeningMode(input: {
+  lessonPhasePlanned: boolean;
+  taskType: string;
+  confidenceLevel: string;
+  recentTrend: string;
+  recommendedPacing: string;
+}): TeachingOpening['mode'] {
+  if (input.lessonPhasePlanned) return 'example-first';
+  return input.taskType === 'project'
+    || input.taskType === 'practice'
+    || input.confidenceLevel === 'anxious'
+    ? 'example-first'
+    : input.recentTrend === 'improving'
+      && input.recommendedPacing !== 'slow'
+      ? 'predict'
+      : 'self-assess';
+}
+
 export async function generateOpening(context: TeachingScenarioContext): Promise<TeachingOpening> {
   const runtimeSignals = deriveTeachingRuntimeSignals(context);
   const anchor = buildLessonAnchor(context);
-  const openingMode: TeachingOpening['mode'] = context.taskType === 'project'
-    || context.taskType === 'practice'
-    || runtimeSignals.confidenceLevel === 'anxious'
-    ? 'example-first'
-    : runtimeSignals.recentTrend === 'improving'
-      && runtimeSignals.recommendedPacing !== 'slow'
-      ? 'predict'
-      : 'self-assess';
+  // 阶段协议下的开场模式（2026-12-07）：见 resolveOpeningMode 注释。
+  const lessonPhasePlanned = process.env.LESSON_PHASE_PROTOCOL !== '0'
+    && context.taskMode !== 'productiveFailure';
+  const openingMode = resolveOpeningMode({
+    lessonPhasePlanned,
+    taskType: context.taskType,
+    confidenceLevel: runtimeSignals.confidenceLevel,
+    recentTrend: runtimeSignals.recentTrend,
+    recommendedPacing: runtimeSignals.recommendedPacing,
+  });
   const openingInput = {
     subject: context.subject,
     topic: context.topic,
@@ -258,9 +284,7 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
     taskType: context.taskType,
     // 阶段协议下材料由整课板书承载（2026-11-26）：开场只做定位，不复制整表。
     // 与 teaching-turn 的 lessonPhaseEnabled 同口径（复习/延伸课不传本字段）。
-    ...(process.env.LESSON_PHASE_PROTOCOL !== '0' && context.taskMode !== 'productiveFailure'
-      ? { singleBoardPlanned: true }
-      : {}),
+    ...(lessonPhasePlanned ? { singleBoardPlanned: true } : {}),
     // 2026-11-24：开场此前只拿到 description（1-2 句简介），真正的表/数据行/原文在
     // taskMaterialPayload；模型只能空喊「在示例片段里读数」。材料本体随开场一起给。
     taskMaterial: context.taskMaterialPayload ?? null,
@@ -590,12 +614,12 @@ export function isExitTicketFormatMiss(ticket: ExitTicket | null | undefined): b
 }
 
 /** 课末终检的确定性判分（发题后学生作答 → 更新状态/历史/裁决；含历史回填）。 */
-export function gradePendingExitTicket(input: {
+export async function gradePendingExitTicket(input: {
   exitTicketState: ExitTicket | null;
   exitTicketHistory: unknown;
   kind?: string;
   message: string;
-}): {
+}): Promise<{
   state: ExitTicket | null;
   history: ExitTicket[];
   attempts: number;
@@ -603,7 +627,7 @@ export function gradePendingExitTicket(input: {
   graded: boolean;
   /** 选择题没解析出选项：保持 pending，下一轮重新贴题面与选项，不消耗作答次数 */
   formatMiss: boolean;
-} {
+}> {
   let state = input.exitTicketState;
   const invalidPendingId = state?.status === 'pending' && !parseAssessmentQuestion(state) ? state.id : null;
   if (invalidPendingId !== null) state = null;
@@ -624,7 +648,9 @@ export function gradePendingExitTicket(input: {
     if (state.type !== 'short_answer' && hasOptions && selected.length === 0) {
       return { state, history, attempts, verdict, graded, formatMiss: true };
     }
-    const judgement = judgeCheckpointAnswer(state, submission);
+    // 2026-12-07：终检简答与课内检查点同口径——词面判分后接语义/事实复核，
+    // 避免课末终检被关键词误杀而卡住契约 met（retention-probe 早已走同一复核）。
+    const judgement = await resolveCheckpointJudgement(state, submission, judgeCheckpointAnswer(state, submission));
     const passed = judgement?.passed === true;
     state = {
       ...state,

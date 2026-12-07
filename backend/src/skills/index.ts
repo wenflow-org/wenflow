@@ -48,17 +48,12 @@ import { executeWebSearch as executeWebSearchFn } from './web-search';
 export { webFetchDefinition } from './web-fetch';
 import { executeWebFetch as executeWebFetchFn } from './web-fetch';
 
-// 文生图能力（非 LLM 外挂能力；与 web-search / web-fetch 并列：找 URL / 取正文 / 画图）
-export { textToImageDefinition } from './text-to-image';
-import { executeTextToImage as executeTextToImageFn } from './text-to-image';
+// 2026-12-06：文生图 Skill 退役（产品面下线；services/image 仅保留给默认关闭的课堂实验通道）
 
 // 决策模型能力（非 LLM 外挂能力；SystemOne 槽位协议：choice / noul / score，只判定不生成）
 export { decisionGateDefinition } from './decision-gate';
 import { decisionGateDefinition } from './decision-gate';
 import { executeDecisionGate as executeDecisionGateFn } from './decision-gate';
-
-// goal 会话确认裁决器（handler-only 小 skill：打字确认的唯一语义裁决通道，fail-open 按非确认）
-export { goalConfirmAdjudicatorDefinition, executeGoalConfirmAdjudicator, adjudicateGoalConfirm, GOAL_CONFIRM_ADJUDICATOR_PROMPT } from './goal-confirm-adjudicator';
 
 // 课堂质量独立评审（2026-11-13：referee 看不到板书/图文/逐轮脚手架，课堂级病历单由此补位）
 export { classroomQualityJudgeDefinition, executeClassroomQualityJudge, CLASSROOM_QUALITY_JUDGE_PROMPT } from './teaching-classroom-judge';
@@ -69,8 +64,6 @@ import { executeClassroomQualityJudge as executeClassroomQualityJudgeFn } from '
 export { teachingObserverDefinition, observeTurn, normalizeTurnObservation, buildObservationPayload, TEACHING_OBSERVER_PROMPT } from './teaching-observer';
 import { teachingObserverDefinition } from './teaching-observer';
 import { observeTurn as observeTurnFn } from './teaching-observer';
-import { goalConfirmAdjudicatorDefinition } from './goal-confirm-adjudicator';
-import { executeGoalConfirmAdjudicator as executeGoalConfirmAdjudicatorFn } from './goal-confirm-adjudicator';
 
 // 资料采集编排器（非 LLM 外挂能力；确定性编排 search→选源→fetch，LLM 仅抽取带引文要点）
 export { materialCollectorDefinition, executeMaterialCollector, collectMaterialPack, collectMaterialForGoal, hasMaterialNeed } from './path-material-collect';
@@ -156,7 +149,6 @@ import { kcMapperDefinition, kcMapper as kcMapperFn } from './path-kc-mapping';
 import { mcpToolDefinition } from './mcp-tool';
 import { webSearchDefinition } from './web-search';
 import { webFetchDefinition } from './web-fetch';
-import { textToImageDefinition } from './text-to-image';
 import { materialCollectorDefinition } from './path-material-collect';
 
 export const allSkillDefinitions: SkillDefinition[] = [
@@ -178,10 +170,8 @@ export const allSkillDefinitions: SkillDefinition[] = [
   mcpToolDefinition,
   webSearchDefinition,
   webFetchDefinition,
-  textToImageDefinition,
   decisionGateDefinition,
   materialCollectorDefinition,
-  goalConfirmAdjudicatorDefinition,
   classroomQualityJudgeDefinition,
   teachingObserverDefinition,
   materialBriefDefinition,
@@ -269,10 +259,8 @@ export const skillHandlers: Record<string, (input: any) => Promise<any>> = {
   'mcp-tool': executeMcpToolFn,
   'web-search': executeWebSearchFn,
   'web-fetch': executeWebFetchFn,
-  'text-to-image': executeTextToImageFn,
   'decision-gate': executeDecisionGateFn,
   'path-material-collect': executeMaterialCollectorFn,
-  'goal-confirm-adjudicator': executeGoalConfirmAdjudicatorFn,
   'teaching-classroom-judge': executeClassroomQualityJudgeFn,
   'teaching-observer': (input: any) => observeTurnFn(input),
   'path-material-brief': (input: any) => generateMaterialBriefFn(input),

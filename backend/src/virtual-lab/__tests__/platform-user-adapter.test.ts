@@ -80,7 +80,7 @@ describe('PlatformUserAdapter', () => {
     expect(result.control.runCompleted).toBe(hasPath ? undefined : true);
   });
 
-  it('confirm_proposal 透传 probeAnswers，并把前置题（含判分键）放进旁路 diagnostic', async () => {
+  it('confirm_proposal 只发确认 flag，不再透传已退役的 probeAnswers', async () => {
     const request = jest.fn().mockResolvedValue({
       data: {
         success: true,
@@ -90,6 +90,7 @@ describe('PlatformUserAdapter', () => {
             core: { conversationId: 'goal-1', stage: 'proposing', confidence: 0.9, isCompleted: true },
             ext: {
               goalConversation: {
+                // 历史会话可能残留已退役字段：适配器不该再抽取/透传。
                 confirmedProposal: {
                   prerequisiteDiagnostics: [{
                     probeId: 'p1',
@@ -110,19 +111,16 @@ describe('PlatformUserAdapter', () => {
       credentialProvider: async () => ({ kind: 'bearer', token: 'user-token' }),
       transport: { request } as PlatformHttpTransport,
     })
-    const probeAnswers = [{ probeId: 'p1', userAnswer: 'A', targetConcept: '函数参数' }]
 
-    const result = await adapter.replyGoal('goal-1', { type: 'confirm_proposal', text: '确认', probeAnswers })
+    const result = await adapter.replyGoal('goal-1', { type: 'confirm_proposal', text: '确认' })
 
-    expect((request as jest.Mock).mock.calls[0][0].data).toEqual(expect.objectContaining({
+    expect((request as jest.Mock).mock.calls[0][0].data).toEqual({
+      input: { text: '确认' },
+      contextMode: 'recent',
       confirmProposal: true,
-      probeAnswers,
-    }))
-    expect(result.diagnostic?.probePrompts).toEqual([
-      expect.objectContaining({ probeId: 'p1', correctOption: 'B' }),
-    ])
+    })
+    expect(result.diagnostic).not.toHaveProperty('probePrompts')
     expect(JSON.stringify(result.observation)).not.toContain('correctOption')
-    expect(JSON.stringify(result.observation)).not.toContain('判分键')
   })
 
   it('将 Teaching 内部分析放入旁路 diagnostic，不回流到 Observation', async () => {

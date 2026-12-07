@@ -12,12 +12,6 @@ const mockClaimPathCoreGeneration = jest.fn();
 const mockMarkActiveGenerationFailed = jest.fn();
 const mockAssembleGoalHandoff = jest.fn();
 const mockPlatformSettingFindUnique = jest.fn();
-const mockAdjudicateGoalConfirm = jest.fn();
-
-jest.mock('../../../skills/goal-confirm-adjudicator', () => ({
-  __esModule: true,
-  adjudicateGoalConfirm: (...args: any[]) => mockAdjudicateGoalConfirm(...args),
-}));
 
 // 会话状态（整包读改写模拟）
 let conversationRecord: any;
@@ -289,7 +283,7 @@ describe('advisory 默认仍推进路径生成（零行为变化）', () => {
   });
 });
 
-describe('确认通道（2026-11-08 减重：flag 直推 + 打字裁决）', () => {
+describe('确认通道（2026-12-07 收口：仅 UI flag 直推，打字走普通回合）', () => {
   it('flag=true（UI 按钮）+ 文本明示犹豫 → 仍直接推进：按钮是最强信号，文本否决已退役', async () => {
     seedConversation({
       stage: 'proposing',
@@ -313,7 +307,7 @@ describe('确认通道（2026-11-08 减重：flag 直推 + 打字裁决）', () 
 
     // 旧口径（2026-10-08）是拒绝文本压过 flag（flag-vetoed-by-text）；
     // 2026-11-08 减重后按钮 flag 直接推进（UI 按钮发送固定话术，否决只对 API 驱动方有意义）。
-    // 真人犹豫场景由打字裁决通道承接（见下一用例）。
+    // 真人犹豫场景由普通对话回合承接（见下一用例）。
     expect(mockRunGoalAsync).toHaveBeenCalledTimes(1);
     expect(result.internal.core.stage).toBe('completed');
     const persisted = JSON.parse(conversationRecord.collectedData);
@@ -323,7 +317,7 @@ describe('确认通道（2026-11-08 减重：flag 直推 + 打字裁决）', () 
     }));
   });
 
-  it('打字犹豫（无 flag）→ 裁决 confirm=false → 不推进，走普通模型回合由模型接住', async () => {
+  it('打字犹豫（无 flag）→ 不推进，走普通模型回合由模型接住', async () => {
     seedConversation({
       stage: 'proposing',
       collectedData: JSON.stringify({
@@ -340,15 +334,12 @@ describe('确认通道（2026-11-08 减重：flag 直推 + 打字裁决）', () 
       userVisible: '好，我们不着急，你想先调整哪部分？',
       stage: 'proposing',
     }));
-    mockAdjudicateGoalConfirm.mockResolvedValue({ confirm: false, source: 'adjudicator' });
-
     const result = await goalConversationService.continueConversation(
       'conv-1',
       '再让我考虑一下。今天先不生成。',
       'user-1'
     );
 
-    expect(mockAdjudicateGoalConfirm).not.toHaveBeenCalled();
     expect(mockExecuteSkill).toHaveBeenCalledTimes(1);
     expect(mockRunGoalAsync).not.toHaveBeenCalled();
     expect(result.internal.core.stage).toBe('proposing');
@@ -383,7 +374,7 @@ describe('确认通道（2026-11-08 减重：flag 直推 + 打字裁决）', () 
     }));
   });
 
-  it('自然语言确认（无 flag）→ 不触发裁决或建路，回落普通对话回合（仅 UI 按钮确认）', async () => {
+  it('自然语言确认（无 flag）→ 不建路，回落普通对话回合（仅 UI 按钮确认）', async () => {
     seedConversation({
       stage: 'proposing',
       collectedData: JSON.stringify({
@@ -403,7 +394,6 @@ describe('确认通道（2026-11-08 减重：flag 直推 + 打字裁决）', () 
 
     const result = await goalConversationService.continueConversation('conv-1', '就按这个来，确认', 'user-1');
 
-    expect(mockAdjudicateGoalConfirm).not.toHaveBeenCalled();
     expect(mockExecuteSkill).toHaveBeenCalledTimes(1);
     expect(mockRunGoalAsync).not.toHaveBeenCalled();
     expect(result.internal.core.stage).toBe('proposing');

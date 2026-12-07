@@ -26,7 +26,6 @@ import { sanitizeUserFacingText } from '../user-facing-text';
 import { detectStageFiller, isStageFiller, detectCrossStageFiller, isCrossStageFiller } from './stage-filler';
 import { buildSupplementRequest, mergeSupplementTasks, needsLessonSupplement } from './stage-task-supplement';
 import { applyCrossStageDedup, buildExistingStageTitles } from './stage-cross-stage-dedup';
-import { detectCrossStageActionRepeat } from './stage-cross-stage-action';
 import {
   supplementZeroRefStage,
   createZeroRefSupplementGate,

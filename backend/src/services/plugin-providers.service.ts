@@ -1,12 +1,12 @@
 /**
- * 插件外部服务配置（联网 / 决策 / 生图）。
+ * 插件外部服务配置（联网）。
  *
  * 真源：`platform_settings.pluginProviders`（非密钥字段）+ `provider_secrets`（密钥密文）。
  * 运行时读取必须是同步的（各 provider 的 read*Config 在请求路径上），因此这里维护一份
  * 进程内快照：启动时水合，管理端保存后再水合一次；未水合时各 getter 直接回落环境变量。
  *
  * 为什么单独做：插件不是 LLM 路由。联网是「搜索 / 抓取 provider + 密钥」，
- * 决策是「判定模型端点」，生图是「生图端点 + 模型」，和 skill_model_configs 无关。
+ * 和 skill_model_configs 无关。
  */
 import systemPrisma from '../config/system-database';
 import { logger } from '../utils/logger';
@@ -141,16 +141,7 @@ function effectiveField(pluginId: string, provider: PluginProviderDef, field: Pl
 }
 
 function isConfigured(pluginId: PluginConfigId, provider: PluginProviderDef): boolean {
-  const key = readPluginProviderSecret(pluginId, provider.id);
-  const field = (keyName: string) => readPluginProviderField(pluginId, provider.id, keyName);
-  switch (pluginId) {
-    case 'web':
-      return Boolean(key);
-    case 'image':
-      return Boolean(key && field('endpoint'));
-    default:
-      return Boolean(key);
-  }
+  return Boolean(readPluginProviderSecret(pluginId, provider.id));
 }
 
 async function resolveSecret(pluginId: PluginConfigId, provider: PluginProviderDef): Promise<{
@@ -324,7 +315,7 @@ function resolveOrder(
 }
 
 /**
- * 运行时读取某通道的 provider 顺序（同步：搜索/抓取/决策/生图的请求路径上直接调）。
+ * 运行时读取某通道的 provider 顺序（同步：搜索/抓取的请求路径上直接调）。
  * 优先级：平台保存的顺序 → 通道环境变量 → 目录默认。
  */
 export function readPluginChannelOrder(pluginId: PluginConfigId, channelId: string): string[] {

@@ -19,13 +19,17 @@ export const teachingTurnRuntimeDefinition: RuntimeDefinitionRecord = {
   outputSchema: {
     type: 'object',
     properties: {
-      reply: { type: 'string' },
+      // 2026-12-07 因果重排：先诊断/控制，最后才写 reply——
+      // 让 emotionalState/checkpoint/awaitingLearnerResponse 等信号能真正约束本轮回复，
+      // 而不是先写回复再补理由（teaching-turn 非 token 级流式，reply 置底不增加首字延迟）。
       analysis: { type: 'object' },
       knowledge: { type: 'object' },
       pedagogy: { type: 'object' },
       control: { type: 'object' },
+      visualIntent: { type: 'object' },
+      reply: { type: 'string' },
     },
-    required: ['reply', 'analysis', 'knowledge', 'pedagogy', 'control'],
+    required: ['analysis', 'knowledge', 'pedagogy', 'control', 'reply'],
   },
   variableBindings: {
     consumes: [
@@ -63,6 +67,7 @@ export const teachingTurnRuntimeDefinition: RuntimeDefinitionRecord = {
       'pedagogy.strategies[]',
       'control.isCompletionCandidate',
       'control.shouldTriggerPeer',
+      'control.awaitingLearnerResponse',
     ],
   },
   capabilities: [

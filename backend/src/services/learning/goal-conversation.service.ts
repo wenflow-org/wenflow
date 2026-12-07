@@ -58,7 +58,6 @@ import {
 } from './learner-load-profile';
 import { selectGoalHistory, RECENT_CONTEXT_LIMIT } from './goal-conversation.context';
 import { hasConfirmableProposal } from './goal-proposal-guard';
-import { mergeProbeAnswersIntoUnderstanding, normalizeProbeAnswerInput } from './goal-probe-answers';
 import { applyConversationLifecycle, type ConversationLifecycleDb } from './goal-conversation.lifecycle';
 // stage 权威源收口（172-1）：读只认持久化值，降级时三处副本同步（见模块头）
 import { resolveAuthoritativeGoalStage, syncDegradedGoalStage } from './goal-conversation.stage-authority';
@@ -120,13 +119,6 @@ interface GoalConversationOptions {
    * 真实用户不传 ⇒ 不落库、不参与体量推导（行为与今天完全一致）。
    */
   learnerLoadProfile?: LearnerLoadProfile | null;
-  /**
-   * 前置自测作答（2026-11-02 业务口径梳理）：面板内本地作答、随「确认」一次性提交。
-   * 服务端按 `confirmedProposal.prerequisiteDiagnostics[].correctOption` 确定性判分，
-   * 合并进 `understanding.prerequisiteCheckResults`（不再让模型逐题读对话消息回填）。
-   * 入参是请求原始形态，逐项校验见 goal-probe-answers.normalizeProbeAnswerInput。
-   */
-  probeAnswers?: unknown[];
   /**
    * 显式挂载的资料 id 列表（资料跟路径生成走）：进入即整包覆盖会话挂载列表。
    * undefined=调用方未声明（存量/VL 链路 → 沿用资料库自动扫库语义）；
@@ -616,7 +608,7 @@ async continueConversation(
 
         // 确认单通道（仅 UI 按钮 flag）：
         // 方案确认必须由用户通过前端 UI「查看并确认」显式点击发起（options.confirmProposal=true），
-        // 对话框内打字不再经 goal-confirm-adjudicator 直接推进或触发路径生成；
+        // 对话框内打字不再直接推进或触发路径生成；
         // 打字发言一律落库走正常 goal-conversation 回合，由模型引导点击 UI 按钮或继续微调方案。
         // 提案内容门禁（#162）：没有可用提案时不代签——转普通回合由模型先补提案。
         const collected = JSON.parse(conversation.collectedData || '{}');

@@ -113,7 +113,6 @@ export async function executeMcpTool(input: McpToolInput): Promise<SkillExecutio
         }
 
         const result = await mcpGateway.callConfiguredTool(userTool, input.params || {}, {
-          allowLocal: false,
           privateNetworkPolicy: 'public-only',
           signal: input.signal,
         });
@@ -141,7 +140,6 @@ export async function executeMcpTool(input: McpToolInput): Promise<SkillExecutio
             });
           }
           const result = await mcpGateway.callConfiguredTool(userServer, input.params || {}, {
-            allowLocal: false,
             privateNetworkPolicy: 'public-only',
             mcpToolName: ref.toolName,
             signal: input.signal,
@@ -184,7 +182,6 @@ export async function executeMcpTool(input: McpToolInput): Promise<SkillExecutio
       const result = privilegedCaller
         ? await mcpGateway.callTool(toolId, input.params || {}, { signal: input.signal })
         : await mcpGateway.callConfiguredTool(platformTool, input.params || {}, {
-            allowLocal: false,
             privateNetworkPolicy: 'public-only',
             signal: input.signal,
           });
@@ -207,7 +204,6 @@ export async function executeMcpTool(input: McpToolInput): Promise<SkillExecutio
         const result = privilegedCaller
           ? await mcpGateway.callTool(toolId, input.params || {}, { signal: input.signal })
           : await mcpGateway.callConfiguredTool(platformServer, input.params || {}, {
-              allowLocal: false,
               privateNetworkPolicy: 'public-only',
               mcpToolName: ref.toolName,
               signal: input.signal,

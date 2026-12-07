@@ -13,7 +13,9 @@ import {
 import { assessStageMetaLessons, assessStageNarration } from '../../services/learning/generation/stage-subtask-quality';
 import { assessMaterialRefCoverage } from '../../services/materials/material-ref-coverage.service';
 import type { PromptMaterial } from '../../services/materials/material-prompt-projection';
+import { splitConditionalRules, selectApplicableItems } from '../../services/prompt-lab/conditional-rules';
 import { logger } from '../../utils/logger';
+import { recordDegradation } from '../degradation-telemetry';
 
 const STAGE_DESIGNER_MAX_TOKENS = 64000;
 const STAGE_DESIGNER_TEMPERATURE = 0.3;
@@ -26,6 +28,13 @@ const STAGE_DESIGNER_TEMPERATURE = 0.3;
 // File-as-Truth：systemPrompt 以 prompts/core/path-task-design.yaml 为唯一事实源（与其他 skill 一致），
 // 避免代码内嵌副本与文件/DB 漂移导致 drift 检测永久误报。
 export const STAGE_DESIGNER_PROMPT = loadPromptFile('skill:path-task-design')?.systemPrompt || '';
+
+/**
+ * 条件条款（〔when:…〕）：条件不成立时从 system 摘出、只在成立时注入载荷尾部（同一实现在
+ * services/prompt-lab/conditional-rules，teaching-turn 共用）。取默认产物编译出的规则做清单；
+ * system 前缀只留常驻规则，保证可缓存。
+ */
+const STAGE_DESIGNER_CONDITIONAL_RULES = splitConditionalRules(STAGE_DESIGNER_PROMPT).rules;
 
 export const stageDesignerDefinition: SkillDefinition = {
   name: 'path-task-design',
@@ -337,9 +346,23 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
       defaultSystemPrompt: STAGE_DESIGNER_PROMPT,
       requireActivePrompt: true,
       caller: { skillId: 'path-task-design' },
+      // 条件条款按需注入（同一实现在 services/prompt-lab/conditional-rules）：
+      // system 里只留常驻规则（稳定 → 可缓存），条件成立才把条目放进载荷尾部。
+      prepareSystemPrompt: (systemPrompt) => splitConditionalRules(systemPrompt).stable,
       // 稳定前缀（默认启用；PAYLOAD_STABLE_PREFIX=0 回退旧序）：整条路径级常量前置，
       // milestone/previousMilestone/repairHints 等逐里程碑变化项后置。
-      buildUserPayload: (payload) => (process.env.PAYLOAD_STABLE_PREFIX !== '0'
+      buildUserPayload: (payload) => {
+        // 〔when:hasStageChecklist〕是服务端派生信号：从 milestone.description 确定性抽取单元清单，
+        // 只在条件求值时注入，不改变模型可见载荷（避免新增 input/sandbox 契约）。
+        const applicableConditional = selectApplicableItems(STAGE_DESIGNER_CONDITIONAL_RULES, {
+          ...payload,
+          hasStageChecklist: extractStageChecklist(payload?.milestone).length > 0,
+        });
+        const conditionalRules = applicableConditional.length > 0
+          ? '【本轮适用规则】以下条款按本轮输入按需下发（承接常驻的执行规则与边界约束，同等生效）：\n'
+            + applicableConditional.map((item) => (item.kind === 'constraint' ? '- 【边界约束】' : '- ') + item.text).join('\n')
+          : null;
+        const base = process.env.PAYLOAD_STABLE_PREFIX !== '0'
         ? {
             cognitiveCore: payload.cognitiveCore,
             normalizedInput: stripNestedMaterials(payload.normalizedInput),
@@ -364,6 +387,7 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
             // 打「已注入」日志，但本白名单此前未带 ⇒ 键在 skill 边界被静默丢弃，模型侧从未见过它。
             // 与 previousStageOutcome 同型写成恒发键：未注入时发 null，便于从载荷直方图核对是否为空。
             allPreviousStageTasks: payload.allPreviousStageTasks || null,
+            conditionalRules,
           }
         : {
             milestone: payload.milestone || null,
@@ -380,7 +404,10 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
             previousStageOutcome: payload.previousStageOutcome || null,
             supplementRequest: payload.supplementRequest || null,
             allPreviousStageTasks: payload.allPreviousStageTasks || null,
-          }),
+            conditionalRules,
+          };
+        return base;
+      },
       normalizeOutput: (parsed, payload) => {
         const subtasks = withMaterialRefs(
           normalizeSubtasks(parsed?.subtasks, normalizeString(payload?.milestone?.coreConcept)),
@@ -427,15 +454,37 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
         if (!materialBody.valid) {
           problems.push({ failureReason: materialBody.failureReason as string, violations: materialBody.violations });
         }
+        // 语义质量（伪课 / 题面叙事）线上只打遥测，不再触发重试：这两类靠中文词表猜语义，
+        // 误杀的代价是一轮 64k 全量重生成。判定迁到 eval-task-design-fields 的 SOFT Judge。
         const metaLessons = assessStageMetaLessons(subtasks);
         if (!metaLessons.valid) {
-          problems.push({ failureReason: metaLessons.failureReason as string, violations: metaLessons.violations });
+          logger.warn('[path-task-design] 伪课观测（flagged-only，不重调）', {
+            milestone: milestone.title,
+            violations: metaLessons.violations,
+          });
+          recordDegradation({
+            source: 'skills/path-task-design',
+            faultCategory: 'PATH_SEMANTIC_GUARD_OBSERVED',
+            severity: 'P3_NOTICE',
+            impactedDimensions: ['stage.metaLessons'],
+            mitigationApplied: 'flagged-only',
+            rootCauseMessage: [metaLessons.failureReason, ...(metaLessons.violations || [])].filter(Boolean).join(' | ').slice(0, 300),
+          });
         }
-        // 题面叙事护栏（2026-11-12 实测「这种问出现了非常多次」）：题面泄露答案 / 无来源称真实 /
-        // 定位题超频——「先找出这些信息最早出现在哪一轮」一类问法多批次复现，软校验不过 → 带反馈重试。
         const narration = assessStageNarration(subtasks, { hasMaterials: stageMaterials.length > 0 });
         if (!narration.valid) {
-          problems.push({ failureReason: narration.failureReason as string, violations: narration.violations });
+          logger.warn('[path-task-design] 题面叙事观测（flagged-only，不重调）', {
+            milestone: milestone.title,
+            violations: narration.violations,
+          });
+          recordDegradation({
+            source: 'skills/path-task-design',
+            faultCategory: 'PATH_SEMANTIC_GUARD_OBSERVED',
+            severity: 'P3_NOTICE',
+            impactedDimensions: ['stage.narration'],
+            mitigationApplied: 'flagged-only',
+            rootCauseMessage: [narration.failureReason, ...(narration.violations || [])].filter(Boolean).join(' | ').slice(0, 300),
+          });
         }
         const coverage = assessMaterialRefCoverage({
           materials: stageMaterials,
@@ -484,14 +533,6 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
               '不许保留「给你 N 个句子/道题」却不写出这些句子/题目的写法。',
             ].join('\n'));
           }
-          if (failureReason.includes('META_ONLY_LESSONS_STAGE')) {
-            blocks.push([
-              '上一个版本里有**伪课**：把「整理卡片 / 合并清单 / 错题归因 / 写自检卡」这类收尾动作单独做成了 40 分钟的课。',
-              '这些动作属于一次练习内部的收尾，必须并进它所属的那节课（写在 description 里作为该课的产出之一），不能单独成课。',
-              '改法：把这些任务合并进产生素材的那节课（如「做完 10 道题并逐题写明排除理由、错因归入四类」），或换成有独占能力增量的新任务；',
-              '阶段尾部最多保留 1 节收口课（收拢成果/错因回收），且它必须有自己的产出物。',
-            ].join('\n'));
-          }
           if (failureReason.includes('STAGE_CHECKLIST_')) {
             blocks.push([
               '上一个版本没有把 milestone 列出的单元清单认领完整。',
@@ -502,14 +543,6 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
           }
           if (failureReason.includes('MATERIAL_REFS_MISSING_')) {
             blocks.push('本阶段资料与目标相关时，每个 subtask 至少给 1 条 materialRefs：sectionId 取自资料 sections[].id，quote 逐字复制该章节标题或 keyPoints[].cite；不得改写、不得编造。与目标明显无关的资料可以整体不引用。');
-          }
-          if (failureReason.includes('TASK_NARRATION_GUARD')) {
-            blocks.push([
-              '上一个版本里有任务的**题面泄了答案或违反叙事纪律**：',
-              '① description/acceptanceHint 直接给出结论或对比提示（如「注意第 X 轮说的不是 Y 而是 Z」）——题面只描述学生要做的动作与观察对象，结论一个字都不能出现；acceptanceHint 写可观察的验收动作，不得硬编码答案；',
-              '② 「先找出/最早出现在第几轮/哪一轮」这类定位问句整条路径最多 1 个——多余的改成让学生复述、应用、对比、解释因果的问法；',
-              '③ 没有材料本体时不得宣称「真实对话/真实记录/真实案例」——要么引用 materials 里真实存在的小节，要么写明「示例对话」。',
-            ].join('\n'));
           }
           if (Array.isArray(violations) && violations.length) {
             blocks.push(`具体问题：${violations.join('；')}`);

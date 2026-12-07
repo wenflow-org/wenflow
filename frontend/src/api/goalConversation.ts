@@ -129,18 +129,9 @@ interface GoalConversationApiResponse {
 
 export type GoalConversationContextMode = 'recent' | 'full';
 
-/** 前置自测作答（2026-11-02）：面板内本地作答，随「确认」一次性提交给后端确定性判分 */
-export interface GoalProbeAnswer {
-  probeId: string;
-  userAnswer: string;
-  targetConcept?: string;
-}
-
 interface GoalConversationRequestOptions {
   contextMode?: GoalConversationContextMode;
   confirmProposal?: boolean;
-  /** 前置自测作答（仅确认时携带） */
-  probeAnswers?: GoalProbeAnswer[];
   /**
    * 显式挂载资料 id 列表（资料跟路径生成走）：undefined=未声明；数组（含 []）=显式口径
    * ——路径生成只使用这些资料，[] 表示零注入。整包覆盖会话挂载列表。
@@ -185,9 +176,6 @@ export async function replyGoalConversation(
     input: { text },
     contextMode: options.contextMode || 'recent',
     confirmProposal: options.confirmProposal === true,
-    // JSON（非流式）通道必须与 SSE 同权携带前置自测作答：传输层回退时
-    // 此前只带 confirmProposal，作答会在无提示的情况下丢失，后端判分键随之缺失。
-    ...(options.probeAnswers?.length ? { probeAnswers: options.probeAnswers } : {}),
     ...(options.materialIds !== undefined ? { materialIds: options.materialIds } : {}),
   }, { timeout: AI_REQUEST_TIMEOUT, ...(headers ? { headers } : {}) }) as GoalConversationApiResponse;
 
@@ -235,7 +223,7 @@ export interface GoalStreamHandlers {
 async function streamGoalRequest(
   action: GoalStreamAction,
   conversationId: string | null,
-  payload: { text?: string; contextMode?: GoalConversationContextMode; confirmProposal?: boolean; probeAnswers?: GoalProbeAnswer[]; adjustments?: string; materialIds?: string[]; topicPackId?: string },
+  payload: { text?: string; contextMode?: GoalConversationContextMode; confirmProposal?: boolean; adjustments?: string; materialIds?: string[]; topicPackId?: string },
   handlers: GoalStreamHandlers = {}
 ): Promise<GoalConversationEnvelope> {
   const { onDelta, onActivity, signal, idempotencyKey } = handlers;
@@ -248,7 +236,6 @@ async function streamGoalRequest(
     body.contextMode = payload.contextMode || 'recent';
   }
   if (payload.confirmProposal === true) body.confirmProposal = true;
-  if (payload.probeAnswers?.length) body.probeAnswers = payload.probeAnswers;
   if (payload.materialIds !== undefined) body.materialIds = payload.materialIds;
   if (payload.topicPackId) body.topicPackId = payload.topicPackId;
   if (payload.adjustments !== undefined) body.adjustments = payload.adjustments;
@@ -346,7 +333,6 @@ export async function streamReplyGoalConversation(
     text,
     contextMode: options.contextMode,
     confirmProposal: options.confirmProposal,
-    probeAnswers: options.probeAnswers,
     materialIds: options.materialIds
   }, handlers);
 }

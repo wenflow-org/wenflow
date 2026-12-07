@@ -113,9 +113,6 @@ export function hasAiReplyInCollectedData(conversation: { collectedData: string 
   }
 }
 
-export function hasContinueDiscussIntent(text: string): boolean {
-  return /(不过|但是|但我|但还是|我担心|还是担心|还有个问题|还有一个问题|我还想问|我还想补充|能先说一下|能不能先说一下|具体怎么|要是|如果到时候|万一)/.test(text || '');
-}
 
 export function getCore(internal: any): { stage: string; confidence: number; isCompleted: boolean; conversationId?: string | null; learningPath?: any } {
   const core = internal?.core || {};
@@ -150,6 +147,7 @@ export function getGoalExt(internal: any): {
   miFrames?: any;
   clarification?: any;
   nextAction?: 'ask' | 'propose' | 'close';
+  proposalAction?: 'keep' | 'update' | 'clear';
 } {
   const ext = internal?.ext?.goalConversation || {};
   return {
@@ -164,6 +162,7 @@ export function getGoalExt(internal: any): {
     miFrames: ext.miFrames,
     clarification: ext.clarification,
     nextAction: ext.nextAction,
+    proposalAction: ext.proposalAction,
   };
 }
 
@@ -223,6 +222,10 @@ export function buildPreviousState(data: any, fallbackStage: string) {
       structuredData: next.structuredData !== undefined ? next.structuredData : (data?.structuredData ?? null),
       confirmedProposal: next.confirmedProposal !== undefined ? next.confirmedProposal : (data?.confirmedProposal ?? null),
       confidenceScores: next.confidenceScores !== undefined ? next.confidenceScores : (data?.confidenceScores ?? null),
+      // 收敛窗口起点：proposalAction=clear 时由 updateCollectedData 写入；0/null=未重置。
+      convergenceWindowStartUserTurn: typeof data?.convergenceWindowStartUserTurn === 'number'
+        ? data.convergenceWindowStartUserTurn
+        : null,
       motivationSignal: data?.motivationSignal ?? data?.motivation_signal ?? null,
       miFrames: data?.miFrames ?? data?.mi_frames ?? null,
       motivation_signal: data?.motivation_signal ?? data?.motivationSignal ?? null,
@@ -238,6 +241,9 @@ export function buildPreviousState(data: any, fallbackStage: string) {
     structuredData: data?.structuredData ?? null,
     confirmedProposal: data?.confirmedProposal ?? null,
     confidenceScores: data?.confidenceScores ?? null,
+    convergenceWindowStartUserTurn: typeof data?.convergenceWindowStartUserTurn === 'number'
+      ? data.convergenceWindowStartUserTurn
+      : null,
     motivationSignal: data?.motivationSignal ?? data?.motivation_signal ?? null,
     miFrames: data?.miFrames ?? data?.mi_frames ?? null,
     motivation_signal: data?.motivation_signal ?? data?.motivationSignal ?? null,

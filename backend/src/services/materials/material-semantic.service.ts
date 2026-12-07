@@ -23,8 +23,10 @@ import {
   resolveEmbeddingModelId,
 } from '../embedding';
 import { chunkEmbedText, chunkMaterialMarkdown } from './material-chunker';
+import { buildSectionCoordinate, type MaterialSectionCoordinateEntry } from './material-section-coordinate';
 import { listMaterials, readMaterial, type MaterialRecord } from './material-store';
 import {
+  MATERIAL_VECTOR_INDEX_VERSION,
   hashMaterialMarkdown,
   isVectorIndexFresh,
   readVectorIndex,
@@ -56,6 +58,8 @@ export interface RecallHit {
   materialName: string;
   chunkId: string;
   title: string;
+  /** 文档级章节坐标（s-N）；旧索引 / 无 anchors 的资料为 undefined。 */
+  sectionId?: string;
   text: string;
   /** 余弦相似度（0-1 区间，越高越相关）——rerank 后仍保留原始余弦便于观测。 */
   score: number;
@@ -85,9 +89,18 @@ async function withTimeout<T>(task: Promise<T>, ms: number, fallback: T): Promis
  */
 export async function buildMaterialVectorIndex(
   markdown: string,
-  options: { maxChunks?: number; timeoutMs?: number; signal?: AbortSignal } = {}
+  options: {
+    maxChunks?: number;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+    /** 文档级章节坐标（`buildSectionCoordinate(record.anchors)`）；给出时块会挂 sectionId。 */
+    sectionCoordinate?: readonly MaterialSectionCoordinateEntry[];
+  } = {}
 ): Promise<MaterialVectorIndex | null> {
-  const chunks = chunkMaterialMarkdown(markdown, { maxChunks: options.maxChunks });
+  const chunks = chunkMaterialMarkdown(markdown, {
+    maxChunks: options.maxChunks,
+    sectionCoordinate: options.sectionCoordinate,
+  });
   if (chunks.length === 0) return null;
 
   const embedded = await embedTexts(
@@ -100,7 +113,7 @@ export async function buildMaterialVectorIndex(
 
   const byIndex = new Map(embedded.vectors.map((v) => [v.index, v.embedding]));
   return {
-    version: 1,
+    version: MATERIAL_VECTOR_INDEX_VERSION,
     model: embedded.model || resolveEmbeddingModelId(),
     dimensions: embedded.dimensions,
     builtAt: new Date().toISOString(),
@@ -131,6 +144,7 @@ export async function ensureMaterialVectorIndex(
     const index = await buildMaterialVectorIndex(markdown, {
       timeoutMs: options.timeoutMs,
       signal: options.signal,
+      sectionCoordinate: buildSectionCoordinate(record.anchors),
     });
     if (!index) return null;
     if (options.persist !== false) writeVectorIndex(record.userId, record.id, index);
@@ -203,6 +217,7 @@ export async function recallMaterialChunks(params: {
               materialName: found.record.name,
               chunkId: chunk.id,
               title: chunk.title,
+              ...(chunk.sectionId ? { sectionId: chunk.sectionId } : {}),
               text: chunk.text,
               score,
             });

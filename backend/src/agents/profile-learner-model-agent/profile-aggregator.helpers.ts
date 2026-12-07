@@ -46,6 +46,7 @@ export interface GoalUnderstandingPayload {
   background_experience?: string | string[];
   pain_points?: string[];
   learning_signal?: unknown;
+  suspected_prerequisites?: string[];
 }
 
 /** JSON 字符串安全解析（凭证/脏数据不抛）。 */

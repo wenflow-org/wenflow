@@ -291,7 +291,7 @@ export async function processStudentMessage(
   const previousLessonReport = sessionArtifacts.lessonReport as LessonReport | undefined;
   // 课末独立终检（2026-11-19）：与课内检查点分离的结课终检题。
   // 上一轮发题、本轮学生作答 → 先确定性判分；结果计入证据账本（kind=exit-ticket）与结课报告。
-  const exitTicketTurn = gradePendingExitTicket({
+  const exitTicketTurn = await gradePendingExitTicket({
     exitTicketState: (sessionArtifacts.exitTicket as ExitTicket | undefined) || null,
     exitTicketHistory: sessionArtifacts.exitTicketHistory,
     kind: options.kind,
@@ -372,6 +372,14 @@ export async function processStudentMessage(
       masteredLastSeenAt: context.anchorMasteredLastSeenAt,
       messageCount: updatedMessages.length,
       now: simulatedNowOr(),
+      /**
+       * 契约缺口优先（2026-12-07 真人测试）：探针复用检查点这一个测量槽位。本节契约还缺独立
+       * 证据时把槽位让给锚题（探的是上一课已掌握/在挣扎的 KC），这一轮就再也落不了本节
+       * 缺的那个 KC 的独立证据——契约一直 met=false，最后卡住完成任务（PBL 实测：
+       * 契约缺口是「按证据类型锁定驱动性问题」，锚题却挂在「区分知识点提问与驱动性问题」）。
+       * 缺口轮让位给契约：本轮不出锚题，先补契约。
+       */
+      contractGapKcs: independentGapKcs,
     }),
     linkPlan.action === 'read'
       ? readStudentLink(session.userId, linkPlan.url)
@@ -429,8 +437,14 @@ export async function processStudentMessage(
     })),
   }, context, {
     anchorTarget,
-    // 检查点作答回合：把代码裁决显式送进本轮输入（报告 #14），让老师反馈口径与系统记录一致
-    checkpointVerdict: options.checkpointJudgement?.judgedBy === 'code'
+    // 检查点作答回合：把**客观裁决**显式送进本轮输入（报告 #14），让老师反馈口径与系统记录一致。
+    // 2026-12-07：此前只注入 judgedBy==='code'；简答题升级到 model-rubric 语义复核后，复核负裁决
+    // 不进这里（checkpointVerdict=null），老师按自己的判断写「答对了」，与存档 passed=false 打架。
+    // 但也不能把 model-reference 当权威：它是「无答案键 → 模型自评掌握度」的弱信号，老师称学生答对
+    // 时它常因知识点尚未晋升而判 false，拿它去压制老师会把一次正确回答硬说成错。故：
+    // code（答案键）/ model-rubric（语义复核）→ 注入；model-reference（无答案键）→ 不注入。
+    checkpointVerdict: options.checkpointJudgement
+      && options.checkpointJudgement.judgedBy !== 'model-reference'
       ? {
           passed: options.checkpointJudgement.passed,
           detail: options.checkpointJudgement.detail ?? null,
@@ -666,8 +680,6 @@ export async function processStudentMessage(
   // 所以结果沿用同一口径——为 null 时保留原值，运行时与不加兜底一致。
   rawTeachingOutput = (await runTeachingReplyGuards({
     rawTeachingOutput,
-    turnInput,
-    turnStartedAt,
     session,
     context,
     board,
@@ -684,8 +696,6 @@ export async function processStudentMessage(
     exitTicketVerdict,
     // 已判分的终检题：回复守卫据此核对模型解释里的答案指认是否与答案键一致（P0-1）
     exitTicketForVerdict: exitTicketTurn.graded ? exitTicketTurn.state : null,
-    previousTeachingState,
-    failedConceptFollowupGuard: options.failedConceptFollowupGuard,
   })) ?? rawTeachingOutput;
   const evaluation = await evaluateTeachingTurn({
     rawTeachingOutput,
@@ -711,6 +721,7 @@ export async function processStudentMessage(
     boardForTurn,
     taughtSoFar,
     turnRuntimeEnvelope,
+    precheck,
   });
   let { teachingOutput, effectiveTeachingOutput } = evaluation;
   const {
@@ -760,6 +771,8 @@ export async function processStudentMessage(
       })),
       cognitiveLevel: teachingOutput.analysis.cognitiveLevel,
       understanding: teachingOutput.analysis.understanding,
+      // 2026-12-07：等作答判定交给 control 权威信号，skill 只在缺省时回退回复文本正则。
+      ...(teachingOutput.control?.awaitingLearnerResponse === true ? { awaitingLearnerResponse: true } : {}),
       // 规则 41 的"高负荷/受挫"分支需要这两个字段才可达（此前未提供）
       loadIndex: teachingOutput.analysis.loadIndex ?? null,
       emotionalState: teachingOutput.analysis.emotionalState ?? null,

@@ -261,8 +261,6 @@ export async function submitCheckpoint(
   checkpointId: string,
   payload: CheckpointSubmitPayload,
   expectedRevision?: number,
-  /** 透传给本回合 processStudentMessage 的选项（#85 双臂：A 臂关闭后续回合肯定语护栏） */
-  turnOptions: { failedConceptFollowupGuard?: boolean } = {},
   /** 路由幂等键：传入后检查点结果与回合提交同事务落账本（崩溃后可重放） */
   idempotencyKey?: string,
 ): Promise<CheckpointSubmitResult> {
@@ -367,11 +365,6 @@ export async function submitCheckpoint(
           // 简答不落原文（可能含学生隐私细节），只留长度特征
           ...(payload.answerText ? { answerText: undefined } : {}),
         },
-        // #85 双臂：提交回合后的后续护栏跟随会话级开关（此前只透传 A 臂的 false；2026-12-06 起护栏
-        // 默认关闭，B 臂要显式传 true 才启用，两个方向都原样透传）
-        ...(turnOptions.failedConceptFollowupGuard !== undefined
-          ? { failedConceptFollowupGuard: turnOptions.failedConceptFollowupGuard }
-          : {}),
         idempotencyKey,
         // 账本存的是检查点对外结果而非回合原始载荷：重放时直接返回同一形状
         ...(idempotencyKey ? { settlementResult: (base: any) => buildCheckpointSubmitResult(base) } : {}),

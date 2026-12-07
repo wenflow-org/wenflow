@@ -1,10 +1,7 @@
 <!--
-  跨阶段字段血缘条（2026-12-02 用户「按字段跨 Agent 追踪」）。
-
+  跨阶段字段血缘条：
   输入字段集合，按编排文件的 handoff 声明推导：
-    产出 → 同阶段桥接（转交）→ 下一阶段桥接（归一化）→ 消费 / 读取。
-  只展示声明里真实存在的跳转；桥接层没有同名字段路由时，用它的分发产物代表归一化结果
-  （path-agent 的 normalizedInput.*），不脑补字段映射。
+    产出 → 同阶段桥接（转交）→ 下游阶段直接消费 / 读取。
 -->
 <template>
   <div class="flb">
@@ -49,7 +46,6 @@ const nodes = computed<LineageNode[]>(() =>
 const ROLE_LABEL: Record<LineageNode['role'], string> = {
   produce: '产出',
   transit: '转交',
-  normalize: '归一化',
   consume: '消费',
 }
 function roleLabel(role: LineageNode['role']) {
@@ -105,7 +101,6 @@ function agentLabel(agentId: string) {
 }
 .flb__node--produce { --flb-role: var(--mk-blue); }
 .flb__node--transit { --flb-role: var(--mk-faint); }
-.flb__node--normalize { --flb-role: var(--mk-purple); }
 .flb__node--consume { --flb-role: var(--mk-green); }
 .flb__stage {
   grid-column: 1 / -1;

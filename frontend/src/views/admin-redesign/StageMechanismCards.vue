@@ -25,17 +25,23 @@
             <i class="smc__dot" aria-hidden="true"></i>
             <span class="mk-badge" :class="layer.badgeClass">{{ layer.label }}</span>
             <!-- 通用定义（「确定性代码，不放行就不往下走…」）每次切阶段都是同一句，
-                 正文里反复占两行只会把本阶段真正的编排项往下推。改挂问号，
-                 想弄清这一层是什么的人悬停即读。 -->
+                 正文里反复占两行只会把本阶段真正的编排项往下推。改挂问号。
+                 2026-12-07 走查：原先只有原生 title，点击零反应——触屏点不出悬停提示，
+                 键盘也拿不到解释，问号成了纯装饰。现在点一下在卡内摊开这句定义。 -->
             <button
               type="button"
               class="smc__help"
+              :class="{ 'smc__help--on': !!helpOpen[layer.id] }"
               :title="layer.role"
               :aria-label="`${layer.label} 是什么`"
+              :aria-expanded="!!helpOpen[layer.id]"
+              @click="toggleHelp(layer.id)"
             >?</button>
           </span>
           <b class="smc__card-count">{{ layer.count }} 项</b>
         </header>
+
+        <p v-if="helpOpen[layer.id]" class="smc__help-note">{{ layer.role }}</p>
 
         <ul v-if="layer.items.length" class="smc__list">
           <li v-for="it in visibleItems(layer)" :key="it.key" class="smc__item">
@@ -123,10 +129,13 @@ const layers = computed(() => {
    3 条既能看清是什么，又不至于把表格推出首屏。 */
 const VISIBLE_LIMIT = 3
 const expanded = ref<Record<string, boolean>>({})
+/** 问号摊开的层定义（点开才显示；同一时刻可多开，读者可能想对照两层） */
+const helpOpen = ref<Record<string, boolean>>({})
 
 /* 切阶段时全部收起：上一个阶段展开过，新阶段不该继承（读者对它是全新的） */
 watch(() => props.stage?.id, () => {
   expanded.value = {}
+  helpOpen.value = {}
 })
 
 function visibleItems(layer: { id: string; items: Array<{ key: string; label: string; note?: string }> }) {
@@ -142,6 +151,10 @@ function hiddenCount(layer: { id: string; items: unknown[] }) {
 
 function toggle(id: string) {
   expanded.value = { ...expanded.value, [id]: !expanded.value[id] }
+}
+
+function toggleHelp(id: string) {
+  helpOpen.value = { ...helpOpen.value, [id]: !helpOpen.value[id] }
 }
 
 /* 三处数字口径不同源，卡头 title 一次讲清，避免读者拿它们互相对账 */
@@ -199,7 +212,9 @@ const countHint = computed(() => {
 .smc__card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .smc__card-label { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
 /* 问号：极轻的圆形描边，悬停才显形（Quiet UI 的惯例——不抢注意力，但一直都在）。
-   字号用 micro 而非更小的字：14px 圆里 12px 的「?」仍居中可读，且守住 <12px 的基线。 */
+   字号用 micro 而非更小的字：14px 圆里 12px 的「?」仍居中可读，且守住 <12px 的基线。
+   2026-12-07：点击要在卡内摊开定义，所以 cursor 从 help 改回 pointer（help 光标暗示
+   「只能看」，会劝退点击）。 */
 .smc__help {
   display: inline-flex;
   align-items: center;
@@ -214,9 +229,19 @@ const countHint = computed(() => {
   font: inherit;
   font-size: var(--mk-fs-micro);
   line-height: 1;
-  cursor: help;
+  cursor: pointer;
 }
 .smc__help:hover { border-color: var(--mk-muted); color: var(--mk-muted); }
+.smc__help--on { border-color: var(--mk-muted); color: var(--mk-ink); }
+/* 摊开的层定义：与条目同一档微字，不抢列表；左缘细线与卡片语义色对齐 */
+.smc__help-note {
+  margin: 0;
+  padding: 4px 0 2px 8px;
+  border-left: 2px solid var(--smc-ink, var(--mk-line));
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+  line-height: 1.5;
+}
 .smc__card-count { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-variant-numeric: tabular-nums; }
 
 .smc__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }

@@ -29,13 +29,13 @@ import {
 export async function initializeGateway(): Promise<EduClawGateway> {
   logger.info('Initializing EduClaw Gateway...');
 
-  // 插件外部服务（联网 / 决策 / 生图）：provider 密钥与入口水合进同步快照。
+  // 外部接入服务（联网搜索 / 抓取）：provider 密钥与入口水合进同步快照。
   // 必须先于基础设施水合：旧 decision 配置的迁移要读这份快照。
   try {
     await loadPluginProviderConfig();
-    logger.info('[startup] 插件外部服务配置已加载');
+    logger.info('[startup] 外部接入服务配置已加载');
   } catch (error) {
-    logger.warn('[startup] 插件外部服务配置加载失败，按环境变量处理', {
+    logger.warn('[startup] 外部接入服务配置加载失败，按环境变量处理', {
       error: error instanceof Error ? error.message : String(error),
     });
   }

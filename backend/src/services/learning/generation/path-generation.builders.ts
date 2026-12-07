@@ -29,7 +29,6 @@ import {
   buildNormalizedPathInputSnapshot,
   buildSceneSummaryFromFraming,
   cleanPathTitle,
-  cleanPathTitleDetailed,
   getSceneFramingFallbackDomain,
   getSceneFramingNormalizedInput,
   inferMilestoneConceptFromTasks,

@@ -618,7 +618,7 @@ describe('条件规则接线（真实编译产物）', () => {
       '复习题的策略选择框架',
       '学校体系锚的使用',
       '有效失败模式（Productive Failure',
-      '迁移就绪度信号（追加条',
+      '迁移就绪度信号',
     ];
     for (const phrase of leaked) {
       expect(stablePrompt).not.toContain(phrase);
@@ -652,20 +652,22 @@ describe('条件规则接线（真实编译产物）', () => {
       ...INPUT,
       learner: { backgroundKnowledge: { transferSignals: [{ label: '等量关系', readiness: 'high', confidence: 0.8 }] } } as never,
     });
-    expect(signals.payload.conditionalRules).toContain('迁移就绪度信号（追加条');
+    expect(signals.payload.conditionalRules).toContain('迁移就绪度信号');
   });
 
-  it('「数值表不是 matrix」只在出图时机注入；「材料表格写正文」自由流才带（阶段协议课板书已画好）', async () => {
+  it('数据表不得用 matrix 冒充只在出图时机注入；「材料表格写正文」自由流才带（阶段协议课板书已画好）', async () => {
+    /* 2026-12-06：出图规则三段合成一条，matrix 禁令的措辞随之改为「matrix 只表达对账判定」。
+       断言语义不变：只在 visualOpportunity 存在时下发。 */
     const opportunity = { suggested: true, reason: 'structure-content', instruction: '本轮需要一张对照图。' } as never;
     const free = await capture({ ...INPUT, visualOpportunity: opportunity } as never);
-    expect(free.payload.conditionalRules).toContain('「数值表不是 matrix」');
+    expect(free.payload.conditionalRules).toContain('matrix 只表达对账判定');
     expect(free.payload.conditionalRules).toContain('「材料表格写正文」');
 
     const noVisual = await capture(INPUT);
-    expect(noVisual.payload.conditionalRules).not.toContain('「数值表不是 matrix」');
+    expect(noVisual.payload.conditionalRules).not.toContain('matrix 只表达对账判定');
 
     const phase = await capture({ ...INPUT, visualOpportunity: opportunity, lessonPhase: PHASE_VIEW } as never);
-    expect(phase.payload.conditionalRules).toContain('「数值表不是 matrix」');
+    expect(phase.payload.conditionalRules).toContain('matrix 只表达对账判定');
     expect(phase.payload.conditionalRules).not.toContain('「材料表格写正文」');
   });
 });

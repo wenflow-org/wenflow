@@ -61,7 +61,6 @@ describe('mcp-tool capability', () => {
       output: { toolId: 'search', source: 'user', result: { remote: true } }
     }))
     expect(callConfiguredTool).toHaveBeenCalledWith(tool, { query: 'test' }, {
-      allowLocal: false,
       privateNetworkPolicy: 'public-only'
     })
     expect(callTool).not.toHaveBeenCalled()
@@ -117,7 +116,6 @@ describe('mcp-tool capability', () => {
     expect(callConfiguredTool).toHaveBeenCalledWith(expect.objectContaining({
       id: 'platform-search'
     }), { query: 'lesson' }, {
-      allowLocal: false,
       privateNetworkPolicy: 'public-only'
     })
     expect(callTool).not.toHaveBeenCalled()
@@ -290,7 +288,6 @@ describe('mcp-tool capability', () => {
         output: { toolId: 'tavily:tavily_search', source: 'user', result: { remote: true } }
       }))
       expect(callConfiguredTool).toHaveBeenCalledWith(mcpServer, { query: 'x' }, {
-        allowLocal: false,
         privateNetworkPolicy: 'public-only',
         mcpToolName: 'tavily_search'
       })
@@ -313,7 +310,6 @@ describe('mcp-tool capability', () => {
         output: { toolId: 'tavily:tavily_search', source: 'platform', result: { remote: true } }
       }))
       expect(callConfiguredTool).toHaveBeenCalledWith(expect.objectContaining({ id: 'tavily' }), { query: 'lesson' }, {
-        allowLocal: false,
         privateNetworkPolicy: 'public-only',
         mcpToolName: 'tavily_search'
       })

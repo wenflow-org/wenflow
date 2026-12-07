@@ -117,6 +117,8 @@ export interface NormalizedPathInputV1 {
     entryState?: 'focused' | 'exploratory' | null;
     /** 内容分型（intent_type）：供下游按考试/兴趣/掌握型分流。 */
     intentType?: string | null;
+    /** 疑似前置风险（未验证假设，≤2 条）；只影响例子顺序/首课入口，不得单凭它加站。 */
+    suspectedPrerequisites?: string[];
     currentBaseline: {
       level: string | null;
       evidence: string | null;

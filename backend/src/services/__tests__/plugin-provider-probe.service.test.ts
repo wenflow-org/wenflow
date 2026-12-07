@@ -1,22 +1,18 @@
 export {};
 
 /**
- * 插件 provider 单点探测（2026-11-07 用户「每个 provider 给一个测试」）。
+ * 外部接入 provider 单点探测（2026-11-07 用户「每个 provider 给一个测试」）。
  *
  * 守卫三件事：
  * 1. 联网探一家 = 搜索与抓取各探一次（同一家服务两条链，只报搜索通过会漏掉抓取地址配错）；
  * 2. 失败不抛出、不降级：ok=false + 上游原文（弹窗直接展示，网关/额度/鉴权三类错误长得很不一样）；
- * 3. 生图不真的生成（按张计费），只校验地址与密钥就位，并在 detail 里说明。
+ * 3. 目录里没有的 provider 一律拒绝（2026-12-06 生图下线后只剩联网）。
  */
 
 const searchMock = jest.fn();
 const searchConfigured = jest.fn();
 const fetchMock = jest.fn();
 const fetchConfigured = jest.fn();
-const decideMock = jest.fn();
-const decideConfigured = jest.fn();
-const imageConfigured = jest.fn();
-const generateMock = jest.fn();
 
 jest.mock('../search/providers', () => ({
   createSearchProviders: () => ({
@@ -28,22 +24,12 @@ jest.mock('../fetch/providers', () => ({
     tinyfish: { id: 'tinyfish', isConfigured: fetchConfigured, fetch: fetchMock },
   }),
 }));
-jest.mock('../decision/providers', () => ({
-  createDecisionProviders: () => ({
-    startlux: { id: 'startlux', isConfigured: decideConfigured, decide: decideMock },
-  }),
-}));
-jest.mock('../image/providers', () => ({
-  createImageProviders: () => ({
-    agnes: { id: 'agnes', isConfigured: imageConfigured, generate: generateMock },
-  }),
-}));
 
 import { probePluginProvider } from '../plugin-provider-probe.service';
 
 beforeEach(() => {
-  for (const fn of [searchMock, fetchMock, decideMock, generateMock]) fn.mockReset();
-  for (const fn of [searchConfigured, fetchConfigured, decideConfigured, imageConfigured]) fn.mockReset();
+  for (const fn of [searchMock, fetchMock]) fn.mockReset();
+  for (const fn of [searchConfigured, fetchConfigured]) fn.mockReset();
 });
 
 describe('probePluginProvider', () => {
@@ -80,27 +66,9 @@ describe('probePluginProvider', () => {
     expect(res.detail).toBe('401 Unauthorized');
   });
 
-  it('生图：不发起真实生成（按张计费），只校验配置就位', async () => {
-    imageConfigured.mockReturnValue(true);
-
-    const res = await probePluginProvider('image', 'agnes');
-
-    expect(res.ok).toBe(true);
-    expect(generateMock).not.toHaveBeenCalled();
-    expect(res.detail).toContain('未实际生成');
-  });
-
-  it('生图：地址或密钥缺失时判失败', async () => {
-    imageConfigured.mockReturnValue(false);
-
-    const res = await probePluginProvider('image', 'agnes');
-
-    expect(res.ok).toBe(false);
-    expect(res.detail).toContain('地址或密钥未配置');
-  });
-
   it('目录里没有的 provider 直接拒绝（不能拿目录外的 id 探任意上游）', async () => {
-    await expect(probePluginProvider('image', 'agnes')).resolves.toBeDefined();
-    await expect(probePluginProvider('image', 'not-a-provider')).rejects.toThrow(/未知 provider/);
+    await expect(probePluginProvider('web', 'nope')).rejects.toThrow(/未知 provider/);
+    // 生图已从目录下线：id 本身不再被接受，连「未知 provider」都到不了
+    await expect(probePluginProvider('image' as never, 'agnes')).rejects.toThrow(/未知插件/);
   });
 });

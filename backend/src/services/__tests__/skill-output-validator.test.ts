@@ -100,6 +100,97 @@ describe('validateOutputAgainstFields', () => {
   })
 })
 
+/**
+ * 2026-12-07 用户校正：字段约束与「多余键惩罚」必须解耦。
+ * 合法性（缺失/类型/enum 越界）照旧阻断；表外键既不判失败、也不删键，只记路径。
+ */
+describe('严格路径：表外键只记录、不删除、不判失败', () => {
+  const STRICT_FIELDS: CoreFieldDeclaration[] = [
+    { name: 'reply', type: 'string', turn: true },
+    {
+      name: 'stage',
+      type: 'enum',
+      enumValues: ['understanding', 'proposing', 'completed'],
+    },
+    {
+      name: 'understanding',
+      type: 'object?',
+      properties: [
+        { name: 'primary_block_type', type: 'enum?', enumValues: ['capability', 'oneoff_operation'] },
+      ],
+    },
+  ]
+
+  it('顶层多吐无害键：通过校验，键仍在原对象上，路径被记录', () => {
+    const payload: Record<string, unknown> = {
+      reply: '好',
+      stage: 'understanding',
+      totallyBogusKey: 123,
+    }
+    const result = validateOutputAgainstFields(payload, STRICT_FIELDS)
+    expect(result.valid).toBe(true)
+    expect(result.issues).toEqual([])
+    expect(result.unknownKeys).toEqual(['totallyBogusKey'])
+    // 关键：不删键（删掉会连带丢失下游仍在读的透传字段）
+    expect(payload.totallyBogusKey).toBe(123)
+  })
+
+  it('嵌套对象里的未声明子键同样保留（time_dimensions 这类下游透传键）', () => {
+    const payload: Record<string, unknown> = {
+      reply: '好',
+      stage: 'understanding',
+      understanding: {
+        primary_block_type: 'capability',
+        time_dimensions: { sessionsLengthMin: 45, sessionsLengthSource: 'explicit' },
+      },
+    }
+    const result = validateOutputAgainstFields(payload, STRICT_FIELDS)
+    expect(result.valid).toBe(true)
+    expect(result.unknownKeys).toEqual(['understanding.time_dimensions'])
+    expect((payload.understanding as Record<string, unknown>).time_dimensions).toEqual({
+      sessionsLengthMin: 45,
+      sessionsLengthSource: 'explicit',
+    })
+  })
+
+  it('顶层透传键不被删（needsMaterial / motivation_signal 由解析器直接消费）', () => {
+    const payload: Record<string, unknown> = {
+      reply: '好',
+      stage: 'understanding',
+      needsMaterial: { kind: 'doc', title: 't' },
+      motivation_signal: { intrinsic: 0.8 },
+    }
+    const result = validateOutputAgainstFields(payload, STRICT_FIELDS)
+    expect(result.valid).toBe(true)
+    expect(result.unknownKeys).toEqual(expect.arrayContaining(['needsMaterial', 'motivation_signal']))
+    expect(payload.needsMaterial).toEqual({ kind: 'doc', title: 't' })
+    expect(payload.motivation_signal).toEqual({ intrinsic: 0.8 })
+  })
+
+  it('合法性仍阻断：enum 越界 / 类型不符 / 必填缺失', () => {
+    const badEnum = validateOutputAgainstFields({ reply: 'x', stage: 'ready' }, STRICT_FIELDS)
+    expect(badEnum.valid).toBe(false)
+    expect(badEnum.issues.some((i) => i.code === 'enum-out-of-range' && i.path === 'stage')).toBe(true)
+
+    const badType = validateOutputAgainstFields(
+      { reply: 'x', stage: 'understanding', understanding: { primary_block_type: 42 } },
+      STRICT_FIELDS,
+    )
+    expect(badType.valid).toBe(false)
+    expect(badType.issues.some((i) => i.code === 'nested-type-mismatch')).toBe(true)
+
+    const missing = validateOutputAgainstFields({ stage: 'understanding' }, STRICT_FIELDS)
+    expect(missing.valid).toBe(false)
+    expect(missing.issues.some((i) => i.field === 'reply' && i.code === 'missing-required')).toBe(true)
+  })
+
+  it('没有任何表外键时 unknownKeys 字段不出现（不制造空数组噪音）', () => {
+    const result = validateOutputAgainstFields({ reply: '好', stage: 'understanding' }, STRICT_FIELDS)
+    expect(result.valid).toBe(true)
+    expect('unknownKeys' in result).toBe(false)
+  })
+})
+
 describe('validateCoreFieldDeclarations', () => {
   it('重复声明与非法类型报错', () => {
     const errors = validateCoreFieldDeclarations([
@@ -149,11 +240,14 @@ describe('validateSkillOutputFields（P3 运行时入口）', () => {
     expect(await validateSkillOutputFields('skill:simulation-referee', {})).toBeNull()
   })
 
-  it('delta 模式仅验类型，缺席合法', async () => {
+  it('全量输出模式：必填字段缺席判 invalid（goal-conversation 已改为全量状态输出）', async () => {
     const result = await validateSkillOutputFields('skill:goal-conversation', {
       reply: '再问一个问题',
     })
     expect(result).not.toBeNull()
-    expect(result!.valid).toBe(true)
+    expect(result!.valid).toBe(false)
+    expect(result!.issues.map((issue) => issue.field)).toEqual(
+      expect.arrayContaining(['nextAction']),
+    )
   })
 })

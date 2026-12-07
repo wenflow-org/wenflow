@@ -101,14 +101,22 @@ export const PURGED_SKILLS: readonly string[] = [
   // 2026-09-15 正式退役：generic-chat（"通用文本兜底"）——唯一入口 aiService.chat() 及其调用链全部不可达，
   // 正式业务均有专用 skill；四同步注销并清理其底座 ai.service 与死链 generateTasksForExistingPath
   'generic-chat',
+  // 2026-12-06 正式退役：text-to-image（产品面下线，管理台插件页签同步撤除）。
+  // services/image 与课堂视觉实验通道保留（TEACHING_VISUAL_ENABLED 显式 opt-in），
+  // 但不再作为外挂能力注册 / 展示；曾注册过，故入启动 purge 名单清残留行。
+  'text-to-image',
+  // 2026-12-07 正式退役：goal-confirm-adjudicator（打字确认语义裁决）。
+  // 2026-11-08 起确认链路只认 UI 按钮 confirmProposal flag，打字一律走正常 goal 回合；
+  // 该 skill 生产零调用（仅自身注册/导出与测试 mock 残留），故四同步注销并清理历史行。
+  'goal-confirm-adjudicator',
 ] as const;
 
 /**
- * 仅残留清理项（2026-10-06 起 6 项）：不入启动 purge，仅供 cleanup 脚本清理历史行。
+ * 仅残留清理项（2026-10-06 起 7 项）：不入启动 purge，仅供 cleanup 脚本清理历史行。
  * - goal-understanding-composer / teaching-strategy-selector / acceptance-evidence-evaluator：
  *   2026-08 LLM skill 本体注销，保留确定性纯函数模块（被 goal-conversation / teaching-turn 消费）
- * - concept-priority / path-adjustment-generator：2026-08-09 退役，仅 manifest 残留
- *   （prompts/manifests/，resolve-prompt-contract 按需加载，无运行影响）
+ * - concept-priority / path-adjustment-generator：2026-08-09 退役；manifest 已于 2026-12-06
+ *   删除，名单仅保留供 cleanup 脚本清理历史 DB 行
  * - triage-judge：2026-10-06 退役（**曾注册于 v4-aux-skills**，R1 REVIEW 2026-10-05 finding A15
  *   僵尸位：生产链路零发射器，仅 eval-triage-judge / replay-path-planning 脚本调用；goal 链分流
  *   已改确定性 triageGoalResponse）。**特意不入 PURGED_SKILLS**（偏离 course-design 波的
@@ -116,6 +124,10 @@ export const PURGED_SKILLS: readonly string[] = [
  *   skill_model_configs / agent_prompts ACTIVE v11 存量行（可逆），物理清理走
  *   cleanup-retired-field-data.ts 手动脚本（摘注册后活跃守卫已放行）；其 handler/definition
  *   保留在 v4-aux-skills（auxRetiredSkillHandlers），eval/replay 脚本直调不受影响。
+ * - profile-progress-report：2026-12-07 完整退役（唯一调用方 LearnerProgressService 已于
+ *   2026-11-21 停调，前端零消费）。与 triage-judge 同口径入本位、不入启动 purge，
+ *   历史 skill_model_configs / agent_prompts 行留给 cleanup 手动脚本；handler/definition
+ *   无离线消费者，随注册表一并删除。
  */
 const RESIDUE_ONLY_SKILLS: readonly string[] = [
   'goal-understanding-composer',
@@ -125,6 +137,8 @@ const RESIDUE_ONLY_SKILLS: readonly string[] = [
   'path-adjustment-generator',
   // 2026-10-06 triage-judge 僵尸位退役（曾注册；按「不动历史数据」口径入本位不入 PURGED，见上注）
   'triage-judge',
+  // 2026-12-07 profile-progress-report 完整退役（曾注册；同「不动历史数据」口径）
+  'profile-progress-report',
 ] as const;
 
 /**

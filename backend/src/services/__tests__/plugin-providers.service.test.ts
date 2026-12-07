@@ -209,9 +209,9 @@ describe('plugin-providers（插件外部服务配置）', () => {
 
   it('非法地址与未知字段被拒绝', async () => {
     await loadPluginProviderConfig();
-    // 地址字段只在非内置的插件上可写，校验照旧
+    // 地址字段可写，但必须带协议；生图 / MCP 已从目录移除，不再接受对应 id
     await expect(
-      savePluginProviderConfig('image', { providers: { agnes: { endpoint: 'api.example.com' } } })
+      savePluginProviderConfig('web', { providers: { tinyfish: { searchEndpoint: 'api.example.com' } } })
     ).rejects.toBeInstanceOf(PluginProviderConfigError);
     await expect(
       savePluginProviderConfig('web', { providers: { nope: { apiKey: 'x' } } })
@@ -219,7 +219,8 @@ describe('plugin-providers（插件外部服务配置）', () => {
     await expect(
       savePluginProviderConfig('web', { providers: { tinyfish: { mystery: 'x' } } })
     ).rejects.toThrow('未知字段');
-    await expect(savePluginProviderConfig('mcp', {})).rejects.toThrow('未知插件');
+    await expect(savePluginProviderConfig('image' as never, {})).rejects.toThrow('未知插件');
+    await expect(savePluginProviderConfig('mcp' as never, {})).rejects.toThrow('未知插件');
     expect(upsert).not.toHaveBeenCalled();
   });
 });

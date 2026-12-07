@@ -307,7 +307,7 @@ function parseSkillsText(rawText: string, sourceLabel: string, topAgentIds: Set<
     }
 
     // F1e/F6/F7：coreFile 与 noPromptFile 的 kind 约束
-    // 2026-12-01：handler-only 也可以有 core 源（如 goal-confirm-adjudicator / teaching-observer 本就是
+    // 2026-12-01：handler-only 也可以有 core 源（如 teaching-observer / teaching-classroom-judge 本就是
     // v4 核心文件）；没有 core 源的 handler-only 才用 promptArtifact（遗留 md，当前只剩 teaching-board-design）。
     const coreFile = asOptionalString(raw.coreFile, `${label}.coreFile`);
     if (kind !== 'handler-only' && coreFile === undefined) {

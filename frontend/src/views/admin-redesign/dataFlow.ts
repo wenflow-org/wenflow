@@ -166,9 +166,12 @@ export interface FlowChip {
 }
 
 export interface FlowStep {
-  index: number              // 展示顺序（1 起）
+  index: number              // 展示顺序（1 起；sidecar 不占主序号，index=0）
   agentId: string
   kind: 'skill' | 'service' | 'bridge-entry' | 'cross-agent' | 'orphan'
+  /** 服务侧/异步旁路：契约里有、但不在 agent defSteps 内的 skill（如 path-reviewer / path-kc-mapping）。
+   *  它们有字段路由、但不是主链步骤，不参与主步骤编号。 */
+  sidecar?: boolean
   name: string               // 显示名（resolved 优先）
   role?: string
   loopOver?: string
@@ -353,6 +356,7 @@ export function buildStageFlow(
     return null
   }
   const defList: DefStepLike[] = Array.isArray(defSteps) ? defSteps : []
+  const defAgentSet = new Set(defList.map((d) => d.agentId).filter((a): a is string => !!a))
   const stepOrder: Array<{ agentId: string; def?: DefStepLike }> = []
   const seen = new Set<string>()
   // 桥接分发步骤：bridge 直连内部 skill 的字段（如 normalizedInput.* → skills）
@@ -373,12 +377,16 @@ export function buildStageFlow(
   }
 
   const steps: FlowStep[] = []
+  let mainIndex = 0
 
-  stepOrder.forEach((item, i) => {
+  stepOrder.forEach((item) => {
     const a = item.agentId
     const def = item.def
     const isBridge = a === agentId
     const isSkill = stepAgents.has(a)
+    // 服务侧/异步旁路：有契约、有字段路由，但不在 agent defSteps 内。
+    // 这类 skill 不是主链步骤，不能占用主步骤序号（否则编排图会把 reviewer/kc-mapping 画成第 3/4 步）。
+    const isSidecar = isSkill && !isBridge && !defAgentSet.has(a)
     // 闸口卡只显示「分发给内部 Skill」的字段；跨阶段行为出口卡内容，不混入
     const outputs = isBridge ? bridgeDistribute : allRoutings.filter((c) => c.agentId === a)
     // 输入：跳过桥接派生（闸口只分发不消费），其它步骤 = 路由指向本步骤的字段
@@ -399,7 +407,8 @@ export function buildStageFlow(
             : (def?.resolved?.kind === 'service' ? 'service' as const : 'skill' as const)
     const name = isBridge ? `${stageName}入口` : resolvedName || a.replace(/^skill:/, '')
     steps.push({
-      index: i + 1,
+      index: isSidecar ? 0 : ++mainIndex,
+      sidecar: isSidecar || undefined,
       agentId: a,
       kind,
       name,
@@ -509,15 +518,15 @@ export function loopText(raw: string | null | undefined): string {
    桥接层若没有「同名字段」路由，则用它的分发给本阶段 Skill 的产物代表归一化结果
    （path-agent 的 normalizedInput.* 即此类），不脑补不存在的字段映射。 */
 
-export type LineageRole = 'produce' | 'transit' | 'normalize' | 'consume'
+export type LineageRole = 'produce' | 'transit' | 'consume'
 
 export interface LineageNode {
   stageId: string
   agentId: string
   role: LineageRole
-  /** 该跳实际承载的字段（归一化节点 = 桥接层产物） */
+  /** 该跳实际承载的字段 */
   fields: string[]
-  /** 桥接层的运行定义说明（如 PathCoordinator 输入定帧） */
+  /** 节点运行定义说明 */
   note?: string
 }
 
@@ -534,6 +543,7 @@ export function buildFieldLineage(
   defs: Record<string, DefStepLike[]>,
   stageNames: Record<string, string> = {},
 ): LineageNode[] {
+  void defs
   void stageNames
   const requested = [...new Set(fieldIds.filter(Boolean))]
   if (!requested.length) return []
@@ -570,16 +580,7 @@ export function buildFieldLineage(
     nodes.push({ stageId, agentId, role, fields: uniq, note })
   }
 
-  /** 桥接 agent 的人话：优先取运行定义里的 input-framing 服务步（PathCoordinator 定帧） */
-  const bridgeNoteOf = (stageId: string, agentId: string): string | undefined => {
-    const steps = defs[`${stageId}-agent`] || []
-    const step = steps.find((s) => s.role === 'input-framing')
-      || steps.find((s) => (s.agentId || '').toLowerCase().includes(agentId.replace(/-agent$/, '').toLowerCase()))
-    if (!step) return undefined
-    return [step.agentId, step.summary].filter(Boolean).join(' · ')
-  }
-
-  /** 桥接层没有逐字段路由时：用「分发给本阶段 Skill 的产物」代表归一化输出 */
+  /** 桥接层没有逐字段路由时：用「分发给本阶段 Skill 的产物」解析直接消费方 */
   const bridgeOutputsFor = (stageId: string, bridge: string) => {
     const skills = skillsOf(stageId)
     return routingsOf(stageId).filter((r) => r.agentId === bridge && handoffsOf(r).some((t) => skills.has(t)))
@@ -590,19 +591,28 @@ export function buildFieldLineage(
     const bridge = `${stageId}-agent`
     const bridgeRouting = routingAt(stageId, bridge, fieldId)
     if (bridgeRouting) {
-      follow(stageId, bridgeRouting, 'normalize', depth + 1)
+      const skillTarget = handoffsOf(bridgeRouting).find((t) => skillsOf(stageId).has(t))
+      if (skillTarget) {
+        addNode(stageId, skillTarget, 'consume', [fieldId])
+        const downstream = routingAt(stageId, skillTarget, fieldId)
+        if (downstream) follow(stageId, downstream, 'consume', depth + 1)
+      } else {
+        follow(stageId, bridgeRouting, 'consume', depth + 1)
+      }
       return
     }
     const outputs = bridgeOutputsFor(stageId, bridge)
-    addNode(stageId, bridge, 'normalize', outputs.map((r) => r.fieldId), bridgeNoteOf(stageId, bridge))
-    // 血缘条画主链：归一化产物可能分发给多个 Skill，只沿第一条「→ Skill」的 handoff 往下走
     const primary = outputs[0]
-    if (!primary) return
+    if (!primary) {
+      const firstSkill = [...skillsOf(stageId)][0]
+      if (firstSkill) addNode(stageId, firstSkill, 'consume', [fieldId])
+      return
+    }
     const target = handoffsOf(primary).find((t) => skillsOf(stageId).has(t))
     if (!target) return
-    // 消费节点承载桥接层分给它的全部产物（不止主链那一条），字段数才对得上
+    // 去归一化直连：直接落在下游消费 Skill 上，不再渲染中间归一化节点
     const consumed = outputs.filter((o) => handoffsOf(o).includes(target)).map((o) => o.fieldId)
-    addNode(stageId, target, 'consume', consumed)
+    addNode(stageId, target, 'consume', consumed.length ? consumed : [fieldId])
     const downstream = routingAt(stageId, target, primary.fieldId)
     if (downstream) follow(stageId, downstream, 'consume', depth + 1)
   }
@@ -612,9 +622,7 @@ export function buildFieldLineage(
     const key = `${stageId}|${routing.agentId}|${routing.fieldId}|${role}`
     if (seenHops.has(key)) return
     seenHops.add(key)
-    // 只有跨阶段归一化节点挂「输入定帧」说明；同阶段转交不挂（那是另一层语义）
-    const note = role === 'normalize' ? bridgeNoteOf(stageId, routing.agentId) : undefined
-    addNode(stageId, routing.agentId, role, [routing.fieldId], note)
+    addNode(stageId, routing.agentId, role, [routing.fieldId])
 
     /* 主链优先级：本阶段桥接（汇入出口）> 下一阶段 > 阶段内 Skill > 其它实现步。
        字段同时 handoff 给多个目标时，血缘条只画第一条主链，分支留给下方画布。 */
@@ -643,8 +651,7 @@ export function buildFieldLineage(
       if (downstream) follow(stageId, downstream, 'consume', depth + 1)
       return
     }
-    // 非 skill 的实现步（如 PathCoordinator.buildFramedNormalizedInput）：如实标为归一化
-    addNode(stageId, target, 'normalize', [routing.fieldId], bridgeNoteOf(stageId, target))
+    addNode(stageId, target, 'consume', [routing.fieldId])
   }
 
   for (const fieldId of requested) {

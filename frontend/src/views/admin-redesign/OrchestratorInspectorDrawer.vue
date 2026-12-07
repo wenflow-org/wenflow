@@ -183,7 +183,52 @@
         <p v-if="blastRadius.description" class="orch-drawer__sub">{{ cleanFieldDescription(blastRadius.description) }}</p>
 
         <section class="orch-drawer__sec">
+          <h5 class="orch-drawer__sec-title">字段约束与定义</h5>
+          <div class="orch-constraints">
+            <div class="orch-constraints__row">
+              <span class="orch-constraints__k">必填与角色</span>
+              <span class="orch-constraints__v">{{ fieldRoleText }}</span>
+            </div>
+            <div v-if="isSourceOfTruth" class="orch-constraints__row">
+              <span class="orch-constraints__k">字段地位</span>
+              <span class="orch-constraints__v">唯一事实源 · 其余兼容字段由后端从它派生</span>
+            </div>
+            <div class="orch-constraints__row">
+              <span class="orch-constraints__k">数据类型</span>
+              <span class="orch-constraints__v mono">{{ blastRadius.valueType || activeChip?.valueType || '未声明' }}</span>
+            </div>
+            <div class="orch-constraints__row">
+              <span class="orch-constraints__k">流转约束</span>
+              <span class="orch-constraints__v">{{ fieldFlowConstraintText }}</span>
+            </div>
+            <div v-if="fieldConstraints.derivedFrom" class="orch-constraints__row">
+              <span class="orch-constraints__k">派生来源</span>
+              <span class="orch-constraints__v">
+                <span class="mono">{{ fieldConstraints.derivedFrom }}</span> · 后端派生兼容，非模型直出
+              </span>
+            </div>
+            <div v-if="fieldConstraints.enumValues.length" class="orch-constraints__row">
+              <span class="orch-constraints__k">枚举取值</span>
+              <div class="orch-enum-list">
+                <span v-for="v in fieldConstraints.enumValues" :key="v" class="orch-enum-pill mono">{{ v }}</span>
+              </div>
+            </div>
+            <div v-if="fieldConstraints.notes.length" class="orch-constraints__row">
+              <span class="orch-constraints__k">契约与格式</span>
+              <span class="orch-constraints__v">{{ fieldConstraints.notes.join(' · ') }}</span>
+            </div>
+            <div v-if="activeChip?.notes" class="orch-constraints__row">
+              <span class="orch-constraints__k">业务备注</span>
+              <span class="orch-constraints__v">{{ activeChip.notes }}</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="orch-drawer__sec">
           <h5 class="orch-drawer__sec-title">写入方（Producers）</h5>
+          <p v-if="fieldConstraints.derivedFrom" class="orch-drawer__sub">
+            兼容字段：由后端从 <span class="mono">{{ fieldConstraints.derivedFrom }}</span> 派生，写入方为历史路由声明，仅作兼容参考。
+          </p>
           <ul class="orch-drawer__list">
             <li v-for="(w, i) in blastRadius.writers" :key="`${w.stageId}-${w.stepName}-${i}`" class="orch-drawer__item">
               <span class="mono">{{ w.stageId }}</span> · {{ w.stepName }}
@@ -313,9 +358,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { adminFieldRoutingsApi } from '@/api/adminApi'
-import { groupChips, type StageFlow } from './dataFlow'
+import { groupChips, type FlowChip, type StageFlow } from './dataFlow'
 import type { FieldBlastRadius, OrphanKind } from './orchestratorSearch'
-import { cleanFieldDescription, edgeZh, familyZh, isUiCopyFamily, stageZh } from './orchestratorCopy'
+import { cleanFieldDescription, edgeZh, extractFieldConstraints, familyZh, isUiCopyFamily, stageZh } from './orchestratorCopy'
 import { toast } from '@/utils/toast'
 
 export interface FieldLineageEntry {
@@ -367,6 +412,8 @@ const props = defineProps<{
   gateOverview?: GateTelemetryOverview | null
   lineageEntries?: FieldLineageEntry[]
   activeRouting?: EditableRouting | null
+  activeChip?: FlowChip | null
+  promptRoleMeta?: Array<{ id: string; label: string; hint: string }>
   stageWritable?: boolean
 }>()
 
@@ -526,6 +573,28 @@ function orphanLabel(kind: OrphanKind): string {
   if (kind === 'write-only') return '只写未消费'
   return '只读未产出'
 }
+
+const fieldConstraints = computed(() => extractFieldConstraints(props.blastRadius?.description || props.activeChip?.description))
+const isSourceOfTruth = computed(() => (props.blastRadius?.fieldId || props.activeChip?.fieldId) === 'clarification')
+const fieldRoleText = computed(() => {
+  const role = props.activeChip?.role || ''
+  if (!role) return '未声明'
+  const meta = props.promptRoleMeta?.find((m) => m.id === role)
+  return meta ? `${meta.label} · ${meta.hint}` : role
+})
+const fieldFlowConstraintText = computed(() => {
+  const render = props.activeChip?.render ?? props.activeRouting?.render
+  const accum = props.activeChip?.accumulate ?? props.activeRouting?.accumulate
+  const internal = props.activeChip?.internal ?? props.activeRouting?.internal
+  const lock = props.activeChip?.lockLevel || (props.activeRouting?.locked ? 'system' : '')
+  const parts: string[] = []
+  if (render) parts.push(render === 'hidden' ? '后台流转（隐藏）' : '对学习者可见')
+  parts.push(accum ? '跨轮累积' : '单轮生效')
+  if (internal) parts.push('内部字段')
+  if (lock === 'system') parts.push('系统锁定')
+  else if (lock === 'structure') parts.push('结构锁定')
+  return parts.join(' · ')
+})
 
 const realConsumers = computed(() => {
   const br = props.blastRadius
@@ -728,6 +797,42 @@ async function saveRouting() {
   font-variant-numeric: tabular-nums;
 }
 .orch-chain__arrow { color: var(--mk-faint); }
+.orch-constraints {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--mk-radius-md);
+  border: 1px solid var(--mk-line);
+  background: var(--mk-surface-2);
+}
+.orch-constraints__row {
+  display: grid;
+  gap: 3px;
+}
+.orch-constraints__k {
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+}
+.orch-constraints__v {
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-ink);
+  line-height: 1.45;
+}
+.orch-enum-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.orch-enum-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--mk-radius-sm);
+  border: 1px solid var(--mk-line);
+  background: var(--mk-surface);
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-ink);
+}
 .orch-drawer__sub { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.5; }
 .orch-drawer__sec { display: grid; gap: 8px; }
 .orch-drawer__sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }

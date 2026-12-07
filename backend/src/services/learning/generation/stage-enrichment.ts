@@ -36,7 +36,6 @@ import { sanitizeUserFacingText } from '../user-facing-text';
 import { detectStageFiller, isStageFiller, detectCrossStageFiller, isCrossStageFiller } from './stage-filler';
 import { buildSupplementRequest, mergeSupplementTasks, needsLessonSupplement } from './stage-task-supplement';
 import { applyCrossStageDedup, buildExistingStageTitles } from './stage-cross-stage-dedup';
-import { detectCrossStageActionRepeat } from './stage-cross-stage-action';
 import {
   supplementZeroRefStage,
   createZeroRefSupplementGate,
@@ -159,8 +158,6 @@ export async function pruneSupersededStageItems(
 
 import { detectUnjudgeableAcceptance, type UnjudgeableAcceptanceViolation } from './stage-acceptance-guard';
 export { detectUnjudgeableAcceptance, type UnjudgeableAcceptanceViolation } from './stage-acceptance-guard';
-
-import { detectArtifactProductionTasks, looksLikeCraftSubject } from './stage-artifact-guard';
 
 /**
  * 规划层实际引用的资料 id 集合（milestone.materialRefs 的并集）。
