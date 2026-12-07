@@ -73,6 +73,7 @@
 - `state`（`object`）：回合状态（模型不得自行输出 stage="ready"，仅由用户点击界面确认按钮流转）
 - `understanding`（`object`）：下游物理路由与材料锚点（按最新状态全量输出；其余画像字段由后端从 clarification 自动派生）
 - `nextAction`（`enum`，当轮）：存在 first-station/stopping 未知时必须 ask；平台会拦截缺口未闭合的提案
+- `proposalAction`（`enum?`）：草稿动作（可选，默认 keep/缺席）。proposing 中被 user 大幅换目标时输出 clear：清空旧 confirmedProposal、退回 understanding、只问 1 个决定新第一站的问题；常规刷新用 update
 - `clarification`（`object`，当轮）：澄清契约（唯一事实源；缺口未闭合时提案会被平台改写为澄清提问）
 - `quickReplies`（`string[]`，当轮）：2-3 个语义完整的自然中文短语（≤8 字）；proposing 阶段只给调整方向选项不给确认项；用户离场/收口轮留空
 - `confirmedProposal`（`object?`）：仅在 proposing 阶段输出的确认学习方案

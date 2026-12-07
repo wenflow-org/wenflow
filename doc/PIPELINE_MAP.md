@@ -35,7 +35,7 @@ flowchart LR
 
 | # | 阶段 | Agent | 调用顺序（agent steps） | 字段 / 路由 | 编排文件 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 澄清阶段 | `goal-agent` | `goal-conversation` | 42 / 67 | `prompts/orchestration/goal.yaml` |
+| 1 | 澄清阶段 | `goal-agent` | `goal-conversation` | 43 / 68 | `prompts/orchestration/goal.yaml` |
 | 2 | 规划阶段 | `path-agent` | `path-planning` → `path-task-design` | 49 / 52 | `prompts/orchestration/path.yaml` |
 | 3 | 教学阶段 | `teaching-agent` | `teaching-opening` → `teaching-turn` → `teaching-peer-reinforcement` → `teaching-wrapup` → `teaching-exit-ticket` | 50 / 57 | `prompts/orchestration/teaching.yaml` |
 | 4 | 画像阶段 | `profile-agent` | `profile-lesson-enrich` | 21 / 33 | `prompts/orchestration/profile.yaml` |
@@ -50,7 +50,7 @@ flowchart LR
 目标对话：澄清目标、收集背景、收敛到方向方案
 
 - **Agent**：`goal-agent` — Goal Agent
-- **编排声明**：`prompts/orchestration/goal.yaml`（42 字段 / 67 条路由）
+- **编排声明**：`prompts/orchestration/goal.yaml`（43 字段 / 68 条路由）
 - **代码入口**：
   - 真实用户 Goal 对话（多轮状态机）：`backend/src/services/learning/goal-conversation.service.ts`
   - Goal → Path handoff（确定性定帧）：`backend/src/coordinators/path.coordinator.ts`
@@ -61,7 +61,7 @@ flowchart LR
 
 | Skill | 类型 | 提示词正文 | 参数 | 输入/输出 | 字段角色 |
 | --- | --- | --- | --- | --- | --- |
-| `goal-conversation` | mainline | `prompts/core/goal-conversation.yaml` | temp=0.35 / retry | 3/7 | 11 |
+| `goal-conversation` | mainline | `prompts/core/goal-conversation.yaml` | temp=0.35 / retry | 3/8 | 11 |
 
 > 「字段角色」= manifest `promptContract.fields` 的 direction/visibility 元数据；输出 schema 以 core.yaml 的 `fields` 为准，0 不代表没有输出契约。
 ### 2. 规划阶段（`path`）
@@ -179,7 +179,7 @@ flowchart LR
 
 | Skill | 类型 | 提示词正文 | 参数 | 输入/输出 | 字段角色 |
 | --- | --- | --- | --- | --- | --- |
-| `goal-conversation` | mainline | `prompts/core/goal-conversation.yaml` | temp=0.35 / retry | 3/7 | 11 |
+| `goal-conversation` | mainline | `prompts/core/goal-conversation.yaml` | temp=0.35 / retry | 3/8 | 11 |
 | `simulation-persona-designer` | mainline | `prompts/core/simulation-persona-designer.yaml` | temp=0.8 / retry | 5/1 | 0 |
 | `simulation-scenario-designer` | mainline | `prompts/core/simulation-scenario-designer.yaml` | temp=0.9 / retry | 10/3 | 0 |
 | `simulation-goal-dialogue` | mainline | `prompts/core/simulation-goal-dialogue.yaml` | temp=0.8 / propagate | 9/6 | 0 |
@@ -202,7 +202,7 @@ flowchart LR
 
 | Skill | 所属阶段（含复用） | Agent | 类型 | 规则/约束（条件） | 正文 | Manifest | 身份（首行） |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `goal-conversation` | 澄清阶段、仿真阶段 | `goal-agent` | mainline | 7/3 | `prompts/core/goal-conversation.yaml` | `prompts/manifests/goal-conversation.yaml` | 一个懂行、说话实在、不端架子的学习搭档。你的任务是通过自然聊天，帮对面的人把模糊的想法聊清楚，摸清他真正的困惑和起点，信息够了就顺理成章定出一版体量诚实的学习方… |
+| `goal-conversation` | 澄清阶段、仿真阶段 | `goal-agent` | mainline | 8/3 | `prompts/core/goal-conversation.yaml` | `prompts/manifests/goal-conversation.yaml` | 一个懂行、说话实在、不端架子的学习搭档。你的任务是通过自然聊天，帮对面的人把模糊的想法聊清楚，摸清他真正的困惑和起点，信息够了就顺理成章定出一版体量诚实的学习方… |
 | `path-planning` | 规划阶段 | `path-agent` | mainline | 66/4 | `prompts/core/path-planning.yaml` | `prompts/manifests/path-planning.yaml` | 一位认知建构师，负责先为用户的真实问题构建隐藏的认知图景，再据此设计一条阶段化的学习骨架。 |
 | `path-task-design` | 规划阶段 | `path-agent` | mainline | 69/1（10） | `prompts/core/path-task-design.yaml` | `prompts/manifests/path-task-design.yaml` | 一位阶段任务设计师。 |
 | `path-reviewer` | 规划阶段 | `path-agent` | mainline | 16/3 | `prompts/core/path-reviewer.yaml` | `prompts/manifests/path-reviewer.yaml` | 学习路径质量评审器。你评审的是 path-planning 生成的学习路径，不是直接面对用户。 |

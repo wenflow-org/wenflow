@@ -639,6 +639,9 @@ export async function updateCollectedDataImpl(this: any, conversationId: string,
     if (goalExt.nextAction !== undefined) {
       data.nextAction = goalExt.nextAction;
     }
+    if (goalExt.proposalAction !== undefined) {
+      data.proposalAction = goalExt.proposalAction;
+    }
 
     // 状态机自洽（2026-11-17）：已有可确认方案、且用户至少说过 2 轮时，stage 不能再停在
     // understanding——否则顶部步骤条写「澄清问题」、底部已弹出确认条，用户不知道是该继续答
@@ -646,7 +649,16 @@ export async function updateCollectedDataImpl(this: any, conversationId: string,
     const userMessageCount = Array.isArray(data.messages)
       ? data.messages.filter((m: any) => m?.role === 'user').length
       : 0;
-    if (stage === 'understanding' && data.confirmedProposal && userMessageCount >= 2) {
+    // 显式清空（用户大幅转向）：旧草稿已在上面被置 null；这里跳过自动提升，并把收敛
+    // 窗口起点重置到当前轮，避免第 6 轮转向后被立即判“超时”。一次会话只允许一次重置
+    // （已存在起点则不再覆盖），防止反复转向无限延长窗口。
+    const explicitClear = goalExt.proposalAction === 'clear';
+    if (explicitClear) {
+      if (typeof data.convergenceWindowStartUserTurn !== 'number') {
+        data.convergenceWindowStartUserTurn = userMessageCount;
+      }
+    }
+    if (!explicitClear && stage === 'understanding' && data.confirmedProposal && userMessageCount >= 2) {
       stage = 'proposing';
       data.stage = stage;
     }

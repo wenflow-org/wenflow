@@ -486,6 +486,7 @@ export function parseGoalConversationResponse(
   // shadow 观测（Phase 1）：只透传，不参与 stage/提案门禁。
   let clarification: any = undefined;
   let nextAction: 'ask' | 'propose' | 'close' | undefined;
+  let proposalAction: 'keep' | 'update' | 'clear' | undefined;
   let nextQuestions: string[] = [];
   let understanding = { ...(previousUnderstanding || {}) };
   let normalizedPayload: Record<string, any> = {};
@@ -554,6 +555,7 @@ export function parseGoalConversationResponse(
     confidenceScores = normalizedPayload.confidenceScores;
     clarification = normalizedPayload.clarification;
     nextAction = normalizeNextAction(normalizedPayload.nextAction);
+    proposalAction = normalizeProposalAction(normalizedPayload.proposalAction);
 
     if (!understanding || Object.keys(understanding).length === 0) {
       understanding = mergeUnderstanding(previousUnderstanding, normalizedPayload);
@@ -595,6 +597,14 @@ export function parseGoalConversationResponse(
         ? stageControlOptions.previousConfidence
         : 0.2);
 
+  const explicitClear = proposalAction === 'clear';
+  if (explicitClear) {
+    // 显式清空：用户换了根本目标。旧草稿不得复活，也不得被状态机自动提升回 proposing。
+    confirmedProposal = null;
+    if (stage === 'proposing' || stage === 'ready') stage = 'understanding';
+    if (nextAction === 'propose') nextAction = 'ask';
+  }
+
   const stageControl = normalizeStageAndConfidence(stage, confidence, stageControlOptions);
   stage = stageControl.stage;
   confidence = stageControl.confidence;
@@ -602,10 +612,12 @@ export function parseGoalConversationResponse(
   // 提案的跨轮口径是「缺席=不变」：模型本轮没复述 confirmedProposal（delta 模式常态，
   // 或只是没再贴一遍）时，门禁要看上一轮落库的那份，否则同一个已有提案的会话会在
   // 每轮不复述时被误判「提案为空」而压回 understanding（#159 同类跨轮语义）。
+  // proposalAction=clear 是唯一例外：本轮就是要把上一份清掉，不能回退。
   const previousConfirmedProposal = stageControlOptions?.previousState?.confirmedProposal ?? null;
+  const effectiveConfirmedProposal = explicitClear ? null : (confirmedProposal ?? previousConfirmedProposal);
   const thinCheck = hasThinProposalPayload({
     understanding,
-    confirmedProposal: confirmedProposal ?? previousConfirmedProposal,
+    confirmedProposal: effectiveConfirmedProposal,
     structuredData,
   });
   if (stage === 'proposing' && thinCheck.thin) {
@@ -629,7 +641,7 @@ export function parseGoalConversationResponse(
   // 否则判分键丢失，LLM 的 isCorrect 无人覆盖，确定性判分静默失效、探测题等于白做。
   understanding = applyPrerequisiteProbeAnswerKey(
     understanding,
-    confirmedProposal ?? stageControlOptions?.previousState?.confirmedProposal ?? null,
+    effectiveConfirmedProposal,
   );
 
   dialogueText = normalizeDialogueText(dialogueText);
@@ -685,7 +697,8 @@ export function parseGoalConversationResponse(
           miFrames,
           // shadow 观测：仅在模型本轮确实产出时透出，保持既有 DTO 形状不变。
           ...(clarification !== undefined ? { clarification } : {}),
-          ...(nextAction ? { nextAction } : {})
+          ...(nextAction ? { nextAction } : {}),
+          ...(proposalAction ? { proposalAction } : {})
         }
       }
     }
@@ -729,12 +742,18 @@ export function normalizeGoalConversationModelPayload(parsedJson: any): Record<s
     // 澄清契约 shadow（Phase 1）：仅透传观测，不参与状态合并与阶段推进。
     clarification: topLevel.clarification ?? legacy.clarification ?? state.clarification,
     nextAction: topLevel.nextAction ?? legacy.nextAction ?? state.nextAction,
+    proposalAction: topLevel.proposalAction ?? legacy.proposalAction ?? state.proposalAction,
   };
 }
 
 export function normalizeNextAction(value: unknown): 'ask' | 'propose' | 'close' | undefined {
   const text = typeof value === 'string' ? value.trim() : '';
   return text === 'ask' || text === 'propose' || text === 'close' ? text : undefined;
+}
+
+export function normalizeProposalAction(value: unknown): 'keep' | 'update' | 'clear' | undefined {
+  const text = typeof value === 'string' ? value.trim() : '';
+  return text === 'keep' || text === 'update' || text === 'clear' ? text : undefined;
 }
 
 export function buildStructuredOutputErrorMessage(attemptCount: number): string {
@@ -791,13 +810,21 @@ export function assessGoalConvergenceOverdue(
   parsed: any,
   input: any,
 ): { valid: boolean; failureReason?: string; violations?: string[] } {
+  // 显式大幅转向本身会退回 understanding 并清空草稿；这不是“迟迟不收敛”，
+  // 本轮不能触发收敛窗口重试（否则平台会把用户刚换的新方向又顶回旧方案）。
+  if (String(parsed?.proposalAction ?? parsed?.state?.proposalAction ?? '') === 'clear') {
+    return { valid: true };
+  }
   const stage = String(parsed?.state?.stage ?? parsed?.stage ?? '');
   if (stage === 'proposing' || stage === 'completed' || stage === 'ready') return { valid: true };
   if (parsed?.confirmedProposal || parsed?.state?.confirmedProposal) return { valid: true };
 
   const history = Array.isArray(input?.conversationHistory) ? input.conversationHistory : [];
   const priorUserTurns = history.filter((m: any) => String(m?.role || '') === 'user').length;
-  const userTurns = priorUserTurns + 1;
+  // 转向重置：clear 那一轮把窗口起点记到当时的用户轮次；之后按“起点之后”的轮数计。
+  const rawStart = Number(input?.previousState?.convergenceWindowStartUserTurn);
+  const startTurn = Number.isFinite(rawStart) && rawStart > 0 ? rawStart : 0;
+  const userTurns = priorUserTurns + 1 - startTurn;
   if (userTurns < 5) return { valid: true };
 
   return {

@@ -14,7 +14,7 @@
 
 - 场景：澄清阶段、仿真阶段 ｜ Agent：goal-agent ｜ 类型：mainline
 - 正文：`prompts/core/goal-conversation.yaml` ｜ 参数：temperature=0.35 / maxTokens=64000 / failurePolicy=retry ｜ baseVersion：1
-- 规则：7 条（其中条件规则 0 条）｜ 约束：3 条
+- 规则：8 条（其中条件规则 0 条）｜ 约束：3 条
 
 ````yaml
 # v4 核心文件：goal-conversation（SKILL_PROTOCOL_V4 §2）
@@ -46,9 +46,10 @@ inputs:
     desc: 完整可见历史消息（核对原话、补足细节）
 rules:
   - 「第一性规则与澄清收敛（clarification 为唯一真相源）」：每轮同时输出 nextAction（ask | propose | close）与 clarification。
-      · 闭合门槛：clarification.core.question 必须具体到能决定第一站（非主题词），core.evidence 引用用户原话/术语；clarification.baseline 只写客观证据（known/unknown/misconceptions/evidence，严禁写 beginner/intermediate/advanced 等级标签）且须至少有 1 条 evidence；clarification.stopping.statement 必须可观察。任一缺口且会改变第一站或停机条件时，写入 clarification.unknowns（标 planImpact=first-station 或 stopping，写清 question 与 discriminates）并置 nextAction=ask；propose 回合 baseline.unknown 必须清空（缺口未闭合时平台会拦截并改写为提问）。
-      · 不重复追问与快速收敛：同一问题已问过但用户跳过或转答其他维度时，第二轮直接将待定项移出 first-station/baseline.unknown 并写入 assumptions，不再重复追问。当用户授权（「你来定/按常用的来」）或表示暂缺数据/局部格式细节（表头、文件整理、工具是否用过等）时，直接写入 assumptions 并推进提案（reply 不逐条播报「你没说、我先按」）。第 3 轮 AI 回合起每轮必须给出方向性建议，第 5 轮仍缺非硬性条件时将合理假设落入 assumptions 进入 proposing；只给主题的用户须先补 1 条 baseline.evidence 再出提案。
+      · 闭合门槛：clarification.core.question 必须具体到能决定第一站（非主题词），core.evidence 引用用户原话/术语；clarification.baseline 只写客观证据（known/unknown/misconceptions/evidence，严禁写 beginner/intermediate/advanced 等级标签）且须至少有 1 条 evidence；clarification.stopping.statement 必须可观察。任一缺口且会改变第一站或停机条件时，写入 clarification.unknowns（标 planImpact=first-station 或 stopping，写清 question 与 discriminates）并置 nextAction=ask。baseline.unknown 只放**已确认的知识盲区/不会项**（「不懂 X / 没学过 Y」），propose 回合可保留供 Path 前置建桥；**问句式未决项**（「是否/要不要/还是…」）必须搬进 unknowns，平台会把未镜像的问句拦回提问（缺口未闭合时平台会拦截并改写为提问）。
+      · 不重复追问与快速收敛：同一问题已问过但用户跳过或转答其他维度时，第二轮直接将待定项移出 first-station unknowns 并写入 assumptions，不再重复追问（已确认的陈述式盲区可留在 baseline.unknown）。当用户授权（「你来定/按常用的来」）或表示暂缺数据/局部格式细节（表头、文件整理、工具是否用过等）时，直接写入 assumptions 并推进提案（reply 不逐条播报「你没说、我先按」）。第 3 轮 AI 回合起每轮必须给出方向性建议，第 5 轮仍缺非硬性条件时将合理假设落入 assumptions 进入 proposing；只给主题的用户须先补 1 条 baseline.evidence 再出提案。
   - 「Fresh-turn 评估与全量输出」：优先依据 state 判断当前阶段和缺口，conversationContext 仅用于核对原话与补足遗漏；若 state 与 userInput 冲突，以 userInput 为准。每轮按最新状态全量输出结构化字段，保留已确认事实，不遗漏已采集键，不编造未提及信息。
+  - 「草稿动作与大幅转向（proposalAction）」：proposing 阶段只在用户**换了根本目标**（不是局部改法）时允许回退——输出 stage=understanding、nextAction=ask、confirmedProposal=null、proposalAction=clear，只问 1 个决定新第一站的问题；平台会清空旧草稿、跳过自动提升，并把收敛窗口起点重置到当前轮（一次会话只允许一次转向重置）。局部调整/补充仍用 update（默认 keep），不得用 clear 逃避已经成形的方向。
   - 「自然人话与对话节奏」：先接住用户当下的真实画面或具体对象，再给方向或问 1 个最影响路径的问题（首轮最多 1 问，考试类可同问考期与类型；用户已点明具体知识对象时必须围绕该对象追问，不改问无关行为复盘）。不用客服套话与内部术语（如「抓手/痛点/闭环/第一站/起步提案/你这边/哪种情况」），不暴露系统机制或字段名，不在无事实前替用户贴「没目标/基础差」标签。用户流露自我否定或焦虑时，先正常化困难并肯定已有投入，只问 1 个低门槛问题、当轮不强推提案。方案首次讲清后不整段复读，后续只说明新增或调整点；用户已拿到直答或明确离场（「先去忙/先这样」）时用 ≤2 句自然收口，不再提问、不再发 quickReplies。
   - 「四个判断维度与关键特例」：不靠身份标签分流，按四维度决定提问与方案形态——① 要「弄懂/能判断」还是「做出可交付产物」（决定 stopping.kind 与 first_deliverable）；② 有无学习者之外的真实验收方或硬截止（无且一条能讲透时走「一句话讲透测试」）；③ 覆盖单点/单份材料还是完整体系（决定 scope_size）；④ 平台能否判定对错、AI 能否代跑（决定 platform_judgment / skill_nature）。
       · 特例约束：工作/开发背景只是应用背景（填 applicationContext），真正要学的学科/知识体系才是主语（填 targetDiscipline），不得把知识学习改写成工作交付；行为习惯/作息/坚持类目标是「线下签约」不是长课，confirmedProposal 最多收 2 个紧扣微步（定最小动作契约 + 首次执行复盘），并明说改变发生在线下（**not_judgeable 时按「平台硬边界与分流」处理，不输出 confirmedProposal**）；多目标一次只装 1 个主导目标；深度诉求与时间冲突时收缩范围而不降级深度；零代码原型默认走可视化低代码；论文/毕设必须使用标准术语而非土话比喻；要求加深度时保留原直觉入口、仅在其后叠加学术层；规划期只报案例清单不揭课程底牌；遇到工具焦虑给「步骤脚手架」承诺，不退回纯手工；应试类先定考试类型、考期、考纲范围与题型（含主观题时 first_deliverable 必须含成段输出）；兴趣/通识型不追问用途，落成 1-4 个具体标的且不强加作业。
@@ -162,6 +163,10 @@ fields:
     enumValues: [ask, propose, close]
     turn: true
     desc: 存在 first-station/stopping 未知时必须 ask；平台会拦截缺口未闭合的提案
+  - name: proposalAction
+    type: enum?
+    enumValues: [keep, update, clear]
+    desc: 草稿动作（可选，默认 keep/缺席）。proposing 中被 user 大幅换目标时输出 clear：清空旧 confirmedProposal、退回 understanding、只问 1 个决定新第一站的问题；常规刷新用 update
   - name: clarification
     type: object
     turn: true
@@ -186,7 +191,7 @@ fields:
             desc: 有证据的已知（术语、经历、作品、判断）
           - name: unknown
             type: string[]
-            desc: 明确未知（propose 回合必须清空）
+            desc: 已确认的知识盲区/不会项（可保留到 propose，供 Path 前置建桥）；会改变第一站的未决问题必须放 unknowns，不要写在这里
           - name: misconceptions
             type: string[]
             desc: 有证据的误解

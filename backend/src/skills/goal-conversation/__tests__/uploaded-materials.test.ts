@@ -57,7 +57,7 @@ describe('goal payload 已上传资料清单注入', () => {
     expect(entry.headings).toBeUndefined()
     // 纪律注记三要素：收到事实 / 澄清范围与切分 / 不假装读过正文细节 / 不重复声明 needsMaterial
     expect(parsed.uploadedMaterialsNote).toContain('已收到')
-    expect(parsed.uploadedMaterialsNote).toContain('重点学某些章节')
+    expect(parsed.uploadedMaterialsNote).toContain('不得按目录逐章拆知识点')
     expect(parsed.uploadedMaterialsNote).toContain('禁止假装读过')
     expect(parsed.uploadedMaterialsNote).toContain('needsMaterial')
     expect(parsed.uploadedMaterialsNote).toContain('selectedForPath')

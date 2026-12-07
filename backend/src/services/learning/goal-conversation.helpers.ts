@@ -110,6 +110,7 @@ export function getGoalExt(internal: any): {
   miFrames?: any;
   clarification?: any;
   nextAction?: 'ask' | 'propose' | 'close';
+  proposalAction?: 'keep' | 'update' | 'clear';
 } {
   const ext = internal?.ext?.goalConversation || {};
   return {
@@ -124,6 +125,7 @@ export function getGoalExt(internal: any): {
     miFrames: ext.miFrames,
     clarification: ext.clarification,
     nextAction: ext.nextAction,
+    proposalAction: ext.proposalAction,
   };
 }
 
@@ -183,6 +185,10 @@ export function buildPreviousState(data: any, fallbackStage: string) {
       structuredData: next.structuredData !== undefined ? next.structuredData : (data?.structuredData ?? null),
       confirmedProposal: next.confirmedProposal !== undefined ? next.confirmedProposal : (data?.confirmedProposal ?? null),
       confidenceScores: next.confidenceScores !== undefined ? next.confidenceScores : (data?.confidenceScores ?? null),
+      // 收敛窗口起点：proposalAction=clear 时由 updateCollectedData 写入；0/null=未重置。
+      convergenceWindowStartUserTurn: typeof data?.convergenceWindowStartUserTurn === 'number'
+        ? data.convergenceWindowStartUserTurn
+        : null,
       motivationSignal: data?.motivationSignal ?? data?.motivation_signal ?? null,
       miFrames: data?.miFrames ?? data?.mi_frames ?? null,
       motivation_signal: data?.motivation_signal ?? data?.motivationSignal ?? null,
@@ -198,6 +204,9 @@ export function buildPreviousState(data: any, fallbackStage: string) {
     structuredData: data?.structuredData ?? null,
     confirmedProposal: data?.confirmedProposal ?? null,
     confidenceScores: data?.confidenceScores ?? null,
+    convergenceWindowStartUserTurn: typeof data?.convergenceWindowStartUserTurn === 'number'
+      ? data.convergenceWindowStartUserTurn
+      : null,
     motivationSignal: data?.motivationSignal ?? data?.motivation_signal ?? null,
     miFrames: data?.miFrames ?? data?.mi_frames ?? null,
     motivation_signal: data?.motivation_signal ?? data?.motivationSignal ?? null,

@@ -36,6 +36,7 @@
 | `understanding.applicationContext` | string | goal-agent, path |
 | `clarification` | object | goal-agent |
 | `nextAction` | enum | goal-agent |
+| `proposalAction` | enum? | goal-agent |
 | `understanding.deadline_date` | string | goal-agent |
 | `understanding.time_dimensions` | object | goal-agent |
 | `understanding.primary_block_type` | string | goal-agent |

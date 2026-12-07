@@ -133,6 +133,34 @@ describe('goal-clarification-contract · 提案门控', () => {
     expect(mirroredGate.blocking.map((gap) => gap.field)).not.toContain('baseline.unknown');
   });
 
+  it('陈述式基线盲区不拦提案，问句式未决项仍拦（2026-12-07 双语义拆分）', () => {
+    const scopeOnly = [{
+      id: 'u9',
+      question: '你想先看大盘还是个股？',
+      planImpact: 'scope',
+      discriminates: ['大盘：先讲指数', '个股：先讲单只走势'],
+    }];
+    const statementOnly = {
+      ...cltAfterTurn2,
+      baseline: {
+        ...cltAfterTurn2.baseline,
+        unknown: ['不懂协方差矩阵', '没学过概率分布'],
+      },
+      unknowns: scopeOnly,
+    };
+    expect(canProposeClarification(statementOnly).allowed).toBe(true);
+
+    const questionOnly = {
+      ...statementOnly,
+      baseline: { ...statementOnly.baseline, unknown: ['是否学过概率分布'] },
+    };
+    const gate = canProposeClarification(questionOnly);
+    expect(gate.allowed).toBe(false);
+    expect(gate.blocking.map((gap) => gap.field)).toContain('baseline.unknown');
+    // 问句式仍不二次拦 Path：提案前拦过，Path 入口允许带假设生成。
+    expect(() => assertClarificationReadyForPath(questionOnly)).not.toThrow();
+  });
+
   it('缺核心问题 / 缺基线证据降为 advisory；缺停机条件仍 blocking', () => {
     const empty = {
       ...cltAfterTurn2,

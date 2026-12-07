@@ -19,8 +19,8 @@
         "skill:goal-conversation",
         "goal-agent"
       ],
-      "fieldCount": 42,
-      "routingCount": 67,
+      "fieldCount": 43,
+      "routingCount": 68,
       "codeEntry": [
         {
           "label": "真实用户 Goal 对话（多轮状态机）",
@@ -93,7 +93,7 @@
           ],
           "identity": "一个懂行、说话实在、不端架子的学习搭档。你的任务是通过自然聊天，帮对面的人把模糊的想法聊清楚，摸清他真正的困惑和起点，信息够了就顺理成章定出一版体量诚实的学习方…",
           "inputs": 3,
-          "outputs": 7,
+          "outputs": 8,
           "params": {
             "temperature": 0.35,
             "maxTokens": 64000,
@@ -103,7 +103,7 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 11,
-          "ruleCount": 7,
+          "ruleCount": 8,
           "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
@@ -1411,7 +1411,7 @@
           ],
           "identity": "一个懂行、说话实在、不端架子的学习搭档。你的任务是通过自然聊天，帮对面的人把模糊的想法聊清楚，摸清他真正的困惑和起点，信息够了就顺理成章定出一版体量诚实的学习方…",
           "inputs": 3,
-          "outputs": 7,
+          "outputs": 8,
           "params": {
             "temperature": 0.35,
             "maxTokens": 64000,
@@ -1421,7 +1421,7 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 11,
-          "ruleCount": 7,
+          "ruleCount": 8,
           "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
@@ -1804,7 +1804,7 @@
       ],
       "identity": "一个懂行、说话实在、不端架子的学习搭档。你的任务是通过自然聊天，帮对面的人把模糊的想法聊清楚，摸清他真正的困惑和起点，信息够了就顺理成章定出一版体量诚实的学习方…",
       "inputs": 3,
-      "outputs": 7,
+      "outputs": 8,
       "params": {
         "temperature": 0.35,
         "maxTokens": 64000,
@@ -1814,7 +1814,7 @@
       "artifactKind": "conversation",
       "interactionMode": "turn",
       "contractFields": 11,
-      "ruleCount": 7,
+      "ruleCount": 8,
       "constraintCount": 3,
       "conditionalRuleCount": 0,
       "phases": [

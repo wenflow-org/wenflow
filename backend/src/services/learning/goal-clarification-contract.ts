@@ -39,7 +39,11 @@ export interface ClarificationContract {
   baseline: {
     /** 有证据的已知（术语、经历、作品、判断） */
     known: string[];
-    /** 明确未知 */
+    /**
+     * 已确认的知识盲区/不会项（“不懂 X / 没学过 Y”）。
+     * 这是 Path 的起点输入：提案轮可保留，不再要求清空。
+     * 会改变第一站的未决问题必须放 `unknowns`，不要写在这里。
+     */
     unknown: string[];
     /** 有证据的误解 */
     misconceptions: string[];
@@ -201,6 +205,19 @@ export function normalizeClarificationContract(input: unknown): ClarificationCon
 }
 
 /**
+ * baseline.unknown 的双语义拆分（2026-12-07）：
+ * - 陈述式盲区（“不懂协方差矩阵 / 没学过概率分布”）= 已确认的知识缺口，advisory，
+ *   保留给 Path 当起点输入；
+ * - 问句式未决项（“是否读懂K线 / 日线还是分钟线”）= 还没消化的第一站问题，仍 blocking。
+ * 这样既保留 2026-11-20 的股票绕过防护，又不再逼模型为了过提案门删掉真实基线。
+ */
+function looksLikeUnresolvedQuestion(text: string): boolean {
+  const value = String(text || '').trim();
+  if (!value) return false;
+  return /[?？]|是否|要不要|能不能|会不会|有没有|该不该|还是|哪个|哪类|多少|多久/.test(value);
+}
+
+/**
  * 列出“还缺什么”。只有会改变第一站/停机条件的缺口是 blocking；
  * 范围/后续阶段缺口是 advisory，允许“先提案 + 写假设”。
  */
@@ -222,20 +239,20 @@ export function deriveClarificationGaps(input: unknown): ClarificationGap[] {
       reason: '没有任何先验基线证据，无法决定第一站从哪起笔',
     });
   }
-  // 2026-11-20 外部评审补漏：模型把「会改变第一站」的未知只写进 baseline.unknown，
-  // 不写进 unknowns，就能绕过提案门控（股票案例：baseline.unknown 有「是否读懂K线」，
-  // unknowns 只留 scope 项，于是直接提案）。这里把未消化的 baseline.unknown 视为缺口；
-  // 但「已镜像进 unknowns 的 first-station/stopping 项」不算：那些项本身就会拦提案，
-  // 再按 baseline.unknown 拦一次，会逼模型为了过门而删掉真实的基线记录。
-  // 已答清的应移到 known；不打算问的写进 assumptions。
+  // 2026-11-20 外部评审补漏 + 2026-12-07 双语义拆分：
+  // 模型把「会改变第一站」的未决问题只写进 baseline.unknown、不写 unknowns，就能绕过
+  // 提案门控（股票案例：「是否读懂K线」）。现在只把**问句式** baseline.unknown 当作
+  // 未消化缺口；陈述式盲区（「不懂协方差矩阵」）保留为 Path 的起点输入，不再逼模型删。
+  // 已镜像进 unknowns 的 first-station/stopping 项不再二次按 baseline.unknown 拦。
   const hasBlockingUnknown = contract.unknowns.some(
     (unknown) => unknown.planImpact === 'first-station' || unknown.planImpact === 'stopping'
   );
-  if (contract.baseline.unknown.length > 0 && !hasBlockingUnknown) {
+  const unresolvedBaseline = contract.baseline.unknown.filter(looksLikeUnresolvedQuestion);
+  if (unresolvedBaseline.length > 0 && !hasBlockingUnknown) {
     gaps.push({
       field: 'baseline.unknown',
       severity: 'blocking',
-      reason: `基线里仍有未决项：${contract.baseline.unknown.join('；')}——先判断是否改变第一站；要问的写进 unknowns，不打算问的写进 assumptions`,
+      reason: `基线里仍有未决问句：${unresolvedBaseline.join('；')}——要问的写进 unknowns（planImpact=first-station/stopping），不打算问的写进 assumptions`,
     });
   }
   if (!contract.stopping.statement) {
@@ -286,6 +303,8 @@ export function deriveClarificationGaps(input: unknown): ClarificationGap[] {
  * 提案门控：替代“类型标签决定能不能出方案”。
  *
  * 只拦**会改变方案结构**的缺口：first-station / stopping 级未知、以及停机条件本身。
+ * `baseline.unknown` 仅当条目是**问句式未决项**时才 blocking；陈述式知识盲区是 advisory
+ * （2026-12-07 双语义拆分，保留为 Path 起点输入）。
  * `core.question` / `baseline.evidence` 缺失记为 advisory：它们是契约的表达质量，
  * 不改变“第一站从哪起、到哪算通”；20 例 A/B 实测证明把它们当 blocking 会让模型
  * 在已经给出可用方案时被反复要求补字段（core.question 空 → 连续澄清 → 学习者离场），

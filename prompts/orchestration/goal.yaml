@@ -126,6 +126,11 @@ fields:
     valueType: string
     pathInRawOutput: internal.ext.goalConversation.nextAction
     description: 澄清推进动作（enum ask|propose|close）
+  - fieldId: proposalAction
+    promptRole: control-signal
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.proposalAction
+    description: 草稿动作（enum keep|update|clear）；clear=用户大幅换目标，清空旧提案并退回 understanding
   # 2026-10-24 契约同步批：以下分诊/结构化字段此前仅存在于提示词与消费端，补齐声明层
   - fieldId: understanding.primary_block_type
     promptRole: hidden-inference
@@ -358,6 +363,13 @@ routings:
     visibilityPreset: agent-internal
   - agentId: skill:goal-conversation
     fieldId: nextAction
+    render: hidden
+    handoff: [goal-agent]
+    internal: false
+    accumulate: false
+    visibilityPreset: agent-internal
+  - agentId: skill:goal-conversation
+    fieldId: proposalAction
     render: hidden
     handoff: [goal-agent]
     internal: false
