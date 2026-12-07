@@ -77,7 +77,8 @@ describe('长期状态四维：KTL = 学习负荷（高=坏）', () => {
     const w = mountCard(wrapup({ stateUpdate: { ktl: 2, lsb: 5.9, lf: 1.9, lss: 2.7 } as never }));
     const ktl = card(w, 'KTL')!;
     expect(ktl.tone).toBe('good');
-    expect(ktl.level).toBe('低');
+    // 2026-12-07 单点化：与学习状态页 toneOf 同源，≤40 的文案是「较低」（此前完课卡自写「低」）
+    expect(ktl.level).toBe('较低');
   });
 
   it('会话级 KTL（本节知识获得质量）保持高=好，不跟着长期口径一起翻', () => {

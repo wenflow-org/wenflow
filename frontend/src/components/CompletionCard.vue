@@ -148,7 +148,7 @@ const Collection = icon('Collection');
 const Compass = icon('Compass');
 import MarkdownRenderer from './MarkdownRenderer.vue';
 import type { ReplanAdvisory, WrapupArtifact } from '@/api/aiTeaching';
-import { learnerMetric } from '@/utils/learnerMetrics';
+import { learnerMetric, longTermMetricLevelOf, longTermStateBandOf } from '@/utils/learnerMetrics';
 
 const props = defineProps<{
   topic: string;
@@ -215,9 +215,6 @@ const readFiniteMetric = (value: unknown): number | null => {
 };
 const metricText = (value: number | null) => (value == null ? METRIC_MISSING : value.toFixed(1));
 const getSimpleLevel = (v: number, h: number, m: number) => (v >= h ? { level: '高', tone: 'good' } : v >= m ? { level: '中', tone: 'normal' } : { level: '低', tone: 'warn' });
-const getStress = (v: number) => (v >= 70 ? { level: '高', tone: 'warn' } : v >= 40 ? { level: '中', tone: 'normal' } : { level: '低', tone: 'good' });
-// display 0-100 刻度（与学习状态页 /state/current 一致）：阈值 10 / -20 对应内部 1 / -2。
-const getBalance = (v: number) => (v >= 10 ? { level: '平衡', tone: 'good' } : v >= -20 ? { level: '轻微失衡', tone: 'normal' } : { level: '失衡', tone: 'warn' });
 /** 缺失读数的统一卡片形态：值 —、档位 —、配色不表达倾向 */
 const missingLevel = { level: METRIC_MISSING, tone: 'normal' } as const;
 
@@ -318,8 +315,10 @@ const sessionMetricCards = computed(() => {
   // 高=好在这里是对的，别照着下面「长期 KTL=学习负荷（高=坏）」把它一起反过来——
   // 两者同名不同义，判据见 prompts/core/teaching-wrapup.yaml 的「评分参考」。
   const kl = k == null ? missingLevel : getSimpleLevel(k, 7, 4);
-  const sl = s == null ? missingLevel : getStress(s * 10);
-  const fl = f == null ? missingLevel : getStress(f * 10);
+  // 会话级 LSS/LF 是 0–10；乘 10 后与学习状态页共用 0–100 阈值（50/75、60/85）。
+  // 之前用 40/70 自成一档，同一数值在两页被标成「低」和「适中」。
+  const sl = s == null ? missingLevel : longTermMetricLevelOf('lss', s * 10);
+  const fl = f == null ? missingLevel : longTermMetricLevelOf('lf', f * 10);
   return [
     { key: 'k', label: '本节掌握增量', value: metricText(k), raw: k, missing: k == null, level: kl.level, tone: kl.tone, desc: '即时学习产出，越高说明本节吸收越充分。' },
     { key: 's', label: '本节学习压力', value: metricText(s), raw: s, missing: s == null, level: sl.level, tone: sl.tone, desc: '当前课程负荷强度，偏高时建议先复盘。' },
@@ -341,13 +340,15 @@ const longTermMetricCards = computed(() => {
   const lfD = display(lf);
   const lssD = display(lss);
   // 长期态 KTL = 学习负荷（LearningStateMetrics.ktl，LSS 的慢 EWMA，高=负荷重）。
-  // 此前用 getSimpleLevel(ktl,7,4)（高=好）并叫它「知识掌握」，与管理端（按后端语义判高=坏、
-  // 显示为红）结论相反。现与 LSS/LF 同向走 getStress，标签取自 @/utils/learnerMetrics 单点。
-  const kl = ktlD == null ? missingLevel : getStress(ktlD);
-  // 冷启动（PMC 基座未成熟）form<0 属正常爬升，不按「失衡」警示。
-  const bl = lsbD == null ? missingLevel : mature === false ? { level: '积累中', tone: 'normal' } : getBalance(lsbD);
-  const fl = lfD == null ? missingLevel : getStress(lfD);
-  const sl = lssD == null ? missingLevel : getStress(lssD);
+  // 与学习状态页共用 longTermMetricLevelOf 的阈值/文案：≥70 偏高 / ≤40 较低 / 其余适中。
+  const kl = ktlD == null ? missingLevel : longTermMetricLevelOf('ktl', ktlD, { mature });
+  // 整体状态 = 疲劳 ÷ 负荷的比值分档（不是 LSB 绝对差）：同一个 0 分在两页都显示「最优训练区」。
+  // 冷启动（PMC 基座未成熟）显示「积累中」，不再按「失衡」警示。
+  const bl = lsbD == null
+    ? missingLevel
+    : longTermStateBandOf(ktlD, lfD, mature);
+  const fl = lfD == null ? missingLevel : longTermMetricLevelOf('lf', lfD);
+  const sl = lssD == null ? missingLevel : longTermMetricLevelOf('lss', lssD);
   return [
     { key: 'ktl', label: learnerMetric('ktl').label, value: metricText(ktlD), raw: ktlD, missing: ktlD == null, level: kl.level, tone: kl.tone, desc: '长期累积的学习负荷，偏高说明学习压力在堆积，宜适时降强度。' },
     { key: 'lsb', label: '整体状态', value: metricText(lsbD), raw: lsbD, missing: lsbD == null, level: bl.level, tone: bl.tone, desc: '学习负荷减去疲劳后的余量，用于观察当前是否还有继续学习的空间。' },
