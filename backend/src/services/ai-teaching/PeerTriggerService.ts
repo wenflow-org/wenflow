@@ -57,6 +57,25 @@ export class PeerTriggerService {
     studentMessage: string,
     precheck?: TeachingPrecheck | null
   ): PeerTriggerReason | null {
+    const current = resolveUnderstandingReading(teachingOutput.analysis?.understanding);
+    const help = resolveHelpRequest(studentMessage, precheck);
+
+    // 等待作答态（P1-14 修复②；2026-12-07 升级）：老师本轮正在布置独立作业/等学生自己作答时，
+    // 自动触发一律让路——学生尚未作答，此时递出的"类比/反例/边界追问"就是解题钥匙。
+    // 判据优先级：teaching-turn 的 control.awaitingLearnerResponse（权威）→ 回复文本正则（旧载荷兜底）。
+    // **连 model-control 也压掉**：模型在同一轮既要求伴学又声明等作答时，以"等作答"为准
+    // （学生明确求助也不例外——独立作业期间不打断，是既有的 P1-14 口径）。
+    const awaiting = teachingOutput.control?.awaitingLearnerResponse === true
+      ? { awaiting: true, reason: 'control.awaitingLearnerResponse' }
+      : detectAwaitingLearnerWork(teachingOutput.reply);
+    if (awaiting.awaiting) {
+      logger.debug('[peer-trigger] suppressed: awaiting-learner-work', {
+        reason: awaiting.reason,
+        sessionId: session.id,
+      });
+      return null;
+    }
+
     if (teachingOutput.control.shouldTriggerPeer) {
       return 'model-control';
     }
@@ -67,21 +86,7 @@ export class PeerTriggerService {
       return null;
     }
 
-    // 等待作答态（P1-14 修复②）：老师本轮正在布置独立作业/等学生自己作答时，自动触发一律让路——
-    // 学生尚未作答，此时递出的"类比/反例/边界追问"就是解题钥匙（生产实证：独立证明题被递关键步骤）。
-    // model-control 不受限（上方已返回）：那是教学模型本轮的显式要求，与冷却口径一致。
-    const awaiting = detectAwaitingLearnerWork(teachingOutput.reply);
-    if (awaiting.awaiting) {
-      logger.debug('[peer-trigger] suppressed: awaiting-learner-work', {
-        reason: awaiting.reason,
-        sessionId: session.id,
-      });
-      return null;
-    }
-
     // 求助意图：有决策模型的判定就用判定；没有判定才退回关键词，关键词路径再过一道理解度读数。
-    const current = resolveUnderstandingReading(teachingOutput.analysis?.understanding);
-    const help = resolveHelpRequest(studentMessage, precheck);
     if (help.requested) {
       if (help.source === 'pattern' && isHelpKeywordContradictedByUnderstanding(help.keyword, current)) {
         logger.debug('[peer-trigger] suppressed: help-keyword-contradicted-by-understanding', {

@@ -67,8 +67,8 @@ describe('gradePendingExitTicket 格式未识别', () => {
     detail: '选项集合不一致（正确 A，作答 空）',
   });
 
-  it('整句作答、未带选项字母：保持 pending，不判负、不消耗次数，并触发重贴题面', () => {
-    const result = gradePendingExitTicket({
+  it('整句作答、未带选项字母：保持 pending，不判负、不消耗次数，并触发重贴题面', async () => {
+    const result = await gradePendingExitTicket({
       exitTicketState: ticket,
       exitTicketHistory: [],
       message: '两列都会互换：按位置拼，部门列的文本会落进人数列。',
@@ -80,9 +80,9 @@ describe('gradePendingExitTicket 格式未识别', () => {
     expect(result.history).toHaveLength(0);
   });
 
-  it('历史里的「作答 空」不计入失败次数，不会把终检额度耗成死局', () => {
+  it('历史里的「作答 空」不计入失败次数，不会把终检额度耗成死局', async () => {
     expect(isExitTicketFormatMiss(failedEmpty('et-0', 1))).toBe(true);
-    const result = gradePendingExitTicket({
+    const result = await gradePendingExitTicket({
       exitTicketState: failedEmpty('et-2', 2),
       exitTicketHistory: [failedEmpty('et-1', 1), failedEmpty('et-2', 2)],
       message: '继续',
@@ -90,14 +90,14 @@ describe('gradePendingExitTicket 格式未识别', () => {
     expect(result.attempts).toBe(0);
   });
 
-  it('废弃已发出的多答案单选题，且不扣作答次数', () => {
+  it('废弃已发出的多答案单选题，且不扣作答次数', async () => {
     const invalid = { ...ticket, correctOptionIds: ['A', 'B'] };
-    expect(gradePendingExitTicket({ exitTicketState: invalid, exitTicketHistory: [invalid], message: 'A' }))
+    expect(await gradePendingExitTicket({ exitTicketState: invalid, exitTicketHistory: [invalid], message: 'A' }))
       .toMatchObject({ state: null, history: [], attempts: 0, graded: false, verdict: null });
   });
 
-  it('真正选了错误选项仍计一次失败', () => {
-    const result = gradePendingExitTicket({
+  it('真正选了错误选项仍计一次失败', async () => {
+    const result = await gradePendingExitTicket({
       exitTicketState: ticket,
       exitTicketHistory: [failedEmpty('et-0', 1)],
       message: 'A',

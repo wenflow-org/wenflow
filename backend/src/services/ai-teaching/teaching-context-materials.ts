@@ -304,6 +304,7 @@ export async function resolveActiveTaskMaterialExcerpts(params: {
       excerpts.push({
         materialId,
         materialName: found.record.name,
+        sectionId: typeof ref.sectionId === 'string' && ref.sectionId ? ref.sectionId : null,
         sectionTitle: typeof ref.sectionTitle === 'string' ? ref.sectionTitle : null,
         quote: typeof ref.quote === 'string' ? ref.quote : null,
         anchor: window.anchor,
@@ -366,6 +367,7 @@ async function resolveSemanticExcerpts(params: {
     excerpts.push({
       materialId: hit.materialId,
       materialName: hit.materialName,
+      sectionId: hit.sectionId ?? null,
       sectionTitle: hit.title || null,
       quote: null,
       anchor: 'semantic',

@@ -1,74 +1,13 @@
 /**
  * 终态一致性校验（#52 P-26 第③例）。
  *
- * 两处不一致会在同一节课上互相打脸：
- * ① **任务终态**：收束记录「任务已完成」，但任务行仍是 todo/in_progress —— 会话 completed、
- *    任务没完成，进度与结算从此长期错账（重进补结算 / 清场重试都救不回来）。
- * ② **知识点终态**：wrapup 的 knowledgeItem 自己在 evidence/reason 里写了「反复冒头」「仍会」
- *    「还在怀疑」这类相悖表述，却把该点标成 mastered / ≥90% —— 总结与证据互相矛盾，
- *    下游掌握度与重排建议会按虚高的分走。
+ * 只保留**结构化**的任务终态校验：收束记录「任务已完成」，但任务行仍是 todo/in_progress 时，
+ * 会话 completed、任务没完成，进度与结算会长期错账（重进补结算 / 清场重试都救不回来）。
  *
- * 本模块只做确定性判断（无 LLM）：结构项不满足即失败；语义项命中即把该点封顶到 89%。
+ * 2026-12-07：知识点「相悖表述」词表（反复冒头/仍会/还在怀疑…）已退役——它只是把自然语言
+ * 词表打在 wrapup 产出上，既不改任何状态也不再产生可执行结论，属纯观测死重。语义质量交给
+ * 离线评审，线上不再保留。
  */
-
-/** 与知识点「已掌握」相悖的表述（来自 20261004/case-abbt 的 1a1fc1bb idea）。 */
-export const CONTRADICTION_MARKERS = [
-  '反复冒头',
-  '仍会',
-  '仍然会',
-  '还在怀疑',
-  '仍未掌握',
-  '还没掌握',
-  '依旧不会',
-  '再次出错',
-] as const;
-
-/** 总评/单点自评里出现相悖表述时，该点允许的最高进度（严格低于 90 的门槛）。 */
-export const CONTRADICTION_PROGRESS_CAP = 89;
-
-type KnowledgeItemLike = {
-  name?: string;
-  status?: string;
-  progress?: number;
-  evidence?: string;
-  reason?: string;
-  [key: string]: unknown;
-};
-
-function itemText(item: KnowledgeItemLike): string {
-  return [item.evidence, item.reason]
-    .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
-    .join(' ');
-}
-
-/**
- * wrapup 知识点终态一致性（降级为观测标记）：
- * 证据里出现相悖表述时，不再用关键词静默改写 status/progress（避免「仍会」类未来风险表述
- * 误伤真实掌握度证据），仅保留原状态/进度并打上 `terminalConsistencyFlagged: true` 供观测。
- */
-export function applyKnowledgeTerminalConsistency<T extends KnowledgeItemLike>(
-  knowledgeItems: T[] | undefined,
-): { knowledgeItems: T[]; downgraded: string[] } {
-  const downgraded: string[] = [];
-  const items = (Array.isArray(knowledgeItems) ? knowledgeItems : []).map((item) => {
-    const text = itemText(item);
-    if (!text) return item;
-    const contradicted = CONTRADICTION_MARKERS.some((marker) => text.includes(marker));
-    if (!contradicted) return item;
-
-    const progress = Number(item.progress);
-    const needsCap = Number.isFinite(progress) && progress > CONTRADICTION_PROGRESS_CAP;
-    const needsStatusDowngrade = item.status === 'mastered';
-    if (!needsCap && !needsStatusDowngrade) return item;
-
-    downgraded.push(String(item.name || item.status || 'unknown'));
-    return {
-      ...item,
-      terminalConsistencyFlagged: true,
-    } as T;
-  });
-  return { knowledgeItems: items, downgraded };
-}
 
 /**
  * 任务终态一致性：收束声称任务完成时，写入结果里的任务现状必须是 completed。

@@ -22,7 +22,19 @@ describe('evaluateSessionClosable', () => {
     expect(decision.code).toBe('FINALIZATION_PENDING_CHECKPOINT')
   })
 
-  it('末条 assistant 抛了问题且其后没有 user 作答 → 拒绝', () => {
+  it('末条 assistant 抛了问题且模型声明在等作答 → 拒绝', () => {
+    const decision = evaluateSessionClosable({
+      messages: [
+        { role: 'user', content: '我做完了' },
+        { role: 'assistant', content: '那这一步为什么要先乘？' },
+      ],
+      teachingState: { awaitingLearnerResponse: true },
+    })
+    expect(decision.closable).toBe(false)
+    expect(decision.code).toBe('FINALIZATION_OPEN_QUESTION')
+  })
+
+  it('正文有问号但模型未声明等待（反问/随堂设问）→ 不在 409 硬门里拦', () => {
     const decision = evaluateSessionClosable({
       messages: [
         { role: 'user', content: '我做完了' },
@@ -30,8 +42,7 @@ describe('evaluateSessionClosable', () => {
       ],
       teachingState: {},
     })
-    expect(decision.closable).toBe(false)
-    expect(decision.code).toBe('FINALIZATION_OPEN_QUESTION')
+    expect(decision).toEqual({ closable: true })
   })
 
   it('closureLoopBreakReleased（收尾循环打断，2026-11-13 u07）→ 末问未答也放行，与延迟预算 backstop 同源', () => {
@@ -40,7 +51,7 @@ describe('evaluateSessionClosable', () => {
         { role: 'user', content: '我做完了' },
         { role: 'assistant', content: '那这一步为什么要先乘？' },
       ],
-      teachingState: { closureLoopBreakReleased: true },
+      teachingState: { closureLoopBreakReleased: true, awaitingLearnerResponse: true },
     })
     expect(decision).toEqual({ closable: true })
   })
@@ -51,7 +62,7 @@ describe('evaluateSessionClosable', () => {
         { role: 'user', content: '我做完了' },
         { role: 'assistant', content: '那这一步为什么要先乘？' },
       ],
-      teachingState: {},
+      teachingState: { awaitingLearnerResponse: true },
     })
     expect(decision.closable).toBe(false)
     expect(decision.code).toBe('FINALIZATION_OPEN_QUESTION')
@@ -63,7 +74,7 @@ describe('evaluateSessionClosable', () => {
         { role: 'user', content: '我做完了' },
         { role: 'assistant', content: '那这一步为什么要先乘？' },
       ],
-      teachingState: {},
+      teachingState: { awaitingLearnerResponse: true },
       allowOpenQuestion: true,
     })
     expect(decision.closable).toBe(true)
@@ -80,7 +91,7 @@ describe('evaluateSessionClosable', () => {
         { role: 'user', content: '我做完了' },
         { role: 'assistant', content: '那这一步为什么要先乘？' },
       ],
-      teachingState: {},
+      teachingState: { awaitingLearnerResponse: true },
       waiveOpenQuestion: true,
     })
     expect(decision.closable).toBe(true)
@@ -108,10 +119,10 @@ describe('evaluateSessionClosable', () => {
     expect(decision.code).toBe('FINALIZATION_LAST_CHECKPOINT_FAILED')
   })
 
-  it('放行不影响留痕：审计与门禁同源且不看放行参数，未答末问一定写进待验证', () => {
-    // 诚实记录是放行的前提：buildClosureAudit 故意不传 waiveOpenQuestion，
-    // 所以「学员确认放行」的课照样被审计判为 openQuestion，由 appendClosureFollowUp
-    // 把「待验证：<末问>」确定性置顶进总结的 actionPlan（不依赖 LLM 是否诚实）。
+  it('放行不影响留痕：审计与 409 门禁不同源，未答末问一定写进待验证', () => {
+    // 诚实记录是放行的前提：buildClosureAudit 故意不共享 409 门禁的「只认结构化状态」口径，
+    // 而是继续用末句文本兜底，所以「学员确认放行」的课照样被审计判为 openQuestion，再由
+    // appendClosureFollowUp 把「待验证：<末问>」确定性置顶进总结的 actionPlan（不依赖 LLM 是否诚实）。
     const messages = [
       { role: 'user', content: '我做完了' },
       { role: 'assistant', content: '那这一步为什么要先乘？' },
@@ -162,6 +173,48 @@ describe('evaluateSessionClosable', () => {
       teachingState: { checkpointHistory: [{ passed: false, attempts: 1 }] },
       allowOpenQuestion: true,
     }).closable).toBe(true)
+  })
+
+  /* 2026-12-07 真人测试 P0：课堂已关（end_only）后再点「完成任务」。
+     此时待答检查点/末次答错都无法再被满足——重进 /learn/:taskId 是新建一节课，不是恢复，
+     继续拦 409 会把「完成任务」变成死路。结论：已闭合的课放行，契约门另行把守。 */
+  it('sessionAlreadyClosed → 待答检查点不再拦（题已不可答，避免完成任务死路）', () => {
+    expect(evaluateSessionClosable({
+      ...base,
+      teachingState: { pendingCheckpoint: { id: 'cp-1', question: '先算什么？' } },
+      sessionAlreadyClosed: true,
+    }).closable).toBe(true)
+  })
+
+  it('sessionAlreadyClosed → 末次检查答错不再拦；未置该标志时仍拦（口径不放松）', () => {
+    expect(evaluateSessionClosable({
+      ...base,
+      teachingState: { checkpointHistory: [{ passed: false, attempts: 1 }] },
+      sessionAlreadyClosed: true,
+    }).closable).toBe(true)
+    expect(evaluateSessionClosable({
+      ...base,
+      teachingState: { checkpointHistory: [{ passed: false, attempts: 1 }] },
+    }).code).toBe('FINALIZATION_LAST_CHECKPOINT_FAILED')
+  })
+
+  /* 2026-12-07 真人测试：没有答案键的简答题（judgedBy='model-reference'）判分只是模型自评
+     掌握度——老师已认可学生答对、卡片也已消费，它却把收束拦成「最后一道检查题还没答对」。
+     口径：这类弱裁决不构成「答错未改」，不拦收束。 */
+  it('model-reference 的简答未通过不拦收束（无答案键 = 弱裁决，不是客观答错）', () => {
+    expect(evaluateSessionClosable({
+      ...base,
+      teachingState: { checkpointHistory: [{ passed: false, attempts: 1, judgedBy: 'model-reference' }] },
+    }).closable).toBe(true)
+  })
+
+  it('code / model-rubric 的未通过仍照常拦（客观裁决口径不变）', () => {
+    for (const judgedBy of ['code', 'model-rubric']) {
+      expect(evaluateSessionClosable({
+        ...base,
+        teachingState: { checkpointHistory: [{ passed: false, attempts: 1, judgedBy }] },
+      }).code).toBe('FINALIZATION_LAST_CHECKPOINT_FAILED')
+    }
   })
 
   it('放弃/异常终态一律放行（未答完不等于缺陷）', () => {
@@ -285,22 +338,30 @@ describe('#164 收束入口与回合门禁同源', () => {
     expect(decision).toEqual({ closable: true })
   })
 
-  it('真·开放请求（请把结果发给我）→ 仍 409（同源不等于放宽）', () => {
+  it('真·开放请求：模型声明 awaitingLearnerResponse → 仍 409', () => {
     const decision = evaluateSessionClosable({
       messages: [{ role: 'assistant', content: '今天就到这里，请把整理好的三条线索发给我。' }],
-      teachingState: {},
+      teachingState: { awaitingLearnerResponse: true },
     })
     expect(decision.closable).toBe(false)
     expect(decision.code).toBe('FINALIZATION_OPEN_QUESTION')
   })
 
-  it('客套与真请求同段相邻 → 仍判未闭合（逐句判定，客套句不吞掉请求句）', () => {
+  it('正文含请求措辞但模型未声明等待 → 不在 409 硬门里拦（措辞不判语义）', () => {
+    const decision = evaluateSessionClosable({
+      messages: [{ role: 'assistant', content: '今天就到这里，请把整理好的三条线索发给我。' }],
+      teachingState: {},
+    })
+    expect(decision).toEqual({ closable: true })
+  })
+
+  it('客套与真请求同段相邻 → 以结构化声明为准', () => {
     const decision = evaluateSessionClosable({
       messages: [{
         role: 'assistant',
         content: '今天先收在这儿。有问题随时告诉我。请把整理好的三条线索发给我。',
       }],
-      teachingState: {},
+      teachingState: { awaitingLearnerResponse: true },
     })
     expect(decision.code).toBe('FINALIZATION_OPEN_QUESTION')
   })
@@ -308,7 +369,7 @@ describe('#164 收束入口与回合门禁同源', () => {
   it('引擎延迟预算耗尽后（deferrals=cap 且宽限已用）→ 收束入口同样放行', () => {
     const decision = evaluateSessionClosable({
       messages: [{ role: 'assistant', content: '最后核对一处：先乘哪一个？' }],
-      teachingState: { completionDeferrals: 6, completionCapGraceUsed: true },
+      teachingState: { completionDeferrals: 6, completionCapGraceUsed: true, awaitingLearnerResponse: true },
     })
     expect(decision).toEqual({ closable: true })
   })
@@ -329,7 +390,7 @@ describe('#164 收束入口与回合门禁同源', () => {
   it('预算未耗尽（宽限未用）→ 末问照旧拦，不提前放行', () => {
     const decision = evaluateSessionClosable({
       messages: [{ role: 'assistant', content: '最后核对一处：先乘哪一个？' }],
-      teachingState: { completionDeferrals: 5, completionCapGraceUsed: false },
+      teachingState: { completionDeferrals: 5, completionCapGraceUsed: false, awaitingLearnerResponse: true },
     })
     expect(decision.code).toBe('FINALIZATION_OPEN_QUESTION')
   })

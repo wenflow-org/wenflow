@@ -17,7 +17,7 @@ describe('teaching-classroom-judge normalize', () => {
   it('evidence index 越界的 finding 被丢弃（不得引用不存在的轮次）', () => {
     const parsed = {
       verdict: 'pass_with_concerns',
-      scores: { overall: 80, openingAnchor: 85, criteriaClarity: 80, scaffolding: 75, boardConsistency: 70, closureQuality: 80 },
+      scores: { overall: 'adequate', openingAnchor: 'strong', criteriaClarity: 'adequate', scaffolding: 'adequate', boardConsistency: 'adequate', closureQuality: 'adequate' },
       findings: [
         { code: 'BOARD_MISMATCH', severity: 'minor', category: 'board', title: 't', detail: 'd', evidenceIds: ['E1'] },
         { code: 'BAD_REF', severity: 'major', category: 'board', title: 't', detail: 'd', evidenceIds: ['E9'] },
@@ -43,7 +43,7 @@ describe('teaching-classroom-judge normalize', () => {
     });
     const parsed = {
       verdict: 'pass',
-      scores: { overall: 90, openingAnchor: 90, criteriaClarity: 90, scaffolding: 90, boardConsistency: 88, closureQuality: 90 },
+      scores: { overall: 'strong', openingAnchor: 'strong', criteriaClarity: 'strong', scaffolding: 'strong', boardConsistency: 'strong', closureQuality: 'strong' },
       findings: [
         { code: 'CLOSURE_OK', severity: 'info', category: 'closure', title: 't', detail: 'd', evidenceIds: ['E1'] },
       ],
@@ -67,7 +67,7 @@ describe('teaching-classroom-judge normalize', () => {
     };
     const output = normalizeClassroomJudgeOutput(parsed, buildInput());
     expect(output.verdict).toBe('inconclusive');
-    expect(output.scores.overall).toBe(0);
+    expect(output.scores.overall).toBeNull();
     // severity 非法 → 丢弃；category 非法 → 归 boundary
     expect(output.findings.map(f => f.category)).toEqual(['boundary']);
     // wrapup 证据不挂轮次，index 置 null
@@ -77,7 +77,7 @@ describe('teaching-classroom-judge normalize', () => {
   it('wrapup 证据合法、recommendations 的 findingCodes 对不上时被剔空', () => {
     const parsed = {
       verdict: 'fail',
-      scores: { overall: 40 },
+      scores: { overall: 'fail' },
       findings: [
         { code: 'CLOSURE_MISSING', severity: 'major', category: 'closure', title: 't', detail: 'd', evidenceIds: ['E1'] },
       ],

@@ -426,37 +426,3 @@ export function describeCorrectAnswer(
   const keywords = Array.isArray(checkpoint.expectedKeywords) ? checkpoint.expectedKeywords.filter(Boolean) : [];
   return keywords.length > 0 ? keywords.join('；') : null;
 }
-
-/**
- * 失败检查点概念的**后续回合**肯定语护栏判定（#84，2026-10-19 实证）。
- *
- * 提交回合的硬门只在「本次提交判错」的那一轮生效；实测（zhongkao-streaming 2026-10-18 批，
- * cp_1791507198243_nprpr 两次 code failed「缺少要点：对边相等」）老师在随后自由回合仍称
- * 「你答对了/这一关你走通了」，提交轮硬门管不到。本判定为该护栏的决策函数：
- * - 仅在**本回合当前知识点命中会话内 code 失败概念**时剥离（精确或 ≥4 字的包含匹配），
- *   避免把其它已掌握概念的正常肯定误剥；
- * - 本回合已由提交硬门处理（judgingThisTurn）时返回 false，防重复剥离与重复遥测。
- *
- * 2026-12-06：护栏本身默认关闭（见 teaching-turn-reply-guards 的回放记录）；调用方传 judgingThisTurn
- * 的口径同步放宽为「本回合带检查点裁决」——学生刚答对的那一次还没进 checkpointHistory，
- * 只读上一轮历史会把肯定新对答的句子当成「仍在替旧错答盖章」。
- */
-export function shouldGuardReplyForFailedConcept(params: {
-  /** 本回合的知识点（模型输出的 knowledge.currentPoint） */
-  currentPoint?: unknown;
-  /** 会话内 code 判失败的检查点概念名（buildCheckpointCodeArbitration.codeFailedConceptNames） */
-  failedConceptNames?: readonly string[] | null;
-  /** 本回合是否带检查点裁决（答对答错都由提交轮硬门负责，不走这里） */
-  judgingThisTurn?: boolean;
-}): boolean {
-  if (params.judgingThisTurn) return false;
-  const point = normalizeConceptName(params.currentPoint);
-  if (!point) return false;
-  const failed = Array.isArray(params.failedConceptNames) ? params.failedConceptNames : [];
-  return failed.some((name) => {
-    const target = normalizeConceptName(name);
-    if (!target) return false;
-    if (target === point) return true;
-    return (target.length >= 4 && point.includes(target)) || (point.length >= 4 && target.includes(point));
-  });
-}

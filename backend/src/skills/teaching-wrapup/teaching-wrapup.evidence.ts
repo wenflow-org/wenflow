@@ -1,6 +1,5 @@
 import { logger } from '../../utils/logger';
 import { findArithmeticMismatches } from '../../services/ai-teaching/teaching-arithmetic-guard';
-import { applyKnowledgeTerminalConsistency } from '../../services/ai-teaching/terminal-consistency';
 import {
   isSessionEvaluationTier,
   sessionEvaluationTierToValue,
@@ -472,6 +471,94 @@ export function requireReasoning(value: unknown): string | null {
   return trimmed ? trimmed : null;
 }
 
+/**
+ * 课后总结的固定常量（2026-12-07）：`summaryVersion` 与 `evaluation.metricMetadata`
+ * 是 100% 确定性的结构标记，由后端注入，不再要求 LLM 每轮抄写。
+ * - 提示词已撤掉这两个字段的输出要求；
+ * - `normalizeSummaryConstants` 在 isSummary 校验前补齐，旧模型输出/存量数据仍兼容。
+ */
+export const WRAPUP_SUMMARY_VERSION = 'v2';
+
+export const WRAPUP_METRIC_METADATA = {
+  sessionLss: {
+    isDirectMeasurement: false,
+    proxyBasis: '基于交互节奏与文本语义特征推断的学习压力，非生理测量',
+  },
+  sessionLf: {
+    isDirectMeasurement: false,
+    proxyBasis: '基于对话语义与投入变化的疲劳推断，非生理测量',
+  },
+  sessionKtl: {
+    isDirectMeasurement: false,
+    proxyBasis: '基于本节课产出证据的知识获得质量评估',
+  },
+} as const;
+
+function nonEmptyText(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function stringItems(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean)
+    : [];
+}
+
+function formatActionPlan(value: unknown): string {
+  const items = stringItems(value);
+  return items.map((item, index) => `${index + 1}. ${item}`).join('\n');
+}
+
+function formatEvaluationHighlights(value: unknown): string {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return '';
+  const record = value as Record<string, unknown>;
+  const strengths = stringItems(record.strengths);
+  const improvements = stringItems(record.improvements);
+  return [
+    strengths.length ? `亮点：${strengths.join('；')}` : '',
+    improvements.length ? `改进：${improvements.join('；')}` : '',
+  ].filter(Boolean).join('；');
+}
+
+function formatKnowledgeSummary(value: unknown): string {
+  if (!Array.isArray(value)) return '';
+  const items = value.filter((item): item is Record<string, unknown> => !!item && typeof item === 'object');
+  const namesBy = (status: string) => items
+    .filter((item) => item.status === status && typeof item.name === 'string' && item.name.trim())
+    .map((item) => String(item.name).trim())
+    .slice(0, 5);
+  const mastered = namesBy('mastered');
+  const learning = items
+    .filter((item) => ['learning', 'review', 'pending'].includes(String(item.status)))
+    .map((item) => (typeof item.name === 'string' ? item.name.trim() : ''))
+    .filter(Boolean)
+    .slice(0, 5);
+  return [
+    mastered.length ? `已掌握：${mastered.join('、')}` : '',
+    learning.length ? `仍在学：${learning.join('、')}` : '',
+  ].filter(Boolean).join('；') || (items.length === 0 ? '本节暂无可评估的知识点。' : '');
+}
+
+/**
+ * 给 summary 补齐后端固定常量与**兼容字段**（2026-12-07）：
+ * - `summaryVersion`：固定 v2；
+ * - `practiceAdvice` / `learningEvaluation` / `knowledgeSummary`：模型不再重复输出，
+ *   由 `actionPlan` / `evaluationHighlights` / `knowledgeItems` 确定性合成，保证前端空态兜底、
+ *   `isSummary` 结构与历史消费方全部不破。
+ * 非对象原样返回，交给 isSummary 判非法。
+ */
+export function normalizeSummaryConstants(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>;
+  return {
+    ...record,
+    summaryVersion: WRAPUP_SUMMARY_VERSION,
+    practiceAdvice: nonEmptyText(record.practiceAdvice) ?? formatActionPlan(record.actionPlan),
+    learningEvaluation: nonEmptyText(record.learningEvaluation) ?? formatEvaluationHighlights(record.evaluationHighlights),
+    knowledgeSummary: nonEmptyText(record.knowledgeSummary) ?? formatKnowledgeSummary(record.knowledgeItems),
+  };
+}
+
 export function isSummary(value: unknown): value is SessionWrapupSummary {
   if (!value || typeof value !== 'object') return false;
   const record = value as Record<string, unknown>;
@@ -570,6 +657,8 @@ export function extractEvaluation(value: unknown): SessionWrapupEvaluation | nul
     sessionLf: sessionLf.value,
     confidence,
     reasoning,
+    // 效度元数据由后端固定注入：LLM 不再输出、但落库结构保持完整。
+    metricMetadata: WRAPUP_METRIC_METADATA,
     ...(Object.keys(metricTiers).length > 0 ? { metricTiers } : {}),
     ...(Object.keys(metricEvidence).length > 0 ? { metricEvidence } : {}),
   };

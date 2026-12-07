@@ -726,6 +726,14 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promis
           sessionId,
           taskId: session.taskId,
         });
+        recordDegradation({
+          source: 'ai-teaching/teaching-turn-engine',
+          faultCategory: 'MODEL_OUTPUT_REWRITTEN',
+          severity: 'P2_DEGRADED',
+          impactedDimensions: ['teachingReply.danglingFigureReference'],
+          mitigationApplied: 'strip-dangling-figure-reference',
+          rootCauseMessage: String(assistantMessage.content).slice(0, 160),
+        });
         assistantMessage.content = stripped;
       }
     }

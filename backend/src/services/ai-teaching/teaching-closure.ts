@@ -192,9 +192,10 @@ export function shouldDeferCompletionForClosure(input: ClosureGateInput): Closur
  * - 收束入口：学员/系统主动结束时，若仍有未闭合问答则 409，让前端先作答（或走放弃路径）。
  * 放弃/异常终态一律放行——那不是「没答完」，是「不学了」。
  *
- * #164：两个门禁的**末问判据必须同源**（都用 detectTrailingQuestion / detectOpenRequest），
- * 否则会出现「引擎说已完成、complete_task 却 409」的僵局——前端已展示完成入口，点下去却被拒。
- * 引擎侧延迟预算耗尽后的放行（见 closureBackstopReleased）在这里同样放行。
+ * #164：两个门禁的**末问判据必须同源**，否则会出现「引擎说已完成、complete_task 却 409」的僵局。
+ * 2026-12-07：收束入口（409）只认结构化状态——`pendingCheckpoint` 未结清，或模型本轮显式声明
+ * `control.awaitingLearnerResponse === true`。不再扫正文问号/祈使句：反问与寒暄会误触 409，
+ * 而「请把结果发给我」这类真请求由模型声明字段承担。引擎侧延迟预算耗尽后的放行同样认账。
  */
 export type SessionClosableCode =
   | 'FINALIZATION_PENDING_CHECKPOINT'
@@ -249,9 +250,23 @@ export function evaluateSessionClosable(input: {
    * 审计与门禁同源、故意不看本参数，收口时把「待验证：<末问>」确定性写进总结的 actionPlan）。
    */
   waiveOpenQuestion?: boolean;
+  /**
+   * 会话**已经关闭**（status='completed'，此前走过 end_only / 自动关课）时置 true。
+   *
+   * 2026-12-07 真人测试 P0：学员先「结束学习」关掉课堂，课后反馈页再点「完成任务」，
+   * 这道门仍按 teachingState 里的 pendingCheckpoint / 末次答错行拦 409——但课堂已关，
+   * 那道题**在平台里再也答不了**（重进 /learn/:taskId 是新建一节课，不是恢复），
+   * 于是变成「必须答题才能完成 → 题已不可答」的死路。
+   *
+   * 语义：这些判据守的是「别把没上完的课当完成」，一旦课堂已闭合，它们既无法被满足、
+   * 也不再能证明什么；契约门（LESSON_CONTRACT_NOT_MET）在调用方另行把守，不受本参数影响。
+   */
+  sessionAlreadyClosed?: boolean;
 }): SessionClosableDecision {
   if (input.endReason && ABNORMAL_END_REASONS.has(input.endReason)) return { closable: true };
   const state = input.teachingState || {};
+  // 已闭合的课：待答/末答判据全部失效（题已不可答），由契约门兜底。
+  if (input.sessionAlreadyClosed) return { closable: true };
   if (state.pendingCheckpoint && !input.allowOpenQuestion) {
     return {
       closable: false,
@@ -280,10 +295,9 @@ export function evaluateSessionClosable(input: {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const message = messages[i];
     if (message?.role === 'user') break;
-    const content = String(message?.content || '');
     if (message?.role === 'assistant' && !input.allowOpenQuestion && !input.waiveOpenQuestion
       && !closureBackstopReleased
-      && (detectTrailingQuestion(content) || detectOpenRequest(content))) {
+      && state.awaitingLearnerResponse === true) {
       return {
         closable: false,
         code: 'FINALIZATION_OPEN_QUESTION',
@@ -294,9 +308,17 @@ export function evaluateSessionClosable(input: {
 
   const history = Array.isArray(state.checkpointHistory) ? state.checkpointHistory : [];
   for (let i = history.length - 1; i >= 0; i -= 1) {
-    const entry = history[i] as { passed?: unknown; skipped?: unknown; attempts?: unknown };
+    const entry = history[i] as {
+      passed?: unknown;
+      skipped?: unknown;
+      attempts?: unknown;
+      judgedBy?: unknown;
+    };
     if (entry?.skipped === true) break;
     if (entry?.passed === false) {
+      // 无答案键的简答题（judgedBy='model-reference'）判分只是模型自评掌握度，不是客观对错：
+      // 答对却因知识点未晋升而落 false 是常态（2026-12-07 真人测试 PBL 死路）。它不该拦住收束。
+      if (entry.judgedBy === 'model-reference') break;
       const attempts = Number(entry.attempts);
       // 只有「还能再答」时才拦；到顶（或旧数据没有次数）按既有设计放行，
       // 避免把「记复习清单 → 收课」这条合法收束路径重新焊死。
@@ -360,19 +382,22 @@ export function buildClosureAudit(input: {
   endReason?: string | null;
 }): ClosureAudit {
   const deferredTimes = Number((input.teachingState as { completionDeferrals?: unknown } | null)?.completionDeferrals) || 0;
-  const decision = evaluateSessionClosable({
-    messages: input.messages,
-    teachingState: input.teachingState,
-    endReason: input.endReason,
-    allowOpenQuestion: false,
-  });
-  if (decision.closable) {
+  if (input.endReason && ABNORMAL_END_REASONS.has(input.endReason)) {
+    return { openQuestion: false, code: null, question: null, deferredTimes };
+  }
+  // 审计与 409 门禁**故意不同源**：门禁只认结构化状态（避免误触死锁），审计必须诚实留痕——
+  // 即使模型漏声明 awaitingLearnerResponse，只要末条 assistant 还在提问/要交付，也写进「待验证」。
+  const state = input.teachingState || {};
+  const hasPendingCheckpoint = !!state.pendingCheckpoint;
+  const declaredAwaiting = state.awaitingLearnerResponse === true;
+  const question = lastTeacherQuestion(input.messages);
+  if (!hasPendingCheckpoint && !declaredAwaiting && !question) {
     return { openQuestion: false, code: null, question: null, deferredTimes };
   }
   return {
     openQuestion: true,
-    code: decision.code ?? null,
-    question: lastTeacherQuestion(input.messages),
+    code: hasPendingCheckpoint ? 'FINALIZATION_PENDING_CHECKPOINT' : 'FINALIZATION_OPEN_QUESTION',
+    question,
     deferredTimes,
   };
 }

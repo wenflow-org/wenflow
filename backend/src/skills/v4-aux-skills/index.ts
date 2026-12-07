@@ -26,7 +26,6 @@ export type AuxSkillId =
   | 'teaching-opening'
   | 'teaching-exit-ticket'
   | 'teaching-retention-probe'
-  | 'profile-progress-report'
   | 'profile-state-review'
   | 'profile-concept-consolidate'
   | 'profile-concept-load'
@@ -38,7 +37,6 @@ const AUX_SKILL_PROMPTS: Record<AuxSkillId, string> = {
   'teaching-opening': loadPromptFile('skill:teaching-opening')?.systemPrompt || '',
   'teaching-exit-ticket': loadPromptFile('skill:teaching-exit-ticket')?.systemPrompt || '',
   'teaching-retention-probe': loadPromptFile('skill:teaching-retention-probe')?.systemPrompt || '',
-  'profile-progress-report': loadPromptFile('skill:profile-progress-report')?.systemPrompt || '',
   'profile-state-review': loadPromptFile('skill:profile-state-review')?.systemPrompt || '',
   'profile-concept-consolidate': loadPromptFile('skill:profile-concept-consolidate')?.systemPrompt || '',
   'profile-concept-load': loadPromptFile('skill:profile-concept-load')?.systemPrompt || '',
@@ -243,7 +241,6 @@ const META: Record<AuxSkillId, AuxSkillMeta> = {
   'teaching-opening': { skillId: 'teaching-opening', displayName: '课堂开场交互生成器', description: '生成教学 Session 的开场 message、question 与 quickReplies', category: 'generation' },
   'teaching-exit-ticket': { skillId: 'teaching-exit-ticket', displayName: '课末终检题生成器', description: '结课前生成一道覆盖契约核心 KC 的新情境终检题（独立于课内检查点）', category: 'generation' },
   'teaching-retention-probe': { skillId: 'teaching-retention-probe', displayName: '延迟保持探针生成器', description: '课后 24–72 小时对已学核心 KC 生成一道新情境单点题（独立判分）', category: 'generation' },
-  'profile-progress-report': { skillId: 'profile-progress-report', displayName: '学习进展报告生成器', description: '基于学习指标和信号生成简短进展反馈', category: 'analysis' },
   'profile-state-review': { skillId: 'profile-state-review', displayName: '学习状态评审诊断器', description: '基于状态摘要与证据给出可证伪的学习状态诊断（为什么卡、下一步怎么调）', category: 'analysis' },
   'profile-concept-consolidate': { skillId: 'profile-concept-consolidate', displayName: '概念身份归并器', description: '判断多个知识点名字里哪些是同一个概念的不同说法，输出可执行、可审计的归并建议', category: 'analysis' },
   'profile-concept-load': { skillId: 'profile-concept-load', displayName: '概念负担判定器', description: '逐概念判定粒度/知识类型/检索难度档位，供温故配额按认知负担裁剪', category: 'analysis' },
@@ -388,23 +385,6 @@ async function teachingExitTicketHandler(input: any) {
 /** 延迟保持探针（课后 24–72h 的单点提取题） */
 async function teachingRetentionProbeHandler(input: any) {
   return teachingProbeHandler(input, META['teaching-retention-probe'], 'RETENTION_PROBE');
-}
-
-async function learnerProgressReportHandler(input: any) {
-  return runAux({
-    meta: META['profile-progress-report'],
-    input,
-    buildUserPayload: (d) => (process.env.PAYLOAD_STABLE_PREFIX !== '0'
-      ? { signals: d.signals, metrics: d.metrics, task: d.task }
-      : { task: d.task, metrics: d.metrics, signals: d.signals }),
-    normalize: (parsed, _d, fb) => ({
-      reasoning: asTrimmedString(parsed?.reasoning) || fb?.reasoning || '基于当前学习数据，你正在稳步推进学习进度。',
-      suggestion: asTrimmedString(parsed?.suggestion) || fb?.suggestion || '继续保持当前学习节奏，遇到困难时先回顾前置知识点。',
-    }),
-    validate: (parsed) => parsed && typeof parsed === 'object'
-      ? { valid: true }
-      : { valid: false, failureReason: 'LEARNER_PROGRESS_REPORT_OUTPUT_NOT_OBJECT' },
-  });
 }
 
 async function learnerStateReviewHandler(input: any) {
@@ -792,7 +772,6 @@ const AUX_SKILL_HANDLER_TABLE: Record<AuxSkillId, (input: any) => Promise<SkillE
   'teaching-opening': teachingOpeningGeneratorHandler,
   'teaching-exit-ticket': teachingExitTicketHandler,
   'teaching-retention-probe': teachingRetentionProbeHandler,
-  'profile-progress-report': learnerProgressReportHandler,
   'profile-state-review': learnerStateReviewHandler,
   'profile-concept-consolidate': conceptConsolidatorHandler,
   'profile-concept-load': conceptLoadEstimatorHandler,

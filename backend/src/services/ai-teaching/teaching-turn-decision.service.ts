@@ -1,25 +1,23 @@
 /**
  * 教学回合辅助决策裁判（System One，可选能力）。
  *
- * 1) judgeWarmupRecallByDecisionModel：当主教学模型在学生作答旧概念温故后
- *    忘记填 `control.warmupOutcomes` 时，用一次轻量 choice 判定补回 recall（unaided|with-hint|failed），
- *    避免 FSRS 丢样本。
- * 2) judgeTurnAffectAndLoadByDecisionModel：对本轮学习者情绪（emotionalState）与
- *    负荷档位（loadBand）做异构独立判定，供需要消除主模型自判偏差的路径复用。
+ * judgeWarmupRecallByDecisionModel：当主教学模型在学生作答旧概念温故后
+ * 忘记填 `control.warmupOutcomes` 时，用一次轻量 choice 判定补回 recall（unaided|with-hint|failed），
+ * 避免 FSRS 丢样本。
  *
  * 未启用、未配置、低置信度或异常一律返回 null，绝不阻塞主教学链路。
+ *
+ * 2026-12-07：删除零调用的 `judgeTurnAffectAndLoadByDecisionModel`（情绪与负荷独立判）。
+ * 线上情绪/负荷实际由 teaching-turn 本轮 `analysis` + `teaching-classroom-flow` 的阶段机消费；
+ * 该独立判定门从未接入任何调用方，保留只会让门禁面板显示一道永远 idle 的假门。
  */
 import { decide, isDecisionConfigured, isDecisionEnabled } from '../decision';
 import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../decision/types';
 import { fallbackOf, gateVerdict, recordGateTelemetry } from '../gates';
 
 export type WarmupRecallChoice = 'unaided' | 'with-hint' | 'failed';
-export type TurnEmotionalChoice = 'positive' | 'neutral' | 'frustrated' | 'confused' | 'bored';
-export type TurnLoadBandChoice = 'under' | 'flow' | 'hint' | 'overload' | 'unknown';
 
 const WARMUP_RECALL_CHOICES = new Set<string>(['unaided', 'with-hint', 'failed']);
-const EMOTIONAL_CHOICES = new Set<string>(['positive', 'neutral', 'frustrated', 'confused', 'bored']);
-const LOAD_BAND_CHOICES = new Set<string>(['under', 'flow', 'hint', 'overload', 'unknown']);
 
 export async function judgeWarmupRecallByDecisionModel(
   input: {
@@ -101,119 +99,6 @@ export async function judgeWarmupRecallByDecisionModel(
     recordGateTelemetry({
       ...gateVerdict({
         gate: 'teaching-warmup-recall-decision',
-        action: 'pass',
-        confidence: 0,
-        fallback: fallbackOf(error),
-        reason: error instanceof Error ? error.message.slice(0, 120) : String(error),
-      }),
-      latencyMs: Date.now() - startedAt,
-    });
-    return null;
-  }
-}
-
-export async function judgeTurnAffectAndLoadByDecisionModel(
-  input: {
-    learnerMessage: string;
-    recentMessages?: Array<{ role: string; content: string }>;
-  },
-  options: {
-    timeoutMs?: number;
-    decideImpl?: (
-      request: DecisionRequest,
-      callOptions?: DecisionCallOptions,
-    ) => Promise<Pick<DecisionResponse, 'answers' | 'model' | 'provider'>>;
-  } = {},
-): Promise<{
-  emotionalState: TurnEmotionalChoice;
-  loadBand: TurnLoadBandChoice;
-  confidence: number;
-} | null> {
-  if (!String(input.learnerMessage || '').trim()) return null;
-  if (!options.decideImpl && (!isDecisionEnabled() || !isDecisionConfigured())) {
-    const fb = !isDecisionEnabled() ? 'disabled' : 'not-configured';
-    recordGateTelemetry(
-      gateVerdict({ gate: 'teaching-turn-affect-load-decision', action: 'pass', confidence: 0, reason: fb, fallback: fb }),
-    );
-    return null;
-  }
-
-  const startedAt = Date.now();
-  const callDecide = options.decideImpl
-    ?? ((req: DecisionRequest, callOpts?: DecisionCallOptions) => decide(req, callOpts));
-  const recent = (input.recentMessages || [])
-    .slice(-4)
-    .map((m) => `${m.role === 'user' ? '学生' : '教师'}: ${String(m.content || '').slice(0, 160)}`)
-    .join('\n');
-  const state = [recent ? `最近上下文：\n${recent}` : '', `学生本轮消息：${String(input.learnerMessage).slice(0, 350)}`]
-    .filter(Boolean)
-    .join('\n');
-
-  try {
-    const response = await callDecide(
-      {
-        state,
-        questions: {
-          emotionalState: {
-            type: 'choice',
-            question: '学生本轮的情绪状态最接近哪一项？',
-            criteria: {
-              positive: '积极投入、有成就感或主动探索',
-              neutral: '平稳正常，无明显情绪波动',
-              frustrated: '明显受挫、烦躁或想放弃',
-              confused: '困惑卡住、没听懂但仍在尝试',
-              bored: '敷衍、走神或觉得太简单无聊',
-            },
-          },
-          loadBand: {
-            type: 'choice',
-            question: '学生当前的认知负荷档位属于哪一档？',
-            criteria: {
-              under: '负荷偏低，明显游刃有余或觉得太慢',
-              flow: '处于心流区，难度与支架匹配良好',
-              hint: '有一定吃力，需要适当提示或拆小步',
-              overload: '明显过载，多处卡顿或信息量超出承受',
-              unknown: '消息过短或缺乏可观测认知信号',
-            },
-          },
-        },
-      },
-      options.timeoutMs ? { timeoutMs: options.timeoutMs } : undefined,
-    );
-
-    const emo = response?.answers?.emotionalState;
-    const load = response?.answers?.loadBand;
-    if (
-      typeof emo?.choice !== 'string' || !EMOTIONAL_CHOICES.has(emo.choice)
-      || typeof load?.choice !== 'string' || !LOAD_BAND_CHOICES.has(load.choice)
-    ) {
-      recordGateTelemetry({
-        ...gateVerdict({ gate: 'teaching-turn-affect-load-decision', action: 'pass', confidence: 0, fallback: 'error', reason: 'invalid-choice' }),
-        latencyMs: Date.now() - startedAt,
-      });
-      return null;
-    }
-
-    const confs = [emo.confidence, load.confidence].filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-    const confidence = confs.length > 0 ? confs.reduce((s, v) => s + v, 0) / confs.length : 0.75;
-    recordGateTelemetry({
-      ...gateVerdict({
-        gate: 'teaching-turn-affect-load-decision',
-        action: 'pass',
-        confidence,
-        reason: `${emo.choice}|${load.choice}`,
-      }),
-      latencyMs: Date.now() - startedAt,
-    });
-    return {
-      emotionalState: emo.choice as TurnEmotionalChoice,
-      loadBand: load.choice as TurnLoadBandChoice,
-      confidence,
-    };
-  } catch (error) {
-    recordGateTelemetry({
-      ...gateVerdict({
-        gate: 'teaching-turn-affect-load-decision',
         action: 'pass',
         confidence: 0,
         fallback: fallbackOf(error),

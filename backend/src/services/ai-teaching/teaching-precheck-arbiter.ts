@@ -91,7 +91,7 @@ export function arbitrateTurnPrecheck(
   } else if (precheck?.emotionalDistress === true) {
     primaryDirective = {
       source: 'emotionalDistress',
-      directive: '本轮优先情绪急救：先用一句自然的话正常化卡顿，降低当前步长并给一个必能完成的小动作，本轮不推进新知识点。',
+      directive: '本轮优先情绪急救：先正面回应他具体卡住的那句话（不要泛泛说“这很正常/谁都会这样”），降低当前步长并给一个必能完成的小动作，本轮不推进新知识点。',
     };
   } else if (precheck?.answerSeeking === true) {
     primaryDirective = {

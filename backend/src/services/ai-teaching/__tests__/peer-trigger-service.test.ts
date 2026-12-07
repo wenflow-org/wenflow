@@ -5,7 +5,8 @@
  *
  * 2026-10-07 追加（P1-14 修复①②）：
  * ③ 关键词不再裸子串——「会不会/是不是」式反问语气不命中（生产实证 pcl 1791288425961）；
- * ④ 老师本轮在布置独立作业/等学生作答时，自动触发一律让路（model-control 除外）。
+ * ④ 老师本轮在布置独立作业/等学生作答时，自动触发一律让路（含 model-control）。
+ * ⑤ 2026-12-07：等作答判定优先认 teaching-turn 的 control.awaitingLearnerResponse（权威信号）。
  */
 import {
   PeerTriggerService,
@@ -166,11 +167,22 @@ describe('PeerTriggerService：等待作答态让路（P1-14 修复②）', () =
     expect(service.shouldTrigger(session, output({ reply: '对，这一栏填的是具体的几何量。' }), '这里我搞不懂')).toBe(true);
   });
 
-  it('model-control 越过等待作答态（教学模型本轮显式要求）', () => {
+  it('等作答时 model-control 也被压掉（2026-12-07：不再为“喊了伴学”付一次模型调用）', () => {
     const session = sessionWith([{ role: 'assistant', content: '上一轮老师讲解' }]);
     expect(
       service.shouldTrigger(session, output({ control: { shouldTriggerPeer: true }, reply: PCL_TUTOR_REPLY }), '继续'),
-    ).toBe(true);
+    ).toBe(false);
+  });
+
+  it('control.awaitingLearnerResponse=true 时，即使回复文本没有“等作答”措辞也不触发', () => {
+    const session = sessionWith([{ role: 'assistant', content: '上一轮老师讲解' }]);
+    expect(
+      service.shouldTrigger(
+        session,
+        output({ control: { shouldTriggerPeer: true, awaitingLearnerResponse: true }, reply: '对，这一栏填的是具体的几何量。' }),
+        '继续',
+      ),
+    ).toBe(false);
   });
 
   it('普通讲解/提问不带独立作业信号时不命中（不因有问号就判等待）', () => {

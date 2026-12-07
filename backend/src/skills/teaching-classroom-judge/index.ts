@@ -52,15 +52,32 @@ export interface ClassroomQualityJudgeInput {
   wrapup: { present: boolean; summary: string | null; lss: number | null };
 }
 
+/**
+ * 六维行为锚定档位（2026-12-07）：与 path-reviewer 同范式——模型只定档，数值由平台映射。
+ * 不再让模型拍 0-100 连续分：离线跨版本跑数时，连续分不可校准、不可复现。
+ */
+export type ClassroomJudgeTier = 'strong' | 'adequate' | 'weak' | 'fail';
+
+export const CLASSROOM_JUDGE_TIERS: readonly ClassroomJudgeTier[] = ['strong', 'adequate', 'weak', 'fail'];
+
+/** 档位 → 代表值（仅供既有报表/看板按需映射，判分本身不使用数值） */
+export const CLASSROOM_JUDGE_TIER_SCORES: Record<ClassroomJudgeTier, number> = {
+  strong: 90,
+  adequate: 70,
+  weak: 45,
+  fail: 15,
+};
+
 export interface ClassroomQualityJudgeOutput {
   verdict: 'pass' | 'pass_with_concerns' | 'fail' | 'inconclusive';
   scores: {
-    overall: number;
-    openingAnchor: number | null;
-    criteriaClarity: number | null;
-    scaffolding: number | null;
-    boardConsistency: number | null;
-    closureQuality: number | null;
+    /** 综合档位；模型未给出合法档位时为 null（上游按 inconclusive 处理） */
+    overall: ClassroomJudgeTier | null;
+    openingAnchor: ClassroomJudgeTier | null;
+    criteriaClarity: ClassroomJudgeTier | null;
+    scaffolding: ClassroomJudgeTier | null;
+    boardConsistency: ClassroomJudgeTier | null;
+    closureQuality: ClassroomJudgeTier | null;
   };
   findings: Array<{
     code: string;
@@ -97,17 +114,11 @@ const SEVERITIES = ['critical', 'major', 'minor', 'info'] as const;
 const CATEGORIES = ['opening', 'criteria', 'scaffolding', 'board', 'notation', 'closure', 'assessment', 'boundary', 'fact'] as const;
 const EVIDENCE_PATHS = ['content', 'board', 'figure', 'checkpoint', 'wrapup'] as const;
 
-function clampScore(value: unknown): number {
-  const score = Number(value);
-  if (!Number.isFinite(score)) return 0;
-  return Math.round(Math.max(0, Math.min(100, score)));
-}
-
-function clampNullableScore(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null;
-  const score = Number(value);
-  if (!Number.isFinite(score)) return null;
-  return Math.round(Math.max(0, Math.min(100, score)));
+function normalizeTier(value: unknown): ClassroomJudgeTier | null {
+  const tier = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return (CLASSROOM_JUDGE_TIERS as readonly string[]).includes(tier)
+    ? tier as ClassroomJudgeTier
+    : null;
 }
 
 function text(value: unknown, limit = 1000): string {
@@ -174,21 +185,23 @@ export function normalizeClassroomJudgeOutput(parsed: any, input: ClassroomQuali
 
   const rawScores = parsed?.scores && typeof parsed.scores === 'object' ? parsed.scores : {};
   const hasBoardPayload = Boolean(input.board?.present) || input.transcript.some(turn => turn.board || turn.figure);
+  const overall = normalizeTier(rawScores.overall);
   const scores: ClassroomQualityJudgeOutput['scores'] = {
-    overall: clampScore(rawScores.overall),
-    openingAnchor: input.transcript.some(turn => turn.role === 'teacher') ? clampNullableScore(rawScores.openingAnchor) : null,
-    criteriaClarity: clampNullableScore(rawScores.criteriaClarity),
-    scaffolding: clampNullableScore(rawScores.scaffolding),
-    // 整课没有任何板书/图文载荷时，「板书一致」无从评起 → null（不按 0 分 punish 渲染链）
-    boardConsistency: hasBoardPayload ? clampNullableScore(rawScores.boardConsistency) : null,
-    closureQuality: clampNullableScore(rawScores.closureQuality),
+    overall,
+    openingAnchor: input.transcript.some(turn => turn.role === 'teacher') ? normalizeTier(rawScores.openingAnchor) : null,
+    criteriaClarity: normalizeTier(rawScores.criteriaClarity),
+    scaffolding: normalizeTier(rawScores.scaffolding),
+    // 整课没有任何板书/图文载荷时，「板书一致」无从评起 → null（不按 fail 档 punish 渲染链）
+    boardConsistency: hasBoardPayload ? normalizeTier(rawScores.boardConsistency) : null,
+    closureQuality: normalizeTier(rawScores.closureQuality),
   };
   // 证据不足（2026-11-21）：没有任何可定位证据，或模型给了 findings 但所有引用都失效时，
   // 不得给出结论性 verdict——统一标 inconclusive，让上游按「证据不足」处理而不是误采信。
+  // 2026-12-07：综合档位缺失/非法同样不能给结论（旧实现会 clamp 成 0 分继续判）。
   const findingsDropped = Array.isArray(parsed?.findings)
     && parsed.findings.length > 0
     && findings.length === 0;
-  const evidenceInsufficient = evidence.length === 0 || findingsDropped;
+  const evidenceInsufficient = evidence.length === 0 || findingsDropped || overall === null;
   const verdict: ClassroomQualityJudgeOutput['verdict'] = evidenceInsufficient
     ? 'inconclusive'
     : (VERDICTS.includes(parsed?.verdict) ? parsed.verdict : 'inconclusive');
@@ -208,14 +221,14 @@ export async function executeClassroomQualityJudge(
     caller: { skillId: 'teaching-classroom-judge' },
     buildUserPayload: (payload) => payload,
     normalizeOutput: (parsed) => normalizeClassroomJudgeOutput(parsed, input),
-    // 裁判引用或分数缺失 → 触发一次带反馈的重试；两败后 normalize 仍会把无证据结果标 inconclusive。
+    // 裁判引用或档位缺失 → 触发一次带反馈的重试；两败后 normalize 仍会把无证据结果标 inconclusive。
     validateParsedOutput: (parsed) => {
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         return { valid: false, failureReason: 'CLASSROOM_JUDGE_OUTPUT_NOT_OBJECT' };
       }
       const scores = (parsed as any).scores;
       if (!scores || typeof scores !== 'object' || Array.isArray(scores)
-        || !Number.isFinite(Number(scores.overall))) {
+        || !normalizeTier(scores.overall)) {
         return { valid: false, failureReason: 'CLASSROOM_JUDGE_SCORES_MISSING' };
       }
       const findings = (parsed as any).findings;
@@ -233,9 +246,10 @@ export async function executeClassroomQualityJudge(
       onValidationFail: ({ failureReason }) => [
         '上一轮课堂评审输出不完整，请重新输出完整 JSON。',
         `失败类型: ${failureReason}`,
-        '必须包含：scores.overall（0-100 数字）、findings 数组、evidence 数组；每条 finding 至少引用一个 evidenceIds，',
+        '输出顺序固定为 evidence → findings → scores → verdict → recommendations。',
+        '必须包含：evidence 数组、findings 数组、scores.overall（strong|adequate|weak|fail 档位）、verdict；每条 finding 至少引用一个 evidenceIds，',
         'evidence 必须能定位到 transcript.index 或 wrapup（path=content|board|figure|checkpoint|wrapup）。',
-        '证据不足时降低对应分数并输出 verdict=inconclusive，不要编造证据。',
+        '证据不足时对应维度输出 null、verdict=inconclusive，不要编造证据，也不要输出 0-100 数字。',
       ].join('\n'),
     },
   }, input, judgeModel ? { generationOverride: { model: judgeModel } } : {});
@@ -266,11 +280,11 @@ export const classroomQualityJudgeDefinition: SkillDefinition = {
   outputSchema: {
     type: 'object',
     properties: {
-      verdict: { type: 'string', description: 'pass | pass_with_concerns | fail | inconclusive' },
-      scores: { type: 'object', description: 'overall 与五个维度分（无证据维度为 null）' },
+      evidence: { type: 'object[]', description: '可定位证据（先输出）[{id, index, path, excerpt, interpretation}]' },
       findings: { type: 'object[]', description: '结构化发现 [{code, severity, category, title, detail, evidenceIds}]' },
-      recommendations: { type: 'object[]', description: '面向平台/课程维护者的改进建议' },
-      evidence: { type: 'object[]', description: '可定位证据 [{id, index, path, excerpt, interpretation}]' },
+      scores: { type: 'object', description: '六维行为锚定档位 {overall, openingAnchor, ...}（strong|adequate|weak|fail；无证据维度 null）' },
+      verdict: { type: 'string', description: 'pass | pass_with_concerns | fail | inconclusive（据 findings/scores 定）' },
+      recommendations: { type: 'object[]', description: '面向平台/课程维护者的改进建议（最后输出）' },
     },
   },
   capabilities: ['classroom-quality-review', 'board-consistency', 'semantic-verdict'],

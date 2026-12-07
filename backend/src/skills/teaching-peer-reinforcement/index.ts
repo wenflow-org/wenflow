@@ -59,6 +59,8 @@ export const peerAgentDefinition: AgentDefinition = {
       },
       studentMessage: { type: 'string', description: '学生最新消息' },
       tutorLatestReply: { type: 'string', description: '老师最近一条回复原文（可选；用于对齐老师当前教学动作）' },
+      // 2026-12-07：等作答判定改以 teaching-turn 的 control 信号为权威，回复文本正则只作缺省回退。
+      awaitingLearnerResponse: { type: 'boolean', description: '老师本轮是否在等学生作答（teaching-turn control 权威信号）' },
       tutorContext: {
         type: 'array', 
         items: { 
@@ -119,6 +121,8 @@ export interface PeerDiscussionInput {
    * 此前只埋在 tutorContext 的 100 字/条窗口里，压不过【学生消息】的锚定（真课实测两轮插话均与老师节奏相抵）。
    */
   tutorLatestReply?: string;
+  /** 老师本轮是否在等学生作答（teaching-turn control.awaitingLearnerResponse 的权威信号；缺省回退回复文本判据） */
+  awaitingLearnerResponse?: boolean;
   tutorContext: Array<{ role: string; content: string }>;
   cognitiveLevel?: string;
   understanding?: number;
@@ -202,8 +206,20 @@ function getStrategyInstruction(strategy: PeerDiscussionInput['strategy']): stri
  * 聊天路径（teaching-session-ops 的 processPeerMessage）只按 cognitiveLevel 选策略，
  * 是否该降级为鼓励式一律由这里裁决；若不在此统一，会出现"载荷按鼓励式生成、回显却写着反例挑战"的口径分裂。
  */
+/**
+ * 等作答判定的唯一入口：优先认 teaching-turn 的 control 信号，缺省才回退回复文本正则。
+ * 2026-12-07：此前触发层、载荷层、策略层各自正则重推一遍，三处口径可能漂移；
+ * 现在结构化信号优先，正则只做兼容旧调用方（聊天路径/旧载荷）的兜底。
+ */
+function isAwaitingLearnerWork(input: PeerDiscussionInput | null | undefined): { awaiting: boolean; reason: string | null } {
+  if (input?.awaitingLearnerResponse === true) {
+    return { awaiting: true, reason: 'control.awaitingLearnerResponse' };
+  }
+  return detectAwaitingLearnerWork(input?.tutorLatestReply);
+}
+
 export function resolveEffectivePeerStrategy(input: PeerDiscussionInput): PeerDiscussionInput['strategy'] {
-  return detectAwaitingLearnerWork(input?.tutorLatestReply).awaiting ? 'encourage' : input.strategy;
+  return isAwaitingLearnerWork(input).awaiting ? 'encourage' : input.strategy;
 }
 
 function buildPeerUserPayload(input: PeerDiscussionInput) {
@@ -250,7 +266,7 @@ function buildPeerUserPayload(input: PeerDiscussionInput) {
   // 【策略要求】与策略手法一律降级为鼓励式，并在载荷里显式声明"不得给线索"——
   // 提示词规则 7 单独压不过【策略要求】的"必须遵守"（生产实证：apply 层级被派 counterexample，
   // 学生独立证明题上伴学把关键步骤递了出去）。此处代码门与 pickPeerStrategy 同判据、双保险。
-  const awaiting = detectAwaitingLearnerWork(input.tutorLatestReply);
+  const awaiting = isAwaitingLearnerWork(input);
   const effectiveStrategy = resolveEffectivePeerStrategy(input);
   const awaitingSection = awaiting.awaiting
     ? `\n【本轮禁令】老师本轮正在等学生自己作答（判据：${awaiting.reason}）——不得给出任何线索、类比、反例、解题方向或答案；只可鼓励一句，把作答权留给学生。此禁令优先于上方【策略要求】。`
@@ -340,7 +356,7 @@ const peerPromptSpec: PromptCallSpec<PeerDiscussionInput, PeerModelArtifact> = {
     // P1-14 修复③：纠偏语带上「独立作业进行中不得给线索」约束——重试时也不得把解题钥匙递出去。
     onValidationFail: ({ failureReason, input }) =>
       `请只输出一个 JSON 对象（字段：message、followUpQuestions），不要输出解释文字或 markdown 代码块之外的内容。`
-      + (detectAwaitingLearnerWork((input as PeerDiscussionInput | undefined)?.tutorLatestReply).awaiting
+      + (isAwaitingLearnerWork(input as PeerDiscussionInput | undefined).awaiting
         ? '注意：老师本轮正在等学生自己作答，只可鼓励一句，不得给出任何线索、类比、反例或解题方向。'
         : '')
       + `上次失败原因：${failureReason}`,

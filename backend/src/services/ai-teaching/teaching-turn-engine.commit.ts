@@ -398,6 +398,9 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
     // 依 closureLoopBreakReleased 同步放行，避免「引擎放完成、confirm_task 409」的僵局。
     teachingState.closureRepeatStreak = closureRepeatStreak;
     if (forcedCompletionLoopBreak) teachingState.closureLoopBreakReleased = true;
+    // 结构化「本轮在等学员作答」声明（2026-12-07）：收束入口只认它 + pendingCheckpoint 这类
+    // 结构化状态，不再扫回复正文里的问号/祈使句（反问、寒暄会误触 409）。
+    teachingState.awaitingLearnerResponse = teachingOutput.control?.awaitingLearnerResponse === true;
 
     // #48 P-22：掌握下降计数跨回合累加（本轮 0 次也保留上一轮计数，不清零）
     if (masteryDegrade.count > 0) {
@@ -737,18 +740,25 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
       // 重答上限（2026-10-03 完结课堂裸审计 P1）：同一 cpId 累计答错达到 CHECKPOINT_MAX_ATTEMPTS
       // 即强制消费——否则同一道题被逐轮原样重发（实测最极端 36 次/节），课堂在同一个确认点上
       // 空转直到 LEARN_AUTO_TURN_CAP 才停。到顶后清掉 pendingCheckpoint，老师可换表征出新题/推进。
+      //
+      // 2026-12-07 真人测试：没有答案键的简答题（judgedBy='model-reference'）判分只是「模型自评
+      // 掌握度」，不是客观对错。这类题一次作答后即消费：否则老师已认可学生答对，卡片却一直挂着，
+      // 最后被收束门禁当作「答错未改」拦住完成任务（PBL 实测死路）。证据照常留档，但不计独立证据
+      // （lesson-contract 对 model-reference 的独立证据判定不变）。
+      const hasObjectiveVerdict = judgedBy !== 'model-reference';
       const { consume: consumeCheckpoint, exhausted: attemptsExhausted } =
         resolveCheckpointConsumption(passed, sameCheckpointAttempts);
-      if (consumeCheckpoint) {
+      if (consumeCheckpoint || !hasObjectiveVerdict) {
         delete teachingState.pendingCheckpoint;
         const nextSessionArtifacts = { ...parseSessionArtifacts(teachingState) };
         delete nextSessionArtifacts.pendingCheckpoint;
         teachingState.sessionArtifacts = nextSessionArtifacts;
       }
-      if (!consumeCheckpoint) {
+      if (!consumeCheckpoint && hasObjectiveVerdict) {
         // 表征切换指令（2026-10-10 逐字稿评审）：答错保留待重答时，向下一轮模型可见的最近课堂
         // 事件（teaching-turn-shared recentEvents 取尾 5 条）注入换表征指令——原样重发同一道
         // 选择题是评审实测的复读形态（同一题干连出 8 轮才换问法）。
+        // 无答案键（model-reference）的题已在上方消费，不再进入重答循环。
         const retryEventHistory = Array.isArray(teachingState.classroomEventHistory)
           ? [...teachingState.classroomEventHistory]
           : [];

@@ -8,8 +8,6 @@ import { logger } from '../../utils/logger';
 import type { AgentDefinition, AgentOutput } from '../../agents/protocol';
 import { buildSkillOutcome, type SkillOutcome } from '../outcome';
 import { recordDegradation } from '../degradation-telemetry';
-import { findArithmeticMismatches } from '../../services/ai-teaching/teaching-arithmetic-guard';
-import { applyKnowledgeTerminalConsistency } from '../../services/ai-teaching/terminal-consistency';
 import {
   SESSION_EVALUATION_TIER_ANCHORS,
   isSessionEvaluationTier,
@@ -149,6 +147,12 @@ export interface SessionWrapupEvaluation {
     sessionLss?: string;
     sessionLf?: string;
   };
+  /** 效度元数据：后端固定注入（2026-12-07 起不再由 LLM 输出） */
+  metricMetadata?: {
+    sessionLss: { isDirectMeasurement: boolean; proxyBasis: string };
+    sessionLf: { isDirectMeasurement: boolean; proxyBasis: string };
+    sessionKtl: { isDirectMeasurement: boolean; proxyBasis: string };
+  };
 }
 
 export interface SessionWrapupResult {
@@ -259,6 +263,8 @@ import {
   capMasteredOnInsufficientEvidence,
   stripArithmeticMismatchItems,
   isSummary,
+  normalizeSummaryConstants,
+  WRAPUP_METRIC_METADATA,
   extractEvaluation,
   isZeroEvidenceSessionInput,
 } from './teaching-wrapup.evidence';
@@ -296,7 +302,7 @@ export async function judgeWrapupMetricTiersByDecisionModel(
   if (!options.decideImpl && (!isDecisionEnabled() || !isDecisionConfigured())) {
     const fb = !isDecisionEnabled() ? 'disabled' : 'not-configured';
     recordGateTelemetry(
-      gateVerdict({ gate: 'wrapup-metric-tiers-decision', action: 'pass', confidence: 0, reason: fb, fallback: fb }),
+      gateVerdict({ gate: 'teaching-wrapup-metrics-decision', action: 'pass', confidence: 0, reason: fb, fallback: fb }),
     );
     return null;
   }
@@ -366,7 +372,7 @@ export async function judgeWrapupMetricTiersByDecisionModel(
       || !isSessionEvaluationTier(lfAns?.choice)
     ) {
       recordGateTelemetry({
-        ...gateVerdict({ gate: 'wrapup-metric-tiers-decision', action: 'pass', confidence: 0, fallback: 'error', reason: 'invalid-tier-choice' }),
+        ...gateVerdict({ gate: 'teaching-wrapup-metrics-decision', action: 'pass', confidence: 0, fallback: 'error', reason: 'invalid-tier-choice' }),
         latencyMs: Date.now() - startedAt,
       });
       return null;
@@ -378,7 +384,7 @@ export async function judgeWrapupMetricTiersByDecisionModel(
     const confidence = Math.max(0.2, Math.min(0.95, Math.round(rawConf * 100) / 100));
 
     recordGateTelemetry({
-      ...gateVerdict({ gate: 'wrapup-metric-tiers-decision', action: 'pass', confidence, reason: 'decision-ok' }),
+      ...gateVerdict({ gate: 'teaching-wrapup-metrics-decision', action: 'pass', confidence, reason: 'decision-ok' }),
       latencyMs: Date.now() - startedAt,
     });
 
@@ -396,7 +402,7 @@ export async function judgeWrapupMetricTiersByDecisionModel(
   } catch (error) {
     recordGateTelemetry({
       ...gateVerdict({
-        gate: 'wrapup-metric-tiers-decision',
+        gate: 'teaching-wrapup-metrics-decision',
         action: 'pass',
         confidence: 0,
         fallback: fallbackOf(error),
@@ -414,7 +420,7 @@ export function validateSessionWrapupParsedOutput(parsed: unknown, input?: Sessi
   }
 
   const record = parsed as Record<string, unknown>;
-  if (!isSummary(record.summary)) {
+  if (!isSummary(normalizeSummaryConstants(record.summary))) {
     return { valid: false as const, failureReason: 'SESSION_WRAPUP_SUMMARY_INVALID' };
   }
 
@@ -700,7 +706,8 @@ export class SessionWrapupAgent {
       // sibling block remains invalid after the corrective retry.
       const parsed = promptResult.output
         || parseContent(promptResult.debug.extractedJson || promptResult.debug.rawModelOutput);
-      const parsedSummary = parsed?.summary;
+      // summaryVersion 由后端固定注入（2026-12-07）：模型不再抄常量，旧输出也兼容。
+      const parsedSummary = normalizeSummaryConstants(parsed?.summary);
       const parsedEvaluation = parsed?.evaluation;
 
       const rawSummary = isSummary(parsedSummary)
@@ -750,17 +757,6 @@ export class SessionWrapupAgent {
           });
         }
       }
-      // #52 第③例：终态一致性——evidence/reason 里出现「反复冒头」「仍会」等相悖表述时，
-      // 该点不得继续输出 mastered / ≥90%（总结与证据不能互相打脸）。
-      {
-        const consistent = applyKnowledgeTerminalConsistency(summary.knowledgeItems);
-        if (consistent.downgraded.length > 0) {
-          summary = { ...summary, knowledgeItems: consistent.knowledgeItems };
-          logger.warn('[SessionWrapupAgent] 知识点终态与证据表述相悖，已降级封顶', {
-            downgraded: consistent.downgraded,
-          });
-        }
-      }
       // 纯重试+明确失败：主 prompt 重试后仍缺 evaluation → 不补全、不保守评分，
       // 直接 evaluation=null + evaluationSource='unavailable'（下游全链 null 容忍，与 M1 兜底同形态）。
       const parsedEvaluationResult = extractEvaluation(parsedEvaluation);
@@ -778,6 +774,7 @@ export class SessionWrapupAgent {
                 sessionLf: SESSION_EVALUATION_ZERO_EVIDENCE.lf,
                 confidence: SESSION_EVALUATION_ZERO_EVIDENCE.confidence,
                 reasoning: SESSION_EVALUATION_ZERO_EVIDENCE.reasoning,
+                metricMetadata: WRAPUP_METRIC_METADATA,
               }
             : decisionTiers
               ? {

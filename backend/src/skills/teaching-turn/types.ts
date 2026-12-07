@@ -540,6 +540,11 @@ export interface TeachingTurnOutput {
     voidCheckpoint?: boolean;
     /** 课堂阶段协议（2026-11-26）：本轮是 build 阶段且本段已讲完时为 true（见 lesson-phase.ts）。 */
     segmentDone?: boolean;
+    /**
+     * 本轮回复是否在等学员作答（2026-12-07）：reply 以提问/请学员产出收尾时置 true，
+     * 纯讲解或收束时置 false。收束入口据此做 409 硬门，不再扫正文问号/祈使句。
+     */
+    awaitingLearnerResponse?: boolean;
     completionCandidateEvidence?: {
       hasCriteria: boolean;
       acceptanceCriteria: string | null;

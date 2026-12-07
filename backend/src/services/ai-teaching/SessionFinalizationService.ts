@@ -189,6 +189,10 @@ export class SessionFinalizationService {
       allowOpenQuestion: input.action === 'complete_review' || input.action === 'end_only',
       // 学员明确确认（页内门禁卡上的第二颗按钮）→ 只放行末问，客观待答仍拦
       waiveOpenQuestion: input.confirmOpenQuestion === true,
+      // 课堂已闭合（status='completed'）后再结算：待答/末答判据已不可满足（重进课堂是新建一节，
+      // 不是恢复原会话），继续拦会把「完成任务」变成死路（2026-12-07 真人测试 P0）。
+      // 契约门在下方 complete_task 分支独立把守。
+      sessionAlreadyClosed: input.action === 'complete_task' && session.status === 'completed',
     });
     if (!closable.closable) {
       const error = new Error(closable.message || '课堂还有未完成的问答');

@@ -31,7 +31,7 @@ import {
   normalizeStudentNeed,
   resolveBranchDecision,
 } from './lesson-contract';
-import { shouldDeferCompletionForClosure, detectOpenRequest } from './teaching-closure';
+import { shouldDeferCompletionForClosure } from './teaching-closure';
 import { COMPLETION_TURNS_BACKSTOP } from './teaching-session-views';
 import { buildCheckpointCodeArbitration } from './teaching-checkpoint';
 import { parseSessionArtifacts, resolveCheckpointConceptAttribution } from './checkpoint-shared';
@@ -102,6 +102,8 @@ export interface TeachingTurnEvaluationParams {
   boardForTurn: BoardState | null;
   taughtSoFar: string;
   turnRuntimeEnvelope: { businessState?: { phase?: string | null; isTerminal?: boolean } } | null;
+  /** 本轮前置结构信号（决策模型；未启用/超时为 null）。用于判断学员是否仍在求助/困惑。 */
+  precheck?: import('../../skills/teaching-turn').TeachingPrecheck | null;
 }
 
 export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams): Promise<TeachingTurnEvaluation> {
@@ -110,7 +112,7 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
     previousTeachingState, session, sessionArtifacts, lessonContract, previousBranchState,
     message, updatedMessages, submittedCheckpoint, checkpointId, checkpointJudgement,
     exitTicketGradedThisTurn, exitTicketAttempts, exitTicketFormatMiss,
-    phaseView, boardForTurn, taughtSoFar, turnRuntimeEnvelope,
+    phaseView, boardForTurn, taughtSoFar, turnRuntimeEnvelope, precheck,
   } = params;
   let exitTicketState = params.exitTicketState;
   const exitTicketHistory = [...params.exitTicketHistory];
@@ -391,25 +393,36 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
   // 且知识面已冻结、无 pending 检查点时，绕过软条件强制放行完成信号，让完成确认面板
   // 出现。finalize 门禁按 closureLoopBreakReleased 同步放行（#164 两门禁同源纪律）。
   const priorClosureRepeatStreak = Number(previousTeachingState.closureRepeatStreak) || 0;
-  const learnerHasNewQuestion = /[?？]/.test(String(message || ''))
-    || detectOpenRequest(String(message || ''));
-  // 循环信号两种形态都要认（锚点样本 2026-11-13 实证：复述循环未必带「到这儿收」类收尾词）：
-  // ① 显式收尾话术 / 模型自报完成候选；② 与上一轮回复低增量重复（teaching-repetition-guard 同源判据）。
+  // 学员是否仍在求助/困惑：只认结构化信号（precheck 判定 + 模型本轮 analysis），不再用
+  // 「消息里有没有问号 / 有没有祈使句」猜。旧口径会把「我还是不懂」「卡住了」当成没有新问题，
+  // 助推下面 streak 把课强行收掉。
+  const learnerNeedsTeacherResponse = precheck?.helpRequest === true
+    || precheck?.emotionalDistress === true
+    || teachingOutput.analysis?.studentNeed === 'clarify'
+    || teachingOutput.analysis?.studentNeed === 'example'
+    || teachingOutput.analysis?.studentNeed === 'deeper'
+    || teachingOutput.analysis?.studentNeed === 'prerequisite_gap'
+    || (Array.isArray(teachingOutput.analysis?.confusionPoints) && teachingOutput.analysis.confusionPoints.length > 0);
+  // 循环信号：显式收尾话术 / 模型自报完成候选。低增量重复只打遥测，不再驱动强制完成
+  // （2026-12-07：它曾与 streak 相乘，把「老师换着说法重讲同一处」误判成收尾循环）。
   const adjacentRepetition = assessAdjacentRepetition(
     findPreviousAssistantReply(updatedMessages),
     teachingOutput.reply || '',
   );
-  const closureRepeatStreak = (replySignalsClosing || modelRequestedCompletion || adjacentRepetition.lowIncrement) && !learnerHasNewQuestion
+  if (adjacentRepetition.lowIncrement) {
+    logger.info('[AITeaching] 相邻回合低增量重复（遥测，不参与收束判定）', {
+      sessionId: session.id,
+      taskId: session.taskId,
+    });
+  }
+  const closureRepeatStreak = (replySignalsClosing || modelRequestedCompletion) && !learnerNeedsTeacherResponse
     ? priorClosureRepeatStreak + 1
     : 0;
-  // 学员短确认收口（修复批 13-②，repetitive_closure_loop 取证定性）：任务宣布结束后教师反复
-  // 重发同一作业指令（「去练/贴回来」）、学员只会「马上去/好」——旧强制收口需要 targetsFrozen，
-  // 多任务会话的后续任务不满足，循环持续十轮。短确认 ×2 + 教师低增量 ×streak≥2 本身即为收口
-  // 条件（不依赖 targetsFrozen）：教师若真在推进新内容，lowIncrement 为 false 不触发。
+  // 学员短确认收口（修复批 13-②）：任务宣布结束后教师反复重发同一作业指令、学员只会
+  // 「马上去/好」。只认结构化收口信号 + 短确认次数，不再要求文本低增量重复。
   const learnerShortAckStreak = computeLearnerShortAckStreak(updatedMessages);
   const shortAckInstructionLoopBreak = closureRepeatStreak >= 2
-    && learnerShortAckStreak >= 2
-    && adjacentRepetition.lowIncrement;
+    && learnerShortAckStreak >= 2;
   let completionReady = wouldComplete && !closureGate.defer;
   let forcedCompletionLoopBreak = false;
   if (!completionReady && !extensionMode && !contractBlocked
