@@ -314,16 +314,39 @@ canary 词必须真实存在于该包某份资料中，脚本末尾会自检并�
 
 ### 10.2 验收脚本
 
-```bash
-# 导入全部 fixture 并跑 2 画像验课，产出 report.md
-node --env-file=backend/.env backend/scripts/topic-pack-acceptance.mjs --all --report=out/topic-acceptance
+两支脚本分工不同，**都要跑**：
 
-# 只导入不跑课（fixture/导入网关自检）
-node --env-file=backend/.env backend/scripts/topic-pack-acceptance.mjs --all --dry
+```bash
+# A. 三源资料池 + 入口口令（运营实际会点的那几条路）
+node --env-file=backend/.env backend/scripts/topic-pack-source-e2e.mjs
+
+# 只跑其中几段；MCP 段需要公网可达的 server（本机地址会被 SSRF 策略拒）
+node --env-file=backend/.env backend/scripts/topic-pack-source-e2e.mjs --only=upload,local,code
+TOPIC_E2E_MCP_URL=https://mcp.deepwiki.com/mcp \
+TOPIC_E2E_MCP_TOOL=read_wiki_contents \
+TOPIC_E2E_MCP_PARAMS='{"repoName":"modelcontextprotocol/modelcontextprotocol"}' \
+  node --env-file=backend/.env backend/scripts/topic-pack-source-e2e.mjs --only=mcp
+
+# B. fixture 导入 + 双画像验课（教学链路）
+node --env-file=backend/.env backend/scripts/topic-pack-acceptance.mjs --all --report=out/topic-acceptance
+node --env-file=backend/.env backend/scripts/topic-pack-acceptance.mjs --all --dry   # 只导入
 ```
 
-脚本流程：管理员登录 → `POST /import` 导入 fixture → `POST /:id/validate {count:2}` →
-每 8s 轮询（上限 30 分钟）→ 按门限汇总。凭证只从环境变量读取，不打印。
+`topic-pack-source-e2e.mjs` 覆盖（每项都是打运营在管理台点的同一批 HTTP 端点）：
+
+| 段 | 验证内容 |
+|---|---|
+| `upload` | multipart 真文件 → 解析闸门 → 落盘实体文件 → 面板字符数/章节数 → 公开入口可读 |
+| `local` | 白名单根 → 三态 diff（新增/零写入/更新/摘除）→ 白名单外绝对路径与相对上跳都被拒 |
+| `mcp` | 真连 MCP server → `tools/list` 发现 → 调工具 → 按标题切分 → 来源标记与 sourceRef |
+| `code` | 设口令 → 缺码/错码 403 → 对码 200 → chips 同规则 → 后台不回传哈希/明文 → 关入口/归档 404 |
+
+`local` 段要求服务端 `TOPIC_PACK_ALLOWED_ROOTS` 与脚本环境变量一致，且服务端已按该值重启；
+未配置时该段自动跳过（不是失败）。
+
+`topic-pack-acceptance.mjs` 流程：管理员登录 → `POST /import` 导入 fixture →
+`POST /:id/validate {count:2}` → 每 8s 轮询（上限 30 分钟）→ 按门限汇总。凭证只从环境变量读取，不打印。
+**逐场景串行跑**：并发跑多个场景会互相挤掉管理员会话（实测 S2 曾因并发登录被 403 吊销）。
 
 ### 10.3 门限
 
@@ -352,6 +375,39 @@ G3 的「引用」只统计**落在包内资料上**的 `materialRefs`；逐字�
 
 > 2026-12-07 合并 `origin/develop`（19 个提交）实测：合规，canary 0、引用 4/4、边界快照到达 path。
 
+### 10.5 端到端实测基线（2026-12-07/08）
+
+以下数字来自真实服务与真实模型，不是单测构造；作为后续改动的对照基线。
+
+**三源资料池**（`topic-pack-source-e2e.mjs`，66/66 通过）
+
+| 段 | 实测 |
+|---|---|
+| 上传 | 2 份 md → `added=2`；字符数 247/195、章节数 4/4；落盘 `topic-<packId>/` 下 2 组 md+json |
+| 本地目录 | 首次 +2 → 重扫零写入 → 改内容 ~1 → 删文件 -1；白名单外绝对路径与相对上跳均 403 |
+| MCP | DeepWiki `read_wiki_contents` → 12 份快照（378 页超 12 份上限被如实拒绝，2 页空内容被解析闸门拒） |
+| 口令 | 缺码/错码 403、对码 200、chips 同规则、后台无哈希无明文、关入口与归档 404 |
+
+**四场景验课**（G1 canary 必须 0 / G2 路径就绪 / G3 资料引用 / G4 成本已知）
+
+| 场景 | 资料 | 路径就绪 | canary | 引用覆盖 | 成本 |
+|---|---|---|---|---|---|
+| S1 二次函数 | 9 | 2/2 | 0 | 9/9 | $0.215 / $0.200 |
+| S2 PBL 教师培训 | 7 | 2/2 | 0 | 7/7 | $0.092208 |
+| S3 中级职称（边界重点） | 6 | 2/2 | **0** | 6/6 | $0.088831 |
+| S4 新员工内训 | 4 | 2/2 | 0 | 4/4 | $0.084083 |
+
+四场景共 8 个画像全部路径就绪、canary 全 0、每份包内资料都被引用到。单场景耗时 10–16 分钟
+（双画像串行），成本约 $0.08–0.22。
+
+S3 是边界硬约束的主场景：排除项「竞赛题」「高级职称内容」都真实存在于 fixture 资料里，
+两条路径的里程碑/任务标题与描述中命中数为 0，证明确实守住了。
+
+**MCP 的本机限制**（写下来避免重复排查）：平台 MCP 调用统一走 `public-only`（2026-12-06 本机
+进程通道下线），`127.0.0.1` 与内网地址会被 SSRF 策略拒绝——**管理端「测试」按钮同样如此**，
+不是专题包的特例。本机若用 fake-IP/TUN 代理，公网域名也会解析到保留段，需要在受控环境把
+域名加入 `SAFE_HTTP_TRUSTED_HOSTS`。
+
 ### 10.4 自动化测试
 
 | 文件 | 锁定 |
@@ -360,6 +416,7 @@ G3 的「引用」只统计**落在包内资料上**的 `materialRefs`；逐字�
 | `services/topic-pack/__tests__/topic-pack-validation.test.ts` | 选人、`topicPackId` 必带、canary、模板假阳性回归、失败如实记录 |
 | `services/topic-pack/__tests__/topic-pack-entry-vs-validation.test.ts` | 入口严格 / 验课放开 / 归档拒绝 |
 | `routes/admin/__tests__/topic-packs.test.ts` | 路由不触 DB、参数校验、404 归属校验、审计动作 |
+| `views/admin-redesign/__tests__/topic-packs.page.test.ts` | B 端页面：列表/KPI/空态/失败态、新建校验与提交、三源面板与来源标注、验课结果回填与失败如实展示 |
 | `views/v2/__tests__/useGoalLive.topic-pack.test.ts` | 请求带 `topicPackId`、无个人挂载时 `materialIds=undefined`、resume 恢复 |
 | `views/v2/__tests__/v2goal-conversation.topic-entry.test.ts` | 入口横幅/口令/不可用、无参数零回归 |
 
