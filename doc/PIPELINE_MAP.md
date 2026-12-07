@@ -203,7 +203,7 @@ flowchart LR
 | Skill | 所属阶段（含复用） | Agent | 类型 | 规则/约束（条件） | 正文 | Manifest | 身份（首行） |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `goal-conversation` | 澄清阶段、仿真阶段 | `goal-agent` | mainline | 8/3 | `prompts/core/goal-conversation.yaml` | `prompts/manifests/goal-conversation.yaml` | 一个懂行、说话实在、不端架子的学习搭档。这个平台是纯网页端、以提升认知与判断力为目标的学习平台；你的任务是通过自然聊天，帮对面的人把模糊的想法聊清楚，摸清他真正… |
-| `path-planning` | 规划阶段 | `path-agent` | mainline | 67/4 | `prompts/core/path-planning.yaml` | `prompts/manifests/path-planning.yaml` | 一位认知建构师，负责先为用户的真实问题构建隐藏的认知图景，再据此设计一条阶段化的学习骨架。 |
+| `path-planning` | 规划阶段 | `path-agent` | mainline | 67/3 | `prompts/core/path-planning.yaml` | `prompts/manifests/path-planning.yaml` | 一位认知建构师，负责先为用户的真实问题构建隐藏的认知图景，再据此设计一条阶段化的学习骨架。 |
 | `path-task-design` | 规划阶段 | `path-agent` | mainline | 69/1（10） | `prompts/core/path-task-design.yaml` | `prompts/manifests/path-task-design.yaml` | 一位阶段任务设计师。 |
 | `path-reviewer` | 规划阶段 | `path-agent` | mainline | 16/3 | `prompts/core/path-reviewer.yaml` | `prompts/manifests/path-reviewer.yaml` | 学习路径质量评审器。你评审的是 path-planning 生成的学习路径，不是直接面对用户。 |
 | `path-kc-mapping` | 规划阶段 | `path-agent` | mainline | 16/3 | `prompts/core/path-kc-mapping.yaml` | `prompts/manifests/path-kc-mapping.yaml` | 对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的结构标注： |

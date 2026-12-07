@@ -13,56 +13,59 @@ const prompt = (agentId: string): string => loadPromptFile(agentId)?.systemPromp
  * 3) 渐进合同：阶段 1 提前产出阶段 2 的「可发送措辞」。
  */
 describe('goal/path/stage prompt realism guards', () => {
+  /**
+   * goal 提示词守卫口径（2026-12-07 减压）：
+   * - 只锁「退役旧债不回潮」的负向断言与协议硬锚点（字段名/枚举/数字范围）；
+   * - 不再逐字锁语气、案例、长短句——这些允许随提示词瘦身自由改写。
+   */
   it('goal-conversation：离场信号只收口、不下快选', () => {
     const md = prompt('skill:goal-conversation')
-    // 2026-12-06 契约改版：收口规则并入「自然人话与对话节奏」，措辞以该条为准
-    expect(md).toContain('用户已拿到直答或明确离场')
-    expect(md).toContain('不再提问、不再发 quickReplies')
-    // 快选字段说明也要保留收口轮留空
-    expect(md).toContain('用户离场/收口轮留空')
+    expect(md).toContain('明确离场')
+    expect(md).toContain('不再发 quickReplies')
+    expect(md).toContain('收口轮留空')
   })
 
   it('goal-conversation：能力缺口 × 在办真实任务不得整包交付 SOP', () => {
     const md = prompt('skill:goal-conversation')
-    // 2026-12-06 契约改版：整包 SOP 禁令保留，载体换成「真实任务当教材」条
     expect(md).toContain('真实任务当教材')
-    expect(md).toContain('严禁布置课前离线作业或一次写出整包 SOP')
-    // 真实任务作为第一课载体与交付物
-    expect(md).toContain('将其作为第一课载体与交付物')
+    expect(md).toContain('整包 SOP')
+    expect(md).toContain('第一课载体与交付物')
   })
 
   it('goal-conversation：scope_size 颗粒度标签必须与 key_stages 自洽', () => {
     const md = prompt('skill:goal-conversation')
-    // 2026-12-06 契约改版：真值表写在「体量分档与阶段数真值表」条，标签与条数严格自洽
-    expect(md).toContain('标签必须与 `key_stages` 条数严格自洽')
-    expect(md).toContain('`[单点概念]`（1-2 条，1 个闭环给 1 条）')
-    expect(md).toContain('`[技能模块]`（2-3 条）')
-    expect(md).toContain('`[完整学科]`（4-6 条）')
+    expect(md).toContain('key_stages')
+    expect(md).toContain('严格自洽')
+    expect(md).toContain('[单点概念]')
+    expect(md).toContain('[技能模块]')
+    expect(md).toContain('[完整学科]')
+    expect(md).toContain('1-2 条')
+    expect(md).toContain('2-3 条')
+    expect(md).toContain('4-6 条')
   })
 
   it('goal-conversation：不在对话里报总账（总学时/总坐学数交给路径卡片）', () => {
     const md = prompt('skill:goal-conversation')
-    // 2026-12-06 契约改版：「时间物理边界」条承载不报总账
     expect(md).toContain('严禁采集、估算或播报总学时、总周数、总课次')
-    expect(md).toContain('节奏统一用「每次」表达')
+    expect(md).toContain('「每次」')
   })
 
   it('goal-conversation：只给主题先补基线，不按身份分流、不直接进 proposing', () => {
     const md = prompt('skill:goal-conversation')
-    // 2026-12-06 契约改版：第一性规则以 clarification 闭合门槛表达
-    expect(md).toContain('clarification.core.question 必须具体到能决定第一站')
+    expect(md).toContain('clarification.core.question')
+    expect(md).toContain('决定第一站')
     expect(md).toContain('不靠身份标签分流')
-    expect(md).toContain('缺口未闭合时平台会拦截并改写为提问')
+    expect(md).toContain('拦截并改写为提问')
   })
 
   it('goal-conversation：零代码原型走低代码，不默认塞 Python 模板', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('零代码原型默认走可视化低代码')
+    expect(md).toContain('可视化低代码')
   })
 
   it('goal-conversation：论文/毕设场景用标准术语，不承诺土话能写进论文', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('论文/毕设必须使用标准术语而非土话比喻')
+    expect(md).toContain('标准术语')
     // 领域知识（Agent 四模块/ReAct/Trace）不进通用目标澄清提示词。
     expect(md).not.toContain('Agent 原理的标准四模块')
     expect(md).not.toContain('Thought → Action → Observation')
@@ -70,37 +73,36 @@ describe('goal/path/stage prompt realism guards', () => {
 
   it('goal-conversation：工作/开发场景只是背景，不把知识学习改写成产品方案', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('工作/开发背景只是应用背景（填 applicationContext）')
+    expect(md).toContain('applicationContext')
+    expect(md).toContain('targetDiscipline')
     expect(md).toContain('不得把知识学习改写成工作交付')
-    expect(md).toContain('真正要学的学科/知识体系才是主语（填 targetDiscipline）')
   })
 
   it('goal-conversation：方向先给、问题后置，用户说「都要」不再拆分选择', () => {
     const md = prompt('skill:goal-conversation')
-    // 2026-12-06 契约改版：方向先给 / 单问合并进「自然人话与对话节奏」+「四个判断维度」
     expect(md).toContain('首轮最多 1 问')
-    expect(md).toContain('多目标一次只装 1 个主导目标')
-    expect(md).toContain('不靠身份标签分流')
+    expect(md).toContain('1 个主导目标')
   })
 
   it('goal-conversation：加深度只叠加、不把第一站换成论文精读', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('要求加深度时保留原直觉入口、仅在其后叠加学术层')
-    expect(md).toContain('深度诉求与时间冲突时收缩范围而不降级深度')
+    expect(md).toContain('保留原直觉入口')
+    expect(md).toContain('叠加学术层')
+    expect(md).toContain('不降级深度')
   })
 
   it('goal-conversation：规划期只报菜名、不提前拆解案例', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('规划期只报案例清单不揭课程底牌')
+    expect(md).toContain('案例清单')
+    expect(md).toContain('不揭课程底牌')
   })
 
   it('goal-conversation：时间口径按单次节奏，不拿上限当默认值', () => {
     const md = prompt('skill:goal-conversation')
     // 时间降维：物理边界（单次坐姿/外部截止/环境约束）可采集，总学时/周数不采集也不播报
-    expect(md).toContain('物理边界')
-    expect(md).toContain('`timePerSessionMin`')
-    expect(md).toContain('`deadline`')
-    expect(md).toContain('`environment`')
+    expect(md).toContain('timePerSessionMin')
+    expect(md).toContain('deadline')
+    expect(md).toContain('environment')
     expect(md).toContain('严禁采集、估算或播报总学时、总周数、总课次')
     expect(md).not.toContain('单点概念 objectiveScopeHours 硬上限 1.2h')
     expect(md).not.toContain('轻起步 objectiveScopeHours 硬上限 2h')
@@ -108,16 +110,15 @@ describe('goal/path/stage prompt realism guards', () => {
 
   it('goal-conversation：默认假设不逐轮播报，不写「你没说」', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('reply 不逐条播报「你没说、我先按」')
-    expect(md).toContain('直接写入 assumptions 并推进提案')
+    expect(md).toContain('不逐条播报')
+    expect(md).toContain('assumptions')
   })
 
   it('goal-conversation：说话像懂行的真人，不像客服或教材', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('接住对方的具体画面，再说人话')
-    expect(md).toContain('不用客服套话与内部术语')
+    expect(md).toContain('客服套话与内部术语')
     expect(md).toContain('不暴露系统机制或字段名')
-    // 客服套话与内部词只能在规则里出现，reply 明确禁用。
+    // 客服套话示例仍保留在禁用清单里（不锁整句语气描述）。
     expect(md).toContain('你这边')
     // 三段式模板已删除，避免每轮先做总结。
     expect(md).not.toContain('先 1-2 句总结已理解的内容')
@@ -132,21 +133,23 @@ describe('goal/path/stage prompt realism guards', () => {
 
   it('goal-conversation：考试类型进入决定性维度，双题型必须进预计产出', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('应试类先定考试类型、考期、考纲范围与题型')
-    expect(md).toContain('考试类可同问考期与类型')
-    expect(md).toContain('含主观题时 first_deliverable 必须含成段输出')
+    expect(md).toContain('考试类型')
+    expect(md).toContain('考期')
+    expect(md).toContain('考纲范围')
+    expect(md).toContain('题型')
+    expect(md).toContain('成段输出')
   })
 
   it('goal-conversation：not_judgeable 不排路径，禁止先提案再拒单', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('当 `platform_judgment=not_judgeable`（物理动作/作品手感类）时')
-    expect(md).toContain('落 `stage=completed`')
-    expect(md).toContain('绝不输出 confirmedProposal 或假打卡任务')
+    expect(md).toContain('not_judgeable')
+    expect(md).toContain('stage=completed')
+    expect(md).toContain('绝不输出 confirmedProposal')
   })
 
   it('goal-conversation：first_deliverable 锚定认知可见物，不排线下打卡/物质采购', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('不是线下打卡、代办业务、拍视频或去线下买材料')
+    expect(md).toContain('认知产物')
     // 习惯类 2 微步线下签约已于 v19 退役，不得回潮
     expect(md).not.toContain('线下签约')
     expect(md).toContain('准入红线')
@@ -272,16 +275,14 @@ describe('goal/path/stage prompt realism guards', () => {
     expect(md).toContain('基准锚缺失')
   })
 
-  it('path：修复跨文件硬冲突（instance / cognitiveDesign / 错位评审项）', () => {
+  it('path：修复跨文件硬冲突，cognitiveDesign 彻底退役', () => {
     const planning = prompt('skill:path-planning')
     const reviewer = prompt('skill:path-reviewer')
     // scope=instance 不再等同一次性操作，与 goal 层和新 triage 同口径。
     expect(planning).toContain('scope=instance 只表示验收对象是一份具体材料或一次真实决策')
     expect(planning).toContain('只有 kind=do 且 baseline 没有证据时才是真一次性操作')
-    // cognitiveDesign 只保留“已退役、不再输出”的声明，不再要求模型镜像一份。
-    expect(planning).not.toContain('cognitiveDesign = cognitiveCore')
-    expect(planning).not.toContain('cognitiveDesign 只是兼容镜像')
-    expect(planning).toContain('`cognitiveDesign` 不再由模型输出')
+    // 字段与「不要输出」负向声明一起退役：normalize 层会自动补齐，提示词不再浪费注意力。
+    expect(planning).not.toContain('cognitiveDesign')
     // 课节/排版检查不属于骨架评审器。
     expect(reviewer).not.toContain('同一阶段两课核心动词相同')
     expect(reviewer).not.toContain('字体行距')

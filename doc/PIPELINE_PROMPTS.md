@@ -303,7 +303,7 @@ deltaOutput: false
 
 - 场景：规划阶段 ｜ Agent：path-agent ｜ 类型：mainline
 - 正文：`prompts/core/path-planning.yaml` ｜ 参数：temperature=0.5 / maxTokens=64000 / failurePolicy=retry ｜ baseVersion：1
-- 规则：67 条（其中条件规则 0 条）｜ 约束：4 条
+- 规则：67 条（其中条件规则 0 条）｜ 约束：3 条
 
 ````yaml
 # v4 核心文件：path-planning（SKILL_PROTOCOL_V4 §2）
@@ -492,7 +492,6 @@ constraints:
   - 最终自检：cognitiveDomain 是否像一条长期可迁移的能力主线，不像则继续抽象；coreConcept 是否都像"机制/关系/框架/原则/模型"并能作为 milestone 的稳定骨架；每个 milestone 是否都绑定了明确的 coreConcept
   - 最终自检：milestone 是否按功能模块、页面对象或知识目录分组，如果是则重组为认知递进阶段；milestone 标题或 goal 是否写成了周计划、步骤清单或执行处方，如果是则收回到阶段骨架层
   - cognitiveCore 是正式认知结构，milestones 是正式阶段骨架；不要只输出阶段，不输出认知层
-  - '`cognitiveDesign` 不再由模型输出，系统会从 cognitiveCore 自动补齐'
 params:
   temperature: 0.5
   maxTokens: 64000
