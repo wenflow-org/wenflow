@@ -702,7 +702,7 @@
             <!-- 头部一行：左「小测」签 + 右「跳过」（2026-11-06 走查：原来跳过在底部
                  与提交并排另占一行，一张小测卡被上下两条动作行夹住，高度近 40%） -->
             <div class="checkpoint__head-top">
-              <span class="checkpoint__badge">小测</span>
+              <span class="checkpoint__badge">你的判断</span>
               <span
                 v-if="checkpoint.allowSkip !== false && !checkpointPending && !checkpointSubmitting"
                 class="checkpoint__skip"
@@ -749,7 +749,7 @@
               <span class="checkpoint__text" v-html="formatMessage(opt.text)"></span>
             </label>
           </template>
-          <textarea v-else v-model="answerText" class="checkpoint__input" rows="3" :disabled="checkpointPending || checkpointSubmitting" placeholder="写下你的答案…"></textarea>
+          <textarea v-else v-model="answerText" class="checkpoint__input" rows="3" :disabled="checkpointPending || checkpointSubmitting" placeholder="说说你的判断和依据…"></textarea>
           <div
             v-if="checkpointFeedback"
             class="checkpoint__feedback"
@@ -766,7 +766,7 @@
               @click="submitCheckpointFromUi"
               @keydown.enter="submitCheckpointFromUi"
               @keydown.space.prevent="submitCheckpointFromUi"
-            >{{ checkpointPending ? '判定中…' : '提交' }}</span>
+            >{{ checkpointPending ? '看一下…' : '确认判断' }}</span>
             <span
               v-if="checkpointSubmitting && !checkpointStreaming"
               class="btn-ghost"
@@ -788,7 +788,7 @@
                用户不答直接继续聊 → 本节后面一道新小测都不会再出，而界面原先零提示。
                触发取「有待答小测时用户又发了一条消息」这一确定信号，不引入计时器。 -->
           <p v-if="checkpointWalkedPast" class="checkpoint__aside">
-            这道题先留着：答完或跳过之后，本节才会出新的小测。
+            这道先留着：答完或跳过之后，本节才会继续往下问。
           </p>
           </div>
         </Transition>
@@ -897,7 +897,7 @@
             class="composer__yield"
             @click="composerForcedOpen = true"
           >
-            <span class="composer__yield-text">这道小测请在卡片里作答</span>
+            <span class="composer__yield-text">这道请在卡片里作答</span>
             <span class="composer__yield-cta">直接提问 ›</span>
           </button>
         </div>
@@ -950,7 +950,7 @@
               rows="1"
               maxlength="800"
               :disabled="completed || finalizing"
-              :placeholder="checkpoint && !completed ? '小测请在题目卡作答…' : exitTicket?.status === 'pending' ? '在这里独立作答课末题…' : '写下你的答案或卡点…'"
+              :placeholder="checkpoint && !completed ? '这道请在卡片里作答…' : exitTicket?.status === 'pending' ? '在这里独立作答课末题…' : '写下你的判断或卡点…'"
               @keydown.enter.exact.prevent="send"
               @paste="onComposerPaste"
             ></textarea>
@@ -2991,12 +2991,15 @@ async function boot(opts?: { auto?: boolean }) {
     } else {
       // 新开课（含接续/重学/首课）：保留 AI 的真实教学开场白（承接上节/切入本节）
       if (openingText) pushMsg({ role: 'ai', text: openingText, time: nowTime() });
-      // 摸底 question 不再单独成待答气泡：有动作选项时收进面板作一行可选引导（想答打字、不答选动作直接开始）；
-      // 无动作选项（纯 question 开场）时仍作为气泡，避免问题无处安放
+      // 摸底 question 只作面板上一行可选引导，**不再单独成气泡**（2026-12-07 开场割裂修复）：
+      // 此前无动作选项时会把 question 再 push 成第二条 AI 消息，而提问往往已写在开场白正文里，
+      // 第一屏就成了「两个老师接力」。后端已保证 message 自带开放问题时 question 为空；
+      // 这里即使收到 question，也只在正文尚未包含它时补一行，绝不另起一条气泡。
       const qActions = (s.opening?.quickReplies || []).map((q: Record<string, any>) => q.text || q).filter(Boolean);
       if (s.opening?.question) {
-        if (qActions.length) openingQuestion.value = String(s.opening.question);
-        else pushMsg({ role: 'ai', text: String(s.opening.question), time: nowTime() });
+        const questionText = String(s.opening.question);
+        const alreadyInBody = String(openingText || '').replace(/\s+/g, '').includes(questionText.replace(/\s+/g, ''));
+        if (!alreadyInBody) openingQuestion.value = questionText;
       }
       quickReplies.value = qActions;
     }
@@ -3055,9 +3058,12 @@ async function boot(opts?: { auto?: boolean }) {
               .filter(Boolean);
             if (restoredReplies.length) quickReplies.value = restoredReplies;
             if (openingAnalysis?.question) {
-              // 与直播同口径：有动作选项 → question 收进面板；没有动作选项 → question 自己成气泡
-              if (restoredReplies.length) openingQuestion.value = String(openingAnalysis.question);
-              else pushMsg({ role: 'ai', text: String(openingAnalysis.question), time: nowTime() });
+              // 与直播同口径（2026-12-07）：question 只进面板，不成第二条气泡；
+              // 开场白正文已经包含同一句时不再重复显示。
+              const restoredQuestion = String(openingAnalysis.question);
+              const firstAssistantText = String(nonPeerMessages.find((m) => m.role === 'assistant')?.content || '');
+              const alreadyInBody = firstAssistantText.replace(/\s+/g, '').includes(restoredQuestion.replace(/\s+/g, ''));
+              if (!alreadyInBody) openingQuestion.value = restoredQuestion;
             }
             // 伴学历史回填进伴学浮窗（刷新后不丢失）：
             // ① 主动伴学 = peer 标记消息；② 自动触发伴学 = assistant 消息内嵌的 peerMessage

@@ -133,7 +133,9 @@ describe('待答小测被越过：说明后果，而不是让用户以为小测�
     await sendText(w, '先跳过这题，我想问个别的');
 
     expect(w.find('.checkpoint__aside').exists(), '越过小测后必须说明后果').toBe(true);
-    expect(w.find('.checkpoint__aside').text()).toContain('本节才会出新的小测');
+    // 2026-12-07 文案收口语：小测改称「这道」（页面 badge 也从「小测」改为「你的判断」），
+    // 后果说明同步写成「本节才会继续往下问」——不再出现「新的小测」这种考试腔。
+    expect(w.find('.checkpoint__aside').text()).toContain('本节才会继续往下问');
 
     w.unmount();
   });

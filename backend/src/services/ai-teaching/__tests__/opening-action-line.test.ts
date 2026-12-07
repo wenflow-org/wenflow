@@ -103,6 +103,34 @@ describe('ensureOpeningActionLine：开场恒有可点动作', () => {
   });
 });
 
+describe('开场割裂：message 已含开放问题时不另起 question（2026-12-07）', () => {
+  it('example-first + message 自带问号 + 无快选 → question 清空，只在一条行动线里提问', () => {
+    const result = ensureOpeningActionLine({
+      message: '你手上那份表就四列：日期、渠道、金额、退款。先看一眼——哪一列最容易在月底算错？',
+      question: '哪一列最容易在月底算错？',
+      quickReplies: [],
+      mode: 'example-first',
+    }, context);
+
+    // 后端不再把同一句问题同时放进气泡与面板；前端也就不会推成第二条 AI 气泡。
+    expect(result.question).toBe('');
+    expect(result.message).toContain('哪一列最容易在月底算错');
+  });
+
+  it('message 未含问号时：自动补动作后 question 仍让位（一条行动线，问题由动作承接）', () => {
+    const result = ensureOpeningActionLine({
+      message: '你手上那份表就四列。',
+      question: '你觉得哪一列最容易被算错？',
+      quickReplies: [],
+      mode: 'example-first',
+    }, context);
+
+    // 非 predict 模式只要存在动作出口，question 就让位——否则气泡与面板会出现两个入口。
+    expect(result.question).toBe('');
+    expect(result.quickReplies.length).toBeGreaterThan(0);
+  });
+});
+
 describe('ensureOpeningActionLine：predict 的选项是立场，不是流程预告（2026-11-26）', () => {
   const message = '「万物是水」「人不能两次踏入同一条河」「美是美的理念」「未经省察的人生不值得过」四句摆在一起。';
   const question = '这四句里，哪一句的问法可能被换过？';
