@@ -279,7 +279,7 @@
           "interactionMode": "snapshot",
           "contractFields": 0,
           "ruleCount": 67,
-          "constraintCount": 3,
+          "constraintCount": 4,
           "conditionalRuleCount": 0,
           "phases": [
             "core-path-generated",
@@ -1861,7 +1861,7 @@
       "interactionMode": "snapshot",
       "contractFields": 0,
       "ruleCount": 67,
-      "constraintCount": 3,
+      "constraintCount": 4,
       "conditionalRuleCount": 0,
       "phases": [
         "core-path-generated",
