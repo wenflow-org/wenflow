@@ -86,7 +86,7 @@ describe('运营中心：空壳「运营待办」页签下线', () => {
     const w = mount(OpsHub)
     await flushPromises()
 
-    expect(w.findAll('.tabs .tab').map((t) => t.text())).toEqual(['反馈', '成就', '公告', '站内通知'])
+    expect(w.findAll('.tabs .tab').map((t) => t.text())).toEqual(['反馈', '成就', '公告', '站内通知', '专题与资料'])
     expect(w.find(`[role="tab"][aria-selected="true"]`).text()).toBe('反馈')
     expect(w.findComponent(Feedback).exists(), '默认页签直接是反馈表').toBe(true)
     // 行动队列（原待办页签）与它的空态/清零行都不存在

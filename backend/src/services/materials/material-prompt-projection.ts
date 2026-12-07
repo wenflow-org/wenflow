@@ -172,6 +172,81 @@ export const TEACHING_MATERIAL_LIMITS: PromptMaterialLimits = {
   maxTldrChars: 300,
 };
 
+/**
+ * 开放专题包档位（2026-12-07）：专题包可挂 12 份资料，三处投影同步放宽份数、
+ * **同时收紧单份载荷**，把总字符预算压在可接受区间（path ≈ 18k / stage ≈ 12k / teaching ≈ 10k）。
+ *
+ * 为什么必须同时放宽份数：若只在 path 放 12 而 stage/teaching 仍 3，
+ * 后 9 份资料永远不会被任务与课堂引用，验收门 G2（引用覆盖 ≥60%）必然失败。
+ * 为什么收紧单份：12 × 原 path 档（24 节 + 12 要点）≈ 45k 字符，会挤占路径提示词预算。
+ *
+ * 无专题包的请求**不走**这三档，仍用上面的 3 份档位——存量行为零变化。
+ */
+export const TOPIC_PATH_MATERIAL_LIMITS: PromptMaterialLimits = {
+  maxMaterials: 12,
+  maxSections: 10,
+  maxKeyPoints: 5,
+  maxTldrChars: 300,
+};
+
+export const TOPIC_STAGE_MATERIAL_LIMITS: PromptMaterialLimits = {
+  maxMaterials: 12,
+  maxSections: 5,
+  maxKeyPoints: 3,
+  maxTldrChars: 200,
+};
+
+export const TOPIC_TEACHING_MATERIAL_LIMITS: PromptMaterialLimits = {
+  maxMaterials: 12,
+  maxSections: 4,
+  maxKeyPoints: 3,
+  maxTldrChars: 200,
+};
+
+export type MaterialScope = 'default' | 'topic';
+
+/** 按有无专题包选档：无专题恒等于既有常量（逐字段相等，存量零变化）。 */
+export function limitsForMaterialScope(
+  layer: 'path' | 'stage' | 'teaching',
+  scope: MaterialScope = 'default'
+): PromptMaterialLimits {
+  if (scope !== 'topic') {
+    return layer === 'path'
+      ? PATH_MATERIAL_LIMITS
+      : layer === 'stage'
+        ? STAGE_MATERIAL_LIMITS
+        : TEACHING_MATERIAL_LIMITS;
+  }
+  return layer === 'path'
+    ? TOPIC_PATH_MATERIAL_LIMITS
+    : layer === 'stage'
+      ? TOPIC_STAGE_MATERIAL_LIMITS
+      : TOPIC_TEACHING_MATERIAL_LIMITS;
+}
+
+/** 资料包的份数上限（打包与挂载净化共用）：专题包 12 份，其余 3 份。 */
+export const MAX_TOPIC_PACK_MATERIALS = 12;
+
+/** 判断 normalizedInput / 路径模板是否由专题包生成（挂载点写入的标记）。 */
+export function hasTopicPackScope(container: unknown): boolean {
+  if (!container || typeof container !== 'object') return false;
+  const record = container as {
+    topicPackId?: unknown;
+    topicScope?: unknown;
+    resources?: { topicPackId?: unknown };
+    normalizedInput?: { topicPackId?: unknown; resources?: { topicPackId?: unknown } };
+  };
+  const candidates = [
+    record.topicPackId,
+    record.resources?.topicPackId,
+    record.normalizedInput?.topicPackId,
+    record.normalizedInput?.resources?.topicPackId,
+  ];
+  if (candidates.some((value) => typeof value === 'string' && value.trim())) return true;
+  const scope = record.topicScope as { id?: unknown } | undefined;
+  return typeof scope?.id === 'string' && scope.id.trim().length > 0;
+}
+
 export interface PromptMaterialSection {
   id: string | null;
   title: string | null;
@@ -392,9 +467,18 @@ export function extractPromptMaterials(
   preferredSectionOrder?: ReadonlyMap<string, number> | null,
   coverageQuota?: boolean
 ): PromptMaterial[] | null {
+  // 专题包自动升档（2026-12-07）：调用方仍传既有三档常量，这里按容器是否专题生成替换。
+  // 只有「恰好传入三大基础常量」才替换——传自定义 limits 的调用方保持原样（显式优先）。
+  const effectiveLimits = limits === PATH_MATERIAL_LIMITS
+    ? limitsForMaterialScope('path', hasTopicPackScope(container) ? 'topic' : 'default')
+    : limits === STAGE_MATERIAL_LIMITS
+      ? limitsForMaterialScope('stage', hasTopicPackScope(container) ? 'topic' : 'default')
+      : limits === TEACHING_MATERIAL_LIMITS
+        ? limitsForMaterialScope('teaching', hasTopicPackScope(container) ? 'topic' : 'default')
+        : limits;
   return buildPromptFriendlyMaterials(
     resolvePromptMaterialPacks(container),
-    limits,
+    effectiveLimits,
     window,
     preferredSectionOrder,
     coverageQuota

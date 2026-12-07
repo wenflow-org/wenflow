@@ -27,6 +27,7 @@ import { autopilotService } from '../virtual-lab/autopilot.service';
 import { startSimulatedDayScheduler } from '../services/virtual-lab/simulated-day-scheduler';
 import { startDeadlinePaceScheduler } from '../services/learner/deadline-pace-scheduler';
 import { auditCleanupService } from '../services/audit-cleanup.service';
+import { failInterruptedValidationRuns } from '../services/topic-pack/topic-pack-validation.service';
 import { logRetentionService } from '../services/log-retention.service';
 import { virtualSessionReclaimService } from '../virtual-lab/session-reclaim.service';
 import { backgroundTaskTracker, runBackgroundTask } from '../services/background-task-tracker.service';
@@ -68,6 +69,13 @@ export async function runVirtualLabStartupRecovery(): Promise<void> {
     });
   });
   autopilotService.startReconcileScheduler();
+  // 专题验课也是后台跑批：进程重启后 DB 里的 running 行没人收尾，
+  // 不对账的话抽屉会永远显示「跑批中」。
+  await failInterruptedValidationRuns().catch((err) => {
+    logger.warn('[startup] 专题验课僵尸运行对账失败（不阻断启动）', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  });
   await virtualSessionReclaimService.runFastReclaimOnce().catch((err) => {
     logger.warn('[startup] 虚拟会话短周期收敛失败（不阻断启动）', {
       error: err instanceof Error ? err.message : String(err),

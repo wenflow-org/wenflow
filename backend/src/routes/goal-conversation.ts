@@ -249,6 +249,16 @@ function getMaterialIds(body: any): string[] | undefined {
 }
 
 /**
+ * 开放专题包入口（2026-12-07）：只做形态清洗，包是否存在/可开放由 service 校验
+ * （`resolveEntryTopicPack`）。非法形态按未提供处理——不让脏参数把会话变成 500。
+ */
+function getTopicPackId(body: any): string | undefined {
+  const raw = body?.topicPackId;
+  const id = typeof raw === 'string' ? raw.trim() : '';
+  return id && id.length <= 64 ? id : undefined;
+}
+
+/**
  * 前置自测作答（2026-11-02）：面板内本地作答、随「确认」一次性提交。
  * 这里只做形态过滤；逐项字段校验与判分合并由
  * `services/learning/goal-probe-answers.normalizeProbeAnswerInput` 负责。
@@ -280,7 +290,8 @@ router.post('/start', authMiddleware, goalConversationUserLimiter, async (req: R
       { userId, action: 'start', idempotencyKey },
       () => requirementOrchestrator.start(userId, goal, {
         contextMode: getContextMode(req.body),
-        materialIds: getMaterialIds(req.body)
+        materialIds: getMaterialIds(req.body),
+        topicPackId: getTopicPackId(req.body)
       })
     );
 
@@ -554,6 +565,10 @@ router.get('/:conversationId', authMiddleware, async (req: Request, res: Respons
               // #251③：恢复信封同样透出分诊结论（与 POST /reply 的 final 信封同口径），
               // 否则用户重进已完成会话时前端拿不到本轮 responseTriage.mode。
               ...(conversation.responseTriage ? { responseTriage: conversation.responseTriage } : {}),
+              // 显式挂载口径与专题归属（恢复信封）：前端据此还原挂载状态与专题入口条，
+              // 缺此两者会把有挂载的会话读成「未声明」，重进后挂载状态被静默重置。
+              materialIds: conversation.materialIds ?? null,
+              topicPackId: conversation.topicPackId ?? null,
               collected: conversation.collected || {}
             }
           }

@@ -242,7 +242,7 @@ describe('运营中心宿主：只剩内容运营四页签', () => {
   it('四个系统页签已迁出（2026-11-01 → 系统设置）；空壳「运营待办」也已下线（2026-11-09）', async () => {
     const w = await mountWithRouter(OpsHub)
     const tabs = w.findAll('.tabs .tab').map((t) => t.text())
-    expect(tabs).toEqual(['反馈', '成就', '公告', '站内通知'])
+    expect(tabs).toEqual(['反馈', '成就', '公告', '站内通知', '专题与资料'])
     // 零待办时页签不挂角标（2026-12-05 方案 A：有值才显示）
     expect(w.findAll('.tab__count')).toHaveLength(0)
     expect(w.find('.mk-status').exists(), '宿主无状态条（信息各归其位）').toBe(false)

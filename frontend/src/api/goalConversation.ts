@@ -97,6 +97,10 @@ export interface GoalConversationEnvelope {
         confirmedProposal?: Record<string, unknown> | null;
         confidenceScores?: Record<string, unknown> | null;
         collected?: Record<string, unknown>;
+        /** 显式挂载列表（GET 恢复直投影）：null/缺省=未声明（自动扫库语义），数组（含 []）=显式口径 */
+        materialIds?: string[] | null;
+        /** 专题包归属（开放专题包入口创建的会话） */
+        topicPackId?: string | null;
       };
     };
   };
@@ -142,6 +146,11 @@ interface GoalConversationRequestOptions {
    * ——路径生成只使用这些资料，[] 表示零注入。整包覆盖会话挂载列表。
    */
   materialIds?: string[];
+  /**
+   * 专题包 id（开放专题包入口，仅 start 生效）：服务端据此注入专题边界声明与包内资料全集。
+   * 会话落库后由服务端记住，后续回合无需再传。
+   */
+  topicPackId?: string;
   /** 回合幂等键：SSE 断线回退非流式时复用同一 key，避免服务端重复调用模型 */
   idempotencyKey?: string;
 }
@@ -160,6 +169,7 @@ export async function startGoalConversation(
     input: { text },
     contextMode: options.contextMode || 'recent',
     ...(options.materialIds !== undefined ? { materialIds: options.materialIds } : {}),
+    ...(options.topicPackId ? { topicPackId: options.topicPackId } : {}),
   }, { timeout: AI_REQUEST_TIMEOUT, ...(headers ? { headers } : {}) }) as GoalConversationApiResponse;
 
   return response.data;
@@ -225,7 +235,7 @@ export interface GoalStreamHandlers {
 async function streamGoalRequest(
   action: GoalStreamAction,
   conversationId: string | null,
-  payload: { text?: string; contextMode?: GoalConversationContextMode; confirmProposal?: boolean; probeAnswers?: GoalProbeAnswer[]; adjustments?: string; materialIds?: string[] },
+  payload: { text?: string; contextMode?: GoalConversationContextMode; confirmProposal?: boolean; probeAnswers?: GoalProbeAnswer[]; adjustments?: string; materialIds?: string[]; topicPackId?: string },
   handlers: GoalStreamHandlers = {}
 ): Promise<GoalConversationEnvelope> {
   const { onDelta, onActivity, signal, idempotencyKey } = handlers;
@@ -240,6 +250,7 @@ async function streamGoalRequest(
   if (payload.confirmProposal === true) body.confirmProposal = true;
   if (payload.probeAnswers?.length) body.probeAnswers = payload.probeAnswers;
   if (payload.materialIds !== undefined) body.materialIds = payload.materialIds;
+  if (payload.topicPackId) body.topicPackId = payload.topicPackId;
   if (payload.adjustments !== undefined) body.adjustments = payload.adjustments;
 
   return new Promise<GoalConversationEnvelope>((resolve, reject) => {
@@ -320,7 +331,8 @@ export async function streamStartGoalConversation(
   return streamGoalRequest('start', null, {
     text,
     contextMode: options.contextMode,
-    materialIds: options.materialIds
+    materialIds: options.materialIds,
+    topicPackId: options.topicPackId
   }, handlers);
 }
 

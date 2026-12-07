@@ -101,6 +101,9 @@ export const SANDBOX_EXTRA_KEYS: Record<string, string[]> = {
     // 否则 strict 对账判失败（sandbox-path-unregistered / sandbox-ref-unregistered）。
     'pathTopology',
     'normalizedInput.pathTopologyHint',
+    // 开放专题包边界（2026-12-07）：path.coordinator 在单一挂载点把会话快照的
+    // `topicScope {title,audience,include,exclude}` 写进 normalizedInput，path-planning 据此守排除项。
+    'normalizedInput.topicScope',
   ],
   'teaching-agent': [
     'session.messages',

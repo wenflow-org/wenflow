@@ -15,6 +15,7 @@ import achievementsRoutes from '../routes/achievements';
 import metricsRoutes from '../routes/metrics';
 import goalConversationRoutes from '../routes/goal-conversation';
 import materialsRoutes from '../routes/materials.routes';
+import topicPacksPublicRoutes from '../routes/topic-packs.routes';
 import agentsRoutes from '../routes/agents';
 import adaptiveGuidanceRoutes from '../routes/adaptive-guidance.routes';
 import adminAuthRoutes from '../routes/admin-auth';
@@ -56,6 +57,7 @@ import adminAchievementsRoutes from '../routes/admin/achievements';
 import adminLearningContentRoutes from '../routes/admin/learning-content';
 import adminExportRoutes from '../routes/admin/export';
 import adminTokenCostRoutes from '../routes/admin/token-cost';
+import adminTopicPacksRoutes from '../routes/admin/topic-packs';
 import adminNotificationsRoutes from '../routes/admin/notifications';
 import notificationsRoutes from '../routes/notifications';
 import aiTeachingRoutes from '../routes/ai-teaching.routes';
@@ -153,6 +155,9 @@ export function registerRoutes(app: express.Express): void {
   // 上传资料路由（用户侧调用；只支持文本型文档，扫描件/老格式在接口层拒收并告知）
   app.use('/api/materials', fullProjectionAuth, acpContextMiddleware('user'), materialsRoutes);
 
+  // 开放专题包入口（用户侧只读：专题元信息 + 资料 chips；安全子集见 routes/topic-packs.routes.ts）
+  app.use('/api/topic-packs', fullProjectionAuth, acpContextMiddleware('user'), topicPacksPublicRoutes);
+
   // 其他路由（保持原有认证）
   // 注意：具体路由必须在通用路由之前注册！
   app.use('/api/auth', authRoutes);
@@ -209,6 +214,8 @@ export function registerRoutes(app: express.Express): void {
   // 站内通知管理（全员/定向推送）：管理权限 + 审计中间件挂载
   app.use('/api/admin/notifications', ...adminRouteMiddleware, adminNotificationsRoutes);
   app.use('/api/admin/token-cost', ...adminRouteMiddleware, adminTokenCostRoutes);
+  // 开放专题包（B 端「运营中心 → 专题与资料」）：CRUD + 三源资料同步 + 会话聚合
+  app.use('/api/admin/topic-packs', ...adminRouteMiddleware, adminTopicPacksRoutes);
   app.use('/api/admin/prompt-lab', ...adminRouteMiddleware, promptLabRoutes);
   app.use('/api/admin', ...adminRouteMiddleware, adminPlatformRoutes);
   app.use('/api/users', dashboardProjectionAuth, acpContextMiddleware('user'), userRoutes);

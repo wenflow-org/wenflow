@@ -5,7 +5,12 @@ import { logger } from '../../utils/logger';
 import { assessPlanningSourceHonesty } from '../../services/learning/generation/stage-subtask-quality';
 import { resolvePathTopologyPolicy } from '../../services/learning/path-topology-policy';
 import { auditMilestoneRationales, isClarificationEnforceEnabled } from '../../services/learning/goal-clarification-contract';
-import { buildPromptFriendlyMaterials, type PromptMaterial } from '../../services/materials/material-prompt-projection';
+import {
+  buildPromptFriendlyMaterials,
+  hasTopicPackScope,
+  limitsForMaterialScope,
+  type PromptMaterial,
+} from '../../services/materials/material-prompt-projection';
 import { assessMaterialRefCoverage } from '../../services/materials/material-ref-coverage.service';
 import { normalizeMaterialRefs } from '../../services/materials/material-refs';
 import { formatScopeForPrompt, measureScopeCoverage, type SubjectScope } from '../../services/learning/subject-scopes';
@@ -361,6 +366,26 @@ export function buildPromptFriendlyClarification(clarification: any) {
   };
 }
 
+/**
+ * 开放专题包边界声明 → 提示词友好投影（2026-12-07）。
+ *
+ * 只保留模型需要遵守的三项：专题名、适用对象、排除项。
+ * `include` 不进提示词——它是给运营看的作用域说明，进提示词会诱导模型把范围当阶段清单
+ * （与既有「资料目录不是课程目录」同一条教训）。
+ */
+export function buildPromptFriendlyTopicScope(scope: any) {
+  if (!scope || typeof scope !== 'object') return null;
+  const title = normalizePromptString(scope.title);
+  const exclude = normalizePromptStringArray(scope.exclude);
+  const audience = normalizePromptString(scope.audience);
+  if (!title && exclude.length === 0) return null;
+  return {
+    ...(title ? { title } : {}),
+    ...(audience ? { audience } : {}),
+    exclude,
+  };
+}
+
 export function buildPromptFriendlyNormalizedInput(normalizedInput: any) {
   if (!normalizedInput || typeof normalizedInput !== 'object') return null;
 
@@ -383,6 +408,12 @@ export function buildPromptFriendlyNormalizedInput(normalizedInput: any) {
     ? normalizedInput.planningHints
     : null;
   const clarification = buildPromptFriendlyClarification(normalizedInput.clarification);
+  const topicScope = buildPromptFriendlyTopicScope(normalizedInput.topicScope);
+  // 专题包资料按 12 份档位投影（无专题时与既有 3 份档位逐字段相同）。
+  const pathMaterials = buildPromptFriendlyMaterials(
+    resources.materials,
+    limitsForMaterialScope('path', hasTopicPackScope(normalizedInput) ? 'topic' : 'default')
+  );
   return {
     normalizedInput: {
       version: normalizePromptString(normalizedInput.version) || '1.0',
@@ -393,6 +424,8 @@ export function buildPromptFriendlyNormalizedInput(normalizedInput: any) {
         : {}),
       // 澄清契约：prompt 里的 rationale 规则必须以它为依据（2026-11-24 补投影）。
       ...(clarification ? { clarification } : {}),
+      // 开放专题包边界（2026-12-07）：exclude 是硬底线，模型据此排除里程碑/任务主题。
+      ...(topicScope ? { topicScope } : {}),
       learnerProfile: {
         surfaceGoal: normalizePromptString(learnerProfile.surfaceGoal),
         motivation: normalizePromptString(learnerProfile.motivation),
@@ -446,9 +479,8 @@ export function buildPromptFriendlyNormalizedInput(normalizedInput: any) {
         // 资料包（用户附件在前、联网采集在后）：**必须进提示词**，否则规则"路径必须长在资料上"
         // 永远拿不到资料（2026-09-22 实测：装配层送达了、投影层却把它裁掉 ⇒ 模型看不见）。
         // 无资料时不出现该键，冷启动行为不变。
-        ...(buildPromptFriendlyMaterials(resources.materials)
-          ? { materials: buildPromptFriendlyMaterials(resources.materials) }
-          : {}),
+        // 专题包（2026-12-07）：按 12 份档位投影，普通请求仍是既有 3 份档位。
+        ...(pathMaterials ? { materials: pathMaterials } : {}),
       },
       successCriteria: {
         observableResult: normalizePromptString(successCriteria.observableResult),

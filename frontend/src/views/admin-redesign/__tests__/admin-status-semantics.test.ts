@@ -128,7 +128,7 @@ describe('R2：OpsHub 失败不得伪装成「已清零」', () => {
     expect(w.find('.oh-queue').exists()).toBe(false)
     expect(w.find(`[role="tab"][aria-selected="true"]`).text()).toBe('反馈')
     const tabLabels = w.findAll('.tabs .tab').map((t) => t.text())
-    expect(tabLabels).toEqual(['反馈', '成就', '公告', '站内通知'])
+    expect(tabLabels).toEqual(['反馈', '成就', '公告', '站内通知', '专题与资料'])
 
     w.unmount()
   })

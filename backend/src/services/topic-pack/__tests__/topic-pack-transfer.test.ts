@@ -1,0 +1,177 @@
+/**
+ * 专题包导入 / 导出（三期）：形状校验、校验和闸门、slug 冲突不覆盖、导入默认 draft。
+ *
+ * 全部走 mock：prisma / 解析器 / 资料存储都不真读写。
+ * 这批断言守的是「共建」场景最容易出事的四件事：
+ * 1. 不认识的版本必须拒绝（结构演进后旧包不能静默导入成半残）；
+ * 2. 正文校验和不匹配的份必须拒收（不能把改过的文件当成原包资料）；
+ * 3. 同名包不覆盖，自动加后缀（共建时同名是常态）；
+ * 4. 导入出来的包默认 draft、入口关闭（未经审阅的包不得直接对外）。
+ */
+import { createHash } from 'crypto';
+
+// jest.mock 的工厂在模块提升时执行，只能引用「mock」前缀的变量
+const prismaMock = {
+  topic_packs: {
+    create: jest.fn(),
+    findUnique: jest.fn(),
+    update: jest.fn(),
+  },
+  topic_pack_materials: {
+    upsert: jest.fn(),
+    findUnique: jest.fn(),
+    findMany: jest.fn(),
+  },
+};
+
+const materialStoreMock = {
+  readMaterialFromOwners: jest.fn(),
+  writeMaterial: jest.fn(),
+};
+
+jest.mock('../../../config/database', () => ({ __esModule: true, default: prismaMock }));
+jest.mock('../../materials/material-store', () => materialStoreMock);
+jest.mock('../../materials/document-parser', () => ({
+  MAX_UPLOAD_BYTES: 10 * 1024 * 1024,
+  parseDocument: jest.fn(async (_buf: Buffer, name: string) => ({
+    status: 'ok',
+    markdown: `# ${name}\n\n正文内容足够长，能通过解析闸门。`,
+    ext: '.md',
+    format: 'markdown',
+    structure: { headingCount: 1 },
+    anchors: [],
+    warnings: [],
+  })),
+}));
+
+import { exportTopicPack, importTopicPack, TOPIC_PACK_EXPORT_VERSION } from '../topic-pack-transfer.service';
+import { TopicPackError } from '../topic-pack.service';
+
+function sha256(text: string): string {
+  return `sha256:${createHash('sha256').update(text).digest('hex')}`;
+}
+
+const PACK_ROW = {
+  id: 'pack-1',
+  slug: 'linear-algebra',
+  title: '二次函数专题',
+  summary: '初三专题',
+  audience: '初三学生',
+  scopeInclude: JSON.stringify(['二次函数']),
+  scopeExclude: JSON.stringify(['竞赛题']),
+  status: 'active',
+  entryEnabled: true,
+  accessCodeHash: 'hash',
+  createdBy: 'admin-1',
+  createdAt: new Date('2026-12-07T00:00:00Z'),
+  updatedAt: new Date('2026-12-07T00:00:00Z'),
+  lastSyncedAt: null,
+  _count: { materials: 1 },
+};
+
+const MATERIAL_ROWS = [
+  { materialId: 'm-1', displayName: '第一章.md', sourceKind: 'upload', ordinal: 0, sourceRef: null, contentHash: null, packId: 'pack-1' },
+];
+
+describe('专题包导出', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    prismaMock.topic_packs.findUnique.mockResolvedValue(PACK_ROW);
+    prismaMock.topic_pack_materials.findUnique.mockResolvedValue(null);
+  });
+
+  it('导出声明 + 正文 + 校验和，不含口令哈希/创建人等运维字段', async () => {
+    materialStoreMock.readMaterialFromOwners.mockReturnValue({
+      record: { id: 'm-1', name: '第一章.md' },
+      markdown: '# 第一章\n\n内容',
+      ownerKey: 'topic-pack-1',
+    });
+    prismaMock.topic_pack_materials.findMany.mockResolvedValue(MATERIAL_ROWS);
+
+    const bundle = await exportTopicPack('pack-1');
+
+    expect(bundle.format).toBe('topic-pack');
+    expect(bundle.version).toBe(TOPIC_PACK_EXPORT_VERSION);
+    expect(bundle.pack.scopeExclude).toEqual(['竞赛题']);
+    expect(bundle.materials[0].checksum).toBe(sha256('# 第一章\n\n内容'));
+    expect(JSON.stringify(bundle)).not.toContain('accessCodeHash');
+    expect(JSON.stringify(bundle)).not.toContain('createdBy');
+  });
+});
+
+describe('专题包导入', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    prismaMock.topic_packs.findUnique.mockResolvedValue(null); // slug 不冲突
+    prismaMock.topic_packs.create.mockImplementation(async ({ data }: any) => ({
+      ...PACK_ROW,
+      id: 'pack-new',
+      slug: data.slug,
+      title: data.title,
+      status: data.status,
+      entryEnabled: data.entryEnabled,
+    }));
+    prismaMock.topic_pack_materials.upsert.mockImplementation(async ({ create }: any) => create);
+    materialStoreMock.writeMaterial.mockReturnValue(undefined);
+  });
+
+  const validBundle = (overrides: Record<string, unknown> = {}) => {
+    const markdown = '# 第一章\n\n二次函数的定义与图像。';
+    return {
+      format: 'topic-pack',
+      version: TOPIC_PACK_EXPORT_VERSION,
+      exportedAt: new Date().toISOString(),
+      pack: {
+        slug: 'linear-algebra',
+        title: '二次函数专题',
+        summary: '初三专题',
+        audience: '初三学生',
+        scopeInclude: ['二次函数'],
+        scopeExclude: ['竞赛题'],
+      },
+      materials: [{ displayName: '第一章.md', sourceKind: 'upload', checksum: sha256(markdown), markdown }],
+      ...overrides,
+    };
+  };
+
+  it('合法包：建新包（draft + 入口关闭），逐份解析落库', async () => {
+    const result = await importTopicPack(validBundle(), 'admin-1');
+    expect(result.packId).toBe('pack-new');
+    expect(result.added).toEqual(['第一章.md']);
+    expect(result.failed).toEqual([]);
+    expect(prismaMock.topic_packs.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: 'draft', entryEnabled: false, createdBy: 'admin-1' }),
+    }));
+    expect(materialStoreMock.writeMaterial).toHaveBeenCalledTimes(1);
+  });
+
+  it('正文校验和不匹配：该份拒收，其余照常导入（不整体失败）', async () => {
+    const bundle = validBundle();
+    bundle.materials = [
+      { displayName: '被改过的.md', sourceKind: 'upload', checksum: sha256('原始正文'), markdown: '# 被改过\n\n内容不同。' },
+      { displayName: '正常.md', sourceKind: 'upload', checksum: sha256(bundle.materials.at(0)!.markdown), markdown: bundle.materials.at(0)!.markdown },
+    ];
+    const result = await importTopicPack(bundle, 'admin-1');
+    expect(result.checksumMismatch).toBe(1);
+    expect(result.added).toEqual(['正常.md']);
+    expect(result.failed.map((f) => f.name)).toEqual(['被改过的.md']);
+  });
+
+  it('不认识的版本 / 非专题格式：直接拒绝（不半残导入）', async () => {
+    await expect(importTopicPack(validBundle({ version: 99 }), null)).rejects.toBeInstanceOf(TopicPackError);
+    await expect(importTopicPack(validBundle({ format: 'learner-card' }), null)).rejects.toBeInstanceOf(TopicPackError);
+    expect(prismaMock.topic_packs.create).not.toHaveBeenCalled();
+  });
+
+  it('没有任何资料：拒绝（空壳包对学习者无意义）', async () => {
+    await expect(importTopicPack(validBundle({ materials: [] }), null)).rejects.toBeInstanceOf(TopicPackError);
+  });
+
+  it('slug 冲突：自动加后缀，不覆盖既有包', async () => {
+    prismaMock.topic_packs.findUnique
+      .mockResolvedValueOnce(PACK_ROW) // linear-algebra 已存在
+      .mockResolvedValueOnce(null); // linear-algebra-2 可用
+    const result = await importTopicPack(validBundle(), null);
+    expect(result.slug).toBe('linear-algebra-2');
+  });
+});

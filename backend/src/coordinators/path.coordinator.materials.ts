@@ -15,8 +15,16 @@ import {
   buildPackFromMaterial,
   buildPackFromMaterialAsync,
   MAX_UPLOAD_MATERIAL_PACKS,
+  MAX_TOPIC_PACK_MATERIALS,
 } from '../services/materials/material-pack.builder';
-import { listMaterials, readMaterial, readRecord, type MaterialRecord } from '../services/materials/material-store';
+import {
+  listMaterials,
+  readMaterial,
+  readRecord,
+  readRecordFromOwners,
+  type MaterialRecord,
+} from '../services/materials/material-store';
+import { topicOwnerKey } from '../services/topic-pack/topic-pack.contract';
 import { ensureMaterialQualityVerdicts } from '../services/materials/material-quality-check.service';
 import { materialRecordHasPhraseHit, selectMaterialsRanked } from '../services/materials/material-selection.service';
 import { applyMaterialRerankGate } from '../services/materials/material-rerank.service';
@@ -478,23 +486,37 @@ export async function buildNormalizedGoalInputImpl(this: any,
     const explicitMaterialIds = Array.isArray(input.materialIds)
       ? input.materialIds.map((id) => String(id || '').trim()).filter(Boolean)
       : null;
+    // 开放专题包（2026-12-07）：资料落在 `topic-<packId>` 归属目录，不在学习者账号目录。
+    // 显式挂载按 `[学习者 userId, 专题归属键]` 顺序回退读取（前者优先，同 id 时以学习者自己的为准）。
+    const topicPackId = typeof input.topicPackId === 'string' ? input.topicPackId.trim() : '';
+    const topicOwner = topicPackId ? topicOwnerKey(topicPackId) : '';
+    const materialOwnerKeys = uploadUserId
+      ? topicOwner
+        ? [uploadUserId, topicOwner]
+        : [uploadUserId]
+      : topicOwner
+        ? [topicOwner]
+        : [];
+    // 专题档位：12 份；普通请求仍 3 份。
+    const packLimit = topicPackId ? MAX_TOPIC_PACK_MATERIALS : MAX_UPLOAD_MATERIAL_PACKS;
     let gatedSelected: MaterialRecord[];
     if (explicitMaterialIds !== null) {
       const picked: MaterialRecord[] = [];
       const missing: string[] = [];
       for (const id of explicitMaterialIds) {
         if (picked.some((record) => record.id === id)) continue;
-        const record = uploadUserId ? readRecord(uploadUserId, id) : null;
+        const record = readRecordFromOwners(materialOwnerKeys, id);
         if (record && record.origin !== 'web') picked.push(record);
         else missing.push(id);
       }
       gatedSelected = picked;
-      if (uploadUserId) {
+      if (uploadUserId || topicOwner) {
         logger.info('[path-coordinator] 资料挂载', {
           mode: explicitMaterialIds.length === 0 ? 'explicit-empty' : 'explicit',
           requested: explicitMaterialIds,
           selected: picked.map((record) => record.name),
           missing,
+          topicPackId: topicPackId || undefined,
           query: materialSelectionQuery.slice(0, 120),
         });
       }
@@ -576,7 +598,7 @@ export async function buildNormalizedGoalInputImpl(this: any,
     }
 
     // 附件是主线：用户上传的资料优先进入路径（本地读盘，无网络、无 LLM）
-    const uploadedPacks = await this.resolveUploadedMaterialPacks(input.userId, gatedSelected);
+    const uploadedPacks = await this.resolveUploadedMaterialPacks(input.userId, gatedSelected, packLimit);
     const uploadedMaterialIds = new Set(
       uploadedPacks.map((pack) => pack.pack?.materialId).filter((id): id is string => !!id)
     );
@@ -609,6 +631,14 @@ export async function buildNormalizedGoalInputImpl(this: any,
     const framedNormalizedInput = buildFramedNormalizedInput(normalizedInputV1) || normalizedInputV1;
     if (materialPacks.length > 0 && framedNormalizedInput && typeof framedNormalizedInput === 'object') {
       framedNormalizedInput.resources = { ...(framedNormalizedInput.resources || {}), materials: materialPacks };
+    }
+    // 专题标记与边界声明：投影层按 `topicPackId` 升到 12 份档位，path-planning 按 `topicScope.exclude` 守硬边界。
+    // 普通请求两个键都不写 → 提示词载荷与今天逐键相同。
+    if (topicPackId && framedNormalizedInput && typeof framedNormalizedInput === 'object') {
+      framedNormalizedInput.topicPackId = topicPackId;
+      if (input.topicScope && typeof input.topicScope === 'object') {
+        framedNormalizedInput.topicScope = input.topicScope;
+      }
     }
 
     // L2 声明化装配（只读对账）：状态池形状由 sandbox-resolver 的 path provider 声明，

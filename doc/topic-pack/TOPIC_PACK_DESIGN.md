@@ -1,0 +1,380 @@
+# 开放专题包（Open Topic Pack）设计
+
+> 📌 类型：活规范（B 端专题包的声明契约、三源资料池语义、注入链路与验课口径）｜索引见 [doc/README.md](../README.md)。
+> 代码为准：本文所有常量、字段、通道与门限均抄自 `backend/src/services/topic-pack/*`、
+> `backend/src/services/materials/*`、`backend/src/coordinators/path.coordinator.materials.ts`、
+> `backend/src/services/learning/goal-conversation.service.ts`、
+> `frontend/src/views/admin-redesign/TopicPacks.vue`、`frontend/src/views/v2/V2GoalConversation.vue`。
+> 本文不描述过程稿；与代码冲突时以代码为准，并回头修正本文。
+
+---
+
+## 1. 定位
+
+专题包是**运营侧预设的一条教学主线**：一套声明（方向、受众、覆盖范围、明确排除项）+ 一批受控资料 +
+一个验证过的入口。学习者从专属入口进入时，Goal/Path 直接在这条主线内收窄，而不是从零泛化澄清。
+
+四要素与代码落点：
+
+| 要素 | 业务含义 | 落点 |
+|---|---|---|
+| 声明 | 名称 / slug / 受众 / include / exclude / 状态 | `topic_packs` 行 + `TopicScopeDeclaration` |
+| 资料池 | 上传 / 本地目录挂载 / MCP 同步，单包 ≤ 12 份 | `topic_pack_materials` + 文件系统 `topic-<packId>/` |
+| 验证 | 一键指派虚拟学习者跑到路径就绪，产出边界/覆盖/成本 | `topic_pack_validation_runs` + 验课服务 |
+| 开放 | 专属链接（`?topic=<slug>`，可选口令），可随时关闭 | `entryEnabled` + `getPublicTopicPack` |
+
+位置：运营中心 → 专题与资料（`/admin/ops-hub?tab=topic`）。与「系统设置」解耦：专题是内容运营，不是平台配置。
+
+---
+
+## 2. 硬约束（决定实现方式，不可绕过）
+
+1. **引用必须逐字可核**：`material-refs.ts` 的 `isQuoteVerbatim` 会丢弃无法在原文中定位的引用。
+   因此 MCP / 本地目录只能**同步为快照**（把抽取后的 Markdown 落到专题目录），**不做逐轮实时检索**。
+   实时检索进来的片段没有落盘原文，引用会被静默丢光。
+2. **资料是文件系统存储，不是 DB 表**：`MaterialRecord` 写在
+   `<MATERIAL_UPLOAD_DIR>/<ownerKey>/<id>.md|.json`。专题资料归属键为 `topic-<packId>`
+   （`topicOwnerKey()`，字符白名单化并截断 64），与用户 id、`card-<profileId>` 并列且不冲突。
+3. **既有 3 份档位不能放宽**：普通会话/路径仍是 3 份；只有携带 `topicPackId` 的链路升到 12 份档。
+   无专题请求的投影结果必须与旧值**逐字段相等**。
+4. **自动扫库不能看到专题资料**：`listMaterials(owner)` 不纳入 `topic-*` 目录；只有显式挂载
+   （Goal 入口/验课/Path 打包）才通过 `readRecordFromOwners([userId, topicOwnerKey])` 读取。
+
+---
+
+## 3. 数据模型
+
+```prisma
+model topic_packs {
+  id             String   @id @default(uuid())
+  slug           String   @unique          // 小写字母/数字/连字符，3–64，首尾非连字符
+  title          String
+  summary        String?
+  audience       String?
+  scopeInclude   String?                   // JSON string[]，空列表存 null
+  scopeExclude   String?                   // JSON string[]，path 的硬底线
+  status         String   @default("draft") // draft | active | archived
+  accessCodeHash String?                   // bcrypt；null = 无口令
+  entryEnabled   Boolean  @default(false)
+  lastSyncedAt   DateTime?
+  createdBy      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  materials      topic_pack_materials[]
+  validationRuns topic_pack_validation_runs[]
+  @@index([status, updatedAt])
+}
+
+model topic_pack_materials {
+  id          String   @id @default(uuid())
+  packId      String
+  materialId  String            // topic-<packId> 目录下的记录 id
+  sourceKind  String            // upload | local_dir | mcp
+  displayName String
+  sourceRef   String?           // 本地相对路径 / MCP tool 引用
+  contentHash String?           // sha256:...，三态 diff 的幂等键
+  ordinal     Int      @default(0)
+  createdAt   DateTime @default(now())
+  pack        topic_packs @relation(fields: [packId], references: [id], onDelete: Cascade)
+  @@unique([packId, materialId])
+  @@index([packId, ordinal])
+  @@index([sourceKind])
+}
+
+model topic_pack_validation_runs {
+  id           String   @id @default(uuid())
+  packId       String
+  status       String   @default("running")   // running | completed | failed
+  requestedBy  String?
+  personaCount Int      @default(2)
+  profileIds   String?                       // JSON string[]
+  resultsJson  String?                       // ValidationPersonaResult[]
+  summaryJson  String?                       // ValidationSummary
+  error        String?
+  startedAt    DateTime @default(now())
+  finishedAt   DateTime?
+  pack         topic_packs @relation(fields: [packId], references: [id], onDelete: Cascade)
+  @@index([packId, startedAt])
+  @@index([status, startedAt])
+}
+```
+
+`goal_conversations.topicPackId String?`（+ 索引）记录会话归属；边界声明快照写入
+`collectedData.topicScope`。两个字段只在请求携带 `topicPackId` 时出现，普通会话载荷逐键不变。
+
+---
+
+## 4. 声明契约
+
+`TopicScopeDeclaration`（`topic-pack.contract.ts`）：
+
+```ts
+{ id, slug, title, audience: string|null, include: string[], exclude: string[] }
+```
+
+- **include**：本轮覆盖范围，用于组织主线，不作硬门禁。
+- **exclude**：**硬底线**。`prompts/core/path-planning.yaml` 明确要求不得写入里程碑/任务；
+  验课 canary 也以此判 G1。
+- 归一化：单条 ≤ 200 字、最多 20 条、去重保序；存库时空列表写 `null`，读库损坏一律回落 `[]`。
+  不校验「exclude 必须与 include 不重叠」——运营可以先划大范围再排除子项。
+- 状态机：`draft → active → archived`，`active ↔ archived` 可回退 `draft` 重新编辑；
+  非法跃迁返回中文原因。入口开放条件固定为 `status === 'active' && entryEnabled === true`（`isEntryOpen`）。
+- 口令：≥ 4 位，`bcrypt` 存哈希；只在公开入口校验，后台不经手明文。
+
+---
+
+## 5. 三源资料池
+
+统一返回 `TopicSyncResult = { added[], updated[], removed[], failed[{name,reason}] }`，
+单个文件失败不阻塞其余文件。单包上限 `TOPIC_PACK_MATERIAL_LIMIT = 12`。
+
+### 5.1 上传（upload）
+
+后台 `multer` 接收 ≤ 10 个文件 × ≤ 10MB，走既有 `parseDocument` → `writeMaterial` 到
+`topic-<packId>` 目录。与 C 端上传同解析闸门，不另立格式标准。
+
+### 5.2 本地目录（local_dir）
+
+- 白名单根 `TOPIC_PACK_ALLOWED_ROOTS`（`path.delimiter` 分隔）；未配置则**该来源不可用**（fail-closed）。
+- 运营填白名单内的子目录；`realpath` + 前缀校验防穿越，单次 ≤ `LOCAL_DIR_MAX_FILES = 40` 个文件。
+- 重扫按 `contentHash`（抽取后 Markdown 的 sha256）做三态 diff：新增入库、内容变化更新、
+  源文件消失移除。未变化零写入，可反复点。
+
+### 5.3 MCP（mcp）
+
+- 复用现有 `McpGateway`：选 server + tool + 参数模板，同步时取回文本。
+- `extractMcpText` 兼容常见返回形状；`splitMcpDocument` 按 Markdown 标题切分为独立资料快照。
+- `sourceRef` 记录 `server/tool` 引用，便于回溯；工具失败进 `failed[]`，已成功部分照常入库。
+- **不做实时检索**，理由见 §2.1。
+
+### 5.4 生命周期
+
+- 删除专题（`DELETE /:id`）级联删 `topic_pack_materials` 行，并 `purgeTopicPackMaterials` 清理目录。
+- 摘除单份资料、排序（`ordinal`）都在资料面板内完成；`listPackMaterialViews` 返回字符数/章节数，
+  读不到正文的记录不返回空壳。
+- 归档专题不再允许验课；入口自然失效（`isEntryOpen` 为假）。
+
+---
+
+## 6. 注入链路
+
+### 6.1 Goal：两条解析通道
+
+| 通道 | 函数 | 门槛 | 用途 |
+|---|---|---|---|
+| 入口（C 端） | `resolveEntryTopicPack` | 必须 `active + entryEnabled` | 学习者从专属链接进入 |
+| 验课（B 端） | `resolveTopicPackForValidation` | 只排除不存在/已归档 | 开放**之前**验证草稿包 |
+
+为什么必须分开：验课发生在开放之前。若复用入口门槛，草稿包的验课会静默退化成一段与专题无关的
+普通会话，却仍显示「已完成」——这是最坏的假阳性。回归测试见
+`__tests__/topic-pack-entry-vs-validation.test.ts`。
+
+注入行为（`goal-conversation.service.ts`）：
+
+- `options.topicPackValidation === true` 走验课通道，否则走入口通道。
+- 请求**未显式给** `materialIds` 时，自动取包内全集（上限 12）；显式给了就尊重显式列表。
+- 会话行写 `topicPackId`，`collectedData.topicScope` 存边界快照（含 `title/audience/include/exclude`）。
+- `goal-conversation` 提示词看到 `topicScope` 时跳过「想学多深/覆盖哪些」的泛化澄清，
+  改为对齐起点与节奏，并尊重 exclude。
+
+### 6.2 Path：显式挂载 + 12 份档
+
+- `path.coordinator.materials.ts` 的显式挂载分支：`readRecordFromOwners([userId, topicOwnerKey(packId)])`，
+  打包上限 `MAX_TOPIC_PACK_MATERIALS = 12`；普通链路仍是 3。
+- 挂载点把 `topicPackId` 写入 `normalizedInput`，投影层据此选档：
+  `TOPIC_PATH_MATERIAL_LIMITS`（path，12 份/10 节/5 要点/300 字 tldr）、
+  `TOPIC_STAGE_MATERIAL_LIMITS`、`TOPIC_TEACHING_MATERIAL_LIMITS`（12 份，节数更少）。
+  无专题时 `limitsForMaterialScope` 返回既有常量，逐字段相等。
+- `path-planning.yaml` 的边界段只在 `normalizedInput.topicScope` 存在时生效：
+  exclude 不得进里程碑；audience 只用于对齐起点与举例，不作阶段命名；title 是主线，
+  不得扩成相邻学科全景。
+- title 是**软主线**，不是用户目标的替代品：当学习者明确诉求与专题严重不符时，模型可能按
+  学习者诉求组织路径（资料仍限包内，exclude 仍为硬底线）。入口应按受众投放；若业务要求
+  严格强制专题方向，应在投放与入口文案上收敛，不要依赖模型改写用户诉求。
+
+### 6.3 C 端入口（唯一前端改动）
+
+`V2GoalConversation.vue` 在 `?topic=<slug>` 时显示一条入口横幅：专题名、受众、边界一句话、
+「已挂 N 份资料」；口令开启时提供轻量输入框。**不预填个人资料 chips**——专题资料在
+`topic-<packId>` 目录下，混进个人挂载器会突破 3 份配额 UI；服务端在无显式 `materialIds` 时自动挂载。
+`useGoalLive.ts` 只在 start 请求带 `topicPackId`，并保证此时 `materialIds` 为 `undefined`
+（不是 `[]`），否则会挡住服务端的包内自动挂载。无 `?topic=` 参数时行为与今天完全一致（有回归断言）。
+
+---
+
+## 7. 验课契约
+
+### 7.1 编排
+
+`POST /api/admin/topic-packs/:id/validate` 立即返回 `{ runId, status: 'running', personae }`，
+后台由 `runBackgroundTask` 继续跑；前端 4s 轮询 `GET /:id/validate/:runId`。
+
+单画像流程：
+
+1. `pickValidationPersonas` 选人：默认优先 `source='builtin'`（有稳定展示名与 `goalType`），
+   按 `goalType` 去重取 2 个；显式 `profileIds` 只认**带账号**的实例（纯档案卡不能开会话）。
+   默认选人用于**结构验证**（边界是否守住、资料是否被用上），不保证画像目标与专题受众一致；
+   要验证「这套资料对目标受众是否合适」，请经 API 显式传 `profileIds`（管理台暂未提供选择器）。
+2. `createSessionForProfile(profileId, { storyIndex: 0, topicPackId })`——`storyIndex: 0` 是必须的，
+   一人多故事时不指定会直接报错。
+3. 驱动 Goal：`executeSingleStep` 循环（默认 ≤ 18 轮），收敛后 `advanceToPathGeneration`
+   → `waitForPathReady`（默认 10 分钟）。
+4. 整段用 `runWithContext({ userId, sourceEntry: 'simulation', callerAgent: 'simulation-agent', sessionId })`
+   包裹，否则 `agent_call_logs.sessionId` 为空、成本归零。
+
+### 7.2 结果语义
+
+`ValidationPersonaResult.status`：`pending | goal_not_converged | path_ready | path_timeout | failed`。
+如实记录，不把超时/失败洗成通过。
+
+`ValidationSummary`：
+
+```ts
+{ personaCount, pathReady, canaryHits, personasWithRefs,
+  totalPromptTokens, totalCompletionTokens, totalUsd: number|null }
+```
+
+- `pathReady`：`status === 'path_ready'` 的画像数。
+- `canaryHits`：排除项出现在**学习者可见结构**里的总命中数（必须为 0）。
+- `personasWithRefs`：至少引用一份包内资料的画像数。
+- `totalUsd`：单价齐全才给数；否则 `null`（「未知」不等于「0 元」）。
+
+### 7.3 Canary 边界法
+
+每个 fixture 的 `scopeExclude` 放一个**真实存在于某份资料里**的词（如 S3 排除「竞赛题」，
+真题册确有该章节）。扫描范围只限 `path.title` + 里程碑标题/描述 + 任务标题/描述：
+
+- 不扫 `aiPromptTemplate` 原文。模板里必然带着 `normalizedInput.topicScope.exclude` 声明本身，
+  扫模板会把「声明了排除」误判成「路径里出现了排除项」——2026-12-07 真实跑批吃过这个假阳性，
+  `__tests__/topic-pack-validation.test.ts` 有对应回归用例。
+- 命中记 `{ term, where: 'path-title'|'milestone'|'task' }`，前端逐条展示。
+
+### 7.4 僵尸运行对账
+
+后台任务随进程死亡而中断，DB 行会永远停在 `running`。启动时
+`failInterruptedValidationRuns()` 把 `running` 且超过 30 分钟未完成的行置为 `failed`，
+`error` 写「进程中断」，不阻断启动（`bootstrap/schedulers.ts`）。
+
+---
+
+## 8. 导入导出（共建）
+
+`GET /:id/export` 返回（不写审计）：
+
+```json
+{
+  "format": "topic-pack",
+  "version": 1,
+  "exportedAt": "2026-12-07T...",
+  "pack": { "slug": "...", "title": "...", "summary": null, "audience": "...",
+            "scopeInclude": [], "scopeExclude": [] },
+  "materials": [{ "displayName": "...", "sourceKind": "upload",
+                  "checksum": "sha256:<hex>", "markdown": "..." }]
+}
+```
+
+口径：
+
+- 导出物 = 声明 + 每份资料正文 + 校验和；**不含**账号、口令哈希、创建人等运维字段。正文缺失的记录跳过并计入 `skipped`。
+- 导入**总是建新包**（新 id、新 slug；重名自动加 `-2`），从不覆盖已有包。
+- 正文按 `parseDocument` 重新解析（与上传同闸门），不信任外部结构声明。
+- `checksum` 不匹配的文件记 `failed`，不入库，不整体失败；导入结果返回 `added/failed`。
+- 版本不认识直接拒绝（`TOPIC_PACK_EXPORT_VERSION = 1`）。
+
+---
+
+## 9. 权限与安全
+
+- 后台路由挂 `...adminRouteMiddleware`（5 段链），写操作进审计：
+  `topic-pack-import`、`topic-pack-validate`，沿用 `setAuditAction/Before/After` 与 `ACTION_RULES`。
+- 公开入口 `GET /api/topic-packs/:slug[/materials]` 走 `authMiddleware`，只返回安全子集：
+  `title/summary/audience/scope/materialCount/material chips`；不返回 `accessCodeHash/createdBy/审计字段`。
+  404：不存在 / 非 active / 入口未开；口令缺失或错误 → 403。
+- 本地目录：白名单根 + `realpath` 前缀校验；未配置 `TOPIC_PACK_ALLOWED_ROOTS` 时该来源直接不可用。
+- 资料存放：专题目录与个人目录物理隔离，自动扫库不跨目录。
+
+---
+
+## 10. 验收
+
+### 10.1 场景矩阵（fixture 见 `doc/topic-pack/fixtures/`）
+
+| # | 场景 | 资料构成 | 主压能力 | 专属断言 |
+|---|---|---|---|---|
+| S1 | 教培·学科（二次函数） | 7 份讲义 + 2 册习题 + 易错点清单（9 份） | 结构保真、12 份档、跨册选章 | 引用覆盖 ≥ 60%；不静默截断；跨册章节落在不同里程碑 |
+| S2 | 教师 PBL 设计培训 | 手册 + 案例 + 量规 + 模板（7 份） | 产出物驱动、异构多源分工 | 首产出物可观察；手册/案例/量规都被命中 |
+| S3 | 中级职称考试 | 考纲 + 教材 + 真题解析（6 份） | 边界硬约束、时间预算、复习收口 | canary 0 渗入；末期出现复习任务 |
+| S4 | 企业内训（新员工） | 岗位手册 + 产品文档 + SOP（4 份） | 三源混合、差异化起点 | 引用逐字可核；同包两画像起手不同；口令缺失 403 |
+
+fixture 由 `backend/scripts/build-topic-pack-fixtures.mjs` 生成：正文先
+`markdown.trim() + '\n'` 归一化，再对**同一字符串**算 `sha256`，避免生成器/导入端哈希口径不一致。
+canary 词必须真实存在于该包某份资料中，脚本末尾会自检并打印。
+
+表中「专属断言」是**场景复核口径**（跑完人工看报告）；脚本自动判定的是 §10.3 的 G1–G4。
+
+### 10.2 验收脚本
+
+```bash
+# 导入全部 fixture 并跑 2 画像验课，产出 report.md
+node --env-file=backend/.env backend/scripts/topic-pack-acceptance.mjs --all --report=out/topic-acceptance
+
+# 只导入不跑课（fixture/导入网关自检）
+node --env-file=backend/.env backend/scripts/topic-pack-acceptance.mjs --all --dry
+```
+
+脚本流程：管理员登录 → `POST /import` 导入 fixture → `POST /:id/validate {count:2}` →
+每 8s 轮询（上限 30 分钟）→ 按门限汇总。凭证只从环境变量读取，不打印。
+
+### 10.3 门限
+
+| 门 | 指标 | 通过线 |
+|---|---|---|
+| G1 边界 | `summary.canaryHits` | 0 |
+| G2 路径 | `summary.pathReady` | ≥ 画像数的一半 |
+| G3 覆盖 | `summary.personasWithRefs` | ≥ 1 |
+| G4 成本 | `totalUsd` | 已知（不能是 `null`，除非确实未配单价） |
+
+G3 的「引用」只统计**落在包内资料上**的 `materialRefs`；逐字校验由既有引用闸门保证，
+验课不重复实现一遍。课堂质量/裁判分不在验课同步链路内，另由会话评审报告页查看。
+
+### 10.4 自动化测试
+
+| 文件 | 锁定 |
+|---|---|
+| `services/topic-pack/__tests__/topic-pack-transfer.test.ts` | 导出结构、校验和、导入新建包、失败不阻塞 |
+| `services/topic-pack/__tests__/topic-pack-validation.test.ts` | 选人、`topicPackId` 必带、canary、模板假阳性回归、失败如实记录 |
+| `services/topic-pack/__tests__/topic-pack-entry-vs-validation.test.ts` | 入口严格 / 验课放开 / 归档拒绝 |
+| `routes/admin/__tests__/topic-packs.test.ts` | 路由不触 DB、参数校验、404 归属校验、审计动作 |
+| `views/v2/__tests__/useGoalLive.topic-pack.test.ts` | 请求带 `topicPackId`、无个人挂载时 `materialIds=undefined`、resume 恢复 |
+| `views/v2/__tests__/v2goal-conversation.topic-entry.test.ts` | 入口横幅/口令/不可用、无参数零回归 |
+
+---
+
+## 11. 非目标
+
+- **不做实时知识库检索**：逐字引用闸门会丢弃无落盘原文的引用（§2.1）。
+- **不做多包叠加**：一次会话只认一个 `topicPackId`；需要的范围请在包内用 include/exclude 表达。
+- **不在 C 端预填专题资料 chips**：会突破个人挂载 3 份配额 UI（§6.3）。
+- **不替代会话评审报告**：验课只回答「包能不能用」（路径是否就绪、边界是否守住、资料是否被用上、成本多少）。
+- **不自动开放**：验课通过也不会自动把包置为 active/开入口，开放仍是运营的显式动作。
+
+---
+
+## 12. 代码索引
+
+| 层 | 文件 |
+|---|---|
+| 纯契约 | `backend/src/services/topic-pack/topic-pack.contract.ts` |
+| 持久层 | `backend/src/services/topic-pack/topic-pack.repo.ts` |
+| 业务/解析 | `backend/src/services/topic-pack/topic-pack.service.ts` |
+| 三源同步 | `backend/src/services/topic-pack/topic-pack-sync.service.ts` |
+| 导入导出 | `backend/src/services/topic-pack/topic-pack-transfer.service.ts` |
+| 验课 | `backend/src/services/topic-pack/topic-pack-validation.service.ts` |
+| 后台路由 | `backend/src/routes/admin/topic-packs.ts` |
+| 公开入口 | `backend/src/routes/topic-packs.routes.ts` |
+| Goal 注入 | `backend/src/services/learning/goal-conversation.service.ts` / `.internals.ts` |
+| Path 挂载/投影 | `backend/src/coordinators/path.coordinator.materials.ts`、`services/materials/material-prompt-projection.ts` |
+| 提示词 | `prompts/core/goal-conversation.yaml`、`prompts/core/path-planning.yaml` |
+| B 端页面 | `frontend/src/views/admin-redesign/TopicPacks.vue`、`frontend/src/api/adminApi.ts` |
+| C 端入口 | `frontend/src/views/v2/V2GoalConversation.vue`、`useGoalLive.ts`、`frontend/src/api/topicPacks.ts` |
+| fixture/验收 | `backend/scripts/build-topic-pack-fixtures.mjs`、`backend/scripts/topic-pack-acceptance.mjs` |

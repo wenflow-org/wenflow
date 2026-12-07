@@ -153,6 +153,11 @@ const started = ref(false);
  * 用户在挂载器里增删后由页面 setAttachedMaterials 整包同步；reset 回到 []。
  */
 const attachedMaterialIds = ref<string[] | undefined>([]);
+/**
+ * 专题包归属（开放专题包入口）：仅在 start 时随请求携带，服务端落库后自行记住。
+ * 进入带 ?topic= 的入口时由页面 setTopicPack 注入；新建/重置回到 null（普通对话）。
+ */
+const topicPackId = ref<string | null>(null);
 
 const FIELD_DEFS: Array<{ key: string; label: string; read: (u: GoalUnderstanding, c: Record<string, unknown>) => string }> = [
   // 「想解决的问题」给用户看的必须是用户自己的诉求，不是内部 real_problem 诊断：
@@ -413,11 +418,17 @@ async function run(
   const idempotencyKey = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
     : `goal-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  // 专题入口未挂载任何个人资料时不要传显式空列表：显式 [] 表示「零注入」，
+  // 会把服务端的专题包自动挂载（包内前 12 份）一并挡掉。让 materialIds 缺省，
+  // 由后端在解析出专题包后自行取包内全集；用户另有显式挂载时仍以显式为准。
+  const startMaterialIds = topicPackId.value && !(attachedMaterialIds.value?.length)
+    ? undefined
+    : attachedMaterialIds.value;
   try {
     let env: GoalConversationEnvelope | null = null;
     try {
       if (action === 'start') {
-        env = await streamStartGoalConversation(text, { materialIds: attachedMaterialIds.value }, { onDelta, onActivity: armWatchdog, signal: abort.signal, idempotencyKey });
+        env = await streamStartGoalConversation(text, { materialIds: startMaterialIds, topicPackId: topicPackId.value || undefined }, { onDelta, onActivity: armWatchdog, signal: abort.signal, idempotencyKey });
       } else if (action === 'confirm') {
         env = await streamReplyGoalConversation(conversationId.value, text, { confirmProposal: true, probeAnswers: turnOptions?.probeAnswers, materialIds: attachedMaterialIds.value }, { onDelta, onActivity: armWatchdog, signal: abort.signal, idempotencyKey });
       } else if (action === 'supplement') {
@@ -443,7 +454,7 @@ async function run(
       } else {
         // 传输层失败且未收到任何内容：回退非流式重发（复用同一 idempotencyKey 避免重复调模型）
         if (action === 'start') {
-          env = await waitForFallback(startGoalConversation(text, { materialIds: attachedMaterialIds.value, idempotencyKey }));
+          env = await waitForFallback(startGoalConversation(text, { materialIds: startMaterialIds, topicPackId: topicPackId.value || undefined, idempotencyKey }));
         } else if (action === 'confirm') {
           // 传输层失败回退到非流式：probeAnswers 必须与流式路径（上方）同权携带——
           // 回退路径丢题会让「确认前自测」作答静默蒸发，后端确定性判分键缺失
@@ -659,9 +670,13 @@ async function resumeById(cid: string): Promise<boolean> {
       // 也必须沿用 cid。否则恢复后下一条消息会走 start 分支，新建一个 gc_xxx 会话。
       conversationId.value = cid;
       setGoalConversationCid(cid);
-      // 恢复的是已存在的会话：未在本页重新挂载前不声明显式口径（发 materialIds 会把
-      // 存量会话整包改写成显式空，丢掉它的自动语义）。用户此后挂载时页面会重新同步。
-      attachedMaterialIds.value = undefined;
+      // 恢复的是已存在的会话：挂载口径以服务端快照为准。
+      // materialIds 为数组 = 该会话当初就是显式口径，原样还原（回传同一列表是幂等的）；
+      // null/缺省 = 未声明（存量/自动扫库语义），保持 undefined，不用空数组把语义改写成显式。
+      const restoredExt = env.internal?.ext?.goalConversation;
+      const restoredIds = restoredExt?.materialIds;
+      attachedMaterialIds.value = Array.isArray(restoredIds) ? [...restoredIds] : undefined;
+      topicPackId.value = restoredExt?.topicPackId || null;
     }
     applyEnvelope(env, { replaceMessages: true }, gen);
     if (gen === generation && messages.value.length === 0) {
@@ -716,6 +731,8 @@ function reset(clearStorage = true) {
   started.value = false;
   // 挂载口径回到「新对话默认」：显式空列表（干净起步，旧资料不会静默跟到下一次生成）
   attachedMaterialIds.value = [];
+  // 专题归属同样回到普通对话；专题入口页会在重置之后重新注入（见 setTopicPack）
+  topicPackId.value = null;
   if (clearStorage) {
     removeGoalConversationStorage();
   }
@@ -724,6 +741,11 @@ function reset(clearStorage = true) {
 /** 页面把挂载器里的当前列表同步进来（增删都整包覆盖，进入显式口径）。 */
 function setAttachedMaterials(ids: string[]) {
   attachedMaterialIds.value = [...ids];
+}
+
+/** 专题入口页注入专题包归属（null=普通对话）；只在 start 回合随请求上传。 */
+function setTopicPack(id: string | null | undefined) {
+  topicPackId.value = id ? String(id) : null;
 }
 
 /**
@@ -769,6 +791,8 @@ export function useGoalLive() {
     started,
     attachedMaterialIds,
     setAttachedMaterials,
+    topicPackId,
+    setTopicPack,
     send,
     confirm,
     answerProbe,

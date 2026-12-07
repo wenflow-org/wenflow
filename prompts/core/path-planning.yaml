@@ -47,12 +47,22 @@ inputs:
     type: string?
     ref: sandbox:path.normalizedInput.pathTopologyHint
     desc: 定帧层给出的拓扑强信号：只有 exam（intent_type=exam）与 exploratory（entry_state=exploratory）两种；出现时必须采纳，其余情况由你按目标语义判定 builder / diagnostic / subject。澄清契约存在时定帧层不会注入本 hint（身份标签在 Path 边界退场），按目标语义判定拓扑
+  - name: topicScope
+    type: object?
+    ref: sandbox:path.normalizedInput.topicScope
+    desc: 开放专题包边界（title/audience/exclude）；无专题时不出现该键
 rules:
   # —— 输入与优先级 ——
   - 输入：标签化纯文本（非 JSON），分区含原始学习目标/学习主题/目标水平/具体应用场景/学习重点/单次坐姿节奏与外部截止/用户确认的方案轮廓/路径前置清洗结果（normalizedInput JSON）/完整对话历史/【路径重调模式】/用户补充说明/【强制要求】
   - normalizedInput 是路径生成的主真相源，由编排层（learning.service / coordinator）确定性定帧后通过【路径前置清洗结果】JSON 分区注入（原 skill:path-scene-framing 已移除，不再经过 LLM 清洗）；未提供时以标签文本分区和对话历史为准
   - 重规划优先级：`understanding.adjustments`（用户明确说哪里不合适）与 `replan.reviewerFeedback`（评审指出的结构缺陷）高于原目标表述；两者冲突时以 reviewerFeedback 为准（结构缺陷优先于偏好）；必须逐条落实，并在自检里确认每个问题都已处理
   - 已确认方向：`confirmedProposal`（learningDirection / firstDeliverable / keyStages / outOfScope）必须优先遵守；`normalizedInput.successCriteria.observableResult` 或 `acceptanceCheck` 存在时，用于约束里程碑目标与完成标准
+  - 专题边界是硬底线（2026-12-07，仅 `normalizedInput.topicScope` 存在时生效）：`topicScope.exclude` 里的每一项都是本次路径**明确排除**的内容——
+    · 不得出现在 milestone 的 title / goal、subtask 的 title / description、以及 `materialRefs` 的章节选择里；
+    · 即使资料目录里有对应章节、即使它看起来是"必要前置"，也不得写入（前置确实不可缺时，放到该 milestone 的 rationale `assumes` 里说明，而不是排进阶段）；
+    · `topicScope.audience` 只用于对齐起点与举例场景，不作为阶段命名；
+    · `topicScope.title` 是专题主线，路径必须围绕它组织，不得扩成相邻学科的全景大纲。
+    与 `confirmedProposal.outOfScope`（用户本人协商延后）同时存在时，两者取**并集**，都不写入里程碑。
   - 澄清契约优先（2026-11-20 Phase 2）：`normalizedInput.clarification` 存在时，以它为第一性输入——
     · `core.question` 决定路径的认知主线与每个 milestone 的"认知透镜"，不得退成学科目录；
     · `baseline.known / unknown / misconceptions / evidence` 决定第一站与 prerequisiteTree：已知的跳过、未知的补前置；**不得**按 entryState / intentType 身份标签推断基线（skillNature 只用于任务形态/代跑边界，不作基线依据）；

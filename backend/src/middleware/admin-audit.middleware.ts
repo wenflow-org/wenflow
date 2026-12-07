@@ -64,6 +64,19 @@ interface ActionRule {
 
 // method+path → 语义动作映射表（未知路径回退为 `${method} ${path}` 原文）
 const ACTION_RULES: ActionRule[] = [
+  // 开放专题包（2026-12-07）：声明增删改 + 三源资料同步 + 口令与排序。
+  // 同步动作按来源分开命名，审计里能直接看出「这批资料是从哪接进来的」。
+  { method: 'POST', pattern: /^\/api\/admin\/topic-packs\/import$/, action: 'topic-pack-import', targetType: 'topic_pack' },
+  { method: 'POST', pattern: /^\/api\/admin\/topic-packs\/[^/]+\/validate$/, action: 'topic-pack-validate', targetType: 'topic_pack' },
+  { method: 'POST', pattern: /^\/api\/admin\/topic-packs$/, action: 'topic-pack-create', targetType: 'topic_pack' },
+  { method: 'PUT', pattern: /^\/api\/admin\/topic-packs\/[^/]+\/access-code$/, action: 'topic-pack-access-code', targetType: 'topic_pack' },
+  { method: 'PUT', pattern: /^\/api\/admin\/topic-packs\/[^/]+\/materials\/order$/, action: 'topic-pack-material-order', targetType: 'topic_pack' },
+  { method: 'POST', pattern: /^\/api\/admin\/topic-packs\/[^/]+\/materials\/upload$/, action: 'topic-pack-sync-upload', targetType: 'topic_pack' },
+  { method: 'POST', pattern: /^\/api\/admin\/topic-packs\/[^/]+\/materials\/sync-local$/, action: 'topic-pack-sync-local', targetType: 'topic_pack' },
+  { method: 'POST', pattern: /^\/api\/admin\/topic-packs\/[^/]+\/materials\/sync-mcp$/, action: 'topic-pack-sync-mcp', targetType: 'topic_pack' },
+  { method: 'DELETE', pattern: /^\/api\/admin\/topic-packs\/[^/]+\/materials\/[^/]+$/, action: 'topic-pack-material-detach', targetType: 'topic_pack' },
+  { method: 'PUT', pattern: /^\/api\/admin\/topic-packs\/[^/]+$/, action: 'topic-pack-update', targetType: 'topic_pack' },
+  { method: 'DELETE', pattern: /^\/api\/admin\/topic-packs\/[^/]+$/, action: 'topic-pack-delete', targetType: 'topic_pack' },
   { method: 'POST', pattern: /^\/api\/admin\/users$/, action: 'user-create', targetType: 'user' },
   { method: 'PATCH', pattern: /^\/api\/admin\/users\/[^/]+\/role$/, action: 'user-role-change', targetType: 'user' },
   { method: 'PATCH', pattern: /^\/api\/admin\/users\/[^/]+$/, action: 'user-update', targetType: 'user' },

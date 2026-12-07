@@ -241,6 +241,13 @@ export async function createSessionForProfile(
     storyContextOverride?: Record<string, unknown> | null;
     hasStoryContextOverride?: boolean;
     experimentSnapshotOverride?: Record<string, any> | null;
+    /**
+     * 开放专题包（2026-12-07）：验课时把包 id 绑到模拟会话。
+     * 落到 `stageResults.simulationConfig.topicPackId`，主讲链路（simulation.execution.step）
+     * 据此把 topicPackId 传给 startConversation —— 模拟学习者因此走与 C 端入口完全相同的
+     * 专题注入路径（边界声明 + 包内资料全集），而不是另开一条「验课专用」分支。
+     */
+    topicPackId?: string | null;
   } = {}
 ): Promise<any | null> {
   const profile = await prisma.virtual_learner_profiles.findUnique({
@@ -348,7 +355,11 @@ export async function createSessionForProfile(
       story: storyContext,
       learnerContext: actorProfile.profile,
     } : {}),
-    simulationConfig: { frictionBudget, ...(turnCapPerLesson !== undefined ? { turnCapPerLesson } : {}) },
+    simulationConfig: {
+      frictionBudget,
+      ...(turnCapPerLesson !== undefined ? { turnCapPerLesson } : {}),
+      ...(options.topicPackId ? { topicPackId: options.topicPackId } : {})
+    },
     ...blackboxState
   };
   const stageResults = JSON.stringify(stageResultsObject);

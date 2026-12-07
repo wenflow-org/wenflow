@@ -253,6 +253,23 @@ export interface GoalPathRequest {
    * POST /paths/generate）=沿用资料库自动扫库语义，行为与今天一致。
    */
   materialIds?: string[];
+  /**
+   * 开放专题包归属（2026-12-07）：会话从专题入口发起时携带包 id。
+   * 出现即表示本次路径按专题档位生成（12 份资料 + 边界声明）；缺省=普通路径，行为不变。
+   */
+  topicPackId?: string;
+  /**
+   * 专题边界声明快照：`{ id, slug, title, audience, include[], exclude[] }`。
+   * `exclude` 是路径生成的硬底线（不得进入里程碑/任务）；`audience` 供对齐起点。
+   */
+  topicScope?: {
+    id: string;
+    slug: string;
+    title: string;
+    audience: string | null;
+    include: string[];
+    exclude: string[];
+  };
   systemPromptOverrides?: {
     pathAgent?: string;
   };

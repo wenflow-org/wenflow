@@ -150,6 +150,12 @@ export async function executeSingleStep(ctx: SimulationOrchestrator, input: Simu
       // （goal-conversation.service.buildGoalPathRequest）也能拿到并收紧体量。
       const learnerAvailableTime = profile.profile.availableTime ?? null;
       const learnerLoadTolerance = profile.profile.cognitiveLoadTolerance ?? null;
+      // 开放专题包（2026-12-07）：验课会话在 simulationConfig 里绑了包 id 时，开场就走
+      // 与 C 端入口完全相同的专题注入（边界声明 + 包内资料全集）。未绑定时不出现该键，
+      // startConversation 的 options 形状与改动前逐字节一致。
+      const topicPackId = typeof initialStageResults.simulationConfig?.topicPackId === 'string'
+        ? String(initialStageResults.simulationConfig.topicPackId)
+        : '';
       // goal agent 开场回应是真实 LLM 调用，计入会话 AI 调用预算
       const goalResult = await ctx.retryLearnUpstream(input.sessionId, 'goal-opening-turn', () =>
         goalConversationService.startConversation(
@@ -160,6 +166,9 @@ export async function executeSingleStep(ctx: SimulationOrchestrator, input: Simu
             ...(learnerAvailableTime || learnerLoadTolerance
               ? { learnerLoadProfile: { availableTime: learnerAvailableTime, loadTolerance: learnerLoadTolerance } }
               : {}),
+            // 模拟会话绑了包 = 后台验课：即使包还是草稿/未开入口也要注入，
+            // 否则验的是一段与专题无关的普通会话（三期实测踩过）。
+            ...(topicPackId ? { topicPackId, topicPackValidation: true } : {}),
           }
         )
       );

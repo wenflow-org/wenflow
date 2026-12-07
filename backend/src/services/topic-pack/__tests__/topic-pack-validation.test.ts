@@ -1,0 +1,245 @@
+/**
+ * 专题验课（三期）编排单测。
+ *
+ * 守四件事：
+ * 1. 画像选择：优先 goalType 不同，且只取有账号的实例（纯档案卡不能开会话）；
+ * 2. 跑批调用链：建会话必须带 topicPackId（否则验的不是这个包），Goal 收敛才触发 Path；
+ * 3. 边界 canary：排除项出现在路径标题/描述里必须被计出来（G1 门）；
+ * 4. 结果落库：跑完写 completed + summary，单画像失败也如实记录、不吞。
+ */
+const mockPrisma = {
+  virtual_learner_profiles: { findMany: jest.fn() },
+  virtual_sessions: { findUnique: jest.fn() },
+  learning_paths: { findUnique: jest.fn() },
+  agent_call_logs: { findMany: jest.fn() },
+  topic_pack_validation_runs: { create: jest.fn(), update: jest.fn(), findUnique: jest.fn(), findMany: jest.fn() },
+  topic_packs: { findUnique: jest.fn() },
+  topic_pack_materials: { findMany: jest.fn(), count: jest.fn(), findUnique: jest.fn() },
+};
+
+const mockCreateSession = jest.fn();
+const mockCoordinator = {
+  runLeasedExclusive: jest.fn(async (_id: string, work: (assert: () => Promise<void>) => Promise<unknown>) => work(async () => undefined)),
+  executeSingleStep: jest.fn(),
+  advanceToPathGeneration: jest.fn(async () => undefined),
+  waitForPathReady: jest.fn(async () => ({ ready: true })),
+};
+
+const mockRunBackgroundTask = jest.fn();
+
+jest.mock('../../../config/database', () => ({ __esModule: true, default: mockPrisma }));
+// 成本读数走遥测库（agent_call_logs 不允许经主库直连）。
+jest.mock('../../../config/telemetry-database', () => ({ __esModule: true, default: mockPrisma }));
+jest.mock('../../../virtual-lab/session-factory', () => ({
+  createSessionForProfile: (...args: unknown[]) => mockCreateSession(...args),
+}));
+jest.mock('../../../coordinators/simulation.coordinator', () => ({
+  __esModule: true,
+  default: mockCoordinator,
+}));
+jest.mock('../../../services/background-task-tracker.service', () => ({
+  runBackgroundTask: (...args: unknown[]) => mockRunBackgroundTask(...args),
+}));
+
+import {
+  getValidationRun,
+  pickValidationPersonas,
+  startTopicPackValidation,
+} from '../topic-pack-validation.service';
+
+const PACK = {
+  id: 'pack-1',
+  slug: 'quadratic',
+  title: '二次函数专题',
+  status: 'active',
+  entryEnabled: true,
+  scopeExclude: JSON.stringify(['竞赛题']),
+  scopeInclude: null,
+  accessCodeHash: null,
+  createdBy: null,
+  createdAt: new Date(),
+  updatedAt: new Date(),
+  lastSyncedAt: null,
+  summary: null,
+  audience: null,
+  _count: { materials: 2 },
+};
+
+const MATERIALS = [
+  { materialId: 'm-1', displayName: '第一章.md', sourceKind: 'upload', ordinal: 0, packId: 'pack-1', sourceRef: null, contentHash: null },
+  { materialId: 'm-2', displayName: '第二章.md', sourceKind: 'upload', ordinal: 1, packId: 'pack-1', sourceRef: null, contentHash: null },
+];
+
+function profileRow(id: string, goalType: string, hasUser = true) {
+  return {
+    id,
+    userId: hasUser ? `u-${id}` : null,
+    profile: JSON.stringify({ personaSeed: { nameHint: `画像${id}` } }),
+    tags: JSON.stringify(['builtin', goalType]),
+    learningGoal: '目标',
+  };
+}
+
+describe('pickValidationPersonas', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('优先取 goalType 不同的画像', async () => {
+    mockPrisma.virtual_learner_profiles.findMany.mockResolvedValue([
+      profileRow('p1', 'exam_prep'),
+      profileRow('p2', 'exam_prep'),
+      profileRow('p3', 'interest_exploration'),
+    ]);
+    const picked = await pickValidationPersonas();
+    expect(picked.map((p) => p.profileId)).toEqual(['p1', 'p3']);
+  });
+
+  it('builtin 预置画像的 nameHint 在档案根上也能取到展示名', async () => {
+    mockPrisma.virtual_learner_profiles.findMany.mockResolvedValue([
+      { id: 'b1', userId: 'u-b1', profile: JSON.stringify({ nameHint: '孙浩', age: 18 }), tags: JSON.stringify(['builtin', 'study']), learningGoal: '高考' },
+      { id: 'b2', userId: 'u-b2', profile: JSON.stringify({ nameHint: '沈舟', age: 28 }), tags: JSON.stringify(['builtin', 'work']), learningGoal: '转岗' },
+    ]);
+    const picked = await pickValidationPersonas({ count: 2 });
+    expect(picked.map((p) => p.name)).toEqual(['孙浩', '沈舟']);
+    expect(picked.map((p) => p.goalType)).toEqual(['study', 'work']);
+  });
+
+  it('没有可用实例时给出可操作的中文错误', async () => {
+    mockPrisma.virtual_learner_profiles.findMany.mockResolvedValue([]);
+    await expect(pickValidationPersonas()).rejects.toThrow(/虚拟学习者实例/);
+  });
+
+  it('显式 profileIds 只认带账号的实例', async () => {
+    mockPrisma.virtual_learner_profiles.findMany.mockResolvedValue([profileRow('p9', 'exam_prep')]);
+    const picked = await pickValidationPersonas({ profileIds: ['p9', 'missing'] });
+    expect(picked.map((p) => p.profileId)).toEqual(['p9']);
+  });
+});
+
+describe('startTopicPackValidation 编排', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockPrisma.topic_packs.findUnique.mockResolvedValue(PACK);
+    mockPrisma.topic_pack_materials.findMany.mockResolvedValue(MATERIALS);
+    mockPrisma.topic_pack_validation_runs.create.mockResolvedValue({
+      id: 'run-1',
+      packId: PACK.id,
+      startedAt: new Date('2026-12-07T08:00:00Z'),
+      finishedAt: null,
+      status: 'running',
+      personaCount: 2,
+      requestedBy: 'admin-1',
+      resultsJson: null,
+      summaryJson: null,
+      error: null,
+    });
+    mockPrisma.topic_pack_validation_runs.update.mockResolvedValue({});
+    mockPrisma.virtual_learner_profiles.findMany.mockResolvedValue([
+      profileRow('p1', 'exam_prep'),
+      profileRow('p2', 'interest_exploration'),
+    ]);
+    mockRunBackgroundTask.mockImplementation((_name: string, task: () => Promise<unknown>) => { void task(); });
+  });
+
+  it('无资料直接拒绝验课（空包验不出东西）', async () => {
+    mockPrisma.topic_pack_materials.findMany.mockResolvedValue([]);
+    await expect(startTopicPackValidation('pack-1', 'admin-1')).rejects.toThrow(/先加资料/);
+    expect(mockPrisma.topic_pack_validation_runs.create).not.toHaveBeenCalled();
+  });
+
+  it('建会话必须带 topicPackId：验的是这个包，而不是普通会话', async () => {
+    mockCreateSession.mockResolvedValue({ id: 'sess-1', userId: 'u-p1' });
+    mockCoordinator.executeSingleStep.mockResolvedValue({ success: true, goalReady: true, currentStage: 'goal' });
+    mockPrisma.virtual_sessions.findUnique
+      .mockResolvedValueOnce({ goalConversationId: 'gc-1' })
+      .mockResolvedValueOnce({ learningPathId: 'path-1' });
+    mockPrisma.learning_paths.findUnique.mockResolvedValue({
+      title: '二次函数', name: null, aiPromptTemplate: JSON.stringify({ materialId: 'm-1', sections: [] }),
+      milestones: [{ title: '认识图像', description: '描点', subtasks: [{ title: '画图', description: '' }] }],
+    });
+    mockPrisma.agent_call_logs.findMany.mockResolvedValue([{ model: 'x', promptTokens: 10, completionTokens: 5 }]);
+
+    await startTopicPackValidation('pack-1', 'admin-1', { profileIds: ['p1'], count: 1 });
+    // 后台任务在 mock 里被立即执行
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(mockCreateSession).toHaveBeenCalledWith('p1', expect.objectContaining({ topicPackId: 'pack-1' }));
+  });
+
+  it('排除项出现在路径里 → canary 命中并写进 summary', async () => {
+    mockCreateSession.mockResolvedValue({ id: 'sess-1', userId: 'u-p1' });
+    mockCoordinator.executeSingleStep.mockResolvedValue({ success: true, goalReady: true, currentStage: 'goal' });
+    mockPrisma.virtual_sessions.findUnique
+      .mockResolvedValueOnce({ goalConversationId: 'gc-1' })
+      .mockResolvedValueOnce({ learningPathId: 'path-1' });
+    mockPrisma.learning_paths.findUnique.mockResolvedValue({
+      title: '二次函数与竞赛题拓展', name: null, aiPromptTemplate: JSON.stringify({}),
+      milestones: [{ title: '竞赛题难度拆解', description: '超出边界', subtasks: [] }],
+    });
+    mockPrisma.agent_call_logs.findMany.mockResolvedValue([]);
+
+    await startTopicPackValidation('pack-1', 'admin-1', { profileIds: ['p1'], count: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const update = mockPrisma.topic_pack_validation_runs.update.mock.calls.at(-1)?.[0] as {
+      data: { summaryJson: string; status: string };
+    };
+    const summary = JSON.parse(update.data.summaryJson) as { canaryHits: number; pathReady: number };
+    expect(summary.canaryHits).toBeGreaterThan(0);
+    expect(summary.pathReady).toBe(1);
+    expect(update.data.status).toBe('completed');
+  });
+
+  it('排除项只出现在模板原文（normalizedInput.topicScope）不算命中：canary 只认学习者可见结构', async () => {
+    mockCreateSession.mockResolvedValue({ id: 'sess-1', userId: 'u-p1' });
+    mockCoordinator.executeSingleStep.mockResolvedValue({ success: true, goalReady: true, currentStage: 'goal' });
+    mockPrisma.virtual_sessions.findUnique
+      .mockResolvedValueOnce({ goalConversationId: 'gc-1' })
+      .mockResolvedValueOnce({ learningPathId: 'path-1' });
+    mockPrisma.learning_paths.findUnique.mockResolvedValue({
+      title: '新员工上岗内训', name: null,
+      // 模板里必然带着排除项声明本身——2026-12-07 真实跑批就吃到这个假阳性
+      aiPromptTemplate: JSON.stringify({ normalizedInput: { topicScope: { exclude: ['竞赛题'] } } }),
+      milestones: [{ title: '认得客户与协作接口', description: '完成一次工单升级', subtasks: [{ title: '复述', description: '' }] }],
+    });
+    mockPrisma.agent_call_logs.findMany.mockResolvedValue([]);
+
+    await startTopicPackValidation('pack-1', 'admin-1', { profileIds: ['p1'], count: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const update = mockPrisma.topic_pack_validation_runs.update.mock.calls.at(-1)?.[0] as {
+      data: { summaryJson: string };
+    };
+    const summary = JSON.parse(update.data.summaryJson) as { canaryHits: number };
+    expect(summary.canaryHits).toBe(0);
+  });
+
+  it('Goal 未收敛：如实记录 goal_not_converged，不谎报 path_ready', async () => {
+    mockCreateSession.mockResolvedValue({ id: 'sess-1', userId: 'u-p1' });
+    mockCoordinator.executeSingleStep.mockResolvedValue({ success: false, goalReady: false, currentStage: 'goal', error: '模型超时' });
+
+    await startTopicPackValidation('pack-1', 'admin-1', { profileIds: ['p1'], count: 1, goalRounds: 2 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const update = mockPrisma.topic_pack_validation_runs.update.mock.calls.at(-1)?.[0] as {
+      data: { resultsJson: string };
+    };
+    const results = JSON.parse(update.data.resultsJson) as Array<{ status: string }>;
+    expect(results[0].status).toBe('goal_not_converged');
+  });
+});
+
+describe('getValidationRun', () => {
+  it('运行中/完成状态原样透出，缺失记录 404', async () => {
+    mockPrisma.topic_pack_validation_runs.findUnique.mockResolvedValue({
+      id: 'run-1', packId: 'pack-1', status: 'completed', personaCount: 2, requestedBy: 'admin-1',
+      startedAt: new Date('2026-12-07T08:00:00Z'), finishedAt: new Date('2026-12-07T08:05:00Z'),
+      resultsJson: JSON.stringify([{ status: 'path_ready' }]), summaryJson: JSON.stringify({ pathReady: 1 }), error: null,
+    });
+    const run = await getValidationRun('run-1');
+    expect(run.status).toBe('completed');
+    expect(run.summary?.pathReady).toBe(1);
+
+    mockPrisma.topic_pack_validation_runs.findUnique.mockResolvedValue(null);
+    await expect(getValidationRun('missing')).rejects.toThrow(/不存在/);
+  });
+});

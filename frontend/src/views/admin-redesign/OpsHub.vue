@@ -16,6 +16,9 @@
       <button type="button" class="tab" role="tab" id="oh-tab-achievements" :ref="(el) => setTabRef(el, 1)" :tabindex="tab === 'achievements' ? 0 : -1" aria-controls="oh-panel-achievements" :aria-selected="tab === 'achievements'" @click="switchTab('achievements')">成就</button>
       <button type="button" class="tab" role="tab" id="oh-tab-announce" :ref="(el) => setTabRef(el, 2)" :tabindex="tab === 'announce' ? 0 : -1" aria-controls="oh-panel-announce" :aria-selected="tab === 'announce'" @click="switchTab('announce')">公告<span v-if="announceBadge > 0" class="tab__count">{{ announceBadge }}</span></button>
       <button type="button" class="tab" role="tab" id="oh-tab-inapp" :ref="(el) => setTabRef(el, 3)" :tabindex="tab === 'inapp' ? 0 : -1" aria-controls="oh-panel-inapp" :aria-selected="tab === 'inapp'" @click="switchTab('inapp')">站内通知</button>
+      <!-- 2026-12-07 开放专题包：业务内容供给层（专题声明 + 私有资料池 + 验课 + 入口），
+           与「系统设置」的纯运维配置解耦，故落在运营中心而非系统设置。 -->
+      <button type="button" class="tab" role="tab" id="oh-tab-topic" :ref="(el) => setTabRef(el, 4)" :tabindex="tab === 'topic' ? 0 : -1" aria-controls="oh-panel-topic" :aria-selected="tab === 'topic'" @click="switchTab('topic')">专题与资料</button>
       <!-- 2026-11-01 四个系统页签（运维工具/数据导出/会话安全/访问与注册）迁去「系统设置」。
            2026-11-09「运营待办」空壳页签下线；2026-12-05 页级 KPI 读数带整体撤除：
            反馈待办数挂「反馈」角标，草稿公告数挂「公告」角标，零值不占位。 -->
@@ -49,6 +52,16 @@
       ref="notifRef"
       embedded
     />
+    <!-- ===== Tab5: 专题与资料（TopicPacks embedded）=====
+         专题包 = 声明 + 私有资料池 + 验课 + 入口；资料池三源（上传 / 本地目录 / MCP）在抽屉内并列。 -->
+    <TopicPacks
+      v-else-if="tab === 'topic'"
+      id="oh-panel-topic"
+      role="tabpanel"
+      aria-labelledby="oh-tab-topic"
+      ref="topicRef"
+      embedded
+    />
 
   </div>
 </template>
@@ -64,6 +77,7 @@ import Feedback from './Feedback.vue'
 import OpsAchievements from './OpsAchievements.vue'
 import Announcements from './Announcements.vue'
 import Notifications from './Notifications.vue'
+import TopicPacks from './TopicPacks.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 
 /* ===== 宿主：反馈 · 成就 · 公告 · 站内通知 =====
@@ -76,7 +90,7 @@ import MkPageHead from '@/components/mk/MkPageHead.vue'
    access-control）并入为 access 页签，旧深链 /admin/access-control 重定向过来。
    2026-11-09 用户「运营待办是空壳，直接砍掉」：顶部四张读数卡已经讲完待办数，原第一个页签
    只剩一个跳到隔壁「反馈」的按钮。删掉 todo，反馈成为默认落点；四张卡升级为快捷切换入口。 */
-const OH_TABS = ['feedback', 'achievements', 'announce', 'inapp'] as const
+const OH_TABS = ['feedback', 'achievements', 'announce', 'inapp', 'topic'] as const
 
 type OhTab = (typeof OH_TABS)[number]
 const tab = ref<OhTab>('feedback')
@@ -93,6 +107,7 @@ const feedbackRef = ref<{ refresh?: () => void } | null>(null)
 const achievementsRef = ref<{ refresh?: () => void } | null>(null)
 const announceRef = ref<{ refresh?: () => void; openCreate?: () => void } | null>(null)
 const notifRef = ref<{ reload?: () => void; openSend?: () => void } | null>(null)
+const topicRef = ref<{ refresh?: () => void } | null>(null)
 const refreshing = ref(false)
 /* 顶栏刷新广播：与旧页头刷新钮同一入口（当前页签面板 + 待办读数带） */
 watch(liveRefreshSeq, () => { void refreshActive() })
@@ -107,6 +122,7 @@ async function refreshActive() {
     else if (tab.value === 'achievements') achievementsRef.value?.refresh?.()
     else if (tab.value === 'announce') announceRef.value?.refresh?.()
     else if (tab.value === 'inapp') notifRef.value?.reload?.()
+    else if (tab.value === 'topic') topicRef.value?.refresh?.()
     /* 页级读数带在每个页签都可见（2026-10-18），所以待办域始终可刷：
        当前页签面板先刷，再补一次读数带——失败态下重试钮必须真的重拉读数带。 */
     await loadWorkbench()
