@@ -341,9 +341,9 @@ async function isWithinAnyRoot(realDir: string, roots: string[]): Promise<boolea
 /**
  * 沙箱内读**二进制**文件（PDF/DOCX 等不能被当 utf-8 文本读，否则解析必坏）。
  *
- * 复用 `utils/secure-file-reader` 的 canonical path 语义：先 realpath 文件，
- * 再比对是否落在任一 realpath 后的白名单根内，最后 stat 校验大小。
- * 不用 `readFileWithinRoots` 的原因：它按 utf-8 返回 string，会破坏二进制文档。
+ * canonical path 语义：先 realpath 文件，再比对是否落在任一 realpath 后的白名单根内，
+ * 最后 stat 校验大小。自持实现（原先的 `utils/secure-file-reader` 已于 2026-12 退役）；
+ * 不复用文本读取工具的原因：它按 utf-8 返回 string，会破坏二进制文档。
  */
 async function readLocalFileSafely(filePath: string, roots: string[]): Promise<Buffer> {
   let canonical: string;

@@ -337,6 +337,21 @@ node --env-file=backend/.env backend/scripts/topic-pack-acceptance.mjs --all --d
 G3 的「引用」只统计**落在包内资料上**的 `materialRefs`；逐字校验由既有引用闸门保证，
 验课不重复实现一遍。课堂质量/裁判分不在验课同步链路内，另由会话评审报告页查看。
 
+### 10.4 与主干提示词重构的兼容边界
+
+本功能依赖 Goal/Path 的注入链，主干重构（2026-12 退役前置探测题、`secure-file-reader`、
+插件页签等）会从侧面影响它。合并时按下面三条自检，避免「功能还在、语义已空」：
+
+1. **注入点仍在**：`goal-conversation.service.ts` 的两条解析通道、`collectedData.topicScope`
+   回填、`path.coordinator.materials.ts` 的 `topicPackId` 写入，合并后逐项复核（`grep` 可查）。
+2. **不依赖被退役模块**：本地目录同步自带 realpath 白名单校验（`topic-pack-sync.service.ts`
+   的 `readLocalFileSafely`），不 import 已删除的 `utils/secure-file-reader`。
+3. **跑一次真实验课**：只看单测不够——提示词改动不会让单测红，但会让路径不再围绕专题。
+   合并后至少跑一个场景，确认 `path_generation_runs.inputSnapshot` 里
+   `userProfile.normalizedInput.topicScope` 存在且资料份数等于包内份数。
+
+> 2026-12-07 合并 `origin/develop`（19 个提交）实测：合规，canary 0、引用 4/4、边界快照到达 path。
+
 ### 10.4 自动化测试
 
 | 文件 | 锁定 |
