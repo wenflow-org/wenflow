@@ -61,3 +61,29 @@ npx ts-node --transpile-only src/scripts/eval-field-direction.ts --clean
 默认温度与 maxTokens 取自 core 的 `params`（与线上同一预算）；夹具里写 `temperature` / `maxTokens`
 才覆盖。评测调用统一带 `traceId=eval-field-direction` 落遥测，`--clean` 按该标记整批删除；
 不清理会污染 `payload-prefix` 稳定性门禁（它读最近 30 条真实调用的键序）。
+
+## 历史翻车 case（2026-12-07 迁移）
+
+原先 `src/skills/__tests__/prompt-realism-guards.test.ts` 用 `toContain('某句话')`
+检查提示词正文。这种断言只证明「这句话还写在源码里」，不证明模型行为正确，也会在提示词
+瘦身时把旧债当真理锁死。该测试已删除；其中真正值钱的历史事故改为下面的行为夹具：
+
+| 夹具 | 历史事故 |
+|---|---|
+| `goal-conversation.exit-signal.json` | 用户说「先去忙」后仍被追问/复述，模拟学习者被拖出多轮告别 |
+| `goal-conversation.not-judgeable.json` | 游泳/物理动作目标先给方案，确认时又被硬拒 |
+| `goal-conversation.topic-only.json` | 只给「我想学股票」就出方案或泛泛列书目，没有先补基线证据 |
+| `goal-conversation.work-background.json` | 把「后端开发想搞懂大模型幻觉」改写成做一个产品方案 |
+| `goal-conversation.offline-deliverable.json` | 把每天打卡/拍照发群/线下买材料当成 `first_deliverable` |
+
+跑法（发版前或大改提示词后，按需挑几条）：
+
+```bash
+npx ts-node --transpile-only src/scripts/eval-field-direction.ts \
+  --skill=goal-conversation \
+  --fixture=eval-fixtures/field-direction/goal-conversation.exit-signal.json \
+  --runs=3 --strict
+```
+
+**清理口径**：静态测试只查编译器与接线（YAML/字段/枚举/条件表达式引用/编排注入），
+不再查自然语言文案；行为正确性由确定性代码单测与这里的真实模型评测负责。

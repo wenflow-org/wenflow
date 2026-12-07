@@ -1,0 +1,89 @@
+{
+  "skillId": "goal-conversation",
+  "note": "历史翻车：把「每天打卡/拍照发群/线下买材料」当成 first_deliverable。确认方案时交付物必须收回文字/逻辑可见的认知产物。",
+  "runs": 2,
+  "payload": {
+    "task": {
+      "mode": "goal-conversation-turn-update",
+      "requirements": [
+        "treat state as primary memory",
+        "treat conversationContext as supporting evidence only",
+        "if state conflicts with userInput, trust userInput",
+        "return exactly one raw JSON object with no extra text"
+      ]
+    },
+    "conversationContext": [
+      {
+        "role": "user",
+        "text": "我想学会判断一份商业报告里的数据是不是在误导人，别再被图表带着走。"
+      },
+      {
+        "role": "assistant",
+        "text": "这版先聚焦「看穿图表与口径误导」：先练会拆一份真实报告里的数据口径、图表选择和结论跳跃，范围按技能模块来算，不铺满整个统计学，可以吗？"
+      },
+      {
+        "role": "user",
+        "text": "行，但我想要每天读 10 页打卡，最好拍照发群里，这样我才坚持得下来。"
+      }
+    ],
+    "userInput": "行，但我想要每天读 10 页打卡，最好拍照发群里，这样我才坚持得下来。",
+    "state": {
+      "stage": "proposing",
+      "confidence": 0.7,
+      "understanding": {
+        "primary_block_type": "capability",
+        "recurrence": "recurring",
+        "skill_nature": "cognitive_internalized",
+        "platform_judgment": "judgeable_output",
+        "targetDiscipline": "商业报告的数据与图表判断",
+        "applicationContext": "日常阅读商业报告",
+        "clarification": {
+          "core": {
+            "question": "看商业报告时容易被图表和汇总口径带着走，判断不出结论是否被夸大",
+            "evidence": [
+              "别再被图表带着走",
+              "判断数据是不是在误导人"
+            ]
+          },
+          "baseline": {
+            "known": [
+              "会看基础图表"
+            ],
+            "unknown": [
+              "不熟悉汇总口径与样本选择"
+            ],
+            "misconceptions": [],
+            "evidence": [
+              "被图表带着走"
+            ]
+          },
+          "stopping": {
+            "kind": "judge",
+            "scope": "class",
+            "evidence": "platform",
+            "statement": "能独立拆解一份报告的数据口径与图表选择，并说明结论哪里被夸大"
+          },
+          "constraints": {
+            "timePerSessionMin": 30,
+            "environment": [
+              "纯网页"
+            ]
+          },
+          "assumptions": [
+            "使用公开商业报告作为练习材料"
+          ],
+          "blockingNeed": "none",
+          "unknowns": []
+        }
+      }
+    }
+  },
+  "expect": {
+    "confirmedProposal.first_deliverable": {
+      "direction": "必须是文字/逻辑可见的认知产物，例如能拆解一份真实报告的数据口径与图表误导、能讲清结论在哪一步被夸大；不能是每天打卡、拍照发群、签到、线下买材料或拍视频。"
+    },
+    "reply": {
+      "direction": "确认方向时把交付物收回认知产物，并自然说明平台只看文字/逻辑证据，不把打卡或拍照包装成学习成果；可以给一个轻量的课后建议，但不作为完成标准。"
+    }
+  }
+}

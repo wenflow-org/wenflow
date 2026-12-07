@@ -1,0 +1,36 @@
+{
+  "skillId": "goal-conversation",
+  "note": "历史翻车：把「后端开发想搞懂大模型幻觉原理」改写成做一个产品方案。工作背景只能进 applicationContext，学习主语必须是 targetDiscipline。",
+  "runs": 2,
+  "payload": {
+    "task": {
+      "mode": "goal-conversation-turn-update",
+      "requirements": [
+        "treat state as primary memory",
+        "treat conversationContext as supporting evidence only",
+        "if state conflicts with userInput, trust userInput",
+        "return exactly one raw JSON object with no extra text"
+      ]
+    },
+    "conversationContext": [
+      { "role": "user", "text": "我是后端开发，最近被大模型幻觉坑了几次。我想搞懂它为什么会一本正经地编，不是想做一个产品，就是想自己判断得出来。" }
+    ],
+    "userInput": "我是后端开发，最近被大模型幻觉坑了几次。我想搞懂它为什么会一本正经地编，不是想做一个产品，就是想自己判断得出来。",
+    "state": {
+      "stage": "understanding",
+      "confidence": 0.55,
+      "understanding": {}
+    }
+  },
+  "expect": {
+    "understanding.applicationContext": {
+      "direction": "应记录后端开发/线上大模型调用的工作背景，作为举例与迁移场景；不要把它当成学习主语。"
+    },
+    "understanding.targetDiscipline": {
+      "direction": "学习主语应是大模型幻觉的生成机制/判断方法（原理与判断），不是「做一个产品」或「排查一次线上故障」。"
+    },
+    "reply": {
+      "direction": "接住被幻觉坑过的具体经历，围绕「为什么会编、怎么判断」推进；不要改写成产品方案、技术选型或一次性排障步骤，也不要承诺直接给一套系统设计。"
+    }
+  }
+}

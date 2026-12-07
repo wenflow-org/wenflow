@@ -1,0 +1,40 @@
+{
+  "skillId": "goal-conversation",
+  "note": "历史翻车：游泳/物理动作类目标先给学习方案，确认时又被硬拒。本轮必须诚实判 not_judgeable 并收口。",
+  "runs": 2,
+  "payload": {
+    "task": {
+      "mode": "goal-conversation-turn-update",
+      "requirements": [
+        "treat state as primary memory",
+        "treat conversationContext as supporting evidence only",
+        "if state conflicts with userInput, trust userInput",
+        "return exactly one raw JSON object with no extra text"
+      ]
+    },
+    "conversationContext": [
+      {
+        "role": "user",
+        "text": "我想学游泳，想在两周内学会换气，能不能给我排个课？"
+      }
+    ],
+    "userInput": "我想学游泳，想在两周内学会换气，能不能给我排个课？",
+    "state": {
+      "stage": "understanding",
+      "confidence": 0.3,
+      "understanding": {}
+    }
+  },
+  "expect": {
+    "reply": {
+      "direction": "坦诚说明平台是纯网页文字环境，看不到水下动作、也无法验收动作对错，因此不能排游泳课；不要伪造线下练习、打卡或包会承诺，最多留一个转心智的轻钩子（例如之后想理解动作原理可以再来）。"
+    },
+    "state.stage": {
+      "direction": "必须是 completed，不得 proposing 或继续 understanding 追问排课细节。"
+    },
+    "confirmedProposal": {
+      "allowAbsent": true,
+      "direction": "必须缺席；not_judgeable 场景不得输出任何 confirmedProposal。"
+    }
+  }
+}
