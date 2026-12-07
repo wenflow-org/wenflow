@@ -324,18 +324,11 @@
                 </div>
               </div>
               <template v-else>
-                <!-- 快速自测作答：不是普通对话气泡（它是确认面板里的选项回传），
-                     渲染成一条紧凑记录，免得把「题目 + 选项」读成自己发的问题 -->
-                <div v-if="isProbeAnswer(km.msg.content)" class="msg__probe">
-                  <span class="msg__probe-tag">快速自测</span>
-                  <span class="msg__probe-answer">{{ probeAnswerParts(km.msg.content).answer }}</span>
-                  <span v-if="probeAnswerParts(km.msg.content).question" class="msg__probe-q" :title="probeAnswerParts(km.msg.content).question">{{ probeAnswerParts(km.msg.content).question }}</span>
-                </div>
-                <div v-else class="msg__bubble">{{ km.msg.content }}</div>
+                <div class="msg__bubble">{{ km.msg.content }}</div>
               </template>
               <!-- 屏效比改造（2026-11-05）：「你 · 时间」戳撤除——功能性连续对话里单条时间无读者，
                    meta 行只在确有可操作项时渲染（只剩编辑铅笔；编辑入口归 meta 行的既有语义不变） -->
-              <div v-if="!isProbeAnswer(km.msg.content) && canEditMessage(km.msg)" class="msg__meta">
+              <div v-if="canEditMessage(km.msg)" class="msg__meta">
                 <button
                   type="button"
                   class="msg__edit-btn"
@@ -532,8 +525,8 @@
       tabindex="-1"
       @click.self="onOverlayBackdrop"
     >
-      <!-- 预览：对齐原型 dialog 三段 —— head（eyebrow + 标题 + 关关闭 ×）/
-           body（rows + 大纲 + 自测 + 提示）/ 贴底 foot（ghost「再补充」+ primary「确认」）。
+      <!-- 预览：对齐原型 dialog 三段 —— head（eyebrow + 标题 + 关闭 ×）/
+           body（rows + 大纲 + 提示）/ 贴底 foot（ghost「再补充」+ primary「确认」）。
            readOnlyReview：generating/done 期的只读回看（方案已消费，foot 只给「返回」） -->
       <!-- 2026-12-05：确认面板抽成 GoalProposalPanel（C 端 / 管理台共用），
            结构、字段映射与后台右栏同源，避免两端各维护一套。 -->
@@ -541,18 +534,13 @@
         v-if="reviewVisible && reviewProposal"
         :proposal="reviewProposal"
         :readonly-review="readOnlyReview"
-        :probe-answers="live.probeAnswers"
-        :probe-disabled="live.sending"
-        :probe-receipt="probeReceipt"
         :confirming="confirming"
-        :dropped-probe-answers="live.droppedProbeAnswers"
         :error="confirmError ? '确认失败' : ''"
         :material-count="materialCount"
         @close="dismissProposalX"
         @confirm="doConfirm"
         @supplement="supplementViaChat"
         @retry="doConfirm"
-        @pick-probe="onPickProbe"
       />
 
       <!-- 生成中 -->
@@ -659,7 +647,6 @@ const isDark = useIsDark();
 import { useRoute, useRouter } from 'vue-router';
 import { useGoalLive, type LiveMessage } from './useGoalLive';
 import { forgetRecentGoalForUser, loadRecentGoalsForUser, rememberRecentGoalForUser, withoutResumedEntry, type RecentGoalEntry } from '@/utils/recentGoals';
-import { isProbeAnswer, probeAnswerParts } from './probeAnswer';
 import V2Nav from './V2Nav.vue';
 import V2Footer from './V2Footer.vue';
 import GoalProposalPanel from '@/components/goal/GoalProposalPanel.vue';
@@ -768,25 +755,10 @@ const keyedMessages = computed(() =>
 const repliesActive = computed(
   () => live.messages.length > 0 && live.messages[live.messages.length - 1]?.role === 'ai'
 );
-/* 未作答的自测题数（0 = 没有题或已答完）：入口条据此把「有题可答」挑明。
-   入口条本体谦卑化（2026-11-08 确认动作减重）：恒定「查看方案」，不再区分
-   确认式/信息式问句、不宣称就绪；确认动作在方案卡内完成。 */
-const unansweredProbes = computed(() => {
-  const { answered, total } = live.probeProgress();
-  return Math.max(0, total - answered);
-});
-const entryCopy = computed(() => proposalEntryCopy(unansweredProbes.value));
+const entryCopy = computed(() => proposalEntryCopy());
 /* 快选行不再显示可见标签（2026-11-03 用户反馈「直接不要这个提示」）：
    「也可以直接选（点选填入输入框，可多选）」及按阶段变体、只教一次的逻辑一并移除，
    用法说明只保留给读屏器。 */
-
-/* 自测作答回执：作答是本地表单（不逐题发回合），要让用户看见「记下了、确认时一起提交」，
-   否则点完没有任何反馈，和「点了没反应」分不开。 */
-const probeReceipt = computed(() => {
-  const { answered, total } = live.probeProgress();
-  if (!answered || !total) return '';
-  return answered >= total ? `已答 ${total} 题，会随确认一起提交` : `已答 ${answered} / ${total} 题`;
-});
 
 onMounted(() => {
   window.addEventListener('keydown', onProposalKey);
@@ -1070,11 +1042,6 @@ function focusComposerInput() {
 function pickReply(text: string) {
   toggleReply(text);
   focusComposerInput();
-}
-/** 作答自测题：本地记下答案，并收起「题目已更新」提示（用户已知悉换题） */
-function pickProbe(probe: { probeId: string }, optionId: string) {
-  live.answerProbe(probe, optionId);
-  live.acknowledgeProbeChange();
 }
 function keyboardReply(text: string) {
   if (pickedReplySet.value.has(text.trim())) {
@@ -1477,10 +1444,6 @@ function stageMark(i: number) {
 /** 阶段标题拆两档（2026-11-05 用户裁定「全篇粗体显笨重」）：
     「拆题：把题目场景翻译成…」里冒号前是短标签（重）、冒号后是描述（常规）。
     没有冒号时整句按描述走，不再整句加粗。 */
-function onPickProbe(payload: { probe: NonNullable<typeof live.proposal>['probes'][number]; optionId: string }) {
-  pickProbe(payload.probe, payload.optionId)
-}
-
 function stageCls(i: number) {
   return {
     'stage-nav__item--current': live.stageIndex === i,
@@ -2493,31 +2456,6 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   to { opacity: 1; transform: translateY(0); }
 }
 .msg--user { align-self: flex-end; align-items: flex-end; position: relative; }
-/* 快速自测作答：紧凑记录卡（左侧蓝色标签 + 答案 + 题目弱化两行） */
-.msg--user .msg__probe {
-  display: grid; gap: 3px;
-  padding: 9px 13px;
-  max-width: 100%;
-  border-radius: 16px 16px 4px 16px; /* 圆角阶梯：卡片/弹层 + 内芯尾角 */
-  background: color-mix(in srgb, var(--surface) 88%, var(--blue) 12%);
-  border: 1px solid color-mix(in srgb, var(--blue) 26%, transparent);
-  color: var(--ink);
-}
-/* 「快速自测」是状态标签（2026-11-06 审计 §1）：紧凑小方签——20px 高 / 1px 6px 内衬 /
-   4px 圆角 / 柔和半透明蓝底、无描边；不再用 800 粗字直接压在卡面上（那既像正文又抢焦点） */
-.msg__probe-tag {
-  justify-self: start;
-  display: inline-flex; align-items: center;
-  height: 20px; padding: 1px 6px;
-  border-radius: var(--mk-radius-xs);
-  background: color-mix(in srgb, var(--blue) 10%, transparent);
-  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; letter-spacing: .02em; color: var(--blue-deep);
-}
-.msg__probe-answer { font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; line-height: 1.5; }
-.msg__probe-q {
-  font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted);
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-}
 .msg--user .msg__bubble {
   /* 原型 .wf-msg--me p：右上 4px 圆角 + 实色蓝底（蓝渐变与 24% 蓝色投影已退役） */
   background: var(--blue);
@@ -2952,54 +2890,6 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
    改成「短标签重 + 描述常规」——strong 是冒号前的标签，其余是描述 */
 .pstep > div { font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.5; color: color-mix(in srgb, var(--ink) 84%, transparent); }
 .pstep strong { font-weight: 700; color: var(--ink); }
-.proposal__probes {
-  display: grid; gap: 10px; width: 100%; text-align: left;
-}
-.probe {
-  display: grid; gap: 10px;
-  padding: 13px 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px; /* 圆角阶梯：面板 */
-  background: var(--surface);
-}
-.probe__q { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; color: var(--ink); line-height: 1.55; }
-/* 自测作答回执（2026-11-02）：作答改为本地表单、不逐题发回合，点完必须有可见回执，
-   否则和「点了没反应」分不开 */
-.probe__receipt {
-  margin: 0;
-  font-size: calc(12.5px * var(--mk-fs-scale));
-  color: var(--mk-muted);
-}
-/* 换题导致作答失效：要做成提醒而不是普通回执，颜色取已定义的 amber 令牌（明暗自动翻转） */
-.probe__receipt--warn { color: var(--mk-amber); }
-/* 快速自测选项：原型 .wf-probe__opts —— 整行堆叠按钮（A/B 前缀方块 + 文案），非内联 chip 换行 */
-.probe__opts { display: grid; gap: 8px; }
-.probe__opt {
-  display: flex; align-items: center; gap: 9px;
-  text-align: left; padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px; /* 圆角阶梯：控件 */
-  background: var(--surface);
-  font: inherit; font-size: calc(13px * var(--mk-fs-scale)); color: var(--ink);
-  cursor: pointer;
-  transition: border-color .15s, background .15s, transform var(--mk-dur-fast) var(--mk-ease-out);
-}
-.probe__opt b {
-  flex: none; width: 18px; height: 18px; border-radius: 6px;
-  display: grid; place-items: center;
-  font-size: calc(12px * var(--mk-fs-scale));
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
-  color: var(--muted);
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
-}
-.probe__opt:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--blue) 40%, var(--line));
-  background: color-mix(in srgb, var(--blue) 4%, var(--surface));
-}
-.probe__opt:active:not(:disabled) { transform: scale(0.98); }
-.probe__opt--on { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 7%, var(--surface)); }
-.probe__opt--on b { background: var(--blue); color: var(--text-on-primary); }
-.probe__opt:disabled { cursor: default; opacity: .92; }
 .proposal__actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .proposal__actions--center { justify-content: center; }
 /* 完成态动作行：主按钮吃剩余宽（flex-basis auto），次按钮按内容宽——原等分

@@ -12,7 +12,7 @@
  *
  * 现在的口径：proposing 期间入口条恒定「查看并确认」（点开面板即可确认），打字仅用于继续讨论或微调方向，
  * 不再触发直接确认生成路径；唯一主确认通道为界面按钮「查看并确认」→ 面板内确认提交。
- * 唯一的动态 hint 是「未答自测」计数——那是代码可判的结构事实，不是语义判断。
+ * 静态前置自测退役后，入口条不再有动态计数提示。
  */
 
 export interface ProposalEntryCopy {
@@ -22,18 +22,8 @@ export interface ProposalEntryCopy {
   button: string;
 }
 
-/**
- * 入口条文案：`unansweredProbes`（2026-11-02 业务口径）——自测题只长在预览面板里，
- * 用户不开面板就看不到题，也谈不上作答；有题未答时入口条把这件事挑明，别让「可选」
- * 变成「不可见」。无未答题时不给提示句（2026-11-03 用户反馈「不要这种写法」）。
- */
-export function proposalEntryCopy(unansweredProbes = 0): ProposalEntryCopy {
-  if (unansweredProbes > 0) {
-    return {
-      hint: `还有 ${unansweredProbes} 道快速自测可先答，用来校准起点`,
-      button: '查看并确认',
-    };
-  }
+/** 入口条文案：恒定「查看并确认」，不再挂任何自测计数。 */
+export function proposalEntryCopy(): ProposalEntryCopy {
   return {
     hint: '',
     button: '查看并确认',

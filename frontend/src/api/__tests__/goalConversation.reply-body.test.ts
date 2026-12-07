@@ -1,12 +1,9 @@
 // @vitest-environment node
 /**
- * JSON（非流式）回复通道的请求体回归（2026-11-21）。
+ * JSON（非流式）回复通道的请求体回归。
  *
- * 背景：SSE 通道一直携带前置自测作答，但 `replyGoalConversation` 的 JSON 回退
- * 曾只带 `confirmProposal`——传输层回退时用户答过的题会在无提示的情况下丢失，
- * 后端确定性判分键随之缺失。这里直接锁住 HTTP 请求体：
- * - 有作答 → `probeAnswers` 原样进 body；
- * - 无作答 → 不写空数组（与流式 path 的「有才带」口径一致）。
+ * 静态前置自测退役后，确认请求只携带 `confirmProposal` 与资料口径；
+ * 这里锁住请求体，防止已退役的 `probeAnswers` 字段被重新接回。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -47,34 +44,19 @@ describe('replyGoalConversation 的 JSON 请求体', () => {
     http.post.mockReset();
   });
 
-  it('确认时携带 probeAnswers（与 SSE 通道同权，不静默丢题）', async () => {
+  it('确认时只携带 confirmProposal，不再带已退役的 probeAnswers', async () => {
     http.post.mockResolvedValueOnce(envelope());
 
-    const probeAnswers = [
-      { probeId: 'probe-1', userAnswer: 'A', targetConcept: '社会领域' },
-      { probeId: 'probe-2', userAnswer: 'B' },
-    ];
-    await replyGoalConversation('gc_1', '确认并生成路径', { confirmProposal: true, probeAnswers });
+    await replyGoalConversation('gc_1', '确认并生成路径', { confirmProposal: true });
 
     expect(http.post).toHaveBeenCalledTimes(1);
     const [url, body, config] = http.post.mock.calls[0];
     expect(url).toBe('/goal-conversation/gc_1/reply');
-    expect(body).toMatchObject({
+    expect(body).toEqual({
       input: { text: '确认并生成路径' },
       contextMode: 'recent',
       confirmProposal: true,
-      probeAnswers,
     });
     expect(config).toMatchObject({ timeout: 120_000 });
-  });
-
-  it('没有作答时不写空的 probeAnswers 键', async () => {
-    http.post.mockResolvedValueOnce(envelope());
-
-    await replyGoalConversation('gc_1', '继续', { probeAnswers: [] });
-
-    const [, body] = http.post.mock.calls[0];
-    expect(body).not.toHaveProperty('probeAnswers');
-    expect(body.confirmProposal).toBe(false);
   });
 });

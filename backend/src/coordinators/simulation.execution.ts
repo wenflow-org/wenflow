@@ -16,7 +16,6 @@ import goalConversationService from '../services/learning/goal-conversation.serv
 import { getSimulationAgentConfig } from '../services/agentConfig.service';
 import { safeJsonParse } from '../utils/safe-json';
 import { asErrorLike } from '../virtual-lab/vlab-types';
-import { buildProbeAnswers, extractProbePrompts, type ProbePrompt } from '../virtual-lab/probe-answers';
 import { simulatedNowOr, isSimulatedClockActive } from '../services/virtual-lab/simulation-clock-context';
 import type { SimulationMilestone, StageResults, VirtualSessionWithProfile } from '../virtual-lab/vlab-types';
 import type {

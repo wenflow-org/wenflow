@@ -142,13 +142,12 @@ node scripts/<名字>.mjs [参数]
 
 | 脚本 | 验什么 |
 |---|---|
-| `probe-prerequisite-e2e` | 前置探测结果 goal→path 接线 |
 | `probe-motivation-fields-e2e` | 动机字段 `motivation_signal` / `mi_frames` 落库 |
 | `probe-replan-payload-e2e` | 重规划载荷含评审反馈 + 旧路径 |
 | `probe-stage-e2e` | stage 节点（materials 单一投递 / 无资料不核对；原 loadTarget 观测项随字段退役移除） |
 | `probe-adjustments-e2e` | 用户「补充说明重新生成」链路 |
 | `probe-peer-contract-e2e` / `probe-opening-e2e` / `probe-guidance-e2e` / `probe-consolidator-e2e` | 课堂各 skill |
-| `probe-probe-scoring-e2e` / `probe-triage-advisory-e2e` | 探测题确定性判分 / 分诊只落库 |
+| `probe-triage-advisory-e2e` | 分诊只落库 |
 | `probe-material-{upload,path-e2e,teaching-turn,learn-wiring}` | 附件 → 路径 → 任务 → 课堂 全链 |
 | `probe-teaching-visual-{courses,replay,replay-calls}` | 教学配图时机（自然发言下老师是否主动配图）/ 配图 prompt 重放出图 / 模型级重放（真实 payload + ACTIVE 提示词是否仍输出 `visual`） |
 | `probe-refactor-cross-size` | 跨体量路径生成（6 例：单点操作→整科；校验阶段/任务数、学时=任务分钟、`codeOverrides` 留痕、僵尸字段零泄漏） |

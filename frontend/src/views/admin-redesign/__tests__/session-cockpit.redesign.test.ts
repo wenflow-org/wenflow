@@ -675,6 +675,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
         first_deliverable: '独立写出周报取数查询',
         plannedMilestones: 3,
         previewStages: ['取数基础：认识 SELECT 与 WHERE', '聚合与分组：GROUP BY', '周报实战：口径对齐'],
+        // 历史会话可能残留已退役字段：前端应忽略，不再渲染快速自测。
         prerequisiteDiagnostics: [
           { probeId: 'p1', targetConcept: 'SQL', question: '你是否写过 WHERE 条件？', options: [{ id: 'A', text: '写过' }, { id: 'B', text: '没写过' }] }
         ]
@@ -699,14 +700,16 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     const panel = grid.find('.cp-goal-panel');
     expect(panel.exists()).toBe(true);
     expect(panel.find('.cp-goal-panel__title').text()).toContain('目标确认方案');
-    // 复用 C 端面板结构（预计产出 / 路径大纲 / 快速自测），后台不再有第二套字段块
+    // 复用 C 端面板结构（预计产出 / 路径大纲），后台不再有第二套字段块
     expect(panel.find('.proposal').exists()).toBe(true);
     expect(panel.findAll('.cp-goal-panel__stat')).toHaveLength(0);
     expect(panel.find('.proposal__row').text()).toContain('预计产出');
     expect(panel.find('.proposal__row').text()).toContain('独立写出周报取数查询');
     expect(panel.find('.proposal__stages-label').text()).toContain('3 个方向');
     expect(panel.findAll('.pstep')).toHaveLength(3);
-    expect(panel.find('.probe__q').text()).toContain('WHERE');
+    // 静态前置自测已退役：历史字段即使还在 payload 里也不再渲染
+    expect(panel.find('.probe__q').exists()).toBe(false);
+    expect(panel.find('.proposal__probes').exists()).toBe(false);
     // 只读模式：确认 / 继续微调 / 关闭一律不可见
     expect(panel.find('.proposal__foot').exists()).toBe(false);
     expect(panel.find('.proposal__x').exists()).toBe(false);

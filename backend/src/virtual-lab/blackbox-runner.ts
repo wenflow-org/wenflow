@@ -90,7 +90,6 @@ import {
   resolveCheckpointDraft,
 } from './blackbox-checkpoint'
 import { computeStageCoverage, normalizeObservedStage } from './run-outcome'
-import { buildProbeAnswers, type ProbePrompt } from './probe-answers'
 import { detectTeacherOverload } from './cognitive-load'
 import { shouldFreezeSimulatorRoute } from './simulator-route-policy'
 import type {
