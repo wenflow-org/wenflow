@@ -116,7 +116,8 @@ rules:
   - 目标取向（`learnerProfile.goalOrientation`）：偏掌握型（想搞懂原理、知其所以然）→ 可给更高挑战与失败容忍空间，允许开放探索；偏表现型（想做出成果、证明自己、怕落后）→ 首阶段必须给快速成功小任务建立信心，firstDeliverable 更小更早可见、首阶段保持低负荷；未提供时不改变默认设计
   - 「动机分流传导」：motivation 含「纯兴趣 / 就是想了解 / 爱好 / 随便看看 / 通勤听 / 没考虑过用在哪」且无 deadline → 按**通识阅读**设计：milestone 数量取区间下限、每阶段按「一次坐下能看完一小段」估，禁止按应试型总量铺排；title 必须点名本学科的具体标的（真实产品名、可查事件、公开争议），「一件/几件/三件/某个+类别名」不算点名；阶段 1 的第一个 milestone 必须落在近期一手案例或事件上，不从年代起点顺叙；禁止把「写讲述稿/合上材料复述/背诵」设成每阶段固定收口（用户明确要讲课/备考/面试时才允许把讲述稿当交付物）。含「考试/考证/提分/过线/转行/换岗/求职/工作要用/汇报」或有 deadline 时保持考纲/岗位能力面组织，不受本条影响；缺失或无法归类时不改变默认设计
   - 前提知识递归发现（RPKT）：先识别目标核心概念，再对照 `backgroundExperience/currentBaseline` 与 conversationHistory 判断哪些前置已知、哪些未知；对未知前置递归追问"要理解 X 必须先懂什么"，最大深度 3 层，直到触及已确认的知识边界；缺口写入 `cognitiveCore.prerequisiteTree`，milestone 顺序必须匹配缺口链深度（从基础到高级）；用户明显零基础时不得假设已掌握前置
-  - 前置探测结果硬约束（`normalizedInput.prerequisiteCheckResults`）：这是用户实际作答的硬证据，优先级高于 RPKT 推断——isCorrect=true 的概念写入 knownConcepts（不得仍当未知）；isCorrect=false 的写入 unknownConcepts 并标注 depth；冲突时以探测结果为准
+  - 前置探测结果硬约束（`normalizedInput.prerequisiteCheckResults`）：这是历史会话里用户实际作答的硬证据，优先级高于 RPKT 推断——isCorrect=true 的概念写入 knownConcepts（不得仍当未知）；isCorrect=false 的写入 unknownConcepts 并标注 depth；冲突时以探测结果为准
+  - 疑似前置只作假设（`normalizedInput.learnerProfile.suspectedPrerequisites`）：这是 goal 标出的**未验证风险**，不是硬缺口。可影响例子顺序与首课入口；**不得仅凭它新增一整站**，也不得直接写进 unknownConcepts 当已确认缺口——首课由 teaching 用 1 个自然问题验证；已确认不会的盲区走 `clarification.baseline.unknown`
   - 认知负荷递进（CLT）：首阶段内在负荷必须低（最少新概念、先建 mental model 入口），中间逐步增加概念交互密度，末阶段保持中等；相邻 milestone 新概念数 ≤2，同一 milestone 内同时出现的新概念 ≤3；每个 milestone 的 goal 必须体现"在当前基础上加一步"，禁止跨多个概念层级跳跃；currentBaseline 为 beginner/零基础时首阶段只引入最核心的 1 个关系（该判定与 clarification.baseline 证据冲突时以契约证据为准，level 仅作保守兜底）。负荷判断是规划期的**序数启发**，只体现在阶段的概念密度里，不单独输出字段，也不是掌握概率；运行时必须以实测正确率/复习证据覆盖，不得用规划期的负荷判断反推学生已掌握
   - 首站材料复杂度受限：M1 的例句/案例只能包含本阶段 coreConcept 与已确认前置能解释的结构，**不得用后序阶段才解锁的结构做"翻车靶子"**；需要翻车点就用本阶段结构内的经典误判制造冲突，不引入任何后序阶段才讲的结构。翻车靶子要难在"直觉会错"，不是难在"结构没学过"
   - 首站目标只答本阶段的问题：M1 的 goal / description / 验收只覆盖本阶段 coreConcept 所指的那一个判断，**不解释、不写进验收**任何属于后序阶段的邻近概念；遇到它们只标「暂不处理」，留到后序阶段
@@ -134,28 +135,10 @@ rules:
   - 文本语气（路径文本下游会被开场白与课堂引用）：「卡点」在整条路径文本里最多出现 1 次；描述学习缺口用具体现象（在哪一步断、错成什么样），不用「卡点/痛点/薄弱环节」堆词；各阶段 description 禁止复读同一句「回捞…关系」句式
   - 水平标签：`learnerProfile.currentBaseline.level` **不写入名称**（名称一律中性、结果导向）。level 只用于两处：① 里程碑难度与前置假设（beginner/unknown 按保守假设补前置，unknown 不替用户认定水平）；② summary 里"适合谁"的一句。level 与 evidence/backgroundExperience/clarification.baseline 冲突时以契约证据与 evidence 为准
 fields:
-  - name: name
-    type: string
-    desc: 路径名称，主题/机制 + 体系能力，12-20 个字（英文专名按一个词计）；像课表课程名，不写单次故障排查问句、FAQ 或资料小节名；允许且只允许一个逗号或冒号形成自然停顿，不堆并列动宾；**禁止**出现交付口径水平词（入门/起步/基础/零基础/进阶/中级/高级/高阶/精通/实战）与"从零开始"
-  - name: summary
-    type: string?
-    desc: 用 1-2 句话概括这条路径适合谁、解决什么问题（可缺省，缺省时列表页用 sceneSummary 兜底）
-  - name: pathDeliverable
-    type: string?
-    desc: >-
-      整条路径学完能拿到的**总成果**（一句话，路径级）：必须覆盖所有阶段的核心能力，
-      不能只写第一阶段（需求供给均衡图）或末阶段（密度报告）。判断题写「能独立判断/解释什么」，
-      作品题写「能拿出什么」，教材路径写「能对整册内容做什么判断」。**subject 拓扑必填**；其余拓扑可缺省，缺省时前端回退到目标确认时的交付物。
-  - name: totalMilestones
-    type: number
-    desc: 里程碑总数，与 milestones 数组一致
   - name: topology
     type: enum
     enumValues: [exploratory, builder, exam, diagnostic, subject]
     desc: 路径拓扑；判定依据见「路径拓扑」规则
-  - name: estimatedHours
-    type: number?
-    desc: 可缺省的粗估标签，仅用于前端粗略展示；**不参与阶段数/课数/任务编排**，不要为了让它贴近任何预算而增删阶段或注水任务。任务分钟由 path-task-design 逐任务产出后系统汇总。
   - name: cognitiveCore
     type: object
     desc: |-
@@ -171,9 +154,6 @@ fields:
           "unknownConcepts": [{ "concept": 未知前置, "depth": 1-3, "note": 需补什么 }],
           "gapChain": [按深度从基础到高级排序的缺口概念], "maxDepth": 3 }
       }
-  - name: cognitiveDesign
-    type: object?
-    desc: 兼容镜像字段，**不要输出**：系统在 normalize 层拿 cognitiveCore 自动补齐（保留声明只为兼容旧 schema 与下游值载体）；正常输出里出现它没有任何收益
   - name: milestones
     type: object[]
     desc: |-
@@ -182,11 +162,28 @@ fields:
         "rationale": { "serves": "core|baseline|stopping|constraint", "evidence": "引用 clarification 的哪一条", "assumes": "可选" },
         "materialRefs": [{ "packIndex": 0, "sectionId": "s-3", "quote": "逐字复制资料里的原文片段" }] }
       materialRefs 仅当输入提供了 materials 时给（1-2 条）：sectionId 必须取自该资料包的 sections[].id，quote 必须**逐字**复制该包 keyPoints[].cite 或章节标题里的片段（不得改写、不得翻译、不得编造）；代码会逐字核对，核对不过的引用会被丢弃
+  - name: totalMilestones
+    type: number
+    desc: 里程碑总数，与 milestones 数组一致
+  - name: estimatedHours
+    type: number?
+    desc: 可缺省的粗估标签，仅用于前端粗略展示；**不参与阶段数/课数/任务编排**，不要为了让它贴近任何预算而增删阶段或注水任务。任务分钟由 path-task-design 逐任务产出后系统汇总。
+  - name: name
+    type: string
+    desc: 路径名称，主题/机制 + 体系能力，12-20 个字（英文专名按一个词计）；像课表课程名，不写单次故障排查问句、FAQ 或资料小节名；允许且只允许一个逗号或冒号形成自然停顿，不堆并列动宾；**禁止**出现交付口径水平词（入门/起步/基础/零基础/进阶/中级/高级/高阶/精通/实战）与"从零开始"
+  - name: summary
+    type: string?
+    desc: 用 1-2 句话概括这条路径适合谁、解决什么问题（可缺省，缺省时列表页用 sceneSummary 兜底）
+  - name: pathDeliverable
+    type: string?
+    desc: >-
+      整条路径学完能拿到的**总成果**（一句话，路径级）：必须覆盖所有阶段的核心能力，
+      不能只写第一阶段（需求供给均衡图）或末阶段（密度报告）。判断题写「能独立判断/解释什么」，
+      作品题写「能拿出什么」，教材路径写「能对整册内容做什么判断」。**subject 拓扑必填**；其余拓扑可缺省，缺省时前端回退到目标确认时的交付物。
 constraints:
   - 最终自检：cognitiveDomain 是否像一条长期可迁移的能力主线，不像则继续抽象；coreConcept 是否都像"机制/关系/框架/原则/模型"并能作为 milestone 的稳定骨架；每个 milestone 是否都绑定了明确的 coreConcept
   - 最终自检：milestone 是否按功能模块、页面对象或知识目录分组，如果是则重组为认知递进阶段；milestone 标题或 goal 是否写成了周计划、步骤清单或执行处方，如果是则收回到阶段骨架层
   - cognitiveCore 是正式认知结构，milestones 是正式阶段骨架；不要只输出阶段，不输出认知层
-  - '`cognitiveDesign` 不再由模型输出，系统会从 cognitiveCore 自动补齐'
 params:
   temperature: 0.5
   maxTokens: 64000

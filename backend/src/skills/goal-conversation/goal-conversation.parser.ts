@@ -134,26 +134,6 @@ ${parsedJson.pain_points || parsedJson.understanding?.pain_points ? `你的痛�
 确认这个方向对吗？如有补充可以告诉我。`;
 }
 
-/** 前置探测题判分确定性比对：用 confirmedProposal.prerequisiteDiagnostics 的 correctOption 覆盖 LLM 判分（防"自己出题自己判"） */
-export function applyPrerequisiteProbeAnswerKey(understanding: any, confirmedProposal: any): any {
-  if (!understanding || typeof understanding !== 'object') return understanding;
-  const results = understanding.prerequisiteCheckResults;
-  if (!Array.isArray(results) || results.length === 0) return understanding;
-  const probes = confirmedProposal && typeof confirmedProposal === 'object'
-    ? confirmedProposal.prerequisiteDiagnostics
-    : null;
-  if (!Array.isArray(probes) || probes.length === 0) return understanding;
-  let changed = false;
-  const resolved = results.map((result: any) => {
-    if (!result || typeof result !== 'object') return result;
-    const probe = probes.find((p: any) => p && typeof p === 'object' && p.probeId === result.probeId);
-    if (!probe || typeof probe.correctOption !== 'string' || typeof result.userAnswer !== 'string') return result;
-    const deterministic = result.userAnswer === probe.correctOption;
-    if (result.isCorrect !== deterministic) changed = true;
-    return { ...result, isCorrect: deterministic };
-  });
-  return changed ? { ...understanding, prerequisiteCheckResults: resolved } : understanding;
-}
 
 /**
  * 各 stage 的置信度档位上下界（172-1 的单一置信度口径）。
@@ -636,14 +616,6 @@ export function parseGoalConversationResponse(
   }
 
   understanding = sanitizeUnderstanding(understanding);
-  // 探测题判分确定性比对：correctOption 覆盖 LLM 判分，防"自己出题自己判"的自洽偏差。
-  // 本轮未重复输出 confirmedProposal（delta 缺席=不变，或模型只是没再复述）时回退上一轮：
-  // 否则判分键丢失，LLM 的 isCorrect 无人覆盖，确定性判分静默失效、探测题等于白做。
-  understanding = applyPrerequisiteProbeAnswerKey(
-    understanding,
-    effectiveConfirmedProposal,
-  );
-
   dialogueText = normalizeDialogueText(dialogueText);
   if (parsedJson?.reply) {
     dialogueText = normalizeDialogueText(String(parsedJson.reply));

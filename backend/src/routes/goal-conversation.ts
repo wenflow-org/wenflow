@@ -248,16 +248,6 @@ function getMaterialIds(body: any): string[] | undefined {
   return sanitizeMaterialIdsInput(body?.materialIds);
 }
 
-/**
- * 前置自测作答（2026-11-02）：面板内本地作答、随「确认」一次性提交。
- * 这里只做形态过滤；逐项字段校验与判分合并由
- * `services/learning/goal-probe-answers.normalizeProbeAnswerInput` 负责。
- */
-function getProbeAnswers(body: any): unknown[] | undefined {
-  const raw = body?.probeAnswers;
-  return Array.isArray(raw) && raw.length > 0 ? raw : undefined;
-}
-
 router.post('/start', authMiddleware, goalConversationUserLimiter, async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
@@ -339,7 +329,6 @@ router.post('/:conversationId/reply', authMiddleware, goalConversationUserLimite
       () => requirementOrchestrator.step(conversationId, reply, userId, {
         contextMode: getContextMode(req.body),
         confirmProposal: getConfirmProposal(req.body),
-        probeAnswers: getProbeAnswers(req.body),
         materialIds: getMaterialIds(req.body),
         meta: sanitizeMeta(req.body?.meta)
       })

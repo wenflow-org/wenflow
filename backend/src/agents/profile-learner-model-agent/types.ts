@@ -97,6 +97,8 @@ export interface LearnerGoalNarratives {
   backgroundExperience?: string;
   painPoints?: string[];
   learningSignal?: unknown;
+  /** goal 标出的疑似前置（未验证假设，≤2 条）；Teaching 首课据此自然验证，不作硬缺口 */
+  suspectedPrerequisites?: string[];
   currentLevel?: string;
   availableTime?: string;
 }

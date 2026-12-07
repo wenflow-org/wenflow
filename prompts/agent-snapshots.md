@@ -47,8 +47,6 @@
 | `understanding.skill_nature` | string | goal-agent, path |
 | `understanding.platform_judgment` | string | goal-agent, path |
 | `understanding.needsMaterial` | object | path |
-| `confirmedProposal.prerequisiteDiagnostics` | array<object> | goal-agent |
-| `understanding.prerequisiteCheckResults` | array<object> | goal-agent |
 | `confirmedProposal.learning_direction` | string | goal-agent |
 | `confirmedProposal.first_deliverable` | string | goal-agent |
 | `confirmedProposal.key_stages` | array<string> | goal-agent |

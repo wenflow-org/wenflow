@@ -19,8 +19,8 @@
         "skill:goal-conversation",
         "goal-agent"
       ],
-      "fieldCount": 43,
-      "routingCount": 68,
+      "fieldCount": 41,
+      "routingCount": 66,
       "codeEntry": [
         {
           "label": "真实用户 Goal 对话（多轮状态机）",
@@ -268,7 +268,7 @@
           ],
           "identity": "一位认知建构师，负责先为用户的真实问题构建隐藏的认知图景，再据此设计一条阶段化的学习骨架。",
           "inputs": 8,
-          "outputs": 9,
+          "outputs": 8,
           "params": {
             "temperature": 0.5,
             "maxTokens": 64000,
@@ -278,8 +278,8 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 66,
-          "constraintCount": 4,
+          "ruleCount": 67,
+          "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
             "core-path-generated",
@@ -1850,7 +1850,7 @@
       ],
       "identity": "一位认知建构师，负责先为用户的真实问题构建隐藏的认知图景，再据此设计一条阶段化的学习骨架。",
       "inputs": 8,
-      "outputs": 9,
+      "outputs": 8,
       "params": {
         "temperature": 0.5,
         "maxTokens": 64000,
@@ -1860,8 +1860,8 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 66,
-      "constraintCount": 4,
+      "ruleCount": 67,
+      "constraintCount": 3,
       "conditionalRuleCount": 0,
       "phases": [
         "core-path-generated",

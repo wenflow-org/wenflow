@@ -402,6 +402,7 @@ export function buildPromptFriendlyNormalizedInput(normalizedInput: any) {
         learningSignal: normalizePromptString(learnerProfile.learningSignal),
         goalOrientation: normalizePromptString(learnerProfile.goalOrientation),
         constraintsAndBoundaries: normalizePromptStringArray(learnerProfile.constraintsAndBoundaries),
+        suspectedPrerequisites: normalizePromptStringArray(learnerProfile.suspectedPrerequisites),
         currentBaseline: {
           level: normalizePromptString(learnerProfile.currentBaseline?.level),
           evidence: normalizePromptString(learnerProfile.currentBaseline?.evidence),

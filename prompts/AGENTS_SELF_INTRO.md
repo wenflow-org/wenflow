@@ -116,15 +116,14 @@
 
 ### 我写什么
 
+- `topology`（`enum`）：路径拓扑；判定依据见「路径拓扑」规则
+- `cognitiveCore`（`object`）：正式认知结构，结构： { "cognitiveDomain": 这条路径主要训练的一体化底层能力, "coreConcepts": [{ "id": "concept-1", "name": 关系描述式概念名, "role": "hub", "description": "..." }, { "id": "concept-2", "name": 支撑概念名, "role": "supporting", "description": "..." }], ⚠️ role 只允许字面量 "hub" 或 "supporting"（不是 "hub|supporting" 这一整串）：**恰好一个**概念 role 为 "hub"，其余全部为 "supporting"； "domainAnchors": 学科基准锚（见「学科基准锚」规则），结构： { "canonicalModels": [2-3 个公认理论/模型真名], "canonicalArtifacts": [1-2 个标准分析载体], "commonMisconceptions": [1-2 条新手头号误区] }, "prerequisiteTree": 可选。前提知识缺口链（RPKT 递归发现），结构： { "rootConcept": 目标核心概念, "knownConcepts": [已确认掌握的前置], "unknownConcepts": [{ "concept": 未知前置, "depth": 1-3, "note": 需补什么 }], "gapChain": [按深度从基础到高级排序的缺口概念], "maxDepth": 3 } }
+- `milestones`（`object[]`）：正式阶段骨架（只写阶段级，不含 subtask/acceptanceCriteria/周计划），每项结构： { "stageNumber": 1, "title": "...", "coreConcept": "concept-1", "description": "...", "goal": "...", "estimatedHours": 4, "rationale": { "serves": "core|baseline|stopping|constraint", "evidence": "引用 clarification 的哪一条", "assumes": "可选" }, "materialRefs": [{ "packIndex": 0, "sectionId": "s-3", "quote": "逐字复制资料里的原文片段" }] } materialRefs 仅当输入提供了 materials 时给（1-2 条）：sectionId 必须取自该资料包的 sections[].id，quote 必须**逐字**复制该包 keyPoints[].cite 或章节标题里的片段（不得改写、不得翻译、不得编造）；代码会逐字核对，核对不过的引用会被丢弃
+- `totalMilestones`（`number`）：里程碑总数，与 milestones 数组一致
+- `estimatedHours`（`number?`）：可缺省的粗估标签，仅用于前端粗略展示；**不参与阶段数/课数/任务编排**，不要为了让它贴近任何预算而增删阶段或注水任务。任务分钟由 path-task-design 逐任务产出后系统汇总。
 - `name`（`string`）：路径名称，主题/机制 + 体系能力，12-20 个字（英文专名按一个词计）；像课表课程名，不写单次故障排查问句、FAQ 或资料小节名；允许且只允许一个逗号或冒号形成自然停顿，不堆并列动宾；**禁止**出现交付口径水平词（入门/起步/基础/零基础/进阶/中级/高级/高阶/精通/实战）与"从零开始"
 - `summary`（`string?`）：用 1-2 句话概括这条路径适合谁、解决什么问题（可缺省，缺省时列表页用 sceneSummary 兜底）
 - `pathDeliverable`（`string?`）：整条路径学完能拿到的**总成果**（一句话，路径级）：必须覆盖所有阶段的核心能力， 不能只写第一阶段（需求供给均衡图）或末阶段（密度报告）。判断题写「能独立判断/解释什么」， 作品题写「能拿出什么」，教材路径写「能对整册内容做什么判断」。**subject 拓扑必填**；其余拓扑可缺省，缺省时前端回退到目标确认时的交付物。
-- `totalMilestones`（`number`）：里程碑总数，与 milestones 数组一致
-- `topology`（`enum`）：路径拓扑；判定依据见「路径拓扑」规则
-- `estimatedHours`（`number?`）：可缺省的粗估标签，仅用于前端粗略展示；**不参与阶段数/课数/任务编排**，不要为了让它贴近任何预算而增删阶段或注水任务。任务分钟由 path-task-design 逐任务产出后系统汇总。
-- `cognitiveCore`（`object`）：正式认知结构，结构： { "cognitiveDomain": 这条路径主要训练的一体化底层能力, "coreConcepts": [{ "id": "concept-1", "name": 关系描述式概念名, "role": "hub", "description": "..." }, { "id": "concept-2", "name": 支撑概念名, "role": "supporting", "description": "..." }], ⚠️ role 只允许字面量 "hub" 或 "supporting"（不是 "hub|supporting" 这一整串）：**恰好一个**概念 role 为 "hub"，其余全部为 "supporting"； "domainAnchors": 学科基准锚（见「学科基准锚」规则），结构： { "canonicalModels": [2-3 个公认理论/模型真名], "canonicalArtifacts": [1-2 个标准分析载体], "commonMisconceptions": [1-2 条新手头号误区] }, "prerequisiteTree": 可选。前提知识缺口链（RPKT 递归发现），结构： { "rootConcept": 目标核心概念, "knownConcepts": [已确认掌握的前置], "unknownConcepts": [{ "concept": 未知前置, "depth": 1-3, "note": 需补什么 }], "gapChain": [按深度从基础到高级排序的缺口概念], "maxDepth": 3 } }
-- `cognitiveDesign`（`object?`）：兼容镜像字段，**不要输出**：系统在 normalize 层拿 cognitiveCore 自动补齐（保留声明只为兼容旧 schema 与下游值载体）；正常输出里出现它没有任何收益
-- `milestones`（`object[]`）：正式阶段骨架（只写阶段级，不含 subtask/acceptanceCriteria/周计划），每项结构： { "stageNumber": 1, "title": "...", "coreConcept": "concept-1", "description": "...", "goal": "...", "estimatedHours": 4, "rationale": { "serves": "core|baseline|stopping|constraint", "evidence": "引用 clarification 的哪一条", "assumes": "可选" }, "materialRefs": [{ "packIndex": 0, "sectionId": "s-3", "quote": "逐字复制资料里的原文片段" }] } materialRefs 仅当输入提供了 materials 时给（1-2 条）：sectionId 必须取自该资料包的 sections[].id，quote 必须**逐字**复制该包 keyPoints[].cite 或章节标题里的片段（不得改写、不得翻译、不得编造）；代码会逐字核对，核对不过的引用会被丢弃
 
 ### 我与谁协作
 
@@ -135,7 +134,6 @@
 - 最终自检：cognitiveDomain 是否像一条长期可迁移的能力主线，不像则继续抽象；coreConcept 是否都像"机制/关系/框架/原则/模型"并能作为 milestone 的稳定骨架；每个 milestone 是否都绑定了明确的 coreConcept
 - 最终自检：milestone 是否按功能模块、页面对象或知识目录分组，如果是则重组为认知递进阶段；milestone 标题或 goal 是否写成了周计划、步骤清单或执行处方，如果是则收回到阶段骨架层
 - cognitiveCore 是正式认知结构，milestones 是正式阶段骨架；不要只输出阶段，不输出认知层
-- `cognitiveDesign` 不再由模型输出，系统会从 cognitiveCore 自动补齐
 
 ## 阶段设计 Skill（path-task-design）
 

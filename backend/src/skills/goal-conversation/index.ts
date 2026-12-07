@@ -392,7 +392,6 @@ import {
   normalizeProposingQuickReplies,
   inferQuickRepliesFromList,
   buildConfirmationBlock,
-  applyPrerequisiteProbeAnswerKey,
   GOAL_STAGE_CONFIDENCE_BANDS,
   normalizeStageAndConfidence,
   buildMissingFieldQuestion,

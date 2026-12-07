@@ -295,6 +295,9 @@ export class ProfileAggregator {
             : understanding.background_experience,
           painPoints: Array.isArray(understanding.pain_points) ? understanding.pain_points : [],
           learningSignal: understanding.learning_signal,
+          suspectedPrerequisites: Array.isArray(understanding.suspected_prerequisites)
+            ? understanding.suspected_prerequisites.filter((item: unknown) => typeof item === 'string' && item.trim()).slice(0, 2)
+            : [],
           currentLevel: understanding.current_baseline?.level || understanding.background?.current_level,
           availableTime: understanding.available_resources?.time_budget
             || understanding.available_resources?.time_horizon

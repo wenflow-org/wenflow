@@ -172,16 +172,6 @@ fields:
     valueType: object
     pathInRawOutput: internal.ext.goalConversation.understanding.needsMaterial
     description: 资料需求 {kind,title,why,origin(public|private),queries[]}；origin=private 表示内部/私有资料，下游跳过联网、等待用户上传；无需求留空（下游 path-material-collect 消费）
-  - fieldId: confirmedProposal.prerequisiteDiagnostics
-    promptRole: soft-info
-    valueType: array<object>
-    pathInRawOutput: internal.ext.goalConversation.confirmedProposal.prerequisiteDiagnostics
-    description: 前置知识探测题（最多 2 个二元单概念点）[{probeId, targetConcept, question, options[2], correctOption}]；随 confirmedProposal 产出（core 契约），作答结果由平台回传校准 prerequisiteTree.knownConcepts
-  - fieldId: understanding.prerequisiteCheckResults
-    promptRole: soft-info
-    valueType: array<object>
-    pathInRawOutput: internal.ext.goalConversation.understanding.prerequisiteCheckResults
-    description: 探测题作答结果（用户作答后回填）[{probeId, targetConcept, userAnswer, isCorrect}]
   # proposal-output
   - fieldId: confirmedProposal.learning_direction
     promptRole: proposal-output
@@ -375,6 +365,7 @@ routings:
     internal: false
     accumulate: false
     visibilityPreset: agent-internal
+    notes: auto — goal-conversation 状态机读取 proposalAction（clear 时清空旧提案并退回 understanding）
   # 2026-10-24 契约同步批新增字段的路由
   - agentId: skill:goal-conversation
     fieldId: understanding.deadline_date
@@ -447,20 +438,6 @@ routings:
     handoff: [path]
     internal: false
     accumulate: true
-    visibilityPreset: agent-internal
-  - agentId: skill:goal-conversation
-    fieldId: confirmedProposal.prerequisiteDiagnostics
-    render: hidden
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-    visibilityPreset: agent-internal
-  - agentId: skill:goal-conversation
-    fieldId: understanding.prerequisiteCheckResults
-    render: hidden
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
     visibilityPreset: agent-internal
   # proposal-output: visible, handoff to goal-agent
   - agentId: skill:goal-conversation

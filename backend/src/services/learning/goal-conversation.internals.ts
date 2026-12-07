@@ -35,7 +35,6 @@ import {
 } from './learner-load-profile';
 import { selectGoalHistory, RECENT_CONTEXT_LIMIT } from './goal-conversation.context';
 import { hasConfirmableProposal } from './goal-proposal-guard';
-import { mergeProbeAnswersIntoUnderstanding, normalizeProbeAnswerInput } from './goal-probe-answers';
 import { applyConversationLifecycle, type ConversationLifecycleDb } from './goal-conversation.lifecycle';
 // stage 权威源收口（172-1）：读只认持久化值，降级时三处副本同步（见模块头）
 import { resolveAuthoritativeGoalStage, syncDegradedGoalStage } from './goal-conversation.stage-authority';
@@ -92,14 +91,7 @@ interface GoalConversationOptions {
    * 真实用户不传 ⇒ 不落库、不参与体量推导（行为与今天完全一致）。
    */
   learnerLoadProfile?: LearnerLoadProfile | null;
-  /**
-   * 前置自测作答（2026-11-02 业务口径梳理）：面板内本地作答、随「确认」一次性提交。
-   * 服务端按 `confirmedProposal.prerequisiteDiagnostics[].correctOption` 确定性判分，
-   * 合并进 `understanding.prerequisiteCheckResults`（不再让模型逐题读对话消息回填）。
-   * 入参是请求原始形态，逐项校验见 goal-probe-answers.normalizeProbeAnswerInput。
-   */
-  probeAnswers?: unknown[];
-  /**
+    /**
    * 显式挂载的资料 id 列表（资料跟路径生成走）：进入即整包覆盖会话挂载列表。
    * undefined=调用方未声明（存量/VL 链路 → 沿用资料库自动扫库语义）；
    * 数组（含 []）=显式口径——路径生成只使用这些资料，[] 表示零注入。
@@ -156,13 +148,6 @@ export async function advanceConfirmedProposalImpl(this: any,
     data: Record<string, any>,
     saveUserTurn: boolean,
   ): Promise<any> {
-    /* 前置自测：确认时一次性提交的作答在此确定性合并（2026-11-02）。
-       旧链路是「每答一题发一个对话回合、由模型回填」，两题场景会把面板锁死 30-90s
-       且题目随重渲染漂移；现在作答只随确认到达，判分键取 confirmedProposal。 */
-    const incomingProbeAnswers = normalizeProbeAnswerInput(options?.probeAnswers);
-    if (incomingProbeAnswers.length > 0) {
-      data.understanding = mergeProbeAnswersIntoUnderstanding(data.understanding, data.confirmedProposal, incomingProbeAnswers);
-    }
     const understanding = data.understanding || {};
 
     // 幂等快路径（审计 §1.4）：该对话已确认过（并发重试/双击的第二次请求）→
@@ -305,15 +290,7 @@ export async function advanceConfirmedProposalImpl(this: any,
           );
           // 显式路径终局：与 learningPathId 同笔事务落库，重载后不再靠「有没有路径」猜终局语义。
           markGoalTerminal(currentData, 'path_bound');
-          // 自测作答一并落库（刷新后回看方案时仍能显示哪些题已答）
-          if (incomingProbeAnswers.length > 0) {
-            currentData.understanding = mergeProbeAnswersIntoUnderstanding(
-              currentData.understanding,
-              currentData.confirmedProposal,
-              incomingProbeAnswers,
-            );
-          }
-        }
+                  }
       });
 
       if (!bound) {
