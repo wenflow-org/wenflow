@@ -9,7 +9,7 @@
  * - 新增**用户可见**的 skill/agent 时，在这里补一行；
  * - **平台内部** skill 不进表，由后端按 manifest `userVisible: false` 过滤
  *   （如 profile-state-review / profile-concept-consolidate / profile-concept-load /
- *   teaching-replan-attribution / profile-progress-report 已登记为不可见）；
+ *   teaching-replan-attribution 已登记为不可见）；
  * - 兜底名刻意**不泄露内部代号**（原样取 `-` 末段会向用户暴露 generator/copy 等内部名）。
  */
 

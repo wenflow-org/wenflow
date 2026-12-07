@@ -166,9 +166,12 @@ export interface FlowChip {
 }
 
 export interface FlowStep {
-  index: number              // 展示顺序（1 起）
+  index: number              // 展示顺序（1 起；sidecar 不占主序号，index=0）
   agentId: string
   kind: 'skill' | 'service' | 'bridge-entry' | 'cross-agent' | 'orphan'
+  /** 服务侧/异步旁路：契约里有、但不在 agent defSteps 内的 skill（如 path-reviewer / path-kc-mapping）。
+   *  它们有字段路由、但不是主链步骤，不参与主步骤编号。 */
+  sidecar?: boolean
   name: string               // 显示名（resolved 优先）
   role?: string
   loopOver?: string
@@ -353,6 +356,7 @@ export function buildStageFlow(
     return null
   }
   const defList: DefStepLike[] = Array.isArray(defSteps) ? defSteps : []
+  const defAgentSet = new Set(defList.map((d) => d.agentId).filter((a): a is string => !!a))
   const stepOrder: Array<{ agentId: string; def?: DefStepLike }> = []
   const seen = new Set<string>()
   // 桥接分发步骤：bridge 直连内部 skill 的字段（如 normalizedInput.* → skills）
@@ -373,12 +377,16 @@ export function buildStageFlow(
   }
 
   const steps: FlowStep[] = []
+  let mainIndex = 0
 
-  stepOrder.forEach((item, i) => {
+  stepOrder.forEach((item) => {
     const a = item.agentId
     const def = item.def
     const isBridge = a === agentId
     const isSkill = stepAgents.has(a)
+    // 服务侧/异步旁路：有契约、有字段路由，但不在 agent defSteps 内。
+    // 这类 skill 不是主链步骤，不能占用主步骤序号（否则编排图会把 reviewer/kc-mapping 画成第 3/4 步）。
+    const isSidecar = isSkill && !isBridge && !defAgentSet.has(a)
     // 闸口卡只显示「分发给内部 Skill」的字段；跨阶段行为出口卡内容，不混入
     const outputs = isBridge ? bridgeDistribute : allRoutings.filter((c) => c.agentId === a)
     // 输入：跳过桥接派生（闸口只分发不消费），其它步骤 = 路由指向本步骤的字段
@@ -399,7 +407,8 @@ export function buildStageFlow(
             : (def?.resolved?.kind === 'service' ? 'service' as const : 'skill' as const)
     const name = isBridge ? `${stageName}入口` : resolvedName || a.replace(/^skill:/, '')
     steps.push({
-      index: i + 1,
+      index: isSidecar ? 0 : ++mainIndex,
+      sidecar: isSidecar || undefined,
       agentId: a,
       kind,
       name,

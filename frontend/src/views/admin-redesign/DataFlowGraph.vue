@@ -24,7 +24,7 @@
           <span
             class="dfg-meta"
             :title="`步 = 入口闸口（有分发时）+ 编排链节点：Skill / 代码服务 / 跨阶段引用。与页签上的「N 个」名册 Skill 数不同源，不能直接比较`"
-          >{{ flow ? flow.fieldCount : '—' }} 字段 · {{ flow ? flow.steps.length : '—' }} 步</span>
+          >{{ flow ? flow.fieldCount : '—' }} 字段 · {{ flow ? flow.steps.filter((s) => !s.sidecar).length : '—' }} 步</span>
           <!-- 搜索命中反馈（审核 #114）：无命中此前与空闲态完全一致（画布原样、无提示），
                用户分不清「没这个字段」还是「搜索没生效」；有输入即报命中数，0 命中给醒目提示。
                清除入口复用搜索框右侧 ✕（v-if="query"） -->
@@ -199,14 +199,14 @@
 
         <!-- ===== 中间：Agent 内部步骤链 ===== -->
         <div v-if="flowSteps.length" class="dfg-col dfg-col--main">
-        <template v-for="step in flowSteps" :key="step.index">
+        <template v-for="step in flowSteps" :key="step.agentId">
           <!-- 桥接闸口（入口整装 / 分发） -->
           <section v-if="step.kind === 'bridge-entry' && step.outputChips.length" :data-card-key="step.agentId" class="dfg-step dfg-step--gate" :class="{ 'is-flash': flashKey === step.agentId }" :style="{ '--hz': toneOf(flow!.stageId).hue }" @mouseenter="hoverCard = step.agentId" @mouseleave="hoverCard = ''">
             <header class="dfg-step__head">
               <!-- 闸口也占一个步号（2026-11-02 评审）：桥接分发在 defSteps 里就是第 1 步，
                    原先这里画的是 ⇡ 图标，页面上可见编号从 2 起，与页头「N 步」对不上。
                    闸口的圆形序号框（.dfg-step--gate .dfg-step__idx）已足够区分它与 Skill 步骤卡 -->
-              <span class="dfg-step__idx">{{ step.index }}</span>
+              <span class="dfg-step__idx">{{ step.sidecar ? '旁路' : step.index }}</span>
               <strong class="dfg-step__name">{{ step.name }}</strong>
               <span class="dfg-step__badge dfg-step__badge--gate">分发上游字段</span>
               <span class="dfg-step__agent mono">{{ step.agentId }}</span>
@@ -239,7 +239,7 @@
           <!-- 服务 / 跨阶段 / 无契约 Skill 步骤（无字段契约，如实展示） -->
           <section v-else-if="step.kind === 'service' || step.kind === 'cross-agent' || step.kind === 'orphan'" :data-card-key="step.agentId" class="dfg-step dfg-step--bare" :class="{ 'is-unresolved': step.unresolved, 'is-orphan': step.kind === 'orphan', 'is-flash': flashKey === step.agentId }" @mouseenter="hoverCard = step.agentId" @mouseleave="hoverCard = ''">
             <header class="dfg-step__head">
-              <span class="dfg-step__idx">{{ step.index }}</span>
+              <span class="dfg-step__idx">{{ step.sidecar ? '旁路' : step.index }}</span>
               <strong class="dfg-step__name">{{ step.name }}</strong>
               <span
                 v-if="step.kind !== 'orphan'"
@@ -267,7 +267,7 @@
           <!-- Skill 步骤卡 -->
           <section v-else :data-card-key="step.agentId" class="dfg-step" :class="{ 'has-inputs': step.inputChips.length, 'is-flash': flashKey === step.agentId }" :style="{ '--hz': stepHue(step) }" @mouseenter="hoverCard = step.agentId" @mouseleave="hoverCard = ''">
             <header class="dfg-step__head">
-              <span class="dfg-step__idx">{{ step.index }}</span>
+              <span class="dfg-step__idx">{{ step.sidecar ? '旁路' : step.index }}</span>
               <!-- 卡题即「打开该 Skill 详情」：旅程里看到某步未解析/异常，入口必须和总览节点同一落点 -->
               <button
                 v-if="step.agentId.startsWith('skill:')"
@@ -278,6 +278,7 @@
               >{{ step.name }}</button>
               <strong v-else class="dfg-step__name">{{ step.name }}</strong>
               <span class="dfg-step__badge">Skill</span>
+              <span v-if="step.sidecar" class="dfg-step__badge dfg-step__badge--svc" title="该 Skill 不在 agent defSteps 内，属于服务侧/异步旁路，不占主步骤序号">异步/后台</span>
               <span v-if="step.unresolved" class="dfg-step__badge dfg-step__badge--warn" :title="UNRESOLVED_HINT">未解析</span>
               <span class="dfg-step__agent mono">{{ step.agentId }}</span>
               <span class="dfg-step__spacer"></span>

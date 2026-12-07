@@ -52,11 +52,11 @@
 ### 第二批（已落地基础能力 + 开关灰度中）
 - **`parseSessionMinutes` 裸数字兜底修复**：[capacity-authority.ts](../../backend/src/services/learning/capacity-authority.ts) 收紧裸数字正则至整串匹配 `^(${NUM})$`，避免「每周 2 次 / 3 天 / 2 周」被误读成 2/3 分钟。
 - **论证课判别决策适配器**：[teaching-argument-task.ts](../../backend/src/services/ai-teaching/teaching-argument-task.ts) 新增 `resolveArgumentClassificationTask`（开关 `TEACHING_ARGUMENT_TASK_DECISION=1`，Strict Fail-Open 退回 `isArgumentClassificationTask`，带 `source: 'decision' | 'pattern'`）。
-- **独立自评信号决策适配器（防光环效应）**：[self-assessment-signal.ts](../../backend/src/services/ai-teaching/self-assessment-signal.ts) 新增 `resolveSelfAssessmentSignal`（仅传学生原话、不传老师回复或 `understanding` 分数，开关 `SELF_ASSESSMENT_DECISION=1`，Strict Fail-Open 退回 `deriveSelfAssessmentSignal`）。
+- **独立自评信号决策适配器（已退役，2026-12-07）**：`self-assessment-signal.ts` 的中文词表派生与决策适配器一并删除；自评不再由代码从学生原话猜词，改由旁路 teaching-observer / calibration 链路按实际表现对账。
 - **已退役评估器默认关停**：[teaching-turn.normalizers.ts](../../backend/src/skills/teaching-turn/teaching-turn.normalizers.ts) 默认关闭已退役的 44 条正则 `acceptance-evidence-evaluator` 每轮计算（仅 `ENABLE_RETIRED_ACCEPTANCE_EVIDENCE=1` 时启用）。
 
 ### 第三批（已落地：非破坏性去重、板书结构化优先与错误码解耦）
-- **跨阶段去重默认改为非破坏性观测**：[stage-cross-stage-dedup.ts](../../backend/src/services/learning/generation/stage-cross-stage-dedup.ts) 默认 `mode='observe'`（记录告警与台账但不删课；仅显式传参或 `CROSS_STAGE_DEDUP_MODE=drop` 时删除）。
+- **跨阶段去重只观测**：[stage-cross-stage-dedup.ts](../../backend/src/services/learning/generation/stage-cross-stage-dedup.ts) 删除路径已退役（2026-12-07）：无论显式传参还是 `CROSS_STAGE_DEDUP_MODE=drop`，都只记录告警与台账、不删课。标题相似度是中文语义判定，误删不可逆，改为复现后按样本修。
 - **板书意图结构化字段优先**：[board-intent.ts](../../backend/src/services/ai-teaching/board-intent.ts) 新增 `explicitBoardAction` 与 `explicitAskAbout`，上游给出结构化意图时直接采信，绕开 `SCENE_WORDS`/`VARIANT_WORDS` 散文猜词。
 - **其余中文错误映射类型化收口**：[FinalizationErrors.ts](../../backend/src/services/ai-teaching/FinalizationErrors.ts) 与 [virtual-session-http.ts](../../backend/src/routes/admin/virtual-session-http.ts) 均改为显式 `error.code` / `status` 优先于中文 `message.includes`。
 
@@ -66,5 +66,5 @@
 - **分诊第二轴决策适配器**：[response-triage.ts](../../backend/src/services/learning/response-triage.ts) 新增 `resolveSupportNeedWithDecision`（开关 `RESPONSE_TRIAGE_DECISION=1`，Strict Fail-Open 退回结构化字段）。
 
 ### 后续待离线实验放量（可按业务节奏推进）
-- **灰度实验与放量**：对已建好的 3 个决策适配器（`TEACHING_ARGUMENT_TASK_DECISION`、`SELF_ASSESSMENT_DECISION`、`RESPONSE_TRIAGE_DECISION`）在虚拟学习者实验室 / `offline:eval` 上跑对照实验后开启；
+- **灰度实验与放量**：对已建好的 2 个决策适配器（`TEACHING_ARGUMENT_TASK_DECISION`、`RESPONSE_TRIAGE_DECISION`）在虚拟学习者实验室 / `offline:eval` 上跑对照实验后开启；
 - **其余可延续项**：`student-intent.ts` 收编剩余 `REPEAT` 快捷意图，以及 `virtual-lab` 仿真偏置词表（仅影响评测读数）。
