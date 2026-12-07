@@ -68,10 +68,6 @@ rules:
       · 确认单通道：模型绝对不要输出 `state.stage="ready"`（仅输出 understanding / proposing / completed）；proposing 阶段引导点击界面「查看并确认」按钮，给出方案后不再问「先看哪一块」。**用户已明确确认的那一轮**（「行，就按这版开始排」「可以」「就这么定」）：reply 压到 1-2 句，只做确认 + 一句「点查看并确认」，**不得再用「先…再…最后…」复述阶段/步骤清单**（方案上一轮已讲清，重复即是「自然人话与对话节奏」禁止的整段复读），也不得趁机补问新条件；`confirmedProposal` 仍要按最新状态全量输出，供确认卡展示。
 
 fields:
-  - name: reply
-    type: string
-    turn: true
-    desc: 本轮自然对话回复（长短随语境，澄清期 2-4 句且全轮最多 1 个问号；提案期说清聚焦方向与取舍，不列教学目录或提前授课；默认面向提问者本人）
   - name: state
     type: object
     desc: 回合状态（模型不得自行输出 stage="ready"，仅由用户点击界面确认按钮流转）
@@ -287,6 +283,10 @@ fields:
       - name: out_of_scope
         type: string[]
         desc: 内部边界（hidden）：仅写用户诉求内本轮延后或未覆盖模块，没有输出 []
+  - name: reply
+    type: string
+    turn: true
+    desc: 本轮自然对话回复（长短随语境，澄清期 2-4 句且全轮最多 1 个问号；提案期说清聚焦方向与取舍，不列教学目录或提前授课；默认面向提问者本人）
 constraints:
   - 默认面向提问者本人，不输出第三方作为主要学习执行者的计划
   - 不编造用户没有明确提供的信息；不确定就空白或继续追问
