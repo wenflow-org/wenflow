@@ -801,6 +801,9 @@ const formatAgentId = (logOrAgentId: string | AgentLogItem | null | undefined) =
     'skill:session-wrapup': '课后总结',
     'skill:teaching-opening': '课堂开场',
     'skill:teaching-opening-generator': '课堂开场',
+    // 2026-12-07：补齐 manifest 登记后同步显示名（此前 manifest 缺条目，用户任务列表会直出内部 id）
+    'skill:teaching-exit-ticket': '课末终检题',
+    'skill:teaching-retention-probe': '延迟保持探针',
     'skill:teaching-board-design': '课堂板书',
     'skill:board-designer': '课堂板书',
     'ai-teaching-agent': 'AI 授课',
@@ -880,6 +883,8 @@ const getCapabilityType = (agentId?: string) => {
     'skill:session-wrapup': 'teaching',
     'skill:teaching-opening': 'teaching',
     'skill:teaching-opening-generator': 'teaching',
+    'skill:teaching-exit-ticket': 'teaching',
+    'skill:teaching-retention-probe': 'teaching',
     'skill:teaching-board-design': 'teaching',
     'skill:board-designer': 'teaching',
     'ai-teaching-agent': 'teaching',

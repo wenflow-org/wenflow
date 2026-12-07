@@ -69,11 +69,26 @@ describe('skills-file loader（P0 户口簿）', () => {
     expect(getActiveSkillIds(book).size).toBe(new Set(book.skills.map((entry) => entry.skillId)).size);
     const members = getParentAgentMembers(book);
     expect(members.get('goal-agent')).toEqual(['skill:goal-conversation']);
-    expect(members.get('path-agent')).toEqual(['skill:path-planning', 'skill:path-task-design', 'skill:path-reviewer', 'skill:path-kc-mapping']);
+    // 2026-12-07：path-material-brief 补齐 parentAgent（调用方 path.coordinator.materials.ts）
+    expect(members.get('path-agent')).toEqual([
+      'skill:path-planning',
+      'skill:path-task-design',
+      'skill:path-reviewer',
+      'skill:path-kc-mapping',
+      'skill:path-material-brief',
+    ]);
+    // 2026-12-07：handler-only / aux 的教学侧 Skill 补齐 parentAgent，
+    // 此前它们在 Skill 目录里全部显示「未归属」。
     expect(members.get('teaching-agent')).toEqual([
       'skill:teaching-turn',
       'skill:teaching-peer-reinforcement',
       'skill:teaching-wrapup',
+      'skill:teaching-classroom-judge',
+      'skill:teaching-observer',
+      'skill:teaching-opening',
+      'skill:teaching-exit-ticket',
+      'skill:teaching-retention-probe',
+      'skill:teaching-replan-attribution',
     ]);
     // 2026-10-14 用户拍板：profile-adaptive-copy 归画像阶段（它产出的是给学习者看的页面文案，
     // 消费的是画像阶段的 learnerSnapshot/learningState，授课链 routings 里没有它的 handoff）
@@ -83,6 +98,9 @@ describe('skills-file loader（P0 户口簿）', () => {
       'skill:profile-learner-model',
       'skill:profile-lesson-enrich',
       'skill:profile-learning-predict',
+      'skill:profile-state-review',
+      'skill:profile-concept-consolidate',
+      'skill:profile-concept-load',
     ]);
     expect(members.get('simulation-agent')).toHaveLength(9);
     expect(members.has('mcp-tool')).toBe(false);
