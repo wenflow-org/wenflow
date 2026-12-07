@@ -56,6 +56,9 @@ describe('goal/path/stage prompt realism guards', () => {
     expect(md).toContain('决定第一站')
     expect(md).toContain('不靠身份标签分流')
     expect(md).toContain('拦截并改写为提问')
+    // 两道门与代码一致：提案门只拦结构性缺口，确认前才严格补齐质量字段。
+    expect(md).toContain('提案门只硬拦')
+    expect(md).toContain('用户点确认前必须补齐')
   })
 
   it('goal-conversation：零代码原型走低代码，不默认塞 Python 模板', () => {
