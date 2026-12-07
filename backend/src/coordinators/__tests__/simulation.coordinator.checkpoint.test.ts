@@ -212,9 +212,8 @@ describe('SimulationOrchestrator.runTeachingTurn 检查点消费', () => {
     })
 
     expect(mockSubmitCheckpoint).toHaveBeenCalledTimes(1)
-    // #85 双臂开关：未显式关护栏时传空对象（护栏照常执行），与聊天回合同口径
     expect(mockSubmitCheckpoint).toHaveBeenCalledWith(
-      'teach-1', 'cp-1', { selectedOptionIds: ['B'] }, 7, {},
+      'teach-1', 'cp-1', { selectedOptionIds: ['B'] }, 7,
     )
     expect(mockProcessStudentMessage).not.toHaveBeenCalled()
     expect(result).toMatchObject({ aiResponse: '答对了', revision: 42 })

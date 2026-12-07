@@ -227,13 +227,14 @@ export function normalizeMemoryCuratorOutput(
   const transferEvidence = normalizeTransferEvidence(parsed?.transferEvidence)
   const transferByConcept = new Map(transferEvidence.map((item) => [conceptKey(item.concept), item]))
   const mastered = normalizeMastered(parsed?.masteredConcepts).map((item) => {
-    // 远迁移门（2026-11-21）：明确登记 none（只会复述/支架内做对）时，掌握 confidence 压到
-    // 0.6（低于代码侧 0.65 的 mastered 阈值）→ 本课不会被写成已掌握。
-    // 未提供 transferEvidence 的旧输出保持原样（灰度兼容，不把存量全打回）。
+    // 远迁移门（2026-11-21；2026-12-07 补漏）：只有 own_words/new_context/reverse_explain
+    // 才允许保留高 confidence。**缺条目等同 none**——模型漏写 transferEvidence（或整个字段缺席）
+    // 时，旧实现 `transfer?.kind === 'none'` 恒为假、不压分，confidence 0.9 会直接落成已掌握，
+    // 这正是不产生任何迁移证据就能虚报掌握的漏洞。压到 0.6（低于代码侧 0.65 的 mastered 阈值）
+    // → 本课不会被写成已掌握。
     const transfer = transferByConcept.get(conceptKey(item.name))
-    return transfer?.kind === 'none' && item.confidence > 0.6
-      ? { ...item, confidence: 0.6 }
-      : item
+    const kind = transfer?.kind ?? 'none'
+    return kind !== 'none' ? item : (item.confidence > 0.6 ? { ...item, confidence: 0.6 } : item)
   })
   const struggle = normalizeStruggle(parsed?.struggleConcepts)
   // 合法空数组 = 「本课无新增掌握/无新增卡点」的明确判决，原样采信（外部评审 P1.5）：

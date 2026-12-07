@@ -239,8 +239,6 @@ export interface RunTeachingTurnParams {
   teachingRevision: number | undefined;
   pendingCheckpoint: PendingTeachingCheckpoint | null;
   checkpointAnswer: SimulatorCheckpointAnswer | null;
-  /** #85 双臂协议：A 臂传 false、B 臂传 true；缺省不传（2026-12-06 起该护栏默认关闭） */
-  failedConceptFollowupGuard?: boolean;
 }
 
 /** 普通聊天回合 → 归一化结果（字段与改动前逐字一致）。 */

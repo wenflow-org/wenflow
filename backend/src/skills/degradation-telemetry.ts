@@ -74,6 +74,11 @@ export type DegradationFaultCategory =
   | 'MODEL_NEGATION_ON_PASSED_CHECKPOINT'
   /** 内容去重删课留痕（2026-11-08）：跨阶段近似标题任务被删时不再只进 logger，全量落台账可查询 */
   | 'CONTENT_DEDUP_DROPPED'
+  /**
+   * Path 语义守卫的线上观测留痕（2026-12-07）：伪课/文书生产/动作族重复/题面叙事等中文词表判定
+   * **不再触发重试**，只落账供离线评审与样本回流（同类语义判定交给 eval-task-design-fields 的 SOFT Judge）。
+   */
+  | 'PATH_SEMANTIC_GUARD_OBSERVED'
   | 'UNKNOWN';
 
 export type DegradationSeverity = 'P1_CRITICAL' | 'P2_DEGRADED' | 'P3_NOTICE';

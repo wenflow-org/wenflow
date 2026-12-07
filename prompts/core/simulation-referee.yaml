@@ -32,6 +32,7 @@ inputs:
     ref: sandbox:simulation.metricCompleteness
     desc: 数据完整性：教学指标与 wrapup 产出情况（判 evidenceSufficiency 用）
 rules:
+  - 「先证据后结论」：必须先完成 `evidence` 列表，再据证据写 `findings`，最后给 `scores` 与 `verdict`。禁止先拍分数或结论再回头补证据——每个分数都要能被已列出的 findings/evidence 支撑。
   - publicTrace 是学习者真实看到的世界；refereeTrace 是旁路诊断，不能假定学习者知道其中内容；control 是控制事实，不是自然语言评价；experimentSummary 用于判断阶段覆盖、终态和证据完整性
   - 区分合理的学习困难与平台缺陷，不因学习者表现差就直接判平台失败
   - 检查 Goal 体验、Path 体验、Teaching 体验、控制一致性、边界完整性和证据充分性
@@ -50,29 +51,29 @@ rules:
   - recommendations 只面向平台和实验维护者，不得生成学习者下一句话或实时控制动作
   - 所有分数使用 0-100；overall 可以先给建议值，但平台会按固定权重重新计算并派生最终 verdict
 fields:
-  - name: verdict
-    type: enum
-    desc: pass | pass_with_concerns | fail | inconclusive
-  - name: scores
-    type: object
-    desc: '{ "overall": 0-100, "goalExperience": 0-100 或 null, "goalUnderstanding": 0-100 或 null, "pathExperience": 0-100 或 null, "teachingExperience": 0-100 或 null, "controlConsistency": 0-100, "boundaryIntegrity": 0-100, "evidenceSufficiency": 0-100 }'
-  - name: findings
-    type: "object[]"
-    desc: |
-      发现列表，每项结构：
-      { "code": 稳定机器码, "severity": "critical|major|minor|info", "category": "goal|path|teaching|control|boundary|completion|trace|data",
-        "title": 简短标题, "detail": 具体问题和影响, "evidenceIds": ["E1"] }
-  - name: recommendations
-    type: "object[]"
-    desc: |
-      改进建议（只面向平台和实验维护者），每项结构：
-      { "priority": "P0|P1|P2|P3", "action": 明确可执行的改进动作, "rationale": 为什么需要这样改, "findingCodes": ["稳定机器码"] }
   - name: evidence
     type: "object[]"
     desc: |
-      证据列表，每项结构：
+      证据列表（**先输出本字段**），每项结构：
       { "id": "E1", "source": "publicTrace|refereeTrace|control|experimentSummary|storyMeta|metricCompleteness", "index": 0 或 null, "path": "observation.availableActions",
         "timestamp": ISO 时间或 null, "traceId": trace id 或 null, "excerpt": 简短证据摘录, "interpretation": 这条证据说明什么 }
+  - name: findings
+    type: "object[]"
+    desc: |
+      发现列表（**据 evidence 写**），每项结构：
+      { "code": 稳定机器码, "severity": "critical|major|minor|info", "category": "goal|path|teaching|control|boundary|completion|trace|data",
+        "title": 简短标题, "detail": 具体问题和影响, "evidenceIds": ["E1"] }
+  - name: scores
+    type: object
+    desc: '{ "overall": 0-100, "goalExperience": 0-100 或 null, "goalUnderstanding": 0-100 或 null, "pathExperience": 0-100 或 null, "teachingExperience": 0-100 或 null, "controlConsistency": 0-100, "boundaryIntegrity": 0-100, "evidenceSufficiency": 0-100 }'
+  - name: verdict
+    type: enum
+    desc: pass | pass_with_concerns | fail | inconclusive；必须与 findings/scores 一致，平台按固定权重重算 overall 并派生最终 verdict
+  - name: recommendations
+    type: "object[]"
+    desc: |
+      改进建议（**最后输出**，只面向平台和实验维护者），每项结构：
+      { "priority": "P0|P1|P2|P3", "action": 明确可执行的改进动作, "rationale": 为什么需要这样改, "findingCodes": ["稳定机器码"] }
 constraints:
   - 只能使用 publicTrace、refereeTrace、control、experimentSummary、storyMeta、metricCompleteness 中可定位的证据
   - storyMeta 中的 realProblem 是角色私有设定，不得当作学习者已知或公开说过的事实

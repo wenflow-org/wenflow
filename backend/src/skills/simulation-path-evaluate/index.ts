@@ -163,17 +163,30 @@ function isPathDecision(value: unknown): value is 'accept' | 'modify' | 'reject'
   return value === 'accept' || value === 'modify' || value === 'reject';
 }
 
+/**
+ * 内部决策的读取顺序（2026-12-07 字段前移）：prompt 把 internalDecision 提到 reaction 之前
+ * 作为顶层字段输出，因此优先读 `parsed.internalDecision`；`debug.internalDecision` 与
+ * 更早的 `parsed.decision` 保留为向后兼容（旧产物/回归夹具仍可能只给这两处）。
+ */
+function readRawDecision(parsed: any): unknown {
+  return parsed?.internalDecision ?? parsed?.debug?.internalDecision ?? parsed?.decision;
+}
+
+function readRawConfidence(parsed: any): unknown {
+  return parsed?.internalConfidence ?? parsed?.debug?.internalConfidence ?? parsed?.confidence;
+}
+
 function pathFieldProvided(parsed: any, field: string): boolean {
   if (field === 'reaction') return !!safeText(parsed?.reaction);
   if (field === 'visibleRequestedChanges') return Array.isArray(parsed?.visibleRequestedChanges) && parsed.visibleRequestedChanges.length > 0;
-  if (field === 'internalDecision') return isPathDecision(parsed?.debug?.internalDecision ?? parsed?.decision);
-  if (field === 'internalConfidence') return !!(parsed?.debug?.internalConfidence ?? parsed?.confidence);
+  if (field === 'internalDecision') return isPathDecision(readRawDecision(parsed));
+  if (field === 'internalConfidence') return !!readRawConfidence(parsed);
   return false;
 }
 
 function normalizeOutput(parsed: any, input: VirtualLearnerPathEvaluatorInput): VirtualLearnerPathEvaluatorOutput {
   const fallback = buildFallback(input);
-  const rawDecision = parsed?.debug?.internalDecision ?? parsed?.decision;
+  const rawDecision = readRawDecision(parsed);
   const decision = isPathDecision(rawDecision) ? rawDecision : (fallback.debug?.internalDecision ?? 'accept');
   const requestedChanges = normalizeStringArray(parsed?.visibleRequestedChanges);
   const modifyRequest = sanitizeText(parsed?.modifyRequest || '');
@@ -194,7 +207,7 @@ function normalizeOutput(parsed: any, input: VirtualLearnerPathEvaluatorInput): 
       visibleSignal: sanitizeText(parsed?.debug?.visibleSignal || ''),
       stateChangeReason: sanitizeText(parsed?.debug?.stateChangeReason || ''),
       internalDecision: decision,
-      internalConfidence: clamp01(parsed?.debug?.internalConfidence ?? parsed?.confidence, fallback.debug?.internalConfidence || 0.6),
+      internalConfidence: clamp01(readRawConfidence(parsed), fallback.debug?.internalConfidence || 0.6),
       normalizedFallback,
     }
   };

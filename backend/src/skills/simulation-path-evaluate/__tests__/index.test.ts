@@ -43,6 +43,31 @@ describe('simulation-path-evaluate normalize', () => {
     expect(output.debug?.internalDecision).toBe('accept')
   })
 
+  it('顶层 internalDecision/internalConfidence（2026-12-07 字段前移）被正常识别，不算补齐', () => {
+    const output = normalizeOutput({
+      internalDecision: 'reject',
+      internalConfidence: 0.83,
+      reaction: '这版我走不动，先别按这个排。',
+      visibleRequestedChanges: [],
+    }, input)
+
+    expect(output.debug?.internalDecision).toBe('reject')
+    expect(output.debug?.internalConfidence).toBe(0.83)
+    // 顶层给全 → 不许被 reply 文案掩盖成 accept，也不许计入 normalizedFallback
+    expect(output.debug?.normalizedFallback?.fields).not.toContain('internalDecision')
+    expect(output.debug?.normalizedFallback?.fields).not.toContain('internalConfidence')
+  })
+
+  it('顶层 internalDecision 优先于 debug.internalDecision（新口径压旧位置）', () => {
+    const output = normalizeOutput({
+      internalDecision: 'accept',
+      debug: { internalDecision: 'reject' },
+      reaction: '行，就按这个来。',
+    }, input)
+
+    expect(output.debug?.internalDecision).toBe('accept')
+  })
+
   it.each([undefined, 'unknown'])('缺失或非法决策 %s 时沿用学员时间负荷判断', (internalDecision) => {
     const output = normalizeOutput({ reaction: '我先看看。', debug: { internalDecision } }, {
       ...input,

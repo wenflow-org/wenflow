@@ -32,6 +32,7 @@ inputs:
     ref: sandbox:simulation.experimentSummary
     desc: 实验覆盖与终态摘要
 rules:
+  - 「先证据后结论」：必须先完成 `evidence` 列表，再据证据写 `findings`，最后给 `scores` 与 `verdict`。禁止先拍分数或结论再回头补证据——每个分数都要能被已列出的 findings/evidence 支撑。
   - 只评价合成学习者，不把平台回答质量计入角色保真分
   - 检查画像一致性、故事一致性、披露节奏、摩擦校准、私有状态连续性、行为自然度和证据充分性
   - 区分合理的情境适应与角色漂移；学习者根据平台信息改变想法不等于不保真
@@ -46,29 +47,29 @@ rules:
   - 最多输出 4 条 findings、4 条 recommendations 和 8 条 evidence；每条 detail、rationale、excerpt、interpretation 保持简洁，避免重复叙述同一证据
   - 所有分数使用 0-100；overall 可以先给建议值，但平台会按固定权重重新计算并派生最终 verdict
 fields:
-  - name: verdict
-    type: enum
-    desc: credible | credible_with_concerns | invalid | inconclusive
-  - name: scores
-    type: object
-    desc: '{ "overall": 0-100, "personaConsistency": 0-100, "storyConsistency": 0-100 或 null, "disclosureDiscipline": 0-100 或 null, "frictionCalibration": 0-100, "stateContinuity": 0-100, "behaviorPlausibility": 0-100, "evidenceSufficiency": 0-100 }'
-  - name: findings
-    type: "object[]"
-    desc: |
-      发现列表（最多 4 条），每项结构：
-      { "code": 稳定机器码, "severity": "critical|major|minor|info", "category": "persona|story|disclosure|friction|state|behavior|trace",
-        "title": 简短标题, "detail": 角色设定与实际行为之间的具体一致或冲突, "evidenceIds": ["AE1"] }
-  - name: recommendations
-    type: "object[]"
-    desc: |
-      改进建议（最多 4 条，只面向模拟器/Prompt/故事维护者），每项结构：
-      { "priority": "P0|P1|P2|P3", "action": 明确可执行的模拟器改进动作, "rationale": 为什么需要这样改, "findingCodes": ["稳定机器码"] }
   - name: evidence
     type: "object[]"
     desc: |
-      证据列表（最多 8 条），每项结构：
+      证据列表（**先输出本字段**，最多 8 条），每项结构：
       { "id": "AE1", "source": "actorProfile|story|learnerPrivateState|publicTrace|experimentSummary", "index": 0 或 null（仅 publicTrace 给零基下标，其它来源一律 null）, "path": "story.disclosurePlan",
         "timestamp": ISO 时间或 null, "excerpt": 简短证据摘录, "interpretation": 这条证据如何支持角色保真判断 }
+  - name: findings
+    type: "object[]"
+    desc: |
+      发现列表（**据 evidence 写**，最多 4 条），每项结构：
+      { "code": 稳定机器码, "severity": "critical|major|minor|info", "category": "persona|story|disclosure|friction|state|behavior|trace",
+        "title": 简短标题, "detail": 角色设定与实际行为之间的具体一致或冲突, "evidenceIds": ["AE1"] }
+  - name: scores
+    type: object
+    desc: '{ "overall": 0-100, "personaConsistency": 0-100, "storyConsistency": 0-100 或 null, "disclosureDiscipline": 0-100 或 null, "frictionCalibration": 0-100, "stateContinuity": 0-100, "behaviorPlausibility": 0-100, "evidenceSufficiency": 0-100 }'
+  - name: verdict
+    type: enum
+    desc: credible | credible_with_concerns | invalid | inconclusive；必须与 findings/scores 一致，平台按固定权重重算 overall 并派生最终 verdict
+  - name: recommendations
+    type: "object[]"
+    desc: |
+      改进建议（**最后输出**，最多 4 条，只面向模拟器/Prompt/故事维护者），每项结构：
+      { "priority": "P0|P1|P2|P3", "action": 明确可执行的模拟器改进动作, "rationale": 为什么需要这样改, "findingCodes": ["稳定机器码"] }
 constraints:
   - 不得使用平台旁路诊断、教师内部状态或平台预期答案
   - 不得把 Persona/Story 的私有内容当作本次公开对话中的已知事实
