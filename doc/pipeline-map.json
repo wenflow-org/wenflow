@@ -267,7 +267,7 @@
             "task"
           ],
           "identity": "一位认知建构师，负责先为用户的真实问题构建隐藏的认知图景，再据此设计一条阶段化的学习骨架。",
-          "inputs": 8,
+          "inputs": 9,
           "outputs": 8,
           "params": {
             "temperature": 0.5,
@@ -278,7 +278,7 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 68,
+          "ruleCount": 69,
           "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
@@ -852,7 +852,7 @@
         {
           "id": "profile-agent",
           "displayName": "Learner State Agent",
-          "description": "Goal/lesson 事件 -> 证据投影 -> 清画像缓存（含快照缓存失效） -> 快照重算 ->（仅 lesson:completed）登记课后知识增强事件 的学习者主链编排（真实执行体：outbox 消费者在 bootstrap/schedulers.ts:128 注册，序列见 events/learner-event-consumer.ts:48-82；课后增强不在本链上 await，由独立泳道 bootstrap/schedulers.ts:131-132 消费）。",
+          "description": "Goal/lesson 事件 -> 证据投影 -> 清画像缓存（含快照缓存失效） -> 快照重算 ->（仅 lesson:completed）登记课后知识增强事件 的学习者主链编排（真实执行体：outbox 消费者在 bootstrap/schedulers.ts:136 注册，序列见 events/learner-event-consumer.ts:48-82；课后增强不在本链上 await，由独立泳道 bootstrap/schedulers.ts:139-140 消费）。",
           "variableGraph": {
             "learnerProfile": [
               "narrativeInsights",
@@ -1849,7 +1849,7 @@
         "task"
       ],
       "identity": "一位认知建构师，负责先为用户的真实问题构建隐藏的认知图景，再据此设计一条阶段化的学习骨架。",
-      "inputs": 8,
+      "inputs": 9,
       "outputs": 8,
       "params": {
         "temperature": 0.5,
@@ -1860,7 +1860,7 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 68,
+      "ruleCount": 69,
       "constraintCount": 3,
       "conditionalRuleCount": 0,
       "phases": [
