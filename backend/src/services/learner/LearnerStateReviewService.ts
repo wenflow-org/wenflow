@@ -250,6 +250,13 @@ class LearnerStateReviewService {
       || null;
     await insightCalibrationService.resolvePending(userId, primaryPath.id, {
       opportunityAt,
+      // checkOn 分时（2026-12-07）：next_task 只认任务完成、next_lesson 只认课堂收束；
+      // 快照 freshness 是这两个机会点的确定性来源。next_review 仍走通用 opportunityAt
+      //（review 专属时钟尚未接入，避免把「下一节课」冒充「下一次复习」）。
+      opportunities: {
+        task: learnerSnapshot?.freshness?.basedOn?.latestTaskCompletionAt ?? null,
+        lesson: learnerSnapshot?.freshness?.basedOn?.latestTeachingSessionAt ?? null,
+      },
       struggling: learnerSnapshot?.knowledgeMemory?.globalSignals?.strugglingConcepts ?? [],
       fragile: learnerSnapshot?.knowledgeMemory?.globalSignals?.fragileConcepts ?? [],
     });
@@ -283,8 +290,10 @@ class LearnerStateReviewService {
       );
     }
     const calibration = await insightCalibrationService.getReliability(userId, primaryPath.id, {
-      // 重排归因的断言单独成列（replan_attribution）：不混进状态评审的命中率
-      excludeInsightTypes: ['replan_attribution'],
+      // 重排归因与可证伪断言各自单独成列：都不混进状态评审的洞察命中率
+      // （falsifiable_claim 此前漏排除，导致「洞察命中率」实际混入了 claims，
+      //   与下方 claimCalibration「单独成列」的口径自相矛盾）
+      excludeInsightTypes: ['replan_attribution', 'falsifiable_claim'],
     });
     // 可证伪断言的命中率单独成列（2026-11-21 核销台账）：回答「这个画像大脑是在精准预判
     // 还是事后诸葛亮」——洞察命中率混合了规则派生卡点，claims 只统计 LLM 的显式可证伪断言

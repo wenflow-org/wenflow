@@ -46,7 +46,7 @@ inputs:
     ref: sandbox:profile.snapshot.learningControlState
     desc: 当前负荷档位（recover|push|steady，代码判定）；缺失时不出现
 rules:
-  - 只输出 7 个字段：stallRisk、predictedTone、toneDetail、suggestedDepth、depthDetail、focusConcepts、rationale
+  - 只输出 7 个字段：rationale、stallRisk、predictedTone、toneDetail、suggestedDepth、depthDetail、focusConcepts（先写依据，再落枚举与分诊值）
   - stallRisk 是 0-1 的**内部风险分诊值**（供排序/阈值，不对外宣称概率），必须基于输入证据推导，不允许无证据拍脑袋
   - 证据优先级（硬证据永远压过摘要）：contractGaps（上一节契约缺口）> checkpointEvidence（近期代码裁决检查点正误）> retentionHints（快忘的旧知）> paceMode（负荷档位）> knowledgeStateSummary（自然语言摘要）> fatigueSignal。摘要只是语义背景，与硬证据冲突时以硬证据为准；任一硬证据出现时，stallRisk 的推导必须在 rationale 里点名它（如"上节 missingKcs 未清""保持率最低 0.41"）
   - predictedTone 是**机器判定枚举**，只能填 smooth|struggle|fatigue（供系统阈值判定，不要在这里写句子）
@@ -58,6 +58,9 @@ rules:
   - 证据不足时仍要给出你判断的最可能值（依据现有信号外推，别退化成"拿不准"），并在 rationale 里写明「证据不足，依据是…」；**禁止为保险固定输出 0.5，也禁止无差别退回 standard**
   - 冷启动豁免（唯一例外）：当 knowledgeStateSummary 为「无历史摘要」/空、**且四个硬证据键全部缺失**、且 fatigueSignal 缺失或为 low 时，才视为纯冷启动——允许给保守基线（stallRisk 可在 0.45–0.55、predictedTone 按任务复杂度取 smooth 或 struggle、suggestedDepth=standard），并在 rationale 明确写「冷启动，无历史信号，取保守基线」；只要存在实质历史摘要、medium/high 疲劳信号、**或任一硬证据**，就禁止往 0.5 和 standard 躲，也不得把冷启动基线当作校准样本外推
 fields:
+  - name: rationale
+    type: string
+    desc: 一句话预测依据（供教师/系统解释，需具体到概念或信号，不要空泛）。先写依据，再据此落下面的枚举与分诊值，避免结论与理由互相矛盾
   - name: stallRisk
     type: number
     desc: 卡壳风险分诊值 0-1（0=顺畅、1=高风险；供教学层分档参考，不是经过校准的概率，不要对外宣称具体数值）。依据（硬证据优先）：contractGaps/checkpointEvidence/retentionHints/paceMode 四类硬证据 > 概念掌握摘要、历史混淆、疲劳信号、任务复杂度
@@ -76,9 +79,6 @@ fields:
   - name: focusConcepts
     type: "string[]"
     desc: 建议优先聚焦/复习的概念（最多 3 个，必须来自输入）
-  - name: rationale
-    type: string
-    desc: 一句话预测依据（供教师/系统解释，需具体到概念或信号，不要空泛）
 constraints:
   - 输出必须基于输入证据，禁止编造不存在的概念或信号
   - stallRisk 与 predictedTone 必须自洽（高风险时 predictedTone 不应是顺畅）

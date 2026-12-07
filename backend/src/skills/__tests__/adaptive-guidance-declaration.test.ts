@@ -55,9 +55,10 @@ describe('profile-adaptive-copy 声明与载荷对齐', () => {
       expect(typeof input.ref).toBe('string')
     }
 
-    // 调用方直供、无沙盘 ref 的两个键：以 yaml 注释为凭，不入 inputs
+    // 调用方直供、无沙盘 ref 的两个键：现已用 user: 前缀正式登记进 inputs，
+    // 既保留「声明名 = 载荷键」，也消除「声明 4 个 / 载荷 6 个」的注释补丁。
     expect(keys).toEqual(expect.arrayContaining(['view', 'path']))
-    expect(doc.inputs.map((i) => i.name)).not.toContain('view')
+    expect(doc.inputs.map((i) => i.name)).toEqual(expect.arrayContaining(['view', 'path']))
   })
 
   /**

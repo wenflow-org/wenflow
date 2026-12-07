@@ -123,8 +123,8 @@ export function mergeSupplementTasks<T extends SupplementTask>(
       }
     }
     // 补课去重保留「≥6 字公共前缀」判据：这里丢的是**新补进来的候选**，误丢的代价是
-    // 「这节课没补上」，可逆且不伤已有内容；而跨阶段删课（dropCrossStageDuplicates）丢的是
-    // 已生成的课，不可逆，那边已改为只认整句等价（2026-12-05）。
+    // 「这节课没补上」，可逆且不伤已有内容；而跨阶段复读检测（dropCrossStageDuplicates）
+    // 面向已生成的课，误删不可逆，那边只观测、不删课（2026-12-07）。
     const title = task.title;
     const duplicate = seen.some((t) => titlesTooClose(t?.title, title, dupThreshold));
     if (duplicate) { dropped.push(task); reasons.duplicate += 1; continue; }

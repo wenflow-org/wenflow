@@ -22,12 +22,12 @@ import {
 const RETIRED_ID = 'triage-judge';
 
 /** 修复前 2026-09-15 退役波（course-design 等）之外的 aux 全集，用于防「顺手多摘」回归。 */
-// 2026-11-22 元技能清理：skill-author/skill-compiler 已整体退役移除，活跃 aux 收窄为 8
+// 2026-11-22 元技能清理：skill-author/skill-compiler 已整体退役移除；
+// 2026-12-07 profile-progress-report 完整退役，活跃 aux 收窄为 7
 const ACTIVE_AUX_AFTER_RETIREMENT = [
   'teaching-opening',
   'teaching-exit-ticket',
   'teaching-retention-probe',
-  'profile-progress-report',
   'profile-state-review',
   'profile-concept-consolidate',
   'profile-concept-load',

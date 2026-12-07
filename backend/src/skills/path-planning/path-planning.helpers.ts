@@ -2,6 +2,7 @@
 import type { AgentOutput, MilestoneOutput } from '../../agents/protocol';
 import { adaptToRuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
 import { logger } from '../../utils/logger';
+import { recordDegradation } from '../degradation-telemetry';
 import { assessPlanningSourceHonesty } from '../../services/learning/generation/stage-subtask-quality';
 import { resolvePathTopologyPolicy } from '../../services/learning/path-topology-policy';
 import { auditMilestoneRationales, isClarificationEnforceEnabled } from '../../services/learning/goal-clarification-contract';
@@ -716,7 +717,20 @@ export function validatePathPlanningOutput(
       return META_CONCEPT_MARKERS.test(text);
     }).length;
     if (stages.length > 0 && metaStages * 2 >= stages.length && META_CONCEPT_MARKERS.test(concepts)) {
-      return { valid: false as const, failureReason: 'PATH_PLANNING_META_ONLY_PATH' };
+      // 2026-12-07：整条路径都是元认知的判定靠策略类词表猜语义（「复盘/清单/策略」在管理、
+      // 护理、军事等学科是合法内容），线上只打遥测，不再判 invalid 触发重生成。
+      logger.warn('[path-planning] 整条路径疑似元认知化（flagged-only，不重调）', {
+        stages: stages.length,
+        metaStages,
+      });
+      recordDegradation({
+        source: 'skills/path-planning',
+        faultCategory: 'PATH_SEMANTIC_GUARD_OBSERVED',
+        severity: 'P3_NOTICE',
+        impactedDimensions: ['path.metaOnly'],
+        mitigationApplied: 'flagged-only',
+        rootCauseMessage: `metaStages=${metaStages}/${stages.length}`,
+      });
     }
   }
 

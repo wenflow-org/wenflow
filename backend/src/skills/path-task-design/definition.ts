@@ -52,6 +52,14 @@ export const stageDesignerRuntimeDefinition: RuntimeDefinitionRecord = {
       'subtasks[].knowledgeType',
       'subtasks[].cognitiveLevel',
       'subtasks[].transferable',
+      // 课堂/下游真实消费的载重字段（2026-12-07 契约补全）：
+      // acceptanceHint→subtasks.acceptanceCriteria；materialPayload→taskMaterials；
+      // adjustability→重排压缩；covers→清单覆盖校验；anticipatedMisconceptions→课堂迷思预判。
+      'subtasks[].acceptanceHint',
+      'subtasks[].materialPayload',
+      'subtasks[].adjustability',
+      'subtasks[].covers',
+      'subtasks[].anticipatedMisconceptions',
       // 资料引用（逐字核对后保留的才落库；无资料时不出该键）
       'subtasks[].materialRefs',
     ],

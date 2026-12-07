@@ -330,19 +330,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
   // 用户 AI 任务列表」的过滤，在通知中心显示成 4 条没有名字的「AI 任务」。
   // 它们都是平台内部机制（不是用户发起的动作），一律 userVisible: false。
   {
-    id: 'skill:profile-progress-report',
-    aliases: ['learner-progress-report', 'skill:learner-progress-report'],
-    name: '学习进度报告 Skill',
-    description: '生成学习进度报告文本（供学习台/画像消费的平台内部调用）',
-    category: 'profile',
-    kind: 'skill',
-    runtimeEnabled: true,
-    userVisible: false,
-    monitoringGroup: 'Profile',
-    ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.4, maxTokens: 4000 }
-  },
-  {
     id: 'skill:profile-state-review',
     aliases: ['learner-state-review', 'skill:learner-state-review'],
     name: '学习状态复盘 Skill',
@@ -587,7 +574,7 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     id: 'skill:path-material-brief',
     aliases: ['material-brief', 'skill:material-brief'],
     name: '资料理解摘要器 Skill',
-    description: 'Document Summary Index 摘要节点：对上传资料一次性产出结构化理解 brief（是什么/讲什么/目录/核心概念/天然切分维度），持久化在资料记录上供 goal/path 复用',
+    description: 'Document Summary Index 摘要节点：对上传资料一次性产出结构化理解 brief（是什么/讲什么/目录/核心概念/文档组织维度），持久化在资料记录上供 goal/path 复用',
     category: 'tool',
     kind: 'skill',
     runtimeEnabled: true,

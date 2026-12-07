@@ -14,6 +14,8 @@ import { selectApplicableItems, splitConditionalRules } from '../../../services/
 
 const SYSTEM_PROMPT = loadPromptFile('skill:path-task-design')?.systemPrompt || '';
 const SPLIT = splitConditionalRules(SYSTEM_PROMPT);
+/** 服务端派生信号：不在 core inputs 里，由 buildUserPayload 按 milestone 确定性注入。 */
+const SERVER_INJECTED = new Set(['hasStageChecklist']);
 
 const BARE_INPUT = {
   milestone: { title: 'M1', goal: 'g', coreConcept: 'concept-1' },
@@ -27,7 +29,7 @@ const FULL_INPUT = {
   normalizedInput: { planningHints: {}, confirmedProposal: { firstDeliverable: 'd' } },
   pathTopology: 'exploratory',
   materials: [{ title: '指南', sections: [], keyPoints: [] }],
-  repairHints: { acceptanceFixes: ['a'], replanRatio: 0.8 },
+  repairHints: { replanRatio: 0.8 },
   supplementRequest: { needed: 1, existing: [] },
   schoolAnchor: { textbook: '人教版' },
   pathStageMap: { stageCount: 3, currentStageNumber: 2, stages: [] },
@@ -35,6 +37,8 @@ const FULL_INPUT = {
   previousStageOutcome: { source: 'classroom', previousStageNumber: 1 },
   firstDeliverable: 'd',
   successCriteria: { observableResult: 'r' },
+  // 服务端派生信号（buildUserPayload 注入）：本用例按「有单元清单」满载
+  hasStageChecklist: true,
 };
 
 describe('path-task-design 条件条款 ↔ 输入声明对账', () => {
@@ -54,7 +58,7 @@ describe('path-task-design 条件条款 ↔ 输入声明对账', () => {
         .filter((name) => !['true', 'false', 'null'].includes(name));
 
     const unknown = SPLIT.rules.flatMap((rule) =>
-      topLevelOf(rule.when ?? '').filter((name) => !declared.has(name)),
+      topLevelOf(rule.when ?? '').filter((name) => !declared.has(name) && !SERVER_INJECTED.has(name)),
     );
     expect(unknown).toEqual([]);
   });

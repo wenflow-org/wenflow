@@ -174,7 +174,7 @@ describe('path-planning raw validator', () => {
   })
 })
 
-describe('整条路径都是元认知 → 拒绝（2026-10-20 理综实跑）', () => {
+describe('整条路径都是元认知 → 只打遥测、不拒绝（2026-12-07 语义守卫降级）', () => {
   const build = (conceptNames: string[], titles: string[]) => ({
     name: '理综物理大题限时止损与转场',
     totalMilestones: titles.length,
@@ -183,14 +183,14 @@ describe('整条路径都是元认知 → 拒绝（2026-10-20 理综实跑）', 
     milestones: titles.map((t, i) => ({ stageNumber: i + 1, title: t, description: t, goal: t, coreConcept: `concept-${i + 1}` })),
   });
 
-  it('四节课全在讲自检/归类/清单 → 判为元认知路径', () => {
+  it('四节课全在讲自检/归类/清单 → 放行（词表命中只落遥测）', () => {
     const parsed = build(
       ['解题中途不确定感的可观察信号化', '方向性错误与计算性错误的分类判别'],
       ['标出算到一半不对劲的具体时刻', '归类成方向性错误还是计算性错误'],
     );
-    expect(validatePathPlanningOutput(parsed).valid).toBe(false);
+    expect(validatePathPlanningOutput(parsed).valid).toBe(true);
     const result = validatePathPlanningOutput(parsed) as { valid: boolean; failureReason?: string };
-    expect(result.failureReason).toBe('PATH_PLANNING_META_ONLY_PATH');
+    expect(result.failureReason).toBeUndefined();
   });
 
   it('学科实体当概念 → 放行（策略词出现在标题里没关系）', () => {

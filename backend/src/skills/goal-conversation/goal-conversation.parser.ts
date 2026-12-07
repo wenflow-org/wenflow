@@ -226,33 +226,12 @@ export function hasThinProposalPayload(payload: {
   const isStageList = (v: any): boolean =>
     Array.isArray(v) && v.filter((item) => typeof item === 'string' && item.trim().length > 0).length >= 1;
 
-  // real_problem 必须是具体诊断：过短（<6 字）视为症状级；与 surface_goal 的**二字组重叠率**
-  // ≥0.6 视为同义改写（未完成诊断），两者都不能满足推进硬条件。二字组（character bigram）
-  // 比旧的单字包含稳：逐字符 includes 把「的/是/我」这类高频虚词也计入重叠，真诊断容易被
-  // 误判成改写（2026-11-08 thinCheck 判据升级，此前零测试锁定）。
-  const isSubstantiveRealProblem = (real: any, surface: any): boolean => {
-    if (!isNonEmptyString(real) || !isNonEmptyString(surface)) return isNonEmptyString(real);
-    const r = real.trim().replace(/\s+/g, '');
-    if (r.length < 6) return false;
-    const s = surface.trim().replace(/\s+/g, '');
-    const bigrams = (text: string): Set<string> => {
-      const set = new Set<string>();
-      for (let i = 0; i < text.length - 1; i += 1) set.add(text.slice(i, i + 2));
-      return set;
-    };
-    const rg = bigrams(r);
-    const sg = bigrams(s);
-    if (rg.size === 0) return true;
-    let hit = 0;
-    for (const g of rg) if (sg.has(g)) hit += 1;
-    return hit / rg.size < 0.6;
-  };
+  // real_problem 只做结构判定（2026-12-07）：非空即视为已填写。
+  // 此前用“长度 <6 字 / 与 surface_goal 二字组重叠 ≥0.6”猜它是不是“真诊断”，
+  // 会把如实复述用户原话的输入压回 understanding；诊断质量交给提示词与后续产品优化。
 
-  // 时间字段"未明确/不清楚/不知道/无"不满足硬条件
-  const isUsableTime = (v: any): boolean => {
-    if (!isNonEmptyString(v)) return false;
-    return !/^(未明确|不清楚|不知道|无|没有)$/.test(v.trim());
-  };
+  // 时间字段只做结构判定（2026-12-07）：非空即视为已采集。此前用「未明确/不清楚/不知道/无」
+  // 词表猜语义，会把模型如实写出的“未明确”判成缺失、反复追问；这类判断交回模型与后续产品优化。
 
   // 缺失字段收集（排障用）：checkField 返回 false 时记录 fieldId
   const missing: string[] = [];
@@ -264,10 +243,10 @@ export function hasThinProposalPayload(payload: {
         const path = fieldId.slice('understanding.'.length);
         const v = valueAt(understanding, path);
         if (path === 'real_problem') {
-          return isSubstantiveRealProblem(v, valueAt(understanding, 'surface_goal'));
+          return isNonEmptyString(v);
         }
         if (path === 'available_resources.time_budget' || path === 'available_resources.time_horizon') {
-          return isUsableTime(v);
+          return isNonEmptyString(v);
         }
         return isNonEmptyString(v) || isNonEmptyArray(v);
       }
@@ -290,14 +269,10 @@ export function hasThinProposalPayload(payload: {
     const th = valueAt(understanding, 'available_resources.time_horizon');
     const tps = valueAt(understanding, 'available_resources.time_per_session');
     const sessionsMin = valueAt(understanding, 'time_dimensions.sessionsLengthMin');
-    const hasTimeAny = isUsableTime(tb) || isUsableTime(th) || isUsableTime(tps)
+    const hasTimeAny = isNonEmptyString(tb) || isNonEmptyString(th) || isNonEmptyString(tps)
       || (typeof sessionsMin === 'number' && Number.isFinite(sessionsMin) && sessionsMin > 0);
     if (!hasTimeAny) {
-      missing.push(
-        tb || th || tps
-          ? 'available_resources.time_budget/time_horizon/time_per_session(未明确)'
-          : 'available_resources.time_budget/time_horizon/time_per_session(缺失)'
-      );
+      missing.push('available_resources.time_budget/time_horizon/time_per_session(缺失)');
     }
 
     const nonTimeFields = requiredFields.filter(
@@ -321,13 +296,11 @@ export function hasThinProposalPayload(payload: {
     return { thin: !allRequiredHit, missing };
   }
 
-  // 兜底：原硬编码逻辑
-  // real_problem 与路由分支同口径用实质性判据（2026-11-08 一致性修复：症状级/同义改写
-  // 的豁免不能因走哪份字段清单而不同）
-  const hasRealProblem = isSubstantiveRealProblem(understanding.real_problem, understanding.surface_goal);
-  const hasTimeBudget = isUsableTime(valueAt(understanding, 'available_resources.time_budget'));
-  const hasTimeHorizon = isUsableTime(valueAt(understanding, 'available_resources.time_horizon'));
-  const hasTimePerSession = isUsableTime(valueAt(understanding, 'available_resources.time_per_session'))
+  // 兜底：原硬编码逻辑（real_problem 只判非空，2026-12-07）
+  const hasRealProblem = isNonEmptyString(understanding.real_problem);
+  const hasTimeBudget = isNonEmptyString(valueAt(understanding, 'available_resources.time_budget'));
+  const hasTimeHorizon = isNonEmptyString(valueAt(understanding, 'available_resources.time_horizon'));
+  const hasTimePerSession = isNonEmptyString(valueAt(understanding, 'available_resources.time_per_session'))
     || (typeof valueAt(understanding, 'time_dimensions.sessionsLengthMin') === 'number'
       && Number(valueAt(understanding, 'time_dimensions.sessionsLengthMin')) > 0);
   const hasAnyTime = hasTimeBudget || hasTimeHorizon || hasTimePerSession;

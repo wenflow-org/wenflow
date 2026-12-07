@@ -210,7 +210,7 @@ export interface GoalUploadedMaterialSummary {
     audience: string | null;
     /** 全文浓缩概括（≤200 字）。 */
     overview: string | null;
-    /** 天然学习切分维度（≤4 条）。 */
+    /** 文档组织维度（≤4 条）。 */
     naturalDivisions: string[];
     /** 目录（≤12 条，title 照抄原文）。 */
     toc: Array<{ title: string; gist: string }>;

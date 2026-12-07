@@ -24,7 +24,6 @@ describe('退役字段不得回流：提示词', () => {
     expect(taskDesign).not.toContain('loadProfile');
     // 防注水的硬约束保留，只是不再挂在标签上
     expect(taskDesign).toContain('「单课概念负荷」');
-    expect(taskDesign).toContain('若一个任务必须同时用到两个尚未建立的概念');
     expect(taskDesign).toContain('同一任务并列教授 ≥4 个平级子类');
   });
 

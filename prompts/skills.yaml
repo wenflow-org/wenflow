@@ -583,7 +583,7 @@ skills:
     handlerRef: backend/src/skills/path-material-brief/index.ts
     noPromptFile: true
     displayName: 资料理解摘要器 Skill
-    description: Document Summary Index 摘要节点——对上传资料一次性产出结构化理解 brief（是什么/讲什么/目录/核心概念/天然切分维度），持久化在资料记录上供 goal/path 复用
+    description: Document Summary Index 摘要节点——对上传资料一次性产出结构化理解 brief（是什么/讲什么/目录/核心概念/文档组织维度），持久化在资料记录上供 goal/path 复用
     dataSource:
       db: []
       sandbox: []
@@ -696,18 +696,6 @@ skills:
           via: service
       sandbox: [teaching]
     notes: 由 retention-probe.service 在课后调度、到期出题；答案键仅服务端保存，判分走 judgeCheckpointAnswer，失败经 review:completed 口径降级 memory_traces
-
-  - skillId: profile-progress-report
-    kind: aux
-    handlerRef: backend/src/skills/v4-aux-skills/index.ts
-    coreFile: prompts/core/profile-progress-report.yaml
-    aliases: [learner-progress-report]
-    displayName: 学习进展报告生成器
-    description: 基于学习指标和信号生成简短进展反馈
-    dataSource:
-      db: []
-      sandbox: [profile, teaching]
-    notes: metrics/signals 由调用方内存计算（LearnerProgressService.ts:81-90 getCurrentMetrics 不落库），触发链 learning.service.ts:5343（任务完成）→ LearnerProgressService.ts:251 executeSkill；无 DB 直读
 
   - skillId: profile-state-review
     kind: aux

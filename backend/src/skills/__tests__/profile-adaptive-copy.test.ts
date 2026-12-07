@@ -183,18 +183,17 @@ describe('adaptiveGuidanceCopy · 视图口径（#187）', () => {
     expect(fallback.warningCopy).toBe('')
   })
 
-  it('空态（有路径但任务数为 0）时，模型给的 continue-learning 深链也被改成 create-goal', async () => {
+  it('空态（有路径但任务数为 0）不调模型，直接返回 create-goal 兜底', async () => {
     const emptyInput = {
       ...INPUT,
       learningState: { tasks: { completed: 0, total: 0, inProgress: 0, started: 0 } },
     }
-    mockCallPrompt.mockImplementation(async (spec: any) => ({
-      success: true,
-      output: spec.normalizeOutput(PROMPT_ALIGNED_LLM_OUTPUT, emptyInput),
-      debug: {},
-    }))
 
     const result = await adaptiveGuidanceCopy(emptyInput)
+
+    // 空态是确定性场景：模型链路一次都不该被触发（此前靠提示词两条硬约束约束模型凑数）。
+    expect(mockCallPrompt).not.toHaveBeenCalled()
+    expect(result.quality).toBe('fallback')
     expect(result.output.todayActions).toHaveLength(1)
     expect(result.output.todayActions[0]).toMatchObject({ to: 'create-goal' })
   })

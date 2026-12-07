@@ -4,7 +4,8 @@
  * （确定性层钉接线，本层钉「模型行为」——改任何一行画像 Prompt 后可立即看到边界场景回归）。
  *
  * 门控：默认跳过（不进常规 CI）。运行方式：
- *   PROFILE_GOLDEN_LLM=1 npx jest profile-golden-timelines.llm.test.ts
+ *   RUN_DB_INTEGRATION_TESTS=1 PROFILE_GOLDEN_LLM=1 npx jest profile-golden-timelines.llm.test.ts
+ *   （RUN_DB_INTEGRATION_TESTS=1 必须带：jest 默认把 DB 隔离到空模板库，读不到 ACTIVE prompt）
  * 可用 PROFILE_GOLDEN_SCENARIO=<id> 只跑单个场景（如 false-mastery-enrich）。
  *
  * 依赖：真实 dev DB（ACTIVE prompt 行）与 .env 的模型配置；SQLite 与运行中的 dev 后端共享文件，

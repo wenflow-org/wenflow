@@ -21,6 +21,7 @@ import { callPrompt } from '../../composers/prompt-composer';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
 import { adaptToRuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
 import { assessPlanningSourceHonesty } from '../../services/learning/generation/stage-subtask-quality';
+import { recordDegradation } from '../degradation-telemetry';
 import { resolvePathTopologyPolicy } from '../../services/learning/path-topology-policy';
 import type { PathTopology } from '../../services/learning/learning.types';
 import { decide, isDecisionConfigured, isDecisionEnabled } from '../../services/decision';
@@ -701,17 +702,33 @@ ${replan ? renderReplanSection(replan) : ''}
       }
       return validateScopeBinding(parsed, learningScope);
     },
-    // 来源诚实软校验（2026-11-12）：无材料时 summary/milestone 不得宣称「真实/公开记录」——
-    // goal 层的口头承诺（「都是公开日志能查到的」）不得被抄进路径合同当事实。带反馈重试一次。
+    // 来源诚实（2026-11-12）：无材料时 summary/milestone 不得宣称「真实/公开记录」——
+    // goal 层的口头承诺（「都是公开日志能查到的」）不得被抄进路径合同当事实。
+    // 2026-12-07：这是中文词表判语义，命中后不再触发整条路径重生成（一次重调 64k），
+    // 只落遥测供离线评审；文案纠正交给提示词与 eval 的 SOFT 判定。
     softValidateParsedOutput: (parsed: any) => {
       const plan = parsed?.path || parsed || {};
-      return assessPlanningSourceHonesty(
+      const honesty = assessPlanningSourceHonesty(
         {
           summary: typeof plan.summary === 'string' ? plan.summary : undefined,
           milestones: Array.isArray(plan.milestones) ? plan.milestones : [],
         },
         { hasMaterials: (promptMaterials?.length ?? 0) > 0 },
       );
+      if (!honesty.valid) {
+        logger.warn('[path-planning] 来源诚实观测（flagged-only，不重调）', {
+          violations: honesty.violations,
+        });
+        recordDegradation({
+          source: 'skills/path-planning',
+          faultCategory: 'PATH_SEMANTIC_GUARD_OBSERVED',
+          severity: 'P3_NOTICE',
+          impactedDimensions: ['path.sourceHonesty'],
+          mitigationApplied: 'flagged-only',
+          rootCauseMessage: [honesty.failureReason, ...(honesty.violations || [])].filter(Boolean).join(' | ').slice(0, 300),
+        });
+      }
+      return { valid: true as const };
     },
     mapEnvelope: (output, _input, runtimeContract) => adaptToRuntimeEnvelope({
       contract: runtimeContract,
@@ -726,10 +743,6 @@ ${replan ? renderReplanSection(replan) : ''}
       maxAttempts: 2,
       onValidationFail: ({ failureReason }) => `${buildPathValidationRepairNotice(failureReason)}`
         + (failureReason.includes('SCOPE_UNBOUND') && learningScope ? String.fromCharCode(10) + formatScopeForPrompt(learningScope) + String.fromCharCode(10) : '')
-        + (failureReason.includes('PLANNING_SOURCE_HONESTY')
-          ? String.fromCharCode(10) + '本路径没有联网采集结果或用户上传资料，summary 与各阶段的 title/description/goal 里不得出现「真实对话/真实记录/真实案例/公开复盘」等措辞——'
-            + '把这类承诺改写为「示意记录/示例样本（形态参照公开事故类型）」，或删掉来源断言。' + String.fromCharCode(10)
-          : '')
         + (failureReason.includes('CLARIFICATION_RATIONALE_NOT_SATISFIED')
           ? String.fromCharCode(10) + '每个 milestone 必须补 rationale：'
             + '{ "serves": "core|baseline|stopping|constraint", "evidence": "引用澄清契约的哪一条", "assumes": "可选" }；'

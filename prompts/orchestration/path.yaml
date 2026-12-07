@@ -4,7 +4,7 @@
 stage: path
 order: 2
 displayName: 规划阶段
-description: 学习路径生成：Framing → Path Planning → Stage Designer → Path Reviewer → KC Mapper
+description: 学习路径生成：Path Planning（骨架）→ 后台 Stage Designer（path-task-design → path-kc-mapping）；Path Reviewer 为异步质量遥测
 
 contracts:
   - agentId: skill:path-planning

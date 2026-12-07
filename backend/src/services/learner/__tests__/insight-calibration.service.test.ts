@@ -132,6 +132,52 @@ describe('insight-calibration.service (Slice 3b)', () => {
       expect(records[0].outcome).toBe('hit')
     })
 
+    it('checkOn 分时：next_task 只认任务机会，next_lesson 只认课堂机会', async () => {
+      findUnique.mockResolvedValue({
+        payload: JSON.stringify({
+          schemaVersion: 'learner-insight-records-v1', pathId: 'lp1',
+          records: [
+            record({ id: 'task', claim: 't', insightType: 'falsifiable_claim', conceptKeys: ['x'], predictedAt: '2026-09-10T00:00:00.000Z', checkOn: 'next_task', expect: '仍不稳' }),
+            record({ id: 'lesson', claim: 'l', insightType: 'falsifiable_claim', conceptKeys: ['x'], predictedAt: '2026-09-10T00:00:00.000Z', checkOn: 'next_lesson', expect: '仍不稳' }),
+            record({ id: 'review', claim: 'r', insightType: 'falsifiable_claim', conceptKeys: ['x'], predictedAt: '2026-09-10T00:00:00.000Z', checkOn: 'next_review', expect: '仍不稳' }),
+          ],
+        }),
+      })
+      const records = await insightCalibrationService.resolvePending('u1', 'lp1', {
+        opportunityAt: '2026-09-12T00:00:00.000Z',
+        opportunities: { task: '2026-09-11T00:00:00.000Z', lesson: null },
+        struggling: ['x'],
+        fragile: [],
+      })
+      const byId = Object.fromEntries(records.map((r) => [r.id, r.outcome]))
+      expect(byId.task).toBe('hit')
+      // 只有任务机会、没有课堂收束：next_lesson 必须保持 pending，不能被通用机会点提前结算
+      expect(byId.lesson).toBe('pending')
+      // next_review 仍走通用机会点（review 专属时钟尚未接入）
+      expect(byId.review).toBe('hit')
+    })
+
+    it('checkOn 分时：课堂机会到达后 next_lesson 才结算', async () => {
+      findUnique.mockResolvedValue({
+        payload: JSON.stringify({
+          schemaVersion: 'learner-insight-records-v1', pathId: 'lp1',
+          records: [
+            record({ id: 'task', claim: 't', insightType: 'falsifiable_claim', conceptKeys: ['x'], predictedAt: '2026-09-10T00:00:00.000Z', checkOn: 'next_task', expect: '仍不稳' }),
+            record({ id: 'lesson', claim: 'l', insightType: 'falsifiable_claim', conceptKeys: ['x'], predictedAt: '2026-09-10T00:00:00.000Z', checkOn: 'next_lesson', expect: '仍不稳' }),
+          ],
+        }),
+      })
+      const records = await insightCalibrationService.resolvePending('u1', 'lp1', {
+        opportunityAt: '2026-09-12T00:00:00.000Z',
+        opportunities: { task: null, lesson: '2026-09-11T00:00:00.000Z' },
+        struggling: ['x'],
+        fragile: [],
+      })
+      const byId = Object.fromEntries(records.map((r) => [r.id, r.outcome]))
+      expect(byId.task).toBe('pending')
+      expect(byId.lesson).toBe('hit')
+    })
+
     it('getReliability 支持 onlyInsightTypes（claims 命中率单独成列）', async () => {
       findUnique.mockResolvedValue({
         payload: JSON.stringify({

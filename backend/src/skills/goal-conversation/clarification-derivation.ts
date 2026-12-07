@@ -5,7 +5,7 @@
  * 旧 `understanding` 与 `nextQuestions` 兼容字段，确保老下游与前端零破坏。
  */
 
-function isPlainObject(value: unknown): value is Record<string, any> {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -38,10 +38,10 @@ const VALID_BLOCKING_NEEDS = new Set(['none', 'emotional', 'referral']);
  * 仅在目标键缺失或为空时填充，绝不覆盖 `understanding` 中已存在的有效值。
  */
 export function deriveLegacyUnderstandingFromClarification(
-  understanding: Record<string, any> | undefined,
+  understanding: Record<string, unknown> | undefined,
   clarification: unknown
-): Record<string, any> {
-  const next: Record<string, any> = isPlainObject(understanding) ? { ...understanding } : {};
+): Record<string, unknown> {
+  const next: Record<string, unknown> = isPlainObject(understanding) ? { ...understanding } : {};
   if (!isPlainObject(clarification)) return next;
 
   const core = isPlainObject(clarification.core) ? clarification.core : {};

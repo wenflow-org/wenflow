@@ -30,7 +30,6 @@ import { stageDesignerDefinition } from '../skills/path-task-design';
 import { normalizeAgentOutput } from '../agents/output-normalizer';
 import { buildFramedNormalizedInput } from '../services/learning/path-planning-hints';
 import { buildPathAgentInput } from '../services/learning/generation/path-generation.core';
-import { stripDeliveryLevelWords } from '../services/learning/path-naming';
 
 const DB_PATH = path.resolve(__dirname, '..', '..', 'prisma', 'dev.db');
 
@@ -326,12 +325,9 @@ async function main(): Promise<void> {
       console.log(`✗ ${item.owner} | ${ms}ms | 无输出：${JSON.stringify(normalized?.error || result).slice(0, 160)}\n`);
       continue;
     }
-    const strip = stripDeliveryLevelWords(String(payload.name));
     const ms2 = Array.isArray(payload.milestones) ? payload.milestones : [];
-    const flag = strip.stripped.length ? `⚠ 仍含水平词（剔除层兜住：${strip.stripped.join('/')}）` : '✓ 无水平词';
     console.log(`【${item.owner}】${ms}ms  输入目标：${goalText}…`);
-    console.log(`  原始 name : ${payload.name}`);
-    console.log(`  落库后 name: ${strip.title}   ${flag}`);
+    console.log(`  name : ${payload.name}`);
     console.log(`  段数 ${ms2.length} | 学时 ${payload.estimatedHours ?? '-'} | 周 ${payload.estimatedWeeks ?? '-'}`);
     if (FULL_PATH) {
       console.log('  ──── 完整路径 ────');

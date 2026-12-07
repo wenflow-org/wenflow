@@ -205,21 +205,11 @@ export function normalizeClarificationContract(input: unknown): ClarificationCon
 }
 
 /**
- * baseline.unknown 的双语义拆分（2026-12-07）：
- * - 陈述式盲区（“不懂协方差矩阵 / 没学过概率分布”）= 已确认的知识缺口，advisory，
- *   保留给 Path 当起点输入；
- * - 问句式未决项（“是否读懂K线 / 日线还是分钟线”）= 还没消化的第一站问题，仍 blocking。
- * 这样既保留 2026-11-20 的股票绕过防护，又不再逼模型为了过提案门删掉真实基线。
- */
-function looksLikeUnresolvedQuestion(text: string): boolean {
-  const value = String(text || '').trim();
-  if (!value) return false;
-  return /[?？]|是否|要不要|能不能|会不会|有没有|该不该|还是|哪个|哪类|多少|多久/.test(value);
-}
-
-/**
  * 列出“还缺什么”。只有会改变第一站/停机条件的缺口是 blocking；
  * 范围/后续阶段缺口是 advisory，允许“先提案 + 写假设”。
+ *
+ * 2026-12-07：baseline.unknown 不再按“问句式”词表判 blocking——条目内容原样保留给 Path，
+ * 是不是未决问题交回 unknowns（结构化 planImpact）与模型判断。
  */
 export function deriveClarificationGaps(input: unknown): ClarificationGap[] {
   const contract = normalizeClarificationContract(input);
@@ -237,22 +227,6 @@ export function deriveClarificationGaps(input: unknown): ClarificationGap[] {
       field: 'baseline.evidence',
       severity: 'blocking',
       reason: '没有任何先验基线证据，无法决定第一站从哪起笔',
-    });
-  }
-  // 2026-11-20 外部评审补漏 + 2026-12-07 双语义拆分：
-  // 模型把「会改变第一站」的未决问题只写进 baseline.unknown、不写 unknowns，就能绕过
-  // 提案门控（股票案例：「是否读懂K线」）。现在只把**问句式** baseline.unknown 当作
-  // 未消化缺口；陈述式盲区（「不懂协方差矩阵」）保留为 Path 的起点输入，不再逼模型删。
-  // 已镜像进 unknowns 的 first-station/stopping 项不再二次按 baseline.unknown 拦。
-  const hasBlockingUnknown = contract.unknowns.some(
-    (unknown) => unknown.planImpact === 'first-station' || unknown.planImpact === 'stopping'
-  );
-  const unresolvedBaseline = contract.baseline.unknown.filter(looksLikeUnresolvedQuestion);
-  if (unresolvedBaseline.length > 0 && !hasBlockingUnknown) {
-    gaps.push({
-      field: 'baseline.unknown',
-      severity: 'blocking',
-      reason: `基线里仍有未决问句：${unresolvedBaseline.join('；')}——要问的写进 unknowns（planImpact=first-station/stopping），不打算问的写进 assumptions`,
     });
   }
   if (!contract.stopping.statement) {
@@ -303,8 +277,8 @@ export function deriveClarificationGaps(input: unknown): ClarificationGap[] {
  * 提案门控：替代“类型标签决定能不能出方案”。
  *
  * 只拦**会改变方案结构**的缺口：first-station / stopping 级未知、以及停机条件本身。
- * `baseline.unknown` 仅当条目是**问句式未决项**时才 blocking；陈述式知识盲区是 advisory
- * （2026-12-07 双语义拆分，保留为 Path 起点输入）。
+ * `baseline.unknown` 不再参与门控（2026-12-07）：条目原样保留给 Path 当起点输入，
+ * 不在提案前按问句式词表反复要求模型改写。
  * `core.question` / `baseline.evidence` 缺失记为 advisory：它们是契约的表达质量，
  * 不改变“第一站从哪起、到哪算通”；20 例 A/B 实测证明把它们当 blocking 会让模型
  * 在已经给出可用方案时被反复要求补字段（core.question 空 → 连续澄清 → 学习者离场），
@@ -313,7 +287,6 @@ export function deriveClarificationGaps(input: unknown): ClarificationGap[] {
  */
 const PROPOSAL_BLOCKING_FIELDS: ReadonlySet<ClarificationGapField> = new Set([
   'stopping.statement',
-  'baseline.unknown',
   'unknowns.first-station',
   'unknowns.stopping',
 ]);
@@ -402,25 +375,18 @@ export function decideClarificationGate(input: {
     blocking,
     prompt: nextQuestion
       ? `在给你排方案前，我还需要确认一件事：${nextQuestion}`
-      : buildClarificationRepairPrompt(blocking, contract),
+      : buildClarificationRepairPrompt(blocking),
   };
 }
 
-function buildClarificationRepairPrompt(
-  blocking: ClarificationGapField[],
-  contract?: ReturnType<typeof normalizeClarificationContract>
-): string {
+function buildClarificationRepairPrompt(blocking: ClarificationGapField[]): string {
   if (blocking.includes('core.question')) {
     return '在给你排方案前，我还需要确认一件事：你最想弄清的具体问题或矛盾是什么？';
   }
   if (blocking.includes('stopping.statement')) {
     return '在给你排方案前，我还需要确认一件事：对你来说，什么算把这件事弄通了？';
   }
-  if (blocking.includes('baseline.unknown') && contract?.baseline.unknown.length) {
-    const item = contract.baseline.unknown[0].replace(/[。.!！?？]+$/, '');
-    return `在给你排方案前，我还需要确认一件事：${item}——能具体说说吗？`;
-  }
-  if (blocking.includes('baseline.evidence') || blocking.includes('baseline.unknown')) {
+  if (blocking.includes('baseline.evidence')) {
     return '在给你排方案前，我还需要确认一件事：你之前接触过这方面的什么内容，或者现在卡在哪一步？';
   }
   return '在给你排方案前，我还需要确认一件事：你能再具体说说你的起点或目标吗？';
@@ -515,7 +481,7 @@ export function decideClarificationConfirmationGate(input: {
     blocking: fields,
     prompt: nextQuestion
       ? `在开始排方案前，我还需要确认一件事：${nextQuestion}`
-      : buildClarificationRepairPrompt(fields, contract),
+      : buildClarificationRepairPrompt(fields),
     legacy: false,
   };
 }

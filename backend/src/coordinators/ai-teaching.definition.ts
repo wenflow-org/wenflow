@@ -44,26 +44,26 @@ export const AITeachingCoordinatorRuntimeDefinition = {
     },
     {
       step: 6,
+      agentId: 'skill:teaching-exit-ticket',
+      kind: 'skill',
+      role: 'exit-ticket-generation',
+      condition: 'when completion is ready and the end-of-lesson exit ticket has not passed'
+    },
+    {
+      step: 7,
       agentId: 'skill:teaching-wrapup',
       kind: 'skill',
       role: 'teaching-wrapup',
       condition: 'when session ends'
     },
     {
-      step: 7,
+      step: 8,
       agentId: 'ReplanAdvisoryService',
       kind: 'service',
       impl: 'services/ai-teaching/ReplanAdvisoryService.ts build（endSession 流内调用）',
       role: 'replan-advisory',
       summary: '课后生成重规划建议（保持、补强、放慢、重排、加速），只记录不执行',
       condition: 'after wrapup and learner projection refresh'
-    },
-    {
-      step: 8,
-      agentId: 'skill:teaching-exit-ticket',
-      kind: 'skill',
-      role: 'exit-ticket-generation',
-      condition: 'when completion is ready and the end-of-lesson exit ticket has not passed'
     },
   ],
   variableGraph: {

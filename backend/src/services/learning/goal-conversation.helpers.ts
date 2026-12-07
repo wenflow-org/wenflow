@@ -73,9 +73,6 @@ export function hasAiReplyInCollectedData(conversation: { collectedData: string 
   }
 }
 
-export function hasContinueDiscussIntent(text: string): boolean {
-  return /(不过|但是|但我|但还是|我担心|还是担心|还有个问题|还有一个问题|我还想问|我还想补充|能先说一下|能不能先说一下|具体怎么|要是|如果到时候|万一)/.test(text || '');
-}
 
 export function getCore(internal: any): { stage: string; confidence: number; isCompleted: boolean; conversationId?: string | null; learningPath?: any } {
   const core = internal?.core || {};
