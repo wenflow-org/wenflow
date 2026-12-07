@@ -317,9 +317,9 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 71,
+          "ruleCount": 69,
           "constraintCount": 1,
-          "conditionalRuleCount": 1,
+          "conditionalRuleCount": 10,
           "phases": [
             "stage-designed",
             "stage-design-failed"
@@ -650,7 +650,7 @@
           "contractFields": 15,
           "ruleCount": 107,
           "constraintCount": 25,
-          "conditionalRuleCount": 51,
+          "conditionalRuleCount": 52,
           "phases": [
             "turn-generated",
             "checkpoint-pending",
@@ -731,7 +731,7 @@
           "interactionMode": "batch",
           "contractFields": 0,
           "ruleCount": 23,
-          "constraintCount": 3,
+          "constraintCount": 0,
           "conditionalRuleCount": 1,
           "phases": [
             "wrapup-generated",
@@ -1901,9 +1901,9 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 71,
+      "ruleCount": 69,
       "constraintCount": 1,
-      "conditionalRuleCount": 1,
+      "conditionalRuleCount": 10,
       "phases": [
         "stage-designed",
         "stage-design-failed"
@@ -2025,7 +2025,7 @@
       "contractFields": 15,
       "ruleCount": 107,
       "constraintCount": 25,
-      "conditionalRuleCount": 51,
+      "conditionalRuleCount": 52,
       "phases": [
         "turn-generated",
         "checkpoint-pending",
@@ -2110,7 +2110,7 @@
       "interactionMode": "batch",
       "contractFields": 0,
       "ruleCount": 23,
-      "constraintCount": 3,
+      "constraintCount": 0,
       "conditionalRuleCount": 1,
       "phases": [
         "wrapup-generated",
@@ -2766,7 +2766,7 @@
       ],
       "identity": "「资料采集抽取器」，是 path-material-collect 编排链里唯一的 LLM 环节。",
       "inputs": 0,
-      "outputs": 5,
+      "outputs": 3,
       "params": {
         "temperature": 0.1,
         "maxTokens": 64000,
@@ -2776,7 +2776,7 @@
       "artifactKind": "extraction",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 13,
+      "ruleCount": 11,
       "constraintCount": 6,
       "conditionalRuleCount": 0,
       "phases": [
@@ -2818,42 +2818,6 @@
       "conditionalRuleCount": 0,
       "phases": [
         "understood"
-      ],
-      "contextMode": "snapshot-context",
-      "usedInStages": []
-    },
-    {
-      "skillId": "goal-confirm-adjudicator",
-      "stage": null,
-      "agentId": null,
-      "kind": "handler-only",
-      "displayName": "goal 确认裁决器 Skill",
-      "description": "goal 会话打字确认的唯一语义裁决通道——只回答「用户这句话是否表达就要这个方案、开始排路径」，fail-open 按非确认（2026-11-08 确认动作减重，替代白名单+confirmIntent+拒绝正则三件套）",
-      "coreFile": "prompts/core/goal-confirm-adjudicator.yaml",
-      "manifestFile": "prompts/manifests/goal-confirm-adjudicator.yaml",
-      "hasCore": true,
-      "hasManifest": true,
-      "baseVersion": 1,
-      "channels": [
-        "dialogue"
-      ],
-      "identity": "goal 会话的确认裁决器。你只回答一件事：用户刚说的这段话，",
-      "inputs": 1,
-      "outputs": 1,
-      "params": {
-        "temperature": 0,
-        "maxTokens": 64000,
-        "failurePolicy": "retry"
-      },
-      "executionMode": "llm",
-      "artifactKind": "extraction",
-      "interactionMode": "snapshot",
-      "contractFields": 0,
-      "ruleCount": 6,
-      "constraintCount": 1,
-      "conditionalRuleCount": 0,
-      "phases": [
-        "adjudicated"
       ],
       "contextMode": "snapshot-context",
       "usedInStages": []
@@ -3349,15 +3313,15 @@
     }
   ],
   "counts": {
-    "skills": 40,
+    "skills": 39,
     "byKind": {
       "mainline": 20,
-      "handler-only": 11,
+      "handler-only": 10,
       "aux": 9
     },
-    "prompts": 34,
+    "prompts": 33,
     "mainline": 20,
     "aux": 9,
-    "handlerOnly": 11
+    "handlerOnly": 10
   }
 }

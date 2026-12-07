@@ -574,7 +574,7 @@ async continueConversation(
 
         // 确认单通道（仅 UI 按钮 flag）：
         // 方案确认必须由用户通过前端 UI「查看并确认」显式点击发起（options.confirmProposal=true），
-        // 对话框内打字不再经 goal-confirm-adjudicator 直接推进或触发路径生成；
+        // 对话框内打字不再直接推进或触发路径生成；
         // 打字发言一律落库走正常 goal-conversation 回合，由模型引导点击 UI 按钮或继续微调方案。
         // 提案内容门禁（#162）：没有可用提案时不代签——转普通回合由模型先补提案。
         const collected = JSON.parse(conversation.collectedData || '{}');

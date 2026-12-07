@@ -12,7 +12,7 @@
  * 检查点预测，misconceptions 驱动卡点 chip 与台账，studentNeed 驱动支线，helpSeekingType
  * 决定"要不要拒绝直接给答案"。搬走任何一项都是把教学时序推后一轮，不是省字符。
  *
- * 形态照 teaching-classroom-judge / goal-confirm-adjudicator 的 handler-only 成例：
+ * 形态照 teaching-classroom-judge 的 handler-only 成例：
  * 不进 agentMembers、不进字段路由；prompt 由 prompts/core/teaching-observer.yaml 编译产物承载；
  * handler 零 DB 直读（输入由 teaching-observer.service 直供，落库也在 service）。
  * 方案与依赖清单：doc/local/TEACHING-OBSERVER-SPLIT-PLAN-2026-11-30.md。

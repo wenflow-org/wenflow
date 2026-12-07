@@ -105,6 +105,10 @@ export const PURGED_SKILLS: readonly string[] = [
   // services/image 与课堂视觉实验通道保留（TEACHING_VISUAL_ENABLED 显式 opt-in），
   // 但不再作为外挂能力注册 / 展示；曾注册过，故入启动 purge 名单清残留行。
   'text-to-image',
+  // 2026-12-07 正式退役：goal-confirm-adjudicator（打字确认语义裁决）。
+  // 2026-11-08 起确认链路只认 UI 按钮 confirmProposal flag，打字一律走正常 goal 回合；
+  // 该 skill 生产零调用（仅自身注册/导出与测试 mock 残留），故四同步注销并清理历史行。
+  'goal-confirm-adjudicator',
 ] as const;
 
 /**

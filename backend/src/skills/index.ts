@@ -55,9 +55,6 @@ export { decisionGateDefinition } from './decision-gate';
 import { decisionGateDefinition } from './decision-gate';
 import { executeDecisionGate as executeDecisionGateFn } from './decision-gate';
 
-// goal 会话确认裁决器（handler-only 小 skill：打字确认的唯一语义裁决通道，fail-open 按非确认）
-export { goalConfirmAdjudicatorDefinition, executeGoalConfirmAdjudicator, adjudicateGoalConfirm, GOAL_CONFIRM_ADJUDICATOR_PROMPT } from './goal-confirm-adjudicator';
-
 // 课堂质量独立评审（2026-11-13：referee 看不到板书/图文/逐轮脚手架，课堂级病历单由此补位）
 export { classroomQualityJudgeDefinition, executeClassroomQualityJudge, CLASSROOM_QUALITY_JUDGE_PROMPT } from './teaching-classroom-judge';
 import { classroomQualityJudgeDefinition } from './teaching-classroom-judge';
@@ -67,8 +64,6 @@ import { executeClassroomQualityJudge as executeClassroomQualityJudgeFn } from '
 export { teachingObserverDefinition, observeTurn, normalizeTurnObservation, buildObservationPayload, TEACHING_OBSERVER_PROMPT } from './teaching-observer';
 import { teachingObserverDefinition } from './teaching-observer';
 import { observeTurn as observeTurnFn } from './teaching-observer';
-import { goalConfirmAdjudicatorDefinition } from './goal-confirm-adjudicator';
-import { executeGoalConfirmAdjudicator as executeGoalConfirmAdjudicatorFn } from './goal-confirm-adjudicator';
 
 // 资料采集编排器（非 LLM 外挂能力；确定性编排 search→选源→fetch，LLM 仅抽取带引文要点）
 export { materialCollectorDefinition, executeMaterialCollector, collectMaterialPack, collectMaterialForGoal, hasMaterialNeed } from './path-material-collect';
@@ -177,7 +172,6 @@ export const allSkillDefinitions: SkillDefinition[] = [
   webFetchDefinition,
   decisionGateDefinition,
   materialCollectorDefinition,
-  goalConfirmAdjudicatorDefinition,
   classroomQualityJudgeDefinition,
   teachingObserverDefinition,
   materialBriefDefinition,
@@ -267,7 +261,6 @@ export const skillHandlers: Record<string, (input: any) => Promise<any>> = {
   'web-fetch': executeWebFetchFn,
   'decision-gate': executeDecisionGateFn,
   'path-material-collect': executeMaterialCollectorFn,
-  'goal-confirm-adjudicator': executeGoalConfirmAdjudicatorFn,
   'teaching-classroom-judge': executeClassroomQualityJudgeFn,
   'teaching-observer': (input: any) => observeTurnFn(input),
   'path-material-brief': (input: any) => generateMaterialBriefFn(input),

@@ -1,12 +1,9 @@
 /**
- * goal 打字确认裁决（2026-11-08 确认动作减重）：
- * 六通道合并为两通道后的服务层行为——
- *  - UI 按钮 flag（confirmProposal:true）= 最强信号，直接推进，不再做文本否决、不再调裁决；
- *  - 打字 = proposing 阶段先过 goal-confirm-adjudicator 一次语义裁决：
- *      confirm=true → 直接推进（**不跑主对话回合**，executeSkill 零调用）；
- *      confirm=false → 落库走正常回合，由模型接住（调整/拒绝/提问）；
- *      裁决失败 → fail-open 按非确认（走正常回合）+ P3 降级留痕。
- *  - 旧的文本白名单快路径、confirmIntent hidden 布尔、拒绝否决正则全部退役（confirm-text.ts 已删）。
+ * goal 确认单通道（2026-11-08 确认动作减重，2026-12-07 收口）：
+ *  - UI 按钮 flag（confirmProposal:true）= 唯一推进通道，直接推进，不做文本否决；
+ *  - 打字一律落库走正常 goal 回合，由模型接住（调整/拒绝/提问），不触发路径生成；
+ *  - 旧的文本白名单、confirmIntent hidden 布尔、拒绝否决正则、goal-confirm-adjudicator
+ *    语义裁决全部退役。
  */
 const mockExecuteSkill = jest.fn();
 const mockRunGoalAsync = jest.fn();
@@ -70,8 +67,8 @@ jest.mock('../../../skills', () => ({
   __esModule: true,
   executeSkill: (...args: any[]) => mockExecuteSkill(...args),
 }));
-// 不 mock goal-confirm-adjudicator 模块本身——mock 它的 callPrompt 依赖，
-// 让「裁决失败 → 内部 catch → recordDegradation → fail-open」整条链真实走一遍。
+// 确认单通道不再调用任何语义裁决；保留 callPrompt/recordDegradation mock，
+// 防止任何旁路 LLM 调用打真网关（历史 fail-open 链用例已随裁决退役）。
 jest.mock('../../../composers/prompt-composer', () => ({
   ...jest.requireActual('../../../composers/prompt-composer'),
   callPrompt: (...args: any[]) => mockCallPrompt(...args),
@@ -186,7 +183,7 @@ beforeEach(() => {
 });
 
 describe('Goal 确认单通道（仅 UI 按钮 confirmProposal flag，不走打字确认）', () => {
-  it('a) 无 confirmProposal flag 时，即使用户打字说「行，就照你说的办」也不调裁决、不建路，走正常模型回合', async () => {
+  it('a) 无 confirmProposal flag 时，即使用户打字说「行，就照你说的办」也不建路，走正常模型回合', async () => {
     mockExecuteSkill.mockResolvedValue(buildAiResponse({
       userVisible: '好，那咱就按这个路子走；你点一下「查看并确认」把方案定下来，我就开始排路径。',
       stage: 'proposing',
@@ -223,7 +220,7 @@ describe('Goal 确认单通道（仅 UI 按钮 confirmProposal flag，不走打�
     expect(roles).toEqual(expect.arrayContaining(['user', 'ai']));
   });
 
-  it('c) 已确认方案前再次补充/随便说点什么 → 正常走主对话回合，不触发裁决调用', async () => {
+  it('c) 已确认方案前再次补充/随便说点什么 → 正常走主对话回合，不触发路径生成', async () => {
     mockExecuteSkill.mockResolvedValue(buildAiResponse({
       userVisible: '收到，这版方向你可以先看看，想调随时说。',
       stage: 'proposing',
@@ -257,7 +254,7 @@ describe('Goal 确认单通道（仅 UI 按钮 confirmProposal flag，不走打�
     expect(result.internal.core.stage).toBe('proposing');
   });
 
-  it('d) UI 按钮 flag → 直接推进，不调裁决，计量 channel=flag', async () => {
+  it('d) UI 按钮 flag → 直接推进，计量 channel=flag', async () => {
     const result = await goalConversationService.continueConversation('conv-1', '确认并生成路径', 'user-1', { confirmProposal: true });
 
     expect(mockCallPrompt).not.toHaveBeenCalled();

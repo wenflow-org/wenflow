@@ -7,7 +7,7 @@
  * 本 skill 直接评审单节课的完整逐轮记录（含学习者真实看到的 figures/板书载荷与 wrapup），
  * 证据粒度到轮次，产出与 referee 同构的结构化病历单（code/severity/evidenceIds）。
  *
- * 形态照 goal-confirm-adjudicator 混合成例：handler-only 注册（不进 agentMembers、
+ * 形态照 path-material-collect 混合成例：handler-only 注册（不进 agentMembers、
  * 不进字段路由），prompt 由 prompts/core/teaching-classroom-judge.yaml 编译产物承载。
  * 调用方是跑数脚本 judge-minibatch-classrooms.ts（黑盒会话终态后逐节课调用），
  * 与教学主链路完全解耦——课堂评审缺席不影响任何教学行为。
