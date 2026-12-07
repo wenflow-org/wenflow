@@ -227,6 +227,16 @@ export const ORPHAN_EXEMPT_FIELDS: ReadonlyArray<{ skillId: string; field: strin
     field: 'nextAction',
     evidence: '2026-11-20 Phase 1 澄清契约 shadow：与 clarification 同轮输出，仅用于 shadow 日志判断「模型是否认为本轮该提案」，不参与阶段推进与数据面路由',
   },
+  {
+    skillId: 'simulation-path-evaluate',
+    field: 'internalDecision',
+    evidence: '2026-12-07 字段前移：先定内部决定再写 reaction（reaction 必须同向）。消费者是 simulation.path-phase.ts 直读 debug.internalDecision 做分支，属内部判断信号，不进编排数据面路由',
+  },
+  {
+    skillId: 'simulation-path-evaluate',
+    field: 'internalConfidence',
+    evidence: '2026-12-07 字段前移：与 internalDecision 同轮输出，仅用于 path-phase 的置信度留痕（confidence），不进编排数据面路由',
+  },
 ];
 
 /** skillId → 已豁免字段名集合（孤儿判定过滤用） */

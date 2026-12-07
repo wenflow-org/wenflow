@@ -144,6 +144,10 @@ export const SANDBOX_EXTRA_KEYS: Record<string, string[]> = {
     'learner.persona',
     'school.anchor',
     'task.profile',
+    // 2026-12-07 阶段协议下开场收薄：generateOpening 在 lessonPhase 生效时注入
+    // singleBoardPlanned=true，提示词据此只做定位、不复制整表（同「编排注入」性质，
+    // 无 routings 通道行）。未登记会让 prompts:check-handoff 判 sandbox-ref-unregistered。
+    'singleBoardPlanned',
     // #181：开场生成器新增 learnerPrediction 输入（编排层 TaskContextBuilder 组装、
     // v4-aux-skills 在调用前注入），同「编排注入」性质，登记后 check-handoff --strict 通过。
     'learnerPrediction',

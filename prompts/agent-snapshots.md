@@ -320,6 +320,7 @@ sandbox:teaching-agent.session.mode
 sandbox:teaching-agent.session.structure
 sandbox:teaching-agent.session.topic
 sandbox:teaching-agent.session.wrapup
+sandbox:teaching-agent.singleBoardPlanned
 sandbox:teaching-agent.summary.knowledgeItems
 sandbox:teaching-agent.task.material
 sandbox:teaching-agent.task.profile
