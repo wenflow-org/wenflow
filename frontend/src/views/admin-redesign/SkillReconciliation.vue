@@ -13,7 +13,7 @@
              2026-11-11 困惑测试 #106：异常徽章接上差集定位（点击只看该异常行并滚到表格），
              否则「未注册 1」与首屏 15 行对不上，异常行要翻页才看得到。 -->
         <div class="sk-rec__pills">
-          <span class="mk-badge mk-badge--muted" :title="`已上线数 / 登记册全量（登记册含插件，多于 Skill 目录）`">已上线 {{ recReport.summary.byStatus.live || 0 }} / {{ recReport.summary.total }}</span>
+          <span class="mk-badge mk-badge--muted" :title="`已上线数 / 登记册全量（登记册含外部能力，多于 Skill 目录）`">已上线 {{ recReport.summary.byStatus.live || 0 }} / {{ recReport.summary.total }}</span>
           <span
             v-if="recReport.items.length"
             class="sk-rec__scope"
@@ -487,7 +487,7 @@ defineExpose({ refresh, recReport, recDiff });
 .sk-rec-row--flagged { background: color-mix(in srgb, var(--mk-red) 6%, transparent); }
 
 .sk-rec__pills { display: inline-flex; gap: 6px; margin-left: auto; flex-wrap: wrap; align-items: center; }
-/* 登记册口径说明（2026-12-01）：Skill 目录徽标 32、这里 41 的差值来自 9 个插件，
+/* 登记册口径说明（2026-12-01）：Skill 目录徽标少于这里的登记总数，差值来自外部能力与 handler-only，
    把差值原因放在同一行，避免运营把两边当成同一集合。 */
 .sk-rec__scope { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 /* #106：异常徽章改成按钮后要保住徽章的观感（去 UA 按钮底色/字体差），只加可点的手感 */

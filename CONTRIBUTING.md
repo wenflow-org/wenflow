@@ -137,6 +137,32 @@ npm run prompts:core:check     # 对账
 
 编辑 → 编译 → 发布（守门检查）→ 可回滚的完整链路，也可以在管理端「Prompt 设计台」中完成。
 
+### 提示词改动怎么验收：跑字段方向评测，不加静态门禁
+
+这个项目的产出由 LLM 负责，提示词里写「必须输出 X」不等于模型真的会输出 X。
+用关键字/正则断言模型输出，会把「模型不稳定 / 提示词不准」伪装成可控问题，最终只能靠不断加门禁兜底。
+
+验收口径是行为验收：**给一段贴近真实业务的上下文 + 该 skill 的 core 编译产物，
+连续跑 N 次，每次都能产出该字段且内容方向符合字段描述 = 通过。**
+
+```bash
+cd backend
+# 只校验夹具与 core 字段对齐，不调模型
+npx ts-node --transpile-only src/scripts/eval-field-direction.ts --skill=teaching-turn --dry
+
+# 实跑（真实网关；默认沿用 core params 的温度与 maxTokens）
+npx ts-node --transpile-only src/scripts/eval-field-direction.ts --skill=teaching-turn --runs=2
+
+# 有字段不稳定时退出码 1（人工批次把关用）
+npx ts-node --transpile-only src/scripts/eval-field-direction.ts --skill=goal-conversation --strict
+
+# 清理评测写入 dev.db 的遥测（按 traceId 精确删除，不碰业务行）
+npx ts-node --transpile-only src/scripts/eval-field-direction.ts --clean
+```
+
+夹具放在 `backend/eval-fixtures/field-direction/<skillId>.json`，格式见同目录 README。
+字段只在**部分** run 通过时，改的是提示词（让模型稳定走对方向），不是加门禁拦输出。
+
 ## 五、数据库与迁移
 
 仓库当前使用两个 SQLite 库：

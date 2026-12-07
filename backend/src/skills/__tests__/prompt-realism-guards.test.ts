@@ -15,57 +15,54 @@ const prompt = (agentId: string): string => loadPromptFile(agentId)?.systemPromp
 describe('goal/path/stage prompt realism guards', () => {
   it('goal-conversation：离场信号只收口、不下快选', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('话已说完就收口')
-    expect(md).toContain('不再提问、不再复述步骤、不下发 quickReplies')
+    // 2026-12-06 契约改版：收口规则并入「自然人话与对话节奏」，措辞以该条为准
+    expect(md).toContain('用户已拿到直答或明确离场')
+    expect(md).toContain('不再提问、不再发 quickReplies')
     // 快选字段说明也要保留收口轮留空
-    expect(md).toContain('用户离场/收口轮')
+    expect(md).toContain('用户离场/收口轮留空')
   })
 
   it('goal-conversation：能力缺口 × 在办真实任务不得整包交付 SOP', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('真实任务当教材，禁止整包 SOP')
-    expect(md).toContain('最多给一个轻诊断口径')
-    expect(md).toContain('禁止在聊天里再布置')
-    expect(md).toContain('不要再等用户离线做完')
-    expect(md).toContain('弄好回我')
-    expect(md).toContain('第一课的交付物必须就是这次真实任务的产物')
+    // 2026-12-06 契约改版：整包 SOP 禁令保留，载体换成「真实任务当教材」条
+    expect(md).toContain('真实任务当教材')
+    expect(md).toContain('严禁布置课前离线作业或一次写出整包 SOP')
+    // 真实任务作为第一课载体与交付物
+    expect(md).toContain('将其作为第一课载体与交付物')
   })
 
   it('goal-conversation：scope_size 颗粒度标签必须与 key_stages 自洽', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('标签必须与你自己给的关键阶段数自洽')
-    // 2026-11-22 唯一真值表：技能模块帽 3 段、4 段以上归完整学科（代码钳制同口径）
-    expect(md).toContain('标 [技能模块] 时 key_stages ≤3')
-    expect(md).toContain('已拆 4 个以上阶段必须标 [完整学科]')
+    // 2026-12-06 契约改版：真值表写在「体量分档与阶段数真值表」条，标签与条数严格自洽
+    expect(md).toContain('标签必须与 `key_stages` 条数严格自洽')
+    expect(md).toContain('`[单点概念]`（1-2 条，1 个闭环给 1 条）')
+    expect(md).toContain('`[技能模块]`（2-3 条）')
+    expect(md).toContain('`[完整学科]`（4-6 条）')
   })
 
   it('goal-conversation：不在对话里报总账（总学时/总坐学数交给路径卡片）', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('不在对话里报总账')
-    expect(md).toContain('不得承诺完整路径的总学时/总课次')
-    expect(md).toContain('不写总小时数、不写总坐学次数')
+    // 2026-12-06 契约改版：「时间物理边界」条承载不报总账
+    expect(md).toContain('严禁采集、估算或播报总学时、总周数、总课次')
+    expect(md).toContain('节奏统一用「每次」表达')
   })
 
   it('goal-conversation：只给主题先补基线，不按身份分流、不直接进 proposing', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('第一性规则：先澄清，再提案')
-    expect(md).toContain('先问一个能区分第一站的具体问题')
-    expect(md).toContain('不先问「考试/工作/兴趣」这种身份分流')
-    expect(md).toContain('答完再决定是否提案')
+    // 2026-12-06 契约改版：第一性规则以 clarification 闭合门槛表达
+    expect(md).toContain('clarification.core.question 必须具体到能决定第一站')
+    expect(md).toContain('不靠身份标签分流')
+    expect(md).toContain('缺口未闭合时平台会拦截并改写为提问')
   })
 
   it('goal-conversation：零代码原型走低代码，不默认塞 Python 模板', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('零代码原型走低代码')
-    expect(md).toContain('可视化低代码平台')
-    expect(md).toContain('不要给 Python 脚本或工程实现当默认方案')
+    expect(md).toContain('零代码原型默认走可视化低代码')
   })
 
   it('goal-conversation：论文/毕设场景用标准术语，不承诺土话能写进论文', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('论文/毕设术语与证据')
-    expect(md).toContain('禁止声称土话/比喻可直接写进论文')
-    expect(md).toContain('必须用标准术语，比喻只能作入口并当场对标')
+    expect(md).toContain('论文/毕设必须使用标准术语而非土话比喻')
     // 领域知识（Agent 四模块/ReAct/Trace）不进通用目标澄清提示词。
     expect(md).not.toContain('Agent 原理的标准四模块')
     expect(md).not.toContain('Thought → Action → Observation')
@@ -73,86 +70,78 @@ describe('goal/path/stage prompt realism guards', () => {
 
   it('goal-conversation：工作/开发场景只是背景，不把知识学习改写成产品方案', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('工作/开发场景是背景，不是学习目标')
-    expect(md).toContain('不得把目标改写成「把 X 产品设计好 / 解决 X 的产品问题」')
-    expect(md).toContain('不得把 first_deliverable 写成「拿 X 的一个具体任务说清三句话」')
-    expect(md).toContain('知识学习类目标的 first_deliverable 必须先写知识掌握本身')
-    expect(md).toContain('按轻起步提案形态（≤2 阶段）处理')
+    expect(md).toContain('工作/开发背景只是应用背景（填 applicationContext）')
+    expect(md).toContain('不得把知识学习改写成工作交付')
+    expect(md).toContain('真正要学的学科/知识体系才是主语（填 targetDiscipline）')
   })
 
   it('goal-conversation：方向先给、问题后置，用户说「都要」不再拆分选择', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('方向先给、问题后置')
-    expect(md).toContain('首轮最多问一个会改变路径的问题')
-    expect(md).toContain('用户说「都要」就按一条链装，不再拆分选择')
-    expect(md).toContain('不用「你卡在哪/你最没把握」')
+    // 2026-12-06 契约改版：方向先给 / 单问合并进「自然人话与对话节奏」+「四个判断维度」
+    expect(md).toContain('首轮最多 1 问')
+    expect(md).toContain('多目标一次只装 1 个主导目标')
+    expect(md).toContain('不靠身份标签分流')
   })
 
   it('goal-conversation：加深度只叠加、不把第一站换成论文精读', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('加深度只叠加、不替换第一站')
-    expect(md).toContain('不得把第一站改写成论文精读')
-    expect(md).toContain('先保留用户已经接受的入口')
-    expect(md).toContain('原提案第一站本就是直觉入口')
-    expect(md).toContain('起步提案因此可放宽到 3 个阶段')
+    expect(md).toContain('要求加深度时保留原直觉入口、仅在其后叠加学术层')
+    expect(md).toContain('深度诉求与时间冲突时收缩范围而不降级深度')
   })
 
   it('goal-conversation：规划期只报菜名、不提前拆解案例', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('规划期只报菜名、不揭底牌')
-    expect(md).toContain('只列**案例名或选题清单**')
-    expect(md).toContain('不得当场逐条解释机制、归因、结论或判断答案')
+    expect(md).toContain('规划期只报案例清单不揭课程底牌')
   })
 
   it('goal-conversation：时间口径按单次节奏，不拿上限当默认值', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('时间口径一致')
-    // 2026-11-24 时间降维：只留两条物理边界（单次坐姿、外部截止），总学时/周数不再采集
-    expect(md).toContain('时间只采两条物理边界')
-    expect(md).toContain('总可投入时间、总学时、总周数、objectiveScopeHours 一律不采集')
+    // 时间降维：物理边界（单次坐姿/外部截止/环境约束）可采集，总学时/周数不采集也不播报
+    expect(md).toContain('物理边界')
+    expect(md).toContain('`timePerSessionMin`')
+    expect(md).toContain('`deadline`')
+    expect(md).toContain('`environment`')
+    expect(md).toContain('严禁采集、估算或播报总学时、总周数、总课次')
     expect(md).not.toContain('单点概念 objectiveScopeHours 硬上限 1.2h')
     expect(md).not.toContain('轻起步 objectiveScopeHours 硬上限 2h')
   })
 
   it('goal-conversation：默认假设不逐轮播报，不写「你没说」', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('reply 不再逐条播报「你没说、我先按」')
-    expect(md).toContain('不在 reply 里解释「你没提/我先按 X/要调随时说」')
-    expect(md).toContain('不在 reply 里写「题型你没提，我先按…」这类播报')
-    expect(md).toContain('假设直接落进字段与 proposal')
+    expect(md).toContain('reply 不逐条播报「你没说、我先按」')
+    expect(md).toContain('直接写入 assumptions 并推进提案')
   })
 
   it('goal-conversation：说话像懂行的真人，不像客服或教材', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('说话像懂行的真人，不像客服或教材')
-    expect(md).toContain('先接话，再推进')
-    expect(md).toContain('不当百科复读机')
-    expect(md).toContain('不暴露系统机制')
-    expect(md).toContain('不替用户宣布「来得及/来不及」')
+    expect(md).toContain('接住对方的具体画面，再说人话')
+    expect(md).toContain('不用客服套话与内部术语')
+    expect(md).toContain('不暴露系统机制或字段名')
     // 客服套话与内部词只能在规则里出现，reply 明确禁用。
-    expect(md).toContain('reply 里不出现「你这边」')
+    expect(md).toContain('你这边')
     // 三段式模板已删除，避免每轮先做总结。
     expect(md).not.toContain('先 1-2 句总结已理解的内容')
   })
 
   it('goal-conversation：考试类不报总学时、不写「2-3 倍/行业口径」法务腔', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('考试体量边界（不报总账、不写法务腔）')
-    expect(md).toContain('不要说「课下还要 2-3 倍时间」「以考试界普遍经验为准」')
-    expect(md).toContain('不写精确倍数、不写行业口径')
+    expect(md).toContain('严禁采集、估算或播报总学时、总周数、总课次')
+    expect(md).not.toContain('课下还要 2-3 倍时间')
+    expect(md).not.toContain('以考试界普遍经验为准')
   })
 
   it('goal-conversation：考试类型进入决定性维度，双题型必须进预计产出', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('考试类型（学校期末 / 教资 / 考编 / 考研统考 / 其他）')
-    expect(md).toContain('首轮可同时问考期+考试类型')
-    expect(md).toContain('first_deliverable 必须同时包含客观判断正确率与主观成段输出')
+    expect(md).toContain('应试类先定考试类型、考期、考纲范围与题型')
+    expect(md).toContain('考试类可同问考期与类型')
+    expect(md).toContain('含主观题时 first_deliverable 必须含成段输出')
   })
 
   it('goal-conversation：not_judgeable 不排路径，禁止先提案再拒单', () => {
     const md = prompt('skill:goal-conversation')
-    expect(md).toContain('not_judgeable 一律不排路径')
-    expect(md).toContain('不得输出 confirmedProposal、不得进入 proposing')
+    expect(md).toContain('当 `platform_judgment=not_judgeable`（物理动作/作品手感类）时')
+    expect(md).toContain('落 `stage=completed`')
+    expect(md).toContain('绝不输出 confirmedProposal 或假打卡任务')
   })
 
   it('path-planning：交付物归属唯一（含论文正文只在最后一站）', () => {
@@ -295,7 +284,8 @@ describe('goal/path/stage prompt realism guards', () => {
     const taskDesign = prompt('skill:path-task-design')
     const reviewer = prompt('skill:path-reviewer')
     const goal = prompt('skill:goal-conversation')
-    expect(goal).toContain('不是第一站验收单')
+    // 2026-12-06 契约改版：首站不透支后段规则保留在 path-planning
+    expect(goal).toContain('只聊清方向')
     expect(planning).toContain('首阶段只做 firstDeliverable 的第一跳')
     expect(planning).toContain('不得把后序阶段的概念塞进 M1 的例句并作为验收判据')
     expect(planning).toContain('M1 自检（输出前必做）')
@@ -318,17 +308,19 @@ describe('goal/path/stage prompt realism guards', () => {
     expect(taskDesign).not.toContain('一节 35 分钟的真课')
   })
 
-  it('path：首站不引入非谓语/后序结构，限时只作形态不作验收判据', () => {
+  it('path：首站不引入后序结构，限时只作形态不作验收判据', () => {
     const planning = prompt('skill:path-planning')
     expect(planning).not.toContain('一个谓语 vs 多个动词形式的简单对照')
     expect(planning).toContain('首站目标只答本阶段的问题')
-    expect(planning).toContain('不解释其余动词形式（-ing / to do / -ed）为什么不是谓语')
+    // 规则只写通用口径，不绑定某一学科的语法实例；关键是不许把后序概念写进本阶段验收
+    expect(planning).toContain('不解释、不写进验收')
+    expect(planning).toContain('留到后序阶段')
     expect(planning).not.toContain('限时连做 N 题正确率不低于 X%')
     expect(planning).toContain('限时只作任务形态')
     expect(planning).toContain('不看提示连续做对 N 题')
-    // M4 标题点名「从句与非谓语」，goal 只验从句会复现「标题与验收脱节」
+    // 标题与验收必须同域，否则会复现「标题点名两件事、goal 只验一件」
     expect(planning).toContain('标题与验收同域')
-    expect(planning).toContain('标题写「从句与非谓语」，goal 就不能只验从句')
+    expect(planning).toContain('标题点两件事，goal 就不能只验其中一件')
   })
 
   it('path-task-design：前置顺序、末课材料前提、收口课认知层级与首站概念负荷', () => {
@@ -414,11 +406,11 @@ describe('虚拟学习者管线与 Meno/三摞改造对齐', () => {
     expect(md).toContain('不要写 once')
   })
 
-  it('referee：认识 R1 合理收口口径与 R2/R4 扣分（2026-11-22：编译稿改写措辞，锁新口径）', () => {
+  it('referee：认识 R1 合理收口口径与 Path/Teaching 体验扣分', () => {
     const md = prompt('skill:simulation-referee')
     expect(md).toContain('R1 无路径收口')
     expect(md).toContain('无路径可以是合理结果')
     expect(md).toContain('R2 Path 体验扣分')
-    expect(md).toContain('R4 Teaching 体验扣分')
+    expect(md).toContain('R3 Teaching 体验扣分')
   })
 })

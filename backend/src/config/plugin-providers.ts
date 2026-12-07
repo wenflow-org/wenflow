@@ -1,15 +1,18 @@
 /**
- * 插件外部服务目录（2026-10-24）。
+ * 外部接入服务目录（2026-12-06 收敛）。
  *
- * 联网 / 决策 / 生图 不是 LLM 模型配置：它们各自是一组外部 provider（搜索、抓取、
- * 决策模型、文生图）＋密钥与入口。本文件把「界面要显示什么、运行时读哪个字段」
- * 收敛成一份声明，provider 适配器与插件配置页都从这里取，避免两处各写一套字段名。
+ * 联网搜索 / 抓取不是 LLM 模型配置：它们是一组外部 provider（搜索、抓取）＋密钥与入口。
+ * 本文件把「界面要显示什么、运行时读哪个字段」收敛成一份声明，provider 适配器与
+ * 「模型与外部接入」的外部检索配置都从这里取，避免两处各写一套字段名。
  *
  * 运行时覆盖顺序：平台配置（platform_settings.pluginProviders + provider_secrets）
  * → 环境变量 → 目录里的默认值。密钥只存密文，不写进平台设置 JSON。
+ *
+ * 2026-12-06：生图已从产品面下线，目录不再提供 image 项；运行时仍保留代码，
+ * 但只认环境变量（IMAGE_API_URL / IMAGE_API_KEY / IMAGE_PROVIDER），不再有平台配置入口。
  */
 
-export type PluginConfigId = 'web' | 'image';
+export type PluginConfigId = 'web';
 
 export interface PluginProviderField {
   /** 存取键：平台设置 JSON / 保存入参 */
@@ -118,29 +121,6 @@ export const PLUGIN_CONFIGS: readonly PluginConfigDef[] = [
           { key: 'searchEndpoint', label: '搜索地址', type: 'text', env: ['EXA_API_URL'], fallback: 'https://api.exa.ai/search' },
           { key: 'fetchEndpoint', label: '抓取地址', type: 'text', env: ['EXA_CONTENTS_URL'], fallback: 'https://api.exa.ai/contents' },
           apiKeyField(['EXA_API_KEY']),
-        ],
-      },
-    ],
-  },
-  {
-    id: 'image',
-    label: '生图',
-    channels: [
-      {
-        id: 'image',
-        label: '生成',
-        orderEnv: 'IMAGE_PROVIDER',
-        defaultOrder: ['agnes'],
-      },
-    ],
-    providers: [
-      {
-        id: 'agnes',
-        label: 'Agnes',
-        fields: [
-          { key: 'endpoint', label: '服务地址', type: 'text', env: ['IMAGE_API_URL'], placeholder: 'https://…/v1/images/generations' },
-          { key: 'model', label: '模型', type: 'text', env: ['IMAGE_MODEL'], fallback: 'agnes-image-2.5-flash' },
-          apiKeyField(['IMAGE_API_KEY']),
         ],
       },
     ],

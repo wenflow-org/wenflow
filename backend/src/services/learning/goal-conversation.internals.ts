@@ -53,7 +53,7 @@ import {
   type ResponseTriage,
   type ResponseTriageEnforcementMode,
 } from './response-triage';
-import { assembleGoalHandoff } from '../../services/field-dispatcher';
+
 import {
   buildCompletedConversationResult,
   buildHardBlockMessage,
@@ -753,35 +753,6 @@ export async function buildGoalPathRequestImpl(this: any,
     // + pathInRawOutput 从 skill 输出抽取 goal→path 字段，与 visibleSummary 并行产出
     // （golden 验证/后续装配切换）
     //
-    // 交接源必须是「累计 understanding ⊕ 本轮输出」（2026-11-13 20 用户实证）：
-    // 旧实现只传 aiResponse，抽的是**最后一轮**模型输出。goal 模型在确认轮经常不再复述
-    // needsMaterial（u04 的年报需求、u01 的合同需求都只在前几轮出现），于是
-    // `understanding.needsMaterial` 被判 `missing-or-unmapped`，path 收不到声明 →
-    // 联网采集整链静默失效（u01 68 条课堂消息零法条出处、u04 公开年报需求零采集）。
-    // 累计 understanding 才是 goal 会话的事实沉淀；本轮输出覆盖同名字段即可。
-    const handoffSource = {
-      ...(aiResponse as any),
-      understanding: {
-        ...((data as any)?.understanding || {}),
-        ...(goalExt.understanding || {}),
-      },
-      confirmedProposal: goalExt.confirmedProposal ?? (data as any)?.confirmedProposal ?? null,
-      collected: (data as any)?.collected || {},
-    };
-    const goalHandoffFields = await assembleGoalHandoff(handoffSource).catch((err) => {
-      logger.warn('[goal-conversation] assembleGoalHandoff failed, falling back to visibleSummary', {
-        conversationId: conversation.id,
-        error: (err as Error).message,
-      });
-      return null;
-    });
-    if (goalHandoffFields && goalHandoffFields.skipped.length > 0) {
-      logger.warn('[goal-conversation] goal→path handoff fields skipped (config-driven extraction)', {
-        conversationId: conversation.id,
-        skipped: goalHandoffFields.skipped,
-      });
-    }
-
     // 显式挂载资料（资料跟路径生成走）：随 GoalPathRequest 透传给 path.coordinator；
     // null（列缺失）=存量/VL 自动扫库语义，不进载荷。
     const explicitMaterialIds = parseConversationMaterialIds(conversation.materialIds);
@@ -798,7 +769,6 @@ export async function buildGoalPathRequestImpl(this: any,
         confirmedProposal,
         collected: data.collected || {},
       }),
-      ...(goalHandoffFields ? { goalHandoffFields: goalHandoffFields.fields } : {}),
       // goal skill 产出的结构化画像透传（learner.identity/learning_context 等），供 path-planning scenario 判定
       structuredData: (data as any)?.structuredData || null,
       conversationHistory,

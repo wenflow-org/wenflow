@@ -7,7 +7,7 @@
          2026-11-03：页面级「刷新注册表」按钮从两个页头一并撤除（用户「最右上角那个多余的
          按钮…移入运维工具或合并处理，保持顶部干净」）——它重读的是本机登记文件，与卡片同源，
          现收进卡片右上的图标钮，悬停说明「不向上游拉取」。 -->
-    <MkPageHead v-if="!embedded" title="模型与接入" />
+    <MkPageHead v-if="!embedded" title="模型与外部接入" />
     <!-- 页首 KPI 带已撤（2026-10-14 用户拍板「模型与接入的 kpi 也不要了」）：原两处带
          都是把下方卡里已有的读数抄一遍——密钥在连接页签（API Key 行的「留空 = 沿用已配置」
          + 连接徽标）、模型清单在模型页签、默认模型在生成参数页签。
@@ -329,6 +329,10 @@
         </template>
       </ModelProvidersPanel>
 
+      <!-- 外部检索：插件页签下线后，联网搜索并入本页（2026-12-06）。
+           放在模型之后：先回答「模型怎么接」，再回答「外部网页怎么取」。 -->
+      <ExternalSearchPanel ref="searchRef" />
+
     </div>
   </div>
 </template>
@@ -343,6 +347,7 @@ import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { dataSource, isLive } from './store'
 import ModelProvidersPanel from './ModelProvidersPanel.vue'
 import InfraModelsPanel, { type InfraSlotSummary } from './InfraModelsPanel.vue'
+import ExternalSearchPanel from './ExternalSearchPanel.vue'
 import {
   liveApiConfig as cfg,
   liveFetchModels,
@@ -365,7 +370,7 @@ import { toast } from '@/utils/toast'
    这个页面我觉得可以和前面的合并了」）----------
    一级页签「接入 / 调用」撤除，本页自上而下两段：供应商面板 / 调用策略。
    平台那条供应商的详情里再分二级页签：模型 / 连接 / 基础设施 / 生成参数。
-   已迁出：虚拟学习者容量 → /admin/virtual-learners；插件 → /admin/system-settings?tab=addons（2026-12-03）。
+   已迁出：虚拟学习者容量 → /admin/virtual-learners；联网搜索并入本页「外部检索」（2026-12-06 插件页签下线）。
    2026-11-01 起本页是「系统设置」宿主里的第一个页签（模型与接入），
    旧键（含 ?tab=model / virtual / security / access 等）的改投**全部在路由层**
    （router/index.ts 的 /admin/api-config 别名），本组件不再自己读写 ?tab=：
@@ -397,6 +402,8 @@ const infraRef = ref<{
   openDrawer?: (kind: 'embedding' | 'rerank' | 'decision', tab?: 'models' | 'connection') => void
   testAllActive?: () => Promise<Record<'embedding' | 'rerank' | 'decision', { ok: boolean; skipped?: boolean; detail?: string }>>
 } | null>(null)
+/** 外部检索（联网搜索）：页面级重试与顶栏刷新一并重拉 */
+const searchRef = ref<{ refresh?: () => void | Promise<void> } | null>(null)
 
 const llmModels = ref<Array<{ id: string; label?: string }>>([])
 const llmTestResults = ref<Record<string, { ok: boolean; latency: string; reason?: string; text: string }>>({})
@@ -603,6 +610,7 @@ function retryAll() {
   void loadLiveData()
   providersRef.value?.refresh?.(true)
   infraRef.value?.load?.()
+  void searchRef.value?.refresh?.()
 }
 /* 2026-10-28 用户「这一块彻底不要了」：平台默认与别名（思考模式 / 思考强度 / 输出格式 /
    别名映射）整块撤出。模型级生成参数仍在模型编辑里，平台不再提供一份兜底默认。 */

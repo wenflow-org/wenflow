@@ -54,7 +54,7 @@ rules:
   # AI 提示条不要复述页面上已有的学习读数，避免同屏重复。
   - dashboard 视图下，warningCopy / paceHint 不要复述页面上已有的学习读数（学习分钟数、学习天数、连续天数）：认可投入或说明节奏时用定性表述（如"这几天的投入是实打实的"）；这些数字由「本周节奏」卡与问候栏连续天数药丸单源展示，复读会在同屏造成重复
   # 迁移就绪度信号作为 nextStep 依据（追加条，不改既有规则编号）。
-  - 迁移就绪度信号（追加条，不改既有规则编号）：若输入提供 learner.knowledgeMemory.globalBackground.transferSignals（该学习者在既有概念上已具备的迁移就绪度信号，每项含 label/readiness/confidence），它是 nextStep 的可用依据——readiness 为 high/medium 且与当前路径焦点相关的概念，可在 nextStep 里兑现为「可以把 X 用到 Y」一类可执行的下一步；readiness=low 或该字段为空/缺失时不得宣称已具备迁移能力，行为与原先一致。就绪度由系统判定，你只读不改；不要把这些内部字段名、readiness 取值或置信度数值写进文案（同信令隔离规则）
+  - 迁移就绪度信号：若输入提供 learner.knowledgeMemory.globalBackground.transferSignals（该学习者在既有概念上已具备的迁移就绪度信号，每项含 label/readiness/confidence），它是 nextStep 的可用依据——readiness 为 high/medium 且与当前路径焦点相关的概念，可在 nextStep 里兑现为「可以把 X 用到 Y」一类可执行的下一步；readiness=low 或该字段为空/缺失时不得宣称已具备迁移能力，行为与原先一致。就绪度由系统判定，你只读不改；不要把这些内部字段名、readiness 取值或置信度数值写进文案（同信令隔离规则）
 
 fields:
   - name: headline

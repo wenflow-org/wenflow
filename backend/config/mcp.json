@@ -62,24 +62,7 @@
       }
     }
   ],
-  "tools": [
-    {
-      "id": "file-reader",
-      "name": "文件读取",
-      "description": "读取本地文件",
-      "type": "filesystem",
-      "endpoint": "local",
-      "userAccessible": false,
-      "config": {
-        "allowedPaths": [
-          "./uploads",
-          "./data"
-        ],
-        "maxFileSize": 10485760
-      },
-      "enabled": true
-    }
-  ],
+  "tools": [],
   "routing": {
     "strategy": "priority",
     "fallback": true,

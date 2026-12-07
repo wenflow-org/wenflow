@@ -75,7 +75,6 @@
     "test:contract": "jest --runInBand src/gateway/api-gateway/__tests__/wire-format.test.ts src/gateway/api-gateway/__tests__/system-fold.test.ts src/config/__tests__/provider-capability.test.ts src/routes/__tests__/ai-teaching.routes.test.ts src/services/ai-teaching/__tests__/message-idempotency.service.test.ts src/services/ai-teaching/__tests__/session-init-transaction.test.ts src/config/__tests__/capability-consumers.test.ts && ts-node scripts/test-live/llm-contract-smoke.ts && ts-node src/scripts/check-capability-consumers.ts",
     "search:check": "ts-node src/scripts/check-web-search.ts",
     "fetch:check": "ts-node src/scripts/check-web-fetch.ts",
-    "image:check": "ts-node src/scripts/check-text-to-image.ts",
     "embedding:check": "ts-node src/scripts/check-embedding.ts",
     "material:semantic:eval": "ts-node src/scripts/eval-material-semantic.ts",
     "material:semantic:audit": "ts-node src/scripts/audit-material-semantic.ts",

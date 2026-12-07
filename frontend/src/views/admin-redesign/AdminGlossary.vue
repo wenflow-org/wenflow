@@ -7,7 +7,7 @@
     <MkPageHead title="运营术语表" />
 
     <!-- 加载失败只给原因和重试：半套词条照常渲染时，没加载出来的分组会读成「没有这个词条」。
-         红底错误条走共享 .mk-alert--row（与 Addons / 执行日志同一件），不再自搓红盒。 -->
+         红底错误条走共享 .mk-alert--row（与外部检索 / 执行日志同一件），不再自搓红盒。 -->
     <div v-if="loadError" class="mk-alert mk-alert--row" role="alert">
       <div class="mk-alert__msg">
         <p class="mg__error-title">术语表加载失败</p>

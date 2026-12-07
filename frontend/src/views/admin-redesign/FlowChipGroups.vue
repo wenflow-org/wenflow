@@ -45,10 +45,10 @@
           class="dfg-group__trace"
           data-group-trace
           :data-group-trace-family="g.family"
-          :title="`追踪「${g.family}」数据族跨阶段流转`"
-          aria-label="追踪该数据族跨阶段流转"
+          :title="`展开「${familyZh(g.family)}」跨阶段流转链路`"
+          aria-label="展开该数据族跨阶段流转链路"
           @click.stop="$emit('trace', g.family)"
-        >追踪</button>
+        >看链路</button>
       </div>
       <div v-if="isOpen(g.family)" class="dfg-group__leaves">
         <button
@@ -244,9 +244,8 @@ function groupClass(g: ReturnType<typeof groupChips>[number]) {
 .dfg-group__chev { margin-left: auto; flex-shrink: 0; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 .dfg-group__trace {
   flex: none;
-  /* 2026-12-05 第二轮：文案从「踪」改「追踪」，28px 放不下两字，加到 40px */
-  width: 40px;
-  padding: 0;
+  padding: 0 8px;
+  white-space: nowrap;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-sm);
   background: var(--mk-graph-node-bg);

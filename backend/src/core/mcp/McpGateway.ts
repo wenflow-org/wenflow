@@ -7,7 +7,6 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { decryptSecret, encryptSecret } from '../../utils/secret-crypto';
 import { safeHttpRequest, UnsafeUrlError } from '../../utils/safe-http';
-import { readFileWithinRoots } from '../../utils/secure-file-reader';
 import { McpClient, type McpToolDescriptor } from './McpClient';
 
 const MCP_SECRET_CONTEXT = 'system.mcp_config.apiKey';
@@ -227,19 +226,18 @@ export class McpGateway {
    * 调用工具。
    *
    * 寻址优先级：
-   * 1. `tools[]` 中 id 精确匹配（既有行为，含本地工具）；
+   * 1. `tools[]` 中 id 精确匹配（含已下线的本机进程条目——调用会显式报错）；
    * 2. `<serverId>:<toolName>`，且 serverId 命中一个 transport='mcp' 的条目时，走真 MCP 调用。
    */
   async callTool(toolId: string, params: any, options: { signal?: AbortSignal } = {}): Promise<any> {
     const tool = this.getTool(toolId);
     if (tool) {
-      return this.callConfiguredTool(tool, params, { allowLocal: true, signal: options.signal });
+      return this.callConfiguredTool(tool, params, { signal: options.signal });
     }
 
     const ref = this.resolveMcpToolRef(toolId);
     if (ref) {
       return this.callConfiguredTool(ref.server, params, {
-        allowLocal: false,
         mcpToolName: ref.toolName,
         signal: options.signal,
       });
@@ -264,7 +262,6 @@ export class McpGateway {
     tool: IMcpToolConfig,
     params: any,
     options: {
-      allowLocal?: boolean;
       privateNetworkPolicy?: 'runtime' | 'public-only';
       signal?: AbortSignal;
       /** transport='mcp' 时必填：服务端工具名 */
@@ -282,10 +279,7 @@ export class McpGateway {
     }
 
     if (typeof tool.endpoint === 'string' && tool.endpoint.trim().toLowerCase() === 'local') {
-      if (!options.allowLocal) {
-        throw new Error('当前调用来源不允许执行服务器本地 MCP 工具');
-      }
-      return this.executeLocalTool(tool, params);
+      this.rejectLocalTool(tool);
     }
 
     if (!tool.endpoint) {
@@ -457,30 +451,15 @@ export class McpGateway {
   }
 
   /**
-   * 执行本地工具
+   * 本机进程工具通道已于 2026-12-06 关闭：文件解析是系统原生能力
+   * （services/materials/document-parser 走资料上传链路），不再经 MCP 伪装成本机工具。
+   * 存量配置留在 mcp.json 时不执行，显式报错让调用方按各自失败策略继续。
    */
-  private async executeLocalTool(tool: IMcpToolConfig, params: any): Promise<any> {
-    switch (tool.type) {
-      case 'filesystem':
-        // 文件读取
-        return this.executeFileTool(tool, params);
-      default:
-        throw new Error(`未知的本地工具类型: ${tool.type}`);
-    }
-  }
-
-  /**
-   * 执行文件工具
-   */
-  private async executeFileTool(tool: IMcpToolConfig, params: any): Promise<any> {
-    const allowedPaths = tool.config?.allowedPaths || [];
-    const filePath = params?.path;
-    const content = await readFileWithinRoots({
-      filePath,
-      allowedRoots: allowedPaths,
-      maxFileSize: tool.config?.maxFileSize
-    });
-    return { content, path: filePath };
+  private rejectLocalTool(tool: IMcpToolConfig): never {
+    throw Object.assign(
+      new Error(`MCP 工具 ${tool.id} 为本机进程工具：该通道已下线，文件解析请走系统资料上传`),
+      { code: 'MCP_LOCAL_TOOL_RETIRED' },
+    );
   }
 
   /**

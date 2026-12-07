@@ -67,7 +67,7 @@ fields:
     type: "object[]"
     desc: |
       证据列表（最多 8 条），每项结构：
-      { "id": "AE1", "source": "actorProfile|story|learnerPrivateState|publicTrace|experimentSummary", "index": 0, "path": "story.disclosurePlan",
+      { "id": "AE1", "source": "actorProfile|story|learnerPrivateState|publicTrace|experimentSummary", "index": 0 或 null（仅 publicTrace 给零基下标，其它来源一律 null）, "path": "story.disclosurePlan",
         "timestamp": ISO 时间或 null, "excerpt": 简短证据摘录, "interpretation": 这条证据如何支持角色保真判断 }
 constraints:
   - 不得使用平台旁路诊断、教师内部状态或平台预期答案

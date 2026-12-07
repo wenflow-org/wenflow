@@ -47,8 +47,6 @@ function buildGoalSkillOutput(overrides: Record<string, any> = {}) {
             surface_goal: '向上汇报时抓不住重点',
             real_problem: '每次汇报被追问逻辑就乱，缺问题框架',
             background_experience: '做过几次汇报，都被追问到卡壳',
-            goal_orientation: '偏表现型：想尽快做出成果、证明自己',
-            learning_signal: '想直接要模板',
             cognitive_bandwidth: '多任务并发',
             constraints_and_boundaries: ['不能占用工作时间'],
             pain_points: ['逻辑混乱', '紧张'],
@@ -59,6 +57,9 @@ function buildGoalSkillOutput(overrides: Record<string, any> = {}) {
             current_baseline: { level: '初级', evidence: '上次汇报被领导打断' },
             success_criteria: { observable_result: '独立完成一次15分钟汇报', acceptance_check: '逻辑链完整' },
             available_resources: { time_budget: '每周5小时', time_horizon: '1个月+', time_per_session: '45分钟' },
+            // 2026-12-06 澄清契约：新增 targetDiscipline / applicationContext（clarification 在顶层）
+            targetDiscipline: '结构化表达与汇报',
+            applicationContext: '月度经营会汇报',
             // P0.1 起新增的 goal 理解字段（与 prompts/orchestration/goal.yaml 声明同步；金样覆盖可解析性）
             deadline_date: '2026-11-24',
             time_dimensions: '每周 5 小时，约 1 个月',
@@ -87,6 +88,16 @@ function buildGoalSkillOutput(overrides: Record<string, any> = {}) {
             scope_size: 'small',
             prerequisiteDiagnostics: [{ concept: '汇报结构', mastery: 'weak' }],
           },
+          // 2026-12-06 澄清契约：clarification 是唯一事实源；nextQuestions 由后端派生
+          clarification: {
+            core: { question: '汇报时缺的是结构还是表达', evidence: ['每次汇报被追问逻辑就乱'] },
+            baseline: { known: ['做过几次汇报'], unknown: [], misconceptions: [], evidence: ['上次汇报被领导打断'] },
+            stopping: { kind: 'do', scope: 'class', evidence: 'platform', statement: '独立完成一次 15 分钟汇报' },
+            assumptions: [],
+            blockingNeed: 'none',
+            unknowns: [],
+          },
+          nextAction: 'propose',
           nextQuestions: ['你希望先解决哪一块？'],
           quickReplies: ['先搭框架', '先练表达'],
           structuredData: { learner: { identity: { role: 'manager' }, learning_context: { context: '工作' } } },
@@ -112,8 +123,9 @@ describe('assembleGoalHandoff（配置式 goal→path 值抽取）', () => {
     expect(fields['understanding.real_problem']).toBe(ext.understanding.real_problem)
     expect(fields['understanding.real_problem']).toBe(visible.realProblem)
     expect(fields['understanding.background_experience']).toBe(visible.backgroundExperience)
-    expect(fields['understanding.goal_orientation']).toBe(visible.goalOrientation)
-    expect(fields['understanding.learning_signal']).toBe(visible.learningSignal)
+    // 2026-12-06：goal_orientation / learning_signal 已随澄清契约退场，改由 clarification 承载
+    // （nextAction 只 handoff 到 goal-agent，不进 path 交接包）
+    expect(fields['clarification']).toEqual(ext.clarification)
     expect(fields['confirmedProposal.key_stages']).toEqual(visible.confirmedProposal?.keyStages)
     expect(fields['understanding.success_criteria.observable_result']).toBe(visible.successCriteria?.observableResult)
     expect(fields['understanding.available_resources.time_budget']).toBe(visible.resources?.timeBudget)
@@ -151,7 +163,8 @@ describe('assembleGoalHandoff（配置式 goal→path 值抽取）', () => {
 
   // 回归守卫（#189）：挂在 skill 名下、声明 handoff→path 的字段此前抽取不到（抽取器只读 agent 名下行）
   it('skill 名下 handoff→path 的字段可被抽取（#189）', async () => {
-    // 2026-11-24 清退三条 evidence 路由后：skill 名下 handoff→path 字段剩 5 条
+    // 2026-12-06 澄清契约：skill 名下 handoff→path 剩 4 条（targetDiscipline / applicationContext /
+    // skill_nature / platform_judgment），evidence 三兄弟已清退
     expect(GOAL_SKILL_PATH_HANDOFF_FIELDS.length).toBe(5)
     const output = buildGoalSkillOutput()
     const { fields } = await assembleGoalHandoff(output, GOAL_PATH_HANDOFF_ROWS)

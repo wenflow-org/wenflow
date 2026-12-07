@@ -120,21 +120,21 @@ async function analyzePathWithAgent(data: GeneratePathData): Promise<any> {
         : undefined
     };
 
-    // path 输入定帧：skill:path-scene-framing 已移除（LLM 环节信息零增量、输出被 seed 覆盖），
-    // normalizedInput 由确定性 buildFramedNormalizedInput 清洗并附加 planningHints。
-    // API/裸输入模式（无结构化 normalizedInput）用最小兜底结构，保证 planningHints 不缺失。
-    // 定帧会白名单重建 resources（裁掉 path-material-collect 的 materials），故先取出、定帧后回挂。
+    // 去归一化直连：若上游已附带 planningHints 则直接透传消费，不再二次定帧；
+    // 仅裸 API 调用缺少 planningHints 时补算一次体量边界。
     const incomingNormalizedInput = data.userProfile?.normalizedInput || null;
     const incomingMaterials = incomingNormalizedInput?.resources?.materials
       ?? incomingNormalizedInput?.materials
       ?? null;
-    const framedNormalizedInput = buildFramedNormalizedInput(incomingNormalizedInput)
-      || buildFramedNormalizedInput({
-        version: '1.0',
-        learnerProfile: { surfaceGoal: data.description },
-        problemSpace: { realProblem: data.description },
-        resources: { timeBudget: data.userProfile?.timePerDay || null },
-      });
+    const framedNormalizedInput = incomingNormalizedInput?.planningHints
+      ? { ...incomingNormalizedInput }
+      : (buildFramedNormalizedInput(incomingNormalizedInput)
+        || buildFramedNormalizedInput({
+          version: '1.0',
+          learnerProfile: { surfaceGoal: data.description },
+          problemSpace: { realProblem: data.description },
+          resources: { timeBudget: data.userProfile?.timePerDay || null },
+        }));
     if (framedNormalizedInput) {
       if (Array.isArray(incomingMaterials) && incomingMaterials.length > 0) {
         framedNormalizedInput.resources = {

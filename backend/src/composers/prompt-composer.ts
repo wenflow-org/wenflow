@@ -639,6 +639,15 @@ export async function callPrompt<TInput, TOutput>(
       spec.agentId,
       contractParsed
     );
+    if (fieldsValidation?.unknownKeys?.length) {
+      // 表外键只是「fields 表没声明」，不代表无害，更不能删：多处下游（time_dimensions、
+      // needsMaterial、motivation_signal）就是靠这些透传键工作。这里只记一条观测日志，不重试也不改数据。
+      logger.info('[callPrompt] fields 表未声明但模型输出的键（已保留）', {
+        agentId: spec.agentId,
+        attempt,
+        unknownKeys: fieldsValidation.unknownKeys,
+      });
+    }
     if (fieldsValidation && !fieldsValidation.valid) {
       lastFailureReason = `fields contract violation: ${fieldsValidation.issues
         .map((issue) => `${issue.field}(${issue.code}:${issue.expected})`)

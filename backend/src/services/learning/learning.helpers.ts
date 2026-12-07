@@ -395,38 +395,12 @@ export function isStructuredNormalizedInput(value: any): value is PathSceneFrami
 
 export function resolvePersistedNormalizedInput(parsedTemplate: Record<string, any> | null | undefined): PathSceneFramingNormalizedInput | null {
   const candidate = parsedTemplate?.normalizedInput;
-  if (candidate && typeof candidate === 'object') {
-    if (candidate.normalizedInput && isStructuredNormalizedInput(candidate.normalizedInput)) {
-      return candidate.normalizedInput;
-    }
-    if (isStructuredNormalizedInput(candidate)) {
-      return candidate;
-    }
-  }
-
-  return null;
+  return isStructuredNormalizedInput(candidate) ? candidate : null;
 }
 
 export function resolveNormalizedInputSnapshot(parsedTemplate: Record<string, any> | null | undefined): PathNormalizedInputSnapshot | null {
   const snapshot = parsedTemplate?.normalizedInputSnapshot;
-  if (snapshot && typeof snapshot === 'object') {
-    return snapshot as PathNormalizedInputSnapshot;
-  }
-
-  const candidate = parsedTemplate?.normalizedInput;
-  if (
-    candidate
-    && typeof candidate === 'object'
-    && (
-      typeof candidate.description === 'string'
-      || typeof candidate.sourceConversationId === 'string'
-      || typeof candidate.timePerDay === 'string'
-    )
-  ) {
-    return candidate as PathNormalizedInputSnapshot;
-  }
-
-  return null;
+  return snapshot && typeof snapshot === 'object' ? (snapshot as PathNormalizedInputSnapshot) : null;
 }
 
 export function getSceneFramingFirstDeliverable(sceneFraming: PathSceneFraming | null | undefined): string | null {

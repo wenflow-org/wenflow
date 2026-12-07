@@ -99,11 +99,10 @@ describe('三页长口径接线', () => {
     expect(s).toContain(':text="modelWarnings(m).join(\'\\n\')"')
   })
 
-  it('插件页：可用性缺密钥与失败来源接了 MkHint', () => {
-    const s = src('Addons.vue')
-    expect(s).toContain('MkHint')
-    expect(s).toContain(':text="capHealth(p).title"')
-    expect(s).toContain(':text="failedTitle(p)"')
+  it('外部检索：缺密钥给可见徽标，不把「启用」读成「可调用」', () => {
+    const s = src('ExternalSearchPanel.vue')
+    expect(s).toContain('缺少密钥')
+    expect(s).toContain('启用 · 待配置')
   })
 
   it('证据页：概念表、事件时间线与证据行都保留口径入口', () => {

@@ -18,11 +18,11 @@
  * - 仿真评测：学习者卡库（输入）/ 虚拟学习者（运行态）/ 会话评审报告（产出）
  * - 引擎编排：字段流转 / Skill 目录
  * - 观测排查：健康中心 / 执行日志 / 成本分析
- * - 系统与安全：用户账号 / 审计日志 / 系统设置（插件页签在系统设置内）
+ * - 系统与安全：用户账号 / 审计日志 / 系统设置（外部接入与联网搜索在首页签内）
  *
  * 已下线场景（URL 由 router 改投，不占侧栏）：feedback / ops-achievements / messages /
  * session-security / access-control / ops-center / batch-experiments / prompt-eval /
- * addons（2026-12-03 并入系统设置页签）/ skill-workbench（隐藏二级页）。
+ * addons（2026-12-06 页签下线，联网搜索并入模型与外部接入）/ skill-workbench（隐藏二级页）。
  */
 
 import type { Component } from 'vue'
@@ -74,8 +74,8 @@ export const MOCK_SCENES: MockSceneDef[] = [
   { id: 'health-center', label: '健康中心', group: '观测排查', glyph: '康', icon: HeartPulse, keywords: ['健康', '检查', '一致性', '漂移'] },
   { id: 'execution-logs', label: '执行日志', group: '观测排查', glyph: '志', icon: ScrollText, keywords: ['日志', '失败', '链路', '调用'] },
   { id: 'token-cost', label: '成本分析', group: '观测排查', glyph: '费', icon: CircleDollarSign, keywords: ['成本', 'Token', '用量', '单价'] },
-  // 系统与安全：账号 → 审计 → 设置（设置内含插件页签）
+  // 系统与安全：账号 → 审计 → 设置（设置内含外部接入与联网搜索）
   { id: 'people', label: '用户账号', group: '系统与安全', glyph: '人', icon: Users, keywords: ['用户', '账号', '角色', '密码', '注册', '访问'] },
   { id: 'audit-logs', label: '审计日志', group: '系统与安全', glyph: '审', icon: ShieldCheck, keywords: ['审计', '登录', '操作记录'] },
-  { id: 'system-settings', label: '系统设置', group: '系统与安全', glyph: '设', icon: Settings, keywords: ['密钥', '上游', '单价', '模型', '导出', '会话安全', '插件', 'MCP'] }
+  { id: 'system-settings', label: '系统设置', group: '系统与安全', glyph: '设', icon: Settings, keywords: ['密钥', '上游', '单价', '模型', '导出', '会话安全', '外部接入', '联网搜索'] }
 ]

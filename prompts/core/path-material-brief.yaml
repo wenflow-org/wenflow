@@ -32,6 +32,7 @@ rules:
 fields:
   - name: status
     type: enum
+    enumValues: [ok, not_found]
     desc: '理解结果状态：ok（正文可读且已形成结构化理解）| not_found（正文为空/乱码/非学习资料属性且无法形成理解）。not_found 必须显式返回，brief 为 null'
   - name: brief
     type: object?
@@ -45,6 +46,35 @@ fields:
         "coreConcepts": [核心概念/关键术语，≤10 个],
         "naturalDivisions": [天然学习切分维度，≤4 条] }
       硬约束：toc.title 照抄原文标题；overview/gist 不得引入正文之外的信息。
+    properties:
+      - name: docType
+        type: string?
+        desc: 文档类型（课程标准/教材/讲义/规范/论文/笔记/报告…），无法判断给 null
+      - name: subject
+        type: string?
+        desc: 一句话主题（这份资料讲的是什么），无法判断给 null
+      - name: audience
+        type: string?
+        desc: 目标读者/适用对象，无法判断给 null
+      - name: overview
+        type: string?
+        desc: 全文浓缩概括（≤200 字，只基于正文），无法概括给空字符串
+      - name: toc
+        type: "object[]?"
+        desc: 目录（≤30 条，title 照抄原文；无章节结构可给空数组或省略）
+        properties:
+          - name: title
+            type: string
+            desc: 章节标题（照抄正文原文，不改写不翻译）
+          - name: gist
+            type: string?
+            desc: 该章节一句话内容概括（≤40 字）
+      - name: coreConcepts
+        type: "string[]?"
+        desc: 核心概念/关键术语（≤10 个；没有可省略）
+      - name: naturalDivisions
+        type: string[]?
+        desc: 天然学习切分维度（≤4 条，如「按五大领域」「按年龄段」），必须来自正文实际组织方式；判不出可省略
   - name: notes
     type: "string[]"
     desc: '退化说明（截断/目录为归纳/疑似注入文本等），无则空数组'

@@ -9,9 +9,8 @@
  *    仍在注册中的 skill 由此守卫保护——把注册中 skill 放入退役名单会在此被拒绝（须先摘注册）。
  *    说明：静态检查只能覆盖注册集；"零生产调用"判定需调用点审计，见
  *    services/skill-output-validator.ts 排除名单注释（自述口径）。
- * 3. manifest 状态一致性：退役 skill 不得存在 prompts/core/<id>.yaml（core 文件=活跃证据）；
- *    prompts/manifests/<id>.yaml 仅允许已声明残留项存在
- *    （concept-priority / path-adjustment-generator，2026-08-09 退役仅 manifest 残留）。
+ * 3. manifest 状态一致性：退役 skill 不得存在 prompts/core/<id>.yaml（core 文件=活跃证据），
+ *    也不得存在 prompts/manifests/<id>.yaml（2026-12-06 起残留 manifest 已清理，不再放行白名单）。
  *
  * 用法：npm run retired:check（已挂入 prompts:check:all 链）
  */
@@ -25,8 +24,7 @@ const REPO_ROOT = path.resolve(__dirname, '../../..');
 const CORE_DIR = path.join(REPO_ROOT, 'prompts/core');
 const MANIFESTS_DIR = path.join(REPO_ROOT, 'prompts/manifests');
 
-/** 已声明允许保留 manifest 残留的退役项（2026-08-09 退役，resolve-prompt-contract 按需加载无运行影响） */
-const MANIFEST_RESIDUE_ALLOWED = new Set(['concept-priority', 'path-adjustment-generator']);
+// 白名单已清空：残留 manifest（concept-priority / path-adjustment-generator 等）于 2026-12-06 删除。
 
 function main() {
   const errors: string[] = [];
@@ -58,8 +56,8 @@ function main() {
       errors.push(`退役 skill ${name} 仍存在 core 文件 prompts/core/${name}.yaml（core 文件=活跃证据，应删除或移出退役名单）`);
     }
     const manifestPath = path.join(MANIFESTS_DIR, `${name}.yaml`);
-    if (fs.existsSync(manifestPath) && !MANIFEST_RESIDUE_ALLOWED.has(name)) {
-      errors.push(`退役 skill ${name} 存在未声明残留的 manifest prompts/manifests/${name}.yaml（删除文件，或加入 MANIFEST_RESIDUE_ALLOWED 并注明原因）`);
+    if (fs.existsSync(manifestPath)) {
+      errors.push(`退役 skill ${name} 仍存在 manifest prompts/manifests/${name}.yaml（残留文件应删除）`);
     }
   }
 

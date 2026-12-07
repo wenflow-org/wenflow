@@ -6,6 +6,10 @@ import {
   reconcileGoalConversationOutput,
 } from './output-consistency';
 import { mergeStateDelta } from './delta-merge';
+import {
+  deriveLegacyUnderstandingFromClarification,
+  deriveNextQuestionsFromClarification,
+} from './clarification-derivation';
 import { extractStructuredPayload, type GoalStructuredFailureType, type StructuredParseResult, validateGoalConversationStructuredOutput } from './structured-validator';
 import { isPlaceholderValue, mergeUnderstanding, sanitizeUnderstanding, buildCollected } from '../../skills/goal-understanding-composer';
 import { buildDefaultRuntimeContract, type RuntimeContract } from '../../services/prompt-lab/runtime-contract';
@@ -554,6 +558,8 @@ export function parseGoalConversationResponse(
     if (!understanding || Object.keys(understanding).length === 0) {
       understanding = mergeUnderstanding(previousUnderstanding, normalizedPayload);
     }
+    understanding = deriveLegacyUnderstandingFromClarification(understanding, clarification);
+    nextQuestions = deriveNextQuestionsFromClarification(nextQuestions, clarification);
   } else {
     if (content.includes('【确认方案】')) {
       stage = 'proposing';

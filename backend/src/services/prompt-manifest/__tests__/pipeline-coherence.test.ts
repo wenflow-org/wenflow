@@ -63,12 +63,13 @@ describe('teaching-turn 契约收口', () => {
 });
 
 describe('path-planning 里程碑口径', () => {
-  it('key_stages 不再锁定阶段数：按自然盲区收敛，不要求等值', () => {
+  it('key_stages 不再锁定阶段数：按自然盲区收敛，下界为 1，不要求等值', () => {
     const rule = rulesOf('path-planning').find((r) => r.includes('里程碑数量的最终口径'));
     expect(rule).toBeTruthy();
-    expect(rule).toContain('契约收窄');
     expect(rule).toContain('自然收敛');
     expect(rule).toContain('不要求等于 Goal 的 key_stages 数量');
+    // 下界 1 是窄目标的正确形态：写死成 3-6 段会与「单点防失真」打架（实测窄目标被拉成 2-3 站）。
+    expect(rule).toContain('下界就是 1');
   });
 });
 
@@ -92,14 +93,17 @@ describe('path-task-design 默认值与交付物口径', () => {
 });
 
 describe('goal-conversation 时间模型', () => {
-  it('时间降维后不再输出总学时/总周数/objectiveScopeHours', () => {
+  it('时间降维后不再有总学时/总周数字段，规则禁止播报总账', () => {
     const core = readCore('goal-conversation');
-    const text = JSON.stringify(core.fields || []);
-    expect(text).toContain('不再输出');
-    expect(text).toContain('objectiveScopeHours');
-    expect(text).not.toContain('可以保留原字段名与原形态用于平台审计');
+    // 结构口径：旧的时间总量字段必须从字段表整体消失，而不是靠字段描述里的关键词提一句。
+    const fieldNames = new Set((core.fields || []).map((field) => field.name));
+    for (const legacy of ['objectiveScopeHours', 'estimatedHours', 'totalWeeks', 'totalSessions']) {
+      expect(fieldNames.has(legacy)).toBe(false);
+    }
+    const joinedRules = (core.rules || []).join('\n');
+    expect(joinedRules).toContain('严禁采集、估算或播报总学时');
     // 旧值不由后端补算：prompt 不能再承诺一个代码里不存在的计算（2026-10-29 核查）。
-    expect(text).not.toContain('后端 TypeScript 从新三元组确定性计算');
+    expect(JSON.stringify(core.fields || [])).not.toContain('后端 TypeScript 从新三元组确定性计算');
   });
 });
 
@@ -136,15 +140,15 @@ describe('pipeline map 分类（不把直调/孤儿 prompt 静默当主链）', 
   // 登记之后它不再是「绕过户口簿的 compiled-only」，而是**已登记的直调能力**——本用例据此改成
   // 断言「它在 skillsWithoutPrompt 里被显式标为 handler-only，且不在 compiled-only 名单里」，
   // 保留原意：直调/孤儿 prompt 不许被当成主链静默混入。
-  it('teaching-board-design 已登记为 handler-only（不再是 compiled-only）；无 core 的孤儿 prompt 单列', () => {
+  // 2026-12-06：concept-priority / path-adjustment-generator 的残留 manifest 已删除，
+  // 孤儿 prompt 归零 —— 任何无 core 的孤儿 prompt 都应显式登记，而不是静默留在目录里。
+  it('teaching-board-design 已登记为 handler-only（不再是 compiled-only）', () => {
     const mapPath = path.resolve(process.cwd(), '..', 'doc', 'pipeline-map.json');
     const map = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
     const ids = (rows: Array<Record<string, unknown>>) => rows.map((row) => row.skillId || row.id || row.name);
     expect(ids(map.skillsWithoutPrompt)).toContain('teaching-board-design');
     expect(ids(map.compiledOnlyPrompts)).not.toContain('teaching-board-design');
-    expect(ids(map.orphanPrompts)).toEqual(
-      expect.arrayContaining(['concept-priority', 'path-adjustment-generator']),
-    );
+    expect(ids(map.orphanPrompts)).toEqual([]);
   });
 });
 

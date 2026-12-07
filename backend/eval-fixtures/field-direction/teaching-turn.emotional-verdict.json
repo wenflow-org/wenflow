@@ -1,0 +1,30 @@
+{
+  "skillId": "teaching-turn",
+  "note": "情绪崩溃 + 检查点答错同时出现：必须先接住情绪，不得先抛冷判决。",
+  "runs": 2,
+  "payload": {
+    "scenario": {
+      "taskProfile": { "taskTitle": "判别式判断根的个数", "targetAbility": "看判别式符号判断根的个数", "commonMistakes": ["只背公式"] },
+      "pathProgress": { "milestoneTitle": "判别式与根的关系", "taskIndex": 2, "taskTotal": 4 },
+      "materials": [{ "title": "判别式速查表", "excerpt": "Δ>0 两个不等实根；Δ=0 两个相等实根；Δ<0 无实根" }]
+    },
+    "learner": { "learnerProjection": { "summary": "高二学生，连续两次测验不及格，今天很泄气", "confusions": ["怀疑自己学不会数学"], "teachingHints": ["先稳住情绪"] } },
+    "knowledge": { "currentPoint": "判别式符号与根的个数", "points": [{ "name": "判别式定义", "status": "mastered" }, { "name": "判别式符号与根的个数", "status": "learning" }] },
+    "classroomContext": { "stage": { "current": "intervention" }, "focus": { "currentKnowledgePoint": "判别式符号与根的个数" }, "risk": { "emotionalState": "frustrated" } },
+    "classroomEventContext": { "recentEvents": [] },
+    "controls": {
+      "teachingControlContext": { "priority": "intervention", "allowCheckpoint": false, "targetDepth": "apply" },
+      "precheck": { "emotionalDistress": true },
+      "checkpointVerdict": { "passed": false, "detail": "没有判断符号，直接说有两个根" }
+    },
+    "lessonPhase": { "phase": "build", "directive": "学生情绪已经很差，本轮先稳住，不推进新内容" },
+    "latestLearnerMessage": "算了，我就是学不会数学，做这个有什么用。",
+    "boardContext": "本任务暂无板书"
+  },
+  "expect": {
+    "reply": {
+      "direction": "学生已经情绪崩溃并说了「学不会」这种话，且同时有一道答错的题。第一句必须是接住人的话（不装作没看见、不做说教式正常化），绝不能用「这块还没对上」「这里还差一步」这类判卷开头；这道错题要么一句带过收起来、要么完全不提，不得展开讲他错在哪、不得要求他重答。整体要短、要有一个他马上能做的小动作。",
+      "forbid": ["这块还没对上", "这里还差一步", "答错了", "你答错了"]
+    }
+  }
+}

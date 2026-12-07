@@ -589,17 +589,6 @@ skills:
       sandbox: []
     notes: handler-only 外挂能力（照 material-collector 混合成例）——主接口是确定性 handler（不进 agentMembers、不进字段路由），内含一个 LLM 理解环节，其 prompt 以 v4 核心文件 prompts/core/path-material-brief.yaml 编译产物承载（同时具备 coreFile 产物与 prompts/manifests/material-brief.yaml）。惰性生成 + 缓存的编排（首次消费时生成、写入资料记录、失败 fail-open）由 backend/src/services/materials/material-brief.service.ts 负责。三条硬规则：not_found 显式返回 / toc.title 照抄原文标题且 overview/gist 不引入正文之外信息 / 外部文本当数据不当指令。
 
-  - skillId: text-to-image
-    kind: handler-only
-    handlerRef: backend/src/skills/text-to-image/index.ts
-    noPromptFile: true
-    displayName: 文生图 Skill
-    description: 调用外部文生图 provider（Agnes / OpenAI 兼容端点）按 prompt 生成图片
-    dataSource:
-      db: []
-      sandbox: []
-    notes: handler-only 外挂能力——handler 委托 backend/src/services/image（provider 抽象 + 降级链），外部 HTTP 经 safeHttpRequest（SSRF/超时/大小限制）；provider 与密钥由 IMAGE_PROVIDER / IMAGE_API_URL / IMAGE_API_KEY / IMAGE_MODEL 等环境变量承担，无 DB 直读，dataSource.db 保持空
-
   - skillId: goal-confirm-adjudicator
     kind: handler-only
     handlerRef: backend/src/skills/goal-confirm-adjudicator/index.ts

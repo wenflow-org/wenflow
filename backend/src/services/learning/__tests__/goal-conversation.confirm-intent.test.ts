@@ -96,9 +96,13 @@ jest.mock('../../field-dispatcher', () => ({
   __esModule: true,
   assembleGoalHandoff: (...args: any[]) => mockAssembleGoalHandoff(...args),
 }));
+// 捕获交接源：确认轮之后 path 请求里的 visibleSummary 必须带上累计 needsMaterial
+const mockVisibleSummary = jest.fn((input: any) => ({
+  needsMaterial: input?.understanding?.needsMaterial ?? null,
+}));
 jest.mock('../../learning/goal-path-visible-summary', () => ({
   __esModule: true,
-  buildGoalPathVisibleSummary: jest.fn(() => ({})),
+  buildGoalPathVisibleSummary: (...args: any[]) => mockVisibleSummary(...args),
 }));
 jest.mock('../../learning/learning.service', () => ({
   __esModule: true,
@@ -313,6 +317,8 @@ describe('Goal 确认单通道（仅 UI 按钮 confirmProposal flag，不走打�
   });
 
   it('f) goal→path 交接源合并累计 understanding：最后一轮未复述 needsMaterial 也不丢', async () => {
+    /* 2026-12-06：配置式 assembleGoalHandoff 调用退场，path 请求改为经 visibleSummary 透传
+       understanding（含 needsMaterial）。本用例钉住「累计 understanding 而不是最后一轮输出」。 */
     seedProposingConversation();
     const seeded = JSON.parse(conversationRecord.collectedData);
     seeded.understanding = {
@@ -320,15 +326,13 @@ describe('Goal 确认单通道（仅 UI 按钮 confirmProposal flag，不走打�
       needsMaterial: { kind: '年报', title: '公开年报候选', origin: 'public', queries: ['巨潮资讯 年度报告'] },
     };
     conversationRecord.collectedData = JSON.stringify(seeded);
-    let captured: any = null;
-    mockAssembleGoalHandoff.mockImplementation(async (source: any) => {
-      captured = source;
-      return null;
-    });
+    mockVisibleSummary.mockClear();
 
     await goalConversationService.continueConversation('conv-1', '确认并生成路径', 'user-1', { confirmProposal: true });
 
-    expect(captured?.understanding?.needsMaterial).toEqual(expect.objectContaining({
+    expect(mockVisibleSummary).toHaveBeenCalled();
+    const summaryInput = mockVisibleSummary.mock.calls.at(-1)?.[0];
+    expect(summaryInput?.understanding?.needsMaterial).toEqual(expect.objectContaining({
       title: '公开年报候选',
       origin: 'public',
     }));

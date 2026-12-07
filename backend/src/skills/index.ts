@@ -48,9 +48,7 @@ import { executeWebSearch as executeWebSearchFn } from './web-search';
 export { webFetchDefinition } from './web-fetch';
 import { executeWebFetch as executeWebFetchFn } from './web-fetch';
 
-// 文生图能力（非 LLM 外挂能力；与 web-search / web-fetch 并列：找 URL / 取正文 / 画图）
-export { textToImageDefinition } from './text-to-image';
-import { executeTextToImage as executeTextToImageFn } from './text-to-image';
+// 2026-12-06：文生图 Skill 退役（产品面下线；services/image 仅保留给默认关闭的课堂实验通道）
 
 // 决策模型能力（非 LLM 外挂能力；SystemOne 槽位协议：choice / noul / score，只判定不生成）
 export { decisionGateDefinition } from './decision-gate';
@@ -156,7 +154,6 @@ import { kcMapperDefinition, kcMapper as kcMapperFn } from './path-kc-mapping';
 import { mcpToolDefinition } from './mcp-tool';
 import { webSearchDefinition } from './web-search';
 import { webFetchDefinition } from './web-fetch';
-import { textToImageDefinition } from './text-to-image';
 import { materialCollectorDefinition } from './path-material-collect';
 
 export const allSkillDefinitions: SkillDefinition[] = [
@@ -178,7 +175,6 @@ export const allSkillDefinitions: SkillDefinition[] = [
   mcpToolDefinition,
   webSearchDefinition,
   webFetchDefinition,
-  textToImageDefinition,
   decisionGateDefinition,
   materialCollectorDefinition,
   goalConfirmAdjudicatorDefinition,
@@ -269,7 +265,6 @@ export const skillHandlers: Record<string, (input: any) => Promise<any>> = {
   'mcp-tool': executeMcpToolFn,
   'web-search': executeWebSearchFn,
   'web-fetch': executeWebFetchFn,
-  'text-to-image': executeTextToImageFn,
   'decision-gate': executeDecisionGateFn,
   'path-material-collect': executeMaterialCollectorFn,
   'goal-confirm-adjudicator': executeGoalConfirmAdjudicatorFn,

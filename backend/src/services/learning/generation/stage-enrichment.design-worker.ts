@@ -41,7 +41,7 @@ import {
 import { schoolAnchorCoverage, type PathSchoolAnchor } from './school-anchor';
 import { buildAnchorGoalNote } from './school-anchor-goal';
 import { mapAndPersistKcAnnotation, mergeKcStageAnnotation, bindKcLinksToSubtaskIds, type KcAnnotation } from './kc-annotation';
-import { assembleStageDesignerChannels } from '../../field-dispatcher';
+
 import { extractPromptMaterials, STAGE_MATERIAL_LIMITS, collectMaterialSectionRefs } from '../../materials/material-prompt-projection';
 import { buildSectionSemanticOrder } from '../../materials/material-semantic-order';
 import { summarizeSectionRefPositions } from '../../materials/material-refs';
@@ -109,22 +109,6 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
         }
       });
       const previousMilestone = globalStageIndex > 0 ? allMilestones[globalStageIndex - 1] : null;
-      // 配置式跨轮上下文（第三条链）：routings 表 path-agent 注入行抽值优先，回退手拼
-      const { channels: designerChannels, skipped: designerSkipped } =
-        await assembleStageDesignerChannels({
-          previousMilestone: previousMilestone ? {
-            stageNumber: previousMilestone.stageNumber,
-            title: previousMilestone.title,
-            coreConcept: previousMilestone.coreConceptId || null,
-          } : null,
-        }).catch(() => ({ channels: {}, skipped: [] }));
-      if (designerSkipped.length > 0) {
-        logger.warn('[path-generation] path-task-design channels skipped (config-driven extraction)', {
-          runId,
-          milestoneId: milestone.id,
-          skipped: designerSkipped,
-        });
-      }
       // 逐阶段任务锚（2026-09-28 去等分）：按本阶段实际学时反推 targetSubtasksForStage，
       // 替换共享 baseInput 里的全局 planningHints（全局锚按总学时均摊 + 「恰好 N 课」规则
       // = 5×10 式等分的来源）。clamp 用同一份逐阶段 hints，保证锚与硬上界一致。
@@ -204,17 +188,9 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
         },
         ...(previousMilestone ? {
           previousMilestone: {
-            // #167：配置抽值（stageNumber/title/coreConcept）与手拼回退二选一后，
-            // 再与上一阶段任务摘要合并——原实现以配置抽值优先并直接短路，
-            // 使 tasks 分支永不执行，而提示词把 tasks 声明为跨阶段去重/衔接的唯一事实源。
-            ...(designerChannels['previousMilestone'] || {
-              stageNumber: previousMilestone.stageNumber,
-              title: previousMilestone.title,
-              coreConcept: previousMilestone.coreConceptId || null,
-            }),
-            // 幽灵通道修复（2026-10-26）：上一阶段真实任务清单（串行生成后才存在）。
-            // 首操作任务借此真正「用上一阶段刚产出的东西」，而非只靠阶段标题猜。
-            // 渐进模式下上一阶段的任务在 DB 里（本轮不重新设计它），回退见 previousStageTaskSummary。
+            stageNumber: previousMilestone.stageNumber,
+            title: previousMilestone.title,
+            coreConcept: previousMilestone.coreConceptId || null,
             ...(previousStageTaskSummary ? { tasks: previousStageTaskSummary } : {}),
           },
         } : {}),

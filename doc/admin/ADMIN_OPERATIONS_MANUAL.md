@@ -46,12 +46,12 @@
 | 仿真 | `/admin/virtual-learner-cards` | 学习者卡库 | 角色卡（纯档案+故事池，不建账号）导入导出 | `VirtualLearnerCards.vue` |
 | Skill | `/admin/orchestrator` | 字段流转 | 顶层 Agent 数据流转、字段影响范围、治理 | `Orchestrator.vue` |
 | Skill | `/admin/skills` | Skill 目录 | Skill 运行；页头「批量模型配置」弹窗 | `Skills.vue` |
-| Skill | `/admin/system-settings?tab=addons` | 插件 | 插件（能力 Skill 与 MCP 服务）登记/测试；旧 `/admin/addons` 已改投此页签 | `Addons.vue` |
+| Skill | `/admin/system-settings?tab=api` | 模型与外部接入 | 联网搜索（外部 provider 密钥/入口/启停）并入首页签；旧 `/admin/addons` 已改投 `tab=api` | `ExternalSearchPanel.vue` |
 | 观测与排查 | `/admin/execution-logs` | 执行日志 | Skill 执行日志 + Trace 链路、失败定位 | `ExecLogs.vue` |
 | 观测与排查 | `/admin/audit-logs` | 审计日志 | 管理操作审计 + 管理员登录审计 | `AuditLogs.vue` |
 | 观测与排查 | `/admin/token-cost` | 成本分析 | 模型/Skill/用户/模型维度 Token 与成本 | `TokenCost.vue` |
 | 观测与排查 | `/admin/health-center` | 健康中心 | 服务可用性、一致性核查、完成度 | `HealthCenter.vue` |
-| 运营 | `/admin/system-settings` | 系统设置 | 模型与接入 / 插件 / 数据导出 / 会话安全 / 访问与注册（`?tab=api|addons|export|security|access`） | `SystemSettings.vue`（内嵌 `ApiConfig.vue` 等） |
+| 运营 | `/admin/system-settings` | 系统设置 | 模型与外部接入 / 数据导出 / 会话安全 / 访问与注册（`?tab=api|export|security|access`） | `SystemSettings.vue`（内嵌 `ApiConfig.vue` 等） |
 | 运营 | `/admin/people` | 用户账号 | 账号管理：角色、登录状态、软删/恢复、批量导出、注册设置 | `People.vue`（内嵌 `Users.vue`） |
 
 **二级页**（不占独立侧栏项，经 `?view=&id=` 深链寻址，`AdminConsole.vue:175-190, 276-360`）：
@@ -67,7 +67,7 @@
 
 **隐藏场景**（不在侧栏但 URL 可达）：`/admin/glossary`（运营术语表，manifest `hidden: true`，顶栏帮助按钮入口，`glossary` 组件）；`/admin/skill-workbench`（Skill 工作台：核心文件清单与编译同步状态；「从 0 新建 Skill」统一走 CLI，管理台不提供 —— `PromptWorkbench.vue:172`，注册见 `AdminConsole.vue:167-169`）；`/admin/skills/:agentId+`（Skill 详情旧深链，重定向到 `?view=skill&id=`，`router/index.ts:195`）。
 
-**常见旧书签重定向**（`router/index.ts:187-373`）：`/admin/console/:page`、`/admin/users→people`、`/admin/learner-center|profile-learner-models→learner-state`、`/admin/sessions?tab=`（→ teaching-sessions / goal-conversations / learning-paths）、`/admin/content|ops-content→learning-paths`、`/admin/skills?tab=prompt-eval→skills`、`/admin/health→health-center`、`/admin/traces|trace-waterfall|prompt-call-logs|event-center→execution-logs`、`/admin/batch-experiments→virtual-learners`、`/admin/feedback→ops-hub?tab=feedback`、`/admin/announcements|messages→ops-hub?tab=announce`、`/admin/notifications→ops-hub?tab=inapp`、`/admin/achievements|ops-achievements→ops-hub?tab=achievements`、`/admin/devtools→health-center`、`/admin/export-data→system-settings?tab=export`、`/admin/session-security→system-settings?tab=security`、`/admin/access-control→system-settings?tab=access`、`/admin/models|api-config→system-settings?tab=api`、`/admin/prompt-eval→skills`、`/admin/ops-center?tab=tools→health-center`、`/admin/addons|external-capabilities→system-settings?tab=addons`。
+**常见旧书签重定向**（`router/index.ts:187-373`）：`/admin/console/:page`、`/admin/users→people`、`/admin/learner-center|profile-learner-models→learner-state`、`/admin/sessions?tab=`（→ teaching-sessions / goal-conversations / learning-paths）、`/admin/content|ops-content→learning-paths`、`/admin/skills?tab=prompt-eval→skills`、`/admin/health→health-center`、`/admin/traces|trace-waterfall|prompt-call-logs|event-center→execution-logs`、`/admin/batch-experiments→virtual-learners`、`/admin/feedback→ops-hub?tab=feedback`、`/admin/announcements|messages→ops-hub?tab=announce`、`/admin/notifications→ops-hub?tab=inapp`、`/admin/achievements|ops-achievements→ops-hub?tab=achievements`、`/admin/devtools→health-center`、`/admin/export-data→system-settings?tab=export`、`/admin/session-security→system-settings?tab=security`、`/admin/access-control→system-settings?tab=access`、`/admin/models|api-config→system-settings?tab=api`、`/admin/prompt-eval→skills`、`/admin/ops-center?tab=tools→health-center`、`/admin/addons|external-capabilities→system-settings?tab=api`。
 
 ### 1.3 全局交互方言（写一次，全站适用）
 
@@ -415,8 +415,8 @@
 | 执行日志 | `/admin/execution-logs` | 日志 + Trace 链路排障 | 页签：日志 / Trace 链路。筛选：状态下拉(err/warn/ok)、来源(测试)、时间窗(15m/1h/today/yesterday/week/month/all/自定义)、节点(Skill)、关键词、Trace ID、sessionId、错误类别。URL 参数：`agent/status/cat/range/q/trace/session/test/from/to`（`ExecLogs.vue:66-127, 880-936`） |
 | 成本分析 | `/admin/token-cost` | Token 与成本透视 | 时间窗 7/30/90 天；KPI：调用成本、已定价调用、总 Token、失败。按 Skill / 按用户（支持搜索，单次上限 100，可「查看全部」）/ 按模型排行；CSV 导出（`TokenCost.vue:82-112, 155-260, 361-405, 485-530`） |
 | 审计日志 | `/admin/audit-logs` | 管理操作 + 管理员登录审计 | 页签：操作审计 / 登录审计（`?tab=login`）。时间窗 today/yesterday/week/month/all；失败下钻走 KPI「失败记录」与「失败动作」下拉（仅状态=仅失败时出现）。登录审计行可跳「会话安全」（`AuditLogs.vue:49-66, 105-115, 325-326, 948-951`） |
-| 系统设置 | `/admin/system-settings` | 模型与接入 / 插件 / 数据导出 / 会话安全 / 访问与注册 | 页签 `api` / `addons` / `export` / `security` / `access`（`?tab=`）；旧 `/admin/api-config`、`/admin/models` 落 `tab=api`，旧 `?tab=security` 落 `tab=access`，旧 `/admin/addons` 与 `?tab=addons` 均落 `tab=addons`（`SystemSettings.vue`）。模型与接入页签内：供应商面板（平台详情二级页签 = 模型 / 连接 / 基础设施 / 生成参数）+ 调用策略，无页首 KPI 带。**基础设施模型**：平台供应商详情二级页签「基础设施」与页内 InfraModelsPanel（`ApiConfig.vue`），管 Embedding / Reranker 端点·密钥·模型（默认 `BAAI/bge-m3` / `BAAI/bge-reranker-v2-m3`），管理端配置优先于 `EMBEDDING_*`/`RERANK_*` 环境变量；任一未配置则资料语义层 fail-open 回退关键词（不报错、功能降级） |
-| 插件 | `/admin/system-settings?tab=addons` | 插件（能力 Skill 与 MCP 服务）登记/测试 | 可选能力卡（联网 / 决策 / 生图）+ MCP 工具调用服务列表；启停/测试（写操作）；页头随顶栏刷新广播（`Addons.vue:1-35`） |
+| 系统设置 | `/admin/system-settings` | 模型与外部接入 / 数据导出 / 会话安全 / 访问与注册 | 页签 `api` / `export` / `security` / `access`（`?tab=`）；旧 `/admin/api-config`、`/admin/models` 落 `tab=api`，旧 `?tab=security` 落 `tab=access`，旧 `/admin/addons`、`/admin/external-capabilities` 与 `?tab=addons` 均落 `tab=api`（`SystemSettings.vue`）。模型与外部接入页签内：供应商面板（平台详情二级页签 = 模型 / 连接 / 基础设施 / 生成参数）+ 调用策略 + 外部检索（`ExternalSearchPanel.vue`：联网搜索 / 抓取的 provider 密钥、地址与启停），无页首 KPI 带。**基础设施模型**：平台供应商详情二级页签「基础设施」与页内 InfraModelsPanel（`ApiConfig.vue`），管 Embedding / Reranker 端点·密钥·模型（默认 `BAAI/bge-m3` / `BAAI/bge-reranker-v2-m3`），管理端配置优先于 `EMBEDDING_*`/`RERANK_*` 环境变量；任一未配置则资料语义层 fail-open 回退关键词（不报错、功能降级） |
+| 外部检索 | `/admin/system-settings?tab=api` | 联网搜索 provider 配置与启停 | 单列卡：搜索（单档，选一家）/ 抓取（可排主备）的密钥与地址、单点测试、启停；插件页签与生图 / MCP 本机工具已下线（`ExternalSearchPanel.vue`） |
 | 运营中心 | `/admin/ops-hub` | 反馈 / 成就 / 公告 / 站内通知 | 页签：`feedback` / `achievements` / `announce` / `inapp`（`?tab=`；`todo` 2026-11-09 下线并改投 `feedback`）；子视图不向宿主上报计数，无「未访问」占位（`OpsHub.vue`） |
 | 学习者详情（二级页） | `?view=learner` 或 `?view=user` | 单学习者概览/画像/证据/图谱/会话/记忆与复习/记忆调度（账号信息在概览右栏） | 会话窗口「该学习者最近 20 条教学会话」；记忆页签空态「完成教学回合后自动生成」（`LearnerDetail.vue:757-758, 873-878, 943`） |
 | 会话座舱（二级页） | `?view=session` / `session-real` | 虚拟会话控制台 / 真实会话只读监控 | 虚拟侧动作：自动驾驶启停、推进一步、自动推进目标、生成路径、启动教学、重开本课、生成终局总结、评审/接受/按意见重规划、终止实验、按原输入重跑（`SessionCockpit.vue:165-216`）。真实会话为只读监控（`TeachingSessions.vue:969-977`） |
@@ -713,19 +713,15 @@ pages:
   - id: system-settings
     route: /admin/system-settings
     scene: system-settings
-    purpose: 模型与接入/数据导出/会话安全/访问与注册
+    purpose: 模型与外部接入/数据导出/会话安全/访问与注册
     kpis: []   # 无页首 KPI 带
     tabs: [api, export, security, access]
-    sub_tabs: [model, connection, infra, generation]   # 模型与接入 → 供应商详情二级页签
-    note: 旧 /admin/api-config、/admin/models 落 tab=api；旧 ?tab=security 落 tab=access；?tab=addons 改投 /admin/addons
+    sub_tabs: [model, connection, infra, generation]   # 模型与外部接入 → 供应商详情二级页签
+    note: 旧 /admin/api-config、/admin/models 落 tab=api；旧 ?tab=security 落 tab=access；旧 ?tab=addons 与 /admin/addons、/admin/external-capabilities 均落 tab=api
     actions:
       - {name: revokeAdminSession, destructive: true, api: "DELETE /admin/sessions/:id"}
       - {name: revokeAllAdminSessions, destructive: true, api: "POST /admin/sessions/revoke-all"}
     export_ranges: [users, teaching-sessions, feedback, goal-conversations, agent-logs, audit-logs]
-  - id: addons
-    route: /admin/addons
-    scene: addons
-    purpose: 插件（能力 Skill 与 MCP 服务）登记/测试
   - id: ops-hub
     route: /admin/ops-hub
     scene: ops-hub

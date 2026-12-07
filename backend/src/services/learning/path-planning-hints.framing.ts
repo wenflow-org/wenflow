@@ -174,10 +174,6 @@ export function passThroughFramedFields(
   normalized: Record<string, any>
 ): Record<string, any> {
   const base = raw && typeof raw === 'object' ? raw : {};
-  const passthroughKeys = Object.keys(base).filter((key) => !(key in normalized));
-  if (passthroughKeys.length > 0) {
-    console.warn(`[path-framing] 未声明字段原样透传（不再裁剪）：${passthroughKeys.join(', ')}`);
-  }
   return { ...base, ...normalized };
 }
 
@@ -198,15 +194,9 @@ export function buildFramedNormalizedInput(input: any): any {
     : {};
 
   const surfaceGoal = normalizeString(learnerProfile.surfaceGoal);
-  // Phase 4：澄清契约存在时，身份标签在 Path 边界退场——不再作为定帧输入。
-  // 旧会话（无 contract）继续走标签回退，保证兼容。
-  const hasClarification = !!input.clarification && typeof input.clarification === 'object';
-  const entryState: 'focused' | 'exploratory' | null = hasClarification
-    ? null
-    : learnerProfile.entryState === 'focused' || learnerProfile.entryState === 'exploratory'
-      ? learnerProfile.entryState
-      : null;
-  const intentType = hasClarification ? null : normalizeString(learnerProfile.intentType);
+  // 废弃旧版身份分型标签（不再兼容无 clarification 的旧会话）
+  const entryState: 'focused' | 'exploratory' | null = null;
+  const intentType: string | null = null;
   const explicitProblem = normalizeString(problemSpace.realProblem);
   // 方案乙：不再用动词前缀黑名单静默删阶段（"学习/设计/分析/梳理…"开头的阶段会被误删，
   // 实测把"设计…固定动作"这类真阶段删掉）。"哪些算认知阶段"是语义判断，交给 LLM：
@@ -270,12 +260,6 @@ export function buildFramedNormalizedInput(input: any): any {
         return parsed.textbook || parsed.examScope || parsed.schoolPace ? parsed : null;
       })()
     : null;
-
-  // 路径拓扑 hint（2026-11-18）：只给结构化信号能确定的两种，其余交给 path-planning 按目标语义判定。
-  // 说明（Phase 4）：有 clarification 时 intentType/entryState 已置空（标签退场），hint 自然缺省，
-  // 由 path-planning 读契约语义决定拓扑；无契约旧会话仍按 intent=exam / entry=exploratory 回退。
-  const pathTopologyHint: 'exam' | 'exploratory' | null =
-    intentType === 'exam' ? 'exam' : entryState === 'exploratory' ? 'exploratory' : null;
 
   const framed: Record<string, any> = {
     ...input,
@@ -341,10 +325,6 @@ export function buildFramedNormalizedInput(input: any): any {
       : null,
     timeDimensions,
     planningHints,
-    ...(pathTopologyHint ? { pathTopologyHint } : {}),
-    // 校内锚（2026-09-30 维度 G 评审）：从学习者自述确定性抽取教材册次/单元/考试范围/学校进度，
-    // 随定帧输入一起进入 path-planning 与 path-task-design 提示词（无锚时该键不出现，行为不变）。
-    // 抽取放在定帧层而不是各 skill 内：单一真相源，两处提示词引用同一对象。
   };
   // 锚透传：LLM 给出且至少一项有值才带出；否则把入参里可能存在的空壳键删掉
   // （下游按"键不存在"判定非校内路径，空壳会让锚规则误触发）。
@@ -366,4 +346,6 @@ export function buildFramedNormalizedInput(input: any): any {
   }
   return framed;
 }
+
+export const attachPlanningHints = buildFramedNormalizedInput;
 

@@ -5,7 +5,7 @@
  * 停用插件时由 `executeSkillWithResult` 统一拦截成员 Skill（handlers 不各自判断）。
  * 新增/调整分组时两处同步，成员 id 必须与 `src/skills` 的 handler 名一致。
  */
-export type PluginId = 'web' | 'image' | 'mcp';
+export type PluginId = 'web';
 
 export interface PluginCatalogEntry {
   id: PluginId;
@@ -13,10 +13,13 @@ export interface PluginCatalogEntry {
   skills: readonly string[];
 }
 
+/**
+ * 2026-12-06：插件页签下线，目录只保留联网这一项。
+ * 联网搜索并入「模型与外部接入」，启停仍由这里登记（executeSkill 按目录拦截成员）。
+ * 生图已从产品面下线；MCP 本机文件读取收回系统原生文件解析，目录不再暴露。
+ */
 export const PLUGIN_CATALOG: readonly PluginCatalogEntry[] = [
   { id: 'web', name: '联网', skills: ['web-search', 'web-fetch', 'path-material-collect'] },
-  { id: 'image', name: '生图', skills: ['text-to-image'] },
-  { id: 'mcp', name: 'MCP 工具调用', skills: ['mcp-tool'] },
 ];
 
 const PLUGIN_BY_SKILL = new Map<string, PluginId>();

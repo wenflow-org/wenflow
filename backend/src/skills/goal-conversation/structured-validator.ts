@@ -183,13 +183,21 @@ export function validateGoalConversationStructuredOutput(
   // 兼容新旧两版结构：新版 understanding 等字段在顶层；旧版在 goalConversation 包装层；
   // 同时兼容模型按输入 shape 回写、把 understanding/nextQuestions 嵌进 state 的情况（统一协议 v2 止血）。
   // 优先级：顶层 > goalConversation 包装 > state.xxx
+  //
+  // 2026-12-06 澄清契约：clarification 是唯一事实源，nextQuestions 由后端从
+  // clarification.unknowns 派生。只输出 clarification 的响应是合法形态——
+  // 此处接受「显式 nextQuestions」或「clarification 对象」二者之一。
   const payload: any = goalConversation || parsedJson;
   const hasUnderstanding =
     (payload.understanding && typeof payload.understanding === 'object')
     || (parsedJson.state?.understanding && typeof parsedJson.state.understanding === 'object');
+  const hasClarification =
+    (payload.clarification && typeof payload.clarification === 'object')
+    || (parsedJson.state?.clarification && typeof parsedJson.state.clarification === 'object');
   const hasNextQuestions =
     Array.isArray(payload.nextQuestions)
-    || Array.isArray(parsedJson.state?.nextQuestions);
+    || Array.isArray(parsedJson.state?.nextQuestions)
+    || hasClarification;
 
   if (!hasUnderstanding && !options.deltaMode) {
     return {
@@ -208,7 +216,7 @@ export function validateGoalConversationStructuredOutput(
       parsedJson,
       dialogueText,
       failureType: 'missing_required_fields',
-      violations: ['缺少 nextQuestions 数组 (查找位置：顶层 | goalConversation.nextQuestions | state.nextQuestions)']
+      violations: ['缺少 nextQuestions 数组或 clarification 对象 (查找位置：顶层 | goalConversation | state)']
     };
   }
 

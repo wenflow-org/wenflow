@@ -23,6 +23,28 @@ function asRecord(value: unknown): Record<string, any> {
 }
 
 /**
+ * 契约形态收敛（coerceParsedForContract）：把「扁平草稿」等价变体折进 `pack`。
+ *
+ * 历史模型有时把 title / tldr / sections / keyPoints 平铺在顶层（normalizeOutput 的 `obj.x ?? pack.x`
+ * 就是为兼容这种形态写的）。契约层改为严格 schema 后会**剥离**顶层表外键，扁平形态会被清空，
+ * 于是必须在校验之前先收敛到 `{ status, pack, notes }` 的契约形态。
+ */
+export function coerceCollectorParsed(raw: unknown): unknown {
+  const obj = asRecord(raw);
+  if (obj.pack && typeof obj.pack === 'object' && !Array.isArray(obj.pack)) return raw;
+  const flatPackKeys = ['title', 'publisher', 'version', 'license', 'sourceTier', 'tldr', 'sections', 'keyPoints'] as const;
+  const hasFlat = flatPackKeys.some((key) => obj[key] !== undefined && obj[key] !== null);
+  if (!hasFlat) return raw;
+  const pack: Record<string, unknown> = {};
+  for (const key of flatPackKeys) {
+    if (obj[key] !== undefined && obj[key] !== null) pack[key] = obj[key];
+  }
+  const coerced: Record<string, unknown> = { ...obj, pack };
+  for (const key of flatPackKeys) delete coerced[key];
+  return coerced;
+}
+
+/**
  * 默认抽取器：经 callPrompt 调用 skill:path-material-collect 的 ACTIVE prompt。
  * 单测通过依赖注入替换本函数（不触达 LLM / 网络）。
  */
@@ -37,6 +59,7 @@ export function createPromptExtractor(): MaterialExtractor {
       // 实测长篇 PDF 正文经常让模型吐出非 JSON 响应，一次失败就整条候选源作废。补上重试。
       retryStrategy: { maxAttempts: 2 },
       buildUserPayload: (payload) => payload,
+      coerceParsedForContract: (parsed) => coerceCollectorParsed(parsed),
       normalizeOutput: (parsed) => {
         const obj = asRecord(parsed);
         return {

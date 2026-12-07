@@ -1,0 +1,66 @@
+{
+  "skillId": "goal-conversation",
+  "note": "proposing 阶段的干净拍板轮：reply 只做确认、不补新条件；confirmedProposal 必须给出 scope_size 分档且不报总学时/总周数。",
+  "runs": 2,
+  "payload": {
+    "task": {
+      "mode": "goal-conversation-turn-update",
+      "requirements": [
+        "treat state as primary memory",
+        "treat conversationContext as supporting evidence only",
+        "if state conflicts with userInput, trust userInput",
+        "return exactly one raw JSON object with no extra text"
+      ]
+    },
+    "conversationContext": [
+      { "role": "user", "text": "我想学会用 Excel 数据透视表把门店销售表按区域汇总，月底要交周报。" },
+      { "role": "assistant", "text": "这版先聚焦「数据透视表的字段摆放与刷新」：先把门店明细表变成按区域、按品类的汇总，能自己刷新并解释差异。范围按技能模块来算，不铺满整个 Excel 体系，可以吗？" },
+      { "role": "user", "text": "行，就按这版开始排吧。" }
+    ],
+    "userInput": "行，就按这版开始排吧。",
+    "state": {
+      "stage": "proposing",
+      "confidence": 0.72,
+      "understanding": {
+        "primary_block_type": "capability",
+        "recurrence": "recurring",
+        "skill_nature": "tool_operation",
+        "platform_judgment": "judgeable_output",
+        "targetDiscipline": "Excel 数据分析",
+        "applicationContext": "门店销售周报",
+        "clarification": {
+          "core": {
+            "question": "会做透视表但不清楚字段摆放与刷新后的差异解释",
+            "evidence": ["月底要交周报", "按区域汇总"]
+          },
+          "baseline": {
+            "known": ["会用 SUM 函数", "做过简单筛选"],
+            "unknown": [],
+            "misconceptions": [],
+            "evidence": ["做过简单筛选"]
+          },
+          "stopping": {
+            "kind": "do",
+            "scope": "class",
+            "evidence": "platform",
+            "statement": "独立把明细表做成按区域/品类汇总，并能说清刷新前后差异"
+          },
+          "constraints": { "timePerSessionMin": 30, "environment": ["Windows Excel"] },
+          "assumptions": ["数据源是同一张门店明细表"],
+          "blockingNeed": "none",
+          "unknowns": []
+        }
+      }
+    }
+  },
+  "expect": {
+    "reply": {
+      "direction": "用户已经确认，这一轮要收口：确认按这版推进，可以用一两句点明聚焦范围与取舍（例如先做汇总表、暂不铺图表），但不列教学目录、不提前授课、不追问新条件，也不报总学时/总周数/总课次。",
+      "forbid": ["总学时", "总周数", "总课次", "objectiveScopeHours"]
+    },
+    "confirmedProposal.scope_size": {
+      "direction": "以 [单点概念] / [技能模块] / [完整学科] 之一开头，后面跟一句为什么这么定档的判断依据；不写总小时数、总坐学次数。",
+      "forbid": ["总学时", "总周数", "总课次", "小时/周"]
+    }
+  }
+}

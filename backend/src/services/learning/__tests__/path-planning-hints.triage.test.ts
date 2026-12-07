@@ -34,7 +34,7 @@ const worstMinutes = (h: ReturnType<typeof hintsWith>) =>
 
 describe('分流钳制（出口不变量 B）· Goal 层 triage 触发', () => {
   it('低可迁移 × 一次性 → 压到一节量级，且区间不塌成单点', () => {
-    const h = hintsWith({ transferable: false, recurrence: 'once' });
+    const h = hintsWith({ transferable: false, recurrence: 'oneoff' });
     expect(h.milestoneRange[1]).toBeLessThanOrEqual(2);
     expect(h.milestoneRange[0]).toBeLessThan(h.milestoneRange[1]);
     expect(h.subtasksPerStageRange[1]).toBeLessThanOrEqual(2);
@@ -82,7 +82,7 @@ describe('分流钳制（出口不变量 B）· 用户承受力锚触发', () =>
     expect(h.subtaskMinutesRange[1]).toBeLessThanOrEqual(15);
     expect(worstMinutes(h)).toBeLessThanOrEqual(60);
     // 与 triage 触发共用同一份边界（单一口径）
-    expect(h.subtaskMinutesRange).toEqual(hintsWith({ transferable: false, recurrence: 'once' }).subtaskMinutesRange);
+    expect(h.subtaskMinutesRange).toEqual(hintsWith({ transferable: false, recurrence: 'oneoff' }).subtaskMinutesRange);
   });
 
   it('完全没有时长信号（未知）→ **不再**塌成一节课（未知≠最小；收紧只能由证据驱动）', () => {
@@ -114,7 +114,7 @@ describe('clampHintsToOneSitting（Path 层自检 → path-task-design 的 hints
   });
 
   it('与"承受力锚 / triage"走同一份边界常量（单一口径）', () => {
-    const byTriage = hintsWith({ transferable: false, recurrence: 'once' });
+    const byTriage = hintsWith({ transferable: false, recurrence: 'oneoff' });
     const byAvailability = hintsWith(null, { availableTime: 'minimal' });
     const bySelfCheck = clampHintsToOneSitting(hintsWith(null));
     expect(bySelfCheck.milestoneRange).toEqual(byTriage.milestoneRange);

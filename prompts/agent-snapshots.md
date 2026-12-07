@@ -29,14 +29,13 @@
 | `understanding.available_resources.time_per_session` | string | goal-agent |
 | `understanding.constraints_and_boundaries` | array<string> | goal-agent |
 | `understanding.pain_points` | array<string> | goal-agent |
-| `understanding.motivation` | string | goal-agent |
-| `understanding.urgency` | string | goal-agent |
 | `understanding.scenario` | string | goal-agent |
 | `understanding.deadline_text` | string | goal-agent |
 | `understanding.background_experience` | string | goal-agent |
-| `understanding.goal_orientation` | string | goal-agent |
-| `understanding.learning_signal` | string | goal-agent |
-| `understanding.cognitive_bandwidth` | string | goal-agent |
+| `understanding.targetDiscipline` | string | goal-agent, path |
+| `understanding.applicationContext` | string | goal-agent, path |
+| `clarification` | object | goal-agent |
+| `nextAction` | enum | goal-agent |
 | `understanding.deadline_date` | string | goal-agent |
 | `understanding.time_dimensions` | object | goal-agent |
 | `understanding.primary_block_type` | string | goal-agent |
@@ -46,12 +45,9 @@
 | `understanding.school_anchor` | object | goal-agent |
 | `understanding.skill_nature` | string | goal-agent, path |
 | `understanding.platform_judgment` | string | goal-agent, path |
-| `understanding.intent_type` | string | goal-agent, path |
-| `understanding.entry_state` | string | goal-agent, path |
 | `understanding.needsMaterial` | object | path |
 | `confirmedProposal.prerequisiteDiagnostics` | array<object> | goal-agent |
 | `understanding.prerequisiteCheckResults` | array<object> | goal-agent |
-| `structuredData` | object? | goal-agent |
 | `confirmedProposal.learning_direction` | string | goal-agent |
 | `confirmedProposal.first_deliverable` | string | goal-agent |
 | `confirmedProposal.key_stages` | array<string> | goal-agent |
@@ -68,6 +64,7 @@
 ### 合法沙盘键（sandbox: 对账注册表）
 
 ```
+sandbox:goal-agent.clarification
 sandbox:goal-agent.collectedData.confirmedProposal
 sandbox:goal-agent.collectedData.history
 sandbox:goal-agent.collectedData.latestMessage
@@ -78,7 +75,6 @@ sandbox:goal-agent.confirmedProposal.key_stages
 sandbox:goal-agent.confirmedProposal.learning_direction
 sandbox:goal-agent.confirmedProposal.out_of_scope
 sandbox:goal-agent.confirmedProposal.scope_size
-sandbox:goal-agent.structuredData
 sandbox:goal-agent.understanding.available_resources.time_budget
 sandbox:goal-agent.understanding.available_resources.time_horizon
 sandbox:goal-agent.understanding.available_resources.time_per_session
@@ -88,9 +84,6 @@ sandbox:goal-agent.understanding.current_baseline.evidence
 sandbox:goal-agent.understanding.current_baseline.level
 sandbox:goal-agent.understanding.deadline_date
 sandbox:goal-agent.understanding.deadline_text
-sandbox:goal-agent.understanding.goal_orientation
-sandbox:goal-agent.understanding.learning_signal
-sandbox:goal-agent.understanding.motivation
 sandbox:goal-agent.understanding.pain_points
 sandbox:goal-agent.understanding.primary_block_type
 sandbox:goal-agent.understanding.real_problem
@@ -101,7 +94,6 @@ sandbox:goal-agent.understanding.success_criteria.acceptance_check
 sandbox:goal-agent.understanding.success_criteria.observable_result
 sandbox:goal-agent.understanding.surface_goal
 sandbox:goal-agent.understanding.time_dimensions
-sandbox:goal-agent.understanding.urgency
 ```
 
 ## 路径 Agent（Path）（path-agent）

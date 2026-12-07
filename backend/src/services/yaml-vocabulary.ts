@@ -22,6 +22,7 @@ export const CORE_FIELD_TYPES = [
   'object',
   'object[]',
   'string[]',
+  'number[]',
 ] as const;
 export type CoreFieldType = (typeof CORE_FIELD_TYPES)[number];
 
@@ -33,6 +34,7 @@ export const CORE_VALUE_TYPES = [
   'object',
   'array<string>',
   'array<object>',
+  'array<number>',
 ] as const;
 export type CoreValueType = (typeof CORE_VALUE_TYPES)[number];
 
@@ -77,7 +79,7 @@ export function isRoutingReachabilityDeclared(routing: {
  * core params.failurePolicy（业务意图词表，SKILL_PROTOCOL_V4 §2.4.4）
  * 2026-08-11：fallback 已退役（纯重试+明确失败改造）；
  * 2026-09-18：从**可写词表**移除，新 core 文件必须用 retry | propagate。
- * （历史 `deterministic-fallback` 仅存于已退役的残留 manifest，无 core 入口。）
+ * （历史 `deterministic-fallback` 只保留在兼容词表里供旧 DB 行解析，已无任何现存 manifest。）
  */
 export const FAILURE_POLICY_CORE = ['retry', 'propagate'] as const;
 export type CoreFailurePolicy = (typeof FAILURE_POLICY_CORE)[number];
@@ -85,7 +87,7 @@ export type CoreFailurePolicy = (typeof FAILURE_POLICY_CORE)[number];
 /** manifest promptContract.failurePolicy（运行时契约词表，skill-prompt-contract §v2） */
 export const FAILURE_POLICY_MANIFEST = [
   'retry',
-  'deterministic-fallback', // 仅历史残留 manifest（concept-priority / path-adjustment-generator，2026-08-09 退役）
+  'deterministic-fallback', // 兼容历史 DB 行解析（原 concept-priority / path-adjustment-generator manifest 已于 2026-12-06 删除）
   'blocking',
   'best-effort',
   'none',
@@ -142,6 +144,8 @@ export function coreTypeToValueType(type: string): string | undefined {
       return 'array<object>';
     case 'string[]':
       return 'array<string>';
+    case 'number[]':
+      return 'array<number>';
     default:
       return undefined; // enum 与未知类型：core-only，无编排侧拼写
   }
@@ -163,6 +167,8 @@ export function valueTypeToCoreType(valueType: string): string | undefined {
       return 'string[]';
     case 'array<object>':
       return 'object[]';
+    case 'array<number>':
+      return 'number[]';
     default:
       return undefined;
   }

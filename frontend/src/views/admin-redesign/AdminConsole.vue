@@ -188,7 +188,7 @@ const components: Record<string, unknown> = {
   // 导航收敛 2026-09-04：users+learner-center → people；announcements+notifications → messages；token-cost → execution-logs（成本分析 tab）
   // 导航一级收敛 2026-09-19（阶段 1）：feedback/ops-achievements/messages → ops-hub 宿主 tab；
   // session-security → ops-hub 宿主 tab（场景下线，URL 重定向兼容）
-  // （addons 2026-12-03 已并入 system-settings 页签，不再是独立场景）
+  // （addons 2026-12-06 页签下线，联网搜索并入 system-settings 首页签，不再是独立场景）
   // 阶段 3（2026-09-19）：health-center → skills 宿主 tab（健康检查/漂移/对账），场景下线
   // 2026-09-29 用户拍板拆回：teaching-sessions / goal-conversations / learning-paths 各自独立成页
   //（2026-09-04 曾合并为「学习会话」宿主 sessions，场景已下线，URL 重定向兼容）

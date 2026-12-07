@@ -108,8 +108,9 @@ describe('二次确认弹窗：只有一份实现', () => {
 describe('二次确认弹窗：文案契约', () => {
   it('扫到全部调用点（数量骤降说明正则失效，而不是弹窗被删）', () => {
     // 2026-12-02：版本页签删掉「核心文件回滚」子 Tab，对应 confirm 调用点随之下线（95 → 94）。
+    // 2026-12-06：插件页签下线（Addons.vue 删除），MCP 服务删除确认随之退场（94 → 93）。
     // 这里只防正则失效导致数量骤降，不是「调用点只能增不能减」。
-    expect(SITES.length).toBeGreaterThanOrEqual(94)
+    expect(SITES.length).toBeGreaterThanOrEqual(93)
     expect(SITES.filter((s) => s.title).length).toBeGreaterThanOrEqual(80)
   })
 

@@ -6,7 +6,7 @@
  * 模型输出提取三件套。供 AITeachingCoordinator 与 teaching-turn-engine 共用，
  * 独立成模块以避免二者互相 import 形成环。
  */
-import { assembleTeachingTurnChannels } from '../field-dispatcher';
+
 import { teachingContextCompressionService } from './TeachingContextCompressionService';
 import { parseSessionArtifacts } from './checkpoint-shared';
 import { pendingWarmupForModel } from './teaching-warmup';
@@ -240,16 +240,13 @@ export async function buildTeachingTurnInput(
     // 对账失败不影响主流程
   }
 
-  // 配置式输入通道（P2 声明 + 本链运行时消费）：routings 表 teaching-agent 通道行抽值优先，缺失回退既有组装
-  const { channels } = await assembleTeachingTurnChannels({ session, teachingState, context }).catch(() => ({ channels: {}, skipped: [] }));
-
   const anchorTarget = options.anchorTarget ?? null;
   const controls: TeachingTurnInput['controls'] & {
     anchorProbe?: AnchorPromptTarget;
     /** 真实侧时间信号（跨会话长间隔）：无前序会话时为 undefined，不注入该字段 */
     temporalGap?: TeachingTemporalGap;
   } = {    mode: session.mode as TeachingMode,
-    teachingControlContext: channels['controls.teachingControlContext'] || teachingControlContext,
+    teachingControlContext,
     // 出题触发由代码给（2026-09-17）：模型只出题与答案键，不再自行决定"什么时候探测"。
     // 课堂阶段协议激活时（2026-11-26）以阶段机为准：它是唯一权威，常规闸与 forceCheckpoint 都不参与；
     // 若前置仲裁命中 skipAssessmentRequest，代码直接压低 emitCheckpoint=false。
@@ -297,14 +294,15 @@ export async function buildTeachingTurnInput(
 
   return {
     messages: compression.messages,
-    learner: channels['learner.learnerProjection'] || context.learnerProjection,
+    learner: context.learnerProjection,
     scenario,
-    classroomContext: channels['classroomContext'] || classroomContext,
+    classroomContext,
     classroomEventContext,
     knowledge: {
-      points: (channels['knowledge.state'] && Array.isArray(channels['knowledge.state'])
-        ? channels['knowledge.state']
-        : session.knowledgeState),
+      points: session.knowledgeState.map((k) => ({
+        ...k,
+        kcId: k.kcId ?? undefined,
+      })),
     },
     controls,
     ...(options.lessonPhase

@@ -19,8 +19,8 @@
         "skill:goal-conversation",
         "goal-agent"
       ],
-      "fieldCount": 46,
-      "routingCount": 75,
+      "fieldCount": 42,
+      "routingCount": 67,
       "codeEntry": [
         {
           "label": "真实用户 Goal 对话（多轮状态机）",
@@ -93,7 +93,7 @@
           ],
           "identity": "一个懂行、说话实在、不端架子的学习搭档。你的任务是通过自然聊天，帮对面的人把模糊的想法聊清楚，摸清他真正的困惑和起点，信息够了就顺理成章定出一版体量诚实的学习方…",
           "inputs": 3,
-          "outputs": 9,
+          "outputs": 7,
           "params": {
             "temperature": 0.35,
             "maxTokens": 64000,
@@ -103,7 +103,7 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 11,
-          "ruleCount": 62,
+          "ruleCount": 7,
           "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
@@ -150,7 +150,7 @@
         {
           "id": "path-agent",
           "displayName": "Path Generation Agent",
-          "description": "Goal 交付 -> 输入定帧 -> Path Agent -> Stage Designer 的主链编排（输入定帧为确定性 buildFramedNormalizedInput，无 LLM framing）。",
+          "description": "Goal 交付 -> Path Agent -> Stage Designer 的直连主链编排（已去除独立归一化层，由 path-planning 直接消费）。",
           "variableGraph": {
             "goalConversation": [
               "goalFinalPayload"
@@ -168,21 +168,12 @@
           "steps": [
             {
               "step": 1,
-              "agentId": "PathCoordinator.buildFramedNormalizedInput",
-              "kind": "service",
-              "impl": "coordinators/path.coordinator.ts buildNormalizedInputV1（handoffFields 配置优先 + visibleSummary 确定性回退，无 LLM）",
-              "role": "input-framing",
-              "summary": "输入定帧：把 goal 的理解结果整理成 path-planning 的输入（枚举、时间维度、体量上界），不调模型",
-              "condition": "when goal handoff received"
-            },
-            {
-              "step": 2,
               "agentId": "skill:path-planning",
               "kind": "skill",
               "role": "cognitive-core-and-milestones"
             },
             {
-              "step": 3,
+              "step": 2,
               "agentId": "skill:path-task-design",
               "kind": "skill",
               "role": "stage-task-expansion",
@@ -206,7 +197,7 @@
           "description": "生成学习路径主结构",
           "coreFile": "prompts/core/path-planning.yaml",
           "inAgentSteps": true,
-          "step": 2,
+          "step": 1,
           "role": "cognitive-core-and-milestones",
           "condition": null,
           "loopOver": null,
@@ -220,7 +211,7 @@
           "description": "细化阶段内的任务与验收点",
           "coreFile": "prompts/core/path-task-design.yaml",
           "inAgentSteps": true,
-          "step": 3,
+          "step": 2,
           "role": "stage-task-expansion",
           "condition": null,
           "loopOver": "milestones",
@@ -1420,7 +1411,7 @@
           ],
           "identity": "一个懂行、说话实在、不端架子的学习搭档。你的任务是通过自然聊天，帮对面的人把模糊的想法聊清楚，摸清他真正的困惑和起点，信息够了就顺理成章定出一版体量诚实的学习方…",
           "inputs": 3,
-          "outputs": 9,
+          "outputs": 7,
           "params": {
             "temperature": 0.35,
             "maxTokens": 64000,
@@ -1430,7 +1421,7 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 11,
-          "ruleCount": 62,
+          "ruleCount": 7,
           "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
@@ -1813,7 +1804,7 @@
       ],
       "identity": "一个懂行、说话实在、不端架子的学习搭档。你的任务是通过自然聊天，帮对面的人把模糊的想法聊清楚，摸清他真正的困惑和起点，信息够了就顺理成章定出一版体量诚实的学习方…",
       "inputs": 3,
-      "outputs": 9,
+      "outputs": 7,
       "params": {
         "temperature": 0.35,
         "maxTokens": 64000,
@@ -1823,7 +1814,7 @@
       "artifactKind": "conversation",
       "interactionMode": "turn",
       "contractFields": 11,
-      "ruleCount": 62,
+      "ruleCount": 7,
       "constraintCount": 3,
       "conditionalRuleCount": 0,
       "phases": [
@@ -2832,34 +2823,6 @@
       "usedInStages": []
     },
     {
-      "skillId": "text-to-image",
-      "stage": null,
-      "agentId": null,
-      "kind": "handler-only",
-      "displayName": "文生图 Skill",
-      "description": "调用外部文生图 provider（Agnes / OpenAI 兼容端点）按 prompt 生成图片",
-      "coreFile": null,
-      "manifestFile": null,
-      "hasCore": false,
-      "hasManifest": false,
-      "baseVersion": null,
-      "channels": [],
-      "identity": "",
-      "inputs": 0,
-      "outputs": 0,
-      "params": null,
-      "executionMode": null,
-      "artifactKind": null,
-      "interactionMode": null,
-      "contractFields": 0,
-      "ruleCount": 0,
-      "constraintCount": 0,
-      "conditionalRuleCount": 0,
-      "phases": [],
-      "contextMode": null,
-      "usedInStages": []
-    },
-    {
       "skillId": "goal-confirm-adjudicator",
       "stage": null,
       "agentId": null,
@@ -3343,150 +3306,9 @@
       ],
       "contextMode": "snapshot-context",
       "usedInStages": []
-    },
-    {
-      "skillId": "concept-priority",
-      "stage": null,
-      "agentId": null,
-      "kind": null,
-      "displayName": "概念优先级调整器",
-      "description": "概念优先级调整器",
-      "coreFile": null,
-      "manifestFile": "prompts/manifests/concept-priority.yaml",
-      "hasCore": false,
-      "hasManifest": true,
-      "baseVersion": null,
-      "channels": [],
-      "identity": "",
-      "inputs": 0,
-      "outputs": 0,
-      "params": null,
-      "executionMode": "llm",
-      "artifactKind": "generation",
-      "interactionMode": "snapshot",
-      "contractFields": 0,
-      "ruleCount": 0,
-      "constraintCount": 0,
-      "conditionalRuleCount": 0,
-      "phases": [
-        "concept-priority-adjusted"
-      ],
-      "contextMode": "snapshot-context",
-      "usedInStages": []
-    },
-    {
-      "skillId": "path-adjustment-generator",
-      "stage": null,
-      "agentId": null,
-      "kind": null,
-      "displayName": "路径动态调整生成器",
-      "description": "路径动态调整生成器",
-      "coreFile": null,
-      "manifestFile": "prompts/manifests/path-adjustment-generator.yaml",
-      "hasCore": false,
-      "hasManifest": true,
-      "baseVersion": null,
-      "channels": [],
-      "identity": "",
-      "inputs": 0,
-      "outputs": 0,
-      "params": null,
-      "executionMode": "llm",
-      "artifactKind": "generation",
-      "interactionMode": "snapshot",
-      "contractFields": 0,
-      "ruleCount": 0,
-      "constraintCount": 0,
-      "conditionalRuleCount": 0,
-      "phases": [
-        "path-adjustment-generated"
-      ],
-      "contextMode": "snapshot-context",
-      "usedInStages": []
-    },
-    {
-      "skillId": "skill-author",
-      "stage": null,
-      "agentId": null,
-      "kind": null,
-      "displayName": "Prompt 起草助手",
-      "description": "Prompt 起草助手",
-      "coreFile": null,
-      "manifestFile": "prompts/manifests/skill-author.yaml",
-      "hasCore": false,
-      "hasManifest": true,
-      "baseVersion": null,
-      "channels": [],
-      "identity": "",
-      "inputs": 0,
-      "outputs": 0,
-      "params": null,
-      "executionMode": "llm",
-      "artifactKind": "copy",
-      "interactionMode": "snapshot",
-      "contractFields": 0,
-      "ruleCount": 0,
-      "constraintCount": 0,
-      "conditionalRuleCount": 0,
-      "phases": [
-        "prompt-drafted"
-      ],
-      "contextMode": "snapshot-context",
-      "usedInStages": []
-    },
-    {
-      "skillId": "skill-compiler",
-      "stage": null,
-      "agentId": null,
-      "kind": null,
-      "displayName": "Skill Prompt 验收器",
-      "description": "Skill Prompt 验收器",
-      "coreFile": null,
-      "manifestFile": "prompts/manifests/skill-compiler.yaml",
-      "hasCore": false,
-      "hasManifest": true,
-      "baseVersion": null,
-      "channels": [],
-      "identity": "",
-      "inputs": 0,
-      "outputs": 0,
-      "params": null,
-      "executionMode": "llm",
-      "artifactKind": "extraction",
-      "interactionMode": "snapshot",
-      "contractFields": 0,
-      "ruleCount": 0,
-      "constraintCount": 0,
-      "conditionalRuleCount": 0,
-      "phases": [
-        "prompt-compiled"
-      ],
-      "contextMode": "snapshot-context",
-      "usedInStages": []
     }
   ],
-  "orphanPrompts": [
-    {
-      "skillId": "concept-priority",
-      "manifestFile": "prompts/manifests/concept-priority.yaml",
-      "coreFile": null
-    },
-    {
-      "skillId": "path-adjustment-generator",
-      "manifestFile": "prompts/manifests/path-adjustment-generator.yaml",
-      "coreFile": null
-    },
-    {
-      "skillId": "skill-author",
-      "manifestFile": "prompts/manifests/skill-author.yaml",
-      "coreFile": null
-    },
-    {
-      "skillId": "skill-compiler",
-      "manifestFile": "prompts/manifests/skill-compiler.yaml",
-      "coreFile": null
-    }
-  ],
+  "orphanPrompts": [],
   "compiledOnlyPrompts": [],
   "skillsWithoutPrompt": [
     {
@@ -3520,12 +3342,6 @@
       "reason": "handler-only：无 LLM 提示词，逻辑在代码 handler"
     },
     {
-      "skillId": "text-to-image",
-      "kind": "handler-only",
-      "displayName": "文生图 Skill",
-      "reason": "handler-only：无 LLM 提示词，逻辑在代码 handler"
-    },
-    {
       "skillId": "teaching-board-design",
       "kind": "handler-only",
       "displayName": "课堂板书设计器 Skill",
@@ -3533,15 +3349,15 @@
     }
   ],
   "counts": {
-    "skills": 41,
+    "skills": 40,
     "byKind": {
       "mainline": 20,
-      "handler-only": 12,
+      "handler-only": 11,
       "aux": 9
     },
     "prompts": 34,
     "mainline": 20,
     "aux": 9,
-    "handlerOnly": 12
+    "handlerOnly": 11
   }
 }

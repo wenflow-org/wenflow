@@ -41,7 +41,7 @@ describe('AdminConsole 页面注册表', () => {
 
   it('导航（2026-12-03 频率重排）：5 分组 + 2 个置顶入口，18 个可见场景与目标 IA 一致', () => {
     // 隐藏场景（hidden: true，如运营术语表）不占侧栏席位：由顶栏帮助按钮跳转，单独断言
-    // 2026-12-03：运营中心置顶；插件并入系统设置页签；用户账号归入系统与安全。
+    // 2026-12-03：运营中心置顶；用户账号归入系统与安全。2026-12-06 插件页签下线。
     const visible = MOCK_SCENES.filter((s) => !s.hidden);
     expect(MOCK_SCENES).toHaveLength(19);
     expect(visible).toHaveLength(18);
@@ -75,7 +75,7 @@ describe('AdminConsole 页面注册表', () => {
         expect(k.trim().length, `「${scene.id}」keywords 含空串`).toBeGreaterThan(0);
       }
     }
-    // 搜「密钥」命中系统设置（上游密钥 + 插件页签）；插件已不占侧栏独立项
+    // 搜「密钥」命中系统设置（上游密钥 + 外部接入）；插件已不占侧栏独立项
     const hit = MOCK_SCENES.filter((s) => (s.keywords || []).includes('密钥')).map((s) => s.id);
     expect(hit).toEqual(['system-settings']);
   });

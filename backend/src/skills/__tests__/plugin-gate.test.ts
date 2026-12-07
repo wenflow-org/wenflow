@@ -14,16 +14,20 @@ import { executeSkillWithResult } from '../index';
 import { pluginIdOfSkill, pluginNameOf, isKnownPluginId } from '../../config/plugin-catalog';
 
 describe('插件目录', () => {
-  it('成员 Skill → 插件；带 skill: 前缀也能识别（decision-gate 已从插件移除）', () => {
+  it('成员 Skill → 插件；带 skill: 前缀也能识别（生图 / MCP 已从目录移除）', () => {
     expect(pluginIdOfSkill('web-search')).toBe('web');
     expect(pluginIdOfSkill('skill:web-fetch')).toBe('web');
     expect(pluginIdOfSkill('decision-gate')).toBeNull();
+    expect(pluginIdOfSkill('text-to-image')).toBeNull();
+    expect(pluginIdOfSkill('mcp-tool')).toBeNull();
     expect(pluginIdOfSkill('not-a-plugin-skill')).toBeNull();
   });
 
   it('插件 id 与中文名一一对应，未知 id 拒绝入参', () => {
-    expect(pluginNameOf('mcp')).toBe('MCP 工具调用');
-    expect(isKnownPluginId('image')).toBe(true);
+    expect(pluginNameOf('web')).toBe('联网');
+    expect(isKnownPluginId('web')).toBe(true);
+    expect(isKnownPluginId('image')).toBe(false);
+    expect(isKnownPluginId('mcp')).toBe(false);
     expect(isKnownPluginId('bogus')).toBe(false);
   });
 });
@@ -31,11 +35,11 @@ describe('插件目录', () => {
 describe('executeSkillWithResult 插件门禁', () => {
   beforeEach(() => {
     getPluginStates.mockReset();
-    getPluginStates.mockResolvedValue({ web: true, image: true, mcp: true });
+    getPluginStates.mockResolvedValue({ web: true });
   });
 
   it('停用的插件 → 成员 Skill 不执行，报出插件名', async () => {
-    getPluginStates.mockResolvedValue({ web: false, image: true, mcp: true });
+    getPluginStates.mockResolvedValue({ web: false });
     await expect(executeSkillWithResult({ id: 'skill:web-search' }, {})).rejects.toThrow(
       '插件「联网」已停用，Skill「web-search」未执行'
     );

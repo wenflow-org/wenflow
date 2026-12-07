@@ -7,8 +7,13 @@
  *   enum 值不在 desc 列明的候选中 → enum-out-of-range；`?` 字段缺失合法；数组空数组合法。
  * - 严格路径（Q11b，附加启用）：当 core 声明**实际携带**结构化 enumValues / 嵌套 properties，
  *   且编译不产生 `enum-values-unavailable` / `object-properties-unavailable` 降级限制时，
- *   改用 `compileStrictJsonSchema` 的严格 schema 校验（嵌套对象、additionalProperties:false、
- *   结构化 enum、嵌套必填），失败码带 `path`（如 goalSeed.primaryBlockType）便于定位。
+ *   改用 `compileStrictJsonSchema` 的严格 schema 校验（嵌套对象、结构化 enum、嵌套必填），
+ *   失败码带 `path`（如 goalSeed.primaryBlockType）便于定位。
+ *   **表外属性不判失败、也不删键**：additionalProperties:false 只在原生受限解码下才零代价；
+ *   事后校验阶段模型顺手多吐的键只收集路径（`unknownKeys`）给调用方记一条日志，
+ *   不触发整轮 validation_failed 重试，也绝不动数据（2026-12-07 实测：删键会连带删掉
+ *   time_dimensions / needsMaterial / motivation_signal 这类下游仍在读的透传键）。
+ *   合法性问题（缺失/类型/enum 越界）照旧阻断。
  *   门禁按**每个 skill 的声明能力**判定（opt-in）：无任何结构化声明（如纯标量 fields）或存在任一
  *   降级限制（当前常见情形：enum 值只在 desc、object 子字段只在 desc）即退回宽容路径，
  *   **不会**用空 `{}` 的严格 object 误拒，也不改动现存 skill 行为。
@@ -46,9 +51,7 @@ export type FieldValidationIssueCode =
   /** 严格路径：嵌套字段类型不匹配 */
   | 'nested-type-mismatch'
   /** 严格路径：嵌套对象缺失必填子字段 */
-  | 'missing-nested-required'
-  /** 严格路径：additionalProperties:false 拒绝表外属性 */
-  | 'unknown-property';
+  | 'missing-nested-required';
 
 export interface FieldValidationIssue {
   field: string;
@@ -62,6 +65,8 @@ export interface FieldValidationIssue {
 export interface FieldValidationResult {
   valid: boolean;
   issues: FieldValidationIssue[];
+  /** 严格路径：字段表未声明、但模型输出的键路径（仅作观测/日志，不参与 valid 判定，也不删键） */
+  unknownKeys?: string[];
 }
 
 const ENUM_MARKERS = ['|', '，', ','];
@@ -85,6 +90,8 @@ function valueTypeMatches(value: unknown, base: string): boolean {
       return value !== null && typeof value === 'object' && !Array.isArray(value);
     case 'string[]':
       return Array.isArray(value) && value.every((item) => typeof item === 'string');
+    case 'number[]':
+      return Array.isArray(value) && value.every((item) => typeof item === 'number' && Number.isFinite(item));
     case 'object[]':
       return Array.isArray(value) && value.every((item) => item !== null && typeof item === 'object');
     case 'enum':
@@ -193,10 +200,54 @@ function pushStrictIssue(
 }
 
 /**
+ * 递归收集表外属性路径（**只记录，不删键**）：`additionalProperties:false` 在事后校验阶段
+ * 不该判失败——模型顺手多吐一个无害字段，记一条日志即可，为此把整轮好回复打回重跑是纯浪费
+ * （原生受限解码下才是零代价，本校验器不是那条链路）。
+ *
+ * 为什么不能就地剥离（2026-12-07 实测）：core fields 的声明面比真实契约窄。
+ * goal-conversation 的 `understanding` 在真实数据里有 30+ 键（time_dimensions、
+ * scenario、motivation…），YAML 只声明了 10 个；顶层 `needsMaterial` /
+ * `motivation_signal` / `mi_frames` 是解析器直接消费的透传键，也不在 fields 表里。
+ * 一旦按 schema 删键，"模型说每次 45 分钟" 会被删成派生层默认的 25 分钟，
+ * 资料采集缝与动机信号也会断。剥离只有在 schema 完整时才安全，这里不满足。
+ * 所以未知键一律原样保留：既不参与校验、也不阻断，只把路径汇总给调用方记一条日志。
+ */
+function collectUnknownProperties(
+  value: unknown,
+  schema: JsonSchema,
+  path: string,
+  unknown: string[]
+): void {
+  if (schema.type === 'object') {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return;
+    const record = value as Record<string, unknown>;
+    const properties = schema.properties ?? {};
+    if (schema.additionalProperties === false) {
+      for (const key of Object.keys(record)) {
+        if (key in properties) continue;
+        unknown.push(joinFieldPath(path, key));
+      }
+    }
+    for (const [key, childSchema] of Object.entries(properties)) {
+      const childValue = record[key];
+      if (childValue === undefined || childValue === null) continue;
+      collectUnknownProperties(childValue, childSchema, joinFieldPath(path, key), unknown);
+    }
+    return;
+  }
+  if (schema.type === 'array' && Array.isArray(value)) {
+    value.forEach((item, index) =>
+      collectUnknownProperties(item, schema.items, `${path}[${index}]`, unknown)
+    );
+  }
+}
+
+/**
  * 递归校验值是否满足严格 schema。
  * `rootField` 为该值所属的顶层字段名（用于 issue.field 归属）；`path` 为完整路径。
  * 顶层属性 path 与 rootField 相等（→ 复用既有 type-mismatch/missing-required 码），
  * 嵌套字段则使用 nested-* 新码并携带完整 path。
+ * 表外属性在进入本函数前已由 collectUnknownProperties 记录（不删键），故这里不再产生条外键问题。
  */
 function validateStrictValue(
   value: unknown,
@@ -222,20 +273,6 @@ function validateStrictValue(
       const record = value as Record<string, unknown>;
       const properties = schema.properties ?? {};
       const required = new Set(schema.required ?? []);
-
-      if (schema.additionalProperties === false) {
-        for (const key of Object.keys(record)) {
-          if (!(key in properties)) {
-            pushStrictIssue(issues, {
-              rootField,
-              path: joinFieldPath(path, key),
-              code: 'unknown-property',
-              expected: Object.keys(properties).join('|'),
-              actual: record[key],
-            });
-          }
-        }
-      }
 
       for (const key of Object.keys(properties)) {
         const childValue = record[key];
@@ -325,7 +362,10 @@ function validateStrictValue(
   }
 }
 
-/** 顶层严格校验：根必须为对象，顶层属性各视为一个 rootField（复用既有顶层失败码） */
+/**
+ * 顶层严格校验：根必须为对象，顶层属性各视为一个 rootField（复用既有顶层失败码）。
+ * 表外属性只收集路径（collectUnknownProperties），不删键、不判失败。
+ */
 function validateStrictAgainstSchema(
   parsed: unknown,
   schema: JsonSchemaObject
@@ -341,17 +381,8 @@ function validateStrictAgainstSchema(
   const required = new Set(schema.required ?? []);
   const issues: FieldValidationIssue[] = [];
 
-  for (const key of Object.keys(record)) {
-    if (!(key in properties)) {
-      pushStrictIssue(issues, {
-        rootField: key,
-        path: key,
-        code: 'unknown-property',
-        expected: Object.keys(properties).join('|'),
-        actual: record[key],
-      });
-    }
-  }
+  const unknownKeys: string[] = [];
+  collectUnknownProperties(record, schema, '', unknownKeys);
 
   for (const key of Object.keys(properties)) {
     const value = record[key];
@@ -370,7 +401,7 @@ function validateStrictAgainstSchema(
     validateStrictValue(value, properties[key], key, key, issues);
   }
 
-  return { valid: issues.length === 0, issues };
+  return { valid: issues.length === 0, issues, ...(unknownKeys.length ? { unknownKeys } : {}) };
 }
 
 /**
@@ -458,7 +489,6 @@ export function validateCoreFieldDeclarations(fields: CoreFieldDeclaration[]): s
  * 以下场景排除（按原因分类）：
  * - 平台守门直调：semantic-freeze-judge（发布门禁，失败后果重，不走常规重试语义）
  * - 模拟器家族：virtual-learner-*（turn 字段多、fallback 路径特殊、referee 旁路通道）
- * - concept-priority（已退役，仅 manifest 残留）
  */
 const FIELD_VALIDATION_EXCLUDED_SKILLS = new Set([
   'skill:semantic-freeze-judge',
@@ -469,7 +499,6 @@ const FIELD_VALIDATION_EXCLUDED_SKILLS = new Set([
   'skill:simulation-referee',
   'skill:simulation-actor-audit',
   'skill:simulation-scenario-designer',
-  'skill:concept-priority',
 ]);
 
 export function isFieldValidatedSkill(agentId: string): boolean {

@@ -39,9 +39,9 @@
            就绪且为 0 → 红 0（全 draft 是真异常，必须显性报警而非静默消失） -->
       <MkKpi
         label="已上线"
-        :value="recLoading ? '…' : recError ? '?' : liveCount"
-        :tone="!recLoading && !recError && liveCount === 0 ? 'bad' : ''"
-        :title="recLoading ? '上线状态加载中' : recError ? `上线状态加载失败：${recError}` : '只数主目录技能。健康中心按登记册全量（含插件与 handler-only）统计，多于本页，两数不同源'"
+        :value="recLoading ? '…' : (recError || (skillsError && !cards.length)) ? '—' : liveCount"
+        :tone="(recError || (skillsError && !cards.length)) ? 'muted' : (!recLoading && !recError && liveCount === 0 ? 'bad' : '')"
+        :title="recLoading ? '上线状态加载中' : recError ? `上线状态加载失败：${recError}` : '只数主目录技能。健康中心按登记册全量（含外部能力与 handler-only）统计，多于本页，两数不同源'"
       />
       <MkKpi
         label="成功率"
@@ -75,7 +75,7 @@
          整体下线，侧栏 Skill 组只剩「字段流转 / Skill 目录 / 插件」。 -->
 
     <div class="mk-card mk-card--fill">
-      <div class="mk-card__head">
+      <div v-if="!(skillsError && !cards.length)" class="mk-card__head">
         <!-- 卡头左组（全站列表页语法：2026-10-15 用户「列表统一设计，搜索放右侧」）：
              下拉筛选在左、搜索在右。本页左组 = 关注 / 归属 / 模型 三个维度（都只筛这张表），
              与 LearnerCenter / MemoryReview 同一形态（筛选左、搜索右）。
@@ -136,7 +136,7 @@
 
       <!-- 健康点图例（2026-11-11 困惑测试 #73；2026-11-12 收口）：屏上只留四个短档位，
            阈值与「需关注」的映射收进各自 tooltip；不再在行尾复述一遍筛选规则。 -->
-      <p class="sk-health-legend" aria-label="状态点说明">
+      <p v-if="!(skillsError && !cards.length)" class="sk-health-legend" aria-label="状态点说明">
         <span class="sk-health-legend__label">状态点</span>
         <span class="sk-health-legend__item" title="成功率 ≥ 97%：窗口内调用基本都成功" aria-label="健康：成功率 ≥ 97%">
           <i class="sk-dot sk-dot--ok" aria-hidden="true"></i>健康

@@ -26,6 +26,8 @@ export function edgeZh(fromId: string, toId: string): string {
 
 export const FAMILY_ZH: Record<string, string> = {
   understanding: '目标理解',
+  clarification: '澄清契约',
+  nextAction: '推进动作',
   confirmedProposal: '确认方案',
   structuredData: '结构化档案',
   core: '核心数据',
@@ -74,6 +76,15 @@ export const FAMILY_ZH: Record<string, string> = {
   concepts: '核心概念',
   mistakes: '错题记录',
   hints: '引导提示',
+  goalConversation: '目标对话',
+  userVisible: '学习者可见回复',
+  confidenceScores: '置信度评分',
+  normalizedInput: '标准化输入',
+  cognitiveCore: '认知核心',
+  classroomContext: '课堂上下文',
+  reply: '回复语',
+  controls: '控制信号',
+  snapshot: '学习者快照',
 }
 
 export function familyZh(name: string): string {
@@ -127,4 +138,59 @@ export function cleanFieldDescription(desc?: string, fallback?: string): string 
 
   if (!cleaned) return fallback || raw
   return cleaned
+}
+
+export interface FieldConstraintInfo {
+  enumValues: string[]
+  notes: string[]
+  /** 形如「后端由 clarification 派生兼容」的兼容字段来源；非约束，单独展示 */
+  derivedFrom: string | null
+}
+
+/**
+ * 从字段描述中提取结构化约束（枚举取值、格式要求、默认值与契约规则），
+ * 供阶段详情表与字段检视抽屉独立展示。
+ * 「后端由 X 派生兼容」单独归入 derivedFrom：它是来源说明，不该混进契约与格式。
+ */
+export function extractFieldConstraints(desc?: string): FieldConstraintInfo {
+  const raw = (desc || '').trim()
+  if (!raw) return { enumValues: [], notes: [], derivedFrom: null }
+
+  const enumSet = new Set<string>()
+  const noteSet = new Set<string>()
+  const derived = raw.match(/后端由\s*([A-Za-z0-9_./]+)\s*(?:派生兼容|派生)/)
+  const derivedFrom = derived ? derived[1].replace(/^它|^此/g, '') : null
+
+  // 提取 `enum a|b|c` 或管道符枚举（至少 2 个英文标识）
+  const enumMatches = raw.matchAll(/(?:enum\s+)?([a-z0-9_-]+(?:\|[a-z0-9_-]+)+)/gi)
+  for (const m of enumMatches) {
+    for (const token of m[1].split('|')) {
+      const t = token.trim()
+      if (t) enumSet.add(t)
+    }
+  }
+
+  // 提取括号内包含格式/契约/默认/范围等约束的注记
+  const parenMatches = raw.matchAll(/[（(]([^）)]+)[）)]/g)
+  for (const m of parenMatches) {
+    const inner = m[1].trim()
+    if (derived && inner.includes(derived[0])) continue
+    if (/(?:YYYY|MM|DD|enum|契约|默认|兜底|范围|格式|必须|不展示|不可|仅|大于|小于|至少|最多|prompt|前端)/i.test(inner)) {
+      const cleanedInner = inner.replace(/(?:enum\s+)?[a-z0-9_-]+(?:\|[a-z0-9_-]+)+/gi, '').replace(/^[；;，,\s]+|[；;，,\s]+$/g, '').trim()
+      if (cleanedInner) noteSet.add(cleanedInner)
+    }
+  }
+
+  // 提取独立分句中的契约值/默认值/取值说明
+  const clauseMatches = raw.matchAll(/(?:契约值|默认值|取值|格式|范围)[：:]\s*([^；;。]+)/gi)
+  for (const m of clauseMatches) {
+    const c = m[1].trim()
+    if (c) noteSet.add(c)
+  }
+
+  return {
+    enumValues: [...enumSet],
+    notes: [...noteSet],
+    derivedFrom,
+  }
 }

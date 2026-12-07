@@ -35,7 +35,7 @@ flowchart LR
 
 | # | 阶段 | Agent | 调用顺序（agent steps） | 字段 / 路由 | 编排文件 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 澄清阶段 | `goal-agent` | `goal-conversation` | 46 / 75 | `prompts/orchestration/goal.yaml` |
+| 1 | 澄清阶段 | `goal-agent` | `goal-conversation` | 42 / 67 | `prompts/orchestration/goal.yaml` |
 | 2 | 规划阶段 | `path-agent` | `path-planning` → `path-task-design` | 49 / 52 | `prompts/orchestration/path.yaml` |
 | 3 | 教学阶段 | `teaching-agent` | `teaching-opening` → `teaching-turn` → `teaching-peer-reinforcement` → `teaching-wrapup` → `teaching-exit-ticket` | 50 / 57 | `prompts/orchestration/teaching.yaml` |
 | 4 | 画像阶段 | `profile-agent` | `profile-lesson-enrich` | 21 / 33 | `prompts/orchestration/profile.yaml` |
@@ -50,7 +50,7 @@ flowchart LR
 目标对话：澄清目标、收集背景、收敛到方向方案
 
 - **Agent**：`goal-agent` — Goal Agent
-- **编排声明**：`prompts/orchestration/goal.yaml`（46 字段 / 75 条路由）
+- **编排声明**：`prompts/orchestration/goal.yaml`（42 字段 / 67 条路由）
 - **代码入口**：
   - 真实用户 Goal 对话（多轮状态机）：`backend/src/services/learning/goal-conversation.service.ts`
   - Goal → Path handoff（确定性定帧）：`backend/src/coordinators/path.coordinator.ts`
@@ -61,7 +61,7 @@ flowchart LR
 
 | Skill | 类型 | 提示词正文 | 参数 | 输入/输出 | 字段角色 |
 | --- | --- | --- | --- | --- | --- |
-| `goal-conversation` | mainline | `prompts/core/goal-conversation.yaml` | temp=0.35 / retry | 3/9 | 11 |
+| `goal-conversation` | mainline | `prompts/core/goal-conversation.yaml` | temp=0.35 / retry | 3/7 | 11 |
 
 > 「字段角色」= manifest `promptContract.fields` 的 direction/visibility 元数据；输出 schema 以 core.yaml 的 `fields` 为准，0 不代表没有输出契约。
 ### 2. 规划阶段（`path`）
@@ -77,9 +77,8 @@ flowchart LR
 
 | 步 | 节点 | 类型 | 职责 | 条件 | 循环 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `PathCoordinator.buildFramedNormalizedInput` | service | input-framing | when goal handoff received | — |
-| 2 | `skill:path-planning` | skill | cognitive-core-and-milestones | — | — |
-| 3 | `skill:path-task-design` | skill | stage-task-expansion | — | milestones |
+| 1 | `skill:path-planning` | skill | cognitive-core-and-milestones | — | — |
+| 2 | `skill:path-task-design` | skill | stage-task-expansion | — | milestones |
 
 | Skill | 类型 | 提示词正文 | 参数 | 输入/输出 | 字段角色 |
 | --- | --- | --- | --- | --- | --- |
@@ -180,7 +179,7 @@ flowchart LR
 
 | Skill | 类型 | 提示词正文 | 参数 | 输入/输出 | 字段角色 |
 | --- | --- | --- | --- | --- | --- |
-| `goal-conversation` | mainline | `prompts/core/goal-conversation.yaml` | temp=0.35 / retry | 3/9 | 11 |
+| `goal-conversation` | mainline | `prompts/core/goal-conversation.yaml` | temp=0.35 / retry | 3/7 | 11 |
 | `simulation-persona-designer` | mainline | `prompts/core/simulation-persona-designer.yaml` | temp=0.8 / retry | 5/1 | 0 |
 | `simulation-scenario-designer` | mainline | `prompts/core/simulation-scenario-designer.yaml` | temp=0.9 / retry | 10/3 | 0 |
 | `simulation-goal-dialogue` | mainline | `prompts/core/simulation-goal-dialogue.yaml` | temp=0.8 / propagate | 9/6 | 0 |
@@ -199,11 +198,11 @@ flowchart LR
 
 ## 3. Prompt 全量清单
 
-共 41 个已登记 Skill（mainline 20 / aux 9 / handler-only 12），其中 34 个有 LLM 提示词正文。
+共 40 个已登记 Skill（mainline 20 / aux 9 / handler-only 11），其中 34 个有 LLM 提示词正文。
 
 | Skill | 所属阶段（含复用） | Agent | 类型 | 规则/约束（条件） | 正文 | Manifest | 身份（首行） |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `goal-conversation` | 澄清阶段、仿真阶段 | `goal-agent` | mainline | 62/3 | `prompts/core/goal-conversation.yaml` | `prompts/manifests/goal-conversation.yaml` | 一个懂行、说话实在、不端架子的学习搭档。你的任务是通过自然聊天，帮对面的人把模糊的想法聊清楚，摸清他真正的困惑和起点，信息够了就顺理成章定出一版体量诚实的学习方… |
+| `goal-conversation` | 澄清阶段、仿真阶段 | `goal-agent` | mainline | 7/3 | `prompts/core/goal-conversation.yaml` | `prompts/manifests/goal-conversation.yaml` | 一个懂行、说话实在、不端架子的学习搭档。你的任务是通过自然聊天，帮对面的人把模糊的想法聊清楚，摸清他真正的困惑和起点，信息够了就顺理成章定出一版体量诚实的学习方… |
 | `path-planning` | 规划阶段 | `path-agent` | mainline | 66/4 | `prompts/core/path-planning.yaml` | `prompts/manifests/path-planning.yaml` | 一位认知建构师，负责先为用户的真实问题构建隐藏的认知图景，再据此设计一条阶段化的学习骨架。 |
 | `path-task-design` | 规划阶段 | `path-agent` | mainline | 71/1（1） | `prompts/core/path-task-design.yaml` | `prompts/manifests/path-task-design.yaml` | 一位阶段任务设计师。 |
 | `path-reviewer` | 规划阶段 | `path-agent` | mainline | 16/3 | `prompts/core/path-reviewer.yaml` | `prompts/manifests/path-reviewer.yaml` | 学习路径质量评审器。你评审的是 path-planning 生成的学习路径，不是直接面对用户。 |
@@ -230,7 +229,6 @@ flowchart LR
 | `decision-gate` | — | — | handler-only | 0/0 | — | — | — |
 | `path-material-collect` | — | — | handler-only | 13/6 | `prompts/core/path-material-collect.yaml` | `prompts/manifests/path-material-collect.yaml` | 「资料采集抽取器」，是 path-material-collect 编排链里唯一的 LLM 环节。 |
 | `path-material-brief` | — | — | handler-only | 9/5 | `prompts/core/path-material-brief.yaml` | `prompts/manifests/path-material-brief.yaml` | 「资料理解摘要器」。用户上传了一份学习资料，解析后的正文交给你。 |
-| `text-to-image` | — | — | handler-only | 0/0 | — | — | — |
 | `goal-confirm-adjudicator` | — | — | handler-only | 6/1 | `prompts/core/goal-confirm-adjudicator.yaml` | `prompts/manifests/goal-confirm-adjudicator.yaml` | goal 会话的确认裁决器。你只回答一件事：用户刚说的这段话， |
 | `teaching-classroom-judge` | — | — | handler-only | 17/5 | `prompts/core/teaching-classroom-judge.yaml` | `prompts/manifests/teaching-classroom-judge.yaml` | WenFlow 课堂的独立旁路评审。你评审**一节课**的完整逐轮记录（含板书/图文载荷与收束产出）， |
 | `teaching-board-design` | — | — | handler-only | 0/0 | — | — | — |
@@ -244,10 +242,6 @@ flowchart LR
 | `profile-concept-load` | — | — | aux | 10/2 | `prompts/core/profile-concept-load.yaml` | `prompts/manifests/profile-concept-load.yaml` | WenFlow 的概念负担判定器。给定一批知识点名字，逐个判断它在"学生要把它回忆出来"这件事上 |
 | `teaching-replan-attribution` | — | — | aux | 9/2 | `prompts/core/teaching-replan-attribution.yaml` | `prompts/manifests/teaching-replan-attribution.yaml` | WenFlow 的路径重排归因器。系统已用阈值判定"这条路径值得提示重排"，并给出一组可选方向。 |
 | `semantic-freeze-judge` | — | — | aux | 7/2 | `prompts/core/semantic-freeze-judge.yaml` | `prompts/manifests/semantic-freeze-judge.yaml` | Prompt 语义等价审查员。你的任务是判断一份"核心文件"（业务真相源）与一份"编译产物 Prompt"（候选运行文本）在业务语义上是否等价。 |
-| `concept-priority` | — | — | — | 0/0 | — | `prompts/manifests/concept-priority.yaml` | — |
-| `path-adjustment-generator` | — | — | — | 0/0 | — | `prompts/manifests/path-adjustment-generator.yaml` | — |
-| `skill-author` | — | — | — | 0/0 | — | `prompts/manifests/skill-author.yaml` | — |
-| `skill-compiler` | — | — | — | 0/0 | — | `prompts/manifests/skill-compiler.yaml` | — |
 
 > 提示词正文不复制进本文件：`prompts/core/*.yaml` 是唯一正文源；本表只给路径、参数与 I/O 契约。
 
@@ -260,19 +254,7 @@ flowchart LR
 | `web-search` | handler-only | handler-only：无 LLM 提示词，逻辑在代码 handler |
 | `web-fetch` | handler-only | handler-only：无 LLM 提示词，逻辑在代码 handler |
 | `decision-gate` | handler-only | handler-only：无 LLM 提示词，逻辑在代码 handler |
-| `text-to-image` | handler-only | handler-only：无 LLM 提示词，逻辑在代码 handler |
 | `teaching-board-design` | handler-only | handler-only：提示词以独立产物 prompts/skill.teaching-board-design.md 承载（无 core 源） |
-
-## 5. 未在 skills.yaml 登记、但仍有 Manifest 的条目
-
-这些条目不会被 `skills:check` 的户口簿覆盖，属于历史/实验性 Prompt，改动前先确认是否仍在用。
-
-| Skill | Manifest | 正文 |
-| --- | --- | --- |
-| `concept-priority` | `prompts/manifests/concept-priority.yaml` | — |
-| `path-adjustment-generator` | `prompts/manifests/path-adjustment-generator.yaml` | — |
-| `skill-author` | `prompts/manifests/skill-author.yaml` | — |
-| `skill-compiler` | `prompts/manifests/skill-compiler.yaml` | — |
 
 ## 7. 维护
 

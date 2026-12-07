@@ -46,17 +46,6 @@
       embedded
     />
 
-    <!-- 插件 2026-12-03 从侧栏 Skill 组并入本页第二页签：全局能力 / MCP 密钥属于系统配置，
-         不再和「Skill 目录」混在同一组。独立挂载能力保留给旧深链兜底。 -->
-    <Addons
-      v-if="tab === 'addons'"
-      id="ss-panel-addons"
-      role="tabpanel"
-      aria-labelledby="ss-tab-addons"
-      ref="addonsRef"
-      embedded
-    />
-
     <!-- 其余三个无编辑态，切走即销毁。
          **必须是独立的 v-if，不能接在上一段的 v-else-if 链上**（2026-11-02 修）：上一段是
          `v-if="apiMounted" v-show="tab === 'api'"`，而 apiMounted 一旦为真就再不变假，
@@ -104,7 +93,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { useTablistKeyboard } from '@/composables/useTablistKeyboard'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import ApiConfig from './ApiConfig.vue'
-import Addons from './Addons.vue'
 import DataExportPanel from './DataExportPanel.vue'
 import SessionSecurity from './SessionSecurity.vue'
 import AccessControl from './AccessControl.vue'
@@ -112,9 +100,9 @@ import { liveRefreshSeq } from './live'
 
 /** 页签顺序即渲染顺序：接入配置在前（本页最常来的目的），运维三件在后 */
 const SS_TABS = [
-  { key: 'api', label: '模型与接入' },
-  // 2026-12-03：插件从侧栏 Skill 组并入，紧跟模型与接入（同属「能力怎么接」）。
-  { key: 'addons', label: '插件' },
+  { key: 'api', label: '模型与外部接入' },
+  // 2026-12-06：插件页签下线。联网搜索并入「模型与外部接入」，
+  // 生图下线，MCP 本机文件读取收回系统原生文件解析。
   { key: 'export', label: '数据导出' },
   { key: 'security', label: '会话安全' },
   // 2026-11-29：注册限制并入本页，页签从「网络与安全」扩为「访问与安全」——
@@ -132,7 +120,6 @@ const router = useRouter()
 const tab = ref<SsTab>(DEFAULT_TAB)
 
 const apiRef = ref<{ refresh?: () => void; openConfigText?: () => void } | null>(null)
-const addonsRef = ref<{ refresh?: () => void } | null>(null)
 const securityRef = ref<{ refresh?: () => void } | null>(null)
 const accessRef = ref<{ reload?: () => void } | null>(null)
 /* 模型与接入懒挂载：首次进入才挂载，之后常驻（v-show）以保留未保存的接入配置编辑 */
@@ -170,7 +157,6 @@ async function refreshActive() {
   refreshing.value = true
   try {
     if (tab.value === 'api') apiRef.value?.refresh?.()
-    else if (tab.value === 'addons') addonsRef.value?.refresh?.()
     else if (tab.value === 'security') securityRef.value?.refresh?.()
     else if (tab.value === 'access') accessRef.value?.reload?.()
   } finally {

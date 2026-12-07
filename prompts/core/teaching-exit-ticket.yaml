@@ -74,6 +74,6 @@ fields:
     desc: 简答题必填：1-3 个核心词（可用 | 合并同义写法）
 constraints:
   - 只输出一个对象，不输出解析过程
-  - 答案键只用于平台判分，不得写进题干或选项文本之外的任何解释里
+  - 答案键只用于平台判分，除 correctOptionIds / expectedKeywords 两个键位外，不得出现在题干、选项文本、hint 或任何解释里
 params: { temperature: 0.5, maxTokens: 64000, failurePolicy: propagate }
 deltaOutput: false

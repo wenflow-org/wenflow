@@ -73,6 +73,13 @@ function toggle(e: MouseEvent, on: boolean) {
   color: inherit;
   cursor: pointer;
   border-radius: var(--mk-radius-sm);
+  /* 2026-12-06 用户走查：开态原先是高饱和荧光绿轨道 + 暗色旋钮，像霓虹灯。
+     改为低饱和轨道（与中性面混色），旋钮亮色；绿色只做「开」的语义提示，不抢视线。 */
+  --mk-switch-track-on: color-mix(in srgb, var(--mk-green) 28%, var(--mk-surface-3));
+  --mk-switch-track-warn: color-mix(in srgb, var(--mk-amber) 28%, var(--mk-surface-3));
+  /* 旋钮恒为亮面：用「实心底上的白色」（--mk-on-fill，明暗同值）兑一点墨，两个主题都近似白。
+     不能拿 --mk-ink 与 --mk-surface 混色——暗色下两者都是深色，会混出一颗黑芯（2026-12-06 走查实测 #353638）。 */
+  --mk-switch-knob: color-mix(in srgb, var(--mk-on-fill) 90%, var(--mk-ink));
 }
 .mk-switch:disabled { cursor: not-allowed; opacity: 0.55; }
 .mk-switch:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; }
@@ -94,13 +101,21 @@ function toggle(e: MouseEvent, on: boolean) {
   width: 14px;
   height: 14px;
   border-radius: 999px;
-  background: var(--mk-surface);
+  background: var(--mk-switch-knob);
+  border: 1px solid color-mix(in srgb, var(--mk-ink) 12%, transparent);
+  box-sizing: border-box;
   transition: transform 0.15s var(--mk-ease-out);
 }
-.mk-switch--on .mk-switch__track { background: var(--mk-green); border-color: var(--mk-green); }
+.mk-switch--on .mk-switch__track {
+  background: var(--mk-switch-track-on);
+  border-color: color-mix(in srgb, var(--mk-green) 38%, var(--mk-line));
+}
 .mk-switch--on .mk-switch__knob { transform: translateX(16px); }
 /* 已开启但未就绪：仍是「开」，颜色改琥珀——绿色只留给「开了且能跑」 */
-.mk-switch--warn.mk-switch--on .mk-switch__track { background: var(--mk-amber); border-color: var(--mk-amber); }
+.mk-switch--warn.mk-switch--on .mk-switch__track {
+  background: var(--mk-switch-track-warn);
+  border-color: color-mix(in srgb, var(--mk-amber) 38%, var(--mk-line));
+}
 .mk-switch--warn .mk-switch__state { color: var(--mk-amber); font-weight: 700; }
 .mk-switch__label { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-ink); }
 .mk-switch__state { font-size: var(--mk-fs-micro); color: var(--mk-muted); white-space: nowrap; }

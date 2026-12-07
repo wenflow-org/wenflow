@@ -51,16 +51,16 @@ fields:
     type: string
     desc: "一句人话归因（≤40 字），必须点名 evidence 里的具体卡点名；与已学会名单冲突时写清张力；不出现内部字段名与数值"
   - name: claim
-    type: string
+    type: string?
     desc: "可选：一条可证伪断言（≤60 字），只在有把握时输出"
   - name: checkOn
-    type: string
+    type: string?
     desc: "可选：断言检验时机，next_lesson | next_task"
   - name: expect
-    type: string
+    type: string?
     desc: "可选：断言期望（如仍不稳 / 已能独立完成）"
   - name: evidenceRefs
-    type: "string[]"
+    type: "string[]?"
     desc: "可选：引用的证据 id（必须来自输入 evidence）"
 constraints:
   - 不输出掌握度、难度、时长等数值

@@ -2,12 +2,13 @@
  * 系统设置页（2026-11-01 用户「这四个拆出来，和模型与接入作为一个页面，
  * 但是模型与接入要改名字了」）。
  *
- * 合并后的形状：一个宿主 + 四个并列页签（模型与接入 / 数据导出 / 会话安全 / 访问与安全）。
+ * 合并后的形状：一个宿主 + 四个并列页签（模型与外部接入 / 数据导出 / 会话安全 / 访问与安全）。
+ * 2026-12-06：插件页签下线，联网搜索并入「模型与外部接入」。
  * 2026-11-11：运维工具页签下线，事件投递处置并入健康中心（?tab=tools 由路由改投 /admin/health-center）。
  * 本文件守住四件容易在后续改动中走形的事：
- *  1) 四个页签都在位，且默认落在「模型与接入」；
+ *  1) 四个页签都在位，且默认落在「模型与外部接入」；
  *  2) ?tab= 是宿主自己的键：只做成员校验、不认识的回落首页签且不改写地址栏；
- *  3) 「模型与接入」面板懒挂载 + v-show 常驻——它在切页签时**不能**被销毁，
+ *  3) 「模型与外部接入」面板懒挂载 + v-show 常驻——它在切页签时**不能**被销毁，
  *     否则未保存的接入配置会静默丢掉（它的 onBeforeRouteLeave 拦不住同 route 的 ?tab= 变化）；
  *  4) 页头保持干净——「刷新注册表」已收进那张卡的右上图标钮（2026-11-03 用户
  *     「最右上角那个多余的按钮…保持顶部干净」），任何页签、任何挂载形态都不再出现在页头。
@@ -98,7 +99,6 @@ vi.mock('@/utils/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } })
 
 import SystemSettings from '../SystemSettings.vue'
 import ApiConfig from '../ApiConfig.vue'
-import Addons from '../Addons.vue'
 import DataExportPanel from '../DataExportPanel.vue'
 import SessionSecurity from '../SessionSecurity.vue'
 import AccessControl from '../AccessControl.vue'
@@ -117,18 +117,18 @@ async function mountHost(route = '/admin/system-settings') {
   return { wrapper, router }
 }
 
-describe('系统设置宿主：五个页签', () => {
+describe('系统设置宿主：四个页签', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
-  it('页签依次是 模型与接入 / 插件 / 数据导出 / 会话安全 / 访问与安全，且不挂计数角标', async () => {
+  it('页签依次是 模型与外部接入 / 数据导出 / 会话安全 / 访问与安全，且不挂计数角标', async () => {
     const { wrapper } = await mountHost()
     const tabs = wrapper.findAll('.tabs .tab').map((t) => t.text())
-    expect(tabs).toEqual(['模型与接入', '插件', '数据导出', '会话安全', '访问与安全'])
+    expect(tabs).toEqual(['模型与外部接入', '数据导出', '会话安全', '访问与安全'])
     expect(wrapper.findAll('.tab__count')).toHaveLength(0)
     wrapper.unmount()
   })
 
-  it('无 ?tab= 时默认落在模型与接入，并把 tab 补进地址栏（后退历史才有锚点）', async () => {
+  it('无 ?tab= 时默认落在模型与外部接入，并把 tab 补进地址栏（后退历史才有锚点）', async () => {
     const { wrapper, router } = await mountHost()
     await flushPromises()
     expect(router.currentRoute.value.query.tab).toBe('api')
@@ -137,7 +137,6 @@ describe('系统设置宿主：五个页签', () => {
   })
 
   it.each([
-    ['addons', Addons, '#ss-panel-addons'],
     ['export', DataExportPanel, '#ss-panel-export'],
     ['security', SessionSecurity, '#ss-panel-security'],
     ['access', AccessControl, '#ss-panel-access'],
@@ -145,6 +144,14 @@ describe('系统设置宿主：五个页签', () => {
     const { wrapper } = await mountHost(`/admin/system-settings?tab=${key}`)
     expect(wrapper.findComponent(comp as never).exists()).toBe(true)
     expect(wrapper.find(sel).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('插件旧页签键不再作为宿主页签：?tab=addons 静默回落首页签', async () => {
+    const { wrapper, router } = await mountHost('/admin/system-settings?tab=addons')
+    await flushPromises()
+    expect(wrapper.find('#ss-panel-api').exists()).toBe(true)
+    expect(router.currentRoute.value.query.tab).toBe('addons')
     wrapper.unmount()
   })
 
@@ -166,7 +173,7 @@ describe('系统设置宿主：五个页签', () => {
       wrapper.unmount()
       return has
     }
-    for (const t of ['api', 'addons', 'export', 'security', 'access']) {
+    for (const t of ['api', 'export', 'security', 'access']) {
       expect(await at(t), `tab=${t} 不该出现页面级刷新注册表`).toBe(false)
     }
   })
@@ -206,15 +213,14 @@ describe('切页签不得丢掉未保存的接入配置', () => {
     wrapper.unmount()
   })
 
-  it('进过「模型与接入」之后，其余三个页签照常渲染（2026-11-02 空白页回归）', async () => {
+  it('进过「模型与外部接入」之后，其余三个页签照常渲染（2026-11-02 空白页回归）', async () => {
     /* 回归：其余页签一度写成 `v-if="apiMounted" v-show=…` 那条链上的 v-else-if。
-       apiMounted 一旦为真就再不变假，v-else-if 只在链头为假时求值——于是「先看过模型与接入」
+       apiMounted 一旦为真就再不变假，v-else-if 只在链头为假时求值——于是「先看过模型与外部接入」
        之后再点任何页签都是空白，且不报错。下面的 it.each 用「每个页签各挂一次新宿主」跑，
        apiMounted 每次都是 false，正好绕开这条路径，所以必须在这里串起来测。 */
     const { wrapper, router } = await mountHost('/admin/system-settings?tab=api')
     expect(wrapper.findComponent(ApiConfig).exists()).toBe(true)
     const cases = [
-      ['addons', Addons, '#ss-panel-addons'],
       ['export', DataExportPanel, '#ss-panel-export'],
       ['security', SessionSecurity, '#ss-panel-security'],
       ['access', AccessControl, '#ss-panel-access'],
@@ -266,7 +272,7 @@ describe('宿主宽度：全宽左对齐，不再收成居中版心', () => {
 describe('嵌入态：面板不自带页头', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
-  it('模型与接入嵌入时不出自己的 MkPageHead（页头归宿主）', async () => {
+  it('模型与外部接入嵌入时不出自己的 MkPageHead（页头归宿主）', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/:page?', component: { template: '<div/>' } }] })
     await router.push('/admin/system-settings?tab=api')
     await router.isReady()
@@ -283,7 +289,7 @@ describe('嵌入态：面板不自带页头', () => {
     await router.isReady()
     const w = mount(ApiConfig, { global: { plugins: [router], stubs: { MkLoading: true } } })
     await flushPromises()
-    expect(w.find('.mk-pagehead__title').text()).toBe('模型与接入')
+    expect(w.find('.mk-pagehead__title').text()).toBe('模型与外部接入')
     expect(w.findAll('.mk-pagehead__actions > button')).toHaveLength(0)
     // 重读本机注册表那只刷新图标钮已撤（2026-11-04 用户「不要有刷新」），
     // 上游清单只剩左栏一条出口，页头与卡片都不再挂刷新动作

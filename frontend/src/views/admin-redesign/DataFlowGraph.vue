@@ -387,21 +387,33 @@
       </div>
     </div>
 
-    <!-- 数据族图例 -->
-    <div v-if="flow && flow.families.length" title="芯片右端「→ 目标」= 移交去向（阶段 / Skill）。没有去向标记的字段不流向下一阶段：公开回复类直接给学习者，内部字段留在本阶段。" class="dfg-legend" :class="{ 'is-dimmed': !!focusKey && !familyFocus }">
-      <button
-        v-for="f in flow.families.slice(0, 12)"
-        :key="f.name"
-        type="button"
-        class="dfg-legend__item"
-        :class="{ 'is-on': familyFocus === f.name }"
-        @click="toggleFamily(f.name)"
-        @mouseenter="hoverFamily = f.name"
-        @mouseleave="hoverFamily = ''"
-      >
-        <i class="dfg-legend__dot"></i>{{ f.name }}<b>{{ f.count }}</b>
-      </button>
-    </div>
+    <!-- 数据族筛选：默认只露一枚「数据族 N」开关，避免一排 7–12 个名字常驻抢视线。
+         点开的浮层保留原筛选能力（点击族名切换高亮），图例文字不再铺满画布底边。 -->
+    <details
+      v-if="flow && flow.families.length"
+      class="dfg-legend"
+      :class="{ 'is-dimmed': !!focusKey && !familyFocus }"
+    >
+      <summary class="dfg-legend__summary" title="按数据族筛选/高亮，芯片右端「→ 目标」= 移交去向">
+        <span class="dfg-legend__summary-label">数据族</span>
+        <b class="dfg-legend__summary-count">{{ flow.families.length }}</b>
+        <span class="dfg-legend__chev" aria-hidden="true">⌄</span>
+      </summary>
+      <div class="dfg-legend__panel">
+        <button
+          v-for="f in flow.families.slice(0, 12)"
+          :key="f.name"
+          type="button"
+          class="dfg-legend__item"
+          :class="{ 'is-on': familyFocus === f.name }"
+          @click="toggleFamily(f.name)"
+          @mouseenter="hoverFamily = f.name"
+          @mouseleave="hoverFamily = ''"
+        >
+          <i class="dfg-legend__dot"></i>{{ familyZh(f.name) }}<b>{{ f.count }}</b>
+        </button>
+      </div>
+    </details>
     <!-- 芯片去向图例（2026-11-11 困惑测试 #57）2026-11-29 降噪：整段收进 .dfg-legend 的 title。 -->
 
     <!-- 字段详情抽屉（只读检视 + 复制字段定位，修改交给 AI / 仓库文件） -->
@@ -415,7 +427,7 @@
           <header class="mk-drawer__head">
             <div class="mk-drawer__heading">
               <h3 class="mk-drawer__title mono">{{ selected.fieldId }}</h3>
-              <p class="mk-drawer__sub">{{ selected.description || '—' }}</p>
+              <p class="mk-drawer__sub">{{ cleanFieldDescription(selected.description) || '—' }}</p>
             </div>
             <button type="button" class="mk-drawer__close" aria-label="关闭" @click="selected = null">✕</button>
           </header>
@@ -484,13 +496,31 @@
                 </div>
                 <div>
                   <span>数据族</span>
-                  <strong>
-                    <span class="dfg-dl__family" :style="{ background: selected.hue }"></span>{{ selected.family }}
+                  <strong :title="selected.family">
+                    <span class="dfg-dl__family" :style="{ background: selected.hue }"></span>{{ familyZh(selected.family) }}
                   </strong>
                 </div>
                 <div>
                   <span>类型</span>
                   <strong class="mono">{{ selected.valueType || '—' }}</strong>
+                </div>
+                <div class="dfg-fact--wide">
+                  <span>必填与角色</span>
+                  <strong>{{ selected.role ? roleLabel(selected.role) : '未声明' }}<template v-if="roleHint(selected.role)"> · {{ roleHint(selected.role) }}</template></strong>
+                </div>
+                <div class="dfg-fact--wide">
+                  <span>流转约束</span>
+                  <strong>{{ renderLabel(selected.render) }} · {{ selected.accumulate ? '跨轮累积' : '单轮生效' }} · {{ lockLabel(selected.lockLevel) }}<template v-if="selected.internal"> · 内部字段</template></strong>
+                </div>
+                <div v-if="selectedConstraints.enumValues.length" class="dfg-fact--wide">
+                  <span>枚举取值</span>
+                  <div class="dfg-enum-list">
+                    <span v-for="v in selectedConstraints.enumValues" :key="v" class="dfg-enum-pill mono">{{ v }}</span>
+                  </div>
+                </div>
+                <div v-if="selectedConstraints.notes.length" class="dfg-fact--wide">
+                  <span>契约与格式</span>
+                  <strong>{{ selectedConstraints.notes.join('；') }}</strong>
                 </div>
                 <div v-if="selected.notes" class="dfg-fact--wide">
                   <span>备注</span>
@@ -558,7 +588,7 @@ import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import FlowChipGroups from './FlowChipGroups.vue'
 import FieldLineageBar from './FieldLineageBar.vue'
 import { AGENT_TONES, openSubPage } from './store'
-import { stageZh } from './orchestratorCopy'
+import { cleanFieldDescription, extractFieldConstraints, familyZh, stageZh } from './orchestratorCopy'
 
 /* ================= props / emits（与 FieldFlowGraph 同接口，Orchestrator 无缝替换） ================= */
 const props = defineProps<{ stage: string; focusFamily?: string; driftFields?: string[] }>()
@@ -1437,6 +1467,12 @@ function openField(c: FlowChip) {
   selected.value = c
   focusId.value = c.id
 }
+const selectedConstraints = computed(() => extractFieldConstraints(selected.value?.description))
+function roleHint(role: string): string {
+  if (!role) return ''
+  const meta = detailByStage.value[active.value]?.promptRoleMeta
+  return meta?.find((m) => m.id === role)?.hint || ''
+}
 useEscape(() => !!selected.value, () => { selected.value = null })
 /* 遮罩关闭守卫（useMaskClose：按下与松开都落在遮罩上才关）：防在抽屉内选中/拖动文本、
    或从画布拖选字段到遮罩松手时误关（同 GoalConversations/OpsContent 接法） */
@@ -1608,6 +1644,7 @@ function stepHue(step: FlowStep): string {
   background: var(--mk-graph-canvas);
   overflow: hidden;
   box-shadow: none;
+  /* 画布工作台吃满面板：宽屏下空白页比内容高度更浪费，点阵底铺满整屏才像「工作台」。 */
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
@@ -1722,16 +1759,12 @@ function stepHue(step: FlowStep): string {
 /* 三段并列：上游 | 本阶段 | 下游（2026-10-13 用户：核心是让运营可视化看到配合关系）。
    列间距 96 = 连线走廊（同列 Bus 与跨列贝塞尔都走这里，busX 最远到卡右缘 +40）。
    整组居中：宽视口下三列未必铺满，居中后左右留白对称（内容仍可压缩，不会顶出滚动条）。 */
-.dfg-cols { display: flex; align-items: flex-start; justify-content: center; gap: 96px; }
+.dfg-cols { display: flex; align-items: flex-start; justify-content: stretch; gap: clamp(28px, 4vw, 96px); width: 100%; }
 .dfg-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-/* 上下游两列按字段名宽度给（芯片名 nowrap 省略号，列太窄会截断名字，运营要看到全名）；
-   本阶段列吃剩余宽度（步骤卡里的芯片最多）。都可压缩，窄了先压两侧。 */
-.dfg-col--up, .dfg-col--down { flex: 0 1 400px; }
-/* 本阶段列吃剩余宽但要封顶（2026-10-13 用户：单看步骤卡「不那么宽，高一些」）：
-   原先 flex-grow 无上限，goal 档单卡被拉到 1064px 的扁条、芯片只铺 3 行；
-   封顶后卡变窄、芯片多铺几行 → 卡片变方（与右侧窄高的出口列也协调些）。
-   720 是权衡值：再窄（~570，教学档五列挤压后的实际宽）芯片名会频繁截断。 */
-.dfg-col--main { flex: 1 1 520px; max-width: 720px; }
+/* 三段并列吃满画布：宽屏下不再把内容缩在 720px 阅读栏里居中，左右两列各给一档宽度，
+   本阶段列吃剩余空间。内容多于视口时仍由 .dfg-view 滚动。 */
+.dfg-col--up, .dfg-col--down { flex: 0 1 clamp(260px, 22vw, 400px); }
+.dfg-col--main { flex: 1 1 auto; max-width: none; }
 /* 收窄档折回单列栈（= 改动前的形态）：列容器退场，卡片直接按 DOM 序排进单列，
    走廊回到右侧内边距 84。连线无需分档——renderEdges 按「是不是同一列」自适配。
    用**容器查询**而不是媒体查询：本布局的可用宽度取决于面板（侧栏展开/折叠差 220px），
@@ -1739,8 +1772,11 @@ function stepHue(step: FlowStep): string {
    容器尺寸取的是未缩放的视口宽，所以滚轮缩放不影响这条断点。 */
 @container (max-width: 1100px) {
   .dfg-pipe { padding-right: 84px; }
-  .dfg-cols { flex-direction: column; gap: 14px; }
+  .dfg-cols { flex-direction: column; gap: 14px; align-items: stretch; }
   .dfg-col { display: contents; }
+  /* 折成单列后不再保留 720px 阅读栏：卡片吃满画布，右侧不再挂一整块空白 */
+  .dfg-step, .dfg-gate { width: 100%; }
+  .dfg-gate-anchor { width: 100%; }
 }
 .dfg-pipe.is-dimmed { opacity: 1; }
 /* 缩放读数（工具栏右端）：定宽 + 等宽数字，比例变化时按钮与左邻元素不跳 */
@@ -1944,15 +1980,55 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
 .dfg-gate .dfg-groups { margin-top: 9px; }
 .dfg-step__row > .dfg-groups { flex: 1; }
 
-/* 图例（数据族） */
+/* 数据族筛选（2026-12-06）：从「常驻一排族名+计数」收成单枚开关 + 浮层。
+   画布底边不再被 7–12 段文字占满，族名只在需要筛选时展开。 */
 .dfg-legend {
-  display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
-  padding: 8px 14px;
-  border: 1px solid var(--mk-line); border-radius: var(--mk-radius-xl);
-  background: var(--mk-surface);
+  position: relative;
+  align-self: flex-start;
   margin-top: 10px;
 }
-.dfg-legend.is-dimmed { opacity: 0.55; }
+.dfg-legend.is-dimmed { opacity: 0.6; }
+.dfg-legend__summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-xl);
+  background: var(--mk-surface);
+  color: var(--mk-muted);
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+.dfg-legend__summary::-webkit-details-marker { display: none; }
+.dfg-legend[open] > .dfg-legend__summary {
+  border-color: var(--mk-blue);
+  color: var(--mk-ink);
+}
+.dfg-legend__summary:hover { background: var(--mk-blue-bg); }
+.dfg-legend__summary-count { color: var(--mk-faint); font-variant-numeric: tabular-nums; }
+.dfg-legend__chev { color: var(--mk-faint); transition: transform 0.15s ease; }
+.dfg-legend[open] .dfg-legend__chev { transform: rotate(180deg); }
+.dfg-legend__panel {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: max-content;
+  max-width: 560px;
+  padding: 8px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-xl);
+  background: var(--mk-surface);
+  box-shadow: var(--mk-shadow-pop);
+}
 .dfg-legend__item {
   display: inline-flex; align-items: center; gap: 5px;
   padding: 2px 8px; border-radius: var(--mk-radius-sm);
@@ -2030,6 +2106,17 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
 .dfg-locator[open] > .dfg-locator__sum::before { transform: rotate(90deg); }
 .dfg-locator__sum em { font-style: normal; font-weight: 400; color: var(--mk-faint); }
 .dfg-locator__facts { padding: 0 12px 10px; }
+.dfg-enum-list { display: flex; flex-wrap: wrap; gap: 5px; }
+.dfg-enum-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--mk-radius-sm);
+  border: 1px solid var(--mk-line);
+  background: var(--mk-surface-2);
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-ink);
+}
 
 /* 只读说明（原型 .note 语气：浅底、muted、微字号） */
 .dfg-note { margin: 0; padding: 10px 12px; border-radius: var(--mk-radius-xl); background: var(--mk-surface-3); color: var(--mk-muted); font-size: var(--mk-fs-micro); line-height: 1.6; }

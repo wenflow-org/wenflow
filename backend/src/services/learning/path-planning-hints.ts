@@ -332,9 +332,7 @@ export function derivePlanningHints(
   // 只收紧上界，不拍死数字（数字仍由 LLM 在区间内定）；且**不用单点区间**，
   // 与不变量 A（区间永不为单点，见下方出口收束）兼容：最坏 2 段 × 2 任务 × 15 分钟 = 60 分钟。
   // 缺失 triage 时，本分支不生效，行为与今天完全一致。
-  // 词表兼容：Goal 产出的是 oneoff（goal-conversation.yaml），历史/回放数据用 once，
-  // 两者语义相同；此前只认 once 导致真实 Goal 输出永远命中不了「一节课」钳制。
-  const isOneOff = triage?.recurrence === 'once' || triage?.recurrence === 'oneoff';
+  const isOneOff = triage?.recurrence === 'oneoff';
   let oneSittingLocked = false;
   if (triage && triage.transferable === false && isOneOff) {
     oneSittingLocked = true;

@@ -311,10 +311,10 @@ describe('字段旅程画布缩放接线（2026-10-13 用户：这里也要支�
     expect(DataFlowGraphSource).toContain('const dstAnchorLeft = !sameCol && dstIsRight')
     // far 只对同列成立：跨列边线不该被「纵向跨度大」降级成端口徽标
     expect(DataFlowGraphSource).toContain('const mode: EdgeMode = sameCol && spanY > FAR_SPAN ? \'far\' : \'near\'')
-    // 本阶段列封顶 + 整组居中（2026-10-13 用户：步骤卡「不那么宽，高一些」）——
-    // 无上限的 flex-grow 会把单卡拉成 1064px 扁条，芯片只铺 3 行
-    expect(DataFlowGraphSource).toContain('.dfg-col--main { flex: 1 1 520px; max-width: 720px; }')
-    expect(DataFlowGraphSource).toContain('justify-content: center;')
+    /* 2026-12-06 用户「我要满屏」：三段并列吃满画布宽，本阶段列取消 720px 阅读栏封顶；
+       上下游列按视口给 260–400px，剩余全部给本阶段。 */
+    expect(DataFlowGraphSource).toContain('.dfg-col--main { flex: 1 1 auto; max-width: none; }')
+    expect(DataFlowGraphSource).toContain('justify-content: stretch;')
   })
 
   it('字段芯片 tooltip 双层结构（2026-10-14 用户：业务名 + 技术查验）', () => {
@@ -377,7 +377,7 @@ describe('buildFieldLineage 跨阶段字段血缘（2026-12-02）', () => {
     ],
   }
 
-  it('goal understanding → goal-agent 转交 → path-agent 归一化 → path-planning 消费', () => {
+  it('goal understanding → goal-agent 转交 → path-planning 直接消费（去归一化）', () => {
     const nodes = buildFieldLineage(
       'goal',
       ['understanding.surface_goal'],
@@ -388,16 +388,13 @@ describe('buildFieldLineage 跨阶段字段血缘（2026-12-02）', () => {
     expect(nodes.map((n) => `${n.stageId}:${n.agentId}:${n.role}`)).toEqual([
       'goal:skill:goal-conversation:produce',
       'goal:goal-agent:transit',
-      'path:path-agent:normalize',
       'path:skill:path-planning:consume',
     ])
-    const norm = nodes.find((n) => n.role === 'normalize')!
-    // 归一化节点用桥接层真实产物代表（normalizedInput.*），不是把原字段硬改个名字
-    expect(norm.fields).toContain('normalizedInput.learnerProfile.backgroundExperience')
-    expect(norm.note).toContain('PathCoordinator')
+    const consume = nodes.find((n) => n.role === 'consume')!
+    expect(consume.fields).toContain('normalizedInput.learnerProfile.backgroundExperience')
   })
 
-  it('path milestones → path-agent 转交 → teaching-agent 归一化 → teaching-turn 消费', () => {
+  it('path milestones → path-agent 转交 → teaching-turn 直接消费', () => {
     const nodes = buildFieldLineage(
       'path',
       ['milestones.title'],
@@ -408,7 +405,6 @@ describe('buildFieldLineage 跨阶段字段血缘（2026-12-02）', () => {
     expect(nodes.map((n) => `${n.stageId}:${n.agentId}:${n.role}`)).toEqual([
       'path:skill:path-planning:produce',
       'path:path-agent:transit',
-      'teaching:teaching-agent:normalize',
       'teaching:skill:teaching-turn:consume',
     ])
     expect(nodes[nodes.length - 1].fields).toContain('classroomContext')
@@ -441,8 +437,8 @@ describe('跨阶段追踪接线（2026-12-02）', () => {
     expect(FieldLineageBarSource).toContain('buildFieldLineage')
     expect(FieldLineageBarSource).toContain("produce: '产出'")
     expect(FieldLineageBarSource).toContain("transit: '转交'")
-    expect(FieldLineageBarSource).toContain("normalize: '归一化'")
     expect(FieldLineageBarSource).toContain("consume: '消费'")
+    expect(FieldLineageBarSource).not.toContain("normalize: '归一化'")
   })
 })
 

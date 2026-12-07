@@ -561,17 +561,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     noPromptFile: true
   },
   {
-    id: 'skill:text-to-image',
-    name: '文生图 Skill',
-    description: '调用外部文生图 provider（Agnes / OpenAI 兼容端点）按 prompt 生成图片',
-    category: 'tool',
-    kind: 'skill',
-    runtimeEnabled: true,
-    userVisible: false,
-    monitoringGroup: 'Tool',
-    noPromptFile: true
-  },
-  {
     id: 'skill:decision-gate',
     name: '决策闸门 Skill',
     description: '调用外部决策模型（Clef / jev 系）把一段材料与一组带类型的问题转成概率化判定（choice/noul/score）',

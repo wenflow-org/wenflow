@@ -13,6 +13,7 @@ import {
 import { assessStageMetaLessons, assessStageNarration } from '../../services/learning/generation/stage-subtask-quality';
 import { assessMaterialRefCoverage } from '../../services/materials/material-ref-coverage.service';
 import type { PromptMaterial } from '../../services/materials/material-prompt-projection';
+import { splitConditionalRules, selectApplicableItems } from '../../services/prompt-lab/conditional-rules';
 import { logger } from '../../utils/logger';
 
 const STAGE_DESIGNER_MAX_TOKENS = 64000;
@@ -26,6 +27,13 @@ const STAGE_DESIGNER_TEMPERATURE = 0.3;
 // File-as-Truth：systemPrompt 以 prompts/core/path-task-design.yaml 为唯一事实源（与其他 skill 一致），
 // 避免代码内嵌副本与文件/DB 漂移导致 drift 检测永久误报。
 export const STAGE_DESIGNER_PROMPT = loadPromptFile('skill:path-task-design')?.systemPrompt || '';
+
+/**
+ * 条件条款（〔when:…〕）：条件不成立时从 system 摘出、只在成立时注入载荷尾部（同一实现在
+ * services/prompt-lab/conditional-rules，teaching-turn 共用）。取默认产物编译出的规则做清单；
+ * system 前缀只留常驻规则，保证可缓存。
+ */
+const STAGE_DESIGNER_CONDITIONAL_RULES = splitConditionalRules(STAGE_DESIGNER_PROMPT).rules;
 
 export const stageDesignerDefinition: SkillDefinition = {
   name: 'path-task-design',
@@ -337,9 +345,18 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
       defaultSystemPrompt: STAGE_DESIGNER_PROMPT,
       requireActivePrompt: true,
       caller: { skillId: 'path-task-design' },
+      // 条件条款按需注入（同一实现在 services/prompt-lab/conditional-rules）：
+      // system 里只留常驻规则（稳定 → 可缓存），条件成立才把条目放进载荷尾部。
+      prepareSystemPrompt: (systemPrompt) => splitConditionalRules(systemPrompt).stable,
       // 稳定前缀（默认启用；PAYLOAD_STABLE_PREFIX=0 回退旧序）：整条路径级常量前置，
       // milestone/previousMilestone/repairHints 等逐里程碑变化项后置。
-      buildUserPayload: (payload) => (process.env.PAYLOAD_STABLE_PREFIX !== '0'
+      buildUserPayload: (payload) => {
+        const applicableConditional = selectApplicableItems(STAGE_DESIGNER_CONDITIONAL_RULES, payload);
+        const conditionalRules = applicableConditional.length > 0
+          ? '【本轮适用规则】以下条款按本轮输入按需下发（承接常驻的执行规则与边界约束，同等生效）：\n'
+            + applicableConditional.map((item) => (item.kind === 'constraint' ? '- 【边界约束】' : '- ') + item.text).join('\n')
+          : null;
+        const base = process.env.PAYLOAD_STABLE_PREFIX !== '0'
         ? {
             cognitiveCore: payload.cognitiveCore,
             normalizedInput: stripNestedMaterials(payload.normalizedInput),
@@ -364,6 +381,7 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
             // 打「已注入」日志，但本白名单此前未带 ⇒ 键在 skill 边界被静默丢弃，模型侧从未见过它。
             // 与 previousStageOutcome 同型写成恒发键：未注入时发 null，便于从载荷直方图核对是否为空。
             allPreviousStageTasks: payload.allPreviousStageTasks || null,
+            conditionalRules,
           }
         : {
             milestone: payload.milestone || null,
@@ -380,7 +398,10 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
             previousStageOutcome: payload.previousStageOutcome || null,
             supplementRequest: payload.supplementRequest || null,
             allPreviousStageTasks: payload.allPreviousStageTasks || null,
-          }),
+            conditionalRules,
+          };
+        return base;
+      },
       normalizeOutput: (parsed, payload) => {
         const subtasks = withMaterialRefs(
           normalizeSubtasks(parsed?.subtasks, normalizeString(payload?.milestone?.coreConcept)),

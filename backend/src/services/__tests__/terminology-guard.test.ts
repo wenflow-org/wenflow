@@ -165,7 +165,13 @@ describe('前端术语单源守卫（阶段 1D）', () => {
       const re = /<th\b[^>]*>([\s\S]*?)<\/th>/g;
       let m: RegExpExecArray | null;
       while ((m = re.exec(src)) !== null) {
-        const text = m[1].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+        // 表头文本可能来自插值（{{ familyZh(g.family) }}）：变量名/函数名天然 camelCase，
+        // 那不是「把字段名直出成表头」。先剥标签、再剥 mustache，只校验字面文案。
+        const text = m[1]
+          .replace(/<[^>]*>/g, ' ')
+          .replace(/\{\{[\s\S]*?\}\}/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
         if (!text || allow.has(text)) continue;
         expect(/[a-z][A-Z]/.test(text)).toBe(false);
       }

@@ -49,7 +49,7 @@
           <tr class="ft__group-head">
             <th scope="colgroup" :colspan="7">
               <span class="ft__group-dot" :style="{ background: g.hue }"></span>
-              <span class="ft__group-name">{{ g.family }}</span>
+              <span class="ft__group-name" :title="g.family">{{ familyZh(g.family) }}</span>
               <span class="ft__group-count">{{ g.rows.length }} 个字段</span>
               <span v-for="flag in groupFlags(g)" :key="flag" class="mk-badge mk-badge--muted ft__group-flag">{{ flag }}</span>
             </th>
@@ -64,6 +64,7 @@
                 @click="emit('open', r.chip)"
               >{{ r.label }}</button>
               <span class="ft__id mono" :title="r.fieldId">{{ r.fieldId }}</span>
+              <span v-if="r.fieldId === 'clarification'" class="mk-badge mk-badge--muted ft__source" title="澄清契约是唯一真相源，其余兼容字段由后端派生">事实源</span>
             </td>
             <td class="ft__producer">
               <!-- 单行单一产出方（2026-12-05 收尾第 3 轮）：此前每个产出方占两行
@@ -73,6 +74,12 @@
                    现在只留真正写这个字段的那一个（skill 优先），标识合并进一行、
                    完整链路退到 title。转交关系由「流向」列表达，不在这里复读。 -->
               <span
+                v-if="r.derivedFrom"
+                class="ft__producer-name mono"
+                :title="`兼容字段：由后端从 ${r.derivedFrom} 派生，路由里的产出方是历史声明`"
+              >后端派生 · {{ r.derivedFrom }}</span>
+              <span
+                v-else
                 class="ft__producer-name"
                 :class="{ 'is-mono': r.producers.length === 0 }"
                 :title="producerTitle(r)"
@@ -85,6 +92,11 @@
             <td class="ft__type mono">
               <span v-if="r.valueType">{{ r.valueType }}</span>
               <span v-else class="mk-na">—</span>
+              <span
+                v-if="r.enumCount > 0 || r.constraintHint || r.derivedFrom"
+                class="mk-badge mk-badge--muted ft__constraint"
+                :title="r.constraintHint"
+              >{{ r.derivedFrom ? '派生' : r.enumCount > 0 ? `枚举 ${r.enumCount}` : '含约束' }}</span>
             </td>
             <td class="ft__flow">
               <div class="ft__chips">
@@ -130,6 +142,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { groupChips, type FlowChip, type FlowChipGroup } from './dataFlow'
+import { extractFieldConstraints, familyZh } from './orchestratorCopy'
 
 interface RoleMeta { id: string; label: string; hint: string }
 
@@ -248,6 +261,10 @@ interface MergedRow {
   producers: Array<{ agentId: string; label: string }>
   flows: FlowChip['toTags']
   consumers: string[]
+  enumCount: number
+  constraintHint: string
+  /** 兼容字段的派生来源（描述里的「后端由 clarification 派生兼容」） */
+  derivedFrom: string | null
 }
 
 function matchConsumers(producers: Array<{ agentId: string }>, fieldId: string): string[] {
@@ -284,6 +301,11 @@ function mergeByField(chips: FlowChip[]): MergedRow[] {
   for (const c of chips) {
     let row = map.get(c.fieldId)
     if (!row) {
+      const parsed = extractFieldConstraints(c.description)
+      const hintParts: string[] = []
+      if (parsed.derivedFrom) hintParts.push(`派生自 ${parsed.derivedFrom}（后端兼容字段，非模型直出）`)
+      if (parsed.enumValues.length) hintParts.push(`枚举：${parsed.enumValues.join(' | ')}`)
+      if (parsed.notes.length) hintParts.push(parsed.notes.join(' · '))
       row = {
         chip: c,
         fieldId: c.fieldId,
@@ -298,6 +320,9 @@ function mergeByField(chips: FlowChip[]): MergedRow[] {
         producers: [],
         flows: [],
         consumers: [],
+        enumCount: parsed.enumValues.length,
+        constraintHint: hintParts.join('\n'),
+        derivedFrom: parsed.derivedFrom,
       }
       map.set(c.fieldId, row)
     }
@@ -564,7 +589,9 @@ function marksOf(r: MergedRow): string[] {
 }
 
 /* 类型名是一个整体 token（`array<object>`），断行只会产生 `array<stri|ng>` 这种假值 */
+.ft__source { margin-top: 3px; }
 .ft__type { color: var(--mk-muted); white-space: nowrap; }
+.ft__constraint { margin-left: 6px; vertical-align: middle; }
 .ft__role { white-space: nowrap; }
 
 /* flex 必须挂在 td 的内层 div 上（2026-12-05 收尾，这是「标记列错位」的真正病根）：

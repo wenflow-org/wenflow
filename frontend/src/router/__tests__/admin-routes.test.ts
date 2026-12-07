@@ -116,7 +116,7 @@ describe('Admin 路由重定向', () => {
       ['/admin/messages', '/admin/ops-hub', 'announce'],
       ['/admin/announcements', '/admin/ops-hub', 'announce'],
       ['/admin/notifications', '/admin/ops-hub', 'inapp'],
-      // 2026-12-03：插件并入系统设置页签（下面单独断言旧路径与旧别名都改投 tab=addons）。
+      // 2026-12-06：插件页签下线，联网搜索并入「模型与外部接入」（下面单独断言旧路径改投 tab=api）。
       // 2026-11-01：运维工具/数据导出/会话安全/访问与注册 从运营中心迁入「系统设置」
       ['/admin/session-security', '/admin/system-settings', 'security'],
       // 2026-11-11：运维工具页签下线，旧入口改投健康中心（事件投递卡在那里）
@@ -131,16 +131,16 @@ describe('Admin 路由重定向', () => {
     }
   });
 
-  it('插件并入系统设置（2026-12-03）：旧独立页 / 旧别名 / 旧 ?tab= 全部改投 tab=addons', async () => {
+  it('插件下线（2026-12-06）：旧独立页 / 旧别名 / 旧 ?tab= 全部改投模型与外部接入', async () => {
     for (const from of ['/admin/addons', '/admin/external-capabilities', '/admin/api-config?tab=addons']) {
       await router.push(from);
       expect(router.currentRoute.value.path, `${from} 未改投系统设置`).toBe('/admin/system-settings');
-      expect(router.currentRoute.value.query.tab, `${from} 应落到插件页签`).toBe('addons');
+      expect(router.currentRoute.value.query.tab, `${from} 应落到模型与外部接入`).toBe('api');
     }
     // 旧独立页上的非 tab 定位参数原样带走
     await router.push('/admin/addons?focus=web');
     expect(router.currentRoute.value.path).toBe('/admin/system-settings');
-    expect(router.currentRoute.value.query.tab).toBe('addons');
+    expect(router.currentRoute.value.query.tab).toBe('api');
     expect(router.currentRoute.value.query.focus).toBe('web');
   });
 

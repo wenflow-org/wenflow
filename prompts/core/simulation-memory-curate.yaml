@@ -39,7 +39,7 @@ rules:
   - struggleConcepts 每项必须给出 blocker（具体卡在哪）与 severity（low|medium|high）
   - 不要凭空发明输入里没有的概念；概念名优先取 currentTask.linkedConcept。没有 linkedConcept 时，从对话里提炼一个 2-12 字的概念名词（如"列宽比例""打印区域边界"）；**禁止把整句任务标题、动作指令或目标句当概念名**（例如"把三个导出层入口写成照着点就行的极简清单"不是概念，应拆成"导出层入口""清单步骤"）
   - 概念名必须是可复用的知识点，不是任务/动作：以动词开头的整句（"把…写成…""在…里辨认…"）一律不算概念；宁可不列，也不要污染画像先验
-  - 若学习者自认完成但自评掌握不足（**< 0.65**，例如 0.5-0.65），按「完成 ≠ 掌握」处理：归 struggle 或降低 mastered confidence（与代码侧兜底阈值一致：>= 0.65 且非卡住才记 mastered；< 0.4 视为 stuck）
+  - 若学习者自认完成但自评掌握不足（**低于 0.65**，例如 0.5-0.6），按「完成 ≠ 掌握」处理：归 struggle 或降低 mastered confidence（与代码侧兜底阈值一致：0.65 及以上且非卡住才记 mastered；低于 0.4 视为 stuck）
   - 增量判断：已在 existingKnown 中的概念，本课若无新的掌握证据（新的自评/回复证据）不要重复列入 masteredConcepts；已在 existingStruggle 中且本课仍未突破的概念，可继续列入 struggleConcepts 并在 blocker 里写明本课的新表现
   - 同一个概念名不得同时出现在 masteredConcepts 与 struggleConcepts 两处；拿不准时只保留一处
   - selfCalibration 用一句话说明这位学习者本轮的自评可靠度（如"高估倾向，自评需打折"），只做人读说明；真正的机器判决必须写进 `selfCalibrationBias`（accurate|overestimate|underestimate|unknown），两者方向必须一致。没有一致证据时 bias 写 unknown，不要硬判

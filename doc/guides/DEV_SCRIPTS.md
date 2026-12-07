@@ -194,7 +194,7 @@ node scripts/<名字>.mjs [参数]
 
 ### 3.8 外挂能力冒烟
 
-`check-web-search`（`search:check`）· `check-web-fetch`（`fetch:check`）· `check-text-to-image`（`image:check`）· `check-embedding`（`embedding:check`）· `check-mcp-client`（`mcp:check`）
+`check-web-search`（`search:check`）· `check-web-fetch`（`fetch:check`）· `check-embedding`（`embedding:check`）· `check-mcp-client`（`mcp:check`）
 
 ### 3.8.1 资料语义层评测（向量化 / 重排接入材料层）
 

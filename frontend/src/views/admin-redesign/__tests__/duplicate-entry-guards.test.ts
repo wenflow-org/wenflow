@@ -79,8 +79,8 @@ describe('重复操作入口守卫', () => {
     expect(existsSync(resolve(__dirname, '..', 'ProviderEditorDialog.vue'))).toBe(false)
   })
 
-  it('插件行不再给与成员按钮同落点的「详情 / 配置」', () => {
-    const src = read('Addons.vue')
+  it('外部检索面板不再给与成员按钮同落点的「详情 / 配置」', () => {
+    const src = read('ExternalSearchPanel.vue')
     expect(src).not.toContain('详情 / 配置')
     expect(src).not.toContain('openSkillDrawer(p.actionId)')
   })
