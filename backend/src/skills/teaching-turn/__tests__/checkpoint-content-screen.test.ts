@@ -6,8 +6,8 @@
  * ① 题面/选项算式复算（MODEL_ARITHMETIC_MISMATCH）：命中 → 整题丢弃，本轮回退为不出题
  *    （丢检查点比带错题放行安全——错算式是学生长期可见、会被记住的内容）；
  * ② 简答答案键泄漏（MODEL_ANSWER_LEAK）：要点写法照抄学生可见文本（题干/选项/hint/reply）
- *    即可骗过判分 → 该要点剔除；全部剔除 → 降级为无标准键（expectedKeywords 字段省略，
- *    judgeCheckpointAnswer 返回 null → judgedBy='model-reference'）。
+ *    即可骗过判分 → 该要点剔除；全部剔除 → 本轮不出题（2026-12-07 起不再降级为
+ *    model-reference 上屏：题面已无法区分答对答错，弱判分只会把答对记成答错）。
  * 概念名豁免：考点即概念名（每个写法归一后都等于归属概念名）的「说出概念名」型简答不误杀。
  *
  * 遥测 mock：recordDegradation 真实现会落库 degradation_events——测试绝不能碰 dev.db。
@@ -175,31 +175,27 @@ describe('screenCheckpointOutput（归一化出口接线）', () => {
     }));
   });
 
-  it('部分要点泄漏 → 剔除泄漏要点保留其余 + MODEL_ANSWER_LEAK 遥测', () => {
+  // 2026-12-07：expectedKeywords 语义收窄为「考察焦点」，简答改由主模型 rubric 独占裁决、不再做
+  // 字面命中判定。焦点词出现在 reply 里不再等于送分（照抄一句焦点词答不对一道因果题），
+  // 所以「泄漏」不再删要点、更不丢题——只留遥测。
+  it('焦点词与题面/reply 重合 → 仍原样出题（不删要点、不丢题）', () => {
     const result = screenCheckpointOutput({
       ...base,
       question: '死循环是什么？循环里忘了更新条件会导致什么问题？',
     }, '我们继续往下看。');
     expect(result).not.toBeNull();
-    expect(result?.expectedKeywords).toEqual(['退出|跳出']);
-    expect(mockRecordDegradation).toHaveBeenCalledWith(expect.objectContaining({
-      source: 'ai-teaching/teaching-turn-checkpoint',
-      faultCategory: 'MODEL_ANSWER_LEAK',
-      mitigationApplied: 'strip-leaked-keywords',
-    }));
+    expect(result?.expectedKeywords).toEqual(base.expectedKeywords);
   });
 
-  it('全部要点泄漏 → 降级为无标准键（expectedKeywords 字段省略 = model-reference 形态）', () => {
+  it('全部焦点词都出现在可见文本里 → 仍出题（改为「由语义复核裁定」，不再整题作废）', () => {
     const result = screenCheckpointOutput({
       ...base,
       hint: '想想死循环，以及怎么退出循环。',
     }, '我们聊聊死循环和怎么退出循环。');
     expect(result).not.toBeNull();
-    expect(result).not.toHaveProperty('expectedKeywords');
     expect(result?.question).toBe(base.question);
-    expect(mockRecordDegradation).toHaveBeenCalledWith(expect.objectContaining({
+    expect(mockRecordDegradation).not.toHaveBeenCalledWith(expect.objectContaining({
       faultCategory: 'MODEL_ANSWER_LEAK',
-      mitigationApplied: 'drop-answer-key-model-reference',
     }));
   });
 
@@ -266,10 +262,12 @@ describe('检查点题面完整性（2026-12-04 外部深测 P0-2）', () => {
       type: 'short_answer',
       expectedKeywords: ['边际'],
     }, '看这句话。')).not.toBeNull();
+    // 答案键用题面里没有的写法：题面把候选逐条列出（「差旅、办公用品、设备采购」）本身
+    // 不算材料缺口；但若答案键也照抄自题干，那就是另一类问题（见「全部要点泄漏」用例）。
     expect(screenCheckpointOutput({
       question: '以下三项哪个该归入常规办公：差旅、办公用品、设备采购？',
       type: 'short_answer',
-      expectedKeywords: ['办公用品'],
+      expectedKeywords: ['归类'],
     }, '想一想。')).not.toBeNull();
   });
 

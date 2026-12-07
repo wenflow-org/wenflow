@@ -296,6 +296,8 @@ export async function processStudentMessage(
     exitTicketHistory: sessionArtifacts.exitTicketHistory,
     kind: options.kind,
     message,
+    // 判分上下文（材料/板书口径）：让终检裁判带着本课口径判，不盲判
+    teachingState: session.teachingState,
   });
   let exitTicketState = exitTicketTurn.state;
   let exitTicketHistory = exitTicketTurn.history;

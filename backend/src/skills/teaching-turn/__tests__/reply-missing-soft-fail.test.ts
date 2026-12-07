@@ -1,0 +1,67 @@
+/**
+ * reply 缺失的处置（2026-12-07 真人测试，校内学业 场景二）：
+ *
+ * 学员刚答对一道迁移题，下一句「明白了…」发出后接口 500（TEACHING_TURN_REPLY_MISSING）——
+ * 模型连续两次只回 `analysis` / `analysis+control`，硬校验两次失败 → 整轮 throw → 学员这条
+ * 消息既不落库也拿不到回复，只能手动重发。
+ *
+ * 契约：reply 缺失仍被识别（validator 返回同一 failureReason，遥测/日志沿用旧口径），
+ * 但 spec 侧把它降为**软失败**：先带「必须包含 reply」指令重试一次，最后一次仍缺则按
+ * normalizeOutput 的中性兜底句提交回合，保住学员输入。
+ */
+import { teachingTurnPromptSpec, validateTeachingTurnOutput, normalizeOutput, type TeachingTurnInput } from '../index';
+
+const input: TeachingTurnInput = {
+  messages: [{ role: 'user', content: '明白了，关键是先认出 y=0 的点就是根。' }],
+  learner: {} as TeachingTurnInput['learner'],
+  scenario: {
+    subject: '初中数学（二次函数）',
+    topic: '按条件类型选设法',
+    taskTitle: '判断条件类型再选设法',
+    taskDescription: '按独立条件数选择顶点式/交点式/一般式',
+    taskType: 'practice',
+  },
+  knowledge: { points: [] },
+  boardPresent: false,
+};
+
+function parsedWithoutReply(extra: Record<string, unknown> = {}) {
+  return {
+    analysis: { cognitiveLevel: 'understand', levelScore: 3, engagement: 0.8, emotionalState: 'neutral' },
+    knowledge: { currentPoint: '交点条件匹配交点式定a', points: [] },
+    pedagogy: { strategies: ['feedback'] },
+    control: { isCompletionCandidate: false, shouldTriggerPeer: false },
+    ...extra,
+  };
+}
+
+describe('reply 缺失：validator 照旧识别，spec 降为软失败', () => {
+  it('validator 仍返回 TEACHING_TURN_REPLY_MISSING（遥测/日志口径不变）', () => {
+    const result = validateTeachingTurnOutput(parsedWithoutReply(), input);
+    expect(result.valid).toBe(false);
+    expect(result.failureReason).toBe('TEACHING_TURN_REPLY_MISSING');
+  });
+
+  it('硬校验不拦：不再整轮 500 吞掉学员消息', () => {
+    const result = teachingTurnPromptSpec.validateParsedOutput!(parsedWithoutReply(), input);
+    expect(result.valid).toBe(true);
+  });
+
+  it('软校验仍拦一次：保留「带指令重试」这一轮', () => {
+    const result = teachingTurnPromptSpec.softValidateParsedOutput!(parsedWithoutReply(), input);
+    expect(result.valid).toBe(false);
+    expect(result.failureReason).toBe('TEACHING_TURN_REPLY_MISSING');
+  });
+
+  it('缺 analysis/control 这类无可降级形态仍然硬失败', () => {
+    const result = teachingTurnPromptSpec.validateParsedOutput!({ reply: '好。' }, input);
+    expect(result.valid).toBe(false);
+    expect(result.failureReason).toBe('TEACHING_TURN_REQUIRED_BLOCK_MISSING');
+  });
+
+  it('兜底：最后一次仍缺 reply 时 normalizeOutput 给出中性承接句（回合可提交）', () => {
+    const normalized = normalizeOutput(parsedWithoutReply(), input);
+    expect(typeof normalized.reply).toBe('string');
+    expect(normalized.reply.trim().length).toBeGreaterThan(0);
+  });
+});

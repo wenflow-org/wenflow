@@ -253,10 +253,16 @@ describe('检查点提交链路集成（报告 #15/#16）', () => {
     });
   });
 
-  it('答错未到顶（历史 0 次）→ 保留 pendingCheckpoint，可重答；历史留痕 judgedBy=code', async () => {
+  it('答错未到顶（历史 0 次）→ 保留 pendingCheckpoint，可重答', async () => {
     const session = sessionRecord();
     mockClaimOperation.mockResolvedValue(claim(session));
-    const judgement = judgeCheckpointAnswer(CHECKPOINT, { answerText: '我把表复制一份再填一遍。' });
+    // 2026-12-07：简答已停用字面要点匹配，裁决来自语义复核（model-rubric）。
+    // 本用例只测**提交链路的消费/留痕语义**，故直接构造一条明确的负裁决，不依赖判分器实现。
+    const judgement = {
+      judgedBy: 'model-rubric' as const,
+      passed: false,
+      detail: '语义与事实复核未通过（未回答题干所问）',
+    };
 
     const result = await processStudentMessage('sess-1', '理解检查：…我的答案：我把表复制一份再填一遍。', {
       operationClaim: claim(session) as never,
@@ -265,30 +271,34 @@ describe('检查点提交链路集成（报告 #15/#16）', () => {
       checkpointSubmission: {},
     });
 
-    expect(result.checkpointResolution).toEqual({ passed: false, understanding: 0.8, judgedBy: 'code' });
+    expect(result.checkpointResolution).toMatchObject({ passed: false, judgedBy: 'model-rubric' });
     const committedState = (mockCommitTurnState.mock.calls[0][2] as any).teachingState;
     expect(committedState.pendingCheckpoint).toBeTruthy();
     const history = committedState.checkpointHistory;
     expect(history).toHaveLength(1);
     // attempts 随行落库：收束门禁（evaluateSessionClosable）据此判断「最后一道题还有没有重答机会」
-    expect(history[0]).toEqual(expect.objectContaining({ checkpointId: 'cp-1', passed: false, judgedBy: 'code', attempts: 1 }));
+    expect(history[0]).toEqual(expect.objectContaining({ checkpointId: 'cp-1', passed: false, attempts: 1 }));
     // 同题复问抑制的写侧：完整题面随作答落进历史（读侧 isDuplicateCheckpointQuestion 据此比对）
     expect(history[0].question).toBe(CHECKPOINT.question);
     // 独立传感器留痕：真实裁决对象原样交给证据层
     expect(mockRecordCheckpointEvidence).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ id: 'cp-1' }),
-      expect.objectContaining({ passed: false, judgedBy: 'code', detail: expect.stringContaining('缺少要点') }),
+      expect.objectContaining({ passed: false, detail: expect.stringContaining('复核未通过') }),
     );
     // H1 负对照：未到顶的普通答错不写终局留痕（只有真正的终局才落 checkpoint:attempt）
     expect(mockRecordCheckpointAttemptEvidence).not.toHaveBeenCalled();
   })
 
-  it('同义组命中（重填|再做）→ 判过并消费 pendingCheckpoint', async () => {
+  it('语义复核判过 → 消费 pendingCheckpoint', async () => {
     const session = sessionRecord();
     mockClaimOperation.mockResolvedValue(claim(session));
-    const judgement = judgeCheckpointAnswer(CHECKPOINT, { answerText: '表复制一份，数字重填一遍，还得再做一次核对。' });
-    expect(judgement?.passed).toBe(true);
+    // 同上：判分口径已从「字面命中」改为「语义复核」，本用例只测消费语义。
+    const judgement = {
+      judgedBy: 'model-rubric' as const,
+      passed: true,
+      detail: '语义与事实复核通过（覆盖题干所问）',
+    };
 
     const result = await processStudentMessage('sess-1', '理解检查：…我的答案：表复制一份，数字重填一遍，还得再做一次核对。', {
       operationClaim: claim(session) as never,
@@ -497,7 +507,12 @@ describe('检查点同题复问抑制（TONIGHT-BROAD-2026-10-07 宽域 C 轨缺
     await processStudentMessage('sess-1', `理解检查：…我的答案：${ANSWER_TEXT}`, {
       operationClaim: claim(session) as never,
       checkpointId: 'cp-1',
-      checkpointJudgement: judgeCheckpointAnswer(CHECKPOINT, { answerText: ANSWER_TEXT }),
+      // 简答已停用字面匹配（2026-12-07）：本 helper 只要求「答对并消费」，直接给通过裁决。
+      checkpointJudgement: {
+        judgedBy: 'model-rubric' as const,
+        passed: true,
+        detail: '语义与事实复核通过',
+      },
       checkpointSubmission: {},
     });
     return (mockCommitTurnState.mock.calls[0][2] as any).teachingState as Record<string, any>;
@@ -800,8 +815,12 @@ describe('反馈硬门接线（拍板 #5 切口1+2）：code 判错回合的回�
   it('判对 → 硬门不触发（肯定语原样保留）', async () => {
     const session = sessionRecord();
     mockClaimOperation.mockResolvedValue(claim(session));
-    const judgement = judgeCheckpointAnswer(CHECKPOINT, { answerText: '表复制一份，数字重填一遍，还得再做一次核对。' });
-    expect(judgement?.passed).toBe(true);
+    // 判对由语义复核给出（简答已停用字面匹配，2026-12-07）。
+    const judgement = {
+      judgedBy: 'model-rubric' as const,
+      passed: true,
+      detail: '语义与事实复核通过',
+    };
     mockTurnSkill.mockResolvedValue(turnSkillResult('答对了！我们继续下一个要点。'));
 
     const result = await processStudentMessage('sess-1', '理解检查：…我的答案：表复制一份，数字重填一遍，还得再做一次核对。', {

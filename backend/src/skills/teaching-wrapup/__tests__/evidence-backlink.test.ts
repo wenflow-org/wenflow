@@ -60,4 +60,28 @@ describe('verifyKnowledgeEvidence', () => {
     ])
     expect(verifyKnowledgeEvidence(summary, messages).unverified).toBe(0)
   })
+
+  /**
+   * 2026-12-07 真人测试（校内学业 场景二终检题）：学员键盘打 `y=2x^2-2x-4`，模型在证据里
+   * 写成 `y=2x²-2x-4`。`²` 属 `\p{N}`，归一后是 `x²2x4` 对 `x22x4`——一条已由 decision 模型
+   * 判通过（p=98.4%）的作答被回链判死，KC 从 mastered 掉到 learning/79。
+   */
+  it('上标数字与键盘写法视为同一文本（x² 与 x^2）', () => {
+    const mathMessages = [
+      { role: 'user', content: '代 (0,-4) 得 c=-4；代 (-1,0) 得 a-b=4；代 (2,0) 得 2a+b=2。所以 y=2x^2-2x-4。' },
+      { role: 'user', content: '再一题：代 (0,-1) 得 c=-1，联立解得 a=1、b=0，所以 y=x^2-1。' },
+    ]
+    const summary = summaryWith([
+      {
+        name: '三个一般点条件匹配一般式',
+        status: 'mastered',
+        progress: 95,
+        evidence: '你独立完成两题一般式：先代 x=0 的点读出 c，再联立消元得 y=2x²-2x-4 与 y=x²-1。',
+      },
+    ])
+    const result = verifyKnowledgeEvidence(summary, mathMessages)
+    expect(result.unverified).toBe(0)
+    expect(result.summary.knowledgeItems[0]).toMatchObject({ status: 'mastered', progress: 95 })
+    expect(result.summary.knowledgeItems[0].evidenceUnverified).toBeUndefined()
+  })
 })

@@ -405,7 +405,13 @@ describe('检查点连续复述问抑制（2026-11-13 修复批 4）', () => {
     await processStudentMessage('sess-recall', `我的答案：${TAUGHT_PHRASE}，然后逐条对照。`, {
       operationClaim: claim(session2) as never,
       checkpointId: pending.id,
-      checkpointJudgement: judgeCheckpointAnswer(pending, { answerText: `${TAUGHT_PHRASE}，然后逐条对照。` }),
+      // 简答已停用字面匹配（2026-12-07）：本用例测的是「复述标记随行 + 连击抑制」，
+      // 只要求这轮判过并消费，故直接给通过裁决。
+      checkpointJudgement: {
+        judgedBy: 'model-rubric' as const,
+        passed: true,
+        detail: '语义与事实复核通过',
+      },
       checkpointSubmission: {},
     });
     const afterAnswer = (mockCommitTurnState.mock.calls[mockCommitTurnState.mock.calls.length - 1][2] as any).teachingState;

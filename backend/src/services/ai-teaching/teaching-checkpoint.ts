@@ -20,7 +20,7 @@ import {
 } from './anchor-probe-emit';
 import { simulatedNowOr } from '../../services/virtual-lab/simulation-clock-context';
 import { buildEvidenceProvenance } from '../learner/evidence-provenance';
-import { decide, isDecisionConfigured, isDecisionEnabled } from '../decision';
+import { decide } from '../decision';
 import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../decision/types';
 import {
   CHECKPOINT_MAX_ATTEMPTS,
@@ -30,6 +30,9 @@ import {
   resolveUnderstandingReading,
   type CheckpointConceptAttribution,
 } from './checkpoint-shared';
+// 判分上下文的板面描述复用老师看到的那一份（describeBoardForTeacher），避免两套说法。
+// board-state 不 import 本模块，无循环依赖。
+import { describeBoardForTeacher } from './board-state';
 
 /**
  * 教学检查点纯函数域（架构审计 §5 行动 #2：AITeachingCoordinator 按领域拆分）
@@ -506,6 +509,12 @@ export interface CheckpointCodeJudgement {
    * 信这条裁决去改写老师回复（见 isCheckpointVerdictTrustedForReplyGate），裁决本身照常生效。
    */
   reviewedByModel?: boolean;
+  /**
+   * 简答已停用字面要点匹配（2026-12-07）：本裁决的 passed 不代表判定结果，只是「交给模型复核」
+   * 的结构占位。`resolveCheckpointJudgement` 见到它就不再把 code 裁决当基线，直接采用 rubric 结论；
+   * 复核缺席时按「未判定」处理，绝不把占位的 passed=false 当成答错。
+   */
+  keywordMatchDisabled?: boolean;
 }
 
 /**
@@ -646,39 +655,37 @@ export function judgeCheckpointAnswer(
     };
   }
 
-  // 简答要点支持**同义组**（全量测试报告 #14）：一个要点写成「甲|乙」= 任一写法出现即算该要点
-  // 满足；要点之间仍是「全部满足才通过」。真实复盘：要点 ["重新","再做","手动"] 对 15 次
-  // 概念全对的作答 15/15 判负——「手动」直接出现在题干（照抄题干即可命中，无判别力）、
-  // 「再做」要求逐字复述（学生说「还得再复制一份/重填一遍」永远对不上）。生成契约已同步要求
-  // 同义写法用「|」合并、不得用题干词当要点（见 prompts/core/teaching-turn.yaml）。
-  const groups = (normalized.expectedKeywords || [])
-    .map((raw) => String(raw ?? '')
-      .split(/[|｜]/)
-      .map(normalizeForMatch)
-      .filter(Boolean))
-    .filter((alternatives) => alternatives.length > 0);
-  if (groups.length === 0) return null;
-  const text = normalizeForMatch(submission?.answerText);
-  const missing = groups.filter((alternatives) => !alternatives.some((alt) => text.includes(alt)));
+  // 2026-12-07：简答**不再做字面要点匹配**——`expectedKeywords` 收窄为「考察焦点」提示，
+  // 只喂给主模型 rubric 复核，不做「组内任一写法出现即通过」的包含判定。
+  //
+  // 为什么退掉字面匹配（真人测试两轮复盘的共同病根）：
+  // ① 要点全泄漏（老师讲的答案就在 reply 里）时，照抄即可命中，判分等于白送；此前只能把题作废；
+  // ② 要点覆盖了题干没问的延伸结论时，答全了所问也要判负（「缺少要点：只剩 a」）；
+  // ③ 学生换了个说法（同义改写）时字面不命中，必须靠 model-rubric 才捞得回来——那不如直接让它裁。
+  // 保留本函数作为**结构入口**：返回一条「未经词面判定」的占位裁决，让调用方照常进入
+  // resolveCheckpointJudgement 的模型复核，而不是落成 null（null 会退化成 model-reference
+  // 弱证据，不计独立证据，契约永远 met 不了）。
   return {
     judgedBy: 'code',
-    passed: missing.length === 0,
-    detail: missing.length === 0
-      ? '作答包含全部要点'
-      : `缺少要点：${missing.map((alternatives) => alternatives.join('/')).join('；')}`,
+    passed: false,
+    detail: '简答按语义复核判定（已停用字面要点匹配）',
+    keywordMatchDisabled: true,
   };
 }
 
 /* ───────────── 简答分级判分（2026-11-08）───────────── */
 
 const SHORT_ANSWER_RUBRIC_JUDGE_SYSTEM_PROMPT = [
-  '你是检查点简答的语义与事实判分器。给一道简答题、它的要点评分标准（rubric，每条要点可用「|」分隔同义写法）和学生的作答，判断学生作答是否**同时满足**：',
-  '1. 在语义上覆盖了全部要点；',
+  '你是检查点简答的语义与事实判分器。给一道简答题、本课口径（lessonContext，可能为空：本课材料/板书/已确认的判断焦点）、它的考察焦点（focus，可能为空）和学生的作答，判断学生作答是否**同时满足**：',
+  '1. 准确回答了题干直接问的那个问题（不是只堆砌相关名词，也不跑题）；',
   '2. 没有明显事实错误、因果倒置、条件反转或核心机制否定。',
   '判定口径：',
-  '- 逐条要点判断：学生用自己的话、同义改写表达了该要点的意思即算覆盖，不要求逐字出现 rubric 写法；',
-  '- 事实与反证一票否决：即使学生作答字面上提到了 rubric 里的关键词，只要给出了相反结论或错误前提（例如「边界条件写反也没有影响」「不需要终止条件」「因果颠倒」），必须判 passed=false，并在 reason 中点明错误结论；',
-  '- 全部要点都覆盖且无明显事实/逻辑错误 → passed=true；任一要点缺失、答错、跑题、空泛套话或只复述题目 → passed=false；',
+  '- **本课口径优先**：lessonContext 给出时，先按本课教材/板书里已经教定并确认过的判断来判；即使它与通用教科书的常见表述不同，也以本课口径为准（学生学的就是这一套）。lessonContext 为空时，按题干与学科常识判。',
+  '- focus 只是提示「这道题在考什么」，**不是必须逐字命中的词表**：学生用自己的话、换种说法表达了同一个判断即算答对；',
+  '- focus 为空或与题干含糊时，以题干本身问的那一件事为准；',
+  '- 事实与反证一票否决：即使学生作答字面上提到了关键概念，只要给出了相反结论或错误前提（例如「边界条件写反也没有影响」「不需要终止条件」「因果颠倒」），必须判 passed=false，并在 reason 中点明错误结论；',
+  '- 答全所问且无明显事实/逻辑错误 → passed=true；答错、跑题、空泛套话或只复述题目 → passed=false；',
+  '- 判的是「题干直接问的那一件事」：学生把所问的因果/机制讲全了，只是没顺带说出延伸结论（还剩几个未知数、哪种设法更省事之类），按已覆盖处理，不因没讲延伸判负；',
   '- 你只做语义与事实判定，不评价文笔、不补充额外要求。',
   '只输出一个 JSON 对象：{"passed": true或false, "reason": "一句话依据（≤60字，点出覆盖/缺失或错误结论）"}',
 ].join('\n');
@@ -694,29 +701,65 @@ function defaultRubricJudgeCall(messages: ChatMessage[]): Promise<string> {
 }
 
 /**
- * 简答 rubric 语义复核：要点词面未全命中时的一次模型判定（temperature 0，要点键为出题时
- * 预注册 + filterAnswerLeakingKeywords 过滤后的 rubric——不是判分现场现编，防自判）。
- * 返回 null = 复核缺席（调用失败/输出非法/无作答），调用方保守保留 code 负裁决（现状行为）。
+ * 判分时的课堂上下文（2026-12-08）：题干 + 学生作答之外，把**本课材料/板书口径**一并喂给裁判，
+ * 避免它「盲判」。此前的裁判只看题干和一句焦点提示，遇到依赖本课既定口径的简答（「按我们刚锁的
+ * 那套判断」「对着板上两栏说」）只能靠常识猜——同一道题，老师带着上下文认为对，裁判却按通用
+ * 教材口径判错，反馈与判分就此打架。
+ *
+ * 只放**学员本来就看得见**的内容：材料、板书、课堂上已确认过的口径（由调用方裁剪好传入），
+ * 不放系统内部指标、答案键或其它学员数据。
+ */
+export interface JudgeContext {
+  /** 本课材料（taskMaterial 原文，逐字） */
+  material?: string | null;
+  /** 本课板书口径（describeBoardForTeacher 的产物） */
+  board?: string | null;
+  /** 本课已确认的判断口径/知识点（可选，短句） */
+  lessonFocus?: string | null;
+}
+
+/**
+ * 简答 rubric 语义复核（temperature 0）。
+ *
+ * 2026-12-07 起这是简答的**唯一裁决通道**（字面匹配已停用，见 judgeCheckpointAnswer 的说明）：
+ * `expectedKeywords` 的语义收窄为「考察焦点」，只作为提示喂给裁判，不再做逐字命中判定。
+ * 因此 **没有要点也要判**——此前 `keywords.length === 0 → return null` 会让无键简答退回
+ * model-reference 弱证据，契约永远 met 不了。
+ * 返回 null 仅表示复核缺席（调用失败/输出非法/无作答）。
  */
 export async function judgeShortAnswerByRubricModel(
   checkpoint: Pick<TeachingCheckpoint, 'question' | 'expectedKeywords'>,
   submission: { answerText?: string },
   codeJudgement: CheckpointCodeJudgement,
   judgeCall: (messages: ChatMessage[]) => Promise<string> = defaultRubricJudgeCall,
+  context?: JudgeContext | null,
 ): Promise<CheckpointCodeJudgement | null> {
   const answerText = String(submission?.answerText || '').trim();
   if (!answerText) return null;
-  const keywords = (checkpoint.expectedKeywords || []).map((raw) => String(raw ?? '')).filter(Boolean);
-  if (keywords.length === 0) return null;
+  // 焦点可为空：题干本身就是判据。只有「既没焦点也没题干」才无从判起。
+  const focus = (checkpoint.expectedKeywords || []).map((raw) => String(raw ?? '')).filter(Boolean);
+  const question = String(checkpoint.question ?? '').trim();
+  if (focus.length === 0 && !question) return null;
+  const material = String(context?.material ?? '').trim();
+  const board = String(context?.board ?? '').trim();
+  const lessonFocus = String(context?.lessonFocus ?? '').trim();
   const messages: ChatMessage[] = [
     { role: 'system', content: SHORT_ANSWER_RUBRIC_JUDGE_SYSTEM_PROMPT },
     {
       role: 'user',
       content: JSON.stringify({
-        question: String(checkpoint.question ?? ''),
-        rubric: keywords,
+        // 判定顺序：题干所问 → 本课口径（材料/板书）→ 学生作答。
+        // 本课口径优先于通用常识：课堂上已经教定的判断，即使与教科书表述不同，也按本课口径判。
+        lessonContext: (material || board || lessonFocus)
+          ? {
+              ...(lessonFocus ? { confirmedFocus: lessonFocus } : {}),
+              ...(material ? { taskMaterial: material } : {}),
+              ...(board ? { board: board } : {}),
+            }
+          : null,
+        question,
+        focus,
         studentAnswer: answerText,
-        codeKeywordVerdict: { passed: codeJudgement.passed, detail: codeJudgement.detail },
       }),
     },
   ];
@@ -732,9 +775,8 @@ export async function judgeShortAnswerByRubricModel(
     const parsed = JSON.parse(jsonText.slice(start, end + 1)) as { passed?: unknown; reason?: unknown };
     if (typeof parsed.passed !== 'boolean') throw new Error('RUBRIC_JUDGE_OUTPUT_INVALID');
     const reason = typeof parsed.reason === 'string' ? parsed.reason.slice(0, 120) : '';
-    const detail = codeJudgement.passed === true && !parsed.passed
-      ? `要点词面虽命中，但语义与事实复核未通过${reason ? `（${reason}）` : ''}`
-      : `要点词面未全命中，模型语义复核：${parsed.passed ? '同义改写已覆盖要点' : '要点确有缺失'}${reason ? `（${reason}）` : ''}`;
+    // 简答已无字面匹配基线（2026-12-07）：不再区分「词面命中/未命中」，只报语义复核结论。
+    const detail = `语义与事实复核${parsed.passed ? '通过' : '未通过'}${reason ? `（${reason}）` : ''}`;
     return {
       judgedBy: 'model-rubric',
       passed: parsed.passed,
@@ -746,7 +788,7 @@ export async function judgeShortAnswerByRubricModel(
       faultCategory: /JSON|INVALID|OUTPUT/i.test(degradationCause(error)) ? 'PARSE_FAILED' : 'UNKNOWN',
       severity: 'P3_NOTICE',
       impactedDimensions: ['checkpoint-judgement'],
-      mitigationApplied: 'keep-code-keyword-verdict',
+      mitigationApplied: 'no-verdict-this-turn',
       rootCauseMessage: degradationCause(error),
     });
     return null;
@@ -781,11 +823,11 @@ export async function judgeShortAnswerByDecisionModel(
         verdict: {
           type: 'choice',
           question: '综合语义覆盖与事实正确性，这道简答题的学生作答应该如何判定？',
-          instructions: '只有当学生作答在语义上覆盖全部评分要点且不存在明显事实错误、因果倒置或否定必要条件时，才选 pass；若包含错误前提或相反结论（即使提到了关键词），选 factual_error；若只是遗漏关键要点，选 missing_points。',
+          instructions: '只有当学生作答在语义上覆盖题干所问的全部评分要点且不存在明显事实错误、因果倒置或否定必要条件时，才选 pass；若包含错误前提或相反结论（即使提到了关键词），选 factual_error；若只是遗漏题干所问的必要要点，选 missing_points。学生答全了所问、只是没顺带说出延伸结论（还剩几个未知数、哪种设法更省事之类），按 pass 处理。',
           criteria: {
-            pass: '语义覆盖全部评分要点，且无明显事实错误或因果倒置',
+            pass: '语义覆盖题干所问的要点，且无明显事实错误或因果倒置',
             factual_error: '包含明显事实错误、因果颠倒、条件反转或否定核心机制（即使命中关键词）',
-            missing_points: '没有明显事实错误，但缺少一个或多个必要评分要点，或过于空泛',
+            missing_points: '没有明显事实错误，但缺少题干所问的必要评分要点，或过于空泛',
           },
         },
       },
@@ -833,26 +875,45 @@ export async function judgeShortAnswerByDecisionModel(
 }
 
 /**
- * 分级判分入口（2026-11-08；2026-12-03 补齐简答事实反证复核 + 优先走异构决策模型）：
+ * 分级判分入口（2026-11-08；2026-12-03 补齐简答事实反证复核；2026-12-07 撤出决策模型）：
  * - 选择题：correctOption 确定性比对（不变，仍是独立传感器）；
- * - 简答：优先使用 StartLux 决策模型（`isDecisionEnabled() && isDecisionConfigured()`）做异构复核，
- *   未配置或异常时自动回退到聊天模型 rubric 复核：
+ * - 简答：统一走**主对话模型单任务调用**（`judgeShortAnswerByRubricModel`，temperature 0，
+ *   喂「本课材料/板书 + 题干 + 考察焦点 + 学生作答」，没有 teaching-turn 的多任务注意力稀释）：
  *   - 词面全命中时，复核判负一票否决，复核通过或异常回退时保留 code 正裁决；
  *   - 词面未全命中时，同义改写不再误杀；复核失败保守回退 code 负裁决。
+ *
+ * 2026-12-07 撤出决策模型的原因（真人测试定案）：27B 级决策模型适合轻量路由/分档/意图分流，
+ * 不适合扛学科事实与逻辑推理的终局判分。实测它把「答全了因果、只是没顺带说延伸结论」判成
+ * missing_points（p=68.6%），与老师当场给的肯定直接打架；而且它本来是可选的基建（未配置时
+ * 自动回退），把它放在核心判分链上会让判分口径随环境漂移。撤出后判分链不再依赖 DECISION_* 配置。
+ *
+ * 需要异构事实复核时仍保留 `judgeShortAnswerByDecisionModel` 导出（评测脚本/实验可直接调），
+ * 只是不再作为生产判分入口。
  */
 export async function resolveCheckpointJudgement(
   checkpoint: Pick<TeachingCheckpoint, 'type' | 'question' | 'options' | 'correctOptionIds' | 'expectedKeywords'>,
   submission: { selectedOptionIds?: string[]; answerText?: string },
   base: CheckpointCodeJudgement | null,
   judgeCall?: (messages: ChatMessage[]) => Promise<string>,
+  /** 本课材料/板书口径（可选）：让裁判带着课堂上下文判，不盲判 */
+  judgeContext?: JudgeContext | null,
 ): Promise<CheckpointCodeJudgement | null> {
   if (!base || base.judgedBy !== 'code') return base;
   if (checkpoint.type !== 'short_answer') return base;
-  const decisionVerdict = !judgeCall && isDecisionEnabled() && isDecisionConfigured()
-    ? await judgeShortAnswerByDecisionModel(checkpoint, submission, base)
-    : null;
-  const modelVerdict = decisionVerdict
-    ?? await judgeShortAnswerByRubricModel(checkpoint, submission, base, judgeCall);
+  const modelVerdict = await judgeShortAnswerByRubricModel(checkpoint, submission, base, judgeCall, judgeContext);
+  // 字面匹配已停用（2026-12-07）：base 只是结构占位，passed 不代表判定。裁决权完全交给模型复核。
+  if (base.keywordMatchDisabled === true) {
+    if (modelVerdict) return modelVerdict;
+    // 复核缺席（超时/输出非法/无作答）时不能拿占位的 passed=false 当答错——那会让一条
+    // 从未被判定过的作答变成负证据。标成 model-reference（弱证据、不计独立证据、不拦收束），
+    // 与「无答案键」同一条退化路径，诚实反映「这次没判成」。
+    return {
+      judgedBy: 'model-reference',
+      passed: false,
+      detail: '语义复核缺席，本次作答未判定',
+      reviewedByModel: false,
+    };
+  }
   if (base.passed === true) {
     if (modelVerdict && modelVerdict.passed === false) return modelVerdict;
     // 复核通过 → 原裁决经模型确认；复核缺席 → 词面全命中的正裁决同样未经语义复核（反证、因果倒置
@@ -862,6 +923,58 @@ export async function resolveCheckpointJudgement(
   // 复核缺席（失败/输出非法/无作答）→ 保守保留 code 负裁决（与升级前行为一致），不退回 model-reference；
   // 但标注「未经语义复核」——词面未命中也可能是学生换了个说法，老师回复不该被它改写。
   return modelVerdict ?? { ...base, reviewedByModel: false };
+}
+
+/**
+ * 从会话状态取出判分用的课堂上下文（2026-12-08）。
+ *
+ * 为什么要有：裁判只拿题干+作答等于**盲判**。简答题常以本课既定口径为前提（「按刚锁的那套判断」
+ * 「对着板上两栏说」），盲判只能退回通用教材口径，于是同一道题老师认为对、裁判判错。
+ *
+ * 取的都是**学员本来就看得见**的三类内容，且都做了长度上限：
+ * - `board`：describeBoardForTeacher 的产物（板面口径逐字），复用老师看到的同一份描述，避免两套说法；
+ * - `material`：本课材料（taskMaterial，来自 pathBackgroundContext / 会话上下文）；
+ * - `lessonFocus`：契约里的核心 KC 名（本课到底在教哪几点）。
+ * 不取系统指标、答案键、其它学员数据。
+ */
+export function buildJudgeContext(teachingState: Record<string, any> | null | undefined): JudgeContext | null {
+  if (!teachingState || typeof teachingState !== 'object') return null;
+  const artifacts = parseSessionArtifacts(teachingState) as Record<string, any>;
+  const ctx: JudgeContext = {};
+  try {
+    // 延迟 import 避免模块循环（board-state 依赖 teaching-checkpoint 的同层工具）
+    const board = artifacts.board as Parameters<typeof describeBoardForTeacher>[0] | undefined;
+    if (board?.figure) {
+      const described = describeBoardForTeacher(board);
+      // 「暂无板书」那句是给老师的指令，不是口径，别喂给裁判
+      if (described && !described.includes('本任务暂无板书')) ctx.board = described;
+    }
+  } catch {
+    // 板面描述失败不影响判分：少一份上下文也比整轮判不了强
+  }
+  const background = artifacts.pathBackgroundContext as Record<string, any> | undefined;
+  // 材料来源按优先级：会话级 taskMaterial > 任务描述/验收标准 > 教学指引。
+  // 2026-12-08 实测：pathBackgroundContext 里没有 taskMaterial 字段，真正的材料在
+  // taskIntent.taskDescription / acceptanceCriteria 里；只认 taskMaterial 会永远取到空。
+  const intent = background?.taskIntent as Record<string, any> | undefined;
+  const materialParts = [
+    (teachingState as Record<string, any>).taskMaterial,
+    intent?.taskMaterial,
+    intent?.taskDescription,
+    intent?.acceptanceCriteria,
+    background?.teachingGuidance?.taskMaterial,
+  ]
+    .map((part) => (typeof part === 'string' ? part.trim() : ''))
+    .filter(Boolean);
+  if (materialParts.length > 0) {
+    ctx.material = materialParts.join('\n').slice(0, 4000);
+  }
+  const contract = artifacts.lessonContract as { coreKcs?: Array<{ name?: string }> } | undefined;
+  const coreNames = (Array.isArray(contract?.coreKcs) ? contract!.coreKcs : [])
+    .map((kc) => String(kc?.name ?? '').trim())
+    .filter(Boolean);
+  if (coreNames.length > 0) ctx.lessonFocus = coreNames.slice(0, 4).join('、').slice(0, 400);
+  return ctx.board || ctx.material || ctx.lessonFocus ? ctx : null;
 }
 
 /**

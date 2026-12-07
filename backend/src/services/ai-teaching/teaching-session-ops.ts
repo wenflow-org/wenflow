@@ -19,6 +19,7 @@ import {
   TeachingCheckpoint,
   CheckpointSubmitPayload,
   CheckpointSubmitResult,
+  buildJudgeContext,
   getPendingCheckpoint,
   judgeCheckpointAnswer,
   resolveCheckpointJudgement,
@@ -359,7 +360,15 @@ export async function submitCheckpoint(
         operationClaim,
         checkpointId,
         // 代码裁决（答案键存在时）：把"对错"从模型自评里剥离出来（审计 §7 P1-1）
-        checkpointJudgement: await resolveCheckpointJudgement(checkpoint, payload, judgeCheckpointAnswer(checkpoint, payload)),
+        // 2026-12-08：简答复核带上本课材料/板书口径——裁判只看题干等于盲判，
+        // 课堂上已教定的判断会被通用教材口径误杀。
+        checkpointJudgement: await resolveCheckpointJudgement(
+          checkpoint,
+          payload,
+          judgeCheckpointAnswer(checkpoint, payload),
+          undefined,
+          buildJudgeContext(session.teachingState),
+        ),
         checkpointSubmission: {
           selectedOptionIds: payload.selectedOptionIds,
           // 简答不落原文（可能含学生隐私细节），只留长度特征

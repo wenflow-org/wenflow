@@ -329,4 +329,30 @@ describe('课末独立终检（exit ticket）', () => {
       answerText: '起算点应从解除或终止劳动合同之日起算',
     });
   });
+
+  /**
+   * 2026-12-07 真人测试（校内学业 场景二终检）：学员答「C，第 3 题…写成 y=a(x-1)(x-2)+2
+   * 等于假装有两个根」，被解析成 A/C——公式里的变量 `a` 命中了选项 A。正确作答被判答错，
+   * 契约 met 卡住，老师还得说「你选的是 C…不是把 C 和 A 一起报」。公式里的字母不是选项。
+   */
+  it('公式里的变量字母不算选项（y=a(x-1)(x-2)+2 里的 a 不是选 A）', () => {
+    const options = [
+      { id: 'A', text: '第 1 题' },
+      { id: 'B', text: '第 2 题' },
+      { id: 'C', text: '第 3 题' },
+      { id: 'D', text: '第 4 题' },
+    ];
+    expect(parseExitTicketSubmission(
+      { type: 'single_choice', options },
+      'C，第 3 题。(1,2)、(2,3) 都不在 x 轴上，不是根，写成 y=a(x-1)(x-2)+2 等于假装有两个根，这个式子是错的；另外三题用一般式只是绕，不算错。',
+    )).toEqual({ selectedOptionIds: ['C'] });
+  });
+
+  it('公式紧跟等号/运算符时同样不算选项（=b、+c、a=）', () => {
+    const options = [{ id: 'A', text: '甲' }, { id: 'B', text: '乙' }, { id: 'C', text: '丙' }];
+    expect(parseExitTicketSubmission(
+      { type: 'single_choice', options },
+      '选 B。因为 y=ax^2+bx+c 里，a、b、c 都还没定。',
+    )).toEqual({ selectedOptionIds: ['B'] });
+  });
 });

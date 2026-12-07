@@ -19,7 +19,7 @@ import type { TeachingSessionMessage } from './TeachingSessionRepository';
 import type { LessonReport } from './lesson-contract';
 import { parseExitTicketSubmission, type ExitTicket, type LessonContract, type LessonEvidence } from './lesson-contract';
 import { buildLessonAnchor } from './lesson-anchor';
-import { judgeCheckpointAnswer, resolveCheckpointJudgement } from './teaching-checkpoint';
+import { buildJudgeContext, judgeCheckpointAnswer, resolveCheckpointJudgement } from './teaching-checkpoint';
 
 /**
  * 检查点题面只存在 pendingCheckpoint 里，教师回复正文不打印题面时，学员可见历史会出现
@@ -619,6 +619,8 @@ export async function gradePendingExitTicket(input: {
   exitTicketHistory: unknown;
   kind?: string;
   message: string;
+  /** 本课会话状态：仅用于取判分上下文（材料/板书口径），不参与判分口径本身 */
+  teachingState?: Record<string, any> | null;
 }): Promise<{
   state: ExitTicket | null;
   history: ExitTicket[];
@@ -650,7 +652,14 @@ export async function gradePendingExitTicket(input: {
     }
     // 2026-12-07：终检简答与课内检查点同口径——词面判分后接语义/事实复核，
     // 避免课末终检被关键词误杀而卡住契约 met（retention-probe 早已走同一复核）。
-    const judgement = await resolveCheckpointJudgement(state, submission, judgeCheckpointAnswer(state, submission));
+    // 2026-12-08：一并传入本课材料/板书口径，让终检裁判也不盲判。
+    const judgement = await resolveCheckpointJudgement(
+      state,
+      submission,
+      judgeCheckpointAnswer(state, submission),
+      undefined,
+      buildJudgeContext(input.teachingState),
+    );
     const passed = judgement?.passed === true;
     state = {
       ...state,

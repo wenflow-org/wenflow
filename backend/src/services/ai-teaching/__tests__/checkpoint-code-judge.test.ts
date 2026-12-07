@@ -89,67 +89,52 @@ describe('judgeCheckpointAnswer：选择题按答案键做集合比对', () => {
     expect(judgeCheckpointAnswer(single, { selectedOptionIds: [' b '] })).toMatchObject({ passed: true });
   });
 
-  it('没有答案键 → 返回 null（不假装独立，交由调用方标 judgedBy=model-reference）', () => {
+  it('选择题没有答案键 → 返回 null（不假装独立，交由调用方标 judgedBy=model-reference）', () => {
     expect(judgeCheckpointAnswer({ type: 'single_choice' }, { selectedOptionIds: ['B'] })).toBeNull();
-    expect(judgeCheckpointAnswer({ type: 'short_answer' }, { answerText: '随便' })).toBeNull();
+  });
+
+  it('简答没有答案键 → 仍返回结构占位（2026-12-07 起由语义复核按题干判，不再落成 null）', () => {
+    expect(judgeCheckpointAnswer({ type: 'short_answer' }, { answerText: '随便' }))
+      .toMatchObject({ judgedBy: 'code', keywordMatchDisabled: true });
   });
 });
 
-describe('judgeCheckpointAnswer：简答按要点做保守包含判定', () => {
+describe('judgeCheckpointAnswer：简答字面匹配已停用（2026-12-07）', () => {
   const short = { type: 'short_answer' as const, expectedKeywords: ['事实', '数据', '类比'] };
 
-  it('要点齐全 → 通过（忽略空白与标点、大小写不敏感）', () => {
+  /**
+   * 字面要点匹配是「用代码关键词判简答」的历史遗产，两轮真人测试的病根都在它：
+   * 焦点词出现在 reply 里 → 照抄即可送分；要点多塞延伸结论 → 答全所问也判负。
+   * 现在 expectedKeywords 收窄为「考察焦点」，只喂给主模型 rubric，这里只返回结构占位。
+   */
+  it('不再按词面判通过：即使要点全中，也只返回「待语义复核」占位', () => {
     const judgement = judgeCheckpointAnswer(short, { answerText: '论据分三类：事实、数据，还有类比。' });
-    expect(judgement).toMatchObject({ judgedBy: 'code', passed: true });
+    expect(judgement).toMatchObject({ judgedBy: 'code', keywordMatchDisabled: true });
+    // 关键：不能因为「词面全命中了」就给出 passed=true 的假独立证据
+    expect(judgement!.detail).toContain('语义复核');
   });
 
-  it('缺要点 → 不通过，并点出缺了哪些（宁漏判不误判）', () => {
+  it('不再按词面判负：要点没出现也不构成答错', () => {
     const judgement = judgeCheckpointAnswer(short, { answerText: '有事实和数据。' });
-    expect(judgement).toMatchObject({ judgedBy: 'code', passed: false });
-    expect(judgement!.detail).toContain('类比');
+    expect(judgement).toMatchObject({ judgedBy: 'code', keywordMatchDisabled: true });
+    expect(judgement!.detail).not.toContain('缺少要点');
   });
 
-  it('空作答 → 不通过', () => {
-    expect(judgeCheckpointAnswer(short, {})).toMatchObject({ passed: false });
+  it('无要点同样返回占位（交给语义复核按题干判，不再落成 null → model-reference）', () => {
+    expect(judgeCheckpointAnswer({ type: 'short_answer' }, { answerText: '我觉得是这样' }))
+      .toMatchObject({ judgedBy: 'code', keywordMatchDisabled: true });
   });
 
-  it('空白要点被忽略（不因脏数据把所有人判失败）', () => {
-    expect(judgeCheckpointAnswer({ type: 'short_answer', expectedKeywords: ['  ', '事实'] }, { answerText: '事实' }))
-      .toMatchObject({ passed: true });
-  });
-});
-
-describe('judgeCheckpointAnswer：简答要点同义组（全量测试报告 #14 复盘）', () => {
-  it('「甲|乙」任一写法命中即算该要点满足；要点之间仍须全部满足', () => {
-    const grouped = { type: 'short_answer' as const, expectedKeywords: ['重新|重填', '复制|拷贝'] };
-
-    expect(judgeCheckpointAnswer(grouped, { answerText: '把上个月的表复制一份，数字重填一遍' }))
-      .toMatchObject({ judgedBy: 'code', passed: true });
-    // 第二组两种写法都没出现 → 仍判不通过，并原样列出同义组
-    const missed = judgeCheckpointAnswer(grouped, { answerText: '把数字重新填一遍就行' });
-    expect(missed).toMatchObject({ passed: false });
-    expect(missed!.detail).toContain('复制/拷贝');
-  });
-
-  it('真实复盘：字面判负的答法在「同义组」下判通过（学生说「还得再…」，非逐字复述「再做」）', () => {
-    const checkpoint = {
-      type: 'short_answer' as const,
-      expectedKeywords: ['重新|重填|再填', '再做|重做|还得'],
+  it('选择题不受影响：仍是确定性集合比对', () => {
+    const choice = {
+      type: 'single_choice' as const,
+      options: [{ id: 'A', text: '甲' }, { id: 'B', text: '乙' }],
+      correctOptionIds: ['B'],
     };
-    const answerText = '下个月还得把上个月那张表复制一份，产量那列的数重新填一遍。';
-    expect(judgeCheckpointAnswer(checkpoint, { answerText })).toMatchObject({ passed: true });
-    // 对照组：逐字版要点（旧语义）对同一作答判负——同义组消灭这一类误判
-    expect(judgeCheckpointAnswer(
-      { type: 'short_answer', expectedKeywords: ['重新', '再做'] },
-      { answerText }
-    )).toMatchObject({ passed: false });
-  });
-
-  it('全角竖线｜同样支持', () => {
-    expect(judgeCheckpointAnswer(
-      { type: 'short_answer', expectedKeywords: ['重新｜重填'] },
-      { answerText: '重填一遍' }
-    )).toMatchObject({ passed: true });
+    expect(judgeCheckpointAnswer(choice, { selectedOptionIds: ['B'] }))
+      .toMatchObject({ judgedBy: 'code', passed: true });
+    expect(judgeCheckpointAnswer(choice, { selectedOptionIds: ['A'] }))
+      .toMatchObject({ judgedBy: 'code', passed: false });
   });
 });
 
@@ -449,6 +434,27 @@ const shortAnswerCheckpoint = {
 };
 
 describe('resolveCheckpointJudgement：简答分级判分', () => {
+  /**
+   * 2026-12-07 真人测试定案：简答判分撤出 27B 决策模型，默认入口只走主对话模型单任务 rubric。
+   * 起因：决策模型把「答全了因果、只是没顺带说延伸结论」判成 missing_points（p=68.6%），
+   * 与老师当场给的肯定直接打架。撤出后判分不再受 DECISION_* 配置影响。
+   */
+  it('默认入口不走决策模型：只调用 rubric 复核，且调用 legacy 判分器时不抛错', async () => {
+    const judgeCall = jest.fn().mockResolvedValue('{"passed": true, "reason": "覆盖要点"}');
+    const base = { judgedBy: 'code' as const, passed: false, detail: '缺少要点' };
+    const result = await resolveCheckpointJudgement(
+      shortAnswerCheckpoint,
+      { answerText: '得重新做一遍，别手动复制' },
+      base,
+      judgeCall,
+    );
+    expect(judgeCall).toHaveBeenCalledTimes(1);
+    expect(result?.judgedBy).toBe('model-rubric');
+    expect(result?.passed).toBe(true);
+    // 决策模型判分的 detail 带模型名（startlux-decision-…）；默认入口不该出现
+    expect(String(result?.detail)).not.toContain('startlux-decision');
+  });
+
   it('code 词面全命中 + 语义/事实复核通过 → 保留 code 正证据', async () => {
     const judgeCall = jest.fn().mockResolvedValue('{"passed": true, "reason": "覆盖全部要点且无事实错误"}');
     const base = {

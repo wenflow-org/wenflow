@@ -58,17 +58,24 @@ fields:
   - name: conceptName
     type: string
     desc: 本题考核的核心 KC 名（逐字取自 coreKcs[].name）
+  - name: derivation
+    type: string
+    desc: >-
+      选择题必填：先用 1–2 句把这道题**真正解一遍**（条件 → 关键判断 → 结论），再据此填 correctOptionIds。
+      只供平台留痕排查，不下发给学生、不出现在题干/选项里。
+      写之前必须核对：题目给的每个条件是否都被用到、彼此是否自洽（例如两点纵坐标相同则对称轴在其横坐标中点）；
+      若某个条件与结论冲突，说明本题条件有误，应换题而不是硬选一个答案。
   - name: options
     type: object[]?
     desc: '选择题必填，2-4 项：[{ "id": "A", "text": "选项" }]（short_answer 时省略）'
   - name: correctOptionIds
     type: string[]?
-    desc: 选择题必填：正确选项 id（必须是 options 中真实存在的 id）
+    desc: 选择题必填：正确选项 id（必须是 options 中真实存在的 id），必须与 derivation 的结论一致
   - name: expectedKeywords
     type: string[]?
     desc: 简答题必填：1-3 个核心词（可用 | 合并同义写法）
 constraints:
-  - 只输出一个对象，不输出解析过程
+  - 只输出一个对象；除 derivation 外不输出解析过程（derivation 只落服务端日志，绝不进入题干/选项/hint/学生可见文本）
   - 答案键只用于平台判分，除 correctOptionIds / expectedKeywords 两个键位外，不得出现在题干、选项文本、hint 或任何解释里
 params: { temperature: 0.5, maxTokens: 64000, failurePolicy: propagate }
 deltaOutput: false

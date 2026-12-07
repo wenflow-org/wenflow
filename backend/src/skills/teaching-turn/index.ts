@@ -477,6 +477,12 @@ export function validateTeachingTurnOutput(parsed: any, input: TeachingTurnInput
     return { valid: false, failureReason: 'TEACHING_TURN_OUTPUT_NOT_OBJECT' };
   }
 
+  // reply 缺失在这里仍返回失败原因，但由 validateParsedOutput/softValidateParsedOutput 降级
+  // 为软失败（2026-12-07 真人测试）：模型偶发只回 analysis+control 就停，硬失败两次后整轮
+  // throw → 接口 500，学员这条消息不落库（校内学业 场景二实测：学员刚答对一道迁移题，
+  // 下一句「明白了…」直接被吞，重发才接上）。与 #252「无板指代」同一条纪律——宁可降级也要
+  // 保住学员输入：先带「必须包含 reply」指令重试；最后一次仍缺就按 normalizeOutput 的中性
+  // 兜底句继续（回合照常提交，下一轮可正常接话），并留遥测。
   if (typeof parsed.reply !== 'string' || !parsed.reply.trim()) {
     return { valid: false, failureReason: 'TEACHING_TURN_REPLY_MISSING' };
   }
@@ -706,11 +712,29 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
     if (!result.valid && result.failureReason === 'TEACHING_TURN_BOARD_DEIXIS_WITHOUT_BOARD') {
       return { valid: true as const };
     }
+    if (!result.valid && result.failureReason === 'TEACHING_TURN_REPLY_MISSING') {
+      // reply 缺失降为软失败（2026-12-07 真人测试）：硬失败会整轮 500、吞掉学员这条消息。
+      // 软失败仍带「必须包含 reply」指令重试一次；最后一次仍缺就按 normalizeOutput 的兜底句
+      // 提交回合——保住输入，下一轮照常接话。
+      recordDegradation({
+        source: 'ai-teaching/teaching-turn',
+        // 结构违约（缺顶层 reply 字段）——本类别只留真正的结构违约，业务判定各有专属类别。
+        faultCategory: 'SCHEMA_VIOLATION',
+        severity: 'P2_DEGRADED',
+        impactedDimensions: ['teachingReply'],
+        mitigationApplied: 'soft-retry-then-fallback-reply',
+        rootCauseMessage: 'model output missing reply field',
+      });
+      return { valid: true as const };
+    }
     return result;
   },
   softValidateParsedOutput: (parsed, input) => {
     const result = validateTeachingTurnOutput(parsed, input);
     if (!result.valid && result.failureReason === 'TEACHING_TURN_BOARD_DEIXIS_WITHOUT_BOARD') {
+      return result;
+    }
+    if (!result.valid && result.failureReason === 'TEACHING_TURN_REPLY_MISSING') {
       return result;
     }
     return { valid: true as const };
