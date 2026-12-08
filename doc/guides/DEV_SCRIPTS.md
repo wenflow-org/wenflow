@@ -89,7 +89,8 @@ node scripts/<名字>.mjs [参数]
    ↓
 [救场]
         wake-hanging-sessions.ts         收束悬挂会话（默认只列，--apply 才收束）
-        who-running.mjs / terminate-stuck.mjs   查看在跑会话 / 终止卡住会话
+        who-running.mjs                 查看在跑会话 / 批次是否卡住
+        terminate-stuck.mjs <id> --force  应急强杀（直写库，优先用 wake-hanging-sessions）
 ```
 
 ### 2.2 关键前置条件与注意事项
@@ -167,6 +168,7 @@ node scripts/<名字>.mjs [参数]
 |---|---|
 | `prune-virtual-learners.ts` | 清理临时 VL；`--apply` 前**自动备份**；保留 `builtin_*@preset.local` |
 | `wake-hanging-sessions.ts` | 收束悬挂会话（默认只列，`--apply` 才走 `SessionFinalizationService`） |
+| `terminate-stuck.mjs` | ⚠️ 应急强杀：直写 `virtual_sessions` / 删租约，绕过收束状态机；必须带 `--force`，常态优先用 `wake-hanging-sessions.ts` |
 | `purge-soft-deleted-users.ts` | 物理删除已软删用户（默认只统计，`--apply` 才删除） |
 | `database:vacuum`（`operations/database-vacuum.cli.js`） | SQLite 空间回收（main+system、`--confirm-quiesced`、VACUUM 后 `quick_check`） |
 | `migrate-database-secrets.ts` / `migrate-mcp-secrets.ts` | 密钥迁移 |
@@ -178,10 +180,12 @@ node scripts/<名字>.mjs [参数]
 | 脚本 | 说明 |
 |---|---|
 | `ensure-core-agent-prompts.ts` | `--sync` / `--bootstrap` / `--backfill`（= `prompts:sync` 等）；读 `core.yaml` 内存编译后写 DB |
+| `sync-one-prompt.ts` | 单点同步一个 agent 的提示词（默认 dry-run，`--write` 才写 DB；`backend/scripts/`，无 npm 入口） |
+| `refresh-call-site-anchors.ts` | 重算 `check-data-source.ts` 的 `CALL_SITE_MANIFEST` 行号锚点；`--verify` 只报漂移（无 npm 入口） |
 | `seed-field-routings.ts` | 字段路由三表 seed（CI / 手动） |
 | `field-routing-orchestration-sync.ts` | 编排文件 → 三表全量对账 upsert |
 | `generate-agent-snapshots.ts --check` / `generate-agents-self-intro.ts` | 生成 `prompts/agent-snapshots.md` / `AGENTS_SELF_INTRO.md` |
-| `check-material-collector.ts` | `material-collector` 真跑冒烟（真实 search / fetch / LLM） |
+| `check-material-collector.ts` | `material-collector` 真跑冒烟（真实 search / fetch / LLM；无 npm 入口，手工 `ts-node`） |
 | `export-material-demo.ts` | 附件→路径→任务→课堂 导出为自包含 HTML |
 | `verify-kv-prefix-cache.ts` | 连调 goal 3 次验证 TTFT 与缓存命中 |
 
@@ -206,9 +210,9 @@ node scripts/<名字>.mjs [参数]
 
 ### 3.10 前端 / 设计系统
 
-`frontend/scripts/check-design-system.mjs`（设计系统守卫；`design:check`；`--update` 只允许下降，上涨需 `--force`）· `check-admin-ui-contract.mjs` · `check-admin-typography.mjs` · `check-ui-copy.mjs` · `design-system-baseline.json` / `ui-copy-baseline.json`
+`frontend/scripts/check-design-system.mjs`（设计系统守卫；`design:check`；`--update` 只允许下降，上涨需 `--force`）· `check-admin-ui-contract.mjs` · `check-admin-typography.mjs` · `check-ui-copy.mjs` · `wf-token-probe.mjs`（令牌别名解析快照/`--diff`；`design:tokens`）· `design-system-baseline.json` / `ui-copy-baseline.json`
 
-教学图审计/评审（产物写 `frontend/figure-out/`，已 gitignore）：`figure-contrast-audit.ts`（调色板 WCAG 对比度）· `figure-geometry-audit.ts`（真实浏览器文字越界/交叠）· `figure-review-html.ts`（真实图库评审页）
+教学图审计/评审（产物写 `frontend/figure-out/`，已 gitignore）：`figure-contrast-audit.ts`（调色板 WCAG 对比度）· `figure-geometry-audit.ts`（真实浏览器文字越界/交叠）· `figure-review-html.ts`（真实图库评审页）· `figure-regression-baseline.ts`（六种图型几何/文本快照；无 npm 入口）
 
 ---
 
