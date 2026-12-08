@@ -131,8 +131,8 @@ describe('reserveDailyQuota', () => {
         usedLoad: 6, usedCount: 4, sessions: [],
       }) : null)),
     });
-    expect((await getDailyState('u1', { now: new Date('2026-09-16T23:00:00Z'), deps }))?.remainingLoad).toBe(0);
-    expect((await getDailyState('u1', { now: new Date('2026-09-17T00:10:00Z'), deps }))?.remainingLoad).toBe(6);
+    expect((await getDailyState('u1', { now: new Date('2026-09-16T15:00:00Z'), deps }))?.remainingLoad).toBe(0); // 上海 23:00，仍属 09-16
+    expect((await getDailyState('u1', { now: new Date('2026-09-16T23:00:00Z'), deps }))?.remainingLoad).toBe(6); // 上海次日 07:00，新账本
   });
 
   it('空 keys 或 load<=0 → 不记账（只回读状态）', async () => {
@@ -177,3 +177,31 @@ describe('reserveDailyQuota', () => {
     }
   });
 });
+
+describe('凌晨不得继承 UTC 旧键的用量（2026-12-08 审计）', () => {
+  it('本地日键缺失时不再回退 UTC 键：02:00 CST 的当天额度不被昨天用量吃掉', async () => {
+    const read = jest.fn(async (key: string) => {
+      // 只有 UTC 旧键（09-16）有账本；应用时区本地日键（09-17）没有
+      if (key.endsWith(':2026-09-16')) {
+        return stored({
+          schemaVersion: 'review-daily-quota-v1',
+          date: '2026-09-16',
+          userId: 'u1',
+          limitLoad: 6,
+          usedLoad: 5.5,
+          usedCount: 3,
+          sessions: [{ sessionId: 's-old', load: 5.5, count: 3, keys: ['A', 'B', 'C'], at: '2026-09-16T10:00:00Z' }],
+        })
+      }
+      return null
+    })
+    const { deps } = build({ read })
+
+    // 2026-09-16T18:00Z = 上海 2026-09-17 02:00（本地日 09-17，UTC 日 09-16）
+    const state = await getDailyState('u1', { now: new Date('2026-09-16T18:00:00Z'), deps, limitLoad: 6 })
+
+    expect(state).toMatchObject({ date: '2026-09-17', usedLoad: 0, usedCount: 0, remainingLoad: 6 })
+    expect(read).toHaveBeenCalledWith('review-daily-quota-v1:u1:2026-09-17')
+    expect(read).not.toHaveBeenCalledWith('review-daily-quota-v1:u1:2026-09-16')
+  })
+})

@@ -169,6 +169,7 @@ function fsrsIntervalDaysOfTrace(
  * 此处 re-export 保持既有 import 路径不变。
  */
 import { isPlaceholderConceptKey, normalizeConceptKey } from './concept-key';
+import { appTimeZoneOffsetMs } from '../time/day-boundary';
 export { normalizeConceptKey };
 
 export type MemoryStability = 'unknown' | 'fragile' | 'developing' | 'stable';
@@ -272,25 +273,41 @@ class MemoryTraceService {
   /** 活跃窗口起始（上午 9 点），dueAt 过早时锚定到此 */
   private static readonly ACTIVE_START_HOUR = 9;
 
-  /** 将 dueAt 锚定到活跃窗口：跳过睡眠区间（23-07），不足 1 天时保证至少跨 1 个睡眠周期 */
+  /** 将 dueAt 锚定到活跃窗口：跳过睡眠区间（23-07），不足 1 天时保证至少跨 1 个睡眠周期。
+   *  所有「几点」判定都走应用时区（services/time/day-boundary）：
+   *  旧实现用 getHours/setHours（服务器机器时区），UTC 部署下会把中国用户的 dueAt
+   *  排进他们自己的睡眠窗口，「推迟到 9 点」也变成服务器 9 点。 */
   private snapToActiveWindow(dueAt: Date, now: Date, isFirstExtraction: boolean): Date {
-    const due = new Date(dueAt);
-    const hour = due.getHours();
+    const due = this.toAppWallClock(dueAt);
+    const hour = due.getUTCHours();
     // 落在睡眠窗口 → 推到次日早晨
     if (hour >= MemoryTraceService.SLEEP_START_HOUR || hour < MemoryTraceService.SLEEP_END_HOUR) {
-      due.setHours(MemoryTraceService.ACTIVE_START_HOUR, 0, 0, 0);
+      due.setUTCHours(MemoryTraceService.ACTIVE_START_HOUR, 0, 0, 0);
       if (hour >= MemoryTraceService.SLEEP_START_HOUR) {
-        due.setDate(due.getDate() + 1);
+        due.setUTCDate(due.getUTCDate() + 1);
       }
     }
+    let anchored = this.fromAppWallClock(due);
     // 首次提取：确保至少跨 1 个睡眠周期（Rasch & Born 2013, Gais 2006）
     if (isFirstExtraction) {
-      const minDue = new Date(now);
-      minDue.setDate(minDue.getDate() + 1);
-      minDue.setHours(MemoryTraceService.ACTIVE_START_HOUR, 0, 0, 0);
-      if (due < minDue) return minDue;
+      const minDueWall = this.toAppWallClock(now);
+      minDueWall.setUTCDate(minDueWall.getUTCDate() + 1);
+      minDueWall.setUTCHours(MemoryTraceService.ACTIVE_START_HOUR, 0, 0, 0);
+      const minDue = this.fromAppWallClock(minDueWall);
+      if (anchored < minDue) return minDue;
     }
-    return due;
+    return anchored;
+  }
+
+  /** 绝对时刻 → 应用时区的「墙钟」Date（用 UTC getter 读写墙钟字段，便于按日历运算）。 */
+  private toAppWallClock(instant: Date): Date {
+    return new Date(instant.getTime() + appTimeZoneOffsetMs(instant));
+  }
+
+  /** 应用时区墙钟 Date → 绝对时刻（偏移可能随 DST 变化，复算一次收敛）。 */
+  private fromAppWallClock(wallClock: Date): Date {
+    const approximate = new Date(wallClock.getTime() - appTimeZoneOffsetMs(wallClock));
+    return new Date(wallClock.getTime() - appTimeZoneOffsetMs(approximate));
   }
 
   /** 计算下次到期时间：now + intervalDays（ACT-R Cepeda 15% × factor），加睡眠窗口锚定 */
