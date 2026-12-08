@@ -283,6 +283,10 @@ router.post('/:name/test', async (req: Request, res: Response) => {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
+    // 停用插件是策略拒绝，不是服务故障：409 + 可读文案，避免试跑页显示成「服务异常」。
+    if ((error as { code?: string } | null)?.code === 'PLUGIN_DISABLED') {
+      return res.status(409).json({ success: false, error: { message, code: 'PLUGIN_DISABLED' } });
+    }
     // 试跑输入与 Skill 输入契约不匹配（缺 skill:/sandbox: 注入字段）时，
     // handler 常抛 TypeError（读取 undefined 属性）。给出结构化提示而非裸异常（QA ISSUE-005）。
     const looksLikeInputShapeError =
@@ -368,6 +372,9 @@ router.post('/:name/trial', async (req: Request, res: Response) => {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
+    if ((error as { code?: string } | null)?.code === 'PLUGIN_DISABLED') {
+      return res.status(409).json({ success: false, error: { message, code: 'PLUGIN_DISABLED' } });
+    }
     const looksLikeInputShapeError =
       error instanceof TypeError
       || /cannot read propert|is not a function|of undefined|of null/i.test(message);
