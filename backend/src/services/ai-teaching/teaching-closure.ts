@@ -208,6 +208,40 @@ export interface SessionClosableDecision {
   message?: string;
 }
 
+/**
+ * 解析「本轮是否仍在等学员作答」并落进状态（2026-12-08）。
+ *
+ * 病根：模型会「嘴上采纳、状态却仍说在等」——检查点已被代码/复核判过、正文也写了
+ * 「对，这道答对了」，`control.awaitingLearnerResponse` 却仍为 true。收束入口据此 409
+ * （FINALIZATION_OPEN_QUESTION），而此刻**没有任何题可答**（pendingCheckpoint 已消费），
+ * 学员点「完成任务」只能吃拒绝，且产品内没有第二个出口。
+ *
+ * 判据取两件客观事实的合取，二者同时成立才清掉等待态：
+ * ① 本轮确实采纳了作答（提交的检查点判过）；② 回复里没有新的开放请求。
+ * 用 detectOpenRequest（收束门禁同源判据，#164）而不是另写一套正文正则——
+ * 老师答对后接着问新问题时②不成立，等待态照常保留，不会把正常追问一起抹掉。
+ *
+ * 纯函数（不读环境、不写状态），调用方与单测共用同一份判据。
+ */
+export function resolveAwaitingLearnerResponse(input: {
+  /** 模型本轮声明的 control.awaitingLearnerResponse === true */
+  declaredAwaiting: boolean;
+  /** 本轮提交的检查点是否被判过（= 采纳了作答） */
+  acceptedAnswerThisTurn: boolean;
+  /** 老师本轮回复正文（用于判断是否还在向学员要东西） */
+  reply: string;
+}): boolean {
+  if (!input.declaredAwaiting) return false;
+  const reply = String(input.reply || '');
+  // 「还在要东西」有两种形态，必须都算：① 末句抛了问句；② 没问号但要求交付（「把结论发给我」）。
+  // 两个判据都偏向**保留**等待态：多判只是退回旧行为，不会制造新的死锁。
+  // 问号只看末两句：整段落里引用题目原文（「这句里的 which 指什么？」）不算老师在本轮提问。
+  const tailHasQuestion = /[？?]/.test(tailSentences(reply).join(''));
+  const replyStillAsks = tailHasQuestion || detectOpenRequest(reply);
+  if (input.acceptedAnswerThisTurn && !replyStillAsks) return false;
+  return true;
+}
+
 const ABNORMAL_END_REASONS = new Set([
   'learner-abandoned',
   'abandoned',

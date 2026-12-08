@@ -775,8 +775,12 @@ export async function judgeShortAnswerByRubricModel(
     const parsed = JSON.parse(jsonText.slice(start, end + 1)) as { passed?: unknown; reason?: unknown };
     if (typeof parsed.passed !== 'boolean') throw new Error('RUBRIC_JUDGE_OUTPUT_INVALID');
     const reason = typeof parsed.reason === 'string' ? parsed.reason.slice(0, 120) : '';
-    // 简答已无字面匹配基线（2026-12-07）：不再区分「词面命中/未命中」，只报语义复核结论。
-    const detail = `语义与事实复核${parsed.passed ? '通过' : '未通过'}${reason ? `（${reason}）` : ''}`;
+    // 2026-12-08：detail 只放裁判自己写的那句缺口诊断，不再包「语义与事实复核未通过（…）」前缀。
+    // 为什么：detail 会被原样塞进 controls.checkpointVerdict 给老师看（teaching-turn 的输入），
+    // 老师读到系统腔前缀后有两种坏结局——① 把「要点词面未全命中」这类系统语汇复读进正文；
+    // ② 把它当成给学生看的文案整句转述。裁判要说的只有一件事：学生差在哪半步。
+    // 判定结果由 passed 承载，不必在 detail 里再声明一遍「通过/未通过」。
+    const detail = reason || (parsed.passed ? '答到了题干所问' : '没答到题干所问');
     return {
       judgedBy: 'model-rubric',
       passed: parsed.passed,

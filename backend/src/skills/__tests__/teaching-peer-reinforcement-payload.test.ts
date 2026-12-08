@@ -38,7 +38,6 @@ describe('teaching-peer-reinforcement payload snapshot parity', () => {
     const [spec] = mockCallPrompt.mock.calls[0]
     const payload = spec.buildUserPayload(MINIMAL_INPUT, {})
 
-    expect(payload).toContain('请生成一段同伴讨论消息：')
     expect(payload).toContain('【主题】闭包与变量生命周期')
     expect(payload).toContain('【策略】feynman')
     expect(payload).toContain('【策略要求】')

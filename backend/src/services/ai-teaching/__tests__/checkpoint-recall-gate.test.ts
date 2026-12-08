@@ -22,7 +22,6 @@ const mockRecordDegradation = jest.fn()
 
 import {
   isCheckpointAnswerAlreadyGiven,
-  judgeCheckpointAnswer,
 } from '../teaching-checkpoint'
 
 jest.mock('../../../config/database', () => ({
@@ -410,7 +409,7 @@ describe('检查点连续复述问抑制（2026-11-13 修复批 4）', () => {
       checkpointJudgement: {
         judgedBy: 'model-rubric' as const,
         passed: true,
-        detail: '语义与事实复核通过',
+        detail: '答到了题干所问',
       },
       checkpointSubmission: {},
     });
@@ -453,10 +452,7 @@ describe('检查点连续复述问抑制（2026-11-13 修复批 4）', () => {
     await processStudentMessage('sess-recall', '我的答案：不记得了。', {
       operationClaim: claim(session) as never,
       checkpointId: 'cp-stale',
-      checkpointJudgement: judgeCheckpointAnswer(
-        { type: 'short_answer', expectedKeywords: [TAUGHT_PHRASE] } as never,
-        { answerText: '不记得了。' },
-      ),
+      checkpointJudgement: { passed: false, understanding: 0.5, judgedBy: 'model-rubric' as const, detail: '没答出题干所问' },
       checkpointSubmission: {},
     });
 

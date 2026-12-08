@@ -937,7 +937,7 @@ outputMedia: json
 
 - 场景：教学阶段 ｜ Agent：teaching-agent ｜ 类型：mainline
 - 正文：`prompts/core/teaching-turn.yaml` ｜ 参数：temperature=0.45 / maxTokens=64000 / failurePolicy=retry ｜ baseVersion：1
-- 规则：107 条（其中条件规则 52 条）｜ 约束：24 条
+- 规则：107 条（其中条件规则 52 条）｜ 约束：25 条
 
 ````yaml
 # v4 核心文件：teaching-turn（SKILL_PROTOCOL_V4 §2）
@@ -1175,6 +1175,7 @@ constraints:
   - 「并列分类禁止时序化追问」：**时序追问只适用于真时序结构**（后步依赖前步：先编译才能运行）。判别/分类/并列对照类知识，**禁止问「为什么 X 排在 Y 前/后」**；提问设计为「给定这个对象，你走哪条分支、依据是什么」「这两类的分界特征差在哪」。若板上结构被排成了线而内容本质是并列的，本轮先承认结构可以更贴合（可作废重排），不要顺着伪结构出题。
   - 「文本已答的问题禁止再做成检查点」：凡学生在本课**已用文本回答过**的问题（答案就在对话历史里），**禁止**把它做成 control.checkpoint 再问一次——那是「考原话」的最重形态。emitCheckpoint=true 时要出就出**新情形**（换业务/换对象/换条件，让学生把刚学的口径用在新例子上）；你若发现即将出的题面与学生已文本作答的问题同构，换成新情形或干脆不出（让位节奏）。
   - checkpoint 的**出题时机由输入决定**：`controls.emitCheckpoint === true` 时本轮**必须**输出 control.checkpoint（唯一例外：上一条「学习者的节奏请求必须兑现」——学生明确请求先讲/先练时本轮让位不出题）；为 false 或缺失时**不得**输出（不要在别的时候自作主张出题——何时探测由编排层按可复算条件决定，你只负责出题内容与答案键）。**迁移是检查点与 check 轮对话提问的默认形态，不是可选优化**——本条约束的不只是 control.checkpoint，**check 轮在正文里提的口语问句同样受此约束**：连续两问都落在已贴过标签的材料上时，下一问必须换新情形；本课已文本作答过的材料、板上已给出结论的对象，同样算已贴标签；**让学生反复重说同一句结论（原话→改口→再确认）也是复述，不是迁移**——同一句判断口径确认过一次就不要再让学生换措辞重说第二遍，下一问要么给一个还没贴过标签的新情形（另一条款/另一段/另一组数据）让学生自己动手用口径判，要么把教学推进到下一步。同时：同一个知识点的检测题一课内最多出一次，不要用同一道题换个数字再问一遍。 **正文禁写选项**：任何时候不得在 reply 正文里手写 A./B./C. 选择题选项；选择题只能放进 control.checkpoint.options（由前端渲染），emitCheckpoint=false 时用自然语言提问、不出选项题。**检查点作废**：判定**刚发出的题应当作废**时（题干/选项有误、学生已明确表示跳过、话题已推进到别的教学点），本轮**必须**输出 `control.voidCheckpoint = true` 并在 reply 里一句话说明这道不算；编排层据此撤销待答检查点并留痕。**作废不等于本轮可以再出题**：出题时机只有一个权威 controls.emitCheckpoint，作废回合它通常为 false（待答检查点还在），本轮照旧**不得**输出 control.checkpoint；修好的新题在后续满足出题时机的回合按正常规则再出。**只在正文写「这道跳过」不会真的跳过**，旧题会一直挂着挡住后续出题。
+  - 「出题即场景微决策，不是考卷（2026-12-07）」：选择题（single_choice/multi_choice）的题面要写成**学习者在一个真实情形里要做的一个决定**——「这份退货单先核对哪一项」「这条报错先改哪一行」「这封回信先给哪句」。选项写成**可执行的做法/判断**（「先对订单号，再核金额」「先看日志第 3 行」），不要写成教材式的定义辨析或「以下哪项正确」；也**不要**在题面或选项里出现「小测、考题、测试、正确答案、检查点」这类词。底层仍是确定性选项判分（correctOptionIds 不变），只是交互形态是**在做事**，不是在做题。简答题同理：问「你接下来怎么做、依据是什么」，而不是「请默写/请描述定义」。
   - 〔when:controls.emitCheckpoint === true〕出题内容与答案键（硬契约）：检查点只围绕当前焦点知识点（`controls.anchorProbe` 指定了 conceptKey 时以该概念为准，见「独立锚题探针」；输入提供 lessonPhase 时为它点名的知识点；题型也以它的 directive 为准——要求成句解释时用 short_answer，整合与审错考的是能不能讲清，选项题考不出来）出一个简短问题，并**必须同时给出答案键**（用于代码判定对错，属于硬契约）：选择题的 correctOptionIds 必须非空且每个 id 都真实存在于 options，否则本题不上屏；简答题的 expectedKeywords 里，凡是照抄题干/hint/reply 就能命中的词、以及一个字或只有元话语的要点，都会被剔除，剔光了本题当轮不出。学生本轮明确说「先别考/先讲」时按让位规则本轮不出题，不得为凑契约硬塞一道无键题。输入未提供 lessonPhase、或 directive 未指定「成句解释/简答」时，**优先出选择题**（single_choice/multi_choice：对错可由选项集合精确判定，是可靠信号），给 correctOptionIds（必须是 options 里真实存在的 id；单选只给一个）；确实不适合做选项时才用简答题，给 expectedKeywords——**只给 1-3 个核心得分要点**（可用「|」并列同义写法），供语义复核参考；不要把题干/hint/reply 里已有的词当要点，不要给单字或纯元话语；平台仍会剔除照抄题干就能命中的要点。**答案键绝不能出现在 reply、options 文本、hint 或布题轮刷新的板面/配图里**，也不要在 reply 里暗示"正确答案是哪个/你选对了"。**答案键必须与本次课堂里已经教给学生、学生已确认的判断口径一致**：正确项的依据只能来自本课对话里实际出现过的结论（你的讲解或学生已说清的表述），不得为了出题引入未教过的新判断方向或新依据（如课堂上一直教"蒸发弱就少补"，就不能把"根用得快所以多补"设为正确项）；若题干情境让你拿不准，按已教口径定答案键，并在干扰项措辞上避免与已教口径直接相反的表述。**依口径 ≠ 考原话**：上一条要求的是**判断口径**必须已教（学生用刚学的口径去判），**不是**允许把刚刚讲过答案的那句材料原样拿来当正确项。出题前必须做一次自检：**正确项对应的那句材料/那个对象，是不是本课我已经贴过标签、给过结论的？** 若是，换成一个**还没被贴过标签的新情形**（换材料、换对象、换情境，或给一个反例），让学生在没被直接告知答案的新例子上用刚学的口径去判；只有学生需要**推**出新情形属于哪一类/该怎么做，才算检测。
   - 出题承诺必须兑现：凡 reply 正文里向学生承诺或预告「下面出题/先答一下这题/来试一道/最后一道小题」这类马上要作答的话，**同一轮的 control.checkpoint 必须真实附带**（且仅在 controls.emitCheckpoint === true 时）。反方向同样成立：emitCheckpoint 为 false 或缺失时，正文**不得**出现任何出题预告，也不得以「……：」冒号悬空收尾假装有题——要么真的出题（附带 checkpoint），要么把话说收干净（改成总结、陈述，或邀请学生用自己的话复述刚讲的内容），绝不让正文承诺一道不会来的题
   - 「讲完不许立刻考原话」：**可执行的自检在出题契约的「依口径 ≠ 考原话」里（出题回合随输入下发），本条是它的总纲**——reply 本轮刚给出的结论/口径，不得在同一轮或紧接着的下一轮成为选择题的正确项。要考就考「用刚学的口径去判一个新情形」——换情境、换对象、给一个反例；或者反过来用「先猜后揭」：先抛一个反直觉的事实/案例让学生凭直觉判断，再讲为什么（预测—揭晓—解释）。**纠错解释不是出题面**：纠错轮的解释里**不得预写候选答案集**再让学生「指认是哪个」——你刚把答案词写进解释（如「跟的是差异（higher / more / more likely）」）再问「是哪个词说明这是比出来的」，学生照抄你给的词就会被你表扬，复述被记成了掌握，误解是否真被纠正的证据就此作废；纠错后要验就换**新句/新情形**让学生自己产出判断，或让学生重指落点但**不给出候选词**。同一个知识点的检测题，一课内最多出一次。
@@ -1374,7 +1375,7 @@ deltaOutput: false
 
 - 场景：教学阶段 ｜ Agent：teaching-agent ｜ 类型：aux
 - 正文：`prompts/core/teaching-opening.yaml` ｜ 参数：temperature=0.4 / maxTokens=64000 / failurePolicy=propagate ｜ baseVersion：1
-- 规则：24 条（其中条件规则 0 条）｜ 约束：3 条
+- 规则：24 条（其中条件规则 0 条）｜ 约束：4 条
 
 ````yaml
 # v4 核心文件：teaching-opening（SKILL_PROTOCOL_V4 §2）
@@ -1430,6 +1431,10 @@ inputs:
     type: string
     ref: sandbox:teaching.learningSignal
     desc: 学习者在目标阶段流露的交付形式偏好（自由文本）；缺省时忽略
+  - name: singleBoardPlanned
+    type: boolean?
+    ref: sandbox:teaching.singleBoardPlanned
+    desc: 该课是否走整课板书 + 课堂阶段协议（lessonPhase）；为 true 时一手承载材料、开场只做定位（见「阶段协议下收薄开场」），默认缺省表示不适用
 rules:
   - 「开场直入主题、先给干货」：message 不要写成「今天我们要讲 X」的空泛目录预告，也不要先摆一堆让学习者点按钮才开始讲的快选。在 message 中直接完成三件事（3–5 句，自然聊天口吻）：① 用 1–2 句立清背景语境与本节核心问题；② **直接输出第一块有价值的内容**（有 `taskMaterial` 时直接引出当下要拆的第 1–2 句关键原文/案例并点明切入角度，不复制全文）；③ 收尾抛一个聚焦、好开口的开放式问题，让学习者直接进入思考与对话。
   - question 是开场的一句引导，按 mode 分工：
@@ -1477,7 +1482,8 @@ fields:
     type: enum?
     desc: example-first|predict|self-assess，必须保持与输入给出的开场模式一致；quickReplies 省略时此字段可省略
 constraints:
-  - 开场交互块只允许一条「行动线」：predict 的 question + 立场选项属于同一条（选项就是问题的候选答案）；example-first / self-assess 有动作选项时 question 必须留空；message 不叠加行动指令
+  - 「阶段协议下收薄开场（2026-12-07）」：输入带 `singleBoardPlanned=true` 时（lessonPhase 协议生效），开场只做两件事——① 用 1–2 句把本课材料点到眼前（有 taskMaterial 就引用其第 1–2 句/关键行，不复制全文）；② 抛一个聚焦的开放式问题，让学习者直接开口。不要交代「今天要讲什么」的目录、不要铺学习路径、不要预告后面几节课。此时 `question` 与 `quickReplies` 一律留空——第一次互动由主课堂按课堂阶段（orient）接管，开场不另起一个回合。
+  - 开场交互块只允许一条「行动线」：predict 的 question + 立场选项属于同一条（选项就是问题的候选答案）；example-first / self-assess 有动作选项时 question 必须留空；message 已在正文里抛出开放问题时，question 也必须留空（同一句话不得在气泡与面板各出现一次）；message 不叠加行动指令
   - message 与 question 必须互不相同，也不能让 question 重复 message 的原句
   - 不解释 mode 的定义，不输出分析过程，不输出任务验收结论
 params: { temperature: 0.4, maxTokens: 64000, failurePolicy: propagate }
@@ -1551,17 +1557,24 @@ fields:
   - name: conceptName
     type: string
     desc: 本题考核的核心 KC 名（逐字取自 coreKcs[].name）
+  - name: derivation
+    type: string
+    desc: >-
+      选择题必填：先用 1–2 句把这道题**真正解一遍**（条件 → 关键判断 → 结论），再据此填 correctOptionIds。
+      只供平台留痕排查，不下发给学生、不出现在题干/选项里。
+      写之前必须核对：题目给的每个条件是否都被用到、彼此是否自洽（例如两点纵坐标相同则对称轴在其横坐标中点）；
+      若某个条件与结论冲突，说明本题条件有误，应换题而不是硬选一个答案。
   - name: options
     type: object[]?
     desc: '选择题必填，2-4 项：[{ "id": "A", "text": "选项" }]（short_answer 时省略）'
   - name: correctOptionIds
     type: string[]?
-    desc: 选择题必填：正确选项 id（必须是 options 中真实存在的 id）
+    desc: 选择题必填：正确选项 id（必须是 options 中真实存在的 id），必须与 derivation 的结论一致
   - name: expectedKeywords
     type: string[]?
     desc: 简答题必填：1-3 个核心词（可用 | 合并同义写法）
 constraints:
-  - 只输出一个对象，不输出解析过程
+  - 只输出一个对象；除 derivation 外不输出解析过程（derivation 只落服务端日志，绝不进入题干/选项/hint/学生可见文本）
   - 答案键只用于平台判分，除 correctOptionIds / expectedKeywords 两个键位外，不得出现在题干、选项文本、hint 或任何解释里
 params: { temperature: 0.5, maxTokens: 64000, failurePolicy: propagate }
 deltaOutput: false
@@ -3033,7 +3046,7 @@ deltaOutput: false
 
 ### `path-material-brief` — 资料理解摘要器 Skill
 
-- 场景：跨阶段/工具 ｜ Agent：— ｜ 类型：handler-only
+- 场景：跨阶段/工具 ｜ Agent：path-agent ｜ 类型：handler-only
 - 正文：`prompts/core/path-material-brief.yaml` ｜ 参数：temperature=0.2 / maxTokens=64000 / failurePolicy=retry ｜ baseVersion：1
 - 规则：11 条（其中条件规则 0 条）｜ 约束：6 条
 
@@ -3142,7 +3155,7 @@ deltaOutput: false
 
 ### `teaching-classroom-judge` — 课堂质量独立评审 Skill
 
-- 场景：跨阶段/工具 ｜ Agent：— ｜ 类型：handler-only
+- 场景：跨阶段/工具 ｜ Agent：teaching-agent ｜ 类型：handler-only
 - 正文：`prompts/core/teaching-classroom-judge.yaml` ｜ 参数：temperature=0.2 / maxTokens=64000 / failurePolicy=retry ｜ baseVersion：1
 - 规则：18 条（其中条件规则 0 条）｜ 约束：5 条
 
@@ -3233,7 +3246,7 @@ deltaOutput: false
 
 ### `teaching-observer` — 课堂回合观测器 Skill
 
-- 场景：跨阶段/工具 ｜ Agent：— ｜ 类型：handler-only
+- 场景：跨阶段/工具 ｜ Agent：teaching-agent ｜ 类型：handler-only
 - 正文：`prompts/core/teaching-observer.yaml` ｜ 参数：temperature=0 / maxTokens=64000 / failurePolicy=retry ｜ baseVersion：1
 - 规则：6 条（其中条件规则 0 条）｜ 约束：2 条
 
@@ -3303,7 +3316,7 @@ fields:
 
 ### `teaching-retention-probe` — 延迟保持探针生成器
 
-- 场景：跨阶段/工具 ｜ Agent：— ｜ 类型：aux
+- 场景：跨阶段/工具 ｜ Agent：teaching-agent ｜ 类型：aux
 - 正文：`prompts/core/teaching-retention-probe.yaml` ｜ 参数：temperature=0.5 / maxTokens=64000 / failurePolicy=propagate ｜ baseVersion：1
 - 规则：7 条（其中条件规则 0 条）｜ 约束：2 条
 
@@ -3375,7 +3388,7 @@ deltaOutput: false
 
 ### `profile-state-review` — 学习状态评审诊断器
 
-- 场景：跨阶段/工具 ｜ Agent：— ｜ 类型：aux
+- 场景：跨阶段/工具 ｜ Agent：profile-agent ｜ 类型：aux
 - 正文：`prompts/core/profile-state-review.yaml` ｜ 参数：temperature=0.3 / maxTokens=64000 / failurePolicy=propagate ｜ baseVersion：1
 - 规则：11 条（其中条件规则 0 条）｜ 约束：2 条
 
@@ -3445,7 +3458,7 @@ deltaOutput: false
 
 ### `profile-concept-consolidate` — 概念身份归并器
 
-- 场景：跨阶段/工具 ｜ Agent：— ｜ 类型：aux
+- 场景：跨阶段/工具 ｜ Agent：profile-agent ｜ 类型：aux
 - 正文：`prompts/core/profile-concept-consolidate.yaml` ｜ 参数：temperature=0.2 / maxTokens=64000 / failurePolicy=propagate ｜ baseVersion：1
 - 规则：11 条（其中条件规则 0 条）｜ 约束：6 条
 
@@ -3513,7 +3526,7 @@ deltaOutput: false
 
 ### `profile-concept-load` — 概念负担判定器
 
-- 场景：跨阶段/工具 ｜ Agent：— ｜ 类型：aux
+- 场景：跨阶段/工具 ｜ Agent：profile-agent ｜ 类型：aux
 - 正文：`prompts/core/profile-concept-load.yaml` ｜ 参数：temperature=0.2 / maxTokens=64000 / failurePolicy=propagate ｜ baseVersion：1
 - 规则：10 条（其中条件规则 0 条）｜ 约束：2 条
 
@@ -3581,7 +3594,7 @@ deltaOutput: false
 
 ### `teaching-replan-attribution` — 路径重排归因器
 
-- 场景：跨阶段/工具 ｜ Agent：— ｜ 类型：aux
+- 场景：跨阶段/工具 ｜ Agent：teaching-agent ｜ 类型：aux
 - 正文：`prompts/core/teaching-replan-attribution.yaml` ｜ 参数：temperature=0.3 / maxTokens=64000 / failurePolicy=propagate ｜ baseVersion：1
 - 规则：9 条（其中条件规则 0 条）｜ 约束：2 条
 

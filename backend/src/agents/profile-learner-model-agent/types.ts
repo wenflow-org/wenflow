@@ -477,6 +477,7 @@ export interface TeachingLearnerProjection {
     theoryVsPractice: string;
     sessionLength: string;
     confidenceLevel: string;
+    selfAssessmentAccuracy?: 'overconfident' | 'accurate' | 'underconfident';
   };
   liveState: {
     lss: number;

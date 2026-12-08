@@ -68,11 +68,15 @@ export type LessonAdvanceReason =
   | 'check_attempted'
   | 'turn_cap'
   | 'end_intent'
-  | 'forced_close';
+  | 'forced_close'
+  | 'overload_downgrade'
+  | 'scaffold_faded'
+  | 'scaffold_reclaimed';
 
 const ADVANCE_REASONS: readonly LessonAdvanceReason[] = [
   'orient_done', 'orient_cap', 'learner_skip', 'segment_done', 'segment_cap',
   'check_passed', 'check_attempted', 'turn_cap', 'end_intent', 'forced_close',
+  'overload_downgrade', 'scaffold_faded', 'scaffold_reclaimed',
 ];
 
 export interface LessonPhaseAdvance {
@@ -114,6 +118,12 @@ export interface LessonPhaseState {
   lastAdvance: LessonPhaseAdvance | null;
   /** 本课推进时间线（按发生先后；一节课最多 30 回合，64 条足够不截断真实课堂） */
   advances: LessonPhaseAdvance[];
+  /** 课内过载触发的动态降级（full → compact） */
+  overloadDowngraded?: boolean;
+  /** 高先验/可加速学习者的轻量支架退场（直入 transfer） */
+  scaffoldFaded?: boolean;
+  /** 退场直测暴露盲区后触发的一次性支架临时回收 */
+  scaffoldReclaimed?: boolean;
 }
 
 const MAX_ADVANCES = 64;
@@ -246,6 +256,9 @@ export function normalizeLessonPhaseState(raw: unknown): LessonPhaseState | null
     advanceCounts: normalizeAdvanceCounts(record.advanceCounts),
     lastAdvance: normalizeLastAdvance(record.lastAdvance),
     advances: normalizeAdvances(record.advances),
+    overloadDowngraded: record.overloadDowngraded === true,
+    scaffoldFaded: record.scaffoldFaded === true,
+    scaffoldReclaimed: record.scaffoldReclaimed === true,
   };
 }
 
@@ -324,6 +337,12 @@ export interface LessonPhaseTurnContext {
    * segmentCount > 0 = 可分段的板（点名阶段只露行列名骨架）。
    */
   board?: { segmentCount: number } | null;
+  /** 课内明确过载/连续挫败信号（触发 full → compact 硬弹性降级） */
+  inSessionOverload?: boolean;
+  /** 高先验/可加速且无挣扎信号（开课直入 transfer 轻量退场） */
+  scaffoldFaded?: boolean;
+  /** 学生在检验阶段显式请求“带我理一下/先讲讲”（触发一次性支架临时回收） */
+  learnerReclaimRequested?: boolean;
 }
 
 export type LessonCheckKind = 'integrate' | 'transfer' | 'audit';
@@ -352,15 +371,30 @@ export interface LessonPhaseTurnView {
   directive: string;
 }
 
-function initialLessonPhaseState(segments: LessonSegment[], exploratory: boolean): LessonPhaseState {
+function initialLessonPhaseState(
+  segments: LessonSegment[],
+  exploratory: boolean,
+  scaffoldFaded = false,
+): LessonPhaseState {
+  const shouldFade = scaffoldFaded && !exploratory;
+  const initialAdvance: LessonPhaseAdvance | null = shouldFade
+    ? {
+        from: 'orient',
+        fromSegment: 1,
+        to: 'transfer',
+        toSegment: segments.length,
+        reason: 'scaffold_faded',
+        totalTurns: 0,
+      }
+    : null;
   return {
     version: 1,
     profile: segments.length <= 1 ? 'compact' : 'full',
     exploratory,
-    phase: 'orient',
+    phase: shouldFade ? 'transfer' : 'orient',
     phaseTurns: 0,
     totalTurns: 0,
-    segment: 1,
+    segment: shouldFade ? segments.length : 1,
     segments,
     checksInPhase: 0,
     phasePassed: false,
@@ -368,9 +402,12 @@ function initialLessonPhaseState(segments: LessonSegment[], exploratory: boolean
     passedPhases: [],
     challengesUpheld: 0,
     targetedKcs: [],
-    advanceCounts: {},
-    lastAdvance: null,
-    advances: [],
+    advanceCounts: shouldFade ? { scaffold_faded: 1 } : {},
+    lastAdvance: initialAdvance,
+    advances: initialAdvance ? [initialAdvance] : [],
+    overloadDowngraded: false,
+    scaffoldFaded: shouldFade,
+    scaffoldReclaimed: false,
   };
 }
 
@@ -412,6 +449,14 @@ const SKIP_REQUEST_PATTERN =
 /** 学生明确要求「别讲了直接练/考」：尊重节奏请求，跳到检查阶段。 */
 export function detectLearnerSkipRequest(message: string): boolean {
   return SKIP_REQUEST_PATTERN.test(String(message || ''));
+}
+
+const RECLAIM_REQUEST_PATTERN =
+  /(带我|一步步|从头|重新)(讲|理|走|梳理)|先别(考|测|出题)[^。！？\n]{0,8}(讲|理|带)|有点乱[^。！？\n]{0,10}(带我|讲|理)|先给我讲讲|还是先讲讲/;
+
+/** 学生在检验阶段明确要求「有点乱/带我一步步理一下」：临时回收支架回建构微补。 */
+export function detectLearnerReclaimRequest(message: string): boolean {
+  return RECLAIM_REQUEST_PATTERN.test(String(message || ''));
 }
 
 function isSubstantiveSummary(message: string): boolean {
@@ -472,7 +517,7 @@ export function resolveLessonPhaseTurn(
 ): LessonPhaseTurnView | null {
   if (!previous) {
     if (ctx.teachingTurns > 0) return null;
-    previous = initialLessonPhaseState(ctx.segments, ctx.exploratory);
+    previous = initialLessonPhaseState(ctx.segments, ctx.exploratory, ctx.scaffoldFaded === true);
   }
 
   let state: LessonPhaseState = { ...previous };
@@ -491,41 +536,72 @@ export function resolveLessonPhaseTurn(
   } else if (!ctx.isResume && ctx.endIntent && state.phase !== 'close') {
     state = enterPhase(state, 'close', state.segment);
     advanceReason = 'end_intent';
-  } else if (state.phase === 'orient') {
-    // 困惑不消耗点名的唯一一轮：学生说「不知道/啥意思」时先在点名里把材料摆出来，
-    // 下一轮再进入建构（最多多留一轮，phaseTurns>=2 强制推进，避免卡在点名）。
-    if (!ctx.isResume
-      && (skip
-        || state.phaseTurns >= 2
-        || (state.phaseTurns >= 1 && !isLearnerConfusionSignal(ctx.studentMessage)))) {
-      // 原因在改写 state 之前取：enterPhase 会把 phaseTurns 清零
-      advanceReason = skip ? 'learner_skip' : (state.phaseTurns >= 2 ? 'orient_cap' : 'orient_done');
-      state = skip
-        ? enterPhase(state, state.profile === 'compact' ? 'transfer' : 'integrate', state.segments.length)
-        : enterPhase(state, 'build', 1);
+  } else {
+    if (!ctx.isResume && ctx.inSessionOverload === true && state.profile === 'full' && !state.overloadDowngraded) {
+      state = { ...state, profile: 'compact', overloadDowngraded: true };
+      if (state.phase === 'integrate') {
+        state = enterPhase(state, 'transfer', state.segments.length);
+        advanceReason = 'overload_downgrade';
+      } else if (state.phase === 'audit') {
+        state = enterPhase(state, 'close', state.segments.length);
+        advanceReason = 'overload_downgrade';
+      }
     }
-  } else if (state.phase === 'build') {
-    const holdNoviceCompact = state.profile === 'compact'
-      && ctx.anchor?.learnerBaseline === 'novice'
-      && state.phaseTurns < 2;
-    if (!ctx.isResume && skip) {
-      state = enterPhase(state, state.profile === 'compact' ? 'transfer' : 'integrate', state.segments.length);
-      advanceReason = 'learner_skip';
-    } else if (!ctx.isResume && !holdNoviceCompact && (state.phaseTurns >= BUILD_SEGMENT_TURN_CAP || state.segmentDone)) {
-      // 模型自己说「讲完了」记 segment_done（它的主动收段）；没说讲完却到了回合上限才是被推走
-      advanceReason = state.segmentDone ? 'segment_done' : 'segment_cap';
-      state = state.segment < state.segments.length
-        ? enterPhase(state, 'build', state.segment + 1)
-        : advanceFrom('build');
-    }
-  } else if (CHECK_PHASES.includes(state.phase)) {
-    if (state.totalTurns >= LESSON_PHASE_TURN_CAP) {
-      state = enterPhase(state, 'close', state.segments.length);
-      advanceReason = 'turn_cap';
-    } else if (!ctx.isResume && !ctx.isSubmission && !ctx.pendingCheckpoint && (state.phasePassed || state.checksInPhase >= 1)) {
-      // 提交轮（反馈轮）仍留在本阶段：通过与否都在反馈之后、下一回合开始时才推进
-      advanceReason = state.phasePassed ? 'check_passed' : 'check_attempted';
-      state = advanceFrom(state.phase);
+    if (advanceReason !== 'overload_downgrade') {
+      if (state.phase === 'orient') {
+        // 困惑不消耗点名的唯一一轮：学生说「不知道/啥意思」时先在点名里把材料摆出来，
+        // 下一轮再进入建构（最多多留一轮，phaseTurns>=2 强制推进，避免卡在点名）。
+        if (!ctx.isResume
+          && (skip
+            || state.phaseTurns >= 2
+            || (state.phaseTurns >= 1 && !isLearnerConfusionSignal(ctx.studentMessage)))) {
+          // 原因在改写 state 之前取：enterPhase 会把 phaseTurns 清零
+          advanceReason = skip ? 'learner_skip' : (state.phaseTurns >= 2 ? 'orient_cap' : 'orient_done');
+          state = skip
+            ? enterPhase(state, state.profile === 'compact' ? 'transfer' : 'integrate', state.segments.length)
+            : enterPhase(state, 'build', 1);
+        }
+      } else if (state.phase === 'build') {
+        const holdNoviceCompact = state.profile === 'compact'
+          && ctx.anchor?.learnerBaseline === 'novice'
+          && state.phaseTurns < 2;
+        if (!ctx.isResume && skip) {
+          state = enterPhase(state, state.profile === 'compact' ? 'transfer' : 'integrate', state.segments.length);
+          advanceReason = 'learner_skip';
+        } else if (!ctx.isResume && !holdNoviceCompact && (state.phaseTurns >= BUILD_SEGMENT_TURN_CAP || state.segmentDone)) {
+          // 模型自己说「讲完了」记 segment_done（它的主动收段）；没说讲完却到了回合上限才是被推走
+          advanceReason = state.segmentDone ? 'segment_done' : 'segment_cap';
+          state = state.segment < state.segments.length
+            ? enterPhase(state, 'build', state.segment + 1)
+            : advanceFrom('build');
+        }
+      } else if (CHECK_PHASES.includes(state.phase)) {
+        if (state.totalTurns >= LESSON_PHASE_TURN_CAP) {
+          state = enterPhase(state, 'close', state.segments.length);
+          advanceReason = 'turn_cap';
+        } else if (
+          !ctx.isResume
+          && !ctx.isSubmission
+          && !ctx.pendingCheckpoint
+          && !state.scaffoldReclaimed
+          && (
+            (state.phase === 'transfer' && state.scaffoldFaded === true && state.checksInPhase >= 1 && !state.phasePassed)
+            || ctx.learnerReclaimRequested === true
+          )
+        ) {
+          state = {
+            ...enterPhase(state, 'build', state.segments.length),
+            profile: 'compact',
+            scaffoldFaded: false,
+            scaffoldReclaimed: true,
+          };
+          advanceReason = 'scaffold_reclaimed';
+        } else if (!ctx.isResume && !ctx.isSubmission && !ctx.pendingCheckpoint && (state.phasePassed || state.checksInPhase >= 1)) {
+          // 提交轮（反馈轮）仍留在本阶段：通过与否都在反馈之后、下一回合开始时才推进
+          advanceReason = state.phasePassed ? 'check_passed' : 'check_attempted';
+          state = advanceFrom(state.phase);
+        }
+      }
     }
   }
 
@@ -657,7 +733,10 @@ function buildDirective(
         : '③ 抛一个聚焦的开放式思考问题，让学生用自己的话先说第一反应（这是用来打开思路的，不是检测；不要用「猜错没关系：是A还是B」式送分二选一）。',
       '本轮不出小测、不讲机制、不亮结论；4–6 句。',
       '不要把上一句刚讲明的关系，换一个同义问法再问一遍（2026-11-27 真课：「后面那半句是被理由撑着的，还是拿来撑别人的？」——上一行刚说完「后面那半句是他想让你认下的」）。要问就问一个需要新判断的对象：材料里的另一组、换一个说法、或换个条件。',
-    ].join('\n');
+      state.overloadDowngraded === true
+        ? '【负荷保护已生效】学生当前认知负荷偏高：本轮只推极小一步，用最直白的例子托住，不叠加新概念、不连环追问。'
+        : '',
+    ].filter(Boolean).join('\n');
   }
 
   if (state.phase === 'build') {
@@ -704,6 +783,12 @@ function buildDirective(
         ? `这是最后一段。以下核心点整节课还没被提到，本段讲解必须带到：${untaughtKcs.join('、')}。`
         : '',
       '学生岔开提问导致本段没讲完时 control.segmentDone 设 false；本段讲完了设 true。',
+      state.overloadDowngraded === true
+        ? '【负荷保护已生效】学生当前认知负荷偏高：本轮只推极小一步，用最直白的例子托住，不叠加新概念、不连环追问。'
+        : '',
+      state.scaffoldReclaimed === true
+        ? '【支架临时回收】学生跳过讲解直测时暴露了盲区：本轮只针对刚暴露的卡点做 1 轮精准微补（不从头重讲），补完立刻交回检验。'
+        : '',
     ].filter(Boolean).join('\n');
   }
 
@@ -759,6 +844,9 @@ function buildDirective(
       // 「缺少关键要点」——要点超出了题干所问。要点只能覆盖题干直接要的那一问。
       'expectedKeywords 只覆盖题干直接问的那一件事：问「哪一步立不住/为什么」，就只收「缺这一环 → 该步不成立」的因果要点，不要把「因此还剩几个未知数/哪种设法更省事」这类**延伸结论**也写成要点——学生答全了所问、只是没顺带讲延伸，不该判负。',
       'reply 只写一两句引入（不复述题面、不重复 control.checkpoint.question 里的任何一句、不列选项、不先讲答案）。',
+      state.scaffoldFaded === true && (inCheck === 'transfer' || inCheck === 'audit')
+        ? '【支架退场模式】学生具备较高先验基础：把主导权交给他自己给出判断或反例，少铺垫、不代答；若暴露盲区再精准微补。'
+        : '',
     ].filter(Boolean).join('\n');
   }
 
@@ -857,5 +945,9 @@ export function lessonPhaseSummary(view: LessonPhaseTurnView | null): Record<str
     boardReveal: view.boardReveal,
     passedPhases: view.state.passedPhases,
     challengesUpheld: view.state.challengesUpheld,
+    gapKcs: view.gapKcs,
+    overloadDowngraded: view.state.overloadDowngraded === true,
+    scaffoldFaded: view.state.scaffoldFaded === true,
+    scaffoldReclaimed: view.state.scaffoldReclaimed === true,
   };
 }

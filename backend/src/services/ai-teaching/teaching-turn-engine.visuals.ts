@@ -285,6 +285,7 @@ export async function prepareTurnBoardContext(ctx: Record<string, any>): Promise
     learnerSkipRequested: resolveSkipExplanationRequest(message, precheck).requested,
     message,
     exitTicketState,
+    precheck,
   });
   /**
    * 本轮学生屏幕上的板：按阶段露出。空壳矩阵不出。

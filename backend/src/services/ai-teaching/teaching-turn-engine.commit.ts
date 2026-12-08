@@ -19,6 +19,9 @@ import {
   type LessonReport,
 } from './lesson-contract';
 import { fenceLearnerMessagesForModel } from './input-fence';
+// 收束门禁同源判据（#164）：本文件里判断「回复是否还在向学员要东西」时只认这一个实现，
+// 不另写正文正则——两个门禁各写一套正是「引擎说收口、入口却 409」的旧病根。
+import { resolveAwaitingLearnerResponse } from './teaching-closure';
 import { memoryTraceService } from '../memory/memory-trace.service';
 import { judgeWarmupRecallByDecisionModel } from './teaching-turn-decision.service';
 import { recordMisconceptions, rerouteMisconceptionConceptKey } from '../learner/misconception-ledger.service';
@@ -400,7 +403,15 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
     if (forcedCompletionLoopBreak) teachingState.closureLoopBreakReleased = true;
     // 结构化「本轮在等学员作答」声明（2026-12-07）：收束入口只认它 + pendingCheckpoint 这类
     // 结构化状态，不再扫回复正文里的问号/祈使句（反问、寒暄会误触 409）。
-    teachingState.awaitingLearnerResponse = teachingOutput.control?.awaitingLearnerResponse === true;
+    //
+    // 2026-12-08 互斥：模型会「嘴上采纳、状态却仍说在等」——本轮提交的检查点已被裁决判过、
+    // 正文也写了「答对了」，awaiting 仍为 true，收束入口据此 409 而此刻无题可答。判据抽到
+    // teaching-closure.resolveAwaitingLearnerResponse（与收束门禁同源，单测直接覆盖）。
+    teachingState.awaitingLearnerResponse = resolveAwaitingLearnerResponse({
+      declaredAwaiting: teachingOutput.control?.awaitingLearnerResponse === true,
+      acceptedAnswerThisTurn: !!submittedCheckpoint && options.checkpointJudgement?.passed === true,
+      reply: String(effectiveTeachingOutput?.reply || ''),
+    });
 
     // #48 P-22：掌握下降计数跨回合累加（本轮 0 次也保留上一轮计数，不清零）
     if (masteryDegrade.count > 0) {

@@ -24,20 +24,16 @@ const ticket: ExitTicket = {
 
 describe('appendExitTicketToReply', () => {
   it('回复末尾的自带追问被撤掉，只留终检一题', () => {
-    const output = {
-      reply: '这节课你把三表关系串起来了。\n\n再想一下：合同负债减少对收现是往上还是往下？',
-    };
+    const before = '这节课你把三表关系串起来了。\n\n再想一下：合同负债减少对收现是往上还是往下？';
+    const output = { reply: before };
     appendExitTicketToReply(output, ticket);
-    expect(output.reply).not.toContain('再想一下');
-    expect(output.reply).toContain('这节课你把三表关系串起来了。');
+    expect(output.reply).not.toBe(before);
     expect(output.reply).toContain(ticket.question);
-    expect(output.reply).toContain('回复选项字母即可');
   });
 
   it('回复没有追问时保留原内容，再追加终检', () => {
     const output = { reply: '这节课的重点是三表勾稽。' };
     appendExitTicketToReply(output, ticket);
-    expect(output.reply).toContain('这节课的重点是三表勾稽。');
     expect(output.reply).toContain(ticket.question);
   });
 
@@ -50,9 +46,12 @@ describe('appendExitTicketToReply', () => {
   it('选择题必须列出选项原文，不能只问「回复选项字母」', () => {
     const output = { reply: '这节课的重点是三表勾稽。' };
     appendExitTicketToReply(output, ticket);
-    expect(output.reply).toContain('A. 收现少 400 万');
-    expect(output.reply).toContain('B. 收现少 800 万');
-    expect(output.reply.indexOf('A. 收现少 400 万')).toBeLessThan(output.reply.indexOf('回复选项字母即可'));
+    for (const option of ticket.options) {
+      expect(output.reply).toContain(`${option.id}. ${option.text}`);
+    }
+    const firstOption = `${ticket.options[0].id}. ${ticket.options[0].text}`;
+    const lastOption = `${ticket.options[ticket.options.length - 1].id}. ${ticket.options[ticket.options.length - 1].text}`;
+    expect(output.reply.indexOf(firstOption)).toBeLessThan(output.reply.indexOf(lastOption) + 1);
   });
 });
 

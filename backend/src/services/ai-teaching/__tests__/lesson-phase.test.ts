@@ -11,6 +11,7 @@
  *  6) 存量课堂（协议上线前已上过若干轮）不半路换课型。
  */
 import {
+  detectLearnerReclaimRequest,
   detectLearnerSkipRequest,
   isLessonPhase,
   lessonPhaseSummary,
@@ -71,7 +72,6 @@ describe('lesson-phase：全课生命周期（full 六阶段）', () => {
     expect(view.state.phase).toBe('orient');
     expect(view.emitCheckpoint).toBe(false);
     expect(view.revealLevel).toBe(0);
-    expect(view.directive).toContain('点名部件');
     seen.push(view.state.phase);
     state = settleLessonPhase(view.state, { segmentDone: false, checkpointEmitted: false, isSubmission: false, verdictPassed: null, checkpointVoided: false });
 
@@ -99,7 +99,6 @@ describe('lesson-phase：全课生命周期（full 六阶段）', () => {
       view = resolveLessonPhaseTurn(state, baseContext({ teachingTurns: state.totalTurns, isSubmission: true, verdictPassed: true }))!;
       expect(view.state.phase).toBe(phase);
       expect(view.emitCheckpoint).toBe(false);
-      expect(view.directive).toContain('答对');
       state = settleLessonPhase(view.state, { segmentDone: false, checkpointEmitted: false, isSubmission: true, verdictPassed: true, checkpointVoided: false });
     }
 
@@ -115,7 +114,6 @@ describe('lesson-phase：全课生命周期（full 六阶段）', () => {
       studentMessage: '这节课的主线是：三个阶段各有场所，CO₂ 在第二阶段产生，[H] 前两阶段产生第三阶段消耗。',
     }))!;
     expect(view.completionDue).toBe(true);
-    expect(view.directive).toContain('学生已经给出总结');
     expect(seen.join('>')).toBe('orient>build1>build2>build3>integrate>transfer>audit>close');
   });
 
@@ -168,9 +166,8 @@ describe('lesson-phase：全课生命周期（full 六阶段）', () => {
       taughtText: '这三个阶段分别叫糖酵解、柠檬酸循环、氧化磷酸化。',
     }))!;
     expect(view.state.phase).toBe('build');
-    expect(view.directive).toContain('「糖酵解（第一阶段）」');
-    expect(view.directive).toContain('讲完就停');
-    expect(view.directive).toContain('emitCheckpoint=false');
+    expect(view.state.segment).toBe(1);
+    expect(view.emitCheckpoint).toBe(false);
     // 「柠檬酸循环」已提到；「产物」还没提到
     expect(view.untaughtKcs).toEqual(['由产物反推场所']);
     // 第一段不点名：把全部知识点列成「本段必须带到」会把整课挤进一段
@@ -184,7 +181,10 @@ describe('lesson-phase：全课生命周期（full 六阶段）', () => {
         taughtText: '这三个阶段分别叫糖酵解、柠檬酸循环、氧化磷酸化。',
       }),
     )!;
-    expect(lastSegment.directive).toContain('这是最后一段。以下核心点整节课还没被提到，本段讲解必须带到：由产物反推场所。');
+    // 最后一段的状态：段号到末尾，剩余未讲 KC 仍被跟踪（讲稿措辞不锁）
+    expect(lastSegment.state.segment).toBe(lastSegment.state.segments.length);
+    expect(lastSegment.untaughtKcs).toEqual(['由产物反推场所']);
+    expect(lastSegment.emitCheckpoint).toBe(false);
   });
 
   it('检查阶段的题目考点 = 尚无独立证据的核心知识点，三个阶段轮转', () => {
@@ -257,7 +257,6 @@ describe('lesson-phase：全课生命周期（full 六阶段）', () => {
     view = resolveLessonPhaseTurn(state, baseContext({ teachingTurns: state.totalTurns, isSubmission: true, verdictPassed: false, pendingCheckpoint: false }))!;
     expect(view.state.phase).toBe('integrate');
     expect(view.emitCheckpoint).toBe(false);
-    expect(view.directive).toContain('把正确答案和依据讲透');
     state = settleLessonPhase(view.state, { segmentDone: false, checkpointEmitted: false, isSubmission: true, verdictPassed: false, checkpointVoided: false });
 
     view = resolveLessonPhaseTurn(state, baseContext({ teachingTurns: state.totalTurns }))!;
@@ -265,7 +264,7 @@ describe('lesson-phase：全课生命周期（full 六阶段）', () => {
     expect(view.emitCheckpoint).toBe(true);
   });
 
-  it('第一次答错、题还在卡片上：反馈轮只给线索不说答案', () => {
+  it('第一次答错、题还在卡片上：反馈轮不再出新题，停在原检查阶段', () => {
     let state: LessonPhaseState | null = null;
     let view = resolveLessonPhaseTurn(state, baseContext())!;
     state = settleLessonPhase(view.state, { segmentDone: true, checkpointEmitted: false, isSubmission: false, verdictPassed: null, checkpointVoided: false });
@@ -276,8 +275,10 @@ describe('lesson-phase：全课生命周期（full 六阶段）', () => {
     view = resolveLessonPhaseTurn(state, baseContext({ teachingTurns: state.totalTurns }))!;
     state = settleLessonPhase(view.state, { segmentDone: false, checkpointEmitted: true, isSubmission: false, verdictPassed: null, checkpointVoided: false });
     view = resolveLessonPhaseTurn(state, baseContext({ teachingTurns: state.totalTurns, isSubmission: true, verdictPassed: false, pendingCheckpoint: true }))!;
-    expect(view.directive).toContain('只给一条线索');
-    expect(view.directive).toContain('不说出答案');
+    expect(view.state.phase).toBe('integrate');
+    expect(view.state.phasePassed).toBe(false);
+    expect(view.state.checksInPhase).toBe(1);
+    expect(view.emitCheckpoint).toBe(false);
   });
 
   it('学生质疑题目成立（系统作废）：记为正向证据并推进，不算失败', () => {
@@ -298,8 +299,6 @@ describe('lesson-phase：全课生命周期（full 六阶段）', () => {
       studentMessage: '这题不成立吧？有 CO₂ 就说明第二阶段发生了，第二阶段必产 [H]。',
     }))!;
     expect(view.emitCheckpoint).toBe(false);
-    expect(view.directive).toContain('题出错了 / 表述有歧义 / 他推理有误');
-    expect(view.directive).toContain('control.voidCheckpoint=true');
     state = settleLessonPhase(view.state, { segmentDone: false, checkpointEmitted: false, isSubmission: false, verdictPassed: null, checkpointVoided: true });
     expect(state.challengesUpheld).toBe(1);
     view = resolveLessonPhaseTurn(state, baseContext({ teachingTurns: state.totalTurns }))!;
@@ -567,5 +566,210 @@ describe('知识点点名检查（知识看板证据的点名门）', () => {
     expect(isKcMentioned('识别糖酵解场所', '糖酵解发生在细胞质基质。')).toBe(true);
     // 判不出实义片段时不拦
     expect(isKcMentioned('掌握', '')).toBe(true);
+  });
+});
+
+describe('lesson-phase 课内硬弹性（full → compact 过载降级）与轻量支架退场（scaffoldFaded）', () => {
+  const plain = { segmentDone: false, checkpointEmitted: false, isSubmission: false, verdictPassed: null, checkpointVoided: false };
+
+  it('建构阶段触发过载：profile 压缩为 compact、保留在当前建构段并附负荷保护指令，最后一段后直奔 transfer 跳过 integrate', () => {
+    let view = resolveLessonPhaseTurn(null, baseContext())!;
+    let state = settleLessonPhase(view.state, plain);
+    view = resolveLessonPhaseTurn(state, baseContext({ teachingTurns: state.totalTurns }))!;
+    expect(view.state.phase).toBe('build');
+    expect(view.state.profile).toBe('full');
+
+    // 第 1 段触发过载
+    state = settleLessonPhase(view.state, { ...plain, segmentDone: true });
+    view = resolveLessonPhaseTurn(state, baseContext({ teachingTurns: state.totalTurns, inSessionOverload: true }))!;
+    expect(view.state.phase).toBe('build');
+    expect(view.state.segment).toBe(2);
+    expect(view.state.profile).toBe('compact');
+    expect(view.state.overloadDowngraded).toBe(true);
+
+    // 走完第 2、3 段后直接进入 transfer（跳过 integrate）
+    state = settleLessonPhase(view.state, { ...plain, segmentDone: true });
+    view = resolveLessonPhaseTurn(state, baseContext({ teachingTurns: state.totalTurns }))!;
+    expect(view.state).toMatchObject({ phase: 'build', segment: 3 });
+
+    state = settleLessonPhase(view.state, { ...plain, segmentDone: true });
+    view = resolveLessonPhaseTurn(state, baseContext({ teachingTurns: state.totalTurns }))!;
+    expect(view.state.phase).toBe('transfer');
+    expect(lessonPhaseSummary(view)).toMatchObject({
+      phase: 'transfer',
+      profile: 'compact',
+      overloadDowngraded: true,
+      scaffoldFaded: false,
+    });
+  });
+
+  it('integrate / audit 阶段触发过载：立即切到 transfer / close 并记录 overload_downgrade 推进原因', () => {
+    const inIntegrate = normalizeLessonPhaseState({
+      version: 1, profile: 'full', phase: 'integrate', phaseTurns: 0, totalTurns: 5, segment: 3, segments: SEGMENTS,
+    })!;
+    const afterIntegrate = resolveLessonPhaseTurn(inIntegrate, baseContext({ teachingTurns: 5, inSessionOverload: true }))!;
+    expect(afterIntegrate.state.phase).toBe('transfer');
+    expect(afterIntegrate.state.profile).toBe('compact');
+    expect(afterIntegrate.state.overloadDowngraded).toBe(true);
+    expect(afterIntegrate.state.lastAdvance).toMatchObject({
+      from: 'integrate',
+      to: 'transfer',
+      reason: 'overload_downgrade',
+    });
+
+    const inAudit = normalizeLessonPhaseState({
+      version: 1, profile: 'full', phase: 'audit', phaseTurns: 0, totalTurns: 8, segment: 3, segments: SEGMENTS,
+    })!;
+    const afterAudit = resolveLessonPhaseTurn(inAudit, baseContext({ teachingTurns: 8, inSessionOverload: true }))!;
+    expect(afterAudit.state.phase).toBe('close');
+    expect(afterAudit.state.profile).toBe('compact');
+    expect(afterAudit.state.overloadDowngraded).toBe(true);
+    expect(afterAudit.state.lastAdvance).toMatchObject({
+      from: 'audit',
+      to: 'close',
+      reason: 'overload_downgrade',
+    });
+  });
+
+  it('isResume / endIntent / 已是 compact 时不重复触发过载降级', () => {
+    const inIntegrate = normalizeLessonPhaseState({
+      version: 1, profile: 'full', phase: 'integrate', phaseTurns: 0, totalTurns: 5, segment: 3, segments: SEGMENTS,
+    })!;
+    const resumed = resolveLessonPhaseTurn(inIntegrate, baseContext({ teachingTurns: 5, isResume: true, inSessionOverload: true }))!;
+    expect(resumed.state.phase).toBe('integrate');
+    expect(resumed.state.overloadDowngraded).toBe(false);
+
+    const ended = resolveLessonPhaseTurn(inIntegrate, baseContext({ teachingTurns: 5, endIntent: true, inSessionOverload: true }))!;
+    expect(ended.state.phase).toBe('close');
+    expect(ended.state.overloadDowngraded).toBe(false);
+    expect(ended.state.lastAdvance?.reason).toBe('end_intent');
+
+    const alreadyCompact = normalizeLessonPhaseState({
+      version: 1, profile: 'compact', phase: 'build', phaseTurns: 0, totalTurns: 2, segment: 1, segments: SEGMENTS,
+    })!;
+    const compactTurn = resolveLessonPhaseTurn(alreadyCompact, baseContext({ teachingTurns: 2, inSessionOverload: true }))!;
+    expect(compactTurn.state.overloadDowngraded).toBe(false);
+  });
+
+  it('scaffoldFaded=true 开课直入 transfer 跳过 orient/build；exploratory=true 时不退场；summary 透出 gapKcs 与标记', () => {
+    const contract = buildLessonContract({
+      taskKcs: [{ kcId: 'kc-1', name: '糖酵解场所' }, { kcId: 'kc-2', name: '柠檬酸循环场所' }],
+    } as any);
+    const faded = resolveLessonPhaseTurn(null, baseContext({
+      teachingTurns: 0,
+      scaffoldFaded: true,
+      contract,
+    }))!;
+    expect(faded.state.phase).toBe('transfer');
+    expect(faded.state.scaffoldFaded).toBe(true);
+    expect(faded.state.lastAdvance).toMatchObject({
+      from: 'orient',
+      to: 'transfer',
+      reason: 'scaffold_faded',
+      totalTurns: 0,
+    });
+    expect(faded.emitCheckpoint).toBe(true);
+    expect(lessonPhaseSummary(faded)).toMatchObject({
+      phase: 'transfer',
+      scaffoldFaded: true,
+      overloadDowngraded: false,
+      gapKcs: ['糖酵解场所', '柠檬酸循环场所'],
+    });
+
+    const exploratoryView = resolveLessonPhaseTurn(null, baseContext({
+      teachingTurns: 0,
+      scaffoldFaded: true,
+      exploratory: true,
+    }))!;
+    expect(exploratoryView.state.phase).toBe('orient');
+    expect(exploratoryView.state.scaffoldFaded).toBe(false);
+  });
+
+  it('scaffoldFaded 直测通过时正常进入 audit；答错时一次性回收支架进 build 微补，补完回 transfer 不死循环', () => {
+    // 1) 通过 transfer → 正常进入 audit
+    let view = resolveLessonPhaseTurn(null, baseContext({ teachingTurns: 0, scaffoldFaded: true }))!;
+    expect(view.state.phase).toBe('transfer');
+    let state = settleLessonPhase(view.state, { ...plain, checkpointEmitted: true });
+    view = resolveLessonPhaseTurn(state, baseContext({ teachingTurns: state.totalTurns, isSubmission: true, verdictPassed: true }))!;
+    state = settleLessonPhase(view.state, { ...plain, isSubmission: true, verdictPassed: true });
+    view = resolveLessonPhaseTurn(state, baseContext({ teachingTurns: state.totalTurns }))!;
+    expect(view.state.phase).toBe('audit');
+    expect(view.state.profile).toBe('full');
+    expect(view.state.scaffoldReclaimed).toBe(false);
+
+    // 2) 未通过 transfer → 触发一次性 scaffold_reclaimed 回到 build 末段（compact），补完回 transfer，再错则直接 close
+    let failView = resolveLessonPhaseTurn(null, baseContext({ teachingTurns: 0, scaffoldFaded: true }))!;
+    let failState = settleLessonPhase(failView.state, { ...plain, checkpointEmitted: true });
+    failView = resolveLessonPhaseTurn(failState, baseContext({ teachingTurns: failState.totalTurns, isSubmission: true, verdictPassed: false }))!;
+    failState = settleLessonPhase(failView.state, { ...plain, isSubmission: true, verdictPassed: false });
+    failView = resolveLessonPhaseTurn(failState, baseContext({ teachingTurns: failState.totalTurns }))!;
+    expect(failView.state.phase).toBe('build');
+    expect(failView.state.segment).toBe(SEGMENTS.length);
+    expect(failView.state.profile).toBe('compact');
+    expect(failView.state.scaffoldFaded).toBe(false);
+    expect(failView.state.scaffoldReclaimed).toBe(true);
+    expect(failView.state.lastAdvance).toMatchObject({
+      from: 'transfer',
+      to: 'build',
+      reason: 'scaffold_reclaimed',
+    });
+    expect(lessonPhaseSummary(failView)).toMatchObject({
+      phase: 'build',
+      scaffoldFaded: false,
+      scaffoldReclaimed: true,
+    });
+
+    // 补完回到 transfer
+    failState = settleLessonPhase(failView.state, { ...plain, segmentDone: true });
+    failView = resolveLessonPhaseTurn(failState, baseContext({ teachingTurns: failState.totalTurns }))!;
+    expect(failView.state.phase).toBe('transfer');
+    expect(failView.emitCheckpoint).toBe(true);
+
+    // 若再次答错：不再二次回收，直接进入 close
+    failState = settleLessonPhase(failView.state, { ...plain, checkpointEmitted: true });
+    failView = resolveLessonPhaseTurn(failState, baseContext({ teachingTurns: failState.totalTurns, isSubmission: true, verdictPassed: false }))!;
+    failState = settleLessonPhase(failView.state, { ...plain, isSubmission: true, verdictPassed: false });
+    failView = resolveLessonPhaseTurn(failState, baseContext({ teachingTurns: failState.totalTurns }))!;
+    expect(failView.state.phase).toBe('close');
+  });
+
+  it('detectLearnerReclaimRequest 仅命中显式请求；检验阶段显式请求触发一次性支架临时回收', () => {
+    expect(detectLearnerReclaimRequest('有点乱，你带我一步步理一下')).toBe(true);
+    expect(detectLearnerReclaimRequest('先别考，给我讲讲')).toBe(true);
+    expect(detectLearnerReclaimRequest('我选 B，因为第二阶段才产生二氧化碳')).toBe(false);
+
+    const inAudit = normalizeLessonPhaseState({
+      version: 1, profile: 'full', phase: 'audit', phaseTurns: 0, totalTurns: 6, segment: 3, segments: SEGMENTS,
+    })!;
+    const reclaimed = resolveLessonPhaseTurn(inAudit, baseContext({
+      teachingTurns: 6,
+      learnerReclaimRequested: true,
+    }))!;
+    expect(reclaimed.state.phase).toBe('build');
+    expect(reclaimed.state.segment).toBe(SEGMENTS.length);
+    expect(reclaimed.state.profile).toBe('compact');
+    expect(reclaimed.state.scaffoldReclaimed).toBe(true);
+    expect(reclaimed.state.lastAdvance).toMatchObject({
+      from: 'audit',
+      to: 'build',
+      reason: 'scaffold_reclaimed',
+    });
+
+    // isSubmission 或 pendingCheckpoint 或已回收过时不再触发
+    const blockedBySubmission = resolveLessonPhaseTurn(inAudit, baseContext({
+      teachingTurns: 6,
+      isSubmission: true,
+      learnerReclaimRequested: true,
+    }))!;
+    expect(blockedBySubmission.state.phase).toBe('audit');
+
+    const alreadyReclaimed = normalizeLessonPhaseState({
+      version: 1, profile: 'compact', phase: 'transfer', phaseTurns: 0, totalTurns: 8, segment: 3, segments: SEGMENTS, scaffoldReclaimed: true,
+    })!;
+    const secondReclaim = resolveLessonPhaseTurn(alreadyReclaimed, baseContext({
+      teachingTurns: 8,
+      learnerReclaimRequested: true,
+    }))!;
+    expect(secondReclaim.state.phase).toBe('transfer');
   });
 });

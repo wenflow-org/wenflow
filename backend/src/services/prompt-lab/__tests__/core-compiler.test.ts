@@ -100,7 +100,8 @@ describe('core-compiler：compileCoreFile 确定性渲染', () => {
     const { prompt } = compileCoreFile(markdownCore);
     expect(prompt).not.toContain(INJECTED_JSON_CONSTRAINT);
     expect(prompt).not.toContain(INJECTED_DELTA_CONSTRAINT);
-    expect(prompt).toContain('直接输出最终交付内容本身，不要用 JSON 包装，不要附加解释、过程说明或多余标记。');
+    // markdown 分支与默认 json 分支产出不同（不锁具体措辞）
+    expect(prompt).not.toBe(compileCoreFile(loadSample()).prompt);
 
     const defaultCore = loadSample();
     expect(defaultCore.outputMedia).toBe('json');

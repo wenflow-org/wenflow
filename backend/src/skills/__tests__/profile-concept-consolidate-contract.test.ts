@@ -66,7 +66,10 @@ describe('profile-concept-consolidate 契约容错与纠偏重试', () => {
     expect(nudge).toContain('第一个字符必须是 {')
     expect(nudge).toContain('不要任何解释文字')
     expect(nudge).toContain('不要 markdown 代码块围栏')
-    expect(nudge).toContain('merges、ambiguous、dropCandidates 三个顶层字段均为数组')
+    // 三个顶层数组字段都必须点名，防止回灌语漂移成别的键
+    for (const key of ['merges', 'ambiguous', 'dropCandidates']) {
+      expect(nudge).toContain(key)
+    }
     // 旧的字面反转句（「不要输出解释文字或 markdown 代码块之外的内容」）已删除
     expect(nudge).not.toContain('代码块之外的内容')
   })

@@ -491,7 +491,10 @@ describe('resolveCheckpointJudgement：简答分级判分', () => {
     );
     expect(result?.judgedBy).toBe('model-rubric');
     expect(result?.passed).toBe(false);
-    expect(result?.detail).toContain('语义与事实复核未通过');
+    // 2026-12-08：detail 只留裁判那句缺口诊断（喂给老师看的内部病历单），不再挂着
+    // 「语义与事实复核未通过（…）」这类系统前缀——老师会把系统腔复读进正文。
+    expect(result?.detail).toBe('边界条件写反会导致无法正确终止与错误复用');
+    expect(String(result?.detail)).not.toContain('语义与事实复核');
   });
 
   it('code 判负 + 模型复核 pass → judgedBy=model-rubric、passed=true（同义改写不再误杀）', async () => {

@@ -662,7 +662,7 @@ const LIVE_DOMAIN_LABEL: Record<string, string> = {
   learners: '学习者',
   virtuals: '虚拟学习者',
   apiConfig: '接入配置',
-  topology: '编排拓扑',
+  topology: '编排结构',
   catalog: 'Skill 目录',
   registration: '注册开关',
   announcements: '公告',

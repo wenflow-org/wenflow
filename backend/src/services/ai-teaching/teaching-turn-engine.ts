@@ -22,6 +22,7 @@ import {
   buildBranchDirective,
   buildLessonContract,
   buildLessonReport,
+  MAX_EXIT_TICKET_ATTEMPTS,
   normalizeBranchState,
   type ExitTicket,
   type LessonContract,
@@ -456,7 +457,18 @@ export async function processStudentMessage(
         }
       : null,
     exitTicketVerdict: exitTicketVerdict
-      ? { ...exitTicketVerdict, ...(exitTicketCorrectAnswer ? { correctAnswer: exitTicketCorrectAnswer } : {}) }
+      ? {
+          ...exitTicketVerdict,
+          // 2026-12-08：与课内检查点同一口径（见上面 checkpointVerdict 的注入条件）——
+          // 答案键只在「答对 / 重答次数用尽」时才交给老师。此前终检路径无条件透传：
+          // 学生还有一次重答机会时老师手里就握着正确答案，等于把泄底通道留在终检这条
+          // 最该干净的路径上（与 checkpoint-feedback-guard 的 P0-1 同域）。
+          ...((exitTicketVerdict.passed
+            || exitTicketAttempts >= MAX_EXIT_TICKET_ATTEMPTS)
+            && exitTicketCorrectAnswer
+            ? { correctAnswer: exitTicketCorrectAnswer }
+            : {}),
+        }
       : null,
     ...(phaseView
       ? { emitCheckpoint: phaseView.emitCheckpoint, lessonPhase: phaseView }

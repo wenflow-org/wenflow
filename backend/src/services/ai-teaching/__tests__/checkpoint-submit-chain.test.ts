@@ -261,7 +261,7 @@ describe('检查点提交链路集成（报告 #15/#16）', () => {
     const judgement = {
       judgedBy: 'model-rubric' as const,
       passed: false,
-      detail: '语义与事实复核未通过（未回答题干所问）',
+      detail: '未回答题干所问',
     };
 
     const result = await processStudentMessage('sess-1', '理解检查：…我的答案：我把表复制一份再填一遍。', {
@@ -284,7 +284,7 @@ describe('检查点提交链路集成（报告 #15/#16）', () => {
     expect(mockRecordCheckpointEvidence).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ id: 'cp-1' }),
-      expect.objectContaining({ passed: false, detail: expect.stringContaining('复核未通过') }),
+      expect.objectContaining({ passed: false, detail: expect.stringContaining('未回答题干所问') }),
     );
     // H1 负对照：未到顶的普通答错不写终局留痕（只有真正的终局才落 checkpoint:attempt）
     expect(mockRecordCheckpointAttemptEvidence).not.toHaveBeenCalled();
@@ -297,7 +297,7 @@ describe('检查点提交链路集成（报告 #15/#16）', () => {
     const judgement = {
       judgedBy: 'model-rubric' as const,
       passed: true,
-      detail: '语义与事实复核通过（覆盖题干所问）',
+      detail: '覆盖题干所问',
     };
 
     const result = await processStudentMessage('sess-1', '理解检查：…我的答案：表复制一份，数字重填一遍，还得再做一次核对。', {
@@ -325,7 +325,7 @@ describe('检查点提交链路集成（报告 #15/#16）', () => {
       },
     });
     mockClaimOperation.mockResolvedValue(claim(session));
-    const judgement = judgeCheckpointAnswer(CHECKPOINT, { answerText: '我先按常规观察记录处理。' });
+    const judgement = { passed: false, understanding: 0.8, judgedBy: 'model-rubric' as const, detail: '未回答题干所问' };
 
     const result = await processStudentMessage('sess-1', '理解检查：…我的答案：我先按常规观察记录处理。', {
       operationClaim: claim(session) as never,
@@ -440,7 +440,7 @@ describe('检查点作废通道（2026-11-07 入户实证：正文宣布跳过�
     const result = await processStudentMessage('sess-1', '理解检查：…我的答案：我按常规观察记录处理。', {
       operationClaim: claim(session) as never,
       checkpointId: STUCK_ID,
-      checkpointJudgement: judgeCheckpointAnswer(CHECKPOINT, { answerText: '我按常规观察记录处理。' }),
+      checkpointJudgement: { passed: false, understanding: 0.8, judgedBy: 'model-rubric' as const, detail: '未回答题干所问' },
       checkpointSubmission: {},
     });
 
@@ -511,7 +511,7 @@ describe('检查点同题复问抑制（TONIGHT-BROAD-2026-10-07 宽域 C 轨缺
       checkpointJudgement: {
         judgedBy: 'model-rubric' as const,
         passed: true,
-        detail: '语义与事实复核通过',
+        detail: '答到了题干所问',
       },
       checkpointSubmission: {},
     });
@@ -744,9 +744,8 @@ describe('stripAffirmationsOnFailedVerdict：肯定语句子级剥离（拍板 #
 
 describe('反馈硬门接线（拍板 #5 切口1+2）：code 判错回合的回复剥离 + 遥测', () => {
   function failingJudgement() {
-    const judgement = judgeCheckpointAnswer(CHECKPOINT, { answerText: '我把表复制一份再填一遍。' });
-    expect(judgement?.passed).toBe(false);
-    return judgement;
+    // 这里测的是 code 裁决回合的反馈硬门；简答生产链路已改 model-rubric，但选择题仍会走 code。
+    return { passed: false, understanding: 0.8, judgedBy: 'code' as const, detail: '缺少要点：重填' };
   }
 
   it('判错 + 回复含肯定语 → 落库与 aiResponse 均已剥离 + MODEL_AFFIRMATION_MISMATCH 遥测', async () => {
@@ -819,7 +818,7 @@ describe('反馈硬门接线（拍板 #5 切口1+2）：code 判错回合的回�
     const judgement = {
       judgedBy: 'model-rubric' as const,
       passed: true,
-      detail: '语义与事实复核通过',
+      detail: '答到了题干所问',
     };
     mockTurnSkill.mockResolvedValue(turnSkillResult('答对了！我们继续下一个要点。'));
 
