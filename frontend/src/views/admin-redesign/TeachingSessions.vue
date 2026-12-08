@@ -241,7 +241,7 @@
                     <span
                       v-if="attemptIndexBySessionId.get(r.id)"
                       class="mk-badge mk-badge--sm ts-attempt"
-                      :title="`同一任务（taskId ${r.taskId}）在当前列表窗口内共 ${attemptIndexBySessionId.get(r.id)!.total} 次会话，这是第 ${attemptIndexBySessionId.get(r.id)!.no} 次。多次可能是重试或补课，按开始时间升序编号；分母是列表加载窗口，不是后端全量。`"
+                      :title="`同一任务在当前列表窗口内共 ${attemptIndexBySessionId.get(r.id)!.total} 次会话，这是第 ${attemptIndexBySessionId.get(r.id)!.no} 次。多次可能是重试或补课，按开始时间升序编号。分母是列表加载窗口，不是后端全量。`"
                     >第 {{ attemptIndexBySessionId.get(r.id)!.no }}/{{ attemptIndexBySessionId.get(r.id)!.total }} 次</span>
                   </div>
                   <!-- 副行并档（2026-10-06 审核 #39）：原「学科·任务类型」与「总结摘要」两行

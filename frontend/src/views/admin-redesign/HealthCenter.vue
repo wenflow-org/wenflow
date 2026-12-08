@@ -175,9 +175,18 @@
                 <!-- 域内没有任何状态计数时（只读记录组会走到这一档）不留一个孤零零的分隔符 -->
                 <template v-if="group.hasStats">
                   <span class="hc-group__sep" aria-hidden="true">·</span>
-                  <span class="hc-group__stats">
+                  <!-- 2026-12-08 走查：「异常 5 · 需关注 9」并排时读者不确定是否包含关系。
+                       这里是按 severity 互斥分桶——每项只按自己的档位计一次，
+                       加总 = 本域总项数；页首 KPI「检查异常」才是异常+需关注+未判定的合计。 -->
+                  <span
+                    class="hc-group__stats"
+                    title="本域检查项按档位互斥计数：每一项只计一次（异常 / 需关注 / 正常 / 观测），加总为本域总项数。页首「检查异常」KPI 是「异常 + 需关注 + 未判定」的合计，与这里的单档计数不同"
+                  >
                     <span v-if="group.error" class="hc-group__stat hc-group__stat--error">异常 <b>{{ group.error }}</b></span>
                     <span v-if="group.warn" class="hc-group__stat hc-group__stat--warn">需关注 <b>{{ group.warn }}</b></span>
+                    <!-- 2026-12-08：读不到（本次读取失败）不再计进「正常」——行内读「未判定」、
+                         组头却算正常是同屏两种说法。单列一档，中性色不带告警语义。 -->
+                    <span v-if="group.unknown" class="hc-group__stat">未判定 <b>{{ group.unknown }}</b></span>
                     <span v-if="group.ok" class="hc-group__stat">正常 <b>{{ group.ok }}</b></span>
                     <span v-if="group.info" class="hc-group__stat">观测 <b>{{ group.info }}</b></span>
                   </span>
@@ -581,8 +590,15 @@ const healthGroups = computed(() => {
          现在「观测」只收真有读数的只读观测项，零计数的读「正常」、也计进「正常」；
          覆盖行是记录数不是检查项（行内读「无覆盖 / N 条覆盖」），不进这两档。 */
       const checkable = list.filter((i) => i.semantics !== 'override-record')
-      const ok = checkable.filter((i) => i.severity === 'ok' || (i.severity === 'info' && !i.count)).length
-      const info = checkable.filter((i) => i.severity === 'info' && i.count > 0).length
+      /* 2026-12-08 走查：读不到（status=unavailable）的行，行内早已写「未判定」，
+         组头却因 severity=info && count=0 把它计进「正常」——同一个检查项在行内读
+         「未判定」、组头计「正常」、页首 KPI 又算进「异常」，三处三种档位。
+         单列「未判定」一档，从 ok 里剔出去：读不到 ≠ 查过且通过。 */
+      const unknown = checkable.filter((i) => i.status === 'unavailable').length
+      const ok = checkable.filter(
+        (i) => i.status !== 'unavailable' && (i.severity === 'ok' || (i.severity === 'info' && !i.count))
+      ).length
+      const info = checkable.filter((i) => i.status !== 'unavailable' && i.severity === 'info' && i.count > 0).length
       return {
         base,
         name: SERVICE_GROUP_NAMES[base] || base,
@@ -594,7 +610,8 @@ const healthGroups = computed(() => {
         error,
         warn,
         info,
-        hasStats: error + warn + ok + info > 0,
+        unknown,
+        hasStats: error + warn + ok + info + unknown > 0,
         abnormal: list.filter(isHealthAbnormal).length,
         // 审核 #100：info-only 域不再亮绿「正常」——绿只代表真正查过且无异常
         tone: error > 0 ? 'error' : warn > 0 ? 'warn' : ok > 0 ? 'ok' : 'info',

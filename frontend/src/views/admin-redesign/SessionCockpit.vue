@@ -98,10 +98,10 @@
           <button
             type="button"
             class="mk-btn"
-            title="本页抽屉：逐轮课堂事件（师生消息折叠成一行）+ 白板快照 + 路径/证据事件"
+            title="本页抽屉：逐轮课堂事件（师生消息折叠成一行）、白板快照、路径与证据事件"
             @click="openLogsDrawer('logs')"
           >课堂记录</button>
-          <button type="button" class="mk-btn" title="本页弹层：这条会话的完整载荷 JSON" @click="rawOpen = true">原始数据</button>
+          <button type="button" class="mk-btn" title="本页弹层：这条会话的完整数据 JSON" @click="rawOpen = true">原始数据</button>
         </template>
         <template v-if="isRealMode">
           <!-- 会话日志改为默认收起的右侧抽屉（2026-11-30）：原 340px 常驻右栏在「学习」
@@ -115,14 +115,14 @@
           <button
             type="button"
             class="mk-btn"
-            title="本页抽屉：逐轮课堂事件（师生消息折叠成一行）+ 白板快照 + 路径/证据事件；要调用/错误日志请看「执行日志 ↗」"
+            title="本页抽屉：逐轮课堂事件（师生消息折叠成一行）、白板快照、路径与证据事件。要看模型调用和错误请用「执行日志 ↗」"
             @click="openLogsDrawer('logs')"
           >课堂记录</button>
-          <button type="button" class="mk-btn" title="本页弹层：这条会话的完整载荷 JSON" @click="rawOpen = true">原始数据</button>
+          <button type="button" class="mk-btn" title="本页弹层：这条会话的完整数据 JSON" @click="rawOpen = true">原始数据</button>
           <button
             type="button"
             class="mk-btn"
-            title="离开本页：跳到执行日志页并按这条会话筛选（模型调用、错误、耗时）"
+            title="离开本页：跳到执行日志页，按这条会话筛选模型调用、错误与耗时"
             @click="goExecLogs"
           >执行日志 ↗</button>
           <!-- 返回钮撤（2026-11-09 头部降噪）：壳层面包屑左侧那颗「‹」与它同目标同语义，
@@ -696,7 +696,7 @@
                 <span
                   v-if="knowledgeRows.length"
                   class="cp-lesson-bar__count"
-                  title="「已掌握」按平台状态计数（status=mastered），与右侧百分比（progress 读数）是两个维度：进度到 90% 但状态仍是「学习中」时不计入已掌握。"
+                  title="「已掌握」按平台状态计数（status=mastered），与同一行的百分比（progress 读数）是两个维度：进度到 90% 但状态仍是「学习中」时不计入已掌握。"
                 >已掌握 {{ knowledgeMasteredCount }}/{{ knowledgeRows.length }}</span>
                 <span
                   v-if="knowledgeRows.length && knowledgeMasteredCount < knowledgeRows.length"
