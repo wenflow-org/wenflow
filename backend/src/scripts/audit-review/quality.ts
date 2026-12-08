@@ -26,12 +26,11 @@
  *     因此"可提取性后悔"只覆盖留下计划快照的会话（更早数据不可算）。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/audit-review-quality.ts [--days=30] [--userId=<id>] [--json]
+ *   npx ts-node --transpile-only src/scripts/audit-review.ts --mode=quality [--days=30] [--userId=<id>] [--json]
  */
 
-import 'dotenv/config';
-import prisma from '../config/database';
-import { normalizeConceptKey } from '../services/memory/memory-trace.service';
+import prisma from '../../config/database';
+import { normalizeConceptKey } from '../../services/memory/memory-trace.service';
 import {
   REVIEW_QUALITY_METRIC_DEFINITIONS,
   computeConceptCoverageEntropy,
@@ -49,7 +48,7 @@ import {
   type RepetitionSummary,
   type RetrievabilityRegretSummary,
   type ReviewOutcomeSummary,
-} from '../services/memory/review-quality-metrics';
+} from '../../services/memory/review-quality-metrics';
 
 const REVIEW_EVIDENCE_TYPES = ['review:completed', 'review:warmup'];
 const QUOTA_SCOPE = 'review-quota';
@@ -392,7 +391,7 @@ function printLearner(r: LearnerQualityReport): void {
   );
 }
 
-async function main(): Promise<void> {
+export async function runQuality(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const since = new Date(Date.now() - args.days * 24 * 60 * 60 * 1000);
   const sinceKey = since.toISOString().slice(0, 10);
@@ -468,11 +467,3 @@ async function main(): Promise<void> {
   );
 }
 
-main()
-  .catch((error) => {
-    console.error('[audit-review-quality] 失败：', error);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });

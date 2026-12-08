@@ -1,17 +1,18 @@
 /**
- * 复习闭环参数回看（只读）：每日负担上限、排队消化天数、明日预告、成功率
+ * 复习闭环参数回看（只读）：每日负担上限、排队消化天数、明日预告、成功率。
+ *
+ * 由 audit-review.ts 单入口调用；本文件不读 process.argv 之外的进程状态，也不自己收尾。
  *
  * 目的：把"每日负担上限 6.0 是否合适""排队会不会永远消化不完"这类**参数问题**变成可看的数，
  * 同时把"读计划**不写账本**""预算不被突破"等**不变量**钉在真实数据上。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/audit-review-loop.ts --limit=5
- *   npx ts-node --transpile-only src/scripts/audit-review-loop.ts --user=<ID>
+ *   npx ts-node --transpile-only src/scripts/audit-review.ts --mode=loop --limit=5
+ *   npx ts-node --transpile-only src/scripts/audit-review.ts --mode=loop --user=<ID>
  */
-import 'dotenv/config';
-import prisma from '../config/database';
-import { buildReviewPlan } from '../services/memory/review-plan.service';
-import { reviewQuotaService, DEFAULT_DAILY_LOAD_LIMIT } from '../services/memory/review-quota.service';
+import prisma from '../../config/database';
+import { buildReviewPlan } from '../../services/memory/review-plan.service';
+import { reviewQuotaService, DEFAULT_DAILY_LOAD_LIMIT } from '../../services/memory/review-quota.service';
 
 interface LoopAudit {
   userId: string;
@@ -35,6 +36,7 @@ interface LoopAudit {
 function parseArgs(argv: string[]): { limit: number; user: string | null } {
   const args = { limit: 5, user: null as string | null };
   for (const arg of argv) {
+    if (arg.startsWith('--mode=')) continue; // 由单入口消费
     if (arg.startsWith('--limit=')) args.limit = Math.max(1, Number(arg.slice(8)) || 5);
     else if (arg.startsWith('--user=')) args.user = arg.slice(7).trim() || null;
     else if (arg) throw new Error(`未知参数：${arg}`);
@@ -92,7 +94,7 @@ async function auditOne(userId: string, name: string, isVirtual: boolean, traces
   };
 }
 
-async function main(): Promise<void> {
+export async function runLoop(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const targets: Array<{ userId: string; name: string; isVirtual: boolean; traces: number }> = [];
 
@@ -132,11 +134,3 @@ async function main(): Promise<void> {
   if (failures.length > 0) process.exitCode = 1;
 }
 
-main()
-  .catch((error) => {
-    console.error(error);
-    process.exit(1);
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
