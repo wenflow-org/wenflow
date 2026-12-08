@@ -92,10 +92,6 @@ jest.mock('../../gateway/api-gateway', () => ({
   getAPIGateway: jest.fn(() => ({ invalidateCache: jest.fn() })),
 }));
 
-jest.mock('../../services/cache/prompt-cache.service', () => ({
-  promptCache: { clearAgentCache: jest.fn() },
-}));
-
 jest.mock('../../services/prompt-lab/core-file-loader', () => {
   const actual = jest.requireActual('../../services/prompt-lab/core-file-loader');
   return {

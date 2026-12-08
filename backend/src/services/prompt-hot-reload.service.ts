@@ -4,7 +4,6 @@ import systemPrisma from '../config/system-database';
 import { PROMPTS_DIR } from '../composers/prompt-files/loader';
 import { logger } from '../utils/logger';
 import { agentConfigService } from './agentConfig.service';
-import { promptCache } from './cache/prompt-cache.service';
 import { clearRoutingCache } from './field-dispatcher';
 import {
   loadOrchestrationFiles,
@@ -70,10 +69,9 @@ function createDefaultDeps(): PromptHotReloadDeps {
     syncStage: (stage) => syncStageFieldRoutingsFromFile(systemPrisma, stage),
     clearYamlCache: () => clearYamlFileCache(),
     clearPromptCache: (agentId) => {
-      promptCache.clearAgentCache(agentId);
+      agentConfigService.clearCachedPrompt(agentId);
     },
     clearAllPromptCaches: () => {
-      promptCache.clearAll();
       agentConfigService.clearAllCachedPrompts();
     },
     clearRoutingCache: () => clearRoutingCache(),

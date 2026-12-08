@@ -290,7 +290,6 @@
         "src/services/auth/__tests__/init-admin.service.test.ts",
         "src/services/auth/auth.service.ts",
         "src/services/auth/init-admin.service.ts",
-        "src/services/cache/response-cache.service.ts",
         "src/services/feedback/__tests__/feedback-collection.service.test.ts",
         "src/services/feedback/feedback-collection.service.ts",
         "src/services/field-dispatcher/index.ts",

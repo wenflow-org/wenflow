@@ -18,7 +18,7 @@ import { randomUUID as uuidv4 } from 'crypto';
 import { logger } from '../utils/logger';
 import { withSystemTransaction } from '../utils/with-transaction';
 import { getAPIGateway } from '../gateway/api-gateway';
-import { promptCache } from '../services/cache/prompt-cache.service';
+import { agentConfigService } from '../services/agentConfig.service';
 import {
   compileCoreFile,
   checkFiveBlockStructure,
@@ -414,8 +414,8 @@ router.post('/publish-core', async (req, res) => {
       // 变体发布不动 SSOT（晋级时才写回）。回写在 DB 事务之前完成（见上）。
 
       try {
-        promptCache.clearAgentCache(agentId);
-        promptCache.clearAgentCache(skillId);
+        agentConfigService.clearCachedPrompt(agentId);
+        agentConfigService.clearCachedPrompt(skillId);
         getAPIGateway().invalidateCache(undefined, undefined, skillId);
         getAPIGateway().invalidateCache(undefined, agentId);
       } catch (cacheErr: any) {
@@ -792,8 +792,8 @@ router.post('/core/:skillId/rollback', async (req, res) => {
 
       // 3) 缓存清理
       try {
-        promptCache.clearAgentCache(agentId);
-        promptCache.clearAgentCache(skillId);
+        agentConfigService.clearCachedPrompt(agentId);
+        agentConfigService.clearCachedPrompt(skillId);
         getAPIGateway().invalidateCache(undefined, undefined, skillId);
         getAPIGateway().invalidateCache(undefined, agentId);
       } catch (cacheErr: any) {
