@@ -15,14 +15,14 @@ jest.mock('../../utils/logger', () => ({
 
 const mockFindMany = jest.fn()
 const mockFindFirst = jest.fn()
-const mockUpdate = jest.fn()
+const mockUpdateMany = jest.fn()
 const mockAuditCreate = jest.fn()
 const mockLogRowsFindMany = jest.fn()
 const mockLogCreateMany = jest.fn()
 const mockLogDeleteMany = jest.fn()
 
 const mockDatabase: any = {
-  virtual_sessions: { findMany: mockFindMany, update: mockUpdate },
+  virtual_sessions: { findMany: mockFindMany, updateMany: mockUpdateMany },
   // 2026-10-24：租约改为批查 findMany（旧口径逐会话 findFirst）
   virtual_experiment_leases: { findMany: mockFindFirst },
   admin_audit_logs: { create: mockAuditCreate },
@@ -51,6 +51,7 @@ const NOW = new Date('2026-08-15T10:00:00.000Z')
 describe('VirtualSessionReclaimService', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    mockUpdateMany.mockResolvedValue({ count: 1 })
     mockLogRowsFindMany.mockImplementation(async (args: { select?: { bytes?: boolean } }) =>
       args?.select && 'bytes' in args.select ? [] : [{ id: 1 }])
   })
@@ -58,7 +59,7 @@ describe('VirtualSessionReclaimService', () => {
   it('running 超 24h 且无活跃租约的会话标记 failed 并写审计（不删除数据）', async () => {
     mockFindMany.mockResolvedValue([staleSession()])
     mockFindFirst.mockResolvedValue([])
-    mockUpdate.mockResolvedValue({})
+    mockUpdateMany.mockResolvedValue({ count: 1 })
     mockAuditCreate.mockResolvedValue({})
     const service = new VirtualSessionReclaimService({ database: mockDatabase, thresholdMs: 24 * 60 * 60 * 1000 })
 
@@ -66,9 +67,13 @@ describe('VirtualSessionReclaimService', () => {
 
     expect(result).toMatchObject({ dryRun: false, scanned: 1, reclaimed: 1, skippedActiveLease: 0 })
     expect(result.sessions[0].staleMs).toBeGreaterThan(0)
-    expect(mockUpdate).toHaveBeenCalledTimes(1)
-    const updateCall = mockUpdate.mock.calls[0]
-    expect(updateCall[0].where).toEqual({ id: 'vs-stale' })
+    expect(mockUpdateMany).toHaveBeenCalledTimes(1)
+    const updateCall = mockUpdateMany.mock.calls[0]
+    expect(updateCall[0].where).toEqual(expect.objectContaining({
+      id: 'vs-stale',
+      status: { in: ['running', 'created'] },
+      updatedAt: new Date('2026-07-30T10:00:00.000Z')
+    }))
     expect(updateCall[0].data).toEqual(expect.objectContaining({
       status: 'abandoned',
       completedAt: NOW,
@@ -100,6 +105,23 @@ describe('VirtualSessionReclaimService', () => {
     expect(logger.warn).toHaveBeenCalled()
   })
 
+  it('CAS 未命中（扫描后被并发推进）时不覆盖、不写审计', async () => {
+    mockFindMany.mockResolvedValue([staleSession()])
+    mockFindFirst.mockResolvedValue([])
+    mockUpdateMany.mockResolvedValue({ count: 0 })
+    const service = new VirtualSessionReclaimService({ database: mockDatabase, thresholdMs: 24 * 60 * 60 * 1000 })
+
+    const result = await service.runReclaimOnce({ now: NOW })
+
+    expect(result).toMatchObject({ scanned: 1, reclaimed: 0, sessions: [] })
+    expect(mockLogCreateMany).not.toHaveBeenCalled()
+    expect(mockAuditCreate).not.toHaveBeenCalled()
+    expect(logger.warn).toHaveBeenCalledWith(
+      '[session-reclaim] CAS 未命中，会话已被并发推进，放弃本轮回收',
+      expect.objectContaining({ sessionId: 'vs-stale' })
+    )
+  })
+
   it('created 超阈值会话同样回收', async () => {
     mockFindMany.mockResolvedValue([staleSession({ id: 'vs-created', status: 'created', currentStage: 'goal' })])
     mockFindFirst.mockResolvedValue([])
@@ -108,9 +130,9 @@ describe('VirtualSessionReclaimService', () => {
     const result = await service.runReclaimOnce({ now: NOW })
 
     expect(result.reclaimed).toBe(1)
-    expect(mockUpdate).toHaveBeenCalledWith(
+    expect(mockUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'vs-created' },
+        where: expect.objectContaining({ id: 'vs-created' }),
         data: expect.objectContaining({ status: 'abandoned' })
       })
     )
@@ -129,7 +151,7 @@ describe('VirtualSessionReclaimService', () => {
     const result = await service.runReclaimOnce({ now: NOW })
 
     expect(result.reclaimed).toBe(1)
-    const updateCall = mockUpdate.mock.calls[0]
+    const updateCall = mockUpdateMany.mock.calls[0]
     expect(updateCall[0].data).toEqual(expect.objectContaining({ status: 'abandoned' }))
     const stageResults = JSON.parse(updateCall[0].data.stageResults)
     expect(stageResults.staleReclaim).toEqual(expect.objectContaining({
@@ -148,7 +170,7 @@ describe('VirtualSessionReclaimService', () => {
     const result = await service.runReclaimOnce({ now: NOW })
 
     expect(result).toMatchObject({ scanned: 1, reclaimed: 0, skippedActiveLease: 1 })
-    expect(mockUpdate).not.toHaveBeenCalled()
+    expect(mockUpdateMany).not.toHaveBeenCalled()
     expect(mockAuditCreate).not.toHaveBeenCalled()
   })
 
@@ -165,7 +187,7 @@ describe('VirtualSessionReclaimService', () => {
       })
     }))
     expect(result).toMatchObject({ scanned: 0, reclaimed: 0 })
-    expect(mockUpdate).not.toHaveBeenCalled()
+    expect(mockUpdateMany).not.toHaveBeenCalled()
   })
 
   it('dryRun 只报告不落地（干跑确认清单）', async () => {
@@ -176,7 +198,7 @@ describe('VirtualSessionReclaimService', () => {
     const result = await service.runReclaimOnce({ dryRun: true, now: NOW })
 
     expect(result).toMatchObject({ dryRun: true, scanned: 1, reclaimed: 1, sessions: [{ id: 'vs-stale' }] })
-    expect(mockUpdate).not.toHaveBeenCalled()
+    expect(mockUpdateMany).not.toHaveBeenCalled()
     expect(mockAuditCreate).not.toHaveBeenCalled()
   })
 
@@ -191,7 +213,7 @@ describe('VirtualSessionReclaimService', () => {
   it('短周期收敛：阈值取 fastThresholdMs、reason=stale-session-short（审计可区分）', async () => {
     mockFindMany.mockResolvedValue([staleSession()])
     mockFindFirst.mockResolvedValue([])
-    mockUpdate.mockResolvedValue({})
+    mockUpdateMany.mockResolvedValue({ count: 1 })
     mockAuditCreate.mockResolvedValue({})
     const fastMs = 30 * 60 * 1000
     const service = new VirtualSessionReclaimService({
@@ -207,7 +229,7 @@ describe('VirtualSessionReclaimService', () => {
     expect(mockFindMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ updatedAt: { lt: new Date(NOW.getTime() - fastMs) } })
     }))
-    const stageResults = JSON.parse(mockUpdate.mock.calls[0][0].data.stageResults)
+    const stageResults = JSON.parse(mockUpdateMany.mock.calls[0][0].data.stageResults)
     expect(stageResults.staleReclaim).toEqual(expect.objectContaining({
       reason: 'stale-session-short',
       thresholdMs: fastMs
@@ -233,7 +255,7 @@ describe('VirtualSessionReclaimService', () => {
     const result = await service.runFastReclaimOnce({ now: NOW })
 
     expect(result).toMatchObject({ scanned: 1, reclaimed: 0, skippedActiveAutopilot: 1 })
-    expect(mockUpdate).not.toHaveBeenCalled()
+    expect(mockUpdateMany).not.toHaveBeenCalled()
   })
 
   it('fast 阈值解析：默认 30 分钟、env 可覆盖、非法回退默认', () => {
@@ -255,11 +277,11 @@ describe('VirtualSessionReclaimService', () => {
     const result = await service.runReclaimOnce({ now: NOW })
     expect(result.reclaimed).toBe(2)
 
-    mockUpdate.mockClear()
+    mockUpdateMany.mockClear()
     drained = true
     const result2 = await service.runReclaimOnce({ now: NOW })
     expect(result2.reclaimed).toBe(0)
-    expect(mockUpdate).not.toHaveBeenCalled()
+    expect(mockUpdateMany).not.toHaveBeenCalled()
   })
 
   // ---- 2026-10-02 三分类语义：申报暂停（hold）与确证孤儿（进程代际 floor）----
@@ -279,7 +301,7 @@ describe('VirtualSessionReclaimService', () => {
       expect.objectContaining({ id: 'vs-held', skipReason: 'held', currentStage: 'teaching' })
     ])
     expect(result.batchLimit).toBe(RECLAIM_BATCH_SIZE)
-    expect(mockUpdate).not.toHaveBeenCalled()
+    expect(mockUpdateMany).not.toHaveBeenCalled()
   })
 
   it('豁免明细逐条带原因：hold / 活跃租约 / 暂停 / 在途自动化 四类可区分（B8-F4-2 同源）', async () => {
@@ -293,7 +315,7 @@ describe('VirtualSessionReclaimService', () => {
     // 租约批查只对 vs-lease 命中（其余不在返回列表里）
     mockFindFirst.mockImplementation(async (args: { where: { sessionId: { in: string[] } } }) =>
       (args.where.sessionId?.in ?? []).includes('vs-lease') ? [{ sessionId: 'vs-lease' }] : [])
-    mockUpdate.mockResolvedValue({})
+    mockUpdateMany.mockResolvedValue({ count: 1 })
     mockAuditCreate.mockResolvedValue({})
     const service = new VirtualSessionReclaimService({ database: mockDatabase, thresholdMs: 24 * 60 * 60 * 1000 })
 
@@ -323,14 +345,14 @@ describe('VirtualSessionReclaimService', () => {
       staleSession({ id: 'vs-held-expired', stageResults: JSON.stringify({ hold: { by: 'x', until: expired } }) })
     ])
     mockFindFirst.mockResolvedValue([])
-    mockUpdate.mockResolvedValue({})
+    mockUpdateMany.mockResolvedValue({ count: 1 })
     mockAuditCreate.mockResolvedValue({})
     const service = new VirtualSessionReclaimService({ database: mockDatabase, thresholdMs: 24 * 60 * 60 * 1000 })
 
     const result = await service.runReclaimOnce({ now: NOW })
 
     expect(result).toMatchObject({ scanned: 1, reclaimed: 1, skippedHeld: 0 })
-    expect(mockUpdate).toHaveBeenCalledTimes(1)
+    expect(mockUpdateMany).toHaveBeenCalledTimes(1)
   })
 
   it('快档确证孤儿：写入早于所有存活代际的最早启动时间才回收', async () => {
@@ -343,7 +365,7 @@ describe('VirtualSessionReclaimService', () => {
       staleSession({ id: 'vs-post-floor', updatedAt: new Date('2026-08-15T09:30:00.000Z') })
     ])
     mockFindFirst.mockResolvedValue([])
-    mockUpdate.mockResolvedValue({})
+    mockUpdateMany.mockResolvedValue({ count: 1 })
     mockAuditCreate.mockResolvedValue({})
     const service = new VirtualSessionReclaimService({
       database: mockDatabase,
@@ -355,8 +377,8 @@ describe('VirtualSessionReclaimService', () => {
     const result = await service.runFastReclaimOnce({ now: NOW })
 
     expect(result).toMatchObject({ scanned: 2, reclaimed: 1, skippedLiveGeneration: 1 })
-    expect(mockUpdate).toHaveBeenCalledTimes(1)
-    expect(mockUpdate.mock.calls[0][0].where).toEqual({ id: 'vs-pre-floor' })
+    expect(mockUpdateMany).toHaveBeenCalledTimes(1)
+    expect(mockUpdateMany.mock.calls[0][0].where).toEqual(expect.objectContaining({ id: 'vs-pre-floor' }))
   })
 
   it('快档无存活代际登记（floor=null）时本轮全跳过：宁可漏收不可误收', async () => {
@@ -371,7 +393,7 @@ describe('VirtualSessionReclaimService', () => {
     const result = await service.runFastReclaimOnce({ now: NOW })
 
     expect(result).toMatchObject({ scanned: 0, reclaimed: 0 })
-    expect(mockUpdate).not.toHaveBeenCalled()
+    expect(mockUpdateMany).not.toHaveBeenCalled()
     expect(mockFindMany).not.toHaveBeenCalled()
   })
 })
