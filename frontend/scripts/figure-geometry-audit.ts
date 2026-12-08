@@ -6,7 +6,7 @@
  * 在页面里跑 measurement 脚本（见文件末尾注释）→ 把结果写回 geometry-audit.json。
  *
  * 用法（frontend 目录）：
- *   node node_modules/vite-node/vite-node.mjs scripts/figure-geometry-audit.ts [figures.json]
+ *   npx --yes vite-node@6 scripts/figure-geometry-audit.ts [figures.json]
  */
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createSSRApp, h } from 'vue';

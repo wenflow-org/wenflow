@@ -215,7 +215,9 @@ node scripts/<名字>.mjs [参数]
 
 `frontend/scripts/check-design-system.mjs`（设计系统守卫；`design:check`；`--update` 只允许下降，上涨需 `--force`）· `check-admin-ui-contract.mjs` · `check-admin-typography.mjs` · `check-ui-copy.mjs` · `wf-token-probe.mjs`（令牌别名解析快照/`--diff`；`design:tokens`）· `design-system-baseline.json` / `ui-copy-baseline.json`
 
-教学图审计/评审（产物写 `frontend/figure-out/`，已 gitignore）：`figure-contrast-audit.ts`（调色板 WCAG 对比度）· `figure-geometry-audit.ts`（真实浏览器文字越界/交叠）· `figure-review-html.ts`（真实图库评审页）；六种基础图型的几何/文本基线已收进 `render.test.ts`（CI 守，不再需要手工落 JSON）
+教学图审计/评审（产物写 `frontend/figure-out/`，已 gitignore）：`figure-contrast-audit.ts`（调色板 WCAG 对比度）· `figure-geometry-audit.ts`（真实浏览器文字越界/交叠）· `figure-review-html.ts --mode={review,pages,spotcheck,replay,replay-positionline}`（图库评审页 / 逐页截图 / 抽检 / 单图重放 / 位置线 SSR 重放）。六种基础图型的几何/文本基线已收进 `render.test.ts`（CI 守，不再需要手工落 JSON）。
+
+> 这些脚本都要走 vite-node 跑（`npx --yes vite-node@6 scripts/<x>.ts …`，frontend 目录）；仓库不再装 `vite-node` 到 node_modules，旧文档里的 `node node_modules/vite-node/vite-node.mjs` 写法已失效。
 
 ---
 

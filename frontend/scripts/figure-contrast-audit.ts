@@ -1,5 +1,5 @@
 // 调色板对比度审计：文字 ≥4.5:1、非文字（描边/图形）≥3:1（WCAG 2.1 AA / Nature 图注规范同口径）
-// 用法：node node_modules/vite-node/vite-node.mjs scripts/figure-contrast-audit.ts
+// 用法：npx --yes vite-node@6 scripts/figure-contrast-audit.ts
 import { FIGURE_PALETTE_KEYS, resolveTheme } from '@/components/teaching-figure/style';
 
 const hex = (h: string) => h.replace('#', '');
