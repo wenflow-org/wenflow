@@ -84,4 +84,19 @@ describe('extractJsonObject 容错链（2026-08-30 加入）', () => {
     const result = extractJsonObject(raw);
     expect(result.parsed).toEqual({ reply: '这是一段被截断的回复' });
   });
+
+  /**
+   * 属性测试种子 1851036446 抓到的真实损坏：`fixIncompleteJson` 的尾逗号清理曾用
+   * `/,\s*([}\]])/g` 直接替换，把**字符串内部**的 `,}` 也吃掉，键名被静默改写
+   * （`"yb'}+,}X?c"` → `"yb'}+}X?c"`）。结构位尾逗号仍要清，串内逗号必须原样保留。
+   */
+  it('尾逗号清理不碰字符串内部的 `,}` / `,]`', () => {
+    expect(extractJsonObject(`{"yb'}+,}X?c":null}`).parsed).toEqual({ "yb'}+,}X?c": null });
+    expect(extractJsonObject('{"k,}":"v,]"}').parsed).toEqual({ 'k,}': 'v,]' });
+  });
+
+  it('结构位的尾逗号照常清掉（含嵌套）', () => {
+    expect(extractJsonObject('{"a":1,}').parsed).toEqual({ a: 1 });
+    expect(extractJsonObject('{"a":1,"b":[1,2,],}').parsed).toEqual({ a: 1, b: [1, 2] });
+  });
 });
