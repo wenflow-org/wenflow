@@ -90,7 +90,6 @@ node scripts/<名字>.mjs [参数]
         vlab-sessions-list.mjs           列出该用户全部教学会话
         vlab-lesson-{locate,result,review}.mjs   单节课定位 / 结果汇总 / 完整复盘
         vlab-cohort.mjs [--resume]       队列实验（幂等断点续跑）
-        cohort-{status,progress,teaching-check}.mjs   队列状态 / setup 进度 / 教学消息增长
    ↓
 [救场]
         wake-hanging-sessions.ts         收束悬挂会话（走应用自己的收束路径，不直接改库）
@@ -105,7 +104,7 @@ node scripts/<名字>.mjs [参数]
 | **基准 preset 在哪** | `virtual-learners/presets.yaml`（手写 preset；`builtin_*@preset.local`，`prune` 会**保留**它们） |
 | **网关限流** | `vl-preset-run.mjs` 默认并发 1 + 学习者之间留间隔 + 失败指数退避——实测网关会返 429，别硬加并发 |
 | **"未就绪"不是失败** | 路径生成窗口内 `advance-day runTasks` 会拒跑（不烧模拟日）——`simulate-learner-e2e.ts` 会等就绪，手工跑容易误判 |
-| **后端重启会掐断在途请求** | `ts-node-dev --respawn` 下长链路会被并行编辑打断 → 用带 `--state=` 的脚本断点续跑 |
+| **后端重启会掐断在途请求** | 现行通过 `node backend/restart.mjs` 重启后端会打断长链路在途请求 → 用带 `--state=` 的脚本断点续跑 |
 | **别用真实学习者跑数** | 手工跑会污染画像/统计；`simulate-learner-e2e.ts` 用可丢弃学习者并自动清理 |
 | **直查库的口径** | `vl-*.mjs` 多用 `node:sqlite` **只读**直查（schema 常变，Prisma 客户端会漂移），跑批动作走 admin API |
 
@@ -172,7 +171,6 @@ node scripts/<名字>.mjs [参数]
 | `wake-hanging-sessions.ts` | 收束悬挂会话（走 `SessionFinalizationService`，不直接改库）；`--dry` 只报告 |
 | `purge-soft-deleted-users.ts` | 物理删除已软删用户（合规/存储） |
 | `vacuum-database.ts` | SQLite 空间回收（`log-retention` 只删行不缩文件） |
-| `clear-deprecated-prompt-model.ts` | 清理 `agent_prompts.model` 上的模型绑定副本 |
 | `migrate-database-secrets.ts` / `migrate-mcp-secrets.ts` | 密钥迁移 |
 | `adopt-prisma-baseline.ts` / `verify-prisma-clean-replay.ts` | Prisma baseline 采纳 / 干净重放 |
 | `audit-sensitive-storage.ts --apply` | 权限审计 / 修复 |
@@ -202,7 +200,7 @@ node scripts/<名字>.mjs [参数]
 | `eval-material-semantic.ts`（`material:semantic:eval`） | 真机评测（≥20 用例：单/跨资料召回、rerank 精排、代表采样、关停开关、分块健全性）。资料写临时目录，不污染用户数据；`--only=A/B/C/D/E/F` 只跑某类 |
 | `audit-material-semantic.ts`（`material:semantic:audit`） | **真实资料库审计**（只读）：① 静态全量扫描（切不出块/单块超上限/命中块数上限/块大小与保留率分布）；② 抽样嵌入 + 「小节标题当查询词」召回自检（可选 `--rerank=1` 出精排对照）。`--embed=N --recall=K --only=static\|embed` |
 | `ab-path-material-pack.ts`（`material:ab:path-pack`） | **path 资料包 A/B**（真实联网长文，拷贝到临时沙箱跑，索引缓存复用）：A=现状/B=语义 tldr/C=语义 tldr+MMR24/D=分层24/E=分层48/**G=新入库结构+旧pack**/**F=新链路（生产实现）**；判据=资料包文本是否引用到各块正文（36 字滑窗，排除文档开头 1500 字的目录污染），分「后半」「前 1/4」两档。`--docs=N --min=10000`（`--fresh=1` 清索引缓存） |
-| `ab-goal-path-material.ts`（`material:ab:goal-path`） | **goal→path 端到端 A/B**：20 个内置 goal，每个 goal 两臂（old=历史扁平资料+旧打包 / new=结构恢复+语义打包），独立用户、同资料，走生产 `generateFromGoal`；输出任务/课时/materialRefs/后半引用比例与包层指标，原始 JSON 落 `doc/measurement/119/`（默认；`--outDir` 可改）。`--arms=old\|new\|both --count=N --start=N`（两臂并行跑两个进程，各约 45 分钟） |
+| `ab-goal-path-material.ts`（`material:ab:goal-path`） | **goal→path 端到端 A/B**：20 个内置 goal，每个 goal 两臂（old=历史扁平资料+旧打包 / new=结构恢复+语义打包），独立用户、同资料，走生产 `generateFromGoal`；输出任务/课时/materialRefs/后半引用比例与包层指标，原始 JSON 落 `doc/measurement/119/`（本机产出目录，未入库；默认路径，`--outDir` 可改）。`--arms=old\|new\|both --count=N --start=N`（两臂并行跑两个进程，各约 45 分钟） |
 | `analyze-goal-path-ab.ts`（`material:ab:goal-path:report`） | 合并上面两份结果并重算指标：目录污染修正的引用位置、包层 sections/keyPoints 后半覆盖。`--old=<json> --new=<json>` |
 
 ### 3.9 全链验证 / 重放
@@ -250,7 +248,7 @@ node scripts/<名字>.mjs [参数]
 - **行为 / mount 优先**：能挂组件或用真实 router 驱动的，不写源码字符串锁；静态源码断言只用于「无法挂载但必须钉住接线」的场景（如页面级 live 域依赖整套 mock）。
 - **一个页面一个 contract 套件**：同一页面的走查批次断言合并进 `<page>.contract.test.ts`，每个来源用独立函数作用域包住，避免 helper/常量重名；不再按批次新增碎片文件。
 - **退役 UI 只留一处**：删除的入口/页签/卡片在同一 contract 套件里用一条「不再渲染」断言收口，不在多个文件重复 `not.toContain`。
-- **门控测试必须可发现**：真实 DB / 真实模型的套件默认 `describe.skip`，同时提供 npm 入口——`npm --prefix backend run test:integration`（`RUN_DB_INTEGRATION_TESTS=1`）与 `test:llm`（`PROFILE_GOLDEN_LLM=1`）。新增门控套件必须复用 `scripts/run-jest-with-env.mjs`，不允许只写注释。
+- **门控测试必须可发现**：真实 DB / 真实模型的套件默认 `describe.skip`，同时提供 npm 入口——`npm --prefix backend run test:integration`（`RUN_DB_INTEGRATION_TESTS=1`）与 `test:llm`（`PROFILE_GOLDEN_LLM=1`）。新增门控套件必须复用 `backend/scripts/run-jest-with-env.mjs`，不允许只写注释。
 - **覆盖率跑分片**：本地 `npm --prefix backend run test:coverage:sharded`，默认 3 片串行、逐片留 `coverage-final.json`，最后合并验阈值；单进程 `test:coverage` 只给 CI 单分片 job 用。
 
 ---
@@ -285,5 +283,5 @@ node scripts/<名字>.mjs [参数]
 | `npm run boundaries:check` | 路由层 DB 边界 |
 | `npm run design:check` | 前端设计系统守卫 |
 | `npm run verify:kv-prefix-cache` | KV 前缀缓存验证 |
-| `npm run search:check` / `fetch:check` / `image:check` / `embedding:check` / `mcp:check` | 外挂能力冒烟 |
+| `npm run search:check` / `fetch:check` / `embedding:check` / `mcp:check` | 外挂能力冒烟 |
 | `npm run material:semantic:eval` | 资料语义层真机评测（≥20 用例） |

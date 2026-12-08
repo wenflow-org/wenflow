@@ -172,7 +172,12 @@ export function ensureOpeningActionLine(
   }
   // 非 predict 模式：有动作选项时 question 让位（两处入口会让学生无从选择）；
   // predict 模式反过来——question 与立场选项是同一条行动线，允许并存。
-  const questionOut = message && keepQuestion && (mode === 'predict' || replies.length === 0)
+  // 2026-12-07（开场割裂修复）：非 predict 且 message 里已经直接抛出开放问题时，question 一律清空。
+  // 此前只在「有动作选项」时让位，message 自带问题时仍保留 question，前端在没有快选的情况下
+  // 会把它推成第二条 AI 气泡——第一屏看起来像两个老师在接力（user 反馈「开场不好」）。
+  // 提示词规则「example-first / self-assess：message 已直入主题并抛出开放问题时 question 留空」同口径。
+  const questionOut = message && keepQuestion && !messageHasDirectQuestion
+    && (mode === 'predict' || replies.length === 0)
     ? rawQuestion
     : '';
   const finalReplies = questionOut ? replies : replies.map((item) => ({ text: stripDanglingSelfAssess(item.text) }));

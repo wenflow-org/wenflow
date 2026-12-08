@@ -370,6 +370,16 @@ async function capture(input: TeachingTurnInput) {
   return { payload, spec };
 }
 
+const PHASE_VIEW = { phase: 'build', label: '建构', segment: 1, segmentCount: 3, emitCheckpoint: false, directive: '讲本段' } as never;
+const ARTIFACT = splitConditionalRules(teachingTurnPromptSpec.defaultSystemPrompt);
+
+/** 编译产物里条件命中 fragment 的条款（用于断言注入与否，不锁提示词正文）。 */
+function rulesForWhen(fragment: string): ConditionalRule[] {
+  const found = ARTIFACT.rules.filter((rule) => String(rule.when ?? '').includes(fragment));
+  expect(found.length).toBeGreaterThan(0);
+  return found;
+}
+
 describe('条件规则接线（真实编译产物）', () => {
   // 2026-11-30：空载的自由流回合不再是「零注入」——自由流的完成/收尾条款本身是模式互斥的
   // （!lessonPhase），它们从常驻 system 挪到了按模式注入；按字段注入的条款仍然一条都不带。
@@ -378,12 +388,14 @@ describe('条件规则接线（真实编译产物）', () => {
     const lines: string[] = payload.conditionalRules.split('\n').slice(1);
     expect(lines.length).toBeGreaterThan(0);
     expect(lines.every((line) => line.startsWith('- '))).toBe(true);
-    for (const phrase of ['完成判定统一口径', '主动提议收尾', 'reply 与 control.isCompletionCandidate 必须一致', '材料表格写正文']) {
-      expect(payload.conditionalRules).toContain(phrase);
+    for (const rule of ARTIFACT.rules.filter((item) => item.when === '!lessonPhase')) {
+      expect(payload.conditionalRules).toContain(rule.text);
     }
     // 按字段注入的条款一条都不在
-    for (const phrase of ['scenario.memoryWarmup', 'scenario.lessonContract（本节课最低必须完成集）', '检查点作答的', '学校体系锚', '课内温故']) {
-      expect(payload.conditionalRules).not.toContain(phrase);
+    for (const whenToken of ['scenario.memoryWarmup', 'controls.checkpointVerdict', 'pathBackgroundContext.schoolAnchor']) {
+      for (const rule of rulesForWhen(whenToken)) {
+        expect(payload.conditionalRules).not.toContain(rule.text);
+      }
     }
   });
 
@@ -445,7 +457,9 @@ describe('条件规则接线（真实编译产物）', () => {
       scenario: { ...INPUT.scenario, taskMaterial: '1. She has already finished.\n2. I visited yesterday.' },
     } as never);
     expect(payload.conditionalRules).toContain('scenario.taskMaterial');
-    expect(payload.conditionalRules).toContain('不得因为简介短就自行编造材料');
+    for (const rule of rulesForWhen('scenario.taskMaterial')) {
+      expect(payload.conditionalRules).toContain(rule.text);
+    }
   });
 
   it('scenario.studentLinkMaterial / linkStatus 存在时，链接规则进入载荷且键落尾部', async () => {
@@ -529,9 +543,6 @@ describe('条件规则接线（真实编译产物）', () => {
 
   // ───────────── 2026-11-30：显式条件 × 真实编译产物 ─────────────
 
-  const PHASE_VIEW = { phase: 'build', label: '建构', segment: 1, segmentCount: 3, emitCheckpoint: false, directive: '讲本段' } as never;
-  const ARTIFACT = splitConditionalRules(teachingTurnPromptSpec.defaultSystemPrompt);
-
   it('yaml 里每个标记都进了条件池（改了 yaml 忘了重编译会在这里现形），且条件语法全部合法', () => {
     const core = yaml.load(
       fs.readFileSync(path.resolve(process.cwd(), '..', 'prompts', 'core', 'teaching-turn.yaml'), 'utf8'),
@@ -572,9 +583,8 @@ describe('条件规则接线（真实编译产物）', () => {
     const stableFree: string = await free.spec.prepareSystemPrompt(free.spec.defaultSystemPrompt, INPUT, {} as never);
     const stablePhase: string = await phase.spec.prepareSystemPrompt(phase.spec.defaultSystemPrompt, phaseInput, {} as never);
     expect(stablePhase).toBe(stableFree);
-    for (const phrase of ['完成判定统一口径（按有无契约分流）', '主动提议收尾：当本课的核心能力', '若输入提供 lessonPhase（课堂阶段协议生效', '出题内容与答案键（硬契约）']) {
-      expect(stableFree).not.toContain(phrase);
-    }
+    // system 里不留任何条件标记（含 !lessonPhase / lessonPhase / 出题契约等）
+    expect(stableFree).not.toContain('〔when:');
   });
 
   it('边界约束里的条件条款：作答裁决回合才注入，且带【边界约束】来源标记', async () => {
@@ -582,77 +592,76 @@ describe('条件规则接线（真实编译产物）', () => {
       ...INPUT,
       controls: { mode: 'tutor', emitCheckpoint: false, checkpointVerdict: { passed: false, detail: '缺少要点：再做/手动' } },
     } as never);
-    expect(verdict.payload.conditionalRules).toContain('- 【边界约束】检查点作答的**代码裁决**');
-    expect(verdict.payload.conditionalRules).toContain('禁止**用"你说得对/对/没错/是的/正是"');
+    expect(verdict.payload.conditionalRules).toContain('controls.checkpointVerdict');
 
     const idle = await capture(INPUT);
-    expect(idle.payload.conditionalRules).not.toContain('检查点作答的**代码裁决**');
-    expect(idle.payload.conditionalRules).not.toContain('【边界约束】检查点');
+    expect(idle.payload.conditionalRules).not.toContain('controls.checkpointVerdict');
   });
 
   it('出题契约拆分：时机权威 / 迁移 / 禁写选项 / 作废 常驻 system；出题内容与答案键只在 emitCheckpoint 回合注入', async () => {
+    const emitRules = rulesForWhen('controls.emitCheckpoint === true');
     const emit = await capture({ ...INPUT, controls: { mode: 'tutor', emitCheckpoint: true } } as never);
-    expect(emit.payload.conditionalRules).toContain('- 【边界约束】出题内容与答案键（硬契约）');
-    expect(emit.payload.conditionalRules).toContain('只给 1-3 个');
-    expect(emit.payload.conditionalRules).toContain('依口径 ≠ 考原话');
+    for (const rule of emitRules) expect(emit.payload.conditionalRules).toContain(rule.text);
 
     const idle = await capture({ ...INPUT, controls: { mode: 'tutor', emitCheckpoint: false } } as never);
-    expect(idle.payload.conditionalRules).not.toContain('出题内容与答案键（硬契约）');
-    expect(idle.payload.conditionalRules).not.toContain('只给 1-3 个');
+    for (const rule of emitRules) expect(idle.payload.conditionalRules).not.toContain(rule.text);
 
     const stablePrompt: string = await idle.spec.prepareSystemPrompt(idle.spec.defaultSystemPrompt, INPUT, {} as never);
-    for (const resident of ['出题时机由输入决定', '迁移是检查点与 check 轮对话提问的默认形态', '正文禁写选项', '检查点作废']) {
-      expect(stablePrompt).toContain(resident);
-    }
-    for (const emitOnly of ['出题内容与答案键（硬契约）', '只给 1-3 个', '答案键必须与本次课堂里已经教给学生']) {
-      expect(stablePrompt).not.toContain(emitOnly);
-    }
+    expect(stablePrompt).not.toContain('〔when:');
   });
 
   it('原先漏网的标题式条件规则（课内温故 / 学校体系锚 / PF / 迁移就绪度 / 复习题框架）不再每回合常驻，字段在时照常注入', async () => {
     const idle = await capture(INPUT);
     const stablePrompt: string = await idle.spec.prepareSystemPrompt(idle.spec.defaultSystemPrompt, INPUT, {} as never);
     const leaked = [
-      '课内温故：知识看板中',
-      '温故结果上报（本节课的硬契约）',
-      '复习题的策略选择框架',
-      '学校体系锚的使用',
-      '有效失败模式（Productive Failure',
-      '迁移就绪度信号',
+      'scenario.memoryWarmup',
+      'pathBackgroundContext.schoolAnchor',
+      "scenario.taskMode === 'productiveFailure'",
+      'learner.backgroundKnowledge.transferSignals',
     ];
-    for (const phrase of leaked) {
-      expect(stablePrompt).not.toContain(phrase);
-      expect(idle.payload.conditionalRules).not.toContain(phrase);
+    for (const whenToken of leaked) {
+      for (const rule of rulesForWhen(whenToken)) {
+        expect(stablePrompt).not.toContain(rule.text);
+        expect(idle.payload.conditionalRules).not.toContain(rule.text);
+      }
     }
 
     const warm = await capture({
       ...INPUT,
       scenario: { ...INPUT.scenario, memoryWarmup: { items: [{ conceptKey: '一元一次方程', load: 1 }] } },
     } as never);
-    expect(warm.payload.conditionalRules).toContain('课内温故：知识看板中');
-    expect(warm.payload.conditionalRules).toContain('温故结果上报（本节课的硬契约）');
-    expect(warm.payload.conditionalRules).toContain('复习题的策略选择框架');
+    for (const rule of rulesForWhen('scenario.memoryWarmup')) {
+      expect(warm.payload.conditionalRules).toContain(rule.text);
+    }
 
     const anchored = await capture({
       ...INPUT,
       scenario: { ...INPUT.scenario, pathBackgroundContext: { schoolAnchor: { background: '人教版，期末闭卷', baselineEvidence: null } } },
     } as never);
-    expect(anchored.payload.conditionalRules).toContain('学校体系锚的使用');
+    for (const rule of rulesForWhen('pathBackgroundContext.schoolAnchor')) {
+      expect(anchored.payload.conditionalRules).toContain(rule.text);
+    }
     // 学校锚是空壳（背景句 / 现状证据都没有）→ 不注入
     const emptyAnchor = await capture({
       ...INPUT,
       scenario: { ...INPUT.scenario, pathBackgroundContext: { schoolAnchor: { background: null, baselineEvidence: null } } },
     } as never);
-    expect(emptyAnchor.payload.conditionalRules).not.toContain('学校体系锚的使用');
+    for (const rule of rulesForWhen('pathBackgroundContext.schoolAnchor')) {
+      expect(emptyAnchor.payload.conditionalRules).not.toContain(rule.text);
+    }
 
     const productiveFailure = await capture({ ...INPUT, scenario: { ...INPUT.scenario, taskMode: 'productiveFailure' } } as never);
-    expect(productiveFailure.payload.conditionalRules).toContain('有效失败模式（Productive Failure');
+    for (const rule of rulesForWhen("scenario.taskMode === 'productiveFailure'")) {
+      expect(productiveFailure.payload.conditionalRules).toContain(rule.text);
+    }
 
     const signals = await capture({
       ...INPUT,
       learner: { backgroundKnowledge: { transferSignals: [{ label: '等量关系', readiness: 'high', confidence: 0.8 }] } } as never,
     });
-    expect(signals.payload.conditionalRules).toContain('迁移就绪度信号');
+    for (const rule of rulesForWhen('learner.backgroundKnowledge.transferSignals')) {
+      expect(signals.payload.conditionalRules).toContain(rule.text);
+    }
   });
 
   it('数据表不得用 matrix 冒充只在出图时机注入；「材料表格写正文」自由流才带（阶段协议课板书已画好）', async () => {

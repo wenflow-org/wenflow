@@ -1,5 +1,7 @@
+import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-const db = new DatabaseSync('D:/wenflow/wenflow/backend/prisma/dev.db', { readOnly: true });
+const dbPath = process.env.WENFLOW_DB_PATH || path.resolve(import.meta.dirname, '..', 'backend', 'prisma', 'dev.db');
+const db = new DatabaseSync(dbPath, { readOnly: true });
 const q = (s, ...a) => db.prepare(s).all(...a);
 
 const now = Date.now();

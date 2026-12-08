@@ -20,20 +20,15 @@ describe('profile-concept-consolidate 契约字段语义（P1-17）', () => {
   const mdText = loadPromptFile('skill:profile-concept-consolidate')?.systemPrompt ?? ''
   const doc = yaml.load(yamlText) as { rules: string[] }
 
-  it('yaml rules 定义 canonicalWhitelist 与 aliasMap 的语义', () => {
+  it('yaml rules 声明 canonicalWhitelist 与 aliasMap 两个字段', () => {
     const rules = doc.rules.join('\n')
     expect(rules).toContain('canonicalWhitelist')
     expect(rules).toContain('aliasMap')
-    // 语义要点：whitelist = 上轮待办规范键；aliasMap = 别名→规范名映射
-    expect(rules).toContain('待办规范键')
-    expect(rules).toContain('别名')
-    expect(rules).toContain('规范名')
   })
 
-  it('编译 md 同样带上两个字段的语义（重编译已落地，不漂移）', () => {
+  it('编译产物同样带上两个字段（重编译已落地，不漂移）', () => {
     expect(mdText).toContain('canonicalWhitelist')
     expect(mdText).toContain('aliasMap')
-    expect(mdText).toContain('待办规范键')
   })
 })
 

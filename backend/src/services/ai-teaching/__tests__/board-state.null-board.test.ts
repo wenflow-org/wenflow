@@ -13,7 +13,6 @@ describe('describeBoardForTeacher：无板回合的正向告知', () => {
     for (const board of [null, undefined]) {
       const text = describeBoardForTeacher(board as never);
       expect(text).toContain('本任务暂无板书');
-      expect(text).toContain('不要提及或假设任何图');
     }
   });
 

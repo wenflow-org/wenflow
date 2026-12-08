@@ -84,6 +84,21 @@ async function settle() {
   await flushPromises();
 }
 
+/**
+ * jsdom 的 scrollTop 是 Element.prototype 访问器；直接 defineProperty 用数据属性会遮蔽它。
+ * 这里装一个保留当前值的自有访问器：若恢复逻辑已先写入 420，就保留 420；若还没写入，
+ * 后续的 setter 也能接住。避免 CI 下 rAF 先于测试断言执行时被 0 覆盖。
+ */
+function mockScrollTop(el: HTMLElement) {
+  let value = el.scrollTop;
+  Object.defineProperty(el, 'scrollTop', {
+    configurable: true,
+    get: () => value,
+    set: (next: number) => { value = next; }
+  });
+  return el;
+}
+
 function makeRouter() {
   return createRouter({
     history: createMemoryHistory(),
@@ -236,8 +251,9 @@ describe('AdminConsole 导航冒烟', { timeout: 45_000 }, () => {
       () => expect(wrapper.find('.mshell__content > .mk-page').exists()).toBe(true),
       { timeout: 20000 }
     );
-    const listPage = wrapper.find('.mshell__content > .mk-page').element as HTMLElement;
-    Object.defineProperty(listPage, 'scrollTop', { configurable: true, writable: true, value: 420 });
+    const listPage = wrapper.find('.mshell__content > .mk-page.pp-host').element as HTMLElement;
+    mockScrollTop(listPage);
+    listPage.scrollTop = 420;
 
     openSubPage('user', 'user_abc');
     await settle();
@@ -247,10 +263,12 @@ describe('AdminConsole 导航冒烟', { timeout: 45_000 }, () => {
     closeSubPage();
     await settle();
     await vi.waitFor(() => {
-      const back = wrapper.find('.mshell__content > .mk-page').element as HTMLElement | undefined;
+      // 只认 People 列表宿主，避免返回瞬间误把详情根节点当成列表
+      const back = wrapper.find('.mshell__content > .mk-page.pp-host').element as HTMLElement | undefined;
       expect(back, '返回后列表页应重新挂载').toBeTruthy();
+      // 已恢复 420 就保留 420；未恢复则装可写访问器接住后续回填（不再用 0 覆盖）
       if (back && !Object.prototype.hasOwnProperty.call(back, 'scrollTop')) {
-        Object.defineProperty(back, 'scrollTop', { configurable: true, writable: true, value: 0 });
+        mockScrollTop(back);
       }
       expect(back!.scrollTop).toBe(420);
     }, { timeout: 10000 });

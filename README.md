@@ -141,7 +141,7 @@ npm run dev
 | **模型网关** | [网关设计](doc/architecture/MODEL_GATEWAY_DESIGN.md) | 供应商注册表、路由解析、SSE 流式、重试预算与思考模式 |
 | **路径与知识** | [Goal / Path 澄清契约](doc/architecture/GOAL_PATH_CLARIFICATION_CONTRACT.md) · [路径生产与重排](doc/architecture/PATH_PRODUCTION_REPLAN_CONTRACT.md) · [KC 图谱](doc/architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md) | 澄清门控、阶段生成、重排条件与概念身份注册 |
 | **学习者模型** | [学习者模型架构](doc/architecture/LEARNER_MODEL_ARCHITECTURE.md) · [状态融合与负荷](doc/architecture/LEARNER_CENTER_AND_STATE_FUSION.md) · [状态评审设计](doc/architecture/LEARNER_STATE_REVIEW_DESIGN.md) | 快照契约、FSRS-6 复习调度与负荷/疲劳/状态模型 |
-| **虚拟实验室** | [虚拟学习者设计](doc/virtual-lab/VIRTUAL_LEARNER_DESIGN.md) · [链路 SoT](doc/virtual-lab/VIRTUAL_LEARNER_CHAIN.md) · [模拟日期](doc/virtual-lab/VIRTUAL_LEARNER_SIMULATED_DAY_DESIGN.md) | 角色卡派生、跨日仿真与黑盒评测纪律 |
+| **虚拟实验室** | [虚拟学习者设计](doc/virtual-lab/VIRTUAL_LEARNER_DESIGN.md) · [链路 SoT](doc/virtual-lab/VIRTUAL_LEARNER_CHAIN.md) · [模拟日期契约](doc/virtual-lab/VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT.md) | 角色卡派生、跨日仿真与黑盒评测纪律 |
 | **教学研究** | [教育理论地图](doc/pedagogy/EDUCATIONAL_THEORY_MAP.md) · [教学图研究](doc/pedagogy/DIAGRAM_PEDAGOGY_RESEARCH.md) | 教学机制理论溯源与白板图型证据分级 |
 | **开发与运维** | [Skill 开发指南](doc/guides/SKILL_DEVELOPMENT_GUIDE.md) · [Prompt 调整指引](doc/guides/PROMPT_ADJUSTMENT_GUIDE.md) · [开发脚本手册](doc/guides/DEV_SCRIPTS.md) · [管理端手册](doc/admin/ADMIN_OPERATIONS_MANUAL.md) | 扩展 Skill、调整提示词、脚本工具与后台运维规范 |
 

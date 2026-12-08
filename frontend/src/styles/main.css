@@ -504,7 +504,7 @@
      不再有宽屏 16 / 紧凑 10 的覆盖，固定单档。 */
   --mk-stack-gap: var(--mk-space-3);
 
-  /* 列宽 token（ADMIN_COLUMN_WIDTH_SPEC §2/§3 落地）：全站表格列宽单一来源。
+  /* 列宽 token（doc/admin/ADMIN_VISUAL_LAYER_SPEC.md §8 落地）：全站表格列宽单一来源。
      工具类 mk-col--*（shared.css）与三张 grid 行式表（ExecLogs/AuditLogs/SessionSecurity）
      共同引用；4K 三档覆盖值集中在 shared.css 4K 段（一处变量、全站同步）。 */
   --mk-col-id: 128px;            /* ID/短码：展示 8-12 字符 + …，长 ID 入库前 shortId() 截段 */

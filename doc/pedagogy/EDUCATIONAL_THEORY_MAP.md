@@ -32,7 +32,7 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 - **文献**：Deci & Ryan (1985) *Intrinsic Motivation and Self-Determination in Human Behavior*；Ryan & Deci (2000) *Self-determination theory and the facilitation of intrinsic motivation*（[DOI 10.1037/0003-066X.55.1.68](https://doi.org/10.1037/0003-066X.55.1.68)）。✅ Crossref 核实
 - **核心观点**：三大基本心理需求——**自主（Autonomy）/ 胜任（Competence）/ 归属（Relatedness）**。外部控制性奖励侵蚀内在动机（Deci 1971）；信息性反馈增强内在动机（CET 子理论）；内部化程度分四级（外部调节→内摄→认同→整合）。
 - **Wenflow 落点**：**显式命名缺失**。工程上已实现自主（goal 确认制 `goal-conversation.yaml`"state.stage 只有用户确认方案后才输出 ready"）、胜任（XP/成就/掌握证据反馈）；归属缺失（peer 是教学功能非关系）。
-- **建议**：learner-model 画像扩展 autonomy/competence/relatedness 三需求评估；`learner-model-agent/types.ts` 的 `motivationTrigger / motivationNarrative` 字段与 SDT 动机谱对齐；学习状态页反馈语言避免控制性措辞。
+- **建议**：learner-model 画像扩展 autonomy/competence/relatedness 三需求评估；`profile-learner-model-agent/types.ts` 的 `motivationTrigger / motivationNarrative` 字段与 SDT 动机谱对齐；学习状态页反馈语言避免控制性措辞。
 
 ### ② 目标设定理论（Goal-Setting Theory）
 - **文献**：Locke & Latham (1990) *A Theory of Goal Setting & Task Performance*；(2002) *Building a practically useful theory of goal setting*（[DOI 10.1037/0003-066X.57.9.705](https://doi.org/10.1037/0003-066X.57.9.705)）。✅ Crossref 核实
@@ -100,14 +100,14 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 ### ⑫ 自我调节学习（Self-Regulated Learning, SRL）
 - **文献**：Zimmerman (1989) *Models of self-regulated learning*（[DOI 10.1007/978-1-4612-3618-4_1](https://doi.org/10.1007/978-1-4612-3618-4_1)）；Zimmerman & Risemberg (1997)（[DOI 10.1006/ceps.1997.0919](https://doi.org/10.1006/ceps.1997.0919)）。✅ Crossref 核实
 - **核心观点**：三阶段循环——**前思（Forethought：规划/目标）/ 表现（Performance：自我监控）/ 反思（Self-Reflection：归因/调整）**。
-- **Wenflow 落点**：**部分**——① metacognitive knowledgeType 完整链路（`teaching-turn.yaml`"knowledgeType=metacognitive 优先 reflect/diagnose/motivate"；`pedagogy.config.ts` metacognitive 块）；画像 `metacognitionLevel`（`learner-model-agent/types.ts`）。② **`srlPhase` 字段已退役（2026-12-05）**：原实现由最新会话状态粗派生（无会话→forethought、active/paused→performance、其余→self-reflection）并投影进诊断载荷，但提示词、前端、规则都没有消费点——只按会话状态贴的阶段标签不构成自我调节证据，已连同 `deriveSrlPhase` 与投影一并删除（`LearnerSnapshotService.ts` / `LearnerProjectionService.ts` / `profile-learner-model-agent/types.ts`）。
+- **Wenflow 落点**：**部分**——① metacognitive knowledgeType 完整链路（`teaching-turn.yaml`"knowledgeType=metacognitive 优先 reflect/diagnose/motivate"；`pedagogy.config.ts` metacognitive 块）；画像 `metacognitionLevel`（`profile-learner-model-agent/types.ts`）。② **`srlPhase` 字段已退役（2026-12-05）**：原实现由最新会话状态粗派生（无会话→forethought、active/paused→performance、其余→self-reflection）并投影进诊断载荷，但提示词、前端、规则都没有消费点——只按会话状态贴的阶段标签不构成自我调节证据，已连同 `deriveSrlPhase` 与投影一并删除（`LearnerSnapshotService.ts` / `LearnerProjectionService.ts` / `profile-learner-model-agent/types.ts`）。
 - **缺口**：三阶段循环尚无实证落点——判据若要做，应来自学习者自我监控的证据（计划 / 监控 / 反思的实际产出），而不是会话状态；三阶段**未接干预路由**（前思/表现/反思无对应教学动作）。
 - **建议**：wrapup actionPlan 可作为反思阶段产物，下一节开场承接（`teaching-turn.yaml`"开场承接检索题"）即下一循环的前思输入；learn agent 出口提供 SRL 三阶段状态视图（字段/派生已就位，缺呈现与阶段化动作）。
 
 ### ⑬ 元认知训练（Metacognition）
 - **文献**：Flavell (1979) *Metacognition and cognitive monitoring*（[DOI 10.1037/0003-066X.34.10.906](https://doi.org/10.1037/0003-066X.34.10.906)）。✅ 公认文献
 - **核心观点**：对自身认知过程的计划、监控、评估；元认知监控可被刻意训练。
-- **Wenflow 落点**：**部分**——① metacognitive 链路完整；`teaching-turn.yaml`"理解/负荷须可引用证据"（自检五件事）即元认知证据纪律。② **校准闭环已有数据驱动实现**：`services/learner/calibration.service.ts:20` `computeCalibrationBias`（由 `memory_traces` 的 masteryScore × FSRS stability/difficulty 判 overconfident / underconfident，样本 <5 保持 accurate，并并入最近 10 次完结会话的隐藏自评信号）→ 画像覆盖 `cognitive.selfAssessmentAccuracy`（`agents/learner-model-agent/profile-aggregator.ts:178-180`）→ 教学链消费（`services/ai-teaching/teaching-session-lifecycle.ts:1130` 取偏置 → `services/memory/memory-trace.service.ts:177-179`：overconfident 降 0.1 / underconfident 升 0.05）；管理端可见该项（`frontend/src/views/admin-redesign/LearnerDetail.vue:1827`「自评准确度」）。
+- **Wenflow 落点**：**部分**——① metacognitive 链路完整；`teaching-turn.yaml`"理解/负荷须可引用证据"（自检五件事）即元认知证据纪律。② **校准闭环已有数据驱动实现**：`services/learner/calibration.service.ts:20` `computeCalibrationBias`（由 `memory_traces` 的 masteryScore × FSRS stability/difficulty 判 overconfident / underconfident，样本 <5 保持 accurate，并并入最近 10 次完结会话的隐藏自评信号）→ 画像覆盖 `cognitive.selfAssessmentAccuracy`（`agents/profile-learner-model-agent/profile-aggregator.ts:178-180`）→ 教学链消费（`services/ai-teaching/teaching-session-lifecycle.ts:1130` 取偏置 → `services/memory/memory-trace.service.ts:177-179`：overconfident 降 0.1 / underconfident 升 0.05）；管理端可见该项（`frontend/src/views/admin-redesign/LearnerDetail.vue:1827`「自评准确度」）。
 - **缺口**：**无面向学习者的"自评→对照→校准"训练环节**——`selfAssessmentSignal` 仍是隐藏信号（prompt 明示不主动询问、不在 reply 提及），学习者看不到自己的校准结论与偏置。
 - **建议**：复习课加入"自评→对照→校准"环节；Learn 层出口展示校准结论（字段与闭环已就位，缺训练呈现）。
 

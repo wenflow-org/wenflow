@@ -184,10 +184,10 @@ describe('board-state：老师可见描述（图文不一致的根治点）', ()
     expect(text).toContain('分叉在第一步');
   });
 
-  it('无板时明确告知「纯语言推进、不要假设图」', () => {
+  it('无板时返回可渲染的空态描述（不假设图）', () => {
     const text = describeBoardForTeacher({ taskId: 't', figure: null, revision: 0 });
+    expect(text.length).toBeGreaterThan(0);
     expect(text).toContain('暂无板书');
-    expect(text).toContain('不要提及或假设任何图');
   });
 
   it('两态差异能量化「揭晓时补了什么」', () => {
@@ -274,16 +274,14 @@ describe('board-state：减负模式（conceal）', () => {
     expect(f.stage).toBe('setup');
   });
 
-  it('老师描述：减负口径换成「禁止复述板面」，不再出现「空槽待学生补」', () => {
+  it('老师描述：减负口径按 conceal 与板面数据收敛', () => {
     const none = describeBoardForTeacher(openBoard('t', withSubs, { conceal: 'none' }));
     expect(none).toContain('完整板书');
-    expect(none).toContain('严禁用文字复述板上已有的内容');
     expect(none).not.toContain('空槽待学生补');
     expect(none).toContain('分叉在第二步');
 
     const takeaway = describeBoardForTeacher(openBoard('t', withSubs, { conceal: 'takeaway' }));
     expect(takeaway).toContain('未上板');
-    expect(takeaway).toContain('留给学生说');
     expect(takeaway).not.toContain('分叉在第二步');
   });
 

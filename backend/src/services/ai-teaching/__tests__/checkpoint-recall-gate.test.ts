@@ -22,7 +22,6 @@ const mockRecordDegradation = jest.fn()
 
 import {
   isCheckpointAnswerAlreadyGiven,
-  judgeCheckpointAnswer,
 } from '../teaching-checkpoint'
 
 jest.mock('../../../config/database', () => ({
@@ -405,7 +404,13 @@ describe('检查点连续复述问抑制（2026-11-13 修复批 4）', () => {
     await processStudentMessage('sess-recall', `我的答案：${TAUGHT_PHRASE}，然后逐条对照。`, {
       operationClaim: claim(session2) as never,
       checkpointId: pending.id,
-      checkpointJudgement: judgeCheckpointAnswer(pending, { answerText: `${TAUGHT_PHRASE}，然后逐条对照。` }),
+      // 简答已停用字面匹配（2026-12-07）：本用例测的是「复述标记随行 + 连击抑制」，
+      // 只要求这轮判过并消费，故直接给通过裁决。
+      checkpointJudgement: {
+        judgedBy: 'model-rubric' as const,
+        passed: true,
+        detail: '答到了题干所问',
+      },
       checkpointSubmission: {},
     });
     const afterAnswer = (mockCommitTurnState.mock.calls[mockCommitTurnState.mock.calls.length - 1][2] as any).teachingState;
@@ -447,10 +452,7 @@ describe('检查点连续复述问抑制（2026-11-13 修复批 4）', () => {
     await processStudentMessage('sess-recall', '我的答案：不记得了。', {
       operationClaim: claim(session) as never,
       checkpointId: 'cp-stale',
-      checkpointJudgement: judgeCheckpointAnswer(
-        { type: 'short_answer', expectedKeywords: [TAUGHT_PHRASE] } as never,
-        { answerText: '不记得了。' },
-      ),
+      checkpointJudgement: { passed: false, understanding: 0.5, judgedBy: 'model-rubric' as const, detail: '没答出题干所问' },
       checkpointSubmission: {},
     });
 

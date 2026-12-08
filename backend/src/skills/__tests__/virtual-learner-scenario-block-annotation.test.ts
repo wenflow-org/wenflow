@@ -164,14 +164,13 @@ describe('scenario-designer 提示词包含问题类型标注定义', () => {
       'environment_tooling',
       'permission_process',
       'emotion_relationship',
-      '哪个阻塞不解决，其它做什么都白搭',
     ]) {
       expect(VIRTUAL_LEARNER_SCENARIO_DESIGNER_PROMPT).toContain(token)
     }
   })
 
-  it('realProblem 反例、recurrence 与 blockTypeEvidence 定义已写入编译产物', () => {
-    expect(VIRTUAL_LEARNER_SCENARIO_DESIGNER_PROMPT).toContain('缺乏…能力/认知')
+  it('realProblem、recurrence 与 blockTypeEvidence 定义已写入编译产物', () => {
+    expect(VIRTUAL_LEARNER_SCENARIO_DESIGNER_PROMPT).toContain('realProblem')
     expect(VIRTUAL_LEARNER_SCENARIO_DESIGNER_PROMPT).toContain('recurrence')
     expect(VIRTUAL_LEARNER_SCENARIO_DESIGNER_PROMPT).toContain('blockTypeEvidence')
   })

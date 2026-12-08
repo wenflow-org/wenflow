@@ -36,7 +36,11 @@ function api(method, path, body, headers = {}, timeoutMs = 320_000) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
-  const login = await api('POST', '/api/admin-auth/login', { name: 'admin', password: 'ChangeMe_2026_Admin', remember: true });
+  const login = await api('POST', '/api/admin-auth/login', {
+    name: process.env.E2E_ADMIN_NAME || process.env.INIT_ADMIN_NAME || 'admin',
+    password: process.env.E2E_ADMIN_PASSWORD || process.env.INIT_ADMIN_PASSWORD || 'ChangeMe_2026_Admin',
+    remember: true,
+  });
   if (!login.body?.success) throw new Error('登录失败');
 
   let lastStage = '';

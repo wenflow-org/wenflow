@@ -716,6 +716,38 @@ export function buildLessonReport(input: {
 export const MAX_EXIT_TICKET_ATTEMPTS = 2;
 
 /**
+ * 选择题作答里的选项 id 命中（终检与课内检查点共用口径）。
+ *
+ * 2026-12-07 真人测试（校内学业 场景二终检）：学员答「C，第 3 题。(1,2)…写成 y=a(x-1)(x-2)+2
+ * 等于假装有两个根」，被解析成 `A/C`——公式里的变量 `a` 命中了选项 A 的独立词正则。
+ * 「选了 C」被判成「多选了 A」，正确作答记成答错，契约 met 卡住。
+ *
+ * 解析顺序（先精确后宽松，避免公式/枚举里的字母被当成选择）：
+ * ① **明确作答标记**：`C，…` / `选C` / `答案是 C` / `我选 C` —— 命中即以此为准；
+ * ② 选项原文命中（≥2 字，原文包含）——语义上已指明选哪一项；
+ * ③ 都空时退回宽松扫描（整条文本里的独立字母），仅供「只打了字母」的极简作答。
+ */
+export function matchOptionIdsInAnswer(
+  text: string,
+  optionIds: ReadonlyArray<string>,
+): string[] {
+  const normalized = String(text ?? '').toLowerCase();
+  const ids = optionIds.map((id) => String(id ?? '').trim()).filter(Boolean);
+  if (ids.length === 0) return [];
+  const explicit: string[] = [];
+  for (const id of ids) {
+    const escaped = id.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // 句首「C，」/「C.」/「C、」/「C 」/ 整条只有 C：都是明确的作答落点。
+    const leading = new RegExp(`^\\s*${escaped}\\s*(?:[，,。.、;；:：)）\\s]|$)`);
+    // 显式动词引导：「选C」「我选 C」「答案是C」「选择C」。
+    const verbLed = new RegExp(`(?:选|答案|选择|应选|就是)\\s*(?:是|为)?\\s*${escaped}(?![a-z0-9])`);
+    if (leading.test(normalized) || verbLed.test(normalized)) explicit.push(id);
+  }
+  if (explicit.length > 0) return Array.from(new Set(explicit));
+  return [];
+}
+
+/**
  * 把学生的一条自由文本解析成终检作答。
  * 选择题：认选项 id（"B"/"选B"）或选项原文（归一后包含）；多选取所有命中 id。
  * 简答题：整条文本即作答。
@@ -728,20 +760,30 @@ export function parseExitTicketSubmission(
   if (ticket.type === 'short_answer') return { answerText: text };
   const options = Array.isArray(ticket.options) ? ticket.options : [];
   const normalized = text.toLowerCase();
-  const ids = options
+  const optionIds = options
+    .filter((option) => !!option && typeof option.id === 'string' && option.id.trim())
+    .map((option) => option.id.trim());
+  // ① 显式作答标记优先
+  const explicit = matchOptionIdsInAnswer(text, optionIds);
+  if (explicit.length > 0) return { selectedOptionIds: explicit };
+  // ② 选项原文命中（≥2 字，避免单字误命中）
+  const textHits = options
     .filter((option) => {
-      if (!option || typeof option.id !== 'string') return false;
-      const id = option.id.trim();
-      if (!id) return false;
-      // 选项 id 作为独立词出现（避免 "A" 命中 "and" 之类的英文单词）
-      const idHit = new RegExp(`(^|[^a-z0-9])${id.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`).test(normalized);
-      const textHit = typeof option.text === 'string'
+      if (!option || typeof option.id !== 'string' || !option.id.trim()) return false;
+      return typeof option.text === 'string'
         && option.text.trim().length >= 2
         && normalized.includes(option.text.trim().toLowerCase());
-      return idHit || textHit;
     })
     .map((option) => option.id.trim());
-  return { selectedOptionIds: Array.from(new Set(ids)) };
+  if (textHits.length > 0) return { selectedOptionIds: Array.from(new Set(textHits)) };
+  // ③ 宽松扫描（只在整条作答没有任何显式标记/原文命中时）——防「只打了一个字母」被漏判。
+  const loose: string[] = [];
+  for (const id of optionIds) {
+    const escaped = id.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`);
+    if (pattern.test(normalized)) loose.push(id);
+  }
+  return { selectedOptionIds: Array.from(new Set(loose)) };
 }
 
 export interface LessonContractGate {  /** 建课时已冻结契约且未被环境开关关闭——才允许把「未达成」当硬门 */

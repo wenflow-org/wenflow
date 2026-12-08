@@ -1,5 +1,5 @@
 /* Admin 共享原语（mk- 前缀，全局可用）。
-   设计语言源：newui/UI-分支优化设计（v3，见 doc/ADMIN_VISUAL_LAYER_SPEC.md）——
+   设计语言源：newui/UI-分支优化设计（v3，见 doc/admin/ADMIN_VISUAL_LAYER_SPEC.md）——
    页头/KPI/状态条/卡片/表格/描边胶囊/分布条词汇，规格取值以该 spec 为准。 */
 
 /* --mk-* token 全局定义已上移至 src/styles/main.css（:root）：保证 admin-surface 兼容映射、
@@ -943,7 +943,7 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
 /* 带图标的一级文字动作（如虚拟学习者的运行/暂停）：图标与文字保持 4px 间距 */
 .mk-actions .mk-link svg { margin-right: 4px; }
 
-/* ----- 列宽工具类（ADMIN_COLUMN_WIDTH_SPEC §3.1） -----
+/* ----- 列宽工具类（doc/admin/ADMIN_VISUAL_LAYER_SPEC.md §8） -----
    只写宽度 + 截断行为；字体/对齐仍归 .mono/.mk-num/.mk-badge，职责不重叠。
    th/td 同生效（HTML auto 表设 th 即可；grid 行式表直接在 grid-template-columns 引用 token）。
    4K 三档覆盖值见本文件底部 4K 段（一处变量覆盖，杜绝逐页复制）。 */
@@ -2407,7 +2407,7 @@ html[data-theme='dark'] {
   .mk-entity__name { font-size: 21px; }
   .mk-entity__name--lg { font-size: 23.5px; }
   .mk-section__summary:not(.mk-card__head) { padding: 12px 17px; }
-  /* 列宽 token 4K 档（×≈1.16，比例对齐 ExecLogs 原 72→84→100 档位；ADMIN_COLUMN_WIDTH_SPEC §2.8） */
+  /* 列宽 token 4K 档（×≈1.16，比例对齐 ExecLogs 原 72→84→100 档位；doc/admin/ADMIN_VISUAL_LAYER_SPEC.md §8） */
   :root {
     --mk-col-id: 148px;
     --mk-col-time: 84px;

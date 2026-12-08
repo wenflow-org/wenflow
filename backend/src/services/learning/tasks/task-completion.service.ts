@@ -249,7 +249,7 @@ export async function completeTask(data: CompleteTaskData) {
     const completedAt = data.asOf ?? new Date();
     // learning_paths.updatedAt 是**运维/审计列**（管理端列表排序、停滞判定、重试新鲜度都读它）：
     // 按设计契约保持真墙钟、不吃 asOf——模拟日通常是未来日期，写进去会让虚拟路径在管理端列表霸榜、
-    // 且时间倒挂（createdAt < updatedAt）。见 doc/VIRTUAL_LEARNER_SIMULATED_DAY_DESIGN.md §9.5/§9.11。
+    // 且时间倒挂（createdAt < updatedAt）。见 doc/virtual-lab/VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT.md §一。
     const touchedAt = new Date();
     const completionResult = await withTransaction(async (tx) => {
       // 渐进式（批次 D）：本阶段完成 → 下一阶段解锁时带出（事务外触发 stage N+1 设计）

@@ -472,10 +472,14 @@ describe('ApiConfig P1 修复批', () => {
     /* 2026-11-05 用户「已配置这个 pill 不要了」：向量 / 重排卡的卡头不挂**状态**徽标
        （连带的「配置来源：…」悬停说明一并撤除）。
        2026-11-09 用户走查：卡头多了一枚**连接归属**标签（独立连接 / 跟随全局）——
-       它讲的是「这条能力接在哪」，不是「配没配好」，两者不冲突。 */
-    expect(wrapper.findAll('.mpp-eng .mk-card__head .mk-badge')).toHaveLength(4);
+       它讲的是「这条能力接在哪」，不是「配没配好」，两者不冲突。
+       2026-12-08 外部走查 V-2：决策卡的「按需」从卡头挪进用途句（用法不属于健康度），
+       卡头只留健康度徽标，三张卡同构。 */
+    expect(wrapper.findAll('.mpp-eng .mk-card__head .mk-badge')).toHaveLength(3);
     expect(wrapper.findAll('.mpp-eng .mk-card__head .mk-badge').map((b) => b.text()))
-      .toEqual(['已就绪', '已就绪', '按需', '已就绪']);
+      .toEqual(['已就绪', '已就绪', '已就绪']);
+    // 「按需」仍在屏上，落在用途句里
+    expect(wrapper.findAll('.mpp-eng__purpose').map((p) => p.text()).join(' ')).toContain('按需启用');
     expect(wrapper.find('.mpp-eng').text()).not.toContain('配置来源');
     expect(wrapper.find('.mpp-eng .mk-card__head').text()).not.toContain('已配置');
     wrapper.unmount();

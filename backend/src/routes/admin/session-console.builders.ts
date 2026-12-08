@@ -14,6 +14,7 @@ import {
 } from '../../services/admin/session-console.repo';
 import { logger } from '../../utils/logger';
 import { hydrateTeachingSessionMessages } from '../../services/ai-teaching/teaching-session-message-store';
+import { lessonPhaseLabel, normalizeLessonPhaseState } from '../../services/ai-teaching/lesson-phase';
 import { listMaterials, readMaterial } from '../../services/materials/material-store';
 
 
@@ -331,6 +332,29 @@ export function extensionRuntimeView(raw: string | null | undefined) {
     active: true,
     turns: Number(runtime.turns || 0),
     maxTurns: Number(runtime.maxTurns || 0),
+  };
+}
+
+/** teachingState.lessonPhase → 控制台只读阶段与支架弹性视图 */
+export function lessonPhaseView(raw: string | null | undefined) {
+  const state = parseJsonSafe<any>(raw, null);
+  const normalized = normalizeLessonPhaseState(state?.lessonPhase);
+  if (!normalized) return null;
+  return {
+    phase: normalized.phase,
+    label: lessonPhaseLabel(normalized.phase),
+    profile: normalized.profile,
+    segment: normalized.segment,
+    segmentCount: normalized.segments.length,
+    totalTurns: normalized.totalTurns,
+    overloadDowngraded: normalized.overloadDowngraded === true,
+    scaffoldFaded: normalized.scaffoldFaded === true,
+    scaffoldReclaimed: normalized.scaffoldReclaimed === true,
+    challengesUpheld: normalized.challengesUpheld,
+    passedPhases: normalized.passedPhases,
+    advanceCounts: normalized.advanceCounts,
+    lastAdvance: normalized.lastAdvance,
+    advances: normalized.advances,
   };
 }
 

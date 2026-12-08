@@ -225,6 +225,9 @@ export class LearnerProjectionService {
         theoryVsPractice: snapshot.profile.preferences.theoryVsPractice,
         sessionLength: snapshot.profile.preferences.sessionLength,
         confidenceLevel: snapshot.profile.emotional.confidenceLevel,
+        ...(snapshot.profile.cognitive?.selfAssessmentAccuracy
+          ? { selfAssessmentAccuracy: snapshot.profile.cognitive.selfAssessmentAccuracy }
+          : {}),
       },
       liveState: {
         lss: snapshot.dynamicState.metrics.lss,

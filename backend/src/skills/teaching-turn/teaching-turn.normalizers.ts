@@ -595,7 +595,12 @@ export function screenCheckpointOutput(
   }
   const keywords = checkpoint.expectedKeywords;
   if (keywords && keywords.length > 0) {
-    const { keptKeywords, leakedKeywords, unusableKeywords } = filterAnswerLeakingKeywords({
+    // 2026-12-07：`expectedKeywords` 的语义已收窄为「考察焦点」，简答判分改由主模型 rubric
+    // 独占裁决、**不再做字面命中判定**（见 teaching-checkpoint.judgeCheckpointAnswer）。
+    // 因此这里不再「泄漏即剔除 / 全泄漏即丢题」——焦点词出现在 reply 里不再等于送分：
+    // 裁判判的是「有没有回答题干所问」，照抄一句焦点词也答不对一道因果题。
+    // 只保留遥测（焦点词是否与可见文本重合），用于观察出题质量，不改题、不丢题。
+    const { leakedKeywords, unusableKeywords } = filterAnswerLeakingKeywords({
       expectedKeywords: keywords,
       visibleTexts: [
         checkpoint.question,
@@ -605,64 +610,11 @@ export function screenCheckpointOutput(
       ],
       conceptName,
     });
-    // 判分力不足的要点单独记账（2026-12-05）：与「泄漏」分开，否则看台账永远看不出
-    // 「模型给的要点本身就不成立」这层根因（实测被剔的 127 条里 91 条含 ≤2 字写法）。
-    if (unusableKeywords.length > 0) {
-      logger.warn('[TeachingTurnAgent] 简答答案键要点不具判分力（写法过短），已剔除', {
-        unusable: unusableKeywords,
-        kept: keptKeywords,
-      });
-      recordDegradation({
-        source: 'ai-teaching/teaching-turn-checkpoint',
-        faultCategory: 'MODEL_ANSWER_KEY_WEAK',
-        severity: 'P2_DEGRADED',
-        impactedDimensions: ['checkpoint.expectedKeywords'],
-        mitigationApplied: 'strip-unusable-keywords',
-        rootCauseMessage: unusableKeywords.join('; '),
-      });
-    }
-    if (leakedKeywords.length > 0) {
-      logger.warn('[TeachingTurnAgent] 简答答案键要点泄漏到学生可见文本，已剔除', {
-        leaked: leakedKeywords,
-        kept: keptKeywords,
-      });
-      recordDegradation({
-        source: 'ai-teaching/teaching-turn-checkpoint',
-        faultCategory: 'MODEL_ANSWER_LEAK',
-        severity: 'P2_DEGRADED',
-        impactedDimensions: ['checkpoint.expectedKeywords'],
-        mitigationApplied: keptKeywords.length > 0 ? 'strip-leaked-keywords' : 'drop-answer-key-model-reference',
-        rootCauseMessage: leakedKeywords.join('; '),
-      });
-    }
     if (leakedKeywords.length > 0 || unusableKeywords.length > 0) {
-      if (keptKeywords.length === 0) {
-        // 全空 → 无标准键形态：expectedKeywords 整字段省略（judgeCheckpointAnswer 对
-        // 无键返回 null → 调用方标 judgedBy='model-reference'，不冒充独立传感器）。
-        //
-        // 2026-12-05：这条路只在「所有要点都不成立」时走。此时这道题已经无法代码判分，
-        // 把它降级成 model-reference 会让学生看到一道「答什么都算对」的题——比不出题更伤。
-        // 所以这里**不出题**（返回 null = 本轮回退为不出题），下一次出题时机再给一道合格的。
-        const allUnusable = keptKeywords.length === 0 && unusableKeywords.length > 0 && leakedKeywords.length === 0;
-        if (allUnusable) {
-          logger.warn('[TeachingTurnAgent] 简答答案键全部要点不具判分力，本轮不出题（避免送分题上屏）', {
-            unusable: unusableKeywords,
-          });
-          recordDegradation({
-            source: 'ai-teaching/teaching-turn-checkpoint',
-            faultCategory: 'MODEL_ANSWER_KEY_WEAK',
-            severity: 'P2_DEGRADED',
-            impactedDimensions: ['checkpoint.expectedKeywords'],
-            mitigationApplied: 'drop-checkpoint-all-keywords-unusable',
-            rootCauseMessage: unusableKeywords.join('; '),
-          });
-          return null;
-        }
-        const { expectedKeywords: _dropped, ...withoutKey } = checkpoint;
-        void _dropped;
-        return withoutKey;
-      }
-      return { ...checkpoint, expectedKeywords: keptKeywords };
+      logger.info('[TeachingTurnAgent] 简答考察焦点与可见文本重合/写法过短（仅遥测，不再删题）', {
+        leaked: leakedKeywords,
+        unusable: unusableKeywords,
+      });
     }
   }
   return checkpoint;

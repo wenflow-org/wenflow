@@ -1412,7 +1412,7 @@ if (hexRegressions.length) {  failed = true
        —— 收口前 349 个列头里有 179 个没有 scope，读屏软件只能靠猜列关系。
    21) 可排序列必须带 aria-sort（由 useTableSort 驱动箭头），否则键盘/读屏拿不到排序态。
    22) .mk-table--fixed 必须配 <colgroup>。fixed 下没有 colgroup 就是全列等分，
-       与 ADMIN_COLUMN_WIDTH_SPEC §1「每列都必须给宽度」直接冲突。
+       与 doc/admin/ADMIN_VISUAL_LAYER_SPEC.md §8「每列都必须给宽度」直接冲突。
    扫描面 = admin-redesign 页面及其子目录；Mk* 原语层不写 th。 */
 {
   const thNoScope = []
@@ -1451,7 +1451,7 @@ if (hexRegressions.length) {  failed = true
       const openTag = text.slice(open, text.indexOf('>', open) + 1)
       const body = close === -1 ? '' : text.slice(open, close)
       if (/mk-table--fixed/.test(openTag) && !/<colgroup/.test(body)) {
-        /* develop 判例（ADMIN_COLUMN_WIDTH_SPEC 48/48 审计口径）：fixed 表列宽由 th 上的
+        /* develop 判例（doc/admin/ADMIN_VISUAL_LAYER_SPEC.md §8 审计口径）：fixed 表列宽由 th 上的
            页面类 / 原语类承担（.gc-c-* { width }、.mk-c-act { width: 140px } 等），与
            colgroup 等效。所有 th 都带 class 即视为已声明列宽；裸 <th> 的 fixed 表才是
            本规则要拦的「全列等分」事故。 */
@@ -1498,7 +1498,7 @@ if (hexRegressions.length) {  failed = true
   if (fixedNoColgroup.length) {
     failed = true
     console.log(`\n✖ 规则 22：.mk-table--fixed 缺少 <colgroup>（${fixedNoColgroup.length} 张表）`)
-    console.log('  fixed 布局下没有 colgroup = 全列等分容器；按 ADMIN_COLUMN_WIDTH_SPEC §1，每列都必须给宽度。')
+    console.log('  fixed 布局下没有 colgroup = 全列等分容器；按 doc/admin/ADMIN_VISUAL_LAYER_SPEC.md §8，每列都必须给宽度。')
     for (const f of fixedNoColgroup) console.log(`    ${f}`)
   }
 }

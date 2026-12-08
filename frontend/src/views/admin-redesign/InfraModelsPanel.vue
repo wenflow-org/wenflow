@@ -17,7 +17,9 @@
           <div class="mpp-eng__id">
             <h3 class="mk-card__title">{{ g.label }}</h3>
             <span class="mpp-type">{{ typeBadge(g.kind) }}</span>
-            <span v-if="g.kind === 'decision'" class="mk-badge mk-badge--muted" title="决策模型按需启用，未配置不影响平台主链">按需</span>
+            <!-- 「按需」是**用途**不是健康度（2026-12-08 外部走查 V-2）：此前它与「未配置」
+                 同挂卡头、同走 mk-badge--muted，同为灰字无法区分「设计如此」与「真的没配」。
+                 现挪进下方用途句（purposeOf），卡头只留一枚状态徽标。 -->
           </div>
           <span class="mk-badge" :class="statusOf(g.entry).cls" :title="statusOf(g.entry).title">{{ statusOf(g.entry).label }}</span>
         </div>
@@ -783,11 +785,12 @@ function hostOf(entry: InfraModelEntryView | null | undefined): string {
     return raw.replace(/^https?:\/\//, '').replace(/\/.*$/, '')
   }
 }
-/** 一句用途：三张卡各说清楚「运行时拿它做什么」。 */
+/** 一句用途：三张卡各说清楚「运行时拿它做什么」。决策模型叠一句「按需」——那是用法，
+    不是健康度，放这里才不会和「未配置」抢同一个视觉位（2026-12-08 外部走查 V-2）。 */
 function purposeOf(kind: InfraKind): string {
   if (kind === 'embedding') return '语义召回与相似度检索的向量化入口'
   if (kind === 'rerank') return '召回结果的二次排序'
-  return '守门与判定类调用的轻量推理'
+  return '守门与判定类调用的轻量推理 · 按需启用，未配置不影响平台主链'
 }
 /** 鉴权 / 配置状态：已就绪（地址 + 密钥齐）、缺密钥、未配置。 */
 function statusOf(entry: InfraModelEntryView | null | undefined): {
@@ -806,11 +809,15 @@ function statusOf(entry: InfraModelEntryView | null | undefined): {
     }
   }
   if (!endpointOf(entry)) {
+    /* 未配置分两档（2026-12-08 外部走查 V-2）：决策模型是可选能力，没配是设计如此
+       （muted）；向量 / 重排没配会让语义检索退化为关键词，属于「该配没配」，走 warn
+       与「缺密钥」同档，扫一眼就能和「已就绪」「按需」分开。 */
+    const optional = entry.kind === 'decision'
     return {
       label: '未配置',
-      cls: 'mk-badge--muted',
-      tone: 'muted',
-      title: entry.kind === 'decision' ? '决策模型是可选能力，未配置不影响平台主链' : '还没有配置服务地址',
+      cls: optional ? 'mk-badge--muted' : 'mk-badge--warn',
+      tone: optional ? 'muted' : 'warn',
+      title: optional ? '决策模型是可选能力，未配置不影响平台主链' : '还没有配置服务地址，该能力当前不可用',
     }
   }
   return {

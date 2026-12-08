@@ -18,6 +18,8 @@ import {
   type LessonContract,
 } from './lesson-contract';
 import {
+  detectLearnerReclaimRequest,
+  isLearnerConfusionSignal,
   resolveLessonPhaseTurn,
   segmentsFromBoard,
   segmentsFromKcs,
@@ -26,6 +28,8 @@ import {
   type LessonSegment,
 } from './lesson-phase';
 import { segmentsFromAnchor } from './lesson-anchor';
+import { classifyLoad } from '../learning/learning-load-verdict';
+import type { TeachingPrecheck } from './teaching-precheck.service';
 
 export interface TurnPhaseResolution {
   taughtSoFar: string;
@@ -51,13 +55,60 @@ export interface TurnPhaseParams {
   learnerSkipRequested: boolean;
   message: string;
   exitTicketState: ExitTicket | null;
+  precheck?: TeachingPrecheck | null;
+}
+
+/**
+ * 课内明确过载/连续挫败信号（纯函数）：
+ * 只在明确过载（当轮情绪崩溃、连续 2 轮挫败、或高疲劳叠加卡壳/挫败）时触发，
+ * 避免轻微卡壳（答错 1 次）过早触发降级而砍掉合意困难。
+ */
+export function deriveInSessionOverload(params: {
+  previousTeachingState: Record<string, any>;
+  context: TeachingScenarioContext;
+  precheck?: TeachingPrecheck | null;
+}): boolean {
+  const frustratedStreak = Number(params.previousTeachingState?.learnerStateContext?.frustratedStreak ?? 0);
+  const struggleDetected = params.previousTeachingState?.learnerStateContext?.struggleDetected === true;
+  const fatigueHigh = params.context.learnerProjection?.liveState?.fatigueRisk === 'high';
+  const distress = params.precheck?.emotionalDistress === true;
+  return distress || frustratedStreak >= 2 || (fatigueHigh && (struggleDetected || frustratedStreak >= 1));
+}
+
+/**
+ * 轻量支架退场判定（纯函数）：
+ * 仅在非过载、非探索、非零基础、非恢复/高疲劳、无挣扎/脆弱概念，且处于 push 节奏并具备加速就绪度时启用，
+ * 开课跳过点名与建构，直入 transfer/audit。
+ */
+export function deriveScaffoldFaded(params: {
+  context: TeachingScenarioContext;
+  lessonContract: LessonContract;
+  inSessionOverload: boolean;
+}): boolean {
+  if (params.inSessionOverload) return false;
+  if (params.context.entryState === 'exploratory') return false;
+  if (params.lessonContract.anchor?.learnerBaseline === 'novice') return false;
+  const projection = params.context.learnerProjection;
+  if (projection?.learningControlState?.paceMode === 'recover') return false;
+  if (projection?.liveState?.fatigueRisk === 'high') return false;
+  if (projection?.stableProfile?.selfAssessmentAccuracy === 'overconfident') return false;
+  if ((projection?.relevantKnowledge?.struggling?.length ?? 0) > 0) return false;
+  if ((projection?.relevantKnowledge?.fragile?.length ?? 0) > 0) return false;
+
+  const pushPace = projection?.learningControlState?.paceMode === 'push';
+  const loadAccelerate = params.context.learningState
+    ? classifyLoad({ ktl: params.context.learningState.ktl, lf: params.context.learningState.lf }).accelerateReady
+    : false;
+  const difficultyReasons = (projection as { taskDifficulty?: { reasons?: unknown } } | null | undefined)?.taskDifficulty?.reasons;
+  const difficultyAccelerate = Array.isArray(difficultyReasons) && difficultyReasons.includes('ready_to_accelerate');
+  return pushPace && (loadAccelerate || difficultyAccelerate);
 }
 
 export function resolveTurnPhaseView(params: TurnPhaseParams): TurnPhaseResolution {
   const {
     session, board, persistedPhaseState, lessonPhaseEnabled, lessonContract, context,
     previousTeachingAssistantCount, isResumeContinue, submittedCheckpoint, checkpointJudgement,
-    previousTeachingState, previousCheckpointRows, endIntentIsEnd, learnerSkipRequested, message, exitTicketState,
+    previousTeachingState, previousCheckpointRows, endIntentIsEnd, learnerSkipRequested, message, exitTicketState, precheck,
   } = params;
 
   const taughtSoFar = session.messages
@@ -81,6 +132,20 @@ export function resolveTurnPhaseView(params: TurnPhaseParams): TurnPhaseResoluti
   const phaseStateForTurn = persistedPhaseState && persistedPhaseState.segments.length !== lessonSegments.length
     ? { ...persistedPhaseState, segments: lessonSegments, segment: Math.min(persistedPhaseState.segment, lessonSegments.length) }
     : persistedPhaseState;
+  const inSessionOverload = deriveInSessionOverload({
+    previousTeachingState,
+    context,
+    precheck,
+  });
+  const scaffoldFaded = deriveScaffoldFaded({
+    context,
+    lessonContract,
+    inSessionOverload,
+  });
+  const learnerReclaimRequested = (
+    precheck?.skipAssessmentRequest === true
+    && (precheck?.paceRequest === true || isLearnerConfusionSignal(message))
+  ) || detectLearnerReclaimRequest(message);
   const phaseView: LessonPhaseTurnView | null = !lessonPhaseEnabled ? null : resolveLessonPhaseTurn(phaseStateForTurn, {
     teachingTurns: previousTeachingAssistantCount,
     isResume: isResumeContinue,
@@ -106,6 +171,9 @@ export function resolveTurnPhaseView(params: TurnPhaseParams): TurnPhaseResoluti
     board: board && !isDegenerateFirstBoard(board)
       ? { segmentCount: boardSegmentCount(board.figure?.maskedSpec) }
       : null,
+    inSessionOverload,
+    scaffoldFaded,
+    learnerReclaimRequested,
   });
 
   return { taughtSoFar, lessonSegments, phaseView };

@@ -580,6 +580,7 @@ skills:
 
   - skillId: path-material-brief
     kind: handler-only
+    parentAgent: path-agent
     handlerRef: backend/src/skills/path-material-brief/index.ts
     noPromptFile: true
     displayName: 资料理解摘要器 Skill
@@ -591,6 +592,7 @@ skills:
 
   - skillId: teaching-classroom-judge
     kind: handler-only
+    parentAgent: teaching-agent
     handlerRef: backend/src/skills/teaching-classroom-judge/index.ts
     noPromptFile: false
     coreFile: prompts/core/teaching-classroom-judge.yaml
@@ -624,6 +626,7 @@ skills:
 
   - skillId: teaching-observer
     kind: handler-only
+    parentAgent: teaching-agent
     handlerRef: backend/src/skills/teaching-observer/index.ts
     noPromptFile: false
     coreFile: prompts/core/teaching-observer.yaml
@@ -637,6 +640,7 @@ skills:
   # ============ aux（11 条，不进字段路由；v4-aux-skills 注册） ============
   - skillId: teaching-opening
     kind: aux
+    parentAgent: teaching-agent
     handlerRef: backend/src/skills/v4-aux-skills/index.ts
     coreFile: prompts/core/teaching-opening.yaml
     aliases: [teaching-opening-generator]
@@ -665,6 +669,7 @@ skills:
 
   - skillId: teaching-exit-ticket
     kind: aux
+    parentAgent: teaching-agent
     handlerRef: backend/src/skills/v4-aux-skills/index.ts
     coreFile: prompts/core/teaching-exit-ticket.yaml
     displayName: 课末终检题生成器
@@ -682,6 +687,7 @@ skills:
 
   - skillId: teaching-retention-probe
     kind: aux
+    parentAgent: teaching-agent
     handlerRef: backend/src/skills/v4-aux-skills/index.ts
     coreFile: prompts/core/teaching-retention-probe.yaml
     displayName: 延迟保持探针生成器
@@ -699,6 +705,7 @@ skills:
 
   - skillId: profile-state-review
     kind: aux
+    parentAgent: profile-agent
     handlerRef: backend/src/skills/v4-aux-skills/index.ts
     coreFile: prompts/core/profile-state-review.yaml
     aliases: [learner-state-review]
@@ -713,6 +720,7 @@ skills:
 
   - skillId: profile-concept-consolidate
     kind: aux
+    parentAgent: profile-agent
     handlerRef: backend/src/skills/v4-aux-skills/index.ts
     coreFile: prompts/core/profile-concept-consolidate.yaml
     aliases: [concept-consolidator]
@@ -731,6 +739,7 @@ skills:
 
   - skillId: profile-concept-load
     kind: aux
+    parentAgent: profile-agent
     handlerRef: backend/src/skills/v4-aux-skills/index.ts
     coreFile: prompts/core/profile-concept-load.yaml
     aliases: [concept-load-estimator]
@@ -747,6 +756,7 @@ skills:
 
   - skillId: teaching-replan-attribution
     kind: aux
+    parentAgent: teaching-agent
     handlerRef: backend/src/skills/v4-aux-skills/index.ts
     coreFile: prompts/core/teaching-replan-attribution.yaml
     aliases: [replan-attribution]

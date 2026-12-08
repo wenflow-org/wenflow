@@ -218,52 +218,36 @@ export class SkillRegistry {
   }
 
   /**
-   * 从数据库加载注册
-   * 注意：不会覆盖已注册的 Skill（保留 handler）
+   * 从数据库加载注册（只回填统计，不复活僵尸行）
+   *
+   * 2026-12-07：此前 DB 里所有行都会进注册表——包括代码已改名/已退役的旧 ID
+   * （stage-designer、kc-mapper、virtual-learner-* 等 28 行），管理端 Skill 目录
+   * 因此显示 ~60 个，而代码实际只注册 35 个。DB 行是历史快照，不能当"存在"的判据：
+   * **只有本次进程真正 import 过、带 handler 的 Skill 才算存在**，DB 只用于回填统计。
+   * 无 handler 的残留行跳过并汇总成一条告警，交给 cleanup-orphan-skill-registrations 清理。
    */
   async loadFromDatabase(): Promise<void> {
     const records = await this.prisma.skill_registrations.findMany();
-    
+    const orphans: string[] = [];
+
     for (const record of records) {
-      // 如果已经注册（有 handler），跳过，不覆盖
+      // 已注册：只更新统计，不覆盖定义与 handler
       if (this.skills.has(record.name)) {
         const existing = this.skills.get(record.name)!;
-        // 只更新统计数据
         existing.definition.stats.callCount = record.callCount;
         existing.definition.stats.successRate = record.successRate;
         continue;
       }
+      // 未注册 = 代码里没有这个 Skill（改名残留 / 已退役 / 历史遗留）：不复活
+      orphans.push(record.name);
+    }
 
-      const definition: SkillDefinition = {
-        name: record.name,
-        version: record.version,
-        category: record.category as SkillCategory,
-        description: record.description ?? '',
-        // inputSchema/outputSchema 列可空：列为 NULL 时 JSON.parse(null) 本来就得到 null，`?? 'null'` 只是把类型对上
-        inputSchema: JSON.parse(record.inputSchema ?? 'null'),
-        outputSchema: JSON.parse(record.outputSchema ?? 'null'),
-        capabilities: [],
-        endpoint: record.endpoint || undefined,
-        stats: {
-          callCount: record.callCount,
-          successRate: record.successRate,
-          avgLatency: 0,
-        }
-      };
-
-      const registration: SkillRegistration = {
-        name: record.name,
-        definition,
-        endpoint: record.endpoint || undefined,
-        registeredAt: record.createdAt,
-      };
-
-      this.skills.set(record.name, registration);
-      
-      const catSet = this.categoryIndex.get(definition.category);
-      if (catSet) {
-        catSet.add(record.name);
-      }
+    if (orphans.length > 0) {
+      console.warn(
+        `[skill-registry] 跳过 ${orphans.length} 条无代码实现的僵尸注册（DB 残留，不参与运行）：`
+        + `${orphans.sort().join(', ')}`
+        + '；清理见 backend/src/scripts/cleanup-orphan-skill-registrations.ts'
+      );
     }
   }
 }

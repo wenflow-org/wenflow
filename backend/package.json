@@ -1,6 +1,6 @@
 {
   "name": "wenflow-backend",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "description": "WenFlow Backend - 问流后端 API",
   "main": "dist/index.js",
   "scripts": {
@@ -23,6 +23,8 @@
     "test:ci": "jest --runInBand",
     "test:coverage": "jest --runInBand --coverage",
     "test:coverage:sharded": "node scripts/test-coverage-sharded.mjs",
+    "tests:prompt-literals:check": "node scripts/check-test-prompt-literals.mjs",
+    "tests:prompt-literals:baseline": "node scripts/check-test-prompt-literals.mjs --update",
     "test:integration": "node scripts/run-jest-with-env.mjs RUN_DB_INTEGRATION_TESTS=1 --runInBand --testPathPattern=integration",
     "test:llm": "node scripts/run-jest-with-env.mjs PROFILE_GOLDEN_LLM=1 --runInBand --testPathPattern=llm",
     "runtime:validate": "node scripts/validate-runtime-environment.js",
@@ -126,7 +128,7 @@
     "education",
     "api"
   ],
-  "author": "老哥",
+  "author": "Jinl2l3",
   "license": "MIT",
   "engines": {
     "node": ">=22.23.4"

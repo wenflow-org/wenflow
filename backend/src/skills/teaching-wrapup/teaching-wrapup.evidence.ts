@@ -172,6 +172,25 @@ export function stripUnsupportedRetentionClaims(
  * 找不到就标 evidenceUnverified 并把该点降级（mastered → learning，进度封顶 79）。
  * 学员消息太少（<2 条）时不判——证据不足不能反过来惩罚学生。
  */
+/**
+ * 证据回链用的文本归一：小写 + 只留字母数字。
+ *
+ * 2026-12-07 真人测试：`x²` / `x^2` / `x2` 是同一件事的不同写法，但 `²` 属 `\p{N}`，
+ * 归一后变成 `x²2x4` 对 `x22x4` —— 学员键盘打的 `x^2` 与模型写的 `x²` 永远对不上，
+ * 一条已判通过的作答被回链判死、KC 降档（校内学业 场景二终检题实测）。上标数字统一
+ * 折叠成普通数字后，同一条证据即可回链。
+ */
+const SUPERSCRIPT_DIGITS: Record<string, string> = {
+  '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9',
+};
+
+export function normalizeEvidenceCorpus(text: unknown): string {
+  return String(text ?? '')
+    .toLowerCase()
+    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, (digit) => SUPERSCRIPT_DIGITS[digit] ?? digit)
+    .replace(/[^\p{L}\p{N}]/gu, '');
+}
+
 export function verifyKnowledgeEvidence(
   summary: SessionWrapupSummary,
   messages: Array<{ role?: string; content?: string }> | undefined,
@@ -180,23 +199,21 @@ export function verifyKnowledgeEvidence(
     .filter((message) => message?.role === 'user' && typeof message.content === 'string')
     .map((message) => String(message.content));
   if (userTexts.length < 2) return { summary, unverified: 0, teacherSupplied: [] };
-  const corpus = userTexts.join('\n').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const corpus = normalizeEvidenceCorpus(userTexts.join('\n'));
   // 教师语料（修复批 11-③，交流体验评审 §20.4#3「教师口径记成学员自查」）：归一 ≥12 字的
   // evidence 整句逐字命中**教师消息**时，该证据是教师口径（学员若复述过，也仍是教师原文的
   // 回声）——不算学员独立产出，按未回链同形态降档。u01 实证：教师轮 16 先给口径、学员轮 17
   // 复读「明白了」，wrapup 把该口径记成「学生自己指出」mastered 95。只拦整句逐字（≥12 字）
   // ——正常转述/学员自己的话不会与教师文本逐字全同，不误伤。
-  const teacherCorpus = (Array.isArray(messages) ? messages : [])
+  const teacherCorpus = normalizeEvidenceCorpus((Array.isArray(messages) ? messages : [])
     .filter((message) => message?.role !== 'user' && typeof message.content === 'string')
     .map((message) => String(message.content))
-    .join('\n')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]/gu, '');
+    .join('\n'));
   let unverified = 0;
   const teacherSupplied: string[] = [];
   const knowledgeItems = (summary.knowledgeItems || []).map((item) => {
     const evidence = typeof item.evidence === 'string' ? item.evidence : '';
-    const normalized = evidence.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    const normalized = normalizeEvidenceCorpus(evidence);
     if (normalized.length < 6) return item;
     if (normalized.length >= 12 && teacherCorpus.includes(normalized)) {
       teacherSupplied.push(item.name);

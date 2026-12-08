@@ -7,7 +7,7 @@
  * 「其实没扫」。本脚本补的就是渲染层这一半：打开真实页面，读 getComputedStyle，
  * 按 v4 硬规则逐条判。
  *
- * 判据（doc/ADMIN_VISUAL_LAYER_SPEC.md v4）：
+ * 判据（doc/admin/ADMIN_VISUAL_LAYER_SPEC.md v4）：
  *   §0.5 圆角阶梯 4/6/8/12/16/999（+0 / 50% / var(--*radius-*)）
  *   §0.5 阴影：面=none、悬浮/浮层/模态=中性 slate、描边=inset / 0 0 0 Npx；禁彩色光晕
  *   §4   材质平面：禁 backdrop-filter（值非 none）

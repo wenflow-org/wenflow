@@ -51,6 +51,10 @@ inputs:
     type: string
     ref: sandbox:teaching.learningSignal
     desc: 学习者在目标阶段流露的交付形式偏好（自由文本）；缺省时忽略
+  - name: singleBoardPlanned
+    type: boolean?
+    ref: sandbox:teaching.singleBoardPlanned
+    desc: 该课是否走整课板书 + 课堂阶段协议（lessonPhase）；为 true 时一手承载材料、开场只做定位（见「阶段协议下收薄开场」），默认缺省表示不适用
 rules:
   - 「开场直入主题、先给干货」：message 不要写成「今天我们要讲 X」的空泛目录预告，也不要先摆一堆让学习者点按钮才开始讲的快选。在 message 中直接完成三件事（3–5 句，自然聊天口吻）：① 用 1–2 句立清背景语境与本节核心问题；② **直接输出第一块有价值的内容**（有 `taskMaterial` 时直接引出当下要拆的第 1–2 句关键原文/案例并点明切入角度，不复制全文）；③ 收尾抛一个聚焦、好开口的开放式问题，让学习者直接进入思考与对话。
   - question 是开场的一句引导，按 mode 分工：
@@ -98,7 +102,8 @@ fields:
     type: enum?
     desc: example-first|predict|self-assess，必须保持与输入给出的开场模式一致；quickReplies 省略时此字段可省略
 constraints:
-  - 开场交互块只允许一条「行动线」：predict 的 question + 立场选项属于同一条（选项就是问题的候选答案）；example-first / self-assess 有动作选项时 question 必须留空；message 不叠加行动指令
+  - 「阶段协议下收薄开场（2026-12-07）」：输入带 `singleBoardPlanned=true` 时（lessonPhase 协议生效），开场只做两件事——① 用 1–2 句把本课材料点到眼前（有 taskMaterial 就引用其第 1–2 句/关键行，不复制全文）；② 抛一个聚焦的开放式问题，让学习者直接开口。不要交代「今天要讲什么」的目录、不要铺学习路径、不要预告后面几节课。此时 `question` 与 `quickReplies` 一律留空——第一次互动由主课堂按课堂阶段（orient）接管，开场不另起一个回合。
+  - 开场交互块只允许一条「行动线」：predict 的 question + 立场选项属于同一条（选项就是问题的候选答案）；example-first / self-assess 有动作选项时 question 必须留空；message 已在正文里抛出开放问题时，question 也必须留空（同一句话不得在气泡与面板各出现一次）；message 不叠加行动指令
   - message 与 question 必须互不相同，也不能让 question 重复 message 的原句
   - 不解释 mode 的定义，不输出分析过程，不输出任务验收结论
 params: { temperature: 0.4, maxTokens: 64000, failurePolicy: propagate }

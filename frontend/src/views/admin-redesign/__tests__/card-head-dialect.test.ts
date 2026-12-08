@@ -53,7 +53,6 @@ const LIST_PAGES = [
   'SkillModelCoverage.vue',
   'SkillReconciliation.vue',
   'AdminGlossary.vue',
-  'TraceWaterfall.vue',
 ]
 
 describe('卡头工具条形态', () => {

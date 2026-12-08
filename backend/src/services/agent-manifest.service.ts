@@ -606,6 +606,35 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     // 与 prompts/core/teaching-observer.yaml 的 params 对齐（仅展示/兜底，权威在 ACTIVE prompt）
     defaultModelConfig: { temperature: 0, maxTokens: 64000 },
     noPromptFile: false
+  },
+  // 2026-12-07 归属补齐：这两条一直在 skills.yaml 里注册、也有 core 文件，却漏登记 manifest。
+  // 缺 manifest 条目会让 getCanonicalAgentId 补不出 `skill:` 前缀，于是 parentAgent 派生出的
+  // 成员列表永远匹配不上——Skill 目录里因此显示「未归属」。与 teaching-opening 同因。
+  {
+    id: 'skill:teaching-exit-ticket',
+    name: '课末终检题生成器 Skill',
+    description: '结课前生成一道覆盖契约核心 KC 的新情境终检题（独立于课内检查点）',
+    category: 'teaching',
+    kind: 'skill',
+    runtimeEnabled: true,
+    userVisible: false,
+    monitoringGroup: 'Teaching',
+    // 与 prompts/core/teaching-exit-ticket.yaml 的 params 对齐（仅展示/兜底，权威在 ACTIVE prompt）
+    defaultModelConfig: { temperature: 0.5, maxTokens: 64000 },
+    noPromptFile: false
+  },
+  {
+    id: 'skill:teaching-retention-probe',
+    name: '延迟保持探针生成器 Skill',
+    description: '课后 24–72 小时对已学核心 KC 生成一道新情境单点题（独立判分）',
+    category: 'teaching',
+    kind: 'skill',
+    runtimeEnabled: true,
+    userVisible: false,
+    monitoringGroup: 'Teaching',
+    // 与 prompts/core/teaching-retention-probe.yaml 的 params 对齐（仅展示/兜底，权威在 ACTIVE prompt）
+    defaultModelConfig: { temperature: 0.5, maxTokens: 64000 },
+    noPromptFile: false
   }
 ];
 
@@ -630,11 +659,33 @@ for (const item of AGENT_MANIFEST) {
  */
 export const LEGACY_AGENT_MEMBERS: Record<string, string[]> = {
   'goal-agent': ['skill:goal-conversation'],
-  'path-agent': ['skill:path-planning', 'skill:path-task-design', 'skill:path-reviewer', 'skill:path-kc-mapping'],
-  'teaching-agent': ['skill:teaching-turn', 'skill:teaching-peer-reinforcement', 'skill:teaching-wrapup'],
+  // 2026-12-07：path-material-brief 补齐归属（调用方 path.coordinator.materials.ts）
+  'path-agent': ['skill:path-planning', 'skill:path-task-design', 'skill:path-reviewer', 'skill:path-kc-mapping', 'skill:path-material-brief'],
+  // 2026-12-07：此前只有 3 个 mainline 成员，handler-only / aux 那 6 个 Skill 一直没归属，
+  // 在 Skill 目录里显示为「未归属」。归属依据见各 Skill 的调用方注释。
+  'teaching-agent': [
+    'skill:teaching-turn',
+    'skill:teaching-peer-reinforcement',
+    'skill:teaching-wrapup',
+    'skill:teaching-classroom-judge',
+    'skill:teaching-observer',
+    'skill:teaching-opening',
+    'skill:teaching-exit-ticket',
+    'skill:teaching-retention-probe',
+    'skill:teaching-replan-attribution'
+  ],
   // profile-adaptive-copy 2026-10-14 由 teaching-agent 迁入（产出=学习者页面文案，见 skills.yaml 注释）。
   // 顺序 = skills.yaml 文件顺序（P1 派生等价校验按文件序比对，不能随意排）
-  'profile-agent': ['skill:profile-adaptive-copy', 'skill:profile-learner-model', 'skill:profile-lesson-enrich', 'skill:profile-learning-predict'],
+  'profile-agent': [
+    'skill:profile-adaptive-copy',
+    'skill:profile-learner-model',
+    'skill:profile-lesson-enrich',
+    'skill:profile-learning-predict',
+    // 2026-12-07：状态复盘 / 概念归并 / 概念负担三个 aux Skill 补齐归属
+    'skill:profile-state-review',
+    'skill:profile-concept-consolidate',
+    'skill:profile-concept-load'
+  ],
   'simulation-agent': [
     'skill:simulation-persona-designer',
     'skill:simulation-scenario-designer',

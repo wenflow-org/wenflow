@@ -54,6 +54,10 @@
           <!-- 2026-11-11（困惑测试 #56）：原标签「隐藏字段」与行为相反——未勾选时仍保留
                带移交/累积的隐藏字段，勾选只会「增加」芯片，四个阶段画布逐像素一样。改为
                「显示内部字段」并让未勾选时严格按 render=hidden 收窄（勾选才显示）。 -->
+          <label v-if="sidecarCount > 0" class="dfg-switch" title="展开不占主链序号的异步/后台辅助 Skill">
+            <input type="checkbox" v-model="showSidecars" />
+            <span>旁路 ({{ sidecarCount }})</span>
+          </label>
           <label class="dfg-switch" title="显示渲染层隐藏的内部字段（带移交/累积的字段仍会出现在产出卡里）">
             <input type="checkbox" v-model="showHidden" />
             <span>显示内部字段</span>
@@ -156,6 +160,7 @@
              所以窄档折回单列栈时不用另写一套路由。 -->
         <div class="dfg-cols">
         <div v-if="entryVisible.length" class="dfg-col dfg-col--up">
+        <div class="dfg-col__head"><span>上游输入</span></div>
         <!-- ===== ① 入口交接（跨阶段输入） ===== -->
         <section v-if="flow && entryVisible.length" data-card-key="__entry__" class="dfg-gate dfg-gate--entry" :class="{ 'is-flash': flashKey === '__entry__' }" :style="{ '--hz': toneOf(flow.entryFrom?.stageId || '').hue }" @mouseenter="hoverCard = '__entry__'" @mouseleave="hoverCard = ''">
           <header class="dfg-gate__head">
@@ -199,9 +204,17 @@
 
         <!-- ===== 中间：Agent 内部步骤链 ===== -->
         <div v-if="flowSteps.length" class="dfg-col dfg-col--main">
+        <div class="dfg-col__head">
+          <span>本阶段编排</span>
+          <span class="dfg-col__sub">主链 {{ mainStepCount }} 步<template v-if="sidecarCount"> · 旁路 {{ sidecarCount }}</template></span>
+        </div>
+        <div class="dfg-steps" :class="{ 'is-grid': useStepGrid, 'is-standalone': isStandaloneStage }">
         <template v-for="step in flowSteps" :key="step.agentId">
+          <div v-if="step.sidecar && step.agentId === firstSidecarId" class="dfg-sidecar-sep">
+            <span>异步 / 旁路辅助（{{ sidecarCount }}）</span>
+          </div>
           <!-- 桥接闸口（入口整装 / 分发） -->
-          <section v-if="step.kind === 'bridge-entry' && step.outputChips.length" :data-card-key="step.agentId" class="dfg-step dfg-step--gate" :class="{ 'is-flash': flashKey === step.agentId }" :style="{ '--hz': toneOf(flow!.stageId).hue }" @mouseenter="hoverCard = step.agentId" @mouseleave="hoverCard = ''">
+          <section v-if="step.kind === 'bridge-entry' && step.outputChips.length" :data-card-key="step.agentId" class="dfg-step dfg-step--gate" :class="{ 'is-wide': isWideStep(step), 'is-sidecar': step.sidecar, 'is-flash': flashKey === step.agentId }" :style="{ '--hz': toneOf(flow!.stageId).hue }" @mouseenter="hoverCard = step.agentId" @mouseleave="hoverCard = ''">
             <header class="dfg-step__head">
               <!-- 闸口也占一个步号（2026-11-02 评审）：桥接分发在 defSteps 里就是第 1 步，
                    原先这里画的是 ⇡ 图标，页面上可见编号从 2 起，与页头「N 步」对不上。
@@ -237,7 +250,7 @@
           </section>
 
           <!-- 服务 / 跨阶段 / 无契约 Skill 步骤（无字段契约，如实展示） -->
-          <section v-else-if="step.kind === 'service' || step.kind === 'cross-agent' || step.kind === 'orphan'" :data-card-key="step.agentId" class="dfg-step dfg-step--bare" :class="{ 'is-unresolved': step.unresolved, 'is-orphan': step.kind === 'orphan', 'is-flash': flashKey === step.agentId }" @mouseenter="hoverCard = step.agentId" @mouseleave="hoverCard = ''">
+          <section v-else-if="step.kind === 'service' || step.kind === 'cross-agent' || step.kind === 'orphan'" :data-card-key="step.agentId" class="dfg-step dfg-step--bare" :class="{ 'is-wide': isWideStep(step), 'is-sidecar': step.sidecar, 'is-unresolved': step.unresolved, 'is-orphan': step.kind === 'orphan', 'is-flash': flashKey === step.agentId }" @mouseenter="hoverCard = step.agentId" @mouseleave="hoverCard = ''">
             <header class="dfg-step__head">
               <span class="dfg-step__idx">{{ step.sidecar ? '旁路' : step.index }}</span>
               <strong class="dfg-step__name">{{ step.name }}</strong>
@@ -265,7 +278,7 @@
           </section>
 
           <!-- Skill 步骤卡 -->
-          <section v-else :data-card-key="step.agentId" class="dfg-step" :class="{ 'has-inputs': step.inputChips.length, 'is-flash': flashKey === step.agentId }" :style="{ '--hz': stepHue(step) }" @mouseenter="hoverCard = step.agentId" @mouseleave="hoverCard = ''">
+          <section v-else :data-card-key="step.agentId" class="dfg-step" :class="{ 'is-wide': isWideStep(step), 'has-inputs': step.inputChips.length, 'is-sidecar': step.sidecar, 'is-flash': flashKey === step.agentId }" :style="{ '--hz': stepHue(step) }" @mouseenter="hoverCard = step.agentId" @mouseleave="hoverCard = ''">
             <header class="dfg-step__head">
               <span class="dfg-step__idx">{{ step.sidecar ? '旁路' : step.index }}</span>
               <!-- 卡题即「打开该 Skill 详情」：旅程里看到某步未解析/异常，入口必须和总览节点同一落点 -->
@@ -335,10 +348,12 @@
             </div>
           </section>
         </template>
+        </div><!-- /.dfg-steps -->
         </div><!-- /本阶段列 -->
 
         <!-- ===== ② 出口移交（跨阶段输出） ===== -->
         <div v-if="flow && flow.exit.length" class="dfg-col dfg-col--down">
+        <div class="dfg-col__head"><span>下游交接</span></div>
         <section v-if="flow && flow.exit.length" data-card-key="__exit__" class="dfg-gate dfg-gate--exit" :class="{ 'is-flash': flashKey === '__exit__' }" :style="{ '--hz': toneOf(flow.exitTo?.stageId || flow.stageId).hue }" @mouseenter="hoverCard = '__exit__'" @mouseleave="hoverCard = ''">
           <header class="dfg-gate__head">
             <span class="dfg-gate__icon">⇢</span>
@@ -614,6 +629,7 @@ const stageErrors = ref<Record<string, string>>({})
 const orchDefs = ref<Record<string, DefStepLike[]>>({})
 const stageNames = ref<Record<string, string>>({})
 const showHidden = ref(false)
+const showSidecars = ref(false)
 const edgeFaded = ref(true) // 默认淡化连线（悬停/聚焦点亮）；关 = 不画步间连线（端口徽标仍可用）
 const query = ref('')
 const selected = ref<FlowChip | null>(null)
@@ -802,21 +818,42 @@ const entryVisible = computed(() => visibleChips(flow.value?.entry || []))
 
 /* ================= 步骤卡芯片（过滤后） ================= */
 
+const sidecarCount = computed(() => (flow.value?.steps || []).filter((s) => s.sidecar).length)
+const mainStepCount = computed(() => (flow.value?.steps || []).filter((s) => !s.sidecar).length)
+
+function shouldDefaultShowSidecars(f: StageFlow | undefined): boolean {
+  if (!f) return false
+  const sidecars = f.steps.filter((s) => s.sidecar).length
+  if (sidecars === 0) return false
+  const fieldMainSteps = f.steps.filter((s) => !s.sidecar && (s.inputs.length > 0 || s.outputs.length > 0)).length
+  return fieldMainSteps <= 1
+}
+
 /** 步骤 + 可见芯片副本（模板直接使用；filter 与折叠状态驱动轨道线重算） */
 const flowSteps = computed(() => {
   const f = flow.value
   if (!f) return []
-  return f.steps.map((s) => {
-    const inputChips = visibleChips(s.inputs)
-    const outputChips = visibleChips(s.outputs)
-    return {
-      ...s,
-      inputChips,
-      outputChips,
-      chips: [...inputChips, ...outputChips],
-    }
-  })
+  const includeSidecars = showSidecars.value || !!query.value.trim()
+  return f.steps
+    .filter((s) => includeSidecars || !s.sidecar)
+    .map((s) => {
+      const inputChips = visibleChips(s.inputs)
+      const outputChips = visibleChips(s.outputs)
+      return {
+        ...s,
+        inputChips,
+        outputChips,
+        chips: [...inputChips, ...outputChips],
+      }
+    })
 })
+const firstSidecarId = computed(() => flowSteps.value.find((s) => s.sidecar)?.agentId || '')
+const isStandaloneStage = computed(() => !entryVisible.value.length && !(flow.value?.exit.length))
+const useStepGrid = computed(() => isStandaloneStage.value || flowSteps.value.length >= 5 || sidecarCount.value >= 2)
+function isWideStep(step: { sidecar?: boolean; kind: string }): boolean {
+  if (isStandaloneStage.value || step.sidecar) return false
+  return step.kind !== 'service' && step.kind !== 'orphan' && step.kind !== 'cross-agent'
+}
 
 /* ================= 行程高亮 ================= */
 const focusId = ref('')
@@ -1300,7 +1337,7 @@ function renderEdges() {
            走廊按 lane 分散，几十条边不会叠成一根。 */
         const laneX = (x1 + x2) / 2 + (laneOf(lane++) - 1.5) * 7
         const sx = dstAnchorLeft ? 1 : -1
-        const r = Math.min(8, Math.abs(x2 - x1) / 2, spanY / 2)
+        const r = Math.min(10, Math.abs(x2 - x1) / 2, spanY / 2)
         const dir = y2 > y1 ? 1 : -1
         d = [
           `M ${x1} ${y1}`,
@@ -1323,7 +1360,7 @@ function renderEdges() {
       if (Math.abs(y2 - y1) < 1) {
         d = `M ${x1} ${y1} L ${x2} ${y2}` // 同高兜底
       } else {
-        const r = Math.min(6, Math.abs(y2 - y1) / 2)
+        const r = Math.min(8, Math.abs(y2 - y1) / 2)
         const dir = y2 > y1 ? 1 : -1
         d = [
           `M ${x1} ${y1}`,
@@ -1426,10 +1463,14 @@ onBeforeUnmount(() => {
 watch(flowSteps, scheduleMeasure, { deep: true })
 watch(edgeSet, scheduleMeasure)
 watch(showHidden, scheduleMeasure)
+watch(showSidecars, scheduleMeasure)
 watch(focusId, scheduleMeasure)
 watch(hoverFamily, () => { if (nodeRects.value.size || groupRects.size) renderEdges() })
 watch(hoverCard, () => { if (nodeRects.value.size || groupRects.size) renderEdges() })
-watch(() => flow.value?.stageId, scheduleMeasure)
+watch(() => flow.value?.stageId, () => {
+  showSidecars.value = shouldDefaultShowSidecars(flow.value)
+  scheduleMeasure()
+}, { immediate: true })
 /* 缩放变化：内容层宽度与整套坐标基准都变（measure 里有 ÷zoom），必须重测；
    先 sampleDfgBaseW 是兜底——视口滚动条随缩放出现/消失会改 clientWidth */
 watch(dfgZoom, () => {
@@ -1749,7 +1790,7 @@ function stepHue(step: FlowStep): string {
 .dfg-view.is-compact .dfg-pipe { padding-top: 10px; padding-bottom: 14px; }
 .dfg-pipe {
   position: relative;
-  padding: 16px 20px 28px;
+  padding: 26px 28px 32px;
   /* 三段并列的排布在 .dfg-cols；本层只管内边距 + 定位（SVG/量测都以本层为基准） */
   transition: opacity 0.15s ease;
   /* flex:none 必给：视口已是 flex，默认 flex-shrink:1 会为塞进视口而压缩内容层，
@@ -1762,10 +1803,83 @@ function stepHue(step: FlowStep): string {
    整组居中：宽视口下三列未必铺满，居中后左右留白对称（内容仍可压缩，不会顶出滚动条）。 */
 .dfg-cols { display: flex; align-items: flex-start; justify-content: stretch; gap: clamp(28px, 4vw, 96px); width: 100%; }
 .dfg-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.dfg-col__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 2px;
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--mk-faint);
+}
+.dfg-col__sub { font-weight: 600; font-variant-numeric: tabular-nums; }
+.dfg-col--up > .dfg-col__head,
+.dfg-col--down > .dfg-col__head {
+  margin-bottom: -4px;
+  padding-left: 2px;
+}
+.dfg-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.dfg-steps.is-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
+  align-items: start;
+}
+.dfg-steps.is-grid > .dfg-step.is-wide,
+.dfg-steps.is-grid > .dfg-sidecar-sep {
+  grid-column: 1 / -1;
+}
+.dfg-steps.is-standalone {
+  max-width: 1120px;
+  width: 100%;
+  margin: 0 auto;
+}
+.dfg-sidecar-sep {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  color: var(--mk-faint);
+}
+.dfg-sidecar-sep::before,
+.dfg-sidecar-sep::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--mk-line);
+}
 /* 三段并列吃满画布：宽屏下不再把内容缩在 720px 阅读栏里居中，左右两列各给一档宽度，
    本阶段列吃剩余空间。内容多于视口时仍由 .dfg-view 滚动。 */
 .dfg-col--up, .dfg-col--down { flex: 0 1 clamp(260px, 22vw, 400px); }
 .dfg-col--main { flex: 1 1 auto; max-width: none; }
+/* 总览风格主区框（对齐 Orchestrator .orch-zone--core）：浮顶药丸标题 + 细描边 */
+.dfg-col--main {
+  position: relative;
+  padding: 22px 18px 18px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--mk-role-trunk) 26%, var(--mk-line));
+  background: color-mix(in srgb, var(--mk-surface) 38%, transparent);
+}
+.dfg-col--main > .dfg-col__head {
+  position: absolute;
+  top: -11px;
+  left: 16px;
+  padding: 1px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--mk-role-trunk) 35%, var(--mk-line));
+  background: var(--mk-surface);
+  color: var(--mk-muted);
+  gap: 8px;
+}
 /* 收窄档折回单列栈（= 改动前的形态）：列容器退场，卡片直接按 DOM 序排进单列，
    走廊回到右侧内边距 84。连线无需分档——renderEdges 按「是不是同一列」自适配。
    用**容器查询**而不是媒体查询：本布局的可用宽度取决于面板（侧栏展开/折叠差 220px），
@@ -1775,6 +1889,8 @@ function stepHue(step: FlowStep): string {
   .dfg-pipe { padding-right: 84px; }
   .dfg-cols { flex-direction: column; gap: 14px; align-items: stretch; }
   .dfg-col { display: contents; }
+  .dfg-col--main > .dfg-col__head { position: static; align-self: flex-start; margin-bottom: -4px; }
+  .dfg-steps.is-grid { grid-template-columns: 1fr; }
   /* 折成单列后不再保留 720px 阅读栏：卡片吃满画布，右侧不再挂一整块空白 */
   .dfg-step, .dfg-gate { width: 100%; }
   .dfg-gate-anchor { width: 100%; }
@@ -1828,17 +1944,21 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
   45% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--mk-blue) 45%, transparent); }
 }
 
-/* 进出闸口卡 */
+/* 进出闸口卡（对齐总览 .orch-node--base：炭灰底 + 顶边 2px 底座色） */
 .dfg-gate {
   position: relative; z-index: 2;
-  /* 闸口虚线框走青绿（2026-12-05 第四轮）：闸口 = 「硬规则 / 出口移交」这一类角色，
-     与主干蓝、旁路紫区分开。虚线保留它「不是普通节点」的语义。 */
-  border: 1px dashed var(--mk-role-base-line);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--mk-role-base) 4%, var(--mk-graph-gate));
-  padding: 10px 14px 12px;
+  border: 1px solid var(--mk-line);
+  border-top: 2px solid var(--mk-role-base);
+  border-radius: var(--mk-radius-lg);
+  background: var(--mk-surface);
+  padding: 12px 14px 14px;
+  transition: border-color 0.15s ease;
 }
-.dfg-gate--exit { background: color-mix(in srgb, var(--mk-role-base) 6%, var(--mk-graph-journey-a)); }
+.dfg-gate:hover {
+  border-color: var(--mk-blue);
+  border-top-color: var(--mk-role-base);
+}
+.dfg-gate--exit { background: var(--mk-surface); }
 .dfg-gate__head { display: flex; align-items: center; gap: 9px; }
 .dfg-gate__icon {
   width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center;
@@ -1867,19 +1987,34 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
 }
 .dfg-gate .dfg-groups { margin-top: 9px; }
 
-/* 步骤卡 */
+/* 步骤卡（对齐总览 .orch-node--trunk：炭灰底 + 顶边 2px 主干色） */
 .dfg-step {
   position: relative; z-index: 2;
-  border: 1px solid color-mix(in srgb, var(--hz) 18%, var(--mk-line));
-  border-radius: 12px;
-  background: var(--mk-graph-canvas);
+  border: 1px solid var(--mk-line);
+  border-top: 2px solid var(--mk-role-trunk);
+  border-radius: var(--mk-radius-lg);
+  background: var(--mk-surface);
   overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+.dfg-step:hover {
+  border-color: var(--mk-blue);
+  border-top-color: var(--mk-role-trunk);
+}
+.dfg-step.is-sidecar {
+  border: 1px dashed color-mix(in srgb, var(--mk-role-bypass) 55%, var(--mk-line));
+  background: var(--mk-surface);
 }
 .dfg-step--gate {
   border-style: dashed;
-  background: var(--mk-graph-canvas); /* 渐变退役（材质一律平面） */
+  border-top: 2px dashed var(--mk-role-base);
+  background: var(--mk-surface);
 }
-.dfg-step--bare { border-style: dashed; background: var(--mk-graph-canvas-2); }
+.dfg-step--bare {
+  border: 1px dashed var(--mk-line);
+  border-top: 2px solid var(--mk-muted);
+  background: var(--mk-surface);
+}
 /* 代码服务说明行：这类步骤没有字段契约，卡头只放得下名称与触发条件，
    「拿到什么 → 做了什么」另起一行说清（归一化/装配/投影都靠这句看懂）。 */
 .dfg-step__summary {
@@ -1895,17 +2030,19 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
    在同屏十几个中性卡中间显得像致命错误，而它实际是「这个 Skill 不走字段路由」的说明性事实。
    现在走中性底 + 低饱和描边，异常语义仍由「无字段路由」徽章承担。 */
 .dfg-step--bare.is-orphan {
-  border-color: color-mix(in srgb, var(--mk-amber) 30%, var(--mk-line));
-  background: var(--mk-graph-inset); /* 渐变退役（材质一律平面） */
+  border-color: color-mix(in srgb, var(--mk-amber) 35%, var(--mk-line));
+  border-top-color: var(--mk-amber);
+  background: var(--mk-surface);
 }
 .dfg-step--bare.is-orphan .dfg-step__badge--warn { background: color-mix(in srgb, var(--mk-amber) 12%, var(--mk-graph-node-top)); }
 .dfg-step__head {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  padding: 8px 12px 6px;
-  background: var(--mk-graph-canvas); /* 渐变退役（材质一律平面） */
-  border-bottom: 1px solid color-mix(in srgb, var(--hz) 10%, var(--mk-graph-line-soft));
+  padding: 11px 14px 9px;
+  background: var(--mk-surface);
+  border-bottom: 1px solid var(--mk-line);
 }
-.dfg-step--bare .dfg-step__head { border-bottom: 0; padding-bottom: 5px; }
+.dfg-step--bare .dfg-step__head { border-bottom: 0; padding: 9px 12px 6px; }
+.dfg-step--bare .dfg-step__summary { padding: 0 12px 9px; line-height: 1.5; }
 .dfg-step__idx {
   width: 21px; height: 21px; display: inline-flex; align-items: center; justify-content: center;
   /* 序号方对齐原型 .odg-col__no（软底 + 彩色字，非实心块）：--hz 软底 12% + 同色相深档字，
@@ -1950,9 +2087,9 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
    跟上下文的中性卡面对得上，也不会跳出来抢注意力。这是全页唯一的琥珀用途。 */
 .dfg-step__cond {
   flex-shrink: 0; font-size: var(--mk-fs-micro); font-weight: 600;
-  color: var(--mk-role-trigger-ink);
-  background: var(--mk-role-trigger-bg);
-  border: 1px solid var(--mk-role-trigger-line);
+  color: var(--mk-muted);
+  background: var(--mk-surface-2);
+  border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-sm);
   padding: 0 7px;
   max-width: 100%; overflow-wrap: anywhere;
@@ -1965,14 +2102,17 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
 }
 .dfg-step__stage:hover { background: var(--mk-graph-stage-hover-bg); }
 .dfg-step__count { flex-shrink: 0; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-faint); font-variant-numeric: tabular-nums; }
-.dfg-step__body { padding: 8px 12px 10px; display: grid; gap: 7px; }
+.dfg-step__body { padding: 11px 14px 13px; display: grid; gap: 9px; }
 
 .dfg-step__rows { display: grid; gap: 7px; }
 .dfg-step__row { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .dfg-step__rowlabel {
-  flex-shrink: 0; margin-top: 5px; min-width: 34px; text-align: right;
+  flex-shrink: 0; margin-top: 3px; min-width: 36px; text-align: center;
+  padding: 2px 6px;
+  border-radius: var(--mk-radius-xs);
+  background: var(--mk-graph-badge-bg);
   font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-faint); letter-spacing: 0.04em;
-  }
+}
 
 /* 字段分组（2026-12-02）：芯片与分组行的视觉随模板迁入 FlowChipGroups.vue
    （Vue scoped 不穿透子组件）；父组件只保留分组根与闸口锚点的布局。

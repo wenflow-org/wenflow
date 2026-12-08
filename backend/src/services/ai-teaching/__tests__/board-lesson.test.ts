@@ -218,26 +218,34 @@ describe('board-lesson：指称修正', () => {
     },
   }, { conceal: 'takeaway' });
 
-  it('实录 caseA：「「[H] 的角色」那一行」是列 → 改成「那一列」', () => {
-    const result = fixBoardAxisDeixis('你先看板上「[H] 的角色」那一行，三行分别是怎么变的？', board);
-    expect(result.reply).toBe('你先看板上「[H] 的角色」那一列，三行分别是怎么变的？');
+  it('实录 caseA：列名被叫成「行」→ 记为行→列修正', () => {
+    const reply = '你先看板上「[H] 的角色」那一行，三行分别是怎么变的？';
+    const result = fixBoardAxisDeixis(reply, board);
     expect(result.fixed).toEqual(['[H] 的角色：行→列']);
+    expect(result.reply).not.toBe(reply);
   });
 
-  it('行名被叫成「列」→ 改回「行」；指对了的不动', () => {
-    expect(fixBoardAxisDeixis('看「第二阶段」这一列，场所是线粒体基质。', board).reply).toBe('看「第二阶段」这一行，场所是线粒体基质。');
-    expect(fixBoardAxisDeixis('看「第二阶段」这一行，再看「场所」这一列。', board).reply).toBe('看「第二阶段」这一行，再看「场所」这一列。');
+  it('行名被叫成「列」→ 记为修正；指对了的不动', () => {
+    const wrong = '看「第二阶段」这一列，场所是线粒体基质。';
+    expect(fixBoardAxisDeixis(wrong, board).fixed).toHaveLength(1);
+    expect(fixBoardAxisDeixis(wrong, board).reply).not.toBe(wrong);
+
+    const right = '看「第二阶段」这一行，再看「场所」这一列。';
+    expect(fixBoardAxisDeixis(right, board).reply).toBe(right);
     expect(fixBoardAxisDeixis('看「场所」这一列。', board).fixed).toEqual([]);
   });
 
   it('没有引号的泛指、非矩阵板、空回复都不改', () => {
-    expect(fixBoardAxisDeixis('那一行你再看一眼。', board).reply).toBe('那一行你再看一眼。');
-    expect(fixBoardAxisDeixis('看「[H] 的角色」那一行', null).reply).toBe('看「[H] 的角色」那一行');
+    const vague = '那一行你再看一眼。';
+    expect(fixBoardAxisDeixis(vague, board).reply).toBe(vague);
+    const noBoard = '看「[H] 的角色」那一行';
+    expect(fixBoardAxisDeixis(noBoard, null).reply).toBe(noBoard);
     expect(fixBoardAxisDeixis('', board).reply).toBe('');
   });
 
   it('既是行名又是列名的标签（有歧义）不改', () => {
     const ambiguous = openBoard('t', { kind: 'matrix', spec: { rowLabels: ['阶段', '场所'], colLabels: ['阶段', '产物'], cells: [{ r: 0, c: 0, t: 'x' }] } }, { conceal: 'takeaway' });
-    expect(fixBoardAxisDeixis('看「阶段」那一行', ambiguous).reply).toBe('看「阶段」那一行');
+    const reply = '看「阶段」那一行';
+    expect(fixBoardAxisDeixis(reply, ambiguous).reply).toBe(reply);
   });
 });

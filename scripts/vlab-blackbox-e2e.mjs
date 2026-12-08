@@ -33,7 +33,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
   // 1. 登录
-  const login = await api('POST', '/api/admin-auth/login', { name: 'admin', password: 'ChangeMe_2026_Admin', remember: true });
+  const login = await api('POST', '/api/admin-auth/login', {
+    name: process.env.E2E_ADMIN_NAME || process.env.INIT_ADMIN_NAME || 'admin',
+    password: process.env.E2E_ADMIN_PASSWORD || process.env.INIT_ADMIN_PASSWORD || 'ChangeMe_2026_Admin',
+    remember: true,
+  });
   console.log('LOGIN', login.status, login.body?.success);
   if (!login.body?.success) throw new Error('登录失败: ' + JSON.stringify(login.body));
 

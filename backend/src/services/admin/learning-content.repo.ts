@@ -17,7 +17,7 @@ import { cleanupPathLearningData } from '../learning/path-learning-data-cleanup'
      · createdAt（Prisma 默认 now）
      · updatedAt 仅当 ≤ 现在时可信（未来值 = 模拟钟产物，丢弃）
      · 该路径名下 teaching_sessions.createdAt 的最新值（会话自动列，实测真墙钟）
-   设计契约：doc/VIRTUAL_LEARNER_SIMULATED_DAY_DESIGN.md §9.5/§9.11。 */
+   设计契约：doc/virtual-lab/VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT.md §一。 */
 
 function latestOf(...dates: Array<Date | null | undefined>): Date | null {
   let best: Date | null = null;
@@ -55,7 +55,7 @@ async function lastActivityAtFor(path: { id: string; createdAt: Date; updatedAt:
  * 会把 `updatedAt` 写成模拟日（`task-completion.service.ts` 结算任务时用 `asOf` 连带写路径），
  * 而模拟日通常是未来日期 —— 直接按 updatedAt 排会让虚拟路径霸榜（真实学习者永沉底），
  * 前端 `timeAgo` 还会把未来时间渲染成「刚刚」。设计契约：运维/审计列保持真墙钟
- * （doc/VIRTUAL_LEARNER_SIMULATED_DAY_DESIGN.md §9.5/§9.11）。
+ * （doc/virtual-lab/VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT.md §一）。
  *
  * 真墙钟锚点（都不被模拟钟改写）：`createdAt`（Prisma 默认 now）、`updatedAt` 仅当 ≤ 现在时可信
  * （未来值=模拟钟产物，丢弃）、该路径名下 `teaching_sessions.createdAt` 的最新值（会话自动列）。

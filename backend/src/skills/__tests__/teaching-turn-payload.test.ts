@@ -7,7 +7,7 @@ jest.mock('../../composers/prompt-composer', () => ({
 import fs from 'fs'
 import path from 'path'
 import yaml from 'js-yaml'
-import { teachingTurnAgentHandler } from '../teaching-turn'
+import { teachingTurnAgentHandler, teachingTurnPromptSpec, splitConditionalRules } from '../teaching-turn'
 
 type DeclaredFieldRole = { direction: string; visibility: string; owner?: string; export?: string }
 
@@ -106,7 +106,16 @@ describe('teaching-turn payload snapshot parity', () => {
 
     expect(payload.conditionalRules).toContain('课堂阶段协议生效')
     expect(payload.conditionalRules).not.toContain('主动提议收尾')
-    expect(payload.conditionalRules).not.toContain('完成判定统一口径（按有无契约分流）')
+    const { rules } = splitConditionalRules(teachingTurnPromptSpec.defaultSystemPrompt)
+    const freeFlowGated = rules.filter((rule) => rule.when === '!lessonPhase')
+    expect(freeFlowGated.length).toBeGreaterThan(0)
+    for (const rule of freeFlowGated) {
+      expect(payload.conditionalRules).not.toContain(rule.text)
+    }
+    // 阶段协议本人的条款照常注入
+    for (const rule of rules.filter((item) => item.when === 'lessonPhase')) {
+      expect(payload.conditionalRules).toContain(rule.text)
+    }
   })
 
   it('latestLearnerMessage picks the most recent user message', async () => {
@@ -608,7 +617,7 @@ describe('teaching-turn 完成判定（2026-08-30 起 LLM 语义判定，不再�
     expect(notice).toContain('进入下一环节')
     // #163：重试文案必须把「子步骤进度陈述是允许的」也写清——否则模型只会把措辞换个说法，
     // 两轮同类失败后整轮仍被丢弃。
-    expect(notice).toContain('这个练习已完成了一半')
+    expect(notice).toContain('子步骤')
 
     const otherNotice = spec.retryStrategy.onValidationFail({ failureReason: 'TEACHING_TURN_REPLY_MISSING' })
     expect(otherNotice).not.toContain('control.isCompletionCandidate=true')

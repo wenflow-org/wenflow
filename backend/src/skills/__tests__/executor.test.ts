@@ -134,17 +134,18 @@ describe('统一 Skill Executor', () => {
       userId: 'user-1',
       sourceEntry: 'simulation',
       callerAgent: 'simulation-agent'
-    }, () => executeSkillHandler({ id: 'skill:teaching-replan-attribution' }, {}, async () => ({
+    }, () => executeSkillHandler({ id: 'skill:web-search' }, {}, async () => ({
       success: true,
       output: 'ok',
       duration: 1
     })))
 
     expect(result.success).toBe(true)
-    // 前提：该 skill 无归属 agent（skills.yaml 无 parentAgent），故没有可用的调用方
-    expect(getAgentOfSkill('skill:teaching-replan-attribution')).toBeUndefined()
+    // 前提：该 skill 是外挂能力（skills.yaml 无 parentAgent），故没有可用的调用方。
+    // 2026-12-07：原先用 teaching-replan-attribution 当例子，它补齐归属后前提不再成立。
+    expect(getAgentOfSkill('skill:web-search')).toBeUndefined()
     const data = logCreate.mock.calls.at(-1)[0].data
-    expect(data.agentId).toBe('skill:teaching-replan-attribution')
+    expect(data.agentId).toBe('skill:web-search')
     expect(data.callerAgent).toBeNull()
   })
 

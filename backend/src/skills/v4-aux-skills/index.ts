@@ -369,6 +369,21 @@ async function teachingProbeHandler(
       const declared = asTrimmedString(parsed?.conceptName);
       const conceptName = coreNames.find((name: string) => normalizeConceptName(name) === normalizeConceptName(declared));
       if (!conceptName) throw new Error(`${errorPrefix}_CONCEPT_MISSING`);
+      /* 推导留痕（2026-12-08）：让模型先写一句求解推导、再落答案键。
+         病根：终检要求「不输出解析过程」，Flash 模型便盲拍 correctOptionIds——实测三点
+         (-2,3)/(0,-1)/(2,3) 的正确答案是顶点式，它把一般式定为正确项，还反过来把学生的
+         正确推论说成偏差。
+         这里只**打日志**、不落库、不下发：返回对象仍只含 {...question, conceptName}，
+         derivation 在 normalize 出口自然消失，前端与 /detail 都拿不到它。 */
+      const derivation = asTrimmedString(parsed?.derivation);
+      if (derivation) {
+        logger.info(`[ai-teaching] ${meta.skillId} 出题推导留痕（仅日志，不落库）`, {
+          derivation: derivation.slice(0, 500),
+          type: question.type,
+          correctOptionIds: question.correctOptionIds ?? null,
+          conceptName,
+        });
+      }
       return { ...question, conceptName };
     },
     validate: (parsed) => parseAssessmentQuestion(parsed)

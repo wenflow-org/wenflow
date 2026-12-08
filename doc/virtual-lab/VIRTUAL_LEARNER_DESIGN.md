@@ -2,7 +2,7 @@
 
 > 📌 类型：活规范（虚拟学习者的数据模型、人设/故事规范、扮演机制与评测纪律）｜索引见 [doc/README.md](../README.md)。
 
-> **定位**：`doc/VIRTUAL_LEARNER_CHAIN.md` 写的是**链路契约**（故事 → Goal → Path 的传递规则与硬约束）。本文补它没覆盖的部分：**人设与故事规范、扮演机制、记忆、生成流水线、评测跑批入口，以及"作为量具"的已知偏差**。
+> **定位**：`doc/virtual-lab/VIRTUAL_LEARNER_CHAIN.md` 写的是**链路契约**（故事 → Goal → Path 的传递规则与硬约束）。本文补它没覆盖的部分：**人设与故事规范、扮演机制、记忆、生成流水线、评测跑批入口，以及"作为量具"的已知偏差**。
 >
 > **一句话结论**：虚拟学习者既是**产品功能**（黑盒实验对象），也是我们**唯一的评测语料**。它自带偏置——偏置会被误读成产品特性。本文把已实测的偏置量化列出（§11），并给出评测纪律（§12）。
 >
@@ -37,8 +37,6 @@
 | 会话 | `virtual_sessions` | `status` / `currentStage`(goal/path/…)、`goalConversationId`、`learningPathId`、`stageResults`(JSON，含故事全文、实验配置、自动驾驶状态)、`logs` |
 | 故事 | `profile.storyPool[]`（JSON，非独立表） | 见 §4；无硬 FK，故事↔Path 是软关联 |
 | 记忆 | `memory_traces`（含 FSRS/ACT-R 状态）+ 画像 `knownConcepts` / `struggleConcepts` / `recentCompleted` | 见 §7 |
-| 批量 | `batch_experiment_*` | **时间推演**（模拟日推进 / 记忆衰减 / 快照），不是 A/B 对照设施 |
-| 快捷（已下线） | `virtual_quick_learn_runs` | 快捷支路运行记录；代码已移除，表保留供存量与清理 |
 
 ---
 
@@ -229,7 +227,7 @@ persona.availableTime / cognitiveLoadTolerance
 
 1. **同一批语料、同一顺序**；改动前后必须**配对**（同学习者 / 同故事）。
 2. **记录每例的 `resolvedModel`** 与 skill prompt 版本——技能绑定与 `light` 别名会让少数调用落到别的模型（实测：近 6h 1208 flash / 49 agnes ≈ 4%，`light` 别名也会落到 agnes）。
-3. **跑批期间不要改 `backend/src`**（ts-node-dev 会重启，打断全部在跑会话）。
+3. **跑批期间不要改 `backend/src` 并重启后端（`node backend/restart.mjs`）**（重启会打断全部在跑会话）。
 4. **并发 1 + 退避**（网关 15 次/分钟）；不与其它高并发活动并行。
 5. **警惕量具偏置**：先看这批语料的 `availableTime` 分布与故事数；`minimal` 占比高时，"2 段"多半是钳制的产物。
 6. **重复跑要配对或隔离**（记忆会跨会话注入）；可用"新建学习者"隔离。
@@ -265,7 +263,7 @@ persona.availableTime / cognitiveLoadTolerance
 | 模拟编排（Goal/Learn 扮演、记忆注入） | `backend/src/coordinators/simulation.{coordinator,execution,goal.steps,learn.steps,helpers}.ts` |
 | 记忆三链统一 | `backend/src/virtual-lab/learner-memory.ts` |
 | 摩擦预算/隐性状态 | `backend/src/skills/virtual-learner-shared/schemas.ts` |
-| 故事→诉求传递 | `backend/src/virtual-lab/story-demand.ts`（另见 `doc/VIRTUAL_LEARNER_CHAIN.md`） |
+| 故事→诉求传递 | `backend/src/virtual-lab/story-demand.ts`（另见 `doc/virtual-lab/VIRTUAL_LEARNER_CHAIN.md`） |
 | 会话模式/工厂/预算 | `backend/src/virtual-lab/session-{mode,factory,budget}.ts` |
 | 黑盒实验 | `backend/src/virtual-lab/blackbox-{runner,checkpoint}.ts` |
 | 批量（时间推演，已下线） | 原 `backend/src/services/virtual-lab/batch-experiment.service.ts`（2026-11 删除） |

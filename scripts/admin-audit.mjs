@@ -2,7 +2,7 @@
  * Admin 桌面端全量巡检（只读）
  *
  * 仿照用户侧移动端走查的方法：先量真实渲染，再谈结论。这里量的是桌面端的
- * 「客观缺陷 + 规范偏差 + 跨档单调性」，判据对齐 doc/ADMIN_VISUAL_LAYER_SPEC.md
+ * 「客观缺陷 + 规范偏差 + 跨档单调性」，判据对齐 doc/admin/ADMIN_VISUAL_LAYER_SPEC.md
  * （同一视口 ≤3 个字号档、表格行高 ≥40px、卡片 padding/radius 不混档、
  *  页面级 scoped style 只允许布局），并额外检测：
  *   - 横向溢出 / 元素越界
@@ -29,7 +29,10 @@ import { mkdirSync, writeFileSync } from 'fs';
 import { auditPages } from './lib/audit-route-matrix.mjs';
 
 const BASE = 'http://localhost:5173';
-const CREDS = { name: 'admin', password: 'ChangeMe_2026_Admin' };
+const CREDS = {
+  name: process.env.E2E_ADMIN_NAME || process.env.INIT_ADMIN_NAME || 'admin',
+  password: process.env.E2E_ADMIN_PASSWORD || process.env.INIT_ADMIN_PASSWORD || 'ChangeMe_2026_Admin',
+};
 const DATE = new Date().toISOString().slice(0, 10);
 const SHOT_DIR = `.ui-audit/admin-audit-${DATE}`;
 const RESULT_DIR = 'scripts/admin-audit-results';

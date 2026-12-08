@@ -3,7 +3,7 @@
 > 📌 类型：活规范（网关 SSOT：模型注册表、路由解析、生成参数、可靠性与传输层的现行规则）｜索引见 [doc/README.md](../README.md)。
 
 > 适用范围：`backend/src/gateway/**`、`backend/src/config/models.config.ts`、`backend/src/services/resolve-llm-call-params.ts`、平台/技能/Agent 三层模型配置
-> 关联文档：`doc/SKILL_PROTOCOL_V4.md`（skill 运行时契约）、`prompts/manifests/README.md`（Prompt 元数据真相源）
+> 关联文档：`doc/architecture/SKILL_PROTOCOL_V4.md`（skill 运行时契约）、`prompts/manifests/README.md`（Prompt 元数据真相源）
 > 口径：模型能力与限额以 `backend/config/llm-providers.json` 为准，表结构以 `backend/prisma/system/schema.prisma` 为准；代码入口见附录 A。
 
 ---
@@ -43,7 +43,7 @@
 |---|---|---|
 | `platform_api_configs` | 平台默认端点 / 密钥 / 默认模型；生成默认（`defaultThinkingMode` / `defaultReasoningEffort` / `defaultResponseFormat` / `defaultTemperature` / `defaultMaxTokens`）；`chatModels` / `reasoningModels` / `lightModels` 是别名的 DB 覆盖来源（§4.2） | `defaultReasoningModel`、`defaultEvaluationModel`、`availableModels`；`reasoningEndpoint` / `lightEndpoint` 只参与密钥匹配、不选端点；`connectionStatus` / `lastCheckedAt` 只由管理台保存时的连接结果写入，没有后台探针 |
 | `skill_model_configs` | `model` / `thinkingMode` / `reasoningEffort` / `endpoint` / `apiKey` / `requestTimeoutMs` / `maxLogicalRetries` / `enabled` / `paramOverrides` 生效 | `temperature` / `maxTokens` 列已废弃（由 `paramOverrides` 取代，写路径剥离）；`fallbackChain` 不读写；`tier` 不参与模型选择 |
-| `agent_model_configs` | 不在解析链上；唯一写方是迁移脚本 `scripts/migrate-database-secrets.ts` | 整表 |
+| `agent_model_configs` | 不在解析链上；唯一写方是迁移脚本 `backend/src/scripts/migrate-database-secrets.ts` | 整表 |
 | `provider_secrets`（system 库） | 管理台填写的供应商密钥密文（AES-256-GCM，AAD=`system.provider_secrets.apiKey`） | — |
 | `agent_lab_configs` | 复用为 path / simulation 输入配置的 JSON 容器 | `model` / `temperature` / `maxTokens` / `apiKey` 列无消费者 |
 
@@ -317,7 +317,6 @@ runtimeOverride 仍享豁免（调试/低耗可显式调小，越界由调用方
 2. 解析顺序 `runtimeOverride > route > codeDefaults > prompt.model`；`prompt.model` 降为**最后兜底**。
 3. prompt-ops 预览解析器不回读 `row.model` / `active.model`（预览用显式指定或平台默认模型）。
 4. `skill-runtime-contract.service` 的 `llmRequest` 暴露 `deprecatedPromptModel`，管理端据此提示清理历史副本；只读总览回报 `deprecatedPromptModelCount`。
-5. 历史副本清理工具：`scripts/clear-deprecated-prompt-model.ts`（默认 dry-run，`--apply` 才写库；幂等；先备份 `system.db`）。
 
 **不做**：不删 `agent_prompts.model` 列（保留兼容与审计）；不把提示词工件的 `temperature/maxTokens` 默认值搬走（保留审查局部性与回滚粒度）。
 
@@ -418,7 +417,7 @@ node scripts/vl-ai-audit.mjs --tag=builtin --story=first --phase=both --runs=3 -
 | 重试/退避/预算 | `api-gateway/executor.ts#execute / resolveBackoffMs`；`api-gateway/retry-budget.ts#RETRY_BUDGET_HARD_LIMITS / consumeUpstreamAttempt` |
 | 错误分类 | `api-gateway/failure-classification.ts#GatewayExecutionError / parseRetryAfterMs`；`executor.ts#classifyTransportError` |
 | 语义失败 | `executor.ts#parseChatResponseBody`（TRUNCATED_EMPTY_OUTPUT）；`composers/prompt-composer.ts#callPrompt` validation_failed 分支 |
-| 视觉闸门 | `executor.ts#assertVisionAllowed`；`composers/prompt-composer.ts`（`enforceVisionCapability`）；`scripts/vision-probe.ts` |
+| 视觉闸门 | `executor.ts#assertVisionAllowed`；`composers/prompt-composer.ts`（`enforceVisionCapability`）；`backend/src/scripts/vision-probe.ts` |
 | system 折叠 | `api-gateway/wire-format.ts#resolveSystemPromptFoldPolicy / renderWireMessages`；`executor.ts`（请求体构造） |
 | 超时口径 | `api-gateway/retry-budget.ts#RETRY_BUDGET_HARD_LIMITS.maxRequestTimeoutMs`；`utils/safe-http.ts#SAFE_HTTP_MAX_TIMEOUT_MS`；`utils/__tests__/safe-http.test.ts` parity 用例（两处必须一致） |
 | 传输层 / SSRF | `utils/safe-http.ts#validateExternalUrl / getPinnedAgentPair / safeHttpRequest / safeHttpStreamRequest`；`services/runtime-network-policy.service.ts`；`utils/__tests__/safe-http*.test.ts` |

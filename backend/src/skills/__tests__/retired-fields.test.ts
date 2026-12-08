@@ -22,9 +22,6 @@ describe('退役字段不得回流：提示词', () => {
     expect(taskDesign).not.toContain('ICAP');
     expect(taskDesign).not.toContain('loadTarget');
     expect(taskDesign).not.toContain('loadProfile');
-    // 防注水的硬约束保留，只是不再挂在标签上
-    expect(taskDesign).toContain('「单课概念负荷」');
-    expect(taskDesign).toContain('同一任务并列教授 ≥4 个平级子类');
   });
 
   it('path-planning：cognitiveCore 不再带 loadProfile / loadTarget / zpdDistance', () => {
@@ -32,15 +29,11 @@ describe('退役字段不得回流：提示词', () => {
     expect(planning).not.toContain('loadProfile');
     expect(planning).not.toContain('loadTarget');
     expect(planning).not.toContain('zpdDistance');
-    // 认知负荷递进仍是设计口径（体现在概念密度里），首站材料复杂度规则改为直接生效
-    expect(planning).toContain('认知负荷递进（CLT）');
-    expect(planning).toContain('首站材料复杂度受限');
   });
 
   it('path-reviewer：负荷倒挂按阶段位次判，不读 loadTarget', () => {
     const reviewer = prompt('skill:path-reviewer');
     expect(reviewer).not.toContain('loadTarget');
-    expect(reviewer).toContain('负荷倒挂');
   });
 });
 

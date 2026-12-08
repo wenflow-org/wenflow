@@ -228,6 +228,34 @@ describe('互动历史真实计数', () => {
     expect(mockMessageGroupBy).not.toHaveBeenCalled();
     expect(mockMisconceptionFindMany).not.toHaveBeenCalled();
   });
+
+  /* 2026-12-08（外部走查 V-4）：置信度原算法只数总课次，刚上完课的学习者仍被标「证据不足」。
+     已结算课程是「课真的跑完了」的唯一证据，必须进置信度；timeout/abandoned 不算。 */
+  it('置信度把「已结算课程」当证据：2 节课跑完，置信度不再只剩 0.2', async () => {
+    mockSessionsFindMany.mockResolvedValue([{ id: 's1', duration: 10, topic: '分层推题' }]);
+    mockMessageGroupBy.mockResolvedValue([]);
+    mockSessionsCount.mockImplementation(async (args: { where?: Record<string, unknown> }) => {
+      // 两次 count：总课次 / 已结算（where 带 status:'completed'）
+      return args?.where?.status === 'completed' ? 2 : 2;
+    });
+    mockMemoryFindMany.mockResolvedValue([]);
+
+    const { profile, confidence } = await new ProfileAggregator().aggregateProfile('u1');
+    expect(profile.history.settledSessions).toBe(2);
+    // 两项都和「有证据」有关：总课次 2/10=0.2、已结算 2/5=0.4 → 均值 0.3
+    expect(confidence).toBeCloseTo(0.3, 5);
+  });
+
+  it('已结算课程只用 completed + endTime 非空统计，不把 timeout/abandoned 当证据', async () => {
+    mockSessionsFindMany.mockResolvedValue([{ id: 's1', duration: 10, topic: 'x' }]);
+    mockMessageGroupBy.mockResolvedValue([]);
+    mockSessionsCount.mockResolvedValue(1);
+
+    await new ProfileAggregator().aggregateProfile('u1');
+    const countCalls = mockSessionsCount.mock.calls.map((c) => c[0] as { where?: Record<string, unknown> });
+    const settledCall = countCalls.find((c) => c?.where?.status === 'completed');
+    expect(settledCall?.where).toMatchObject({ userId: 'u1', status: 'completed', endTime: { not: null } });
+  });
 });
 
 describe('P1-2 画像已掌握概念不得吃 KT 幽灵痕', () => {

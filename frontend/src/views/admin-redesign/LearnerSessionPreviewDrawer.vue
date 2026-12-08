@@ -54,6 +54,23 @@
                照旧列出，不跟着一起收掉。 -->
           <p v-if="degraded" class="ld-sess-stalled">{{ degradedLine }}</p>
 
+          <section v-if="hasLessonPhase" class="ld-sess-block">
+            <div class="ld-sess-block__head">
+              <h4 class="ld-sess-block__h">课堂节奏与支架</h4>
+              <div class="ld-sess-phase__badges">
+                <span class="mk-badge">{{ lessonPhaseLabelText }}</span>
+                <span class="mk-badge">{{ lessonPhase.profile === 'compact' ? '精简轨' : '完整轨' }}</span>
+                <span v-if="lessonPhase.overloadDowngraded" class="mk-badge mk-badge--warn">过载降级</span>
+                <span v-if="lessonPhase.scaffoldFaded" class="mk-badge mk-badge--ok">直测退场</span>
+                <span v-if="lessonPhase.scaffoldReclaimed" class="mk-badge mk-badge--warn">支架回收</span>
+                <span v-if="Number(lessonPhase.challengesUpheld || 0) > 0" class="mk-badge mk-badge--ok">质疑成立 {{ lessonPhase.challengesUpheld }}</span>
+              </div>
+            </div>
+            <div v-if="phaseAdvances.length" class="ld-sess-advances">
+              <span v-for="(item, idx) in phaseAdvances" :key="idx" class="ld-sess-advance">{{ item }}</span>
+            </div>
+          </section>
+
           <section v-if="!degraded || knowledgeRows.length" class="ld-sess-block">
             <div class="ld-sess-block__head">
               <h4 class="ld-sess-block__h">单课总结</h4>
@@ -170,6 +187,42 @@ const messages = computed<ConsoleMessage[]>(() => {
 })
 
 const wrapup = computed(() => asRecord(teaching.value.wrapup))
+const lessonPhase = computed(() => asRecord(teaching.value.lessonPhase))
+const hasLessonPhase = computed(() => typeof lessonPhase.value.phase === 'string' && lessonPhase.value.phase.length > 0)
+const lessonPhaseLabelText = computed(() => firstText(lessonPhase.value.label, lessonPhase.value.phase))
+
+const ADVANCE_REASON_LABELS: Record<string, string> = {
+  orient_done: '点名完成',
+  orient_cap: '点名到顶',
+  learner_skip: '主动跳练',
+  segment_done: '本段讲完',
+  segment_cap: '分段到顶',
+  check_passed: '检验通过',
+  check_attempted: '检验已试',
+  turn_cap: '回合上限',
+  end_intent: '请求结束',
+  forced_close: '强制收口',
+  overload_downgrade: '过载降级',
+  scaffold_faded: '直测退场',
+  scaffold_reclaimed: '支架回收',
+}
+
+const phaseAdvances = computed<string[]>(() => {
+  const list = lessonPhase.value.advances
+  if (!Array.isArray(list)) return []
+  return list
+    .map((raw) => {
+      const a = asRecord(raw)
+      const from = firstText(a.from)
+      const to = firstText(a.to)
+      const reason = firstText(a.reason)
+      if (!from || !to || !reason) return ''
+      const reasonLabel = ADVANCE_REASON_LABELS[reason] || reason
+      const turn = Number(a.totalTurns ?? 0)
+      return `${from} → ${to} · ${reasonLabel} (R${Number.isFinite(turn) ? turn : 0})`
+    })
+    .filter(Boolean)
+})
 const wrapupStatus = computed(() => firstText(wrapup.value.status))
 const lessonWrapup = computed(() => buildLessonWrapup({ wrapup: wrapup.value }))
 const summaryBlocks = computed(() => {
@@ -330,6 +383,16 @@ useMaskClose(maskRef, () => emit('close'))
   opacity: 0.88;
 }
 .ld-sess-block__head .ld-sess-block__h { flex: 1 1 auto; }
+.ld-sess-phase__badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ld-sess-advances { display: flex; flex-wrap: wrap; gap: 6px; }
+.ld-sess-advance {
+  padding: 2px 8px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-pill);
+  background: var(--mk-surface-2);
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+}
 .ld-sess-block__text { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.7; }
 
 .ld-sess-sum { display: grid; gap: 2px; }

@@ -2,7 +2,7 @@
 
 > 📌 类型：活规范（学习者信号按用户级 / 路径级 / 教学现场级分域的现行规则）｜索引见 [doc/README.md](../README.md)。
 
-> 关联：`doc/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md`（L1/L2/L3 设计）
+> 关联：`doc/architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md`（L1/L2/L3 设计）
 
 ## 1. 图消费
 
@@ -67,7 +67,7 @@
 ### D. 教学现场级（teaching）——短暂，不必跨
 
 `teachingHints`（promptEnhancement / emphasize / avoid / riskFactors）、`checkpointNeed`、
-`shouldOfferBreak`、`recommendedInteraction`（hintTiming / encouragement / challenge）、SRL phase。
+`shouldOfferBreak`、`recommendedInteraction`（hintTiming / encouragement / challenge）（注：原 `srlPhase` 已于 2026-12-05 退役移除）。
 
 ### E. 需要产品裁决（两处都吃，语义未定）
 

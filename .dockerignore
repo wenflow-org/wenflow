@@ -34,3 +34,11 @@ screenshots
 .iflow
 .trae
 .learnings
+
+outputs
+.zcode
+frontend/src/.zcode
+WenFlow-Design-System*
+data
+.tmp-*
+小红书

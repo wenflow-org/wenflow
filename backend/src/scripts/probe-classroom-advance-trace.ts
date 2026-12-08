@@ -27,6 +27,7 @@ function arg(name: string): string | null {
 const REASONS = new Set([
   'orient_done', 'orient_cap', 'learner_skip', 'segment_done', 'segment_cap',
   'check_passed', 'check_attempted', 'turn_cap', 'end_intent', 'forced_close',
+  'overload_downgrade', 'scaffold_faded', 'scaffold_reclaimed',
 ]);
 
 const LEARNER_LINES = [

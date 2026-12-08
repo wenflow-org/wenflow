@@ -26,7 +26,6 @@
 | Goal | `goal_conversations.description` | 开场诉求写入 description；正式对话收束 |
 | Path | `learning_paths` | **只消费 Goal 产物**（`rawGoal`/`visibleSummary`/`history`） |
 | Learn | teaching sessions + metrics | 真平台上课链路 |
-| 快捷（已下线） | `virtual_quick_learn_runs`（仅存量表） | 原「账号已有 Path 后直接上课、不经故事/Goal」的支路；入口/路由/服务/API 均不存在 |
 | 投影 | projection token | 前台以虚拟账号视角验收 |
 
 ## 传递规则（故事 → Goal → Path）

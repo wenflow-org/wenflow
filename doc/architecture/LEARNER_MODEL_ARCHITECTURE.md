@@ -13,7 +13,7 @@
 
 本文档覆盖：
 
-- `skill:learner-model`
+- `profile-learner-model`（旧名 `skill:learner-model`）
 - `LearnerSnapshot`
 - `TeachingContextBuilder` 的 learner 接入
 - learner snapshot 的后台观察与重算入口
@@ -26,7 +26,7 @@
 
 ## 2. 场景定位
 
-`skill:learner-model` 是一个上游状态 Agent，不直接负责：
+`profile-learner-model` 是一个上游状态 Agent，不直接负责：
 
 - 生成课堂回复
 - 生成路径结构
@@ -47,7 +47,7 @@
 
 ## 3. 是否需要编排器
 
-学习者模型场景的 orchestrator 已在编排层注册：`learnerAgentRuntimeDefinition`（id `profile-agent`、`managedByCode: true`），三步链路 `skill:learner-model` → `skill:lesson-knowledge-enricher` → `LearnerSnapshotRefreshService`（`backend/src/coordinators/learner.definition.ts`；已列入 `ORCHESTRATOR_RUNTIME_DEFINITIONS`）。
+学习者模型场景的 orchestrator 已在编排层注册：`learnerAgentRuntimeDefinition`（id `profile-agent`、`managedByCode: true`），三步链路 `profile-learner-model` → `profile-lesson-enrich` → `LearnerSnapshotRefreshService`（`backend/src/coordinators/learner.definition.ts`；已列入 `ORCHESTRATOR_RUNTIME_DEFINITIONS`）。
 
 判断是否需要独立编排层的口径：
 
@@ -59,7 +59,7 @@
 
 ### 当前形态
 
-- 对外：`skill:learner-model`
+- 对外：`profile-learner-model`
 - 对内：若干 deterministic service
 - 更新方式：事件驱动刷新 + 按需读取
 
@@ -71,22 +71,22 @@ learning_metrics
 teaching_sessions
 learning_paths / milestones / subtasks
         ↓
-skill:learner-model
+profile-learner-model
         ↓
 LearnerSnapshot
         ↓
 TeachingContextBuilder
         ↓
-ai-teaching-agent
+teaching-agent
         ↓
-teaching-turn-agent / peer-agent / session-wrapup-agent
+teaching-turn / teaching-peer-reinforcement / teaching-wrapup
 ```
 
 ## 5. Agent 约定
 
 ### 5.1 Canonical Agent Id
 
-- `skill:learner-model`（别名 `learner-model-agent`）
+- `profile-learner-model`（别名 `learner-model`、`learner-model-agent`）
 
 ### 5.2 输出命名空间
 
@@ -144,7 +144,7 @@ type LearnerSnapshot = {
 
 - `goal_conversations`
 
-主要内容（对应 `LearnerModelProfile`，见 `backend/src/agents/learner-model-agent/types.ts`）：
+主要内容（对应 `LearnerModelProfile`，见 `backend/src/agents/profile-learner-model-agent/types.ts`）：
 
 - `cognitive`（CognitiveProfile）
 - `preferences`（LearningPreferences）
@@ -288,7 +288,7 @@ type PathKnowledgeMemory = {
 
 ## 7. Teaching 投影
 
-`TeachingContextBuilder` 不应把完整 learner snapshot 直接传给 `teaching-turn-agent`。
+`TeachingContextBuilder` 不应把完整 learner snapshot 直接传给 `teaching-turn`。
 
 需要将 snapshot 裁剪为教学专用投影：
 
@@ -340,7 +340,7 @@ type TeachingLearnerProjection = {
 
 不建议在每轮消息后重算完整 learner snapshot。
 
-### 8.1 强介入节点（调用 skill:learner-model）
+### 8.1 强介入节点（调用 profile-learner-model）
 
 1. `goal:understanding:updated`
 
@@ -483,7 +483,7 @@ tab：
 
 ### 11.1 列表
 
-`GET /api/admin/learner-models`
+`GET /api/admin/profile-learner-models`
 
 参数：
 
@@ -496,7 +496,7 @@ tab：
 
 ### 11.2 详情
 
-`GET /api/admin/learner-models/:userId`
+`GET /api/admin/profile-learner-models/:userId`
 
 query：
 
@@ -505,7 +505,7 @@ query：
 
 ### 11.3 手动重算
 
-`POST /api/admin/learner-models/:userId/recompute`
+`POST /api/admin/profile-learner-models/:userId/recompute`
 
 body：
 
@@ -514,7 +514,7 @@ body：
 
 ### 11.4 最近证据
 
-`GET /api/admin/learner-models/:userId/evidence`
+`GET /api/admin/profile-learner-models/:userId/evidence`
 
 query：
 
@@ -560,10 +560,12 @@ query：
 
 ### 后端 Agent
 
-- `backend/src/agents/learner-model-agent/index.ts`
-- `backend/src/agents/learner-model-agent/types.ts`
-- `backend/src/agents/learner-model-agent/profile-aggregator.ts`
-- `backend/src/agents/learner-model-agent/personalization.ts`
+- `backend/src/agents/profile-learner-model-agent/index.ts`
+- `backend/src/agents/profile-learner-model-agent/definition.ts`
+- `backend/src/agents/profile-learner-model-agent/types.ts`
+- `backend/src/agents/profile-learner-model-agent/profile-aggregator.ts`
+- `backend/src/agents/profile-learner-model-agent/profile-aggregator.helpers.ts`
+- `backend/src/agents/profile-learner-model-agent/personalization.ts`
 
 ### 后端 Service
 
@@ -597,8 +599,8 @@ replan 消费：milestone/path replan 从 learner memory 读状态，而不是�
 
 ## 15. 当前决策总结
 
-1. `skill:learner-model` 是 canonical id。
+1. `profile-learner-model` 是 canonical id（旧名 `skill:learner-model`）。
 2. 输出命名空间使用 `internal.ext.learner`。
-3. 学习者模型主链 orchestrator 已在编排层注册（id `profile-agent`、`managedByCode: true`；链路 `skill:learner-model` → `skill:lesson-knowledge-enricher` → `LearnerSnapshotRefreshService`）。
+3. 学习者模型主链 orchestrator 已在编排层注册（id `profile-agent`、`managedByCode: true`；链路 `profile-learner-model` → `profile-lesson-enrich` → `LearnerSnapshotRefreshService`）。
 4. learner snapshot 采用“事件刷新 + 按需读取”模型。
 5. admin v1 只做“只读 + 重算”，不做人工编辑。

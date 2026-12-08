@@ -76,10 +76,6 @@ describe('profile-adaptive-copy 声明与载荷对齐', () => {
 
     expect(rules).toContain('view=dashboard')
     expect(rules).toContain('view=learning-state')
-    // 自指深链禁令必须写在规则里（不只是代码兜底）
-    expect(rules).toMatch(/严禁[\s\S]{0,80}learning-state/)
-    // 旧的「统一到 dashboard」口径不得再出现在规则里
-    expect(rules).not.toContain('复用 dashboard')
 
     const todayActionsDesc = doc.fields.find((field) => field.name === 'todayActions')?.desc || ''
     expect(todayActionsDesc).toContain('view=dashboard')

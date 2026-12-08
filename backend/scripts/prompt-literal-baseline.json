@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "key": "src/agents/profile-learner-model-agent/__tests__/profile-aggregator.test.ts::d21e4b720e95585f7b131fd60bc9152712fb8b76",
+      "file": "src/agents/profile-learner-model-agent/__tests__/profile-aggregator.test.ts",
+      "literal": "（该次目标对话未填写描述）"
+    },
+    {
+      "key": "src/coordinators/__tests__/path-phase.wait-ready.test.ts::eb13d73e5b6578d3c74dfd72be543084ab0f4688",
+      "file": "src/coordinators/__tests__/path-phase.wait-ready.test.ts",
+      "literal": "等待路径生成超时，请检查路径生成任务"
+    },
+    {
+      "key": "src/coordinators/__tests__/simulation.coordinator.full-session-honesty.test.ts::34fbc61b31f62a0f76d83f4419b36164d32a6c82",
+      "file": "src/coordinators/__tests__/simulation.coordinator.full-session-honesty.test.ts",
+      "literal": "路径生成未产出里程碑"
+    },
+    {
+      "key": "src/coordinators/__tests__/simulation.coordinator.helpers.test.ts::a02ddd154efa81ac638db3bd5a7a6ac03979c759",
+      "file": "src/coordinators/__tests__/simulation.coordinator.helpers.test.ts",
+      "literal": "我的时间可能不稳定，担心学不完或者坚持不下去"
+    },
+    {
+      "key": "src/coordinators/__tests__/simulation.coordinator.review-class.test.ts::e94ffc9e8915a4026605372d39f690a82611c832",
+      "file": "src/coordinators/__tests__/simulation.coordinator.review-class.test.ts",
+      "literal": "课堂还有未完成的问答"
+    },
+    {
+      "key": "src/routes/__tests__/admin-sessions.test.ts::afece9ba3f4eb261f99a008c094bf2acaf814c55",
+      "file": "src/routes/__tests__/admin-sessions.test.ts",
+      "literal": "不能下线自己的当前会话"
+    },
+    {
+      "key": "src/routes/__tests__/admin-users.soft-delete.test.ts::4924d19758cd366850952f70f194097e3a4174d1",
+      "file": "src/routes/__tests__/admin-users.soft-delete.test.ts",
+      "literal": "至少需要保留 1 名管理员"
+    },
+    {
+      "key": "src/routes/__tests__/auth.refresh-concurrency.test.ts::305831470cccd1a54ca35680867580d6b135a782",
+      "file": "src/routes/__tests__/auth.refresh-concurrency.test.ts",
+      "literal": "检测到会话异常，请重新登录"
+    },
+    {
+      "key": "src/routes/__tests__/auth.refresh-concurrency.test.ts::ba778d5aad5c7080aa4609fb43265dcb2aedc938",
+      "file": "src/routes/__tests__/auth.refresh-concurrency.test.ts",
+      "literal": "会话已失效，请重新登录"
+    },
+    {
+      "key": "src/routes/__tests__/skills.workbench-meta.test.ts::5b22bc361003a3ab18e5433a212d4b2fbd92dbcf",
+      "file": "src/routes/__tests__/skills.workbench-meta.test.ts",
+      "literal": "与学习者多轮对话，收集学习目标并收敛到第一版学习方向"
+    },
+    {
+      "key": "src/routes/__tests__/user-developer.test.ts::c0681391b9f32671f1d2b3f7225c72130d55baa7",
+      "file": "src/routes/__tests__/user-developer.test.ts",
+      "literal": "full 范围仅支持管理员授予"
+    },
+    {
+      "key": "src/routes/admin/__tests__/field-routings.orchestration.test.ts::dfe0a44704664323ff25ff530ce0261fc0f0c082",
+      "file": "src/routes/admin/__tests__/field-routings.orchestration.test.ts",
+      "literal": "已有行属性修改需执行同步后生效"
+    },
+    {
+      "key": "src/scripts/__tests__/generate-agents-self-intro.test.ts::c4ba2888bb1a1fe161e16ef472da199c52fe6284",
+      "file": "src/scripts/__tests__/generate-agents-self-intro.test.ts",
+      "literal": "# Agent 自述手册（自动生成，勿手改）"
+    },
+    {
+      "key": "src/scripts/__tests__/generate-agents-self-intro.test.ts::5eec1b6c25b7bd8083c1b44906059cc9ac992ee8",
+      "file": "src/scripts/__tests__/generate-agents-self-intro.test.ts",
+      "literal": "- **输入声明**：无（仅使用上述材料通道）。"
+    },
+    {
+      "key": "src/scripts/__tests__/generate-agents-self-intro.test.ts::243eb0224f6f7e9f36dc416744f38a51be6fc476",
+      "file": "src/scripts/__tests__/generate-agents-self-intro.test.ts",
+      "literal": "- **下游交接（handoff）**：无（字段不跨单元交付）。"
+    },
+    {
+      "key": "src/scripts/__tests__/generate-agents-self-intro.test.ts::4e87817e2f06a51ad8910f8368e80d2bf23b14a2",
+      "file": "src/scripts/__tests__/generate-agents-self-intro.test.ts",
+      "literal": "- 无额外约束（以 identity 与字段描述为准）。"
+    },
+    {
+      "key": "src/services/__tests__/learning-decision-feed.service.test.ts::9f4ec61284f9206bfc6d6f2f9f4f5c8fd9229265",
+      "file": "src/services/__tests__/learning-decision-feed.service.test.ts",
+      "literal": "建议先调整下一阶段安排"
+    },
+    {
+      "key": "src/services/__tests__/learning-decision-feed.service.test.ts::5f15744dad9b40427527160e102d6f2e425cb638",
+      "file": "src/services/__tests__/learning-decision-feed.service.test.ts",
+      "literal": "当前疲劳度高于知识积累"
+    },
+    {
+      "key": "src/services/admin/__tests__/platform-closure-summary.test.ts::a082a3d2547137795fbfb62e40911dd436869b54",
+      "file": "src/services/admin/__tests__/platform-closure-summary.test.ts",
+      "literal": "获取完课量收束观测失败"
+    },
+    {
+      "key": "src/services/ai-teaching/__tests__/checkpoint-answer-claim.test.ts::8bc76e160750af572a067504a09473a406592f89",
+      "file": "src/services/ai-teaching/__tests__/checkpoint-answer-claim.test.ts",
+      "literal": "1200 写在明细列、金额列放文字"
+    },
+    {
+      "key": "src/services/ai-teaching/__tests__/classroom-flow-reason-copy.test.ts::489d8ba75644e350da9fa2be25538d04f25c5e51",
+      "file": "src/services/ai-teaching/__tests__/classroom-flow-reason-copy.test.ts",
+      "literal": "当前任务略超掌握度，已切入针对性辅导"
+    },
+    {
+      "key": "src/services/ai-teaching/__tests__/confusion-retreat.test.ts::2fba8b9d8046cb6dbc9c71369a4308aa88d092d2",
+      "file": "src/services/ai-teaching/__tests__/confusion-retreat.test.ts",
+      "literal": "哪一句是在给另一句撑腰"
+    },
+    {
+      "key": "src/services/ai-teaching/__tests__/mastery-arbitration.test.ts::bac361faa7d82830f602d6779a10032855261550",
+      "file": "src/services/ai-teaching/__tests__/mastery-arbitration.test.ts",
+      "literal": "表头行与金额列对齐校验"
+    },
+    {
+      "key": "src/services/ai-teaching/__tests__/opening-action-line.test.ts::2a20f0bfc84cf2a661557624e9fdf560b4ce67f6",
+      "file": "src/services/ai-teaching/__tests__/opening-action-line.test.ts",
+      "literal": "同一问题下两套回答的分歧根源"
+    },
+    {
+      "key": "src/services/ai-teaching/__tests__/peer-independent-work.test.ts::e3b1cc5ba255456ed4727033b1d5f313e9f117f7",
+      "file": "src/services/ai-teaching/__tests__/peer-independent-work.test.ts",
+      "literal": "请给一个边界情况或反例"
+    },
+    {
+      "key": "src/services/ai-teaching/__tests__/question-loop-guard.test.ts::c570be8e4907a40211539fd8a70d2fc09a006130",
+      "file": "src/services/ai-teaching/__tests__/question-loop-guard.test.ts",
+      "literal": "最先该动的是哪个机制"
+    },
+    {
+      "key": "src/services/decision/__tests__/decision-startup-check.test.ts::0e8040418b8c53d8bacba7021261ac0207844925",
+      "file": "src/services/decision/__tests__/decision-startup-check.test.ts",
+      "literal": "基础设施模型 → 决策模型"
+    },
+    {
+      "key": "src/services/embedding/__tests__/infra-config.test.ts::092393ac5df1359be3b55ddc09c729f91bd98130",
+      "file": "src/services/embedding/__tests__/infra-config.test.ts",
+      "literal": "必须使用独立服务地址"
+    },
+    {
+      "key": "src/services/field-routing/__tests__/routing-reachability.test.ts::a948af1846fddc1ca40ac3bb3579d680ae7121df",
+      "file": "src/services/field-routing/__tests__/routing-reachability.test.ts",
+      "literal": "阶段未登记可达性口径"
+    },
+    {
+      "key": "src/services/learner/__tests__/concept-consolidator.test.ts::b22b7466b08910f2e026481a904d5e311d471f56",
+      "file": "src/services/learner/__tests__/concept-consolidator.test.ts",
+      "literal": "回来后第一手落到哪里"
+    },
+    {
+      "key": "src/services/learner/__tests__/concept-consolidator.test.ts::12fb15a67355400b10d6465c06cd9c3133e33906",
+      "file": "src/services/learner/__tests__/concept-consolidator.test.ts",
+      "literal": "回来后的第一眼第一手交给已翻开的书"
+    },
+    {
+      "key": "src/services/learner/__tests__/PredictionCalibrationService.test.ts::07939b1174dccefc6779910436d84246db688368",
+      "file": "src/services/learner/__tests__/PredictionCalibrationService.test.ts",
+      "literal": "预计在材料/工具栏位区分环节反复卡壳，其余部分较顺畅"
+    },
+    {
+      "key": "src/services/learner/__tests__/PredictionCalibrationService.test.ts::df8972a4973395048feef74beb5c8442038c7791",
+      "file": "src/services/learner/__tests__/PredictionCalibrationService.test.ts",
+      "literal": "需要深挖原理并配对比练习"
+    },
+    {
+      "key": "src/services/learning/__tests__/goal-clarification-contract.test.ts::abc74320b68c94c5d2fb3211be4ec98b08a9e869",
+      "file": "src/services/learning/__tests__/goal-clarification-contract.test.ts",
+      "literal": "什么算把这件事弄通了"
+    },
+    {
+      "key": "src/services/learning/__tests__/goal-conversation.completed-rejudge.test.ts::58a9dd101d7efdb65013d5ca8682458c38f3e699",
+      "file": "src/services/learning/__tests__/goal-conversation.completed-rejudge.test.ts",
+      "literal": "已收到确认，学习路径正在生成，通常需要 5-20 分钟（阶段越多越久）。可以先忙别的，稍后回到“学习路径”查看进度。"
+    },
+    {
+      "key": "src/services/learning/__tests__/goal-conversation.completed-rejudge.test.ts::41526e801de08fd9b7701c72acaa2e3a1c576168",
+      "file": "src/services/learning/__tests__/goal-conversation.completed-rejudge.test.ts",
+      "literal": "直接回复这条消息补充说明"
+    },
+    {
+      "key": "src/services/learning/__tests__/goal-conversation.completed-rejudge.test.ts::3ee339dbb3b6892b9240c686c5e29f71dfc76c14",
+      "file": "src/services/learning/__tests__/goal-conversation.completed-rejudge.test.ts",
+      "literal": "学习路径已经生成，可以去查看啦！"
+    },
+    {
+      "key": "src/services/learning/__tests__/goal-conversation.get-conversation-status.test.ts::58a9dd101d7efdb65013d5ca8682458c38f3e699",
+      "file": "src/services/learning/__tests__/goal-conversation.get-conversation-status.test.ts",
+      "literal": "已收到确认，学习路径正在生成，通常需要 5-20 分钟（阶段越多越久）。可以先忙别的，稍后回到“学习路径”查看进度。"
+    },
+    {
+      "key": "src/services/learning/__tests__/goal-conversation.get-conversation-status.test.ts::e1f7e3bc4c87cfe5a36be8aa22d7343bafd9590e",
+      "file": "src/services/learning/__tests__/goal-conversation.get-conversation-status.test.ts",
+      "literal": "学习路径生成失败，可前往“学习路径”重试。"
+    },
+    {
+      "key": "src/services/learning/__tests__/goal-conversation.path-completion-visible.test.ts::a5593b5c3943b6cddcc2b3d48c39b54aa2d9388c",
+      "file": "src/services/learning/__tests__/goal-conversation.path-completion-visible.test.ts",
+      "literal": "这类目标当前不会生成学习路径"
+    },
+    {
+      "key": "src/services/learning/__tests__/learning.service.test.ts::ebbd185afc0d573dd262162d2de7621e2d1637b9",
+      "file": "src/services/learning/__tests__/learning.service.test.ts",
+      "literal": "路径主结构生成失败，可以重新生成主结构。"
+    },
+    {
+      "key": "src/services/learning/__tests__/learning.service.test.ts::a79cd690bd6a8083376a8d63b54c894c61f737b0",
+      "file": "src/services/learning/__tests__/learning.service.test.ts",
+      "literal": "部分阶段没有生成有效任务，可以重新准备阶段任务。"
+    },
+    {
+      "key": "src/services/learning/__tests__/path-generation-gate.test.ts::a5593b5c3943b6cddcc2b3d48c39b54aa2d9388c",
+      "file": "src/services/learning/__tests__/path-generation-gate.test.ts",
+      "literal": "这类目标当前不会生成学习路径"
+    },
+    {
+      "key": "src/services/learning/__tests__/path-generation-gate.test.ts::d0b9cf83d36252e349702e8ddc8fdf46109ba43b",
+      "file": "src/services/learning/__tests__/path-generation-gate.test.ts",
+      "literal": "平台无法客观判定这类目标的学习效果"
+    },
+    {
+      "key": "src/services/learning/__tests__/user-facing-text.test.ts::2cd2b41d2f3ad270243591a9c6b197947a1fcbf6",
+      "file": "src/services/learning/__tests__/user-facing-text.test.ts",
+      "literal": "整理动机差异与学习机制的对照清单"
+    },
+    {
+      "key": "src/services/learning/generation/__tests__/stage-artifact-guard.test.ts::e033a353ac1ca6e2fcb5496e2acf8669b240c15b",
+      "file": "src/services/learning/generation/__tests__/stage-artifact-guard.test.ts",
+      "literal": "回收错判分子并固化反例边界清单"
+    },
+    {
+      "key": "src/services/materials/__tests__/material-async-collect.test.ts::e8b7e6d6155e4fc74dfcb074aa3ea6846cac70c4",
+      "file": "src/services/materials/__tests__/material-async-collect.test.ts",
+      "literal": "3-6岁儿童学习与发展指南"
+    },
+    {
+      "key": "src/services/materials/__tests__/material-pack.builder.test.ts::aa1c82cd32500163dd2953acf589c800a6d2d935",
+      "file": "src/services/materials/__tests__/material-pack.builder.test.ts",
+      "literal": "没有可引用的原文片段"
+    },
+    {
+      "key": "src/services/materials/__tests__/material-pack.builder.test.ts::906e1c0d5072349c962208da771eebcd07d51a1a",
+      "file": "src/services/materials/__tests__/material-pack.builder.test.ts",
+      "literal": "来自用户上传的本地附件"
+    },
+    {
+      "key": "src/services/materials/__tests__/material-sections.test.ts::e8b7e6d6155e4fc74dfcb074aa3ea6846cac70c4",
+      "file": "src/services/materials/__tests__/material-sections.test.ts",
+      "literal": "3-6岁儿童学习与发展指南"
+    },
+    {
+      "key": "src/services/skill-registry/__tests__/skill-completion.service.test.ts::d6b39cf4f2d417314e520bf56deb9d3dccb1484c",
+      "file": "src/services/skill-registry/__tests__/skill-completion.service.test.ts",
+      "literal": "W3-wired 未接线（辅助展示，不进状态判定）"
+    },
+    {
+      "key": "src/services/virtual-lab/__tests__/card-import.service.test.ts::50f366be005674f78fbe520b5626bf2137d30a99",
+      "file": "src/services/virtual-lab/__tests__/card-import.service.test.ts",
+      "literal": "二年级学生家长·社区快递驿站店主"
+    },
+    {
+      "key": "src/skills/__tests__/virtual-learner-scenario-block-annotation.test.ts::fd198c35609b873aed895ce465434f7ed34335a1",
+      "file": "src/skills/__tests__/virtual-learner-scenario-block-annotation.test.ts",
+      "literal": "账号被管理员锁了，他不知道该找谁开"
+    },
+    {
+      "key": "src/skills/goal-conversation/__tests__/uploaded-materials.chain.test.ts::e8b7e6d6155e4fc74dfcb074aa3ea6846cac70c4",
+      "file": "src/skills/goal-conversation/__tests__/uploaded-materials.chain.test.ts",
+      "literal": "3-6岁儿童学习与发展指南"
+    },
+    {
+      "key": "src/skills/goal-conversation/__tests__/uploaded-materials.test.ts::7350c2f5fcc0fe253af2d5653ff464d14ab34dfb",
+      "file": "src/skills/goal-conversation/__tests__/uploaded-materials.test.ts",
+      "literal": "不得按目录逐章拆知识点"
+    },
+    {
+      "key": "src/skills/path-material-collect/__tests__/material-collector.document-source.test.ts::e8b7e6d6155e4fc74dfcb074aa3ea6846cac70c4",
+      "file": "src/skills/path-material-collect/__tests__/material-collector.document-source.test.ts",
+      "literal": "3-6岁儿童学习与发展指南"
+    },
+    {
+      "key": "src/skills/path-material-collect/__tests__/material-collector.test.ts::7fdaa97f68823c777c1b37521d5d518aee2e8c78",
+      "file": "src/skills/path-material-collect/__tests__/material-collector.test.ts",
+      "literal": "已按与目标的相关性节选"
+    },
+    {
+      "key": "src/skills/path-planning/__tests__/coerce-and-repair.test.ts::e28b0137a983aeafda75bef0b037d4a77de2a5bc",
+      "file": "src/skills/path-planning/__tests__/coerce-and-repair.test.ts",
+      "literal": "汇报结构：结论—依据—请求。"
+    },
+    {
+      "key": "src/skills/path-planning/__tests__/replan-payload.test.ts::4b7faca1ed1666cc75c268eb4d065423e70cd263",
+      "file": "src/skills/path-planning/__tests__/replan-payload.test.ts",
+      "literal": "把问题拆成可验证的结构"
+    },
+    {
+      "key": "src/skills/path-planning/__tests__/replan-payload.test.ts::3fa8168dfc7450b9a31a13083ea1ae940f824981",
+      "file": "src/skills/path-planning/__tests__/replan-payload.test.ts",
+      "literal": "原路径名：向上汇报的结构化表达"
+    },
+    {
+      "key": "src/skills/profile-learning-predict/__tests__/index.test.ts::df8972a4973395048feef74beb5c8442038c7791",
+      "file": "src/skills/profile-learning-predict/__tests__/index.test.ts",
+      "literal": "需要深挖原理并配对比练习"
+    },
+    {
+      "key": "src/skills/teaching-peer-reinforcement/__tests__/index.test.ts::fe3e6627a11f5eae5473c97d9adbae79ec53eeb7",
+      "file": "src/skills/teaching-peer-reinforcement/__tests__/index.test.ts",
+      "literal": "同伴回复生成失败，请稍后重试。"
+    },
+    {
+      "key": "src/skills/teaching-turn/__tests__/figure-normalize.test.ts::591af01817155fb0d0205e858767ab90232209df",
+      "file": "src/skills/teaching-turn/__tests__/figure-normalize.test.ts",
+      "literal": "每一轮都回到同一个问题"
+    },
+    {
+      "key": "src/skills/teaching-wrapup/__tests__/summary-synthesis.test.ts::8caf9ac7299ea999d98a704aa5364545043092c9",
+      "file": "src/skills/teaching-wrapup/__tests__/summary-synthesis.test.ts",
+      "literal": "本节暂无可评估的知识点。"
+    },
+    {
+      "key": "src/skills/virtual-learner-shared/__tests__/controlled-error.test.ts::dc7681f526167274cd6efa235eb8ed78445a39a8",
+      "file": "src/skills/virtual-learner-shared/__tests__/controlled-error.test.ts",
+      "literal": "给出与该卡点一致的具体错误"
+    }
+  ]
+}

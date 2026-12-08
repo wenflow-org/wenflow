@@ -173,14 +173,18 @@
       </Teleport>
 
       <!-- YAML 配置（2026-12-03）：只读预览。模型增删改仍走模型编辑器，
-           这里只回显当前生效配置并允许复制注册表路径，不再承担保存入口。 -->
+           这里只回显当前生效配置并允许复制注册表路径，不再承担保存入口。
+           2026-12-08（外部走查）：加 scrim——无遮罩时右侧全高面板会盖住页头右上的
+           「测试连通 / 连接与策略 / 全链路自检」，点击被面板截走且没有任何提示。 -->
       <AdminDetailDrawer
         v-if="configTextOpen"
+        ref="configTextDrawerRef"
         class="ac-text-dlg"
         title="YAML 配置"
         aria-label="YAML 配置预览"
         close-label="关闭 YAML 配置"
         width="min(720px, 100vw)"
+        scrim
         @close="closeConfigText"
       >
         <template #eyebrow>
@@ -1125,6 +1129,11 @@ function closeConfigText(): void {
   configTextError.value = ''
 }
 useEscape(() => configTextOpen.value, closeConfigText)
+/* 模态预览的焦点/滚动（2026-12-08）：本抽屉没有独立的遮罩层可挂 useMaskClose，
+   但既是模态就该有焦点陷阱与背景锁滚。面板节点由 AdminDetailDrawer 暴露，这里取它。 */
+const configTextDrawerRef = ref<{ panelEl?: HTMLElement | null } | null>(null)
+const configTextPanelEl = computed<HTMLElement | null>(() => configTextDrawerRef.value?.panelEl ?? null)
+useOverlay(configTextOpen, configTextPanelEl)
 
 async function copyConfigPath(): Promise<void> {
   if (!configTextPath.value) return

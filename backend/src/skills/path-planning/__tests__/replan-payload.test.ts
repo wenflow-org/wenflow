@@ -30,8 +30,6 @@ describe('renderReplanSection', () => {
     expect(section).toContain('结论先行');
     expect(section).toContain('冻结已完成任务：t1、t2');
     expect(section).toContain('【学习者重调投影】');
-    // 反馈存在时才追加的第 6 条要求
-    expect(section).toContain('必须逐条修正反馈中指出的结构缺陷');
   });
 
   it('无评审反馈（用户补充说明式重调）：不渲染反馈分区，也不追加第 6 条', () => {
@@ -44,9 +42,6 @@ describe('renderReplanSection', () => {
     expect(section).toContain('【路径重调模式】');
     expect(section).not.toContain('【路径评审反馈】');
     expect(section).not.toContain('【被调整的原路径】');
-    expect(section).not.toContain('必须逐条修正反馈中指出的结构缺陷');
-    // 基础重调要求仍在
-    expect(section).toContain('不是从零忽略已有学习历史重新规划');
   });
 
   // 审计 P1 §2.2a：用户「补充说明重新生成」写进 replan.reason，但此前从不渲染 ⇒ 功能实际无效

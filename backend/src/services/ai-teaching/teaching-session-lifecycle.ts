@@ -488,6 +488,11 @@ export async function startSession(input: TeachingSessionStartInput): Promise<{
        恢复渲染时按同一套规则摆回面板（见前端 boot 的恢复分支）。message 为空时才退回拼装稿，
        否则那句话会彻底丢失。 */
     const openingContent = String(opening.message || '').trim() || welcomeMessage;
+    /* 2026-12-07（开场割裂修复）：message 为空、正文回退成 composeWelcome（已含 question）时，
+       analysis 里不再重复存 question——否则前端恢复分支会把同一句再推成一条气泡，
+       「气泡 + 面板各一次」正是用户看到的两句一样的问题。 */
+    const questionAlreadyInBody = !String(opening.message || '').trim() && !!String(opening.question || '').trim();
+    const openingQuestionForPanel = questionAlreadyInBody ? '' : String(opening.question || '').trim();
     const messages: TeachingSessionMessage[] = [
       {
         role: 'assistant',
@@ -496,7 +501,7 @@ export async function startSession(input: TeachingSessionStartInput): Promise<{
         analysis: {
           openingMode: opening.mode,
           quickReplies: opening.quickReplies,
-          ...(opening.question ? { question: opening.question } : {}),
+          ...(openingQuestionForPanel ? { question: opening.question } : {}),
           ...(opening.material ? { openingMaterial: opening.material } : {}),
         }
       }

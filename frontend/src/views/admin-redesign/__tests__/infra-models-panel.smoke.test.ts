@@ -155,7 +155,9 @@ describe('InfraModelsPanel · 2×2 能力槽位与单层抽屉', () => {
     expect(list[0].text()).toContain('Embedding')
     expect(list[1].text()).toContain('Reranker')
     expect(list[2].text()).toContain('Decision')
-    expect(list[2].text()).toContain('按需')
+    // 「按需」是用法，留在用途句；卡头只挂健康度（2026-12-08 外部走查 V-2）
+    expect(list[2].find('.mpp-eng__purpose').text()).toContain('按需启用')
+    expect(list[2].find('.mpp-eng__id').text()).not.toContain('按需')
 
     expect(list[0].find('.mk-card__head .mk-badge').text()).toBe('已就绪')
     expect(list[0].find('.mpp-eng__mode').text()).toBe('独立通道')
@@ -181,6 +183,28 @@ describe('InfraModelsPanel · 2×2 能力槽位与单层抽屉', () => {
     expect(card.find('.mpp-eng__dot--warn').exists()).toBe(true)
     expect(card.find('.mpp-eng__acts--face').findAll('button').map((b) => b.text()))
       .toEqual(['配置', '添加模型'])
+    wrapper.unmount()
+  })
+
+  it('没填地址的「未配置」走 warn（该配没配），决策模型走 muted（可选能力），两者不再同权重', async () => {
+    const data = view()
+    data.embedding.configured = false
+    data.embedding.endpoint = ''
+    data.rerank.configured = false
+    data.rerank.endpoint = ''
+    data.decision.configured = false
+    data.decision.endpoint = ''
+    getMock.mockResolvedValue({ data: { data } })
+    const wrapper = mountPanel()
+    await flushPromises()
+    const [emb, rer, dec] = cards(wrapper)
+    // 向量 / 重排没配会让主链降级 → warn
+    expect(emb.find('.mk-card__head .mk-badge').text()).toBe('未配置')
+    expect(emb.find('.mk-card__head .mk-badge').classes()).toContain('mk-badge--warn')
+    expect(rer.find('.mk-card__head .mk-badge').classes()).toContain('mk-badge--warn')
+    // 决策是可选能力，没配属设计如此 → muted，且用途句已说明「按需 / 不影响主链」
+    expect(dec.find('.mk-card__head .mk-badge').classes()).toContain('mk-badge--muted')
+    expect(dec.find('.mpp-eng__purpose').text()).toContain('不影响平台主链')
     wrapper.unmount()
   })
 

@@ -425,7 +425,11 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
     && learnerShortAckStreak >= 2;
   let completionReady = wouldComplete && !closureGate.defer;
   let forcedCompletionLoopBreak = false;
-  if (!completionReady && !extensionMode && !contractBlocked
+  // 2026-12-07 真人测试（校内学业 场景三）：本分支此前只看 contractBlocked，漏了 exitTicketBlocked——
+  // 同一轮里「强制放行完成信号」与「课末终检已发出」同时成立（同一 traceId 1796648460464-h31qc7oz3：
+  // 学员看到的是一句话宣布这节课结束，紧接着又弹出一道终检题）。终检是独立证据通道，题目还没答，
+  // 本轮不能算完成：补 !exitTicketBlocked，把「宣布完成」与「发新题」钉成互斥。
+  if (!completionReady && !extensionMode && !contractBlocked && !exitTicketBlocked
     && ((targetsFrozenBefore && noPendingPoints && closureRepeatStreak >= 3) || shortAckInstructionLoopBreak)) {
     completionReady = true;
     forcedCompletionLoopBreak = true;
