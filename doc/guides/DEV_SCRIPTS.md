@@ -154,7 +154,9 @@ node scripts/<名字>.mjs [参数]
 
 ### 3.4 数据维护（默认 dry-run）
 
-`consolidate-misconceptions`（误解台账归并）· `dedupe-memory-traces`（按归一键合并痕迹）· `cleanup-kt-ghost-traces`（幽灵痕）· `cleanup-orphan-skill-registrations`（注册表僵尸行）· `cleanup-retired-field-data`（退役 skill 残留）· `kc-annotation-refresh`（用当前已发布契约重跑既有路径，默认拒绝重跑有痕迹的路径）· `teaching-storage-reclaim`（调试信封/双份存储回收）
+`memory-maintenance --mode={misconceptions,dedupe,kt-ghost}`（误解台账归并 / 按归一键合并痕迹 / KT 幽灵痕）· `skills-maintenance --mode={orphans,retired}`（注册表僵尸行 / 退役 skill 残留）· `kc-annotation-refresh`（用当前已发布契约重跑既有路径，默认拒绝重跑有痕迹的路径）· `teaching-storage-reclaim`（调试信封/双份存储回收）
+
+> 两条 `--mode` 都默认 dry-run，`--apply` 才写库；`skills-maintenance --mode=retired --apply` 须在服务停机时执行。
 
 > 历史一次性迁移/回填脚本（`backfill-*`、`cleanup-old-learning-data`、`repair-learning-metric-scale`、`kc-identity-migrate` 等）已于 2026-12-08 退役；需要时从 git 历史取回。
 

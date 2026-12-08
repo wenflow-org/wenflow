@@ -2,7 +2,7 @@
  * 退役 Skill 名单单源（SSOT）。
  *
  * 定位：全仓唯一维护"退役 skill 名单"的文件。index.ts 启动 purge 与
- * cleanup-retired-field-data.ts 手动脚本均 import 本文件派生；禁止任何其他文件
+ * skills-maintenance --mode=retired 手动脚本均 import 本文件派生；禁止任何其他文件
  * 再定义同类名单（否则双名单漂移回归，漂移过程）。
  *
  * 两常量语义：
@@ -122,7 +122,7 @@ export const PURGED_SKILLS: readonly string[] = [
  *   已改确定性 triageGoalResponse）。**特意不入 PURGED_SKILLS**（偏离 course-design 波的
  *   "整体注销"先例，因本批口径为最小可逆 + 不动历史数据）：启动 purge 不清其
  *   skill_model_configs / agent_prompts ACTIVE v11 存量行（可逆），物理清理走
- *   cleanup-retired-field-data.ts 手动脚本（摘注册后活跃守卫已放行）；其 handler/definition
+ *   skills-maintenance --mode=retired 手动脚本（摘注册后活跃守卫已放行）；其 handler/definition
  *   保留在 v4-aux-skills（auxRetiredSkillHandlers），eval/replay 脚本直调不受影响。
  * - profile-progress-report：2026-12-07 完整退役（唯一调用方 LearnerProgressService 已于
  *   2026-11-21 停调，前端零消费）。与 triage-judge 同口径入本位、不入启动 purge，
@@ -142,7 +142,7 @@ const RESIDUE_ONLY_SKILLS: readonly string[] = [
 ] as const;
 
 /**
- * 全量清理名单：cleanup-retired-field-data.ts 使用（项数见文件头；= PURGED + RESIDUE_ONLY）。
+ * 全量清理名单：skills-maintenance --mode=retired 使用（项数见文件头；= PURGED + RESIDUE_ONLY）。
  */
 export const ALL_RETIRED_SKILLS: readonly string[] = [...PURGED_SKILLS, ...RESIDUE_ONLY_SKILLS] as const;
 
