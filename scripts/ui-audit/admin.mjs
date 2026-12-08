@@ -16,9 +16,9 @@
  * 进入二级详情（纯导航），且遇到含变更语义的行会跳过。
  *
  * 用法：
- *   node scripts/admin-audit.mjs                 # 全量（默认宽度集）
- *   node scripts/admin-audit.mjs --only overview,audit-logs
- *   node scripts/admin-audit.mjs --no-shots      # 不截图（快）
+ *   node scripts/ui-audit.mjs --mode=admin                 # 全量（默认宽度集）
+ *   node scripts/ui-audit.mjs --mode=admin --only overview,audit-logs
+ *   node scripts/ui-audit.mjs --mode=admin --no-shots      # 不截图（快）
  * 产出：
  *   scripts/admin-audit-results/audit-<date>.json   原始数据 + 派生结论
  *   .ui-audit/admin-audit-<date>/*.jpg              页面截图（1440 全量、3840 档位子集）

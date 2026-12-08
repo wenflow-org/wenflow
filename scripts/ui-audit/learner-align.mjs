@@ -24,11 +24,11 @@
  * （onMounted 会 startSession），要量必须显式 --with-learn。
  *
  * 用法：
- *   node scripts/learner-align-audit.mjs                    # 390×844 + 1440×900
- *   node scripts/learner-align-audit.mjs --viewport 390
- *   node scripts/learner-align-audit.mjs --routes /dashboard,/user/account   # MSYS 下加 MSYS_NO_PATHCONV=1
- *   node scripts/learner-align-audit.mjs --with-learn --task <taskId> --interactive-only
- *   node scripts/learner-align-audit.mjs --with-goal --conversation <gc_id> --interactive-only
+ *   node scripts/ui-audit.mjs --mode=learner-align                    # 390×844 + 1440×900
+ *   node scripts/ui-audit.mjs --mode=learner-align --viewport 390
+ *   node scripts/ui-audit.mjs --mode=learner-align --routes /dashboard,/user/account   # MSYS 下加 MSYS_NO_PATHCONV=1
+ *   node scripts/ui-audit.mjs --mode=learner-align --with-learn --task <taskId> --interactive-only
+ *   node scripts/ui-audit.mjs --mode=learner-align --with-goal --conversation <gc_id> --interactive-only
  * 产出：.ui-audit/learner-align/<档位>/*.json + interactive/ 截图与几何 + 控制台摘要
  *
  * --with-learn / --with-goal 会写库并打 LLM（课堂页 startSession 续会话、两页都发一条消息），

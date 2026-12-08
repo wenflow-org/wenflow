@@ -22,10 +22,10 @@
  *       user 域用真实 userId（validateUserRecord 只查存在性）。
  *
  * 用法：
- *   node scripts/v4-ui-audit.mjs                      # 全站亮色
- *   node scripts/v4-ui-audit.mjs --theme dark
- *   node scripts/v4-ui-audit.mjs --side admin|user
- *   node scripts/v4-ui-audit.mjs --only overview,users
+ *   node scripts/ui-audit.mjs --mode=v4-ui                      # 全站亮色
+ *   node scripts/ui-audit.mjs --mode=v4-ui --theme dark
+ *   node scripts/ui-audit.mjs --mode=v4-ui --side admin|user
+ *   node scripts/ui-audit.mjs --mode=v4-ui --only overview,users
  * 产出：scripts/v4-ui-audit-results/<theme>-<ts>.json（原始数据）
  */
 

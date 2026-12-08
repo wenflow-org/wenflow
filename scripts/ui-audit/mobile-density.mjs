@@ -31,11 +31,11 @@
  * startSession 续上同一会话），所以它默认跳过，要量得显式加 --with-learn。
  *
  * 用法：
- *   node scripts/mobile-density-audit.mjs                        # 390×844 + 1440×900 两档
- *   node scripts/mobile-density-audit.mjs --viewport 390
- *   node scripts/mobile-density-audit.mjs --routes /dashboard,/user/settings
- *   node scripts/mobile-density-audit.mjs --with-learn           # 连 /learn/:taskId 一起量
- *   node scripts/mobile-density-audit.mjs --verbose              # 额外打印全量卡片/控件
+ *   node scripts/ui-audit.mjs --mode=mobile-density                        # 390×844 + 1440×900 两档
+ *   node scripts/ui-audit.mjs --mode=mobile-density --viewport 390
+ *   node scripts/ui-audit.mjs --mode=mobile-density --routes /dashboard,/user/settings
+ *   node scripts/ui-audit.mjs --mode=mobile-density --with-learn           # 连 /learn/:taskId 一起量
+ *   node scripts/ui-audit.mjs --mode=mobile-density --verbose              # 额外打印全量卡片/控件
  * 产出：.ui-audit/mobile-density/<档位>/<路由>.json + 控制台表格
  *
  * Windows 注意：Git Bash（MSYS）会把以 / 开头的参数当路径改写成 C:/Program Files/Git/...，
