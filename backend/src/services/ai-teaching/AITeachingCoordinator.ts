@@ -171,6 +171,8 @@ export interface ProcessStudentMessageOptions {
    * 带 Idempotency-Key 的写路由传入；内部调用（检查点、虚拟学习者）可省略。
    */
   idempotencyKey?: string;
+  /** 幂等账本 fencing token（reserve/takeover 返回）；与 idempotencyKey 成对传递。 */
+  idempotencyAttemptToken?: string;
   /**
    * 幂等账本存什么：默认存回合原始载荷（/messages、/continue 由调用方重放时投影）；
    * 检查点提交传入本函数，把载荷改写成检查点对外结果（{passed,feedback,revision}）。
@@ -290,12 +292,20 @@ export class AITeachingOrchestrator {
     expectedRevision?: number,
     turnOptionsOrIdempotencyKey: Record<string, never> | string = {},
     idempotencyKey?: string,
+    idempotencyAttemptToken?: string,
   ): Promise<CheckpointSubmitResult> {
     // 兼容两种调用形态：历史双臂实验传空对象；写路由传 idempotencyKey 字符串。
     const effectiveIdempotencyKey = typeof turnOptionsOrIdempotencyKey === 'string'
       ? turnOptionsOrIdempotencyKey
       : idempotencyKey;
-    return submitCheckpointImpl(sessionId, checkpointId, payload, expectedRevision, effectiveIdempotencyKey);
+    return submitCheckpointImpl(
+      sessionId,
+      checkpointId,
+      payload,
+      expectedRevision,
+      effectiveIdempotencyKey,
+      idempotencyAttemptToken,
+    );
   }
 
   async judgeCheckpointSubmission(

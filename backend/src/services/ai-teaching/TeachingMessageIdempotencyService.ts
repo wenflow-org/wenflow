@@ -48,7 +48,9 @@ export class TeachingMessageInFlightError extends Error {
 }
 
 export type TeachingOperationReservation =
-  | { kind: 'reserved' }
+  /** attemptToken = 本次占位/接管时的账本 updatedAt；结算必须原样带回，
+   *  用于 fencing：僵死租约被接管后，旧 worker 的迟到结算会因 token 不符写 0 行而作废。 */
+  | { kind: 'reserved'; attemptToken: string }
   | {
       kind: 'replay';
       result: Record<string, unknown>;
@@ -101,6 +103,7 @@ export async function reserveTeachingOperation(
   if (existing) return classify(existing, input);
 
   try {
+    const reservedAt = new Date();
     await prisma.teaching_message_operations.create({
       data: {
         id: randomUUID(),
@@ -109,11 +112,11 @@ export async function reserveTeachingOperation(
         kind: input.kind,
         requestHash: input.requestHash,
         status: 'processing',
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: reservedAt,
+        updatedAt: reservedAt,
       },
     });
-    return { kind: 'reserved' };
+    return { kind: 'reserved', attemptToken: reservedAt.toISOString() };
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
     const raced = await findOperation(input.sessionId, input.idempotencyKey);
@@ -156,6 +159,7 @@ async function takeover(
   previousStatus: string,
   previousUpdatedAt: Date
 ): Promise<TeachingOperationReservation> {
+  const takeoverAt = new Date();
   const updated = await prisma.teaching_message_operations.updateMany({
     where: {
       sessionId: input.sessionId,
@@ -163,7 +167,7 @@ async function takeover(
       status: previousStatus,
       updatedAt: previousUpdatedAt,
     },
-    data: { status: 'processing', resultJson: null, revision: null, errorCode: null, updatedAt: new Date() },
+    data: { status: 'processing', resultJson: null, revision: null, errorCode: null, updatedAt: takeoverAt },
   });
   if (updated.count !== 1) {
     // 并发重试：另一请求刚完成/接管，重新按同 key 语义归类一次。
@@ -171,14 +175,14 @@ async function takeover(
     if (!row) throw new TeachingIdempotencyConflictError('幂等记录在接管期间被移除');
     return classify(row, input);
   }
-  return { kind: 'reserved' };
+  return { kind: 'reserved', attemptToken: takeoverAt.toISOString() };
 }
 
 /** 幂等账本的写入面（真 prisma 与事务客户端同形）。 */
 export interface TeachingOperationLedgerClient {
   teaching_message_operations: {
     updateMany(args: {
-      where: { sessionId: string; idempotencyKey: string; status: string };
+      where: { sessionId: string; idempotencyKey: string; status: string; updatedAt?: Date };
       data: Record<string, unknown>;
     }): Promise<{ count: number }>;
   };
@@ -195,10 +199,17 @@ export async function completeTeachingOperation(input: {
   idempotencyKey: string;
   result: Record<string, unknown>;
   revision: number | null;
+  /** 占位/接管时返回的 fencing token；提供后旧 attempt 的迟到结算写 0 行。 */
+  attemptToken?: string;
 }, db?: TeachingOperationLedgerClient): Promise<void> {
   const client = db ?? (prisma as unknown as TeachingOperationLedgerClient);
   await client.teaching_message_operations.updateMany({
-    where: { sessionId: input.sessionId, idempotencyKey: input.idempotencyKey, status: 'processing' },
+    where: {
+      sessionId: input.sessionId,
+      idempotencyKey: input.idempotencyKey,
+      status: 'processing',
+      ...(input.attemptToken ? { updatedAt: new Date(input.attemptToken) } : {}),
+    },
     data: {
       status: 'completed',
       resultJson: JSON.stringify(input.result),
@@ -214,9 +225,16 @@ export async function failTeachingOperation(input: {
   sessionId: string;
   idempotencyKey: string;
   errorCode?: string | null;
+  /** 同上：旧 attempt 不得把新 attempt 的 processing 行标成 failed。 */
+  attemptToken?: string;
 }): Promise<void> {
   await prisma.teaching_message_operations.updateMany({
-    where: { sessionId: input.sessionId, idempotencyKey: input.idempotencyKey, status: 'processing' },
+    where: {
+      sessionId: input.sessionId,
+      idempotencyKey: input.idempotencyKey,
+      status: 'processing',
+      ...(input.attemptToken ? { updatedAt: new Date(input.attemptToken) } : {}),
+    },
     data: {
       status: 'failed',
       errorCode: (input.errorCode || 'TEACHING_MESSAGE_FAILED').slice(0, 120),

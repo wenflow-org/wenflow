@@ -200,13 +200,22 @@ export const resolveIdempotentReservation = (
 /** 幂等账本写失败不该把已完成的回合变成用户可见错误；记录后放行。 */
 export const settleIdempotentOperation = async (
   action: 'complete' | 'fail',
-  args: { sessionId: string; idempotencyKey: string; result?: Record<string, any>; revision?: number | null; errorCode?: string }
+  args: {
+    sessionId: string;
+    idempotencyKey: string;
+    /** reserve/takeover 返回的 fencing token；旧 attempt 的迟到结算写 0 行 */
+    attemptToken?: string;
+    result?: Record<string, any>;
+    revision?: number | null;
+    errorCode?: string;
+  }
 ): Promise<void> => {
   try {
     if (action === 'complete') {
       await completeTeachingOperation({
         sessionId: args.sessionId,
         idempotencyKey: args.idempotencyKey,
+        attemptToken: args.attemptToken,
         result: args.result || {},
         revision: args.revision ?? null,
       });
@@ -214,6 +223,7 @@ export const settleIdempotentOperation = async (
       await failTeachingOperation({
         sessionId: args.sessionId,
         idempotencyKey: args.idempotencyKey,
+        attemptToken: args.attemptToken,
         errorCode: args.errorCode,
       });
     }
@@ -459,7 +469,8 @@ export const handleStreamingMessage = async (
   expectedRevision: number,
   interactionMeta?: InteractionMetaRecord,
   idempotencyKey?: string,
-  images: LearnerTurnImage[] = []
+  images: LearnerTurnImage[] = [],
+  idempotencyAttemptToken?: string
 ) => {
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -488,7 +499,13 @@ export const handleStreamingMessage = async (
   const stopHeartbeat = startSseHeartbeat(res);
 
   try {
-    const result = await aiTeachingCoordinator.processStudentMessage(sessionId, message, { expectedRevision, interactionMeta, idempotencyKey, images });
+    const result = await aiTeachingCoordinator.processStudentMessage(sessionId, message, {
+      expectedRevision,
+      interactionMeta,
+      idempotencyKey,
+      idempotencyAttemptToken,
+      images,
+    });
     const synthetic = req.user?.projection?.grantSource === 'synthetic';
     const data = buildMessageResultData(result, synthetic);
     // 先落幂等账本再推 final：客户端断开后重发同 key 应拿到同一结果，而不是再跑一轮。
@@ -496,6 +513,7 @@ export const handleStreamingMessage = async (
       await settleIdempotentOperation('complete', {
         sessionId,
         idempotencyKey,
+        attemptToken: idempotencyAttemptToken,
         result: data,
         revision: typeof data.revision === 'number' ? data.revision : null,
       });
@@ -508,6 +526,7 @@ export const handleStreamingMessage = async (
       await settleIdempotentOperation('fail', {
         sessionId,
         idempotencyKey,
+        attemptToken: idempotencyAttemptToken,
         errorCode,
       });
     }
