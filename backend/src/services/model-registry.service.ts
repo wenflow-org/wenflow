@@ -255,14 +255,8 @@ export async function getModelRegistryOverview(): Promise<ModelRegistryOverview>
     description: model.description
   }));
 
-  // 遗留表检测:agent_model_configs 已于 2026-10-08 摘出路由解析链（doc/MODEL_GATEWAY_DESIGN.md
-  // §422 决定），遗留行不再影响路由——只提示清理，不再说「优先级高于平台默认」。
-  try {
-    const agentOverrideCount = await systemPrisma.agent_model_configs.count({ where: { enabled: true } });
-    if (agentOverrideCount > 0) {
-      warnings.push(`${agentOverrideCount} 行 agent_model_configs 遗留数据（已不参与路由解析，可清理）。`);
-    }
-  } catch { /* 总览是诊断页:统计失败不阻塞其余信息 */ }
+  // agent_model_configs 遗留提示已于 2026-12-08 删除：该表已摘出解析链（2026-10-08），
+  // 现网恒 0 行，唯一"用途"是让这条告警和迁移脚本维护它自己。
 
   // 启用的 skill_model_configs 若显式钉了目录外模型，同样会 transport 失败（#177：同一陷阱
   // 此前已在 teaching-board-design 手工绕过一次）。未配模型（null/空）走「继承平台默认」，由上面的

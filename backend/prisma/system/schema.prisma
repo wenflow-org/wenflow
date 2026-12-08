@@ -17,23 +17,6 @@ model agent_lab_configs {
   updatedAt    DateTime
 }
 
-model agent_model_configs {
-  id              String   @id
-  agentId         String   @unique
-  tier            String   @default("chat")
-  model           String?
-  endpoint        String?
-  apiKey          String?
-  temperature     Float    @default(0.7)
-  maxTokens       Int      @default(2000)
-  priority        Int      @default(0)
-  enabled         Boolean  @default(true)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime
-  reasoningEffort String?
-  thinkingMode    String?
-}
-
 model agent_prompts {
   id           String    @id
   agentId      String

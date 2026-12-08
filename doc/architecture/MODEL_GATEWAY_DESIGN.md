@@ -15,7 +15,7 @@
 3. **能力归注册表，意图归调用方。** 能力（能不能思考、认哪几档强度、输出上限、能不能读图）与限额（并发）在 `backend/config/llm-providers.json` 里逐模型声明一次；意图（要多少输出、要不要思考、温度）由提示词工件或 Skill 配置声明。请求 = 二者相乘，越界由能力 clamp（§4.3 / §4.4）。
 4. **默认模型不物化到下游配置。** 注册表文件的 `defaults` 只做展示与自洽校验，运行时默认不读它；`seed-skill-model-configs` 不写 `model`（空 = 继承基础路由模型）；`agent_prompts.model` 是废弃副本，只作最后兜底（§4.9）。
 5. **可靠性 = 错误分类 + 退避 + 重试预算，预算耗尽即终局失败。** 不做降级、冷却、熔断，也没有后台健康探针：失败就报错，由调用方决定是否重发（§4.5）。
-6. **已知未收敛**：`agent_model_configs` 表保留但不在解析链上；`user_agent_model_configs` 无管理界面；别名成员的 DB 覆盖（`chatModels` / `reasoningModels` / `lightModels`）优先于文件，但管理台没有编辑入口。
+6. **已知未收敛**：`user_agent_model_configs` 无管理界面；别名成员的 DB 覆盖（`chatModels` / `reasoningModels` / `lightModels`）优先于文件，但管理台没有编辑入口。
 
 ---
 
@@ -43,7 +43,7 @@
 |---|---|---|
 | `platform_api_configs` | 平台默认端点 / 密钥 / 默认模型；生成默认（`defaultThinkingMode` / `defaultReasoningEffort` / `defaultResponseFormat` / `defaultTemperature` / `defaultMaxTokens`）；`chatModels` / `reasoningModels` / `lightModels` 是别名的 DB 覆盖来源（§4.2） | `defaultReasoningModel`、`defaultEvaluationModel`、`availableModels`；`reasoningEndpoint` / `lightEndpoint` 只参与密钥匹配、不选端点；`connectionStatus` / `lastCheckedAt` 只由管理台保存时的连接结果写入，没有后台探针 |
 | `skill_model_configs` | `model` / `thinkingMode` / `reasoningEffort` / `endpoint` / `apiKey` / `requestTimeoutMs` / `maxLogicalRetries` / `enabled` / `paramOverrides` 生效 | `temperature` / `maxTokens` 列已于 2026-12-08 迁移删除（由 `paramOverrides` 取代，此前写路径只落默认值）；`fallbackChain` 不读写；`tier` 不参与模型选择 |
-| `agent_model_configs` | 不在解析链上；唯一写方是迁移脚本 `backend/src/scripts/migrate-database-secrets.ts` | 整表 |
+| ~~`agent_model_configs`~~ | 整表已于 2026-12-08 删除（迁移 `20261208190000_drop_agent_model_configs`）：2026-10-08 摘出解析链后只剩三处「维护它自己」的引用，已同批移除 | — |
 | `provider_secrets`（system 库） | 管理台填写的供应商密钥密文（AES-256-GCM，AAD=`system.provider_secrets.apiKey`） | — |
 | `agent_lab_configs` | 复用为 path / simulation 输入配置的 JSON 容器（按 `agentName` upsert `extraConfig`） | `model` / `temperature` / `maxTokens` / `baseURL` / `systemPrompt` 列已于 2026-12-08 迁移删除（无消费者）；`apiKey` 仅留作 `secrets:migrate` 的历史密钥来源 |
 
@@ -361,7 +361,7 @@ runtimeOverride 仍享豁免（调试/低耗可显式调小，越界由调用方
 
 ## 6. 已知边界
 
-- `agent_model_configs` 保留表但不在解析链上；`user_agent_model_configs` 无管理界面；别名 DB 覆盖无管理台入口（§0）。
+- `user_agent_model_configs` 无管理界面；别名 DB 覆盖无管理台入口（§0）。（`agent_model_configs` 已于 2026-12-08 整表删除，不再存在）
 - RPM `acquire()` 不感知调用方 `abortSignal`，已取消的请求仍占排队位（低 rpm 配置下轻微延迟后来者）。
 - 路由冷路径串行查询（有 60s 缓存兜底）；验证用 DNS 解析每次调用一次（未按 hostname 缓存，防线不受影响）。
 - `llm_execution_attempts` 没有 `deploymentId` 真列；成本金额条与内嵌组件的时间窗口未对齐；`bySession` 没有会话维度端点。
@@ -397,7 +397,7 @@ node scripts/vl-ai-audit.mjs --tag=builtin --story=first --phase=both --runs=3 -
 - 不引入 Redis（并发计数与 RPM 令牌桶都在进程内；多实例时再评估）。
 - 不改 skill 的业务重试语义（`retryStrategy` 归 skill 契约，网关只管传输可靠性）。
 - 不做降级 / 冷却 / 熔断，不做后台健康 / 能力探针（§4.5、§4.8）。
-- `agent_model_configs` 的优先级不进解析链。理由：全库无业务写入方（仅历史迁移脚本），该优先级让路由冷路径多一次查询且语义误导。表与迁移脚本保留；`model-registry.service` 对遗留行保留清理提示。
+- ~~`agent_model_configs` 的优先级不进解析链~~：2026-10-08 摘出解析链（全库无业务写入方；该优先级让路由冷路径多一次查询且语义误导），2026-12-08 整表删除。
 - 不把模型注册表改成 DB 表（保持配置文件单写源）。
 
 ---
@@ -410,7 +410,7 @@ node scripts/vl-ai-audit.mjs --tag=builtin --story=first --phase=both --runs=3 -
 |---|---|
 | 平台配置字段消费 | `api-gateway/router.ts#getPlatformConfigRecord / getPlatformDefault / resolvePlatformApiKey`；`services/apiConfig.service.ts` |
 | skill 配置读写 | `api-gateway/router.ts#getSkillConfig`；`services/skillModelConfig.service.ts` |
-| 解析链（含 `agent_model_configs` 不入链） | `api-gateway/router.ts#resolveBaseRoute`；`services/model-registry.service.ts`（遗留行清理提示） |
+| 解析链（agent 级配置不入链） | `api-gateway/router.ts#resolveBaseRoute` |
 | 模型注册表 | `config/models.config.ts#parseLlmProvidersConfig / reloadLlmProvidersIfChanged / resolveModelRef / getModelAliasMembers`；`config/llm-providers.json` |
 | 生成参数优先级 | `services/resolve-llm-call-params.ts#resolveLlmGenerationParams` |
 | thinking 映射 | `api-gateway/thinking-policy.ts#buildThinkingPolicy`；`config/models.config.ts#ModelDefinition` |

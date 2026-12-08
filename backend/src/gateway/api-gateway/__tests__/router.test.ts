@@ -2,7 +2,6 @@ export {}
 
 const userOverrideFindFirst = jest.fn()
 const userProviderFindUnique = jest.fn()
-const agentConfigFindFirst = jest.fn()
 const skillConfigFindFirst = jest.fn()
 const platformConfigFindFirst = jest.fn()
 
@@ -17,7 +16,6 @@ jest.mock('../../../config/database', () => ({
 jest.mock('../../../config/system-database', () => ({
   __esModule: true,
   default: {
-    agent_model_configs: { findFirst: agentConfigFindFirst },
     skill_model_configs: { findFirst: skillConfigFindFirst },
     platform_api_configs: { findFirst: platformConfigFindFirst }
   }
@@ -43,16 +41,6 @@ describe('APIRouter Agent/Skill 路由叠加', () => {
       defaultMaxTokens: 2000,
       reasoningEndpoint: null
     })
-    agentConfigFindFirst.mockResolvedValue({
-      endpoint: 'https://agent.example/v1',
-      apiKey: 'agent-key',
-      model: 'agent-model',
-      tier: 'standard',
-      thinkingMode: 'disabled',
-      reasoningEffort: 'default',
-      temperature: 0.4,
-      maxTokens: 3000
-    })
     skillConfigFindFirst.mockResolvedValue({
       endpoint: null,
       apiKey: null,
@@ -66,7 +54,7 @@ describe('APIRouter Agent/Skill 路由叠加', () => {
     })
   })
 
-  it('Skill 路由叠加平台默认（agent_model_configs 幽灵优先级已摘除，agent 行不再参与解析）', async () => {
+  it('Skill 路由叠加平台默认（agent 级配置 2026-10-08 已摘出解析链，2026-12-08 连表删除）', async () => {
     // 测试夹具假密钥（拼接构造，避免凭据扫描把夹具字面量当硬编码凭据）
     const platformKeyFixture = ['platform', 'key'].join('-')
     const resolved = await new APIRouter().resolve({
@@ -74,8 +62,6 @@ describe('APIRouter Agent/Skill 路由叠加', () => {
       skillId: 'path-planning'
     })
 
-    // 2026-10-08 摘除（doc/MODEL_GATEWAY_DESIGN.md §422）：agent hop 不再发起查询
-    expect(agentConfigFindFirst).not.toHaveBeenCalled()
     expect(skillConfigFindFirst).toHaveBeenCalledWith({
       where: { skillId: 'path-planning', enabled: true }
     })
@@ -235,21 +221,10 @@ describe('APIRouter Agent/Skill 路由叠加', () => {
     }))
   })
 
-  it('agent_model_configs 已摘出解析链：即使存在 enabled 行也回落平台默认（守卫回归）', async () => {
-    // 2026-10-08 摘除（doc/MODEL_GATEWAY_DESIGN.md §422，决定 2026-09-24）：
-    // 该表全库无业务写入方，曾经的解析优先级让冷路径多一次查询且语义误导。
-    // 若有人重新接回该 hop，本用例会因 endpoint/apiKey 断言失败而红。
-    agentConfigFindFirst.mockResolvedValue({
-      endpoint: 'https://legacy-agent.example/v1',
-      apiKey: null,
-      model: 'legacy-agent-model',
-      tier: 'standard',
-      thinkingMode: 'default',
-      reasoningEffort: 'default',
-      temperature: 0.4,
-      maxTokens: 3000
-    })
-
+  it('agent 级配置不再参与解析：resolve(agentId) 回落平台默认', async () => {
+    // 2026-10-08 摘出解析链（doc/MODEL_GATEWAY_DESIGN.md §422，决定 2026-09-24），
+    // 2026-12-08 连表一起删除。现在 system 库 mock 里已经没有 agent_model_configs，
+    // 若有人重新接回该 hop，会直接因 undefined 抛错而不是静默通过。
     const resolved = await new APIRouter().resolve({ agentId: 'path-agent' })
 
     expect(resolved).toEqual(expect.objectContaining({

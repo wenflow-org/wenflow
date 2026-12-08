@@ -11,7 +11,6 @@ import path from 'node:path';
 
 const userOverrideFindFirst = jest.fn()
 const userProviderFindUnique = jest.fn()
-const agentConfigFindFirst = jest.fn()
 const skillConfigFindFirst = jest.fn()
 const platformConfigFindFirst = jest.fn()
 
@@ -28,7 +27,6 @@ const secretFindUnique = jest.fn()
 jest.mock('../../../config/system-database', () => ({
   __esModule: true,
   default: {
-    agent_model_configs: { findFirst: agentConfigFindFirst },
     skill_model_configs: { findFirst: skillConfigFindFirst },
     platform_api_configs: { findFirst: platformConfigFindFirst },
     provider_secrets: { findUnique: secretFindUnique }
@@ -99,8 +97,7 @@ describe('APIRouter 供应商端点覆盖', () => {
     jest.clearAllMocks()
     userOverrideFindFirst.mockResolvedValue(null)
     userProviderFindUnique.mockResolvedValue(null)
-    agentConfigFindFirst.mockResolvedValue(null)
-    skillConfigFindFirst.mockResolvedValue(null)
+      skillConfigFindFirst.mockResolvedValue(null)
     platformConfigFindFirst.mockResolvedValue({ ...PLATFORM })
     secretFindUnique.mockResolvedValue(null)
     invalidateProviderSecretCache()

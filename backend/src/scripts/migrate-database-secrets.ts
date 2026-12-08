@@ -153,9 +153,8 @@ export async function migrateDatabaseSecrets(apply: boolean): Promise<MigrationS
   const stats: MigrationStats = { scanned: 0, pending: 0, migrated: 0, failed: 0 };
   validateSecretEncryptionConfig(true);
 
-  const [platform, agents, skills, lab, userApis, userAgents, userAgentConfigs, userMcp] = await Promise.all([
+  const [platform, skills, lab, userApis, userAgents, userAgentConfigs, userMcp] = await Promise.all([
     systemPrisma.platform_api_configs.findMany({ select: { id: true, apiKey: true } }),
-    systemPrisma.agent_model_configs.findMany({ select: { id: true, apiKey: true } }),
     systemPrisma.skill_model_configs.findMany({ select: { id: true, apiKey: true } }),
     systemPrisma.agent_lab_configs.findMany({ select: { id: true, apiKey: true } }),
     prisma.user_api_configs.findMany({ select: { id: true, apiKey: true } }),
@@ -166,8 +165,6 @@ export async function migrateDatabaseSecrets(apply: boolean): Promise<MigrationS
 
   await migrateScalarRows('platform_api_configs.apiKey', 'system.platform_api_configs.apiKey', platform,
     (id, apiKey) => systemPrisma.platform_api_configs.update({ where: { id }, data: { apiKey } }), apply, stats);
-  await migrateScalarRows('agent_model_configs.apiKey', 'system.agent_model_configs.apiKey', agents,
-    (id, apiKey) => systemPrisma.agent_model_configs.update({ where: { id }, data: { apiKey } }), apply, stats);
   await migrateScalarRows('skill_model_configs.apiKey', 'system.skill_model_configs.apiKey', skills,
     (id, apiKey) => systemPrisma.skill_model_configs.update({ where: { id }, data: { apiKey } }), apply, stats);
   await migrateScalarRows('agent_lab_configs.apiKey', 'system.agent_lab_configs.apiKey', lab,

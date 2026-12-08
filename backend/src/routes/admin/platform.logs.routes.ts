@@ -33,7 +33,6 @@ import {
   classifyFailureCategory
 } from '../../services/admin/failure-classification';
 import { computeOverviewStats, clearOverviewAllTimeCache, computeClosureCompletionSummary } from '../../services/admin/platform-overview.service';
-import { collectManifestDiagnostics } from '../../services/admin/platform-manifest-diagnostics.service';
 import { fetchAgentLogRows, fetchAgentLogStats, fetchAgentLogWithAttempts, type AgentLogStatsTuple } from '../../services/admin/platform-agent-logs.service';
 import { getPlatformActivityFeed } from '../../services/admin/platform-activity.service';
 import { listTeachingSessionsDebug } from '../../services/admin/platform-teaching-sessions.service';
