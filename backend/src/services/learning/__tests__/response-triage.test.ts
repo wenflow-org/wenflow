@@ -518,13 +518,64 @@ describe('triageGoalResponse · 澄清契约优先（Phase 4）', () => {
     expect(triageGoalResponse({ ...input, platform_judgment: 'judgeable_output' } as never).mode).toBe('learning_path');
   });
 
-  it('契约 blockingNeed=emotional → emotional_support', () => {
+  /**
+   * 2026-12-08：契约带完整 stopping.statement 时，emotional 不再等于「拒建路径」。
+   * 旧断言（→ emotional_support）把「学习伴随焦虑」与「需专业转介」抹平，
+   * 5-case 真机里让 2/5 的学习者被挡在门外。
+   */
+  it('契约 blockingNeed=emotional 且有停机条件 → combination（建路径 + 课堂情绪缓冲）', () => {
     const result = triageGoalResponse({
       ...base,
       clarification: { ...base, blockingNeed: 'emotional' },
       primary_block_type: 'capability',
     } as never);
+    expect(result.mode).toBe('combination');
+    // 不触发硬阻断：combination 是正向出口
+    expect(isHardBlockResponseTriage(result, {
+      clarification: { ...base, blockingNeed: 'emotional' },
+    } as never)).toBe(false);
+  });
+
+  it('契约 blockingNeed=emotional 但停机条件缺失 → emotional_support（当轮急诊）', () => {
+    const result = triageGoalResponse({
+      ...base,
+      clarification: {
+        ...base,
+        blockingNeed: 'emotional',
+        stopping: { ...base.stopping, statement: null },
+      },
+      primary_block_type: 'capability',
+    } as never);
     expect(result.mode).toBe('emotional_support');
+    expect(isHardBlockResponseTriage(result, {})).toBe(true);
+  });
+
+  /**
+   * referral 的去向是 `referral`（不是路径），但它是否**硬阻断**取决于可判定性：
+   * `isHardBlockResponseTriage` 只拦 not_judgeable 与 physical_internalized 的 referral
+   * （见该函数注释：F15 合规自查属于 judgeable_output + 外部阻塞，仍允许确认后建路径）。
+   * 这里断言的是「去向」这一层，不对硬阻断下结论。
+   */
+  it('契约 blockingNeed=referral → 去向 referral，不建学习路径', () => {
+    const clarification = { ...base, blockingNeed: 'referral' };
+    const result = triageGoalResponse({
+      ...base,
+      clarification,
+      primary_block_type: 'capability',
+    } as never);
+    expect(result.mode).toBe('referral');
+  });
+
+  it('referral + 实体内化技能（physical_internalized）→ 硬阻断', () => {
+    const clarification = { ...base, blockingNeed: 'referral' };
+    const understanding = {
+      clarification,
+      skill_nature: 'physical_internalized',
+      platform_judgment: 'judgeable_output',
+    };
+    const result = triageGoalResponse({ ...base, ...understanding } as never);
+    expect(result.mode).toBe('referral');
+    expect(isHardBlockResponseTriage(result, understanding as never)).toBe(true);
   });
 
   it('scope=instance 但有基线/学习诉求 → 仍 learning_path（审自己那份合同）', () => {

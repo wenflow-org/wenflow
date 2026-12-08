@@ -199,9 +199,14 @@ export async function advanceConfirmedProposalImpl(this: any,
       return buildHardBlockResult({ conversationId, understanding, confidence: data.confidence || 0, collected: data.collected || {} }, hardBlockTriage);
     }
 
+    // gated 的语义是「负向出口要不要拦」，不是「凡非 learning_path 都拦」：
+    // `combination` 已经是**正向**出口（照常建路径，只是在课堂侧叠加情绪缓冲），
+    // 把它也拦成二次确认，等于让最焦虑的那批用户多点一次「是否仍要生成路径」——
+    // 正好违背这次修复的目的（2026-12-08，见 deriveGoalRoute 注释）。
     if (triageMode === 'gated'
       && storedTriage
       && storedTriage.mode !== 'learning_path'
+      && storedTriage.mode !== 'combination'
       && !triagePending) {
       const pendingTriage: ResponseTriage = {
         ...storedTriage,

@@ -207,9 +207,45 @@ describe('goal-clarification-contract · 去向派生（替代身份分型）', 
     expect(deriveGoalRoute(oneOff)).toBe('one_off');
   });
 
-  it('情绪/转介需求 → support，不排路径', () => {
+  it('转介需求（referral）→ support，不排路径', () => {
+    const referral = { ...cltAfterTurn2, blockingNeed: 'referral', unknowns: [] };
+    expect(deriveGoalRoute(referral)).toBe('support');
+  });
+
+  /**
+   * 2026-12-08 真机回归（5-case）：`blockingNeed=emotional` 此前与 referral 混为一谈，
+   * 一律判 support → hard_blocked。实测「劳动合同审查」契约完整
+   * （kind=do / scope=class / platform_judgment=judgeable_output），仅因人格带焦虑就被拒。
+   * 历史 3/3 的 emotional 会话都带完整 stopping.statement ⇒ 该字段是「有学习诉求」的强证据。
+   */
+  it('情绪压力 + 停机条件成立 → 不判 support，按正常路由走', () => {
     const emotional = { ...cltAfterTurn2, blockingNeed: 'emotional', unknowns: [] };
-    expect(deriveGoalRoute(emotional)).toBe('support');
+    // cltAfterTurn2 的 stopping.statement 完整 → 学习诉求成立
+    expect(deriveGoalRoute(emotional)).not.toBe('support');
+    expect(deriveGoalRoute(emotional)).toBe('learning_path');
+  });
+
+  it('情绪压力 + 停机条件缺失/空白 → 仍走 support（当轮急诊）', () => {
+    const noStatement = {
+      ...cltAfterTurn2,
+      blockingNeed: 'emotional',
+      stopping: { ...cltAfterTurn2.stopping, statement: null },
+      unknowns: [],
+    };
+    expect(deriveGoalRoute(noStatement)).toBe('support');
+
+    const blankStatement = {
+      ...cltAfterTurn2,
+      blockingNeed: 'emotional',
+      stopping: { ...cltAfterTurn2.stopping, statement: '   ' },
+      unknowns: [],
+    };
+    expect(deriveGoalRoute(blankStatement)).toBe('support');
+  });
+
+  it('referral 即使停机条件完整也拦（超出学习辅导边界）', () => {
+    const referral = { ...cltAfterTurn2, blockingNeed: 'referral' };
+    expect(deriveGoalRoute(referral)).toBe('support');
   });
 
   it('还有第一站级未知 → clarify', () => {

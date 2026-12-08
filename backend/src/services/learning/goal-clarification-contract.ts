@@ -324,13 +324,44 @@ export function selectNextClarificationQuestion(input: unknown): ClarificationUn
 /**
  * 由契约属性派生去向，替代 intent_type / entry_state / support_need 的分诊。
  * 注意：判断对象是“这个请求”，不是“这个人”。
+ *
+ * `blockingNeed` 是**准入安全阀**，不是「这个人有没有情绪」的标签。它的两种值语义不同：
+ * - `referral`：超出学习辅导边界（需医生/律师等现实援助）——**必须**拦，粘学习路径只会帮倒忙；
+ * - `emotional`：当轮情绪压力，但学习诉求可能完全成立。此处**不单独否决**——
+ *   「有情绪」与「有可判定学习目标」并不互斥，真实学习者几乎总是两者并存。
+ *
+ * 2026-12-08 修复（5-case 真机验证）：旧实现是 `if (blockingNeed !== 'none') return 'support'`，
+ * 把两者的差别抹平，导致 5 个真人设里 2 个被判 hard_blocked。其中「劳动合同审查」的目标是
+ * `stopping.kind=do / scope=class`、`platform_judgment=judgeable_output`，仅因模型在
+ * `blockingNeed` 里填了 `emotional`（提示词原文定义是「**除学习外**是否需要…」，即附加项）
+ * 就整条路径不生成。历史 3/3 的 `emotional` 会话都带完整 `stopping.statement`——
+ * 说明模型并不会在「纯情绪」时给出可判定的学习目标，`stopping.statement` 本身就是
+ * 「有学习诉求」的强证据。
+ *
+ * 因此：`emotional` 只在「连学习目标都立不住」时才走 `support`（真急诊）；
+ * 目标成立时继续按正常路由判定，情绪压力交给课堂侧的 `TurnMove=rescue` 承接。
  */
 export function deriveGoalRoute(input: unknown): GoalRoute {
   const contract = normalizeClarificationContract(input);
-  if (contract.blockingNeed !== 'none') return 'support';
+  if (contract.blockingNeed === 'referral') return 'support';
+  if (contract.blockingNeed === 'emotional' && !hasStandingStoppingCondition(contract)) {
+    return 'support';
+  }
   if (contract.stopping.scope === 'instance') return 'one_off';
   if (canProposeClarification(contract).allowed) return 'learning_path';
   return 'clarify';
+}
+
+/**
+ * 停机条件是否立得住：`stopping.statement` 有实质内容。
+ * 只在这一处用于区分「有学习目标的焦虑」与「纯情绪急诊」——不引入新的门槛，
+ * 也不要求 `explain/do/decide` 或 `instance/class` 的偏好。
+ */
+function hasStandingStoppingCondition(contract: {
+  stopping?: { statement?: string | null } | null;
+}): boolean {
+  const statement = contract?.stopping?.statement;
+  return typeof statement === 'string' && statement.trim().length > 0;
 }
 
 export interface ClarificationGateDecision {

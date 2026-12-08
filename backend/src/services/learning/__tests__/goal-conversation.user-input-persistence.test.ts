@@ -410,7 +410,9 @@ describe('#160 终局路径清理回合级幂等标记（标记不得永久残�
     expect(lastAi.content).toContain('不会生成学习路径');
   });
 
-  it('gated 终局：清除 pendingUserTurn，会话仍停在 proposing', async () => {
+  // 2026-12-08：combination 不再被 gated 拦成待确认（它是正向出口），
+  // 所以这里不会停在 proposing，而是照常推进——本用例改为断言「会推进」。
+  it('combination 在 gated 下照常推进：清除 pendingUserTurn，不再停在 proposing', async () => {
     mockPlatformSettingFindUnique.mockResolvedValue({ key: 'responseTriageMode', value: 'gated' });
     seedProposing({
       responseTriage: { mode: 'combination', confidence: 'medium', reasons: [] },
@@ -421,7 +423,7 @@ describe('#160 终局路径清理回合级幂等标记（标记不得永久残�
 
     const data = JSON.parse(conversationRecord.collectedData);
     expect(data.pendingUserTurn).toBeUndefined();
-    expect(data.stage).toBe('proposing');
+    expect(data.stage).not.toBe('proposing');
   });
 
   // 「否决计量等中途 lifecycle 写入不清标记」用例已随否决机制退役（2026-11-08 确认动作减重：
