@@ -18,6 +18,7 @@
 - **提示词单一真源收口**：删除提示词 `md` 产物层，`prompts/core/*.yaml` 成为唯一真源（内存编译 → 数据库运行镜像）。
 - **管理端规范化与 Quiet UI 收口**：统一全站页头与控件高度（`--mk-ctrl-h`）、二级页面与弹层同档、全站数据范围三段器与账号口径；完成成本分析、引擎编排、运营中心、学习者详情六页签与会话详情页的信息架构重排、视觉降噪及深色模式对比度巡检。
 - **业务口径与文案统一**：统一学习状态、掌握度证据台账与记忆调度口径，消除跨页数字不一致与「近 7 天」双算法差异；全站管理台与学习端文案去除内部术语。
+- **数据库僵尸表/列清理**：删除零读写零数据的 `user_skill_configs` 表与 `memory_traces.decayFactor`、`learning_metrics.depth_score`、`subtasks.usersId`，以及 System 库 `agent_lab_configs` 的五个模型字段与 `skill_model_configs.temperature`/`maxTokens`（两条迁移见 `20261208180000` / `20261208181000`）；`subtasks` 相关统计改走 `milestones → learning_paths → users`。
 
 ### 修复
 

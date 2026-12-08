@@ -139,7 +139,6 @@ export async function purgeRetiredSkills(): Promise<void> {
   await Promise.all([
     systemPrisma.skill_registrations.deleteMany({ where: { name: { in: retiredSkillNames } } }),
     systemPrisma.skill_model_configs.deleteMany({ where: { skillId: { in: retiredSkillNames } } }),
-    prisma.user_skill_configs.deleteMany({ where: { skillName: { in: retiredSkillNames } } }),
     systemPrisma.agent_prompts.deleteMany({ where: { agentId: { in: retiredAgentIds } } }),
     // 2026-08 统一化：退役 skill 的管道/契约残留一并清理（bootstrap 只建不更新，残留行不可达）
     systemPrisma.agent_field_routings.deleteMany({ where: { agentId: { in: retiredAgentIds } } }),

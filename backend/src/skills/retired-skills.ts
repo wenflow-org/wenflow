@@ -7,7 +7,7 @@
  *
  * 两常量语义：
  * - PURGED_SKILLS：启动 purge 语义——曾经注册过、启动时必须清残留的 skill
- *   （skill_registrations / skill_model_configs / user_skill_configs /
+ *   （skill_registrations / skill_model_configs /
  *   agent_prompts / agent_field_routings / agent_contracts）。
  * - ALL_RETIRED_SKILLS：全量清理语义——在 PURGED_SKILLS 基础上追加"仅清理历史行"
  *   项（code-only 注销 / 仅 manifest 残留，从未注册），供手动 cleanup 脚本使用。

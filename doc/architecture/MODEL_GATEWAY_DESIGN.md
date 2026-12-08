@@ -42,10 +42,10 @@
 | 表 | 现行作用 | 不参与运行时的列 |
 |---|---|---|
 | `platform_api_configs` | 平台默认端点 / 密钥 / 默认模型；生成默认（`defaultThinkingMode` / `defaultReasoningEffort` / `defaultResponseFormat` / `defaultTemperature` / `defaultMaxTokens`）；`chatModels` / `reasoningModels` / `lightModels` 是别名的 DB 覆盖来源（§4.2） | `defaultReasoningModel`、`defaultEvaluationModel`、`availableModels`；`reasoningEndpoint` / `lightEndpoint` 只参与密钥匹配、不选端点；`connectionStatus` / `lastCheckedAt` 只由管理台保存时的连接结果写入，没有后台探针 |
-| `skill_model_configs` | `model` / `thinkingMode` / `reasoningEffort` / `endpoint` / `apiKey` / `requestTimeoutMs` / `maxLogicalRetries` / `enabled` / `paramOverrides` 生效 | `temperature` / `maxTokens` 列已废弃（由 `paramOverrides` 取代，写路径剥离）；`fallbackChain` 不读写；`tier` 不参与模型选择 |
+| `skill_model_configs` | `model` / `thinkingMode` / `reasoningEffort` / `endpoint` / `apiKey` / `requestTimeoutMs` / `maxLogicalRetries` / `enabled` / `paramOverrides` 生效 | `temperature` / `maxTokens` 列已于 2026-12-08 迁移删除（由 `paramOverrides` 取代，此前写路径只落默认值）；`fallbackChain` 不读写；`tier` 不参与模型选择 |
 | `agent_model_configs` | 不在解析链上；唯一写方是迁移脚本 `backend/src/scripts/migrate-database-secrets.ts` | 整表 |
 | `provider_secrets`（system 库） | 管理台填写的供应商密钥密文（AES-256-GCM，AAD=`system.provider_secrets.apiKey`） | — |
-| `agent_lab_configs` | 复用为 path / simulation 输入配置的 JSON 容器 | `model` / `temperature` / `maxTokens` / `apiKey` 列无消费者 |
+| `agent_lab_configs` | 复用为 path / simulation 输入配置的 JSON 容器（按 `agentName` upsert `extraConfig`） | `model` / `temperature` / `maxTokens` / `baseURL` / `systemPrompt` 列已于 2026-12-08 迁移删除（无消费者）；`apiKey` 仅留作 `secrets:migrate` 的历史密钥来源 |
 
 ### 2.2 解析链总览
 

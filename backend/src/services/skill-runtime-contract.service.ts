@@ -112,8 +112,8 @@ export interface EffectiveSkillRuntimeConfig {
   override: {
     enabled: boolean;
     model: string | null;
-    temperature: number | null;
-    maxTokens: number | null;
+    /** 2026-12-08 起不再投影 temperature/maxTokens：skill_model_configs 两列已删，
+     *  生成参数权威源是 active-prompt + paramOverrides（见下方 llmRequest 段）。 */
     maxLogicalRetries: number | null;
     requestTimeoutMs: number | null;
   } | null;
@@ -673,8 +673,6 @@ export async function resolveEffectiveSkillRuntimeConfig(
       ? {
           enabled: !!override.enabled,
           model: override.model || null,
-          temperature: override.temperature ?? null,
-          maxTokens: override.maxTokens ?? null,
           maxLogicalRetries: override.maxLogicalRetries ?? null,
           requestTimeoutMs: override.requestTimeoutMs ?? null,
         }

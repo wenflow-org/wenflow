@@ -68,7 +68,10 @@ export async function getPlatformActivityFeed(params: {
       take: 20,
       where: {
         status: 'completed',
-        users: ACTIVITY_USER_WHERE,
+        // 口径（2026-12-08）：subtasks.users 关系建在 usersId 上、生产路径从不写入（恒 null），
+        // 该列与关系已随迁移删除。改走 milestones → learning_paths → users（建在 userId 上，可靠），
+        // 与 learning-content.repo / platform-overview 的同款修复一致。feed 只消费 title/completedAt。
+        milestones: { learning_paths: { users: ACTIVITY_USER_WHERE } },
         completedAt: { gte: activityWindowStart, lte: activityWindowEnd },
       },
       orderBy: { completedAt: 'desc' },
@@ -77,9 +80,6 @@ export async function getPlatformActivityFeed(params: {
         title: true,
         userId: true,
         completedAt: true,
-        users: {
-          select: { id: true, email: true, name: true },
-        },
       },
     }),
     telemetryPrisma.agent_call_logs.findMany({

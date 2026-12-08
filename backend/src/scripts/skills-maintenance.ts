@@ -6,7 +6,7 @@
  *   有 handler 的 Skill（`allSkillDefinitions`）才算存在。这些行只承载历史调用统计，不含用户配置。
  * - `--mode=retired`：`ALL_RETIRED_SKILLS`（`backend/src/skills/retired-skills.ts`，名单单源）的残留：
  *   system 库 agent_field_routings / agent_contracts / agent_prompts / skill_registrations /
- *   skill_model_configs，与 main 库 user_skill_configs，含 agent-snapshots 误入行。启动时
+ *   skill_model_configs（main 库 user_skill_configs 已于 2026-12-08 随表删除），含 agent-snapshots 误入行。启动时
  *   `purgeRetiredSkills` 也会跑，本模式用于立即可见/停机运维。
  *
  * 注意：`orphans` 只删注册统计行；`skill_model_configs` 不可自愈，只由 `retired` 清（两条路不要混用）。
@@ -124,11 +124,6 @@ async function runRetired(): Promise<void> {
       label: 'skill_model_configs',
       count: () => systemPrisma.skill_model_configs.count({ where: { skillId: { in: retiredSkillNames } } }),
       del: () => systemPrisma.skill_model_configs.deleteMany({ where: { skillId: { in: retiredSkillNames } } }),
-    },
-    {
-      label: 'user_skill_configs',
-      count: () => prisma.user_skill_configs.count({ where: { skillName: { in: retiredSkillNames } } }),
-      del: () => prisma.user_skill_configs.deleteMany({ where: { skillName: { in: retiredSkillNames } } }),
     },
   ];
 
