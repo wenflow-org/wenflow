@@ -200,7 +200,9 @@ router.post('/register', async (req, res, next) => {
 
     // 注册治理（R6）：单 IP 每日注册数量上限（Admin 后台开关，默认关=不限制；
     // 旧 env REGISTER_IP_DAILY_QUOTA 仅作启动默认，显式设置过且后台未配置时生效）
-    const registerQuotaEnabled = settings.registerIpQuotaEnabled !== false;
+    // 与 /registration-status 同口径：平台未显式配置 = 默认关（不限额）。
+    // 旧实现用 `!== false`，未配置时反而默认开启，和状态页/注释自相矛盾。
+    const registerQuotaEnabled = settings.registerIpQuotaEnabled === true;
     const dailyQuota = settings.registerIpDailyQuota ?? DEFAULT_IP_DAILY_QUOTA;
     const effectiveQuota = registerQuotaEnabled ? dailyQuota : (IP_DAILY_QUOTA_FROM_ENV > 0 ? IP_DAILY_QUOTA_FROM_ENV : 0);
     try {

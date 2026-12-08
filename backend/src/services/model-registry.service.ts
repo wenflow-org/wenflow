@@ -8,6 +8,7 @@
  * 别名成员可由 `platform_api_configs.chatModels/reasoningModels/lightModels` 覆盖。
  */
 import systemPrisma from '../config/system-database';
+import telemetryPrisma from '../config/telemetry-database';
 import {
   AVAILABLE_MODELS, MODEL_ALIASES, MODEL_MAP, getModelAliasMembers,
   getProviderCatalog, getLlmRegistryStatus, getModelDefaults, reloadLlmProvidersIfChanged,
@@ -299,17 +300,14 @@ export async function getModelRegistryOverview(): Promise<ModelRegistryOverview>
   const rateWindowMinutes = 60;
   let count429 = 0;
   try {
-    const callLogs = (systemPrisma as unknown as {
-      agent_call_logs?: { count: (args: unknown) => Promise<number> };
-    }).agent_call_logs;
-    count429 = callLogs
-      ? await callLogs.count({
-          where: {
-            calledAt: { gte: new Date(Date.now() - rateWindowMinutes * 60_000) },
-            statusCode: 429
-          }
-        })
-      : 0;
+    // agent_call_logs 属于主/遥测 schema，不在 System DB；旧实现从 systemPrisma 以
+    // `as unknown` 强转读取，delegate 恒 undefined → KPI 永远 0 且不触发告警。
+    count429 = await telemetryPrisma.agent_call_logs.count({
+      where: {
+        calledAt: { gte: new Date(Date.now() - rateWindowMinutes * 60_000) },
+        statusCode: 429
+      }
+    });
   } catch {
     warnings.push('近 1 小时 429 计数读取失败，当前显示 0，不代表没有限流。');
   }
