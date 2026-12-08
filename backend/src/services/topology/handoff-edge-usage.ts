@@ -12,7 +12,7 @@
  *   写入点：`backend/src/skills/executor.ts`（skill span：agentId=`skill:*`, callerAgent=ctx.callerAgent）
  *          `backend/src/gateway/api-gateway/executor.ts`（网关行：agentId='api-gateway', callerAgent=ctx.callerAgent）
  *
- * 本模块只做纯计算，DB / YAML 读取由 CLI（audit-handoff-edges.ts）负责，便于单测与复用。
+ * 本模块只做纯计算，DB / YAML 读取由 CLI（audit-topology.ts --mode=handoff）负责，便于单测与复用。
  */
 
 /** 聚合输入行：只依赖这 4 个真实列；其余字段忽略 */

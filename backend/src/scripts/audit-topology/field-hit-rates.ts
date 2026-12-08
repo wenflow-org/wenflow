@@ -27,23 +27,22 @@
  *   5) 分母：命中率 = 出现该键的调用 / 该 skill 全部调用（含失败行与解析失败行）。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/audit-field-hit-rates.ts [--days=30] [--skill=<id>] [--stage=<name>] [--limit=200000] [--json]
+ *   npx ts-node --transpile-only src/scripts/audit-topology.ts --mode=field-hit [--days=30] [--skill=<id>] [--stage=<name>] [--limit=200000] [--json]
  */
-import 'dotenv/config';
-import prisma from '../config/database';
-import { loadCoreFile, scanCoreFiles, type CoreOutputMedia } from '../services/prompt-lab/core-file-loader';
+import prisma from '../../config/database';
+import { loadCoreFile, scanCoreFiles, type CoreOutputMedia } from '../../services/prompt-lab/core-file-loader';
 import {
   loadOrchestrationFiles,
   type OrchestrationStage,
-} from '../services/field-routing/orchestration-file';
-import { EXEMPT_ROOT_NAMES } from '../services/prompt-manifest/check-core-fields-sync';
+} from '../../services/field-routing/orchestration-file';
+import { EXEMPT_ROOT_NAMES } from '../../services/prompt-manifest/check-core-fields-sync';
 import {
   aggregateFieldHitRates,
   skillIdFromAgentId,
   type FieldHitRateEntry,
   type FieldHitLogRow,
   type SkillFieldHitRates,
-} from '../services/topology/field-hit-rates';
+} from '../../services/topology/field-hit-rates';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -290,8 +289,8 @@ function buildJsonOutput(
   };
 }
 
-async function main(): Promise<void> {
-  const args = parseArgs(process.argv.slice(2));
+export async function runFieldHitRates(): Promise<void> {
+  const args = parseArgs(process.argv.slice(2).filter((item) => !item.startsWith('--mode=')));
   const since = new Date(Date.now() - args.days * DAY_MS);
   const stages = loadOrchestrationFiles();
 
@@ -301,7 +300,7 @@ async function main(): Promise<void> {
   } else if (args.stage) {
     scopeSkillIds = collectSkillIdsFromStages(stages, args.stage);
     if (scopeSkillIds.length === 0) {
-      console.error(`[audit-field-hit-rates] 未找到 stage=${args.stage} 的 skill 契约（可用 stage：${stages.map((stage) => stage.stage).join(' / ')}）`);
+      console.error(`[audit-topology --mode=field-hit] 未找到 stage=${args.stage} 的 skill 契约（可用 stage：${stages.map((stage) => stage.stage).join(' / ')}）`);
       process.exitCode = 1;
       return;
     }
@@ -417,13 +416,3 @@ async function main(): Promise<void> {
   }
 }
 
-if (require.main === module) {
-  main()
-    .catch((error) => {
-      console.error('[audit-field-hit-rates] 失败：', error);
-      process.exit(1);
-    })
-    .finally(async () => {
-      await prisma.$disconnect();
-    });
-}

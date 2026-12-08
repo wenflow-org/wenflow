@@ -1,7 +1,7 @@
 /**
  * 字段级运行时命中率 → 逻辑图（字段数据旅程）join —— **纯函数**，不触库、不读盘。
  *
- * ⚠ 当前仅单测消费：生产路由未接线，audit-field-hit-rates CLI 也尚未调用本模块；
+ * ⚠ 当前仅单测消费：生产路由未接线，audit-topology --mode=field-hit CLI 也尚未调用本模块；
  *   保留为拓扑 join 的纯函数与行为单测，误接线前先核 routes/admin/platform.ts 注释。
  *
  * 背景（Q9 后半程）：`field-hit-rates.ts` 已能把 `prompt_call_logs` 聚合成每个 skill
@@ -11,7 +11,7 @@
  *   - tooltip      ← hits / totalCalls / hitRate
  *   - routing 边   ← 产出字段为死字段 / routing 根从未产出时标为死边
  *
- * 口径（与 field-hit-rates / audit-field-hit-rates 一致）：
+ * 口径（与 field-hit-rates / audit-topology --mode=field-hit 一致）：
  *   - routing.agentId = 产出方（`skill:<skillId>`；非 skill 产出方无力字段统计）
  *   - routing.fieldId 首段（去数组后缀 `[]`）= 命中率聚合的顶层键（core `fields[].name`）
  *   - 死边判定：root 命中数 0 且（root 是 core 声明字段 → declared-field-zero-hits；
@@ -72,7 +72,7 @@ export interface RoutingEdgeStats {
 
 export type RoutingEdgeWithStats<T extends RoutingEdgeLike> = T & { routingStats: RoutingEdgeStats };
 
-/** 死边候选（供前端 / 审计展示；与 audit-field-hit-rates 同口径） */
+/** 死边候选（供前端 / 审计展示；与 audit-topology --mode=field-hit 同口径） */
 export interface DeadRoutingEdge {
   id: string;
   skillId: string | null;

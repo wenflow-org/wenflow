@@ -20,11 +20,10 @@
  *   - 阶段别名（teaching/profile/path/goal/simulation）在声明侧归一化到该阶段编排 agent。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/audit-handoff-edges.ts [--days=30] [--top=15] [--limit=200000] [--json]
+ *   npx ts-node --transpile-only src/scripts/audit-topology.ts --mode=handoff [--days=30] [--top=15] [--limit=200000] [--json]
  */
-import 'dotenv/config';
-import prisma from '../config/database';
-import { loadOrchestrationFiles } from '../services/field-routing/orchestration-file';
+import prisma from '../../config/database';
+import { loadOrchestrationFiles } from '../../services/field-routing/orchestration-file';
 import {
   aggregateHandoffEdgeUsage,
   compareDeclaredVsUsed,
@@ -32,7 +31,7 @@ import {
   handoffEdgeKey,
   handoffPairKey,
   type HandoffEdgeUsage,
-} from '../services/topology/handoff-edge-usage';
+} from '../../services/topology/handoff-edge-usage';
 
 /** 非编排交接的基础设施调用方 / 被调方，默认从对比与榜单中剔除 */
 const EXCLUDED_CALLERS = new Set(['system-canary']);
@@ -72,8 +71,8 @@ function fmtEdge(edge: HandoffEdgeUsage): string {
   return `${edge.key.padEnd(56)} 调用 ${String(edge.calls).padStart(6)} 次 | 失败 ${String(edge.failures).padStart(5)} | 成功 ${rate.padStart(6)} | 末次 ${fmtTime(edge.lastSeenAt)}`;
 }
 
-async function main() {
-  const args = parseArgs(process.argv.slice(2));
+export async function runHandoffEdges() {
+  const args = parseArgs(process.argv.slice(2).filter((item) => !item.startsWith('--mode=')));
   const since = new Date(Date.now() - args.days * 24 * 60 * 60 * 1000);
 
   const [rows, stages] = await Promise.all([
@@ -179,13 +178,3 @@ async function main() {
   }
 }
 
-if (require.main === module) {
-  main()
-    .catch((error) => {
-      console.error('[audit-handoff-edges] 失败：', error);
-      process.exit(1);
-    })
-    .finally(async () => {
-      await prisma.$disconnect();
-    });
-}

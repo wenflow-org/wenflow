@@ -3,7 +3,7 @@
  *
  * 病灶：executor 把 skill span 的 callerAgent 归到**当前执行所在的 agent 边界**
  * （teaching-agent 作用域内直调 profile 归属的 profile-learning-predict），
- * 但编排 YAML 从未声明这条调用边 ⇒ audit-handoff-edges 实跑时
+ * 但编排 YAML 从未声明这条调用边 ⇒ audit-topology --mode=handoff 实跑时
  * `teaching-agent -> skill:profile-learning-predict` 恒判 usedButUndeclared（幽灵边）。
  *
  * 本测试直接读真实编排文件（prompts/orchestration/*.yaml），断言：
