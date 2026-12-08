@@ -9,7 +9,7 @@
  *   - 画像聚合（`LearnerKnowledgeMemoryService`，issue #59/#60）
  *   - 复习队列（`review-plan.service`）
  *   - 概念图谱（`concept-graph.service`）
- * 清理脚本（`scripts/cleanup-kt-ghost-traces.ts`）也用同一条件删库。
+ * 清理脚本（`scripts/memory-maintenance.ts --mode=kt-ghost`）也用同一条件删库。
  *
  * 抽成单一函数是为了防止「一处排除了、另一处漏了」——2026-11-09 核查时
  * 图谱读路径正是漏了这道门，导致节点百分比可能是模型编的数。
