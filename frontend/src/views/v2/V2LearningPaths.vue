@@ -802,7 +802,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   /* 学习端材质（2026-11-30）：与后台 1px 发丝线拉开档位——边框压到 50% 透明度，
      用低透明弥散阴影托出陈列感；圆角沿用 16px 卡片档。 */
-  border: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
+  border: 1px solid var(--wf-card-border-soft);
   border-radius: var(--mk-radius-xl);
   padding: 16px;
   display: flex; flex-direction: column; gap: 12px;

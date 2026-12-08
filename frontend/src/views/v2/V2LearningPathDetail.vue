@@ -2485,7 +2485,7 @@ function onWindowResize() {
 .card {
   background: var(--surface);
   /* 学习端材质（2026-11-30）：与学习台/路径列表同档——弱化边框、弥散阴影。 */
-  border: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
+  border: 1px solid var(--wf-card-border-soft);
   border-radius: var(--mk-radius-xl);
   box-shadow: var(--wf-shadow-learn);
 }

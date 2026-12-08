@@ -76,8 +76,8 @@ const RULES = {
   }
 };
 
-/* 免检文件：开发者文档 **有意**展示目录树 / 命令 / 字段名，是内容不是文案缺陷。 */
-const SKIP_FILES = new Set(['views/DeveloperDocs.vue']);
+/* 免检文件列表（相对 frontend/src/） */
+const SKIP_FILES = new Set();
 
 function walk(dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

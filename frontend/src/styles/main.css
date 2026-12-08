@@ -644,18 +644,16 @@ html[data-theme='dark'] {
      新值 card 5.29 / surface-2 4.83 全过，且仍低于 --mk-muted 7.5 一档保持层级。
      2026-11-09 全站巡检再抬一档到 #9aa0a6：13px 微字压 surface-3(#34363b) 实测 3.97
      （审计日志时间列 / 结果码、筛选器维度名），低于 4.5；新值同底 4.58，card 6.10。 */
-  --mk-faint: #9aa0a6;
-  --mk-faint-soft: #a2a5a9;     /* 弱化文字亮档（暗色下可读性补足） */
+  --mk-faint: #9aa8bc;
+  --mk-faint-soft: #a8b5c7;     /* 弱化文字亮档（暗色下可读性补足） */
   /* 2026-12-03 全站深色巡检：--mk-ink-soft 在 :root 固定 #475569（亮色档的次级墨色），
      深色下没跟着翻 → 记忆/复习表 mk-meter 读数（20-35%）只有 2.1:1，整列几乎看不见。
-     暗色取 #b4b7bd：卡面 7.7:1，仍比 --mk-ink(#efeff0) 低一档，保持次级语义。 */
-  --mk-ink-soft: #b4b7bd;
-  /* 日志表两级文字（2026-12-03）：深底上不再靠缩字号区分主次，只靠亮度 + 单主列 600。
-     这两个值同时保证 13px 正文级 / 辅助级都过 AA（对 #202124 分别 ≈14:1 / 6.4:1）。 */
-  --mk-table-primary: #f1f5f9;
-  --mk-table-secondary: #94a3b8;
-  --mk-surface-2: #27282c;      /* 次级表面（亮色 #eef2fa 的暗色等价物）。与规范的
-                                   --wf-bg-subtle(#1b1c1f) 值不同 → batch D 收口 */
+     暗色取 #c5d0de：保持次级语义且读数清晰。 */
+  --mk-ink-soft: #c5d0de;
+  /* 日志表两级文字（2026-12-03）：深底上不再靠缩字号区分主次，只靠亮度 + 单主列 600。 */
+  --mk-table-primary: #f0f4f8;
+  --mk-table-secondary: #a8b5c7;
+  --mk-surface-2: #1c222b;      /* 次级表面（通透深炭冷灰阶梯） */
   /* ---- 交互蓝派生：规范暗色 primary-dark 为 #3f74d6，本仓 hover 实测为更亮的 #6a9cf3。
          值不同故保留字面量，待规范确认「暗色 hover 提亮」是否为一档 → batch D ---- */
   /* 2026-12-03 深色巡检：#7aa2ff 压 22% 蓝 tint（#34466a）只有 3.8:1，
@@ -698,26 +696,20 @@ html[data-theme='dark'] {
   --mk-blue-bg: rgba(91, 141, 239, 0.16);
   --mk-blue-bg-strong: rgba(91, 141, 239, 0.26);
   /* 组件级表面/悬停对的暗色档（与 :root 同名；取代原 shared.css 暗色补丁段） */
-  --mk-surface-3: #34363b;
-  /* 卡片描边暗色档（VS4）：--mk-line(#36373c) 对卡面 #202124 仅 1.36:1，暗色下卡片边界读不出来。
-     独立提亮到 #6e7075（对 #202124 ≈3.25:1，过非文字 UI ≥3:1）。
-     只改卡片描边，不动 --mk-line（表内分隔线/输入框维持原层级，避免整片描边一起变亮）。 */
-  --mk-card-line: #6e7075;
-  /* 输入框描边暗色档（VS6）：--mk-line(#36373c) 对卡面 #202124 仅 1.19:1。
-     与卡片描边同深度（复用 --mk-card-line 的值），只提输入框，不动 --mk-line。 */
+  --mk-surface-3: #262e3b;
+  /* 卡片描边暗色档（VS4）：独立提亮到 #58657a，保持清晰边界。 */
+  --mk-card-line: #58657a;
+  /* 输入框描边暗色档（VS6）：与卡片描边同深度。 */
   --mk-input-line: var(--mk-card-line);
-  /* 表头条带在暗色下"比卡片更亮"（亮色档是"比卡片更暗"）。
-     暗色里比卡片更暗就贴近页面底色，读成"卡片上破了个洞"而不是"表头条带"；
-     同一 ΔL* 在暗端也不如亮端看得出来，故条带取 6 级台阶。 */
-  --mk-table-head-bg: #282a2e;        /* 暗色：亮卡面 6 级台阶（审计口径不变，仅去 hover 档） */
-  --mk-table-row-line: #2c2d31;
-  --mk-table-row-hover-bg: #292a2e;
-  --mk-menu-btn-hover-bg: #2e3035;
-  --mk-menu-item-hover-bg: #2b2d31;
-  --mk-pills-bg: #27282c;
-  --mk-minibar-bg: #34363b;
-  --mk-hover-surface: #2b2d31;
-  --mk-btn-hover-bg: #2b2d31;
+  --mk-table-head-bg: #1c222c;        /* 暗色：亮卡面台阶 */
+  --mk-table-row-line: #242c38;
+  --mk-table-row-hover-bg: #1e2633;
+  --mk-menu-btn-hover-bg: #242c3a;
+  --mk-menu-item-hover-bg: #212936;
+  --mk-pills-bg: #1c222b;
+  --mk-minibar-bg: #262e3b;
+  --mk-hover-surface: #212936;
+  --mk-btn-hover-bg: #212936;
   --mk-blue-hover: #6a9cf3;
   /* 徽章族 / 按钮族 / 其余组件对的暗色档（与 :root 同名） */
   --mk-badge-info-bg: rgba(91, 141, 239, 0.18);
@@ -745,63 +737,63 @@ html[data-theme='dark'] {
   --mk-toast-info-fg: #9db8f5;
   /* toast 成对 token 的暗色档：底色不随 --mk-ink 翻成浅色（保持「深底浅字胶囊」），
      固定深红底上的文字固定浅红（原用 --wf-text-inverse 近黑，2.14:1 不可读）。 */
-  --mk-toast-bg: #2b2d31;
-  --mk-toast-fg: #efeff0;
+  --mk-toast-bg: #212834;
+  --mk-toast-fg: #f0f4f8;
   --mk-toast-error-fg: #ffc2cb;
   --mk-pill-active-bg: rgba(91, 141, 239, 0.22);
   --mk-pill-active-fg: #9db8f5;
   --mk-pill-count-active-fg: #9db8f5;
   --mk-meta-link-on-fg: #9db8f5;
-  --mk-search-clear-bg: #3a3c41;
-  --mk-search-clear-fg: #afb1b6;
+  --mk-search-clear-bg: #2e3746;
+  --mk-search-clear-fg: #b4c0d0;
   --mk-meta-link-on-bg: rgba(91, 141, 239, 0.22);
-  /* 禁用输入底色要和面板面（#202124）拉开一档，否则暗色下禁用态读不出来（2026-10-31 四轮评审 P0-3） */
-  --mk-input-disabled-bg: #141416;
-  --mk-btn-disabled-bg: #2c2e33;
-  --mk-modal-close-bg: #2a2b2d;
-  --mk-modal-close-hover-bg: #343537;
-  --mk-drawer-close-bg: #2a2b2d;
-  --mk-drawer-close-hover-bg: #343537;
-  --mk-card-foot-bg: #27282c;
-  --mk-card-foot-line: #36373c;
-  --mk-batchbar-bg: #202124;
-  --mk-batchbar-line: #36373c;
+  /* 禁用输入底色要和面板面拉开一档，否则暗色下禁用态读不出来 */
+  --mk-input-disabled-bg: #10141b;
+  --mk-btn-disabled-bg: #212834;
+  --mk-modal-close-bg: #212834;
+  --mk-modal-close-hover-bg: #2b3444;
+  --mk-drawer-close-bg: #212834;
+  --mk-drawer-close-hover-bg: #2b3444;
+  --mk-card-foot-bg: #1b212b;
+  --mk-card-foot-line: #303846;
+  --mk-batchbar-bg: #161b22;
+  --mk-batchbar-line: #303846;
   --mk-batchbar-danger-fg: #f87171;
   --mk-batchbar-danger-hover-bg: rgba(248, 113, 113, 0.26);
   --mk-alert-ok-bg: rgba(74, 222, 128, 0.12);
   --mk-alert-ok-fg: #6ee7a0;
-  --mk-alert-info-bg: #19191a;
-  --mk-alert-info-fg: #a2a5a9;
-  --mk-skeleton-from: #27282c;
-  --mk-skeleton-to: #36373c;
+  --mk-alert-info-bg: #131923;
+  --mk-alert-info-fg: #b4c0d0;
+  --mk-skeleton-from: #1c222b;
+  --mk-skeleton-to: #283140;
   /* 会话校验遮罩 + EP 覆写调色板的暗色档（与 :root 同名） */
-  --mk-search-clear-hover-bg: #45474c;
+  --mk-search-clear-hover-bg: #3b4659;
   --mk-link-active-hover-bg: rgba(91, 141, 239, 0.26);
-  --mk-overlay-bg: #141415;
-  --mk-overlay-card-line: #313235;
-  --mk-overlay-fg: #efeff0;
-  --mk-overlay-sub: #afb1b6;
-  --mk-overlay-btn-bg: #202122;
-  --mk-overlay-btn-line: #313235;
-  --mk-overlay-btn-fg: #efeff0;
-  --mk-overlay-btn-hover-bg: #2a2b2d;
-  --mk-overlay-btn-hover-line: #434447;
+  --mk-overlay-bg: #0d1117;
+  --mk-overlay-card-line: #303846;
+  --mk-overlay-fg: #f0f4f8;
+  --mk-overlay-sub: #b4c0d0;
+  --mk-overlay-btn-bg: #161b22;
+  --mk-overlay-btn-line: #303846;
+  --mk-overlay-btn-fg: #f0f4f8;
+  --mk-overlay-btn-hover-bg: #1d2430;
+  --mk-overlay-btn-hover-line: #49566b;
   /* 壳层专用档（暗色；与 :root 同名） */
-  --mk-side-bg: #1b1c1f;
-  --mk-side-line: #36373c;
-  --mk-side-item-fg: #bdbec2;
-  --mk-side-inset: #232325;
-  --mk-side-hover: #252627;
+  --mk-side-bg: #11161e;
+  --mk-side-line: #2a3240;
+  --mk-side-item-fg: #c8d2df;
+  --mk-side-inset: #19202b;
+  --mk-side-hover: #1d2532;
   --mk-red-bg-strong: rgba(220, 38, 38, 0.28);
-  --mk-graph-pipe-bg: linear-gradient(180deg, var(--mk-graph-canvas), #161718);
+  --mk-graph-pipe-bg: linear-gradient(180deg, var(--mk-graph-canvas), #0d1117);
   --mk-purple: #a78bfa;          /* 规范暗色 accent 为 #a98fff，值不同 → batch D */
   --mk-teal: #2dd4bf;
-  --mk-red-strong: #f87171;      /* #ef4444 压卡面 #202124 仅 4.28:1（<4.5 AA）；对齐 --mk-red 的 5.82:1 */
-  --mk-code-bg: #0f0f10;
-  --mk-code-fg: #b7b9bd;
-  --mk-code-border: #2d2d2f;
-  --mk-pre-fg: #d7d8da;         /* 暗色代码井前景：中性灰白 */
-  --mk-close-bg: #2d2d2f;
+  --mk-red-strong: #f87171;
+  --mk-code-bg: #0a0e14;
+  --mk-code-fg: #c3cedd;
+  --mk-code-border: #263040;
+  --mk-pre-fg: #dde4ee;         /* 暗色代码井前景：中性灰白 */
+  --mk-close-bg: #262e3b;
   /* --mk-shadow-sm / --mk-shadow-modal 的暗色覆写已删：:root 里是 var(--wf-shadow-raised)
      / var(--wf-shadow-modal)，由 tokens.css 暗色块自动翻转，值与原先字面量逐字相同。 */
   --mk-focus-ring: 0 0 0 3px rgba(91, 141, 239, 0.32);
@@ -814,20 +806,20 @@ html[data-theme='dark'] {
   --mk-rec-live: #15803d;   /* 与亮色同值：实心底 + 白字按 §7.5.2 定死 #15803d（6.13:1）。
                                曾为 #16a34a（白字仅 3.28:1，不达 AA），2026-10-03 渲染层审计改回。 */
 
-  /* 图形页 token 暗色覆写（值 = 两页原暗色块字面量，逐一对应）。
+  /* 图形页 token 暗色覆写（值 = 通透深炭冷灰阶梯）。
      on-accent / err-ink / notice-ink / down / bar-* / attempt-bg 暗色不变，故不在此覆写。 */
-  --mk-graph-canvas: #19191a;
-  --mk-graph-canvas-2: #19191a;
-  --mk-graph-inset: #19191a;
-  --mk-graph-field: #19191a;
-  --mk-graph-node-bg: #1b1c1d;
-  --mk-graph-node-top: #1b1c1d;
-  --mk-graph-gate: #161718;
-  --mk-graph-summary-bg: #19191a;
-  --mk-graph-line: #2a2b2d;
-  --mk-graph-line-soft: #2a2b2d;
-  --mk-graph-row-line: #2a2b2d;
-  --mk-graph-toolbar-b: #1b1c1d;
+  --mk-graph-canvas: #11161e;
+  --mk-graph-canvas-2: #11161e;
+  --mk-graph-inset: #11161e;
+  --mk-graph-field: #11161e;
+  --mk-graph-node-bg: #161b22;
+  --mk-graph-node-top: #161b22;
+  --mk-graph-gate: #0f141c;
+  --mk-graph-summary-bg: #11161e;
+  --mk-graph-line: #283140;
+  --mk-graph-line-soft: #283140;
+  --mk-graph-row-line: #283140;
+  --mk-graph-toolbar-b: #161b22;
   --mk-graph-journey-a: #19191a;
   --mk-graph-journey-b: #161718;
   --mk-graph-start-b: #14261c;

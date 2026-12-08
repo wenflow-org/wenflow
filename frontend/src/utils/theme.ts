@@ -9,7 +9,7 @@
  * - 主 key：v2_theme（用户侧 ThemeToggle 原 key，index.html 首屏脚本已按此 key 防闪）
  * - 兼容 key：wenflow-theme（router beforeEach 旧机制读取；同步写入避免导航时被旧逻辑覆盖）
  *
- * 系统 prefers-color-scheme 仅在无任何持久化值时作为回退。
+ * 无任何持久化值时默认返回浅色（light），深色由用户手动切换并持久化记忆。
  */
 const THEME_KEY = 'v2_theme';
 const LEGACY_THEME_KEY = 'wenflow-theme';
@@ -26,7 +26,7 @@ export function readTheme(): ThemeMode {
   } catch {
     /* 隐私模式忽略 */
   }
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  return 'light';
 }
 
 export function writeTheme(mode: ThemeMode) {

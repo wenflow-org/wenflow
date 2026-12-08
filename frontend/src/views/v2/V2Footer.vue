@@ -10,9 +10,8 @@
       </router-link>
       <nav class="v2footer__links" aria-label="footer">
         <router-link to="/vision" class="v2footer__link">愿景</router-link>
-        <!-- 开发者链接按场景收放：认证页（compact）不露给终端用户，应用页保留 -->
+        <!-- 外部仓库链接按场景收放：认证页（compact）不露给终端用户，应用页保留 -->
         <template v-if="!compact">
-          <router-link to="/docs" class="v2footer__link">开发者文档</router-link>
           <a href="https://github.com/wenflow-org/wenflow" target="_blank" rel="noreferrer" class="v2footer__link">GitHub</a>
         </template>
       </nav>
@@ -111,7 +110,7 @@ const version = appVersion;
 .v2footer__divider { opacity: 0.7; }
 /* 移动端不放页脚：品牌块/链接/版权在 ≤900px 整体收起，导航职能交给底部 tab，
    省下的 ~30px 还给内容（滚动页底部少一层 chrome）。断点取 900 而非 720 的原因：
-   底部导航 ≤1100px 就出现，但 901–1100 平板段顶部链接已折叠，愿景/开发者文档的
+   底部导航 ≤1100px 就出现，但 901–1100 平板段顶部链接已折叠，愿景/GitHub 的
    唯一入口就是本页脚，该段保留。AI 生成声明是合规项、不在页脚内，不受影响。 */
 @media (max-width: 900px) {
   .v2footer { display: none; }

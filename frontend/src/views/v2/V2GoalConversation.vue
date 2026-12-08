@@ -18,7 +18,7 @@
       <div class="entry__hero">
         <div class="entry__hero-text">
           <h1>从一件真实的小事开始</h1>
-          <p>比如「想学 SQL 自己查数据」。问流 AI 先澄清目标，你确认方案后再生成路径。</p>
+          <p>比如「系统看懂公司财报」或「用博弈论分析复杂决策」。问流 AI 先澄清目标，你确认方案后再生成路径。</p>
         </div>
       </div>
 
@@ -1610,110 +1610,99 @@ async function doReset() {
 
 const SCENE_BATCH_SIZE = 3;
 /**
- * 场景池：默认展示前 3 个，覆盖兴趣 / AI / 统计 / 语言 / 化学 / 编程 / 学术写作七类起点。
- * seed 自带「现状 + 约束 + 想要的结果」，让目标澄清从具体场景开始，而不是先被反问四五轮。
+ * 场景池：默认展示前 3 个，其余通过「换一批」随机抽取。
  *
- * 来源（2026-11-17 用户反馈「goal 页面的 case 改一下，不太好」）：整池重找，全部取自
- * 真实 goal 会话里的原始诉求——其中五张（合同避坑/年报/技术评审/论文结构/汇报重点）正是
- * 黑盒闭环战役反复验证过完整 goal→path→教学路径的案例（有 3-5 阶段、数小时体量、双评基线），
- * 不是从旧场景池改写；SQL 查数、王阳明心学两条来自真实会话里的有机诉求。
- *
- * 选例标准分两类：
- *  - 完整路径样本（合同/年报/技术评审/论文结构/汇报重点/SQL）：能长出 3-5 个阶段、数小时体量；
- *  - 开放进入态样本（王阳明/西方哲学/行为经济学/中国近代史）：用户只抛主题、说不出用途与卡点，
- *    系统应给 1-2 小时起步段，不按 3-5 阶段要求——这类样本专门验证「不把开放诉求逼成完整画像」。
- *
- * seed 同时是用户点选后实际发送给系统的第一句话：随机点一张即可直接测，不需要再补背景。
- * 产品边界：不与物理世界发生交互。案例必须是「读 / 写 / 代码 / 数据 / 文档」型，
- * 产出物能交出来、平台能对照判；不摆需要线下张嘴、动手、现场练的目标。
- * 更重要的是**必须是“要练出来的能力”，不是“发给通用 AI 几句话就能解决的问题”**：
- * 用户自己要反复做、换一个对象仍要独立做、需要多轮反馈与迁移；一次性咨询/代写/代查，
- * 即使答案可判，也不作为 goal case。
+ * 选例口径（长学习 · 认知升级 · 纯文本零物理交互）：
+ *  - 长学习：需要多阶段、系统化推进的长期能力建设，剔除一次性应急/单节考点；
+ *  - 提升认知：聚焦底层思维模型、分析框架、系统认知与思想脉络；
+ *  - 零物理交互：不涉及线下口头表达/紧张、亲子沟通、音频通勤收听或外部软件操作，
+ *    全部可通过纯文本对话、阅读、推理、建模与写作训练闭环。
+ *  - 结构分布：前 9 条为系统长学习样本，后 3 条（西方哲学 / 行为经济学 / 王阳明心学）为开放探索进入态样本。
  */
 const scenePool = [
   {
-    title: '拿到合同能自己挑坑',
-    desc: '竞业限制、试用期、违约金，逐条判断',
-    seed: '我下周一要签新公司的劳动合同，HR 说今天就得给答复。竞业限制那段看得心里发毛，试用期也看不太明白，想学会自己判断哪些条款有坑',
-    bg: 'color-mix(in srgb, var(--amber) 14%, transparent)', ink: 'var(--amber-ink)',
-    icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M6 2h9l5 5v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm8 1.5V8h4.5L14 3.5zM7 12h10v2H7v-2zm0 4h10v2H7v-2z"/></svg>'
-  },
-  {
-    title: '读懂上市公司年报',
-    desc: '利润、现金流、资产质量，拿真实年报练',
-    seed: '我在互联网公司做运营，想转行做行研。面试官说至少要能看懂上市公司年报，我翻开三张表就懵了，想系统读懂财报',
+    title: '读懂公司财报与基本面',
+    desc: '利润、现金流与商业模式，建立独立分析框架',
+    seed: '我想系统学会看懂上市公司财报，不只是背几个财务指标，而是能从利润表、资产负债表和现金流量表的勾稽关系里，判断一家公司的商业模式和真实盈利质量',
     bg: 'color-mix(in srgb, var(--blue) 12%, transparent)', ink: 'var(--blue-deep)',
     icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M4 20V4h2v14h14v2H4zm4-3V9h2v8H8zm4 0V5h2v12h-2zm4 0v-6h2v6h-2z"/></svg>'
   },
   {
-    title: '不写代码，听懂技术评审',
-    desc: '缓存、并发、旧值窗口，接得上开发的话',
-    seed: '我是产品经理，每次评审开发说「这个缓存策略有问题」「并发会打爆」，我完全接不上话。我不想学写代码，但想真正听懂他们在说什么',
+    title: '用博弈论看清策略与激励',
+    desc: '激励相容、承诺与信息不对称，升级决策视角',
+    seed: '我平时看商业竞争和制度设计总停留在表面现象，想系统学习博弈论和机制设计的核心框架，学会从参与方激励、信息结构和均衡演化的角度分析复杂决策问题',
+    bg: 'color-mix(in srgb, var(--amber) 14%, transparent)', ink: 'var(--amber-ink)',
+    icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 2 3 6.5v2h18v-2L12 2zm-7 9v7H3v2h18v-2h-2v-7h-2v7h-4v-7h-2v7H7v-7H5z"/></svg>'
+  },
+  {
+    title: '非技术背景建立架构思维',
+    desc: '分层、并发、一致性与权衡，真正读懂技术方案',
+    seed: '我不是程序员，但工作里经常要评估技术方案。不想学写代码，想系统建立分布式与软件架构的底层认知，真正理解缓存、异步、一致性和扩展性背后的取舍逻辑',
     bg: 'color-mix(in srgb, var(--cyan) 14%, transparent)', ink: 'var(--wf-color-secondary-dark)',
     icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M14.6 16.6 19.2 12l-4.6-4.6 1.4-1.4L22 12l-5.9 5.9-1.5-1.3zm-5.2 0L7.8 18l-5.8-6 5.8-6 1.6 1.4L4.8 12l4.6 4.6z"/></svg>'
   },
   {
-    title: '读懂英文论文的骨架',
-    desc: '摘要、论证、转折，单词认识也能读明白',
-    seed: '我跨专业读研，导师让我每周读三篇英文论文。单词都认识，但一段摘要读下来不知道它在说什么，想找到方法读懂论文的结构',
-    bg: 'color-mix(in srgb, var(--accent) 13%, transparent)', ink: 'var(--purple-ink)',
-    icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M18 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm0 18H6V4h2v8l2.5-1.5L13 12V4h5v16z"/></svg>'
-  },
-  {
-    title: '三分钟汇报讲出重点',
-    desc: '结论先行、位置可数，被追问也接得住',
-    seed: '上周季度评审我讲了三分钟，领导直接打断说没重点。我准备了，但一紧张就想到哪说到哪，想把汇报结构真正练出来',
-    bg: 'color-mix(in srgb, var(--red) 12%, transparent)', ink: 'var(--red-ink)',
-    icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M3 4h18v11H3V4zm2 2v7h14V6H5zm5 11h4v2h-4v-2z"/></svg>'
-  },
-  {
-    title: '自己写 SQL 取数',
-    desc: '取数、分组、对比，不再等排期',
-    seed: '我做运营，每次要数据都得等数据组排期。想学会用 SQL 自己查数，取数、分组、同比对比这些能独立写出来',
+    title: '建立概率与贝叶斯思维',
+    desc: '基率、先验更新与因果推断，识破直觉偏差',
+    seed: '我发现自己看数据报告和新闻结论时很容易被幸存者偏差和相关性误导，想系统学习概率思维、贝叶斯更新和因果推断的基础框架，训练自己在不确定性下做严谨判断',
     bg: 'color-mix(in srgb, var(--green) 12%, transparent)', ink: 'var(--green-ink)',
     icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3zm8 6.5V12c0 1.7-3.6 3-8 3s-8-1.3-8-3V9.5c1.6 1.2 4.6 2 8 2s6.4-.8 8-2zm0 5V17c0 1.7-3.6 3-8 3s-8-1.3-8-3v-2.5c1.6 1.2 4.6 2 8 2s6.4-.8 8-2z"/></svg>'
   },
   {
-    title: '西方哲学从哪读起',
-    desc: '三条主线，先听懂哲学梗',
-    seed: '我想了解西方哲学大概在讲什么，不知道从哪开始，也没想好要往哪个方向深入。',
-    bg: 'color-mix(in srgb, var(--blue) 12%, transparent)', ink: 'var(--blue-deep)',
-    icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 3a9 9 0 1 0 4.6 16.7L21 21l-1.3-4.4A9 9 0 0 0 12 3zm0 2a7 7 0 0 1 5.7 10.9l.7 2.4-2.4-.7A7 7 0 1 1 12 5zm-1 3h2v5h-2V8zm0 6h2v2h-2v-2z"/></svg>'
+    title: '拆解学术论文的论证骨架',
+    desc: '研究问题、方法边界与逻辑链，读透英文文献',
+    seed: '我需要长期阅读英文学术文献，单词都认识，但很难快速看穿作者的问题定义、论证链条和结论边界，想系统建立拆解与批判性阅读论文的方法框架',
+    bg: 'color-mix(in srgb, var(--accent) 13%, transparent)', ink: 'var(--purple-ink)',
+    icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M18 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm0 18H6V4h2v8l2.5-1.5L13 12V4h5v16z"/></svg>'
   },
   {
-    title: '通勤听懂行为经济学',
-    desc: '锚定、损失厌恶，看懂日常套路',
-    seed: '通勤时想了解一点行为经济学，没考虑过用在哪，就是觉得人做决定的方式挺有意思。',
-    bg: 'color-mix(in srgb, var(--green) 12%, transparent)', ink: 'var(--green-ink)',
-    icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M20 12 12 4H4v8l8 8 8-8zM7 8a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg>'
+    title: '看懂宏观经济与货币周期',
+    desc: '利率、通胀、信用扩张与周期传导逻辑',
+    seed: '每次看财经新闻里的降息、通胀、汇率波动都像看碎片信息，想系统学习宏观经济学与货币银行学的核心逻辑，建立一套能把政策变化和经济周期串起来的分析框架',
+    bg: 'color-mix(in srgb, var(--red) 12%, transparent)', ink: 'var(--red-ink)',
+    icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M3 4h18v11H3V4zm2 2v7h14V6H5zm5 11h4v2h-4v-2z"/></svg>'
   },
   {
-    title: '理清中国近代史主线',
-    desc: '事件串成因果，不再背结论',
-    seed: '想理清中国近代史的主线，不考试，就是想知道到底发生了什么、为什么是那个走向。',
+    title: '系统训练逻辑与论证分析',
+    desc: '前提识别、隐含假设与谬误拆解，写清复杂观点',
+    seed: '读长文章或写分析报告时，我经常感觉某个观点不对劲却说不出逻辑漏洞在哪。想系统学习形式逻辑与批判性论证分析，提升拆解复杂文本和严密表达观点的能力',
+    bg: 'color-mix(in srgb, var(--amber) 14%, transparent)', ink: 'var(--amber-ink)',
+    icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M6 2h9l5 5v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm8 1.5V8h4.5L14 3.5zM7 12h10v2H7v-2zm0 4h10v2H7v-2z"/></svg>'
+  },
+  {
+    title: '从原理理解大语言模型',
+    desc: '注意力机制、对齐与能力边界，超越工具用法',
+    seed: '我日常高频使用 AI，但对它为什么会涌现、为什么会产生幻觉一直停留在科普层面。不想只学提示词技巧，想从原理上系统理解大语言模型的训练、推理机制与能力边界',
+    bg: 'color-mix(in srgb, var(--cyan) 14%, transparent)', ink: 'var(--wf-color-secondary-dark)',
+    icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 2.5 1.3 4.7 3.3 5.9L9 20h6l.7-5.1C17.7 13.7 19 11.5 19 9a7 7 0 0 0-7-7zm-1 15v-3.5l-2-2 1.4-1.4 1.6 1.6 1.6-1.6 1.4 1.4-2 2V17h-2z"/></svg>'
+  },
+  {
+    title: '读懂历史演进与制度因果',
+    desc: '财政、官僚与社会结构，摆脱碎片背诵',
+    seed: '我看历史书总是记住一堆零散事件和年份，串不成规律。想以中国历代制度演变为线索系统学习，理解财政、权力结构与社会变迁之间的深层因果关系',
     bg: 'color-mix(in srgb, var(--accent) 13%, transparent)', ink: 'var(--purple-ink)',
     icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M13 3a9 9 0 1 0 9 9h-2a7 7 0 1 1-7-7V3zm-1 4v6l5 3 1-1.7-4-2.3V7h-2z"/></svg>'
   },
   {
-    title: '系统读懂王阳明心学',
-    desc: '心即理、知行合一、致良知，能读选段',
-    seed: '我想系统了解王阳明心学，不为了考试。心即理、知行合一、致良知到底在讲什么，想能自己读懂《传习录》里的选段',
+    title: '西方哲学思想史从哪读起',
+    desc: '认识论、伦理学与存在主义，理清思想脉络',
+    seed: '我想系统了解西方哲学的主要脉络，看看不同时代的哲学家是怎么追问世界、知识与价值的，暂时没想好从哪一派切入，想先建立一张整体地图',
+    bg: 'color-mix(in srgb, var(--blue) 12%, transparent)', ink: 'var(--blue-deep)',
+    icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 3a9 9 0 1 0 4.6 16.7L21 21l-1.3-4.4A9 9 0 0 0 12 3zm0 2a7 7 0 0 1 5.7 10.9l.7 2.4-2.4-.7A7 7 0 1 1 12 5zm-1 3h2v5h-2V8zm0 6h2v2h-2v-2z"/></svg>'
+  },
+  {
+    title: '认识行为经济学与认知偏差',
+    desc: '双系统、前景理论与启发式，看清思维盲区',
+    seed: '对行为经济学很感兴趣，想了解人类在做判断和决策时为什么会系统性地偏离理性，没有特定考试或工作用途，就是想拓宽看自己和看世界的认知视角',
+    bg: 'color-mix(in srgb, var(--green) 12%, transparent)', ink: 'var(--green-ink)',
+    icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M20 12 12 4H4v8l8 8 8-8zM7 8a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg>'
+  },
+  {
+    title: '系统研读王阳明心学',
+    desc: '心即理、知行合一、致良知，读懂原典选段',
+    seed: '我想系统研读王阳明心学，不为了考试。想弄明白心即理、知行合一、致良知在思想史里的来龙去脉，最终能自己读懂并分析《传习录》里的核心选段',
     bg: 'color-mix(in srgb, var(--amber) 14%, transparent)', ink: 'var(--amber-ink)',
     icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.5-7 10-7 10z"/></svg>'
-  },
-  {
-    title: '人教版高中生物《细胞呼吸》',
-    desc: '教材同步梳理：场所、过程与实验易混点',
-    seed: '我在学人教版高中生物必修一第5章《细胞呼吸的原理和应用》，总是把有氧和无氧呼吸几个阶段的场所、产物和ATP去向混在一起，想按教材把这块彻底理清',
-    bg: 'color-mix(in srgb, var(--green) 12%, transparent)', ink: 'var(--green-ink)',
-    icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 2.5 1.3 4.7 3.3 5.9L9 20h6l.7-5.1C17.7 13.7 19 11.5 19 9a7 7 0 0 0-7-7zm-1 15v-3.5l-2-2 1.4-1.4 1.6 1.6 1.6-1.6 1.4 1.4-2 2V17h-2z"/></svg>'
-  },
-  {
-    title: '新《公司法》认缴出资与股东责任',
-    desc: '五年实缴过渡期、加速到期与减资边界',
-    seed: '我是公司法务，2024年7月生效的新《公司法》对注册资本五年认缴期限和股东出资加速到期改动很大，我想对照新法条文和权威解读把判断边界理清',
-    bg: 'color-mix(in srgb, var(--blue) 12%, transparent)', ink: 'var(--blue-deep)',
-    icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 2 3 6.5v2h18v-2L12 2zm-7 9v7H3v2h18v-2h-2v-7h-2v7h-4v-7h-2v7H7v-7H5z"/></svg>'
   }
 ];
 
@@ -1743,6 +1732,12 @@ function shuffleScenes() {
   justify-content: safe center;
   min-height: 0;
   overflow: visible;
+}
+/* 深色模式入口态顶光：打破大留白居中页的纯平暗色死寂感，保持极克制（8% 柔蓝径向微光） */
+:global([data-theme='dark']) .goal--entry {
+  background:
+    radial-gradient(ellipse 68% 42% at 50% 18%, color-mix(in srgb, var(--blue) 8%, transparent), transparent 72%),
+    var(--canvas);
 }
 /* 输入大卡紧贴标题（2026-11-07 用户走查）：.entry 的 18px 列间距 + hero 的下外边距 10px
    = 副标题与输入框之间 28px，把「引导语 → 主操作」连成一段；灵感胶囊另由下方
