@@ -287,7 +287,7 @@ class MemoryTraceService {
         due.setUTCDate(due.getUTCDate() + 1);
       }
     }
-    let anchored = this.fromAppWallClock(due);
+    const anchored = this.fromAppWallClock(due);
     // 首次提取：确保至少跨 1 个睡眠周期（Rasch & Born 2013, Gais 2006）
     if (isFirstExtraction) {
       const minDueWall = this.toAppWallClock(now);
