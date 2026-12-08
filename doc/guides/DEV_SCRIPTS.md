@@ -212,7 +212,7 @@ node scripts/<名字>.mjs [参数]
 
 `frontend/scripts/check-design-system.mjs`（设计系统守卫；`design:check`；`--update` 只允许下降，上涨需 `--force`）· `check-admin-ui-contract.mjs` · `check-admin-typography.mjs` · `check-ui-copy.mjs` · `wf-token-probe.mjs`（令牌别名解析快照/`--diff`；`design:tokens`）· `design-system-baseline.json` / `ui-copy-baseline.json`
 
-教学图审计/评审（产物写 `frontend/figure-out/`，已 gitignore）：`figure-contrast-audit.ts`（调色板 WCAG 对比度）· `figure-geometry-audit.ts`（真实浏览器文字越界/交叠）· `figure-review-html.ts`（真实图库评审页）· `figure-regression-baseline.ts`（六种图型几何/文本快照；无 npm 入口）
+教学图审计/评审（产物写 `frontend/figure-out/`，已 gitignore）：`figure-contrast-audit.ts`（调色板 WCAG 对比度）· `figure-geometry-audit.ts`（真实浏览器文字越界/交叠）· `figure-review-html.ts`（真实图库评审页）；六种基础图型的几何/文本基线已收进 `render.test.ts`（CI 守，不再需要手工落 JSON）
 
 ---
 
