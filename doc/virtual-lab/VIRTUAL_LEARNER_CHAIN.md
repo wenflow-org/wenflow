@@ -12,8 +12,6 @@
                     └─ Goal 收束 / handoff
                           └─ 正式 Path（只吃 Goal，不读 story，不改 Path 契约）
                                 └─ Learn / 指标 / 前台投影验收
-
-快捷支路（已下线）：VL 学习一律走「故事 → Goal → Path → Learn」主链
 ```
 
 ## 分层与职责
@@ -64,8 +62,7 @@
 5. 前台投影验收
 
 
-## 残余
+## 数据关联说明
 
-- 快捷支路已下线：VL 学习一律走「故事 → Goal → Path → Learn」主链；`backend/src/virtual-lab/quick-learn/` 下的 `snapshot-diff.ts` 及其测试无任何模块引用
-- 故事↔Path 仍是软关联（会话 JSON + `learningPathId`），无硬 FK
-- 画像 `learningGoal` 列保留兼容，产品语义=长期倾向
+- 故事↔Path 为软关联（会话 JSON + `learningPathId`），无硬 FK
+- 画像 `learningGoal` 列语义为可选长期倾向

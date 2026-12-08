@@ -140,7 +140,7 @@ export interface ModelDefinition {
 
 **模型引用**
 
-- **裸 id**（`deepseek-v4.1-flash`）：历史 DB 配置全是这种。**多通道重名合法**（同一模型经平台聚合网关与用户自建供应商各服务一份）：裸 id 取声明在前的启用通道（first-wins），总览发歧义告警。
+- **裸 id**（`deepseek-v4.1-flash`）：DB 配置默认采用裸 id。**多通道重名合法**（同一模型经平台聚合网关与用户自建供应商各服务一份）：裸 id 取声明在前的启用通道（first-wins），总览发歧义告警。
 - **限定式** `providerId/modelId`：仅当命中已注册供应商 + 目录内模型才按限定式解析，否则整体按字面量处理（聚合网关自带 `/` 的模型 id 不误伤）。请求空间只认裸 id——限定式在路由层还原为上游字面 id。
 - **未命中注册表 = 字面量透传**：未知 id 原样发给上游，等价于「无能力声明」。
 
@@ -245,7 +245,7 @@ runtimeOverride 仍享豁免（调试/低耗可显式调小，越界由调用方
 - **退避**：`min(10s, base · 2^(n−1))` 内全抖动，以 `Retry-After` 为下限；`Retry-After` 超过 `maxRetryAfterMs` 的错误不再重试。
 - **两层重试**：传输层重试在 `executor.execute` 的 attempt 循环内；逻辑层重试在 `callPrompt`（解析 / 校验 / 空内容失败触发）。
 - **语义失败定向重试**：`TRUNCATED_EMPTY_OUTPUT`（`content` 空且 `finish_reason=length`）判可重试，重试时**关闭思考**（不是整包翻倍 maxTokens）。
-- **不做降级 / 冷却 / 熔断**：重试预算耗尽即终局失败，不换模型、不进冷却。单聚合端点前提下，换模型会把「失败」变成「静默换型」；现在失败就报错，由调用方决定是否重发。
+- **不做降级 / 冷却 / 熔断**：重试预算耗尽即终局失败，不换模型、不进冷却。单聚合端点前提下，换模型会把「失败」变成「静默换型」；预算耗尽直接报错，由调用方决定是否重发。
 - **遗留**：`skill_model_configs.fallbackChain` 列保留但不读写；`/admin/model-registry` 不返回 `fallbackChains` / `cooldowns`。
 
 ### 4.6 ⑥ 并发配额
@@ -351,10 +351,10 @@ runtimeOverride 仍享豁免（调试/低耗可显式调小，越界由调用方
 | 决策 | 取舍 |
 |---|---|
 | 能力元数据放配置文件而非 DB | 可 review、可 diff、可热重载；管理台编辑器只是文件的编辑器，不引入第二个写源 |
-| `maxTokens` 改为"声明优先" | 实际输出预算从模型硬上限降到各技能声明值。**这是修正而非回归**；截断应提高声明值，而不是退回全局 floor |
+| `maxTokens` 采用"声明优先" | 实际输出预算以技能声明值为准，仅在越界时按模型硬上限 clamp；若某技能发生截断，应显式提高其声明值，而非退回全局模型上限 |
 | `runtime-override` 保持豁免 | 调试链路不受 clamp 影响；代价是越界由调用方负责 |
 | 平台只有一个默认模型 | 长思考与否由 `thinkingMode` / `reasoningEffort` 表达；代价是 `tier` 与 `defaultReasoningModel` 成了展示性字段 |
-| 不做降级 / 冷却 | 现在不换模型，失败就报错，由调用方决定是否重发 |
+| 不做降级 / 冷却 | 不自动换模型，重试预算耗尽即终局失败，由调用方决定是否重发 |
 | 不做多租户预算/计费 | `pricing` 仅只读核算；金额未知时留空，不用 0 冒充 |
 
 ---
@@ -404,8 +404,6 @@ node scripts/vl-ai-audit.mjs --tag=builtin --story=first --phase=both --runs=3 -
 
 ## 附录 A · 代码索引
 
-用符号引用，不用行号（行号随改动腐烂）。
-
 | 主题 | 入口 |
 |---|---|
 | 平台配置字段消费 | `api-gateway/router.ts#getPlatformConfigRecord / getPlatformDefault / resolvePlatformApiKey`；`services/apiConfig.service.ts` |
@@ -431,7 +429,7 @@ node scripts/vl-ai-audit.mjs --tag=builtin --story=first --phase=both --runs=3 -
 | 遥测写路径分流 | `services/telemetry-writer.service.ts`（后台写 vs await 语义 + flush） |
 | 缓存热生效 | `api-gateway/cache.ts`（TTL + 惰性清扫）；`gateway/api-gateway/index.ts#invalidateCache` |
 | 路由钉扎（实验） | `gateway/api-gateway/index.ts#applyRouteOverride`；`api-gateway/types.ts#RouteExecutionOverride` |
-| 管理台页面 | `frontend/src/views/admin-redesign/{ApiConfig.vue,ModelProvidersPanel.vue,ExecLogs.vue}`（ApiConfig 现为「系统设置」首屏页签）；`frontend/src/api/adminApi.ts` |
+| 管理台页面 | `frontend/src/views/admin-redesign/{ApiConfig.vue,ModelProvidersPanel.vue,ExecLogs.vue}`（ApiConfig 对应「系统设置」首屏页签）；`frontend/src/api/adminApi.ts` |
 
 ## 附录 B · 参考
 

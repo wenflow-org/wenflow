@@ -412,7 +412,7 @@ async function learnerStateReviewHandler(input: any) {
       recentEvidence: Array.isArray(d.recentEvidence) ? d.recentEvidence : [],
       // priorInsights **必须保留**（2026-11-08 复核撤回了一次错误的删除）：
       //  - 有活写入方：LearnerStateReviewService 每轮 refresh 都调 getActiveInsights 并传入；
-      //  - 有具名契约：doc/LEARNER_STATE_REVIEW_DESIGN.md §4.4 第 5 条明确要求模型
+      //  - 有具名契约：doc/architecture/LEARNER_STATE_AND_EVALUATION.md 明确要求模型
       //    「输入里的 priorInsights：能延续/推翻就显式说明，不要重复造新条目」；
       //  - 提示词正文对它的字面引用数为 0，但这属于「文档与 prompt 之间的缺口」，
       //    不等于「无消费方」——删掉它会让该护栏静默失效，且现有回归测试只断言
@@ -585,7 +585,7 @@ async function conceptConsolidatorHandler(input: any) {
 /**
  * 概念负担判定器：护栏同样放在 normalize（只认输入里出现过的 conceptKey，枚举兜底）。
  * LLM 只出**档位**（atomic/cluster、factual/…、low/medium/high），数值权重由
- * concept-load.service 的公式给 —— 不让模型自报分数（LEARNER_STATE_REVIEW_DESIGN §2.2）。
+ * concept-load.service 的公式给 —— 不让模型自报分数（doc/architecture/LEARNER_STATE_AND_EVALUATION.md）。
  */
 async function conceptLoadEstimatorHandler(input: any) {
   return runAux({

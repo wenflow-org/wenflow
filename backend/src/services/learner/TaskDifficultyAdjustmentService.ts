@@ -1,7 +1,7 @@
 /**
  * 任务级难度自动调整（把学习者模型真正接进课堂）
  *
- * 纪律（`doc/LEARNER_STATE_REVIEW_DESIGN.md` §2.1/§2.2）：**档位由代码给，LLM 只出观测**。
+ * 纪律（`doc/architecture/LEARNER_STATE_AND_EVALUATION.md`）：**档位由代码给，LLM 只出观测**。
  * 因此这里是一个纯函数式的判定器：输入学习者状态 + 任务基线，输出确定的难度档位与依据，
  * 不做任何 LLM 调用（课堂关键路径上不允许 inline await LLM）。
  *

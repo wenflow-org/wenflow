@@ -17,15 +17,15 @@
 
 ---
 
-## 2. 已发现并修复的反例
+## 2. 关键边界反例与实现约束
 
 1. **`recentDaysStart` 夏令时（DST）跨日漂移**（[day-boundary.ts](../../backend/src/services/time/day-boundary.ts)）
-   - **反例**：原实现使用 `startOfDay(now, tz).getTime() - (span - 1) * 86400000`。当 `tz` 存在夏令时切换（如 `America/New_York` 23 小时日或 25 小时日）时，直接减固定 `86400000ms` 会导致窗口起点漂移到目标本地日的 `01:00` 或前一日 `23:00`。
-   - **修复**：改为先通过 `addDaysToDayKey(dayKeyOf(now, tz), -(span - 1))` 做日历日运算，再调用 `parseDayKeyStart(startKey, tz)` 对齐目标本地日 `00:00`。
+   - **陷阱**：若直接用 `startOfDay(now, tz).getTime() - (span - 1) * 86400000` 计算窗口起点，在存在夏令时切换（如 `America/New_York` 23 小时日或 25 小时日）的时区中会漂移到目标本地日的 `01:00` 或前一日 `23:00`。
+   - **实现约束**：先通过 `addDaysToDayKey(dayKeyOf(now, tz), -(span - 1))` 做日历日运算，再调用 `parseDayKeyStart(startKey, tz)` 对齐目标本地日 `00:00`。
 
 2. **`TeachingMessageIdempotencyService.takeover` 并发僵死接管竞态**（[TeachingMessageIdempotencyService.ts](../../backend/src/services/ai-teaching/TeachingMessageIdempotencyService.ts)）
-   - **反例**：当两条并发重试同时观察到同一条超时 `processing` 记录时，原 `takeover` 的 `updateMany` 仅过滤 `{ sessionId, idempotencyKey, status: 'processing' }`，未携带观测时的 `updatedAt` 作为 CAS 版本条件，导致两个并发请求均可返回 `count: 1` 并双双进入 `{ kind: 'reserved' }`。
-   - **修复**：`takeover` 在 `where` 条件中加入 `updatedAt: previousUpdatedAt` CAS；落败方在重读后命中未超时的 `processing` 行并抛出 `TeachingMessageInFlightError`（409）。
+   - **陷阱**：当两条并发重试同时观察到同一条超时 `processing` 记录时，若 `updateMany` 仅过滤 `{ sessionId, idempotencyKey, status: 'processing' }` 而未携带观测时的 `updatedAt` 作为 CAS 版本条件，两个并发请求均可能返回 `count: 1` 并同时进入 `{ kind: 'reserved' }`。
+   - **实现约束**：`takeover` 在 `where` 条件中必须携带 `updatedAt: previousUpdatedAt` CAS；落败方在重读后命中未超时的 `processing` 行并抛出 `TeachingMessageInFlightError`（409）。
 
 ---
 

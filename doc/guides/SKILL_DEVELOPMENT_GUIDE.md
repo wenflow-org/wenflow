@@ -24,10 +24,12 @@
 |---|---|---|---|
 | 定位 | 阶段主流程产出（goal/path/teaching/profile/simulation 五阶段） | 旁挂能力（开场文案/课程设计/评估等），经 runAux 框架执行 | 无 LLM prompt 的纯函数/工具（profile-learner-model、mcp-tool） |
 | 进字段路由 | ✅ 是（编排文件 routings 有 `skill:<id>` 产出行） | ❌ 否（不进字段路由） | ❌ 否 |
-| 户口簿必填 | `kind` + `stage`（∈ 五阶段）+ `parentAgent` + `handlerRef` + `coreFile` | `kind` + `coreFile` + `handlerRef`（stage/parentAgent 可选） | `kind` + `handlerRef`（**禁填 coreFile**；默认 `noPromptFile: true`，有独立提示词产物 `prompts/skill.<id>.md` 时填 `promptArtifact` 且 `noPromptFile: false`） |
+| 注册表必填 | `kind` + `stage`（∈ 五阶段）+ `parentAgent` + `handlerRef` + `coreFile` | `kind` + `coreFile` + `handlerRef`（stage/parentAgent 可选） | `kind` + `handlerRef`（**禁填 coreFile**；默认 `noPromptFile: true`，有独立提示词产物 `prompts/skill.<id>.md` 时填 `promptArtifact` 且 `noPromptFile: false`） |
 | 编排文件 | 必须出现在对应 stage 的 `contracts`（F3 铁律，双向校验） | 不要求 | 不要求 |
 | 注册点 | `skillHandlers`（skills/index.ts）+ manifest（F12） | `v4-aux-skills/index.ts` 的 META 表 + `auxSkillHandlers` | `skillHandlers` + manifest（F12） |
 | 运行时 prompt | 发布 core → agent_prompts ACTIVE | 发布 core → agent_prompts ACTIVE | 无（豁免） |
+
+> 注：表中 `prompts/skills.yaml` 为 Skill 注册表；文中 `F1~F12` 为 `npm run prompts:skills:check` 的校验规则编号。
 
 **选择建议**：
 - 是阶段主链的决策/产出节点（需要字段路由参与跨阶段流转）→ **mainline**。
@@ -38,8 +40,8 @@
 
 ## 2. scaffold：CLI / POST /api/admin/skills/scaffold
 
-> 定位：从 0 新建是代码级动作（生成物之外还需 §4 的三处手工接线），
-> 由 CLI / API 承接；管理台只做轻运营调整（改已有 prompt/参数/发布/回滚/试跑）。
+> 定位：新建 Skill 统一通过 CLI / 代码开发流完成（除生成骨架外，还需完成 §4 的三处手工接线）；
+> 管理台面向已有 Skill 的轻运营调整（改 prompt/参数、发布、回滚、试跑）。
 
 推荐走 CLI（幂等，输出生成文件与注册片段）：
 
@@ -70,7 +72,7 @@ curl -X POST http://localhost:3000/api/admin/skills/scaffold \
 | `prompts/core/<skillId>.yaml` | 最小合法 core 骨架（identity/rules/fields 带 TODO 占位） | `parseCoreFile` |
 | `backend/src/skills/<skillId>/index.ts` | 占位 handler（调用抛 `SC_NOT_IMPLEMENTED`；**不注册进 skillHandlers**，启动安全） | skills:check F5 |
 | `prompts/orchestration/<stage>.yaml` | `contracts` 追加 `- agentId: skill:<id>`（mainline F3 铁律） | `parseOrchestrationFile` |
-| `prompts/skills.yaml` | 户口簿条目（提交点） | `validateSkillsContent`（F1~F12） |
+| `prompts/skills.yaml` | Skill 注册表条目（提交点） | `validateSkillsContent`（F1~F12） |
 
 响应里 `snippets` 数组是**不落盘的接线片段文本**（第 3 节 3 处手工接线），照抄即可；
 `completion` 是完成度报告（第 3 节）。form 元数据：`GET /api/admin/skills/scaffold/meta`
@@ -84,7 +86,7 @@ curl -X POST http://localhost:3000/api/admin/skills/scaffold \
 
 | 档位 | 含义 | 过档条件 |
 |---|---|---|
-| `draft` | 户口簿有登记（恒满足的起点） | 在 `prompts/skills.yaml` 活跃集 |
+| `draft` | Skill 注册表有登记（恒满足的起点） | 在 `prompts/skills.yaml` 活跃集 |
 | `handler-ready` | handler 就绪 | `handlerFileExists`（F5 handler 文件存在）；F11 注册存在性仅作展示项（checksGreen 语义），不参与状态推进 |
 | `core-ready` | core 声明就绪 | core.yaml 存在、可 parse、无 TODO 占位 |
 | `fields-synced` | 字段路由对齐 | mainline：编排 contracts 含 `skill:<id>` + `analyzeCoreFieldsSync` 缺项 = 0 |
@@ -121,8 +123,8 @@ scaffold（draft）→ 实现 handler + 粘贴注册片段（handler-ready）→
 },
 ```
 
-> F12 双向一致：manifest skill 条目 ⊆ 户口簿活跃集（aux 豁免，合法不登 manifest）；
-> 户口簿登记缺 manifest 条目（mainline/handler-only）→ fail-fast。
+> F12 双向一致：manifest skill 条目 ⊆ Skill 注册表活跃集（aux 豁免，合法不登 manifest）；
+> Skill 注册表登记缺 manifest 条目（mainline/handler-only）→ fail-fast。
 
 ### 4.2 skills/index.ts 注册（F11：skillHandlers 双向存在性）
 
@@ -147,7 +149,7 @@ export const skillHandlers = {
 
 ### 4.3 协调器 steps 挂接点（可选，mainline）
 
-户口簿条目加 `coordinator` 块（`definition.ts` 保持手写权威，此处只做挂接点登记）：
+Skill 注册表条目加 `coordinator` 块（`definition.ts` 保持手写权威，此处只做挂接点登记）：
 
 ```yaml
 coordinator:
@@ -194,7 +196,7 @@ fields-sync 复检违规双文件回滚 → 落库 → 审计）。
 | `prompts:snapshots:check` | agent prompt 快照一致 | error |
 | `prompts:drift-check` | 编排文件声明 ↔ DB 漂移 | error |
 | `retired:check` | 活跃集 ∩ 退役名单 = ∅ | error |
-| `prompts:skills:check` | 户口簿 F1~F12（含 F3 contracts 双向、F5 handler 存在、F11 注册、F12 manifest 双向） | error |
+| `prompts:skills:check` | Skill 注册表校验规则 F1~F12（含 F3 contracts 双向、F5 handler 存在、F11 注册、F12 manifest 双向） | error |
 | `prompts:data-source:check` | dataSource 声明 ↔ 模型/API | error |
 | `prompts:yaml:check` | 词表一致性（类型/角色/render 拼写） | error |
 | `prompts:yaml-scalar:check` | `prompts/core/*.yaml` 裸列表标量是否含 ` #`（防 YAML 将规则后半截误判为注释） | error |
@@ -249,7 +251,7 @@ judge）→ **发布**（`POST /api/admin/prompt-lab/publish-core`）。
 [ ] 3. 三处接线（第 4 节）：
        [ ] a. agent-manifest.service.ts AGENT_MANIFEST（F12；aux 跳过）
        [ ] b. skills/index.ts 注册（F11；aux → v4-aux-skills 4 处）
-       [ ] c. 户口簿 coordinator steps（可选，mainline）
+       [ ] c. Skill 注册表 coordinator steps（可选，mainline）
 [ ] 4. 实现 backend/src/skills/<skillId>/index.ts（替换占位 handler；aux 用 runAux 模板）
 [ ] 5. 填 core.yaml：identity/channels/rules/inputs/fields/constraints/params（消除 TODO）
 [ ] 6. 字段路由 tab：＋加字段 登记产出字段（或手工写编排 fields/routings）→ fields-synced 过档

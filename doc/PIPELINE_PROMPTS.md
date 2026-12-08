@@ -1132,8 +1132,8 @@ fields:
         actions 恰好 2 项，一正一反：正面=认可当前点已清楚并往下走，反面=还需要帮助。message 写推进或求助的动作，不要替学生宣称"掌握了/会了/懂了"（下一轮不认口头宣称），也不要写成"会/不会"式贴标签。
         只在本轮已把某个点讲到学生可以表态、且没有 checkpoint 客观验证时输出。
   - name: pedagogy
-    type: object
-    desc: "本轮教学策略，结构 { \"strategies\": string[] }；strategies 只能从以下枚举中选：explain, demonstrate, scaffold, drill, diagnose, feedback, motivate, reflect"
+    type: object?
+    desc: "本轮教学策略，结构 { \"strategies\": string[] }；strategies 只能从以下枚举中选：explain, demonstrate, scaffold, drill, diagnose, feedback, motivate, reflect。缺省合法：平台按 evidence 推导默认策略（teaching-turn.normalizers deriveFallbackStrategies），不要为了凑字段编一个"
     turn: true
   - name: control
     type: object
@@ -3533,7 +3533,7 @@ deltaOutput: false
 ````yaml
 # v4 核心文件：profile-concept-load（SKILL_PROTOCOL_V4 §2）
 # 单概念「认知负担」判定器（记忆层 · 温故配额用）。
-# 纪律（LEARNER_STATE_REVIEW_DESIGN §2.2）：LLM 只出**档位观测**，数值权重由代码公式给；
+# 纪律（doc/architecture/LEARNER_STATE_AND_EVALUATION.md §2.2）：LLM 只出**档位观测**，数值权重由代码公式给；
 # 机器可判的部分（标点/长度/引号）已由 normalizeConceptKey 等确定性规则吃掉，本 skill 只判
 # 规则判不准的语义面：这个点是不是"技能簇"、偏陈述还是偏程序、检索起来有多难。
 skillId: profile-concept-load

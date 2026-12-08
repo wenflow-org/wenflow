@@ -7,7 +7,7 @@
  * 当前实现（2a）：洞察来自既有**规则**组件（LearnerStateSummary + LearningDecisionFeed），
  *   不新增 LLM 调用；输入侧统一走 `toReviewProjection`（诊断层投影）。
  * 下一阶段（2b）：接入 `profile-state-review` LLM skill，把 `insights` 升级为可证伪诊断，
- *   并把 `source` 从 'rules' 升为 'model'（见 doc/LEARNER_STATE_REVIEW_DESIGN.md §4）。
+ *   并把 `source` 从 'rules' 升为 'model'（见 doc/architecture/LEARNER_STATE_AND_EVALUATION.md）。
  */
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';

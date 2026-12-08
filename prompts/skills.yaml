@@ -716,7 +716,7 @@ skills:
       # 2026-11-11 字段审计：core inputs 明确引用 profile.snapshot.* / teaching.session.*，
       # 空声明会被 W5-sandbox 判「实际引用但未声明」。
       sandbox: [profile, teaching]
-    notes: 诊断层 skill（设计 doc/LEARNER_STATE_REVIEW_DESIGN.md §4）；输入 = LearnerStateReviewService 的投影（toReviewProjection）+ 最近证据；输出结构化 insights/conceptAssessments/falsifiableClaims；经 runAux 调用，无 DB 直读
+    notes: 诊断层 skill（设计 doc/architecture/LEARNER_STATE_AND_EVALUATION.md §5）；输入 = LearnerStateReviewService 的投影（toReviewProjection）+ 最近证据；输出结构化 insights/conceptAssessments/falsifiableClaims；经 runAux 调用，无 DB 直读
 
   - skillId: profile-concept-consolidate
     kind: aux
@@ -752,7 +752,7 @@ skills:
         - table: learner_projections
           via: service
       sandbox: []
-    notes: CLT 内在负荷判定（LLM 只出档位，数值由 concept-load.service 公式给，见 LEARNER_STATE_REVIEW_DESIGN §2.2）；调用方 = ConceptLoadService.resolveProfiles（按用户缓存到 learner_projections(scope=concept-load)，缺项才调 LLM，失败降级到规则版 estimateConceptLoad）；消费方 = review-plan.service 的温故配额
+    notes: CLT 内在负荷判定（LLM 只出档位，数值由 concept-load.service 公式给，见 doc/architecture/LEARNER_STATE_AND_EVALUATION.md §2.2）；调用方 = ConceptLoadService.resolveProfiles（按用户缓存到 learner_projections(scope=concept-load)，缺项才调 LLM，失败降级到规则版 estimateConceptLoad）；消费方 = review-plan.service 的温故配额
 
   - skillId: teaching-replan-attribution
     kind: aux
