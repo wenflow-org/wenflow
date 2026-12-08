@@ -18,9 +18,17 @@ export function bootstrapEnvironment(): void {
 
   // 第一道闸：危险开关硬门。放在 JWT 校验之前——生产环境带着「已关防线」的开关启动，
   // 后面的检查全都没意义（例如 SKIP_PERMISSIONS_AUDIT=1 时权限审计本就不会跑）。
-  const dangerScan = assertDangerSwitchesSafe();
+  // 抛错→打印→exit 1，而不是让异常冒到模块顶层：容器里 exec node dist/index.js 时
+  // 未捕获异常会打一屏堆栈，运维看不到「到底哪个开关该删」。
+  let dangerScan;
+  try {
+    dangerScan = assertDangerSwitchesSafe();
+  } catch (error) {
+    console.error(`❌ ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
   if (dangerScan.blocking.length > 0) {
-    // 仅非生产会走到这里（生产已在上面抛错）：本地调试明确告知防线已关。
+    // 仅非生产会走到这里（生产已在上面 exit）：本地调试明确告知防线已关。
     logger.warn('检测到已关闭安全/质量防线的调试开关（仅限本地）', {
       switches: dangerScan.blocking.map((item) => item.name),
     });
