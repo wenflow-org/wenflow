@@ -39,7 +39,7 @@
 | [ADMIN_OPERATIONS_MANUAL.md](admin/ADMIN_OPERATIONS_MANUAL.md) | 活规范 | 管理端运营操作手册 |
 | [ADMIN_VISUAL_LAYER_SPEC.md](admin/ADMIN_VISUAL_LAYER_SPEC.md) | 活规范 | 管理端视觉规范、Quiet UI 语言、表格列宽与列头守卫 |
 | [ADMIN_TERMINOLOGY.md](admin/ADMIN_TERMINOLOGY.md) | 活规范 | 管理端术语规范与禁用词表 |
-| [ENVIRONMENT_VARIABLES.md](admin/ENVIRONMENT_VARIABLES.md) | 登记表 | 生产代码读取但未进 `.env.example` 的运行期开关（含 14 个危险开关） |
+| [ENVIRONMENT_VARIABLES.md](admin/ENVIRONMENT_VARIABLES.md) | 登记表 | 生产代码读取但未进 `.env.example` 的运行期开关；其中 10 个「撤防线」开关由启动硬门强制（生产开启即拒绝启动），13 个行为开关启动告警 |
 
 ### 4. 虚拟学习者实验室（[virtual-lab/](virtual-lab/)）
 

@@ -10,10 +10,27 @@ import { logger } from '../utils/logger';
 import { validateSecretEncryptionConfig } from '../utils/secret-crypto';
 import { validateSafeHttpConfig } from '../utils/safe-http';
 import { validateRuntimeDatabaseUrls } from '../utils/runtime-paths';
+import { assertDangerSwitchesSafe } from './runtime-danger-switches';
 
 export function bootstrapEnvironment(): void {
   // 加载环境变量
   dotenv.config();
+
+  // 第一道闸：危险开关硬门。放在 JWT 校验之前——生产环境带着「已关防线」的开关启动，
+  // 后面的检查全都没意义（例如 SKIP_PERMISSIONS_AUDIT=1 时权限审计本就不会跑）。
+  const dangerScan = assertDangerSwitchesSafe();
+  if (dangerScan.blocking.length > 0) {
+    // 仅非生产会走到这里（生产已在上面抛错）：本地调试明确告知防线已关。
+    logger.warn('检测到已关闭安全/质量防线的调试开关（仅限本地）', {
+      switches: dangerScan.blocking.map((item) => item.name),
+    });
+  }
+  if (dangerScan.behavioral.length > 0) {
+    // 行为开关不阻断，但必须可见：否则「以为在跑默认实现」会变成长期误判。
+    logger.info('非默认行为开关已启用', {
+      switches: dangerScan.behavioral.map((item) => `${item.name}（${item.risk}）`),
+    });
+  }
 
   // 强制安全配置检查
   const requiredEnvVars = ['JWT_SECRET'];

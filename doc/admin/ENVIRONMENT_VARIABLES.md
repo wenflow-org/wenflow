@@ -4,27 +4,56 @@
 > 与 `backend/.env.example`、`backend/.env.production.example` 的声明做差集。
 > 目的：让「生产代码读了、但示例文件没写」的开关可见，而不是让它们靠口口相传。
 >
-> 纪律：**这里只登记，不删开关**。新增变量请同时写进本文件对应分组；
-> 危险开关（可关闭安全/审计/质量门）在表内标 ⚠，生产默认必须为空。
+> 纪律：**这里只登记，不删开关**。新增变量请同时写进本文件对应分组。
 
-## 危险开关（生产环境必须留空）
+## 危险开关（生产环境强校验：开启即拒绝启动）
 
-| 变量 | 影响 | 读取点 |
+> 2026-12-08 起不再只是文档约定：`backend/src/bootstrap/runtime-danger-switches.ts` 是单一清单，
+> `bootstrapEnvironment()` 在 JWT 校验**之前**执行硬门——生产环境命中下表任一开关直接 `exit non-zero`
+> （Docker 容器随之启动失败）。非生产环境只打 warn，本地调试不受影响。
+> 判据只认显式开启（`1` / `true`）；留空、`0`、`false` 都算关闭。
+>
+> **新增这类开关时，必须同时登记进该文件的 `GUARD_WEAKENING_SWITCHES`**，否则它只是裸读环境变量。
+
+| 变量 | 开启后失去了什么 | 读取点 |
 | --- | --- | --- |
-| `KC_PROMOTION_ALLOW_REAL` | 允许对真实用户执行概念晋升，会改真实学习者数据 | backend/src/services/learner/KcPromotionService.ts |
-| `LOG_TRIAGE_DECISION_MODEL` | 启用决策模型做日志归因 | backend/src/services/admin/log-triage.service.ts |
-| `MATERIAL_FIT_GATE_FORCE` | 强制放行不匹配目标的资料 | backend/src/services/materials/material-fit.service.ts |
-| `MATERIAL_QUALITY_GATE_FORCE` | 强制放行未过质量闸门的资料 | backend/src/services/materials/material-quality-gate.ts |
-| `PATH_EVAL_BYPASS_GATES` | 路径评审绕过质检闸门 | backend/src/skills/path-planning/index.ts |
-| `PROMPT_OVERRIDE` | 临时覆盖提示词，绕过发布流程 | backend/src/scripts/probe-goal-chip-vs-confirm.ts |
-| `RESPONSE_TRIAGE_DECISION` | 启用决策模型做响应分诊（同上） | backend/src/services/learning/response-triage.ts |
-| `SKIP_PERMISSIONS_AUDIT` | 跳过敏感存储权限审计，启动不再校验文件权限 | backend/src/bootstrap/runtime-policy.ts |
-| `TEACHING_ARGUMENT_TASK_DECISION` | 启用决策模型做论证判别（adapter 当前零生产调用者，见审计） | backend/src/services/ai-teaching/teaching-argument-task.ts |
-| `TEACHING_PRECHECK_DECISION` | 启用决策模型做课前检查 | backend/src/services/ai-teaching/teaching-precheck.service.ts |
-| `USE_COMPILED_PROMPT` | 启用编译态提示词（覆盖运行时 ACTIVE） | backend/src/scripts/probe-confirm-intent.ts |
-| `VIRTUAL_PATH_REVIEW_EXPERIMENT` | 开启路径评审的实验分支 | backend/src/services/learning/generation/path-generation.core.ts |
-| `WENFLOW_ALLOW_MULTI_INSTANCE` | 关闭单实例锁：限流/调度互斥失效，仅调试 | backend/src/utils/instance-lock.ts<br>backend/src/virtual-lab/autopilot.service.ts |
-| `WENFLOW_TWO_STAGE_TEACHING` | 切到两阶段教学的实验实现 | backend/src/skills/teaching-turn/index.ts |
+| `SKIP_PERMISSIONS_AUDIT` | 敏感存储权限审计不再校验（.env / 日志 / SQLite 文件权限） | backend/src/bootstrap/runtime-policy.ts |
+| `WENFLOW_ALLOW_MULTI_INSTANCE` | 单实例锁失效：限流与定时任务互斥失效，多实例写同一 SQLite 会互相踩 | backend/src/utils/instance-lock.ts<br>backend/src/virtual-lab/autopilot.service.ts |
+| `KC_PROMOTION_ALLOW_REAL` | 允许对真实用户执行概念晋升，直接改真实学习者的记忆数据 | backend/src/services/learner/KcPromotionService.ts |
+| `PATH_EVAL_BYPASS_GATES` | 路径产出绕过代码层质检门（范围/契约校验） | backend/src/skills/path-planning/index.ts |
+| `SKILLS_FILE_DISABLED` | 跳过 skills.yaml 户口簿校验（规格里的单版回滚点，不得长期开着） | backend/src/bootstrap/gateway.ts |
+| `MATERIAL_QUALITY_GATE_DISABLED` | 资料质量闸门关闭，低质/转储类资料可入库并进入课堂 | backend/src/services/materials/material-quality-gate.ts |
+| `MATERIAL_FIT_GATE_DISABLED` | 资料与目标的匹配闸门关闭 | backend/src/services/materials/material-fit.service.ts |
+| `MATERIAL_FIT_GATE_FAIL_OPEN` | 匹配闸门失败时放行（fail-open）：上游异常静默变成「匹配通过」 | backend/src/services/materials/material-fit.service.ts |
+| `MATERIAL_RERANK_GATE_DISABLED` | 资料重排闸门关闭，排序校验不再执行 | backend/src/services/materials/material-rerank.service.ts |
+| `PROMPT_DEBUG_ENVELOPE` | 响应附带 prompt 调试信封，等于把系统提示词下发给客户端 | backend/src/routes/ai-teaching.routes.helpers.ts |
+
+## 行为开关（生产允许，启动日志必须列出）
+
+> 这些开关改变实现路径但不绕过校验，硬拒会误伤灰度，故只告警（`BEHAVIOR_SWITCHES`）。
+> 启动时以 info 级日志输出「非默认行为开关已启用」，避免「以为在跑默认实现」。
+
+| 变量 | 行为差异 | 读取点 |
+| --- | --- | --- |
+| `WENFLOW_TWO_STAGE_TEACHING` | 两阶段教学：先 reasoning 产 analysis，再 chat 产 reply | backend/src/skills/teaching-turn/index.ts |
+| `TEACHING_PRECHECK_DECISION` | 课堂前检改用决策模型（默认走确定性规则） | backend/src/services/ai-teaching/teaching-precheck.service.ts |
+| `TEACHING_PRECHECK_PREFILTER_DISABLED` | 课堂前检跳过代码预过滤 | backend/src/services/ai-teaching/teaching-precheck.service.ts |
+| `TEACHING_ARGUMENT_TASK_DECISION` | 论证判别改用决策模型 | backend/src/services/ai-teaching/teaching-argument-task.ts |
+| `RESPONSE_TRIAGE_DECISION` | 响应分诊改用决策模型 | backend/src/services/learning/response-triage.ts |
+| `LOG_TRIAGE_DECISION_MODEL` / `LOG_TRIAGE_DISABLED` | 日志归因指定模型 / 整体停用 | backend/src/services/admin/log-triage.service.ts |
+| `DECISION_DISABLED` | 决策模型层整体停用，判定退回确定性兜底 | backend/src/services/decision/decision.service.ts |
+| `MATERIAL_RANK_DECISION_DISABLED` | 资料排序停用决策模型判定 | backend/src/services/materials/material-selection.service.ts |
+| `VIRTUAL_PATH_REVIEW_EXPERIMENT` | 路径评审走实验分支（仅虚拟学习者生效） | backend/src/services/learning/generation/path-generation.core.ts |
+| `TEACHING_VISUAL_ENABLED` | 启用课堂配图生成 | backend/src/services/ai-teaching/teaching-visual.service.ts |
+| `PROMPT_HOT_RELOAD` | 提示词文件改动直接热重载入库，绕过发布流程 | backend/src/services/prompt-hot-reload.service.ts |
+| `ENABLE_RETIRED_ACCEPTANCE_EVIDENCE` | 重跑已退役的验收证据正则（每轮 44 条，纯开销） | backend/src/skills/teaching-turn/teaching-turn.normalizers.ts |
+
+### 不纳入启动硬门的三类（易误列，此处留说明）
+
+| 变量 | 为什么不拦 |
+| --- | --- |
+| `PROMPT_OVERRIDE` / `USE_COMPILED_PROMPT` | 只在 `src/scripts/**` 读取，服务进程里没有消费者，启动期检查无意义 |
+| `MATERIAL_FIT_GATE_FORCE` / `MATERIAL_QUALITY_GATE_FORCE` | 只在测试运行时生效（`if (inTestRuntime && ... !== '1') return false`），生产设了也没有效果，属测试夹具开关 |
 
 ## 安全策略 / 路径 / 部署
 
