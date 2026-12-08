@@ -38,7 +38,7 @@
  *
  * 用法：
  *   node scripts/check-design-system.mjs            # 检查（CI / npm run design:check）
- *   node scripts/check-design-system.mjs --update   # 重写基线（hex/死CSS/圆角/阴影，棘轮只降不升）
+ *   node scripts/check-design-system.mjs --update   # 重写基线（只允许下降；上涨需 --force 并说明理由）
  *
  * 规则 14/15（2026-09-25 增，棘轮）：页面 scoped 的 border-radius 只允许语言六档
  * （xs4 / sm6 / md8 / lg12 / xl16 / 胶囊999，加圆形 50% + 0，或 var(--mk-radius-*)），
@@ -1111,9 +1111,41 @@ for (const relPath of HEX_CSS_TARGETS) {
 /* ---------- 规则 3：基线棘轮 ---------- */
 const baseline = existsSync(BASELINE_PATH) ? JSON.parse(readFileSync(BASELINE_PATH, 'utf8')) : { hex: {}, mediaSpacing: {} }
 
+/** 计数型基线的增长项（棘轮只降不升；--update 不允许把新违规写进基线）。 */
+function ratchetGrowth(current, previous = {}) {
+  const grown = []
+  for (const [file, count] of Object.entries(current || {})) {
+    const before = previous?.[file] ?? 0
+    if (count > before) grown.push(`${file}: ${before} → ${count}`)
+  }
+  return grown
+}
+
 if (process.argv.includes('--update')) {
+  const force = process.argv.includes('--force')
   const deadByFile = {}
   for (const v of deadClasses) (deadByFile[v.file] ||= []).push(v.cls)
+  const growth = [
+    ...ratchetGrowth(hexCounts, baseline.hex).map((item) => `硬编码色值 ${item}`),
+    ...ratchetGrowth(mediaSpacingCounts, baseline.mediaSpacing).map((item) => `媒体档位间距 ${item}`),
+    ...ratchetGrowth(mediaFontSizeCounts, baseline.mediaFontSize).map((item) => `媒体档位字号 ${item}`),
+    ...ratchetGrowth(baseSmallFontCounts, baseline.baseSmallFont).map((item) => `<12px 字号 ${item}`),
+    ...ratchetGrowth(radiusCounts, baseline.radius).map((item) => `圆角档外 ${item}`),
+    ...ratchetGrowth(shadowCounts, baseline.boxShadow).map((item) => `阴影档外 ${item}`),
+    ...Object.entries(deadByFile)
+      .filter(([file, classes]) => (classes?.length ?? 0) > (baseline.deadClasses?.[file]?.length ?? 0))
+      .map(([file, classes]) => `死 CSS ${file}: ${baseline.deadClasses?.[file]?.length ?? 0} → ${classes.length}`),
+  ]
+  if (growth.length > 0 && !force) {
+    console.error('✖ 基线棘轮只降不升：本次 --update 会让以下计数上涨，已拒绝写盘。')
+    for (const item of growth) console.error(`  ${item}`)
+    console.error('先收敛这些新增；确需保留请显式加 --force 并说明理由。')
+    process.exit(1)
+  }
+  if (growth.length > 0) {
+    console.warn(`⚠ --force：基线将上调 ${growth.length} 项（棘轮被显式放宽）：`)
+    for (const item of growth) console.warn(`  ${item}`)
+  }
   writeFileSync(
     BASELINE_PATH,
     JSON.stringify(

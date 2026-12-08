@@ -11,8 +11,8 @@
  *   masteryScore 最高、lastSeenAt 最新的一条；其余删除。被保留行的 label 若为空，用其原名补上。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/dedupe-memory-traces.ts --dry-run
- *   npx ts-node --transpile-only src/scripts/dedupe-memory-traces.ts
+ *   npx ts-node --transpile-only src/scripts/dedupe-memory-traces.ts            # 只打印计划（默认 dry-run）
+ *   npx ts-node --transpile-only src/scripts/dedupe-memory-traces.ts --apply    # 实际合并
  */
 import 'dotenv/config';
 import prisma from '../config/database';
@@ -23,9 +23,10 @@ export interface DedupeArgs {
 }
 
 export function parseDedupeArgs(argv: string[]): DedupeArgs {
-  const args: DedupeArgs = { dryRun: false };
+  const args: DedupeArgs = { dryRun: true };
   for (const arg of argv) {
     if (arg === '--dry-run') args.dryRun = true;
+    else if (arg === '--apply') args.dryRun = false;
     else throw new Error(`未知参数：${arg}`);
   }
   return args;

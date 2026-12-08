@@ -154,9 +154,13 @@ function printArm(label: string, result: ArmResult): void {
 }
 
 /** 判定：A 组 PASS 且（B 组失败 或 B 组无法给出全部四项）→ 视觉通道成立 */
-function channelVerdict(withImage: ArmResult, _textOnly: ArmResult): 'PASS' | 'FAIL' {
-  const verdict = withImage.verdict;
-  return !('error' in verdict) && verdict.pass ? 'PASS' : 'FAIL';
+function channelVerdict(withImage: ArmResult, textOnly: ArmResult): 'PASS' | 'FAIL' {
+  const withImageVerdict = withImage.verdict;
+  if ('error' in withImageVerdict || !withImageVerdict.pass) return 'FAIL';
+  const textOnlyVerdict = textOnly.verdict;
+  // 纯文本组也四判据全中 → 说明图没有提供独有信息，视觉通道未被证明
+  if ('error' in textOnlyVerdict) return 'PASS';
+  return textOnlyVerdict.pass ? 'FAIL' : 'PASS';
 }
 
 async function main(): Promise<void> {

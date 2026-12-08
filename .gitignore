@@ -315,6 +315,8 @@ WenFlow-Design-System*
 
 # 本地跑批/实验产物（日志、状态 JSON、备份）
 outputs/
+# 教学图审计/评审脚本的 SSR 产物（frontend/scripts/figure-*）
+frontend/figure-out/
 
 # 单实例锁文件（backend/.runtime/）
 backend/.runtime/
